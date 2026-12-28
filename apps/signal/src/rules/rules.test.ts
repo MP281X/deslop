@@ -230,7 +230,7 @@ describe('four enemies of any mix', () => {
 			game.join(slot, Option.some({x: slot * 1.5, y: 0, yaw: 0, z: 0}))
 		})
 		forRange(0, ENEMIES, nth => {
-			const at = Option.some({x: nth * 1.5 - 1, y: 0, yaw: Math.PI, z: 6})
+			const at = Option.some({x: nth * 1.5 - 1.2, y: 0, yaw: Math.PI, z: 6})
 			game.join(FRIENDS + nth, at, (nth + seconds) % ENEMY_KINDS.length)
 		})
 		const asked = makeInputs()

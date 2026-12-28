@@ -171,7 +171,7 @@
 		{"files": ["apps/signal/**"], "rules": {"constant-parameter": "off", "unused-protected-class-member": "off"}},
 		{
 			// Signal is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
-			"files": ["apps/signal/src/{figure,hands,lobby,paint,render,rules,sound,stage,stretch}/**"],
+			"files": ["apps/signal/src/{dev,figure,hands,lobby,paint,render,rules,sound,stage,stretch}/**"],
 			"rules": {"unused-class-member": "off"}
 		}
 	],

@@ -363,17 +363,20 @@ export class Sheet {
 		else if (tab === 'speed') this.tick('Keep small', this.plan.corner, 'corner')
 		for (const part of this.parts) if (String.isNonEmpty(part.name)) this.box.append(this.control(part))
 		for (const one of this.tabs) this.box.append(this.hang(one))
+		this.paint(tab)
+		this.show()
+	}
+	private paint(tab: typeof Tab.Type) {
+		const drawn = tab === 'fight' || tab === 'world'
 		// Keep real, labelled controls usable even if the sheet artwork has not arrived.
 		this.box.ariaBusy = 'true'
 		this.tab.hidden = drawn
 		// In Dev mode only the page itself is taken from the drawing: the tabs are others.
 		this.tab.style.clipPath = hand.dev ? `inset(8px 12px ${this.plan.high - this.plan.tabs[0][1] + 6}px 12px)` : ''
-		const art = this.artOf(tab)
 		const shown = drawn ? this.under : this.tab
 		if (hand.dev) this.under.src = this.artOf('fight')
-		if (!drawn) this.tab.src = art
+		if (!drawn) this.tab.src = this.artOf(tab)
 		if (shown.complete && shown.naturalWidth > 0) this.box.ariaBusy = 'false'
-		this.show()
 	}
 	private artOf(tab: typeof Tab.Type) {
 		if (tab === 'settings') return this.plan.settings

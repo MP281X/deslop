@@ -38,7 +38,7 @@ const PLACES = {
 		],
 		rule: 108,
 		slides: {across: 2, at: [16, 18], high: 54, pitch: [182, 60], wide: 172},
-		table: {across: 2, at: [18, 22], pitch: [182, 22.5], unit: 1.35, wide: 170},
+		table: {across: 2, at: [18, 24], pitch: [184, 22.3], unit: 1.35, wide: 158},
 		tabs: {from: 12, high: 56, tall: true, to: 378, top: 256, unit: 1.6},
 		tools: [13, 204, 364, 48],
 		unit: 1.2,
@@ -53,7 +53,7 @@ const PLACES = {
 		],
 		rule: 158,
 		slides: {across: 2, at: [26, 22], high: 58, pitch: [278, 64], wide: 256},
-		table: {across: 2, at: [28, 26], pitch: [274, 24], unit: 1.9, wide: 250},
+		table: {across: 2, at: [28, 26], pitch: [278, 23.5], unit: 1.8, wide: 236},
 		tabs: {from: 17, high: 50, tall: false, to: 569, top: 272, unit: 2},
 		tools: [18, 218, 548, 54],
 		unit: 1.4,
@@ -69,7 +69,7 @@ const PLACES = {
 		],
 		rule: 0,
 		slides: {across: 3, at: [20, 9], high: 42, pitch: [234, 41], wide: 220},
-		table: {across: 3, at: [22, 12], pitch: [232, 13.2], unit: 1.3, wide: 214},
+		table: {across: 3, at: [22, 12], pitch: [234, 13.2], unit: 1.3, wide: 204},
 		tabs: {from: 11, high: 46, tall: false, to: 715, top: 127, unit: 2},
 		tools: [20, 89, 686, 40],
 		unit: 1.1,
@@ -460,6 +460,8 @@ export function pagesOf(game: Practice, does: {readonly leave: () => void; reado
 		leave: does.leave,
 		paper: plan => PLACES[plan.wide].paper,
 		parts: (tab: typeof Drawn.Type, plan: Plan) => {
+			// No key may touch what is being measured.
+			if (game.measuring) return []
 			if (tab === 'fight') return fight(game, plan)
 			const results = found(game, plan, does.measure)
 			if (Array.isReadonlyArrayNonEmpty(results)) return results
