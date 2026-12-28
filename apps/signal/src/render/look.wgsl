@@ -165,6 +165,7 @@ fn distant(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f)->vec4f{
  return vec4f(mix(farInk(c),c,here),1.);
 }
 // Into the picture. The last bit of blue tells land (0) from things (1).
+// Only these three programs may discard: it costs the early depth test.
 fn laid(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f,thing:f32)->vec4f{
  let d=distance(w,frame.eye.xyz);if(d<100.){discard;}
  let c=clamp(farPaint(albedo,w,n,uv,d),vec3f(0.),vec3f(1.));
@@ -179,36 +180,7 @@ fn farInk(c:vec3f)->vec3f{
 // BEGIN far hand (the painter's build replaces this function)
 
 // END far hand
-// A cone from the lens to an upright oval at the player's feet and shoulders.
-// Evaluate in metres on that plane, so separate walls, pen strokes and foliage
-// share the exact same edge. Nothing here depends on the wind, time or pose.
-var<private> border:f32=0.;
-fn windowInk(w:vec3f)->f32{
- let ray=w-frame.eye.xyz;
- let span=frame.me.w;
- let to=frame.me.xyz-frame.eye.xyz;
- let along=dot(ray.xz,to.xz);
- if(along<=0.||along>=span*(span-.04)||(w.y<=frame.me.y+.02&&to.y<-.02)){return 0.;}
- // All the layers of a wall share one rim. Give the flanks more room in
- // landscape, and do not leave a thin roof strip at the near plane.
- let wide=smoothstep(.8,1.9,frame.screen.x/frame.screen.y);
- let extent=vec2f(.89+.85*wide,1.21)+max(0.,span-2.45)*vec2f(.35+.26*wide,.39);
- let q=vec2f(dot(ray.xz,vec2f(to.z,-to.x))*span,ray.y*span*span-(to.y+1.10)*along)/extent;
- // Clear the near plane before its cut can flash across the sides.
- let r=dot(q,q)*smoothstep(.15*span,1.31*span,along);
- if(r>1.36*along*along){return 0.;}
- if(r<.84*along*along){discard;}
- let p=q/along;
- let paper=noise4(p*15.).rg-.5;
- let d=sqrt(r)/along-1.+dot(paper,vec2f(.033,.016));
- if(d<0.){discard;}
- return .78*(1.-smoothstep(.006,.032,d))+.22*(1.-smoothstep(0.,.16,d));
-}
 fn takeSide(w:vec3f){
- border=windowInk(w);
- choosePaint(w);
-}
-fn choosePaint(w:vec3f){
  if(paintOnly||clearSky){return;}
  if(inkOnly){here=0.;rent=-9.;day=1.;return;}
  rip(w);
@@ -252,8 +224,9 @@ fn pieceNumber(point:u32,row:u32)->u32{
 @group(1) @binding(0) var<storage,read> original:array<Body>;
 @group(1) @binding(3) var<storage,read> order:array<u32>;
 fn placed(j:u32)->Body{if(j>=2097152u){return original[order[j-2097152u]];}return original[j];}
-// Whole props move together, including shadows and reflections. Solid
-// structures only lose the pixels in front of the player in the main view.
+// The one place where a thing opens. Faces, every kind of line, shadow and
+// mirror all ask here, so none of them can stay behind. Houses, walls, roofs,
+// stairs and ground never open.
 fn instance(j:u32)->Body{return shown(placed(j));}
 fn shown(body:Body)->Body{
  var h=body;
@@ -525,7 +498,6 @@ fn coreLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{
 
 
 fn air(colour:vec3f,world:vec3f)->vec3f{
- if(border>0.){return mix(colour,pal.line.rgb,border);}
  if(frame.edition.x>0.){return colour;}
  if(paintOnly){return paintedAir(colour,world);}
  if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return colour*1.076-.045;}
@@ -1459,7 +1431,7 @@ fn skyGrain(p:vec2f,az:f32,rate:f32)->f32{
 // across: whole times round, so south has no seam
 fn sweep(p:vec2f,across:f32,up:f32)->f32{return textureSampleLevel(clouds,coreRepeat,vec2f(p.x*across*.15915494,p.y*up),0.).a-.5;}
 fn skyAt(d:vec3f,mirror:bool)->vec4f{
- if(!clearSky&&(frame.mode.x<1.||frame.ebb.w>0.)){dome=clamp(d.y,0.,1.);choosePaint(frame.eye.xyz+d*14.);}
+ if(!clearSky&&(frame.mode.x<1.||frame.ebb.w>0.)){dome=clamp(d.y,0.,1.);takeSide(frame.eye.xyz+d*14.);}
  // where the ink dries the colours come back from the settled day's
  let s0=mix(pal.s0.rgb,vec3f(.9412,.8941,.8),day);let s1=mix(pal.s1.rgb,vec3f(.9137,.7255,.549),day);let s2=mix(pal.s2.rgb,vec3f(1.,.2902,.1098),day);
  let c0=mix(pal.c0.rgb,vec3f(1.,.9804,.9412),day);let c1=mix(pal.c1.rgb,vec3f(.8471,.7647,.6588),day);let mist=mix(frame.fog.rgb,vec3f(.9255,.8235,.698),day);
@@ -2355,14 +2327,7 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
 fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 
 @fragment fn landPaint(i:Surface)->@location(0) vec4f{
- choosePaint(i.w);
- return groundPaint(i);
-}
-@fragment fn bankPaint(i:Surface)->@location(0) vec4f{
  takeSide(i.w);
- return groundPaint(i);
-}
-fn groundPaint(i:Surface)->vec4f{
  if(takeFar(i.w)){
   if(drawn.a>=1.){return vec4f(mix(farInk(drawn.rgb),drawn.rgb,here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
@@ -2931,7 +2896,7 @@ fn running(i:Ray,under:vec3f)->vec3f{
  c=mix(c,mix(sunlit(),vec3f(1.),.3)*(1.-.55*hour()),light*.55);return mix(c,under*vec3f(.30,.27,.38),dark*.38);
 }
 fn floorBody(i:Ray,rainy:bool)->vec4f{
- choosePaint(i.w);
+ takeSide(i.w);
  if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let w=i.w;let n=normalize(i.n);let far=distance(w,frame.eye.xyz);let k=u32(i.dye.w);let top=n.y>.65;
  var f:Floor;

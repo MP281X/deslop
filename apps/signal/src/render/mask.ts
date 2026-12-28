@@ -288,9 +288,7 @@ export class Mask {
 		) {
 			return false
 		}
-		// A foreground wall is not an occluder. Leave the whole arm and
-		// the space it can sweep before the next visibility update clear.
-		if (ox * ox + oz * oz < (8 + radius) ** 2 || this.open(frame, ox, oz, radius)) return false
+		if (this.open(frame, ox, oz, radius)) return false
 		const model = Option.getOrUndefined(this.boxes[one.box.mesh] ?? Option.none<Shape>())
 		if (Predicate.isUndefined(model)) return false
 		const centre: Vec3 = [ox, oy, oz]

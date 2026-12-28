@@ -155,7 +155,6 @@ export class Room {
 	}
 
 	private readonly sample = new Vec()
-	bank = false
 	stop = 1
 
 	// Let the eye clear a flight without changing either angle. Move both
@@ -209,15 +208,11 @@ export class Room {
 	private dips(a: Vec, b: Vec) {
 		const ground = {previous: 1, reach: 1}
 		this.stop = 1
-		this.bank = false
 		for (const i of SAMPLES) {
 			const t = i / 14
 			const y = a.y + (b.y - a.y) * t
 			const h = this.land.ground(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
 			const d = larger(-9, y - 0.08 - h)
-			// Ground clear of the whole arm cannot hide the body. Keep it
-			// on the opaque path where the GPU can reject buried fragments.
-			if (d < 1.1 - 0.6 * t) this.bank = true
 			if (d < 0) {
 				this.stop = (Number.decrement(i) + ground.previous / (ground.previous - d)) / 14
 				return smaller(ground.reach, this.stop)
@@ -237,8 +232,6 @@ export class Room {
 		const limit = {value: this.dips(this.at, end)}
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
-				// Beyond the street the terrain mesh also carries rocks, trees and boats.
-				if (!(wall instanceof Panel)) this.bank = true
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
 			}
 		}

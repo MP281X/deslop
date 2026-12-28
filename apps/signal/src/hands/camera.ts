@@ -74,16 +74,6 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
-	get bank() {
-		// A low lens can see through the side of a ridge beside the ray.
-		return (this.room.bank || this.view.eye.y < this.height + 0.35) && !this.clearSteps
-	}
-
-	// A clear flight needs no hole through the steps under the eye.
-	get clearSteps() {
-		return this.room.stairs && this.room.stop * LENGTH >= this.arm && this.arm > SHORTEST
-	}
-
 	private follow(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
 		if (state.reset) {
@@ -104,7 +94,7 @@ export class Camera {
 			LENGTH * Math.sin(this.track.pitch),
 			back * Math.cos(this.track.yaw)
 		)
-		// The hole, not a jump of the lens, takes care of sudden contact.
+		// Keep the same speed limit on contact and release.
 		const reach = larger(SHORTEST, LENGTH * this.room.reach(this.delta, dt, state))
 		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {
