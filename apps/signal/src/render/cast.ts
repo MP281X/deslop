@@ -4,9 +4,11 @@ import {Array, Effect, MutableHashMap, Option, Predicate, Struct, pipe} from 'ef
 import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
+import {Crowd} from './crowd.ts'
 import {FigureModel, FigureSlot, FigureStore} from './figure.ts'
 import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
 
+import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {atNum} from '#rules/math.ts'
 
@@ -52,7 +54,7 @@ export type CastRenderer = {
 	readonly mirror: (pass: GPURenderPassEncoder) => void
 	readonly read: (nth: number) => Option.Option<FigureSlot>
 	readonly shadow: (pass: GPURenderPassEncoder) => void
-	readonly slim: (look: Look, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array) => void
+	readonly slim: (look: Look, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array, far: Uint8Array) => void
 	// Both of the first one's as they stand, each with a 1 behind it, or zeroes.
 	readonly soles: () => readonly number[]
 	readonly write: (nth: number, look: Look, pose: ActorPose) => void
@@ -257,21 +259,34 @@ export const createCast = Effect.fnUntraced(function* (options: {
 	const list = Array.empty<FigureSlot>()
 	const slim = MutableHashMap.empty<
 		Look,
-		{readonly dim: Uint8Array; readonly full: Uint8Array; readonly mesh: SkinMesh}
+		{readonly dim: Uint8Array; readonly far: Uint8Array; readonly full: Uint8Array; readonly mesh: SkinMesh}
 	>()
+	const layouts = {depth: depthLayout, paint: paintLayout, sampler, skin: skinLayout}
+	const group = {active: Option.none<Crowd>(), build: Option.none<() => Crowd>(), ready: Option.none<Crowd>()}
 	function dress(look: Look) {
 		pipe(
 			MutableHashMap.get(models, look),
 			Option.product(MutableHashMap.get(slim, look)),
 			Option.map(pair => {
 				const [body, source] = pair
-				body.dress(store, source.mesh, source.full, source.dim)
+				const geometry = body.dress(store, source.mesh, source.full, source.dim)
+				if (look === HERO_LOOK) {
+					group.build = Option.some(
+						() =>
+							new Crowd(store, layouts, {
+								dim: source.dim,
+								far: source.far,
+								flat: source.mesh.flat,
+								geometry,
+								texture: body.tex
+							})
+					)
+				}
 				MutableHashMap.remove(slim, look)
 			})
 		)
 	}
 	const slots = MutableHashMap.empty<number, FigureSlot>()
-
 	return {
 		add(asset) {
 			MutableHashMap.set(models, asset.look, new FigureModel(store, asset))
@@ -280,9 +295,21 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		bytes: () => store.bytes.current,
 		compute(pass, view) {
 			pass.setPipeline(pSkin)
+			for (const slot of list) if (slot.on) slot.focus(view)
+			group.active = Option.none()
+			const friends = Array.filter(list, slot => slot.visible && !slot.local && slot.model.look === HERO_LOOK)
+			if (friends.length >= 3) {
+				group.active = Option.map(group.build, build => {
+					const crowd = Option.getOrElse(group.ready, build)
+					group.ready = Option.some(crowd)
+					for (const friend of friends) friend.group()
+					crowd.compute(pass, friends)
+					return crowd
+				})
+			}
+
 			for (const slot of list) {
-				if (slot.on) slot.focus(view)
-				if (slot.inRange) {
+				if (slot.inRange && !slot.grouped) {
 					pass.setBindGroup(0, slot.skin)
 					pass.dispatchWorkgroups(Math.ceil(slot.geometry.points / 64))
 				}
@@ -292,8 +319,17 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			store.destroy()
 		},
 		draw(pass, line) {
+			Option.map(group.active, crowd =>
+				crowd.draw(
+					pass,
+					pFill,
+					pBand,
+					Option.liftPredicate(pRim, () => line > 0),
+					'paint'
+				)
+			)
 			for (const slot of list) {
-				if (slot.visible && slot.inView) {
+				if (!slot.grouped && slot.visible && slot.inView) {
 					bindSlotMesh(pass, slot, pFill, slot.geometry.cut)
 					if (line > 0) {
 						pass.setPipeline(pRim)
@@ -323,8 +359,9 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			}
 		},
 		mirror(pass) {
+			Option.map(group.active, crowd => crowd.draw(pass, pMirror, pMirrorBand, Option.none(), 'mirror'))
 			for (const slot of list) {
-				if (slot.visible) {
+				if (slot.visible && !slot.grouped) {
 					bindSlotMesh(pass, slot, pMirror, slot.geometry.dim)
 					drawSlotRibbons(pass, slot, pMirrorBand)
 				}
@@ -332,8 +369,9 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		read: nth => MutableHashMap.get(slots, nth),
 		shadow(pass) {
+			Option.map(group.active, crowd => crowd.draw(pass, pDepth, pBandDepth, Option.none(), 'shadow'))
 			for (const slot of list) {
-				if (slot.visible) {
+				if (slot.visible && !slot.grouped) {
 					pass.setBindGroup(1, slot.depth)
 					pass.setPipeline(pDepth)
 					pass.setVertexBuffer(0, slot.out)
@@ -343,8 +381,8 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				}
 			}
 		},
-		slim(look, mesh, full, dim) {
-			MutableHashMap.set(slim, look, {dim, full, mesh})
+		slim(look, mesh, full, dim, far) {
+			MutableHashMap.set(slim, look, {dim, far, full, mesh})
 			dress(look)
 		},
 		soles: () =>
@@ -373,12 +411,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 						models,
 						MutableHashMap.get(look),
 						Option.map(model => {
-							const slot = new FigureSlot(
-								store,
-								{depth: depthLayout, paint: paintLayout, sampler, skin: skinLayout},
-								model,
-								nth
-							)
+							const slot = new FigureSlot(store, layouts, model, nth)
 							list[list.length] = slot
 							MutableHashMap.set(slots, nth, slot)
 							return slot

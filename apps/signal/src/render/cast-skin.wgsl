@@ -3,8 +3,11 @@ struct Vert{x:f32,y:f32,z:f32,n:u32,h:u32,info:u32}
 @group(0) @binding(0) var<storage,read> verts:array<Vert>;
 @group(0) @binding(1) var<storage,read> live:array<vec4f>;
 @group(0) @binding(2) var<storage,read_write> outv:array<u32>;
-fn bone(b:u32,p:vec4f)->vec3f{return vec3f(dot(live[b*3u],p),dot(live[b*3u+1u],p),dot(live[b*3u+2u],p));}
-fn raw(g:vec4f,c:i32,r:i32)->vec3f{return live[u32(g.x)+u32(r*i32(g.y)+c)].xyz;}
+// One dispatch row per fighter: 241 vectors of bones and cloth, 48 of colour.
+var<private> poseAt:u32;
+var<private> pointAt:u32;
+fn bone(b:u32,p:vec4f)->vec3f{return vec3f(dot(live[poseAt+b*3u],p),dot(live[poseAt+b*3u+1u],p),dot(live[poseAt+b*3u+2u],p));}
+fn raw(g:vec4f,c:i32,r:i32)->vec3f{return live[poseAt+u32(g.x)+u32(r*i32(g.y)+c)].xyz;}
 fn pick(g:vec4f,c0:i32,r:i32)->vec3f{
  let cols=i32(g.y);var c=c0;
  if(g.w>.5){c=(c+cols*4)%cols;}
@@ -22,15 +25,16 @@ fn wt(t:f32)->vec4f{let s=1.-t;return vec4f(s*s*s,3.*t*t*t-6.*t*t+4.,-3.*t*t*t+3
 fn dw(t:f32)->vec4f{let s=1.-t;return vec4f(-s*s,3.*t*t-4.*t,-3.*t*t+2.*t+1.,t*t)*.5;}
 fn nib(q:vec3f)->f32{return .5+.25*sin(q.x*41.+2.1*sin(q.y*23.+q.z*9.))+.25*sin(q.y*37.+q.z*29.+1.7*sin(q.x*19.));}
 fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
- let k=i*5u;outv[k]=bitcast<u32>(p.x);outv[k+1u]=bitcast<u32>(p.y);outv[k+2u]=bitcast<u32>(p.z);
+ let k=(pointAt+i)*5u;outv[k]=bitcast<u32>(p.x);outv[k+1u]=bitcast<u32>(p.y);outv[k+2u]=bitcast<u32>(p.z);
  outv[k+3u]=pack4x8snorm(vec4f(normalize(n),j));outv[k+4u]=pack4x8snorm(vec4f(normalize(h),w));
 }
 @compute @workgroup_size(64) fn skin(@builtin(global_invocation_id) id:vec3u){
  let i=id.x;if(i>=arrayLength(&verts)){return;}
+ poseAt=id.y*289u;pointAt=id.y*arrayLength(&verts);
  let v=verts[i];let n=unpack4x8snorm(v.n).xyz;let hh=unpack4x8snorm(v.h);let h=hh.xyz;
  let b=v.info&255u;let kind=(v.info>>8u)&255u;
  if(kind<2u){
-  let g=live[64u+kind];let rows=i32(g.z);
+  let g=live[poseAt+64u+kind];let rows=i32(g.z);
   var ci=i32(floor(v.x));if(g.w<.5){ci=clamp(ci,0,i32(g.y)-2);}
   let ri=clamp(i32(floor(v.y)),0,rows-2);
   let tu=v.x-f32(ci);let tv=v.y-f32(ri);
@@ -45,6 +49,6 @@ fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
   put(i,P+N*v.z,T*n.x+B*n.y+N*n.z,T*h.x+B*h.y+N*h.z,hh.w,nib(vec3f(v.x*.1,v.y*.1,f32(kind))));return;
  }
  var p=bone(b,vec4f(v.x,v.y,v.z,1.));
- if(kind==2u){let k=f32(v.info>>16u)/65535.*3.;let j=min(u32(k),2u);p+=mix(live[60u+j].xyz,live[61u+j].xyz,k-f32(j))*min(1.,k*2.);}
+ if(kind==2u){let k=f32(v.info>>16u)/65535.*3.;let j=min(u32(k),2u);p+=mix(live[poseAt+60u+j].xyz,live[poseAt+61u+j].xyz,k-f32(j))*min(1.,k*2.);}
  put(i,p,bone(b,vec4f(n,0.)),bone(b,vec4f(h,0.)),hh.w,nib(vec3f(v.x,v.y,v.z)+f32(b)));
 }

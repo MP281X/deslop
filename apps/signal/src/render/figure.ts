@@ -164,6 +164,37 @@ export class FigureModel {
 		slim.mirror(store, dim)
 		this.full.mirror(store, full)
 		this.slim = Option.some(slim)
+		return slim
+	}
+}
+
+export function bindPose(
+	device: GPUDevice,
+	layouts: FigureLayouts,
+	state: GPUBuffer,
+	bands: GPUBuffer,
+	out: GPUBuffer,
+	texture: GPUTexture
+) {
+	const pose = [
+		{binding: 0, resource: {buffer: state}},
+		{binding: 1, resource: {buffer: bands}}
+	]
+	return {
+		depth: device.createBindGroup({entries: pose, layout: layouts.depth}),
+		paint: device.createBindGroup({
+			entries: [...pose, {binding: 2, resource: texture.createView()}, {binding: 3, resource: layouts.sampler}],
+			layout: layouts.paint
+		}),
+		skin: (geometry: Geometry) =>
+			device.createBindGroup({
+				entries: [
+					{binding: 0, resource: {buffer: geometry.verts}},
+					{binding: 1, resource: {buffer: state}},
+					{binding: 2, resource: {buffer: out}}
+				],
+				layout: layouts.skin
+			})
 	}
 }
 
@@ -178,14 +209,15 @@ export class FigureSlot {
 	private readonly fullSkin: GPUBindGroup
 	private slimSkin: Option.Option<GPUBindGroup> = Option.none()
 	private readonly bindSkin: (geometry: Geometry) => GPUBindGroup
-	private readonly local: boolean
+	readonly local: boolean
+	grouped = false
 	private low = false
 	private seen = true
 	private away = false
 	short = false
 	count = 0
 	readonly words = new Float32Array((TONES + 48) * 4)
-	private readonly bandWords = new Float32Array(RIBBONS * 64)
+	readonly bandWords = new Float32Array(RIBBONS * 64)
 	private readonly bands: GPUBuffer
 	private readonly grids: readonly Grid[]
 	private readonly queue: GPUQueue
@@ -213,24 +245,10 @@ export class FigureSlot {
 		this.state = store.buffer(this.words.byteLength, GPUBufferUsage.STORAGE)
 		this.bands = store.buffer(this.bandWords.byteLength, GPUBufferUsage.STORAGE)
 		this.out = store.buffer(model.look.pack.points * 20, GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX)
-		const pose = [
-			{binding: 0, resource: {buffer: this.state}},
-			{binding: 1, resource: {buffer: this.bands}}
-		]
-		this.depth = store.device.createBindGroup({entries: pose, layout: layouts.depth})
-		this.paint = store.device.createBindGroup({
-			entries: [...pose, {binding: 2, resource: model.tex.createView()}, {binding: 3, resource: layouts.sampler}],
-			layout: layouts.paint
-		})
-		this.bindSkin = geometry =>
-			store.device.createBindGroup({
-				entries: [
-					{binding: 0, resource: {buffer: geometry.verts}},
-					{binding: 1, resource: {buffer: this.state}},
-					{binding: 2, resource: {buffer: this.out}}
-				],
-				layout: layouts.skin
-			})
+		const groups = bindPose(store.device, layouts, this.state, this.bands, this.out, model.tex)
+		this.depth = groups.depth
+		this.paint = groups.paint
+		this.bindSkin = groups.skin
 		this.fullSkin = this.bindSkin(model.full)
 	}
 	get geometry() {
@@ -262,8 +280,15 @@ export class FigureSlot {
 		this.short = d > 4.4
 		const least = d > 6.2 ? ((0.0059 * 2) / view.zoom) * Number.decrement(d) : 0
 		this.count = this.seen ? this.geometry.count(least) : 0
+		this.grouped = false
 	}
 
+	group() {
+		this.grouped = true
+		this.low = true
+		this.short = true
+		this.count = this.inView ? this.geometry.count(0.065) : 0
+	}
 	get visible() {
 		return this.inRange && !this.sinks
 	}

@@ -1,5 +1,5 @@
 // Downloaded once after the first picture. Both bodies keep their own paint and cloth.
-// Each record is five counts, the four word-aligned mesh buffers and two mirror cuts.
+// Each record is six counts, the four word-aligned mesh buffers and two mirror cuts and the group cut.
 import {Effect} from 'effect'
 
 import {HERO_LOOK, FOE_LOOK} from './looks.ts'
@@ -21,7 +21,7 @@ export const loadSlim = Effect.fn('Slim.loadSlim')(function* (backend: WorkerBac
 		return new Uint8Array(unpacked, start, size)
 	}
 	for (const look of [HERO_LOOK, FOE_LOOK]) {
-		const head = new Uint32Array(unpacked, cursor.offset, 5)
+		const head = new Uint32Array(unpacked, cursor.offset, 6)
 		cursor.offset += head.byteLength
 		const points = atNum(head, 0)
 		const corners = atNum(head, 1)
@@ -32,6 +32,7 @@ export const loadSlim = Effect.fn('Slim.loadSlim')(function* (backend: WorkerBac
 		const lines = take(strokes * 60)
 		const full = take(atNum(head, 3) * 2)
 		const dim = take(atNum(head, 4) * 2)
-		cast.slim(look, {flat, index, strokes: lines, verts}, full, dim)
+		const far = take(atNum(head, 5) * 2)
+		cast.slim(look, {flat, index, strokes: lines, verts}, full, dim, far)
 	}
 })
