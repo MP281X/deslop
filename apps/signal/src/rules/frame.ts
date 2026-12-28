@@ -12,6 +12,7 @@ import {HZ, fromShortAngle, shortAngle} from './wire.ts'
 
 // One, as it travels in a byte.
 const ONE = 127
+const SOFT_RE = /crate|bench|tree|trunk|branch|bread/u
 const KINDS = [
 	'hit',
 	'parry',
@@ -46,7 +47,10 @@ const KINDS = [
 	'wave',
 	'wavehit',
 	'wavebreak',
-	'beckon'
+	'beckon',
+	'broken',
+	'step',
+	'scrape'
 ] as const
 // These carry a clock of their own, independent of when the message arrives.
 const TIMED = ['wave', 'wavehit', 'wavebreak', 'beckon', 'white', 'red'] as const
@@ -69,7 +73,10 @@ const STRIKES = [
 	'fallcut',
 	'cut',
 	'heavy',
-	'hurt'
+	'hurt',
+	'broken',
+	'step',
+	'scrape'
 ] as const
 
 export const FRAME = 2
@@ -85,6 +92,7 @@ export type WireEvent = {
 	readonly n: string
 	readonly power: number
 	readonly seed: number
+	readonly soft: boolean
 	readonly source: number
 	readonly t: number
 	readonly target: number
@@ -172,6 +180,9 @@ function writeMark(writer: Writer, view: ActorView, friend: Option.Option<Friend
 	writer.f32(view.y)
 }
 
+function wall(n: string) {
+	return n === 'wall' || n === 'scrape'
+}
 function writeEvent(writer: Writer, event: SimEvent) {
 	writer.u8(Option.getOrElse(kindOf(event.n), Function.constant(0)))
 	writer.i8(event.source)
@@ -195,6 +206,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	writer.i8(event.along.z * ONE)
 	writer.f32(event.at.y)
 	if (!timed(event.n)) writer.f32(event.power)
+	if (wall(event.n)) writer.u8(SOFT_RE.test(event.thing) ? 1 : 0)
 }
 
 export function writeFrame(game: Game, told: readonly SimEvent[], sight: Sight) {
@@ -249,6 +261,7 @@ function readEvent(reader: Reader) {
 		n,
 		power: strike && !extra ? reader.f32() : timedPower,
 		seed,
+		soft: wall(n) && reader.u8() === 1,
 		source,
 		t,
 		target,

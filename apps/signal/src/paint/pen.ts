@@ -4,7 +4,7 @@ import {Array, Number} from 'effect'
 
 import type {CameraTuple} from '#render/engine.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
-import {Vec} from '#rules/vector.ts'
+import {Vec, roundPoint} from '#rules/vector.ts'
 
 const VERTICES = 18_432
 export const STRIDE = 12
@@ -23,7 +23,7 @@ export class Point extends Vec {
 	width = 0
 	wear = 0
 	setTip(width: number, wear = 0) {
-		this.put(Math.fround(this.x), Math.fround(this.y), Math.fround(this.z))
+		roundPoint(this)
 		this.width = Math.fround(width)
 		this.wear = Math.fround(wear)
 	}

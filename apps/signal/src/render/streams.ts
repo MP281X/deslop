@@ -208,7 +208,7 @@ export class DrawOrder {
 	}
 }
 
-function asBytes(source: ArrayBuffer | ArrayBufferView) {
+export function asBytes(source: ArrayBuffer | ArrayBufferView) {
 	if (source instanceof ArrayBuffer) return new Uint8Array(source)
 	return new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
 }

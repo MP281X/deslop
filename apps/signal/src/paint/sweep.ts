@@ -56,7 +56,7 @@ export class Sweep {
 	readonly foe: boolean
 	private readonly pen: Pen
 	private readonly history = Array.makeBy(HOLD, () => new Edge())
-	private readonly speed = new Vec()
+	readonly speed = new Vec()
 	private readonly last = new Vec()
 	private readonly a = new Vec()
 	private readonly b = new Vec()

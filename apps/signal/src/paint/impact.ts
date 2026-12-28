@@ -35,7 +35,7 @@ const STREAK = [0.55, 0.5, 0.26]
 const SIZE = [0.0095, 0.007, 0.0045]
 const THIRD_RE = /3|fallcut|slam/u
 
-function weightOf(move: string, source: number) {
+export function weightOf(move: string, source: number) {
 	if (String.includes(move, 'heavy')) return 2
 	return source >= FRIENDS || THIRD_RE.test(move) ? 1 : 0
 }

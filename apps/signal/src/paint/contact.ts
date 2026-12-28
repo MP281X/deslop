@@ -7,15 +7,11 @@ import type {Pen} from './pen.ts'
 import type {Sweep} from './sweep.ts'
 
 import {atNum, clamp, forRange, larger, smaller, smooth} from '#rules/math.ts'
-import {Vec} from '#rules/vector.ts'
+import {Vec, roundPoint} from '#rules/vector.ts'
 
 const LENGTH = 17
 const DRY = [0, 0.18, 0.4, 0.62, 0.82]
 const AXES = ['x', 'y', 'z'] as const
-
-function round(point: Vec) {
-	return point.put(Math.fround(point.x), Math.fround(point.y), Math.fround(point.z))
-}
 
 class Trace {
 	private readonly points = Array.makeBy(64, () => new Vec())
@@ -35,7 +31,7 @@ class Trace {
 		const distance = point.distance(last)
 		if (distance < 0.02) return true
 		const take = smaller(distance, back - this.length)
-		round(this.point(this.count).between(last, point, take / distance))
+		roundPoint(this.point(this.count).between(last, point, take / distance))
 		this.count = Number.increment(this.count)
 		this.length += take
 		return this.length < back && this.count < 62
@@ -43,7 +39,7 @@ class Trace {
 	private past(sweep: Sweep, at: Vec, dir: Vec, back: number) {
 		this.count = 1
 		this.length = 0
-		round(this.point(0).set(at))
+		roundPoint(this.point(0).set(at))
 		this.along.difference(sweep.tip, sweep.base)
 		const size = this.along.dot(this.along)
 		const share = clamp(this.next.difference(at, sweep.base).dot(this.along) / (size === 0 ? 1 : size), 0, 1.1)
@@ -57,7 +53,7 @@ class Trace {
 		this.step.difference(last, this.point(larger(0, this.count - 2)))
 		if (this.step.length() < 0.01) this.step.scaled(dir, -1)
 		else this.step.unit()
-		round(this.point(this.count).sum(last, this.step, back - this.length))
+		roundPoint(this.point(this.count).sum(last, this.step, back - this.length))
 		this.count = Number.increment(this.count)
 	}
 	private bend(at: Vec, dir: Vec) {
@@ -84,7 +80,7 @@ class Trace {
 		const a = this.point(walk.i)
 		const b = this.point(Number.increment(walk.i))
 		const length = a.distance(b)
-		round(out.between(a, b, smaller(1, walk.r / (length === 0 ? 1 : length))))
+		roundPoint(out.between(a, b, smaller(1, walk.r / (length === 0 ? 1 : length))))
 	}
 	write(path: Vec[], sweep: Sweep, at: Vec, dir: Vec, weight: number) {
 		const back = weight === 0 ? 1.15 : 1.4
@@ -100,7 +96,7 @@ class Trace {
 			} else {
 				this.here.add(this.step.sum(dir, this.turn, distance).unit(), distance - progress.distance)
 				progress.distance = distance
-				round(point.set(this.here))
+				roundPoint(point.set(this.here))
 			}
 		})
 		forRange(0, 3, () => {
@@ -108,7 +104,7 @@ class Trace {
 			forRange(1, Number.decrement(LENGTH), i => {
 				const point = path[i] ?? this.step
 				this.next.set(point)
-				round(
+				roundPoint(
 					point
 						.scale(2)
 						.add(this.here)

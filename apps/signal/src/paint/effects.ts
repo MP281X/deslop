@@ -7,6 +7,7 @@ import {Impacts} from './impact.ts'
 import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
 import {makeProgram} from './program.ts'
+import {Stains} from './stains.ts'
 import {Trail} from './trail.ts'
 import {Wave} from './wave.ts'
 import {World} from './world.ts'
@@ -36,6 +37,7 @@ export type Effects = {
 
 class Fight {
 	private readonly impacts: Impacts
+	readonly stains: Stains
 	readonly prints = new Prints()
 	private readonly blades = new WeakMap<Fighter, Blade>()
 	private readonly land: Land
@@ -43,7 +45,8 @@ class Fight {
 	private readonly trail = new Trail()
 	private waves: Wave[] = []
 	private readonly world = new World()
-	constructor(pen: Pen, land: Land) {
+	constructor(pen: Pen, land: Land, engine: Engine) {
+		this.stains = new Stains(engine)
 		this.impacts = new Impacts(pen)
 		this.pen = pen
 		this.land = land
@@ -68,8 +71,10 @@ class Fight {
 		if (Array.isReadonlyArrayEmpty(frame.events)) return
 		for (const event of frame.events) {
 			Option.map(this.bladeAt(frame, event.source), blade => {
+				Option.map(this.stains.hear(event, frame, blade), impact =>
+					this.impacts.hear(impact, frame, blade, this.bladeAt(frame, event.target))
+				)
 				blade.hear(event)
-				this.impacts.hear(event, frame, blade, this.bladeAt(frame, event.target))
 			})
 			if (event.n === 'wave') this.hear(event)
 			if (event.n === 'dashend' && event.source === frame.slot) this.trail.stop()
@@ -83,6 +88,7 @@ class Fight {
 			Option.map(frame.pose(one.nth), pose => this.blade(one.body).watch(pose, frame.wall, frame.seconds))
 		}
 		this.receive(frame)
+		this.stains.step(frame)
 		for (const one of frame.standing) {
 			if (one.nth === 0) Option.map(frame.pose(0), pose => this.trail.draw(one.body, pose, this.pen, frame.seconds))
 		}
@@ -111,6 +117,9 @@ class Fight {
 
 export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Land) {
 	const pen = new Pen()
-	const fight = new Fight(pen, land)
-	return {draw: yield* makeProgram(engine, pen, fight.prints), update: frame => fight.update(frame)} satisfies Effects
+	const fight = new Fight(pen, land, engine)
+	return {
+		draw: yield* makeProgram(engine, pen, fight.prints, fight.stains.ground),
+		update: frame => fight.update(frame)
+	} satisfies Effects
 })

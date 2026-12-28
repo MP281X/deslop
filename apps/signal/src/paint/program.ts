@@ -1,6 +1,8 @@
 // One draw in the street's own depth buffer and lighting bind group.
 import {Effect} from 'effect'
 
+import {makeGround} from './ground.ts'
+import type {Ground} from './ground.ts'
 import {STRIDE} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {makePrints} from './prints.ts'
@@ -10,7 +12,7 @@ import strokes from './strokes.wgsl?raw'
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
 
-export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen, prints: Prints) {
+export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen, prints: Prints, ground: Ground) {
 	const device: GPUDevice = engine.device
 	const module = device.createShaderModule({code: common + strokes, label: 'Fight strokes'})
 	const program = yield* Effect.promise(() =>
@@ -49,7 +51,9 @@ export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen
 			}
 		})
 	)
-	const print = yield* makePrints(engine, module, prints)
+	const [print, press] = yield* Effect.all([makePrints(engine, module, prints), makeGround(engine, ground)], {
+		concurrency: 'unbounded'
+	})
 	const vertices = device.createBuffer({
 		size: pen.vertices.byteLength,
 		usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
@@ -60,6 +64,7 @@ export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen
 	})
 	return (pass: GPURenderPassEncoder) => {
 		print(pass)
+		press(pass)
 		if (pen.size === 0) return
 		device.queue.writeBuffer(vertices, 0, pen.vertices, 0, pen.count * STRIDE)
 		device.queue.writeBuffer(indices, 0, pen.indices, 0, pen.size + (pen.size % 2))

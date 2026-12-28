@@ -124,6 +124,7 @@ const CLOSED = new Float32Array(32)
 
 export type Engine = {
 	readonly add: (key: string, body: StretchRenderBody) => boolean
+	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	// Who is to be seen is written here before each picture.
 	readonly cast: CastRenderer
 	readonly destroy: () => void
@@ -134,6 +135,7 @@ export type Engine = {
 	readonly glass: GlassPassInfo
 	readonly init: (key: string, body: StretchRenderBody) => number
 	readonly next: (key: string, limit: number) => boolean
+	readonly noise: Uint8Array
 	readonly stats: StreamStats
 }
 
@@ -1846,6 +1848,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	return {
 		add: stream.add,
+		areas: stream.areas,
 		cast,
 		destroy() {
 			cast.destroy()
@@ -2243,6 +2246,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		glass: {depthFormat, format, samples: 4},
 		init: stream.init,
 		next: stream.next,
+		noise,
 		stats
 	} satisfies Engine
 })

@@ -328,3 +328,8 @@ export class Nearest {
 		)
 	}
 }
+
+// As it survives a round trip through a Float32 vertex buffer.
+export function roundPoint(point: Vec) {
+	return point.put(Math.fround(point.x), Math.fround(point.y), Math.fround(point.z))
+}
