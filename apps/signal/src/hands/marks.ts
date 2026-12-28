@@ -12,7 +12,7 @@ import {Ink} from './strokes.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import type {Touch} from './touch.ts'
 
-import type {Body} from '#rules/body.ts'
+import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, larger, lerp, smaller} from '#rules/math.ts'
 import {FRIENDS, Word} from '#rules/wire.ts'
 
@@ -34,7 +34,7 @@ const WINGS = [
 export type Standing = {
 	// Where he is shown, which is not always where his body is.
 	readonly at: Spot
-	readonly body: Body
+	readonly body: Fighter
 	// What is left of his life, 0 to 1.
 	readonly left: number
 	// 0 is who plays here, else one more than his slot.

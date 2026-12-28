@@ -311,6 +311,8 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						cam,
 						clock: focus.seconds,
 						events: Option.match(options.friends.current, {onNone: () => [], onSome: session => session.takeEvents()}),
+						pose: nth => actors.pose(nth),
+						seconds,
 						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),
 						standing,
 						wall: frameStart / 1000

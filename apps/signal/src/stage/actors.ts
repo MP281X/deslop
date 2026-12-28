@@ -23,6 +23,15 @@ export class Actors {
 		this.cast = cast
 	}
 
+	// Exact pose given to the renderer, including cloth and network offsets.
+	pose(nth: number) {
+		return pipe(
+			this.dressed,
+			MutableHashMap.get(nth),
+			Option.map(one => one.drapes.pose)
+		)
+	}
+
 	// `seconds` since the last picture. Cloth goes as fast as its body, and never quite stops.
 	show(standing: readonly Standing[], eye: Spot, seconds: number, arrival: Arrival) {
 		const seen = Array.filter(standing, one => Math.hypot(one.at.x - eye.x, one.at.z - eye.z) < SEEN)

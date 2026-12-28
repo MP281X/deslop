@@ -268,8 +268,12 @@ export class Pilot {
 	}
 
 	step(now: number) {
-		if (this.me.dead) this.me.want.put(0, 0, 0)
-		else this.steer(now)
+		if (this.me.dead) {
+			this.me.want.put(0, 0, 0)
+			this.me.sees = false
+		} else {
+			this.steer(now)
+		}
 		if (this.me.act.def.power === 0) this.me.forget()
 	}
 

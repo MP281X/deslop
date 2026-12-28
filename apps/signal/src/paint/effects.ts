@@ -1,13 +1,15 @@
 // Starts after the first picture. Events are authoritative; positions are
 // those the camera sees, including corrections between server frames.
-import {Array, Effect} from 'effect'
+import {Array, Effect, Option} from 'effect'
 
 import {Pen} from './pen.ts'
 import {makeProgram} from './program.ts'
+import {Trail} from './trail.ts'
 import {Wave} from './wave.ts'
 import {World} from './world.ts'
 
 import type {Standing} from '#hands/marks.ts'
+import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
@@ -17,6 +19,8 @@ export type Picture = {
 	readonly cam: CameraTuple
 	readonly clock: number
 	readonly events: readonly WireEvent[]
+	readonly pose: (nth: number) => Option.Option<ActorPose>
+	readonly seconds: number
 	readonly slot: number
 	readonly standing: readonly Standing[]
 	readonly wall: number
@@ -29,6 +33,7 @@ export type Effects = {
 class Fight {
 	private readonly land: Land
 	private readonly pen: Pen
+	private readonly trail = new Trail()
 	private waves: Wave[] = []
 	private readonly world = new World()
 	constructor(pen: Pen, land: Land) {
@@ -39,11 +44,18 @@ class Fight {
 		for (const wave of this.waves) if (wave.shorten(event)) return
 		this.waves[this.waves.length] = new Wave(event, this.pen, this.land)
 	}
-	update(frame: Picture) {
-		this.pen.look(frame.cam)
+	private receive(frame: Picture) {
 		for (const event of frame.events) {
 			if (event.n === 'wave') this.hear(event)
+			if (event.n === 'dashend' && event.source === frame.slot) this.trail.stop()
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
+		}
+	}
+	update(frame: Picture) {
+		this.pen.look(frame.cam)
+		this.receive(frame)
+		for (const one of frame.standing) {
+			if (one.nth === 0) Option.map(frame.pose(0), pose => this.trail.draw(one.body, pose, this.pen, frame.seconds))
 		}
 		if (Array.isArrayNonEmpty(this.waves)) {
 			this.waves = Array.filter(this.waves, wave => frame.clock - wave.event.t / 1000 <= 1.1)

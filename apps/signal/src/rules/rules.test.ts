@@ -241,6 +241,19 @@ describe('portable maths', () => {
 })
 
 describe('a journal without changes', () => {
+	it('does not turn a fallen head after the last lock', () => {
+		const game = twoFriends()
+		game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: 3, z: 6}))
+		const asked = makeInputs()
+		Option.getOrThrow(Array.head(asked)).lock = FRIENDS
+		wait(game, 2, asked)
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		assert.isTrue(hero.sees)
+		fell(game, 0)
+		wait(game, 2, asked)
+		assert.isFalse(hero.sees)
+	})
+
 	it('carries a held stick and lock into both copies when a friend joins', () => {
 		const game = twoFriends()
 		game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: 3, z: 6}))
