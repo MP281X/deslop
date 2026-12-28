@@ -6,7 +6,7 @@ import {Route} from 'effect/ui'
 import {WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, Wall} from '@deslop/components/wall'
 
-import {RpcMember} from './auth.ts'
+import {RpcAdmin, RpcUser} from './auth.ts'
 import {LocalCause} from './cause.ts'
 
 // The contract of an app whose whole screen is a wall of tiles: its server describes the wall, and `client/wall.ts` is every surface's side of it.
@@ -17,7 +17,7 @@ export class WallError extends Schema.TaggedError<WallError, {readonly brand: un
 	message: Schema.String
 }) {}
 
-export const WallRpcs = RpcGroup.make(
+const group = RpcGroup.make(
 	// The wall as it changes, over a range where its page has one to choose.
 	Rpc.make('wall.watch', {
 		error: WallError,
@@ -34,7 +34,10 @@ export const WallRpcs = RpcGroup.make(
 			tile: TileId
 		}
 	})
-).middleware(RpcMember)
+)
+
+// An app says with the one it serves whose wall it is: the admin's alone, or each user's own.
+export const WallRpcs = {admin: group.middleware(RpcAdmin), user: group.middleware(RpcUser)}
 
 // What `wall.watch` answers: a wall each time it changes, its squares only from where they did, `message` said where it cannot be read.
 export function watchWall<E, R>(walls: Stream.Stream<Wall, E, R>, message: string) {

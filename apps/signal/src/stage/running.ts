@@ -1,8 +1,7 @@
 // Everything the moving player needs after the first view of the street.
-import {Effect, Fiber} from 'effect'
+import {Effect} from 'effect'
 
 import {Actors} from './actors.ts'
-import {playerOf} from './player.ts'
 
 import {Camera} from '#hands/camera.ts'
 import {CityView} from '#hands/city-view.ts'
@@ -32,14 +31,11 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	const streets = new CityView(options.city, options.sight)
 	const hands = new Hands({
 		canvas: options.canvas,
-		land: options.city,
 		run: options.run,
 		screen: options.screen,
 		signal: yield* Effect.abortSignal
 	})
-	const edges = yield* Effect.forkScoped(hands.prepare(playerOf(localGame, 0)))
 	const brushes = yield* makeBrushes(options.engine.device, options.engine.glass)
-	yield* Fiber.join(edges)
 	return {
 		actors: new Actors(options.engine.cast),
 		another: options.another,

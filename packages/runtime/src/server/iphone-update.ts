@@ -19,6 +19,7 @@ import {HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 
 import {route} from '#server/auth.ts'
 import {packageRoot} from '#server/package.ts'
 import {dataDirectory} from '#server/store.ts'
+import {OpenTo} from '#server/strangers.ts'
 import {IPHONE_EXPORT, IPhoneExport} from '#shared/iphone-update.ts'
 import type {IPhoneAsset} from '#shared/iphone-update.ts'
 import {IPHONE_UPDATE_PATH} from '#shared/origins.ts'
@@ -42,6 +43,7 @@ export const firstServed = Effect.fnUntraced(function* (file: string, hash: stri
 
 // Expo's update protocol, for the person Gateway lets in: a phone on the tailnet needs no sign-in. An app without an iPhone part has no route.
 export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
+	const access = (yield* OpenTo) === 'admin' ? 'admin' : 'user'
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
@@ -80,7 +82,7 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 		{contentType: 'application/expo+json', headers}
 	)
 	return [
-		route.member(
+		route[access](
 			'GET',
 			IPHONE_UPDATE_PATH,
 			Effect.map(HttpServerRequest.HttpServerRequest, request =>
@@ -90,7 +92,7 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 					: HttpServerResponse.empty({headers, status: 204})
 			)
 		),
-		route.member(
+		route[access](
 			'GET',
 			`${IPHONE_UPDATE_PATH}/:hash`,
 			Effect.gen(function* () {

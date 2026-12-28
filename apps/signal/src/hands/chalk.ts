@@ -1,5 +1,4 @@
-// White chalk, violet-black ink, then the marks between the fingers.
-// Two alternating grips.
+// The grip under the thumb: white chalk, violet-black ink, then the marks between the fingers. Two alternate.
 import {Array, Option, Predicate} from 'effect'
 
 import type {Dot} from './strokes.ts'
@@ -62,46 +61,42 @@ export function chalkSheet() {
 }
 
 export type Drawn = {readonly angle: number; readonly at: Dot}
-export type Grip = Drawn & {readonly held: boolean; readonly key: number}
+export type Grip = Drawn & {readonly held: boolean}
 type Live = Grip & {readonly born: number}
 
 export class Signs {
 	count = 0
-	readonly data = new Float32Array(8 * 12)
-	private readonly slots = [Option.none<Live>(), Option.none<Live>()]
+	readonly data = new Float32Array(8 * 8)
+	private slot = Option.none<Live>()
 	private torn: readonly {readonly grip: Live; readonly since: number}[] = []
 
-	put(index: number, next: Option.Option<Grip>, now: number) {
-		const was = this.slots[index] ?? Option.none<Live>()
-		const kept = Option.filter(was, one => Option.exists(next, two => one.key === two.key))
-		if (Option.isNone(kept)) {
+	put(next: Option.Option<Grip>, now: number) {
+		const was = this.slot
+		if (Option.isNone(next)) {
 			Option.map(was, grip => {
 				this.torn = Array.takeRight([...this.torn, {grip, since: now}], 4)
 			})
 		}
-		this.slots[index] = Option.map(next, grip => ({...grip, born: Option.getOrUndefined(kept)?.born ?? now}))
+		this.slot = Option.map(next, grip => ({...grip, born: Option.getOrUndefined(was)?.born ?? now}))
 	}
 
-	write(at: number, options: {readonly keys: boolean; readonly still: boolean}) {
+	// `key` is where the key on the keyboard is told.
+	write(at: number, options: {readonly key: Option.Option<Dot>; readonly still: boolean}) {
 		function drawing(grip: Live) {
 			return options.still ? 0 : Math.floor((at - grip.born) / REDRAW) % 2
 		}
-		for (const slot of this.slots) {
-			Option.map(slot, grip => {
-				this.add(grip, {
-					alpha: 1,
-					drawing: drawing(grip),
-					from: -1,
-					size: grip.held ? 1.15 : 1,
-					to: at - grip.born < WIPE && !options.still ? 0.55 : 2
-				})
+		Option.map(this.slot, grip => {
+			this.add(grip, {
+				alpha: 1,
+				drawing: drawing(grip),
+				from: -1,
+				size: grip.held ? 1.15 : 1,
+				to: at - grip.born < WIPE && !options.still ? 0.55 : 2
 			})
-		}
-		if (options.keys) {
-			Option.map(this.slots[0] ?? Option.none<Live>(), grip => {
-				this.add({angle: 0, at: {x: grip.at.x, y: grip.at.y + 22}}, {alpha: 1, drawing: 3, from: -1, size: 0.42, to: 2})
-			})
-		}
+		})
+		Option.map(options.key, spot => {
+			this.add({angle: 0, at: spot}, {alpha: 1, drawing: 3, from: -1, size: 0.42, to: 2})
+		})
 		this.torn = Array.filter(this.torn, one => at - one.since < WIPE)
 		for (const one of this.torn) this.add(one.grip, {alpha: 1, drawing: drawing(one.grip), from: 0.55, size: 1, to: 2})
 	}

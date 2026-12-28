@@ -31,6 +31,7 @@ export const iconOf = TileMark.match({
 		pipe(icons, Record.get(mark.app), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})})),
 	Brand: mark => ({pixel: false, source: brandMarks[mark.brand]}),
 	Logo: mark => ({pixel: false, source: mark.source}),
+	Person: mark => ({initial: String.toUpperCase(String.takeLeft(mark.name, 1)), person: mark.source}),
 	Symbol: Struct.pick(['symbol'])
 })
 
@@ -42,7 +43,7 @@ function cardRow<Content>(id: string, content: Content) {
 
 function openedCard(tile: Tile) {
 	const link = Option.map(tile.url, url => ({label: 'Open', symbol: 'arrow.up.right', url}))
-	const alone = !tile.takes && Option.isNone(link)
+	const alone = !tile.takes && Option.isNone(link) && Array.isReadonlyArrayEmpty(tile.acts)
 	const day =
 		Array.isReadonlyArrayNonEmpty(tile.hours) && !Array.some(tile.measures, measure => Tile.counts(tile, measure))
 	const peak = Option.getOrUndefined(Hour.peakText(tile.hours, {days: false, prefix: 'Peak '}))
@@ -78,7 +79,7 @@ function openedCard(tile: Tile) {
 // A wall's tile as its Swift view reads it.
 export function tileData(tile: Tile) {
 	return {
-		...Struct.pick(tile, ['dimmed', 'figure', 'health', 'id', 'name', 'shared', 'words']),
+		...Struct.pick(tile, ['acts', 'dimmed', 'figure', 'health', 'id', 'name', 'shared', 'words']),
 		badge: Option.getOrUndefined(tile.badge),
 		card: openedCard(tile),
 		hours: dayOf(tile.hours, {days: false}),
@@ -89,6 +90,7 @@ export function tileData(tile: Tile) {
 		removal: Option.getOrUndefined(
 			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
 		),
+		row: false,
 		small: false,
 		spoken: Tile.spoken(tile)
 	}

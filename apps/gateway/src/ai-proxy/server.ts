@@ -24,7 +24,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {AI_APP_HEADER, AccountRefusal, AiApp} from '@deslop/runtime/shared/ai'
 import {AuthError, outageUnlessRefused} from '@deslop/runtime/shared/auth'
-import type {User, UserId} from '@deslop/runtime/shared/auth'
+import type {UserId} from '@deslop/runtime/shared/auth'
 import {answered, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {AiKey, AiKeyEntry, AiKeyId, AiProvider, PROVIDERS, REFUSALS, keyProvider} from './contract.ts'
@@ -169,7 +169,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			keys: Effect.fn('AiProxy.keys')((id: UserId) => asOutage(listKeys(id))),
 			mark,
 			proxy: Effect.fn('AiProxy.proxy')(
-				function* (person: User, rest: string) {
+				function* (payer: UserId, rest: string) {
 					const request = yield* HttpServerRequest.HttpServerRequest
 					const at = yield* DateTime.now
 					const app = Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER])
@@ -184,7 +184,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					}
 					const body = new Uint8Array(yield* request.arrayBuffer)
 					// Read once the whole upload is in, so a key deleted meanwhile never starts a call.
-					const key = Option.getOrUndefined(yield* asOutage(findKey({owner: person.id, provider: call.provider})))
+					const key = Option.getOrUndefined(yield* asOutage(findKey({owner: payer, provider: call.provider})))
 					if (Predicate.isUndefined(key)) {
 						return failure(`Save your ${PROVIDERS[call.provider].name} key in Gateway`, 402)
 					}
@@ -240,7 +240,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				})
 			),
 			removeKey: Effect.fn('AiProxy.removeKey')(function* (id: UserId, key: AiKeyId) {
-				yield* Effect.annotateCurrentSpan('userId', id)
 				const gone = yield* pipe(
 					sql`DELETE FROM ${sql(AiKey.table)} WHERE owner = ${id} AND keyId = ${key} RETURNING keyId`,
 					Reactivity.mutation({aiKeys: [id]}),
@@ -255,7 +254,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			}),
 			// Whether it is another key than the one saved.
 			setKey: Effect.fn('AiProxy.setKey')(function* (id: UserId, secret: AiKey['secret']) {
-				yield* Effect.annotateCurrentSpan('userId', id)
 				return yield* pipe(
 					saveKey({
 						keyId: AiKeyId.make(yield* random.uuidV4()),

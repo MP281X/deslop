@@ -39,5 +39,5 @@ const scan = Effect.fnUntraced(function* (lose: Chapters['Service']['lose']) {
 })
 
 export const scans = layerHttp(
-	Effect.map(Chapters, chapters => [route.member('GET', '/api/scans/:provider/:page', scan(chapters.lose))])
+	Effect.map(Chapters, chapters => [route.user('GET', '/api/scans/:provider/:page', scan(chapters.lose))])
 )

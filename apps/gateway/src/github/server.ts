@@ -6,7 +6,7 @@ import {HttpClientRequest} from 'effect/http'
 import type {HttpClient} from 'effect/http'
 
 import {Origins} from '@deslop/runtime/server/origins'
-import {asAuthError, AuthError, DEVELOPER, outageUnlessRefused, UserId} from '@deslop/runtime/shared/auth'
+import {asAuthError, DEVELOPER, outageUnlessRefused, UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
@@ -16,18 +16,16 @@ import {accessTokenOf} from './token.ts'
 
 const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/gateway'}
 
-// How GITHUB_ADMINS names the one account let in: its number, which stays when its login changes hands.
+// How GITHUB_ADMINS names the admin's account: its number, which stays when its login changes hands.
 export const AllowedAccount = Schema.String.check(
-	Schema.isPattern(/^[1-9]\d*$/u, {message: 'Set GITHUB_ADMINS to the one GitHub user id let in'})
+	Schema.isPattern(/^[1-9]\d*$/u, {message: 'Set GITHUB_ADMINS to the GitHub user id of the one admin'})
 )
 
-// The one person let in; a local install's is its developer. Gateway does not start without knowing who.
+// The one admin; a local install's is its developer. Gateway does not start without knowing who.
 export const ownerId = Effect.gen(function* () {
 	if (Option.isNone((yield* Origins).domain)) return DEVELOPER.id
 	return UserId.make(`github:${yield* Config.schema(AllowedAccount, 'GITHUB_ADMINS')}`)
 })
-
-export const noAccess = AuthError.make({message: 'This account has no access', reason: 'Refused'})
 
 // A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; a Gateway restart drops the key and cancels it.
 export class GitHub extends Context.Service<GitHub>()('@deslop/gateway/github/server/GitHub', {

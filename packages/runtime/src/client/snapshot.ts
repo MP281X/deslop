@@ -44,7 +44,7 @@ export type SnapshotStorage = {
 export type SnapshotHostOptions = {
 	readonly app: string
 	// Browser cookie only. Missing or unreadable iPhone credentials never retire the saved view or outbox.
-	readonly browserCookie?: Effect.Effect<boolean>
+	readonly browserCookie?: Effect.Effect<Option.Option<string>>
 	readonly clearFiles?: readonly Effect.Effect<void, SnapshotError>[]
 	readonly origin: string
 	readonly storage: SnapshotStorage
@@ -101,9 +101,14 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					const copy = Option.getOrUndefined(Option.flatMap(yield* read('copy'), Schema.decodeOption(Text)))
 					if (Predicate.isUndefined(copy)) return Option.none()
 					if (copy.key.app !== host.app || copy.key.origin !== host.origin) return Option.none()
-					if (Predicate.isNotUndefined(host.browserCookie) && copy.key.signOut && !(yield* host.browserCookie)) {
-						yield* clear
-						return Option.none()
+					if (Predicate.isNotUndefined(host.browserCookie)) {
+						const cookie = yield* host.browserCookie
+						if (copy.key.signOut && Option.isNone(cookie)) {
+							yield* clear
+							return Option.none()
+						}
+						// Another account signed in at Gateway since, so what the one before kept is not shown. It goes once a server names the new one.
+						if (Option.isSome(cookie) && !Equal.equals(cookie, yield* read('session'))) return Option.none()
 					}
 					return Option.some(copy)
 				}),

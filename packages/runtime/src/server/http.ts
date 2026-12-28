@@ -3,22 +3,23 @@ import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
 
-import {Array, ByteSize, Config, Effect, Layer, Option, Predicate, Ref, String, pipe} from 'effect'
+import {Array, ByteSize, Config, Context, Effect, Layer, Option, Predicate, Ref, String, pipe} from 'effect'
 import type {Scope} from 'effect'
 
-import {HttpIncomingMessage, HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpClient, HttpIncomingMessage, HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import type {HttpRouter} from 'effect/http'
 import {RpcSerialization} from 'effect/rpc'
 
 import {accountRoutes} from '#server/account.ts'
-import {clientAddress, route} from '#server/auth.ts'
+import {clientAddress, orAdmin, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
 import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
+import {asMachine} from '#server/machine.ts'
 import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
 import {layerStartup} from '#server/rounds.ts'
 import {AppRouter, OTLP_PATHS, isUnrecorded, pathOf} from '#server/router.ts'
-import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
+import {OpenTo, layerWithoutCallers} from '#server/strangers.ts'
 import {layerOtlp} from '#shared/otlp.ts'
 import {RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 import {layerAnswers} from '#shared/spans.ts'
@@ -39,7 +40,7 @@ export function layerHttp<const Routes extends readonly AccessRoute<unknown, unk
 	return Layer.effectDiscard(
 		Effect.gen(function* () {
 			const registered = yield* Effect.isEffect(routes) ? routes : Effect.succeed(routes)
-			yield* (yield* AppRouter).router.addAll(registered)
+			yield* (yield* AppRouter).router.addAll(Array.map(registered, orAdmin))
 		})
 	)
 }
@@ -103,15 +104,26 @@ export function layerTelemetry(options: {readonly receiver: boolean}) {
 			const metadata = yield* packageMetadata
 			const domain = (yield* Origins).domain
 			if (Option.isNone(domain)) return Layer.empty
-			const exported = layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, {
-				runtime: 'server',
-				tracesOnly: options.receiver,
-				version: metadata.version
-			})
+			// Scope knows this machine's apps by their key, and asks nobody about them.
+			const exported = Layer.provide(
+				layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, {
+					runtime: 'server',
+					tracesOnly: options.receiver,
+					version: metadata.version
+				}),
+				Layer.effect(
+					HttpClient.HttpClient,
+					Effect.gen(function* () {
+						return (yield* asMachine)(
+							Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+						)
+					})
+				)
+			)
 			return pipe(
 				layerAnswers,
 				Layer.provideMerge(layerStartup),
-				Layer.provideMerge((yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
+				Layer.provideMerge((yield* OpenTo) === 'admin' ? exported : Layer.provideMerge(layerWithoutCallers, exported))
 			)
 		})
 	)
@@ -126,7 +138,7 @@ export const layerRoutes = layerHttp(
 		return [
 			...(yield* iphoneUpdateRoutes(origins.app.origin)),
 			...(yield* accountRoutes),
-			route.public(
+			route.guest(
 				'GET',
 				RUNTIME_PATH,
 				Effect.gen(function* () {

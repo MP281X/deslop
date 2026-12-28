@@ -7,6 +7,7 @@ import {STEP_HEIGHT} from './land.ts'
 import type {Land, LandStart, Ride, Encounter} from './land.ts'
 import {f32, f64, forRange, isFiniteNumber, larger, nearbyCells, smaller} from './math.ts'
 import {Parcel} from './parcel.ts'
+import {RINGS, SWORD} from './rings.ts'
 import {Road} from './road.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
@@ -16,7 +17,6 @@ const EMPTY = -1e6
 const SIDE = 6
 const WALL = 12
 const FACE = 14
-const EAVE = 8
 
 function key(i: number, j: number) {
 	return (i + 4096) * 8192 + j + 4096
@@ -220,14 +220,13 @@ class Heights {
 }
 export class City implements Land {
 	readonly start: LandStart
-	private readonly eaves: readonly Solid[]
+	readonly rings = RINGS
 	private readonly cells = MutableHashMap.empty<number, Cell>()
 	// Ground rays usually ask about the same six-metre cell many times in succession.
 	private lastKey = Infinity
 	private lastCell = Option.none<Cell>()
 	private query = 0
 	private readonly soil: Heights
-	private readonly exits: Uint8Array
 	readonly road: Road
 	readonly encounters: readonly Encounter[]
 	back(at: Vec) {
@@ -255,21 +254,6 @@ export class City implements Land {
 		const faces = plan.doubles()
 		this.soil = new Heights(plan)
 		this.road = new Road(plan)
-		const rims = plan.doubles()
-		this.eaves = Array.makeBy(rims.length / EAVE, i => {
-			const n = i * EAVE
-			return makeBox({
-				a: f64(rims, n + 4),
-				eave: {drop: f64(rims, n + 7), lip: f64(rims, n + 6)},
-				hx: f64(rims, n + 5),
-				hz: 0.8,
-				name: 'eave',
-				x: f64(rims, n),
-				y0: f64(rims, Number.increment(n)),
-				y1: f64(rims, n + 3),
-				z: f64(rims, n + 2)
-			})
-		})
 		this.encounters = [
 			// Down on the quay, out of sight of the start.
 			{at: {x: 48.8, y: 2.3, yaw: 2.13, z: 74.1}, kind: 0, radius: 7, sand: false},
@@ -279,17 +263,20 @@ export class City implements Land {
 			{at: at(12), kind: 0, radius: 14, sand: true}
 		]
 		forRange(0, walls.length / WALL, i => {
-			const wall = new Wall(walls, i * WALL, names)
-			this.cover(wall.x - wall.far, wall.x + wall.far, wall.z - wall.far, wall.z + wall.far, cell => {
-				const list: Wall[] = cell.walls
-				list[list.length] = wall
-			})
+			this.raise(new Wall(walls, i * WALL, names))
 		})
+		const [x, y, z] = SWORD
+		this.raise(new Wall(new Float64Array([-1, 0, 0, 0, x, z, y, y + 1.6, 0.1, 0, 0, 0]), 0, names))
 		// Even the outcrops beyond the track are reachable from the water.
 		// Their upper faces belong to the ground, not to a roof one can walk under.
 		this.facets(plan.floats(), cell => cell.rocks)
 		this.facets(faces, cell => cell.faces)
-		this.exits = plan.bytes()
+	}
+	private raise(wall: Wall) {
+		this.cover(wall.x - wall.far, wall.x + wall.far, wall.z - wall.far, wall.z + wall.far, cell => {
+			const list: Wall[] = cell.walls
+			list[list.length] = wall
+		})
 	}
 	private facets(faces: Float64Array | Float32Array, listOf: (cell: Cell) => Facet[]) {
 		forRange(0, faces.length / FACE, i => {
@@ -344,16 +331,6 @@ export class City implements Land {
 		if (h < -1e5) return -Infinity
 		return cell?.blocked(x, z, h) === true ? Infinity : h
 	}
-	// One bit per quarter metre, flooded backwards from the road over
-	// walkable steps and one-way drops. Do not borrow the roof above a yard.
-	returns(at: Vec) {
-		const x = Math.floor(at.x * 4 + 0.5)
-		const z = Math.floor(at.z * 4 + 0.5)
-		if (x < 0 || x >= 2400 || z < 0 || z >= 2900) return false
-		const cell = z * 2400 + x
-		const byte = this.exits[Math.floor(cell / 8)] ?? 0
-		return Math.floor(byte / 2 ** (cell % 8)) % 2 === 1 && Math.abs(this.floor(x / 4, z / 4, 1e9) - at.y) < 0.34
-	}
 	slick(x: number, z: number, y: number) {
 		if (this.cellAt(x, z)?.slick(x, z, y) === true) return true
 		if (Math.abs(this.ground(x, z) - y) > 0.06 || !this.road.line.outside(x, z)) return false
@@ -363,9 +340,6 @@ export class City implements Land {
 			0.92
 		)
 	}
-	street(x: number, z: number, y: number) {
-		return this.road.line.street(x, z, y, this.ground(x, z))
-	}
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)
 		const found = this.road.near(x, z, r)
@@ -374,13 +348,6 @@ export class City implements Land {
 			if (Predicate.isUndefined(cell)) return
 			for (const wall of cell.walls) wall.visit(this.query, x, z, r, found)
 		})
-		return found
-	}
-	holds(x: number, z: number, r: number) {
-		const found = this.near(x, z, r)
-		for (const edge of this.eaves) {
-			if (exactHypot(edge.centre.x - x, edge.centre.z - z) < r + edge.far) found[found.length] = edge
-		}
 		return found
 	}
 }
