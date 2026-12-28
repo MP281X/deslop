@@ -48,6 +48,7 @@
 	--paper: #faf4ea;
 	background: var(--paper);
 	color: var(--ink);
+	color-scheme: only light;
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 }
@@ -85,8 +86,8 @@ nav,
 .bar {
 	flex-wrap: wrap;
 	gap: 0.5rem 1rem;
-	min-height: clamp(3.875rem, 13cqw, 5.625rem);
-	padding: 0.5rem 3%;
+	min-height: 4rem;
+	padding: 0.5rem 4%;
 }
 h1 {
 	flex: none;
@@ -101,9 +102,9 @@ img {
 }
 nav {
 	flex-wrap: wrap;
-	gap: clamp(1rem, 4cqw, 2rem);
+	gap: 0.5rem clamp(1rem, 5cqw, 2rem);
 	color: var(--red);
-	font-size: clamp(0.75rem, 2.1cqw, 1rem);
+	font-size: 0.9375rem;
 	font-weight: 700;
 }
 nav a {
@@ -118,23 +119,29 @@ nav a::before {
 	inset: -0.75rem -0.5rem;
 }
 .map {
-	padding: clamp(0.4rem, 1.75cqw, 0.8rem) clamp(0.6rem, 2.4cqw, 1.1rem);
-	background: var(--red);
-	color: #fff;
+	display: flex;
+	align-items: center;
+	gap: 0.3em;
 }
-/* Drawn, as phones show the arrow character as an emoji. */
-.map::after {
+.wide {
+	display: none;
+}
+/* The drawings stand in one picture, three by three; without it the words stay where they are. */
+.map::after,
+dl div::before {
 	content: '';
-	display: inline-block;
-	width: 0.6em;
-	height: 0.6em;
-	margin-left: 0.4em;
-	background: conic-gradient(#fff 0 0);
-	clip-path: polygon(15% 0, 100% 0, 100% 85%, 82% 85%, 82% 31%, 13% 100%, 0 87%, 69% 18%, 15% 18%);
+	flex: none;
+	aspect-ratio: 1;
+	background: url('./icons.avif') var(--art) / 300% 300%;
+}
+.map::after {
+	--art: 100% 100%;
+	order: -1;
+	width: 1.9em;
 }
 .hero {
 	position: relative;
-	margin: 0 5% 0 10%;
+	margin: 0 4% 0 10%;
 }
 /* Until the illustration arrives, or without it, the dates stand on its sky and its description stays unseen. */
 .hero img {
@@ -159,12 +166,9 @@ nav a::before {
 .year {
 	display: block;
 }
-.year,
-h2 span {
+.year {
 	font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
 	font-style: italic;
-}
-.year {
 	font-size: 5.6cqw;
 	line-height: 1;
 	letter-spacing: -0.04em;
@@ -174,9 +178,9 @@ h2 span {
 	opacity: 0;
 }
 .intro {
-	margin: 7cqw 5% 8cqw 10%;
+	margin: 1.125rem 4%;
 	color: var(--red);
-	font-size: 4.9cqw;
+	font-size: clamp(1.25rem, 6cqw, 1.625rem);
 	font-weight: 700;
 	line-height: 1.02;
 	letter-spacing: -0.035em;
@@ -185,7 +189,7 @@ h2 span {
 	padding-left: 2cqw;
 	border-left: 1px solid #cfc8ba;
 	color: var(--ink);
-	font-size: clamp(0.6875rem, 1.9cqw, 1.25rem);
+	font-size: clamp(0.6875rem, 1.9cqw, 0.875rem);
 	font-weight: 400;
 	letter-spacing: 0;
 	text-align: center;
@@ -193,58 +197,62 @@ h2 span {
 }
 .edition b {
 	display: block;
-	font-size: 4.5cqw;
+	font-size: 1.3125rem;
 }
 .programme {
-	padding: 0 5% clamp(1.75rem, 7cqw, 4rem) 10%;
+	padding: 0 4% 1.25rem;
 }
 h2,
 h3 {
-	padding-bottom: 0.25em;
-	border-bottom: 1px solid;
 	line-height: 1.17;
 }
 h2 {
-	position: relative;
-	border-color: #878078;
-	font-size: clamp(1.25rem, 3.8cqw, 2.25rem);
+	font-size: 1.5rem;
 	scroll-margin-top: 1.5rem;
 }
-h2 span {
-	position: absolute;
-	left: -7.9cqw;
-	bottom: 0.45em;
-	font-size: min(3cqw, 0.8em);
-	line-height: 1;
-}
 h3 {
-	margin-top: clamp(1.25rem, 5cqw, 2.75rem);
-	border-color: #de775c;
-	font-size: clamp(1.0625rem, 3.2cqw, 1.4375rem);
+	margin-top: 1rem;
+	padding-bottom: 0.25em;
+	border-bottom: 1px solid #de775c;
+	color: var(--red);
+	font-size: 1.1875rem;
 }
+/* Name over description, both beside the drawing. */
 dl div {
-	display: flex;
-	align-items: center;
-	gap: clamp(0.5rem, 2cqw, 1.25rem);
-	margin-top: 4px;
-	padding: clamp(0.75rem, 2cqw, 1.125rem) clamp(0.5rem, 2cqw, 1.25rem);
-	background: #fff;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	column-gap: 0.8125rem;
+	padding-block: 0.625rem;
+}
+dl div + div {
+	border-top: 1px solid #dfd6c8;
+}
+/* Enlarged text keeps most of a narrow page for the words. */
+dl div::before {
+	grid-row: span 2;
+	width: min(3.125rem, 18cqw);
 }
 dt {
-	flex: 0 0 43%;
-	font-size: clamp(0.9375rem, 2.95cqw, 1.3125rem);
+	align-self: end;
+	font-size: 1.0625rem;
 	font-weight: 700;
-	line-height: 1.12;
+	line-height: 1.2;
+}
+dt:last-child {
+	grid-row: span 2;
+	align-self: center;
 }
 dd {
-	font-size: clamp(0.8125rem, 2.25cqw, 1rem);
+	color: #49433c;
+	font-size: 0.9375rem;
+	line-height: 1.26;
 }
 footer {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
 	gap: 0 2rem;
-	padding: 0 5% 1.25rem 10%;
+	padding: 0 4% 1.25rem;
 	font-size: 0.875rem;
 }
 footer a {
@@ -265,45 +273,111 @@ footer a {
 		top: 17%;
 		font-size: 9cqw;
 	}
-	.intro {
-		margin-left: 8%;
-		font-size: 5.8cqw;
-	}
-	.programme,
-	footer {
-		padding-left: 8%;
-	}
-	h2 span {
-		left: -6.9cqw;
-	}
 	footer {
 		font-size: 0.8125rem;
 	}
 }
-/* Too narrow for two columns of enlarged text. */
-@container (max-width: 15rem) {
-	dl div {
-		display: block;
-	}
-}
-/* Wide enough for two groups side by side. */
+/* Wide enough for two groups side by side, each event a row of its name and description. */
 @container (min-width: 960px) {
+	.bar {
+		min-height: 5.625rem;
+		padding-inline: 3%;
+	}
+	nav {
+		gap: 2rem;
+		font-size: 1rem;
+	}
+	.map {
+		display: block;
+		padding: 0.8rem 1.1rem;
+		background: var(--red);
+		color: #fff;
+	}
+	.narrow {
+		display: none;
+	}
+	.wide {
+		display: inline;
+	}
+	/* Drawn, as phones show the arrow character as an emoji. */
+	.map::after {
+		display: inline-block;
+		width: 0.6em;
+		margin-left: 0.4em;
+		background: conic-gradient(#fff 0 0);
+		clip-path: polygon(15% 0, 100% 0, 100% 85%, 82% 85%, 82% 31%, 13% 100%, 0 87%, 69% 18%, 15% 18%);
+	}
+	.hero {
+		margin-right: 5%;
+	}
+	.intro {
+		margin: 7cqw 5% 8cqw 10%;
+		font-size: 4.9cqw;
+	}
+	.edition {
+		font-size: min(1.9cqw, 1.25rem);
+	}
+	.edition b {
+		font-size: 4.5cqw;
+	}
 	.programme {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		column-gap: 3cqw;
+		padding: 0 5% 4rem 10%;
 	}
 	h2 {
 		grid-column: 1 / -1;
+		padding-bottom: 0.25em;
+		border-bottom: 1px solid #878078;
+		font-size: 2.25rem;
+	}
+	h3 {
+		margin-top: 2.75rem;
+		color: inherit;
+		font-size: 1.4375rem;
+	}
+	dl div {
+		display: flex;
+		align-items: center;
+		gap: 1.25rem;
+		margin-top: 4px;
+		padding: 1.125rem 1.25rem;
+		background: #fff;
+	}
+	dl div + div {
+		border-top: 0;
+	}
+	dl div::before {
+		content: none;
+	}
+	dt {
+		flex: 0 0 43%;
+		align-self: auto;
+		font-size: 1.3125rem;
+		line-height: 1.12;
+	}
+	dt:last-child {
+		flex-basis: auto;
+	}
+	dd {
+		color: inherit;
+		font-size: 1rem;
+		line-height: inherit;
+	}
+	footer {
+		padding: 0 5% 1.25rem 10%;
 	}
 }
 @media (hover: hover) {
 	a:hover {
 		text-decoration: underline;
 	}
-	.map:hover {
-		background: var(--ink);
-		text-decoration: none;
+	@container (min-width: 960px) {
+		.map:hover {
+			background: var(--ink);
+			text-decoration: none;
+		}
 	}
 }
 @media (prefers-reduced-motion: no-preference) {

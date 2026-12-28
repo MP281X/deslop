@@ -1,62 +1,63 @@
-import {Array} from 'effect'
+import {Array, Predicate} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 
-// Only what is confirmed: each group's events, and what is known of each.
+// Only what is confirmed: each group's events, what is known of each, and where its drawing sits in `icons.avif`.
 const PROGRAMME = [
 	{
 		events: [
-			{about: 'Degustazioni e specialità norcine friulane', name: 'Porchetta alla brace'},
-			{about: 'Dimostrazioni di lavorazione del maiale', name: 'Il mestiere del norcino'}
+			{about: 'Degustazioni e specialità norcine friulane', art: '0 0', name: 'Porchetta alla brace'},
+			{about: 'Dimostrazioni di lavorazione del maiale', art: '50% 0', name: 'Il mestiere del norcino'}
 		],
 		title: 'A tavola'
 	},
 	{
 		events: [
-			{about: 'Vecchia parrocchiale di Santa Maria Maggiore e ville del territorio', name: 'Visite guidate'},
-			{about: 'Presentazione del libro', name: 'Il Purcit dal cjot al camarin'}
+			{
+				about: 'Vecchia parrocchiale di Santa Maria Maggiore e ville del territorio',
+				art: '100% 0',
+				name: 'Visite guidate'
+			},
+			{about: 'Presentazione del libro', art: '0 50%', name: 'Il Purcit dal cjot al camarin'}
 		],
 		title: 'Alla scoperta di Martignacco'
 	},
 	{
 		events: [
-			{about: 'Marcia e tornei sportivi', name: 'Marcia di San Blas'},
-			{about: 'Auto e moto d’epoca', name: 'Raduno storico'},
-			{about: 'Musica dal vivo e attività per famiglie e bambini', name: 'In compagnia'}
+			{about: 'In programma anche tornei sportivi', art: '50% 50%', name: 'Marcia di San Blas'},
+			{about: undefined, art: '100% 50%', name: 'Raduno di auto e moto storiche'},
+			{about: 'In programma anche attività per famiglie e bambini', art: '0 100%', name: 'Musica dal vivo'}
 		],
 		title: 'Sport e festa'
 	},
-	{
-		events: [{about: 'In programma anche iniziative per il dono del sangue', name: 'Cena benefica'}],
-		title: 'Solidarietà'
-	}
+	{events: [{about: 'Iniziative per il dono del sangue', art: '50% 100%', name: 'Cena benefica'}], title: 'Solidarietà'}
 ] as const
 
 // The festival's public page: its dates over the illustration, then the whole programme in sight.
 export function FestivalPage(h: WebHost) {
 	return h.div.class('page').children(
-		h.header
-			.class('bar')
-			.children(
-				h.h1.children(
-					h.img.attrs({
-						alt: 'El Purcît in Ostarie',
-						height: '216',
-						lang: 'fur',
-						src: '/src/festival/wordmark.webp',
-						width: '480'
-					})
-				),
-				h.nav
-					.attr('aria-label', 'Informazioni sulla festa')
-					.children(
-						h.a.attr('href', '#programma').children('Programma'),
-						h.a
-							.class('map')
-							.attr('href', 'https://www.google.com/maps/search/?api=1&query=Martignacco%2C+Udine%2C+Italia')
-							.children('Come arrivare')
-					)
+		h.header.class('bar').children(
+			h.h1.children(
+				h.img.attrs({
+					alt: 'El Purcît in Ostarie',
+					height: '216',
+					lang: 'fur',
+					src: '/src/festival/wordmark.webp',
+					width: '480'
+				})
 			),
+			h.nav.attr('aria-label', 'Informazioni sulla festa').children(
+				h.a.attr('href', '#programma').children('Programma'),
+				h.a
+					.class('map')
+					.attr('href', 'https://www.google.com/maps/search/?api=1&query=Martignacco%2C+Udine%2C+Italia')
+					.children(
+						// A phone names the drawn map; a wide page has room to say what it is for.
+						h.span.class('narrow').children('Mappa'),
+						h.span.class('wide').children('Come arrivare')
+					)
+			)
+		),
 		h.main.children(
 			h.div.class('hero').children(
 				// The size keeps the illustration's room while it loads.
@@ -86,14 +87,18 @@ export function FestivalPage(h: WebHost) {
 				.class('programme')
 				.attrs({'aria-labelledby': 'programma'})
 				.children(
-					// The year stands in the margin, under the dates.
-					h.h2.attr('id', 'programma').children(h.span.attr('aria-hidden', 'true').children('2027'), 'Programma'),
+					h.h2.attr('id', 'programma').children('Programma'),
 					...Array.map(PROGRAMME, group =>
 						h.section.children(
 							h.h3.children(group.title),
 							h.dl.children(
 								...Array.map(group.events, event =>
-									h.div.children(h.dt.children(event.name), h.dd.children(event.about))
+									h.div
+										.attr('style', `--art: ${event.art}`)
+										.children(
+											h.dt.children(event.name),
+											Predicate.isNotUndefined(event.about) && h.dd.children(event.about)
+										)
 								)
 							)
 						)
