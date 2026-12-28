@@ -3,6 +3,7 @@ import {Array, Option, Predicate, Record} from 'effect'
 
 import {LOOKS} from './looks.ts'
 import type {Look} from './looks.ts'
+import {Paper} from './paper.ts'
 import {KNOT_STEP, Ribbon} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
 import type {Air} from './sheet.ts'
@@ -71,7 +72,7 @@ export class Drapes {
 	constructor(body: Body, seed: number) {
 		this.body = body
 		this.look = LOOKS[body.kind.name]
-		this.sheets = Record.map(this.look.cuts, cut => new Sheet(cut))
+		this.sheets = Record.map(this.look.cuts, cut => (body.kind.glides ? new Paper(cut, body) : new Sheet(cut)))
 		this.ribbons = Array.map(this.look.bands, band => new Ribbon(band))
 		this.time = seed * 9
 		this.was.set(body.rig.pelvis.at)
@@ -86,7 +87,8 @@ export class Drapes {
 				name: ribbon.band.name,
 				points: new Float32Array(ribbon.points.length),
 				width: ribbon.width
-			}))
+			})),
+			tear: Option.none()
 		}
 	}
 
@@ -191,6 +193,7 @@ export class Drapes {
 				-0.025
 			])
 		}
+		if (this.body.kind.glides) this.pose.tear = Option.some([this.body.tear.rip, 1, options.calm ? 0 : this.time])
 		return this.pose
 	}
 

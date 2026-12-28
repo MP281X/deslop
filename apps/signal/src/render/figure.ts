@@ -7,7 +7,6 @@ import type {Mask} from './mask.ts'
 import {dyesOf} from '#figure/dyes.ts'
 import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
-import {ART} from '#figure/packs.ts'
 import type {Cut} from '#figure/sheet.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import {f32, forRange} from '#rules/math.ts'
@@ -16,7 +15,7 @@ import {f32, forRange} from '#rules/math.ts'
 export const TONES = 241
 export const RIBBONS = 8
 // What bodies are made of, three colours each.
-export const STUFFS = 24
+export const STUFFS = 29
 
 // Exact sun, sky and shade tone table from lab/cast/paint.wgsl.js.
 const CAST_TONES = new Float32Array([
@@ -33,7 +32,10 @@ const CAST_TONES = new Float32Array([
 	0.315, 0, 0.185, 0.155, 0.18, 0, 0.19, 0.165, 0.18, 0, 0.13, 0.112, 0.14, 0, 0.066, 0.056, 0.088, 0, 0.3, 0.76, 0.96,
 	0, 0.3, 0.76, 0.96, 0, 0.3, 0.76, 0.96, 0, 0.64, 0.64, 0.64, 0, 0.45, 0.45, 0.49, 0, 0.2, 0.195, 0.26, 0, 0.84, 0.265,
 	0.13, 0, 0.62, 0.165, 0.095, 0, 0.3, 0.075, 0.085, 0, 0.06, 0.048, 0.08, 0, 0.06, 0.048, 0.08, 0, 0.06, 0.048, 0.08,
-	0, 0.985, 0.95, 0.865, 0, 0.86, 0.81, 0.74, 0, 0.56, 0.5, 0.505, 0
+	0, 0.985, 0.95, 0.865, 0, 0.86, 0.81, 0.74, 0, 0.56, 0.5, 0.505, 0, 0.87, 0.79, 0.65, 0, 0.68, 0.59, 0.49, 0, 0.35,
+	0.285, 0.285, 0, 0.4, 0.32, 0.29, 0, 0.29, 0.225, 0.215, 0, 0.15, 0.11, 0.13, 0, 0.1, 0.11, 0.26, 0, 0.1, 0.11, 0.26,
+	0, 0.1, 0.11, 0.26, 0, 0.965, 0.885, 0.735, 0, 0.8, 0.69, 0.56, 0, 0.46, 0.375, 0.385, 0, 1, 0.7, 0.28, 0, 1, 0.45,
+	0.12, 0, 0.8, 0.2, 0.06, 0
 ])
 
 export type FigureAsset = {readonly look: Look; readonly mesh: FigureMesh}
@@ -153,14 +155,14 @@ export class FigureModel {
 		const tile = compressed ? 4 : 1
 		this.tex = store.device.createTexture({
 			format: compressed ? 'astc-4x4-unorm' : 'rgba8unorm',
-			mipLevelCount: ART.levels,
-			size: [ART.w, ART.h],
+			mipLevelCount: asset.look.pack.art.levels,
+			size: [asset.look.pack.art.w, asset.look.pack.art.h],
 			usage: GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.COPY_DST
 		})
 		store.own(this.tex, Number.sumAll(Array.map(asset.mesh.art, blocks => blocks.byteLength)))
 		Array.forEach(asset.mesh.art, (blocks, mipLevel) => {
-			const across = Math.ceil(Math.floor(ART.w / 2 ** mipLevel) / tile)
-			const down = Math.ceil(Math.floor(ART.h / 2 ** mipLevel) / tile)
+			const across = Math.ceil(Math.floor(asset.look.pack.art.w / 2 ** mipLevel) / tile)
+			const down = Math.ceil(Math.floor(asset.look.pack.art.h / 2 ** mipLevel) / tile)
 			store.device.queue.writeTexture(
 				{mipLevel, texture: this.tex},
 				blocks,
@@ -334,6 +336,9 @@ export class FigureSlot {
 		// He has no hood, whose places these are.
 		Option.map(pose.line, line => {
 			this.words.set(line, 60 * 4)
+		})
+		Option.map(pose.tear, tear => {
+			this.words.set(tear, 66 * 4)
 		})
 		this.queue.writeBuffer(this.state, 0, this.words)
 		this.queue.writeBuffer(this.bands, 0, this.bandWords)

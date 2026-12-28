@@ -77,19 +77,19 @@ export class Capsule {
 type Link = {readonly from: number; readonly hold: number; readonly length: number; readonly to: number}
 
 export class Sheet extends Knots {
-	private readonly cut: Cut
+	protected readonly cut: Cut
 	// Metres along the cloth to the row that is held.
-	private readonly far: Float32Array
+	protected readonly far: Float32Array
 	private first = true
-	private readonly goal: Float32Array
+	protected readonly goal: Float32Array
 	private last = 0
 	// The links as five rows of numbers: both ends, length squared, hold, and the first end's share of the way.
-	private readonly from: Int32Array
+	protected readonly from: Int32Array
 	private readonly holds: Float32Array
-	private readonly lengths: Float32Array
+	protected readonly lengths: Float32Array
 	private readonly shares: Float32Array
-	private readonly to: Int32Array
-	private readonly rest: Float32Array
+	protected readonly to: Int32Array
+	protected readonly rest: Float32Array
 	// Where the numbers of the first row that moves begin.
 	private readonly start: number
 	private readonly line = new Vec()
@@ -175,8 +175,19 @@ export class Sheet extends Knots {
 		}
 	}
 
-	// Where the bone would have every point, were the cloth stiff.
 	private hang(rig: Rig) {
+		this.aim(rig)
+		if (this.first) {
+			this.points.set(this.goal)
+			this.old.set(this.goal)
+			this.first = false
+		} else {
+			this.points.set(this.goal.subarray(0, this.start))
+		}
+	}
+
+	// Where the bone would have every point, were the cloth stiff.
+	protected aim(rig: Rig) {
 		const bone = rig.bones[this.cut.bone]
 		if (Predicate.isUndefined(bone)) return
 		const m0 = 1 - 2 * (bone.turn.y * bone.turn.y + bone.turn.z * bone.turn.z)
@@ -197,16 +208,9 @@ export class Sheet extends Knots {
 			this.goal[Number.increment(j)] = m4 * u + m5 * v + m6 * t + bone.at.y
 			this.goal[j + 2] = m8 * u + m9 * v + m10 * t + bone.at.z
 		})
-		if (this.first) {
-			this.points.set(this.goal)
-			this.old.set(this.goal)
-			this.first = false
-		} else {
-			this.points.set(this.goal.subarray(0, this.start))
-		}
 	}
 
-	private drift(air: Air) {
+	protected drift(air: Air) {
 		const keep = (exactExp(-(this.cut.drag + air.slack * 5) * air.dt) * air.dt) / (this.last > 0 ? this.last : air.dt)
 		this.last = air.dt
 		const push = [

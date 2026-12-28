@@ -16,7 +16,7 @@ import {Nearest, UP, Vec} from './vector.ts'
 const FAST = 7
 const EDGE = 0.055
 // A sheet that has dropped flat: metres it lies behind and before its hips, and half its width there.
-const FLAT = {before: 1.3, behind: -1.95, narrow: 1.4, wide: 2} as const
+export const FLAT = {before: 1.3, behind: -1.95, narrow: 1.4, wide: 2} as const
 
 export class Swing {
 	private readonly blow: Blow

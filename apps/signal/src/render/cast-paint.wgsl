@@ -69,17 +69,17 @@ fn caged(i:Seen,v:vec3f)->vec3f{
 }
 fn painted(i:Seen)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
- let a=textureSample(art,artSampler,i.uv);
+ let a=textureSample(art,artSampler,i.uv);let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
  let v=normalize(frame.eye.xyz-i.w);
  if(m==19u){return vec4f(caged(i,v),1.);}
  if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),smoothstep(.35,.65,frame.mode.z)),i.w),1.);} // a pencil line
- let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u;
+ let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
- if(!soft&&fl>1e-12){n=f/fl;n*=select(-1.,1.,dot(n,v)>0.);}
+ if((!soft||m==27u)&&fl>1e-12){n=f/fl;n*=select(-1.,1.,dot(n,v)>0.);}
  let sun=frame.sun.xyz;let nl=dot(n,sun);
- let grit=noise4(i.uv*vec2f(1900.,950.)+seed).rg-.5;
- let tone=a.g-.5;
+ let grit=noise4(i.uv*vec2f(1900.,950.*high)+seed).rg-.5;
+ let tone=(a.g-.5)*select(1.,.5,m==27u);
  let open=sunlight(i.w,n);
  let sharp=smoothstep(-.035,.035,nl-.10+tone*select(.30,.40,soft)+grit.r*.08)*smoothstep(.30,.62,open+tone*select(.15,.35,soft));
  let sky=.55*n.y+.32*dot(n,normalize(vec3f(-sun.z,.25,sun.x)))+.30*nl;
@@ -96,7 +96,12 @@ fn painted(i:Seen)->vec4f{
  let red=mix(vec3f(.42,.10,.08),vec3f(.86,.30,.15),mix(.35*half_,1.,sharp));
  if(m==0u||m==1u||m==6u||m==7u||m==8u||creamy>.5){c=mix(c,red,a.b*select(select(.72,.5,m==7u),.22,m==1u));}
  else if(m==13u||m==14u){c=mix(c,vec3f(.93,.27,.10),a.b);}
+ else if(m==24u){c=mix(c,red*vec3f(1.05,.95,.9),a.b);}
  else{c*=1.-.24*a.b;}
+ if(m==27u){ // paper: what is painted on it, and its back
+  if(edge==2u){c=mix(vec3f(.25,.185,.26),vec3f(.40,.235,.215),smoothstep(.45,.62,i.uv.y*4.-1.+(a.g-.5)*.2));}
+  c=mix(c,vec3f(1.,.945,.83)*mix(.84+.08*half_,1.04,sharp),smoothstep(.30,.62,a.a)*select(1.,.75,edge==2u));
+ }
  // worn edges and chamfers catch the light
  if(!soft){
   let w=max(a.a,select(0.,.85,edge==1u));
@@ -104,7 +109,7 @@ fn painted(i:Seen)->vec4f{
  }else if(edge==1u){c=mix(lit,vec3f(1.,.62,.34),.32)*(.60+.42*open)*(1.+tone*.4);if(m==12u||m==10u||m==18u){c=mid;}}
  // hatching in the shade, along the form
  let shade=(1.-sharp)*(1.-half_*.55);
- let g=i.uv*vec2f(2048.,1024.);
+ let g=i.uv*vec2f(2048.,1024.*high);
  let hatch=pen(vec2f(g.x*.86+g.y*.5,-g.x*.5+g.y*.86),7.5,.30*shade+.10*max(0.,-tone));
  if(m!=1u&&m!=3u&&m!=10u&&m!=12u&&m!=18u){c=mix(c,inkBlack,hatch*select(.17,.15,soft));}
  if(m==3u||m==12u||m==18u){ // looking into an empty garment
@@ -137,10 +142,49 @@ fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a
  }
  return solidAir(stitch(c,print,w),w);
 }
+fn leaves(clip:vec4f,fade:f32)->bool{return fade>0.&&fract(52.982*fract(dot(floor(clip.xy),vec2f(.06711056,.00583715))))<fade;}
+// the sheet is a hole onto a painted place: three layers, one behind the other, in the lower half of his art. uv: 0..1 over the whole window
+// the fire: three tones, drawn anew ten times a second (T goes in steps). p: metres in the window, x from its middle, y up; T 0: it stands still
+fn flames(p:vec2f,T:f32,to:vec3f)->vec3f{
+ let x=(p.x-.05)/.56;let y=(p.y-.80)/1.08;if(y<-.1||y>1.25||abs(x)>1.25){return to;}
+ let a=noise4(vec2f(p.x*7.,p.y*3.1-T*5.2)).r;let b=noise4(vec2f(p.x*17.+40.,p.y*7.-T*9.)).g;let tall=.46+.62*noise4(vec2f(p.x*5.5+9.,T*1.7)).b;
+ let v=1.-y/tall-x*x*(.75+.6*y)+(a-.5)*1.25+(b-.5)*.55;let w=.02;
+ var c=mix(to,vec3f(.18,.04,.05),smoothstep(-.10,-.07,v)*.85);c=mix(c,vec3f(.93,.27,.07),smoothstep(-w,w,v));
+ c=mix(c,vec3f(1.,.55,.12),smoothstep(.40-w,.40+w,v));return mix(c,vec3f(1.,.88,.50),smoothstep(.86-w,.86+w,v));
+}
+// embers rise and sway; one at most in every square of the net. k: how large, d: how close they stand
+fn embers(p:vec2f,T:f32,k:f32,seed:f32,to:vec3f)->vec3f{
+ let g=.21*k;let q=vec2f(p.x/g+seed,(p.y-T*.34*k)/g);let cell=floor(q);let h=noise4(cell*vec2f(7.,13.)+.5+seed);if(h.a<.40){return to;}
+ let at=vec2f(.5+(h.r-.5)*.5+.16*sin(T*(1.4+h.g*2.)+h.b*6.3),.5+(h.g-.5)*.5);let o=(q-cell-at)*g;let tilt=.9*(h.b-.5)+.4*sin(T*2.+h.r*6.);
+ let e=vec2f(o.x-o.y*tilt,o.y*.42);let r=(.0052+.0050*h.b)*k;let on=1.-smoothstep(r*.8,r*1.15,length(e));let hot=.5+.5*sin(T*(5.+h.r*6.)+h.g*6.3);
+ return mix(to,mix(vec3f(.93,.30,.08),vec3f(1.,.86,.46),smoothstep(.35,.6,hot)),on*smoothstep(-.35,.1,p.y)*(1.-smoothstep(1.5,2.0,p.y+h.r*.3)));
+}
+fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
+ let a=dpdx(uv);let b=dpdy(uv);
+ // where the ray goes behind the sheet, in the sheet's own metres (it is 2.14 x 2.40 m); the way is bent back so that nobody sees past the painted edge
+ let r=v/max(abs(dot(v,n)),.72*length(v));let up=normalize(cross(n,X));let t=vec2f(dot(r,X)/2.14,-dot(r,up)/2.40);
+ let lo=vec2f(.004,.003);let hi=vec2f(.996,.997);let m=vec2f(1./3.,.5);let da=a*m;let db=b*m;let q=abs(t);
+ let near=textureSampleGrad(art,artSampler,clamp(uv+t*.14/(1.+q*.5),lo,hi)*m+vec2f(2./3.,.5),da,db);
+ let mid=textureSampleGrad(art,artSampler,clamp(uv+t*.52/(1.+q*1.7),lo,hi)*m+vec2f(1./3.,.5),da,db);
+ let U=clamp(uv+t*1.05/(1.+q*3.4),lo,hi);let far=textureSampleGrad(art,artSampler,U*m+vec2f(0.,.5),da,db);
+ let T=floor(time*10.)*.1;let P=vec2f(2.14,-2.40);let O=vec2f(-1.07,2.09);let beat=1.+.30*(noise4(vec2f(T*9.,3.5)).r-.5)+.16*(noise4(vec2f(T*31.,9.5)).g-.5);
+ let w=1.4*max(length(da),length(db))+.04;
+ // what the fire lights beats with it, what lies in the shade stays
+ let lit=array<vec3f,3>(far.rgb,mid.rgb,near.rgb);var s=lit;for(var i=0;i<3;i++){s[i]=lit[i]*mix(1.,beat,smoothstep(.22,.60,lit[i].r));}
+ var c=mix(flames(U*P+O,T,s[0]),s[0],far.a);c=mix(c,s[1],smoothstep(.5-w,.5+w,mid.a));c=embers((uv+t*.60/(1.+q*1.9))*P+O,time,1.,3.,c);
+ c=mix(c,s[2],smoothstep(.5-w,.5+w,near.a));return embers((uv+t*.10)*P+O,time,1.9,11.,c);
+}
+struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32,@location(6) @interpolate(flat) fade:f32}
+@vertex fn pane(@location(0) p:vec3f,@location(3) uv:vec2f)->Pane{
+ return Pane(frame.viewProj*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[0].z+bones[6].z,bones[1].z+bones[7].z,bones[2].z+bones[8].z)),normalize(vec3f(bones[0].x+bones[6].x,bones[1].x+bones[7].x,bones[2].x+bones[8].x)),bones[66].z,bones[TONES+1u].w);
+}
+@fragment fn paneFire(i:Pane)->@location(0) vec4f{
+ if(leaves(i.clip,i.fade)){discard;}
+ return vec4f(solidAir(through(i.uv,i.e,i.front,i.side,i.time),i.w),1.);}
 @fragment fn figure(i:Seen)->@location(0) vec4f{
  // Dry flecks remain on the paper when the ally's line is gone.
  let colour=painted(i);
- if(i.fade>0. && fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))))<i.fade){discard;}
+ if(leaves(i.clip,i.fade)){discard;}
  return colour;
 }
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i).rgb,1.);}
