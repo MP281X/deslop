@@ -303,7 +303,8 @@ export class StillHand {
 					tail: [60],
 					to: [stone.tone, stone.seed, stone.kind],
 					touches: [stone.at]
-				}))
+				})),
+				5
 			),
 			tufts: packStrokes(this.tufts),
 			wash: packStrokes(this.wash)

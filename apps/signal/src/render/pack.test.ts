@@ -22,6 +22,7 @@ describe('renderer packing, lighting and projection', () => {
 				{at: [5.2, 1.8, 0], h: 0.6, house: 42, kind: 'sill', n: [0, 1], u: 5.2, w: 0.8},
 				{at: [25, 1.8, 0], h: 0.6, house: 42, kind: 'sill', n: [0, 1], u: 25, w: 0.8}
 			]),
+			inland: new Uint8Array(),
 			instances,
 			kind: 'block',
 			lamps: Option.none(),
@@ -39,6 +40,7 @@ describe('renderer packing, lighting and projection', () => {
 		const model: BlockModel = {
 			edges: new Float32Array(16),
 			i: new Uint16Array([0, 1, 2]),
+			levels: [],
 			v: new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1])
 		}
 		const shapes = shapeInfoOf([model])

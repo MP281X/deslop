@@ -57,6 +57,7 @@ export type BlockLayerEncoded = {
 	readonly chunks: ArrayBuffer
 	readonly drawing: BlockDrawing | undefined
 	readonly drips: readonly BlockDrip[] | undefined
+	readonly inland: Uint8Array<ArrayBuffer>
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Float32Array<ArrayBuffer> | undefined

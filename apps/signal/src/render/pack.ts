@@ -24,18 +24,21 @@ export const FIRST_WORD = 2_097_152
 // Slots that are drawn by a program of their own, or not at all.
 export const SlotType = {DryFloor: 20, DryPaving: 16, Leaves: 4, Paving: 3, WetFloor: 21} as const
 
-export type BlockModel = {
+export type BlockModel = Form & {readonly levels: readonly (Form & {readonly px: number})[]}
+export type Form = {
 	readonly edges: Float32Array<ArrayBuffer>
 	readonly i: Uint16Array<ArrayBuffer>
 	readonly v: Float32Array<ArrayBuffer>
 }
 
 // `low` is the shape with fewer corners that stands for it when it is small on the glass.
+export type Variant = {readonly id: number; readonly px: number}
 export type BlockShapeInfo = {
 	readonly count: number
 	readonly edges: Float32Array<ArrayBuffer>
 	readonly id: number
-	readonly low: Option.Option<{readonly id: number; readonly px: number}>
+	readonly least: Option.Option<Variant>
+	readonly low: Option.Option<Variant>
 	readonly pad: number
 }
 
@@ -76,12 +79,14 @@ export type BlockCell = {
 
 export type BlockRegions = {
 	readonly actors: readonly BlockSlot[]
+	readonly big: Float32Array<ArrayBuffer>
 	readonly bins: readonly BlockCell[]
 	readonly capacity: number
 	readonly colour: readonly BlockSlot[]
 	readonly edges: readonly BlockSlot[]
 	readonly ends: Uint32Array<ArrayBuffer>
 	// Of every piece, its slot and that of its rim with fewer corners, one more than the number.
+	readonly least: Uint32Array<ArrayBuffer>
 	readonly less: Uint32Array<ArrayBuffer>
 	readonly loose: readonly (readonly [number, number])[]
 	readonly meta: Uint32Array<ArrayBuffer>
@@ -92,6 +97,8 @@ export type BlockRegions = {
 	readonly strokes: Uint32Array<ArrayBuffer>
 	// Of every piece, how far it is small enough for fewer corners: squared metres, for a lens of one pixel.
 	readonly tiny: Float32Array<ArrayBuffer>
+	readonly tiny2: Float32Array<ArrayBuffer>
+	readonly ups: readonly (readonly [number, number])[]
 	readonly walls: readonly Occluder[]
 }
 
@@ -108,6 +115,7 @@ export type BlockLayer = {
 	readonly chunks: ArrayBuffer
 	readonly drawing: Option.Option<BlockDrawing>
 	readonly drips: Option.Option<readonly BlockDrip[]>
+	readonly inland: Uint8Array<ArrayBuffer>
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Option.Option<Float32Array<ArrayBuffer>>
@@ -118,15 +126,27 @@ type WallGroup = {readonly leaks: readonly BlockDrip[]; readonly wall: BlockDrip
 
 export function shapeInfoOf(models: readonly BlockModel[]): readonly BlockShapeInfo[] {
 	const lows = lowShapes(models)
-	return Array.map([...models, ...lows], (model, id) => ({
+	const all = [...models, ...lows]
+	function variant(id: number, level: number) {
+		return pipe(
+			lows,
+			Array.findFirstWithIndex(low => low.of === id && low.level === level),
+			Option.map(found => ({
+				id: pipe(
+					all,
+					Array.findFirstIndex(m => m.v === found[0].v),
+					Option.getOrElse(() => models.length + found[1])
+				),
+				px: found[0].px
+			}))
+		)
+	}
+	return Array.map(all, (model, id) => ({
 		count: Math.floor(model.edges.length / 16),
 		edges: model.edges,
 		id,
-		low: pipe(
-			lows,
-			Array.findFirstWithIndex(low => low.of === id),
-			Option.map(found => ({id: models.length + found[1], px: found[0].px}))
-		),
+		least: variant(id, 1),
+		low: variant(id, 0),
 		pad: Array.reduce(Array.fromIterable(model.v), 0.5, (pad, value, nth) =>
 			nth % 8 < 3 ? larger(pad, Math.abs(value)) : pad
 		)
@@ -484,6 +504,26 @@ export function prepareCells(
 	const strokes = [0]
 	const rays = new Float32Array(count * 4)
 	const less = new Uint32Array(count * 2)
+	const least = new Uint32Array(count * 2)
+	const tiny2 = new Float32Array(count)
+	const big = new Float32Array(count)
+	const ups = MutableHashMap.empty<number, number>()
+	function up(from: number, to: number) {
+		if (from !== to) {
+			MutableHashMap.set(
+				ups,
+				from,
+				pipe(
+					ups,
+					MutableHashMap.get(from),
+					Option.exists(v => v !== to)
+				)
+					? -1
+					: to
+			)
+		}
+		return Number.increment(from)
+	}
 	const tiny = new Float32Array(count)
 	const meta = new Uint32Array(count * 4)
 	const colour = Array.empty<BlockSlot>()
@@ -549,17 +589,23 @@ export function prepareCells(
 
 			const type = resolveMaterialType(instances, i, mesh, signs)
 			const low = shape.low
+			const length2 = mostOf([square(instances, i), square(instances, i + 4), square(instances, i + 8)])
+			if (!bound.moving) big[j] = Math.sqrt(length2)
 			const p = j * 4
 			meta[p] = team(0, 1, type, mesh)
+			const last = Option.getOrUndefined(shape.least)
 			Option.map(low, small => {
-				less[2 * j] = Number.increment(team(0, 1, type, small.id))
-				// A quarter of its longest side, squared.
-				tiny[j] =
-					(0.25 * mostOf([square(instances, i), square(instances, i + 4), square(instances, i + 8)])) / small.px ** 2
+				const slot = team(0, 1, type, small.id)
+				less[2 * j] = up(slot, atNum(meta, p))
+				tiny[j] = (0.25 * length2) / small.px ** 2
+				if (Predicate.isNotUndefined(last)) {
+					least[2 * j] = up(team(0, 1, type, last.id), slot)
+					tiny2[j] = atNum(tiny, j) * (small.px / last.px) ** 2
+				}
 			})
-			if (bound.moving) loose[loose.length] = [j, team(1, 1, 0, mesh)]
+			const mirrored = Option.match(low, {onNone: () => mesh, onSome: Struct.get('id')})
+			if (bound.moving) loose[loose.length] = [j, team(1, 1, 0, mirrored)]
 			if (reflects(mesh, k, type)) {
-				const mirrored = Option.match(low, {onNone: () => mesh, onSome: Struct.get('id')})
 				meta[Number.increment(p)] = Number.increment(team(2, 1, 0, mirrored))
 				cell.reflect = true
 			}
@@ -569,7 +615,11 @@ export function prepareCells(
 			function rim(kind: number) {
 				meta[p + 2] = Number.increment(team(3, 1, kind, mesh))
 				Option.map(low, small => {
-					less[Number.increment(2 * j)] = Number.increment(team(3, 1, kind, small.id))
+					const slot = team(3, 1, kind, small.id)
+					less[Number.increment(2 * j)] = up(slot, Number.decrement(atNum(meta, p + 2)))
+					if (Predicate.isNotUndefined(last)) {
+						least[Number.increment(2 * j)] = up(team(3, 1, kind, last.id), slot)
+					}
 				})
 			}
 			if (isRimPiece(k, rule)) rim(0)
@@ -590,6 +640,7 @@ export function prepareCells(
 	}
 	return {
 		actors,
+		big,
 		bins: pipe(
 			MutableHashMap.values(cells),
 			Array.fromIterable,
@@ -606,6 +657,7 @@ export function prepareCells(
 		colour,
 		edges,
 		ends,
+		least,
 		less,
 		loose,
 		meta,
@@ -615,6 +667,13 @@ export function prepareCells(
 		slots,
 		strokes: Uint32Array.from(strokes),
 		tiny,
+		tiny2,
+		ups: pipe(
+			ups,
+
+			Array.fromIterable,
+			Array.filter(pair => pair[1] >= 0)
+		),
 		walls
 	}
 }

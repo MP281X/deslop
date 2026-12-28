@@ -62,6 +62,8 @@ class Runs {
 	}
 	part(layer: StillLayer, part: StillPart, distance: number, section: number) {
 		if (distance > atNum(part.reach, 0)) return
+		const reach = layer.of === 'lines' ? 13 : 8
+		if (distance > (layer.of === 'wash' ? 9 : reach)) return
 		const far = distance > 11
 		if (section < 2 && section !== (far ? 1 : 0)) return
 		this.add(far ? layer.far : layer.near, part.first, countWithin(part.reach, distance))

@@ -33,7 +33,7 @@ import type {Ebb, Lying, Zone} from './lying.ts'
 import {TRAVEL} from './mask.ts'
 import type {Mask} from './mask.ts'
 import {FIRST_WORD, SlotType} from './pack.ts'
-import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
+import type {BlockLayer, BlockModel, BlockSlot, Form} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
@@ -197,8 +197,8 @@ function depthView(tex: GPUTexture, options: {readonly store: boolean}) {
 
 // Metres to which a piece of that radius keeps its silhouette, and its pen edges.
 function rimReach(radius: number, piece: {readonly isShell: boolean}) {
-	if (piece.isShell) return 26
-	return radius > 1.6 ? 150 : 45
+	if (piece.isShell) return 14
+	return radius > 1.6 ? 36 : 20
 }
 
 function penReach(radius: number) {
@@ -234,6 +234,7 @@ type Cull = {
 	readonly ez: number
 	readonly floorOffset: number
 	readonly floorY: number
+	readonly inland: Uint8Array
 	readonly isWet: boolean
 	// Squared, of a metre on the glass, a metre away.
 	readonly lens: number
@@ -261,10 +262,34 @@ function reflectActor(options: Cull, j: number, x: number, y: number, z: number,
 			m + radius > 0.1 &&
 			w0 < m + options.rx * radius &&
 			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + options.ry * radius)
-	if (mirSlot > 0 && (r > 0.75 || options.isWet) && x * x + y * y + z * z < (30 + r) ** 2 && mirInFrustum) {
+	if (
+		mirSlot > 0 &&
+		((r > 2.8 && options.inland[j] !== 1) || options.isWet) &&
+		x * x + y * y + z * z < (30 + r) ** 2 &&
+		mirInFrustum
+	) {
 		options.order.append(Number.decrement(mirSlot), j)
 	}
 }
+function appendActor(options: Cull, j: number, r: number, distSq: number) {
+	const regions: ResidentBlock['regions'] = options.regions
+	const size = atNum(regions.big, j)
+	if (size > 0 && size * size * options.lens < 4 * distSq) return
+	const p = j * 4
+	const small = atNum(regions.tiny, j) * options.lens < distSq ? 1 : 0
+	const tiny = small > 0 && atNum(regions.least, 2 * j) > 0 && atNum(regions.tiny2, j) * options.lens < distSq ? 1 : 0
+	function choose(i: number, whole: number) {
+		return slotFrom(tiny * atNum(regions.least, i), slotFrom(small * atNum(regions.less, i), whole))
+	}
+	options.order.append(Number.decrement(choose(j * 2, Number.increment(atNum(regions.meta, p)))), j)
+	const rimSlot = choose(Number.increment(j * 2), atNum(regions.meta, p + 2))
+	const isShell = options.regions.slots[Number.decrement(rimSlot)]?.type === 1
+	if (rimSlot > 0 && distSq < (rimReach(r, {isShell}) + r) ** 2) {
+		options.order.append(Number.decrement(rimSlot), j)
+	}
+	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, atNum(options.regions.meta, p + 3))
+}
+
 function cullBlockActor(j: number, options: Cull) {
 	const p = j * 4
 	const x = atNum(options.regions.rays, p) - options.ex
@@ -279,6 +304,8 @@ function cullBlockActor(j: number, options: Cull) {
 	const d = w + options.a7 * y
 	if (
 		!options.main ||
+		d > 105 + r ||
+		(d > 48 + r && r < 1.6) ||
 		d + radius < 0.1 ||
 		w0 > d + options.rx * radius ||
 		Math.abs(w1 + options.a5 * y) > d + options.ry * radius
@@ -286,19 +313,8 @@ function cullBlockActor(j: number, options: Cull) {
 		return
 	}
 	if (!options.open && options.mask.behind(x, y, z, r)) return
-	const distSq = x * x + y * y + z * z
-	const small = atNum(options.regions.tiny, j) * options.lens < distSq ? 1 : 0
-	const whole = Number.increment(atNum(options.regions.meta, p))
-	options.order.append(Number.decrement(slotFrom(small * atNum(options.regions.less, j * 2), whole)), j)
-	const wholeRim = atNum(options.regions.meta, p + 2)
-	const rimSlot = slotFrom(small * atNum(options.regions.less, Number.increment(j * 2)), wholeRim)
-	const isShell = options.regions.slots[Number.decrement(rimSlot)]?.type === 1
-	if (rimSlot > 0 && distSq < (rimReach(r, {isShell}) + r) ** 2) {
-		options.order.append(Number.decrement(rimSlot), j)
-	}
-	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, atNum(options.regions.meta, p + 3))
+	appendActor(options, j, r, x * x + y * y + z * z)
 }
-
 // Whether anything wet lies near by; without it the mirror holds only the sky.
 function isWaterNear(areas: MutableHashMap.MutableHashMap<string, ResidentSlot>, eye: Vec3, sees: StillView['sees']) {
 	for (const area of MutableHashMap.values(areas)) {
@@ -466,7 +482,28 @@ function looseShadows(block: ResidentBlock, ex: number, ey: number, ez: number) 
 		const dx = atNum(regions.rays, p) - ex
 		const dy = atNum(regions.rays, Number.increment(p)) - ey
 		const dz = atNum(regions.rays, p + 2) - ez
-		if (dx * dx + dy * dy + dz * dz < (36 + r) ** 2) block.drawOrder.append(item[1], j)
+		if (dx * dx + dy * dy + dz * dz < (9 + r) ** 2) block.drawOrder.append(item[1], j)
+	}
+}
+// A few isolated coarse pieces cost less in their full mesh's existing draw.
+// Every possible piece already has a place reserved there.
+function joinRuns(block: ResidentBlock, shapes: readonly GpuShape[]) {
+	const regions: ResidentBlock['regions'] = block.regions
+	for (const pair of regions.ups) {
+		const [i, up] = pair
+		const from = regions.slots[i]
+		const into = regions.slots[up]
+		if (Predicate.isNotUndefined(from) && Predicate.isNotUndefined(into)) {
+			const a = from.first - FIRST_WORD
+			const end = atNum(regions.ends, i)
+			const b = atNum(regions.ends, up)
+			const extra = (shapes[into.mesh]?.n ?? 0) - (shapes[from.mesh]?.n ?? 0)
+			if (end > a && (end - a) * extra < (b > into.first - FIRST_WORD ? 1500 : 0)) {
+				block.drawOrder.words.copyWithin(b, a, end)
+				regions.ends[up] = b + (end - a)
+				regions.ends[i] = a
+			}
+		}
 	}
 }
 function batchBlock(options: {
@@ -519,6 +556,7 @@ function batchBlock(options: {
 		ez,
 		floorOffset,
 		floorY,
+		inland: options.block.body.inland,
 		isWet: atNum(options.frame, 57) > 0,
 		lens,
 		level,
@@ -557,6 +595,7 @@ function batchBlock(options: {
 			for (const j of cell.ids) cullBlockActor(j, cull)
 		}
 	}
+	joinRuns(options.block, options.shapes)
 	const offset = MutableRef.make(0)
 	forRange(0, regions.slots.length, i => {
 		const item = regions.slots[i]
@@ -589,7 +628,7 @@ function batchBlock(options: {
 	}
 }
 
-function orientWallIndices(model: BlockModel, id: number) {
+function orientWallIndices(model: Form, id: number) {
 	if (id !== 0 && id !== 4) return model.i
 	const indices = Uint16Array.from(model.i)
 	const v = model.v

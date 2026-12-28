@@ -1,4 +1,4 @@
-// Strokes and small stones that lie still, packed for the device: 64 bytes each, in squares of 10 m, and in each square
+// Strokes and small stones that lie still, packed for the device: 64 bytes each, in squares of 5 m for stones or 10 m for strokes, and in each square
 // first those that are seen from farthest.
 import {Array, MutableHashMap, Number, Order, Struct, Tuple, pipe} from 'effect'
 
@@ -8,7 +8,6 @@ import {atNum, leastOf, mostOf} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const WORDS = 16
-const SQUARE = 10
 
 export const STROKE_ROW = WORDS * 4
 
@@ -44,13 +43,13 @@ function spanOf(points: readonly Vec3[], axis: number) {
 	return Tuple.make(leastOf(along), mostOf(along))
 }
 
-export function packStill(list: readonly StillRow[]): StillRows {
+export function packStill(list: readonly StillRow[], size = 10): StillRows {
 	const squares = MutableHashMap.empty<number, StillRow[]>()
 	for (const row of list) {
 		const key =
-			Math.floor(row.from[0] / SQUARE) * 8192 +
-			Math.floor(row.from[2] / SQUARE) +
-			(Math.floor(row.from[1] / SQUARE) + 64) * 67_108_864
+			Math.floor(row.from[0] / size) * 8192 +
+			Math.floor(row.from[2] / size) +
+			(Math.floor(row.from[1] / size) + 64) * 67_108_864
 		listAt(squares, key, row)
 	}
 	const buffer = new ArrayBuffer(list.length * STROKE_ROW)

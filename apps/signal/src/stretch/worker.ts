@@ -48,11 +48,14 @@ function collectBuffers(result: StretchBuildResult) {
 			Option.map(layer.drawing, drawing => {
 				for (const list of [
 					drawing.marks,
+					drawing.regions.big,
+					drawing.regions.least,
 					drawing.regions.less,
 					drawing.regions.meta,
 					drawing.regions.rays,
 					drawing.regions.strokes,
 					drawing.regions.tiny,
+					drawing.regions.tiny2,
 					drawing.ink.lines.rows,
 					drawing.ink.stones.rows,
 					drawing.ink.tufts.rows,
