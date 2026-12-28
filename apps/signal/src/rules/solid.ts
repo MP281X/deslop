@@ -2,7 +2,7 @@
 import {Array, Number, Order, Predicate, pipe} from 'effect'
 
 import {exactCos, exactHypot, exactSin} from './exact.ts'
-import {clamp, larger, smaller} from './math.ts'
+import {clamp, forRange, larger, smaller} from './math.ts'
 import {Vec} from './vector.ts'
 
 const SIDES = [-1, 1] as const
@@ -33,8 +33,8 @@ export class Edge {
 	readonly length: number
 	readonly nx: number
 	readonly nz: number
-	readonly x: number
-	readonly z: number
+	x: number
+	z: number
 
 	constructor(from: Vec, to: Vec) {
 		const x = to.x - from.x
@@ -100,12 +100,12 @@ export class Solid {
 	readonly prop: boolean
 	readonly radius: number
 	readonly stand: boolean
-	readonly x0: number
-	readonly x1: number
-	readonly y0: number
-	readonly y1: number
-	readonly z0: number
-	readonly z1: number
+	x0: number
+	x1: number
+	y0: number
+	y1: number
+	z0: number
+	z1: number
 
 	constructor(placed: Placed) {
 		const [right, up, front] = placed.axes
@@ -150,6 +150,27 @@ export class Solid {
 			hull,
 			(point, index) => new Edge(point, hull[Number.increment(index) % hull.length] ?? point)
 		)
+	}
+
+	// A translating wall retains its identity for contacts and camera fades. Derive
+	// every coordinate from the rest pose so seeking a replay cannot accumulate error.
+	follow(rest: Solid, by: Vec) {
+		this.centre.sum(rest.centre, by)
+		this.x0 = rest.x0 + by.x
+		this.x1 = rest.x1 + by.x
+		this.y0 = rest.y0 + by.y
+		this.y1 = rest.y1 + by.y
+		this.z0 = rest.z0 + by.z
+		this.z1 = rest.z1 + by.z
+		forRange(0, this.outline.length, i => {
+			const from = rest.outline[i]
+			const to = this.outline[i]
+			if (Predicate.isNotUndefined(from) && Predicate.isNotUndefined(to)) {
+				to.x = from.x + by.x
+				to.z = from.z + by.z
+			}
+		})
+		return this
 	}
 
 	covers(x: number, z: number) {

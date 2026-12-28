@@ -4,11 +4,13 @@ import {Array, Function, MutableHashMap, Number, Option, Predicate, pipe} from '
 
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT} from './land.ts'
-import type {Land, LandStart} from './land.ts'
+import type {Land, LandStart, Ride, Encounter} from './land.ts'
 import {atNum, forRange, isFiniteNumber, larger, nearbyCells, smaller} from './math.ts'
 import {Parcel} from './parcel.ts'
+import {Road} from './road.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
+import type {Vec} from './vector.ts'
 
 const EMPTY = -1e6
 const SIDE = 6
@@ -204,8 +206,20 @@ export class City implements Land {
 	private readonly cells = MutableHashMap.empty<number, Cell>()
 	private query = 0
 	private readonly soil: Heights
-	readonly tick = Function.constVoid
-	readonly ride = Function.constFalse
+	readonly road: Road
+	readonly encounters: readonly Encounter[]
+	back(at: Vec) {
+		return this.road.line.back(at, (x, z) => this.floor(x, z, 1e9))
+	}
+	tick(n: number) {
+		this.road.works.tick(n)
+	}
+	sweep(at: Vec, alt: number) {
+		this.road.works.sweep(at, alt)
+	}
+	ride(at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) {
+		return this.road.ride(at.x, at.y, at.z, this.ground(at.x, at.z), out)
+	}
 	readonly water = Function.constant(0)
 	constructor(buffer: ArrayBuffer) {
 		const plan = new Parcel(buffer)
@@ -223,6 +237,12 @@ export class City implements Land {
 		const walls = plan.doubles()
 		const faces = plan.doubles()
 		this.soil = new Heights(plan)
+		this.road = new Road(plan)
+		this.encounters = [
+			{at: this.start.foe, radius: 7, sand: false},
+			{at: at(8), radius: 9.5, sand: false},
+			{at: at(12), radius: 14, sand: true}
+		]
 		forRange(0, walls.length / WALL, i => {
 			const wall = new Wall(walls, i * WALL, names)
 			this.cover(wall.x - wall.far, wall.x + wall.far, wall.z - wall.far, wall.z + wall.far, cell => {
@@ -264,8 +284,8 @@ export class City implements Land {
 	}
 	floor(x: number, z: number, y: number) {
 		const cell = this.cellAt(x, z)
-		const ground = this.ground(x, z)
 		const top = y + STEP_HEIGHT
+		const ground = this.road.floor(x, z, top, this.ground(x, z))
 		const h = larger(ground, cell?.height(x, z, top) ?? EMPTY)
 		if (top > 1e8) return h < -1e5 ? -Infinity : h
 		if (h > top || (cell?.height(x, z, Number.increment(top)) ?? EMPTY) > top + 0.05) return Infinity
@@ -273,11 +293,17 @@ export class City implements Land {
 		return cell?.blocked(x, z, h) === true ? Infinity : h
 	}
 	slick(x: number, z: number, y: number) {
-		return this.cellAt(x, z)?.slick(x, z, y) ?? false
+		if (this.cellAt(x, z)?.slick(x, z, y) === true) return true
+		if (Math.abs(this.ground(x, z) - y) > 0.06 || !this.road.line.outside(x, z)) return false
+		return (
+			exactHypot(this.ground(x + 0.4, z) - this.ground(x - 0.4, z), this.ground(x, z + 0.4) - this.ground(x, z - 0.4)) /
+				0.8 >
+			0.92
+		)
 	}
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)
-		const found = Array.empty<Solid>()
+		const found = this.road.near(x, z, r)
 		nearbyCells(x, z, r, SIDE, (i, j) => {
 			const cell = Option.getOrUndefined(MutableHashMap.get(this.cells, key(i, j)))
 			if (Predicate.isUndefined(cell)) return

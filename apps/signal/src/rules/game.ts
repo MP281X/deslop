@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // Join timing of 105, then the shore rescue state for every seat.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x69_47_e5_2b] as const
+const RULES = [0x6f_6a_76_93, 0x69_47_e5_2c] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9
@@ -226,7 +226,7 @@ export class Game {
 		this.changed = true
 	}
 
-	start(players: number, enemies = 1) {
+	start(players: number, enemies = Array.isReadonlyArrayEmpty(this.land.encounters) ? 1 : 0) {
 		forRange(0, players, slot => {
 			this.join(slot)
 		})
@@ -238,6 +238,37 @@ export class Game {
 		})
 	}
 
+	// Only the authoritative world brings a new opponent into play. Replays
+	// may contain just one corner of the world and must not invent a second copy.
+	encounter() {
+		Array.forEach(this.land.encounters, (fight, i) => {
+			const slot = FRIENDS + i
+			if (this.m.on[slot] === 1) return
+			if (
+				!Array.some(
+					this.v,
+					(who, n) =>
+						n < FRIENDS &&
+						who.on &&
+						!who.dead &&
+						(!fight.sand || Math.abs(who.y - fight.at.y) < 1.4) &&
+						exactHypot(who.x - fight.at.x, who.z - fight.at.z) < fight.radius + 2
+				)
+			) {
+				return
+			}
+
+			const d = fight.sand ? 0 : 2.5
+			this.join(
+				slot,
+				Option.some({
+					...fight.at,
+					x: fight.at.x + exactSin(fight.at.yaw) * d,
+					z: fight.at.z + exactCos(fight.at.yaw) * d
+				})
+			)
+		})
+	}
 	private hear(event: SimEvent) {
 		const plan = this.plan[event.source - FRIENDS]
 		if (event.n === 'plan') {

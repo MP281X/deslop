@@ -6,6 +6,7 @@ import {exactHypot, exactSin, exactTan} from './exact.ts'
 import {forRange} from './math.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
+import type {Vec} from './vector.ts'
 
 const TEST_WIDE = 6
 const RAD = Math.PI / 180
@@ -27,7 +28,10 @@ export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 // What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
 export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number; vx: number; vy: number; vz: number}
 
+export type Encounter = {readonly at: SpawnPoint; readonly radius: number; readonly sand: boolean}
 export type Land = {
+	readonly back: (at: Vec) => boolean
+	readonly encounters: readonly Encounter[]
 	// The highest place to stand on up to a step above `y`: minus infinity over a void, infinity inside the earth.
 	readonly floor: (x: number, z: number, y: number) => number
 	// The bare ground, with nothing built on it.
@@ -37,6 +41,7 @@ export type Land = {
 	// Too smooth to stand on where it is steep.
 	readonly slick: (x: number, z: number, y: number) => boolean
 	readonly start: LandStart
+	readonly sweep: (at: Vec, alt: number) => void
 	readonly tick: (tick: number) => void
 	// The height of the water there, minus infinity where there is none.
 	readonly water: (x: number, z: number) => number
@@ -98,6 +103,8 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	const boxes = [...ledges, ...sideWalls, ...endWalls]
 	const solids = [...boxes, ...posts]
 	return {
+		back: Function.constFalse,
+		encounters: [],
 		floor(x, z, y) {
 			const ground = testGroundHeight(x, z)
 			const ceiling = y + STEP_HEIGHT
@@ -116,6 +123,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		slick: Function.constFalse,
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
+		sweep: Function.constVoid,
 		tick: Function.constVoid,
 		water: () => -Infinity
 	}

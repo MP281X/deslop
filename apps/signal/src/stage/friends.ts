@@ -20,10 +20,10 @@ import {Hearing} from '#sound/hear.ts'
 
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	entryPath: string,
-	land: Land,
+	land: () => Land,
 	onReady: (session: FriendsSession) => void
 ) {
-	const link = yield* LobbyLink.make(() => new Game(land))
+	const link = yield* LobbyLink.make(() => new Game(land()))
 	const runSound = yield* FiberSet.makeRuntime()
 	const sound = new FightSound(effect => {
 		runSound(effect)

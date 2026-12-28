@@ -3,6 +3,7 @@
 // A number shared by several pieces is the whole parasol or lantern to open.
 import {Array, MutableHashMap, Number, Option, pipe} from 'effect'
 
+import type {City} from '#rules/city.ts'
 import type {Land} from '#rules/land.ts'
 import {atNum, forRange, larger, nearbyCells, smaller} from '#rules/math.ts'
 import {Parcel} from '#rules/parcel.ts'
@@ -40,6 +41,12 @@ export class Panel extends Solid {
 		this.planes = planes
 		this.sheet = planes.byteLength > 0
 	}
+	move(rest: Panel, by: Vec) {
+		this.follow(rest, by)
+		for (const i of [0, 4, 8, 12, 16]) {
+			this.planes[i + 3] = atNum(rest.planes, i + 3) + atNum(rest.planes, i) * by.x + atNum(rest.planes, i + 2) * by.z
+		}
+	}
 	private offset(i: number, p: Vec) {
 		return (
 			atNum(this.planes, i) * p.x +
@@ -76,23 +83,34 @@ function key(i: number, j: number) {
 }
 
 export class CityView implements Scenery {
-	private readonly land: Land
+	private readonly land: City
 	private readonly rows: Float64Array
 	private readonly planes: Float64Array
 	private readonly names: readonly string[]
 	private readonly panels = MutableHashMap.empty<number, Panel>()
 	private readonly cells = MutableHashMap.empty<number, number[]>()
 	private readonly seen: Uint32Array
+	private readonly hull: readonly {readonly panel: Panel; readonly rest: Panel}[]
 	private turn = 0
-	constructor(land: Land, buffer: ArrayBuffer) {
+	constructor(land: City, buffer: ArrayBuffer) {
 		this.land = land
 		const parts = new Parcel(buffer)
 		this.names = parts.names()
-		const groups = atNum(parts.words(), 0)
+		const bounds = parts.words()
+		const groups = atNum(bounds, 0)
+		const end = atNum(bounds, 1)
 		this.rows = parts.doubles()
 		this.planes = parts.doubles()
 		this.seen = new Uint32Array(this.rows.length / WIDTH)
-		forRange(groups, this.seen.length, j => {
+		this.hull = Array.makeBy(this.seen.length - end, i => {
+			const j = end + i
+			const row = this.rows.subarray(j * WIDTH, Number.increment(j) * WIDTH)
+			const first = atNum(row, 3)
+			const planes = new Float64Array(20)
+			planes.set(this.planes.subarray(first, first + 20))
+			return {panel: new Panel(row, 'deck', planes, Option.none()), rest: this.panel(j)}
+		})
+		forRange(groups, end, j => {
 			const p = j * WIDTH + 20
 			forRange(
 				Math.floor(atNum(this.rows, p) / SIDE),
@@ -109,6 +127,11 @@ export class CityView implements Scenery {
 				}
 			)
 		})
+	}
+	// Only the camera meets the four metres of hull underneath a walkable deck.
+	sync() {
+		const by = this.land.road.works.offset(0)
+		for (const face of this.hull) face.panel.move(face.rest, by)
 	}
 	private cell(id: number) {
 		return pipe(
@@ -158,6 +181,18 @@ export class CityView implements Scenery {
 		}
 	}
 	near(x: number, z: number, r: number) {
+		if (this.land.road.line.metres(x, z) >= 98) {
+			const list = this.land.near(x, z, r)
+			for (const face of this.hull) {
+				if (
+					Math.hypot(face.panel.centre.x - x, face.panel.centre.z - z) <
+					r + Math.hypot(face.panel.half.x, face.panel.half.z)
+				) {
+					list[list.length] = face.panel
+				}
+			}
+			return list
+		}
 		this.turn = Number.increment(this.turn)
 		const out = Array.empty<Solid>()
 		nearbyCells(x, z, r, SIDE, (i, j) => {

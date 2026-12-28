@@ -267,8 +267,8 @@ export const makeWorldLobby = Effect.fnUntraced(function* (land: () => Land) {
 export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lobby/server/WorldLobby', {
 	make: Effect.gen(function* () {
 		const plan = yield* (yield* FileSystem.FileSystem).readFile(`${import.meta.dirname}/../bin/lisbon.bin`)
-		const city = new City(Uint8Array.from(gunzipSync(plan)).buffer)
-		return yield* makeWorldLobby(() => city)
+		const bytes = Uint8Array.from(gunzipSync(plan)).buffer
+		return yield* makeWorldLobby(() => new City(bytes))
 	})
 }) {
 	static readonly layer = Layer.effect(this, this.make)

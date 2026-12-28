@@ -296,6 +296,7 @@ export class Many {
 		for (const pair of this.pairs) pair.look()
 		const now = this.tick * MS
 		for (const seat of this.present) {
+			this.land.sweep(seat.fighter.place, seat.fighter.alt)
 			seat.fighter.contact.survey()
 			seat.fighter.turnTo(Option.getOrElse(this.select(seat), Function.constant(this.nobody)), this.nobody)
 			Option.map(seat.pilot, pilot => {

@@ -611,6 +611,7 @@ export class Ground {
 				}
 			}
 		}
+		if (this.land.back(this.safe)) return
 		const home = this.body.kind.foe ? this.land.start.foe : this.land.start.hero
 		this.safe.put(home.x, home.y, home.z)
 	}

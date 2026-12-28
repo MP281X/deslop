@@ -49,7 +49,10 @@ export class Camera {
 
 	step(seconds: number, player: Option.Option<Player>, aspect: number) {
 		const one = Option.getOrUndefined(player)
-		if (Predicate.isNotUndefined(one)) this.follow(one.me, larger(seconds, 1e-4), aspect)
+		if (Predicate.isNotUndefined(one)) {
+			this.follow(one.me, larger(seconds, 1e-4), aspect)
+			this.view.eye.y = larger(this.view.eye.y, one.land.water(this.view.eye.x, this.view.eye.z) + 0.18)
+		}
 		return [
 			this.view.eye.x,
 			this.view.eye.y,

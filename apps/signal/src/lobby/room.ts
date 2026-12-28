@@ -282,6 +282,7 @@ export class Lobby {
 	}
 
 	private step(step: number) {
+		this.game.encounter()
 		if (this.game.changed) this.flush()
 		this.history.begin(step)
 		Array.forEach(this.seats, (seat, slot) => {

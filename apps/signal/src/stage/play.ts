@@ -97,7 +97,7 @@ export type FriendsSession = {
 
 export type PlayOptions = {
 	readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
-	readonly onFirstFrame: (land: Land) => void
+	readonly onFirstFrame: (land: () => Land) => void
 	readonly opening: OpeningScreen
 	readonly screen: HTMLElement
 	readonly tracker: StartTracker
@@ -149,10 +149,13 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	// Both copies stand on the same plan, even before the first welcome.
 	const scenery = yield* Effect.forkScoped(loadParcel(sightUrl))
 	const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
-	const localGame = new Game(new City(yield* loadParcel(cityUrl)))
+	const bytes = yield* loadParcel(cityUrl)
+	const city = new City(bytes)
+	const localGame = new Game(city)
 	localGame.start(0)
 	localGame.join(0)
-	const camera = new Camera(new CityView(localGame.land, yield* Fiber.join(scenery)))
+	const streets = new CityView(city, yield* Fiber.join(scenery))
+	const camera = new Camera(streets)
 	const arrival = new Arrival(localGame.land.start.hero)
 	const localStepOrigin = MutableRef.make(nowMs())
 
@@ -270,6 +273,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					const until = Number.min(targetTick, localGame.m.tick + 12)
 					if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
 					while (localGame.m.tick < until) {
+						localGame.encounter()
 						localGame.step([readControlInput()])
 					}
 					const actor = localGame.v[0]
@@ -277,6 +281,8 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				})
 			)
 
+			city.tick(Number.round(focus.seconds * HZ, 0))
+			streets.sync()
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
 			if (uncovered.current) arrival.step(seconds)
@@ -354,7 +360,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				options.tracker.noteFirst()
 				options.tracker.noteRuns()
 				markStartPhase('first')
-				options.onFirstFrame(localGame.land)
+				options.onFirstFrame(() => new City(bytes))
 				runStretch(
 					Effect.promise(() => import('#paint/effects.ts')).pipe(
 						Effect.flatMap(program => program.makeEffects(engine, localGame.land)),
