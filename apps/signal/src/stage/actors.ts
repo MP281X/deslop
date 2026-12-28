@@ -5,6 +5,7 @@ import {Drapes} from '#figure/drapes.ts'
 import {lookOf} from '#figure/looks.ts'
 import type {Arrival} from '#figure/settle.ts'
 import type {Spot} from '#hands/lens.ts'
+import {shiftOf} from '#hands/marks.ts'
 import type {Standing} from '#hands/marks.ts'
 import type {CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
@@ -47,11 +48,7 @@ export class Actors {
 			const gone = clamp(Number.max(one.body.time - dressed.time, 0.3 * seconds), 0, 0.05)
 			dressed.time = one.body.time
 			dressed.drapes.step(gone)
-			const pose = dressed.drapes.show({
-				x: one.at.x - one.body.place.x,
-				y: one.at.y - one.body.place.y,
-				z: one.at.z - one.body.place.z
-			})
+			const pose = dressed.drapes.show(shiftOf(one))
 			pose.ink = one.ink
 			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
 		}

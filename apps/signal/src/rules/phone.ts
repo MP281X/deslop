@@ -62,7 +62,8 @@ export class Shown extends ActorView {
 	}
 
 	follow(known: Known) {
-		const moves = this.on && !this.jumps
+		// The camera snaps back to dry land with him. Never glide there through the wall he fell from.
+		const moves = this.on && !this.jumps && this.returned === known.live.returned
 		const fromX = this.x + known.live.vx / PICTURES
 		const fromZ = this.z + known.live.vz / PICTURES
 		if (!moves) this.height = 0
@@ -166,7 +167,7 @@ export class Phone {
 
 	private mark(packet: Uint8Array) {
 		const tick = readFrame(packet, this.marks, event => {
-			this.declare(event)
+			this.notice(event)
 		})
 		if (Option.isNone(tick)) return
 		this.told = true
@@ -183,7 +184,7 @@ export class Phone {
 		)
 	}
 
-	private declare(event: WireEvent) {
+	private notice(event: WireEvent) {
 		if (event.n === 'plan') {
 			this.shown[event.source]?.plan.set({
 				move: event.move,

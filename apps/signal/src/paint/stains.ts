@@ -8,6 +8,7 @@ import type {Place, Stamp} from './ground.ts'
 import {weightOf} from './impact.ts'
 import {Scratch} from './scratch.ts'
 
+import {shiftOf} from '#hands/marks.ts'
 import type {Standing} from '#hands/marks.ts'
 import type {Engine} from '#render/engine.ts'
 import {wet} from '#render/wet.ts'
@@ -160,8 +161,8 @@ export class Stains {
 			old.sink(grow)
 			return
 		}
-		this.from.difference(one.body.rig.pelvis.at, one.body.place)
-		this.from.put(one.at.x + this.from.x, one.at.y + this.from.y + 0.3, one.at.z + this.from.z)
+		this.from.sum(one.body.rig.pelvis.at, shiftOf(one))
+		this.from.y += 0.3
 		Option.map(
 			this.under(this.from, ALONG, {...BASE, kind: STAIN.pool, life: 60, long: 1.05, strength: 0.95, wide: 1.05}),
 			pool => {

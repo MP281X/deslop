@@ -4,6 +4,7 @@ import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Pen} from './pen.ts'
 
+import {shiftOf} from '#hands/marks.ts'
 import type {Standing} from '#hands/marks.ts'
 import type {RenderStateOptions} from '#render/engine.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
@@ -74,10 +75,7 @@ export class World {
 			standing,
 			Array.findFirst(one => one.nth === (this.target === slot ? 0 : Number.increment(this.target))),
 			Option.map(one => {
-				this.wound.difference(one.body.rig.pelvis.at, one.body.place)
-				this.wound.x += one.at.x
-				this.wound.y += one.at.y
-				this.wound.z += one.at.z
+				this.wound.sum(one.body.rig.pelvis.at, shiftOf(one))
 			})
 		)
 		const s = 0.91 * (1 - ease(u))

@@ -14,6 +14,7 @@ import type {Touch} from './touch.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
+import {Vec} from '#rules/vector.ts'
 import {FRIENDS, Word} from '#rules/wire.ts'
 
 // Milliseconds a life is drawn on in.
@@ -30,6 +31,9 @@ const WINGS = [
 	{ax: -19, ay: 10.5, bx: -5, by: -11.5, half: 2.2, late: 0, lean: -1, seed: 3},
 	{ax: 4.6, ay: -9.5, bx: 17.5, by: 7.5, half: 1.9, late: 18, lean: 1, seed: 8}
 ] as const
+
+// How far the life stroke sits above the head.
+const ABOVE = new Vec(0, 0.5, 0)
 
 export type Standing = {
 	// Where he is shown, which is not always where his body is.
@@ -151,6 +155,11 @@ function over(one: Living, lens: Lens) {
 	}
 }
 
+// The network position and the posed bones both include altitude. Shift only by the correction between them.
+export function shiftOf(one: Standing) {
+	return new Vec(one.at.x - one.body.place.x, one.at.y - (one.body.place.y + one.body.alt), one.at.z - one.body.place.z)
+}
+
 // His own life, whom he is locked to, and his friends'.
 export function livesOf(standing: readonly Standing[], lock: number) {
 	const foe = Number.increment(lock)
@@ -158,7 +167,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 		held: pipe(
 			standing,
 			Array.findFirst(one => one.nth === foe && one.nth > 0),
-			Option.map(one => one.body.rig.chest.at)
+			Option.map(one => shiftOf(one).add(one.body.rig.chest.at))
 		),
 		living: pipe(
 			standing,
@@ -166,11 +175,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 			Array.map(one => {
 				const other = one.nth === foe ? Ink.Red : Ink.Teal
 				return {
-					head: {
-						x: one.at.x + one.body.rig.head.at.x - one.body.place.x,
-						y: one.at.y + one.body.rig.head.at.y - one.body.place.y + 0.5,
-						z: one.at.z + one.body.rig.head.at.z - one.body.place.z
-					},
+					head: shiftOf(one).add(one.body.rig.head.at).add(ABOVE),
 					ink: one.nth === 0 ? Ink.Bone : other,
 					left: one.left,
 					nth: one.nth,

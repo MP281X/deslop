@@ -502,6 +502,7 @@ export class Fighter extends Body {
 			immune: this.immune,
 			move: moveOf(name),
 			rate: this.act.rate,
+			returned: this.ground.returned,
 			t: this.act.t,
 			vx: this.velocity.x,
 			vz: this.velocity.z,

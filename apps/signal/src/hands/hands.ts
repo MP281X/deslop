@@ -11,7 +11,7 @@ import {CutStrokes} from './cuts.ts'
 import {Grab} from './grab.ts'
 import {Input, Press} from './input.ts'
 import {Lens} from './lens.ts'
-import {Marks, livesOf} from './marks.ts'
+import {Marks, livesOf, shiftOf} from './marks.ts'
 import type {Standing} from './marks.ts'
 import strokeCode from './stroke.wgsl?raw'
 import {Strokes} from './strokes.ts'
@@ -22,7 +22,7 @@ import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
 import type {Hold} from '#rules/roofs.ts'
-import {Vec} from '#rules/vector.ts'
+import type {Vec} from '#rules/vector.ts'
 import {ActorInput, Word} from '#rules/wire.ts'
 
 // The finger a button or a key is.
@@ -270,7 +270,7 @@ export class Hands {
 				MutableHashMap.get(one.nth),
 				Option.orElse(() => (one.body.act.hauls ? Option.some(new Cord()) : Option.none())),
 				Option.map(rope => {
-					rope.step(one.body, new Vec(one.at.x, one.at.y, one.at.z).add(one.body.place, -1), scene.seconds)
+					rope.step(one.body, shiftOf(one), scene.seconds)
 					this.strokes.cords.add(rope)
 					if (rope.live > 0) MutableHashMap.set(this.cords, one.nth, rope)
 					else MutableHashMap.remove(this.cords, one.nth)
