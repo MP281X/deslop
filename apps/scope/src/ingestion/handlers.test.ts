@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, Layer, MutableRef, Option, Struct} from 'effect'
+import {Array, Cause, Effect, FileSystem, Layer, MutableRef, Option, Path, Struct} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the budget is spent per request, before the service is asked.
 import {HttpRouter, HttpServerRequest} from 'effect/http'
@@ -30,6 +30,7 @@ const layer = ingestionHttp.pipe(
 	Layer.provide(
 		Layer.mock(Auth, {
 			identify: headers => {
+				assert.notStrictEqual(headers[CLIENT_HEADER], '127.0.0.1', 'an app here is known without asking')
 				if (headers['cookie'] === 'down') {
 					return Effect.fail(AuthError.make({message: 'Down', reason: 'Unavailable'}))
 				}
@@ -41,6 +42,10 @@ const layer = ingestionHttp.pipe(
 			}
 		})
 	),
+	Layer.provide([
+		FileSystem.layerNoop({exists: () => Effect.succeed(true), readFileString: () => Effect.succeed('key')}),
+		Path.layer
+	]),
 	Layer.provide(
 		Layer.mock(Ingestion, {
 			ingestTraces: (_, origin) => Effect.asVoid(Effect.sync(() => MutableRef.update(saved, Array.append(origin))))
@@ -90,6 +95,11 @@ it.layer(layer)(test =>
 			assert.strictEqual(yield* send(other), 200)
 			assert.strictEqual(yield* send(flood), 429)
 			assert.strictEqual(yield* send({cookie: 'down'}), 503)
+			// The apps on this machine say so by its key, which is worth nothing from elsewhere.
+			assert.strictEqual(yield* admitted({authorization: 'Bearer key', [CLIENT_HEADER]: '127.0.0.1'}, 1201), 1200)
+			assert.deepStrictEqual(Array.last(MutableRef.get(saved)), Option.some('identified'))
+			assert.strictEqual(yield* send({authorization: 'Bearer key', [CLIENT_HEADER]: '203.0.113.6'}), 200)
+			assert.deepStrictEqual(Array.last(MutableRef.get(saved)), Option.some('anonymous'))
 			yield* TestClock.adjust('59 seconds')
 			assert.strictEqual(yield* send(flood), 429)
 			yield* TestClock.adjust('1 second')

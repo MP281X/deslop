@@ -173,7 +173,13 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const base = new URL('https://example.com/start?signature=private')
 		assert.strictEqual((yield* webUrl('/post', {base})).href, 'https://example.com/post')
-		for (const link of ['https://[invalid', 'https://u:pass@youtu.be/id', 'ftp://www.tiktok.com/video/1']) {
+		assert.strictEqual((yield* webUrl('http://example.com:443/post')).port, '443')
+		for (const link of [
+			'https://[invalid',
+			'https://u:pass@youtu.be/id',
+			'ftp://www.tiktok.com/video/1',
+			'https://example.com:25/post'
+		]) {
 			const failure = yield* Effect.flip(webUrl(link, {base}))
 			assert.deepStrictEqual([failure.reason, failure.cause], [Option.some('Invalid'), Option.none()])
 		}

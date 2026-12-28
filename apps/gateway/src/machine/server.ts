@@ -7,7 +7,7 @@ import {Base64Url} from 'effect/encoding'
 import type {Headers} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
-import {isMachine, machineKeyPath} from '@deslop/runtime/server/machine'
+import {isApp, isMachine, machineKeyPath} from '@deslop/runtime/server/machine'
 import {executeProcess} from '@deslop/runtime/server/process'
 import {SLICE} from '@deslop/runtime/server/services'
 import {dataDirectory} from '@deslop/runtime/server/store'
@@ -41,13 +41,9 @@ export function isByHand(lines: string, account: number) {
 export class Machine extends Context.Service<Machine>()('@deslop/gateway/machine/server/Machine', {
 	make: Effect.fnUntraced(function* (key: Redacted.Redacted) {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-		const said = Redacted.make(`Bearer ${Redacted.value(key)}`)
-		function isApp(headers: Headers.Headers) {
-			return isMachine(headers[CLIENT_HEADER] ?? '') && headers['authorization'] === Redacted.value(said)
-		}
 		return {
 			app: Effect.fnUntraced(function* (headers: Headers.Headers, message: string) {
-				if (isApp(headers)) return {[Asked]: true} satisfies AppCall
+				if (isApp(headers, key)) return {[Asked]: true} satisfies AppCall
 				// An app of another release than Gateway's names no key: an outage, or it would take its people for refused.
 				const reason = isMachine(headers[CLIENT_HEADER] ?? '') ? 'Unavailable' : 'Refused'
 				return yield* AuthError.make({message, reason})
@@ -74,7 +70,7 @@ export class Machine extends Context.Service<Machine>()('@deslop/gateway/machine
 				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 				outageUnlessRefused('Cannot tell who on this machine calls')
 			),
-			isApp
+			isApp: (headers: Headers.Headers) => isApp(headers, key)
 		}
 	})
 }) {

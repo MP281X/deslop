@@ -116,8 +116,11 @@ export const GuestCookie = Schema.String.check(Schema.isPattern(/^[\w-]{22}\.[\w
 // The client address the runtime derived from its proxy, replacing any value a caller sent.
 export const CLIENT_HEADER = 'x-deslop-client'
 
-// The port that client's connection to the proxy comes from, which Caddy states with the protocol and the runtime checks like the address.
+// The port that client's connection to the proxy comes from, which the runtime derived like the address.
 export const PORT_HEADER = 'x-deslop-port'
+
+// Where Caddy states that port, with the protocol. Every proxy drops what a caller sends under this name, so one that arrives is Caddy's own, also while it still runs a configuration that states none.
+export const STATED_PORT_HEADER = 'proxy-authorization'
 
 // Names one open connection, set by the server: the guest it belongs to when no cookie names one.
 export const CONNECTION_HEADER = 'x-deslop-connection'

@@ -22,6 +22,7 @@ import {
 	RpcAdmin,
 	RpcGuest,
 	RpcUser,
+	STATED_PORT_HEADER,
 	SessionId,
 	WIDGET_HEADER,
 	admit,
@@ -45,13 +46,13 @@ export const clientAddress = HttpMiddleware.make(app =>
 				const address = Option.filter(request.remoteAddress, Predicate.not(isLoopback))
 				const headers = pipe(
 					request.headers,
-					Headers.removeMany([CLIENT_HEADER, PORT_HEADER]),
+					Headers.removeMany([CLIENT_HEADER, PORT_HEADER, STATED_PORT_HEADER]),
 					Headers.setAll(
 						Record.getSomes({
 							[CLIENT_HEADER]: address,
 							[PORT_HEADER]: pipe(
 								Option.isSome(address) && Option.exists(peer.remoteAddress, isLoopback)
-									? Option.fromUndefinedOr(request.headers[PORT_HEADER])
+									? Option.fromUndefinedOr(request.headers[STATED_PORT_HEADER])
 									: Option.none(),
 								Option.flatMap(String.match(TCP_PORT)),
 								// What the pattern takes first is the port.

@@ -71,19 +71,16 @@ const fixture = Effect.fnUntraced(function* (
 					sources,
 					Array.appendAll(pipe(command.args, Array.filter(Predicate.isString), Array.takeRight(1)))
 				)
+				const way = yield* Stream.isStream(command.options.stdin)
+					? command.options.stdin.pipe(Stream.decodeText, Stream.mkString)
+					: Effect.succeed('')
+				// What a tool inherits may hold a secret of the app, or a way round the gate.
+				assert.deepStrictEqual(
+					[command.options.env, command.options.extendEnv],
+					[{HOME: '/stash/media', PATH: '/stash/media/no-programs'}, undefined]
+				)
 				const stderr = yield* reply(
-					(yield* Ref.updateAndGet(
-						exits,
-						Array.appendAll(
-							pipe(
-								command.args,
-								Array.filter(Predicate.isString),
-								Array.dropWhile(word => word !== '--proxy'),
-								Array.drop(1),
-								Array.take(1)
-							)
-						)
-					)).length
+					(yield* Ref.updateAndGet(exits, Array.append(String.replace(way, /^--proxy (?<way>.*)\n$/u, '$1')))).length
 				)
 				const code = ChildProcessSpawner.ExitCode(String.isEmpty(stderr) ? 0 : 1)
 				return ChildProcessSpawner.makeHandle({

@@ -1,6 +1,6 @@
 import {Array, Equal, Function, Number, Option, Record, Result, Schema, String, Struct, Tuple, pipe} from 'effect'
 
-import {PORT_HEADER} from '@deslop/runtime/shared/auth'
+import {STATED_PORT_HEADER} from '@deslop/runtime/shared/auth'
 import {RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 import {answered} from '@deslop/runtime/shared/spans'
@@ -29,7 +29,7 @@ export function siteOf(row: Exposure) {
 		health_headers {
 			traceparent 00-00000000000000000000000000000001-0000000000000001-00
 		}
-		header_up ${PORT_HEADER} "{http.request.proto} {remote_port}"
+		header_up ${STATED_PORT_HEADER} "{http.request.proto} {remote_port}"
 	}
 }
 `

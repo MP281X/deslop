@@ -10,6 +10,7 @@ import type {Duplex} from 'node:stream'
 
 import {Context, Effect, FiberSet, Function, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import {Base64} from 'effect/encoding'
 import {NetAddress} from 'effect/net'
 import type {Dns} from 'effect/net'
@@ -20,7 +21,8 @@ import {MediaError} from './contract.ts'
 
 import {parseUrl, publicUrl} from '#notes/content.ts'
 
-// What a request that may not be made, and one whose host does not answer, are told.
+// What a request that does not name the run, one that may not be made, and one whose host does not answer, are told.
+const UNNAMED = 407
 const REFUSED = 403
 const UNREACHABLE = 502
 
@@ -93,11 +95,17 @@ const tunnel = Effect.fnUntraced(function* (exit: Option.Option<string>, host: s
 
 const openGate = Effect.fnUntraced(function* (exit: Option.Option<string>) {
 	const run = yield* FiberSet.makeRuntime<Dns.Dns | Origins>()
+	// Only the run it is open for knows it, or anything on this machine could go out through Stash's proxy.
+	const login = `yt-dlp:${SecureRandom.uuidV4Unsafe()}`
+	function isNamed(request: http.IncomingMessage) {
+		return request.headers['proxy-authorization'] === `Basic ${Base64.encode(login)}`
+	}
 	const server = http.createServer((request, response) => {
 		function refuse(status: number) {
 			if (response.headersSent) response.destroy()
 			else response.writeHead(status).end()
 		}
+		if (!isNamed(request)) return refuse(UNNAMED)
 		run(
 			Effect.match(forward(exit, request), {
 				onFailure: () => refuse(REFUSED),
@@ -118,11 +126,13 @@ const openGate = Effect.fnUntraced(function* (exit: Option.Option<string>) {
 	})
 	server.on('connect', (request: http.IncomingMessage, socket: Duplex, head: Uint8Array) => {
 		socket.on('error', Function.constVoid)
+		function refuse(status: number) {
+			socket.end(`HTTP/1.1 ${status} Refused\r\n\r\n`)
+		}
+		if (!isNamed(request)) return refuse(UNNAMED)
 		run(
 			Effect.match(tunnel(exit, request.url ?? ''), {
-				onFailure: cause => {
-					socket.end(`HTTP/1.1 ${Predicate.isNumber(cause) ? cause : REFUSED} Refused\r\n\r\n`)
-				},
+				onFailure: cause => refuse(Predicate.isNumber(cause) ? cause : REFUSED),
 				onSuccess: far => {
 					socket.write('HTTP/1.1 200 Connected\r\n\r\n')
 					far.write(head)
@@ -148,11 +158,11 @@ const openGate = Effect.fnUntraced(function* (exit: Option.Option<string>) {
 	// A server that listens on TCP always has a port.
 	return yield* Effect.map(
 		Schema.decodeUnknownEffect(Schema.Struct({port: Schema.Int}))(server.address()),
-		at => `http://127.0.0.1:${at.port}`
+		at => `http://${login}@127.0.0.1:${at.port}`
 	)
 })
 
-// The only way out for yt-dlp, which resolves names and follows redirects by itself: a proxy of our own on this machine, open for one run. It holds each connection, as it is made, to the rule every link is read under, and makes it to the very address that was checked, or by name through Stash's proxy, which resolves it outside this network. A test names another way.
+// The only way out for yt-dlp, which resolves names and follows redirects by itself: a proxy of our own on this machine, open for one run and to nobody else. It holds each connection, as it is made, to the rule every link is read under, and makes it to the very address that was checked, or by name through Stash's proxy, which resolves it outside this network. A test names another way.
 export const Gate = Context.Reference<typeof openGate>('@deslop/stash/media/gate/Gate', {
 	defaultValue: Function.constant(openGate)
 })

@@ -2,7 +2,7 @@ import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema}
 
 import {Headers, HttpServerError, UrlParams} from 'effect/http'
 
-import {CLIENT_HEADER, CONNECTION_HEADER, PORT_HEADER} from '#shared/auth.ts'
+import {CLIENT_HEADER, CONNECTION_HEADER, PORT_HEADER, STATED_PORT_HEADER} from '#shared/auth.ts'
 import type {Access} from '#shared/auth.ts'
 import {layerSpans} from '#shared/spans.ts'
 
@@ -36,6 +36,7 @@ export const layerWithoutCallers = Layer.mergeAll(
 			...names,
 			CLIENT_HEADER,
 			PORT_HEADER,
+			STATED_PORT_HEADER,
 			CONNECTION_HEADER,
 			'referer',
 			'user-agent',

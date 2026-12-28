@@ -15,6 +15,8 @@ function isWebHost(url: URL) {
 		(url.protocol === 'https:' || url.protocol === 'http:') &&
 		String.isEmpty(url.username) &&
 		String.isEmpty(url.password) &&
+		// A scheme's own port reads as none.
+		Array.contains(['', '80', '443'], url.port) &&
 		Result.isFailure(NetAddress.ipFromString(url.hostname)) &&
 		String.includes(url.hostname, '.')
 	)

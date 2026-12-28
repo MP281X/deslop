@@ -27,6 +27,7 @@ import {
 	SESSION_COOKIE,
 	SIGNED_IN_COOKIE,
 	SIGNED_OUT_COOKIE,
+	STATED_PORT_HEADER,
 	UserId,
 	signedInAs
 } from '#shared/auth.ts'
@@ -86,18 +87,29 @@ it.effect.each([
 	[
 		'the proxy names the port',
 		'127.0.0.1',
-		{[PORT_HEADER]: 'HTTP/2.0 40000', 'x-forwarded-for': '203.0.113.4'},
+		{[STATED_PORT_HEADER]: 'HTTP/2.0 40000', 'x-forwarded-for': '203.0.113.4'},
 		'203.0.113.4 from 40000'
 	],
 	[
 		'not one of HTTP/3, which is no TCP port',
 		'127.0.0.1',
-		{[PORT_HEADER]: 'HTTP/3.0 40000', 'x-forwarded-for': '203.0.113.4'},
+		{[STATED_PORT_HEADER]: 'HTTP/3.0 40000', 'x-forwarded-for': '203.0.113.4'},
 		'203.0.113.4'
 	],
-	['nor one a caller made up', '127.0.0.1', {[PORT_HEADER]: '40000', 'x-forwarded-for': '203.0.113.4'}, '203.0.113.4'],
-	['nor one from a peer that is no proxy', '198.51.100.7', {[PORT_HEADER]: 'HTTP/1.1 40000'}, '198.51.100.7'],
-	['nor one without a client', '127.0.0.1', {[PORT_HEADER]: 'HTTP/1.1 40000'}, 'nobody']
+	[
+		'nor one a caller made up',
+		'127.0.0.1',
+		{[STATED_PORT_HEADER]: '40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4'
+	],
+	[
+		'nor one under the name the apps read, which a proxy passes on',
+		'127.0.0.1',
+		{[PORT_HEADER]: 'HTTP/1.1 40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4'
+	],
+	['nor one from a peer that is no proxy', '198.51.100.7', {[STATED_PORT_HEADER]: 'HTTP/1.1 40000'}, '198.51.100.7'],
+	['nor one without a client', '127.0.0.1', {[STATED_PORT_HEADER]: 'HTTP/1.1 40000'}, 'nobody']
 ] as const)(
 	'%s',
 	Effect.fnUntraced(function* (call) {

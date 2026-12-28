@@ -3,10 +3,10 @@ import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
 
-import {Array, ByteSize, Config, Effect, Layer, Option, Predicate, Ref, String, pipe} from 'effect'
+import {Array, ByteSize, Config, Context, Effect, Layer, Option, Predicate, Ref, String, pipe} from 'effect'
 import type {Scope} from 'effect'
 
-import {HttpIncomingMessage, HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpClient, HttpIncomingMessage, HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import type {HttpRouter} from 'effect/http'
 import {RpcSerialization} from 'effect/rpc'
 
@@ -14,6 +14,7 @@ import {accountRoutes} from '#server/account.ts'
 import {clientAddress, orAdmin, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
 import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
+import {asMachine} from '#server/machine.ts'
 import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
 import {layerStartup} from '#server/rounds.ts'
@@ -103,11 +104,22 @@ export function layerTelemetry(options: {readonly receiver: boolean}) {
 			const metadata = yield* packageMetadata
 			const domain = (yield* Origins).domain
 			if (Option.isNone(domain)) return Layer.empty
-			const exported = layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, {
-				runtime: 'server',
-				tracesOnly: options.receiver,
-				version: metadata.version
-			})
+			// Scope knows this machine's apps by their key, and asks nobody about them.
+			const exported = Layer.provide(
+				layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, {
+					runtime: 'server',
+					tracesOnly: options.receiver,
+					version: metadata.version
+				}),
+				Layer.effect(
+					HttpClient.HttpClient,
+					Effect.gen(function* () {
+						return (yield* asMachine)(
+							Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+						)
+					})
+				)
+			)
 			return pipe(
 				layerAnswers,
 				Layer.provideMerge(layerStartup),

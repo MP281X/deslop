@@ -84,22 +84,16 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			args: readonly string[],
 			output: ByteSize.ByteSize = ByteSize.mebibytes(4)
 		) {
-			const result = yield* run(tool, ['-v', 'error', '-protocol_whitelist', 'file', ...args], output)
+			const result = yield* run(tool, ['-v', 'error', '-protocol_whitelist', 'file', ...args], {
+				output,
+				stdin: Option.none()
+			})
 			if (result.exitCode === 0) return result.stdout
 			return yield* MediaError.make({message: `${tool} cannot ${work}: ${result.stderr}`})
 		})
 		// Each call works in its own folder.
 		const workspace = fs.makeTempDirectoryScoped({directory: scratch})
-		const ytDlpArgs = [
-			'--js-runtimes',
-			`node:${execPath}`,
-			// Without ffmpeg, which reads a live stream or a playlist past the gate: a folder that is never there.
-			'--ffmpeg-location',
-			path.join(directory, 'no-ffmpeg'),
-			'--no-progress',
-			'--no-warnings',
-			'--no-playlist'
-		]
+		const ytDlpArgs = ['--js-runtimes', `node:${execPath}`, '--no-progress', '--no-warnings', '--no-playlist']
 		const exit = yield* sourceProxy
 
 		// yt-dlp opens only a link the page reader would read itself; the gate holds whatever it connects to after that to the same.
@@ -136,11 +130,17 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						const gate = yield* Effect.provideContext(open(proxy), outside)
 						const result = yield* run(
 							'yt-dlp',
-							[...ytDlpArgs, '--proxy', gate, ...args, ...source],
-							options.limit ?? ByteSize.mebibytes(4)
+							// Its way out is read from stdin, as every process here can read another's arguments.
+							['--config-locations', '-', ...ytDlpArgs, ...args, ...source],
+							{output: options.limit ?? ByteSize.mebibytes(4), stdin: Option.some(`--proxy ${gate}\n`)}
 						)
-						// Without any link, as a video's file may be signed for its reader.
-						return {...result, proxy, stderr: String.replaceAll(result.stderr, /https?:\/\/\S+/gu, '<link>')}
+						// Without any link, as a video's file may be signed for its reader, nor the prompt for what stdin holds.
+						const stderr = pipe(
+							result.stderr,
+							String.replace(/^Reading options from STDIN.*\n/u, ''),
+							String.replaceAll(/https?:\/\/\S+/gu, '<link>')
+						)
+						return {...result, proxy, stderr}
 					})
 				),
 				{times: Option.isSome(exit) ? 2 : 0, while: result => result.exitCode !== 0 && isBlocked(result.stderr)}

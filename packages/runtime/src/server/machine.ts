@@ -1,10 +1,12 @@
 import {networkInterfaces} from 'node:os'
 
-import {Array, Effect, FileSystem, Option, Path, Predicate, Record} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Predicate, Record, Redacted, String, flow} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
+import type {Headers} from 'effect/http'
 
 import {dataRoot} from '#server/store.ts'
+import {CLIENT_HEADER} from '#shared/auth.ts'
 
 // Whether an address is one of this machine's own.
 export function isMachine(address: string) {
@@ -19,12 +21,19 @@ export const machineKeyPath = Effect.gen(function* () {
 	return (yield* Path.Path).join(yield* dataRoot, 'gateway', 'machine-key')
 })
 
-// Makes a client whose calls Gateway takes for an app's on this machine. The key is read for each call, so an app that started before Gateway, or a new key, needs no restart. It goes where no record prints it and no redirect to another host takes it.
+// That key, for whoever shows or checks it: read each time, so an app that started before Gateway, or a new key, needs no restart.
+export const machineKey = Effect.gen(function* () {
+	return yield* (yield* FileSystem.FileSystem).readFileString(yield* machineKeyPath)
+}).pipe(Effect.option, Effect.map(flow(Option.filter(String.isNonEmpty), Option.map(Redacted.make<string>))))
+
+// Whether an app on this machine calls: it comes from here and shows the key.
+export function isApp(headers: Headers.Headers, key: Redacted.Redacted) {
+	return isMachine(headers[CLIENT_HEADER] ?? '') && headers['authorization'] === `Bearer ${Redacted.value(key)}`
+}
+
+// Makes a client whose calls Gateway and Scope take for an app's on this machine. The key goes where no record prints it and no redirect to another host takes it.
 export const asMachine = Effect.gen(function* () {
-	const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
-	const key = Effect.gen(function* () {
-		return yield* (yield* FileSystem.FileSystem).readFileString(yield* machineKeyPath)
-	}).pipe(Effect.option, Effect.provideContext(services))
+	const key = Effect.provideContext(machineKey, yield* Effect.context<FileSystem.FileSystem | Path.Path>())
 	return (client: HttpClient.HttpClient) =>
 		HttpClient.mapRequestEffect(client, request =>
 			Effect.map(
