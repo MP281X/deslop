@@ -10,6 +10,7 @@ import {
 	Fiber,
 	Function,
 	Layer,
+	Logger,
 	MutableRef,
 	Number,
 	Option,
@@ -190,5 +191,31 @@ it.effect(
 		MutableRef.get(leave)()
 		yield* TestClock.adjust(Duration.zero)
 		assert.strictEqual(yield* Ref.get(drained), 1)
+	})
+)
+
+it.effect(
+	'sends what was logged before the config came, once',
+	Effect.fnUntraced(function* () {
+		const sent = MutableRef.make<readonly unknown[]>([])
+		const config = yield* Deferred.make<void>()
+		const services = yield* telemetry(Deferred.await(config), yield* Ref.make(0), Option.none(), {
+			exporter: () =>
+				Layer.merge(
+					Layer.succeed(Tracer.Tracer, Tracer.make({span: options => new Tracer.NativeSpan(options)})),
+					Logger.layer([Logger.make(entry => MutableRef.update(sent, Array.append(entry.message)))], {
+						mergeWithExisting: true
+					})
+				)
+		})
+		function log(message: string) {
+			return Effect.provideContext(Effect.logInfo(message), services)
+		}
+		yield* log('early')
+		assert.deepStrictEqual(sent.current, [])
+		yield* Deferred.succeed(config, undefined)
+		yield* TestClock.adjust(Duration.zero)
+		yield* log('late')
+		assert.deepStrictEqual(sent.current, [['early'], ['late']])
 	})
 )

@@ -3,6 +3,7 @@ import {
 	Array,
 	Clock,
 	Context,
+	Deferred,
 	Duration,
 	Effect,
 	FiberSet,
@@ -48,6 +49,11 @@ export class LobbyClient extends Context.Service<LobbyClient>()('@deslop/signal/
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), layerPageProtocol)
 	static readonly layerWithoutProtocol = Layer.effect(this, this.make)
 }
+
+// A browser opens the sockets to one server one after the other, so on a slow line a seat may take this long.
+const SEATED = Duration.seconds(4)
+// Tenths of a second the server may say nothing in play before the line is opened anew, as long as the server waits for him.
+const SILENT = 30
 
 // The first answers come while the phone is busiest: ask a few times before settling down.
 const PINGS = pipe(
@@ -360,6 +366,8 @@ export class LobbyLink {
 					)
 				)
 
+				// The other lines open once this one has brought a seat, or they would stand in its way.
+				const seat = Deferred.makeUnsafe<void>()
 				// A sleeping radio can leave a socket open even before the first checkpoint arrives.
 				const events = client('lobby.join', LobbyJoin.make({key: this.key})).pipe(
 					Stream.tapError(error =>
@@ -367,8 +375,18 @@ export class LobbyLink {
 							if (Predicate.isTagged(error, 'LobbyError') && error.message === WORLD_FULL) this.full = true
 						})
 					),
-					Stream.timeout('4 seconds'),
-					Stream.runForEach(event => this.handleEvent(event))
+					Stream.timeout(SEATED),
+					Stream.runForEach(event => Effect.andThen(this.handleEvent(event), Deferred.succeed(seat, undefined)))
+				)
+				// Looks, not time: a page that froze for a while finds what the server said meanwhile on its first look.
+				const quiet = {looks: 0, since: 0}
+				const silent = Effect.repeat(
+					Effect.sync(() => {
+						quiet.looks = this.begun && quiet.since === this.received ? Number.increment(quiet.looks) : 0
+						quiet.since = this.received
+						return quiet.looks
+					}),
+					{schedule: Schedule.spaced('100 millis'), until: looks => looks >= SILENT}
 				)
 
 				const goodbye = Effect.scoped(
@@ -399,6 +417,7 @@ export class LobbyLink {
 				const laneZero = this.lanes[0]
 				return Effect.raceAllFirst([
 					events,
+					silent,
 					Queue.take(this.reconnects),
 					Effect.all(
 						[
@@ -408,9 +427,12 @@ export class LobbyLink {
 							Predicate.isNotUndefined(laneZero)
 								? this.sendLane(client, laneZero, 'Primary lane input dropped')
 								: Effect.never,
-							Effect.all(
-								Array.makeBy(Number.decrement(LANES), index => this.runLane(Number.increment(index), line)),
-								{concurrency: 'unbounded', discard: true}
+							Effect.andThen(
+								Deferred.await(seat),
+								Effect.all(
+									Array.makeBy(Number.decrement(LANES), index => this.runLane(Number.increment(index), line)),
+									{concurrency: 'unbounded', discard: true}
+								)
 							)
 						],
 						{concurrency: 'unbounded', discard: true}

@@ -39,6 +39,8 @@ const MUTE = 1000
 // A first opening brings at least this much; a later one finds it in the browser.
 const FIRST_BYTES = 200_000
 const MEASURE = 'signal:'
+// An opening still under way by now is told too: one that never ends would otherwise say nothing until the page is left.
+const WAITED = Duration.seconds(15)
 // The same small sum once a second, about 0.3 ms: when it takes longer, the machine got slower and not the game.
 const SUM = 200_000
 
@@ -100,7 +102,10 @@ export class Watch {
 	private phases: readonly {readonly at: number; readonly end: number; readonly name: string}[] = []
 	private faults = 0
 	private ready = 0
-	private left = false
+	// Graphics programs built, when the last one was, and the longest wait for one.
+	private programs = {at: 0, built: 0, silence: 0}
+	// The opening ended without a play.
+	private over = false
 
 	private readonly gaps = new Float64Array(PICTURES)
 	private readonly works = new Float64Array(PICTURES)
@@ -186,6 +191,9 @@ export class Watch {
 			},
 			{signal}
 		)
+		yield* Effect.sync(() => {
+			watch.waits()
+		}).pipe(Effect.delay(WAITED), Effect.forkScoped)
 		return watch
 	})
 
@@ -196,6 +204,17 @@ export class Watch {
 		if (name === 'uncover' && this.first === 0) this.first = at
 		this.phases = Array.append(this.phases, {at: this.phase.at, end: at, name: this.phase.name})
 		this.phase = {at, name}
+	}
+
+	// One more graphics program is there. Whether they come one by one or all at the end says how long silence may last.
+	builds() {
+		if (this.ready > 0) return
+		this.programs = {at: performance.now(), built: Number.increment(this.programs.built), silence: this.silence()}
+	}
+
+	private silence() {
+		if (this.phase.name !== 'graphics') return this.programs.silence
+		return larger(this.programs.silence, performance.now() - larger(this.programs.at, this.phase.at))
 	}
 
 	// What the play looks like now. A window that ends takes its counts with it.
@@ -216,9 +235,17 @@ export class Watch {
 		this.rest()
 	}
 
+	private waits() {
+		if (this.ready === 0 && !this.over) this.tellOpening('waiting', Exit.void)
+	}
+
 	fails(cause: Cause.Cause<unknown>) {
-		if (this.ready === 0) this.tellOpening('failed', Exit.failCause(cause))
-		else this.fault(cause)
+		if (this.ready > 0) {
+			this.fault(cause)
+		} else if (!this.over) {
+			this.over = true
+			this.tellOpening('failed', Exit.failCause(cause))
+		}
 	}
 
 	fault(cause: Cause.Cause<unknown>) {
@@ -438,8 +465,8 @@ export class Watch {
 		if (this.ready > 0) {
 			this.close()
 			this.pauses()
-		} else if (!this.left) {
-			this.left = true
+		} else if (!this.over) {
+			this.over = true
 			this.tellOpening('left', Exit.void)
 		}
 	}
@@ -533,12 +560,16 @@ export class Watch {
 		const attributes = {
 			...this.scene({ends: false}),
 			bytes,
+			during: this.during(0),
 			first: Number.round(this.first, 2),
 			outcome,
 			play: this.play,
+			programs: this.programs.built,
+			silence: Number.round(this.silence(), 2),
 			step: this.phase.name
 		}
-		const root = this.tell(bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open', {attributes, exit, from: 0, ms: now})
+		const name = bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open'
+		const root = this.tell(outcome === 'waiting' ? 'Play.openWaits' : name, {attributes, exit, from: 0, ms: now})
 		const phases = Array.append(this.phases, {...this.phase, end: now})
 		for (const phase of phases) {
 			this.tell(`Open.${phase.name}`, {from: phase.at, ms: phase.end - phase.at, parent: root})

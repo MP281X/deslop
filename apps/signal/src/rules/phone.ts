@@ -318,6 +318,8 @@ export class Phone {
 	private readonly nextRanTick = new Int32Array(RAN_RING)
 	private dirty = false
 	private freezeGraceUntil = -Infinity
+	private inPlay = false
+	private replayLeft = 3
 	private towGraceUntil = -Infinity
 	private renewing = false
 	// The step what runs ahead was last begun from.
@@ -578,19 +580,28 @@ export class Phone {
 	}
 
 	private mark(packet: Uint8Array) {
-		const tick = readFrame(packet, this.marks, event => {
-			this.notice(event)
-		})
-		if (Option.isNone(tick)) return
-		this.told = true
-		if (!Option.contains(tick, this.closed.m.tick)) return
-		this.faults += Array.countBy(this.marks, (mark, slot) => mark.on && this.differs(mark, slot))
+		Option.map(
+			readFrame(packet, this.marks, event => {
+				this.notice(event)
+			}),
+			frameTick => {
+				this.told = true
+				if (frameTick !== this.closed.m.tick) {
+					if (frameTick > this.closed.m.tick) this.faults = Number.increment(this.faults)
+					return
+				}
+				this.faults += Array.countBy(this.marks, (mark, slot) => this.differs(mark, slot))
+			}
+		)
 	}
 
 	private differs(mark: Mark, slot: number) {
 		const view = this.closed.v[slot]
-		if (view?.on !== true) return true
+		const on = view?.on === true
+		if (mark.on !== on) return true
+		if (!mark.on || Predicate.isUndefined(view)) return false
 		return (
+			mark.down !== view.down ||
 			exactHypot(mark.x - view.x, mark.y - view.y, mark.z - view.z) > 0.02 ||
 			Math.abs(mark.life - Number.max(0, view.hp / view.full)) > 0.005
 		)
@@ -650,10 +661,17 @@ export class Phone {
 		// keep sending the stick but show what it settled, not a walk it never heard.
 		this.stranded = !grace && settled > line.heard && line.clock - line.heard > WAIT
 		const until = Number.min(target, this.now + WAIT)
+		const ticks = larger(0, until - this.now)
+		// Always advance replay strictly faster than the picture's ticks so even 20 fps phones catch up,
+		// without multiplying replay by 3 per tick (12-18 steps in one slow picture).
+		this.replayLeft = ticks + 2
+		this.inPlay = true
 		while (this.now < until) {
 			this.follow(target, read)
 			if (this.now % BLOCK === 0) send(this.now, this.mine.packet(this.now))
 		}
+		this.inPlay = false
+		this.replayLeft = 3
 	}
 
 	// Do not drain a live gesture into the steps before the welcome reached us.
@@ -666,12 +684,8 @@ export class Phone {
 	advance(tick: number, input: ActorInput) {
 		this.now = tick
 		this.mine.put(tick, input)
-		const behind = this.dirty && this.closed.m.tick >= this.since + RENEWS && this.closed.m.tick < tick
-		if (this.renewing || behind) {
-			this.onReplay(true)
-			this.renew()
-			this.onReplay(false)
-		}
+		if (!this.inPlay) this.replayLeft = 3
+		this.maybeRenew(tick)
 		if (this.live.m.tick < tick) {
 			this.run(tick, this.live, this.ahead)
 			const idx = tick % RAN_RING
@@ -680,6 +694,15 @@ export class Phone {
 		}
 		if (tick % (HZ / PICTURES) === 0 || this.shown[this.slot]?.returned !== this.live.v[this.slot]?.returned) {
 			this.paint()
+		}
+	}
+
+	private maybeRenew(tick: number) {
+		const behind = this.dirty && this.closed.m.tick >= this.since + RENEWS && this.closed.m.tick < tick
+		if (this.replayLeft > 0 && (this.renewing || behind)) {
+			this.onReplay(true)
+			this.renew()
+			this.onReplay(false)
 		}
 	}
 
@@ -692,7 +715,7 @@ export class Phone {
 		game.step(inputs)
 	}
 
-	// All that a slow connection is behind by would take one picture too long: three steps at a time, on another copy.
+	// Spread catching up across pictures so a checkpoint or slow frame never stalls one refresh.
 	private renew() {
 		if (!this.renewing) {
 			this.closed.save(this.page)
@@ -704,15 +727,14 @@ export class Phone {
 			this.renewing = true
 		}
 		const until = Number.decrement(this.now)
-		forRange(0, 3, () => {
-			if (this.next.m.tick < until) {
-				const step = Number.increment(this.next.m.tick)
-				this.run(step, this.next, this.nextInputs)
-				const idx = step % RAN_RING
-				this.nextRanTick[idx] = step
-				this.nextRan[idx] = hashInputs(this.nextInputs)
-			}
-		})
+		while (this.replayLeft > 0 && this.next.m.tick < until) {
+			const step = Number.increment(this.next.m.tick)
+			this.run(step, this.next, this.nextInputs)
+			const idx = step % RAN_RING
+			this.nextRanTick[idx] = step
+			this.nextRan[idx] = hashInputs(this.nextInputs)
+			this.replayLeft = Number.decrement(this.replayLeft)
+		}
 		if (this.next.m.tick < until) return
 		Array.forEach(this.shown, (shown, slot) => {
 			const was = this.live.v[slot]

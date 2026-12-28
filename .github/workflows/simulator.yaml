@@ -25,6 +25,9 @@ defaults:
 
 env:
   DESLOP_SIMULATOR: '1'
+  # Git by itself waits for ever on a silent connection. Ended after half a minute, a checkout fetches again.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
 
 jobs:
   plan:

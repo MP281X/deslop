@@ -494,8 +494,12 @@ export class Many {
 	private keep(page: Float64Array, options: {readonly loads: boolean}, sleeping: readonly number[] = []) {
 		const tape = new Tape(page, options)
 		this.chronicle.keep(tape)
+		const changed = {on: false}
 		forRange(0, ACTORS, slot => {
-			this.on[slot] = tape.num(this.on[slot] ?? 0)
+			const prev = this.on[slot] ?? 0
+			const next = tape.num(prev)
+			this.on[slot] = next
+			if (options.loads && next !== prev) changed.on = true
 		})
 		forRange(0, ACTORS, slot => {
 			this.kinds[slot] = tape.num(this.kinds[slot] ?? 0)
@@ -505,7 +509,7 @@ export class Many {
 		})
 		// Keep every slot's stream, even between a departure and the next arrival.
 		for (const dice of this.dice) dice.keep(tape)
-		if (options.loads) this.occupy()
+		if (options.loads) this.occupy({regather: changed.on})
 		// Offline seats are saved only in the server archive, never on a phone.
 		const kept = Array.flatMap(sleeping, slot => {
 			tape.seek(Number.increment(slot))
@@ -532,15 +536,17 @@ export class Many {
 	}
 
 	// Somebody in every place that is taken, before he is told who he is.
-	private occupy() {
+	private occupy(options: {readonly regather: boolean}) {
 		this.land.tick(this.tick)
+		const added = {any: false}
 		forRange(0, ACTORS, slot => {
 			if (this.on[slot] !== 1) return
 			const kind = kindOf(slot, u32(this.kinds, slot))
 			if (Option.exists(this.fighter(slot), fighter => fighter.kind === kind)) return
 			this.seats[slot] = Option.some(this.seatAt(slot, ORIGIN, kind))
+			added.any = true
 		})
-		this.gather()
+		if (options.regather || added.any) this.gather()
 	}
 
 	save(page: Float64Array, sleeping: readonly number[] = []) {
