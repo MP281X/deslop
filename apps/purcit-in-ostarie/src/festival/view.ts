@@ -38,19 +38,27 @@ const STORY = [
 const DISHES = [
 	{
 		alt: 'Piatto di salame con cipolla stufata e polenta abbrustolita',
+		lg: '/src/festival/photos/salame-cipolla-polenta-lg.avif 800w',
 		name: 'Salame con cipolla e polenta',
-		src: '/src/festival/photos/salame-cipolla-polenta.avif'
+		sm: '/src/festival/photos/salame-cipolla-polenta.avif'
 	},
 	{
 		alt: 'Piatto di musetto a fette con polenta abbrustolita',
+		lg: '/src/festival/photos/musetto-polenta-lg.avif 800w',
 		name: 'Musetto e polenta',
-		src: '/src/festival/photos/musetto-polenta.avif'
+		sm: '/src/festival/photos/musetto-polenta.avif'
 	},
-	{alt: 'Piatto fondo di orzotto caldo', name: 'Orzotto', src: '/src/festival/photos/orzotto.avif'},
+	{
+		alt: 'Piatto fondo di orzotto caldo',
+		lg: '/src/festival/photos/orzotto-lg.avif 800w',
+		name: 'Orzotto',
+		sm: '/src/festival/photos/orzotto.avif'
+	},
 	{
 		alt: 'Crostini di pane con prosciutto cotto e cren grattugiato',
+		lg: '/src/festival/photos/crostini-prosciutto-cren-lg.avif 800w',
 		name: 'Crostini con prosciutto e cren',
-		src: '/src/festival/photos/crostini-prosciutto-cren.avif'
+		sm: '/src/festival/photos/crostini-prosciutto-cren.avif'
 	}
 ] as const
 
@@ -337,7 +345,9 @@ export function FestivalPage(h: WebHost) {
 										decoding: 'async',
 										height: '360',
 										loading: 'lazy',
-										src: dish.src,
+										sizes: '(min-width: 80rem) 24rem, (min-width: 40rem) 31vw, 22vw',
+										src: dish.sm,
+										srcset: `${dish.sm} 360w, ${dish.lg}`,
 										width: '360'
 									}),
 									h.h4.children(dish.name)

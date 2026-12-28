@@ -29,7 +29,6 @@ export const document = {
 		<meta name="illustration-source" content="https://commons.wikimedia.org/wiki/File:Chiesa_di_Santa_Maria_Assunta_(Martignacco)_01.jpg" />
 		<meta name="illustration-license" content="CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)" />
 		<meta name="illustration-credit" content="festa.avif: illustrazione generata e modificata a partire dalla fotografia Chiesa di Santa Maria Assunta (Martignacco) 01 di Threecharlie, distribuita con licenza CC BY-SA 4.0." />
-		<link rel="license" href="https://creativecommons.org/licenses/by-sa/4.0/" />
 		<link rel="icon" href="/src/icon.svg" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="preload" as="image" href="/src/festival/icons.avif" />
