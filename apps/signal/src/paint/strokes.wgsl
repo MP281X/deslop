@@ -52,12 +52,13 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
   let core=smoothstep(.50,.53,dry+.22*(v+.1));
   return vec4f(mix(c1,c2,core),clamp(edge+.4,0.,1.));
  }
- if(kind==4u){                             // ink on the ground: a torn rim, eaten by its own noise
-  let n=noise4(vec2f(u*5.+seed*23.,v*2.+seed*9.)).r*.6+fine.r*.4;
-  let rim=1.-abs(v)-.34*(1.-n);
-  if(rim<0.||n<wear*1.3-.2){discard;}
-  let lip=smoothstep(.02,.06,rim);
-  return vec4f(mix(c2,c1,lip),.94);
+ if(kind==4u){                             // a shade on the ground: the street shows through it; its rim is torn, inwards only
+  let q=max(abs(u),abs(v));let along=select(u,v,abs(u)>abs(v));
+  let hem=noise4(vec2f(along*2.6+seed*5.,select(.2,.7,abs(u)>abs(v))+seed)).r;let tooth=abs(fract(along*4.5+hem*1.6)-.5)*2.;
+  if(q>1.-.10*tooth*(.3+hem)){discard;}
+  let n=noise4(vec2f(u*1.3+seed*7.,v*1.9+seed*3.)).r*.6+noise4(vec2f(u*5.,v*17.)).g*.4;
+  if(n<wear*1.15-.1){discard;}
+  return vec4f(vec3f(.032,.030,.038),.62);
  }
  if(kind==5u){                             // a plain pen line
   if(fine.r*.5+wob.r*.5<wear*1.2-.12){discard;}

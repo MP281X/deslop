@@ -78,6 +78,8 @@ export type Build = typeof BASE & {
 		readonly thigh: number
 		readonly upper: number
 	}
+	// Half the width of a flat body at hips, belly and chest: it is struck where it is drawn.
+	readonly sheet: Option.Option<readonly [number, number, number]>
 	// Where its feet are on guard, if not one before the other: left and right.
 	readonly stand: Option.Option<readonly [Place, Place]>
 	// Hips, belly and ribs.
@@ -94,6 +96,7 @@ export const HERO: Build = {
 	k: 1,
 	limp: 0,
 	radii: {belly: 0.09, fore: 0.075, head: 0.13, hips: 0.115, ribs: 0.12, shin: 0.085, thigh: 0.065, upper: 0.045},
+	sheet: Option.none(),
 	stand: Option.none(),
 	trunk: trunkOf(1),
 	weapon: {balance: 0.42, claw: false, end: -0.345, from: 0.1, gap: 0.27, mass: 5, one: false, to: 1.42},
@@ -109,6 +112,7 @@ export const FOE: Build = {
 	k: 1.14,
 	limp: 0,
 	radii: {belly: 0.12, fore: 0.085, head: 0.15, hips: 0.13, ribs: 0.14, shin: 0.075, thigh: 0.08, upper: 0.095},
+	sheet: Option.none(),
 	shoulder: 0.235,
 	stand: Option.none(),
 	trunk: trunkOf(1.14),
@@ -168,6 +172,25 @@ export const HALF: Build = {
 	waist: 0.125,
 	weapon: {balance: 0.05, claw: true, end: 0, from: -0.5, gap: 0, mass: 6, one: true, to: 0.46},
 	weight: 150
+}
+
+// Torn paper: one sheet from hood to hem, and one arm with the sword.
+export const TORN: Build = {
+	...FOE,
+	arm: 0.42,
+	chest: 0.17,
+	fore: 0.42,
+	head: 0.11,
+	hip: 0.12,
+	neck: 0.3,
+	radii: {...FOE.radii, belly: 0.1, hips: 0.1, ribs: 0.1, shin: 0.1, thigh: 0.1},
+	sheet: Option.some([0.7, 0.62, 0.5]),
+	shin: 0.52,
+	shoulder: 0.34,
+	thigh: 0.52,
+	waist: 0.11,
+	weapon: {balance: 0.5, claw: false, end: -0.18, from: 0.12, gap: 0, mass: 4, one: true, to: 1.45},
+	weight: 90
 }
 
 export class Bone {
@@ -884,7 +907,28 @@ export class Rig {
 		this.head.point(this.headHurt.a, this.build.head0.x, this.build.head0.y, this.build.head0.z)
 		this.head.point(this.headHurt.b, this.build.head1.x, this.build.head1.y, this.build.head1.z)
 		for (const limb of [...this.legs, ...this.arms]) limb.wound()
+		Option.map(this.build.sheet, widths => {
+			this.unfold(widths)
+		})
 		return this.hurts
+	}
+
+	// It is struck where the sheet is, not where the legs would be.
+	private unfold(widths: readonly [number, number, number]) {
+		Array.forEach(this.trunkParts, (part, nth) => {
+			const wide = widths[nth] ?? 0
+			part.bone.point(part.hurt.a, wide, 0.05, 0)
+			part.bone.point(part.hurt.b, -wide, 0.05, 0)
+		})
+		for (const leg of this.legs) {
+			this.hem(leg.hurtThigh, leg.side * 0.35)
+			this.hem(leg.hurtShin, leg.side * 0.78)
+		}
+	}
+
+	private hem(part: Part, wide: number) {
+		this.pelvis.point(part.a, wide, -0.25, 0)
+		this.pelvis.point(part.b, wide * 1.3, -1.02, 0)
 	}
 
 	keep(tape: Tape) {

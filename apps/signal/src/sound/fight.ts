@@ -17,6 +17,7 @@ import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
 import {Flights} from './flight.ts'
 import {SoundKind, VARIATIONS} from './synth.ts'
+import {Tears} from './tears.ts'
 import {VOICES} from './voices.ts'
 import {Weather} from './weather.ts'
 
@@ -141,6 +142,7 @@ export class FightSound {
 	private comp: Option.Option<DynamicsCompressorNode> = Option.none()
 	private ctx: Option.Option<AudioContext> = Option.none()
 	private readonly comings = new Comings()
+	private readonly tears = new Tears()
 	private readonly flights = new Flights()
 	private dice = 0x51_6a_11_01
 	private inkFilter: Option.Option<BiquadFilterNode> = Option.none()
@@ -196,6 +198,7 @@ export class FightSound {
 	private drop() {
 		Option.map(this.ctx, audio => {
 			this.comings.clear()
+			this.tears.clear()
 			this.flights.clear()
 			this.weather = Option.none()
 			this.ctx = Option.none()
@@ -399,10 +402,12 @@ export class FightSound {
 	watch(standing: readonly Standing[]) {
 		Option.zipWith(this.ctx, this.comp, (audio, to) => {
 			if (audio.state !== 'running') return
-			const fallen = this.comings.follow(standing, {audio, ear: this.listener, to}, kind =>
-				this.bank.get(kind, this.pickVariant(kind))
-			)
-			for (const one of fallen) {
+			const out = {audio, ear: this.listener, to}
+			const buffer = (kind: SoundKind) => this.bank.get(kind, this.pickVariant(kind))
+			for (const one of this.tears.follow(standing, out, buffer)) {
+				this.play('torn_open', {at: [one.at.x, one.at.y, one.at.z]})
+			}
+			for (const one of this.comings.follow(standing, out, buffer)) {
 				Option.map(VOICES[one.body.kind.name].out, kind =>
 					this.play(kind, {at: [one.at.x, one.at.y, one.at.z], bypassInk: true, p: 1.1})
 				)

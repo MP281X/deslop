@@ -4,9 +4,9 @@ import {Array, Number, String} from 'effect'
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
-import {exactHypot} from './exact.ts'
+import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {clamp, larger, smaller} from './math.ts'
+import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
@@ -15,6 +15,8 @@ import {Nearest, UP, Vec} from './vector.ts'
 // Metres a second from which an edge cuts, and half its thickness.
 const FAST = 7
 const EDGE = 0.055
+// A sheet that has dropped flat: metres it lies behind and before its hips, and half its width there.
+export const FLAT = {before: 1.3, behind: -1.95, narrow: 1.4, wide: 2} as const
 
 export class Swing {
 	private readonly blow: Blow
@@ -64,7 +66,9 @@ export class Swing {
 		this.gone = this.way.length()
 		const speed = this.gone / larger(this.me.last, 1e-5)
 		const was = this.me.fast
-		const cuts = act.def.power > 0 && !act.loads && (!act.early || act.def.falls > 0) && this.me.alt >= 0
+		// Nothing of a sword cuts in a sheet that falls.
+		const falls = act.def.soars.over < Infinity
+		const cuts = !falls && act.def.power > 0 && !act.loads && (!act.early || act.def.falls > 0) && this.me.alt >= 0
 		const least = act.def.iron && was > 0 ? 3 : FAST
 		this.me.fast = cuts ? clamp((speed - least) / 8) : 0
 		this.along.set(this.way)
@@ -76,6 +80,7 @@ export class Swing {
 		if (this.me.fast <= 0 && was > 0) this.stops()
 		if (this.me.fast > 0) this.through(act, others)
 		this.quake(act, speed)
+		if (falls) this.flop(act, others)
 		this.lets(act)
 	}
 
@@ -103,6 +108,43 @@ export class Swing {
 		this.a.put(this.me.blade.tip.x, this.me.place.y + 0.02, this.me.blade.tip.z)
 		this.chronicle.say('slam', this.me, {along: UP, at: this.a, power: act.def.power / 3.2})
 		this.me.bearing.liftSpeed -= 0.5
+	}
+
+	// Spread out it drops flat: whoever is under it as it lands is struck, where it is drawn and nowhere else.
+	private flop(act: Act, others: readonly Fighter[]) {
+		if (act.boom || act.t < act.def.soars.lands) return
+		act.quakes()
+		const s = exactSin(this.me.tear.lies)
+		const c = exactCos(this.me.tear.lies)
+		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
+		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
+		for (const foe of others) {
+			if (this.isUnder(foe, s, c) && !foe.awayFrom(act.def) && this.isInTheOpen(foe)) {
+				const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
+				this.blow.land(this.me, foe, {edge: new Vec(s * 0.3, -0.95, c * 0.3), part: 2, share: 1, where})
+			}
+		}
+	}
+
+	private isUnder(foe: Fighter, s: number, c: number) {
+		const x = foe.place.x - this.me.tear.fall.x
+		const z = foe.place.z - this.me.tear.fall.z
+		const along = (x * s + z * c - FLAT.behind) / (FLAT.before - FLAT.behind)
+		return (
+			!foe.dead &&
+			foe.firm &&
+			foe.immune === 0 &&
+			Math.abs(foe.place.y + foe.alt - this.me.place.y) <= 1.7 &&
+			along >= 0 &&
+			along <= 1 &&
+			Math.abs(x * c - z * s) <= lerp(FLAT.wide, FLAT.narrow, along)
+		)
+	}
+
+	private isInTheOpen(foe: Fighter) {
+		this.a.put(this.me.place.x, this.me.place.y + 0.6, this.me.place.z)
+		this.b.put(foe.place.x, foe.place.y + 0.6, foe.place.z)
+		return !Array.some(this.me.contact.close, solid => !solid.prop && this.cut.through(solid, this.a, this.b))
 	}
 
 	// A dash makes a sound only if the real sweep would have landed on this
@@ -223,11 +265,25 @@ export class Swing {
 		const thick = part.radius + (this.me.kind.foe ? EDGE : EDGE + 0.06)
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick
 		if (gap >= 0 || this.near.along >= this.end) return
+		if (foe.isEdgeTo(this.me)) {
+			this.slip(foe, share)
+			return
+		}
 		if (gap < this.best) {
 			this.best = gap
 			this.bestAt = this.near.along
 			this.part = index
 			this.victim = foe
 		}
+	}
+
+	// Turned to a line a cut meets nothing of it. That is told once.
+	private slip(foe: Fighter, share: number) {
+		if (this.me.act.slipped || this.probe >= 0) return
+		this.me.act.slips()
+		foe.pierce()
+		this.a.between(this.root, this.tip, this.near.along)
+		const event = this.chronicle.say('through', this.me, {at: this.a, share})
+		event.target = foe.slot
 	}
 }

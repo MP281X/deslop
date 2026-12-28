@@ -67,7 +67,8 @@ export class Arrival {
 					name: band.name,
 					points: new Float32Array(band.points.length),
 					width: new Float32Array(band.width)
-				}))
+				})),
+				tear: Option.none()
 			})
 		}
 	}

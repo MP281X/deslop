@@ -54,10 +54,13 @@ const KINDS = [
 	'broken',
 	'step',
 	'scrape',
-	'grasp'
+	'grasp',
+	'through',
+	'flop',
+	'sheet'
 ] as const
 // These carry a clock of their own, independent of when the message arrives.
-const TIMED = ['wave', 'wavehit', 'wavebreak', 'beckon', 'white', 'red'] as const
+const TIMED = ['wave', 'wavehit', 'wavebreak', 'beckon', 'white', 'red', 'sheet'] as const
 // Those whose blow opens the ink or leaves a trace: told with their height and their way.
 const STRIKES = [
 	'stagger',
@@ -87,7 +90,9 @@ const STRIKES = [
 	'letgo',
 	'charge',
 	'cutend',
-	'grasp'
+	'grasp',
+	'through',
+	'flop'
 ] as const
 
 export const FRAME = 2

@@ -1,7 +1,7 @@
 // What each kind of body wears: heavy cloth that streams and swings, and bands of ink between pieces that never touch.
 import {Option} from 'effect'
 
-import {CAGED_PACK, FOE_PACK, HALF_PACK, HERO_PACK} from './packs.ts'
+import {CAGED_PACK, FOE_PACK, HALF_PACK, HERO_PACK, TORN_PACK} from './packs.ts'
 import type {FigurePack} from './packs.ts'
 import rest from './rest.json' with {type: 'json'}
 import type {Band} from './ribbon.ts'
@@ -269,9 +269,33 @@ export const HERO_LOOK: Look = {
 	shoulders: 0.085
 }
 
+// One sheet of paper with a burning street in it. Nothing else hangs on it.
+export const TORN_LOOK: Look = {
+	bands: [],
+	cage: Option.none(),
+	cuts: {
+		coat: {
+			bone: 2,
+			closed: false,
+			cols: 16,
+			drag: 2.6,
+			flat: 0,
+			hits: [],
+			joint: [0, 1.457, -0.01368],
+			rest: rest.torn.coat,
+			rows: 7,
+			stray: 0.75
+		}
+	},
+	joints: rest.torn.joints,
+	pack: TORN_PACK,
+	shoulders: 0.085
+}
+
 export const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {
 	caged: CAGED_LOOK,
 	first: FOE_LOOK,
 	half: HALF_LOOK,
-	hero: HERO_LOOK
+	hero: HERO_LOOK,
+	torn: TORN_LOOK
 }

@@ -121,6 +121,9 @@ export class Fighter extends Body {
 	bore = false
 	enough = false
 	private spare = false
+	// Torn paper turned to a line, by the side it will open to: 1 its right, -1 its left. And whether a cut went through it.
+	thin = 0
+	pierced = false
 	struckBy = -1
 	pinned = false
 
@@ -221,7 +224,21 @@ export class Fighter extends Body {
 
 	// It is open to every blow.
 	get open() {
-		return this.act.name === 'stagger' || this.act.name === 'broken' || this.act.name === 'limp'
+		return this.act.name === 'stagger' || this.act.name === 'broken' || this.act.name === 'limp' || this.act.liesFlat
+	}
+
+	turnThin(side: number) {
+		if (this.thin === 0) this.pierced = false
+		this.thin = side
+	}
+
+	pierce() {
+		this.pierced = true
+	}
+
+	// Only who stands beside a line sees it wide, and can strike it.
+	isEdgeTo(other: Fighter) {
+		return this.thin !== 0 && Math.abs(exactCos(this.wayTo(other) - this.yaw)) <= 0.6
 	}
 
 	get leads() {
@@ -420,7 +437,7 @@ export class Fighter extends Body {
 	// The sign before a blow, as long before it as a thumb needs.
 	warn() {
 		if (String.isEmpty(this.act.def.warn) || this.act.sign || this.dead) return
-		const left = (this.act.def.touch - this.act.t) / this.act.rate
+		const left = this.act.until(this.act.def.touch)
 		if (left > this.act.def.tells) return
 		this.act.sign = true
 		const event = this.chronicle.say(this.act.def.warn, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
@@ -664,12 +681,14 @@ export class Fighter extends Body {
 		this.struckBy = tape.num(this.struckBy)
 		this.taken = tape.num(this.taken)
 		this.vanish = tape.num(this.vanish)
+		this.thin = tape.num(this.thin)
 		this.wish = tape.num(this.wish)
 		this.aimed = tape.flag({on: this.aimed})
 		this.airdash = tape.flag({on: this.airdash})
 		this.bore = tape.flag({on: this.bore})
 		this.enough = tape.flag({on: this.enough})
 		this.locked = tape.flag({on: this.locked})
+		this.pierced = tape.flag({on: this.pierced})
 		this.rests = tape.flag({on: this.rests})
 		this.spare = tape.flag({on: this.spare})
 		this.wasted = tape.flag({on: this.wasted})

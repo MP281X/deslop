@@ -11,7 +11,7 @@ import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
-const ANSWER = ['block', 'parry', 'hurt', 'die', 'stagger', 'down']
+const ANSWER = ['block', 'parry', 'hurt', 'die', 'stagger', 'down', 'through']
 // Only who strikes or is struck hears the ink world open and close.
 const CRITS = ['crit', 'critend']
 const VARY = ['cut', 'hurt', 'white', 'red']

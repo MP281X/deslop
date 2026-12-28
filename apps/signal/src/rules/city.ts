@@ -260,6 +260,7 @@ export class City implements Land {
 			// The wide terrace over the strait.
 			{at: {x: 90.3, y: 18.87, yaw: -2.07, z: 196.4}, kind: 2, radius: 9, sand: false},
 			{at: at(8), kind: 1, radius: 9.5, sand: false},
+			{at: {x: 343.5, y: 55.6, yaw: 0.28, z: 448.8}, kind: 3, radius: 9, sand: false},
 			{at: at(12), kind: 0, radius: 14, sand: true}
 		]
 		forRange(0, walls.length / WALL, i => {

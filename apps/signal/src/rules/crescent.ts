@@ -94,6 +94,8 @@ export class Crescent {
 			if (
 				foe.dead ||
 				!foe.firm ||
+				foe.act.soars ||
+				foe.isEdgeTo(hero) ||
 				foe.away ||
 				this.met.has(foe.slot) ||
 				foe.alt > 0.36 ||
