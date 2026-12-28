@@ -461,8 +461,8 @@ export class FightSound {
 			const rateMul = ev.other === true ? 0.8 : 1
 			if (ev.n === 'wavehit') return this.play('wave_hit', {at: ev.at, p: 0.6 + p})
 			if (ev.n === 'wavebreak') return this.play('wave_break', {at: ev.at, p: 1})
-			if (ev.n === 'beckon') return this.play('land_iron', {at: ev.at, gainMul: 0.6, p: 0.8})
 			if (Predicate.isNotUndefined(ev.voice)) return this.says(ev, ev.voice, who, {p, rateMul})
+			if (ev.n === 'beckon') return this.play('land_iron', {at: ev.at, gainMul: 0.6, p: 0.8})
 			const mapped = SIMPLE_EVENT_SOUNDS[ev.n]
 			if (Predicate.isNotUndefined(mapped)) return this.play(mapped, {at: ev.at, p, pan: ev.pan, rateMul})
 

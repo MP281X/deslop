@@ -95,6 +95,13 @@ export class Comings {
 	}
 
 	private begin(one: Standing, out: Out, what: {readonly most: number; readonly sample: AudioBuffer}) {
+		// The same blow begun anew.
+		pipe(
+			MutableHashMap.get(this.voices, one.body),
+			Option.map(voice => {
+				this.hush(one.body, voice, out.audio.currentTime)
+			})
+		)
 		const act: Act = one.body.act
 		const left = act.def.touch > 0 ? (act.def.touch - act.t) / larger(0.1, act.rate) : what.most
 		const long = larger(0.25, smaller(what.most, left))
