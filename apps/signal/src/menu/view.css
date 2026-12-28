@@ -350,6 +350,10 @@ body {
 	block-size: 100%;
 	pointer-events: none;
 }
+#sheet #bindings {
+	inline-size: 390px;
+	block-size: 166px;
+}
 #sheet :is(button, input, a) {
 	position: absolute;
 	opacity: 0;

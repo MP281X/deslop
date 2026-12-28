@@ -12,7 +12,7 @@ struct Sign {
 	let corner = vec2f(select(-1.,1.,(i&1)==1),select(-1.,1.,i>1));
 	let r = corner*vec2f(1.,212./296.);
 	let at = axis.xy+vec2f(r.x*axis.z-r.y*axis.w,r.x*axis.w+r.y*axis.z);
-	let uv = vec2f(corner.x*.5+.5,(corner.y*.5+.5+mark.x)/3.);
+	let uv = vec2f(corner.x*.5+.5,(corner.y*.5+.5+mark.x)/4.);
 	return Sign(vec4f(at.x/glass.x*2.-1.,1.-at.y/glass.y*2.,0.,1.),uv,mark);
 }
 

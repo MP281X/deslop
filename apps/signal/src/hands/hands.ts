@@ -261,7 +261,7 @@ export class Hands {
 		company(this.strokes.marks, lens, scene.standing)
 		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
 		this.ropes(scene, lens)
-		this.strokes.chalk.write(scene.at, how)
+		this.strokes.chalk.write(scene.at, {keys: this.device === 'keys', still: how.still})
 		brushes.stroke.draw(pass, this.strokes.marks, this.glass)
 		brushes.cord.draw(pass, this.strokes.cords, view)
 		brushes.chalk.draw(pass, this.strokes.chalk, this.glass)

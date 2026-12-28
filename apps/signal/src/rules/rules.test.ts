@@ -178,6 +178,17 @@ describe('a held stick and an upward flick', () => {
 		assert.strictEqual(hero.want.length(), 0)
 	})
 
+	it('keeps an explicit parry distinct from jumping when nothing threatens', () => {
+		for (const word of [Word.Guard, Word.Jump, Word.Parry]) {
+			const hero = Option.getOrThrow(twoFriends().m.fighter(0))
+			const pilot = new Pilot(hero, () => [])
+			pilot.input.ask(gestureOf(word))
+			pilot.listen(0)
+			pilot.step(0)
+			assert.strictEqual(hero.act.name, word === Word.Guard ? 'parry' : 'leap')
+		}
+	})
+
 	it('remembers a jump even with a still stick, until release, dash or death', () => {
 		const hero = Option.getOrThrow(twoFriends().m.fighter(0))
 		const pilot = new Pilot(hero, () => [])

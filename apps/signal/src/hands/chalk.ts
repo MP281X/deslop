@@ -32,7 +32,7 @@ export function chalkSheet() {
 	const scale = (WIDTH * 3) / LONG
 	const w = Math.ceil(BOX[0] * scale)
 	const h = Math.ceil(BOX[1] * scale)
-	const sheet = new OffscreenCanvas(w, h * 3)
+	const sheet = new OffscreenCanvas(w, h * 4)
 	const g = sheet.getContext('2d')
 	if (Predicate.isNull(g)) return sheet
 	const paint = g.fill.bind(g)
@@ -52,6 +52,12 @@ export function chalkSheet() {
 			paint(new Path2D(drawing[2]))
 		}
 	})
+	g.setTransform(w / BOX[0], 0, 0, h / BOX[1], w / 2, h * 3.5)
+	g.fillStyle = INK
+	paint(new Path2D('M-80 -96 L76 -93 L81 92 L-83 97 Z'))
+	g.strokeStyle = '#fbf1dc'
+	g.lineWidth = 18
+	g.stroke(new Path2D('M42 -58 L-33 -55 L-37 59 L44 56 M-33 0 L31 -2'))
 	return sheet
 }
 
@@ -80,7 +86,7 @@ export class Signs {
 		this.add(spot, {alpha: 0.7, drawing: 2, from: -1, size: 1.1, to: 2})
 	}
 
-	write(at: number, options: {readonly still: boolean}) {
+	write(at: number, options: {readonly keys: boolean; readonly still: boolean}) {
 		function drawing(grip: Live) {
 			return options.still ? 0 : Math.floor((at - grip.born) / REDRAW) % 2
 		}
@@ -93,6 +99,11 @@ export class Signs {
 					size: grip.held ? 1.15 : 1,
 					to: at - grip.born < WIPE && !options.still ? 0.55 : 2
 				})
+			})
+		}
+		if (options.keys) {
+			Option.map(this.slots[0] ?? Option.none<Live>(), grip => {
+				this.add({angle: 0, at: {x: grip.at.x, y: grip.at.y + 22}}, {alpha: 1, drawing: 3, from: -1, size: 0.42, to: 2})
 			})
 		}
 		this.torn = Array.filter(this.torn, one => at - one.since < WIPE)

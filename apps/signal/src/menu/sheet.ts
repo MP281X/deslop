@@ -3,6 +3,7 @@
 import {Array, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import cornerUrl from './corner.webp?url'
+import {bindings} from './keys.ts'
 import {Pen} from './pen.ts'
 import {paper} from './plans.ts'
 import type {Rect} from './plans.ts'
@@ -11,6 +12,7 @@ import signUrl from './sign.webp?url'
 import {Speed} from './speed.ts'
 
 import type {Edges} from '#hands/glass.ts'
+import type {Device} from '#hands/input.ts'
 import {capture} from '#hands/waiting.ts'
 import {clamp, smaller, larger} from '#rules/math.ts'
 
@@ -112,6 +114,8 @@ export class Sheet {
 	private pen: Pen = canvasOf(this.plan.wide, this.plan.high)
 	private readonly box = document.createElement('div')
 	private readonly tab = document.createElement('img')
+	private readonly keys = canvasOf(390, 166)
+	private device: typeof Device.Type = 'touch'
 	private readonly mini = canvasOf(118, 38)
 	private readonly sign = button('Menu', () => {
 		this.open()
@@ -192,6 +196,7 @@ export class Sheet {
 		this.show()
 	}
 	private show() {
+		this.keys.g.canvas.hidden = !hand.open || !hand.settings || this.device === 'touch'
 		this.box.hidden = !hand.open || !this.ready
 		this.sign.hidden = hand.open
 		this.mini.g.canvas.hidden = hand.open || !hand.corner
@@ -237,6 +242,13 @@ export class Sheet {
 		speed.ariaCurrent = hand.settings ? 'false' : 'true'
 		settings.ariaCurrent = hand.settings ? 'true' : 'false'
 		this.box.replaceChildren(this.tab, this.pen.g.canvas)
+		if (hand.settings && this.device !== 'touch') {
+			this.keys.g.canvas.id = 'bindings'
+			this.keys.g.canvas.style.setProperty('top', `${this.plan.high}px`)
+			this.keys.g.canvas.style.setProperty('left', `${(this.plan.wide - 390) / 2}px`)
+			bindings(this.keys, {pad: this.device === 'pad'})
+			this.box.append(this.keys.g.canvas)
+		}
 		if (hand.settings) this.settings()
 		else this.tick('Keep small', this.plan.corner, 'corner')
 		this.box.append(
@@ -312,8 +324,17 @@ export class Sheet {
 		edges: Edges,
 		at: number,
 		dt: number,
-		metrics: {readonly chip: number; readonly first: number; readonly memory: number}
+		metrics: {
+			readonly chip: number
+			readonly device: typeof Device.Type
+			readonly first: number
+			readonly memory: number
+		}
 	) {
+		if (this.device !== metrics.device) {
+			this.device = metrics.device
+			if (hand.settings) this.controls()
+		}
 		this.first = metrics.first
 		this.memory = metrics.memory
 		if (edges.wide > 0 && (this.width !== edges.wide || this.height !== edges.high)) this.layout(edges)

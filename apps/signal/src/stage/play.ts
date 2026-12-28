@@ -345,6 +345,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				})
 				sheet.picture(world.hands.edges, frameStart, dt, {
 					chip: chip?.ms ?? -1,
+					device: world.hands.device,
 					first: options.tracker.first,
 					memory: engine.stats.bytes / 1e6
 				})
