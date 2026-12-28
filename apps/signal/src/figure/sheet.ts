@@ -1,13 +1,12 @@
 // A cloth that hangs from one bone: points that remember where they were, held to each other by links.
 import {Array, Number, Predicate} from 'effect'
 
-import {Knots} from './knots.ts'
+import {Knots, writeRotation} from './knots.ts'
 
-import {exactExp, exactHypot} from '#rules/exact.ts'
 import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Rig} from '#rules/skeleton.ts'
-import {Vec} from '#rules/vector.ts'
+import type {Vec} from '#rules/vector.ts'
 
 // Metres a point may go in one picture.
 const FASTEST = 0.12
@@ -51,6 +50,7 @@ export class Capsule {
 	// The square of how far from its middle it can touch anything.
 	outer = 0
 	radius = 0
+	radiusSq = 0
 	share = 0
 	x = 0
 	y = 0
@@ -58,6 +58,7 @@ export class Capsule {
 
 	lay(a: Vec, b: Vec, radius: number) {
 		this.radius = radius
+		this.radiusSq = radius * radius
 		this.x = a.x
 		this.y = a.y
 		this.z = a.z
@@ -82,6 +83,7 @@ export class Sheet extends Knots {
 	protected readonly far: Float32Array
 	private first = true
 	protected readonly goal: Float32Array
+	private readonly goalPinned: Float32Array
 	private last = 0
 	// The links as five rows of numbers: both ends, length squared, hold, and the first end's share of the way.
 	protected readonly from: Int32Array
@@ -90,19 +92,41 @@ export class Sheet extends Knots {
 	private readonly shares: Float32Array
 	protected readonly to: Int32Array
 	protected readonly rest: Float32Array
+	private readonly rot = new Float32Array(9)
+	// Precomputed per-point tables to keep division and modulo out of inner loops.
+	private readonly rowShare: Float32Array
+	private readonly tiltShare: Float32Array
+	private readonly topOf: Int32Array
+	protected readonly maxFar: Float32Array
+	protected readonly maxFarSq: Float32Array
 	// Where the numbers of the first row that moves begin.
 	private readonly start: number
-	private readonly line = new Vec()
 
 	constructor(cut: Cut) {
 		super(cut.cols * cut.rows)
 		this.cut = cut
+		const count = cut.cols * cut.rows
 		this.start = cut.cols * 3
 		this.rest = Float32Array.from(cut.rest, (value, index) => value - (cut.joint[index % 3] ?? 0))
 		this.goal = new Float32Array(this.rest.length)
-		this.far = new Float32Array(cut.cols * cut.rows)
-		forRange(cut.cols, this.far.length, i => {
-			this.far[i] = f32(this.far, i - cut.cols) + this.between(i, i - cut.cols)
+		this.goalPinned = this.goal.subarray(0, this.start)
+		this.far = new Float32Array(count)
+		this.rowShare = new Float32Array(count)
+		this.tiltShare = new Float32Array(count)
+		this.topOf = new Int32Array(count)
+		this.maxFar = new Float32Array(count)
+		this.maxFarSq = new Float32Array(count)
+		const lastRow = Number.decrement(cut.rows)
+		forRange(cut.cols, count, i => {
+			const len = f32(this.far, i - cut.cols) + this.between(i, i - cut.cols)
+			this.far[i] = len
+			const row = Math.floor(i / cut.cols)
+			this.rowShare[i] = row / lastRow
+			this.tiltShare[i] = smaller(1, row / 2)
+			this.topOf[i] = (i % cut.cols) * 3
+			const most = len * 1.04
+			this.maxFar[i] = most
+			this.maxFarSq[i] = most * most
 		})
 		const links = this.links()
 		this.from = Int32Array.from(links, link => link.from * 3)
@@ -116,11 +140,10 @@ export class Sheet extends Knots {
 	}
 
 	private between(i: number, j: number) {
-		return exactHypot(
-			f32(this.rest, i * 3) - f32(this.rest, j * 3),
-			f32(this.rest, Number.increment(i * 3)) - f32(this.rest, Number.increment(j * 3)),
-			f32(this.rest, i * 3 + 2) - f32(this.rest, j * 3 + 2)
-		)
+		const dx = f32(this.rest, i * 3) - f32(this.rest, j * 3)
+		const dy = f32(this.rest, Number.increment(i * 3)) - f32(this.rest, Number.increment(j * 3))
+		const dz = f32(this.rest, i * 3 + 2) - f32(this.rest, j * 3 + 2)
+		return Math.hypot(dx, dy, dz)
 	}
 
 	// Down the cloth, across it, and over every second row, so that it does not fold sharply.
@@ -142,24 +165,31 @@ export class Sheet extends Knots {
 
 	// What was before counts as nearer or farther, which is a push.
 	puff(x: number, y: number, z: number) {
-		forRange(this.cut.cols, this.far.length, i => {
-			const share = Math.floor(i / this.cut.cols) / Number.decrement(this.cut.rows)
-			this.old[i * 3] = f32(this.old, i * 3) + x * share
-			this.old[Number.increment(i * 3)] = f32(this.old, Number.increment(i * 3)) - y * share
-			this.old[i * 3 + 2] = f32(this.old, i * 3 + 2) + z * share
-		})
+		const loop = {i: this.cut.cols}
+		while (loop.i < this.far.length) {
+			const j = loop.i * 3
+			const share = f32(this.rowShare, loop.i)
+			this.old[j] = f32(this.old, j) + x * share
+			this.old[Number.increment(j)] = f32(this.old, Number.increment(j)) - y * share
+			this.old[j + 2] = f32(this.old, j + 2) + z * share
+			loop.i += 1
+		}
 	}
 
 	step(rig: Rig, capsules: readonly Capsule[], air: Air) {
 		this.hang(rig)
 		this.drift(air)
-		for (const round of [0, 1, 2]) {
-			if (round === 1) this.stay(air.slack)
-			this.pull()
-			if (round > 0) this.lie(capsules)
-			this.land(rig, 0.3 + 0.6 * air.slack)
-			if (round === 2) this.shorten()
-		}
+		const rub = 0.3 + 0.6 * air.slack
+		this.pull()
+		this.land(rig, rub)
+		this.stay(air.slack)
+		this.pull()
+		this.lie(capsules)
+		this.land(rig, rub)
+		this.pull()
+		this.lie(capsules)
+		this.land(rig, rub)
+		this.shorten()
 		// A limp body's hem hangs no more, and never into the ground.
 		if (this.cut.flat > 0 && air.slack < 1) {
 			this.hem(this.cut.flat * (1 - air.slack) - air.slack)
@@ -182,7 +212,7 @@ export class Sheet extends Knots {
 			this.old.set(this.goal)
 			this.first = false
 		} else {
-			this.points.set(this.goal.subarray(0, this.start))
+			this.points.set(this.goalPinned)
 		}
 	}
 
@@ -190,135 +220,169 @@ export class Sheet extends Knots {
 	protected aim(rig: Rig) {
 		const bone = rig.bones[this.cut.bone]
 		if (Predicate.isUndefined(bone)) return
-		const m0 = 1 - 2 * (bone.turn.y * bone.turn.y + bone.turn.z * bone.turn.z)
-		const m1 = 2 * (bone.turn.x * bone.turn.y - bone.turn.z * bone.turn.w)
-		const m2 = 2 * (bone.turn.x * bone.turn.z + bone.turn.y * bone.turn.w)
-		const m4 = 2 * (bone.turn.x * bone.turn.y + bone.turn.z * bone.turn.w)
-		const m5 = 1 - 2 * (bone.turn.x * bone.turn.x + bone.turn.z * bone.turn.z)
-		const m6 = 2 * (bone.turn.y * bone.turn.z - bone.turn.x * bone.turn.w)
-		const m8 = 2 * (bone.turn.x * bone.turn.z - bone.turn.y * bone.turn.w)
-		const m9 = 2 * (bone.turn.y * bone.turn.z + bone.turn.x * bone.turn.w)
-		const m10 = 1 - 2 * (bone.turn.x * bone.turn.x + bone.turn.y * bone.turn.y)
-		forRange(0, this.far.length, i => {
-			const j = i * 3
-			const u = f32(this.rest, j)
-			const v = f32(this.rest, Number.increment(j))
-			const t = f32(this.rest, j + 2)
-			this.goal[j] = m0 * u + m1 * v + m2 * t + bone.at.x
-			this.goal[Number.increment(j)] = m4 * u + m5 * v + m6 * t + bone.at.y
-			this.goal[j + 2] = m8 * u + m9 * v + m10 * t + bone.at.z
-		})
+		writeRotation(bone.turn, this.rot)
+		const m0 = f32(this.rot, 0)
+		const m1 = f32(this.rot, 1)
+		const m2 = f32(this.rot, 2)
+		const m3 = f32(this.rot, 3)
+		const m4 = f32(this.rot, 4)
+		const m5 = f32(this.rot, 5)
+		const m6 = f32(this.rot, 6)
+		const m7 = f32(this.rot, 7)
+		const m8 = f32(this.rot, 8)
+		const loop = {j: 0}
+		while (loop.j < this.rest.length) {
+			const u = f32(this.rest, loop.j)
+			const v = f32(this.rest, Number.increment(loop.j))
+			const t = f32(this.rest, loop.j + 2)
+			this.goal[loop.j] = m0 * u + m1 * v + m2 * t + bone.at.x
+			this.goal[Number.increment(loop.j)] = m3 * u + m4 * v + m5 * t + bone.at.y
+			this.goal[loop.j + 2] = m6 * u + m7 * v + m8 * t + bone.at.z
+			loop.j += 3
+		}
 	}
 
 	protected drift(air: Air) {
-		const keep = (exactExp(-(this.cut.drag + air.slack * 5) * air.dt) * air.dt) / (this.last > 0 ? this.last : air.dt)
+		const keep = (Math.exp(-(this.cut.drag + air.slack * 5) * air.dt) * air.dt) / (this.last > 0 ? this.last : air.dt)
 		this.last = air.dt
-		const push = [
-			air.wind.x * air.dt * air.dt,
-			(air.wind.y - 9.81) * air.dt * air.dt,
-			air.wind.z * air.dt * air.dt
-		] as const
-		forRange(this.start, this.points.length, j => {
-			const was = f32(this.points, j)
-			this.points[j] = was + clamp(was - f32(this.old, j), -FASTEST, FASTEST) * keep + (push[j % 3] ?? 0)
-			this.old[j] = was
-		})
+		const dt2 = air.dt * air.dt
+		const px = air.wind.x * dt2
+		const py = (air.wind.y - 9.81) * dt2
+		const pz = air.wind.z * dt2
+		const loop = {j: this.start}
+		while (loop.j < this.points.length) {
+			this.stepAxis(loop.j, keep, px)
+			this.stepAxis(Number.increment(loop.j), keep, py)
+			this.stepAxis(loop.j + 2, keep, pz)
+			loop.j += 3
+		}
+	}
+
+	private stepAxis(j: number, keep: number, push: number) {
+		const was = f32(this.points, j)
+		this.points[j] = was + clamp(was - f32(this.old, j), -FASTEST, FASTEST) * keep + push
+		this.old[j] = was
 	}
 
 	private stay(slack: number) {
-		forRange(this.cut.cols, this.far.length, i => {
-			const j = i * 3
-			const row = Math.floor(i / this.cut.cols)
-			const most = ((this.cut.stray + slack * 1.2) * row) / Number.decrement(this.cut.rows) + 0.02
+		const span = this.cut.stray + slack * 1.2
+		const loop = {i: this.cut.cols}
+		while (loop.i < this.far.length) {
+			const j = loop.i * 3
+			const most = span * f32(this.rowShare, loop.i) + 0.02
 			const x = f32(this.points, j) - f32(this.goal, j)
 			const y = f32(this.points, Number.increment(j)) - f32(this.goal, Number.increment(j))
 			const z = f32(this.points, j + 2) - f32(this.goal, j + 2)
 			const far = x * x + y * y + z * z
-			if (far <= most * most) return
-			this.nudge(j, this.line.put(x, y, z), Number.decrement(most / Math.sqrt(far)))
-		})
+			if (far > most * most) this.offsetPoint(j, x, y, z, Number.decrement(most / Math.sqrt(far)))
+			loop.i += 1
+		}
+	}
+
+	private offsetPoint(j: number, x: number, y: number, z: number, k: number) {
+		this.points[j] = f32(this.points, j) + x * k
+		this.points[Number.increment(j)] = f32(this.points, Number.increment(j)) + y * k
+		this.points[j + 2] = f32(this.points, j + 2) + z * k
 	}
 
 	private pull() {
-		forRange(0, this.from.length, l => {
-			const i = this.from[l] ?? 0
-			const j = this.to[l] ?? 0
-			const way = this.way(this.line, i, j)
-			const far = way.dot(way) + 1e-9
-			const length = f32(this.lengths, l)
-			const f = ((far - length) / (far + length)) * f32(this.holds, l)
-			const near = f * f32(this.shares, l)
-			this.nudge(i, way, near)
-			this.nudge(j, way, near - f)
-		})
+		const loop = {l: 0}
+		while (loop.l < this.from.length) {
+			this.pullLink(
+				this.from[loop.l] ?? 0,
+				this.to[loop.l] ?? 0,
+				f32(this.lengths, loop.l),
+				f32(this.holds, loop.l),
+				f32(this.shares, loop.l),
+				1
+			)
+			loop.l += 1
+		}
 	}
 
 	// Every point out of one capsule.
 	private press(s: Capsule) {
-		forRange(this.cut.cols, this.far.length, i => {
-			const j = i * 3
-			const a = f32(this.points, j)
-			const b = f32(this.points, Number.increment(j))
-			const c = f32(this.points, j + 2)
-			if ((a - s.middleX) ** 2 + (b - s.middleY) ** 2 + (c - s.middleZ) ** 2 > s.outer) return
-			const u = clamp(((a - s.x) * s.dx + (b - s.y) * s.dy + (c - s.z) * s.dz) * s.share)
-			const x = a - s.x - s.dx * u
-			const y = b - s.y - s.dy * u
-			const z = c - s.z - s.dz * u
-			const near = x * x + y * y + z * z
-			if (near >= s.radius * s.radius || near <= 1e-10) return
-			this.nudge(j, this.line.put(x, y, z), Number.decrement(s.radius / Math.sqrt(near)))
-		})
+		const loop = {j: this.start}
+		while (loop.j < this.points.length) {
+			const a = f32(this.points, loop.j)
+			const b = f32(this.points, Number.increment(loop.j))
+			const c = f32(this.points, loop.j + 2)
+			const mx = a - s.middleX
+			const my = b - s.middleY
+			const mz = c - s.middleZ
+			if (mx * mx + my * my + mz * mz <= s.outer) {
+				const u = clamp(((a - s.x) * s.dx + (b - s.y) * s.dy + (c - s.z) * s.dz) * s.share)
+				const x = a - s.x - s.dx * u
+				const y = b - s.y - s.dy * u
+				const z = c - s.z - s.dz * u
+				const near = x * x + y * y + z * z
+				if (near < s.radiusSq && near > 1e-10) {
+					this.offsetPoint(loop.j, x, y, z, Number.decrement(s.radius / Math.sqrt(near)))
+				}
+			}
+			loop.j += 3
+		}
 	}
 
 	// On the ground he stands on it rubs.
 	private land(rig: Rig, rub: number) {
 		const floor = 0.015 + rig.ground
-		forRange(this.cut.cols, this.far.length, i => {
-			const j = i * 3
-			this.ground(
-				j,
+		const loop = {j: this.start}
+		while (loop.j < this.points.length) {
+			const low =
 				floor +
-					rig.slope.x * (f32(this.points, j) - rig.slope.atX) +
-					rig.slope.z * (f32(this.points, j + 2) - rig.slope.atZ),
-				rub
-			)
-		})
+				rig.slope.x * (f32(this.points, loop.j) - rig.slope.atX) +
+				rig.slope.z * (f32(this.points, loop.j + 2) - rig.slope.atZ)
+			this.clampGround(loop.j, low, rub)
+			loop.j += 3
+		}
 	}
 
 	// No point farther from where its column is held than the cloth is long.
 	private shorten() {
-		forRange(this.cut.cols, this.far.length, i => {
-			const j = i * 3
-			const t = (i % this.cut.cols) * 3
-			const way = this.way(this.line, t, j)
-			const far = way.dot(way)
-			const most = f32(this.far, i) * 1.04
-			if (far > most * most) this.put(j, t, way.scale(most / Math.sqrt(far)))
-		})
+		const loop = {i: this.cut.cols}
+		while (loop.i < this.far.length) {
+			const j = loop.i * 3
+			const t = this.topOf[loop.i] ?? 0
+			const wx = f32(this.points, j) - f32(this.points, t)
+			const wy = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(t))
+			const wz = f32(this.points, j + 2) - f32(this.points, t + 2)
+			const far = wx * wx + wy * wy + wz * wz
+			if (far > f32(this.maxFarSq, loop.i)) {
+				const k = f32(this.maxFar, loop.i) / Math.sqrt(far)
+				this.placeFrom(j, t, wx * k, wy * k, wz * k)
+			}
+			loop.i += 1
+		}
 	}
 
-	private put(j: number, t: number, way: Vec) {
-		this.points[j] = f32(this.points, t) + way.x
-		this.points[Number.increment(j)] = f32(this.points, Number.increment(t)) + way.y
-		this.points[j + 2] = f32(this.points, t + 2) + way.z
+	private placeFrom(j: number, t: number, wx: number, wy: number, wz: number) {
+		this.points[j] = f32(this.points, t) + wx
+		this.points[Number.increment(j)] = f32(this.points, Number.increment(t)) + wy
+		this.points[j + 2] = f32(this.points, t + 2) + wz
 	}
 
 	// The heavy hem hangs down even after the last touch.
 	private hem(flat: number) {
-		forRange(this.cut.cols, this.far.length, i => {
-			const j = i * 3
-			const t = (i % this.cut.cols) * 3
-			const tilt = -flat * smaller(1, Math.floor(i / this.cut.cols) / 2)
-			const way = this.way(this.line, t, j)
-			const far = exactHypot(way.x, way.y, way.z)
-			const low = tilt * far
-			const over = low - way.y
-			if (over >= 0 || far <= 0.02) return
-			const wide = exactHypot(way.x, way.z)
-			const share = Math.sqrt(larger(0, far * far - low * low)) / (wide > 0 ? wide : 1)
-			this.put(j, t, way.put(way.x * share, low, way.z * share))
-			this.old[Number.increment(j)] = f32(this.old, Number.increment(j)) + over
-		})
+		const loop = {i: this.cut.cols}
+		while (loop.i < this.far.length) {
+			const j = loop.i * 3
+			const j1 = Number.increment(j)
+			const t = this.topOf[loop.i] ?? 0
+			const wx = f32(this.points, j) - f32(this.points, t)
+			const wy = f32(this.points, j1) - f32(this.points, Number.increment(t))
+			const wz = f32(this.points, j + 2) - f32(this.points, t + 2)
+			const farSq = wx * wx + wy * wy + wz * wz
+			const far = Math.sqrt(farSq)
+			const low = -flat * f32(this.tiltShare, loop.i) * far
+			const over = low - wy
+			if (over < 0 && far > 0.02) {
+				const wide = Math.hypot(wx, wz)
+				const share = Math.sqrt(larger(0, farSq - low * low)) / (wide > 0 ? wide : 1)
+				this.placeFrom(j, t, wx * share, low, wz * share)
+				this.old[j1] = f32(this.old, j1) + over
+			}
+			loop.i += 1
+		}
 	}
 }
