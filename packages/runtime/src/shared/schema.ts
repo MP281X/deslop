@@ -2,8 +2,6 @@ import {Array, Number, Option, Result, Schema} from 'effect'
 
 import {Url} from 'effect/http'
 
-import {User} from '#shared/auth.ts'
-
 export const Origin = Schema.String.check(
 	Schema.makeFilter(
 		value =>
@@ -45,9 +43,6 @@ export const MCP_PATH = '/mcp'
 
 // The browser's installable web app manifest.
 export const MANIFEST_PATH = '/manifest.webmanifest'
-
-// `signOut` is true only for a browser signed in at Gateway; the developer and tailnet callers have nothing to end.
-export class Account extends User.extend<Account>('runtime/Account')({signOut: Schema.Boolean}) {}
 
 export class PackageMetadata extends Schema.Class<PackageMetadata, {readonly brand: unique symbol}>(
 	'runtime/PackageMetadata'

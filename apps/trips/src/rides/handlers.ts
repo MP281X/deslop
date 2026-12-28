@@ -19,7 +19,6 @@ import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import type {DocumentId} from './contract.ts'
@@ -93,7 +92,7 @@ const landed = HttpServerResponse.schemaJson(
 
 export const ridesHttp = layerHttp(
 	Effect.map(Rides, rides => [
-		route.member(
+		route.user(
 			'POST',
 			'/share',
 			Effect.gen(function* () {
@@ -112,7 +111,7 @@ export const ridesHttp = layerHttp(
 				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
 				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
-				const saved = yield* rides.save((yield* CurrentUser).id, id, source(bytes))
+				const saved = yield* rides.save(id, source(bytes))
 				return yield* landed({
 					rides: Array.map(saved, ride => ({
 						...Struct.pick(ride, ['id', 'mode']),

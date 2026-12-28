@@ -18,6 +18,7 @@ import {
 import {Dns} from 'effect/net'
 import {parse} from 'parse5'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {pageText} from './article.ts'
@@ -73,7 +74,10 @@ function whole<A extends FxAnyPost>(post: A) {
 	)
 }
 
-const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.Return<URL, NotesError, Dns.Dns> {
+const resolve = Effect.fnUntraced(function* (
+	url: URL,
+	hops: number
+): Effect.fn.Return<URL, NotesError, Dns.Dns | Origins> {
 	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
 	const answer = yield* ask(url, () => Effect.void, {service: false})
 	if (Option.isNone(answer.location) || hops === 5) {
@@ -258,7 +262,7 @@ export class Sources extends Context.Service<Sources>()('@deslop/stash/sources/s
 	make: Effect.gen(function* () {
 		const through = flow(
 			Effect.provideService(Exits, yield* Effect.transposeOption(Option.map(yield* sourceProxy, siteExits))),
-			Effect.provideService(Dns.Dns, yield* Dns.Dns)
+			Effect.provideContext(Context.pick(Dns.Dns, Origins)(yield* Effect.context<Dns.Dns | Origins>()))
 		)
 
 		return {

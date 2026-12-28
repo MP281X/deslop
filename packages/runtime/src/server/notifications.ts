@@ -5,6 +5,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Equal,
 	Filter,
 	Function,
 	Hash,
@@ -13,28 +14,32 @@ import {
 	MutableRef,
 	Option,
 	Predicate,
+	PubSub,
 	Record,
 	Redacted,
 	Result,
 	Schema,
+	Stream,
 	Struct,
 	pipe
 } from 'effect'
-import type {Stream} from 'effect'
 
 import {Digest} from 'effect/crypto'
-import {HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
-import type {HttpClient} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns, layerApnsClient} from '#server/apns.ts'
-import {Auth, identifyRequestOf, route, sessionIdOf} from '#server/auth.ts'
+import {Auth, route, sessionIdOf} from '#server/auth.ts'
+import {identifyRequestOf} from '#server/callers.ts'
 import {layerHttp} from '#server/http.ts'
+import {asMachine} from '#server/machine.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
+import {Owner, Phones} from '#server/owner.ts'
 import {appName} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
 import {ApnsAnswer} from '#shared/apns.ts'
+import type {MemberAccess} from '#shared/auth.ts'
 import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds, failureOptions} from '#shared/auth.ts'
 import {bundleIds} from '#shared/bundle-id.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
@@ -232,7 +237,9 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 			const sql = yield* SqlClient.SqlClient
 			const apns = yield* Apns
 			const domain = (yield* Origins).domain
-			const http = yield* Effect.context<HttpClient.HttpClient>()
+			const http = (yield* asMachine)(
+				Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+			)
 			// A phone keeps what it was told when it registers again; an app's new push-to-start token takes over from its last.
 			const register = SqlSchema.void({
 				Request: Registered,
@@ -257,12 +264,31 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				execute: device => sql`DELETE FROM notification_devices WHERE token = ${device.token}
 					AND session IS ${device.session}`
 			})
+			const letGo = SqlSchema.void({
+				Request: Schema.Struct(Struct.pick(Registered.fields, ['token'])),
+				execute: phone => sql`DELETE FROM notification_devices WHERE token = ${phone.token}`
+			})
 			const active = Effect.fnUntraced(function* (sessions: readonly SessionId[]) {
 				if (Array.isReadonlyArrayEmpty(sessions)) return sessions
 				const url = new URL(ACTIVE_SESSIONS_PATH, (yield* Effect.fromOption(domain)).gateway)
 				const request = yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), sessions)
-				return yield* Effect.provideContext(fetchDecoded(request, okJson(SessionIds), '10 seconds'), http)
+				return yield* Effect.provideService(
+					fetchDecoded(request, okJson(SessionIds), '10 seconds'),
+					HttpClient.HttpClient,
+					http
+				)
 			})
+			// A phone reaches whoever used the app on it last: once it registers in another person's copy, this one lets it go.
+			const phones = yield* Phones
+			const person = (yield* Owner).person
+			yield* phones.pipe(
+				Stream.fromPubSub,
+				Stream.filter(phone => !Equal.equals(phone.person, person)),
+				Stream.runForEach(phone =>
+					Effect.ignore(letGo(phone), {log: 'Warn', message: 'A phone someone else uses now could not be let go'})
+				),
+				Effect.forkScoped({startImmediately: true})
+			)
 			return {
 				deliver: Effect.fn('NotificationDevices.deliver')(
 					function* (plan: ReturnType<typeof Registered.plan>, app: string) {
@@ -312,7 +338,10 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				),
 				forget,
 				list: list(),
-				register,
+				register: Effect.fn('NotificationDevices.register')(function* (device: Registered) {
+					yield* register(device)
+					yield* PubSub.publish(phones, {person, token: device.token})
+				}),
 				save,
 				// Tells the phones whose session ended from those still signed in; one on the tailnet has none to end. Without Gateway's answer it fails, so nothing is sent and nobody is forgotten.
 				signedIn: Effect.fn('NotificationDevices.signedIn')(function* (devices: readonly Registered[]) {
@@ -335,14 +364,16 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 }
 
 // Where every phone registers, for alerts or to have Live Activities started.
-export const registrationRoutes = Effect.fnUntraced(function* <E = never>(
-	options: {readonly registered?: (device: Registered) => Effect.Effect<void, E>} = {}
-) {
+export const registrationRoutes = Effect.fnUntraced(function* <E = never>(options: {
+	readonly access: MemberAccess
+	readonly registered?: (device: Registered) => Effect.Effect<void, E>
+}) {
 	const devices = yield* NotificationDevices
+	const app = yield* appName
 	const digest = yield* Digest.Digest
 	const enabled = (yield* Apns).enabled
 	return [
-		route.member(
+		route[options.access](
 			'GET',
 			NOTIFICATIONS_PATH,
 			Effect.map(
@@ -350,7 +381,7 @@ export const registrationRoutes = Effect.fnUntraced(function* <E = never>(
 				HttpServerResponse.setHeader('cache-control', 'no-store')
 			)
 		),
-		route.member(
+		route[options.access](
 			'POST',
 			NOTIFICATIONS_PATH,
 			Effect.catch(
@@ -360,11 +391,11 @@ export const registrationRoutes = Effect.fnUntraced(function* <E = never>(
 					// Read first, so a body that arrives late cannot put a session that ended meanwhile over a new one.
 					const input = yield* Effect.result(HttpServerRequest.schemaBodyJson(NotificationToken))
 					if (Result.isFailure(input)) return HttpServerResponse.empty({status: 400})
-					const account = yield* Effect.result((yield* Auth).recheck(request.headers))
+					const account = yield* Effect.result((yield* Auth).recheck(request.headers, options.access))
 					if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
 					// A tailnet phone may still send a session that ended: it is let in without one, so none is kept.
-					const secret = account.success.signOut
-						? identifyRequestOf(request.headers, 'verify').session
+					const secret = account.success.account.signOut
+						? identifyRequestOf(app, request.headers, 'verify').session
 						: Option.none<Redacted.Redacted>()
 					const session = Option.isNone(secret)
 						? Option.none<SessionId>()
@@ -388,6 +419,8 @@ export const registrationRoutes = Effect.fnUntraced(function* <E = never>(
 
 // One scan per app and one Gateway check for the batch. A failed read leaves all receipts alone.
 export function layerNotifications<E, R>(options: {
+	// Whose phones hear it.
+	readonly access: MemberAccess
 	readonly cooldown: Duration.Input
 	readonly every: Duration.Input
 	readonly read: Effect.Effect<readonly Notice[], E, R>
@@ -430,7 +463,7 @@ export function layerNotifications<E, R>(options: {
 						check
 					)
 				}
-				return yield* registrationRoutes()
+				return yield* registrationRoutes({access: options.access})
 			})
 		),
 		[Layer.provideMerge(NotificationDevices.layer, Layer.provide(Apns.layer, layerApnsClient)), Digest.layerWebCrypto]

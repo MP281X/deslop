@@ -1,8 +1,9 @@
-import {Array, Duration, Number, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Schema, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {RpcPublic} from '@deslop/runtime/shared/auth'
+import {RpcGuest} from '@deslop/runtime/shared/auth'
+import type {GuestId} from '@deslop/runtime/shared/auth'
 
 export class PresenceError extends Schema.TaggedError<PresenceError, {readonly brand: unique symbol}>()(
 	'PresenceError',
@@ -13,14 +14,17 @@ export class PresenceError extends Schema.TaggedError<PresenceError, {readonly b
 export type VisitorId = typeof VisitorId.Type
 export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)), Schema.brand('PortfolioVisitorId'))
 
+// Every tab of a browser is one guest, and one that blocks cookies a guest per connection. The room sees only the start of the id Gateway gave.
+export function visitorOf(guest: GuestId) {
+	return VisitorId.make(String.slice(guest, 0, 12))
+}
+
 // A visitor's cursor keeps one colour of the palette. Nothing is blue.
 export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#dd5d63'] as const
 export const ROOM_SIZE = 128
 
 // A cursor moves 30 times a second, with a few moves on their way at once, so a slow network holds up none.
 export const PACE = {spacing: Duration.millis(33), underway: 10}
-
-export const GUEST_COOKIE = '__Host-deslop-portfolio-guest'
 
 // Spread overflow around the hue circle, keeping only reds, greens and the warm shades between them, through teal.
 const extraColors = pipe(
@@ -79,7 +83,7 @@ export class JoinVisitor extends Schema.Class<JoinVisitor, {readonly brand: uniq
 // The socket owns its cursor. Only the server names it.
 export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}).middleware(
-		RpcPublic
+		RpcGuest
 	),
-	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}).middleware(RpcPublic)
+	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}).middleware(RpcGuest)
 )

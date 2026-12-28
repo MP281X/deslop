@@ -7,7 +7,7 @@ import type {Runtime} from '#shared/telemetry.ts'
 
 // The exporter stays out of the rest of telemetry, so a page loads it beside its runtime config instead of before its first paint.
 
-// Scope's receiver is public, so exporters send no credentials; a release names its version, so Scope can drop what older ones sent.
+// Scope's receiver is public, so a page or phone sends no credentials, and a server only what its client adds; a release names its version, so Scope can drop what older ones sent.
 export function layerOtlp(
 	serviceName: string,
 	url: string,

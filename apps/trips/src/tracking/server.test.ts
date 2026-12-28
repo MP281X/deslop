@@ -21,17 +21,19 @@ import {
 } from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
-import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
-import {layerMemoryStore} from '@deslop/runtime/server/store'
+import {Owner} from '@deslop/runtime/server/owner'
+import {UserId} from '@deslop/runtime/shared/auth'
 
 import {FaFlights} from './contract.ts'
-import {FlightAware} from './flightaware.ts'
 import {Tracking} from './server.ts'
 
+import {FlightAware} from '#flightaware/server.ts'
 import {RideId, Ride, Place, Reservation} from '#rides/contract.ts'
 import {Rides} from '#rides/server.ts'
+
+const LENA = UserId.make('github:7')
 
 // A ticket three hours out.
 function ticket(now: DateTime.Utc, id: RideId, confirmation: string, number = '553') {
@@ -52,7 +54,7 @@ function ticket(now: DateTime.Utc, id: RideId, confirmation: string, number = '5
 }
 
 it.effect(
-	'asks about a flight at its pace, one after another, until the month’s lookups are spent, and again the next month',
+	'asks about each flight at its pace, one after another, as whoever the rides are of',
 	Effect.fnUntraced(function* () {
 		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('1970-01-31T23:55:00Z')))
 		const start = yield* DateTime.now
@@ -62,21 +64,27 @@ it.effect(
 			ticket(booked, RideId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e'), 'DEF456', '554')
 		]
 		const calls = yield* Queue.unbounded<readonly [string, number]>()
-		const context = yield* Layer.build(
+		yield* Layer.build(
 			Tracking.layer.pipe(
 				Layer.provide(Layer.mock(Rides, {changed: Stream.never, list: Effect.succeed(tickets)})),
 				Layer.provide(
 					Layer.mock(FlightAware, {
 						flights: Option.some(
-							Effect.fnUntraced(function* (designator: string, _: DateTime.Utc, now: DateTime.Utc) {
-								yield* Queue.offer(calls, [designator, Duration.toSeconds(DateTime.distance(start, now))])
+							Effect.fnUntraced(function* (
+								designator: string,
+								asked: {readonly now: DateTime.Utc; readonly person: Option.Option<UserId>}
+							) {
+								assert.deepStrictEqual(asked.person, Option.some(LENA))
+								yield* Queue.offer(calls, [designator, Duration.toSeconds(DateTime.distance(start, asked.now))])
 								return FaFlights.make({flights: []})
 							})
 						)
 					})
 				),
-				Layer.provide(FetchHttpClient.layer),
-				Layer.provideMerge(layerMemoryStore)
+				Layer.provide([
+					FetchHttpClient.layer,
+					Layer.succeed(Owner, {directory: '/data', everyone: false, person: Option.some(LENA)})
+				])
 			)
 		)
 		// An hour before departure without a gate, each is due every two minutes.
@@ -85,27 +93,11 @@ it.effect(
 			['BA553', 0],
 			['BA554', 0]
 		])
-		yield* Effect.provideContext(
-			SqlClient.SqlClient.use(sql => sql`UPDATE lookups SET calls = 999`),
-			context
-		)
 		yield* TestClock.adjust('1 minute')
-		assert.deepStrictEqual(yield* Queue.takeAll(calls), [['BA553', 120]])
-		yield* TestClock.adjust('4 minutes')
 		assert.deepStrictEqual(yield* Queue.takeAll(calls), [
-			['BA553', 360],
-			['BA554', 360]
+			['BA553', 120],
+			['BA554', 120]
 		])
-		assert.deepStrictEqual(
-			yield* Effect.provideContext(
-				SqlClient.SqlClient.use(sql => sql`SELECT month, calls FROM lookups ORDER BY month`.values),
-				context
-			),
-			[
-				['1970-01', 1000],
-				['1970-02', 2]
-			]
-		)
 	}, Effect.scoped)
 )
 
@@ -140,7 +132,7 @@ it.effect(
 					Layer.provide(Layer.mock(Rides, {changed: Stream.never, list: Effect.succeed([train])})),
 					Layer.provide(Layer.mock(FlightAware, {flights: Option.none()})),
 					Layer.provide(Layer.succeed(HttpClient.HttpClient, refusing)),
-					Layer.provide(layerMemoryStore)
+					Layer.provide(Layer.succeed(Owner, {directory: '/data', everyone: false, person: Option.none()}))
 				)
 			),
 			Tracer.Tracer,

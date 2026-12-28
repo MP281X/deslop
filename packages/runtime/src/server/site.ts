@@ -1,4 +1,4 @@
-import {Effect, FileSystem, Layer, Option, Path, Schema, String, pipe} from 'effect'
+import {Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schema, String, pipe} from 'effect'
 
 import {
 	Headers,
@@ -13,14 +13,18 @@ import {
 import type {HttpServerError} from 'effect/http'
 
 import {route} from '#server/auth.ts'
+import {Callers} from '#server/callers.ts'
 import {layerHttp} from '#server/http.ts'
-import {Strangers} from '#server/strangers.ts'
+import {Origins} from '#server/origins.ts'
+import {AppRouter} from '#server/router.ts'
+import {OpenTo} from '#server/strangers.ts'
+import {GUEST_COOKIE, GuestCookie, parentDomain} from '#shared/auth.ts'
 
 export function layerIcon(icon: string) {
 	const response = Effect.succeed(
 		HttpServerResponse.text(icon, {contentType: 'image/svg+xml', headers: {'cache-control': 'public, max-age=86400'}})
 	)
-	return layerHttp([route.public('GET', '/icon', response), route.public('GET', '/favicon.ico', response)])
+	return layerHttp([route.guest('GET', '/icon', response), route.guest('GET', '/favicon.ico', response)])
 }
 
 // Tailscale Serve and a direct visit send what the app sends, so its files leave compressed, and Caddy passes them on as they are. Only the files: an answer or a live stream is never held back to be compressed. Every answer about a file, a 304 included, says it varies and carries a weak tag, because one file has several encodings. And no other site may frame one, since a device on the tailnet needs no cookie and could be made to press what it shows; the app itself may, as Safari holds a ticket's PDF to its page's own rule.
@@ -50,10 +54,10 @@ export function isStray(url: string) {
 // Where strangers come, such an address says that nothing is there, so no search engine lists it; people still land on the page.
 const strayAddresses = HttpRouter.middleware(
 	Effect.map(
-		Strangers,
-		strangers => app =>
+		OpenTo,
+		open => app =>
 			Effect.zipWith(HttpServerRequest.HttpServerRequest, app, (request, response) =>
-				strangers &&
+				open === 'guest' &&
 				response.status === 200 &&
 				String.startsWith(response.headers['content-type'] ?? '', 'text/html') &&
 				isStray(request.url)
@@ -61,6 +65,44 @@ const strayAddresses = HttpRouter.middleware(
 					: response
 			)
 	)
+).layer
+
+// How long a browser stays the same guest.
+const GUEST_LEASE = Duration.days(365)
+
+// A page guests call gives a browser that has no cookie yet a guest's, before its first call. Without Gateway it opens all the same, and the guest is new on each visit.
+const guestCookies = HttpRouter.middleware(
+	Effect.gen(function* () {
+		const callers = yield* Callers
+		const guests = (yield* AppRouter).guests
+		const origins = yield* Origins
+		return app =>
+			Effect.gen(function* () {
+				const request = yield* HttpServerRequest.HttpServerRequest
+				const response = yield* app
+				if (Option.isNone(origins.domain) || !(yield* Ref.get(guests))) return response
+				// A page the browser still has is a page too.
+				if (response.status !== 304 && !String.startsWith(response.headers['content-type'] ?? '', 'text/html')) {
+					return response
+				}
+				if (Schema.is(GuestCookie)(request.cookies[GUEST_COOKIE])) return response
+				const cookie = yield* Effect.option(callers.invite)
+				if (Option.isNone(cookie)) return response
+				return pipe(
+					response,
+					// Kept by nothing on the way, or two browsers would be one guest.
+					HttpServerResponse.setHeader('cache-control', 'no-store'),
+					HttpServerResponse.setCookieUnsafe(GUEST_COOKIE, cookie.value, {
+						domain: parentDomain(origins.app.origin),
+						httpOnly: true,
+						maxAge: GUEST_LEASE,
+						path: '/',
+						sameSite: 'lax',
+						secure: true
+					})
+				)
+			})
+	})
 ).layer
 
 // The disk refuses a name too long for any file, and one inside a file: nothing is there. Any other trouble is the app's own failure.
@@ -93,7 +135,7 @@ export const layerWeb = Layer.unwrap(
 				HttpRouter.add('GET', '/assets/*', fileAnswer(assets)),
 				HttpRouter.add('GET', '/*', fileAnswer(site))
 			),
-			Layer.mergeAll(compressedFiles, strayAddresses)
+			Layer.mergeAll(compressedFiles, guestCookies, strayAddresses)
 		)
 	})
 )

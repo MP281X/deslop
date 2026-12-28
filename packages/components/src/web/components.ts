@@ -27,7 +27,6 @@ function signInView<M>(h: Html.H<M>, options: SignInOptions) {
 				})
 			),
 		h.h2.children(options.app),
-		h.p.children(SIGN_IN.subtitle),
 		...Option.toArray(
 			Option.map(options.failure, cause => h.p.attrs({'data-tone': 'error', role: 'alert'}).children(cause))
 		),

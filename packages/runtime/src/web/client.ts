@@ -1,4 +1,4 @@
-import {DateTime, Effect, Layer, Option, Ref, Schema} from 'effect'
+import {DateTime, Effect, Equal, Layer, Option, Ref, Schema} from 'effect'
 
 import {Cookies, FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -8,11 +8,11 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {endSession, unconfirmed} from '#client/sign-out.ts'
 import {SnapshotEntry, SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
-import {AuthError, SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE, isSignedIn, signInUrl, signedCookie} from '#shared/auth.ts'
+import {AuthError, SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE, signInUrl, signedCookie, signedInAs} from '#shared/auth.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
 // Read each time: another app's page, a server's answer or the browser itself may have changed it.
-const signedIn = Effect.sync(() => isSignedIn(Cookies.parseHeader(document.cookie)))
+const signedIn = Effect.sync(() => signedInAs(Cookies.parseHeader(document.cookie)))
 
 // What the browser keeps, asked at once.
 function asked<A>(ask: () => A) {
@@ -97,15 +97,20 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 		write: (entry: PageEntry, text: string) => asked(() => store(entry).setItem(key(entry), text))
 	}
 	const unsaved = yield* Ref.make(false)
-	// Whether this page shows what a sign-in opened: out of reach later, the browser still knows when that is over.
+	// Whose sign-in opened what this page shows: out of reach later, the browser still knows when that is over or somebody else's.
 	const opened = yield* Ref.make(yield* signedIn)
 	const read = readPageAccount.pipe(
-		Effect.tap(account => Ref.set(opened, account.signOut)),
+		Effect.tap(account =>
+			Ref.set(
+				opened,
+				Option.liftPredicate(account.id, () => account.signOut)
+			)
+		),
 		Effect.catchIf(
 			error => error.reason === 'Unavailable',
 			error =>
 				Ref.get(opened).pipe(
-					Effect.zipWith(signedIn, (was, is) => was && !is),
+					Effect.zipWith(signedIn, (was, is) => Option.isSome(was) && !Equal.equals(was, is)),
 					Effect.flatMap(over => Effect.fail(over ? signInFirst : error))
 				)
 		)

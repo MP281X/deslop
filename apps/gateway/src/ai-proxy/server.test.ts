@@ -174,7 +174,7 @@ const forwarding = Effect.gen(function* () {
 				})
 			})
 			const answer = yield* Effect.provideService(
-				Effect.scoped(ai.proxy(options.as ?? DEVELOPER, rest)),
+				Effect.scoped(ai.proxy((options.as ?? DEVELOPER).id, rest)),
 				HttpServerRequest.HttpServerRequest,
 				HttpServerRequest.fromWeb(request)
 			)
