@@ -243,10 +243,12 @@ export class Contact {
 		this.asked.put(x, 0, z)
 		this.listed.set(this.seen)
 		this.stale = false
+		// As far as his weapon comes.
+		const reach = this.body.rig.build.weapon.gate ? 5 : 3.4
 		this.close = Array.filter(this.walls, solid => {
 			const dx = solid.centre.x - x
 			const dz = solid.centre.z - z
-			const far = solid.far + 3.4
+			const far = solid.far + reach
 			return dx * dx + dz * dz < far * far
 		})
 		this.beside = Array.filter(this.close, solid => solid.beside(x, z, 3.1))

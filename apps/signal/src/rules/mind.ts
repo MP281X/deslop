@@ -398,7 +398,7 @@ export abstract class Mind {
 		else this.order.active = false
 	}
 
-	private think() {
+	protected think() {
 		this.habit *= exactExp(-DT / 7)
 		this.t += DT
 		this.me.want.put(0, 0, 0)

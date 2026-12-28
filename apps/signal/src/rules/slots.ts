@@ -5,6 +5,10 @@ import {FRIENDS} from './wire.ts'
 export class Slots {
 	private bits = 0
 
+	get any() {
+		return this.bits > 0
+	}
+
 	has(slot: number) {
 		return Math.floor(this.bits / 2 ** (slot % FRIENDS)) % 2 === 1
 	}

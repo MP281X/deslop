@@ -3,12 +3,15 @@ import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {larger, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
+import {Tread} from './tread.ts'
 import {Nearest, Vec} from './vector.ts'
 import {FRIENDS} from './wire.ts'
 
 // Metres between two that fight, when one of them dashes or lies, and between friends.
 const ROOM = 1.15
 const FRIENDLY = 1
+// Metres the Doorman keeps.
+const WIDE = 1.35
 // Metres within which their bodies may touch.
 const NEAR = 3.3
 
@@ -44,6 +47,7 @@ export class Pair {
 	private readonly b = new Vec()
 	private deep = 0
 	private readonly nearest = new Nearest()
+	private readonly tread = new Tread()
 	private x = 0
 	private z = 0
 
@@ -93,6 +97,10 @@ export class Pair {
 		return this.p.act.soars || this.q.act.soars
 	}
 
+	private get towers() {
+		return this.q.rig.build.weapon.gate
+	}
+
 	private get tumbles() {
 		return (
 			this.p.act.def.dash ||
@@ -105,7 +113,8 @@ export class Pair {
 	}
 
 	private keepRoom(x: number, z: number, far: number) {
-		const least = this.tumbles ? 0.8 : ROOM
+		const near = this.tumbles ? 0.8 : ROOM
+		const least = this.towers ? WIDE : near
 		if (far >= least || !this.q.firm) return
 		const by = ((least - far) * (this.tumbles ? 14 : 20)) / far
 		const stop = this.tumbles ? 0 : smaller(1, (least - far) / 0.15) / far
@@ -121,6 +130,7 @@ export class Pair {
 		const x = this.p.place.x - this.q.place.x
 		const z = this.p.place.z - this.q.place.z
 		if (exactHypot(x, z) > 3) return false
+		if (this.towers && this.tread.clear(this.p, this.q, nth)) return true
 		this.deep = 0.001
 		this.q.rig.solid()
 		for (const part of this.p.rig.solid()) for (const other of this.q.rig.solids) this.press(part, other)

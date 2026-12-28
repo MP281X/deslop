@@ -1,6 +1,7 @@
 // Everybody who is to be seen, in his cloth, where the picture has him.
 import {Array, HashSet, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
+import {Paving} from './paving.ts'
 import type {FriendsSession} from './play.ts'
 
 import {Drapes} from '#figure/drapes.ts'
@@ -11,12 +12,20 @@ import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {ActorPose, CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
+import type {WireEvent} from '#rules/frame.ts'
 import {clamp, f32, f64} from '#rules/math.ts'
 import type {Bone} from '#rules/skeleton.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 // Metres from the eye beyond which nobody is drawn.
 const SEEN = 120
+const NOBODY = [0, 0, 0, 0, 0, 0, 0, 0] as const
+
+// Where the Doorman's two feet press, seen from their bones: across, and how wide.
+const TREADS = [
+	{across: 0.36, bone: 15},
+	{across: -0.36, bone: 16}
+] as const
 
 type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; time: number}
 
@@ -44,9 +53,13 @@ export class Actors {
 	private readonly dressed = MutableHashMap.empty<number, Dressed>()
 	// The light in the cage nearest to him: place, strength and turn.
 	readonly cage = new Float32Array(8)
+	// Under the feet of the Doorman nearest to him the ground is dark: place and width of both.
+	readonly heavy = new Float32Array(8)
+	private readonly paving: Paving
 
 	constructor(cast: CastRenderer) {
 		this.cast = cast
+		this.paving = new Paving(cast)
 	}
 
 	// Read after culling, in the same pass that draws the life strokes.
@@ -69,7 +82,12 @@ export class Actors {
 		eye: Spot,
 		seconds: number,
 		arrival: Arrival,
-		line: {readonly calm: boolean; readonly now: number; readonly session: Option.Option<FriendsSession>}
+		line: {
+			readonly calm: boolean
+			readonly events: readonly WireEvent[]
+			readonly now: number
+			readonly session: Option.Option<FriendsSession>
+		}
 	) {
 		const seen = Array.filter(standing, one => Math.hypot(one.at.x - eye.x, one.at.z - eye.z) < SEEN)
 		const hero = Option.getOrUndefined(Array.findFirst(seen, one => one.nth === 0))
@@ -81,7 +99,9 @@ export class Actors {
 			}
 		}
 		this.cage[3] = 0
+		this.heavy.set(NOBODY)
 		const lit = {far: Infinity}
+		const pressed = {far: Infinity}
 		for (const one of seen) {
 			const dressed = this.dress(one)
 			dressed.drapes.advance(one.body.time - dressed.time, seconds)
@@ -96,9 +116,26 @@ export class Actors {
 				lit.far = far
 				this.shine(one, pose)
 			}
+			if (one.body.rig.build.weapon.gate && one.ink === 0 && far < pressed.far) {
+				pressed.far = far
+				this.press(pose)
+			}
 			this.cast.write(one.nth, LOOKS[one.body.kind.name], one.nth === 0 ? arrival.settle(pose) : pose)
 			if (Predicate.isNotUndefined(hero)) this.veil(one, across(eye, hero.at, one))
 		}
+		this.paving.hear(line.events, line.now / 1000)
+		this.paving.show(line.now / 1000)
+	}
+
+	private press(pose: ActorPose) {
+		Array.forEach(TREADS, (tread, nth) => {
+			Array.forEach([0, 4, 8], (row, axis) => {
+				const m = tread.bone * 12 + row
+				this.heavy[nth * 4 + axis] =
+					f32(pose.pieces, m) * tread.across + f32(pose.pieces, m + 2) * 0.12 + f32(pose.pieces, m + 3)
+			})
+			this.heavy[nth * 4 + 3] = 0.9
+		})
 	}
 
 	private veil(one: Standing, share: number) {

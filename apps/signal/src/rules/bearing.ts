@@ -332,12 +332,14 @@ export class Bearing {
 		this.wish.chest.x += act.hit.side * 0.62 * early
 		this.wish.chest.y += (-0.38 * back * (lifts ? 1.25 : 0.7) + 0.3 * on) * early + down * 0.55 * late
 		this.wish.chest.z -= act.hit.x * 0.42 * early
+		this.wish.look.x += act.hit.side * -0.3 * early
+		this.wish.look.y += (lifts ? -0.45 : 0.35 * down) * late
+		// On his back the door covers him.
+		if (act.def.lying && this.body.rig.build.weapon.gate) return
 		this.wish.grip.x += act.hit.x * 0.1 * early
 		this.wish.grip.y += (lifts ? 0.16 : -0.1) * early
 		this.wish.blade.x += act.hit.side * 0.7 * early
 		this.wish.blade.y += (lifts ? 0.55 : -0.35) * early
-		this.wish.look.x += act.hit.side * -0.3 * early
-		this.wish.look.y += (lifts ? -0.45 : 0.35 * down) * late
 	}
 
 	private source(dt: number) {
@@ -373,7 +375,7 @@ export class Bearing {
 
 	// Another move begins from where he is; the weapon is taken over from where it really is.
 	private takeOver() {
-		if (!this.body.first) {
+		if (!this.body.first && !this.body.rig.build.weapon.gate) {
 			this.turn.product(this.heading, this.sway)
 			this.turn.inverse(this.turn)
 			this.bladeTurn.product(this.turn, this.body.blade.turn)
@@ -395,8 +397,13 @@ export class Bearing {
 	}
 
 	private follow(dt: number) {
-		this.wishTurn.euler(this.wish.blade.x, -this.wish.blade.y, this.wish.blade.z)
-		this.wishTurn.product(this.wishTurn, DOWN)
+		// A door is turned as it stands; a blade points ahead.
+		if (this.body.rig.build.weapon.gate) {
+			this.wishTurn.euler(this.wish.blade.x, this.wish.blade.y, this.wish.blade.z)
+		} else {
+			this.wishTurn.euler(this.wish.blade.x, -this.wish.blade.y, this.wish.blade.z)
+			this.wishTurn.product(this.wishTurn, DOWN)
+		}
 		if (this.takeover > 0) this.takeOver()
 		this.fade.pass(dt)
 		this.bladeFade.pass(dt)

@@ -37,7 +37,7 @@ export class Blade {
 	dropped = false
 	// Where the hands have it, and where they had it before the step.
 	readonly held = new Vec()
-	private readonly heldBefore = new Vec()
+	protected readonly heldBefore = new Vec()
 	// Seen from between the shoulders.
 	readonly grip = new Vec()
 	readonly gripSpeed = new Vec()
@@ -46,7 +46,7 @@ export class Blade {
 	readonly tip = new Vec()
 	readonly tipSpeed = new Vec()
 	readonly turn = new Quat()
-	private readonly turnBefore = new Quat()
+	protected readonly turnBefore = new Quat()
 	// Taken over by another move from where it really is.
 	led = false
 
@@ -54,7 +54,7 @@ export class Blade {
 	private arm = 0
 	private readonly across = new Vec()
 	private readonly b = new Vec()
-	private readonly body: Body
+	protected readonly body: Body
 	private readonly cut = new Cut()
 	private deep = 0
 	private readonly elbow = new Vec()
@@ -355,7 +355,7 @@ export class Blade {
 	}
 
 	// The blade stands as deep as it bit when the picture stops; the move goes on from there.
-	private back(share: number) {
+	protected back(share: number) {
 		this.held.between(this.heldBefore, this.held, share)
 		this.turn.blend(this.turnBefore, this.turn, share)
 		this.point()

@@ -108,6 +108,8 @@ export type RenderStateOptions = {
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
 	readonly gate?: number
+	// Under the feet of the Doorman nearest to him, where the ground is dark: place and how wide.
+	readonly heavy?: Float32Array
 	readonly hero?: Vec3
 	readonly near?: number
 	readonly open?: readonly Opening[]
@@ -1175,6 +1177,7 @@ function writeFrameState(options: {
 	const zone = state.zone ?? NO_ZONE
 	const ebb = state.ebb ?? NO_EBB
 	options.frame.set(state.cage ?? NO_CAGE, 300)
+	options.frame.set(state.heavy ?? NO_CAGE, 284)
 	options.frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
 	if (Predicate.isNotUndefined(state.foe)) options.frame.set(state.foe, 240)
 	const tear = styleValue > 0 && styleValue < 1

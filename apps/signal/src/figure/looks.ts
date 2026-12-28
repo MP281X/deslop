@@ -1,7 +1,7 @@
 // What each kind of body wears: heavy cloth that streams and swings, and bands of ink between pieces that never touch.
 import {Option} from 'effect'
 
-import {CAGED_PACK, FOE_PACK, HALF_PACK, HERO_PACK, TORN_PACK} from './packs.ts'
+import {CAGED_PACK, DOORMAN_PACK, FOE_PACK, HALF_PACK, HERO_PACK, PAVING_PACK, TORN_PACK} from './packs.ts'
 import type {FigurePack} from './packs.ts'
 import rest from './rest.json' with {type: 'json'}
 import type {Band} from './ribbon.ts'
@@ -292,10 +292,29 @@ export const TORN_LOOK: Look = {
 	shoulders: 0.085
 }
 
+// Everything he has is wood, iron and the door in his hands.
+export const DOORMAN_LOOK: Look = {
+	bands: [],
+	cage: Option.none(),
+	cuts: {},
+	joints: rest.doorman.joints,
+	pack: DOORMAN_PACK,
+	shoulders: 0.2
+}
+
+// The ground his door has broken. It stands nowhere and wears nothing.
+export const PAVING_LOOK: Look = {...DOORMAN_LOOK, joints: [], pack: PAVING_PACK}
+
 export const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {
 	caged: CAGED_LOOK,
+	doorman: DOORMAN_LOOK,
 	first: FOE_LOOK,
 	half: HALF_LOOK,
 	hero: HERO_LOOK,
 	torn: TORN_LOOK
+}
+
+// All that is to be here before somebody of a kind can be seen.
+export function looksOf(name: typeof KindName.Type) {
+	return name === 'doorman' ? [LOOKS[name], PAVING_LOOK] : [LOOKS[name]]
 }

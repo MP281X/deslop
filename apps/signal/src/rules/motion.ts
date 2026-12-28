@@ -1,5 +1,5 @@
 // What a move wants of the body: a few poses at a few moments. How it gets there is the body's own affair.
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate, Schema} from 'effect'
 
 import {exactSin} from './exact.ts'
 import type {Vec3} from './math.ts'
@@ -160,7 +160,7 @@ class Track {
 export type KeyShape = Partial<PoseShape & FreeHand> & {readonly t: number}
 export type WholeKey = PoseShape & Partial<FreeHand> & {readonly t: number}
 export type KeyShapes = readonly [WholeKey, ...KeyShape[]]
-type Key = {readonly pose: Pose; readonly t: number}
+export type Key = {readonly pose: Pose; readonly t: number}
 
 // Every key with all it leaves unsaid.
 export function wholeKeys(keys: KeyShapes) {
@@ -172,7 +172,7 @@ export function wholeKeys(keys: KeyShapes) {
 	return [first, ...rest] as const
 }
 
-type Keyed = readonly [Key, ...Key[]]
+export type Keyed = readonly [Key, ...Key[]]
 
 function trackOf(keys: Keyed, read: (key: Key) => Vec) {
 	const [first, ...rest] = Array.map(keys, key => ({t: key.t, value: read(key)}))
@@ -181,6 +181,7 @@ function trackOf(keys: Keyed, read: (key: Key) => Vec) {
 
 // Smooth through all keys, each part of the body a little before or after the others.
 export class Keys {
+	readonly poses: Keyed
 	private readonly blade: Track
 	private readonly chest: Track
 	private readonly even: boolean
@@ -194,6 +195,7 @@ export class Keys {
 		const [first, ...rest] = Array.map(wholeKeys(shapes), whole => ({pose: pose(whole), t: whole.t}))
 		const keys: Keyed = [first, ...rest]
 		this.even = options.even
+		this.poses = keys
 		this.blade = trackOf(keys, key => key.pose.blade)
 		this.chest = trackOf(keys, key => key.pose.chest)
 		this.grip = trackOf(keys, key => key.pose.grip)
@@ -232,6 +234,9 @@ export type StepOptions = {
 	readonly z: number
 }
 
+// How a door is swung: thrown down flat, pushed out, or round to a side.
+export const Gate = Schema.Literals(['', 'down', 'out', 'round'])
+
 export type Traits = {
 	readonly armour: Pair
 	readonly bears: number
@@ -245,6 +250,7 @@ export type Traits = {
 	readonly even: boolean
 	readonly falls: number
 	readonly free: number
+	readonly gate: typeof Gate.Type
 	readonly gives: number
 	// Between these moments its drawn arm looks for him: metres it can be long, metres and radians a second.
 	readonly grabs: {
@@ -325,6 +331,7 @@ const STILL: Traits = {
 	falls: 0,
 	// When the legs may leave.
 	free: 0,
+	gate: '',
 	gives: Infinity,
 	grabs: {far: 0, from: Infinity, speed: 0, till: Infinity, turn: 0},
 	grip: 0,

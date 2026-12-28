@@ -79,6 +79,28 @@ export const VOICES: Readonly<Record<typeof KindName.Type, Voice>> = {
 			white: 'caged_white'
 		}
 	},
+	doorman: {
+		drawn: Option.none(),
+		land: {full: 'land_wood_full', heavy: 'land_wood_heavy', light: 'land_wood'},
+		leads: {
+			crush: {kind: 'door_lift', most: 0.95},
+			drop: {kind: 'door_lift', most: 1.05},
+			late: {kind: 'door_lift', most: 1.55},
+			slam: {kind: 'door_lift', most: 0.9}
+		},
+		out: Option.none(),
+		says: {
+			beckon: 'door_lift',
+			broken: 'door_broken',
+			crack: 'door_crack',
+			cut: 'door_swing',
+			die: 'door_die',
+			down: 'land_wood_heavy',
+			stagger: 'door_broken',
+			step: 'door_step',
+			turn: 'door_turn'
+		}
+	},
 	first: PLAIN,
 	half: HALF_VOICE,
 	hero: PLAIN,

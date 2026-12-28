@@ -2,6 +2,7 @@
 import {Array, Filter, Function, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import type {ActorView} from './actor.ts'
+import type {Blade} from './blade.ts'
 import {Blow} from './blow.ts'
 import {ENEMY_KINDS, HERO_KIND} from './body.ts'
 import type {Kind} from './body.ts'
@@ -11,6 +12,8 @@ import {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {FoeMind} from './foe-mind.ts'
+import {GateMind} from './gate-mind.ts'
+import {Gate} from './gate.ts'
 import {HalfMind} from './half-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
@@ -18,6 +21,7 @@ import {Dice} from './mind.ts'
 import type {Manner, Mind} from './mind.ts'
 import {Pair, footing} from './pair.ts'
 import {Pilot} from './pilot.ts'
+import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
 import {TornMind} from './torn-mind.ts'
@@ -75,14 +79,14 @@ class Seat {
 	readonly fighter: Fighter
 	readonly mind: Option.Option<Mind>
 	readonly pilot: Option.Option<Pilot>
-	readonly swing: Swing
+	readonly swing: Gate | Swing
 
 	constructor(options: {
 		readonly dice: Dice
 		readonly fighter: Fighter
 		readonly mind: Option.Option<Mind>
 		readonly pilot: Option.Option<Pilot>
-		readonly swing: Swing
+		readonly swing: Gate | Swing
 	}) {
 		this.wave = new Crescent(options.dice)
 		this.fighter = options.fighter
@@ -219,8 +223,16 @@ export class Many {
 	private mindOf(fighter: Fighter, dice: Dice) {
 		if (fighter.kind.name === 'caged') return new CagedMind(fighter, this, dice)
 		if (fighter.kind.name === 'half') return new HalfMind(fighter, this, dice)
+		if (fighter.blade instanceof Slab) return new GateMind(fighter, fighter.blade, this, dice)
 		if (fighter.kind.name === 'torn') return new TornMind(fighter, this, dice)
 		return new FoeMind(fighter, this, dice)
+	}
+
+	private swingOf(fighter: Fighter) {
+		const weapon: Blade = fighter.blade
+		return weapon instanceof Slab
+			? new Gate(fighter, weapon, this.chronicle, this.blow)
+			: new Swing(fighter, this.chronicle, this.blow)
 	}
 
 	private seatAt(slot: number, at: SpawnPoint, kind: Kind) {
@@ -233,7 +245,7 @@ export class Many {
 			fighter,
 			mind: kind.foe ? Option.some(this.mindOf(fighter, dice)) : Option.none(),
 			pilot: kind.foe ? Option.none() : Option.some(new Pilot(fighter, () => this.foes)),
-			swing: new Swing(fighter, this.chronicle, this.blow)
+			swing: this.swingOf(fighter)
 		})
 	}
 

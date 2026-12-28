@@ -3,6 +3,7 @@
 import {Array, MutableRef, Number, Schema} from 'effect'
 
 import {CAGED_SOUNDS, CagedSound} from './caged.ts'
+import {DOORMAN_SOUNDS, DoormanSound} from './doorman.ts'
 import {HALF_SOUNDS, HalfSound} from './half.ts'
 import {
 	finish,
@@ -28,6 +29,7 @@ export const VARIATIONS = 4
 export type SoundKind = typeof SoundKind.Type
 export const SoundKind = Schema.Literals([
 	...CagedSound.literals,
+	...DoormanSound.literals,
 	...HalfSound.literals,
 	...TornSound.literals,
 	'being_hit',
@@ -71,6 +73,7 @@ export const SoundKind = Schema.Literals([
 
 export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBuffer>> = {
 	...CAGED_SOUNDS,
+	...DOORMAN_SOUNDS,
 	...HALF_SOUNDS,
 	...TORN_SOUNDS,
 	being_hit(v) {

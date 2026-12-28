@@ -36,6 +36,8 @@ export type Weapon = {
 	readonly end: number
 	readonly from: number
 	readonly gap: number
+	// A door: it carries the hands, and hides who holds it.
+	readonly gate: boolean
 	readonly mass: number
 	// Held in the right hand alone: the left goes where the body wants it.
 	readonly one: boolean
@@ -99,7 +101,7 @@ export const HERO: Build = {
 	sheet: Option.none(),
 	stand: Option.none(),
 	trunk: trunkOf(1),
-	weapon: {balance: 0.42, claw: false, end: -0.345, from: 0.1, gap: 0.27, mass: 5, one: false, to: 1.42},
+	weapon: {balance: 0.42, claw: false, end: -0.345, from: 0.1, gap: 0.27, gate: false, mass: 5, one: false, to: 1.42},
 	weight: 82
 }
 export const FOE: Build = {
@@ -116,7 +118,7 @@ export const FOE: Build = {
 	shoulder: 0.235,
 	stand: Option.none(),
 	trunk: trunkOf(1.14),
-	weapon: {balance: 0.6, claw: false, end: -0.42, from: 0.16, gap: 0.46, mass: 7, one: false, to: 1.5},
+	weapon: {balance: 0.6, claw: false, end: -0.42, from: 0.16, gap: 0.46, gate: false, mass: 7, one: false, to: 1.5},
 	weight: 120
 }
 export const CAGED: Build = {
@@ -137,7 +139,7 @@ export const CAGED: Build = {
 	toe: 0.005,
 	trunk: [FOE.trunk[0], FOE.trunk[1], {a: new Vec(0, -0.05, 0.04), b: new Vec(0, 0.06, 0.04), radius: 0.32}],
 	waist: 0.11,
-	weapon: {balance: 0.5, claw: false, end: -0.18, from: 0.12, gap: 0, mass: 4, one: true, to: 1.45},
+	weapon: {balance: 0.5, claw: false, end: -0.18, from: 0.12, gap: 0, gate: false, mass: 4, one: true, to: 1.45},
 	weight: 96
 }
 
@@ -170,7 +172,7 @@ export const HALF: Build = {
 		{...FOE.trunk[2], radius: 0.21}
 	],
 	waist: 0.125,
-	weapon: {balance: 0.05, claw: true, end: 0, from: -0.5, gap: 0, mass: 6, one: true, to: 0.46},
+	weapon: {balance: 0.05, claw: true, end: 0, from: -0.5, gap: 0, gate: false, mass: 6, one: true, to: 0.46},
 	weight: 150
 }
 
@@ -189,8 +191,42 @@ export const TORN: Build = {
 	shoulder: 0.34,
 	thigh: 0.52,
 	waist: 0.11,
-	weapon: {balance: 0.5, claw: false, end: -0.18, from: 0.12, gap: 0, mass: 4, one: true, to: 1.45},
+	weapon: {balance: 0.5, claw: false, end: -0.18, from: 0.12, gap: 0, gate: false, mass: 4, one: true, to: 1.45},
 	weight: 90
+}
+
+// The Doorman, more than four metres high, with the door he guarded.
+export const DOORMAN: Build = {
+	...FOE,
+	ankle: 0.2,
+	arm: 0.92,
+	ball: 0.3,
+	cage: Option.some({at: new Vec(0, 0.26, 0), half: new Vec(0.86, 0.5, 0.42)}),
+	chest: 0.38,
+	fore: 0.92,
+	hand: 0.28,
+	head: 0.2,
+	head0: new Vec(0, 0.28, 0.03),
+	head1: new Vec(0, 0.79, 0.01),
+	heel: 0.12,
+	hip: 0.36,
+	hipY: -0.065,
+	k: 2.17,
+	neck: 0.6,
+	radii: {belly: 0.44, fore: 0.19, head: 0.35, hips: 0.43, ribs: 0.5, shin: 0.24, thigh: 0.22, upper: 0.19},
+	shin: 1,
+	shoulder: 0.8,
+	shoulderY: 0.46,
+	stand: Option.some([
+		[0.29, 0.1],
+		[-0.3, -0.05]
+	]),
+	thigh: 1,
+	toe: 0.17,
+	trunk: [bar(0.06 * 2.17, 0, 0.4), bar(0.045 * 2.17, 0.07 * 2.17, 0.41), bar(0.075 * 2.17, 0.11 * 2.17, 0.47)],
+	waist: 0.25,
+	weapon: {balance: 0, claw: false, end: -1.4, from: -1.4, gap: 0, gate: true, mass: 40, one: false, to: 1.4},
+	weight: 510
 }
 
 export class Bone {

@@ -100,12 +100,18 @@ export class Hit {
 }
 
 export class Act {
+	// Who got out of it in time, a bit for each: that leaves its owner open.
+	private readonly answered = new Slots()
 	boom = false
+	// When it arrives, for the sign before it.
+	contact: number
 	readonly def: Motion
 	dir = 0
 	first = -1
 	from = ''
 	halt = false
+	// Thrown out from under a door: nothing slows him before he is clear of it.
+	hurled = false
 	held = 0
 	readonly hit = new Hit()
 	let = false
@@ -129,6 +135,7 @@ export class Act {
 	waited = 0
 
 	constructor(name: string, def: Motion = NOTHING) {
+		this.contact = def.touch
 		this.def = def
 		this.name = name
 		this.on = String.isNonEmpty(name)
@@ -197,6 +204,36 @@ export class Act {
 	meets(slot: number) {
 		this.met.add(slot)
 		this.struck = true
+	}
+
+	// Nobody it has gone past is caught by its trailing edge.
+	passes(slot: number) {
+		this.met.add(slot)
+	}
+
+	misses(slot: number) {
+		this.answered.add(slot)
+	}
+
+	catches(slot: number) {
+		this.answered.drop(slot)
+	}
+
+	missed(slot: number) {
+		return this.answered.has(slot)
+	}
+
+	// A door swung past somebody lays its owner open once it has gone through.
+	get bare() {
+		return this.answered.any && this.t > this.def.bite[1]
+	}
+
+	hurl() {
+		this.hurled = true
+	}
+
+	arrivesAt(time: number) {
+		this.contact = time
 	}
 
 	// It waits for the other, going no further than a moment.
@@ -286,11 +323,14 @@ export class Act {
 	}
 
 	keep(tape: Tape) {
+		this.answered.keep(tape)
 		this.boom = tape.flag({on: this.boom})
+		this.contact = tape.num(this.contact)
 		this.dir = tape.num(this.dir)
 		this.first = tape.num(this.first)
 		this.halt = tape.flag({on: this.halt})
 		this.held = tape.num(this.held)
+		this.hurled = tape.flag({on: this.hurled})
 		this.hit.keep(tape)
 		this.let = tape.flag({on: this.let})
 		this.level = tape.num(this.level)

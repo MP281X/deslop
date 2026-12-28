@@ -221,7 +221,13 @@ export class Fighter extends Body {
 
 	// It is open to every blow.
 	get open() {
-		return this.act.name === 'stagger' || this.act.name === 'broken' || this.act.name === 'limp' || this.act.liesFlat
+		return (
+			this.act.name === 'stagger' ||
+			this.act.name === 'broken' ||
+			this.act.name === 'limp' ||
+			this.act.liesFlat ||
+			this.act.bare
+		)
 	}
 
 	turnThin(side: number) {
@@ -249,6 +255,16 @@ export class Fighter extends Body {
 	// How fast the foe comes along the way it faces.
 	private get closing() {
 		return this.foe.velocity.x * exactSin(this.face) + this.foe.velocity.z * exactCos(this.face)
+	}
+
+	// Thrown off its feet along the ground. The door hangs for the hit; the struck body leaves it first.
+	flies(x: number, z: number) {
+		this.slow = 0.04
+		this.act.hurl()
+		this.velocity.x = x
+		this.velocity.z = z
+		this.gain.x = 0
+		this.gain.z = 0
 	}
 
 	bump(at: Vec, along: Vec, power: number) {
@@ -442,7 +458,7 @@ export class Fighter extends Body {
 	// The sign before a blow, as long before it as a thumb needs.
 	warn() {
 		if (String.isEmpty(this.act.def.warn) || this.act.sign || this.dead) return
-		const left = this.act.until(this.act.def.touch)
+		const left = this.act.until(this.act.contact)
 		if (left > 0.42) return
 		this.act.sign = true
 		const event = this.chronicle.say(this.act.def.warn, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
@@ -563,7 +579,7 @@ export class Fighter extends Body {
 	}
 
 	view(moveOf: (name: string) => number) {
-		const name = this.act.kneels ? `stagger${this.act.def.kneel}` : this.act.name
+		const name = this.act.kneels ? this.act.def.name : this.act.name
 		return {
 			dead: this.dead,
 			full: this.full,
@@ -612,7 +628,9 @@ export class Fighter extends Body {
 		if (name === 'die') {
 			return blow.dir.x * exactSin(this.yaw) + blow.dir.z * exactCos(this.yaw) < 0.2 ? 'dieback' : 'die'
 		}
-		return name === 'stagger' ? `stagger${this.kneels()}` : name
+		if (name !== 'stagger') return name
+		// Who carries a door comes up sooner.
+		return `${this.rig.build.weapon.gate ? 'short' : 'stagger'}${this.kneels()}`
 	}
 
 	// What the blow makes of its strength on this one.
