@@ -67,12 +67,15 @@ export type FeelingSnapshot = {
 
 export type FriendsSession = {
 	readonly feel: (feeling: FeelingSnapshot) => void
-	readonly frame: (listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}) => void
+	readonly frame: (
+		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
+		seconds: number,
+		noise: Uint8Array
+	) => readonly WireEvent[]
 	readonly people: () => number
 	readonly player: () => Option.Option<Player>
 	readonly reportStart: (record: StartRecordSnapshot) => void
 	readonly standing: () => readonly Standing[]
-	readonly takeEvents: () => readonly WireEvent[]
 	readonly tick: (
 		nowMs: number,
 		readInput: (tick: number) => ActorInput
@@ -271,10 +274,10 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
 			})
-			Option.map(options.friends.current, session => {
-				session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]})
+			const events = Option.match(options.friends.current, {
+				onNone: () => [],
+				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus.seconds, engine.noise)
 			})
-
 			const alone = Array.map(
 				Option.toArray(player),
 				one => ({at: focus, body: one.me, left: 1, nth: 0}) satisfies Standing
@@ -310,7 +313,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						calm: calm.matches,
 						cam,
 						clock: focus.seconds,
-						events: Option.match(options.friends.current, {onNone: () => [], onSome: session => session.takeEvents()}),
+						events,
 						pose: nth => actors.pose(nth),
 						seconds,
 						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),

@@ -10,10 +10,10 @@ import {Scratch} from './scratch.ts'
 
 import type {Standing} from '#hands/marks.ts'
 import type {Engine} from '#render/engine.ts'
-import {hourOf} from '#render/hour.ts'
+import {wet} from '#render/wet.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
-import {atNum, clamp, lerp, smooth} from '#rules/math.ts'
+import {atNum, clamp, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -23,20 +23,6 @@ const WIDTH = [0.13, 0.21, 0.38]
 const BASE = {bend: 0, strength: 0.92, wait: 0}
 const DOWN = new Vec(0, -1, 0)
 const ALONG = new Vec(1, 0, 0)
-function tile(value: number) {
-	return ((value % 256) + 256) % 256
-}
-
-function grain(noise: Uint8Array, x: number, z: number, channel: number) {
-	const a = Math.floor(x - 0.5)
-	const b = Math.floor(z - 0.5)
-	function row(j: number) {
-		const index = tile(j) * 1024 + channel
-		return lerp(atNum(noise, index + tile(a) * 4), atNum(noise, index + tile(Number.increment(a)) * 4), x - 0.5 - a)
-	}
-	return lerp(row(b), row(Number.increment(b)), z - 0.5 - b) / 255
-}
-
 export class Stains {
 	readonly ground: Ground
 	private readonly noise: Uint8Array
@@ -75,23 +61,13 @@ export class Stains {
 		}
 	}
 
-	private wet(x: number, z: number, clock: number) {
-		return (
-			hourOf(clock).rain > 0.4 ||
-			grain(this.noise, x * 1.5 + 31, z * 1.5 + 31, 0) * 0.92 +
-				grain(this.noise, x * 5 + 7, z * 5 + 7, 1) * 0.08 +
-				(1 - smooth(Math.hypot(x - 1.7, z - 1.1), 0.2, 2.4)) * 0.2 >
-				0.56
-		)
-	}
-
 	private round(kind: number, radius: number, life: number, strength = 0.92, bend = 0) {
 		this.under(this.from, ALONG, {bend, kind, life, long: radius, strength, wait: 0, wide: radius})
 	}
 	private land(event: WireEvent, frame: Picture, move: string, foot: number) {
 		this.from.y += 0.4
 		if (event.n === 'jump') this.round(STAIN.ring, 0.38, 0.17, 0.8)
-		if (event.n === 'step' && event.power > 0.5 && this.wet(event.x, event.z, frame.clock)) {
+		if (event.n === 'step' && event.power > 0.5 && wet(this.noise, event.x, event.z, frame.clock)) {
 			this.round(STAIN.ring, 0.24 * clamp(event.power, 0.6, 1.25), 0.21, 0.7)
 		}
 		if (event.n === 'land' && move !== 'fallcut') {

@@ -5,6 +5,7 @@ import {Array, Function, Number} from 'effect'
 import {DYE, MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 
+import {WAVE_SPEED} from '#rules/crescent.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
 import {atNum, clamp, forRange, isFiniteNumber, larger, lerp, smaller, smooth} from '#rules/math.ts'
@@ -63,9 +64,9 @@ export class Wave {
 
 	draw(clock: number, options: {readonly edges: boolean}) {
 		this.t = clock - this.event.t / 1000
-		this.done = larger(0, this.t - this.stop / 30)
+		this.done = larger(0, this.t - this.stop / WAVE_SPEED)
 		if (this.t < 0 || this.done > DRY + 0.5) return
-		this.run = smaller(this.stop, this.t * 30)
+		this.run = smaller(this.stop, this.t * WAVE_SPEED)
 		const gone = clamp(this.done / DRY)
 		this.old = clamp((this.run / 9 - 0.1) / 0.9)
 		this.thin = (1 - 0.6 * this.old) * (1 - 0.6 * gone)

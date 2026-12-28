@@ -14,9 +14,9 @@ import {Feeling, StartRecord} from '#lobby/contract.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
-import {NAMES} from '#rules/many.ts'
-import {FRIENDS, HZ} from '#rules/wire.ts'
+import {HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
+import {Hearing} from '#sound/hear.ts'
 
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	entryPath: string,
@@ -28,6 +28,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	const sound = new FightSound(effect => {
 		runSound(effect)
 	})
+	const hearing = new Hearing(sound)
 	const events = MutableRef.make(Array.empty<WireEvent>())
 	const strikes = MutableRef.make(0)
 	link.onEvent = Option.some(ev => {
@@ -37,18 +38,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		if (ev.source === localSlot && (ev.n === 'hit' || ev.n === 'crit' || ev.n === 'block')) {
 			MutableRef.increment(strikes)
 		}
-		const isFoeSource = ev.source >= FRIENDS
-		const otherFriendHurt = ev.n === 'hurt' && ev.source !== localSlot
-		sound.event({
-			at: [ev.x, 1, ev.z],
-			m: NAMES[ev.move],
-			n: ev.n,
-			p: ev.harm > 0 ? 1.2 : ev.power,
-			target: ev.target >= 0 && ev.target === localSlot ? 'hero' : undefined,
-			who: isFoeSource || otherFriendHurt ? 1 : 0
-		})
 	})
-
 	for (const name of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
 		document.addEventListener(name, () => {
 			sound.start()
@@ -65,8 +55,13 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		feel(feeling) {
 			link.feel(Feeling.make(feeling))
 		},
-		frame(listener) {
+		frame(listener, seconds, noise) {
 			sound.frame(listener)
+			const told = MutableRef.getAndSet(events, Array.empty<WireEvent>())
+			Option.map(link.phone, phone => {
+				for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, seconds, noise, phone.slot)
+			})
+			return told
 		},
 		people() {
 			return Option.match(link.phone, {
@@ -93,9 +88,6 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 						)
 					)
 			})
-		},
-		takeEvents() {
-			return MutableRef.getAndSet(events, Array.empty<WireEvent>())
 		},
 		tick(nowMs, readInput) {
 			link.tick(nowMs, readInput)

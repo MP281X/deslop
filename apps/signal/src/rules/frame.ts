@@ -13,6 +13,9 @@ import {HZ, fromShortAngle, shortAngle} from './wire.ts'
 // One, as it travels in a byte.
 const ONE = 127
 const SOFT_RE = /crate|bench|tree|trunk|branch|bread/u
+const IRON_RE = /iron|metal|rail|lamp|gate|bike|post|tongs|steel/iu
+const WOOD_RE = /crate|bench|tree|trunk|branch|wood|board|counter|stall/iu
+const THINGS = ['stone', 'wood', 'iron']
 const KINDS = [
 	'hit',
 	'parry',
@@ -76,7 +79,13 @@ const STRIKES = [
 	'hurt',
 	'broken',
 	'step',
-	'scrape'
+	'scrape',
+	'down',
+	'hook',
+	'bite',
+	'letgo',
+	'charge',
+	'cutend'
 ] as const
 
 export const FRAME = 2
@@ -96,6 +105,7 @@ export type WireEvent = {
 	readonly source: number
 	readonly t: number
 	readonly target: number
+	readonly thing: string
 	readonly tick: number
 	// Of an announced blow, instead of a place, the step it starts in and how fast it goes.
 	readonly x: number
@@ -180,6 +190,10 @@ function writeMark(writer: Writer, view: ActorView, friend: Option.Option<Friend
 	writer.f32(view.y)
 }
 
+function material(name: string) {
+	if (IRON_RE.test(name)) return 2
+	return WOOD_RE.test(name) ? 1 : 0
+}
 function wall(n: string) {
 	return n === 'wall' || n === 'scrape'
 }
@@ -206,7 +220,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	writer.i8(event.along.z * ONE)
 	writer.f32(event.at.y)
 	if (!timed(event.n)) writer.f32(event.power)
-	if (wall(event.n)) writer.u8(SOFT_RE.test(event.thing) ? 1 : 0)
+	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
 }
 
 export function writeFrame(game: Game, told: readonly SimEvent[], sight: Sight) {
@@ -229,6 +243,16 @@ export function writeFrame(game: Game, told: readonly SimEvent[], sight: Sight) 
 }
 
 // Read in the order it was written.
+function readContact(reader: Reader, n: string, timedPower: number) {
+	const strike = strikes(n)
+	const dx = strike ? reader.i8() / ONE : 0
+	const dy = strike ? reader.i8() / ONE : 0
+	const dz = strike ? reader.i8() / ONE : 0
+	const y = strike ? reader.f32() : 0
+	const power = strike && !timed(n) ? reader.f32() : timedPower
+	const thing = wall(n) ? reader.u8() : 0
+	return {dx, dy, dz, power, soft: thing >= 3, thing: THINGS[thing % 3] ?? '', y}
+}
 function readEvent(reader: Reader) {
 	const n = KINDS[reader.u8()] ?? ''
 	const source = reader.i8()
@@ -245,29 +269,19 @@ function readEvent(reader: Reader) {
 	const yaw = extra ? reader.f32() : 0
 	const seed = extra ? reader.u16() : 0
 	const end = extra ? reader.f32() : 0
-	const strike = strikes(n)
-	const dx = strike ? reader.i8() / ONE : 0
-	const dy = strike ? reader.i8() / ONE : 0
-	const dz = strike ? reader.i8() / ONE : 0
-	const y = strike ? reader.f32() : 0
 	return {
-		dx,
-		dy,
-		dz,
+		...readContact(reader, n, timedPower),
 		end,
 		harm,
 		move,
 		ms,
 		n,
-		power: strike && !extra ? reader.f32() : timedPower,
 		seed,
-		soft: wall(n) && reader.u8() === 1,
 		source,
 		t,
 		target,
 		tick,
 		x,
-		y,
 		yaw,
 		z
 	} satisfies WireEvent

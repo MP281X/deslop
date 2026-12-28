@@ -1,8 +1,10 @@
-// Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/2/sound.js).
+// Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
 import {Array, Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
+import {Flights} from './flight.ts'
 import {SR, SoundKind, VARIATIONS, renderSound} from './synth.ts'
 
+import type {WireEvent} from '#rules/frame.ts'
 import {clamp, nextDice} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -33,6 +35,7 @@ const SIMPLE_EVENT_SOUNDS: Readonly<Record<string, SoundKind>> = {
 	land: 'land',
 	red: 'red_warn',
 	scrape: 'scrape',
+	stagger: 'broken',
 	white: 'white_warn'
 }
 
@@ -59,6 +62,7 @@ export type SoundEventOptions = {
 	readonly m?: string | undefined
 	readonly material?: SoundMaterial | undefined
 	readonly n: string
+	readonly other?: boolean | undefined
 	readonly p?: number | undefined
 	readonly pan?: number | undefined
 	readonly surface?: SoundSurface | undefined
@@ -109,6 +113,7 @@ export class FightSound {
 	private readonly buffers = MutableHashMap.empty<SoundKind, readonly Option.Option<AudioBuffer>[]>()
 	private comp: Option.Option<DynamicsCompressorNode> = Option.none()
 	private ctx: Option.Option<AudioContext> = Option.none()
+	private readonly flights = new Flights()
 	private dice = 0x51_6a_11_01
 	private inkFilter: Option.Option<BiquadFilterNode> = Option.none()
 	private inkOpen = false
@@ -166,6 +171,7 @@ export class FightSound {
 
 	private drop() {
 		Option.map(this.ctx, audio => {
+			this.flights.clear()
 			this.ctx = Option.none()
 			this.inkFilter = Option.none()
 			this.comp = Option.none()
@@ -392,6 +398,15 @@ export class FightSound {
 		})
 	}
 
+	flight(event: WireEvent, seconds: number) {
+		Option.zipWith(this.ctx, this.comp, (audio, to) => {
+			if (audio.state === 'running') {
+				this.flights.hear(event, seconds, this.listener, audio, to, () =>
+					this.getBuffer('wave_run', this.pickVariant('wave_run'))
+				)
+			}
+		})
+	}
 	event(ev: SoundEventOptions) {
 		if (String.isEmpty(ev.n) || !this.started) return Option.none<ActiveVoice>()
 		return Option.flatMap(this.ctx, audio => {
@@ -400,15 +415,19 @@ export class FightSound {
 			const other: SwingSlot = who === 1 ? 0 : 1
 			const p = ev.p ?? 1
 			const m = ev.m ?? ''
+			const rateMul = ev.other === true ? 0.8 : 1
+			if (ev.n === 'wavehit') return this.play('wave_hit', {at: ev.at, p: 0.6 + p})
+			if (ev.n === 'wavebreak') return this.play('wave_break', {at: ev.at, p: 1})
+			if (ev.n === 'beckon') return this.play('land_iron', {at: ev.at, gainMul: 0.6, p: 0.8})
 			const mapped = SIMPLE_EVENT_SOUNDS[ev.n]
-			if (Predicate.isNotUndefined(mapped)) return this.play(mapped, {at: ev.at, p, pan: ev.pan})
+			if (Predicate.isNotUndefined(mapped)) return this.play(mapped, {at: ev.at, p, pan: ev.pan, rateMul})
 
 			return Match.value(ev.n).pipe(
 				Match.when('cut', () => {
 					this.stopCharge()
 					const heavy = p > 1.35 || Option.isSome(String.match(m, HEAVY_RE))
 					this.duckSwing(who)
-					const voice = this.play(heavy ? 'swing_heavy' : 'swing_light', {at: ev.at, p, pan: ev.pan})
+					const voice = this.play(heavy ? 'swing_heavy' : 'swing_light', {at: ev.at, p, pan: ev.pan, rateMul})
 					this.activeSwings[who] = voice
 					return voice
 				}),
@@ -530,6 +549,7 @@ export class FightSound {
 			this.listener.rz = Math.sin(yaw)
 			this.listener.ready = true
 		}
+		Option.map(this.ctx, audio => this.flights.follow(this.listener, audio.currentTime))
 		if (this.inkOpen) {
 			Option.map(this.ctx, audio => {
 				if (audio.currentTime >= this.inkUntil) this.closeInkWorld()

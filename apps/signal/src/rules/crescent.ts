@@ -19,8 +19,8 @@ import {HZ} from './wire.ts'
 
 const START = 1.2
 const REACH = 9
-const SPEED = 30
 const STEP = 0.35
+export const WAVE_SPEED = 30
 const GAP = new Way()
 const CUT = new Cut()
 
@@ -85,8 +85,8 @@ export class Crescent {
 			return
 		}
 		if (this.age < 0) return
-		const from = this.age * SPEED
-		const to = smaller(this.end, from + (1 / HZ) * SPEED)
+		const from = this.age * WAVE_SPEED
+		const to = smaller(this.end, from + (1 / HZ) * WAVE_SPEED)
 		this.age += 1 / HZ
 		const width = lerp(1.7, 1.3, to / REACH) * ease((this.age + 0.05) / 0.1)
 		Array.forEach(foes, foe => {
