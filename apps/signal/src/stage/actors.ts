@@ -11,7 +11,7 @@ import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
-import {clamp, f64, smooth} from '#rules/math.ts'
+import {clamp, f64} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 // Metres from the eye beyond which nobody is drawn.
@@ -21,11 +21,8 @@ type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; time
 
 // Let the local silhouette show through a body crossing the lens. Project
 // the pelvis onto the finite eye-to-chest segment, not the infinite sight line.
-function across(eye: Spot, hero: Spot, actor: Standing, gate: number) {
-	// In a narrow space let the camera pass through the player, not the wall.
-	if (actor.nth === 0) {
-		return (1 - gate) * smooth(Math.hypot(actor.at.x - eye.x, actor.at.y + 1.25 - eye.y, actor.at.z - eye.z), 2.1, 1.05)
-	}
+function across(eye: Spot, hero: Spot, actor: Standing) {
+	if (actor.nth === 0) return 0
 	const dx = hero.x - eye.x
 	const dy = hero.y + 1.15 - eye.y
 	const dz = hero.z - eye.z
@@ -63,7 +60,7 @@ export class Actors {
 		)
 	}
 
-	// `seconds` since the last picture. Cloth goes as fast as its body, and never quite stops.
+	// `seconds` since the last picture.
 	show(
 		standing: readonly Standing[],
 		eye: Spot,
@@ -82,16 +79,15 @@ export class Actors {
 		}
 		for (const one of seen) {
 			const dressed = this.dress(one)
-			const gone = clamp(Number.max(one.body.time - dressed.time, 0.3 * seconds), 0, 0.05)
+			dressed.drapes.advance(one.body.time - dressed.time, seconds)
 			dressed.time = one.body.time
 			dressed.fade = 0
-			dressed.drapes.step(gone)
 			const pose = dressed.drapes.show(shiftOf(one))
 			pose.colour = one.colour
 			pose.ink = one.ink
 			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
 			if (Predicate.isNotUndefined(hero)) {
-				const veil = across(eye, hero.at, one, arrival.gate)
+				const veil = across(eye, hero.at, one)
 				if (veil > 0) {
 					Option.map(this.cast.read(one.nth), slot => {
 						slot.fade(veil)
@@ -120,14 +116,13 @@ export class Actors {
 	}
 
 	private dress(one: Standing) {
-		return pipe(
-			MutableHashMap.get(this.dressed, one.nth),
-			Option.filter(dressed => dressed.body === one.body),
-			Option.getOrElse(() => {
-				const dressed: Dressed = {body: one.body, drapes: new Drapes(one.body, one.nth), fade: 0, time: one.body.time}
-				MutableHashMap.set(this.dressed, one.nth, dressed)
-				return dressed
-			})
-		)
+		const before = Option.getOrUndefined(MutableHashMap.get(this.dressed, one.nth))
+		if (Predicate.isNotUndefined(before) && before.body === one.body) return before
+		// He himself keeps his clothes when the server's copy of him takes over.
+		const drapes =
+			Predicate.isNotUndefined(before) && one.nth === 0 ? before.drapes.wornBy(one.body) : new Drapes(one.body, one.nth)
+		const dressed: Dressed = {body: one.body, drapes, fade: 0, time: one.body.time}
+		MutableHashMap.set(this.dressed, one.nth, dressed)
+		return dressed
 	}
 }

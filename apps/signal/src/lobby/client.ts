@@ -49,6 +49,13 @@ export class LobbyClient extends Context.Service<LobbyClient>()('@deslop/signal/
 	static readonly layerWithoutProtocol = Layer.effect(this, this.make)
 }
 
+// The first answers come while the phone is busiest: ask a few times before settling down.
+const PINGS = pipe(
+	Schedule.spaced('150 millis'),
+	Schedule.upTo({times: 6}),
+	Schedule.concat(Schedule.spaced('1500 millis'))
+)
+
 const takeSeat = Option.liftThrowable(() => {
 	const kept = sessionStorage.getItem(RETURN_SEAT)
 	sessionStorage.removeItem(RETURN_SEAT)
@@ -160,7 +167,9 @@ export class LobbyLink {
 	tick(now: number, readInput: (tick: number) => ActorInput) {
 		if (!this.ready) return
 		Option.map(this.phone, phone => {
-			const estimate = this.serverStep + Math.floor(((now - this.atMs) * HZ) / 1000)
+			// The block being played is always the one after the server's. Aimed at the server's own step, every packet
+			// would push the fight on by a block and leave it standing until the next.
+			const estimate = this.serverStep + BLOCK + Math.floor(((now - this.atMs) * HZ) / 1000)
 			if (phone.faults > this.faults) {
 				this.wrong += phone.faults - this.faults
 				this.faults = phone.faults
@@ -219,13 +228,14 @@ export class LobbyLink {
 						this.phone = Option.some(next)
 						this.begun = true
 						this.faults = 0
-						// A new server may be a checkpoint behind the previous clock.
-						this.atMs = this.nowMs()
-						this.received = this.atMs
-						this.serverStep = checkpoint.clock
+						this.received = this.nowMs()
+						// A ping of this connection may have been answered while this was unpacked, and knows the clock better.
+						if (this.pingMs === Infinity) {
+							this.atMs = this.received
+							this.serverStep = checkpoint.clock
+						}
 						this.clock = checkpoint.clock
 						this.heard = checkpoint.clock
-						this.pingMs = Infinity
 						this.full = false
 						this.ready = true
 					}),
@@ -276,7 +286,7 @@ export class LobbyLink {
 			Layer.build,
 			Effect.flatMap(services => {
 				const client = Context.get(services, LobbyClient)
-				const pinger = Effect.gen({self: this}, function* () {
+				const clock = Effect.gen({self: this}, function* () {
 					const sent = this.nowMs()
 					const serverClock = yield* client('lobby.ping', undefined)
 					const now = this.nowMs()
@@ -286,9 +296,11 @@ export class LobbyLink {
 						this.atMs = now - rtt * 0.5
 						this.serverStep = serverClock
 					}
-				}).pipe(
-					Effect.ignore({log: 'Debug', message: 'Lobby ping missed'}),
-					Effect.repeat(Schedule.spaced('1500 millis'))
+				}).pipe(Effect.ignore({log: 'Debug', message: 'Lobby ping missed'}), Effect.repeat(PINGS))
+				// The first ping also waits for the line to open, and only on its way there: its clock would run ahead.
+				const pinger = client('lobby.ping', undefined).pipe(
+					Effect.ignore({log: 'Debug', message: 'First lobby ping missed'}),
+					Effect.andThen(clock)
 				)
 
 				const doubter = Stream.runForEach(Stream.fromQueue(this.doubts), () =>
