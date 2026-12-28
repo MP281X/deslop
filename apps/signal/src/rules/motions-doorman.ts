@@ -447,9 +447,9 @@ export const DOORMAN_MOTIONS = {
 	drop: strike('drop', BLOWS.drop),
 	jab: strike('jab', BLOWS.jab),
 	late: strike('late', BLOWS.late),
+	mow: strike('mow', BLOWS.mow),
 	shove: strike('shove', BLOWS.shove),
 	slam: strike('slam', BLOWS.slam),
 	slide: strike('slide', BLOWS.slide),
-	mow: strike('mow', BLOWS.mow),
 	wheel: strike('wheel', BLOWS.wheel)
 }
