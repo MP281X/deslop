@@ -254,7 +254,7 @@ export class FoeMind extends Mind {
 		const nth = this.rank(range)
 		const near = range < NEAR + 0.5
 		this.grow(range)
-		const mine = this.crowd === 0 || this.turn()
+		const mine = this.fights && (this.crowd === 0 || this.turn())
 		const may = mine && !this.isDown
 		if (this.leaps(range, to) || (may && this.answers(range, to))) return
 		if (mine && range < NEAR + 0.8 + (nth > 0 ? 1.4 : 0) && this.heat > 0.55 + this.dice.roll() * 6) {

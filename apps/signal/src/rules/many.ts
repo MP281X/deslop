@@ -1,5 +1,5 @@
 // The whole fight: every friend, every enemy, and one step of all of them.
-import {Array, Filter, Function, Number, Option, Record, Struct, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import type {ActorView} from './actor.ts'
 import {Blow} from './blow.ts'
@@ -8,12 +8,13 @@ import type {Kind} from './body.ts'
 import {CagedMind} from './caged-mind.ts'
 import {Crescent} from './crescent.ts'
 import {Chronicle} from './events.ts'
+import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {FoeMind} from './foe-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
 import {Dice} from './mind.ts'
-import type {Mind} from './mind.ts'
+import type {Manner, Mind} from './mind.ts'
 import {Pair, footing} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Swing} from './swing.ts'
@@ -28,6 +29,8 @@ const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
+// Metres beyond its ground to which an enemy follows.
+export const LEASH = 12
 export const NAMES = Array.dedupe([
 	'',
 	...Record.keys(HERO_KIND.motions),
@@ -36,6 +39,16 @@ export const NAMES = Array.dedupe([
 	'body',
 	'wave'
 ])
+
+// The colour each blow of an enemy is announced in, by its number. Whatever else he does has none.
+export const SIGNS = Array.map(NAMES, name =>
+	pipe(
+		ENEMY_KINDS,
+		Array.findFirst(kind => String.isNonEmpty(kind.motions[name]?.warn ?? '')),
+		Option.flatMapNullishOr(kind => kind.motions[name]),
+		Option.match({onNone: Function.constant(''), onSome: Struct.get('warn')})
+	)
+)
 
 // Moves go by their number between server and phone.
 export function moveOf(name: string) {
@@ -107,6 +120,8 @@ export class Many {
 
 	readonly chronicle = new Chronicle()
 	minds: readonly Mind[] = []
+	// Only Dev mode holds them back.
+	manner: typeof Manner.Type = 'fight'
 	private readonly blank: Float64Array
 	private readonly blow: Blow
 	private readonly dice: readonly Dice[]
@@ -160,6 +175,20 @@ export class Many {
 
 	fighting(slot: number) {
 		return this.on[slot] === 1 && Option.exists(this.fighter(slot), fighter => !fighter.dead)
+	}
+
+	// Beyond its reach an enemy lets go of him, so that it never follows to where friends arrive.
+	hunting(foe: number, friend: number) {
+		return this.fighting(friend) && Option.exists(this.fighter(friend), one => this.isWithin(foe, one))
+	}
+
+	// The second one in the first place shares its ground. A land without grounds is one ground.
+	private isWithin(foe: number, friend: Fighter) {
+		const ground = this.land.encounters[foe - FRIENDS] ?? this.land.encounters[0]
+		return (
+			Predicate.isUndefined(ground) ||
+			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) < ground.radius + LEASH
+		)
 	}
 
 	// Whom somebody has in mind, -1 for nobody.
@@ -301,7 +330,7 @@ export class Many {
 
 	private nearest(me: Fighter) {
 		return Array.reduce(
-			me.kind.foe ? this.friends : this.foes,
+			me.kind.foe ? Array.filter(this.friends, friend => this.isWithin(me.slot, friend)) : this.foes,
 			{far: SIGHT, other: Option.none<Fighter>()},
 			(best, other) => {
 				if (other.dead) return best

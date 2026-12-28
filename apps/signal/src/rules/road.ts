@@ -199,6 +199,17 @@ export class Line {
 		const i = this.closest(x, z).i
 		return f64(this.path, i + 2) <= 104.5 ? y - f64(this.path, i + 6) < 1.3 : y <= ground + 2
 	}
+	// Where the road is after so many metres, looking along it.
+	at(metres: number) {
+		const first = f64(this.path, 2)
+		const i = clamp(Number.round((metres - first) * 2, 0) * MARK, 0, this.path.length - MARK)
+		return {
+			x: f64(this.path, i),
+			y: f64(this.path, i + 6),
+			yaw: f64(this.path, i + 3),
+			z: f64(this.path, Number.increment(i))
+		}
+	}
 	metres(x: number, z: number) {
 		return f64(this.path, this.closest(x, z).i + 2)
 	}

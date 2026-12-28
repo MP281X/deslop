@@ -271,7 +271,8 @@ export class City implements Land {
 			})
 		})
 		this.encounters = [
-			{at: this.start.foe, kind: 0, radius: 7, sand: false},
+			// Down on the quay, out of sight of the start.
+			{at: {x: 48.8, y: 2.3, yaw: 2.13, z: 74.1}, kind: 0, radius: 7, sand: false},
 			{at: at(8), kind: 1, radius: 9.5, sand: false},
 			{at: at(12), kind: 0, radius: 14, sand: true}
 		]

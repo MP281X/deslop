@@ -13,10 +13,10 @@ import {Vec} from '#rules/vector.ts'
 const HOLD = 32
 const EAT = [0.3, 0.62, 0.86]
 const LINES: readonly LineSpec[] = [
-	{bone: 4, dark: DYE.wine, high: 1.7, light: DYE.red, long: 1.9, offset: 0.02, width: 0.05},
-	{bone: 2, dark: DYE.red, high: 1.38, light: DYE.paper, long: 1.5, offset: 0, width: 0.062},
+	{bone: 4, dark: DYE.ownDark, high: 1.7, light: DYE.own, long: 1.9, offset: 0.02, width: 0.05},
+	{bone: 2, dark: DYE.own, high: 1.38, light: DYE.paper, long: 1.5, offset: 0, width: 0.062},
 	{bone: 15, dark: DYE.shade, high: 0.12, light: DYE.paper, long: 1.7, offset: 0.02, width: 0.032},
-	{bone: 16, dark: DYE.wine, high: 0.12, light: DYE.red, long: 1.25, offset: 0.05, width: 0.032}
+	{bone: 16, dark: DYE.ownDark, high: 0.12, light: DYE.own, long: 1.25, offset: 0.05, width: 0.032}
 ]
 
 // The point at a given height on the unposed piece, in this picture's axes.

@@ -22,6 +22,7 @@ const MOST = 1.8
 // An enemy's life and its hidden balance, against one friend. What blows took of the balance counts up in `posture`;
 // once all of it is gone it falls on a knee. Below nothing it counts the seconds in which nothing takes from it.
 const LIFE = 68
+// Of balance the first enemy, alone against one.
 const BALANCE = 80
 // Seconds without a blow until it fills up again.
 const CALM = 4
@@ -82,17 +83,19 @@ export type Ring = {
 	readonly chronicle: Chronicle
 	// The enemy in a place, if there is one.
 	readonly enemy: (slot: number) => Option.Option<Fighter>
-	readonly land: Land
-	readonly slot: number
 	// Which of the kinds an enemy is.
 	readonly kind: Kind
+	readonly land: Land
+	readonly slot: number
 }
 
 export class Fighter extends Body {
 	readonly slot: number
 	foe: Fighter = this
 	full = 100
-	hp = 100
+	private life = 100
+	// Of his life, what no blow takes. Only Dev mode sets it.
+	least = -Infinity
 	// Steps in which nothing touches it.
 	immune = 0
 	// How much of it has gone into the ink, and for how long it has lain there.
@@ -155,6 +158,13 @@ export class Fighter extends Body {
 		this.locked = this.kind.foe
 		if (this.kind.foe) this.share(1)
 		this.hp = this.full
+	}
+
+	get hp() {
+		return this.life
+	}
+	set hp(value: number) {
+		this.life = larger(this.least, value)
 	}
 
 	get range() {

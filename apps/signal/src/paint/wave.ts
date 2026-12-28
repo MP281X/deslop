@@ -16,10 +16,10 @@ const BRUSHES = [
 	[-1, 0.35, 0.06, DYE.paper, DYE.paper, 0, 0.16, 0.3],
 	[-0.45, 1, 0.055, DYE.paper, DYE.paper, 0.1, 0.24, 0.14],
 	[-0.9, 0.85, 0.058, DYE.ink, DYE.ink, 0.16, 0.1, 0.36],
-	[-0.2, 0.96, 0.036, DYE.red, DYE.wine, 0.3, 0.12, 0.05],
-	[-0.98, 0.1, 0.032, DYE.red, DYE.wine, 0.42, 0.05, 0.2]
+	[-0.2, 0.96, 0.036, DYE.own, DYE.ownDark, 0.3, 0.12, 0.05],
+	[-0.98, 0.1, 0.032, DYE.own, DYE.ownDark, 0.42, 0.05, 0.2]
 ] as const
-const THREADS = [DYE.ink, DYE.paper, DYE.ink, DYE.red]
+const THREADS = [DYE.ink, DYE.paper, DYE.ink, DYE.own]
 
 function bow(a: number, m: number, b: number) {
 	return (u: number) => lerp(lerp(a, m, u), lerp(m, b, u), u)
@@ -29,6 +29,7 @@ type Curve = (u: number) => number
 
 export class Wave {
 	readonly event: WireEvent
+	private readonly colour: number
 	private readonly pen: Pen
 	private readonly land: Land
 	private readonly spot = new Vec()
@@ -41,7 +42,8 @@ export class Wave {
 	private thin = 0
 	private t = 0
 	private stop: number
-	constructor(event: WireEvent, pen: Pen, land: Land) {
+	constructor(event: WireEvent, colour: number, pen: Pen, land: Land) {
+		this.colour = colour
 		this.event = event
 		this.pen = pen
 		this.land = land
@@ -66,6 +68,7 @@ export class Wave {
 		this.t = clock - this.event.t / 1000
 		this.done = larger(0, this.t - this.stop / WAVE_SPEED)
 		if (this.t < 0 || this.done > DRY + 0.5) return
+		this.pen.dip(this.colour)
 		this.run = smaller(this.stop, this.t * WAVE_SPEED)
 		const gone = clamp(this.done / DRY)
 		this.old = clamp((this.run / 9 - 0.1) / 0.9)

@@ -197,8 +197,18 @@ export class Act {
 		this.struck = true
 	}
 
-	lingers(dt: number) {
+	// It waits for the other, going no further than a moment.
+	lingers(dt: number, till = Infinity) {
 		this.waited += dt
+		this.t = smaller(this.t, till)
+	}
+
+	goesAt(rate: number) {
+		this.rate = rate
+	}
+
+	reaches(far: number) {
+		this.reach = far
 	}
 
 	quakes() {

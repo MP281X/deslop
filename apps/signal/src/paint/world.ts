@@ -7,9 +7,8 @@ import type {Pen} from './pen.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {RenderStateOptions} from '#render/engine.ts'
-import {ENEMY_KINDS} from '#rules/body.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/many.ts'
+import {SIGNS} from '#rules/many.ts'
 import {ease, larger} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
@@ -38,14 +37,7 @@ export class World {
 		}
 		if (event.n !== 'crit' || wall < this.end) return
 		const mine = event.source === slot
-		if (
-			!mine &&
-			!(
-				event.target === slot &&
-				event.source >= FRIENDS &&
-				ENEMY_KINDS[0].motions[NAMES[event.move] ?? '']?.warn === 'red'
-			)
-		) {
+		if (!mine && !(event.target === slot && event.source >= FRIENDS && SIGNS[event.move] === 'red')) {
 			return
 		}
 		this.start = wall

@@ -64,6 +64,8 @@ import sightUrl from '#stretch/sight.bin?url'
 import type {StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
 
+// Milliseconds a server may take to seat him before the page says that it waits.
+const SEATS = 4000
 const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
@@ -119,6 +121,11 @@ export type PlayOptions = {
 	readonly watch: Watch
 }
 
+// Himself, once the server has a seat for him.
+function seated(friends: Option.Option<FriendsSession>) {
+	return Option.flatMap(friends, session => Array.findFirst(session.standing(), one => one.nth === 0))
+}
+
 function seaPlane(metres: number) {
 	return (metres > 87 && metres < 140) || (metres > 224 && metres < 420) ? {plane: [0, 1, 0, 0] as const} : {}
 }
@@ -168,7 +175,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Effect.all([Effect.promise(() => import('./running.ts')), loadParcel(cityUrl)], {concurrency: 'unbounded'}),
 			Effect.map(pair => {
 				const located = pair[0].locate({bytes: pair[1]})
-				if (resumes) options.onLand(located.another)
+				options.onLand(located.another)
 				return {located, motion: pair[0]}
 			}),
 			Effect.forkScoped
@@ -263,15 +270,21 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
 		document.body.classList.toggle('returning', !street)
 		const reveal = yield* Deferred.make<void>()
+		const uncovering = MutableRef.make(false)
 		function uncover() {
+			if (uncovering.current) return
+			uncovering.current = true
 			options.watch.opens('uncover')
 			runStretch(Effect.andThen(options.opening.finish, Deferred.succeed(reveal, undefined)))
 		}
+		// Nobody is shown before the server has given him his colour. Later than this, the running world shows him.
 		if (street) {
-			const first = arrival.first(canvas.width / Number.max(1, canvas.height))
-			engine.cast.write(0, HERO_LOOK, first.pose)
-			engine.draw({cam: first.cam, seconds: 0, state: {gate: arrival.gate, hero: spawn}, time: nowMs() / 1000})
-			uncover()
+			Option.map(seated(options.friends.current), one => {
+				const first = arrival.first(canvas.width / Number.max(1, canvas.height), one.colour)
+				engine.cast.write(0, HERO_LOOK, first.pose)
+				engine.draw({cam: first.cam, seconds: 0, state: {gate: arrival.gate, hero: spawn}, time: nowMs() / 1000})
+				uncover()
+			})
 		} else {
 			arrival.step(1)
 		}
@@ -280,7 +293,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		engine.cast.add(yield* Fiber.join(foe))
 		yield* Fiber.join(distant)
 		paint.current = Option.some(effects)
-		options.onLand(world.another)
 		function readControlInput() {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
 		}
@@ -290,6 +302,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const lastMs = MutableRef.make(nowMs())
 		const openingDone = MutableRef.make(false)
 		const uncovered = MutableRef.make(false)
+		const waited = nowMs()
 
 		function playerHere() {
 			return pipe(
@@ -320,7 +333,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 
 					everRan.current = true
 					bootFailures.current = 0
-					if (!street) uncover()
+					uncover()
 					runStretch(
 						Effect.andThen(
 							Deferred.await(reveal),
@@ -349,6 +362,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
 					})
 				)
+			},
+			// Tells the cover how the line to the server is, and whether the world is full.
+			line() {
+				const full = Option.exists(options.friends.current, session => session.full())
+				options.opening.recovering({
+					full,
+					line: true,
+					// The line broke in play, or the server has had no seat for him for too long.
+					lost: uncovered.current
+						? Option.exists(options.friends.current, session => session.lost())
+						: Option.isNone(seated(options.friends.current)) && nowMs() - waited > SEATS
+				})
+				return full
 			}
 		}
 		const seen: {ink: number; metres: number; seconds: number; standing: readonly Standing[]} = {
@@ -378,14 +404,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			}
 		})
 		function stepFrame(picture: number) {
-			const full = Option.exists(options.friends.current, session => session.full())
-			options.opening.recovering({
-				full,
-				line: true,
-				lost: Option.exists(options.friends.current, session => uncovered.current && session.lost())
-			})
 			// Do not run a solo stand-in while the join stream waits for a seat.
-			if (full) {
+			if (frame.line()) {
 				options.watch.pauses()
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
@@ -410,11 +430,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			options.watch.mark(Step.Simulation)
 
 			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
-			if (
-				!openingDone.current &&
-				resumes &&
-				!Option.exists(options.friends.current, session => Option.isSome(session.player()))
-			) {
+			if (!openingDone.current && Option.isNone(seated(options.friends.current))) {
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
@@ -435,7 +451,15 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			if (uncovered.current) arrival.step(seconds)
 			const alone: readonly Standing[] = Array.map(
 				Option.toArray(player),
-				one => ({at: focus, body: one.me, ink: 0, left: 1, nth: 0}) satisfies Standing
+				one =>
+					({
+						at: focus,
+						body: one.me,
+						colour: world.localGame.friends[0]?.colour ?? -1,
+						ink: 0,
+						left: 1,
+						nth: 0
+					}) satisfies Standing
 			)
 			const standing = pipe(
 				options.friends.current,

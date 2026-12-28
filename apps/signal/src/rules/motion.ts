@@ -8,6 +8,7 @@ import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
 const RAD = Math.PI / 180
+const PALM: Vec3 = [0.4, -0.5, 0.1]
 
 export type PoseShape = {
 	readonly blade: Vec3
@@ -15,11 +16,10 @@ export type PoseShape = {
 	readonly grip: Vec3
 	readonly hips: Vec3
 	readonly look: readonly [number, number]
-	// The hand that holds nothing, from between the shoulders.
-	readonly palm?: Vec3
 	readonly place: Vec3
 }
-const PALM: Vec3 = [0.4, -0.5, 0.1]
+// The hand that holds nothing, from between the shoulders. Who holds with both never moves it.
+type FreeHand = {readonly palm: Vec3}
 
 // Seven parts of the body, each on its own clock: metres for the hips' place and the hands, yaw, pitch and roll elsewhere.
 export class Pose {
@@ -48,6 +48,7 @@ export class Pose {
 		tape.vec(this.grip)
 		tape.vec(this.hips)
 		tape.vec(this.look)
+		tape.vec(this.palm)
 		tape.vec(this.place)
 	}
 }
@@ -56,7 +57,7 @@ function turned(degrees: Vec3) {
 	return new Vec(degrees[0] * RAD, degrees[1] * RAD, degrees[2] * RAD)
 }
 
-export function pose(shape: PoseShape) {
+export function pose(shape: PoseShape & Partial<FreeHand>) {
 	const made = new Pose()
 	made.blade.set(turned(shape.blade))
 	made.chest.set(turned(shape.chest))
@@ -157,13 +158,15 @@ class Track {
 	}
 }
 
-export type KeyShape = Partial<PoseShape> & {readonly t: number}
-export type KeyShapes = readonly [PoseShape & {readonly t: number}, ...KeyShape[]]
+export type KeyShape = Partial<PoseShape & FreeHand> & {readonly t: number}
+export type WholeKey = PoseShape & Partial<FreeHand> & {readonly t: number}
+export type KeyShapes = readonly [WholeKey, ...KeyShape[]]
 type Key = {readonly pose: Pose; readonly t: number}
 
 // Every key with all it leaves unsaid.
-export function wholeKeys([first, ...later]: KeyShapes) {
-	const [, rest] = Array.mapAccum(later, first, (before: PoseShape & {readonly t: number}, shape) => {
+export function wholeKeys(keys: KeyShapes) {
+	const [first, ...later] = keys
+	const [, rest] = Array.mapAccum(later, first, (before: WholeKey, shape) => {
 		const whole = {...before, ...shape}
 		return [whole, whole]
 	})

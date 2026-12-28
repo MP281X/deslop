@@ -74,7 +74,7 @@ export function readLobby(land: () => Land, bytes: Uint8Array): Result.Result<Lo
 			seat.keepFor(key, lobby.clock)
 			game.hide(slot)
 		} else {
-			game.leave(slot)
+			game.free(slot)
 		}
 	})
 	return Result.succeed(lobby)

@@ -1,6 +1,6 @@
 // One living body: it wants, it has speed and balance, its feet hold the ground, the weapon weighs. Nothing here is a
 // timeline of the whole; moves only pull at it.
-import {Array, Number, Predicate, Record, String} from 'effect'
+import {Array, Number, Predicate, Record, Schema, String} from 'effect'
 
 import {Act} from './act.ts'
 import {Bearing} from './bearing.ts'
@@ -28,6 +28,8 @@ const HARD = 9.5
 const PIVOT = 5
 const NOTHING = new Act('')
 
+export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn', 'doorman'])
+
 export type Kind = {
 	readonly build: Build
 	readonly carry: Motion
@@ -36,7 +38,7 @@ export type Kind = {
 	readonly holds: number
 	readonly lives: number
 	readonly motions: Readonly<Record<string, Motion>>
-	readonly name: 'caged' | 'first' | 'hero'
+	readonly name: typeof KindName.Type
 	// It runs by nature: it slides rather than turns round, and trails its weapon early.
 	readonly runs: boolean
 	// Hardly any balance left.
@@ -57,32 +59,42 @@ export const HERO_KIND: Kind = {
 	spent: SPENT,
 	weight: 90
 }
-const FIRST: Kind = {
-	build: FOE,
-	carry: FOE_CARRY,
-	foe: true,
-	holds: 1,
-	lives: 1,
-	motions: FOE_MOTIONS,
-	name: 'first',
-	runs: false,
-	spent: SPENT,
-	weight: 400
-}
-const CAGED_LIGHT: Kind = {
-	build: CAGED,
-	carry: CAGED_CARRY,
-	foe: true,
-	holds: 1.3,
-	lives: 1.3,
-	motions: CAGED_MOTIONS,
-	name: 'caged',
-	runs: true,
-	spent: CAGED_SPENT,
-	weight: 60
-}
 // Every kind of enemy, by the number it goes by between server and phone.
-export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [FIRST, CAGED_LIGHT]
+export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
+	{
+		build: FOE,
+		carry: FOE_CARRY,
+		foe: true,
+		holds: 1,
+		lives: 1,
+		motions: FOE_MOTIONS,
+		name: 'first',
+		runs: false,
+		spent: SPENT,
+		weight: 400
+	},
+	{
+		build: CAGED,
+		carry: CAGED_CARRY,
+		foe: true,
+		holds: 1.3,
+		lives: 1.3,
+		motions: CAGED_MOTIONS,
+		name: 'caged',
+		runs: true,
+		spent: CAGED_SPENT,
+		weight: 60
+	}
+]
+
+// Once round itself: up to its speed, and out of it.
+function roundSpeed(act: Act) {
+	const u = (act.t - act.def.spin.from) / (act.def.spin.to - act.def.spin.from)
+	const soft = u < 0.3 ? ease(u / 0.3) : 1
+	return (
+		(act.def.spin.by / (act.def.spin.to - act.def.spin.from) / 0.7) * (u > 0.7 ? ease((1 - u) / 0.3) : soft) * act.rate
+	)
+}
 
 // The names a move goes by, kept as their place here. Some stand for several moves.
 const WORDS = Array.dedupe([
@@ -621,16 +633,8 @@ export abstract class Body {
 		const strong = act.on && stiff < 20 ? 170 : 420
 		this.yawSpeed += clamp((aim - this.yawSpeed) * stiff * 2.4, -strong, strong) * dt
 		if (!act.on && this.alt <= 0) this.waitForFeet(dt)
-		if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = this.roundSpeed(act)
+		if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = roundSpeed(act)
 		this.yaw += this.yawSpeed * dt
-	}
-
-	// Once round itself: up to its speed, and out of it.
-	private roundSpeed(act: Act) {
-		const {by, from, to} = act.def.spin
-		const u = (act.t - from) / (to - from)
-		const soft = u < 0.3 ? ease(u / 0.3) : 1
-		return (by / (to - from) / 0.7) * (u > 0.7 ? ease((1 - u) / 0.3) : soft) * act.rate
 	}
 
 	// Hips turn no further over a foot that stands than a leg can: the foot goes first, at once, then they follow.

@@ -243,7 +243,7 @@ export class Sweep {
 				broad: 0.62,
 				late: 0,
 				offset: 0,
-				paint: ink(MARK.brush, DYE.paper, DYE.shade),
+				paint: ink(MARK.brush, DYE.paper, DYE.own),
 				seed,
 				wear: 0.4 + wear
 			})
@@ -254,7 +254,7 @@ export class Sweep {
 				broad: 1.12,
 				late: 0.35,
 				offset: 0.09,
-				paint: ink(MARK.brush, DYE.ink, this.foe ? this.colour : DYE.wine),
+				paint: ink(MARK.brush, DYE.ink, this.foe ? this.colour : DYE.ownDark),
 				seed: this.seed + 0.3 + tick * 0.01,
 				wear: 0.12 + wear
 			})
@@ -263,7 +263,7 @@ export class Sweep {
 			broad: 1,
 			late: 0,
 			offset: 0,
-			paint: this.foe ? ink(MARK.enemy, this.colour, DYE.ink) : ink(MARK.blade, DYE.paper, DYE.red),
+			paint: this.foe ? ink(MARK.enemy, this.colour, DYE.ink) : ink(MARK.blade, DYE.paper, DYE.own),
 			seed,
 			wear
 		})

@@ -257,8 +257,7 @@ export class Blade {
 	// The hand that holds nothing: a light weight on the arm, led like the grip, kept out of the trunk and off the ground.
 	private balanceHand(dt: number) {
 		const rig = this.body.rig
-		const size = rig.build
-		const {palm} = rig
+		const palm: Vec = rig.palm
 		const [left] = rig.arms
 		palm.scaled(this.body.bearing.now.palm, this.body.k).turn(this.body.bearing.sway).turn(this.body.bearing.heading)
 		if (this.body.first) {
@@ -276,8 +275,8 @@ export class Blade {
 		)
 		this.freeAt.add(this.freeSpeed, dt)
 		palm.sum(this.yoke, this.freeAt)
-		rig.chest.point(this.a, size.shoulder, size.shoulderY, 0)
-		const far = (size.arm + size.fore) * 0.95 + size.hand * 0.7
+		rig.chest.point(this.a, rig.build.shoulder, rig.build.shoulderY, 0)
+		const far = (rig.build.arm + rig.build.fore) * 0.95 + rig.build.hand * 0.7
 		const distance = palm.distance(this.a)
 		if (distance > far) palm.between(this.a, palm, far / distance)
 		rig.solid()

@@ -26,6 +26,8 @@ const FRAMES = 15
 const CROWDED = 96
 // Lease in ticks after the last line goes away.
 const LEASE = 20 * HZ
+// Longer gone, somebody arrives anew.
+const ABSENT = 3 * HZ
 // Everybody gets the whole state once a minute, not all in the same moment, and nobody more than once a second.
 const ANEW = 60 * HZ
 const APART = ANEW / FRIENDS
@@ -102,6 +104,11 @@ export class Seat {
 		this.played = true
 		this.active = clock
 		this.since = clock
+	}
+
+	// A short break in the line is no arrival.
+	isAway(clock: number) {
+		return Option.isNone(this.line) && clock - this.since > ABSENT
 	}
 
 	renew() {
@@ -207,7 +214,7 @@ export class Lobby {
 	// With nobody connected the fight sleeps, but absent friends' leases still run.
 	wake(elapsed: number) {
 		Array.forEach(this.seats, (seat, slot) => {
-			if (seat.expires(this.clock, elapsed)) this.game.leave(slot)
+			if (seat.expires(this.clock, elapsed)) this.game.free(slot)
 		})
 	}
 
@@ -224,12 +231,8 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat)) return false
 		if (seat.key === key) {
+			this.game.resume(slot, {arrives: seat.isAway(this.clock)})
 			seat.detach()
-			if (this.game.m.on[slot] !== 1) {
-				this.game.m.resume(slot)
-				this.game.read()
-				this.game.changed = true
-			}
 		} else {
 			if (Option.isSome(seat.line)) seat.close(this.clock)
 			seat.key = ''
@@ -245,7 +248,8 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
 		seat.close(this.clock)
-		this.game.leave(slot)
+		if (seat.isFree) this.game.free(slot)
+		else this.game.leave(slot)
 		for (const other of this.seats) {
 			if (other.sight.sees(slot)) Option.map(other.line, watcher => watcher.departed(slot, how))
 		}
@@ -318,7 +322,7 @@ export class Lobby {
 		this.clock = Number.increment(this.clock)
 		Array.forEach(this.seats, (seat, slot) => {
 			if (seat.silent(this.clock)) Option.map(seat.line, line => this.disconnect(slot, line, {lost: true}))
-			if (seat.expires(this.clock)) this.game.leave(slot)
+			if (seat.expires(this.clock)) this.game.free(slot)
 			if ((this.clock + slot * APART) % ANEW === 0) seat.renew()
 		})
 		forRange(0, CATCH_UP, nth => {

@@ -8,6 +8,7 @@ import {clamp, larger, smaller, wrap} from './math.ts'
 import {DT, MOOD, Mind} from './mind.ts'
 import type {Dice, Table} from './mind.ts'
 import type {Tape} from './tape.ts'
+import type {Vec} from './vector.ts'
 
 // Metres from him at which it runs round, and metres a second.
 const ROUND = 4.9
@@ -40,13 +41,12 @@ export class CagedMind extends Mind {
 
 	// Room to run past him and come to a stop behind.
 	private free(range: number, to: number) {
-		const {contact, place} = this.me
-		return contact.room(place, exactSin(to), exactCos(to), smaller(range + 2.6, 9)) >= range + 1.8
+		return this.me.contact.room(this.me.place, exactSin(to), exactCos(to), smaller(range + 2.6, 9)) >= range + 1.8
 	}
 
 	private rise(angle: number, far: number) {
-		const {ground, place} = this.me
-		return ground.height(place.x + exactSin(angle) * far, place.z + exactCos(angle) * far, place.y + 0.8) - place.y
+		const at: Vec = this.me.place
+		return this.me.ground.height(at.x + exactSin(angle) * far, at.z + exactCos(angle) * far, at.y + 0.8) - at.y
 	}
 
 	// Even enough for a blade that goes round a hand over the ground: a slope is followed; a step, an edge or a wall is not.
@@ -89,7 +89,7 @@ export class CagedMind extends Mind {
 		const [from] = act.def.roams
 		const time = act.t < from + 0.1 ? act.def.touch - from - 0.08 : left
 		const goes = him.velocity.x * exactSin(this.me.course) + him.velocity.z * exactCos(this.me.course)
-		act.reach = clamp(along / time + goes, 4.5, FASTEST)
+		act.reaches(clamp(along / time + goes, 4.5, FASTEST))
 		this.me.faceTo(this.me.course)
 	}
 
@@ -160,8 +160,14 @@ export class CagedMind extends Mind {
 		if (blow.name !== 'heavy' || !blow.let || this.load > 0 || blow.struck) return false
 		this.load = 1
 		const act: Act = this.me.act
-		const may = !act.on || (act.name === 'pass' && act.t < TRAILS)
-		if (!may || this.me.alt > 0 || range >= 4 || this.dice.roll() >= 0.7) return false
+		if (
+			(act.on && !(act.name === 'pass' && act.t < TRAILS)) ||
+			this.me.alt > 0 ||
+			range >= 4 ||
+			this.dice.roll() >= 0.7
+		) {
+			return false
+		}
 		this.hop(this.flip() * (1.5 + this.dice.roll() * 1.3))
 		this.me.faceTo(to)
 		this.set(MOOD.still, 0.05)
@@ -177,7 +183,7 @@ export class CagedMind extends Mind {
 	}
 
 	private runPast(act: Act, range: number, to: number) {
-		if (act.t >= act.def.roams[0]) act.rate = 1
+		if (act.t >= act.def.roams[0]) act.goesAt(1)
 		if (act.t < CHOSEN) this.lead(act)
 		else if (!act.struck && act.t < TRAILS && act.waited < 0.5) this.runAfter(act, range, to)
 		if (act.t > 2 && act.t <= 2 + DT) this.again = this.dice.roll() < 0.3
@@ -196,8 +202,8 @@ export class CagedMind extends Mind {
 		const flees = off > larger(2, Math.abs(aside))
 		if (on <= act.reach * (act.def.touch - act.t) || (!flees && act.waited === 0)) return
 		act.lingers(DT)
-		act.rate = 0.02
-		act.reach = smaller(FASTEST, act.reach + DT * 12)
+		act.goesAt(0.02)
+		act.reaches(smaller(FASTEST, act.reach + DT * 12))
 		if (range <= 1.7 || !flees) return
 		const by = wrap(to + exactAsin(BESIDE / range) - this.me.course)
 		this.me.course += clamp(by, -DT * 5, DT * 5)
@@ -208,8 +214,7 @@ export class CagedMind extends Mind {
 	private goRound(act: Act, range: number, to: number) {
 		if (act.t < act.def.track) this.me.faceTo(to)
 		if (act.t > 0.75 && act.t < 0.8 && range > 2.05 && act.waited < 0.5) {
-			act.lingers(DT)
-			act.t = smaller(act.t, 0.775)
+			act.lingers(DT, 0.775)
 		}
 		const early = range > 1.7 ? 1.5 : 0
 		const speed = act.t < 0.74 ? early : clamp((range - 1.6) * 8, 0, 6.5)

@@ -1,13 +1,14 @@
 // What every enemy's mind has: it sees late, guesses, says what it is about to do and waits for its turn.
-import {Array, Number, Option, String, pipe} from 'effect'
+import {Array, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Approach} from './approach.ts'
 import {wordOf} from './body.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {larger, wrap} from './math.ts'
+import {larger, smaller, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
+import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
 // Seconds a second swordsman leaves after the first blade passes.
@@ -16,6 +17,8 @@ const DELAY = 0.24
 export const MOOD = {back: 2, come: 0, ring: 1, still: 3} as const
 
 export const DT = 1 / HZ
+// Metres a second on its way back to its post.
+const STROLL = 1.9
 
 // Everybody rolls its own dice: a phone that is not sent a distant enemy rolls the same for the ones it has.
 export class Dice {
@@ -114,9 +117,13 @@ class Order {
 	}
 }
 
+// How enemies meet a friend.
+export const Manner = Schema.Literals(['still', 'guard', 'fight'])
+
 export type Table = {
 	readonly chronicle: Chronicle
-	readonly fighting: (slot: number) => boolean
+	readonly hunting: (foe: number, friend: number) => boolean
+	readonly manner: typeof Manner.Type
 	readonly minds: readonly Mind[]
 	// Steps between an announcement and its blow.
 	readonly notice: number
@@ -134,6 +141,8 @@ export abstract class Mind {
 	protected hopped = -9
 	protected readonly detour = new Detour()
 	protected readonly order = new Order()
+	// Where it stands while nobody is on its ground.
+	private readonly post = new Vec()
 
 	protected mood: number = MOOD.come
 	protected t = 0
@@ -158,6 +167,7 @@ export abstract class Mind {
 		this.table = table
 		this.dice = dice
 		this.approach = new Approach(me, dice, table.chronicle, pace)
+		this.post.set(me.place)
 	}
 
 	// Whether it steps in behind the spent swing of its own kind.
@@ -171,7 +181,7 @@ export abstract class Mind {
 	}
 
 	get target() {
-		return this.order.active && this.table.fighting(this.order.target) ? this.order.target : -1
+		return this.order.active && this.table.hunting(this.me.slot, this.order.target) ? this.order.target : -1
 	}
 
 	protected set(mood: number, wait: number) {
@@ -196,9 +206,13 @@ export abstract class Mind {
 		return this.me.act.t < this.me.act.def.bite[1] + (this.me.act.runs ? 0 : 0.05)
 	}
 
+	protected get fights() {
+		return this.table.manner === 'fight'
+	}
+
 	// Several on one do not all strike together: the next only when the first has gone through.
 	protected turn() {
-		return !Array.some(this.allies, mind => mind.busyFor(this))
+		return this.fights && !Array.some(this.allies, mind => mind.busyFor(this))
 	}
 
 	// How many of them are nearer: whoever is not the first waits further out, at a side of its own.
@@ -298,7 +312,7 @@ export abstract class Mind {
 			(act.name === 'heavy' || act.name === 'cut2' || act.name === 'cut3') &&
 			act.t > act.def.bite[1] &&
 			act.t < act.def.free
-		if (this.crowd === 0 || this.me.foe.dead || !(loads || recovers)) {
+		if (!this.fights || this.crowd === 0 || this.me.foe.dead || !(loads || recovers)) {
 			this.openingIn = 0
 			return false
 		}
@@ -342,18 +356,33 @@ export abstract class Mind {
 	}
 
 	decide() {
-		if (this.order.active && (this.me.dead || !this.table.fighting(this.order.target))) {
+		if (this.order.active && (this.me.dead || !this.table.hunting(this.me.slot, this.order.target) || !this.fights)) {
 			if (!this.me.dead && this.me.act.name === this.order.move && this.me.act.t < this.bitesAt()) this.me.stop()
 			this.cancel()
 		}
-		if (this.me.dead || this.me.foe.slot < 0) {
+		if (this.me.dead || this.table.manner === 'still') {
 			this.me.want.put(0, 0, 0)
+		} else if (this.me.foe.slot < 0) {
+			this.goHome()
 		} else if (this.order.active && this.order.start >= this.table.chronicle.tick) {
 			this.me.want.put(0, 0, 0)
 			if (this.order.start === this.table.chronicle.tick) this.carryOut(this.order)
 		} else {
 			this.think()
 		}
+	}
+
+	// With nobody to fight it walks back to its post, and is whole again before long.
+	private goHome() {
+		this.me.want.put(0, 0, 0)
+		this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
+		const x = this.post.x - this.me.place.x
+		const z = this.post.z - this.me.place.z
+		const far = exactHypot(x, z)
+		if (far < 0.6 || this.me.act.on || this.me.alt > 0) return
+		this.me.want.put((x / far) * STROLL, 0, (z / far) * STROLL)
+		this.detour.bend(this.me, DT)
+		this.me.faceTo(exactAtan2(this.me.want.x, this.me.want.z))
 	}
 
 	// After the step: is what it announced over, or was it thrown out of it?
@@ -415,6 +444,7 @@ export abstract class Mind {
 		this.hops = tape.num(this.hops)
 		this.hopped = tape.num(this.hopped)
 		this.order.keep(tape)
+		tape.vec(this.post)
 		this.mood = tape.num(this.mood)
 		this.was = wordOf(tape, this.was)
 		this.answer = wordOf(tape, this.answer)

@@ -1,12 +1,11 @@
 // Caged light: it runs, stops dead and runs on. The sword trails from its right hand, the left is free.
-import {Array, Number, Record, Struct} from 'effect'
+import {Array, Number, Record, Struct, pipe} from 'effect'
 
 import {smaller} from './math.ts'
+import type {Vec3} from './math.ts'
 import {motion, pose, wholeKeys} from './motion.ts'
-import type {KeyShape, Motion, PoseShape} from './motion.ts'
+import type {Motion, PoseShape, WholeKey} from './motion.ts'
 import {FOE_MOTIONS} from './motions.ts'
-
-type Whole = PoseShape & {readonly t: number}
 
 const GUARD = {
 	blade: [-52, -33, 0],
@@ -16,7 +15,7 @@ const GUARD = {
 	look: [0, 0],
 	palm: [0.46, -0.54, 0.13],
 	place: [0, -0.1, -0.05]
-} as const satisfies PoseShape
+} as const satisfies PoseShape & {readonly palm: Vec3}
 const RUNS = {
 	blade: [-163, -40, 0],
 	chest: [-10, 55, 3],
@@ -24,16 +23,22 @@ const RUNS = {
 	hips: [-8, 32, 0],
 	palm: [0.4, -0.25, 0.28],
 	place: [0, -0.2, 0]
-} as const satisfies Partial<PoseShape>
+} as const satisfies Partial<PoseShape & {readonly palm: Vec3}>
+// They end as it stands.
+const BOWS = ['broken', 'fall', 'hop', 'rebound', 'rise', 'short0', 'short1', 'stagger0', 'stagger1'] as const
 
 // A pose of the first enemy, held in one hand: the sword off to the right, the other hand on its own.
-function single(key: Whole): Whole {
+function single(key: WholeKey) {
 	const [x, y, z] = key.grip
-	return {...key, grip: [smaller(x - 0.16, -0.2), y, z], palm: [0.42, smaller(y - 0.05, -0.05), z * 0.7]}
+	return {
+		...key,
+		grip: [smaller(x - 0.16, -0.2), y, z],
+		palm: [0.42, smaller(y - 0.05, -0.05), z * 0.7]
+	} satisfies WholeKey
 }
 
 // Struck, it folds over what is in the cage.
-function folded(key: Whole): Whole {
+function folded(key: WholeKey) {
 	const [blade, pitch, roll] = key.blade
 	const [chest, chestPitch, chestRoll] = key.chest
 	const [hips, hipsPitch, hipsRoll] = key.hips
@@ -44,23 +49,24 @@ function folded(key: Whole): Whole {
 		chest: [chest, chestPitch + 18, chestRoll],
 		hips: [hips, hipsPitch + 10, hipsRoll],
 		palm: [x, -0.3, z]
-	}
+	} satisfies WholeKey
 }
 
 // The first enemy's way of doing it, in this body's.
-function own(of: Motion, options: {readonly bows: boolean; readonly change: (key: Whole) => Whole}) {
+function own(of: Motion, options: {readonly bows: boolean; readonly change: (key: WholeKey) => WholeKey}) {
 	const [first, ...rest] = wholeKeys(of.shape.keys)
 	const last = Number.decrement(rest.length)
 	// It ends as it stands: bowed, the sword low.
-	const later = Array.map(rest, (key, index): KeyShape =>
+	const later = Array.map(rest, (key, index) =>
 		options.bows && index === last ? {...GUARD, t: key.t} : options.change(key)
 	)
 	return motion(of.name, {...of.shape, keys: [options.change(first), ...later]})
 }
 
-const BOWS = ['broken', 'fall', 'hop', 'rebound', 'rise', 'short0', 'short1', 'stagger0', 'stagger1']
-const TAKEN = Record.map(Struct.omit(FOE_MOTIONS, ['beckon', 'hop', 'hurt', 'reap', 'slam', 'sweep']), (of, name) =>
-	own(of, {bows: Array.contains(BOWS, name), change: single})
+const LEARNT = pipe(
+	FOE_MOTIONS,
+	Struct.omit(['beckon', 'hop', 'hurt', 'reap', 'slam', 'sweep']),
+	Record.map((of, name) => own(of, {bows: Array.some(BOWS, bows => bows === name), change: single}))
 )
 
 // It bows, and the point of the sword draws half a round on the ground.
@@ -284,7 +290,7 @@ export const CAGED_SPENT = pose({
 	place: [-0.03, -0.18, 0.03]
 })
 export const CAGED_MOTIONS = {
-	...TAKEN,
+	...LEARNT,
 	beckon: BECKON,
 	circle: CIRCLE,
 	hop: own(motion('hop', {...FOE_MOTIONS.hop.shape, blend: 0.1}), {bows: true, change: single}),

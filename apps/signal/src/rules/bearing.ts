@@ -503,9 +503,8 @@ export class Bearing {
 		this.body.rig.ground = this.body.place.y
 		this.body.ground.incline(dt, this.place, [this.hips, this.chest, this.head])
 		this.body.rig.trunk(this.place, this.hips, this.chest, this.head)
-		const {buried} = this.body.rig
-		if (buried === 0) return
-		this.place.y += buried
+		if (this.body.rig.buried === 0) return
+		this.place.y += this.body.rig.buried
 		this.body.rig.trunk(this.place, this.hips, this.chest, this.head)
 	}
 

@@ -9,6 +9,7 @@ import type {WireEvent} from './frame.ts'
 import {EnemyPlan} from './game.ts'
 import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
+import {SIGNS} from './many.ts'
 import {clamp, forRange} from './math.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, makeInputs} from './wire.ts'
@@ -21,7 +22,6 @@ const GAINS = {others: 0.24, own: 0.34} as const
 const FURTHEST = 0.086
 // Pictures a second in which what is shown moves on.
 const PICTURES = 60
-const BLOWS = ['sweep', 'reap', 'slam'] as const
 
 export type Known = {
 	readonly closed: ActorView
@@ -365,8 +365,10 @@ export class Phone {
 		const plan = this.shown[slot]?.plan
 		if (slot < FRIENDS || Predicate.isUndefined(plan)) return live
 		if (Number.between(this.now, {maximum: plan.until, minimum: plan.start})) {
+			// Once it is under way here too, its own clock counts: a blow may wait for him.
+			if (live.move === plan.move) return live
 			return {move: plan.move, t: ((this.now - plan.start) * plan.rate) / HZ}
 		}
-		return Array.some(BLOWS, blow => String.includes(this.live.m.names[live.move] ?? '', blow)) ? {move: 0, t: 0} : live
+		return String.isNonEmpty(SIGNS[live.move] ?? '') ? {move: 0, t: 0} : live
 	}
 }

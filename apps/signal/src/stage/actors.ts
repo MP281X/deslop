@@ -87,6 +87,7 @@ export class Actors {
 			dressed.fade = 0
 			dressed.drapes.step(gone)
 			const pose = dressed.drapes.show(shiftOf(one))
+			pose.colour = one.colour
 			pose.ink = one.ink
 			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
 			if (Predicate.isNotUndefined(hero)) {

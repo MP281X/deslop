@@ -88,8 +88,7 @@ export class Feet {
 	walk(dt: number) {
 		const long = exactHypot(this.body.contact.way.x, this.body.contact.way.z)
 		const speed = exactHypot(this.body.velocity.x, this.body.velocity.z)
-		const goes = this.goes(speed, long)
-		const act = goes ? this.body.idle : this.body.act
+		const act = this.goes(speed, long) ? this.body.idle : this.body.act
 		const wish = act.on ? 0 : long
 		this.pace += (larger(speed, smaller(wish, speed + 1.6)) - this.pace) * (1 - exactExp(-dt * 16))
 		const pace = this.pace / Math.sqrt(this.body.k)
