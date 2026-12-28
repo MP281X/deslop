@@ -98,17 +98,15 @@ export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number
 export type Opening = readonly [number, number, number, number, number, number, number, number]
 
 export type RenderStateOptions = {
-	readonly bank?: boolean
 	readonly bolt?: Float32Array
 	// The light in the nearest cage: place, strength and turn.
 	readonly cage?: Float32Array
-	readonly clearSteps?: boolean
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
 	readonly gate?: number
-	readonly hero?: Vec3
+	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
 	readonly near?: number
 	readonly open?: readonly Opening[]
 	readonly red?: number
@@ -946,7 +944,8 @@ function submitFramePasses(options: {
 		depthStencilAttachment: depthView(options.targets.z, {store: false})
 	})
 	mainPass.setBindGroup(0, options.targets.paperGroup)
-	options.cast.draw(mainPass, options.line)
+	const covered = f32(options.frame, 83) > 0
+	options.cast.draw(mainPass, options.line, covered)
 	options.tapes.stones.play(mainPass)
 	options.tapes.blocks.play(mainPass)
 	options.tapes.land.play(mainPass)
@@ -958,6 +957,7 @@ function submitFramePasses(options: {
 	options.tapes.lines.play(mainPass)
 	options.tapes.pens.play(mainPass)
 	mainPass.setBindGroup(0, options.targets.paperGroup)
+	if (covered) options.cast.reveal(mainPass, options.line)
 	options.cast.lines(mainPass)
 	const lampCount = f32(options.frame, 152)
 	if (lampCount > 0) {
@@ -1113,13 +1113,6 @@ function flashSky(frame: Float32Array, drawOptions: DrawOptions) {
 	})
 }
 
-// Position and horizontal throw of the opening. Zero closes it.
-function windowTarget(options: DrawOptions, eye: Vec3) {
-	const hero = options.state?.hero ?? eye
-	const span = options.state?.clearSteps === true ? 0 : Math.hypot(hero[0] - eye[0], hero[2] - eye[2])
-	return [...hero, span]
-}
-
 function writeFrameState(options: {
 	readonly anchor: readonly [number, number, number, number, number, number]
 	readonly angle: number
@@ -1164,7 +1157,7 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set(windowTarget(options.drawOptions, options.eye), 80)
+	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 80)
 	options.frame.set([0, options.line, options.anchor[1] - 1.66, options.atlasPixels], 148)
 	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
 	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)
@@ -1507,7 +1500,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 	const core = [
 		compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
-		compile({buffers: corner, cull: true, frag: 'bankPaint', layout: landLayout, vert: 'terrain'}),
 		compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
 		compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
 		compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
@@ -1585,7 +1577,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const compiled = performance.now()
 	const [
 		soil,
-		bank,
 		river,
 		grass,
 		leaf,
@@ -2059,7 +2050,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				angle,
 				areas: stream.areas,
 				aspect,
-				bank: state.bank === true,
 				door,
 				eye,
 				frame,
@@ -2191,7 +2181,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							}
 						})
 						ranges.draw(pass, start)
-						ranges.foreground(pass, bank)
 					}
 				}
 			}
@@ -2323,7 +2312,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					if (fresh.strokes) {
 						lists.mask.look(eye, lists.strokes.travel)
 						eyeRanges.begin()
-						eyeRanges.bankOpen = lists.bank
 						eyeRanges.travel = lists.strokes.travel
 						painter.stones({group: targets.paperGroup, pass: tapes.stones.wind()})
 						painter.wash({group: targets.paperGroup, pass: tapes.wash.wind()})

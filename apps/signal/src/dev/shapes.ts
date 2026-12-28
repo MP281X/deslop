@@ -47,7 +47,7 @@ export class Shapes {
 		this.drawn = practice.shows.shapes
 		if (!practice.shows.shapes) return
 		this.g?.scale(devicePixelRatio, devicePixelRatio)
-		this.paint(practice, new Lens(edges, view))
+		this.paint(practice, new Lens({...edges, corner: 0}, view))
 	}
 
 	private line(lens: Lens, ends: readonly [Spot, Spot], look: {readonly colour: string; readonly width: number}) {

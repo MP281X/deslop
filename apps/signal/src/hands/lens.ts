@@ -10,6 +10,8 @@ const SIGNED = {absolute: false}
 export type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
 export class Lens implements Edges {
+	// How far down his own life has to stay clear of the menu.
+	readonly corner: number
 	readonly high: number
 	readonly left: number
 	readonly low: number
@@ -18,7 +20,8 @@ export class Lens implements Edges {
 	readonly view: Float32Array<ArrayBuffer>
 	readonly wide: number
 
-	constructor(edges: Edges, view: Float32Array<ArrayBuffer>) {
+	constructor(edges: Edges & {readonly corner: number}, view: Float32Array<ArrayBuffer>) {
+		this.corner = edges.corner
 		this.high = edges.high
 		this.left = edges.left
 		this.low = edges.low
