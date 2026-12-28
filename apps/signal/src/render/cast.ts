@@ -373,7 +373,7 @@ ${shadowShader}`
 		bindSlotMesh(
 			pass,
 			slot,
-			slot.fading ? pFading : pFill,
+			slot.thin ? pFading : pFill,
 			pPane,
 			slot.fading && slot.model.look === HERO_LOOK && Option.isSome(group.active)
 				? slot.geometry.dim

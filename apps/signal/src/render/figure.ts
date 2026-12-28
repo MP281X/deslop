@@ -321,7 +321,10 @@ export class FigureSlot {
 	}
 
 	fading = false
+	// Some of its points are left out.
+	thin = false
 	fade(amount: number) {
+		this.thin = amount > 0
 		// Do not leave an opaque outline or ribbon across the lens when
 		// the figure itself has faded. The warning still draws in the HUD.
 		this.fading = this.model.look === HERO_LOOK || amount > 0.5
@@ -331,6 +334,7 @@ export class FigureSlot {
 
 	show(pose: ActorPose) {
 		this.fading = false
+		this.thin = false
 		this.words[TONES * 4 + 7] = 0
 		this.on = pose.ink < 0.985
 		this.sinks = pose.ink >= 0.42
