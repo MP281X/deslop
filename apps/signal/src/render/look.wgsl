@@ -488,6 +488,8 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
  let power=frame.cage[0].w;if(power<=0.){return vec3f(0.);}
  let ray=frame.cage[0].xyz-w;let d=length(ray);if(d>6.5){return vec3f(0.);}
  let l=ray/max(d,.001);let nl=dot(n,l);if(nl<=-.10){return vec3f(0.);}
+ let bare=(.12+.88*max(nl,0.))*smoothstep(-.10,.10,nl)*power/(.22+d*d*.62)*(1.-smoothstep(4.2,6.5,d));
+ if(bare<.04){return vec3f(0.);} // too faint to be seen, and most of its ground
  let q=cageTurn(-l);
  // The bars throw their stripes, sharp near him and gone after three metres; hood and cloak keep his back and what is above him dark.
  let bar=abs(fract(atan2(q.x,q.z)*11./6.2832)-.5)*2.;let soft=.10+.16*d;
@@ -495,7 +497,7 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
  let shut=smoothstep(.30,.42,d);
  let open=mix(1.,(1.-smoothstep(.60,.80,q.y))*(1.-.92*smoothstep(.10,-.45,q.z)*step(-.86,q.y)),shut);
  let grain=noise4(w.xz*2.3+w.y*1.7).r*.6+noise4(w.xz*9.+w.y*5.).g*.4-.5;
- var e=(.12+.88*max(nl,0.))*smoothstep(-.10,.10,nl)*ribs*open*power/(.22+d*d*.62)*(1.-smoothstep(4.2,6.5,d));
+ var e=bare*ribs*open;
  e*=1.+grain*.9;
  let pool=.30*smoothstep(.10,.14,e)+.55*smoothstep(.42,.50,e)+.9*smoothstep(1.25,1.45,e)+e*.22;
  return mix(vec3f(.10,.46,.95),vec3f(.38,.86,1.),smoothstep(.4,1.6,e))*pool*mix(.50,1.05,frame.mode.z);
