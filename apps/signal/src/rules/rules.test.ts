@@ -1030,13 +1030,13 @@ describe('a journal without changes', () => {
 			phone.realign(page)
 			// First picture must NOT dump all 18 replay steps in one go.
 			const est0 = 18 + ticksPerFrame
-			phone.play({clock: est0 - 10, estimate: est0, heard: est0}, read, Function.constVoid)
+			phone.play({clock: est0 - 10, estimate: est0, heard: est0, woke: false}, read, Function.constVoid)
 			assert.strictEqual(phone.live.m.tick, phone.now)
 			assert.isAbove(Math.abs(Option.getOrThrow(Array.get(phone.live.v, 0)).x - truthX), 0.5)
 			// Subsequent pictures finish the replay cleanly and restore live to truth even at 20 fps.
 			for (const frame of Array.range(1, 12)) {
 				const est = 18 + Number.increment(frame) * ticksPerFrame
-				phone.play({clock: est - 10, estimate: est, heard: est}, read, Function.constVoid)
+				phone.play({clock: est - 10, estimate: est, heard: est, woke: false}, read, Function.constVoid)
 				assert.strictEqual(phone.live.m.tick, phone.now)
 			}
 			assert.closeTo(Option.getOrThrow(Array.get(phone.live.v, 0)).x, truthX, 0.05)
@@ -1050,7 +1050,7 @@ describe('a journal without changes', () => {
 		fast.realign(page)
 		for (const frame of Array.range(0, 60)) {
 			const est = 12 + Math.floor((frame * HZ) / 175)
-			fast.play({clock: est - 8, estimate: est, heard: est}, read, Function.constVoid)
+			fast.play({clock: est - 8, estimate: est, heard: est, woke: false}, read, Function.constVoid)
 			assert.strictEqual(fast.live.m.tick, fast.now)
 		}
 		assert.closeTo(Option.getOrThrow(Array.get(fast.live.v, 0)).x, fastTruthX, 0.05)

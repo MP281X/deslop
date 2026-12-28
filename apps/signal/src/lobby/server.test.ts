@@ -944,7 +944,7 @@ describe('one lobby', () => {
 			const phone = Option.getOrUndefined(state.phone)
 			if (tick % 2 === 0 && Predicate.isNotUndefined(phone)) {
 				phone.play(
-					{clock: lobby.clock, estimate: lobby.clock + 6, heard: lobby.seats[slot]?.commands.heard ?? 0},
+					{clock: lobby.clock, estimate: lobby.clock + 6, heard: lobby.seats[slot]?.commands.heard ?? 0, woke: false},
 					step => {
 						input.clear()
 						input.z = step % 120 < 60 ? 0.5 : -0.5
