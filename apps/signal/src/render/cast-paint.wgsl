@@ -181,6 +181,18 @@ struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:v
 @fragment fn paneFire(i:Pane)->@location(0) vec4f{
  if(leaves(i.clip,i.fade)){discard;}
  return vec4f(solidAir(through(i.uv,i.e,i.front,i.side,i.time),i.w),1.);}
+// A single dye over the obstruction. The same coverage mask on every
+// triangle keeps the fade even where the arm lies across the chest.
+struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:vec3f}
+@vertex fn hiddenBody(@location(0) p:vec3f)->Print{
+ return Print(frame.viewProj*vec4f(p,1.),unpack4x8unorm(u32(bones[241u].w)).zyx);
+}
+struct Imprint{@location(0) dye:vec4f,@builtin(sample_mask) mask:u32}
+@fragment fn hiddenInk(i:Print)->Imprint{
+ let tooth=fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))));
+ let count=u32(frame.me.w*3.48+tooth);
+ return Imprint(vec4f(i.dye*.86+vec3f(.055,.032,.018),1.),(1u<<count)-1u);
+}
 @fragment fn figure(i:Seen)->@location(0) vec4f{
  // Dry flecks remain on the paper when the ally's line is gone.
  let colour=painted(i);

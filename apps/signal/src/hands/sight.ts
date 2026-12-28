@@ -65,8 +65,7 @@ class Hole {
 		return this.amount < 0.01
 	}
 	take(veil: Veil) {
-		// The window already protects the player. A newly chosen awning
-		// must not inherit the previous post's fully open state.
+		// A newly chosen awning must not inherit the previous post's fully open state.
 		if (!Option.contains(this.wall, veil.wall)) this.amount = 0
 		this.wall = Option.some(veil.wall)
 		this.age = 0
@@ -167,6 +166,41 @@ export class Sight {
 		return blocked(foe.rig.head.at) && blocked(foe.rig.chest.at)
 	}
 
+	private obstacles(joints: readonly Vec[], walls: readonly Solid[], accepts: (wall: Solid) => boolean) {
+		const low = this.low.set(this.view.eye)
+		const high = this.high.set(this.view.eye)
+		for (const v of joints) {
+			low.put(smaller(low.x, v.x), smaller(low.y, v.y), smaller(low.z, v.z))
+			high.put(larger(high.x, v.x), larger(high.y, v.y), larger(high.z, v.z))
+		}
+		return this.small.within(
+			walls,
+			wall =>
+				wall.x0 <= high.x + 0.13 &&
+				wall.x1 >= low.x - 0.13 &&
+				wall.y0 <= high.y + 0.13 &&
+				wall.y1 >= low.y - 0.13 &&
+				wall.z0 <= high.z + 0.13 &&
+				wall.z1 >= low.z - 0.13 &&
+				accepts(wall)
+		)
+	}
+	// Count joints, not intersections: several boards over the same
+	// shoulder are still only one covered point. No padding on these rays.
+	covered(hero: Framed, eye: Vec = this.view.eye) {
+		const joints = [
+			hero.rig.head.at,
+			hero.rig.chest.at,
+			hero.rig.pelvis.at,
+			hero.rig.arms[0].upper.at,
+			hero.rig.arms[1].upper.at,
+			hero.rig.legs[0].shin.at,
+			hero.rig.legs[1].shin.at
+		]
+		const walls = this.obstacles(joints, this.room.close, wall => wall.name !== 'end' && large(wall))
+		return Array.countBy(joints, point => Array.some(walls, wall => cuts(wall, point, eye))) > 3
+	}
+
 	private told(piece: Solid, who: number) {
 		const wall = piece instanceof Panel ? piece.group : piece
 		const held = this.seen.get(wall)
@@ -196,23 +230,7 @@ export class Sight {
 			left.hand.at,
 			right.hand.at
 		]
-		const low = this.low.set(this.view.eye)
-		const high = this.high.set(this.view.eye)
-		for (const v of joints) {
-			low.put(smaller(low.x, v.x), smaller(low.y, v.y), smaller(low.z, v.z))
-			high.put(larger(high.x, v.x), larger(high.y, v.y), larger(high.z, v.z))
-		}
-		const small = this.small.within(
-			walls,
-			wall =>
-				opens(wall) &&
-				wall.x0 <= high.x + 0.13 &&
-				wall.x1 >= low.x - 0.13 &&
-				wall.y0 <= high.y + 0.13 &&
-				wall.y1 >= low.y - 0.13 &&
-				wall.z0 <= high.z + 0.13 &&
-				wall.z1 >= low.z - 0.13
-		)
+		const small = this.obstacles(joints, walls, opens)
 		if (Array.isArrayEmpty(small)) return 0
 		const seen = {n: 0}
 		Array.forEach(joints, (point, index) => {

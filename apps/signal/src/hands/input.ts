@@ -27,8 +27,20 @@ const REFUSED = [
 ] as const
 
 export const Device = Schema.Literals(['keys', 'pad', 'touch'])
-export const Press = {Cut: 0, Dodge: 1, Hook: 2, Jump: 4, Load: 5, Lock: 6, Parry: 3} as const
-const PAD = [Press.Jump, Press.Dodge, Press.Cut, Press.Load, Press.Parry, Press.Hook, Press.Lock] as const
+export const Press = {Cut: 0, Dodge: 1, Hook: 2, Jump: 4, Load: 5, Lock: 6, Parry: 3, Run: 7} as const
+// Where each is on a controller, the last two under its sticks.
+const PAD = [
+	{at: 0, press: Press.Jump},
+	{at: 1, press: Press.Dodge},
+	{at: 2, press: Press.Cut},
+	{at: 3, press: Press.Load},
+	{at: 4, press: Press.Parry},
+	{at: 5, press: Press.Hook},
+	{at: 11, press: Press.Lock},
+	{at: 10, press: Press.Run}
+] as const
+// Milliseconds within which Control let go again was tapped.
+const TAP = 250
 const KEYS = HashMap.make(['KeyQ', Press.Lock], ['ShiftLeft', Press.Dodge], ['Space', Press.Jump], ['KeyE', Press.Hook])
 const WALK = HashMap.make(
 	['KeyW', {x: 0, y: 1}],
@@ -64,6 +76,11 @@ export class Input {
 	private wheel = 0
 	// Control, which every key and every move of the mouse tells anew: its release may be lost.
 	private runs = false
+	// Tapped, he runs on with nothing held: until he stands, strikes, is hit or it is tapped again.
+	private runsOn = false
+	private tapped = -Infinity
+	private stood = 0
+	private hurried = 0
 	private toggle = false
 	private clicked = 0
 	private readonly active = MutableHashSet.empty<number>()
@@ -245,6 +262,7 @@ export class Input {
 			return
 		}
 		this.device = 'touch'
+		this.runsOn = false
 		if (!capture(this.canvas, event.pointerId)) return
 		const at = {x: event.clientX, y: event.clientY}
 		if (Option.isNone(this.taken) && this.grab.touch(at)) {
@@ -316,6 +334,7 @@ export class Input {
 			this.release()
 			return
 		}
+		const held = this.runs
 		this.runs = event.ctrlKey
 		if (
 			event.type === 'keydown' &&
@@ -325,20 +344,55 @@ export class Input {
 		) {
 			return
 		}
+		if (event.key === 'Control') this.control(event, {held})
 		const press = HashMap.get(KEYS, event.code)
 		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'KeyC') return
 		event.preventDefault()
 		const down = event.type === 'keydown'
 		if (down === MutableHashSet.has(this.keys, event.code)) return
 		this.device = 'keys'
-		if (down && event.code === 'KeyC') this.walking = !this.walking
+		if (down && event.code === 'KeyC') {
+			this.walking = !this.walking
+			this.runsOn = false
+		}
 		if (down) MutableHashSet.add(this.keys, event.code)
 		else MutableHashSet.remove(this.keys, event.code)
 		Option.map(press, name => {
 			this.button(name, event.timeStamp, {down})
 		})
 	}
+
+	private control(event: KeyboardEvent, options: {readonly held: boolean}) {
+		// The other Control changes nothing.
+		if (event.type === 'keydown' ? options.held : event.ctrlKey) return
+		if (event.type === 'keyup') {
+			this.runsOn = event.timeStamp - this.tapped < TAP && this.moves
+			return
+		}
+		this.tapped = this.runsOn ? -Infinity : event.timeStamp
+		this.runsOn = false
+	}
+
+	private get moves() {
+		const leaning = this.leaning()
+		return Math.hypot(leaning.x, leaning.y) >= 0.1
+	}
+
+	// How far he is in a run. The rules end it, and a tapped one does not come back by itself.
+	ran(hurry: number) {
+		if (hurry === 0 && this.hurried > 0) this.runsOn = false
+		this.hurried = hurry
+	}
+
 	private button(name: number, at: number, state: {readonly down: boolean}) {
+		if (name === Press.Run) {
+			if (state.down) this.runsOn = !this.runsOn && this.moves
+			return
+		}
+		if (state.down && (name === Press.Cut || name === Press.Load || name === Press.Parry)) {
+			this.tapped = -Infinity
+			this.runsOn = false
+		}
 		if (name === Press.Lock) {
 			if (state.down) this.toggle = true
 			return
@@ -356,6 +410,8 @@ export class Input {
 		this.toggle = false
 		this.wheel = 0
 		this.runs = false
+		this.runsOn = false
+		this.tapped = -Infinity
 		this.turned = {x: 0, y: 0}
 		MutableHashSet.clear(this.keys)
 		this.clicked = 0
@@ -397,13 +453,16 @@ export class Input {
 		this.touch.tick(at)
 		this.lean =
 			this.focus && !pauses() && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
+		this.stood = this.moves ? 0 : this.stood + ms
+		// From one key to the next he stands for a moment.
+		if (this.stood > 150) this.runsOn = false
 	}
 
-	// Right and ahead, to 1, and past it when he is to run: with Control, or when a dash is held on.
+	// Right and ahead, to 1, and past it when he is to run: with Control or the left stick's button, or when a dash is held on.
 	get stick() {
 		const leaning = this.leaning()
 		const long = Math.hypot(leaning.x, leaning.y)
-		if (long < 0.1 || !(this.runs || MutableHashSet.has(this.active, Press.Dodge))) return leaning
+		if (long < 0.1 || !(this.runs || this.runsOn || MutableHashSet.has(this.active, Press.Dodge))) return leaning
 		return {x: (leaning.x / long) * RUN, y: (leaning.y / long) * RUN}
 	}
 
@@ -439,30 +498,32 @@ export class Input {
 					if (turn > 0 || share > 0) this.device = 'pad'
 					const scale = turn * smaller(ms, 50) * 1.2
 					this.turn(x * scale, y * scale)
+					this.lean = {x: (pad.axes[0] ?? 0) * share, y: -(pad.axes[1] ?? 0) * share}
 					this.buttons(pad, at)
-					return {x: (pad.axes[0] ?? 0) * share, y: -(pad.axes[1] ?? 0) * share}
+					return this.lean
 				}
 			})
 		)
 	}
 
 	private releasePad(at: number) {
+		this.runsOn = false
 		this.centered = false
 		this.lean = {x: 0, y: 0}
 		Array.forEach(this.pressed, (was, i) => {
-			if (was) this.button(PAD[i] ?? Press.Cut, at, {down: false})
+			if (was) this.button(PAD[i]?.press ?? Press.Cut, at, {down: false})
 		})
 		this.pressed = Array.replicate(false, PAD.length)
 	}
 	private buttons(pad: Gamepad, at: number) {
-		const down = Array.map(PAD, (_, nth) => {
-			const button = pad.buttons[nth === 6 ? 11 : nth]
+		const down = Array.map(PAD, one => {
+			const button = pad.buttons[one.at]
 			return button?.pressed === true || (button?.value ?? 0) > 0.35
 		})
 		Array.forEach(down, (is, nth) => {
 			if (is !== this.pressed[nth]) {
 				this.device = 'pad'
-				this.button(PAD[nth] ?? Press.Cut, at, {down: is})
+				this.button(PAD[nth]?.press ?? Press.Cut, at, {down: is})
 			}
 		})
 		this.pressed = down
