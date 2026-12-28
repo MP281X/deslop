@@ -77,21 +77,22 @@ a:focus-visible {
 .page {
 	--edge: clamp(0.75rem, 4cqw, 2.5rem);
 	--gap: clamp(1.75rem, 4cqw, 3.5rem);
+	--pad-y: clamp(1.25rem, 3cqw, 2.25rem);
 	--bar-h: 4rem;
 	position: relative;
 	display: flex;
 	flex-direction: column;
 	min-height: 100dvh;
-	container-type: inline-size;
+	container: page / inline-size;
 }
 .head,
-main > section:not(.photos),
-.photos h2 {
+main > section {
 	width: 100%;
 	max-width: 80rem;
 	margin-inline: auto;
 }
-.festa {
+.festa,
+.photos {
 	container-type: inline-size;
 }
 .state {
@@ -108,7 +109,7 @@ main > section:not(.photos),
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 0.5rem 0.75rem;
+	gap: 0.5rem min(0.75rem, 2cqw);
 	min-height: var(--bar-h);
 	padding: calc(clamp(0.5rem, 1.2cqw, 1rem) + env(safe-area-inset-top)) var(--edge) clamp(0.5rem, 1.2cqw, 1rem);
 	background: var(--paper);
@@ -142,9 +143,9 @@ h1 img {
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	width: min(2.75rem, 22cqw);
-	height: min(2.75rem, 22cqw);
-	margin-right: -0.625rem;
+	width: min(2.75rem, 14cqw);
+	height: min(2.75rem, 14cqw);
+	margin-right: max(-0.625rem, -2cqw);
 	text-decoration: none;
 }
 .open::before,
@@ -177,19 +178,23 @@ nav a {
 	white-space: nowrap;
 }
 main {
+	display: flex;
 	flex: 1;
+	flex-direction: column;
 }
 main > section {
 	scroll-margin-top: 8rem;
 }
 /* Paper gets the drawings too. */
 .intro,
-li {
+li,
+.dish-art,
+.dish-art::before {
 	-webkit-print-color-adjust: exact;
 	print-color-adjust: exact;
 }
 /* The drawings stand in one picture, three across and five down; without it the words stay where they are. */
-li::before {
+.programme li::before {
 	content: '';
 	flex: none;
 	aspect-ratio: 1;
@@ -198,9 +203,6 @@ li::before {
 .hero {
 	position: relative;
 	margin: clamp(0.75rem, 2cqw, 1.5rem) var(--edge) 0 calc(var(--edge) + 5cqw);
-}
-.hero-link {
-	display: block;
 }
 /* Until the illustration arrives, or without it, the dates stand on its sky and its description stays unseen. */
 .hero img {
@@ -290,14 +292,9 @@ li::before {
 }
 .programme,
 .menu,
-.story {
-	padding: clamp(1rem, 2.5cqw, 2rem) var(--edge) clamp(1.75rem, 4.4cqw, 3.5rem);
-}
+.story,
 .photos {
-	padding: clamp(1rem, 2.5cqw, 2rem) 0 clamp(1.75rem, 4.4cqw, 3.5rem);
-}
-.photos h2 {
-	padding-inline: var(--edge);
+	padding: var(--pad-y) var(--edge);
 }
 ul {
 	padding: 0;
@@ -318,7 +315,7 @@ h3 {
 	font-size: clamp(1.1875rem, 1rem + 0.6cqw, 1.4375rem);
 }
 /* Name over description, both beside the drawing. */
-li {
+.programme li {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
 	align-content: center;
@@ -329,26 +326,36 @@ li + li {
 	border-top: 1px solid var(--rule);
 }
 /* Enlarged text keeps most of a narrow page for the words. */
-li::before {
+.programme li::before {
 	grid-row: span 2;
 	width: min(clamp(3.125rem, 2.6rem + 2cqw, 4.25rem), 18cqw);
 }
-.menu li {
-	grid-template-columns: min(clamp(4.75rem, 4rem + 2.5cqw, 6.25rem), 28cqw) minmax(0, 1fr);
+.dish {
+	display: grid;
+	grid-template-columns: min(clamp(5rem, 22cqw, 6.25rem), 28cqw) minmax(0, 1fr);
+	align-items: center;
+	column-gap: 1rem;
+	padding-block: 0.75rem;
 }
-.menu li::before {
-	justify-self: center;
-}
-.dish::before {
-	content: none;
-}
-.dish img {
-	grid-row: span 2;
+.dish img,
+.dish-art {
 	width: 100%;
 	aspect-ratio: 1;
-	border-radius: 2px;
-	background: #e6dfd1;
+	border-radius: 3px;
+	background: #ebe3d5;
+}
+.dish img {
 	object-fit: cover;
+}
+.dish-art {
+	display: grid;
+	place-items: center;
+}
+.dish-art::before {
+	content: '';
+	width: 82%;
+	aspect-ratio: 1;
+	background: url('./icons.avif') var(--art) / 300% 500%;
 }
 h4,
 li p {
@@ -361,8 +368,11 @@ h4 {
 	font-weight: 700;
 	line-height: 1.2;
 }
-h4:last-child {
+.programme h4:last-child {
 	grid-row: span 2;
+	align-self: center;
+}
+.dish h4 {
 	align-self: center;
 }
 li p {
@@ -370,8 +380,10 @@ li p {
 	font-size: clamp(0.9375rem, 0.9rem + 0.2cqw, 1.0625rem);
 	line-height: 1.26;
 }
-/* A printed page keeps a group or a chapter whole. */
-section section {
+/* A printed page keeps a group, dish, photo or chapter whole. */
+section section,
+.dish,
+.frame {
 	break-inside: avoid;
 }
 .story {
@@ -411,67 +423,35 @@ section section {
 	color: #6a6259;
 	font-size: 0.8125rem;
 }
-/* Tight, edge-to-edge wall of mixed sizes; wide screens pack more photos per row with zero gaps. */
+/* Closed grid of mixed sizes on the same edges as the rest of the page: two columns on a phone, four when wide. */
 .wall {
 	display: grid;
-	grid-template-columns: repeat(6, minmax(0, 1fr));
-	grid-auto-rows: clamp(3.25rem, 15.5cqw, 4.5rem);
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-auto-rows: 9.8cqw;
 	grid-auto-flow: dense;
-	gap: 0.2rem;
-	margin-top: clamp(0.75rem, 2cqw, 1.25rem);
+	gap: 0.375rem;
 }
 .frame {
 	overflow: hidden;
-	background: #e6dfd1;
+	border-radius: 3px;
+	background: #ebe3d5;
 }
 .frame.lead {
-	grid-column: span 6;
-	grid-row: span 4;
+	grid-column: span 2;
+	grid-row: span 6;
 }
 .frame.wide {
-	grid-column: span 6;
-	grid-row: span 3;
-}
-.frame.feature {
-	grid-column: span 4;
-	grid-row: span 3;
-}
-.frame.half {
-	grid-column: span 3;
-	grid-row: span 4;
-}
-.frame.narrow {
 	grid-column: span 2;
-	grid-row: span 3;
+	grid-row: span 5;
+}
+.frame.tall {
+	grid-column: span 1;
+	grid-row: span 6;
 }
 .frame img {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
-}
-.credit {
-	padding: clamp(1.25rem, 3cqw, 2.25rem) var(--edge) clamp(1.75rem, 4.4cqw, 3.5rem);
-}
-.credit p {
-	max-width: 38rem;
-	margin-top: 0.75rem;
-	color: var(--muted);
-	line-height: 1.5;
-	text-wrap: pretty;
-}
-.credit a {
-	text-underline-offset: 0.2em;
-}
-[rel='license'] {
-	white-space: nowrap;
-}
-.credit .back {
-	display: inline-block;
-	margin-top: 1.25rem;
-	padding-block: 0.5rem;
-	color: var(--red);
-	font-weight: 700;
-	text-decoration: none;
 }
 @container (max-width: 470px) {
 	.hero img {
@@ -485,20 +465,19 @@ section section {
 }
 /* Too narrow for enlarged words beside a drawing. */
 @container (max-width: 9rem) {
-	li {
+	.programme li,
+	.dish {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	li::before,
-	.dish img,
-	h4:last-child {
+	.programme li::before,
+	.programme h4:last-child {
 		grid-row: auto;
 	}
 }
-/* An open phone has room for two of a closed phone's columns, side by side. */
+/* An open phone has room for two programme/story columns, three menu columns, and four photo columns. */
 @container (min-width: 40rem) {
 	.programme,
-	.story,
-	.menu ul {
+	.story {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		column-gap: var(--gap);
@@ -518,36 +497,48 @@ section section {
 		grid-row: span 3;
 		grid-template-rows: subgrid;
 	}
-	.menu li:nth-child(-n + 2) {
+	.menu ul {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: clamp(1.25rem, 2.5cqw, 2rem) clamp(1rem, 2cqw, 1.5rem);
+	}
+	.dish {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.55rem;
+		padding-block: 0;
 		border-top: 0;
 	}
-	/* Unfolded phone and tablet: three exact 12-column edge-to-edge bands with zero gaps. */
-	.wall {
-		grid-template-columns: repeat(12, minmax(0, 1fr));
-		grid-auto-rows: clamp(3.5rem, 7.2cqw, 5.5rem);
+	.dish img,
+	.dish-art {
+		aspect-ratio: 16 / 10;
 	}
-	.frame.wide,
-	.frame.feature,
-	.frame.narrow {
-		grid-row: span 4;
+	.dish-art::before {
+		width: auto;
+		height: 82%;
+	}
+	.dish h4 {
+		align-self: start;
 	}
 }
-/* Wide screens: two exact 14-column edge-to-edge bands (five photos per row, portrait and landscape matched to their frames). */
-@media (min-width: 72rem) {
+@container page (min-width: 40rem) {
 	.wall {
-		grid-template-columns: repeat(14, minmax(0, 1fr));
-		grid-auto-rows: clamp(4.75rem, 5.6cqw, 7.75rem);
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-auto-rows: 17.5cqw;
+		gap: 0.45rem;
 	}
-	.frame.lead,
-	.frame.wide,
-	.frame.feature {
-		grid-column: span 4;
-		grid-row: span 4;
-	}
-	.frame.half,
-	.frame.narrow {
+	.frame.lead {
 		grid-column: span 2;
-		grid-row: span 4;
+		grid-row: span 2;
+	}
+	.frame.wide {
+		grid-column: span 2;
+		grid-row: span 1;
+	}
+	.frame.tall {
+		grid-column: span 1;
+		grid-row: span 2;
 	}
 }
 /* The story reads as one line of years. */
@@ -558,8 +549,8 @@ section section {
 	}
 }
 @media screen {
-	/* Screen readers still hear each section's heading; visually the header or active link names it once. */
-	.programme h2,
+	/* Screen readers still hear each section's heading; visually the header or active link names it once, except Programma on home. */
+	.page:has(#programma:target, #nav-programma:target) .programme h2,
 	.menu h2,
 	.story h2,
 	.photos h2 {
@@ -572,21 +563,36 @@ section section {
 		clip-path: inset(50%);
 		white-space: nowrap;
 	}
-	.programme > section:first-of-type h3,
-	.menu > section:first-of-type h3,
+	/* On home, Programma sits directly below the hero rule under its own title. */
+	.page:not(
+			:has(
+				#programma:target,
+				#nav-programma:target,
+				#menu:target,
+				#nav-menu:target,
+				#storia:target,
+				#nav-storia:target,
+				#foto:target,
+				#nav-foto:target
+			)
+		)
+		.programme {
+		padding-top: 0;
+	}
+	.page:has(#programma:target, #nav-programma:target) .programme > section:first-of-type h3,
 	.story > section:first-of-type {
 		margin-top: 0;
 	}
-	.photos {
-		padding-top: 0.2rem;
-	}
-	.photos .wall {
-		margin-top: 0;
+	.page:has(#programma:target, #nav-programma:target) .programme > section:last-of-type li:last-child {
+		padding-bottom: 0;
 	}
 	@container (min-width: 40rem) {
-		.programme > section:nth-of-type(2) h3,
+		.page:has(#programma:target, #nav-programma:target) .programme > section:nth-of-type(2) h3,
 		.story > section:nth-of-type(2) {
 			margin-top: 0;
+		}
+		.page:has(#programma:target, #nav-programma:target) .programme > section:nth-last-of-type(2) li:last-child {
+			padding-bottom: 0;
 		}
 	}
 	@container (min-width: 64rem) {
@@ -594,42 +600,41 @@ section section {
 			margin-top: 0;
 		}
 	}
-	/* Exactly one section shows on screen: Programma by default, or whichever section is targeted. */
-	.page:not(:has(#festa:target, #nav-festa:target)) .festa,
-	.page:not(:has(#menu:target, #nav-menu:target)) .menu,
-	.page:not(:has(#storia:target, #nav-storia:target)) .story,
-	.page:not(:has(#foto:target, #nav-foto:target)) .photos,
-	.page:not(:has(#illustrazione:target, #nav-illustrazione:target)) .credit,
+	/* Home shows hero + programme; a header entry shows its section alone. */
 	.page:has(
-			#festa:target,
-			#nav-festa:target,
+			#programma:target,
+			#nav-programma:target,
 			#menu:target,
 			#nav-menu:target,
 			#storia:target,
 			#nav-storia:target,
 			#foto:target,
-			#nav-foto:target,
-			#illustrazione:target,
-			#nav-illustrazione:target
+			#nav-foto:target
 		)
-		.programme {
+		.festa,
+	.page:has(#menu:target, #nav-menu:target, #storia:target, #nav-storia:target, #foto:target, #nav-foto:target)
+		.programme,
+	.page:not(:has(#menu:target, #nav-menu:target)) .menu,
+	.page:not(:has(#storia:target, #nav-storia:target)) .story,
+	.page:not(:has(#foto:target, #nav-foto:target)) .photos {
 		display: none;
 	}
-	.page:not(
-			:has(
-				#festa:target,
-				#nav-festa:target,
-				#menu:target,
-				#nav-menu:target,
-				#storia:target,
-				#nav-storia:target,
-				#foto:target,
-				#nav-foto:target,
-				#illustrazione:target,
-				#nav-illustrazione:target
-			)
+	/* Any solo section shorter than the screen sits centred between the header and the bottom; taller ones start under the header and scroll. */
+	.page:has(
+			#programma:target,
+			#nav-programma:target,
+			#menu:target,
+			#nav-menu:target,
+			#storia:target,
+			#nav-storia:target,
+			#foto:target,
+			#nav-foto:target
 		)
-		.nav-programma,
+		main
+		> section {
+		margin-block: auto;
+	}
+	.page:has(#programma:target, #nav-programma:target) .nav-programma,
 	.page:has(#menu:target, #nav-menu:target) .nav-menu,
 	.page:has(#storia:target, #nav-storia:target) .nav-storia,
 	.page:has(#foto:target, #nav-foto:target) .nav-foto {
@@ -642,34 +647,33 @@ section section {
 	/* Folded phone: menu button in the header opens a full-screen list of the six words. */
 	@container (width < 36rem) {
 		.current {
+			min-width: 0;
 			margin-left: auto;
+			overflow: hidden;
 			color: var(--red);
-			font-size: min(clamp(1rem, 4.4cqw, 1.125rem), 6cqw);
+			font-size: min(clamp(1rem, 4.4cqw, 1.125rem), 5.5cqw);
 			font-weight: 700;
 			line-height: 1.2;
+			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
-		.page:not(:has(#festa:target, #menu:target, #storia:target, #foto:target, #illustrazione:target, .state:target))
-			.current-programma,
+		.page:has(#programma:target) .current-programma,
 		.page:has(#menu:target) .current-menu,
 		.page:has(#storia:target) .current-storia,
 		.page:has(#foto:target) .current-foto {
 			display: block;
 		}
 		/* Only the toggle matching the current section and menu state stays in the tree. */
-		.page:not(:has(#festa:target, #menu:target, #storia:target, #foto:target, #illustrazione:target, .state:target))
-			.open-programma,
-		.page:has(#festa:target) .open-festa,
+		.page:not(:has(#programma:target, #menu:target, #storia:target, #foto:target, .state:target)) .open-festa,
+		.page:has(#programma:target) .open-programma,
 		.page:has(#menu:target) .open-menu,
 		.page:has(#storia:target) .open-storia,
 		.page:has(#foto:target) .open-foto,
-		.page:has(#illustrazione:target) .open-illustrazione,
-		.page:has(#nav-programma:target) .close-programma,
 		.page:has(#nav-festa:target) .close-festa,
+		.page:has(#nav-programma:target) .close-programma,
 		.page:has(#nav-menu:target) .close-menu,
 		.page:has(#nav-storia:target) .close-storia,
-		.page:has(#nav-foto:target) .close-foto,
-		.page:has(#nav-illustrazione:target) .close-illustrazione {
+		.page:has(#nav-foto:target) .close-foto {
 			display: flex;
 		}
 		nav {
@@ -812,11 +816,23 @@ section section {
 	a:hover {
 		text-decoration: underline;
 	}
-	.toggle:hover {
+	.toggle:hover,
+	nav a:hover {
 		text-decoration: none;
 	}
+	@container (width >= 36rem) {
+		nav a:hover::after {
+			content: '';
+			background: currentColor;
+		}
+	}
+	@container (width < 36rem) {
+		nav a:hover {
+			text-decoration: underline;
+		}
+	}
 }
-/* Paper prints every section cleanly, with its title and the illustration credit. */
+/* Paper prints every section cleanly, with its title and no illustration credit. */
 @media print {
 	.head,
 	.bar {
@@ -827,18 +843,15 @@ section section {
 		break-after: avoid;
 	}
 	.toggle,
-	nav,
-	.credit h2,
-	.credit .back {
+	nav {
 		display: none;
 	}
-	.credit {
-		padding-top: 0.5rem;
-		border-top: 1px solid var(--rule);
+	.photos {
+		container-type: normal;
+		break-before: page;
 	}
-	.credit p {
-		max-width: none;
-		margin-top: 0;
-		font-size: 0.8125rem;
+	.photos .wall {
+		grid-auto-rows: 7.5rem;
+		margin-top: 0.75rem;
 	}
 }
