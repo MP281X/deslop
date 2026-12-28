@@ -7,6 +7,11 @@ import type {Game} from '#rules/game.ts'
 export function playerOf(game: Game, slot: number) {
 	return Option.map(
 		game.m.fighter(slot),
-		me => ({foe: other => game.m.fighter(other), land: game.land, me}) satisfies Player
+		me =>
+			({
+				foe: other => (game.m.on[other] === 1 ? game.m.fighter(other) : Option.none()),
+				land: game.land,
+				me
+			}) satisfies Player
 	)
 }

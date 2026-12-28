@@ -1,5 +1,5 @@
 // All a player does, and all that is written over the picture for it, behind one door.
-import {Array, Effect, MutableHashMap, Option, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Predicate, Option, pipe} from 'effect'
 
 import {Aim} from './aim.ts'
 import {makeBrush} from './brush.ts'
@@ -15,6 +15,7 @@ import {Marks, livesOf} from './marks.ts'
 import type {Standing} from './marks.ts'
 import strokeCode from './stroke.wgsl?raw'
 import {Strokes} from './strokes.ts'
+import {Tops} from './tops.ts'
 import {Touch} from './touch.ts'
 
 import type {GlassPassInfo} from '#render/engine.ts'
@@ -99,14 +100,17 @@ export class Hands {
 	private readonly marks: Marks
 	private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
 	private readonly strokes = {cords: new CordStrokes(), cuts: new CutStrokes(), marks: new Strokes()}
+	private readonly tops: Tops
 	private readonly touch = new Touch()
 
 	constructor(options: {
 		readonly canvas: HTMLCanvasElement
+		readonly land: Land
 		readonly run: (effect: Effect.Effect<void>) => void
 		readonly screen: HTMLElement
 		readonly signal: AbortSignal
 	}) {
+		this.tops = new Tops(options.land)
 		this.marks = new Marks(this.touch, this.strokes.marks)
 		this.grab = new Grab(() => this.touch.glass.edges)
 		this.ears = new Input({
@@ -215,6 +219,8 @@ export class Hands {
 		Option.map(scene.player, player => {
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
+				lock: scene.lock,
+				now: scene.at,
 				pitch: scene.eye.pitch,
 				shows: at => lens.holds(at),
 				yaw: scene.eye.yaw
@@ -229,11 +235,20 @@ export class Hands {
 		brushes.cut.draw(pass, this.strokes.cuts, this.glass)
 	}
 
+	prepare(player: Option.Option<Player>) {
+		return Effect.gen({self: this}, function* () {
+			const start = Option.getOrUndefined(player)
+			if (Predicate.isUndefined(start)) return
+			const aim = this.aimOf(start)
+			while (aim.ready(60, 40)) yield* Effect.yieldNow
+		})
+	}
+
 	private aimOf(player: Player) {
 		const aim = pipe(
 			this.aim,
 			Option.filter(one => one.me === player.me),
-			Option.getOrElse(() => ({aim: new Aim(player.me, player.land, player.foe), me: player.me}))
+			Option.getOrElse(() => ({aim: new Aim(player.me, player.land, player.foe, this.tops), me: player.me}))
 		)
 		this.aim = Option.some(aim)
 		return aim.aim

@@ -33,6 +33,7 @@ import {createEngine} from '#render/engine.ts'
 import type {CameraTuple, Engine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
 import {Game} from '#rules/game.ts'
+import type {Land} from '#rules/land.ts'
 import {createTestLand} from '#rules/land.ts'
 import {clamp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -83,7 +84,7 @@ export type FriendsSession = {
 
 export type PlayOptions = {
 	readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
-	readonly onFirstFrame: () => void
+	readonly onFirstFrame: (land: Land) => void
 	readonly opening: OpeningScreen
 	readonly screen: HTMLElement
 	readonly tracker: StartTracker
@@ -198,6 +199,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const lost = yield* Deferred.make<string>()
 		const hands = new Hands({
 			canvas,
+			land: localGame.land,
 			run: effect => {
 				runStretch(effect)
 			},
@@ -208,6 +210,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			return hands.ask({lock: -1, yaw: camera.yaw})
 		}
 		const backend = yield* createWorkerBackend()
+		const edges = yield* Effect.forkScoped(hands.prepare(playerOf(localGame, 0)))
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		markStartPhase('gpu:start')
 		const engine: Engine = yield* createEngine(canvas, {
@@ -229,6 +232,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			target: engine
 		})
 		yield* loader.first(0)
+		yield* Fiber.join(edges)
 		engine.cast.add(yield* Fiber.join(hero))
 		options.tracker.noteLoad()
 		markStartPhase('stretch:first')
@@ -325,7 +329,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				options.tracker.noteFirst()
 				options.tracker.noteRuns()
 				markStartPhase('first')
-				options.onFirstFrame()
+				options.onFirstFrame(localGame.land)
 				runStretch(
 					loadFigure(backend, FOE_LOOK).pipe(
 						Effect.map(engine.cast.add),

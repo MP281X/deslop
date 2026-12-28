@@ -1,4 +1,4 @@
-// The red cut of the hook, struck with a half dry brush over a thin edge of ink (lab/hook/cut.js).
+// A half-dry red cut with a torn paper edge.
 struct V{@builtin(position) p:vec4f,@location(0) at:vec2f,@location(1) @interpolate(flat) a:vec4f,@location(2) @interpolate(flat) b:vec4f}
 @group(0) @binding(0) var<uniform> glass:vec4f;
 fn chance(n:f32)->f32{return fract(sin(n*127.1+3.3)*43758.547);}
@@ -19,6 +19,8 @@ fn hairs(u:f32,v0:f32,long:f32,half:f32,q:f32,j:f32)->f32{
 	// half dry: the paper shows through in long streaks, more towards its end
 	let streak=wave(v*2.1+q*31)*.62+.38*wave(u*.22+v*1.3+q*13+j*.6);
 	return max(d,(streak-.98+.42*smoothstep(.12,.85,t))*2.4);}
+// the whole stroke without its hairs: long, pressed at the start, thin where it leaves
+fn edge(u:f32,v:f32,long:f32,half:f32,q:f32)->f32{let t=u/long;let w=half*(1.05*smoothstep(-.09,.2,t)-.85*smoothstep(.5,1.08,t))+.75*(wave(u*.42+q*11+select(0.,40.,v>0))-.5)*smoothstep(-.06,.1,t);return max(abs(v+.3*(wave(u*.16+q*5)-.5))-w,max(-u-1.2,u-long-1.5));}
 @fragment fn ink(o:V)->@location(0) vec4f{
 	let long=o.a.x;let half=o.a.y*.5;let q=o.a.z;let j=o.a.w;let u=o.at.x+long*.5;let t=clamp(u/long,0.,1.);let k=glass.z;
 	// under the thumb it splits along the brush: the one edge stays, the other is drawn off it, widest near where the blade went in
@@ -27,6 +29,7 @@ fn hairs(u:f32,v0:f32,long:f32,half:f32,q:f32,j:f32)->f32{
 	let v=select(y,max(y-gap,0.),y>0);
 	var red=hairs(u,v,long,half,q,j);
 	var ink=hairs(u-.5,v-.55,long+.7,half*1.04,q,j)-(-.7+2.1*wave(u*.2+q*17+sign(y)*4+j*.5));
+	let main=min(red,ink);
 	// now and then a thinner scratch beside it
 	if(chance(q+.6)<.55){let g=select(-1.,1.,chance(q+.7)<.5);let a=.12+.3*chance(q+.8);let e=a+.4+.2*chance(q+.9);let on=g*(half+max(g,0.)*gap+1.5+.7*chance(q+.5))+(t-.5)*2.2*(chance(q+.55)-.5);
 		let w=(.24+.42*wave(u*.5+q*3+j))*smoothstep(a-.02,a+.12,t)*(1-smoothstep(e-.25,e,t));let s=select(9.,abs(y-on)-w,w>.05);red=min(red,s);ink=min(ink,s-.55*wave(u*.3+q));}
@@ -36,4 +39,6 @@ fn hairs(u:f32,v0:f32,long:f32,half:f32,q:f32,j:f32)->f32{
 	if(gap>.05){red=max(red,min(y+.25*wave(u*.4+q*5),gap-y));}
 	red=max(red,off);ink=max(ink,off);
 	let hole=max(max(-y-.1,y-gap-.1),max(max(.05-gap,off),max(1.-u,u-long*.93)));ink=min(ink,hole);
-	let R=clamp(.5-red*k,0.,1.);let I=max(R,clamp(.5-ink*k,0.,1.));return vec4f(mix(vec3f(.045,.035,.06),vec3f(.95,.2,.09),R)*I,I);}
+	// round it all a torn edge of the paper, as the slash has it: red and ink stay readable before a red tree, a lantern, a dark wall
+	var paper=min(edge(u,y-gap*.5,long,half*1.12+gap*.6+.9,q),main-.4);if(torn>0||o.b.y<1){paper=max(paper,off);}
+	let R=clamp(.5-red*k,0.,1.);let I=max(R,clamp(.5-ink*k,0.,1.));let A=max(I,clamp(.5-paper*k,0.,1.));return vec4f(mix(vec3f(.96,.9,.8),mix(vec3f(.045,.035,.06),vec3f(.95,.2,.09),R),I)*A,A);}

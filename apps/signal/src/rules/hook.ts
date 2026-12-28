@@ -118,7 +118,7 @@ export class Hook {
 	private last = 0
 	// It has him: he is off the ground.
 	private out = false
-	private readonly roofs: Roofs
+	readonly roofs: Roofs
 	private safe = false
 	private readonly safeAt = new Vec()
 	private since = 0
@@ -149,11 +149,6 @@ export class Hook {
 		return this.fighter.alt > 0 && this.fighter.act.flies
 	}
 
-	// What it could hold.
-	get close() {
-		return this.roofs.close
-	}
-
 	private get left() {
 		return this.course.left
 	}
@@ -176,14 +171,14 @@ export class Hook {
 		return this.from.put(this.fighter.place.x, this.fighter.place.y + this.fighter.alt, this.fighter.place.z)
 	}
 
-	gather() {
+	private gather() {
 		this.roofs.gather(this.fighter.place.x, this.fighter.place.z)
 	}
 
 	// The place that was told, if it can be taken from where he is now.
 	told(input: ActorInput) {
 		this.gather()
-		if (input.who >= 0) return this.prey(input.who)
+		if (input.who >= 0) return this.prey(input.who, {skip: false})
 		return pipe(
 			this.roofs.close,
 			Array.findFirst(solid => isOn(solid, input.to)),
@@ -192,11 +187,11 @@ export class Hook {
 		)
 	}
 
-	fits(hold: Hold) {
+	private fits(hold: Hold) {
 		return this.roofs.sees(this.here(), hold) && this.roofs.isGood(hold.to) && this.roofs.plan(this.here(), hold)
 	}
 
-	prey(slot: number) {
+	prey(slot: number, options: {readonly skip: boolean}) {
 		return Option.flatMap(this.foe(slot), foe => {
 			const hold = {
 				at: new Vec().set(foe.rig.chest.at),
@@ -205,13 +200,13 @@ export class Hook {
 				to: new Vec(),
 				who: slot
 			} satisfies Hold
-			return this.catches(foe) && this.roofs.sees(this.here(), hold) && this.reaches(foe, hold.to)
+			return this.catches(foe) && this.roofs.sees(this.here(), hold) && this.reaches(foe, hold.to, options)
 				? Option.some<Hold>(hold)
 				: Option.none<Hold>()
 		})
 	}
 
-	private catches(foe: Fighter) {
+	catches(foe: Fighter) {
 		const far = exactHypot(
 			foe.place.x - this.fighter.place.x,
 			foe.place.z - this.fighter.place.z,
@@ -221,7 +216,7 @@ export class Hook {
 	}
 
 	// Before the enemy, on his own ground, an arm and a blade away.
-	private reaches(foe: Fighter, to: Vec) {
+	private reaches(foe: Fighter, to: Vec, options: {readonly skip: boolean}) {
 		const x = this.fighter.place.x - foe.place.x
 		const z = this.fighter.place.z - foe.place.z
 		const flat = exactHypot(x, z)
@@ -229,7 +224,7 @@ export class Hook {
 		const tx = foe.place.x + (x / length) * ARM
 		const tz = foe.place.z + (z / length) * ARM
 		to.put(tx, this.land.floor(tx, tz, foe.place.y + 0.5), tz)
-		return Math.abs(to.y - foe.place.y) <= 0.5 && this.roofs.straight(this.here(), to, 0.7)
+		return Math.abs(to.y - foe.place.y) <= 0.5 && (options.skip || this.roofs.straight(this.here(), to, 0.7))
 	}
 
 	// The thumb lands: what was shown is what is taken, nothing is looked for again.
@@ -617,7 +612,7 @@ export class Hook {
 	private isFree(to: Vec) {
 		return this.who < 0
 			? this.roofs.plan(this.here(), this.holdOf(to))
-			: Option.exists(this.thrownAt, foe => this.reaches(foe, to))
+			: Option.exists(this.thrownAt, foe => this.reaches(foe, to, {skip: false}))
 	}
 
 	// Off the ground.

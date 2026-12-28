@@ -1,9 +1,9 @@
 // Where a hook holds and where whoever hangs on it can land: tops he can stand on, and a free way there.
-import {Array, Number, Tuple} from 'effect'
+import {Array, Number, Tuple, Option, Predicate} from 'effect'
 
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Land} from './land.ts'
-import {larger, smaller} from './math.ts'
+import {clamp, larger, smaller} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import type {Tape} from './tape.ts'
@@ -32,6 +32,7 @@ const ROUND = Array.flatMap(Array.range(0, 5), nth => [
 ])
 
 // What the hook takes: a place on the edge of a roof, or an enemy.
+const TRIES = Array.range(0, OVER.length + Number.decrement(ROUND.length))
 export type Hold = {
 	readonly at: Vec
 	// The way out of the edge, nothing for an enemy.
@@ -89,6 +90,9 @@ export class Roofs {
 	private readonly land: Land
 	private readonly out = new Way()
 	private readonly spot = new Vec()
+	work = 0
+	private bar = Option.none<Solid>()
+	private readonly points = Array.empty<Vec>()
 	private readonly tried = new Vec()
 
 	constructor(land: Land) {
@@ -102,7 +106,7 @@ export class Roofs {
 	}
 
 	// Good enough to stand on: one level or one even slope that holds his feet, a body's room to every wall, dry.
-	isGood(place: Vec) {
+	isGood(place: Vec, close: readonly Solid[] = this.close) {
 		if (Math.abs(this.land.floor(place.x, place.z, place.y + 0.1) - place.y) > 0.06) return false
 		if (this.land.water(place.x, place.z) > place.y - 0.2) return false
 		const sides = Array.map(CLOCK, angle => {
@@ -115,9 +119,14 @@ export class Roofs {
 		return (
 			(flat || (even && !this.land.slick(place.x, place.z, place.y))) &&
 			!Array.some(
-				this.close,
+				close,
 				solid =>
-					solid.y1 >= place.y + 0.3 && solid.y0 <= place.y + 1.95 && solid.away(place.x, place.z, this.out).d < ROOM
+					solid.y1 >= place.y + 0.3 &&
+					solid.y0 <= place.y + 1.95 &&
+					(isSlanted(solid)
+						? solid.gap(place.x, Number.increment(place.y), place.z, this.out)
+						: solid.away(place.x, place.z, this.out)
+					).d < ROOM
 			)
 		)
 	}
@@ -138,24 +147,35 @@ export class Roofs {
 
 	// The way there: one curve, straight at first, close over the edge and down behind it.
 	plan(from: Vec, hold: Hold) {
+		return Array.some(TRIES, n => this.way(n, from, hold) === 1)
+	}
+
+	// One try at the curve. A phone may budget the tries over multiple pictures;
+	// when the hook is thrown the simulation always finds the first free one.
+	way(n: number, from: Vec, hold: Hold) {
 		const a = (from.x - hold.at.x) * hold.out.x + (from.z - hold.at.z) * hold.out.z
 		const b = (hold.at.x - hold.to.x) * hold.out.x + (hold.at.z - hold.to.z) * hold.out.z
-		if (a < 0.05 || b < 0.05) return this.straight(from, hold.to, 0.3)
+		if (a < 0.05 || b < 0.05) {
+			if (n > 3) return -1
+			return this.arc(from, hold.to, 0.3, n) ? 1 : 0
+		}
+		const up = OVER[n]
+		if (Predicate.isUndefined(up)) {
+			const round = ROUND[n - OVER.length]
+			if (Predicate.isUndefined(round)) return -1
+			return this.roundEdge(from, hold, round) ? 1 : 0
+		}
 		const share = a / (a + b)
 		const level = from.y + (hold.to.y - from.y) * share + 0.25
 		this.spot.x = from.x + (hold.to.x - from.x) * share
 		this.spot.z = from.z + (hold.to.z - from.z) * share
-		return (
-			Array.some(OVER, up => {
-				this.spot.y = larger(hold.at.y + up, level)
-				const high = this.through(from, hold.to) - hold.at.y - up
-				if (high > 0.15 && from.y < hold.at.y) {
-					this.spot.y = larger(this.spot.y - high + 0.1, hold.at.y + 0.5)
-					this.through(from, hold.to)
-				}
-				return this.free(from, hold.to)
-			}) || Array.some(ROUND, round => this.roundEdge(from, hold, round))
-		)
+		this.spot.y = larger(hold.at.y + up, level)
+		const high = this.through(from, hold.to) - hold.at.y - up
+		if (high > 0.15 && from.y < hold.at.y) {
+			this.spot.y = larger(this.spot.y - high + 0.1, hold.at.y + 0.5)
+			this.through(from, hold.to)
+		}
+		return this.free(from, hold.to) ? 1 : 0
 	}
 
 	private roundEdge(from: Vec, hold: Hold, round: {readonly out: number; readonly up: number}) {
@@ -184,10 +204,12 @@ export class Roofs {
 
 	// With nothing to go over, an arch.
 	straight(from: Vec, to: Vec, up: number) {
-		return Array.some(FOUR, nth => {
-			this.tried.put((from.x + to.x) / 2, larger(from.y, to.y) + up + nth * 0.8, (from.z + to.z) / 2)
-			return this.free(from, to)
-		})
+		return Array.some(FOUR, n => this.arc(from, to, up, n))
+	}
+
+	private arc(from: Vec, to: Vec, up: number, nth: number) {
+		this.tried.put((from.x + to.x) / 2, larger(from.y, to.y) + up + nth * 0.8, (from.z + to.z) / 2)
+		return this.free(from, to)
 	}
 
 	// Whether that bend gets him there too.
@@ -208,24 +230,48 @@ export class Roofs {
 				solid.y0 <= larger(from.y, bend.y) + 1.9 &&
 				solid.y1 >= smaller(from.y, to.y)
 		)
-		const steps = Math.ceil((bend.distance(from) + to.distance(bend)) / 0.3)
-		for (const nth of Array.range(1, steps)) {
-			const t = nth / steps
+		const steps = smaller(400, Math.ceil((bend.distance(from) + to.distance(bend)) / 0.3))
+		const line = Array.makeBy(steps, index => {
+			const t = Number.increment(index) / steps
 			const u = 1 - t
-			const x = u * u * from.x + 2 * u * t * bend.x + t * t * to.x
-			const y = u * u * from.y + 2 * u * t * bend.y + t * t * to.y
-			const z = u * u * from.z + 2 * u * t * bend.z + t * t * to.z
-			if (this.land.floor(x, z, y + 0.35) > y + 0.3 || this.hits(near, x, y, z)) return false
+			const point = this.points[index] ?? new Vec()
+			this.points[index] = point
+			return point.put(
+				u * u * from.x + 2 * u * t * bend.x + t * t * to.x,
+				u * u * from.y + 2 * u * t * bend.y + t * t * to.y,
+				u * u * from.z + 2 * u * t * bend.z + t * t * to.z
+			)
+		})
+		this.bar = Option.filter(this.bar, solid => Array.some(near, one => one === solid))
+		if (Option.exists(this.bar, solid => Array.some(line, p => this.hits(solid, p)))) {
+			this.work -= 1.5
+			return false
+		}
+		this.work -= 2 + near.length * 0.1
+		for (const part of Array.chunksOf(line, 8)) {
+			for (const wall of near) {
+				if (Array.some(part, p => this.hits(wall, p))) {
+					this.bar = Option.some(wall)
+					return false
+				}
+			}
+		}
+		for (const p of line) {
+			this.work -= 1.3
+			if (this.land.floor(p.x, p.z, p.y + 0.35) > p.y + 0.3) return false
 		}
 		this.start.set(from)
 		this.bend.set(bend)
 		return true
 	}
 
-	private hits(near: readonly Solid[], x: number, y: number, z: number) {
-		return Array.some(
-			near,
-			solid => solid.y1 >= y + 0.02 && solid.y0 <= y + TALL && solid.away(x, z, this.out).d < WIDE
+	private hits(solid: Solid, p: Vec) {
+		if (solid.y1 < p.y + 0.02 || solid.y0 > p.y + TALL || !solid.beside(p.x, p.z, 0.35)) return false
+		return (
+			(isSlanted(solid)
+				? solid.gap(p.x, clamp(solid.centre.y, p.y + 0.3, p.y + 1.6), p.z, this.out)
+				: solid.away(p.x, p.z, this.out)
+			).d < WIDE
 		)
 	}
 

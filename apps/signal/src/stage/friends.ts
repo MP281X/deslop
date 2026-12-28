@@ -12,7 +12,7 @@ import type {Standing} from '#hands/marks.ts'
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import {Feeling, StartRecord} from '#lobby/contract.ts'
 import {Game} from '#rules/game.ts'
-import {createTestLand} from '#rules/land.ts'
+import type {Land} from '#rules/land.ts'
 import {FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 
@@ -25,9 +25,10 @@ function moveLabel(move: number) {
 
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	entryPath: string,
+	land: Land,
 	onReady: (session: FriendsSession) => void
 ) {
-	const link = yield* LobbyLink.make(() => new Game(createTestLand()))
+	const link = yield* LobbyLink.make(() => new Game(land))
 	const runSound = yield* FiberSet.makeRuntime()
 	const sound = new FightSound(effect => {
 		runSound(effect)

@@ -38,7 +38,7 @@ Effect.gen(function* () {
 	return yield* Effect.tapCause(
 		playGame({
 			friends,
-			onFirstFrame: () => {
+			onFirstFrame: land => {
 				if (friendsRequested.current) return
 				friendsRequested.current = true
 				const entryPath = new URL(import.meta.url).pathname
@@ -48,7 +48,7 @@ Effect.gen(function* () {
 						try: () => import('#stage/friends.ts')
 					}).pipe(
 						Effect.flatMap(mod =>
-							mod.startFriends(entryPath, session => {
+							mod.startFriends(entryPath, land, session => {
 								friends.current = Option.some(session)
 							})
 						),
