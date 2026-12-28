@@ -72,7 +72,7 @@ fn painted(i:Seen)->vec4f{
  let a=textureSample(art,artSampler,i.uv);let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
  let v=normalize(frame.eye.xyz-i.w);
  if(m==19u){return vec4f(caged(i,v),1.);}
- if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),smoothstep(.49,.51,frame.mode.z)),i.w),1.);} // a pencil line
+ if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),step(.5,frame.mode.z)),i.w),1.);} // a pencil line
  let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u||m==30u||m==31u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
@@ -206,7 +206,7 @@ fn inInk(w:vec3f)->bool{return frame.zone.z>0.&&distance(w.xz,frame.zone.xy)<fra
  return Rim(P+vec4f(out*wide*2./frame.screen.xy*P.w,.00025*P.w,0.),p,j,lit);
 }
 @fragment fn contourInk(i:Rim)->@location(0) vec4f{
- if(i.j<-.5){return vec4f(solidAir(mix(vec3f(.95,.90,.79),vec3f(.105,.10,.17),smoothstep(.49,.51,frame.mode.z)),i.w),1.);}
+ if(i.j<-.5){return vec4f(solidAir(mix(vec3f(.95,.90,.79),vec3f(.105,.10,.17),step(.5,frame.mode.z)),i.w),1.);}
  if(frame.edition.y>1.&&i.j<.11){discard;}
  return vec4f(solidAir(mix(inkBlack,vec3f(.97,.95,.90),smoothstep(.35,.6,i.lit)),i.w),1.);
 }
