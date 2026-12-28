@@ -10,6 +10,7 @@ import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 
 const THIN = /rail|awning|lantern|crown|tree top|cable|rope/u
+const CLEARANCE = 0.22
 const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
@@ -213,7 +214,7 @@ export class Room {
 			const t = i / 14
 			const y = a.y + (b.y - a.y) * t
 			const h = this.land.ground(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
-			const d = larger(-9, y - 0.22 - h)
+			const d = larger(-9, y - CLEARANCE - h)
 			if (d < 0) {
 				this.stop = (Number.decrement(i) + ground.previous / (ground.previous - d)) / 14
 				return smaller(ground.reach, this.stop)
@@ -224,6 +225,29 @@ export class Room {
 		return ground.reach
 	}
 
+	// A low orbit can outrun the spring on a hill. Let the lens ride
+	// just above the slope without turning it. At a cliff, find the
+	// last safe point instead of lifting the player out of the picture.
+	settle(out: Vec, delta: Vec, desired: number, length: number) {
+		const arm = smaller(desired, length * this.groundLimit + 0.65)
+		const eye = out.sum(this.at, delta, arm / length)
+		if (arm === length) return arm
+		const gap = this.land.ground(eye.x, eye.z) + CLEARANCE - eye.y
+		if (gap <= 0.47) {
+			eye.y += larger(0, gap)
+			return arm
+		}
+		const span = {hi: arm, lo: 0}
+		while (span.hi - span.lo > 0.01) {
+			const x = (span.lo + span.hi) * 0.5
+			eye.sum(this.at, delta, x / length)
+			if (this.land.ground(eye.x, eye.z) + CLEARANCE > eye.y + smaller(0.47, 0.27 * x)) span.hi = x
+			else span.lo = x
+		}
+		eye.sum(this.at, delta, span.lo / length)
+		eye.y = larger(eye.y, this.land.ground(eye.x, eye.z) + CLEARANCE)
+		return span.lo
+	}
 	reach(delta: Vec, dt: number, state: {readonly reset: boolean}) {
 		this.close = this.around.take(this.at, 10, dt)
 		this.climb(delta, dt, state)
