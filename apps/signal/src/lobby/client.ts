@@ -378,7 +378,7 @@ export class LobbyLink {
 				)
 				const silent = Effect.repeat(
 					Effect.sync(() => this.begun && this.nowMs() - this.received > 1500),
-					{schedule: Schedule.spaced('250 millis'), until: quiet => quiet}
+					{schedule: Schedule.spaced('100 millis'), until: quiet => quiet}
 				)
 
 				const goodbye = Effect.scoped(

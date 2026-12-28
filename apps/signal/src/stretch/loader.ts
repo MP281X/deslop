@@ -24,7 +24,7 @@ import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import pressWasmUrl from './press.wasm?url'
-import {SIGNS, StoodStill, standsStill} from './signs.ts'
+import {SIGNS, StoodStill, standsStill, tellTrouble} from './signs.ts'
 import {AHEAD_STRETCHES, PIECE_BYTES, WorkerKind, decodeStretchFromWorker} from './spec.ts'
 import type {
 	StretchBuildResult,
@@ -44,6 +44,8 @@ import {forRange} from '#rules/math.ts'
 const SILENT = 5
 // Seconds a worker may take for one job before another gets it: the longest took a Mac 1.6.
 const JOB = 10
+// Downloads and workers that failed and have not come yet.
+const LATE = MutableRef.make(0)
 
 export class StretchError {
 	readonly _tag = 'StretchError'
@@ -81,6 +83,38 @@ export type StretchLoaderOptions = {
 	readonly list: readonly StretchSpec[]
 	readonly onPart?: (id: string, workMs: number) => void
 	readonly target: StretchUploadTarget
+}
+
+// Runs until it has come. The cover says so meanwhile, unless it comes the first time.
+const insist = Effect.fnUntraced(function* <A, E, R>(
+	what: string,
+	work: Effect.Effect<A, E, R>,
+	again: (work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+) {
+	const late = MutableRef.make(false)
+	return yield* work.pipe(
+		Effect.tapError(() =>
+			Effect.sync(() => {
+				MutableRef.increment(SIGNS)
+				if (!late.current) MutableRef.increment(LATE)
+				late.current = true
+				tellTrouble(what)
+			})
+		),
+		again,
+		Effect.ensuring(
+			Effect.sync(() => {
+				if (!late.current) return
+				MutableRef.decrement(LATE)
+				if (LATE.current === 0) tellTrouble('back')
+			})
+		)
+	)
+})
+
+// A job whose worker failed goes to the next one.
+function redo<A, R>(job: Effect.Effect<A, StretchError, R>) {
+	return insist('server', job, Effect.retry({times: 2, while: cause => cause instanceof StretchError}))
 }
 
 // A worker that crashed or stopped answering fails its job, and another takes the next one.
@@ -140,10 +174,13 @@ function makeSerialWorker() {
 					MutableHashMap.set(open, nextId.current, deferred)
 					running().postMessage(makeRequest(nextId.current), {transfer: [...transfer]})
 					// A phone that needs longer gets twice as long the next time.
-					const late = Effect.sync(() => {
-						stop('Stretch worker stood still')
-					}).pipe(Effect.delay(Duration.seconds(JOB * 2 ** failures.current)), Effect.andThen(Effect.never))
-					return yield* Effect.raceFirst(Deferred.await(deferred), late)
+					return yield* Effect.raceFirst(
+						Deferred.await(deferred),
+						Effect.mapError(standsStill('Stretch worker', nextId, JOB * 2 ** failures.current), cause => {
+							stop(cause.message)
+							return new StretchError({cause, message: 'Stretch worker stood still'})
+						})
+					)
 				})
 			)
 		}
@@ -153,11 +190,6 @@ function makeSerialWorker() {
 export type WorkerBackend = StretchBackend & {
 	readonly download: (url: string) => Effect.Effect<ArrayBuffer, StretchError>
 	readonly unpackFigure: (pack: FigurePack) => Effect.Effect<FigureMesh, StretchError>
-}
-
-// Tells the cover whether the line is there.
-function tellLine(detail: string) {
-	dispatchEvent(new CustomEvent('trouble', {detail}))
 }
 
 const readCounted = Effect.fnUntraced(function* (
@@ -179,32 +211,25 @@ const readCounted = Effect.fnUntraced(function* (
 // A file this page was built with. A line that breaks or brings nothing is tried until it is back; a server that no longer has the file fails it.
 const fetchBytes = Effect.fnUntraced(function* (url: string) {
 	const signs = MutableRef.make(0)
-	const missed = MutableRef.make(false)
-	return yield* fetchDecoded(
-		HttpClientRequest.get(new URL(url, location.href)),
-		response => readCounted(response, signs),
-		'5 minutes'
-	).pipe(
-		Effect.raceFirst(standsStill(url, signs, SILENT)),
-		Effect.tapError(() =>
-			Effect.sync(() => {
-				MutableRef.increment(SIGNS)
-				missed.current = true
-				tellLine('line')
+	return yield* Effect.mapError(
+		insist(
+			'line',
+			Effect.raceFirst(
+				fetchDecoded(
+					HttpClientRequest.get(new URL(url, location.href)),
+					response => readCounted(response, signs),
+					'5 minutes'
+				),
+				standsStill(url, signs, SILENT)
+			),
+			// For about an hour of being looked at.
+			Effect.retry({
+				schedule: Schedule.min([Schedule.exponential('500 millis'), Schedule.spaced('4 seconds')]),
+				times: 900,
+				while: cause => cause instanceof StoodStill || HttpClient.isTransientError(cause)
 			})
 		),
-		// For about an hour of being looked at.
-		Effect.retry({
-			schedule: Schedule.min([Schedule.exponential('500 millis'), Schedule.spaced('4 seconds')]),
-			times: 900,
-			while: cause => cause instanceof StoodStill || HttpClient.isTransientError(cause)
-		}),
-		Effect.mapError(cause => new StretchError({cause, message: `Download failed: ${url}`})),
-		Effect.ensuring(
-			Effect.sync(() => {
-				if (missed.current) tellLine('back')
-			})
-		)
+		cause => new StretchError({cause, message: `Download failed: ${url}`})
 	)
 })
 
@@ -223,6 +248,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 	const services = yield* Effect.context<HttpClient.HttpClient>()
 	const landWorker = makeSerialWorker()
 	const pressWorker = makeSerialWorker()
+	const pressing = Semaphore.makeUnsafe(1)
 	// Another worker needs its own press.
 	const [openedPress, forgetPress] = yield* Effect.cachedInvalidateWithTTL(
 		fetchBytes(pressWasmUrl).pipe(
@@ -231,6 +257,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 		),
 		Duration.infinity
 	)
+	const pressed = Effect.tapError(openedPress, () => forgetPress)
 
 	return {
 		buildStretch(spec) {
@@ -248,7 +275,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 						? Effect.succeed(Tuple.make(decodeStretchFromWorker(response.land), response.ms))
 						: Effect.fail(new StretchError({cause: response.bad, message: 'Land build failed'}))
 				),
-				Effect.retry({times: 2, while: cause => cause instanceof StretchError})
+				redo
 			)
 		},
 		destroy() {
@@ -258,17 +285,22 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 		download: url => Effect.provide(fetchBytes(url), services),
 		unpackFigure(pack) {
 			return Effect.gen(function* () {
-				const [bytes] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), openedPress], {
-					concurrency: 2
+				const [bytes, astc] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), compressed, pressed], {
+					concurrency: 3
 				})
-				const astc = yield* compressed
-				const response = yield* pressWorker.send(id => ({astc, bytes, id, kind: WorkerKind.Figure, pack}), [bytes])
+				// One figure at a time from the press on, or the next one would meet a new worker without its press.
+				const response = yield* pressing.withPermits(1)(
+					Effect.andThen(
+						pressed,
+						Effect.tapError(
+							pressWorker.send(id => ({astc, bytes, id, kind: WorkerKind.Figure, pack}), [bytes]),
+							() => forgetPress
+						)
+					)
+				)
 				if (Predicate.isNotUndefined(response.figure)) return response.figure
 				return yield* Effect.fail(new StretchError({cause: response.bad, message: 'Figure unpacking failed'}))
-			}).pipe(
-				Effect.tapError(() => forgetPress),
-				Effect.retry({times: 2, while: cause => cause instanceof StretchError})
-			)
+			}).pipe(redo)
 		}
 	} satisfies WorkerBackend
 })

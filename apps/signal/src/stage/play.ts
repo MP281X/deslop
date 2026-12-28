@@ -271,7 +271,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		options.opening.progress(0.78)
 
 		document.body.classList.add('on')
-		document.body.classList.remove('failed')
 		const spawn = yield* pipe(
 			loader.extra('lisbon'),
 			Option.flatMap(extra => Array.head(extra.line)),
@@ -681,6 +680,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				if (bootFailures.current > 3) return Effect.failCause(cause)
 			}
 			options.watch.happened('begun anew')
+			if (!everRan.current) options.opening.rest(Option.some('ours'))
 			return Effect.logWarning('Signal renderer restarting', message).pipe(
 				Effect.andThen(everRan.current ? Effect.void : options.renew),
 				Effect.andThen(Effect.sleep('200 millis'))

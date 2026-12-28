@@ -4,6 +4,11 @@ import {Effect, MutableRef} from 'effect'
 // Everything the opening waits for counts here.
 export const SIGNS = MutableRef.make(0)
 
+// Tells the cover that the line or the server keeps the opening waiting, or that it is back.
+export function tellTrouble(detail: string) {
+	dispatchEvent(new CustomEvent('trouble', {detail}))
+}
+
 export class StoodStill {
 	readonly _tag = 'StoodStill'
 	readonly message: string

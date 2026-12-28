@@ -5,7 +5,7 @@ import {HttpClientRequest} from 'effect/http'
 
 import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
-import {SIGNS, StoodStill, standsStill} from '#stretch/signs.ts'
+import {SIGNS, StoodStill, standsStill, tellTrouble} from '#stretch/signs.ts'
 
 // Seconds in which a part of the program must come, or anything else the opening waits for.
 const PART = 10
@@ -30,10 +30,15 @@ export function renewed(entryPath: string) {
 	)
 }
 
-// Loads the page anew once there is a server to load it from: without one the browser would show a page of its own.
+// Loads the page anew once there is a server to load it from: without one the browser would show a page of its own. An opening that got in meanwhile is left alone.
 export const again = page.pipe(
+	Effect.tapError(() =>
+		Effect.sync(() => {
+			tellTrouble('line')
+		})
+	),
 	Effect.retry({schedule: Schedule.spaced('2 seconds'), times: 1800, while: Predicate.isNotUndefined}),
-	Effect.andThen(reload)
+	Effect.andThen(Effect.suspend(() => (document.getElementById('cover')?.className === 'done' ? Effect.void : reload)))
 )
 
 // A part of this page's program. Safari never asks again for one that failed, so a fresh page does; one that is fresh already says that it can't go on.

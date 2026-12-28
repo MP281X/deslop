@@ -102,7 +102,8 @@ export class Watch {
 	private phases: readonly {readonly at: number; readonly end: number; readonly name: string}[] = []
 	private faults = 0
 	private ready = 0
-	private left = false
+	// The opening ended without a play.
+	private over = false
 
 	private readonly gaps = new Float64Array(PICTURES)
 	private readonly works = new Float64Array(PICTURES)
@@ -222,12 +223,16 @@ export class Watch {
 	}
 
 	private waits() {
-		if (this.ready === 0 && !this.left) this.tellOpening('waiting', Exit.void)
+		if (this.ready === 0 && !this.over) this.tellOpening('waiting', Exit.void)
 	}
 
 	fails(cause: Cause.Cause<unknown>) {
-		if (this.ready === 0) this.tellOpening('failed', Exit.failCause(cause))
-		else this.fault(cause)
+		if (this.ready > 0) {
+			this.fault(cause)
+		} else if (!this.over) {
+			this.over = true
+			this.tellOpening('failed', Exit.failCause(cause))
+		}
 	}
 
 	fault(cause: Cause.Cause<unknown>) {
@@ -447,8 +452,8 @@ export class Watch {
 		if (this.ready > 0) {
 			this.close()
 			this.pauses()
-		} else if (!this.left) {
-			this.left = true
+		} else if (!this.over) {
+			this.over = true
 			this.tellOpening('left', Exit.void)
 		}
 	}

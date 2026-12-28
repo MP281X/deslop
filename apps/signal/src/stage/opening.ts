@@ -736,7 +736,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	}
 
 	function rest(kind: Option.Option<string>) {
-		if (Option.contains(restState.current, 'none')) return
+		if (Option.contains(restState.current, 'none') || (failed.current && !Option.contains(kind, 'none'))) return
 		if (Option.getOrUndefined(kind) === Option.getOrUndefined(restState.current)) return
 		const from = restState.current
 		restState.current = kind
@@ -790,7 +790,6 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 				coverEl.dataset['rest'] = targetKind
 				coverEl.classList.toggle('opening', !finished.current)
 				document.body.classList.add('on')
-				document.body.classList.remove('failed')
 				face(Option.some('low'))
 				lookAround()
 				bladeAnim.current = animateBladeEntry({
