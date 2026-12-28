@@ -52,6 +52,22 @@ export class Arrival {
 	constructor(start: {readonly x: number; readonly y: number; readonly z: number}) {
 		this.base = new Vec(start.x, start.y, start.z)
 	}
+	// Render the authored starting pose before the movement data arrives.
+	first(aspect: number) {
+		return {
+			cam: this.lens([this.base.x, this.base.y, this.base.z, 0, 0, 0], this.base, aspect),
+			pose: this.settle({
+				cloth: Record.map(opening.cloth, points => new Float32Array(points.length)),
+				ink: 0,
+				pieces: new Float32Array(opening.pieces.length),
+				ribbons: Array.map(opening.ribbons, band => ({
+					name: band.name,
+					points: new Float32Array(band.points.length),
+					width: new Float32Array(band.width)
+				}))
+			})
+		}
+	}
 	get gate() {
 		return this.share
 	}

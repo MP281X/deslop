@@ -2,6 +2,7 @@
 // same vertices, so decode the table once, not once per reference.
 import {Array, Option, Predicate, Number} from 'effect'
 
+import {leaves} from './leaf.ts'
 import type {StretchBuildResult} from './spec.ts'
 
 import type {BlockLayer, BlockModel, Form} from '#render/pack.ts'
@@ -12,7 +13,10 @@ export function formsOf(buffer: ArrayBuffer) {
 	const source = new Parcel(buffer)
 	const counts = source.words()
 	const table = source.words()
-	const forms = Array.makeBy(atNum(counts, 1), () => {
+	const recipes = source.words()
+	const forms = Array.makeBy(atNum(counts, 1), k => {
+		const seed = atNum(recipes, k)
+		if (seed > 0) return leaves(seed)
 		const v = source.floats()
 		const index = source.bytes()
 		return {
@@ -46,7 +50,7 @@ export function blocks(source: Parcel, location: {readonly street: boolean}) {
 					Array.map(names, (name, i) => ({name, row: rows.subarray(i * 13, i * 13 + 13), street: location.street}))
 				)
 	const chunks = Uint8Array.from(source.bytes()).buffer
-	const instances = source.floats()
+	const instances = location.street ? source.floatsByColumn(20) : source.floats()
 	const lamps = source.floats()
 	const poses = source.floats()
 	return {
@@ -62,9 +66,11 @@ export function blocks(source: Parcel, location: {readonly street: boolean}) {
 	} satisfies BlockLayer
 }
 export function town(buffer: ArrayBuffer): StretchBuildResult {
+	const source = new Parcel(buffer)
+	const at = source.doubles()
 	return {
 		body: {
-			layers: [blocks(new Parcel(buffer), {street: true})],
+			layers: [blocks(source, {street: true})],
 			light: Option.none(),
 			mid: [77, 8, 58],
 			origin: [0, 0, 0],
@@ -72,6 +78,6 @@ export function town(buffer: ArrayBuffer): StretchBuildResult {
 			sheets: [],
 			wind: [0.84, 0.54]
 		},
-		extra: {line: []}
+		extra: {line: [[atNum(at, 0), atNum(at, 1), atNum(at, 2)]]}
 	}
 }

@@ -17,7 +17,6 @@ import {
 	pipe
 } from 'effect'
 
-import {Actors} from './actors.ts'
 import type {OpeningScreen} from './opening.ts'
 import {playerOf} from './player.ts'
 import {markStartPhase} from './start-record.ts'
@@ -27,18 +26,13 @@ import cityUrl from '#bin/lisbon.bin?url'
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {Arrival} from '#figure/settle.ts'
-import {Camera} from '#hands/camera.ts'
-import {CityView} from '#hands/city-view.ts'
-import {Hands, makeBrushes} from '#hands/hands.ts'
 import type {Player} from '#hands/hands.ts'
 import type {Standing} from '#hands/marks.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
 import type {Engine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
-import {City} from '#rules/city.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
@@ -118,7 +112,7 @@ export type FriendsSession = {
 
 export type PlayOptions = {
 	readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
-	readonly onFirstFrame: (land: () => Land) => void
+	readonly onLand: (land: () => Land) => void
 	readonly opening: OpeningScreen
 	readonly screen: HTMLElement
 	readonly tracker: StartTracker
@@ -171,18 +165,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	options.screen.replaceChildren(canvas)
 
 	const calm = matchMedia('(prefers-reduced-motion: reduce)')
-	// Both copies stand on the same plan, even before the first welcome.
-	const scenery = yield* Effect.forkScoped(loadParcel(sightUrl))
 	const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
-	const bytes = yield* loadParcel(cityUrl)
-	const city = new City(bytes)
-	const localGame = new Game(city)
-	localGame.start(0)
-	localGame.join(0)
-	const streets = new CityView(city, yield* Fiber.join(scenery))
-	const camera = new Camera(streets)
-	const arrival = new Arrival(localGame.land.start.hero)
-	const localStepOrigin = MutableRef.make(nowMs())
 
 	function syncSize() {
 		const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1
@@ -206,21 +189,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	return yield* Effect.gen(function* () {
 		const runStretch = yield* FiberSet.makeRuntime()
 		const lost = yield* Deferred.make<string>()
-		const hands = new Hands({
-			canvas,
-			land: localGame.land,
-			run: effect => {
-				runStretch(effect)
-			},
-			screen: options.screen,
-			signal: yield* Effect.abortSignal
-		})
-		function readControlInput() {
-			return hands.ask({lock: camera.track.slot, yaw: camera.track.yaw})
-		}
 		const models = yield* Fiber.join(forms)
-		const backend = yield* createWorkerBackend(models)
-		const edges = yield* Effect.forkScoped(hands.prepare(playerOf(localGame, 0)))
+		const backend: WorkerBackend = yield* createWorkerBackend(models)
+		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		markStartPhase('gpu:start')
 		const paint = MutableRef.make(Option.none<Effects>())
@@ -234,8 +205,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
 			}
 		})
-		const actors = new Actors(engine.cast)
-		const brushes = yield* makeBrushes(engine.device, engine.glass)
+		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
 		options.tracker.noteGpu()
 		markStartPhase('gpu:ready')
 		options.opening.progress(0.45)
@@ -249,7 +219,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			target: engine
 		})
 		yield* loader.first(0)
-		yield* Fiber.join(edges)
+
 		engine.cast.add(yield* Fiber.join(hero))
 		options.tracker.noteLoad()
 		markStartPhase('stretch:first')
@@ -257,7 +227,37 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 
 		document.body.classList.add('on')
 		document.body.classList.remove('failed')
-		localStepOrigin.current = nowMs() - (localGame.m.tick * 1000) / HZ
+		const spawn = yield* pipe(
+			loader.extra('lisbon'),
+			Option.flatMap(extra => Array.head(extra.line)),
+			Effect.fromOption
+		)
+		const arrival = new Arrival({x: spawn[0], y: spawn[1], z: spawn[2]})
+		const first = arrival.first(canvas.width / Number.max(1, canvas.height))
+		engine.cast.write(0, HERO_LOOK, first.pose)
+		engine.draw({cam: first.cam, seconds: 0, state: {gate: arrival.gate, hero: spawn}, time: nowMs() / 1000})
+		options.tracker.noteFirst()
+		markStartPhase('first')
+		const reveal = yield* Effect.forkScoped(options.opening.finish)
+
+		const [motion, bytes, sight] = yield* Effect.all(
+			[Effect.promise(() => import('./running.ts')), loadParcel(cityUrl), loadParcel(sightUrl)],
+			{concurrency: 'unbounded'}
+		)
+		const world = yield* motion.running({
+			bytes,
+			canvas,
+			engine,
+			run: effect => {
+				runStretch(effect)
+			},
+			screen: options.screen,
+			sight
+		})
+		function readControlInput() {
+			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
+		}
+		const localStepOrigin = MutableRef.make(nowMs())
 
 		const alive = MutableRef.make(true)
 		const rafId = MutableRef.make(0)
@@ -273,7 +273,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			return pipe(
 				options.friends.current,
 				Option.flatMap(session => session.player()),
-				Option.orElse(() => playerOf(localGame, 0))
+				Option.orElse(() => playerOf(world.localGame, 0))
 			)
 		}
 		function stepFrame() {
@@ -285,11 +285,11 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			if (firstShown.current && dt > 0 && dt < 500) frameGaps[frameGaps.length] = dt
 			firstShown.current = true
 
-			const turned = hands.tick(frameStart, dt)
+			const turned = world.hands.tick(frameStart, dt)
 			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
-			camera.track.turn(turned)
+			world.camera.track.turn(turned)
 			Option.map(playerHere(), one => {
-				camera.track.choose(one, seconds)
+				world.camera.track.choose(one, seconds)
 			})
 
 			const focus = pipe(
@@ -297,23 +297,23 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Option.flatMap(session => session.tick(frameStart, readControlInput)),
 				Option.getOrElse(() => {
 					const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
-					const until = Number.min(targetTick, localGame.m.tick + 12)
+					const until = Number.min(targetTick, world.localGame.m.tick + 12)
 					if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
-					while (localGame.m.tick < until) {
-						localGame.encounter()
-						localGame.step([readControlInput()])
+					while (world.localGame.m.tick < until) {
+						world.localGame.encounter()
+						world.localGame.step([readControlInput()])
 					}
-					const actor = localGame.v[0]
-					return {seconds: localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
+					const actor = world.localGame.v[0]
+					return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
 				})
 			)
 
-			city.tick(Number.round(focus.seconds * HZ, 0))
-			streets.sync()
+			world.city.tick(Number.round(focus.seconds * HZ, 0))
+			world.streets.sync()
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
 			if (uncovered.current) arrival.step(seconds)
-			const actual = camera.step(seconds, player, aspect)
+			const actual = world.camera.step(seconds, player, aspect)
 			const cam = Option.match(player, {
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
@@ -333,18 +333,18 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Option.getOrElse(Function.constant(alone))
 			)
 			const eye = new Vec(cam[0], cam[1], cam[2])
-			actors.show(standing, eye, seconds, arrival)
+			world.actors.show(standing, eye, seconds, arrival)
 			const scene = {
 				at: frameStart,
-				eye: {at: eye, pitch: -camera.track.pitch, yaw: camera.track.yaw},
-				lock: camera.track.slot,
+				eye: {at: eye, pitch: -world.camera.track.pitch, yaw: world.camera.track.yaw},
+				lock: world.camera.track.slot,
 				player,
 				seconds,
-				sees: (point: Vec) => camera.view.seen(point),
+				sees: (point: Vec) => world.camera.view.seen(point),
 				standing
 			}
 
-			const metres = city.road.line.metres(focus.x, focus.z)
+			const metres = world.city.road.line.metres(focus.x, focus.z)
 			const planned = openingDone.current ? loader.plan(metres) : []
 			for (const task of planned) {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
@@ -360,7 +360,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						cam,
 						clock: focus.seconds,
 						events,
-						pose: nth => actors.pose(nth),
+						pose: nth => world.actors.pose(nth),
 						seconds,
 						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),
 						standing,
@@ -370,7 +370,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
-					if (arrival.marks) hands.draw(pass, brushes, view, scene)
+					if (arrival.marks) world.hands.draw(pass, world.brushes, view, scene)
 				},
 				...seaPlane(metres),
 				seconds: focus.seconds,
@@ -378,7 +378,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					...colour,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
-					open: camera.sight.openings(seconds, calm.matches ? 60 : 30)
+					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30)
 				},
 				time: frameStart / 1000
 			})
@@ -386,13 +386,11 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				openingDone.current = true
 				everRan.current = true
 				bootFailures.current = 0
-				options.tracker.noteFirst()
 				options.tracker.noteRuns()
-				markStartPhase('first')
-				options.onFirstFrame(() => new City(bytes))
+				options.onLand(world.another)
 				runStretch(
 					Effect.promise(() => import('#paint/effects.ts')).pipe(
-						Effect.flatMap(program => program.makeEffects(engine, localGame.land)),
+						Effect.flatMap(program => program.makeEffects(engine, world.localGame.land)),
 						Effect.map(fx => {
 							paint.current = Option.some(fx)
 						}),
@@ -414,7 +412,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				)
 				runStretch(
 					Effect.andThen(
-						options.opening.finish,
+						Fiber.join(reveal),
 						Effect.sync(() => {
 							uncovered.current = true
 							options.tracker.noteReady()
@@ -456,8 +454,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			Effect.sync(() => {
 				alive.current = false
 				cancelAnimationFrame(rafId.current)
-				loader.destroy()
-				engine.destroy()
 			})
 		)
 	}).pipe(

@@ -38,7 +38,7 @@ Effect.gen(function* () {
 	return yield* Effect.tapCause(
 		playGame({
 			friends,
-			onFirstFrame: land => {
+			onLand: land => {
 				if (friendsRequested.current) return
 				friendsRequested.current = true
 				const entryPath = new URL(import.meta.url).pathname
