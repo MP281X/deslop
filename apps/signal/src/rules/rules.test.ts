@@ -810,4 +810,57 @@ describe('a journal without changes', () => {
 		const puppet = Option.getOrThrow(phone.puppet(1))
 		assert.closeTo(puppet.at.z, Option.getOrThrow(Array.get(game.v, 1)).z, 0.25)
 	})
+
+	it('spreads replay catch-up across pictures without starving 20 fps, lagging above 120 Hz, or stalling follow()', () => {
+		const game = twoFriends()
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const input = new ActorInput()
+		const read = Function.constant(input)
+		// 1) 60/30/24/20 fps: spreads catch-up across frames and finishes correcting live even at 20 fps.
+		for (const ticksPerFrame of [2, 4, 5, 6]) {
+			const phone = new Phone(() => new Game(createTestLand()), 0, page)
+			forRange(1, 19, tick => phone.advance(tick, input))
+			const truthX: number = Option.getOrThrow(Array.get(phone.live.v, 0)).x
+			Option.getOrThrow(phone.live.m.fighter(0)).place.x = truthX + 1.5
+			phone.live.read()
+			phone.realign(page)
+			// First picture must NOT dump all 18 replay steps in one go.
+			const est0 = 18 + ticksPerFrame
+			phone.play({clock: est0 - 10, estimate: est0, heard: est0}, read, Function.constVoid)
+			assert.strictEqual(phone.live.m.tick, phone.now)
+			assert.isAbove(Math.abs(Option.getOrThrow(Array.get(phone.live.v, 0)).x - truthX), 0.5)
+			// Subsequent pictures finish the replay cleanly and restore live to truth even at 20 fps.
+			for (const frame of Array.range(1, 12)) {
+				const est = 18 + Number.increment(frame) * ticksPerFrame
+				phone.play({clock: est - 10, estimate: est, heard: est}, read, Function.constVoid)
+				assert.strictEqual(phone.live.m.tick, phone.now)
+			}
+			assert.closeTo(Option.getOrThrow(Array.get(phone.live.v, 0)).x, truthX, 0.05)
+		}
+		// 2) At 175 Hz (frames with 0 or 1 ticks), live never falls behind phone.now and still finishes replay.
+		const fast = new Phone(() => new Game(createTestLand()), 0, page)
+		forRange(1, 13, tick => fast.advance(tick, input))
+		const fastTruthX: number = Option.getOrThrow(Array.get(fast.live.v, 0)).x
+		Option.getOrThrow(fast.live.m.fighter(0)).place.x = fastTruthX + 1.5
+		fast.live.read()
+		fast.realign(page)
+		for (const frame of Array.range(0, 60)) {
+			const est = 12 + Math.floor((frame * HZ) / 175)
+			fast.play({clock: est - 8, estimate: est, heard: est}, read, Function.constVoid)
+			assert.strictEqual(fast.live.m.tick, fast.now)
+		}
+		assert.closeTo(Option.getOrThrow(Array.get(fast.live.v, 0)).x, fastTruthX, 0.05)
+		// 3) Direct follow() callers still complete replay.
+		const direct = new Phone(() => new Game(createTestLand()), 0, page)
+		forRange(1, 15, tick => direct.advance(tick, input))
+		const directTruthX: number = Option.getOrThrow(Array.get(direct.live.v, 0)).x
+		Option.getOrThrow(direct.live.m.fighter(0)).place.x = directTruthX + 1.5
+		direct.live.read()
+		direct.realign(page)
+		forRange(0, 12, step => {
+			direct.follow(15 + step, read)
+		})
+		assert.closeTo(Option.getOrThrow(Array.get(direct.live.v, 0)).x, directTruthX, 0.05)
+	})
 })
