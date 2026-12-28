@@ -127,9 +127,9 @@ export class Phone {
 		this.next = make()
 		this.page = new Float64Array(this.live.size)
 		this.mine = this.commands[slot] ?? new Commands()
-		this.closed.load(seed)
+		this.resume(seed)
 		this.live.load(seed)
-		this.plan()
+		copyInputs(this.ahead, this.truth.control)
 		this.now = this.closed.m.tick
 		this.since = this.now
 		this.paint()
@@ -137,16 +137,20 @@ export class Phone {
 
 	// Somebody came or left, or it was not what the server has. What is shown goes on from where it is.
 	realign(seed: Float64Array) {
-		this.closed.load(seed)
-		Array.forEach(this.truth.control, (input, slot) => {
-			this.closed.m.heard(slot, input)
-		})
-		this.plan()
+		this.resume(seed)
 		this.renewing = false
 		this.since = -Infinity
 	}
 
-	private plan() {
+	// Journal rows are changes only. A thumb already held at welcome might
+	// not move for many more steps. Restore the stick and lock, never the press.
+	private resume(seed: Float64Array) {
+		this.closed.load(seed)
+		Array.forEach(this.truth.control, (input, slot) => {
+			input.clear()
+			this.closed.m.heard(slot, input)
+		})
+
 		Array.forEach(this.closed.plan, (plan, nth) => {
 			this.shown[FRIENDS + nth]?.plan.copy(plan)
 		})

@@ -117,7 +117,7 @@ export class Swing {
 		this.end = 2
 		this.wall = ''
 		this.best = 0
-		for (const solid of this.me.contact.close) this.touch(solid, share)
+		for (const solid of this.me.contact.close) if (!solid.prop) this.touch(solid, share)
 		for (const foe of foes) this.meet(foe, share)
 		if (this.best < 0) {
 			this.strike(share)

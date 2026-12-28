@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, MutableRef, Option, pipe} from 'effect'
+import {Array, Function, MutableRef, Option, pipe} from 'effect'
 
 import {Mark, readFrame, writeFrame} from './frame.ts'
 import {Game} from './game.ts'
@@ -134,5 +134,32 @@ describe('the travelling edge of a full charge', () => {
 		}
 		assert.isTrue(Array.some(close.events.list, event => event.n === 'hit'))
 		assert.isFalse(Array.some(far.events.list, event => event.n === 'hit'))
+	})
+})
+
+describe('room for a body', () => {
+	it('lets the back clear a bank without climbing it', () => {
+		const land = createTestLand()
+		const fight = new Many({land: {...land, floor: (_x, z, y) => (z < -0.5 && y < 1 ? Infinity : 0)}, seed: 1})
+		fight.join(0, land.start.hero)
+		const hero = Option.getOrThrow(fight.fighter(0))
+		hero.start('fall')
+		advance(fight, 30)
+		assert.isAbove(hero.place.z, 0.65)
+		assert.strictEqual(hero.place.y, 0)
+	})
+
+	it('can wade in 85 centimetres, but returns from a fall into deeper water', () => {
+		const land = createTestLand()
+		const fight = new Many({land: {...land, floor: Function.constant(0), water: x => (x > 2 ? 0.86 : 0.85)}, seed: 1})
+		fight.join(0, land.start.hero)
+		const hero = Option.getOrThrow(fight.fighter(0))
+		assert.strictEqual(hero.ground.height(0, 0, 0), 0)
+		hero.place.x = 3
+		hero.alt = 10
+		hero.vy = -16
+		advance(fight, 2)
+		assert.isBelow(hero.place.x, 2)
+		assert.strictEqual(hero.alt, 0)
 	})
 })

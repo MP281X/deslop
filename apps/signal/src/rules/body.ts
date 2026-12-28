@@ -426,6 +426,7 @@ export abstract class Body {
 		this.velocity.z += this.gain.z * dt
 		this.place.x += (this.velocity.x + this.apart.x + this.ground.slipX) * dt
 		this.place.z += (this.velocity.z + this.apart.z + this.ground.slipZ) * dt
+		if (this.act.def.lying && this.alt <= 0) this.ground.fallRoom(dt)
 		this.contact.block(dt)
 		this.ground.walk(dt, this.began)
 		// What trunk and feet feel of it is slower than the ground's own pull.

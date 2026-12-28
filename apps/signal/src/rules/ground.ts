@@ -11,6 +11,8 @@ import {Quat, Vec} from './vector.ts'
 
 const DROP = 0.5
 const DEEP = 40
+// The deepest water he stands in, whether walking or letting go of a rope.
+const WADE = 0.85
 const SLIP = 0.67
 // The highest ledge taken at a run, and what he hops over.
 const LEDGE = 1.27
@@ -134,7 +136,7 @@ export class Ground {
 	// the earth.
 	height(x: number, z: number, y: number) {
 		const floor = this.land.floor(x, z, y + MORE)
-		return floor < this.land.water(x, z) - 0.85 ? -Infinity : floor
+		return floor < this.land.water(x, z) - WADE ? -Infinity : floor
 	}
 
 	// Seen from where he stands.
@@ -190,6 +192,42 @@ export class Ground {
 		this.face.x /= length
 		this.face.z /= length
 		return larger(0.001, 0.16 * exactCos((smaller(inside.length, 6) * Math.PI) / 12))
+	}
+
+	// The feet can fit beside a riser where the spine cannot. Find the first
+	// obstruction behind the hips, following a walkable slope without lifting him.
+	fallRoom(dt: number) {
+		const x = -exactSin(this.body.yaw)
+		const z = -exactCos(this.body.yaw)
+		const grade = this.rail.x * x + this.rail.z * z
+		for (const i of [1, 2, 3, 4, 5]) {
+			const d = 0.24 * i * this.body.k
+			const a = this.body.place.x + x * d
+			const b = this.body.place.z + z * d
+			const y = this.body.place.y + grade * d
+			if (this.height(a, b, y) === Infinity) {
+				if (this.wall(a, b, y) > 0 || this.wall(a - 0.12 * x, b - 0.12 * z, y) > 0) {
+					this.clearBack(smaller(3.8 * dt, (1.33 * this.body.k - d) * 0.5))
+				}
+				return
+			}
+		}
+	}
+
+	private clearBack(by: number) {
+		const x = this.body.place.x + this.face.x * by
+		const z = this.body.place.z + this.face.z * by
+		if (
+			Math.abs(this.height(x, z, this.body.place.y) - this.body.place.y) > 0.3 ||
+			!this.body.contact.roomy(x, z, 0, 0.03)
+		) {
+			return
+		}
+		this.body.place.x = x
+		this.body.place.z = z
+		const into = smaller(0, this.body.velocity.x * this.face.x + this.body.velocity.z * this.face.z)
+		this.body.velocity.x -= this.face.x * into
+		this.body.velocity.z -= this.face.z * into
 	}
 
 	// From one thing that moves to another, or off it.
@@ -515,7 +553,7 @@ export class Ground {
 	// A hero may fall as deep as he likes, if there is ground below that he can stand on.
 	private get lands() {
 		const floor = this.land.floor(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
-		return !this.body.kind.foe && floor > -1e5 && floor > this.land.water(this.body.place.x, this.body.place.z) - 3
+		return !this.body.kind.foe && floor > -1e5 && floor >= this.land.water(this.body.place.x, this.body.place.z) - WADE
 	}
 
 	// Fallen out of the world: back to where he last stood firmly.

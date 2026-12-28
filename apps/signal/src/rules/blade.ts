@@ -518,7 +518,7 @@ export class Blade {
 
 	private leadRound(solid: Solid, round: number) {
 		this.point()
-		if (!this.reaches(solid)) return false
+		if (solid.prop || !this.reaches(solid)) return false
 		const hands = Array.reduce(THRICE, false, (some, nth) => this.handOut(solid, nth, round) || some)
 		this.a.sum(this.held, this.line, this.size.end)
 		this.b.sum(this.held, this.line, this.size.to + 0.015)

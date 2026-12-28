@@ -38,7 +38,9 @@ function distance(hero: Fighter, land: Land, along: Vec) {
 		if (Math.abs(h - y.current) > STEP) return d - 0.1 - START
 		y.current = h
 		for (const wall of walls) {
-			if (wall.y1 > h + STEP && wall.y0 < h + 0.3 && wall.gap(x, h + 0.3, z, GAP).d < 0.03) return d - 0.1 - START
+			if (!wall.prop && wall.y1 > h + STEP && wall.y0 < h + 0.3 && wall.gap(x, h + 0.3, z, GAP).d < 0.03) {
+				return d - 0.1 - START
+			}
 		}
 	}
 	return REACH
@@ -103,7 +105,14 @@ export class Crescent {
 			this.met.add(foe.slot)
 			const a = new Vec(this.start.x, this.start.y + 0.3, this.start.z)
 			const b = new Vec(foe.place.x, foe.place.y + 0.3, foe.place.z)
-			if (Array.some(hero.contact.close, wall => CUT.through(wall, a, b))) return
+			if (
+				Array.some(
+					land.near(this.start.x + this.along.x * to * 0.5, this.start.z + this.along.z * to * 0.5, to * 0.5 + 2),
+					wall => !wall.prop && CUT.through(wall, a, b)
+				)
+			) {
+				return
+			}
 			const share = lerp(0.4, 0.2, to / REACH)
 			const hit = chronicle.say('wavehit', hero, {
 				along: this.along,

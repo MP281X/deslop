@@ -125,6 +125,12 @@ export class ActorInput {
 
 	// Its word was heard; the stick and the lock go on.
 	done() {
+		// An omitted gesture and a decoded empty one must leave the same checkpoint.
+		this.held = 0
+		this.side = 0
+		this.to.put(0, 0, 0)
+		this.way = 0
+		this.who = -1
 		this.word = 0
 	}
 

@@ -84,6 +84,7 @@ export type Placed = {
 	readonly half: Vec
 	readonly moves: boolean
 	readonly name: string
+	readonly prop: boolean
 	readonly radius: number
 	readonly stand: boolean
 }
@@ -96,6 +97,7 @@ export class Solid {
 	readonly moves: boolean
 	readonly name: string
 	readonly outline: readonly Edge[]
+	readonly prop: boolean
 	readonly radius: number
 	readonly stand: boolean
 	readonly x0: number
@@ -112,6 +114,7 @@ export class Solid {
 		this.half = placed.half
 		this.moves = placed.moves
 		this.name = placed.name
+		this.prop = placed.prop
 		this.radius = placed.radius
 		this.stand = placed.stand
 		this.far = exactHypot(
@@ -399,6 +402,7 @@ export type BoxOptions = {
 	readonly hx: number
 	readonly hz: number
 	readonly name?: string
+	readonly prop?: boolean
 	readonly stand?: boolean
 	readonly x: number
 	readonly y0: number
@@ -416,6 +420,7 @@ export function makeBox(options: BoxOptions) {
 		half: new Vec(options.hx, (options.y1 - options.y0) / 2, options.hz),
 		moves: false,
 		name: options.name ?? 'box',
+		prop: options.prop ?? false,
 		radius: 0,
 		stand: options.stand ?? true
 	})
@@ -423,6 +428,7 @@ export function makeBox(options: BoxOptions) {
 
 export type PostOptions = {
 	readonly name?: string
+	readonly prop?: boolean
 	readonly r: number
 	readonly x: number
 	readonly y0: number
@@ -437,6 +443,7 @@ export function makePost(options: PostOptions) {
 		half: new Vec(options.r, (options.y1 - options.y0) / 2, options.r),
 		moves: false,
 		name: options.name ?? 'post',
+		prop: options.prop ?? false,
 		radius: options.r,
 		stand: false
 	})

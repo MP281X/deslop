@@ -18,8 +18,10 @@ import {
 	exactTanh
 } from './exact.ts'
 import {AID, Game} from './game.ts'
+import {Journal} from './journal.ts'
 import {BODY_RADIUS, createTestLand} from './land.ts'
 import {forRange} from './math.ts'
+import {Phone} from './phone.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -235,5 +237,32 @@ describe('portable maths', () => {
 		assert.closeTo(exactPow(2.5, 3), 15.625, 1e-12)
 		assert.closeTo(exactPow(2.5, 1.5), 2.5 ** 1.5, 1e-12)
 		assert.closeTo(exactHypot(3, 4, 12), 13, 1e-12)
+	})
+})
+
+describe('a journal without changes', () => {
+	it('carries a held stick and lock into both copies when a friend joins', () => {
+		const game = twoFriends()
+		game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: 3, z: 6}))
+		const asked = makeInputs()
+		const input = Option.getOrThrow(Array.head(asked))
+		input.x = 0.43
+		input.z = 0.9
+		input.lock = FRIENDS
+		wait(game, 9, asked)
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 1, page)
+		const journal = new Journal()
+		journal.begin(10)
+		wait(game, 3, asked)
+		phone.receive(journal.packet(12, new Sight(), 9))
+		forRange(10, 13, tick => phone.advance(tick, new ActorInput()))
+		game.save(page)
+		const copy = new Float64Array(game.size)
+		for (const other of [phone.closed, phone.live]) {
+			other.save(copy)
+			assert.deepStrictEqual(copy, page)
+		}
 	})
 })

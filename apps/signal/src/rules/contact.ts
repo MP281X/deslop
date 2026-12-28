@@ -266,7 +266,7 @@ export class Contact {
 	// Nothing higher than his chest stands between two places.
 	clear(from: Vec, to: Vec) {
 		const chest = this.body.place.y + 0.9
-		return !Array.some(this.walls, solid => solid.y1 > chest && this.cut.through(solid, from, to))
+		return !Array.some(this.walls, solid => !solid.prop && solid.y1 > chest && this.cut.through(solid, from, to))
 	}
 
 	// How far he gets that way before a wall.
@@ -544,7 +544,7 @@ export class Contact {
 		}
 		const speed = this.body.velocity.x * x + this.body.velocity.z * z
 		if (speed < 0) {
-			if (speed < -5) {
+			if (!solid.prop && speed < -5) {
 				if (this.body.time - this.bumped > 0.3) {
 					this.span.put(this.body.place.x - x * WIDE, 1.1 * this.body.k, this.body.place.z - z * WIDE)
 					this.body.bump(this.span, this.moved.put(x, 0, z), -speed / 8)
