@@ -475,6 +475,8 @@ export class Practice implements FriendsSession {
 		return playerOf(this.game, 0)
 	}
 
+	readonly rename = Function.constVoid
+
 	// The lobby's own rest is what counts.
 	rest(options: {readonly on: boolean}) {
 		this.lobby.rest(options)
@@ -491,8 +493,10 @@ export class Practice implements FriendsSession {
 							at: this.shown(slot),
 							body,
 							colour: this.game.friends[slot]?.colour ?? -1,
+							down: body.dead,
 							ink: body.ink,
 							left: view.hp / view.full,
+							name: '',
 							nth: slot === 0 ? 0 : Number.increment(slot)
 						}) satisfies Standing
 				),

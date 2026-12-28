@@ -272,12 +272,14 @@ export class Hands {
 			})
 			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
 		})
-		this.marks.write({...how, ...livesOf(scene.visible, scene.lock), lens})
+		const sheet = {...how, ...livesOf(scene.visible, scene.lock), lens}
+		this.marks.write(sheet)
 		company(this.strokes.marks, lens, scene.standing)
 		const key = Option.flatMap(scene.player, player =>
 			this.grab.sign(player.me, {lens, standing: scene.standing, strokes: this.strokes.marks})
 		)
 		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
+		this.marks.labels(sheet)
 		this.strokes.chalk.write(scene.at, {key: Option.filter(key, () => this.device === 'keys'), still: how.still})
 		brushes.stroke.draw(pass, this.strokes.marks, this.glass)
 		brushes.cord.draw(pass, this.strokes.cords, view)
