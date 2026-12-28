@@ -569,7 +569,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			unseen.events = []
 			unseen.seconds = 0
 			const eye = new Vec(cam[0], cam[1], cam[2])
-			world.actors.show(standing, eye, since, arrival, {calm: calm.matches, now: frameStart, session: door.line})
+			world.actors.show(standing, eye, since, arrival, {
+				calm: calm.matches,
+				events: happened,
+				now: frameStart,
+				session: door.line
+			})
 			options.watch.mark(Step.Figures)
 			const scene = {
 				at: frameStart,
@@ -623,6 +628,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				state: {
 					...colour,
 					cage: world.actors.cage,
+					heavy: world.actors.heavy,
 					...door.look,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z, world.camera.behind],

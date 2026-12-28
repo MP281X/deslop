@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x2c_90_d5_b4] as const
+const RULES = [0x6f_6a_76_93, 0x41_d7_08_70] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -29,6 +29,8 @@ const UNSEEN = 130
 const BELIEVED = 180
 const NEARBY = {max: 8, min: 0} as const
 const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken'] as const
+// Ticks a defeated boss stays away once nobody sees him lie there.
+const GONE = 180 * HZ
 const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 // A friend this near for this many ticks lifts who lies there, with all his life; nothing touches him then for
@@ -165,6 +167,8 @@ export class Game {
 	readonly v: readonly ActorView[] = Array.makeBy(ACTORS, () => new ActorView())
 	// Ticks for which nobody has been standing.
 	private allDown = 0
+	// The tick at which the boss comes back.
+	private returns = 0
 	private emit: Option.Option<(event: SimEvent) => void> = Option.none()
 	private readonly way = new Way()
 
@@ -367,8 +371,14 @@ export class Game {
 				fresh &&
 				keepers.length === 1 &&
 				Array.every(keepers, slot => Option.exists(this.living(slot), guard => far(guard, fight.at) > 14))
-			if (here && (Array.isArrayEmpty(keepers) || second)) this.post(fight, ground)
+			const absent = !fight.stays && this.isAbsent(keepers)
+			if (here && !absent && (Array.isArrayEmpty(keepers) || second)) this.post(fight, ground)
 		})
+	}
+
+	private isAbsent(keepers: readonly number[]) {
+		if (Array.some(keepers, slot => this.v[slot]?.dead === true)) this.returns = this.m.tick + GONE
+		return this.m.tick < this.returns
 	}
 
 	private keepers(ground: number) {
@@ -394,7 +404,9 @@ export class Game {
 		}
 		const seen =
 			arrival.here || Array.some(this.v, (who, n) => n < FRIENDS && who.on && far(who, foe) < fight.radius + 2)
-		if ((arrival.fresh || !seen) && Option.exists(this.m.fighter(slot), body => body.ink >= 1)) this.dismiss(slot)
+		if ((arrival.fresh || !seen || !fight.stays) && Option.exists(this.m.fighter(slot), body => body.ink >= 1)) {
+			this.dismiss(slot)
+		}
 	}
 
 	private post(fight: Encounter, ground: number) {
@@ -432,6 +444,10 @@ export class Game {
 			far(foe, fight.at) > fight.radius + 4 &&
 			!Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < 40)
 		)
+	}
+
+	private groundOf(slot: number) {
+		return slot < FRIENDS ? undefined : this.land.encounters[this.m.grounds[slot] ?? -1]
 	}
 
 	private hear(event: SimEvent) {
@@ -543,7 +559,9 @@ export class Game {
 			const foe = this.v[slot]
 			if (foe?.on !== true || !Array.some(fallen, spot => far(spot, foe) < 12)) return
 			// On its own ground: where it is raised is where it keeps to.
-			const ground = this.land.encounters[this.m.grounds[slot] ?? -1]
+			const ground = this.groundOf(slot)
+			// A wipe does not bring back the boss they had beaten.
+			if (foe.dead && ground?.stays === false) return
 			const spot = Predicate.isUndefined(ground) ? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z} : ground.at
 			this.raise(slot, this.place(spot, slot, NEARBY))
 		})
@@ -572,6 +590,7 @@ export class Game {
 
 	private keep(tape: Tape) {
 		this.allDown = tape.num(this.allDown)
+		this.returns = tape.num(this.returns)
 		for (const friend of this.friends) friend.keep(tape)
 		for (const plan of this.plan) plan.keep(tape)
 		for (const half of RULES) tape.num(half)

@@ -1,8 +1,10 @@
 // The packed bodies, and how each was packed.
 import cagedUrl from './caged.bin?url'
+import doormanUrl from './doorman.bin?url'
 import foeUrl from './foe.bin?url'
 import halfUrl from './half.bin?url'
 import heroUrl from './hero.bin?url'
+import pavingUrl from './paving.bin?url'
 import tornUrl from './torn.bin?url'
 
 // The size of most pictures.
@@ -34,6 +36,18 @@ export const CAGED_PACK: FigurePack = {
 	steps: [28, 60, 52, 80],
 	strokes: 1850,
 	url: cagedUrl
+}
+
+export const DOORMAN_PACK: FigurePack = {
+	art: SHEET,
+	body: 85_154,
+	corners: 23_952,
+	cuts: [11_107, 19_901, 26_791, 23_324],
+	pane: 0,
+	points: 8890,
+	steps: [20, 28, 28, 60],
+	strokes: 2601,
+	url: doormanUrl
 }
 
 export const FOE_PACK: FigurePack = {
@@ -70,6 +84,18 @@ export const HERO_PACK: FigurePack = {
 	steps: [24, 60, 30, 80],
 	strokes: 1902,
 	url: heroUrl
+}
+
+export const PAVING_PACK: FigurePack = {
+	art: SHEET,
+	body: 23_633,
+	corners: 6594,
+	cuts: [5562, 8029, 1223, 19_429],
+	pane: 0,
+	points: 2617,
+	steps: [20, 28, 28, 60],
+	strokes: 604,
+	url: pavingUrl
 }
 
 export const TORN_PACK: FigurePack = {

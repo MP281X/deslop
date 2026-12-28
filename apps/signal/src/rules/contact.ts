@@ -243,10 +243,12 @@ export class Contact {
 		this.asked.put(x, 0, z)
 		this.listed.set(this.seen)
 		this.stale = false
+		// As far as his weapon comes.
+		const reach = this.body.rig.build.weapon.gate ? 5 : 3.4
 		this.close = Array.filter(this.walls, solid => {
 			const dx = solid.centre.x - x
 			const dz = solid.centre.z - z
-			const far = solid.far + 3.4
+			const far = solid.far + reach
 			return dx * dx + dz * dz < far * far
 		})
 		this.beside = Array.filter(this.close, solid => solid.beside(x, z, 3.1))
@@ -267,8 +269,8 @@ export class Contact {
 	}
 
 	// Nothing higher than his chest stands between two places.
-	clear(from: Vec, to: Vec) {
-		const chest = this.body.place.y + 0.9
+	clear(from: Vec, to: Vec, taller = 0) {
+		const chest = this.body.place.y + 0.9 + taller
 		return !Array.some(this.walls, solid => !solid.prop && solid.y1 > chest && this.cut.through(solid, from, to))
 	}
 

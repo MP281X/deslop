@@ -15,7 +15,7 @@ import {f32, forRange} from '#rules/math.ts'
 export const TONES = 241
 export const RIBBONS = 8
 // What bodies are made of, three colours each.
-export const STUFFS = 29
+export const STUFFS = 33
 
 // Exact sun, sky and shade tone table from lab/cast/paint.wgsl.js.
 const CAST_TONES = new Float32Array([
@@ -35,7 +35,9 @@ const CAST_TONES = new Float32Array([
 	0, 0.985, 0.95, 0.865, 0, 0.86, 0.81, 0.74, 0, 0.56, 0.5, 0.505, 0, 0.87, 0.79, 0.65, 0, 0.68, 0.59, 0.49, 0, 0.35,
 	0.285, 0.285, 0, 0.4, 0.32, 0.29, 0, 0.29, 0.225, 0.215, 0, 0.15, 0.11, 0.13, 0, 0.1, 0.11, 0.26, 0, 0.1, 0.11, 0.26,
 	0, 0.1, 0.11, 0.26, 0, 0.965, 0.885, 0.735, 0, 0.8, 0.69, 0.56, 0, 0.46, 0.375, 0.385, 0, 1, 0.7, 0.28, 0, 1, 0.45,
-	0.12, 0, 0.8, 0.2, 0.06, 0
+	0.12, 0, 0.8, 0.2, 0.06, 0, 0.6, 0.335, 0.215, 0, 0.4, 0.2, 0.15, 0, 0.18, 0.09, 0.11, 0, 0.87, 0.285, 0.14, 0, 0.61,
+	0.165, 0.1, 0, 0.29, 0.075, 0.09, 0, 0.225, 0.195, 0.26, 0, 0.14, 0.117, 0.172, 0, 0.07, 0.056, 0.092, 0, 0.655, 0.63,
+	0.59, 0, 0.465, 0.44, 0.45, 0, 0.25, 0.225, 0.265, 0
 ])
 
 export type FigureAsset = {readonly look: Look; readonly mesh: FigureMesh}

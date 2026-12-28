@@ -14,11 +14,13 @@ import type {Land, Ride} from './land.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion, Pose} from './motion.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
+import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.ts'
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
 import {TORN_CARRY, TORN_MOTIONS, TORN_SPENT} from './motions-torn.ts'
 import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
-import {CAGED, FOE, HALF, HERO, Rig, TORN} from './skeleton.ts'
+import {CAGED, DOORMAN, FOE, HALF, HERO, Rig, TORN} from './skeleton.ts'
 import type {Build} from './skeleton.ts'
+import {Slab} from './slab.ts'
 import type {Tape} from './tape.ts'
 import {Tear} from './tear.ts'
 import {Vec} from './vector.ts'
@@ -31,7 +33,7 @@ const HARD = 9.5
 const PIVOT = 5
 const NOTHING = new Act('')
 
-export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn'])
+export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn', 'doorman'])
 
 export type Kind = {
 	readonly build: Build
@@ -125,6 +127,20 @@ export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
 		spent: TORN_SPENT,
 		stout: false,
 		weight: 25
+	},
+	{
+		build: DOORMAN,
+		carry: DOORMAN_CARRY,
+		foe: true,
+		glides: false,
+		holds: 1.625,
+		lives: 3.97,
+		motions: DOORMAN_MOTIONS,
+		name: 'doorman',
+		runs: false,
+		spent: DOORMAN_SPENT,
+		stout: false,
+		weight: 900
 	}
 ]
 
@@ -297,7 +313,7 @@ export abstract class Body {
 		this.contact = new Contact(this, land)
 		this.feet = new Feet(this)
 		this.bearing = new Bearing(this)
-		this.blade = new Blade(this)
+		this.blade = kind.build.weapon.gate ? new Slab(this) : new Blade(this)
 		this.ground.settle()
 	}
 
@@ -529,6 +545,7 @@ export abstract class Body {
 		this.pull = !act.on && (against || this.whirl > 0) ? turns : 90
 		this.slowness = 0.018
 		if (act.on) this.drive(act, dt)
+		if (act.hurled) this.pull = larger(this.pull, 6 * (exactHypot(this.velocity.x, this.velocity.z) - 3))
 		this.dashOn(act, dt)
 		this.fly(dt)
 		const ax = (this.goal.x - this.velocity.x) / this.slowness

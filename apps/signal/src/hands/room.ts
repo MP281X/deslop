@@ -191,11 +191,8 @@ export class Room {
 		if (wall.name === 'roof' || wall.name === 'stall') return true
 		return wall.name === 'floor' && wall.y1 > this.at.y + 1.2 && wall.y1 - wall.y0 <= 3.5
 	}
-	private clearance(wall: Solid, length: number, away: number, pad: number) {
-		// Beside the round tower or right under a roof, stay in front of the
-		// surface instead of pushing the lens inside it.
-		if (wall.name === 'house' && wall.radius > 0) return smaller(0.8, larger(0.2, away - pad))
-		return this.overhead(wall) ? smaller(1.35, larger(0.35, away - pad)) : length
+	private clearance(wall: Solid, length: number) {
+		return this.overhead(wall) ? 1.35 : length
 	}
 	private allow(minimum: number, distance: number) {
 		if (minimum < this.shortest) this.shortest = smaller(this.shortest, larger(minimum, distance))
@@ -215,7 +212,7 @@ export class Room {
 		const away = apart(wall, this.at)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
-		const minimum = this.clearance(wall, length, away, pad)
+		const minimum = this.clearance(wall, length)
 		if (through(wall, this.at, this.end)) {
 			const hit = larger(0, CUT.from - 0.045)
 			this.stop = smaller(this.stop, hit)
