@@ -4,8 +4,8 @@ import {Array, Number, Option, String} from 'effect'
 import type {Act} from './act.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import {SLACK} from './hook.ts'
 import {clamp, larger, lerp, smaller, wrap} from './math.ts'
-import type {Hold} from './roofs.ts'
 import type {Tape} from './tape.ts'
 import {ActorInput, HZ, Word} from './wire.ts'
 
@@ -96,13 +96,9 @@ export class Pilot {
 		} else if (word === Word.Charge) {
 			this.charging = true
 		} else if (word === Word.Hook) {
-			Option.map(this.me.hook.told(this.input), hold => {
-				this.throw(hold)
-			})
+			this.throw(this.input.who)
 		} else if (word === Word.Guard) {
 			this.press(Word.Parry, press)
-		} else if (word === Word.Unhook) {
-			this.me.hook.drop()
 		} else {
 			this.press(word === Word.Parry && !Option.isSome(this.threat) ? Word.Jump : word, press)
 		}
@@ -130,13 +126,13 @@ export class Pilot {
 		}
 	}
 
-	private throw(hold: Hold) {
-		if (!this.me.hook.available) return
+	private throw(who: number) {
+		if (!this.me.hook.available || !this.me.hook.reaches(who, SLACK)) return
 		this.drop()
 		this.attack = Word.None
 		this.defend = Word.None
 		this.me.airdash = false
-		this.me.hook.fire(hold)
+		this.me.hook.fire(who)
 	}
 
 	private drop() {
@@ -153,9 +149,11 @@ export class Pilot {
 	}
 
 	private canDefend(word: number) {
-		if (this.me.hook.flying && word === Word.Jump) return !this.me.dead
-		if (!this.me.act.on) return true
 		if (this.me.dead) return false
+		// A dash gets him off a friend's rope, however he hangs on it.
+		if (this.me.hook.towed) return word === Word.Dodge
+		if (!this.me.act.on) return true
+		if (this.me.hook.fixed) return false
 		if (this.me.alt > 0) return word === Word.Dodge && !this.me.airdash
 		if (this.me.act.name === 'parry' && word === Word.Parry) return this.me.act.t + this.me.act.held >= 0.145
 		if (this.me.act.struck) return this.me.slow <= 0.03
@@ -179,11 +177,18 @@ export class Pilot {
 			}
 			if (now - this.defendAt > slack + 60) this.defend = Word.None
 		}
+		// Asked for on the rope, a cut comes when he stands.
+		if (this.me.act.flies) return
 		if (this.attack !== Word.None) {
 			if (this.strike(now)) return
-			if (now - this.attackAt > (this.me.act.cuts ? 450 : slack)) this.attack = Word.None
+			this.tire(now - this.attackAt - slack)
 		}
 		if (this.charging && this.me.act.name !== 'heavy' && this.canAttack()) this.load()
+	}
+
+	// A cut waits longer for the one before it.
+	private tire(late: number) {
+		if (late > (this.me.act.cuts ? 450 - KEEP - MS : 0)) this.attack = Word.None
 	}
 
 	private guard(word: number, now: number) {
@@ -213,9 +218,7 @@ export class Pilot {
 		this.me.airdash = this.me.alt > 0
 		this.me.wasted = this.me.locked && this.me.range < 6 && !this.due
 		const slips = this.me.alt <= 0 && now < this.cutAt + 150
-		Option.map(this.me.hook.dash(wrap(this.way - this.me.yaw)), dir =>
-			this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir})
-		)
+		this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir: wrap(this.way - this.me.yaw)})
 		this.me.faceTo(this.me.locked ? this.me.toward : this.me.yaw)
 	}
 

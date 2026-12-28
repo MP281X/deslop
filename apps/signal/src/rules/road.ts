@@ -195,10 +195,6 @@ export class Line {
 		scan(larger(0, best.i - 16 * MARK), smaller(this.path.length, best.i + 17 * MARK), MARK)
 		return best
 	}
-	street(x: number, z: number, y: number, ground: number) {
-		const i = this.closest(x, z).i
-		return f64(this.path, i + 2) <= 104.5 ? y - f64(this.path, i + 6) < 1.3 : y <= ground + 2
-	}
 	metres(x: number, z: number) {
 		return f64(this.path, this.closest(x, z).i + 2)
 	}

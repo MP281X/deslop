@@ -31,7 +31,7 @@ const CROUCHES = [
 		t: 0.085
 	}
 ] as const
-// On the hook's rope, and thrown by it: stretched out, the chest first and the blade behind him.
+// On a hook's rope: stretched out, the chest first and the blade behind him.
 const HANGING = {
 	blend: 0.09,
 	dur: 9,
@@ -1735,10 +1735,31 @@ export const FOE_CARRY = motion('', {
 	]
 })
 const HAUL = motion('haul', HANGING)
-const FLING = motion('fling', {
-	...HANGING,
+const TOW = motion('tow', HANGING)
+// He draws somebody to him: the left shoulder goes to the rope, then all his weight goes back from it.
+const TUG = motion('tug', {
 	blend: 0.07,
-	keys: [{...HANGING.keys[0], blade: [-166, 4, 30], chest: [0, -14, 0], grip: [-0.36, -0.24, -0.2], hips: [0, -8, 0]}]
+	dur: 0.62,
+	free: 0.3,
+	grip: 14,
+	keys: [
+		{
+			blade: [-150, -18, 30],
+			chest: [30, 8, 0],
+			grip: [-0.27, -0.38, 0.02],
+			hips: [14, 4, 0],
+			look: [0, 0],
+			place: [0, -0.08, 0.05],
+			t: 0
+		},
+		{chest: [-6, -10, 4], hips: [-8, -6, 0], place: [0, -0.2, -0.1], t: 0.16},
+		{chest: [-10, -12, 4], hips: [-10, -6, 0], place: [0, -0.22, -0.12], t: 0.34},
+		{chest: [0, 4, 0], hips: [0, 2, 0], place: [0, -0.08, 0], t: 0.6}
+	],
+	lock: [0, 0.08],
+	next: 0.3,
+	out: 0.24,
+	stiff: 1.2
 })
 // Hardly any balance left, told from the body alone: the weapon hangs to the ground, one foot stays behind.
 export const SPENT = pose({
@@ -1758,7 +1779,6 @@ export const HERO_MOTIONS = {
 	dodge: DODGE,
 	fall: FALL,
 	fallcut: FALLCUT,
-	fling: FLING,
 	haul: HAUL,
 	heavy: HEAVY,
 	hurt: HURT,
@@ -1768,6 +1788,8 @@ export const HERO_MOTIONS = {
 	rise: RISE,
 	slip: SLIP,
 	thud: THUD,
+	tow: TOW,
+	tug: TUG,
 	ward: WARD
 }
 export const FOE_MOTIONS = {
@@ -1789,5 +1811,6 @@ export const FOE_MOTIONS = {
 	stagger0: STAGGER0,
 	stagger1: STAGGER1,
 	sweep: SWEEP,
-	thud: THUD
+	thud: THUD,
+	tow: TOW
 }

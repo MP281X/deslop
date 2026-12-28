@@ -1,0 +1,139 @@
+// A free way through the air from one place to another, and whether anything stands before a rope.
+import {Array, Number, Option} from 'effect'
+
+import type {Land} from './land.ts'
+import {clamp, larger, smaller} from './math.ts'
+import {Cut, Way} from './solid.ts'
+import type {Solid} from './solid.ts'
+import {Vec} from './vector.ts'
+
+// How wide and how high a body is on its way.
+const WIDE = 0.345
+const TALL = 1.85
+// Metres round the thrower that are looked through: no rope is longer.
+const ROUND = 25
+// What bends the way, one after the other: at which share of it, from its lower end, how far over its upper one, and how
+// far aside for every metre of it. A low arch, a little round what stands before him, or steeply up first and over the
+// edge.
+const BENDS = [
+	{aside: 0, share: 0.5, up: 0.3},
+	{aside: 0.18, share: 0.5, up: 0.3},
+	{aside: -0.18, share: 0.5, up: 0.3},
+	{aside: 0.42, share: 0.5, up: 0.3},
+	{aside: -0.42, share: 0.5, up: 0.3},
+	{aside: 0, share: 0.35, up: 1.2},
+	{aside: 0, share: 0.2, up: 3},
+	{aside: 0, share: 0.5, up: 4},
+	{aside: 0, share: 0.35, up: 5.5}
+] as const
+
+export function shoulderOf(place: Vec, out: Vec) {
+	return out.put(place.x, place.y + 1.45, place.z)
+}
+
+export class Passage {
+	readonly from = new Vec()
+	readonly bend = new Vec()
+	private readonly tried = new Vec()
+	private readonly eye = new Vec()
+	private readonly land: Land
+	private readonly cut = new Cut()
+	private readonly out = new Way()
+	private close: readonly Solid[] = []
+
+	constructor(land: Land) {
+		this.land = land
+	}
+
+	gather(at: Vec) {
+		this.close = this.land.near(at.x, at.z, ROUND)
+	}
+
+	// Nothing stands between his shoulder and what he throws at.
+	sees(from: Vec, at: Vec) {
+		shoulderOf(from, this.eye)
+		return this.clear(this.eye, at)
+	}
+
+	clear(from: Vec, at: Vec) {
+		return !Array.some(this.close, solid => this.cut.through(solid, from, at, 0.02))
+	}
+
+	// The first bend that gets a body there.
+	leads(from: Vec, to: Vec) {
+		const low = from.y < to.y ? from : to
+		const high = low === from ? to : from
+		return Array.some(BENDS, by => {
+			const x = high.x - low.x
+			const z = high.z - low.z
+			this.tried.put(low.x + x * by.share + z * by.aside, high.y + by.up, low.z + z * by.share - x * by.aside)
+			return this.free(from, to)
+		})
+	}
+
+	private free(from: Vec, to: Vec) {
+		const bend = this.tried
+		const near = Array.filter(
+			this.close,
+			solid =>
+				solid.x0 <= larger(larger(from.x, bend.x), to.x) + 0.4 &&
+				solid.x1 >= smaller(smaller(from.x, bend.x), to.x) - 0.4 &&
+				solid.z0 <= larger(larger(from.z, bend.z), to.z) + 0.4 &&
+				solid.z1 >= smaller(smaller(from.z, bend.z), to.z) - 0.4 &&
+				solid.y0 <= bend.y + TALL &&
+				solid.y1 >= smaller(from.y, to.y)
+		)
+		const steps = Math.ceil((bend.distance(from) + to.distance(bend)) / 0.3)
+		const line = Array.makeBy(steps, index => {
+			const t = Number.increment(index) / steps
+			const u = 1 - t
+			return new Vec(
+				u * u * from.x + 2 * u * t * bend.x + t * t * to.x,
+				u * u * from.y + 2 * u * t * bend.y + t * t * to.y,
+				u * u * from.z + 2 * u * t * bend.z + t * t * to.z
+			)
+		})
+		if (
+			Array.some(near, solid => {
+				// The first metre leaves a wall that already touches him.
+				const skip = this.hits(solid, from) ? 3 : 0
+				return Array.some(line, (p, i) => i >= skip && this.hits(solid, p))
+			}) ||
+			Array.some(line, p => this.land.floor(p.x, p.z, p.y + 0.35) > p.y + 0.3)
+		) {
+			return false
+		}
+		this.from.set(from)
+		this.bend.set(bend)
+		return true
+	}
+
+	private hits(solid: Solid, p: Vec) {
+		if (solid.y1 < p.y + 0.02 || solid.y0 > p.y + TALL || !solid.beside(p.x, p.z, WIDE)) return false
+		return (
+			(solid.axes[1].y === 1
+				? solid.away(p.x, p.z, this.out)
+				: solid.gap(p.x, clamp(solid.centre.y, p.y + 0.3, p.y + 1.6), p.z, this.out)
+			).d < WIDE
+		)
+	}
+
+	// Room for somebody to stand, level with who stands beside it but for the slope of a street, dry, and not so steep that
+	// he slides away.
+	stands(at: Vec) {
+		const y = this.land.floor(at.x, at.z, at.y + 0.65)
+		if (!(Math.abs(y - at.y) <= 1) || this.land.water(at.x, at.z) > y - 0.2 || this.land.slick(at.x, at.z, y)) {
+			return Option.none<number>()
+		}
+		return Array.some(
+			this.close,
+			solid =>
+				solid.y1 > y + 0.35 &&
+				solid.y0 < y + TALL &&
+				solid.beside(at.x, at.z, 0.45) &&
+				solid.gap(at.x, clamp(solid.centre.y, y + 0.4, y + 1.6), at.z, this.out).d < 0.45
+		)
+			? Option.none<number>()
+			: Option.some(y)
+	}
+}
