@@ -72,8 +72,10 @@ a:focus-visible {
 }
 /* Every length below follows the page's width, not the window's. */
 .page {
+	--edge: clamp(0.75rem, 4cqw, 2.5rem);
+	--gap: clamp(1.75rem, 4cqw, 3.5rem);
 	container-type: inline-size;
-	max-width: 105rem;
+	max-width: 80rem;
 	margin-inline: auto;
 }
 .bar,
@@ -87,11 +89,11 @@ nav,
 	flex-wrap: wrap;
 	gap: 0.5rem 1rem;
 	min-height: 4rem;
-	padding: 0.5rem 4%;
+	padding: clamp(0.5rem, 1.2cqw, 1rem) var(--edge);
 }
 h1 {
 	flex: none;
-	width: clamp(5.6875rem, 16cqw, 7.5rem);
+	width: clamp(5.6875rem, 16cqw, 8rem);
 	font-size: 1rem;
 	line-height: 1;
 }
@@ -100,11 +102,16 @@ img {
 	width: 100%;
 	height: auto;
 }
+/* Black lettering keeps its paper when the visitor's own colours turn the page dark. */
+h1 img {
+	background: var(--paper);
+	forced-color-adjust: none;
+}
 nav {
 	flex-wrap: wrap;
 	gap: 1.5rem clamp(0.8rem, 3.6cqw, 2rem);
 	color: var(--red);
-	font-size: 0.9375rem;
+	font-size: clamp(0.9375rem, 1.6cqw, 1.125rem);
 	font-weight: 700;
 }
 nav a {
@@ -123,10 +130,7 @@ nav a::before {
 	align-items: center;
 	gap: 0.3em;
 }
-.wide {
-	display: none;
-}
-/* Paper gets the drawings and the button's colour too. */
+/* Paper gets the drawings too. */
 .map,
 li {
 	-webkit-print-color-adjust: exact;
@@ -147,13 +151,13 @@ li::before {
 }
 .hero {
 	position: relative;
-	margin: 0 4% 0 10%;
+	margin: 0 var(--edge) 0 calc(var(--edge) + 5cqw);
 }
 /* Until the illustration arrives, or without it, the dates stand on its sky and its description stays unseen. */
 .hero img {
 	background: #fccf86;
 	color: transparent;
-	aspect-ratio: 1.79;
+	aspect-ratio: 2;
 	object-fit: cover;
 }
 .dates {
@@ -162,7 +166,8 @@ li::before {
 	left: -5cqw;
 	transform: scaleX(0.82);
 	transform-origin: left;
-	font-size: 8.3cqw;
+	/* Enlarged text grows the dates too, up to the church. */
+	font-size: clamp(8.3cqw, 1.5rem, 12cqw);
 	font-weight: 700;
 	line-height: 1.03;
 	letter-spacing: -0.03em;
@@ -175,7 +180,7 @@ li::before {
 .year {
 	font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
 	font-style: italic;
-	font-size: 5.6cqw;
+	font-size: clamp(5.6cqw, 1rem, 8cqw);
 	line-height: 1;
 	letter-spacing: -0.04em;
 }
@@ -185,32 +190,39 @@ li::before {
 }
 .intro {
 	flex-wrap: wrap;
-	gap: 0.5rem 1rem;
-	margin: 1.125rem 4%;
+	gap: 0.5rem 1.5rem;
+	overflow-x: clip;
+	margin: clamp(1.125rem, 3cqw, 2.25rem) var(--edge);
 	color: var(--red);
-	font-size: clamp(1.25rem, 6cqw, 1.625rem);
+	font-size: clamp(1.25rem, 0.9rem + 2.6cqw, 3rem);
 	font-weight: 700;
 	line-height: 1.02;
 	letter-spacing: -0.035em;
 }
 .edition {
-	padding-left: 2cqw;
-	border-left: 1px solid #cfc8ba;
+	position: relative;
 	color: var(--ink);
-	font-size: clamp(0.6875rem, 1.9cqw, 0.875rem);
+	font-size: clamp(0.6875rem, 1.9cqw, 1rem);
 	font-weight: 400;
 	letter-spacing: 0;
 	text-align: center;
 	text-transform: uppercase;
 }
+/* The line between the two; when the edition wraps under the title it falls outside and goes unseen. */
+.edition::before {
+	content: '';
+	position: absolute;
+	inset: 0 auto 0 calc(-1 * clamp(0.5rem, 2cqw, 1.5rem));
+	border-left: 1px solid #cfc8ba;
+}
 .edition b {
 	display: block;
-	font-size: 1.3125rem;
+	font-size: clamp(1.3125rem, 3.4cqw, 2.5rem);
 }
 .programme,
 .menu,
 .story {
-	padding: 0 4% 1.75rem;
+	padding: 0 var(--edge) clamp(1.75rem, 4.4cqw, 3.5rem);
 }
 ul {
 	padding: 0;
@@ -221,7 +233,7 @@ h3 {
 	line-height: 1.17;
 }
 h2 {
-	font-size: min(1.5rem, 18cqw);
+	font-size: min(clamp(1.5rem, 1.2rem + 1.4cqw, 2.25rem), 18cqw);
 	scroll-margin-top: 1.5rem;
 }
 /* The page can end before a link's section reaches the top: its heading says which one was meant. */
@@ -229,16 +241,17 @@ h2:target {
 	color: var(--red);
 }
 h3 {
-	margin-top: 1rem;
+	margin-top: clamp(1rem, 2cqw, 1.5rem);
 	padding-bottom: 0.25em;
 	border-bottom: 1px solid #de775c;
 	color: var(--red);
-	font-size: 1.1875rem;
+	font-size: clamp(1.1875rem, 1rem + 0.6cqw, 1.4375rem);
 }
 /* Name over description, both beside the drawing. */
 li {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
+	align-content: center;
 	column-gap: 0.8125rem;
 	padding-block: 0.625rem;
 }
@@ -248,15 +261,16 @@ li + li {
 /* Enlarged text keeps most of a narrow page for the words. */
 li::before {
 	grid-row: span 2;
-	width: min(3.125rem, 18cqw);
+	width: min(clamp(3.125rem, 2.6rem + 2cqw, 4.25rem), 18cqw);
 }
 h4,
 li p {
 	overflow-wrap: anywhere;
+	text-wrap: balance;
 }
 h4 {
 	align-self: end;
-	font-size: 1.0625rem;
+	font-size: clamp(1.0625rem, 0.95rem + 0.4cqw, 1.25rem);
 	font-weight: 700;
 	line-height: 1.2;
 }
@@ -266,14 +280,19 @@ h4:last-child {
 }
 li p {
 	color: #49433c;
-	font-size: 0.9375rem;
+	font-size: clamp(0.9375rem, 0.9rem + 0.2cqw, 1.0625rem);
 	line-height: 1.26;
+}
+/* A printed page keeps a group or a chapter whole. */
+section section {
+	break-inside: avoid;
 }
 .story {
 	overflow-wrap: anywhere;
 	text-wrap: pretty;
 }
 .story h3 {
+	margin-top: 0;
 	border: 0;
 	padding: 0;
 	color: inherit;
@@ -284,12 +303,14 @@ li p {
 	font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
 	font-style: italic;
 	margin-bottom: 0.15em;
-	font-size: 1.75rem;
+	font-size: clamp(1.75rem, 1.5rem + 0.9cqw, 2.25rem);
 	line-height: 1.15;
 	letter-spacing: -0.04em;
 }
 .story section {
-	break-inside: avoid;
+	margin-top: clamp(1rem, 2cqw, 1.5rem);
+	padding-top: 0.625rem;
+	border-top: 1px solid #de775c;
 }
 .story section p {
 	max-width: 34rem;
@@ -308,13 +329,21 @@ footer {
 	flex-wrap: wrap;
 	justify-content: space-between;
 	gap: 0 2rem;
-	padding: 0 4% 1.25rem;
+	padding: 0 var(--edge) 1.25rem;
 	font-size: 0.875rem;
 }
-footer a {
-	display: inline-block;
+footer > * {
 	padding-block: 0.8rem;
+}
+footer a {
 	text-underline-offset: 0.2em;
+}
+[rel='license'] {
+	white-space: nowrap;
+}
+/* A finger's room above and below, without spreading the credit's lines apart. */
+footer p a {
+	padding-block: 0.8rem;
 }
 @container (max-width: 470px) {
 	.bar {
@@ -324,16 +353,13 @@ footer a {
 		gap: 1.5rem 0.75rem;
 		font-size: 0.875rem;
 	}
-	.hero {
-		margin-left: 8%;
-	}
 	.hero img {
 		aspect-ratio: 1.48;
 		object-position: 69% center;
 	}
 	.dates {
 		top: 17%;
-		font-size: 9cqw;
+		font-size: clamp(9cqw, 1.5rem, 12cqw);
 	}
 	footer {
 		font-size: 0.8125rem;
@@ -355,132 +381,44 @@ footer a {
 		grid-row: auto;
 	}
 }
-/* An open phone reads the story in two columns before the events have room for theirs. */
-@container (min-width: 700px) {
-	.story {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		column-gap: 3cqw;
-	}
-	.story h2,
-	.source {
-		grid-column: 1 / -1;
-	}
-}
-/* Wide enough for two groups side by side, each event a row of its name and description. */
-@container (min-width: 960px) {
-	.bar {
-		min-height: 5.625rem;
-		padding-inline: 3%;
-	}
-	nav {
-		gap: 2rem;
-		font-size: 1rem;
-	}
-	.map {
-		display: block;
-		padding: 0.8rem 1.1rem;
-		background: var(--red);
-		color: #fff;
-	}
-	.narrow {
-		display: none;
-	}
-	.wide {
-		display: inline;
-	}
-	/* Drawn, as phones show the arrow character as an emoji. */
-	.map::after {
-		display: inline-block;
-		width: 0.6em;
-		margin-left: 0.4em;
-		background: conic-gradient(#fff 0 0);
-		clip-path: polygon(15% 0, 100% 0, 100% 85%, 82% 85%, 82% 31%, 13% 100%, 0 87%, 69% 18%, 15% 18%);
-	}
-	.hero {
-		margin-right: 5%;
-	}
-	.intro {
-		margin: 7cqw 5% 8cqw 10%;
-		font-size: 4.9cqw;
-	}
-	.edition {
-		font-size: clamp(0.6875rem, 1.9cqw, 1.25rem);
-	}
-	.edition b {
-		font-size: 4.5cqw;
-	}
+/* An open phone has room for two of a closed phone's columns, side by side. */
+@container (min-width: 40rem) {
 	.programme,
-	.menu,
+	.menu ul,
 	.story {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
-		column-gap: 3cqw;
-		padding: 0 5% 4rem 10%;
+		column-gap: var(--gap);
 	}
-	.menu section {
-		grid-column: 1 / -1;
-	}
-	.menu ul {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		column-gap: 3cqw;
-	}
+	h2,
 	.source {
-		margin-top: 2.5rem;
-	}
-	h2 {
 		grid-column: 1 / -1;
-		padding-bottom: 0.25em;
-		border-bottom: 1px solid #878078;
-		font-size: 2.25rem;
 	}
-	h3 {
-		margin-top: 2.75rem;
-		color: inherit;
-		font-size: 1.4375rem;
+	/* Events facing each other keep one line, however long their words: a group is its title and up to three. */
+	.programme section {
+		display: grid;
+		grid-row: span 4;
+		grid-template-rows: subgrid;
 	}
-	li {
-		display: flex;
-		align-items: center;
-		gap: min(2cqw, 1.25rem);
-		margin-top: 4px;
-		padding: 1.125rem min(2cqw, 1.25rem);
-		background: #fff;
+	.programme ul {
+		display: grid;
+		grid-row: span 3;
+		grid-template-rows: subgrid;
 	}
-	li + li {
+	.menu li + li {
 		border-top: 0;
 	}
-	li::before {
-		content: none;
-	}
-	h4 {
-		flex: 0 0 43%;
-		align-self: auto;
-		font-size: 1.3125rem;
-		line-height: 1.12;
-	}
-	h4:last-child {
-		flex: 0 1 auto;
-	}
-	li p {
-		color: inherit;
-		font-size: 1rem;
-		line-height: inherit;
-	}
-	footer {
-		padding: 0 5% 1.25rem 10%;
+}
+/* The story reads as one line of years. */
+@container (min-width: 64rem) {
+	.story {
+		grid-template-columns: repeat(4, 1fr);
+		column-gap: 2rem;
 	}
 }
 @media (hover: hover) {
 	a:hover {
 		text-decoration: underline;
-	}
-	@container (min-width: 960px) {
-		.map:hover {
-			background: var(--ink);
-			text-decoration: none;
-		}
 	}
 }
 @media (prefers-reduced-motion: no-preference) {

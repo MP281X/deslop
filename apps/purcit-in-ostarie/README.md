@@ -6,4 +6,4 @@ A new year changes the dates, edition, `PROGRAMME` and `MENU` in `src/festival/v
 
 `src/festival/festa.avif` adapts a CC BY-SA 4.0 photo: keep its credit in the footer. `wordmark.webp` is the festival's own lettering in black, without its background.
 
-`src/festival/icons.avif` holds the phone page's thirteen drawings, three across and five down on a clear background: twelve events and dishes, and the map.
+`src/festival/icons.avif` holds the page's thirteen drawings, three across and five down on a clear background: twelve events and dishes, and the map.
