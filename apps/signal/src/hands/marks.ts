@@ -31,7 +31,7 @@ const SHRINK = 230
 // Milliseconds after which a flick's mark is gone.
 const GONE = 200
 // Milliseconds the bow of a dash stays once it is whole.
-const WHOLE = 160
+const WHOLE = 220
 // Seconds a dash asked for too early shakes it.
 const SHAKES = 0.18
 // Points a flick's mark keeps from the edge.
@@ -175,9 +175,21 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 	}
 }
 
+function bowLine(at: Dot, long: number) {
+	return {
+		by: {x: at.x, y: at.y + long * 0.3},
+		from: {x: at.x - long / 2, y: at.y},
+		rim: 1.2,
+		seed: 6,
+		to: {x: at.x + long / 2, y: at.y}
+	}
+}
+
 // A dash comes back as a bow in his colour, drawn from one end to the other: under the mark of the thumb that flicks, or at
-// his feet. Asked for too early, it shakes.
+// his feet. Asked for too early, it shakes and goes pale; whole again, it springs open, even as the next dash begins.
 class Bow {
+	// Its place is free to follow the thumb: not while it is drawn.
+	loose = true
 	// He asked too early since this was last read.
 	refused = false
 	private denied = -Infinity
@@ -185,8 +197,10 @@ class Bow {
 	private whole = -Infinity
 
 	see(me: Fighter, at: number) {
-		if (this.left > 0 && me.pause === 0 && !me.dead) this.whole = at
+		const begins = me.pause > this.left
+		if (this.left > 0 && (begins || me.pause === 0) && !me.dead) this.whole = at
 		this.left = me.pause
+		this.loose = begins || me.pause === 0
 		const again = me.denied !== this.denied && me.time - me.denied < SHAKES
 		this.denied = me.denied
 		if (again) this.refused = true
@@ -199,21 +213,28 @@ class Bow {
 		look: {readonly at: Dot; readonly ink: number; readonly long: number},
 		scene: Sheet
 	) {
+		if (me.dead) return
 		const gone = (scene.at - this.whole) / WHOLE
-		if (me.dead || (this.left === 0 && gone >= 1)) return
-		const share = 1 - this.left / PAUSE
-		const shakes = larger(0, 1 - (me.time - me.denied) / SHAKES)
-		const x = look.at.x + (scene.still ? 0 : 5 * shakes * Math.sin(shakes * 13))
-		const line = {
-			by: {x, y: look.at.y + look.long * 0.3},
-			from: {x: x - look.long / 2, y: look.at.y},
-			rim: 1.2,
-			seed: 6,
-			to: {x: x + look.long / 2, y: look.at.y}
+		if (gone < 1) {
+			const wide = look.long * (scene.still ? 1 : 1 + 0.5 * out(gone))
+			strokes.add({
+				...bowLine(look.at, wide),
+				alpha: 1 - gone ** 2,
+				end: 1,
+				half: 3.4,
+				ink: look.ink,
+				start: 0,
+				tear: 1.6
+			})
 		}
-		strokes.add({...line, alpha: 0.75, end: 1, half: 1.3 + shakes, ink: Ink.Bone, start: share, tear: 1})
-		const alpha = this.left > 0 ? 1 : 1 - gone ** 2
-		strokes.add({...line, alpha, end: share, half: 3.2 + shakes, ink: look.ink, start: 0, tear: 1.6})
+		if (this.left === 0) return
+		const share = 1 - this.left / PAUSE
+		const shakes = clamp(1 - (me.time - me.denied) / SHAKES)
+		const aside = scene.still ? 0 : 9 * shakes * Math.sin(shakes * 16)
+		const line = bowLine({x: look.at.x + aside, y: look.at.y}, look.long)
+		strokes.add({...line, alpha: 0.75, end: 1, half: 1.3 + 2 * shakes, ink: Ink.Bone, start: share, tear: 1})
+		const ink = shakes > 0.4 ? Ink.Bone : look.ink
+		strokes.add({...line, alpha: 1, end: share, half: 3.2 + 1.4 * shakes, ink, start: 0, tear: 1.6})
 	}
 }
 
@@ -514,7 +535,7 @@ export class Marks {
 		const fights = Array.some(on, finger => finger.phase !== Phase.Stick)
 		if (!walks) this.idle(this.rest.walk, feet)
 		if (!fights) this.idle(this.rest.fight, feet)
-		this.fight = {x: feet.clear(this.rest.fight, 26), y: this.rest.fight.y}
+		if (this.bow.loose) this.fight = {x: feet.clear(this.rest.fight, 26), y: this.rest.fight.y}
 		this.flicks = Array.filter(this.flicks, flick => scene.at - flick.since < GONE)
 		for (const flick of this.flicks) this.flick(flick, scene, feet)
 	}
