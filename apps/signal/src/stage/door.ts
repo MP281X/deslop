@@ -51,6 +51,8 @@ export class Door {
 				{concurrency: 'unbounded'}
 			)
 			const friends = Option.getOrUndefined(this.friends.current)
+			// Whoever turns round on his way back begins anew.
+			if (Option.isSome(this.left)) this.shut()
 			if (Predicate.isUndefined(friends) || Option.isSome(this.room)) return
 			const me = Option.getOrUndefined(Array.findFirst(friends.standing(), one => one.nth === 0))
 			const room = {
@@ -82,6 +84,9 @@ export class Door {
 	leave(sheet: Sheet) {
 		if (Option.isSome(this.left)) return
 		this.left = Option.some(performance.now())
+		Option.map(this.room, room => {
+			room.practice.stop()
+		})
 		sheet.extend(Option.none())
 		Option.map(this.friends.current, friends => {
 			friends.rest({on: false})

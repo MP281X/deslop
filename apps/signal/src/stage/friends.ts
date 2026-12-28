@@ -72,6 +72,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 
 	// While he plays in Dev mode his place in the shared world is free.
 	const resting = yield* SubscriptionRef.make(false)
+	const gone = MutableRef.make(false)
 	function hear(...[told, slot, listener, focus, noise]: Parameters<FriendsSession['hear']>) {
 		sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
 		for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, slot)
@@ -101,8 +102,14 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot))
 		},
 		rest(options) {
-			if (options.on) link.goodbye()
-			runSound(SubscriptionRef.set(resting, options.on))
+			gone.current = options.on
+			// The word that he goes leaves before its line is cut; he may be back by then.
+			runSound(
+				Effect.andThen(
+					options.on ? Effect.timeoutOption(link.goodbye, '1 second') : Effect.void,
+					Effect.suspend(() => SubscriptionRef.set(resting, gone.current))
+				)
+			)
 		},
 		standing() {
 			return Option.match(link.phone, {

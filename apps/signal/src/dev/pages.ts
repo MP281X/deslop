@@ -460,6 +460,8 @@ export function pagesOf(game: Practice, does: {readonly leave: () => void; reado
 		leave: does.leave,
 		paper: plan => PLACES[plan.wide].paper,
 		parts: (tab: typeof Drawn.Type, plan: Plan) => {
+			// No key may touch what is being measured.
+			if (game.measuring) return []
 			if (tab === 'fight') return fight(game, plan)
 			const results = found(game, plan, does.measure)
 			if (Array.isReadonlyArrayNonEmpty(results)) return results
