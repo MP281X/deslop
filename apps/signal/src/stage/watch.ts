@@ -102,6 +102,8 @@ export class Watch {
 	private phases: readonly {readonly at: number; readonly end: number; readonly name: string}[] = []
 	private faults = 0
 	private ready = 0
+	// Graphics programs built, when the last one was, and the longest wait for one.
+	private programs = {at: 0, built: 0, silence: 0}
 	// The opening ended without a play.
 	private over = false
 
@@ -202,6 +204,17 @@ export class Watch {
 		if (name === 'uncover' && this.first === 0) this.first = at
 		this.phases = Array.append(this.phases, {at: this.phase.at, end: at, name: this.phase.name})
 		this.phase = {at, name}
+	}
+
+	// One more graphics program is there. Whether they come one by one or all at the end says how long silence may last.
+	builds() {
+		if (this.ready > 0) return
+		this.programs = {at: performance.now(), built: Number.increment(this.programs.built), silence: this.silence()}
+	}
+
+	private silence() {
+		if (this.phase.name !== 'graphics') return this.programs.silence
+		return larger(this.programs.silence, performance.now() - larger(this.programs.at, this.phase.at))
 	}
 
 	// What the play looks like now. A window that ends takes its counts with it.
@@ -551,6 +564,8 @@ export class Watch {
 			first: Number.round(this.first, 2),
 			outcome,
 			play: this.play,
+			programs: this.programs.built,
+			silence: Number.round(this.silence(), 2),
 			step: this.phase.name
 		}
 		const name = bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open'

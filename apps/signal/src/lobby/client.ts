@@ -51,7 +51,7 @@ export class LobbyClient extends Context.Service<LobbyClient>()('@deslop/signal/
 }
 
 // A browser opens the sockets to one server one after the other, so on a slow line a seat may take this long.
-const SEATED = Duration.seconds(6)
+const SEATED = Duration.seconds(4)
 // Tenths of a second the server may say nothing in play before the line is opened anew, as long as the server waits for him.
 const SILENT = 30
 

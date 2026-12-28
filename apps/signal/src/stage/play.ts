@@ -71,7 +71,7 @@ import treesUrl from '#stretch/trees.bin?url'
 // Milliseconds a server may take to seat him before the page says that it waits.
 const SEATS = 4000
 // Seconds the opening may show no sign of life before it is begun anew: a phone may build all its programs in one silent go. One that needs longer gets twice as long the next time.
-const STILL = 25
+const STILL = 60
 const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
@@ -230,6 +230,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			},
 			onProgram: ratio => {
 				MutableRef.increment(SIGNS)
+				options.watch.builds()
 				options.opening.progress(0.12 + 0.52 * ratio)
 			}
 		})
