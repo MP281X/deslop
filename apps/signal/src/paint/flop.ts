@@ -62,10 +62,10 @@ export class Flop {
 					n: event.n,
 					seed: event.tick % 89,
 					wall: frame.wall,
-					x: one.at.x,
+					x: event.n === 'flop' ? event.x : one.at.x,
 					y: one.at.y,
-					yaw: one.body.yaw,
-					z: one.at.z
+					yaw: event.n === 'flop' ? one.body.tear.lies : one.body.yaw,
+					z: event.n === 'flop' ? event.z : one.at.z
 				}
 				this.marks = Array.append(this.marks, mark)
 				if (event.n === 'flop' && !frame.calm) this.sparks(mark)

@@ -13,6 +13,8 @@ export class Drawn {
 	grasp = 0
 	// 0 it is only drawn, 1 it is there, of paper, as long as it holds him.
 	paper = 0
+	// The slot of whom it holds.
+	whom = -1
 	// How far from the shoulder the hand is, 0 while it is an arm like any other; which way, and how high over the ground.
 	private far = 0
 	private high = 0
@@ -105,6 +107,7 @@ export class Drawn {
 			return
 		}
 		this.grasp = 0.001
+		this.whom = him.slot
 		this.me.act.goesAt(0)
 		this.me.tell('grasp', hand, 1)
 	}
@@ -113,7 +116,7 @@ export class Drawn {
 	private loses(him: Fighter) {
 		const reaches = this.me.act.def.grabs.far > 0
 		const strikes = this.me.act.def.power > 0 && this.me.act.t <= this.me.act.def.bite[0]
-		return this.me.dead || him.dead || him.act.def.lying || !him.firm || !(reaches || strikes)
+		return this.me.dead || him.slot !== this.whom || him.dead || him.act.def.lying || !him.firm || !(reaches || strikes)
 	}
 
 	private haul(him: Fighter) {
@@ -132,5 +135,6 @@ export class Drawn {
 		this.high = tape.num(this.high)
 		this.paper = tape.num(this.paper)
 		this.way = tape.num(this.way)
+		this.whom = tape.num(this.whom)
 	}
 }
