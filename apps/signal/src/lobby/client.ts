@@ -80,7 +80,7 @@ export class LobbyLink {
 	onReplay: (begins: boolean) => void = Function.constVoid
 	onState: () => void = Function.constVoid
 	// Tells the server that he goes, while there is a line to tell it on.
-	goodbye: () => void = Function.constVoid
+	goodbye: Effect.Effect<void> = Effect.void
 	private silence = 0
 	private wrong = 0
 	pingMs = Infinity
@@ -315,20 +315,21 @@ export class LobbyLink {
 					Effect.gen({self: this}, function* () {
 						const signal = yield* Effect.abortSignal
 						const run = yield* FiberSet.makeRuntime()
-						const leave = () => {
-							run(
-								Effect.ignore(client('lobby.leave', {key: this.key}, {discard: true}), {
-									log: 'Debug',
-									message: 'Already disconnected'
-								})
-							)
-						}
-						this.goodbye = leave
-						addEventListener('pagehide', leave, {signal})
+						this.goodbye = Effect.ignore(client('lobby.leave', {key: this.key}, {discard: true}), {
+							log: 'Debug',
+							message: 'Already disconnected'
+						})
+						addEventListener(
+							'pagehide',
+							() => {
+								run(this.goodbye)
+							},
+							{signal}
+						)
 						document.addEventListener(
 							'visibilitychange',
 							() => {
-								if (document.hidden) leave()
+								if (document.hidden) run(this.goodbye)
 							},
 							{capture: true, signal}
 						)

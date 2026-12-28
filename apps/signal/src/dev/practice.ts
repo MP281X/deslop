@@ -341,7 +341,7 @@ export class Practice implements FriendsSession {
 
 	// From a world just made, so that every run is the same.
 	measure(ends: (results: readonly Result[]) => void) {
-		const from = {at: this.here, seconds: this.game.m.tick / HZ}
+		const restore = this.keep()
 		this.renew(this.land.start.hero, 0)
 		this.gather(MATES)
 		this.outlive({on: true})
@@ -349,7 +349,7 @@ export class Practice implements FriendsSession {
 		this.bench = Option.some(
 			new Bench({
 				ends: results => {
-					this.abandon(from)
+					restore()
 					this.results = results
 					ends(results)
 				},
@@ -367,9 +367,12 @@ export class Practice implements FriendsSession {
 				}
 			})
 		)
-		this.stops = () => {
-			this.abandon(from)
-		}
+		this.stops = restore
+	}
+
+	// Before its end, and with nothing found.
+	stop() {
+		if (this.measuring) this.stops()
 	}
 
 	// Puts what it found away.
@@ -390,13 +393,38 @@ export class Practice implements FriendsSession {
 		this.game = this.worldAt(at, seconds)
 		this.mates = this.others()
 		this.owed = 0
+		this.events = Array.empty<SimEvent>()
 		this.reset()
 	}
 
-	private abandon(from: {readonly at: SpawnPoint; readonly seconds: number}) {
-		this.bench = Option.none()
-		this.renew(from.at, from.seconds)
-		this.go(from.at)
+	// How to put everything back as it is now.
+	private keep() {
+		const at = this.here
+		const seconds = this.game.m.tick / HZ
+		const was = {
+			...Struct.pick(this.shows, ['ink', 'shapes', 'stopped']),
+			doing: this.doing,
+			foes: Array.map(this.foes, foe => foe.kind.name),
+			friends: this.friends,
+			levels: this.levels,
+			manner: this.manner,
+			undying: this.undying
+		}
+		return () => {
+			this.bench = Option.none()
+			this.renew(at, seconds)
+			this.go(at)
+			this.gather(was.friends)
+			for (const name of was.foes) this.enter(name)
+			this.doing = was.doing
+			this.hold(was.manner)
+			this.outlive({on: was.undying})
+			this.shows.ink = was.ink
+			this.shows.shapes = was.shapes
+			this.shows.stopped = was.stopped
+			this.levels = was.levels
+			this.light()
+		}
 	}
 
 	// ------ What the picture asks for
@@ -468,7 +496,7 @@ export class Practice implements FriendsSession {
 
 	tick(nowMs: number, readInput: (tick: number) => ActorInput) {
 		// Whoever opens the menu has seen enough.
-		if (this.measuring && hand.open) this.stops()
+		if (hand.open) this.stop()
 		if (!this.shows.stopped) {
 			this.owed += (smaller(nowMs - this.last, 50) * HZ * lerp(1, SLOWEST, this.levels.slow)) / 1000
 		}

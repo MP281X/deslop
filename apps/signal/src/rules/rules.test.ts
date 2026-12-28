@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, Struct} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
@@ -314,7 +314,8 @@ describe('meeting in the square', () => {
 			game.step(makeInputs())
 			game.encounter()
 		}
-		assert.deepStrictEqual(Array.sort(Array.drop(game.m.grounds, FRIENDS), Number.Order), [1, 2, 3, 4])
+		const kept = pipe(game.m.grounds, Array.fromIterable, Array.drop(FRIENDS), Array.sort(Number.Order))
+		assert.deepStrictEqual(kept, [1, 2, 3, 4])
 	})
 })
 
