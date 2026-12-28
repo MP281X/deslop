@@ -98,7 +98,7 @@ export type BlockRegions = {
 	// Of every piece, how far it is small enough for fewer corners: squared metres, for a lens of one pixel.
 	readonly tiny: Float32Array<ArrayBuffer>
 	readonly tiny2: Float32Array<ArrayBuffer>
-	readonly ups: readonly (readonly [number, number])[]
+
 	readonly walls: readonly Occluder[]
 }
 
@@ -508,23 +508,6 @@ export function prepareCells(
 	const least = new Uint32Array(count * 2)
 	const tiny2 = new Float32Array(count)
 	const big = new Float32Array(count)
-	const ups = MutableHashMap.empty<number, number>()
-	function up(from: number, to: number) {
-		if (from !== to) {
-			MutableHashMap.set(
-				ups,
-				from,
-				pipe(
-					ups,
-					MutableHashMap.get(from),
-					Option.exists(v => v !== to)
-				)
-					? -1
-					: to
-			)
-		}
-		return Number.increment(from)
-	}
 	const tiny = new Float32Array(count)
 	const meta = new Uint32Array(count * 4)
 	const colour = Array.empty<BlockSlot>()
@@ -597,14 +580,14 @@ export function prepareCells(
 			const last = Option.getOrUndefined(shape.least)
 			Option.map(low, small => {
 				const slot = team(0, 1, type, small.id)
-				less[2 * j] = up(slot, atNum(meta, p))
+				less[2 * j] = Number.increment(slot)
 				tiny[j] = (0.25 * length2) / small.px ** 2
 				if (Predicate.isNotUndefined(last)) {
-					least[2 * j] = up(team(0, 1, type, last.id), slot)
+					least[2 * j] = Number.increment(team(0, 1, type, last.id))
 					tiny2[j] = atNum(tiny, j) * (small.px / last.px) ** 2
 				}
 			})
-			const mirrored = Option.match(low, {onNone: () => mesh, onSome: Struct.get('id')})
+			const mirrored = last?.id ?? Option.match(low, {onNone: () => mesh, onSome: Struct.get('id')})
 			if (bound.moving) loose[loose.length] = [j, team(1, 1, 0, mirrored)]
 			if (reflects(mesh, k, type)) {
 				meta[Number.increment(p)] = Number.increment(team(2, 1, 0, mirrored))
@@ -617,9 +600,9 @@ export function prepareCells(
 				meta[p + 2] = Number.increment(team(3, 1, kind, mesh))
 				Option.map(low, small => {
 					const slot = team(3, 1, kind, small.id)
-					less[Number.increment(2 * j)] = up(slot, Number.decrement(atNum(meta, p + 2)))
+					less[Number.increment(2 * j)] = Number.increment(slot)
 					if (Predicate.isNotUndefined(last)) {
-						least[Number.increment(2 * j)] = up(team(3, 1, kind, last.id), slot)
+						least[Number.increment(2 * j)] = Number.increment(team(3, 1, kind, last.id))
 					}
 				})
 			}
@@ -669,12 +652,6 @@ export function prepareCells(
 		strokes: Uint32Array.from(strokes),
 		tiny,
 		tiny2,
-		ups: pipe(
-			ups,
-
-			Array.fromIterable,
-			Array.filter(pair => pair[1] >= 0)
-		),
 		walls
 	}
 }

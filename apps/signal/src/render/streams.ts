@@ -14,6 +14,7 @@ import {
 } from 'effect'
 
 import {Side} from './lying.ts'
+import {Movers} from './moving.ts'
 import {FIRST_WORD} from './pack.ts'
 import type {BlockDrawing, BlockLayer, BlockSides, BlockSlot} from './pack.ts'
 import type {StretchLight} from './palette.ts'
@@ -85,6 +86,7 @@ export type ResidentBlock = {
 	readonly ink: BlockDrawing['ink']
 	readonly ins: BufferSlice
 	readonly marks: Option.Option<BufferSlice>
+	readonly movers: Movers
 	readonly order: BufferSlice
 	origin: Vec3
 	readonly poses: Option.Option<BufferSlice>
@@ -307,6 +309,7 @@ export function createStreams(options: {
 										ink: drawing.ink,
 										ins,
 										marks,
+										movers: new Movers(item, drawing.regions),
 										order,
 										origin: body.origin,
 										poses,

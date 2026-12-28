@@ -33,6 +33,7 @@ import {lyingOf, sidesOf} from './lying.ts'
 import type {Ebb, Lying, Zone} from './lying.ts'
 import {TRAVEL} from './mask.ts'
 import type {Mask} from './mask.ts'
+import {looseShadows} from './moving.ts'
 import {FIRST_WORD, SlotType} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot, Form} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
@@ -239,6 +240,7 @@ type Cull = {
 	readonly mir: boolean
 	readonly open: boolean
 	readonly order: ResidentBlock['drawOrder']
+	readonly points: Float32Array
 	readonly regions: ResidentBlock['regions']
 	readonly rx: number
 	readonly ry: number
@@ -259,7 +261,7 @@ function reflectActor(options: Cull, j: number, x: number, y: number, z: number,
 			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + options.ry * radius)
 	if (
 		mirSlot > 0 &&
-		((r > 2.8 && options.inland[j] !== 1) || options.isWet) &&
+		((atNum(options.regions.rays, p + 3) > 2.8 && options.inland[j] !== 1) || options.isWet) &&
 		x * x + y * y + z * z < (30 + r) ** 2 &&
 		mirInFrustum
 	) {
@@ -287,10 +289,10 @@ function appendActor(options: Cull, j: number, r: number, distSq: number) {
 
 function cullBlockActor(j: number, options: Cull) {
 	const p = j * 4
-	const x = atNum(options.regions.rays, p) - options.ex
-	const y = atNum(options.regions.rays, Number.increment(p)) - options.ey
-	const z = atNum(options.regions.rays, p + 2) - options.ez
-	const r = atNum(options.regions.rays, p + 3)
+	const x = atNum(options.points, p) - options.ex
+	const y = atNum(options.points, Number.increment(p)) - options.ey
+	const z = atNum(options.points, p + 2) - options.ez
+	const r = atNum(options.points, p + 3)
 	const radius = r + TRAVEL
 	const w = options.a3 * x + options.a11 * z
 	const w0 = Math.abs(x * options.a0 + z * options.a8)
@@ -476,39 +478,6 @@ function combCloseEdges(options: {
 	}
 }
 
-function looseShadows(block: ResidentBlock, ex: number, ey: number, ez: number) {
-	const regions: ResidentBlock['regions'] = block.regions
-	for (const item of regions.loose) {
-		const j = item[0]
-		const p = j * 4
-		const r = atNum(regions.rays, p + 3)
-		const dx = atNum(regions.rays, p) - ex
-		const dy = atNum(regions.rays, Number.increment(p)) - ey
-		const dz = atNum(regions.rays, p + 2) - ez
-		if (dx * dx + dy * dy + dz * dz < (9 + r) ** 2) block.drawOrder.append(item[1], j)
-	}
-}
-// A few isolated coarse pieces cost less in their full mesh's existing draw.
-// Every possible piece already has a place reserved there.
-function joinRuns(block: ResidentBlock, shapes: readonly GpuShape[]) {
-	const regions: ResidentBlock['regions'] = block.regions
-	for (const pair of regions.ups) {
-		const [i, up] = pair
-		const from = regions.slots[i]
-		const into = regions.slots[up]
-		if (Predicate.isNotUndefined(from) && Predicate.isNotUndefined(into)) {
-			const a = from.first - FIRST_WORD
-			const end = atNum(regions.ends, i)
-			const b = atNum(regions.ends, up)
-			const extra = (shapes[into.mesh]?.n ?? 0) - (shapes[from.mesh]?.n ?? 0)
-			if (end > a && (end - a) * extra < (b > into.first - FIRST_WORD ? 1500 : 0)) {
-				block.drawOrder.words.copyWithin(b, a, end)
-				regions.ends[up] = b + (end - a)
-				regions.ends[i] = a
-			}
-		}
-	}
-}
 function batchBlock(options: {
 	readonly block: ResidentBlock
 	readonly frame: Float32Array
@@ -530,7 +499,8 @@ function batchBlock(options: {
 	forRange(0, regions.slots.length, i => {
 		regions.ends[i] = (regions.slots[i]?.first ?? FIRST_WORD) - FIRST_WORD
 	})
-	looseShadows(options.block, ex, ey, ez)
+	const points = options.block.movers.place(options.block.body)
+	looseShadows(options.block, points, options.frame, options.view)
 	const a0 = atNum(options.view, 0)
 	const a1 = atNum(options.view, 1)
 	const a3 = atNum(options.view, 3)
@@ -568,6 +538,7 @@ function batchBlock(options: {
 		mir: false,
 		open: false,
 		order: options.block.drawOrder,
+		points,
 		regions,
 		rx,
 		ry
@@ -598,7 +569,7 @@ function batchBlock(options: {
 			for (const j of cell.ids) cullBlockActor(j, cull)
 		}
 	}
-	joinRuns(options.block, options.shapes)
+
 	const offset = MutableRef.make(0)
 	forRange(0, regions.slots.length, i => {
 		const item = regions.slots[i]
@@ -2099,7 +2070,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				eye,
 				frame,
 				fresh,
-				heightPx: targets.h,
+				// Choose authored prop meshes in screen points. A higher pixel density
+				// sharpens their paint but does not put more trees in the street.
+				heightPx: targets.h / dpr,
 				ink,
 				inverse,
 				lying,

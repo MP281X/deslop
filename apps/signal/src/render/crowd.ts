@@ -97,21 +97,23 @@ export class Crowd {
 		if (mode !== 'shadow') pass.setVertexBuffer(1, this.flat)
 		// Keep the nearest row in full travelling paint. Beyond it use the
 		// same distant silhouette that is visible in the water.
-		const paint = (pipe: GPURenderPipeline) => {
+		const paint = (pipe: GPURenderPipeline, count: number) => {
 			pass.setPipeline(pipe)
 			if (near > 0) {
 				pass.setIndexBuffer(this.cut.index, 'uint32')
 				pass.drawIndexed(near * this.cut.corners)
 			}
-			if (n > near) {
+			if (count > near) {
 				pass.setIndexBuffer(this.dim.index, 'uint32')
-				pass.drawIndexed((n - near) * this.dim.corners, 1, near * this.dim.corners)
+				pass.drawIndexed((count - near) * this.dim.corners, 1, near * this.dim.corners)
 			}
 		}
-		paint(body)
-		Option.map(outline, paint)
+		paint(body, n)
+		// Beyond the first row the silhouette itself is the edge, with no second coat of ink.
+		Option.map(outline, pipe => paint(pipe, near))
 		// Join all sixteen knots. The close figure has four more samples in between.
 		pass.setPipeline(band)
-		pass.draw(32, n * RIBBONS, 200)
+		if (mode === 'paint') pass.draw(32, n * RIBBONS, 200)
+		else pass.draw(12, n * RIBBONS, 300)
 	}
 }

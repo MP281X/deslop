@@ -8,7 +8,7 @@ fn bp(r:u32,i:i32)->vec4f{
  return bands[r*16u+u32(i)];
 }
 fn band(vi:u32,r:u32,vp:mat4x4f,eye:vec3f,flat_:bool)->Band{
- let k=select(min(vi/2u,75u),((vi-200u)/2u)*5u,vi>=200u);let side=f32(vi&1u)*2.-1.;let seg=min(i32(k/5u),14);let t=f32(k)/5.-f32(seg);
+ let k=select(select(min(vi/2u,75u),((vi-200u)/2u)*5u,vi>=200u),((vi-300u)/2u)*15u,vi>=300u);let side=f32(vi&1u)*2.-1.;let seg=min(i32(k/5u),14);let t=f32(k)/5.-f32(seg);
  let a=bp(r,seg-1);let b=bp(r,seg);let c=bp(r,seg+1);let d=bp(r,seg+2);
  let p=.5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t);
  let g=.5*((c-a)+2.*(2.*a-5.*b+4.*c-d)*t+3.*(3.*b-a-3.*c+d)*t*t);

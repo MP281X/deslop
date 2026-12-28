@@ -106,6 +106,14 @@ class Page {
 		return this.view.sees(dx, dy, dz, r) && !this.mask.behind(dx, dy, dz, r)
 	}
 }
+function fanSize(layer: StillLayer, i: number) {
+	if (layer.of !== 'tufts') return {first: 100 * Number.increment(i), triangles: i === 0 ? 4 : i * 2}
+	// The tuft shader emits twelve blades at a joint and the last six
+	// scattered leaves at a drift. Skip the empty triangles on either side.
+	if (i === 1) return {first: 0, triangles: 24}
+	return i === 2 ? {first: 132, triangles: 12} : {first: 0, triangles: 56}
+}
+
 export class StillPainter {
 	private readonly mask: Mask
 	private readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
@@ -174,26 +182,29 @@ export class StillPainter {
 		})
 		this.used = Number.increment(this.used)
 	}
-	private paving(page: Page, parts: readonly StillPart[]) {
+	private gatherFans(page: Page, parts: readonly StillPart[]) {
 		for (const fan of this.fans) fan.length = 0
 		for (const part of parts) {
 			if (page.distance(part) <= atNum(part.reach, 0)) {
 				forRange(0, part.reach.length, j => {
 					const word = (part.first + j) * 16
 					if (page.visible(word)) {
-						const fan = this.fans[page.paving(word)]
+						const fan = this.fans[page.layer.of === 'tufts' ? atNum(page.rows, word + 14) / 32 : page.paving(word)]
 						if (Predicate.isNotUndefined(fan)) fan[fan.length] = word
 					}
 				})
 			}
 		}
+	}
+	private paving(page: Page, parts: readonly StillPart[]) {
+		this.gatherFans(page, parts)
 		Array.forEach(this.fans, (fan, i) => {
 			if (Array.isArrayEmpty(fan)) return
 			const start = this.used
 			for (const word of fan) this.copy(page, word)
-			const triangles = i === 0 ? 4 : i * 2
-			page.view.pass.draw(3 * triangles, fan.length, i === 0 ? 100 : 100 * Number.increment(i), start)
-			this.stats.drew(1, triangles * fan.length)
+			const size = fanSize(page.layer, i)
+			page.view.pass.draw(3 * size.triangles, fan.length, size.first, start)
+			this.stats.drew(1, size.triangles * fan.length)
 		})
 	}
 	private gather(page: Page, parts: readonly StillPart[], stroke: Stroke) {
@@ -211,7 +222,7 @@ export class StillPainter {
 	}
 	private paint(view: StillView, layer: StillLayer, rows: StillRows, origin: Vec3) {
 		const page = new Page(rows.rows, layer, view, origin, this.mask)
-		if (layer.of === 'stones') {
+		if (layer.of === 'stones' || layer.of === 'tufts') {
 			this.paving(page, rows.parts)
 			return
 		}

@@ -15,13 +15,13 @@ const HIGH = 656
 const TOP = 0.62
 // Radians from the middle of a sheet to its side.
 const REACH = 0.83
-const STRIPS = 8
+const STRIPS = 16
 // Points painted beyond both sides of a strip.
 const EDGE = 24
 // Metres to the nearest thing in it.
 const NEAR = 100
 // A strip as it is painted, before it is laid into its sheet.
-const DRAFT = {down: 1272, wide: 288} as const
+const DRAFT = {down: 1272, wide: 184} as const
 // The numbers of the frame that hold every quarter's standing point.
 const POINTS = {fading: 252, quarters: 268, size: 32} as const
 // Which way each quarter looks.
@@ -216,7 +216,7 @@ export class Distance {
 			return (
 				deep + radius > 1 &&
 				Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz - middle * deep) <
-					half * Number.max(0, deep) + 2.2 * radius &&
+					half * Number.max(0, deep) + Math.hypot(1, Math.abs(middle) + half) * radius &&
 				Math.abs(atNum(view, 5) * dy) < deep + 1.95 * radius
 			)
 		}
@@ -252,14 +252,10 @@ export class Distance {
 		this.coming = Option.none()
 	}
 
-	// One strip a picture; all of it before the first is shown.
+	// One strip per picture, including the first time a quarter is filled.
 	draw(drawing: FarDrawing) {
 		const passed = clamp(drawing.seconds - this.last, 0, 0.05)
 		this.last = drawing.seconds
-		if (Array.every(this.quarters, Option.isNone)) {
-			for (const _ of TURNS) this.whole(drawing)
-			return
-		}
 		Option.map(this.coming, coming => {
 			if (this.fade < 0) return
 			this.fade += passed / coming.time
@@ -268,19 +264,8 @@ export class Distance {
 		if (Option.isNone(this.coming)) this.choose(drawing)
 		Option.zipWith(this.coming, this.group, (coming, group) => {
 			if (this.fade < 0) this.paint(coming, group, drawing.encoder, drawing.paint)
-		})
-	}
-
-	// Each strip in an encoder of its own, for they share the buffer it is written from.
-	private whole(drawing: FarDrawing) {
-		this.choose(drawing)
-		Option.zipWith(this.coming, this.group, (coming, group) => {
-			while (this.fade < 0) {
-				const encoder = this.tools.device.createCommandEncoder()
-				this.paint(coming, group, encoder, drawing.paint)
-				this.tools.device.queue.submit([encoder.finish()])
-			}
-			this.settle(coming)
+			// When there was no previous sheet there is nothing to fade from.
+			if (this.fade === 0 && Option.isNone(this.quarters[coming.nth] ?? Option.none())) this.settle(coming)
 		})
 	}
 
