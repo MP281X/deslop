@@ -273,7 +273,8 @@ export const TORN_SPENT = pose({
 })
 export const TORN_MOTIONS = {
 	...learnt({
-		guard: GUARD, // Held in one hand, and hardly wrung, for it stays one plane.
+		guard: GUARD,
+		// Held in one hand, and hardly wrung, for it stays one plane.
 		takes: (key: WholeKey) => {
 			const [x, y, z] = key.grip
 			return {

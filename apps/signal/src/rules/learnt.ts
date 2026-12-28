@@ -20,7 +20,7 @@ const STANDS: readonly string[] = [
 ]
 
 // How it takes on a pose of his, and how it holds itself while nothing happens.
-type Ways = {readonly guard: Omit<WholeKey, 't'>; readonly takes: (key: WholeKey) => WholeKey}
+export type Ways = {readonly guard: Omit<WholeKey, 't'>; readonly takes: (key: WholeKey) => WholeKey}
 
 function own(of: Motion, ways: Ways) {
 	const [first, ...rest] = wholeKeys(of.shape.keys)
