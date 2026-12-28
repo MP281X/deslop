@@ -20,7 +20,7 @@ import {
 import {AID, Game} from './game.ts'
 import {Journal} from './journal.ts'
 import {BODY_RADIUS, createTestLand} from './land.ts'
-import {forRange} from './math.ts'
+import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
 import {Pilot} from './pilot.ts'
 import {Sight} from './sight.ts'
@@ -28,6 +28,11 @@ import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {ActorInput, FRIENDS, HZ, RUN, Word, makeInputs} from './wire.ts'
+
+// Steps of a stair, up ahead.
+function stair(_: number, z: number) {
+	return larger(0, Math.floor((z - 6) / 0.4)) * 0.16
+}
 
 // Two friends a step apart on flat ground, and nobody else.
 function twoFriends() {
@@ -210,6 +215,26 @@ describe('a held stick and an upward flick', () => {
 		goes(RUN, 1)
 		input.word = Word.None
 		assert.isBelow(goes(RUN, HZ * 0.2), full)
+	})
+
+	it('jumps out of a run up a stair, at any moment, and comes down running', () => {
+		for (const before of Array.range(HZ, HZ + 12)) {
+			const game = new Game({...createTestLand(), floor: stair, ground: stair, near: () => []})
+			game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+			const me = Option.getOrThrow(game.m.fighter(0))
+			const input = new ActorInput()
+			input.z = RUN
+			wait(game, before, [input])
+			const run = exactHypot(me.velocity.x, me.velocity.z)
+			input.word = Word.Jump
+			wait(game, 1, [input])
+			input.word = Word.None
+			wait(game, HZ / 6, [input])
+			assert.isAbove(me.alt, 0.1)
+			wait(game, HZ, [input])
+			assert.strictEqual(me.alt, 0)
+			assert.isAtLeast(exactHypot(me.velocity.x, me.velocity.z), run - 0.5)
+		}
 	})
 
 	it('keeps an explicit parry distinct from jumping when nothing threatens', () => {

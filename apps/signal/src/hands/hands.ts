@@ -272,6 +272,7 @@ export class Hands {
 			Option.match(dyesOf(mine), {onNone: Function.constant(0), onSome: dyes => dyes.main})
 		])
 		Option.map(scene.player, player => {
+			this.ears.ran(player.me.hurry)
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
 				now: scene.at,

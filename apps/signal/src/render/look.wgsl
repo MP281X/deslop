@@ -165,6 +165,7 @@ fn distant(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f)->vec4f{
  return vec4f(murky(mix(farInk(c),c,here),d,here),1.);
 }
 // Into the picture. The last bit of blue tells land (0) from things (1).
+// Only these three programs may discard: it costs the early depth test.
 fn laid(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f,thing:f32)->vec4f{
  let d=distance(w,frame.eye.xyz);if(d<100.){discard;}
  let c=clamp(farPaint(albedo,w,n,uv,d),vec3f(0.),vec3f(1.));
@@ -179,36 +180,7 @@ fn farInk(c:vec3f)->vec3f{
 // BEGIN far hand (the painter's build replaces this function)
 
 // END far hand
-// A cone from the lens to an upright oval at the player's feet and shoulders.
-// Evaluate in metres on that plane, so separate walls, pen strokes and foliage
-// share the exact same edge. Nothing here depends on the wind, time or pose.
-var<private> border:f32=0.;
-fn windowInk(w:vec3f)->f32{
- let ray=w-frame.eye.xyz;
- let span=frame.me.w;
- let to=frame.me.xyz-frame.eye.xyz;
- let along=dot(ray.xz,to.xz);
- if(along<=0.||along>=span*(span-.04)||(w.y<=frame.me.y+.02&&to.y<-.02)){return 0.;}
- // All the layers of a wall share one rim. Give the flanks more room in
- // landscape, and do not leave a thin roof strip at the near plane.
- let wide=smoothstep(.8,1.9,frame.screen.x/frame.screen.y);
- let extent=vec2f(.89+.85*wide,1.21)+max(0.,span-2.45)*vec2f(.35+.26*wide,.39);
- let q=vec2f(dot(ray.xz,vec2f(to.z,-to.x))*span,ray.y*span*span-(to.y+1.10)*along)/extent;
- // Clear the near plane before its cut can flash across the sides.
- let r=dot(q,q)*smoothstep(.15*span,1.31*span,along);
- if(r>1.36*along*along){return 0.;}
- if(r<.84*along*along){discard;}
- let p=q/along;
- let paper=noise4(p*15.).rg-.5;
- let d=sqrt(r)/along-1.+dot(paper,vec2f(.033,.016));
- if(d<0.){discard;}
- return .78*(1.-smoothstep(.006,.032,d))+.22*(1.-smoothstep(0.,.16,d));
-}
 fn takeSide(w:vec3f){
- border=windowInk(w);
- choosePaint(w);
-}
-fn choosePaint(w:vec3f){
  if(paintOnly||clearSky){return;}
  if(inkOnly){here=0.;rent=-9.;day=1.;return;}
  rip(w);
@@ -252,8 +224,9 @@ fn pieceNumber(point:u32,row:u32)->u32{
 @group(1) @binding(0) var<storage,read> original:array<Body>;
 @group(1) @binding(3) var<storage,read> order:array<u32>;
 fn placed(j:u32)->Body{if(j>=2097152u){return original[order[j-2097152u]];}return original[j];}
-// Whole props move together, including shadows and reflections. Solid
-// structures only lose the pixels in front of the player in the main view.
+// The one place where a thing opens. Faces, every kind of line, shadow and
+// mirror all ask here, so none of them can stay behind. Houses, walls, roofs,
+// stairs and ground never open.
 fn instance(j:u32)->Body{return shown(placed(j));}
 fn shown(body:Body)->Body{
  var h=body;
@@ -530,7 +503,6 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
  return mix(c,mix(vec3f(.80),frame.fog.rgb*1.076-.045,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
 }
 fn air(colour:vec3f,world:vec3f)->vec3f{
- if(border>0.){return mix(colour,pal.line.rgb,border);}
  if(frame.edition.x>0.){return colour;}
  if(paintOnly){return paintedAir(colour,world);}
  if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return murky(colour*1.076-.045,distance(frame.eye.xyz,world),here);}
@@ -1464,7 +1436,7 @@ fn skyGrain(p:vec2f,az:f32,rate:f32)->f32{
 // across: whole times round, so south has no seam
 fn sweep(p:vec2f,across:f32,up:f32)->f32{return textureSampleLevel(clouds,coreRepeat,vec2f(p.x*across*.15915494,p.y*up),0.).a-.5;}
 fn skyAt(d:vec3f,mirror:bool)->vec4f{
- if(!clearSky&&(frame.mode.x<1.||frame.ebb.w>0.)){dome=clamp(d.y,0.,1.);choosePaint(frame.eye.xyz+d*14.);}
+ if(!clearSky&&(frame.mode.x<1.||frame.ebb.w>0.)){dome=clamp(d.y,0.,1.);takeSide(frame.eye.xyz+d*14.);}
  // where the ink dries the colours come back from the settled day's
  let s0=mix(pal.s0.rgb,vec3f(.9412,.8941,.8),day);let s1=mix(pal.s1.rgb,vec3f(.9137,.7255,.549),day);let s2=mix(pal.s2.rgb,vec3f(1.,.2902,.1098),day);
  let c0=mix(pal.c0.rgb,vec3f(1.,.9804,.9412),day);let c1=mix(pal.c1.rgb,vec3f(.8471,.7647,.6588),day);let mist=mix(frame.fog.rgb,vec3f(.9255,.8235,.698),day);
@@ -1847,7 +1819,7 @@ fn drafted(p:vec2f)->vec4f{
  // Dark metal stays light enough for the line on it; no two cloths carry the same marks.
  if(!emit&&(k==14u||k==28u||k==0u||k==26u)){shade=mix(shade,vec3f(.30,.27,.33),.42*(1.-smoothstep(.03,.16,lum(shade))));}
  let page=Surface(i.clip,w,vec4f(n,0.),select(i.uv,i.uv+seed*vec2f(7.31,11.93),k==6u),vec4f(shade,0.),k,glow);
- return surfaceAt(page,select(7u,8u,emit));
+ return tideLine(w,surfaceAt(page,select(7u,8u,emit)));
 }
 @fragment fn sprout(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
@@ -1909,7 +1881,7 @@ fn drafted(p:vec2f)->vec4f{
   var drawing=result;if(!paintOnly&&rent<.03){level=n.y;drawing=paperInk(w,result,al,f32(laid.strength)*(.55+.45*max(0.,dot(frame.sun.xyz,n))),vec3f(laid.local),vec4f(.5,0.,0.,0.),2u);}
   result=stitchAt(result,drawing);
  }
- return vec4f(air(result,w),1.);
+ return tideAt(w,vec4f(air(result,w),1.),1.);
 }
 @fragment fn slabPaint(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
@@ -1933,7 +1905,7 @@ fn drafted(p:vec2f)->vec4f{
   var plate=page;plate.tint.w=0.;plate.n.w=i.tread.x;plate.ignite=i.tread.y;
   if(abs(i.tread.z-1.)<.5){plate.material=43u;}
   if(i.tread.z>1.5){plate.material=44u;}
-  return panel(plate,floor,false,i.chart);
+  return tideAt(w,panel(plate,floor,false,i.chart),1.);
  }
 }
 struct Line{
@@ -2361,14 +2333,7 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
 fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 
 @fragment fn landPaint(i:Surface)->@location(0) vec4f{
- choosePaint(i.w);
- return groundPaint(i);
-}
-@fragment fn bankPaint(i:Surface)->@location(0) vec4f{
  takeSide(i.w);
- return groundPaint(i);
-}
-fn groundPaint(i:Surface)->vec4f{
  if(takeFar(i.w)){
   if(drawn.a>=1.){return vec4f(murky(mix(farInk(drawn.rgb),drawn.rgb,here),distance(i.w,frame.eye.xyz),here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
@@ -2389,15 +2354,16 @@ return grassPigment(a);}
  let t=frame.eye.w;
  let uv=vec2f(.91*p.y-.415*p.x,.91*p.x+.415*p.y);
  let px=max(length(dpdx(p)),length(dpdy(p)));
- let broad=noise4(uv*vec2f(.041,.122)+vec2f(.011,-.027)*t).rgb-.5;
- let q=uv+vec2f(broad.y*3.,broad.x*1.6)+vec2f(.047,-.093)*t;
+ let broad=noise4(uv*vec2f(.041,.122)+vec2f(.027,-.071)*t).rgb-.5;
+ let q=uv+vec2f(broad.y*3.,broad.x*1.6)+vec2f(.17,-.36)*t;
  let scale=smoothstep(19.,96.,d);
  let roll=noise4(q*vec2f(.26,1.12)).rgb-.5;
  let near=1.-smoothstep(.085,.56,px);
  let tip=1.-smoothstep(.018,.18,px);
  let bristle=soft(q*vec2f(.056,.41)+roll.xy*.042,1,levelOf(q)-1.9)-.5;
- let chop=(noise4(q*vec2f(.82,6.1)+roll.xy*.58+vec2f(0.,t*.11)).rg-.5)*tip;
- let wave=broad.x*.43+near*(roll.x*(1.-scale*.47)+bristle.x*1.24+chop.x*.34+roll.z*scale*.41);
+ let chop=(noise4(q*vec2f(.82,6.1)+roll.xy*.58+vec2f(-.13,.47)*t).rg-.5)*tip; // against the swell, so strokes break and close again
+ let heave=sin(dot(p,vec2f(.19,.31))+.83*t+5.*broad.z)*(1.-smoothstep(40.,140.,d));
+ let wave=broad.x*.43+.085*heave+near*(roll.x*(1.-scale*.47)+bristle.x*1.24+chop.x*.34+roll.z*scale*.41);
  let edge=.018+min(.19,px*.37);
  let trough=smoothstep(-.17-edge,-.17+edge,wave);
  let crest=smoothstep(.22-edge,.22+edge,wave+.19*chop.y);
@@ -2437,7 +2403,7 @@ return grassPigment(a);}
   let shore=step(min(a,b),h);
   let gap=step(h,max(a,b));
   let second=step(min(e,f),h)*(1.-shore)*smoothstep(.12,.27,roll.y+chop.y*.39);
-  foam=max(foam,max(shore*gap*smoothstep(-.12,.14,roll.z+chop.y*.48),second*.71));
+  foam=max(foam,max(shore*gap*smoothstep(-.42,-.16,roll.z+chop.y*.48),second*.71));
   c*=1.-.33*shore;
   c+=coreLamp(i.w,vec3f(0.,1.,0.),vec3f(.72))*(.15+.84*glint);
  }
@@ -2458,19 +2424,22 @@ return grassPigment(a);}
 }
 
 // A thin broken brush of surf on the wet foot of a bank, from real height.
-fn tideLine(w:vec3f,c:vec4f)->vec4f{
+fn tideLine(w:vec3f,c:vec4f)->vec4f{return tideAt(w,c,0.);}
+// Upright stone breaks the swell harder than a bank: a broader line that seldom tears.
+fn tideAt(w:vec3f,c:vec4f,wall:f32)->vec4f{
  let y=w.y+frame.focal.w;
  if(y<0.||y>.54||abs(frame.focal.w)>.6){return c;}
- let a=noise4(w.xz*.78+frame.eye.w*.092).rgb;
+ let a=noise4(w.xz*.78+frame.eye.w*.092).rgb;let lap=.045*sin(frame.eye.w*.83+dot(w.xz,vec2f(.19,.31))+4.*a.y);
  let b=noise4(w.xz*5.7).rg;
- let crest=.036+.14*a.x+.071*(b.x-.5);
+ let crest=max(.012,.05+.14*a.x+.071*(b.x-.5)+lap);
  let wash=1.-smoothstep(crest,.51,y);
- let width=.012+.067*a.z*a.z;
+ let width=.012+.067*a.z*a.z+.030*wall;
  let line=1.-smoothstep(width*.33,width+.55*fwidth(y),abs(y-crest));
  let echo=1.-smoothstep(.003,.028+.45*fwidth(y),abs(y-crest*.28));
- let torn=max(line*smoothstep(.42,.60,a.y+.36*(b.y-.5)),echo*smoothstep(.51,.68,a.z+.19*sin(frame.eye.w*1.25+w.x+w.z))*.83);
+ let torn=max(line*smoothstep(.42,.60,a.y+.36*(b.y-.5)+.17*wall),echo*smoothstep(.51,.68,a.z+.19*sin(frame.eye.w*1.25+w.x+w.z))*.83);
  let dusk=1.-abs(hour()*2.-1.);
- let pale=mix(vec3f(.83,.88,.79),vec3f(.95,.645,.385),dusk)*mix(1.,.34,smoothstep(.53,1.,hour()));
+ var pale=mix(vec3f(.83,.88,.79),vec3f(.95,.645,.385),dusk)*mix(1.,.34,smoothstep(.53,1.,hour()));
+ pale=air(mix(pale,lum(pale)*vec3f(.78,.89,1.)+.04,select(frame.mode.y,0.,clearSky)*.66),w);
  return vec4f(mix(c.rgb*(1.-.37*wash),mix(vec3f(1.),pale,here),torn),1.);
 }
 struct Twig{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) leaf:vec4f,@location(3) @interpolate(flat) kind:u32}
@@ -2933,7 +2902,7 @@ fn running(i:Ray,under:vec3f)->vec3f{
  c=mix(c,mix(sunlit(),vec3f(1.),.3)*(1.-.55*hour()),light*.55);return mix(c,under*vec3f(.30,.27,.38),dark*.38);
 }
 fn floorBody(i:Ray,rainy:bool)->vec4f{
- choosePaint(i.w);
+ takeSide(i.w);
  if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let w=i.w;let n=normalize(i.n);let far=distance(w,frame.eye.xyz);let k=u32(i.dye.w);let top=n.y>.65;
  var f:Floor;

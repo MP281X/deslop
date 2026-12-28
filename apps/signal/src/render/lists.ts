@@ -30,7 +30,6 @@ export type View = {
 	readonly angle: number
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	readonly aspect: number
-	readonly bank: boolean
 	// Something opened before the eye.
 	readonly door: boolean
 	readonly eye: Vec3
@@ -131,7 +130,6 @@ export class Reach {
 }
 
 export class Lists {
-	bank = false
 	readonly blocks = new Reach()
 	readonly mask: Mask
 	readonly strokes = new Reach()
@@ -180,7 +178,7 @@ export class Lists {
 		const all = this.changed(next)
 		const left = {
 			blocks: next.works || this.age >= AGE ? -1 : this.blocks.lasts(next, way),
-			strokes: this.bank === next.bank ? this.strokes.lasts(next, way) : -1,
+			strokes: this.strokes.lasts(next, way),
 			walls: this.walls.lasts(next, way)
 		}
 		const least = smaller(left.walls, smaller(left.blocks, left.strokes))
@@ -193,7 +191,6 @@ export class Lists {
 		}
 		const blocks = all || left.blocks < 0 || (early && !walls && left.blocks === least)
 		const lists = {blocks, strokes: all || left.strokes < 0 || (early && !walls && !blocks)}
-		this.bank = next.bank
 		this.age = blocks ? 0 : Number.increment(this.age)
 		if (blocks) this.blocks.take(next, way, pace)
 		if (lists.strokes) this.strokes.take(next, way, pace)
