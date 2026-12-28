@@ -38,31 +38,6 @@ export const LobbyEvent = Schema.TaggedUnion({
 	Packet: {bytes: Schema.Uint8Array, clock: Schema.Int, heard: Schema.Int}
 })
 
-export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('signal/Feeling')({
-	fps: Schema.Finite,
-	height: Schema.Finite,
-	late: Schema.Finite,
-	middle: Schema.Finite,
-	opened: Schema.Finite,
-	people: Schema.Finite,
-	ratio: Schema.Finite,
-	script: Schema.Finite,
-	slowest: Schema.Finite,
-	width: Schema.Finite
-}) {}
-
-// A start sample is fixed-size. File names, phase labels and per-file timings stay on the device.
-export class StartRecord extends Schema.Class<StartRecord, {readonly brand: unique symbol}>('signal/StartRecord')({
-	bytes: Schema.Int,
-	first: Schema.Int,
-	gpu: Schema.Int,
-	kept: Schema.Boolean,
-	load: Schema.Int,
-	ready: Schema.Int,
-	runs: Schema.Int,
-	work: Schema.Int
-}) {}
-
 export const WORLD_FULL = 'World is full'
 
 export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: unique symbol}>()('LobbyError', {
@@ -71,12 +46,10 @@ export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: 
 
 export const LobbyRpcs = RpcGroup.make(
 	Rpc.make('lobby.again', {payload: {key: SeatKey}}).middleware(RpcMember),
-	Rpc.make('lobby.feel', {payload: {feeling: Feeling}}).middleware(RpcMember),
 	Rpc.make('lobby.input', {error: LobbyError, payload: LobbyInput}).middleware(RpcMember),
 	Rpc.make('lobby.join', {error: LobbyError, payload: LobbyJoin, stream: true, success: LobbyEvent}).middleware(
 		RpcMember
 	),
 	Rpc.make('lobby.leave', {payload: {key: SeatKey}}).middleware(RpcMember),
-	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcMember),
-	Rpc.make('lobby.start', {payload: {record: StartRecord}}).middleware(RpcMember)
+	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcMember)
 )

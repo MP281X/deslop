@@ -71,7 +71,7 @@ export type StretchLoaderOptions = {
 	readonly ahead?: number
 	readonly backend: StretchBackend
 	readonly list: readonly StretchSpec[]
-	readonly onPart?: (workMs: number) => void
+	readonly onPart?: (id: string, workMs: number) => void
 	readonly target: StretchUploadTarget
 }
 
@@ -197,7 +197,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 
 export class StretchLoader {
 	readonly far: Option.Option<StretchEntry>
-	readonly onPart: Option.Option<(workMs: number) => void>
+	readonly onPart: Option.Option<(id: string, workMs: number) => void>
 
 	private readonly ahead: number
 	private readonly backend: StretchBackend
@@ -297,7 +297,7 @@ export class StretchLoader {
 							if (!this.isTurn(id, mine)) return
 							this.setEntry(id, entry => ({...entry, extra: Option.some(built.extra), is: 'loading'}))
 							Option.map(this.onPart, report => {
-								report(ms)
+								report(id, ms)
 							})
 							if (this.target.init(id, built.body) < 0) {
 								return yield* Effect.fail(

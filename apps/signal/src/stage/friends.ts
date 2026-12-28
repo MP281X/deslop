@@ -1,5 +1,5 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
-import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, String, Struct, pipe} from 'effect'
+import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, String, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 
@@ -7,10 +7,11 @@ import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
 import type {FriendsSession} from './play.ts'
 import {playerOf} from './player.ts'
+import {Step} from './watch.ts'
+import type {Watch} from './watch.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
-import {Feeling, StartRecord} from '#lobby/contract.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
@@ -21,9 +22,19 @@ import {Hearing} from '#sound/hear.ts'
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	entryPath: string,
 	land: () => Land,
+	watch: Watch,
 	onReady: (session: FriendsSession) => void
 ) {
 	const link = yield* LobbyLink.make(() => new Game(land()))
+	link.onReceived = ms => {
+		watch.receives(ms)
+	}
+	link.onState = () => {
+		watch.happened('state from the server')
+	}
+	link.onReplay = begins => {
+		watch.mark(begins ? Step.Simulation : Step.Replay)
+	}
 	const runSound = yield* FiberSet.makeRuntime()
 	const sound = new FightSound(effect => {
 		runSound(effect)
@@ -56,9 +67,6 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		dry() {
 			sound.event({n: 'dry'})
 		},
-		feel(feeling) {
-			link.feel(Feeling.make(feeling))
-		},
 		frame(listener, focus, noise) {
 			sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
 			const told = MutableRef.getAndSet(events, Array.empty<WireEvent>())
@@ -69,17 +77,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		},
 		full: () => link.full,
 		lost: () => link.lost,
-		people() {
-			return Option.match(link.phone, {
-				onNone: Function.constant(1),
-				onSome: phone => Array.countBy(phone.shown, Struct.get('on'))
-			})
-		},
+		network: () => link.takeNetwork(),
 		player() {
 			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot, strikes.current))
-		},
-		reportStart(record) {
-			link.reportStart(StartRecord.make(record))
 		},
 		standing() {
 			return Option.match(link.phone, {

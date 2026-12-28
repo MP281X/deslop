@@ -13,7 +13,6 @@ import {
 	MutableRef,
 	Number,
 	Option,
-	Predicate,
 	String,
 	pipe
 } from 'effect'
@@ -21,10 +20,10 @@ import {
 import type {HttpClient} from 'effect/http'
 
 import type {OpeningScreen} from './opening.ts'
-import {playerOf} from './player.ts'
+import {crowdOf, playerOf} from './player.ts'
 import {returning} from './return.ts'
-import {markStartPhase} from './start-record.ts'
-import type {StartTracker} from './start-record.ts'
+import {Step, timed} from './watch.ts'
+import type {Watch} from './watch.ts'
 
 import cityUrl from '#bin/lisbon.bin?url'
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
@@ -37,8 +36,9 @@ import {waitingThumbs} from '#hands/waiting.ts'
 import type {Sheet} from '#menu/sheet.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
-import type {Engine} from '#render/engine.ts'
+import type {Engine, RenderStateOptions} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
+import {hourOf} from '#render/hour.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
@@ -81,23 +81,9 @@ const DEFAULT_STRETCHES: readonly StretchSpec[] = [
 	{builder: line740, from: 740, id: 'm740', recipe: {country: 1}, to: 880}
 ]
 
-export type FeelingSnapshot = {
-	readonly fps: number
-	readonly height: number
-	readonly late: number
-	readonly middle: number
-	readonly opened: number
-	readonly people: number
-	readonly ratio: number
-	readonly script: number
-	readonly slowest: number
-	readonly width: number
-}
-
 export type FriendsSession = {
 	readonly away: Float64Array
 	readonly dry: () => void
-	readonly feel: (feeling: FeelingSnapshot) => void
 	readonly frame: (
 		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
 		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
@@ -105,9 +91,8 @@ export type FriendsSession = {
 	) => readonly WireEvent[]
 	readonly full: () => boolean
 	readonly lost: () => boolean
-	readonly people: () => number
+	readonly network: () => {readonly ping: number; readonly silence: number; readonly wrong: number}
 	readonly player: () => Option.Option<Player>
-	readonly reportStart: (record: ReturnType<StartTracker['snapshot']>) => void
 	readonly standing: () => readonly Standing[]
 	readonly tick: (
 		nowMs: number,
@@ -126,58 +111,23 @@ export type PlayOptions = {
 	readonly onLand: (land: () => Land) => void
 	readonly opening: OpeningScreen
 	readonly screen: HTMLElement
-	readonly tracker: StartTracker
+	readonly watch: Watch
 }
 
 function seaPlane(metres: number) {
 	return (metres > 87 && metres < 140) || (metres > 224 && metres < 420) ? {plane: [0, 1, 0, 0] as const} : {}
 }
 
-// Keep only the opening sample. A slow or absent connection must not keep recording the whole game.
-class OpeningSample {
-	private readonly frameGaps = Array.empty<number>()
-	private readonly scriptTimes = Array.empty<number>()
-
-	measure(elapsed: number, dt: number, script: number) {
-		if (elapsed >= 10_000 && this.scriptTimes.length >= 12) return false
-		if (Array.isArrayNonEmpty(this.scriptTimes) && dt > 0 && dt < 500) this.frameGaps[this.frameGaps.length] = dt
-		this.scriptTimes[this.scriptTimes.length] = script
-		return true
-	}
-
-	report(canvas: HTMLCanvasElement, opened: number, people: number) {
-		const sortedGaps = Array.sort(this.frameGaps, Number.Order)
-		const sortedScript = Array.sort(this.scriptTimes, Number.Order)
-		const middle = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 16.6
-		const slowest = Option.getOrElse(Array.last(sortedGaps), () => middle)
-		const scriptMiddle = sortedScript[Math.floor(sortedScript.length / 2)] ?? 0
-		const late = Array.countBy(sortedGaps, gap => gap > 18)
-		return {
-			fps: middle > 0 ? 1000 / middle : 60,
-			height: canvas.height,
-			late,
-			middle,
-			opened,
-			people,
-			ratio: devicePixelRatio > 0 ? devicePixelRatio : 1,
-			script: scriptMiddle,
-			slowest,
-			width: canvas.width
-		} satisfies FeelingSnapshot
-	}
-}
-
 function loadFigure(backend: WorkerBackend, look: Look) {
 	return Effect.map(backend.unpackFigure(look.pack), mesh => ({look, mesh}) satisfies FigureAsset)
 }
 
-export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOptions) {
+export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	const clockService = yield* Clock.Clock
 	function nowMs() {
 		return Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe()))
 	}
 
-	const openedAt = nowMs()
 	const canvas = document.createElement('canvas')
 	canvas.tabIndex = 0
 	options.screen.replaceChildren(canvas)
@@ -193,6 +143,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		if (canvas.width !== width || canvas.height !== height) {
 			canvas.width = width
 			canvas.height = height
+			options.watch.happened('resized')
 		}
 	}
 
@@ -201,7 +152,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 
 	const bootFailures = MutableRef.make(0)
 	const everRan = MutableRef.make(false)
-	const startReported = MutableRef.make(false)
 
 	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
 	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
@@ -227,7 +177,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const foe = yield* Effect.forkScoped(loadFigure(backend, FOE_LOOK))
 		const slim = yield* Effect.forkScoped(Effect.promise(() => import('#figure/slim.ts')))
 		const brushes = yield* Effect.forkScoped(Effect.promise(() => import('#paint/effects.ts')))
-		markStartPhase('gpu:start')
+		options.watch.opens('graphics')
 		const paint = MutableRef.make(Option.none<Effects>())
 		const engine: Engine = yield* createEngine(canvas, {
 			animate,
@@ -236,20 +186,20 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			},
 			models,
 			onDeviceLost: reason => {
+				options.watch.happened(`graphics lost: ${reason}`)
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
 			}
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
 		yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
-		options.tracker.noteGpu()
-		markStartPhase('gpu:ready')
+		options.watch.opens('land')
 		options.opening.progress(0.45)
 		const loader = new StretchLoader({
 			ahead: 1,
 			backend,
 			list: DEFAULT_STRETCHES,
-			onPart: workMs => {
-				options.tracker.notePart(workMs)
+			onPart: (id, workMs) => {
+				options.watch.unpacked(id, workMs)
 			},
 			target: engine
 		})
@@ -258,8 +208,10 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			Effect.gen(function* () {
 				const program = yield* Fiber.join(brushes)
 				const location = yield* Fiber.join(map)
+				const start = performance.now()
 				const effects = yield* program.makeEffects(engine, location.located.city)
 				yield* effects.grow
+				timed('effects', start)
 				return effects
 			})
 		)
@@ -272,8 +224,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		yield* loader.first(0)
 
 		engine.cast.add(yield* Fiber.join(hero))
-		options.tracker.noteLoad()
-		markStartPhase('stretch:first')
+		options.watch.opens('player')
 		options.opening.progress(0.88)
 
 		document.body.classList.add('on')
@@ -285,6 +236,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		)
 		const arrival = new Arrival({x: spawn[0], y: spawn[1], z: spawn[2]})
 		const setup = yield* Fiber.join(map)
+		const moving = performance.now()
 		// Prepare every program, including the chalk and weather, before revealing the first picture.
 		const world = yield* setup.motion.running({
 			...setup.located,
@@ -296,14 +248,14 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			screen: options.screen,
 			sight: yield* Fiber.join(sight)
 		})
+		timed('controls', moving)
 		const effects = yield* Fiber.join(fight)
 		const street =
 			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
 		document.body.classList.toggle('returning', !street)
 		const reveal = yield* Deferred.make<void>()
 		function uncover() {
-			options.tracker.noteFirst()
-			markStartPhase('first')
+			options.watch.opens('uncover')
 			runStretch(Effect.andThen(options.opening.finish, Deferred.succeed(reveal, undefined)))
 		}
 		if (street) {
@@ -329,7 +281,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const lastMs = MutableRef.make(nowMs())
 		const openingDone = MutableRef.make(false)
 		const uncovered = MutableRef.make(false)
-		const startup = MutableRef.make(Option.some(new OpeningSample()))
 
 		function playerHere() {
 			return pipe(
@@ -349,7 +300,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				sheet.picture(world.hands.edges, frameStart, dt, {
 					chip: chip?.ms ?? -1,
 					device: world.hands.device,
-					first: options.tracker.first,
+					first: options.watch.first,
 					memory: engine.stats.bytes / 1e6
 				})
 				world.hands.menuBottom = sheet.low
@@ -360,7 +311,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 
 					everRan.current = true
 					bootFailures.current = 0
-					options.tracker.noteRuns()
 					if (!street) uncover()
 					runStretch(
 						Effect.andThen(
@@ -368,17 +318,10 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 							Effect.sync(() => {
 								world.hands.adopt(waiting)
 								uncovered.current = true
-								options.tracker.noteReady()
-								markStartPhase('ready')
+								options.watch.plays()
 							})
 						)
 					)
-				}
-				if (!startReported.current && options.tracker.ready) {
-					Option.map(options.friends.current, session => {
-						startReported.current = true
-						session.reportStart(options.tracker.snapshot())
-					})
 				}
 			},
 			focus(frameStart: number) {
@@ -399,6 +342,32 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				)
 			}
 		}
+		const seen: {ink: number; metres: number; seconds: number; standing: readonly Standing[]} = {
+			ink: 0,
+			metres: 0,
+			seconds: 0,
+			standing: []
+		}
+		options.watch.watches(() => {
+			const hour = hourOf(seen.seconds)
+			return {
+				device: world.hands.device,
+				...crowdOf(seen.standing),
+				graphics: Option.match(engine.chip, {onNone: Function.constant(-1), onSome: chip => chip.ms}),
+				height: canvas.height,
+				ink: seen.ink,
+				loading: loader.busy(),
+				memory: Number.round(engine.stats.bytes / 1e6, 0),
+				metres: Number.round(seen.metres, 0),
+				night: Number.round(hour.night, 2),
+				...Option.match(options.friends.current, {
+					onNone: () => ({connected: false}),
+					onSome: session => ({connected: true, ...session.network()})
+				}),
+				rain: Number.round(hour.rain, 2),
+				width: canvas.width
+			}
+		})
 		function stepFrame() {
 			const full = Option.exists(options.friends.current, session => session.full())
 			options.opening.recovering({
@@ -416,7 +385,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			const dt = frameStart - lastMs.current
 			lastMs.current = frameStart
 
+			options.watch.begin(performance.now())
 			if (uncovered.current) frame.begin(frameStart, dt)
+			options.watch.mark(Step.Menu)
 			const turned = world.hands.tick(frameStart, dt)
 			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
 			world.camera.track.turn(turned)
@@ -424,7 +395,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				world.camera.track.choose(one, seconds)
 			})
 
+			options.watch.mark(Step.Input)
 			const focus = frame.focus(frameStart)
+			options.watch.mark(Step.Simulation)
 
 			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
 			if (
@@ -460,18 +433,22 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Option.getOrElse(Function.constant(alone)),
 				Array.filter(one => one.nth === 0 || arrival.gate < 0.06)
 			)
+			options.watch.mark(Step.Land)
 			const actual = world.camera.step(seconds, player, aspect, standing)
 			const cam = Option.match(player, {
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
 			})
 			if (world.hands.takeClick()) Option.map(options.friends.current, session => session.dry())
+			options.watch.mark(Step.Camera)
 			const events = Option.match(options.friends.current, {
 				onNone: () => [],
 				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
 			})
+			options.watch.mark(Step.Sound)
 			const eye = new Vec(cam[0], cam[1], cam[2])
 			world.actors.show(standing, eye, seconds, arrival, {now: frameStart, session: options.friends.current})
+			options.watch.mark(Step.Figures)
 			const scene = {
 				at: frameStart,
 				eye: {at: eye, pitch: world.camera.view.pitch, yaw: world.camera.view.yaw},
@@ -490,7 +467,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				)
 			}
 
-			const colour = Option.match(paint.current, {
+			const colour: RenderStateOptions = Option.match(paint.current, {
 				onNone: () => ({}),
 				onSome: fx =>
 					fx.update({
@@ -507,6 +484,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						wall: frameStart / 1000
 					})
 			})
+			options.watch.mark(Step.Effects)
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
@@ -528,15 +506,15 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				},
 				time: frameStart / 1000
 			})
+			options.watch.mark(Step.Draw)
 			frame.finish()
+			seen.ink = 1 - (colour.style ?? 1)
+			seen.metres = metres
+			seen.seconds = focus.seconds
+			seen.standing = standing
 			sheet.spent(nowMs() - frameStart)
-			const sample = Option.getOrUndefined(startup.current)
-			if (Predicate.isNotUndefined(sample) && !sample.measure(frameStart - openedAt, dt, nowMs() - frameStart)) {
-				Option.map(options.friends.current, session => {
-					startup.current = Option.none()
-					session.feel(sample.report(canvas, frameStart - openedAt, session.people()))
-				})
-			}
+			options.watch.mark(Step.Menu)
+			options.watch.end()
 
 			rafId.current = requestAnimationFrame(stepFrame)
 		}

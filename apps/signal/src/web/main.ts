@@ -5,10 +5,12 @@ import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate} from 'eff
 import {FetchHttpClient} from 'effect/http'
 import type {HttpClient} from 'effect/http'
 
+import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
+
 import {startOpening} from '#stage/opening.ts'
 import {playGame} from '#stage/play.ts'
 import type {FriendsSession} from '#stage/play.ts'
-import {StartTracker, markStartPhase} from '#stage/start-record.ts'
+import {Watch} from '#stage/watch.ts'
 
 class FriendsBundleError {
 	readonly _tag = 'FriendsBundleError'
@@ -19,14 +21,16 @@ class FriendsBundleError {
 }
 
 Effect.gen(function* () {
-	const tracker = new StartTracker()
-	markStartPhase('boot')
+	const watch = yield* Watch.make
+	watch.opens('start')
 	const opening = yield* startOpening()
 	addEventListener('error', event => {
 		opening.fault(event.message)
+		watch.fault(Cause.die(event.error))
 	})
 	addEventListener('unhandledrejection', event => {
 		opening.fault(`${event.reason}`)
+		watch.fault(Cause.die(event.reason))
 	})
 	const screen = document.getElementById('screen')
 	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
@@ -48,7 +52,7 @@ Effect.gen(function* () {
 						try: () => import('#stage/friends.ts')
 					}).pipe(
 						Effect.flatMap(mod =>
-							mod.startFriends(entryPath, land, session => {
+							mod.startFriends(entryPath, land, watch, session => {
 								friends.current = Option.some(session)
 							})
 						),
@@ -59,14 +63,17 @@ Effect.gen(function* () {
 			},
 			opening,
 			screen,
-			tracker
+			watch
 		}),
 		cause =>
 			Effect.sync(() => {
 				opening.fault(Cause.pretty(cause))
+				watch.fails(cause)
 			})
 	)
 }).pipe(
+	// The watch tells what matters; a span for each inner step would only hide it.
+	Effect.withTracerEnabled(false),
 	Effect.tapCause(cause =>
 		Effect.andThen(
 			Effect.logError('Signal startup failed', cause),
@@ -80,6 +87,7 @@ Effect.gen(function* () {
 	),
 	Layer.effectDiscard,
 	Layer.provide(FetchHttpClient.layer),
+	Layer.provide(layerWebTelemetry('@deslop/signal')),
 	Layer.launch,
 	Effect.runFork
 )
