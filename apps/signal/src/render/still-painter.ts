@@ -134,7 +134,7 @@ export class StillPainter {
 	private readonly distances = new Float32Array(8192)
 	private readonly lists: Lists
 	private readonly pens = new Uint32Array(16 * 65_536)
-	private readonly pipes: StillPipes
+	pipes: StillPipes
 	private used = 0
 
 	constructor(

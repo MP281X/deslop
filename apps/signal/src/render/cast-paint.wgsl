@@ -191,13 +191,13 @@ struct Imprint{@location(0) dye:vec4f,@builtin(sample_mask) mask:u32}
  let count=u32(frame.me.w*3.48+tooth);
  return Imprint(vec4f(i.dye*.86+vec3f(.055,.032,.018),1.),(1u<<count)-1u);
 }
-@fragment fn figure(i:Seen)->@location(0) vec4f{
- // Dry flecks remain on the paper when the ally's line is gone.
+@fragment fn figure(i:Seen)->@location(0) vec4f{return painted(i);}
+// Dry flecks remain on the paper when the ally's line is gone. By itself: what may leave a point out hides nothing behind it.
+@fragment fn fading(i:Seen)->@location(0) vec4f{
  let colour=painted(i);
  if(i.fade>0. && fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))))<i.fade){discard;}
  return colour;
 }
-@fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i).rgb,1.);}
 // ---- the outline: pushed out along the seams' shared normals, swelling and starving like a nib
 struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) j:f32,@location(2) lit:f32}
 fn inInk(w:vec3f)->bool{return frame.zone.z>0.&&distance(w.xz,frame.zone.xy)<frame.zone.z;}

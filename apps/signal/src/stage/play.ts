@@ -337,7 +337,14 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			if (uncovering.current) return
 			uncovering.current = true
 			options.watch.opens('uncover')
-			runStretch(Effect.andThen(options.opening.finish, Deferred.succeed(reveal, undefined)))
+			runStretch(
+				pipe(
+					options.opening.finish,
+					Effect.andThen(Deferred.succeed(reveal, undefined)),
+					Effect.andThen(engine.prepareInk),
+					Effect.ignore({log: 'Error', message: 'Ink programs failed'})
+				)
+			)
 		}
 		// Nobody is shown before the server has given him his colour. Later than this, the running world shows him.
 		if (street) {

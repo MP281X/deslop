@@ -65,6 +65,8 @@ import {standsStill} from '#stretch/signs.ts'
 
 // Seconds the browser may take to hand over the graphics.
 const ANSWER = 5
+// Programs asked for together: more than there are.
+const AT_ONCE = 64
 const FLASH = [
 	[0.8, 0.74, 0.98, 0.16],
 	[0.55, 0.47, 0.74, 0.1],
@@ -180,12 +182,28 @@ export type Engine = {
 	readonly next: (key: string, limit: number) => boolean
 	readonly noise: Uint8Array
 	readonly plant: (record: ArrayBuffer, ground: Ground) => void
+	// Builds what only a red blow shows. Nobody waits for it: before that such a blow leaves the world painted.
+	readonly prepareInk: Effect.Effect<void, RenderError>
 	readonly stats: StreamStats
 }
 
 type Programs = readonly Option.Option<GPURenderPipeline>[]
 
-type InkPrograms = {readonly inked: Programs; readonly torn: Programs}
+// What large things are painted with where the whole picture is paint, or what draws them wherever ink lies in it too.
+type Hand = {
+	readonly core: GPURenderPipeline
+	readonly grass: GPURenderPipeline
+	readonly land: GPURenderPipeline
+	readonly leaf: GPURenderPipeline
+	readonly leaves: GPURenderPipeline
+	readonly sky: GPURenderPipeline
+	readonly stones: GPURenderPipeline
+	readonly tufts: GPURenderPipeline
+	readonly twigs: GPURenderPipeline
+	readonly water: GPURenderPipeline
+}
+
+type Ink = {readonly hand: Hand; readonly inked: Programs; readonly torn: Programs}
 
 type StampSlot = {readonly bind: GPUBindGroup; readonly data: GPUBuffer; x: number; z: number}
 
@@ -1224,19 +1242,26 @@ function runsOf(
 		readonly ink: number
 		readonly isWet: boolean
 		readonly lies: boolean
-		readonly sets: InkPrograms
+		readonly sets: Option.Option<Ink>
 	}
 ) {
 	const floor = q.type === SlotType.DryFloor && style.isWet ? SlotType.WetFloor : q.type
 	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : floor
 	const inky = type === SlotType.Foliage || type === SlotType.Cloth ? SlotType.Wood : type
-	if (style.ink >= 1) return [{count: q.count, pipe: style.sets.inked[inky] ?? Option.none()}]
-	if (!style.lies) return [{count: q.count, pipe: style.closed[type] ?? Option.none()}]
-	return [
-		{count: q.sides.paint, pipe: style.closed[type] ?? Option.none()},
-		{count: q.sides.across, pipe: style.sets.torn[inky] ?? Option.none()},
-		{count: q.sides.ink, pipe: style.sets.inked[inky] ?? Option.none()}
-	]
+	const paint = style.closed[type] ?? Option.none()
+	return Option.match(style.sets, {
+		onNone: () => [{count: q.count, pipe: paint}],
+		onSome: sets => {
+			const inked = sets.inked[inky] ?? Option.none()
+			if (style.ink >= 1) return [{count: q.count, pipe: inked}]
+			if (!style.lies) return [{count: q.count, pipe: paint}]
+			return [
+				{count: q.sides.paint, pipe: paint},
+				{count: q.sides.across, pipe: sets.torn[inky] ?? Option.none()},
+				{count: q.sides.ink, pipe: inked}
+			]
+		}
+	})
 }
 
 function inkAt(state: RenderStateOptions, ink: number, cutSides: CutSides, anchorState: {readonly wasCut: boolean}) {
@@ -1459,8 +1484,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		color: {dstFactor: 'one', srcFactor: 'src-alpha'}
 	}
 
-	const work = {ready: 0, total: Array.getSomes([...COLOUR_PROGRAMS, ...INK_PROGRAMS, ...INK_PROGRAMS]).length}
+	const work = {ready: 0, total: Array.getSomes(COLOUR_PROGRAMS).length}
 	function done() {
+		// The ink comes later, and nobody waits for it.
+		if (work.ready === work.total) return
 		work.ready += 1
 		options.onProgram?.(work.ready / work.total)
 	}
@@ -1531,7 +1558,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	const programsFor = Effect.fnUntraced(function* (
 		only: Readonly<Record<string, number>>,
-		slots: typeof COLOUR_PROGRAMS
+		slots: typeof COLOUR_PROGRAMS,
+		concurrency: number
 	) {
 		return yield* Effect.all(
 			Array.map(
@@ -1550,14 +1578,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						)
 				})
 			),
-			{concurrency: 'unbounded'}
+			{concurrency}
 		)
 	})
 	const core = [
-		compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
-		compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
-		compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
-		compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
 		compile({blend: alphaBlend, buffers: pens, frag: 'outline', layout: countryLayout, vert: 'landPen'}),
 		compile({blend: alphaBlend, buffers: mist, frag: 'sprayPaint', layout: countryLayout, vert: 'sprayCard'}),
 		compile({buffers: corner, layout: castLayout, samples: 1, vert: 'castTerrain'}),
@@ -1576,7 +1600,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		compile({layout: simpleLayout, samples: 1, vert: 'height'}),
 		compile({layout: simpleLayout, samples: 1, vert: 'projection'}),
 		compile({buffers: [], layout: pl(basicLayout), samples: 1, vert: 'wipe'}),
-		compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
 		compile({
 			buffers: [],
 			depth: Option.some(depthFormat),
@@ -1606,16 +1629,31 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		computes('airTable'),
 		compile({blend: alphaBlend, buffers: strokeRow, frag: 'reedInk', layout: stageLayout, vert: 'reed'}),
 		compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
-		compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
-		compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
 		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
 	] as const
-	work.total += core.length + 7
+	work.total += core.length + 14
 	const treeIds: GPUVertexBufferLayout[] = [
 		{arrayStride: 4, attributes: [{format: 'uint32', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
 	]
 	const treePass = {buffers: treeIds, layout: pl(fullLayout, treeLayout)}
 	const treeDepth = {buffers: treeIds, layout: pl(basicLayout, treeLayout), samples: 1}
+	const handOf = Effect.fnUntraced(function* (constants: Readonly<Record<string, number>>, concurrency: number) {
+		return yield* Effect.all(
+			{
+				core: compile({...treePass, constants, cull: true, frag: 'treeCorePaint', vert: 'treeCore'}),
+				grass: compile({buffers: plant, constants, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
+				land: compile({buffers: corner, constants, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
+				leaf: compile({buffers: plant, constants, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
+				leaves: compile({...treePass, constants, frag: 'treeLeafPaint', vert: 'treeLeafy'}),
+				sky: compile({buffers: [], constants, frag: 'sky', layout: soloLayout, vert: 'tri'}),
+				stones: compile({buffers: stoneRow, constants, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
+				tufts: compile({buffers: strokeRow, constants, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
+				twigs: compile({...treePass, constants, cull: true, frag: 'treeTrunkPaint', vert: 'treeTrunk'}),
+				water: compile({buffers: corner, constants, frag: 'river', layout: countryLayout, vert: 'tidal'})
+			},
+			{concurrency}
+		)
+	})
 	const treePaint = yield* Effect.forkChild(
 		Effect.all(
 			{
@@ -1625,34 +1663,33 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					frag: 'treeCastPaint',
 					vert: 'treeCast'
 				}),
-				core: compile({...treePass, cull: true, frag: 'treeCorePaint', vert: 'treeCore'}),
 				ink: compile({...treePass, frag: 'treeInkPaint', vert: 'treeInk'}),
 				leafShade: compile({...treeDepth, vert: 'treeLeafShade'}),
-				leaves: compile({...treePass, frag: 'treeLeafPaint', vert: 'treeLeafy'}),
-				twigs: compile({...treePass, cull: true, frag: 'treeTrunkPaint', vert: 'treeTrunk'}),
 				woodShade: compile({...treeDepth, vert: 'treeTrunkShade'})
 			},
 			{concurrency: 'unbounded'}
 		)
 	)
-	// Issue all three finishes together. A first blow can tear the painted street immediately.
-	const finishes = yield* Effect.forkChild(
+	const painting = yield* Effect.forkChild(
 		Effect.all(
-			{
-				closed: programsFor({paintOnly: 1}, COLOUR_PROGRAMS),
-				inked: programsFor({inkOnly: 1}, INK_PROGRAMS),
-				torn: programsFor({}, INK_PROGRAMS)
-			},
+			{closed: programsFor({paintOnly: 1}, COLOUR_PROGRAMS, AT_ONCE), hand: handOf({paintOnly: 1}, AT_ONCE)},
 			{concurrency: 'unbounded'}
 		)
+	)
+	const inks = MutableRef.make(Option.none<Ink>())
+	// Only a red blow brings ink, and none falls as the game opens. One program at a time, so that the pictures go on.
+	const prepareInk = Effect.map(
+		Effect.all(
+			{hand: handOf({}, 1), inked: programsFor({inkOnly: 1}, INK_PROGRAMS, 1), torn: programsFor({}, INK_PROGRAMS, 1)},
+			{concurrency: 1}
+		),
+		all => {
+			inks.current = Option.some(all)
+		}
 	)
 	timed('device', asked)
 	const compiled = performance.now()
 	const [
-		soil,
-		river,
-		grass,
-		leaf,
 		pen,
 		spray,
 		terrainDepth,
@@ -1665,7 +1702,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		heightPipe,
 		projectLampPipe,
 		wipe,
-		skyPipe,
 		mirrorSkyPipe,
 		haloPipe,
 		leafCastPipe,
@@ -1681,8 +1717,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		airPipe,
 		reedPipe,
 		footPipe,
-		tuftPipe,
-		pebblePipe,
 		bedPipe
 	] = yield* Effect.all(core, {concurrency: 'unbounded'})
 
@@ -1848,7 +1882,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	const air = new Air(device, airPipe, frameBuf)
 	own(air.table)
-	const finishesReady = yield* Fiber.join(finishes)
+	const painted = yield* Fiber.join(painting)
 	const programs = yield* Fiber.join(treePaint)
 	const trees = MutableRef.make(Option.none<Trees>())
 	timed('blockPrograms', compiled)
@@ -1896,7 +1930,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
 	const inverse = frame.subarray(32, 48)
-	const family: Readonly<Record<string, GPURenderPipeline>> = {grass, land: soil, leaf, pen, spray, water: river}
 
 	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
 
@@ -1962,8 +1995,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const painter = new StillPainter(makeBuffer, lists, stream.areas, charts, {
 		bed: bedPipe,
 		lines: reedPipe,
-		stones: pebblePipe,
-		tufts: tuftPipe,
+		stones: painted.hand.stones,
+		tufts: painted.hand.tufts,
 		wash: footPipe
 	})
 
@@ -1995,7 +2028,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			device.destroy()
 		},
 		device,
-		draw(drawOptions: DrawOptions) {
+		draw(wished: DrawOptions) {
+			// Until its programs are there the picture does without ink.
+			const drawOptions: DrawOptions = Option.isSome(inks.current)
+				? wished
+				: {...wished, state: Struct.omit(wished.state ?? {}, ['cut', 'ebb', 'style', 'zone'])}
 			const hour = hourOf(drawOptions.seconds)
 			const state = drawOptions.state ?? {}
 			const line = drawOptions.line ?? 2
@@ -2121,6 +2158,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				wasCut: anchorState.wasCut
 			})
 			const lying = inkAt(state, ink, cutSides, anchorState)
+			const torn = Option.filter(inks.current, () => ink > 0 || Option.isSome(lying))
+			const hand = Option.match(torn, {onNone: () => painted.hand, onSome: Struct.get('hand')})
+			painter.pipes = {...painter.pipes, stones: hand.stones, tufts: hand.tufts}
+			const family: Readonly<Record<string, GPURenderPipeline>> = {...hand, pen, spray}
 			const fresh = lists.refresh({
 				angle,
 				areas: stream.areas,
@@ -2131,6 +2172,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				height: targets.h,
 				revision: stream.revision(),
 				sink,
+				torn: Option.isSome(torn),
 				view,
 				works: sunState.refresh || !anchorState.told.holds(lying)
 			})
@@ -2210,7 +2252,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					for (const layer of matchingLayers) {
 						const start = ranges.start()
 						const bound = MutableRef.make(false)
-						const nonDepthPipeline = phase === 2 ? bakeLand : (family[layer.kind] ?? soil)
+						const nonDepthPipeline = phase === 2 ? bakeLand : (family[layer.kind] ?? hand.land)
 						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
 						forRange(0, layer.draws.length, drawIdx => {
 							const q = layer.draws[drawIdx]
@@ -2276,11 +2318,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							Option.isSome(one)
 								? [{count: q.count, pipe: one}]
 								: runsOf(q, {
-										closed: finishesReady.closed,
+										closed: painted.closed,
 										ink,
 										isWet: hour.rain > 0,
 										lies: Option.isSome(lying),
-										sets: finishesReady
+										sets: torn
 									}),
 							run => {
 								Option.map(run.pipe, program => {
@@ -2411,12 +2453,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							sees: (a, b, c, r) => lists.strokes.sees(a, b, c, r) && !lists.mask.behind(a, b, c, r)
 						})
 						lists.mask.look(eye, lists.strokes.travel)
-						plants.draw({group: targets.paperGroup, pass: tapes.plants.wind()})
+						plants.draw({group: targets.paperGroup, hand, pass: tapes.plants.wind()})
 						plants.shadows({group: targets.paperGroup, pass: tapes.shadows.wind()})
 					})
 				},
 				refresh: sunState.refresh,
-				skyPipe,
+				skyPipe: hand.sky,
 				stampStage: () => {
 					const dx = Option.match(anchorState.px, {onNone: Function.constant(0), onSome: prev => x - prev})
 					const dz = Option.match(anchorState.pz, {onNone: Function.constant(0), onSome: prev => z0 - prev})
@@ -2493,6 +2535,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		plant(record, ground) {
 			trees.current = Option.some(new Trees({device, ground, layout: treeLayout, make: makeBuffer, programs, record}))
 		},
+		prepareInk,
 		stats
 	} satisfies Engine
 })

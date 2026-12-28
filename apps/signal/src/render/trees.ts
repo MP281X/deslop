@@ -51,12 +51,14 @@ export type Allocate = (usage: number, record: ArrayBufferView | number) => GPUB
 export type Ground = (x: number, z: number, y: number) => number
 export type Programs = {
 	readonly cast: GPURenderPipeline
-	readonly core: GPURenderPipeline
 	readonly ink: GPURenderPipeline
 	readonly leafShade: GPURenderPipeline
+	readonly woodShade: GPURenderPipeline
+}
+export type Hand = {
+	readonly core: GPURenderPipeline
 	readonly leaves: GPURenderPipeline
 	readonly twigs: GPURenderPipeline
-	readonly woodShade: GPURenderPipeline
 }
 export type Picture = {readonly group: GPUBindGroup; readonly pass: Brush}
 
@@ -355,18 +357,18 @@ export class Trees {
 		this.shadeWood.draw(this.queue, options.pass, this.programs.woodShade)
 		options.pass.draw(3, this.shadeWood.count)
 	}
-	draw(options: Picture) {
+	draw(options: Picture & {readonly hand: Hand}) {
 		if (this.leaf.count === 0 && this.wood.count === 0 && this.core.count === 0) return
 		this.bind(options.pass, options.group)
-		this.leaf.draw(this.queue, options.pass, this.programs.leaves)
+		this.leaf.draw(this.queue, options.pass, options.hand.leaves)
 		options.pass.setIndexBuffer(this.fold, 'uint16')
 		if (this.bent > 0) options.pass.drawIndexed(12, this.bent)
 		if (this.leaf.count > this.bent) options.pass.drawIndexed(6, this.leaf.count - this.bent, 12, 0, this.bent)
-		this.wood.draw(this.queue, options.pass, this.programs.twigs)
+		this.wood.draw(this.queue, options.pass, options.hand.twigs)
 		options.pass.draw(3, this.wood.count)
 		options.pass.setPipeline(this.programs.ink)
 		options.pass.draw(3, this.wood.count)
-		this.core.draw(this.queue, options.pass, this.programs.core)
+		this.core.draw(this.queue, options.pass, options.hand.core)
 		if (this.close > 0) options.pass.draw(60, this.close)
 		if (this.far > 0) options.pass.draw(24, this.far, 0, this.close)
 	}

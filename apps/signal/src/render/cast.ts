@@ -217,95 +217,116 @@ ${shadowShader}`
 		)
 	}
 
-	const [pSkin, pFill, pBehind, pRim, pLine, pBand, pMirror, pMirrorBand, pDepth, pBandDepth, pPane, pMirrorPane] =
-		yield* Effect.all(
-			[
-				Effect.promise(() =>
-					options.device.createComputePipelineAsync({
-						compute: mSkin.stage('skin'),
-						layout: options.device.createPipelineLayout({bindGroupLayouts: [skinLayout]})
-					})
-				),
-				makePipe({
-					buffers: [...SKIN_BUFFERS, flatBuffer],
-					cullMode: 'back',
-					fs: 'figure',
-					layout: mainLayout,
-					module: mPaint,
-					vs: 'body'
-				}),
-				makePipe({
-					behind: true,
-					buffers: SKIN_BUFFERS,
-					cullMode: 'back',
-					fs: 'hiddenInk',
-					layout: mainLayout,
-					module: mPaint,
-					vs: 'hiddenBody'
-				}),
-				makePipe({
-					buffers: SKIN_BUFFERS,
-					cullMode: 'front',
-					fs: 'contourInk',
-					layout: mainLayout,
-					module: mPaint,
-					vs: 'contour'
-				}),
-				makePipe({
-					blend: over,
-					buffers: lineBuffers,
-					fs: 'creaseInk',
-					layout: mainLayout,
-					module: mPaint,
-					topology: 'triangle-strip',
-					vs: 'crease'
-				}),
-				makePipe({
-					buffers: [],
-					fs: 'ribbonInk',
-					layout: mainLayout,
-					module: mPaint,
-					topology: 'triangle-strip',
-					vs: 'ribbon'
-				}),
-				makePipe({
-					buffers: [...SKIN_BUFFERS, flatBuffer],
-					count: 1,
-					fs: 'echo',
-					layout: mainLayout,
-					module: mPaint,
-					vs: 'body'
-				}),
-				makePipe({
-					buffers: [],
-					count: 1,
-					fs: 'ribbonInk',
-					layout: mainLayout,
-					module: mPaint,
-					topology: 'triangle-strip',
-					vs: 'ribbon'
-				}),
-				makePipe({buffers: SKIN_BUFFERS, layout: darkLayout, module: mDepth, vs: 'castDepth'}),
-				makePipe({buffers: [], layout: darkLayout, module: mDepth, topology: 'triangle-strip', vs: 'bandDepth'}),
-				makePipe({
-					buffers: [...SKIN_BUFFERS, flatBuffer],
-					cullMode: 'back',
-					fs: 'paneFire',
-					layout: mainLayout,
-					module: mPaint,
-					vs: 'pane'
-				}),
-				makePipe({
-					buffers: [...SKIN_BUFFERS, flatBuffer],
-					count: 1,
-					fs: 'paneFire',
-					layout: mainLayout,
-					module: mPaint,
-					vs: 'pane'
+	const [
+		pSkin,
+		pFill,
+		pFading,
+		pBehind,
+		pRim,
+		pLine,
+		pBand,
+		pMirror,
+		pMirrorBand,
+		pDepth,
+		pBandDepth,
+		pPane,
+		pMirrorPane
+	] = yield* Effect.all(
+		[
+			Effect.promise(() =>
+				options.device.createComputePipelineAsync({
+					compute: mSkin.stage('skin'),
+					layout: options.device.createPipelineLayout({bindGroupLayouts: [skinLayout]})
 				})
-			],
-			{concurrency: 'unbounded'}
-		)
+			),
+			makePipe({
+				buffers: [...SKIN_BUFFERS, flatBuffer],
+				cullMode: 'back',
+				fs: 'figure',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'body'
+			}),
+			makePipe({
+				buffers: [...SKIN_BUFFERS, flatBuffer],
+				cullMode: 'back',
+				fs: 'fading',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'body'
+			}),
+			makePipe({
+				behind: true,
+				buffers: SKIN_BUFFERS,
+				cullMode: 'back',
+				fs: 'hiddenInk',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'hiddenBody'
+			}),
+			makePipe({
+				buffers: SKIN_BUFFERS,
+				cullMode: 'front',
+				fs: 'contourInk',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'contour'
+			}),
+			makePipe({
+				blend: over,
+				buffers: lineBuffers,
+				fs: 'creaseInk',
+				layout: mainLayout,
+				module: mPaint,
+				topology: 'triangle-strip',
+				vs: 'crease'
+			}),
+			makePipe({
+				buffers: [],
+				fs: 'ribbonInk',
+				layout: mainLayout,
+				module: mPaint,
+				topology: 'triangle-strip',
+				vs: 'ribbon'
+			}),
+			makePipe({
+				buffers: [...SKIN_BUFFERS, flatBuffer],
+				count: 1,
+				fs: 'figure',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'body'
+			}),
+			makePipe({
+				buffers: [],
+				count: 1,
+				fs: 'ribbonInk',
+				layout: mainLayout,
+				module: mPaint,
+				topology: 'triangle-strip',
+				vs: 'ribbon'
+			}),
+			makePipe({buffers: SKIN_BUFFERS, layout: darkLayout, module: mDepth, vs: 'castDepth'}),
+			makePipe({buffers: [], layout: darkLayout, module: mDepth, topology: 'triangle-strip', vs: 'bandDepth'}),
+			makePipe({
+				buffers: [...SKIN_BUFFERS, flatBuffer],
+				cullMode: 'back',
+				fs: 'paneFire',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'pane'
+			}),
+			makePipe({
+				buffers: [...SKIN_BUFFERS, flatBuffer],
+				count: 1,
+				fs: 'paneFire',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'pane'
+			})
+		],
+		{concurrency: 'unbounded'}
+	)
 
 	const sampler = options.device.createSampler({
 		magFilter: 'linear',
@@ -352,7 +373,7 @@ ${shadowShader}`
 		bindSlotMesh(
 			pass,
 			slot,
-			pFill,
+			slot.fading ? pFading : pFill,
 			pPane,
 			slot.fading && slot.model.look === HERO_LOOK && Option.isSome(group.active)
 				? slot.geometry.dim

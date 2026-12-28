@@ -37,6 +37,8 @@ export type View = {
 	readonly height: number
 	readonly revision: number
 	readonly sink: number
+	// Ink lies in the picture: other programs draw it.
+	readonly torn: boolean
 	readonly view: Float32Array
 	// The pieces of the blocks are listed anew in any case.
 	readonly works: boolean
@@ -148,7 +150,7 @@ export class Lists {
 
 	// Whether nothing of it holds.
 	private changed(next: View) {
-		const status = statusOf(next.frame)
+		const status = statusOf(next.frame) + (next.torn ? 64 : 0)
 		const changed =
 			next.door ||
 			next.revision !== this.revision ||
