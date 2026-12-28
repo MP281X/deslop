@@ -40,6 +40,7 @@ const RAD = Math.PI / 180
 export class Foot {
 	readonly ankle = new Vec()
 	readonly ball = new Vec()
+	private readonly planted = new Vec(1e9)
 	down = true
 	due = false
 	fresh = false
@@ -147,7 +148,16 @@ export class Foot {
 	}
 
 	keep(tape: Tape) {
-		for (const place of [this.ankle, this.ball, this.from, this.hanging, this.hangingSpeed, this.to, this.toSpeed]) {
+		for (const place of [
+			this.ankle,
+			this.ball,
+			this.from,
+			this.hanging,
+			this.hangingSpeed,
+			this.planted,
+			this.to,
+			this.toSpeed
+		]) {
 			tape.vec(place)
 		}
 		this.down = tape.flag({on: this.down})
@@ -180,6 +190,17 @@ export class Foot {
 		this.wide = tape.num(this.wide)
 		this.yaw = tape.num(this.yaw)
 		this.plan.keep(tape)
+	}
+
+	// If he would plant below reach, bring the foot in onto his own tread.
+	private findTread() {
+		const hip = this.hipOf()
+		for (const _ of SEVEN) {
+			if (hip.distance(this.stand(this.place, 55 * RAD)) <= this.reach) break
+			this.ball.x = lerp(this.ball.x, this.body.place.x, 0.25)
+			this.ball.z = lerp(this.ball.z, this.body.place.z, 0.25)
+			this.ball.y = this.body.ground.sole(this)
+		}
 	}
 
 	// Where a foot stands on guard.
@@ -391,8 +412,20 @@ export class Foot {
 		this.plan.set(step)
 	}
 
+	// A shortened stride at a ledge must not be retried until the body
+	// moves or turns. The ideal guard position may be over empty space.
+	private get rests() {
+		return (
+			this.gait.mode === 'stand' &&
+			!this.due &&
+			Math.abs(wrap(this.body.base - this.planted.y)) < 0.25 &&
+			exactHypot(this.body.place.x - this.planted.x, this.body.place.z - this.planted.z) < 0.12
+		)
+	}
+
 	// How badly a standing foot wants to go where the body has gone.
 	strain(act: Act) {
+		if (this.rests) return 0
 		this.stance(this.place)
 		const x = this.place.x + this.body.velocity.x * 0.28 - this.ball.x
 		const z = this.place.z + this.body.velocity.z * 0.28 - this.ball.z
@@ -473,9 +506,11 @@ export class Foot {
 		this.share += smaller((1 - this.share) * smaller(1, dt / larger(this.rem + dt, 1e-6)), dt / this.quick)
 		if (this.share < 0.9999) return
 		this.down = true
+		this.planted.put(this.body.place.x, this.body.base, this.body.place.z)
 		this.ball.set(this.to)
 		// The reach may have pulled it over another step.
 		this.ball.y = this.body.ground.sole(this)
+		if (this.gait.mode === 'stand') this.findTread()
 		this.yaw = this.within(this.toYaw, this.yaw, dt)
 		this.landed = this.tilt
 		this.since = 0
@@ -598,7 +633,7 @@ export class Foot {
 	// It leaves the ground if the leg is bent too far or the body has gone on.
 	private loosen(hip: Vec) {
 		const goes = this.gait.mode === 'go'
-		if (this.gait.mode === 'stand' && this.flex() < -60 * RAD) {
+		if (this.gait.mode === 'stand' && !this.rests && this.flex() < -60 * RAD) {
 			this.launch(0.2, {height: 0.06 * this.body.k, trail: larger(0.4, this.wanted)})
 			this.plan.drop()
 		}
@@ -631,6 +666,10 @@ export class Foot {
 		this.low = larger(this.wanted, 0)
 		this.high = 68 * RAD
 		if (hip.distance(this.stand(this.place, this.high)) > this.reach) {
+			if (this.rests) {
+				this.wanted = this.high
+				return
+			}
 			this.launch(goes ? larger(0.1, (1 - this.stride) * this.gait.stride) : 0.22, {
 				height: (goes ? bySpeed(this.gait.pace, LIFT) : 0.07) * this.body.k,
 				trail: larger(this.tilt, 0.5)
