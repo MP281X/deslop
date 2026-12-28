@@ -402,7 +402,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		lines(pass) {
 			for (const slot of list) {
-				if (slot.visible && !slot.fading && slot.count > 0) {
+				if (slot.visible && slot.drawn && slot.count > 0) {
 					pass.setBindGroup(1, slot.paint)
 					pass.setPipeline(pLine)
 					pass.setVertexBuffer(0, slot.geometry.strokes)
@@ -413,7 +413,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		mirror(pass) {
 			Option.map(group.active, crowd => crowd.draw(pass, pMirror, pMirrorBand, Option.none(), 'mirror'))
 			for (const slot of list) {
-				if (slot.visible && !slot.fading && !slot.grouped) {
+				if (slot.visible && slot.drawn && !slot.grouped) {
 					bindSlotMesh(pass, slot, pMirror, pMirrorPane, slot.geometry.dim)
 					drawSlotRibbons(pass, slot, pMirrorBand)
 				}
@@ -423,7 +423,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		shadow(pass) {
 			Option.map(group.active, crowd => crowd.draw(pass, pDepth, pBandDepth, Option.none(), 'shadow'))
 			for (const slot of list) {
-				if (slot.visible && !slot.fading && !slot.grouped) {
+				if (slot.visible && slot.drawn && !slot.grouped) {
 					pass.setBindGroup(1, slot.depth)
 					pass.setPipeline(pDepth)
 					pass.setVertexBuffer(0, slot.out)

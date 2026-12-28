@@ -313,6 +313,11 @@ export class FigureSlot {
 		this.on = false
 	}
 
+	// A friend steps aside whole; an enemy keeps his pen lines and his shadow.
+	get drawn() {
+		return !this.fading || this.model.look !== HERO_LOOK
+	}
+
 	fading = false
 	fade(amount: number) {
 		// Do not leave an opaque outline or ribbon across the lens when

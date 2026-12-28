@@ -104,7 +104,8 @@ export class Actors {
 	private veil(one: Standing, share: number) {
 		if (share <= 0) return
 		Option.map(this.cast.read(one.nth), slot => {
-			slot.fade(share)
+			// Whoever strikes is never quite gone.
+			slot.fade(Number.min(share, one.body.kind.foe ? 0.85 : 1))
 		})
 	}
 
