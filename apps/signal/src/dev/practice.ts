@@ -263,12 +263,13 @@ export class Practice implements FriendsSession {
 		return Array.countBy(PLACES, place => place.metres <= here)
 	}
 
-	get place() {
-		return PLACES[larger(0, Number.decrement(this.passed))] ?? PLACES[0]
+	// Where the next tap leads. The first of all has a button of its own.
+	get following() {
+		return PLACES[larger(1, this.passed)] ?? PLACES[1]
 	}
 
 	next() {
-		this.visit((PLACES[this.passed] ?? PLACES[0]).metres)
+		this.visit(this.following.metres)
 	}
 
 	begin() {
@@ -375,6 +376,13 @@ export class Practice implements FriendsSession {
 		if (this.measuring) this.stops()
 	}
 
+	// What the picture just drawn has cost.
+	spent(cost: {readonly graphics: number; readonly work: number}) {
+		Option.map(this.bench, bench => {
+			bench.picture(this.last, cost)
+		})
+	}
+
 	// Puts what it found away.
 	forget() {
 		this.results = []
@@ -434,9 +442,6 @@ export class Practice implements FriendsSession {
 	}
 
 	frame(...asked: Parameters<FriendsSession['frame']>) {
-		Option.map(this.bench, bench => {
-			bench.picture(this.last)
-		})
 		const told = Array.empty<WireEvent>()
 		readFrame(writeFrame(this.game, Array.takeRight(this.events, 64), Option.none()), [], event => {
 			told[told.length] = event

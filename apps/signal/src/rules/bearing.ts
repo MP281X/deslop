@@ -13,11 +13,11 @@ import {Quat, Vec} from './vector.ts'
 
 const G = 9.81
 // Lean of the trunk in degrees, height of the hips, how far they bob, and how far hips and chest turn, by speed.
-const LEAN: Curve = [1, 5, 9, 13, 17, 30]
-const HIGH: Curve = [-0.05, -0.045, -0.05, -0.05, -0.05, -0.09]
-const BOB: Curve = [0.006, 0.014, 0, -0.018, -0.028, -0.03]
-const HIPS: Curve = [3, 6, 8, 11, 13, 14]
-const CHEST: Curve = [2, 6, 10, 15, 18, 17]
+const LEAN: Curve = [1, 5, 9, 13, 17, 30, 34]
+const HIGH: Curve = [-0.05, -0.045, -0.05, -0.05, -0.05, -0.09, -0.1]
+const BOB: Curve = [0.006, 0.014, 0, -0.018, -0.028, -0.03, -0.03]
+const HIPS: Curve = [3, 6, 8, 11, 13, 14, 15]
+const CHEST: Curve = [2, 6, 10, 15, 18, 17, 18]
 const RAD = Math.PI / 180
 // The blade level ahead, its edge to the ground.
 const DOWN = new Quat().put(Math.SQRT1_2, 0, 0, Math.SQRT1_2)

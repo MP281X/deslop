@@ -97,7 +97,8 @@ export class Comings {
 	private begin(one: Standing, out: Out, what: {readonly most: number; readonly sample: AudioBuffer}) {
 		// The same blow begun anew.
 		pipe(
-			MutableHashMap.get(this.voices, one.body),
+			this.voices,
+			MutableHashMap.get(one.body),
 			Option.map(voice => {
 				this.hush(one.body, voice, out.audio.currentTime)
 			})

@@ -10,6 +10,7 @@ import type {Waiting} from './waiting.ts'
 
 import {pauses} from '#menu/settings.ts'
 import {clamp, smaller} from '#rules/math.ts'
+import {RUN} from '#rules/wire.ts'
 
 // Do not let a resting controller take over from a keyboard or a thumb.
 const DEAD = 0.28
@@ -61,6 +62,8 @@ export class Input {
 		return this.device !== 'touch'
 	}
 	private wheel = 0
+	// Control, which every key and every move of the mouse tells anew: its release may be lost.
+	private runs = false
 	private toggle = false
 	private clicked = 0
 	private readonly active = MutableHashSet.empty<number>()
@@ -214,6 +217,7 @@ export class Input {
 	adopt(waiting: Waiting) {
 		const pending = waiting()
 		for (const key of pending.keys) if (HashMap.has(WALK, key.code)) this.key(key)
+		this.runs = Array.some(pending.keys, key => key.key === 'Control')
 		for (const finger of pending.fingers) {
 			if (Option.isNone(this.touch.find(finger.down.pointerId))) this.land(finger.down)
 			if (finger.latest !== finger.down) this.move(finger.latest)
@@ -225,6 +229,7 @@ export class Input {
 		if (event.pointerType === 'mouse') {
 			this.device = 'keys'
 			this.focus = true
+			this.runs = event.ctrlKey
 			this.mouse(event.buttons, event.timeStamp)
 			if (document.pointerLockElement !== this.canvas && Predicate.hasProperty(this.canvas, 'requestPointerLock')) {
 				this.run(
@@ -260,6 +265,7 @@ export class Input {
 	}
 	private move(event: PointerEvent) {
 		if (event.pointerType === 'mouse') {
+			this.runs = event.ctrlKey
 			if (this.clicked !== 0 && this.clicked !== event.buttons) this.mouse(event.buttons, event.timeStamp)
 			if (document.pointerLockElement === this.canvas && !pauses()) this.mouseTurn(event)
 			return
@@ -310,6 +316,7 @@ export class Input {
 			this.release()
 			return
 		}
+		this.runs = event.ctrlKey
 		if (
 			event.type === 'keydown' &&
 			(event.repeat ||
@@ -348,6 +355,7 @@ export class Input {
 		this.pulls = false
 		this.toggle = false
 		this.wheel = 0
+		this.runs = false
 		this.turned = {x: 0, y: 0}
 		MutableHashSet.clear(this.keys)
 		this.clicked = 0
@@ -391,8 +399,15 @@ export class Input {
 			this.focus && !pauses() && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
 	}
 
-	// Right and ahead, to 1.
+	// Right and ahead, to 1, and past it when he is to run: with Control, or when a dash is held on.
 	get stick() {
+		const leaning = this.leaning()
+		const long = Math.hypot(leaning.x, leaning.y)
+		if (long < 0.1 || !(this.runs || MutableHashSet.has(this.active, Press.Dodge))) return leaning
+		return {x: (leaning.x / long) * RUN, y: (leaning.y / long) * RUN}
+	}
+
+	private leaning() {
 		const held = pipe(
 			this.keys,
 			Array.fromIterable,

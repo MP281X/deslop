@@ -165,7 +165,6 @@ fn distant(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f)->vec4f{
  return vec4f(mix(farInk(c),c,here),1.);
 }
 // Into the picture. The last bit of blue tells land (0) from things (1).
-// Only these three programs may discard: it costs the early depth test.
 fn laid(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f,thing:f32)->vec4f{
  let d=distance(w,frame.eye.xyz);if(d<100.){discard;}
  let c=clamp(farPaint(albedo,w,n,uv,d),vec3f(0.),vec3f(1.));
@@ -180,7 +179,36 @@ fn farInk(c:vec3f)->vec3f{
 // BEGIN far hand (the painter's build replaces this function)
 
 // END far hand
+// A cone from the lens to an upright oval at the player's feet and shoulders.
+// Evaluate in metres on that plane, so separate walls, pen strokes and foliage
+// share the exact same edge. Nothing here depends on the wind, time or pose.
+var<private> border:f32=0.;
+fn windowInk(w:vec3f)->f32{
+ let ray=w-frame.eye.xyz;
+ let span=frame.me.w;
+ let to=frame.me.xyz-frame.eye.xyz;
+ let along=dot(ray.xz,to.xz);
+ if(along<=0.||along>=span*(span-.04)||(w.y<=frame.me.y+.02&&to.y<-.02)){return 0.;}
+ // All the layers of a wall share one rim. Give the flanks more room in
+ // landscape, and do not leave a thin roof strip at the near plane.
+ let wide=smoothstep(.8,1.9,frame.screen.x/frame.screen.y);
+ let extent=vec2f(.89+.85*wide,1.21)+max(0.,span-2.45)*vec2f(.35+.26*wide,.39);
+ let q=vec2f(dot(ray.xz,vec2f(to.z,-to.x))*span,ray.y*span*span-(to.y+1.10)*along)/extent;
+ // Clear the near plane before its cut can flash across the sides.
+ let r=dot(q,q)*smoothstep(.15*span,1.31*span,along);
+ if(r>1.36*along*along){return 0.;}
+ if(r<.84*along*along){discard;}
+ let p=q/along;
+ let paper=noise4(p*15.).rg-.5;
+ let d=sqrt(r)/along-1.+dot(paper,vec2f(.033,.016));
+ if(d<0.){discard;}
+ return .78*(1.-smoothstep(.006,.032,d))+.22*(1.-smoothstep(0.,.16,d));
+}
 fn takeSide(w:vec3f){
+ border=windowInk(w);
+ choosePaint(w);
+}
+fn choosePaint(w:vec3f){
  if(paintOnly||clearSky){return;}
  if(inkOnly){here=0.;rent=-9.;day=1.;return;}
  rip(w);
@@ -224,9 +252,8 @@ fn pieceNumber(point:u32,row:u32)->u32{
 @group(1) @binding(0) var<storage,read> original:array<Body>;
 @group(1) @binding(3) var<storage,read> order:array<u32>;
 fn placed(j:u32)->Body{if(j>=2097152u){return original[order[j-2097152u]];}return original[j];}
-// The one place where a thing opens. Faces, every kind of line, shadow and
-// mirror all ask here, so none of them can stay behind. Houses, walls, roofs,
-// stairs and ground never open.
+// Whole props move together, including shadows and reflections. Solid
+// structures only lose the pixels in front of the player in the main view.
 fn instance(j:u32)->Body{return shown(placed(j));}
 fn shown(body:Body)->Body{
  var h=body;
@@ -516,10 +543,16 @@ fn lanterns(w:vec3f,n:vec3f,al:vec3f)->vec3f{
 }
 
 
+// Dev mode's own fog over whatever the air left: none of it in the world of the day. side: how far the place is in colour.
+fn murky(c:vec3f,d:f32,side:f32)->vec3f{
+ if(frame.fog.w<=0.){return c;}
+ return mix(c,mix(vec3f(.80),frame.fog.rgb*1.076-.045,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
+}
 fn air(colour:vec3f,world:vec3f)->vec3f{
+ if(border>0.){return mix(colour,pal.line.rgb,border);}
  if(frame.edition.x>0.){return colour;}
  if(paintOnly){return paintedAir(colour,world);}
- if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return colour*1.076-.045;}
+ if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return murky(colour*1.076-.045,distance(frame.eye.xyz,world),here);}
  let d=distance(frame.eye.xyz,world);
  let base=1.-smoothstep(.0,3.8,foundation(world));
  let rain=select(frame.mode.y,0.,clearSky);
@@ -538,7 +571,7 @@ fn air(colour:vec3f,world:vec3f)->vec3f{
  result=result*1.076-.045;
  // The last of the middle turns into the picture without a border.
  if(drawn.a>0.){result=mix(result,mix(farInk(drawn.rgb),drawn.rgb,here),drawn.a*smoothstep(FAR0,FAR1,d));}
- return result;
+ return murky(result,d,here);
 }
 
 @vertex fn projection(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->@builtin(position) vec4f{
@@ -898,7 +931,7 @@ fn propPaint(i:Ray)->vec4f{
 }
 // air() as it comes out in a painted place, without the parts that only the drawing needs.
 fn paintedAir(colour:vec3f,world:vec3f)->vec3f{
- let d=distance(frame.eye.xyz,world);if(d<=7.){return colour*1.076-.045;}
+ let d=distance(frame.eye.xyz,world);if(d<=7.){return murky(colour*1.076-.045,d,1.);}
  let base=1.h-f16(smoothstep(.0,3.8,foundation(world)));let away=f16(min(d,9000.));
  let rain=f16(select(frame.mode.y,0.,clearSky));let night=f16(hour());let key=vec3h(sunlit());
  let mist=smoothstep(8.h,32.h,away)*(.06h+.16h*base+.29h*rain*base)+smoothstep(24.h,93.h,away)*.81h+smoothstep(70.h,360.h,away)*.69h;
@@ -907,7 +940,7 @@ fn paintedAir(colour:vec3f,world:vec3f)->vec3f{
  let side=mix(smoothstep(2.6h,4.h,f16(clamp(world.x-frame.me.x,-9.,9.))),.5h,smoothstep(16.h,40.h,away));
  let light=(.016h+.020h*base+.0425h*side)*smoothstep(7.h,10.h,away)*(1.h-.86h*rain)*(1.h-.46h*night);
  c=(c+key*light*(1.h-c*.74h))*1.076h-.045h;
- return mix(vec3f(c),drawn.rgb,drawn.a*smoothstep(FAR0,FAR1,d));
+ return murky(mix(vec3f(c),drawn.rgb,drawn.a*smoothstep(FAR0,FAR1,d)),d,1.);
 }
 // The sun on a thing: both shadow maps lie in the same light, so one place on them is enough.
 fn sunOn(w:vec3f)->f32{
@@ -1191,7 +1224,7 @@ fn farPaint(colour:vec3f,w:vec3f,n:vec3f,uv:vec2f,distance_:f32)->vec3f{
  let q=log2(max(distance_,60.)/60.)*1.15+load*.16;let step_=floor(q)+smoothstep(.72,1.,fract(q));
  let toward=pow(max(dot(normalize(v),frame.sun.xyz)*.5+.5,0.),5.);
  let haze=mix(frame.fog.rgb,pal.s1.rgb,.25)+sunlit()*toward*.22;
- return mix(c,haze,clamp(1.-exp(-.23*step_*(1.+.5*frame.mode.y)),0.,.93));
+ return murky(mix(c,haze,clamp(1.-exp(-.23*step_*(1.+.5*frame.mode.y)),0.,.93)),distance_,1.);
 }
 // END painter
 
@@ -1450,7 +1483,7 @@ fn skyGrain(p:vec2f,az:f32,rate:f32)->f32{
 // across: whole times round, so south has no seam
 fn sweep(p:vec2f,across:f32,up:f32)->f32{return textureSampleLevel(clouds,coreRepeat,vec2f(p.x*across*.15915494,p.y*up),0.).a-.5;}
 fn skyAt(d:vec3f,mirror:bool)->vec4f{
- if(!clearSky&&(frame.mode.x<1.||frame.ebb.w>0.)){dome=clamp(d.y,0.,1.);takeSide(frame.eye.xyz+d*14.);}
+ if(!clearSky&&(frame.mode.x<1.||frame.ebb.w>0.)){dome=clamp(d.y,0.,1.);choosePaint(frame.eye.xyz+d*14.);}
  // where the ink dries the colours come back from the settled day's
  let s0=mix(pal.s0.rgb,vec3f(.9412,.8941,.8),day);let s1=mix(pal.s1.rgb,vec3f(.9137,.7255,.549),day);let s2=mix(pal.s2.rgb,vec3f(1.,.2902,.1098),day);
  let c0=mix(pal.c0.rgb,vec3f(1.,.9804,.9412),day);let c1=mix(pal.c1.rgb,vec3f(.8471,.7647,.6588),day);let mist=mix(frame.fog.rgb,vec3f(.9255,.8235,.698),day);
@@ -1522,6 +1555,7 @@ fn skyAt(d:vec3f,mirror:bool)->vec4f{
  }
  c=mix(c,mix(shaded(),deepest()*1.3,.86*smoothstep(.03,.34,d.y))*(1.+brush*.3),rain*(.20+smoothstep(.02,.30,d.y)*.30+.24*(1.-arc)));
  c*=1.+(noise4(vec2f(d.x*811.+d.z*701.,d.y*967.)).a-.5)*.045; // paper
+ c=murky(c,mix(90.,12.,smoothstep(0.,.9,d.y)),1.);
  if(frame.mode.x>=1.){return vec4f(c,1.);}
  let mono=dot(c,vec3f(.32,.56,.12));
  let e=.02+1.06*mono+(skyGrain(vec2f(az,d.y)*22.,az,22.)-.5)*.084;
@@ -1800,7 +1834,7 @@ fn drafted(p:vec2f)->vec4f{
  let d=100./max(e0,1e-5);
  let broken=smoothstep(.27,.36,hand.g+.22*(nib-.5));
  let ink=mix(pal.line.rgb,frame.fog.rgb*.62,.12+.60*smoothstep(180.,2600.,d));
- return vec4f(mix(c,ink,min(1.,line*1.7)*broken*(1.-.85*smoothstep(700.,4000.,d))),c0.a);
+ return vec4f(mix(c,ink,min(1.,line*1.7)*broken*(1.-.85*smoothstep(700.,4000.,d))*(1.-frame.fog.w)),c0.a);
 }
 @fragment fn timber(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
@@ -2032,7 +2066,7 @@ fn penInk()->vec3f{return pal.line.rgb*(1.-.75*hour());}
  let hand=smoothstep(.20,.25,n.r);
  let cover=clamp(i.at.y*(.80+.42*rough)-abs(i.at.x)+.5,0.,1.)*hand*min(1.,i.at.y*1.6);
  let nib=mix(vec3f(.045,.04,.055),penInk()*.72,here);let mist=mix(vec3f(.40),frame.fog.rgb*.62,here);
- return vec4f(mix(nib,mist,.38*smoothstep(12.,60.,D)+.22*smoothstep(60.,150.,D)),cover*(1.-smoothstep(FAR0+5.,FAR1-3.,D)));
+ return vec4f(murky(mix(nib,mist,.38*smoothstep(12.,60.,D)+.22*smoothstep(60.,150.,D)),D,here),cover*(1.-smoothstep(FAR0+5.,FAR1-3.,D)));
 }
 // Where a wall meets the ground: a brush of dirt and shade out from the corner, torn at its rim.
 struct Foot{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:vec4f}
@@ -2126,8 +2160,8 @@ struct Stone{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) @int
  return vec4f(air(mix(ink,c,here),w),cover);
 }
 @fragment fn outline(i:Line)->@location(0) vec4f{
- takeSide(i.w);let mist=mix(vec3f(.40),frame.fog.rgb*.62,here);let nibInk=mix(vec3f(.045,.04,.055),penInk(),here);
- let reach=distance(frame.eye.xyz,i.w);let fade=smoothstep(12.,37.,reach)*.36+.18*smoothstep(60.,150.,reach);
+ takeSide(i.w);let mist=mix(vec3f(.40),frame.fog.rgb*.62,here);let reach=distance(frame.eye.xyz,i.w);let nibInk=murky(mix(vec3f(.045,.04,.055),penInk(),here),reach,here);
+ let fade=smoothstep(12.,37.,reach)*.36+.18*smoothstep(60.,150.,reach);
  let leave=1.-smoothstep(FAR0+5.,FAR1-3.,reach);
  if(i.attr.z>4.5){
   let grain=noise4((i.w.xy+i.w.z*vec2f(.81,.37))*1.76);
@@ -2218,7 +2252,7 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
  let bristle=noise4(i.attr.xy*6.37).rg;
  let load=smoothstep(.277,.411,bristle.r*.8+bristle.g*.2);
  let fade=smoothstep(9.,28.,distance(frame.eye.xyz,i.w));
- return vec4f(mix(mix(vec3f(.04,.035,.05),penInk()*.74,here),mix(vec3f(.36),frame.fog.rgb*.50,here),fade*.56),i.attr.z*load);
+ return vec4f(murky(mix(mix(vec3f(.04,.035,.05),penInk()*.74,here),mix(vec3f(.36),frame.fog.rgb*.50,here),fade*.56),distance(frame.eye.xyz,i.w),here),i.attr.z*load);
 }
 @vertex fn crest(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->Line{
  let ix=point&65535u;let index=pieceNumber(point,row);
@@ -2346,7 +2380,14 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
 fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 
 @fragment fn landPaint(i:Surface)->@location(0) vec4f{
+ choosePaint(i.w);
+ return groundPaint(i);
+}
+@fragment fn bankPaint(i:Surface)->@location(0) vec4f{
  takeSide(i.w);
+ return groundPaint(i);
+}
+fn groundPaint(i:Surface)->vec4f{
  if(takeFar(i.w)){
   if(drawn.a>=1.){return vec4f(mix(farInk(drawn.rgb),drawn.rgb,here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
@@ -2422,7 +2463,7 @@ return grassPigment(a);}
  c=mix(c,froth,.84*max(fleck*.58,smoothstep(.26,.68,foam+.19*wave)));
  let mist=smoothstep(12.,112.,d);
  let haze=mix(pal.s1.rgb,frame.fog.rgb,.34);
- c=mix(c,haze,.48*mist+.52*smoothstep(100.,520.,d));
+ c=murky(mix(c,haze,.48*mist+.52*smoothstep(100.,520.,d)),d,1.);
  if(wet>.01&&px<.046){
   let g=p*1.52;let seed=dice2(floor(g));
   let f=fract(t*.85+seed.z);
@@ -2911,7 +2952,7 @@ fn running(i:Ray,under:vec3f)->vec3f{
  c=mix(c,mix(sunlit(),vec3f(1.),.3)*(1.-.55*hour()),light*.55);return mix(c,under*vec3f(.30,.27,.38),dark*.38);
 }
 fn floorBody(i:Ray,rainy:bool)->vec4f{
- takeSide(i.w);
+ choosePaint(i.w);
  if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let w=i.w;let n=normalize(i.n);let far=distance(w,frame.eye.xyz);let k=u32(i.dye.w);let top=n.y>.65;
  var f:Floor;

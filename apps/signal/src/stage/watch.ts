@@ -277,11 +277,14 @@ export class Watch {
 				'picture.worst1': one.worst,
 				pictures: one.pictures,
 				place: String.toLowerCase(one.name),
-				rate: one.rate
+				rate: Number.round(1000 / one.middle, 0),
+				'screen.rate': one.goal,
+				'work.graphics': one.graphics,
+				'work.middle': one.work
 			}
 			this.say(
 				this.tell('Play.benchmark', {attributes, from: performance.now(), ms: one.middle}),
-				`Benchmark ${this.play}: ${attributes.place}, ${one.rate} pictures a second`,
+				`Benchmark ${this.play}: ${attributes.place}, ${attributes.rate} pictures a second`,
 				attributes
 			)
 		}
