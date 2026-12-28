@@ -46,6 +46,9 @@
 	/* The lightest red that small links can still be read in on the paper. */
 	--red: #c93f25;
 	--paper: #faf4ea;
+	--rule: #dfd6c8;
+	--coral: #de775c;
+	--muted: #49433c;
 	background: var(--paper);
 	color: var(--ink);
 	color-scheme: only light;
@@ -57,7 +60,8 @@
 	margin: 0;
 }
 body {
-	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+	overflow-x: clip;
+	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 	font:
 		1rem/1.33 'Roboto Condensed',
 		'Roboto Condensed Fallback',
@@ -74,27 +78,43 @@ a:focus-visible {
 .page {
 	--edge: clamp(0.75rem, 4cqw, 2.5rem);
 	--gap: clamp(1.75rem, 4cqw, 3.5rem);
+	--bar-h: 4rem;
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-height: 100dvh;
 	container-type: inline-size;
 	max-width: 80rem;
 	margin-inline: auto;
 }
-.bar,
-nav {
+.state {
+	position: absolute;
+	top: 0;
+}
+.head {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	background: var(--paper);
+}
+.bar {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-}
-.bar {
-	flex-wrap: wrap;
 	gap: 0.5rem 1rem;
-	min-height: 4rem;
-	padding: clamp(0.5rem, 1.2cqw, 1rem) var(--edge);
+	min-height: var(--bar-h);
+	padding: calc(clamp(0.5rem, 1.2cqw, 1rem) + env(safe-area-inset-top)) var(--edge) clamp(0.5rem, 1.2cqw, 1rem);
+	background: var(--paper);
+	border-bottom: 1px solid var(--rule);
 }
 h1 {
 	flex: none;
 	width: clamp(5.6875rem, 16cqw, 8rem);
 	font-size: 1rem;
 	line-height: 1;
+}
+h1 a {
+	display: block;
 }
 img {
 	display: block;
@@ -106,52 +126,68 @@ h1 img {
 	background: var(--paper);
 	forced-color-adjust: none;
 }
-nav {
-	flex-wrap: wrap;
-	gap: 1.5rem clamp(0.8rem, 3.6cqw, 2rem);
-	color: var(--red);
-	font-size: clamp(0.9375rem, 1.6cqw, 1.125rem);
-	font-weight: 700;
+.toggle {
+	display: none;
+	position: relative;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	margin-right: -0.625rem;
+	text-decoration: none;
+}
+.open::before,
+.open::after,
+.close::before,
+.close::after {
+	content: '';
+	position: absolute;
+	width: 1.375rem;
+}
+.open::before {
+	height: 0.875rem;
+	border-block: 2px solid currentColor;
+}
+.open::after,
+.close::before,
+.close::after {
+	border-top: 2px solid currentColor;
+}
+.close::before {
+	transform: rotate(45deg);
+}
+.close::after {
+	transform: rotate(-45deg);
 }
 nav a {
 	position: relative;
+	font-weight: 700;
 	text-decoration: none;
 	white-space: nowrap;
 }
-/* A finger gets more room than the lettering takes. */
-nav a::before {
-	content: '';
-	position: absolute;
-	inset: -0.75rem max(-0.4rem, -2cqw);
+main {
+	flex: 1;
 }
-.map {
-	display: flex;
-	align-items: center;
-	gap: 0.3em;
+main > section {
+	scroll-margin-top: 8rem;
 }
 /* Paper gets the drawings too. */
-.map,
 .intro,
 li {
 	-webkit-print-color-adjust: exact;
 	print-color-adjust: exact;
 }
 /* The drawings stand in one picture, three across and five down; without it the words stay where they are. */
-.map::after,
 li::before {
 	content: '';
 	flex: none;
 	aspect-ratio: 1;
 	background: url('./icons.avif') var(--art) / 300% 500%;
 }
-.map::after {
-	--art: 100% 50%;
-	order: -1;
-	width: 1.9em;
-}
 .hero {
 	position: relative;
-	margin: 0 var(--edge) 0 calc(var(--edge) + 5cqw);
+	margin: clamp(0.75rem, 2cqw, 1.5rem) var(--edge) 0 calc(var(--edge) + 5cqw);
 }
 /* Until the illustration arrives, or without it, the dates stand on its sky and its description stays unseen. */
 .hero img {
@@ -192,6 +228,7 @@ li::before {
 .intro {
 	--title: min((100cqw - 2 * var(--edge)) * 0.103, 5rem);
 	position: relative;
+	isolation: isolate;
 	margin: clamp(1.375rem, 3cqw, 2.25rem) var(--edge) clamp(1.625rem, 3cqw, 2.25rem);
 	padding-bottom: 0.26em;
 	border-bottom: 1.5px solid var(--ink);
@@ -215,7 +252,8 @@ li::before {
 }
 /* The visitor's own colours can turn the page dark, and put a plate behind the words wide enough to hide his head. */
 @media (forced-colors: active) {
-	.intro::after {
+	.intro::after,
+	.menu-foot::after {
 		z-index: auto;
 		background-color: var(--paper);
 		forced-color-adjust: none;
@@ -238,8 +276,9 @@ li::before {
 }
 .programme,
 .menu,
-.story {
-	padding: 0 var(--edge) clamp(1.75rem, 4.4cqw, 3.5rem);
+.story,
+.photos {
+	padding: clamp(1rem, 2.5cqw, 2rem) var(--edge) clamp(1.75rem, 4.4cqw, 3.5rem);
 }
 ul {
 	padding: 0;
@@ -251,16 +290,11 @@ h3 {
 }
 h2 {
 	font-size: min(clamp(1.5rem, 1.2rem + 1.4cqw, 2.25rem), 18cqw);
-	scroll-margin-top: 1.5rem;
-}
-/* The page can end before a link's section reaches the top: its heading says which one was meant. */
-h2:target {
-	color: var(--red);
 }
 h3 {
 	margin-top: clamp(1rem, 2cqw, 1.5rem);
 	padding-bottom: 0.25em;
-	border-bottom: 1px solid #de775c;
+	border-bottom: 1px solid var(--coral);
 	color: var(--red);
 	font-size: clamp(1.1875rem, 1rem + 0.6cqw, 1.4375rem);
 }
@@ -273,12 +307,29 @@ li {
 	padding-block: 0.625rem;
 }
 li + li {
-	border-top: 1px solid #dfd6c8;
+	border-top: 1px solid var(--rule);
 }
 /* Enlarged text keeps most of a narrow page for the words. */
 li::before {
 	grid-row: span 2;
 	width: min(clamp(3.125rem, 2.6rem + 2cqw, 4.25rem), 18cqw);
+}
+.menu li {
+	grid-template-columns: min(clamp(4.75rem, 4rem + 2.5cqw, 6.25rem), 28cqw) minmax(0, 1fr);
+}
+.menu li::before {
+	justify-self: center;
+}
+.dish::before {
+	content: none;
+}
+.dish img {
+	grid-row: span 2;
+	width: 100%;
+	aspect-ratio: 1;
+	border-radius: 2px;
+	background: #e6dfd1;
+	object-fit: cover;
 }
 h4,
 li p {
@@ -296,7 +347,7 @@ h4:last-child {
 	align-self: center;
 }
 li p {
-	color: #49433c;
+	color: var(--muted);
 	font-size: clamp(0.9375rem, 0.9rem + 0.2cqw, 1.0625rem);
 	line-height: 1.26;
 }
@@ -316,10 +367,10 @@ section section {
 }
 .when {
 	display: block;
+	margin-bottom: 0.15em;
 	color: var(--red);
 	font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
 	font-style: italic;
-	margin-bottom: 0.15em;
 	font-size: clamp(1.75rem, 1.5rem + 0.9cqw, 2.25rem);
 	line-height: 1.15;
 	letter-spacing: -0.04em;
@@ -327,12 +378,12 @@ section section {
 .story section {
 	margin-top: clamp(1rem, 2cqw, 1.5rem);
 	padding-top: 0.625rem;
-	border-top: 1px solid #de775c;
+	border-top: 1px solid var(--coral);
 }
 .story section p {
 	max-width: 34rem;
 	margin-top: 0.25rem;
-	color: #49433c;
+	color: var(--muted);
 	line-height: 1.45;
 }
 .source {
@@ -340,6 +391,44 @@ section section {
 	margin-top: 1.25rem;
 	color: #6a6259;
 	font-size: 0.8125rem;
+}
+/* Tight, edge-to-edge wall of mixed sizes; wide screens pack two bands side by side instead of enlarging frames. */
+.wall {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	grid-auto-rows: clamp(3.25rem, 15.5cqw, 4.5rem);
+	grid-auto-flow: dense;
+	gap: 0.2rem;
+	margin: clamp(0.75rem, 2cqw, 1.25rem) calc(var(--edge) * -1) 0;
+}
+.frame {
+	overflow: hidden;
+	background: #e6dfd1;
+}
+.frame.lead {
+	grid-column: span 6;
+	grid-row: span 4;
+}
+.frame.wide {
+	grid-column: span 6;
+	grid-row: span 3;
+}
+.frame.feature {
+	grid-column: span 4;
+	grid-row: span 3;
+}
+.frame.half {
+	grid-column: span 3;
+	grid-row: span 4;
+}
+.frame.narrow {
+	grid-column: span 2;
+	grid-row: span 3;
+}
+.frame img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
 }
 footer {
 	display: flex;
@@ -363,13 +452,6 @@ footer p a {
 	padding-block: 0.8rem;
 }
 @container (max-width: 470px) {
-	.bar {
-		column-gap: 0.75rem;
-	}
-	nav {
-		gap: 1.5rem 0.75rem;
-		font-size: 0.875rem;
-	}
 	.hero img {
 		aspect-ratio: 1.48;
 		object-position: 69% center;
@@ -382,18 +464,13 @@ footer p a {
 		font-size: 0.8125rem;
 	}
 }
-/* The links no longer fit beside the lettering: they take a whole row under it. */
-@container (max-width: 374px) {
-	nav {
-		flex-basis: 100%;
-	}
-}
 /* Too narrow for enlarged words beside a drawing. */
 @container (max-width: 9rem) {
 	li {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	li::before,
+	.dish img,
 	h4:last-child {
 		grid-row: auto;
 	}
@@ -401,8 +478,8 @@ footer p a {
 /* An open phone has room for two of a closed phone's columns, side by side. */
 @container (min-width: 40rem) {
 	.programme,
-	.menu ul,
-	.story {
+	.story,
+	.menu ul {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		column-gap: var(--gap);
@@ -422,8 +499,26 @@ footer p a {
 		grid-row: span 3;
 		grid-template-rows: subgrid;
 	}
-	.menu li + li {
+	.menu li:nth-child(-n + 2) {
 		border-top: 0;
+	}
+	/* Wide screens fit more frames across the full viewport width, not bigger ones. */
+	.wall {
+		width: 100vw;
+		margin-inline: calc(50% - 50vw);
+		grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
+		grid-auto-rows: 6.25rem;
+	}
+	.frame.lead,
+	.frame.wide,
+	.frame.feature {
+		grid-column: span 3;
+		grid-row: span 2;
+	}
+	.frame.half,
+	.frame.narrow {
+		grid-column: span 2;
+		grid-row: span 2;
 	}
 }
 /* The story reads as one line of years. */
@@ -433,13 +528,241 @@ footer p a {
 		column-gap: 2rem;
 	}
 }
+@media screen {
+	/* Exactly one section shows on screen: Festa by default, or whichever section is targeted. */
+	.page:not(:has(#programma:target, #nav-programma:target)) .programme,
+	.page:not(:has(#menu:target, #nav-menu:target)) .menu,
+	.page:not(:has(#storia:target, #nav-storia:target)) .story,
+	.page:not(:has(#foto:target, #nav-foto:target)) .photos,
+	.page:has(
+			#programma:target,
+			#nav-programma:target,
+			#menu:target,
+			#nav-menu:target,
+			#storia:target,
+			#nav-storia:target,
+			#foto:target,
+			#nav-foto:target
+		)
+		.festa {
+		display: none;
+	}
+	.page:not(
+			:has(
+				#programma:target,
+				#nav-programma:target,
+				#menu:target,
+				#nav-menu:target,
+				#storia:target,
+				#nav-storia:target,
+				#foto:target,
+				#nav-foto:target
+			)
+		)
+		.nav-festa,
+	.page:has(#programma:target, #nav-programma:target) .nav-programma,
+	.page:has(#menu:target, #nav-menu:target) .nav-menu,
+	.page:has(#storia:target, #nav-storia:target) .nav-storia,
+	.page:has(#foto:target, #nav-foto:target) .nav-foto {
+		color: var(--red);
+	}
+	.page:not(
+			:has(
+				#programma:target,
+				#nav-programma:target,
+				#menu:target,
+				#nav-menu:target,
+				#storia:target,
+				#nav-storia:target,
+				#foto:target,
+				#nav-foto:target
+			)
+		)
+		.nav-festa::after,
+	.page:has(#programma:target, #nav-programma:target) .nav-programma::after,
+	.page:has(#menu:target, #nav-menu:target) .nav-menu::after,
+	.page:has(#storia:target, #nav-storia:target) .nav-storia::after,
+	.page:has(#foto:target, #nav-foto:target) .nav-foto::after {
+		content: '';
+		background: var(--red);
+	}
+	/* Folded phone: menu button in the header opens a full-screen list of the six words. */
+	@container (width < 36rem) {
+		/* Only the toggle matching the current section and menu state stays in the tree. */
+		.page:not(:has(#programma:target, #menu:target, #storia:target, #foto:target, .state:target)) .open-festa,
+		.page:has(#programma:target) .open-programma,
+		.page:has(#menu:target) .open-menu,
+		.page:has(#storia:target) .open-storia,
+		.page:has(#foto:target) .open-foto,
+		.page:has(#nav-festa:target) .close-festa,
+		.page:has(#nav-programma:target) .close-programma,
+		.page:has(#nav-menu:target) .close-menu,
+		.page:has(#nav-storia:target) .close-storia,
+		.page:has(#nav-foto:target) .close-foto {
+			display: flex;
+		}
+		nav {
+			display: none;
+			flex-direction: column;
+			padding: 0.75rem var(--edge) 1.25rem;
+			background: var(--paper);
+		}
+		nav a {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			padding-block: clamp(0.5rem, 1.8dvh, 0.85rem);
+			font-size: clamp(2rem, 10cqw, 2.75rem);
+			line-height: 1.12;
+			letter-spacing: -0.025em;
+		}
+		nav a + a {
+			border-top: 1px solid var(--rule);
+		}
+		nav a::after {
+			flex: none;
+			width: 0.55rem;
+			height: 0.55rem;
+			border-radius: 50%;
+		}
+		.menu-foot {
+			position: relative;
+			isolation: isolate;
+			margin-top: auto;
+			padding: 2rem 0 0.35rem;
+			border-bottom: 1.5px solid var(--ink);
+		}
+		.menu-foot::after {
+			content: '';
+			position: absolute;
+			z-index: -1;
+			right: 0;
+			bottom: 0;
+			width: min(46cqw, 12rem);
+			aspect-ratio: 800 / 517;
+			background-image: url('./mascot.webp');
+			background-size: 100% 100%;
+		}
+		.menu-dates {
+			font-size: clamp(0.9375rem, 4.2cqw, 1.125rem);
+			font-weight: 700;
+			line-height: 1.12;
+			letter-spacing: -0.02em;
+			text-transform: uppercase;
+		}
+		.menu-dates span {
+			display: block;
+		}
+		.menu-year {
+			margin-top: 0.1rem;
+			color: var(--red);
+			font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
+			font-style: italic;
+			font-size: 1.15em;
+			line-height: 1;
+			text-transform: none;
+		}
+		.menu-edition {
+			margin-top: 0.55rem;
+			font-size: clamp(0.75rem, 3.3cqw, 0.9375rem);
+			line-height: 1;
+			letter-spacing: 0.02em;
+			text-transform: uppercase;
+		}
+		.menu-edition b {
+			font-size: 1.55em;
+			letter-spacing: -0.03em;
+		}
+		/* Opening the menu replaces the page under the sticky header so nothing scrolls or focuses behind it. */
+		.page:has(.state:target) .head {
+			position: static;
+			display: flex;
+			flex: 1;
+			flex-direction: column;
+		}
+		.page:has(.state:target) .bar {
+			position: sticky;
+			top: 0;
+			z-index: 2;
+		}
+		.page:has(.state:target) nav {
+			display: flex;
+			flex: 1;
+		}
+		.page:has(.state:target) main,
+		.page:has(.state:target) footer {
+			display: none;
+		}
+	}
+	/* Where the five links fit beside the wordmark, they stay in sight and the phone menu disappears. */
+	@container (width >= 36rem) {
+		.head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 1rem;
+			min-height: var(--bar-h);
+			padding: calc(clamp(0.5rem, 1.2cqw, 1rem) + env(safe-area-inset-top)) var(--edge) clamp(0.5rem, 1.2cqw, 1rem);
+			border-bottom: 1px solid var(--rule);
+		}
+		.bar {
+			min-height: 0;
+			padding: 0;
+			border: 0;
+		}
+		nav {
+			display: flex;
+			align-items: center;
+			gap: clamp(1rem, 2.6cqw, 2rem);
+		}
+		.nav-festa,
+		.menu-foot {
+			display: none;
+		}
+		nav a {
+			padding-block: 0.25rem;
+			font-size: clamp(0.9375rem, 1.5cqw, 1.125rem);
+			line-height: 1.2;
+		}
+		/* A finger gets more room than the lettering takes. */
+		nav a::before {
+			content: '';
+			position: absolute;
+			inset: -0.75rem -0.4rem;
+		}
+		nav a::after {
+			position: absolute;
+			right: 0;
+			bottom: -0.15rem;
+			left: 0;
+			height: 2px;
+		}
+	}
+}
 @media (hover: hover) {
 	a:hover {
 		text-decoration: underline;
 	}
+	.toggle:hover {
+		text-decoration: none;
+	}
 }
-@media (prefers-reduced-motion: no-preference) {
-	html {
-		scroll-behavior: smooth;
+/* Paper prints every section cleanly. */
+@media print {
+	.head,
+	.bar {
+		position: static;
+		border: 0;
+	}
+	h2 {
+		break-after: avoid;
+	}
+	.toggle,
+	nav {
+		display: none;
+	}
+	.wall {
+		width: auto;
+		margin-inline: 0;
 	}
 }
