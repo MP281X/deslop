@@ -1592,12 +1592,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
 		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
 	] as const
-	work.total += core.length + 7
+	work.total += core.length + 5
 	const treeIds: GPUVertexBufferLayout[] = [
 		{arrayStride: 4, attributes: [{format: 'uint32', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
 	]
 	const treePass = {buffers: treeIds, layout: pl(fullLayout, treeLayout)}
-	const treeDepth = {buffers: treeIds, layout: pl(basicLayout, treeLayout), samples: 1}
 	const treePaint = yield* Effect.forkChild(
 		Effect.all(
 			{
@@ -1607,12 +1606,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					frag: 'treeCastPaint',
 					vert: 'treeCast'
 				}),
-				core: compile({...treePass, cull: true, frag: 'treeCorePaint', vert: 'treeCore'}),
 				ink: compile({...treePass, frag: 'treeInkPaint', vert: 'treeInk'}),
-				leafShade: compile({...treeDepth, vert: 'treeLeafShade'}),
 				leaves: compile({...treePass, frag: 'treeLeafPaint', vert: 'treeLeafy'}),
-				twigs: compile({...treePass, cull: true, frag: 'treeTrunkPaint', vert: 'treeTrunk'}),
-				woodShade: compile({...treeDepth, vert: 'treeTrunkShade'})
+				shade: compile({buffers: treeIds, layout: pl(basicLayout, treeLayout), samples: 1, vert: 'treeShade'}),
+				solid: compile({...treePass, cull: true, frag: 'treeSolidPaint', vert: 'treeSolid'})
 			},
 			{concurrency: 'unbounded'}
 		)

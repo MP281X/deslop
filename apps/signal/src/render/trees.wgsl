@@ -45,7 +45,6 @@ fn treeLeaf(id:u32,i:u32,shade:bool)->Leaf{
  return Leaf(clipOf(w,shade),w,treeTurn(t,n0),vec4f(v.xy,by,seed),vec2f(select(treeOpen(t,k,c.xyz,p,seed),1.,fall),select(length(c.xyz)*.6,1.,fall)),ti);
 }
 @vertex fn treeLeafy(@location(0) id:u32,@builtin(vertex_index) i:u32)->Leaf{return treeLeaf(id,i,false);}
-@vertex fn treeLeafShade(@location(0) id:u32,@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return treeLeaf(id,i,true).clip;}
 // Four tones: dark, its own, lit, and a few bright ones. k: how the leaf faces, s: how much sun comes there
 fn treeTone(t:Tree,k:Kind,w:vec3f,face:f32,s:f32,fw:f32,seed:f32)->vec3f{
  var c=mix(k.l0.rgb,k.l1.rgb,smoothstep(-.02-fw,-.02+fw,face));let open=smoothstep(.42,.70,s);
@@ -74,7 +73,7 @@ fn treeCalm(c:vec3f)->vec3f{let k=smoothstep(.1,.5,hour())*(1.-smoothstep(.7,1.,
  return vec4f(air(c,a.w),1.);
 }
 // The painted clumps behind the leaves: near only the dark deep inside, further off a mosaic of leaves in the crown's own tones.
-@vertex fn treeCore(@location(0) id:u32,@builtin(vertex_index) i:u32)->Leaf{
+fn treeCore(id:u32,i:u32)->Leaf{
  let ti=id>>20u;let t=trees[ti];let k=treeKinds[u32(t.more.w)];let at=(id&524287u)*2u;let c=treeClumps[at];let R=treeClumps[at+1u];
  let g=1.618034;var d:vec3f;
  if((id&524288u)!=0u){let j=array<u32,24>(0u,4u,2u,0u,2u,5u,0u,5u,3u,0u,3u,4u,1u,2u,4u,1u,5u,2u,1u,3u,5u,1u,4u,3u)[min(i,23u)];d=array<vec3f,6>(vec3f(0,1,0),vec3f(0,-1,0),vec3f(1,0,.3),vec3f(-1,0,-.3),vec3f(.3,0,-1),vec3f(-.3,0,1))[j]*1.16;if(i>=24u){d=vec3f(0.);}}
@@ -84,8 +83,8 @@ fn treeCalm(c:vec3f)->vec3f{let k=smoothstep(.1,.5,hour())*(1.-smoothstep(.7,1.,
  let p=c.xyz+d*R.xyz*k.tip.w*mix(.74,.94,smoothstep(.1,.6,t.more.x))*(.90+.20*own);let w=treeWorld(t,p);
  return Leaf(frame.viewProj*vec4f(w,1.),w,treeTurn(t,normalize(d+vec3f(0.,1e-4,0.))),vec4f(p,d.y),vec2f(treeOpen(t,k,d*1.1,p,.5),1.),ti);
 }
-@fragment fn treeCorePaint(a:Leaf)->@location(0) vec4f{
- takeSide(a.w);let t=trees[a.tree];let kd=treeKinds[u32(t.more.w)];let n=normalize(a.n);let p=a.p.xyz;
+fn corePaint(a:Leaf)->vec4f{
+ let t=trees[a.tree];let kd=treeKinds[u32(t.more.w)];let n=normalize(a.n);let p=a.p.xyz;
  // leaves as a mosaic: slanting lozenges, each with its own tone, as large as the drawn ones
  let q=turned(vec2f(p.x+.7*p.z,p.y-.35*p.z),.55+.5*sin(p.x*1.3+p.z))/(.15*(1.+1.3*t.more.x));
  let g=vec2f(q.x*.55+q.y,q.x*.55-q.y);let own=dice2(floor(g)+vec2f(37.*t.more.y,11.));
@@ -98,10 +97,19 @@ fn treeCalm(c:vec3f)->vec3f{let k=smoothstep(.1,.5,hour())*(1.-smoothstep(.7,1.,
 }
 struct Bark{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) p:vec4f,@location(3) @interpolate(flat) tree:u32}
 fn treeBark(id:u32,i:u32)->Bark{let ti=id>>20u;let t=trees[ti];let at=((id&1048575u)*3u+i)*3u;let p=treeWood[at];let w=treeWorld(t,p.xyz);return Bark(frame.viewProj*vec4f(w,1.),w,treeTurn(t,treeWood[at+1u].xyz),p,ti);}
-@vertex fn treeTrunk(@location(0) id:u32,@builtin(vertex_index) i:u32)->Bark{return treeBark(id,i);}
-@vertex fn treeTrunkShade(@location(0) id:u32,@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return frame.lightVP*vec4f(treeBark(id,i).w,1.);}
-@fragment fn treeTrunkPaint(a:Bark)->@location(0) vec4f{
- takeSide(a.w);let t=trees[a.tree];let kd=treeKinds[u32(t.more.w)];let n=normalize(a.n);let q=vec2f(a.p.x*1.2+a.p.z,a.p.y);
+// One program each for what the sun's map and the picture hold of leaves or clumps and of wood: corners from WOOD on are the wood's.
+const WOOD=100u;const WOODEN=0x80000000u;
+@vertex fn treeShade(@location(0) id:u32,@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
+ if(i>=WOOD){return frame.lightVP*vec4f(treeBark(id,i-WOOD).w,1.);}return treeLeaf(id,i,true).clip;
+}
+@vertex fn treeSolid(@location(0) id:u32,@builtin(vertex_index) i:u32)->Leaf{
+ if(i>=WOOD){let b=treeBark(id,i-WOOD);return Leaf(b.clip,b.w,b.n,b.p,vec2f(0.),b.tree|WOODEN);}return treeCore(id,i);
+}
+@fragment fn treeSolidPaint(a:Leaf)->@location(0) vec4f{
+ takeSide(a.w);if((a.tree&WOODEN)!=0u){return trunkPaint(Bark(a.clip,a.w,a.n,a.p,a.tree&~WOODEN));}return corePaint(a);
+}
+fn trunkPaint(a:Bark)->vec4f{
+ let t=trees[a.tree];let kd=treeKinds[u32(t.more.w)];let n=normalize(a.n);let q=vec2f(a.p.x*1.2+a.p.z,a.p.y);
  let g=noise4(q*vec2f(9.,1.6)).rg-.5;let cut=noise4(q*vec2f(24.,2.7)+7.).b;
  var s=smoothstep(.10,.18,dot(n,frame.sun.xyz)+g.r*.3)*(1.-.85*smoothstep(kd.leaf.w*.9,kd.mid.y,a.p.y));
  if(t.more.z>0.){s*=mix(1.,sunlight(a.w,n),t.more.z);}s*=1.-.8*select(frame.mode.y,0.,clearSky);
