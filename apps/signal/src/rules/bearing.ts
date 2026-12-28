@@ -342,6 +342,14 @@ export class Bearing {
 	private source(dt: number) {
 		if (this.body.act.on) this.ask(this.body.act)
 		else this.rest()
+		if (this.body.low > 0.001) {
+			const q = ease(this.body.low) * (this.body.act.on ? 0.4 : 1)
+			this.wish.place.y -= 0.09 * q
+			this.wish.hips.y += 7 * RAD * q
+			this.wish.chest.y += 9 * RAD * q
+			this.wish.grip.y -= 0.06 * q
+			this.wish.blade.y -= 34 * RAD * q
+		}
 		this.coilUp(dt)
 		if (this.body.act.hit.power !== 0) this.bear(this.body.act)
 		const breath = exactSin(this.body.breath)
@@ -590,7 +598,7 @@ export class Bearing {
 				)
 			: 0
 		const aside = wrap(middle + clamp(wrap(yaw - middle), -1.1, 1.1) + this.now.look.x - this.look.x)
-		const down = clamp(pitch, -0.4, 0.5) + this.now.look.y + 0.06 - this.look.y
+		const down = clamp(pitch, -0.4 - 0.35 * this.body.low, 0.5) + this.now.look.y + 0.06 - this.look.y
 		this.lookSpeed.x += (aside * 190 - this.lookSpeed.x * 25) * dt
 		this.lookSpeed.y += (down * 190 - this.lookSpeed.y * 25) * dt
 		this.look.add(this.lookSpeed, dt)

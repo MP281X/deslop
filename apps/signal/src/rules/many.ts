@@ -3,7 +3,8 @@ import {Array, Filter, Function, Number, Option, Record, Struct, pipe} from 'eff
 
 import type {ActorView} from './actor.ts'
 import {Blow} from './blow.ts'
-import {FOE_KIND, HERO_KIND} from './body.ts'
+import {ENEMY_KINDS, HERO_KIND} from './body.ts'
+import {Crescent} from './crescent.ts'
 import {Chronicle} from './events.ts'
 import {Fighter} from './fighter.ts'
 import {Dice, FoeMind} from './foe-mind.ts'
@@ -23,7 +24,13 @@ const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
-const NAMES = Array.dedupe(['', ...Record.keys(HERO_KIND.motions), ...Record.keys(FOE_KIND.motions), 'stagger'])
+const NAMES = Array.dedupe([
+	'',
+	...Record.keys(HERO_KIND.motions),
+	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions)),
+	'stagger',
+	'wave'
+])
 
 // Moves go by their number between server and phone.
 export function moveOf(name: string) {
@@ -36,6 +43,7 @@ export function moveOf(name: string) {
 
 // One place in the lobby and whoever stands there.
 class Seat {
+	readonly wave = new Crescent()
 	readonly fighter: Fighter
 	readonly mind: Option.Option<FoeMind>
 	readonly pilot: Option.Option<Pilot>
@@ -55,6 +63,7 @@ class Seat {
 
 	keep(tape: Tape) {
 		this.fighter.keep(tape)
+		if (!this.fighter.kind.foe) this.wave.keep(tape)
 		Option.map(this.mind, mind => {
 			mind.keep(tape)
 		})
@@ -306,6 +315,9 @@ export class Many {
 		for (const pair of near) pair.give()
 		for (const nth of ROUNDS) if (!this.solve(near, nth)) break
 		for (const seat of this.present) seat.swing.step(seat.fighter.kind.foe ? this.friends : this.foes)
+		for (const seat of this.present) {
+			if (!seat.fighter.kind.foe) seat.wave.step(seat.fighter, this.foes, this.land, this.chronicle, this.blow)
+		}
 		this.end()
 	}
 

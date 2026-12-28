@@ -1,11 +1,12 @@
 // The mind of an enemy. It sees late, guesses, and remembers what the other likes to do.
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Number, Option, String, pipe} from 'effect'
 
+import {Approach} from './approach.ts'
 import {wordOf} from './body.ts'
 import type {Chronicle} from './events.ts'
-import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
+import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {clamp, isFiniteNumber, larger, smaller} from './math.ts'
+import {clamp, isFiniteNumber, larger, smaller, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {HZ} from './wire.ts'
 
@@ -139,6 +140,12 @@ export class FoeMind {
 	private readonly dice: Dice
 	private readonly me: Fighter
 	private readonly table: Table
+	private readonly approach: Approach
+	private heard = 0
+	private shunned = false
+	private openingIn = 0
+	private hops = 0
+	private hopped = -9
 	private readonly detour = new Detour()
 	private readonly order = new Order()
 
@@ -166,6 +173,7 @@ export class FoeMind {
 		this.me = me
 		this.table = table
 		this.dice = dice
+		this.approach = new Approach(me, dice, table.chronicle)
 	}
 
 	get target() {
@@ -200,7 +208,112 @@ export class FoeMind {
 	}
 
 	private hop(dir: number) {
-		this.me.start('hop', {dir})
+		this.hops = this.me.time - this.hopped < 2.5 ? Number.increment(this.hops) : 1
+		if (this.hops > 2) {
+			this.hops = 0
+			return
+		}
+		this.hopped = this.me.time
+		const far = this.me.kind.motions['hop']?.lunge.far ?? 0
+		for (const offset of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.2]) {
+			const angle = this.me.yaw + (dir + offset)
+			if (this.me.contact.room(this.me.place, exactSin(angle), exactCos(angle), far) > far - 0.3) {
+				this.me.start('hop', {dir: dir + offset})
+				return
+			}
+		}
+	}
+
+	// He hears a falling blow or a body flying in on a rope before he can see it.
+	private under() {
+		const hero: Fighter = this.me.foe
+		const d = this.me.range
+		const y = hero.place.y + hero.alt - this.me.place.y
+		const near = hero.velocity.x * (this.me.place.x - hero.place.x) + hero.velocity.z * (this.me.place.z - hero.place.z)
+		const flies = hero.alt > 0.1 && d > 1 && near > 7.5 * d && Math.abs(y) < 3
+		if (hero.dead || hero.alt <= 0 || (!flies && (y < 1.7 || hero.vy > 0))) {
+			this.heard = 0
+			return false
+		}
+		if (this.heard < 0) return false
+		const t = flies ? (d * d) / near : (hero.vy + Math.sqrt(hero.vy * hero.vy + 40 * larger(0, y))) / 20
+		const x = hero.place.x + hero.velocity.x * t - this.me.place.x
+		const z = hero.place.z + hero.velocity.z * t - this.me.place.z
+		if (
+			t > 0.8 ||
+			exactHypot(x, z) > 2.4 ||
+			this.me.alt > 0 ||
+			this.me.act.def.lying ||
+			this.me.act.kneels ||
+			this.me.act.name === 'hurt'
+		) {
+			return false
+		}
+		return this.answerFall(x, z, {flies})
+	}
+	private answerFall(x: number, z: number, flight: {readonly flies: boolean}) {
+		if (this.heard === 0) this.heard = (0.2 + this.dice.roll() * 0.2) * (flight.flies ? 0.6 : 1)
+		this.heard -= DT
+		if (this.heard > 0) return false
+		this.heard = -1
+		const chance = this.dice.roll() + (flight.flies ? 0.3 : 0)
+		if (chance < 0.62) {
+			this.hop(wrap(exactAtan2(-x, -z) - this.me.yaw) + (this.dice.roll() - 0.5) * 1.2)
+			return true
+		}
+		if (chance < 0.85) {
+			this.me.steel = larger(this.me.steel, 0.7)
+			this.me.faceTo(exactAtan2(x, z))
+		}
+		return false
+	}
+
+	private shuns(range: number) {
+		const hero: Fighter = this.me.foe
+		if (hero.act.name !== 'heavy' || !hero.act.let || hero.act.level <= 0.97) {
+			this.shunned = false
+			return false
+		}
+		if (this.shunned || range < 3.1 || range > 10.5 || hero.act.t > 0.4) return false
+		this.shunned = true
+		const to = hero.wayTo(this.me)
+		if (
+			this.me.act.on ||
+			this.me.alt > 0 ||
+			Math.abs(wrap(to - hero.yaw)) > 0.5 ||
+			this.dice.roll() > (this.load > 9 ? 0.9 : 0.7)
+		) {
+			return false
+		}
+		this.hop(wrap(to + (wrap(to - hero.yaw) > 0 ? 1.57 : -1.57) - this.me.yaw))
+		this.me.faceTo(to + Math.PI)
+		return true
+	}
+
+	private seizes(range: number) {
+		const act: Fighter['act'] = this.me.foe.act
+		const loads = act.name === 'heavy' && !act.let && act.held > 0.15
+		const recovers =
+			(act.name === 'heavy' || act.name === 'cut2' || act.name === 'cut3') &&
+			act.t > act.def.bite[1] &&
+			act.t < act.def.free
+		if (this.crowd === 0 || this.me.foe.dead || !(loads || recovers)) {
+			this.openingIn = 0
+			return false
+		}
+		if (this.openingIn === 0) this.openingIn = this.dice.roll() < 0.5 ? 0.08 + this.dice.roll() * 0.2 : -1
+		if (this.openingIn > 0) this.openingIn = larger(1e-6, this.openingIn - DT)
+		if (
+			!Number.between(this.openingIn, {maximum: 1e-5, minimum: 0}) ||
+			this.me.alt > 0 ||
+			range > 5.5 ||
+			!this.turn() ||
+			!this.me.clear()
+		) {
+			return false
+		}
+		this.openingIn = -1
+		return true
 	}
 
 	private begin(name: string, rate: number) {
@@ -305,6 +418,19 @@ export class FoeMind {
 		this.me.want.put(0, 0, 0)
 		const to = this.me.toward
 		const range = this.me.range
+		if (
+			this.approach.watch(
+				() => Array.map(this.allies, mind => mind.approach),
+				() => this.under()
+			)
+		) {
+			if (this.approach.can && this.approach.following) this.heat = smaller(this.heat, 0.5)
+			return
+		}
+		if (this.shuns(range)) return
+		this.engage(range, to)
+	}
+	private engage(range: number, to: number) {
 		// Who comes down has to find his feet first.
 		if (this.me.alt > 0.05) {
 			this.wary = true
@@ -326,12 +452,17 @@ export class FoeMind {
 			this.me.faceTo(to)
 			return
 		}
+		if (this.seizes(range)) {
+			this.chase(range)
+			this.me.faceTo(to)
+			return
+		}
 		this.fight(range, to)
 	}
 
 	// What the other just began is noticed a little later, never at once.
 	private notice() {
-		const act = this.me.foe.act
+		const act: Fighter['act'] = this.me.foe.act
 		if (this.me.foe.mark !== this.seen) {
 			this.seen = this.me.foe.mark
 			if (act.on) {
@@ -578,6 +709,12 @@ export class FoeMind {
 	keep(tape: Tape) {
 		this.dice.keep(tape)
 		this.detour.keep(tape)
+		this.approach.keep(tape)
+		this.heard = tape.num(this.heard)
+		this.shunned = tape.flag({on: this.shunned})
+		this.openingIn = tape.num(this.openingIn)
+		this.hops = tape.num(this.hops)
+		this.hopped = tape.num(this.hopped)
 		this.order.keep(tape)
 		this.mood = tape.num(this.mood)
 		this.was = wordOf(tape, this.was)

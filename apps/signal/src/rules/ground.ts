@@ -118,6 +118,7 @@ export class Ground {
 	private mean = 0
 	private reached = 0
 	private readonly rides: Ride = {dx: 0, dy: 0, dz: 0, id: 0, turn: 0, vx: 0, vy: 0, vz: 0}
+	private fell = -1e9
 	private readonly safe = new Vec()
 	private readonly spot = new Vec(1e9, 0, 0)
 	private readonly tilt = new Quat()
@@ -454,7 +455,7 @@ export class Ground {
 		const speed = exactHypot(this.body.want.x, this.body.want.z)
 		const x = this.body.want.x / speed
 		const z = this.body.want.z / speed
-		const up = this.body.act.on || this.body.alt > 0 || speed < 2.5 ? 0 : this.ledge(x, z)
+		const up = this.body.kind.foe || this.body.act.on || this.body.alt > 0 || speed < 2.5 ? 0 : this.ledge(x, z)
 		if (up === 0) {
 			this.reached = 0
 			return
@@ -518,9 +519,39 @@ export class Ground {
 	}
 
 	// Fallen out of the world: back to where he last stood firmly.
+	private surer() {
+		for (const n of Array.range(1, 17)) {
+			for (const i of Array.range(0, 15)) {
+				const x = this.safe.x + exactSin((i * Math.PI) / 8) * n * 0.5
+				const z = this.safe.z + exactCos((i * Math.PI) / 8) * n * 0.5
+				if (
+					Array.every(
+						Array.range(0, 7),
+						k =>
+							Math.abs(
+								this.land.floor(
+									x + exactSin((k * Math.PI) / 4) * 0.6,
+									z + exactCos((k * Math.PI) / 4) * 0.6,
+									this.safe.y + 0.8
+								) - this.safe.y
+							) < 1
+					) &&
+					!this.land.slick(x, z, this.safe.y)
+				) {
+					this.safe.x = x
+					this.safe.z = z
+					return
+				}
+			}
+		}
+	}
+
 	private back() {
 		if (this.lands) return
 		this.body.hook.rest(1)
+		if (this.body.time - this.fell < 6) this.surer()
+		this.fell = this.body.time
+		this.body.lost = 2
 		this.body.place.set(this.safe)
 		this.body.alt = 0
 		this.body.vy = 0
@@ -659,6 +690,7 @@ export class Ground {
 		this.reached = tape.num(this.reached)
 		this.ride = tape.num(this.ride)
 		this.rise = tape.num(this.rise)
+		this.fell = tape.num(this.fell)
 		tape.vec(this.safe)
 		this.slipX = tape.num(this.slipX)
 		this.slipZ = tape.num(this.slipZ)

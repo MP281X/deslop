@@ -35,10 +35,16 @@ export type Kind = {
 }
 
 export const HERO_KIND: Kind = {build: HERO, carry: HERO_CARRY, foe: false, motions: HERO_MOTIONS}
-export const FOE_KIND: Kind = {build: FOE, carry: FOE_CARRY, foe: true, motions: FOE_MOTIONS}
+export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [{build: FOE, carry: FOE_CARRY, foe: true, motions: FOE_MOTIONS}]
 
 // The names a move goes by, kept as their place here. Some stand for several moves.
-const WORDS = Array.dedupe(['', 'short', 'stagger', ...Record.keys(HERO_MOTIONS), ...Record.keys(FOE_MOTIONS)])
+const WORDS = Array.dedupe([
+	'',
+	'short',
+	'stagger',
+	...Record.keys(HERO_MOTIONS),
+	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions))
+])
 
 export function wordOf(tape: Tape, word: string) {
 	return WORDS[tape.num(Array.takeWhile(WORDS, known => known !== word).length)] ?? ''
@@ -121,6 +127,11 @@ export abstract class Body {
 	hipYaw: number
 	readonly idle = NOTHING
 	readonly k: number
+	readonly land: Land
+	leaps = 0
+	ledge = 0
+	lost = 0
+	low = 0
 	readonly kind: Kind
 	// The foot that stands ahead, 1 for the right one, and how far the body has come round to that.
 	lead = 0
@@ -168,6 +179,7 @@ export abstract class Body {
 	private readonly moves: readonly Motion[]
 
 	constructor(kind: Kind, land: Land, start: Start) {
+		this.land = land
 		this.kind = kind
 		this.moves = Record.values(kind.motions)
 		this.k = kind.build.k
@@ -582,9 +594,28 @@ export abstract class Body {
 		if (this.alt < 0.62) this.act.let = true
 	}
 
+	private climbSpeed() {
+		const t: number = this.act.t
+		const middle = t < 0.58 ? ([0.4, 0.58, 0.58 - 0.5] as const) : ([0.58, 0.98, 1 - 0.58] as const)
+		const [start, end, rise] = t < 0.4 ? ([0.17, 0.4, 0.5] as const) : middle
+		const duration = end - start
+		const u = (t - start) / duration
+		return ((this.act.reach * rise) / duration) * (t < 0.4 ? 1.6 * (1 - u) + 0.2 : 6 * u * (1 - u))
+	}
+
 	private fly(dt: number) {
+		const climbing = this.act.name === 'clamber'
+		if (climbing && this.act.t >= 0.17 && !this.act.halt) {
+			this.act.stand()
+			this.alt = 0.001
+			this.tell('jump', this.place, 1)
+		}
 		if (this.alt <= 0) return
-		if (this.act.def.dash && this.act.t < this.act.def.lunge.to) {
+		if (climbing && this.act.t < 0.98) {
+			this.vy = this.climbSpeed()
+		} else if (climbing && this.act.t < 1.48 && this.alt > 0.5) {
+			this.vy = 0.02
+		} else if (this.act.def.dash && this.act.t < this.act.def.lunge.to) {
 			this.vy = 0
 		} else if (this.act.def.falls > 0) {
 			this.plunge(dt)
@@ -608,12 +639,12 @@ export abstract class Body {
 		this.vy = 0
 		this.bearing.liftSpeed -= smaller(2.4, speed * 0.2)
 		this.feet.land()
-		this.tell('land', this.place, speed / RISE)
-		if (speed > HARD && !this.dead && !act.def.lying) {
+		if (!this.kind.foe || speed > 3) this.tell('land', this.place, speed / RISE)
+		if (speed > HARD && act.def.falls === 0 && !this.dead && !act.def.lying) {
 			this.start('thud')
 			this.velocity.x *= 0.25
 			this.velocity.z *= 0.25
-		} else if (act.name === 'leap') {
+		} else if (act.name === 'leap' || act.name === 'clamber') {
 			this.stop()
 		} else if (act.def.falls > 0) {
 			this.velocity.x *= 0.2
@@ -719,6 +750,10 @@ export abstract class Body {
 		this.swayX = tape.num(this.swayX)
 		this.swayZ = tape.num(this.swayZ)
 		this.time = tape.num(this.time)
+		this.leaps = tape.num(this.leaps)
+		this.ledge = tape.num(this.ledge)
+		this.lost = tape.num(this.lost)
+		this.low = tape.num(this.low)
 		this.turned = tape.num(this.turned)
 		this.twist = tape.num(this.twist)
 		this.twistSpeed = tape.num(this.twistSpeed)

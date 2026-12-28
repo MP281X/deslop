@@ -1,5 +1,5 @@
 // What stands round a body: where it may go, what it leans on, and how it comes out of what it touches.
-import {Array, Option, Struct, pipe} from 'effect'
+import {Array, Number, Option, Struct, pipe} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
@@ -164,6 +164,7 @@ export class Contact {
 	private beside: readonly Solid[] = []
 	private dt = 0.008
 	private gave = 0
+	private pent = 0
 	private good = false
 	private readonly goodAt = new Vec()
 	private into = 0
@@ -339,7 +340,7 @@ export class Contact {
 
 	// How far he could walk from a place in a direction, up to so far. Where it is tighter than he is wide he gets out of
 	// it first.
-	private room(from: Vec, x: number, z: number, far: number) {
+	room(from: Vec, x: number, z: number, far: number) {
 		const tight = Array.reduce(this.beside, 0, (most, solid) =>
 			this.over(solid, 0) || this.apartFrom(solid, 0.4)
 				? most
@@ -476,7 +477,21 @@ export class Contact {
 	}
 
 	// Where it may go: what a wall takes away is not run against.
+	private avoidEdge() {
+		if (this.body.kind.foe && !this.body.act.on && this.body.alt <= 0 && this.body.leaps === 0) {
+			const l = exactHypot(this.body.want.x, this.body.want.z)
+			const at: Vec = this.body.place
+			if (
+				l > 0.3 &&
+				this.body.ground.height(at.x + (this.body.want.x / l) * 0.6, at.z + (this.body.want.z / l) * 0.6, at.y) <
+					Number.decrement(at.y)
+			) {
+				this.body.want.put(0, 0, 0)
+			}
+		}
+	}
 	steer(dt: number) {
+		this.avoidEdge()
 		const want = this.aside(dt)
 		const speed = exactHypot(want.x, want.z)
 		this.way.set(want)
@@ -545,6 +560,7 @@ export class Contact {
 	// Where trunk or head touched something, the body keeps that much further away for a while: it leans on it and stands
 	// still.
 	private leanOn(dt: number) {
+		if (this.body.leaps === 1 && this.body.alt > 0) this.leans = []
 		this.gave = 0
 		this.moved.put(0, 0, 0)
 		if (Array.isReadonlyArrayEmpty(this.leans)) return
@@ -585,14 +601,19 @@ export class Contact {
 		if (this.roomy(this.body.place.x, this.body.place.z, this.body.alt)) {
 			if (this.body.alt <= 0 || this.roomy(this.body.place.x, this.body.place.z, 0)) {
 				this.goodAt.set(this.body.place)
+				this.pent = 0
 				return
 			}
 			if (this.body.vy > 0) return
 		}
-		if (!this.roomy(this.goodAt.x, this.goodAt.z, 0)) this.seek()
+		if (!this.roomy(this.goodAt.x, this.goodAt.z, larger(0, this.goodAt.y - this.body.place.y))) {
+			this.goodAt.y = this.body.place.y
+			this.seek()
+		}
 		const x = this.body.place.x - this.goodAt.x
 		const z = this.body.place.z - this.goodAt.z
 		const length = exactHypot(x, z)
+		if (this.escape(length, dt)) return
 		if (length < 0.001) return
 		const by = this.body.alt > 0 ? 0.07 : GIVE + exactHypot(this.body.velocity.x, this.body.velocity.z) * dt
 		const share = smaller(1, by / length)
@@ -605,6 +626,45 @@ export class Contact {
 		if (this.body.alt <= 0) this.lean(-x / length, -z / length)
 	}
 
+	private escape(length: number, dt: number) {
+		if (!this.body.kind.foe && this.body.alt <= 0 && (length > 0.1 || this.goodAt.y > this.body.place.y + 0.05)) {
+			if (exactHypot(this.body.want.x, this.body.want.z) > 0.5) this.pent += dt
+			if (this.pent > 0.3 && !this.body.act.on && this.above()) return true
+		}
+		return false
+	}
+	private above() {
+		const at: Vec = this.body.place
+		for (const up of [0.9, 0.5]) {
+			for (const d of Array.filter(TENTHS, length => length >= 0.3 && length < 1.6)) {
+				for (const angle of SIXTEENTHS) {
+					const x = at.x + exactSin(angle) * d
+					const z = at.z + exactCos(angle) * d
+					const h = this.body.ground.height(x, z, at.y + up) - at.y
+					const ahead = this.body.ground.height(x + exactSin(angle) * 0.2, z + exactCos(angle) * 0.2, at.y + up)
+					if (
+						h > -0.7 &&
+						h < up - 0.05 &&
+						Math.abs(ahead - at.y - h) < 0.12 &&
+						this.roomy(x, z, h) &&
+						this.roomy(x, z, up) &&
+						this.roomy((x + at.x) / 2, (z + at.z) / 2, up)
+					) {
+						this.goodAt.put(x, at.y + h, z)
+						this.pent = 0
+						this.body.alt = 0.001
+						this.body.vy = Math.sqrt(40 * (up + 0.05))
+						this.body.velocity.put(0, 0, 0)
+						this.body.start('leap')
+						this.body.tell('jump', at, 1)
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+
 	private seek() {
 		for (const d of TENTHS) {
 			if (d >= 1.6) return
@@ -612,7 +672,7 @@ export class Contact {
 				const x = this.body.place.x + exactSin(angle) * d
 				const z = this.body.place.z + exactCos(angle) * d
 				if (this.roomy(x, z, 0)) {
-					this.goodAt.put(x, 0, z)
+					this.goodAt.put(x, this.body.place.y, z)
 					return
 				}
 			}
@@ -772,6 +832,14 @@ export class Contact {
 	}
 
 	private cleanTrunk(solid: Solid, nth: number) {
+		if (
+			this.body.leaps === 1 &&
+			this.body.alt > 0 &&
+			solid.y1 <= this.body.place.y + this.body.alt + 1.3 &&
+			solid.y1 <= this.body.ledge + 0.15
+		) {
+			return false
+		}
 		const middle = nth > 2 ? this.body.rig.core : this.body.rig.upper
 		if (!this.deepest(solid, nth > 10 ? this.body.rig.solids : middle, 4)) {
 			return false
@@ -862,6 +930,7 @@ export class Contact {
 		this.gave = tape.num(this.gave)
 		tape.vec(this.moved)
 		this.good = tape.flag({on: this.good})
+		this.pent = tape.num(this.pent)
 		tape.vec(this.goodAt)
 		this.press = tape.num(this.press)
 		tape.vec(this.pressed)

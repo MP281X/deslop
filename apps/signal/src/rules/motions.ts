@@ -3,6 +3,15 @@
 import {motion, pose} from './motion.ts'
 import type {MotionOptions} from './motion.ts'
 
+const GUARD = {
+	blade: [7, 54, 8],
+	chest: [-26, 14, -2],
+	grip: [-0.07, -0.4, 0.33],
+	hips: [-30, 8, 0],
+	look: [0, 0],
+	place: [0, -0.1, 0.02],
+	t: 0
+} as const
 const CROUCHES = [
 	{
 		blade: [-158, 4, 40],
@@ -1244,6 +1253,159 @@ const BROKEN = motion('broken', {
 	stiff: 0.75
 })
 const FOE_DIEBACK = lieBack(-34)
+const CLAMBER = motion('clamber', {
+	blend: 0.14,
+	dur: 1.9,
+	free: 1.9,
+	keys: [
+		{
+			blade: [-60, 0, 0],
+			chest: [-10, 20, -2],
+			grip: [-0.1, -0.42, 0.3],
+			hips: [0, 12, 0],
+			look: [0, 0],
+			place: [0, -0.16, 0.02],
+			t: 0
+		},
+		{
+			blade: [-70, -4, 0],
+			chest: [-6, 44, -2],
+			grip: [-0.08, -0.5, 0.3],
+			hips: [0, 30, 0],
+			look: [0, 0],
+			place: [0, -0.44, -0.04],
+			t: 0.17
+		},
+		{
+			blade: [-86, 6, 0],
+			chest: [0, -14, -2],
+			grip: [0, 0.3, 0.4],
+			hips: [0, -8, 0],
+			look: [0, -20],
+			place: [0, 0, 0],
+			t: 0.34
+		},
+		{
+			blade: [-90, 0, 0],
+			chest: [0, -4, -2],
+			grip: [0, 0.26, 0.44],
+			hips: [0, 4, 0],
+			look: [0, -20],
+			place: [0, 0, 0],
+			t: 0.56
+		},
+		{
+			blade: [-88, 0, 0],
+			chest: [0, 44, -2],
+			grip: [0, -0.34, 0.42],
+			hips: [0, 26, 0],
+			look: [0, 4],
+			place: [0, 0, 0],
+			t: 0.84
+		},
+		{
+			blade: [-70, 8, 0],
+			chest: [0, 40, -2],
+			grip: [-0.14, -0.42, 0.32],
+			hips: [0, 24, 0],
+			look: [0, 4],
+			place: [0, -0.3, 0],
+			t: 1.06
+		},
+		{
+			blade: [-30, 30, 0],
+			chest: [-20, 16, -2],
+			grip: [-0.14, -0.42, 0.32],
+			hips: [-20, 8, 0],
+			look: [0, 4],
+			place: [0, -0.1, 0],
+			t: 1.4
+		}
+	],
+	lock: [0, 1.9],
+	loose: 9,
+	next: 1.9,
+	out: 0.24,
+	steer: true,
+	stiff: 1.1
+})
+const BECKON = motion('beckon', {
+	blend: 0.3,
+	dur: 1.7,
+	free: 0.3,
+	keys: [
+		GUARD,
+		{
+			blade: [-16, -8, 8],
+			chest: [-8, 20, -2],
+			grip: [-0.2, -0.3, 0.4],
+			hips: [-10, 12, 0],
+			look: [0, -10],
+			place: [0, -0.16, 0.02],
+			t: 0.3
+		},
+		{
+			blade: [-16, -34, 8],
+			chest: [-8, 28, -2],
+			grip: [-0.2, -0.5, 0.4],
+			hips: [-10, 12, 0],
+			look: [0, -10],
+			place: [0, -0.16, 0.02],
+			t: 0.46
+		},
+		{
+			blade: [-16, -14, 8],
+			chest: [-8, 22, -2],
+			grip: [-0.2, -0.36, 0.4],
+			hips: [-10, 12, 0],
+			look: [0, -10],
+			place: [0, -0.16, 0.02],
+			t: 0.62
+		},
+		{
+			blade: [-16, -34, 8],
+			chest: [-8, 30, -2],
+			grip: [-0.2, -0.5, 0.4],
+			hips: [-10, 12, 0],
+			look: [0, -10],
+			place: [0, -0.16, 0.02],
+			t: 0.78
+		},
+		{
+			blade: [-34, -20, 8],
+			chest: [-24, 2, -2],
+			grip: [-0.22, -0.44, 0.3],
+			hips: [-20, 4, 0],
+			look: [0, -26],
+			place: [0, -0.1, 0.02],
+			t: 1.05
+		},
+		{
+			blade: [-34, -20, 8],
+			chest: [-24, 2, -2],
+			grip: [-0.22, -0.44, 0.3],
+			hips: [-20, 4, 0],
+			look: [0, -20],
+			place: [0, -0.1, 0.02],
+			t: 1.4
+		},
+		{
+			blade: [7, 54, 8],
+			chest: [-26, 14, -2],
+			grip: [-0.07, -0.4, 0.33],
+			hips: [-30, 8, 0],
+			look: [0, 0],
+			place: [0, -0.1, 0.02],
+			t: 1.7
+		}
+	],
+	loose: 0.7,
+	next: 0.3,
+	out: 0.4,
+	stiff: 0.9,
+	track: 9,
+	turn: 5
+})
 const HOP = motion('hop', {
 	...DODGING,
 	blend: 0.12,
@@ -1536,15 +1698,7 @@ const SWEEP = motion('sweep', {
 export const HERO_CARRY = motion('', {
 	even: true,
 	keys: [
-		{
-			blade: [7, 54, 8],
-			chest: [-26, 14, -2],
-			grip: [-0.07, -0.4, 0.33],
-			hips: [-30, 8, 0],
-			look: [0, 0],
-			place: [0, -0.1, 0.02],
-			t: 0
-		},
+		GUARD,
 		{blade: [-72, 32, 20], chest: [-26, 7, -2], grip: [-0.25, -0.34, 0.28], hips: [-14, 8, 0], t: 0.4},
 		{
 			blade: [-143, -9, 30],
@@ -1617,7 +1771,9 @@ export const HERO_MOTIONS = {
 	ward: WARD
 }
 export const FOE_MOTIONS = {
+	beckon: BECKON,
 	broken: BROKEN,
+	clamber: CLAMBER,
 	die: DIE,
 	dieback: FOE_DIEBACK,
 	fall: FALL,

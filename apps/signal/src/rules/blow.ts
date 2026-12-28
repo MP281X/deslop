@@ -51,17 +51,18 @@ export class Blow {
 		this.on = nobody
 	}
 
-	land(by: Fighter, on: Fighter, met: Met) {
+	land(by: Fighter, on: Fighter, met: Met, act: Act = by.act) {
 		this.by = by
 		this.on = on
 		const hp: number = on.hp
 		this.chronicle.between(by.slot, on.slot)
 		this.dir.put(on.place.x - by.place.x, 0, on.place.z - by.place.z).unit()
-		const act: Act = by.act
 		act.meets(on.slot)
 		const told = this.wards(act.def) ? this.clash(act.def, met) : this.meet(act, met)
+		if (act.name === 'wave') told.m = 'wave'
 		told.harm = hp - on.hp
 		this.chronicle.between(-1, -1)
+		return told
 	}
 
 	private wards(def: Motion) {
@@ -98,6 +99,11 @@ export class Blow {
 		const hardened = weighed.bears || this.on.steel > 0
 		const broke = this.on.kind.foe && !weighed.kneels && this.on.tire(weighed.loss * (hardened ? BORNE : 1))
 		if (weighed.light && !weighed.open && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
+			if (act.name === 'wave') {
+				this.on.quiet = 0
+				this.on.thrust(this.dir, weighed.power * 0.12, 0, 1)
+				return this.chronicle.say('wavebreak', this.by, {along: met.edge, at: met.where, move: 'wave'})
+			}
 			return this.bounce(act.def, met, weighed.power)
 		}
 		return this.cut(act, met, {
@@ -179,8 +185,9 @@ export class Blow {
 		if ((hurt.full || hurt.crit) && this.on.act.name === 'fall') this.on.act.rate = 0.72
 		this.on.give(met.part, met.where, met.edge, hard ? 0.5 : clamp(hurt.power / 3.2, 0.8, 1.7))
 		const stop = hurt.crit || hurt.kneels ? 0.12 : act.def.stop
-		this.by.slow = stop
 		this.on.slow = stop
+		if (act.name === 'wave') return told
+		this.by.slow = stop
 		// The weight meets something: the blade loses speed and the arms feel it.
 		this.by.blade.spin.scale(0.78)
 		this.by.velocity.scale(0.4)

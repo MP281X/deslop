@@ -1,7 +1,7 @@
 // A body in a fight: whom it fights, what it can take, and what a blow does to it.
 import {Array, Number, Option, String} from 'effect'
 
-import {Body, FOE_KIND, HERO_KIND} from './body.ts'
+import {Body, ENEMY_KINDS, HERO_KIND} from './body.ts'
 import type {Start} from './body.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -145,7 +145,7 @@ export class Fighter extends Body {
 	private readonly spot = new Vec()
 
 	constructor(ring: Ring, start: Start) {
-		super(ring.slot < FRIENDS ? HERO_KIND : FOE_KIND, ring.land, start)
+		super(ring.slot < FRIENDS ? HERO_KIND : ENEMY_KINDS[0], ring.land, start)
 		this.chronicle = ring.chronicle
 		this.slot = ring.slot
 		this.hook = new Hook(this, ring.land, ring.enemy)
