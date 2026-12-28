@@ -51,6 +51,9 @@ import {STROKE_ROW} from './stroke-rows.ts'
 import {Sun} from './sun.ts'
 import {Tape} from './tape.ts'
 import type {Brush} from './tape.ts'
+import {Trees} from './trees.ts'
+import type {Ground} from './trees.ts'
+import treeWgsl from './trees.wgsl?raw'
 
 import {clamp, f32, forRange, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -162,6 +165,7 @@ export type Engine = {
 	readonly models: readonly BlockModel[]
 	readonly next: (key: string, limit: number) => boolean
 	readonly noise: Uint8Array
+	readonly plant: (record: ArrayBuffer, ground: Ground) => void
 	readonly stats: StreamStats
 }
 
@@ -861,11 +865,14 @@ function submitFramePasses(options: {
 		readonly mirror: Tape
 		readonly moving: Tape
 		readonly pens: Tape
+		readonly plants: Tape
 		readonly rims: Tape
+		readonly shadows: Tape
 		readonly stones: Tape
 		readonly wash: Tape
 	}
 	readonly targets: ScreenTargets
+	readonly trees: Option.Option<Trees>
 	readonly view: Float32Array<ArrayBuffer>
 	readonly weatherPipe: GPURenderPipeline
 	readonly wipe: GPURenderPipeline
@@ -876,6 +883,12 @@ function submitFramePasses(options: {
 		options.frame,
 		pass => {
 			options.drawTerrain(pass, 1, Option.none())
+			// All of them at once, into the first of the four parts.
+			if (options.sun.refresh) {
+				Option.map(options.trees, plants => {
+					plants.shade({centre: options.sun.centre, group: options.sun.group, pass})
+				})
+			}
 			options.drawBlocks(pass, 1, Option.none())
 		},
 		contact => options.drawBlocks(contact, 6, Option.none())
@@ -945,7 +958,9 @@ function submitFramePasses(options: {
 	options.cast.draw(mainPass, options.line, covered)
 	options.tapes.stones.play(mainPass)
 	options.tapes.blocks.play(mainPass)
+	options.tapes.plants.play(mainPass)
 	options.tapes.land.play(mainPass)
+	options.tapes.shadows.play(mainPass)
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	mainPass.setPipeline(options.skyPipe)
 	mainPass.draw(3)
@@ -1263,7 +1278,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const depthFormat: GPUTextureFormat = 'depth24plus'
 	context.configure({alphaMode: 'opaque', device, format})
 
-	const module = device.createShaderModule({code: lookWgsl, label: 'Settled city'})
+	const module = device.createShaderModule({code: `${lookWgsl}\n${treeWgsl}`, label: 'Settled city'})
 
 	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
 
@@ -1305,6 +1320,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 	const bakeLayout = device.createBindGroupLayout({
 		entries: [{binding: 1, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
+	})
+	const treeLayout = device.createBindGroupLayout({
+		entries: Array.makeBy(6, i => ({
+			binding: 9 + i,
+			buffer: {type: 'read-only-storage' as const},
+			visibility: i === 0 || i === 1 || i === 4 ? VF : GPUShaderStage.VERTEX
+		}))
 	})
 	const geoLayout = device.createBindGroupLayout({entries: [{binding: 5, buffer: {type: 'uniform'}, visibility: VF}]})
 	const draftLayout = device.createBindGroupLayout({
@@ -1425,7 +1447,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	}) {
 		const isStrip =
 			spec.vert === 'sward' ||
-			(Predicate.isNotUndefined(spec.blend) && !Array.contains(['crest', 'leafCast', 'pebble', 'shell'], spec.vert))
+			(Predicate.isNotUndefined(spec.blend) &&
+				!Array.contains(['crest', 'leafCast', 'pebble', 'shell', 'treeCast'], spec.vert))
+		const cull = spec.cull === true ? 'back' : 'none'
 		const comparison = spec.vert === 'crest' ? 'equal' : 'less-equal'
 		const depth = Option.map(
 			spec.depth ?? Option.some(spec.samples === 1 ? ('depth16unorm' as const) : depthFormat),
@@ -1451,7 +1475,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					layout: spec.layout,
 					multisample: {count: spec.samples ?? 4},
 					primitive: {
-						cullMode: spec.cull === true ? 'back' : 'none',
+						cullMode: spec.vert === 'treeInk' ? 'front' : cull,
 						frontFace: 'ccw',
 						topology: isStrip ? 'triangle-strip' : 'triangle-list'
 					},
@@ -1560,7 +1584,31 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
 		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
 	] as const
-	work.total += core.length
+	work.total += core.length + 7
+	const treeIds: GPUVertexBufferLayout[] = [
+		{arrayStride: 4, attributes: [{format: 'uint32', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
+	]
+	const treePass = {buffers: treeIds, layout: pl(fullLayout, treeLayout)}
+	const treeDepth = {buffers: treeIds, layout: pl(basicLayout, treeLayout), samples: 1}
+	const treePaint = yield* Effect.forkChild(
+		Effect.all(
+			{
+				cast: compile({
+					...treePass,
+					blend: {alpha: {dstFactor: 'one', srcFactor: 'zero'}, color: {dstFactor: 'src', srcFactor: 'zero'}},
+					frag: 'treeCastPaint',
+					vert: 'treeCast'
+				}),
+				core: compile({...treePass, cull: true, frag: 'treeCorePaint', vert: 'treeCore'}),
+				ink: compile({...treePass, frag: 'treeInkPaint', vert: 'treeInk'}),
+				leafShade: compile({...treeDepth, vert: 'treeLeafShade'}),
+				leaves: compile({...treePass, frag: 'treeLeafPaint', vert: 'treeLeafy'}),
+				twigs: compile({...treePass, cull: true, frag: 'treeTrunkPaint', vert: 'treeTrunk'}),
+				woodShade: compile({...treeDepth, vert: 'treeTrunkShade'})
+			},
+			{concurrency: 'unbounded'}
+		)
+	)
 	// Issue all three finishes together. A first blow can tear the painted street immediately.
 	const finishes = yield* Effect.forkChild(
 		Effect.all(
@@ -1776,6 +1824,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 
 	const finishesReady = yield* Fiber.join(finishes)
+	const programs = yield* Fiber.join(treePaint)
+	const trees = MutableRef.make(Option.none<Trees>())
 	timed('blockPrograms', compiled)
 	const figures = performance.now()
 	const cast = yield* createCast({
@@ -1868,7 +1918,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		mirror: new Tape(),
 		moving: new Tape(),
 		pens: new Tape(),
+		plants: new Tape(),
 		rims: new Tape(),
+		shadows: new Tape(),
 		stones: new Tape(),
 		wash: new Tape()
 	}
@@ -2316,6 +2368,22 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						painter.upload(device.queue)
 						eyeRanges.upload(device.queue)
 					}
+					Option.map(trees.current, plants => {
+						plants.tend([sx, sy, sz])
+						if (!fresh.strokes && !plants.stale(anchor)) return
+						// From where the strokes were listed, since these hold as long as those.
+						lists.mask.look(lists.strokes.eye, lists.strokes.travel)
+						plants.plan({
+							anchor,
+							areas: stream.areas,
+							eye: lists.strokes.eye,
+							lens: 1 / Math.tan(angle / 2) / 1.46,
+							sees: (a, b, c, r) => lists.strokes.sees(a, b, c, r) && !lists.mask.behind(a, b, c, r)
+						})
+						lists.mask.look(eye, lists.strokes.travel)
+						plants.draw({group: targets.paperGroup, pass: tapes.plants.wind()})
+						plants.shadows({group: targets.paperGroup, pass: tapes.shadows.wind()})
+					})
 				},
 				refresh: sunState.refresh,
 				skyPipe,
@@ -2370,6 +2438,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				sun: sunState,
 				tapes,
 				targets,
+				trees: trees.current,
 				view,
 				weatherPipe,
 				wipe
@@ -2386,6 +2455,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		models,
 		next: stream.next,
 		noise,
+		plant(record, ground) {
+			trees.current = Option.some(new Trees({device, ground, layout: treeLayout, make: makeBuffer, programs, record}))
+		},
 		stats
 	} satisfies Engine
 })

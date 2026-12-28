@@ -63,6 +63,7 @@ import {animate} from '#stretch/motion.ts'
 import sightUrl from '#stretch/sight.bin?url'
 import type {StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
+import treesUrl from '#stretch/trees.bin?url'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
 const SEATS = 4000
@@ -187,6 +188,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		const sight = yield* Effect.forkScoped(loadParcel(sightUrl))
+		const trees = yield* Effect.forkScoped(loadParcel(treesUrl))
 		const foe = yield* Effect.forkScoped(loadFigure(backend, FOE_LOOK))
 		const slim = yield* Effect.forkScoped(Effect.promise(() => import('#figure/slim.ts')))
 		const brushes = yield* Effect.forkScoped(Effect.promise(() => import('#paint/effects.ts')))
@@ -250,6 +252,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		)
 		const arrival = new Arrival({x: spawn[0], y: spawn[1], z: spawn[2]})
 		const setup = yield* Fiber.join(map)
+		engine.plant(yield* Fiber.join(trees), (x, z, y) => setup.located.city.floor(x, z, y))
 		const moving = performance.now()
 		// Prepare every program, including the chalk and weather, before revealing the first picture.
 		const world = yield* setup.motion.running({
