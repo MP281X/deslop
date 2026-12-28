@@ -1,5 +1,5 @@
 // What a blow does to both when the edge has met somebody, and what a ward makes of it.
-import {Option} from 'effect'
+import {Option, String} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Chronicle} from './events.ts'
@@ -63,10 +63,29 @@ export class Blow {
 		this.chronicle.between(by.slot, on.slot)
 		this.dir.put(on.place.x - by.place.x, 0, on.place.z - by.place.z).unit()
 		act.meets(on.slot)
-		const told = this.wards(act.def) ? this.clash(act.def, met) : this.meet(act, met)
+		by.meant(on)
+		const told = this.shut ? this.knock(act, met) : this.answer(act, met)
 		if (act.name === 'wave') told.m = 'wave'
 		told.harm = hp - on.hp
 		this.chronicle.between(-1, -1)
+		return told
+	}
+
+	private answer(act: Act, met: Met) {
+		return this.wards(act.def) ? this.clash(act.def, met) : this.meet(act, met)
+	}
+
+	// Behind his door nothing reaches him until he has swung it past somebody.
+	private get shut() {
+		return this.on.rig.build.weapon.gate && !this.on.open && !this.on.dead
+	}
+
+	private knock(act: Act, met: Met) {
+		const said = {along: this.dir, at: met.where, share: met.share}
+		if (act.name === 'wave') return this.chronicle.say('wavebreak', this.by, {...said, move: 'wave'})
+		const told = this.chronicle.say('block', this.on, said)
+		this.by.blade.halt(1, 'rebound')
+		this.by.slow = 0.045
 		return told
 	}
 
@@ -177,6 +196,7 @@ export class Blow {
 		if (this.on.hp <= 0) return false
 		if (hurt.reels) return true
 		if (hurt.broke || hurt.kneels || hurt.drawn) return false
+		if (this.on.rig.build.weapon.gate) return true
 		// A blow already on its way with all that weight goes on through a fully loaded one.
 		if (hurt.full) return this.on.act.def.iron && this.armoured(hurt.wear)
 		return hurt.bears || (hurt.open && act.name !== 'heavy') || this.on.steel > 0 || this.armoured(hurt.wear)
@@ -241,6 +261,8 @@ export class Blow {
 		this.where.between(this.by.blade.root, this.by.blade.tip, this.near.along)
 		this.other.between(this.on.blade.root, this.on.blade.tip, this.near.other)
 		this.where.between(this.where, this.other, 0.5)
+		// A door is met where it met him.
+		if (String.isNonEmpty(def.gate)) this.where.set(met.where)
 		const said = {along: this.dir, at: this.where, power: def.power / 3.2, share: met.share}
 		const told = this.chronicle.say(fine ? 'parry' : 'block', this.on, said)
 		this.by.slow = fine ? 0.12 : 0.06

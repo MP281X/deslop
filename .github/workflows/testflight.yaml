@@ -20,9 +20,6 @@ defaults:
 
 env:
   APPLE_TEAM_ID: 99K7MQUK7F
-  # Git by itself waits for ever on a silent connection. Ended after half a minute, a checkout fetches again.
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
-  GIT_HTTP_LOW_SPEED_TIME: 30
   RELEASE_NUMBER: ${{ github.run_number }}
 
 jobs:
@@ -36,6 +33,25 @@ jobs:
     outputs:
       builds: ${{ steps.native.outputs.builds }}
     steps:
+      # A fetch now and then waits for ever, and git's own limits miss it. Ended from outside, the checkout fetches again.
+      - &limit
+        name: Limit git fetch
+        run: |
+          mkdir "$RUNNER_TEMP/limit"
+          cat > "$RUNNER_TEMP/limit/git" <<EOF
+          #!/usr/bin/perl
+          my @git = ('$(command -v git)', @ARGV);
+          exec @git unless grep { \$_ eq 'fetch' } @ARGV;
+          my \$git = fork // die;
+          if (!\$git) { setpgrp; exec @git }
+          my \$signal = 'TERM';
+          \$SIG{ALRM} = sub { kill \$signal, -\$git; \$signal = 'KILL'; alarm 5 };
+          alarm 30;
+          waitpid \$git, 0;
+          exit(\$? >> 8 || \$? && 1);
+          EOF
+          chmod +x "$RUNNER_TEMP/limit/git"
+          echo "$RUNNER_TEMP/limit" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
         id: checkout
         with:
@@ -66,6 +82,7 @@ jobs:
       APP: ${{ matrix.app }}
       DESLOP_RUNTIME_VERSION: ${{ matrix.fingerprint }}
     steps:
+      - *limit
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}

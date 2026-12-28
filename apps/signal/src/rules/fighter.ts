@@ -34,6 +34,11 @@ const LIES = 2.5
 const HELP = (12 * Math.PI) / 180
 const TURN = (45 * Math.PI) / 180
 const CONE = (60 * Math.PI) / 180
+// Steps from the start of a dash to the next one's. Two blows, whoever strikes them, are at least a second apart: no pair
+// needs a dash given back.
+export const PAUSE = 0.9 * HZ
+// Steps in which a blow through the place he dashed from was meant for him: longer, and he only walked away in time.
+const MEANT = 0.3 * HZ
 
 // How far each part gives where a blow met it: along the blow, across it and round.
 type Give = {
@@ -138,6 +143,10 @@ export class Fighter extends Body {
 	airdash = false
 	// He dashed when nobody struck.
 	wasted = false
+	// Steps until he can dash again, where the last one began, and when he asked too early.
+	pause = 0
+	readonly stood = new Vec()
+	denied = -1e9
 
 	// The next of three cuts and when the last one was, and seconds he has run with nobody near.
 	chain = 0
@@ -207,6 +216,11 @@ export class Fighter extends Body {
 		return this.act.def.dash && this.act.t < 0.2
 	}
 
+	// He has only just dashed: a blow that goes through where he stood would have met him.
+	get slipped() {
+		return this.pause > PAUSE - MEANT
+	}
+
 	// Nothing touches it, nor on the ground until it is up again.
 	get away() {
 		return this.immune > 0 || this.dashes || this.hook.towed || (this.act.def.lying && this.act.t < this.act.def.free)
@@ -224,7 +238,13 @@ export class Fighter extends Body {
 
 	// It is open to every blow.
 	get open() {
-		return this.act.name === 'stagger' || this.act.name === 'broken' || this.act.name === 'limp' || this.act.liesFlat
+		return (
+			this.act.name === 'stagger' ||
+			this.act.name === 'broken' ||
+			this.act.name === 'limp' ||
+			this.act.liesFlat ||
+			this.act.bare
+		)
 	}
 
 	turnThin(side: number) {
@@ -252,6 +272,16 @@ export class Fighter extends Body {
 	// How fast the foe comes along the way it faces.
 	private get closing() {
 		return this.foe.velocity.x * exactSin(this.face) + this.foe.velocity.z * exactCos(this.face)
+	}
+
+	// Thrown off its feet along the ground. The door hangs for the hit; the struck body leaves it first.
+	flies(x: number, z: number) {
+		this.slow = 0.04
+		this.act.hurl()
+		this.velocity.x = x
+		this.velocity.z = z
+		this.gain.x = 0
+		this.gain.z = 0
 	}
 
 	bump(at: Vec, along: Vec, power: number) {
@@ -292,10 +322,10 @@ export class Fighter extends Body {
 	}
 
 	// Nothing stands between the two at the height of a blow.
-	clear() {
-		this.eye.put(this.place.x, this.place.y + 1.1, this.place.z)
+	clear(taller = 0) {
+		this.eye.put(this.place.x, this.place.y + 1.1 + taller, this.place.z)
 		this.spot.put(this.foe.place.x, this.foe.place.y + 1.1, this.foe.place.z)
-		return Math.abs(this.eye.y - this.spot.y) <= 1 && this.contact.clear(this.eye, this.spot)
+		return Math.abs(this.place.y - this.foe.place.y) <= 1 + taller && this.contact.clear(this.eye, this.spot, taller)
 	}
 
 	// A blow goes where its owner faces. A cut's step is as long as the gap needs. A far turn first takes a little more.
@@ -437,8 +467,8 @@ export class Fighter extends Body {
 	// The sign before a blow, as long before it as a thumb needs.
 	warn() {
 		if (String.isEmpty(this.act.def.warn) || this.act.sign || this.dead) return
-		const left = this.act.until(this.act.def.touch)
-		if (left > this.act.def.tells) return
+		const left = this.act.until(this.act.contact)
+		if (smaller(left, this.act.until(this.act.def.touch)) > this.act.def.tells) return
 		this.act.sign = true
 		const event = this.chronicle.say(this.act.def.warn, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
 		event.ms = larger(0, left * 1000)
@@ -458,6 +488,19 @@ export class Fighter extends Body {
 		this.evaded.add(other.slot)
 		const event = this.chronicle.say('dodge', this, {at: other.rig.chest.at})
 		event.target = other.slot
+	}
+
+	// Its blow met him after all, or is over.
+	meant(other: Fighter) {
+		this.evaded.drop(other.slot)
+	}
+
+	// Its blow is over. Whom a dash saved from all of it can dash again at once.
+	spares(others: readonly Fighter[]) {
+		for (const other of Array.filter(others, one => this.evadedBy(one))) {
+			other.pause = 0
+			this.meant(other)
+		}
 	}
 
 	// Takes from its balance: was it the blow that used it up?
@@ -539,6 +582,7 @@ export class Fighter extends Body {
 	// The step is over. A fallen enemy lies a while and goes into the ink; a fallen friend stays where he can be raised.
 	settle() {
 		if (this.immune > 0) this.immune = Number.decrement(this.immune)
+		if (this.pause > 0) this.pause = Number.decrement(this.pause)
 		if (!this.dead) return
 		if (this.kind.foe) {
 			this.vanish += 1 / HZ
@@ -559,7 +603,7 @@ export class Fighter extends Body {
 	}
 
 	view(moveOf: (name: string) => number) {
-		const name = this.act.kneels ? `stagger${this.act.def.kneel}` : this.act.name
+		const name = this.act.kneels ? this.act.def.name : this.act.name
 		return {
 			dead: this.dead,
 			full: this.full,
@@ -608,7 +652,9 @@ export class Fighter extends Body {
 		if (name === 'die') {
 			return blow.dir.x * exactSin(this.yaw) + blow.dir.z * exactCos(this.yaw) < 0.2 ? 'dieback' : 'die'
 		}
-		return name === 'stagger' ? `stagger${this.kneels()}` : name
+		if (name !== 'stagger') return name
+		// Who carries a door comes up sooner.
+		return `${this.rig.build.weapon.gate ? 'short' : 'stagger'}${this.kneels()}`
 	}
 
 	// What the blow makes of its strength on this one.
@@ -660,6 +706,9 @@ export class Fighter extends Body {
 		this.evaded.keep(tape)
 		this.hook.keep(tape)
 		if (this.rig.build.weapon.claw) this.drawn.keep(tape)
+		this.denied = tape.num(this.denied)
+		this.pause = tape.num(this.pause)
+		tape.vec(this.stood)
 		this.chain = tape.num(this.chain)
 		this.chainAt = tape.num(this.chainAt)
 		this.sprint = tape.num(this.sprint)

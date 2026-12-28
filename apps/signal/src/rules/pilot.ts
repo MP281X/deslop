@@ -3,6 +3,7 @@ import {Array, Number, Option, String} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
+import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
 import {SLACK} from './hook.ts'
 import {clamp, larger, lerp, smaller, wrap} from './math.ts'
@@ -105,6 +106,11 @@ export class Pilot {
 	}
 
 	private press(word: number, press: Press) {
+		// Too early it is nothing at all: whatever he does goes on.
+		if (word === Word.Dodge && this.me.pause * MS > KEEP) {
+			this.me.denied = this.me.time
+			return
+		}
 		this.me.ready = false
 		if (word === Word.Drop) this.jumpHeld = false
 		if (word === Word.Parry || word === Word.Dodge || word === Word.Jump) {
@@ -114,7 +120,8 @@ export class Pilot {
 			this.attack = Word.None
 			this.jumpHeld = word === Word.Jump
 			this.up = word === Word.Parry
-			this.drop()
+			// A dash he still waits for ends what he loads when it comes.
+			if (word !== Word.Dodge || this.me.pause === 0) this.drop()
 		} else if (word === Word.Cut || word === Word.Heavy) {
 			if (word === Word.Cut) this.drop()
 			this.attack = word
@@ -149,7 +156,7 @@ export class Pilot {
 	}
 
 	private canDefend(word: number) {
-		if (this.me.dead) return false
+		if (this.me.dead || (word === Word.Dodge && this.me.pause > 0)) return false
 		// A dash gets him off a friend's rope, however he hangs on it.
 		if (this.me.hook.towed) return word === Word.Dodge
 		if (!this.me.act.on) return true
@@ -215,7 +222,10 @@ export class Pilot {
 	}
 
 	private dodge(now: number) {
+		this.drop()
 		this.me.airdash = this.me.alt > 0
+		this.me.pause = PAUSE
+		this.me.stood.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
 		this.me.wasted = this.me.locked && this.me.range < 6 && !this.due
 		const slips = this.me.alt <= 0 && now < this.cutAt + 150
 		this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir: wrap(this.way - this.me.yaw)})

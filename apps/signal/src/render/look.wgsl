@@ -39,8 +39,9 @@ fn lies(w:vec3f)->f32{
  let R=frame.zone.z;let dying=frame.zone.w<0.;var ground=9.; // he is dead: ink only where both still lie
  if(R>0.&&dome<0.){
   let v=w.xz-frame.zone.xy;let r=length(v);let play=min(1.4,.05+.28*R);let band=max(0.,frame.zone.w);var g=r-R;
-  if(g< -play*1.5-unit){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
-  else if(g<play*1.5+unit+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
+  // The noise moves the rim by 1.1 play at most, and nothing is drawn .65 beside it.
+  if(g< -play*1.1-unit*.65){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
+  else if(g<play*1.1+unit*.65+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
     if(band>.02){let q=w.xz+w.y*vec2f(.71,-.53);wet=smoothstep(0.,1.,g/band+(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4);}}
  }
  if(dying){if(ground>.6){return kept;}kept=9.;}
@@ -480,7 +481,8 @@ fn pool(w:vec3f,n:vec3f)->vec3f{
  return mix(vec3f(1.,.43,.15),vec3f(1.,.64,.29),core)*e*POOL*dark*min(frame.shift.y,1.)*(1.-smoothstep(46.,58.,far));
 }
 const POOL=1.;
-fn anyLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{if(clearSky||inkOnly){return vec3f(0.);}return pool(w,n)*(al*.95+.078)+coreLamp(w,n,al);}
+// Ink takes no light of a lamp, close to its rim neither.
+fn anyLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{if(clearSky||inkOnly||(!paintOnly&&rent<=-.03)){return vec3f(0.);}return pool(w,n)*(al*.95+.078)+coreLamp(w,n,al);}
 // The light in the nearest cage: its place and strength, and how the cage is turned.
 fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}
 fn cageLight(w:vec3f,n:vec3f)->vec3f{
@@ -524,7 +526,7 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
 }
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
- if(paintOnly){return paintedAir(colour,world);}
+ if(paintOnly||here>=1.){return paintedAir(colour,world);}
  if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return murky(colour*1.076-.045,distance(frame.eye.xyz,world),here);}
  let d=distance(frame.eye.xyz,world);
  let base=1.-smoothstep(.0,3.8,foundation(world));
@@ -1109,6 +1111,14 @@ fn fieldGlint(p:vec2f)->f32{
  return min(1.,dot(exp(-l*l)*smoothstep(vec3f(.15,.10,.25),vec3f(.6,.6,.65),torn),vec3f(1.,.80,.50))*(.65+.95*noise4(vec2f(b*.052+k*7.3,k*3.1+a*.006)).b));
 }
 
+// Tufts painted on green ground, as dark as the blades that stand there: the meadow keeps its mass between them and where they
+// thin out. They grow with the distance as the strokes do, so they never blur into one flat green.
+fn turf(w:vec3f,al:vec3f,up:f32,far:f32)->f32{
+ let green=smoothstep(.03,.12,al.g-max(al.r,al.b))*up*(1.-smoothstep(185.,215.,w.z));if(green<=0.){return 0.;}
+ let level=log2(max(1.,far/5.));let whole=floor(level);let s=exp2(-whole);let q=w.xz+w.y*vec2f(.6,.4);
+ let n=mix(noise4(q*13.*s).rg,noise4(q*6.5*s).rg,smoothstep(.4,1.,level-whole));
+ return green*(.35+.65*smoothstep(.40,.60,n.r+.35*(n.g-.5)));
+}
 fn landHand(i:Surface)->vec4f{
  if((i.material&4096u)!=0u){return treeWash(i);}
 
@@ -1127,6 +1137,7 @@ fn landHand(i:Surface)->vec4f{
  var c=vec3f(paint.colour);let strength=f32(paint.strength);
  c=mix(cooler(c)*.78,c,mix(1.,foot,.85*(1.-strength)));
  if(land.sky.y>.01&&n.y>.65&&far<35.){let pond=noise4(w.xz*1.5).r*.86+noise4(w.xz*3.7).g*.14+land.sky.y*.08;c=water(i,c,pond,al).colour;}
+ c*=mix(vec3f(1.),vec3f(.70,.80,.90),turf(w,al,up,far));
  let sand=i32(land.sky.w);
  if(sand>=0){
   let weight=mix(select(0.,1.,i32(i.material&15u)==sand),select(0.,1.,i32((i.material>>4u)&15u)==sand),i.n.w);
@@ -1260,7 +1271,7 @@ fn courseBits(q:vec2i)->vec3f{
 fn soleOf(w:vec3f,s:vec3f)->f32{
  let a=w-s;return (1.-smoothstep(.028,.052,dot(a.xz,a.xz)+.05*(noise4(w.xz*7.).r-.5)))*(1.-smoothstep(.01,.17,abs(a.y)));
 }
-fn treads(w:vec3f,s:vec4f)->f32{let a=(w-s.xyz)/max(s.w,.01);return (1.-smoothstep(.55,1.15,length(a.xz)+.18*(noise4(w.xz*5.).r-.5)))*(1.-smoothstep(.05,.9,abs(a.y)));}
+fn treads(w:vec3f,s:vec4f)->f32{let a=(w-s.xyz)/max(s.w,.01);if(dot(a.xz,a.xz)>1.6||abs(a.y)>.9){return 0.;}return (1.-smoothstep(.55,1.15,length(a.xz)+.18*(noise4(w.xz*5.).r-.5)))*(1.-smoothstep(.05,.9,abs(a.y)));}
 fn soleContact(w:vec3f)->f32{
  var heavy=1.;if(frame.heavy[0].w>0.){heavy=1.-.62*max(treads(w,frame.heavy[0]),treads(w,frame.heavy[1]));}
  return heavy*(1.-.52*frame.soleL.w*max(soleOf(w,frame.soleL.xyz),soleOf(w,frame.soleR.xyz)));
@@ -1597,7 +1608,8 @@ fn leafPigment(a:Vein)->vec4f{
 }
 fn grassPigment(a:Vein)->vec4f{
  let s=gardenSun(a.w+vec3f(0,.05,0),a.n,.45);let bl=noise4(a.w.xz*5.).r;
- let y=a.local.y;let seed=a.local.w;
+ // Far off a blade is one touch of its lit middle: its dark root would lie on the meadow like pepper.
+ let y=mix(a.local.y,.42+.30*a.local.y,smoothstep(12.,45.,distance(a.w,frame.eye.xyz)));let seed=a.local.w;
  let g0=vec3f(.173,.275,.196);let g1=vec3f(.392,.533,.235);let g2=vec3f(.824,.8,.384);
  var c=mix(g0*.75,g0,smoothstep(0.,.25,y));c=mix(c,g1*(.82+.4*bl),smoothstep(.15,.65,y));
  c=mix(c,mix(g1*1.35,g2,.55),smoothstep(.55,1.,y)*(.25+.75*s));
@@ -2058,20 +2070,24 @@ struct Foot{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:ve
  let j=ix/6u;let c=ix%6u;let f=f32(j);
  let h=fract(vec4f(.7549,.5698,.4302,.8191)*(f+1.)+r.seed*vec4f(17.3,31.1,47.7,61.9));
  let base=mix(a,b,h.x);let clump=noise4(base.xz*.55+3.).r+.35*(noise4(base.xz*2.3).g-.5);let fade=1.-smoothstep(.75,1.,D/r.k.y);
+ // From 14 m on blades shrink away one after the other, and those that stay fill out.
+ let thin=pow(min(1.,14./D),1.1);
  let flags=u32(r.k.z);let joint=(flags&32u)!=0u;let drift=(flags&64u)!=0u;
  if(j<22u){
   if(drift||(joint&&j>11u)){return none;}
   var thick=smoothstep(.47,.62,clump);if(joint){thick=.45+.4*r.seed;}if(thick<=h.w*.8+.05){return none;}
-  let tall=(.09+.27*thick*h.z)*fade*select(1.,.55,joint);let t=select(array<vec2f,6>(vec2f(-1.,0.),vec2f(1.,0.),vec2f(.2,.66),vec2f(-.8,.3),vec2f(.8,.3),vec2f(0.,1.))[c],vec2f(0.),fade<=0.);
+  let stays=1.-smoothstep(thin-.02,thin+.06,(f+.5)/select(22.,12.,joint)-.06*step(1.,thin));if(stays<=0.){return none;}
+  let tall=(.09+.27*thick*h.z)*fade*stays*select(1.,.55,joint);let t=select(array<vec2f,6>(vec2f(-1.,0.),vec2f(1.,0.),vec2f(.2,.66),vec2f(-.8,.3),vec2f(.8,.3),vec2f(0.,1.))[c],vec2f(0.),fade<=0.);
   let away=r.n1.xyz*select(.015+.14*h.y*h.y,(h.y-.5)*.025,joint);let lean=(vec2f(h.w,fract(h.w*7.3))-.5)*1.1+r.n1.xz*select(.35,0.,joint)+vec2f(.10*sin(frame.eye.w*1.7+base.x*1.3+h.x*4.));
   let side=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-base));
-  let p=base+away+side*t.x*(.0042+.0009*D)+vec3f(lean.x*t.y,1.,lean.y*t.y)*t.y*tall;
+  let p=base+away+side*t.x*(.0042+.0009*D)*pow(thin,-.35)+vec3f(lean.x*t.y,1.,lean.y*t.y)*t.y*tall;
   return Vein(frame.viewProj*vec4f(p,1.),p,normalize(vec3f(-lean.x*.4,1.,-lean.y*.4)),vec4f(t,0.,h.z*.93),vec3f(1.12,.96,.74));
  }
  if(joint){return none;}
- let heap=select(smoothstep(.40,.62,1.-clump),.9,drift);if(heap<=h.w*1.1||fade<=0.){return none;}
+ let left=1.-smoothstep(42.,60.,D);
+ let heap=select(smoothstep(.40,.62,1.-clump),.9,drift);if(heap<=h.w*1.1||fade*left<=0.){return none;}
  let t=array<vec2f,6>(vec2f(-.5,0.),vec2f(.02,-.5),vec2f(.5,0.),vec2f(-.5,0.),vec2f(.5,0.),vec2f(-.04,.5))[c];
- let turn=h.z*6.28;let u=vec3f(cos(turn),.10*(h.y-.5),sin(turn));let v=vec3f(-u.z,.25*(h.w-.3),u.x);let size=(.085+.075*h.y)*fade;
+ let turn=h.z*6.28;let u=vec3f(cos(turn),.10*(h.y-.5),sin(turn));let v=vec3f(-u.z,.25*(h.w-.3),u.x);let size=(.085+.075*h.y)*fade*left;
  let p=base+r.n1.xyz*select(.05+.75*h.y*h.y,(h.y-.5)*(h.w+.3)*r.k.x*1.5,drift)+vec3f(0.,.016,0.)+(u*t.x+v*t.y*.52)*size;
  return Vein(frame.viewProj*vec4f(p+(frame.eye.xyz-p)*.002,1.),p,normalize(vec3f(.1*(h.x-.5),1.,.1)),vec4f(t.x*2.,t.y,.35,h.x),vec3f(1.));
 }
@@ -2639,7 +2655,7 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  let d=distance((b.root.xyz+land.origin.xyz),frame.eye.xyz);
  // fewer and broader with distance, each shrinking away before it is left out
  let keep=clamp(1.25-d/land.wind.w,.10,1.);let seed=fract(b.form.w);let rank=fract(b.form.w*61.7);
- let grow=clearing(b.root.xyz+land.origin.xyz)*smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w)*(1.-smoothstep(41.,60.,d));
+ let grow=clearing(b.root.xyz+land.origin.xyz)*smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w)*(1.-smoothstep(85.,128.,d));
  if(grow<=0.){return Vein(vec4f(2,2,2,1),vec3f(0),vec3f(0),vec4f(0),vec3f(1));}
  // eleven corners near, seven, then five far away
  let grade=i/100u;let j=i%100u;let last=array<u32,3>(6u,10u,4u)[grade];let y=f32(j/2u)/f32(last/2u);

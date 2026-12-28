@@ -256,12 +256,14 @@ export class City implements Land {
 		this.road = new Road(plan)
 		this.encounters = [
 			// Down on the quay, out of sight of the start.
-			{at: {x: 48.8, y: 2.3, yaw: 2.13, z: 74.1}, kind: 0, radius: 7, sand: false},
+			{at: {x: 48.8, y: 2.3, yaw: 2.13, z: 74.1}, kind: 0, radius: 7, sand: false, stays: true},
 			// The wide terrace over the strait.
-			{at: {x: 90.3, y: 18.87, yaw: -2.07, z: 196.4}, kind: 2, radius: 9, sand: false},
-			{at: at(8), kind: 1, radius: 9.5, sand: false},
-			{at: {x: 343.5, y: 55.6, yaw: 0.28, z: 448.8}, kind: 3, radius: 9, sand: false},
-			{at: at(12), kind: 0, radius: 14, sand: true}
+			{at: {x: 90.3, y: 18.87, yaw: -2.07, z: 196.4}, kind: 2, radius: 9, sand: false, stays: true},
+			{at: at(8), kind: 1, radius: 9.5, sand: false, stays: true},
+			{at: {x: 343.5, y: 55.6, yaw: 0.28, z: 448.8}, kind: 3, radius: 9, sand: false, stays: true},
+			{at: at(12), kind: 0, radius: 14, sand: true, stays: true},
+			// The Doorman keeps the way to the ship.
+			{at: {x: 487.3, y: 27, yaw: -2.44, z: 629}, kind: 4, radius: 13, sand: false, stays: false}
 		]
 		forRange(0, walls.length / WALL, i => {
 			this.raise(new Wall(walls, i * WALL, names))

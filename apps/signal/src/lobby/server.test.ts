@@ -28,6 +28,7 @@ import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
 
 import {Commands} from '#rules/commands.ts'
+import {PAUSE} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
@@ -37,8 +38,37 @@ import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
 
 // The connection nothing gets through on.
 const STALLED = 2
+// Steps a phone leads by for its own pictures, as the page does at sixty a second.
+const LEAD = 2
 // 150 ms in each direction.
 const DELAY = 18
+const FAR = {dashes: 0, delay: DELAY, late: 0}
+
+type Connection = {
+	// He does nothing but dash: steps between two presses.
+	readonly dashes: number
+	// Steps each way, and how many more what he asks takes in every other second.
+	readonly delay: number
+	readonly late: number
+}
+
+// The steps in which somebody's dashes began.
+class Dashes {
+	readonly steps = Array.empty<number>()
+
+	see(game: Game, slot: number) {
+		Option.map(game.m.fighter(slot), me => {
+			const step = game.m.tick - (PAUSE - me.pause)
+			if (me.pause <= PAUSE - HZ / 10 || Array.contains(this.steps, step)) return
+			this.steps[this.steps.length] = step
+		})
+	}
+
+	// Whether one asked for in this step began, at most as much later as is still let in.
+	plays(asked: number) {
+		return Array.some(this.steps, step => Number.between(step - asked, {maximum: 12, minimum: 0}))
+	}
+}
 
 // One phone 150 ms away, both ways, each packet on the next of four connections.
 class Friend {
@@ -48,11 +78,18 @@ class Friend {
 	private playing = 0
 	private readonly input = new ActorInput()
 	private readonly lobby: Lobby
+	private readonly delay: number
+	private readonly dashes: number
+	private readonly late: number
+	readonly dashed = new Dashes()
 	readonly blows = Array.empty<WireEvent>()
-	private phone: Option.Option<Phone> = Option.none()
+	phone: Option.Option<Phone> = Option.none()
 
-	constructor(lobby: Lobby, key: string) {
+	constructor(lobby: Lobby, key: string, options: Connection) {
 		this.lobby = lobby
+		this.delay = options.delay
+		this.dashes = options.dashes
+		this.late = options.late
 		this.slot = Option.getOrElse(
 			lobby.connect(key, {
 				departed: Function.constUndefined,
@@ -79,8 +116,8 @@ class Friend {
 		return Option.getOrThrow(this.phone)
 	}
 
-	private later(run: () => void) {
-		this.away = Array.append(this.away, {at: this.lobby.clock + DELAY, run})
+	private later(run: () => void, more = 0) {
+		this.away = Array.append(this.away, {at: this.lobby.clock + this.delay + more, run})
 	}
 
 	private take(state: Float64Array) {
@@ -110,6 +147,16 @@ class Friend {
 			this.input.word = tick === 65 ? Word.Cut : Word.None
 			return
 		}
+		if (this.dashes > 0) {
+			// Up to the enemy, and back from every blow.
+			const me = Option.getOrThrow(this.open.live.m.fighter(this.slot))
+			const pace = me.range > 2.4 ? 0.9 : 0
+			this.input.x = Math.sin(me.toward) * pace
+			this.input.z = Math.cos(me.toward) * pace
+			this.input.way = me.toward + Math.PI
+			this.input.word = tick % this.dashes === 0 ? Word.Dodge : Word.None
+			return
+		}
 		this.input.x = Math.sin(tick * 0.04 + this.slot) * 0.7
 		this.input.z = Math.cos(tick * 0.04) * 0.7
 		this.input.way = 0.5
@@ -123,10 +170,10 @@ class Friend {
 
 	play() {
 		const here = Array.filter(this.away, one => one.at <= this.lobby.clock)
-		this.away = Array.drop(this.away, here.length)
+		this.away = Array.filter(this.away, one => one.at > this.lobby.clock)
 		for (const one of here) one.run()
 		if (Option.isNone(this.phone)) return
-		const target = this.lobby.clock + DELAY + 2 * BLOCK
+		const target = this.lobby.clock + this.delay + 2 * BLOCK
 		while (this.open.now < target) {
 			const tick = Number.increment(this.open.now)
 			this.open.follow(target, () => {
@@ -134,15 +181,19 @@ class Friend {
 				this.ask(this.playing)
 				return this.input
 			})
+			this.dashed.see(this.open.live, this.slot)
 			if (tick % BLOCK === 0 && (tick / BLOCK) % LANES !== STALLED) this.speak(this.open.mine.packet(tick))
 		}
 	}
 
 	private speak(packet: Uint8Array) {
 		this.bytes += packet.byteLength
-		this.later(() => {
-			assert.isTrue(this.lobby.hear(this.slot, packet))
-		})
+		this.later(
+			() => {
+				assert.isTrue(this.lobby.hear(this.slot, packet))
+			},
+			Math.floor(this.lobby.clock / HZ) % 2 === 1 ? this.late : 0
+		)
 	}
 }
 
@@ -312,7 +363,7 @@ function trackOvershoot(
 	out.has = true
 }
 
-function measureFreeze(rttMs: number) {
+function measureFreeze(rttMs: number, seconds = 1.5) {
 	const oneWay = Number.max(1, Number.round((rttMs * 0.5 * HZ) / 1000, 0))
 	const lobby = newLobby(0)
 	const state = {
@@ -356,23 +407,37 @@ function measureFreeze(rttMs: number) {
 	)
 	const input = new ActorInput()
 	const freezeStart = 2 * HZ
-	const freezeEnd = freezeStart + Number.round(1.5 * HZ, 0)
+	const freezeEnd = freezeStart + Number.round(seconds * HZ, 0)
 	const check = {answeredTick: -1, beforeZ: 0, minAfterZ: Infinity, rightAfterZ: 0}
+	const here = new Dashes()
+	const there = new Dashes()
+	const pressed = {done: false}
 	for (const tick of Array.range(0, Number.decrement(5 * HZ))) {
 		lobby.pulse()
+		there.see(lobby.game, slot)
 		if (tick >= freezeStart && tick < freezeEnd) {
 			// Browser main thread frozen.
 		} else {
-			const ready = Array.filter(state.queue, item => item.at <= tick)
-			state.queue = Array.filter(state.queue, item => item.at > tick)
+			// The first picture comes before the news that waited.
+			const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
+			state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
 			for (const item of ready) item.run()
 			Option.map(state.phone, phone => {
 				if (tick === Number.decrement(freezeStart)) check.beforeZ = phone.shown[slot]?.path.at.z ?? 0
 				phone.play(
-					{clock: state.lastClock, estimate: tick + oneWay + BLOCK, heard: state.heard},
+					{
+						clock: state.lastClock,
+						estimate: tick + oneWay + BLOCK + LEAD,
+						heard: state.heard,
+						woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
+					},
 					() => {
 						input.clear()
 						input.z = 1
+						if (tick >= freezeEnd && !pressed.done) {
+							input.word = Word.Dodge
+							pressed.done = true
+						}
 						input.steer(input.stick)
 						return input
 					},
@@ -385,6 +450,7 @@ function measureFreeze(rttMs: number) {
 						})
 					}
 				)
+				here.see(phone.live, slot)
 				if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
 				const z = phone.shown[slot]?.path.at.z ?? 0
 				if (tick === freezeEnd) check.rightAfterZ = z
@@ -395,7 +461,13 @@ function measureFreeze(rttMs: number) {
 			})
 		}
 	}
-	return {...check, disconnected: state.disconnected, refused: lobby.seats[slot]?.commands.refused ?? -1}
+	return {
+		...check,
+		disconnected: state.disconnected,
+		here: here.steps,
+		refused: lobby.seats[slot]?.commands.refused ?? -1,
+		there: there.steps
+	}
 }
 
 function measureHookPull(rttMs: number) {
@@ -481,8 +553,8 @@ describe('one lobby', () => {
 
 	it('keeps two phones in the same fight, 150 ms away and with one connection stalled', () => {
 		const lobby = newLobby(1)
-		const first = new Friend(lobby, 'friend-one')
-		const second = new Friend(lobby, 'friend-two')
+		const first = new Friend(lobby, 'friend-one', FAR)
+		const second = new Friend(lobby, 'friend-two', FAR)
 		const friends = [first, second]
 		const seconds = 8
 		forRange(0, seconds * HZ, () => {
@@ -498,6 +570,83 @@ describe('one lobby', () => {
 			assert.isAtMost(friend.open.shown[friend.slot]?.peak ?? 1, 0.1)
 			assert.isBelow(friend.bytes / seconds, 20_000)
 		}
+	})
+
+	it.each([
+		{late: 0, ms: 40},
+		{late: 0, ms: 80},
+		{late: 0, ms: 150},
+		{late: 2, ms: 40},
+		{late: 2, ms: 80},
+		{late: 2, ms: 150}
+	])('never takes back a dash that began on a phone $ms ms away and heard $late steps late', row => {
+		const lobby = newLobby(1)
+		const friend = new Friend(lobby, 'friend-one', {
+			dashes: 13,
+			delay: Math.ceil((row.ms * HZ) / 1000),
+			late: row.late === 0 ? 0 : 2 * BLOCK + row.late
+		})
+		const dashed = new Dashes()
+		forRange(0, 12 * HZ, () => {
+			lobby.pulse()
+			dashed.see(lobby.game, friend.slot)
+			friend.play()
+		})
+		const last = Option.getOrThrow(Array.last(dashed.steps))
+		assert.isAbove(dashed.steps.length, 8)
+		// Some were given back.
+		assert.isTrue(
+			Array.some(dashed.steps, (step, nth) => step - (dashed.steps[Number.decrement(nth)] ?? -PAUSE) < PAUSE)
+		)
+		if (row.late === 0) {
+			assert.deepStrictEqual(Array.take(friend.dashed.steps, dashed.steps.length), dashed.steps)
+			return
+		}
+		// One heard late begins with the next step that is still open. Whether it saved him is seen only then, so one that the
+		// phone gave back may have to wait after all.
+		assert.isAbove(lobby.seats[friend.slot]?.commands.refused ?? 0, 0)
+		const waited = Array.filter(
+			friend.dashed.steps,
+			(step, nth) => step <= last && step - (friend.dashed.steps[Number.decrement(nth)] ?? -PAUSE) >= PAUSE
+		)
+		assert.isAbove(waited.length, 8)
+		assert.deepStrictEqual(
+			Array.filter(waited, step => !dashed.plays(step)),
+			[]
+		)
+	})
+
+	it.each([
+		{late: 2, ms: 40},
+		{late: 2, ms: 80},
+		{late: 2, ms: 150},
+		{late: 8, ms: 40},
+		{late: 8, ms: 80},
+		{late: 8, ms: 150},
+		{late: 6, ms: 40},
+		{late: 6, ms: 80},
+		{late: 6, ms: 150}
+	])('goes on showing a dash heard $late steps late from $ms ms away', row => {
+		const lobby = newLobby(0)
+		const friend = new Friend(lobby, 'friend-one', {
+			dashes: 125,
+			delay: Math.ceil((row.ms * HZ) / 1000),
+			late: 2 * BLOCK + row.late
+		})
+		const seen = {least: 0, pause: 0}
+		forRange(0, 12 * HZ, () => {
+			lobby.pulse()
+			friend.play()
+			const pause = Option.match(friend.phone, {
+				onNone: Function.constant(0),
+				onSome: phone =>
+					Option.match(phone.live.m.fighter(friend.slot), {onNone: Function.constant(0), onSome: me => me.pause})
+			})
+			seen.least = Number.min(seen.least, pause - seen.pause)
+			seen.pause = pause
+		})
+		assert.isAbove(lobby.seats[friend.slot]?.commands.refused ?? 0, 0)
+		assert.isAtLeast(seen.least, -BLOCK)
 	})
 
 	it('goes on without somebody silent, and keeps his place for twenty seconds', () => {
@@ -692,8 +841,8 @@ describe('one lobby', () => {
 
 	it('never stalls a fast player when another player drops out for 250 ms', () => {
 		const lobby = newLobby(0)
-		const fast = new Friend(lobby, 'friend-fast')
-		const slow = new Friend(lobby, 'friend-slow')
+		const fast = new Friend(lobby, 'friend-fast', FAR)
+		const slow = new Friend(lobby, 'friend-slow', FAR)
 		forRange(0, 3 * HZ, tick => {
 			lobby.pulse()
 			fast.play()
@@ -762,15 +911,29 @@ describe('one lobby', () => {
 	})
 
 	it('recovers from a 1.5 s page freeze immediately without disconnecting or jumping back', () => {
-		for (const rttMs of [40, 150]) {
+		for (const rttMs of [40, 80, 150, 300]) {
 			const check = measureFreeze(rttMs)
 			assert.isFalse(check.disconnected)
 			assert.isAtLeast(check.minAfterZ, check.beforeZ - 0.01)
 			assert.isAtLeast(check.answeredTick, 0)
 			assert.isAtMost(check.answeredTick, 8)
 			assert.strictEqual(check.refused, 0)
+			// The dash he asked for as it woke begins once, in the same step here and there.
+			assert.strictEqual(check.here.length, 1)
+			assert.deepStrictEqual(check.here, check.there)
 		}
 	})
+
+	it.each([0.1, 0.15, 0.2, 0.25, 0.3, 0.5, 0.8])(
+		'begins a dash asked for right after a stall of %d s once, in the same step here and there',
+		seconds => {
+			for (const rttMs of [40, 80, 150, 300]) {
+				const check = measureFreeze(rttMs, seconds)
+				assert.strictEqual(check.here.length, 1)
+				assert.deepStrictEqual(check.here, check.there)
+			}
+		}
+	)
 
 	it('keeps a friend pulled by a hook smooth on both screens at 40, 80 and 150 ms', () => {
 		for (const rttMs of [40, 80, 150]) {
@@ -814,7 +977,7 @@ describe('one lobby', () => {
 			const phone = Option.getOrUndefined(state.phone)
 			if (tick % 2 === 0 && Predicate.isNotUndefined(phone)) {
 				phone.play(
-					{clock: lobby.clock, estimate: lobby.clock + 6, heard: lobby.seats[slot]?.commands.heard ?? 0},
+					{clock: lobby.clock, estimate: lobby.clock + 6, heard: lobby.seats[slot]?.commands.heard ?? 0, woke: false},
 					step => {
 						input.clear()
 						input.z = step % 120 < 60 ? 0.5 : -0.5

@@ -1,7 +1,7 @@
 // The bodies of the enemies, sent for while whoever wears them is still out of sight.
 import {Array, Effect, Exit, MutableHashMap, Option, pipe} from 'effect'
 
-import {FOE_LOOK, LOOKS} from '#figure/looks.ts'
+import {FOE_LOOK, looksOf} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import type {Standing} from '#hands/subject.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
@@ -29,7 +29,7 @@ export class Wardrobe<E> {
 		return pipe(
 			this.encounters,
 			Array.filter(fight => Math.hypot(fight.at.x - at.x, fight.at.z - at.z) < metres + fight.radius + LEASH),
-			Array.map(fight => LOOKS[(ENEMY_KINDS[fight.kind] ?? ENEMY_KINDS[0]).name])
+			Array.flatMap(fight => looksOf((ENEMY_KINDS[fight.kind] ?? ENEMY_KINDS[0]).name))
 		)
 	}
 
@@ -41,7 +41,7 @@ export class Wardrobe<E> {
 				pipe(
 					standing,
 					Array.filter(one => one.body.kind.foe),
-					Array.map(one => LOOKS[one.body.kind.name])
+					Array.flatMap(one => looksOf(one.body.kind.name))
 				)
 			),
 			Array.filter(look => !MutableHashMap.has(this.bodies, look)),

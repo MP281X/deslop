@@ -6,13 +6,16 @@ import type {HttpClient} from 'effect/http'
 
 import {Blade} from './blade.ts'
 import {makeBirds, makeWheat} from './country.ts'
+import {Cracks} from './cracks.ts'
 import {Embers} from './embers.ts'
 import {Flop} from './flop.ts'
 import {makeHills} from './hills.ts'
 import {Impacts, colourOf} from './impact.ts'
+import {Keyhole} from './keyhole.ts'
 import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
 import {makeProgram} from './program.ts'
+import {Shore} from './shore.ts'
 import {Stains} from './stains.ts'
 import {Wave} from './wave.ts'
 import {makeWeather} from './weather.ts'
@@ -49,17 +52,22 @@ class Fight {
 	readonly stains: Stains
 	readonly prints = new Prints()
 	private readonly blades = new WeakMap<Fighter, Blade>()
+	private readonly cracks: Cracks
 	private readonly embers: Embers
 	private readonly flop: Flop
+	private readonly keyhole: Keyhole
 	private readonly land: Land
 	private readonly pen: Pen
+	private readonly shore = new Shore()
 	private waves: Wave[] = []
 	private readonly world = new World()
 	constructor(pen: Pen, land: Land, engine: Engine) {
 		this.stains = new Stains(engine)
 		this.impacts = new Impacts(pen)
 		this.embers = new Embers(pen)
+		this.cracks = new Cracks(pen, land)
 		this.flop = new Flop(pen, land, this.embers)
+		this.keyhole = new Keyhole(pen, land)
 		this.pen = pen
 		this.land = land
 	}
@@ -91,6 +99,8 @@ class Fight {
 			})
 			if (event.n === 'wave') this.hear(event, frame)
 			this.flop.hear(event, frame)
+			this.cracks.hear(event, frame)
+			this.keyhole.hear(event, frame)
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
 		}
 	}
@@ -118,7 +128,9 @@ class Fight {
 			this.pen.dip(one.colour)
 			this.blade(one.body).draw(frame.wall)
 		}
+		this.cracks.draw(frame)
 		this.flop.draw(frame)
+		this.keyhole.draw(frame)
 		for (const one of frame.standing) {
 			if (one.body.kind.glides && !frame.calm) this.embers.shed(one, frame.wall, frame.seconds)
 		}
@@ -137,7 +149,7 @@ class Fight {
 				wall: frame.wall
 			})
 		}
-		return this.world.state(frame.wall, frame.slot, frame.standing)
+		return {...this.shore.step(frame), ...this.world.state(frame.wall, frame.slot, frame.standing)}
 	}
 }
 
