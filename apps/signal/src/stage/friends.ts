@@ -82,8 +82,10 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 										at: puppet.at,
 										body: puppet.body,
 										colour: phone.closed.friends[slot]?.colour ?? -1,
+										down: puppet.down,
 										ink: puppet.ink,
 										left: puppet.life,
+										name: link.names[slot] ?? '',
 										nth: Number.increment(slot)
 									}) satisfies Standing
 							),
@@ -97,11 +99,13 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 							at: at.path.at,
 							body,
 							colour: phone.closed.friends[slot]?.colour ?? -1,
+							down: at.down,
 							ink: Option.match(phone.closed.m.fighter(slot), {
 								onNone: Function.constant(0),
 								onSome: closed => (closed.ground.returned === body.ground.returned ? closed.ink : body.ink)
 							}),
 							left: at.life,
+							name: '',
 							nth: slot === phone.slot ? 0 : Number.increment(slot)
 						})),
 						Option.toArray
@@ -144,6 +148,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 					}
 				})
 			)
+		},
+		rename(name) {
+			link.rename(name)
 		},
 		rest(options) {
 			gone.current = options.on

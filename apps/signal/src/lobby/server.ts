@@ -2,6 +2,7 @@
 import {gunzipSync, gzipSync} from 'node:zlib'
 
 import {
+	Array,
 	Clock,
 	Context,
 	Duration,
@@ -23,7 +24,7 @@ import type {CurrentGuest} from '@deslop/runtime/shared/auth'
 
 import {openWorld} from './checkpoint.ts'
 import {LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
-import type {LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
+import type {LobbyInput, LobbyJoin, LobbyName, SeatKey} from './contract.ts'
 import {makePlaces} from './places.ts'
 import type {Lobby, Line} from './room.ts'
 
@@ -36,6 +37,7 @@ export type Socket = {readonly id: number}
 class Peer {
 	connected = false
 	nextJoin = 0
+	nextRename = 0
 }
 
 type Connection = {readonly peer: Peer; readonly slot: number}
@@ -90,6 +92,9 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				peer.connected = false
 				Queue.endUnsafe(queue)
 			},
+			names(entries) {
+				Queue.offerUnsafe(queue, LobbyEvent.cases.Names.make({names: Array.fromIterable(entries)}))
+			},
 			seed(state) {
 				const bytes = Uint8Array.from(gzipSync(new Uint8Array(state.buffer, state.byteOffset, state.byteLength)))
 				Queue.offerUnsafe(queue, LobbyEvent.cases.Checkpoint.make({bytes, clock: lobby.clock, slot: place.slot}))
@@ -102,7 +107,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			}
 		}
 		if (!places.mayEnter(payload.key, guest)) return yield* LobbyError.make({message: WORLD_FULL})
-		const assigned = Option.getOrUndefined(lobby.connect(payload.key, line))
+		const assigned = Option.getOrUndefined(lobby.connect(payload.key, line, payload.name))
 		if (Predicate.isUndefined(assigned)) return yield* LobbyError.make({message: WORLD_FULL})
 		place.slot = assigned
 		places.hold(assigned, guest)
@@ -141,7 +146,15 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 					)
 				}
 			}),
-		ping: Effect.sync(() => lobby.clock)
+		ping: Effect.sync(() => lobby.clock),
+		rename: Effect.fnUntraced(function* (payload: LobbyName, socket: Socket) {
+			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
+			const peer = peerOf(socket)
+			const now = yield* nowMs
+			if (active?.peer !== peer || now < peer.nextRename) return
+			peer.nextRename = now + 500
+			lobby.rename(active.slot, payload.name)
+		})
 	}
 })
 
