@@ -28,7 +28,7 @@ import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
-import {HZ} from '#rules/wire.ts'
+import {FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {Hearing} from '#sound/hear.ts'
 
@@ -74,8 +74,26 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		return Option.match(link.phone, {
 			onNone: () => Array.empty<Standing>(),
 			onSome: phone =>
-				Array.flatMap(phone.shown, (at, slot) =>
-					pipe(
+				Array.flatMap(phone.shown, (at, slot) => {
+					if (slot !== phone.slot && slot < FRIENDS) {
+						return pipe(
+							phone.puppet(slot),
+							Option.filter(Struct.get('on')),
+							Option.map(
+								puppet =>
+									({
+										at: puppet.at,
+										body: puppet.body,
+										colour: phone.closed.friends[slot]?.colour ?? -1,
+										ink: puppet.ink,
+										left: puppet.life,
+										nth: Number.increment(slot)
+									}) satisfies Standing
+							),
+							Option.toArray
+						)
+					}
+					return pipe(
 						phone.live.m.fighter(slot),
 						Option.filter(() => at.on),
 						Option.map(body => ({
@@ -91,7 +109,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 						})),
 						Option.toArray
 					)
-				)
+				})
 		})
 	}
 
@@ -119,7 +137,16 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		lost: () => link.lost,
 		network: window => link.network(window),
 		player() {
-			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot))
+			return Option.flatMap(link.phone, phone =>
+				playerOf(phone.live, phone.slot, {
+					shown: other => {
+						if (other !== phone.slot && other < FRIENDS) {
+							return pipe(phone.puppet(other), Option.filter(Struct.get('on')), Option.map(Struct.get('body')))
+						}
+						return phone.live.m.on[other] === 1 ? phone.live.m.fighter(other) : Option.none()
+					}
+				})
+			)
 		},
 		rest(options) {
 			gone.current = options.on
@@ -135,9 +162,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		tick(nowMs, readInput, picture) {
 			link.tick(nowMs, readInput)
 			return Option.flatMap(link.phone, phone => {
-				for (const actor of phone.shown) {
-					if (actor.on) actor.path.read(picture)
-				}
+				phone.present(picture)
 				return pipe(
 					phone.shown,
 					Array.get(phone.slot),

@@ -66,6 +66,7 @@ export class Journal {
 export class Replica {
 	readonly control = makeInputs()
 	readonly game: Game
+	onStep: (tick: number) => void = Function.constVoid
 
 	constructor(game: Game) {
 		this.game = game
@@ -98,6 +99,7 @@ export class Replica {
 	private runBefore(end: number) {
 		while (this.game.m.tick < Number.decrement(end)) {
 			this.game.step(this.control)
+			this.onStep(this.game.m.tick)
 			for (const input of this.control) input.done()
 		}
 	}
