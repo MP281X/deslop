@@ -470,7 +470,7 @@ describe('friends help each other up', () => {
 		assert.isTrue(game.v[FRIENDS]?.on)
 		fell(game, 0)
 		wait(game, AID.wipe)
-		assert.isBelow(game.v[FRIENDS]?.x ?? Infinity, 20)
+		assert.isBelow(game.v[FRIENDS].x, 20)
 	})
 })
 
