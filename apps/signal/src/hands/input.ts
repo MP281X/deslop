@@ -5,6 +5,7 @@ import {Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import type {Dot} from './strokes.ts'
 import type {Touch} from './touch.ts'
+import type {Waiting} from './waiting.ts'
 
 import {atNum, clamp, smaller} from '#rules/math.ts'
 
@@ -230,6 +231,12 @@ export class Input {
 		)
 	}
 
+	adopt(waiting: Waiting) {
+		for (const finger of waiting()) {
+			if (Option.isNone(this.touch.find(finger.down.pointerId))) this.land(finger.down)
+			if (finger.latest !== finger.down) this.move(finger.latest)
+		}
+	}
 	private land(event: PointerEvent) {
 		event.preventDefault()
 		if (event.pointerType === 'mouse') {

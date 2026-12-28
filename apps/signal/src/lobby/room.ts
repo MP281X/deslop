@@ -83,9 +83,15 @@ export class Seat {
 		this.again = true
 	}
 
-	close(clock: number) {
-		Option.map(this.line, line => line.end())
+	// Ending the stream can synchronously call disconnect with this same line.
+	detach() {
+		const old = this.line
 		this.line = Option.none()
+		Option.map(old, line => line.end())
+	}
+
+	close(clock: number) {
+		this.detach()
 		this.commands = new Commands()
 		if (!this.played) this.key = ''
 		this.since = clock
@@ -218,7 +224,7 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat)) return false
 		if (seat.key === key) {
-			Option.map(seat.line, previous => previous.end())
+			seat.detach()
 			if (this.game.m.on[slot] !== 1) {
 				this.game.m.resume(slot)
 				this.game.read()

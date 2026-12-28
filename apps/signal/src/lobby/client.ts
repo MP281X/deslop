@@ -24,7 +24,7 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {LobbyInput, LobbyJoin, LobbyRpcs, SeatKey} from './contract.ts'
+import {LobbyInput, LobbyJoin, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
 import type {Feeling, LobbyEvent, StartRecord} from './contract.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
@@ -75,6 +75,7 @@ export class LobbyLink {
 	onEvent: Option.Option<(event: WireEvent) => void> = Option.none()
 	phone: Option.Option<Phone> = Option.none()
 	pingMs = Infinity
+	full = false
 	ready = false
 	serverStep = 0
 
@@ -219,6 +220,7 @@ export class LobbyLink {
 						this.received = this.atMs
 						this.serverStep = checkpoint.clock
 						this.pingMs = Infinity
+						this.full = false
 						this.ready = true
 					}),
 					{log: 'Warn', message: 'Checkpoint could not be unpacked'}
@@ -295,6 +297,11 @@ export class LobbyLink {
 
 				// A sleeping radio can leave a socket open even before the first checkpoint arrives.
 				const events = client('lobby.join', LobbyJoin.make({key: this.key})).pipe(
+					Stream.tapError(error =>
+						Effect.sync(() => {
+							if (Predicate.isTagged(error, 'LobbyError') && error.message === WORLD_FULL) this.full = true
+						})
+					),
 					Stream.timeout('1500 millis'),
 					Stream.runForEach(event => this.handleEvent(event))
 				)

@@ -1,4 +1,4 @@
-// Starts after the first picture. Events are authoritative; positions are
+// Events are authoritative; positions are
 // those the camera sees, including corrections between server frames.
 import {Array, Effect, Option, pipe} from 'effect'
 

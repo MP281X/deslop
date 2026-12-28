@@ -19,6 +19,22 @@ const SEEN = 120
 
 type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; time: number}
 
+// Let the local silhouette show through a body crossing the lens. Project
+// the pelvis onto the finite eye-to-chest segment, not the infinite sight line.
+function across(eye: Spot, hero: Spot, other: Spot) {
+	const dx = hero.x - eye.x
+	const dy = hero.y + 1.15 - eye.y
+	const dz = hero.z - eye.z
+	const x = other.x - eye.x
+	const y = other.y + 1.1 - eye.y
+	const z = other.z - eye.z
+	const length = Math.hypot(dx, dy, dz)
+	const t = (x * dx + y * dy + z * dz) / Number.max(0.01, length * length)
+	if (t < -0.2 || t >= 1) return 0
+	const gap = Math.hypot(x - dx * t, (y - dy * t) * 0.55, z - dz * t)
+	return 0.95 * clamp((1.13 - gap) / 0.42) * clamp(((1 - t) * length) / 0.4)
+}
+
 export class Actors {
 	private readonly cast: CastRenderer
 	private readonly dressed = MutableHashMap.empty<number, Dressed>()
@@ -45,6 +61,7 @@ export class Actors {
 		line: {readonly now: number; readonly session: Option.Option<FriendsSession>}
 	) {
 		const seen = Array.filter(standing, one => Math.hypot(one.at.x - eye.x, one.at.z - eye.z) < SEEN)
+		const hero = Option.getOrUndefined(Array.findFirst(seen, one => one.nth === 0))
 		const still = HashSet.fromIterable(Array.map(seen, Struct.get('nth')))
 		for (const nth of Array.fromIterable(MutableHashMap.keys(this.dressed))) {
 			if (!HashSet.has(still, nth) && !this.leaves(nth, seconds, line)) {
@@ -61,6 +78,14 @@ export class Actors {
 			const pose = dressed.drapes.show(shiftOf(one))
 			pose.ink = one.ink
 			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
+			if (one.nth !== 0 && Predicate.isNotUndefined(hero)) {
+				const veil = across(eye, hero.at, one.at)
+				if (veil > 0) {
+					Option.map(this.cast.read(one.nth), slot => {
+						slot.fade(veil)
+					})
+				}
+			}
 		}
 	}
 

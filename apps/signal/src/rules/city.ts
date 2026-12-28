@@ -222,6 +222,9 @@ export class City implements Land {
 	readonly start: LandStart
 	private readonly eaves: readonly Solid[]
 	private readonly cells = MutableHashMap.empty<number, Cell>()
+	// Ground rays usually ask about the same six-metre cell many times in succession.
+	private lastKey = Infinity
+	private lastCell = Option.none<Cell>()
 	private query = 0
 	private readonly soil: Heights
 	readonly road: Road
@@ -316,7 +319,12 @@ export class City implements Land {
 		})
 	}
 	private cellAt(x: number, z: number) {
-		return Option.getOrUndefined(MutableHashMap.get(this.cells, key(Math.floor(x / SIDE), Math.floor(z / SIDE))))
+		const id = key(Math.floor(x / SIDE), Math.floor(z / SIDE))
+		if (id !== this.lastKey) {
+			this.lastCell = MutableHashMap.get(this.cells, id)
+			this.lastKey = id
+		}
+		return Option.getOrUndefined(this.lastCell)
 	}
 	ground(x: number, z: number) {
 		const soil = this.soil.ground(x, z)

@@ -90,6 +90,15 @@ export type Placed = {
 	readonly stand: boolean
 }
 
+type Bounds = {
+	readonly x0: number
+	readonly x1: number
+	readonly y0: number
+	readonly y1: number
+	readonly z0: number
+	readonly z1: number
+}
+
 export class Solid {
 	readonly eave: Option.Option<Eave>
 	readonly axes: readonly [Vec, Vec, Vec]
@@ -109,7 +118,7 @@ export class Solid {
 	z0: number
 	z1: number
 
-	constructor(placed: Placed, eave = Option.none<Eave>()) {
+	constructor(placed: Placed, eave = Option.none<Eave>(), bounds = Option.none<Bounds>()) {
 		const [right, up, front] = placed.axes
 		this.eave = eave
 		this.axes = placed.axes
@@ -125,6 +134,18 @@ export class Solid {
 			placed.half.y * exactHypot(up.x, up.z),
 			placed.half.z * exactHypot(front.x, front.z)
 		)
+		// Camera panels come with bounds and never need a footprint for contact.
+		const box = Option.getOrUndefined(bounds)
+		if (Predicate.isNotUndefined(box)) {
+			this.x0 = box.x0
+			this.x1 = box.x1
+			this.y0 = box.y0
+			this.y1 = box.y1
+			this.z0 = box.z0
+			this.z1 = box.z1
+			this.outline = []
+			return
+		}
 		const corners = Array.flatMap(SIDES, x =>
 			Array.flatMap(SIDES, y =>
 				Array.map(SIDES, z =>
@@ -232,7 +253,9 @@ export class Solid {
 		const py = y - this.centre.y
 		const pz = z - this.centre.z
 		if (this.radius > 0) return this.gapToPost(px, py, pz, way)
-		const [right, up, front] = this.axes
+		const right = this.axes[0]
+		const up = this.axes[1]
+		const front = this.axes[2]
 		const a = px * right.x + py * right.y + pz * right.z
 		const b = px * up.x + py * up.y + pz * up.z
 		const c = px * front.x + py * front.y + pz * front.z
@@ -289,7 +312,9 @@ export class Cut {
 		this.normal.put(0, 0, 0)
 		this.start.difference(a, solid.centre)
 		this.run.difference(b, a)
-		const [right, up, front] = solid.axes
+		const right = solid.axes[0]
+		const up = solid.axes[1]
+		const front = solid.axes[2]
 		if (solid.radius > 0) return this.round(solid.radius + grow) && this.slab(up, solid.half.y + grow)
 		return (
 			this.slab(right, solid.half.x + grow) &&
@@ -351,7 +376,9 @@ export class Sunk {
 		this.end.difference(b, solid.centre)
 		this.run.difference(this.end, this.start)
 		this.depth = 1e9
-		const [right, up, front] = solid.axes
+		const right = solid.axes[0]
+		const up = solid.axes[1]
+		const front = solid.axes[2]
 		if (solid.radius > 0) {
 			this.axis.put(0, 1, 0)
 			this.face(this.axis, solid.half.y)
@@ -406,7 +433,9 @@ export class Sunk {
 		const length = this.axis.length()
 		if (length < 0.05) return
 		this.axis.put(this.axis.x / length, this.axis.y / length, this.axis.z / length)
-		const [right, up, front] = solid.axes
+		const right = solid.axes[0]
+		const up = solid.axes[1]
+		const front = solid.axes[2]
 		const reach =
 			(edge === right ? 0 : solid.half.x * Math.abs(right.dot(this.axis))) +
 			(edge === up ? 0 : solid.half.y * Math.abs(up.dot(this.axis))) +

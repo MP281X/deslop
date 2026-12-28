@@ -1,7 +1,7 @@
 // Eyes and feet do not see the same town. The eye meets the slopes down
 // to their foundations, and the sheets, flags and leaves above the street.
 // A number shared by several pieces is the whole parasol or lantern to open.
-import {Array, MutableHashMap, Number, Option, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
 import type {City} from '#rules/city.ts'
 import type {Land} from '#rules/land.ts'
@@ -26,16 +26,27 @@ export class Panel extends Solid {
 	readonly sheet: boolean
 	private readonly planes: Float64Array
 	constructor(row: Float64Array, name: string, planes: Float64Array, group: Option.Option<Solid>) {
-		super({
-			axes: [point(row, 11), point(row, 14), point(row, 17)],
-			centre: point(row, 5),
-			half: point(row, 8),
-			moves: false,
-			name,
-			prop: false,
-			radius: atNum(row, 4),
-			stand: false
-		})
+		super(
+			{
+				axes: [point(row, 11), point(row, 14), point(row, 17)],
+				centre: point(row, 5),
+				half: point(row, 8),
+				moves: false,
+				name,
+				prop: false,
+				radius: atNum(row, 4),
+				stand: false
+			},
+			Option.none(),
+			Option.some({
+				x0: atNum(row, 20),
+				x1: atNum(row, 21),
+				y0: atNum(row, 22),
+				y1: atNum(row, 23),
+				z0: atNum(row, 24),
+				z1: atNum(row, 25)
+			})
+		)
 		this.large = atNum(row, 1) > 0
 		this.group = Option.getOrElse(group, () => this)
 		this.planes = planes
@@ -90,7 +101,7 @@ export class CityView implements Scenery {
 	private readonly rows: Float64Array
 	private readonly planes: Float64Array
 	private readonly names: readonly string[]
-	private readonly panels = MutableHashMap.empty<number, Panel>()
+	private readonly panels = Array.empty<Panel>()
 	private readonly cells = MutableHashMap.empty<number, number[]>()
 	private readonly seen: Uint32Array
 	private readonly hull: readonly {readonly offset: Vec; readonly panel: Panel; readonly rest: Panel}[]
@@ -137,6 +148,7 @@ export class CityView implements Scenery {
 	}
 	// The hull and lift move separately. Keep the same planes for the lifetime of a fade.
 	sync() {
+		this.land.road.sync()
 		for (const face of this.hull) face.panel.move(face.rest, face.offset)
 	}
 	private cell(id: number) {
@@ -157,23 +169,19 @@ export class CityView implements Scenery {
 		return this.land.ground(x, z)
 	}
 	private panel(j: number): Panel {
-		return pipe(
-			this.panels,
-			MutableHashMap.get(j),
-			Option.getOrElse(() => {
-				const row = this.rows.subarray(j * WIDTH, Number.increment(j) * WIDTH)
-				const first = atNum(row, 3)
-				const group = atNum(row, 2)
-				const wall = new Panel(
-					row,
-					this.names[atNum(row, 0)] ?? 'wall',
-					first < 0 ? this.planes.subarray(0, 0) : this.planes.subarray(first, first + 20),
-					group < 0 ? Option.none() : Option.some(this.panel(group))
-				)
-				MutableHashMap.set(this.panels, j, wall)
-				return wall
-			})
+		const cached = this.panels[j]
+		if (Predicate.isNotUndefined(cached)) return cached
+		const row = this.rows.subarray(j * WIDTH, Number.increment(j) * WIDTH)
+		const first = atNum(row, 3)
+		const group = atNum(row, 2)
+		const wall = new Panel(
+			row,
+			this.names[atNum(row, 0)] ?? 'wall',
+			first < 0 ? this.planes.subarray(0, 0) : this.planes.subarray(first, first + 20),
+			group < 0 ? Option.none() : Option.some(this.panel(group))
 		)
+		this.panels[j] = wall
+		return wall
 	}
 	private consider(j: number, x: number, z: number, r: number, list: Solid[]) {
 		if (this.seen[j] === this.turn) return

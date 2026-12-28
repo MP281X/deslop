@@ -215,12 +215,16 @@ export class Many {
 	}
 
 	private spawn(slot: number, at: SpawnPoint) {
+		if (this.on[slot] === 1) this.forget(slot)
 		// A raised body can be seen before the next tick. Its bones must already be here.
 		const seat = this.seatAt(slot, at)
 		seat.fighter.pose(1 / HZ)
 		this.seats[slot] = Option.some(seat)
 		this.on[slot] = 1
 		this.born[slot] = Number.increment(this.born[slot] ?? 0)
+		// A new body, even a metre from the old one, is a cut for both the lens and the painted pose.
+		// Use the shared tick, not this replica’s local birth counter. Water rescues have positive times.
+		seat.fighter.ground.returned = -Number.increment(this.tick)
 		this.gather()
 	}
 
@@ -232,9 +236,14 @@ export class Many {
 	leave(slot: number) {
 		this.on[slot] = 0
 		this.gather()
-		for (const seat of this.present) seat.fighter.leaves(slot, this.nobody)
+		this.forget(slot)
+	}
+
+	private forget(slot: number) {
 		for (const mind of this.minds) mind.forget(slot)
-		for (const seat of this.present) {
+		// A friend who reconnects must not keep aiming at a fighter replaced while away.
+		for (const seat of Array.getSomes(this.seats)) {
+			seat.fighter.leaves(slot, this.nobody)
 			Option.map(seat.pilot, pilot => {
 				pilot.input.leaves(slot)
 			})

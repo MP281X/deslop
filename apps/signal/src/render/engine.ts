@@ -3,7 +3,7 @@ import {
 	Array,
 	Effect,
 	Function,
-	Latch,
+	Fiber,
 	MutableHashMap,
 	MutableRef,
 	Number,
@@ -1211,26 +1211,18 @@ function runsOf(
 		readonly ink: number
 		readonly isWet: boolean
 		readonly lies: boolean
-		readonly sets: Option.Option<InkPrograms>
+		readonly sets: InkPrograms
 	}
 ) {
 	const floor = q.type === SlotType.DryFloor && style.isWet ? SlotType.WetFloor : q.type
 	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : floor
-	return pipe(
-		style.sets,
-		Option.filter(() => style.ink >= 1 || style.lies),
-		Option.match({
-			onNone: () => [{count: q.count, pipe: style.closed[type] ?? Option.none()}],
-			onSome: sets =>
-				style.ink >= 1
-					? [{count: q.count, pipe: sets.inked[type] ?? Option.none()}]
-					: [
-							{count: q.sides.paint, pipe: style.closed[type] ?? Option.none()},
-							{count: q.sides.across, pipe: sets.torn[type] ?? Option.none()},
-							{count: q.sides.ink, pipe: sets.inked[type] ?? Option.none()}
-						]
-		})
-	)
+	if (style.ink >= 1) return [{count: q.count, pipe: style.sets.inked[type] ?? Option.none()}]
+	if (!style.lies) return [{count: q.count, pipe: style.closed[type] ?? Option.none()}]
+	return [
+		{count: q.sides.paint, pipe: style.closed[type] ?? Option.none()},
+		{count: q.sides.across, pipe: style.sets.torn[type] ?? Option.none()},
+		{count: q.sides.ink, pipe: style.sets.inked[type] ?? Option.none()}
+	]
 }
 
 export const createEngine = Effect.fn('Render.createEngine')(function* (
@@ -1503,19 +1495,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{concurrency: 'unbounded'}
 		)
 	})
-	const closed = yield* programsFor({paintOnly: 1})
-	// Ink alone and the torn edge are built behind the first picture, long before a blow can ask for them.
-	const shown = yield* Latch.make()
-	const inkPrograms = MutableRef.make(Option.none<InkPrograms>())
-	yield* shown.await.pipe(
-		Effect.andThen(Effect.all({inked: programsFor({inkOnly: 1}), torn: programsFor({})}, {concurrency: 'unbounded'})),
-		Effect.map(built => {
-			inkPrograms.current = Option.some(built)
-		}),
-		Effect.ignore({log: 'Error', message: 'Ink could not be built'}),
-		Effect.forkScoped
+	// Issue all three finishes together. A first blow can tear the painted street immediately.
+	const finishes = yield* Effect.forkChild(
+		Effect.all(
+			{closed: programsFor({paintOnly: 1}), inked: programsFor({inkOnly: 1}), torn: programsFor({})},
+			{concurrency: 'unbounded'}
+		)
 	)
-
 	const [
 		soil,
 		river,
@@ -1778,6 +1764,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		layout: lightRoomPipe.getBindGroupLayout(0)
 	})
 
+	const finishesReady = yield* Fiber.join(finishes)
 	const cast = yield* createCast({
 		common: commonWgsl,
 		depthFormat,
@@ -2006,12 +1993,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				view,
 				wasCut: anchorState.wasCut
 			})
-			const cut = Option.filter(Option.some(cutSides), () => anchorState.wasCut && Option.isSome(inkPrograms.current))
+			const cut = Option.filter(Option.some(cutSides), () => anchorState.wasCut)
 			Option.map(cut, sides => {
 				sides.read(1 - ink)
 			})
 			const lying =
-				ink < 1 && Option.isSome(inkPrograms.current)
+				ink < 1
 					? lyingOf(
 							Option.fromUndefinedOr(drawOptions.state?.zone),
 							Option.fromUndefinedOr(drawOptions.state?.ebb),
@@ -2175,7 +2162,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						Array.forEach(
 							Option.isSome(one)
 								? [{count: q.count, pipe: one}]
-								: runsOf(q, {closed, ink, isWet: hour.rain > 0, lies: Option.isSome(lying), sets: inkPrograms.current}),
+								: runsOf(q, {
+										closed: finishesReady.closed,
+										ink,
+										isWet: hour.rain > 0,
+										lies: Option.isSome(lying),
+										sets: finishesReady
+									}),
 							run => {
 								Option.map(run.pipe, program => {
 									if (run.count === 0) return
@@ -2334,7 +2327,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			landRanges.upload(device.queue)
 			faces.upload(device.queue)
 			device.queue.submit([encoder.finish()])
-			shown.openUnsafe()
 		},
 		drop: stream.drop,
 		frameLayout: fullLayout,

@@ -47,7 +47,13 @@ export class StretchError {
 	}
 }
 
-export type StretchEntry = {extra: Option.Option<StretchExtra>; is: string; readonly spec: StretchSpec; turn: number}
+export type StretchEntry = {
+	extra: Option.Option<StretchExtra>
+	failed: boolean
+	is: string
+	readonly spec: StretchSpec
+	turn: number
+}
 
 type UploadJob = {
 	readonly end: Option.Option<() => void>
@@ -65,7 +71,7 @@ export type StretchLoaderOptions = {
 	readonly ahead?: number
 	readonly backend: StretchBackend
 	readonly list: readonly StretchSpec[]
-	readonly onPart?: (name: string, workMs: number) => void
+	readonly onPart?: (workMs: number) => void
 	readonly target: StretchUploadTarget
 }
 
@@ -191,7 +197,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 
 export class StretchLoader {
 	readonly far: Option.Option<StretchEntry>
-	readonly onPart: Option.Option<(name: string, workMs: number) => void>
+	readonly onPart: Option.Option<(workMs: number) => void>
 
 	private readonly ahead: number
 	private readonly backend: StretchBackend
@@ -208,7 +214,7 @@ export class StretchLoader {
 		this.onPart = Option.fromUndefinedOr(options.onPart)
 		this.target = options.target
 		const entries = Array.map(options.list, spec => {
-			const entry: StretchEntry = {extra: Option.none(), is: 'away', spec, turn: 0}
+			const entry: StretchEntry = {extra: Option.none(), failed: false, is: 'away', spec, turn: 0}
 			MutableHashMap.set(this.state, spec.id, entry)
 			return entry
 		})
@@ -272,7 +278,7 @@ export class StretchLoader {
 	}
 
 	private setTurnState(id: string, mine: number, nextState: string) {
-		if (this.isTurn(id, mine)) this.setEntry(id, entry => ({...entry, is: nextState}))
+		if (this.isTurn(id, mine)) this.setEntry(id, entry => ({...entry, failed: nextState === 'away', is: nextState}))
 	}
 
 	private bringId(id: string) {
@@ -291,7 +297,7 @@ export class StretchLoader {
 							if (!this.isTurn(id, mine)) return
 							this.setEntry(id, entry => ({...entry, extra: Option.some(built.extra), is: 'loading'}))
 							Option.map(this.onPart, report => {
-								report(id, ms)
+								report(ms)
 							})
 							if (this.target.init(id, built.body) < 0) {
 								return yield* Effect.fail(
@@ -314,9 +320,15 @@ export class StretchLoader {
 							this.setTurnState(id, mine, 'here')
 						}),
 						() =>
-							Effect.sync(() => {
-								this.setTurnState(id, mine, 'away')
-							})
+							Effect.andThen(
+								// Immediately retry one missed download. A sustained outage should not start a request every frame.
+								initial.failed ? Effect.sleep('500 millis') : Effect.void,
+								Effect.sync(() => {
+									if (!this.isTurn(id, mine)) return
+									this.setTurnState(id, mine, 'away')
+									this.hereIndex = -1
+								})
+							)
 					)
 				}
 			})
@@ -371,13 +383,7 @@ export class StretchLoader {
 			) {
 				return Result.failVoid
 			}
-			return Result.succeed(
-				Effect.tapError(this.bringId(wayEntry.spec.id), () =>
-					Effect.sync(() => {
-						this.hereIndex = -1
-					})
-				)
-			)
+			return Result.succeed(this.bringId(wayEntry.spec.id))
 		})
 		if (Option.isSome(this.far) && Option.contains(this.status('far'), 'away')) return [this.bringId('far'), ...starts]
 		return starts

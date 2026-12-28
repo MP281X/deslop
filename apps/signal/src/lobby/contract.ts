@@ -51,31 +51,19 @@ export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbo
 	width: Schema.Finite
 }) {}
 
-const Label = Schema.String.check(Schema.isMaxLength(32))
-const TimingRow = Schema.Tuple([
-	Label,
-	Schema.Int,
-	Schema.Int,
-	Schema.Int,
-	Schema.Int,
-	Schema.Int,
-	Schema.Int,
-	Schema.Int
-])
-
+// A start sample is fixed-size. File names, phase labels and per-file timings stay on the device.
 export class StartRecord extends Schema.Class<StartRecord, {readonly brand: unique symbol}>('signal/StartRecord')({
-	bytes: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])).check(Schema.isMaxLength(128)),
-	files: Schema.Array(TimingRow).check(Schema.isMaxLength(17)),
+	bytes: Schema.Int,
 	first: Schema.Int,
 	gpu: Schema.Int,
 	kept: Schema.Boolean,
 	load: Schema.Int,
-	marks: Schema.Array(Schema.Tuple([Label, Schema.Int])).check(Schema.isMaxLength(32)),
-	parts: Schema.Record(Label, Schema.Tuple([Schema.Int, Schema.Int])).check(Schema.isMaxProperties(16)),
 	ready: Schema.Int,
-	run: Schema.Int,
-	runs: Schema.Int
+	runs: Schema.Int,
+	work: Schema.Int
 }) {}
+
+export const WORLD_FULL = 'World is full'
 
 export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: unique symbol}>()('LobbyError', {
 	message: Schema.String

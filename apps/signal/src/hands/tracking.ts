@@ -44,6 +44,9 @@ export class Tracking {
 	private held = 0
 	private freed = 1
 	private prior = 0
+	private readonly released = new Vec()
+	private readonly enemyAt = new Vec()
+	direction = 0
 	private returned = -1e9
 	private readonly was = new Vec(1e9)
 	private readonly x = new Spring()
@@ -60,7 +63,11 @@ export class Tracking {
 		this.prior = yaw
 	}
 
+	// Movement always uses the picture already shown, even when the arm folded against a wall.
 	get yaw() {
+		return this.view.aspect > 0 ? this.view.yaw : this.wanted
+	}
+	get wanted() {
 		return this.pan.value
 	}
 	get speed() {
@@ -76,6 +83,15 @@ export class Tracking {
 			this.walks = 0
 		}
 		if (input.turning) this.pan.speed = 0
+		if (input.x !== 0 && Option.isNone(this.lock)) {
+			const sign = -Math.sign(input.x)
+			if (this.direction !== sign) {
+				this.pan.reset(this.yaw)
+				this.prior = this.yaw
+				this.horizontal = 0
+			}
+			this.direction = sign
+		}
 		if (Option.isSome(this.lock)) this.pull -= input.x * TURN
 		else this.horizontal -= input.x * TURN
 		this.vertical += input.y * TURN * 0.6
@@ -152,6 +168,8 @@ export class Tracking {
 			this.z.reset(hero.place.z)
 			this.pan.speed = 0
 		}
+		if (this.free === 0) this.released.set(hero.place)
+		if (Option.isSome(this.lock) || (this.free > 0.3 && this.released.distance(hero.place) > 0.1)) this.direction = 0
 		this.free += dt
 		this.x.ease(hero.place.x, 11, dt, 1e9, this.was.x)
 		this.z.ease(hero.place.z, 11, dt, 1e9, this.was.z)
@@ -170,7 +188,7 @@ export class Tracking {
 		if (Predicate.isNotUndefined(enemy)) {
 			this.pan.speed += clamp(this.horizontal * 18, -1.5, 1.5)
 			this.horizontal = 0
-			this.face(new Vec().difference(enemy.place, at), dt, arm, shown)
+			this.face(this.enemyAt.difference(enemy.place, at), dt, arm, shown)
 		} else {
 			this.pan.value = bearing(this.pan.value + dx)
 			this.horizontal -= dx
@@ -186,17 +204,12 @@ export class Tracking {
 
 	private face(to: Vec, dt: number, arm: number, shown: number) {
 		const held = this.view.aspect > 1 ? 7.5 : 6.3
-		const yaw = this.yaw
+		const yaw = this.wanted
 		const speed = this.pan.speed
 		const angle = Math.atan2(to.x, to.z)
 		const offset = (1.8 / held) * clamp((shown / held) * 1.3, 0.2, 1)
-		this.pan.ease(
-			yaw + bearing(angle + offset - yaw),
-			12 * smaller(1, Math.hypot(to.x, to.z) / 1.2),
-			dt,
-			Math.PI * (1 + 0.5 * clamp(Number.decrement(Math.abs(bearing(angle - yaw)))))
-		)
-		const most = 14 / arm
+		this.pan.ease(yaw + bearing(angle + offset - yaw), 7 * smaller(1, Math.hypot(to.x, to.z) / 1.8), dt, 1.15)
+		const most = (65 * dt) / arm
 		const change = this.pan.speed - speed
 		if (Math.abs(change) > most && this.pan.speed * change > 0) {
 			this.pan.speed = speed + clamp(change, -most, most)
@@ -206,7 +219,7 @@ export class Tracking {
 
 	private drift(hero: Fighter, dt: number) {
 		const go = Math.hypot(this.x.speed, this.z.speed)
-		const angle = bearing(Math.atan2(this.x.speed, this.z.speed) - this.yaw)
+		const angle = bearing(Math.atan2(this.x.speed, this.z.speed) - this.wanted)
 		this.drifts = Math.abs(angle) > (this.drifts ? 0.06 : 0.35)
 		this.walks = go > 1.5 && angle * this.speed > -0.02 ? this.walks + dt : 0
 		const turn =
@@ -220,8 +233,16 @@ export class Tracking {
 	// Wait for space to turn. A thumb's remaining turn is still owed.
 	wait(dt: number, clear: (yaw: number) => boolean, options: {readonly fresh: boolean}) {
 		this.rest = 0
+		if (this.direction !== 0 && !options.fresh) {
+			// A corner can stop a turn, but cannot save up an orbit for later.
+			const angle = bearing(this.wanted - this.yaw)
+			this.pan.value = bearing(this.yaw + this.direction * clamp(angle * this.direction, 0, 0.24))
+			this.prior = this.wanted
+			this.freed = 1
+			return
+		}
 		if (!options.fresh) {
-			const angle = bearing(this.yaw - this.prior)
+			const angle = bearing(this.wanted - this.prior)
 			const ok = (share: number) => clear(this.prior + angle * share)
 			if (Math.abs(angle) > 1e-4 && this.held < 0.4 && ok(0) && !ok(1)) {
 				const by = pipe([0.75, 0.5, 0.25], Array.findFirst(ok), Option.getOrElse(Function.constant(0)))
@@ -235,15 +256,15 @@ export class Tracking {
 				this.held = larger(0, this.held - dt * 0.5)
 			}
 		}
-		this.prior = this.yaw
+		this.prior = this.wanted
 		if (this.rest === 0) this.freed = smaller(1, this.freed + dt * 6)
 	}
 
 	future(at: Vec) {
 		const angle = Option.match(this.lock, {
 			onNone: () => this.horizontal,
-			onSome: foe => bearing(Math.atan2(foe.place.x - at.x, foe.place.z - at.z) - this.yaw)
+			onSome: foe => bearing(Math.atan2(foe.place.x - at.x, foe.place.z - at.z) - this.wanted)
 		})
-		return this.yaw + this.rest + clamp(angle, -0.5, 0.5)
+		return this.wanted + this.rest + clamp(angle, -0.5, 0.5)
 	}
 }

@@ -215,7 +215,9 @@ export class Phone {
 		const behind = this.closed.m.tick >= this.since + RENEWS && this.closed.m.tick < tick
 		if (this.renewing || behind) this.renew()
 		if (this.live.m.tick < tick) this.run(tick, this.live, this.ahead)
-		if (tick % (HZ / PICTURES) === 0) this.paint()
+		if (tick % (HZ / PICTURES) === 0 || this.shown[this.slot]?.returned !== this.live.v[this.slot]?.returned) {
+			this.paint()
+		}
 	}
 
 	private run(tick: number, game: Game, inputs: readonly ActorInput[]) {

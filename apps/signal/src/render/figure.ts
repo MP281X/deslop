@@ -281,7 +281,8 @@ export class FigureSlot {
 		const dz = atNum(this.words, 11) - view.eye[2]
 		const d = Math.hypot(dx, dy, dz)
 		this.distance = d
-		this.low = !this.local && Option.isSome(this.model.slim) && d / (0.835 * view.zoom) > (this.low ? 5 : 5.6)
+		this.low =
+			!this.local && Option.isSome(this.model.slim) && (this.fading || d / (0.835 * view.zoom) > (this.low ? 5 : 5.6))
 		this.seen = view.sees(dx, dy, dz, 3) && !view.mask.behind(dx, dy, dz, 3)
 		this.away = !this.seen && !view.sees(dx, dy, dz, 12)
 		this.short = d > 4.4

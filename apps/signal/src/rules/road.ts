@@ -118,6 +118,12 @@ class Feature {
 			return solid
 		}).follow(rest, this.by)
 	}
+	// A camera can keep a wall between queries. Move that same solid on its drawing tick.
+	sync() {
+		const wall = Option.getOrUndefined(this.wall)
+		const rest = Option.getOrUndefined(this.rest)
+		if (Predicate.isNotUndefined(wall) && Predicate.isNotUndefined(rest)) wall.follow(rest, this.by)
+	}
 	visit(query: number, x: number, z: number, r: number, found: Solid[]) {
 		if (this.last === query || this.deck) return
 		this.last = query
@@ -197,6 +203,7 @@ export class Road {
 	readonly line: Line
 	readonly works: Crossing
 	private readonly cells = MutableHashMap.empty<number, Feature[]>()
+	private readonly moving = Array.empty<Feature>()
 	private winner = -1
 	private query = 0
 	constructor(plan: Parcel) {
@@ -207,6 +214,7 @@ export class Road {
 		const points = plan.doubles()
 		forRange(0, rows.length / WIDTH, i => {
 			const part = new Feature(rows.subarray(i * WIDTH, Number.increment(i) * WIDTH), points, names, this.works)
+			if (part.move >= 0 && !part.deck) this.moving[this.moving.length] = part
 			visit(part.x, part.z, part.far + (part.move < 0 ? 0 : 3), id => {
 				const bin = pipe(
 					this.cells,
@@ -220,6 +228,9 @@ export class Road {
 				bin[bin.length] = part
 			})
 		})
+	}
+	sync() {
+		for (const part of this.moving) part.sync()
 	}
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)

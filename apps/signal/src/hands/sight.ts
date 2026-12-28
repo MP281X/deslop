@@ -5,7 +5,7 @@ import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 import {Panel} from './city-view.ts'
 import type {Scenery} from './city-view.ts'
 import type {Framing} from './framing.ts'
-import {Around, apart, cuts, large, slim} from './room.ts'
+import {Around, Panels, apart, cuts, large, sheet, slim} from './room.ts'
 import type {Room} from './room.ts'
 
 import type {Opening} from '#render/engine.ts'
@@ -131,6 +131,12 @@ export class Sight {
 	private readonly seen = new WeakMap<Solid, Veil>()
 	private readonly holes = Array.makeBy(HOLES, () => new Hole())
 	private list = Array.empty<Veil>()
+	private readonly small = new Panels()
+	private readonly last = new WeakMap<Solid, number>()
+	private readonly both = Array.empty<Solid>()
+	private picture = 0
+	private readonly low = new Vec()
+	private readonly high = new Vec()
 	private shut = 0
 	private veil = 0
 	private opens: readonly Veil[] = []
@@ -183,13 +189,13 @@ export class Sight {
 			left.hand.at,
 			right.hand.at
 		]
-		const low = new Vec().set(this.view.eye)
-		const high = new Vec().set(this.view.eye)
+		const low = this.low.set(this.view.eye)
+		const high = this.high.set(this.view.eye)
 		for (const v of joints) {
 			low.put(smaller(low.x, v.x), smaller(low.y, v.y), smaller(low.z, v.z))
 			high.put(larger(high.x, v.x), larger(high.y, v.y), larger(high.z, v.z))
 		}
-		const small = Array.filter(
+		const small = this.small.within(
 			walls,
 			wall =>
 				!large(wall) &&
@@ -200,20 +206,29 @@ export class Sight {
 				wall.z0 <= high.z + 0.13 &&
 				wall.z1 >= low.z - 0.13
 		)
-		return pipe(
-			joints,
-			Array.map((point, index) => {
-				const hits = Array.filter(small, wall => cuts(wall, point, this.view.eye, index < 5 ? 0.12 : 0))
-				for (const wall of hits) this.told(wall, who).hits += index < 3 ? 15 : 1
-				return hits.length
-			}),
-			Array.countBy(n => n > 0)
-		)
+		if (Array.isArrayEmpty(small)) return 0
+		const seen = {n: 0}
+		Array.forEach(joints, (point, index) => {
+			const hit = {any: false}
+			for (const wall of small) {
+				if (cuts(wall, point, this.view.eye, index < 5 ? 0.12 : 0)) {
+					this.told(wall, who).hits += index < 3 ? 15 : 1
+					hit.any = true
+				}
+			}
+			if (hit.any) seen.n += 1
+		})
+		return seen.n
 	}
 
 	private poles(body: Fighter, who: number) {
 		for (const wall of this.room.close) {
-			if (who === 0 && !large(wall) && apart(wall, this.view.eye) < 1.15) {
+			if (
+				who === 0 &&
+				!large(wall) &&
+				(sheet(wall) || wall.beside(this.view.eye.x, this.view.eye.z, 1.3)) &&
+				apart(wall, this.view.eye) < 1.15
+			) {
 				this.told(wall, who).post = 2
 			} else if (!large(wall) && slim(wall)) {
 				const on = pole(wall, body, this.view, who)
@@ -225,6 +240,22 @@ export class Sight {
 		}
 	}
 
+	private together(other: readonly Solid[]) {
+		this.picture = Number.increment(this.picture)
+		const cursor = {n: 0}
+		for (const walls of [this.room.close, other]) {
+			for (const wall of walls) {
+				if (this.last.get(wall) !== this.picture) {
+					this.last.set(wall, this.picture)
+					this.both[cursor.n] = wall
+					cursor.n += 1
+				}
+			}
+		}
+		this.both.length = cursor.n
+		return this.both
+	}
+
 	step(hero: Fighter, lock: Option.Option<Fighter>, dt: number) {
 		for (const veil of this.list) veil.start()
 		const n = this.count(hero, this.room.close, 0)
@@ -233,12 +264,7 @@ export class Sight {
 		const other = Option.getOrUndefined(lock)
 		if (Predicate.isNotUndefined(other)) {
 			// Both searches borrow the same panels. Compare their identity, not every plane and vertex.
-			const seen = new WeakSet<Solid>()
-			const both = Array.filter([...this.room.close, ...this.around.take(other.place, 4, dt)], wall => {
-				if (seen.has(wall)) return false
-				seen.add(wall)
-				return true
-			})
+			const both = this.together(this.around.take(other.place, 4, dt))
 			this.wall = this.walled(other, both)
 			this.veil = this.count(other, both, 1) > 2 ? this.veil + dt : 0
 		} else {
@@ -246,6 +272,7 @@ export class Sight {
 		}
 		this.poles(hero, 0)
 		if (Predicate.isNotUndefined(other)) this.poles(other, 1)
+		if (Array.isArrayEmpty(this.list)) return
 		this.list = Array.filter(this.list, veil => {
 			veil.weigh(dt, veil.who === 1 ? this.veil : this.shut)
 			if (veil.stay > 0) return true

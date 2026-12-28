@@ -157,6 +157,20 @@ const silent: Line = {
 }
 
 describe('one lobby', () => {
+	it('keeps the replacement line when ending the old one immediately disconnects it', () => {
+		const lobby = newLobby(0)
+		const first: Line = {
+			...silent,
+			end() {
+				lobby.disconnect(0, first, {lost: true})
+			}
+		}
+		assert.deepStrictEqual(lobby.connect('friend-alpha', first), Option.some(0))
+		assert.deepStrictEqual(lobby.connect('friend-alpha', silent), Option.some(0))
+		assert.deepStrictEqual(lobby.connect('friend-bravo', silent), Option.some(1))
+		assert.strictEqual(lobby.game.m.on[0], 1)
+	})
+
 	it('keeps two phones in the same fight, 150 ms away and with one connection stalled', () => {
 		const lobby = newLobby(1)
 		const first = new Friend(lobby, 'friend-one')

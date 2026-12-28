@@ -176,8 +176,8 @@ export function projectMatrix(options: {
 	function dot(p: Vec3) {
 		return p[0] * options.eye[0] + p[1] * options.eye[1] + p[2] * options.eye[2]
 	}
-	const mA = span > 0 ? 1 / 220 : 14_000 / 13_999
-	const mB = span > 0 ? 0 : -mA
+	const mA = span > 0 ? 1 / 220 : 140_000 / 139_999
+	const mB = span > 0 ? 0 : -0.1 * mA
 	forRange(0, 3, j => {
 		const rj = r[j] ?? 0
 		const uj = u[j] ?? 0

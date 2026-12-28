@@ -24,7 +24,7 @@ import type {OpeningScreen} from './opening.ts'
 import {playerOf} from './player.ts'
 import {returning} from './return.ts'
 import {markStartPhase} from './start-record.ts'
-import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
+import type {StartTracker} from './start-record.ts'
 
 import cityUrl from '#bin/lisbon.bin?url'
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
@@ -33,6 +33,7 @@ import {Arrival} from '#figure/settle.ts'
 import type {Player} from '#hands/hands.ts'
 import {shiftOf} from '#hands/marks.ts'
 import type {Standing} from '#hands/marks.ts'
+import {waitingThumbs} from '#hands/waiting.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
 import type {Engine} from '#render/engine.ts'
@@ -100,10 +101,11 @@ export type FriendsSession = {
 		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
 		noise: Uint8Array
 	) => readonly WireEvent[]
+	readonly full: () => boolean
 	readonly lost: () => boolean
 	readonly people: () => number
 	readonly player: () => Option.Option<Player>
-	readonly reportStart: (record: StartRecordSnapshot) => void
+	readonly reportStart: (record: ReturnType<StartTracker['snapshot']>) => void
 	readonly standing: () => readonly Standing[]
 	readonly tick: (
 		nowMs: number,
@@ -177,6 +179,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	const canvas = document.createElement('canvas')
 	canvas.tabIndex = 0
 	options.screen.replaceChildren(canvas)
+	const waiting = waitingThumbs(canvas, yield* Effect.abortSignal)
 
 	const calm = matchMedia('(prefers-reduced-motion: reduce)')
 	const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
@@ -203,16 +206,25 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	return yield* Effect.gen(function* () {
 		const runStretch = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 		const lost = yield* Deferred.make<string>()
+		const resumes = Option.contains(returning(), true) || everRan.current
+		const map = yield* pipe(
+			Effect.all([Effect.promise(() => import('./running.ts')), loadParcel(cityUrl)], {concurrency: 'unbounded'}),
+			Effect.map(pair => {
+				const located = pair[0].locate({bytes: pair[1]})
+				if (resumes) options.onLand(located.another)
+				return {located, motion: pair[0]}
+			}),
+			Effect.forkScoped
+		)
 		const models = yield* Fiber.join(forms)
 		const compressed = yield* Deferred.make<boolean>()
 		const backend: WorkerBackend = yield* createWorkerBackend(models, Deferred.await(compressed))
 		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
-		const map = yield* pipe(
-			Effect.all([Effect.promise(() => import('./running.ts')), loadParcel(cityUrl)], {concurrency: 'unbounded'}),
-			Effect.map(pair => ({located: pair[0].locate({bytes: pair[1]}), motion: pair[0]})),
-			Effect.forkScoped
-		)
+		const sight = yield* Effect.forkScoped(loadParcel(sightUrl))
+		const foe = yield* Effect.forkScoped(loadFigure(backend, FOE_LOOK))
+		const slim = yield* Effect.forkScoped(Effect.promise(() => import('#figure/slim.ts')))
+		const brushes = yield* Effect.forkScoped(Effect.promise(() => import('#paint/effects.ts')))
 		markStartPhase('gpu:start')
 		const paint = MutableRef.make(Option.none<Effects>())
 		const engine: Engine = yield* createEngine(canvas, {
@@ -234,11 +246,27 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			ahead: 1,
 			backend,
 			list: DEFAULT_STRETCHES,
-			onPart: (name, workMs) => {
-				options.tracker.notePart(name, workMs)
+			onPart: workMs => {
+				options.tracker.notePart(workMs)
 			},
 			target: engine
 		})
+		// Finish the fighting shaders while the worker unpacks the first stretch, not during the first fight.
+		const fight = yield* Effect.forkScoped(
+			Effect.gen(function* () {
+				const program = yield* Fiber.join(brushes)
+				const location = yield* Fiber.join(map)
+				const effects = yield* program.makeEffects(engine, location.located.city)
+				yield* effects.grow
+				return effects
+			})
+		)
+		const distant = yield* pipe(
+			slim,
+			Fiber.join,
+			Effect.flatMap(program => program.loadSlim(backend, engine.cast)),
+			Effect.forkScoped
+		)
 		yield* loader.first(0)
 
 		engine.cast.add(yield* Fiber.join(hero))
@@ -255,7 +283,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		)
 		const arrival = new Arrival({x: spawn[0], y: spawn[1], z: spawn[2]})
 		const setup = yield* Fiber.join(map)
-		const resumes = Option.contains(returning(), true) || everRan.current
 		const street =
 			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
 		document.body.classList.toggle('returning', !street)
@@ -274,19 +301,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			arrival.step(1)
 		}
 
-		// Never join a running fight before we have the enemy and the crowd.
-		// Load them alongside the streets, after the first real picture.
-		const [sight] = yield* Effect.all(
-			[
-				loadParcel(sightUrl),
-				Effect.map(loadFigure(backend, FOE_LOOK), engine.cast.add),
-				Effect.flatMap(
-					Effect.promise(() => import('#figure/slim.ts')),
-					program => program.loadSlim(backend, engine.cast)
-				)
-			],
-			{concurrency: 'unbounded'}
-		)
+		// Do not show the running world until the whole cast is ready.
+		engine.cast.add(yield* Fiber.join(foe))
+		yield* Fiber.join(distant)
 		const world = yield* setup.motion.running({
 			...setup.located,
 			canvas,
@@ -295,8 +312,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				runStretch(effect)
 			},
 			screen: options.screen,
-			sight
+			sight: yield* Fiber.join(sight)
 		})
+		paint.current = Option.some(yield* Fiber.join(fight))
 		options.onLand(world.another)
 		function readControlInput() {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
@@ -354,7 +372,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			if (
 				!openingDone.current &&
 				resumes &&
-				!Option.exists(options.friends.current, session => Option.isSome(session.player()))
+				!Option.exists(options.friends.current, session => session.full() || Option.isSome(session.player()))
 			) {
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
@@ -453,20 +471,10 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				options.tracker.noteRuns()
 				if (!street) uncover()
 				runStretch(
-					Effect.promise(() => import('#paint/effects.ts')).pipe(
-						Effect.flatMap(program => program.makeEffects(engine, world.localGame.land)),
-						Effect.map(fx => {
-							paint.current = Option.some(fx)
-							runStretch(fx.grow)
-						}),
-						Effect.tapCause(cause => Deferred.succeed(lost, Cause.pretty(cause))),
-						Effect.ignore({log: 'Error', message: 'Fight could not be drawn'})
-					)
-				)
-				runStretch(
 					Effect.andThen(
 						Deferred.await(reveal),
 						Effect.sync(() => {
+							world.hands.adopt(waiting)
 							uncovered.current = true
 							options.tracker.noteReady()
 							markStartPhase('ready')
@@ -474,7 +482,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					)
 				)
 			}
-			if (!startReported.current && options.tracker.snapshot().ready > 0) {
+			if (!startReported.current && options.tracker.ready) {
 				Option.map(options.friends.current, session => {
 					startReported.current = true
 					session.reportStart(options.tracker.snapshot())

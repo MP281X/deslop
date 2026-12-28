@@ -209,6 +209,24 @@ describe('a held stick and an upward flick', () => {
 })
 
 describe('meeting in the square', () => {
+	it('a returning friend does not aim at a new enemy in the same place', () => {
+		const land = createTestLand()
+		const game = new Game(land)
+		game.start(1, 1)
+		const input = new ActorInput()
+		input.lock = FRIENDS
+		game.m.hear(0, input)
+		const friend = Option.getOrThrow(game.m.fighter(0))
+		wait(game, 1)
+		assert.strictEqual(friend.foe.slot, FRIENDS)
+		game.m.leave(0)
+		game.m.raise(FRIENDS, 100, Option.some(land.start.foe), 0)
+		game.m.resume(0)
+		game.m.heard(0, input)
+		assert.strictEqual(input.lock, -1)
+		assert.strictEqual(friend.foe.slot, -1)
+	})
+
 	it('leaves room for friends and offers the next arrival a fight even with a friend still beside the ink', () => {
 		const land = createTestLand()
 		const game = new Game({...land, encounters: [{at: land.start.foe, radius: 7, sand: false}]})

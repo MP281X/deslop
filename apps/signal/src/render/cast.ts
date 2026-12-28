@@ -71,7 +71,7 @@ function bindSlotMesh(pass: GPURenderPassEncoder, slot: FigureSlot, bodyPipe: GP
 }
 
 function drawSlotRibbons(pass: GPURenderPassEncoder, slot: FigureSlot, bandPipe: GPURenderPipeline) {
-	if (slot.ribbons > 0) {
+	if (!slot.fading && slot.ribbons > 0) {
 		pass.setPipeline(bandPipe)
 		pass.draw(152, slot.ribbons)
 	}
@@ -332,12 +332,21 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			)
 			for (const slot of list) {
 				if (!slot.grouped && slot.visible && slot.inView) {
-					bindSlotMesh(pass, slot, pFill, slot.geometry.cut)
+					// A crowd uses the same silhouette even when a friend crosses the lens.
+					// Its individual fade is not shared with the rest of the batch.
+					bindSlotMesh(
+						pass,
+						slot,
+						pFill,
+						slot.fading && slot.model.look === HERO_LOOK && Option.isSome(group.active)
+							? slot.geometry.dim
+							: slot.geometry.cut
+					)
 					if (line > 0 && !slot.fading) {
 						pass.setPipeline(pRim)
 						pass.drawIndexed(slot.geometry.cut.corners, 1, 0)
 					}
-					if (!slot.fading) drawSlotRibbons(pass, slot, pBand)
+					drawSlotRibbons(pass, slot, pBand)
 				}
 			}
 		},

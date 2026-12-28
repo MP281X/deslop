@@ -1,4 +1,4 @@
-// Downloaded once after the first picture. Both bodies keep their own paint and cloth.
+// Downloaded alongside the first stretch. Both bodies keep their own paint and cloth.
 // Each record is six counts, the four word-aligned mesh buffers and two mirror cuts and the group cut.
 import {Effect} from 'effect'
 

@@ -64,6 +64,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			})
 			return told
 		},
+		full: () => link.full,
 		lost: () => link.lost,
 		people() {
 			return Option.match(link.phone, {
@@ -90,7 +91,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 								body,
 								ink: Option.match(phone.closed.m.fighter(slot), {
 									onNone: Function.constant(0),
-									onSome: closed => closed.ink
+									onSome: closed => (closed.ground.returned === body.ground.returned ? closed.ink : body.ink)
 								}),
 								left: at.life,
 								nth: slot === phone.slot ? 0 : Number.increment(slot)

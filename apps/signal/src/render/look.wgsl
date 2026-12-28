@@ -2151,7 +2151,7 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
  var P=frame.viewProj*vec4f(animateBody(h,select(p*s,p+n*scale*d*1.2/max(span,vec3f(.025)),grown)),1.);
  // Keep the original painted face in front, even along a slanted plane.
  let eyeDepth=(frame.viewProj*vec4f(animateBody(h,vec3f(0.)),1.)).w;
- P.z=max(P.z+min(.12,scale*2.5),P.w*(1.00007143-1.00007143/max(.1,eyeDepth+size*.17)));
+ P.z=max(P.z+min(.012,scale*.25),P.w*(1.000007143-.1000007143/max(.1,eyeDepth+size*.17)));
  if(pressure<.01){P=nowhere(ix);}
  let pos=(p.xy+p.z*vec2f(.67,.46))*min(vec2f(3.),span.xy)+h.o.xz;
  return Line(P,w,vec3f(pos,pressure));

@@ -17,6 +17,7 @@ import strokeCode from './stroke.wgsl?raw'
 import {Strokes} from './strokes.ts'
 import {Tops} from './tops.ts'
 import {Touch} from './touch.ts'
+import type {Waiting} from './waiting.ts'
 
 import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -150,6 +151,9 @@ export class Hands {
 		})
 	}
 
+	adopt(waiting: Waiting) {
+		this.ears.adopt(waiting)
+	}
 	private press(press: number, how: {readonly at: number; readonly down: boolean}) {
 		if (press === Press.Cut) {
 			const point = {at: how.at, id: STILL, x: 0, y: 0}

@@ -20,7 +20,7 @@ import {
 import type {Cause} from 'effect'
 
 import {openWorld} from './checkpoint.ts'
-import {LobbyError, LobbyEvent} from './contract.ts'
+import {LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
 import type {Feeling, LobbyInput, LobbyJoin, SeatKey, StartRecord} from './contract.ts'
 import type {Lobby, Line} from './room.ts'
 
@@ -49,7 +49,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 	const mayRecord = Effect.gen(function* () {
 		const now = yield* nowMs
 		if (now < nextRecord.current) return false
-		nextRecord.current = now + 1000
+		nextRecord.current = now + 5000
 		return true
 	})
 	function peerOf(socket: Socket) {
@@ -103,7 +103,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			}
 		}
 		const assigned = Option.getOrUndefined(lobby.connect(payload.key, line))
-		if (Predicate.isUndefined(assigned)) return yield* LobbyError.make({message: 'World is full'})
+		if (Predicate.isUndefined(assigned)) return yield* LobbyError.make({message: WORLD_FULL})
 		place.slot = assigned
 		MutableHashMap.set(online, payload.key, {peer, slot: assigned})
 		peer.connected = true
