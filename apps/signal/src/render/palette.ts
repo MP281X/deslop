@@ -131,12 +131,12 @@ export function fillLight(options: {
 		})
 	})
 	const [theta, height] = options.sun
-	const damp =
-		lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night) + 0.16 * (options.fog ?? 0)
+	const damp = lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)
 	options.frame.set(
 		[Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height), damp],
 		60
 	)
+	options.frame.set([options.fog ?? 0], 79)
 }
 
 // Align the silhouette with the loading brush at every depth. Undo the

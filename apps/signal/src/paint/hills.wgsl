@@ -12,7 +12,7 @@ fn gust(p:vec2f,t:f32)->f32{
 }
 fn paint(al:vec3f,light:f32)->vec3f{return al*mix(frame.shade.rgb*1.28+vec3f(.02,.0,.03),frame.key.rgb*1.24+vec3f(.02,.05,.06),light);}
 // what the air does to it: the same horizon as the sky's, warm towards the sun, thicker at the foot
-fn veil(c:vec3f,w:vec3f,much:f32)->vec3f{let d=normalize(w-frame.eye.xyz);let arc=exp(-length(d-frame.sun.xyz)*2.85);return mix(c,frame.fog.rgb+frame.key.rgb*vec3f(.2,.25,.23)*arc,much);}
+fn veil(c:vec3f,w:vec3f,much:f32)->vec3f{let d=normalize(w-frame.eye.xyz);let arc=exp(-length(d-frame.sun.xyz)*2.85);return murky(mix(c,frame.fog.rgb+frame.key.rgb*vec3f(.2,.25,.23)*arc,much),distance(w,frame.eye.xyz),1.);}
 fn drawn(c:vec3f,tone:f32,w:vec3f)->vec4f{if(whole()){return vec4f(c,1.);}let n=frame.mode.z;return vec4f(stitch(c,mix(mix(vec3f(.50),vec3f(.20,.205,.235),n),mix(vec3f(.955),vec3f(.62,.625,.64),n),tone),w),1.);}
 struct T{@builtin(position) at:vec4f,@location(0) uv:vec2f,@location(1) w:vec3f,@location(2) @interpolate(flat) sun:vec3f,@location(3) @interpolate(flat) leaf:vec4f,@location(4) @interpolate(flat) row:vec2f,@location(5) up:f32}
 @vertex fn tree(@location(0) p:vec4f,@location(1) t:vec4f,@location(2) s:vec4f,@location(3) c:vec4f,@builtin(vertex_index) i:u32)->T{

@@ -36,10 +36,10 @@ fn laidAt(p:vec2f,r:f32)->Laid{
 fn arc(y:f32,th:f32,nk:f32)->vec2f{let nod=nk*smoothstep(.62,1.,y);return vec2f((1.-cos(th*y))/th+nod*.11,sin(th*y)/th-nod*.045);}
 // air() of common.wgsl for a whole stalk, the coloured side only: that one reads what a corner may not
 fn hazed(colour:vec3f,w:vec3f)->vec3f{
- let d=distance(frame.eye.xyz,w);if(d<=7.&&frame.mode.y==0.){return colour*1.076-.045;}let base=1.-smoothstep(0.,3.8,foundation(w));let rain=frame.mode.y;let night=frame.mode.z;
+ let d=distance(frame.eye.xyz,w);if(d<=7.&&frame.mode.y==0.){return murky(colour*1.076-.045,d,1.);}let base=1.-smoothstep(0.,3.8,foundation(w));let rain=frame.mode.y;let night=frame.mode.z;
  let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*frame.key.rgb;
  var c=mix(colour,tint,min(.92-.44*smoothstep(500.,3000.,d),mist*.32));let light=(.016+.020*base+.0425*mix(smoothstep(2.6,4.,w.x-frame.me.x),.5,smoothstep(16.,40.,d)))*smoothstep(7.,10.,d)*(1.-.86*rain)*(1.-.46*night);
- c+=frame.key.rgb*light*(1.-c*.74);return c*1.076-.045;
+ c+=frame.key.rgb*light*(1.-c*.74);return murky(c*1.076-.045,d,1.);
 }
 // rain light is orange already: wet straw gives up its own, so that the only strong red is his
 fn wet_(al:vec3f)->vec3f{let k=dot(al,vec3f(.35,.5,.15));return mix(al,vec3f(k)*vec3f(.96,1.01,.74),.72*frame.mode.y);}
