@@ -20,7 +20,16 @@ const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
 export const FIRST_WORD = 2_097_152
 
 // Slots that are drawn by a program of their own, or not at all.
-export const SlotType = {DryFloor: 7, DryPaving: 6, Leaves: 4, Paving: 3, WetFloor: 8} as const
+export const SlotType = {
+	Cloth: 10,
+	DryFloor: 7,
+	DryPaving: 6,
+	Foliage: 9,
+	Leaves: 4,
+	Paving: 3,
+	WetFloor: 8,
+	Wood: 5
+} as const
 
 export type BlockModel = Form & {readonly levels: readonly (Form & {readonly px: number})[]}
 export type Form = {
@@ -156,7 +165,9 @@ function classifyMaterial(kind: number, rule: number) {
 	if (Array.contains(PAVING_KINDS, kind) || (kind === 23 && Math.abs(rule) !== 4)) return SlotType.DryPaving
 	if (kind === 38 || kind === 23 || kind === 7) return SlotType.Paving
 	if (kind === 45) return SlotType.Leaves
-	return Array.contains(TIMBER_KINDS, kind) ? 5 : 0
+	if (kind === 52) return SlotType.Foliage
+	if (kind === 6) return SlotType.Cloth
+	return Array.contains(TIMBER_KINDS, kind) ? SlotType.Wood : 0
 }
 
 type MutableCell = {

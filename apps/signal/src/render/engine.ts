@@ -72,16 +72,24 @@ const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
 // What each kind of slot is painted with, by its number in SlotType.
 const COLOUR_PROGRAMS = [
-	Option.some({cull: false, frag: 'surface'}),
-	Option.some({cull: false, frag: 'sprout'}),
-	Option.some({cull: true, frag: 'lime'}),
-	Option.some({cull: true, frag: 'slabPaint'}),
+	Option.some({cull: false, family: 0, frag: 'surface'}),
+	Option.some({cull: false, family: 0, frag: 'sprout'}),
+	Option.some({cull: true, family: 0, frag: 'lime'}),
+	Option.some({cull: true, family: 0, frag: 'slabPaint'}),
 	Option.none(),
-	Option.some({cull: false, frag: 'timber'}),
-	Option.some({cull: true, frag: 'dryPaint'}),
-	Option.some({cull: true, frag: 'floorDry'}),
-	Option.some({cull: true, frag: 'floorWet'})
+	Option.some({cull: false, family: 1, frag: 'timber'}),
+	Option.some({cull: true, family: 0, frag: 'dryPaint'}),
+	Option.some({cull: true, family: 0, frag: 'floorDry'}),
+	Option.some({cull: true, family: 0, frag: 'floorWet'}),
+	Option.some({cull: false, family: 2, frag: 'timber'}),
+	Option.some({cull: false, family: 3, frag: 'timber'})
 ]
+// Where ink lies, one program paints wood, leaves and cloth: seldom on the glass, and each takes a phone a quarter of a second to build.
+const INK_PROGRAMS = pipe(
+	COLOUR_PROGRAMS,
+	Array.take(SlotType.Foliage),
+	Array.map(Option.map(one => ({...one, family: 0})))
+)
 
 export class RenderError {
 	readonly _tag = 'RenderError'
@@ -1211,12 +1219,13 @@ function runsOf(
 ) {
 	const floor = q.type === SlotType.DryFloor && style.isWet ? SlotType.WetFloor : q.type
 	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : floor
-	if (style.ink >= 1) return [{count: q.count, pipe: style.sets.inked[type] ?? Option.none()}]
+	const inky = type === SlotType.Foliage || type === SlotType.Cloth ? SlotType.Wood : type
+	if (style.ink >= 1) return [{count: q.count, pipe: style.sets.inked[inky] ?? Option.none()}]
 	if (!style.lies) return [{count: q.count, pipe: style.closed[type] ?? Option.none()}]
 	return [
 		{count: q.sides.paint, pipe: style.closed[type] ?? Option.none()},
-		{count: q.sides.across, pipe: style.sets.torn[type] ?? Option.none()},
-		{count: q.sides.ink, pipe: style.sets.inked[type] ?? Option.none()}
+		{count: q.sides.across, pipe: style.sets.torn[inky] ?? Option.none()},
+		{count: q.sides.ink, pipe: style.sets.inked[inky] ?? Option.none()}
 	]
 }
 
@@ -1432,7 +1441,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		color: {dstFactor: 'one', srcFactor: 'src-alpha'}
 	}
 
-	const work = {ready: 0, total: 3 * Array.getSomes(COLOUR_PROGRAMS).length}
+	const work = {ready: 0, total: Array.getSomes([...COLOUR_PROGRAMS, ...INK_PROGRAMS, ...INK_PROGRAMS]).length}
 	function done() {
 		work.ready += 1
 		options.onProgram?.(work.ready / work.total)
@@ -1493,15 +1502,24 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	// For the pictures of the painted distance.
 	const far = {constants: {paintOnly: 1}, depth: Option.some(depthFormat), samples: 1, target: 'rgba8unorm'} as const
 
-	const programsFor = Effect.fnUntraced(function* (only: Readonly<Record<string, number>>) {
+	const programsFor = Effect.fnUntraced(function* (
+		only: Readonly<Record<string, number>>,
+		slots: typeof COLOUR_PROGRAMS
+	) {
 		return yield* Effect.all(
 			Array.map(
-				COLOUR_PROGRAMS,
+				slots,
 				Option.match({
 					onNone: () => Effect.succeedNone,
 					onSome: one =>
 						Effect.asSome(
-							compile({constants: only, cull: one.cull, frag: one.frag, layout: shadeLayout, vert: 'world'})
+							compile({
+								constants: {...only, family: one.family},
+								cull: one.cull,
+								frag: one.frag,
+								layout: shadeLayout,
+								vert: 'world'
+							})
 						)
 				})
 			),
@@ -1599,7 +1617,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	// Issue all three finishes together. A first blow can tear the painted street immediately.
 	const finishes = yield* Effect.forkChild(
 		Effect.all(
-			{closed: programsFor({paintOnly: 1}), inked: programsFor({inkOnly: 1}), torn: programsFor({})},
+			{
+				closed: programsFor({paintOnly: 1}, COLOUR_PROGRAMS),
+				inked: programsFor({inkOnly: 1}, INK_PROGRAMS),
+				torn: programsFor({}, INK_PROGRAMS)
+			},
 			{concurrency: 'unbounded'}
 		)
 	)

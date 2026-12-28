@@ -2,6 +2,7 @@ enable f16; diagnostic(off, derivative_uniformity);
 override clearSky:bool=false;
 override paintOnly:bool=false;
 override inkOnly:bool=false;
+override family:u32=0u; // what timber is given: 0 anything, 1 neither leaves nor cloth, 2 leaves, 3 cloth
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
@@ -824,7 +825,7 @@ fn stuff(k:u32,c:vec3f)->Hue {
 }
 fn propPaint(i:Ray)->vec4f{
  let k=u32(i.dye.w);let skew=i.size.w==4.;let seed=select(i.own,vec3f(.37,.61,.5),skew);let f=form(i);
- let m=stuff(k,i.dye.rgb);let E=frame.eye.xyz-i.w;let d=length(E);let leafy=k==52u;let cloth=k==6u;let S=frame.sun.xyz;
+ let m=stuff(k,i.dye.rgb);let E=frame.eye.xyz-i.w;let d=length(E);let leafy=select(k==52u,family==2u,family!=0u);let cloth=select(k==6u,family==3u,family!=0u);let S=frame.sun.xyz;
  var W=normalize(i.n);if(!leafy&&!cloth&&f.round>=.8&&i.axisX.w==0.){W=normalize(i.axisX.xyz*f.n.x+i.axisY.xyz*f.n.y+cross(i.axisX.xyz,i.axisY.xyz)*(i.axisY.w*f.n.z));} // drums and balls are round, whatever their mesh
  let ny=f16(W.y);let nl=f16(dot(W,S));let round=f16(f.round);let one=f16(seed.z)-.5h;
  let px=max(length(f.gx),length(f.gy))+.00002;
