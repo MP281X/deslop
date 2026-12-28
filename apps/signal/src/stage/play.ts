@@ -64,6 +64,8 @@ import sightUrl from '#stretch/sight.bin?url'
 import type {StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
 
+// Milliseconds a server may take to seat him before the page says that it waits.
+const SEATS = 4000
 const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
@@ -300,6 +302,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const lastMs = MutableRef.make(nowMs())
 		const openingDone = MutableRef.make(false)
 		const uncovered = MutableRef.make(false)
+		const waited = nowMs()
 
 		function playerHere() {
 			return pipe(
@@ -359,6 +362,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
 					})
 				)
+			},
+			// Tells the cover how the line to the server is, and whether the world is full.
+			line() {
+				const full = Option.exists(options.friends.current, session => session.full())
+				options.opening.recovering({
+					full,
+					line: true,
+					// The line broke in play, or the server has had no seat for him for too long.
+					lost: uncovered.current
+						? Option.exists(options.friends.current, session => session.lost())
+						: Option.isNone(seated(options.friends.current)) && nowMs() - waited > SEATS
+				})
+				return full
 			}
 		}
 		const seen: {ink: number; metres: number; seconds: number; standing: readonly Standing[]} = {
@@ -388,14 +404,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			}
 		})
 		function stepFrame(picture: number) {
-			const full = Option.exists(options.friends.current, session => session.full())
-			options.opening.recovering({
-				full,
-				line: true,
-				lost: Option.exists(options.friends.current, session => uncovered.current && session.lost())
-			})
 			// Do not run a solo stand-in while the join stream waits for a seat.
-			if (full) {
+			if (frame.line()) {
 				options.watch.pauses()
 				rafId.current = requestAnimationFrame(stepFrame)
 				return

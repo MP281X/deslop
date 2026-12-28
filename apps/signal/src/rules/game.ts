@@ -230,7 +230,7 @@ export class Game {
 		})
 	}
 
-	join(slot: number, at = this.place(this.land.start.hero, slot, {max: 12, min: 0})) {
+	join(slot: number, at = this.threshold(slot)) {
 		if (this.m.on[slot] === 1) return true
 		return Option.exists(at, spot => {
 			this.m.join(slot, spot)
@@ -240,6 +240,15 @@ export class Game {
 			this.changed = true
 			return true
 		})
+	}
+
+	// Where all begin, away from an enemy who strayed there. In a land without grounds one waits there.
+	private threshold(slot: number) {
+		const reach = {max: 12, min: 0}
+		const peaceful = Array.isReadonlyArrayNonEmpty(this.land.encounters)
+		return Option.orElse(this.place(this.land.start.hero, slot, {...reach, peaceful}), () =>
+			this.place(this.land.start.hero, slot, reach)
+		)
 	}
 
 	// Not in this copy, but still in the world.
@@ -358,6 +367,7 @@ export class Game {
 	private guard(slot: number, fight: Encounter, arrival: {readonly fresh: boolean; readonly here: boolean}) {
 		const fallen = this.v[slot]
 		if (fallen?.on === true && !fallen.dead && this.isLost(fallen, fight)) {
+			this.plan[slot - FRIENDS]?.drop()
 			this.leave(slot)
 			return
 		}
@@ -494,7 +504,10 @@ export class Game {
 		forRange(FRIENDS, ACTORS, slot => {
 			const foe = this.v[slot]
 			if (foe?.on !== true || !Array.some(fallen, spot => far(spot, foe) < 12)) return
-			this.raise(slot, Option.some({x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z}))
+			// On its own ground: where it is raised is where it keeps to.
+			const ground = this.land.encounters[slot - FRIENDS] ?? this.land.encounters[0]
+			const spot = Predicate.isUndefined(ground) ? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z} : ground.at
+			this.raise(slot, this.place(spot, slot, NEARBY))
 		})
 	}
 
