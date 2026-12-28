@@ -32,7 +32,7 @@ const PROGRAMME = [
 		events: [
 			{about: Option.some('Dimostrazioni di lavorazione del maiale'), art: '0 75%', name: 'Il mestiere del norcino'},
 			{
-				about: Option.some('Vecchia parrocchiale di Santa\u00A0Maria\u00A0Maggiore e ville del territorio'),
+				about: Option.some('Vecchia parrocchiale di Santa\u00A0Maria Maggiore e ville del territorio'),
 				art: '100% 0',
 				name: 'Visite guidate'
 			},

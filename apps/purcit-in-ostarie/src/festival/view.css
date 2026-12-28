@@ -238,6 +238,7 @@ h3 {
 li {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
+	align-content: center;
 	column-gap: 0.8125rem;
 	padding-block: 0.625rem;
 }
