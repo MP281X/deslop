@@ -38,6 +38,9 @@ const SHAKES = 0.18
 const AWAY = 27
 // Metres past which a friend's name is no longer drawn.
 const FAR = 25
+// Padding around a placed name box so crowded labels never touch.
+const LABEL_PAD_X = 6
+const LABEL_PAD_Y = 5
 // Two strokes that lean to one another and never meet; the second is a little shorter and lower.
 const WINGS = [
 	{ax: -19, ay: 10.5, bx: -5, by: -11.5, half: 2.2, late: 0, lean: -1, seed: 3},
@@ -137,6 +140,121 @@ function turned(at: Dot, way: number, by: Dot) {
 		x: at.x + by.x * Math.cos(way) - by.y * Math.sin(way),
 		y: at.y + by.x * Math.sin(way) + by.y * Math.cos(way)
 	} satisfies Dot
+}
+
+export type LabelBox = {readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number}
+
+export type LabelRequest = {
+	readonly down: boolean
+	readonly far: number
+	readonly name: string
+	readonly x: number
+	readonly y: number
+}
+
+function overlaps(a: LabelBox, b: LabelBox) {
+	return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
+}
+
+// Keep dark cloak dyes (petrol, violet) readable on dark walls and night while staying in the same colour.
+function nameInk(dye: number) {
+	if (dye <= 3) return dye
+	const r = Math.floor(dye / 65_536) % 256
+	const g = Math.floor(dye / 256) % 256
+	const b = dye % 256
+	const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+	if (lum >= 0.52) return dye
+	const lift = clamp((0.52 - lum) / 0.52, 0, 0.42)
+	const nr = Number.round(lerp(r, 246, lift), 0)
+	const ng = Number.round(lerp(g, 237, lift), 0)
+	const nb = Number.round(lerp(b, 224, lift), 0)
+	return nr * 65_536 + ng * 256 + nb
+}
+
+export function nameMetrics(far: number, options: {readonly down: boolean}) {
+	const near = clamp((FAR - far) / (FAR - 3))
+	const fade = clamp((FAR - far) / 4)
+	return {
+		alpha: (options.down ? 0.96 : 0.85) * fade,
+		half: options.down ? lerp(1.4, 1.6, near) : lerp(0.98, 1.24, near),
+		rim: options.down ? 1.15 : lerp(0.9, 1.04, near),
+		unit: options.down ? lerp(2.55, 2.95, near) : lerp(1.9, 2.28, near)
+	}
+}
+
+function boxOf(cx: number, y: number, size: {readonly h: number; readonly w: number}) {
+	return {
+		x0: cx - size.w / 2 - LABEL_PAD_X,
+		x1: cx + size.w / 2 + LABEL_PAD_X,
+		y0: y - LABEL_PAD_Y,
+		y1: y + size.h + LABEL_PAD_Y
+	} satisfies LabelBox
+}
+
+function nudge(
+	cx: number,
+	startY: number,
+	size: {readonly h: number; readonly w: number},
+	occupied: readonly LabelBox[],
+	options: {readonly up: boolean}
+) {
+	const pos = {y: startY}
+	forRange(0, 16, () => {
+		const cur = boxOf(cx, pos.y, size)
+		const hits = Array.filter(occupied, box => overlaps(cur, box))
+		if (Array.isReadonlyArrayEmpty(hits)) return
+		pos.y = options.up
+			? Array.reduce(hits, Infinity, (low, box) => smaller(low, box.y0)) - size.h - (LABEL_PAD_Y + 0.5)
+			: Array.reduce(hits, -Infinity, (high, box) => larger(high, box.y1)) + (LABEL_PAD_Y + 0.5)
+	})
+	return pos.y
+}
+
+// Place friend names nearest-first so crowded names stack cleanly and never cover each other or life strokes.
+export function placeLabels<T extends LabelRequest>(
+	items: readonly T[],
+	bars: readonly LabelBox[],
+	bounds: {
+		readonly high: number
+		readonly left: number
+		readonly right: number
+		readonly top: number
+		readonly wide: number
+	}
+) {
+	const occupied = Array.copy(bars)
+	return pipe(
+		items,
+		// Coarse 2 m buckets preserve stable seat order for neighbours so close friends never swap rows on jitter.
+		Array.sortWith(item => Math.floor(item.far / 2), Number.Order),
+		Array.map(item => {
+			const metrics = nameMetrics(item.far, {down: item.down})
+			const width = pipe(
+				item.name,
+				String.split(''),
+				Array.map(ch => glyphStep(ch, metrics.unit)),
+				Number.sumAll,
+				sum => larger(0, sum - 1.43 * metrics.unit)
+			)
+			const height = 6 * metrics.unit
+			const minX = bounds.left + width / 2 + LABEL_PAD_X
+			const maxX = larger(minX, bounds.wide - bounds.right - width / 2 - LABEL_PAD_X)
+			const cx = clamp(item.x, minX, maxX)
+			const size = {h: height, w: width}
+			const minY = bounds.top + 6
+			const upY = nudge(cx, item.y - (item.down ? 18 : 15) - height, size, occupied, {up: true})
+			const chosenY =
+				upY >= minY
+					? upY
+					: smaller(
+							nudge(cx, larger(item.y + 8, minY), size, occupied, {up: false}),
+							larger(minY, bounds.high - height - 6)
+						)
+			const box = boxOf(cx, chosenY, size)
+			occupied[occupied.length] = box
+			return {box, item, metrics, x: cx - width / 2, y: chosenY}
+		})
+	)
 }
 
 // Keep each stroke attached to its head.
@@ -388,44 +506,71 @@ export class Marks {
 
 	// Drawn last so dense friend names can never starve life bars, lock dots, thumb marks, arrows, hook signs or foam.
 	labels(scene: Sheet) {
-		const visible = pipe(
-			scene.living,
-			Array.filterMap(one => {
+		const bars = Array.filterMap(scene.living, one => {
+			if (one.nth === 0) {
+				const y = larger(scene.lens.corner + 8, 20)
+				return Result.succeed({
+					x0: scene.lens.left + 14,
+					x1: scene.lens.left + 22 + scene.lens.life,
+					y0: y - 7,
+					y1: y + 7
+				})
+			}
+			if (one.nth < 0 || !scene.lens.holds(one.head)) return Result.failVoid
+			const spot = over(one, scene.lens)
+			const long = (one.nth > FRIENDS ? 88 : 50) * spot.k
+			const pad = (one.nth > FRIENDS ? 3.4 : 1.6) * spot.k + 3
+			return Result.succeed({
+				x0: spot.x - long / 2 - 4,
+				x1: spot.x + long / 2 + 4,
+				y0: spot.y - 6 - pad,
+				y1: spot.y - 6 + pad
+			})
+		})
+		const placed = placeLabels(
+			Array.filterMap(scene.living, one => {
 				if (one.nth <= 0 || one.nth > FRIENDS || String.isEmpty(one.name) || !scene.lens.holds(one.head)) {
 					return Result.failVoid
 				}
 				const spot = over(one, scene.lens)
-				return spot.far <= FAR ? Result.succeed({one, spot}) : Result.failVoid
+				return spot.far <= FAR
+					? Result.succeed({down: one.down, far: spot.far, name: one.name, one, x: spot.x, y: spot.y})
+					: Result.failVoid
 			}),
-			Array.sortWith(item => item.spot.far, Number.Order)
+			bars,
+			scene.lens
 		)
-		for (const item of visible) this.label(item.one, item.spot)
+		for (const entry of placed) this.drawLabel(entry.item.one, entry.x, entry.y, entry.metrics)
 	}
 
-	private label(one: Living, spot: {readonly far: number; readonly k: number; readonly x: number; readonly y: number}) {
-		const alpha = clamp((FAR - spot.far) / 4)
-		const unit = (one.down ? 2.6 : 1.65) * spot.k
-		const half = (one.down ? 1.3 : 0.9) * spot.k
-		const letters = String.split(one.name, '')
-		const width = Array.reduce(letters, -1.45 * unit, (sum, ch) => sum + glyphStep(ch, unit))
-		const baseY = spot.y - (one.down ? 16 : 13) - 6 * unit
-		const cursor = {x: spot.x - width / 2}
-		Array.forEach(letters, (letter, nth) => {
-			const glyph = GLYPHS[letter] ?? ''
-			if (String.isNonEmpty(glyph)) {
-				this.glyph(glyph, {
-					alpha,
-					half,
-					ink: one.dyes.main,
-					seed: one.nth * 19 + nth * 7,
-					tear: 0.28 * spot.k,
-					unit,
-					x: cursor.x,
-					y: baseY
-				})
-			}
-			cursor.x += glyphStep(letter, unit)
-		})
+	private drawLabel(
+		one: Living,
+		startX: number,
+		baseY: number,
+		metrics: {readonly alpha: number; readonly half: number; readonly rim: number; readonly unit: number}
+	) {
+		const ink = nameInk(one.dyes.main)
+		const cursor = {x: startX}
+		pipe(
+			one.name,
+			String.split(''),
+			Array.forEach((letter, nth) => {
+				const glyph = GLYPHS[letter] ?? ''
+				if (String.isNonEmpty(glyph)) {
+					this.glyph(glyph, {
+						alpha: metrics.alpha,
+						half: metrics.half,
+						ink,
+						rim: metrics.rim,
+						seed: one.nth * 19 + nth * 7,
+						unit: metrics.unit,
+						x: cursor.x,
+						y: baseY
+					})
+				}
+				cursor.x += glyphStep(letter, metrics.unit)
+			})
+		)
 	}
 
 	private glyph(
@@ -434,8 +579,8 @@ export class Marks {
 			readonly alpha: number
 			readonly half: number
 			readonly ink: number
+			readonly rim: number
 			readonly seed: number
-			readonly tear: number
 			readonly unit: number
 			readonly x: number
 			readonly y: number
@@ -453,15 +598,15 @@ export class Marks {
 				const bend = ((style.seed + index * 13) % 5) - 2
 				this.strokes.add({
 					alpha: style.alpha,
-					by: {x: (ax + bx) * 0.5 + bend * 0.14 * style.unit, y: (ay + by) * 0.5 - bend * 0.11 * style.unit},
+					by: {x: (ax + bx) * 0.5 + bend * 0.1 * style.unit, y: (ay + by) * 0.5 - bend * 0.08 * style.unit},
 					end: 1,
 					from: {x: ax, y: ay},
 					half: style.half,
 					ink: style.ink,
-					rim: 0.95,
+					rim: style.rim,
 					seed: style.seed + index,
 					start: 0,
-					tear: style.tear,
+					tear: 0,
 					to: {x: bx, y: by}
 				})
 			})
