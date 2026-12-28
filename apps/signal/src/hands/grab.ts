@@ -140,7 +140,12 @@ export class Grab {
 			this.aimed,
 			Option.map(mark => (mark.hold.who >= 0 ? mark.hold.to : mark.sign)),
 			Option.orElse(() => me.hook.landing),
-			Option.map(to => brush.cords.ring(to, options.at, options))
+			Option.map(to =>
+				brush.cords.ring(to, options.at, {
+					foe: Option.match(this.aimed, {onNone: () => me.hook.who >= 0, onSome: mark => mark.hold.who >= 0}),
+					still: options.still
+				})
+			)
 		)
 		const mark = pipe(
 			this.aimed,
