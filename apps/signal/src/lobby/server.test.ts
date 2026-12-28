@@ -13,7 +13,8 @@ import {
 	Result,
 	Stream,
 	String,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import {TestClock} from 'effect/testing'
@@ -30,9 +31,9 @@ import {Commands} from '#rules/commands.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
-import {forRange} from '#rules/math.ts'
+import {forRange, larger} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
-import {ActorInput, BLOCK, FRIENDS, HZ, LANES, Word} from '#rules/wire.ts'
+import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
 
 // The connection nothing gets through on.
 const STALLED = 2
@@ -124,9 +125,10 @@ class Friend {
 		this.away = Array.drop(this.away, here.length)
 		for (const one of here) one.run()
 		if (Option.isNone(this.phone)) return
-		while (this.open.now < this.lobby.clock + DELAY) {
+		const target = this.lobby.clock + DELAY + 2 * BLOCK
+		while (this.open.now < target) {
 			const tick = Number.increment(this.open.now)
-			this.open.follow(this.lobby.clock + DELAY, () => {
+			this.open.follow(target, () => {
 				this.playing = Number.increment(this.playing)
 				this.ask(this.playing)
 				return this.input
@@ -158,6 +160,282 @@ function guest(name: string, network: string, provider = `${network} provider`) 
 	})
 }
 const ALONE = guest('a', 'home')
+
+type PeerAsk = {readonly who: number; readonly word: number; readonly x: number; readonly z: number}
+const STILL_ASK: PeerAsk = {who: -1, word: Word.None, x: 0, z: 0}
+
+class JitterPeer {
+	phone: Option.Option<Phone> = Option.none()
+	readonly slot: number
+	private queue: readonly {readonly at: number; readonly run: () => void}[] = []
+	private readonly input = new ActorInput()
+	private lastDownAt = 0
+	private readonly lobby: Lobby
+	private readonly oneWay: number
+	private seed: number
+	private readonly move: boolean
+
+	constructor(options: {
+		readonly key: string
+		readonly lobby: Lobby
+		readonly move: boolean
+		readonly oneWay: number
+		readonly seed: number
+	}) {
+		this.lobby = options.lobby
+		this.move = options.move
+		this.oneWay = options.oneWay
+		this.seed = options.seed
+		this.slot = Option.getOrThrow(
+			options.lobby.connect(options.key, {
+				departed: Function.constUndefined,
+				end: Function.constUndefined,
+				seed: state => {
+					const copy = Float64Array.from(state)
+					this.schedule(() => this.takeSeed(copy), {down: true, gapEnd: -1, gapStart: -1})
+				},
+				send: bytes => {
+					this.schedule(() => this.takePacket(bytes), {
+						down: true,
+						gapEnd: this.move ? -1 : 4 * HZ + 30,
+						gapStart: this.move ? -1 : 4 * HZ
+					})
+				}
+			})
+		)
+	}
+
+	private rand() {
+		this.seed = (this.seed * 1_103_515_245 + 12_345) % 2_147_483_648
+		return this.seed / 2_147_483_648
+	}
+
+	private schedule(
+		fn: () => void,
+		options: {readonly down: boolean; readonly gapEnd: number; readonly gapStart: number}
+	) {
+		const jitterTicks = Number.round(((this.rand() - 0.5) * 30 * HZ) / 1000, 0)
+		const lossTicks = this.rand() < 0.02 ? Number.max(6, Number.round(this.oneWay * 3, 0)) : 0
+		const raw = this.lobby.clock + Number.max(1, this.oneWay + jitterTicks) + lossTicks
+		const gapped =
+			this.lobby.clock >= options.gapStart && this.lobby.clock < options.gapEnd
+				? Number.max(raw, options.gapEnd + this.oneWay)
+				: raw
+		const at = options.down ? Number.max(gapped, this.lastDownAt) : gapped
+		if (options.down) this.lastDownAt = at
+		this.queue = Array.append(this.queue, {at, run: fn})
+	}
+
+	private takeSeed(state: Float64Array) {
+		Option.match(this.phone, {
+			onNone: () => {
+				this.phone = Option.some(new Phone(() => new Game(createTestLand()), this.slot, state))
+			},
+			onSome: p => {
+				p.realign(state)
+			}
+		})
+	}
+
+	private takePacket(bytes: Uint8Array) {
+		Option.map(this.phone, p => {
+			const before: number = p.closed.m.tick
+			p.receive(bytes)
+			if (p.closed.m.tick > before) p.newsArrived((this.lobby.clock * 1000) / HZ)
+		})
+	}
+
+	step(tick: number) {
+		this.stepWith(tick, t => {
+			if (!this.move) return STILL_ASK
+			const phase = Math.floor(t / HZ) % 6
+			if (phase === 0) return {...STILL_ASK, z: RUN}
+			if (phase === 1) return {...STILL_ASK, z: -RUN}
+			if (phase === 2) return {...STILL_ASK, x: RUN}
+			if (phase === 3) return {...STILL_ASK, word: t % 45 === 0 ? Word.Dodge : Word.None, z: 1}
+			if (phase === 4) return {...STILL_ASK, word: t % 50 === 0 ? Word.Jump : Word.None, x: -1}
+			return STILL_ASK
+		})
+	}
+
+	stepWith(tick: number, fill: (t: number) => PeerAsk) {
+		const ready = Array.filter(this.queue, item => item.at <= tick)
+		this.queue = Array.filter(this.queue, item => item.at > tick)
+		for (const item of ready) item.run()
+		const phone = Option.getOrUndefined(this.phone)
+		if (Predicate.isUndefined(phone)) return
+		const target = tick + this.oneWay + 2 * BLOCK + 2
+		while (phone.now < target) {
+			const nextTick = Number.increment(phone.now)
+			phone.follow(target, t => {
+				this.input.clear()
+				const asked = fill(t)
+				this.input.x = asked.x
+				this.input.z = asked.z
+				this.input.word = asked.word
+				this.input.who = asked.who
+				this.input.steer(this.input.stick)
+				return this.input
+			})
+			if (nextTick % BLOCK === 0) {
+				const pkt = phone.mine.packet(nextTick)
+				this.schedule(
+					() => {
+						this.lobby.hear(this.slot, pkt)
+					},
+					{down: false, gapEnd: this.move ? 2 * HZ + 30 : -1, gapStart: this.move ? 2 * HZ : -1}
+				)
+			}
+		}
+		if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
+	}
+}
+
+type StepTracker = {has: boolean; max: number; prevSpeed: number; prevX: number; prevY: number; prevZ: number}
+
+function trackOvershoot(
+	tracker: StepTracker,
+	pos: {readonly x: number; readonly y: number; readonly z: number},
+	sp: number
+) {
+	const out = tracker
+	if (out.has) {
+		const d = Math.hypot(pos.x - out.prevX, pos.y - out.prevY, pos.z - out.prevZ)
+		out.max = Number.max(out.max, d - (larger(larger(sp, out.prevSpeed), 0.5) * 2) / HZ)
+	}
+	out.prevX = pos.x
+	out.prevY = pos.y
+	out.prevZ = pos.z
+	out.prevSpeed = sp
+	out.has = true
+}
+
+function measureFreeze(rttMs: number) {
+	const oneWay = Number.max(1, Number.round((rttMs * 0.5 * HZ) / 1000, 0))
+	const lobby = newLobby(0)
+	const state = {
+		disconnected: false,
+		heard: 0,
+		lastClock: 0,
+		phone: Option.none<Phone>(),
+		queue: Array.empty<{readonly at: number; readonly run: () => void}>()
+	}
+	const slot = Option.getOrThrow(
+		lobby.connect(`freeze-${rttMs}`, {
+			departed: Function.constUndefined,
+			end: () => {
+				state.disconnected = true
+			},
+			seed: snap => {
+				const copy = Float64Array.from(snap)
+				state.queue = Array.append(state.queue, {
+					at: lobby.clock + oneWay,
+					run: () => {
+						state.phone = Option.some(new Phone(() => new Game(createTestLand()), slot, copy))
+					}
+				})
+			},
+			send: bytes => {
+				const snapClock = lobby.clock
+				const snapHeard = lobby.seats[slot]?.commands.heard ?? 0
+				state.queue = Array.append(state.queue, {
+					at: lobby.clock + oneWay,
+					run: () => {
+						state.lastClock = snapClock
+						state.heard = Number.max(state.heard, snapHeard)
+						Option.map(state.phone, p => {
+							p.receive(bytes)
+						})
+					}
+				})
+			}
+		})
+	)
+	const input = new ActorInput()
+	const freezeStart = 2 * HZ
+	const freezeEnd = freezeStart + Number.round(1.5 * HZ, 0)
+	const check = {answeredTick: -1, beforeZ: 0, minAfterZ: Infinity, rightAfterZ: 0}
+	for (const tick of Array.range(0, Number.decrement(5 * HZ))) {
+		lobby.pulse()
+		if (tick >= freezeStart && tick < freezeEnd) {
+			// Browser main thread frozen.
+		} else {
+			const ready = Array.filter(state.queue, item => item.at <= tick)
+			state.queue = Array.filter(state.queue, item => item.at > tick)
+			for (const item of ready) item.run()
+			Option.map(state.phone, phone => {
+				if (tick === Number.decrement(freezeStart)) check.beforeZ = phone.shown[slot]?.path.at.z ?? 0
+				phone.play(
+					{clock: state.lastClock, estimate: tick + oneWay + BLOCK, heard: state.heard},
+					() => {
+						input.clear()
+						input.z = 1
+						input.steer(input.stick)
+						return input
+					},
+					(_step, bytes) => {
+						state.queue = Array.append(state.queue, {
+							at: lobby.clock + oneWay,
+							run: () => {
+								lobby.hear(slot, bytes)
+							}
+						})
+					}
+				)
+				if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
+				const z = phone.shown[slot]?.path.at.z ?? 0
+				if (tick === freezeEnd) check.rightAfterZ = z
+				if (tick >= freezeEnd && tick < freezeEnd + HZ) {
+					check.minAfterZ = Number.min(check.minAfterZ, z)
+					if (check.answeredTick < 0 && z > check.rightAfterZ + 0.08) check.answeredTick = tick - freezeEnd
+				}
+			})
+		}
+	}
+	return {...check, disconnected: state.disconnected, refused: lobby.seats[slot]?.commands.refused ?? -1}
+}
+
+function measureHookPull(rttMs: number) {
+	const oneWay = Number.max(1, Number.round((rttMs * 0.5 * HZ) / 1000, 0))
+	const lobby = newLobby(0)
+	const puller = new JitterPeer({key: `puller-${rttMs}`, lobby, move: false, oneWay, seed: 3100 + rttMs})
+	const prey = new JitterPeer({key: `prey-${rttMs}`, lobby, move: false, oneWay, seed: 4100 + rttMs})
+	const pupTrack: StepTracker = {has: false, max: 0, prevSpeed: 0, prevX: 0, prevY: 0, prevZ: 0}
+	const selfTrack: StepTracker = {has: false, max: 0, prevSpeed: 0, prevX: 0, prevY: 0, prevZ: 0}
+	const flags = {pulled: false}
+	for (const tick of Array.range(0, Number.decrement(4 * HZ))) {
+		lobby.pulse()
+		puller.stepWith(tick, t => (t === 2 * HZ ? {...STILL_ASK, who: prey.slot, word: Word.Hook} : STILL_ASK))
+		prey.stepWith(tick, t => (t < Number.round(1.1 * HZ, 0) ? {...STILL_ASK, z: RUN} : STILL_ASK))
+		if (Option.getOrUndefined(lobby.game.m.fighter(prey.slot))?.hook.towed === true) flags.pulled = true
+		if (tick >= Number.round(1.8 * HZ, 0) && tick % 2 === 0) {
+			pipe(
+				puller.phone,
+				Option.flatMap(p => p.puppet(prey.slot)),
+				Option.map(pup => {
+					if (pup.on) trackOvershoot(pupTrack, pup.at, pup.speed)
+				})
+			)
+			Option.map(prey.phone, phone => {
+				const shown = phone.shown[prey.slot]
+				const live = Option.getOrUndefined(phone.live.m.fighter(prey.slot))
+				if (shown?.on !== true || Predicate.isUndefined(live)) return
+				const sp =
+					live.act.flies || live.hook.towed
+						? 24
+						: Math.hypot(live.velocity.x, live.vy + live.ground.rise, live.velocity.z)
+				trackOvershoot(selfTrack, shown.path.at, sp)
+			})
+		}
+	}
+	return {
+		preyFaults: Option.getOrThrow(prey.phone).faults,
+		pulled: flags.pulled,
+		pullerFaults: Option.getOrThrow(puller.phone).faults,
+		pupMax: pupTrack.max,
+		selfMax: selfTrack.max
+	}
+}
 
 // The first state comes with the next step of the world.
 const soon = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) {
@@ -250,7 +528,7 @@ describe('one lobby', () => {
 		lobby.hear(0, walking(1))
 		const hero = Option.getOrThrow(lobby.game.m.fighter(0))
 		hero.hp = 73
-		forRange(0, HZ + 5, () => {
+		forRange(0, 3 * HZ + 5, () => {
 			lobby.pulse()
 		})
 		assert.isFalse(lobby.game.m.fighting(0))
@@ -403,4 +681,97 @@ describe('one lobby', () => {
 			assert.deepStrictEqual(yield* tries(Array.replicate({...ALONE, isAdmin: true}, 3)), [true, true, true])
 		}, Effect.scoped)
 	)
+
+	it('never stalls a fast player when another player drops out for 250 ms', () => {
+		const lobby = newLobby(0)
+		const fast = new Friend(lobby, 'friend-fast')
+		const slow = new Friend(lobby, 'friend-slow')
+		forRange(0, 3 * HZ, tick => {
+			lobby.pulse()
+			fast.play()
+			if (tick < HZ || tick >= HZ + 30) slow.play()
+		})
+		assert.strictEqual(lobby.game.m.tick, lobby.clock)
+		assert.isAbove(fast.open.closed.m.tick, 3 * HZ - (DELAY + 2 * BLOCK))
+		assert.strictEqual(fast.open.faults, 0)
+	})
+
+	it('keeps remote friends smooth across 40, 80 and 150 ms with jitter, loss and 250 ms gaps', () => {
+		for (const rttMs of [40, 80, 150]) {
+			const oneWay = Number.max(1, Number.round((rttMs * 0.5 * HZ) / 1000, 0))
+			const lobby = newLobby(1)
+			const viewer = new JitterPeer({key: `viewer-${rttMs}`, lobby, move: false, oneWay, seed: 1234 + rttMs})
+			const runner = new JitterPeer({key: `runner-${rttMs}`, lobby, move: true, oneWay, seed: 2345 + rttMs})
+			const stats = {
+				backward: 0,
+				freezes: 0,
+				hasPrev: false,
+				maxOvershoot: 0,
+				prevRet: -Infinity,
+				prevSpeed: 0,
+				prevX: 0,
+				prevY: 0,
+				prevZ: 0
+			}
+			forRange(0, 5 * HZ, tick => {
+				lobby.pulse()
+				viewer.step(tick)
+				runner.step(tick)
+				if (tick < HZ || tick % 2 !== 0) return
+				const phone = Option.getOrUndefined(viewer.phone)
+				const puppet = Predicate.isNotUndefined(phone) ? Option.getOrUndefined(phone.puppet(runner.slot)) : undefined
+				if (Predicate.isUndefined(puppet) || !puppet.on) return
+				const dt = 2 / HZ
+				const speed: number = puppet.speed
+				if (stats.hasPrev && puppet.body.ground.returned === stats.prevRet) {
+					const dx = puppet.at.x - stats.prevX
+					const dy = puppet.at.y - stats.prevY
+					const dz = puppet.at.z - stats.prevZ
+					const dist = Math.hypot(dx, dy, dz)
+					stats.maxOvershoot = Number.max(stats.maxOvershoot, dist - larger(larger(speed, stats.prevSpeed), 0.5) * dt)
+					if (speed > 1.5 && dist < 0.001) stats.freezes += 1
+					const hv = Math.hypot(puppet.body.velocity.x, puppet.body.velocity.z)
+					if (
+						hv > 1.5 &&
+						Math.hypot(dx, dz) > 0.01 &&
+						(dx * puppet.body.velocity.x + dz * puppet.body.velocity.z) / (Math.hypot(dx, dz) * hv) < -0.6
+					) {
+						stats.backward += 1
+					}
+				}
+				stats.prevX = puppet.at.x
+				stats.prevY = puppet.at.y
+				stats.prevZ = puppet.at.z
+				stats.prevSpeed = speed
+				stats.prevRet = puppet.body.ground.returned
+				stats.hasPrev = true
+			})
+			assert.isBelow(stats.maxOvershoot, 0.03)
+			assert.strictEqual(stats.backward, 0)
+			assert.strictEqual(stats.freezes, 0)
+			assert.strictEqual(Option.getOrThrow(viewer.phone).faults, 0)
+		}
+	})
+
+	it('recovers from a 1.5 s page freeze immediately without disconnecting or jumping back', () => {
+		for (const rttMs of [40, 150]) {
+			const check = measureFreeze(rttMs)
+			assert.isFalse(check.disconnected)
+			assert.isAtLeast(check.minAfterZ, check.beforeZ - 0.01)
+			assert.isAtLeast(check.answeredTick, 0)
+			assert.isAtMost(check.answeredTick, 8)
+			assert.strictEqual(check.refused, 0)
+		}
+	})
+
+	it('keeps a friend pulled by a hook smooth on both screens at 40, 80 and 150 ms', () => {
+		for (const rttMs of [40, 80, 150]) {
+			const stats = measureHookPull(rttMs)
+			assert.isTrue(stats.pulled)
+			assert.isBelow(stats.pupMax, 0.03)
+			assert.isBelow(stats.selfMax, 0.22)
+			assert.strictEqual(stats.pullerFaults, 0)
+			assert.strictEqual(stats.preyFaults, 0)
+		}
+	})
 })

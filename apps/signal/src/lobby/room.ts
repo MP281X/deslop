@@ -11,13 +11,6 @@ import {forRange} from '#rules/math.ts'
 import {Sight} from '#rules/sight.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from '#rules/wire.ts'
 
-// Steps for which the first word of somebody new is waited for.
-const FIRST_WAIT = 2 * BLOCK
-// Leave room for a first packet on a 150 ms trip plus jitter.
-const JOIN_MARGIN = HZ * 0.15 + 3 * BLOCK
-// A 300 ms trip and three packets of jitter. Even an old stream cannot
-// keep new steps open for longer than this.
-const MAX_BEHIND = HZ * 0.3 + 3 * BLOCK
 // A step late, at most this many are made up for at once.
 const CATCH_UP = 6
 // Steps between two pictures of how all stand.
@@ -50,12 +43,10 @@ export class Seat {
 	from = 0
 	private again = false
 	private notBefore = 0
-	// When it was last heard, how long that may be ago, and whether the others wait for it.
+	// When it was last heard and active.
 	private last = 0
 	private active = 0
-	private limit = FIRST_WAIT
 	since = 0
-	private waited = false
 	// What the others were last told it asks.
 	private echoed = 0
 	private readonly told = new ActorInput()
@@ -75,10 +66,8 @@ export class Seat {
 		this.line = Option.some(line)
 		this.sight.forget()
 		this.told.clear()
-		this.waited = true
 		this.since = clock
 		this.last = clock
-		this.limit = 2 * MAX_BEHIND
 		this.echoed = clock
 		this.from = tick
 		this.notBefore = 0
@@ -132,30 +121,18 @@ export class Seat {
 		return Option.isSome(this.line) && clock - this.active >= LEASE
 	}
 
-	// Even a still phone sends a packet every three steps. A socket can outlive a dead radio.
+	// Even a still phone sends a packet every three steps. Keep a short page freeze seated while still dropping dead radios.
 	silent(clock: number) {
-		return Option.isSome(this.line) && clock - this.last > (this.last === this.since ? 2 * HZ : HZ)
+		return Option.isSome(this.line) && clock - this.last > 3 * HZ
 	}
 
 	// Free again when nobody came back in time.
 	expires(clock: number, elapsed = 0) {
 		this.since -= elapsed
 		this.active -= elapsed
-		if (this.waited && clock - this.last >= this.limit) this.waited = false
 		if (String.isEmpty(this.key) || Option.isSome(this.line) || clock - this.since <= LEASE) return false
 		this.key = ''
 		return true
-	}
-
-	holdsUp(tick: number, clock: number, nth: number) {
-		if (clock - tick >= MAX_BEHIND) return false
-		// Late first packets: build up delay at half speed instead of stopping all seats.
-		if (this.commands.last <= this.since) {
-			const heard = this.commands.heard > this.since
-			if (!heard && clock - tick >= JOIN_MARGIN) return false
-			if (nth === 0 && clock % 2 === 0 && (heard || clock - this.since >= FIRST_WAIT)) return false
-		}
-		return this.waited && !this.commands.has(tick) && tick > this.since && tick > this.commands.last
 	}
 
 	// None for what nobody could have sent, else what the others have to know.
@@ -163,8 +140,6 @@ export class Seat {
 		return Option.map(this.commands.hear(bytes, clock, settled), isNew => {
 			if (!isNew) return []
 			this.last = Number.increment(clock)
-			this.waited = true
-			this.limit = WAIT
 			return this.news(clock)
 		})
 	}
@@ -338,13 +313,9 @@ export class Lobby {
 			if (seat.expires(this.clock)) this.game.free(slot)
 			if ((this.clock + slot * APART) % ANEW === 0) seat.renew()
 		})
-		forRange(0, CATCH_UP, nth => {
+		forRange(0, CATCH_UP, () => {
 			const step = Number.increment(this.game.m.tick)
-			const waits = Array.some(
-				this.seats,
-				(seat, slot) => this.game.m.on[slot] === 1 && seat.holdsUp(step, this.clock, nth)
-			)
-			if (step <= this.clock && !waits) this.step(step)
+			if (step <= this.clock) this.step(step)
 		})
 		if (this.clock % BLOCK === 0) this.flush()
 	}

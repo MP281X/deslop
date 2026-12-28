@@ -68,7 +68,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 	const places = makePlaces(lobby)
 
 	const enter = Effect.fnUntraced(function* (payload: LobbyJoin, socket: Socket, guest: CurrentGuest['Service']) {
-		const queue = yield* Queue.sliding<LobbyEvent, Cause.Done>(64)
+		const queue = yield* Queue.sliding<LobbyEvent, Cause.Done>(1024)
 		const now = yield* nowMs
 		const peer = peerOf(socket)
 		if (peer.connected || now < peer.nextJoin) {

@@ -469,7 +469,7 @@ export class Practice implements FriendsSession {
 		this.lobby.hear(...told)
 	}
 
-	readonly network = Function.constant({ping: -1, silence: 0, wrong: 0})
+	readonly network = Function.constant({delay: 0, jitter: 0, jump: 0, ping: -1, silence: 0, wrong: 0})
 
 	player() {
 		return playerOf(this.game, 0)
