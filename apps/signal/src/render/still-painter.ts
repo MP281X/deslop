@@ -22,8 +22,13 @@ type Stroke = {readonly corners: number; readonly first: number}
 
 const ANY = {from: -Infinity, marks: -1, to: Infinity}
 // Which squares are drawn how: from and to so many metres away, and only strokes with these marks. The tuft shader makes
-// twelve blades at a joint and the last six scattered leaves at a drift; the empty ones on either side are left out.
+// twelve blades at a joint and the last six scattered leaves at a drift; the empty ones on either side are left out. The
+// earth under the stones is one plain fan, whose corners the stone shader keeps behind those of the stones.
 const STROKES = {
+	bed: [
+		{...ANY, corners: 18, first: 36, to: 10.5},
+		{...ANY, corners: 6, first: 112, from: 10.5}
+	],
 	lines: [
 		{...ANY, corners: 18, first: 0, to: 11},
 		{...ANY, corners: 8, first: 100, from: 11}
@@ -227,7 +232,7 @@ export class StillPainter {
 		Array.forEach(parts, (part, i) => {
 			this.distances[i] = page.distance(part)
 		})
-		if (of === 'stones' || of === 'bed') {
+		if (of === 'stones') {
 			this.paving(pass, page, parts)
 			return
 		}
@@ -235,7 +240,9 @@ export class StillPainter {
 			const start = this.used
 			Array.forEach(parts, (part, i) => {
 				const d = f32(this.distances, i)
-				if (d >= stroke.from && d < stroke.to) this.gather(page, part, d, stroke.marks)
+				if (d < stroke.from || d >= stroke.to) return
+				if (of === 'bed') this.bulk(page, part.first, part.reach.length)
+				else this.gather(page, part, d, stroke.marks)
 			})
 			this.finish(pass, stroke, start)
 		}
