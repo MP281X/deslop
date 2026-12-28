@@ -26,9 +26,11 @@ import {Dns} from 'effect/net'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {ToolPath} from '@deslop/runtime/server/process'
 
 import {MediaError} from './contract.ts'
+import {Gate} from './gate.ts'
 import {Media} from './server.ts'
 
 const LINK = 'https://example.com/video'
@@ -40,7 +42,7 @@ const fixture = Effect.fnUntraced(function* (
 	reply: (attempt: number) => Effect.Effect<string>,
 	config: Record<string, string> = PROXY
 ) {
-	const inputs = yield* Ref.make(Array.empty<string>())
+	const exits = yield* Ref.make(Array.empty<string>())
 	const sources = yield* Ref.make(Array.empty<string>())
 	const removed = yield* Ref.make(0)
 	const media = yield* Effect.provide(Media.make('/stash'), [
@@ -57,6 +59,9 @@ const fixture = Effect.fnUntraced(function* (
 			writeFile: () => Effect.void
 		}),
 		Path.layer,
+		Layer.succeed(Origins, originsOn('example.test', 'stash')),
+		// The way out itself, where the real gate names only a port of its own.
+		Layer.succeed(Gate, exit => Effect.succeed(Option.getOrElse(exit, Function.constant('none')))),
 		Layer.succeed(ToolPath, Effect.succeed),
 		Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {
 			spawn: Effect.fnUntraced(function* (command: ChildProcess.Command) {
@@ -66,10 +71,20 @@ const fixture = Effect.fnUntraced(function* (
 					sources,
 					Array.appendAll(pipe(command.args, Array.filter(Predicate.isString), Array.takeRight(1)))
 				)
-				const input = yield* Stream.isStream(command.options.stdin)
-					? command.options.stdin.pipe(Stream.decodeText, Stream.mkString)
-					: Effect.succeed('')
-				const stderr = yield* reply((yield* Ref.updateAndGet(inputs, Array.append(input))).length)
+				const stderr = yield* reply(
+					(yield* Ref.updateAndGet(
+						exits,
+						Array.appendAll(
+							pipe(
+								command.args,
+								Array.filter(Predicate.isString),
+								Array.dropWhile(word => word !== '--proxy'),
+								Array.drop(1),
+								Array.take(1)
+							)
+						)
+					)).length
+				)
 				const code = ChildProcessSpawner.ExitCode(String.isEmpty(stderr) ? 0 : 1)
 				return ChildProcessSpawner.makeHandle({
 					all: Stream.empty,
@@ -89,9 +104,9 @@ const fixture = Effect.fnUntraced(function* (
 		})
 	])
 	return {
+		exits: Ref.get(exits),
 		frames: media.frames(LINK, Option.none()),
 		framesOf: (opened: Parameters<typeof media.frames>[1]) => media.frames(LINK, opened),
-		inputs: Ref.get(inputs),
 		inspect: Random.withSeed(media.inspect(LINK, Option.none()), 'sessions'),
 		removed: Ref.get(removed),
 		sources: Ref.get(sources)
@@ -103,10 +118,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const run = yield* fixture(attempt => Effect.succeed(attempt === 1 ? BLOCKED : ''))
 		assert.strictEqual((yield* run.inspect).media.title, 'Recovered')
-		const inputs = yield* run.inputs
-		assert.lengthOf(inputs, 2)
-		for (const input of inputs) assert.match(input, /reader__sessid\.\d+:secret@/u)
-		assert.notStrictEqual(inputs[0], inputs[1])
+		const exits = yield* run.exits
+		assert.lengthOf(exits, 2)
+		for (const exit of exits) assert.match(exit, /reader__sessid\.\d+:secret@/u)
+		assert.notStrictEqual(exits[0], exits[1])
 	})
 )
 
@@ -117,9 +132,9 @@ it.effect(
 		const page = yield* run.inspect
 		yield* run.framesOf(Option.some(page.opened))
 		assert.deepStrictEqual(yield* run.sources, [LINK, page.opened.file, LINK])
-		const inputs = yield* run.inputs
-		assert.strictEqual(inputs[0], inputs[1])
-		assert.notStrictEqual(inputs[1], inputs[2])
+		const exits = yield* run.exits
+		assert.strictEqual(exits[0], exits[1])
+		assert.notStrictEqual(exits[1], exits[2])
 	})
 )
 
@@ -138,14 +153,14 @@ it.effect(
 )
 
 it.effect(
-	'stops after two retries and strips proxy credentials from the last failure',
+	'stops after two retries and strips links from the last failure',
 	Effect.fnUntraced(function* () {
-		const run = yield* fixture(() => Effect.succeed(`${BLOCKED} secret`))
+		const run = yield* fixture(() => Effect.succeed(`${BLOCKED} https://video.example/clip?signature=1`))
 		assert.deepStrictEqual(
 			yield* Effect.flip(run.inspect),
-			MediaError.make({message: `yt-dlp cannot read the video: ${BLOCKED} <proxy>`})
+			MediaError.make({message: `yt-dlp cannot read the video: ${BLOCKED} <link>`})
 		)
-		assert.lengthOf(yield* run.inputs, 3)
+		assert.lengthOf(yield* run.exits, 3)
 	})
 )
 
@@ -154,10 +169,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const privatePost = yield* fixture(() => Effect.succeed('ERROR: [TikTok] 123: This post is private'))
 		yield* Effect.flip(privatePost.inspect)
-		assert.lengthOf(yield* privatePost.inputs, 1)
+		assert.lengthOf(yield* privatePost.exits, 1)
 		const direct = yield* fixture(() => Effect.succeed(BLOCKED), {})
 		yield* Effect.flip(direct.inspect)
-		assert.deepStrictEqual(yield* direct.inputs, [''])
+		assert.deepStrictEqual(yield* direct.exits, ['none'])
 	})
 )
 
@@ -171,7 +186,7 @@ it.effect(
 		})
 		const download = yield* run.frames.pipe(Effect.flip, Effect.forkChild)
 		yield* TestClock.adjust('119 seconds')
-		assert.lengthOf(yield* run.inputs, 2)
+		assert.lengthOf(yield* run.exits, 2)
 		assert.isFalse(yield* Deferred.isDone(stopped))
 		yield* TestClock.adjust('1 second')
 		assert.isTrue(yield* Deferred.isDone(stopped))

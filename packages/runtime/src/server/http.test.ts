@@ -23,6 +23,7 @@ import {
 	Account,
 	AuthError,
 	CLIENT_HEADER,
+	PORT_HEADER,
 	SESSION_COOKIE,
 	SIGNED_IN_COOKIE,
 	SIGNED_OUT_COOKIE,
@@ -51,7 +52,9 @@ const seen = Effect.fnUntraced(function* (
 			const inner = yield* HttpServerRequest.HttpServerRequest
 			// An app others than the admin open has their address in that header alone, which no record prints.
 			assert.strictEqual(Option.isNone(inner.remoteAddress), (yield* OpenTo) !== 'admin')
-			return HttpServerResponse.empty({headers: {seen: inner.headers[CLIENT_HEADER] ?? 'nobody'}, status: 200})
+			const port = inner.headers[PORT_HEADER]
+			const caller = `${inner.headers[CLIENT_HEADER] ?? 'nobody'}${Predicate.isUndefined(port) ? '' : ` from ${port}`}`
+			return HttpServerResponse.empty({headers: {seen: caller}, status: 200})
 		})
 	).pipe(
 		Effect.provideService(OpenTo, options.open ?? 'admin'),
@@ -79,7 +82,22 @@ it.effect.each([
 		{[CLIENT_HEADER]: '100.64.0.1', 'x-forwarded-for': '203.0.113.4'},
 		'203.0.113.4'
 	],
-	['a call from this machine itself names nobody', '127.0.0.1', {[CLIENT_HEADER]: '100.64.0.1'}, 'nobody']
+	['a call from this machine itself names nobody', '127.0.0.1', {[CLIENT_HEADER]: '100.64.0.1'}, 'nobody'],
+	[
+		'the proxy names the port',
+		'127.0.0.1',
+		{[PORT_HEADER]: 'HTTP/2.0 40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4 from 40000'
+	],
+	[
+		'not one of HTTP/3, which is no TCP port',
+		'127.0.0.1',
+		{[PORT_HEADER]: 'HTTP/3.0 40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4'
+	],
+	['nor one a caller made up', '127.0.0.1', {[PORT_HEADER]: '40000', 'x-forwarded-for': '203.0.113.4'}, '203.0.113.4'],
+	['nor one from a peer that is no proxy', '198.51.100.7', {[PORT_HEADER]: 'HTTP/1.1 40000'}, '198.51.100.7'],
+	['nor one without a client', '127.0.0.1', {[PORT_HEADER]: 'HTTP/1.1 40000'}, 'nobody']
 ] as const)(
 	'%s',
 	Effect.fnUntraced(function* (call) {

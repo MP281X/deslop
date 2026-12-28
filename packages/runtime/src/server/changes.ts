@@ -1,4 +1,4 @@
-import {Context, Duration, Effect, Function, PubSub, Schedule, Scope, Stream, String} from 'effect'
+import {Duration, Effect, Function, PubSub, Schedule, Scope, Stream, String} from 'effect'
 
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
@@ -61,8 +61,11 @@ export function followGateway<E, R>(told: Effect.Effect<unknown>, connection: St
 }
 
 // `forget` drops the answers this app kept: first, so nobody asked again hears one from before.
-export const listenToGateway = Effect.fnUntraced(function* (gateway: URL, forget: Effect.Effect<void>) {
-	const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+export const listenToGateway = Effect.fnUntraced(function* (
+	client: HttpClient.HttpClient,
+	gateway: URL,
+	forget: Effect.Effect<void>
+) {
 	const ended = yield* PubSub.sliding<void>(1)
 	yield* followGateway(
 		Effect.andThen(forget, PubSub.publish(ended, undefined)),

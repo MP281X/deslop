@@ -11,18 +11,18 @@ import {AuthError, CurrentUser, UserId, failureOptions, isDenied} from '@deslop/
 import {AiProxy} from './server.ts'
 
 import {ownerId} from '#github/server.ts'
+import {Machine} from '#machine/server.ts'
 import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
-import {machineCaller} from '#tailnet/server.ts'
 
 const notApproved = AuthError.make({message: 'The person this call is for has no access', reason: 'Refused'})
 
 // Whose key a call uses: its caller's, or that of the approved person an app on this machine makes it for. Nobody else may name one, and a name that is not approved never falls back to the admin.
-const payerOf = Effect.fnUntraced(function* (people: People['Service']) {
+const payerOf = Effect.fnUntraced(function* (machine: Machine['Service'], people: People['Service']) {
 	const headers = (yield* HttpServerRequest.HttpServerRequest).headers
 	const named = headers[AI_PERSON_HEADER]
 	if (Predicate.isUndefined(named)) return (yield* CurrentUser).id
-	yield* machineCaller(headers, 'Only this machine may name who a call is for')
+	yield* machine.app(headers, 'Only this machine may name who a call is for')
 	const asked = Option.toArray(Schema.decodeOption(UserId)(named))
 	return yield* Effect.fromOption(Array.head(yield* people.approved(asked)), () => notApproved)
 })
@@ -36,6 +36,7 @@ const over = HttpServerResponse.jsonUnsafe(
 export const aiProxyHttp = layerHttp(
 	Effect.gen(function* () {
 		const ai = yield* AiProxy
+		const machine = yield* Machine
 		const people = yield* People
 		const sessions = yield* Sessions
 		const owner = yield* ownerId
@@ -56,7 +57,7 @@ export const aiProxyHttp = layerHttp(
 				Effect.gen(function* () {
 					const rest = String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length)
 					// Only who pays and the read of their key fail so, before anything is sent. Caught here, so the proxy's own span says why.
-					return yield* payerOf(people).pipe(
+					return yield* payerOf(machine, people).pipe(
 						Effect.flatMap(payer => Effect.raceFirst(ai.proxy(payer, rest), removed(payer))),
 						Effect.catchTag('AuthError', error =>
 							Effect.succeed(

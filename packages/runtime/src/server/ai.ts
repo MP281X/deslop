@@ -6,6 +6,7 @@ import {Context, Effect, Layer, Option, Predicate, Schema, Struct, pipe} from 'e
 import type {AiError} from 'effect/ai'
 import {HttpClient, HttpClientRequest} from 'effect/http'
 
+import {asMachine} from '#server/machine.ts'
 import {Origins} from '#server/origins.ts'
 import {Owner} from '#server/owner.ts'
 import {appName} from '#server/package.ts'
@@ -54,16 +55,17 @@ export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/ser
 		const app = Schema.decodeOption(AiApp)(yield* appName)
 		const domain = (yield* Origins).domain
 		const person = (yield* Owner).person
+		const known = yield* asMachine
 		return {
 			apiUrl: pipe(
 				domain,
 				Effect.fromOption(() => AiUnavailableError.make({message: 'AI processing is unavailable.'})),
 				Effect.map(found => new URL('/ai', found.gateway).href)
 			),
-			// Gateway knows an app on its own machine by its address. In a person's copy of the app every call names them, and Gateway uses their key or none; what the admin's copy does is the admin's.
+			// Gateway knows an app on its own machine by its key. In a person's copy of the app every call names them, and Gateway uses their key or none; what the admin's copy does is the admin's.
 			authorize: (client: HttpClient.HttpClient) =>
 				HttpClient.mapRequest(
-					client,
+					known(client),
 					HttpClientRequest.setHeaders({
 						...Option.match(app, {onNone: () => ({}), onSome: label => ({[AI_APP_HEADER]: label})}),
 						...Option.match(person, {onNone: () => ({}), onSome: id => ({[AI_PERSON_HEADER]: id})})

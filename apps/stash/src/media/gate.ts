@@ -1,0 +1,158 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's server and client know no CONNECT, which is all a proxy is asked for https.
+import http from 'node:http'
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the same, to a proxy that is asked over https itself.
+import https from 'node:https'
+import net from 'node:net'
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- joins two of Node's own sockets, so that either end closes both.
+import {pipeline} from 'node:stream'
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- what Node hands over for a tunnel.
+import type {Duplex} from 'node:stream'
+
+import {Context, Effect, FiberSet, Function, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
+
+import {Base64} from 'effect/encoding'
+import {NetAddress} from 'effect/net'
+import type {Dns} from 'effect/net'
+
+import type {Origins} from '@deslop/runtime/server/origins'
+
+import {MediaError} from './contract.ts'
+
+import {parseUrl, publicUrl} from '#notes/content.ts'
+
+// What a request that may not be made, and one whose host does not answer, are told.
+const REFUSED = 403
+const UNREACHABLE = 502
+
+// The link with the checked address of its host, as it is now.
+function checked(link: string) {
+	return pipe(parseUrl(link), Effect.fromOption, Effect.flatMap(publicUrl))
+}
+
+// A request to the proxy that Stash reads sources through.
+function askExit(
+	exit: string,
+	path: string,
+	options: {readonly headers: http.OutgoingHttpHeaders; readonly method?: string | undefined}
+) {
+	const proxy = new URL(exit)
+	const login = Base64.encode(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`)
+	const asked = {
+		...options,
+		headers: {...options.headers, 'proxy-authorization': `Basic ${login}`},
+		host: proxy.hostname,
+		path,
+		port: proxy.port
+	}
+	return proxy.protocol === 'https:' ? https.request(asked) : http.request(asked)
+}
+
+// One plain request, sent on to the address that was checked, or through the proxy.
+const forward = Effect.fnUntraced(function* (exit: Option.Option<string>, request: http.IncomingMessage) {
+	const target = yield* checked(request.url ?? '')
+	const options = {
+		headers: Struct.omit(request.headers, ['proxy-authorization', 'proxy-connection']),
+		method: request.method
+	}
+	if (Option.isSome(exit)) return askExit(exit.value, target.url.href, options)
+	return http.request({
+		...options,
+		host: NetAddress.formatIp(target.address),
+		path: `${target.url.pathname}${target.url.search}`,
+		port: target.url.port
+	})
+})
+
+// A connection to the address that was checked, or through the proxy; the status of one that is not made.
+const tunnel = Effect.fnUntraced(function* (exit: Option.Option<string>, host: string) {
+	const target = yield* checked(`https://${host}`)
+	const port = Option.getOrElse(Number.parse(target.url.port), Function.constant(443))
+	return yield* Effect.callback<Duplex, number>(resume => {
+		function fail(answer: {readonly statusCode?: number | undefined}) {
+			resume(Effect.fail(answer.statusCode ?? UNREACHABLE))
+		}
+		const name = `${target.url.hostname}:${port}`
+		Option.match(exit, {
+			onNone: () => {
+				const socket = net.connect(port, NetAddress.formatIp(target.address))
+				socket.once('error', () => fail({})).once('connect', () => resume(Effect.succeed(socket)))
+			},
+			onSome: proxy => {
+				askExit(proxy, name, {headers: {host: name}, method: 'CONNECT'})
+					.once('error', () => fail({}))
+					.once('response', fail)
+					.once('connect', (answer, socket) => {
+						if (answer.statusCode !== 200) return fail(answer)
+						return resume(Effect.succeed(socket))
+					})
+					.end()
+			}
+		})
+	})
+})
+
+const openGate = Effect.fnUntraced(function* (exit: Option.Option<string>) {
+	const run = yield* FiberSet.makeRuntime<Dns.Dns | Origins>()
+	const server = http.createServer((request, response) => {
+		function refuse(status: number) {
+			if (response.headersSent) response.destroy()
+			else response.writeHead(status).end()
+		}
+		run(
+			Effect.match(forward(exit, request), {
+				onFailure: () => refuse(REFUSED),
+				onSuccess: asked => {
+					asked
+						.on('error', () => refuse(UNREACHABLE))
+						.on('response', answer => {
+							response.writeHead(answer.statusCode ?? UNREACHABLE, answer.headers)
+							pipeline(answer, response, Function.constVoid)
+						})
+					response.on('close', () => {
+						asked.destroy()
+					})
+					pipeline(request, asked, Function.constVoid)
+				}
+			})
+		)
+	})
+	server.on('connect', (request: http.IncomingMessage, socket: Duplex, head: Uint8Array) => {
+		socket.on('error', Function.constVoid)
+		run(
+			Effect.match(tunnel(exit, request.url ?? ''), {
+				onFailure: cause => {
+					socket.end(`HTTP/1.1 ${Predicate.isNumber(cause) ? cause : REFUSED} Refused\r\n\r\n`)
+				},
+				onSuccess: far => {
+					socket.write('HTTP/1.1 200 Connected\r\n\r\n')
+					far.write(head)
+					pipeline(socket, far, socket, Function.constVoid)
+				}
+			})
+		)
+	})
+	yield* Effect.acquireRelease(
+		Effect.callback<void, MediaError>(resume => {
+			server
+				.once('error', cause =>
+					resume(MediaError.make({cause: Option.some(cause), message: 'The way out for yt-dlp cannot be opened.'}))
+				)
+				.listen(0, '127.0.0.1', () => resume(Effect.void))
+		}),
+		() =>
+			Effect.sync(() => {
+				server.close()
+				server.closeAllConnections()
+			})
+	)
+	// A server that listens on TCP always has a port.
+	return yield* Effect.map(
+		Schema.decodeUnknownEffect(Schema.Struct({port: Schema.Int}))(server.address()),
+		at => `http://127.0.0.1:${at.port}`
+	)
+})
+
+// The only way out for yt-dlp, which resolves names and follows redirects by itself: a proxy of our own on this machine, open for one run. It holds each connection, as it is made, to the rule every link is read under, and makes it to the very address that was checked, or by name through Stash's proxy, which resolves it outside this network. A test names another way.
+export const Gate = Context.Reference<typeof openGate>('@deslop/stash/media/gate/Gate', {
+	defaultValue: Function.constant(openGate)
+})

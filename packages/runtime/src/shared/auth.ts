@@ -116,20 +116,26 @@ export const GuestCookie = Schema.String.check(Schema.isPattern(/^[\w-]{22}\.[\w
 // The client address the runtime derived from its proxy, replacing any value a caller sent.
 export const CLIENT_HEADER = 'x-deslop-client'
 
+// The port that client's connection to the proxy comes from, which Caddy states with the protocol and the runtime checks like the address.
+export const PORT_HEADER = 'x-deslop-port'
+
 // Names one open connection, set by the server: the guest it belongs to when no cookie names one.
 export const CONNECTION_HEADER = 'x-deslop-connection'
 
 // Effect appends each frame's headers to the upgrade request's; this entry marks where a client's own begin.
 export const FRAME_HEADERS = 'x-deslop-frame'
 
-// The derived address, the connection's name and the cookies come only from the upgrade request the proxy and `clientAddress` checked; browsers and iOS apps send the cookie there.
+// The derived address and port, the connection's name and the cookies come only from the upgrade request the proxy and `clientAddress` checked; browsers and iOS apps send the cookie there.
 export function upgradeOnlyHeaders(headers: readonly [string, string][]) {
 	const start = Array.findFirstIndex(headers, entry => entry[0] === FRAME_HEADERS)
 	return Array.filter(
 		headers,
 		(entry, index) =>
 			Option.exists(start, boundary => index < boundary) ||
-			!Array.contains([FRAME_HEADERS, CLIENT_HEADER, CONNECTION_HEADER, 'cookie'], String.toLowerCase(entry[0]))
+			!Array.contains(
+				[FRAME_HEADERS, CLIENT_HEADER, PORT_HEADER, CONNECTION_HEADER, 'cookie'],
+				String.toLowerCase(entry[0])
+			)
 	)
 }
 
@@ -142,6 +148,9 @@ export const WIDGET_HEADER = 'x-deslop-widget'
 export type IdentifyPurpose = typeof IdentifyPurpose.Type
 export const IdentifyPurpose = Schema.Literals(['glance', 'use', 'verify'])
 
+// A TCP port, as a header or a command writes it.
+export const Port = Schema.String.check(Schema.isPattern(/^\d{1,5}$/u))
+
 // What an app forwards for Gateway to name the caller.
 export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly brand: unique symbol}>(
 	'runtime/IdentifyRequest'
@@ -150,6 +159,8 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 	// Which app asks, as a guest is somebody else in each.
 	app: Schema.NonEmptyString,
 	guest: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(GuestCookie)),
+	// Where a caller on this machine connects from, for Gateway to ask whose connection that is.
+	port: Schema.OptionFromOptionalKey(Port),
 	purpose: IdentifyPurpose,
 	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 }) {}

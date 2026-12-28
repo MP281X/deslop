@@ -1,5 +1,5 @@
 import type {FileSystem, Path, PlatformError} from 'effect'
-import {Array, ByteSize, Duration, Effect, Function, Match, Option, Stream, pipe} from 'effect'
+import {Array, ByteSize, Duration, Effect, Match, Option, Stream, pipe} from 'effect'
 
 import {ChildProcess} from 'effect/process'
 
@@ -58,28 +58,21 @@ export function mediaCommand(fs: FileSystem.FileSystem, path: Path.Path, locate:
 	const withinAllowance = Effect.gen(function* () {
 		if (ByteSize.isGreaterThan(yield* used, MEDIA_BYTES)) return yield* outgrown()
 	})
-	return Effect.fn('Media.command')(function* (
-		command: string,
-		args: string[],
-		options: {readonly output: ByteSize.ByteSize; readonly stdin: Option.Option<string>}
-	) {
+	return Effect.fn('Media.command')(function* (command: string, args: string[], limit: ByteSize.ByteSize) {
 		yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
 		const child = yield* ChildProcess.make(yield* locate(command), args, {
 			forceKillAfter: Duration.seconds(5),
 			// ffmpeg can miss a gentler stop as it starts, and what it leaves goes with its folder.
 			killSignal: command === 'yt-dlp' ? 'SIGTERM' : 'SIGKILL',
 			stderr: 'pipe',
-			stdin: Option.match(options.stdin, {
-				onNone: Function.constant('ignore' as const),
-				onSome: text => Stream.make(new TextEncoder().encode(text))
-			}),
+			stdin: 'ignore',
 			stdout: 'pipe'
 		})
 		return yield* Effect.all(
 			{
 				exitCode: child.exitCode,
 				stderr: output(child.stderr, command, ByteSize.mebibytes(1)).pipe(Stream.decodeText, Stream.mkString),
-				stdout: Stream.mkUint8Array(output(child.stdout, command, options.output))
+				stdout: Stream.mkUint8Array(output(child.stdout, command, limit))
 			},
 			{concurrency: 'unbounded'}
 		).pipe(

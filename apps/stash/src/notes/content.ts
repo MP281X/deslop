@@ -2,6 +2,8 @@ import {Array, Effect, Option, Random, Redacted, Result, String, pipe} from 'eff
 
 import {Dns, IpNetwork, NetAddress} from 'effect/net'
 
+import {isMachine} from '@deslop/runtime/server/machine'
+import {Origins} from '@deslop/runtime/server/origins'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {NotesError} from './contract.ts'
@@ -108,7 +110,8 @@ const BLOCKED = Array.map(
 		'198.51.100.0/24',
 		'203.0.113.0/24',
 		'240.0.0.0/4',
-		// IPv6: transition, documentation, anycast, segment routing and reserved.
+		// IPv6: unspecified, transition, documentation, anycast, segment routing and reserved.
+		'::/128',
 		'100::/64',
 		'2001::/23',
 		'2001:db8::/32',
@@ -123,7 +126,7 @@ const BLOCKED = Array.map(
 	IpNetwork.fromStringUnsafe
 )
 
-// An address the internet routes to, with an IPv4-mapped IPv6 address, such as `::ffff:127.0.0.1`, read as that IPv4 address.
+// An address the internet routes to and this machine does not hold, as its own public one would answer from inside, with an IPv4-mapped IPv6 address, such as `::ffff:127.0.0.1`, read as that IPv4 address.
 export function isPublicIp(address: NetAddress.IpAddress) {
 	const ip = NetAddress.isIpv6Address(address)
 		? Option.getOrElse(NetAddress.fromIpv4Mapped(address), () => address)
@@ -134,29 +137,39 @@ export function isPublicIp(address: NetAddress.IpAddress) {
 		return false
 	}
 	return (
-		!NetAddress.isUnspecified(ip) &&
 		!NetAddress.isLoopback(ip) &&
 		!NetAddress.isLinkLocal(ip) &&
 		!NetAddress.isMulticast(ip) &&
+		!isMachine(NetAddress.formatIp(ip)) &&
 		!Array.some(BLOCKED, network => IpNetwork.contains(network, ip))
 	)
 }
+
+const ownNetwork = answered(
+	NotesError.make({message: 'The link points to a private network.', reason: Option.some('Invalid')})
+)
 
 const Checked = Symbol('@deslop/stash/notes/content/PublicUrl')
 
 // A link to a named web host whose every IPv4 address is public, with the address its fetch is pinned to. Only publicUrl makes one, so a fetcher that takes it cannot be handed a link nobody checked.
 export type PublicUrl = {readonly address: NetAddress.IpAddress; readonly url: URL; readonly [Checked]: true}
 
-// A source is read only from a public link; the media tools fetch only links that pass it too.
+// Whether a host is the domain our apps are on, or under it. They would answer Stash as whoever they take it for.
+export function isOurs(origins: Origins['Service'], hostname: string) {
+	const host = String.replace(hostname, /\.$/u, '')
+	return Option.exists(origins.domain, found => {
+		const domain = String.replace(found.gateway.hostname, /^[^.]+\./u, '')
+		return host === domain || String.endsWith(host, `.${domain}`)
+	})
+}
+
+// A source is read only from a public link that is not ours; the media tools connect only to what passes it too.
 export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 	yield* webUrl(url.href)
+	if (isOurs(yield* Origins, url.hostname)) return yield* ownNetwork
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>
 		NotesError.make({cause: Option.some(cause), message: 'The link host could not be found.'})
 	)
-	if (!Array.every(addresses, isPublicIp)) {
-		return yield* answered(
-			NotesError.make({message: 'The link points to a private network.', reason: Option.some('Invalid')})
-		)
-	}
+	if (!Array.every(addresses, isPublicIp)) return yield* ownNetwork
 	return {[Checked]: true, address: Array.headNonEmpty(addresses), url} satisfies PublicUrl
 })

@@ -30,8 +30,8 @@ import {CookieSession, FoundSession} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
 import {ownerId} from '#github/server.ts'
+import type {AppCall} from '#machine/server.ts'
 import {peopleMigrations} from '#people/migrations.ts'
-import type {Machine} from '#tailnet/server.ts'
 
 const HOUR = 3_600_000
 
@@ -81,7 +81,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 		)
 		return {
 			// Which sessions are still live, answered only to an app on this machine.
-			active: Effect.fn('Sessions.active')(function* (_machine: Machine, ids: readonly SessionId[]) {
+			active: Effect.fn('Sessions.active')(function* (_app: AppCall, ids: readonly SessionId[]) {
 				const now = yield* Clock.currentTimeMillis
 
 				return Array.map(
@@ -94,7 +94,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				)
 			}, asAuthError('Cannot read active sessions')),
 			// That a session ended, told only to an app on this machine: said first, once it listens, then an empty line every 20 seconds as a sign of life.
-			changes: (_machine: Machine) =>
+			changes: (_app: AppCall) =>
 				PubSub.subscribe(ended).pipe(
 					Effect.map(heard =>
 						Stream.tick(SIGN_OF_LIFE).pipe(

@@ -1,3 +1,4 @@
+import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
 import {
@@ -69,6 +70,7 @@ const devicesWith = Effect.fnUntraced(function* (
 				apns,
 				Layer.succeed(Owner, {directory: '/data', everyone: false, person: copy.person ?? Option.none()}),
 				copy.phones ?? Phones.layer,
+				NodeServices.layer,
 				Layer.succeed(Origins, originsOn('example.test', 'scope')),
 				Layer.succeed(
 					HttpClient.HttpClient,

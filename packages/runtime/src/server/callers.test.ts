@@ -4,10 +4,12 @@ import {
 	Array,
 	Context,
 	Effect,
+	FileSystem,
 	Function,
 	Layer,
 	MutableRef,
 	Option,
+	Path,
 	Predicate,
 	Queue,
 	Record,
@@ -35,6 +37,7 @@ import {
 	GUEST_COOKIE,
 	GuestId,
 	IdentifyRequest,
+	PORT_HEADER,
 	SESSION_COOKIE,
 	UserId
 } from '#shared/auth.ts'
@@ -82,6 +85,9 @@ const gateway = Effect.gen(function* () {
 	})
 	const callers = yield* Callers.layer.pipe(
 		Layer.provide([
+			// No key: an answer as quick as the test's own Gateway.
+			FileSystem.layerNoop({}),
+			Path.layer,
 			Layer.succeed(HttpClient.HttpClient, client),
 			Layer.succeed(Origins, originsOn('example.test', 'app'))
 		]),
@@ -143,6 +149,25 @@ it.effect(
 		assert.strictEqual(yield* who({...browser.c, [CLIENT_HEADER]: 'device-a'}), 'github:1')
 		assert.strictEqual(yield* who({...browser.c, [CLIENT_HEADER]: 'device-b'}), 'guest')
 		assert.strictEqual(yield* who({}), 'guest')
+	}, Effect.scoped)
+)
+
+it.effect(
+	'who holds a port on this machine is asked anew for each call, and nobody else’s port is told',
+	Effect.fnUntraced(function* () {
+		const app = yield* gateway
+		const here = {[CLIENT_HEADER]: '127.0.0.1', [PORT_HEADER]: '40000'}
+		MutableRef.set(app.people, {'127.0.0.1': 1})
+		assert.strictEqual(yield* app.who(here), 'github:1')
+		assert.strictEqual((yield* app.callers.glimpse(Headers.fromInput(here))).kind, 'user')
+		MutableRef.set(app.people, {})
+		assert.strictEqual(yield* app.who(here), 'guest')
+		assert.strictEqual((yield* app.callers.glimpse(Headers.fromInput(here))).kind, 'guest')
+		yield* app.who({...here, [CLIENT_HEADER]: '203.0.113.4'})
+		assert.deepStrictEqual(Array.map(yield* app.requests, Struct.get('port')), [
+			...Array.replicate(Option.some('40000'), 4),
+			Option.none()
+		])
 	}, Effect.scoped)
 )
 

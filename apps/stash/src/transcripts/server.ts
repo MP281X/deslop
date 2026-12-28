@@ -50,8 +50,20 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			file: string,
 			options: {readonly authored: boolean}
 		) {
-			if (String.endsWith(file, '.vtt')) {
-				const vtt = yield* readCaption(path.join(work, file))
+			if (!String.endsWith(file, '.json')) {
+				// A file larger than any real track is refused before it is converted.
+				const kept = yield* readCaption(path.join(work, file))
+				const vtt = String.endsWith(file, '.vtt')
+					? kept
+					: new TextDecoder().decode(
+							yield* tools.local('ffmpeg', 'convert the captions', [
+								'-i',
+								path.join(work, file),
+								'-f',
+								'webvtt',
+								'pipe:1'
+							])
+						)
 				const transcript = captionTranscript({authored: options.authored, vtt})
 				// A site that blocks can answer a page of its own in the file's place.
 				if (String.isEmpty(String.trim(transcript)) && !String.startsWith(vtt, 'WEBVTT')) {
@@ -59,8 +71,6 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				}
 				return transcript
 			}
-			if (!String.endsWith(file, '.json')) return ''
-
 			return pipe(
 				(yield* Schema.decodeEffect(Schema.fromJsonString(CreatorCaptions))(yield* readCaption(path.join(work, file))))
 					.utterances,
@@ -85,8 +95,6 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 					`^${RegExp.escape(track.language)}$`,
 					'--sub-format',
 					'vtt/srt/best',
-					'--convert-subs',
-					'vtt',
 					'-o',
 					path.join(work, 'captions')
 				],

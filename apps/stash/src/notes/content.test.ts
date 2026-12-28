@@ -1,8 +1,12 @@
+import {networkInterfaces} from 'node:os'
+
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Result, String, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Record, Result, String, Struct, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
+
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
 
 import {fitPictures, fitText, hasVideo, isPublicIp, publicUrl, webUrl} from './content.ts'
 import type {PublicUrl} from './content.ts'
@@ -105,10 +109,20 @@ it.effect(
 			})
 		})
 		const answers = yield* Effect.forEach(
-			['https://example.com/clip', 'https://intranet.example/clip', 'http://10.0.0.7/clip', 'file:///etc/passwd'],
+			[
+				'https://example.com/clip',
+				'https://intranet.example/clip',
+				'http://10.0.0.7/clip',
+				'file:///etc/passwd',
+				// Our own apps, wherever their names lead.
+				'https://stash.example.test/api/notes',
+				'https://EXAMPLE.test./',
+				'https://notexample.test/clip'
+			],
 			link =>
 				publicUrl(new URL(link)).pipe(
 					Effect.provideService(Dns.Dns, dns),
+					Effect.provideService(Origins, originsOn('example.test', 'stash')),
 					Effect.result,
 					Effect.map(answer =>
 						Result.match(answer, {
@@ -126,7 +140,10 @@ it.effect(
 				'93.184.216.34',
 				'The link points to a private network.',
 				'Only public web links can be read.',
-				'Only public web links can be read.'
+				'Only public web links can be read.',
+				'The link points to a private network.',
+				'The link points to a private network.',
+				'93.184.216.34'
 			]
 		)
 	})
@@ -167,6 +184,12 @@ function publicAddress(address: string) {
 	return isPublicIp(NetAddress.ipFromStringUnsafe(address))
 }
 
+it('refuses each address this machine itself holds, a public one too', () => {
+	const own = pipe(Record.values(networkInterfaces()), Array.filter(Predicate.isNotUndefined), Array.flatten)
+	assert.isNotEmpty(own)
+	for (const entry of own) assert.isFalse(publicAddress(entry.address), entry.address)
+})
+
 it('permits public destinations and refuses local or reserved addresses, an IPv4-mapped one read as its IPv4', () => {
 	assert.isTrue(Array.every(['8.8.8.8', '2606:4700::1111', '::ffff:8.8.8.8'], publicAddress))
 	assert.isFalse(
@@ -175,6 +198,8 @@ it('permits public destinations and refuses local or reserved addresses, an IPv4
 				'127.0.0.1',
 				'192.168.1.2',
 				'::1',
+				'::',
+				'0.0.0.0',
 				'::ffff:10.0.0.1',
 				'::ffff:127.0.0.1',
 				'192.0.2.1',

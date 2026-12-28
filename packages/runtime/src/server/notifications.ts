@@ -25,14 +25,14 @@ import {
 } from 'effect'
 
 import {Digest} from 'effect/crypto'
-import {HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
-import type {HttpClient} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns, layerApnsClient} from '#server/apns.ts'
 import {Auth, route, sessionIdOf} from '#server/auth.ts'
 import {identifyRequestOf} from '#server/callers.ts'
 import {layerHttp} from '#server/http.ts'
+import {asMachine} from '#server/machine.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
 import {Owner, Phones} from '#server/owner.ts'
@@ -237,7 +237,9 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 			const sql = yield* SqlClient.SqlClient
 			const apns = yield* Apns
 			const domain = (yield* Origins).domain
-			const http = yield* Effect.context<HttpClient.HttpClient>()
+			const http = (yield* asMachine)(
+				Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+			)
 			// A phone keeps what it was told when it registers again; an app's new push-to-start token takes over from its last.
 			const register = SqlSchema.void({
 				Request: Registered,
@@ -270,7 +272,11 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				if (Array.isReadonlyArrayEmpty(sessions)) return sessions
 				const url = new URL(ACTIVE_SESSIONS_PATH, (yield* Effect.fromOption(domain)).gateway)
 				const request = yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), sessions)
-				return yield* Effect.provideContext(fetchDecoded(request, okJson(SessionIds), '10 seconds'), http)
+				return yield* Effect.provideService(
+					fetchDecoded(request, okJson(SessionIds), '10 seconds'),
+					HttpClient.HttpClient,
+					http
+				)
 			})
 			// A phone reaches whoever used the app on it last: once it registers in another person's copy, this one lets it go.
 			const phones = yield* Phones

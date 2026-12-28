@@ -19,6 +19,7 @@ import type {Headers} from 'effect/http'
 
 import {hearing, listenToGateway, unheard} from '#server/changes.ts'
 import type {HearEnded} from '#server/changes.ts'
+import {asMachine, isMachine} from '#server/machine.ts'
 import {Origins} from '#server/origins.ts'
 import {
 	APPROVED_PATH,
@@ -32,6 +33,7 @@ import {
 	GuestCookie,
 	IDENTIFY_PATH,
 	IdentifyRequest,
+	PORT_HEADER,
 	SESSION_COOKIE,
 	UserIds,
 	outageUnlessRefused
@@ -39,13 +41,14 @@ import {
 import type {IdentifyPurpose, UserId} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 
-// What a request carries for Gateway: the address the runtime derived and the shared browser cookies.
+// What a request carries for Gateway: the address the runtime derived, with the port when that is this machine's, and the shared browser cookies.
 export function identifyRequestOf(app: string, headers: Headers.Headers, purpose: IdentifyPurpose) {
 	const cookies = Cookies.parseHeader(headers['cookie'] ?? '')
 	return IdentifyRequest.make({
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
 		app,
 		guest: pipe(cookies[GUEST_COOKIE], Schema.decodeUnknownOption(GuestCookie), Option.map(Redacted.make<string>)),
+		port: Option.filter(Option.fromUndefinedOr(headers[PORT_HEADER]), () => isMachine(headers[CLIENT_HEADER] ?? '')),
 		purpose,
 		session: pipe(
 			Option.fromNullishOr(cookies[SESSION_COOKIE]),
@@ -68,7 +71,9 @@ export const LOCAL = Caller.make({
 export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/callers', {
 	make: Effect.fnUntraced(function* (origins: Origins['Service'], issuer: URL) {
 		const app = Array.headNonEmpty(String.split(origins.app.hostname, '.'))
-		const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+		const client = (yield* asMachine)(
+			Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+		)
 		const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 			if (response.status === 401 || response.status === 403) {
 				const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
@@ -96,8 +101,11 @@ export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/
 			capacity: 1024,
 			timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
 		})
+		function briefly(request: IdentifyRequest) {
+			return Effect.timeout(ask(request), '3 seconds')
+		}
 		// Kept apart, so a crowd of guests never pushes out the answer about someone signed in. Also what could not be answered is kept, or each guest would wait for a Gateway that is down at every step.
-		const glimpses = yield* Cache.makeWith((request: IdentifyRequest) => Effect.timeout(ask(request), '3 seconds'), {
+		const glimpses = yield* Cache.makeWith(briefly, {
 			capacity: 4096,
 			timeToLive: (exit, request) =>
 				Exit.isFailure(exit) || Option.isSome(request.session) || Option.isNone(request.guest)
@@ -107,7 +115,10 @@ export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/
 		function lookup(options: {readonly refresh: boolean}) {
 			return Effect.fnUntraced(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 				const request = identifyRequestOf(app, headers, purpose)
-				if (purpose === 'use' && Option.isSome(request.session)) return yield* ask(request)
+				// A port may be somebody else's a moment later, so an answer about one is never reused.
+				if (Option.isSome(request.port) || (purpose === 'use' && Option.isSome(request.session))) {
+					return yield* ask(request)
+				}
 				if (options.refresh) yield* Cache.invalidate(answers, request)
 				return yield* Cache.get(answers, request)
 			})
@@ -127,13 +138,18 @@ export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/
 			),
 			// Who calls something guests may use too: in doubt, or without Gateway, a guest.
 			glimpse: Effect.fnUntraced(function* (headers: Headers.Headers) {
+				const request = identifyRequestOf(app, headers, 'verify')
 				return Option.getOrElse(
-					yield* Effect.option(Cache.get(glimpses, identifyRequestOf(app, headers, 'verify'))),
+					yield* Effect.option(Option.isSome(request.port) ? briefly(request) : Cache.get(glimpses, request)),
 					Function.constant(NOBODY)
 				)
 			}),
 			hearEnded: hearing(
-				yield* listenToGateway(issuer, Effect.andThen(Cache.invalidateAll(answers), Cache.invalidateAll(glimpses)))
+				yield* listenToGateway(
+					client,
+					issuer,
+					Effect.andThen(Cache.invalidateAll(answers), Cache.invalidateAll(glimpses))
+				)
 			),
 			identify: lookup({refresh: false}),
 			// A new guest's cookie. A page waits for it, and opens without it.

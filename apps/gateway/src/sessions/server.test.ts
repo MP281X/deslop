@@ -13,12 +13,14 @@ import {
 	Option,
 	Predicate,
 	Queue,
+	Redacted,
 	Stream,
 	Struct,
 	pipe
 } from 'effect'
 
 import {Headers} from 'effect/http'
+import {ChildProcessSpawner} from 'effect/process'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
@@ -30,9 +32,9 @@ import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {CookieSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
+import {Machine} from '#machine/server.ts'
+import type {AppCall} from '#machine/server.ts'
 import {People, adminOf} from '#people/server.ts'
-import {machineCaller} from '#tailnet/server.ts'
-import type {Machine} from '#tailnet/server.ts'
 
 const OWNER = UserId.make('github:1')
 const LENA = UserId.make('github:7')
@@ -41,6 +43,17 @@ const LENA = UserId.make('github:7')
 function daysAgo(days: number) {
 	return -Duration.toMillis(Duration.days(days))
 }
+
+// An app on this machine calling, but for what else it says.
+const called = Effect.fnUntraced(function* (said: Readonly<Record<string, string>>) {
+	const machine = yield* Machine
+	const headers = Headers.fromInput({authorization: 'Bearer key', [CLIENT_HEADER]: '127.0.0.1', ...said})
+	return yield* machine.app(headers, 'Only this machine')
+})
+const layerMachine = Layer.provide(
+	Layer.effect(Machine, Machine.make(Redacted.make('key'))),
+	Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {})
+)
 
 // The browsers signed in now.
 const list = Sessions.use(sessions => sessions.list(OWNER, Option.none()))
@@ -60,7 +73,7 @@ function browser(name: string) {
 	return {address: Option.none(), browser: name, name: 'owner-login', unclaimed: false, userId: OWNER}
 }
 
-const layer = Sessions.layer.pipe(
+const layer = Layer.merge(Sessions.layer, layerMachine).pipe(
 	Layer.provide(
 		Layer.merge(
 			ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'})),
@@ -90,14 +103,11 @@ it.layer(layer)(test =>
 			if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) return assert.fail('Expected two sessions')
 			const ids = [first.id, second.id]
 			yield* sessions.remove(OWNER, first.id)
-			const machine = yield* machineCaller(
-				Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}),
-				'Only this machine may verify sessions'
-			)
+			const app = yield* called({})
 			yield* TestClock.setTime(daysAgo(1))
-			assert.deepStrictEqual(yield* sessions.active(machine, ids), [second.id])
+			assert.deepStrictEqual(yield* sessions.active(app, ids), [second.id])
 			yield* TestClock.setTime(0)
-			assert.deepStrictEqual(yield* sessions.active(machine, ids), [])
+			assert.deepStrictEqual(yield* sessions.active(app, ids), [])
 		})
 	)
 )
@@ -275,17 +285,19 @@ it.layer(Layer.provideMerge(People.layer, layer))(test =>
 	)
 )
 
-// `true` only while the compiler refuses a Machine that machineCaller did not make; one it accepts, or one an upgrade turns `any`, stops this file compiling.
-type Forged = [Record<symbol, true>] extends [Machine] ? false : true
+// `true` only while the compiler refuses an AppCall that Machine did not make; one it accepts, or one an upgrade turns `any`, stops this file compiling.
+type Forged = [Record<symbol, true>] extends [AppCall] ? false : true
 
-it.effect(
-	'only an app on this machine gets the proof the machine-only answers take',
-	Effect.fnUntraced(function* () {
-		const outside = yield* Effect.flip(
-			machineCaller(Headers.fromInput({[CLIENT_HEADER]: '100.64.0.1'}), 'Only this machine may verify sessions')
-		)
-		assert.deepStrictEqual<[Forged, string]>([true, outside.reason], [true, 'Refused'])
-	})
+it.layer(layerMachine)(test =>
+	test.effect(
+		'only an app on this machine gets the proof the machine-only answers take',
+		Effect.fnUntraced(function* () {
+			const outside = yield* Effect.flip(called({[CLIENT_HEADER]: '100.64.0.1'}))
+			assert.deepStrictEqual<[Forged, string]>([true, outside.reason], [true, 'Refused'])
+			// One here without the key is an app of another release or a fetch of ours: never a refusal, which would end what people have open.
+			assert.strictEqual((yield* Effect.flip(called({authorization: ''}))).reason, 'Unavailable')
+		})
+	)
 )
 
 it.layer(layer)(test =>
@@ -294,9 +306,9 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
 			const sql = yield* SqlClient.SqlClient
-			const machine = yield* machineCaller(Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}), 'Only this machine')
+			const app = yield* called({})
 			const told = yield* Queue.unbounded<string>()
-			yield* sessions.changes(machine).pipe(
+			yield* sessions.changes(app).pipe(
 				Stream.runForEach(change => Queue.offer(told, change)),
 				Effect.forkScoped
 			)

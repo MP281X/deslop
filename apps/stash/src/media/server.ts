@@ -26,12 +26,14 @@ import {
 import {Dns} from 'effect/net'
 import {ChildProcessSpawner} from 'effect/process'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {ToolPath} from '@deslop/runtime/server/process'
 import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {mediaCommand} from './command.ts'
 import {MediaError, MediaMetadata, Probe, Still} from './contract.ts'
-import {isBlocked, withoutAddresses, ytDlpRun} from './media-text.ts'
+import {Gate} from './gate.ts'
+import {isBlocked} from './media-text.ts'
 import {sourceProxy} from './proxy.ts'
 
 import {exitOf, publicUrl, webUrl} from '#notes/content.ts'
@@ -67,7 +69,8 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			Path.Path
 		)(yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>())
 		const locate = yield* ToolPath
-		const dns = yield* Dns.Dns
+		const open = yield* Gate
+		const outside = Context.pick(Dns.Dns, Origins)(yield* Effect.context<Dns.Dns | Origins>())
 		// The media tools work in the app's own folder, emptied at start, so a run a crash cut short leaves nothing behind.
 		const scratch = path.join(directory, 'media')
 		yield* fs.remove(scratch, {force: true, recursive: true})
@@ -81,10 +84,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			args: readonly string[],
 			output: ByteSize.ByteSize = ByteSize.mebibytes(4)
 		) {
-			const result = yield* run(tool, ['-v', 'error', '-protocol_whitelist', 'file', ...args], {
-				output,
-				stdin: Option.none()
-			})
+			const result = yield* run(tool, ['-v', 'error', '-protocol_whitelist', 'file', ...args], output)
 			if (result.exitCode === 0) return result.stdout
 			return yield* MediaError.make({message: `${tool} cannot ${work}: ${result.stderr}`})
 		})
@@ -93,19 +93,20 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		const ytDlpArgs = [
 			'--js-runtimes',
 			`node:${execPath}`,
+			// Without ffmpeg, which reads a live stream or a playlist past the gate: a folder that is never there.
 			'--ffmpeg-location',
-			yield* locate('ffmpeg'),
+			path.join(directory, 'no-ffmpeg'),
 			'--no-progress',
 			'--no-warnings',
 			'--no-playlist'
 		]
 		const exit = yield* sourceProxy
 
-		// yt-dlp fetches only a link the page reader would read itself; where it connects after that is up to it and the proxy.
+		// yt-dlp opens only a link the page reader would read itself; the gate holds whatever it connects to after that to the same.
 		const publicLink = Effect.fnUntraced(function* (link: string) {
 			return yield* webUrl(link).pipe(
 				Effect.flatMap(publicUrl),
-				Effect.provideService(Dns.Dns, dns),
+				Effect.provideContext(outside),
 				Effect.mapError(cause =>
 					MediaError.make({cause: Option.some(cause), message: 'yt-dlp reads only public web links.'})
 				)
@@ -121,23 +122,27 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			const target = yield* publicLink(link)
 			const opened = yield* Ref.make(Option.filter(options.opened ?? Option.none<Opened>(), page => page.link === link))
 			return yield* Effect.repeat(
-				Effect.gen(function* () {
-					const page = yield* Ref.getAndSet(opened, Option.none())
-					const proxy = yield* Option.match(page, {
-						onNone: () => Effect.transposeOption(Option.map(exit, exitOf)),
-						onSome: found => Effect.succeed(found.proxy)
+				Effect.scoped(
+					Effect.gen(function* () {
+						const page = yield* Ref.getAndSet(opened, Option.none())
+						const proxy = yield* Option.match(page, {
+							onNone: () => Effect.transposeOption(Option.map(exit, exitOf)),
+							onSome: found => Effect.succeed(found.proxy)
+						})
+						const source = Option.match(page, {
+							onNone: () => [target.url.href],
+							onSome: found => ['--load-info-json', found.file]
+						})
+						const gate = yield* Effect.provideContext(open(proxy), outside)
+						const result = yield* run(
+							'yt-dlp',
+							[...ytDlpArgs, '--proxy', gate, ...args, ...source],
+							options.limit ?? ByteSize.mebibytes(4)
+						)
+						// Without any link, as a video's file may be signed for its reader.
+						return {...result, proxy, stderr: String.replaceAll(result.stderr, /https?:\/\/\S+/gu, '<link>')}
 					})
-					const source = Option.match(page, {
-						onNone: () => [target.url.href],
-						onSome: found => ['--load-info-json', found.file]
-					})
-					const command = ytDlpRun([...ytDlpArgs, ...args, ...source], proxy)
-					const result = yield* run('yt-dlp', command.args, {
-						output: options.limit ?? ByteSize.mebibytes(4),
-						stdin: command.stdin
-					})
-					return {...result, proxy, stderr: withoutAddresses(result.stderr, proxy)}
-				}),
+				),
 				{times: Option.isSome(exit) ? 2 : 0, while: result => result.exitCode !== 0 && isBlocked(result.stderr)}
 			)
 		})

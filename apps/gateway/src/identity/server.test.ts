@@ -1,9 +1,25 @@
-import {NodeCrypto} from '@effect/platform-node'
+import {geteuid} from 'node:process'
+
+import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {ConfigProvider, Context, Effect, Layer, Option, Predicate, Redacted, Result, Schema, String} from 'effect'
+import {
+	Array,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Predicate,
+	Redacted,
+	Result,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {Headers} from 'effect/http'
+import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
@@ -20,11 +36,12 @@ import {
 import {Identity} from './server.ts'
 
 import {Guests} from '#guests/server.ts'
+import {Machine} from '#machine/server.ts'
 import {People, adminOf} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {StatusJson, WhoisJson} from '#tailnet/contract.ts'
 import type {Status} from '#tailnet/contract.ts'
-import {Tailnet, machineCaller} from '#tailnet/server.ts'
+import {Tailnet} from '#tailnet/server.ts'
 
 // Two Tailscale accounts whose ids differ only past 2^53, as `tailscale` writes them.
 const OWN = '9007199254740993'
@@ -68,9 +85,36 @@ function statusOf(more: string) {
 	)
 }
 
+const login = `/user.slice/user-${geteuid?.()}.slice`
+// What `ss` says of whoever holds each port here: an agent, and an app that fetches a link of ours.
+const HOLDERS: Readonly<Record<string, string>> = {
+	40_001: `ESTAB 0 0 127.0.0.1:40001 127.0.0.1:443 cgroup:${login}/user@1000.service/app.slice/agent-1.scope`,
+	40_002: `ESTAB 0 0 127.0.0.1:40002 127.0.0.1:443 cgroup:${login}/user@1000.service/deslop.slice/deslop-stash.service`
+}
+const layerMachine = Layer.effect(Machine, Machine.make(Redacted.make('key'))).pipe(
+	Layer.provide(
+		Layer.effect(
+			ChildProcessSpawner.ChildProcessSpawner,
+			Effect.map(ChildProcessSpawner.ChildProcessSpawner, real =>
+				ChildProcessSpawner.make(command => {
+					const port = pipe(
+						Array.last(ChildProcess.isStandardCommand(command) ? command.args : []),
+						Option.filter(Predicate.isString),
+						Option.flatMap(String.match(/\]:(?<port>\d+) and/u)),
+						Option.getOrThrow
+					).groups?.['port']
+					const [name, said] = port === '40009' ? ['false', ''] : ['echo', HOLDERS[port ?? ''] ?? '']
+					return real.spawn(ChildProcess.make(name, [said], {forceKillAfter: '1 second'}))
+				})
+			)
+		)
+	),
+	Layer.provide(NodeServices.layer)
+)
+
 function layerIdentity(status: Effect.Effect<Status, AuthError>) {
 	return Identity.layer.pipe(
-		Layer.provideMerge(Layer.merge(Guests.layer, People.layer)),
+		Layer.provideMerge(Layer.mergeAll(Guests.layer, layerMachine, People.layer)),
 		Layer.provideMerge(layerSessions('1')),
 		Layer.provide(
 			Layer.succeed(Tailnet, {
@@ -86,7 +130,8 @@ function layerIdentity(status: Effect.Effect<Status, AuthError>) {
 }
 
 const store = Layer.merge(layerMemoryStore, NodeCrypto.layer)
-const machine = machineCaller(Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}), 'Only this machine')
+const APP = Headers.fromInput({authorization: 'Bearer key', [CLIENT_HEADER]: '127.0.0.1'})
+const app = Machine.use(machine => machine.app(APP, 'Only this machine'))
 const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false, userId: OWNER}
 const LENA = UserId.make('github:7')
 
@@ -94,15 +139,20 @@ const LENA = UserId.make('github:7')
 const before = layerSessions('2').pipe(Layer.fresh, Layer.build, Effect.map(Context.get(Sessions)))
 
 // Who an app is told is asking, or why nobody is.
-const named = Effect.fnUntraced(function* (caller: {readonly address?: string; readonly session?: string}) {
+const named = Effect.fnUntraced(function* (caller: {
+	readonly address?: string
+	readonly port?: string
+	readonly session?: string
+}) {
 	return Result.match(
 		yield* Effect.result(
 			(yield* Identity).resolve(
-				yield* machine,
+				yield* app,
 				IdentifyRequest.make({
 					address: Option.fromUndefinedOr(caller.address),
 					app: 'stash',
 					guest: Option.none(),
+					port: Option.fromUndefinedOr(caller.port),
 					purpose: 'use',
 					session: Option.map(Option.fromUndefinedOr(caller.session), Redacted.make<string>)
 				})
@@ -136,7 +186,19 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 				true
 			])
 			assert.deepStrictEqual(yield* named({address: '100.64.0.1'}), ['admin', OWNER, 'owner-login', false])
-			assert.deepStrictEqual(yield* named({address: '127.0.0.1'}), ['admin', OWNER, 'owner-login', false])
+			assert.deepStrictEqual(yield* named({address: '127.0.0.1', port: '40001'}), [
+				'admin',
+				OWNER,
+				'owner-login',
+				false
+			])
+			// Its address says nothing: an app on it that fetches a link, a call without a port and a connection that is gone.
+			assert.deepStrictEqual(yield* named({address: '127.0.0.1', port: '40002'}), GUEST)
+			assert.deepStrictEqual(yield* named({address: '127.0.0.1'}), GUEST)
+			assert.deepStrictEqual(yield* named({address: '127.0.0.1', port: '40003'}), GUEST)
+			assert.strictEqual((yield* named({address: '127.0.0.1', port: '40009'}))[0], 'Unavailable')
+			// Nor does a port of another machine.
+			assert.deepStrictEqual(yield* named({address: '203.0.113.4', port: '40001'}), GUEST)
 
 			assert.deepStrictEqual(yield* named({session: theirs}), GUEST)
 			// Not even from the owner's own device: the browser says who it is.
@@ -164,6 +226,11 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 				'x-real-ip': '127.0.0.1'
 			})
 			assert.strictEqual((yield* identity.caller(forged, 'use')).kind, 'guest')
+			assert.strictEqual((yield* identity.caller(APP, 'use')).kind, 'admin')
+			// The key of an app counts on this machine alone, and no other key does.
+			for (const said of [{[CLIENT_HEADER]: '203.0.113.4'}, {authorization: 'Bearer kez'}, {authorization: ''}]) {
+				assert.strictEqual((yield* identity.caller(Headers.setAll(APP, said), 'use')).kind, 'guest')
+			}
 			const cookie = Headers.fromInput({cookie: `${SESSION_COOKIE}=${yield* (yield* Sessions).create(browser)}`})
 			assert.strictEqual((yield* identity.caller(cookie, 'use')).kind, 'admin')
 		})
@@ -218,9 +285,9 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf(', "Tags": ["tag:server"]')),
 	test.effect(
 		'a tagged machine belongs to nobody, so neither it nor any device is the owner’s',
 		Effect.fnUntraced(function* () {
-			for (const address of ['127.0.0.1', '100.64.0.1']) {
-				assert.deepStrictEqual(yield* named({address}), GUEST, address)
-			}
+			assert.deepStrictEqual(yield* named({address: '100.64.0.1'}), GUEST)
+			assert.deepStrictEqual(yield* named({address: '127.0.0.1', port: '40001'}), GUEST)
+			assert.strictEqual((yield* Identity.use(identity => identity.caller(APP, 'use'))).kind, 'guest')
 		})
 	)
 )
@@ -229,7 +296,8 @@ it.layer(Layer.provideMerge(layerIdentity(outage), store))(test =>
 	test.effect(
 		'without Tailscale this machine is still the owner’s, and another device is an outage',
 		Effect.fnUntraced(function* () {
-			assert.deepStrictEqual(yield* named({address: '127.0.0.1'}), ['admin', OWNER, OWNER, false])
+			assert.deepStrictEqual(yield* named({address: '127.0.0.1', port: '40001'}), ['admin', OWNER, OWNER, false])
+			assert.strictEqual((yield* Identity.use(identity => identity.caller(APP, 'use'))).kind, 'admin')
 			assert.strictEqual((yield* named({address: '100.64.0.1'}))[0], 'Unavailable')
 		})
 	)

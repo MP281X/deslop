@@ -1,5 +1,6 @@
 import {Array, Equal, Function, Number, Option, Record, Result, Schema, String, Struct, Tuple, pipe} from 'effect'
 
+import {PORT_HEADER} from '@deslop/runtime/shared/auth'
 import {RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 import {answered} from '@deslop/runtime/shared/spans'
@@ -14,7 +15,7 @@ import {DeployError} from '#machine/contract.ts'
 
 const UNVERIFIED = 'Could not verify what answers on the local port'
 
-// One site as the Caddyfile holds it. Caddy serves the port only while the app of this name answers there. It looks every five seconds and holds a request for ten, so a restart is a wait. A closed port or another name counts at once and only silence gets the long wait: a busy app was once quiet for 42 seconds. The header keeps looks that go well out of Scope.
+// One site as the Caddyfile holds it. Caddy serves the port only while the app of this name answers there. It looks every five seconds and holds a request for ten, so a restart is a wait. A closed port or another name counts at once and only silence gets the long wait: a busy app was once quiet for 42 seconds. The traced header keeps looks that go well out of Scope. The port, which replaces one a caller made up, tells Gateway who on this machine calls.
 export function siteOf(row: Exposure) {
 	return `${row.hostname} {
 	encode
@@ -28,6 +29,7 @@ export function siteOf(row: Exposure) {
 		health_headers {
 			traceparent 00-00000000000000000000000000000001-0000000000000001-00
 		}
+		header_up ${PORT_HEADER} "{http.request.proto} {remote_port}"
 	}
 }
 `

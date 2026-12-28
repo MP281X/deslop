@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, Option, Predicate, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Predicate, Record, Result, Schema, Stream, String, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
 import {Digest} from 'effect/crypto'
@@ -18,6 +18,7 @@ import {
 	CurrentGuest,
 	CurrentUser,
 	GuestId,
+	PORT_HEADER,
 	RpcAdmin,
 	RpcGuest,
 	RpcUser,
@@ -28,26 +29,45 @@ import {
 } from '#shared/auth.ts'
 import type {Access, Caller, IdentifyPurpose, Member, MemberAccess} from '#shared/auth.ts'
 
-// The proxy in front of every app runs on its machine, so only a loopback peer's X-Forwarded-For is read; a request without one names no client.
+// How Caddy states the port a client connects from: one of HTTP/3 is of UDP, and says nothing of whoever holds that number in TCP.
+const TCP_PORT = /^HTTP\/[12]\.\d (?<port>\d{1,5})$/u
+
+function isLoopback(address: string) {
+	return Option.exists(Result.getSuccess(NetAddress.ipFromString(address)), NetAddress.isLoopback)
+}
+
+// The proxy in front of every app runs on its machine, so only a loopback peer's X-Forwarded-For and port are read; a request without the first names no client.
 export const clientAddress = HttpMiddleware.make(app =>
-	HttpMiddleware.xForwardedHeaders({trustedProxies: NetAddress.isLoopback})(
-		Effect.gen(function* () {
-			const request = yield* HttpServerRequest.HttpServerRequest
-			const unclaimed = Headers.remove(request.headers, CLIENT_HEADER)
-			const headers = pipe(
-				request.remoteAddress,
-				Option.filter(
-					address => !Option.exists(Result.getSuccess(NetAddress.ipFromString(address)), NetAddress.isLoopback)
-				),
-				Option.match({onNone: () => unclaimed, onSome: address => Headers.set(unclaimed, CLIENT_HEADER, address)})
-			)
-			return yield* Effect.provideService(
-				app,
-				HttpServerRequest.HttpServerRequest,
-				// From here on only the header names the caller, which no record prints for an app others than its admin open.
-				request.modify({headers, ...((yield* OpenTo) !== 'admin' && {remoteAddress: Option.none()})})
-			)
-		})
+	Effect.flatMap(HttpServerRequest.HttpServerRequest, peer =>
+		HttpMiddleware.xForwardedHeaders({trustedProxies: NetAddress.isLoopback})(
+			Effect.gen(function* () {
+				const request = yield* HttpServerRequest.HttpServerRequest
+				const address = Option.filter(request.remoteAddress, Predicate.not(isLoopback))
+				const headers = pipe(
+					request.headers,
+					Headers.removeMany([CLIENT_HEADER, PORT_HEADER]),
+					Headers.setAll(
+						Record.getSomes({
+							[CLIENT_HEADER]: address,
+							[PORT_HEADER]: pipe(
+								Option.isSome(address) && Option.exists(peer.remoteAddress, isLoopback)
+									? Option.fromUndefinedOr(request.headers[PORT_HEADER])
+									: Option.none(),
+								Option.flatMap(String.match(TCP_PORT)),
+								// What the pattern takes first is the port.
+								Option.flatMap(Array.get(1))
+							)
+						})
+					)
+				)
+				return yield* Effect.provideService(
+					app,
+					HttpServerRequest.HttpServerRequest,
+					// From here on only the headers name the caller, which no record prints for an app others than its admin open.
+					request.modify({headers, ...((yield* OpenTo) !== 'admin' && {remoteAddress: Option.none()})})
+				)
+			})
+		)
 	)
 )
 
