@@ -107,7 +107,7 @@ export function FestivalPage(h: WebHost) {
 				h.a
 					.attr('href', 'https://commons.wikimedia.org/wiki/File:Chiesa_di_Santa_Maria_Assunta_(Martignacco)_01.jpg')
 					.children('foto di Threecharlie'),
-				' · ',
+				' ·\u00A0',
 				h.a
 					.attrs({href: 'https://creativecommons.org/licenses/by-sa/4.0/deed.it', rel: 'license'})
 					.children('CC BY-SA 4.0')

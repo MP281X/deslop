@@ -83,11 +83,16 @@ nav,
 	justify-content: space-between;
 }
 .bar {
-	height: clamp(3.875rem, 13cqw, 5.625rem);
-	padding: 0 3%;
+	flex-wrap: wrap;
+	gap: 0.5rem 1rem;
+	min-height: clamp(3.875rem, 13cqw, 5.625rem);
+	padding: 0.5rem 3%;
 }
 h1 {
+	flex: none;
 	width: clamp(5.6875rem, 16cqw, 7.5rem);
+	font-size: 1rem;
+	line-height: 1;
 }
 img {
 	display: block;
@@ -95,6 +100,7 @@ img {
 	height: auto;
 }
 nav {
+	flex-wrap: wrap;
 	gap: clamp(1rem, 4cqw, 2rem);
 	color: var(--red);
 	font-size: clamp(0.75rem, 2.1cqw, 1rem);
@@ -130,7 +136,10 @@ nav a::before {
 	position: relative;
 	margin: 0 5% 0 10%;
 }
+/* Until the illustration arrives, or without it, the dates stand on its sky and its description stays unseen. */
 .hero img {
+	background: #fccf86;
+	color: transparent;
 	aspect-ratio: 1.79;
 	object-fit: cover;
 }
@@ -234,11 +243,13 @@ footer {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
-	gap: 0.75rem 2rem;
-	padding: 0 5% 2rem 10%;
+	gap: 0 2rem;
+	padding: 0 5% 1.25rem 10%;
 	font-size: 0.875rem;
 }
 footer a {
+	display: inline-block;
+	padding-block: 0.8rem;
 	text-underline-offset: 0.2em;
 	white-space: nowrap;
 }
@@ -261,6 +272,18 @@ footer a {
 	.programme,
 	footer {
 		padding-left: 8%;
+	}
+	h2 span {
+		left: -6.9cqw;
+	}
+	footer {
+		font-size: 0.8125rem;
+	}
+}
+/* Too narrow for two columns of enlarged text. */
+@container (max-width: 15rem) {
+	dl div {
+		display: block;
 	}
 }
 /* Wide enough for two groups side by side. */
