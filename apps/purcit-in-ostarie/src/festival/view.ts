@@ -10,7 +10,7 @@ const STORY = [
 		year: '1999'
 	},
 	{
-		text: 'A febbraio, nella corte dell’Osteria di Lenot, sotto un tendone di sette metri per dieci, i norcini mostrano il loro mestiere. Tra una degustazione e l’altra c’è spazio per la musica, il teatro e i giochi dei bambini. Da quell’esperienza nasce il Comitato.',
+		text: 'A febbraio, nella corte dell’Osteria di Lenot, sotto un tendone di sette metri per dieci, i norcini mostrano il loro mestiere. Tra una degustazione e l’altra c’è spazio per la musica, il teatro e i giochi dei bambini. Da quell’esperienza nasce il Comitato del Purcit in Ostarie.',
 		title: 'La prima festa',
 		year: '2000'
 	},

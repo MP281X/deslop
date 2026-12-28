@@ -224,6 +224,10 @@ h2 {
 	font-size: min(1.5rem, 18cqw);
 	scroll-margin-top: 1.5rem;
 }
+/* The page can end before a link's section reaches the top: its heading says which one was meant. */
+h2:target {
+	color: var(--red);
+}
 h3 {
 	margin-top: 1rem;
 	padding-bottom: 0.25em;
@@ -267,6 +271,7 @@ li p {
 }
 .story {
 	overflow-wrap: anywhere;
+	text-wrap: pretty;
 }
 .story h3 {
 	border: 0;
@@ -282,6 +287,9 @@ li p {
 	font-size: 1.75rem;
 	line-height: 1.15;
 	letter-spacing: -0.04em;
+}
+.story section {
+	break-inside: avoid;
 }
 .story section p {
 	max-width: 34rem;
@@ -347,6 +355,18 @@ footer a {
 		grid-row: auto;
 	}
 }
+/* An open phone reads the story in two columns before the events have room for theirs. */
+@container (min-width: 700px) {
+	.story {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		column-gap: 3cqw;
+	}
+	.story h2,
+	.source {
+		grid-column: 1 / -1;
+	}
+}
 /* Wide enough for two groups side by side, each event a row of its name and description. */
 @container (min-width: 960px) {
 	.bar {
@@ -407,7 +427,6 @@ footer a {
 		column-gap: 3cqw;
 	}
 	.source {
-		grid-column: 1 / -1;
 		margin-top: 2.5rem;
 	}
 	h2 {
