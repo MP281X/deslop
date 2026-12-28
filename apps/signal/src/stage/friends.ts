@@ -83,7 +83,16 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 						pipe(
 							phone.live.m.fighter(slot),
 							Option.filter(() => at.on),
-							Option.map(body => ({at, body, left: at.life, nth: slot === phone.slot ? 0 : Number.increment(slot)})),
+							Option.map(body => ({
+								at,
+								body,
+								ink: Option.match(phone.closed.m.fighter(slot), {
+									onNone: Function.constant(0),
+									onSome: closed => closed.ink
+								}),
+								left: at.life,
+								nth: slot === phone.slot ? 0 : Number.increment(slot)
+							})),
 							Option.toArray
 						)
 					)

@@ -9,7 +9,7 @@ import {Many} from './many.ts'
 import {forRange} from './math.ts'
 import {Sight} from './sight.ts'
 import {makeBox} from './solid.ts'
-import {ACTORS, FRIENDS} from './wire.ts'
+import {ACTORS, ActorInput, FRIENDS} from './wire.ts'
 
 function chase(height: number) {
 	const land = createTestLand()
@@ -36,6 +36,18 @@ function checkpoint(fight: Many) {
 }
 
 describe('a hero out of reach', () => {
+	it('does not let a distant lock pull another fight into this one', () => {
+		const land = createTestLand()
+		const fight = new Many({land, seed: 1})
+		fight.join(0, {...land.start.hero, x: 0, z: 0})
+		fight.join(FRIENDS, {...land.start.foe, x: 0, z: 34})
+		const input = new ActorInput()
+		input.lock = FRIENDS
+		fight.hear(0, input)
+		fight.step()
+		assert.strictEqual(fight.target(0), -1)
+	})
+
 	it('climbs a ledge even when the fight resumes during a search', () => {
 		const fight = chase(2.4)
 		advance(fight, 36)
@@ -92,22 +104,25 @@ describe('the travelling edge of a full charge', () => {
 				Array.findFirst(event => event.n === 'wave'),
 				Option.getOrThrow
 			)
-			const packet = writeFrame(game, [wave], sight)
+			const packet = writeFrame(game, [wave], Option.some(sight))
 			assert.strictEqual(
 				wave.seed,
 				Math.floor((((7920 * 1_103_515_245 + 12_345) % 2_147_483_648) * 1000) / 2_147_483_648)
 			)
 			const seen = MutableRef.make(-1)
-			readFrame(
-				packet,
-				Array.makeBy(ACTORS, () => new Mark()),
-				ev => {
+			const marks = Array.makeBy(ACTORS, () => new Mark())
+			assert.deepStrictEqual(readFrame(packet, marks, Function.constUndefined), Option.some(game.m.tick))
+			assert.isTrue(marks[0].on)
+			assert.deepStrictEqual(
+				readFrame(writeFrame(game, [wave], Option.none()), marks, ev => {
 					assert.strictEqual(ev.n, 'wave')
 					assert.strictEqual(ev.t, wave.t)
 					assert.strictEqual(ev.end, Math.fround(wave.end))
 					seen.current = ev.seed
-				}
+				}),
+				Option.none()
 			)
+			assert.isTrue(marks[0].on)
 			assert.strictEqual(seen.current, wave.seed)
 		}
 	})

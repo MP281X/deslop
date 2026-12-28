@@ -80,8 +80,11 @@ function floorDistance(a: Fighter, b: Fighter) {
 	return (a.place.x - b.place.x) ** 2 + (a.place.z - b.place.z) ** 2
 }
 
-function isBusyWith(me: Fighter, foe: Fighter) {
-	return foe.slot >= FRIENDS && !foe.dead && (me.act.def.power > 0 || me.hook.hauls(foe.slot))
+function holds(me: Fighter) {
+	const hauled: Option.Option<Fighter> = me.hook.hauled
+	if (Option.isSome(hauled)) return hauled
+	if (me.foe.slot >= FRIENDS && !me.foe.dead && me.act.def.power > 0) return Option.some(me.foe)
+	return Option.none<Fighter>()
 }
 
 export class Many {
@@ -254,11 +257,14 @@ export class Many {
 			const target = Option.flatMap(seat.mind, mind => this.fighter(mind.target))
 			if (Option.isSome(target)) return target
 		} else {
+			const held = holds(seat.fighter)
+			if (Option.isSome(held)) return held
 			const locked = Option.match(seat.pilot, {onNone: Function.constant(-1), onSome: pilot => pilot.input.lock})
-			if (locked >= FRIENDS && this.fighting(locked)) return this.fighter(locked)
-			if (isBusyWith(seat.fighter, seat.fighter.foe)) {
-				return Option.some(seat.fighter.foe)
-			}
+			const foe = Option.filter(
+				this.enemy(locked),
+				other => !other.dead && floorDistance(seat.fighter, other) <= SIGHT * SIGHT
+			)
+			if (Option.isSome(foe)) return foe
 		}
 		return this.nearest(seat.fighter)
 	}

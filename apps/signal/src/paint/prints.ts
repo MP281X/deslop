@@ -62,7 +62,7 @@ export class Prints {
 		}
 	) {
 		if (!one.body.kind.foe) return
-		const gone: number = one.body.ink
+		const gone: number = one.ink
 		if (gone >= 0.985) return
 		if (gone > 0) this.sink(one, gone)
 		if (gone >= 0.42) return

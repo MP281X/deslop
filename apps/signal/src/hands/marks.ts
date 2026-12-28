@@ -35,6 +35,8 @@ export type Standing = {
 	// Where he is shown, which is not always where his body is.
 	readonly at: Spot
 	readonly body: Fighter
+	// Only the confirmed body can sink into the street.
+	readonly ink: number
 	// What is left of his life, 0 to 1.
 	readonly left: number
 	// 0 is who plays here, else one more than his slot.

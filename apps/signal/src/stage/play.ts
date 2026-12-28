@@ -280,7 +280,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			})
 			const alone = Array.map(
 				Option.toArray(player),
-				one => ({at: focus, body: one.me, left: 1, nth: 0}) satisfies Standing
+				one => ({at: focus, body: one.me, ink: 0, left: 1, nth: 0}) satisfies Standing
 			)
 			const standing = pipe(
 				options.friends.current,

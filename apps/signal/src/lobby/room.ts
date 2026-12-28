@@ -226,12 +226,14 @@ export class Lobby {
 				line.send(this.history.packet(this.game.m.tick, seat.sight, seat.from))
 			}
 		}
+		const events = Array.filter(this.events, event => seat.sight.sees(event.source) || seat.sight.sees(event.target))
 		if (news || seat.wants(this.clock)) {
 			seat.begins(this.clock, this.game.m.tick)
 			line.seed(this.cut(seat.sight))
 		}
-		if (this.clock % FRAMES === 0 || Array.isReadonlyArrayNonEmpty(this.events)) {
-			line.send(writeFrame(this.game, this.events, seat.sight))
+		const marks = news || this.clock % FRAMES === 0
+		if (marks || Array.isArrayNonEmpty(events)) {
+			line.send(writeFrame(this.game, events, marks ? Option.some(seat.sight) : Option.none()))
 		}
 	}
 

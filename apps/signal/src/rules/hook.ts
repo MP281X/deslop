@@ -158,8 +158,8 @@ export class Hook {
 	}
 
 	// On its way to one of them, whom he is not turned away from.
-	hauls(slot: number) {
-		return this.fighter.act.hauls && this.who >= 0 && this.who === slot
+	get hauled() {
+		return this.fighter.act.hauls && this.who >= 0 ? this.thrownAt : Option.none<Fighter>()
 	}
 
 	// The hook has not bitten yet: nothing makes him leap.

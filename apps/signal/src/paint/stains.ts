@@ -148,14 +148,14 @@ export class Stains {
 	}
 	private pool(one: Standing) {
 		const old = this.pools[one.body.slot]
-		if (one.body.ink <= 0) {
+		if (one.ink <= 0) {
 			if (Predicate.isNotUndefined(old) && old.pool >= 0) {
 				old.close()
 				old.sink(-1)
 			}
 			return
 		}
-		const grow = smooth(one.body.ink, 0.05, 0.75)
+		const grow = smooth(one.ink, 0.05, 0.75)
 		if (Predicate.isNotUndefined(old) && old.pool >= 0 && old.count > 0) {
 			old.sink(grow)
 			return

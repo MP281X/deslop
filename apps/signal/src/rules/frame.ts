@@ -223,9 +223,13 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
 }
 
-export function writeFrame(game: Game, told: readonly SimEvent[], sight: Sight) {
-	const events = Array.filter(told, event => sight.sees(event.source) || sight.sees(event.target))
-	const seen = Array.filter(Array.range(0, Number.decrement(game.v.length)), slot => sight.sees(slot))
+// Filter the events against the fight just replayed. A new member
+// receives a seed and positions, not blows from before their arrival.
+export function writeFrame(game: Game, events: readonly SimEvent[], marks: Option.Option<Sight>) {
+	const seen = Option.match(marks, {
+		onNone: () => Array.empty<number>(),
+		onSome: sight => Array.filter(Array.range(0, Number.decrement(game.v.length)), slot => sight.sees(slot))
+	})
 	const writer = new Writer(7 + seen.length * 27 + events.length * 51)
 	writer.u8(FRAME)
 	writer.u32(game.m.tick)
@@ -294,12 +298,12 @@ export function readFrame(bytes: Uint8Array, marks: readonly Mark[], hear: (even
 	const tick = reader.u32()
 	const seen = reader.u8()
 	const events = reader.u8()
-	for (const mark of marks) mark.hide()
+	if (seen > 0) for (const mark of marks) mark.hide()
 	forRange(0, seen, () => {
 		marks[reader.u8()]?.read(reader)
 	})
 	forRange(0, events, () => {
 		hear(readEvent(reader))
 	})
-	return tick
+	return seen > 0 ? Option.some(tick) : Option.none<number>()
 }

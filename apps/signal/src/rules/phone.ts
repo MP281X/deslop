@@ -167,8 +167,9 @@ export class Phone {
 		const tick = readFrame(packet, this.marks, event => {
 			this.declare(event)
 		})
+		if (Option.isNone(tick)) return
 		this.told = true
-		if (tick !== this.closed.m.tick) return
+		if (!Option.contains(tick, this.closed.m.tick)) return
 		this.faults += Array.countBy(this.marks, (mark, slot) => mark.on && this.differs(mark, slot))
 	}
 

@@ -52,7 +52,7 @@ export class Actors {
 				y: one.at.y - one.body.place.y,
 				z: one.at.z - one.body.place.z
 			})
-			pose.ink = one.body.ink
+			pose.ink = one.ink
 			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
 		}
 	}
