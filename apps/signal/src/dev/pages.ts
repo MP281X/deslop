@@ -472,6 +472,13 @@ function found(game: Practice, plan: Plan, measure: () => void) {
 
 export function pagesOf(game: Practice, does: {readonly leave: () => void; readonly measure: () => void}) {
 	return {
+		gauge: () =>
+			Option.map(game.share, share => (pen: Pen) => {
+				pen.reset(61)
+				icon(pen, 'bench', {x: 8, y: 7}, {ink: INK, own: INK, paper: BONE, size: 23})
+				pen.line([42, 21, 108, 20], 1.8, GREY)
+				pen.line([42, 20, 42 + 66 * share, 20], 6, RED)
+			}),
 		leave: does.leave,
 		paper: plan => PLACES[plan.wide].paper,
 		parts: (tab: typeof Drawn.Type, plan: Plan) => {
@@ -529,8 +536,8 @@ export function pagesOf(game: Practice, does: {readonly leave: () => void; reado
 						toggle('INK', 'ink', 'I', {act: () => game.flip('ink'), on: game.shows.ink}),
 						toggle('SHAPES', 'shapes', 'O', {act: () => game.flip('shapes'), on: game.shows.shapes}),
 						toggle('STOP', 'stop', 'P', {act: () => game.flip('stopped'), on: game.shows.stopped}),
-						press('STEP', 'step', '9', () => game.step()),
-						press(game.following.name, 'place', '8', () => game.next()),
+						press('STEP', 'step', '8', () => game.step()),
+						press(game.following.name, 'place', '9', () => game.next()),
 						press('BENCHMARK', 'bench', '', does.measure)
 					],
 					PLACES[plan.wide].tools,
