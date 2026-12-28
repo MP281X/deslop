@@ -1,6 +1,6 @@
 // Short drawings at 24 pictures per second. A parry follows the two actual
 // weapons; the torn edge on the glass belongs only to the player struck.
-import {Array, Function, Number, Option, Predicate, String} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import type {Blade} from './blade.ts'
 import {Contact} from './contact.ts'
@@ -40,6 +40,14 @@ export function weightOf(move: string, source: number) {
 	return source >= FRIENDS || THIRD_RE.test(move) ? 1 : 0
 }
 
+export function colourOf(frame: Picture, slot: number) {
+	return pipe(
+		frame.standing,
+		Array.findFirst(one => one.body.slot === slot),
+		Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
+	)
+}
+
 class Impact {
 	private readonly pen: Pen
 	private readonly at = new Vec()
@@ -58,15 +66,22 @@ class Impact {
 	private k = 0
 	private scale = 0
 	private weight = 0
+	private colour = -1
 	private event: Option.Option<WireEvent> = Option.none()
 	constructor(pen: Pen) {
 		this.pen = pen
 	}
 
-	fire(event: WireEvent, blade: Blade, defender: Option.Option<Blade>, wall: number, seed: number) {
+	fire(
+		event: WireEvent,
+		blade: Blade,
+		defender: Option.Option<Blade>,
+		how: {readonly colour: number; readonly seed: number; readonly wall: number}
+	) {
+		this.colour = how.colour
 		this.event = Option.some(event)
-		this.seed = seed
-		this.start = wall
+		this.seed = how.seed
+		this.start = how.wall
 		this.at.put(event.x, event.y, event.z)
 		this.way.put(event.dx, event.dy, event.dz)
 		this.traced = false
@@ -102,6 +117,7 @@ class Impact {
 		const age = frame.wall - this.start
 		const event = Option.getOrUndefined(this.event)
 		if (age >= this.life || Predicate.isUndefined(event)) return
+		this.pen.dip(this.colour)
 		this.k = smaller(Math.floor(age * 24 + 0.001), Number.decrement(Number.round(this.life * 24, 0)))
 		this.angle = this.pen.angle(this.way.x, this.way.y, this.way.z)
 		this.scale = clamp(this.pen.forward.dot(this.spot.difference(this.at, this.pen.eye)) / 4.4, 1, 2.2) ** 0.75
@@ -192,7 +208,7 @@ class Impact {
 	}
 	private cut(width: number, k: number, frames: number, options: {readonly hero: boolean}) {
 		const wet = options.hero ? DYE.paper : DYE.red
-		const dry = options.hero ? DYE.red : DYE.wine
+		const dry = options.hero ? DYE.own : DYE.wine
 		const core = k === 0 ? wet : dry
 		if (this.traced) {
 			this.trail.draw(this.pen, width, k, frames, core, this.seed)
@@ -295,7 +311,11 @@ export class Impacts {
 
 		const shot = this.ring[this.count % this.ring.length]
 		this.count = Number.increment(this.count)
-		shot?.fire(event, blade, defender, frame.wall, (this.count * 0.618) % 1)
+		shot?.fire(event, blade, defender, {
+			colour: colourOf(frame, event.source),
+			seed: (this.count * 0.618) % 1,
+			wall: frame.wall
+		})
 	}
 	draw(frame: Picture) {
 		for (const shot of this.ring) shot.draw(frame)

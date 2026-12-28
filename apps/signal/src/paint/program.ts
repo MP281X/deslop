@@ -42,7 +42,7 @@ export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen
 							{format: 'float32x4', offset: 0, shaderLocation: 0},
 							{format: 'float32x2', offset: 16, shaderLocation: 1},
 							{format: 'float32x2', offset: 24, shaderLocation: 2},
-							{format: 'float32x3', offset: 32, shaderLocation: 3}
+							{format: 'float32x4', offset: 32, shaderLocation: 3}
 						]
 					}
 				],

@@ -17,7 +17,9 @@ struct Sign {
 }
 
 @fragment fn ink(sign: Sign) -> @location(0) vec4f {
-	let c = textureSample(art,brush,sign.uv);
+	// Its chalk is in the player's own colour, its ink stays.
+	let sheet = textureSample(art,brush,sign.uv);
+	let c = vec4f(sheet.rgb*mix(vec3f(1.),unpack4x8unorm(u32(glass.w)).zyx,smoothstep(.2,.7,sheet.g)),sheet.a);
 	let u = sign.uv.x+.06*sin(sign.uv.y*90.);
 	return c*(sign.mark.y*select(0.,1.,u>=sign.mark.z && u<=sign.mark.w));
 }

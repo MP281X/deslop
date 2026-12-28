@@ -1,17 +1,18 @@
 // Two quick strokes on the margin, in the same dyes as the cloak.
-import {Array} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import {shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
 
-import {cloak} from '#figure/dyes.ts'
+import {dyesOf} from '#figure/dyes.ts'
 import {clamp, larger} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
-function point(strokes: Strokes, at: Dot, direction: Dot, seat: number) {
-	const dye = cloak(seat)
+function point(strokes: Strokes, at: Dot, direction: Dot, one: Standing) {
+	const dyes = Option.getOrUndefined(dyesOf(one.colour))
+	if (Predicate.isUndefined(dyes)) return
 	for (const side of [-1, 1]) {
 		const from = {
 			x: at.x - direction.x * 10 - side * direction.y * 5,
@@ -23,9 +24,9 @@ function point(strokes: Strokes, at: Dot, direction: Dot, seat: number) {
 			end: 1,
 			from,
 			half: side === 1 ? 2 : 1.55,
-			ink: side === 1 ? dye.colour : dye.trim,
+			ink: side === 1 ? dyes.main : dyes.trim,
 			rim: 1,
-			seed: seat + side,
+			seed: one.nth + side,
 			start: 0,
 			tear: 0.8,
 			to: at
@@ -69,6 +70,6 @@ export function company(strokes: Strokes, lens: Lens, standing: readonly Standin
 			? separate(h + dy * tx, lens.top + 34, lens.high - lens.low - 24, line)
 			: separate(w + dx * ty, lens.left + 23, lens.wide - lens.right - 23, line)
 		line[line.length] = v
-		point(strokes, upright ? {x, y: v} : {x: v, y}, {x: dx / d, y: dy / d}, one.nth)
+		point(strokes, upright ? {x, y: v} : {x: v, y}, {x: dx / d, y: dy / d}, one)
 	})
 }

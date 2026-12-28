@@ -1,18 +1,31 @@
 // The same indexed strips for a slash, its wake and the blow released from the blade.
 // World space until the shader: every stroke keeps the depth of what it passes behind.
-import {Array, Number} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
+import {dyesOf} from '#figure/dyes.ts'
 import type {CameraTuple} from '#render/engine.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import {Vec, roundPoint} from '#rules/vector.ts'
 
 const VERTICES = 18_432
 export const STRIDE = 12
-export const DYE = {amber: 5, ink: 0, night: 7, paper: 1, red: 2, shade: 4, white: 6, wine: 3} as const
+// The last two are whose stroke it is: an enemy's are the red and the wine.
+export const DYE = {
+	amber: 5,
+	ink: 0,
+	night: 7,
+	own: 8,
+	ownDark: 9,
+	paper: 1,
+	red: 2,
+	shade: 4,
+	white: 6,
+	wine: 3
+} as const
 export const MARK = {blade: 1, brush: 3, enemy: 2, line: 5, piece: 0, pool: 4, slash: 7, splash: 6} as const
 
 export function ink(mark: number, light: number, dark = light) {
-	return mark + light * 8 + dark * 64
+	return mark + light * 8 + dark * 128
 }
 export function grain(seed: number, i: number) {
 	const v = Math.sin(seed * 127.1 + i * 311.7) * 43_758.5453
@@ -43,6 +56,7 @@ export class Pen {
 	private readonly side = new Vec()
 	private readonly toward = new Vec()
 	private length = 0
+	private own = 0
 	private paint = 0
 	private seed = 0
 	private weight = 0
@@ -78,6 +92,10 @@ export class Pen {
 	waveWidth(point: Vec) {
 		return this.wide(1.6, point, this.scale)
 	}
+	// Whose strokes come next, by the colour of his cloak.
+	dip(colour: number) {
+		this.own = Option.match(dyesOf(colour), {onNone: Function.constant(0), onSome: dyes => dyes.main})
+	}
 	choose(paint: number, seed: number, weight = 2.2, lift = 0.4) {
 		this.paint = paint
 		this.seed = seed
@@ -101,6 +119,7 @@ export class Pen {
 		this.vertices[q + 8] = this.paint
 		this.vertices[q + 9] = this.seed
 		this.vertices[q + 10] = this.weight
+		this.vertices[q + 11] = this.own
 		this.count = Number.increment(index)
 		return index
 	}

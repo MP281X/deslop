@@ -4,7 +4,7 @@ import {Array, MutableRef, Number, Option, Predicate, Record, Tuple, pipe} from 
 import type {ActorPose} from './cast.ts'
 import type {Mask} from './mask.ts'
 
-import {cloak} from '#figure/dyes.ts'
+import {dyesOf} from '#figure/dyes.ts'
 import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {ART} from '#figure/packs.ts'
@@ -233,10 +233,6 @@ export class FigureSlot {
 		this.model = model
 		this.queue = store.device.queue
 		this.words.set(CAST_TONES, TONES * 4)
-		// The fourth channels travel with this pose when the crowd changes order.
-		const dyes = cloak(identity)
-		this.words[TONES * 4 + 3] = dyes.colour
-		this.words[TONES * 4 + 11] = dyes.trim
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([67, 16, 7, 0], 65 * 4)
 		// The hood is no grid and has places of its own.
@@ -322,11 +318,19 @@ export class FigureSlot {
 		this.on = pose.ink < 0.985
 		this.sinks = pose.ink >= 0.42
 		this.words.set(pose.pieces, 0)
+		this.dye(pose.colour)
 		this.drape(pose)
 		this.hood(pose)
 		this.band(pose)
 		this.queue.writeBuffer(this.state, 0, this.words)
 		this.queue.writeBuffer(this.bands, 0, this.bandWords)
+	}
+
+	// The fourth channels travel with this pose when the crowd changes order. Without a colour it is the painter's own cloth.
+	private dye(colour: number) {
+		const dyes = Option.getOrUndefined(dyesOf(colour))
+		this.words[TONES * 4 + 3] = dyes?.main ?? 0
+		this.words[TONES * 4 + 11] = dyes?.trim ?? 0
 	}
 
 	private drape(pose: ActorPose) {

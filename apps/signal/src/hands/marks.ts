@@ -14,7 +14,7 @@ import type {Touch} from './touch.ts'
 
 // What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
 // mark above each thumb.
-import {cloak} from '#figure/dyes.ts'
+import {dyesOf} from '#figure/dyes.ts'
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
@@ -45,9 +45,9 @@ export type Sheet = {
 	readonly held: Option.Option<Spot>
 	readonly lens: Lens
 	readonly living: readonly {
+		// His cloak's, the second a stroke across it; an enemy's are red.
+		readonly dyes: {readonly main: number; readonly trim: number}
 		readonly head: Spot
-		// Bone for himself, red for an enemy, a friend's own dye.
-		readonly ink: number
 		// 0 to 1.
 		readonly left: number
 		readonly nth: number
@@ -132,8 +132,7 @@ function turned(at: Dot, way: number, by: Dot) {
 // Keep each stroke attached to its head.
 function over(one: Living, lens: Lens) {
 	const spot = lens.project(one.head)
-	const isFoe = one.ink === Ink.Red
-	return {k: clamp(5.5 / larger(spot.far, 1), isFoe ? 0.85 : 0.62, 1.15), x: spot.x, y: spot.y}
+	return {k: clamp(5.5 / larger(spot.far, 1), one.nth > FRIENDS ? 0.85 : 0.62, 1.15), x: spot.x, y: spot.y}
 }
 
 // His own life, whom he is locked to, and his friends'.
@@ -148,16 +147,13 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 		living: pipe(
 			standing,
 			Array.filter(one => one.nth <= FRIENDS || one.nth === foe),
-			Array.map(one => {
-				const other = one.nth > FRIENDS ? Ink.Red : cloak(one.nth).colour
-				return {
-					head: shiftOf(one).add(one.body.rig.head.at).add(ABOVE),
-					ink: one.nth === 0 ? Ink.Bone : other,
-					left: one.left,
-					nth: one.nth,
-					place: one.at
-				}
-			})
+			Array.map(one => ({
+				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Red, trim: Ink.Red})),
+				head: shiftOf(one).add(one.body.rig.head.at).add(ABOVE),
+				left: one.left,
+				nth: one.nth,
+				place: one.at
+			}))
 		)
 	}
 }
@@ -265,15 +261,15 @@ export class Marks {
 				return made
 			})
 		)
-		if (one.ink === Ink.Bone) {
+		if (one.nth === 0) {
 			const at = {x: scene.lens.left + 18, y: larger(scene.lens.top + 8, 20)}
 			this.bar(life, {at, half: 2.8, k: 1.75, long: clamp(scene.lens.wide * 0.3, 112, 200), one}, scene)
 			return
 		}
 		if (!scene.lens.holds(one.head)) return
 		const spot = over(one, scene.lens)
-		const long = (one.ink === Ink.Red ? 88 : 50) * spot.k
-		const half = (one.ink === Ink.Red ? 3.4 : 1.6) * spot.k
+		const long = (one.nth > FRIENDS ? 88 : 50) * spot.k
+		const half = (one.nth > FRIENDS ? 3.4 : 1.6) * spot.k
 		this.bar(life, {at: {x: spot.x - long / 2, y: spot.y - 6}, half, k: spot.k, long, one}, scene)
 	}
 
@@ -296,24 +292,16 @@ export class Marks {
 		}
 		const seed = look.one.nth * 3.7 + 2
 		if (lost > left + 0.002) {
-			this.strokes.add({
-				...line,
-				end: lost,
-				ink: look.one.ink === Ink.Red ? Ink.Bone : Ink.Red,
-				seed,
-				start: larger(0, left - 0.006),
-				tear: 1.7 * look.k
-			})
+			this.strokes.add({...line, end: lost, ink: Ink.Bone, seed, start: larger(0, left - 0.006), tear: 1.7 * look.k})
 		}
 		if (left > 0.002) {
 			const end = smaller(on, larger(left, 0.03))
-			this.strokes.add({...line, end, ink: look.one.ink, seed, start: 0, tear: 2.2 * look.k})
-			const dye = cloak(look.one.nth)
-			if (dye.trim !== dye.colour && end > 0.18) {
+			this.strokes.add({...line, end, ink: look.one.dyes.main, seed, start: 0, tear: 2.2 * look.k})
+			if (look.one.dyes.trim !== look.one.dyes.main && end > 0.18) {
 				this.strokes.add({
 					...line,
 					end: smaller(0.3, end),
-					ink: dye.trim,
+					ink: look.one.dyes.trim,
 					rim: 0,
 					seed,
 					start: 0.18,
@@ -328,7 +316,7 @@ export class Marks {
 			scene.lens,
 			pipe(
 				scene.living,
-				Array.filter(one => one.ink === Ink.Red || one.ink === Ink.Bone),
+				Array.filter(one => one.nth === 0 || one.nth > FRIENDS),
 				Array.map(Struct.get('place'))
 			)
 		)

@@ -37,6 +37,8 @@ export type RibbonPose = {
 
 export type ActorPose = {
 	readonly cloth: Record<string, Float32Array<ArrayBuffer>>
+	// His cloak, -1 for an enemy.
+	colour: number
 	ink: number
 	readonly pieces: Float32Array<ArrayBuffer>
 	readonly ribbons: RibbonPose[]
