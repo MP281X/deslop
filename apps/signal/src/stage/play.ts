@@ -100,7 +100,8 @@ export type FriendsSession = {
 	readonly standing: () => readonly Standing[]
 	readonly tick: (
 		nowMs: number,
-		readInput: (tick: number) => ActorInput
+		readInput: (tick: number) => ActorInput,
+		picture: number
 	) => Option.Option<{
 		// Of the server's clock.
 		readonly seconds: number
@@ -332,10 +333,10 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					)
 				}
 			},
-			focus(frameStart: number) {
+			focus(frameStart: number, picture: number) {
 				return pipe(
 					options.friends.current,
-					Option.flatMap(session => session.tick(frameStart, readControlInput)),
+					Option.flatMap(session => session.tick(frameStart, readControlInput, picture)),
 					Option.getOrElse(() => {
 						const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
 						const until = Number.min(targetTick, world.localGame.m.tick + 12)
@@ -376,7 +377,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				width: canvas.width
 			}
 		})
-		function stepFrame() {
+		function stepFrame(picture: number) {
 			const full = Option.exists(options.friends.current, session => session.full())
 			options.opening.recovering({
 				full,
@@ -405,7 +406,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			})
 
 			options.watch.mark(Step.Input)
-			const focus = frame.focus(frameStart)
+			const focus = frame.focus(frameStart, picture)
 			options.watch.mark(Step.Simulation)
 
 			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
@@ -445,6 +446,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			)
 			options.watch.mark(Step.Land)
 			const actual = world.camera.step(seconds, player, aspect, standing)
+			if (world.camera.ink > 0 || String.isNonEmpty(canvas.style.opacity)) {
+				canvas.style.opacity = world.camera.ink > 0 ? (1 - world.camera.ink).toString() : ''
+			}
 			const cam = Option.match(player, {
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)

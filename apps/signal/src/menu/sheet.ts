@@ -135,7 +135,9 @@ export class Sheet {
 	}
 	private bottom = 0
 
-	constructor(canvas: HTMLCanvasElement, signal: AbortSignal) {
+	private readonly release: () => void
+	constructor(canvas: HTMLCanvasElement, signal: AbortSignal, release: () => void) {
+		this.release = release
 		canvas.addEventListener(
 			'pointerdown',
 			event => {
@@ -200,6 +202,7 @@ export class Sheet {
 	}
 	private open() {
 		hand.open = !hand.open
+		if (hand.open) this.release()
 		if (hand.open && document.pointerLockElement instanceof Element) document.exitPointerLock()
 		save()
 		this.show()

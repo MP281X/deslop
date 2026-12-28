@@ -1,5 +1,5 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
-import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, String, pipe} from 'effect'
+import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 
@@ -41,14 +41,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	})
 	const hearing = new Hearing(sound)
 	const events = MutableRef.make(Array.empty<WireEvent>())
-	const strikes = MutableRef.make(0)
 	link.onEvent = Option.some(ev => {
 		if (events.current.length >= 64) events.current = Array.drop(events.current, 1)
 		events.current[events.current.length] = ev
-		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
-		if (ev.source === localSlot && (ev.n === 'hit' || ev.n === 'crit' || ev.n === 'block')) {
-			MutableRef.increment(strikes)
-		}
 	})
 	for (const name of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
 		document.addEventListener(name, () => {
@@ -79,7 +74,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		lost: () => link.lost,
 		network: window => link.network(window),
 		player() {
-			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot, strikes.current))
+			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot))
 		},
 		standing() {
 			return Option.match(link.phone, {
@@ -90,7 +85,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 							phone.live.m.fighter(slot),
 							Option.filter(() => at.on),
 							Option.map(body => ({
-								at,
+								at: slot === phone.slot ? phone.path.at : at,
 								body,
 								ink: Option.match(phone.closed.m.fighter(slot), {
 									onNone: Function.constant(0),
@@ -104,12 +99,14 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 					)
 			})
 		},
-		tick(nowMs, readInput) {
+		tick(nowMs, readInput, picture) {
 			link.tick(nowMs, readInput)
 			return Option.flatMap(link.phone, phone =>
 				pipe(
 					phone.shown,
 					Array.get(phone.slot),
+					Option.filter(Struct.get('on')),
+					Option.map(() => phone.path.read(picture)),
 					Option.map(actor => ({seconds: phone.now / HZ, x: actor.x, y: actor.y, z: actor.z}))
 				)
 			)

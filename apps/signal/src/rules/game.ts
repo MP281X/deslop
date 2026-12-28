@@ -7,10 +7,10 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {Many, moveOf} from './many.ts'
-import {atNum, clamp, forRange, isFiniteNumber} from './math.ts'
+import {atNum, clamp, forRange, isFiniteNumber, smaller} from './math.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
-import {ACTORS, ENEMIES, FRIENDS, Word} from './wire.ts'
+import {ACTORS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, ground recovery, falls and hook landings must match on the phone and server.
@@ -376,6 +376,13 @@ export class Game {
 			const view = this.v[slot]
 			return view?.on === true ? Result.succeed({friend, slot, view}) : Result.failVoid
 		})
+	}
+
+	// The last moment a wipe or a lone player's timeout can still be averted.
+	untilRise(slot: number) {
+		const down = this.friends[slot]?.down ?? 0
+		if (down === 0) return Infinity
+		return smaller(AID.wait - down, this.allDown > 0 ? AID.wipe - this.allDown : Infinity) / HZ
 	}
 
 	private assist() {

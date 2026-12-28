@@ -11,7 +11,7 @@ import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
-import {clamp} from '#rules/math.ts'
+import {clamp, smooth} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 // Metres from the eye beyond which nobody is drawn.
@@ -21,13 +21,17 @@ type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; time
 
 // Let the local silhouette show through a body crossing the lens. Project
 // the pelvis onto the finite eye-to-chest segment, not the infinite sight line.
-function across(eye: Spot, hero: Spot, other: Spot) {
+function across(eye: Spot, hero: Spot, actor: Standing, gate: number) {
+	// In a narrow space let the camera pass through the player, not the wall.
+	if (actor.nth === 0) {
+		return (1 - gate) * smooth(Math.hypot(actor.at.x - eye.x, actor.at.y + 1.25 - eye.y, actor.at.z - eye.z), 2.1, 1.05)
+	}
 	const dx = hero.x - eye.x
 	const dy = hero.y + 1.15 - eye.y
 	const dz = hero.z - eye.z
-	const x = other.x - eye.x
-	const y = other.y + 1.1 - eye.y
-	const z = other.z - eye.z
+	const x = actor.at.x - eye.x
+	const y = actor.at.y + 1.1 - eye.y
+	const z = actor.at.z - eye.z
 	const length = Math.hypot(dx, dy, dz)
 	// A shoulder or sword can already cross the near plane while its centre is behind it.
 	const near = clamp((2.3 - Math.hypot(x, y, z)) / 0.9)
@@ -85,8 +89,8 @@ export class Actors {
 			const pose = dressed.drapes.show(shiftOf(one))
 			pose.ink = one.ink
 			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
-			if (one.nth !== 0 && Predicate.isNotUndefined(hero)) {
-				const veil = across(eye, hero.at, one.at)
+			if (Predicate.isNotUndefined(hero)) {
+				const veil = across(eye, hero.at, one, arrival.gate)
 				if (veil > 0) {
 					Option.map(this.cast.read(one.nth), slot => {
 						slot.fade(veil)

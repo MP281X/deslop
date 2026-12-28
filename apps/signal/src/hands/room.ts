@@ -4,13 +4,12 @@ import {Array, Number} from 'effect'
 import {Panel} from './city-view.ts'
 import type {Scenery} from './city-view.ts'
 
-import {larger, smaller} from '#rules/math.ts'
+import {clamp, larger, smaller} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 
 const THIN = /rail|awning|lantern|crown|tree top|cable|rope/u
-const AIR = 0.3
 const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
@@ -46,7 +45,14 @@ export function slim(wall: Solid) {
 }
 
 export function apart(wall: Solid, at: Vec) {
-	if (sheet(wall)) return wall.distance(at)
+	if (sheet(wall)) {
+		// The planes of a triangle can extend metres beyond an acute corner.
+		// Its bounding box supplies three more pairs of separating planes.
+		const x = larger(wall.x0 - at.x, at.x - wall.x1)
+		const y = larger(wall.y0 - at.y, at.y - wall.y1)
+		const z = larger(wall.z0 - at.z, at.z - wall.z1)
+		return larger(larger(x, y), larger(z, wall.distance(at)))
+	}
 	return wall.gap(at.x, at.y, at.z, WAY).d
 }
 
@@ -128,58 +134,72 @@ class Ray {
 	}
 }
 
-// A wall containing the source of the ray cannot cut it. Leave a little air at each face.
-function fraction(wall: Solid, a: Vec, b: Vec, r: number) {
-	const d = apart(wall, a)
-	return d > 0 && through(wall, a, b, smaller(r, d * 0.97)) ? CUT.from : 1
-}
 export class Room {
 	private readonly end = new Vec()
-	private readonly ahead = new Vec()
 	private readonly ray = new Ray()
 	private readonly around: Around
 	private readonly land: Scenery
-	private readonly broad = new Panels()
-	private big: readonly Solid[] = []
+
 	close: readonly Solid[] = []
 	readonly at = new Vec()
-	clear = 1
 	constructor(land: Scenery) {
 		this.land = land
 		this.around = new Around(land)
 	}
 
-	private near(dt: number, radius: number) {
-		this.close = this.around.take(this.at, radius, dt)
-		this.big = this.broad.within(this.close, large)
+	private readonly sample = new Vec()
+	stop = 1
+	// The arm brushes past a corner before its centre line meets it. Probe
+	// outward along the arm, so sideways movement takes up the slack too.
+	private brush(wall: Solid, delta: Vec, ceiling: number) {
+		const away = apart(wall, this.at)
+		if (away <= 0) return ceiling
+		const pad = smaller(0.32, away * 0.6)
+		if (through(wall, this.at, this.end)) this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
+		const limit = {value: smaller(this.stop, ceiling)}
+		const radius = smaller(away, 1.8)
+		for (const i of SAMPLES) {
+			const t = i / 14
+			if (t > limit.value + 0.08) break
+			const point = this.sample.sum(this.at, delta, t)
+			// A horizontal street under the arm cannot push it in sideways.
+			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
+			const room = clamp((d - pad) / (radius - pad))
+			limit.value = smaller(limit.value, t + (1 - t) * room)
+		}
+		return limit.value
 	}
-
-	private part(a: Vec, b: Vec, r: number) {
-		const gap = {value: 1}
-		this.ray.set(a, b, r)
-		for (const wall of this.big) if (this.ray.touches(wall)) gap.value = smaller(gap.value, fraction(wall, a, b, r))
-		return gap.value
-	}
-
-	private clearance = 1
+	// A ridge can pass under the middle of the arm while both ends are
+	// clear. Use the same soft approach as for a corner, before contact.
 	private dips(a: Vec, b: Vec) {
-		this.clearance = 1
+		const ground = {previous: 1, reach: 1}
+		this.stop = 1
 		for (const i of SAMPLES) {
 			const t = i / 14
 			const y = a.y + (b.y - a.y) * t
-			const ground = this.land.ground(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
-			const d = larger(-9, y - 0.2 - ground)
-			if (d < 0) return (Number.decrement(i) + this.clearance / (this.clearance - d)) / 14
-			this.clearance = d
+			const h = this.land.ground(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
+			const d = larger(-9, y - 0.08 - h)
+			if (d < 0) {
+				this.stop = (Number.decrement(i) + ground.previous / (ground.previous - d)) / 14
+				return smaller(ground.reach, this.stop)
+			}
+			ground.reach = smaller(ground.reach, t + (1 - t) * clamp((d - 0.35) / 0.8))
+			ground.previous = d
 		}
-		return 1
+		return ground.reach
 	}
 
-	reach(delta: Vec, velocity: Vec, dt: number) {
-		this.near(dt, 10)
+	reach(delta: Vec, dt: number) {
+		this.close = this.around.take(this.at, 10, dt)
 		const end = this.end.sum(this.at, delta)
-		this.clear = smaller(this.part(this.at, end, AIR), this.dips(this.at, end))
-		const soon = this.ahead.sum(this.at, velocity, smaller(0.23, 2 / larger(1, velocity.length())))
-		return smaller(this.clear, this.part(soon, end.sum(soon, delta), AIR))
+		this.ray.set(this.at, end, 1.8)
+
+		const limit = {value: this.dips(this.at, end)}
+		for (const wall of this.close) {
+			if (this.ray.touches(wall) && large(wall)) {
+				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
+			}
+		}
+		return limit.value
 	}
 }

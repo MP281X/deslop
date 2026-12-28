@@ -16,9 +16,7 @@ export class Framing {
 	yaw = 0
 	pitch = 0
 
-	get fov() {
-		return (this.aspect > 1 ? 48 : 56) * RAD
-	}
+	readonly fov = 56 * RAD
 
 	seen(point: Vec) {
 		const direction = this.direction.difference(this.at, this.eye).unit()

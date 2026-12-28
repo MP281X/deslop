@@ -16,10 +16,6 @@ export class Stick {
 
 	private aimX = 0
 	private aimY = 0
-	// When a thumb last landed beside another one.
-	private both = -Infinity
-	// Until when he still walks after the thumb left.
-	private ghost = 0
 	private gone = {at: -Infinity, fromX: 0, fromY: 0, lost: false, x: 0, y: 0}
 
 	aim(x: number, y: number) {
@@ -28,7 +24,6 @@ export class Stick {
 	}
 
 	stop() {
-		this.ghost = 0
 		this.aimX = 0
 		this.aimY = 0
 		this.x = 0
@@ -40,10 +35,6 @@ export class Stick {
 		this.gone = {...this.gone, at: -Infinity}
 	}
 
-	pair(at: number) {
-		this.both = at
-	}
-
 	// Lost for a blink or taken by the system, the thumb goes on from where it was: where its middle is then.
 	resumes(landing: Landing) {
 		const gone = this.gone
@@ -52,13 +43,11 @@ export class Stick {
 			landing.at - gone.at < (gone.lost ? 450 : 90) &&
 			far < (gone.lost ? 90 : 30) &&
 			far <= Math.hypot(landing.x - gone.fromX, landing.y - gone.fromY)
-		if (goesOn) this.ghost = 0
-		else this.stop()
+		if (!goesOn) this.stop()
 		return {goesOn, x: gone.fromX + landing.x - gone.x, y: gone.fromY + landing.y - gone.y}
 	}
 
 	leave(gone: {
-		readonly age: number
 		readonly at: number
 		readonly fromX: number
 		readonly fromY: number
@@ -67,18 +56,11 @@ export class Stick {
 		readonly y: number
 	}) {
 		this.gone = gone
-		// One hand alone must leave walking to strike: the step is finished meanwhile.
-		if (gone.lost) this.ghost = gone.at + 90
-		else if (gone.at - this.both > 6000 && gone.age > 250) this.ghost = gone.at + 160
-		else this.stop()
+		this.stop()
 	}
 
-	// A trembling thumb is steadied, a decided one followed at once.
-	tick(at: number, ms: number) {
-		if (this.ghost > 0 && at > this.ghost) {
-			this.ghost = 0
-			this.aim(0, 0)
-		}
+	// Keep the origin for a returning thumb, never the movement.
+	tick(ms: number) {
 		const x = this.aimX - this.x
 		const y = this.aimY - this.y
 		const share =
@@ -158,7 +140,6 @@ export class WalkFinger extends Finger {
 
 	protected override left = (at: number, options: {readonly lost: boolean}) => {
 		this.stick.leave({
-			age: at - this.born,
 			at,
 			fromX: this.fromX,
 			fromY: this.fromY,

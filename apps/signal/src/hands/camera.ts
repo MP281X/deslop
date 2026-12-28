@@ -10,57 +10,27 @@ import type {Framed, Standing} from './subject.ts'
 import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
-import {clamp, larger, smaller} from '#rules/math.ts'
+import {clamp, larger, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
-// A damped follower with a physical acceleration limit. Integrate the
-// velocity rather than clamping the eye to a new position at an obstruction.
-class Slide {
-	value = 0
-	speed = 0
-
-	reset(value: number) {
-		this.value = value
-		this.speed = 0
-	}
-
-	move(goal: number, seconds: number, rate: number, limit: number, top = 13) {
-		// During a long frame keep each integration inside the damping limit.
-		const steps = seconds > 0.025 ? 2 : 1
-		const dt = seconds / steps
-		this.advance(goal, dt, rate, limit, top)
-		if (steps === 2) this.advance(goal, dt, rate, limit, top)
-	}
-
-	private advance(goal: number, dt: number, rate: number, limit: number, top: number) {
-		// Brake in time even when a hook outruns the follower.
-		const gap = goal - this.value
-		const stop = smaller(top, Math.sqrt(1.6 * limit * Math.abs(gap)))
-		const acceleration = rate * (clamp((rate * gap) / 2, -stop, stop) - this.speed) * 2
-		const change = clamp(acceleration, -limit, limit) * dt
-		this.value += (this.speed + change / 2) * dt
-		this.speed += change
-	}
-}
+const LENGTH = 5.5
 
 export class Camera {
 	readonly view = new Framing()
 	readonly track: Tracking
 	readonly sight: Sight
 	private readonly room: Room
-	private readonly arm = new Slide()
-	private readonly x = new Slide()
-	private readonly y = new Slide()
-	private readonly z = new Slide()
+	private arm = LENGTH
+	private height = 0
+	private rise = 0
 	private readonly local = new SubjectPose()
 	private readonly foe = new SubjectPose()
 	private readonly delta = new Vec()
-	private readonly velocity = new Vec()
-	private fresh = true
-	private reach = 0
-	private yaw = 0
-	private pitch = 0
-	near = 1.1
+	private clear = 0
+	private returned = Option.none<number>()
+	private opening = 0
+	ink = 0
+	readonly near = 0.18
 
 	constructor(land: Scenery) {
 		this.room = new Room(land)
@@ -74,7 +44,19 @@ export class Camera {
 			const hero = this.local.read(one.me, standing)
 			const dt = clamp(seconds, 0, 0.05)
 			this.view.aspect = aspect
-			this.follow(hero, dt)
+			const reset = !Option.contains(this.returned, hero.ground.returned)
+			if (reset) {
+				if (Option.isSome(this.returned) && (one.me.immune > 0 || hero.ground.returned >= 0)) {
+					this.track.reset(one.me.yaw)
+					this.opening = 0.38
+				}
+				this.returned = Option.some(hero.ground.returned)
+			}
+			// Close before the last downed tick. Reopen only after the new pose
+			// and the new eye are together, never flying between the two places.
+			this.ink = larger(smooth(one.untilRise, 0.32, 0.05), smooth(this.opening, 0, 0.32))
+			this.opening = larger(0, this.opening - dt)
+			this.follow(hero, dt, {reset})
 			this.sight.step(
 				hero,
 				Option.map(this.track.lock, body => this.foe.read(body, standing)),
@@ -91,49 +73,39 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
-	private follow(hero: Framed, dt: number) {
+	private follow(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
-		const fresh = this.fresh
-		this.fresh = false
-		if (fresh) {
-			this.x.reset(hero.place.x)
-			this.y.reset(level)
-			this.z.reset(hero.place.z)
+		if (state.reset) {
+			this.height = level
+			this.rise = 0
+			this.clear = 0
 		}
-		// The rope can tow the body faster than it can run. Follow it
-		// without steering the view or adding a kick at either end.
-		if (hero.act.flies) {
-			this.x.move(hero.place.x, dt, 27, 165, 40)
-			this.y.move(level, dt, 27, 165, 40)
-			this.z.move(hero.place.z, dt, 27, 165, 40)
-		} else {
-			this.x.move(hero.place.x, dt, 18, 70)
-			this.y.move(level, dt, 17, 52)
-			this.z.move(hero.place.z, dt, 18, 70)
-		}
-		const at = this.room.at.put(this.x.value, this.y.value + 1.28, this.z.value)
-		this.velocity.put(this.x.speed, this.y.speed, this.z.speed)
-
-		const length = this.view.aspect > 1 ? 6.55 : 5.5
-		const back = -length * Math.cos(this.track.pitch)
+		// Exact solution of a critically damped spring, vertical only.
+		const gap = this.height - level
+		const decay = Math.exp(-14 * dt)
+		const slope = this.rise + 14 * gap
+		this.height = level + (gap + slope * dt) * decay
+		this.rise = (this.rise - 14 * slope * dt) * decay
+		const at = this.room.at.put(hero.place.x, this.height + 1.28, hero.place.z)
+		const back = -LENGTH * Math.cos(this.track.pitch)
 		this.delta.put(
 			back * Math.sin(this.track.yaw),
-			length * Math.sin(this.track.pitch),
+			LENGTH * Math.sin(this.track.pitch),
 			back * Math.cos(this.track.yaw)
 		)
-		// In narrower alleys, open the occluder rather than looking down from above.
-		const reach = larger(3.55, length * this.room.reach(this.delta, this.velocity, dt))
-		// A lift or ship moving past a still observer may open, not push the eye.
-		if (fresh || this.velocity.length() > 0.01 || this.yaw !== this.track.yaw || this.pitch !== this.track.pitch) {
-			this.reach = reach
-			this.yaw = this.track.yaw
-			this.pitch = this.track.pitch
+		// A wall shortens the boom immediately. Only its return takes time.
+		const reach = larger(0.08, LENGTH * this.room.reach(this.delta, dt))
+		if (state.reset || reach <= this.arm) {
+			// The wide probe brakes before contact. A hard obstruction
+			// always wins, even on a long frame or a fast orbit.
+			const brake = this.arm + (reach - this.arm) * (1 - Math.exp(-dt * 12))
+			this.arm = state.reset ? reach : smaller(brake, larger(0.08, this.room.stop * LENGTH))
+			this.clear = 0
+		} else {
+			this.clear += dt
+			if (this.clear > 0.3) this.arm += smaller(this.arm * dt * 1.6, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
 		}
-		if (fresh) this.arm.reset(reach)
-		this.arm.move(this.reach, dt, this.arm.value > this.reach ? 7 : 3, 18)
-		// Cut away only the space between the eye and an intervening wall.
-		this.near = larger(1.1, this.arm.value - larger(0.85, this.room.clear * length))
-		this.view.eye.sum(at, this.delta, this.arm.value / length)
+		this.view.eye.sum(at, this.delta, this.arm / LENGTH)
 		this.view.look(this.track.yaw, -this.track.pitch)
 	}
 }

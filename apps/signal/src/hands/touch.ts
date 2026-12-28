@@ -60,11 +60,7 @@ export class Touch {
 			this.up({...landing, x: finger.x, y: finger.y}, {lost: true})
 		})
 		if (this.fingers.length === MOST) return
-		const busy = Array.some(this.fingers, finger => finger.phase !== Phase.Stick && finger.phase !== Phase.Ignored)
-		const walked = this.walks
-		const finger = this.land(landing)
-		this.fingers = Array.append(this.fingers, finger)
-		if (finger.phase === Phase.Ask ? walked : finger.phase === Phase.Stick && busy) this.stick.pair(landing.at)
+		this.fingers = Array.append(this.fingers, this.land(landing))
 	}
 
 	private land(landing: Landing) {
@@ -98,7 +94,7 @@ export class Touch {
 		const ms = clamp(at - this.glass.now, 0, 50)
 		this.glass.now = at
 		for (const finger of this.fingers) finger.tick(at)
-		this.stick.tick(at, ms)
+		this.stick.tick(ms)
 		this.view.tick({held: Array.some(this.fingers, finger => finger.phase === Phase.Look)})
 	}
 
