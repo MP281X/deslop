@@ -20,24 +20,31 @@ import {
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
+import {CutSides} from './cut-sides.ts'
 import {paintDistance} from './distance-paint.ts'
 import type {DistancePaint} from './distance-paint.ts'
 import {Distance} from './distance.ts'
 import {hourOf} from './hour.ts'
 import lookWgsl from './look.wgsl?raw'
+import {lowShapes} from './low-shapes.ts'
 import {lyingOf, sidesOf} from './lying.ts'
 import type {Ebb, Lying, Zone} from './lying.ts'
-import {FIRST_WORD, shapeInfoOf} from './pack.ts'
+import {FIRST_WORD, SlotType} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
-import {fillLight, makeFlatPlate, makeNoiseTextureData, projectMatrix} from './palette.ts'
+import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
+import {paintPaper} from './paper.ts'
 import shadowWgsl from './shadow.wgsl?raw'
+import {Sky} from './sky.ts'
+import {StillPainter} from './still-painter.ts'
+import type {StillView} from './still-painter.ts'
 import {StreamStats, bindCorners, createStreams} from './streams.ts'
 import type {ResidentBlock, ResidentSlot, StretchRenderBody} from './streams.ts'
+import {STROKE_ROW} from './stroke-rows.ts'
 
 import {atNum, clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-const NO_ZONE: Zone = {radius: 0, torn: 0, x: 0, z: 0}
+const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
 const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
@@ -49,7 +56,11 @@ const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
 	Option.some('lime'),
 	Option.some('lime'),
 	Option.some('timber'),
-	...Array.makeBy(8, () => Option.some('lime'))
+	...Array.makeBy(8, () => Option.some('lime')),
+	Option.some('dryPaint'),
+	Option.some('timber'),
+	Option.some('timber'),
+	Option.some('timber')
 ]
 
 export class RenderError {
@@ -120,8 +131,6 @@ export type Engine = {
 	readonly glass: GlassPassInfo
 	readonly init: (key: string, body: StretchRenderBody) => number
 	readonly next: (key: string, limit: number) => boolean
-	readonly sheet: (name: string) => number
-	readonly sheetPiece: (name: string, mip: number, y: number, rows: number, bytes: Uint8Array) => boolean
 	readonly stats: StreamStats
 }
 
@@ -135,7 +144,6 @@ type GpuShape = {
 	readonly edges: Float32Array<ArrayBuffer>
 	readonly i: GPUBuffer
 	readonly n: number
-	readonly pad: number
 	readonly v: GPUBuffer
 }
 
@@ -179,6 +187,20 @@ function penReach(radius: number) {
 	return radius > 0.6 ? 60 : 35
 }
 
+// The place in the drawing order of its plainer shape, or of the whole one if it has none.
+function slotFrom(less: number, whole: number) {
+	return less > 0 ? less : whole
+}
+
+// Its pen lines, from where they are listed.
+function appendPens(order: ResidentBlock['drawOrder'], strokes: Uint32Array, from: number) {
+	if (from <= 0) return
+	const slot = atNum(strokes, from)
+	forRange(from + 2, atNum(strokes, Number.increment(from)), nth => {
+		order.append(slot, atNum(strokes, nth))
+	})
+}
+
 function cullBlockActor(options: {
 	readonly a0: number
 	readonly a1: number
@@ -193,7 +215,10 @@ function cullBlockActor(options: {
 	readonly ez: number
 	readonly floorOffset: number
 	readonly floorY: number
+	readonly isWet: boolean
 	readonly j: number
+	// Squared, of a metre on the glass, a metre away.
+	readonly lens: number
 	readonly level: boolean
 	readonly main: boolean
 	readonly mir: boolean
@@ -216,26 +241,56 @@ function cullBlockActor(options: {
 			m + r > 0.1 &&
 			w0 < m + 3 * r &&
 			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + 2.6 * r)
-	if (options.mir && mirSlot > 0 && x * x + y * y + z * z < (30 + r) ** 2 && mirInFrustum) {
+	if (
+		options.mir &&
+		mirSlot > 0 &&
+		(r > 0.75 || options.isWet) &&
+		x * x + y * y + z * z < (30 + r) ** 2 &&
+		mirInFrustum
+	) {
 		options.order.append(Number.decrement(mirSlot), options.j)
 	}
 	const d = w + options.a7 * y
 	if (!options.main || d + r < 0.1 || w0 > d + 3 * r || Math.abs(w1 + options.a5 * y) > d + 2.6 * r) return
-	options.order.append(atNum(options.regions.meta, p), options.j)
 	const distSq = x * x + y * y + z * z
-	const rimSlot = atNum(options.regions.meta, p + 2)
+	const small = atNum(options.regions.tiny, options.j) * options.lens < distSq ? 1 : 0
+	const whole = Number.increment(atNum(options.regions.meta, p))
+	options.order.append(Number.decrement(slotFrom(small * atNum(options.regions.less, options.j * 2), whole)), options.j)
+	const wholeRim = atNum(options.regions.meta, p + 2)
+	const rimSlot = slotFrom(small * atNum(options.regions.less, Number.increment(options.j * 2)), wholeRim)
 	const isShell = options.regions.slots[Number.decrement(rimSlot)]?.type === 1
 	if (rimSlot > 0 && distSq < (rimReach(r, {isShell}) + r) ** 2) {
 		options.order.append(Number.decrement(rimSlot), options.j)
 	}
-	const edgeRef = atNum(options.regions.meta, p + 3)
-	if (edgeRef > 0 && distSq < penReach(r) ** 2) {
-		const edgeSlot = atNum(options.regions.strokes, edgeRef)
-		const stop = atNum(options.regions.strokes, Number.increment(edgeRef))
-		forRange(edgeRef + 2, stop, f => {
-			options.order.append(edgeSlot, atNum(options.regions.strokes, f))
-		})
+	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, atNum(options.regions.meta, p + 3))
+}
+
+// Whether anything wet lies near by; without it the mirror holds only the sky.
+function isWaterNear(areas: MutableHashMap.MutableHashMap<string, ResidentSlot>, eye: Vec3, sees: StillView['sees']) {
+	for (const area of MutableHashMap.values(areas)) {
+		const draws = pipe(
+			area.layers,
+			Array.filter(layer => layer.kind === 'water'),
+			Array.flatMap(Struct.get('draws'))
+		)
+		for (const draw of draws) {
+			const r = Number.increment(draw.r)
+			if (
+				Option.match(draw.c, {
+					onNone: Function.constTrue,
+					onSome: centre => {
+						const dx = area.origin[0] + centre[0] - eye[0]
+						const dy = area.origin[1] + centre[1] - eye[1]
+						const dz = area.origin[2] + centre[2] - eye[2]
+						return Math.hypot(dx, dy, dz) - r < 40 && sees(dx, dy, dz, r)
+					}
+				})
+			) {
+				return true
+			}
+		}
 	}
+	return false
 }
 
 type CloseEdgeMark = {
@@ -406,6 +461,7 @@ function batchBlock(options: {
 	const a9 = atNum(options.view, 9)
 	const a11 = atNum(options.view, 11)
 	const floorOffset = 2 * (floorY - ey)
+	const lens = (options.heightPx / 2) ** 2 * (a1 ** 2 + a5 ** 2 + a9 ** 2)
 	for (const cell of regions.bins) {
 		const cx = cell.x - ex
 		const cy = cell.y - ey
@@ -439,7 +495,9 @@ function batchBlock(options: {
 					ez,
 					floorOffset,
 					floorY,
+					isWet: atNum(options.frame, 57) > 0,
 					j: atNum(cell.ids, idx),
+					lens,
 					level,
 					main,
 					mir,
@@ -826,20 +884,24 @@ function submitFramePasses(options: {
 	readonly effects?: ((pass: GPURenderPassEncoder, viewProj: Float32Array) => void) | undefined
 	readonly emitter: GPUBindGroup
 	readonly encoder: GPUCommandEncoder
+	readonly eye: Vec3
 	readonly eyeGroup: GPUBindGroup
 	readonly frame: Float32Array
 	readonly glass?: ((pass: GPURenderPassEncoder, viewProj: Float32Array) => void) | undefined
 	readonly haloPipe: GPURenderPipeline
+	readonly isWet: boolean
 	readonly lightRoomPipe: GPUComputePipeline
 	readonly line: number
 	readonly mirrorSkyPipe: GPURenderPipeline
 	readonly moved: boolean
 	readonly movingDepth: GPUTexture
 	readonly night: number
+	readonly painter: StillPainter
 	readonly palette: Float32Array
 	readonly projectLampPipe: GPURenderPipeline
 	readonly rain: number
 	readonly refresh: boolean
+	readonly sees: StillView['sees']
 	readonly shadow: GPUTexture
 	readonly shapes: readonly GpuShape[]
 	readonly skyPipe: GPURenderPipeline
@@ -900,9 +962,11 @@ function submitFramePasses(options: {
 		],
 		depthStencilAttachment: depthView(options.targets.glassZ, {store: false})
 	})
-	options.drawBlocks(mirrorPass, 5, Option.none())
-	mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
-	options.cast.mirror(mirrorPass)
+	if (options.isWet) {
+		options.drawBlocks(mirrorPass, 5, Option.none())
+		mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
+		options.cast.mirror(mirrorPass)
+	}
 	mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
 	mirrorPass.setPipeline(options.mirrorSkyPipe)
 	mirrorPass.draw(3)
@@ -923,12 +987,16 @@ function submitFramePasses(options: {
 	})
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	options.cast.draw(mainPass, options.line)
+	const still = {eye: options.eye, group: options.targets.paperGroup, pass: mainPass, sees: options.sees}
+	options.painter.stones(still)
 	options.drawBlocks(mainPass, 0, Option.none())
 	options.drawTerrain(mainPass, 0, Option.none())
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	mainPass.setPipeline(options.skyPipe)
 	mainPass.draw(3)
+	options.painter.wash(still)
 	options.drawBlocks(mainPass, 3, Option.none())
+	options.painter.lines(still)
 	options.drawTerrain(mainPass, 3, Option.none())
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	options.cast.lines(mainPass)
@@ -1114,7 +1182,7 @@ function writeFrameState(options: {
 	options.frame.set(options.soles, 244)
 	const zone = options.drawOptions.state?.zone ?? NO_ZONE
 	const ebb = options.drawOptions.state?.ebb ?? NO_EBB
-	options.frame.set([zone.x, zone.z, zone.radius, zone.torn, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
+	options.frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
 	if (Predicate.isNotUndefined(options.drawOptions.state?.foe)) options.frame.set(options.drawOptions.state.foe, 240)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = options.drawOptions.state?.cut ?? Option.none()
@@ -1140,25 +1208,27 @@ function runsOf(
 	style: {
 		readonly closed: Programs
 		readonly ink: number
+		readonly isWet: boolean
 		readonly lies: boolean
 		readonly sets: Option.Option<InkPrograms>
 	}
 ) {
-	function whole(set: Programs) {
-		return [{count: q.count, pipe: set[q.type] ?? Option.none()}]
-	}
-	if (style.ink === 0 && !style.lies) return whole(style.closed)
-	return Option.match(style.sets, {
-		onNone: () => whole(style.closed),
-		onSome: sets => {
-			if (style.ink > 0) return whole(style.ink >= 1 ? sets.inked : sets.torn)
-			return [
-				{count: q.sides.paint, pipe: style.closed[q.type] ?? Option.none()},
-				{count: q.sides.across, pipe: sets.torn[q.type] ?? Option.none()},
-				{count: q.sides.ink, pipe: sets.inked[q.type] ?? Option.none()}
-			]
-		}
-	})
+	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : q.type
+	return pipe(
+		style.sets,
+		Option.filter(() => style.ink >= 1 || style.lies),
+		Option.match({
+			onNone: () => [{count: q.count, pipe: style.closed[type] ?? Option.none()}],
+			onSome: sets =>
+				style.ink >= 1
+					? [{count: q.count, pipe: sets.inked[type] ?? Option.none()}]
+					: [
+							{count: q.sides.paint, pipe: style.closed[type] ?? Option.none()},
+							{count: q.sides.across, pipe: sets.torn[type] ?? Option.none()},
+							{count: q.sides.ink, pipe: sets.inked[type] ?? Option.none()}
+						]
+		})
+	)
 }
 
 export const createEngine = Effect.fn('Render.createEngine')(function* (
@@ -1220,7 +1290,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 3, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 4, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 5, sampler: {type: 'comparison'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 6, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 7, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 8, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
@@ -1228,7 +1297,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 11, texture: {viewDimension: '3d'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 12, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 14, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 15, sampler: {type: 'non-filtering'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 17, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT}
@@ -1242,7 +1310,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 1, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
 			{binding: 2, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 3, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
-			{binding: 4, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
 			{binding: 5, buffer: {type: 'uniform'}, visibility: VF}
 		]
 	})
@@ -1252,12 +1319,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const bakeLayout = device.createBindGroupLayout({
 		entries: [{binding: 1, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
 	})
-	const geoLayout = device.createBindGroupLayout({
-		entries: [
-			{binding: 5, buffer: {type: 'uniform'}, visibility: VF},
-			{binding: 6, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT}
-		]
-	})
+	const geoLayout = device.createBindGroupLayout({entries: [{binding: 5, buffer: {type: 'uniform'}, visibility: VF}]})
 	const draftLayout = device.createBindGroupLayout({
 		entries: [{binding: 0, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
 	})
@@ -1326,6 +1388,38 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		{arrayStride: 16, attributes: [{format: 'float32x4', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
 	]
 
+	const strokeRow: GPUVertexBufferLayout[] = [
+		{
+			arrayStride: STROKE_ROW,
+			attributes: [
+				{format: 'float32x3', offset: 0, shaderLocation: 0},
+				{format: 'uint32', offset: 12, shaderLocation: 1},
+				{format: 'float32x3', offset: 16, shaderLocation: 2},
+				{format: 'float32', offset: 28, shaderLocation: 3},
+				{format: 'snorm8x4', offset: 32, shaderLocation: 4},
+				{format: 'snorm8x4', offset: 36, shaderLocation: 5},
+				{format: 'float32x4', offset: 48, shaderLocation: 6}
+			],
+			stepMode: 'instance'
+		}
+	]
+	const stoneRow: GPUVertexBufferLayout[] = [
+		{
+			arrayStride: STROKE_ROW,
+			attributes: [
+				{format: 'float32x3', offset: 0, shaderLocation: 0},
+				{format: 'float32x3', offset: 16, shaderLocation: 1},
+				{format: 'float32', offset: 28, shaderLocation: 2},
+				{format: 'snorm8x4', offset: 32, shaderLocation: 3},
+				{format: 'snorm8x4', offset: 36, shaderLocation: 4},
+				{format: 'snorm8x4', offset: 40, shaderLocation: 5},
+				{format: 'snorm8x4', offset: 44, shaderLocation: 6},
+				{format: 'float32', offset: 48, shaderLocation: 7}
+			],
+			stepMode: 'instance'
+		}
+	]
+
 	const alphaBlend: GPUBlendState = {
 		alpha: {dstFactor: 'one', srcFactor: 'zero'},
 		color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
@@ -1349,7 +1443,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	}) {
 		const isStrip =
 			spec.vert === 'sward' ||
-			(Predicate.isNotUndefined(spec.blend) && !Array.contains(['crest', 'leafCast', 'shell'], spec.vert))
+			(Predicate.isNotUndefined(spec.blend) && !Array.contains(['crest', 'leafCast', 'pebble', 'shell'], spec.vert))
 		const depth = Option.map(
 			spec.depth ?? Option.some(spec.samples === 1 ? ('depth16unorm' as const) : depthFormat),
 			depthTarget =>
@@ -1392,16 +1486,17 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				Option.match(entry, {
 					onNone: () => Effect.succeed(Option.none<GPURenderPipeline>()),
 					onSome: frag => {
-						const fallbackWall = index === 5 || index === 6 ? index + 16 : 0
+						const wood = index > 16 ? index - 16 : 0
+						const fallbackWall = index === 5 || index === 6 ? index + 16 : wood
 						const runs = Math.floor(index / 2) - 5
 						return Effect.asSome(
 							compile({
 								constants: {
 									...only,
-									runs: index >= 8 ? runs : 99,
-									washCode: index >= 8 ? 21 + (index % 2) : fallbackWall
+									runs: index >= 8 && index < 16 ? runs : 99,
+									washCode: index >= 8 && index < 16 ? 21 + (index % 2) : fallbackWall
 								},
-								cull: index > 1 && index !== 7,
+								cull: index > 1 && index !== 7 && index < 17,
 								frag,
 								layout: shadeLayout,
 								vert: 'world'
@@ -1455,8 +1550,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		weatherPipe,
 		dustPipe,
 		lightRoomPipe,
-		receiptPipe,
-		reducePipe
+		reedPipe,
+		footPipe,
+		tuftPipe,
+		pebblePipe,
+		bedPipe
 	] = yield* Effect.all(
 		[
 			compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
@@ -1515,20 +1613,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						layout: 'auto'
 					})
 			}),
-			Effect.tryPromise({
-				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: receipt'}),
-				try: () =>
-					device.createComputePipelineAsync({
-						compute: {entryPoint: 'receipt', module},
-						label: 'receipt',
-						layout: 'auto'
-					})
-			}),
-			Effect.tryPromise({
-				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: reduce'}),
-				try: () =>
-					device.createComputePipelineAsync({compute: {entryPoint: 'reduce', module}, label: 'reduce', layout: 'auto'})
-			})
+			compile({blend: alphaBlend, buffers: strokeRow, frag: 'reedInk', layout: stageLayout, vert: 'reed'}),
+			compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
+			compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
+			compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
+			compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
 		],
 		{concurrency: 'unbounded'}
 	)
@@ -1567,11 +1656,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	}
 
 	const models = options.models ?? []
-	const shapeInfos = shapeInfoOf(models)
-	const shapes: readonly GpuShape[] = Array.map(models, (model, id) => {
+	const shapes: readonly GpuShape[] = Array.map([...models, ...lowShapes(models)], (model, id) => {
 		const indices = orientWallIndices(model, id)
 		const count = Math.floor(model.edges.length / 16)
-		const shapeMeta = shapeInfos[id]
 		return {
 			count,
 			edge:
@@ -1586,12 +1673,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			edges: model.edges,
 			i: makeBuffer(GPUBufferUsage.INDEX, indices),
 			n: indices.length,
-			pad: shapeMeta?.pad ?? 0.5,
 			v: makeBuffer(GPUBufferUsage.VERTEX, model.v)
 		}
 	})
 
-	const frame = new Float32Array(268)
+	const frame = new Float32Array(284)
 	const palette = new Float32Array(24)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
@@ -1611,35 +1697,17 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const clampEdge = device.createSampler({magFilter: 'linear', minFilter: 'linear'})
 	const nearestDepth = device.createSampler({})
 
-	function makePlateTexture(width: number, height: number, layers: number, bytes: Uint8Array) {
-		const tex = device.createTexture({
-			format: 'rgba8unorm',
-			mipLevelCount: 1,
-			size: [width, height, layers],
-			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
-		})
-		device.queue.writeTexture({mipLevel: 0, texture: tex}, bytes, {bytesPerRow: width * 4, rowsPerImage: height}, [
-			width,
-			height,
-			layers
-		])
-		own(tex)
-		return tex
-	}
-
-	const random = makePlateTexture(256, 256, 1, makeNoiseTextureData())
-	const paper = makePlateTexture(64, 64, 4, makeFlatPlate(64, 64, 4, [212, 204, 190, 128]))
-	const clouds = makePlateTexture(64, 32, 1, makeFlatPlate(64, 32, 1, [242, 232, 214, 180]))
-	const brush = makePlateTexture(64, 64, 1, makeFlatPlate(64, 64, 1, [128, 128, 128, 255]))
-	const materials = makePlateTexture(64, 64, 3, makeFlatPlate(64, 64, 3, [196, 184, 168, 128]))
-
-	const press = device.createTexture({
+	const noise = makeNoiseTextureData()
+	const random = device.createTexture({
 		format: 'rgba8unorm',
-		label: 'Engraved nib',
-		mipLevelCount: 9,
-		size: [1280, 1280],
-		usage: GPUTextureUsage.STORAGE_BINDING + GPUTextureUsage.TEXTURE_BINDING
+		size: [256, 256],
+		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
 	})
+	device.queue.writeTexture({texture: random}, noise, {bytesPerRow: 1024}, [256, 256])
+	own(random)
+	const paper = paintPaper(device, random, wrap)
+	own(paper)
+	const sky = new Sky(device, random, wrap)
 	const warmth = device.createTexture({
 		dimension: '3d',
 		format: 'rgba8unorm',
@@ -1652,7 +1720,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
 	const ao = makeTexture(1024, 1024, 'depth16unorm', 1, depthBinding)
 	const cubes = makeTexture(384, 512, 'depth16unorm', 1, depthBinding)
-	own(press)
 	own(warmth)
 	own(shadow)
 	own(movingDepth)
@@ -1669,48 +1736,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		layout: lightRoomPipe.getBindGroupLayout(0)
 	})
 
-	// Engrave pressure sheet once on device.
-	const initEnc = device.createCommandEncoder()
-	function runCompute(
-		pipeline: GPUComputePipeline,
-		entries: readonly (readonly [number, GPUBindingResource])[],
-		groups: number
-	) {
-		const pass = initEnc.beginComputePass()
-		pass.setPipeline(pipeline)
-		pass.setBindGroup(
-			0,
-			device.createBindGroup({
-				entries: Array.map(entries, entry => ({binding: entry[0], resource: entry[1]})),
-				layout: pipeline.getBindGroupLayout(0)
-			})
-		)
-		pass.dispatchWorkgroups(groups, groups)
-		pass.end()
-	}
-	runCompute(
-		receiptPipe,
-		[
-			[1, random.createView()],
-			[2, wrap],
-			[26, brush.createView()],
-			[17, press.createView({baseMipLevel: 0, mipLevelCount: 1})]
-		],
-		160
-	)
-	forRange(1, 9, level => {
-		runCompute(
-			reducePipe,
-			[
-				[18, press.createView({baseMipLevel: Number.decrement(level), mipLevelCount: 1})],
-				[19, wrap],
-				[20, press.createView({baseMipLevel: level, mipLevelCount: 1})]
-			],
-			Math.ceil(160 / 2 ** level)
-		)
-	})
-	device.queue.submit([initEnc.finish()])
-
 	const cast = yield* createCast({
 		common: commonWgsl,
 		depthFormat,
@@ -1723,15 +1748,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		shadowLayout: basicLayout
 	})
 
-	const stream = createStreams({
-		actorLayout,
-		astc: hasAstc,
-		device,
-		landLayout: geoLayout,
-		own,
-		shapes: shapeInfos,
-		stats
-	})
+	const stream = createStreams({actorLayout, device, landLayout: geoLayout, own, stats})
 	const tileSize = 192
 	const side = 8
 	const atlasPixels = tileSize * side
@@ -1774,15 +1791,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				{binding: 3, resource: shadow.createView()},
 				{binding: 4, resource: paper.createView()},
 				{binding: 5, resource: compare},
-				{binding: 6, resource: press.createView()},
-				{binding: 7, resource: clouds.createView()},
+				{binding: 7, resource: sky.texture.createView()},
 				{binding: 8, resource: {buffer: bladeBuf}},
 				{binding: 9, resource: glassTex.createView()},
 				{binding: 10, resource: {buffer: palBuf}},
 				{binding: 11, resource: warmth.createView()},
 				{binding: 12, resource: ao.createView()},
 				{binding: 13, resource: clampEdge},
-				{binding: 14, resource: materials.createView()},
 				{binding: 15, resource: nearestDepth},
 				{binding: 16, resource: movingDepth.createView()},
 				{binding: 17, resource: sheet.createView({dimension: '2d-array'})}
@@ -1805,6 +1820,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		shapes
 	}
 
+	const cutSides = new CutSides(strike, noise)
+	const painter = new StillPainter(
+		stream.areas,
+		charts,
+		{bed: bedPipe, lines: reedPipe, stones: pebblePipe, tufts: tuftPipe, wash: footPipe},
+		stats
+	)
+
 	const anchorState = {
 		anchor: Option.none<readonly [number, number, number, number, number, number]>(),
 		clear: true,
@@ -1824,6 +1847,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				for (const tex of targets.attachments) tex.destroy()
 			})
 			for (const item of owned) item.destroy()
+			sky.destroy()
 			context.unconfigure()
 			device.destroy()
 		},
@@ -1832,10 +1856,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const hour = hourOf(drawOptions.seconds)
 			const line = drawOptions.line ?? 2
 			const ink = 1 - (drawOptions.state?.style ?? 1)
-			const lying =
-				ink === 0 && Option.isSome(inkPrograms.current)
-					? lyingOf(Option.fromUndefinedOr(drawOptions.state?.zone), Option.fromUndefinedOr(drawOptions.state?.ebb))
-					: Option.none<Lying>()
 			const targets = pipe(
 				screenTargets.current,
 				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
@@ -1883,6 +1903,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
 			projectMatrix({aspect, eye, fov: angle, inv: inverse, out: view, pitch, yaw})
 			fillLight({...hour, frame, palette})
+			sky.step(drawOptions.seconds)
 
 			const sx = atNum(frame, 60)
 			const sy = frame[61] ?? 1
@@ -1947,6 +1968,18 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				view,
 				wasCut: anchorState.wasCut
 			})
+			const cut = Option.filter(Option.some(cutSides), () => anchorState.wasCut && Option.isSome(inkPrograms.current))
+			Option.map(cut, sides => {
+				sides.read(1 - ink)
+			})
+			const lying =
+				ink < 1 && Option.isSome(inkPrograms.current)
+					? lyingOf(
+							Option.fromUndefinedOr(drawOptions.state?.zone),
+							Option.fromUndefinedOr(drawOptions.state?.ebb),
+							cut
+						)
+					: Option.none<Lying>()
 			const moved = updateLanterns({areas: stream.areas, eye, frame, night: hour.night, rain: hour.rain})
 
 			stats.begin({depth: sunState.refresh})
@@ -1957,8 +1990,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				distance.draw({
 					encoder,
 					eye,
-					paint: (pass, group, sees) => {
-						paintDistance(paint, pass, group, sees)
+					paint: (pass, group, holds) => {
+						paintDistance(paint, pass, group, holds)
 					},
 					seconds: drawOptions.time,
 					version: stream.revision()
@@ -1980,6 +2013,16 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				time: drawOptions.time,
 				view
 			})
+
+			// Whether a ball, from the eye, is in the picture.
+			function sees(dx: number, dy: number, dz: number, r: number) {
+				const depth = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
+				return (
+					depth + r > 0.1 &&
+					Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz) < depth + mx * r &&
+					Math.abs(atNum(view, 1) * dx + atNum(view, 5) * dy + atNum(view, 9) * dz) < depth + my * r
+				)
+			}
 
 			function drawTerrain(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
 				pass.setBindGroup(0, phase === 1 ? eyeGroup : targets.paperGroup)
@@ -2015,14 +2058,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 										const dx = gx - x
 										const dy = gy - y
 										const dz = gz - z0
-										const depth = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
-										if (
-											depth + r <= 0.1 ||
-											Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz) >= depth + mx * r ||
-											Math.abs(atNum(view, 1) * dx + atNum(view, 5) * dy + atNum(view, 9) * dz) >= depth + my * r
-										) {
-											return false
-										}
+										if (!sees(dx, dy, dz, r)) return false
 										dist.current = Math.hypot(dx, dy, dz) - r
 										const penCutoff = PEN_CUTOFFS[q.ring] ?? 90
 										return !(
@@ -2067,7 +2103,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						Array.forEach(
 							Option.isSome(one)
 								? [{count: q.count, pipe: one}]
-								: runsOf(q, {closed, ink, lies: Option.isSome(lying), sets: inkPrograms.current}),
+								: runsOf(q, {closed, ink, isWet: hour.rain > 0, lies: Option.isSome(lying), sets: inkPrograms.current}),
 							run => {
 								Option.map(run.pipe, program => {
 									if (run.count === 0) return
@@ -2092,7 +2128,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						drawPieces(pass, b.regions.reflection, () => Option.some(mirrorPipe))
 					} else if (phase === 0) {
 						pass.setBindGroup(2, charts)
-						drawPieces(pass, b.regions.colour, type => (type === 4 ? Option.some(leafCastPipe) : Option.none()))
+						drawPieces(pass, b.regions.colour, type =>
+							type === SlotType.Leaves ? Option.some(leafCastPipe) : Option.none()
+						)
 					} else if (phase === 3) {
 						drawPieces(pass, b.regions.rims, type => Option.some(type === 1 ? shellPipe : crestPipe))
 						pass.setPipeline(strokePipe)
@@ -2124,20 +2162,24 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				effects: options.effects,
 				emitter,
 				encoder,
+				eye,
 				eyeGroup,
 				frame,
 				glass: options.glass,
 				haloPipe,
+				isWet: hour.rain > 0 || isWaterNear(stream.areas, eye, sees),
 				lightRoomPipe,
 				line,
 				mirrorSkyPipe,
 				moved,
 				movingDepth,
 				night: hour.night,
+				painter,
 				palette,
 				projectLampPipe,
 				rain: hour.rain,
 				refresh: sunState.refresh,
+				sees,
 				shadow,
 				shapes,
 				skyPipe,
@@ -2201,8 +2243,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		glass: {depthFormat, format, samples: 4},
 		init: stream.init,
 		next: stream.next,
-		sheet: stream.sheet,
-		sheetPiece: stream.sheetPiece,
 		stats
 	} satisfies Engine
 })

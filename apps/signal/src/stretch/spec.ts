@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 
 import type {FigurePack} from '#figure/packs.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
-import type {BlockDrip, BlockLayer} from '#render/pack.ts'
+import type {BlockDrawing, BlockDrip, BlockLayer, BlockModel} from '#render/pack.ts'
 import type {StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
 import type {StretchRenderBody, TerrainLayer} from '#render/streams.ts'
@@ -22,7 +22,12 @@ export type StretchSpec = {
 
 export type StretchExtra = {readonly line: readonly Vec3[]}
 
-export type StretchBuildResult = {readonly body: StretchRenderBody; readonly extra: StretchExtra}
+export type StretchBuildResult = {
+	readonly body: StretchRenderBody
+	readonly extra: StretchExtra
+	// The shapes its blocks are made of.
+	readonly models: readonly BlockModel[]
+}
 
 export type StretchLightEncoded = {
 	readonly blow: number | undefined
@@ -50,11 +55,11 @@ export type TerrainLayerEncoded = {
 export type BlockLayerEncoded = {
 	readonly actors: readonly unknown[] | undefined
 	readonly chunks: ArrayBuffer
+	readonly drawing: BlockDrawing | undefined
 	readonly drips: readonly BlockDrip[] | undefined
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Float32Array<ArrayBuffer> | undefined
-	readonly marks: Float32Array<ArrayBuffer> | undefined
 	readonly poses: Float32Array<ArrayBuffer> | undefined
 }
 
@@ -68,7 +73,11 @@ export type StretchRenderBodyEncoded = {
 	readonly wind: readonly [number, number]
 }
 
-export type StretchBuildResultEncoded = {readonly body: StretchRenderBodyEncoded; readonly extra: StretchExtra}
+export type StretchBuildResultEncoded = {
+	readonly body: StretchRenderBodyEncoded
+	readonly extra: StretchExtra
+	readonly models: readonly BlockModel[]
+}
 
 export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildResultEncoded {
 	const light = Option.match(built.body.light, {
@@ -90,9 +99,9 @@ export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildR
 					? ({
 							...layer,
 							actors: Option.getOrUndefined(layer.actors),
+							drawing: Option.getOrUndefined(layer.drawing),
 							drips: Option.getOrUndefined(layer.drips),
 							lamps: Option.getOrUndefined(layer.lamps),
-							marks: Option.getOrUndefined(layer.marks),
 							poses: Option.getOrUndefined(layer.poses)
 						} satisfies BlockLayerEncoded)
 					: ({
@@ -125,9 +134,9 @@ export function decodeStretchFromWorker(wire: StretchBuildResultEncoded): Stretc
 					? ({
 							...layer,
 							actors: Option.fromUndefinedOr(layer.actors),
+							drawing: Option.fromUndefinedOr(layer.drawing),
 							drips: Option.fromUndefinedOr(layer.drips),
 							lamps: Option.fromUndefinedOr(layer.lamps),
-							marks: Option.fromUndefinedOr(layer.marks),
 							poses: Option.fromUndefinedOr(layer.poses)
 						} satisfies BlockLayer)
 					: ({
@@ -141,19 +150,13 @@ export function decodeStretchFromWorker(wire: StretchBuildResultEncoded): Stretc
 	}
 }
 
-export type SheetMipResult = {readonly h: number; readonly mips: readonly Uint8Array<ArrayBuffer>[]; readonly w: number}
-
 export type StretchUploadTarget = {
 	readonly drop: (key: string) => void
 	readonly init: (key: string, body: StretchRenderBody) => number
 	readonly next: (key: string, limit: number) => boolean
-	readonly sheet: (name: string) => number
-	readonly sheetPiece: (name: string, mip: number, y: number, rows: number, bytes: Uint8Array) => boolean
 }
 
-export const WorkerKind = {Failed: 2, Figure: 3, Land: 0, Press: 4, Sheet: 1} as const
-
-export type SheetRequestEncoded = {readonly id: number; readonly kind: number; readonly name: string}
+export const WorkerKind = {Failed: 1, Figure: 2, Land: 0, Press: 3} as const
 
 export type PressRequestEncoded = {readonly id: number; readonly kind: number; readonly wasmBytes: ArrayBuffer}
 
@@ -171,7 +174,7 @@ export type LandRequestEncoded = {
 	readonly recipe: Readonly<Record<string, number | string>>
 }
 
-export type StretchWorkerRequest = FigureRequestEncoded | LandRequestEncoded | PressRequestEncoded | SheetRequestEncoded
+export type StretchWorkerRequest = FigureRequestEncoded | LandRequestEncoded | PressRequestEncoded
 
 export type StretchWorkerResponseEncoded = {
 	readonly bad: string | undefined
@@ -180,5 +183,4 @@ export type StretchWorkerResponseEncoded = {
 	readonly kind: number
 	readonly land: StretchBuildResultEncoded | undefined
 	readonly ms: number
-	readonly sheet: SheetMipResult | undefined
 }

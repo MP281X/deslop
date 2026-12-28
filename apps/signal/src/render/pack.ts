@@ -1,16 +1,27 @@
 // Block spatial binning and facade pigment-run packing (lab/style/walk/pack.js).
-import {Array, MutableHashMap, MutableRef, Number, Option, Predicate, Result, pipe} from 'effect'
+import {Array, MutableHashMap, MutableRef, Number, Option, Predicate, Result, Struct, pipe} from 'effect'
 
-import {atNum, forRange} from '#rules/math.ts'
+import {lowShapes} from './low-shapes.ts'
+import {Mosaics} from './mosaic.ts'
+import {StillHand} from './still-lines.ts'
+import type {StillInk} from './still-lines.ts'
+
+import {atNum, forRange, larger, mostOf} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const WALL_KINDS: readonly number[] = [20, 21, 22, 25, 27, 32]
-const SLAB_KINDS: readonly number[] = [2, 38, 23, 7, 29, 40]
+// Paving that is painted without puddles on a dry day.
+const PAVING_KINDS: readonly number[] = [2, 29, 40]
+const TIMBER_KINDS: readonly number[] = [0, 3, 6, 14, 16, 26, 28, 46, 47, 48, 49, 50, 51, 52]
+const PLANK_KINDS: readonly number[] = [0, 3, 26, 51]
 const RIM_KINDS: readonly number[] = [24, 35, 36, 28]
 // Materials whose outline is never drawn round the whole piece.
 const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
 // The number of a block's first piece when it is read through the order it is drawn in.
 export const FIRST_WORD = 2_097_152
+
+// Slots that are drawn by a program of their own, or not at all.
+export const SlotType = {DryPaving: 16, Leaves: 4, Paving: 3} as const
 
 export type BlockModel = {
 	readonly edges: Float32Array<ArrayBuffer>
@@ -18,10 +29,12 @@ export type BlockModel = {
 	readonly v: Float32Array<ArrayBuffer>
 }
 
+// `low` is the shape with fewer corners that stands for it when it is small on the glass.
 export type BlockShapeInfo = {
 	readonly count: number
 	readonly edges: Float32Array<ArrayBuffer>
 	readonly id: number
+	readonly low: Option.Option<{readonly id: number; readonly px: number}>
 	readonly pad: number
 }
 
@@ -67,6 +80,8 @@ export type BlockRegions = {
 	readonly colour: readonly BlockSlot[]
 	readonly edges: readonly BlockSlot[]
 	readonly ends: Uint32Array<ArrayBuffer>
+	// Of every piece, its slot and that of its rim with fewer corners, one more than the number.
+	readonly less: Uint32Array<ArrayBuffer>
 	readonly loose: readonly (readonly [number, number])[]
 	readonly meta: Uint32Array<ArrayBuffer>
 	readonly rays: Float32Array<ArrayBuffer>
@@ -74,37 +89,46 @@ export type BlockRegions = {
 	readonly rims: readonly BlockSlot[]
 	readonly slots: readonly BlockSlot[]
 	readonly strokes: Uint32Array<ArrayBuffer>
+	// Of every piece, how far it is small enough for fewer corners: squared metres, for a lens of one pixel.
+	readonly tiny: Float32Array<ArrayBuffer>
+}
+
+// What is worked out once about a block, before it is sent to the device.
+export type BlockDrawing = {
+	// Some of it is water.
+	readonly ink: StillInk
+	readonly marks: Float32Array<ArrayBuffer>
+	readonly regions: BlockRegions
 }
 
 export type BlockLayer = {
 	readonly actors: Option.Option<readonly unknown[]>
 	readonly chunks: ArrayBuffer
+	readonly drawing: Option.Option<BlockDrawing>
 	readonly drips: Option.Option<readonly BlockDrip[]>
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Option.Option<Float32Array<ArrayBuffer>>
-	marks: Option.Option<Float32Array<ArrayBuffer>>
 	readonly poses: Option.Option<Float32Array<ArrayBuffer>>
 }
 
 type WallGroup = {readonly leaks: readonly BlockDrip[]; readonly wall: BlockDrip}
 
 export function shapeInfoOf(models: readonly BlockModel[]): readonly BlockShapeInfo[] {
-	return Array.map(models, (model, id) => {
-		const pad = MutableRef.make(0.5)
-		const verts = model.v
-		forRange(0, Math.floor(verts.length / 8), index => {
-			const o = index * 8
-			pad.current = Number.max(
-				pad.current,
-				Number.max(
-					Math.abs(verts[o] ?? 0),
-					Number.max(Math.abs(verts[Number.increment(o)] ?? 0), Math.abs(verts[o + 2] ?? 0))
-				)
-			)
-		})
-		return {count: Math.floor(model.edges.length / 16), edges: model.edges, id, pad: pad.current}
-	})
+	const lows = lowShapes(models)
+	return Array.map([...models, ...lows], (model, id) => ({
+		count: Math.floor(model.edges.length / 16),
+		edges: model.edges,
+		id,
+		low: pipe(
+			lows,
+			Array.findFirstWithIndex(low => low.of === id),
+			Option.map(found => ({id: models.length + found[1], px: found[0].px}))
+		),
+		pad: Array.reduce(Array.fromIterable(model.v), 0.5, (pad, value, nth) =>
+			nth % 8 < 3 ? larger(pad, Math.abs(value)) : pad
+		)
+	}))
 }
 
 function matchWallGroup(walls: readonly WallGroup[], x: number, z: number, u: number) {
@@ -126,9 +150,10 @@ function matchWallGroup(walls: readonly WallGroup[], x: number, z: number, u: nu
 }
 
 // Prunes wall/sill/pipe drips to each wall piece and writes the pigment-run offset into instances[i + 19].
-export function packMarks(layer: BlockLayer): Float32Array<ArrayBuffer> {
+function packMarks(layer: BlockLayer) {
 	const instances = layer.instances
 	const drips = Option.getOrElse(layer.drips, () => Array.empty<BlockDrip>())
+	if (Array.isReadonlyArrayEmpty(drips)) return new Float32Array(8)
 	const walls: readonly WallGroup[] = pipe(
 		drips,
 		Array.filter(drip => drip.kind === 'wall'),
@@ -187,15 +212,21 @@ export function packMarks(layer: BlockLayer): Float32Array<ArrayBuffer> {
 	return Float32Array.from(words)
 }
 
-function classifyMaterial(kind: number) {
+function classifyWood(kind: number, mesh: number) {
+	if (kind === 52) return 18
+	if (kind === 6) return 19
+	return mesh === 0 && Array.contains(PLANK_KINDS, kind) ? 17 : 7
+}
+
+function classifyMaterial(kind: number, mesh: number, rule: number) {
 	if (kind === 41 || kind === 42) return 1
 	if (kind === 21) return 5
 	if (kind === 22) return 6
 	if (kind === 20 || kind === 27 || kind === 32 || kind === 25) return 2
-	if (Array.contains(SLAB_KINDS, kind)) return 3
-	if (kind === 45) return 4
-	if (kind === 0) return 7
-	return 0
+	if (Array.contains(PAVING_KINDS, kind) || (kind === 23 && Math.abs(rule) !== 4)) return SlotType.DryPaving
+	if (kind === 38 || kind === 23 || kind === 7) return SlotType.Paving
+	if (kind === 45) return SlotType.Leaves
+	return Array.contains(TIMBER_KINDS, kind) ? classifyWood(kind, mesh) : 0
 }
 
 type MutableCell = {
@@ -207,11 +238,11 @@ type MutableCell = {
 	readonly z: number
 }
 
-function resolveMaterialType(instances: Float32Array, i: number, k: number, signs: Option.Option<Float32Array>) {
-	const baseType = classifyMaterial(k)
+function resolveMaterialType(instances: Float32Array, i: number, mesh: number, signs: Float32Array) {
+	const baseType = classifyMaterial(Math.trunc(atNum(instances, i + 3)), mesh, atNum(instances, i + 15))
 	if (baseType !== 5 && baseType !== 6) return baseType
 	const markKey = instances[i + 19] ?? 0
-	const leaks = markKey < 2 ? -1 : Option.getOrUndefined(signs)?.[markKey * 4 + 5]
+	const leaks = markKey < 2 ? -1 : signs[markKey * 4 + 5]
 	return Predicate.isNotUndefined(leaks) && leaks <= 2 ? 8 + Number.increment(leaks) * 2 + (baseType - 5) : baseType
 }
 
@@ -336,7 +367,12 @@ function isRimPiece(k: number, rule: number) {
 
 // Pieces without pen edges get their own broken silhouette.
 function isShellPiece(k: number, mesh: number, span: number) {
-	return (mesh <= 8 || mesh >= 26) && k < 41 && !Array.contains(BARE_KINDS, k) && span > 0.083
+	return (
+		(mesh <= 8 || mesh >= 26) &&
+		!Number.between(k, {maximum: 45, minimum: 41}) &&
+		!Array.contains(BARE_KINDS, k) &&
+		span > 0.083
+	)
 }
 
 function computeBoundRadius(instances: Float32Array, i: number, motion: number, pad: number) {
@@ -353,6 +389,10 @@ function computeBoundRadius(instances: Float32Array, i: number, motion: number, 
 		radius: (moving ? movingPad : 0.095) + pad * Math.hypot(dx, dy, dz),
 		span: moving ? Infinity : Number.max(dx, Number.max(dy, dz))
 	}
+}
+
+function square(instances: Float32Array, at: number) {
+	return atNum(instances, at) ** 2 + atNum(instances, Number.increment(at)) ** 2 + atNum(instances, at + 2) ** 2
 }
 
 function getOrCreateCell(
@@ -394,7 +434,8 @@ export function prepareCells(
 	instances: Float32Array,
 	runs: Uint32Array,
 	shapes: readonly BlockShapeInfo[],
-	signs: Option.Option<Float32Array> = Option.none()
+	signs: Float32Array,
+	drawn: Uint8Array
 ): BlockRegions {
 	const count = Math.floor(instances.length / 20)
 	const cells = MutableHashMap.empty<number, MutableCell>()
@@ -402,6 +443,8 @@ export function prepareCells(
 	const loose = Array.empty<readonly [number, number]>()
 	const strokes = [0]
 	const rays = new Float32Array(count * 4)
+	const less = new Uint32Array(count * 2)
+	const tiny = new Float32Array(count)
 	const meta = new Uint32Array(count * 4)
 	const colour = Array.empty<BlockSlot>()
 	const edges = Array.empty<BlockSlot>()
@@ -413,7 +456,7 @@ export function prepareCells(
 
 	function team(id: number, bytes: number, type: number, mesh: number) {
 		// Use the full mesh table so reflected high IDs never alias low-ID rims (lab/kept/89-renderer/pack.js).
-		const key = (id * shapeCount + mesh) * 16 + type
+		const key = (id * shapeCount + mesh) * 32 + type
 		const slot = pipe(
 			groups,
 			MutableHashMap.get(key),
@@ -462,19 +505,33 @@ export function prepareCells(
 			const cell = getOrCreateCell(cells, x, y, z, bound.radius)
 			cell.ids[cell.ids.length] = j
 
-			const type = resolveMaterialType(instances, i, k, signs)
+			const type = resolveMaterialType(instances, i, mesh, signs)
+			const low = shape.low
 			const p = j * 4
 			meta[p] = team(0, 1, type, mesh)
+			Option.map(low, small => {
+				less[2 * j] = Number.increment(team(0, 1, type, small.id))
+				// A quarter of its longest side, squared.
+				tiny[j] =
+					(0.25 * mostOf([square(instances, i), square(instances, i + 4), square(instances, i + 8)])) / small.px ** 2
+			})
 			if (bound.moving) loose[loose.length] = [j, team(1, 1, 0, mesh)]
-			if (mesh !== 23 && mesh !== 7 && k !== 15 && type !== 3) {
-				meta[Number.increment(p)] = Number.increment(team(2, 1, 0, mesh))
+			if (mesh !== 23 && mesh !== 7 && k !== 15 && type !== SlotType.Paving && type !== SlotType.DryPaving) {
+				const mirrored = Option.match(low, {onNone: () => mesh, onSome: Struct.get('id')})
+				meta[Number.increment(p)] = Number.increment(team(2, 1, 0, mirrored))
 				cell.reflect = true
 			}
+			// Its edges are among the hand's own lines.
+			if (drawn[j] === 1) return
 			const rule = atNum(instances, i + 15)
-			if (isRimPiece(k, rule)) meta[p + 2] = Number.increment(team(3, 1, 0, mesh))
-			if (rule !== 1 && (shape.count === 0 || j >= pen) && isShellPiece(k, mesh, bound.span)) {
-				meta[p + 2] = Number.increment(team(3, 1, 1, mesh))
+			function rim(kind: number) {
+				meta[p + 2] = Number.increment(team(3, 1, kind, mesh))
+				Option.map(low, small => {
+					less[Number.increment(2 * j)] = Number.increment(team(3, 1, kind, small.id))
+				})
 			}
+			if (isRimPiece(k, rule)) rim(0)
+			if (rule !== 1 && (shape.count === 0 || j >= pen) && isShellPiece(k, mesh, bound.span)) rim(1)
 			if (j < pen && shape.count > 0) {
 				const mark = collectInstanceEdges({i, instances, j, k, mesh, moving: bound.moving, rule, shape, strokes, team})
 				if (mark > 0) meta[p + 3] = mark
@@ -507,16 +564,27 @@ export function prepareCells(
 		colour,
 		edges,
 		ends,
+		less,
 		loose,
 		meta,
 		rays,
 		reflection,
 		rims,
 		slots,
-		strokes: Uint32Array.from(strokes)
+		strokes: Uint32Array.from(strokes),
+		tiny
 	}
 }
 
-export function planBlockLayer(layer: BlockLayer, shapes: readonly BlockShapeInfo[]) {
-	return prepareCells(layer.instances, new Uint32Array(layer.chunks), shapes, layer.marks)
+// Also lays the mosaics, which changes the pieces they are made from.
+export function drawBlock(layer: BlockLayer, models: readonly BlockModel[]) {
+	const marks = packMarks(layer)
+	const stones = new Mosaics(layer.instances, models).lay(layer.chunks)
+	const ink = new StillHand(layer.instances, layer.chunks, models).draw(stones)
+	const runs = new Uint32Array(layer.chunks)
+	return {
+		ink,
+		marks,
+		regions: prepareCells(layer.instances, runs, shapeInfoOf(models), marks, ink.drawn)
+	} satisfies BlockDrawing
 }

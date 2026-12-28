@@ -2,7 +2,7 @@ enable f16; diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
- lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -33,9 +33,10 @@ fn lies(w:vec3f)->f32{
  seen=true;let unit=unitAt(w);
  let R=frame.zone.z;let dying=frame.zone.w<0.;var ground=9.; // he is dead: ink only where both still lie
  if(R>0.&&dome<0.){
-  let v=w.xz-frame.zone.xy;let r=length(v);let play=abs(frame.zone.w);var g=r-R;
+  let v=w.xz-frame.zone.xy;let r=length(v);let play=min(1.4,.05+.28*R);let band=max(0.,frame.zone.w);var g=r-R;
   if(g< -play*1.5-unit){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
-  else if(g<play*1.5+unit){let p=v/max(r,.01)*R*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.9+(noise4(p*13.+r*.02).b-.5)*.45);kept=g/unit;ground=kept;}
+  else if(g<play*1.5+unit+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
+    if(band>.02){let q=w.xz+w.y*vec2f(.71,-.53);wet=smoothstep(0.,1.,g/band+(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4);}}
  }
  if(dying){if(ground>.6){return kept;}kept=9.;}
  let E=frame.ebb.w;
@@ -53,92 +54,67 @@ fn lies(w:vec3f)->f32{
  if(dying&&ground>kept){kept=ground;if(ground>0.){wet=1.;}}
  return kept;
 }
-fn drying()->bool{return frame.ebb.w>0.&&wet<1.;}
-fn sheet(w:vec3f)->f32{let g=lies(w);return select(select(frame.mode.x,min(frame.mode.x,wet),drying()),0.,g<0.);}
-fn groundStitch(colour:vec3f,ink:vec3f,w:vec3f,g:f32)->vec3f{
- var back=colour;if(drying()){back=mix(ink,colour,wet);}
- let aa=clamp(fwidth(g)*.61,.002,.09);if(g>.018+aa*2.){return back;}
- let q=w.xz+w.y*vec2f(.7,.45);
- let lip=(.037+.22*pow(noise4(q*1.1+31.).b,2.));if(g< -lip-.22-aa){return ink;}
- let far=exp2(floor(log2(max(1.,unitAt(w)))));let grit=noise4(q*vec2f(11.,14.)/far+72.).g;
- let rim=lip+max(0.,grit-.69)*.86;
- let drawing=mix(ink,vec3f(.015,.011,.028),smoothstep(-rim-aa,-rim+aa,g));
- let paper=mix(vec3f(1.,.959,.86),back,smoothstep(.018-aa,.018+aa,g));
- return mix(drawing,paper,smoothstep(-aa,aa,g));
-}
-const bladeEnabled=true;
-fn cutMine(q0:vec2f)->f32{
- let s=1.-frame.mode.x;let q=mat2x2f(.825,.565,-.565,.825)*(q0+vec2f(.01,1.));let r=abs(q.y);let d=q.x;
+// How far inside the opening a point of the glass lies. Most of the glass is
+// far from the rim and leaves after no noise, or after one look at it.
+fn cutField(q0:vec2f)->f32{
+ let mine=strike[3].w<0.;let s=select(frame.mode.x,1.-frame.mode.x,mine);let more=select(.37,0.,mine);
+ let q=mat2x2f(.825,.565,-.565,.825)*(q0+vec2f(.01,1.));let r=abs(q.y);let d=q.x;
  let run=smoothstep(.04,1.,(s*44.-r)/(.72+s*8.));
  let w=s*(2.44+4.18*s*s+32.*pow(s,18.))*mix(.91,1.09,smoothstep(-.075,.075,d))*run;
  let play=min(.64+.07*r,w*.60);var g=w-abs(d)-.018-(1.-run)*1.84;
- if(g>play+.82){return 3.;}if(g<-play-.32){return -3.;}
+ if(g>play+.82){return 3.;}if(g<-play-.82){return -3.;}
  let track=vec2f(q.y*.91,log(r+.6)*2.1)+select(9.7,0.,d>0.)+17.3;
  g+=play*(noise4(track).r-.5)*1.35;
- if(g>play*.5+.82){return 3.;}if(g<-play*.5-.32){return -3.;}
+ if(g>play*.5+.82){return 3.;}if(g<-play*.5-.82){return -3.;}
  let mid=noise4(track*3.7);g+=play*((mid.g-.5)*.9+(noise4(track*13.+d*.02).b-.5)*.45);
- if(g>.82){return 3.;}if(g<-.32){return -3.;}
- return g+((noise4(q*vec2f(3.1,.34)+7.).r-.5)*.49+(mid.b-.5)*.22)*smoothstep(0.,.087,s);
-}
-fn cutField(q0:vec2f)->f32{
- if(strike[3].w<0.){return cutMine(q0);}
- let style=select(frame.mode.x,1.-frame.mode.x,strike[3].w<0.);
- let q=mat2x2f(.825,.565,-.565,.825)*(q0+vec2f(.01,1.));
- let r=abs(q.y);
- let run=smoothstep(.04,1.,(style*44.-r)/(.72+style*8.));
- let d=q.x;
- let track=vec2f(q.y*.91,log(r+.6)*2.1)+select(9.7,0.,d>0.)+17.3;
- let big=noise4(track).r-.5;
- let mid=noise4(track*3.7).g-.5;
- let fine=noise4(track*13.+d*.02).b-.5;
- var width=style*(2.44+4.18*style*style+32.*pow(style,18.));
- width*=mix(.91,1.09,smoothstep(-.075,.075,d))*run;
- width+=min(.64+.07*r,width*.60)*(big*1.35+mid*.9+fine*.45);
- let g=width-abs(d)-.018-(1.-run)*1.84;
- let fleck=noise4(q*7.5+90.).b;
- let pinch=(noise4(q*vec2f(3.1,.34)+7.).r-.5)*.49+(noise4(q*3.+40.).g-.5)*.22;
- return g+(pinch+select(.37,0.,strike[3].w<0.)*(smoothstep(.76,.94,fleck)-1.+smoothstep(.06,.21,fleck)))*smoothstep(0.,.087,style);
+ if(g>.82){return 3.;}if(g<-.82){return -3.;}
+ let open=smoothstep(0.,.087,s);
+ g+=((noise4(q*vec2f(3.1,.34)+7.).r-.5)*.49+(noise4(q*3.+40.).g-.5)*.22)*open;
+ if(!mine){let fleck=noise4(q*7.5+90.).b;g+=more*(1.-smoothstep(.2,.5,abs(g)))*(smoothstep(.76,.94,fleck)-1.+smoothstep(.06,.21,fleck))*open;}
+ return g;
 }
 fn cutCoords(world:vec3f)->vec2f{
  let ray=strike*vec4f(world,1.);
  return ray.xy*7./max(.7,-ray.z);
 }
-fn coreWipe(w:vec3f)->f32{
- if(!bladeEnabled||frame.mode.x==0.||frame.mode.x==1.){return sheet(w);}
- return smoothstep(-.08,.08,strike[3].w*cutField(cutCoords(w)));
+// Everything about the rim is worked out here, once and first: which side this
+// pixel lies on, how far from the rim, and four shares for stitchAt(). What
+// follows then needs no more of it than those few numbers, and stays cheap.
+var<private> here:f32=1.;     // 1 paint, 0 ink
+var<private> rent:f32=9.;     // how far from the rim, under 0 ink
+var<private> ripped:bool=false;
+var<private> back:f32=1.;     // how much colour is back behind a drying rim
+var<private> tear:vec4f=vec4f(0.,1.,1.,0.); // black lip, paint side, past the white lip, peel
+fn rip(w:vec3f){
+ if(ripped){return;}ripped=true;
+ if(whole()){return;}
+ let there=lies(w);let dry=(frame.ebb.w>0.||frame.zone.w>0.)&&wet<1.;let style=frame.mode.x;
+ var cut=9.;var q=vec2f(0.);
+ if(style<=0.){cut=-9.;}else if(style<1.&&there>-.6){q=cutCoords(w);cut=cutField(q)*strike[3].w;}
+ let g=min(there,cut);let slope=fwidth(g)*.61;
+ back=select(1.,wet,dry);here=select(0.,back,g>0.);rent=select(g,min(g,.0299),dry);
+ if(g>.63){return;}
+ tear=vec4f(0.);if(g<-.6){return;}
+ let ground=there<cut;let mine=strike[3].w<0.;
+ var aa=clamp(slope,.002,.023);var small=q*vec2f(16.,21.);var wide=q*1.93;var deep=1.;
+ if(ground){
+  q=w.xz+w.y*vec2f(.7,.45);aa=clamp(slope,.002,.09);wide=q*1.1;
+  small=q*vec2f(11.,14.)/exp2(floor(log2(max(1.,unitAt(w)))));
+ }else{deep=smoothstep(0.,.09,select(style,1.-style,mine));}
+ let lip=(.037+.22*pow(noise4(wide+31.).b,2.))*deep;let grit=noise4(small+72.).g;let rim=lip+max(0.,grit-.69)*.86;
+ tear=vec4f(smoothstep(-rim-aa,-rim+aa,g)*smoothstep(-lip-.22-aa,-lip-.22+aa,g),smoothstep(-aa,aa,g),smoothstep(.018-aa,.018+aa,g),0.);
+ if(!ground){
+  if(mine){tear.z=max(tear.z,step(aa,g));}
+  else{tear.w=smoothstep(.04,.16,g)*(1.-smoothstep(.19,.34,g))*smoothstep(.77,.91,grit);}
+ }
 }
-fn tornBy(w:vec3f)->f32{
- let there=lies(w);if(there< -.6){return -9.;}
- if(frame.mode.x>=1.){return select(there,min(there,.0299),drying());}if(!bladeEnabled||frame.mode.x<=0.){return -9.;}
- return min(there,cutField(cutCoords(w))*strike[3].w);
+fn stitchAt(colour:vec3f,ink:vec3f)->vec3f{
+ let paint=mix(vec3f(1.,.959,.86),mix(mix(ink,colour,back),vec3f(1.,.945,.84),tear.w),tear.z);
+ return mix(mix(ink,vec3f(.015,.011,.028),tear.x),paint,tear.y);
 }
-fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{
- if(whole()){return colour;}
- return stitchAt(colour,ink,world,tornBy(world));
-}
-fn stitchAt(colour:vec3f,ink:vec3f,world:vec3f,g:f32)->vec3f{
- if(whole()){return colour;}
- let there=lies(world);if(there< -.6){return ink;}
- if(there<.6||drying()){return groundStitch(cutStitch(colour,ink,world),ink,world,there);}
- return cutStitch(colour,ink,world);
-}
-fn cutStitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{
- if(frame.mode.x>=1.){return colour;}if(frame.mode.x<=0.){return ink;}
- let g=cutField(cutCoords(world))*strike[3].w;
- let q=cutCoords(world);
- let aa=clamp(fwidth(g)*.61,.002,.023);if(strike[3].w<0.&&g>aa){return colour;}if(abs(g)>.6){if(g<0.){return ink;}if(g>.6){return colour;}}
- let lip=(.037+.22*pow(noise4(q*1.93+31.).b,2.))*smoothstep(0.,.09,select(frame.mode.x,1.-frame.mode.x,strike[3].w<0.));
- if(g < -lip-.22){return ink;}
- let grit=noise4(q*vec2f(16.,21.)+72.).g;
- let rim=lip+max(0.,grit-.69)*.86;
- let drawing=mix(ink,vec3f(.015,.011,.028),smoothstep(-rim-aa,-rim+aa,g));
- let peel=smoothstep(.04,.16,g)*(1.-smoothstep(.19,.34,g));
- let lifted=mix(colour,vec3f(1.,.945,.84),peel*smoothstep(.77,.91,grit)*select(1.,0.,strike[3].w<0.));
- let paper=mix(vec3f(1.,.959,.86),lifted,smoothstep(.018-aa,.018+aa,g));
- return mix(drawing,paper,smoothstep(-aa,aa,g));
-}
+fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{rip(world);return stitchAt(colour,ink);}
+fn coreWipe(w:vec3f)->f32{rip(w);return here;}
 
-@group(0) @binding(4) var stock:texture_2d_array<f32>;
 @group(0) @binding(7) var clouds:texture_2d<f32>;
 @group(0) @binding(9) var glass:texture_2d<f32>;
 @group(0) @binding(10) var<uniform> pal:Palette;
@@ -146,7 +122,6 @@ fn cutStitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{
 @group(0) @binding(12) var occlusion:texture_depth_2d;
 @group(0) @binding(13) var edgeSampler:sampler;
 @group(0) @binding(15) var nearestDepth:sampler;
-@group(0) @binding(14) var mineral:texture_2d_array<f32>;
 @group(0) @binding(21) var cubeAtlas:texture_depth_2d;
 fn foundation(w:vec3f)->f32{return dot(frame.focal,vec4f(w,1.))/max(.5,frame.focal.y);}
 fn coreLightUV(p:vec3f)->vec3f{
@@ -191,7 +166,7 @@ fn air(colour:vec3f,world:vec3f)->vec3f{
  if(d<=7.&&(side==1.||frame.mode.y==0.)){return colour*1.076-.045;}
  let base=1.-smoothstep(.0,3.8,foundation(world));
  let rain=frame.mode.y;
- let night=frame.mode.z;
+ let night=frame.mode.z*side;
  let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;
  let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*frame.key.rgb;
  let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,side);

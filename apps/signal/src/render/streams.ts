@@ -1,4 +1,4 @@
-// Five fixed 12 MiB resident stretch slots + 8-layer 2048² ASTC-4x4 terrain sheet ring (lab/style/walk/streams.js).
+// Five fixed places of 12 MiB for the stretches that are on the device.
 import {
 	Array,
 	Function,
@@ -6,7 +6,6 @@ import {
 	MutableRef,
 	Number,
 	Option,
-	Order,
 	Predicate,
 	Result,
 	Struct,
@@ -15,18 +14,35 @@ import {
 } from 'effect'
 
 import {Side} from './lying.ts'
-import {FIRST_WORD, planBlockLayer} from './pack.ts'
-import type {BlockLayer, BlockRegions, BlockShapeInfo, BlockSides, BlockSlot} from './pack.ts'
+import {FIRST_WORD} from './pack.ts'
+import type {BlockDrawing, BlockLayer, BlockSides, BlockSlot} from './pack.ts'
 import type {StretchLight} from './palette.ts'
+import type {StillPart, StillRows} from './stroke-rows.ts'
 
-import {forRange, isFiniteNumber} from '#rules/math.ts'
+import {isFiniteNumber} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const STRIDE: Readonly<Record<string, number>> = {grass: 32, land: 32, leaf: 32, pen: 56, spray: 16, water: 32}
 
+// What the land can be made of, by the number the shader knows it by.
+const EARTH: Readonly<Record<string, number>> = {
+	basalt: 7,
+	granite: 3,
+	moss: 8,
+	mud: 2,
+	plate: 9,
+	rockfloor: 10,
+	sand: 6,
+	sandstone: 4,
+	shards: 11,
+	snow: 12,
+	track: 5,
+	trod: 13,
+	turf: 1
+}
+
 export const SLOT_BYTES = 12 * 1024 * 1024
 export const SLOT_COUNT = 5
-export const SHEET_SLOTS = 8
 
 export type DrawCall = {
 	readonly c: Option.Option<Vec3>
@@ -56,18 +72,29 @@ export type StretchRenderBody = {
 
 export type BufferSlice = {readonly buffer: GPUBuffer; readonly offset: number; readonly size: number}
 
+// The hand's own strokes of a block, one square after the other.
+export type ResidentStrokes = {readonly parts: readonly StillPart[]; readonly rows: Option.Option<BufferSlice>}
+
+export type ResidentInk = {
+	readonly lines: ResidentStrokes
+	readonly stones: ResidentStrokes
+	readonly tufts: ResidentStrokes
+	readonly wash: ResidentStrokes
+}
+
 export type ResidentBlock = {
 	bind: Option.Option<GPUBindGroup>
 	readonly body: BlockLayer
 	readonly centres: Float32Array<ArrayBuffer>
 	readonly drawOrder: DrawOrder
+	readonly ink: ResidentInk
 	readonly ins: BufferSlice
 	readonly marks: Option.Option<BufferSlice>
 	readonly order: BufferSlice
 	origin: Vec3
 	readonly poses: Option.Option<BufferSlice>
 	readonly raw: GPUBuffer
-	readonly regions: BlockRegions
+	readonly regions: BlockDrawing['regions']
 	readonly runs: Uint32Array<ArrayBuffer>
 	readonly v: Float32Array<ArrayBuffer>
 }
@@ -106,7 +133,6 @@ export class StreamStats {
 	depth = false
 	readonly held = 0
 	readonly scratch = 0
-	sheetBytes = 0
 	slotBytes = 0
 	tiles = 0
 	readonly transient = true
@@ -129,9 +155,8 @@ export class StreamStats {
 		this.bytes += bytes
 	}
 
-	reserve(slotBytes: number, sheetBytes: number) {
+	reserve(slotBytes: number) {
 		this.slotBytes = slotBytes
-		this.sheetBytes = sheetBytes
 	}
 
 	sent(bytes: number) {
@@ -188,8 +213,6 @@ function asBytes(source: ArrayBuffer | ArrayBufferView) {
 	return new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
 }
 
-type SheetEntry = {age: number; readonly index: number; name: Option.Option<string>; ready: boolean}
-
 export function isBlockLayer(layer: BlockLayer | TerrainLayer): layer is BlockLayer {
 	return Predicate.hasProperty(layer, 'chunks')
 }
@@ -203,38 +226,16 @@ export function bindCorners(pass: GPURenderPassEncoder, layer: ResidentSlot['lay
 
 export function createStreams(options: {
 	readonly actorLayout: GPUBindGroupLayout
-	readonly astc: boolean
 	readonly device: GPUDevice
 	readonly landLayout: GPUBindGroupLayout
 	readonly own: (resource: GPUBuffer | GPUTexture) => void
-	readonly shapes: readonly BlockShapeInfo[]
 	readonly stats: StreamStats
 }) {
-	const sheetSize = options.astc ? 2048 : 256
-	const sheetMips = options.astc ? 9 : 1
-	const sheetFormat: GPUTextureFormat = options.astc ? 'astc-4x4-unorm' : 'rgba8unorm'
-
 	function makeBuffer(size: number, usage: number) {
 		const buf = options.device.createBuffer({size, usage: usage + GPUBufferUsage.COPY_DST})
 		options.own(buf)
 		return buf
 	}
-
-	const rock = options.device.createTexture({
-		format: sheetFormat,
-		label: 'land sheets',
-		mipLevelCount: sheetMips,
-		size: [sheetSize, sheetSize, SHEET_SLOTS],
-		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
-	})
-	options.own(rock)
-
-	const sheetEntries: readonly SheetEntry[] = Array.makeBy(SHEET_SLOTS, index => ({
-		age: 0,
-		index,
-		name: Option.none(),
-		ready: false
-	}))
 
 	const areas = MutableHashMap.empty<string, ResidentSlot>()
 	const pending = MutableHashMap.empty<string, ResidentSlot>()
@@ -242,10 +243,7 @@ export function createStreams(options: {
 		const raw = makeBuffer(SLOT_BYTES, GPUBufferUsage.VERTEX + GPUBufferUsage.INDEX + GPUBufferUsage.STORAGE)
 		const u = makeBuffer(128, GPUBufferUsage.UNIFORM)
 		const land = options.device.createBindGroup({
-			entries: [
-				{binding: 5, resource: {buffer: u}},
-				{binding: 6, resource: rock.createView()}
-			],
+			entries: [{binding: 5, resource: {buffer: u}}],
 			layout: options.landLayout
 		})
 		return {
@@ -266,54 +264,7 @@ export function createStreams(options: {
 		}
 	})
 
-	const ageCounter = MutableRef.make(0)
 	const revisionCounter = MutableRef.make(0)
-
-	function sheet(name: string) {
-		return pipe(
-			sheetEntries,
-			Array.findFirst(entry => Option.contains(entry.name, name) && entry.ready),
-			Option.match({onNone: Function.constant(-1), onSome: entry => entry.index})
-		)
-	}
-
-	function writeUniforms(slotIndex: number) {
-		const slot = slots[slotIndex]
-		if (Predicate.isUndefined(slot)) return
-		Option.map(slot.body, body => {
-			const blow = Option.flatMap(body.light, Struct.get('blow'))
-			const cover = Option.flatMap(body.light, Struct.get('cover'))
-			const wet = Option.flatMap(body.light, Struct.get('wet'))
-			const dry = pipe(
-				body.light,
-				Option.flatMap(Struct.get('dry')),
-				Option.getOrElse(() => Tuple.make(1, 1, 1))
-			)
-			slot.values.set(new Float32Array(slot.values.length))
-			slot.values.set(slot.origin, 0)
-			slot.values[3] = body.sheets.length
-			slot.values.set([body.wind[0], body.wind[1], Option.getOrElse(blow, Function.constant(0.42)), 26], 4)
-			slot.values.set([body.seaLevel, dry[0], dry[1], dry[2]], 8)
-			slot.values.set(
-				[
-					Option.getOrElse(cover, Function.constant(0.5)),
-					Option.getOrElse(wet, Function.constant(0)),
-					0,
-					pipe(
-						body.sheets,
-						Array.findFirstIndex(name => name === 'sand'),
-						Option.getOrElse(Function.constant(-1))
-					)
-				],
-				12
-			)
-			forRange(0, SHEET_SLOTS, idx => {
-				const name = body.sheets[idx]
-				slot.values[16 + idx] = Predicate.isNotUndefined(name) ? sheet(name) : -1
-			})
-			options.device.queue.writeBuffer(slot.u, 0, slot.values)
-		})
-	}
 
 	function init(key: string, body: StretchRenderBody) {
 		if (MutableHashMap.has(areas, key) || MutableHashMap.has(pending, key)) return -1
@@ -344,11 +295,19 @@ export function createStreams(options: {
 					const layers: readonly ResidentTerrain[] = Array.filterMap(body.layers, item => {
 						if (isBlockLayer(item)) {
 							if (item.instances.byteLength > 0 && Option.isNone(block.current)) {
-								Option.map(alloc(Option.some(item.instances), 256), ins => {
+								Option.zipWith(alloc(Option.some(item.instances), 256), item.drawing, (ins, drawing) => {
+									function strokes(still: StillRows) {
+										return {parts: still.parts, rows: alloc(Option.some(still.rows), 256)} satisfies ResidentStrokes
+									}
+									const ink = {
+										lines: strokes(drawing.ink.lines),
+										stones: strokes(drawing.ink.stones),
+										tufts: strokes(drawing.ink.tufts),
+										wash: strokes(drawing.ink.wash)
+									}
 									const poses = alloc(item.poses, 256)
-									const marks = alloc(item.marks, 256)
-									const regions = planBlockLayer(item, options.shapes)
-									const indices = new Uint32Array(regions.capacity)
+									const marks = alloc(Option.some(drawing.marks), 256)
+									const indices = new Uint32Array(drawing.regions.capacity)
 									const orderOffset = Math.ceil(bytes.current / 256) * 256
 									const order: BufferSlice = {buffer: slot.raw, offset: orderOffset, size: indices.byteLength}
 									bytes.current = orderOffset + order.size
@@ -356,14 +315,15 @@ export function createStreams(options: {
 										bind: Option.none(),
 										body: item,
 										centres: new Float32Array(item.chunks),
-										drawOrder: new DrawOrder(indices, regions.ends),
+										drawOrder: new DrawOrder(indices, drawing.regions.ends),
+										ink,
 										ins,
 										marks,
 										order,
 										origin: body.origin,
 										poses,
 										raw: slot.raw,
-										regions,
+										regions: drawing.regions,
 										runs: new Uint32Array(item.chunks),
 										v: item.instances
 									})
@@ -441,7 +401,40 @@ export function createStreams(options: {
 					}
 					options.stats.sent(isFiniteNumber(budget) ? budget - left.current : target.bytes)
 					if (target.part < target.uploads.length) return false
-					writeUniforms(target.i)
+					Option.map(target.body, body => {
+						const blow = Option.flatMap(body.light, Struct.get('blow'))
+						const cover = Option.flatMap(body.light, Struct.get('cover'))
+						const wet = Option.flatMap(body.light, Struct.get('wet'))
+						const dry = pipe(
+							body.light,
+							Option.flatMap(Struct.get('dry')),
+							Option.getOrElse(() => Tuple.make(1, 1, 1))
+						)
+						target.values.set(new Float32Array(target.values.length))
+						target.values.set(target.origin, 0)
+						target.values[3] = body.sheets.length
+						target.values.set([body.wind[0], body.wind[1], Option.getOrElse(blow, Function.constant(0.42)), 26], 4)
+						target.values.set([body.seaLevel, dry[0], dry[1], dry[2]], 8)
+						target.values.set(
+							[
+								Option.getOrElse(cover, Function.constant(0.5)),
+								Option.getOrElse(wet, Function.constant(0)),
+								0,
+								pipe(
+									body.sheets,
+									Array.findFirstIndex(name => name === 'sand'),
+									Option.getOrElse(Function.constant(-1))
+								)
+							],
+							12
+						)
+						target.values.set(
+							// Eight grounds to a stretch.
+							Array.makeBy(8, nth => EARTH[body.sheets[nth] ?? ''] ?? 0),
+							16
+						)
+						options.device.queue.writeBuffer(target.u, 0, target.values)
+					})
 					Option.map(target.block, block => {
 						const poses = Option.getOrElse(block.poses, () => block.ins)
 						const marks = Option.getOrElse(block.marks, () => block.ins)
@@ -454,7 +447,6 @@ export function createStreams(options: {
 										{binding: 1, resource: poses},
 										{binding: 2, resource: marks},
 										{binding: 3, resource: block.order},
-										{binding: 4, resource: block.ins},
 										{binding: 5, resource: {buffer: target.u}}
 									],
 									layout: options.actorLayout
@@ -474,7 +466,7 @@ export function createStreams(options: {
 		)
 	}
 
-	options.stats.reserve(SLOT_BYTES * slots.length, SHEET_SLOTS * (options.astc ? 5_592_384 : sheetSize * sheetSize * 4))
+	options.stats.reserve(SLOT_BYTES * slots.length)
 	return {
 		add: (key: string, body: StretchRenderBody) => {
 			if (init(key, body) < 0) return false
@@ -505,58 +497,6 @@ export function createStreams(options: {
 		},
 		init,
 		next,
-		revision: () => revisionCounter.current,
-		sheet,
-		sheetPiece: (name: string, mip: number, y: number, rows: number, bytes: Uint8Array) => {
-			if (!options.astc) return true
-			const existing = Array.findFirst(sheetEntries, entry => Option.contains(entry.name, name))
-			return pipe(
-				existing,
-				Option.orElse(() => {
-					const available = Array.filter(sheetEntries, item => {
-						const usedName = Option.getOrUndefined(item.name)
-						if (Predicate.isUndefined(usedName)) return true
-						if (!item.ready) return false
-						for (const slot of slots) {
-							const body = Option.getOrUndefined(slot.body)
-							if (Option.isSome(slot.key) && Predicate.isNotUndefined(body) && Array.contains(body.sheets, usedName)) {
-								return false
-							}
-						}
-						return true
-					})
-					return Array.isReadonlyArrayNonEmpty(available)
-						? Option.some(Array.min(available, Order.mapInput(Order.Number, Struct.get('age'))))
-						: Option.none<SheetEntry>()
-				}),
-				Option.exists(entry => {
-					const target = sheetEntries[entry.index]
-					if (Predicate.isUndefined(target)) return false
-					if (Option.isNone(existing)) {
-						target.name = Option.some(name)
-						target.ready = false
-					}
-					const width = Math.floor(2048 / 2 ** mip)
-					if (bytes.byteLength !== width * rows || y % 4 !== 0 || rows % 4 !== 0 || mip > 8 || y + rows > width) {
-						return false
-					}
-					options.device.queue.writeTexture(
-						{mipLevel: mip, origin: [0, y, target.index], texture: rock},
-						bytes,
-						{bytesPerRow: width * 4},
-						[width, rows, 1]
-					)
-					MutableRef.increment(ageCounter)
-					target.age = ageCounter.current
-					target.ready = mip === 8 && y + rows === 8
-					if (target.ready) {
-						for (const area of MutableHashMap.values(areas)) {
-							if (Option.exists(area.body, body => Array.contains(body.sheets, name))) writeUniforms(area.i)
-						}
-					}
-					return target.ready
-				})
-			)
-		}
+		revision: () => revisionCounter.current
 	}
 }

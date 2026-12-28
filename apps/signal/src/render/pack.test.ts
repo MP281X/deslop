@@ -2,7 +2,7 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Option} from 'effect'
 
-import {packMarks, prepareCells, shapeInfoOf} from './pack.ts'
+import {drawBlock, prepareCells, shapeInfoOf} from './pack.ts'
 import type {BlockLayer, BlockModel} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 
@@ -16,6 +16,7 @@ describe('renderer packing, lighting and projection', () => {
 		const layer: BlockLayer = {
 			actors: Option.none(),
 			chunks: new ArrayBuffer(32),
+			drawing: Option.none(),
 			drips: Option.some([
 				{at: [5, 0, 0], h: 3, house: 42, kind: 'wall', n: [0, 1], u: 5, w: 4},
 				{at: [5.2, 1.8, 0], h: 0.6, house: 42, kind: 'sill', n: [0, 1], u: 5.2, w: 0.8},
@@ -24,10 +25,9 @@ describe('renderer packing, lighting and projection', () => {
 			instances,
 			kind: 'block',
 			lamps: Option.none(),
-			marks: Option.none(),
 			poses: Option.none()
 		}
-		const marks = packMarks(layer)
+		const marks = drawBlock(layer, []).marks
 		// Header starts at word 8 -> vec4 index 2.
 		assert.strictEqual(instances[19], 2)
 		// 8 zero words + 8 header words + 4 words for the one nearby sill leak = 20 floats.
@@ -45,7 +45,7 @@ describe('renderer packing, lighting and projection', () => {
 		const instances = new Float32Array(20)
 		instances.set([1, 0, 0, 20, 0, 2, 0, 0, 0, 0, 1, 0, 3, 1, 4, 1, 0.9, 0.8, 0.7, 1], 0)
 		const runs = new Uint32Array([0, 0, 0, 0, 0, 0, 1, 1])
-		const regions = prepareCells(instances, runs, shapes)
+		const regions = prepareCells(instances, runs, shapes, new Float32Array(8), new Uint8Array(1))
 		assert.strictEqual(regions.bins.length, 1)
 		assert.strictEqual(regions.colour.length, 1)
 		assert.strictEqual(regions.rims.length, 1)
@@ -58,7 +58,7 @@ describe('renderer packing, lighting and projection', () => {
 		for (const v of view) assert.isTrue(isFiniteNumber(v))
 		for (const v of inv) assert.isTrue(isFiniteNumber(v))
 
-		const frame = new Float32Array(268)
+		const frame = new Float32Array(284)
 		const palette = new Float32Array(24)
 		fillLight({frame, night: 0.5, palette, rain: 0, sun: [-2.31, 0.265]})
 		// Dusk sun is warm orange-red.

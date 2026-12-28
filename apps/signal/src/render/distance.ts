@@ -1,36 +1,48 @@
-// The distance is a painting. Everything beyond 100 m is painted once round a standing point into four pictures of a
-// quarter turn each, with one broken outline at the silhouettes, and laid back onto the same shapes. A second set is
-// painted a step a picture while he walks, and then faded in.
-import {Array, Number, Option, Predicate} from 'effect'
+// The distance is a painting. Everything beyond 100 m is painted once, a quarter turn at a time, each with one broken
+// outline at the silhouettes, and laid back onto the same shapes. A fifth sheet takes the next quarter, a strip a
+// picture, and is faded in; the sheet it replaces is the next free one. Steps are even in angle across, and grow away
+// from the horizon up and down: that is where the haze and the small things are.
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {projectMatrix} from './palette.ts'
 
-import {atNum, clamp, ease, forRange} from '#rules/math.ts'
+import {atNum, clamp, ease, mostOf} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-const SIZE = 2048
+const SIZE = 1664
+const HIGH = 656
 // Half its height for half its width.
 const TOP = 0.62
-// Each quarter is painted in strips, first the shapes, then their outline.
-const STRIPS = 4
+// Radians from the middle of a sheet to its side.
+const REACH = 0.83
+const STRIPS = 8
+// Points painted beyond both sides of a strip.
+const EDGE = 24
 // Metres to the nearest thing in it.
 const NEAR = 100
-// Metres after which it is painted anew.
-const STALE = 8
-// Seconds in which the new set comes in.
-const FADE = 0.7
-// The numbers of the frame that hold both standing points.
-const POINTS = {from: 252, size: 8} as const
-const HIGH = 8 * Number.round((SIZE * TOP) / 8, 0)
+// A strip as it is painted, before it is laid into its sheet.
+const DRAFT = {down: 1272, wide: 288} as const
+// The numbers of the frame that hold every quarter's standing point.
+const POINTS = {fading: 252, quarters: 268, size: 32} as const
+// Which way each quarter looks.
+const TURNS = [
+	[0, 1],
+	[1, 0],
+	[0, -1],
+	[-1, 0]
+] as const
 const WIDE = SIZE / STRIPS
-const STEPS = 4 * 2 * STRIPS
 
 // Whether a ball is to be painted.
 export type FarSight = (x: number, y: number, z: number, radius: number) => boolean
 
 export type FarPaint = (pass: GPURenderPassEncoder, group: GPUBindGroup, sees: FarSight) => void
 
-type Point = {at: Vec3; share: number}
+// Where a quarter was painted from, in what light, what stood there, and on which sheet.
+type Quarter = {readonly at: Vec3; readonly light: readonly number[]; readonly sheet: number; readonly version: number}
+
+// The quarter being painted, and the seconds in which it comes in.
+type Coming = Quarter & {readonly nth: number; readonly time: number}
 
 export type FarDrawing = {
 	readonly encoder: GPUCommandEncoder
@@ -53,36 +65,36 @@ export type DistanceTools = {
 export class Distance {
 	readonly sheet: GPUTexture
 
+	private readonly base = new Float32Array(16)
 	private readonly blank: GPUTexture
-	private readonly depth: GPUTexture
-	private readonly draft: GPUTexture
+	private readonly data: Float32Array<ArrayBuffer>
+	private readonly depth: GPUTextureView
+	private readonly draft: GPUTextureView
 	private readonly draftGroup: GPUBindGroup
-	private readonly faces: readonly {readonly data: Float32Array<ArrayBuffer>; readonly raw: GPUBuffer}[]
+	private readonly raw: GPUBuffer
 	private readonly tools: DistanceTools
 	private readonly views: readonly GPUTextureView[]
-	private groups: readonly GPUBindGroup[] = []
 
-	// The two sets, which of them is in view, the step of the other one being painted, and how far it has come in.
-	private readonly points: readonly [Point, Point] = [
-		{at: [0, 0, 0], share: 0},
-		{at: [0, 0, 0], share: 0}
-	]
-	private front = 0
-	private step = -1
+	private coming: Option.Option<Coming> = Option.none()
+	// How far it has come in, below 0 while it is painted.
 	private fade = -1
+	private free = 0
+	private group: Option.Option<GPUBindGroup> = Option.none()
 	private last = 0
-	private light: Option.Option<readonly number[]> = Option.none()
-	private seen = -1
+	private quarters: readonly Option.Option<Quarter>[] = Array.map(TURNS, () => Option.none())
+	// Its strips so far.
+	private step = 0
 
 	constructor(tools: DistanceTools) {
-		const usage = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 		this.tools = tools
-		this.sheet = tools.device.createTexture({format: 'rgba8unorm', label: 'distance', size: [SIZE, HIGH, 8], usage})
-		this.draft = tools.device.createTexture({format: 'rgba8unorm', label: 'distance draft', size: [SIZE, HIGH], usage})
-		this.depth = tools.device.createTexture({
+		const usage = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
+		this.sheet = tools.device.createTexture({format: 'rgba8unorm', label: 'distance', size: [SIZE, HIGH, 5], usage})
+		const size = [DRAFT.wide, DRAFT.down]
+		const draft = tools.device.createTexture({format: 'rgba8unorm', label: 'distance draft', size, usage})
+		const depth = tools.device.createTexture({
 			format: 'depth24plus',
 			label: 'distance depth',
-			size: [SIZE, HIGH],
+			size,
 			usage: GPUTextureUsage.RENDER_ATTACHMENT
 		})
 		this.blank = tools.device.createTexture({
@@ -90,184 +102,204 @@ export class Distance {
 			size: [1, 1, 2],
 			usage: GPUTextureUsage.TEXTURE_BINDING
 		})
-		for (const texture of [this.sheet, this.draft, this.depth, this.blank]) tools.own(texture)
-		this.views = Array.makeBy(8, layer =>
+		this.data = new Float32Array(tools.frame.length)
+		this.raw = tools.device.createBuffer({
+			size: tools.frame.byteLength,
+			usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
+		})
+		for (const made of [this.sheet, draft, depth, this.blank, this.raw]) tools.own(made)
+		this.draft = draft.createView()
+		this.depth = depth.createView()
+		this.views = Array.makeBy(5, layer =>
 			this.sheet.createView({arrayLayerCount: 1, baseArrayLayer: layer, dimension: '2d'})
 		)
-		this.faces = Array.makeBy(4, () => {
-			const raw = tools.device.createBuffer({
-				size: tools.frame.byteLength,
-				usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
-			})
-			tools.own(raw)
-			return {data: new Float32Array(tools.frame.length), raw}
-		})
 		this.draftGroup = tools.device.createBindGroup({
-			entries: [{binding: 0, resource: this.draft.createView()}],
+			entries: [{binding: 0, resource: this.draft}],
 			layout: tools.draftLayout
 		})
 	}
 
 	// Once the other pictures it reads are there.
 	bind() {
-		this.groups = Array.map(this.faces, face => this.tools.bind(face.raw, this.blank))
+		this.group = Option.some(this.tools.bind(this.raw, this.blank))
 	}
 
-	private get back() {
-		return 1 - this.front
-	}
-
-	private point(index: number) {
-		return index === 0 ? this.points[0] : this.points[1]
-	}
-
-	private get sun() {
+	// Height of the sun first, then night and what else the light is made of.
+	private get light() {
 		return Array.fromIterable(this.tools.frame.subarray(58, 63))
 	}
 
-	private begin(eye: Vec3, version: number) {
-		const point = this.point(this.back)
-		point.at = eye
-		point.share = 0
-		this.light = Option.some(this.sun)
-		this.seen = version
-		Array.forEach(this.faces, (face, index) => {
-			face.data.set(this.tools.frame)
-			projectMatrix({
-				aspect: 1 / TOP,
-				eye,
-				fov: 2 * Math.atan(TOP),
-				inv: face.data.subarray(32, 48),
-				out: face.data.subarray(0, 16),
-				pitch: 0,
-				yaw: (index * Math.PI) / 2
+	// How far what was painted is from what there is now; above 1 it is painted anew. Unseen, it may wait.
+	private need(quarter: Quarter, nth: number, drawing: FarDrawing) {
+		const apart = Array.map(this.light, (now, index) => now - atNum(quarter.light, index))
+		const turned = Math.hypot(...Array.drop(apart, 2)) + Math.abs(atNum(apart, 0)) + Math.abs(atNum(apart, 1))
+		const gone = Math.hypot(
+			drawing.eye[0] - quarter.at[0],
+			drawing.eye[1] - quarter.at[1],
+			drawing.eye[2] - quarter.at[2]
+		)
+		const worst = mostOf([gone / 8, turned / 0.035, drawing.version === quarter.version ? 0 : 1.01 / 0.35])
+		const x = atNum(this.tools.frame, 3)
+		const z = atNum(this.tools.frame, 11)
+		return (TURNS[nth]?.[0] ?? 0) * x + (TURNS[nth]?.[1] ?? 0) * z > 0.2 * Math.hypot(x, z) ? worst : worst * 0.35
+	}
+
+	private choose(drawing: FarDrawing) {
+		pipe(
+			this.quarters,
+			Array.map((quarter, nth) => ({
+				need: Option.match(quarter, {onNone: Function.constant(1e6), onSome: one => this.need(one, nth, drawing)}),
+				nth
+			})),
+			Array.reduce({need: 1, nth: -1}, (best, one) => (one.need > best.need ? one : best)),
+			Option.liftPredicate(best => best.nth >= 0),
+			Option.map(best => {
+				this.fade = -1
+				this.step = 0
+				this.coming = Option.some({
+					at: drawing.eye,
+					light: this.light,
+					nth: best.nth,
+					sheet: this.free,
+					time: best.need > 3 ? 0.3 : 0.7,
+					version: drawing.version
+				})
 			})
-			face.data.set(eye, 48)
-			face.data.set([SIZE, HIGH, 1, 0, 1], 52)
-			this.tools.device.queue.writeBuffer(face.raw, 0, face.data)
-		})
-		this.step = 0
+		)
 	}
 
-	private advance(encoder: GPUCommandEncoder, paint: FarPaint) {
-		const quarter = Math.floor(this.step / (2 * STRIPS))
-		const part = this.step % (2 * STRIPS)
-		const group = this.groups[quarter]
-		if (Predicate.isNotUndefined(group)) {
-			if (part < STRIPS) this.shapes(encoder, paint, {group, quarter, strip: part})
-			else this.lines(encoder, {group, quarter, strip: part - STRIPS})
+	// One strip: its shapes into the draft, then their outline into the sheet.
+	private paint(coming: Coming, group: GPUBindGroup, encoder: GPUCommandEncoder, paint: FarPaint) {
+		const margin = (2 * EDGE * REACH) / SIZE
+		const from = Math.tan(Number.decrement((this.step / STRIPS) * 2) * REACH - margin)
+		const to = Math.tan(Number.decrement((Number.increment(this.step) / STRIPS) * 2) * REACH + margin)
+		const middle = (from + to) / 2
+		const half = (to - from) / 2
+		this.data.set(this.tools.frame)
+		projectMatrix({
+			aspect: 1 / TOP,
+			eye: coming.at,
+			fov: 2 * Math.atan(TOP),
+			inv: this.data.subarray(32, 48),
+			out: this.base,
+			pitch: 0,
+			yaw: (coming.nth * Math.PI) / 2
+		})
+		this.data.set(this.base)
+		for (const j of [0, 4, 8, 12]) {
+			this.data[j] = (atNum(this.base, j) - middle * atNum(this.base, j + 3)) / half
 		}
-		this.step = Number.increment(this.step)
-		if (this.step < STEPS) return
-		this.step = -1
-		this.fade = 0
-		this.point(this.back).share = 1
-	}
-
-	private shapes(
-		encoder: GPUCommandEncoder,
-		paint: FarPaint,
-		place: {readonly group: GPUBindGroup; readonly quarter: number; readonly strip: number}
-	) {
+		this.data.set(coming.at, 48)
+		this.data.set([DRAFT.wide, DRAFT.down, 1, 0, 1], 52)
+		this.data.set([middle, half, SIZE, HIGH], POINTS.fading)
+		this.tools.device.queue.writeBuffer(this.raw, 0, this.data)
 		const pass = encoder.beginRenderPass({
-			colorAttachments: [
-				{
-					clearValue: [0, 0, 0, 0],
-					loadOp: place.strip === 0 ? 'clear' : 'load',
-					storeOp: 'store',
-					view: this.draft.createView()
-				}
-			],
-			depthStencilAttachment: {
-				depthClearValue: 1,
-				depthLoadOp: 'clear',
-				depthStoreOp: 'discard',
-				view: this.depth.createView()
-			}
+			colorAttachments: [{clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store', view: this.draft}],
+			depthStencilAttachment: {depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', view: this.depth}
 		})
-		pass.setScissorRect(place.strip * WIDE, 0, WIDE, HIGH)
-		paint(pass, place.group, this.sight(place.quarter, Number.decrement(((place.strip + 0.5) * 2) / STRIPS)))
+		paint(pass, group, this.sight(coming.at, middle, half))
 		pass.end()
+		this.outline(coming, group, encoder)
+		this.step = Number.increment(this.step)
+		if (this.step === STRIPS) this.fade = 0
 	}
 
-	// What stands in one strip of a quarter, and not too near.
-	private sight(quarter: number, middle: number) {
-		const [x, y, z] = this.point(this.back).at
-		const view = this.faces[quarter]?.data ?? this.tools.frame
-		return (ox: number, oy: number, oz: number, radius: number) => {
-			const dx = ox - x
-			const dy = oy - y
-			const dz = oz - z
+	// What stands in one strip, and not too near.
+	private sight(at: Vec3, middle: number, half: number) {
+		const view = this.base
+		return (x: number, y: number, z: number, radius: number) => {
+			const dx = x - at[0]
+			const dy = y - at[1]
+			const dz = z - at[2]
 			if (Math.hypot(dx, dy, dz) + radius < NEAR) return false
 			const deep = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
 			return (
 				deep + radius > 1 &&
 				Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz - middle * deep) <
-					Number.max(0, deep) / STRIPS + 2 * radius &&
+					half * Number.max(0, deep) + 2.2 * radius &&
 				Math.abs(atNum(view, 5) * dy) < deep + 1.95 * radius
 			)
 		}
 	}
 
-	private lines(
-		encoder: GPUCommandEncoder,
-		place: {readonly group: GPUBindGroup; readonly quarter: number; readonly strip: number}
-	) {
-		const view = this.views[this.back * 4 + place.quarter]
-		if (Predicate.isUndefined(view)) return
-		const pass = encoder.beginRenderPass({
-			colorAttachments: [
-				{clearValue: [0, 0, 0, 0], loadOp: place.strip === 0 ? 'clear' : 'load', storeOp: 'store', view}
-			]
-		})
-		pass.setScissorRect(place.strip * WIDE, 0, WIDE, HIGH)
-		pass.setPipeline(this.tools.outline)
-		pass.setBindGroup(0, place.group)
-		pass.setBindGroup(1, this.draftGroup)
-		pass.draw(3)
-		pass.end()
+	private outline(coming: Coming, group: GPUBindGroup, encoder: GPUCommandEncoder) {
+		pipe(
+			this.views,
+			Array.get(coming.sheet),
+			Option.map(view => {
+				const pass = encoder.beginRenderPass({
+					colorAttachments: [
+						{clearValue: [0, 0, 0, 0], loadOp: this.step === 0 ? 'clear' : 'load', storeOp: 'store', view}
+					]
+				})
+				pass.setScissorRect(this.step * WIDE, 0, WIDE, HIGH)
+				pass.setPipeline(this.tools.outline)
+				pass.setBindGroup(0, group)
+				pass.setBindGroup(1, this.draftGroup)
+				pass.draw(3)
+				pass.end()
+			})
+		)
 	}
 
-	private turned() {
-		return Option.exists(this.light, before => {
-			const apart = Array.map(this.sun, (now, index) => now - atNum(before, index))
-			return Math.hypot(...Array.drop(apart, 2)) + Math.abs(atNum(apart, 0)) + Math.abs(atNum(apart, 1)) > 0.035
-		})
+	private settle(coming: Coming) {
+		this.free = pipe(
+			Array.get(this.quarters, coming.nth),
+			Option.flatten,
+			Option.match({onNone: () => Number.increment(coming.sheet), onSome: old => old.sheet})
+		)
+		this.quarters = Array.map(this.quarters, (quarter, nth) => (nth === coming.nth ? Option.some(coming) : quarter))
+		this.coming = Option.none()
 	}
 
-	private swap() {
-		this.point(this.front).share = 0
-		this.front = this.back
-		this.fade = -1
-	}
-
-	// One step a picture; all of it before the first is shown.
+	// One strip a picture; all of it before the first is shown.
 	draw(drawing: FarDrawing) {
-		const first = this.seen < 0
 		const passed = clamp(drawing.seconds - this.last, 0, 0.05)
 		this.last = drawing.seconds
-		if (this.fade >= 0) this.fade += passed / FADE
-		if (this.fade >= 1) this.swap()
-		if (this.step < 0 && this.fade < 0 && this.isOld(drawing)) this.begin(drawing.eye, drawing.version)
-		forRange(0, first ? STEPS : 1, () => {
-			if (this.step >= 0) this.advance(drawing.encoder, drawing.paint)
+		if (Array.every(this.quarters, Option.isNone)) {
+			for (const _ of TURNS) this.whole(drawing)
+			return
+		}
+		Option.map(this.coming, coming => {
+			if (this.fade < 0) return
+			this.fade += passed / coming.time
+			if (this.fade >= 1) this.settle(coming)
 		})
-		if (first) this.swap()
+		if (Option.isNone(this.coming)) this.choose(drawing)
+		Option.zipWith(this.coming, this.group, (coming, group) => {
+			if (this.fade < 0) this.paint(coming, group, drawing.encoder, drawing.paint)
+		})
 	}
 
-	private isOld(drawing: FarDrawing) {
-		const point = this.point(this.front)
-		const far = Math.hypot(drawing.eye[0] - point.at[0], drawing.eye[1] - point.at[1], drawing.eye[2] - point.at[2])
-		return point.share === 0 || drawing.version !== this.seen || far > STALE || this.turned()
+	// Each strip in an encoder of its own, for they share the buffer it is written from.
+	private whole(drawing: FarDrawing) {
+		this.choose(drawing)
+		Option.zipWith(this.coming, this.group, (coming, group) => {
+			while (this.fade < 0) {
+				const encoder = this.tools.device.createCommandEncoder()
+				this.paint(coming, group, encoder, drawing.paint)
+				this.tools.device.queue.submit([encoder.finish()])
+			}
+			this.settle(coming)
+		})
 	}
 
-	// Both standing points for the shaders. The last number is -1 for none, else its share and twice its set.
+	// For the shaders: each quarter's standing point and sheet, -1 for none, and the same for the one that is coming in,
+	// with which it is and its share.
 	put(buffer: GPUBuffer) {
-		const share = this.fade < 0 ? 0 : ease(this.fade)
-		const frame = this.tools.frame
-		const front = this.point(this.front)
-		frame.set([...front.at, front.share > 0 ? Number.increment(this.front * 2 - share) : -1], POINTS.from)
-		frame.set([...this.point(this.back).at, this.fade >= 0 ? this.back * 2 + share : -1], POINTS.from + 4)
-		this.tools.device.queue.writeBuffer(buffer, POINTS.from * 4, frame, POINTS.from, POINTS.size)
+		Array.forEach(this.quarters, (quarter, nth) => {
+			this.tools.frame.set(
+				Option.match(quarter, {onNone: () => [0, 0, 0, -1], onSome: one => [...one.at, one.sheet]}),
+				POINTS.quarters + 4 * nth
+			)
+		})
+		this.tools.frame.set(
+			Option.match(this.coming, {
+				onNone: () => [0, 0, 0, -1, 0, 0, 1, 0],
+				onSome: one => [...one.at, one.sheet, one.nth, ease(this.fade), 1, 0]
+			}),
+			POINTS.fading
+		)
+		this.tools.device.queue.writeBuffer(buffer, POINTS.fading * 4, this.tools.frame, POINTS.fading, POINTS.size)
 	}
 }

@@ -1,8 +1,8 @@
 // Settled palette, sun/dusk lighting, camera/sun projection matrices, and deterministic noise (lab/style/walk/index.js).
-import {MutableRef, Number, Predicate} from 'effect'
+import {MutableRef, Predicate} from 'effect'
 import type {Option} from 'effect'
 
-import {clamp, forRange, lerp} from '#rules/math.ts'
+import {forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Exact settled dusk palette from lab/kept/89-renderer/index.js.
@@ -198,26 +198,4 @@ export function makeNoiseTextureData(): Uint8Array<ArrayBuffer> {
 		bytes[index] = ((t1 ^ (t1 >>> 14)) >>> 0) % 256
 	})
 	return bytes
-}
-
-// Deterministic paper/mineral/cloud fallback plates when pre-packed ASTC bundles are not supplied yet.
-export function makeFlatPlate(
-	width: number,
-	height: number,
-	layers: number,
-	rgba: readonly [number, number, number, number]
-): Uint8Array<ArrayBuffer> {
-	const out = new Uint8Array(width * height * layers * 4)
-	const state = MutableRef.make(17)
-	forRange(0, width * height * layers, pixel => {
-		const next = (state.current * 1_664_525 + 1_013_904_223) % 4_294_967_296
-		state.current = next
-		const jitter = (Math.floor(next / 16_777_216) % 9) - 4
-		const base = pixel * 4
-		out[base] = clamp(rgba[0] + jitter, 0, 255)
-		out[Number.increment(base)] = clamp(rgba[1] + jitter, 0, 255)
-		out[base + 2] = clamp(rgba[2] + jitter, 0, 255)
-		out[base + 3] = clamp(rgba[3], 0, 255)
-	})
-	return out
 }

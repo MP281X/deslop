@@ -2,6 +2,8 @@
 // are paint, which are ink, and which lie across the rim is told once a picture, so only those pay for both.
 import {Option} from 'effect'
 
+import type {CutSides} from './cut-sides.ts'
+
 import {clamp, larger, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -10,12 +12,17 @@ const STRAIGHT = 20
 
 export const Side = {Across: 1, Ink: 2, Paint: 0} as const
 
-// Metres. Torn is how far the rim plays; under 0 the ink stays only where the ebb lies too.
-export type Zone = {readonly radius: number; readonly torn: number; readonly x: number; readonly z: number}
+// Metres. Wash is how far colour soaks back over the rim; under 0 the ink stays only where the ebb lies too.
+export type Zone = {readonly radius: number; readonly wash: number; readonly x: number; readonly z: number}
 
 export type Ebb = {readonly radius: number; readonly x: number; readonly y: number; readonly z: number}
 
-export type Lying = {readonly ebb: Option.Option<Ebb>; readonly zone: Option.Option<Zone>}
+export type Lying = {
+	// A cut that is open just now.
+	readonly cut: Option.Option<CutSides>
+	readonly ebb: Option.Option<Ebb>
+	readonly zone: Option.Option<Zone>
+}
 
 type Ring = {readonly inner: number; readonly outer: number; readonly x: number; readonly y: number; readonly z: number}
 
@@ -35,21 +42,24 @@ function lipAt(eye: Vec3, x: number, z: number, radius: number) {
 	return 0.7 * clamp((Math.hypot(x - eye[0], z - eye[2]) + radius + 4) / 7, 0.35, 14)
 }
 
-export function lyingOf(zone: Option.Option<Zone>, ebb: Option.Option<Ebb>) {
+export function lyingOf(zone: Option.Option<Zone>, ebb: Option.Option<Ebb>, cut: Option.Option<CutSides>) {
 	const lying = {
+		cut,
 		ebb: Option.filter(ebb, one => one.radius > 0),
 		zone: Option.filter(zone, one => one.radius > 0)
 	} satisfies Lying
-	return Option.isSome(lying.ebb) || Option.isSome(lying.zone) ? Option.some(lying) : Option.none()
+	return Option.isSome(cut) || Option.isSome(lying.ebb) || Option.isSome(lying.zone)
+		? Option.some(lying)
+		: Option.none()
 }
 
 // Tells of a ball in a piece of the world with that origin on which side it lies.
 export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
 	const zone = Option.map(lying.zone, ground => {
-		const play = Math.abs(ground.torn) * 1.5 + lipAt(eye, ground.x, ground.z, ground.radius)
+		const play = smaller(1.4, 0.05 + 0.28 * ground.radius) * 1.5 + lipAt(eye, ground.x, ground.z, ground.radius)
 		return {
 			inner: ground.radius - play,
-			outer: ground.radius + play,
+			outer: ground.radius + play + 1.5 * larger(0, ground.wash),
 			x: ground.x - origin[0],
 			y: 0,
 			z: ground.z - origin[2]
@@ -67,7 +77,7 @@ export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
 			z: wound.z - origin[2]
 		} satisfies Ring
 	})
-	const both = Option.exists(lying.zone, value => value.torn < 0)
+	const both = Option.exists(lying.zone, value => value.wash < 0)
 	return (x: number, y: number, z: number, radius: number) => {
 		const ground = Option.match(zone, {
 			onNone: () => Side.Paint,
@@ -77,6 +87,14 @@ export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
 			onNone: () => Side.Paint,
 			onSome: ring => sideOf((x - ring.x) ** 2 + (y - ring.y) ** 2 + (z - ring.z) ** 2, radius, ring)
 		})
-		return both ? smaller(ground, wound) : larger(ground, wound)
+		const lies = both ? smaller(ground, wound) : larger(ground, wound)
+		if (lies === Side.Ink) return lies
+		return Option.match(lying.cut, {
+			onNone: () => lies,
+			onSome: cut => {
+				const torn = cut.side(x + origin[0], y + origin[1], z + origin[2], radius)
+				return torn === Side.Across ? torn : larger(lies, torn)
+			}
+		})
 	}
 }

@@ -225,6 +225,7 @@ export function buildTestStretch(recipe: Readonly<Record<string, number | string
 				const z = fromZ + ((toZ - fromZ) * step) / 23
 				return Tuple.make(0, testGroundHeight(0, z), z)
 			})
-		}
+		},
+		models: []
 	}
 }

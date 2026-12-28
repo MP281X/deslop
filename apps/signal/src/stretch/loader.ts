@@ -24,7 +24,6 @@ import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
 import pressWasmUrl from './press.wasm?url'
 import {AHEAD_STRETCHES, PIECE_BYTES, WorkerKind, decodeStretchFromWorker} from './spec.ts'
 import type {
-	SheetMipResult,
 	StretchBuildResult,
 	StretchExtra,
 	StretchSpec,
@@ -61,7 +60,6 @@ export type StretchStats = {late: number; readonly log: (readonly [string, numbe
 export type StretchBackend = {
 	readonly buildStretch: (spec: StretchSpec) => Effect.Effect<readonly [StretchBuildResult, number], StretchError>
 	readonly destroy: () => void
-	readonly paintSheet: (name: string) => Effect.Effect<readonly [SheetMipResult, number], StretchError>
 }
 
 export type StretchLoaderOptions = {
@@ -157,16 +155,6 @@ export const createWorkerBackend = Effect.fnUntraced(function* () {
 			landWorker.destroy()
 			pressWorker.destroy()
 		},
-		paintSheet(name) {
-			return Effect.gen(function* () {
-				yield* openedPress
-				const response = yield* pressWorker.send(id => ({id, kind: WorkerKind.Sheet, name}))
-				if (response.kind === WorkerKind.Sheet && Predicate.isNotUndefined(response.sheet)) {
-					return Tuple.make(response.sheet, response.ms)
-				}
-				return yield* Effect.fail(new StretchError({cause: response.bad, message: 'Sheet paint failed'}))
-			})
-		},
 		unpackFigure(pack) {
 			return Effect.gen(function* () {
 				const [bytes] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), openedPress], {
@@ -189,7 +177,6 @@ export class StretchLoader {
 	private readonly backend: StretchBackend
 	private hereIndex = -1
 	private readonly nowMs: () => number
-	private readonly painted = MutableHashMap.empty<string, Deferred.Deferred<void, StretchError>>()
 	private queue: readonly UploadJob[] = Array.empty()
 	private readonly state = MutableHashMap.empty<string, StretchEntry>()
 	private readonly target: StretchUploadTarget
@@ -218,37 +205,6 @@ export class StretchLoader {
 		)
 	}
 
-	enqueueSheetMip(name: string, level: number, result: SheetMipResult, done: Deferred.Deferred<void>) {
-		const mip = result.mips[level]
-		if (Predicate.isUndefined(mip)) return
-		const w = Math.floor(result.w / 2 ** level)
-		const heightPx = Math.floor(result.h / 2 ** level)
-		const step = Number.clamp(Math.floor((PIECE_BYTES * 1.6) / (w * 4)) * 4, {maximum: heightPx, minimum: 4})
-		const y = MutableRef.make(0)
-		while (y.current < heightPx) {
-			const rowStart = y.current
-			const rows = Number.min(step, heightPx - rowStart)
-			const isLast = level === Number.decrement(result.mips.length) && rowStart + rows >= heightPx
-			this.queue = [
-				...this.queue,
-				{
-					end: isLast
-						? Option.some(() => {
-								Deferred.doneUnsafe(done, Effect.void)
-							})
-						: Option.none(),
-					key: Option.none(),
-					more: false,
-					run: () => {
-						this.target.sheetPiece(name, level, rowStart, rows, mip.subarray(rowStart * w, (rowStart + rows) * w))
-						return true
-					}
-				}
-			]
-			y.current += step
-		}
-	}
-
 	stepUpload() {
 		const job = this.queue[0]
 		if (Predicate.isUndefined(job)) return false
@@ -263,42 +219,6 @@ export class StretchLoader {
 			})
 		}
 		return true
-	}
-
-	ensureSheet(name: string) {
-		return Effect.suspend(() => {
-			if (this.target.sheet(name) >= 0) return Effect.void
-			return pipe(
-				this.painted,
-				MutableHashMap.get(name),
-				Option.match({
-					onNone: () => {
-						const shared = Deferred.makeUnsafe<void, StretchError>()
-						MutableHashMap.set(this.painted, name, shared)
-						return Effect.gen({self: this}, function* () {
-							const [result, ms] = yield* this.backend.paintSheet(name)
-							this.stats.log[this.stats.log.length] = [`sheet ${name}`, Number.round(ms, 0)]
-							Option.map(this.onPart, report => {
-								report(`sheet:${name}`, ms)
-							})
-							const done = yield* Deferred.make<void>()
-							forRange(0, result.mips.length, level => {
-								this.enqueueSheetMip(name, level, result, done)
-							})
-							if (Array.isReadonlyArrayNonEmpty(result.mips)) yield* Deferred.await(done)
-						}).pipe(
-							Effect.onExit(exit => Deferred.done(shared, exit)),
-							Effect.ensuring(
-								Effect.sync(() => {
-									MutableHashMap.remove(this.painted, name)
-								})
-							)
-						)
-					},
-					onSome: Deferred.await
-				})
-			)
-		})
 	}
 
 	private setEntry(id: string, update: (entry: StretchEntry) => StretchEntry) {
@@ -337,10 +257,6 @@ export class StretchLoader {
 						Effect.gen({self: this}, function* () {
 							const [built, ms] = yield* this.backend.buildStretch(initial.spec)
 							if (!this.isTurn(id, mine)) return
-							for (const sheetName of built.body.sheets) {
-								yield* this.ensureSheet(sheetName)
-								if (!this.isTurn(id, mine)) return
-							}
 							this.setEntry(id, entry => ({...entry, extra: Option.some(built.extra), is: 'loading'}))
 							this.stats.log[this.stats.log.length] = [id, Number.round(ms, 0)]
 							Option.map(this.onPart, report => {

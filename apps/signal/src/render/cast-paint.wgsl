@@ -47,8 +47,9 @@ fn look(c0:vec3f,t:Tone,m:u32,creamy:f32,sharp:f32,half_:f32,ink:f32,a:vec4f,n:v
  let rim=smoothstep(.62,.80,1.-abs(dot(n,v)))*smoothstep(-.1,.4,dot(n,normalize(vec3f(.72,.45,-.55))));
  c+=rim*night*mix(vec3f(.30,.36,.62),vec3f(.85,.42,.18),smoothstep(-.3,.5,n.x))*.55*select(1.,0.,m==3u||m==12u);
  c=mix(c,inkBlack,ink*.94);
- let y=grey(c);
- var print=mix(vec3f(.05,.045,.065),vec3f(.97,.95,.90),smoothstep(.10,.60,y));print=mix(print,vec3f(1.,.20,.07)*(.45+.75*y),smoothstep(.12,.32,c.r-max(c.g,c.b)*1.3)*select(1.,0.,strike[0].w==1.&&m>=10u));
+ // The ink sees the brush before the hour: no colour from the light.
+ let own=mix(c0,inkBlack,ink*.94);let y=grey(own);
+ var print=mix(vec3f(.05,.045,.065),vec3f(.97,.95,.90),smoothstep(.10,.60,y));print=mix(print,vec3f(1.,.20,.07)*(.45+.75*y),smoothstep(.12,.32,own.r-max(own.g,own.b)*1.3)*select(1.,0.,strike[0].w==1.&&m>=10u));
  return solidAir(stitch(c,print,w),w);
 }
 fn painted(i:Seen)->vec4f{
@@ -94,17 +95,23 @@ fn painted(i:Seen)->vec4f{
 }
 @fragment fn figure(i:Seen)->@location(0) vec4f{return painted(i);}
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i).rgb,1.);}
-struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) j:f32}
+struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) j:f32,@location(2) lit:f32}
+fn inInk(w:vec3f)->bool{return frame.zone.z>0.&&distance(w.xz,frame.zone.xy)<frame.zone.z;}
 @vertex fn contour(@location(0) p:vec3f,@location(1) n:vec4f,@location(2) h:vec4f)->Rim{
  let P=frame.viewProj*vec4f(p,1.);let Q=frame.viewProj*vec4f(p+h.xyz*.02,1.);
  let s=(Q.xy*P.w-P.xy*Q.w)*frame.screen.xy;let d=distance(frame.eye.xyz,p);
  let j=n.w;
  let width=select(1.15,2.05,frame.edition.y>1.)*frame.screen.z*h.w*clamp(3.9/d,.34,1.35)*(.42+1.25*j);
- return Rim(P+vec4f(s/max(length(s),1e-5)*width*2./frame.screen.xy*P.w,.00025*P.w,0.),p,j);
+ let out=s/max(length(s),1e-5);var wide=width;var lit=0.;
+ if(inInk(p)){ // where the sun stands on the picture, or straight up when it is behind the lens or before it
+  let S=frame.viewProj*vec4f(p+frame.sun.xyz*.05,1.);var to=(S.xy*P.w-P.xy*S.w)*frame.screen.xy;to=to/max(length(to),1e-5)+vec2f(0.,.55);
+  lit=smoothstep(.05,.5,dot(out,normalize(to)));wide=mix(width,max(width*1.25,1.6*frame.screen.z),lit);
+ }
+ return Rim(P+vec4f(out*wide*2./frame.screen.xy*P.w,.00025*P.w,0.),p,j,lit);
 }
 @fragment fn contourInk(i:Rim)->@location(0) vec4f{
  if(frame.edition.y>1.&&i.j<.11){discard;}
- return vec4f(solidAir(inkBlack,i.w),1.);
+ return vec4f(solidAir(mix(inkBlack,vec3f(.97,.95,.90),smoothstep(.35,.6,i.lit)),i.w),1.);
 }
 struct Pen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) a:vec3f}
 fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u],p),dot(bones[b*3u+2u],p));}

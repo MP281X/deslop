@@ -1,4 +1,4 @@
-import {MutableRef, Number} from 'effect'
+import {Array, MutableRef, Number} from 'effect'
 
 export type Vec3 = readonly [number, number, number]
 
@@ -59,3 +59,7 @@ export function nextDice(dice: number) {
 export function atNum(values: ArrayLike<number>, index: number) {
 	return values[index] ?? 0
 }
+
+export const mostOf = Array.reduce(-Infinity, larger)
+
+export const leastOf = Array.reduce(Infinity, smaller)

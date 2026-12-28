@@ -6,9 +6,9 @@ import {
 	Clock,
 	Duration,
 	Effect,
+	Function,
 	Layer,
 	MutableRef,
-	Number,
 	Option,
 	Predicate,
 	Stream,
@@ -16,18 +16,20 @@ import {
 	pipe
 } from 'effect'
 
-import {PressError, openPress, paintLevels, putBytes} from './press.ts'
+import {MeetingGrounds} from './meet.ts'
+import {PressError, openPress} from './press.ts'
 import type {Press} from './press.ts'
 import {WorkerKind, encodeStretchForWorker} from './spec.ts'
 import type {StretchBuildResult, StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
 import {buildTestStretch} from './terrain.ts'
 
 import {Unpacker} from '#figure/unpack.ts'
-import {packMarks} from '#render/pack.ts'
+import {drawBlock} from '#render/pack.ts'
+import type {BlockLayer, BlockModel} from '#render/pack.ts'
 import {isBlockLayer} from '#render/streams.ts'
-import {forRange} from '#rules/math.ts'
+import type {TerrainLayer} from '#render/streams.ts'
 
-const NOTHING = {bad: undefined, figure: undefined, land: undefined, ms: 0, sheet: undefined} as const
+const NOTHING = {bad: undefined, figure: undefined, land: undefined, ms: 0} as const
 
 const nowMs = Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos)))
 
@@ -43,8 +45,21 @@ function collectBuffers(result: StretchBuildResult) {
 			Option.map(layer.poses, p => {
 				add(p.buffer)
 			})
-			Option.map(layer.marks, m => {
-				add(m.buffer)
+			Option.map(layer.drawing, drawing => {
+				for (const list of [
+					drawing.marks,
+					drawing.regions.less,
+					drawing.regions.meta,
+					drawing.regions.rays,
+					drawing.regions.strokes,
+					drawing.regions.tiny,
+					drawing.ink.lines.rows,
+					drawing.ink.stones.rows,
+					drawing.ink.tufts.rows,
+					drawing.ink.wash.rows
+				]) {
+					add(list.buffer)
+				}
 			})
 		} else {
 			add(layer.vertex instanceof ArrayBuffer ? layer.vertex : layer.vertex.buffer)
@@ -56,17 +71,37 @@ function collectBuffers(result: StretchBuildResult) {
 	return seen
 }
 
+function bytesOf(source: ArrayBuffer | ArrayBufferView) {
+	return source instanceof ArrayBuffer
+		? new Uint8Array(source)
+		: new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
+}
+
+// What a layer needs before it is sent to the device: how its blocks are drawn, or how its grounds meet.
+function readied(layer: BlockLayer | TerrainLayer, models: readonly BlockModel[]) {
+	if (isBlockLayer(layer)) return {...layer, drawing: Option.some(drawBlock(layer, models))}
+	if (layer.kind !== 'land') return layer
+	const vertex = bytesOf(layer.vertex)
+	const land = new MeetingGrounds(
+		vertex,
+		Option.match(layer.index, {
+			onNone: () => Uint32Array.from(Array.makeBy(vertex.byteLength / 32, Function.identity)),
+			onSome: index => new Uint32Array(Uint8Array.from(bytesOf(index)).buffer)
+		})
+	).meet()
+	return {...layer, index: Option.some(land.index), vertex: land.vertex}
+}
+
 const opened = MutableRef.make(Option.none<Press>())
 
 const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
 	const started = yield* nowMs
 	if (request.kind === WorkerKind.Land && Predicate.hasProperty(request, 'recipe')) {
-		const built = buildTestStretch(request.recipe)
-		for (const layer of built.body.layers) {
-			if (isBlockLayer(layer) && Option.isNone(layer.marks)) {
-				layer.marks = Option.some(packMarks(layer))
-			}
-		}
+		const raised = buildTestStretch(request.recipe)
+		const built = {
+			...raised,
+			body: {...raised.body, layers: Array.map(raised.body.layers, layer => readied(layer, raised.models))}
+		} satisfies StretchBuildResult
 		const elapsed = (yield* nowMs) - started
 		const transfer = collectBuffers(built)
 		const response: StretchWorkerResponseEncoded = {
@@ -89,52 +124,18 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 		Effect.fromOption,
 		Effect.mapError(() => new PressError({message: 'The press was not sent before its first job'}))
 	)
-	if (Predicate.hasProperty(request, 'pack')) {
-		const figure = new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack()
-		const done: StretchWorkerResponseEncoded = {
-			...NOTHING,
-			figure,
-			id: request.id,
-			kind: WorkerKind.Figure,
-			ms: (yield* nowMs) - started
-		}
-		postMessage(done, {
-			transfer: Array.map(
-				[figure.flat, figure.index, figure.strokes, figure.verts, ...figure.art],
-				Struct.get('buffer')
-			)
-		})
-		return
-	}
-	if (!Predicate.hasProperty(request, 'name')) return
-
-	const width = 2048
-	const height = 2048
-	const rgba = new Uint8Array(width * height * 4)
-	const seed = MutableRef.make(request.name.length * 7919 + 13)
-	forRange(0, width * height, idx => {
-		const next = (seed.current * 1_664_525 + 1_013_904_223) % 4_294_967_296
-		seed.current = next
-		const grain = Math.floor(next / 268_435_456) - 8
-		const base = idx * 4
-		rgba[base] = 178 + grain
-		rgba[Number.increment(base)] = 168 + grain
-		rgba[base + 2] = 152 + grain
-		rgba[base + 3] = 128
-	})
-
-	const top = press.mark()
-	const mips = paintLevels(press, {at: putBytes(press, rgba), h: height, levels: 9, w: width})
-	press.drop(top)
-	const elapsed = (yield* nowMs) - started
-	const response: StretchWorkerResponseEncoded = {
+	if (!Predicate.hasProperty(request, 'pack')) return
+	const figure = new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack()
+	const done: StretchWorkerResponseEncoded = {
 		...NOTHING,
+		figure,
 		id: request.id,
-		kind: WorkerKind.Sheet,
-		ms: elapsed,
-		sheet: {h: height, mips, w: width}
+		kind: WorkerKind.Figure,
+		ms: (yield* nowMs) - started
 	}
-	postMessage(response, {transfer: Array.map(mips, Struct.get('buffer'))})
+	postMessage(done, {
+		transfer: Array.map([figure.flat, figure.index, figure.strokes, figure.verts, ...figure.art], Struct.get('buffer'))
+	})
 })
 
 const runWorkerEvent = Effect.fnUntraced(function* (event: MessageEvent<StretchWorkerRequest>) {
