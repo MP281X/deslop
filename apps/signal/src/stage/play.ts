@@ -1,5 +1,5 @@
 // Piece 1 game loop: WebGPU renderer, stretch loader, local running rules and camera seam.
-// Friends transport, fight sound, minds and blows arrive in Piece 2 (lobby/friends.ts) after the first picture.
+// Friends transport, fight sound, minds and blows arrive in Piece 2 (stage/friends.ts) after the first picture.
 import {
 	Array,
 	Cause,
@@ -242,8 +242,19 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		markStartPhase('first')
 		const reveal = yield* Effect.forkScoped(options.opening.finish)
 
+		// Never join a running fight before we have the enemy and the crowd.
+		// Load them alongside the streets, after the first real picture.
 		const [motion, bytes, sight] = yield* Effect.all(
-			[Effect.promise(() => import('./running.ts')), loadParcel(cityUrl), loadParcel(sightUrl)],
+			[
+				Effect.promise(() => import('./running.ts')),
+				loadParcel(cityUrl),
+				loadParcel(sightUrl),
+				Effect.map(loadFigure(backend, FOE_LOOK), engine.cast.add),
+				Effect.flatMap(
+					Effect.promise(() => import('#figure/slim.ts')),
+					program => program.loadSlim(backend, engine.cast)
+				)
+			],
 			{concurrency: 'unbounded'}
 		)
 		const world = yield* motion.running({
@@ -302,7 +313,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					const until = Number.min(targetTick, world.localGame.m.tick + 12)
 					if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
 					while (world.localGame.m.tick < until) {
-						world.localGame.encounter()
+						// The lobby alone introduces attackers. No invisible local opponent while connecting.
 						world.localGame.step([readControlInput()])
 					}
 					const actor = world.localGame.v[0]
@@ -400,18 +411,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						}),
 						Effect.tapCause(cause => Deferred.succeed(lost, Cause.pretty(cause))),
 						Effect.ignore({log: 'Error', message: 'Fight could not be drawn'})
-					)
-				)
-				runStretch(
-					Effect.promise(() => import('#figure/slim.ts')).pipe(
-						Effect.flatMap(program => program.loadSlim(backend, engine.cast)),
-						Effect.ignore({log: 'Warn', message: 'Distant bodies could not be loaded'})
-					)
-				)
-				runStretch(
-					loadFigure(backend, FOE_LOOK).pipe(
-						Effect.map(engine.cast.add),
-						Effect.ignore({log: 'Warn', message: 'The enemy did not arrive'})
 					)
 				)
 				runStretch(

@@ -53,4 +53,4 @@ Bells, riding animals, pets, farming, building, levels, stamina, rooms, whole ci
 
 ## Today
 
-The new Signal foundation is in place: one-lobby Effect RPC server with four rotated binary WebSocket lanes, shared deterministic 120 Hz rules over the continuous land contract, the settled WebGPU renderer with fixed stretch slots and cast skinning pipelines, off-thread stretch building and ASTC-4x4 compression worker, and the frozen procedural fight sound engine. Waiting on frozen camera, body/many combat, effects and Lisbon-to-Sahara stretches to drop straight in.
+The first road runs from Lisbon to the ship. One Effect RPC lobby carries the same 120 Hz fight on the server and each phone over four rotated binary WebSocket lanes. The first enemy fights in the square, along the road and at the shore. One WebGPU renderer draws the moving land, fighters and ink at native resolution. Workers build the next stretch and compress textures as you walk. Fight sound is procedural.

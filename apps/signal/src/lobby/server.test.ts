@@ -11,16 +11,19 @@ import {Lobby} from './room.ts'
 import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
 
+import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
-import {ActorInput, BLOCK, HZ, LANES, Word} from '#rules/wire.ts'
+import {ActorInput, BLOCK, FRIENDS, HZ, LANES, Word} from '#rules/wire.ts'
 
 // The connection nothing gets through on.
 const STALLED = 2
+// 150 ms in each direction.
+const DELAY = 18
 
-// One phone a tenth of a second away, both ways, each packet on the next of four connections.
+// One phone 150 ms away, both ways, each packet on the next of four connections.
 class Friend {
 	bytes = 0
 	readonly slot: number
@@ -28,6 +31,7 @@ class Friend {
 	private playing = 0
 	private readonly input = new ActorInput()
 	private readonly lobby: Lobby
+	readonly blows = Array.empty<WireEvent>()
 	private phone: Option.Option<Phone> = Option.none()
 
 	constructor(lobby: Lobby, key: string) {
@@ -56,13 +60,19 @@ class Friend {
 	}
 
 	private later(run: () => void) {
-		this.away = Array.append(this.away, {at: this.lobby.clock + 12, run})
+		this.away = Array.append(this.away, {at: this.lobby.clock + DELAY, run})
 	}
 
 	private take(state: Float64Array) {
 		Option.match(this.phone, {
 			onNone: () => {
-				this.phone = Option.some(new Phone(() => new Game(createTestLand()), this.slot, state))
+				const phone = new Phone(() => new Game(createTestLand()), this.slot, state)
+				phone.show = Option.some(event => {
+					if (event.n === 'hit' || event.n === 'parry' || event.n === 'crit' || event.n === 'block') {
+						this.blows[this.blows.length] = event
+					}
+				})
+				this.phone = Option.some(phone)
 			},
 			onSome: phone => {
 				phone.realign(state)
@@ -70,8 +80,16 @@ class Friend {
 		})
 	}
 
-	// Walks in circles, and now and then parries, dodges and cuts.
+	// Run in together, cut, then circle while parrying and dodging.
 	private ask(tick: number) {
+		this.input.lock = FRIENDS
+		if (tick < 120) {
+			this.input.x = 0
+			this.input.z = tick < 76 ? 1 : 0
+			this.input.way = 0
+			this.input.word = tick === 65 ? Word.Cut : Word.None
+			return
+		}
 		this.input.x = Math.sin(tick * 0.04 + this.slot) * 0.7
 		this.input.z = Math.cos(tick * 0.04) * 0.7
 		this.input.way = 0.5
@@ -88,9 +106,9 @@ class Friend {
 		this.away = Array.drop(this.away, here.length)
 		for (const one of here) one.run()
 		if (Option.isNone(this.phone)) return
-		while (this.open.now < this.lobby.clock + 12) {
+		while (this.open.now < this.lobby.clock + DELAY) {
 			const tick = Number.increment(this.open.now)
-			this.open.follow(this.lobby.clock + 12, () => {
+			this.open.follow(this.lobby.clock + DELAY, () => {
 				this.playing = Number.increment(this.playing)
 				this.ask(this.playing)
 				return this.input
@@ -124,18 +142,22 @@ const soon = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) 
 const silent: Line = {seed: Function.constUndefined, send: Function.constUndefined}
 
 describe('one lobby', () => {
-	it('keeps two phones in the same fight, a tenth of a second away and with one connection stalled', () => {
+	it('keeps two phones in the same fight, 150 ms away and with one connection stalled', () => {
 		const lobby = newLobby(1)
-		const friends = [new Friend(lobby, 'friend-one'), new Friend(lobby, 'friend-two')]
+		const first = new Friend(lobby, 'friend-one')
+		const second = new Friend(lobby, 'friend-two')
+		const friends = [first, second]
 		const seconds = 8
 		forRange(0, seconds * HZ, () => {
 			lobby.pulse()
 			for (const friend of friends) friend.play()
 		})
+		assert.isTrue(Array.some(first.blows, event => event.n === 'hit'))
+		assert.deepEqual(first.blows, second.blows)
 		for (const friend of friends) {
 			assert.strictEqual(lobby.seats[friend.slot]?.commands.refused, 0)
 			assert.strictEqual(friend.open.faults, 0)
-			assert.isAbove(friend.open.closed.m.tick, seconds * HZ - 30)
+			assert.isAbove(friend.open.closed.m.tick, seconds * HZ - (2 * DELAY + 3 * BLOCK))
 			assert.isAtMost(friend.open.shown[friend.slot]?.peak ?? 1, 0.1)
 			assert.isBelow(friend.bytes / seconds, 20_000)
 		}
