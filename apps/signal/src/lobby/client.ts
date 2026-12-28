@@ -27,6 +27,7 @@ import {LobbyInput, LobbyJoin, LobbyRestore, LobbyRpcs, SeatKey} from './contrac
 import type {Feeling, LobbyEvent, StartRecord} from './contract.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
+import {currentRules} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {forRange} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
@@ -158,6 +159,9 @@ export class LobbyLink {
 							}
 						})
 						const seed = new Float64Array(raw)
+						if (!currentRules(seed)) {
+							return yield* DecompressError.make({cause: seed.length, message: 'Checkpoint from different rules'})
+						}
 						if (this.begun) {
 							Option.map(this.phone, phone => {
 								phone.realign(seed)

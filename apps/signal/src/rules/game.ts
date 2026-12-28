@@ -7,11 +7,15 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {Many, moveOf} from './many.ts'
-import {clamp, forRange, isFiniteNumber} from './math.ts'
+import {atNum, clamp, forRange, isFiniteNumber} from './math.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {ACTORS, ENEMIES, FRIENDS, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
+
+// The 105 rules changed a held gesture inside a fixed-size seat. Length alone
+// cannot distinguish old saves. Store both halves exactly, even in a Float64 tape.
+const RULES = [0x7e_23_fb_88, 0x5c_5e_8f_8f] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9
@@ -25,6 +29,10 @@ const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken
 // A friend this near for this many ticks lifts who lies there, with this much of his life; nothing touches him then for
 // a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
 export const AID = {fraction: 0.4, hold: 180, immune: 72, max: 25, min: 15, radius: 1.5, wait: 2400, wipe: 240} as const
+
+export function currentRules(page: Float64Array) {
+	return atNum(page, page.length - 2) === RULES[0] && page[Number.decrement(page.length)] === RULES[1]
+}
 
 type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
@@ -354,6 +362,7 @@ export class Game {
 		this.allDown = tape.num(this.allDown)
 		for (const friend of this.friends) friend.keep(tape)
 		for (const plan of this.plan) plan.keep(tape)
+		for (const half of RULES) tape.num(half)
 	}
 
 	save(page: Float64Array) {
@@ -364,7 +373,7 @@ export class Game {
 	}
 
 	load(page: Float64Array) {
-		if (page.length !== this.size) return false
+		if (page.length !== this.size || !currentRules(page)) return false
 		this.m.load(page)
 		const tape = new Tape(page, {loads: true})
 		tape.seek(this.m.size)

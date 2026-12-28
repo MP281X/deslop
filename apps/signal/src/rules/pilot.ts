@@ -272,9 +272,12 @@ export class Pilot {
 		return smaller(smaller(free, off < 0.8 ? 9 : back), most)
 	}
 
+	settle() {
+		if (this.me.dead) this.jumpHeld = false
+	}
+
 	step(now: number) {
 		if (this.me.dead) {
-			this.jumpHeld = false
 			this.me.want.put(0, 0, 0)
 			this.me.sees = false
 		} else {
@@ -292,8 +295,7 @@ export class Pilot {
 		this.take(now)
 		const pace = this.pace(long)
 		if (long > 0.05) this.me.want.put((this.input.x / long) * pace, 0, (this.input.z / long) * pace)
-		else this.jumpHeld = false
-		this.me.want.put(0, 0, 0)
+		else this.me.want.put(0, 0, 0)
 		this.carryOn(now, long)
 		if (!this.me.act.on) {
 			if (this.me.locked) this.me.faceTo(this.me.toward)

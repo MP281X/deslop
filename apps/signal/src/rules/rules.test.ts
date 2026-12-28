@@ -22,8 +22,10 @@ import {Journal} from './journal.ts'
 import {BODY_RADIUS, createTestLand} from './land.ts'
 import {forRange} from './math.ts'
 import {Phone} from './phone.ts'
+import {Pilot} from './pilot.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
+import {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {ActorInput, FRIENDS, Word, makeInputs} from './wire.ts'
 
@@ -71,6 +73,50 @@ describe('land contract', () => {
 			assert.closeTo(hit.x, 1, 1e-4)
 		})
 		assert.strictEqual(BODY_RADIUS, 0.34)
+	})
+})
+
+describe('a held stick and an upward flick', () => {
+	it('keeps walking while the stick is held and stops asking when it goes quiet', () => {
+		const game = twoFriends()
+		const asked = makeInputs()
+		const input = Option.getOrThrow(Array.head(asked))
+		input.z = 1
+		wait(game, 60, asked)
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		assert.isAbove(hero.place.z, 0.5)
+		input.z = 0
+		wait(game, 1, asked)
+		assert.strictEqual(hero.want.length(), 0)
+	})
+
+	it('remembers a jump even with a still stick, until release, dash or death', () => {
+		const hero = Option.getOrThrow(twoFriends().m.fighter(0))
+		const pilot = new Pilot(hero, () => [])
+		const seed = new Float64Array(64)
+		for (const word of [Word.Let, Word.Drop, Word.Dodge]) {
+			pilot.input.word = Word.Jump
+			pilot.listen(0)
+			pilot.step(0)
+			pilot.keep(new Tape(seed, {loads: false}))
+			const other = new Pilot(hero, () => [])
+			other.keep(new Tape(seed, {loads: true}))
+			assert.isTrue(other.jumpHeld)
+			other.input.word = word
+			other.listen(9)
+			assert.isFalse(other.jumpHeld)
+		}
+		hero.dead = true
+		pilot.settle()
+		assert.isFalse(pilot.jumpHeld)
+	})
+
+	it('rejects a checkpoint of the same size under different combat rules', () => {
+		const game = twoFriends()
+		const seed = new Float64Array(game.size)
+		game.save(seed)
+		seed[Number.decrement(seed.length)] = 0
+		assert.isFalse(game.load(seed))
 	})
 })
 

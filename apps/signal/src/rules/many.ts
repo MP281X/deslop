@@ -315,6 +315,9 @@ export class Many {
 		this.move()
 		for (const seat of this.present) {
 			seat.fighter.settle()
+			Option.map(seat.pilot, pilot => {
+				pilot.settle()
+			})
 			Option.map(seat.mind, mind => {
 				mind.settle()
 			})

@@ -37,6 +37,8 @@ export class Swing {
 	private bestAt = 0
 	private part = 0
 	private victim: Fighter
+	// During a dodge probe the blade sees just this one dash as vulnerable.
+	private probe = -1
 
 	private readonly a = new Vec()
 	private readonly b = new Vec()
@@ -66,6 +68,7 @@ export class Swing {
 		this.me.fast = cuts ? clamp((speed - FAST) / 8) : 0
 		this.along.set(this.way)
 		if (this.gone > 1e-6) this.along.unit()
+		if (this.me.fast > 0) this.dodges(act, others)
 		if (this.me.fast > 0 && was <= 0) {
 			this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power, share: 0})
 		}
@@ -95,8 +98,22 @@ export class Swing {
 		this.me.bearing.liftSpeed -= 0.5
 	}
 
+	// A dash makes a sound only if the real sweep would have landed on this
+	// person first, with the other bodies and walls still in the way.
+	private dodges(act: Act, others: readonly Fighter[]) {
+		for (const foe of others) {
+			if (foe.dashes && !this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) {
+				this.probe = foe.slot
+				this.through(act, others)
+				this.probe = -1
+			}
+		}
+	}
 	private through(act: Act, others: readonly Fighter[]) {
-		const foes = Array.filter(others, other => !act.hasMet(other.slot) && this.reaches(other))
+		const foes = Array.filter(
+			others,
+			other => (this.probe === other.slot || !other.away) && !act.hasMet(other.slot) && this.reaches(other)
+		)
 		for (const foe of foes) foe.rig.hurt()
 		const root = this.me.blade.root.distance(this.me.rootBefore)
 		const parts = clamp(Math.ceil(larger(this.gone, root) / 0.04), 1, 16)
@@ -106,12 +123,10 @@ export class Swing {
 	private reaches(other: Fighter) {
 		const x = this.me.place.x - other.place.x
 		const z = this.me.place.z - other.place.z
-		return !other.dead && other.firm && other.immune === 0 && exactHypot(x, z) < 4 && (other.dashes || !other.away)
+		return !other.dead && other.firm && other.immune === 0 && exactHypot(x, z) < 4
 	}
 
-	// One of up to sixteen parts of the step: whether the blow ends in it.
-	private cutAt(act: Act, foes: readonly Fighter[], nth: number, parts: number) {
-		const share = nth / parts
+	private trace(foes: readonly Fighter[], share: number) {
 		this.root.between(this.me.rootBefore, this.me.blade.root, share)
 		this.tip.between(this.me.tipBefore, this.me.blade.tip, share)
 		this.end = 2
@@ -119,6 +134,15 @@ export class Swing {
 		this.best = 0
 		for (const solid of this.me.contact.close) if (!solid.prop) this.touch(solid, share)
 		for (const foe of foes) this.meet(foe, share)
+	}
+	// One of up to sixteen parts of the step: whether the blow ends in it.
+	private cutAt(act: Act, foes: readonly Fighter[], nth: number, parts: number) {
+		const share = nth / parts
+		this.trace(foes, share)
+		if (this.probe >= 0) {
+			if (this.best < 0 && this.victim.slot === this.probe) this.me.missed(this.victim)
+			return this.best < 0 || String.isNonEmpty(this.wall)
+		}
 		if (this.best < 0) {
 			this.strike(share)
 			if (this.me.act !== act) return true
@@ -168,7 +192,7 @@ export class Swing {
 		) {
 			this.wall = solid.name
 			this.wallNormal.set(this.normal)
-		} else if (this.chronicle.clock - this.me.scraped > 40) {
+		} else if (this.probe < 0 && this.chronicle.clock - this.me.scraped > 40) {
 			this.me.scraped = this.chronicle.clock
 			this.a.between(this.root, this.tip, this.cut.from)
 			const event = this.chronicle.say('scrape', this.me, {along: this.normal, at: this.a, power: this.power, share})
@@ -192,9 +216,7 @@ export class Swing {
 		const thick = part.radius + (this.me.kind.foe ? EDGE : EDGE + 0.06)
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick
 		if (gap >= 0 || this.near.along >= this.end) return
-		if (foe.dashes) {
-			this.me.missed(foe)
-		} else if (gap < this.best) {
+		if (gap < this.best) {
 			this.best = gap
 			this.bestAt = this.near.along
 			this.part = index

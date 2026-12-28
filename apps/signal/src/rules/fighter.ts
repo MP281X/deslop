@@ -381,9 +381,13 @@ export class Fighter extends Body {
 		this.evaded.clear()
 	}
 
+	evadedBy(other: Fighter) {
+		return this.evaded.has(other.slot)
+	}
+
 	// Told once in a blow.
 	missed(other: Fighter) {
-		if (this.evaded.has(other.slot)) return
+		if (this.evadedBy(other)) return
 		this.evaded.add(other.slot)
 		const event = this.chronicle.say('dodge', this, {at: other.rig.chest.at})
 		event.target = other.slot
