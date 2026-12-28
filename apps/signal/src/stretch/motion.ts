@@ -127,11 +127,11 @@ class Link {
 	}
 }
 
-function drive(poses: Float32Array, actors: readonly MotionRow[], hero: Vec3) {
+function drive(poses: Float32Array, actors: readonly MotionRow[]) {
 	if (actors[0]?.street === true) {
-		const tick = street(poses, actors, hero)
-		return (t: number, _ink: number, eye: Vec3) => {
-			tick(t, eye)
+		const tick = street(poses, actors)
+		return (t: number, _ink: number, eye: Vec3, hero: Vec3) => {
+			tick(t, eye, hero)
 		}
 	}
 	const links = Array.map(actors, rod => new Link(poses, rod))
@@ -139,16 +139,16 @@ function drive(poses: Float32Array, actors: readonly MotionRow[], hero: Vec3) {
 		for (const link of links) link.step(t, ink)
 	}
 }
-const drivers = new WeakMap<BlockLayer, (t: number, ink: number, eye: Vec3) => void>()
-export function animate(body: BlockLayer, seconds: number, ink: number, eye: Vec3) {
+const drivers = new WeakMap<BlockLayer, (t: number, ink: number, eye: Vec3, hero: Vec3) => void>()
+export function animate(body: BlockLayer, seconds: number, ink: number, eye: Vec3, hero: Vec3) {
 	const tick = drivers.get(body)
 	if (Predicate.isNotUndefined(tick)) {
-		tick(seconds, ink, eye)
+		tick(seconds, ink, eye, hero)
 		return
 	}
 	Option.zipWith(body.poses, body.actors, (poses, actors) => {
-		const step = drive(poses, actors, eye)
+		const step = drive(poses, actors)
 		drivers.set(body, step)
-		step(seconds, ink, eye)
+		step(seconds, ink, eye, hero)
 	})
 }

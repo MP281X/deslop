@@ -5,6 +5,7 @@ import type {ActorPose} from './cast.ts'
 import type {Mask} from './mask.ts'
 
 import {cloak} from '#figure/dyes.ts'
+import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {ART} from '#figure/packs.ts'
 import type {Cut} from '#figure/sheet.ts'
@@ -308,8 +309,10 @@ export class FigureSlot {
 
 	fading = false
 	fade(amount: number) {
-		this.fading = true
-		this.words[TONES * 4 + 7] = amount
+		// An enemy can still strike across the lens. Thin only his fill;
+		// keep his contour, ribbons and the warning of his swing.
+		this.fading = this.model.look === HERO_LOOK
+		this.words[TONES * 4 + 7] = this.fading ? amount : Number.min(0.5, amount)
 		this.queue.writeBuffer(this.state, 0, this.words)
 	}
 

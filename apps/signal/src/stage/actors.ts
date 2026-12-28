@@ -45,6 +45,11 @@ export class Actors {
 		this.cast = cast
 	}
 
+	// Read after culling, in the same pass that draws the life strokes.
+	drawn(nth: number) {
+		return Option.exists(this.cast.read(nth), slot => slot.visible && slot.inView)
+	}
+
 	// Exact pose given to the renderer, including cloth and network offsets.
 	pose(nth: number) {
 		return pipe(

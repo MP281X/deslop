@@ -255,6 +255,7 @@ export class Hands {
 		const lens = new Lens({...this.edges, top: Number.max(this.menuBottom, this.edges.top)}, view)
 		const how = {at: scene.at, quiet: this.ears.quiet, still: this.motion.matches}
 		this.glass.set([lens.wide, lens.high, devicePixelRatio])
+		this.ropes(scene, lens)
 		Option.map(scene.player, player => {
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
@@ -263,17 +264,11 @@ export class Hands {
 				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
 				yaw: scene.eye.yaw
 			})
-			this.grab.write(player.me, lens, how, this.strokes.chalk)
+			this.grab.write(player.me, lens, how, this.strokes)
 		})
 		this.marks.write({...how, ...livesOf(scene.visible, scene.lock), lens})
 		company(this.strokes.marks, lens, scene.standing)
 		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
-		this.ropes(scene, lens)
-		Option.map(scene.player, player =>
-			Option.map(this.grab.destination(player.me), to => {
-				this.strokes.cords.ring(to, scene.at, how)
-			})
-		)
 		this.strokes.chalk.write(scene.at, {keys: this.device === 'keys', still: how.still})
 		brushes.stroke.draw(pass, this.strokes.marks, this.glass)
 		brushes.cord.draw(pass, this.strokes.cords, view)

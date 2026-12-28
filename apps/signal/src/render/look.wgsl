@@ -230,6 +230,16 @@ fn placed(j:u32)->Body{if(j>=2097152u){return original[order[j-2097152u]];}retur
 fn instance(j:u32)->Body{return shown(placed(j));}
 fn shown(body:Body)->Body{
  var h=body;
+ // The ship's pennants and funnel plume are moving sheets, not walls.
+ // Open the part crossing the line to the player, including the pen pass.
+ if(h.y.w>=10. && (h.x.w==44. || h.x.w==6.) && land.origin.x!=0.){
+  let to=frame.me.xyz+vec3f(0.,.95,0.)-frame.eye.xyz;
+  let p=animateBody(h,vec3f(0.))-frame.eye.xyz;
+  let t=clamp(dot(p,to)/max(.001,dot(to,to)),0.,1.);
+  let r=.5*length(abs(h.x.xyz)+abs(h.y.xyz)+abs(h.z.xyz));
+  let scale=max(.0001,smoothstep(.86,1.22,length(p-to*t)-r));
+  h.x=vec4f(h.x.xyz*scale,h.x.w);h.y=vec4f(h.y.xyz*scale,h.y.w);h.z=vec4f(h.z.xyz*scale,h.z.w);
+ }
  if(h.x.w==41.){let s=clearing(h.o.xyz+land.origin.xyz);h.x=vec4f(h.x.xyz*s,h.x.w);h.y=vec4f(h.y.xyz*s,h.y.w);h.z=vec4f(h.z.xyz*s,h.z.w);}
  if(frame.screen.w>0.){
   let k=gone(h.o.xyz+land.origin.xyz);

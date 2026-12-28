@@ -510,7 +510,12 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
-					if (arrival.marks) world.hands.draw(pass, world.brushes, view, scene)
+					if (arrival.marks) {
+						world.hands.draw(pass, world.brushes, view, {
+							...scene,
+							visible: Array.filter(scene.visible, one => one.nth === 0 || world.actors.drawn(one.nth))
+						})
+					}
 				},
 				...seaPlane(metres),
 				seconds: focus.seconds,

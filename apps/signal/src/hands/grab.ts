@@ -1,7 +1,8 @@
-import {Array, MutableRef, Number, Option, Predicate, pipe} from 'effect'
+import {MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Aim, Aimed} from './aim.ts'
 import type {Signs} from './chalk.ts'
+import type {CordStrokes} from './cord.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
 import type {Dot} from './strokes.ts'
@@ -16,13 +17,6 @@ import {Vec} from '#rules/vector.ts'
 
 const SLANT = -0.35
 const TOUCH = 64
-const RIM = [
-	[0.34, 0],
-	[-0.34, 0],
-	[0, 0.34],
-	[0, -0.34]
-] as const
-
 function low(height: number) {
 	return smaller(340, height * 0.46)
 }
@@ -136,48 +130,44 @@ export class Grab {
 			this.seenAt = performance.now()
 		}
 	}
-	destination(me: Fighter) {
-		return pipe(
-			this.aimed,
-			Option.map(mark => mark.hold.to),
-			Option.orElse(() => me.hook.landing)
-		)
-	}
-
 	write(
 		me: Fighter,
 		lens: Lens,
 		options: {readonly at: number; readonly quiet: boolean; readonly still: boolean},
-		signs: Signs
+		brush: {readonly chalk: Signs; readonly cords: CordStrokes}
 	) {
+		const rim = pipe(
+			this.aimed,
+			Option.map(mark => (mark.hold.who >= 0 ? mark.hold.to : mark.sign)),
+			Option.orElse(() => me.hook.landing),
+			Option.map(to => brush.cords.ring(to, options.at, options))
+		)
 		const mark = pipe(
 			this.aimed,
 			Option.filter(() => !me.act.hauls),
-			Option.map(aimed => this.grip(aimed, lens, options))
+			Option.map(aimed => this.grip(aimed, lens, options, rim))
 		)
 		if (Option.isNone(mark)) {
 			this.sign = Option.none()
 			if (!me.act.hauls) this.shared = false
 		}
 		if (Option.isSome(mark)) this.target = Option.map(mark, grip => grip.at)
-		signs.put(0, mark, options.at)
+		brush.chalk.put(0, mark, options.at)
 		const show = !options.quiet && !this.shared && (Option.isSome(mark) || me.act.hauls)
-		signs.put(
+		brush.chalk.put(
 			1,
 			show ? Option.some({angle: SLANT, at: this.place, held: this.held, key: 0}) : Option.none(),
 			options.at
 		)
 	}
 
-	private grip(aimed: Aimed, lens: Lens, options: {readonly quiet: boolean}) {
+	private grip(aimed: Aimed, lens: Lens, options: {readonly quiet: boolean}, rim: Option.Option<Vec>) {
 		const at = lens.project(aimed.sign, {absolute: true})
 		const foe = aimed.hold.who >= 0
 		if (!foe) {
-			const to: Vec = aimed.hold.to
-			at.y =
-				Array.reduce(RIM, at.y, (y, by) =>
-					smaller(y, lens.project(new Vec(to.x + by[0], to.y, to.z + by[1]), {absolute: true}).y)
-				) - 13
+			Option.map(rim, top => {
+				at.y = lens.project(top, {absolute: true}).y - 23
+			})
 		}
 		this.shared = !options.quiet && distance(at, this.place) < (this.shared ? 160 : 130)
 		return {

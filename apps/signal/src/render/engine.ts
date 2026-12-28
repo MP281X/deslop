@@ -126,7 +126,7 @@ export type DrawOptions = {
 }
 
 export type EngineOptions = {
-	readonly animate?: (body: BlockLayer, seconds: number, ink: number, eye: Vec3) => void
+	readonly animate?: (body: BlockLayer, seconds: number, ink: number, eye: Vec3, hero: Vec3) => void
 	readonly effects?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
 	readonly models?: readonly BlockModel[]
 	readonly onDeviceLost?: (reason: string) => void
@@ -982,7 +982,7 @@ function submitFramePasses(options: {
 }
 
 function prepareAreaBlocks(options: {
-	readonly animate?: ((body: BlockLayer, seconds: number, ink: number, eye: Vec3) => void) | undefined
+	readonly animate?: ((body: BlockLayer, seconds: number, ink: number, eye: Vec3, hero: Vec3) => void) | undefined
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	readonly eye: Vec3
 	readonly frame: Float32Array
@@ -1008,11 +1008,13 @@ function prepareAreaBlocks(options: {
 				Predicate.isNotUndefined(poseBuf) &&
 				Option.exists(areaBlock.body.actors, Array.isReadonlyArrayNonEmpty)
 			) {
-				options.animate(areaBlock.body, options.time, options.ink, [
-					options.eye[0] - area.origin[0],
-					options.eye[1] - area.origin[1],
-					options.eye[2] - area.origin[2]
-				])
+				options.animate(
+					areaBlock.body,
+					options.time,
+					options.ink,
+					[options.eye[0] - area.origin[0], options.eye[1] - area.origin[1], options.eye[2] - area.origin[2]],
+					[atNum(options.frame, 80), atNum(options.frame, 81), atNum(options.frame, 82)]
+				)
 				options.queue.writeBuffer(areaBlock.raw, poseSlice.offset, poseBuf)
 			}
 			if (options.fresh) {

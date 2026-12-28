@@ -64,6 +64,7 @@ class Resident {
 			readonly roll?: number
 			readonly scale?: number
 			readonly twist?: number
+			readonly yaw?: number
 		} = {}
 	) {
 		const pitch = turn.pitch ?? 0
@@ -75,19 +76,22 @@ class Resident {
 		const qx = u * this.size
 		const qy = v * this.size
 		const qz = w * this.size
-		const a = Math.cos(yaw)
-		const b = Math.sin(yaw)
+		const rootX = Math.cos(yaw)
+		const rootZ = Math.sin(yaw)
 		const tx =
 			x +
-			(a * Math.cos(roll) + b * Math.sin(pitch) * Math.sin(roll)) * qx +
-			(b * Math.sin(pitch) * Math.cos(roll) - a * Math.sin(roll)) * qy +
-			b * Math.cos(pitch) * qz
+			(rootX * Math.cos(roll) + rootZ * Math.sin(pitch) * Math.sin(roll)) * qx +
+			(rootZ * Math.sin(pitch) * Math.cos(roll) - rootX * Math.sin(roll)) * qy +
+			rootZ * Math.cos(pitch) * qz
 		const ty = y + Math.cos(pitch) * Math.sin(roll) * qx + Math.cos(pitch) * Math.cos(roll) * qy - Math.sin(pitch) * qz
 		const tz =
 			z +
-			(a * Math.sin(pitch) * Math.sin(roll) - b * Math.cos(roll)) * qx +
-			(b * Math.sin(roll) + a * Math.sin(pitch) * Math.cos(roll)) * qy +
-			a * Math.cos(pitch) * qz
+			(rootX * Math.sin(pitch) * Math.sin(roll) - rootZ * Math.cos(roll)) * qx +
+			(rootZ * Math.sin(roll) + rootX * Math.sin(pitch) * Math.cos(roll)) * qy +
+			rootX * Math.cos(pitch) * qz
+		// A turn of the head rotates the muzzle, not the socket in the neck.
+		const a = Math.cos(yaw + (turn.yaw ?? 0))
+		const b = Math.sin(yaw + (turn.yaw ?? 0))
 		const c = Math.cos(pitch + flap)
 		const d = Math.sin(pitch + flap)
 		const e = Math.cos(roll + twist)
@@ -160,8 +164,15 @@ class Resident {
 			Math.hypot(dx, dz) < 14 ? angle(Math.atan2(dx, dz) - this.r) : 0.7 * Math.sin(s * 0.43) + 0.3 * Math.sin(s * 1.1)
 		this.look = lerp(this.look, clamp(look, -1.35, 1.35), 0.08)
 		this.joint(0, this.x, this.y, this.z, this.r, {scale: 1 + 0.012 * Math.sin(s * 2.6)})
-		this.joint(1, this.x, this.y, this.z, this.r + this.look, {pitch: 0.05 * Math.sin(s * 0.7)})
-		this.joint(2, this.x, this.y, this.z, this.r + 0.16 * larger(0, Math.sin(s * 1.9)) ** 4 * Math.sin(s * 9))
+		this.joint(1, this.x, this.y, this.z, this.r, {
+			flap: 0.05 * Math.sin(s * 0.7),
+			pivot: [0, 0.37, 0.025],
+			yaw: this.look
+		})
+		this.joint(2, this.x, this.y, this.z, this.r, {
+			pivot: [0.02, 0.05, -0.19],
+			yaw: 0.16 * larger(0, Math.sin(s * 1.9)) ** 4 * Math.sin(s * 9)
+		})
 		for (const i of [3, 4, 5, 6]) this.parts.set(HIDDEN, i * 12)
 	}
 
@@ -170,9 +181,10 @@ class Resident {
 		const want = angle(Math.atan2(hero[0] - this.x, hero[2] - this.z) - this.r)
 		this.look = lerp(this.look, clamp(want, -1.1, 1.1), dt * 5)
 		this.joint(0, this.x, this.y, this.z, this.r)
-		this.joint(1, this.x, this.y, this.z, this.r + this.look * 0.8, {
-			pitch: 0.05 * Math.sin(t * 1.3 + this.k),
-			pivot: [0, 0.5, 0.26]
+		this.joint(1, this.x, this.y, this.z, this.r, {
+			flap: 0.05 * Math.sin(t * 1.3 + this.k),
+			pivot: [0, 0.6, 0.33],
+			yaw: this.look * 0.8
 		})
 		for (const i of [2, 3]) this.joint(i, this.x, this.y, this.z, this.r, {pivot: [0, 0.36, 0]})
 		this.joint(4, this.x, this.y, this.z, this.r, {
@@ -301,10 +313,10 @@ class Resident {
 	}
 }
 
-export function street(poses: Float32Array, actors: readonly MotionRow[], hero: Vec3) {
+export function street(poses: Float32Array, actors: readonly MotionRow[]) {
 	const residents = Array.map(actors, a => new Resident(poses, a))
 	const clock = {last: 0}
-	return (t: number, eye: Vec3) => {
+	return (t: number, eye: Vec3, hero: Vec3) => {
 		const dt = clamp(t - clock.last, 0, 0.1)
 		clock.last = t
 		for (const resident of residents) resident.step(t, dt, eye, hero)
