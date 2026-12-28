@@ -2,6 +2,7 @@ import {Effect} from 'effect'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
+import {Shader} from '#render/shader.ts'
 
 export const program = Effect.fn('Outdoors.program')(function* (
 	engine: Engine,
@@ -16,19 +17,18 @@ export const program = Effect.fn('Outdoors.program')(function* (
 	}
 ) {
 	const device: GPUDevice = engine.device
-	const module = device.createShaderModule({code: common + spec.code, label: spec.vertex})
+	const drawn = new Shader(device, spec.vertex, common + spec.code)
 	return yield* Effect.promise(() =>
 		device.createRenderPipelineAsync({
 			depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: true, format: engine.glass.depthFormat},
 			fragment: {
-				entryPoint: spec.fragment,
-				module,
+				...drawn.stage(spec.fragment),
 				targets: [{format: engine.glass.format, writeMask: spec.alpha === true ? 7 : 15}]
 			},
 			layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, ...spec.groups]}),
 			multisample: {alphaToCoverageEnabled: spec.alpha ?? false, count: engine.glass.samples},
 			primitive: {topology: spec.strip === true ? 'triangle-strip' : 'triangle-list'},
-			vertex: {buffers: [...spec.buffers], entryPoint: spec.vertex, module}
+			vertex: {...drawn.stage(spec.vertex), buffers: [...spec.buffers]}
 		})
 	)
 })

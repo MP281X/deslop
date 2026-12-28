@@ -1,5 +1,3 @@
-// Fixed slots for street marks. Only a change to the live set rebuilds
-// the index stream; the whole street takes one draw, even with 24 marks.
 import {Array, Effect, Number, Option, Predicate} from 'effect'
 
 import ground from './ground.wgsl?raw'
@@ -8,6 +6,9 @@ import {Surface} from './surface.ts'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
+// Fixed slots for street marks. Only a change to the live set rebuilds
+// the index stream; the whole street takes one draw, even with 24 marks.
+import {Shader} from '#render/shader.ts'
 import {forRange, smaller} from '#rules/math.ts'
 import type {Vec} from '#rules/vector.ts'
 
@@ -121,13 +122,12 @@ export const makeGround = Effect.fnUntraced(function* (engine: Engine, marks: Gr
 	const device: GPUDevice = engine.device
 	const group = device.createBindGroupLayout({entries: [{binding: 0, buffer: {}, visibility: GPUShaderStage.VERTEX}]})
 	const layout = device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, group]})
-	const module = device.createShaderModule({code: common + ground, label: 'Street marks'})
+	const drawn = new Shader(device, 'Street marks', common + ground)
 	const program = yield* Effect.promise(() =>
 		device.createRenderPipelineAsync({
 			depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: false, format: engine.glass.depthFormat},
 			fragment: {
-				entryPoint: 'pressed',
-				module,
+				...drawn.stage('pressed'),
 				targets: [
 					{
 						blend: {alpha: {dstFactor: 'one', srcFactor: 'zero'}, color: {dstFactor: 'src-alpha', srcFactor: 'one'}},
@@ -139,6 +139,7 @@ export const makeGround = Effect.fnUntraced(function* (engine: Engine, marks: Gr
 			layout,
 			multisample: {count: engine.glass.samples},
 			vertex: {
+				...drawn.stage('decal'),
 				buffers: [
 					{
 						arrayStride: 20,
@@ -147,9 +148,7 @@ export const makeGround = Effect.fnUntraced(function* (engine: Engine, marks: Gr
 							{format: 'float32x2', offset: 12, shaderLocation: 1}
 						]
 					}
-				],
-				entryPoint: 'decal',
-				module
+				]
 			}
 		})
 	)

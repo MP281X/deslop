@@ -8,13 +8,11 @@ import {StillHand} from './still-lines.ts'
 import type {StillInk} from './still-lines.ts'
 
 import {f32, forRange, larger, mostOf, u32} from '#rules/math.ts'
-import type {Vec3} from '#rules/math.ts'
 
 const WALL_KINDS: readonly number[] = [20, 21, 22, 25, 27, 32]
 // Paving that is painted without puddles on a dry day.
 const PAVING_KINDS: readonly number[] = [2, 29, 40]
 const TIMBER_KINDS: readonly number[] = [0, 3, 6, 14, 16, 26, 28, 46, 47, 48, 49, 50, 51, 52]
-const PLANK_KINDS: readonly number[] = [0, 3, 26, 51]
 const RIM_KINDS: readonly number[] = [24, 35, 36, 28]
 // Materials whose outline is never drawn round the whole piece.
 const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
@@ -22,7 +20,16 @@ const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
 export const FIRST_WORD = 2_097_152
 
 // Slots that are drawn by a program of their own, or not at all.
-export const SlotType = {DryFloor: 20, DryPaving: 16, Leaves: 4, Paving: 3, WetFloor: 21} as const
+export const SlotType = {
+	Cloth: 10,
+	DryFloor: 7,
+	DryPaving: 6,
+	Foliage: 9,
+	Leaves: 4,
+	Paving: 3,
+	WetFloor: 8,
+	Wood: 5
+} as const
 
 export type BlockModel = Form & {readonly levels: readonly (Form & {readonly px: number})[]}
 export type Form = {
@@ -40,16 +47,6 @@ export type BlockShapeInfo = {
 	readonly least: Option.Option<Variant>
 	readonly low: Option.Option<Variant>
 	readonly pad: number
-}
-
-export type BlockDrip = {
-	readonly at: Vec3
-	readonly h: number
-	readonly house: number
-	readonly kind: string
-	readonly n: readonly [number, number]
-	readonly u: number
-	readonly w: number
 }
 
 // How many of a slot's pieces are paint, lie across the rim of the ink that lies there, and are ink.
@@ -106,7 +103,6 @@ export type BlockRegions = {
 export type BlockDrawing = {
 	// Some of it is water.
 	readonly ink: StillInk
-	readonly marks: Float32Array<ArrayBuffer>
 	readonly regions: BlockRegions
 }
 
@@ -115,15 +111,12 @@ export type BlockLayer = {
 	readonly actors: Option.Option<readonly MotionRow[]>
 	readonly chunks: ArrayBuffer
 	readonly drawing: Option.Option<BlockDrawing>
-	readonly drips: Option.Option<readonly BlockDrip[]>
 	readonly inland: Uint8Array<ArrayBuffer>
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Option.Option<Float32Array<ArrayBuffer>>
 	readonly poses: Option.Option<Float32Array<ArrayBuffer>>
 }
-
-type WallGroup = {readonly leaks: readonly BlockDrip[]; readonly wall: BlockDrip}
 
 export function shapeInfoOf(models: readonly BlockModel[]): readonly BlockShapeInfo[] {
 	const lows = lowShapes(models)
@@ -154,87 +147,6 @@ export function shapeInfoOf(models: readonly BlockModel[]): readonly BlockShapeI
 	}))
 }
 
-function matchWallGroup(walls: readonly WallGroup[], x: number, z: number, u: number) {
-	const bestScore = MutableRef.make(0.24)
-	const matched = MutableRef.make(Option.none<WallGroup>())
-	for (const candidate of walls) {
-		if (Math.abs(candidate.wall.u - u) <= candidate.wall.w * 0.5 + 0.02) {
-			const dx = x - candidate.wall.at[0]
-			const dz = z - candidate.wall.at[2]
-			const du = u - candidate.wall.u - dx * candidate.wall.n[1] + dz * candidate.wall.n[0]
-			const off = dx * candidate.wall.n[0] + dz * candidate.wall.n[1]
-			if (Math.abs(du) <= 0.012 && off <= 0.025 && Math.abs(off) < bestScore.current) {
-				matched.current = Option.some(candidate)
-				bestScore.current = Math.abs(off)
-			}
-		}
-	}
-	return matched.current
-}
-
-// Prunes wall/sill/pipe drips to each wall piece and writes the pigment-run offset into instances[i + 19].
-function packMarks(layer: BlockLayer) {
-	const instances = layer.instances
-	const drips = Option.getOrElse(layer.drips, () => Array.empty<BlockDrip>())
-	if (Array.isReadonlyArrayEmpty(drips)) return new Float32Array(8)
-	const walls: readonly WallGroup[] = pipe(
-		drips,
-		Array.filter(drip => drip.kind === 'wall'),
-		Array.map(wall => ({
-			leaks: Array.filter(
-				drips,
-				drip =>
-					drip.kind !== 'wall' &&
-					wall.house === drip.house &&
-					Math.abs(drip.u - wall.u) < wall.w * 0.5 + 0.01 &&
-					wall.n[0] * drip.n[0] + wall.n[1] * drip.n[1] > 0.9999
-			),
-			wall
-		}))
-	)
-
-	const words = [0, 0, 0, 0, 0, 0, 0, 0]
-	const count = Math.floor(instances.length / 20)
-	forRange(0, count, index => {
-		const i = index * 20
-		const rule = f32(instances, i + 15)
-		const mat = f32(instances, i + 3)
-		if (rule !== 1 || !Array.contains(WALL_KINDS, mat)) return
-		const x = f32(instances, i + 12)
-		const y = f32(instances, i + 13)
-		const z = f32(instances, i + 14)
-		const u = f32(instances, i + 11)
-		Option.map(matchWallGroup(walls, x, z, u), found => {
-			const half = 0.5 * Math.hypot(f32(instances, i), f32(instances, i + 2))
-			const height = 0.5 * Math.abs(f32(instances, i + 5) === 0 ? f32(instances, i + 9) : f32(instances, i + 5))
-			instances.set([words.length / 4], i + 19)
-			const salt = ((Math.trunc(found.wall.house) * 0x04_59_ca_f5) % 4_294_967_296) / 4_294_967_296
-			const keptLeaks = Array.filter(
-				found.leaks,
-				drip =>
-					Math.abs(drip.u - u) <= half + drip.w * 0.5 + 0.61 &&
-					(drip.kind !== 'sill' || Number.between(drip.at[1], {maximum: y + height + 2.25, minimum: y - height - 0.04}))
-			)
-			const leakWords = Array.flatMap(keptLeaks, drip => [drip.u, drip.at[1], drip.w * 0.5, drip.h])
-			const nextWords = [
-				found.wall.u,
-				found.wall.at[1],
-				found.wall.w,
-				found.wall.h,
-				salt,
-				keptLeaks.length,
-				found.wall.n[0],
-				found.wall.n[1],
-				...leakWords
-			]
-			forRange(0, nextWords.length, offset => {
-				words[words.length] = nextWords[offset] ?? 0
-			})
-		})
-	})
-	return Float32Array.from(words)
-}
-
 function reflects(mesh: number, kind: number, type: number) {
 	return (
 		mesh !== 23 &&
@@ -246,22 +158,16 @@ function reflects(mesh: number, kind: number, type: number) {
 	)
 }
 
-function classifyWood(kind: number, mesh: number) {
-	if (kind === 52) return 18
-	if (kind === 6) return 19
-	return mesh === 0 && Array.contains(PLANK_KINDS, kind) ? 17 : 7
-}
-
-function classifyMaterial(kind: number, mesh: number, rule: number) {
+function classifyMaterial(kind: number, rule: number) {
 	if (Number.between(kind, {maximum: 59, minimum: 53})) return SlotType.DryFloor
 	if (kind === 41 || kind === 42) return 1
-	if (kind === 21) return 5
-	if (kind === 22) return 6
-	if (kind === 20 || kind === 27 || kind === 32 || kind === 25) return 2
+	if (Array.contains(WALL_KINDS, kind)) return 2
 	if (Array.contains(PAVING_KINDS, kind) || (kind === 23 && Math.abs(rule) !== 4)) return SlotType.DryPaving
 	if (kind === 38 || kind === 23 || kind === 7) return SlotType.Paving
 	if (kind === 45) return SlotType.Leaves
-	return Array.contains(TIMBER_KINDS, kind) ? classifyWood(kind, mesh) : 0
+	if (kind === 52) return SlotType.Foliage
+	if (kind === 6) return SlotType.Cloth
+	return Array.contains(TIMBER_KINDS, kind) ? SlotType.Wood : 0
 }
 
 type MutableCell = {
@@ -271,14 +177,6 @@ type MutableCell = {
 	readonly x: number
 	readonly y: number
 	readonly z: number
-}
-
-function resolveMaterialType(instances: Float32Array, i: number, mesh: number, signs: Float32Array) {
-	const baseType = classifyMaterial(Math.trunc(f32(instances, i + 3)), mesh, f32(instances, i + 15))
-	if (baseType !== 5 && baseType !== 6) return baseType
-	const markKey = f32(instances, i + 19)
-	const leaks = markKey < 2 ? -1 : signs[markKey * 4 + 5]
-	return Predicate.isNotUndefined(leaks) && leaks <= 2 ? 8 + Number.increment(leaks) * 2 + (baseType - 5) : baseType
 }
 
 function isTinyWallMeshEdge(options: {
@@ -492,7 +390,6 @@ export function prepareCells(
 	instances: Float32Array,
 	runs: Uint32Array,
 	shapes: readonly BlockShapeInfo[],
-	signs: Float32Array,
 	drawn: Uint8Array
 ): BlockRegions {
 	const count = Math.floor(instances.length / 20)
@@ -569,7 +466,7 @@ export function prepareCells(
 			const cell = getOrCreateCell(cells, x, y, z, bound.radius)
 			cell.ids[cell.ids.length] = j
 
-			const type = resolveMaterialType(instances, i, mesh, signs)
+			const type = classifyMaterial(k, f32(instances, i + 15))
 			const low = shape.low
 			const length2 = mostOf([square(instances, i), square(instances, i + 4), square(instances, i + 8)])
 			if (!bound.moving) big[j] = Math.sqrt(length2)
@@ -656,13 +553,8 @@ export function prepareCells(
 
 // Also lays the mosaics, which changes the pieces they are made from.
 export function drawBlock(layer: BlockLayer, models: readonly BlockModel[]) {
-	const marks = packMarks(layer)
 	const stones = new Mosaics(layer.instances, models).lay(layer.chunks)
 	const ink = new StillHand(layer.instances, layer.chunks, models).draw(stones)
 	const runs = new Uint32Array(layer.chunks)
-	return {
-		ink,
-		marks,
-		regions: prepareCells(layer.instances, runs, shapeInfoOf(models), marks, ink.drawn)
-	} satisfies BlockDrawing
+	return {ink, regions: prepareCells(layer.instances, runs, shapeInfoOf(models), ink.drawn)} satisfies BlockDrawing
 }

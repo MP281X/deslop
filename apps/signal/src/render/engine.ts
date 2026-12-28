@@ -1,4 +1,3 @@
-// One WebGPU renderer for terrain, blocks, cast figures, sky, reflections, ink tear and overlays (lab/style/walk/index.js).
 import {
 	Array,
 	Effect,
@@ -42,6 +41,8 @@ import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.t
 import {paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
 import {Ranges, chooseCountry, groundView} from './ranges.ts'
+// One WebGPU renderer for terrain, blocks, cast figures, sky, reflections, ink tear and overlays (lab/style/walk/index.js).
+import {Shader} from './shader.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 import {Sky} from './sky.ts'
 import {StillPainter} from './still-painter.ts'
@@ -71,23 +72,26 @@ const FLASH = [
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
-const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
-	Option.some('surface'),
-	Option.some('sprout'),
-	Option.some('lime'),
-	Option.some('slabPaint'),
+// What each kind of slot is painted with, by its number in SlotType.
+const COLOUR_PROGRAMS = [
+	Option.some({cull: false, family: 0, frag: 'surface'}),
+	Option.some({cull: false, family: 0, frag: 'sprout'}),
+	Option.some({cull: true, family: 0, frag: 'lime'}),
+	Option.some({cull: true, family: 0, frag: 'slabPaint'}),
 	Option.none(),
-	Option.some('lime'),
-	Option.some('lime'),
-	Option.some('timber'),
-	...Array.makeBy(8, () => Option.some('lime')),
-	Option.some('dryPaint'),
-	Option.some('timber'),
-	Option.some('timber'),
-	Option.some('timber'),
-	Option.some('floorDry'),
-	Option.some('floorWet')
+	Option.some({cull: false, family: 1, frag: 'timber'}),
+	Option.some({cull: true, family: 0, frag: 'dryPaint'}),
+	Option.some({cull: true, family: 0, frag: 'floorDry'}),
+	Option.some({cull: true, family: 0, frag: 'floorWet'}),
+	Option.some({cull: false, family: 2, frag: 'timber'}),
+	Option.some({cull: false, family: 3, frag: 'timber'})
 ]
+// Where ink lies, one program paints wood, leaves and cloth: seldom on the glass, and each takes a phone a quarter of a second to build.
+const INK_PROGRAMS = pipe(
+	COLOUR_PROGRAMS,
+	Array.take(SlotType.Foliage),
+	Array.map(Option.map(one => ({...one, family: 0})))
+)
 
 export class RenderError {
 	readonly _tag = 'RenderError'
@@ -1218,12 +1222,13 @@ function runsOf(
 ) {
 	const floor = q.type === SlotType.DryFloor && style.isWet ? SlotType.WetFloor : q.type
 	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : floor
-	if (style.ink >= 1) return [{count: q.count, pipe: style.sets.inked[type] ?? Option.none()}]
+	const inky = type === SlotType.Foliage || type === SlotType.Cloth ? SlotType.Wood : type
+	if (style.ink >= 1) return [{count: q.count, pipe: style.sets.inked[inky] ?? Option.none()}]
 	if (!style.lies) return [{count: q.count, pipe: style.closed[type] ?? Option.none()}]
 	return [
 		{count: q.sides.paint, pipe: style.closed[type] ?? Option.none()},
-		{count: q.sides.across, pipe: style.sets.torn[type] ?? Option.none()},
-		{count: q.sides.ink, pipe: style.sets.inked[type] ?? Option.none()}
+		{count: q.sides.across, pipe: style.sets.torn[inky] ?? Option.none()},
+		{count: q.sides.ink, pipe: style.sets.inked[inky] ?? Option.none()}
 	]
 }
 
@@ -1290,7 +1295,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const depthFormat: GPUTextureFormat = 'depth24plus'
 	context.configure({alphaMode: 'opaque', device, format})
 
-	const module = device.createShaderModule({code: `${lookWgsl}\n${countryWgsl}\n${treeWgsl}`, label: 'Settled city'})
+	const city = new Shader(device, 'Settled city', `${lookWgsl}\n${countryWgsl}\n${treeWgsl}`)
 
 	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
 
@@ -1321,7 +1326,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		entries: [
 			{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
 			{binding: 1, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
-			{binding: 2, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 3, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
 			{binding: 5, buffer: {type: 'uniform'}, visibility: VF},
 			{binding: 6, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX}
@@ -1443,7 +1447,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		color: {dstFactor: 'one', srcFactor: 'src-alpha'}
 	}
 
-	const work = {ready: 0, total: 3 * Array.getSomes(COLOUR_PROGRAMS).length}
+	const work = {ready: 0, total: Array.getSomes([...COLOUR_PROGRAMS, ...INK_PROGRAMS, ...INK_PROGRAMS]).length}
 	function done() {
 		work.ready += 1
 		options.onProgram?.(work.ready / work.total)
@@ -1478,7 +1482,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		const surface: GPUColorTargetState = {format: spec.target ?? format}
 		const target = Predicate.isNotUndefined(spec.blend) ? {...surface, blend: spec.blend} : surface
 		const fragmentPart = Predicate.isNotUndefined(spec.frag)
-			? {fragment: {constants: {...spec.constants}, entryPoint: spec.frag, module, targets: [target]}}
+			? {fragment: {...city.stage(spec.frag), constants: {...spec.constants}, targets: [target]}}
 			: {}
 		const built = yield* Effect.tryPromise({
 			catch: cause => new RenderError({cause, message: `Shader pipeline failed: ${spec.vert}`}),
@@ -1494,7 +1498,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						frontFace: 'ccw',
 						topology: isStrip ? 'triangle-strip' : 'triangle-list'
 					},
-					vertex: {buffers: spec.buffers ?? [], entryPoint: spec.vert, module}
+					vertex: {...city.stage(spec.vert), buffers: spec.buffers ?? []}
 				})
 		})
 		done()
@@ -1504,29 +1508,25 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	// For the pictures of the painted distance.
 	const far = {constants: {paintOnly: 1}, depth: Option.some(depthFormat), samples: 1, target: 'rgba8unorm'} as const
 
-	const programsFor = Effect.fnUntraced(function* (only: Readonly<Record<string, number>>) {
+	const programsFor = Effect.fnUntraced(function* (
+		only: Readonly<Record<string, number>>,
+		slots: typeof COLOUR_PROGRAMS
+	) {
 		return yield* Effect.all(
-			Array.map(COLOUR_PROGRAMS, (entry, index) =>
-				Option.match(entry, {
-					onNone: () => Effect.succeed(Option.none<GPURenderPipeline>()),
-					onSome: frag => {
-						const wood = index > 16 ? index - 16 : 0
-						const fallbackWall = index === 5 || index === 6 ? index + 16 : wood
-						const runs = Math.floor(index / 2) - 5
-						return Effect.asSome(
+			Array.map(
+				slots,
+				Option.match({
+					onNone: () => Effect.succeedNone,
+					onSome: one =>
+						Effect.asSome(
 							compile({
-								constants: {
-									...only,
-									runs: index >= 8 && index < 16 ? runs : 99,
-									washCode: index >= 8 && index < 16 ? 21 + (index % 2) : fallbackWall
-								},
-								cull: index > 1 && index !== 7 && !Number.between(index, {maximum: 19, minimum: 17}),
-								frag,
+								constants: {...only, family: one.family},
+								cull: one.cull,
+								frag: one.frag,
 								layout: shadeLayout,
 								vert: 'world'
 							})
 						)
-					}
 				})
 			),
 			{concurrency: 'unbounded'}
@@ -1592,11 +1592,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			Effect.tryPromise({
 				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: lightRoom'}),
 				try: () =>
-					device.createComputePipelineAsync({
-						compute: {entryPoint: 'lightRoom', module},
-						label: 'Incident light',
-						layout: 'auto'
-					})
+					device.createComputePipelineAsync({compute: city.stage('lightRoom'), label: 'Incident light', layout: 'auto'})
 			}),
 			Effect.sync(done)
 		),
@@ -1634,7 +1630,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	// Issue all three finishes together. A first blow can tear the painted street immediately.
 	const finishes = yield* Effect.forkChild(
 		Effect.all(
-			{closed: programsFor({paintOnly: 1}), inked: programsFor({inkOnly: 1}), torn: programsFor({})},
+			{
+				closed: programsFor({paintOnly: 1}, COLOUR_PROGRAMS),
+				inked: programsFor({inkOnly: 1}, INK_PROGRAMS),
+				torn: programsFor({}, INK_PROGRAMS)
+			},
 			{concurrency: 'unbounded'}
 		)
 	)

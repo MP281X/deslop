@@ -14,10 +14,14 @@ export type Standing = {
 	readonly body: Fighter
 	// His cloak, -1 for an enemy.
 	readonly colour: number
+	// Whether a friend is down and needs help.
+	readonly down: boolean
 	// Only the confirmed body can sink into the street.
 	readonly ink: number
 	// What is left of his life, 0 to 1.
 	readonly left: number
+	// Friend's name (empty for self and enemies).
+	readonly name: string
 	// 0 is who plays here, else one more than his slot.
 	readonly nth: number
 }

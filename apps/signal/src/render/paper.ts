@@ -1,11 +1,12 @@
-// The painter's one sheet, painted on the device when the page opens: every stroke, brick and pen line, nothing is sent.
-// Two numbers a point: tone (0 ink, .2 to .8 paint, 1 scraped back to light), and which neighbouring colour it was mixed
-// with (0 cool, 1 warm).
 import {Array, Number} from 'effect'
 
 import paperHalfWgsl from './paper-half.wgsl?raw'
 import {PAPER_SEEDS, drawPage} from './paper-pages.ts'
 import paperWgsl from './paper.wgsl?raw'
+// The painter's one sheet, painted on the device when the page opens: every stroke, brick and pen line, nothing is sent.
+// Two numbers a point: tone (0 ink, .2 to .8 paint, 1 scraped back to light), and which neighbouring colour it was mixed
+// with (0 cool, 1 warm).
+import {Shader} from './shader.ts'
 
 import {forRange} from '#rules/math.ts'
 
@@ -69,25 +70,25 @@ class Press {
 			size: [SIDE, SIDE, PAPER_SEEDS.length],
 			usage: GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 		})
-		const module = device.createShaderModule({code: paperWgsl, label: 'Painted sheet'})
+		const drawn = new Shader(device, 'Painted sheet', paperWgsl)
 		const grain = grainOf(device, random, wrap)
 		this.bind = grain.group
 		function make(entryPoint: string, color: GPUBlendComponent) {
 			return device.createRenderPipeline({
-				fragment: {entryPoint, module, targets: [{blend: {alpha: OVER, color}, format: FORMAT}]},
+				fragment: {...drawn.stage(entryPoint), targets: [{blend: {alpha: OVER, color}, format: FORMAT}]},
 				layout: grain.layout,
 				primitive: {topology: 'triangle-strip'},
-				vertex: {buffers: STROKE_BUFFERS, entryPoint: 'lay', module}
+				vertex: {...drawn.stage('lay'), buffers: STROKE_BUFFERS}
 			})
 		}
 		this.load = make('load', OVER)
 		this.pen = make('ink', OVER)
 		this.line = make('ink', {dstFactor: 'one', srcFactor: 'src-alpha'})
-		const half = device.createShaderModule({code: paperHalfWgsl, label: 'Painted sheet, smaller'})
+		const half = new Shader(device, 'Painted sheet, smaller', paperHalfWgsl)
 		this.small = device.createRenderPipeline({
-			fragment: {entryPoint: 'f', module: half, targets: [{format: FORMAT}]},
+			fragment: {...half.stage('f'), targets: [{format: FORMAT}]},
 			layout: 'auto',
-			vertex: {entryPoint: 'v', module: half}
+			vertex: half.stage('v')
 		})
 		this.encoder = device.createCommandEncoder()
 		forRange(0, PAPER_SEEDS.length, page => {

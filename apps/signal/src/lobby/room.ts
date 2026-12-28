@@ -8,6 +8,7 @@ import {isTold, writeFrame} from '#rules/frame.ts'
 import type {Game} from '#rules/game.ts'
 import {Journal} from '#rules/journal.ts'
 import {forRange} from '#rules/math.ts'
+import {cleanName, pickName} from '#rules/names.ts'
 import {Sight} from '#rules/sight.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from '#rules/wire.ts'
 
@@ -26,6 +27,7 @@ const ABSENT = 3 * HZ
 export type Line = {
 	readonly departed: (slot: number, how: {readonly lost: boolean}) => void
 	readonly end: () => void
+	readonly names: (entries: readonly {readonly name: string; readonly slot: number}[]) => void
 	readonly seed: (state: Float64Array) => void
 	readonly send: (bytes: Uint8Array<ArrayBuffer>) => void
 }
@@ -33,6 +35,8 @@ export type Line = {
 export class Seat {
 	commands = new Commands()
 	key = ''
+	name = ''
+	namesDirty = false
 	played = false
 	line: Option.Option<Line> = Option.none()
 	readonly sight = new Sight()
@@ -55,6 +59,7 @@ export class Seat {
 	take(key: string, clock: number) {
 		this.active = clock
 		this.key = key
+		this.name = ''
 		this.played = false
 		this.commands = new Commands()
 	}
@@ -69,6 +74,7 @@ export class Seat {
 		this.from = tick
 		this.notBefore = 0
 		this.again = true
+		this.namesDirty = true
 	}
 
 	// Ending the stream can synchronously call disconnect with this same line.
@@ -81,7 +87,10 @@ export class Seat {
 	close(clock: number) {
 		this.detach()
 		this.commands = new Commands()
-		if (!this.played) this.key = ''
+		if (!this.played) {
+			this.key = ''
+			this.name = ''
+		}
 		this.since = clock
 	}
 
@@ -99,6 +108,12 @@ export class Seat {
 
 	renew() {
 		this.again = true
+	}
+
+	takeNamesDirty() {
+		if (!this.namesDirty) return false
+		this.namesDirty = false
+		return true
 	}
 
 	// Whether it wants the state, and may have it.
@@ -129,6 +144,7 @@ export class Seat {
 		this.active -= elapsed
 		if (String.isEmpty(this.key) || Option.isSome(this.line) || clock - this.since <= LEASE) return false
 		this.key = ''
+		this.name = ''
 		return true
 	}
 
@@ -170,6 +186,7 @@ export class Lobby {
 	private events: readonly SimEvent[] = []
 	private readonly few: Float64Array
 	private readonly history = new Journal()
+	private nameNonce = 0
 	// What only one phone is told is cut out of this copy.
 	private readonly part: Game
 	private readonly state: Float64Array
@@ -186,17 +203,63 @@ export class Lobby {
 	// With nobody connected the fight sleeps, but absent friends' leases still run.
 	wake(elapsed: number) {
 		Array.forEach(this.seats, (seat, slot) => {
-			if (seat.expires(this.clock, elapsed)) this.game.free(slot)
+			if (seat.expires(this.clock, elapsed)) {
+				this.game.free(slot)
+				this.dirtyNames()
+			}
 		})
 	}
 
-	connect(key: string, line: Line) {
-		return pipe(
+	connect(key: string, line: Line, requestedName = '') {
+		const assigned = pipe(
 			Array.findFirstIndex(this.seats, seat => seat.key === key),
 			Option.orElse(() => Array.findFirstIndex(this.seats, seat => seat.isFree)),
 			Option.orElse(() => Array.findFirstIndex(this.seats, seat => seat.idle(this.clock))),
 			Option.filter(slot => this.sit(slot, key, line))
 		)
+		Option.map(assigned, slot => {
+			const seat = this.seats[slot]
+			if (Predicate.isUndefined(seat)) return
+			const wanted = String.isNonEmpty(requestedName) ? requestedName : seat.name
+			seat.name = pickName(wanted, this.takenNames(slot), this.nextSeed(slot))
+			this.dirtyNames()
+		})
+		return assigned
+	}
+
+	rename(slot: number, requested: string) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat) || seat.isFree) return ''
+		if (Option.isNone(cleanName(requested))) {
+			if (Option.isSome(seat.line)) seat.namesDirty = true
+			return seat.name
+		}
+		seat.name = pickName(requested, this.takenNames(slot), this.nextSeed(slot))
+		this.dirtyNames()
+		return seat.name
+	}
+
+	private nextSeed(slot: number) {
+		this.nameNonce = Number.increment(this.nameNonce)
+		return this.clock + slot * 31 + this.nameNonce * 17
+	}
+
+	private takenNames(except: number) {
+		return Array.filterMap(this.seats, (seat, slot) =>
+			slot !== except && !seat.isFree && String.isNonEmpty(seat.name) ? Result.succeed(seat.name) : Result.failVoid
+		)
+	}
+
+	private named() {
+		return Array.filterMap(this.seats, (seat, slot) =>
+			!seat.isFree && String.isNonEmpty(seat.name) ? Result.succeed({name: seat.name, slot}) : Result.failVoid
+		)
+	}
+
+	private dirtyNames() {
+		for (const seat of this.seats) {
+			if (Option.isSome(seat.line)) seat.namesDirty = true
+		}
 	}
 
 	// Whether a place is held, by a line or for somebody who may come back.
@@ -209,7 +272,9 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || Option.isSome(seat.line)) return
 		seat.key = ''
+		seat.name = ''
 		if (this.game.m.on[slot] === 1) this.game.leave(slot)
+		this.dirtyNames()
 	}
 
 	private sit(slot: number, key: string, line: Line) {
@@ -233,8 +298,12 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
 		seat.close(this.clock)
-		if (seat.isFree) this.game.free(slot)
-		else this.game.leave(slot)
+		if (seat.isFree) {
+			this.game.free(slot)
+			this.dirtyNames()
+		} else {
+			this.game.leave(slot)
+		}
 		for (const other of this.seats) {
 			if (other.sight.sees(slot)) Option.map(other.line, watcher => watcher.departed(slot, how))
 		}
@@ -282,6 +351,7 @@ export class Lobby {
 			seat.begins(this.clock, this.game.m.tick)
 			line.seed(this.cut(seat.sight))
 		}
+		if (seat.takeNamesDirty()) line.names(this.named())
 		const marks = news || this.clock % FRAMES === 0
 		if (marks || Array.isArrayNonEmpty(events)) {
 			line.send(writeFrame(this.game, events, marks ? Option.some(seat.sight) : Option.none()))
@@ -307,7 +377,10 @@ export class Lobby {
 		this.clock = Number.increment(this.clock)
 		Array.forEach(this.seats, (seat, slot) => {
 			if (seat.silent(this.clock)) Option.map(seat.line, line => this.disconnect(slot, line, {lost: true}))
-			if (seat.expires(this.clock)) this.game.free(slot)
+			if (seat.expires(this.clock)) {
+				this.game.free(slot)
+				this.dirtyNames()
+			}
 		})
 		forRange(0, CATCH_UP, () => {
 			const step = Number.increment(this.game.m.tick)

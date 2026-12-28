@@ -388,6 +388,22 @@ body {
 	touch-action: none;
 	cursor: pointer;
 }
+#sheet input[type='text'] {
+	background: transparent;
+	border: 0;
+	caret-color: transparent;
+	color: transparent;
+	cursor: text;
+	font-size: 16px;
+	outline: none;
+	touch-action: manipulation;
+	user-select: text;
+	-webkit-user-select: text;
+}
+#sheet input[type='text']:focus-visible {
+	opacity: 0;
+	outline: none;
+}
 #sheet :is(button, input, a):focus-visible {
 	appearance: none;
 	opacity: 1;

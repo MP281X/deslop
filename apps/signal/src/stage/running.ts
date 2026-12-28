@@ -21,6 +21,7 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	readonly city: City
 	readonly develop: () => void
 	readonly engine: Engine
+	readonly rename: (name: string) => void
 	readonly run: (effect: Effect.Effect<void>) => void
 	readonly screen: HTMLElement
 	readonly sight: ArrayBuffer
@@ -48,7 +49,8 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 			develop: options.develop,
 			release: () => {
 				hands.release()
-			}
+			},
+			rename: options.rename
 		}),
 		streets
 	}
