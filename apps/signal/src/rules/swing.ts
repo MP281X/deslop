@@ -136,9 +136,10 @@ export class Swing {
 		for (const foe of others) {
 			this.b.put(foe.place.x, foe.place.y + foe.alt, foe.place.z)
 			if (this.isUnder(foe, this.b, {c, s})) {
-				if (foe.awayFrom(act.def) || !this.isInTheOpen(foe.place)) continue
-				const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
-				this.blow.land(this.me, foe, {edge: new Vec(s * 0.3, -0.95, c * 0.3), part: 2, share: 1, where})
+				if (!foe.awayFrom(act.def) && this.isInTheOpen(foe.place)) {
+					const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
+					this.blow.land(this.me, foe, {edge: new Vec(s * 0.3, -0.95, c * 0.3), part: 2, share: 1, where})
+				}
 			} else if (foe.slipped && this.isUnder(foe, foe.stood, {c, s}) && this.isInTheOpen(foe.stood)) {
 				this.me.missed(foe)
 			}

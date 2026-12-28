@@ -97,9 +97,16 @@ class Dasher {
 	}
 
 	// An enemy strikes, and he dashes back or into it so many seconds before the edge comes.
-	meets(options: {readonly again?: boolean; readonly before: number; readonly into: boolean; readonly move?: string}) {
-		this.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 2.2}))
+	meets(options: {
+		readonly again?: boolean
+		readonly before: number
+		readonly into: boolean
+		readonly kind?: number
+		readonly move?: string
+	}) {
+		this.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 2.2}), {ground: 0, kind: options.kind ?? 0})
 		const foe = Option.getOrThrow(this.game.m.fighter(FRIENDS))
+		foe.tear.lies = Math.PI
 		foe.strike(options.move ?? 'sweep')
 		while (foe.act.t < foe.act.def.touch - options.before) this.ask(Word.None)
 		this.input.way = options.into ? 0 : Math.PI
@@ -426,6 +433,16 @@ describe('a dash', () => {
 		hero.meets({again: true, before: 0.1, into: false, move: 'slam'})
 		assert.strictEqual(hero.begun.length, 2)
 		assert.isAbove(hero.me.pause, 0)
+	})
+
+	it.each([
+		{back: false, before: 0.5, hit: true},
+		{back: true, before: 0.25, hit: false},
+		{back: false, before: 0.1, hit: true}
+	])('$before s before a sheet drops on him, away from under it, gives the next one back: $back', row => {
+		const hero = new Dasher()
+		hero.meets({before: row.before, into: false, kind: 3, move: 'sheet'})
+		assert.deepStrictEqual({back: hero.me.pause === 0, hit: hero.me.hp < hero.me.full}, {back: row.back, hit: row.hit})
 	})
 
 	it.each([
