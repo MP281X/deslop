@@ -36,11 +36,14 @@ export type Land = {
 	readonly floor: (x: number, z: number, y: number) => number
 	// The bare ground, with nothing built on it.
 	readonly ground: (x: number, z: number) => number
+	// Only the rope sees the lips of roofs, never collision or the camera.
+	readonly holds: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	// Too smooth to stand on where it is steep.
 	readonly slick: (x: number, z: number, y: number) => boolean
 	readonly start: LandStart
+	readonly street: (x: number, z: number, y: number) => boolean
 	readonly sweep: (at: Vec, alt: number) => void
 	readonly tick: (tick: number) => void
 	// The height of the water there, minus infinity where there is none.
@@ -102,6 +105,9 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	)
 	const boxes = [...ledges, ...sideWalls, ...endWalls]
 	const solids = [...boxes, ...posts]
+	function near(x: number, z: number, radius: number) {
+		return Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius)
+	}
 	return {
 		back: Function.constFalse,
 		encounters: [],
@@ -116,13 +122,13 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			return best.current === -Infinity && inside ? Infinity : best.current
 		},
 		ground: testGroundHeight,
-		near(x, z, radius) {
-			return Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius)
-		},
+		holds: near,
+		near,
 		ride: Function.constFalse,
 		slick: Function.constFalse,
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
+		street: (x, z, y) => y <= testGroundHeight(x, z) + 2,
 		sweep: Function.constVoid,
 		tick: Function.constVoid,
 		water: () => -Infinity

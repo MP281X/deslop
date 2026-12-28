@@ -115,7 +115,7 @@ export class Aim {
 		return this.me.act.name === 'fling' && hold.at.distance(this.here) < 5
 			? Option.none<Aimed>()
 			: Option.some<Aimed>({
-					below: chosen.at.y < chosen.edge.at.y,
+					below: chosen.at.y < chosen.edge.height,
 					hold,
 					sign: chosen.at,
 					solid: Option.some(chosen.edge.solid)
@@ -220,6 +220,7 @@ export class Aim {
 			roofs.work -= 1.5
 			pick.place.measure(this.land, pick.edge)
 		}
+		pick.at.put(pick.at.x, pick.edge.height, pick.at.z)
 		if (pick.place.bad || (!from.shows(pick.at) && !this.under(pick, from))) return false
 		roofs.work -= 3
 		const tip = new Vec().sum(pick.place.at, pick.edge.out, 0.08)
@@ -287,7 +288,7 @@ export class Aim {
 		const spot = new Vec().sum(pick.at, pick.edge.out, 0.05)
 		const distance = Math.hypot(spot.x - from.eye.x, spot.z - from.eye.z)
 		const foot = larger(pick.place.foot + 1.2, from.eye.y - 9)
-		const high = MutableRef.make(spot.y)
+		const high = MutableRef.make(pick.edge.at.y)
 		spot.y = larger(foot, from.eye.y + distance * Math.tan(from.pitch))
 		if (spot.y >= high.current) return false
 		const tries = MutableRef.make(0)

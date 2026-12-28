@@ -16,6 +16,7 @@ const EMPTY = -1e6
 const SIDE = 6
 const WALL = 12
 const FACE = 14
+const EAVE = 8
 
 function key(i: number, j: number) {
 	return (i + 4096) * 8192 + j + 4096
@@ -28,6 +29,7 @@ class Facet {
 	readonly z1: number
 	readonly deep: number
 	readonly opens: boolean
+	readonly tile: boolean
 	readonly slick: boolean
 	private readonly ax: number
 	private readonly az: number
@@ -44,6 +46,7 @@ class Facet {
 		this.base = atNum(rows, at + 5)
 		this.deep = atNum(rows, at + 4)
 		this.opens = atNum(rows, at + 2) > 0
+		this.tile = atNum(rows, Number.increment(at)) === 2
 		this.slick = atNum(rows, Number.increment(at)) > 0 && exactHypot(this.ax, this.az) > 0.67
 		this.a = atNum(rows, at + 8)
 		this.b = atNum(rows, at + 9)
@@ -153,7 +156,12 @@ class Cell {
 				best.slick = face.slick
 			}
 		}
-		if (!best.slick) return false
+		if (
+			!best.slick ||
+			Array.some(this.faces, face => face.tile && Math.abs(face.top(x, z) - y) < 0.3 && face.over(x, z, 0.002))
+		) {
+			return false
+		}
 		return !Array.some(this.walls, wall => !wall.edge && wall.y1 > best.h && wall.y1 <= y && wall.over(x, z))
 	}
 	// Never let the body walk sideways into the earth beneath a slope.
@@ -203,6 +211,7 @@ class Heights {
 }
 export class City implements Land {
 	readonly start: LandStart
+	private readonly eaves: readonly Solid[]
 	private readonly cells = MutableHashMap.empty<number, Cell>()
 	private query = 0
 	private readonly soil: Heights
@@ -238,6 +247,21 @@ export class City implements Land {
 		const faces = plan.doubles()
 		this.soil = new Heights(plan)
 		this.road = new Road(plan)
+		const rims = plan.doubles()
+		this.eaves = Array.makeBy(rims.length / EAVE, i => {
+			const n = i * EAVE
+			return makeBox({
+				a: atNum(rims, n + 4),
+				eave: {drop: atNum(rims, n + 7), lip: atNum(rims, n + 6)},
+				hx: atNum(rims, n + 5),
+				hz: 0.8,
+				name: 'eave',
+				x: atNum(rims, n),
+				y0: atNum(rims, Number.increment(n)),
+				y1: atNum(rims, n + 3),
+				z: atNum(rims, n + 2)
+			})
+		})
 		this.encounters = [
 			{at: this.start.foe, radius: 7, sand: false},
 			{at: at(8), radius: 9.5, sand: false},
@@ -301,6 +325,9 @@ export class City implements Land {
 			0.92
 		)
 	}
+	street(x: number, z: number, y: number) {
+		return this.road.line.street(x, z, y, this.ground(x, z))
+	}
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)
 		const found = this.road.near(x, z, r)
@@ -309,6 +336,13 @@ export class City implements Land {
 			if (Predicate.isUndefined(cell)) return
 			for (const wall of cell.walls) wall.visit(this.query, x, z, r, found)
 		})
+		return found
+	}
+	holds(x: number, z: number, r: number) {
+		const found = this.near(x, z, r)
+		for (const edge of this.eaves) {
+			if (exactHypot(edge.centre.x - x, edge.centre.z - z) < r + edge.far) found[found.length] = edge
+		}
 		return found
 	}
 }

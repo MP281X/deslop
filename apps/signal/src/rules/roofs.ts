@@ -55,6 +55,9 @@ export function halfOf(solid: Solid) {
 export function isSlanted(solid: Solid) {
 	return solid.axes[1].y !== 1
 }
+export function bare(solid: Solid) {
+	return solid.name === 'stem' || solid.name === 'crown' || isSlanted(solid)
+}
 
 // The hook bites the edge straight before the place he lands on.
 export function edgeOf(solid: Solid, side: number, to: Vec) {
@@ -102,7 +105,7 @@ export class Roofs {
 	gather(x: number, z: number) {
 		this.atX = x
 		this.atZ = z
-		this.close = this.land.near(x, z, REACH)
+		this.close = this.land.holds(x, z, REACH)
 	}
 
 	// Good enough to stand on: one level or one even slope that holds his feet, a body's room to every wall, dry.

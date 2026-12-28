@@ -6,7 +6,7 @@ import {exactHypot} from '#rules/exact.ts'
 import {onGrid} from '#rules/hook.ts'
 import type {Land} from '#rules/land.ts'
 import {larger, smaller} from '#rules/math.ts'
-import {Roofs, halfOf, isSlanted} from '#rules/roofs.ts'
+import {Roofs, bare, halfOf} from '#rules/roofs.ts'
 import {Cut} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
@@ -39,7 +39,7 @@ export class Place {
 		this.checked = true
 		const floor = land.floor(this.at.x + lip.out.x * 0.6, this.at.z + lip.out.z * 0.6, this.at.y)
 		this.foot = Math.fround(floor)
-		this.bad = this.at.y - floor < 1.6
+		this.bad = this.at.y - floor < (Option.getOrUndefined(lip.solid.eave)?.drop ?? 1.6)
 		return !this.bad
 	}
 	accepted() {
@@ -62,6 +62,9 @@ export class Place {
 
 export class Lip {
 	readonly solid: Solid
+	get height() {
+		return Option.getOrUndefined(this.solid.eave)?.lip ?? this.at.y
+	}
 	readonly side: number
 	readonly out: Vec
 	readonly line: Vec
@@ -190,7 +193,7 @@ export class Tops {
 			const j = this.cz + offset.j
 			this.next += 1
 			if (!MutableHashMap.has(this.cells, key(i, j))) {
-				const raw = this.land.near((i + 0.5) * GRID, (j + 0.5) * GRID, GRID * 0.7072 + 0.1)
+				const raw = this.land.holds((i + 0.5) * GRID, (j + 0.5) * GRID, GRID * 0.7072 + 0.1)
 				this.pending = Option.some({at: 0, cell: {edges: [], list: []}, i, j, raw})
 				return true
 			}
@@ -210,7 +213,7 @@ export class Tops {
 		const cell: Cell = part.cell
 		cell.list[cell.list.length] = solid
 		const [wide, deep] = halfOf(solid)
-		if (!solid.stand || isSlanted(solid) || smaller(wide, deep) < 0.5) return
+		if (bare(solid) || smaller(wide, deep) < 0.5) return
 		const edges =
 			this.edges.get(solid) ??
 			Array.map(SIDES, (which, side) => {

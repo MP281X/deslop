@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // Join timing of 105, then the shore rescue state for every seat.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x69_47_e5_2c] as const
+const RULES = [0x6f_6a_76_93, 0x69_47_e5_2d] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9

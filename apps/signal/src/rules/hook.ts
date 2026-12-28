@@ -9,7 +9,7 @@ import type {Fighter} from './fighter.ts'
 import type {Land} from './land.ts'
 import {atNum, clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
-import {Roofs, edgeOf, halfOf, isSlanted} from './roofs.ts'
+import {Roofs, bare, edgeOf, halfOf} from './roofs.ts'
 import type {Hold} from './roofs.ts'
 import type {Solid} from './solid.ts'
 import type {Tape} from './tape.ts'
@@ -77,7 +77,7 @@ export function onGrid(value: number) {
 
 // The place that was told is on top of it.
 function isOn(solid: Solid, to: Vec) {
-	if (isSlanted(solid) || !(Math.abs(onGrid(solid.y1) - to.y) <= 0.001)) return false
+	if (bare(solid) || !(Math.abs(onGrid(solid.y1) - to.y) <= 0.001)) return false
 	const [right] = solid.axes
 	const [wide, deep] = halfOf(solid)
 	const x = to.x - solid.centre.x
@@ -426,7 +426,7 @@ export class Hook {
 	private isRoof(to: Vec) {
 		return (
 			Math.abs(this.land.floor(to.x, to.z, to.y + 0.3) - to.y) < 0.3 &&
-			(to.y > this.land.ground(to.x, to.z) + 2 || Math.abs(to.y - this.at.y) < 0.3) &&
+			(!this.land.street(to.x, to.z, to.y) || Math.abs(to.y - this.at.y) < 0.3) &&
 			this.roofs.isGood(to) &&
 			this.stands(to.x, to.z, {passes: false, top: to.y + 0.3})
 		)
