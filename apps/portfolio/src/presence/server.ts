@@ -16,16 +16,11 @@ import {
 	pipe
 } from 'effect'
 
-import {Mac, SecureRandom} from 'effect/crypto'
-import {Hex} from 'effect/encoding'
-import type {Headers} from 'effect/http'
-import {Cookies} from 'effect/http'
-
 import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {GUEST_COOKIE, PACE, ROOM_SIZE, Color, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
-import type {JoinVisitor, MoveVisitor, Visitors} from '#presence/contract.ts'
+import {PACE, ROOM_SIZE, Color, PresenceError, Scene, Visitor} from '#presence/contract.ts'
+import type {JoinVisitor, MoveVisitor, VisitorId, Visitors} from '#presence/contract.ts'
 
 // A socket's moves average one per spacing. The network may bunch every move underway.
 const MOVE_SLACK = Duration.times(PACE.spacing, PACE.underway)
@@ -50,27 +45,6 @@ function settled(
 				: visitor
 		)
 	}
-}
-
-export class Guests extends Context.Service<Guests>()('@deslop/portfolio/presence/server/Guests', {
-	make: Effect.gen(function* () {
-		const random = yield* SecureRandom.SecureRandom
-		const mac = yield* Mac.Mac
-		const key = yield* mac.generateKey(Mac.hmacSha256)
-		return {
-			// Every tab of a browser sends one cookie, and one blocking cookies is a guest per connection. The room sees a keyed fingerprint, so even a custom client cannot pick its alias.
-			who: Effect.fn('Guests.who', {sampled: false})(function* (headers: Headers.Headers) {
-				const cookie = Cookies.parseHeader(headers['cookie'] ?? '')[GUEST_COOKIE] ?? (yield* random.uuidV4())
-				const alias = yield* mac.sign(key, new TextEncoder().encode(cookie)).pipe(
-					Effect.map(Hex.encode),
-					Effect.catchTag('CryptoError', () => random.uuidV4())
-				)
-				return VisitorId.make(String.slice(alias, 0, 12))
-			})
-		}
-	})
-}) {
-	static readonly layer = Layer.effect(this, this.make)
 }
 
 export class Presence extends Context.Service<Presence>()('@deslop/portfolio/presence/server/Presence', {
@@ -135,8 +109,8 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 			)
 		})
 		return {
-			join: (payload: JoinVisitor, connection: number, guest: Effect.Effect<VisitorId>) =>
-				Stream.unwrap(Effect.flatMap(guest, found => enter(payload, connection, found))),
+			join: (payload: JoinVisitor, connection: number, guest: VisitorId) =>
+				Stream.unwrap(enter(payload, connection, guest)),
 			// Anyone may send 30 moves a second per socket, so the span stays unsampled.
 			move: Effect.fn('Presence.move', {sampled: false})(function* (to: MoveVisitor, connection: number) {
 				const socket = Option.getOrUndefined(MutableHashMap.get(sockets, connection))

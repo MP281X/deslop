@@ -50,6 +50,13 @@ img[data-pixel] {
 	font: 500 0.6875rem/1 var(--font);
 }
 
+/* Among other marks, as large as they are. */
+.ui-mark > .ui-mark[data-person] {
+	width: 24px;
+	height: 24px;
+	font-size: 0.75rem;
+}
+
 /* A person's picture covers their initial; one still loading or that failed leaves the initial showing. Once it has loaded, the initial and the square's fill step aside, so a transparent picture never shows a letter through it. */
 .ui-mark[data-person] > img {
 	position: absolute;

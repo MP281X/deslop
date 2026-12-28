@@ -8,7 +8,6 @@ import type {Doing} from './mates.ts'
 import {PLACES} from './places.ts'
 
 import type {Standing} from '#hands/subject.ts'
-import {Tops} from '#hands/tops.ts'
 import {hand} from '#menu/settings.ts'
 import {hourOf, staged} from '#render/hour.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
@@ -55,7 +54,6 @@ export class Practice implements FriendsSession {
 	private readonly land: City
 	private readonly lobby: FriendsSession
 	private mates: readonly Mate[]
-	private readonly tops: Tops
 	private readonly before = Array.makeBy(ACTORS, () => new Vec())
 	private readonly colour: number
 	private bench = Option.none<Bench>()
@@ -70,7 +68,6 @@ export class Practice implements FriendsSession {
 		this.lobby = lobby
 		this.land = new Ground(bytes)
 		this.colour = from.colour
-		this.tops = new Tops(this.land)
 		const here = pipe(
 			lobby.player(),
 			Option.map(one => ({x: one.me.place.x, y: one.me.place.y, yaw: one.me.yaw, z: one.me.place.z})),
@@ -95,7 +92,7 @@ export class Practice implements FriendsSession {
 	}
 
 	private others() {
-		return Array.makeBy(Number.increment(MATES), slot => new Mate(this.game, slot, this.tops))
+		return Array.makeBy(Number.increment(MATES), slot => new Mate(this.game, slot))
 	}
 
 	get me() {

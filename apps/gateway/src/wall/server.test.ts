@@ -24,18 +24,22 @@ import {TestClock} from 'effect/testing'
 import {PASTE, TileActionId} from '@deslop/components/wall'
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
-import {IDLE_DAYS, UserId} from '@deslop/runtime/shared/auth'
+import {IDLE_DAYS, Member, UserId} from '@deslop/runtime/shared/auth'
 import {WallError} from '@deslop/runtime/shared/wall'
 
+import {personTile} from './people.ts'
 import {GatewayWall} from './server.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
 import {keyTile} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
+import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {Tailnet} from '#tailnet/server.ts'
 
 const OWNER = UserId.make('github:1')
+const ADMIN = Member.make({id: OWNER, kind: 'admin', name: 'owner-login'})
+const LENA = Member.make({id: UserId.make('github:7'), kind: 'user', name: 'lena'})
 
 const ended = MutableRef.make(Array.empty<string>())
 
@@ -48,12 +52,13 @@ it.layer(
 				NodeCrypto.layer,
 				FetchHttpClient.layer,
 				Layer.mock(Sessions, {
-					remove: id =>
+					remove: (_person, id) =>
 						Effect.as(
 							Effect.sync(() => MutableRef.update(ended, Array.append(id))),
 							undefined
 						)
 				}),
+				Layer.mock(People, {}),
 				Layer.mock(Tailnet, {})
 			)
 		)
@@ -65,7 +70,7 @@ it.layer(
 			const wall = yield* GatewayWall
 			const ai = yield* AiProxy
 			function paste(text: string) {
-				return wall.act(OWNER, {action: PASTE, pasted: Option.some(Redacted.make(text)), tile: keyTile('anthropic')})
+				return wall.act(ADMIN, {action: PASTE, pasted: Option.some(Redacted.make(text)), tile: keyTile('anthropic')})
 			}
 			for (const wrong of ['my private note', 'sk-openai-0000000000', '']) {
 				const error = yield* Effect.flip(paste(wrong))
@@ -84,11 +89,11 @@ it.layer(
 			// A delete names the key, so one saved since stays.
 			yield* paste('sk-ant-second-00000002222')
 			yield* Effect.flip(
-				wall.act(OWNER, {action: TileActionId.make(saved.keyId), pasted: Option.none(), tile: keyTile('anthropic')})
+				wall.act(ADMIN, {action: TileActionId.make(saved.keyId), pasted: Option.none(), tile: keyTile('anthropic')})
 			)
 			assert.strictEqual((yield* ai.keys(OWNER)).length, 1)
 
-			yield* wall.act(OWNER, {action: TileActionId.make('sign-out'), pasted: Option.none(), tile: 'a-session'})
+			yield* wall.act(ADMIN, {action: TileActionId.make('sign-out'), pasted: Option.none(), tile: 'a-session'})
 			assert.deepStrictEqual(MutableRef.get(ended), ['a-session'])
 		})
 	)
@@ -98,6 +103,7 @@ const reads = MutableRef.make(0)
 
 it.layer(
 	GatewayWall.layer.pipe(
+		Layer.provideMerge(People.layer),
 		Layer.provideMerge(Sessions.layer),
 		Layer.provideMerge(layerMemoryStore),
 		Layer.provide(
@@ -117,20 +123,20 @@ it.layer(
 			)
 		)
 	)
-)(test =>
+)(test => {
 	test.effect(
 		'an open wall hears an expiry, a sign-in, a use and a sign-out, and no check',
 		Effect.fnUntraced(function* () {
 			const wall = yield* GatewayWall
 			const sessions = yield* Sessions
-			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false}
+			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false, userId: OWNER}
 			// How long ago each browser was used.
 			const browsers = yield* Queue.unbounded<readonly string[]>()
 			// Opened a minute before the only browser runs out.
 			yield* TestClock.setTime(Duration.toMillis(Duration.minutes(1)) - Duration.toMillis(Duration.days(IDLE_DAYS)))
 			yield* sessions.create(browser)
 			yield* TestClock.setTime(0)
-			yield* wall.watch(OWNER, Option.none()).pipe(
+			yield* wall.watch(ADMIN, Option.none()).pipe(
 				Stream.map(Struct.get('tiles')),
 				Stream.map(Array.filter(tile => Option.isSome(tile.removal))),
 				Stream.map(Array.map(Struct.get('figure'))),
@@ -162,4 +168,38 @@ it.layer(
 			assert.deepStrictEqual(yield* Queue.take(browsers), [])
 		})
 	)
-)
+
+	test.effect(
+		'only the admin sees who asked and decides, and everyone sees and ends only what is theirs',
+		Effect.fnUntraced(function* () {
+			const wall = yield* GatewayWall
+			const people = yield* People
+			const sessions = yield* Sessions
+			const asking = UserId.make('github:9')
+			yield* people.ask({id: asking, name: 'omar', networks: ['203.0.113.4']})
+			yield* sessions.create({address: Option.none(), browser: 'Safari', name: 'o', unclaimed: false, userId: OWNER})
+			const tilesOf = Effect.fnUntraced(function* (member: Member) {
+				const shown = yield* Stream.runHead(wall.watch(member, Option.none()))
+				return Array.map((yield* Effect.fromOption(shown)).tiles, Struct.get('name'))
+			})
+			const admins = yield* tilesOf(ADMIN)
+			const lenas = yield* tilesOf(LENA)
+			assert.isTrue(Array.contains(admins, 'omar'))
+			assert.isFalse(Array.contains(lenas, 'omar'))
+			// Her own keys to fill in, and no browser of anyone's.
+			assert.lengthOf(lenas, 2)
+			const press = {action: TileActionId.make('approve'), pasted: Option.none(), tile: personTile(asking)}
+			yield* Effect.flip(wall.act(LENA, press))
+			assert.deepStrictEqual(yield* people.approved([asking]), [])
+			yield* wall.act(ADMIN, press)
+			assert.deepStrictEqual(yield* people.approved([asking]), [asking])
+			const [own] = yield* sessions.list(OWNER, Option.none())
+			if (Predicate.isUndefined(own)) return assert.fail('Expected the admin’s browser')
+			yield* Effect.flip(
+				wall.act(LENA, {action: TileActionId.make('sign-out'), pasted: Option.none(), tile: own.session.id})
+			)
+			assert.lengthOf(yield* sessions.list(OWNER, Option.none()), 1)
+			yield* sessions.remove(OWNER, own.session.id)
+		})
+	)
+})

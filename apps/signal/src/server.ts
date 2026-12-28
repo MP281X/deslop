@@ -1,7 +1,8 @@
-import {ByteSize, Effect, Layer} from 'effect'
+import {ByteSize, Effect, Layer, Stream} from 'effect'
 
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/rpc'
+import {CurrentGuest} from '@deslop/runtime/shared/auth'
 
 import icon from './icon.svg'
 
@@ -9,6 +10,7 @@ import {LobbyRpcs} from '#lobby/contract.ts'
 import {WorldLobby} from '#lobby/server.ts'
 
 runApp({
+	access: 'guest',
 	icon,
 	maxFrameSize: ByteSize.kibibytes(256),
 	routes: Layer.provide(
@@ -20,7 +22,8 @@ runApp({
 					LobbyRpcs.of({
 						'lobby.again': (payload, options) => lobby.again(payload.key, options.client),
 						'lobby.input': payload => lobby.input(payload),
-						'lobby.join': (payload, options) => lobby.join(payload, options.client),
+						'lobby.join': (payload, options) =>
+							Stream.unwrap(Effect.map(CurrentGuest, guest => lobby.join(payload, options.client, guest))),
 						'lobby.leave': (payload, options) => lobby.leave(payload.key, options.client),
 						'lobby.ping': () => lobby.ping
 					})
@@ -29,6 +32,5 @@ runApp({
 		}),
 		WorldLobby.layer
 	),
-	store: false,
-	strangers: true
+	store: false
 })

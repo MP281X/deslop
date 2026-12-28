@@ -1,25 +1,27 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Fiber, Ref} from 'effect'
+import {Effect, Fiber, Option, Ref} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {AuthError, DEVELOPER, recheckUser, upgradeOnlyHeaders} from '#shared/auth.ts'
-import type {User} from '#shared/auth.ts'
+import {Account, AuthError, Caller, DEVELOPER, recheckUser, upgradeOnlyHeaders} from '#shared/auth.ts'
 
 it('keeps identity headers and the session cookie from the upgrade request and drops them from frames', () => {
 	assert.deepStrictEqual(
 		upgradeOnlyHeaders([
 			['cookie', 'session'],
 			['x-deslop-client', '100.64.0.1'],
+			['x-deslop-connection', 'one'],
 			['x-deslop-frame', ''],
 			['X-Deslop-Client', '100.64.0.2'],
+			['x-deslop-connection', 'another'],
 			['Cookie', 'frame-session'],
 			['x-probe-caller', 'member']
 		]),
 		[
 			['cookie', 'session'],
 			['x-deslop-client', '100.64.0.1'],
+			['x-deslop-connection', 'one'],
 			['x-probe-caller', 'member']
 		]
 	)
@@ -33,13 +35,18 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 	)
 })
 
-const named: Effect.Effect<User, AuthError> = Effect.succeed(DEVELOPER)
+const caller = Caller.make({
+	account: Option.some(Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false})),
+	guest: Option.none(),
+	kind: 'admin'
+})
+const named: Effect.Effect<Caller, AuthError> = Effect.succeed(caller)
 const unavailable = Effect.fail(AuthError.make({message: 'Gateway is down', reason: 'Unavailable'}))
 const refused = Effect.fail(AuthError.make({message: 'Not allowed', reason: 'Refused'}))
 
 // A stream whose caller Gateway answers as the test sets it.
-function openStream(answer: Ref.Ref<Effect.Effect<User, AuthError>>) {
-	return Effect.forkChild(recheckUser(Effect.flatten(Ref.get(answer)), DEVELOPER))
+function openStream(answer: Ref.Ref<Effect.Effect<Caller, AuthError>>) {
+	return Effect.forkChild(recheckUser(Effect.flatten(Ref.get(answer)), caller))
 }
 
 it.effect(
@@ -98,3 +105,14 @@ it('an AuthError cannot be made without saying why', () => {
 	// `true` only while the constructor demands a reason; an error whose meaning sits in an empty field would make it `false`.
 	assert.isTrue(true satisfies [{message: string}] extends [Parameters<typeof AuthError.make>[0]] ? false : true)
 })
+
+it.effect(
+	'ends a stream at the next check when Gateway names the same person with other rights',
+	Effect.fnUntraced(function* () {
+		const answer = yield* Ref.make(named)
+		const stream = yield* openStream(answer)
+		yield* Ref.set(answer, Effect.succeed(Caller.make({account: caller.account, guest: Option.none(), kind: 'user'})))
+		yield* TestClock.adjust('5 minutes')
+		assert.isTrue(Option.isSome((yield* Effect.flip(Fiber.join(stream))).readmit))
+	})
+)

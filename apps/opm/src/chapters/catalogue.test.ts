@@ -8,7 +8,7 @@ import {layerMemoryStore} from '@deslop/runtime/server/store'
 
 import {EntryRow, makeCatalogue, readable} from './catalogue.ts'
 import {CatalogueEvent, ReadingPosition} from './contract.ts'
-import {Chapters} from './server.ts'
+import {readingMigrations} from './migrations.ts'
 
 // The revision that names an empty list: the SHA-256 of `[]`.
 const EMPTY_REVISION = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
@@ -34,7 +34,7 @@ it('gives no cover to a chapter whose first page is gone', () => {
 	assert.deepStrictEqual(covers, [Option.some('a'), Option.some('a'), Option.none()])
 })
 
-it.layer(Layer.merge(Layer.provideMerge(Chapters.migrations, layerMemoryStore), Digest.layerWebCrypto))(test => {
+it.layer(Layer.merge(Layer.provideMerge(readingMigrations, layerMemoryStore), Digest.layerWebCrypto))(test => {
 	test.effect(
 		'sends the whole list to a reader that holds none or an older one, and only its revision to one that holds it',
 		Effect.fnUntraced(function* () {

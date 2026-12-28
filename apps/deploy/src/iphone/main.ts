@@ -7,6 +7,6 @@ import {registerWall} from '@deslop/runtime/iphone/wall'
 registerWall({
 	app: 'deploy',
 	name: 'Deploy',
-	small: {kind: 'helper', likely: 18},
+	small: {kinds: ['helper'], likely: 18},
 	tiles: Number.increment(APP_NAMES.length)
 })

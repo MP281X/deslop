@@ -40,6 +40,7 @@ const newChapters = Effect.gen(function* () {
 export const chapterNotifications = Layer.unwrap(
 	Effect.map(Reactivity.Reactivity, reactivity =>
 		layerNotifications({
+			access: 'user',
 			cooldown: Duration.zero,
 			every: '1 minute',
 			read: newChapters,

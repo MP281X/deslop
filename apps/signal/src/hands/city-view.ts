@@ -37,7 +37,6 @@ export class Panel extends Solid {
 				radius: f64(row, 4),
 				stand: false
 			},
-			Option.none(),
 			Option.some({
 				x0: f64(row, 20),
 				x1: f64(row, 21),

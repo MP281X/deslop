@@ -27,10 +27,10 @@ const toolkit = Toolkit.merge(healthTools, searchTools, traceAppTools)
 
 const layerServices = Layer.provideMerge(Layer.mergeAll(Health.layer, Search.layer, Ingestion.layer), Telemetry.layer)
 
-const handlers = WallRpcs.toLayer(
+const handlers = WallRpcs.admin.toLayer(
 	Effect.gen(function* () {
 		const health = yield* Health
-		return WallRpcs.of({
+		return WallRpcs.admin.of({
 			// Its tiles only show what broke.
 			'wall.act': Function.constant(Effect.void),
 			'wall.watch': () => health.watch
@@ -39,13 +39,19 @@ const handlers = WallRpcs.toLayer(
 )
 
 runApp({
+	access: 'admin',
 	icon,
 	receiver: true,
 	routes: Layer.provide(
 		Layer.mergeAll(
 			Layer.unwrap(
 				Effect.map(Health, health =>
-					layerNotifications({cooldown: '30 minutes', every: '1 minute', read: Effect.map(health.routes, scopeNotices)})
+					layerNotifications({
+						access: 'admin',
+						cooldown: '30 minutes',
+						every: '1 minute',
+						read: Effect.map(health.routes, scopeNotices)
+					})
 				)
 			),
 			ingestionHttp,
@@ -59,10 +65,19 @@ runApp({
 							words: nounOf(runs, 'run', 'runs')
 						})
 					})
-				)
+				),
+				'admin'
 			),
-			layerRpc({group: WallRpcs, handlers}),
+			layerRpc({group: WallRpcs.admin, handlers}),
 			layerMcp({
+				access: {
+					check_apps: 'admin',
+					list_operations: 'admin',
+					measure_latency: 'admin',
+					search_logs: 'admin',
+					search_traces: 'admin',
+					show_trace: 'admin'
+				},
 				handlers: Layer.mergeAll(healthToolHandlers, searchToolHandlers, traceAppHandlers),
 				instructions:
 					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does; list_operations has every route and show_trace opens one run by its trace id. measure_latency counts one step and how it ended, search_traces finds single requests and search_logs log lines, also those outside a trace. Counts are of what is kept: a round an app runs for itself and a handshake between apps are sent only when they changed something, warned, failed, or were slow or large, as is everything Scope’s server does.',

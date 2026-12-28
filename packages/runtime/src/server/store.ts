@@ -20,12 +20,15 @@ export const checkoutRoot = Effect.gen(function* () {
 	)
 })
 
+// Where every app of this installation keeps its data, each in the folder of its name.
+export const dataRoot = Effect.gen(function* () {
+	const root = yield* Option.match(yield* checkoutRoot, {onNone: () => Config.String('HOME'), onSome: Effect.succeed})
+	return (yield* Path.Path).join(root, '.deslop')
+})
+
 // Where this app keeps its data; naming it creates and changes nothing.
 export const dataPath = Effect.gen(function* () {
-	const path = yield* Path.Path
-	const name = yield* appName
-	const root = yield* Option.match(yield* checkoutRoot, {onNone: () => Config.String('HOME'), onSome: Effect.succeed})
-	return path.join(root, '.deslop', name)
+	return (yield* Path.Path).join(yield* dataRoot, yield* appName)
 })
 
 export const dataDirectory = Effect.gen(function* () {

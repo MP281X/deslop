@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Option, Predicate, Record, Ref, Result, pipe} from 'effect'
+import {Array, Context, Effect, Option, Predicate, Record, Ref, Result, Struct, pipe} from 'effect'
 
 import {
 	Cookies,
@@ -9,21 +9,22 @@ import {
 	HttpServerResponse
 } from 'effect/http'
 
-import {Auth, route} from '#server/auth.ts'
+import {Auth, refusedText, route} from '#server/auth.ts'
 import {Origins} from '#server/origins.ts'
 import {AppRouter} from '#server/router.ts'
+import {OpenTo} from '#server/strangers.ts'
 import {
+	Account,
 	SESSION_COOKIE,
 	SIGNED_IN_COOKIE,
 	SIGNED_OUT_COOKIE,
-	failureOptions,
 	isDenied,
 	isSignOutConfirmed,
 	signedCookie
 } from '#shared/auth.ts'
 import type {AuthError} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
-import {ACCOUNT_PATH, Account, SIGN_OUT_PATH} from '#shared/schema.ts'
+import {ACCOUNT_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
 // A sign-out from this app's page, relayed to Gateway, whose cookie every app on its domain reads.
 export const signOutAtGateway = Effect.fn('Http.signOutAtGateway')(function* (gateway: string, app: string) {
@@ -63,14 +64,14 @@ export const accountAnswer = Effect.fn('Http.accountAnswer')(function* (
 	origins: Origins['Service']
 ) {
 	const base = yield* Result.match(answer, {
-		onFailure: error => pipe(failureOptions(error), HttpServerResponse.empty, Effect.succeed),
+		onFailure: error => Effect.succeed(refusedText(error)),
 		onSuccess: account => HttpServerResponse.schemaJson(Account)(account, {headers: {'cache-control': 'no-store'}})
 	})
 	if (Option.isNone(origins.domain) || (Result.isFailure(answer) && !isDenied(answer.failure))) return base
 	const options = signedCookie(origins.app.origin)
 	if (Result.isSuccess(answer) && answer.success.signOut) {
 		const name = Record.has(cookies, SIGNED_OUT_COOKIE) ? SIGNED_OUT_COOKIE : SIGNED_IN_COOKIE
-		return HttpServerResponse.setCookieUnsafe(base, name, '1', options)
+		return HttpServerResponse.setCookieUnsafe(base, name, name === SIGNED_IN_COOKIE ? answer.success.id : '1', options)
 	}
 	return pipe(
 		Result.isSuccess(answer) ? [SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE] : [SIGNED_IN_COOKIE],
@@ -81,6 +82,8 @@ export const accountAnswer = Effect.fn('Http.accountAnswer')(function* (
 
 export const accountRoutes = Effect.gen(function* () {
 	const auth = yield* Auth
+	// An app guests open has nothing for an account but its name, which anyone let in may ask for.
+	const access = (yield* OpenTo) === 'admin' ? 'admin' : 'user'
 	const opened = (yield* AppRouter).opened
 	const origins = yield* Origins
 	const issuer = Option.map(origins.domain, domain => domain.gateway.origin)
@@ -88,7 +91,7 @@ export const accountRoutes = Effect.gen(function* () {
 	return [
 		// Sign-in and sign-out happen at Gateway, whose cookie every app on its domain reads.
 		...Array.flatMap(Option.toArray(issuer), origin => [
-			route.public(
+			route.guest(
 				'GET',
 				'/auth/sign-in',
 				Effect.map(HttpServerRequest.HttpServerRequest, request =>
@@ -99,19 +102,23 @@ export const accountRoutes = Effect.gen(function* () {
 					)
 				)
 			),
-			route.public(
+			route.guest(
 				'POST',
 				SIGN_OUT_PATH,
 				Effect.provideService(signOutAtGateway(origin, origins.app.origin), HttpClient.HttpClient, client)
 			)
 		]),
 		// Answers every caller with their account or why there is none.
-		route.public(
+		route.guest(
 			'GET',
 			ACCOUNT_PATH,
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
-				const account = yield* Effect.result(auth.recheck(request.headers))
+				const account = yield* pipe(
+					auth.recheck(request.headers, access),
+					Effect.map(Struct.get('account')),
+					Effect.result
+				)
 				if (Result.isSuccess(account)) yield* opened.pipe(Ref.get, Effect.flatten, Effect.forkDetach)
 				return yield* accountAnswer(account, request.cookies, origins)
 			})

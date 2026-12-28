@@ -49,9 +49,17 @@ export function isOutage(cause: Cause.Cause<unknown>) {
 	return Array.every(cause.reasons, reason => Cause.isFailReason(reason) && isDropped(reason.error))
 }
 
-// Whether a failure holds a refusal: a sign-in the server no longer accepts or access it does not grant.
+// The refusal a failure holds: a sign-in the server no longer accepts or access it does not grant.
+export function refusalOf(cause: Cause.Cause<unknown>) {
+	return Array.findFirst(cause.reasons, reason =>
+		Cause.isFailReason(reason)
+			? pipe(reason.error, Option.liftPredicate(Schema.is(AuthError)), Option.filter(isDenied))
+			: Option.none()
+	)
+}
+
 export function isDeniedCause(cause: Cause.Cause<unknown>) {
-	return Array.some(cause.reasons, reason => Cause.isFailReason(reason) && isRefusal(reason.error))
+	return Option.isSome(refusalOf(cause))
 }
 
 // Every reason is asked: a saved copy's comes before the live refusal behind it.

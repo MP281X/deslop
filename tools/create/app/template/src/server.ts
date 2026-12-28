@@ -15,18 +15,21 @@ import {itemToolHandlers, itemTools} from '#items/mcp.ts'
 import {Items} from '#items/server.ts'
 
 runApp({
+	// Whom it opens to at most; each call below says for itself who may make it.
+	access: 'admin',
 	icon,
 	routes: Layer.provide(
 		Layer.mergeAll(
 			layerRpc({
-				group: WallRpcs,
-				handlers: WallRpcs.toLayer(
+				group: WallRpcs.admin,
+				handlers: WallRpcs.admin.toLayer(
 					Effect.map(Items, items =>
-						WallRpcs.of({'wall.act': input => items.remove(input.tile), 'wall.watch': () => items.watch})
+						WallRpcs.admin.of({'wall.act': input => items.remove(input.tile), 'wall.watch': () => items.watch})
 					)
 				)
 			}),
 			layerNotifications({
+				access: 'admin',
 				cooldown: '30 minutes',
 				every: '1 minute',
 				read: Effect.flatMap(Items, items =>
@@ -53,9 +56,11 @@ runApp({
 							words: nounOf(wall.tiles.length, 'item', 'items')
 						})
 					)
-				)
+				),
+				'admin'
 			),
 			layerMcp({
+				access: {list_items: 'admin'},
 				handlers: itemToolHandlers,
 				instructions: 'Use list_items to see the current items.',
 				toolkit: itemTools

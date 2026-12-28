@@ -130,6 +130,7 @@ export const gatewayNotifications = Layer.unwrap(
 			{capacity: 1, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)}
 		)
 		return layerNotifications({
+			access: 'admin',
 			cooldown: '15 minutes',
 			every: '30 seconds',
 			read: Effect.gen(function* () {

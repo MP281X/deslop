@@ -1,11 +1,14 @@
 import {NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices} from '@effect/platform-node'
+import {SqliteClient} from '@effect/sql-sqlite-node'
 
 import {
 	Array,
 	ByteSize,
 	Config,
 	ConfigProvider,
+	Context,
 	Effect,
+	Function,
 	Layer,
 	Logger,
 	Option,
@@ -21,12 +24,18 @@ import {
 } from 'effect'
 
 import {Command, Flag} from 'effect/cli'
-import {HttpRouter} from 'effect/http'
+import {HttpRouter, HttpServer, HttpServerRequest} from 'effect/http'
+import {Reactivity} from 'effect/reactivity'
+import {SqlClient} from 'effect/sql'
 
 import {Auth} from '#server/auth.ts'
+import {Callers} from '#server/callers.ts'
+import {openCopies} from '#server/copies.ts'
+import {layerDiscreet} from '#server/discreet.ts'
 import {layerHeldOpen} from '#server/held-open.ts'
 import {serverMiddleware, layerNodeHttpServer, layerServerProtocol, layerRoutes, layerTelemetry} from '#server/http.ts'
 import {Origins, originsOn} from '#server/origins.ts'
+import {Owner, Phones} from '#server/owner.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {AppError, executeProcess} from '#server/process.ts'
 import {starting} from '#server/rounds.ts'
@@ -36,9 +45,9 @@ import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.t
 import {serviceStatus, uninstallService} from '#server/services.ts'
 import {layerIcon, layerWeb} from '#server/site.ts'
 import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
-import {Strangers} from '#server/strangers.ts'
+import {OpenTo} from '#server/strangers.ts'
 import {installRelease, updates, withLifecycleLock} from '#server/update.ts'
-import type {RpcMember, RpcPublic} from '#shared/auth.ts'
+import type {Access, RpcAdmin, RpcGuest, RpcUser} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
 export type Setting = {
@@ -111,17 +120,24 @@ export type Provided =
 	| AppRouter
 	| Auth
 	| Origins
-	| RpcMember
-	| RpcPublic
+	| Owner
+	| Phones
+	| RpcAdmin
+	| RpcGuest
+	| RpcUser
 	| Layer.Success<ReturnType<typeof layerDataStore>>
 	| Layer.Success<typeof layerServerProtocol>
 
-export type Routes<A, E> = Layer.Layer<
+// What an app's callers and shared parts are built on.
+export type Ground = Layer.Success<typeof layerPlatform> | Origins | Layer.Success<ReturnType<typeof layerDataStore>>
+
+export type Routes<A, E, S = never> = Layer.Layer<
 	A,
 	E,
 	| Provided
+	| S
 	| HttpRouter.Request<RequestErrorKind, unknown>
-	| HttpRouter.Request<RequestRequiresKind, Provided | HttpRouter.GlobalProvided>
+	| HttpRouter.Request<RequestRequiresKind, Provided | S | HttpRouter.GlobalProvided>
 >
 
 // The kinds HttpRouter.Request marks route requirements with.
@@ -130,41 +146,85 @@ export const RequestErrorKind = Schema.Literals(['Error', 'GlobalError'])
 export type RequestRequiresKind = typeof RequestRequiresKind.Type
 export const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
-export type AppOptions<A, E> = {
-	readonly auth?: Layer.Layer<
-		Auth | RpcMember | RpcPublic,
-		E,
-		Layer.Success<typeof layerPlatform> | Layer.Success<ReturnType<typeof layerDataStore>> | Origins
-	>
+export type AppOptions<A, E, S = never, E2 = never> = {
+	// Whom the app opens to at most: everyone, those the admin approved, or the admin alone. Each of its calls says for itself who may make it. One that opens to users gives each of them a copy of the whole app, and Scope hears of either kind's callers nothing that says who asked.
+	readonly access: Access
+	// Who names the callers: Gateway for every app, and for Gateway itself.
+	readonly callers?: Layer.Layer<Callers, E2, Ground>
+	// Users share the admin's copy, whose tables say whose each row is. Only Gateway, which names them, is such an app.
+	readonly everyone?: true
 	readonly icon: string
 	// The largest RPC message the socket accepts, 1 MiB unless an app's payloads need more.
 	readonly maxFrameSize?: ByteSize.ByteSize
 	// Scope receives every app's telemetry, so of its own it sends only what was slow or failed.
 	readonly receiver?: true
 	// What the app serves beside its icon and its web page.
-	readonly routes?: Routes<A, E>
+	readonly routes?: Routes<A, E, NoInfer<S>>
 	readonly settings?: Record<string, Setting>
+	// What all copies of the app use together, kept in the admin's: the same for everybody, and holding nothing of anyone.
+	readonly shared?: Layer.Layer<S, E2, Ground>
 	// An app that keeps no data gets its database services from memory, with no file.
 	readonly store?: false
-	// Strangers open this app: Scope still gets its routes, speed, results and errors, and nothing that says who asked.
-	readonly strangers?: true
 }
 
-function server<A, E>(app: AppOptions<A, E>) {
+function server<A, E, S, E2>(app: AppOptions<A, E, S, E2>) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
 	const routes = Layer.provideMerge(
 		Layer.mergeAll(app.routes ?? Layer.empty, layerRoutes, layerIcon(app.icon), layerWeb),
 		layerAppRouter
 	)
-	const auth: NonNullable<AppOptions<A, E | Config.ConfigError>['auth']> = app.auth ?? Auth.layer
+	const callers: Layer.Layer<Callers, E2, Ground> = app.callers ?? Callers.layer
 	const base = Layer.mergeAll(layerServerProtocol, layerTelemetry({receiver: app.receiver === true})).pipe(
 		Layer.provideMerge(layerNodeHttpServer(frames)),
-		Layer.provideMerge(Layer.succeed(Strangers, app.strangers === true)),
+		Layer.provideMerge(Layer.succeed(OpenTo, app.access)),
 		Layer.provideMerge(layerPlatform)
 	)
-	// Outside the router: member routes ask Gateway on each request, and the layers that serve them ask it once.
-	return layerHeldOpen(HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware})).pipe(
-		Layer.provide(auth),
+	// The whole app for one owner. Nothing in it is built once for several: a layer is only the same within one copy.
+	function copyOf<E3, R3>(
+		owner: Owner['Service'],
+		store: Layer.Layer<Layer.Success<ReturnType<typeof layerDataStore>>, E3, R3>
+	) {
+		return Auth.layer.pipe(
+			Layer.provideMerge(Layer.merge(store, Layer.succeed(Owner, owner))),
+			Layer.provideMerge(Option.isSome(owner.person) ? layerDiscreet : Layer.empty),
+			Layer.build,
+			Effect.flatMap(context =>
+				pipe(
+					routes,
+					HttpRouter.toHttpEffect,
+					Effect.provideContext(context),
+					Effect.map(Effect.provideContext(context))
+				)
+			),
+			Effect.provideServiceEffect(Layer.CurrentMemoMap, Layer.makeMemoMap)
+		)
+	}
+	const serving = Layer.unwrap(
+		Effect.gen(function* () {
+			const directory = yield* dataDirectory
+			const everyone = app.access !== 'user' || app.everyone === true
+			// Its database alone: with this fiber's scope a closed socket would never end its calls.
+			const own = Context.pick(
+				SqliteClient.SqliteClient,
+				SqlClient.SqlClient,
+				Reactivity.Reactivity
+			)(yield* Effect.context<Layer.Success<ReturnType<typeof layerDataStore>>>())
+			const first = yield* copyOf({directory, everyone, person: Option.none()}, Layer.succeedContext(own))
+			// Without a domain nobody signs in, and every caller is the admin.
+			const answer = yield* everyone || Option.isNone((yield* Origins).domain)
+				? Effect.succeed(Function.constant(first))
+				: openCopies({directory, first, open: owner => copyOf(owner, layerDataStore(owner.directory))})
+			return pipe(
+				HttpServerRequest.HttpServerRequest,
+				Effect.flatMap(request => answer(request.headers)),
+				HttpServer.serve(serverMiddleware),
+				HttpServer.withLogAddress
+			)
+		})
+	)
+	return layerHeldOpen(serving).pipe(
+		Layer.provide(app.shared ?? Layer.empty),
+		Layer.provide(Layer.merge(callers, Phones.layer)),
 		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
 		Layer.build,
 		starting,
@@ -177,7 +237,7 @@ function output(text: string) {
 	return Effect.flatMap(Stdio.Stdio, stdio => Stream.run(Stream.make(text), stdio.stdout()))
 }
 
-export function runApp<A, E>(app: AppOptions<A, E>) {
+export function runApp<A, E, S = never, E2 = never>(app: AppOptions<A, E, S, E2>) {
 	function serve(origins: Origins['Service']) {
 		return Layer.launch(Layer.provide(server(app), Layer.succeed(Origins, origins)))
 	}

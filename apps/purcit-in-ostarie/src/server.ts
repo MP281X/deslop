@@ -2,4 +2,4 @@ import {runApp} from '@deslop/runtime/server/cli'
 
 import icon from './icon.svg'
 
-runApp({icon, store: false, strangers: true})
+runApp({access: 'guest', icon, store: false})

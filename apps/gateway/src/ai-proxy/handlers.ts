@@ -1,38 +1,88 @@
-import {Effect, String} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
+import {accessChanges} from '@deslop/runtime/server/callers'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {CurrentUser, failureOptions} from '@deslop/runtime/shared/auth'
+import {AI_PERSON_HEADER} from '@deslop/runtime/shared/ai'
+import {AuthError, CurrentUser, UserId, failureOptions, isDenied} from '@deslop/runtime/shared/auth'
 
 import {AiProxy} from './server.ts'
 
-// The AI SDKs read a refusal from JSON, so the member gate answers in their shape.
+import {ownerId} from '#github/server.ts'
+import {Machine} from '#machine/server.ts'
+import {People} from '#people/server.ts'
+import {Sessions} from '#sessions/server.ts'
+
+const notApproved = AuthError.make({message: 'The person this call is for has no access', reason: 'Refused'})
+
+// Whose key a call uses: its caller's, or that of the approved person an app on this machine makes it for. Nobody else may name one, and a name that is not approved never falls back to the admin.
+const payerOf = Effect.fnUntraced(function* (machine: Machine['Service'], people: People['Service']) {
+	const headers = (yield* HttpServerRequest.HttpServerRequest).headers
+	const named = headers[AI_PERSON_HEADER]
+	if (Predicate.isUndefined(named)) return (yield* CurrentUser).id
+	yield* machine.app(headers, 'Only this machine may name who a call is for')
+	const asked = Option.toArray(Schema.decodeOption(UserId)(named))
+	return yield* Effect.fromOption(Array.head(yield* people.approved(asked)), () => notApproved)
+})
+
+const over = HttpServerResponse.jsonUnsafe(
+	{error: {message: 'This person has no access any more. The request may have run.'}},
+	{status: 403}
+)
+
+// The AI SDKs read a refusal from JSON, so the gate answers in their shape.
 export const aiProxyHttp = layerHttp(
-	Effect.map(AiProxy, ai => [
-		route.member(
-			'*',
-			'/ai/*',
-			Effect.gen(function* () {
-				const rest = String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length)
-				// Only the read of the saved key fails so, before anything is sent. Caught here, so the proxy's own span says why.
-				return yield* Effect.catchTag(ai.proxy(yield* CurrentUser, rest), 'AuthError', error =>
-					Effect.succeed(
-						HttpServerResponse.jsonUnsafe(
-							{error: {message: 'Your saved keys could not be read. No request was sent.'}},
-							failureOptions(error)
+	Effect.gen(function* () {
+		const ai = yield* AiProxy
+		const machine = yield* Machine
+		const people = yield* People
+		const sessions = yield* Sessions
+		const owner = yield* ownerId
+		// A long answer ends with the access of whoever pays for it.
+		const removed = Effect.fnUntraced(function* (payer: UserId) {
+			if (payer === owner) return yield* Effect.never
+			yield* accessChanges(sessions.ended).pipe(
+				Stream.mapEffect(() => people.approved([payer])),
+				Stream.takeUntil(Array.isReadonlyArrayEmpty),
+				Stream.runDrain
+			)
+			return over
+		})
+		return [
+			route.user(
+				'*',
+				'/ai/*',
+				Effect.gen(function* () {
+					const rest = String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length)
+					// Only who pays and the read of their key fail so, before anything is sent. Caught here, so the proxy's own span says why.
+					return yield* payerOf(machine, people).pipe(
+						Effect.flatMap(payer => Effect.raceFirst(ai.proxy(payer, rest), removed(payer))),
+						Effect.catchTag('AuthError', error =>
+							Effect.succeed(
+								HttpServerResponse.jsonUnsafe(
+									{
+										error: {
+											message: isDenied(error)
+												? 'This person has no access. No request was sent.'
+												: 'Your saved keys could not be read. No request was sent.'
+										}
+									},
+									failureOptions(error)
+								)
+							)
 						)
 					)
-				)
-			}),
-			{
-				refused: error =>
-					HttpServerResponse.jsonUnsafe(
-						{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
-						failureOptions(error)
-					)
-			}
-		)
-	])
+				}),
+				{
+					refused: error =>
+						HttpServerResponse.jsonUnsafe(
+							{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
+							failureOptions(error)
+						)
+				}
+			)
+		]
+	})
 )

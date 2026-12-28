@@ -29,9 +29,8 @@ import {Shell, layerShell} from './shell.ts'
 import {deviceSnapshots, deviceView, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 
-import {UserId} from '#shared/auth.ts'
+import {Account, UserId} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
-import {Account} from '#shared/schema.ts'
 import {WallRoute} from '#shared/wall.ts'
 
 const OWNER = Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})

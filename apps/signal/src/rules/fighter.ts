@@ -81,16 +81,18 @@ export type Struck = {
 
 export type Ring = {
 	readonly chronicle: Chronicle
-	// The enemy in a place, if there is one.
-	readonly enemy: (slot: number) => Option.Option<Fighter>
 	// Which of the kinds an enemy is.
 	readonly kind: Kind
 	readonly land: Land
+	// Who is in a place, if there is somebody.
+	readonly other: (slot: number) => Option.Option<Fighter>
 	readonly slot: number
 }
 
 export class Fighter extends Body {
 	readonly slot: number
+	// Kilograms.
+	weight: number
 	foe: Fighter = this
 	full = 100
 	private life = 100
@@ -156,7 +158,8 @@ export class Fighter extends Body {
 		super(ring.kind, ring.land, start)
 		this.chronicle = ring.chronicle
 		this.slot = ring.slot
-		this.hook = new Hook(this, ring.land, ring.enemy)
+		this.hook = new Hook(this, ring.land, ring.other)
+		this.weight = this.kind.weight
 		this.locked = this.kind.foe
 		if (this.kind.foe) this.share(1)
 		this.hp = this.full
@@ -199,7 +202,7 @@ export class Fighter extends Body {
 
 	// Nothing touches it, nor on the ground until it is up again.
 	get away() {
-		return this.immune > 0 || this.dashes || (this.act.def.lying && this.act.t < this.act.def.free)
+		return this.immune > 0 || this.dashes || this.hook.towed || (this.act.def.lying && this.act.t < this.act.def.free)
 	}
 
 	// Nor does this blow: a dash saves from no blow close to the ground.
@@ -278,14 +281,6 @@ export class Fighter extends Body {
 		const far = name === 'heavy' ? 0 : Math.abs(wrap(this.face - this.yaw))
 		if (far > 0.9) this.act.t = -smaller(0.12, (far - 0.9) / 17)
 		else if (at !== 0) this.act.t = at
-	}
-
-	// At the end of the rope he comes down with a cut, at whom it was thrown.
-	fallOn() {
-		this.locked = true
-		this.strike('cut1')
-		this.chain = 1
-		this.chainAt = this.chronicle.clock
 	}
 
 	// Whether the blow goes to its foe.
@@ -485,6 +480,7 @@ export class Fighter extends Body {
 		if (this.foe.slot === slot) this.turnTo(nobody, nobody)
 		if (this.struckBy === slot) this.struckBy = -1
 		this.evaded.drop(slot)
+		this.hook.leaves(slot)
 	}
 
 	free() {

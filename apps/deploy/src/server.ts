@@ -38,9 +38,9 @@ const layerServices = Layer.unwrap(
 	})
 )
 
-const handlers = WallRpcs.toLayer(
+const handlers = WallRpcs.admin.toLayer(
 	Effect.map(MachineHealth, health =>
-		WallRpcs.of({
+		WallRpcs.admin.of({
 			// Its tiles only show how things stand.
 			'wall.act': Function.constant(Effect.void),
 			'wall.watch': input => health.watch(input.range)
@@ -49,6 +49,7 @@ const handlers = WallRpcs.toLayer(
 )
 
 runApp({
+	access: 'admin',
 	icon,
 	routes: Layer.provide(
 		Layer.mergeAll(
@@ -56,10 +57,17 @@ runApp({
 			layerOpened(Effect.map(MachineHealth, Struct.get('opened'))),
 			layerWidget(
 				widgetOf(FigureScene),
-				Effect.map(MachineHealth, health => Effect.map(health.newest, deployWidget))
+				Effect.map(MachineHealth, health => Effect.map(health.newest, deployWidget)),
+				'admin'
 			),
-			layerRpc({group: WallRpcs, handlers}),
+			layerRpc({group: WallRpcs.admin, handlers}),
 			layerMcp({
+				access: {
+					create_exposure: 'admin',
+					list_apps: 'admin',
+					read_resource_history: 'admin',
+					remove_exposure: 'admin'
+				},
 				handlers: Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers),
 				instructions:
 					'list_apps says what runs on the machine, what is down and why; read_resource_history says what used its CPU and RAM over a window and how full its disk was. create_exposure opens an app to the internet and remove_exposure closes it again.',
