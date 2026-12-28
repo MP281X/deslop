@@ -27,10 +27,12 @@ export class Camera {
 	private readonly local = new SubjectPose()
 	private readonly foe = new SubjectPose()
 	private readonly delta = new Vec()
+	private readonly nearest = new Vec()
 	private clear = 0
 	private returned = Option.none<number>()
 	private opening = 0
 	ink = 0
+	behind = 0
 	readonly near = 0.18
 
 	constructor(land: Scenery) {
@@ -58,6 +60,7 @@ export class Camera {
 			this.ink = larger(smooth(one.untilRise, 0.32, 0.05), smooth(this.opening, 0, 0.32))
 			this.opening = larger(0, this.opening - dt)
 			this.follow(hero, dt, {reset})
+			this.protect(hero, dt, {reset})
 			this.sight.step(
 				hero,
 				Option.map(this.track.lock, body => this.foe.read(body, standing)),
@@ -74,16 +77,17 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
-	get bank() {
-		// A low lens can see through the side of a ridge beside the ray.
-		return (this.room.bank || this.view.eye.y < this.height + 0.35) && !this.clearSteps
+	// While the spring is still coming in, only show ink if even the
+	// shortest arm would leave him hidden. A passing corner does not qualify.
+	private protect(hero: Framed, dt: number, state: {readonly reset: boolean}) {
+		const close = this.arm <= SHORTEST
+		const hidden =
+			(close || LENGTH * this.room.stop <= SHORTEST) &&
+			this.sight.covered(hero, this.view.eye) &&
+			(close || this.sight.covered(hero, this.nearest.sum(this.room.at, this.delta, SHORTEST / LENGTH)))
+		if (state.reset) this.behind = hidden ? 1 : 0
+		else this.behind = clamp(this.behind + dt * (hidden ? 10 : -12))
 	}
-
-	// A clear flight needs no hole through the steps under the eye.
-	get clearSteps() {
-		return this.room.stairs && this.room.stop * LENGTH >= this.arm && this.arm > SHORTEST
-	}
-
 	private follow(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
 		if (state.reset) {
@@ -97,26 +101,29 @@ export class Camera {
 		const slope = this.rise + 14 * gap
 		this.height = level + clamp((gap + slope * dt) * decay, -0.55, 0.55)
 		this.rise = (this.rise - 14 * slope * dt) * decay
-		const at = this.room.at.put(hero.place.x, this.height + 1.28, hero.place.z)
+		this.room.at.put(hero.place.x, this.height + 1.28, hero.place.z)
 		const back = -LENGTH * Math.cos(this.track.pitch)
 		this.delta.put(
 			back * Math.sin(this.track.yaw),
 			LENGTH * Math.sin(this.track.pitch),
 			back * Math.cos(this.track.yaw)
 		)
-		// The hole, not a jump of the lens, takes care of sudden contact.
-		const reach = larger(SHORTEST, LENGTH * this.room.reach(this.delta, dt, state))
+		// A hillside can force us closer than a wall. Start braking for
+		// it at the same speed, before the lens reaches the ground.
+		const room = LENGTH * this.room.reach(this.delta, dt, state)
+		const shortest = clamp(LENGTH * this.room.groundLimit, 1.65, SHORTEST)
+		const reach = larger(shortest, room)
 		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {
 			this.clear = 0
 			const brake = (this.arm - reach) * (1 - Math.exp(-dt * 12))
-			const contact = this.arm - larger(SHORTEST, this.room.stop * LENGTH)
+			const contact = this.arm - larger(shortest, this.room.stop * LENGTH)
 			this.arm = state.reset ? reach : this.arm - smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
 			if (this.clear > 0.3) this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
 		}
-		this.view.eye.sum(at, this.delta, this.arm / LENGTH)
+		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, LENGTH)
 		this.view.look(this.track.yaw, -this.track.pitch)
 	}
 }
