@@ -102,7 +102,7 @@ img {
 }
 nav {
 	flex-wrap: wrap;
-	gap: 0.5rem clamp(1rem, 5cqw, 2rem);
+	gap: 1.5rem clamp(1rem, 5cqw, 2rem);
 	color: var(--red);
 	font-size: 0.9375rem;
 	font-weight: 700;
@@ -126,9 +126,15 @@ nav a::before {
 .wide {
 	display: none;
 }
+/* Paper gets the drawings and the button's colour too. */
+.map,
+li {
+	-webkit-print-color-adjust: exact;
+	print-color-adjust: exact;
+}
 /* The drawings stand in one picture, three by three; without it the words stay where they are. */
 .map::after,
-dl div::before {
+li::before {
 	content: '';
 	flex: none;
 	aspect-ratio: 1;
@@ -204,6 +210,10 @@ dl div::before {
 .programme {
 	padding: 0 4% 1.25rem;
 }
+ul {
+	padding: 0;
+	list-style: none;
+}
 h2,
 h3 {
 	line-height: 1.17;
@@ -220,35 +230,35 @@ h3 {
 	font-size: 1.1875rem;
 }
 /* Name over description, both beside the drawing. */
-dl div {
+li {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
 	column-gap: 0.8125rem;
 	padding-block: 0.625rem;
 }
-dl div + div {
+li + li {
 	border-top: 1px solid #dfd6c8;
 }
 /* Enlarged text keeps most of a narrow page for the words. */
-dl div::before {
+li::before {
 	grid-row: span 2;
 	width: min(3.125rem, 18cqw);
 }
-dt,
-dd {
+h4,
+li p {
 	overflow-wrap: anywhere;
 }
-dt {
+h4 {
 	align-self: end;
 	font-size: 1.0625rem;
 	font-weight: 700;
 	line-height: 1.2;
 }
-dt:last-child {
+h4:last-child {
 	grid-row: span 2;
 	align-self: center;
 }
-dd {
+li p {
 	color: #49433c;
 	font-size: 0.9375rem;
 	line-height: 1.26;
@@ -284,11 +294,11 @@ footer a {
 }
 /* Too narrow for enlarged words beside a drawing. */
 @container (max-width: 9rem) {
-	dl div {
+	li {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	dl div::before,
-	dt:last-child {
+	li::before,
+	h4:last-child {
 		grid-row: auto;
 	}
 }
@@ -330,7 +340,7 @@ footer a {
 		font-size: 4.9cqw;
 	}
 	.edition {
-		font-size: min(1.9cqw, 1.25rem);
+		font-size: clamp(0.6875rem, 1.9cqw, 1.25rem);
 	}
 	.edition b {
 		font-size: 4.5cqw;
@@ -352,30 +362,30 @@ footer a {
 		color: inherit;
 		font-size: 1.4375rem;
 	}
-	dl div {
+	li {
 		display: flex;
 		align-items: center;
-		gap: 1.25rem;
+		gap: min(2cqw, 1.25rem);
 		margin-top: 4px;
-		padding: 1.125rem 1.25rem;
+		padding: 1.125rem min(2cqw, 1.25rem);
 		background: #fff;
 	}
-	dl div + div {
+	li + li {
 		border-top: 0;
 	}
-	dl div::before {
+	li::before {
 		content: none;
 	}
-	dt {
+	h4 {
 		flex: 0 0 43%;
 		align-self: auto;
 		font-size: 1.3125rem;
 		line-height: 1.12;
 	}
-	dt:last-child {
+	h4:last-child {
 		flex-basis: auto;
 	}
-	dd {
+	li p {
 		color: inherit;
 		font-size: 1rem;
 		line-height: inherit;

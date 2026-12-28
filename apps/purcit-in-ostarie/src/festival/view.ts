@@ -91,13 +91,13 @@ export function FestivalPage(h: WebHost) {
 					...Array.map(PROGRAMME, group =>
 						h.section.children(
 							h.h3.children(group.title),
-							h.dl.children(
+							h.ul.children(
 								...Array.map(group.events, event =>
-									h.div
+									h.li
 										.attr('style', `--art: ${event.art}`)
 										.children(
-											h.dt.children(event.name),
-											Predicate.isNotUndefined(event.about) && h.dd.children(event.about)
+											h.h4.children(event.name),
+											Predicate.isNotUndefined(event.about) && h.p.children(event.about)
 										)
 								)
 							)
