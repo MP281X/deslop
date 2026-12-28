@@ -240,9 +240,22 @@ fn shown(body:Body)->Body{
   let scale=max(.0001,smoothstep(.86,1.22,length(p-to*t)-r));
   h.x=vec4f(h.x.xyz*scale,h.x.w);h.y=vec4f(h.y.xyz*scale,h.y.w);h.z=vec4f(h.z.xyz*scale,h.z.w);
  }
- if(h.x.w==41.){let s=clearing(h.o.xyz+land.origin.xyz);h.x=vec4f(h.x.xyz*s,h.x.w);h.y=vec4f(h.y.xyz*s,h.y.w);h.z=vec4f(h.z.xyz*s,h.z.w);}
+ let kind=u32(h.x.w);
+ if(kind==41u||kind==42u||kind==45u){
+  let s=clearing(h.o.xyz+land.origin.xyz);h.x=vec4f(h.x.xyz*s,h.x.w);h.y=vec4f(h.y.xyz*s,h.y.w);h.z=vec4f(h.z.xyz*s,h.z.w);
+  return h;
+ }
+ // Flowers, pots and branches can extend well beyond their centres.
+ // Make room for the whole object before its nearest face meets the lens.
+ let centre=h.o.xyz+land.origin.xyz;
+ let delta=centre-frame.eye.xyz;
+ if(dot(delta,delta)<25. && loose(h)){
+  let radius=.5*length(abs(h.x.xyz)+abs(h.y.xyz)+abs(h.z.xyz));
+  let scale=max(.001,smoothstep(.72,2.1,length(delta)-min(radius,2.7)));
+  h.x=vec4f(h.x.xyz*scale,h.x.w);h.y=vec4f(h.y.xyz*scale,h.y.w);h.z=vec4f(h.z.xyz*scale,h.z.w);
+ }
  if(frame.screen.w>0.){
-  let k=gone(h.o.xyz+land.origin.xyz);
+  let k=gone(centre);
   if(k>0.&&loose(h)){
    let d=vec3f(length(h.x.xyz),length(h.y.xyz),length(h.z.xyz));let top=max(d.x,max(d.y,d.z));
    let s=select(vec3f(1.-k),vec3f(select(1.-k,1.,d.x==top),select(1.-k,1.,d.y==top),select(1.-k,1.,d.z==top)),k<1.&&top>1.7)+1e-4;
@@ -1971,7 +1984,7 @@ struct Stroke{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:
  let flags=u32(r.k.z);if(D0>r.k.y){return none;}
  let f1=dot(r.n1.xyz,look)>0.;let f2=dot(r.n2.xyz,look)>0.;
  if((!f1&&!f2&&(flags&32u)==0u)||((flags&8u)!=0u&&!f1&&(flags&32u)==0u)){return none;}
- if(frame.screen.w>0.){let h=original[r.body];let s=shown(h);if(length(s.x.xyz)+length(s.y.xyz)+length(s.z.xyz)<.8*(length(h.x.xyz)+length(h.y.xyz)+length(h.z.xyz))){return none;}}
+ if(frame.screen.w>0.||distance(frame.eye.xyz,(a+b)*.5)<5.){let h=original[r.body];let s=shown(h);if(length(s.x.xyz)+length(s.y.xyz)+length(s.z.xyz)<.8*(length(h.x.xyz)+length(h.y.xyz)+length(h.z.xyz))){return none;}}
  let len=length(b-a);let dir=(b-a)/len;let s1=fract(r.seed*7.13);let s2=fract(r.seed*31.7);
  let reach=min(.17,len*.12);let o0=select(.015,reach*(.45+.75*s1),(flags&1u)!=0u);let o1=select(.015,reach*(.45+.75*s2),(flags&2u)!=0u);
  let t=select(f32(ix/2u)/8.,f32((ix-100u)/2u)/3.,ix>=100u);let x=mix(-o0,len+o1,t);let p=a+dir*x;
@@ -2007,7 +2020,7 @@ struct Foot{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:ve
 @vertex fn foot(r:Reed,@builtin(vertex_index) ix:u32)->Foot{
  let a=r.a+land.origin.xyz;let b=r.b+land.origin.xyz;let look=frame.eye.xyz-(a+b)*.5;let D0=length(look);
  if(D0>r.k.y||dot(r.n2.xyz,look)<0.){return Foot(vec4f(2.,2.,2.,1.),vec3f(0.),vec4f(0.));}
- if(frame.screen.w>0.){let h=original[r.body];let s=shown(h);if(length(s.x.xyz)+length(s.y.xyz)+length(s.z.xyz)<.8*(length(h.x.xyz)+length(h.y.xyz)+length(h.z.xyz))){return Foot(vec4f(2.,2.,2.,1.),vec3f(0.),vec4f(0.));}}
+ if(frame.screen.w>0.||distance(frame.eye.xyz,(a+b)*.5)<5.){let h=original[r.body];let s=shown(h);if(length(s.x.xyz)+length(s.y.xyz)+length(s.z.xyz)<.8*(length(h.x.xyz)+length(h.y.xyz)+length(h.z.xyz))){return Foot(vec4f(2.,2.,2.,1.),vec3f(0.),vec4f(0.));}}
  let flags=u32(r.k.z);let len=length(b-a);let dir=(b-a)/len;let more=r.k.x*.5;
  let t=f32(ix&1u);let out=f32(ix>>1u);let x=mix(-select(0.,more,(flags&1u)!=0u&&r.n2.y>.5),len+select(0.,more,(flags&2u)!=0u&&r.n2.y>.5),t);
  let up=normalize(r.n1.xyz-r.n2.xyz*dot(r.n1.xyz,r.n2.xyz));let p=a+dir*x+up*out*r.k.x+r.n2.xyz*.006;let D=length(frame.eye.xyz-p);
@@ -2029,7 +2042,7 @@ struct Foot{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:ve
 @vertex fn tuft(r:Reed,@builtin(vertex_index) ix:u32)->Vein{
  let none=Vein(vec4f(2.,2.,2.,1.),vec3f(0.),vec3f(0.),vec4f(0.),vec3f(1.));
  let a=r.a+land.origin.xyz;let b=r.b+land.origin.xyz;let D=distance(frame.eye.xyz,(a+b)*.5);if(D>r.k.y){return none;}
- if(frame.screen.w>0.){let h=original[r.body];let s=shown(h);if(length(s.x.xyz)+length(s.y.xyz)+length(s.z.xyz)<.8*(length(h.x.xyz)+length(h.y.xyz)+length(h.z.xyz))){return none;}}
+ if(frame.screen.w>0.||distance(frame.eye.xyz,(a+b)*.5)<5.){let h=original[r.body];let s=shown(h);if(length(s.x.xyz)+length(s.y.xyz)+length(s.z.xyz)<.8*(length(h.x.xyz)+length(h.y.xyz)+length(h.z.xyz))){return none;}}
  let j=ix/6u;let c=ix%6u;let f=f32(j);
  let h=fract(vec4f(.7549,.5698,.4302,.8191)*(f+1.)+r.seed*vec4f(17.3,31.1,47.7,61.9));
  let base=mix(a,b,h.x);let clump=noise4(base.xz*.55+3.).r+.35*(noise4(base.xz*2.3).g-.5);let fade=1.-smoothstep(.75,1.,D/r.k.y);
@@ -2069,13 +2082,21 @@ struct Stone{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) @int
  if(!bed){let l=max(.001,length(c));c*=1.-min(.5,(.055+.055*k.y*k.y)/l);}
  c*=select(1.,1.05,bed&&!dirt); // beds overlap, or the paving glints between them
  if(dirt){c*=1.7;} // dirt runs out under its neighbours
- c*=1.-smoothstep(.8,1.,D/reach);let w=mid+vec3f(c.x,select(0.,-.002,bed),c.y)/9.6;let q=w+(frame.eye.xyz-w)/max(.1,D)*(.004+.0012*D);
+ c*=1.-smoothstep(.8,1.,D/reach);let w=mid+vec3f(c.x,0.,c.y)/9.6;
+ // Separate the face from the mortar along the ray, not by 0.2 mm vertically.
+ // The latter rounds to the very same depth on a shallow view of the square.
+ let bias=select(.01+.002*D,.004+.0012*D,bed);
+ let q=w+(frame.eye.xyz-w)*(bias/max(.1,D));
  return Stone(frame.viewProj*vec4f(q,1.),w,vec4f(k.x,k.y,select(0.,1.,bed),k.z),mid.xz);
 }
 @fragment fn pebblePaint(i:Stone)->@location(0) vec4f{
  takeSide(i.w);let w=i.w;let n=vec3f(0.,1.,0.);let g=noise4(w.xz*vec2f(5.3,4.1));
  var al=vec3f(i.kind.x)*select(vec3f(1.,.975,.94),vec3f(.98,.95,1.08),i.kind.w>1.5)*(.94+.12*g.g);var cover=1.;
- if(i.kind.z>.5){al=vec3f(.150,.128,.118)*(.8+.4*g.b);cover=select(1.,.42*smoothstep(.30,.72,g.r+.25*(g.a-.5))*(1.-smoothstep(.1,.85,distance(w.xz,i.mid)*9.6)),i.kind.w>2.5);}
+ if(i.kind.z>.5){
+ let distanceToEye=distance(frame.eye.xyz,w);
+ let span=frame.screen.y*abs(frame.eye.y-w.y)/max(1.,9.6*distanceToEye*distanceToEye);
+ let joint=mix(al*.76,vec3f(.150,.128,.118)*(.8+.4*g.b),smoothstep(3.,16.,span));
+ al=select(joint,vec3f(.150,.128,.118)*(.8+.4*g.b),i.kind.w>2.5);cover=select(1.,.42*smoothstep(.30,.72,g.r+.25*(g.a-.5))*(1.-smoothstep(.1,.85,distance(w.xz,i.mid)*9.6)),i.kind.w>2.5);}
  cover*=1.-smoothstep(FAR0+5.,FAR1-3.,distance(frame.eye.xyz,w));
  let field=settled(w,n);let laid=layPigment(al,n,field.x,field.y,0.,1.,0.,anyLamp(w,n,vec3f(.97053)),frame.sun.xyz,sunlit(),shaded(),deepest(),frame.mode.y,hour());
  var c=vec3f(laid.colour);
@@ -2434,20 +2455,21 @@ fn twigAt(b:Sprig,i:u32,sway:vec3f)->Twig{
  let n=normalize(face-flat0*bend*select(-1.,1.,j%6u<3u)*.0+vec3f(0,.5,0));
  return Twig(frame.viewProj*vec4f(p,1.),p,n,vec4f(v,hue,t),kind+select(0u,8u,j%6u>2u));
 }
-// Crowns are not solids. A branch crossing the fighter's line of sight
-// shrinks at its own root. Its original shape still casts a shadow.
+// A continuous corridor from the eye to the body, independent of the four
+// openings for rigid props. A leaf never trades places with a flag or a pole.
 fn clearing(p:vec3f)->f32{
- if(p.y<frame.me.y+2.2){return 1.;}
- var k=1.;let v=p-frame.eye.xyz;let l=length(v);let ray=v/max(l,.01);
- for(var j=0;j<2;j++){
-  let to=select(frame.me.xyz,frame.foe.xyz,j==1)+vec3f(0.,.9,0.)-frame.eye.xyz;
-  k*=mix(1.,max(smoothstep(1.2,2.,length(cross(to,ray))),smoothstep(0.,.8,l-length(to))),select(1.,frame.foe.w,j==1));
- }
- return k;
+ let v=p-frame.eye.xyz;
+ let line=frame.me.xyz+vec3f(0.,.92,0.)-frame.eye.xyz;
+ let t=clamp(dot(v,line)/max(.001,dot(line,line)),0.,1.);
+ let gap=length(v-line*t);
+ let base=smoothstep(.92,2.65,length(v));
+ let leaves=smoothstep(.42,1.75,gap);
+ let feet=smoothstep(.14,1.04,distance(p,frame.me.xyz));
+ return max(.001,min(base,min(leaves,.22+.78*feet)));
 }
 @vertex fn twig(b:Sprig,@builtin(vertex_index) i:u32)->Twig{
  let t=frame.eye.w;let g=sin(t*1.3+b.root.x*.3+b.root.z*.2)*.5+sin(t*2.9+b.root.x*.9+b.form.w*6.)*.3;
- var branch=b;let root=b.root.xyz+land.origin.xyz;branch.root.w*=clearing(root)*(1.-gone(root));
+ var branch=b;let root=b.root.xyz+land.origin.xyz;branch.root.w*=min(clearing(root),smoothstep(.72,2.1,distance(root,frame.eye.xyz)-.85*b.root.w));
  var grade=0u;
  if(i<200u){let d=distance(root,frame.eye.xyz)+7.*fract(b.form.w*61.7);grade=max(i/100u,select(select(0u,1u,d>12.),2u,d>34.));}
  else{grade=2u;}
@@ -2461,7 +2483,7 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  let d=distance((b.root.xyz+land.origin.xyz),frame.eye.xyz);
  // fewer and broader with distance, each shrinking away before it is left out
  let keep=clamp(1.25-d/land.wind.w,.10,1.);let seed=fract(b.form.w);let rank=fract(b.form.w*61.7);
- let grow=smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w)*(1.-smoothstep(85.,128.,d));
+ let grow=clearing(b.root.xyz+land.origin.xyz)*smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w)*(1.-smoothstep(85.,128.,d));
  if(grow<=0.){return Vein(vec4f(2,2,2,1),vec3f(0),vec3f(0),vec4f(0),vec3f(1));}
  // eleven corners near, seven, then five far away
  let grade=i/100u;let j=i%100u;let last=array<u32,3>(6u,10u,4u)[grade];let y=f32(j/2u)/f32(last/2u);

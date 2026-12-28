@@ -18,6 +18,10 @@ const PASSES = 0.06
 const HOLES = 4
 export type Torso = {readonly rig: {readonly chest: {readonly at: Vec}; readonly head: {readonly at: Vec}}}
 
+function opens(wall: Solid) {
+	return wall.name !== 'leaves' && wall.name !== 'grove' && !large(wall)
+}
+
 class Veil {
 	readonly wall: Solid
 	hits = 0
@@ -199,7 +203,7 @@ export class Sight {
 		const small = this.small.within(
 			walls,
 			wall =>
-				!large(wall) &&
+				opens(wall) &&
 				wall.x0 <= high.x + 0.13 &&
 				wall.x1 >= low.x - 0.13 &&
 				wall.y0 <= high.y + 0.13 &&
@@ -226,12 +230,12 @@ export class Sight {
 		for (const wall of this.room.close) {
 			if (
 				who === 0 &&
-				!large(wall) &&
+				opens(wall) &&
 				(sheet(wall) || wall.beside(this.view.eye.x, this.view.eye.z, 1.3)) &&
 				apart(wall, this.view.eye) < 1.15
 			) {
 				this.told(wall, who).post = 2
-			} else if (!large(wall) && slim(wall)) {
+			} else if (opens(wall) && slim(wall)) {
 				const on = pole(wall, body, this.view, who)
 				if (on > 0) {
 					const veil = this.told(wall, who)

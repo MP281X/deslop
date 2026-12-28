@@ -148,10 +148,6 @@ export class Many {
 		return Option.map(Option.flatten(Array.get(this.seats, slot)), seat => seat.fighter)
 	}
 
-	charging(slot: number) {
-		return Option.exists(this.seats[slot] ?? Option.none(), seat => Option.exists(seat.pilot, pilot => pilot.charging))
-	}
-
 	fighting(slot: number) {
 		return this.on[slot] === 1 && Option.exists(this.fighter(slot), fighter => !fighter.dead)
 	}

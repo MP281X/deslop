@@ -302,6 +302,7 @@ describe('friends help each other up', () => {
 		game.join(1, Option.some({x: 0, y: 0, yaw: 0, z: 9}))
 		fell(game, 0)
 		wait(game, Number.decrement(AID.wait))
+		assert.strictEqual(game.untilRise(0), 1 / HZ)
 		const view = Option.getOrThrow(Array.get(game.v, 0))
 		assert.isTrue(view.dead)
 		const before = Struct.pick(view, ['x', 'z'])
@@ -319,9 +320,11 @@ describe('friends help each other up', () => {
 		fell(game, 0)
 		fell(game, 1)
 		wait(game, Number.decrement(AID.wipe))
+		assert.strictEqual(game.untilRise(0), 1 / HZ)
 		assert.isTrue(game.v[0]?.dead)
 		wait(game, 1)
 		assert.strictEqual(game.v[0].hp, 100)
+		assert.strictEqual(game.untilRise(0), Infinity)
 		assert.strictEqual(game.v[1]?.hp, 100)
 		assert.strictEqual(Option.getOrThrow(Array.get(game.v, FRIENDS)).hp, foe.full)
 	})
@@ -461,6 +464,22 @@ describe('a journal without changes', () => {
 		fell(game, 0)
 		wait(game, 2, asked)
 		assert.isFalse(hero.sees)
+	})
+
+	it('shares the distance between two local poses but never crosses a respawn', () => {
+		const game = twoFriends()
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		const actor = Option.getOrThrow(Array.head(phone.shown))
+		const origin = phone.path.read(100).x
+		actor.x = Number.increment(origin)
+		phone.path.record(2, actor)
+		assert.strictEqual(phone.path.read(100 + 3000 / HZ).x, origin + 0.5)
+		actor.x = origin + 25
+		actor.returned = 4
+		phone.path.record(4, actor)
+		assert.strictEqual(phone.path.read(130).x, actor.x)
 	})
 
 	it('carries a held stick and lock into both copies when a friend joins', () => {

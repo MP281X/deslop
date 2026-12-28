@@ -36,11 +36,10 @@ const STILL = 100
 type Asked = {readonly held: number; readonly hold: Option.Option<Hold>; readonly way: number; readonly word: number}
 
 export type Player = {
-	readonly charging: boolean
 	readonly foe: (slot: number) => Option.Option<Fighter>
 	readonly land: Land
 	readonly me: Fighter
-	readonly strikes: number
+	readonly untilRise: number
 }
 
 export type Brushes = {readonly chalk: Brush; readonly cord: Brush; readonly stroke: Brush}
@@ -155,6 +154,10 @@ export class Hands {
 		})
 	}
 
+	release() {
+		this.ears.release()
+		this.asked = Array.filter(this.asked, next => next.word === Word.Let || next.word === Word.Unhook)
+	}
 	get device() {
 		return this.ears.device
 	}

@@ -100,7 +100,8 @@ export type FriendsSession = {
 	readonly standing: () => readonly Standing[]
 	readonly tick: (
 		nowMs: number,
-		readInput: (tick: number) => ActorInput
+		readInput: (tick: number) => ActorInput,
+		picture: number
 	) => Option.Option<{
 		// Of the server's clock.
 		readonly seconds: number
@@ -173,6 +174,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Effect.forkScoped
 		)
 		const models = yield* Fiber.join(forms)
+		options.opening.progress(0.1)
 		const compressed = yield* Deferred.make<boolean>()
 		const backend: WorkerBackend = yield* createWorkerBackend(models, Deferred.await(compressed))
 		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
@@ -192,12 +194,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			onDeviceLost: reason => {
 				options.watch.happened(`graphics lost: ${reason}`)
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
-			}
+			},
+			onProgram: ratio => options.opening.progress(0.12 + 0.52 * ratio)
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
 		yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
 		options.watch.opens('land')
-		options.opening.progress(0.45)
+		options.opening.progress(0.68)
 		const loader = new StretchLoader({
 			ahead: 1,
 			backend,
@@ -229,7 +232,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 
 		engine.cast.add(yield* Fiber.join(hero))
 		options.watch.opens('player')
-		options.opening.progress(0.88)
+		options.opening.progress(0.78)
 
 		document.body.classList.add('on')
 		document.body.classList.remove('failed')
@@ -253,7 +256,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			sight: yield* Fiber.join(sight)
 		})
 		timed('controls', moving)
+		options.opening.progress(0.85)
 		const effects = yield* Fiber.join(fight)
+		options.opening.progress(0.91)
 		const street =
 			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
 		document.body.classList.toggle('returning', !street)
@@ -328,10 +333,10 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					)
 				}
 			},
-			focus(frameStart: number) {
+			focus(frameStart: number, picture: number) {
 				return pipe(
 					options.friends.current,
-					Option.flatMap(session => session.tick(frameStart, readControlInput)),
+					Option.flatMap(session => session.tick(frameStart, readControlInput, picture)),
 					Option.getOrElse(() => {
 						const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
 						const until = Number.min(targetTick, world.localGame.m.tick + 12)
@@ -372,7 +377,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				width: canvas.width
 			}
 		})
-		function stepFrame() {
+		function stepFrame(picture: number) {
 			const full = Option.exists(options.friends.current, session => session.full())
 			options.opening.recovering({
 				full,
@@ -401,7 +406,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			})
 
 			options.watch.mark(Step.Input)
-			const focus = frame.focus(frameStart)
+			const focus = frame.focus(frameStart, picture)
 			options.watch.mark(Step.Simulation)
 
 			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
@@ -441,6 +446,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			)
 			options.watch.mark(Step.Land)
 			const actual = world.camera.step(seconds, player, aspect, standing)
+			if (world.camera.ink > 0 || String.isNonEmpty(canvas.style.opacity)) {
+				canvas.style.opacity = world.camera.ink > 0 ? (1 - world.camera.ink).toString() : ''
+			}
 			const cam = Option.match(player, {
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
@@ -507,6 +515,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					...colour,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
+					near: world.camera.near,
 					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30),
 					sink: sheet.sink
 				},

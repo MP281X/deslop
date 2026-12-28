@@ -5,12 +5,14 @@ import {Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import type {Grab} from './grab.ts'
 import type {Touch} from './touch.ts'
-import {capture} from './waiting.ts'
+import {capture, shortcut} from './waiting.ts'
 import type {Waiting} from './waiting.ts'
 
+import {hand} from '#menu/settings.ts'
 import {atNum, clamp, smaller} from '#rules/math.ts'
 
-const DEAD = 0.17
+// Do not let a resting controller take over from a keyboard or a thumb.
+const DEAD = 0.28
 // Nothing the system makes of a touch is meant.
 const REFUSED = [
 	'touchstart',
@@ -40,6 +42,10 @@ const MOUSE = [
 ] as const
 export type PressListener = (press: number, how: {readonly at: number; readonly down: boolean}) => void
 
+function axisScale(distance: number) {
+	return distance > DEAD ? smaller(1, (distance - DEAD) / (1 - DEAD)) / distance : 0
+}
+
 class PointerLockError {
 	readonly _tag = 'PointerLockError'
 	readonly cause: unknown
@@ -59,6 +65,7 @@ export class Input {
 	private clicked = 0
 	private readonly active = MutableHashSet.empty<number>()
 	private focus = true
+	private centered = false
 	// Points the mouse or a controller turned the view by since it was last asked.
 	private turned = {x: 0, y: 0}
 	private readonly canvas: HTMLCanvasElement
@@ -88,7 +95,7 @@ export class Input {
 		options.canvas.addEventListener(
 			'wheel',
 			event => {
-				if (event.deltaY !== 0) {
+				if (!hand.open && event.deltaY !== 0) {
 					event.preventDefault()
 					this.wheel = Math.sign(event.deltaY)
 					this.device = 'keys'
@@ -174,7 +181,8 @@ export class Input {
 			addEventListener(
 				name,
 				() => {
-					this.leave()
+					this.focus = false
+					this.release()
 				},
 				quick
 			)
@@ -182,7 +190,15 @@ export class Input {
 		document.addEventListener(
 			'visibilitychange',
 			() => {
-				if (document.hidden) this.leave()
+				this.focus = !document.hidden && document.hasFocus()
+				if (!this.focus) this.release()
+			},
+			quick
+		)
+		document.addEventListener(
+			'pointerlockchange',
+			() => {
+				if (document.pointerLockElement !== this.canvas) this.release()
 			},
 			quick
 		)
@@ -205,11 +221,12 @@ export class Input {
 	}
 	private land(event: PointerEvent) {
 		event.preventDefault()
+		if (hand.open) return
 		if (event.pointerType === 'mouse') {
 			this.device = 'keys'
 			this.focus = true
 			this.mouse(event.buttons, event.timeStamp)
-			if (document.pointerLockElement !== this.canvas) {
+			if (document.pointerLockElement !== this.canvas && Predicate.hasProperty(this.canvas, 'requestPointerLock')) {
 				this.run(
 					Effect.ignore(
 						Effect.tryPromise({
@@ -244,7 +261,7 @@ export class Input {
 	private move(event: PointerEvent) {
 		if (event.pointerType === 'mouse') {
 			if (this.clicked !== 0 && this.clicked !== event.buttons) this.mouse(event.buttons, event.timeStamp)
-			if (document.pointerLockElement === this.canvas) this.turn(event.movementX, event.movementY)
+			if (document.pointerLockElement === this.canvas && !hand.open) this.mouseTurn(event)
 			return
 		}
 		// The points between two pictures tell a stroke's speed; the stick asks only where the thumb is.
@@ -281,11 +298,22 @@ export class Input {
 		}
 	}
 
+	private mouseTurn(event: PointerEvent) {
+		// Discard a cursor warp, not the other samples delivered in this picture.
+		const samples = Predicate.hasProperty(event, 'getCoalescedEvents') ? event.getCoalescedEvents() : []
+		for (const sample of Array.isArrayNonEmpty(samples) ? samples : [event]) {
+			if (Math.hypot(sample.movementX, sample.movementY) <= 200) this.turn(sample.movementX, sample.movementY)
+		}
+	}
 	private key(event: KeyboardEvent) {
+		if (shortcut(event)) {
+			this.release()
+			return
+		}
 		if (
 			event.type === 'keydown' &&
-			(event.metaKey ||
-				event.altKey ||
+			(event.repeat ||
+				hand.open ||
 				(event.target instanceof HTMLElement && Predicate.isNotNull(event.target.closest('#sheet'))))
 		) {
 			return
@@ -293,7 +321,6 @@ export class Input {
 		const press = HashMap.get(KEYS, event.code)
 		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'KeyC') return
 		event.preventDefault()
-		if (event.repeat && !HashMap.has(WALK, event.code)) return
 		const down = event.type === 'keydown'
 		if (down === MutableHashSet.has(this.keys, event.code)) return
 		this.device = 'keys'
@@ -314,10 +341,11 @@ export class Input {
 		this.on(name, {at, down: state.down})
 	}
 
-	// The page is no longer in front: nothing is held.
-	private leave() {
+	release() {
 		const at = performance.now()
-		this.focus = false
+		this.centered = false
+		this.lean = {x: 0, y: 0}
+		this.pulls = false
 		this.toggle = false
 		this.wheel = 0
 		this.turned = {x: 0, y: 0}
@@ -343,14 +371,7 @@ export class Input {
 		const wheel = this.wheel
 		this.toggle = false
 		this.wheel = 0
-		return {
-			manual: this.quiet,
-			toggle,
-			turning: this.touch.view.turning || turned.x !== 0 || turned.y !== 0,
-			wheel,
-			x: this.touch.view.x + turned.x * 0.5,
-			y: this.touch.view.y + turned.y * 0.5
-		}
+		return {toggle, wheel, x: this.touch.view.x + turned.x * 0.5, y: this.touch.view.y + turned.y * 0.5}
 	}
 
 	// Once a picture.
@@ -366,7 +387,8 @@ export class Input {
 			this.on(Press.Hook, {at, down: true})
 		}
 		this.touch.tick(at)
-		this.lean = this.focus && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
+		this.lean =
+			this.focus && !hand.open && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
 	}
 
 	// Right and ahead, to 1.
@@ -395,12 +417,14 @@ export class Input {
 				onSome: pad => {
 					const x = atNum(pad.axes, 2)
 					const y = atNum(pad.axes, 3)
-					const far = Math.hypot(x, y)
-					if (far > DEAD || Math.hypot(atNum(pad.axes, 0), atNum(pad.axes, 1)) > DEAD) this.device = 'pad'
-					if (far > DEAD) this.turn(x * far * ms * 1.2, y * far * ms * 1.2)
+					const turn = axisScale(Math.hypot(x, y))
+					const share = axisScale(Math.hypot(atNum(pad.axes, 0), atNum(pad.axes, 1)))
+					if (turn === 0 && share === 0) this.centered = true
+					if (!this.centered) return {x: 0, y: 0}
+					if (turn > 0 || share > 0) this.device = 'pad'
+					const scale = turn * smaller(ms, 50) * 1.2
+					this.turn(x * scale, y * scale)
 					this.buttons(pad, at)
-					const lean = Math.hypot(atNum(pad.axes, 0), atNum(pad.axes, 1))
-					const share = lean > DEAD ? smaller(1, (lean - DEAD) / 0.78) / lean : 0
 					return {x: atNum(pad.axes, 0) * share, y: -atNum(pad.axes, 1) * share}
 				}
 			})
@@ -408,6 +432,8 @@ export class Input {
 	}
 
 	private releasePad(at: number) {
+		this.centered = false
+		this.lean = {x: 0, y: 0}
 		Array.forEach(this.pressed, (was, i) => {
 			if (was) this.button(PAD[i] ?? Press.Cut, at, {down: false})
 		})

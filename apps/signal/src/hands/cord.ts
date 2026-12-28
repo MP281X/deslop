@@ -80,7 +80,7 @@ export class CordStrokes {
 	}
 
 	// The chalk sits on the landing point, including when a lip hides it.
-	ring(to: Vec, at: number, options: {readonly still: boolean}) {
+	ring(to: Vec, at: number, options: {readonly foe: boolean; readonly still: boolean}) {
 		const k = options.still ? 0 : Math.floor(at / 250) % 2
 		const centre = new Vec(to.x, to.y + 0.03, to.z)
 		const x = centre.x - this.eye.x
@@ -92,7 +92,7 @@ export class CordStrokes {
 		const fx = x / across
 		const fz = z / across
 		const radius = larger(0.34, 15 * d)
-		const tip = larger(0, Math.asin(0.34) - Math.atan2(-y, across))
+		const tip = options.foe ? 0 : larger(0, Math.asin(0.34) - Math.atan2(-y, across))
 		const run = Math.cos(tip) * radius
 		const up = Math.sin(tip) * radius
 		const points = Array.makeBy(31, i => {
@@ -102,12 +102,14 @@ export class CordStrokes {
 			const v = Math.cos(angle) * rough
 			return new Vec(centre.x - fz * u + fx * v * run, centre.y + v * up, centre.z + fx * u + fz * v * run)
 		})
-		this.band(points, Function.constant(d * 3.1), [0.05, 0.035, 0.07, 2])
-		this.band(
-			points,
-			t => d * (1.35 + 0.5 * Math.sin(t * 17 + k * 3) + 0.25 * Math.sin(t * 41)),
-			[0.98, 0.945, 0.86, 2]
-		)
+		const layer = options.foe ? 3 : 2
+		this.band(points, Function.constant(d * 3.1), [0.05, 0.035, 0.07, layer])
+		this.band(points, t => d * (1.35 + 0.5 * Math.sin(t * 17 + k * 3) + 0.25 * Math.sin(t * 41)), [
+			0.98,
+			0.945,
+			0.86,
+			layer
+		])
 		return new Vec(centre.x + fx * run, centre.y + up, centre.z + fz * run)
 	}
 	private band(points: readonly Vec[], half: (share: number) => number, colour: readonly number[] = INK) {

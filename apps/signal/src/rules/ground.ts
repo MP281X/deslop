@@ -369,13 +369,16 @@ export class Ground {
 
 	// The hips follow the ground softly, over steps as over a slope.
 	private follow(up: number, dt: number) {
-		const was: number = this.mean
+		// Project travel onto the fitted slope. Differencing tread heights
+		// instead would feed a pulse into the hips at each riser.
+		const dx = this.body.place.x - this.was.x
+		const dz = this.body.place.z - this.was.z
 		const mean = this.glide()
 		const most = 0.4 + 1.3 * exactHypot(this.body.velocity.x + this.slipX, this.body.velocity.z + this.slipZ)
 		const soft = this.body.act.def.dash ? 3 * SOFT : SOFT
-		const speed = clamp((mean - was) / dt, -most, most)
+		const speed = clamp((dx * this.rail.x + dz * this.rail.z) / dt, -most, most)
 		const y = this.body.place.y - up + this.ride
-		this.rise += clamp((speed + (mean - y) * 9 - this.rise) * (1 - exactExp(-dt * 22)), -SOFT * dt, soft * dt)
+		this.rise += clamp((speed + (mean - y) * 7 - this.rise) * (1 - exactExp(-dt * 15)), -SOFT * dt, soft * dt)
 		this.ride = clamp(y + this.rise * dt - this.body.place.y, -0.45, 0.45)
 	}
 

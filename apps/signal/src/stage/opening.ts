@@ -214,8 +214,7 @@ const TORN_POLYGON: readonly (readonly [number, number])[] = [
 	[100, 0.8]
 ]
 
-const GPU_RE = /WebGPU|adapter|unavailable|shader-f16/iu
-const FAULT_STORAGE_KEY = 'signal:fault'
+const GPU_RE = /WebGPU (?:is unavailable|adapter unavailable|shader-f16 feature unavailable)/iu
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const STEP_INDICES: readonly number[] = Array.range(0, 32)
 
@@ -234,22 +233,12 @@ type CurveTrack = {
 }
 
 export type OpeningScreen = {
-	readonly broken: () => void
 	readonly fault: (reason: string) => void
 	readonly finish: Effect.Effect<void>
 	readonly halt: (options: {readonly on: boolean; readonly why: string}) => void
 	readonly progress: (ratio: number) => void
 	readonly recovering: (state: {readonly full: boolean; readonly line: boolean; readonly lost: boolean}) => void
 	readonly rest: (kind: Option.Option<string>) => void
-	readonly whole: () => void
-}
-
-class OpeningProbeError {
-	readonly _tag = 'OpeningProbeError'
-	readonly cause: unknown
-	constructor(options: {readonly cause: unknown}) {
-		this.cause = options.cause
-	}
 }
 
 function cssPct(value: number) {
@@ -284,37 +273,10 @@ function makeSvgPath(
 	return path
 }
 
-function buildPlan(options: {
-	readonly at: number
-	readonly final: boolean
-	readonly from: number
-	readonly until: number
-}) {
-	const span = Number.max(1, options.until - options.at)
-	const remaining = 1 - options.from
-	const startPoint: readonly Point[] = [[options.at, options.from]]
-	if (options.final) {
-		const k = Number.max(0, 1 - options.from)
-		return [
-			...startPoint,
-			...Array.makeBy(16, step => {
-				const x = Number.increment(step) / 16
-				return Tuple.make(options.at + span * x, options.from + remaining * x * (1 - k + k * x))
-			})
-		]
-	}
-	const finish = 0.94
-	const ramp = Array.makeBy(24, step => {
-		const x = Number.increment(step) / 24
-		return Tuple.make(options.at + span * x, options.from + (finish - options.from) * x * (0.82 + 0.18 * x))
-	})
-	const scale = (span * 0.06 * 0.35) / ((finish - options.from) * 1.18)
-	const tail = Array.unfold(scale * 0.125, t =>
-		t < 600_000
-			? Option.some(Tuple.make(Tuple.make(options.until + t, 1 - (1 - finish) / (1 + t / scale) ** 0.35), t * 1.32))
-			: Option.none()
-	)
-	return [...startPoint, ...ramp, ...tail]
+// The bar and the drawing share one clock. Interpolate only up to the
+// last completed piece of work, never to a deadline for the next piece.
+function buildPlan(at: number, from: number, to: number) {
+	return [Tuple.make(at, from), Tuple.make(at + 160, to)]
 }
 
 function samplePlan(points: readonly Point[], t: number) {
@@ -414,38 +376,6 @@ function isSwordVisible(ownSword: Option.Option<HTMLElement>) {
 	)
 }
 
-const checkGpuUnavailable = Effect.gen(function* () {
-	const gpu = navigator.gpu
-	if (Predicate.isUndefined(gpu)) return true
-	const adapter = yield* Effect.option(
-		Effect.tryPromise({
-			catch: cause => new OpeningProbeError({cause}),
-			try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
-		})
-	)
-	if (Option.isNone(adapter)) return true
-	return Predicate.isNull(adapter.value) || !adapter.value.features.has('shader-f16')
-})
-
-function saveFaultCount(count: Option.Option<number>) {
-	return Effect.ignore(
-		Effect.try({
-			catch: cause => new OpeningProbeError({cause}),
-			try: () => {
-				Option.match(count, {
-					onNone: () => {
-						sessionStorage.removeItem(FAULT_STORAGE_KEY)
-					},
-					onSome: value => {
-						sessionStorage.setItem(FAULT_STORAGE_KEY, `${value}`)
-					}
-				})
-			}
-		}),
-		{log: 'Debug', message: 'Could not update opening fault counter'}
-	)
-}
-
 function animateBladeEntry(options: {
 	readonly bladeEl: HTMLElement
 	readonly currentAnim: Option.Option<Animation>
@@ -526,9 +456,6 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		Predicate.isNull(blade)
 	) {
 		return {
-			broken() {
-				document.body.classList.add('failed')
-			},
 			fault() {
 				document.body.classList.add('failed')
 			},
@@ -536,8 +463,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			halt: Function.constUndefined,
 			progress: Function.constUndefined,
 			recovering: Function.constUndefined,
-			rest: Function.constUndefined,
-			whole: Function.constUndefined
+			rest: Function.constUndefined
 		} satisfies OpeningScreen
 	}
 	const amountEl = amount
@@ -549,23 +475,6 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const tornEl = torn
 	const stillArt = matchMedia('(prefers-reduced-motion: reduce)').matches
 	const runAsync = yield* FiberSet.makeRuntime()
-
-	const faultCount = Option.getOrElse(
-		yield* Effect.option(
-			Effect.try({
-				catch: cause => new OpeningProbeError({cause}),
-				try: () => {
-					const raw = sessionStorage.getItem(FAULT_STORAGE_KEY)
-					if (Predicate.isNull(raw)) return 0
-					return Option.match(Number.parse(raw), {
-						onNone: Function.constant(0),
-						onSome: n => Number.max(0, Math.floor(n))
-					})
-				}
-			})
-		),
-		Function.constant(0)
-	)
 
 	const stripTracks: readonly CurveTrack[] = Array.filterMap(STRIPS, stripSpec => {
 		const [name, delay, end, angle] = stripSpec
@@ -742,16 +651,14 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const firstMs = MutableRef.make(Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe())))
 	const haltedAt = MutableRef.make(0)
 	const stops = MutableHashSet.empty<string>()
-	const currentPlan = MutableRef.make<readonly Point[]>(buildPlan({at: 0, final: false, from: 0, until: 1700}))
+	const currentPlan = MutableRef.make<readonly Point[]>(buildPlan(0, 0, 0.045))
 	const barAnimation = MutableRef.make(Option.none<PauseableAnimation>())
 	const failed = MutableRef.make(false)
 	const finished = MutableRef.make(false)
 	const restState = MutableRef.make(Option.none<string>())
 	const outage = MutableRef.make(Option.none<Fiber.Fiber<void>>())
 	const headFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
-	const reloadFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
 	const bladeAnim = MutableRef.make(Option.none<Animation>())
-	const retryAction = MutableRef.make(Option.none<() => void>())
 	const heldTransform = `${bladeTransform(976 + 419 / 2, 1547 + 275 / 2, -90 - (Math.atan2(275, 419) * 180) / Math.PI)} scale(.85)`
 	const bladeLies: Readonly<Record<string, string>> = {
 		line: bladeTransform(1085, GROUND_Y - 20, 91),
@@ -899,47 +806,6 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		})
 	}
 
-	function broken() {
-		rest(Option.some('ours'))
-		runAsync(saveFaultCount(Option.some(Number.increment(faultCount))))
-		retryAction.current = Option.some(() => {
-			location.reload()
-		})
-		cancelFiber(reloadFiber)
-		reloadFiber.current = Option.some(
-			Effect.sleep(Duration.millis(Number.min(60_000, 5000 * 2 ** faultCount))).pipe(
-				Effect.andThen(
-					Effect.sync(() => {
-						location.reload()
-					})
-				),
-				runAsync
-			)
-		)
-	}
-
-	function whole() {
-		cancelFiber(reloadFiber)
-		retryAction.current = Option.none()
-		runAsync(saveFaultCount(Option.none()))
-		rest(Option.none())
-	}
-
-	function fault(reason: string) {
-		if (failed.current || finished.current) return
-		failed.current = true
-		if (Option.isSome(String.match(reason, GPU_RE))) {
-			rest(Option.some('none'))
-			return
-		}
-		runAsync(
-			Effect.map(checkGpuUnavailable, unavailable => {
-				if (unavailable) rest(Option.some('none'))
-				else broken()
-			})
-		)
-	}
-
 	function animate(points: readonly Point[]) {
 		if (failed.current) return
 		const firstPoint = points[0]
@@ -969,11 +835,6 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 
 	animate(currentPlan.current)
 	if (document.hidden) halt({on: true, why: 'hidden'})
-	if (faultCount > 0) {
-		rest(Option.some('ours'))
-		halt({on: false, why: 'trouble'})
-	}
-
 	document.addEventListener('visibilitychange', () => {
 		if (!finished.current) halt({on: document.hidden, why: 'hidden'})
 	})
@@ -999,36 +860,25 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			)
 		)
 		dispatchEvent(new Event('again'))
-		Option.map(retryAction.current, fn => {
-			fn()
-		})
 	})
 
-	yield* checkGpuUnavailable.pipe(
-		Effect.map(unavailable => {
-			if (unavailable) fault('WebGPU unavailable')
-		}),
-		Effect.forkChild
-	)
-
 	return {
-		broken,
-		fault,
+		fault(reason: string) {
+			if (failed.current || finished.current) return
+			failed.current = true
+			if (Option.isSome(String.match(reason, GPU_RE))) {
+				rest(Option.some('none'))
+				return
+			}
+			document.body.classList.add('failed')
+		},
 		finish: Effect.gen(function* () {
 			if (failed.current || finished.current) return
 			for (const why of Array.fromIterable(stops)) halt({on: false, why})
-			whole()
+			rest(Option.none())
 			finished.current = true
 			const t = elapsedMs()
-			const from = samplePlan(currentPlan.current, t)
-			animate(
-				buildPlan({
-					at: t,
-					final: true,
-					from,
-					until: t + Number.clamp(((1 - from) * t) / Number.max(0.05, from), {maximum: 150, minimum: 30})
-				})
-			)
+			animate(buildPlan(t, samplePlan(currentPlan.current, t), 1))
 			const currentAnim = Option.getOrUndefined(barAnimation.current)
 			if (Predicate.isNotUndefined(currentAnim)) {
 				yield* Effect.ignore(
@@ -1045,12 +895,12 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		halt,
 		progress(ratio: number) {
 			if (failed.current || finished.current || MutableHashSet.size(stops) > 0) return
-			const clamped = Number.clamp(ratio, {maximum: 0.92, minimum: 0})
+			// A batch of pipelines can finish in a single turn of the event loop.
+			const goal = Number.clamp(ratio, {maximum: 0.94, minimum: 0})
+			if (Option.exists(Array.last(currentPlan.current), previous => goal - previous[1] < 0.025)) return
 			const t = elapsedMs()
-			const from = Number.max(samplePlan(currentPlan.current, t), clamped)
-			brushEl.setAttribute('aria-valuenow', `${Math.floor(from * 100)}`)
-			if (from > 0.9) return
-			animate(buildPlan({at: t, final: false, from, until: t + Number.max(140, (1 - from) * 900)}))
+			brushEl.setAttribute('aria-valuenow', `${Math.floor(goal * 100)}`)
+			animate(buildPlan(t, samplePlan(currentPlan.current, t), goal))
 		},
 		recovering(state: {readonly full: boolean; readonly line: boolean; readonly lost: boolean}) {
 			if (state.full) {
@@ -1084,7 +934,6 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			)
 		},
 
-		rest,
-		whole
+		rest
 	} satisfies OpeningScreen
 })

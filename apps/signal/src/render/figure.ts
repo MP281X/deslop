@@ -309,10 +309,10 @@ export class FigureSlot {
 
 	fading = false
 	fade(amount: number) {
-		// An enemy can still strike across the lens. Thin only his fill;
-		// keep his contour, ribbons and the warning of his swing.
-		this.fading = this.model.look === HERO_LOOK
-		this.words[TONES * 4 + 7] = this.fading ? amount : Number.min(0.5, amount)
+		// Do not leave an opaque outline or ribbon across the lens when
+		// the figure itself has faded. The warning still draws in the HUD.
+		this.fading = this.model.look === HERO_LOOK || amount > 0.5
+		this.words[TONES * 4 + 7] = amount
 		this.queue.writeBuffer(this.state, 0, this.words)
 	}
 

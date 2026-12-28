@@ -247,7 +247,11 @@ export class Hook {
 		const tx = foe.place.x + (x / length) * ARM
 		const tz = foe.place.z + (z / length) * ARM
 		to.put(tx, this.land.floor(tx, tz, foe.place.y + 0.5), tz)
-		return Math.abs(to.y - foe.place.y) <= 0.5 && (options.skip || this.roofs.straight(this.here(), to, 0.7))
+		return (
+			Math.abs(to.y - foe.place.y) <= 0.5 &&
+			this.land.returns(to) &&
+			(options.skip || this.roofs.straight(this.here(), to, 0.7))
+		)
 	}
 
 	// The thumb lands: what was shown is what is taken, nothing is looked for again.

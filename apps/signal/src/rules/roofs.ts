@@ -110,6 +110,7 @@ export class Roofs {
 
 	// Good enough to stand on: one level or one even slope that holds his feet, a body's room to every wall, dry.
 	isGood(place: Vec, close: readonly Solid[] = this.close, lip = Option.none<Hold>()) {
+		if (!this.land.returns(place)) return false
 		const edge = Option.getOrUndefined(lip)
 		if (Math.abs(this.land.floor(place.x, place.z, place.y + 0.1) - place.y) > 0.06) return false
 		if (this.land.water(place.x, place.z) > place.y - 0.2) return false

@@ -9,7 +9,8 @@ import type {WireEvent} from './frame.ts'
 import {EnemyPlan} from './game.ts'
 import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
-import {forRange} from './math.ts'
+import {clamp, forRange} from './math.ts'
+import {Vec} from './vector.ts'
 import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, makeInputs} from './wire.ts'
 
 // Steps after which what runs ahead is begun again from what is over.
@@ -32,6 +33,45 @@ export type Known = {
 
 function copyInputs(to: readonly ActorInput[], from: readonly ActorInput[]) {
 	for (const pair of Array.zip(to, from)) pair[0].copy(pair[1])
+}
+
+// The lobby paints sixty poses per second. A faster display needs the position
+// between those poses, not two identical pictures followed by a double step.
+// Only the local drawing and its pivot use this clock, never input or replay.
+class Path {
+	readonly at = new Vec()
+	private readonly past = new Vec()
+	private readonly last = new Vec()
+	private readonly here = new Vec()
+	private tick = -Infinity
+	private cursor = 0
+	private stamp = 0
+	private returned = -Infinity
+
+	record(tick: number, actor: Shown) {
+		const change = tick - this.tick !== HZ / PICTURES || actor.returned !== this.returned
+		this.tick = tick
+		this.returned = actor.returned
+		this.past.set(this.last)
+		this.last.set(this.here)
+		this.here.put(actor.x, actor.y, actor.z)
+		if (change) {
+			this.past.set(this.here)
+			this.last.set(this.here)
+			this.cursor = tick - HZ / PICTURES
+			this.stamp = 0
+		}
+	}
+	read(ms: number) {
+		const step = HZ / PICTURES
+		const elapsed = this.stamp === 0 ? 0 : ((ms - this.stamp) * HZ) / 1000
+		this.stamp = ms
+		this.cursor = clamp(this.cursor + elapsed, this.tick - 2 * step, this.tick)
+		const t = (this.tick - this.cursor) / step
+		if (t > 1) this.at.between(this.past, this.last, 2 - t)
+		else this.at.between(this.last, this.here, 1 - t)
+		return this.at
+	}
 }
 
 // One of them as shown. His place follows the copy that runs ahead without jumping; whether he lives, only the server says.
@@ -112,6 +152,7 @@ export class Phone {
 	onReplay: (begins: boolean) => void = Function.constVoid
 	show: Option.Option<(event: WireEvent) => void> = Option.none()
 	readonly shown: readonly Shown[]
+	readonly path = new Path()
 	readonly slot: number
 	private readonly ahead = makeInputs()
 	private readonly commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
@@ -310,8 +351,12 @@ export class Phone {
 			if (missing) shown.appear()
 			const mark = this.marks[slot]
 			if (Predicate.isUndefined(closed) || Predicate.isUndefined(live) || Predicate.isUndefined(mark)) return
-			if ((slot !== this.slot && this.told && !mark.on) || !live.on || !closed.on) shown.hide()
-			else shown.follow({closed, friend: Array.get(this.closed.friends, slot), live, mark, move: this.move(slot, live)})
+			if ((slot !== this.slot && this.told && !mark.on) || !live.on || !closed.on) {
+				shown.hide()
+			} else {
+				shown.follow({closed, friend: Array.get(this.closed.friends, slot), live, mark, move: this.move(slot, live)})
+				if (slot === this.slot) this.path.record(this.now, shown)
+			}
 		})
 	}
 

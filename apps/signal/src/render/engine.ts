@@ -104,6 +104,7 @@ export type RenderStateOptions = {
 	readonly foe?: readonly [number, number, number, number]
 	readonly gate?: number
 	readonly hero?: Vec3
+	readonly near?: number
 	readonly open?: readonly Opening[]
 	readonly red?: number
 	readonly sink?: number
@@ -131,6 +132,7 @@ export type EngineOptions = {
 	readonly effects?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
 	readonly models?: readonly BlockModel[]
 	readonly onDeviceLost?: (reason: string) => void
+	readonly onProgram?: (ratio: number) => void
 }
 
 export type GlassPassInfo = {
@@ -1407,6 +1409,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		color: {dstFactor: 'one', srcFactor: 'src-alpha'}
 	}
 
+	const work = {ready: 0, total: 3 * Array.getSomes(COLOUR_PROGRAMS).length}
+	function done() {
+		work.ready += 1
+		options.onProgram?.(work.ready / work.total)
+	}
 	const compile = Effect.fnUntraced(function* (spec: {
 		readonly blend?: typeof alphaBlend
 		readonly buffers?: GPUVertexBufferLayout[]
@@ -1437,7 +1444,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		const fragmentPart = Predicate.isNotUndefined(spec.frag)
 			? {fragment: {constants: {...spec.constants}, entryPoint: spec.frag, module, targets: [target]}}
 			: {}
-		return yield* Effect.tryPromise({
+		const built = yield* Effect.tryPromise({
 			catch: cause => new RenderError({cause, message: `Shader pipeline failed: ${spec.vert}`}),
 			try: () =>
 				device.createRenderPipelineAsync({
@@ -1454,6 +1461,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					vertex: {buffers: spec.buffers ?? [], entryPoint: spec.vert, module}
 				})
 		})
+		done()
+		return built
 	})
 
 	// For the pictures of the painted distance.
@@ -1487,6 +1496,74 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{concurrency: 'unbounded'}
 		)
 	})
+	const core = [
+		compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
+		compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
+		compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
+		compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
+		compile({blend: alphaBlend, buffers: pens, frag: 'outline', layout: countryLayout, vert: 'landPen'}),
+		compile({blend: alphaBlend, buffers: mist, frag: 'sprayPaint', layout: countryLayout, vert: 'sprayCard'}),
+		compile({buffers: corner, layout: castLayout, samples: 1, vert: 'castTerrain'}),
+		compile({buffers: corner, frag: 'settlePlace', layout: stampMeshLayout, samples: 1, vert: 'terrainPoint'}),
+		compile({frag: 'settlePlace', layout: stampBlockLayout, samples: 1, vert: 'blockPoint'}),
+		compile({layout: simpleLayout, samples: 1, vert: 'shade'}),
+		compile({layout: simpleLayout, samples: 1, vert: 'swing'}),
+		compile({
+			depth: Option.some(depthFormat),
+			frag: 'mirrorInk',
+			layout: simpleLayout,
+			samples: 1,
+			vert: 'mirrorWorld'
+		}),
+		compile({blend: alphaBlend, buffers: [], frag: 'outline', layout: linesLayout, vert: 'stroke'}),
+		compile({layout: simpleLayout, samples: 1, vert: 'height'}),
+		compile({layout: simpleLayout, samples: 1, vert: 'projection'}),
+		compile({buffers: [], layout: pl(basicLayout), samples: 1, vert: 'wipe'}),
+		compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
+		compile({
+			buffers: [],
+			depth: Option.some(depthFormat),
+			frag: 'mirrorSky',
+			layout: soloLayout,
+			samples: 1,
+			vert: 'tri'
+		}),
+		compile({blend: additiveBlend, buffers: [], frag: 'halo', layout: soloLayout, vert: 'lampCard'}),
+		compile({blend: alphaBlend, frag: 'leafContact', layout: stageLayout, vert: 'leafCast'}),
+		compile({blend: alphaBlend, frag: 'outline', layout: stageLayout, vert: 'crest'}),
+		compile({blend: alphaBlend, frag: 'shellInk', layout: stageLayout, vert: 'shell'}),
+		compile({...far, frag: 'farBlock', layout: shadeLayout, vert: 'world'}),
+		compile({...far, buffers: corner, frag: 'farLand', layout: landLayout, vert: 'terrain'}),
+		compile({...far, buffers: plant, frag: 'farTwig', layout: countryLayout, vert: 'twig'}),
+		compile({
+			...far,
+			buffers: [],
+			depth: Option.none(),
+			frag: 'farOutline',
+			layout: pl(fullLayout, draftLayout),
+			vert: 'tri'
+		}),
+		compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'rainVertex'}),
+		compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'dustVertex'}),
+		Effect.tap(
+			Effect.tryPromise({
+				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: lightRoom'}),
+				try: () =>
+					device.createComputePipelineAsync({
+						compute: {entryPoint: 'lightRoom', module},
+						label: 'Incident light',
+						layout: 'auto'
+					})
+			}),
+			Effect.sync(done)
+		),
+		compile({blend: alphaBlend, buffers: strokeRow, frag: 'reedInk', layout: stageLayout, vert: 'reed'}),
+		compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
+		compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
+		compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
+		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
+	] as const
+	work.total += core.length
 	// Issue all three finishes together. A first blow can tear the painted street immediately.
 	const finishes = yield* Effect.forkChild(
 		Effect.all(
@@ -1531,73 +1608,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		tuftPipe,
 		pebblePipe,
 		bedPipe
-	] = yield* Effect.all(
-		[
-			compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
-			compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
-			compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
-			compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
-			compile({blend: alphaBlend, buffers: pens, frag: 'outline', layout: countryLayout, vert: 'landPen'}),
-			compile({blend: alphaBlend, buffers: mist, frag: 'sprayPaint', layout: countryLayout, vert: 'sprayCard'}),
-			compile({buffers: corner, layout: castLayout, samples: 1, vert: 'castTerrain'}),
-			compile({buffers: corner, frag: 'settlePlace', layout: stampMeshLayout, samples: 1, vert: 'terrainPoint'}),
-			compile({frag: 'settlePlace', layout: stampBlockLayout, samples: 1, vert: 'blockPoint'}),
-			compile({layout: simpleLayout, samples: 1, vert: 'shade'}),
-			compile({layout: simpleLayout, samples: 1, vert: 'swing'}),
-			compile({
-				depth: Option.some(depthFormat),
-				frag: 'mirrorInk',
-				layout: simpleLayout,
-				samples: 1,
-				vert: 'mirrorWorld'
-			}),
-			compile({blend: alphaBlend, buffers: [], frag: 'outline', layout: linesLayout, vert: 'stroke'}),
-			compile({layout: simpleLayout, samples: 1, vert: 'height'}),
-			compile({layout: simpleLayout, samples: 1, vert: 'projection'}),
-			compile({buffers: [], layout: pl(basicLayout), samples: 1, vert: 'wipe'}),
-			compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
-			compile({
-				buffers: [],
-				depth: Option.some(depthFormat),
-				frag: 'mirrorSky',
-				layout: soloLayout,
-				samples: 1,
-				vert: 'tri'
-			}),
-			compile({blend: additiveBlend, buffers: [], frag: 'halo', layout: soloLayout, vert: 'lampCard'}),
-			compile({blend: alphaBlend, frag: 'leafContact', layout: stageLayout, vert: 'leafCast'}),
-			compile({blend: alphaBlend, frag: 'outline', layout: stageLayout, vert: 'crest'}),
-			compile({blend: alphaBlend, frag: 'shellInk', layout: stageLayout, vert: 'shell'}),
-			compile({...far, frag: 'farBlock', layout: shadeLayout, vert: 'world'}),
-			compile({...far, buffers: corner, frag: 'farLand', layout: landLayout, vert: 'terrain'}),
-			compile({...far, buffers: plant, frag: 'farTwig', layout: countryLayout, vert: 'twig'}),
-			compile({
-				...far,
-				buffers: [],
-				depth: Option.none(),
-				frag: 'farOutline',
-				layout: pl(fullLayout, draftLayout),
-				vert: 'tri'
-			}),
-			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'rainVertex'}),
-			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'dustVertex'}),
-			Effect.tryPromise({
-				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: lightRoom'}),
-				try: () =>
-					device.createComputePipelineAsync({
-						compute: {entryPoint: 'lightRoom', module},
-						label: 'Incident light',
-						layout: 'auto'
-					})
-			}),
-			compile({blend: alphaBlend, buffers: strokeRow, frag: 'reedInk', layout: stageLayout, vert: 'reed'}),
-			compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
-			compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
-			compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
-			compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
-		],
-		{concurrency: 'unbounded'}
-	)
+	] = yield* Effect.all(core, {concurrency: 'unbounded'})
 
 	timed('landPrograms', compiled)
 	const owned = Array.empty<GPUBuffer | GPUTexture>()
@@ -1940,7 +1951,18 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const sink = state.sink ?? 0
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
-			projectMatrix({aspect, eye, fov: angle, gate: state.gate ?? 0, inv: inverse, out: view, pitch, sink, yaw})
+			projectMatrix({
+				aspect,
+				eye,
+				fov: angle,
+				gate: state.gate ?? 0,
+				inv: inverse,
+				near: state.near,
+				out: view,
+				pitch,
+				sink,
+				yaw
+			})
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
 			flashSky(frame, drawOptions)

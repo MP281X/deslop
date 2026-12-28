@@ -48,8 +48,8 @@ function button(label: string, act: () => void) {
 		touch.at = performance.now()
 		act()
 	})
-	node.addEventListener('click', event => {
-		if (event.detail === 0 || performance.now() - touch.at > 700) act()
+	node.addEventListener('click', () => {
+		if (performance.now() - touch.at > 700) act()
 	})
 	return node
 }
@@ -126,7 +126,7 @@ export class Sheet {
 	private width = 0
 	private height = 0
 	private down = 0
-	private ready = false
+
 	get sink() {
 		return this.down
 	}
@@ -135,11 +135,14 @@ export class Sheet {
 	}
 	private bottom = 0
 
-	constructor(canvas: HTMLCanvasElement, signal: AbortSignal) {
+	private readonly release: () => void
+	constructor(canvas: HTMLCanvasElement, signal: AbortSignal, release: () => void) {
+		this.release = release
 		canvas.addEventListener(
 			'pointerdown',
-			() => {
-				if (hand.open) this.open()
+			event => {
+				// A second thumb landing with the menu tap is not a dismissal.
+				if (hand.open && event.isPrimary) this.open()
 			},
 			{signal}
 		)
@@ -151,7 +154,7 @@ export class Sheet {
 		this.box.hidden = true
 		this.tab.alt = ''
 		this.tab.addEventListener('load', () => {
-			this.ready = true
+			this.box.ariaBusy = 'false'
 			this.show()
 		})
 		const mini = this.mini.g.canvas
@@ -170,7 +173,7 @@ export class Sheet {
 		document.addEventListener(
 			'pointerlockchange',
 			() => {
-				if (Predicate.isNull(document.pointerLockElement) !== hand.open) this.open()
+				if (document.pointerLockElement instanceof Element === hand.open) this.open()
 			},
 			{signal}
 		)
@@ -199,13 +202,14 @@ export class Sheet {
 	}
 	private open() {
 		hand.open = !hand.open
-		if (hand.open && Predicate.isNotNull(document.pointerLockElement)) document.exitPointerLock()
+		if (hand.open) this.release()
+		if (hand.open && document.pointerLockElement instanceof Element) document.exitPointerLock()
 		save()
 		this.show()
 	}
 	private show() {
 		this.keys.g.canvas.hidden = !hand.open || !hand.settings || this.device === 'touch'
-		this.box.hidden = !hand.open || !this.ready
+		this.box.hidden = !hand.open
 		this.sign.hidden = hand.open
 		this.mini.g.canvas.hidden = hand.open || !hand.corner
 		this.draw()
@@ -269,7 +273,10 @@ export class Sheet {
 				tabs[2]
 			)
 		)
+		// Keep real, labelled controls usable even if the sheet artwork has not arrived.
+		this.box.ariaBusy = 'true'
 		this.tab.src = hand.settings ? this.plan.settings : this.plan.speed
+		if (this.tab.complete && this.tab.naturalWidth > 0) this.box.ariaBusy = 'false'
 		this.show()
 	}
 

@@ -47,7 +47,9 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 		city: options.city,
 		hands,
 		localGame,
-		sheet: new Sheet(options.canvas, yield* Effect.abortSignal),
+		sheet: new Sheet(options.canvas, yield* Effect.abortSignal, () => {
+			hands.release()
+		}),
 		streets
 	}
 })

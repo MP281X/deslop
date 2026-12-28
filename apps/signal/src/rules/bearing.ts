@@ -471,14 +471,14 @@ export class Bearing {
 			this.now.place.z * this.body.k + this.jolts.place.at.z + this.shift.z
 		)
 		this.place.add(this.body.place)
+		const bob = bySpeed(pace, BOB) * this.gait.bob * this.gait.goes * this.body.k
 		this.place.y =
 			this.body.place.y +
 			this.body.ground.ride +
 			this.high +
 			this.body.alt +
 			this.jolts.place.at.y +
-			this.lift +
-			bySpeed(pace, BOB) * this.gait.bob * this.gait.goes * this.body.k
+			(this.lift + bob) * (1 - smooth(exactHypot(this.body.ground.rail.x, this.body.ground.rail.z), 0.06, 0.24))
 		if (!this.body.act.on && this.gait.goes === 0) this.place.y = larger(this.place.y, this.body.place.y + 0.3)
 		this.lookOut(dt)
 		this.body.rig.ground = this.body.place.y
