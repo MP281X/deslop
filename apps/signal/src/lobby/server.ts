@@ -19,9 +19,12 @@ import {
 } from 'effect'
 import type {Cause} from 'effect'
 
+import type {CurrentGuest} from '@deslop/runtime/shared/auth'
+
 import {openWorld} from './checkpoint.ts'
 import {LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
 import type {LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
+import {makePlaces} from './places.ts'
 import type {Lobby, Line} from './room.ts'
 
 import {City} from '#rules/city.ts'
@@ -62,7 +65,9 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		})
 	}).pipe(Effect.repeat(Schedule.spaced('4 millis')), Effect.forkScoped)
 
-	const enter = Effect.fnUntraced(function* (payload: LobbyJoin, socket: Socket) {
+	const places = makePlaces(lobby)
+
+	const enter = Effect.fnUntraced(function* (payload: LobbyJoin, socket: Socket, guest: CurrentGuest['Service']) {
 		const queue = yield* Queue.sliding<LobbyEvent, Cause.Done>(64)
 		const now = yield* nowMs
 		const peer = peerOf(socket)
@@ -96,9 +101,11 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				)
 			}
 		}
+		if (!places.mayEnter(payload.key, guest)) return yield* LobbyError.make({message: WORLD_FULL})
 		const assigned = Option.getOrUndefined(lobby.connect(payload.key, line))
 		if (Predicate.isUndefined(assigned)) return yield* LobbyError.make({message: WORLD_FULL})
 		place.slot = assigned
+		places.hold(assigned, guest)
 		MutableHashMap.set(online, payload.key, {peer, slot: assigned})
 		peer.connected = true
 		return {line, queue, slot: assigned}
@@ -116,8 +123,8 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				return yield* LobbyError.make({message: 'Invalid input frame'})
 			}
 		}),
-		join: (payload: LobbyJoin, socket: Socket) =>
-			Effect.acquireRelease(enter(payload, socket), session =>
+		join: (payload: LobbyJoin, socket: Socket, guest: CurrentGuest['Service']) =>
+			Effect.acquireRelease(enter(payload, socket, guest), session =>
 				Effect.sync(() => {
 					lobby.disconnect(session.slot, session.line, {lost: true})
 				})

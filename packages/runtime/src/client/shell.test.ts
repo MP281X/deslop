@@ -36,9 +36,8 @@ import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {AuthError, DEVELOPER} from '#shared/auth.ts'
+import {Account, AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
-import {Account} from '#shared/schema.ts'
 
 const Frames = Data.taggedEnum<RpcMessage.FromClientEncoded>()
 

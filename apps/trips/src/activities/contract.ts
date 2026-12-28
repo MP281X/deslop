@@ -4,7 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {Tone} from '@deslop/components/tokens'
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {RpcUser} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {PushBundle, PushError} from '#push/contract.ts'
@@ -132,4 +132,4 @@ export class ActivitySnapshot extends Schema.Class<ActivitySnapshot, {readonly b
 
 export const ActivitiesRpcs = RpcGroup.make(
 	Rpc.make('activities.running', {error: PushError, payload: {bundle: PushBundle}, success: ActivitySnapshot})
-).middleware(RpcMember)
+).middleware(RpcUser)

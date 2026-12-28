@@ -22,7 +22,10 @@ import {McpSchema, McpServer, Tool, Toolkit} from 'effect/ai'
 import {McpFragment, VIEW_META, viewed} from './mcp-app.ts'
 import {layerJudged, layerStructuredTools} from './mcp.ts'
 
+import {CurrentUser, Member, UserId} from '#shared/auth.ts'
 import {answered, layerAnswers} from '#shared/spans.ts'
+
+const ACCESS = {count_item: 'user', list_items: 'user', lost_items: 'user'} as const
 
 function tool<const Name extends Lowercase<string>>(name: Name) {
 	return Tool.make(name, {parameters: Tool.EmptyParams, success: Schema.Struct({done: Schema.Boolean})})
@@ -73,7 +76,7 @@ const asked = Effect.provideService(McpSchema.McpRequestContext, {
 
 const registered = McpServer.toolkit(tools).pipe(
 	Layer.provide(handlers),
-	Layer.provideMerge(layerStructuredTools),
+	Layer.provideMerge(layerStructuredTools(ACCESS)),
 	Layer.provide(McpServer.McpServer.layer)
 )
 
@@ -106,7 +109,7 @@ it.effect(
 		const logged = MutableRef.make(0)
 		const context = yield* McpServer.toolkit(tools).pipe(
 			Layer.provide(handlers),
-			Layer.provide(layerStructuredTools),
+			Layer.provide(layerStructuredTools(ACCESS)),
 			Layer.provide(kept.registry),
 			Layer.merge(Logger.layer([Logger.make(() => MutableRef.increment(logged))])),
 			Layer.build
@@ -124,6 +127,33 @@ it.effect(
 			[{done: true}, {done: true}, {done: true}]
 		)
 		assert.strictEqual(MutableRef.get(logged), 1)
+	})
+)
+
+it.effect(
+	'runs a tool only for whom it names, and one that names nobody for the admin alone',
+	Effect.fnUntraced(function* () {
+		const kept = keeping()
+		const context = yield* McpServer.toolkit(tools).pipe(
+			Layer.provide(handlers),
+			Layer.provide(layerStructuredTools({count_item: 'admin', list_items: 'user'})),
+			Layer.provide(kept.registry),
+			Layer.build
+		)
+		const ran = Effect.fnUntraced(function* () {
+			return Array.map(
+				yield* Effect.forEach(MutableList.toArray(kept.calls), call => call({}), {concurrency: 1}),
+				answer => !Predicate.hasProperty(answer, 'isError') || answer.isError !== true
+			)
+		}, Effect.provideContext(context))
+		function as(kind: Member['kind']) {
+			return asked(
+				Effect.provideService(ran(), CurrentUser, Member.make({id: UserId.make('github:7'), kind, name: 'someone'}))
+			)
+		}
+		// In the order they were added: the list, the lost ones, the count.
+		assert.deepStrictEqual(yield* as('user'), [true, false, false])
+		assert.deepStrictEqual(yield* as('admin'), [true, true, true])
 	})
 )
 
@@ -158,7 +188,7 @@ it.effect(
 					})
 				)
 			),
-			Layer.provide(layerStructuredTools),
+			Layer.provide(layerStructuredTools({read_item: 'user'})),
 			Layer.provide(kept.registry),
 			Layer.provideMerge(layerAnswers),
 			Layer.provide(

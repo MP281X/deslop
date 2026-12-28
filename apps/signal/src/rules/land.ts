@@ -4,9 +4,10 @@ import {Array, Function, MutableRef, Number, Predicate} from 'effect'
 
 import {exactHypot, exactSin, exactTan} from './exact.ts'
 import {forRange} from './math.ts'
+import type {Vec3} from './math.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
-import type {Vec} from './vector.ts'
+import {Vec} from './vector.ts'
 
 const TEST_WIDE = 6
 const RAD = Math.PI / 180
@@ -28,6 +29,13 @@ export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 // What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
 export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number; vx: number; vy: number; vz: number}
 
+// An iron ring that takes the hook, which way it hangs out from its wall, and where whoever throws at it lands.
+export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
+
+export function ironRing(at: Vec3, to: Vec3): IronRing {
+	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
+}
+
 // A place for a fight, and which kind of enemy stands there.
 export type Encounter = {
 	readonly at: SpawnPoint
@@ -44,16 +52,13 @@ export type Land = {
 	readonly floor: (x: number, z: number, y: number) => number
 	// The bare ground, with nothing built on it.
 	readonly ground: (x: number, z: number) => number
-	// Only the rope sees the lips of roofs, never collision or the camera.
-	readonly holds: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
-	readonly returns: (at: Vec) => boolean
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
+	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
 	// Too smooth to stand on where it is steep.
 	readonly slick: (x: number, z: number, y: number) => boolean
 	readonly start: LandStart
-	readonly street: (x: number, z: number, y: number) => boolean
 	readonly sweep: (at: Vec, alt: number) => void
 	readonly tick: (tick: number) => void
 	// The height of the water there, minus infinity where there is none.
@@ -115,9 +120,6 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	)
 	const boxes = [...ledges, ...sideWalls, ...endWalls]
 	const solids = [...boxes, ...posts]
-	function near(x: number, z: number, radius: number) {
-		return Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius)
-	}
 	return {
 		back: Function.constFalse,
 		encounters: [],
@@ -132,15 +134,14 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			return best.current === -Infinity && inside ? Infinity : best.current
 		},
 		ground: testGroundHeight,
-		holds: near,
-		near,
-		returns: Function.constTrue,
+		near: (x, z, radius) =>
+			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
 		ride: Function.constFalse,
+		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
 		roof: Function.constant(Infinity),
 		slick: Function.constFalse,
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
-		street: (x, z, y) => y <= testGroundHeight(x, z) + 2,
 		sweep: Function.constVoid,
 		tick: Function.constVoid,
 		water: () => -Infinity

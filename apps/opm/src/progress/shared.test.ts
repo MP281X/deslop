@@ -11,7 +11,7 @@ import {empty, received, recorded, sent} from './shared.ts'
 
 import {makeCatalogue} from '#chapters/catalogue.ts'
 import {ChapterNumber, Position, ProgressPoint, keyOf} from '#chapters/contract.ts'
-import {Chapters} from '#chapters/server.ts'
+import {readingMigrations} from '#chapters/migrations.ts'
 import {PlannedTurn} from '#chapters/shared.ts'
 
 const key = keyOf({number: ChapterNumber.make(240), series: 'manga'})
@@ -42,7 +42,7 @@ it('leaves a chapter already finished at its last page alone when reading on', (
 	assert.strictEqual(recorded(done, PlannedTurn.make(Struct.assign(turn(5), {finish: true})), now), done)
 })
 
-it.layer(Layer.merge(Layer.provideMerge(Chapters.migrations, layerMemoryStore), Digest.layerWebCrypto))(test => {
+it.layer(Layer.merge(Layer.provideMerge(readingMigrations, layerMemoryStore), Digest.layerWebCrypto))(test => {
 	test.effect(
 		'stores the last received place, even a lower page with an older date, and clamps a repaired chapter',
 		Effect.fnUntraced(function* () {

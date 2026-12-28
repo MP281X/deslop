@@ -27,6 +27,7 @@ import {TestClock} from 'effect/testing'
 import {Apns} from '@deslop/runtime/server/apns'
 import {NotificationDevices, Registered} from '@deslop/runtime/server/notifications'
 import {Origins} from '@deslop/runtime/server/origins'
+import {Owner, Phones} from '@deslop/runtime/server/owner'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
 import {SessionId} from '@deslop/runtime/shared/auth'
@@ -334,8 +335,10 @@ function goes(activities: RunningActivities) {
 
 // A pinned airport clock and real files, so a restart reopens the database the last run wrote.
 it.layer(
-	Layer.merge(
+	Layer.mergeAll(
 		NodeServices.layer,
+		Layer.succeed(Owner, {directory: '/data', everyone: false, person: Option.none()}),
+		Phones.layer,
 		Layer.succeed(Origins, Origins.of({app: new URL('https://trips.example.test'), domain: Option.none()}))
 	)
 )(test => {

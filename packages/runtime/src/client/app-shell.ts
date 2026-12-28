@@ -8,11 +8,12 @@ import {SIGN_IN_FAILED, SIGN_OUT_FAILED} from '@deslop/components/components'
 import {SignedIn} from '@deslop/components/model'
 
 import {LaunchShown, LaunchSink} from '#client/launch.ts'
-import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
+import {needsSignInCause, refusalOf} from '#client/live-stream.ts'
 import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
 import {signedIn, unconfirmed} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
 import {NOWHERE} from '#client/workspace.ts'
+import {isWaiting} from '#shared/auth.ts'
 import type {AuthError} from '#shared/auth.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 
@@ -80,7 +81,7 @@ function appShell(options: {readonly name: string}) {
 			appName: options.name,
 			authenticate: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
 			now: model.now,
-			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses. `signInFailed` is whether the last sign-in, or the sign-out before it, failed, its reason then the text.
+			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses or has yet to approve. `signInFailed` is whether the last sign-in, or the sign-out before it, failed, its reason then the text.
 			problem: (reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) => {
 				const held = Option.liftPredicate(unconfirmed.message, () => model.session.access === 'held')
 				if (
@@ -96,13 +97,20 @@ function appShell(options: {readonly name: string}) {
 					return Option.some({
 						signIn: true,
 						signInFailed: Option.isSome(failure),
-						text: Option.getOrElse(failure, Function.constant(`Sign in to ${options.name}`))
+						text: Option.getOrElse(failure, Function.constant(`Sign in to ${options.name}`)),
+						waiting: false
 					})
 				}
-				if (Array.some(reads, read => AsyncResult.isFailure(read) && isDeniedCause(read.cause))) {
-					return Option.some({signIn: false, signInFailed: false, text: 'This account has no access'})
-				}
-				return Option.none()
+				return pipe(
+					reads,
+					Array.findFirst(read => (AsyncResult.isFailure(read) ? refusalOf(read.cause) : Option.none())),
+					Option.map(refusal => ({
+						signIn: false,
+						signInFailed: false,
+						text: refusal.message,
+						waiting: isWaiting(refusal)
+					}))
+				)
 			},
 			retry: p.part((el, event: string) => el.on(event, ShellMessage.Retry())),
 			signingIn: p.isRunning(Authenticate)
@@ -187,14 +195,17 @@ function problemOf(
 ) {
 	return Option.match(shell.problem(screen.reads), {
 		onNone: () =>
-			Option.liftPredicate({back: true, signIn: false, signInFailed: false, text: NOWHERE}, () => screen.routeMissing),
+			Option.liftPredicate(
+				{back: true, signIn: false, signInFailed: false, text: NOWHERE, waiting: false},
+				() => screen.routeMissing
+			),
 		onSome: refusal =>
 			pipe(
 				signInError,
 				Option.filter(() => refusal.signIn && !refusal.signInFailed),
 				Option.match({
 					onNone: () => ({...refusal, back: false}),
-					onSome: text => ({back: false, signIn: true, signInFailed: true, text})
+					onSome: text => ({back: false, signIn: true, signInFailed: true, text, waiting: false})
 				}),
 				Option.some
 			)

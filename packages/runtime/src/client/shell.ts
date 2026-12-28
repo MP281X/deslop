@@ -12,8 +12,7 @@ import {isDeniedCause, isRefusal, isOutage, isOutdated, liveStream, watchQuery} 
 import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {isSavedRead} from '#client/snapshot.ts'
-import {AuthError} from '#shared/auth.ts'
-import {Account} from '#shared/schema.ts'
+import {Account, AuthError} from '#shared/auth.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
 const retired = RpcClientError.RpcClientError.make({

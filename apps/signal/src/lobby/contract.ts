@@ -3,7 +3,7 @@ import {Number, Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {RpcGuest} from '@deslop/runtime/shared/auth'
 
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -45,11 +45,11 @@ export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: 
 }) {}
 
 export const LobbyRpcs = RpcGroup.make(
-	Rpc.make('lobby.again', {payload: {key: SeatKey}}).middleware(RpcMember),
-	Rpc.make('lobby.input', {error: LobbyError, payload: LobbyInput}).middleware(RpcMember),
+	Rpc.make('lobby.again', {payload: {key: SeatKey}}).middleware(RpcGuest),
+	Rpc.make('lobby.input', {error: LobbyError, payload: LobbyInput}).middleware(RpcGuest),
 	Rpc.make('lobby.join', {error: LobbyError, payload: LobbyJoin, stream: true, success: LobbyEvent}).middleware(
-		RpcMember
+		RpcGuest
 	),
-	Rpc.make('lobby.leave', {payload: {key: SeatKey}}).middleware(RpcMember),
-	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcMember)
+	Rpc.make('lobby.leave', {payload: {key: SeatKey}}).middleware(RpcGuest),
+	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcGuest)
 )

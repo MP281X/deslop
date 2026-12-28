@@ -78,7 +78,6 @@ function halfHull(points: readonly Vec[]) {
 	)
 }
 
-export type Eave = {readonly drop: number; readonly lip: number}
 export type Placed = {
 	readonly axes: readonly [Vec, Vec, Vec]
 	readonly centre: Vec
@@ -100,7 +99,6 @@ type Bounds = {
 }
 
 export class Solid {
-	readonly eave: Option.Option<Eave>
 	readonly axes: readonly [Vec, Vec, Vec]
 	readonly centre: Vec
 	readonly far: number
@@ -118,9 +116,8 @@ export class Solid {
 	z0: number
 	z1: number
 
-	constructor(placed: Placed, eave = Option.none<Eave>(), bounds = Option.none<Bounds>()) {
+	constructor(placed: Placed, bounds = Option.none<Bounds>()) {
 		const [right, up, front] = placed.axes
-		this.eave = eave
 		this.axes = placed.axes
 		this.centre = placed.centre
 		this.half = placed.half
@@ -452,7 +449,6 @@ export class Sunk {
 
 export type BoxOptions = {
 	readonly a?: number
-	readonly eave?: Eave
 	readonly hx: number
 	readonly hz: number
 	readonly name?: string
@@ -468,20 +464,16 @@ export function makeBox(options: BoxOptions) {
 	const angle = options.a ?? 0
 	const c = exactCos(angle)
 	const s = exactSin(angle)
-	return new Solid(
-		{
-			axes: [new Vec(c, 0, s), new Vec(0, 1, 0), new Vec(-s, 0, c)],
-			centre: new Vec(options.x, (options.y0 + options.y1) / 2, options.z),
-
-			half: new Vec(options.hx, (options.y1 - options.y0) / 2, options.hz),
-			moves: false,
-			name: options.name ?? 'box',
-			prop: options.prop ?? false,
-			radius: 0,
-			stand: options.stand ?? true
-		},
-		Option.fromUndefinedOr(options.eave)
-	)
+	return new Solid({
+		axes: [new Vec(c, 0, s), new Vec(0, 1, 0), new Vec(-s, 0, c)],
+		centre: new Vec(options.x, (options.y0 + options.y1) / 2, options.z),
+		half: new Vec(options.hx, (options.y1 - options.y0) / 2, options.hz),
+		moves: false,
+		name: options.name ?? 'box',
+		prop: options.prop ?? false,
+		radius: 0,
+		stand: options.stand ?? true
+	})
 }
 
 export type PostOptions = {

@@ -113,7 +113,7 @@ function floorDistance(a: Fighter, b: Fighter) {
 
 function holds(me: Fighter) {
 	const hauled: Option.Option<Fighter> = me.hook.hauled
-	if (Option.isSome(hauled)) return hauled
+	if (Option.exists(hauled, one => one.kind.foe)) return hauled
 	if (me.foe.slot >= FRIENDS && !me.foe.dead && me.act.def.power > 0) return Option.some(me.foe)
 	return Option.none<Fighter>()
 }
@@ -208,14 +208,18 @@ export class Many {
 		return Option.match(this.fighter(slot), {onNone: Function.constant(-1), onSome: fighter => fighter.foe.slot})
 	}
 
+	private there(slot: number) {
+		return Option.filter(this.fighter(slot), () => this.on[slot] === 1)
+	}
+
 	private enemy(slot: number) {
-		return Option.filter(this.fighter(slot), fighter => fighter.kind.foe && this.on[slot] === 1)
+		return Option.filter(this.there(slot), fighter => fighter.kind.foe)
 	}
 
 	private fighterAt(slot: number, at: SpawnPoint, kind: Kind) {
 		const seed = slot < FRIENDS ? this.seed * 0.37 + 0.1 + slot * 3.1 : this.seed * 0.53 + 0.6 + (slot - FRIENDS) * 3.1
 		return new Fighter(
-			{chronicle: this.chronicle, enemy: foe => this.enemy(foe), kind, land: this.land, slot},
+			{chronicle: this.chronicle, kind, land: this.land, other: one => this.there(one), slot},
 			{...at, seed}
 		)
 	}
@@ -533,7 +537,7 @@ export class Many {
 		)
 		if (options.loads) {
 			for (const pair of Array.zip(this.present, targets)) {
-				const foe = Option.filter(this.fighter(pair[1]), () => this.on[pair[1]] === 1)
+				const foe = this.there(pair[1])
 				pair[0].fighter.turnTo(Option.getOrElse(foe, Function.constant(this.nobody)), this.nobody)
 			}
 		}

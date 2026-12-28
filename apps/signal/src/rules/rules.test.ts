@@ -18,6 +18,7 @@ import {
 	exactTan,
 	exactTanh
 } from './exact.ts'
+import type {Fighter} from './fighter.ts'
 import {AID, Game} from './game.ts'
 import {Journal} from './journal.ts'
 import {BODY_RADIUS, createTestLand} from './land.ts'
@@ -27,8 +28,7 @@ import {Pilot} from './pilot.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
-import {Vec} from './vector.ts'
-import {ActorInput, ENEMIES, FRIENDS, HZ, RUN, Word, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
 // Steps of a stair, up ahead.
 function stair(_: number, z: number) {
@@ -536,7 +536,7 @@ describe('what a friend asks', () => {
 		const sender = new Commands()
 		const receiver = new Commands()
 		forRange(1, 13, tick => {
-			sender.put(tick, {gesture: tick === 4 ? gestureOf(Word.Parry) : 0, stick: 0, to: new Vec()})
+			sender.put(tick, {gesture: tick === 4 ? gestureOf(Word.Parry) : 0, stick: 0})
 		})
 		assert.deepStrictEqual(receiver.hear(sender.packet(6), 6, 5), Option.some(true))
 		assert.strictEqual(receiver.refused, 1)
@@ -549,7 +549,7 @@ describe('what a friend asks', () => {
 	it('carries a late stick for at most its unplayed duration without replaying the parry', () => {
 		const sender = new Commands()
 		const receiver = new Commands()
-		sender.put(6, {gesture: gestureOf(Word.Parry), stick: 83, to: new Vec()})
+		sender.put(6, {gesture: gestureOf(Word.Parry), stick: 83})
 		receiver.hear(sender.packet(6), 30, 30)
 		forRange(31, 38, tick => {
 			receiver.carry(tick)
@@ -562,7 +562,7 @@ describe('what a friend asks', () => {
 
 	it('refuses what nobody could have sent', () => {
 		const sender = new Commands()
-		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700, to: new Vec()})
+		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700})
 		const good = sender.packet(3)
 		const none = Option.none<boolean>()
 		assert.deepStrictEqual(new Commands().hear(good.subarray(0, -1), 3, 0), none)
@@ -571,29 +571,19 @@ describe('what a friend asks', () => {
 		assert.deepStrictEqual(new Commands().hear(good, 3, 0), Option.some(true))
 	})
 
-	it('brings a hook where it was shown, and refuses one that nobody could have thrown', () => {
+	it('brings a hook to whom or what it was thrown at, and refuses one that nobody could have thrown', () => {
 		const sent = new ActorInput()
 		sent.word = Word.Hook
-		sent.side = 3
-		sent.to.put(12.015625, 6.5, -40.25)
-		const sender = new Commands()
-		sender.put(3, {gesture: sent.gesture, stick: 0, to: sent.to})
-		const receiver = new Commands()
-		assert.deepStrictEqual(receiver.hear(sender.packet(3), 3, 0), Option.some(true))
 		const got = new ActorInput()
-		receiver.get(3, got)
-		assert.deepStrictEqual(Struct.pick(got, ['side', 'who', 'word']), {side: 3, who: -1, word: Word.Hook})
-		assert.deepStrictEqual(Struct.pick(got.to, ['x', 'y', 'z']), Struct.pick(sent.to, ['x', 'y', 'z']))
-		sent.who = FRIENDS + 2
-		got.ask(sent.gesture)
-		assert.strictEqual(got.who, FRIENDS + 2)
-		for (const wrong of [
-			{gesture: gestureOf(Word.Hook) + 7, stick: 0, to: sent.to},
-			{gesture: gestureOf(Word.Hook), stick: 0, to: new Vec(0, Infinity, 0)}
-		]) {
-			sender.put(3, wrong)
-			assert.deepStrictEqual(new Commands().hear(sender.packet(3), 3, 0), Option.none<boolean>())
+		for (const who of [0, FRIENDS + 2, RINGS + 3]) {
+			sent.who = who
+			got.ask(sent.gesture)
+			assert.deepStrictEqual(Struct.pick(got, ['who', 'word']), {who, word: Word.Hook})
 		}
+		sent.who = ACTORS
+		const sender = new Commands()
+		sender.put(3, {gesture: sent.gesture, stick: 0})
+		assert.deepStrictEqual(new Commands().hear(sender.packet(3), 3, 0), Option.none<boolean>())
 	})
 
 	it('comes back as it was sent', () => {
@@ -612,6 +602,93 @@ describe('what a friend asks', () => {
 		assert.strictEqual(back.lock, input.lock)
 		assert.strictEqual(back.word, input.word)
 		assert.strictEqual(back.held, input.held)
+	})
+})
+
+// One friend, and somebody else before him.
+class Throw {
+	readonly asked = makeInputs()
+	readonly game = new Game(createTestLand())
+	readonly me: Fighter
+	readonly other: Fighter
+
+	constructor(slot: number, z: number) {
+		this.game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		this.game.join(slot, Option.some({x: 0, y: this.game.land.floor(0, z, 9), yaw: Math.PI, z}))
+		this.me = Option.getOrThrow(this.game.m.fighter(0))
+		this.other = Option.getOrThrow(this.game.m.fighter(slot))
+	}
+
+	// What one of them asks in the next step, and nothing after it.
+	ask(slot: number, word: number, who = -1) {
+		const input = Option.getOrThrow(Array.get(this.asked, slot))
+		input.word = word
+		input.who = who
+		input.way = Math.PI / 2
+		wait(this.game, 1, this.asked)
+		input.done()
+	}
+}
+
+describe('the hook', () => {
+	it.each([false, true])('brings a friend to his side and leaves him as he was, fallen: %s', isFallen => {
+		const two = new Throw(1, 9)
+		if (isFallen) fell(two.game, 1)
+		two.ask(0, Word.Hook, 1)
+		wait(two.game, 30)
+		assert.isTrue(two.other.away)
+		wait(two.game, 200)
+		assert.isBelow(two.me.place.distance(two.other.place), 1.6)
+		assert.closeTo(two.me.place.z, 0, 0.3)
+		assert.closeTo(two.other.place.y, 0, 0.05)
+		assert.strictEqual(two.other.dead, isFallen)
+	})
+
+	it('lets a friend finish his blow, and dash out of it at any moment', () => {
+		const two = new Throw(1, 9)
+		two.ask(1, Word.Cut)
+		two.ask(0, Word.Hook, 1)
+		wait(two.game, 12)
+		assert.strictEqual(two.other.act.name, 'cut1')
+		wait(two.game, 60)
+		assert.strictEqual(two.other.act.name, 'tow')
+		two.ask(1, Word.Dodge)
+		assert.strictEqual(two.other.act.name, 'dodge')
+		wait(two.game, 120)
+		assert.isAbove(two.other.place.z, 2)
+	})
+
+	it('brings him to an enemy that is no lighter than he is', () => {
+		const two = new Throw(FRIENDS, 12)
+		two.ask(0, Word.Hook, FRIENDS)
+		wait(two.game, 30)
+		assert.strictEqual(two.me.act.name, 'haul')
+		wait(two.game, 60)
+		assert.isAbove(two.me.place.z, 5)
+		assert.isAbove(two.other.place.z, two.me.place.z)
+	})
+
+	it.each([0, 9])('brings a light enemy to him, open for a blow, unless it is hardened: %d s', steel => {
+		const two = new Throw(FRIENDS, 12)
+		two.other.weight = 40
+		two.other.steel = steel
+		two.ask(0, Word.Hook, FRIENDS)
+		const names = Array.makeBy(150, () => {
+			wait(two.game, 1)
+			return two.other.act.name
+		})
+		assert.strictEqual(Array.contains(names, 'broken'), steel === 0)
+		assert.isBelow(two.me.place.z, 1)
+	})
+
+	it('brings him up to a ring and takes nothing else', () => {
+		const two = new Throw(1, 24)
+		const ring = Option.getOrThrow(Array.head(two.game.land.rings))
+		two.ask(1, Word.Hook, Number.increment(RINGS))
+		assert.isFalse(two.other.act.on)
+		two.ask(1, Word.Hook, RINGS)
+		wait(two.game, 200)
+		assert.isBelow(two.other.place.distance(ring.to), 0.8)
 	})
 })
 

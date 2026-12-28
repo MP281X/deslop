@@ -2,15 +2,16 @@ import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema}
 
 import {Headers, HttpServerError, UrlParams} from 'effect/http'
 
-import {CLIENT_HEADER} from '#shared/auth.ts'
+import {CLIENT_HEADER, CONNECTION_HEADER, PORT_HEADER, STATED_PORT_HEADER} from '#shared/auth.ts'
+import type {Access} from '#shared/auth.ts'
 import {layerSpans} from '#shared/spans.ts'
 
 // What Effect's server and MCP spans say of the caller, and what they typed or followed, which may carry a click id.
 const CALLER = ['client.address', 'mcp.session.id', 'url.full', 'url.path', 'url.query', 'user_agent.original']
 
-// Whether strangers open this app. What it records then says what happened, never who asked: routes, durations, results and errors, without an address, a browser, a referrer, a cookie or a session.
-export const Strangers = Context.Reference('@deslop/runtime/server/strangers/Strangers', {
-	defaultValue: Function.constFalse
+// Whom this app opens to. What one records that others than the admin open says what happened, never who asked: routes, durations, results and errors, without an address, a browser, a referrer, a cookie or a session.
+export const OpenTo = Context.Reference<Access>('@deslop/runtime/server/strangers/OpenTo', {
+	defaultValue: Function.constant('admin')
 })
 
 // Why a request failed, never what was asked.
@@ -34,6 +35,9 @@ export const layerWithoutCallers = Layer.mergeAll(
 		Effect.map(Headers.CurrentRedactedNames, names => [
 			...names,
 			CLIENT_HEADER,
+			PORT_HEADER,
+			STATED_PORT_HEADER,
+			CONNECTION_HEADER,
 			'referer',
 			'user-agent',
 			/^(?:cf-connecting-ip|forwarded|sec-ch-.+|tailscale-.+|true-client-ip|x-forwarded-.+|x-real-ip)$/u

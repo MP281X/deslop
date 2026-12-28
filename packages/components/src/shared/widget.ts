@@ -91,6 +91,8 @@ export function figureWidget(
 			App: mark => pictured(Record.get<string, string>(appMarks, mark.app)),
 			Brand: mark => pictured(Option.some(brandMarks[mark.brand])),
 			Logo: mark => pictured(Option.some(mark.source)),
+			// A widget fetches no picture.
+			Person: () => ({picture: Option.none<string>(), symbol: Option.some<string>('person.crop.circle')}),
 			Symbol: mark => ({picture: Option.none<string>(), symbol: Option.some<string>(mark.symbol)})
 		}),
 		// As on the wall: a dot for the usual and less.

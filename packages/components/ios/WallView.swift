@@ -32,6 +32,12 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let value: String?
   }
 
+  // What is pressed on it at once, on its row and opened. The one that leads stands on the accent.
+  struct Act: Decodable, Equatable, Identifiable {
+    let id, label, symbol: String
+    let leads: Bool
+  }
+
   // What ends for good once its question is answered.
   struct Removal: Decodable, Equatable {
     let id, label, question, symbol: String
@@ -73,14 +79,17 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let value: String
   }
 
-  // Its picture, whose own pixels show when it is an app's, or a symbol in its ink.
+  // Its picture, whose own pixels show when it is an app's, a symbol in its ink, or where a person's picture is and the initial that stands for it until then.
   struct Icon: Decodable, Equatable {
+    let initial: String?
+    let person: String?
     let pixel: Bool?
     let source: String?
     let symbol: String?
     let tint: String?
   }
 
+  let acts: [Act]
   // A symbol on its mark's corner.
   let badge: String?
   let card: [Row]
@@ -101,6 +110,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let past: Bool
   let parts: [Part]
   let removal: Removal?
+  // It waits for a decision: a row over the others, with what decides about it.
+  let row: Bool
   // On the wall it shows its first further number and who shares it.
   let shared: Bool
   // It stands under the others, its mark over a small graph.
@@ -190,13 +201,23 @@ struct WallView: ExpoSwiftUI.View {
   private var tabletop: Bool { pose?.tabletop == true }
   private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
   private var root: WallTile? { tiles.first { $0.id == opened } }
+  private var stands: [WallTile] { tiles.filter { !$0.row } }
   private var beside: String { inPlace ? root?.id ?? "" : "" }
   private var asks: Bool { root != nil && (asking != nil || !props.failure.isEmpty) }
 
   // The opened tile stands first where it opens in place, and alone while its question keeps it there on a folded phone.
   private var drawn: [WallTile] {
-    guard let first = tiles.first(where: { $0.id == beside }) else { return tiles }
-    return wide ? [first] + tiles.filter { $0.id != beside } : [first]
+    guard let first = tiles.first(where: { $0.id == beside }) else { return stands }
+    return wide ? [first] + stands.filter { $0.id != beside } : [first]
+  }
+
+  // Whoever waits for a decision, over the tiles: one under the other, or two beside each other where there is room.
+  private var rows: some View {
+    LazyVGrid(columns: Array(repeating: GridItem(spacing: SmallPlan.gap), count: wide ? 2 : 1), spacing: SmallPlan.gap) {
+      ForEach(tiles.filter(\.row)) { tile in
+        AskingRow(tile: tile, props: props) { openTile(tile.id) }
+      }
+    }
   }
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
@@ -280,7 +301,7 @@ struct WallView: ExpoSwiftUI.View {
       .clipShape(.stage)
       .padding(.horizontal, 10)
       .padding(.vertical, 8)
-    } else if let lead = tiles.first {
+    } else if let lead = stands.first {
       TabletopLead(tile: lead, open: {
         withTransaction(.still) { tapped = lead.id }
         pick(lead.id)
@@ -291,10 +312,13 @@ struct WallView: ExpoSwiftUI.View {
   // Below the hinge on a half-open Duo: the remaining tiles in balanced rows.
   @ViewBuilder
   private var tabletopRest: some View {
-    let exclude = (inPlace ? root?.id : nil) ?? tiles.first?.id
-    let shown = tiles.filter { $0.id != exclude }
-    if !shown.isEmpty {
-      TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
+    let exclude = (inPlace ? root?.id : nil) ?? stands.first?.id
+    let shown = stands.filter { $0.id != exclude }
+    VStack(spacing: 0) {
+      if tiles.contains(where: \.row) { rows.padding(.horizontal, 10).padding(.top, 8) }
+      if !shown.isEmpty {
+        TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
+      }
     }
   }
 
@@ -305,15 +329,18 @@ struct WallView: ExpoSwiftUI.View {
     }
     let closed = entries.map(\.tile).filter { $0.id != beside }
     let margin: CGFloat = 10
-    return WallLayout(
-      plan: plan, pages: closed.count(where: \.page), small: closed.count(where: \.small), opens: !beside.isEmpty,
-      fold: pose?.fold.map { $0 - margin }
-    ) {
-      ForEach(entries, id: \.id) { entry in
-        tileView(entry.tile, leads: entry.leads)
-          .zIndex(entry.tile.id == beside || entry.tile.id == tapped ? 2 : entry.leads ? 1 : 0)
-          .transition(.opacity)
-          .hingeSecondHalf()
+    return VStack(spacing: SmallPlan.gap) {
+      if tiles.contains(where: \.row) { rows }
+      WallLayout(
+        plan: plan, pages: closed.count(where: \.page), small: closed.count(where: \.small), opens: !beside.isEmpty,
+        fold: pose?.fold.map { $0 - margin }
+      ) {
+        ForEach(entries, id: \.id) { entry in
+          tileView(entry.tile, leads: entry.leads)
+            .zIndex(entry.tile.id == beside || entry.tile.id == tapped ? 2 : entry.leads ? 1 : 0)
+            .transition(.opacity)
+            .hingeSecondHalf()
+        }
       }
     }
     .padding(.horizontal, margin)
@@ -599,14 +626,22 @@ struct TileFace: View {
       VStack(spacing: 0) {
         Spacer(minLength: 0)
         TileIcon(icon: tile.icon, side: min(size.width * 0.5, size.height * 0.47), squared: true)
+          .opacity(tile.dimmed ? 0.35 : 1)
           .overlay(alignment: .bottomTrailing) {
             if let badge = tile.badge { TileBadge(symbol: badge, side: min(size.width * 0.5, size.height * 0.47)) }
           }
           .hourValue(tile)
         Spacer(minLength: 0)
-        TileDay(hours: tile.hours, color: tile.color, bins: size.width < 90 ? 12 : 24, onRed: false)
-          .frame(width: size.width * 0.77, height: size.height * 0.17).hourTrack(tile)
-        Spacer(minLength: 0)
+        if !tile.hours.isEmpty {
+          TileDay(hours: tile.hours, color: tile.color, bins: size.width < 90 ? 12 : 24, onRed: false)
+            .frame(width: size.width * 0.77, height: size.height * 0.17).hourTrack(tile)
+          Spacer(minLength: 0)
+        } else if tile.icon.person != nil {
+          // Two pictures can be alike, so a person's name stands under theirs.
+          Text(tile.name).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            .frame(width: size.width * 0.86)
+          Spacer(minLength: 0)
+        }
       }
       .frame(width: size.width, height: size.height)
     }
@@ -657,7 +692,9 @@ struct TileIcon: View {
   var body: some View {
     let bare = squared && icon.pixel != true
     Group {
-      if let picture = icon.source.flatMap(InlinePictures.picture) {
+      if let person = icon.person {
+        PersonPicture(address: person, initial: icon.initial ?? "", side: side)
+      } else if let picture = icon.source.flatMap(InlinePictures.picture) {
         Image(uiImage: picture).resizable().interpolation(icon.pixel == true ? .none : .high)
           .padding(bare ? side * 0.14 : 0)
           .background(bare ? Color(white: 0.05) : .clear)
@@ -676,6 +713,92 @@ struct TileIcon: View {
     .overlay { RoundedRectangle.icon(side).strokeBorder(.primary.opacity(0.08)) }
     .accessibilityHidden(true)
   }
+}
+
+// A person's picture over their initial, which shows until it is in and where there is none.
+private struct PersonPicture: View {
+  let address, initial: String
+  let side: CGFloat
+  @State private var picture: UIImage?
+
+  var body: some View {
+    ZStack {
+      Color(uiColor: .tertiarySystemFill)
+      if let picture {
+        Image(uiImage: picture).resizable().scaledToFill()
+      } else {
+        Text(initial).font(.beside(side * 0.46)).foregroundStyle(.secondary)
+      }
+    }
+    .task(id: address) {
+      guard let url = URL(string: address) else { return }
+      let asked = KeptPictures.cleared
+      while !Task.isCancelled, KeptPictures.cleared == asked {
+        if let (data, _) = try? await KeptPictures.data(from: url, asked: asked) {
+          if !Task.isCancelled { picture = UIImage(data: data) }
+          return
+        }
+        try? await Task.sleep(for: .seconds(10))
+      }
+    }
+  }
+}
+
+// Somebody who waits: their picture and name, which open them, and what decides about them in one tap.
+private struct AskingRow: View {
+  let tile: WallTile
+  @ObservedObject var props: WallProps
+  let open: () -> Void
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button(action: open) {
+        HStack(spacing: 12) {
+          TileIcon(icon: tile.icon, side: 40)
+          Text(tile.name).font(.headline).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
+          Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity)
+        .contentShape(.rect)
+      }
+      .buttonStyle(TilePress())
+      .accessibilityLabel(tile.spoken)
+      ForEach(tile.acts) { act in
+        ActButton(act: act, tile: tile, props: props) {
+          Image(systemName: act.symbol).font(.headline).frame(width: 22, height: 22)
+        }
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("\(act.label) \(tile.name)")
+      }
+    }
+    .padding(.horizontal, 12)
+    .frame(height: 64)
+    .background(Color(uiColor: .secondarySystemGroupedBackground))
+    .clipShape(.tile)
+  }
+}
+
+// Acts at once, on the accent where it is the one most likely meant.
+private struct ActButton<Face: View>: View {
+  let act: WallTile.Act
+  let tile: WallTile
+  @ObservedObject var props: WallProps
+  @ViewBuilder let face: () -> Face
+
+  var body: some View {
+    Group {
+      if act.leads {
+        Button(action: press) { face().foregroundStyle(Color(token: props.ink) ?? .white) }
+          .buttonStyle(.borderedProminent).tint(Color(token: props.accent))
+      } else {
+        Button(action: press, label: face).buttonStyle(.bordered).tint(.primary)
+      }
+    }
+    .controlSize(.large)
+    .disabled(props.running)
+  }
+
+  private func press() { props.onAct(["action": act.id, "tile": tile.id]) }
 }
 
 // The one number, as large as its tile allows, and its words: beside it where the tile is low, else under it.
@@ -1284,6 +1407,11 @@ private struct OpenedTile: View {
       .accessibilityElement(children: .combine)
     case let .actions(takes, link, alone):
       HStack(spacing: 8) {
+        ForEach(tile.acts) { act in
+          ActButton(act: act, tile: tile, props: props) {
+            Text(act.label).font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+          }
+        }
         if takes { paste.disabled(props.running) }
         if let link, let address = URL(string: link.url) {
           Link(destination: address) {
