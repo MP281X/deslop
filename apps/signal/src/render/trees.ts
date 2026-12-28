@@ -45,18 +45,18 @@ const SUNNY = 21
 const PLAIN = 12
 // Plants whose shadow is laid over the ground again in one picture.
 const TENDED = 6
+// The number of the wood's first corner in the programs it shares with the leaves and the clumps.
+const WOOD = 100
 
 export type Allocate = (usage: number, record: ArrayBufferView | number) => GPUBuffer
 // What one stands on there when coming from this height, infinite where there is nothing.
 export type Ground = (x: number, z: number, y: number) => number
 export type Programs = {
 	readonly cast: GPURenderPipeline
-	readonly core: GPURenderPipeline
 	readonly ink: GPURenderPipeline
-	readonly leafShade: GPURenderPipeline
 	readonly leaves: GPURenderPipeline
-	readonly twigs: GPURenderPipeline
-	readonly woodShade: GPURenderPipeline
+	readonly shade: GPURenderPipeline
+	readonly solid: GPURenderPipeline
 }
 export type Picture = {readonly group: GPUBindGroup; readonly pass: Brush}
 
@@ -349,11 +349,11 @@ export class Trees {
 		})
 		if (this.shadeLeaf.count === 0) return
 		this.bind(options.pass, options.group)
-		this.shadeLeaf.draw(this.queue, options.pass, this.programs.leafShade)
+		this.shadeLeaf.draw(this.queue, options.pass, this.programs.shade)
 		options.pass.setIndexBuffer(this.fold, 'uint16')
 		options.pass.drawIndexed(6, this.shadeLeaf.count, 12)
-		this.shadeWood.draw(this.queue, options.pass, this.programs.woodShade)
-		options.pass.draw(3, this.shadeWood.count)
+		this.shadeWood.draw(this.queue, options.pass, this.programs.shade)
+		options.pass.draw(3, this.shadeWood.count, WOOD)
 	}
 	draw(options: Picture) {
 		if (this.leaf.count === 0 && this.wood.count === 0 && this.core.count === 0) return
@@ -362,11 +362,11 @@ export class Trees {
 		options.pass.setIndexBuffer(this.fold, 'uint16')
 		if (this.bent > 0) options.pass.drawIndexed(12, this.bent)
 		if (this.leaf.count > this.bent) options.pass.drawIndexed(6, this.leaf.count - this.bent, 12, 0, this.bent)
-		this.wood.draw(this.queue, options.pass, this.programs.twigs)
-		options.pass.draw(3, this.wood.count)
+		this.wood.draw(this.queue, options.pass, this.programs.solid)
+		options.pass.draw(3, this.wood.count, WOOD)
 		options.pass.setPipeline(this.programs.ink)
 		options.pass.draw(3, this.wood.count)
-		this.core.draw(this.queue, options.pass, this.programs.core)
+		this.core.draw(this.queue, options.pass, this.programs.solid)
 		if (this.close > 0) options.pass.draw(60, this.close)
 		if (this.far > 0) options.pass.draw(24, this.far, 0, this.close)
 	}
