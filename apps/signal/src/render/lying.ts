@@ -74,13 +74,13 @@ function groundOf(lying: Option.Option<Lying>) {
 // Whether what was told for one still holds for another.
 export function isStill(told: Option.Option<Lying>, now: Option.Option<Lying>) {
 	if (Option.isNone(told) && Option.isNone(now)) return true
-	return pipe(
+	return Option.exists(
 		Option.zipWith(
 			groundOf(told),
 			groundOf(now),
 			(a, b) => Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.radius - b.radius) + 1.5 * Math.abs(a.wash - b.wash)
 		),
-		Option.exists(far => far < GOES)
+		far => far < GOES
 	)
 }
 
