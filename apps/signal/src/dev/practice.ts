@@ -474,7 +474,8 @@ export class Practice implements FriendsSession {
 			this.owed -= 1
 			this.advance(readInput)
 		}
-		return Option.some({seconds: (this.game.m.tick + this.owed) / HZ, ...Struct.pick(this.shown(0), ['x', 'y', 'z'])})
+		const at = this.shown(0)
+		return Option.some({seconds: (this.game.m.tick + this.owed) / HZ, x: at.x, y: at.y, z: at.z})
 	}
 
 	private advance(readInput: (tick: number) => ActorInput) {
