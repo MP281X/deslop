@@ -142,7 +142,6 @@ fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a
  }
  return solidAir(stitch(c,print,w),w);
 }
-fn leaves(clip:vec4f,fade:f32)->bool{return fade>0.&&fract(52.982*fract(dot(floor(clip.xy),vec2f(.06711056,.00583715))))<fade;}
 // the sheet is a hole onto a painted place: three layers, one behind the other, in the lower half of his art. uv: 0..1 over the whole window
 // the fire: three tones, drawn anew ten times a second (T goes in steps). p: metres in the window, x from its middle, y up; T 0: it stands still
 fn flames(p:vec2f,T:f32,to:vec3f)->vec3f{
@@ -174,12 +173,11 @@ fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
  let back=glows(far.rgb,beat);var c=mix(flames(U*P+O,T,back),back,far.a);c=mix(c,glows(mid.rgb,beat),smoothstep(.5-w,.5+w,mid.a));c=embers((uv+t*.60/(1.+q*1.9))*P+O,time,1.,3.,c);
  c=mix(c,glows(near.rgb,beat),smoothstep(.5-w,.5+w,near.a));return embers((uv+t*.10)*P+O,time,1.9,11.,c);
 }
-struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32,@location(6) @interpolate(flat) fade:f32}
+struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32}
 @vertex fn pane(@location(0) p:vec3f,@location(3) uv:vec2f)->Pane{
- return Pane(frame.viewProj*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[0].z+bones[6].z,bones[1].z+bones[7].z,bones[2].z+bones[8].z)),normalize(vec3f(bones[0].x+bones[6].x,bones[1].x+bones[7].x,bones[2].x+bones[8].x)),bones[66].z,bones[TONES+1u].w);
+ return Pane(frame.viewProj*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[0].z+bones[6].z,bones[1].z+bones[7].z,bones[2].z+bones[8].z)),normalize(vec3f(bones[0].x+bones[6].x,bones[1].x+bones[7].x,bones[2].x+bones[8].x)),bones[66].z);
 }
 @fragment fn paneFire(i:Pane)->@location(0) vec4f{
- if(leaves(i.clip,i.fade)){discard;}
  return vec4f(solidAir(through(i.uv,i.e,i.front,i.side,i.time),i.w),1.);}
 // A single dye over the obstruction. The same coverage mask on every
 // triangle keeps the fade even where the arm lies across the chest.
@@ -196,7 +194,7 @@ struct Imprint{@location(0) dye:vec4f,@builtin(sample_mask) mask:u32}
 @fragment fn figure(i:Seen)->@location(0) vec4f{
  // Dry flecks remain on the paper when the ally's line is gone.
  let colour=painted(i);
- if(leaves(i.clip,i.fade)){discard;}
+ if(i.fade>0. && fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))))<i.fade){discard;}
  return colour;
 }
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i).rgb,1.);}

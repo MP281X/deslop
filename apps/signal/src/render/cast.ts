@@ -84,7 +84,8 @@ function bindSlotMesh(
 	const pane: number = slot.model.look.pack.pane
 	pass.setPipeline(body)
 	pass.drawIndexed(cut.corners - pane, 1, pane)
-	if (pane === 0) return
+	// Close to the lens the sheet stands open: he is seen through it.
+	if (pane === 0 || slot.fading) return
 	pass.setPipeline(fire)
 	pass.drawIndexed(pane)
 }
