@@ -123,6 +123,7 @@ export class Framing {
 	private readonly wide = new Spring(56)
 	private readonly pan = new Spring()
 	private readonly tilt = new Spring()
+	private lost = 0
 	private readonly prior = new Angle()
 	private readonly lens = new Projection(this.eye)
 	private readonly lead = new Vec()
@@ -170,14 +171,20 @@ export class Framing {
 		)
 	}
 
-	whole(hero: Framed, lock: Option.Option<Framed>, dt: number, options: {readonly fresh: boolean}, direction: number) {
-		const base = this.aspect > 1 ? 48 : 56
-		const foe = Option.getOrUndefined(lock)
-		if (Predicate.isNotUndefined(foe)) {
-			this.pair(hero, foe, base, dt, options)
-			return
-		}
-		const lead = options.fresh
+	private course(turn: number, ideal: number, wanted: number) {
+		const room = Math.atan(this.aspect * Math.tan(54 * RAD))
+		const miss = bearing(turn - this.prior.yaw - wanted)
+		// Do not give the clearance detour control of the stick. Keep the
+		// composition on its own side of the travel cone, spending extra
+		// field of view while the lens climbs past an obstruction.
+		const course = bearing(this.yaw - this.prior.yaw)
+		const extra = bearing(wanted + miss - clamp(miss, -room, room) - course)
+		// Do not keep limiting the course if an obstruction has already
+		// kept him outside the picture for a third of a second.
+		return this.lost >= 0.33 ? bearing(ideal - this.prior.yaw) : bearing(course + clamp(extra, -40 * RAD, 40 * RAD))
+	}
+	private ahead(hero: Framed, dt: number, options: {readonly fresh: boolean}) {
+		return options.fresh
 			? STILL
 			: this.lead
 					.put(
@@ -186,6 +193,16 @@ export class Framing {
 						hero.velocity.z - (this.eye.z - this.old.z) / dt
 					)
 					.scale(0.07)
+	}
+	whole(hero: Framed, lock: Option.Option<Framed>, dt: number, options: {readonly fresh: boolean}, direction: number) {
+		const base = this.aspect > 1 ? 48 : 56
+		if (options.fresh) this.lost = 0
+		const foe = Option.getOrUndefined(lock)
+		if (Predicate.isNotUndefined(foe)) {
+			this.pair(hero, foe, base, dt, options)
+			return
+		}
+		const lead = this.ahead(hero, dt, options)
 		const aim = this.aim
 		aim.point(0, 0)
 		this.keep({hero, lead}, aim)
@@ -213,14 +230,7 @@ export class Framing {
 		const turn = Math.hypot(mid.x, mid.z) < 1 ? this.yaw : ideal
 		// If a wall pins the arm during a fall, frame him from where it
 		// actually is. Keep the original course inside the available cone.
-		const room = Math.atan(this.aspect * Math.tan(54 * RAD))
-		const miss = bearing(turn - this.prior.yaw - wanted)
-		// Do not give the clearance detour control of the stick. Keep the
-		// composition on its own side of the travel cone, spending extra
-		// field of view while the lens climbs past an obstruction.
-		const course = bearing(this.yaw - this.prior.yaw)
-		const extra = bearing(wanted + miss - clamp(miss, -room, room) - course)
-		const desired = bearing(course + clamp(extra, -40 * RAD, 40 * RAD))
+		const desired = this.course(turn, ideal, wanted)
 		const dx =
 			direction === 0 || options.fresh
 				? desired
@@ -235,6 +245,7 @@ export class Framing {
 		this.prior.point(this.prior.yaw + dx * part, this.prior.pitch + dy * part)
 		this.look(this.prior.yaw, this.prior.pitch)
 		this.include(hero.rig.chest.at, hero.rig.head.at)
+		this.lost = this.seen(hero.rig.chest.at) ? 0 : this.lost + dt
 	}
 
 	// Keep both bodies in one cone. Spend room in the lens before turning

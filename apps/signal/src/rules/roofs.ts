@@ -22,9 +22,9 @@ const FOUR = [0, 1, 2, 3] as const
 const OVER = [0.75, 0.6, 0.9, 1.2, 1.7] as const
 // Metres of rope at most.
 export const REACH = 22
+// Allow for a step between seeing the sign and sending the throw.
+const ROPE = REACH + 1.5
 const CLOCK = Array.makeBy(6, index => (index * Math.PI) / 6)
-// How much a slope that holds his feet may rise over them, .84 m apart.
-const SLOPE = 0.87
 // Right under a wall the way goes round the edge: how high over it and how far out.
 const ROUND = Array.flatMap(Array.range(0, 5), nth => [
 	{out: 0.75, up: 0.5 + nth * 0.55},
@@ -32,7 +32,7 @@ const ROUND = Array.flatMap(Array.range(0, 5), nth => [
 ])
 
 // What the hook takes: a place on the edge of a roof, or an enemy.
-const TRIES = Array.range(0, OVER.length + Number.decrement(ROUND.length))
+const TRIES = Array.range(0, OVER.length + Number.increment(ROUND.length))
 export type Hold = {
 	readonly at: Vec
 	// The way out of the edge, nothing for an enemy.
@@ -105,20 +105,33 @@ export class Roofs {
 	gather(x: number, z: number) {
 		this.atX = x
 		this.atZ = z
-		this.close = this.land.holds(x, z, REACH)
+		this.close = this.land.holds(x, z, ROPE)
 	}
 
 	// Good enough to stand on: one level or one even slope that holds his feet, a body's room to every wall, dry.
-	isGood(place: Vec, close: readonly Solid[] = this.close) {
+	isGood(place: Vec, close: readonly Solid[] = this.close, lip = Option.none<Hold>()) {
+		const edge = Option.getOrUndefined(lip)
 		if (Math.abs(this.land.floor(place.x, place.z, place.y + 0.1) - place.y) > 0.06) return false
 		if (this.land.water(place.x, place.z) > place.y - 0.2) return false
+		const depth = Predicate.isUndefined(edge)
+			? 9
+			: (edge.at.x - place.x) * edge.out.x + (edge.at.z - place.z) * edge.out.z
 		const sides = Array.map(CLOCK, angle => {
 			const x = exactSin(angle) * 0.42
 			const z = exactCos(angle) * 0.42
-			return Tuple.make(this.rise(place, x, z), this.rise(place, -x, -z))
+			// By the lip only the inward foot needs ground beneath it.
+			const out = x * (edge?.out.x ?? 0) + z * (edge?.out.z ?? 0)
+			if (Math.abs(out) > depth - 0.03) {
+				const sign = out > 0 ? -1 : 1
+				const rise = Math.abs(this.rise(place, x * sign, z * sign))
+				return {even: rise <= 0.435, flat: rise <= 0.16}
+			}
+			const a = this.rise(place, x, z)
+			const b = this.rise(place, -x, -z)
+			return {even: Math.abs(a + b) < 0.1 && Math.abs(a - b) < 0.87, flat: Math.abs(a) <= 0.16 && Math.abs(b) <= 0.16}
 		})
-		const flat = Array.every(sides, side => Math.abs(side[0]) <= 0.16 && Math.abs(side[1]) <= 0.16)
-		const even = Array.every(sides, side => Math.abs(side[0] + side[1]) < 0.1 && Math.abs(side[0] - side[1]) < SLOPE)
+		const flat = Array.every(sides, side => side.flat)
+		const even = Array.every(sides, side => side.even)
 		return (
 			(flat || (even && !this.land.slick(place.x, place.z, place.y))) &&
 			!Array.some(
@@ -143,7 +156,7 @@ export class Roofs {
 		this.eye.put(from.x, from.y + 1.45, from.z)
 		this.spot.put(hold.at.x + hold.out.x * 0.08, hold.at.y + (hold.who < 0 ? 0.06 : 0), hold.at.z + hold.out.z * 0.08)
 		return (
-			Number.between(this.spot.distance(this.eye), {maximum: REACH, minimum: LEAST}) &&
+			Number.between(this.spot.distance(this.eye), {maximum: ROPE, minimum: LEAST}) &&
 			!Array.some(this.close, solid => this.cut.through(solid, this.eye, this.spot, 0.02))
 		)
 	}
@@ -160,9 +173,9 @@ export class Roofs {
 		return !Array.some(this.close, solid => this.cut.through(solid, this.bend, this.spot, 0.02))
 	}
 
-	inReach(from: Vec, at: Vec) {
+	inReach(from: Vec, at: Vec, route: {readonly over: boolean}) {
 		this.eye.put(from.x, from.y + 1.45, from.z)
-		return Number.between(this.eye.distance(at), {maximum: REACH, minimum: LEAST})
+		return Number.between(this.eye.distance(at), {maximum: ROPE, minimum: route.over ? LEAST : 0})
 	}
 
 	// One try at the curve. A phone may budget the tries over multiple pictures;
@@ -176,9 +189,7 @@ export class Roofs {
 		}
 		const up = OVER[n]
 		if (Predicate.isUndefined(up)) {
-			const round = ROUND[n - OVER.length]
-			if (Predicate.isUndefined(round)) return -1
-			return this.roundEdge(from, hold, round) ? 1 : 0
+			return this.steep(n - OVER.length, from, hold)
 		}
 		const share = a / (a + b)
 		const level = from.y + (hold.to.y - from.y) * share + 0.25
@@ -193,6 +204,16 @@ export class Roofs {
 		return this.free(from, hold.to) ? 1 : 0
 	}
 
+	private steep(index: number, from: Vec, hold: Hold) {
+		const round = ROUND[index]
+		if (Predicate.isUndefined(round)) {
+			const extra = index - ROUND.length
+			if (extra > 1) return -1
+			this.tried.between(from, hold.to, 0.12).y = larger(from.y, hold.to.y) + (extra === 1 ? 5 : 2.5)
+			return this.free(from, hold.to) ? 1 : 0
+		}
+		return this.roundEdge(from, hold, round) ? 1 : 0
+	}
 	private roundEdge(from: Vec, hold: Hold, round: {readonly out: number; readonly up: number}) {
 		this.tried.put(
 			hold.at.x + hold.out.x * round.out,
@@ -257,15 +278,20 @@ export class Roofs {
 				u * u * from.z + 2 * u * t * bend.z + t * t * to.z
 			)
 		})
+		// Give him the first metre to leave a wall already touching him.
+		const inWay = (solid: Solid, points: readonly Vec[]) => {
+			const skip = points[0] === line[0] && this.hits(solid, from) ? 3 : 0
+			return Array.some(points, (p, i) => i >= skip && this.hits(solid, p))
+		}
 		this.bar = Option.filter(this.bar, solid => Array.some(near, one => one === solid))
-		if (Option.exists(this.bar, solid => Array.some(line, p => this.hits(solid, p)))) {
+		if (Option.exists(this.bar, solid => inWay(solid, line))) {
 			this.work -= 1.5
 			return false
 		}
 		this.work -= 2 + near.length * 0.1
 		for (const part of Array.chunksOf(line, 8)) {
 			for (const wall of near) {
-				if (Array.some(part, p => this.hits(wall, p))) {
+				if (inWay(wall, part)) {
 					this.bar = Option.some(wall)
 					return false
 				}

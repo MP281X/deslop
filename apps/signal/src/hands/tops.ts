@@ -3,10 +3,9 @@
 import {Array, Struct, MutableHashMap, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import {exactHypot} from '#rules/exact.ts'
-import {onGrid} from '#rules/hook.ts'
 import type {Land} from '#rules/land.ts'
 import {larger, smaller} from '#rules/math.ts'
-import {Roofs, bare, halfOf} from '#rules/roofs.ts'
+import {bare, halfOf} from '#rules/roofs.ts'
 import {Cut} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
@@ -26,41 +25,7 @@ const RINGS = pipe(
 	Array.sortWith(Struct.get('d'), Number.Order)
 )
 
-export class Place {
-	readonly at: Vec
-	readonly along: number
-	readonly to = new Vec()
-	foot = 0
-	until = 0
-	far = 0
-	checked = false
-	bad = false
-	ready = false
-	measure(land: Land, lip: Lip) {
-		this.checked = true
-		const floor = land.floor(this.at.x + lip.out.x * 0.6, this.at.z + lip.out.z * 0.6, this.at.y)
-		this.foot = Math.fround(floor)
-		this.bad = this.at.y - floor < (Option.getOrUndefined(lip.solid.eave)?.drop ?? 1.6)
-		return !this.bad
-	}
-	accepted() {
-		return this.ready
-	}
-	accept() {
-		this.ready = true
-	}
-	reject() {
-		this.bad = true
-	}
-	defer(now: number, view: {readonly wide: boolean}) {
-		if (view.wide) this.far = now + 900
-		else this.until = now + 130
-	}
-	constructor(at: Vec, along: number) {
-		this.at = at
-		this.along = along
-	}
-}
+export type Place = {readonly at: Vec; bad: boolean; checked: boolean}
 
 export class Lip {
 	readonly solid: Solid
@@ -75,7 +40,17 @@ export class Lip {
 	readonly wide: number
 	readonly step: number
 	readonly places: readonly Place[]
+	bad = 0
 	tick = 0
+	check(point: Place, land: Land) {
+		const place: Place = point
+		if (place.checked) return false
+		place.checked = true
+		const floor = land.floor(place.at.x + this.out.x * 0.6, place.at.z + this.out.z * 0.6, place.at.y)
+		place.bad = place.at.y - floor < (Option.getOrUndefined(this.solid.eave)?.drop ?? 1.6)
+		if (place.bad) this.bad += 1
+		return true
+	}
 	constructor(solid: Solid, side: number, which: {readonly along: boolean; readonly turn: number}) {
 		this.solid = solid
 		this.side = side
@@ -91,7 +66,7 @@ export class Lip {
 		this.step = steps > 0 ? (this.end * 2) / steps : 1
 		this.places = Array.makeBy(Number.increment(steps), index => {
 			const along = index * this.step - this.end
-			return new Place(new Vec().sum(this.at, this.line, along), along)
+			return {at: new Vec().sum(this.at, this.line, along), bad: false, checked: false}
 		})
 	}
 }
@@ -124,7 +99,7 @@ export class Tops {
 	private readonly seen = new WeakMap<Solid, number>()
 	private readonly cells = MutableHashMap.empty<number, Cell>()
 	private readonly edges = new WeakMap<Solid, readonly Lip[]>()
-	private readonly roofs: Roofs
+
 	private readonly todo = Array.empty<Lip>()
 	private pending = Option.none<Part>()
 	private index = 0
@@ -142,7 +117,6 @@ export class Tops {
 
 	constructor(land: Land) {
 		this.land = land
-		this.roofs = new Roofs(land)
 	}
 
 	make(x: number, z: number, radius: number, steps: number) {
@@ -246,26 +220,8 @@ export class Tops {
 	}
 
 	judge(lip: Lip, place: Place) {
-		if (place.bad || place.ready) return false
-		if (!place.checked && !place.measure(this.land, lip)) return false
-		for (const depth of [2, 0.8]) {
-			const by = smaller(depth, lip.wide)
-			const p = place.to.put(
-				onGrid(place.at.x - lip.out.x * by),
-				onGrid(place.at.y),
-				onGrid(place.at.z - lip.out.z * by)
-			)
-			const walls = this.within(p, p, 0.7)
-			if (Option.isNone(walls)) return true
-			if (Option.exists(walls, close => this.roofs.isGood(p, close))) {
-				place.accept()
-				return true
-			}
-		}
-		place.reject()
-		return true
+		return lip.check(place, this.land)
 	}
-
 	private cell(i: number, j: number) {
 		return Option.getOrUndefined(MutableHashMap.get(this.cells, key(i, j)))
 	}

@@ -53,6 +53,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 
 	onReady({
 		away: link.away,
+		dry() {
+			sound.event({n: 'dry'})
+		},
 		feel(feeling) {
 			link.feel(Feeling.make(feeling))
 		},

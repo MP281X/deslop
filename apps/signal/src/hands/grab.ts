@@ -1,4 +1,4 @@
-import {MutableRef, Number, Option, Predicate, pipe} from 'effect'
+import {Array, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Aim, Aimed} from './aim.ts'
 import type {Signs} from './chalk.ts'
@@ -10,13 +10,18 @@ import type {Dot} from './strokes.ts'
 // meet on the right, draw just one grip; either place still takes the touch.
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, larger, smaller} from '#rules/math.ts'
+import {smaller} from '#rules/math.ts'
 import type {Hold} from '#rules/roofs.ts'
 import {Vec} from '#rules/vector.ts'
 
 const SLANT = -0.35
 const TOUCH = 64
-const CLEAR = 104
+const RIM = [
+	[0.34, 0],
+	[-0.34, 0],
+	[0, 0.34],
+	[0, -0.34]
+] as const
 
 function low(height: number) {
 	return smaller(340, height * 0.46)
@@ -26,21 +31,19 @@ function distance(a: Dot, b: Dot) {
 	return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
-// Stay clear of the life bar and both thumb zones, even if the edge
-// itself lies outside or behind the lens.
-function stay(point: Vec, lens: Lens, thumb: Dot, clear: number) {
-	const p = lens.project(point, {absolute: true})
-	const bottom = lens.high - low(lens.high) - 22
-	const x = clamp(p.x, lens.left + 44, lens.wide - lens.right - 44)
+// Do not point at anything hidden behind a thumb, the life bar or the frame.
+export function visible(lens: Lens, point: Vec, options: {readonly kept: boolean; readonly quiet: boolean}) {
+	const at = lens.project(point)
+	const k = options.kept ? 12 : 0
 	const corner =
-		!Number.between(x, {maximum: lens.wide - lens.right - 200, minimum: lens.left + 200}) || p.y > lens.high - 90
-	const border = p.far <= 0.1 || (corner && p.y > bottom)
-	const y = larger(border ? bottom : p.y, lens.top + (x < lens.left + 222 ? 58 : 26))
-	const at = {x, y}
-	if (distance(at, thumb) < clear) {
-		at.x = thumb.x + (hand.left ? 1 : -1) * Math.sqrt(larger(0, clear * clear - (y - thumb.y) ** 2))
-	}
-	return {at, moved: p.far <= 0.1 || distance(at, p) > 1}
+		!options.quiet && !Number.between(at.x, {maximum: lens.wide - lens.right - 200, minimum: lens.left + 200})
+	return (
+		at.far >= 0.3 &&
+		at.x > lens.left + 44 - k &&
+		at.x < lens.wide - lens.right - 44 + k &&
+		at.y > lens.top + (at.x < lens.left + 222 ? 84 : 52) - k &&
+		at.y < lens.high - (corner ? low(lens.high) + 22 : 90) + k
+	)
 }
 
 function along(lens: Lens, p: Vec, x: number, z: number) {
@@ -57,9 +60,13 @@ type Seen = {readonly at: Vec; readonly key: number; readonly kind: string; read
 export class Grab {
 	held = false
 	private aimed = Option.none<Aimed>()
-	private down = Option.none<Hold>()
+	private down = Option.none<Aimed>()
+	private last = Option.none<Aimed>()
+	private seenAt = -1e9
+	private request = Option.none<{readonly mark: Aimed; readonly start: number}>()
+	dry = false
 	private aim = Option.none<Aim>()
-	private flying = false
+
 	private readonly edges: () => Edges
 	private readonly keys = MutableRef.make(0)
 	private sign = Option.none<Seen>()
@@ -75,39 +82,66 @@ export class Grab {
 		return {x: hand.left ? edges.left + 74 : edges.wide - edges.right - 74, y: edges.high - low(edges.high) - 64}
 	}
 
+	private seen() {
+		return performance.now() - this.seenAt < 200 ? this.last : this.aimed
+	}
 	touch(at: Dot) {
-		if (Option.isNone(this.aimed) && !this.flying) return false
-		if (distance(at, this.place) > TOUCH && !Option.exists(this.target, one => distance(one, at) <= TOUCH)) {
+		const mark = this.seen()
+		if (
+			distance(at, this.place) > TOUCH &&
+			(Option.isNone(mark) || !Option.exists(this.target, one => distance(one, at) <= TOUCH))
+		) {
 			return false
 		}
-		this.down = Option.map(this.aimed, aimed => aimed.hold)
+		this.down = mark
 		this.held = true
 		return true
 	}
-
 	press() {
+		const mark = this.held ? this.down : this.seen()
 		this.held = true
-		const current = Option.map(this.aimed, aimed => aimed.hold)
-		const down = Option.getOrUndefined(this.down)
-		if (
-			Predicate.isNotUndefined(down) &&
-			!Option.contains(current, down) &&
-			Option.exists(this.aim, aim => aim.still(down))
-		) {
-			return this.down
-		}
-		return current
+		this.dry = Option.isNone(mark)
+		const start = performance.now()
+		this.request = Option.map(mark, one => ({mark: one, start}))
+		return this.retry(start)
 	}
-
+	retry(at: number) {
+		return Option.flatMap(this.request, one => {
+			const age = at - one.start
+			const hold = Option.flatMap(this.aim, aim => aim.pressed(one.mark, age))
+			if (Option.isSome(hold) || age > 1200) {
+				this.request = Option.none()
+				this.dry = Option.isNone(hold)
+			}
+			return hold
+		})
+	}
 	leave() {
 		this.down = Option.none()
 		this.held = false
 	}
-
+	clear() {
+		this.leave()
+		this.request = Option.none()
+		this.aimed = Option.none()
+		this.last = Option.none()
+		this.target = Option.none()
+	}
 	see(me: Fighter, aim: Aim, from: Parameters<Aim['look']>[0]) {
-		this.flying = me.hook.flying
+		if (me.dead || !Option.contains(this.aim, aim)) this.clear()
 		this.aim = Option.some(aim)
-		this.aimed = me.hook.available && !me.act.hauls ? aim.look(from) : Option.none()
+		this.aimed = me.act.hauls ? Option.none() : aim.look(from)
+		if (Option.isSome(this.aimed)) {
+			this.last = this.aimed
+			this.seenAt = performance.now()
+		}
+	}
+	destination(me: Fighter) {
+		return pipe(
+			this.aimed,
+			Option.map(mark => mark.hold.to),
+			Option.orElse(() => me.hook.landing)
+		)
 	}
 
 	write(
@@ -119,13 +153,13 @@ export class Grab {
 		const mark = pipe(
 			this.aimed,
 			Option.filter(() => !me.act.hauls),
-			Option.map(aimed => this.grip(aimed, lens, options, signs))
+			Option.map(aimed => this.grip(aimed, lens, options))
 		)
 		if (Option.isNone(mark)) {
 			this.sign = Option.none()
 			if (!me.act.hauls) this.shared = false
 		}
-		this.target = Option.map(mark, grip => grip.at)
+		if (Option.isSome(mark)) this.target = Option.map(mark, grip => grip.at)
 		signs.put(0, mark, options.at)
 		const show = !options.quiet && !this.shared && (Option.isSome(mark) || me.act.hauls)
 		signs.put(
@@ -135,42 +169,27 @@ export class Grab {
 		)
 	}
 
-	private grip(aimed: Aimed, lens: Lens, options: {readonly quiet: boolean}, signs: Signs) {
-		const thumb = this.place
-		const first = stay(aimed.sign, lens, thumb, 0)
+	private grip(aimed: Aimed, lens: Lens, options: {readonly quiet: boolean}) {
+		const at = lens.project(aimed.sign, {absolute: true})
 		const foe = aimed.hold.who >= 0
-		const one =
-			!options.quiet &&
-			!foe &&
-			first.at.x > lens.wide / 2 !== hand.left &&
-			distance(first.at, thumb) < (this.shared ? 160 : 130)
-		this.shared = one
-		const spot = one ? first : stay(aimed.sign, lens, thumb, CLEAR)
-		const angle = foe ? SLANT : along(lens, aimed.sign, aimed.hold.out.z, -aimed.hold.out.x)
-		Option.map(this.aim, aim => {
-			for (const scratch of aim.others) {
-				const next = stay(scratch.pick.at, lens, thumb, CLEAR)
-				if (!next.moved && distance(next.at, spot.at) > 70) {
-					signs.faint({
-						angle: along(lens, scratch.pick.at, scratch.pick.edge.line.x, scratch.pick.edge.line.z),
-						at: next.at
-					})
-				}
-			}
-		})
-		const edge = aimed.below ? 'wall' : 'roof'
-		const kind = spot.moved ? 'border' : edge
+		if (!foe) {
+			const to: Vec = aimed.hold.to
+			at.y =
+				Array.reduce(RIM, at.y, (y, by) =>
+					smaller(y, lens.project(new Vec(to.x + by[0], to.y, to.z + by[1]), {absolute: true}).y)
+				) - 13
+		}
+		this.shared = !options.quiet && distance(at, this.place) < (this.shared ? 160 : 130)
 		return {
-			angle,
-			at: spot.at,
-			held: one && this.held,
-			key: this.key(aimed.hold, foe ? `enemy${aimed.hold.who}` : kind)
+			angle: foe ? SLANT : along(lens, aimed.sign, aimed.hold.out.z, -aimed.hold.out.x),
+			at,
+			held: this.shared && this.held,
+			key: this.key(aimed.hold, foe ? `enemy${aimed.hold.who}` : 'roof')
 		}
 	}
-
 	private key(hold: Hold, kind: string) {
 		const old = Option.getOrUndefined(this.sign)
-		const rise = kind === 'wall' ? 0 : hold.at.y - (old?.at.y ?? 0)
+		const rise = hold.at.y - (old?.at.y ?? 0)
 		const key =
 			Predicate.isNotUndefined(old) &&
 			old.kind === kind &&

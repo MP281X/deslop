@@ -8,7 +8,7 @@ import chalkCode from './chalk.wgsl?raw'
 import {company} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
-import {Grab} from './grab.ts'
+import {Grab, visible} from './grab.ts'
 import {Input, Press} from './input.ts'
 import {Lens} from './lens.ts'
 import {Marks, livesOf} from './marks.ts'
@@ -54,7 +54,7 @@ export type Scene = {
 	readonly player: Option.Option<Player>
 	// Since the last picture.
 	readonly seconds: number
-	readonly sees: (point: Vec) => boolean
+
 	readonly standing: readonly Standing[]
 	readonly visible: readonly Standing[]
 }
@@ -81,7 +81,7 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				corners: 1,
 				name: 'cord',
 				parts: [3, 1, 4],
-				room: 4096,
+				room: 5120,
 				shared: 16,
 				solid: true,
 				step: 'vertex'
@@ -192,6 +192,10 @@ export class Hands {
 	// Once a picture, before the steps of it.
 	tick(at: number, ms: number) {
 		this.ears.tick(at, ms)
+		Option.map(this.grab.retry(performance.now()), hold => {
+			this.asked = [...this.asked, {held: 0, hold: Option.some(hold), way: 0, word: Word.Hook}]
+			if (!this.grab.held) this.say(Word.Unhook)
+		})
 		const heard = this.touch.glass.hear()
 		for (const said of heard) this.marks.hear(said, at)
 		this.asked = [
@@ -231,6 +235,11 @@ export class Hands {
 		return this.input
 	}
 
+	takeClick() {
+		const dry = this.grab.dry
+		this.grab.dry = false
+		return dry
+	}
 	private hook(options: {readonly down: boolean}) {
 		if (options.down) {
 			const hold = this.grab.press()
@@ -249,10 +258,9 @@ export class Hands {
 		Option.map(scene.player, player => {
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
-				lock: scene.lock,
 				now: scene.at,
 				pitch: scene.eye.pitch,
-				shows: scene.sees,
+				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
 				yaw: scene.eye.yaw
 			})
 			this.grab.write(player.me, lens, how, this.strokes.chalk)
@@ -261,6 +269,11 @@ export class Hands {
 		company(this.strokes.marks, lens, scene.standing)
 		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
 		this.ropes(scene, lens)
+		Option.map(scene.player, player =>
+			Option.map(this.grab.destination(player.me), to => {
+				this.strokes.cords.ring(to, scene.at, how)
+			})
+		)
 		this.strokes.chalk.write(scene.at, {keys: this.device === 'keys', still: how.still})
 		brushes.stroke.draw(pass, this.strokes.marks, this.glass)
 		brushes.cord.draw(pass, this.strokes.cords, view)

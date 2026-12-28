@@ -17,7 +17,7 @@ import {Vec} from './vector.ts'
 import type {ActorInput} from './wire.ts'
 
 // Seconds in which a thumb that leaves again only tapped.
-const TAP = 0.16
+const TAP = 0.18
 // Seconds until the hook bites and he leaves the ground.
 const OUT = 0.045
 // Seconds it is tried again when something came between.
@@ -25,7 +25,7 @@ const LATE = 0.12
 // Metres a second at the start.
 const FIRST = 22
 // Metres a second when he stands.
-const LAST = 8
+const LAST = 5
 // Metres a second he keeps when he jumps out of it.
 const FREE = 17
 // Metres a second he falls at most.
@@ -77,7 +77,7 @@ export function onGrid(value: number) {
 
 // The place that was told is on top of it.
 function isOn(solid: Solid, to: Vec) {
-	if (bare(solid) || !(Math.abs(onGrid(solid.y1) - to.y) <= 0.001)) return false
+	if (bare(solid) || !(Math.abs(solid.y1 - to.y) <= (Option.isSome(solid.eave) ? 1 : 0.01))) return false
 	const [right] = solid.axes
 	const [wide, deep] = halfOf(solid)
 	const x = to.x - solid.centre.x
@@ -104,7 +104,6 @@ export class Hook {
 
 	// Bent once by a dash.
 	private bent = false
-	private early = false
 	// The way out of the edge.
 	private readonly edge = new Vec()
 	private far = 0
@@ -159,6 +158,9 @@ export class Hook {
 		return this.fighter.alt > 0 && this.fighter.act.flies
 	}
 
+	get landing() {
+		return this.flying && this.out && !this.jumped && this.left > 1 ? Option.some(this.course.to) : Option.none<Vec>()
+	}
 	private get left() {
 		return this.course.left
 	}
@@ -208,8 +210,8 @@ export class Hook {
 	private fits(hold: Hold) {
 		const here = this.here()
 		const over = !this.roofs.sees(here, hold)
-		if (over && (this.fighter.alt > 0 || !this.roofs.inReach(here, hold.at))) return false
-		return this.roofs.isGood(hold.to) && this.roofs.plan(here, hold, {over})
+		if ((over && this.fighter.alt > 0) || !this.roofs.inReach(here, hold.at, {over})) return false
+		return this.roofs.isGood(hold.to, this.roofs.close, Option.some(hold)) && this.roofs.plan(here, hold, {over})
 	}
 
 	prey(slot: number, options: {readonly skip: boolean}) {
@@ -262,7 +264,6 @@ export class Hook {
 		this.tip = 0
 		this.held = true
 		this.out = false
-		this.early = false
 		this.safe = false
 		this.fighter.ready = false
 		this.thrown = this.fighter.alt > 0
@@ -277,12 +278,11 @@ export class Hook {
 		if (this.thrown) this.lift()
 	}
 
-	// The thumb leaves. A tap counts as let go once the rope has him.
+	// The thumb leaves. A tap lands on the sign; only a longer hold throws him past it.
 	drop() {
 		if (!this.held) return
 		this.held = false
 		if (!this.fighter.act.hauls || this.who >= 0) return
-		this.early = true
 		if (this.since >= TAP) this.fling(Option.none())
 	}
 
@@ -311,7 +311,6 @@ export class Hook {
 	// one straight behind it, else as far back on his own as it goes. The stick, or a dash, bends that a little.
 	private fling(dash: Option.Option<number>) {
 		if (!this.out) return
-		this.early = false
 		this.gather()
 		const on = this.flat > 1 ? this.fan(this.heading) : this.way
 		pipe(
@@ -526,7 +525,6 @@ export class Hook {
 			this.loose(act, dt)
 			return
 		}
-		if (this.early && this.since >= TAP) this.fling(Option.none())
 		if (!this.fighter.act.hauls) this.lean(dt)
 		this.pull(dt)
 	}
@@ -866,7 +864,6 @@ export class Hook {
 		this.way = tape.num(this.way)
 		this.who = tape.num(this.who)
 		this.bent = tape.flag({on: this.bent})
-		this.early = tape.flag({on: this.early})
 		this.held = tape.flag({on: this.held})
 		this.jumped = tape.flag({on: this.jumped})
 		this.out = tape.flag({on: this.out})

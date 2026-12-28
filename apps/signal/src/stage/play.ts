@@ -96,6 +96,7 @@ export type FeelingSnapshot = {
 
 export type FriendsSession = {
 	readonly away: Float64Array
+	readonly dry: () => void
 	readonly feel: (feeling: FeelingSnapshot) => void
 	readonly frame: (
 		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
@@ -284,6 +285,18 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		)
 		const arrival = new Arrival({x: spawn[0], y: spawn[1], z: spawn[2]})
 		const setup = yield* Fiber.join(map)
+		// Prepare every program, including the chalk and weather, before revealing the first picture.
+		const world = yield* setup.motion.running({
+			...setup.located,
+			canvas,
+			engine,
+			run: effect => {
+				runStretch(effect)
+			},
+			screen: options.screen,
+			sight: yield* Fiber.join(sight)
+		})
+		const effects = yield* Fiber.join(fight)
 		const street =
 			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
 		document.body.classList.toggle('returning', !street)
@@ -305,17 +318,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		// Do not show the running world until the whole cast is ready.
 		engine.cast.add(yield* Fiber.join(foe))
 		yield* Fiber.join(distant)
-		const world = yield* setup.motion.running({
-			...setup.located,
-			canvas,
-			engine,
-			run: effect => {
-				runStretch(effect)
-			},
-			screen: options.screen,
-			sight: yield* Fiber.join(sight)
-		})
-		paint.current = Option.some(yield* Fiber.join(fight))
+		paint.current = Option.some(effects)
 		options.onLand(world.another)
 		function readControlInput() {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
@@ -462,6 +465,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
 			})
+			if (world.hands.takeClick()) Option.map(options.friends.current, session => session.dry())
 			const events = Option.match(options.friends.current, {
 				onNone: () => [],
 				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
@@ -474,7 +478,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				lock: world.camera.track.slot,
 				player,
 				seconds,
-				sees: (point: Vec) => world.camera.view.seen(point),
+
 				standing,
 				visible: Array.filter(
 					standing,

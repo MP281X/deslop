@@ -9,7 +9,7 @@ import {Vec} from '#rules/vector.ts'
 
 const PER = 8
 // Corners of all ropes.
-const MOST = 512
+const MOST = 640
 // Seconds in which it is back in the hand.
 const BACK = 0.14
 const INK = [0.05, 0.035, 0.07, 1] as const
@@ -79,7 +79,24 @@ export class CordStrokes {
 		}
 	}
 
-	private band(points: readonly Vec[], half: (share: number) => number) {
+	// The chalk sits on the landing point, including when a lip hides it.
+	ring(to: Vec, at: number, options: {readonly still: boolean}) {
+		const k = options.still ? 0 : Math.floor(at / 250) % 2
+		const centre = new Vec(to.x, to.y + 0.03, to.z)
+		const d = centre.distance(this.eye) * this.grain
+		const points = Array.makeBy(27, i => {
+			const angle = k * 2.3 + (i / 26) * 2 * Math.PI * 1.03
+			const radius = 0.34 * (1 + 0.07 * Math.sin(angle * 2 + k * 2) + 0.035 * Math.sin(Number.increment(angle * 5) + k))
+			return new Vec(centre.x + Math.sin(angle) * radius, centre.y, centre.z + Math.cos(angle) * radius)
+		})
+		this.band(points, Function.constant(d * 3.1), [0.05, 0.035, 0.07, 2])
+		this.band(
+			points,
+			t => d * (1.35 + 0.5 * Math.sin(t * 17 + k * 3) + 0.25 * Math.sin(t * 41)),
+			[0.98, 0.945, 0.86, 2]
+		)
+	}
+	private band(points: readonly Vec[], half: (share: number) => number, colour: readonly number[] = INK) {
 		if (this.count + points.length * 2 + 2 > MOST) return
 		const joins = this.count > 0
 		if (joins) this.repeat()
@@ -91,15 +108,15 @@ export class CordStrokes {
 			this.along.difference(this.eye, at)
 			const wide = larger(half(nth / Number.decrement(points.length)), this.along.length() * this.grain * 1.1)
 			this.across.difference(after, before).cross(this.across, this.along).unit().scale(wide)
-			this.corner(at, -1)
-			if (nth === 0 && joins) this.corner(at, -1)
-			this.corner(at, 1)
+			this.corner(at, -1, colour)
+			if (nth === 0 && joins) this.corner(at, -1, colour)
+			this.corner(at, 1, colour)
 		})
 	}
 
-	private corner(at: Vec, side: number) {
+	private corner(at: Vec, side: number, colour: readonly number[]) {
 		this.data.set(
-			[at.x + this.across.x * side, at.y + this.across.y * side, at.z + this.across.z * side, side, ...INK],
+			[at.x + this.across.x * side, at.y + this.across.y * side, at.z + this.across.z * side, side, ...colour],
 			this.count * PER
 		)
 		this.count = Number.increment(this.count)

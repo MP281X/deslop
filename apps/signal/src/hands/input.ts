@@ -327,7 +327,7 @@ export class Input {
 		for (const name of this.active) this.on(name, {at, down: false})
 		MutableHashSet.clear(this.active)
 		this.taken = Option.none()
-		this.grab.leave()
+		this.grab.clear()
 		this.touch.clear(at)
 	}
 

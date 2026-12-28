@@ -1,5 +1,5 @@
 // White chalk, violet-black ink, then the marks between the fingers.
-// Two alternating grips and a scratch for the other reachable edges.
+// Two alternating grips.
 import {Array, Option, Predicate} from 'effect'
 
 import type {Dot} from './strokes.ts'
@@ -80,10 +80,6 @@ export class Signs {
 			})
 		}
 		this.slots[index] = Option.map(next, grip => ({...grip, born: Option.getOrUndefined(kept)?.born ?? now}))
-	}
-
-	faint(spot: Drawn) {
-		this.add(spot, {alpha: 0.7, drawing: 2, from: -1, size: 1.1, to: 2})
 	}
 
 	write(at: number, options: {readonly keys: boolean; readonly still: boolean}) {

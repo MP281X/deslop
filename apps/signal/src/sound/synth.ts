@@ -25,6 +25,7 @@ export const SoundKind = Schema.Literals([
 	'dash',
 	'dashend',
 	'die',
+	'dry',
 	'hook',
 	'ink_enter',
 	'ink_exit',
@@ -386,6 +387,19 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 			out[i] = thud + hol + clat + ink
 		})
 		return finish(out, 0.74, 1.3)
+	},
+	dry(v) {
+		const r = prng(2111 + v * 977)
+		const c = makeSvf(3100, 2.4)
+		const j = jit(r, 0.05)
+		return sampled(
+			0.07,
+			0.3,
+			t =>
+				(c.bpDyn(r(), 3100 * j, 2.4) / 2.4) * Math.exp(-t / 0.004) +
+				Math.sin(TAU * 1240 * j * t) * Math.exp(-t / 0.009) * 0.5 +
+				(c.bpDyn(r(), 1900 * j, 3) / 3) * Math.exp(-(((t - 0.028) / 0.004) ** 2)) * 0.7
+		)
 	},
 	hook(v) {
 		const r = prng(911 + v * 977)
