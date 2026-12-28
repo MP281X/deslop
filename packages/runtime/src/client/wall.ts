@@ -139,6 +139,11 @@ class Act extends Command.Service<Act>()('Wall/Act', {args: PRESS, error: ActErr
 	static readonly layer = this.toLayer(Effect.map(WallReads, reads => request => reads.act(request)))
 }
 
+// A press may bring something else under the finger, so a second tap finds nothing to press for a moment.
+class Settle extends Command.Service<Settle>()('Wall/Settle') {
+	static readonly layer = this.toLayer(Effect.succeed(() => Effect.sleep('600 millis')))
+}
+
 // Asks for the wall over another range.
 class Look extends Command.Service<Look>()('Wall/Look', {args: {range: WallRange}}) {
 	static readonly layer = this.toLayer(Effect.map(WallReads, reads => request => reads.look(request.range)))
@@ -146,7 +151,7 @@ class Look extends Command.Service<Look>()('Wall/Look', {args: {range: WallRange
 
 // What a host mounts the screen on.
 export function layerWall(options: WallOptions) {
-	return Layer.provideMerge(Layer.mergeAll(Act.layer, Look.layer), WallReads.layer(options))
+	return Layer.provideMerge(Layer.mergeAll(Act.layer, Look.layer, Settle.layer), WallReads.layer(options))
 }
 
 export function isTileOpen(route: WallRoute) {
@@ -329,7 +334,7 @@ export function wallApp(name: string, options: WallOptions) {
 					),
 					resting: Option.getOrElse(model.resting, HashSet.empty<TileId>),
 					routeMissing: WallRoute.isAnyOf(['NotFound'])(model.route),
-					running: p.isRunning(Act),
+					running: p.isRunning(Act) || p.isRunning(Settle),
 					selection: {
 						back: p.part((el, event: string) => el.on(event, Message.Close({tile: Option.none()}))),
 						select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
@@ -389,7 +394,8 @@ export function wallApp(name: string, options: WallOptions) {
 					Option.exists(message.press.pasted, text => String.isEmpty(Redacted.value(text)))
 						? $.evolve({failure: Option.some(NOTHING_PASTED)})
 						: $.evolve({failure: Option.none()}).run(
-								Command.match(Act.make(message), {onFailure: failed, onSuccess: Function.constant(Component.noop)})
+								Command.match(Act.make(message), {onFailure: failed, onSuccess: Function.constant(Component.noop)}),
+								Command.asNoop(Settle.make())
 							),
 				ActFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
 				Ask: ($, message) =>
@@ -451,7 +457,8 @@ export function wallApp(name: string, options: WallOptions) {
 						Command.match(Act.make(message), {
 							onFailure: failed,
 							onSuccess: () => Message.Close({tile: Option.some(message.tile)})
-						})
+						}),
+						Command.asNoop(Settle.make())
 					),
 				Rest: ($, message) => $.evolve({resting: message.resting}),
 				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.

@@ -6,6 +6,7 @@ import {
 	Effect,
 	Exit,
 	FileSystem,
+	Function,
 	HashSet,
 	MutableHashMap,
 	Option,
@@ -51,6 +52,7 @@ function personOf(answer: Result.Result<Caller, AuthError>) {
 }
 
 const closed = HttpServerResponse.text('Your access changed. Open the app again.', {status: 403})
+const nameless = HttpServerResponse.text('Gateway did not say who is asking. Try again.', {status: 503})
 
 export type Answer<E, R> = Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
 
@@ -149,7 +151,12 @@ export const openCopies = Effect.fnUntraced(function* <E, R, E2, R2>(options: {
 
 	return Effect.fnUntraced(function* (headers: Headers.Headers) {
 		const purpose = Headers.has(headers, WIDGET_HEADER) ? 'glance' : 'verify'
-		const id = Option.getOrUndefined(personOf(yield* Effect.result(callers.identify(headers, purpose))))
+		const caller = yield* Effect.result(callers.identify(headers, purpose))
+		// A socket stays in the copy it opened in, so it waits for Gateway to say whose that is.
+		if (Headers.has(headers, 'upgrade') && Result.isFailure(caller) && caller.failure.reason === 'Unavailable') {
+			return nameless
+		}
+		const id = Option.getOrUndefined(personOf(caller))
 		const folder = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(id), folderOf))
 		if (Predicate.isUndefined(id) || Predicate.isUndefined(folder)) return yield* options.first
 		const isNew = !MutableHashMap.has(copies, id)
@@ -161,8 +168,8 @@ export const openCopies = Effect.fnUntraced(function* <E, R, E2, R2>(options: {
 		const copy = yield* open(id, folder)
 		// Gateway may have taken it back meanwhile, which is asked now that the copy is there to be closed.
 		if (isNew) yield* Queue.offer(wake, undefined)
-		const answer = Option.getOrUndefined(yield* Deferred.await(copy.answer))
-		if (Predicate.isUndefined(answer)) return yield* options.first
+		// The admin's says that a copy could not be opened, until it is tried again.
+		const answer = Option.getOrElse(yield* Deferred.await(copy.answer), Function.constant(options.first))
 		return yield* Effect.raceFirst(pipe(copy.over, Deferred.await, Effect.as(closed)), answer)
 	})
 })

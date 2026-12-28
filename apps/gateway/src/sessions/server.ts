@@ -126,8 +126,10 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 						lastActivityAt: Option.some(now)
 					})
 					if (signed.userId !== owner) {
-						yield* sql`DELETE FROM ${table} WHERE userId = ${signed.userId} AND id NOT IN (
-						SELECT id FROM ${table} WHERE userId = ${signed.userId} ORDER BY createdAt DESC, rowid DESC LIMIT ${MOST})`
+						const over = yield* sql`DELETE FROM ${table} WHERE userId = ${signed.userId} AND id NOT IN (
+						SELECT id FROM ${table} WHERE userId = ${signed.userId} ORDER BY createdAt DESC, rowid DESC LIMIT ${MOST})
+						RETURNING id`
+						if (Array.isReadonlyArrayNonEmpty(over)) yield* tell
 					}
 					yield* changed
 					return secret

@@ -263,8 +263,8 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 					AND session IS ${device.session}`
 			})
 			const letGo = SqlSchema.void({
-				Request: Schema.Struct(Struct.pick(Registered.fields, ['starts', 'token'])),
-				execute: phone => sql`DELETE FROM notification_devices WHERE token = ${phone.token} OR starts = ${phone.starts}`
+				Request: Schema.Struct(Struct.pick(Registered.fields, ['token'])),
+				execute: phone => sql`DELETE FROM notification_devices WHERE token = ${phone.token}`
 			})
 			const active = Effect.fnUntraced(function* (sessions: readonly SessionId[]) {
 				if (Array.isReadonlyArrayEmpty(sessions)) return sessions
@@ -334,7 +334,7 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				list: list(),
 				register: Effect.fn('NotificationDevices.register')(function* (device: Registered) {
 					yield* register(device)
-					yield* PubSub.publish(phones, {...Struct.pick(device, ['starts', 'token']), person})
+					yield* PubSub.publish(phones, {person, token: device.token})
 				}),
 				save,
 				// Tells the phones whose session ended from those still signed in; one on the tailnet has none to end. Without Gateway's answer it fails, so nothing is sent and nobody is forgotten.

@@ -1,4 +1,4 @@
-import {DateTime, Effect, Layer, Option, Ref, Schema} from 'effect'
+import {DateTime, Effect, Equal, Layer, Option, Ref, Schema} from 'effect'
 
 import {Cookies, FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -97,15 +97,20 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 		write: (entry: PageEntry, text: string) => asked(() => store(entry).setItem(key(entry), text))
 	}
 	const unsaved = yield* Ref.make(false)
-	// Whether this page shows what a sign-in opened: out of reach later, the browser still knows when that is over.
-	const opened = yield* Ref.make(Option.isSome(yield* signedIn))
+	// Whose sign-in opened what this page shows: out of reach later, the browser still knows when that is over or somebody else's.
+	const opened = yield* Ref.make(yield* signedIn)
 	const read = readPageAccount.pipe(
-		Effect.tap(account => Ref.set(opened, account.signOut)),
+		Effect.tap(account =>
+			Ref.set(
+				opened,
+				Option.liftPredicate(account.id, () => account.signOut)
+			)
+		),
 		Effect.catchIf(
 			error => error.reason === 'Unavailable',
 			error =>
 				Ref.get(opened).pipe(
-					Effect.zipWith(signedIn, (was, is) => was && Option.isNone(is)),
+					Effect.zipWith(signedIn, (was, is) => Option.isSome(was) && !Equal.equals(was, is)),
 					Effect.flatMap(over => Effect.fail(over ? signInFirst : error))
 				)
 		)

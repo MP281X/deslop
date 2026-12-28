@@ -20,11 +20,7 @@ export class Owner extends Context.Service<
 // Tells every copy of the app of each phone that registered in one.
 export class Phones extends Context.Service<
 	Phones,
-	PubSub.PubSub<{
-		readonly person: Option.Option<UserId>
-		readonly starts: Option.Option<string>
-		readonly token: Redacted.Redacted<ApnsToken>
-	}>
+	PubSub.PubSub<{readonly person: Option.Option<UserId>; readonly token: Redacted.Redacted<ApnsToken>}>
 >()('@deslop/runtime/server/owner/Phones') {
 	static readonly layer = Layer.effect(this, PubSub.unbounded())
 }

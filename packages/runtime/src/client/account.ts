@@ -11,6 +11,7 @@ import {
 	Schedule,
 	Semaphore,
 	Stream,
+	String,
 	pipe
 } from 'effect'
 import type {Schema} from 'effect'
@@ -85,7 +86,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const measured = MutableRef.make(-1)
 	const misses = trackOutage()
 	const reopened = MutableRef.make(Option.none<boolean>())
-	const signedAnew = MutableRef.make(false)
 
 	function active(expected: number) {
 		return registry.get(credentialsAtom) === expected && !registry.get(changingAtom)
@@ -170,15 +170,15 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		// The phone keeps asking whatever it was refused for, a page only while someone is to decide about its caller.
 		return !browser || isWaiting(error)
 	})
-	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so what names none there is dropped too; the phone's stays with the sign-in it always had, and is dropped at a new one.
+	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so what names none there is dropped too; the phone's stays with the sign-in it always had, and a new one leaves an empty name to drop it by.
 	const bind = Effect.fnUntraced(function* (account: Account) {
 		const session: string = account.id
 		const found = yield* snapshots.storage.read('session')
 		if (Option.contains(found, session)) return
 		const unnamed =
-			(browser || MutableRef.get(signedAnew)) &&
+			(browser || Option.isSome(found)) &&
 			(Option.isSome(yield* snapshots.storage.read('copy')) || Option.isSome(yield* snapshots.storage.read('outbox')))
-		if (Option.isSome(found) || unnamed) yield* retire
+		if (Option.exists(found, String.isNonEmpty) || unnamed) yield* retire
 		yield* snapshots.storage.write('session', session)
 	})
 	const admit = Effect.fnUntraced(function* (account: Account, start: bigint, end: bigint) {
@@ -307,11 +307,20 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			if (Predicate.isUndefined(accepted) || departure !== MutableRef.get(departures) || !active(expected)) return false
 			yield* commits.withPermit(
 				Effect.uninterruptible(
-					Effect.suspend(() => (active(expected) ? Effect.andThen(recover, accepted) : Effect.fail(changed)))
+					Effect.catchTag(
+						Effect.gen(function* () {
+							if (!active(expected)) return yield* changed
+							yield* recover
+							yield* accepted
+							// Kept on the device, as the app may close before a server says who signed in.
+							if (Option.isNone(yield* snapshots.storage.read('session'))) yield* snapshots.storage.write('session', '')
+						}),
+						'SnapshotError',
+						() => Effect.fail(failedClear)
+					)
 				)
 			)
 			if (!active(expected)) return false
-			MutableRef.set(signedAnew, true)
 			// A new handshake, not a new person: keep the screen and pending work.
 			registry.update(connectionAtom, Number.increment)
 			check()

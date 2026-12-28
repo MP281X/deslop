@@ -108,8 +108,8 @@ const appWith = Effect.fnUntraced(function* (options: {
 		Effect.provideService(FileSystem.FileSystem, files),
 		Effect.provideService(Path.Path, path)
 	)
-	const ask = Effect.fnUntraced(function* (caller: string) {
-		const response = HttpServerResponse.toWeb(yield* answer(Headers.fromInput({'x-caller': caller})))
+	const request = Effect.fnUntraced(function* (headers: Headers.Input) {
+		const response = HttpServerResponse.toWeb(yield* answer(Headers.fromInput(headers)))
 		return yield* response.status === 200 ? Effect.promise(() => response.text()) : Effect.succeed(response.status)
 	})
 	return {
@@ -123,12 +123,13 @@ const appWith = Effect.fnUntraced(function* (options: {
 		ask: Effect.fnUntraced(function* (...people: readonly string[]) {
 			const asking = yield* pipe(
 				people,
-				Effect.forEach(ask, {concurrency: 'unbounded'}),
+				Effect.forEach(caller => request({'x-caller': caller}), {concurrency: 'unbounded'}),
 				Effect.forkChild({startImmediately: true})
 			)
 			yield* TestClock.adjust('1 second')
 			return yield* Fiber.join(asking)
 		}),
+		connect: (caller: string) => request({upgrade: 'websocket', 'x-caller': caller}),
 		folders: Effect.sync(() => Array.fromIterable(MutableRef.get(folders))),
 		mend: Effect.sync(() => MutableRef.set(broken, Option.none())),
 		opened: Effect.sync(() => MutableRef.get(opened)),
@@ -189,6 +190,17 @@ it.effect(
 		yield* app.mend
 		yield* TestClock.adjust('30 seconds')
 		assert.deepStrictEqual(yield* app.ask('lena'), [LENA])
+	}, Effect.scoped)
+)
+
+it.effect(
+	'a socket opens in no copy while Gateway does not say whose it is, as it stays where it opened',
+	Effect.fnUntraced(function* () {
+		const app = yield* appWith({approved: [LENA]})
+		assert.deepStrictEqual(yield* app.ask('lena', 'nobody Gateway knows'), [LENA, 'first'])
+		assert.strictEqual(yield* app.connect('nobody Gateway knows'), 503)
+		assert.strictEqual(yield* app.connect('admin'), 'first')
+		assert.strictEqual(yield* app.connect('lena'), LENA)
 	}, Effect.scoped)
 )
 

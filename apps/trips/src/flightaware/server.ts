@@ -52,6 +52,12 @@ export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/f
 		const apiKey = yield* Config.option(Config.Redacted('AEROAPI_KEY'))
 		const client = yield* Effect.context<HttpClient.HttpClient>()
 		const sql = yield* SqlClient.SqlClient
+		const total = SqlSchema.findOne({
+			Request: Schema.Struct({month: Schema.String}),
+			Result: Schema.Struct({calls: Schema.Int}),
+			execute: asked =>
+				sql`SELECT sum(calls) AS calls FROM ${sql(Lookups.table)} WHERE month IN (${asked.month}, ${peopleOf(asked.month)})`
+		})
 		// Counts a lookup before it is sent, so the allowance holds across restarts; no row once it is spent.
 		const count = SqlSchema.findOneOption({
 			Request: Schema.Struct({key: Schema.String, month: Schema.String, most: Schema.Int}),
@@ -70,13 +76,12 @@ export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/f
 			const [key, most] = Option.isSome(person) ? [peopleOf(month), PEOPLES_LOOKUPS] : [month, MONTHLY_LOOKUPS]
 			const spent = yield* count({key, month, most})
 			if (Option.isSome(spent)) {
-				// Said once, and by whose allowance alone: nobody else would hear why times stand still.
-				if (spent.value.calls === most) {
-					yield* Effect.logWarning(
-						Option.isSome(person)
-							? 'The FlightAware lookups approved people share this month are used up'
-							: 'The FlightAware lookups of this month are used up'
-					)
+				// Each said once: nobody else would hear why times stand still.
+				if (Option.isSome(person) && spent.value.calls === most) {
+					yield* Effect.logWarning('The FlightAware lookups approved people share this month are used up')
+				}
+				if ((yield* total({month})).calls === MONTHLY_LOOKUPS) {
+					yield* Effect.logWarning('The FlightAware lookups of this month are used up')
 				}
 				return
 			}

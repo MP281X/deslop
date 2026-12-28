@@ -36,7 +36,7 @@
 }
 
 .ui-row:empty,
-.ui-row:has(+ .ui-row[data-apart], > .ui-squares-week) {
+.ui-row:has(+ .ui-row[data-apart], + .ui-row-acts + .ui-row[data-apart], > .ui-squares-week) {
 	border-bottom-color: var(--line);
 }
 

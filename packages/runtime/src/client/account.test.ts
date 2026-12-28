@@ -640,7 +640,11 @@ it.effect(
 			const phone = yield* refusedLater(github, {leavesForSignIn: false})
 			yield* phone.app.lifecycle.outbox.write('outbox', 'page 7')
 			yield* phone.app.lifecycle.outbox.remove('session')
-			if (isNew) assert.isTrue(yield* phone.app.lifecycle.authenticate)
+			if (isNew) {
+				assert.isTrue(yield* phone.app.lifecycle.authenticate)
+				// On the device, for when the app closes before a server says who it was.
+				assert.deepStrictEqual(yield* phone.app.lifecycle.outbox.read('session'), Option.some(''))
+			}
 			yield* phone.answer(Effect.succeed(github))
 			assert.strictEqual(Option.isNone(yield* phone.app.lifecycle.outbox.read('outbox')), isNew)
 			assert.strictEqual(Option.isNone(yield* phone.copy.load), isNew)

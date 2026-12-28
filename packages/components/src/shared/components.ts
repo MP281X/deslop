@@ -27,12 +27,8 @@ export const MESSAGE_SYMBOLS = {
 // A whole-screen message: a short title, and the one-line cause under it.
 export type MessageOptions = {cause?: string | undefined; kind: MessageKind; title: string}
 
-// The screen an app opens on before it knows who is there, worded alike in every app on both platforms: the app's mark and name, how one signs in, and one full-width way in.
-export const SIGN_IN = {
-	action: 'Continue with GitHub',
-	running: 'Signing in…',
-	subtitle: 'Sign in with your Gateway account'
-} as const
+// The screen an app opens on before it knows who is there, worded alike in every app on both platforms: the app's mark and name, and one full-width way in.
+export const SIGN_IN = {action: 'Continue with GitHub', running: 'Signing in…'} as const
 
 // An app's sign-in: its name, such as Deploy, whose mark leads the screen, why the last attempt failed, and the way in, which waits while a sign-in runs.
 export type SignInOptions = {

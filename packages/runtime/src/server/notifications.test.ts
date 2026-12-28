@@ -98,6 +98,12 @@ function phoneOf(name: string, held: Registered['session']) {
 	})
 }
 
+// What starts an app's Live Activities on a phone, each with a session of its own; all of them name the same bundle.
+function starter(name: string, receipts: readonly Receipt[] = []) {
+	const own = phoneOf(name, Option.some(SessionId.make(name)))
+	return Registered.make(Struct.assign(own, {receipts, starts: Option.some('app')}))
+}
+
 function stepsOf(device: Registered, notices: readonly Notice[], at = NOW) {
 	return Array.map(Registered.plan(device, notices, at, OPTIONS).steps, step => ({
 		id: step.receipt.id,
@@ -369,11 +375,6 @@ it.layer(database)(test => {
 		'an app has one push-to-start token, and its next one keeps what the phone was told, even while Apple answers',
 		Effect.fnUntraced(function* () {
 			const store = yield* devicesWith(Layer.mock(Apns, {enabled: true}), [])
-			function starter(name: string, receipts: readonly Receipt[] = []) {
-				// Each comes with a session of its own.
-				const own = phoneOf(name, Option.some(SessionId.make(name)))
-				return Registered.make(Struct.assign(own, {receipts, starts: Option.some('app')}))
-			}
 			const alerts = phoneOf('d', Option.none())
 			yield* Effect.forEach([alerts, starter('a')], store.register, {concurrency: 1, discard: true})
 			yield* store.register(starter('b'))
@@ -401,7 +402,7 @@ it.effect(
 		})
 		const admins = yield* copyOf(Option.none())
 		const hers = yield* copyOf(Option.some(UserId.make('github:7')))
-		const kept = phoneOf('b', Option.none())
+		const kept = starter('b')
 		yield* Effect.forEach([phone(), kept], admins.register, {concurrency: 1, discard: true})
 		yield* hers.register(phone())
 		yield* TestClock.adjust('1 milli')
@@ -409,5 +410,8 @@ it.effect(
 		yield* admins.register(phone())
 		yield* TestClock.adjust('1 milli')
 		assert.deepStrictEqual([(yield* admins.list).length, yield* hers.list], [2, []])
+		yield* hers.register(starter('c'))
+		yield* TestClock.adjust('1 milli')
+		assert.lengthOf(yield* admins.list, 2)
 	}, Effect.scoped)
 )

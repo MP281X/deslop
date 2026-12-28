@@ -137,12 +137,12 @@ export class People extends Context.Service<People>()('@deslop/gateway/people/se
 				sql.withTransaction,
 				asAuthError('Cannot decide; no changes committed')
 			),
-			// Everyone the admin decides or decided about, whoever asked last first.
+			// Everyone the admin decides or decided about, whoever asked first on top, so a newcomer moves nobody from under a finger.
 			list: Effect.fn('People.list')(function* (_admin: Admin) {
 				return yield* SqlSchema.findAll({
 					Request: Schema.Void,
 					Result: Person,
-					execute: () => sql`SELECT * FROM ${table} ORDER BY askedAt DESC, id`
+					execute: () => sql`SELECT * FROM ${table} ORDER BY askedAt, id`
 				})()
 			}, asAuthError('Cannot list people'))
 		}
