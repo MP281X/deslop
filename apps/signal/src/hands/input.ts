@@ -68,7 +68,7 @@ export class Input {
 	// When the page last had no finger on it.
 	private lifted = Option.none<number>()
 	private readonly on: PressListener
-	private pads = 0
+	private walking = false
 	private pressed: readonly boolean[] = Array.replicate(false, PAD.length)
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private readonly grab: Grab
@@ -187,16 +187,8 @@ export class Input {
 			quick
 		)
 		addEventListener(
-			'gamepadconnected',
-			() => {
-				this.pads = Number.increment(this.pads)
-			},
-			quick
-		)
-		addEventListener(
 			'gamepaddisconnected',
 			() => {
-				this.pads = Number.decrement(this.pads)
 				this.releasePad(performance.now())
 			},
 			quick
@@ -204,7 +196,9 @@ export class Input {
 	}
 
 	adopt(waiting: Waiting) {
-		for (const finger of waiting()) {
+		const pending = waiting()
+		for (const key of pending.keys) if (HashMap.has(WALK, key.code)) this.key(key)
+		for (const finger of pending.fingers) {
 			if (Option.isNone(this.touch.find(finger.down.pointerId))) this.land(finger.down)
 			if (finger.latest !== finger.down) this.move(finger.latest)
 		}
@@ -297,12 +291,13 @@ export class Input {
 			return
 		}
 		const press = HashMap.get(KEYS, event.code)
-		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'ControlLeft') return
+		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'KeyC') return
 		event.preventDefault()
-		if (event.repeat) return
+		if (event.repeat && !HashMap.has(WALK, event.code)) return
 		const down = event.type === 'keydown'
 		if (down === MutableHashSet.has(this.keys, event.code)) return
 		this.device = 'keys'
+		if (down && event.code === 'KeyC') this.walking = !this.walking
 		if (down) MutableHashSet.add(this.keys, event.code)
 		else MutableHashSet.remove(this.keys, event.code)
 		Option.map(press, name => {
@@ -371,7 +366,7 @@ export class Input {
 			this.on(Press.Hook, {at, down: true})
 		}
 		this.touch.tick(at)
-		this.lean = this.pads > 0 && this.focus ? this.pad(at, ms) : {x: 0, y: 0}
+		this.lean = this.focus && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
 	}
 
 	// Right and ahead, to 1.
@@ -384,7 +379,7 @@ export class Input {
 		const x = clamp(Number.sumAll(Array.map(held, Struct.get('x'))), -1)
 		const y = clamp(Number.sumAll(Array.map(held, Struct.get('y'))), -1)
 		if (x !== 0 || y !== 0) {
-			const share = (MutableHashSet.has(this.keys, 'ControlLeft') ? 0.4 : 1) / Math.hypot(x, y)
+			const share = (this.walking ? 0.4 : 1) / Math.hypot(x, y)
 			return {x: x * share, y: y * share}
 		}
 		return this.lean.x !== 0 || this.lean.y !== 0 ? this.lean : {x: this.touch.stick.x, y: this.touch.stick.y}

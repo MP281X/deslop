@@ -73,6 +73,7 @@ export class Clearance {
 	private readonly offset = new Vec()
 	private readonly goal = new Vec()
 	private readonly pace = new Vec()
+	private hidden = 0
 	private hold = 0
 	private readonly sample = new Vec()
 	private readonly probe = new Vec()
@@ -329,6 +330,7 @@ export class Clearance {
 	) {
 		this.other = lock
 		if (state.fresh) {
+			this.hidden = 0
 			this.hold = 0
 			this.offset.put(0, 0, 0)
 			this.pace.put(0, 0, 0)
@@ -337,7 +339,7 @@ export class Clearance {
 				this.orbit(eye, eye, hero)
 				eye.set(this.clear(this.goal, hero) ? this.goal : this.seek(eye, hero, {direct: false}))
 			}
-			return
+			return false
 		}
 		this.direction = state.direction
 		if (Option.isSome(lock)) {
@@ -347,9 +349,23 @@ export class Clearance {
 			this.hold = 0
 		}
 		this.advance(eye, old, hero, dt, {locked: Option.isSome(lock)})
+		// A moving deck can separate the eye from the rider completely. Allow
+		// time to pass the rim, then cut to a clear shoulder on his side.
+		this.hidden = Array.some(this.room.close, wall => large(wall) && cuts(wall, hero.rig.chest.at, eye, 0))
+			? this.hidden + dt
+			: 0
+		if (this.hidden < 0.35) return false
+		const shoulder = this.seek(eye, hero, {direct: false})
+		if (!this.clear(shoulder, hero, 0)) return false
+		eye.set(shoulder)
+		this.pace.put(0, 0, 0)
+		this.offset.difference(eye, this.room.at)
+		this.hold = 0.25
+		this.hidden = 0
+		return true
 	}
 	private advance(eye: Vec, old: Vec, hero: Framed, dt: number, state: {readonly locked: boolean}) {
-		// Catch up when a fall or moving deck has cut the sightline. Never snap to the far side.
+		// Catch up when a fall or moving deck has cut the sightline.
 		const covered = !this.clear(old, hero, 0) || this.adjustment(old) > 0.16
 		// Do not swing the whole street around a passing enemy to change shoulders.
 		const ordinary = state.locked && old.distance(hero.rig.chest.at) < 8 && hero.alt < 0.6 ? 7 : 21

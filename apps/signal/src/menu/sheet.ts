@@ -135,7 +135,14 @@ export class Sheet {
 	}
 	private bottom = 0
 
-	constructor(signal: AbortSignal) {
+	constructor(canvas: HTMLCanvasElement, signal: AbortSignal) {
+		canvas.addEventListener(
+			'pointerdown',
+			() => {
+				if (hand.open) this.open()
+			},
+			{signal}
+		)
 		this.sign.id = 'sheet-sign'
 		this.sign.style.backgroundImage = `url("${signUrl}")`
 		this.box.id = 'sheet'

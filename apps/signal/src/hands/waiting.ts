@@ -14,6 +14,11 @@ export function capture(element: Element, id: number) {
 
 export function waitingThumbs(canvas: HTMLCanvasElement, signal: AbortSignal) {
 	const cover = document.getElementById('cover')
+	const keys = MutableHashMap.empty<string, KeyboardEvent>()
+	function keyboard(event: KeyboardEvent) {
+		if (event.type === 'keydown') MutableHashMap.set(keys, event.code, event)
+		else MutableHashMap.remove(keys, event.code)
+	}
 	const pending = MutableHashMap.empty<number, {down: PointerEvent; latest: PointerEvent}>()
 	function track(event: PointerEvent) {
 		if (event.pointerType === 'mouse') return
@@ -31,6 +36,7 @@ export function waitingThumbs(canvas: HTMLCanvasElement, signal: AbortSignal) {
 	// loading cover. Follow it on the window through the handoff.
 	const options = {capture: true, signal}
 	function ended(event: Event) {
+		if (event.type === 'blur' || event.type === 'pagehide') MutableHashMap.clear(keys)
 		if (
 			event.type === 'blur' ||
 			event.type === 'pagehide' ||
@@ -40,11 +46,13 @@ export function waitingThumbs(canvas: HTMLCanvasElement, signal: AbortSignal) {
 			MutableHashMap.clear(pending)
 		}
 	}
+	for (const kind of ['keydown', 'keyup'] as const) addEventListener(kind, keyboard, options)
 	for (const kind of EVENTS) addEventListener(kind, track, options)
 	canvas.addEventListener('lostpointercapture', track, options)
 	for (const kind of ['touchend', 'touchcancel', 'blur', 'pagehide'] as const) addEventListener(kind, ended, options)
 
 	return () => {
+		for (const kind of ['keydown', 'keyup'] as const) removeEventListener(kind, keyboard, true)
 		for (const kind of EVENTS) removeEventListener(kind, track, true)
 		canvas.removeEventListener('lostpointercapture', track, true)
 		for (const kind of ['touchend', 'touchcancel', 'blur', 'pagehide'] as const) removeEventListener(kind, ended, true)
@@ -53,7 +61,10 @@ export function waitingThumbs(canvas: HTMLCanvasElement, signal: AbortSignal) {
 		MutableHashMap.clear(pending)
 		// Native pointer capture is also the browser's live check when a lift
 		// or cancellation was lost during opening.
-		return Array.filter(held, finger => !finger.down.isTrusted || canvas.hasPointerCapture(finger.down.pointerId))
+		return {
+			fingers: Array.filter(held, finger => !finger.down.isTrusted || canvas.hasPointerCapture(finger.down.pointerId)),
+			keys: Array.fromIterable(MutableHashMap.values(keys))
+		}
 	}
 }
 export type Waiting = ReturnType<typeof waitingThumbs>

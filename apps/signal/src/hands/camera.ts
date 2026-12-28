@@ -238,13 +238,13 @@ export class Camera {
 				this.view.eye.set(this.view.old).add(glide, smaller(1, limit / larger(1e-6, gap)))
 			}
 		})
-		this.clearance.place(this.view.eye, this.view.old, hero, dt, this.track.framed, {
+		const cut = this.clearance.place(this.view.eye, this.view.old, hero, dt, this.track.framed, {
 			...state,
 			direction: this.track.direction
 		})
 		this.view.look(this.track.wanted, -tilt)
-		if (state.fresh) this.view.old.set(this.view.eye)
-		this.view.whole(hero, this.track.framed, dt, state, this.track.direction)
+		if (cut || state.fresh) this.view.old.set(this.view.eye)
+		this.view.whole(hero, this.track.framed, dt, cut ? {...state, fresh: true} : state, this.track.direction)
 		this.sight.step(hero, this.track.framed, dt)
 	}
 }

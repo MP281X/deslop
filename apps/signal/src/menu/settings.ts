@@ -24,7 +24,7 @@ export const hand = {
 			settings: value.settings,
 			sound: value.sound
 		})),
-		Option.getOrElse(() => ({camera: 0.5, corner: false, left: false, open: true, settings: false, sound: 1}))
+		Option.getOrElse(() => ({camera: 0.5, corner: false, left: false, open: false, settings: false, sound: 1}))
 	)
 }
 export const save = Option.liftThrowable(() => {

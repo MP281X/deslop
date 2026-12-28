@@ -7,7 +7,7 @@ import type {Pen} from './pen.ts'
 const KEYS: readonly (readonly [string, string])[] = [
 	['WASD', 'MOVE'],
 	['MOUSE', 'LOOK'],
-	['CTRL', 'WALK'],
+	['C', 'WALK'],
 	['LEFT', 'STRIKE'],
 	['HOLD', 'LOAD'],
 	['SPACE', 'JUMP'],
