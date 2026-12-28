@@ -1,18 +1,20 @@
 // Every program is given only the shader text it uses. Safari works through the whole text again for each program,
 // and a program whose text an update left alone is still in the browser. So nothing else here makes a shader module.
-import {Array, MutableHashMap, MutableHashSet, Number, Option, Record, String, Struct, pipe} from 'effect'
+import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 const NOTE_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\//gu
 const EDGE_RE = /[(){};]/gu
 const NAMED_RE = /^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?<kind>[a-z]+)\b(?:<[^>]*>)?\s*(?<name>\w*)/u
 const STAGE_RE = /@(?:vertex|fragment|compute)\b/u
-// Not what comes after a dot: that is a field.
-const WORD_RE = /(?<![.\w])[A-Za-z_]\w*/gu
+// Not what comes after a dot: that is a field. With its bracket it may be a function, without it never is.
+const WORD_RE = /(?<![.\w])(?<name>[A-Za-z_]\w*)(?<call>\s*\()?/gu
 
 // What a program sets by name has to be there, and what turns something on has no name.
 const ALWAYS = ['diagnostic', 'enable', 'override', 'requires']
 
 type Part = {
+	// What a text that uses it writes.
+	readonly key: string
 	readonly name: string
 	readonly nth: number
 	readonly text: string
@@ -41,13 +43,18 @@ export class ShaderText {
 		this.parts = Array.map(ends, (end, nth) =>
 			pipe(text, String.slice(ends[Number.decrement(nth)] ?? 0, end), part => {
 				const named = Option.getOrUndefined(String.match(part, NAMED_RE))?.groups
+				const name = Array.contains(ALWAYS, named?.['kind']) ? '' : (named?.['name'] ?? '')
 				return {
-					name: Array.contains(ALWAYS, named?.['kind']) ? '' : (named?.['name'] ?? ''),
+					key: named?.['kind'] === 'fn' ? `${name}(` : name,
+					name,
 					nth,
 					text: part,
 					words: pipe(
 						Array.fromIterable(String.matchAll(part, WORD_RE)),
-						Array.map(word => word[0]),
+						Array.flatMap(word => {
+							const used = word.groups?.['name'] ?? ''
+							return Predicate.isUndefined(word.groups?.['call']) ? [used] : [used, `${used}(`]
+						}),
 						MutableHashSet.fromIterable
 					)
 				} satisfies Part
@@ -56,7 +63,7 @@ export class ShaderText {
 		this.named = pipe(
 			this.parts,
 			Array.filter(part => !STAGE_RE.test(part.text)),
-			Record.fromIterableBy(Struct.get('name'))
+			Record.fromIterableBy(Struct.get('key'))
 		)
 	}
 
