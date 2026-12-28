@@ -29,6 +29,7 @@ export const NAMES = Array.dedupe([
 	...Record.keys(HERO_KIND.motions),
 	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions)),
 	'stagger',
+	'body',
 	'wave'
 ])
 

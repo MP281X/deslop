@@ -31,6 +31,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	const events = MutableRef.make(Array.empty<WireEvent>())
 	const strikes = MutableRef.make(0)
 	link.onEvent = Option.some(ev => {
+		if (events.current.length >= 64) events.current = Array.drop(events.current, 1)
 		events.current[events.current.length] = ev
 		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
 		if (ev.source === localSlot && (ev.n === 'hit' || ev.n === 'crit' || ev.n === 'block')) {

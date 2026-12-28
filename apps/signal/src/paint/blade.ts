@@ -51,6 +51,15 @@ export class Blade {
 		if (this.left < -0.05 || this.owner.dead || this.owner.act.name !== this.warning) this.sign = 0
 	}
 
+	get red() {
+		return this.owner.act.def.warn === 'red'
+	}
+	disarm() {
+		this.sign = 0
+	}
+	stop() {
+		this.sweep.quiet(this.owner)
+	}
 	hear(event: WireEvent) {
 		if (event.n === 'white' || event.n === 'red') {
 			this.sign = event.n === 'red' ? DYE.red : DYE.white
@@ -59,7 +68,7 @@ export class Blade {
 			this.left = this.duration
 		} else if (event.n === 'hit' || event.n === 'deep') {
 			this.sweep.touch()
-		} else if (event.n === 'wall' || event.n === 'block' || event.n === 'parry') {
+		} else if ((event.n === 'wall' && NAMES[event.move] !== 'body') || event.n === 'block' || event.n === 'parry') {
 			this.sweep.quiet(this.owner)
 		}
 	}

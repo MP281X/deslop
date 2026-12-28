@@ -85,6 +85,14 @@ export class Sweep {
 		return this.history[index % HOLD] ?? this.now
 	}
 
+	backwards(visit: (base: Vec, tip: Vec) => boolean) {
+		const cursor = {i: this.count}
+		while (cursor.i > larger(0, this.count - HOLD)) {
+			cursor.i = Number.decrement(cursor.i)
+			const edge = this.edge(cursor.i)
+			if (!visit(edge.base, edge.tip)) break
+		}
+	}
 	private remember(at: number) {
 		const edge = this.edge(this.count)
 		edge.base.set(this.base)

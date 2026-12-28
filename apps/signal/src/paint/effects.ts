@@ -1,8 +1,9 @@
 // Starts after the first picture. Events are authoritative; positions are
 // those the camera sees, including corrections between server frames.
-import {Array, Effect, Option} from 'effect'
+import {Array, Effect, Option, pipe} from 'effect'
 
 import {Blade} from './blade.ts'
+import {Impacts} from './impact.ts'
 import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
 import {makeProgram} from './program.ts'
@@ -34,6 +35,7 @@ export type Effects = {
 }
 
 class Fight {
+	private readonly impacts: Impacts
 	readonly prints = new Prints()
 	private readonly blades = new WeakMap<Fighter, Blade>()
 	private readonly land: Land
@@ -42,6 +44,7 @@ class Fight {
 	private waves: Wave[] = []
 	private readonly world = new World()
 	constructor(pen: Pen, land: Land) {
+		this.impacts = new Impacts(pen)
 		this.pen = pen
 		this.land = land
 	}
@@ -54,9 +57,20 @@ class Fight {
 		this.blades.set(body, blade)
 		return blade
 	}
+	private bladeAt(frame: Picture, slot: number) {
+		return pipe(
+			frame.standing,
+			Array.findFirst(one => one.body.slot === slot),
+			Option.map(one => this.blade(one.body))
+		)
+	}
 	private receive(frame: Picture) {
+		if (Array.isReadonlyArrayEmpty(frame.events)) return
 		for (const event of frame.events) {
-			for (const one of frame.standing) if (one.body.slot === event.source) this.blade(one.body).hear(event)
+			Option.map(this.bladeAt(frame, event.source), blade => {
+				blade.hear(event)
+				this.impacts.hear(event, frame, blade, this.bladeAt(frame, event.target))
+			})
 			if (event.n === 'wave') this.hear(event)
 			if (event.n === 'dashend' && event.source === frame.slot) this.trail.stop()
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
@@ -77,6 +91,7 @@ class Fight {
 			for (const wave of this.waves) wave.draw(frame.clock, {edges: !frame.calm && wave.event.source === frame.slot})
 		}
 		for (const one of frame.standing) this.blade(one.body).draw(frame.wall)
+		this.impacts.draw(frame)
 		for (const one of frame.standing) {
 			const blade = this.blade(one.body)
 			blade.warn(Math.floor(frame.wall * 24))
