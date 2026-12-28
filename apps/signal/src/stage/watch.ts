@@ -1,4 +1,4 @@
-// What a play costs its phone, told to Scope while it lasts: how it opened, then every ten seconds the middle and the worst pictures, their steps, and each slow picture with what ran in it.
+// What a play costs its phone, told to Scope while it lasts: how it opened, then every ten seconds the middle and the worst pictures, their steps, and each slow picture with what ran in it. A picture counts once its graphics work has ended, not when the browser asks for it: Safari asks 120 times a second however far behind the graphics chip is.
 import {
 	Array,
 	Clock,
@@ -32,6 +32,10 @@ const TOLD = 3
 const LATE = 12.5
 // Faults told per page: one that comes back with every picture says nothing new.
 const FAULTS = 5
+// The graphics chip works on one picture while the next one waits. Safari would line up ten, and the finger is that far behind.
+const LINED = 2
+// A chip that says nothing for this long gets every picture again until it answers.
+const MUTE = 1000
 // A first opening brings at least this much; a later one finds it in the browser.
 const FIRST_BYTES = 200_000
 const MEASURE = 'signal:'
@@ -54,7 +58,24 @@ const STEPS = Record.keys(Step)
 const NOTHING = new Float64Array(STEPS.length)
 
 export type Attributes = Readonly<Record<string, boolean | number | string>>
-type Slow = {readonly at: number; readonly during: string; readonly gap: number; readonly steps: Float64Array}
+type Slow = {
+	readonly at: number
+	readonly during: string
+	readonly gap: number
+	readonly graphics: number
+	readonly steps: Float64Array
+	readonly waiting: number
+}
+// A picture handed to the graphics chip, and the first touch it answers: 0 is none.
+export type Handed = {readonly at: number; readonly finger: number; readonly nth: number}
+
+function sortedOf(values: Float64Array, n: number) {
+	const sorted = pipe(values, Array.take(n), Array.sort(Number.Order))
+	function at(index: number) {
+		return Number.round(sorted[index] ?? -1, 2)
+	}
+	return {last: at(Number.decrement(n)), middle: at(Math.floor(n / 2)), worst: at(Math.floor(n * 0.99))}
+}
 
 // Times one part of the opening, in the browser's own timeline too.
 export function timed(name: string, start: number) {
@@ -64,6 +85,11 @@ export function timed(name: string, start: number) {
 export class Watch {
 	// When the first picture was there, since the page was asked for.
 	first = 0
+	// Milliseconds the graphics chip has one picture for on average, the wait behind the one before it left out: a little more than it works, never less. Under 0 while nobody knows.
+	graphics = -1
+	// A picture ended since the last one was begun. Two that end between two refreshes are one for the eye.
+	shown = false
+	private fresh = false
 	private scene: (window: {readonly ends: boolean}) => Attributes = Record.empty
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private readonly tracer: Tracer.Tracer
@@ -78,12 +104,28 @@ export class Watch {
 
 	private readonly gaps = new Float64Array(PICTURES)
 	private readonly works = new Float64Array(PICTURES)
+	private readonly delays = new Float64Array(PICTURES)
+	private readonly fingers = new Float64Array(PICTURES)
 	private readonly sums = new Float64Array(STEPS.length)
 	private steps = new Float64Array(STEPS.length)
 	private previous = new Float64Array(STEPS.length)
 	private events: readonly {readonly at: number; readonly name: string}[] = []
 	private slow: readonly Slow[] = []
-	private pictures = 0
+	private asked = 0
+	private ended = 0
+	private gone = 0
+	private busy = 0
+	private seen = 0
+	private time = 0
+	private touches = 0
+	private finger = 0
+	private handed = 0
+	private done = 0
+	private crowded = 0
+	private drawn = false
+	private made = 0
+	private quiet = 0
+	private finished = 0
 	private opened = 0
 	private begun = 0
 	private marked = 0
@@ -128,6 +170,15 @@ export class Watch {
 			},
 			{signal}
 		)
+		for (const name of ['pointerdown', 'pointermove', 'keydown']) {
+			addEventListener(
+				name,
+				event => {
+					if (watch.finger === 0) watch.finger = event.timeStamp
+				},
+				{capture: true, passive: true, signal}
+			)
+		}
 		addEventListener(
 			'pagehide',
 			() => {
@@ -199,6 +250,9 @@ export class Watch {
 	begin(now: number) {
 		this.begun = now
 		this.marked = now
+		this.shown = this.fresh
+		this.fresh = false
+		this.drawn = false
 		this.steps.set(NOTHING)
 	}
 
@@ -209,24 +263,82 @@ export class Watch {
 		this.marked = now
 	}
 
+	// The refresh is over, with a picture made or none.
 	end() {
 		if (this.ready === 0) return
-		if (this.last > 0 && this.pictures < PICTURES) {
-			const gap = this.begun - this.last
-			this.gaps[this.pictures] = gap
-			this.works[this.pictures] = this.marked - this.begun
-			this.pictures += 1
+		if (this.last > 0 && this.asked < PICTURES) {
+			if (this.drawn) {
+				this.works[this.made] = this.marked - this.begun
+				this.made += 1
+			}
+			this.asked += 1
+			this.time += this.begun - this.last
+			if (this.shown) this.seen += 1
 			forRange(0, STEPS.length, step => {
 				this.sums[step] = f64(this.sums, step) + f64(this.steps, step)
 			})
-			if (gap >= 2 * LATE && (this.slow.length < TOLD || Array.some(this.slow, one => one.gap < gap))) this.keep(gap)
 		}
 		this.last = this.begun
-		const steps = this.previous
-		this.previous = this.steps
-		this.steps = steps
+		if (this.drawn) {
+			const steps = this.previous
+			this.previous = this.steps
+			this.steps = steps
+		}
 		if (this.begun - this.summed >= 1000) this.adds()
 		if (this.begun - this.opened >= WINDOW) this.close()
+	}
+
+	private get waiting() {
+		return this.handed - this.done
+	}
+
+	// The graphics chip has enough to do: a picture made now would only wait and be old when it is seen.
+	get full() {
+		return this.waiting >= LINED && performance.now() - this.quiet < MUTE
+	}
+
+	// The graphics chip has this picture's work from now on.
+	hands() {
+		const finger = this.finger
+		this.finger = 0
+		this.drawn = true
+		this.handed += 1
+		this.crowded = larger(this.crowded, this.waiting)
+		const at = performance.now()
+		if (this.waiting === 1) this.quiet = at
+		return {at, finger, nth: this.handed} satisfies Handed
+	}
+
+	// The graphics chip is done with it.
+	finishes(picture: Handed) {
+		if (picture.nth <= this.done) return
+		const now = performance.now()
+		if (this.ready > 0 && this.finished > 0 && this.ended < PICTURES) {
+			// Pictures that end together share one time: only their mean is true.
+			const cost = now - larger(picture.at, this.finished)
+			this.busy += cost
+			this.graphics = this.graphics < 0 ? cost : this.graphics + (cost - this.graphics) * 0.05
+			this.delays[this.ended] = now - picture.at
+			this.ended += 1
+			const gap = now - this.finished
+			// The eye sees one of two that end together.
+			if (gap >= 1) {
+				this.gaps[this.gone] = gap
+				this.gone += 1
+			}
+			if (picture.finger > 0) {
+				this.fingers[this.touches] = now - picture.finger
+				this.touches += 1
+			}
+			if (gap >= 2 * LATE && (this.slow.length < TOLD || Array.some(this.slow, one => one.gap < gap))) {
+				this.keep({gap, graphics: cost, waiting: this.waiting})
+			}
+		}
+		// They end in the order they were handed over, so one whose end was never told holds nobody up.
+		this.done = picture.nth
+		this.quiet = now
+		this.finished = now
+		this.fresh = true
 	}
 
 	private adds() {
@@ -243,10 +355,15 @@ export class Watch {
 	}
 
 	// The picture before it was made in the time this one came late.
-	private keep(gap: number) {
+	private keep(late: {readonly gap: number; readonly graphics: number; readonly waiting: number}) {
 		this.slow = pipe(
 			this.slow,
-			Array.append({at: this.last, during: this.during(this.last), gap, steps: Float64Array.from(this.previous)}),
+			Array.append({
+				...late,
+				at: this.finished,
+				during: this.during(this.finished),
+				steps: Float64Array.from(this.previous)
+			}),
 			Array.sortWith(one => -one.gap, Number.Order),
 			Array.take(TOLD)
 		)
@@ -261,9 +378,12 @@ export class Watch {
 		)
 	}
 
-	// No picture is due until the next one is made.
+	// No picture is due until the next one is made, and those still under way count no more.
 	pauses() {
 		this.last = 0
+		this.finger = 0
+		this.finished = 0
+		this.done = this.handed
 	}
 
 	// What the benchmark of Dev mode found, place by place.
@@ -292,8 +412,20 @@ export class Watch {
 
 	private rest() {
 		this.pauses()
+		this.clear()
+	}
+
+	private clear() {
 		this.opened = performance.now()
-		this.pictures = 0
+		this.asked = 0
+		this.busy = 0
+		this.ended = 0
+		this.gone = 0
+		this.made = 0
+		this.seen = 0
+		this.time = 0
+		this.touches = 0
+		this.crowded = this.waiting
 		this.received = 0
 		this.summing = 0
 		this.weighed = 0
@@ -305,6 +437,7 @@ export class Watch {
 	private leave() {
 		if (this.ready > 0) {
 			this.close()
+			this.pauses()
 		} else if (!this.left) {
 			this.left = true
 			this.tellOpening('left', Exit.void)
@@ -312,28 +445,38 @@ export class Watch {
 	}
 
 	private close() {
-		if (this.pictures > 0) this.tellWindow()
-		this.rest()
+		if (this.asked > 0) this.tellWindow()
+		this.clear()
 	}
 
 	private tellWindow() {
-		const n = this.pictures
-		const gaps = pipe(this.gaps, Array.take(n), Array.sort(Number.Order))
-		const works = pipe(this.works, Array.take(n), Array.sort(Number.Order))
-		const middle = Math.floor(n / 2)
-		const worst = Math.floor(n * 0.99)
-		const last = Number.decrement(n)
-		const time = Number.sumAll(gaps)
+		const n = this.asked
+		const gaps = sortedOf(this.gaps, this.gone)
+		const works = sortedOf(this.works, this.made)
+		const delays = sortedOf(this.delays, this.ended)
+		const fingers = sortedOf(this.fingers, this.touches)
+		const second = larger(1, this.time) / 1000
 		const attributes = {
 			...this.scene({ends: true}),
-			late: Array.countBy(gaps, gap => gap > LATE),
+			asked: Number.round(this.asked / second, 1),
+			'finger.middle': fingers.middle,
+			'finger.worst1': fingers.worst,
+			graphics: this.ended > 0 ? Number.round(this.busy / this.ended, 2) : -1,
+			'handed.middle': delays.middle,
+			'handed.worst1': delays.worst,
+			held: this.asked - this.made,
+			late: pipe(
+				this.gaps,
+				Array.take(this.gone),
+				Array.countBy(gap => gap > LATE)
+			),
 			minute: Math.floor((this.opened - this.ready) / 60_000),
-			'picture.middle': Number.round(gaps[middle] ?? 0, 2),
-			'picture.slowest': Number.round(gaps[last] ?? 0, 2),
-			'picture.worst1': Number.round(gaps[worst] ?? 0, 2),
-			pictures: n,
+			'picture.middle': gaps.middle,
+			'picture.slowest': gaps.last,
+			'picture.worst1': gaps.worst,
+			pictures: this.seen,
 			play: this.play,
-			rate: Number.round((1000 * n) / larger(1, time), 1),
+			rate: Number.round(this.seen / second, 1),
 			'receive.mean': Number.round(this.received / n, 2),
 			...Record.fromEntries(
 				Array.map(STEPS, (name, step) => [
@@ -341,26 +484,29 @@ export class Watch {
 					Number.round(f64(this.sums, step) / n, 2)
 				])
 			),
-			'work.middle': Number.round(works[middle] ?? 0, 2),
-			'work.slowest': Number.round(works[last] ?? 0, 2),
-			'work.worst1': Number.round(works[worst] ?? 0, 2),
+			waiting: this.crowded,
+			'work.middle': works.middle,
+			'work.slowest': works.last,
+			'work.worst1': works.worst,
 			yardstick: Number.round(this.summing / larger(1, this.weighed), 2)
 		}
 		const from = this.opened
 		this.say(
-			this.tell('Play.picture', {attributes, from, ms: gaps[middle] ?? 0}),
+			this.tell('Play.picture', {attributes, from, ms: gaps.middle}),
 			`Play ${this.play}: ${attributes.rate} pictures a second`,
 			attributes
 		)
-		this.tell('Play.pictureWorst', {from, ms: gaps[worst] ?? 0})
-		this.tellSteps(this.tell('Play.work', {from, ms: works[middle] ?? 0}), from, step => f64(this.sums, step) / n)
-		this.tell('Play.workWorst', {from, ms: works[worst] ?? 0})
+		this.tell('Play.pictureWorst', {from, ms: gaps.worst})
+		this.tellSteps(this.tell('Play.work', {from, ms: works.middle}), from, step => f64(this.sums, step) / n)
+		this.tell('Play.workWorst', {from, ms: works.worst})
 		for (const slow of this.slow) {
 			const span = this.tell('Play.slow', {from: slow.at, ms: slow.gap})
 			this.tellSteps(span, slow.at, step => f64(slow.steps, step))
 			this.say(span, `Play ${this.play}: a slow picture`, {
 				after: Number.round(slow.gap, 2),
 				during: slow.during,
+				graphics: Number.round(slow.graphics, 2),
+				waiting: slow.waiting,
 				...Record.fromEntries(
 					Array.map(STEPS, (name, step) => [`step.${String.toLowerCase(name)}`, Number.round(f64(slow.steps, step), 2)])
 				)
@@ -449,7 +595,7 @@ export class Watch {
 			startTime: start
 		})
 		for (const entry of Record.toEntries(told.attributes ?? {})) span.attribute(entry[0], entry[1])
-		span.end(start + Duration.toNanosUnsafe(Duration.millis(told.ms)), told.exit ?? Exit.void)
+		span.end(start + Duration.toNanosUnsafe(Duration.millis(larger(0, told.ms))), told.exit ?? Exit.void)
 		return span
 	}
 

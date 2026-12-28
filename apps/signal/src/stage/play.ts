@@ -351,18 +351,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const sheet: Sheet = world.sheet
 		const frame = {
 			begin(frameStart: number, dt: number) {
-				const chip = Option.getOrUndefined(engine.chip)
-				Option.map(chip?.sample(frameStart) ?? Option.none(), read => {
-					runStretch(read)
-				})
 				sheet.picture(world.hands.edges, frameStart, dt, {
-					chip: chip?.ms ?? -1,
 					device: world.hands.device,
 					first: options.watch.first,
-					memory: engine.stats.bytes / 1e6
+					graphics: options.watch.graphics,
+					memory: engine.stats.bytes / 1e6,
+					shown: options.watch.shown
 				})
 				world.hands.menuBottom = sheet.low
 				world.hands.menuCorner = sheet.corner
+			},
+			fade() {
+				if (world.camera.ink === 0 && String.isEmpty(canvas.style.opacity)) return
+				canvas.style.opacity = world.camera.ink > 0 ? (1 - world.camera.ink).toString() : ''
 			},
 			finish() {
 				if (!openingDone.current) {
@@ -419,15 +420,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				return full
 			}
 		}
-		function graphicsMs() {
-			return Option.match(engine.chip, {onNone: Function.constant(-1), onSome: chip => chip.ms})
-		}
 		options.watch.watches(window => {
 			const hour = hourOf(seen.seconds)
 			return {
 				device: world.hands.device,
 				...crowdOf(seen.standing),
-				graphics: graphicsMs(),
 				height: canvas.height,
 				ink: seen.ink,
 				loading: loader.busy(),
@@ -443,6 +440,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				width: canvas.width
 			}
 		})
+		// What the next picture still has to show.
+		const unseen: {events: readonly WireEvent[]; seconds: number} = {events: [], seconds: 0}
 		function stepFrame(picture: number) {
 			// Do not run a solo stand-in while the join stream waits for a seat.
 			if (frame.line()) {
@@ -515,9 +514,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			options.watch.mark(Step.Land)
 			world.camera.length = door.length
 			const actual = world.camera.step(seconds, player, aspect, standing)
-			if (world.camera.ink > 0 || String.isNonEmpty(canvas.style.opacity)) {
-				canvas.style.opacity = world.camera.ink > 0 ? (1 - world.camera.ink).toString() : ''
-			}
+			frame.fade()
 			const cam = Option.match(player, {
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
@@ -529,15 +526,28 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
 			})
 			options.watch.mark(Step.Sound)
+			unseen.events = Array.appendAll(unseen.events, events)
+			unseen.seconds += seconds
+			// Only the picture is left out: the fight, the line, the camera and the sound went on.
+			if (options.watch.full) {
+				sheet.spent(nowMs() - frameStart)
+				rafId.current = requestAnimationFrame(stepFrame)
+				options.watch.end()
+				return
+			}
+			const happened = unseen.events
+			const since = unseen.seconds
+			unseen.events = []
+			unseen.seconds = 0
 			const eye = new Vec(cam[0], cam[1], cam[2])
-			world.actors.show(standing, eye, seconds, arrival, {now: frameStart, session: door.line})
+			world.actors.show(standing, eye, since, arrival, {now: frameStart, session: door.line})
 			options.watch.mark(Step.Figures)
 			const scene = {
 				at: frameStart,
 				eye: {at: eye, pitch: world.camera.view.pitch, yaw: world.camera.view.yaw},
 				lock: world.camera.track.slot,
 				player,
-				seconds,
+				seconds: since,
 
 				standing,
 				visible: Array.filter(
@@ -558,10 +568,10 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						calm: calm.matches,
 						cam,
 						clock: focus.seconds,
-						events,
+						events: happened,
 						metres,
 						pose: nth => world.actors.pose(nth),
-						seconds,
+						seconds: since,
 						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),
 						standing,
 						wall: frameStart / 1000
@@ -587,11 +597,20 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z, world.camera.behind],
 					near: world.camera.near,
-					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 11),
+					open: world.camera.sight.openings(since, calm.matches ? 60 : 11),
 					sink: sheet.sink
 				},
 				time: frameStart / 1000
 			})
+			const handed = options.watch.hands()
+			runStretch(
+				Effect.andThen(
+					Effect.promise(() => engine.device.queue.onSubmittedWorkDone()),
+					Effect.sync(() => {
+						options.watch.finishes(handed)
+					})
+				)
+			)
 			options.watch.mark(Step.Draw)
 			frame.finish()
 			seen.ink = 1 - (colour.style ?? 1)
@@ -600,7 +619,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seen.standing = standing
 			const work = nowMs() - frameStart
 			sheet.spent(work)
-			door.spent({graphics: graphicsMs(), work})
+			door.spent({graphics: options.watch.graphics, work})
 			options.watch.mark(Step.Menu)
 
 			rafId.current = requestAnimationFrame(stepFrame)
@@ -613,6 +632,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Deferred.await(lost),
 			Effect.sync(() => {
 				cancelAnimationFrame(rafId.current)
+				options.watch.pauses()
 			})
 		)
 	}).pipe(
