@@ -69,7 +69,7 @@ export type FriendsSession = {
 	readonly feel: (feeling: FeelingSnapshot) => void
 	readonly frame: (
 		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
-		seconds: number,
+		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
 		noise: Uint8Array
 	) => readonly WireEvent[]
 	readonly people: () => number
@@ -276,7 +276,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			})
 			const events = Option.match(options.friends.current, {
 				onNone: () => [],
-				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus.seconds, engine.noise)
+				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
 			})
 			const alone = Array.map(
 				Option.toArray(player),

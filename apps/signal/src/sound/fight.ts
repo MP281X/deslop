@@ -3,6 +3,7 @@ import {Array, Effect, Function, Match, MutableHashMap, Number, Option, Predicat
 
 import {Flights} from './flight.ts'
 import {SR, SoundKind, VARIATIONS, renderSound} from './synth.ts'
+import {Weather} from './weather.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, nextDice} from '#rules/math.ts'
@@ -123,8 +124,9 @@ export class FightSound {
 	private readonly listener = {ex: 0, ey: 1.5, ez: 0, ready: false, rx: 1, ry: 0, rz: 0}
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private started = false
+	private weather: Option.Option<Weather> = Option.none()
 	private warmCursor = 0
-	private warmDone = false
+
 	private readonly warmQueue: readonly SoundKind[]
 
 	constructor(run: (effect: Effect.Effect<void>) => void) {
@@ -172,6 +174,7 @@ export class FightSound {
 	private drop() {
 		Option.map(this.ctx, audio => {
 			this.flights.clear()
+			this.weather = Option.none()
 			this.ctx = Option.none()
 			this.inkFilter = Option.none()
 			this.comp = Option.none()
@@ -236,25 +239,21 @@ export class FightSound {
 	}
 
 	private warmStep() {
-		if (this.warmDone || Option.isNone(this.ctx)) return
-		const kind = this.warmQueue[this.warmCursor]
-		if (Predicate.isUndefined(kind)) {
-			this.warmDone = true
-			return
+		const end = performance.now() + 4
+		while (this.warmCursor < this.warmQueue.length * VARIATIONS && performance.now() < end) {
+			const kind = this.warmQueue[Math.floor(this.warmCursor / VARIATIONS)]
+			if (Predicate.isNotUndefined(kind)) this.getBuffer(kind, this.warmCursor % VARIATIONS)
+			this.warmCursor = Number.increment(this.warmCursor)
 		}
-		this.warmCursor = Number.increment(this.warmCursor)
-		for (const variant of Array.makeBy(VARIATIONS, Function.identity)) {
-			this.getBuffer(kind, variant)
-		}
-		if (this.warmCursor < this.warmQueue.length) {
-			requestAnimationFrame(() => {
-				this.warmStep()
-			})
-		} else {
-			this.warmDone = true
-		}
+		return this.warmCursor >= this.warmQueue.length * VARIATIONS
 	}
-
+	private warm(audio: AudioContext) {
+		const step = Effect.sync(() => this.warmStep())
+		return Effect.gen({self: this}, function* () {
+			yield* Effect.sleep('16 millis')
+			while (Option.contains(this.ctx, audio) && !(yield* step)) yield* Effect.sleep('4 millis')
+		})
+	}
 	start() {
 		const now = performance.now()
 		if (Option.isSome(this.ctx) && this.isStuck(now) && now - this.remadeAt > REMAKE_MS) {
@@ -295,9 +294,8 @@ export class FightSound {
 				if (!Option.contains(this.ctx, audio)) return
 				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
 			})
-			requestAnimationFrame(() => {
-				this.warmStep()
-			})
+			this.weather = Option.some(new Weather(audio, filter, this.run))
+			this.run(this.warm(audio))
 		}
 		this.ensureRunning()
 		this.started = true
@@ -525,7 +523,7 @@ export class FightSound {
 		})
 	}
 
-	frame(listener: ListenerPoseOptions = {}) {
+	frame(listener: ListenerPoseOptions, t: number, hero: Vec3) {
 		this.watchClock()
 		if (Predicate.isNotUndefined(listener.eye) && Predicate.isNotUndefined(listener.at)) {
 			this.listener.ex = listener.eye[0]
@@ -549,6 +547,7 @@ export class FightSound {
 			this.listener.rz = Math.sin(yaw)
 			this.listener.ready = true
 		}
+		Option.map(this.weather, weather => weather.step(t, hero, this.listener))
 		Option.map(this.ctx, audio => this.flights.follow(this.listener, audio.currentTime))
 		if (this.inkOpen) {
 			Option.map(this.ctx, audio => {

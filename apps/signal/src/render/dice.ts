@@ -23,7 +23,7 @@ export class Dice {
 	}
 }
 
-function xor(a: number, b: number) {
+export function xor(a: number, b: number) {
 	// oxlint-disable-next-line eslint/no-bitwise -- Bits of two whole numbers have no other way to be mixed; everything that throws dice from places mixes them here.
 	return a ^ b
 }
@@ -64,4 +64,14 @@ export function throwOf(value: number) {
 	return (
 		unsigned(fold(Math.imul(fold(Math.imul(fold(value, 15), 0x2c_1b_3c_6d), 12), 0x29_7a_2d_39), 15)) / 4_294_967_296
 	)
+}
+
+// A common throw for every friend's weather, independent of how often it is drawn.
+export function weatherDice(...values: readonly number[]) {
+	const state = {word: 0x9e_37_79_b9}
+	for (const value of values) {
+		const first = Math.imul(xor(state.word, value), 0x85_eb_ca_6b)
+		state.word = fold(Math.imul(fold(first, 13), 0xc2_b2_ae_35), 16)
+	}
+	return unsigned(state.word) / 4_294_967_296
 }

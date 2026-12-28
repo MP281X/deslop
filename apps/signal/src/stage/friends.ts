@@ -55,11 +55,11 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		feel(feeling) {
 			link.feel(Feeling.make(feeling))
 		},
-		frame(listener, seconds, noise) {
-			sound.frame(listener)
+		frame(listener, focus, noise) {
+			sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
 			const told = MutableRef.getAndSet(events, Array.empty<WireEvent>())
 			Option.map(link.phone, phone => {
-				for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, seconds, noise, phone.slot)
+				for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, phone.slot)
 			})
 			return told
 		},

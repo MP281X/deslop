@@ -55,7 +55,7 @@ export const SoundKind = Schema.Literals([
 	'white_warn'
 ])
 
-function prng(seed: number) {
+export function prng(seed: number) {
 	// oxlint-disable-next-line eslint/no-bitwise -- Unsigned 32-bit xorshift state.
 	const initial = seed >>> 0
 	const state = MutableRef.make(initial === 0 ? 1 : initial)
@@ -76,7 +76,7 @@ function jit(rng: () => number, amount = 0.08) {
 	return 1 + rng() * amount
 }
 
-function makeSvf(fc: number, q = 1, sr = SR) {
+export function makeSvf(fc: number, q = 1, sr = SR) {
 	const g = Math.tan((Math.PI * clamp(fc, 20, sr * 0.45)) / sr)
 	const k = 1 / Number.max(0.15, q)
 	const a1 = 1 / (1 + g * (g + k))
