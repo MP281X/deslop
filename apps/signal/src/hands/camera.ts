@@ -75,7 +75,8 @@ export class Camera {
 	}
 
 	get bank() {
-		return this.room.bank && !this.clearSteps
+		// A low lens can see through the side of a ridge beside the ray.
+		return (this.room.bank || this.view.eye.y < this.height + 0.35) && !this.clearSteps
 	}
 
 	// A clear flight needs no hole through the steps under the eye.

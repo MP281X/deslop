@@ -237,6 +237,8 @@ export class Room {
 		const limit = {value: this.dips(this.at, end)}
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
+				// Beyond the street the terrain mesh also carries rocks, trees and boats.
+				if (!(wall instanceof Panel)) this.bank = true
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
 			}
 		}
