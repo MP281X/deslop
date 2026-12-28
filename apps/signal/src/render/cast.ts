@@ -5,7 +5,7 @@ import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
 import {FigureModel, FigureSlot, FigureStore} from './figure.ts'
-import type {FigureAsset} from './figure.ts'
+import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
 
 import type {Look} from '#figure/looks.ts'
 import {atNum} from '#rules/math.ts'
@@ -44,7 +44,7 @@ export type CastRenderer = {
 	// From now on bodies of this kind can be shown.
 	readonly add: (asset: FigureAsset) => void
 	readonly bytes: () => number
-	readonly compute: (pass: GPUComputePassEncoder) => void
+	readonly compute: (pass: GPUComputePassEncoder, view: CastView) => void
 	readonly destroy: () => void
 	readonly draw: (pass: GPURenderPassEncoder, line: number) => void
 	readonly hide: (nth: number) => void
@@ -52,18 +52,20 @@ export type CastRenderer = {
 	readonly mirror: (pass: GPURenderPassEncoder) => void
 	readonly read: (nth: number) => Option.Option<FigureSlot>
 	readonly shadow: (pass: GPURenderPassEncoder) => void
+	readonly slim: (look: Look, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array) => void
 	// Both of the first one's as they stand, each with a 1 behind it, or zeroes.
 	readonly soles: () => readonly number[]
 	readonly write: (nth: number, look: Look, pose: ActorPose) => void
 }
 
-function bindSlotMesh(pass: GPURenderPassEncoder, slot: FigureSlot, bodyPipe: GPURenderPipeline) {
+function bindSlotMesh(pass: GPURenderPassEncoder, slot: FigureSlot, bodyPipe: GPURenderPipeline, cut: CutIndex) {
 	pass.setBindGroup(1, slot.paint)
 	pass.setVertexBuffer(0, slot.out)
-	pass.setVertexBuffer(1, slot.model.flat)
-	pass.setIndexBuffer(slot.model.index, 'uint16')
+	pass.setVertexBuffer(1, slot.geometry.flat)
+
+	pass.setIndexBuffer(cut.index, 'uint16')
 	pass.setPipeline(bodyPipe)
-	pass.drawIndexed(slot.model.asset.look.pack.corners, 1, 0)
+	pass.drawIndexed(cut.corners)
 }
 
 function drawSlotRibbons(pass: GPURenderPassEncoder, slot: FigureSlot, bandPipe: GPURenderPipeline) {
@@ -253,19 +255,36 @@ export const createCast = Effect.fnUntraced(function* (options: {
 
 	const models = MutableHashMap.empty<Look, FigureModel>()
 	const list = Array.empty<FigureSlot>()
+	const slim = MutableHashMap.empty<
+		Look,
+		{readonly dim: Uint8Array; readonly full: Uint8Array; readonly mesh: SkinMesh}
+	>()
+	function dress(look: Look) {
+		pipe(
+			MutableHashMap.get(models, look),
+			Option.product(MutableHashMap.get(slim, look)),
+			Option.map(pair => {
+				const [body, source] = pair
+				body.dress(store, source.mesh, source.full, source.dim)
+				MutableHashMap.remove(slim, look)
+			})
+		)
+	}
 	const slots = MutableHashMap.empty<number, FigureSlot>()
 
 	return {
 		add(asset) {
 			MutableHashMap.set(models, asset.look, new FigureModel(store, asset))
+			dress(asset.look)
 		},
 		bytes: () => store.bytes.current,
-		compute(pass) {
+		compute(pass, view) {
 			pass.setPipeline(pSkin)
 			for (const slot of list) {
-				if (slot.on) {
+				if (slot.on) slot.focus(view)
+				if (slot.inRange) {
 					pass.setBindGroup(0, slot.skin)
-					pass.dispatchWorkgroups(Math.ceil(slot.model.asset.look.pack.points / 64))
+					pass.dispatchWorkgroups(Math.ceil(slot.geometry.points / 64))
 				}
 			}
 		},
@@ -274,11 +293,11 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		draw(pass, line) {
 			for (const slot of list) {
-				if (slot.visible) {
-					bindSlotMesh(pass, slot, pFill)
+				if (slot.visible && slot.inView) {
+					bindSlotMesh(pass, slot, pFill, slot.geometry.cut)
 					if (line > 0) {
 						pass.setPipeline(pRim)
-						pass.drawIndexed(slot.model.asset.look.pack.corners, 1, 0)
+						pass.drawIndexed(slot.geometry.cut.corners, 1, 0)
 					}
 					drawSlotRibbons(pass, slot, pBand)
 				}
@@ -295,18 +314,18 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		lines(pass) {
 			for (const slot of list) {
-				if (slot.visible) {
+				if (slot.visible && slot.count > 0) {
 					pass.setBindGroup(1, slot.paint)
 					pass.setPipeline(pLine)
-					pass.setVertexBuffer(0, slot.model.strokes)
-					pass.draw(14, slot.model.asset.look.pack.strokes, 0, 0)
+					pass.setVertexBuffer(0, slot.geometry.strokes)
+					pass.draw(slot.short ? 6 : 14, slot.count, slot.short ? 100 : 0)
 				}
 			}
 		},
 		mirror(pass) {
 			for (const slot of list) {
 				if (slot.visible) {
-					bindSlotMesh(pass, slot, pMirror)
+					bindSlotMesh(pass, slot, pMirror, slot.geometry.dim)
 					drawSlotRibbons(pass, slot, pMirrorBand)
 				}
 			}
@@ -318,11 +337,15 @@ export const createCast = Effect.fnUntraced(function* (options: {
 					pass.setBindGroup(1, slot.depth)
 					pass.setPipeline(pDepth)
 					pass.setVertexBuffer(0, slot.out)
-					pass.setIndexBuffer(slot.model.index, 'uint16')
-					pass.drawIndexed(slot.model.asset.look.pack.corners)
+					pass.setIndexBuffer(slot.geometry.cut.index, 'uint16')
+					pass.drawIndexed(slot.geometry.cut.corners)
 					drawSlotRibbons(pass, slot, pBandDepth)
 				}
 			}
+		},
+		slim(look, mesh, full, dim) {
+			MutableHashMap.set(slim, look, {dim, full, mesh})
+			dress(look)
 		},
 		soles: () =>
 			pipe(
@@ -353,7 +376,8 @@ export const createCast = Effect.fnUntraced(function* (options: {
 							const slot = new FigureSlot(
 								store,
 								{depth: depthLayout, paint: paintLayout, sampler, skin: skinLayout},
-								model
+								model,
+								nth
 							)
 							list[list.length] = slot
 							MutableHashMap.set(slots, nth, slot)

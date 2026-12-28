@@ -159,12 +159,12 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, module: G
 		device.queue.writeBuffer(buffer, 0, words, 0, Number.decrement(jobs.length) * 64 + 16)
 		Array.forEach(jobs, (job, i) => {
 			Option.map(engine.cast.read(job.nth), slot => {
-				if (!slot.on) return
+				if (!slot.inView) return
 				pass.setPipeline(job.rim ? rim : flat)
 				pass.setBindGroup(1, uniforms, [i * 256])
 				pass.setVertexBuffer(0, slot.out)
-				pass.setIndexBuffer(slot.model.index, 'uint16')
-				pass.drawIndexed(slot.model.asset.look.pack.corners)
+				pass.setIndexBuffer(slot.geometry.cut.index, 'uint16')
+				pass.drawIndexed(slot.geometry.cut.corners)
 			})
 		})
 	}

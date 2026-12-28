@@ -354,6 +354,12 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					)
 				)
 				runStretch(
+					Effect.promise(() => import('#figure/slim.ts')).pipe(
+						Effect.flatMap(program => program.loadSlim(backend, engine.cast)),
+						Effect.ignore({log: 'Warn', message: 'Distant bodies could not be loaded'})
+					)
+				)
+				runStretch(
 					loadFigure(backend, FOE_LOOK).pipe(
 						Effect.map(engine.cast.add),
 						Effect.ignore({log: 'Warn', message: 'The enemy did not arrive'})

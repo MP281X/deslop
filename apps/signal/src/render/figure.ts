@@ -51,7 +51,12 @@ export class FigureStore {
 	buffer(src: Uint8Array | number, usage: number) {
 		const size = Math.ceil((Predicate.isNumber(src) ? src : src.byteLength) / 4) * 4
 		const buffer = this.device.createBuffer({size, usage: usage + GPUBufferUsage.COPY_DST})
-		if (!Predicate.isNumber(src)) this.device.queue.writeBuffer(buffer, 0, src)
+		if (!Predicate.isNumber(src)) {
+			// A list of triangles may end on a half word. WebGPU uploads whole words.
+			const words = src.byteLength === size ? src : new Uint8Array(size)
+			if (words !== src) words.set(src)
+			this.device.queue.writeBuffer(buffer, 0, words)
+		}
 		this.own(buffer, size)
 		return buffer
 	}
@@ -66,20 +71,74 @@ export class FigureStore {
 	}
 }
 
-export class FigureModel {
-	readonly asset: FigureAsset
+export type SkinMesh = Omit<FigureMesh, 'art'>
+export type CutIndex = {readonly corners: number; readonly index: GPUBuffer}
+export type CastView = {
+	readonly eye: readonly [number, number, number]
+	readonly sees: (x: number, y: number, z: number, r: number) => boolean
+	readonly zoom: number
+}
+
+export class Geometry {
 	readonly flat: GPUBuffer
-	readonly index: GPUBuffer
-	readonly strokes: GPUBuffer
-	readonly tex: GPUTexture
 	readonly verts: GPUBuffer
+	readonly strokes: GPUBuffer
+	readonly points: number
+	readonly cut: CutIndex
+	dim: CutIndex
+	private readonly lengths: Float32Array
+	constructor(store: FigureStore, mesh: SkinMesh, corners: number) {
+		this.points = mesh.verts.byteLength / 24
+		this.flat = store.buffer(mesh.flat, GPUBufferUsage.VERTEX)
+		this.verts = store.buffer(mesh.verts, GPUBufferUsage.STORAGE)
+		this.cut = {corners, index: store.buffer(mesh.index, GPUBufferUsage.INDEX)}
+		this.dim = this.cut
+		// Sort the creases just once. Shorter than a pixel, they need neither a stroke nor a vertex.
+		const bytes: Uint8Array<ArrayBuffer> = mesh.strokes
+		const rows = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
+		const sorted = pipe(
+			Array.range(0, Number.decrement(rows.length / 15)),
+			Array.map(i => {
+				const start = i * 15
+				return {
+					length: Math.hypot(
+						atNum(rows, start + 3) - atNum(rows, start),
+						atNum(rows, start + 4) - atNum(rows, Number.increment(start)),
+						atNum(rows, start + 5) - atNum(rows, start + 2)
+					),
+					start
+				}
+			}),
+			Array.sortWith(row => -row.length, Number.Order)
+		)
+		const lines = new Float32Array(rows.length)
+		Array.forEach(sorted, (row, i) => lines.set(rows.subarray(row.start, row.start + 15), i * 15))
+		this.strokes = store.buffer(new Uint8Array(lines.buffer), GPUBufferUsage.VERTEX)
+		this.lengths = Float32Array.from(sorted, row => row.length)
+	}
+	mirror(store: FigureStore, bytes: Uint8Array) {
+		this.dim = {corners: bytes.byteLength / 2, index: store.buffer(bytes, GPUBufferUsage.INDEX)}
+	}
+	count(least: number) {
+		const cursor = {high: this.lengths.length, low: 0}
+		while (cursor.low < cursor.high) {
+			const mid = Math.floor((cursor.low + cursor.high) / 2)
+			if (atNum(this.lengths, mid) > least) cursor.low = Number.increment(mid)
+			else cursor.high = mid
+		}
+		return cursor.low
+	}
+}
+
+export class FigureModel {
+	readonly look: Look
+	readonly full: Geometry
+	slim: Option.Option<Geometry> = Option.none()
+	readonly tex: GPUTexture
 
 	constructor(store: FigureStore, asset: FigureAsset) {
-		this.asset = asset
-		this.flat = store.buffer(asset.mesh.flat, GPUBufferUsage.VERTEX)
-		this.index = store.buffer(asset.mesh.index, GPUBufferUsage.INDEX)
-		this.strokes = store.buffer(asset.mesh.strokes, GPUBufferUsage.VERTEX)
-		this.verts = store.buffer(asset.mesh.verts, GPUBufferUsage.STORAGE)
+		this.look = asset.look
+		this.full = new Geometry(store, asset.mesh, asset.look.pack.corners)
 		this.tex = store.device.createTexture({
 			format: 'astc-4x4-unorm',
 			mipLevelCount: ART.levels,
@@ -98,6 +157,12 @@ export class FigureModel {
 			)
 		})
 	}
+	dress(store: FigureStore, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array) {
+		const slim = new Geometry(store, mesh, mesh.index.byteLength / 2)
+		slim.mirror(store, dim)
+		this.full.mirror(store, full)
+		this.slim = Option.some(slim)
+	}
 }
 
 export class FigureSlot {
@@ -108,7 +173,15 @@ export class FigureSlot {
 	readonly out: GPUBuffer
 	readonly paint: GPUBindGroup
 	ribbons = 0
-	readonly skin: GPUBindGroup
+	private readonly fullSkin: GPUBindGroup
+	private slimSkin: Option.Option<GPUBindGroup> = Option.none()
+	private readonly bindSkin: (geometry: Geometry) => GPUBindGroup
+	private readonly local: boolean
+	private low = false
+	private seen = true
+	private away = false
+	short = false
+	count = 0
 	readonly words = new Float32Array((TONES + 48) * 4)
 	private readonly bandWords = new Float32Array(RIBBONS * 64)
 	private readonly bands: GPUBuffer
@@ -116,7 +189,8 @@ export class FigureSlot {
 	private readonly queue: GPUQueue
 	private readonly state: GPUBuffer
 
-	constructor(store: FigureStore, layouts: FigureLayouts, model: FigureModel) {
+	constructor(store: FigureStore, layouts: FigureLayouts, model: FigureModel, identity: number) {
+		this.local = identity === 0
 		this.model = model
 		this.queue = store.device.queue
 		this.words.set(CAST_TONES, TONES * 4)
@@ -124,7 +198,7 @@ export class FigureSlot {
 		this.words.set([67, 16, 7, 0], 65 * 4)
 		// The hood is no grid and has places of its own.
 		this.grids = pipe(
-			Record.toEntries(model.asset.look.cuts),
+			Record.toEntries(model.look.cuts),
 			Array.filter(entry => entry[1].cols > 1),
 			Array.mapAccum(67, (at, entry) =>
 				Tuple.make(at + entry[1].cols * entry[1].rows, {at, cut: entry[1], name: entry[0]})
@@ -136,7 +210,7 @@ export class FigureSlot {
 		})
 		this.state = store.buffer(this.words.byteLength, GPUBufferUsage.STORAGE)
 		this.bands = store.buffer(this.bandWords.byteLength, GPUBufferUsage.STORAGE)
-		this.out = store.buffer(model.asset.look.pack.points * 20, GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX)
+		this.out = store.buffer(model.look.pack.points * 20, GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX)
 		const pose = [
 			{binding: 0, resource: {buffer: this.state}},
 			{binding: 1, resource: {buffer: this.bands}}
@@ -146,18 +220,50 @@ export class FigureSlot {
 			entries: [...pose, {binding: 2, resource: model.tex.createView()}, {binding: 3, resource: layouts.sampler}],
 			layout: layouts.paint
 		})
-		this.skin = store.device.createBindGroup({
-			entries: [
-				{binding: 0, resource: {buffer: model.verts}},
-				{binding: 1, resource: {buffer: this.state}},
-				{binding: 2, resource: {buffer: this.out}}
-			],
-			layout: layouts.skin
+		this.bindSkin = geometry =>
+			store.device.createBindGroup({
+				entries: [
+					{binding: 0, resource: {buffer: geometry.verts}},
+					{binding: 1, resource: {buffer: this.state}},
+					{binding: 2, resource: {buffer: this.out}}
+				],
+				layout: layouts.skin
+			})
+		this.fullSkin = this.bindSkin(model.full)
+	}
+	get geometry() {
+		return this.low ? Option.getOrElse(this.model.slim, () => this.model.full) : this.model.full
+	}
+	get skin() {
+		if (!this.low) return this.fullSkin
+		return Option.getOrElse(this.slimSkin, () => {
+			const group = this.bindSkin(this.geometry)
+			this.slimSkin = Option.some(group)
+			return group
 		})
+	}
+	get inRange() {
+		return this.on && !this.away
+	}
+	get inView() {
+		return this.on && this.seen
+	}
+	// Skin only one mesh. Its points also carry the shadow, reflection and any flashes this frame.
+	focus(view: CastView) {
+		const dx = atNum(this.words, 3) - view.eye[0]
+		const dy = atNum(this.words, 7) - view.eye[1]
+		const dz = atNum(this.words, 11) - view.eye[2]
+		const d = Math.hypot(dx, dy, dz)
+		this.low = !this.local && Option.isSome(this.model.slim) && d / (0.835 * view.zoom) > (this.low ? 5 : 5.6)
+		this.seen = view.sees(dx, dy, dz, 3)
+		this.away = !this.seen && !view.sees(dx, dy, dz, 12)
+		this.short = d > 4.4
+		const least = d > 6.2 ? ((0.0059 * 2) / view.zoom) * Number.decrement(d) : 0
+		this.count = this.seen ? this.geometry.count(least) : 0
 	}
 
 	get visible() {
-		return this.on && !this.sinks
+		return this.inRange && !this.sinks
 	}
 	hide() {
 		this.on = false
@@ -187,7 +293,7 @@ export class FigureSlot {
 
 	// How far the hood is from where the head would have it.
 	private hood(pose: ActorPose) {
-		const rest = this.model.asset.look.cuts['hood']?.rest ?? []
+		const rest = this.model.look.cuts['hood']?.rest ?? []
 		pipe(
 			pose.cloth,
 			Record.get('hood'),

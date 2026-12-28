@@ -1933,8 +1933,18 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const motes = drawOptions.motes ?? 0.45
 			const encoder = device.createCommandEncoder()
+			// Whether a ball, from the eye, is in the picture.
+			function sees(dx: number, dy: number, dz: number, r: number) {
+				const depth = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
+				return (
+					depth + r > 0.1 &&
+					Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz) < depth + mx * r &&
+					Math.abs(atNum(view, 1) * dx + atNum(view, 5) * dy + atNum(view, 9) * dz) < depth + my * r
+				)
+			}
+
 			const skins = encoder.beginComputePass()
-			cast.compute(skins)
+			cast.compute(skins, {eye, sees, zoom: Math.hypot(atNum(view, 1), atNum(view, 5), atNum(view, 9))})
 			skins.end()
 			// The camera ranks the four openings, including grouped foliage and awnings.
 			const open = drawOptions.state?.open ?? []
@@ -2015,16 +2025,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				time: drawOptions.time,
 				view
 			})
-
-			// Whether a ball, from the eye, is in the picture.
-			function sees(dx: number, dy: number, dz: number, r: number) {
-				const depth = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
-				return (
-					depth + r > 0.1 &&
-					Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz) < depth + mx * r &&
-					Math.abs(atNum(view, 1) * dx + atNum(view, 5) * dy + atNum(view, 9) * dz) < depth + my * r
-				)
-			}
 
 			function drawTerrain(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
 				pass.setBindGroup(0, phase === 1 ? eyeGroup : targets.paperGroup)

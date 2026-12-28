@@ -115,6 +115,7 @@ function makeSerialWorker() {
 }
 
 export type WorkerBackend = StretchBackend & {
+	readonly download: (url: string) => Effect.Effect<ArrayBuffer, StretchError>
 	readonly unpackFigure: (pack: FigurePack) => Effect.Effect<FigureMesh, StretchError>
 }
 
@@ -155,6 +156,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* () {
 			landWorker.destroy()
 			pressWorker.destroy()
 		},
+		download: url => Effect.provide(fetchBytes(url), services),
 		unpackFigure(pack) {
 			return Effect.gen(function* () {
 				const [bytes] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), openedPress], {
