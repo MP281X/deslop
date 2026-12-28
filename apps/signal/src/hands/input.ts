@@ -285,6 +285,7 @@ export class Input {
 		if (
 			event.type === 'keydown' &&
 			(event.metaKey ||
+				event.ctrlKey ||
 				event.altKey ||
 				(event.target instanceof HTMLElement && Predicate.isNotNull(event.target.closest('#sheet'))))
 		) {

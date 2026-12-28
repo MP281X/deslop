@@ -292,34 +292,22 @@ body {
 	}
 }
 
-/* Fallback message when scripts fail to boot at all. */
-#sorry {
-	animation: sorry 0s 20s both;
-	color: #eee;
-	font-size: 14px;
-	inset: auto 24px 40%;
-	line-height: 1.4;
-	padding: 24px;
-	position: fixed;
-	text-align: center;
-	text-decoration: none;
-	visibility: hidden;
-	z-index: 5;
-}
-
-.failed #sorry {
-	animation: none;
-	visibility: visible;
-}
-
-.on:not(.failed) #sorry {
+/* A slow graphics device is not a failed opening. */
+#sorry,
+.failed #cover {
 	display: none;
 }
 
-@keyframes sorry {
-	to {
-		visibility: visible;
-	}
+.failed #sorry {
+	background: #0d0e10;
+	color: #faf9f5;
+	display: grid;
+	inset: 0;
+	line-height: 1.6;
+	place-content: center;
+	position: fixed;
+	text-align: center;
+	z-index: 5;
 }
 
 #sheet,
@@ -371,4 +359,20 @@ body {
 }
 #sheet input::-webkit-slider-thumb {
 	appearance: none;
+}
+
+#sheet[aria-busy='true'] {
+	background: #0d0e10;
+}
+
+#sheet[aria-busy='true'] :is(img, canvas) {
+	visibility: hidden;
+}
+
+#sheet[aria-busy='true'] :is(button, input, a) {
+	opacity: 1;
+}
+
+#sheet[aria-busy='true'] :is(button, a)::before {
+	content: attr(aria-label);
 }
