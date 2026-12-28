@@ -15,10 +15,10 @@ import type {HttpServerError} from 'effect/http'
 import {route} from '#server/auth.ts'
 import {Callers} from '#server/callers.ts'
 import {layerHttp} from '#server/http.ts'
-import {Origins} from '#server/origins.ts'
+import {Origins, cookieDomain} from '#server/origins.ts'
 import {AppRouter} from '#server/router.ts'
 import {OpenTo} from '#server/strangers.ts'
-import {GUEST_COOKIE, GuestCookie, parentDomain} from '#shared/auth.ts'
+import {GUEST_COOKIE, GuestCookie} from '#shared/auth.ts'
 
 export function layerIcon(icon: string) {
 	const response = Effect.succeed(
@@ -75,12 +75,12 @@ const guestCookies = HttpRouter.middleware(
 	Effect.gen(function* () {
 		const callers = yield* Callers
 		const guests = (yield* AppRouter).guests
-		const origins = yield* Origins
+		const domain = cookieDomain(yield* Origins)
 		return app =>
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const response = yield* app
-				if (Option.isNone(origins.domain) || !(yield* Ref.get(guests))) return response
+				if (Option.isNone(domain) || !(yield* Ref.get(guests))) return response
 				// A page the browser still has is a page too.
 				if (response.status !== 304 && !String.startsWith(response.headers['content-type'] ?? '', 'text/html')) {
 					return response
@@ -93,7 +93,7 @@ const guestCookies = HttpRouter.middleware(
 					// Kept by nothing on the way, or two browsers would be one guest.
 					HttpServerResponse.setHeader('cache-control', 'no-store'),
 					HttpServerResponse.setCookieUnsafe(GUEST_COOKIE, cookie.value, {
-						domain: parentDomain(origins.app.origin),
+						domain: domain.value,
 						httpOnly: true,
 						maxAge: GUEST_LEASE,
 						path: '/',

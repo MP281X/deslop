@@ -1,4 +1,18 @@
-import {Array, Effect, Equal, FileSystem, Function, Option, Path, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Equal,
+	FileSystem,
+	Function,
+	Option,
+	Path,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catalog'
 
@@ -11,6 +25,8 @@ const BANNED = /^(?:eas-cli|ai|@ai-sdk\/.+|langchain|@langchain\/.+|mcp-remote|m
 
 // The bin locator under tools/create and native module metadata do not own any JavaScript.
 const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/app\/template)$/u
+
+const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u
 
 export type Workspace = typeof Workspace.Type
 export const Workspace = Schema.fromJsonString(
@@ -116,8 +132,19 @@ export function partFindings(folder: string, workspace: Workspace, parts: {reado
 	return pipe(
 		[
 			{
-				message: 'keep only port and title in config.',
-				wrong: sections.length !== 2 || !Array.contains(sections, 'port') || !Array.contains(sections, 'title')
+				message: 'keep only port, title and optionally hostname in config.',
+				wrong:
+					!Array.contains(sections, 'port') ||
+					!Array.contains(sections, 'title') ||
+					Array.some(sections, key => !Array.contains<string>(['hostname', 'port', 'title'], key))
+			},
+			{
+				message: 'set config.hostname to a lowercase DNS name with a dot, without a scheme or path.',
+				wrong: pipe(
+					workspace.config,
+					Option.flatMap(Record.get('hostname')),
+					Option.exists(value => !Predicate.isString(value) || Option.isNone(String.match(value, HOSTNAME)))
+				)
 			},
 			...Array.map(['cpu', 'os', 'expo'] as const, key => ({
 				message: `remove ${key}: the build is shared by all apps.`,

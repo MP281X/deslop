@@ -6,16 +6,20 @@ import {Effect, FileSystem, Schema} from 'effect'
 
 import {build} from 'vite-plus/pack'
 
+import {Hostname} from '@deslop/runtime/shared/schema'
+
 import {BuildError, CSS_TARGET, buildClient} from '#vite.config.ts'
 
-export const AppConfig = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({title: Schema.String})}))
+export const AppConfig = Schema.fromJsonString(
+	Schema.Struct({config: Schema.Struct({hostname: Schema.OptionFromOptionalKey(Hostname), title: Schema.String})})
+)
 
 const buildApp = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* Schema.decodeEffect(AppConfig)(yield* fs.readFileString('package.json'))
 	// Vite and the pack replace what they write; a part the app no longer has leaves nothing behind.
 	yield* (yield* fs.exists('src/web'))
-		? buildClient(manifest.config.title)
+		? buildClient(manifest.config)
 		: fs.remove('dist/client', {force: true, recursive: true})
 	yield* fs.remove('bin', {force: true, recursive: true})
 	if (yield* fs.exists('src/bin')) yield* fs.copy('src/bin', 'bin')

@@ -146,6 +146,7 @@ export const layerRoutes = layerHttp(
 					return yield* HttpServerResponse.schemaJson(RuntimeConfig)(
 						RuntimeConfig.make({
 							gateway: issuer,
+							hostname: Option.map(origins.domain, () => origins.app.hostname),
 							name: String.replace(release.name, '@deslop/', ''),
 							traces,
 							version: release.version

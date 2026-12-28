@@ -1,18 +1,4 @@
-import {
-	Array,
-	Cache,
-	Context,
-	Effect,
-	Exit,
-	Function,
-	Layer,
-	Option,
-	Redacted,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Cache, Context, Effect, Exit, Function, Layer, Option, Redacted, Schema, Stream, String, pipe} from 'effect'
 
 import {Cookies, HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -69,8 +55,7 @@ export const LOCAL = Caller.make({
 
 // Gateway's word on who calls, the only one there is. Verification may reuse an answer; each use of a browser session is recorded.
 export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/callers', {
-	make: Effect.fnUntraced(function* (origins: Origins['Service'], issuer: URL) {
-		const app = Array.headNonEmpty(String.split(origins.app.hostname, '.'))
+	make: Effect.fnUntraced(function* (app: string, issuer: URL) {
 		const client = (yield* asMachine)(
 			Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
 		)
@@ -175,7 +160,7 @@ export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/
 						invite: Effect.fail(AuthError.make({message: 'A local install has no guests', reason: 'Invalid'})),
 						refresh: Function.constant(Effect.succeed(LOCAL))
 					}),
-				onSome: named => Layer.effect(Callers, Callers.make(origins, named.gateway))
+				onSome: named => Layer.effect(Callers, Callers.make(named.name, named.gateway))
 			})
 		)
 	)

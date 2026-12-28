@@ -35,21 +35,106 @@ export function siteOf(row: Exposure) {
 `
 }
 
+// Caddy's own JSON shape for the routes Deploy writes; never constructed here.
+const CaddyConfig = Schema.fromJsonString(
+	Schema.Struct({
+		apps: Schema.OptionFromOptionalKey(
+			Schema.Struct({
+				http: Schema.OptionFromOptionalKey(
+					Schema.Struct({
+						servers: Schema.OptionFromOptionalKey(
+							Schema.Record(
+								Schema.String,
+								Schema.Struct({
+									routes: Schema.OptionFromOptionalKey(
+										Schema.Array(
+											Schema.Struct({
+												handle: Schema.OptionFromOptionalKey(
+													Schema.Array(
+														Schema.Struct({
+															routes: Schema.OptionFromOptionalKey(
+																Schema.Array(
+																	Schema.Struct({
+																		handle: Schema.OptionFromOptionalKey(
+																			Schema.Array(
+																				Schema.Struct({
+																					health_checks: Schema.OptionFromOptionalKey(
+																						Schema.Struct({active: Schema.Struct({expect_body: Schema.String})})
+																					),
+																					upstreams: Schema.OptionFromOptionalKey(
+																						Schema.Array(Schema.Struct({dial: Schema.String}))
+																					)
+																				})
+																			)
+																		)
+																	})
+																)
+															)
+														})
+													)
+												),
+												match: Schema.OptionFromOptionalKey(
+													Schema.Array(Schema.Struct({host: Schema.OptionFromOptionalKey(Schema.Array(Schema.String))}))
+												)
+											})
+										)
+									)
+								})
+							)
+						)
+					})
+				)
+			})
+		)
+	})
+)
+
 // The sites a configuration Caddy runs holds, by its own account.
 export function sitesIn(config: string) {
 	return pipe(
-		String.matchAll(
-			config,
-			/"dial":"127\.0\.0\.1:(?<port>\d+)"[^"]*"match":\[\{"host":\["(?<hostname>(?<name>[^."]+)[^"]*)"/gu
-		),
-		Array.fromIterable,
-		Array.map(match =>
-			Exposure.makeOption({
-				hostname: match.groups?.['hostname'] ?? '',
-				name: ExposureName.make(match.groups?.['name'] ?? ''),
-				port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0))
-			})
-		),
+		Schema.decodeOption(CaddyConfig)(config),
+		Option.flatMap(Struct.get('apps')),
+		Option.flatMap(Struct.get('http')),
+		Option.flatMap(Struct.get('servers')),
+		Option.map(Record.values),
+		Option.getOrElse(() => Array.empty()),
+		Array.flatMap(server => Option.getOrElse(server.routes, () => Array.empty())),
+		Array.map(route => {
+			const hostname = pipe(
+				route.match,
+				Option.flatMap(Array.head),
+				Option.flatMap(Struct.get('host')),
+				Option.flatMap(Array.head)
+			)
+			const handlers = pipe(
+				route.handle,
+				Option.getOrElse(() => Array.empty()),
+				Array.flatMap(sub => Option.getOrElse(sub.routes, () => Array.empty())),
+				Array.flatMap(inner => Option.getOrElse(inner.handle, () => Array.empty()))
+			)
+			return Option.flatMap(
+				Option.all({
+					hostname,
+					name: Array.findFirst(handlers, handler =>
+						pipe(
+							handler.health_checks,
+							Option.flatMap(checks => String.match(checks.active.expect_body, /^"name":"(?<name>[^"]+)"$/u)),
+							Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['name']))
+						)
+					),
+					port: Array.findFirst(handlers, handler =>
+						pipe(
+							handler.upstreams,
+							Option.flatMap(Array.head),
+							Option.flatMap(upstream => String.match(upstream.dial, /^127\.0\.0\.1:(?<port>\d+)$/u)),
+							Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['port'])),
+							Option.flatMap(Number.parse)
+						)
+					)
+				}),
+				site => Exposure.makeOption({hostname: site.hostname, name: ExposureName.make(site.name), port: site.port})
+			)
+		}),
 		Array.getSomes
 	)
 }
@@ -62,13 +147,24 @@ export function sameConfig(a: string, b: string) {
 	)
 }
 
-// Where a public app is served: its own name on the domain its Gateway answers on; none for an app without a domain.
-export function publicHost(runtime: RuntimeConfig) {
+// Where a public app is served: its own name on the domain its Gateway answers on, or a domain of its own outside it; none for an app without a domain, on another Gateway than Deploy's, or claiming another name on the shared domain.
+export function publicHost(runtime: RuntimeConfig, sharedGateway: Option.Option<string> = Option.none()) {
 	return pipe(
 		runtime.gateway,
-		Option.flatMap(String.match(/^https:\/\/gateway\.(?<domain>[^/]+)\/?$/u)),
+		Option.filter(gateway => Option.isNone(sharedGateway) || Option.contains(sharedGateway, gateway)),
+		Option.flatMap(String.match(/^https:\/\/gateway\.(?<domain>[^/:]+)\/?$/u)),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['domain'])),
-		Option.map(domain => `${runtime.name}.${domain}`)
+		Option.flatMap(domain => {
+			const own = `${runtime.name}.${domain}`
+			return Option.match(runtime.hostname, {
+				onNone: () => Option.some(own),
+				onSome: host =>
+					Option.liftPredicate(
+						host,
+						value => value === own || (value !== domain && !String.endsWith(value, `.${domain}`))
+					)
+			})
+		})
 	)
 }
 
@@ -121,7 +217,11 @@ function isForeign(seen: Seen) {
 // Why an app is not served as saved. What `passes` is how an app that restarts or is busy looks, and Caddy waits for it. Anything else has no place at this address, so the site is closed.
 export type Trouble = {readonly passes: boolean; readonly reason: string}
 
-export function trouble(row: Exposure, seen: Seen): Option.Option<Trouble> {
+export function trouble(
+	row: Exposure,
+	seen: Seen,
+	sharedGateway: Option.Option<string> = Option.none()
+): Option.Option<Trouble> {
 	if (isForeign(seen)) {
 		return Option.some({
 			passes: false,
@@ -137,7 +237,7 @@ export function trouble(row: Exposure, seen: Seen): Option.Option<Trouble> {
 					: `${row.name} does not answer on 127.0.0.1:${row.port}`
 			}),
 		onSome: runtime =>
-			Option.contains(publicHost(runtime), row.hostname)
+			Option.contains(publicHost(runtime, sharedGateway), row.hostname)
 				? Option.none()
 				: Option.some({
 						passes: false,
@@ -152,7 +252,7 @@ export function unread(rows: readonly Exposure[], reason: string): Record<Exposu
 }
 
 // The exposure this app may be saved as over what its port showed, or why none.
-export function admit(app: ExposeInput, seen: Seen) {
+export function admit(app: ExposeInput, seen: Seen, sharedGateway: Option.Option<string> = Option.none()) {
 	return pipe(
 		seen.runtime,
 		Result.fromOption(() =>
@@ -166,8 +266,10 @@ export function admit(app: ExposeInput, seen: Seen) {
 		),
 		Result.flatMap(runtime =>
 			Result.fromOption(
-				publicHost(runtime),
-				Function.constant('Only an app that runs with a domain can be public, at its own name on that domain')
+				publicHost(runtime, sharedGateway),
+				Function.constant(
+					'Only an app that runs with a domain can be public, at its own name on that domain or at the domain the app itself states'
+				)
 			)
 		),
 		Result.flatMap(hostname =>

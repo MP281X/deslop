@@ -14,7 +14,7 @@ export const exposuresTools = Toolkit.make(
 	Tool.make('create_exposure', {
 		dependencies: [CurrentUser],
 		description:
-			'Publish a Deslop app that listens on a local port at its own name on its domain, open to the internet. The name must be the app’s own; an app without a domain, any other listener and Caddy’s admin port are refused. Returns the URL, adds no authentication and starts no application; list_apps shows owned exposures.',
+			'Publish a Deslop app that listens on a local port at its own name on its domain or at the domain the app itself states, open to the internet. The name must be the app’s own; an app without a domain, any other listener and Caddy’s admin port are refused. Returns the URL, adds no authentication and starts no application; list_apps shows owned exposures.',
 		failure: Schema.Union([AuthError, DeployError]),
 		parameters: ExposeInput,
 		success: Schema.Struct({url: Schema.String})

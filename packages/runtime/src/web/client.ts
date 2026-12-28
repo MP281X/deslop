@@ -1,4 +1,4 @@
-import {DateTime, Effect, Equal, Layer, Option, Ref, Schema} from 'effect'
+import {DateTime, Effect, Equal, Layer, Option, Ref, Schema, String} from 'effect'
 
 import {Cookies, FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -59,6 +59,7 @@ export const layerPageProtocol = layerProtocolAfter(Effect.void)
 const signOutHere = Effect.ignore(
 	asked(() => {
 		const options = signedCookie(location.origin)
+		if (!String.includes(options.domain, '.')) return
 		for (const cookie of [
 			Cookies.makeCookieUnsafe(SIGNED_OUT_COOKIE, '1', options),
 			Cookies.makeCookieUnsafe(SIGNED_IN_COOKIE, '', {...options, maxAge: 0})

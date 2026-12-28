@@ -10,11 +10,16 @@ import {Mime} from 'effect/http'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {IPHONE_EXPORT, IPhoneAsset, IPhoneExport} from '@deslop/runtime/shared/iphone-update'
+import {Hostname} from '@deslop/runtime/shared/schema'
 
 import {configureIPhone} from './iphone-files.ts'
 import {ReleaseError, run} from './release-steps.ts'
 
 const PREBUILD = ['prebuild', '--platform', 'ios', '--no-install']
+
+const IPhoneManifest = Schema.fromJsonString(
+	Schema.Struct({config: Schema.Struct({hostname: Schema.OptionFromOptionalKey(Hostname)})})
+)
 
 export const NativeFingerprint = Schema.fromJsonString(
 	Schema.Struct({
@@ -73,7 +78,14 @@ const build = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
-	yield* run('expo', ['export', '--platform', 'ios', '--output-dir', IPHONE_EXPORT], {stdout: 'inherit'})
+	const manifest = yield* Schema.decodeEffect(IPhoneManifest)(yield* fs.readFileString('package.json'))
+	const appUrl = Option.orElse(yield* Config.option(Config.String('EXPO_PUBLIC_APP_URL')), () =>
+		Option.map(manifest.config.hostname, host => `https://${host}`)
+	)
+	yield* run('expo', ['export', '--platform', 'ios', '--output-dir', IPHONE_EXPORT], {
+		...Option.match(appUrl, {onNone: () => ({}), onSome: url => ({env: {EXPO_PUBLIC_APP_URL: url}, extendEnv: true})}),
+		stdout: 'inherit'
+	})
 	const exported = yield* Schema.decodeEffect(Metadata)(
 		yield* fs.readFileString(path.join(IPHONE_EXPORT, 'metadata.json'))
 	)

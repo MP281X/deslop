@@ -2,6 +2,8 @@ import {Schema} from 'effect'
 
 import {Model} from 'effect/schema'
 
+import {Hostname} from '@deslop/runtime/shared/schema'
+
 import {ExposureName} from '#inventory/contract.ts'
 
 // The name an app is published under, and the port it listens on.
@@ -12,10 +14,7 @@ export class ExposeInput extends Schema.Class<ExposeInput, {readonly brand: uniq
 
 // A public hostname Deploy owns in front of a local port.
 export class Exposure extends Model.Class<Exposure>('Exposure')({
-	hostname: Schema.String.check(
-		Schema.isMaxLength(253),
-		Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
-	),
+	hostname: Hostname,
 	name: ExposeInput.fields.name,
 	port: ExposeInput.fields.port
 }) {

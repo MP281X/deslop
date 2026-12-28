@@ -36,8 +36,16 @@ it.effect(
 		const bare = yield* Schema.decodeEffect(Workspace)(
 			'{"config":{"port":5100,"title":"Notes"},"scripts":{"build":"deslop-server"}}'
 		)
+		const own = yield* Schema.decodeEffect(Workspace)(
+			'{"config":{"hostname":"notes.it","port":5100,"title":"Notes"},"scripts":{"build":"deslop-server"}}'
+		)
+		const badHost = yield* Schema.decodeEffect(Workspace)(
+			'{"config":{"hostname":"https://Gateway.mp281x.xyz/","port":5100,"title":"Notes"},"scripts":{"build":"deslop-server"}}'
+		)
 		assert.deepStrictEqual(partFindings('apps/notes', phone, {iphone: true}), [])
 		assert.deepStrictEqual(partFindings('apps/notes', bare, {iphone: false}), [])
+		assert.deepStrictEqual(partFindings('apps/notes', own, {iphone: false}), [])
+		assert.lengthOf(partFindings('apps/notes', badHost, {iphone: false}), 1)
 		assert.lengthOf(partFindings('apps/notes', phone, {iphone: false}), 2)
 		assert.lengthOf(partFindings('apps/notes', bare, {iphone: true}), 2)
 		const drift = yield* Schema.decodeEffect(Workspace)(

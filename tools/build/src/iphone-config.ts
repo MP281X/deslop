@@ -1,6 +1,6 @@
 import {env} from 'node:process'
 
-import {Record, String} from 'effect'
+import {Option, Record, String} from 'effect'
 
 import {APP_TINTS} from '@deslop/components/tokens'
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
@@ -9,9 +9,14 @@ import {IPHONE_UPDATE_PATH, iphoneOrigins} from '@deslop/runtime/shared/origins'
 const TEAM = '99K7MQUK7F'
 const simulator = env['DESLOP_SIMULATOR'] === '1'
 
-export function iphoneConfig(manifest: {config: {port: number; title: string}; name: string}) {
+export type ManifestEncoded = {
+	readonly config: {readonly hostname?: string; readonly port: number; readonly title: string}
+	readonly name: string
+}
+
+export function iphoneConfig(manifest: ManifestEncoded) {
 	const slug = String.replace(manifest.name, '@deslop/', '')
-	const origins = iphoneOrigins(slug)
+	const origins = iphoneOrigins(slug, Option.fromUndefinedOr(manifest.config.hostname))
 	const ids = bundleIds(slug)
 	const bundle = simulator ? ids.dev : ids.release
 	const keychain = `${TEAM}.group.${bundle}`

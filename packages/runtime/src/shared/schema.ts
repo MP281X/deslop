@@ -1,4 +1,4 @@
-import {Array, Number, Option, Result, Schema} from 'effect'
+import {Array, Effect, Number, Option, Result, Schema} from 'effect'
 
 import {Url} from 'effect/http'
 
@@ -11,6 +11,11 @@ export const Origin = Schema.String.check(
 			),
 		{expected: 'an HTTP(S) origin, without credentials, a path, a query or a fragment'}
 	)
+)
+
+export const Hostname = Schema.String.check(
+	Schema.isMaxLength(253),
+	Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u)
 )
 
 export const Port = Schema.String.check(
@@ -32,6 +37,7 @@ export class RuntimeConfig extends Schema.Class<RuntimeConfig, {readonly brand: 
 	'runtime/RuntimeConfig'
 )({
 	gateway: Schema.OptionFromOptionalKey(Origin),
+	hostname: Schema.OptionFromOptionalKey(Hostname).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	name: Schema.String.check(Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u)),
 	traces: Schema.OptionFromOptionalKey(Origin),
 	version: AppVersion
@@ -46,4 +52,8 @@ export const MANIFEST_PATH = '/manifest.webmanifest'
 
 export class PackageMetadata extends Schema.Class<PackageMetadata, {readonly brand: unique symbol}>(
 	'runtime/PackageMetadata'
-)({config: Schema.Struct({port: Schema.Int, title: Schema.String}), name: Schema.String, version: AppVersion}) {}
+)({
+	config: Schema.Struct({hostname: Schema.OptionFromOptionalKey(Hostname), port: Schema.Int, title: Schema.String}),
+	name: Schema.String,
+	version: AppVersion
+}) {}
