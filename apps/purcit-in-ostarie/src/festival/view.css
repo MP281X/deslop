@@ -60,7 +60,6 @@
 	margin: 0;
 }
 body {
-	overflow-x: clip;
 	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 	font:
 		1rem/1.33 'Roboto Condensed',
@@ -84,8 +83,17 @@ a:focus-visible {
 	flex-direction: column;
 	min-height: 100dvh;
 	container-type: inline-size;
+}
+.head,
+main > section:not(.photos),
+.photos h2,
+footer {
+	width: 100%;
 	max-width: 80rem;
 	margin-inline: auto;
+}
+.festa {
+	container-type: inline-size;
 }
 .state {
 	position: absolute;
@@ -276,9 +284,14 @@ li::before {
 }
 .programme,
 .menu,
-.story,
-.photos {
+.story {
 	padding: clamp(1rem, 2.5cqw, 2rem) var(--edge) clamp(1.75rem, 4.4cqw, 3.5rem);
+}
+.photos {
+	padding: clamp(1rem, 2.5cqw, 2rem) 0 clamp(1.75rem, 4.4cqw, 3.5rem);
+}
+.photos h2 {
+	padding-inline: var(--edge);
 }
 ul {
 	padding: 0;
@@ -392,14 +405,14 @@ section section {
 	color: #6a6259;
 	font-size: 0.8125rem;
 }
-/* Tight, edge-to-edge wall of mixed sizes; wide screens pack two bands side by side instead of enlarging frames. */
+/* Tight, edge-to-edge wall of mixed sizes; wide screens pack more photos per row with zero gaps. */
 .wall {
 	display: grid;
 	grid-template-columns: repeat(6, minmax(0, 1fr));
 	grid-auto-rows: clamp(3.25rem, 15.5cqw, 4.5rem);
 	grid-auto-flow: dense;
 	gap: 0.2rem;
-	margin: clamp(0.75rem, 2cqw, 1.25rem) calc(var(--edge) * -1) 0;
+	margin-top: clamp(0.75rem, 2cqw, 1.25rem);
 }
 .frame {
 	overflow: hidden;
@@ -502,23 +515,33 @@ footer p a {
 	.menu li:nth-child(-n + 2) {
 		border-top: 0;
 	}
-	/* Wide screens fit more frames across the full viewport width, not bigger ones. */
+	/* Unfolded phone and tablet: three exact 12-column edge-to-edge bands with zero gaps. */
 	.wall {
-		width: 100vw;
-		margin-inline: calc(50% - 50vw);
-		grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
-		grid-auto-rows: 6.25rem;
+		grid-template-columns: repeat(12, minmax(0, 1fr));
+		grid-auto-rows: clamp(3.5rem, 7.2cqw, 5.5rem);
+	}
+	.frame.wide,
+	.frame.feature,
+	.frame.narrow {
+		grid-row: span 4;
+	}
+}
+/* Wide screens: two exact 14-column edge-to-edge bands (five photos per row, portrait and landscape matched to their frames). */
+@media (min-width: 72rem) {
+	.wall {
+		grid-template-columns: repeat(14, minmax(0, 1fr));
+		grid-auto-rows: clamp(4.75rem, 5.6cqw, 7.75rem);
 	}
 	.frame.lead,
 	.frame.wide,
 	.frame.feature {
-		grid-column: span 3;
-		grid-row: span 2;
+		grid-column: span 4;
+		grid-row: span 4;
 	}
 	.frame.half,
 	.frame.narrow {
 		grid-column: span 2;
-		grid-row: span 2;
+		grid-row: span 4;
 	}
 }
 /* The story reads as one line of years. */
@@ -760,9 +783,5 @@ footer p a {
 	.toggle,
 	nav {
 		display: none;
-	}
-	.wall {
-		width: auto;
-		margin-inline: 0;
 	}
 }

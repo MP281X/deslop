@@ -56,18 +56,18 @@ const PHOTOS = [
 		height: '426',
 		lg: '/src/festival/photos/taglio-nastro-lg.avif 1200w',
 		shape: 'lead',
-		sizes: '(min-width: 40rem) 48vw, 100vw',
+		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 50vw, 100vw',
 		sm: '/src/festival/photos/taglio-nastro-sm.avif',
 		smW: '640w',
 		width: '640'
 	},
 	{
 		alt: 'Motocicletta d’epoca rossa e nera al raduno storico',
-		focus: '50% 82%',
+		focus: '50% 56%',
 		height: '852',
 		lg: '/src/festival/photos/moto-storica-lg.avif 860w',
 		shape: 'narrow',
-		sizes: '(min-width: 40rem) 16vw, 33vw',
+		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
 		sm: '/src/festival/photos/moto-storica-sm.avif',
 		smW: '480w',
 		width: '480'
@@ -78,7 +78,7 @@ const PHOTOS = [
 		height: '852',
 		lg: '/src/festival/photos/volontari-cucina-lg.avif 860w',
 		shape: 'narrow',
-		sizes: '(min-width: 40rem) 16vw, 33vw',
+		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
 		sm: '/src/festival/photos/volontari-cucina-sm.avif',
 		smW: '480w',
 		width: '480'
@@ -89,7 +89,7 @@ const PHOTOS = [
 		height: '852',
 		lg: '/src/festival/photos/auto-rossa-verde-lg.avif 860w',
 		shape: 'narrow',
-		sizes: '(min-width: 40rem) 16vw, 33vw',
+		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
 		sm: '/src/festival/photos/auto-rossa-verde-sm.avif',
 		smW: '480w',
 		width: '480'
@@ -100,7 +100,7 @@ const PHOTOS = [
 		height: '360',
 		lg: '/src/festival/photos/piazza-chiesa-lg.avif 1200w',
 		shape: 'wide',
-		sizes: '(min-width: 40rem) 48vw, 100vw',
+		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 50vw, 100vw',
 		sm: '/src/festival/photos/piazza-chiesa-sm.avif',
 		smW: '640w',
 		width: '640'
@@ -111,7 +111,7 @@ const PHOTOS = [
 		height: '720',
 		lg: '/src/festival/photos/tavoli-tendone-lg.avif 960w',
 		shape: 'half',
-		sizes: '(min-width: 40rem) 24vw, 50vw',
+		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 25vw, 50vw',
 		sm: '/src/festival/photos/tavoli-tendone-sm.avif',
 		smW: '540w',
 		width: '540'
@@ -122,7 +122,7 @@ const PHOTOS = [
 		height: '720',
 		lg: '/src/festival/photos/cucina-lg.avif 960w',
 		shape: 'half',
-		sizes: '(min-width: 40rem) 24vw, 50vw',
+		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 25vw, 50vw',
 		sm: '/src/festival/photos/cucina-sm.avif',
 		smW: '540w',
 		width: '540'
@@ -133,7 +133,7 @@ const PHOTOS = [
 		height: '480',
 		lg: '/src/festival/photos/amici-festa-lg.avif 1200w',
 		shape: 'lead',
-		sizes: '(min-width: 40rem) 48vw, 100vw',
+		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 50vw, 100vw',
 		sm: '/src/festival/photos/amici-festa-sm.avif',
 		smW: '640w',
 		width: '640'
@@ -144,7 +144,7 @@ const PHOTOS = [
 		height: '360',
 		lg: '/src/festival/photos/tre-auto-nere-lg.avif 1200w',
 		shape: 'feature',
-		sizes: '(min-width: 40rem) 32vw, 67vw',
+		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 34vw, 67vw',
 		sm: '/src/festival/photos/tre-auto-nere-sm.avif',
 		smW: '640w',
 		width: '640'
@@ -155,7 +155,7 @@ const PHOTOS = [
 		height: '852',
 		lg: '/src/festival/photos/auto-blu-bianca-lg.avif 860w',
 		shape: 'narrow',
-		sizes: '(min-width: 40rem) 16vw, 33vw',
+		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
 		sm: '/src/festival/photos/auto-blu-bianca-sm.avif',
 		smW: '480w',
 		width: '480'
