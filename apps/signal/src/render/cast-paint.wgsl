@@ -73,7 +73,7 @@ fn painted(i:Seen)->vec4f{
  let v=normalize(frame.eye.xyz-i.w);
  if(m==19u){return vec4f(caged(i,v),1.);}
  if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),step(.5,frame.mode.z)),i.w),1.);} // a pencil line
- let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u;
+ let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u||m==30u||m==31u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
  if((!soft||m==27u)&&fl>1e-12){n=f/fl;n*=select(-1.,1.,dot(n,v)>0.);}

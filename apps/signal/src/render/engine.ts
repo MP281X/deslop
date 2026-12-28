@@ -29,7 +29,7 @@ import {Lists} from './lists.ts'
 import type {Reach} from './lists.ts'
 import lookWgsl from './look.wgsl?raw'
 import {lowShapes} from './low-shapes.ts'
-import {lyingOf, sidesOf} from './lying.ts'
+import {Told, lyingOf, sidesOf} from './lying.ts'
 import type {Ebb, Lying, Zone} from './lying.ts'
 import type {Mask} from './mask.ts'
 import {looseShadows} from './moving.ts'
@@ -115,6 +115,8 @@ export type RenderStateOptions = {
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
 	readonly gate?: number
+	// Under the feet of the Doorman nearest to him, where the ground is dark: place and how wide.
+	readonly heavy?: Float32Array
 	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
 	readonly near?: number
 	readonly open?: readonly Opening[]
@@ -1186,6 +1188,7 @@ function writeFrameState(options: {
 	const zone = state.zone ?? NO_ZONE
 	const ebb = state.ebb ?? NO_EBB
 	options.frame.set(state.cage ?? NO_CAGE, 300)
+	options.frame.set(state.heavy ?? NO_CAGE, 284)
 	options.frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
 	if (Predicate.isNotUndefined(state.foe)) options.frame.set(state.foe, 240)
 	const tear = styleValue > 0 && styleValue < 1
@@ -1945,10 +1948,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const lamps = new Lanterns()
 	const anchorState = {
 		clear: true,
-		lay: false,
 		open: '',
 		px: Option.none<number>(),
 		pz: Option.none<number>(),
+		told: new Told(),
 		wasCut: false
 	}
 
@@ -2104,9 +2107,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				revision: stream.revision(),
 				sink,
 				view,
-				works: sunState.refresh || anchorState.lay || Option.isSome(lying)
+				works: sunState.refresh || !anchorState.told.holds(lying)
 			})
-			anchorState.lay = Option.isSome(lying)
+			anchorState.told.keep(lying, {fresh: fresh.blocks})
 			const skins = encoder.beginComputePass()
 			cast.compute(skins, {eye, mask: lists.mask, sees, zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))})
 			skins.end()

@@ -39,8 +39,9 @@ fn lies(w:vec3f)->f32{
  let R=frame.zone.z;let dying=frame.zone.w<0.;var ground=9.; // he is dead: ink only where both still lie
  if(R>0.&&dome<0.){
   let v=w.xz-frame.zone.xy;let r=length(v);let play=min(1.4,.05+.28*R);let band=max(0.,frame.zone.w);var g=r-R;
-  if(g< -play*1.5-unit){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
-  else if(g<play*1.5+unit+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
+  // The noise moves the rim by 1.1 play at most, and nothing is drawn .65 beside it.
+  if(g< -play*1.1-unit*.65){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
+  else if(g<play*1.1+unit*.65+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
     if(band>.02){let q=w.xz+w.y*vec2f(.71,-.53);wet=smoothstep(0.,1.,g/band+(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4);}}
  }
  if(dying){if(ground>.6){return kept;}kept=9.;}
@@ -480,7 +481,8 @@ fn pool(w:vec3f,n:vec3f)->vec3f{
  return mix(vec3f(1.,.43,.15),vec3f(1.,.64,.29),core)*e*POOL*dark*min(frame.shift.y,1.)*(1.-smoothstep(46.,58.,far));
 }
 const POOL=1.;
-fn anyLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{if(clearSky||inkOnly){return vec3f(0.);}return pool(w,n)*(al*.95+.078)+coreLamp(w,n,al);}
+// Ink takes no light of a lamp, close to its rim neither.
+fn anyLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{if(clearSky||inkOnly||(!paintOnly&&rent<=-.03)){return vec3f(0.);}return pool(w,n)*(al*.95+.078)+coreLamp(w,n,al);}
 // The light in the nearest cage: its place and strength, and how the cage is turned.
 fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}
 fn cageLight(w:vec3f,n:vec3f)->vec3f{
@@ -524,7 +526,7 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
 }
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
- if(paintOnly){return paintedAir(colour,world);}
+ if(paintOnly||here>=1.){return paintedAir(colour,world);}
  if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return murky(colour*1.076-.045,distance(frame.eye.xyz,world),here);}
  let d=distance(frame.eye.xyz,world);
  let base=1.-smoothstep(.0,3.8,foundation(world));
@@ -1244,7 +1246,7 @@ fn courseBits(q:vec2i)->vec3f{
 fn soleOf(w:vec3f,s:vec3f)->f32{
  let a=w-s;return (1.-smoothstep(.028,.052,dot(a.xz,a.xz)+.05*(noise4(w.xz*7.).r-.5)))*(1.-smoothstep(.01,.17,abs(a.y)));
 }
-fn treads(w:vec3f,s:vec4f)->f32{let a=(w-s.xyz)/max(s.w,.01);return (1.-smoothstep(.55,1.15,length(a.xz)+.18*(noise4(w.xz*5.).r-.5)))*(1.-smoothstep(.05,.9,abs(a.y)));}
+fn treads(w:vec3f,s:vec4f)->f32{let a=(w-s.xyz)/max(s.w,.01);if(dot(a.xz,a.xz)>1.6||abs(a.y)>.9){return 0.;}return (1.-smoothstep(.55,1.15,length(a.xz)+.18*(noise4(w.xz*5.).r-.5)))*(1.-smoothstep(.05,.9,abs(a.y)));}
 fn soleContact(w:vec3f)->f32{
  var heavy=1.;if(frame.heavy[0].w>0.){heavy=1.-.62*max(treads(w,frame.heavy[0]),treads(w,frame.heavy[1]));}
  return heavy*(1.-.52*frame.soleL.w*max(soleOf(w,frame.soleL.xyz),soleOf(w,frame.soleR.xyz)));
