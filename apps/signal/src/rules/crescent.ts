@@ -7,6 +7,7 @@ import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
 import {exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import type {Dice} from './foe-mind.ts'
 import type {Land} from './land.ts'
 import {clamp, ease, lerp, smaller} from './math.ts'
 import {HERO_MOTIONS} from './motions.ts'
@@ -52,6 +53,10 @@ export class Crescent {
 	private end = 0
 	private yaw = 0
 	private seed = 0
+	private readonly dice: Dice
+	constructor(dice: Dice) {
+		this.dice = dice
+	}
 
 	private sent(hero: Fighter, chronicle: Chronicle) {
 		const event = chronicle.say('wave', hero, {along: this.along, at: this.start, move: 'wave'})
@@ -73,7 +78,7 @@ export class Crescent {
 			for (const foe of foes) if (act.hasMet(foe.slot)) this.met.add(foe.slot)
 			this.start.sum(hero.place, this.along, START)
 			this.age = 0
-			this.seed = (chronicle.tick * 31 + hero.slot * 17) % 1000
+			this.seed = Math.floor(this.dice.roll() * 1000)
 			this.sent(hero, chronicle)
 			return
 		}

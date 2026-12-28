@@ -31,6 +31,10 @@ export class Writer {
 		this.view.setUint8(at, value)
 	}
 
+	f64(value: number) {
+		this.view.setFloat64(this.next(8), value)
+	}
+
 	f32(value: number) {
 		this.view.setFloat32(this.next(4), value)
 	}
@@ -89,6 +93,10 @@ export class Reader {
 		}
 		this.cursor = at + size
 		return read(at)
+	}
+
+	f64() {
+		return this.next(8, at => this.view.getFloat64(at))
 	}
 
 	f32() {

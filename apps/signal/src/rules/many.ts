@@ -24,7 +24,7 @@ const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
-const NAMES = Array.dedupe([
+export const NAMES = Array.dedupe([
 	'',
 	...Record.keys(HERO_KIND.motions),
 	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions)),
@@ -43,18 +43,20 @@ export function moveOf(name: string) {
 
 // One place in the lobby and whoever stands there.
 class Seat {
-	readonly wave = new Crescent()
+	readonly wave: Crescent
 	readonly fighter: Fighter
 	readonly mind: Option.Option<FoeMind>
 	readonly pilot: Option.Option<Pilot>
 	readonly swing: Swing
 
 	constructor(options: {
+		readonly dice: Dice
 		readonly fighter: Fighter
 		readonly mind: Option.Option<FoeMind>
 		readonly pilot: Option.Option<Pilot>
 		readonly swing: Swing
 	}) {
+		this.wave = new Crescent(options.dice)
 		this.fighter = options.fighter
 		this.mind = options.mind
 		this.pilot = options.pilot
@@ -126,7 +128,7 @@ export class Many {
 			return measure.length
 		})
 		this.stride = Array.reduce(lengths, 0, larger)
-		this.size = 1 + ACTORS * 2 + ACTORS * this.stride
+		this.size = 1 + ACTORS * 3 + ACTORS * this.stride
 		this.blank = new Float64Array(this.size)
 	}
 
@@ -165,9 +167,11 @@ export class Many {
 		fighter.foe = this.nobody
 		fighter.sight = this.nobody.rig.head.at
 		const foe = slot >= FRIENDS
+		const dice = this.dice[slot] ?? new Dice(slot)
 		return new Seat({
+			dice,
 			fighter,
-			mind: foe ? Option.some(new FoeMind(fighter, this, this.dice[slot] ?? new Dice(slot))) : Option.none(),
+			mind: foe ? Option.some(new FoeMind(fighter, this, dice)) : Option.none(),
 			pilot: foe ? Option.none() : Option.some(new Pilot(fighter, () => this.foes)),
 			swing: new Swing(fighter, this.chronicle, this.blow)
 		})
@@ -365,11 +369,13 @@ export class Many {
 		forRange(0, ACTORS, slot => {
 			this.on[slot] = tape.num(this.on[slot] ?? 0)
 		})
+		// Keep every slot's stream, even between a departure and the next arrival.
+		for (const dice of this.dice) dice.keep(tape)
 		if (options.loads) this.occupy()
 		const targets = Array.map(this.present, seat => {
-			tape.seek(1 + ACTORS + seat.fighter.slot)
+			tape.seek(1 + ACTORS * 2 + seat.fighter.slot)
 			const target = tape.num(seat.fighter.foe.slot)
-			tape.seek(1 + ACTORS * 2 + seat.fighter.slot * this.stride)
+			tape.seek(1 + ACTORS * 3 + seat.fighter.slot * this.stride)
 			seat.keep(tape)
 			return target
 		})

@@ -13,15 +13,9 @@ import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import {Feeling, StartRecord} from '#lobby/contract.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
+import {NAMES} from '#rules/many.ts'
 import {FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
-
-function moveLabel(move: number) {
-	if (move === 3) return 'heavy'
-	if (move === 4) return 'slam'
-	if (move === 5) return 'fallcut'
-	return undefined
-}
 
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	entryPath: string,
@@ -39,9 +33,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		const otherFriendHurt = ev.n === 'hurt' && ev.source !== localSlot
 		sound.event({
 			at: [ev.x, 1, ev.z],
-			m: moveLabel(ev.move),
+			m: NAMES[ev.move],
 			n: ev.n,
-			p: ev.harm > 0 ? 1.2 : 1,
+			p: ev.harm > 0 ? 1.2 : ev.power,
 			target: ev.target >= 0 && ev.target === localSlot ? 'hero' : undefined,
 			who: isFoeSource || otherFriendHurt ? 1 : 0
 		})

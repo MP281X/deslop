@@ -42,8 +42,14 @@ const KINDS = [
 	'letgo',
 	'stagger',
 	'critend',
-	'deep'
+	'deep',
+	'wave',
+	'wavehit',
+	'wavebreak',
+	'beckon'
 ] as const
+// These carry a clock of their own, independent of when the message arrives.
+const TIMED = ['wave', 'wavehit', 'wavebreak', 'beckon', 'white', 'red'] as const
 // Those whose blow opens the ink or leaves a trace: told with their height and their way.
 const STRIKES = ['stagger', 'crit', 'deep', 'critend'] as const
 
@@ -53,15 +59,21 @@ export type WireEvent = {
 	readonly dx: number
 	readonly dy: number
 	readonly dz: number
+	readonly end: number
 	readonly harm: number
 	readonly move: number
+	readonly ms: number
 	readonly n: string
+	readonly power: number
+	readonly seed: number
 	readonly source: number
+	readonly t: number
 	readonly target: number
 	readonly tick: number
 	// Of an announced blow, instead of a place, the step it starts in and how fast it goes.
 	readonly x: number
 	readonly y: number
+	readonly yaw: number
 	readonly z: number
 }
 
@@ -73,8 +85,11 @@ export function isTold(event: SimEvent) {
 	return Option.isSome(kindOf(event.n))
 }
 
+function timed(kind: string) {
+	return Array.some(TIMED, item => item === kind)
+}
 function strikes(kind: string) {
-	return Array.some(STRIKES, strike => strike === kind)
+	return timed(kind) || Array.some(STRIKES, strike => strike === kind)
 }
 
 // How somebody was when the server last said so. The record is reused.
@@ -147,6 +162,14 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	writer.u16(event.harm * 100)
 	writer.f32(event.n === 'plan' ? event.start : event.at.x)
 	writer.f32(event.n === 'plan' ? event.rate : event.at.z)
+	if (timed(event.n)) {
+		writer.f64(event.t)
+		writer.f32(event.ms)
+		writer.f32(event.power)
+		writer.f32(event.yaw)
+		writer.u16(event.seed)
+		writer.f32(event.end)
+	}
 	if (!strikes(event.n)) return
 	writer.i8(event.along.x * ONE)
 	writer.i8(event.along.y * ONE)
@@ -157,7 +180,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 export function writeFrame(game: Game, told: readonly SimEvent[], sight: Sight) {
 	const events = Array.filter(told, event => sight.sees(event.source) || sight.sees(event.target))
 	const seen = Array.filter(Array.range(0, Number.decrement(game.v.length)), slot => sight.sees(slot))
-	const writer = new Writer(7 + seen.length * 27 + events.length * 25)
+	const writer = new Writer(7 + seen.length * 27 + events.length * 51)
 	writer.u8(FRAME)
 	writer.u32(game.m.tick)
 	writer.u8(seen.length)
@@ -183,19 +206,32 @@ function readEvent(reader: Reader) {
 	const harm = reader.u16() / 100
 	const x = reader.f32()
 	const z = reader.f32()
+	const extra = timed(n)
+	const t = extra ? reader.f64() : (tick * 1000) / HZ
+	const ms = extra ? reader.f32() : 0
+	const power = extra ? reader.f32() : 1
+	const yaw = extra ? reader.f32() : 0
+	const seed = extra ? reader.u16() : 0
+	const end = extra ? reader.f32() : 0
 	const strike = strikes(n)
 	return {
 		dx: strike ? reader.i8() / ONE : 0,
 		dy: strike ? reader.i8() / ONE : 0,
 		dz: strike ? reader.i8() / ONE : 0,
+		end,
 		harm,
 		move,
+		ms,
 		n,
+		power,
+		seed,
 		source,
+		t,
 		target,
 		tick,
 		x,
 		y: strike ? reader.f32() : 0,
+		yaw,
 		z
 	} satisfies WireEvent
 }

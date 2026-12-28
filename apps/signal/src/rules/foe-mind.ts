@@ -707,7 +707,6 @@ export class FoeMind {
 	}
 
 	keep(tape: Tape) {
-		this.dice.keep(tape)
 		this.detour.keep(tape)
 		this.approach.keep(tape)
 		this.heard = tape.num(this.heard)

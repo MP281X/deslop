@@ -1,12 +1,15 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Option} from 'effect'
+import {Array, MutableRef, Option, pipe} from 'effect'
 
+import {Mark, readFrame, writeFrame} from './frame.ts'
+import {Game} from './game.ts'
 import {createTestLand} from './land.ts'
 import {Many} from './many.ts'
 import {forRange} from './math.ts'
+import {Sight} from './sight.ts'
 import {makeBox} from './solid.ts'
-import {FRIENDS} from './wire.ts'
+import {ACTORS, FRIENDS} from './wire.ts'
 
 function chase(height: number) {
 	const land = createTestLand()
@@ -70,6 +73,45 @@ function charge(z: number) {
 }
 
 describe('the travelling edge of a full charge', () => {
+	it('carries the same roll and original time after a rewind and over the wire', () => {
+		const fight = charge(6)
+		const start = checkpoint(fight)
+		const game = new Game(createTestLand())
+		game.start(0)
+		game.join(0)
+		const sight = new Sight()
+		sight.look(game, 0)
+		sight.take()
+		for (const state of [start, start]) {
+			fight.load(state)
+			const before: number = fight.events.head
+			advance(fight, 8)
+			const wave = pipe(
+				fight.events.list,
+				Array.drop(before),
+				Array.findFirst(event => event.n === 'wave'),
+				Option.getOrThrow
+			)
+			const packet = writeFrame(game, [wave], sight)
+			assert.strictEqual(
+				wave.seed,
+				Math.floor((((7920 * 1_103_515_245 + 12_345) % 2_147_483_648) * 1000) / 2_147_483_648)
+			)
+			const seen = MutableRef.make(-1)
+			readFrame(
+				packet,
+				Array.makeBy(ACTORS, () => new Mark()),
+				ev => {
+					assert.strictEqual(ev.n, 'wave')
+					assert.strictEqual(ev.t, wave.t)
+					assert.strictEqual(ev.end, Math.fround(wave.end))
+					seen.current = ev.seed
+				}
+			)
+			assert.strictEqual(seen.current, wave.seed)
+		}
+	})
+
 	it('fades with distance and survives a rewind', () => {
 		const fight = charge(6)
 		advance(fight, 8)
