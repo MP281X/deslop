@@ -109,15 +109,16 @@ export class Paper extends Sheet {
 		const share =
 			smooth(this.body.act.t, soars.over, soars.lands) * (1 - smooth(this.body.act.t, soars.up, soars.up + 0.18))
 		if (share === 0) return
-		const s = exactSin(this.body.yaw)
-		const c = exactCos(this.body.yaw)
+		const s = exactSin(this.body.tear.lies)
+		const c = exactCos(this.body.tear.lies)
+		const fall = this.body.tear.fall
 		forRange(0, this.far.length, i => {
 			const row = Math.floor(i / this.cut.cols)
 			const col = i % this.cut.cols
 			const back = row / Number.decrement(this.cut.rows)
 			const along = lerp(FLAT.before, FLAT.behind, back)
 			const aside = Number.decrement((2 * col) / Number.decrement(this.cut.cols)) * lerp(FLAT.narrow, FLAT.wide, back)
-			this.place.put(this.body.place.x + aside * c + along * s, 0, this.body.place.z + along * c - aside * s)
+			this.place.put(fall.x + aside * c + along * s, 0, fall.z + along * c - aside * s)
 			const low = rig.low(this.place) + 0.045 + 0.02 * exactSin(col * 2.4 + row * 0.4)
 			this.haul(i * 3, share * (this.place.x - f32(this.points, i * 3)))
 			this.haul(Number.increment(i * 3), share * (low - f32(this.points, Number.increment(i * 3))))

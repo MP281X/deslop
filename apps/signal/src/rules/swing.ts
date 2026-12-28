@@ -114,9 +114,9 @@ export class Swing {
 	private flop(act: Act, others: readonly Fighter[]) {
 		if (act.boom || act.t < act.def.soars.lands) return
 		act.quakes()
-		const s = exactSin(this.me.yaw)
-		const c = exactCos(this.me.yaw)
-		this.a.put(this.me.place.x, this.me.place.y + 0.05, this.me.place.z)
+		const s = exactSin(this.me.tear.lies)
+		const c = exactCos(this.me.tear.lies)
+		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
 		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
 		for (const foe of others) {
 			if (this.isUnder(foe, s, c) && !foe.awayFrom(act.def) && this.isInTheOpen(foe)) {
@@ -127,8 +127,8 @@ export class Swing {
 	}
 
 	private isUnder(foe: Fighter, s: number, c: number) {
-		const x = foe.place.x - this.me.place.x
-		const z = foe.place.z - this.me.place.z
+		const x = foe.place.x - this.me.tear.fall.x
+		const z = foe.place.z - this.me.tear.fall.z
 		const along = (x * s + z * c - FLAT.behind) / (FLAT.before - FLAT.behind)
 		return (
 			!foe.dead &&

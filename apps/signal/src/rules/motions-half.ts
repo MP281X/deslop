@@ -177,6 +177,7 @@ const CLAW = motion('claw', {
 	],
 	stiff: 1.35,
 	stop: 0.12,
+	tells: 0.53,
 	touch: 0.8,
 	track: 0.62,
 	turn: 6,

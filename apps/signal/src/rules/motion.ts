@@ -305,6 +305,8 @@ export type Traits = {
 	readonly stop: number
 	// Between these moments it waits, as long as it likes.
 	readonly stretch: Pair
+	// Seconds before it lands that its warning is given.
+	readonly tells: number
 	readonly touch: number
 	readonly track: number
 	readonly turn: number
@@ -376,6 +378,7 @@ const STILL: Traits = {
 	stiff: 1,
 	stop: 0,
 	stretch: [Infinity, Infinity],
+	tells: 0.42,
 	// When its edge arrives, for the sign before it.
 	touch: 0,
 	track: Infinity,
