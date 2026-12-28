@@ -300,10 +300,12 @@ describe('meeting in the square', () => {
 
 	it('gives more grounds than places their guards, taking them from where nobody is', () => {
 		const land = createTestLand()
-		const encounters = Array.makeBy(ENEMIES + 1, nth => {
-			const at = {x: 0, y: 0, yaw: Math.PI, z: nth * 200}
-			return {at, kind: nth % ENEMY_KINDS.length, radius: 7, sand: false}
-		})
+		const encounters = Array.makeBy(Number.increment(ENEMIES), nth => ({
+			at: {x: 0, y: 0, yaw: Math.PI, z: nth * 200},
+			kind: nth % ENEMY_KINDS.length,
+			radius: 7,
+			sand: false
+		}))
 		const game = new Game({...land, encounters, floor: Function.constant(0)})
 		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 		const hero = Option.getOrThrow(game.m.fighter(0))
@@ -312,8 +314,7 @@ describe('meeting in the square', () => {
 			game.step(makeInputs())
 			game.encounter()
 		}
-		const kept = Array.map(Array.range(FRIENDS, FRIENDS + ENEMIES - 1), slot => game.m.grounds[slot])
-		assert.deepStrictEqual(Array.sort(kept, Number.Order), [1, 2, 3, 4])
+		assert.deepStrictEqual(Array.sort(Array.drop(game.m.grounds, FRIENDS), Number.Order), [1, 2, 3, 4])
 	})
 })
 
