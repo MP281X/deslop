@@ -294,6 +294,7 @@ export class Pilot {
 		if (this.me.dead) {
 			this.me.want.put(0, 0, 0)
 			this.me.sees = false
+			this.me.hurry = 0
 		} else {
 			this.steer(now)
 		}

@@ -27,7 +27,8 @@ const PAD: readonly (readonly [string, string])[] = [
 	['LB', 'PARRY'],
 	['B', 'DASH'],
 	['RB', 'HOOK'],
-	['R3', 'LOCK']
+	['R3', 'LOCK'],
+	['L3', 'RUN']
 ] as const
 export function bindings(pen: Pen, options: {readonly pad: boolean}) {
 	pen.g.clearRect(0, 0, 390, 166)
