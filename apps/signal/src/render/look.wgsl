@@ -2039,7 +2039,10 @@ struct Foot{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:ve
 // A mosaic: every small stone is its own shape, dark or pale as a whole, on a bed of
 // dirt that thins out over the slabs. Corners 0-17 the stone, 18-35 its bed, both solid; 36-53 the loose dirt round the whole.
 struct Stone{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) @interpolate(flat) kind:vec4f,@location(2) @interpolate(flat) mid:vec2f}
-@vertex fn pebble(@location(0) at:vec3f,@location(1) k:vec3f,@location(2) count:f32,@location(3) c0:vec4f,@location(4) c1:vec4f,@location(5) c2:vec4f,@location(6) c3:vec4f,@location(7) reach:f32,@builtin(vertex_index) ix:u32)->Stone{
+@vertex fn pebble(@location(0) at:vec3f,@location(1) k:vec3f,@location(2) count:f32,@location(3) c0:vec4f,@location(4) c1:vec4f,@location(5) c2:vec4f,@location(6) c3:vec4f,@location(7) reach:f32,@builtin(vertex_index) vertex:u32)->Stone{
+ // Near stone: fan size in the hundreds, first its colour then its bed.
+ let span=3u*(vertex/100u-1u);let local=vertex%100u;
+ let ix=select(vertex,select(local,local+18u-span,local>=span),vertex>=200u);
  let none=Stone(vec4f(2.,2.,2.,1.),vec3f(0.),vec4f(0.),vec2f(0.));let n=u32(count);let far4=ix>=100u;let bed=select(ix>=18u,ix>=106u,far4);let dirt=select(ix>=36u,ix>=112u,far4);let j=select(ix%18u,(ix-100u)%6u,far4);let t=j/3u;let mid=at+land.origin.xyz;
  let D=distance(frame.eye.xyz,mid);if(n<3u||(!far4&&t+2u>=n)||D>reach||(dirt&&k.z<=2.5)||(!dirt&&k.z>2.5)){return none;}
  var i=select(t+j%3u,0u,j%3u==0u);if(far4){i=i*n/4u;}let corners=array<vec2f,8>(c0.xy,c0.zw,c1.xy,c1.zw,c2.xy,c2.zw,c3.xy,c3.zw);var c=corners[i];

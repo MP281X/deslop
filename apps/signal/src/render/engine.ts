@@ -2077,7 +2077,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			device.queue.writeBuffer(palBuf, 0, palette)
 
-			if (MutableHashMap.size(stream.areas) > 0) {
+			if (MutableHashMap.size(stream.areas) > 0 && !sunState.refresh) {
 				distance.draw({
 					encoder,
 					eye,
@@ -2090,8 +2090,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					seconds: drawOptions.time,
 					version: stream.revision()
 				})
-				distance.put(frameBuf)
 			}
+			distance.put(frameBuf)
 
 			prepareAreaBlocks({
 				animate: options.animate,
@@ -2118,7 +2118,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				pass.setBindGroup(0, terrain.group)
 				for (const area of MutableHashMap.values(stream.areas)) {
 					const [ox, oy, oz] = area.origin
-					const inside = groundView(area.origin, terrain.at, phase, stamp, sees)
+					const localEye = Option.liftPredicate([x - ox, y - oy, z0 - oz] satisfies Vec3, () => phase === 0)
+					const inside = groundView(
+						area.origin,
+						terrain.at,
+						phase,
+						stamp,
+						(a, b, c, r) => sees(a, b, c, r) && !lists.mask.behind(a, b, c, r)
+					)
 					const matchingLayers = Array.filter(area.layers, layer => {
 						const nonZeroWants = phase === 3 ? layer.kind === 'pen' || layer.kind === 'spray' : layer.kind === 'land'
 						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
@@ -2168,7 +2175,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								bindCorners(pass, layer)
 								bound.current = true
 							}
-							if (!landRanges.clip(layer, q, inside, terrain.part)) {
+							if (!landRanges.clip(layer, q, inside, terrain.part, localEye)) {
 								stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
 							}
 						})

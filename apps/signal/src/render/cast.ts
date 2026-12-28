@@ -302,7 +302,6 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				group.active = Option.map(group.build, build => {
 					const crowd = Option.getOrElse(group.ready, build)
 					group.ready = Option.some(crowd)
-					for (const friend of friends) friend.group()
 					crowd.compute(pass, friends)
 					return crowd
 				})
@@ -375,9 +374,12 @@ export const createCast = Effect.fnUntraced(function* (options: {
 					pass.setBindGroup(1, slot.depth)
 					pass.setPipeline(pDepth)
 					pass.setVertexBuffer(0, slot.out)
-					pass.setIndexBuffer(slot.geometry.cut.index, 'uint16')
-					pass.drawIndexed(slot.geometry.cut.corners)
-					drawSlotRibbons(pass, slot, pBandDepth)
+					pass.setIndexBuffer(slot.geometry.dim.index, 'uint16')
+					pass.drawIndexed(slot.geometry.dim.corners)
+					if (slot.ribbons > 0) {
+						pass.setPipeline(pBandDepth)
+						pass.draw(32, slot.ribbons, 200)
+					}
 				}
 			}
 		},

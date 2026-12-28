@@ -35,6 +35,7 @@ const STRETCH: StretchBuildResult = {
 						first: 0,
 						from: 0,
 						owner: -1,
+						planes: new Float32Array(),
 						r: 1,
 						ring: 0,
 						to: 1e9,

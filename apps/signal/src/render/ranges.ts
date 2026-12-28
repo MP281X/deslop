@@ -58,9 +58,32 @@ export class Ranges {
 		this.indices.set(layer.source.subarray(from, to), this.used)
 		this.used += to - from
 	}
-	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest, part = -1) {
+	private front(layer: ResidentTerrain, draw: DrawCall, eye: Vec3, from: number, to: number) {
+		const faces: Float32Array = draw.planes
+		const [x, y, z] = eye
+		const cursor = {at: from, p: ((from - draw.first) / 3) * 4}
+		while (cursor.at < to) {
+			const p: number = cursor.p
+			if (
+				x * atNum(faces, p) + y * atNum(faces, Number.increment(p)) + z * atNum(faces, p + 2) >=
+				atNum(faces, p + 3)
+			) {
+				this.indices[this.used] = atNum(layer.source, cursor.at)
+				this.indices[Number.increment(this.used)] = atNum(layer.source, Number.increment(cursor.at))
+				this.indices[this.used + 2] = atNum(layer.source, cursor.at + 2)
+				this.used += 3
+			}
+			cursor.at += 3
+			cursor.p += 4
+		}
+	}
+	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest, part = -1, eye = Option.none<Vec3>()) {
 		if (draw.balls.byteLength === 0) return this.append(layer, draw)
 		if (this.used + draw.count > this.indices.length) return false
+		const keep = (from: number, to: number) => {
+			if (Option.isNone(eye)) this.copy(layer, from, to)
+			else this.front(layer, draw, eye.value, from, to)
+		}
 		const at = {from: draw.first, i: 0, next: draw.first}
 		const b: Float32Array = draw.balls
 		const end = draw.first + draw.count
@@ -71,13 +94,13 @@ export class Ranges {
 				(part >= 0 && p % 16 !== 4 * part) ||
 				!sees(atNum(b, p), atNum(b, Number.increment(p)), atNum(b, p + 2), atNum(b, p + 3) + 0.2)
 			) {
-				if (at.next > at.from) this.copy(layer, at.from, at.next)
+				if (at.next > at.from) keep(at.from, at.next)
 				at.from = to
 			}
 			at.i += 4
 			at.next = to
 		}
-		if (end > at.from) this.copy(layer, at.from, end)
+		if (end > at.from) keep(at.from, end)
 		return true
 	}
 	draw(pass: GPURenderPassEncoder, start: number) {

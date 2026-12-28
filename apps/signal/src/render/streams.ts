@@ -51,6 +51,7 @@ export type DrawCall = {
 	readonly first: number
 	readonly from: number
 	readonly owner: number
+	readonly planes: Float32Array
 	readonly r: number
 	readonly ring: number
 	readonly to: number
@@ -338,6 +339,7 @@ export function createStreams(options: {
 													first: 0,
 													from: 0,
 													owner: -1,
+													planes: new Float32Array(),
 													r: 0,
 													ring: 0,
 													to: 1e9,

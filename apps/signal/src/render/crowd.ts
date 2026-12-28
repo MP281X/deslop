@@ -1,7 +1,7 @@
 // The same approved travelling figure, with a different pose in each row.
 // One dispatch skins the whole group; paint, outline, shadows and reflections
 // read its output in that order. Never batch the player or the enemy being hit.
-import {Array, Option, Schema} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 import {RIBBONS, TONES, bindPose} from './figure.ts'
 import type {FigureLayouts, FigureSlot, FigureStore, Geometry} from './figure.ts'
@@ -69,8 +69,9 @@ export class Crowd {
 		this.seen = Array.countBy(members, s => s.inView)
 		this.count = members.length
 		const next = {hidden: this.seen, visible: 0}
-		for (const slot of members) {
+		for (const slot of Array.sortWith(members, s => s.distance, Number.Order)) {
 			const at = slot.inView ? next.visible : next.hidden
+			slot.group(at)
 			if (slot.inView) next.visible += 1
 			else next.hidden += 1
 			this.poses.set(slot.words, at * STRIDE)
@@ -90,17 +91,25 @@ export class Crowd {
 	) {
 		const n = mode === 'paint' ? this.seen : this.count
 		if (n === 0) return
-		const cut = mode === 'paint' ? this.cut : this.dim
+		const near = mode === 'paint' ? Number.min(n, 6) : 0
 		pass.setBindGroup(1, mode === 'shadow' ? this.depth : this.paint)
 		pass.setVertexBuffer(0, this.out)
 		if (mode !== 'shadow') pass.setVertexBuffer(1, this.flat)
-		pass.setIndexBuffer(cut.index, 'uint32')
-		pass.setPipeline(body)
-		pass.drawIndexed(n * cut.corners)
-		Option.map(outline, pipe => {
+		// Keep the nearest row in full travelling paint. Beyond it use the
+		// same distant silhouette that is visible in the water.
+		const paint = (pipe: GPURenderPipeline) => {
 			pass.setPipeline(pipe)
-			pass.drawIndexed(n * cut.corners)
-		})
+			if (near > 0) {
+				pass.setIndexBuffer(this.cut.index, 'uint32')
+				pass.drawIndexed(near * this.cut.corners)
+			}
+			if (n > near) {
+				pass.setIndexBuffer(this.dim.index, 'uint32')
+				pass.drawIndexed((n - near) * this.dim.corners, 1, near * this.dim.corners)
+			}
+		}
+		paint(body)
+		Option.map(outline, paint)
 		// Join all sixteen knots. The close figure has four more samples in between.
 		pass.setPipeline(band)
 		pass.draw(32, n * RIBBONS, 200)

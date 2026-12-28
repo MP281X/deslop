@@ -1,5 +1,5 @@
 // Draws the hand's own strokes on what stands still: each square as many as reach the eye.
-import {MutableHashMap, Number, Option} from 'effect'
+import {Array, MutableHashMap, Number, Option, Predicate} from 'effect'
 
 import type {Mask} from './mask.ts'
 import type {ResidentSlot, StreamStats} from './streams.ts'
@@ -43,7 +43,7 @@ class Page {
 	readonly layer: StillLayer
 	readonly offset: Vec3
 	private readonly mask: Mask
-	private readonly view: StillView
+	readonly view: StillView
 	constructor(rows: Float32Array, layer: StillLayer, view: StillView, origin: Vec3, mask: Mask) {
 		this.rows = rows
 		this.words = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
@@ -60,6 +60,13 @@ class Page {
 		return this.view.sees(x, y, z, part.radius) && !this.mask.behind(x, y, z, part.radius)
 			? Math.hypot(x, y, z) - part.radius
 			: Infinity
+	}
+	// At 10.5 m the extra corners lie exactly on the four remaining sides.
+	paving(i: number) {
+		const x = atNum(this.rows, i) + this.offset[0]
+		const y = atNum(this.rows, Number.increment(i)) + this.offset[1]
+		const z = atNum(this.rows, i + 2) + this.offset[2]
+		return x * x + y * y + z * z >= 10.5 ** 2 ? 0 : atNum(this.rows, i + 7) - 2
 	}
 	private stone(i: number) {
 		const wash = this.layer.of === 'bed'
@@ -106,6 +113,9 @@ export class StillPainter {
 	private readonly pipes: StillPipes
 	private readonly stats: StreamStats
 
+	// Group stones by the number of triangles actually in their fan. The
+	// shader draws the same fan a second time for the shadow between them.
+	private readonly fans = Array.makeBy(7, () => Array.empty<number>())
 	private used = 0
 	private readonly pens = new Uint32Array(16 * 65_536)
 	private readonly buffer: GPUBuffer
@@ -157,6 +167,35 @@ export class StillPainter {
 		this.draw(view, this.pipes.tufts, {far: tufts, near: tufts, of: 'tufts'})
 	}
 
+	private copy(page: Page, word: number) {
+		const start = this.used * 16
+		forRange(0, 16, k => {
+			this.pens[start + k] = atNum(page.words, word + k)
+		})
+		this.used = Number.increment(this.used)
+	}
+	private paving(page: Page, parts: readonly StillPart[]) {
+		for (const fan of this.fans) fan.length = 0
+		for (const part of parts) {
+			if (page.distance(part) <= atNum(part.reach, 0)) {
+				forRange(0, part.reach.length, j => {
+					const word = (part.first + j) * 16
+					if (page.visible(word)) {
+						const fan = this.fans[page.paving(word)]
+						if (Predicate.isNotUndefined(fan)) fan[fan.length] = word
+					}
+				})
+			}
+		}
+		Array.forEach(this.fans, (fan, i) => {
+			if (Array.isArrayEmpty(fan)) return
+			const start = this.used
+			for (const word of fan) this.copy(page, word)
+			const triangles = i === 0 ? 4 : i * 2
+			page.view.pass.draw(3 * triangles, fan.length, i === 0 ? 100 : 100 * Number.increment(i), start)
+			this.stats.drew(1, triangles * fan.length)
+		})
+	}
 	private gather(page: Page, parts: readonly StillPart[], stroke: Stroke) {
 		for (const part of parts) {
 			const d = page.distance(part)
@@ -164,11 +203,7 @@ export class StillPainter {
 				forRange(0, part.reach.length, j => {
 					const word = (part.first + j) * 16
 					if (atNum(part.reach, j) >= d && page.visible(word)) {
-						const start = this.used * 16
-						forRange(0, 16, k => {
-							this.pens[start + k] = atNum(page.words, word + k)
-						})
-						this.used = Number.increment(this.used)
+						this.copy(page, word)
 					}
 				})
 			}
@@ -176,6 +211,10 @@ export class StillPainter {
 	}
 	private paint(view: StillView, layer: StillLayer, rows: StillRows, origin: Vec3) {
 		const page = new Page(rows.rows, layer, view, origin, this.mask)
+		if (layer.of === 'stones') {
+			this.paving(page, rows.parts)
+			return
+		}
 		for (const stroke of layer.far === layer.near ? [layer.near] : [layer.near, layer.far]) {
 			const start = this.used
 			this.gather(page, rows.parts, stroke)

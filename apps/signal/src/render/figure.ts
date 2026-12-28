@@ -211,6 +211,7 @@ export class FigureSlot {
 	private readonly bindSkin: (geometry: Geometry) => GPUBindGroup
 	readonly local: boolean
 	grouped = false
+	distance = 0
 	private low = false
 	private seen = true
 	private away = false
@@ -274,6 +275,7 @@ export class FigureSlot {
 		const dy = atNum(this.words, 7) - view.eye[1]
 		const dz = atNum(this.words, 11) - view.eye[2]
 		const d = Math.hypot(dx, dy, dz)
+		this.distance = d
 		this.low = !this.local && Option.isSome(this.model.slim) && d / (0.835 * view.zoom) > (this.low ? 5 : 5.6)
 		this.seen = view.sees(dx, dy, dz, 3) && !view.mask.behind(dx, dy, dz, 3)
 		this.away = !this.seen && !view.sees(dx, dy, dz, 12)
@@ -283,11 +285,11 @@ export class FigureSlot {
 		this.grouped = false
 	}
 
-	group() {
+	group(rank: number) {
 		this.grouped = true
 		this.low = true
 		this.short = true
-		this.count = this.inView ? this.geometry.count(0.065) : 0
+		this.count = this.inView && rank < 8 ? this.geometry.count(0.1) : 0
 	}
 	get visible() {
 		return this.inRange && !this.sinks

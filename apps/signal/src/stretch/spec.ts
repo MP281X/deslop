@@ -6,7 +6,7 @@ import type {FigureMesh} from '#figure/unpack.ts'
 import type {BlockDrawing, BlockDrip, BlockLayer, BlockModel, MotionRow} from '#render/pack.ts'
 import type {StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
-import type {StretchRenderBody, TerrainLayer} from '#render/streams.ts'
+import type {DrawCall, StretchRenderBody, TerrainLayer} from '#render/streams.ts'
 import type {Vec3} from '#rules/math.ts'
 
 export const PIECE_BYTES = 163_840
@@ -31,19 +31,7 @@ export type StretchLightEncoded = {
 	readonly wet: number | undefined
 }
 
-export type DrawCallEncoded = {
-	readonly balls: Float32Array
-	readonly c: Vec3 | undefined
-	readonly count: number
-	readonly far: boolean
-	readonly first: number
-	readonly from: number
-	readonly owner: number
-	readonly r: number
-	readonly ring: number
-	readonly to: number
-	visible: boolean
-}
+export type DrawCallEncoded = Omit<DrawCall, 'c'> & {readonly c: Vec3 | undefined}
 
 export type TerrainLayerEncoded = {
 	readonly draws: readonly DrawCallEncoded[]

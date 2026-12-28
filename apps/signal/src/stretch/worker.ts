@@ -51,6 +51,9 @@ function collectBuffers(result: StretchBuildResult) {
 				}
 			})
 		} else {
+			for (const draw of layer.draws) {
+				if (draw.planes.byteLength > 0) add(draw.planes.buffer)
+			}
 			add(layer.vertex instanceof ArrayBuffer ? layer.vertex : layer.vertex.buffer)
 			Option.map(layer.index, idx => {
 				add(idx instanceof ArrayBuffer ? idx : idx.buffer)
