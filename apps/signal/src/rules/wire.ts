@@ -25,6 +25,9 @@ export const ACTORS = FRIENDS + ENEMIES
 const FLAGS = SHORT * BYTE
 const LOCK = FLAGS * 16
 
+// How far the stick leans when he is to run: past its edge.
+export const RUN = 1.25
+
 export const Word = {
 	Charge: 3,
 	Cut: 2,
@@ -50,7 +53,7 @@ function unsigned(value: number, size: number) {
 }
 
 function stickByte(value: number) {
-	return unsigned(clamp(Number.round(value * 127, 0), -127, 127), BYTE)
+	return unsigned(clamp(Number.round(value * 100, 0), -127, 127), BYTE)
 }
 
 // An angle in the 16 bits it travels with.
@@ -175,11 +178,13 @@ export class ActorInput {
 	}
 
 	steer(stick: number) {
-		const x = signed(Math.floor(stick / BYTE), BYTE) / 127
-		const z = signed(stick % BYTE, BYTE) / 127
+		const x = signed(Math.floor(stick / BYTE), BYTE) / 100
+		const z = signed(stick % BYTE, BYTE) / 100
 		const length = exactHypot(x, z)
-		this.x = length > 1 ? x / length : x
-		this.z = length > 1 ? z / length : z
+		// All the way is one, and nothing lies between that and a run.
+		const most = length > 1.1 ? RUN : 1
+		this.x = length > 1 ? (x / length) * most : x
+		this.z = length > 1 ? (z / length) * most : z
 	}
 
 	ask(gesture: number) {

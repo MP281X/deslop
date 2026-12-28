@@ -8,6 +8,7 @@ const KEYS: readonly (readonly [string, string])[] = [
 	['WASD', 'MOVE'],
 	['MOUSE', 'LOOK'],
 	['C', 'WALK'],
+	['CTRL', 'RUN'],
 	['LEFT', 'STRIKE'],
 	['HOLD', 'LOAD'],
 	['SPACE', 'JUMP'],
@@ -15,8 +16,7 @@ const KEYS: readonly (readonly [string, string])[] = [
 	['SHIFT', 'DASH'],
 	['E', 'HOOK'],
 	['Q  MID', 'LOCK'],
-	['WHEEL', 'SWITCH'],
-	['ESC', 'MENU']
+	['WHEEL', 'SWITCH']
 ] as const
 const PAD: readonly (readonly [string, string])[] = [
 	['L STICK', 'MOVE'],

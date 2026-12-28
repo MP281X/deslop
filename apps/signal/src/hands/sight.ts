@@ -65,7 +65,9 @@ class Hole {
 		return this.amount < 0.01
 	}
 	take(veil: Veil) {
-		if (veil.urgent) this.amount = 1
+		// The window already protects the player. A newly chosen awning
+		// must not inherit the previous post's fully open state.
+		if (!Option.contains(this.wall, veil.wall)) this.amount = 0
 		this.wall = Option.some(veil.wall)
 		this.age = 0
 	}
