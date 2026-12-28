@@ -527,7 +527,7 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
  if(paintOnly||here>=1.){return paintedAir(colour,world);}
- if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return murky(colour*1.076-.045,distance(frame.eye.xyz,world),here);}
+ if(distance(frame.eye.xyz,world)<=7.&&frame.mode.y==0.){return murky(colour*1.076-.045,distance(frame.eye.xyz,world),here);}
  let d=distance(frame.eye.xyz,world);
  let base=1.-smoothstep(.0,3.8,foundation(world));
  let rain=select(frame.mode.y,0.,clearSky);
@@ -901,18 +901,33 @@ fn propPaint(i:Ray)->vec4f{
  }
  return vec4f(air(vec3f(c),i.w),1.);
 }
-// air() as it comes out in a painted place, without the parts that only the drawing needs.
+// air() as it comes out in a painted place, read from what airTable() wrote.
+@group(0) @binding(14) var airs:texture_3d<f32>;
+const AIRFROM=3.;const AIRSPAN=11.55;
 fn paintedAir(colour:vec3f,world:vec3f)->vec3f{
- let d=distance(frame.eye.xyz,world);if(d<=7.){return murky(colour*1.076-.045,d,1.);}
- let base=1.h-f16(smoothstep(.0,3.8,foundation(world)));let away=f16(min(d,9000.));
- let rain=f16(select(frame.mode.y,0.,clearSky));let night=f16(hour());let key=vec3h(sunlit());
- let mist=smoothstep(8.h,32.h,away)*(.06h+.16h*base+.29h*rain*base)+smoothstep(24.h,93.h,away)*.81h+smoothstep(70.h,360.h,away)*.69h;
- let tint=vec3h(frame.fog.rgb)*(.91h+.14h*base)+night*(.038h+.13h*base)*key;
- var c=mix(vec3h(colour),tint,min(.92h-.44h*smoothstep(500.h,3000.h,away),mist*.32h));
- let side=mix(smoothstep(2.6h,4.h,f16(clamp(world.x-frame.me.x,-9.,9.))),.5h,smoothstep(16.h,40.h,away));
- let light=(.016h+.020h*base+.0425h*side)*smoothstep(7.h,10.h,away)*(1.h-.86h*rain)*(1.h-.46h*night);
- c=(c+key*light*(1.h-c*.74h))*1.076h-.045h;
- return murky(mix(vec3f(c),drawn.rgb,drawn.a*smoothstep(FAR0,FAR1,d)),d,1.);
+ let d=distance(frame.eye.xyz,world);
+ let side=f32(smoothstep(2.6h,4.h,f16(clamp(world.x-frame.me.x,-9.,9.))));
+ let at=vec3f(log2(max(d,AIRFROM)/AIRFROM)*(127./128./AIRSPAN)+.5/128.,clamp(foundation(world)/3.8,0.,1.)*(15./16.)+.5/16.,.125+.25*side);
+ let c=colour*textureSampleLevel(airs,edgeSampler,at,0.).rgb+textureSampleLevel(airs,edgeSampler,at+vec3f(0.,0.,.5),0.).rgb;
+ if(drawn.a<=0.){return c;}
+ return mix(c,murky(drawn.rgb,d,1.),drawn.a*smoothstep(FAR0,FAR1,d));
+}
+// The colour that passes the air is a share of it plus something: both, for every distance and height, left and right of the lens.
+@group(0) @binding(23) var airPages:texture_storage_3d<rgba16float,write>;
+@compute @workgroup_size(8,8,1) fn airTable(@builtin(global_invocation_id) id:vec3u){
+ let d=AIRFROM*exp2(f32(id.x)/127.*AIRSPAN);let base=1.-smoothstep(0.,1.,f32(id.y)/15.);
+ let rain=frame.mode.y;let night=frame.mode.z;let key=frame.key.rgb;
+ let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;
+ let share=min(.92-.44*smoothstep(500.,3000.,d),mist*.32);
+ let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*key;
+ let murk=frame.fog.w*(1.-exp(-.05*max(0.,d-3.)));
+ for(var right=0u;right<2u;right++){
+  let side=mix(f32(right),.5,smoothstep(16.,40.,d));
+  let light=key*(.016+.020*base+.0425*side)*smoothstep(7.,10.,d)*(1.-.86*rain)*(1.-.46*night);
+  let kept=(1.-light*.74)*1.076*(1.-murk);
+  textureStore(airPages,vec3u(id.xy,right),vec4f((1.-share)*kept,0.));
+  textureStore(airPages,vec3u(id.xy,right+2u),vec4f(tint*share*kept+(light*1.076-.045)*(1.-murk)+(frame.fog.rgb*1.076-.045)*murk,0.));
+ }
 }
 // The sun on a thing: both shadow maps lie in the same light, so one place on them is enough.
 fn sunOn(w:vec3f)->f32{

@@ -32,6 +32,8 @@ const TOLD = 3
 const LATE = 12.5
 // Faults told per page: one that comes back with every picture says nothing new.
 const FAULTS = 5
+// Between two pictures it is no picture any more: the page was away.
+const PAUSE = 2000
 // The graphics chip works on one picture while the next one waits. Safari would line up ten, and the finger is that far behind.
 const LINED = 2
 // A chip that says nothing for this long gets every picture again until it answers.
@@ -79,6 +81,10 @@ function sortedOf(values: Float64Array, n: number) {
 	return {last: at(Number.decrement(n)), middle: at(Math.floor(n / 2)), worst: at(Math.floor(n * 0.99))}
 }
 
+function meanOf(values: Float64Array, n: number) {
+	return n > 0 ? Number.round(Number.sumAll(Array.take(values, n)) / n, 2) : -1
+}
+
 // Times one part of the opening, in the browser's own timeline too.
 export function timed(name: string, start: number) {
 	performance.measure(`${MEASURE}${name}`, {end: performance.now(), start})
@@ -111,6 +117,11 @@ export class Watch {
 	private readonly works = new Float64Array(PICTURES)
 	private readonly delays = new Float64Array(PICTURES)
 	private readonly fingers = new Float64Array(PICTURES)
+	// By the chip's own clock: how long it had each picture, and from the end of one to the end of the next.
+	private readonly chips = new Float64Array(PICTURES)
+	private readonly steady = new Float64Array(PICTURES)
+	private chipped = 0
+	private left = 0
 	private readonly sums = new Float64Array(STEPS.length)
 	private steps = new Float64Array(STEPS.length)
 	private previous = new Float64Array(STEPS.length)
@@ -385,6 +396,21 @@ export class Watch {
 	}
 
 	// The picture before it was made in the time this one came late.
+	// By the chip's own clock, some dozen pictures at a time. A pause is not a picture.
+	chip(times: Float64Array) {
+		for (const nth of Array.range(0, Number.decrement(times.length / 2))) {
+			const start = f64(times, nth * 2)
+			const end = f64(times, Number.increment(nth * 2))
+			const gap = end - this.left
+			if (gap > 0 && gap < PAUSE && this.chipped < PICTURES) {
+				this.chips[this.chipped] = end - larger(start, this.left)
+				this.steady[this.chipped] = gap
+				this.chipped += 1
+			}
+			this.left = end
+		}
+	}
+
 	private keep(late: {readonly gap: number; readonly graphics: number; readonly waiting: number}) {
 		this.slow = pipe(
 			this.slow,
@@ -451,6 +477,7 @@ export class Watch {
 		this.busy = 0
 		this.ended = 0
 		this.gone = 0
+		this.chipped = 0
 		this.made = 0
 		this.seen = 0
 		this.time = 0
@@ -486,10 +513,23 @@ export class Watch {
 		const works = sortedOf(this.works, this.made)
 		const delays = sortedOf(this.delays, this.ended)
 		const fingers = sortedOf(this.fingers, this.touches)
+		const chips = sortedOf(this.chips, this.chipped)
+		const steady = sortedOf(this.steady, this.chipped)
 		const second = larger(1, this.time) / 1000
 		const attributes = {
 			...this.scene({ends: true}),
 			asked: Number.round(this.asked / second, 1),
+			'chip.late': pipe(
+				this.steady,
+				Array.take(this.chipped),
+				Array.countBy(gap => gap > LATE)
+			),
+			'chip.mean': meanOf(this.chips, this.chipped),
+			'chip.middle': chips.middle,
+			'chip.steady': steady.middle,
+			'chip.steadyMean': meanOf(this.steady, this.chipped),
+			'chip.steadyWorst1': steady.worst,
+			'chip.worst1': chips.worst,
 			'finger.arrives': Number.round(this.slowest, 2),
 			'finger.middle': fingers.middle,
 			'finger.worst1': fingers.worst,
