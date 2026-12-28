@@ -211,8 +211,12 @@ export class FoeMind {
 	}
 
 	// Several on one do not all strike together: the next only when the first has gone through.
+	private get fights() {
+		return this.table.manner === 'fight'
+	}
+
 	private turn() {
-		return !Array.some(this.allies, mind => mind.strikes)
+		return this.fights && !Array.some(this.allies, mind => mind.strikes)
 	}
 
 	// How many of them are nearer: whoever is not the first waits further out, at a side of its own.
@@ -312,7 +316,7 @@ export class FoeMind {
 			(act.name === 'heavy' || act.name === 'cut2' || act.name === 'cut3') &&
 			act.t > act.def.bite[1] &&
 			act.t < act.def.free
-		if (this.crowd === 0 || this.me.foe.dead || !(loads || recovers)) {
+		if (!this.fights || this.crowd === 0 || this.me.foe.dead || !(loads || recovers)) {
 			this.openingIn = 0
 			return false
 		}
@@ -392,11 +396,11 @@ export class FoeMind {
 	}
 
 	decide() {
-		if (this.order.active && (this.me.dead || !this.table.hunting(this.me.slot, this.order.target))) {
+		if (this.order.active && (this.me.dead || !this.table.hunting(this.me.slot, this.order.target) || !this.fights)) {
 			if (!this.me.dead && this.me.act.name === this.order.move && this.me.act.t < this.bitesAt()) this.me.stop()
 			this.cancel()
 		}
-		if (this.me.dead) {
+		if (this.me.dead || this.table.manner === 'still') {
 			this.me.want.put(0, 0, 0)
 		} else if (this.me.foe.slot < 0) {
 			this.goHome()
@@ -652,7 +656,7 @@ export class FoeMind {
 		const nth = this.rank(range)
 		const near = range < NEAR + 0.5
 		this.grow(range)
-		const mine = this.crowd === 0 || this.turn()
+		const mine = this.fights && (this.crowd === 0 || this.turn())
 		const may = mine && !this.isDown
 		if (this.leaps(range, to) || (may && this.answers(range, to))) return
 		if (mine && range < NEAR + 0.8 + (nth > 0 ? 1.4 : 0) && this.heat > 0.55 + this.dice.roll() * 6) {

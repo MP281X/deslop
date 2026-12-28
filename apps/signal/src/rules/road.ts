@@ -199,6 +199,17 @@ export class Line {
 		const i = this.closest(x, z).i
 		return atNum(this.path, i + 2) <= 104.5 ? y - atNum(this.path, i + 6) < 1.3 : y <= ground + 2
 	}
+	// Where the road is after so many metres, looking along it.
+	at(metres: number) {
+		const first = atNum(this.path, 2)
+		const i = clamp(Number.round((metres - first) * 2, 0) * MARK, 0, this.path.length - MARK)
+		return {
+			x: atNum(this.path, i),
+			y: atNum(this.path, i + 6),
+			yaw: atNum(this.path, i + 3),
+			z: atNum(this.path, Number.increment(i))
+		}
+	}
 	metres(x: number, z: number) {
 		return atNum(this.path, this.closest(x, z).i + 2)
 	}

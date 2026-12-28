@@ -100,6 +100,8 @@ export class Many {
 
 	readonly chronicle = new Chronicle()
 	minds: readonly FoeMind[] = []
+	// How enemies meet a friend. Only Dev mode holds them back.
+	manner: 'fight' | 'guard' | 'still' = 'fight'
 	private readonly blank: Float64Array
 	private readonly blow: Blow
 	private readonly dice: readonly Dice[]
