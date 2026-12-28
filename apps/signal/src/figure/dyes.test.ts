@@ -4,7 +4,6 @@ import {Array, HashSet, Number, Option, pipe} from 'effect'
 
 import {channels, dyesOf} from './dyes.ts'
 
-import {atNum} from '#rules/math.ts'
 import {COLOURS, FRIENDS} from '#rules/wire.ts'
 
 // The street's enemies: their marks, their warnings, and the page.
@@ -77,6 +76,6 @@ describe('cloak dyes', () => {
 			FRIENDS
 		)
 		assert.isTrue(Option.isNone(dyesOf(-1)))
-		assert.closeTo(atNum(channels(0xff_80_00), 1), 0.5, 0.01)
+		assert.closeTo(channels(0xff_80_00)[1] ?? 0, 0.5, 0.01)
 	})
 })

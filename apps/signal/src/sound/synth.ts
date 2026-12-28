@@ -2,7 +2,7 @@
 // Pure deterministic synthesis into mono 44.1 kHz Float32Arrays; all frequencies, timings and gains preserved verbatim.
 import {Array, MutableRef, Number, Schema} from 'effect'
 
-import {clamp, forRange, larger, smaller} from '#rules/math.ts'
+import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'
 
 const BARS = [
 	[1, 0.5, 0.05],
@@ -131,11 +131,11 @@ function finish(buf: Float32Array<ArrayBuffer>, targetPeak = 0.72, drive = 1.15)
 	const fade = Number.min(buf.length, Math.floor(SR * 0.002))
 	forRange(0, fade, index => {
 		const at = Number.decrement(buf.length) - index
-		out[at] = (out[at] ?? 0) * (index / fade)
+		out[at] = f32(out, at) * (index / fade)
 	})
 	const peak = MutableRef.make(0)
 	forRange(0, buf.length, index => {
-		const y = Math.tanh((out[index] ?? 0) * drive)
+		const y = Math.tanh(f32(out, index) * drive)
 		out[index] = y
 		const amp = Math.abs(y)
 		if (amp > peak.current) peak.current = amp
@@ -143,7 +143,7 @@ function finish(buf: Float32Array<ArrayBuffer>, targetPeak = 0.72, drive = 1.15)
 	if (peak.current > 1e-6) {
 		const gain = targetPeak / peak.current
 		forRange(0, buf.length, index => {
-			out[index] = (out[index] ?? 0) * gain
+			out[index] = f32(out, index) * gain
 		})
 	}
 	return out

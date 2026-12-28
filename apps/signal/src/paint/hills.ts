@@ -8,7 +8,7 @@ import hills from './hills.wgsl?raw'
 import {program, shape} from './outdoors.ts'
 
 import type {Engine} from '#render/engine.ts'
-import {forRange, smooth} from '#rules/math.ts'
+import {forRange, smooth, u32} from '#rules/math.ts'
 import {Parcel} from '#rules/parcel.ts'
 import {loadParcel} from '#stretch/loader.ts'
 
@@ -111,7 +111,7 @@ export const makeHills = Effect.fnUntraced(function* (engine: Engine) {
 			pass.setVertexBuffer(0, points)
 			pass.setIndexBuffer(indices, 'uint16')
 			forRange(0, sectors.length, i => {
-				const a = (((sectors[i] ?? 0) + 0.5) / SECTORS) * Math.PI * 2 - state.yaw
+				const a = ((u32(sectors, i) + 0.5) / SECTORS) * Math.PI * 2 - state.yaw
 				if (Math.cos(a) > Math.cos(1.18 + Math.PI / SECTORS)) pass.drawIndexed(each, 1, i * each)
 			})
 		},

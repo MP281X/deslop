@@ -8,7 +8,7 @@ import {bone} from './trail.ts'
 
 import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {atNum, clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
+import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const HOLD = 40
@@ -162,7 +162,7 @@ export class Sweep {
 			this.total = Number.increment(this.total)
 		}
 		this.steps = smaller(48, Number.increment(Number.decrement(this.total) * 5))
-		this.shape(atNum(THIN, step) * (step === 0 && !this.live ? 0.8 : 1))
+		this.shape((THIN[step] ?? 0) * (step === 0 && !this.live ? 0.8 : 1))
 		this.layers(step, Math.floor(clock * 24))
 	}
 
@@ -236,8 +236,8 @@ export class Sweep {
 
 	private layers(step: number, tick: number) {
 		const seed = this.seed + (this.live ? 0 : step * 0.07)
-		const wear = atNum(DRY, step)
-		const eat = atNum(EAT, step)
+		const wear = DRY[step] ?? 0
+		const eat = EAT[step] ?? 0
 		if (!this.foe && this.touched > 8) {
 			this.layer(eat, {
 				broad: 0.62,

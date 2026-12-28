@@ -3,7 +3,7 @@
 import {Array, Number} from 'effect'
 
 import type {CameraTuple} from '#render/engine.ts'
-import {atNum, larger, smaller, smooth} from '#rules/math.ts'
+import {f32, larger, smaller, smooth, u32} from '#rules/math.ts'
 import type {Parcel} from '#rules/parcel.ts'
 
 const LIMIT = 4096
@@ -19,10 +19,10 @@ class Patch {
 		this.distance = Math.hypot(x, z)
 	}
 	constructor(row: Float32Array, i: number) {
-		this.x = atNum(row, i)
-		this.z = atNum(row, Number.increment(i))
-		this.first = atNum(row, i + 2)
-		this.end = atNum(row, i + 3)
+		this.x = f32(row, i)
+		this.z = f32(row, Number.increment(i))
+		this.first = f32(row, i + 2)
+		this.end = f32(row, i + 3)
 	}
 }
 
@@ -33,19 +33,19 @@ export class Run {
 	count = 0
 	from = 0
 	constructor(indices: Uint32Array, i: number) {
-		this.start = atNum(indices, 2 * i)
-		this.corners = atNum(indices, Number.increment(2 * i))
+		this.start = u32(indices, 2 * i)
+		this.corners = u32(indices, Number.increment(2 * i))
 	}
 	place(row: Float32Array, i: number, level: number, grown: number, width: number) {
 		if (this.count >= LIMIT) return
 		const off = this.count * 8
-		this.rows[off] = atNum(row, i)
-		this.rows[Number.increment(off)] = atNum(row, Number.increment(i))
-		this.rows[off + 2] = atNum(row, i + 2)
+		this.rows[off] = f32(row, i)
+		this.rows[Number.increment(off)] = f32(row, Number.increment(i))
+		this.rows[off + 2] = f32(row, i + 2)
 		this.rows[off + 3] = level
 		this.rows[off + 5] = grown
 		this.rows[off + 6] = width
-		this.rows[off + 7] = atNum(row, i + 4)
+		this.rows[off + 7] = f32(row, i + 4)
 		this.count += 1
 	}
 }
@@ -76,8 +76,8 @@ export class Sheaves {
 		return f >= -5 && p.distance <= REACH + 5 && Math.abs(x * this.cos - z * this.sin) <= f * this.width + 5 * this.side
 	}
 	private plant(i: number, share: number) {
-		const x = atNum(this.plants, i) - this.x
-		const z = atNum(this.plants, Number.increment(i)) - this.z
+		const x = f32(this.plants, i) - this.x
+		const z = f32(this.plants, Number.increment(i)) - this.z
 		const f = x * this.sin + z * this.cos
 		const d = Math.hypot(x, z)
 		if (
@@ -97,7 +97,7 @@ export class Sheaves {
 		const most = 1 - smooth(larger(0, p.distance - 4.3), 6, REACH)
 		const row = {i: p.first}
 		while (row.i < p.end) {
-			const share = atNum(this.plants, row.i + 3)
+			const share = f32(this.plants, row.i + 3)
 			if (share * 0.9 > most) break
 			this.plant(row.i, share)
 			row.i += 5

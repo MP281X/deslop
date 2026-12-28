@@ -1,4 +1,4 @@
-import {Array, MutableRef, Number} from 'effect'
+import {Array, Number} from 'effect'
 
 export type Vec3 = readonly [number, number, number]
 
@@ -45,10 +45,10 @@ export function isFiniteNumber(value: number) {
 }
 
 export function forRange(start: number, end: number, visit: (index: number) => void) {
-	const cursor = MutableRef.make(start)
-	while (cursor.current < end) {
-		visit(cursor.current)
-		MutableRef.increment(cursor)
+	const cursor = {at: start}
+	while (cursor.at < end) {
+		visit(cursor.at)
+		cursor.at += 1
 	}
 }
 
@@ -56,7 +56,14 @@ export function nextDice(dice: number) {
 	return Math.imul(Number.sum(dice, 0x6d_2b_79_f5), 1)
 }
 
-export function atNum(values: ArrayLike<number>, index: number) {
+// One reader for each kind of array: one shared by all kinds stays slow.
+export function f32(values: Float32Array, index: number) {
+	return values[index] ?? 0
+}
+export function f64(values: Float64Array, index: number) {
+	return values[index] ?? 0
+}
+export function u32(values: Uint32Array, index: number) {
 	return values[index] ?? 0
 }
 

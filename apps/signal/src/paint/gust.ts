@@ -9,7 +9,7 @@ import {weatherDice} from '#render/dice.ts'
 import {hourOf} from '#render/hour.ts'
 import {STORM_SEED, WIND, gustOf} from '#render/storm.ts'
 import {cross, dot, minus, moved, scaled, unit} from '#render/triple.ts'
-import {atNum, clamp, forRange, smaller, smooth} from '#rules/math.ts'
+import {clamp, f64, forRange, smaller, smooth} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const SLOT = 3.4
@@ -17,7 +17,10 @@ const CROSS = 0.4
 const SMALL = 26
 const NEAR = 1.05
 const SLANT: Vec3 = [0, 1, 0.01]
-const SMALL_DICE = Array.makeBy(SMALL, j => Array.makeBy(11, i => weatherDice(STORM_SEED, 777, j, i)))
+const NO_DICE = new Float64Array(11)
+const SMALL_DICE = Array.makeBy(SMALL, j =>
+	Float64Array.from({length: 11}, (_, i) => weatherDice(STORM_SEED, 777, j, i))
+)
 
 type Lens = {readonly at: Vec3; readonly forward: Vec3; readonly right: Vec3; readonly up: Vec3}
 type Wind = {
@@ -149,31 +152,31 @@ export class Gust {
 	}
 
 	private far(wind: Wind, j: number, more: number) {
-		const dice = SMALL_DICE[j] ?? []
+		const dice = SMALL_DICE[j] ?? NO_DICE
 		const t: number = wind.frame.clock
-		const drift = WIND.speed * 0.34 * (0.7 + 0.5 * wind.rain) * (0.8 + 0.4 * atNum(dice, 3)) * t
+		const drift = WIND.speed * 0.34 * (0.7 + 0.5 * wind.rain) * (0.8 + 0.4 * f64(dice, 3)) * t
 		const [x, y, z] = wind.lens.at
 		const dx = wind.lens.forward[0] * 3.5
 		const dz = wind.lens.forward[2] * 3.5
-		const u = wrapped(atNum(dice, 0) * 9 + WIND.x * drift - (x + dx) + 4.5, 9)
+		const u = wrapped(f64(dice, 0) * 9 + WIND.x * drift - (x + dx) + 4.5, 9)
 		const v = wrapped(
-			atNum(dice, 1) * 3.4 -
-				t * (0.25 + 0.2 * atNum(dice, 4)) +
-				0.3 * Math.sin(t * Number.increment(atNum(dice, 5)) + j) -
+			f64(dice, 1) * 3.4 -
+				t * (0.25 + 0.2 * f64(dice, 4)) +
+				0.3 * Math.sin(t * Number.increment(f64(dice, 5)) + j) -
 				y +
 				1.7,
 			3.4
 		)
-		const w = wrapped(atNum(dice, 2) * 9 + WIND.z * drift - (z + dz) + 4.5, 9)
+		const w = wrapped(f64(dice, 2) * 9 + WIND.z * drift - (z + dz) + 4.5, 9)
 		const d: Vec3 = [u - 4.5 + dx, v - 1.7 + 0.3, w - 4.5 + dz]
 		const rim = smaller(edge(u, 9), smaller(edge(v, 3.4), edge(w, 9)))
 		const show =
 			smooth(rim, 0, 0.12) * smooth(Math.hypot(...d), 1.3, 1.9) * smooth(away(wind.lens.forward, d), 0.13, 0.24) * more
-		const size = j % 2 === 0 ? 0.065 + 0.025 * atNum(dice, 6) : 0.1 + 0.06 * atNum(dice, 6)
+		const size = j % 2 === 0 ? 0.065 + 0.025 * f64(dice, 6) : 0.1 + 0.06 * f64(dice, 6)
 		if (show < 0.02 || this.covers(d, size)) return
-		const a = atNum(dice, 7) * 6 + t * (0.8 + atNum(dice, 8))
+		const a = f64(dice, 7) * 6 + t * (0.8 + f64(dice, 8))
 		const b = Math.sin(t * 1.3 + j) * 0.8 + 0.3
-		const c = t * (2 + 2 * atNum(dice, 9))
+		const c = t * (2 + 2 * f64(dice, 9))
 		const along = unit([Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)])
 		const o = unit(cross(along, SLANT))
 		this.put({
@@ -182,7 +185,7 @@ export class Gust {
 			curl: 0.3,
 			kind: j % 2,
 			large: false,
-			look: atNum(dice, 10),
+			look: f64(dice, 10),
 			over: moved(scaled(o, Math.cos(c)), cross(o, along), Math.sin(c)),
 			size: size * show
 		})

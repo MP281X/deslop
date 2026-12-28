@@ -6,7 +6,7 @@ import type {Engine} from '#render/engine.ts'
 import type {BlockModel} from '#render/pack.ts'
 import {asBytes, isBlockLayer} from '#render/streams.ts'
 import type {ResidentBlock, TerrainLayer} from '#render/streams.ts'
-import {atNum, forRange, larger, smaller} from '#rules/math.ts'
+import {f32, forRange, larger, smaller, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -85,9 +85,9 @@ class Grid {
 		const sign = new Vec()
 		forRange(0, length / 3, i => {
 			const start = this.corner(i * 3) * 32
-			if (atNum(bytes, start + 29) !== 0 || atNum(bytes, start + 30) !== 0 || atNum(bytes, start + 31) !== 0) return
+			if ((bytes[start + 29] ?? 0) !== 0 || (bytes[start + 30] ?? 0) !== 0 || (bytes[start + 31] ?? 0) !== 0) return
 			this.read(i)
-			if (this.face.orient(sign.put(atNum(bytes, start + 12), atNum(bytes, start + 13), atNum(bytes, start + 14)))) {
+			if (this.face.orient(sign.put(bytes[start + 12] ?? 0, bytes[start + 13] ?? 0, bytes[start + 14] ?? 0))) {
 				this.store(i)
 			}
 		})
@@ -98,9 +98,9 @@ class Grid {
 	private position(i: number, p: Vec) {
 		const j = this.corner(i) * 8
 		p.put(
-			atNum(this.points, j) + this.offset[0],
-			atNum(this.points, Number.increment(j)) + this.offset[1],
-			atNum(this.points, j + 2) + this.offset[2]
+			f32(this.points, j) + this.offset[0],
+			f32(this.points, Number.increment(j)) + this.offset[1],
+			f32(this.points, j + 2) + this.offset[2]
 		)
 	}
 	private read(i: number) {
@@ -146,9 +146,9 @@ class Grid {
 							this.touched[i] = this.serial
 							this.read(i)
 							this.face.normal.put(
-								atNum(this.normals, i * 3),
-								atNum(this.normals, Number.increment(i * 3)),
-								atNum(this.normals, i * 3 + 2)
+								f32(this.normals, i * 3),
+								f32(this.normals, Number.increment(i * 3)),
+								f32(this.normals, i * 3 + 2)
 							)
 							see(this.face)
 						}
@@ -161,7 +161,7 @@ class Grid {
 
 function corner(p: Vec, vertices: Float32Array, index: number) {
 	const q = index * 3
-	p.put(atNum(vertices, q), atNum(vertices, Number.increment(q)), atNum(vertices, q + 2))
+	p.put(f32(vertices, q), f32(vertices, Number.increment(q)), f32(vertices, q + 2))
 }
 
 // The same bins used by the lens already enclose every row, even where an
@@ -200,10 +200,10 @@ class Masonry {
 					const p = j * 4
 					if (
 						this.meets(
-							atNum(regions.rays, p),
-							atNum(regions.rays, Number.increment(p)),
-							atNum(regions.rays, p + 2),
-							atNum(regions.rays, p + 3)
+							f32(regions.rays, p),
+							f32(regions.rays, Number.increment(p)),
+							f32(regions.rays, p + 2),
+							f32(regions.rays, p + 3)
 						)
 					) {
 						this.row(block, j, see)
@@ -222,35 +222,35 @@ class Masonry {
 			const n = k % 3
 			const q = i + n
 			const p = ((k - n) / 3) * 8
-			const x = atNum(form.v, p)
-			const y = atNum(form.v, Number.increment(p))
-			const z = atNum(form.v, p + 2)
+			const x = f32(form.v, p)
+			const y = f32(form.v, Number.increment(p))
+			const z = f32(form.v, p + 2)
 
 			const local = Math.fround(
-				atNum(block.v, q) * x + atNum(block.v, q + 4) * y + atNum(block.v, q + 8) * z + atNum(block.v, q + 12)
+				f32(block.v, q) * x + f32(block.v, q + 4) * y + f32(block.v, q + 8) * z + f32(block.v, q + 12)
 			)
-			vertices[k] = local + atNum(block.origin, n)
+			vertices[k] = local + (block.origin[n] ?? 0)
 		})
 		MutableHashMap.set(cache, i, vertices)
 		return vertices
 	}
 	private row(block: ResidentBlock, j: number, see: (face: Face) => void) {
-		const mesh = block.regions.slots[atNum(block.regions.meta, j * 4)]?.mesh
+		const mesh = block.regions.slots[u32(block.regions.meta, j * 4)]?.mesh
 		if (Predicate.isUndefined(mesh)) return
 		const form = this.models[mesh]
 		if (Predicate.isUndefined(form) || (mesh !== 4 && form.edges.byteLength === 0)) return
 		const i = j * 20
 		this.centre.put(
-			atNum(block.v, i + 12) + block.origin[0],
-			atNum(block.v, i + 13) + block.origin[1],
-			atNum(block.v, i + 14) + block.origin[2]
+			f32(block.v, i + 12) + block.origin[0],
+			f32(block.v, i + 13) + block.origin[1],
+			f32(block.v, i + 14) + block.origin[2]
 		)
 		const vertices = this.placed(form, block, i)
 		forRange(0, form.i.length / 3, triangle => {
 			const q = triangle * 3
-			corner(this.face.a, vertices, atNum(form.i, q))
-			corner(this.face.b, vertices, atNum(form.i, Number.increment(q)))
-			corner(this.face.c, vertices, atNum(form.i, q + 2))
+			corner(this.face.a, vertices, form.i[q] ?? 0)
+			corner(this.face.b, vertices, form.i[Number.increment(q)] ?? 0)
+			corner(this.face.c, vertices, form.i[q + 2] ?? 0)
 			if (
 				Array.some(AXES, axis => {
 					const a = this.face.a[axis]

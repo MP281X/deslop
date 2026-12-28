@@ -3,7 +3,7 @@ import {Array, MutableRef, MutableHashMap, Number, Option, Predicate} from 'effe
 
 import {exactHypot} from './exact.ts'
 import type {Land} from './land.ts'
-import {larger, smaller} from './math.ts'
+import {f64, larger, smaller} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -31,7 +31,7 @@ const B = new Vec()
 
 export function barred(bars: Float64Array, x: number, z: number, r: number) {
 	for (const i of PAIRS) {
-		if (Math.abs((bars[i] ?? 0) - x) < r && Math.abs((bars[Number.increment(i)] ?? 0) - z) < r) return true
+		if (Math.abs(f64(bars, i) - x) < r && Math.abs(f64(bars, Number.increment(i)) - z) < r) return true
 	}
 	return false
 }

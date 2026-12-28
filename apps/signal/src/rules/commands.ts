@@ -2,7 +2,7 @@
 import {Array, Function, Number, Option} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
-import {isFiniteNumber} from './math.ts'
+import {isFiniteNumber, u32} from './math.ts'
 import {Vec} from './vector.ts'
 import {HZ, WAIT, Word, gestureOfLock, hooksRoof, isGesture, lockOfGesture, wordOfGesture} from './wire.ts'
 import type {ActorInput} from './wire.ts'
@@ -66,7 +66,7 @@ export class Commands {
 	asked(tick: number) {
 		if (!this.has(tick)) return NOTHING
 		return {
-			gesture: this.gestures[tick % KEPT] ?? 0,
+			gesture: u32(this.gestures, tick % KEPT),
 			stick: this.sticks[tick % KEPT] ?? 0,
 			to: this.tos[tick % KEPT] ?? NOTHING.to
 		}

@@ -2,7 +2,7 @@
 import {MutableRef, Number, Predicate} from 'effect'
 import type {Option} from 'effect'
 
-import {atNum, forRange, lerp} from '#rules/math.ts'
+import {f32, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Exact settled dusk palette from lab/kept/89-renderer/index.js.
@@ -148,9 +148,9 @@ function centreDrawing(share: number, aspect: number, view: Float32Array, back: 
 	const dx = (-231.5 * scale) / aspect
 	const dy = 308.5 * scale - sink
 	forRange(0, 4, j => {
-		const w = atNum(view, 4 * j + 3)
-		view.set([atNum(view, 4 * j) + dx * w, atNum(view, Number.increment(4 * j)) + dy * w], 4 * j)
-		back.set([atNum(back, 12 + j) - dx * atNum(back, j) - dy * atNum(back, 4 + j)], 12 + j)
+		const w = f32(view, 4 * j + 3)
+		view.set([f32(view, 4 * j) + dx * w, f32(view, Number.increment(4 * j)) + dy * w], 4 * j)
+		back.set([f32(back, 12 + j) - dx * f32(back, j) - dy * f32(back, 4 + j)], 12 + j)
 	})
 }
 

@@ -20,7 +20,7 @@ import {
 import type {Cause, Tracer} from 'effect'
 
 import type {Result} from '#dev/bench.ts'
-import {atNum, forRange, larger} from '#rules/math.ts'
+import {f64, forRange, larger} from '#rules/math.ts'
 
 // Short enough to see a stretch of road or one fight, and long enough for its worst 1 % to be a dozen pictures.
 const WINDOW = 10_000
@@ -35,6 +35,8 @@ const FAULTS = 5
 // A first opening brings at least this much; a later one finds it in the browser.
 const FIRST_BYTES = 200_000
 const MEASURE = 'signal:'
+// The same small sum once a second, about 0.3 ms: when it takes longer, the machine got slower and not the game.
+const SUM = 200_000
 
 export const Step = {
 	Camera: 0,
@@ -87,6 +89,10 @@ export class Watch {
 	private marked = 0
 	private last = 0
 	private received = 0
+	private summed = 0
+	private summing = 0
+	private weighed = 0
+	private sum = 1
 
 	private constructor(options: {
 		readonly clock: Clock.Clock
@@ -199,7 +205,7 @@ export class Watch {
 	// What passed since the last mark was this step.
 	mark(step: number) {
 		const now = performance.now()
-		this.steps[step] = atNum(this.steps, step) + now - this.marked
+		this.steps[step] = f64(this.steps, step) + now - this.marked
 		this.marked = now
 	}
 
@@ -211,7 +217,7 @@ export class Watch {
 			this.works[this.pictures] = this.marked - this.begun
 			this.pictures += 1
 			forRange(0, STEPS.length, step => {
-				this.sums[step] = atNum(this.sums, step) + atNum(this.steps, step)
+				this.sums[step] = f64(this.sums, step) + f64(this.steps, step)
 			})
 			if (gap >= 2 * LATE && (this.slow.length < TOLD || Array.some(this.slow, one => one.gap < gap))) this.keep(gap)
 		}
@@ -219,7 +225,21 @@ export class Watch {
 		const steps = this.previous
 		this.previous = this.steps
 		this.steps = steps
+		if (this.begun - this.summed >= 1000) this.adds()
 		if (this.begun - this.opened >= WINDOW) this.close()
+	}
+
+	private adds() {
+		this.summed = this.begun
+		const from = performance.now()
+		const at = {i: 0, sum: this.sum}
+		while (at.i < SUM) {
+			at.sum = at.sum * 0.999 + at.i
+			at.i += 1
+		}
+		this.sum = at.sum
+		this.summing += performance.now() - from
+		this.weighed += 1
 	}
 
 	// The picture before it was made in the time this one came late.
@@ -272,6 +292,8 @@ export class Watch {
 		this.opened = performance.now()
 		this.pictures = 0
 		this.received = 0
+		this.summing = 0
+		this.weighed = 0
 		this.slow = []
 		this.sums.set(NOTHING)
 	}
@@ -303,9 +325,9 @@ export class Watch {
 			...this.scene({ends: true}),
 			late: Array.countBy(gaps, gap => gap > LATE),
 			minute: Math.floor((this.opened - this.ready) / 60_000),
-			'picture.middle': Number.round(atNum(gaps, middle), 2),
-			'picture.slowest': Number.round(atNum(gaps, last), 2),
-			'picture.worst1': Number.round(atNum(gaps, worst), 2),
+			'picture.middle': Number.round(gaps[middle] ?? 0, 2),
+			'picture.slowest': Number.round(gaps[last] ?? 0, 2),
+			'picture.worst1': Number.round(gaps[worst] ?? 0, 2),
 			pictures: n,
 			play: this.play,
 			rate: Number.round((1000 * n) / larger(1, time), 1),
@@ -313,33 +335,31 @@ export class Watch {
 			...Record.fromEntries(
 				Array.map(STEPS, (name, step) => [
 					`step.${String.toLowerCase(name)}`,
-					Number.round(atNum(this.sums, step) / n, 2)
+					Number.round(f64(this.sums, step) / n, 2)
 				])
 			),
-			'work.middle': Number.round(atNum(works, middle), 2),
-			'work.slowest': Number.round(atNum(works, last), 2),
-			'work.worst1': Number.round(atNum(works, worst), 2)
+			'work.middle': Number.round(works[middle] ?? 0, 2),
+			'work.slowest': Number.round(works[last] ?? 0, 2),
+			'work.worst1': Number.round(works[worst] ?? 0, 2),
+			yardstick: Number.round(this.summing / larger(1, this.weighed), 2)
 		}
 		const from = this.opened
 		this.say(
-			this.tell('Play.picture', {attributes, from, ms: atNum(gaps, middle)}),
+			this.tell('Play.picture', {attributes, from, ms: gaps[middle] ?? 0}),
 			`Play ${this.play}: ${attributes.rate} pictures a second`,
 			attributes
 		)
-		this.tell('Play.pictureWorst', {from, ms: atNum(gaps, worst)})
-		this.tellSteps(this.tell('Play.work', {from, ms: atNum(works, middle)}), from, step => atNum(this.sums, step) / n)
-		this.tell('Play.workWorst', {from, ms: atNum(works, worst)})
+		this.tell('Play.pictureWorst', {from, ms: gaps[worst] ?? 0})
+		this.tellSteps(this.tell('Play.work', {from, ms: works[middle] ?? 0}), from, step => f64(this.sums, step) / n)
+		this.tell('Play.workWorst', {from, ms: works[worst] ?? 0})
 		for (const slow of this.slow) {
 			const span = this.tell('Play.slow', {from: slow.at, ms: slow.gap})
-			this.tellSteps(span, slow.at, step => atNum(slow.steps, step))
+			this.tellSteps(span, slow.at, step => f64(slow.steps, step))
 			this.say(span, `Play ${this.play}: a slow picture`, {
 				after: Number.round(slow.gap, 2),
 				during: slow.during,
 				...Record.fromEntries(
-					Array.map(STEPS, (name, step) => [
-						`step.${String.toLowerCase(name)}`,
-						Number.round(atNum(slow.steps, step), 2)
-					])
+					Array.map(STEPS, (name, step) => [`step.${String.toLowerCase(name)}`, Number.round(f64(slow.steps, step), 2)])
 				)
 			})
 		}

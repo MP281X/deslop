@@ -18,8 +18,9 @@ import {Movers} from './moving.ts'
 import {FIRST_WORD} from './pack.ts'
 import type {BlockDrawing, BlockLayer, BlockSides, BlockSlot} from './pack.ts'
 import type {StretchLight} from './palette.ts'
+import type {Brush} from './tape.ts'
 
-import {isFiniteNumber} from '#rules/math.ts'
+import {f32, isFiniteNumber, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // What the land can be made of, by the number the shader knows it by.
@@ -121,42 +122,12 @@ export type ResidentSlot = {
 	readonly values: Float32Array<ArrayBuffer>
 }
 
-// What the renderer holds and drew, counted as it goes.
+// What the renderer holds on the device.
 export class StreamStats {
 	bytes = 0
-	calls = 0
-	cast = 0
-	depth = false
-	readonly held = 0
-	readonly scratch = 0
-	slotBytes = 0
-	tiles = 0
-	readonly transient = true
-	triangles = 0
-	upload = 0
-
-	begin(options: {readonly depth: boolean}) {
-		this.calls = 0
-		this.triangles = 0
-		this.tiles = 0
-		this.depth = options.depth
-	}
-
-	drew(calls: number, triangles: number) {
-		this.calls += calls
-		this.triangles += triangles
-	}
 
 	hold(bytes: number) {
 		this.bytes += bytes
-	}
-
-	reserve(slotBytes: number) {
-		this.slotBytes = slotBytes
-	}
-
-	sent(bytes: number) {
-		this.upload = bytes
 	}
 }
 
@@ -171,14 +142,14 @@ export class DrawOrder {
 	}
 
 	append(slot: number, value: number) {
-		const at = this.ends[slot] ?? 0
+		const at = u32(this.ends, slot)
 		this.words[at] = value
 		this.ends[slot] = Number.increment(at)
 	}
 
 	private swap(a: number, b: number) {
-		const word = this.words[a] ?? 0
-		this.words[a] = this.words[b] ?? 0
+		const word = u32(this.words, a)
+		this.words[a] = u32(this.words, b)
 		this.words[b] = word
 	}
 
@@ -187,8 +158,8 @@ export class DrawOrder {
 		const first = slot.begin - FIRST_WORD
 		const at = {across: first, end: first + slot.count, next: first}
 		while (at.next < at.end) {
-			const ray = (this.words[at.next] ?? 0) * 4
-			const lies = side(rays[ray] ?? 0, rays[Number.increment(ray)] ?? 0, rays[ray + 2] ?? 0, rays[ray + 3] ?? 0)
+			const ray = u32(this.words, at.next) * 4
+			const lies = side(f32(rays, ray), f32(rays, Number.increment(ray)), f32(rays, ray + 2), f32(rays, ray + 3))
 			if (lies === Side.Ink) {
 				at.end = Number.decrement(at.end)
 				this.swap(at.next, at.end)
@@ -213,7 +184,7 @@ export function isBlockLayer(layer: BlockLayer | TerrainLayer): layer is BlockLa
 	return Predicate.hasProperty(layer, 'chunks')
 }
 
-export function bindCorners(pass: GPURenderPassEncoder, layer: ResidentSlot['layers'][number]) {
+export function bindCorners(pass: Brush, layer: ResidentSlot['layers'][number]) {
 	pass.setVertexBuffer(0, layer.vertex.buffer, layer.vertex.offset, layer.vertex.size)
 	Option.map(layer.index, index => {
 		pass.setIndexBuffer(index.buffer, 'uint32', index.offset, index.size)
@@ -369,8 +340,7 @@ export function createStreams(options: {
 				onSome: slot => {
 					const target = slots[slot.i]
 					if (Predicate.isUndefined(target)) return false
-					const budget = isFiniteNumber(limit) ? Math.floor(limit / 4) * 4 : Infinity
-					const left = MutableRef.make(budget)
+					const left = MutableRef.make(isFiniteNumber(limit) ? Math.floor(limit / 4) * 4 : Infinity)
 					while (target.part < target.uploads.length && left.current > 0) {
 						const chunk = target.uploads[target.part]
 						if (Predicate.isUndefined(chunk)) break
@@ -389,7 +359,6 @@ export function createStreams(options: {
 							target.cursor = 0
 						}
 					}
-					options.stats.sent(isFiniteNumber(budget) ? budget - left.current : target.bytes)
 					if (target.part < target.uploads.length) return false
 					Option.map(target.body, body => {
 						const blow = Option.flatMap(body.light, Struct.get('blow'))
@@ -457,7 +426,6 @@ export function createStreams(options: {
 		)
 	}
 
-	options.stats.reserve(SLOT_BYTES * slots.length)
 	return {
 		add: (key: string, body: StretchRenderBody) => {
 			if (init(key, body) < 0) return false

@@ -14,7 +14,7 @@ import type {Engine} from '#render/engine.ts'
 import {wet} from '#render/wet.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
-import {atNum, clamp, smooth} from '#rules/math.ts'
+import {clamp, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -52,8 +52,8 @@ export class Stains {
 			}
 		}
 		this.way.unit()
-		const far = atNum(DISTANCE, weight)
-		const stamp = {...BASE, kind: STAIN.splat, life: 1.9, long: atNum(LENGTH, weight), wide: atNum(WIDTH, weight)}
+		const far = DISTANCE[weight] ?? 0
+		const stamp = {...BASE, kind: STAIN.splat, life: 1.9, long: LENGTH[weight] ?? 0, wide: WIDTH[weight] ?? 0}
 		if (this.ground.surface.ray(this.from, this.way, far + 0.5)) {
 			this.way.y = event.n === 'die' ? -0.35 : event.dy - 0.35
 			this.ground.lay(this.way, {...stamp, wait: 0.06})

@@ -4,7 +4,7 @@ import {Array, Number, Predicate, pipe} from 'effect'
 
 import {Side} from './lying.ts'
 
-import {atNum, ease, forRange, leastOf, mostOf, smaller} from '#rules/math.ts'
+import {ease, f32, forRange, leastOf, mostOf, smaller} from '#rules/math.ts'
 
 // Steps along the blade, and how long one is on the glass.
 const STEPS = 128
@@ -37,7 +37,7 @@ export class CutSides {
 	}
 
 	private texel(x: number, y: number, channel: number) {
-		return atNum(this.noise, (((y % 256) + 256) % 256) * 1024 + (((x % 256) + 256) % 256) * 4 + channel) / 255
+		return (this.noise[(((y % 256) + 256) % 256) * 1024 + (((x % 256) + 256) % 256) * 4 + channel] ?? 0) / 255
 	}
 
 	private grain(u: number, v: number, channel: number) {
@@ -64,7 +64,7 @@ export class CutSides {
 	}
 
 	private blade(word: number) {
-		return atNum(this.strike, word)
+		return f32(this.strike, word)
 	}
 
 	// Before each picture in which the cut is open.
@@ -109,8 +109,8 @@ export class CutSides {
 			// It touches only the rim on its own side of the blade, or both.
 			if (Predicate.isUndefined(rim) || (nth === 0 ? off - wide > 0 : off + wide < 0)) return
 			forRange(from, Number.increment(to), step => {
-				if (atNum(rim.low, step) < Math.abs(off) + wide) whole.inside = false
-				if (atNum(rim.high, step) > Math.abs(off) - wide) whole.outside = false
+				if (f32(rim.low, step) < Math.abs(off) + wide) whole.inside = false
+				if (f32(rim.high, step) > Math.abs(off) - wide) whole.outside = false
 			})
 		})
 		if (whole.inside) return ink

@@ -7,15 +7,13 @@ import type {BlockModel} from './pack.ts'
 import {solidsOf} from './solids.ts'
 import type {Solid} from './solids.ts'
 
-import {atNum, forRange, larger, leastOf, mostOf, smaller} from '#rules/math.ts'
+import {f32, forRange, larger, leastOf, mostOf, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Stones to a metre.
 const SMALL = 9.6
 // The words of a piece that hold its three sides.
 const SIDES = [0, 1, 2, 4, 5, 6, 8, 9, 10] as const
-// What there is where a stone could lie.
-const CELL = {Bare: 0, Dark: 2, Gone: 3, Pale: 1} as const
 const NEAR = [-2, -1, 0, 1, 2] as const
 // Where a stone's ground can end, in stones from its middle.
 const WHOLE: readonly Corner[] = [
@@ -25,6 +23,9 @@ const WHOLE: readonly Corner[] = [
 	[-1.4, 1.4]
 ]
 const AROUND = Array.flatMap(NEAR, z => Array.map(NEAR, x => Tuple.make(x, z)))
+
+// What there is where a stone could lie.
+export const Cell = {Bare: 0, Dark: 2, Gone: 3, Pale: 1} as const
 
 type Corner = readonly [x: number, z: number]
 
@@ -136,7 +137,7 @@ class FloorPlan {
 			forRange(x0, x1, x => {
 				const [right, down] = middleOf(x + this.left, z + this.top)
 				if (plate.solid.holds([right / SMALL, plate.solid.at[1], down / SMALL], 0.002)) {
-					this.cells[z * this.cols + x] = plate.isDark ? CELL.Dark : CELL.Pale
+					this.cells[z * this.cols + x] = plate.isDark ? Cell.Dark : Cell.Pale
 				}
 			})
 		})
@@ -144,17 +145,17 @@ class FloorPlan {
 
 	// At the border some stones are gone, and some strayed out over the slabs.
 	private worn(x: number, z: number) {
-		const own = atNum(this.cells, z * this.cols + x)
+		const own = this.cells[z * this.cols + x] ?? 0
 		const near = Array.flatMap(AROUND, step => {
 			const i = x + step[0]
 			const j = z + step[1]
-			const kind = i < 0 || j < 0 || i >= this.cols || j >= this.rows ? 0 : atNum(this.cells, j * this.cols + i)
-			return kind === CELL.Bare ? [] : [kind]
+			const kind = i < 0 || j < 0 || i >= this.cols || j >= this.rows ? 0 : (this.cells[j * this.cols + i] ?? 0)
+			return kind === Cell.Bare ? [] : [kind]
 		})
-		if (Array.isArrayEmpty(near)) return CELL.Bare
+		if (Array.isArrayEmpty(near)) return Cell.Bare
 		const [chance] = threeOf(x + this.left + 91, z + this.top + 455)
-		if (own === CELL.Bare) return chance < near.length * 0.021 ? atNum(near, Number.decrement(near.length)) : CELL.Gone
-		return (near.length < 23 && chance < (23 - near.length) * 0.036) || chance > 0.9965 ? CELL.Gone : own
+		if (own === Cell.Bare) return chance < near.length * 0.021 ? (near[Number.decrement(near.length)] ?? 0) : Cell.Gone
+		return (near.length < 23 && chance < (23 - near.length) * 0.036) || chance > 0.9965 ? Cell.Gone : own
 	}
 
 	private stone(x: number, z: number, kind: number) {
@@ -175,7 +176,7 @@ class FloorPlan {
 			kind,
 			nth: this.floor.plates[0]?.solid.nth ?? 0,
 			seed,
-			tone: kind === CELL.Pale ? 0.63 + 0.17 * (tone - 0.5) + shine : 0.235 + 0.085 * (tone - 0.5)
+			tone: kind === Cell.Pale ? 0.63 + 0.17 * (tone - 0.5) + shine : 0.235 + 0.085 * (tone - 0.5)
 		} satisfies Stone
 	}
 
@@ -187,7 +188,7 @@ class FloorPlan {
 				const x = cell % this.cols
 				const z = Math.floor(cell / this.cols)
 				const kind = this.worn(x, z)
-				return kind === CELL.Bare ? [] : [this.stone(x + this.left, z + this.top, kind)]
+				return kind === Cell.Bare ? [] : [this.stone(x + this.left, z + this.top, kind)]
 			})
 		)
 	}
@@ -248,7 +249,7 @@ export class Mosaics {
 		const stones = Array.flatMap(floors.current, floor => new FloorPlan(floor).stones())
 		for (const plate of plates) {
 			const o = plate.solid.nth * 20
-			for (const word of SIDES) this.rows.set([atNum(this.rows, o + word) * 1e-5], o + word)
+			for (const word of SIDES) this.rows.set([f32(this.rows, o + word) * 1e-5], o + word)
 		}
 		return stones
 	}

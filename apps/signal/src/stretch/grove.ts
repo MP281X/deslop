@@ -4,7 +4,7 @@ import {Array, Number, Predicate} from 'effect'
 
 import {unsigned, xor} from '#render/dice.ts'
 import {cross, minus, unit} from '#render/triple.ts'
-import {atNum, clamp, ease, forRange, lerp} from '#rules/math.ts'
+import {clamp, ease, f32, f64, forRange, lerp, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Parcel} from '#rules/parcel.ts'
 
@@ -37,7 +37,7 @@ function columns(source: Parcel, width: number) {
 	const out = new Uint8Array(encoded.length)
 	forRange(0, width, j => {
 		forRange(0, count, i => {
-			out[i * width + j] = atNum(encoded, j * count + i)
+			out[i * width + j] = encoded[j * count + i] ?? 0
 		})
 	})
 	return out.buffer
@@ -48,14 +48,14 @@ function records(source: Parcel, width: number) {
 	const words = new Uint32Array(columns(source, width))
 	const hops = new Uint8Array(refs)
 	forRange(0, hops.length, i => {
-		const n = atNum(hops, i)
-		if (n > 0) words[i] = atNum(words, i - (n * width) / 4)
+		const n = hops[i] ?? 0
+		if (n > 0) words[i] = u32(words, i - (n * width) / 4)
 	})
 	return words.buffer
 }
 
 function point(row: Float64Array, at: number) {
-	return [atNum(row, at), atNum(row, Number.increment(at)), atNum(row, at + 2)] satisfies Vec3
+	return [f64(row, at), f64(row, Number.increment(at)), f64(row, at + 2)] satisfies Vec3
 }
 
 class Sphere {
@@ -115,14 +115,14 @@ class Crown {
 	private readonly bare: boolean
 	constructor(rows: Float64Array, i: number) {
 		this.centre = point(rows, Number.increment(i))
-		this.radius = atNum(rows, i + 4)
-		this.seed = atNum(rows, i + 5)
+		this.radius = f64(rows, i + 4)
+		this.seed = f64(rows, i + 5)
 		this.tint = point(rows, i + 6)
-		this.mat = atNum(rows, i + 9)
-		this.dark = atNum(rows, i + 10)
-		this.rim = atNum(rows, i + 12)
-		this.bare = atNum(rows, i + 13) !== 0
-		this.flat = atNum(rows, i + 14)
+		this.mat = f64(rows, i + 9)
+		this.dark = f64(rows, i + 10)
+		this.rim = f64(rows, i + 12)
+		this.bare = f64(rows, i + 13) !== 0
+		this.flat = f64(rows, i + 14)
 	}
 	private paint(d: Vec3, r: number) {
 		const y = d[1] < -0.3 ? -0.3 + (d[1] + 0.3) * 0.45 : d[1]
@@ -134,51 +134,51 @@ class Crown {
 	}
 	grow(out: Corners, sphere: Sphere) {
 		const radii = Array.map(sphere.axes, (d, j) => this.length(d, j))
-		const points = Array.map(sphere.axes, (d, j) => this.paint(d, atNum(radii, j)))
+		const points = Array.map(sphere.axes, (d, j) => this.paint(d, radii[j] ?? 0))
 		forRange(0, sphere.faces.length / 3, j => {
-			const a = points[atNum(sphere.faces, j * 3)] ?? ZERO
-			const b = points[atNum(sphere.faces, Number.increment(j * 3))] ?? ZERO
-			const c = points[atNum(sphere.faces, j * 3 + 2)] ?? ZERO
+			const a = points[sphere.faces[j * 3] ?? 0] ?? ZERO
+			const b = points[sphere.faces[Number.increment(j * 3)] ?? 0] ?? ZERO
+			const c = points[sphere.faces[j * 3 + 2] ?? 0] ?? ZERO
 			const normal = unit(cross(minus(b, a), minus(c, a)))
 			const tone = 0.84 + 0.2 * hash(this.seed, Math.floor(j / 4), 304) + 0.1 * hash(this.seed, j, 304)
 			forRange(j * 3, j * 3 + 3, k => {
-				const i = atNum(sphere.faces, k)
+				const i = sphere.faces[k] ?? 0
 				const d = sphere.axes[i] ?? ZERO
 				const n = unit([d[0] * 0.92 + normal[0] * 0.22, d[1] * 0.92 + normal[1] * 0.22, d[2] * 0.92 + normal[2] * 0.22])
 				const up = clamp(0.5 + d[1] * 0.6)
 				const hue = (channel: number) =>
-					lerp(atNum(VIOLET, channel), atNum(this.tint, channel) * atNum(WARM, channel), up) * tone
+					lerp(VIOLET[channel] ?? 0, (this.tint[channel] ?? 0) * (WARM[channel] ?? 0), up) * tone
 				out.write(points[i] ?? ZERO, n, [hue(0), hue(1), hue(2)], 0.55 + 0.45 * clamp(d[1] * 1.6 + 0.9), this.mat)
 			})
 		})
 		if (!this.bare) {
 			Array.forEach(sphere.axes, (d, j) => {
-				out.underside(this.paint(d, atNum(radii, j) + this.rim * (0.2 + 2.1 * hash(this.seed, j, 303))), this.dark)
+				out.underside(this.paint(d, (radii[j] ?? 0) + this.rim * (0.2 + 2.1 * hash(this.seed, j, 303))), this.dark)
 			})
 		}
 	}
 }
 
 export function grove(source: Parcel) {
-	const out = new Corners(atNum(source.words(), 0))
+	const out = new Corners(u32(source.words(), 0))
 	const rows = source.doubles()
 	const spheres = rows.byteLength > 0 ? Array.makeBy(3, () => new Sphere(source)) : []
 	const bare = new Uint8Array(records(source, 32))
 	const read = {at: 0}
 	forRange(0, rows.length / WIDTH, n => {
 		const i = n * WIDTH
-		const at = atNum(rows, i)
+		const at = f64(rows, i)
 		const end = read.at + (at - out.index) * 32
 		out.data.set(bare.subarray(read.at, end), out.index * 32)
 		read.at = end
 		out.index = at
-		const sphere = spheres[atNum(rows, i + 11)]
+		const sphere = spheres[f64(rows, i + 11)]
 		if (Predicate.isNotUndefined(sphere)) new Crown(rows, i).grow(out, sphere)
 	})
 	out.data.set(bare.subarray(read.at), out.index * 32)
 	const index = new Uint32Array(columns(source, 4))
 	forRange(1, index.length, i => {
-		index[i] = atNum(index, i) + atNum(index, Number.decrement(i))
+		index[i] = u32(index, i) + u32(index, Number.decrement(i))
 	})
 	return {index, vertex: out.data}
 }
@@ -191,19 +191,19 @@ export function patches(source: Parcel, kind: string, origin: Vec3) {
 	const out = new Float32Array(places.length * 2)
 	const next = {at: 0}
 	forRange(0, places.length / 4, i => {
-		const k = atNum(places, i * 4)
+		const k = places[i * 4] ?? 0
 		if (k === 0) {
 			out.set(border.subarray(next.at, next.at + 8), i * 8)
 			next.at += 8
 			return
 		}
-		const x = atNum(places, Number.increment(i * 4))
-		const z = atNum(places, i * 4 + 2)
+		const x = places[Number.increment(i * 4)] ?? 0
+		const z = places[i * 4 + 2] ?? 0
 		const a = x + origin[0]
 		const b = z + origin[2]
 		const lush = clamp(0.55 + 0.7 * noise(a / 3.1, b / 3.1, 71))
 		out[i * 8] = x + hash(k, 1, 73)
-		out[Number.increment(i * 8)] = atNum(y, i * 4 + 3)
+		out[Number.increment(i * 8)] = f32(y, i * 4 + 3)
 		out[i * 8 + 2] = z + hash(k, 2, 73)
 		out[i * 8 + 3] = (0.22 + 0.34 * hash(k, 4, 73)) * (0.7 + 0.6 * lush)
 		out[i * 8 + 4] = hash(k, 5, 73) * 6.283

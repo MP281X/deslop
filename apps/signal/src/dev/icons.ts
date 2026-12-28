@@ -4,7 +4,6 @@ import {Array, Function, Match, Number, Option, Record, Schema, String, pipe} fr
 
 import {GPU, INK, RED} from '#menu/pen.ts'
 import type {Pen, Point} from '#menu/pen.ts'
-import {atNum} from '#rules/math.ts'
 
 // Pairs of digits, across and down. First a mark: = a line, # a shape, + a red shape, ~ a red line, o the paper's own colour, @ the player's.
 const ICONS = {
@@ -34,7 +33,7 @@ const Icon = Schema.Literals(Record.keys(ICONS))
 
 // Numbers two by two, across and down.
 export function pairs(path: readonly number[]) {
-	return Array.makeBy(path.length / 2, i => ({x: atNum(path, i * 2), y: atNum(path, Number.increment(i * 2))}))
+	return Array.makeBy(path.length / 2, i => ({x: path[i * 2] ?? 0, y: path[Number.increment(i * 2)] ?? 0}))
 }
 
 export function icon(

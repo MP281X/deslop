@@ -11,7 +11,7 @@ import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
-import {atNum, clamp, forRange, larger, lerp} from '#rules/math.ts'
+import {clamp, forRange, larger, lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const LENGTHS = [0.6, 0.84, 0.6, 0.32]
@@ -82,7 +82,7 @@ export class Blade {
 	}
 	private star() {
 		const k = Math.floor(this.burst * 24 + 0.001)
-		const length = atNum(LENGTHS, k)
+		const length = LENGTHS[k] ?? 0
 		forRange(0, 2, i => {
 			this.pen.direction(0.3 + k * 0.4 + (i * Math.PI) / 2, this.dir)
 			this.pen.choose(ink(MARK.line, DYE.white), this.seed, 2, 0.5)

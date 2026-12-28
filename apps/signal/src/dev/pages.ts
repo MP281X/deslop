@@ -16,7 +16,7 @@ import {Tab} from '#menu/sheet.ts'
 import type {Drawn, Extra, Part} from '#menu/sheet.ts'
 import sidewaysPaper from '#menu/sideways-dev.webp?url'
 import {ENEMY_KINDS} from '#rules/body.ts'
-import {atNum, forRange, lerp, smaller} from '#rules/math.ts'
+import {forRange, lerp, smaller} from '#rules/math.ts'
 import {ENEMIES} from '#rules/wire.ts'
 
 const BONE = '#ebe2d1'
@@ -107,7 +107,7 @@ function torn(pen: Pen, r: Rect, colour: string) {
 		Array.flatMap(Array.range(0, 6), i =>
 			Array.map(
 				[0, 1],
-				across => lerp(atNum(round, side * 2 + across), atNum(round, side * 2 + 2 + across), i / 7) + pen.jitter(1.2)
+				across => lerp(round[side * 2 + across] ?? 0, round[side * 2 + 2 + across] ?? 0, i / 7) + pen.jitter(1.2)
 			)
 		)
 	)
@@ -386,7 +386,7 @@ function tabs(plan: Plan) {
 		rect: [
 			place.from + Number.sumAll(Array.take(need, i)) + i * (spare + 5),
 			place.top,
-			atNum(need, i) + spare,
+			(need[i] ?? 0) + spare,
 			place.high
 		] as const,
 		tab
@@ -437,7 +437,7 @@ function found(game: Practice, plan: Plan, measure: () => void) {
 					const look = {colour: INK, unit: place.unit, width: 1.2}
 					pen.write(result.name, x, y, look)
 					Array.forEach(words, (word, nth) => {
-						const right = x + atNum(ends, nth) * place.wide
+						const right = x + (ends[nth] ?? 0) * place.wide
 						pen.write(word, right, y, {...look, colour: nth === 2 && result.worst > 25 ? RED : INK, right: true})
 						if (i % rows === 0) {
 							const head = ['A SECOND', 'MIDDLE', 'WORST'][nth] ?? ''

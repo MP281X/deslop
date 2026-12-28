@@ -11,7 +11,7 @@ import {bone} from './trail.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
-import {atNum, clamp, forRange, larger, smaller} from '#rules/math.ts'
+import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -166,9 +166,9 @@ class Impact {
 		const q: number = this.seed
 		forRange(0, count, i => {
 			const a = angle + ((i + 0.5) / count - 0.5) * open + (grain(q, i) - 0.5) * 0.18
-			const r = atNum(DISTANCE, k) * scale * (0.7 + 0.6 * grain(q, i + 5))
-			const length = atNum(STREAK, k) * scale * (0.45 + 0.8 * grain(q, i + 9))
-			const width = atNum(SIZE, k) * larger(1, scale * 0.8)
+			const r = (DISTANCE[k] ?? 0) * scale * (0.7 + 0.6 * grain(q, i + 5))
+			const length = (STREAK[k] ?? 0) * scale * (0.45 + 0.8 * grain(q, i + 9))
+			const width = (SIZE[k] ?? 0) * larger(1, scale * 0.8)
 			this.pen.direction(a, this.dir)
 			this.spot.sum(this.at, this.dir, r)
 			this.spot.y -= 0.12 * k * k * grain(q, i + 3)
@@ -182,9 +182,9 @@ class Impact {
 		const hero = event.source < FRIENDS
 		const k: number = this.k
 		const frames = this.weight === 2 ? 6 : 5
-		const width = atNum(WIDTH, this.weight) * atNum(THIN, k) * this.scale
-		const length = atNum(SPRAY, this.weight) * this.scale
-		const wide = atNum(SPREAD, this.weight) * this.scale
+		const width = (WIDTH[this.weight] ?? 0) * (THIN[k] ?? 0) * this.scale
+		const length = (SPRAY[this.weight] ?? 0) * this.scale
+		const wide = (SPREAD[this.weight] ?? 0) * this.scale
 		this.splash(
 			this.angle,
 			length,
@@ -204,7 +204,7 @@ class Impact {
 			)
 		}
 		this.cut(width, k, frames, {hero})
-		if (event.target === frame.slot && k < 4) this.torn(atNum(TORN, k) * (frame.calm ? 0.5 : 1))
+		if (event.target === frame.slot && k < 4) this.torn((TORN[k] ?? 0) * (frame.calm ? 0.5 : 1))
 	}
 	private cut(width: number, k: number, frames: number, options: {readonly hero: boolean}) {
 		const wet = options.hero ? DYE.paper : DYE.red
@@ -215,7 +215,7 @@ class Impact {
 		} else {
 			this.slash(
 				this.angle,
-				atNum(LENGTH, this.weight) * atNum(GROW, k),
+				(LENGTH[this.weight] ?? 0) * (GROW[k] ?? 0),
 				width,
 				core,
 				k < 2 ? 0 : 0.25 + (0.55 * Number.decrement(k)) / (frames - 2)
@@ -239,10 +239,10 @@ class Impact {
 	}
 	private parry() {
 		if (this.k < 4) {
-			const g = atNum(PARRY, this.k)
+			const g = PARRY[this.k] ?? 0
 			this.slash(
 				this.his,
-				atNum(FOE, this.k),
+				FOE[this.k] ?? 0,
 				0.062 * g,
 				DYE.red,
 				this.k > 2 ? 0.4 : 0,
@@ -250,7 +250,7 @@ class Impact {
 			)
 			this.slash(
 				this.mine,
-				atNum(HERO, this.k),
+				HERO[this.k] ?? 0,
 				0.088 * g,
 				DYE.white,
 				this.k > 2 ? 0.35 : 0,
@@ -264,7 +264,7 @@ class Impact {
 		this.slash(
 			this.angle + Math.PI / 2,
 			0.8 * this.scale,
-			0.045 * this.scale * atNum(BLOCK, this.k),
+			0.045 * this.scale * (BLOCK[this.k] ?? 0),
 			DYE.shade,
 			this.k > 1 ? 0.4 : 0
 		)
@@ -278,7 +278,7 @@ class Impact {
 					this.dir.put(0, 1, 0)
 					forRange(0, 3, i => {
 						const offset = Number.decrement(i) * 0.22 + (grain(this.seed, i) - 0.5) * 0.08
-						const length = atNum(PLUNGE, this.k) * (0.6 + 0.6 * grain(this.seed, i + 4))
+						const length = (PLUNGE[this.k] ?? 0) * (0.6 + 0.6 * grain(this.seed, i + 4))
 						this.pen.choose(ink(MARK.line, DYE.paper), this.seed + i * 0.2, 1.8, -0.2)
 						this.side.sum(this.spot, this.pen.right, offset)
 						this.side.y += 0.25
@@ -291,8 +291,8 @@ class Impact {
 	private last() {
 		this.slash(
 			this.angle,
-			atNum(LAST, this.k),
-			atNum(FADE, this.k),
+			LAST[this.k] ?? 0,
+			FADE[this.k] ?? 0,
 			this.k === 0 ? DYE.paper : DYE.red,
 			this.k > 2 ? 0.2 * this.k - 0.2 : 0
 		)

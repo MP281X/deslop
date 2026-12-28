@@ -21,14 +21,14 @@ export type Result = {
 	readonly worst: number
 }
 
-type Stage = {
+export type Stage = {
 	readonly doing: Exclude<typeof Doing.Type, 'walk'>
 	readonly ink: boolean
 	readonly metres: number
 	readonly night: number
 	readonly rain: number
 }
-type Course = {
+export type Course = {
 	readonly ends: (results: readonly Result[]) => void
 	// Four of them, however many have fallen.
 	readonly refill: () => void

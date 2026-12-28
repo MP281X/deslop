@@ -3,7 +3,7 @@
 
 import {Number} from 'effect'
 
-import {atNum, forRange, larger, smaller} from '#rules/math.ts'
+import {f32, forRange, larger, smaller, u32} from '#rules/math.ts'
 
 // Index count of a packet, not triangle count.
 export const PACKET = 3 * 64
@@ -16,10 +16,10 @@ export function bounds(vertices: Uint8Array<ArrayBuffer>, index: Uint32Array, fi
 		const high = {x: -Infinity, y: -Infinity, z: -Infinity}
 		const start = first + k * PACKET
 		forRange(start, smaller(start + PACKET, first + count), j => {
-			const p = atNum(index, j) * 8
-			const x = atNum(words, p)
-			const y = atNum(words, Number.increment(p))
-			const z = atNum(words, p + 2)
+			const p = u32(index, j) * 8
+			const x = f32(words, p)
+			const y = f32(words, Number.increment(p))
+			const z = f32(words, p + 2)
 			low.x = smaller(low.x, x)
 			low.y = smaller(low.y, y)
 			low.z = smaller(low.z, z)
@@ -42,22 +42,22 @@ export function planes(vertices: Uint8Array<ArrayBuffer>, index: Uint32Array, fi
 	const kind = new Uint32Array(vertices.buffer)
 	const result = new Float32Array((count / 3) * 4)
 	function moving(i: number) {
-		return Math.floor(atNum(kind, i + 7) / 4096) % 2 === 1
+		return Math.floor(u32(kind, i + 7) / 4096) % 2 === 1
 	}
 	forRange(0, count / 3, t => {
-		const a = atNum(index, first + t * 3) * 8
-		const b = atNum(index, Number.increment(first + t * 3)) * 8
-		const c = atNum(index, first + t * 3 + 2) * 8
+		const a = u32(index, first + t * 3) * 8
+		const b = u32(index, Number.increment(first + t * 3)) * 8
+		const c = u32(index, first + t * 3 + 2) * 8
 		if (moving(a) || moving(b) || moving(c)) return
-		const x = atNum(words, a)
-		const y = atNum(words, Number.increment(a))
-		const z = atNum(words, a + 2)
-		const u = atNum(words, b) - x
-		const v = atNum(words, Number.increment(b)) - y
-		const w = atNum(words, b + 2) - z
-		const l = atNum(words, c) - x
-		const m = atNum(words, Number.increment(c)) - y
-		const n = atNum(words, c + 2) - z
+		const x = f32(words, a)
+		const y = f32(words, Number.increment(a))
+		const z = f32(words, a + 2)
+		const u = f32(words, b) - x
+		const v = f32(words, Number.increment(b)) - y
+		const w = f32(words, b + 2) - z
+		const l = f32(words, c) - x
+		const m = f32(words, Number.increment(c)) - y
+		const n = f32(words, c + 2) - z
 		const nx = v * n - w * m
 		const ny = w * l - u * n
 		const nz = u * m - v * l

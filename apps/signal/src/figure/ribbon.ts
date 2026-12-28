@@ -5,7 +5,7 @@ import {Knots} from './knots.ts'
 import type {Air} from './sheet.ts'
 
 import {exactCos, exactExp, exactHypot, exactPow, exactSin} from '#rules/exact.ts'
-import {atNum, clamp, forRange, larger} from '#rules/math.ts'
+import {clamp, f32, f64, forRange, larger} from '#rules/math.ts'
 import type {Rig} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -78,7 +78,7 @@ export class Ribbon extends Knots {
 		if (air.doze > 0) this.doze(air.doze, 3, (this.tied ? LAST : KNOTS) * 3)
 		const wide = this.band.width * clamp(this.band.length / this.length, 0.35, 1.1)
 		forRange(0, KNOTS, i => {
-			this.width[i] = wide * atNum(this.shape, i)
+			this.width[i] = wide * f64(this.shape, i)
 		})
 	}
 
@@ -122,8 +122,8 @@ export class Ribbon extends Knots {
 	}
 
 	private go(j: number, keep: number, push: number) {
-		const was = atNum(this.points, j)
-		this.points[j] = was + clamp(was - atNum(this.old, j), -KNOT_STEP, KNOT_STEP) * keep + push
+		const was = f32(this.points, j)
+		this.points[j] = was + clamp(was - f32(this.old, j), -KNOT_STEP, KNOT_STEP) * keep + push
 		this.old[j] = was
 	}
 
