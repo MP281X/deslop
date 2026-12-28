@@ -543,7 +543,7 @@ export class Game {
 			const foe = this.v[slot]
 			if (foe?.on !== true || !Array.some(fallen, spot => far(spot, foe) < 12)) return
 			// On its own ground: where it is raised is where it keeps to.
-			const ground = this.land.encounters[slot - FRIENDS] ?? this.land.encounters[0]
+			const ground = this.land.encounters[this.m.grounds[slot] ?? -1]
 			const spot = Predicate.isUndefined(ground) ? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z} : ground.at
 			this.raise(slot, this.place(spot, slot, NEARBY))
 		})
