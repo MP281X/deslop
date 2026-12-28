@@ -1,6 +1,6 @@
 import {registerHooks} from 'node:module'
 
-import {Effect, FileSystem, Path, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Effect, FileSystem, Option, Path, Predicate, Record, Schema, String, pipe} from 'effect'
 import type {PlatformError} from 'effect'
 
 import type {ChildProcessSpawner} from 'effect/process'
@@ -32,7 +32,10 @@ export class BuildError extends Schema.TaggedError<BuildError, {readonly brand: 
 	message: Schema.String
 }) {}
 
-export const buildClient = Effect.fn('Build.client')(function* (title: string) {
+export const buildClient = Effect.fn('Build.client')(function* (config: {
+	readonly hostname: Option.Option<string>
+	readonly title: string
+}) {
 	const path = yield* Path.Path
 	const fs = yield* FileSystem.FileSystem
 	const own = path.resolve('src/web/document.ts')
@@ -61,7 +64,7 @@ export const buildClient = Effect.fn('Build.client')(function* (title: string) {
 							html,
 							'%APP_TITLE%',
 							pipe(
-								title,
+								config.title,
 								String.replaceAll('&', '&amp;'),
 								String.replaceAll('<', '&lt;'),
 								String.replaceAll('"', '&quot;')
@@ -77,13 +80,27 @@ export const buildClient = Effect.fn('Build.client')(function* (title: string) {
 		display: 'standalone',
 		icons: [{purpose: 'any', src: '/apple-touch-icon.png', type: 'image/png'}],
 		id: '/',
-		name: title,
+		name: config.title,
 		scope: '/',
-		short_name: title,
+		short_name: config.title,
 		start_url: '/',
 		theme_color: page.document.color
 	})
-	const pages = Record.mapKeys(Predicate.isString(html) ? {'index.html': html} : html, file => path.resolve(file))
+	const pages = pipe(
+		Predicate.isString(html) ? {'index.html': html} : html,
+		Record.map((markup, file) =>
+			Option.match(config.hostname, {
+				onNone: () => markup,
+				onSome: host =>
+					String.replace(
+						markup,
+						'\t</head>',
+						`\t\t<link rel="canonical" href="https://${host}/${file === 'index.html' ? '' : String.replace(file, /\.html$/u, '')}" />\n\t</head>`
+					)
+			})
+		),
+		Record.mapKeys(file => path.resolve(file))
+	)
 	const icon = yield* fs.readFile('src/web/apple-touch-icon.png')
 	const fontLicense = yield* fs.readFile('../../packages/components/src/web/fonts/OFL.txt')
 	// Every web page draws Phosphor's icons, so each ships its licence.

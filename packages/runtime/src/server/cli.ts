@@ -282,7 +282,7 @@ export function runApp<A, E, S = never, E2 = never>(app: AppOptions<A, E, S, E2>
 					const port = `${number}`
 					const running = Effect.gen(function* () {
 						if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
-						return yield* serve(originsOn(flags['DOMAIN'], yield* appName))
+						return yield* serve(originsOn(flags['DOMAIN'], name, metadata.config.hostname))
 					})
 					return yield* (installed ? Effect.raceFirst(running, updates(name, metadata.version)) : running).pipe(
 						Effect.provideService(Installed, installed),

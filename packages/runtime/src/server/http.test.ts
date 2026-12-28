@@ -14,7 +14,7 @@ import {
 
 import {accountAnswer, signOutAtGateway} from './account.ts'
 import {serverMiddleware} from './http.ts'
-import {Origins, originsOn} from './origins.ts'
+import {Origins, cookieDomain, originsOn} from './origins.ts'
 import {namesTrace} from './rpc.ts'
 import {fileAnswer, isStray} from './site.ts'
 import {OpenTo} from './strangers.ts'
@@ -37,6 +37,7 @@ const KEPT = 'Max-Age=2592000; Domain=example.test; Path=/; Secure; SameSite=Lax
 const GONE = 'Max-Age=0; Domain=example.test; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax'
 const app = new URL('https://app.example.test')
 const PUBLIC = originsOn('example.test', 'app')
+const OWN_DOMAIN = originsOn('example.test', 'purcit-in-ostarie', Option.some('purcitinostarie.it'))
 const LOCAL = Origins.of({app: new URL('http://localhost:5101'), domain: Option.none()})
 
 // What an app behind the runtime is told of a request that reached the socket from `peer`: the status, and who the app reads as asking.
@@ -225,8 +226,21 @@ it.effect.each([
 		])
 		// Nobody signs in on a local install, whose address has no domain to share a cookie on.
 		assert.deepStrictEqual(Cookies.toSetCookieHeaders((yield* accountAnswer(answer, cookies, LOCAL)).cookies), [])
+		// An app on its own domain sets no cookies on Gateway's domain or on its TLD.
+		assert.deepStrictEqual(Cookies.toSetCookieHeaders((yield* accountAnswer(answer, cookies, OWN_DOMAIN)).cookies), [])
 	})
 )
+
+it('shares cookies only on Gateway’s domain, never on a local install or an app’s own domain', () => {
+	assert.deepStrictEqual(cookieDomain(PUBLIC), Option.some('example.test'))
+	assert.deepStrictEqual(
+		cookieDomain(originsOn('example.test', 'app', Option.some('example.test'))),
+		Option.some('example.test')
+	)
+	assert.deepStrictEqual(cookieDomain(OWN_DOMAIN), Option.none())
+	assert.deepStrictEqual(cookieDomain(originsOn('example.test', 'app', Option.some('sub.other.it'))), Option.none())
+	assert.deepStrictEqual(cookieDomain(LOCAL), Option.none())
+})
 
 it('a saved page opens only while a server says someone is signed in and nobody signed out since', () => {
 	assert.deepStrictEqual(signedInAs({[SIGNED_IN_COOKIE]: 'github:1'}), Option.some('github:1'))

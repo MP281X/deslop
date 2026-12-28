@@ -30,6 +30,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
 import {layerMigrations} from '@deslop/runtime/server/migrations'
+import {Origins} from '@deslop/runtime/server/origins'
 import {AppError, ToolPath, executeProcess} from '@deslop/runtime/server/process'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {installService} from '@deslop/runtime/server/services'
@@ -116,6 +117,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 	make: Effect.fnUntraced(function* (directory: string) {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
+		const sharedGateway = Option.map((yield* Origins).domain, domain => domain.gateway.origin)
 		const services = yield* Effect.context<
 			ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | HttpClient.HttpClient | Path.Path
 		>()
@@ -268,7 +270,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const troubles = Effect.fnUntraced(function* (rows: readonly Exposure[]) {
 			if (!Array.isReadonlyArrayNonEmpty(rows)) return {}
 			return pipe(
-				Array.zipWith(rows, yield* look(rows), (row, seen) => Tuple.make(row.name, trouble(row, seen))),
+				Array.zipWith(rows, yield* look(rows), (row, seen) => Tuple.make(row.name, trouble(row, seen, sharedGateway))),
 				Record.fromEntries,
 				Record.getSomes
 			)
@@ -339,12 +341,18 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		return {
 			expose: Effect.fn('Exposures.expose')(function* (input: ExposeInput) {
 				yield* Effect.annotateCurrentSpan({exposure: input.name, port: input.port})
-				const row = yield* Effect.fromResult(admit(input, Array.headNonEmpty(yield* look([input]))))
-				if (Array.some(yield* saved, current => current.name === row.name)) {
+				const row = yield* Effect.fromResult(admit(input, Array.headNonEmpty(yield* look([input])), sharedGateway))
+				const current = yield* saved
+				if (Array.some(current, entry => entry.name === row.name)) {
 					return yield* answered(DeployError.make({message: 'Remove the existing owned exposure before changing it'}))
+				}
+				if (Array.some(current, entry => entry.hostname === row.hostname)) {
+					return yield* answered(DeployError.make({message: `${row.hostname} is already published by another app`}))
 				}
 				yield* sql`INSERT INTO ${sql(Exposure.table)} ${sql.insert(yield* Schema.encodeEffect(Exposure.insert)(row))}`
 				yield* Ref.update(closed, HashSet.remove(siteOf(row)))
+				yield* Ref.update(problems, Record.remove(row.name))
+				yield* Ref.update(since, Record.remove(row.name))
 				yield* Effect.mapError(settled, cause =>
 					DeployError.make({
 						cause: Option.some(cause),
@@ -360,6 +368,8 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				if (Array.isReadonlyArrayEmpty(removed) && !Array.some(yield* Ref.get(served), row => row.name === name)) {
 					return yield* answered(DeployError.make({message: 'Deploy does not own this exposure'}))
 				}
+				yield* Ref.update(problems, Record.remove(name))
+				yield* Ref.update(since, Record.remove(name))
 				yield* Effect.mapError(settled, cause =>
 					DeployError.make({
 						cause: Option.some(cause),

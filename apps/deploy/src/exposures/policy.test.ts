@@ -22,9 +22,10 @@ function line(address: string, ...pids: readonly number[]) {
 	return `tcp LISTEN 0 511 ${address}:5108 0.0.0.0:* ${String.isEmpty(holders) ? '' : `users:(${holders})`}`
 }
 
-function runtime(name: string, domain = Option.some('example.com')) {
+function runtime(name: string, domain = Option.some('example.com'), hostname = Option.none<string>()) {
 	return RuntimeConfig.make({
 		gateway: Option.map(domain, value => `https://gateway.${value}`),
+		hostname,
 		name,
 		traces: Option.none(),
 		version: AppVersion.make('0.1.1')
@@ -91,6 +92,11 @@ it.each([
 		'its service on another domain',
 		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.some('b.com')))),
 		'closed: Port'
+	],
+	[
+		'its service claiming its own domain',
+		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.some('example.com'), Option.some('own.it')))),
+		'closed: Port 5108 no longer answers as stash.example.com'
 	]
 ] as const)('keeps a public app open only over its own service: %s', (_, look, answer) => {
 	assert.include(
@@ -104,6 +110,36 @@ it.each([
 
 it.each([
 	['the app itself', 'stash', seen([line('127.0.0.1', 41)], Option.some(runtime('stash'))), 'stash.example.com'],
+	[
+		'the app at its own domain',
+		'stash',
+		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.some('example.com'), Option.some('own.it')))),
+		'own.it'
+	],
+	[
+		'own domain without Gateway domain',
+		'stash',
+		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.none(), Option.some('own.it')))),
+		'runs with a domain'
+	],
+	[
+		'another app’s name on the shared domain',
+		'stash',
+		seen(
+			[line('127.0.0.1', 41)],
+			Option.some(runtime('stash', Option.some('example.com'), Option.some('gateway.example.com')))
+		),
+		'runs with a domain'
+	],
+	[
+		'the bare shared domain itself',
+		'stash',
+		seen(
+			[line('127.0.0.1', 41)],
+			Option.some(runtime('stash', Option.some('example.com'), Option.some('example.com')))
+		),
+		'runs with a domain'
+	],
 	['another name', 'notes', seen([line('127.0.0.1', 41)], Option.some(runtime('stash'))), 'only under the name stash'],
 	['a second copy', 'stash', seen([line('127.0.0.1', 42)], Option.some(runtime('stash'))), 'only an installed app'],
 	['a container', 'stash', seen([line('127.0.0.1')], Option.some(runtime('stash'))), 'only an installed app'],
@@ -117,7 +153,16 @@ it.each([
 		'a domain with a port',
 		'stash',
 		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.some('a.com:1')))),
-		'DNS'
+		'runs with a domain'
+	],
+	[
+		'a domain with a port claiming a reserved name',
+		'stash',
+		seen(
+			[line('127.0.0.1', 41)],
+			Option.some(runtime('stash', Option.some('example.com:8443'), Option.some('gateway.example.com')))
+		),
+		'runs with a domain'
 	],
 	['an empty port', 'stash', seen([], Option.none()), 'Nothing listens'],
 	['a silent port', 'stash', seen([line('127.0.0.1', 41)], Option.none()), 'Could not verify']
@@ -150,12 +195,41 @@ it.effect(
 	})
 )
 
-it('serves a public app at its own name on its domain, and an app without one nowhere', () => {
+it('serves a public app at its own name or its stated domain, and an app without a domain nowhere', () => {
 	assert.deepStrictEqual(publicHost(runtime('stash')), Option.some('stash.example.com'))
+	assert.deepStrictEqual(
+		publicHost(runtime('stash', Option.some('example.com'), Option.some('stash.example.com'))),
+		Option.some('stash.example.com')
+	)
+	assert.deepStrictEqual(
+		publicHost(runtime('stash', Option.some('example.com'), Option.some('own.it'))),
+		Option.some('own.it')
+	)
+	assert.deepStrictEqual(
+		publicHost(runtime('stash', Option.some('example.com'), Option.some('opm.example.com'))),
+		Option.none()
+	)
+	assert.deepStrictEqual(
+		publicHost(runtime('stash', Option.some('example.com'), Option.some('example.com'))),
+		Option.none()
+	)
+	assert.deepStrictEqual(
+		publicHost(
+			runtime('stash', Option.some('other.com'), Option.some('gateway.example.com')),
+			Option.some('https://gateway.example.com')
+		),
+		Option.none()
+	)
 	assert.deepStrictEqual(publicHost(runtime('stash', Option.none())), Option.none())
+	assert.deepStrictEqual(publicHost(runtime('stash', Option.none(), Option.some('own.it'))), Option.none())
 })
 
-it('reads the sites back from what Caddy’s admin port answers', () => {
-	const config = `{"srv0":{"listen":["127.0.0.1:443"],"routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","headers":{"request":{"set":{"X-Deslop-Port":["{http.request.proto} {http.request.remote.port}"]}}},"health_checks":{"active":{"expect_body":"\\"name\\":\\"stash\\"","expect_status":200,"headers":{"traceparent":["00-00000000000000000000000000000001-0000000000000001-00"]},"interval":5000000000,"timeout":45000000000,"uri":"/api/runtime"}},"load_balancing":{"try_duration":10000000000},"upstreams":[{"dial":"127.0.0.1:5108"}]}]}]}],"match":[{"host":["stash.example.com"]}],"terminal":true}]}}`
-	assert.deepStrictEqual(sitesIn(config), [STASH])
+it('reads the sites back from what Caddy’s admin port answers, including an app on its own domain', () => {
+	const festival = Exposure.make({
+		hostname: 'purcitinostarie.it',
+		name: ExposureName.make('purcit-in-ostarie'),
+		port: 5110
+	})
+	const config = `{"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","headers":{"request":{"set":{"Proxy-Authorization":["{http.request.proto} {http.request.remote.port}"]}}},"health_checks":{"active":{"expect_body":"\\"name\\":\\"stash\\"","expect_status":200,"headers":{"traceparent":["00-00000000000000000000000000000001-0000000000000001-00"]},"interval":5000000000,"timeout":45000000000,"uri":"/api/runtime"}},"load_balancing":{"try_duration":10000000000},"upstreams":[{"dial":"127.0.0.1:5108"}]}]}]}],"match":[{"host":["stash.example.com"]}],"terminal":true},{"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","health_checks":{"active":{"expect_body":"\\"name\\":\\"purcit-in-ostarie\\"","expect_status":200,"uri":"/api/runtime"}},"upstreams":[{"dial":"127.0.0.1:5110"}]}]}]}],"match":[{"host":["purcitinostarie.it"]}],"terminal":true}]}}}}}`
+	assert.deepStrictEqual(sitesIn(config), [STASH, festival])
 })

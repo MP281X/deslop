@@ -29,6 +29,7 @@ import {HttpClient, HttpClientError, HttpClientResponse, HttpServerResponse} fro
 import {ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {ToolPath} from '@deslop/runtime/server/process'
 import {layerDataStore} from '@deslop/runtime/server/store'
 
@@ -51,14 +52,18 @@ function held(app: ExposeInput, pid: number) {
 
 // Caddy's own configuration for a file, as far as Deploy reads it.
 function configOf(file: string) {
-	return `[${pipe(
-		String.matchAll(file, /^(?<host>\S+) \{\n\tencode\n\treverse_proxy (?<dial>\S+)/gmu),
+	return `{"apps":{"http":{"servers":{"srv0":{"routes":[${pipe(
+		String.matchAll(
+			file,
+			/^(?<host>\S+) \{\n\tencode\n\treverse_proxy (?<dial>\S+) \{[^}]*health_body `"name":"(?<name>[^"]+)"`/gmu
+		),
 		Array.fromIterable,
 		Array.map(
-			site => `{"dial":"${site.groups?.['dial'] ?? ''}"},{"match":[{"host":["${site.groups?.['host'] ?? ''}"]}]}`
+			site =>
+				`{"handle":[{"routes":[{"handle":[{"health_checks":{"active":{"expect_body":"\\"name\\":\\"${site.groups?.['name'] ?? ''}\\""}},"upstreams":[{"dial":"${site.groups?.['dial'] ?? ''}"}]}]}]}],"match":[{"host":["${site.groups?.['host'] ?? ''}"]}]}`
 		),
 		Array.join(',')
-	)}]`
+	)}]}}}}}`
 }
 
 // A machine whose services run Stash as process 41 and OPM as 42, and the Deploy on it, which `start` starts again on the same data. Its files are in memory, so the test's clock alone moves it.
@@ -67,6 +72,7 @@ const machine = Effect.fnUntraced(function* () {
 	const files = MutableHashMap.empty<string, string>()
 	const caddy = MutableRef.make({config: '', loads: 0, well: true})
 	const sockets = MutableRef.make([held(STASH, 41), held(OPM, 42)])
+	const hosts = MutableRef.make<Readonly<Record<string, string>>>({})
 	const readable = MutableRef.make(true)
 	const layer = Exposures.layer(directory).pipe(
 		Layer.provide(
@@ -77,9 +83,10 @@ const machine = Effect.fnUntraced(function* () {
 						pipe(
 							MutableRef.get(sockets),
 							Array.findFirst(String.includes(`:${url.port} `)),
-							Option.map(
-								() => `{"gateway":"https://gateway.example.com","name":"${NAMES[url.port] ?? ''}","version":"0.1.1"}`
-							),
+							Option.map(() => {
+								const custom = MutableRef.get(hosts)[url.port]
+								return `{"gateway":"https://gateway.example.com",${Predicate.isUndefined(custom) ? '' : `"hostname":"${custom}",`}"name":"${NAMES[url.port] ?? ''}","version":"0.1.1"}`
+							}),
 							Option.orElse(() =>
 								request.headers['origin'] === 'http://127.0.0.1:20219'
 									? Option.liftPredicate(MutableRef.get(caddy).config, String.isNonEmpty)
@@ -153,6 +160,7 @@ const machine = Effect.fnUntraced(function* () {
 						writeFileString: (file, text) => Effect.sync(() => MutableHashMap.set(files, file, text))
 					})
 				),
+				Layer.succeed(Origins, originsOn('example.com', 'deploy')),
 				Layer.succeed(ToolPath, () => Effect.succeed('/fixture/caddy'))
 			)
 		),
@@ -161,8 +169,10 @@ const machine = Effect.fnUntraced(function* () {
 	)
 	return {
 		caddy,
+		hosts,
 		readable,
-		serves: (app: ExposeInput) => String.includes(MutableRef.get(caddy).config, `"${app.name}.example.com"`),
+		serves: (app: ExposeInput, host = `${app.name}.example.com`) =>
+			String.includes(MutableRef.get(caddy).config, `"${host}"`),
 		sockets,
 		start: Effect.map(Layer.build(layer), context => Context.get(context, Exposures))
 	}
@@ -270,6 +280,32 @@ it.layer(NodeServices.layer)(test => {
 			assert.isTrue(Exit.isFailure(yield* settled(exposures.hide(STASH.name))))
 			yield* settled(exposures.expose(STASH))
 			assert.isTrue(host.serves(STASH))
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'moving an app to its own domain closes the old site, publishes the new one under the same app name, and refuses a second app claiming it',
+		Effect.fnUntraced(function* () {
+			const host = yield* machine()
+			const exposures = yield* host.start
+			yield* settled(exposures.expose(STASH))
+			assert.isTrue(host.serves(STASH))
+			// Once the app states a domain of its own, Deploy closes the old address on its own.
+			MutableRef.set(host.hosts, {'5108': 'own.it'})
+			yield* TestClock.adjust('35 seconds')
+			assert.isFalse(host.serves(STASH))
+			assert.deepStrictEqual(yield* shown(exposures), ['stash warns'])
+			// Removing and exposing again switches it cleanly to the new address.
+			yield* settled(exposures.hide(STASH.name))
+			const switched = yield* settled(exposures.expose(STASH))
+			assert.deepStrictEqual(switched, Exit.succeed('https://own.it'))
+			assert.isTrue(host.serves(STASH, 'own.it'))
+			assert.isFalse(host.serves(STASH))
+			assert.deepStrictEqual(yield* shown(exposures), ['stash quiet'])
+			// Another app claiming the same hostname is refused.
+			MutableRef.set(host.hosts, {'5104': 'own.it', '5108': 'own.it'})
+			assert.isTrue(Exit.isFailure(yield* settled(exposures.expose(OPM))))
+			assert.isFalse(host.serves(OPM))
 		}, Effect.scoped)
 	)
 })

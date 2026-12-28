@@ -89,7 +89,7 @@ const gateway = Effect.gen(function* () {
 			FileSystem.layerNoop({}),
 			Path.layer,
 			Layer.succeed(HttpClient.HttpClient, client),
-			Layer.succeed(Origins, originsOn('example.test', 'app'))
+			Layer.succeed(Origins, originsOn('example.test', 'app', Option.some('other.it')))
 		]),
 		Layer.build,
 		Effect.map(context => Context.get(context, Callers))
@@ -123,6 +123,7 @@ it.effect(
 		yield* app.callers.identify(headers, 'verify')
 		yield* app.callers.identify(headers, 'verify')
 		assert.deepStrictEqual(yield* app.asked, ['verify'])
+		assert.deepStrictEqual(Array.map(yield* app.requests, Struct.get('app')), ['app'])
 		yield* app.callers.identify(headers, 'use')
 		yield* app.callers.identify(headers, 'use')
 		assert.deepStrictEqual(yield* app.asked, ['verify', 'use', 'use'])

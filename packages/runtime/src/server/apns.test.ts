@@ -21,22 +21,13 @@ import {Jwk, Jws} from 'effect/jose'
 import {TestClock} from 'effect/testing'
 
 import {Apns} from './apns.ts'
-import {Origins} from './origins.ts'
+import {Origins, originsOn} from './origins.ts'
 import {Installed} from './scratch.ts'
 
 import {ApnsError, ApnsToken} from '#shared/apns.ts'
 
 const TARGET = {bundle: 'xyz.example.app.dev', token: Redacted.make(ApnsToken.make(String.repeat('0', 64)))}
-const layerLive = Layer.succeed(
-	Origins,
-	Origins.of({
-		app: new URL('https://app.example.test'),
-		domain: Option.some({
-			gateway: new URL('https://gateway.example.test'),
-			traces: new URL('https://scope.example.test')
-		})
-	})
-)
+const layerLive = Layer.succeed(Origins, originsOn('example.test', 'app'))
 const layerInstalled = Layer.succeed(Installed, true)
 const signing = Layer.provide(Signature.layerWebCrypto, SecureRandom.layerWebCrypto)
 

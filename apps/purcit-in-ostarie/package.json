@@ -17,6 +17,7 @@
 		"effect": "latest"
 	},
 	"config": {
+		"hostname": "purcitinostarie.it",
 		"port": 5110,
 		"title": "El Purcît in Ostarie"
 	}

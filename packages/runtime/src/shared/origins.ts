@@ -1,3 +1,5 @@
+import {Option} from 'effect'
+
 declare const process: {
 	readonly env: {readonly EXPO_PUBLIC_APP_URL?: string; readonly EXPO_PUBLIC_GATEWAY_URL?: string}
 }
@@ -6,9 +8,9 @@ declare const process: {
 export const IPHONE_UPDATE_PATH = '/api/iphone-update'
 
 // The app's own origin, Gateway's and the URL scheme, from the app's name. Expo inlines a direct EXPO_PUBLIC_* reference at bundle time.
-export function iphoneOrigins(name: string) {
+export function iphoneOrigins(name: string, hostname: Option.Option<string> = Option.none()) {
 	return {
-		appOrigin: process.env.EXPO_PUBLIC_APP_URL ?? `https://${name}.mp281x.xyz`,
+		appOrigin: process.env.EXPO_PUBLIC_APP_URL ?? `https://${Option.getOrElse(hostname, () => `${name}.mp281x.xyz`)}`,
 		gatewayOrigin: process.env.EXPO_PUBLIC_GATEWAY_URL ?? 'https://gateway.mp281x.xyz',
 		scheme: name
 	}
