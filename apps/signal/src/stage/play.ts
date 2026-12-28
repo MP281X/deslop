@@ -19,6 +19,7 @@ import {
 
 import type {HttpClient} from 'effect/http'
 
+import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
 import {crowdOf, playerOf} from './player.ts'
 import {returning} from './return.ts'
@@ -92,6 +93,14 @@ export type FriendsSession = {
 		noise: Uint8Array
 	) => readonly WireEvent[]
 	readonly full: () => boolean
+	// Sounds what was told, for who stands in this place.
+	readonly hear: (
+		told: readonly WireEvent[],
+		slot: number,
+		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
+		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
+		noise: Uint8Array
+	) => void
 	readonly lost: () => boolean
 	readonly network: (window: {readonly ends: boolean}) => {
 		readonly ping: number
@@ -99,6 +108,8 @@ export type FriendsSession = {
 		readonly wrong: number
 	}
 	readonly player: () => Option.Option<Player>
+	// Gives up his place among friends, or asks for one again.
+	readonly rest: (options: {readonly on: boolean}) => void
 	readonly standing: () => readonly Standing[]
 	readonly tick: (
 		nowMs: number,
@@ -191,6 +202,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const slim = yield* Effect.forkScoped(Effect.promise(() => import('#figure/slim.ts')))
 		const brushes = yield* Effect.forkScoped(Effect.promise(() => import('#paint/effects.ts')))
 		options.watch.opens('graphics')
+		const door = new Door(options.friends)
+		yield* Effect.addFinalizer(() => door.closed)
 		const paint = MutableRef.make(Option.none<Effects>())
 		const engine: Engine = yield* createEngine(canvas, {
 			animate,
@@ -251,10 +264,28 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const arrival = new Arrival({x: spawn[0], y: spawn[1], z: spawn[2]})
 		const setup = yield* Fiber.join(map)
 		const moving = performance.now()
+		const seen: {ink: number; metres: number; seconds: number; standing: readonly Standing[]} = {
+			ink: 0,
+			metres: 0,
+			seconds: 0,
+			standing: []
+		}
 		// Prepare every program, including the chalk and weather, before revealing the first picture.
 		const world = yield* setup.motion.running({
 			...setup.located,
 			canvas,
+			develop: () => {
+				runStretch(
+					door.enter({
+						bytes: setup.located.bytes,
+						measured: results => {
+							options.watch.measured(results)
+						},
+						seconds: () => seen.seconds,
+						sheet: world.sheet
+					})
+				)
+			},
 			engine,
 			run: effect => {
 				runStretch(effect)
@@ -279,7 +310,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		}
 		// Nobody is shown before the server has given him his colour. Later than this, the running world shows him.
 		if (street) {
-			Option.map(seated(options.friends.current), one => {
+			Option.map(seated(door.line), one => {
 				const first = arrival.first(canvas.width / Number.max(1, canvas.height), one.colour)
 				engine.cast.write(0, HERO_LOOK, first.pose)
 				engine.draw({
@@ -311,7 +342,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 
 		function playerHere() {
 			return pipe(
-				options.friends.current,
+				door.line,
 				Option.flatMap(session => session.player()),
 				Option.orElse(() => playerOf(world.localGame, 0))
 			)
@@ -331,6 +362,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					memory: engine.stats.bytes / 1e6
 				})
 				world.hands.menuBottom = sheet.low
+				world.hands.menuCorner = sheet.corner
 			},
 			finish() {
 				if (!openingDone.current) {
@@ -353,7 +385,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			},
 			focus(frameStart: number, picture: number) {
 				return pipe(
-					options.friends.current,
+					door.line,
 					Option.flatMap(session => session.tick(frameStart, readControlInput, picture)),
 					Option.getOrElse(() => {
 						const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
@@ -375,37 +407,35 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			},
 			// Tells the cover how the line to the server is, and whether the world is full.
 			line() {
-				const full = Option.exists(options.friends.current, session => session.full())
+				const full = Option.exists(door.line, session => session.full())
 				options.opening.recovering({
 					full,
 					line: true,
 					// The line broke in play, or the server has had no seat for him for too long.
 					lost: uncovered.current
-						? Option.exists(options.friends.current, session => session.lost())
-						: Option.isNone(seated(options.friends.current)) && nowMs() - waited > SEATS
+						? Option.exists(door.line, session => session.lost())
+						: Option.isNone(seated(door.line)) && nowMs() - waited > SEATS
 				})
 				return full
 			}
 		}
-		const seen: {ink: number; metres: number; seconds: number; standing: readonly Standing[]} = {
-			ink: 0,
-			metres: 0,
-			seconds: 0,
-			standing: []
+		function graphicsMs() {
+			return Option.match(engine.chip, {onNone: Function.constant(-1), onSome: chip => chip.ms})
 		}
 		options.watch.watches(window => {
 			const hour = hourOf(seen.seconds)
 			return {
 				device: world.hands.device,
 				...crowdOf(seen.standing),
-				graphics: Option.match(engine.chip, {onNone: Function.constant(-1), onSome: chip => chip.ms}),
+				graphics: graphicsMs(),
 				height: canvas.height,
 				ink: seen.ink,
 				loading: loader.busy(),
 				memory: Number.round(engine.stats.bytes / 1e6, 0),
 				metres: Number.round(seen.metres, 0),
+				mode: door.mode,
 				night: Number.round(hour.night, 2),
-				...Option.match(options.friends.current, {
+				...Option.match(door.line, {
 					onNone: () => ({connected: false}),
 					onSome: session => ({connected: true, ...session.network(window)})
 				}),
@@ -426,6 +456,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			lastMs.current = frameStart
 
 			options.watch.begin(performance.now())
+			door.watch()
 			if (uncovered.current) frame.begin(frameStart, dt)
 			options.watch.mark(Step.Menu)
 			const turned = world.hands.tick(frameStart, dt)
@@ -434,13 +465,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Option.map(playerHere(), one => {
 				world.camera.track.choose(one, seconds)
 			})
+			Option.map(door.gaze, yaw => {
+				world.camera.track.reset(yaw)
+			})
 
 			options.watch.mark(Step.Input)
 			const focus = frame.focus(frameStart, picture)
 			options.watch.mark(Step.Simulation)
 
 			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
-			if (!openingDone.current && Option.isNone(seated(options.friends.current))) {
+			if (!openingDone.current && Option.isNone(seated(door.line))) {
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
@@ -472,13 +506,14 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					}) satisfies Standing
 			)
 			const standing = pipe(
-				options.friends.current,
+				door.line,
 				Option.map(session => session.standing()),
 				Option.filter(Array.isReadonlyArrayNonEmpty),
 				Option.getOrElse(Function.constant(alone)),
 				Array.filter(one => one.nth === 0 || arrival.gate < 0.06)
 			)
 			options.watch.mark(Step.Land)
+			world.camera.length = door.length
 			const actual = world.camera.step(seconds, player, aspect, standing)
 			if (world.camera.ink > 0 || String.isNonEmpty(canvas.style.opacity)) {
 				canvas.style.opacity = world.camera.ink > 0 ? (1 - world.camera.ink).toString() : ''
@@ -487,15 +522,15 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				onNone: () => actual,
 				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
 			})
-			if (world.hands.takeClick()) Option.map(options.friends.current, session => session.dry())
+			if (world.hands.takeClick()) Option.map(door.line, session => session.dry())
 			options.watch.mark(Step.Camera)
-			const events = Option.match(options.friends.current, {
+			const events = Option.match(door.line, {
 				onNone: () => [],
 				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
 			})
 			options.watch.mark(Step.Sound)
 			const eye = new Vec(cam[0], cam[1], cam[2])
-			world.actors.show(standing, eye, seconds, arrival, {now: frameStart, session: options.friends.current})
+			world.actors.show(standing, eye, seconds, arrival, {now: frameStart, session: door.line})
 			options.watch.mark(Step.Figures)
 			const scene = {
 				at: frameStart,
@@ -536,6 +571,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
+					door.shapes(world.hands.edges, view)
 					if (arrival.marks) {
 						world.hands.draw(pass, world.brushes, view, {
 							...scene,
@@ -547,6 +583,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				seconds: focus.seconds,
 				state: {
 					...colour,
+					...door.look,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z, world.camera.behind],
 					near: world.camera.near,
@@ -561,7 +598,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seen.metres = metres
 			seen.seconds = focus.seconds
 			seen.standing = standing
-			sheet.spent(nowMs() - frameStart)
+			const work = nowMs() - frameStart
+			sheet.spent(work)
+			door.spent({graphics: graphicsMs(), work})
 			options.watch.mark(Step.Menu)
 
 			rafId.current = requestAnimationFrame(stepFrame)

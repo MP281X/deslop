@@ -9,6 +9,7 @@ import {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {Dice, FoeMind} from './foe-mind.ts'
+import type {Manner} from './foe-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
 import {Pair, footing} from './pair.ts'
@@ -100,6 +101,8 @@ export class Many {
 
 	readonly chronicle = new Chronicle()
 	minds: readonly FoeMind[] = []
+	// Only Dev mode holds them back.
+	manner: typeof Manner.Type = 'fight'
 	private readonly blank: Float64Array
 	private readonly blow: Blow
 	private readonly dice: readonly Dice[]

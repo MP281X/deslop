@@ -21,6 +21,8 @@ export class Camera {
 	readonly track: Tracking
 	readonly sight: Sight
 	private readonly room: Room
+	// Metres behind him, with nothing in the way.
+	length = LENGTH
 	private arm = LENGTH
 	private height = 0
 	private rise = 0
@@ -82,9 +84,9 @@ export class Camera {
 	private protect(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const close = this.arm <= SHORTEST
 		const hidden =
-			(close || LENGTH * this.room.stop <= SHORTEST) &&
+			(close || this.length * this.room.stop <= SHORTEST) &&
 			this.sight.covered(hero, this.view.eye) &&
-			(close || this.sight.covered(hero, this.nearest.sum(this.room.at, this.delta, SHORTEST / LENGTH)))
+			(close || this.sight.covered(hero, this.nearest.sum(this.room.at, this.delta, SHORTEST / this.length)))
 		if (state.reset) this.behind = hidden ? 1 : 0
 		else this.behind = clamp(this.behind + dt * (hidden ? 10 : -12))
 	}
@@ -102,28 +104,28 @@ export class Camera {
 		this.height = level + clamp((gap + slope * dt) * decay, -0.55, 0.55)
 		this.rise = (this.rise - 14 * slope * dt) * decay
 		this.room.at.put(hero.place.x, this.height + 1.28, hero.place.z)
-		const back = -LENGTH * Math.cos(this.track.pitch)
+		const back = -this.length * Math.cos(this.track.pitch)
 		this.delta.put(
 			back * Math.sin(this.track.yaw),
-			LENGTH * Math.sin(this.track.pitch),
+			this.length * Math.sin(this.track.pitch),
 			back * Math.cos(this.track.yaw)
 		)
 		// A hillside can force us closer than a wall. Start braking for
 		// it at the same speed, before the lens reaches the ground.
-		const room = LENGTH * this.room.reach(this.delta, dt, state)
-		const shortest = clamp(LENGTH * this.room.groundLimit, 1.65, SHORTEST)
+		const room = this.length * this.room.reach(this.delta, dt, state)
+		const shortest = clamp(this.length * this.room.groundLimit, 1.65, SHORTEST)
 		const reach = larger(shortest, room)
 		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {
 			this.clear = 0
 			const brake = (this.arm - reach) * (1 - Math.exp(-dt * 12))
-			const contact = this.arm - larger(shortest, this.room.stop * LENGTH)
+			const contact = this.arm - larger(shortest, this.room.stop * this.length)
 			this.arm = state.reset ? reach : this.arm - smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
 			if (this.clear > 0.3) this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
 		}
-		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, LENGTH)
+		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.length)
 		this.view.look(this.track.yaw, -this.track.pitch)
 	}
 }

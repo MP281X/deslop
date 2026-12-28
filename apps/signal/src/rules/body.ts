@@ -1,6 +1,6 @@
 // One living body: it wants, it has speed and balance, its feet hold the ground, the weapon weighs. Nothing here is a
 // timeline of the whole; moves only pull at it.
-import {Array, Number, Predicate, Record, String} from 'effect'
+import {Array, Number, Predicate, Record, Schema, String} from 'effect'
 
 import {Act} from './act.ts'
 import {Bearing} from './bearing.ts'
@@ -27,18 +27,28 @@ const HARD = 9.5
 const PIVOT = 5
 const NOTHING = new Act('')
 
+export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn', 'doorman'])
+
 export type Kind = {
 	readonly build: Build
 	readonly carry: Motion
 	readonly foe: boolean
 	readonly motions: Readonly<Record<string, Motion>>
+	readonly name: typeof KindName.Type
 	// Kilograms: on the hook an enemy lighter than he is comes to him, and to any other he goes himself.
 	readonly weight: number
 }
 
-export const HERO_KIND: Kind = {build: HERO, carry: HERO_CARRY, foe: false, motions: HERO_MOTIONS, weight: 90}
+export const HERO_KIND: Kind = {
+	build: HERO,
+	carry: HERO_CARRY,
+	foe: false,
+	motions: HERO_MOTIONS,
+	name: 'hero',
+	weight: 90
+}
 export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
-	{build: FOE, carry: FOE_CARRY, foe: true, motions: FOE_MOTIONS, weight: 400}
+	{build: FOE, carry: FOE_CARRY, foe: true, motions: FOE_MOTIONS, name: 'first', weight: 400}
 ]
 
 // The names a move goes by, kept as their place here. Some stand for several moves.
