@@ -134,7 +134,14 @@ class Ray {
 	}
 }
 
+function tread(wall: Solid) {
+	return wall.name === 'stair' || wall.name === 'step'
+}
+
 export class Room {
+	private lift = 0
+	private rise = 0
+	stairs = false
 	private readonly end = new Vec()
 	private readonly ray = new Ray()
 	private readonly around: Around
@@ -149,9 +156,36 @@ export class Room {
 
 	private readonly sample = new Vec()
 	stop = 1
+
+	// Let the eye clear a flight without changing either angle. Move both
+	// ends of the arm together, gently releasing the lift over the landing.
+	private climb(delta: Vec, dt: number, state: {readonly reset: boolean}) {
+		const end = this.end.sum(this.at, delta)
+		this.stairs = false
+		const target = {lift: 0}
+		for (const wall of this.close) {
+			if (tread(wall) && through(wall, this.at, end, 1.65)) {
+				this.stairs = true
+				if (through(wall, this.at, end, 0.6)) {
+					const under = delta.y > 0 ? CUT.from : CUT.to
+					target.lift = larger(target.lift, wall.y1 + 0.55 - this.at.y - delta.y * under)
+				}
+			}
+		}
+		const aim = smaller(0.78, target.lift)
+		const gap = this.lift - aim
+		const rate = gap < 0 ? 14 : 7
+		const decay = state.reset ? 0 : Math.exp(-dt * rate)
+		const slope = this.rise + rate * gap
+		this.lift = aim + (gap + slope * dt) * decay
+		this.rise = (this.rise - rate * slope * dt) * decay
+		this.at.y += this.lift
+	}
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
 	private brush(wall: Solid, delta: Vec, ceiling: number) {
+		// Do not treat clear space above a stair or its landing as a wall.
+		if (this.stairs && (tread(wall) || wall.name === 'floor') && !through(wall, this.at, this.end, 0.06)) return ceiling
 		const away = apart(wall, this.at)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
@@ -189,8 +223,9 @@ export class Room {
 		return ground.reach
 	}
 
-	reach(delta: Vec, dt: number) {
+	reach(delta: Vec, dt: number, state: {readonly reset: boolean}) {
 		this.close = this.around.take(this.at, 10, dt)
+		this.climb(delta, dt, state)
 		const end = this.end.sum(this.at, delta)
 		this.ray.set(this.at, end, 1.8)
 

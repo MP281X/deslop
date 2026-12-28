@@ -2355,7 +2355,14 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
 fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 
 @fragment fn landPaint(i:Surface)->@location(0) vec4f{
+ choosePaint(i.w);
+ return groundPaint(i);
+}
+@fragment fn bankPaint(i:Surface)->@location(0) vec4f{
  takeSide(i.w);
+ return groundPaint(i);
+}
+fn groundPaint(i:Surface)->vec4f{
  if(takeFar(i.w)){
   if(drawn.a>=1.){return vec4f(mix(farInk(drawn.rgb),drawn.rgb,here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);

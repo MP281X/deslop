@@ -518,6 +518,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				seconds: focus.seconds,
 				state: {
 					...colour,
+					clearSteps: world.camera.clearSteps,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
 					near: world.camera.near,
