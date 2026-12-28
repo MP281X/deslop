@@ -275,7 +275,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			...setup.located,
 			canvas,
 			develop: () => {
-				runStretch(door.enter({bytes: setup.located.bytes, seconds: () => seen.seconds, sheet: world.sheet}))
+				runStretch(
+					door.enter({
+						bytes: setup.located.bytes,
+						measured: results => {
+							options.watch.measured(results)
+						},
+						seconds: () => seen.seconds,
+						sheet: world.sheet
+					})
+				)
 			},
 			engine,
 			run: effect => {
@@ -410,6 +419,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				loading: loader.busy(),
 				memory: Number.round(engine.stats.bytes / 1e6, 0),
 				metres: Number.round(seen.metres, 0),
+				mode: door.mode,
 				night: Number.round(hour.night, 2),
 				...Option.match(door.line, {
 					onNone: () => ({connected: false}),
@@ -440,6 +450,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			world.camera.track.turn(turned)
 			Option.map(playerHere(), one => {
 				world.camera.track.choose(one, seconds)
+			})
+			Option.map(door.gaze, yaw => {
+				world.camera.track.reset(yaw)
 			})
 
 			options.watch.mark(Step.Input)

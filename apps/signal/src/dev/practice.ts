@@ -1,12 +1,15 @@
 // Dev mode's own world: the real rules on the real map with nobody else in it. Nothing of it is ever sent.
 import {Array, Function, MutableRef, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
+import {Bench} from './bench.ts'
+import type {Result} from './bench.ts'
 import {Mate} from './mates.ts'
 import type {Doing} from './mates.ts'
 import {PLACES} from './places.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import {Tops} from '#hands/tops.ts'
+import {hand} from '#menu/settings.ts'
 import {hourOf, staged} from '#render/hour.ts'
 import {City} from '#rules/city.ts'
 import {SimEvent} from '#rules/events.ts'
@@ -18,7 +21,7 @@ import {AID, Game} from '#rules/game.ts'
 import type {Encounter, SpawnPoint} from '#rules/land.ts'
 import {forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-import {ACTORS, COLOURS, FRIENDS, HZ, makeInputs} from '#rules/wire.ts'
+import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, makeInputs} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
 import type {FriendsSession} from '#stage/play.ts'
 import {playerOf} from '#stage/player.ts'
@@ -37,7 +40,9 @@ class Ground extends City {
 
 export class Practice implements FriendsSession {
 	readonly away = new Float64Array(FRIENDS)
-	readonly game: Game
+	game: Game
+	// What the last benchmark found, until it is put away.
+	results: readonly Result[] = []
 	doing: typeof Doing.Type = 'fight'
 	readonly shows = {ink: false, shapes: false, stopped: false}
 	levels: Record<typeof Level.Type, number>
@@ -47,9 +52,12 @@ export class Practice implements FriendsSession {
 	private readonly inputs = makeInputs()
 	private readonly land: City
 	private readonly lobby: FriendsSession
-	private readonly mates: readonly Mate[]
+	private mates: readonly Mate[]
 	private readonly tops: Tops
 	private readonly before = Array.makeBy(ACTORS, () => new Vec())
+	private readonly colour: number
+	private bench = Option.none<Bench>()
+	private stops = Function.constVoid
 	private events = Array.empty<SimEvent>()
 	private last = 0
 	private mark: SpawnPoint
@@ -59,23 +67,33 @@ export class Practice implements FriendsSession {
 	constructor(bytes: ArrayBuffer, lobby: FriendsSession, from: {readonly colour: number; readonly seconds: number}) {
 		this.lobby = lobby
 		this.land = new Ground(bytes)
-		this.game = new Game(this.land)
-		this.game.m.chronicle.tick = Number.round(from.seconds * HZ, 0)
+		this.colour = from.colour
+		this.tops = new Tops(this.land)
 		const here = pipe(
 			lobby.player(),
 			Option.map(one => ({x: one.me.place.x, y: one.me.place.y, yaw: one.me.yaw, z: one.me.place.z})),
 			Option.getOrElse(() => this.land.start.hero)
 		)
-		this.game.join(0, Option.some(here))
-		this.game.friends[0]?.wear(from.colour)
+		this.game = this.worldAt(here, from.seconds)
+		this.mates = this.others()
 		this.mark = here
 		this.hues = Array.filter(Array.range(0, Number.decrement(COLOURS)), hue => hue !== from.colour % COLOURS)
-		this.tops = new Tops(this.land)
-		this.mates = Array.makeBy(MATES, nth => new Mate(this.game, Number.increment(nth), this.tops))
 		const now = hourOf(from.seconds)
 		this.first = {distance: 0.5, fog: 0, hour: now.night < 0.1 ? 0 : now.night, rain: now.rain, slow: 0, wind: 0.5}
 		this.levels = {...this.first}
 		this.light()
+	}
+
+	private worldAt(here: SpawnPoint, seconds: number) {
+		const game = new Game(this.land)
+		game.m.chronicle.tick = Number.round(seconds * HZ, 0)
+		game.join(0, Option.some(here))
+		game.friends[0]?.wear(this.colour)
+		return game
+	}
+
+	private others() {
+		return Array.makeBy(Number.increment(MATES), slot => new Mate(this.game, slot, this.tops))
 	}
 
 	get me() {
@@ -221,10 +239,15 @@ export class Practice implements FriendsSession {
 
 	// ------ Places
 
-	remember() {
-		Option.map(this.me, me => {
-			this.mark = {x: me.place.x, y: me.place.y, yaw: me.yaw, z: me.place.z}
+	private get here() {
+		return Option.match(this.me, {
+			onNone: () => this.mark,
+			onSome: me => ({x: me.place.x, y: me.place.y, yaw: me.yaw, z: me.place.z})
 		})
+	}
+
+	remember() {
+		this.mark = this.here
 	}
 
 	return() {
@@ -311,6 +334,68 @@ export class Practice implements FriendsSession {
 		this.begin()
 	}
 
+	// ------ The benchmark
+
+	// From a world just made, so that every run is the same.
+	measure(ends: (results: readonly Result[]) => void) {
+		const from = {at: this.here, seconds: this.game.m.tick / HZ}
+		this.renew(this.land.start.hero, 0)
+		this.gather(MATES)
+		this.outlive({on: true})
+		this.results = []
+		this.bench = Option.some(
+			new Bench({
+				ends: results => {
+					this.abandon(from)
+					this.results = results
+					ends(results)
+				},
+				refill: () => {
+					forRange(this.foes.length, ENEMIES, () => {
+						this.enter()
+					})
+				},
+				stage: stage => {
+					this.doing = stage.doing
+					this.shows.ink = stage.ink
+					this.levels = {distance: 0.5, fog: 0, hour: stage.night, rain: stage.rain, slow: 0, wind: 0.5}
+					this.light()
+					this.visit(stage.metres)
+				}
+			})
+		)
+		this.stops = () => {
+			this.abandon(from)
+		}
+	}
+
+	// Puts what it found away.
+	forget() {
+		this.results = []
+	}
+
+	get measuring() {
+		return Option.isSome(this.bench)
+	}
+
+	// Where the camera looks while nobody turns it.
+	get gaze() {
+		return Option.map(this.bench, bench => this.land.road.line.spot(this.metres).yaw + bench.sway)
+	}
+
+	private renew(at: SpawnPoint, seconds: number) {
+		this.game = this.worldAt(at, seconds)
+		this.mates = this.others()
+		this.owed = 0
+		this.reset()
+	}
+
+	private abandon(from: {readonly at: SpawnPoint; readonly seconds: number}) {
+		this.bench = Option.none()
+		this.renew(from.at, from.seconds)
+		this.go(from.at)
+	}
+
 	// ------ What the picture asks for
 
 	dry() {
@@ -318,6 +403,9 @@ export class Practice implements FriendsSession {
 	}
 
 	frame(...asked: Parameters<FriendsSession['frame']>) {
+		Option.map(this.bench, bench => {
+			bench.picture(this.last)
+		})
 		const told = Array.empty<WireEvent>()
 		readFrame(writeFrame(this.game, Array.takeRight(this.events, 64), Option.none()), [], event => {
 			told[told.length] = event
@@ -376,6 +464,8 @@ export class Practice implements FriendsSession {
 	}
 
 	tick(nowMs: number, readInput: (tick: number) => ActorInput) {
+		// Whoever opens the menu has seen enough.
+		if (this.measuring && hand.open) this.stops()
 		if (!this.shows.stopped) {
 			this.owed += (smaller(nowMs - this.last, 50) * HZ * lerp(1, SLOWEST, this.levels.slow)) / 1000
 		}
@@ -388,11 +478,14 @@ export class Practice implements FriendsSession {
 	}
 
 	private advance(readInput: (tick: number) => ActorInput) {
+		Option.map(this.bench, bench => {
+			bench.step()
+		})
 		this.inputs[0]?.copy(readInput(Number.increment(this.game.m.tick)))
 		Option.map(this.me, me => {
 			for (const mate of this.mates) {
 				const input = this.inputs[mate.slot]
-				if (Predicate.isNotUndefined(input)) mate.ask(input, me, this.doing)
+				if (Predicate.isNotUndefined(input) && (mate.slot > 0 || this.measuring)) mate.ask(input, me, this.doing)
 			}
 		})
 		const was = Array.map(this.game.v, view => ({

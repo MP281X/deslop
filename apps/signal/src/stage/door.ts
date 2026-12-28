@@ -4,6 +4,7 @@ import {Array, Effect, Function, Number, Option, Predicate} from 'effect'
 
 import type {FriendsSession} from './play.ts'
 
+import type {Result} from '#dev/bench.ts'
 import type {Practice} from '#dev/practice.ts'
 import type {Shapes} from '#dev/shapes.ts'
 import type {Edges} from '#hands/glass.ts'
@@ -34,7 +35,12 @@ export class Door {
 		})
 	}
 
-	enter(options: {readonly bytes: ArrayBuffer; readonly seconds: () => number; readonly sheet: Sheet}) {
+	enter(options: {
+		readonly bytes: ArrayBuffer
+		readonly measured: (results: readonly Result[]) => void
+		readonly seconds: () => number
+		readonly sheet: Sheet
+	}) {
 		return Effect.gen({self: this}, function* () {
 			const [practice, pages, shapes] = yield* Effect.all(
 				[
@@ -56,8 +62,17 @@ export class Door {
 			this.room = Option.some(room)
 			options.sheet.extend(
 				Option.some(
-					pages.pagesOf(room.practice, () => {
-						this.leave(options.sheet)
+					pages.pagesOf(room.practice, {
+						leave: () => {
+							this.leave(options.sheet)
+						},
+						measure: () => {
+							options.sheet.fold(Option.none())
+							room.practice.measure(results => {
+								options.sheet.fold(Option.some('world'))
+								options.measured(results)
+							})
+						}
 					})
 				)
 			)
@@ -113,6 +128,19 @@ export class Door {
 					onSome: room => Number.decrement(2 * room.practice.levels.distance)
 				})
 		)
+	}
+
+	// Where the camera looks while the benchmark holds it.
+	get gaze() {
+		return Option.flatMap(this.room, room => room.practice.gaze)
+	}
+
+	// Which play this is, for whoever compares what plays cost.
+	get mode() {
+		return Option.match(this.room, {
+			onNone: Function.constant('friends'),
+			onSome: room => (room.practice.measuring ? 'benchmark' : 'dev')
+		})
 	}
 
 	get look() {
