@@ -10,7 +10,7 @@ import type {Look} from '#figure/looks.ts'
 import {ART} from '#figure/packs.ts'
 import type {Cut} from '#figure/sheet.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
-import {atNum, forRange} from '#rules/math.ts'
+import {f32, forRange} from '#rules/math.ts'
 
 // Rows of four numbers before the colours in a body's state.
 export const TONES = 241
@@ -106,9 +106,9 @@ export class Geometry {
 				const start = i * 15
 				return {
 					length: Math.hypot(
-						atNum(rows, start + 3) - atNum(rows, start),
-						atNum(rows, start + 4) - atNum(rows, Number.increment(start)),
-						atNum(rows, start + 5) - atNum(rows, start + 2)
+						f32(rows, start + 3) - f32(rows, start),
+						f32(rows, start + 4) - f32(rows, Number.increment(start)),
+						f32(rows, start + 5) - f32(rows, start + 2)
 					),
 					start
 				}
@@ -127,7 +127,7 @@ export class Geometry {
 		const cursor = {high: this.lengths.length, low: 0}
 		while (cursor.low < cursor.high) {
 			const mid = Math.floor((cursor.low + cursor.high) / 2)
-			if (atNum(this.lengths, mid) > least) cursor.low = Number.increment(mid)
+			if (f32(this.lengths, mid) > least) cursor.low = Number.increment(mid)
 			else cursor.high = mid
 		}
 		return cursor.low
@@ -279,9 +279,9 @@ export class FigureSlot {
 	}
 	// Skin only one mesh. Its points also carry the shadow, reflection and any flashes this frame.
 	focus(view: CastView) {
-		const dx = atNum(this.words, 3) - view.eye[0]
-		const dy = atNum(this.words, 7) - view.eye[1]
-		const dz = atNum(this.words, 11) - view.eye[2]
+		const dx = f32(this.words, 3) - view.eye[0]
+		const dy = f32(this.words, 7) - view.eye[1]
+		const dz = f32(this.words, 11) - view.eye[2]
 		const d = Math.hypot(dx, dy, dz)
 		this.distance = d
 		this.low =
@@ -334,7 +334,7 @@ export class FigureSlot {
 			const points = pose.cloth[grid.name]
 			if (Predicate.isNotUndefined(points)) {
 				forRange(0, points.length, j => {
-					this.words[(grid.at + Math.floor(j / 3)) * 4 + (j % 3)] = atNum(points, j)
+					this.words[(grid.at + Math.floor(j / 3)) * 4 + (j % 3)] = f32(points, j)
 				})
 			}
 		}
@@ -351,11 +351,11 @@ export class FigureSlot {
 					const j = Math.floor(index / 3)
 					const m = (12 + (index % 3)) * 4
 					this.words[(60 + j) * 4 + (index % 3)] =
-						atNum(hood, index) -
-						atNum(this.words, m) * atNum(rest, j * 3) -
-						atNum(this.words, Number.increment(m)) * atNum(rest, Number.increment(j * 3)) -
-						atNum(this.words, m + 2) * atNum(rest, j * 3 + 2) -
-						atNum(this.words, m + 3)
+						f32(hood, index) -
+						f32(this.words, m) * (rest[j * 3] ?? 0) -
+						f32(this.words, Number.increment(m)) * (rest[Number.increment(j * 3)] ?? 0) -
+						f32(this.words, m + 2) * (rest[j * 3 + 2] ?? 0) -
+						f32(this.words, m + 3)
 				})
 			})
 		)
@@ -365,10 +365,10 @@ export class FigureSlot {
 		this.ribbons = pose.ribbons.length
 		Array.forEach(pose.ribbons, (ribbon, nth) => {
 			forRange(0, ribbon.points.length, j => {
-				this.bandWords[(nth * 16 + Math.floor(j / 3)) * 4 + (j % 3)] = atNum(ribbon.points, j)
+				this.bandWords[(nth * 16 + Math.floor(j / 3)) * 4 + (j % 3)] = f32(ribbon.points, j)
 			})
 			forRange(0, ribbon.width.length, knot => {
-				this.bandWords[(nth * 16 + knot) * 4 + 3] = atNum(ribbon.width, knot)
+				this.bandWords[(nth * 16 + knot) * 4 + 3] = f32(ribbon.width, knot)
 			})
 		})
 	}

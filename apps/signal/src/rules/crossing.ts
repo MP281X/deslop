@@ -4,7 +4,7 @@ import {Array, Number, Option, pipe} from 'effect'
 
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Ride} from './land.ts'
-import {atNum, clamp, ease} from './math.ts'
+import {clamp, ease, f64} from './math.ts'
 import type {Parcel} from './parcel.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
@@ -51,8 +51,8 @@ class Carriage {
 	constructor(axes: Float64Array, index: number) {
 		this.id = Number.increment(index)
 		const i = index * 6
-		this.along.put(atNum(axes, i), 0, atNum(axes, i + 2))
-		this.across.put(atNum(axes, i + 3), 0, atNum(axes, i + 5))
+		this.along.put(f64(axes, i), 0, f64(axes, i + 2))
+		this.across.put(f64(axes, i + 3), 0, f64(axes, i + 5))
 	}
 
 	private pose(t: number, to: Vec) {
@@ -91,7 +91,7 @@ export class Crossing {
 		const axes = plan.doubles()
 		this.parts = Array.makeBy(axes.length / 6, i => new Carriage(axes, i))
 		const at = plan.doubles()
-		this.horn = new Vec(atNum(at, 0), atNum(at, 1) + 1.15, atNum(at, 2))
+		this.horn = new Vec(f64(at, 0), f64(at, 1) + 1.15, f64(at, 2))
 		this.mouths = Array.map([-2, 1, 4], w => new Vec().sum(this.horn, this.direction, w))
 	}
 	offset(index: number) {

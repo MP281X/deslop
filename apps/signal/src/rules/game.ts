@@ -7,7 +7,7 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {Many, moveOf} from './many.ts'
-import {atNum, clamp, forRange, isFiniteNumber, smaller} from './math.ts'
+import {clamp, forRange, isFiniteNumber, smaller} from './math.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {ACTORS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
@@ -31,7 +31,7 @@ const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken
 export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 240} as const
 
 export function gamePage(page: Float64Array) {
-	return atNum(page, page.length - 2) === RULES[0]
+	return page.subarray(-2)[0] === RULES[0]
 }
 
 export function currentRules(page: Float64Array) {

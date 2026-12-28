@@ -1,6 +1,6 @@
 // A top seen from above offers its whole surface. From below the hook
 // takes the lip and brings the player down just behind it.
-import {Array, MutableHashMap, MutableRef, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {Lip} from './tops.ts'
 
@@ -12,12 +12,9 @@ import {Vec} from '#rules/vector.ts'
 
 const LIP = 0.25
 const GRID = 0.5
-const STEPS = [
-	[-1, 0],
-	[1, 0],
-	[0, -1],
-	[0, 1]
-] as const
+// The four ways a place on an edge can shift.
+const ALONG = [-1, 1, 0, 0]
+const INTO = [0, 0, -1, 1]
 
 export type Sighting = {
 	readonly eye: Vec
@@ -39,9 +36,9 @@ export function key(pick: Offset) {
 	return Math.floor(pick.along * 4 + 0.5) * 64 + Math.floor(pick.depth * 4 + 0.5)
 }
 
-function point(out: Vec, edge: Lip, eye: Vec, place: Offset) {
-	const q = eye.y <= edge.at.y + 0.15 ? 0 : place.depth
-	out.sum(edge.at, edge.line, place.along).add(edge.out, -q)
+function point(out: Vec, edge: Lip, eye: Vec, along: number, depth: number) {
+	const q = eye.y <= edge.at.y + 0.15 ? 0 : depth
+	out.sum(edge.at, edge.line, along).add(edge.out, -q)
 	const y = edge.height + (edge.at.y - edge.height) * smaller(1, q / edge.wide)
 	return out.put(out.x, y, out.z)
 }
@@ -103,9 +100,14 @@ export class Gaze {
 		return centre.dot(this.look) + edge.end + back >= centre.length() * 0.45
 	}
 	spot(edge: Lip, eye: Vec, here: Vec, place: Offset) {
-		const sign = point(new Vec(), edge, eye, place)
+		const sign = point(new Vec(), edge, eye, place.along, place.depth)
 		const score = this.turn(sign, eye) + Math.hypot(sign.x - here.x, sign.z - here.z) * 0.0004
 		return {along: place.along, depth: place.depth, edge, score, sign}
+	}
+	// The cosine between a place on an edge and the middle of the view.
+	private straight(edge: Lip, eye: Vec, along: number, depth: number) {
+		const v = point(this.trial, edge, eye, along, depth).add(eye, -1)
+		return v.dot(this.look) / v.length()
 	}
 	// Start at the intersection with the roof plane, then refine along
 	// each axis. A pitched roof can move the closest point on both axes.
@@ -114,28 +116,27 @@ export class Gaze {
 		const deep = depthOf(edge, eye)
 		const h = eye.y - edge.at.y
 		const reach = h > 0.15 && this.look.y < -h / 200 ? -h / this.look.y : 200
-		const at = this.centre.difference(eye, edge.at).add(this.look, reach)
-		const best = {along: clamp(at.dot(edge.line), -edge.end, edge.end), depth: clamp(-at.dot(edge.out), LIP, deep)}
-		const score = (place: Offset) => {
-			const v = point(this.trial, edge, eye, place).add(eye, -1)
-			return v.dot(this.look) / v.length()
+		const hit = this.centre.difference(eye, edge.at).add(this.look, reach)
+		const best = {along: clamp(hit.dot(edge.line), -edge.end, edge.end), depth: clamp(-hit.dot(edge.out), LIP, deep)}
+		const at = {
+			by: smaller(4, larger(edge.end, deep - LIP)),
+			high: this.straight(edge, eye, best.along, best.depth),
+			nth: 0
 		}
-		const high = MutableRef.make(score(best))
-		const by = MutableRef.make(smaller(4, larger(edge.end, deep - LIP)))
-		while (by.current > 0.1) {
-			if (
-				!Array.some(STEPS, step => {
-					const along = clamp(best.along + by.current * step[0], -edge.end, edge.end)
-					const depth = clamp(best.depth + by.current * step[1], LIP, deep)
-					const next = score({along, depth})
-					if (!(next > high.current + 1e-7)) return false
-					best.along = along
-					best.depth = depth
-					high.current = next
-					return true
-				})
-			) {
-				by.current *= 0.5
+		while (at.by > 0.1) {
+			const along = clamp(best.along + at.by * (ALONG[at.nth] ?? 0), -edge.end, edge.end)
+			const depth = clamp(best.depth + at.by * (INTO[at.nth] ?? 0), LIP, deep)
+			const next = this.straight(edge, eye, along, depth)
+			if (next > at.high + 1e-7) {
+				best.along = along
+				best.depth = depth
+				at.high = next
+				at.nth = 0
+			} else if (at.nth === 3) {
+				at.by *= 0.5
+				at.nth = 0
+			} else {
+				at.nth += 1
 			}
 		}
 		const pick = this.spot(edge, eye, here, best)

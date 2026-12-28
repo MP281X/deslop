@@ -6,7 +6,7 @@ import {street} from './street.ts'
 
 import type {BlockLayer, MotionRow} from '#render/pack.ts'
 import {hoist, keel, piston, stride} from '#rules/crossing.ts'
-import {atNum, clamp, smaller} from '#rules/math.ts'
+import {clamp, f32, f64, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 class Link {
@@ -18,20 +18,16 @@ class Link {
 	private readonly rod: MotionRow
 	constructor(poses: Float32Array, rod: MotionRow) {
 		this.rod = rod
-		const i = atNum(rod.row, 0) * 12
+		const i = f64(rod.row, 0) * 12
 		this.p = poses.subarray(i, i + 12)
-		this.x = atNum(rod.row, 1)
-		this.y = atNum(rod.row, 2)
-		this.z = atNum(rod.row, 3)
-		this.yaw = atNum(rod.row, 4)
+		this.x = f64(rod.row, 1)
+		this.y = f64(rod.row, 2)
+		this.z = f64(rod.row, 3)
+		this.yaw = f64(rod.row, 4)
 	}
 
 	private pivot(index: number) {
-		return (
-			atNum(this.p, index) * this.x +
-			atNum(this.p, Number.increment(index)) * this.y +
-			atNum(this.p, index + 2) * this.z
-		)
+		return f32(this.p, index) * this.x + f32(this.p, Number.increment(index)) * this.y + f32(this.p, index + 2) * this.z
 	}
 	private rotate(x: number, z: number, axis: Vec3, angle: number) {
 		const [u, v, w] = axis
@@ -53,7 +49,7 @@ class Link {
 	}
 
 	private gust(t: number) {
-		const f = ((((t % 7) + 7) % 7) - 2 - atNum(this.rod.row, 9)) / 0.86
+		const f = ((((t % 7) + 7) % 7) - 2 - f64(this.rod.row, 9)) / 0.86
 		const k = Number.between(f, {maximum: 1, minimum: 0}) ? Math.sin(Math.PI * f) : 0.00001
 		this.p[0] = k
 		this.p[5] = k
@@ -64,20 +60,20 @@ class Link {
 	}
 
 	private swing(t: number, ink: number) {
-		const heading = atNum(this.rod.row, 11)
+		const heading = f64(this.rod.row, 11)
 		const d = heading === 0 ? 0 : keel(t)
 		const c = Math.cos(this.yaw)
 		const s = Math.sin(this.yaw)
 		this.rotate(
 			d * Math.cos(heading),
 			-d * Math.sin(heading),
-			atNum(this.rod.row, 12) > 0 ? [c, 0, -s] : [s, 0, c],
-			atNum(this.rod.row, 7) * Math.sin((t - ink * 0.71) * atNum(this.rod.row, 8))
+			f64(this.rod.row, 12) > 0 ? [c, 0, -s] : [s, 0, c],
+			f64(this.rod.row, 7) * Math.sin((t - ink * 0.71) * f64(this.rod.row, 8))
 		)
 	}
 
 	private crank(t: number, k: number) {
-		const foot = stride(t, {other: atNum(this.rod.row, 6) > 0})
+		const foot = stride(t, {other: f64(this.rod.row, 6) > 0})
 		const sx = (k - foot.along) / 2.29
 		const sy = -foot.up / 2.29
 		this.p[1] = Math.cos(this.yaw) * sx
@@ -88,7 +84,7 @@ class Link {
 		this.p[11] = -Math.sin(this.yaw) * (foot.along - this.y * sx)
 	}
 	step(t: number, ink: number) {
-		const k = atNum(this.rod.row, 5) > 0 ? keel(t) : 0
+		const k = f64(this.rod.row, 5) > 0 ? keel(t) : 0
 		const c = Math.cos(this.yaw)
 		const s = Math.sin(this.yaw)
 		const part = this.rod.name
@@ -108,21 +104,21 @@ class Link {
 			this.gust(t)
 			return
 		}
-		const foot = part === 'foot' ? stride(t, {other: atNum(this.rod.row, 6) > 0}) : {along: k, up: 0}
+		const foot = part === 'foot' ? stride(t, {other: f64(this.rod.row, 6) > 0}) : {along: k, up: 0}
 		const across = part === 'piston' ? piston(t) : 0
 		this.p[3] = c * foot.along + s * across
 		this.p[7] = part === 'hoist' ? hoist(t) : foot.up
 		this.p[11] = -s * foot.along + c * across
 		if (part === 'rope') {
-			const scale = 1 - hoist(t) / (this.y - atNum(this.rod.row, 10))
+			const scale = 1 - hoist(t) / (this.y - f64(this.rod.row, 10))
 			this.p[5] = scale
 			this.p[7] = this.y * (1 - scale)
 		} else if (part === 'plume') {
 			const lean = 0.049 * Math.sin(t * 0.97) + 0.021 * Math.sin(t * 2.7)
 			this.p[1] = lean * s
 			this.p[9] = lean * c
-			this.p[3] -= this.y * atNum(this.p, 1)
-			this.p[11] -= this.y * atNum(this.p, 9)
+			this.p[3] -= this.y * this.p[1]
+			this.p[11] -= this.y * this.p[9]
 		}
 	}
 }

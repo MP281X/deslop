@@ -4,8 +4,6 @@ import {Array, Number, Tuple, pipe} from 'effect'
 
 import {Dice, acrossEdges, fraction} from './dice.ts'
 
-import {atNum} from '#rules/math.ts'
-
 // Broad gouache: few, flat, covering.
 const LONG = [
 	{count: 70, dry: 0.1, length: 0.34, range: 0.1, turn: 0.03, width: 0.05},
@@ -50,7 +48,7 @@ class Drawing {
 	private readonly dice: Dice
 
 	constructor(page: number) {
-		this.dice = new Dice(atNum(PAPER_SEEDS, page))
+		this.dice = new Dice(PAPER_SEEDS[page] ?? 0)
 		if (page === 0) this.grain()
 		if (page === 1) this.wash({count: 26, hue: 0.13, length: 0.26, tone: 0.1})
 		if (page === 2) this.wall(BRICKS)
@@ -62,14 +60,14 @@ class Drawing {
 
 	// Middle, half length, half width, angle, bend, how dry, tone, hue, how strong, what.
 	private rows(stroke: readonly number[]) {
-		const x = fraction(atNum(stroke, 0))
-		const y = fraction(atNum(stroke, 1))
-		const angle = atNum(stroke, 4)
+		const x = fraction(stroke[0] ?? 0)
+		const y = fraction(stroke[1] ?? 0)
+		const angle = stroke[4] ?? 0
 		const seed = this.dice.next()
 		const c = Math.abs(Math.cos(angle))
 		const s = Math.abs(Math.sin(angle))
-		const long = atNum(stroke, 2) * 1.08
-		const high = atNum(stroke, 3) * 1.14 + Math.abs(atNum(stroke, 5)) * atNum(stroke, 2)
+		const long = (stroke[2] ?? 0) * 1.08
+		const high = (stroke[3] ?? 0) * 1.14 + Math.abs(stroke[5] ?? 0) * (stroke[2] ?? 0)
 		return Array.flatMap(acrossEdges(x, c * long + s * high), i =>
 			Array.map(acrossEdges(y, s * long + c * high), j => [
 				x + i,
@@ -87,7 +85,7 @@ class Drawing {
 
 	// Middle, half length, half width, angle, bend, how broken, how strong; ink, or scraped back to light.
 	private pen(stroke: readonly number[], mark = INKED) {
-		this.ink[this.ink.length] = this.rows([...Array.take(stroke, 7), mark.tone, mark.hue, atNum(stroke, 7), 0])
+		this.ink[this.ink.length] = this.rows([...Array.take(stroke, 7), mark.tone, mark.hue, stroke[7] ?? 0, 0])
 	}
 
 	private brushes(set: readonly Brush[], wild: number) {

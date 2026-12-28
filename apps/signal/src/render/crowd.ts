@@ -6,7 +6,7 @@ import {Array, Number, Option, Schema} from 'effect'
 import {RIBBONS, TONES, bindPose} from './figure.ts'
 import type {FigureLayouts, FigureSlot, FigureStore, Geometry} from './figure.ts'
 
-import {atNum, forRange} from '#rules/math.ts'
+import {forRange} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 const BANDS = RIBBONS * 64
@@ -18,7 +18,7 @@ function copies(store: FigureStore, points: number, bytes: Uint8Array) {
 	const many = new Uint32Array(order.length * FRIENDS)
 	forRange(0, FRIENDS, n => {
 		forRange(0, order.length, i => {
-			many[n * order.length + i] = atNum(order, i) + n * points
+			many[n * order.length + i] = (order[i] ?? 0) + n * points
 		})
 	})
 	return {corners: order.length, index: store.buffer(new Uint8Array(many.buffer), GPUBufferUsage.INDEX)}

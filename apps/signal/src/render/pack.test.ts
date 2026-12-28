@@ -6,7 +6,7 @@ import {drawBlock, prepareCells, shapeInfoOf} from './pack.ts'
 import type {BlockLayer, BlockModel} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 
-import {isFiniteNumber} from '#rules/math.ts'
+import {f32, isFiniteNumber} from '#rules/math.ts'
 
 describe('renderer packing, lighting and projection', () => {
 	it('prunes nearby wall leaks into pigment runs and writes offsets to instance word 19', () => {
@@ -61,9 +61,9 @@ describe('renderer packing, lighting and projection', () => {
 		// Looking along +Z, the optical axis projects below centre. Inverting
 		// that ray for the sky must put it back on the horizontal.
 		for (const distance of [2, 200]) {
-			const y = ((view[9] ?? 0) * distance + (view[13] ?? 0)) / distance
+			const y = (f32(view, 9) * distance + f32(view, 13)) / distance
 			assert.closeTo(y, -sink, 1e-6)
-			assert.closeTo((inv[5] ?? 0) * y + (inv[13] ?? 0), 0, 1e-6)
+			assert.closeTo(f32(inv, 5) * y + f32(inv, 13), 0, 1e-6)
 		}
 	})
 
@@ -78,7 +78,7 @@ describe('renderer packing, lighting and projection', () => {
 		const palette = new Float32Array(24)
 		fillLight({frame, night: 0.5, palette, rain: 0, sun: [-2.31, 0.265]})
 		// Dusk sun is warm orange-red.
-		assert.isAbove(frame[64] ?? 0, frame[66] ?? 0)
+		assert.isAbove(f32(frame, 64), f32(frame, 66))
 
 		const noiseA = makeNoiseTextureData()
 		const noiseB = makeNoiseTextureData()

@@ -7,7 +7,7 @@ import {Course} from './course.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import type {Land} from './land.ts'
-import {atNum, clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
 import {Roofs, bare, edgeOf, halfOf} from './roofs.ts'
 import type {Hold} from './roofs.ts'
@@ -443,7 +443,7 @@ export class Hook {
 				by < 1.6 &&
 				Math.abs(this.land.floor(from.x + (x / length) * by, from.z + (z / length) * by, from.y + 0.3) - from.y) < 0.3
 		)
-		return clamp((atNum(FIFTHS, free.length) - 0.4) * 10, 3.5, THROWN)
+		return clamp(((FIFTHS[free.length] ?? 0) - 0.4) * 10, 3.5, THROWN)
 	}
 
 	// A roof, or the low top he hangs on, never the street.

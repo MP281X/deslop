@@ -4,9 +4,10 @@ import {Number, Function, MutableHashMap, Option} from 'effect'
 
 import type {BallTest} from './bundle.ts'
 import type {DrawCall, ResidentSlot, ResidentTerrain} from './streams.ts'
+import type {Brush} from './tape.ts'
 
 import type {Vec3} from '#rules/math.ts'
-import {atNum, larger, smaller} from '#rules/math.ts'
+import {f32, larger, smaller, u32} from '#rules/math.ts'
 import {PACKET} from '#stretch/bounds.ts'
 
 const OWNERS = ['m98', 'm160', 'm214', 'm304', 'm394', 'm484', 'm560', 'm650', 'm740']
@@ -38,6 +39,8 @@ export class Ranges {
 	private readonly indices = new Uint32Array(3 * 1024 * 1024)
 	private readonly gpu: GPUBuffer
 	private sent = 0
+	// Metres the eye may go before they are listed anew.
+	travel = 0
 	private used = 0
 	start() {
 		return this.used
@@ -64,13 +67,15 @@ export class Ranges {
 		const cursor = {at: from, p: ((from - draw.first) / 3) * 4}
 		while (cursor.at < to) {
 			const p: number = cursor.p
-			if (
-				x * atNum(faces, p) + y * atNum(faces, Number.increment(p)) + z * atNum(faces, p + 2) >=
-				atNum(faces, p + 3)
-			) {
-				this.indices[this.used] = atNum(layer.source, cursor.at)
-				this.indices[Number.increment(this.used)] = atNum(layer.source, Number.increment(cursor.at))
-				this.indices[this.used + 2] = atNum(layer.source, cursor.at + 2)
+			const nx = f32(faces, p)
+			const ny = f32(faces, Number.increment(p))
+			const nz = f32(faces, p + 2)
+			// It may come to face the eye before the lists are made anew.
+			const soon = this.travel * (Math.abs(nx) + Math.abs(ny) + Math.abs(nz))
+			if (x * nx + y * ny + z * nz + soon >= f32(faces, p + 3)) {
+				this.indices[this.used] = u32(layer.source, cursor.at)
+				this.indices[Number.increment(this.used)] = u32(layer.source, Number.increment(cursor.at))
+				this.indices[this.used + 2] = u32(layer.source, cursor.at + 2)
 				this.used += 3
 			}
 			cursor.at += 3
@@ -92,7 +97,7 @@ export class Ranges {
 			const to = smaller(end, at.next + PACKET)
 			if (
 				(part >= 0 && p % 16 !== 4 * part) ||
-				!sees(atNum(b, p), atNum(b, Number.increment(p)), atNum(b, p + 2), atNum(b, p + 3) + 0.2)
+				!sees(f32(b, p), f32(b, Number.increment(p)), f32(b, p + 2), f32(b, p + 3) + 0.2)
 			) {
 				if (at.next > at.from) keep(at.from, at.next)
 				at.from = to
@@ -103,13 +108,12 @@ export class Ranges {
 		if (end > at.from) keep(at.from, end)
 		return true
 	}
-	draw(pass: GPURenderPassEncoder, start: number) {
+	draw(pass: Brush, start: number) {
 		const n = this.used - start
 		if (n > 0) {
 			pass.setIndexBuffer(this.gpu, 'uint32')
 			pass.drawIndexed(n, 1, start)
 		}
-		return n / 3
 	}
 	upload(queue: GPUQueue) {
 		if (this.used > this.sent) {

@@ -6,7 +6,7 @@ import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {projectMatrix} from './palette.ts'
 
-import {atNum, clamp, ease, mostOf} from '#rules/math.ts'
+import {clamp, ease, f32, mostOf} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const SIZE = 1664
@@ -131,16 +131,16 @@ export class Distance {
 
 	// How far what was painted is from what there is now; above 1 it is painted anew. Unseen, it may wait.
 	private need(quarter: Quarter, nth: number, drawing: FarDrawing) {
-		const apart = Array.map(this.light, (now, index) => now - atNum(quarter.light, index))
-		const turned = Math.hypot(...Array.drop(apart, 2)) + Math.abs(atNum(apart, 0)) + Math.abs(atNum(apart, 1))
+		const apart = Array.map(this.light, (now, index) => now - (quarter.light[index] ?? 0))
+		const turned = Math.hypot(...Array.drop(apart, 2)) + Math.abs(apart[0] ?? 0) + Math.abs(apart[1] ?? 0)
 		const gone = Math.hypot(
 			drawing.eye[0] - quarter.at[0],
 			drawing.eye[1] - quarter.at[1],
 			drawing.eye[2] - quarter.at[2]
 		)
 		const worst = mostOf([gone / 8, turned / 0.035, drawing.version === quarter.version ? 0 : 1.01 / 0.35])
-		const x = atNum(this.tools.frame, 3)
-		const z = atNum(this.tools.frame, 11)
+		const x = f32(this.tools.frame, 3)
+		const z = f32(this.tools.frame, 11)
 		return (TURNS[nth]?.[0] ?? 0) * x + (TURNS[nth]?.[1] ?? 0) * z > 0.2 * Math.hypot(x, z) ? worst : worst * 0.35
 	}
 
@@ -187,7 +187,7 @@ export class Distance {
 		})
 		this.data.set(this.base)
 		for (const j of [0, 4, 8, 12]) {
-			this.data[j] = (atNum(this.base, j) - middle * atNum(this.base, j + 3)) / half
+			this.data[j] = (f32(this.base, j) - middle * f32(this.base, j + 3)) / half
 		}
 		this.data.set(coming.at, 48)
 		this.data.set([DRAFT.wide, DRAFT.down, 1, 0, 1], 52)
@@ -212,12 +212,12 @@ export class Distance {
 			const dy = y - at[1]
 			const dz = z - at[2]
 			if (Math.hypot(dx, dy, dz) + radius < NEAR) return false
-			const deep = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
+			const deep = f32(view, 3) * dx + f32(view, 7) * dy + f32(view, 11) * dz
 			return (
 				deep + radius > 1 &&
-				Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz - middle * deep) <
+				Math.abs(f32(view, 0) * dx + f32(view, 8) * dz - middle * deep) <
 					half * Number.max(0, deep) + Math.hypot(1, Math.abs(middle) + half) * radius &&
-				Math.abs(atNum(view, 5) * dy) < deep + 1.95 * radius
+				Math.abs(f32(view, 5) * dy) < deep + 1.95 * radius
 			)
 		}
 	}

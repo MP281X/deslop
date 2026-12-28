@@ -1,3 +1,4 @@
+import {f64} from './math.ts'
 import type {Quat, Vec} from './vector.ts'
 
 // A checkpoint as plain numbers. What keeps itself names each value once, for writing and for reading back alike.
@@ -22,7 +23,7 @@ export class Tape {
 	num(value: number) {
 		const at = this.cursor
 		this.cursor = 1 + at
-		if (this.loads) return this.page[at] ?? 0
+		if (this.loads) return f64(this.page, at)
 		this.page[at] = value
 		return value
 	}
