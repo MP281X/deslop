@@ -16,6 +16,17 @@ const SOLES = [
 	{across: -0.095, bone: 16}
 ] as const
 
+export const SKIN_BUFFERS: GPUVertexBufferLayout[] = [
+	{
+		arrayStride: 20,
+		attributes: [
+			{format: 'float32x3', offset: 0, shaderLocation: 0},
+			{format: 'snorm8x4', offset: 12, shaderLocation: 1},
+			{format: 'snorm8x4', offset: 16, shaderLocation: 2}
+		]
+	}
+]
+
 export type RibbonPose = {
 	readonly name: string
 	readonly points: Float32Array<ArrayBuffer>
@@ -39,6 +50,7 @@ export type CastRenderer = {
 	readonly hide: (nth: number) => void
 	readonly lines: (pass: GPURenderPassEncoder) => void
 	readonly mirror: (pass: GPURenderPassEncoder) => void
+	readonly read: (nth: number) => Option.Option<FigureSlot>
 	readonly shadow: (pass: GPURenderPassEncoder) => void
 	// Both of the first one's as they stand, each with a 1 behind it, or zeroes.
 	readonly soles: () => readonly number[]
@@ -106,16 +118,6 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		label: 'cast depth'
 	})
 
-	const liveBuffers: GPUVertexBufferLayout[] = [
-		{
-			arrayStride: 20,
-			attributes: [
-				{format: 'float32x3', offset: 0, shaderLocation: 0},
-				{format: 'snorm8x4', offset: 12, shaderLocation: 1},
-				{format: 'snorm8x4', offset: 16, shaderLocation: 2}
-			]
-		}
-	]
 	const flatBuffer: GPUVertexBufferLayout = {
 		arrayStride: 8,
 		attributes: [
@@ -187,7 +189,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				})
 			),
 			makePipe({
-				buffers: [...liveBuffers, flatBuffer],
+				buffers: [...SKIN_BUFFERS, flatBuffer],
 				cullMode: 'back',
 				fs: 'figure',
 				layout: mainLayout,
@@ -195,7 +197,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				vs: 'body'
 			}),
 			makePipe({
-				buffers: liveBuffers,
+				buffers: SKIN_BUFFERS,
 				cullMode: 'front',
 				fs: 'contourInk',
 				layout: mainLayout,
@@ -220,7 +222,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				vs: 'ribbon'
 			}),
 			makePipe({
-				buffers: [...liveBuffers, flatBuffer],
+				buffers: [...SKIN_BUFFERS, flatBuffer],
 				count: 1,
 				fs: 'echo',
 				layout: mainLayout,
@@ -236,7 +238,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				topology: 'triangle-strip',
 				vs: 'ribbon'
 			}),
-			makePipe({buffers: liveBuffers, layout: darkLayout, module: mDepth, vs: 'castDepth'}),
+			makePipe({buffers: SKIN_BUFFERS, layout: darkLayout, module: mDepth, vs: 'castDepth'}),
 			makePipe({buffers: [], layout: darkLayout, module: mDepth, topology: 'triangle-strip', vs: 'bandDepth'})
 		],
 		{concurrency: 'unbounded'}
@@ -272,7 +274,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		draw(pass, line) {
 			for (const slot of list) {
-				if (slot.on) {
+				if (slot.visible) {
 					bindSlotMesh(pass, slot, pFill)
 					if (line > 0) {
 						pass.setPipeline(pRim)
@@ -293,7 +295,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		lines(pass) {
 			for (const slot of list) {
-				if (slot.on) {
+				if (slot.visible) {
 					pass.setBindGroup(1, slot.paint)
 					pass.setPipeline(pLine)
 					pass.setVertexBuffer(0, slot.model.strokes)
@@ -303,15 +305,16 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		mirror(pass) {
 			for (const slot of list) {
-				if (slot.on) {
+				if (slot.visible) {
 					bindSlotMesh(pass, slot, pMirror)
 					drawSlotRibbons(pass, slot, pMirrorBand)
 				}
 			}
 		},
+		read: nth => MutableHashMap.get(slots, nth),
 		shadow(pass) {
 			for (const slot of list) {
-				if (slot.on) {
+				if (slot.visible) {
 					pass.setBindGroup(1, slot.depth)
 					pass.setPipeline(pDepth)
 					pass.setVertexBuffer(0, slot.out)

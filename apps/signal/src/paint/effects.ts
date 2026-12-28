@@ -4,6 +4,7 @@ import {Array, Effect, Option} from 'effect'
 
 import {Blade} from './blade.ts'
 import {Pen} from './pen.ts'
+import {Prints} from './prints.ts'
 import {makeProgram} from './program.ts'
 import {Trail} from './trail.ts'
 import {Wave} from './wave.ts'
@@ -33,6 +34,7 @@ export type Effects = {
 }
 
 class Fight {
+	readonly prints = new Prints()
 	private readonly blades = new WeakMap<Fighter, Blade>()
 	private readonly land: Land
 	private readonly pen: Pen
@@ -62,6 +64,7 @@ class Fight {
 	}
 	update(frame: Picture) {
 		this.pen.look(frame.cam)
+		this.prints.begin(frame.events, frame.wall)
 		for (const one of frame.standing) {
 			Option.map(frame.pose(one.nth), pose => this.blade(one.body).watch(pose, frame.wall, frame.seconds))
 		}
@@ -74,7 +77,19 @@ class Fight {
 			for (const wave of this.waves) wave.draw(frame.clock, {edges: !frame.calm && wave.event.source === frame.slot})
 		}
 		for (const one of frame.standing) this.blade(one.body).draw(frame.wall)
-		for (const one of frame.standing) this.blade(one.body).warn(Math.floor(frame.wall * 24))
+		for (const one of frame.standing) {
+			const blade = this.blade(one.body)
+			blade.warn(Math.floor(frame.wall * 24))
+			this.prints.add(one, {
+				calm: frame.calm,
+				dt: frame.seconds,
+				ink: this.world.active,
+				pen: this.pen,
+				red: this.world.redFor(one.body.slot),
+				sign: blade.sign,
+				wall: frame.wall
+			})
+		}
 		return this.world.state(frame.wall, frame.slot, frame.standing)
 	}
 }
@@ -82,5 +97,5 @@ class Fight {
 export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Land) {
 	const pen = new Pen()
 	const fight = new Fight(pen, land)
-	return {draw: yield* makeProgram(engine, pen), update: frame => fight.update(frame)} satisfies Effects
+	return {draw: yield* makeProgram(engine, pen, fight.prints), update: frame => fight.update(frame)} satisfies Effects
 })

@@ -24,6 +24,12 @@ export class World {
 	private cut: Required<RenderStateOptions>['cut'] = Option.none()
 	private readonly wound = new Vec()
 
+	get active() {
+		return this.target >= 0
+	}
+	redFor(slot: number) {
+		return this.active && this.red === 2 && this.source === slot
+	}
 	hear(event: WireEvent, slot: number, wall: number, pen: Pen) {
 		if (event.n === 'critend' && event.source === this.source && event.target === this.target && wall < this.end) {
 			this.end = larger(wall, this.start + 0.3)

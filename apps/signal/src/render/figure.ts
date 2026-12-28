@@ -104,6 +104,7 @@ export class FigureSlot {
 	readonly depth: GPUBindGroup
 	readonly model: FigureModel
 	on = false
+	private sinks = false
 	readonly out: GPUBuffer
 	readonly paint: GPUBindGroup
 	ribbons = 0
@@ -155,12 +156,16 @@ export class FigureSlot {
 		})
 	}
 
+	get visible() {
+		return this.on && !this.sinks
+	}
 	hide() {
 		this.on = false
 	}
 
 	show(pose: ActorPose) {
-		this.on = true
+		this.on = pose.ink < 0.985
+		this.sinks = pose.ink >= 0.42
 		this.words.set(pose.pieces, 0)
 		this.drape(pose)
 		this.hood(pose)

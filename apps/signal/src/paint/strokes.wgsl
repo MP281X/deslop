@@ -86,3 +86,49 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
  if(fine.r*.5+wob.b*.5<wear*1.2-.12){discard;}
  return vec4f(c,1.);
 }
+
+// The figure itself in flat ink, with a warning rim or sinking into a pool.
+struct Print{lit:vec4f,dark:vec4f,pull:vec4f,how:vec4f} // how: kind, amount, seed, width
+@group(1) @binding(0) var<uniform> o:Print;
+struct Skin{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) a:vec2f}
+fn stand(p0:vec3f)->vec3f{
+ var p=p0;
+ if(o.how.x==3.){ // it sinks into its own pool
+  let m=o.how.y;let n=noise4(vec2f(p.x*7.+o.how.z*9.,p.z*7.)).r;
+  let k=smoothstep(0.,1.,clamp(m*1.5-.5*n,0.,1.));
+  p.y=mix(p.y,o.pull.y+.015+.05*n,k);let c=o.pull.xz;p=vec3f(c.x+(p.x-c.x)*(1.+.55*k),p.y,c.y+(p.z-c.y)*(1.+.55*k));
+ }
+ return p;
+}
+@vertex fn flat_(@location(0) p0:vec3f,@location(1) n:vec4f)->Skin{
+ var p=stand(p0);var a=0.;
+ var c=frame.viewProj*vec4f(p,1.);let e=frame.eye.xyz-p;let l=frame.viewProj*vec4f(p+normalize(e)*o.how.w,1.);c.z=l.z/l.w*c.w;
+ return Skin(c,p,n.xyz,vec2f(a,p0.y));
+}
+@fragment fn flatInk(i:Skin)->@location(0) vec4f{
+ let n=normalize(i.n);let v=normalize(frame.eye.xyz-i.w);let dpr=frame.screen.z;
+ if(o.how.x==2.){ // ink creeps over it from below
+  let q=noise4(vec2f((i.w.x+i.w.z)*8.,i.w.y*4.)).r*.65+noise4(vec2f((i.w.x-i.w.z)*27.,i.w.y*13.)).g*.35;
+  if(q+(i.w.y-o.pull.y)*.16>o.how.y*1.45){discard;}
+  return vec4f(dye(0u),1.);
+ }
+ if(o.how.x==3.){let r=smoothstep(.55,.62,noise4(i.w.xz*9.).r+.2*n.y);return vec4f(mix(dye(0u),dye(7u),r),1.);}
+ if(o.how.x==5.){if(o.pull.w>0.&&distance(i.w,o.pull.xyz)>o.pull.w*(.62+.75*noise4(i.w.xy*11.+i.w.z*7.+o.how.z*31.).r)){discard;}let k=dot(n,normalize(frame.sun.xyz+v*.9))+.30*(noise4(i.w.xy*17.+i.w.z*9.).r-.5);return vec4f(mix(o.dark.rgb,o.lit.rgb,smoothstep(-.12,-.09,k)),1.);}
+ // one picture in changed colours, all of him or round the wound
+ if(o.pull.w>0.&&distance(i.w,o.pull.xyz)>o.pull.w*(.62+.75*noise4(i.w.xy*11.+i.w.z*7.+o.how.z*31.).r)){discard;}
+ let nl=dot(n,normalize(frame.sun.xyz+v*.55))+.35*(noise4(i.w.xy*17.+i.w.z*9.).r-.5);
+ let run=(i.clip.x*.6+i.clip.y)/(dpr*3.8);let h=1.-smoothstep(.16,.32,abs(fract(run)-.5));
+ let t=smoothstep(.30,.33,nl);let half_=smoothstep(.02,.05,nl);
+ return vec4f(mix(mix(o.dark.rgb,mix(o.lit.rgb,o.dark.rgb,h),half_),o.lit.rgb,t),1.);
+}
+@vertex fn rim(@location(0) p0:vec3f,@location(1) n:vec4f,@location(2) h:vec4f)->Skin{
+ let p=stand(p0);let P=frame.viewProj*vec4f(p,1.);let Q=frame.viewProj*vec4f(p+h.xyz*.02,1.);
+ let s=(Q.xy*P.w-P.xy*Q.w)*frame.screen.xy;let d=distance(frame.eye.xyz,p);
+ let j=noise4(vec2f(p.y*9.+o.how.z*31.,(p.x+p.z)*6.)).r;
+ let w=o.how.w*frame.screen.z*clamp(4.6/d,.55,1.3)*(.55+.95*j)*max(h.w,.6)*select(1.,.25+2.6*smoothstep(.52,.62,noise4(vec2f(p.y*23.+o.how.z*31.,(p.x-p.z)*19.)).g),o.how.x==4.);
+ return Skin(P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.),p,n.xyz,vec2f(j,p0.y));
+}
+@fragment fn rimInk(i:Skin)->@location(0) vec4f{
+ if(noise4(vec2f(i.w.y*15.+o.how.z*31.,(i.w.x+i.w.z)*11.)).g<o.how.y){discard;}
+ return vec4f(o.lit.rgb,1.);
+}

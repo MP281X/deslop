@@ -51,7 +51,26 @@ const KINDS = [
 // These carry a clock of their own, independent of when the message arrives.
 const TIMED = ['wave', 'wavehit', 'wavebreak', 'beckon', 'white', 'red'] as const
 // Those whose blow opens the ink or leaves a trace: told with their height and their way.
-const STRIKES = ['stagger', 'crit', 'deep', 'critend'] as const
+const STRIKES = [
+	'stagger',
+	'crit',
+	'deep',
+	'critend',
+	'hit',
+	'block',
+	'parry',
+	'die',
+	'dash',
+	'dashend',
+	'wall',
+	'jump',
+	'land',
+	'slam',
+	'fallcut',
+	'cut',
+	'heavy',
+	'hurt'
+] as const
 
 export const FRAME = 2
 
@@ -175,6 +194,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	writer.i8(event.along.y * ONE)
 	writer.i8(event.along.z * ONE)
 	writer.f32(event.at.y)
+	if (!timed(event.n)) writer.f32(event.power)
 }
 
 export function writeFrame(game: Game, told: readonly SimEvent[], sight: Sight) {
@@ -209,28 +229,32 @@ function readEvent(reader: Reader) {
 	const extra = timed(n)
 	const t = extra ? reader.f64() : (tick * 1000) / HZ
 	const ms = extra ? reader.f32() : 0
-	const power = extra ? reader.f32() : 1
+	const timedPower = extra ? reader.f32() : 1
 	const yaw = extra ? reader.f32() : 0
 	const seed = extra ? reader.u16() : 0
 	const end = extra ? reader.f32() : 0
 	const strike = strikes(n)
+	const dx = strike ? reader.i8() / ONE : 0
+	const dy = strike ? reader.i8() / ONE : 0
+	const dz = strike ? reader.i8() / ONE : 0
+	const y = strike ? reader.f32() : 0
 	return {
-		dx: strike ? reader.i8() / ONE : 0,
-		dy: strike ? reader.i8() / ONE : 0,
-		dz: strike ? reader.i8() / ONE : 0,
+		dx,
+		dy,
+		dz,
 		end,
 		harm,
 		move,
 		ms,
 		n,
-		power,
+		power: strike && !extra ? reader.f32() : timedPower,
 		seed,
 		source,
 		t,
 		target,
 		tick,
 		x,
-		y: strike ? reader.f32() : 0,
+		y,
 		yaw,
 		z
 	} satisfies WireEvent
