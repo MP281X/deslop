@@ -2,6 +2,7 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option, Struct} from 'effect'
 
+import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
 import {
 	exactAcos,
@@ -27,7 +28,7 @@ import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {ActorInput, FRIENDS, HZ, Word, makeInputs} from './wire.ts'
+import {ActorInput, ENEMIES, FRIENDS, HZ, Word, makeInputs} from './wire.ts'
 
 // Two friends a step apart on flat ground, and nobody else.
 function twoFriends() {
@@ -219,6 +220,43 @@ describe('a held stick and an upward flick', () => {
 		game.save(seed)
 		seed[Number.decrement(seed.length)] = 0
 		assert.isFalse(game.load(seed))
+	})
+})
+
+describe('four enemies of any mix', () => {
+	it.each(Array.range(0, 5))('fight on the same from a checkpoint taken at %d seconds', seconds => {
+		const [game, copy] = [new Game(createTestLand()), new Game(createTestLand())]
+		forRange(0, 3, slot => {
+			game.join(slot, Option.some({x: slot * 1.5, y: 0, yaw: 0, z: 0}))
+		})
+		forRange(0, ENEMIES, nth => {
+			const at = Option.some({x: nth * 1.5 - 1, y: 0, yaw: Math.PI, z: 6})
+			game.join(FRIENDS + nth, at, (nth + seconds) % ENEMY_KINDS.length)
+		})
+		const asked = makeInputs()
+		function strike(tick: number) {
+			forRange(0, 3, slot => {
+				const input = asked[slot] ?? new ActorInput()
+				input.lock = FRIENDS + slot
+				input.word = tick % (40 + slot) === 0 ? Word.Cut : Word.None
+			})
+		}
+		forRange(0, 60 + seconds * HZ, tick => {
+			strike(tick)
+			game.step(asked)
+		})
+		const [page, other] = [new Float64Array(game.size), new Float64Array(game.size)]
+		game.save(page)
+		copy.load(page)
+		forRange(0, 3 * HZ, tick => {
+			strike(tick)
+			game.step(asked)
+			strike(tick)
+			copy.step(asked)
+		})
+		game.save(page)
+		copy.save(other)
+		assert.deepStrictEqual(page, other)
 	})
 })
 
