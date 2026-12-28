@@ -1,4 +1,4 @@
-// One short slice of weather at a time. Wind and rain crossfade through
+// Wind and rain crossfade through
 // their seam, while each tear and roll has its own start and end.
 import {Array, MutableRef, Number, Predicate, Schema, Option, String, Tuple} from 'effect'
 
@@ -148,56 +148,36 @@ const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 	tear1: [1.15, 22_050, 0.95, tear]
 }
 
-export class Bake {
-	readonly rate: number
-	readonly samples: Float32Array<ArrayBuffer>
-	private readonly length: number
-	private readonly noise: Random
-	private readonly sample: Sample
-	private readonly peak: number
-	private cursor = 0
-	constructor(name: WeatherKind) {
-		const [seconds, rate, peak, make] = SOUNDS[name]
-		const seed = Array.reduce(name, 7, (sum, c) =>
-			Math.imul(sum * 31 + (Option.getOrUndefined(String.codePointAt(c, 0)) ?? 0), 1)
-		)
-		const random = prng(seed)
-		this.noise = prng(xor(seed, 0x5b_d1))
-		this.rate = rate
-		this.peak = peak
-		this.length = Math.floor(seconds * rate)
-		const over = peak === 0.5 ? Math.floor(0.15 * rate) : 0
-		this.samples = new Float32Array(this.length + over)
-		this.sample = make(
-			() => 0.5 + 0.5 * random(),
-			(frequency, q) => {
-				const filter = makeSvf((frequency * SR) / rate, q)
-				return x => filter.bp(x)
-			}
-		)
-	}
-	fillBlock() {
-		const end = smaller(this.samples.length, this.cursor + 512)
-		forRange(this.cursor, end, i => {
-			this.samples[i] = this.sample(i / this.rate, i / this.length, this.noise)
-		})
-		this.cursor = end
-		return end >= this.samples.length
-	}
-	finish() {
-		const over = this.samples.length - this.length
-		forRange(0, over, i => {
-			this.samples[i] =
-				f32(this.samples, i) * Math.sqrt(i / over) + f32(this.samples, this.length + i) * Math.sqrt(1 - i / over)
-		})
-		const top = MutableRef.make(0)
-		forRange(0, this.length, i => {
-			top.current = larger(top.current, Math.abs(f32(this.samples, i)))
-		})
-		const gain = this.peak / top.current
-		forRange(0, this.length, i => {
-			this.samples[i] = f32(this.samples, i) * gain
-		})
-		return this.samples.subarray(0, this.length)
-	}
+export function weatherSound(name: WeatherKind) {
+	const [seconds, rate, peak, make] = SOUNDS[name]
+	const seed = Array.reduce(name, 7, (sum, c) =>
+		Math.imul(sum * 31 + (Option.getOrUndefined(String.codePointAt(c, 0)) ?? 0), 1)
+	)
+	const random = prng(seed)
+	const noise = prng(xor(seed, 0x5b_d1))
+	const length = Math.floor(seconds * rate)
+	const over = peak === 0.5 ? Math.floor(0.15 * rate) : 0
+	const samples = new Float32Array(length + over)
+	const sample = make(
+		() => 0.5 + 0.5 * random(),
+		(frequency, q) => {
+			const filter = makeSvf((frequency * SR) / rate, q)
+			return x => filter.bp(x)
+		}
+	)
+	forRange(0, samples.length, i => {
+		samples[i] = sample(i / rate, i / length, noise)
+	})
+	forRange(0, over, i => {
+		samples[i] = f32(samples, i) * Math.sqrt(i / over) + f32(samples, length + i) * Math.sqrt(1 - i / over)
+	})
+	const top = MutableRef.make(0)
+	forRange(0, length, i => {
+		top.current = larger(top.current, Math.abs(f32(samples, i)))
+	})
+	const gain = peak / top.current
+	forRange(0, length, i => {
+		samples[i] = f32(samples, i) * gain
+	})
+	return {rate, samples: samples.subarray(0, length)}
 }
