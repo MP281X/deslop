@@ -17,7 +17,6 @@ import {Side} from './lying.ts'
 import {FIRST_WORD} from './pack.ts'
 import type {BlockDrawing, BlockLayer, BlockSides, BlockSlot} from './pack.ts'
 import type {StretchLight} from './palette.ts'
-import type {StillPart, StillRows} from './stroke-rows.ts'
 
 import {isFiniteNumber} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -76,22 +75,12 @@ export type StretchRenderBody = {
 
 export type BufferSlice = {readonly buffer: GPUBuffer; readonly offset: number; readonly size: number}
 
-// The hand's own strokes of a block, one square after the other.
-export type ResidentStrokes = {readonly parts: readonly StillPart[]; readonly rows: Option.Option<BufferSlice>}
-
-export type ResidentInk = {
-	readonly lines: ResidentStrokes
-	readonly stones: ResidentStrokes
-	readonly tufts: ResidentStrokes
-	readonly wash: ResidentStrokes
-}
-
 export type ResidentBlock = {
 	bind: Option.Option<GPUBindGroup>
 	readonly body: BlockLayer
 	readonly centres: Float32Array<ArrayBuffer>
 	readonly drawOrder: DrawOrder
-	readonly ink: ResidentInk
+	readonly ink: BlockDrawing['ink']
 	readonly ins: BufferSlice
 	readonly marks: Option.Option<BufferSlice>
 	readonly order: BufferSlice
@@ -302,15 +291,6 @@ export function createStreams(options: {
 						if (isBlockLayer(item)) {
 							if (item.instances.byteLength > 0 && Option.isNone(block.current)) {
 								Option.zipWith(alloc(Option.some(item.instances), 256), item.drawing, (ins, drawing) => {
-									function strokes(still: StillRows) {
-										return {parts: still.parts, rows: alloc(Option.some(still.rows), 256)} satisfies ResidentStrokes
-									}
-									const ink = {
-										lines: strokes(drawing.ink.lines),
-										stones: strokes(drawing.ink.stones),
-										tufts: strokes(drawing.ink.tufts),
-										wash: strokes(drawing.ink.wash)
-									}
 									const poses = alloc(item.poses, 256)
 									const marks = alloc(Option.some(drawing.marks), 256)
 									const indices = new Uint32Array(drawing.regions.capacity)
@@ -322,7 +302,7 @@ export function createStreams(options: {
 										body: item,
 										centres: new Float32Array(item.chunks),
 										drawOrder: new DrawOrder(indices, drawing.regions.ends),
-										ink,
+										ink: drawing.ink,
 										ins,
 										marks,
 										order,

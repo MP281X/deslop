@@ -1,11 +1,12 @@
 // Draws the hand's own strokes on what stands still: each square as many as reach the eye.
-import {MutableHashMap, MutableRef, Number, Option} from 'effect'
+import {MutableHashMap, Number, Option} from 'effect'
 
 import type {Mask} from './mask.ts'
-import type {ResidentInk, ResidentSlot, StreamStats} from './streams.ts'
-import type {StillPart} from './stroke-rows.ts'
+import type {ResidentSlot, StreamStats} from './streams.ts'
+import {Mark} from './stroke-rows.ts'
+import type {StillRows, StillPart} from './stroke-rows.ts'
 
-import {atNum} from '#rules/math.ts'
+import {atNum, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 type Stroke = {
@@ -15,7 +16,7 @@ type Stroke = {
 	readonly triangles: number
 }
 
-type StillLayer = {readonly far: Stroke; readonly near: Stroke; readonly of: keyof ResidentInk}
+type StillLayer = {readonly far: Stroke; readonly near: Stroke; readonly of: keyof StillPipes}
 
 export type StillPipes = {
 	readonly bed: GPURenderPipeline
@@ -33,56 +34,69 @@ export type StillView = {
 	readonly sees: (x: number, y: number, z: number, radius: number) => boolean
 }
 
-// How many are seen from there; those that are seen from farthest come first.
-function countWithin(reach: Float32Array, far: number) {
-	const low = MutableRef.make(0)
-	const high = MutableRef.make(reach.length)
-	while (low.current < high.current) {
-		const middle = Math.floor((low.current + high.current) / 2)
-		if (atNum(reach, middle) >= far) {
-			low.current = Number.increment(middle)
-		} else {
-			high.current = middle
-		}
+// Copy words, not floats: colours and normals occupy the bits of a
+// possible NaN. Only the rows that can leave a mark cross to the device.
+class Page {
+	readonly words: Uint32Array
+	readonly signs: Int8Array
+	readonly rows: Float32Array
+	readonly layer: StillLayer
+	readonly offset: Vec3
+	private readonly mask: Mask
+	private readonly view: StillView
+	constructor(rows: Float32Array, layer: StillLayer, view: StillView, origin: Vec3, mask: Mask) {
+		this.rows = rows
+		this.words = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
+		this.signs = new Int8Array(rows.buffer, rows.byteOffset, rows.byteLength)
+		this.view = view
+		this.offset = [origin[0] - view.eye[0], origin[1] - view.eye[1], origin[2] - view.eye[2]]
+		this.layer = layer
+		this.mask = mask
 	}
-	return low.current
-}
-
-// Adjacent runs can share a draw, including a short gap: the shader collapses
-// each stroke beyond its reach. Never join runs across a buffer or pipeline change.
-class Runs {
-	private stroke: Stroke = {corners: 0, first: 0, triangles: 0}
-	private start = 0
-	private end = 0
-	private readonly pass: GPURenderPassEncoder
-	private readonly stats: StreamStats
-	constructor(pass: GPURenderPassEncoder, stats: StreamStats) {
-		this.pass = pass
-		this.stats = stats
+	distance(part: StillPart) {
+		const x = part.centre[0] + this.offset[0]
+		const y = part.centre[1] + this.offset[1]
+		const z = part.centre[2] + this.offset[2]
+		return this.view.sees(x, y, z, part.radius) && !this.mask.behind(x, y, z, part.radius)
+			? Math.hypot(x, y, z) - part.radius
+			: Infinity
 	}
-	part(layer: StillLayer, part: StillPart, distance: number, section: number) {
-		if (distance > atNum(part.reach, 0)) return
-		const reach = layer.of === 'lines' ? 13 : 8
-		if (distance > (layer.of === 'wash' ? 9 : reach)) return
-		const far = distance > 11
-		if (section < 2 && section !== (far ? 1 : 0)) return
-		this.add(far ? layer.far : layer.near, part.first, countWithin(part.reach, distance))
+	private stone(i: number) {
+		const wash = this.layer.of === 'bed'
+		if (atNum(this.rows, i + 6) > 2.5 !== wash || atNum(this.rows, i + 7) < 3) return false
+		const x = atNum(this.rows, i) + this.offset[0]
+		const y = atNum(this.rows, Number.increment(i)) + this.offset[1]
+		const z = atNum(this.rows, i + 2) + this.offset[2]
+		return this.view.sees(x, y, z, wash ? 0.64 : 0.38) && x * x + y * y + z * z <= atNum(this.rows, i + 12) ** 2 + 0.01
 	}
-	private add(stroke: Stroke, first: number, count: number) {
-		const gap = first - this.end
-		if (stroke !== this.stroke || gap < 0 || gap * stroke.corners > 4800) {
-			this.send()
-			this.stroke = stroke
-			this.start = first
-		}
-		this.end = first + count
+	private away(i: number, dx: number, dy: number, dz: number) {
+		const j = i * 4 + 32
+		const back = (at: number) =>
+			atNum(this.signs, at) * dx + atNum(this.signs, Number.increment(at)) * dy + atNum(this.signs, at + 2) * dz <
+			-0.025
+		if (this.layer.of === 'wash') return back(j + 4)
+		if (this.layer.of !== 'lines') return false
+		const flags = atNum(this.rows, i + 14)
+		return (
+			Math.floor(flags / Mark.Twin) % 2 === 0 && back(j) && (Math.floor(flags / Mark.Flat) % 2 !== 0 || back(j + 4))
+		)
 	}
-	send() {
-		const count = this.end - this.start
-		if (count > 0) {
-			this.pass.draw(this.stroke.corners, count, this.stroke.first, this.start)
-			this.stats.drew(1, this.stroke.triangles * count)
-		}
+	private margin(i: number, d2: number) {
+		if (this.layer.of === 'lines') return 0.28 + 0.015 * Math.sqrt(d2)
+		return this.layer.of === 'wash' ? 2 * atNum(this.rows, i + 12) : 1.2
+	}
+	visible(i: number) {
+		if (this.layer.of === 'stones' || this.layer.of === 'bed') return this.stone(i)
+		const dx = this.offset[0] + (atNum(this.rows, i) + atNum(this.rows, i + 4)) * 0.5
+		const dy = this.offset[1] + (atNum(this.rows, Number.increment(i)) + atNum(this.rows, i + 5)) * 0.5
+		const dz = this.offset[2] + (atNum(this.rows, i + 2) + atNum(this.rows, i + 6)) * 0.5
+		const d2 = dx * dx + dy * dy + dz * dz
+		if (d2 > atNum(this.rows, i + 13) ** 2 + 0.02 || this.away(i, -dx, -dy, -dz)) return false
+		const a = atNum(this.rows, i) - atNum(this.rows, i + 4)
+		const b = atNum(this.rows, Number.increment(i)) - atNum(this.rows, i + 5)
+		const c = atNum(this.rows, i + 2) - atNum(this.rows, i + 6)
+		const r = 0.5 * Math.hypot(a, b, c) + this.margin(i, d2)
+		return this.view.sees(dx, dy, dz, r) && !this.mask.behind(dx, dy, dz, r)
 	}
 }
 export class StillPainter {
@@ -92,13 +106,18 @@ export class StillPainter {
 	private readonly pipes: StillPipes
 	private readonly stats: StreamStats
 
+	private used = 0
+	private readonly pens = new Uint32Array(16 * 65_536)
+	private readonly buffer: GPUBuffer
 	constructor(
+		make: (usage: number, bytes: number) => GPUBuffer,
 		mask: Mask,
 		areas: MutableHashMap.MutableHashMap<string, ResidentSlot>,
 		charts: GPUBindGroup,
 		pipes: StillPipes,
 		stats: StreamStats
 	) {
+		this.buffer = make(GPUBufferUsage.VERTEX, this.pens.byteLength)
 		this.mask = mask
 		this.areas = areas
 		this.charts = charts
@@ -122,7 +141,7 @@ export class StillPainter {
 		this.draw(view, this.pipes.bed, {
 			far: {corners: 6, first: 112, triangles: 2},
 			near: {corners: 18, first: 36, triangles: 6},
-			of: 'stones'
+			of: 'bed'
 		})
 		const wash = {corners: 4, first: 0, triangles: 2}
 		this.draw(view, this.pipes.wash, {far: wash, near: wash, of: 'wash'})
@@ -138,34 +157,50 @@ export class StillPainter {
 		this.draw(view, this.pipes.tufts, {far: tufts, near: tufts, of: 'tufts'})
 	}
 
+	private gather(page: Page, parts: readonly StillPart[], stroke: Stroke) {
+		for (const part of parts) {
+			const d = page.distance(part)
+			if (d <= atNum(part.reach, 0) && (d > 11 ? page.layer.far : page.layer.near) === stroke) {
+				forRange(0, part.reach.length, j => {
+					const word = (part.first + j) * 16
+					if (atNum(part.reach, j) >= d && page.visible(word)) {
+						const start = this.used * 16
+						forRange(0, 16, k => {
+							this.pens[start + k] = atNum(page.words, word + k)
+						})
+						this.used = Number.increment(this.used)
+					}
+				})
+			}
+		}
+	}
+	private paint(view: StillView, layer: StillLayer, rows: StillRows, origin: Vec3) {
+		const page = new Page(rows.rows, layer, view, origin, this.mask)
+		for (const stroke of layer.far === layer.near ? [layer.near] : [layer.near, layer.far]) {
+			const start = this.used
+			this.gather(page, rows.parts, stroke)
+			const count = this.used - start
+			if (count > 0) {
+				view.pass.draw(stroke.corners, count, stroke.first, start)
+				this.stats.drew(1, stroke.triangles * count)
+			}
+		}
+	}
 	private draw(view: StillView, pipe: GPURenderPipeline, layer: StillLayer) {
 		view.pass.setBindGroup(0, view.group)
 		view.pass.setPipeline(pipe)
+		view.pass.setVertexBuffer(0, this.buffer)
 		for (const area of MutableHashMap.values(this.areas)) {
 			Option.map(area.block, block => {
-				const strokes = block.ink[layer.of]
-				Option.zipWith(block.bind, strokes.rows, (bind, rows) => {
+				Option.map(block.bind, bind => {
 					view.pass.setBindGroup(1, bind)
-					view.pass.setVertexBuffer(0, rows.buffer, rows.offset, rows.size)
-					const runs = new Runs(view.pass, this.stats)
-					const offset: Vec3 = [
-						area.origin[0] - view.eye[0],
-						area.origin[1] - view.eye[1],
-						area.origin[2] - view.eye[2]
-					]
-					for (const section of layer.of === 'lines' ? [0, 1] : [2]) {
-						for (const part of strokes.parts) {
-							const x = part.centre[0] + offset[0]
-							const y = part.centre[1] + offset[1]
-							const z = part.centre[2] + offset[2]
-							if (view.sees(x, y, z, part.radius) && !this.mask.behind(x, y, z, part.radius)) {
-								runs.part(layer, part, Math.hypot(x, y, z) - part.radius, section)
-							}
-						}
-					}
-					runs.send()
+					this.paint(view, layer, block.ink[layer.of === 'bed' ? 'stones' : layer.of], area.origin)
 				})
 			})
 		}
+	}
+	upload(queue: GPUQueue) {
+		if (this.used > 0) queue.writeBuffer(this.buffer, 0, this.pens, 0, this.used * 16)
+		this.used = 0
 	}
 }

@@ -749,59 +749,85 @@ function forEachBoundBlock(
 	}
 }
 
-function updateLanterns(options: {
-	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
-	readonly eye: Vec3
-	readonly frame: Float32Array
-	readonly night: number
-	readonly rain: number
-}) {
-	const glow = clamp(3.1 * options.night - 0.58) + 0.44 * options.rain
-	const sorted =
-		glow > 0
-			? pipe(
-					options.areas,
-					MutableHashMap.values,
-					Array.fromIterable,
-					Array.flatMap(area => {
-						const lamps = Option.getOrUndefined(Option.flatMap(area.block, b => b.body.lamps))
-						if (Predicate.isUndefined(lamps) || lamps.length < 4) return Array.empty<NearLamp>()
-						return pipe(
-							Math.floor(lamps.length / 4),
-							Array.makeBy(idx => idx * 4),
-							Array.filterMap(j => {
-								const lx = atNum(lamps, j) + area.origin[0]
-								const ly = atNum(lamps, Number.increment(j)) + area.origin[1]
-								const lz = atNum(lamps, j + 2) + area.origin[2]
-								const d = (lx - options.eye[0]) ** 2 + (ly - options.eye[1]) ** 2 + (lz - options.eye[2]) ** 2
-								return d < 625
-									? Result.succeed<NearLamp>({d, p: atNum(lamps, j + 3), x: lx, y: ly, z: lz})
-									: Result.failVoid
-							})
-						)
-					}),
-					Array.sortWith(Struct.get('d'), Order.Number)
-				)
-			: Array.empty<NearLamp>()
-	const count = Number.min(8, sorted.length)
-	const changed = MutableRef.make(atNum(options.frame, 152) !== count)
-	options.frame.set([count, glow, Math.sin(Math.PI * options.night) ** 2], 152)
-	const clampedGlow = clamp(glow)
-	forRange(0, count, i => {
-		const lamp = sorted[i]
-		if (Predicate.isUndefined(lamp)) return
-		const o = 84 + i * 4
-		if (
-			atNum(options.frame, o) !== Math.fround(lamp.x) ||
-			atNum(options.frame, Number.increment(o)) !== Math.fround(lamp.y) ||
-			atNum(options.frame, o + 2) !== Math.fround(lamp.z)
-		) {
-			changed.current = true
-		}
-		options.frame.set([lamp.x, lamp.y, lamp.z, lamp.p * 1.54], o)
-		options.frame.set([1, 0.51, 0.22, clampedGlow], 116 + i * 4)
-	})
-	return changed.current
+// A lamp keeps its six atlas faces even as neighbours change order. When
+// a stretch arrives refresh one occupied row per picture, nearest first.
+class Lanterns {
+	private readonly revisions = Array.makeBy(8, Function.constant(-1))
+	private find(frame: Float32Array, n: number, lamp: NearLamp) {
+		return Array.findFirstIndex(this.revisions, (_, i) => {
+			const o = 84 + i * 4
+			return (
+				i < n &&
+				atNum(frame, o) === Math.fround(lamp.x) &&
+				atNum(frame, Number.increment(o)) === Math.fround(lamp.y) &&
+				atNum(frame, o + 2) === Math.fround(lamp.z)
+			)
+		})
+	}
+	private seat(frame: Float32Array, wanted: readonly NearLamp[], revision: number) {
+		const previous = atNum(frame, 152)
+		const count = Number.min(Number.increment(previous), wanted.length)
+		const seats = Array.map(wanted, lamp =>
+			Option.getOrElse(this.find(frame, Number.min(count, previous), lamp), Function.constant(-1))
+		)
+		const row = pipe(
+			Array.findFirstIndex(this.revisions, (_, i) => i < count && !Array.contains(seats, i)),
+			Option.zipWith(
+				Array.findFirst(wanted, (_, i) => seats[i] === -1),
+				(i, lamp) => {
+					frame.set([lamp.x, lamp.y, lamp.z, lamp.p * 1.54], 84 + i * 4)
+					return i
+				}
+			),
+			Option.orElse(() => Array.findFirst(seats, i => i >= 0 && this.revisions[i] !== revision)),
+			Option.getOrElse(Function.constant(-1))
+		)
+		if (row >= 0) this.revisions[row] = revision
+		return {changed: row >= 0 || count !== previous, count, row}
+	}
+	update(options: {
+		readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
+		readonly eye: Vec3
+		readonly frame: Float32Array
+		readonly night: number
+		readonly rain: number
+		readonly revision: number
+	}) {
+		const glow = clamp(3.1 * options.night - 0.58) + 0.44 * options.rain
+		const sorted =
+			glow > 0
+				? pipe(
+						options.areas,
+						MutableHashMap.values,
+						Array.fromIterable,
+						Array.flatMap(area => {
+							const lamps = Option.getOrUndefined(Option.flatMap(area.block, b => b.body.lamps))
+							if (Predicate.isUndefined(lamps) || lamps.length < 4) return Array.empty<NearLamp>()
+							return pipe(
+								Math.floor(lamps.length / 4),
+								Array.makeBy(idx => idx * 4),
+								Array.filterMap(j => {
+									const lx = atNum(lamps, j) + area.origin[0]
+									const ly = atNum(lamps, Number.increment(j)) + area.origin[1]
+									const lz = atNum(lamps, j + 2) + area.origin[2]
+									const d = (lx - options.eye[0]) ** 2 + (ly - options.eye[1]) ** 2 + (lz - options.eye[2]) ** 2
+									return d < 625
+										? Result.succeed<NearLamp>({d, p: atNum(lamps, j + 3), x: lx, y: ly, z: lz})
+										: Result.failVoid
+								})
+							)
+						}),
+						Array.sortWith(Struct.get('d'), Order.Number)
+					)
+				: Array.empty<NearLamp>()
+		const change = this.seat(options.frame, Array.take(sorted, 8), options.revision)
+		options.frame.set([change.count, glow, Math.sin(Math.PI * options.night) ** 2], 152)
+		const clampedGlow = clamp(glow)
+		forRange(0, change.count, i => {
+			options.frame.set([1, 0.51, 0.22, clampedGlow], 116 + i * 4)
+		})
+		return change
+	}
 }
 
 function renderLampProbes(options: {
@@ -814,32 +840,37 @@ function renderLampProbes(options: {
 	readonly frame: Float32Array
 	readonly lightRoomPipe: GPUComputePipeline
 	readonly projectLampPipe: GPURenderPipeline
+	readonly row: number
+	readonly wipe: GPURenderPipeline
 }) {
-	const lampCount = atNum(options.frame, 152)
-	if (lampCount <= 0) return
-	const pass = options.encoder.beginRenderPass({
-		colorAttachments: [],
-		depthStencilAttachment: depthView(options.cubes, {store: true})
-	})
-	pass.setPipeline(options.projectLampPipe)
-	pass.setBindGroup(0, options.eyeGroup)
-	forEachBoundBlock(options.areas, (_area, b, bind) => {
-		pass.setBindGroup(1, bind)
-		forRange(0, lampCount, j => {
+	if (options.row >= 0) {
+		const pass = options.encoder.beginRenderPass({
+			colorAttachments: [],
+			depthStencilAttachment: {depthLoadOp: 'load', depthStoreOp: 'store', view: options.cubes.createView()}
+		})
+		pass.setPipeline(options.wipe)
+		pass.setBindGroup(0, options.eyeGroup)
+		pass.setViewport(0, options.row * 64, 384, 64, 0, 1)
+		pass.setScissorRect(0, options.row * 64, 384, 64)
+		pass.draw(3)
+		pass.setPipeline(options.projectLampPipe)
+		forEachBoundBlock(options.areas, (_area, b, bind) => {
+			pass.setBindGroup(1, bind)
+
 			forRange(0, 6, face => {
-				pass.setViewport(face * 64, j * 64, 64, 64, 0, 1)
-				pass.setScissorRect(face * 64, j * 64, 64, 64)
+				pass.setViewport(face * 64, options.row * 64, 64, 64, 0, 1)
+				pass.setScissorRect(face * 64, options.row * 64, 64, 64)
 				options.faces.project(
 					pass,
 					b,
-					{least: 0.15, sees: lantern(options.frame, j, face), square: true},
+					{least: 0.15, sees: lantern(options.frame, options.row, face), square: true},
 					7,
-					(j * 6 + face) * 4_194_304
+					(options.row * 6 + face) * 4_194_304
 				)
 			})
 		})
-	})
-	pass.end()
+		pass.end()
+	}
 	const lightPass = options.encoder.beginComputePass()
 	lightPass.setPipeline(options.lightRoomPipe)
 	lightPass.setBindGroup(0, options.emitter)
@@ -908,7 +939,7 @@ function submitFramePasses(options: {
 	readonly lightRoomPipe: GPUComputePipeline
 	readonly line: number
 	readonly mirrorSkyPipe: GPURenderPipeline
-	readonly moved: boolean
+	readonly moved: ReturnType<Lanterns['update']>
 	readonly movingDepth: GPUTexture
 	readonly night: number
 	readonly painter: StillPainter
@@ -924,6 +955,7 @@ function submitFramePasses(options: {
 	readonly targets: ScreenTargets
 	readonly view: Float32Array<ArrayBuffer>
 	readonly weatherPipe: GPURenderPipeline
+	readonly wipe: GPURenderPipeline
 }) {
 	if (options.refresh || options.door) {
 		const pass = options.encoder.beginRenderPass({
@@ -950,7 +982,7 @@ function submitFramePasses(options: {
 	options.cast.shadow(motionPass)
 	motionPass.end()
 
-	if (atNum(options.frame, 152) > 0 && (options.moved || options.refresh)) {
+	if (atNum(options.frame, 152) > 0 && (options.moved.changed || options.refresh)) {
 		renderLampProbes({
 			areas: options.areas,
 			cubes: options.cubes,
@@ -960,7 +992,9 @@ function submitFramePasses(options: {
 			faces: options.faces,
 			frame: options.frame,
 			lightRoomPipe: options.lightRoomPipe,
-			projectLampPipe: options.projectLampPipe
+			projectLampPipe: options.projectLampPipe,
+			row: options.moved.row,
+			wipe: options.wipe
 		})
 	}
 
@@ -1472,11 +1506,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		const isStrip =
 			spec.vert === 'sward' ||
 			(Predicate.isNotUndefined(spec.blend) && !Array.contains(['crest', 'leafCast', 'pebble', 'shell'], spec.vert))
+		const comparison = spec.vert === 'crest' ? 'equal' : 'less-equal'
 		const depth = Option.map(
 			spec.depth ?? Option.some(spec.samples === 1 ? ('depth16unorm' as const) : depthFormat),
 			depthTarget =>
 				({
-					depthCompare: spec.vert === 'crest' ? 'equal' : 'less-equal',
+					depthCompare: spec.vert === 'wipe' ? 'always' : comparison,
 					depthWriteEnabled: Predicate.isUndefined(spec.blend),
 					format: depthTarget
 				}) satisfies GPUDepthStencilState
@@ -1565,6 +1600,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		strokePipe,
 		heightPipe,
 		projectLampPipe,
+		wipe,
 		skyPipe,
 		mirrorSkyPipe,
 		haloPipe,
@@ -1606,6 +1642,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			compile({blend: alphaBlend, buffers: [], frag: 'outline', layout: linesLayout, vert: 'stroke'}),
 			compile({layout: simpleLayout, samples: 1, vert: 'height'}),
 			compile({layout: simpleLayout, samples: 1, vert: 'projection'}),
+			compile({buffers: [], layout: pl(basicLayout), samples: 1, vert: 'wipe'}),
 			compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
 			compile({
 				buffers: [],
@@ -1876,6 +1913,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	const cutSides = new CutSides(strike, noise)
 	const painter = new StillPainter(
+		makeBuffer,
 		lists.mask,
 		stream.areas,
 		charts,
@@ -1883,6 +1921,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		stats
 	)
 
+	const lamps = new Lanterns()
 	const anchorState = {
 		anchor: Option.none<readonly [number, number, number, number, number, number]>(),
 		clear: true,
@@ -2061,7 +2100,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				zoom: Math.hypot(atNum(view, 1), atNum(view, 5), atNum(view, 9))
 			})
 			skins.end()
-			const moved = updateLanterns({areas: stream.areas, eye, frame, night: hour.night, rain: hour.rain})
+			const moved = lamps.update({
+				areas: stream.areas,
+				eye,
+				frame,
+				night: hour.night,
+				rain: hour.rain,
+				revision: stream.revision()
+			})
 
 			stats.begin({depth: sunState.refresh})
 			device.queue.writeBuffer(frameBuf, 0, frame)
@@ -2331,8 +2377,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				stats,
 				targets,
 				view,
-				weatherPipe
+				weatherPipe,
+				wipe
 			})
+			painter.upload(device.queue)
 			landRanges.upload(device.queue)
 			faces.upload(device.queue)
 			device.queue.submit([encoder.finish()])
