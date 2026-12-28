@@ -6,10 +6,17 @@ import {TestClock} from 'effect/testing'
 
 import {followGateway, hearing, whileAdmitted} from './changes.ts'
 
-import {AuthError, ENDED, User, UserId} from '#shared/auth.ts'
+import {Account, AuthError, Caller, ENDED, UserId} from '#shared/auth.ts'
 
-const lena = User.make({id: UserId.make('github:7'), name: 'lena'})
-const omar = User.make({id: UserId.make('github:8'), name: 'omar'})
+function user(id: number) {
+	return Caller.make({
+		account: Option.some(Account.make({id: UserId.make(`github:${id}`), name: 'someone', signOut: true})),
+		guest: Option.none(),
+		kind: 'user'
+	})
+}
+const lena = user(7)
+const omar = user(8)
 const signIn = Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
 const outage = Effect.fail(AuthError.make({message: 'Gateway is down', reason: 'Unavailable'}))
 
@@ -18,7 +25,7 @@ const openings = Effect.gen(function* () {
 	return {
 		end: PubSub.publish(ended, undefined),
 		// Something that stays open for as long as `answer` lets it.
-		open: (answer: MutableRef.MutableRef<Effect.Effect<User, AuthError>>) => {
+		open: (answer: MutableRef.MutableRef<Effect.Effect<Caller, AuthError>>) => {
 			const ask = Effect.suspend(() => MutableRef.get(answer))
 			return Effect.forkChild(
 				Effect.flip(whileAdmitted(hearing(ended), {again: ask, first: ask}, () => Effect.never)),
@@ -36,12 +43,12 @@ it.effect(
 	'a session that ends closes at once what it has open, and nothing of anyone still let in',
 	Effect.fnUntraced(function* () {
 		const app = yield* openings
-		const answer = MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))
+		const answer = MutableRef.make<Effect.Effect<Caller, AuthError>>(Effect.succeed(lena))
 		const own = yield* app.open(answer)
 		const others = yield* Effect.all(
 			[
-				app.open(MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))),
-				app.open(MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(omar)))
+				app.open(MutableRef.make<Effect.Effect<Caller, AuthError>>(Effect.succeed(lena))),
+				app.open(MutableRef.make<Effect.Effect<Caller, AuthError>>(Effect.succeed(omar)))
 			],
 			{concurrency: 1}
 		)
@@ -60,8 +67,8 @@ it.effect(
 	'a yes on its way while the session ends is asked again at once',
 	Effect.fnUntraced(function* () {
 		const app = yield* openings
-		const held = yield* Queue.unbounded<Effect.Effect<User, AuthError>>()
-		const page = yield* app.open(MutableRef.make<Effect.Effect<User, AuthError>>(Effect.flatten(Queue.take(held))))
+		const held = yield* Queue.unbounded<Effect.Effect<Caller, AuthError>>()
+		const page = yield* app.open(MutableRef.make<Effect.Effect<Caller, AuthError>>(Effect.flatten(Queue.take(held))))
 		yield* app.end
 		yield* Queue.offerAll(held, [Effect.succeed(lena), signIn])
 		assert.strictEqual((yield* Fiber.join(page)).reason, 'SignIn')
@@ -72,7 +79,7 @@ it.effect(
 	'without an answer after a session ended everything closes within seconds, and somebody else is never kept',
 	Effect.fnUntraced(function* () {
 		const app = yield* openings
-		const answer = MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))
+		const answer = MutableRef.make<Effect.Effect<Caller, AuthError>>(Effect.succeed(lena))
 		const page = yield* app.open(answer)
 		// Also when the question of every five minutes is still without an answer.
 		MutableRef.set(answer, outage)

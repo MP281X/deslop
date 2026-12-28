@@ -3,7 +3,7 @@ import {Effect, Schema, SchemaGetter, Option, String, Tuple, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {RpcUser} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -291,4 +291,4 @@ export const RidesRpcs = RpcGroup.make(
 	Rpc.make('rides.document', {error: RidesError, payload: {id: DocumentId}, success: BookingDocument}),
 	Rpc.make('rides.remove', {error: RidesError, payload: {id: RideId}}),
 	Rpc.make('rides.watch', {error: RidesError, stream: true, success: Board})
-).middleware(RpcMember)
+).middleware(RpcUser)

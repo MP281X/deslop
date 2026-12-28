@@ -1,75 +1,66 @@
 // The way through the air on the rope: one curve, and how far along it he is.
 import {Array, Number} from 'effect'
 
-import {exactHypot} from './exact.ts'
-import {f64, smaller} from './math.ts'
+import {larger} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
 const PARTS = 24
-const NTHS = Array.range(1, PARTS)
 
 export class Course {
 	readonly from = new Vec()
 	readonly bend = new Vec()
 	readonly to = new Vec()
-	// Metres in all, and metres done.
+	// Metres in all, metres done, and one over the metres of its tightest turn.
 	all = 0
 	done = 0
-	private readonly ends = new Float64Array(1 + PARTS)
-	private readonly was = new Vec()
-	private readonly now = new Vec()
+	tight = 0
+	// The same as a share of the curve, which is not walked evenly.
+	private share = 0
+	private readonly run = new Vec()
+	private readonly turn = new Vec()
 
 	get left() {
 		return this.all - this.done
 	}
 
-	private point(out: Vec, t: number) {
-		const u = 1 - t
-		return out.put(
-			u * u * this.from.x + 2 * u * t * this.bend.x + t * t * this.to.x,
-			u * u * this.from.y + 2 * u * t * this.bend.y + t * t * this.to.y,
-			u * u * this.from.z + 2 * u * t * this.bend.z + t * t * this.to.z
-		)
+	private slope(t: number) {
+		return this.run
+			.scaled(this.bend, 2 - 4 * t)
+			.add(this.from, 2 * Number.decrement(t))
+			.add(this.to, 2 * t)
 	}
 
 	// Begins it anew.
 	measure() {
-		this.point(this.was, 0)
-		this.all = Array.reduce(NTHS, 0, (sum, nth) => {
-			this.point(this.now, nth / PARTS)
-			const end = sum + exactHypot(this.now.x - this.was.x, this.now.y - this.was.y, this.now.z - this.was.z)
-			this.ends[nth] = end
-			this.was.set(this.now)
-			return end
+		const speeds = Array.makeBy(PARTS, nth => {
+			const speed = larger(1e-6, this.slope((nth + 0.5) / PARTS).length())
+			this.turn.sum(this.from, this.bend, -2).add(this.to).scale(2)
+			return {speed, tight: this.turn.cross(this.run, this.turn).length() / speed ** 3}
 		})
+		this.all = Number.sumAll(Array.map(speeds, one => one.speed / PARTS))
+		this.tight = Array.reduce(speeds, 0, (most, one) => larger(most, one.tight))
 		this.done = 0
+		this.share = 0
 	}
 
-	// Comes down somewhere else, as far along as he was.
-	moveEnd(x: number, z: number) {
-		const share = this.done / this.all
-		this.bend.x += (x - this.to.x) / 2
-		this.bend.z += (z - this.to.z) / 2
-		this.to.x = x
-		this.to.z = z
-		this.measure()
-		this.done = share * this.all
-	}
-
-	// Where he is on it.
-	here(out: Vec) {
-		const done = smaller(this.done, this.all)
-		const nth = 1 + Array.takeWhile(NTHS, end => end < PARTS && f64(this.ends, end) < done).length
-		const before = f64(this.ends, Number.decrement(nth))
-		const part = f64(this.ends, nth) - before
-		return this.point(out, (Number.decrement(nth) + (done - before) / (part === 0 ? 1 : part)) / PARTS)
+	// So many metres on, and where he is then.
+	move(by: number, out: Vec) {
+		const half = this.share + by / 2 / larger(1e-6, this.slope(this.share).length())
+		this.share += by / larger(1e-6, this.slope(half).length())
+		this.done += by
+		const u = 1 - this.share
+		return out
+			.scaled(this.from, u * u)
+			.add(this.bend, 2 * u * this.share)
+			.add(this.to, this.share * this.share)
 	}
 
 	keep(tape: Tape) {
 		for (const vec of [this.from, this.bend, this.to]) tape.vec(vec)
 		this.all = tape.num(this.all)
 		this.done = tape.num(this.done)
-		tape.nums(this.ends)
+		this.share = tape.num(this.share)
+		this.tight = tape.num(this.tight)
 	}
 }

@@ -21,6 +21,9 @@ import type {SmallTiles, WallScreenOptions} from '#src/shared/wall.ts'
 // What stands on the accent, as on the web.
 const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
 
+// How many tiles that wait for a decision stand over the others at once.
+const ROWS = 4
+
 type WallViewEncoded = {
 	readonly accent: string
 	readonly cancel: string
@@ -83,7 +86,9 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 // The wall as its Swift view reads it.
 function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 	const [small, large] = Array.partition(found.tiles, tile =>
-		Option.exists(tile.kind, kind => kind === options.small?.kind) ? Result.succeed(tile) : Result.fail(tile)
+		Option.exists(tile.kind, kind => Array.contains(options.small?.kinds ?? [], kind))
+			? Result.succeed(tile)
+			: Result.fail(tile)
 	)
 	const holders = HashSet.fromIterable(Array.getSomes(Array.map(small, Struct.get('within'))))
 	// The tiles fill the screen, so one more would move them all: what comes back while somebody looks waits until they look again, unless it needs a look or is opened.
@@ -99,9 +104,10 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		)
 	})
 	const opened = Option.filter(standing(options.screen), id => !HashSet.has(holders, id))
-	const [pages, tiles] = Array.partition(Wall.drawn(wall, opened), tile =>
-		Tile.isPage(tile) ? Result.succeed(tile) : Result.fail(tile)
+	const [others, asking] = Array.partition(Wall.drawn(wall, opened), tile =>
+		Array.isReadonlyArrayNonEmpty(tile.acts) ? Result.fail(tile) : Result.succeed(tile)
 	)
+	const [pages, tiles] = Array.partition(others, tile => (Tile.isPage(tile) ? Result.succeed(tile) : Result.fail(tile)))
 	const plans = plansOf(tiles, opened)
 	const squared = Option.isSome(wall.squares)
 	const drawn = Array.map([...tiles, ...pages], tile => ({
@@ -112,6 +118,12 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		}),
 		page: Tile.isPage(tile)
 	}))
+	// Rows over the tiles, a few at once, as the wall never scrolls: the next comes as one is decided.
+	const rows = pipe(
+		asking,
+		Array.take(ROWS),
+		Array.map(tile => ({...tileOf(tile, options, theme), row: true}))
+	)
 	const under = Array.map(small, tile => ({...tileOf(tile, options, theme), small: true}))
 	const view = wallView<never>()
 		.key('wall')
@@ -123,7 +135,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		.prop('narrow', encodeJson(plans.narrow))
 		.prop('opened', Option.getOrElse(opened, Function.constant('')))
 		.prop('running', options.screen.running)
-		.prop('tiles', encodeJson([...drawn, ...under]))
+		.prop('tiles', encodeJson([...rows, ...drawn, ...under]))
 		.prop('wide', encodeJson(plans.wide))
 	// An empty tile opens nothing.
 	if (Option.isNone(options.screen.wall)) return view

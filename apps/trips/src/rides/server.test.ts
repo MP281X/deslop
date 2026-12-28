@@ -27,8 +27,8 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
+import {Owner} from '@deslop/runtime/server/owner'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {
 	ExtractedFlight,
@@ -48,8 +48,8 @@ import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Rides, Places} from './server.ts'
 
+import {FlightAware} from '#flightaware/server.ts'
 import {FaFlight, FaFlights} from '#tracking/contract.ts'
-import {FlightAware} from '#tracking/flightaware.ts'
 import {Tracking} from '#tracking/server.ts'
 
 // An airline pass whose issuer typed its flight, its fields on the pass and on one printed field.
@@ -78,7 +78,6 @@ const TYPED_PASS = `{
 	}
 }`
 
-const USER = UserId.make('github:1')
 const PDF = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])
 
 function ride(number: string, route: readonly [from: string, to: string], departure: string, confirmation: string) {
@@ -154,7 +153,6 @@ function newShare() {
 function submit(text: string) {
 	return Effect.flatMap(Rides, rides =>
 		rides.save(
-			USER,
 			newShare(),
 			Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false}))
 		)
@@ -283,7 +281,6 @@ it.layer(ridesLayer)(test =>
 					// Each replaces the one before it, as the same reservation on another ride.
 					return Effect.andThen(
 						rides.save(
-							USER,
 							newShare(),
 							Effect.succeed(BookingSource.cases.read.make({source, walletPass: read.walletPass}))
 						),
@@ -311,7 +308,7 @@ it.layer(ridesLayer)(test =>
 				Stream.pipeThroughChannel(Zip.encode()),
 				Stream.mkUint8Array
 			)
-			yield* rides.save(USER, newShare(), passBooking(bytes))
+			yield* rides.save(newShare(), passBooking(bytes))
 			assert.deepStrictEqual(
 				Array.map(yield* rides.list, leg => ({
 					airline: leg.airline,
@@ -348,7 +345,7 @@ it.layer(ridesLayer)(test =>
 			const untyped = yield* Stream.make(
 				Zip.file('pass.json', '{"boardingPass":{"primaryFields":[{"key":"f","label":"Flight","value":"FR 1234"}]}}')
 			).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.mkUint8Array)
-			assert.strictEqual(yield* Effect.flip(rides.save(USER, newShare(), passBooking(untyped))), down)
+			assert.strictEqual(yield* Effect.flip(rides.save(newShare(), passBooking(untyped))), down)
 		})
 	)
 )
@@ -361,7 +358,7 @@ it.layer(ridesLayer)(test =>
 			const file = Effect.fnUntraced(function* (ticket: ExtractedFlight, pdf: Uint8Array) {
 				MutableRef.set(next, Effect.succeed([ticket]))
 				const source = BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf}), walletPass: false})
-				yield* rides.save(USER, newShare(), Effect.succeed(source))
+				yield* rides.save(newShare(), Effect.succeed(source))
 				// The newest file comes first.
 				yield* TestClock.adjust('1 second')
 				return yield* newestFile
@@ -418,7 +415,6 @@ it.layer(ridesLayer)(test =>
 			const refreshes = MutableRef.make(0)
 			MutableRef.set(next, Effect.succeed([ride('553', ['FCO', 'LHR'], '2026-11-23T15:40', 'BOARD')]))
 			yield* rides.save(
-				USER,
 				newShare(),
 				Effect.succeed(
 					BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf: PDF}), walletPass: false})
@@ -511,7 +507,13 @@ it.layer(ridesLayer)(test =>
 					})
 				)
 			})
-			yield* Layer.build(Layer.provide(Tracking.layer, Layer.merge(provider, FetchHttpClient.layer)))
+			yield* Layer.build(
+				Layer.provide(Tracking.layer, [
+					provider,
+					FetchHttpClient.layer,
+					Layer.succeed(Owner, {directory: '/data', everyone: false, person: Option.none()})
+				])
+			)
 			const watched = yield* Queue.unbounded<Board>()
 			yield* rides.watch.pipe(
 				Stream.runForEach(event => Queue.offer(watched, event)),
@@ -568,7 +570,7 @@ it.layer(ridesLayer)(test => {
 				flights: [],
 				trains: []
 			})
-			yield* rides.save(USER, newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
+			yield* rides.save(newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
 			const [leg] = yield* rides.list
 			if (Predicate.isUndefined(leg)) return assert.fail('Missing overnight bus')
 			assert.deepStrictEqual(
@@ -602,7 +604,6 @@ it.layer(ridesLayer)(test =>
 			const id = newShare()
 			const opened = MutableRef.make(0)
 			const send = rides.save(
-				USER,
 				id,
 				Effect.gen(function* () {
 					MutableRef.increment(opened)
@@ -662,7 +663,7 @@ it.layer(ridesLayer)(test =>
 					}
 				]
 			})
-			yield* rides.save(USER, newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
+			yield* rides.save(newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
 			assert.deepStrictEqual(
 				Array.map(yield* rides.list, leg => [leg.reservation.coach, leg.reservation.seat]),
 				[[Option.some('7'), Option.none()]]
@@ -679,7 +680,7 @@ it.layer(ridesLayer)(test =>
 			const other = ride('335', ['STN', 'BGY'], '2026-11-25T13:00', 'ONE')
 			MutableRef.set(next, Effect.succeed([pass('ONE', '1A'), other]))
 			const source = BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf: PDF}), walletPass: false})
-			yield* rides.save(USER, newShare(), Effect.succeed(source))
+			yield* rides.save(newShare(), Effect.succeed(source))
 			const before = yield* rides.list
 			yield* share([pass('TWO', '2B')])
 			const board = Option.getOrThrow(yield* Stream.runHead(rides.watch))

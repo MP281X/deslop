@@ -36,7 +36,7 @@ const siteParam = HttpRouter.schemaPathParams(Schema.Struct({site: Schema.String
 
 const noteIdParam = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId}))
 
-// A share the server can never take answers with a 4xx status, which the share extension keeps for Retry instead of sending it again; storage failures stay 500, which it retries.
+// A share the server can never take, or a picture it does not have, answers with a 4xx status, which the share extension keeps for Retry instead of sending it again; storage failures stay 500, which it retries.
 function refusal(error: NotesError) {
 	return Option.match(error.reason, {
 		onNone: () => Effect.fail(error),
@@ -80,10 +80,38 @@ export const notesHttp = layerHttp(
 			'NotesError',
 			refusal
 		)
+		const picture = Effect.catchTag(
+			Effect.gen(function* () {
+				const params = yield* pictureParams
+				const query = yield* HttpServerRequest.schemaSearchParams(
+					Schema.Struct({
+						// A wall's tile asks for a small copy.
+						size: Schema.OptionFromOptionalKey(Schema.Literal('wall')),
+						v: Schema.OptionFromOptionalKey(Schema.String)
+					})
+				)
+				const found = yield* notes.picture(params.id, params.position, {
+					draw: Option.as(query.size, {as: 'wall' as const, make: media.tile}),
+					revision: query.v
+				})
+				return HttpServerResponse.uint8Array(found.image.bytes, {
+					contentType: found.image.type,
+					// An address that names the read its picture is from never changes, so a device shows it again without asking, also offline. A whole one in a small one's place gives way to it soon.
+					headers: {
+						'cache-control':
+							Option.isSome(query.v) && Option.isSome(query.size) === found.small
+								? 'private, max-age=31536000, immutable'
+								: 'private, max-age=300'
+					}
+				})
+			}),
+			'NotesError',
+			refusal
+		)
 		return [
-			route.member('POST', '/api/capture', capture),
-			route.member('POST', '/api/files/:id', file),
-			route.member(
+			route.user('POST', '/api/capture', capture),
+			route.user('POST', '/api/files/:id', file),
+			route.user(
 				'GET',
 				'/api/icons/:site',
 				Effect.gen(function* () {
@@ -97,34 +125,7 @@ export const notesHttp = layerHttp(
 					})
 				})
 			),
-			route.member(
-				'GET',
-				'/api/notes/:id/pictures/:position',
-				Effect.gen(function* () {
-					const params = yield* pictureParams
-					const query = yield* HttpServerRequest.schemaSearchParams(
-						Schema.Struct({
-							// A wall's tile asks for a small copy.
-							size: Schema.OptionFromOptionalKey(Schema.Literal('wall')),
-							v: Schema.OptionFromOptionalKey(Schema.String)
-						})
-					)
-					const found = yield* notes.picture(params.id, params.position, {
-						draw: Option.as(query.size, {as: 'wall' as const, make: media.tile}),
-						revision: query.v
-					})
-					return HttpServerResponse.uint8Array(found.image.bytes, {
-						contentType: found.image.type,
-						// An address that names the read its picture is from never changes, so a device shows it again without asking, also offline. A whole one in a small one's place gives way to it soon.
-						headers: {
-							'cache-control':
-								Option.isSome(query.v) && Option.isSome(query.size) === found.small
-									? 'private, max-age=31536000, immutable'
-									: 'private, max-age=300'
-						}
-					})
-				})
-			)
+			route.user('GET', '/api/notes/:id/pictures/:position', picture)
 		]
 	})
 )

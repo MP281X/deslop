@@ -227,6 +227,19 @@ export class Lobby {
 		)
 	}
 
+	// Whether a place is held, by a line or for somebody who may come back.
+	holds(slot: number) {
+		return this.seats[slot]?.isFree === false
+	}
+
+	// Gives up a place that was only held for somebody to come back to.
+	release(slot: number) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat) || Option.isSome(seat.line)) return
+		seat.key = ''
+		if (this.game.m.on[slot] === 1) this.game.leave(slot)
+	}
+
 	private sit(slot: number, key: string, line: Line) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat)) return false

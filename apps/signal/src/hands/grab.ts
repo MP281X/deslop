@@ -1,22 +1,27 @@
-import {MutableRef, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
-import type {Aim, Aimed} from './aim.ts'
-import type {Signs} from './chalk.ts'
-import type {CordStrokes} from './cord.ts'
+import type {Aim, Aimed, Sighting} from './aim.ts'
+import type {Grip} from './chalk.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
-import type {Dot} from './strokes.ts'
+import {Ink} from './strokes.ts'
+import type {Dot, Strokes} from './strokes.ts'
+import type {Standing} from './subject.ts'
 
-// The chalk on a hold and the grip under the thumb share a target. If they
-// meet on the right, draw just one grip; either place still takes the touch.
+// The sign on what the hook would take, and the grip under the thumb that throws it. Either place takes the touch.
+import {dyesOf} from '#figure/dyes.ts'
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {smaller} from '#rules/math.ts'
-import type {Hold} from '#rules/roofs.ts'
-import {Vec} from '#rules/vector.ts'
+import {clamp, larger, smaller} from '#rules/math.ts'
+import type {Vec} from '#rules/vector.ts'
+import {RINGS} from '#rules/wire.ts'
 
-const SLANT = -0.35
 const TOUCH = 64
+// Milliseconds a press waits for the throw to become possible again.
+const WAITS = 1200
+// Points from tip to tail of the arrow, and of each half of its head.
+const LONG = 40
+const HEAD = 18
 function low(height: number) {
 	return smaller(340, height * 0.46)
 }
@@ -35,37 +40,59 @@ export function visible(lens: Lens, point: Vec, options: {readonly kept: boolean
 		at.far >= 0.3 &&
 		at.x > lens.left + 44 - k &&
 		at.x < lens.wide - lens.right - 44 + k &&
-		at.y > lens.top + (at.x < lens.left + 222 ? 84 : 52) - k &&
+		at.y > lens.top + (at.x < lens.left + lens.life + 40 ? 56 : 28) - k &&
 		at.y < lens.high - (corner ? low(lens.high) + 22 : 90) + k
 	)
 }
 
-function along(lens: Lens, p: Vec, x: number, z: number) {
-	const a = lens.project(new Vec(p.x - x * 0.4, p.y, p.z - z * 0.4))
-	const b = lens.project(new Vec(p.x + x * 0.4, p.y, p.z + z * 0.4))
-	if (a.far <= 0.1 || b.far <= 0.1) return 0
-	const angle = Math.atan2(b.y - a.y, b.x - a.x)
-	if (angle > Math.PI / 2) return angle - Math.PI
-	return angle < -Math.PI / 2 ? angle + Math.PI : angle
+// A friend's in the colours of his cloak, an enemy's red, a ring's like chalk.
+function inksOf(who: number, standing: readonly Standing[]) {
+	if (who >= RINGS) return {main: Ink.Bone, trim: Ink.Bone}
+	return pipe(
+		standing,
+		Array.findFirst(one => one.nth === Number.increment(who)),
+		Option.flatMap(one => dyesOf(one.colour)),
+		Option.getOrElse(() => ({main: Ink.Red, trim: Ink.Red}))
+	)
 }
 
-type Seen = {readonly at: Vec; readonly key: number; readonly kind: string; readonly side: number}
+function arrow(strokes: Strokes, tip: Dot, way: Dot, ink: {readonly main: number; readonly trim: number}) {
+	function line(from: Dot, half: number, seed: number) {
+		strokes.add({
+			alpha: 0.96,
+			by: {x: (from.x + tip.x) * 0.5, y: (from.y + tip.y) * 0.5},
+			end: 1,
+			from,
+			half,
+			ink: seed === 1 ? ink.trim : ink.main,
+			rim: 2.2,
+			seed,
+			start: 0,
+			tear: 0.6,
+			to: tip
+		})
+	}
+	line({x: tip.x - way.x * LONG, y: tip.y - way.y * LONG}, 2.6, 1)
+	for (const side of [-1, 1]) {
+		line(
+			{x: tip.x - (way.x + side * way.y * 0.75) * HEAD, y: tip.y - (way.y - side * way.x * 0.75) * HEAD},
+			3.2,
+			side + 3
+		)
+	}
+}
 
 export class Grab {
 	held = false
-	private aimed = Option.none<Aimed>()
-	private down = Option.none<Aimed>()
-	private last = Option.none<Aimed>()
-	private seenAt = -1e9
-	private request = Option.none<{readonly mark: Aimed; readonly start: number}>()
 	dry = false
 	private aim = Option.none<Aim>()
-
+	private aimed = Option.none<Aimed>()
 	private readonly edges: () => Edges
-	private readonly keys = MutableRef.make(0)
-	private sign = Option.none<Seen>()
-	private shared = false
+	private last = Option.none<Aimed>()
+	private request = Option.none<{readonly mark: Aimed; readonly start: number}>()
+	private seenAt = -1e9
 	private target = Option.none<Dot>()
+	private down = Option.none<Aimed>()
 
 	constructor(edges: () => Edges) {
 		this.edges = edges
@@ -101,13 +128,12 @@ export class Grab {
 	}
 	retry(at: number) {
 		return Option.flatMap(this.request, one => {
-			const age = at - one.start
-			const hold = Option.flatMap(this.aim, aim => aim.pressed(one.mark, age))
-			if (Option.isSome(hold) || age > 1200) {
+			const takes = Option.exists(this.aim, aim => aim.takes(one.mark))
+			if (takes || at - one.start > WAITS) {
 				this.request = Option.none()
-				this.dry = Option.isNone(hold)
+				this.dry = !takes
 			}
-			return hold
+			return takes ? Option.some(one.mark.who) : Option.none<number>()
 		})
 	}
 	leave() {
@@ -121,78 +147,60 @@ export class Grab {
 		this.last = Option.none()
 		this.target = Option.none()
 	}
-	see(me: Fighter, aim: Aim, from: Parameters<Aim['look']>[0]) {
+	see(me: Fighter, aim: Aim, from: Sighting) {
 		if (me.dead || !Option.contains(this.aim, aim)) this.clear()
 		this.aim = Option.some(aim)
-		this.aimed = me.act.hauls ? Option.none() : aim.look(from)
+		this.aimed = aim.find(from)
 		if (Option.isSome(this.aimed)) {
 			this.last = this.aimed
 			this.seenAt = performance.now()
 		}
 	}
-	write(
-		me: Fighter,
-		lens: Lens,
-		options: {readonly at: number; readonly quiet: boolean; readonly still: boolean},
-		brush: {readonly chalk: Signs; readonly cords: CordStrokes}
-	) {
-		const rim = pipe(
-			this.aimed,
-			Option.map(mark => (mark.hold.who >= 0 ? mark.hold.to : mark.sign)),
-			Option.orElse(() => me.hook.landing),
-			Option.map(to =>
-				brush.cords.ring(to, options.at, {
-					foe: Option.match(this.aimed, {onNone: () => me.hook.who >= 0, onSome: mark => mark.hold.who >= 0}),
-					still: options.still
-				})
-			)
-		)
-		const mark = pipe(
-			this.aimed,
-			Option.filter(() => !me.act.hauls),
-			Option.map(aimed => this.grip(aimed, lens, options, rim))
-		)
-		if (Option.isNone(mark)) {
-			this.sign = Option.none()
-			if (!me.act.hauls) this.shared = false
-		}
-		if (Option.isSome(mark)) this.target = Option.map(mark, grip => grip.at)
-		brush.chalk.put(0, mark, options.at)
-		const show = !options.quiet && !this.shared && (Option.isSome(mark) || me.act.hauls)
-		brush.chalk.put(
-			1,
-			show ? Option.some({angle: SLANT, at: this.place, held: this.held, key: 0}) : Option.none(),
-			options.at
-		)
+
+	button(me: Fighter, options: {readonly quiet: boolean}) {
+		return !options.quiet && (Option.isSome(this.aimed) || me.hook.taut)
+			? Option.some<Grip>({angle: -0.35, at: this.place, held: this.held})
+			: Option.none<Grip>()
 	}
 
-	private grip(aimed: Aimed, lens: Lens, options: {readonly quiet: boolean}, rim: Option.Option<Vec>) {
-		const at = lens.project(aimed.sign, {absolute: true})
-		const foe = aimed.hold.who >= 0
-		if (!foe) {
-			Option.map(rim, top => {
-				at.y = lens.project(top, {absolute: true}).y - 23
-			})
-		}
-		this.shared = !options.quiet && distance(at, this.place) < (this.shared ? 160 : 130)
-		return {
-			angle: foe ? SLANT : along(lens, aimed.sign, aimed.hold.out.z, -aimed.hold.out.x),
-			at,
-			held: this.shared && this.held,
-			key: this.key(aimed.hold, foe ? `enemy${aimed.hold.who}` : 'roof')
-		}
-	}
-	private key(hold: Hold, kind: string) {
-		const old = Option.getOrUndefined(this.sign)
-		const rise = hold.at.y - (old?.at.y ?? 0)
-		const key =
-			Predicate.isNotUndefined(old) &&
-			old.kind === kind &&
-			old.side === hold.side &&
-			(hold.who >= 0 || Math.hypot(hold.at.x - old.at.x, rise, hold.at.z - old.at.z) < 1.5)
-				? old.key
-				: MutableRef.incrementAndGet(this.keys)
-		this.sign = Option.some({at: hold.at, key, kind, side: hold.side})
-		return key
+	// Beside whom the hook would take, on the side away from him so that his own body never covers it, and under a ring: an
+	// arrow to him if it comes, away from him if he goes. Where the key belongs.
+	sign(me: Fighter, page: {readonly lens: Lens; readonly standing: readonly Standing[]; readonly strokes: Strokes}) {
+		return Option.map(this.aimed, mark => {
+			const at = page.lens.project(mark.at)
+			const own = page.lens.project(me.rig.chest.at, {absolute: true})
+			const far = larger(1, distance(own, at))
+			const way = {x: (own.x - at.x) / far, y: (own.y - at.y) / far}
+			const metre = page.lens.metre(at.far)
+			const side = at.x < own.x ? -1 : 1
+			const mid =
+				mark.who < RINGS
+					? {
+							x: clamp(
+								own.x +
+									side *
+										larger(
+											Math.abs(at.x - own.x) + clamp(metre * 0.7, 30, 80),
+											smaller(110, page.lens.metre(own.far) * 0.7 + 14)
+										),
+								page.lens.left + 30,
+								page.lens.wide - page.lens.right - 30
+							),
+							y: at.y
+						}
+					: {
+							x: at.x + way.x * (clamp(metre * 0.5, 14, 70) + LONG / 2),
+							y: at.y + way.y * (clamp(metre * 0.5, 14, 70) + LONG / 2)
+						}
+			const to = mark.comes ? way : {x: -way.x, y: -way.y}
+			arrow(
+				page.strokes,
+				{x: mid.x + (to.x * LONG) / 2, y: mid.y + (to.y * LONG) / 2},
+				to,
+				inksOf(mark.who, page.standing)
+			)
+			this.target = Option.some(at)
+			return {x: mid.x + side * 34, y: mid.y} satisfies Dot
+		})
 	}
 }

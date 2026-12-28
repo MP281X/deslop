@@ -1,25 +1,19 @@
-import {Array, Context, DateTime, Effect, Function, Layer, MutableHashMap, Option, Schema, String, Struct} from 'effect'
+import {Array, Context, DateTime, Effect, Function, Layer, MutableHashMap, Option, Struct} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
-import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {layerMigrations} from '@deslop/runtime/server/migrations'
+import {Owner} from '@deslop/runtime/server/owner'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
-import {Lookups} from './contract.ts'
-import {FlightAware, asLookupError} from './flightaware.ts'
-import {migrations} from './migrations.ts'
 import {designatorOf, flightTracking, isDue, pickFlight, providerOf, trackingIdentity} from './status.ts'
 import type {TrackingIdentity} from './status.ts'
 import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, italoTracking, lookupTrenitalia} from './trains.ts'
 
-import {Ride, RidesError} from '#rides/contract.ts'
+import {FlightAware, asLookupError} from '#flightaware/server.ts'
+import {Ride} from '#rides/contract.ts'
 import {Rides} from '#rides/server.ts'
-
-// FlightAware's personal plan includes $5 a month, a thousand lookups.
-const MONTHLY_LOOKUPS = 1000
 
 function trainRequest(url: string) {
 	return HttpClientRequest.get(url, {headers: {'user-agent': BROWSER}})
@@ -53,30 +47,16 @@ const trenitalia = Effect.fnUntraced(function* (train: Ride, now: DateTime.Utc) 
 // What FlightAware and the train operators say of the coming rides, asked one ride after another; one that cannot be read keeps what it had and never holds up another.
 export class Tracking extends Context.Service<Tracking>()('@deslop/trips/tracking/server/Tracking', {
 	make: Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
+		const owner = yield* Owner
 		const rides = yield* Rides
 		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const byDesignator = (yield* FlightAware).flights
 		if (Option.isNone(byDesignator)) yield* Effect.logWarning('Flight tracking is off: AEROAPI_KEY is not configured.')
 
-		// Counts a lookup before it is sent, so the allowance holds across restarts; no row once the month's are spent.
-		const spend = SqlSchema.findOneOption({
-			Request: Schema.String,
-			Result: Lookups,
-			execute: month => sql`
-				INSERT INTO ${sql(Lookups.table)} (month, calls) VALUES (${month}, 1)
-				ON CONFLICT (month) DO UPDATE SET calls = calls + 1 WHERE calls < ${MONTHLY_LOOKUPS}
-				RETURNING *
-			`
-		})
 		const providers = {
 			flightaware: Effect.fnUntraced(function* (ride: Ride, now: DateTime.Utc) {
 				if (Option.isNone(byDesignator)) return Option.none()
-				const month = String.slice(DateTime.formatIso(now), 0, 7)
-				if (Option.isNone(yield* spend(month))) {
-					return yield* RidesError.make({message: `FlightAware's ${MONTHLY_LOOKUPS} lookups for ${month} are used up.`})
-				}
-				const answer = yield* byDesignator.value(designatorOf(ride), ride.departs, now)
+				const answer = yield* byDesignator.value(designatorOf(ride), {departs: ride.departs, now, person: owner.person})
 				return Option.map(pickFlight(answer.flights, ride), found => flightTracking(found, now, ride.live))
 			}),
 			italo,
@@ -116,7 +96,5 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		)
 	})
 }) {
-	static readonly migrations = layerMigrations('tracking_migrations', migrations)
-
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
+	static readonly layer = Layer.effect(this, this.make)
 }

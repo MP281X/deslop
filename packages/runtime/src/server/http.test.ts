@@ -17,18 +17,21 @@ import {serverMiddleware} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 import {namesTrace} from './rpc.ts'
 import {fileAnswer, isStray} from './site.ts'
-import {Strangers} from './strangers.ts'
+import {OpenTo} from './strangers.ts'
 
 import {
+	Account,
 	AuthError,
 	CLIENT_HEADER,
+	PORT_HEADER,
 	SESSION_COOKIE,
 	SIGNED_IN_COOKIE,
 	SIGNED_OUT_COOKIE,
+	STATED_PORT_HEADER,
 	UserId,
-	isSignedIn
+	signedInAs
 } from '#shared/auth.ts'
-import {Account} from '#shared/schema.ts'
+import type {Access} from '#shared/auth.ts'
 
 const KEPT = 'Max-Age=2592000; Domain=example.test; Path=/; Secure; SameSite=Lax'
 const GONE = 'Max-Age=0; Domain=example.test; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax'
@@ -40,7 +43,7 @@ const LOCAL = Origins.of({app: new URL('http://localhost:5101'), domain: Option.
 const seen = Effect.fnUntraced(function* (
 	peer: string,
 	headers: Readonly<Record<string, string>>,
-	options: {readonly origins?: Origins['Service']; readonly path?: string; readonly strangers?: boolean} = {}
+	options: {readonly open?: Access; readonly origins?: Origins['Service']; readonly path?: string} = {}
 ) {
 	const request = HttpServerRequest.fromWeb(
 		new Request(new URL(options.path ?? '/', app), {headers: {host: app.host, ...headers}})
@@ -48,12 +51,14 @@ const seen = Effect.fnUntraced(function* (
 	const response = yield* serverMiddleware(
 		Effect.gen(function* () {
 			const inner = yield* HttpServerRequest.HttpServerRequest
-			// An app strangers open has their address in that header alone, which no record prints.
-			assert.strictEqual(Option.isNone(inner.remoteAddress), yield* Strangers)
-			return HttpServerResponse.empty({headers: {seen: inner.headers[CLIENT_HEADER] ?? 'nobody'}, status: 200})
+			// An app others than the admin open has their address in that header alone, which no record prints.
+			assert.strictEqual(Option.isNone(inner.remoteAddress), (yield* OpenTo) !== 'admin')
+			const port = inner.headers[PORT_HEADER]
+			const caller = `${inner.headers[CLIENT_HEADER] ?? 'nobody'}${Predicate.isUndefined(port) ? '' : ` from ${port}`}`
+			return HttpServerResponse.empty({headers: {seen: caller}, status: 200})
 		})
 	).pipe(
-		Effect.provideService(Strangers, options.strangers ?? false),
+		Effect.provideService(OpenTo, options.open ?? 'admin'),
 		Effect.provideService(HttpServerRequest.HttpServerRequest, request.modify({remoteAddress: Option.some(peer)})),
 		Effect.provideService(Origins, options.origins ?? PUBLIC)
 	)
@@ -78,12 +83,39 @@ it.effect.each([
 		{[CLIENT_HEADER]: '100.64.0.1', 'x-forwarded-for': '203.0.113.4'},
 		'203.0.113.4'
 	],
-	['a call from this machine itself names nobody', '127.0.0.1', {[CLIENT_HEADER]: '100.64.0.1'}, 'nobody']
+	['a call from this machine itself names nobody', '127.0.0.1', {[CLIENT_HEADER]: '100.64.0.1'}, 'nobody'],
+	[
+		'the proxy names the port',
+		'127.0.0.1',
+		{[STATED_PORT_HEADER]: 'HTTP/2.0 40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4 from 40000'
+	],
+	[
+		'not one of HTTP/3, which is no TCP port',
+		'127.0.0.1',
+		{[STATED_PORT_HEADER]: 'HTTP/3.0 40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4'
+	],
+	[
+		'nor one a caller made up',
+		'127.0.0.1',
+		{[STATED_PORT_HEADER]: '40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4'
+	],
+	[
+		'nor one under the name the apps read, which a proxy passes on',
+		'127.0.0.1',
+		{[PORT_HEADER]: 'HTTP/1.1 40000', 'x-forwarded-for': '203.0.113.4'},
+		'203.0.113.4'
+	],
+	['nor one from a peer that is no proxy', '198.51.100.7', {[STATED_PORT_HEADER]: 'HTTP/1.1 40000'}, '198.51.100.7'],
+	['nor one without a client', '127.0.0.1', {[STATED_PORT_HEADER]: 'HTTP/1.1 40000'}, 'nobody']
 ] as const)(
 	'%s',
 	Effect.fnUntraced(function* (call) {
 		assert.strictEqual(yield* seen(call[1], call[2]), call[3])
-		assert.strictEqual(yield* seen(call[1], call[2], {strangers: true}), call[3])
+		assert.strictEqual(yield* seen(call[1], call[2], {open: 'user'}), call[3])
+		assert.strictEqual(yield* seen(call[1], call[2], {open: 'guest'}), call[3])
 	})
 )
 
@@ -163,7 +195,7 @@ it.effect.each([
 		'a signed-in browser keeps its pages for as long as its session lasts unused',
 		true,
 		{},
-		[`${SIGNED_IN_COOKIE}=1; ${KEPT}`]
+		[`${SIGNED_IN_COOKIE}=github%3A1; ${KEPT}`]
 	],
 	[
 		'a sign-out Gateway never heard stays one, though the session still opens the app',
@@ -197,10 +229,8 @@ it.effect.each([
 )
 
 it('a saved page opens only while a server says someone is signed in and nobody signed out since', () => {
-	assert.isTrue(isSignedIn({[SIGNED_IN_COOKIE]: '1'}))
-	assert.isFalse(isSignedIn(BOTH))
-	assert.isFalse(isSignedIn({}))
-	assert.isFalse(isSignedIn({[SIGNED_IN_COOKIE]: ''}))
+	assert.deepStrictEqual(signedInAs({[SIGNED_IN_COOKIE]: 'github:1'}), Option.some('github:1'))
+	for (const cookies of [BOTH, {}, {[SIGNED_IN_COOKIE]: ''}]) assert.isTrue(Option.isNone(signedInAs(cookies)))
 })
 
 it('takes the trace a caller names only by real ids', () => {

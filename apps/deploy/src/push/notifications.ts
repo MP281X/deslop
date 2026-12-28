@@ -12,6 +12,7 @@ export const deployNotifications = Layer.unwrap(
 		const health = yield* MachineHealth
 
 		return layerNotifications({
+			access: 'admin',
 			cooldown: '30 minutes',
 			every: '30 seconds',
 			read: Effect.gen(function* () {

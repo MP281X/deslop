@@ -36,7 +36,7 @@
 }
 
 .ui-row:empty,
-.ui-row:has(+ .ui-row[data-apart], > .ui-squares-week) {
+.ui-row:has(+ .ui-row[data-apart], + .ui-row-acts + .ui-row[data-apart], > .ui-squares-week) {
 	border-bottom-color: var(--line);
 }
 
@@ -47,6 +47,10 @@
 	display: grid;
 	grid-column: name;
 	overflow-wrap: anywhere;
+}
+/* A name beside no graph takes its room as well. */
+.ui-row:not(:has(> .ui-graph)) > .ui-row-name {
+	grid-column: name / end;
 }
 .ui-row-name > span + span {
 	color: var(--muted);
@@ -62,6 +66,16 @@
 	text-align: end;
 	color: var(--muted);
 	font-variant-numeric: tabular-nums;
+}
+
+/* What decides about an item stands where its row ends. */
+.ui-row-acts {
+	display: flex;
+	grid-column: end;
+	align-self: center;
+	justify-self: end;
+	gap: 8px;
+	padding-inline-end: var(--gutter);
 }
 
 .ui-row > .ui-graph {

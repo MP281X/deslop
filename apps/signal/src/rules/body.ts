@@ -35,11 +35,20 @@ export type Kind = {
 	readonly foe: boolean
 	readonly motions: Readonly<Record<string, Motion>>
 	readonly name: typeof KindName.Type
+	// Kilograms: on the hook an enemy lighter than he is comes to him, and to any other he goes himself.
+	readonly weight: number
 }
 
-export const HERO_KIND: Kind = {build: HERO, carry: HERO_CARRY, foe: false, motions: HERO_MOTIONS, name: 'hero'}
+export const HERO_KIND: Kind = {
+	build: HERO,
+	carry: HERO_CARRY,
+	foe: false,
+	motions: HERO_MOTIONS,
+	name: 'hero',
+	weight: 90
+}
 export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
-	{build: FOE, carry: FOE_CARRY, foe: true, motions: FOE_MOTIONS, name: 'first'}
+	{build: FOE, carry: FOE_CARRY, foe: true, motions: FOE_MOTIONS, name: 'first', weight: 400}
 ]
 
 // The names a move goes by, kept as their place here. Some stand for several moves.
@@ -239,6 +248,8 @@ export abstract class Body {
 	start(name: string, options: StartOptions = {}) {
 		if (name === 'leap' && this.hook.waits) return this.act
 		const def = this.kind.motions[options.as ?? name] ?? NOTHING.def
+		// Whatever he begins on somebody's rope frees him of it, and who falls lets go of his own.
+		if (this.hook.towed || def.lying) this.hook.drop()
 		this.bearing.hold(def.blend)
 		this.act = new Act(name, def)
 		this.begun = Number.increment(this.begun)
@@ -285,10 +296,6 @@ export abstract class Body {
 
 	// Off the ground, at once.
 	jump() {
-		if (this.hook.flying) {
-			this.hook.kick()
-			return
-		}
 		const wish = exactHypot(this.want.x, this.want.z)
 		if (wish > 0.3) {
 			const speed = larger(exactHypot(this.velocity.x, this.velocity.z), 4.4)
@@ -331,6 +338,10 @@ export abstract class Body {
 		if (dt <= 0) return
 		this.breath += this.dead ? 0 : dt * (1.75 + this.feet.gone * 2.2 + this.tired * 3)
 		this.slack = this.dead ? smaller(1, this.slack + dt * 2) : 0
+		if (this.hook.dragged) {
+			this.hook.drag(dt)
+			return
+		}
 		// Nothing of it moves by itself any more.
 		if (this.dead && this.act.t >= this.act.def.rest) {
 			this.velocity.put(0, 0, 0)
@@ -661,13 +672,12 @@ export abstract class Body {
 	}
 
 	touchdown() {
-		if (this.hook.holdsDown()) {
+		if (this.hook.waits) {
 			this.alt = 0
 			this.vy = 0
 			return
 		}
 		const act: Act = this.act
-		if (act.flies && this.vy > (act.hauls ? -17 : -22)) this.vy = larger(this.vy, -9.4)
 		const speed = -this.vy
 		this.alt = 0
 		this.vy = 0
@@ -685,7 +695,6 @@ export abstract class Body {
 			this.velocity.z *= 0.2
 		}
 		if (this.act.flies) this.stop()
-		if (!this.act.flies) this.hook.over()
 	}
 
 	// Moved out of something in the same step: planted feet stay, the legs follow.

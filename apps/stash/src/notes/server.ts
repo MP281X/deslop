@@ -19,7 +19,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
 import {layerMigrations} from '@deslop/runtime/server/migrations'
-import {dataDirectory} from '@deslop/runtime/server/store'
+import {Owner} from '@deslop/runtime/server/owner'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {answered} from '@deslop/runtime/shared/spans'
 
@@ -225,9 +225,4 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		Layer.effect(this, this.make(directory)).pipe(Layer.provide(this.migrations), Layer.provide(Digest.layerWebCrypto))
 }
 
-export const layerNotes = Layer.unwrap(
-	Effect.mapBoth(dataDirectory, {
-		onFailure: cause => NotesError.make({cause: Option.some(cause), message: 'The notes folder could not be read.'}),
-		onSuccess: Notes.layer
-	})
-)
+export const layerNotes = Layer.unwrap(Owner.useSync(owner => Notes.layer(owner.directory)))

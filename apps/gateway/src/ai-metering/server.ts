@@ -61,7 +61,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				const bounds = Predicate.isUndefined(options.elapsed)
 					? {end: Number.decrement(until), start: until - options.hours * HOUR}
 					: {end: DateTime.toEpochMillis(options.elapsed.end), start: DateTime.toEpochMillis(options.elapsed.start)}
-				yield* Effect.annotateCurrentSpan({hours: options.hours, userId: owner})
+				yield* Effect.annotateCurrentSpan('hours', options.hours)
 				return yield* listHours({...bounds, hours: options.hours, owner})
 			}, outageUnlessRefused('AI usage storage failed')),
 			// Counts one call a provider took. A count that fails to save never fails the call.

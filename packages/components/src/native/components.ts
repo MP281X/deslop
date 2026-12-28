@@ -5,7 +5,7 @@ import {Option} from 'effect'
 import type {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
-import {Modifier, SECONDARY} from './modifiers.ts'
+import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
 import {unavailableView} from './states.ts'
 import {system} from './swift-ui.ts'
@@ -75,10 +75,6 @@ function signInView<M>(options: SignInOptions) {
 					Modifier.cases.accessibilityAddTraits.make({traits: ['isHeader']}),
 					Modifier.cases.padding.make({bottom: Option.some(6)})
 				]),
-			system
-				.Text<M>()
-				.prop('text', SIGN_IN.subtitle)
-				.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 			...Option.toArray(
 				Option.map(options.failure, cause =>
 					system

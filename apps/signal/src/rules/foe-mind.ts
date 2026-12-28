@@ -400,7 +400,10 @@ export class FoeMind {
 	}
 
 	decide() {
-		if (this.order.active && (this.me.dead || !this.table.hunting(this.me.slot, this.order.target) || !this.fights)) {
+		if (
+			this.order.active &&
+			(this.me.dead || this.me.hook.towed || !this.table.hunting(this.me.slot, this.order.target) || !this.fights)
+		) {
 			if (!this.me.dead && this.me.act.name === this.order.move && this.me.act.t < this.bitesAt()) this.me.stop()
 			this.cancel()
 		}

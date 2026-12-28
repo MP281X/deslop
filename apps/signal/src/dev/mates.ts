@@ -3,7 +3,6 @@
 import {Array, Function, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Aim} from '#hands/aim.ts'
-import type {Tops} from '#hands/tops.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {Game} from '#rules/game.ts'
 import {smaller, wrap} from '#rules/math.ts'
@@ -15,6 +14,7 @@ const REACH = 2.2
 // Steps from one cut to the next, and from one throw of the hook to the next.
 const CUTS = 46
 const THROWS = 3 * HZ
+const EIGHTHS = Array.makeBy(8, nth => (nth * Math.PI) / 4)
 
 export const Doing = Schema.Literals(['walk', 'fight', 'hook'])
 
@@ -36,14 +36,12 @@ export class Mate {
 	readonly slot: number
 	private aim = Option.none<{readonly eye: Aim; readonly me: Fighter}>()
 	private readonly game: Game
-	private readonly tops: Tops
 	// The blow he has already answered.
 	private met = Option.none<Fighter['act']>()
 
-	constructor(game: Game, slot: number, tops: Tops) {
+	constructor(game: Game, slot: number) {
 		this.game = game
 		this.slot = slot
-		this.tops = tops
 	}
 
 	private foe(slot: number) {
@@ -112,33 +110,31 @@ export class Mate {
 			this.aim,
 			Option.filter(aim => aim.me === me),
 			Option.getOrElse(() => {
-				const made = {eye: new Aim(me, this.game.land, slot => this.foe(slot), this.tops), me}
+				// Nobody pulls the one who plays: he is looking at something.
+				const made = {eye: new Aim(me, this.game.land, slot => (slot === 0 ? Option.none() : this.foe(slot))), me}
 				this.aim = Option.some(made)
 				return made
 			})
 		).eye
 	}
 
+	// At the first friend, enemy or ring he finds, each time from another side of him.
 	private throws(input: ActorInput, me: Fighter, tick: number) {
 		const out: ActorInput = input
-		return Option.match(
-			this.eyeOf(me).look({
-				eye: me.rig.head.at,
-				now: (tick * 1000) / HZ,
-				pitch: 0.25,
-				shows: Function.constTrue,
-				yaw: wrap(me.yaw + tick * 0.7)
-			}),
-			{
+		const eye = this.eyeOf(me)
+		return pipe(
+			EIGHTHS,
+			Array.findFirst(turn =>
+				eye.find({eye: me.rig.head.at, pitch: 0.25, shows: Function.constTrue, yaw: wrap(tick * 0.7 + turn)})
+			),
+			Option.match({
 				onNone: Function.constFalse,
 				onSome: mark => {
 					out.word = Word.Hook
-					out.side = mark.hold.side
-					out.to.set(mark.hold.to)
-					out.who = mark.hold.who
+					out.who = mark.who
 					return true
 				}
-			}
+			})
 		)
 	}
 }

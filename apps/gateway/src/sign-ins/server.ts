@@ -3,13 +3,15 @@ import {Context, Effect, Layer, Option, Redacted, Result, Schema, String, pipe} 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
 
+import {networksOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, CLIENT_HEADER, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 
 import {signInTarget} from './shared.ts'
 
 import {GitHubOAuthState, SignInApp, SignInParams} from '#github/contract.ts'
-import {GitHub, noAccess, ownerId} from '#github/server.ts'
+import {GitHub, ownerId} from '#github/server.ts'
+import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
 function invalid(cause: unknown) {
@@ -26,6 +28,7 @@ function sealedBy(headers: Headers.Headers, state: GitHubOAuthState) {
 export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-ins/server/SignIns', {
 	make: Effect.gen(function* () {
 		const github = yield* GitHub
+		const people = yield* People
 		const sessions = yield* Sessions
 		const owner = yield* ownerId
 		const canonical = (yield* Origins).app.origin
@@ -50,24 +53,35 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 							invalid
 						)
 						const profile = yield* github.finish(code, pending)
-						if (UserId.make(`github:${profile.id}`) !== owner) return yield* noAccess
-						return yield* sessions.create({
-							address: Option.fromNullishOr(headers[CLIENT_HEADER]),
+						const userId = UserId.make(`github:${profile.id}`)
+						// Anyone else asks by signing in, and is known by that session once the admin approves them.
+						if (userId !== owner) {
+							yield* people.ask({id: userId, name: profile.login, networks: networksOf(headers)})
+						}
+						const secret = yield* sessions.create({
+							// Where from is only ever kept of the admin's own browsers.
+							address: userId === owner ? Option.fromNullishOr(headers[CLIENT_HEADER]) : Option.none(),
 							browser: headers['user-agent'] ?? 'Browser',
 							name: profile.login,
-							unclaimed: Option.isSome(pending.app)
+							unclaimed: Option.isSome(pending.app),
+							userId
 						})
+						return {secret, userId}
 					}),
 					asAuthError('Cannot finish the sign-in'),
 					Effect.result
 				)
 				if (Option.isSome(pending.app)) {
-					const answer = Result.isSuccess(signed) ? {session: signed.success} : {error: signed.failure.message}
+					const answer = Result.isSuccess(signed) ? {session: signed.success.secret} : {error: signed.failure.message}
 					const target = `${canonical}/signed-in/${pending.app.value}?${new URLSearchParams(answer)}`
 					return {session: Option.none(), state, target}
 				}
 				if (Result.isSuccess(signed)) {
-					return {session: Option.some(Redacted.make(signed.success)), state, target: pending.next}
+					return {
+						session: Option.some({...signed.success, secret: Redacted.make(signed.success.secret)}),
+						state,
+						target: pending.next
+					}
 				}
 				// GitHub has spent the code by now, so the person lands where a new sign-in starts, told why this one failed.
 				const failed = new URLSearchParams({error: signed.failure.message, next: pending.next})

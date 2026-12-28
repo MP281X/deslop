@@ -35,12 +35,8 @@ import {
 	VisitorId
 } from '#presence/contract.ts'
 
-function guest(id: string) {
-	return Effect.succeed(VisitorId.make(id))
-}
-
-const OBSERVER = guest('observer')
-const GUEST = guest('a3b4c5d6e7')
+const OBSERVER = VisitorId.make('observer')
+const GUEST = VisitorId.make('a3b4c5d6e7')
 const join = JoinVisitor.make({at: Option.none(), color: '#da702c', watch: true})
 const onCv = JoinVisitor.make({at: Option.none(), color: '#da702c', watch: false})
 
@@ -61,7 +57,7 @@ function at(id: VisitorId, x: number, y: number) {
 // A tab in the room: its cursor's public id, the scene it read last, a wait for the first scene that matches, and how many scenes it has read.
 const tab = Effect.fnUntraced(function* (
 	presence: typeof Presence.Service,
-	session: ReturnType<typeof guest>,
+	session: VisitorId,
 	connection: number,
 	payload: JoinVisitor = join
 ) {
@@ -179,7 +175,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const observer = yield* tab(presence, OBSERVER, 0)
-		yield* Effect.forEach(Array.range(1, 5), index => tab(presence, guest(`visitor-${index}`), index), {
+		yield* Effect.forEach(Array.range(1, 5), index => tab(presence, VisitorId.make(`visitor-${index}`), index), {
 			concurrency: 1,
 			discard: true
 		})
@@ -202,12 +198,16 @@ it.effect(
 	'admits 128 guests and 256 sockets',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		yield* Effect.forEach(Array.range(0, 127), index => tab(presence, guest(`visitor-${index}`), 1000 + index), {
-			concurrency: 1,
-			discard: true
-		})
-		assert.instanceOf(yield* Effect.flip(Stream.runHead(presence.join(join, 5000, guest('overflow')))), PresenceError)
-		const shared = guest('visitor-0')
+		yield* Effect.forEach(
+			Array.range(0, 127),
+			index => tab(presence, VisitorId.make(`visitor-${index}`), 1000 + index),
+			{concurrency: 1, discard: true}
+		)
+		assert.instanceOf(
+			yield* Effect.flip(Stream.runHead(presence.join(join, 5000, VisitorId.make('overflow')))),
+			PresenceError
+		)
+		const shared = VisitorId.make('visitor-0')
 		yield* Effect.forEach(Array.range(0, 127), index => tab(presence, shared, 2000 + index), {
 			concurrency: 1,
 			discard: true
@@ -244,7 +244,7 @@ it.effect(
 			Stream.runForEach(() => Ref.update(received, Number.increment)),
 			Effect.forkScoped
 		)
-		const own = yield* GUEST
+		const own = GUEST
 		yield* publish
 		const reading = yield* observer.until(next => Array.length(next.visitors) === 2)
 		assert.deepStrictEqual(
@@ -290,10 +290,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const sharedPreference = JoinVisitor.make({at: Option.none(), color: PREFERRED[0], watch: true})
-		yield* tab(presence, guest('visitor-1'), 1, sharedPreference)
-		const second = yield* tab(presence, guest('visitor-2'), 2, sharedPreference)
-		yield* tab(presence, guest('visitor-3'), 3, sharedPreference)
-		const fourth = yield* tab(presence, guest('visitor-4'), 4, sharedPreference)
+		yield* tab(presence, VisitorId.make('visitor-1'), 1, sharedPreference)
+		const second = yield* tab(presence, VisitorId.make('visitor-2'), 2, sharedPreference)
+		yield* tab(presence, VisitorId.make('visitor-3'), 3, sharedPreference)
+		const fourth = yield* tab(presence, VisitorId.make('visitor-4'), 4, sharedPreference)
 		yield* publish
 
 		const full = yield* fourth.latest
@@ -305,7 +305,7 @@ it.effect(
 		const freed = Option.getOrThrow(Array.findFirst(full.visitors, Visitor.withId(second.own))).color
 		yield* Fiber.interrupt(second.fiber)
 		yield* publish
-		const replacement = yield* tab(presence, guest('visitor-5'), 5, sharedPreference)
+		const replacement = yield* tab(presence, VisitorId.make('visitor-5'), 5, sharedPreference)
 		yield* publish
 		const afterReplace = yield* replacement.latest
 		assert.deepStrictEqual(
@@ -318,7 +318,7 @@ it.effect(
 		)
 
 		assert.strictEqual(HashSet.size(HashSet.fromIterable(Color.literals)), ROOM_SIZE)
-		const overflow = yield* tab(presence, guest('visitor-6'), 6, sharedPreference)
+		const overflow = yield* tab(presence, VisitorId.make('visitor-6'), 6, sharedPreference)
 		yield* publish
 		const overflowScene = yield* overflow.latest
 		assert.strictEqual(

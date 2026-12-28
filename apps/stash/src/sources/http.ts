@@ -23,6 +23,7 @@ import type {HttpClientResponse} from 'effect/http'
 import type {Dns} from 'effect/net'
 import {NetAddress} from 'effect/net'
 
+import type {Origins} from '@deslop/runtime/server/origins'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {answered, answersHere, withOutcome} from '@deslop/runtime/shared/spans'
 
@@ -195,7 +196,7 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
 	hops: number,
 	options: {readonly service?: boolean; readonly visit?: (url: URL) => Effect.Effect<void>} = {}
-): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
+): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns | Origins> {
 	if (Predicate.isNotUndefined(options.visit)) yield* options.visit(url)
 	const service = options.service === true
 	const answer = yield* ask(url, read, {service})
