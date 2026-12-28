@@ -23,6 +23,7 @@ import {playerOf} from './player.ts'
 import {markStartPhase} from './start-record.ts'
 import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
 
+import cityUrl from '#bin/lisbon.bin?url'
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {Arrival} from '#figure/settle.ts'
@@ -34,23 +35,27 @@ import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
 import type {Engine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
+import {City} from '#rules/city.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
-import {createTestLand} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
-import {StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
+import formsUrl from '#stretch/forms.bin?url'
+import lifeUrl from '#stretch/life.bin?url'
+import townUrl from '#stretch/lisbon.bin?url'
+import {StretchLoader, createWorkerBackend, loadParcel} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
-
-const DEFAULT_STRETCHES: readonly StretchSpec[] = [
-	{builder: 'test-land', from: -20, id: 'test-0', recipe: {fromZ: -20, toZ: 30}, to: 30},
-	{builder: 'test-land', from: 30, id: 'test-1', recipe: {fromZ: 30, toZ: 80}, to: 80}
-]
+import {formsOf} from '#stretch/town.ts'
 
 const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
+
+const DEFAULT_STRETCHES: readonly StretchSpec[] = [
+	{builder: townUrl, from: -20, id: 'lisbon', recipe: {}, to: 104.5},
+	{builder: lifeUrl, from: 104.5, id: 'lisbon-life', recipe: {}, to: 160}
+]
 
 export type FeelingSnapshot = {
 	readonly fps: number
@@ -139,8 +144,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	options.screen.replaceChildren(canvas)
 
 	const calm = matchMedia('(prefers-reduced-motion: reduce)')
-	// Local runner lets the player stand and steer in the first 40 m before Piece 2 connects to the lobby.
-	const localGame = new Game(createTestLand())
+	// Both copies stand on the same plan, even before the first welcome.
+	const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
+	const localGame = new Game(new City(yield* loadParcel(cityUrl)))
 	localGame.start(0)
 	localGame.join(0)
 	const camera = new Camera(localGame.land)
@@ -181,7 +187,8 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		function readControlInput() {
 			return hands.ask({lock: camera.track.slot, yaw: camera.track.yaw})
 		}
-		const backend = yield* createWorkerBackend()
+		const models = yield* Fiber.join(forms)
+		const backend = yield* createWorkerBackend(models)
 		const edges = yield* Effect.forkScoped(hands.prepare(playerOf(localGame, 0)))
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		markStartPhase('gpu:start')
@@ -190,6 +197,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			effects: pass => {
 				Option.map(paint.current, fx => fx.draw(pass))
 			},
+			models,
 			onDeviceLost: reason => {
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
 			}

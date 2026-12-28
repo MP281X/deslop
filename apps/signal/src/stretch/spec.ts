@@ -22,12 +22,7 @@ export type StretchSpec = {
 
 export type StretchExtra = {readonly line: readonly Vec3[]}
 
-export type StretchBuildResult = {
-	readonly body: StretchRenderBody
-	readonly extra: StretchExtra
-	// The shapes its blocks are made of.
-	readonly models: readonly BlockModel[]
-}
+export type StretchBuildResult = {readonly body: StretchRenderBody; readonly extra: StretchExtra}
 
 export type StretchLightEncoded = {
 	readonly blow: number | undefined
@@ -74,11 +69,7 @@ export type StretchRenderBodyEncoded = {
 	readonly wind: readonly [number, number]
 }
 
-export type StretchBuildResultEncoded = {
-	readonly body: StretchRenderBodyEncoded
-	readonly extra: StretchExtra
-	readonly models: readonly BlockModel[]
-}
+export type StretchBuildResultEncoded = {readonly body: StretchRenderBodyEncoded; readonly extra: StretchExtra}
 
 export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildResultEncoded {
 	const light = Option.match(built.body.light, {
@@ -169,10 +160,10 @@ export type FigureRequestEncoded = {
 }
 
 export type LandRequestEncoded = {
-	readonly builder: string
+	readonly bytes: ArrayBuffer
 	readonly id: number
 	readonly kind: number
-	readonly recipe: Readonly<Record<string, number | string>>
+	readonly models: readonly BlockModel[]
 }
 
 export type StretchWorkerRequest = FigureRequestEncoded | LandRequestEncoded | PressRequestEncoded

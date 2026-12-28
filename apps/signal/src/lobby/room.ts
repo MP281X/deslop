@@ -13,6 +13,8 @@ import {ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from '#rules/wir
 
 // Steps for which the first word of somebody new is waited for.
 const FIRST_WAIT = 2 * BLOCK
+// Leave room for a first packet on a 150 ms trip plus jitter.
+const JOIN_MARGIN = HZ * 0.15 + 3 * BLOCK
 // A 300 ms trip and three packets of jitter. Even an old stream cannot
 // keep new steps open for longer than this.
 const MAX_BEHIND = HZ * 0.3 + 3 * BLOCK
@@ -68,7 +70,7 @@ export class Seat {
 		this.waited = true
 		this.since = clock
 		this.last = clock
-		this.limit = FIRST_WAIT
+		this.limit = 2 * MAX_BEHIND
 		this.echoed = clock
 		this.from = tick
 		this.notBefore = 0
@@ -112,8 +114,10 @@ export class Seat {
 	holdsUp(tick: number, clock: number, nth: number) {
 		if (clock - tick >= MAX_BEHIND) return false
 		// Late first packets: build up delay at half speed instead of stopping all seats.
-		if (nth === 0 && clock % 2 === 0 && this.commands.heard > this.since && this.commands.last <= this.since) {
-			return false
+		if (this.commands.last <= this.since) {
+			const heard = this.commands.heard > this.since
+			if (!heard && clock - tick >= JOIN_MARGIN) return false
+			if (nth === 0 && clock % 2 === 0 && (heard || clock - this.since >= FIRST_WAIT)) return false
 		}
 		return this.waited && !this.commands.has(tick) && tick > this.since && tick > this.commands.last
 	}

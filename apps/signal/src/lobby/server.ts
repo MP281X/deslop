@@ -7,6 +7,7 @@ import {
 	Context,
 	Duration,
 	Effect,
+	FileSystem,
 	Function,
 	Layer,
 	MutableHashMap,
@@ -26,8 +27,9 @@ import type {Feeling, LobbyInput, LobbyJoin, LobbyRestore, StartRecord} from './
 import {Lobby} from './room.ts'
 import type {Line} from './room.ts'
 
+import {City} from '#rules/city.ts'
 import {Game} from '#rules/game.ts'
-import {createTestLand} from '#rules/land.ts'
+import type {Land} from '#rules/land.ts'
 import {clamp, forRange, isFiniteNumber} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
 
@@ -85,10 +87,10 @@ function beginWorldStart(options: {
 	return 'ready' as const
 }
 
-export const makeWorldLobby = Effect.fnUntraced(function* () {
+export const makeWorldLobby = Effect.fnUntraced(function* (land: () => Land) {
 	// Each game has its own land: what moves on it moves with the steps of that game.
-	const world = new Game(createTestLand())
-	const part = new Game(createTestLand())
+	const world = new Game(land())
+	const part = new Game(land())
 	const lobbyRef = MutableRef.make(new Lobby(world, part))
 	const startedRef = MutableRef.make(false)
 	const originMsRef = MutableRef.make(yield* nowMs)
@@ -263,7 +265,11 @@ export const makeWorldLobby = Effect.fnUntraced(function* () {
 })
 
 export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lobby/server/WorldLobby', {
-	make: makeWorldLobby()
+	make: Effect.gen(function* () {
+		const plan = yield* (yield* FileSystem.FileSystem).readFile(`${import.meta.dirname}/../bin/lisbon.bin`)
+		const city = new City(Uint8Array.from(gunzipSync(plan)).buffer)
+		return yield* makeWorldLobby(() => city)
+	})
 }) {
 	static readonly layer = Layer.effect(this, this.make)
 }

@@ -169,7 +169,7 @@ describe('one lobby', () => {
 	it.effect(
 		'runs one lobby over Effect RPC and restores state after server restart',
 		Effect.fnUntraced(function* () {
-			const service = yield* makeWorldLobby()
+			const service = yield* makeWorldLobby(createTestLand)
 			const firstKey = SeatKey.make('friend-00000001')
 			const firstEvent = yield* soon(
 				Stream.runHead(service.join(LobbyJoin.make({hasBackup: false, key: firstKey, preferredSeat: -1})))
@@ -189,7 +189,7 @@ describe('one lobby', () => {
 			assert.strictEqual(afterLeave._tag, 'Success')
 
 			// Fresh server process requests restore from returning client with backup.
-			const fresh = yield* makeWorldLobby()
+			const fresh = yield* makeWorldLobby(createTestLand)
 			const restoreKey = SeatKey.make('returning-0001')
 			const backupGame = new Game(createTestLand())
 			backupGame.start(1)
@@ -220,7 +220,7 @@ describe('one lobby', () => {
 	it.effect(
 		'rejects invalid restore checkpoints without locking out friends and times out stalled restores',
 		Effect.fnUntraced(function* () {
-			const fresh = yield* makeWorldLobby()
+			const fresh = yield* makeWorldLobby(createTestLand)
 			const badKey = SeatKey.make('bad-restore-01')
 			const nextKey = SeatKey.make('next-friend-01')
 			const backupGame = new Game(createTestLand())
@@ -251,7 +251,7 @@ describe('one lobby', () => {
 			})
 
 			// A stalled hasBackup client expires after the restore timeout so others can join.
-			const stalled = yield* makeWorldLobby()
+			const stalled = yield* makeWorldLobby(createTestLand)
 			const stallFiber = yield* Effect.forkChild(
 				Stream.runDrain(stalled.join(LobbyJoin.make({hasBackup: true, key: badKey, preferredSeat: 0})))
 			)

@@ -21,7 +21,7 @@ import {PressError, openPress} from './press.ts'
 import type {Press} from './press.ts'
 import {WorkerKind, encodeStretchForWorker} from './spec.ts'
 import type {StretchBuildResult, StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
-import {buildTestStretch} from './terrain.ts'
+import {town} from './town.ts'
 
 import {Unpacker} from '#figure/unpack.ts'
 import {drawBlock} from '#render/pack.ts'
@@ -99,11 +99,11 @@ const opened = MutableRef.make(Option.none<Press>())
 
 const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
 	const started = yield* nowMs
-	if (request.kind === WorkerKind.Land && Predicate.hasProperty(request, 'recipe')) {
-		const raised = buildTestStretch(request.recipe)
+	if (request.kind === WorkerKind.Land && Predicate.hasProperty(request, 'models')) {
+		const raised = town(request.bytes)
 		const built = {
 			...raised,
-			body: {...raised.body, layers: Array.map(raised.body.layers, layer => readied(layer, raised.models))}
+			body: {...raised.body, layers: Array.map(raised.body.layers, layer => readied(layer, request.models))}
 		} satisfies StretchBuildResult
 		const elapsed = (yield* nowMs) - started
 		const transfer = collectBuffers(built)

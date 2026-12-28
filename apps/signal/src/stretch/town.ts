@@ -1,0 +1,69 @@
+// Mesh ids are shared by every stretch. Different levels can refer to the
+// same vertices, so decode the table once, not once per reference.
+import {Array, Option, Predicate, Number} from 'effect'
+
+import type {StretchBuildResult} from './spec.ts'
+
+import type {BlockLayer, BlockModel, Form} from '#render/pack.ts'
+import {atNum, forRange} from '#rules/math.ts'
+import {Parcel} from '#rules/parcel.ts'
+
+export function formsOf(buffer: ArrayBuffer) {
+	const source = new Parcel(buffer)
+	const counts = source.words()
+	const table = source.words()
+	const forms = Array.makeBy(atNum(counts, 1), () => {
+		const v = source.floats()
+		const index = source.bytes()
+		return {
+			edges: source.floats(),
+			i: new Uint16Array(index.buffer, index.byteOffset, index.byteLength / 2),
+			v
+		} satisfies Form
+	})
+	const empty = {edges: new Float32Array(), i: new Uint16Array(), v: new Float32Array()}
+	const models = Array.makeBy(atNum(counts, 0), () => ({...empty, levels: Array.empty<Form & {readonly px: number}>()}))
+	forRange(0, table.length / 3, entry => {
+		const pos = entry * 3
+		const form = forms[atNum(table, Number.increment(pos))]
+		const id = atNum(table, pos)
+		const model = models[id]
+		if (Predicate.isUndefined(form) || Predicate.isUndefined(model)) return
+		const px = atNum(table, pos + 2)
+		if (px === 0) models[id] = {...form, levels: model.levels}
+		else model.levels[model.levels.length] = {...form, px}
+	})
+	return models satisfies readonly BlockModel[]
+}
+
+export function town(buffer: ArrayBuffer): StretchBuildResult {
+	const source = new Parcel(buffer)
+	const chunks = Uint8Array.from(source.bytes()).buffer
+	const instances = source.floats()
+	const lamps = source.floats()
+	const poses = source.floats()
+	return {
+		body: {
+			layers: [
+				{
+					actors: Option.none(),
+					chunks,
+					drawing: Option.none(),
+					drips: Option.none(),
+					inland: source.bytes(),
+					instances,
+					kind: 'block',
+					lamps: Option.liftPredicate(lamps, values => values.byteLength > 0),
+					poses: Option.some(poses)
+				} satisfies BlockLayer
+			],
+			light: Option.none(),
+			mid: [77, 8, 58],
+			origin: [0, 0, 0],
+			seaLevel: 0,
+			sheets: [],
+			wind: [0.84, 0.54]
+		},
+		extra: {line: []}
+	}
+}

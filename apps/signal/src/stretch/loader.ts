@@ -34,6 +34,7 @@ import type {
 
 import type {FigurePack} from '#figure/packs.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
+import type {BlockModel} from '#render/pack.ts'
 import {forRange} from '#rules/math.ts'
 
 export class StretchError {
@@ -131,7 +132,15 @@ function fetchBytes(url: string) {
 	)
 }
 
-export const createWorkerBackend = Effect.fnUntraced(function* () {
+export const loadParcel = Effect.fn('Stretch.loadParcel')(function* (url: string) {
+	const bytes = yield* fetchBytes(url)
+	return yield* Effect.tryPromise({
+		catch: cause => new StretchError({cause, message: 'Invalid land file'}),
+		try: () => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+	})
+})
+
+export const createWorkerBackend = Effect.fnUntraced(function* (models: readonly BlockModel[]) {
 	const services = yield* Effect.context<HttpClient.HttpClient>()
 	const landWorker = makeSerialWorker()
 	const pressWorker = makeSerialWorker()
@@ -145,7 +154,11 @@ export const createWorkerBackend = Effect.fnUntraced(function* () {
 	return {
 		buildStretch(spec) {
 			return Effect.flatMap(
-				landWorker.send(id => ({builder: spec.builder, id, kind: WorkerKind.Land, recipe: spec.recipe})),
+				pipe(
+					loadParcel(spec.builder),
+					Effect.provide(services),
+					Effect.flatMap(bytes => landWorker.send(id => ({bytes, id, kind: WorkerKind.Land, models}), [bytes]))
+				),
 				response =>
 					response.kind === WorkerKind.Land && Predicate.isNotUndefined(response.land)
 						? Effect.succeed(Tuple.make(decodeStretchFromWorker(response.land), response.ms))

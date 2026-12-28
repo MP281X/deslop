@@ -19,20 +19,39 @@ import {StretchLoader} from './loader.ts'
 import type {StretchBackend} from './loader.ts'
 import {MeetingGrounds} from './meet.ts'
 import {WorkerKind, decodeStretchFromWorker, encodeStretchForWorker} from './spec.ts'
-import type {StretchSpec, StretchUploadTarget, StretchWorkerResponseEncoded} from './spec.ts'
-import {buildTestStretch} from './terrain.ts'
+import type {StretchBuildResult, StretchSpec, StretchUploadTarget, StretchWorkerResponseEncoded} from './spec.ts'
 
 import {forRange} from '#rules/math.ts'
 
+const STRETCH: StretchBuildResult = {
+	body: {
+		layers: [
+			{
+				draws: [{c: Option.some([0, 0, 0]), count: 3, far: false, first: 0, r: 1, ring: 0}],
+				index: Option.some(Uint32Array.of(0, 1, 2)),
+				kind: 'land',
+				vertex: new Uint8Array(96)
+			},
+			{draws: [], index: Option.none(), kind: 'pen', vertex: new Float32Array(14)}
+		],
+		light: Option.none(),
+		mid: [0, 0, 0],
+		origin: [0, 0, 0],
+		seaLevel: 0,
+		sheets: [],
+		wind: [0, 1]
+	},
+	extra: {line: [[0, 0, 0]]}
+}
+
 describe('stretch builder and window loader', () => {
-	it('builds valid 32-byte aligned land vertices, indices and pen outlines and survives structuredClone', () => {
-		const raw = buildTestStretch({fromZ: -20, toZ: 30})
+	it('keeps vertex, index and pen buffers intact across a worker boundary', () => {
 		const wire: StretchWorkerResponseEncoded = {
 			bad: undefined,
 			figure: undefined,
 			id: 1,
 			kind: WorkerKind.Land,
-			land: encodeStretchForWorker(raw),
+			land: encodeStretchForWorker(STRETCH),
 			ms: 2
 		}
 		const clonedResponse = structuredClone(wire)
@@ -96,23 +115,18 @@ describe('stretch builder and window loader', () => {
 			}
 
 			const backend: StretchBackend = {
-				buildStretch: spec =>
-					Effect.succeed(
-						Tuple.make(
-							decodeStretchFromWorker(structuredClone(encodeStretchForWorker(buildTestStretch(spec.recipe)))),
-							2
-						)
-					),
+				buildStretch: () =>
+					Effect.succeed(Tuple.make(decodeStretchFromWorker(structuredClone(encodeStretchForWorker(STRETCH))), 2)),
 				destroy: Function.constUndefined
 			}
 
 			const specs: readonly StretchSpec[] = [
 				{builder: 'test-land', from: 0, id: 'far', recipe: {}, to: 0},
-				{builder: 'test-land', from: 0, id: 's0', recipe: {fromZ: -20, toZ: 0}, to: 100},
-				{builder: 'test-land', from: 100, id: 's1', recipe: {fromZ: 0, toZ: 20}, to: 200},
-				{builder: 'test-land', from: 200, id: 's2', recipe: {fromZ: 20, toZ: 40}, to: 300},
-				{builder: 'test-land', from: 300, id: 's3', recipe: {fromZ: 40, toZ: 60}, to: 400},
-				{builder: 'test-land', from: 400, id: 's4', recipe: {fromZ: 60, toZ: 80}, to: 500}
+				{builder: 'test-land', from: 0, id: 's0', recipe: {}, to: 100},
+				{builder: 'test-land', from: 100, id: 's1', recipe: {}, to: 200},
+				{builder: 'test-land', from: 200, id: 's2', recipe: {}, to: 300},
+				{builder: 'test-land', from: 300, id: 's3', recipe: {}, to: 400},
+				{builder: 'test-land', from: 400, id: 's4', recipe: {}, to: 500}
 			]
 
 			const loader = new StretchLoader({backend, list: specs, target})

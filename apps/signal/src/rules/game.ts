@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // The 105 rules changed a held gesture inside a fixed-size seat. Length alone
 // cannot distinguish old saves. Store both halves exactly, even in a Float64 tape.
-const RULES = [0xf4_30_69_5b, 0xc3_64_e2_e3] as const
+const RULES = [0x6f_6a_76_93, 0x69_47_e5_2a] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9
@@ -226,12 +226,15 @@ export class Game {
 		this.changed = true
 	}
 
-	start(players: number, enemies = ENEMIES) {
+	start(players: number, enemies = 1) {
 		forRange(0, players, slot => {
 			this.join(slot)
 		})
 		forRange(FRIENDS, FRIENDS + enemies, slot => {
-			this.join(slot, this.place(this.land.start.hero, slot, {max: 7.5, min: 3.8}))
+			this.join(
+				slot,
+				enemies === 1 ? Option.some(this.land.start.foe) : this.place(this.land.start.hero, slot, {max: 7.5, min: 3.8})
+			)
 		})
 	}
 
