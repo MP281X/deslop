@@ -58,7 +58,7 @@ export class Ranges {
 		this.indices.set(layer.source.subarray(from, to), this.used)
 		this.used += to - from
 	}
-	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest) {
+	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest, part = -1) {
 		if (draw.balls.byteLength === 0) return this.append(layer, draw)
 		if (this.used + draw.count > this.indices.length) return false
 		const at = {from: draw.first, i: 0, next: draw.first}
@@ -67,7 +67,10 @@ export class Ranges {
 		while (at.i < b.length) {
 			const p: number = at.i
 			const to = smaller(end, at.next + PACKET)
-			if (!sees(atNum(b, p), atNum(b, Number.increment(p)), atNum(b, p + 2), atNum(b, p + 3) + 0.2)) {
+			if (
+				(part >= 0 && p % 16 !== 4 * part) ||
+				!sees(atNum(b, p), atNum(b, Number.increment(p)), atNum(b, p + 2), atNum(b, p + 3) + 0.2)
+			) {
 				if (at.next > at.from) this.copy(layer, at.from, at.next)
 				at.from = to
 			}
@@ -96,7 +99,7 @@ export class Ranges {
 // The same test applies to a whole run and to each packet inside it.
 export function groundView(
 	origin: Vec3,
-	eye: Vec3,
+	eye: readonly [number, number, number, ...number[]],
 	phase: number,
 	stamp: Option.Option<{readonly x: number; readonly z: number}>,
 	sees: BallTest

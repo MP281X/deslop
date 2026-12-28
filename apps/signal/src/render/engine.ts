@@ -13,7 +13,6 @@ import {
 	Record,
 	Result,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -48,6 +47,7 @@ import {WIND} from './storm.ts'
 import {StreamStats, bindCorners, createStreams} from './streams.ts'
 import type {ResidentBlock, ResidentSlot, StretchRenderBody} from './streams.ts'
 import {STROKE_ROW} from './stroke-rows.ts'
+import {Sun} from './sun.ts'
 
 import {atNum, clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -886,51 +886,11 @@ function renderLampProbes(options: {
 	lightPass.end()
 }
 
-function refreshSunProjection(options: {
-	readonly addresses: readonly TileAddress[]
-	readonly anchor: Option.Option<readonly [number, number, number, number, number, number]>
-	readonly areaCount: number
-	readonly eye: Vec3
-	readonly previous: number
-	readonly sun: Vec3
-	readonly sunView: Float32Array
-}) {
-	const [x, y, z0] = options.eye
-	const [sx, sy, sz] = options.sun
-	const relight = Option.exists(options.anchor, prev => Math.hypot(sx - prev[3], sy - prev[4], sz - prev[5]) > 0.028)
-	if (!(
-		Option.match(options.anchor, {
-			onNone: Function.constTrue,
-			onSome: prev => Math.hypot(x - prev[0], y - prev[1], z0 - prev[2]) > 6
-		}) ||
-		relight ||
-		options.areaCount !== options.previous
-	)) {
-		return {anchor: options.anchor, previous: options.previous, refresh: false}
-	}
-	if (relight || Option.isNone(options.anchor) || options.areaCount !== options.previous) {
-		for (const tile of options.addresses) tile.x = Infinity
-	}
-	projectMatrix({
-		aspect: 1,
-		eye: [x + sx * 110, y + sy * 110, z0 + sz * 110],
-		fov: 0,
-		out: options.sunView,
-		pitch: -Math.asin(clamp(sy, -1, 1)),
-		span: 29,
-		yaw: Math.atan2(-sx, -sz)
-	})
-	return {anchor: Option.some(Tuple.make(x, y, z0, sx, sy, sz)), previous: options.areaCount, refresh: true}
-}
-
 function submitFramePasses(options: {
-	readonly ao: GPUTexture
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	readonly cast: CastRenderer
 	readonly context: GPUCanvasContext
 	readonly cubes: GPUTexture
-	// Something opened or closed: its shadow does too.
-	readonly door: boolean
 	readonly drawBlocks: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
 	readonly drawTerrain: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
 	readonly dustPipe: GPURenderPipeline
@@ -956,31 +916,24 @@ function submitFramePasses(options: {
 	readonly rain: number
 	readonly refresh: boolean
 	readonly sees: StillView['sees']
-	readonly shadow: GPUTexture
 	readonly skyPipe: GPURenderPipeline
 	readonly stampStage: () => void
 	readonly stats: StreamStats
+	readonly sun: Sun
 	readonly targets: ScreenTargets
 	readonly view: Float32Array<ArrayBuffer>
 	readonly weatherPipe: GPURenderPipeline
 	readonly wipe: GPURenderPipeline
 }) {
-	if (options.refresh || options.door) {
-		const pass = options.encoder.beginRenderPass({
-			colorAttachments: [],
-			depthStencilAttachment: depthView(options.shadow, {store: true})
-		})
-		options.drawTerrain(pass, 1, Option.none())
-		options.drawBlocks(pass, 1, Option.none())
-		pass.end()
-		const contact = options.encoder.beginRenderPass({
-			colorAttachments: [],
-			depthStencilAttachment: depthView(options.ao, {store: true})
-		})
-		options.drawBlocks(contact, 6, Option.none())
-		contact.end()
-	}
-
+	options.sun.draw(
+		options.encoder,
+		options.frame,
+		pass => {
+			options.drawTerrain(pass, 1, Option.none())
+			options.drawBlocks(pass, 1, Option.none())
+		},
+		contact => options.drawBlocks(contact, 6, Option.none())
+	)
 	const motionPass = options.encoder.beginRenderPass({
 		colorAttachments: [],
 		depthStencilAttachment: depthView(options.movingDepth, {store: true})
@@ -1812,11 +1765,33 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		usage: GPUTextureUsage.STORAGE_BINDING + GPUTextureUsage.TEXTURE_BINDING
 	})
 	const depthBinding: number = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
-	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
+	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST)
 	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
-	const ao = makeTexture(1024, 1024, 'depth16unorm', 1, depthBinding)
+	const ao = makeTexture(1024, 1024, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST)
 	const cubes = makeTexture(384, 512, 'depth16unorm', 1, depthBinding)
 	own(warmth)
+	const nextShade = makeTexture(
+		2048,
+		2048,
+		'depth16unorm',
+		1,
+		GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.COPY_SRC
+	)
+	const nextHeight = makeTexture(
+		1024,
+		1024,
+		'depth16unorm',
+		1,
+		GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.COPY_SRC
+	)
+	const sunState = new Sun(device, basicLayout, makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength), {
+		height: ao,
+		nextHeight,
+		nextShade,
+		shade: shadow
+	})
+	own(nextShade)
+	own(nextHeight)
 	own(shadow)
 	own(movingDepth)
 	own(ao)
@@ -1930,15 +1905,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	)
 
 	const lamps = new Lanterns()
-	const anchorState = {
-		anchor: Option.none<readonly [number, number, number, number, number, number]>(),
-		clear: true,
-		open: '',
-		previous: -1,
-		px: Option.none<number>(),
-		pz: Option.none<number>(),
-		wasCut: false
-	}
+	const anchorState = {clear: true, open: '', px: Option.none<number>(), pz: Option.none<number>(), wasCut: false}
 
 	return {
 		add: stream.add,
@@ -2016,19 +1983,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const sx = atNum(frame, 60)
 			const sy = frame[61] ?? 1
 			const sz = atNum(frame, 62)
-			const sunState = refreshSunProjection({
-				addresses,
-				anchor: anchorState.anchor,
-				areaCount: stream.revision(),
-				eye,
-				previous: anchorState.previous,
-				sun: [sx, sy, sz],
-				sunView
-			})
-			anchorState.anchor = sunState.anchor
-			anchorState.previous = sunState.previous
-
-			const anchor = Option.getOrElse(anchorState.anchor, () => Tuple.make(x, y, z0, sx, sy, sz))
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const motes = drawOptions.motes ?? 0.45
 			const encoder = device.createCommandEncoder()
@@ -2052,6 +2006,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			)
 			const door = doors !== anchorState.open
 			anchorState.open = doors
+			const anchor = sunState.begin([x, y, z0, sx, sy, sz], stream.revision(), {door}, sunView, addresses)
+			faces.sun.set(sunState.matrix)
 			anchorState.wasCut = writeFrameState({
 				anchor,
 				angle,
@@ -2155,10 +2111,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 
 			function drawTerrain(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
-				pass.setBindGroup(0, phase === 1 ? eyeGroup : targets.paperGroup)
+				const terrain =
+					phase === 1
+						? {at: sunState.centre, group: sunState.group, part: sunState.part}
+						: {at: eye, group: targets.paperGroup, part: -1}
+				pass.setBindGroup(0, terrain.group)
 				for (const area of MutableHashMap.values(stream.areas)) {
 					const [ox, oy, oz] = area.origin
-					const inside = groundView(area.origin, eye, phase, stamp, sees)
+					const inside = groundView(area.origin, terrain.at, phase, stamp, sees)
 					const matchingLayers = Array.filter(area.layers, layer => {
 						const nonZeroWants = phase === 3 ? layer.kind === 'pen' || layer.kind === 'spray' : layer.kind === 'land'
 						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
@@ -2170,7 +2130,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
 						forRange(0, layer.draws.length, drawIdx => {
 							const q = layer.draws[drawIdx]
-							if (Predicate.isUndefined(q) || !q.visible || q.count <= 0) return
+							if (Predicate.isUndefined(q) || !(phase === 1 ? sunState.visible(q) : q.visible) || q.count <= 0) return
 							const dist = MutableRef.make(0)
 							if (
 								!Option.match(q.c, {
@@ -2208,7 +2168,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								bindCorners(pass, layer)
 								bound.current = true
 							}
-							if (!landRanges.clip(layer, q, inside)) {
+							if (!landRanges.clip(layer, q, inside, terrain.part)) {
 								stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
 							}
 						})
@@ -2247,7 +2207,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			}
 
 			function drawBlocks(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
-				pass.setBindGroup(0, phase === 1 || phase === 4 || phase === 5 || phase === 6 ? eyeGroup : targets.paperGroup)
+				const basic = phase === 1 || phase === 6 ? sunState.group : eyeGroup
+				pass.setBindGroup(0, phase === 0 || phase === 2 || phase === 3 ? targets.paperGroup : basic)
 				forEachBoundBlock(stream.areas, (_area, b, bind) => {
 					pass.setBindGroup(1, bind)
 					if (phase === 4) {
@@ -2286,23 +2247,25 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						faces.project(
 							pass,
 							b,
-							{least: 0.8, sees: patch(atNum(frame, 204), atNum(frame, 205), atNum(frame, 206), 16, 4), square: false},
+							{
+								least: 0.8,
+								sees: patch(atNum(sunState.next, 204), atNum(sunState.next, 205), atNum(sunState.next, 206), 16, 4),
+								square: false
+							},
 							phase
 						)
 					} else {
 						pass.setPipeline(depthPipe)
-						faces.project(pass, b, {least: 1, sees: sunlight(sunView), square: false}, phase)
+						faces.project(pass, b, {least: 1, sees: sunlight(sunState.matrix), square: false}, phase, 0, sunState.part)
 					}
 				})
 			}
 
 			submitFramePasses({
-				ao,
 				areas: stream.areas,
 				cast,
 				context,
 				cubes,
-				door,
 				drawBlocks,
 				drawTerrain,
 				dustPipe,
@@ -2328,7 +2291,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				rain: hour.rain,
 				refresh: sunState.refresh,
 				sees,
-				shadow,
 				skyPipe,
 				stampStage: () => {
 					const dx = Option.match(anchorState.px, {onNone: Function.constant(0), onSome: prev => x - prev})
@@ -2379,6 +2341,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					})
 				},
 				stats,
+				sun: sunState,
 				targets,
 				view,
 				weatherPipe,

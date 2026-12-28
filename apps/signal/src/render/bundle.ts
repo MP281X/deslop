@@ -105,6 +105,7 @@ export function lantern(frame: Float32Array, lamp: number, face: number): BallTe
 }
 
 export class Faces {
+	readonly sun = new Float32Array(16)
 	private readonly combined = new Uint32Array(CORNERS)
 	private written = 0
 	private readonly buffer: GPUBuffer
@@ -145,9 +146,9 @@ export class Faces {
 		if (atNum(b.regions.big, id) === 0 || material === 45 || material === 41) return all
 		const sun = phase === 1
 		const eyeY = phase === 5 ? -2 * atNum(this.frame, 159) - atNum(this.frame, 49) : atNum(this.frame, 49)
-		const x = sun ? -atNum(this.frame, 18) : atNum(this.frame, 48) - b.origin[0] - atNum(b.v, o + 12)
-		const y = sun ? -atNum(this.frame, 22) : eyeY - b.origin[1] - atNum(b.v, o + 13)
-		const z = sun ? -atNum(this.frame, 26) : atNum(this.frame, 50) - b.origin[2] - atNum(b.v, o + 14)
+		const x = sun ? -atNum(this.sun, 2) : atNum(this.frame, 48) - b.origin[0] - atNum(b.v, o + 12)
+		const y = sun ? -atNum(this.sun, 6) : eyeY - b.origin[1] - atNum(b.v, o + 13)
+		const z = sun ? -atNum(this.sun, 10) : atNum(this.frame, 50) - b.origin[2] - atNum(b.v, o + 14)
 		if (!sun && x * x + y * y + z * z < 1.6) return all
 		return this.masks[octant(b.v, o, x, y, z)] ?? all
 	}
@@ -217,11 +218,11 @@ export class Faces {
 			phase === 1 || (phase === 8 && form === 0) ? this.sides(b, id, phase, shape.faces) : shape.faces
 		)
 	}
-	project(pass: GPURenderPassEncoder, b: ResidentBlock, view: MapView, phase: number, code = 0) {
+	project(pass: GPURenderPassEncoder, b: ResidentBlock, view: MapView, phase: number, code = 0, part = -1) {
 		const start = this.written
 		for (const bin of b.regions.bins) {
 			if (view.sees(bin.x + b.origin[0], bin.y + b.origin[1], bin.z + b.origin[2], bin.side)) {
-				for (const id of bin.ids) this.pick(b, view, id, phase)
+				for (const id of bin.ids) if (part < 0 || id % 4 === part) this.pick(b, view, id, phase)
 			}
 		}
 		this.flush(pass, start, code)
