@@ -15,7 +15,7 @@ const SOUND = 343
 export const STORM_SEED = 7
 export const WIND = {speed: 7, x: 0.87, z: 0.5} as const
 
-type Bolt = {
+export type Bolt = {
 	readonly at: number
 	readonly great: boolean
 	readonly high: number

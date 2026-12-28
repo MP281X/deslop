@@ -46,6 +46,11 @@ import {STROKE_ROW} from './stroke-rows.ts'
 import {atNum, clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
+const FLASH = [
+	[0.8, 0.74, 0.98, 0.16],
+	[0.55, 0.47, 0.74, 0.1],
+	[0.93, 0.8, 0.88, 0.14]
+] as const
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
@@ -83,6 +88,7 @@ export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number
 export type Opening = readonly [number, number, number, number, number, number, number, number]
 
 export type RenderStateOptions = {
+	readonly bolt?: Float32Array
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
@@ -125,6 +131,7 @@ export type GlassPassInfo = {
 
 // Nothing open: 32 numbers of the frame.
 const CLOSED = new Float32Array(32)
+const NO_FLASH = new Float32Array(4)
 
 export type Engine = {
 	readonly add: (key: string, body: StretchRenderBody) => boolean
@@ -1141,6 +1148,20 @@ function writeTearStrike(options: {
 	options.queue.writeBuffer(options.bladeBuf, 0, options.strike)
 }
 
+function flashSky(frame: Float32Array, drawOptions: DrawOptions) {
+	const bolt = drawOptions.state?.bolt ?? NO_FLASH
+	frame.set([0], 295)
+	if (atNum(bolt, 3) === 0) return
+	frame.set(bolt, 292)
+	Array.forEach(FLASH, (colour, row) => {
+		forRange(0, 3, j => {
+			const n = 68 + 4 * row + j
+			const from = atNum(frame, n)
+			frame.set([from + (atNum(colour, j) - from) * colour[3] * atNum(bolt, 3)], n)
+		})
+	})
+}
+
 function writeFrameState(options: {
 	readonly anchor: readonly [number, number, number, number, number, number]
 	readonly angle: number
@@ -1922,6 +1943,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			projectMatrix({aspect, eye, fov: angle, gate: drawOptions.state?.gate ?? 0, inv: inverse, out: view, pitch, yaw})
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
+			flashSky(frame, drawOptions)
 			frame.set([WIND.x, WIND.z, 0.34, 0], 296)
 			if (hour.night > 0.6) pools.lay(eye, stream.areas, stream.revision())
 

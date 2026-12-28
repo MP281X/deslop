@@ -310,6 +310,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				onNone: () => ({}),
 				onSome: fx =>
 					fx.update({
+						aspect,
 						calm: calm.matches,
 						cam,
 						clock: focus.seconds,

@@ -10,6 +10,7 @@ import {makeProgram} from './program.ts'
 import {Stains} from './stains.ts'
 import {Trail} from './trail.ts'
 import {Wave} from './wave.ts'
+import {makeWeather} from './weather.ts'
 import {World} from './world.ts'
 
 import type {Standing} from '#hands/marks.ts'
@@ -20,6 +21,7 @@ import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
 
 export type Picture = {
+	readonly aspect: number
 	readonly calm: boolean
 	readonly cam: CameraTuple
 	readonly clock: number
@@ -55,7 +57,7 @@ class Fight {
 		for (const wave of this.waves) if (wave.shorten(event)) return
 		this.waves[this.waves.length] = new Wave(event, this.pen, this.land)
 	}
-	private blade(body: Fighter) {
+	blade(body: Fighter) {
 		const blade = this.blades.get(body) ?? new Blade(body, this.pen)
 		this.blades.set(body, blade)
 		return blade
@@ -118,8 +120,20 @@ class Fight {
 export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Land) {
 	const pen = new Pen()
 	const fight = new Fight(pen, land, engine)
+	const [weather, draw] = yield* Effect.all(
+		[makeWeather(engine), makeProgram(engine, pen, fight.prints, fight.stains.ground)],
+		{concurrency: 'unbounded'}
+	)
 	return {
-		draw: yield* makeProgram(engine, pen, fight.prints, fight.stains.ground),
-		update: frame => fight.update(frame)
+		draw(pass) {
+			weather.draw(pass)
+			draw(pass)
+		},
+		update(frame) {
+			const state = fight.update(frame)
+			weather.lightning.update(frame)
+			weather.gust.update(frame, one => one.body.kind.foe && fight.blade(one.body).sign !== 0)
+			return {...state, bolt: weather.lightning.flash}
+		}
 	} satisfies Effects
 })
