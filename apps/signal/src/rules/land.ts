@@ -39,6 +39,7 @@ export type Land = {
 	// Only the rope sees the lips of roofs, never collision or the camera.
 	readonly holds: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
+	readonly returns: (at: Vec) => boolean
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	readonly roof: (x: number, z: number, y: number) => number
 	// Too smooth to stand on where it is steep.
@@ -125,6 +126,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		ground: testGroundHeight,
 		holds: near,
 		near,
+		returns: Function.constTrue,
 		ride: Function.constFalse,
 		roof: Function.constant(Infinity),
 		slick: Function.constFalse,

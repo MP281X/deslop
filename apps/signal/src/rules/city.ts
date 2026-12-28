@@ -227,6 +227,7 @@ export class City implements Land {
 	private lastCell = Option.none<Cell>()
 	private query = 0
 	private readonly soil: Heights
+	private readonly exits: Uint8Array
 	readonly road: Road
 	readonly encounters: readonly Encounter[]
 	back(at: Vec) {
@@ -290,6 +291,7 @@ export class City implements Land {
 		// Their upper faces belong to the ground, not to a roof one can walk under.
 		this.facets(plan.floats(), cell => cell.rocks)
 		this.facets(faces, cell => cell.faces)
+		this.exits = plan.bytes()
 	}
 	private facets(faces: Float64Array | Float32Array, listOf: (cell: Cell) => Facet[]) {
 		forRange(0, faces.length / FACE, i => {
@@ -343,6 +345,16 @@ export class City implements Land {
 		if (h > top || (cell?.height(x, z, Number.increment(top)) ?? EMPTY) > top + 0.05) return Infinity
 		if (h < -1e5) return -Infinity
 		return cell?.blocked(x, z, h) === true ? Infinity : h
+	}
+	// One bit per quarter metre, flooded backwards from the road over
+	// walkable steps and one-way drops. Do not borrow the roof above a yard.
+	returns(at: Vec) {
+		const x = Math.floor(at.x * 4 + 0.5)
+		const z = Math.floor(at.z * 4 + 0.5)
+		if (x < 0 || x >= 2400 || z < 0 || z >= 2900) return false
+		const cell = z * 2400 + x
+		const byte = atNum(this.exits, Math.floor(cell / 8))
+		return Math.floor(byte / 2 ** (cell % 8)) % 2 === 1 && Math.abs(this.floor(x / 4, z / 4, 1e9) - at.y) < 0.34
 	}
 	slick(x: number, z: number, y: number) {
 		if (this.cellAt(x, z)?.slick(x, z, y) === true) return true
