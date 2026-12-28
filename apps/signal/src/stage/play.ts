@@ -30,9 +30,11 @@ import {Camera} from '#hands/camera.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
 import type {Player} from '#hands/hands.ts'
 import type {Standing} from '#hands/marks.ts'
+import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
 import type {Engine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
+import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
 import {createTestLand} from '#rules/land.ts'
@@ -70,6 +72,7 @@ export type FriendsSession = {
 	readonly player: () => Option.Option<Player>
 	readonly reportStart: (record: StartRecordSnapshot) => void
 	readonly standing: () => readonly Standing[]
+	readonly takeEvents: () => readonly WireEvent[]
 	readonly tick: (
 		nowMs: number,
 		readInput: (tick: number) => ActorInput
@@ -179,7 +182,11 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const edges = yield* Effect.forkScoped(hands.prepare(playerOf(localGame, 0)))
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		markStartPhase('gpu:start')
+		const paint = MutableRef.make(Option.none<Effects>())
 		const engine: Engine = yield* createEngine(canvas, {
+			effects: pass => {
+				Option.map(paint.current, fx => fx.draw(pass))
+			},
 			onDeviceLost: reason => {
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
 			}
@@ -296,13 +303,31 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			}
 			loader.stepUpload()
 
+			const colour = Option.match(paint.current, {
+				onNone: () => ({}),
+				onSome: fx =>
+					fx.update({
+						calm: calm.matches,
+						cam,
+						clock: focus.seconds,
+						events: Option.match(options.friends.current, {onNone: () => [], onSome: session => session.takeEvents()}),
+						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),
+						standing,
+						wall: frameStart / 1000
+					})
+			})
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
 					if (arrival.marks) hands.draw(pass, brushes, view, scene)
 				},
 				seconds: focus.seconds,
-				state: {gate: arrival.gate, open: camera.sight.openings(seconds, calm.matches ? 60 : 30)},
+				state: {
+					...colour,
+					gate: arrival.gate,
+					hero: [focus.x, focus.y, focus.z],
+					open: camera.sight.openings(seconds, calm.matches ? 60 : 30)
+				},
 				time: frameStart / 1000
 			})
 			if (!openingDone.current) {
@@ -313,6 +338,16 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				options.tracker.noteRuns()
 				markStartPhase('first')
 				options.onFirstFrame(localGame.land)
+				runStretch(
+					Effect.promise(() => import('#paint/effects.ts')).pipe(
+						Effect.flatMap(program => program.makeEffects(engine, localGame.land)),
+						Effect.map(fx => {
+							paint.current = Option.some(fx)
+						}),
+						Effect.tapCause(cause => Deferred.succeed(lost, Cause.pretty(cause))),
+						Effect.ignore({log: 'Error', message: 'Fight could not be drawn'})
+					)
+				)
 				runStretch(
 					loadFigure(backend, FOE_LOOK).pipe(
 						Effect.map(engine.cast.add),

@@ -1,0 +1,60 @@
+// Starts after the first picture. Events are authoritative; positions are
+// those the camera sees, including corrections between server frames.
+import {Array, Effect} from 'effect'
+
+import {Pen} from './pen.ts'
+import {makeProgram} from './program.ts'
+import {Wave} from './wave.ts'
+import {World} from './world.ts'
+
+import type {Standing} from '#hands/marks.ts'
+import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
+import type {WireEvent} from '#rules/frame.ts'
+import type {Land} from '#rules/land.ts'
+
+export type Picture = {
+	readonly calm: boolean
+	readonly cam: CameraTuple
+	readonly clock: number
+	readonly events: readonly WireEvent[]
+	readonly slot: number
+	readonly standing: readonly Standing[]
+	readonly wall: number
+}
+export type Effects = {
+	readonly draw: (pass: GPURenderPassEncoder) => void
+	readonly update: (frame: Picture) => RenderStateOptions
+}
+
+class Fight {
+	private readonly land: Land
+	private readonly pen: Pen
+	private waves: Wave[] = []
+	private readonly world = new World()
+	constructor(pen: Pen, land: Land) {
+		this.pen = pen
+		this.land = land
+	}
+	private hear(event: WireEvent) {
+		for (const wave of this.waves) if (wave.shorten(event)) return
+		this.waves[this.waves.length] = new Wave(event, this.pen, this.land)
+	}
+	update(frame: Picture) {
+		this.pen.look(frame.cam)
+		for (const event of frame.events) {
+			if (event.n === 'wave') this.hear(event)
+			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
+		}
+		if (Array.isArrayNonEmpty(this.waves)) {
+			this.waves = Array.filter(this.waves, wave => frame.clock - wave.event.t / 1000 <= 1.1)
+			for (const wave of this.waves) wave.draw(frame.clock, {edges: !frame.calm && wave.event.source === frame.slot})
+		}
+		return this.world.state(frame.wall, frame.slot, frame.standing)
+	}
+}
+
+export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Land) {
+	const pen = new Pen()
+	const fight = new Fight(pen, land)
+	return {draw: yield* makeProgram(engine, pen), update: frame => fight.update(frame)} satisfies Effects
+})

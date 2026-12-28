@@ -130,6 +130,7 @@ export type Engine = {
 	readonly device: GPUDevice
 	readonly draw: (options: DrawOptions) => void
 	readonly drop: (key: string) => void
+	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
 	readonly init: (key: string, body: StretchRenderBody) => number
 	readonly next: (key: string, limit: number) => boolean
@@ -1018,7 +1019,10 @@ function submitFramePasses(options: {
 		mainPass.setPipeline(options.weatherPipe)
 		mainPass.draw(4, 2060)
 	}
-	if (Predicate.isNotUndefined(options.effects)) options.effects(mainPass, options.view)
+	if (Predicate.isNotUndefined(options.effects)) {
+		mainPass.setBindGroup(0, options.targets.paperGroup)
+		options.effects(mainPass, options.view)
+	}
 	if (Predicate.isNotUndefined(options.glass)) options.glass(mainPass, options.view)
 	mainPass.end()
 }
@@ -2235,6 +2239,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			shown.openUnsafe()
 		},
 		drop: stream.drop,
+		frameLayout: fullLayout,
 		glass: {depthFormat, format, samples: 4},
 		init: stream.init,
 		next: stream.next,

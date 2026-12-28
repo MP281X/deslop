@@ -11,6 +11,7 @@ import {playerOf} from './player.ts'
 import type {Standing} from '#hands/marks.ts'
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import {Feeling, StartRecord} from '#lobby/contract.ts'
+import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
 import {NAMES} from '#rules/many.ts'
@@ -27,8 +28,10 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	const sound = new FightSound(effect => {
 		runSound(effect)
 	})
+	const events = MutableRef.make(Array.empty<WireEvent>())
 	const strikes = MutableRef.make(0)
 	link.onEvent = Option.some(ev => {
+		events.current[events.current.length] = ev
 		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
 		if (ev.source === localSlot && (ev.n === 'hit' || ev.n === 'crit' || ev.n === 'block')) {
 			MutableRef.increment(strikes)
@@ -89,6 +92,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 						)
 					)
 			})
+		},
+		takeEvents() {
+			return MutableRef.getAndSet(events, Array.empty<WireEvent>())
 		},
 		tick(nowMs, readInput) {
 			link.tick(nowMs, readInput)
