@@ -24,9 +24,12 @@ export const document = {
 		<meta name="color-scheme" content="only light" />
 		<meta name="theme-color" content="#faf4ea" />
 		<title>El Purcît in Ostarie — Martignacco</title>
-		<meta name="description" content="El Purcît in Ostarie, 24ª edizione: la festa di San Biagio a Martignacco (Udine), dal 29 gennaio al 7 febbraio 2027. Programma, menù, storia e come arrivare." />
+		<meta name="description" content="El Purcît in Ostarie, 24ª edizione: la festa di San Biagio a Martignacco (Udine), dal 29 gennaio al 7 febbraio 2027. Programma, menù, storia, foto e come arrivare." />
 		<link rel="icon" href="/src/icon.svg" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="preload" as="image" href="/src/festival/icons.avif" />
+		<link rel="preload" as="image" href="/src/festival/mascot.webp" />
+		<link rel="preload" as="font" type="font/woff2" crossorigin href="/src/festival/cormorant-garamond.woff2" />
 		<link rel="stylesheet" href="/src/festival/view.css" />
 	</head>
 	<body>${poster.html}</body>
