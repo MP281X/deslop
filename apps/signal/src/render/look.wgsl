@@ -482,7 +482,8 @@ fn pool(w:vec3f,n:vec3f)->vec3f{
  return mix(vec3f(1.,.43,.15),vec3f(1.,.64,.29),core)*e*POOL*dark*min(frame.shift.y,1.)*(1.-smoothstep(46.,58.,far));
 }
 const POOL=1.;
-fn anyLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{if(clearSky||inkOnly){return vec3f(0.);}return pool(w,n)*(al*.95+.078)+coreLamp(w,n,al);}
+// Ink takes no light of a lamp, close to its rim neither.
+fn anyLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{if(clearSky||inkOnly||(!paintOnly&&rent<=-.03)){return vec3f(0.);}return pool(w,n)*(al*.95+.078)+coreLamp(w,n,al);}
 // The light in the nearest cage: its place and strength, and how the cage is turned.
 fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}
 fn cageLight(w:vec3f,n:vec3f)->vec3f{
@@ -526,7 +527,7 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
 }
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
- if(paintOnly){return paintedAir(colour,world);}
+ if(paintOnly||here>=1.){return paintedAir(colour,world);}
  if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return murky(colour*1.076-.045,distance(frame.eye.xyz,world),here);}
  let d=distance(frame.eye.xyz,world);
  let base=1.-smoothstep(.0,3.8,foundation(world));
@@ -1276,7 +1277,7 @@ fn courseBits(q:vec2i)->vec3f{
 fn soleOf(w:vec3f,s:vec3f)->f32{
  let a=w-s;return (1.-smoothstep(.028,.052,dot(a.xz,a.xz)+.05*(noise4(w.xz*7.).r-.5)))*(1.-smoothstep(.01,.17,abs(a.y)));
 }
-fn treads(w:vec3f,s:vec4f)->f32{let a=(w-s.xyz)/max(s.w,.01);return (1.-smoothstep(.55,1.15,length(a.xz)+.18*(noise4(w.xz*5.).r-.5)))*(1.-smoothstep(.05,.9,abs(a.y)));}
+fn treads(w:vec3f,s:vec4f)->f32{let a=(w-s.xyz)/max(s.w,.01);if(dot(a.xz,a.xz)>1.6||abs(a.y)>.9){return 0.;}return (1.-smoothstep(.55,1.15,length(a.xz)+.18*(noise4(w.xz*5.).r-.5)))*(1.-smoothstep(.05,.9,abs(a.y)));}
 fn soleContact(w:vec3f)->f32{
  var heavy=1.;if(frame.heavy[0].w>0.){heavy=1.-.62*max(treads(w,frame.heavy[0]),treads(w,frame.heavy[1]));}
  return heavy*(1.-.52*frame.soleL.w*max(soleOf(w,frame.soleL.xyz),soleOf(w,frame.soleR.xyz)));
