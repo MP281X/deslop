@@ -257,6 +257,8 @@ export class City implements Land {
 		this.encounters = [
 			// Down on the quay, out of sight of the start.
 			{at: {x: 48.8, y: 2.3, yaw: 2.13, z: 74.1}, kind: 0, radius: 7, sand: false},
+			// The wide terrace over the strait.
+			{at: {x: 90.3, y: 18.87, yaw: -2.07, z: 196.4}, kind: 2, radius: 9, sand: false},
 			{at: at(8), kind: 1, radius: 9.5, sand: false},
 			{at: at(12), kind: 0, radius: 14, sand: true}
 		]

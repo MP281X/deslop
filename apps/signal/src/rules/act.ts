@@ -207,6 +207,10 @@ export class Act {
 		this.reach = far
 	}
 
+	heads(dir: number) {
+		this.dir = dir
+	}
+
 	quakes() {
 		this.boom = true
 	}

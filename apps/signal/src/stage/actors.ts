@@ -69,7 +69,7 @@ export class Actors {
 		eye: Spot,
 		seconds: number,
 		arrival: Arrival,
-		line: {readonly now: number; readonly session: Option.Option<FriendsSession>}
+		line: {readonly calm: boolean; readonly now: number; readonly session: Option.Option<FriendsSession>}
 	) {
 		const seen = Array.filter(standing, one => Math.hypot(one.at.x - eye.x, one.at.z - eye.z) < SEEN)
 		const hero = Option.getOrUndefined(Array.findFirst(seen, one => one.nth === 0))
@@ -87,7 +87,7 @@ export class Actors {
 			dressed.drapes.advance(one.body.time - dressed.time, seconds)
 			dressed.time = one.body.time
 			dressed.fade = 0
-			const pose = dressed.drapes.show(shiftOf(one))
+			const pose = dressed.drapes.show(shiftOf(one), line)
 			pose.colour = one.colour
 			pose.ink = one.ink
 			pose.light *= 1 - one.ink

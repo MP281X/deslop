@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, Struct} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
@@ -288,7 +288,7 @@ describe('four enemies of any mix', () => {
 		})
 		forRange(0, ENEMIES, nth => {
 			const at = Option.some({x: nth * 1.5 - 1.2, y: 0, yaw: Math.PI, z: 6})
-			game.join(FRIENDS + nth, at, (nth + seconds) % ENEMY_KINDS.length)
+			game.join(FRIENDS + nth, at, {ground: 0, kind: (nth + seconds) % ENEMY_KINDS.length})
 		})
 		const asked = makeInputs()
 		function strike(tick: number) {
@@ -353,6 +353,26 @@ describe('meeting in the square', () => {
 		game.encounter()
 		assert.isTrue(game.v[FRIENDS].on)
 		assert.isFalse(game.v[FRIENDS].dead)
+	})
+
+	it('gives more grounds than places their guards, taking them from where nobody is', () => {
+		const land = createTestLand()
+		const encounters = Array.makeBy(Number.increment(ENEMIES), nth => ({
+			at: {x: 0, y: 0, yaw: Math.PI, z: nth * 200},
+			kind: nth % ENEMY_KINDS.length,
+			radius: 7,
+			sand: false
+		}))
+		const game = new Game({...land, encounters, floor: Function.constant(0)})
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		for (const fight of encounters) {
+			hero.place.z = fight.at.z
+			game.step(makeInputs())
+			game.encounter()
+		}
+		const kept = pipe(game.m.grounds, Array.fromIterable, Array.drop(FRIENDS), Array.sort(Number.Order))
+		assert.deepStrictEqual(kept, [1, 2, 3, 4])
 	})
 })
 
@@ -466,6 +486,17 @@ describe('friends help each other up', () => {
 		assert.strictEqual(game.untilRise(0), Infinity)
 		assert.strictEqual(game.v[1]?.hp, 100)
 		assert.strictEqual(Option.getOrThrow(Array.get(game.v, FRIENDS)).hp, foe.full)
+	})
+
+	it('raises an enemy where he belongs, whichever place he took', () => {
+		const encounters = Array.map([400, 0], x => ({at: {x, y: 0, yaw: 0, z: 0}, kind: 0, radius: 7, sand: false}))
+		const game = new Game({...createTestLand(), encounters, floor: Function.constant(0)})
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS]?.on)
+		fell(game, 0)
+		wait(game, AID.wipe)
+		assert.isBelow(game.v[FRIENDS].x, 20)
 	})
 })
 

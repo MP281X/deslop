@@ -1,4 +1,17 @@
-import {Array, Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Function,
+	Match,
+	MutableHashMap,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
@@ -65,6 +78,8 @@ export type ActiveVoice = {
 
 export type SoundEventOptions = {
 	readonly at?: Vec3 | undefined
+	// It meets the half of him that is only drawn.
+	readonly drawn?: boolean | undefined
 	readonly full?: boolean | undefined
 	readonly m?: string | undefined
 	readonly material?: SoundMaterial | undefined
@@ -468,7 +483,12 @@ export class FightSound {
 					if (mat === 'iron') return this.play('land_iron', {at: ev.at, p, pan: ev.pan})
 					const full = ev.full === true || p >= 2.5
 					const heavy = !full && (p >= 1.5 || Option.isSome(String.match(m, HEAVY_RE)))
-					const land = VOICES[ev.on ?? 'first'].land
+					const meets = VOICES[ev.on ?? 'first']
+					const land = pipe(
+						meets.drawn,
+						Option.filter(() => ev.drawn === true),
+						Option.match({onNone: () => meets.land, onSome: Struct.get('land')})
+					)
 					const kind = heavy ? land.heavy : land.light
 					const clothForce = heavy ? 1.08 : p
 					return this.play(full ? land.full : kind, {at: ev.at, p: full ? 1.15 : clothForce, pan: ev.pan})

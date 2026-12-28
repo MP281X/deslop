@@ -250,8 +250,20 @@ export class Blade {
 				this.hold(0)
 			}
 		}
+		if (this.size.claw) this.clawUp()
 		this.grip.difference(this.held, this.yokeBefore)
 		this.pull(dt)
+	}
+
+	// A claw lies as the hand does, and stays above the ground with it.
+	private clawUp() {
+		for (const _ of THRICE) {
+			const tip = this.body.rig.weapon.point(this.a, 0, this.size.to, 0)
+			const low = this.body.rig.lies ? this.body.rig.low(tip) : this.body.ground.under(tip.x, tip.z)
+			if (low + 0.025 <= tip.y) return
+			this.held.y += low + 0.025 - tip.y
+			this.hold(0)
+		}
 	}
 
 	// The hand that holds nothing: a light weight on the arm, led like the grip, kept out of the trunk and off the ground.
@@ -279,6 +291,7 @@ export class Blade {
 		const far = (rig.build.arm + rig.build.fore) * 0.95 + rig.build.hand * 0.7
 		const distance = palm.distance(this.a)
 		if (distance > far) palm.between(this.a, palm, far / distance)
+		this.body.leadHand(palm, this.a, dt)
 		rig.solid()
 		for (const part of rig.upper) if (part !== rig.core[3]) this.palmOff(palm, part)
 		const low = rig.lies
@@ -286,7 +299,16 @@ export class Blade {
 			: this.body.ground.under(palm.x, palm.z) + 0.08 * this.body.k
 		palm.y = larger(palm.y, low)
 		left.grip.set(palm)
-		this.freeAt.difference(palm, this.yoke)
+		left.stretch(larger(1, palm.distance(this.a) / far))
+		this.b.difference(palm, this.yoke)
+		if (this.body.leads) {
+			this.freeSpeed.put(
+				clamp((this.b.x - this.freeAt.x) / dt + this.freeSpeed.x, -4, 4),
+				clamp((this.b.y - this.freeAt.y) / dt + this.freeSpeed.y, -4, 4),
+				clamp((this.b.z - this.freeAt.z) / dt + this.freeSpeed.z, -4, 4)
+			)
+		}
+		this.freeAt.set(this.b)
 	}
 
 	private palmOff(palm: Vec, part: Part) {
@@ -303,6 +325,7 @@ export class Blade {
 
 	// What the weight does to who holds it.
 	private pull(dt: number) {
+		if (this.size.claw) this.line.turned(this.body.rig.weapon.turn, UP)
 		this.a.sum(this.held, this.line, this.size.to)
 		if (this.body.first) this.tip.set(this.a)
 		this.b.difference(this.a, this.tip).scale(1 / dt)
@@ -378,6 +401,7 @@ export class Blade {
 
 	private letGo() {
 		this.dropped = true
+		this.body.rig.arms[0].stretch(1)
 		for (const arm of this.body.rig.arms) this.palms[arm.side === 1 ? 0 : 1].set(arm.grip)
 		const c = exactCos(this.body.yaw)
 		const s = exactSin(this.body.yaw)
@@ -507,7 +531,7 @@ export class Blade {
 		return Array.reduce(this.body.rig.holders, false, (any, arm) =>
 			Array.reduce(this.body.rig.core, any, (some, part) => {
 				const trunk = part !== this.body.rig.core[3]
-				const inCage = part === this.body.rig.core[2] && Option.isSome(this.body.rig.build.cage)
+				const inCage = part === this.body.rig.core[2] && Option.isSome(this.body.rig.build.cage) && !this.size.claw
 				const fore = this.outOf(part, arm.fore.at, arm.hand.at, {
 					dt,
 					margin: part.radius * 0.95 + 0.035 * this.body.k,
@@ -666,11 +690,16 @@ export class Blade {
 		this.measure()
 	}
 
+	// Where along it the weapon begins that must not go through its own body.
+	private get sharp() {
+		return this.size.claw ? 0.1 : this.size.from
+	}
+
 	// Kept off the own body: a push that grows with nearness, then a wall.
 	private clear(dt: number) {
 		this.body.rig.solid()
 		this.point()
-		this.a.sum(this.held, this.line, this.size.from)
+		this.a.sum(this.held, this.line, this.sharp)
 		this.b.sum(this.held, this.line, this.size.to)
 		for (const part of this.body.rig.solids) this.shy(part, dt)
 		this.a.sum(this.held, this.line, this.size.end)
@@ -686,7 +715,8 @@ export class Blade {
 
 	private shy(part: Part, dt: number) {
 		const [, far] = this.body.rig.legs
-		const soft = part === far.solidShin || part === far.solidThigh ? 0.28 : 0.16
+		const near = part === far.solidShin || part === far.solidThigh ? 0.28 : 0.16
+		const soft = this.size.claw ? 0.05 : near
 		const margin = part.radius + 0.05 + soft
 		const distance = this.from(part)
 		if (distance >= margin) return
@@ -753,7 +783,7 @@ export class Blade {
 
 	private wallOff(dt: number) {
 		this.point()
-		this.a.sum(this.held, this.line, this.size.from)
+		this.a.sum(this.held, this.line, this.sharp)
 		this.b.sum(this.held, this.line, this.size.to)
 		const any = Array.reduce(this.body.rig.solids, false, (some, part) => this.partOff(part, dt) || some)
 		this.point()

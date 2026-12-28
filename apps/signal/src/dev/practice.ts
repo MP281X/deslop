@@ -129,7 +129,7 @@ export class Practice implements FriendsSession {
 		pipe(
 			Array.range(FRIENDS, Number.decrement(ACTORS)),
 			Array.findFirst(slot => this.game.m.on[slot] !== 1),
-			Option.map(slot => this.game.join(slot, this.ahead(slot), kind))
+			Option.map(slot => this.game.join(slot, this.ahead(slot), {ground: 0, kind}))
 		)
 	}
 

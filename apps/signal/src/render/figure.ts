@@ -16,7 +16,7 @@ import {f32, forRange} from '#rules/math.ts'
 export const TONES = 241
 export const RIBBONS = 8
 // What bodies are made of, three colours each.
-export const STUFFS = 20
+export const STUFFS = 24
 
 // Exact sun, sky and shade tone table from lab/cast/paint.wgsl.js.
 const CAST_TONES = new Float32Array([
@@ -31,7 +31,9 @@ const CAST_TONES = new Float32Array([
 	0.56, 0.33, 0.23, 0, 0.37, 0.225, 0.18, 0, 0.15, 0.1, 0.11, 0, 0.59, 0.44, 0.325, 0, 0.42, 0.308, 0.24, 0, 0.202,
 	0.148, 0.142, 0, 0.47, 0.445, 0.44, 0, 0.33, 0.312, 0.335, 0, 0.15, 0.138, 0.185, 0, 0.56, 0.5, 0.42, 0, 0.4, 0.35,
 	0.315, 0, 0.185, 0.155, 0.18, 0, 0.19, 0.165, 0.18, 0, 0.13, 0.112, 0.14, 0, 0.066, 0.056, 0.088, 0, 0.3, 0.76, 0.96,
-	0, 0.3, 0.76, 0.96, 0, 0.3, 0.76, 0.96, 0
+	0, 0.3, 0.76, 0.96, 0, 0.3, 0.76, 0.96, 0, 0.64, 0.64, 0.64, 0, 0.45, 0.45, 0.49, 0, 0.2, 0.195, 0.26, 0, 0.84, 0.265,
+	0.13, 0, 0.62, 0.165, 0.095, 0, 0.3, 0.075, 0.085, 0, 0.06, 0.048, 0.08, 0, 0.06, 0.048, 0.08, 0, 0.06, 0.048, 0.08,
+	0, 0.985, 0.95, 0.865, 0, 0.86, 0.81, 0.74, 0, 0.56, 0.5, 0.505, 0
 ])
 
 export type FigureAsset = {readonly look: Look; readonly mesh: FigureMesh}
@@ -334,6 +336,10 @@ export class FigureSlot {
 		this.drape(pose)
 		this.hood(pose)
 		this.band(pose)
+		// He has no hood, whose places these are.
+		Option.map(pose.line, line => {
+			this.words.set(line, 60 * 4)
+		})
 		this.queue.writeBuffer(this.state, 0, this.words)
 		this.queue.writeBuffer(this.bands, 0, this.bandWords)
 	}

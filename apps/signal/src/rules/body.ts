@@ -14,8 +14,9 @@ import type {Land, Ride} from './land.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion, Pose} from './motion.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
+import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
 import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
-import {CAGED, FOE, HERO, Rig} from './skeleton.ts'
+import {CAGED, FOE, HALF, HERO, Rig} from './skeleton.ts'
 import type {Build} from './skeleton.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
@@ -28,7 +29,7 @@ const HARD = 9.5
 const PIVOT = 5
 const NOTHING = new Act('')
 
-export const KindName = Schema.Literals(['hero', 'first', 'caged'])
+export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half'])
 
 export type Kind = {
 	readonly build: Build
@@ -43,6 +44,8 @@ export type Kind = {
 	readonly runs: boolean
 	// Hardly any balance left.
 	readonly spent: Pose
+	// It bears a blow sooner than others.
+	readonly stout: boolean
 	// Kilograms: on the hook an enemy lighter than he is comes to him, and to any other he goes himself.
 	readonly weight: number
 }
@@ -57,6 +60,7 @@ export const HERO_KIND: Kind = {
 	name: 'hero',
 	runs: false,
 	spent: SPENT,
+	stout: false,
 	weight: 90
 }
 // Every kind of enemy, by the number it goes by between server and phone.
@@ -71,6 +75,7 @@ export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
 		name: 'first',
 		runs: false,
 		spent: SPENT,
+		stout: false,
 		weight: 400
 	},
 	{
@@ -83,7 +88,21 @@ export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
 		name: 'caged',
 		runs: true,
 		spent: CAGED_SPENT,
+		stout: false,
 		weight: 60
+	},
+	{
+		build: HALF,
+		carry: HALF_CARRY,
+		foe: true,
+		holds: 1.3,
+		lives: 1.4,
+		motions: HALF_MOTIONS,
+		name: 'half',
+		runs: false,
+		spent: HALF_SPENT,
+		stout: true,
+		weight: 300
 	}
 ]
 
@@ -179,6 +198,8 @@ export abstract class Body {
 	faces = false
 	// How the trunk feels the change of speed.
 	readonly felt = new Vec()
+	// The arm that is only drawn.
+	abstract readonly drawn: {readonly paper: number}
 	first = true
 	readonly gain = new Vec()
 	// How hard his cloth is to be blown by a thumb that landed; only for the look.
@@ -288,6 +309,9 @@ export abstract class Body {
 	// What it does that others hear or see.
 	abstract tell(name: string, at: Vec, power: number): void
 	abstract readonly hook: Hook
+	// Whether the hand that holds nothing is led further than an arm goes, and where to.
+	abstract readonly leads: boolean
+	abstract leadHand(hand: Vec, shoulder: Vec, dt: number): void
 	abstract bump(at: Vec, along: Vec, power: number): void
 
 	start(name: string, options: StartOptions = {}) {

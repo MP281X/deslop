@@ -224,10 +224,7 @@ export class CagedMind extends Mind {
 
 	// Three blows in a row it does not take, and right after one it is off.
 	private fedUp(to: number, turn: {readonly mine: boolean}) {
-		if (!this.me.bore && !this.me.enough) return false
-		this.me.bore = false
-		this.me.enough = false
-		this.me.steel = larger(this.me.steel, 0.6)
+		if (!this.snaps(0.6)) return false
 		if (this.dice.roll() < 0.5 && turn.mine && this.level) {
 			this.circle(to)
 		} else {

@@ -3,6 +3,7 @@ import {Array, Number, Option, String} from 'effect'
 
 import {Body} from './body.ts'
 import type {Kind, Start} from './body.ts'
+import {Drawn} from './drawn.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {Hook} from './hook.ts'
@@ -113,6 +114,8 @@ export class Fighter extends Body {
 	flinch = 0
 	taken = 0
 	quiet = 0
+	// Light cuts that came one right after the other.
+	quick = 0
 	rest = 0
 	// It has had enough of being struck: from this it answers.
 	bore = false
@@ -140,6 +143,7 @@ export class Fighter extends Body {
 	// How far he is in a run, to 1.
 	hurry = 0
 	readonly hook: Hook
+	readonly drawn = new Drawn(this)
 
 	// How fast its edge cuts, from 0 to 1, and when it last scraped along something.
 	fast = 0
@@ -217,7 +221,15 @@ export class Fighter extends Body {
 
 	// It is open to every blow.
 	get open() {
-		return this.act.name === 'stagger' || this.act.name === 'broken'
+		return this.act.name === 'stagger' || this.act.name === 'broken' || this.act.name === 'limp'
+	}
+
+	get leads() {
+		return this.drawn.reaches
+	}
+
+	leadHand(hand: Vec, shoulder: Vec, dt: number) {
+		if (this.rig.build.weapon.claw) this.drawn.draw(hand, shoulder, dt)
 	}
 
 	// How fast the foe comes along the way it faces.
@@ -230,7 +242,7 @@ export class Fighter extends Body {
 	}
 
 	tell(name: string, at: Vec, power: number) {
-		if (name === 'step' || name === 'hook' || name === 'bite' || name === 'letgo') {
+		if (name === 'step' || name === 'grasp' || name === 'hook' || name === 'bite' || name === 'letgo') {
 			this.chronicle.say(name, this, {at, power})
 		} else if (name === 'heavy') {
 			this.chronicle.say('charge', this, {at: this.blade.tip, power: 0})
@@ -446,6 +458,19 @@ export class Fighter extends Body {
 		return true
 	}
 
+	counts(blow: {readonly light: boolean}) {
+		const after = this.quiet < 0.8 ? Number.increment(this.quick) : 1
+		this.quick = blow.light ? after : 0
+	}
+
+	// Its line is cut: whatever made it hard is gone.
+	loosen() {
+		this.drawn.letGo()
+		this.steel = 0
+		this.bore = false
+		this.enough = false
+	}
+
 	// It takes light blows for a while; then it has had enough.
 	bear(met: {readonly bears: boolean; readonly counts: boolean; readonly light: boolean; readonly spent: boolean}) {
 		this.quiet = 0
@@ -464,7 +489,7 @@ export class Fighter extends Body {
 
 	// Three blows in a row it does not take.
 	get worn() {
-		return this.flinch > (this.spare ? 2 : 1)
+		return this.flinch > (this.spare ? 2 : 1) - (this.kind.stout ? 1 : 0)
 	}
 
 	// Whom it fights now, and so whom it looks at.
@@ -617,6 +642,7 @@ export class Fighter extends Body {
 		super.keep(tape)
 		this.evaded.keep(tape)
 		this.hook.keep(tape)
+		if (this.rig.build.weapon.claw) this.drawn.keep(tape)
 		this.chain = tape.num(this.chain)
 		this.chainAt = tape.num(this.chainAt)
 		this.sprint = tape.num(this.sprint)
@@ -629,6 +655,7 @@ export class Fighter extends Body {
 		this.immune = tape.num(this.immune)
 		this.ink = tape.num(this.ink)
 		this.last = tape.num(this.last)
+		this.quick = tape.num(this.quick)
 		this.quiet = tape.num(this.quiet)
 		this.rest = tape.num(this.rest)
 		this.scraped = tape.num(this.scraped)

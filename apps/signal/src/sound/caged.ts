@@ -1,7 +1,7 @@
 // What the Caged light sounds like: glass that is rubbed and iron bars, never cloth and boots (lab/hook/yard/cast/sound.js).
-import {Array, MutableRef, Number, Schema, Tuple} from 'effect'
+import {Array, MutableRef, Number, Schema} from 'effect'
 
-import {BARS, SR, TAU, fragments, jit, makeSvf, ringing, wave} from './tone.ts'
+import {BARS, SR, TAU, fragments, hum, jit, longer, makeSvf, ringing, thump, wave} from './tone.ts'
 import type {Bars} from './tone.ts'
 
 import {smaller} from '#rules/math.ts'
@@ -40,14 +40,6 @@ export const CagedSound = Schema.Literals([
 	'step_claw'
 ])
 
-function hum(t: number, rises: number, fades: number) {
-	return t < 0 ? 0 : (1 - Math.exp(-t / rises)) * Math.exp(-t / fades)
-}
-
-function longer(bars: Bars, by: number) {
-	return Array.map(bars, bar => Tuple.make(bar[0], bar[1], bar[2] * by))
-}
-
 // A tone that slides, with a second one just beside it: rubbed glass beats.
 function rubbed() {
 	const [a, b, c] = [MutableRef.make(0), MutableRef.make(0), MutableRef.make(0)]
@@ -56,15 +48,6 @@ function rubbed() {
 		b.current += (TAU * f * 1.011) / SR
 		c.current += (TAU * f * over) / SR
 		return Math.sin(a.current) * 0.42 + Math.sin(b.current) * 0.34 + Math.sin(c.current) * 0.3
-	}
-}
-
-// A thump that falls from `high` above `low`.
-function thump(low: number, high: number, falls: number) {
-	const phase = MutableRef.make(0)
-	return (t: number) => {
-		phase.current += (TAU * (low + high * Math.exp(-t / falls))) / SR
-		return Math.sin(phase.current)
 	}
 }
 

@@ -300,8 +300,13 @@ export abstract class Mind {
 		) {
 			return false
 		}
-		this.hop(wrap(to + (wrap(to - hero.yaw) > 0 ? 1.57 : -1.57) - this.me.yaw))
-		this.me.faceTo(to + Math.PI)
+		return this.sidesteps(wrap(to + (wrap(to - hero.yaw) > 0 ? 1.57 : -1.57) - this.me.yaw), to + Math.PI)
+	}
+
+	// Out of the way of a crescent that comes from further off.
+	protected sidesteps(dir: number, back: number) {
+		this.hop(dir)
+		this.me.faceTo(back)
 		return true
 	}
 
@@ -432,6 +437,15 @@ export abstract class Mind {
 		if (this.answerIn >= 0) return
 		this.news = this.answer
 		this.answer = ''
+	}
+
+	// Once it has had enough, and then harder to throw out of what it answers with.
+	protected snaps(steel: number) {
+		if (!this.me.bore && !this.me.enough) return false
+		this.me.bore = false
+		this.me.enough = false
+		this.me.steel = larger(this.me.steel, steel)
+		return true
 	}
 
 	protected flip() {
