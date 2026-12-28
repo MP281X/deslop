@@ -33,7 +33,11 @@ const WALK = HashMap.make(
 	['KeyS', {x: 0, y: -1}],
 	['KeyD', {x: 1, y: 0}]
 )
-const MOUSE = [Press.Cut, Press.Lock, Press.Parry] as const
+const MOUSE = [
+	{mask: 1, press: Press.Cut},
+	{mask: 2, press: Press.Parry},
+	{mask: 4, press: Press.Lock}
+] as const
 export type PressListener = (press: number, how: {readonly at: number; readonly down: boolean}) => void
 
 class PointerLockError {
@@ -52,7 +56,7 @@ export class Input {
 	}
 	private wheel = 0
 	private toggle = false
-	private readonly clicked = MutableHashSet.empty<number>()
+	private clicked = 0
 	private readonly active = MutableHashSet.empty<number>()
 	private focus = true
 	// Points the mouse or a controller turned the view by since it was last asked.
@@ -210,8 +214,7 @@ export class Input {
 		if (event.pointerType === 'mouse') {
 			this.device = 'keys'
 			this.focus = true
-			MutableHashSet.add(this.clicked, event.button)
-			this.button(MOUSE[event.button] ?? Press.Cut, event.timeStamp, {down: true})
+			this.mouse(event.buttons, event.timeStamp)
 			if (document.pointerLockElement !== this.canvas) {
 				this.run(
 					Effect.ignore(
@@ -235,8 +238,18 @@ export class Input {
 		this.touch.down({...at, at: event.timeStamp, id: event.pointerId, still: false})
 	}
 
+	// Only the first button sends pointerdown and the last sends pointerup.
+	// Holding strike and tapping parry changes the buttons during pointermove.
+	private mouse(buttons: number, at: number) {
+		for (const button of MOUSE) {
+			const down = Math.floor(buttons / button.mask) % 2 === 1
+			if (down !== (Math.floor(this.clicked / button.mask) % 2 === 1)) this.button(button.press, at, {down})
+		}
+		this.clicked = buttons
+	}
 	private move(event: PointerEvent) {
 		if (event.pointerType === 'mouse') {
+			if (this.clicked !== 0 && this.clicked !== event.buttons) this.mouse(event.buttons, event.timeStamp)
 			if (document.pointerLockElement === this.canvas) this.turn(event.movementX, event.movementY)
 			return
 		}
@@ -256,10 +269,7 @@ export class Input {
 
 	private lift(event: PointerEvent, options: {readonly lost: boolean}) {
 		if (event.pointerType === 'mouse') {
-			if (MutableHashSet.has(this.clicked, event.button)) {
-				MutableHashSet.remove(this.clicked, event.button)
-				this.button(MOUSE[event.button] ?? Press.Cut, event.timeStamp, {down: false})
-			}
+			this.mouse(0, event.timeStamp)
 			return
 		}
 		this.releaseGrip(event, options)
@@ -317,7 +327,7 @@ export class Input {
 		this.wheel = 0
 		this.turned = {x: 0, y: 0}
 		MutableHashSet.clear(this.keys)
-		MutableHashSet.clear(this.clicked)
+		this.clicked = 0
 		this.pressed = Array.replicate(false, PAD.length)
 		for (const name of this.active) this.on(name, {at, down: false})
 		MutableHashSet.clear(this.active)
