@@ -120,7 +120,10 @@ export class Ground {
 	private mean = 0
 	private reached = 0
 	private readonly rides: Ride = {dx: 0, dy: 0, dz: 0, id: 0, turn: 0, vx: 0, vy: 0, vz: 0}
-	private fell = -1e9
+	returned = -1e9
+	private adrift = 0
+	readonly foam = new Vec()
+	splash = -1e9
 	private readonly safe = new Vec()
 	private readonly spot = new Vec(1e9, 0, 0)
 	private readonly tilt = new Quat()
@@ -343,8 +346,8 @@ export class Ground {
 			this.ride += this.body.alt
 			this.body.touchdown()
 			this.mean = this.glide()
-		} else if (this.body.alt > 8 && this.body.vy < -15) {
-			this.back()
+		} else if (this.body.alt > 8 && this.body.vy < -15 && !this.lands) {
+			this.returnToLand()
 		}
 	}
 
@@ -358,11 +361,6 @@ export class Ground {
 		const y = this.body.place.y - up + this.ride
 		this.rise += clamp((speed + (mean - y) * 9 - this.rise) * (1 - exactExp(-dt * 22)), -SOFT * dt, soft * dt)
 		this.ride = clamp(y + this.rise * dt - this.body.place.y, -0.45, 0.45)
-		this.firm += dt
-		if (this.firm > 1 && this.whole === 1 && !this.body.act.on && this.slipX === 0 && this.slipZ === 0) {
-			this.firm = 0
-			this.safe.set(this.body.place)
-		}
 	}
 
 	private quicken(go: number, dt: number) {
@@ -556,39 +554,73 @@ export class Ground {
 		return !this.body.kind.foe && floor > -1e5 && floor >= this.land.water(this.body.place.x, this.body.place.z) - WADE
 	}
 
-	// Fallen out of the world: back to where he last stood firmly.
+	// The solver moves a virtual floor forty metres underneath a falling
+	// body. Only its feet, never that floor, can touch the surface of the sea.
+	shore(dt: number) {
+		const body: Body = this.body
+
+		const sea = this.land.water(body.place.x, body.place.z)
+		if (body.alt <= 0 && body.place.y > sea + 0.08) {
+			this.adrift = 0
+			this.firm -= dt
+			if (this.firm <= 0) {
+				this.firm = 0.055
+				if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
+			}
+			return
+		}
+		const feet = body.place.y + body.alt + this.ride
+		this.adrift =
+			body.alt > 8 && this.height(body.place.x, body.place.z, body.place.y + body.alt) === -Infinity
+				? this.adrift + dt
+				: 0
+		if (feet <= sea + 0.035) {
+			this.foam.put(body.place.x, sea + 0.07, body.place.z)
+			this.splash = body.time
+			this.returnToLand()
+		} else if (this.adrift >= 0.69) {
+			this.returnToLand()
+		}
+	}
+
+	private dry(x: number, y: number, z: number) {
+		return y > this.land.water(x, z) + 0.08 && Math.abs(this.land.floor(x, z, y) - y) < 0.44
+	}
+	private stable(x: number, y: number, z: number) {
+		return (
+			this.dry(x, y, z) &&
+			this.dry(x - 0.48, y, z) &&
+			this.dry(x + 0.48, y, z) &&
+			this.dry(x, y, z - 0.48) &&
+			this.dry(x, y, z + 0.48)
+		)
+	}
+
+	// A spawn just on the lip, or a deck that has since moved away.
 	private surer() {
-		for (const n of Array.range(1, 17)) {
-			for (const i of Array.range(0, 15)) {
-				const x = this.safe.x + exactSin((i * Math.PI) / 8) * n * 0.5
-				const z = this.safe.z + exactCos((i * Math.PI) / 8) * n * 0.5
-				if (
-					Array.every(
-						Array.range(0, 7),
-						k =>
-							Math.abs(
-								this.land.floor(
-									x + exactSin((k * Math.PI) / 4) * 0.6,
-									z + exactCos((k * Math.PI) / 4) * 0.6,
-									this.safe.y + 0.8
-								) - this.safe.y
-							) < 1
-					) &&
-					!this.land.slick(x, z, this.safe.y)
-				) {
-					this.safe.x = x
-					this.safe.z = z
+		if (this.stable(this.safe.x, this.safe.y, this.safe.z)) return
+		for (const n of Array.range(0, 9)) {
+			const d = 0.65 + n * 0.55
+			for (const k of Array.range(0, 15)) {
+				const a = this.safe.x + d * exactCos(k * 0.3927)
+				const b = this.safe.z + d * exactSin(k * 0.3927)
+				const v = this.land.floor(a, b, this.safe.y + 0.6)
+				if (Math.abs(v - this.safe.y) < 2 && this.stable(a, v, b)) {
+					this.safe.put(a, v, b)
 					return
 				}
 			}
 		}
+		const home = this.body.kind.foe ? this.land.start.foe : this.land.start.hero
+		this.safe.put(home.x, home.y, home.z)
 	}
 
-	private back() {
-		if (this.lands) return
+	private returnToLand() {
 		this.body.hook.rest(1)
-		if (this.body.time - this.fell < 6) this.surer()
-		this.fell = this.body.time
+		this.surer()
+		this.returned = this.body.time
+		this.adrift = 0
+		this.firm = 0
 		this.body.lost = 2
 		this.body.place.set(this.safe)
 		this.body.alt = 0
@@ -728,7 +760,10 @@ export class Ground {
 		this.reached = tape.num(this.reached)
 		this.ride = tape.num(this.ride)
 		this.rise = tape.num(this.rise)
-		this.fell = tape.num(this.fell)
+		this.returned = tape.num(this.returned)
+		this.adrift = tape.num(this.adrift)
+		this.splash = tape.num(this.splash)
+		tape.vec(this.foam)
 		tape.vec(this.safe)
 		this.slipX = tape.num(this.slipX)
 		this.slipZ = tape.num(this.slipZ)

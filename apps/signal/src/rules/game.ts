@@ -13,9 +13,9 @@ import {Tape} from './tape.ts'
 import {ACTORS, ENEMIES, FRIENDS, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
-// The 105 rules changed a held gesture inside a fixed-size seat. Length alone
-// cannot distinguish old saves. Store both halves exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x69_47_e5_2a] as const
+// Join timing of 105, then the shore rescue state for every seat.
+// Store each half exactly, even in a Float64 tape.
+const RULES = [0x6f_6a_76_93, 0x69_47_e5_2b] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9

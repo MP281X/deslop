@@ -44,6 +44,7 @@ export class Tracking {
 	private held = 0
 	private freed = 1
 	private prior = 0
+	private returned = -1e9
 	private readonly was = new Vec(1e9)
 	private readonly x = new Spring()
 	private readonly z = new Spring()
@@ -141,8 +142,10 @@ export class Tracking {
 
 	follow(hero: Fighter, dt: number, at: Vec) {
 		const y = hero.place.y + larger(0, hero.alt)
-		const fresh = Math.hypot(hero.place.x - this.was.x, hero.place.z - this.was.z) > 4
+		const fresh =
+			this.returned !== hero.ground.returned || Math.hypot(hero.place.x - this.was.x, hero.place.z - this.was.z) > 4
 		if (fresh) {
+			this.returned = hero.ground.returned
 			this.was.put(hero.place.x, y, hero.place.z)
 			this.x.reset(hero.place.x)
 			this.high.reset(y)

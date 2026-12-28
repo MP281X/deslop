@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Number, Option, Struct} from 'effect'
+import {Array, Function, Number, Option, Struct} from 'effect'
 
 import {Commands} from './commands.ts'
 import {
@@ -27,7 +27,7 @@ import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {ActorInput, FRIENDS, Word, makeInputs} from './wire.ts'
+import {ActorInput, FRIENDS, HZ, Word, makeInputs} from './wire.ts'
 
 // Two friends a step apart on flat ground, and nobody else.
 function twoFriends() {
@@ -56,6 +56,35 @@ function wait(game: Game, steps: number, asked: readonly ActorInput[] = makeInpu
 }
 
 describe('land contract', () => {
+	it('puts a friend or an enemy back on the last firm deck, even across a checkpoint in midair', () => {
+		const land = {
+			...createTestLand(),
+			floor: (x: number) => (Math.abs(x) < 3 ? 1.2 : -Infinity),
+			water: Function.constant(0)
+		}
+		for (const slot of [0, FRIENDS]) {
+			const game = new Game(land)
+			game.join(slot, Option.some({x: 0, y: 1.2, yaw: 0, z: 0}))
+			const body = Option.getOrThrow(game.m.fighter(slot))
+			body.place.x = 1.5
+			wait(game, 10)
+			body.place.x = 4
+			wait(game, 6)
+			const saved = new Float64Array(game.size)
+			game.save(saved)
+			const restored = new Game(land)
+			assert.isTrue(restored.load(saved))
+			for (const world of [game, restored]) {
+				const fighter = Option.getOrThrow(world.m.fighter(slot))
+				wait(world, HZ - 7)
+				assert.closeTo(fighter.place.x, 1.5, 0.01)
+				assert.closeTo(fighter.place.y, 1.2, 0.01)
+				assert.strictEqual(fighter.alt, 0)
+				assert.isAbove(fighter.ground.splash, 0)
+			}
+		}
+	})
+
 	it('reports exact ground elevations, stairs, ledges, drops and solid clearances', () => {
 		const land = createTestLand()
 		assert.strictEqual(land.floor(0, 0, 0), 0)

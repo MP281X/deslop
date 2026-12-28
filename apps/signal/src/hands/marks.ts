@@ -13,7 +13,7 @@ import type {Dot, Strokes} from './strokes.ts'
 import type {Touch} from './touch.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, ease, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {FRIENDS, Word} from '#rules/wire.ts'
 
 // Milliseconds a life is drawn on in.
@@ -222,6 +222,49 @@ export class Marks {
 			})
 		)
 		if (!scene.quiet) this.thumbs(scene)
+	}
+
+	// The body is already back on deck. Leave the middle of the splash clear.
+	foam(hero: Fighter, lens: Lens) {
+		const u = (hero.time - hero.ground.splash) / 0.54
+		if (!Number.between(u, {maximum: 1, minimum: 0})) return
+		const spot = lens.project(hero.ground.foam)
+		if (spot.far < 0.2) return
+		const r = lens.high / larger(3, spot.far)
+		forRange(0, 20, i => {
+			const k = i * 2.4
+			const d = (i % 2 === 1 ? 1 : -1) * r * (0.46 + 0.48 * u + 0.25 * Math.sin(k))
+			const y = spot.y + 0.16 * r * Math.cos(k)
+			const up = r * (0.26 + 0.1 * (i % 4)) * (1 - u)
+			this.strokes.add({
+				alpha: 1 - u,
+				by: {x: spot.x + d * 0.85, y: y - up * 1.35},
+				end: 1,
+				from: {x: spot.x + d * 0.76, y},
+				half: 2.4,
+				ink: i % 4 === 0 ? Ink.Teal : Ink.Bone,
+				rim: 0.6,
+				seed: i,
+				start: 0,
+				tear: 1,
+				to: {x: spot.x + d * 1.28, y: y - up * 0.68}
+			})
+			if (i % 3 === 0) {
+				this.strokes.add({
+					alpha: 1 - u,
+					by: {x: spot.x + d * 1.42, y: y - up * 0.86},
+					end: 1,
+					from: {x: spot.x + d * 1.38, y: y - up * 0.81},
+					half: 2,
+					ink: Ink.Bone,
+					rim: 0.5,
+					seed: i,
+					start: 0,
+					tear: 0.5,
+					to: {x: spot.x + d * 1.46, y: y - up * 0.84}
+				})
+			}
+		})
 	}
 
 	private life(one: Living, scene: Sheet) {

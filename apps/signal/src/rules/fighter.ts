@@ -338,6 +338,7 @@ export class Fighter extends Body {
 		}
 		this.feel(dt)
 		this.step(this.last)
+		this.ground.shore(dt)
 		this.steel -= this.last
 		this.steady(this.last)
 	}
