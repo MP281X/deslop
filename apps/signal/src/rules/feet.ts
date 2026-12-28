@@ -13,8 +13,8 @@ import {Vec} from './vector.ts'
 
 const G = 9.81
 // Seconds a stride, and the share of it on the ground, by speed.
-const STRIDE: Curve = [0.95, 0.78, 0.64, 0.58, 0.53, 0.47]
-const DUTY: Curve = [0.64, 0.58, 0.46, 0.36, 0.29, 0.24]
+const STRIDE: Curve = [0.95, 0.78, 0.64, 0.58, 0.53, 0.47, 0.44]
+const DUTY: Curve = [0.64, 0.58, 0.46, 0.36, 0.29, 0.24, 0.19]
 const MODES = ['stand', 'go', 'act']
 const RAD = Math.PI / 180
 

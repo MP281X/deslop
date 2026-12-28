@@ -27,7 +27,7 @@ import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {ActorInput, FRIENDS, HZ, Word, makeInputs} from './wire.ts'
+import {ActorInput, FRIENDS, HZ, RUN, Word, makeInputs} from './wire.ts'
 
 // Two friends a step apart on flat ground, and nobody else.
 function twoFriends() {
@@ -176,6 +176,37 @@ describe('a held stick and an upward flick', () => {
 		input.z = 0
 		wait(game, 1, asked)
 		assert.strictEqual(hero.want.length(), 0)
+	})
+
+	it('runs past the edge of the stick, out of a dash too, until he strikes', () => {
+		const game = new Game({
+			...createTestLand(),
+			floor: Function.constant(0),
+			ground: Function.constant(0),
+			near: () => []
+		})
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		const me = Option.getOrThrow(game.m.fighter(0))
+		const input = new ActorInput()
+		function goes(stick: number, steps: number) {
+			input.z = stick
+			input.steer(input.stick)
+			wait(game, steps, [input])
+			return exactHypot(me.velocity.x, me.velocity.z)
+		}
+		const full = goes(1, 2 * HZ)
+		const run = goes(RUN, HZ)
+		assert.isAtLeast(run / full, 1.3)
+		assert.isAtMost(run / full, 1.4)
+		assert.closeTo(goes(1, HZ), full, 0.1)
+		input.word = Word.Dodge
+		goes(RUN, 1)
+		input.word = Word.None
+		assert.isAtLeast(goes(RUN, HZ * 0.6), run - 0.2)
+		input.word = Word.Cut
+		goes(RUN, 1)
+		input.word = Word.None
+		assert.isBelow(goes(RUN, HZ * 0.2), full)
 	})
 
 	it('keeps an explicit parry distinct from jumping when nothing threatens', () => {
