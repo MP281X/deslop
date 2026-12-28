@@ -1,7 +1,8 @@
 // Block spatial binning and facade pigment-run packing (lab/style/walk/pack.js).
-import {Array, MutableHashMap, MutableRef, Number, Option, Predicate, Result, Struct, pipe} from 'effect'
+import {Array, MutableHashMap, MutableRef, Number, Option, Predicate, Result, Struct, Tuple, pipe} from 'effect'
 
 import {lowShapes} from './low-shapes.ts'
+import type {Occluder} from './mask.ts'
 import {Mosaics} from './mosaic.ts'
 import {StillHand} from './still-lines.ts'
 import type {StillInk} from './still-lines.ts'
@@ -91,6 +92,7 @@ export type BlockRegions = {
 	readonly strokes: Uint32Array<ArrayBuffer>
 	// Of every piece, how far it is small enough for fewer corners: squared metres, for a lens of one pixel.
 	readonly tiny: Float32Array<ArrayBuffer>
+	readonly walls: readonly Occluder[]
 }
 
 // What is worked out once about a block, before it is sent to the device.
@@ -443,6 +445,30 @@ function getOrCreateCell(
 	return cell
 }
 
+// Only fixed, broad opaque boxes may cover another piece. Kept in the worker's result.
+function wallOf(instances: Float32Array, i: number, mesh: number, k: number, bound: {readonly moving: boolean}) {
+	if ((mesh !== 0 && mesh !== 4) || bound.moving || k === 7 || k === 15) return Option.none<Occluder>()
+	function point(offset: number) {
+		const at = i + offset
+		return Tuple.make(atNum(instances, at), atNum(instances, Number.increment(at)), atNum(instances, at + 2))
+	}
+	const axis = [point(0), point(4), point(8)] as const
+	const sizes = pipe(
+		axis,
+		Array.map(v => Math.hypot(...v)),
+		Array.sort(Number.Order)
+	)
+	const size = atNum(sizes, 2) * atNum(sizes, 1)
+	if (atNum(sizes, 1) < 1.2 || size < 4) return Option.none<Occluder>()
+	return Option.some<Occluder>({
+		at: point(12),
+		axis,
+		mesh,
+		radius: Math.fround(Math.hypot(...sizes) / 2),
+		size: Math.fround(size)
+	})
+}
+
 export function prepareCells(
 	instances: Float32Array,
 	runs: Uint32Array,
@@ -451,6 +477,7 @@ export function prepareCells(
 	drawn: Uint8Array
 ): BlockRegions {
 	const count = Math.floor(instances.length / 20)
+	const walls = Array.empty<Occluder>()
 	const cells = MutableHashMap.empty<number, MutableCell>()
 	const groups = MutableHashMap.empty<number, BlockSlot>()
 	const loose = Array.empty<readonly [number, number]>()
@@ -514,7 +541,9 @@ export function prepareCells(
 			const z = atNum(instances, i + 14)
 			const bound = computeBoundRadius(instances, i, atNum(instances, i + 7), shape.pad)
 			rays.set([x, y, z, bound.radius], j * 4)
-
+			Option.map(wallOf(instances, i, mesh, k, bound), box => {
+				walls[walls.length] = box
+			})
 			const cell = getOrCreateCell(cells, x, y, z, bound.radius)
 			cell.ids[cell.ids.length] = j
 
@@ -585,7 +614,8 @@ export function prepareCells(
 		rims,
 		slots,
 		strokes: Uint32Array.from(strokes),
-		tiny
+		tiny,
+		walls
 	}
 }
 

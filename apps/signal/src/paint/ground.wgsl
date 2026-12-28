@@ -3,7 +3,7 @@ struct Slot{how:vec4f,size:vec4f} // kind, age 0 to 1, seed, how far it has grow
 struct Decal{@builtin(position) clip:vec4f,@location(0) q:vec2f,@location(1) w:vec3f,@location(2) @interpolate(flat) how:vec4f,@location(3) @interpolate(flat) size:vec4f}
 @vertex fn decal(@builtin(vertex_index) i:u32,@location(0) p:vec3f,@location(1) q:vec2f)->Decal{
  let s=slots[i/720u];if(s.how.y>=1.){return Decal(vec4f(2.,2.,2.,1.),q,p,s.how,s.size);}
- let e=frame.eye.xyz-p;let d=length(e);var c=frame.viewProj*vec4f(p,1.);let l=frame.viewProj*vec4f(p+e/d*(.002+.0012*d),1.);c.z=l.z/l.w*c.w;
+ let e=frame.eye.xyz-p;let d=length(e);var c=frame.viewProj*vec4f(p,1.);let l=frame.viewProj*vec4f(p+e/d*(.008+.0014*d+min(.06,.006*d/max(.2,e.y))),1.);c.z=l.z/l.w*c.w;
  return Decal(c,q,p,s.how,s.size);
 }
 fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}

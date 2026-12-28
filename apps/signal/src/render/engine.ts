@@ -25,10 +25,13 @@ import {paintDistance} from './distance-paint.ts'
 import type {DistancePaint} from './distance-paint.ts'
 import {Distance} from './distance.ts'
 import {hourOf} from './hour.ts'
+import {Lists} from './lists.ts'
 import lookWgsl from './look.wgsl?raw'
 import {lowShapes} from './low-shapes.ts'
 import {lyingOf, sidesOf} from './lying.ts'
 import type {Ebb, Lying, Zone} from './lying.ts'
+import {TRAVEL} from './mask.ts'
+import type {Mask} from './mask.ts'
 import {FIRST_WORD, SlotType} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
@@ -217,7 +220,7 @@ function appendPens(order: ResidentBlock['drawOrder'], strokes: Uint32Array, fro
 	})
 }
 
-function cullBlockActor(options: {
+type Cull = {
 	readonly a0: number
 	readonly a1: number
 	readonly a3: number
@@ -232,51 +235,66 @@ function cullBlockActor(options: {
 	readonly floorOffset: number
 	readonly floorY: number
 	readonly isWet: boolean
-	readonly j: number
 	// Squared, of a metre on the glass, a metre away.
 	readonly lens: number
 	readonly level: boolean
 	readonly main: boolean
+	readonly mask: Mask
 	readonly mir: boolean
+	readonly open: boolean
 	readonly order: ResidentBlock['drawOrder']
 	readonly regions: ResidentBlock['regions']
-}) {
-	const p = options.j * 4
-	const x = atNum(options.regions.rays, p) - options.ex
-	const y = atNum(options.regions.rays, Number.increment(p)) - options.ey
-	const z = atNum(options.regions.rays, p + 2) - options.ez
-	const r = atNum(options.regions.rays, p + 3)
+	readonly rx: number
+	readonly ry: number
+}
+function reflectActor(options: Cull, j: number, x: number, y: number, z: number, r: number) {
 	const w = options.a3 * x + options.a11 * z
 	const w0 = Math.abs(x * options.a0 + z * options.a8)
 	const w1 = x * options.a1 + z * options.a9
+	const p = j * 4
+	const radius = r + TRAVEL
 	const mirSlot = atNum(options.regions.meta, Number.increment(p))
 	const m = w + (options.floorOffset - y) * options.a7
 	const mirInFrustum =
 		!options.level ||
 		(y + options.ey + r > options.floorY + 0.05 &&
-			m + r > 0.1 &&
-			w0 < m + 3 * r &&
-			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + 2.6 * r)
-	if (
-		options.mir &&
-		mirSlot > 0 &&
-		(r > 0.75 || options.isWet) &&
-		x * x + y * y + z * z < (30 + r) ** 2 &&
-		mirInFrustum
-	) {
-		options.order.append(Number.decrement(mirSlot), options.j)
+			m + radius > 0.1 &&
+			w0 < m + options.rx * radius &&
+			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + options.ry * radius)
+	if (mirSlot > 0 && (r > 0.75 || options.isWet) && x * x + y * y + z * z < (30 + r) ** 2 && mirInFrustum) {
+		options.order.append(Number.decrement(mirSlot), j)
 	}
+}
+function cullBlockActor(j: number, options: Cull) {
+	const p = j * 4
+	const x = atNum(options.regions.rays, p) - options.ex
+	const y = atNum(options.regions.rays, Number.increment(p)) - options.ey
+	const z = atNum(options.regions.rays, p + 2) - options.ez
+	const r = atNum(options.regions.rays, p + 3)
+	const radius = r + TRAVEL
+	const w = options.a3 * x + options.a11 * z
+	const w0 = Math.abs(x * options.a0 + z * options.a8)
+	const w1 = x * options.a1 + z * options.a9
+	if (options.mir) reflectActor(options, j, x, y, z, r)
 	const d = w + options.a7 * y
-	if (!options.main || d + r < 0.1 || w0 > d + 3 * r || Math.abs(w1 + options.a5 * y) > d + 2.6 * r) return
+	if (
+		!options.main ||
+		d + radius < 0.1 ||
+		w0 > d + options.rx * radius ||
+		Math.abs(w1 + options.a5 * y) > d + options.ry * radius
+	) {
+		return
+	}
+	if (!options.open && options.mask.behind(x, y, z, r)) return
 	const distSq = x * x + y * y + z * z
-	const small = atNum(options.regions.tiny, options.j) * options.lens < distSq ? 1 : 0
+	const small = atNum(options.regions.tiny, j) * options.lens < distSq ? 1 : 0
 	const whole = Number.increment(atNum(options.regions.meta, p))
-	options.order.append(Number.decrement(slotFrom(small * atNum(options.regions.less, options.j * 2), whole)), options.j)
+	options.order.append(Number.decrement(slotFrom(small * atNum(options.regions.less, j * 2), whole)), j)
 	const wholeRim = atNum(options.regions.meta, p + 2)
-	const rimSlot = slotFrom(small * atNum(options.regions.less, Number.increment(options.j * 2)), wholeRim)
+	const rimSlot = slotFrom(small * atNum(options.regions.less, Number.increment(j * 2)), wholeRim)
 	const isShell = options.regions.slots[Number.decrement(rimSlot)]?.type === 1
 	if (rimSlot > 0 && distSq < (rimReach(r, {isShell}) + r) ** 2) {
-		options.order.append(Number.decrement(rimSlot), options.j)
+		options.order.append(Number.decrement(rimSlot), j)
 	}
 	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, atNum(options.regions.meta, p + 3))
 }
@@ -439,12 +457,25 @@ function combCloseEdges(options: {
 	}
 }
 
+function looseShadows(block: ResidentBlock, ex: number, ey: number, ez: number) {
+	const regions: ResidentBlock['regions'] = block.regions
+	for (const item of regions.loose) {
+		const j = item[0]
+		const p = j * 4
+		const r = atNum(regions.rays, p + 3)
+		const dx = atNum(regions.rays, p) - ex
+		const dy = atNum(regions.rays, Number.increment(p)) - ey
+		const dz = atNum(regions.rays, p + 2) - ez
+		if (dx * dx + dy * dy + dz * dz < (36 + r) ** 2) block.drawOrder.append(item[1], j)
+	}
+}
 function batchBlock(options: {
 	readonly block: ResidentBlock
 	readonly frame: Float32Array
 	readonly heightPx: number
 	readonly inverse: Float32Array
 	readonly lying: Option.Option<Lying>
+	readonly mask: Mask
 	readonly queue: GPUQueue
 	readonly shapes: readonly GpuShape[]
 	readonly view: Float32Array
@@ -459,15 +490,7 @@ function batchBlock(options: {
 	forRange(0, regions.slots.length, i => {
 		regions.ends[i] = (regions.slots[i]?.first ?? FIRST_WORD) - FIRST_WORD
 	})
-	for (const item of regions.loose) {
-		const j = item[0]
-		const p = j * 4
-		const r = atNum(regions.rays, p + 3)
-		const dx = atNum(regions.rays, p) - ex
-		const dy = atNum(regions.rays, Number.increment(p)) - ey
-		const dz = atNum(regions.rays, p + 2) - ez
-		if (dx * dx + dy * dy + dz * dz < (36 + r) ** 2) options.block.drawOrder.append(item[1], j)
-	}
+	looseShadows(options.block, ex, ey, ez)
 	const a0 = atNum(options.view, 0)
 	const a1 = atNum(options.view, 1)
 	const a3 = atNum(options.view, 3)
@@ -477,50 +500,61 @@ function batchBlock(options: {
 	const a9 = atNum(options.view, 9)
 	const a11 = atNum(options.view, 11)
 	const floorOffset = 2 * (floorY - ey)
-	const lens = (options.heightPx / 2) ** 2 * (a1 ** 2 + a5 ** 2 + a9 ** 2)
+	const lens =
+		(options.heightPx / 2) ** 2 *
+		(atNum(options.frame, 1) ** 2 + atNum(options.frame, 5) ** 2 + atNum(options.frame, 9) ** 2)
+	const rx = 1.02 * Math.hypot(1, a0, a8)
+	const ry = 1.02 * Math.hypot(1, a1, a5, a9)
+	const cull = {
+		a0,
+		a1,
+		a3,
+		a5,
+		a7,
+		a8,
+		a9,
+		a11,
+		ex,
+		ey,
+		ez,
+		floorOffset,
+		floorY,
+		isWet: atNum(options.frame, 57) > 0,
+		lens,
+		level,
+		main: false,
+		mask: options.mask,
+		mir: false,
+		open: false,
+		order: options.block.drawOrder,
+		regions,
+		rx,
+		ry
+	}
 	for (const cell of regions.bins) {
+		const radius = cell.side + TRAVEL
 		const cx = cell.x - ex
 		const cy = cell.y - ey
 		const cz = cell.z - ez
 		const depth = cx * a3 + cy * a7 + cz * a11
 		const xProj = Math.abs(cx * a0 + cz * a8)
 		const main =
-			depth + cell.side > 0.1 &&
-			xProj < depth + 3 * cell.side &&
-			Math.abs(cx * a1 + cy * a5 + cz * a9) < depth + 2.6 * cell.side
+			depth + radius > 0.1 &&
+			xProj < depth + rx * radius &&
+			Math.abs(cx * a1 + cy * a5 + cz * a9) < depth + ry * radius &&
+			!options.mask.behind(cx, cy, cz, radius)
 		const mirDepth = depth + (floorOffset - 2 * cy) * a7
 		const mirInView =
 			!level ||
-			(mirDepth + cell.side > 0.1 &&
-				xProj < mirDepth + 3 * cell.side &&
-				Math.abs(cx * a1 + (floorOffset - cy) * a5 + cz * a9) < mirDepth + 2.6 * cell.side)
-		const mir = cell.reflect && cx * cx + cy * cy + cz * cz < (30 + cell.side) ** 2 && mirInView
+			(mirDepth + radius > 0.1 &&
+				xProj < mirDepth + rx * radius &&
+				Math.abs(cx * a1 + (floorOffset - cy) * a5 + cz * a9) < mirDepth + ry * radius)
+		const mir = cell.reflect && cx * cx + cy * cy + cz * cz < (30 + radius) ** 2 && mirInView
 		if (main || mir) {
-			forRange(0, cell.ids.length, idx => {
-				cullBlockActor({
-					a0,
-					a1,
-					a3,
-					a5,
-					a7,
-					a8,
-					a9,
-					a11,
-					ex,
-					ey,
-					ez,
-					floorOffset,
-					floorY,
-					isWet: atNum(options.frame, 57) > 0,
-					j: atNum(cell.ids, idx),
-					lens,
-					level,
-					main,
-					mir,
-					order: options.block.drawOrder,
-					regions
-				})
-			})
+			cull.main = main
+			cull.mir = mir
+			cull.open = !main || options.mask.clear(cx, cy, cz, radius)
+			for (const j of cell.ids) cullBlockActor(j, cull)
 		}
 	}
 	const offset = MutableRef.make(0)
@@ -1045,10 +1079,12 @@ function prepareAreaBlocks(options: {
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	readonly eye: Vec3
 	readonly frame: Float32Array
+	readonly fresh: boolean
 	readonly heightPx: number
 	readonly ink: number
 	readonly inverse: Float32Array
 	readonly lying: Option.Option<Lying>
+	readonly mask: Mask
 	readonly queue: GPUQueue
 	readonly shapes: readonly GpuShape[]
 	readonly time: number
@@ -1057,16 +1093,6 @@ function prepareAreaBlocks(options: {
 	for (const area of MutableHashMap.values(options.areas)) {
 		const areaBlock = Option.getOrUndefined(area.block)
 		if (Predicate.isNotUndefined(areaBlock)) {
-			batchBlock({
-				block: areaBlock,
-				frame: options.frame,
-				heightPx: options.heightPx,
-				inverse: options.inverse,
-				lying: options.lying,
-				queue: options.queue,
-				shapes: options.shapes,
-				view: options.view
-			})
 			const poseSlice = Option.getOrUndefined(areaBlock.poses)
 			const poseBuf = Option.getOrUndefined(areaBlock.body.poses)
 			if (
@@ -1081,6 +1107,19 @@ function prepareAreaBlocks(options: {
 					options.eye[2] - area.origin[2]
 				])
 				options.queue.writeBuffer(areaBlock.raw, poseSlice.offset, poseBuf)
+			}
+			if (options.fresh) {
+				batchBlock({
+					block: areaBlock,
+					frame: options.frame,
+					heightPx: options.heightPx,
+					inverse: options.inverse,
+					lying: options.lying,
+					mask: options.mask,
+					queue: options.queue,
+					shapes: options.shapes,
+					view: options.view
+				})
 			}
 		}
 	}
@@ -1712,6 +1751,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		}
 	})
 
+	const lists = new Lists(models)
 	const frame = new Float32Array(300)
 	const palette = new Float32Array(24)
 	const strike = new Float32Array(16)
@@ -1860,6 +1900,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	const cutSides = new CutSides(strike, noise)
 	const painter = new StillPainter(
+		lists.mask,
 		stream.areas,
 		charts,
 		{bed: bedPipe, lines: reedPipe, stones: pebblePipe, tufts: tuftPipe, wash: footPipe},
@@ -1976,9 +2017,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				)
 			}
 
-			const skins = encoder.beginComputePass()
-			cast.compute(skins, {eye, sees, zoom: Math.hypot(atNum(view, 1), atNum(view, 5), atNum(view, 9))})
-			skins.end()
 			// The camera ranks the four openings, including grouped foliage and awnings.
 			const open = drawOptions.state?.open ?? []
 			const doors = pipe(
@@ -2025,6 +2063,26 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							cut
 						)
 					: Option.none<Lying>()
+			const fresh = lists.refresh({
+				angle,
+				areas: stream.areas,
+				aspect,
+				door: door || sunState.refresh,
+				eye,
+				frame,
+				height: targets.h,
+				revision: stream.revision(),
+				split: Option.isSome(lying),
+				view
+			})
+			const skins = encoder.beginComputePass()
+			cast.compute(skins, {
+				eye,
+				mask: lists.mask,
+				sees,
+				zoom: Math.hypot(atNum(view, 1), atNum(view, 5), atNum(view, 9))
+			})
+			skins.end()
 			const moved = updateLanterns({areas: stream.areas, eye, frame, night: hour.night, rain: hour.rain})
 
 			stats.begin({depth: sunState.refresh})
@@ -2049,14 +2107,16 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				areas: stream.areas,
 				eye,
 				frame,
+				fresh,
 				heightPx: targets.h,
 				ink,
 				inverse,
 				lying,
+				mask: lists.mask,
 				queue: device.queue,
 				shapes,
 				time: drawOptions.time,
-				view
+				view: lists.wide
 			})
 
 			function drawTerrain(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
