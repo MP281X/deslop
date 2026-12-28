@@ -63,3 +63,16 @@ export function atNum(values: ArrayLike<number>, index: number) {
 export const mostOf = Array.reduce(-Infinity, larger)
 
 export const leastOf = Array.reduce(Infinity, smaller)
+
+// Keep east-major order: a body resolves two simultaneous contacts in this order.
+export function nearbyCells(
+	x: number,
+	z: number,
+	r: number,
+	side: number,
+	visit: (east: number, south: number) => void
+) {
+	forRange(Math.floor((x - r) / side), Number.increment(Math.floor((x + r) / side)), i => {
+		forRange(Math.floor((z - r) / side), Number.increment(Math.floor((z + r) / side)), j => visit(i, j))
+	})
+}

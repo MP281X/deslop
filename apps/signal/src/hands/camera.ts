@@ -2,6 +2,7 @@
 // The lens can look away from the stick's bearing to keep both fighters in frame.
 import {Option, Predicate} from 'effect'
 
+import type {Scenery} from './city-view.ts'
 import {Framing, RAD, Spring} from './framing.ts'
 import type {Player} from './hands.ts'
 import {LEAST, Room, SPARE, behind, rise} from './room.ts'
@@ -10,7 +11,6 @@ import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import type {Land} from '#rules/land.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -41,7 +41,7 @@ export class Camera {
 	private readonly shown = new Vec()
 	private previous = 1
 
-	constructor(land: Land) {
+	constructor(land: Scenery) {
 		this.room = new Room(land)
 		this.sight = new Sight(land, this.room, this.view)
 		this.track = new Tracking(this.sight, this.view, land.start.hero.yaw)

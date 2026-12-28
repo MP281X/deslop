@@ -2,7 +2,9 @@
 // open instead; low earth under the lens never can.
 import {Array, MutableRef, Number, Option} from 'effect'
 
-import type {Land} from '#rules/land.ts'
+import {Panel} from './city-view.ts'
+import type {Scenery} from './city-view.ts'
+
 import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
@@ -26,6 +28,7 @@ const WAY = new Way()
 const CUT = new Cut()
 
 export function large(wall: Solid) {
+	if (wall instanceof Panel) return wall.large
 	if (THIN.test(wall.name)) return false
 	if (wall.radius > 0) return wall.radius > 0.3
 
@@ -37,6 +40,7 @@ export function large(wall: Solid) {
 }
 
 export function slim(wall: Solid) {
+	if (wall instanceof Panel && wall.sheet) return false
 	if (wall.half.y <= 0.45) return false
 	if (wall.radius > 0) return wall.radius <= 0.2
 	return (
@@ -49,11 +53,15 @@ export function slim(wall: Solid) {
 }
 
 export function apart(wall: Solid, at: Vec) {
+	if (wall instanceof Panel && wall.sheet) return wall.distance(at)
 	return wall.gap(at.x, at.y, at.z, WAY).d
 }
 
+function through(wall: Solid, a: Vec, b: Vec, r = 0) {
+	return wall instanceof Panel && wall.sheet ? wall.crosses(CUT, a, b, r) : CUT.through(wall, a, b, r)
+}
 export function cuts(wall: Solid, a: Vec, b: Vec, r = 0) {
-	return CUT.through(wall, a, b, r) && (CUT.from > 0 || r === 0 || CUT.through(wall, a, b))
+	return through(wall, a, b, r) && (CUT.from > 0 || r === 0 || through(wall, a, b))
 }
 
 function beside(wall: Solid, at: Vec) {
@@ -88,12 +96,12 @@ export function rise(back: number, low: number) {
 
 // Gather once round a moving body; the padded area holds until it has moved 1.75 m.
 export class Around {
-	private readonly land: Land
+	private readonly land: Scenery
 	private readonly was = new Vec(1e9)
 	private age = 0
 	private radius = 0
 	private all: readonly Solid[] = []
-	constructor(land: Land) {
+	constructor(land: Scenery) {
 		this.land = land
 	}
 	take(at: Vec, r: number, dt: number) {
@@ -131,7 +139,7 @@ function fraction(wall: Solid, a: Vec, b: Vec, r: number) {
 		return 1
 	}
 	const d = apart(wall, a)
-	return d > 0 && CUT.through(wall, a, b, smaller(r, d * 0.97)) ? CUT.from : 1
+	return d > 0 && through(wall, a, b, smaller(r, d * 0.97)) ? CUT.from : 1
 }
 
 export function behind(at: Vec, yaw: number, back: number, over: number, side = 0) {
@@ -153,7 +161,7 @@ function refine(low: number, high: number, first: (at: number) => boolean) {
 
 export class Room {
 	private readonly around: Around
-	private readonly land: Land
+	private readonly land: Scenery
 	private big: readonly Solid[] = []
 	close: readonly Solid[] = []
 	readonly at = new Vec()
@@ -162,7 +170,7 @@ export class Room {
 	yaw = 0
 	lift = 0
 
-	constructor(land: Land) {
+	constructor(land: Scenery) {
 		this.land = land
 		this.around = new Around(land)
 	}
@@ -231,7 +239,10 @@ export class Room {
 
 	ahead(velocity: Vec, turn: number, deep: number, low: number) {
 		const radius = Number.increment((Math.abs(velocity.x) + Math.abs(velocity.z)) * 0.6)
-		const walls = Array.filter(this.big, wall => wall.beside(this.at.x, this.at.z, radius))
+		const walls = Array.filter(
+			this.big,
+			wall => !(wall instanceof Panel && wall.sheet) && wall.beside(this.at.x, this.at.z, radius)
+		)
 		return Array.reduce(SOONER, deep, (back, seconds) => {
 			const next = new Vec().sum(this.at, velocity, seconds)
 			forRange(0, 2, () => {

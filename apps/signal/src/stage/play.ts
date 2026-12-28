@@ -28,6 +28,7 @@ import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {Arrival} from '#figure/settle.ts'
 import {Camera} from '#hands/camera.ts'
+import {CityView} from '#hands/city-view.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
 import type {Player} from '#hands/hands.ts'
 import type {Standing} from '#hands/marks.ts'
@@ -47,6 +48,7 @@ import lifeUrl from '#stretch/life.bin?url'
 import townUrl from '#stretch/lisbon.bin?url'
 import {StretchLoader, createWorkerBackend, loadParcel} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
+import sightUrl from '#stretch/sight.bin?url'
 import type {StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
 
@@ -145,11 +147,12 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 
 	const calm = matchMedia('(prefers-reduced-motion: reduce)')
 	// Both copies stand on the same plan, even before the first welcome.
+	const scenery = yield* Effect.forkScoped(loadParcel(sightUrl))
 	const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
 	const localGame = new Game(new City(yield* loadParcel(cityUrl)))
 	localGame.start(0)
 	localGame.join(0)
-	const camera = new Camera(localGame.land)
+	const camera = new Camera(new CityView(localGame.land, yield* Fiber.join(scenery)))
 	const arrival = new Arrival(localGame.land.start.hero)
 	const localStepOrigin = MutableRef.make(nowMs())
 

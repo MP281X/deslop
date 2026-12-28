@@ -5,7 +5,7 @@ import {Array, Function, MutableHashMap, Number, Option, Predicate, pipe} from '
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT} from './land.ts'
 import type {Land, LandStart} from './land.ts'
-import {atNum, forRange, isFiniteNumber, larger, smaller} from './math.ts'
+import {atNum, forRange, isFiniteNumber, larger, nearbyCells, smaller} from './math.ts'
 import {Parcel} from './parcel.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
@@ -278,12 +278,10 @@ export class City implements Land {
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)
 		const found = Array.empty<Solid>()
-		forRange(Math.floor((x - r) / SIDE), Number.increment(Math.floor((x + r) / SIDE)), i => {
-			forRange(Math.floor((z - r) / SIDE), Number.increment(Math.floor((z + r) / SIDE)), j => {
-				const cell = Option.getOrUndefined(MutableHashMap.get(this.cells, key(i, j)))
-				if (Predicate.isUndefined(cell)) return
-				for (const wall of cell.walls) wall.visit(this.query, x, z, r, found)
-			})
+		nearbyCells(x, z, r, SIDE, (i, j) => {
+			const cell = Option.getOrUndefined(MutableHashMap.get(this.cells, key(i, j)))
+			if (Predicate.isUndefined(cell)) return
+			for (const wall of cell.walls) wall.visit(this.query, x, z, r, found)
 		})
 		return found
 	}

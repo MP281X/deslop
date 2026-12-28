@@ -2,16 +2,17 @@
 // after three joints disappear, or as soon as a pole crowds the lens.
 import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
+import {Panel} from './city-view.ts'
+import type {Scenery} from './city-view.ts'
 import type {Framing} from './framing.ts'
 import {Around, cuts, large, slim} from './room.ts'
 import type {Room} from './room.ts'
 
 import type {Opening} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import type {Land} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
-import type {Vec} from '#rules/vector.ts'
+import {Vec} from '#rules/vector.ts'
 
 const PASSES = 0.06
 const HOLES = 4
@@ -61,7 +62,7 @@ class Hole {
 		this.age = 0
 	}
 	step(dt: number, rate: number) {
-		this.amount += ((this.age < 1 ? 1 : 0) - this.amount) * (1 - Math.exp(-dt * rate))
+		this.amount += ((this.age < 0.05 ? 1 : 0) - this.amount) * (1 - Math.exp(-dt * rate))
 		if (this.empty) this.amount = 0
 	}
 	opening(wall: Solid) {
@@ -74,7 +75,7 @@ class Hole {
 			upright ? wall.half.z : (wall.z1 - wall.z0) / 2,
 			angle,
 			wall.y0,
-			wall.y1 > 5 ? 40 : wall.y1,
+			smaller(wall.y1 + 0.3, wall.y0 + 11.9),
 			this.amount > 0.98 ? 1 : this.amount
 		] as const satisfies Opening
 	}
@@ -132,7 +133,7 @@ export class Sight {
 	private opens: readonly Solid[] = []
 	wall = false
 
-	constructor(land: Land, room: Room, view: Framing) {
+	constructor(land: Scenery, room: Room, view: Framing) {
 		this.around = new Around(land)
 		this.room = room
 		this.view = view
@@ -150,7 +151,8 @@ export class Sight {
 		return blocked(foe.rig.head.at) && blocked(foe.rig.chest.at)
 	}
 
-	private told(wall: Solid, who: number) {
+	private told(piece: Solid, who: number) {
+		const wall = piece instanceof Panel ? piece.group : piece
 		const held = this.seen.get(wall)
 		if (Predicate.isNotUndefined(held)) {
 			held.who = smaller(held.who, who)
@@ -164,22 +166,39 @@ export class Sight {
 	}
 
 	private count(body: Fighter, walls: readonly Solid[], who: number) {
-		const small = Array.filter(walls, wall => !large(wall))
 		const [left, right] = body.rig.arms
+		const joints = [
+			body.rig.head.at,
+			body.rig.chest.at,
+			body.rig.pelvis.at,
+			body.rig.legs[0].shin.at,
+			body.rig.legs[1].shin.at,
+			left.upper.at,
+			right.upper.at,
+			left.fore.at,
+			right.fore.at,
+			left.hand.at,
+			right.hand.at
+		]
+		const low = new Vec().set(this.view.eye)
+		const high = new Vec().set(this.view.eye)
+		for (const v of joints) {
+			low.put(smaller(low.x, v.x), smaller(low.y, v.y), smaller(low.z, v.z))
+			high.put(larger(high.x, v.x), larger(high.y, v.y), larger(high.z, v.z))
+		}
+		const small = Array.filter(
+			walls,
+			wall =>
+				!large(wall) &&
+				wall.x0 <= high.x + 0.13 &&
+				wall.x1 >= low.x - 0.13 &&
+				wall.y0 <= high.y + 0.13 &&
+				wall.y1 >= low.y - 0.13 &&
+				wall.z0 <= high.z + 0.13 &&
+				wall.z1 >= low.z - 0.13
+		)
 		return pipe(
-			[
-				body.rig.head.at,
-				body.rig.chest.at,
-				body.rig.pelvis.at,
-				body.rig.legs[0].shin.at,
-				body.rig.legs[1].shin.at,
-				left.upper.at,
-				right.upper.at,
-				left.fore.at,
-				right.fore.at,
-				left.hand.at,
-				right.hand.at
-			],
+			joints,
 			Array.map((point, index) => {
 				const hits = Array.filter(small, wall => cuts(wall, point, this.view.eye, index < 5 ? 0.12 : 0))
 				for (const wall of hits) this.told(wall, who).hits += 1
@@ -239,7 +258,7 @@ export class Sight {
 			pipe(
 				this.holes,
 				Array.findFirst(hole => Option.exists(hole.wall, one => one === wall)),
-				Option.orElse(() => Array.findFirst(this.holes, hole => hole.empty)),
+				Option.orElse(() => Array.findFirst(this.holes, hole => hole.empty && hole.age > 0.05)),
 				Option.map(hole => {
 					hole.take(wall)
 				})
