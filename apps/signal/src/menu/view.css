@@ -197,6 +197,7 @@ body {
 	visibility: hidden;
 }
 
+#again,
 #full,
 #need {
 	color: #c9c3b6;
@@ -241,7 +242,9 @@ body {
 	filter: opacity(0);
 }
 
-#cover[data-rest='full'] #full {
+#cover[data-rest='full'] #full,
+#cover.opening[data-rest='line'] #again,
+#cover.opening[data-rest='ours'] #again {
 	opacity: 1;
 }
 

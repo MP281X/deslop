@@ -3,6 +3,7 @@ import {
 	Array,
 	Clock,
 	Context,
+	Deferred,
 	Duration,
 	Effect,
 	FiberSet,
@@ -48,6 +49,9 @@ export class LobbyClient extends Context.Service<LobbyClient>()('@deslop/signal/
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), layerPageProtocol)
 	static readonly layerWithoutProtocol = Layer.effect(this, this.make)
 }
+
+// A browser opens the sockets to one server one after the other, so on a slow line a seat may take this long. In play a second and a half of silence is a broken line.
+const SEATED = Duration.seconds(6)
 
 // The first answers come while the phone is busiest: ask a few times before settling down.
 const PINGS = pipe(
@@ -360,6 +364,8 @@ export class LobbyLink {
 					)
 				)
 
+				// The other lines open once this one has brought a seat, or they would stand in its way.
+				const seat = Deferred.makeUnsafe<void>()
 				// A sleeping radio can leave a socket open even before the first checkpoint arrives.
 				const events = client('lobby.join', LobbyJoin.make({key: this.key})).pipe(
 					Stream.tapError(error =>
@@ -367,8 +373,12 @@ export class LobbyLink {
 							if (Predicate.isTagged(error, 'LobbyError') && error.message === WORLD_FULL) this.full = true
 						})
 					),
-					Stream.timeout('4 seconds'),
-					Stream.runForEach(event => this.handleEvent(event))
+					Stream.timeout(SEATED),
+					Stream.runForEach(event => Effect.andThen(this.handleEvent(event), Deferred.succeed(seat, undefined)))
+				)
+				const silent = Effect.repeat(
+					Effect.sync(() => this.begun && this.nowMs() - this.received > 1500),
+					{schedule: Schedule.spaced('250 millis'), until: quiet => quiet}
 				)
 
 				const goodbye = Effect.scoped(
@@ -399,6 +409,7 @@ export class LobbyLink {
 				const laneZero = this.lanes[0]
 				return Effect.raceAllFirst([
 					events,
+					silent,
 					Queue.take(this.reconnects),
 					Effect.all(
 						[
@@ -408,9 +419,12 @@ export class LobbyLink {
 							Predicate.isNotUndefined(laneZero)
 								? this.sendLane(client, laneZero, 'Primary lane input dropped')
 								: Effect.never,
-							Effect.all(
-								Array.makeBy(Number.decrement(LANES), index => this.runLane(Number.increment(index), line)),
-								{concurrency: 'unbounded', discard: true}
+							Effect.andThen(
+								Deferred.await(seat),
+								Effect.all(
+									Array.makeBy(Number.decrement(LANES), index => this.runLane(Number.increment(index), line)),
+									{concurrency: 'unbounded', discard: true}
+								)
 							)
 						],
 						{concurrency: 'unbounded', discard: true}

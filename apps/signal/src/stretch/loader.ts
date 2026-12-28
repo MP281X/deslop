@@ -2,6 +2,7 @@
 import {
 	Array,
 	Deferred,
+	Duration,
 	Effect,
 	Fiber,
 	Function,
@@ -11,17 +12,19 @@ import {
 	Option,
 	Predicate,
 	Result,
+	Schedule,
 	Semaphore,
+	Stream,
 	Tuple,
 	pipe
 } from 'effect'
 
-import {HttpClientRequest, HttpClientResponse} from 'effect/http'
-import type {HttpClient} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
-import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import pressWasmUrl from './press.wasm?url'
+import {SIGNS, StoodStill, standsStill} from './signs.ts'
 import {AHEAD_STRETCHES, PIECE_BYTES, WorkerKind, decodeStretchFromWorker} from './spec.ts'
 import type {
 	StretchBuildResult,
@@ -36,6 +39,11 @@ import type {FigurePack} from '#figure/packs.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import type {BlockModel} from '#render/pack.ts'
 import {forRange} from '#rules/math.ts'
+
+// Seconds a download may bring nothing before it is asked for anew.
+const SILENT = 5
+// Seconds a worker may take for one job before another gets it: the longest took a Mac 1.6.
+const JOB = 10
 
 export class StretchError {
 	readonly _tag = 'StretchError'
@@ -75,34 +83,54 @@ export type StretchLoaderOptions = {
 	readonly target: StretchUploadTarget
 }
 
+// A worker that crashed or stopped answering fails its job, and another takes the next one.
 function makeSerialWorker() {
-	const worker = new Worker(new URL('worker.ts', import.meta.url), {type: 'module'})
 	const open = MutableHashMap.empty<number, Deferred.Deferred<StretchWorkerResponseEncoded, StretchError>>()
 	const nextId = MutableRef.make(0)
-	worker.addEventListener('message', (event: MessageEvent<StretchWorkerResponseEncoded>) => {
-		const deferred = MutableHashMap.get(open, event.data.id)
-		MutableHashMap.remove(open, event.data.id)
-		Option.map(deferred, target => {
-			if (event.data.kind === WorkerKind.Failed) {
-				Deferred.doneUnsafe(
-					target,
-					Effect.fail(new StretchError({cause: event.data.bad, message: 'Stretch worker failed'}))
-				)
-			} else {
-				Deferred.doneUnsafe(target, Effect.succeed(event.data))
-			}
+	const failures = MutableRef.make(0)
+	const current = MutableRef.make(Option.none<Worker>())
+	function stop(message: string) {
+		Option.map(current.current, worker => {
+			worker.terminate()
 		})
-	})
-	worker.addEventListener('error', event => {
+		current.current = Option.none()
+		MutableRef.increment(failures)
+		MutableRef.increment(SIGNS)
 		for (const deferred of MutableHashMap.values(open)) {
-			Deferred.doneUnsafe(deferred, Effect.fail(new StretchError({cause: event, message: 'Stretch worker crashed'})))
+			Deferred.doneUnsafe(deferred, Effect.fail(new StretchError({cause: message, message})))
 		}
 		MutableHashMap.clear(open)
-	})
+	}
+	function running() {
+		return Option.getOrElse(current.current, () => {
+			const worker = new Worker(new URL('worker.ts', import.meta.url), {type: 'module'})
+			worker.addEventListener('message', (event: MessageEvent<StretchWorkerResponseEncoded>) => {
+				MutableRef.increment(SIGNS)
+				const deferred = MutableHashMap.get(open, event.data.id)
+				MutableHashMap.remove(open, event.data.id)
+				Option.map(deferred, target => {
+					Deferred.doneUnsafe(
+						target,
+						event.data.kind === WorkerKind.Failed
+							? Effect.fail(new StretchError({cause: event.data.bad, message: 'Stretch worker failed'}))
+							: Effect.succeed(event.data)
+					)
+				})
+			})
+			worker.addEventListener('error', () => {
+				stop('Stretch worker crashed')
+			})
+			current.current = Option.some(worker)
+			return worker
+		})
+	}
+	running()
 	const semaphore = Semaphore.makeUnsafe(1)
 	return {
 		destroy() {
-			worker.terminate()
+			Option.map(current.current, worker => {
+				worker.terminate()
+			})
 		},
 		send(makeRequest: (id: number) => StretchWorkerRequest, transfer: readonly Transferable[] = Array.empty()) {
 			return semaphore.withPermits(1)(
@@ -110,8 +138,12 @@ function makeSerialWorker() {
 					MutableRef.increment(nextId)
 					const deferred = yield* Deferred.make<StretchWorkerResponseEncoded, StretchError>()
 					MutableHashMap.set(open, nextId.current, deferred)
-					worker.postMessage(makeRequest(nextId.current), {transfer: [...transfer]})
-					return yield* Deferred.await(deferred)
+					running().postMessage(makeRequest(nextId.current), {transfer: [...transfer]})
+					// A phone that needs longer gets twice as long the next time.
+					const late = Effect.sync(() => {
+						stop('Stretch worker stood still')
+					}).pipe(Effect.delay(Duration.seconds(JOB * 2 ** failures.current)), Effect.andThen(Effect.never))
+					return yield* Effect.raceFirst(Deferred.await(deferred), late)
 				})
 			)
 		}
@@ -123,17 +155,58 @@ export type WorkerBackend = StretchBackend & {
 	readonly unpackFigure: (pack: FigurePack) => Effect.Effect<FigureMesh, StretchError>
 }
 
-// A file this page was built with.
-function fetchBytes(url: string) {
-	return fetchDecoded(
-		HttpClientRequest.get(new URL(url, location.href)),
-		response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), ok => ok.arrayBuffer),
-		'60 seconds'
-	).pipe(
-		retryRead('500 millis'),
-		Effect.mapError(cause => new StretchError({cause, message: `Download failed: ${url}`}))
-	)
+// Tells the cover whether the line is there.
+function tellLine(detail: string) {
+	dispatchEvent(new CustomEvent('trouble', {detail}))
 }
+
+const readCounted = Effect.fnUntraced(function* (
+	response: HttpClientResponse.HttpClientResponse,
+	signs: MutableRef.MutableRef<number>
+) {
+	const ok = yield* HttpClientResponse.filterStatusOk(response)
+	const parts = Array.empty<Uint8Array<ArrayBuffer>>()
+	yield* Stream.runForEach(ok.stream, bytes =>
+		Effect.sync(() => {
+			parts[parts.length] = new Uint8Array(bytes)
+			MutableRef.increment(signs)
+			MutableRef.increment(SIGNS)
+		})
+	)
+	return yield* Effect.promise(() => new Blob(parts).arrayBuffer())
+})
+
+// A file this page was built with. A line that breaks or brings nothing is tried until it is back; a server that no longer has the file fails it.
+const fetchBytes = Effect.fnUntraced(function* (url: string) {
+	const signs = MutableRef.make(0)
+	const missed = MutableRef.make(false)
+	return yield* fetchDecoded(
+		HttpClientRequest.get(new URL(url, location.href)),
+		response => readCounted(response, signs),
+		'5 minutes'
+	).pipe(
+		Effect.raceFirst(standsStill(url, signs, SILENT)),
+		Effect.tapError(() =>
+			Effect.sync(() => {
+				MutableRef.increment(SIGNS)
+				missed.current = true
+				tellLine('line')
+			})
+		),
+		// For about an hour of being looked at.
+		Effect.retry({
+			schedule: Schedule.min([Schedule.exponential('500 millis'), Schedule.spaced('4 seconds')]),
+			times: 900,
+			while: cause => cause instanceof StoodStill || HttpClient.isTransientError(cause)
+		}),
+		Effect.mapError(cause => new StretchError({cause, message: `Download failed: ${url}`})),
+		Effect.ensuring(
+			Effect.sync(() => {
+				if (missed.current) tellLine('back')
+			})
+		)
+	)
+})
 
 export const loadParcel = Effect.fn('Stretch.loadParcel')(function* (url: string) {
 	const bytes = yield* fetchBytes(url)
@@ -150,30 +223,32 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 	const services = yield* Effect.context<HttpClient.HttpClient>()
 	const landWorker = makeSerialWorker()
 	const pressWorker = makeSerialWorker()
-	const openedPress = yield* Effect.cached(
+	// Another worker needs its own press.
+	const [openedPress, forgetPress] = yield* Effect.cachedInvalidateWithTTL(
 		fetchBytes(pressWasmUrl).pipe(
 			Effect.flatMap(wasmBytes => pressWorker.send(id => ({id, kind: WorkerKind.Press, wasmBytes}), [wasmBytes])),
 			Effect.provide(services)
-		)
+		),
+		Duration.infinity
 	)
 
 	return {
 		buildStretch(spec) {
-			return Effect.flatMap(
-				pipe(
-					loadParcel(spec.builder),
-					Effect.provide(services),
-					Effect.flatMap(bytes =>
-						landWorker.send(
-							id => ({bytes, country: spec.recipe['country'] === 1, id, kind: WorkerKind.Land, models}),
-							[bytes]
-						)
+			return pipe(
+				loadParcel(spec.builder),
+				Effect.provide(services),
+				Effect.flatMap(bytes =>
+					landWorker.send(
+						id => ({bytes, country: spec.recipe['country'] === 1, id, kind: WorkerKind.Land, models}),
+						[bytes]
 					)
 				),
-				response =>
+				Effect.flatMap(response =>
 					response.kind === WorkerKind.Land && Predicate.isNotUndefined(response.land)
 						? Effect.succeed(Tuple.make(decodeStretchFromWorker(response.land), response.ms))
 						: Effect.fail(new StretchError({cause: response.bad, message: 'Land build failed'}))
+				),
+				Effect.retry({times: 2, while: cause => cause instanceof StretchError})
 			)
 		},
 		destroy() {
@@ -190,7 +265,10 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 				const response = yield* pressWorker.send(id => ({astc, bytes, id, kind: WorkerKind.Figure, pack}), [bytes])
 				if (Predicate.isNotUndefined(response.figure)) return response.figure
 				return yield* Effect.fail(new StretchError({cause: response.bad, message: 'Figure unpacking failed'}))
-			})
+			}).pipe(
+				Effect.tapError(() => forgetPress),
+				Effect.retry({times: 2, while: cause => cause instanceof StretchError})
+			)
 		}
 	} satisfies WorkerBackend
 })

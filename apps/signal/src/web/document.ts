@@ -51,7 +51,7 @@ export const document = {
 			<div id="actor">${Array.join(openingImgs, '')}</div>
 			<div id="brush" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="amount"></div></div>
 			<div id="torn"></div>
-			<div id="rest">${Array.join(restImgs, '')}<img id="ink" alt="" /><div id="full" role="status">World full. Waiting for a place…</div><div id="need">Needs iOS 26 or a newer browser</div><div id="sheath">${bladeImg}</div></div>
+			<div id="rest">${Array.join(restImgs, '')}<img id="ink" alt="" /><div id="full" role="status">World full. Waiting for a place…</div><div id="again" role="status">The world does not answer. Tap to try again.</div><div id="need">Needs iOS 26 or a newer browser</div><div id="sheath">${bladeImg}</div></div>
 		</div>
 		<a id="sorry" href="/">The world did not load here.<br />Tap to try again.</a>
 		<script type="module" src="/src/web/main.ts"></script>

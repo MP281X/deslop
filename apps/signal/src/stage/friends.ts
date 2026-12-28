@@ -8,15 +8,12 @@ import {
 	Number,
 	Option,
 	Stream,
-	String,
 	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
 
-import {HttpClientRequest} from 'effect/http'
-
-import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
+import type {HttpClient} from 'effect/http'
 
 import type {FriendsSession} from './play.ts'
 import {playerOf} from './player.ts'
@@ -33,9 +30,9 @@ import {FightSound} from '#sound/fight.ts'
 import {Hearing} from '#sound/hear.ts'
 
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
-	entryPath: string,
 	land: () => Land,
 	watch: Watch,
+	renew: Effect.Effect<void, never, HttpClient.HttpClient>,
 	onReady: (session: FriendsSession) => void
 ) {
 	const link = yield* LobbyLink.make(() => new Game(land()))
@@ -181,20 +178,6 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		Stream.map(() => !document.hidden),
 		Stream.zipLatestWith(SubscriptionRef.changes(resting), (seen, rests) => seen && !rests),
 		Stream.changes
-	)
-	const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
-		// Another version by now: this page never joins with it.
-		Effect.flatMap(page =>
-			String.includes(page, entryPath)
-				? Effect.void
-				: Effect.andThen(
-						Effect.sync(() => {
-							location.reload()
-						}),
-						Effect.never
-					)
-		),
-		Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
 	)
 	yield* link.play(LobbyClient.layer, isSeen, renew)
 })

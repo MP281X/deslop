@@ -39,6 +39,8 @@ const MUTE = 1000
 // A first opening brings at least this much; a later one finds it in the browser.
 const FIRST_BYTES = 200_000
 const MEASURE = 'signal:'
+// An opening still under way by now is told too: one that never ends would otherwise say nothing until the page is left.
+const WAITED = Duration.seconds(15)
 // The same small sum once a second, about 0.3 ms: when it takes longer, the machine got slower and not the game.
 const SUM = 200_000
 
@@ -186,6 +188,9 @@ export class Watch {
 			},
 			{signal}
 		)
+		yield* Effect.sync(() => {
+			watch.waits()
+		}).pipe(Effect.delay(WAITED), Effect.forkScoped)
 		return watch
 	})
 
@@ -214,6 +219,10 @@ export class Watch {
 		this.ready = performance.now()
 		this.tellOpening('ready', Exit.void)
 		this.rest()
+	}
+
+	private waits() {
+		if (this.ready === 0 && !this.left) this.tellOpening('waiting', Exit.void)
 	}
 
 	fails(cause: Cause.Cause<unknown>) {
@@ -533,12 +542,14 @@ export class Watch {
 		const attributes = {
 			...this.scene({ends: false}),
 			bytes,
+			during: this.during(0),
 			first: Number.round(this.first, 2),
 			outcome,
 			play: this.play,
 			step: this.phase.name
 		}
-		const root = this.tell(bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open', {attributes, exit, from: 0, ms: now})
+		const name = bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open'
+		const root = this.tell(outcome === 'waiting' ? 'Play.openWaits' : name, {attributes, exit, from: 0, ms: now})
 		const phases = Array.append(this.phases, {...this.phase, end: now})
 		for (const phase of phases) {
 			this.tell(`Open.${phase.name}`, {from: phase.at, ms: phase.end - phase.at, parent: root})
