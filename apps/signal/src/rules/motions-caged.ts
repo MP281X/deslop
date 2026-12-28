@@ -173,6 +173,8 @@ const CIRCLE = motion('circle', {
 	],
 	stiff: 1.6,
 	stop: 0.1,
+	// Whoever stands at its side is met sooner.
+	tells: 0.55,
 	touch: 0.95,
 	track: 0.78,
 	turn: 9,
@@ -263,6 +265,7 @@ const PASS = motion('pass', {
 	side: 1,
 	stiff: 1.5,
 	stop: 0.08,
+	tells: 0.49,
 	touch: 1.04,
 	track: 0.96,
 	turn: 16,
