@@ -21,7 +21,7 @@ const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
 export const FIRST_WORD = 2_097_152
 
 // Slots that are drawn by a program of their own, or not at all.
-export const SlotType = {DryPaving: 16, Leaves: 4, Paving: 3} as const
+export const SlotType = {DryFloor: 20, DryPaving: 16, Leaves: 4, Paving: 3, WetFloor: 21} as const
 
 export type BlockModel = {
 	readonly edges: Float32Array<ArrayBuffer>
@@ -212,6 +212,17 @@ function packMarks(layer: BlockLayer) {
 	return Float32Array.from(words)
 }
 
+function reflects(mesh: number, kind: number, type: number) {
+	return (
+		mesh !== 23 &&
+		mesh !== 7 &&
+		kind !== 15 &&
+		type !== SlotType.Paving &&
+		type !== SlotType.DryPaving &&
+		(type !== SlotType.DryFloor || kind === 58)
+	)
+}
+
 function classifyWood(kind: number, mesh: number) {
 	if (kind === 52) return 18
 	if (kind === 6) return 19
@@ -219,6 +230,7 @@ function classifyWood(kind: number, mesh: number) {
 }
 
 function classifyMaterial(kind: number, mesh: number, rule: number) {
+	if (Number.between(kind, {maximum: 59, minimum: 53})) return SlotType.DryFloor
 	if (kind === 41 || kind === 42) return 1
 	if (kind === 21) return 5
 	if (kind === 22) return 6
@@ -370,6 +382,7 @@ function isShellPiece(k: number, mesh: number, span: number) {
 	return (
 		(mesh <= 8 || mesh >= 26) &&
 		!Number.between(k, {maximum: 45, minimum: 41}) &&
+		(k < 53 || k === 58 || k > 59) &&
 		!Array.contains(BARE_KINDS, k) &&
 		span > 0.083
 	)
@@ -516,7 +529,7 @@ export function prepareCells(
 					(0.25 * mostOf([square(instances, i), square(instances, i + 4), square(instances, i + 8)])) / small.px ** 2
 			})
 			if (bound.moving) loose[loose.length] = [j, team(1, 1, 0, mesh)]
-			if (mesh !== 23 && mesh !== 7 && k !== 15 && type !== SlotType.Paving && type !== SlotType.DryPaving) {
+			if (reflects(mesh, k, type)) {
 				const mirrored = Option.match(low, {onNone: () => mesh, onSome: Struct.get('id')})
 				meta[Number.increment(p)] = Number.increment(team(2, 1, 0, mirrored))
 				cell.reflect = true

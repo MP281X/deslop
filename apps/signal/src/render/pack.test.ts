@@ -58,7 +58,7 @@ describe('renderer packing, lighting and projection', () => {
 		for (const v of view) assert.isTrue(isFiniteNumber(v))
 		for (const v of inv) assert.isTrue(isFiniteNumber(v))
 
-		const frame = new Float32Array(284)
+		const frame = new Float32Array(300)
 		const palette = new Float32Array(24)
 		fillLight({frame, night: 0.5, palette, rain: 0, sun: [-2.31, 0.265]})
 		// Dusk sun is warm orange-red.

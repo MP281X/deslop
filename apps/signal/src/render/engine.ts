@@ -33,10 +33,12 @@ import {FIRST_WORD, SlotType} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {paintPaper} from './paper.ts'
+import {Pools} from './pools.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 import {Sky} from './sky.ts'
 import {StillPainter} from './still-painter.ts'
 import type {StillView} from './still-painter.ts'
+import {WIND} from './storm.ts'
 import {StreamStats, bindCorners, createStreams} from './streams.ts'
 import type {ResidentBlock, ResidentSlot, StretchRenderBody} from './streams.ts'
 import {STROKE_ROW} from './stroke-rows.ts'
@@ -60,7 +62,9 @@ const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
 	Option.some('dryPaint'),
 	Option.some('timber'),
 	Option.some('timber'),
-	Option.some('timber')
+	Option.some('timber'),
+	Option.some('floorDry'),
+	Option.some('floorWet')
 ]
 
 export class RenderError {
@@ -1019,7 +1023,7 @@ function submitFramePasses(options: {
 	if (options.rain > 0) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
 		mainPass.setPipeline(options.weatherPipe)
-		mainPass.draw(4, 2060)
+		mainPass.draw(4, 1400)
 	}
 	if (Predicate.isNotUndefined(options.effects)) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
@@ -1221,7 +1225,8 @@ function runsOf(
 		readonly sets: Option.Option<InkPrograms>
 	}
 ) {
-	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : q.type
+	const floor = q.type === SlotType.DryFloor && style.isWet ? SlotType.WetFloor : q.type
+	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : floor
 	return pipe(
 		style.sets,
 		Option.filter(() => style.ink >= 1 || style.lies),
@@ -1307,7 +1312,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 15, sampler: {type: 'non-filtering'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 17, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT}
+			{binding: 17, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 18, texture: {}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
 
@@ -1504,7 +1510,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 									runs: index >= 8 && index < 16 ? runs : 99,
 									washCode: index >= 8 && index < 16 ? 21 + (index % 2) : fallbackWall
 								},
-								cull: index > 1 && index !== 7 && index < 17,
+								cull: index > 1 && index !== 7 && !Number.between(index, {maximum: 19, minimum: 17}),
 								frag,
 								layout: shadeLayout,
 								vert: 'world'
@@ -1685,7 +1691,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		}
 	})
 
-	const frame = new Float32Array(284)
+	const frame = new Float32Array(300)
 	const palette = new Float32Array(24)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
@@ -1715,6 +1721,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	own(random)
 	const paper = paintPaper(device, random, wrap)
 	own(paper)
+	const pools = new Pools(device)
+	own(pools.sheet)
 	const sky = new Sky(device, random, wrap)
 	const warmth = device.createTexture({
 		dimension: '3d',
@@ -1808,7 +1816,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				{binding: 13, resource: clampEdge},
 				{binding: 15, resource: nearestDepth},
 				{binding: 16, resource: movingDepth.createView()},
-				{binding: 17, resource: sheet.createView({dimension: '2d-array'})}
+				{binding: 17, resource: sheet.createView({dimension: '2d-array'})},
+				{binding: 18, resource: pools.sheet.createView()}
 			],
 			layout: fullLayout
 		})
@@ -1913,6 +1922,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			projectMatrix({aspect, eye, fov: angle, gate: drawOptions.state?.gate ?? 0, inv: inverse, out: view, pitch, yaw})
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
+			frame.set([WIND.x, WIND.z, 0.34, 0], 296)
+			if (hour.night > 0.6) pools.lay(eye, stream.areas, stream.revision())
 
 			const sx = atNum(frame, 60)
 			const sy = frame[61] ?? 1
