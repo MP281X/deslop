@@ -1,8 +1,9 @@
-// The rope from a hand to its hook: a straight line of ink; let go, it runs back into the hand.
-import {Array, Function, Number, Predicate} from 'effect'
+// The rope from a hand to its hook: a straight line of ink, lit in its owner's colour; let go, it runs back into the hand.
+import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import type {Lens} from './lens.ts'
 
+import {channels, dyesOf} from '#figure/dyes.ts'
 import type {Body} from '#rules/body.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -12,7 +13,8 @@ const PER = 8
 const MOST = 640
 // Seconds in which it is back in the hand.
 const BACK = 0.14
-const INK = [0.05, 0.035, 0.07, 1] as const
+// The rope of who has no colour.
+const BONE = [0.96, 0.9, 0.8] as const
 const LINE = [0, 0.25, 0.5, 0.75, 1] as const
 const CLAW = [0, 0.33, 0.66, 1] as const
 // The way round each of the three claws points.
@@ -46,6 +48,7 @@ export class CordStrokes {
 	private readonly across = new Vec()
 	private readonly along = new Vec()
 	private grain = 0
+	private lit: readonly number[] = BONE
 
 	begin(lens: Lens, eye: Vec) {
 		this.count = 0
@@ -53,13 +56,19 @@ export class CordStrokes {
 		this.eye.set(eye)
 	}
 
-	add(cord: Cord) {
+	add(cord: Cord, colour: number) {
 		if (cord.live === 0) return
+		this.dip(colour)
 		this.band(
 			Array.map(LINE, share => new Vec().between(cord.hand, cord.end, share)),
 			Function.constant(0.014)
 		)
 		if (cord.live > 0.3) this.claws(cord)
+	}
+
+	// Whose ropes and rings come next.
+	dip(colour: number) {
+		this.lit = Option.match(dyesOf(colour), {onNone: Function.constant(BONE), onSome: dyes => channels(dyes.main)})
 	}
 
 	private claws(cord: Cord) {
@@ -104,15 +113,10 @@ export class CordStrokes {
 		})
 		const layer = options.foe ? 3 : 2
 		this.band(points, Function.constant(d * 3.1), [0.05, 0.035, 0.07, layer])
-		this.band(points, t => d * (1.35 + 0.5 * Math.sin(t * 17 + k * 3) + 0.25 * Math.sin(t * 41)), [
-			0.98,
-			0.945,
-			0.86,
-			layer
-		])
+		this.band(points, t => d * (1.35 + 0.5 * Math.sin(t * 17 + k * 3) + 0.25 * Math.sin(t * 41)), [...this.lit, layer])
 		return new Vec(centre.x + fx * run, centre.y + up, centre.z + fz * run)
 	}
-	private band(points: readonly Vec[], half: (share: number) => number, colour: readonly number[] = INK) {
+	private band(points: readonly Vec[], half: (share: number) => number, colour: readonly number[] = [...this.lit, 1]) {
 		if (this.count + points.length * 2 + 2 > MOST) return
 		const joins = this.count > 0
 		if (joins) this.repeat()

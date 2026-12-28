@@ -66,6 +66,7 @@ export class Drapes {
 		this.was.set(body.rig.pelvis.at)
 		this.pose = {
 			cloth: Record.map(this.sheets, sheet => new Float32Array(sheet.points.length)),
+			colour: -1,
 			ink: 0,
 			pieces: new Float32Array(LOOSE.length * 12),
 			ribbons: Array.map(this.ribbons, ribbon => ({

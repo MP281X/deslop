@@ -13,6 +13,8 @@ const EDGES = 4
 export const HZ = 120
 export const FRIENDS = 32
 export const ENEMIES = 4
+// Cloaks that are told apart at a glance.
+export const COLOURS = 8
 // Steps between two packets, and steps a packet repeats: a lost one is made up for by the next.
 export const BLOCK = 3
 export const WAIT = 30

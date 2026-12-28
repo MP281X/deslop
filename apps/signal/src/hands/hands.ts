@@ -1,4 +1,4 @@
-import {Array, Number, Effect, MutableHashMap, Predicate, Option, pipe} from 'effect'
+import {Array, Function, Number, Effect, MutableHashMap, Predicate, Option, pipe} from 'effect'
 
 import {Aim} from './aim.ts'
 import {makeBrush} from './brush.ts'
@@ -21,6 +21,7 @@ import {Touch} from './touch.ts'
 import type {Waiting} from './waiting.ts'
 
 // All a player does, and all that is written over the picture for it, behind one door.
+import {dyesOf} from '#figure/dyes.ts'
 import {hand} from '#menu/settings.ts'
 import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -257,8 +258,19 @@ export class Hands {
 	draw(pass: GPURenderPassEncoder, brushes: Brushes, view: Float32Array<ArrayBuffer>, scene: Scene) {
 		const lens = new Lens({...this.edges, top: Number.max(this.menuBottom, this.edges.top)}, view)
 		const how = {at: scene.at, quiet: this.ears.quiet, still: this.motion.matches}
-		this.glass.set([lens.wide, lens.high, devicePixelRatio])
 		this.ropes(scene, lens)
+		const mine = pipe(
+			scene.standing,
+			Array.findFirst(one => one.nth === 0),
+			Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
+		)
+		this.strokes.cords.dip(mine)
+		this.glass.set([
+			lens.wide,
+			lens.high,
+			devicePixelRatio,
+			Option.match(dyesOf(mine), {onNone: Function.constant(0), onSome: dyes => dyes.main})
+		])
 		Option.map(scene.player, player => {
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
@@ -307,7 +319,7 @@ export class Hands {
 				Option.orElse(() => (one.body.act.hauls ? Option.some(new Cord()) : Option.none())),
 				Option.map(rope => {
 					rope.step(one.body, shiftOf(one), scene.seconds)
-					this.strokes.cords.add(rope)
+					this.strokes.cords.add(rope, one.colour)
 					if (rope.live > 0) MutableHashMap.set(this.cords, one.nth, rope)
 					else MutableHashMap.remove(this.cords, one.nth)
 				})

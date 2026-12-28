@@ -1,24 +1,26 @@
 // The world a server and its phones share: the fight on its land, and how friends help each other up.
-import {Array, Function, Number, Option, Result, String} from 'effect'
+import {Array, Function, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
 import {SimEvent} from './events.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
-import {Many, moveOf} from './many.ts'
+import {LEASH, Many, moveOf} from './many.ts'
 import {atNum, clamp, forRange, isFiniteNumber, smaller} from './math.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
-import {ACTORS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
+import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x69_47_e5_35] as const
+const RULES = [0x6f_6a_76_93, 0x69_47_e5_36] as const
 
-// Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
+// Metres from an enemy at which it is news to a friend.
 const CALM = 9
+// Metres nobody comes back within of an enemy.
+const APART = 15
 // How steep a place may be to be put there, on a slippery roof less.
 const STEEP = 0.84
 // Ticks an announced blow is believed in.
@@ -50,6 +52,8 @@ export class Friend {
 	busy = false
 	newcomer = true
 	calm: SpawnPoint
+	// His colour for as long as he keeps his place, -1 when nobody has it.
+	colour = -1
 	// Ticks he has lain there, whoever helps him, and for how long.
 	down = 0
 	helper = -1
@@ -96,6 +100,7 @@ export class Friend {
 
 	keep(tape: Tape) {
 		this.newcomer = tape.flag({on: this.newcomer})
+		this.colour = tape.num(this.colour)
 		this.helper = tape.num(this.helper)
 		this.held = tape.num(this.held)
 		this.down = tape.num(this.down)
@@ -204,7 +209,11 @@ export class Game {
 	}
 
 	// The first free place on ever wider rings round a point.
-	place(at: SpawnPoint, slot: number, reach: {readonly max: number; readonly min: number}) {
+	place(
+		at: SpawnPoint,
+		slot: number,
+		reach: {readonly max: number; readonly min: number; readonly peaceful?: boolean}
+	) {
 		return Array.findFirst(Array.range(0, 639), nth => {
 			const radius = reach.min + ((reach.max - reach.min) * Math.floor(nth / 32)) / 19
 			// Try beside the first player before placing a newcomer in front of their lens.
@@ -214,8 +223,9 @@ export class Game {
 					: nth * 2.39996323 + slot * 1.272
 			const x = at.x + radius * exactSin(angle)
 			const z = at.z + radius * exactCos(angle)
-			return Option.liftPredicate({x, y: this.land.floor(x, z, at.y), yaw: at.yaw, z} satisfies SpawnPoint, spot =>
-				this.open(x, z, spot.y, slot)
+			return Option.liftPredicate(
+				{x, y: this.land.floor(x, z, at.y), yaw: at.yaw, z} satisfies SpawnPoint,
+				spot => (reach.peaceful !== true || this.isPeaceful(spot)) && this.open(x, z, spot.y, slot)
 			)
 		})
 	}
@@ -226,6 +236,7 @@ export class Game {
 			this.m.join(slot, spot)
 			this.read()
 			this.friends[slot]?.arrive(spot)
+			this.dye(slot)
 			this.changed = true
 			return true
 		})
@@ -240,6 +251,71 @@ export class Game {
 	leave(slot: number) {
 		this.hide(slot)
 		this.changed = true
+	}
+
+	// He will not come back: his colour is free.
+	free(slot: number) {
+		this.leave(slot)
+		const friend = this.friends[slot]
+		if (Predicate.isNotUndefined(friend)) friend.colour = -1
+	}
+
+	// His place was kept. Away for long, he does not come back into the fight he left.
+	resume(slot: number, options: {readonly arrives: boolean}) {
+		if (this.m.on[slot] !== 1) this.m.resume(slot)
+		this.read()
+		this.changed = true
+		const view = this.v[slot]
+		if (!options.arrives || view?.on !== true || view.dead || this.isPeaceful(view)) return
+		this.m.raise(slot, view.hp, this.refuge(slot, view), AID.immune)
+		this.read()
+	}
+
+	// No enemy there, nor one that would come.
+	private isPeaceful(at: {readonly x: number; readonly z: number}) {
+		return (
+			!Array.some(
+				this.v,
+				(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < APART
+			) &&
+			!Array.some(
+				this.land.encounters,
+				fight => exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + LEASH + 2
+			)
+		)
+	}
+
+	// Some way off, else where he was last left in peace, else where all begin.
+	private refuge(slot: number, view: ActorView) {
+		const calm = this.friends[slot]?.calm ?? this.land.start.hero
+		return pipe(
+			this.place(view, slot, {...AID, peaceful: true}),
+			Option.orElse(() => this.place(calm, slot, {...NEARBY, peaceful: true})),
+			Option.orElse(() => this.place(this.land.start.hero, slot, NEARBY))
+		)
+	}
+
+	// The first colour nobody here wears, then one kept for somebody away.
+	private dye(slot: number) {
+		const friend = this.friends[slot]
+		if (Predicate.isUndefined(friend)) return
+		const others = Array.filterMap(this.friends, (other, nth) => {
+			const weight = this.m.on[nth] === 1 ? FRIENDS * 2 : 2
+			return nth !== slot && other.colour >= 0 ? Result.succeed({colour: other.colour, weight}) : Result.failVoid
+		})
+		friend.colour = Array.reduce(
+			Array.range(0, Number.decrement(FRIENDS)),
+			{colour: 0, cost: Infinity},
+			(best, colour) => {
+				const cost = Number.sumAll(
+					Array.map(others, other => {
+						if (other.colour % COLOURS !== colour % COLOURS) return 0
+						return other.weight + (other.colour === colour ? 1 : 0)
+					})
+				)
+				return cost < best.cost ? {colour, cost} : best
+			}
+		).colour
 	}
 
 	start(players: number, enemies = Array.isReadonlyArrayEmpty(this.land.encounters) ? 1 : 0) {
@@ -281,6 +357,10 @@ export class Game {
 
 	private guard(slot: number, fight: Encounter, arrival: {readonly fresh: boolean; readonly here: boolean}) {
 		const fallen = this.v[slot]
+		if (fallen?.on === true && !fallen.dead && this.isLost(fallen, fight)) {
+			this.leave(slot)
+			return
+		}
 		if (fallen?.on === true) {
 			if (!fallen.dead || !Option.exists(this.m.fighter(slot), body => body.ink >= 1)) return
 			if (
@@ -296,6 +376,14 @@ export class Game {
 		const d = fight.sand ? 0 : 2.5
 		const spot = {...fight.at, x: fight.at.x + exactSin(fight.at.yaw) * d, z: fight.at.z + exactCos(fight.at.yaw) * d}
 		this.join(slot, this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot))
+	}
+
+	// It cannot find its way back to its ground, and nobody is near enough to see it go.
+	private isLost(foe: ActorView, fight: Encounter) {
+		return (
+			far(foe, fight.at) > fight.radius + 4 &&
+			!Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < 40)
+		)
 	}
 
 	private hear(event: SimEvent) {
@@ -363,12 +451,10 @@ export class Game {
 		}
 		const move = this.m.names[view.move] ?? ''
 		if (Array.some(BUSY, name => String.includes(move, name))) friend.hinder()
-		const threatened = Array.some(
-			this.v,
-			(other, slot) => slot >= FRIENDS && other.on && !other.dead && far(other, view) < CALM
-		)
-		if (threatened) friend.met()
-		if (!friend.busy && !threatened) friend.rest(view)
+		if (Array.some(this.v, (other, slot) => slot >= FRIENDS && other.on && !other.dead && far(other, view) < CALM)) {
+			friend.met()
+		}
+		if (!friend.busy && this.isPeaceful(view)) friend.rest(view)
 	}
 
 	private get here() {
@@ -395,7 +481,7 @@ export class Game {
 			return
 		}
 		if (!stands) {
-			for (const one of here) if (one.friend.down >= AID.wait) this.rise(one.friend, one.slot, one.view)
+			for (const one of here) if (one.friend.down >= AID.wait) this.rise(one.slot, one.view)
 			return
 		}
 		for (const one of here) if (one.friend.down > 0) this.help(one.friend, one.slot, one.view)
@@ -403,13 +489,11 @@ export class Game {
 
 	private startOver(here: Game['here']) {
 		this.allDown = 0
-		for (const one of here) {
-			const spot = this.place(one.friend.calm, one.slot, NEARBY)
-			this.raise(one.slot, spot)
-		}
+		const fallen = Array.map(here, one => ({x: one.view.x, y: one.view.y, z: one.view.z}))
+		for (const one of here) this.rise(one.slot, one.view)
 		forRange(FRIENDS, ACTORS, slot => {
 			const foe = this.v[slot]
-			if (foe?.on !== true || !Array.some(here, one => far(one.friend.calm, foe) < 12)) return
+			if (foe?.on !== true || !Array.some(fallen, spot => far(spot, foe) < 12)) return
 			this.raise(slot, Option.some({x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z}))
 		})
 	}
@@ -427,15 +511,12 @@ export class Game {
 		if (friend.held >= AID.hold) {
 			this.raise(slot, Option.none(), friend.helper)
 		} else if (friend.down >= AID.wait) {
-			this.rise(friend, slot, view)
+			this.rise(slot, view)
 		}
 	}
 
-	private rise(friend: Friend, slot: number, view: ActorView) {
-		this.raise(
-			slot,
-			Option.orElse(this.place(view, slot, AID), () => this.place(friend.calm, slot, NEARBY))
-		)
+	private rise(slot: number, view: ActorView) {
+		this.raise(slot, this.refuge(slot, view))
 	}
 
 	private keep(tape: Tape) {

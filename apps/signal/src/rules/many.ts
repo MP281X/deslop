@@ -1,11 +1,12 @@
 // The whole fight: every friend, every enemy, and one step of all of them.
-import {Array, Filter, Function, Number, Option, Record, Struct, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Predicate, Record, Struct, pipe} from 'effect'
 
 import type {ActorView} from './actor.ts'
 import {Blow} from './blow.ts'
 import {ENEMY_KINDS, HERO_KIND} from './body.ts'
 import {Crescent} from './crescent.ts'
 import {Chronicle} from './events.ts'
+import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {Dice, FoeMind} from './foe-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
@@ -24,6 +25,8 @@ const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
+// Metres beyond its ground to which an enemy follows.
+export const LEASH = 12
 export const NAMES = Array.dedupe([
 	'',
 	...Record.keys(HERO_KIND.motions),
@@ -150,6 +153,20 @@ export class Many {
 
 	fighting(slot: number) {
 		return this.on[slot] === 1 && Option.exists(this.fighter(slot), fighter => !fighter.dead)
+	}
+
+	// Beyond its reach an enemy lets go of him, so that it never follows to where friends arrive.
+	hunting(foe: number, friend: number) {
+		return this.fighting(friend) && Option.exists(this.fighter(friend), one => this.isWithin(foe, one))
+	}
+
+	// The second one in the first place shares its ground. A land without grounds is one ground.
+	private isWithin(foe: number, friend: Fighter) {
+		const ground = this.land.encounters[foe - FRIENDS] ?? this.land.encounters[0]
+		return (
+			Predicate.isUndefined(ground) ||
+			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) < ground.radius + LEASH
+		)
 	}
 
 	// Whom somebody has in mind, -1 for nobody.
@@ -284,7 +301,7 @@ export class Many {
 
 	private nearest(me: Fighter) {
 		return Array.reduce(
-			me.kind.foe ? this.friends : this.foes,
+			me.kind.foe ? Array.filter(this.friends, friend => this.isWithin(me.slot, friend)) : this.foes,
 			{far: SIGHT, other: Option.none<Fighter>()},
 			(best, other) => {
 				if (other.dead) return best

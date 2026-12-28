@@ -7,12 +7,11 @@ import type {HttpClient} from 'effect/http'
 import {Blade} from './blade.ts'
 import {makeBirds, makeWheat} from './country.ts'
 import {makeHills} from './hills.ts'
-import {Impacts} from './impact.ts'
+import {Impacts, colourOf} from './impact.ts'
 import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
 import {makeProgram} from './program.ts'
 import {Stains} from './stains.ts'
-import {Trail} from './trail.ts'
 import {Wave} from './wave.ts'
 import {makeWeather} from './weather.ts'
 import {World} from './world.ts'
@@ -50,7 +49,6 @@ class Fight {
 	private readonly blades = new WeakMap<Fighter, Blade>()
 	private readonly land: Land
 	private readonly pen: Pen
-	private readonly trail = new Trail()
 	private waves: Wave[] = []
 	private readonly world = new World()
 	constructor(pen: Pen, land: Land, engine: Engine) {
@@ -59,9 +57,9 @@ class Fight {
 		this.pen = pen
 		this.land = land
 	}
-	private hear(event: WireEvent) {
+	private hear(event: WireEvent, frame: Picture) {
 		for (const wave of this.waves) if (wave.shorten(event)) return
-		this.waves[this.waves.length] = new Wave(event, this.pen, this.land)
+		this.waves[this.waves.length] = new Wave(event, colourOf(frame, event.source), this.pen, this.land)
 	}
 	blade(body: Fighter) {
 		const blade = this.blades.get(body) ?? new Blade(body, this.pen)
@@ -83,9 +81,9 @@ class Fight {
 					this.impacts.hear(impact, frame, blade, this.bladeAt(frame, event.target))
 				)
 				blade.hear(event)
+				if (event.n === 'dashend') blade.trail.stop()
 			})
-			if (event.n === 'wave') this.hear(event)
-			if (event.n === 'dashend' && event.source === frame.slot) this.trail.stop()
+			if (event.n === 'wave') this.hear(event, frame)
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
 		}
 	}
@@ -98,13 +96,21 @@ class Fight {
 		this.receive(frame)
 		this.stains.step(frame)
 		for (const one of frame.standing) {
-			if (one.nth === 0) Option.map(frame.pose(0), pose => this.trail.draw(one.body, pose, this.pen, frame.seconds))
+			this.pen.dip(one.colour)
+			pipe(
+				frame.pose(one.nth),
+				Option.filter(() => !one.body.kind.foe),
+				Option.map(pose => this.blade(one.body).trail.draw(one.body, pose, this.pen, frame.seconds))
+			)
 		}
 		if (Array.isArrayNonEmpty(this.waves)) {
 			this.waves = Array.filter(this.waves, wave => frame.clock - wave.event.t / 1000 <= 1.1)
 			for (const wave of this.waves) wave.draw(frame.clock, {edges: !frame.calm && wave.event.source === frame.slot})
 		}
-		for (const one of frame.standing) this.blade(one.body).draw(frame.wall)
+		for (const one of frame.standing) {
+			this.pen.dip(one.colour)
+			this.blade(one.body).draw(frame.wall)
+		}
 		this.impacts.draw(frame)
 		for (const one of frame.standing) {
 			const blade = this.blade(one.body)

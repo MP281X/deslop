@@ -1,16 +1,25 @@
-// The world seat, never the transient draw order, chooses a cloak. A second
-// dye distinguishes later seats without making another mesh or material.
-import {Array, Number} from 'effect'
+// The server deals the colours, so that everybody sees one player in the same one. Beyond the first eight a second dye
+// tells them apart.
+import {Array, Option, pipe} from 'effect'
 
-import {FRIENDS} from '#rules/wire.ts'
+import {COLOURS} from '#rules/wire.ts'
 
-// Ochre, sea blue, moss, violet, pearl and turquoise, in the painter's RGB.
-const DYES = [0xff_ce_39, 0x45_9d_ef, 0x91_ce_4b, 0xc2_83_fc, 0xde_df_f0, 0x37_d4_bc] as const
-const CLOAKS = Array.makeBy(FRIENDS, seat => ({
-	colour: DYES[seat % DYES.length] ?? DYES[0],
-	trim: DYES[(seat + Math.floor(Number.increment(seat) / DYES.length)) % DYES.length] ?? DYES[0]
-}))
+// Orange, blue, yellow, violet, turquoise, pink, green and petrol, in the painter's RGB. Red and white are an enemy's.
+const DYES = [0xff_98_38, 0x5a_aa_ff, 0xf2_de_2a, 0x7d_4b_c8, 0x2f_dc_b8, 0xff_8a_cb, 0x6a_a0_2a, 0x1c_7a_80] as const
 
-export function cloak(nth: number) {
-	return CLOAKS[Number.decrement(nth)] ?? {colour: 0, trim: 0}
+// None for who has no colour: an enemy.
+export function dyesOf(colour: number) {
+	return pipe(
+		colour,
+		Option.liftPredicate(one => one >= 0),
+		Option.map(one => ({
+			main: DYES[one % COLOURS] ?? DYES[0],
+			trim: DYES[(one + Math.floor(one / COLOURS)) % COLOURS] ?? DYES[0]
+		}))
+	)
+}
+
+// Red, green and blue, 0 to 1.
+export function channels(dye: number) {
+	return Array.map([65_536, 256, 1], place => (Math.floor(dye / place) % 256) / 255)
 }

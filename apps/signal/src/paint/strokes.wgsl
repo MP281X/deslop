@@ -1,8 +1,14 @@
 fn dye(k:u32)->vec3f{
  switch k&7u{case 0u:{return vec3f(.045,.032,.072);}case 1u:{return vec3f(1.,.958,.852);}case 2u:{return vec3f(1.,.235,.066);}case 3u:{return vec3f(.56,.062,.075);}case 4u:{return vec3f(.40,.30,.50);}case 5u:{return vec3f(1.,.70,.28);}case 6u:{return vec3f(1.,1.,.985);}default:{return vec3f(.17,.10,.20);}}
 }
-struct Mark{@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) wear:vec2f,@location(2) @interpolate(flat) k:vec3f}
-@vertex fn mark(@location(0) p:vec4f,@location(1) uv:vec2f,@location(2) wear:vec2f,@location(3) k:vec3f)->Mark{
+// Codes 8 and 9 are its owner's own colour and the dark of it; nobody's is an enemy's red and wine.
+fn owned(k:u32,own:f32)->vec3f{
+ if(k<8u){return dye(k);}
+ if(own<=0.){return dye(k-6u);}
+ let c=unpack4x8unorm(u32(own)).zyx;return select(c*vec3f(.50,.44,.54)+vec3f(.02,.0,.03),c,k==8u);
+}
+struct Mark{@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) wear:vec2f,@location(2) @interpolate(flat) k:vec4f}
+@vertex fn mark(@location(0) p:vec4f,@location(1) uv:vec2f,@location(2) wear:vec2f,@location(3) k:vec4f)->Mark{
  if(p.w< -5.){return Mark(vec4f(p.xy,0.,1.),uv,wear,k);} // on the glass
  let e=frame.eye.xyz-p.xyz;let d=length(e);
  let q=p.xyz+e/d*min(p.w,d*.6);
@@ -12,7 +18,7 @@ struct Mark{@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) wea
 }
 fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep(b-w,b+w,x));}
 @fragment fn markInk(i:Mark)->@location(0) vec4f{
- let code=u32(i.k.x);let kind=code&7u;let c1=dye(code>>3u);let c2=dye(code>>6u);let seed=i.k.y;
+ let code=u32(i.k.x);let kind=code&7u;let c1=owned((code>>3u)&15u,i.k.w);let c2=owned((code>>7u)&15u,i.k.w);let seed=i.k.y;
  let u=i.uv.x;let v=i.uv.y;let wear=i.wear.x;
  let g=max(length(vec2f(dpdx(v),dpdy(v))),1e-5);
  let edge=(1.-abs(v))/g;                  // pixels to the drawn edge
@@ -80,7 +86,7 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
  let n=(wob.g-.5)*.16;
  var c=mix(c1,c2,smoothstep(.0,.03,i.wear.y+n));
  let run=(i.clip.x*.62+i.clip.y)/(dpr*3.6);
- c=mix(c,dye(0u),(1.-smoothstep(.15,.30,abs(fract(run)-.5)))*cut(-.22,.0,i.wear.y+n,.04)*.75*select(0.,1.,((code>>3u)&7u)!=((code>>6u)&7u)));
+ c=mix(c,dye(0u),(1.-smoothstep(.15,.30,abs(fract(run)-.5)))*cut(-.22,.0,i.wear.y+n,.04)*.75*select(0.,1.,((code>>3u)&15u)!=((code>>7u)&15u)));
  let nib=dpr*i.k.z*(.5+1.05*wob.r);
  c=mix(dye(0u),c,smoothstep(nib-.7,nib+.7,edge));
  if(fine.r*.5+wob.b*.5<wear*1.2-.12){discard;}

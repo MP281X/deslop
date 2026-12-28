@@ -12,6 +12,8 @@ export type Standing = {
 	// Where he is shown, which is not always where his body is.
 	readonly at: Spot
 	readonly body: Fighter
+	// His cloak, -1 for an enemy.
+	readonly colour: number
 	// Only the confirmed body can sink into the street.
 	readonly ink: number
 	// What is left of his life, 0 to 1.

@@ -87,6 +87,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 							Option.map(body => ({
 								at: slot === phone.slot ? phone.path.at : at,
 								body,
+								colour: phone.closed.friends[slot]?.colour ?? -1,
 								ink: Option.match(phone.closed.m.fighter(slot), {
 									onNone: Function.constant(0),
 									onSome: closed => (closed.ground.returned === body.ground.returned ? closed.ink : body.ink)

@@ -5,6 +5,7 @@ import {Number} from 'effect'
 import {DYE, MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {Sweep} from './sweep.ts'
+import {Trail} from './trail.ts'
 
 import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -17,6 +18,7 @@ const LENGTHS = [0.6, 0.84, 0.6, 0.32]
 
 export class Blade {
 	readonly sweep: Sweep
+	readonly trail = new Trail()
 	private readonly pen: Pen
 	private readonly owner: Fighter
 	private readonly origin = new Vec()
@@ -94,10 +96,10 @@ export class Blade {
 			const r = lerp(0.75, 0.3, c) * (0.7 + 0.6 * grain(seed, 4))
 			this.pen.direction(grain(seed, 3) * 2 * Math.PI, this.dir)
 			this.origin.between(this.sweep.base, this.sweep.tip, lerp(0.15, 1, grain(seed, 2))).add(this.dir, r)
-			this.pen.choose(ink(MARK.line, c > 0.98 || i % 3 !== 0 ? DYE.paper : DYE.red), seed, 2, 0.5)
+			this.pen.choose(ink(MARK.line, c > 0.98 || i % 3 !== 0 ? DYE.paper : DYE.own), seed, 2, 0.5)
 			this.pen.dart(this.origin, this.dir.scale(-1), r * 0.72, 0.012 + 0.016 * c, 0.8)
 		})
-		this.pen.choose(ink(MARK.piece, DYE.paper, c > 0.98 ? DYE.paper : DYE.red), tick * 0.13, 1.8, 0.35)
+		this.pen.choose(ink(MARK.piece, DYE.paper, c > 0.98 ? DYE.paper : DYE.own), tick * 0.13, 1.8, 0.35)
 		this.pen.dart(
 			this.sweep.base,
 			this.dir.difference(this.sweep.tip, this.sweep.base),

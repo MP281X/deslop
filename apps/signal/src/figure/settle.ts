@@ -53,11 +53,12 @@ export class Arrival {
 		this.base = new Vec(start.x, start.y, start.z)
 	}
 	// Render the authored starting pose before the movement data arrives.
-	first(aspect: number) {
+	first(aspect: number, colour: number) {
 		return {
 			cam: this.lens([this.base.x, this.base.y, this.base.z, 0, 0, 0], this.base, aspect),
 			pose: this.settle({
 				cloth: Record.map(opening.cloth, points => new Float32Array(points.length)),
+				colour,
 				ink: 0,
 				pieces: new Float32Array(opening.pieces.length),
 				ribbons: Array.map(opening.ribbons, band => ({

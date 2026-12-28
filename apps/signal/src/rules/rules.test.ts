@@ -37,6 +37,10 @@ function twoFriends() {
 	return game
 }
 
+function colours(game: Game) {
+	return Array.map(game.friends, Struct.get('colour'))
+}
+
 function gestureOf(word: number) {
 	const input = new ActorInput()
 	input.word = word
@@ -123,9 +127,8 @@ describe('land contract', () => {
 		}
 		for (const slot of [0, FRIENDS]) {
 			const game = new Game(land)
-			game.join(slot, Option.some({x: 0, y: 1.2, yaw: 0, z: 0}))
+			game.join(slot, Option.some({x: 1.5, y: 1.2, yaw: 0, z: 0}))
 			const body = Option.getOrThrow(game.m.fighter(slot))
-			body.place.x = 1.5
 			wait(game, 10)
 			body.place.x = 4
 			wait(game, 6)
@@ -258,6 +261,31 @@ describe('meeting in the square', () => {
 	})
 })
 
+describe('the colour of a cloak', () => {
+	it('is another one for each of eight, and stays while a place is kept', () => {
+		const game = new Game(createTestLand())
+		forRange(0, 8, slot => {
+			game.join(slot)
+		})
+		assert.deepStrictEqual(Array.take(colours(game), 9), [0, 1, 2, 3, 4, 5, 6, 7, -1])
+		game.leave(3)
+		game.join(8)
+		assert.notStrictEqual(colours(game)[8], 3)
+		game.resume(3, {arrives: false})
+		assert.strictEqual(colours(game)[3], 3)
+	})
+
+	it('goes to the next arrival once its place is free', () => {
+		const game = new Game(createTestLand())
+		forRange(0, 3, slot => {
+			game.join(slot)
+		})
+		game.free(1)
+		game.join(5)
+		assert.strictEqual(colours(game)[5], 1)
+	})
+})
+
 describe('friends help each other up', () => {
 	it('never waits more than five seconds, even if the last friend falls just before the deadline', () => {
 		const game = new Game(createTestLand())
@@ -310,6 +338,22 @@ describe('friends help each other up', () => {
 		assert.isFalse(view.dead)
 		const far = Math.hypot(before.x - view.x, before.z - view.z)
 		assert.isTrue(Number.between(far, {maximum: AID.max + 0.01, minimum: AID.min - 0.01}))
+	})
+
+	it('gets up away from every enemy, and none of them follows him out of its ground', () => {
+		const land = createTestLand()
+		const at = {x: 0, y: land.floor(0, 50, 99), yaw: 0, z: 50}
+		const game = new Game({...land, encounters: [{at, radius: 7, sand: false}]})
+		game.join(0, Option.some({...at, z: 46}))
+		game.encounter()
+		wait(game, 1)
+		assert.isTrue(game.m.hunting(FRIENDS, 0))
+		fell(game, 0)
+		wait(game, AID.wait)
+		const view = Option.getOrThrow(Array.get(game.v, 0))
+		assert.isFalse(view.dead)
+		assert.isAbove(Math.hypot(view.x, view.z - at.z), 19)
+		assert.isFalse(game.m.hunting(FRIENDS, 0))
 	})
 
 	it('starts over when all lie there, with the enemy whole again', () => {

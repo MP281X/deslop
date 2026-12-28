@@ -8,6 +8,7 @@ import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, isFiniteNumber, larger, smaller, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
+import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
 // Metres it keeps to while it circles.
@@ -27,6 +28,9 @@ const NOTES = 0.45
 const KNOWN = 2.1
 // What it does while it does not strike.
 const MOOD = {back: 2, come: 0, ring: 1, still: 3} as const
+
+// Metres a second on its way back to its post.
+const STROLL = 1.9
 
 const DT = 1 / HZ
 
@@ -132,7 +136,7 @@ function moodFor(range: number, chance: number) {
 
 export type Table = {
 	readonly chronicle: Chronicle
-	readonly fighting: (slot: number) => boolean
+	readonly hunting: (foe: number, friend: number) => boolean
 	readonly minds: readonly FoeMind[]
 	// Steps between an announcement and its blow.
 	readonly notice: number
@@ -150,6 +154,8 @@ export class FoeMind {
 	private hopped = -9
 	private readonly detour = new Detour()
 	private readonly order = new Order()
+	// Where it stands while nobody is on its ground.
+	private readonly post = new Vec()
 
 	private mood: number = MOOD.come
 	private t = 0
@@ -176,10 +182,11 @@ export class FoeMind {
 		this.table = table
 		this.dice = dice
 		this.approach = new Approach(me, dice, table.chronicle)
+		this.post.set(me.place)
 	}
 
 	get target() {
-		return this.order.active && this.table.fighting(this.order.target) ? this.order.target : -1
+		return this.order.active && this.table.hunting(this.me.slot, this.order.target) ? this.order.target : -1
 	}
 
 	private set(mood: number, wait: number) {
@@ -385,18 +392,33 @@ export class FoeMind {
 	}
 
 	decide() {
-		if (this.order.active && (this.me.dead || !this.table.fighting(this.order.target))) {
+		if (this.order.active && (this.me.dead || !this.table.hunting(this.me.slot, this.order.target))) {
 			if (!this.me.dead && this.me.act.name === this.order.move && this.me.act.t < this.bitesAt()) this.me.stop()
 			this.cancel()
 		}
-		if (this.me.dead || this.me.foe.slot < 0) {
+		if (this.me.dead) {
 			this.me.want.put(0, 0, 0)
+		} else if (this.me.foe.slot < 0) {
+			this.goHome()
 		} else if (this.order.active && this.order.start >= this.table.chronicle.tick) {
 			this.me.want.put(0, 0, 0)
 			if (this.order.start === this.table.chronicle.tick) this.carryOut()
 		} else {
 			this.think()
 		}
+	}
+
+	// With nobody to fight it walks back to its post, and is whole again before long.
+	private goHome() {
+		this.me.want.put(0, 0, 0)
+		this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
+		const x = this.post.x - this.me.place.x
+		const z = this.post.z - this.me.place.z
+		const far = exactHypot(x, z)
+		if (far < 0.6 || this.me.act.on || this.me.alt > 0) return
+		this.me.want.put((x / far) * STROLL, 0, (z / far) * STROLL)
+		this.detour.bend(this.me, DT)
+		this.me.faceTo(exactAtan2(this.me.want.x, this.me.want.z))
 	}
 
 	// Announced: no other answer now.
@@ -744,6 +766,7 @@ export class FoeMind {
 		this.hops = tape.num(this.hops)
 		this.hopped = tape.num(this.hopped)
 		this.order.keep(tape)
+		tape.vec(this.post)
 		this.mood = tape.num(this.mood)
 		this.was = wordOf(tape, this.was)
 		this.answer = wordOf(tape, this.answer)
