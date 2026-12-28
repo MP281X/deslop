@@ -214,6 +214,13 @@ fn cutCoords(world:vec3f)->vec2f{
 struct Body { x:vec4f, y:vec4f, z:vec4f, o:vec4f, tint:vec4f }
 struct Pose { x:vec4f, y:vec4f, z:vec4f }
 struct Edge { a:vec4f,b:vec4f,u:vec4f,v:vec4f }
+// All forms share one vertex book. An instanced draw has no high bits.
+// For a combined draw, keep the lamp face and pick the row in the high half.
+@group(1) @binding(6) var<storage,read> bookOfForms:array<vec4f>;
+fn pieceNumber(point:u32,row:u32)->u32{
+ let hi=point>>16u;
+ return select(row,(row&0xffc00000u)|(hi-1u),hi!=0u);
+}
 @group(1) @binding(0) var<storage,read> original:array<Body>;
 @group(1) @binding(3) var<storage,read> order:array<u32>;
 fn placed(j:u32)->Body{if(j>=2097152u){return original[order[j-2097152u]];}return original[j];}
@@ -278,10 +285,16 @@ fn normal(h:Body,n:vec3f)->vec3f{
  let a=poses[u32(h.y.w)];return vec3f(dot(a.x.xyz,v),dot(a.y.xyz,v),dot(a.z.xyz,v));
 }
 fn movesBody(h:Body)->bool{return h.y.w>0.&&(h.y.w<7.||h.y.w>=10.);}
-@vertex fn swing(@location(0) p:vec3f,@builtin(instance_index) index:u32)->@builtin(position) vec4f{
+@vertex fn swing(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->@builtin(position) vec4f{
+ let ix=point&65535u;let index=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;
+
  return frame.lightVP*vec4f(animateBody(instance(index),p),1.);
 }
-@vertex fn shade(@location(0) p:vec3f,@builtin(instance_index) id:u32)->@builtin(position) vec4f{
+@vertex fn shade(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->@builtin(position) vec4f{
+ let ix=point&65535u;let id=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;
+
  if(movesBody(instance(id))){return vec4f(2,2,2,1);}
  return frame.lightVP*vec4f(animateBody(instance(id),p),1.);
 }
@@ -305,7 +318,10 @@ struct Surface{
 @group(0) @binding(21) var cubeAtlas:texture_depth_2d;
 fn settledHeight(w:vec3f)->f32{return w.y-frame.edition.z;}
 fn foundation(w:vec3f)->f32{return dot(frame.focal,vec4f(w,1.))/max(.5,frame.focal.y);}
-@vertex fn height(@location(0) p:vec3f,@builtin(instance_index) index:u32)->@builtin(position) vec4f{
+@vertex fn height(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->@builtin(position) vec4f{
+ let ix=point&65535u;let index=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;
+
  let h=instance(index);let w=animateBody(h,p);
  if(movesBody(h)||h.x.w==15.||h.x.w==41.){return vec4f(2,2,2,1);}
  let xz=(w.xz-frame.dye[11].xz)/16.;
@@ -483,7 +499,10 @@ fn air(colour:vec3f,world:vec3f)->vec3f{
  return result;
 }
 
-@vertex fn projection(@location(0) p:vec3f,@builtin(instance_index) code:u32)->@builtin(position) vec4f{
+@vertex fn projection(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->@builtin(position) vec4f{
+ let ix=point&65535u;let code=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;
+
  let h=instance(code&0x3fffffu);let index=code>>22u;
  if(h.x.w==5.||h.x.w==13.||h.x.w==15.){return vec4f(0.,0.,-1.,1.);}
  let ray=animateBody(h,p)-frame.lamps[index/6u].xyz;
@@ -642,7 +661,10 @@ struct UnderLeaf {
  @location(0) pos:vec2f,
  @location(1) @interpolate(flat) extent:vec2f
 }
-@vertex fn leafCast(@location(0) p:vec3f,@location(2) uv:vec2f,@builtin(instance_index) index:u32)->UnderLeaf{
+@vertex fn leafCast(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->UnderLeaf{
+ let ix=point&65535u;let index=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;let words1=bookOfForms[ix*2u+1u];let uv=words1.zw;
+
  let h=instance(index);
  let size=vec2f(length(h.x.xyz),length(h.z.xyz));
  let w=animateBody(h,p);
@@ -1603,8 +1625,14 @@ fn gone(w:vec3f)->f32{
  return k;
 }
 fn nowhere(ix:u32)->vec4f{return vec4f(bitcast<f32>(0x7fc00000u|(ix&1u)));} // a corner that is no number takes its whole triangle away
-@vertex fn world(@location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@builtin(instance_index) id:u32)->Thin{return packed(bodyVertex(p,n,uv,id,false));}
-@vertex fn mirrorWorld(@location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@builtin(instance_index) id:u32)->Glass{let r=bodyVertex(p,n,uv,id,true);return Glass(r.clip,r.w,vec3h(r.n),vec3h(r.lamps),vec4h(r.dye));}
+@vertex fn world(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->Thin{
+ let ix=point&65535u;let id=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;let words1=bookOfForms[ix*2u+1u];let n=vec3f(words0.w,words1.xy);let uv=words1.zw;
+return packed(bodyVertex(p,n,uv,id,false));}
+@vertex fn mirrorWorld(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->Glass{
+ let ix=point&65535u;let id=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;let words1=bookOfForms[ix*2u+1u];let n=vec3f(words0.w,words1.xy);let uv=words1.zw;
+let r=bodyVertex(p,n,uv,id,true);return Glass(r.clip,r.w,vec3h(r.n),vec3h(r.lamps),vec4h(r.dye));}
 @fragment fn mirrorInk(i:Glass)->@location(0) vec4f{
  let k=u32(vec4f(i.dye).w);
  if(dot(frame.focal,vec4f(i.w,1.))<.055||k==38u||k==23u||k==2u||k==40u||k==7u||k==29u||((k>=53u&&k<=57u)||k==59u)){discard;}
@@ -2051,7 +2079,10 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
 // Reject every covered sample against the exact sky depth.
 // Expand the actual silhouette by a fixed nib in metres per pixel. Scale
 // each local axis separately so a spindle and a rounded pot both take ink.
-@vertex fn shell(@builtin(vertex_index) ix:u32,@location(0) p:vec3f,@location(1) n:vec3f,@builtin(instance_index) index:u32)->Line{
+@vertex fn shell(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->Line{
+ let ix=point&65535u;let index=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;let words1=bookOfForms[ix*2u+1u];let n=vec3f(words0.w,words1.xy);
+
  let h=instance(index);let w=animateBody(h,p);
  let d=distance(frame.eye.xyz,w);
  let span=vec3f(length(h.x.xyz),length(h.y.xyz),length(h.z.xyz));
@@ -2077,7 +2108,10 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
  let fade=smoothstep(9.,28.,distance(frame.eye.xyz,i.w));
  return vec4f(mix(mix(vec3f(.04,.035,.05),penInk()*.74,here),mix(vec3f(.36),frame.fog.rgb*.50,here),fade*.56),i.attr.z*load);
 }
-@vertex fn crest(@builtin(vertex_index) ix:u32,@location(0) p:vec3f,@location(1) n:vec3f,@builtin(instance_index) index:u32)->Line{
+@vertex fn crest(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->Line{
+ let ix=point&65535u;let index=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;let words1=bookOfForms[ix*2u+1u];let n=vec3f(words0.w,words1.xy);
+
  let h=instance(index);
  let w=animateBody(h,p);let d=length(frame.eye.xyz-w);
  var P=frame.viewProj*vec4f(w,1.);
@@ -2388,7 +2422,10 @@ fn stonePoint(w:vec3f,n:vec3f)->TilePoint{
  return TilePoint(clip,w,n);
 }
 @vertex fn terrainPoint(i:Corner)->TilePoint{return stonePoint(i.p+land.origin.xyz,normalize(i.normal.xyz));}
-@vertex fn blockPoint(@location(0) p:vec3f,@location(1) n:vec3f,@builtin(instance_index) index:u32)->TilePoint{
+@vertex fn blockPoint(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->TilePoint{
+ let ix=point&65535u;let index=pieceNumber(point,row);
+ let words0=bookOfForms[ix*2u];let p=words0.xyz;let words1=bookOfForms[ix*2u+1u];let n=vec3f(words0.w,words1.xy);
+
  let h=instance(index);
  return stonePoint(animateBody(h,p),normal(h,n));
 }

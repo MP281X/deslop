@@ -226,6 +226,7 @@ export function bindCorners(pass: GPURenderPassEncoder, layer: ResidentSlot['lay
 
 export function createStreams(options: {
 	readonly actorLayout: GPUBindGroupLayout
+	readonly book: GPUBuffer
 	readonly device: GPUDevice
 	readonly landLayout: GPUBindGroupLayout
 	readonly own: (resource: GPUBuffer | GPUTexture) => void
@@ -447,7 +448,8 @@ export function createStreams(options: {
 										{binding: 1, resource: poses},
 										{binding: 2, resource: marks},
 										{binding: 3, resource: block.order},
-										{binding: 5, resource: {buffer: target.u}}
+										{binding: 5, resource: {buffer: target.u}},
+										{binding: 6, resource: {buffer: options.book}}
 									],
 									layout: options.actorLayout
 								})

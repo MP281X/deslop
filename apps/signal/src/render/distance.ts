@@ -36,7 +36,7 @@ const WIDE = SIZE / STRIPS
 // Whether a ball is to be painted.
 export type FarSight = (x: number, y: number, z: number, radius: number) => boolean
 
-export type FarPaint = (pass: GPURenderPassEncoder, group: GPUBindGroup, sees: FarSight) => void
+export type FarPaint = (pass: GPURenderPassEncoder, group: GPUBindGroup, sees: FarSight, at: Vec3) => void
 
 // Where a quarter was painted from, in what light, what stood there, and on which sheet.
 type Quarter = {readonly at: Vec3; readonly light: readonly number[]; readonly sheet: number; readonly version: number}
@@ -197,7 +197,7 @@ export class Distance {
 			colorAttachments: [{clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store', view: this.draft}],
 			depthStencilAttachment: {depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', view: this.depth}
 		})
-		paint(pass, group, this.sight(coming.at, middle, half))
+		paint(pass, group, this.sight(coming.at, middle, half), coming.at)
 		pass.end()
 		this.outline(coming, group, encoder)
 		this.step = Number.increment(this.step)

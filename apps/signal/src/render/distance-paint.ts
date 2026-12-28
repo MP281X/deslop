@@ -1,24 +1,20 @@
 // Whatever stands beyond the painted distance: land, trees and blocks, seen from one of its standing points.
-import {Array, MutableHashMap, Number, Option, Predicate} from 'effect'
+import {Array, MutableHashMap, Number, Option} from 'effect'
 
+import type {Faces} from './bundle.ts'
 import type {FarSight} from './distance.ts'
 import {bindCorners} from './streams.ts'
 import type {ResidentSlot} from './streams.ts'
 
-import {atNum, forRange} from '#rules/math.ts'
-
-// The pattern of a wall is not a thing of its own.
-const PATTERN_MESH = 23
-
 export type DistancePaint = {
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	readonly charts: GPUBindGroup
+	readonly faces: Faces
 	readonly pipes: {
 		readonly block: GPURenderPipeline
 		readonly land: GPURenderPipeline
 		readonly leaf: GPURenderPipeline
 	}
-	readonly shapes: readonly {readonly i: GPUBuffer; readonly n: number; readonly v: GPUBuffer}[]
 }
 
 function drawLayer(
@@ -63,27 +59,7 @@ export function paintDistance(paint: DistancePaint, pass: GPURenderPassEncoder, 
 				pass.setPipeline(paint.pipes.block)
 				pass.setBindGroup(1, bind)
 				pass.setBindGroup(2, paint.charts)
-				forRange(0, block.runs.length / 8, index => {
-					const i = index * 8
-					const mesh = atNum(block.runs, i + 4)
-					const shape = paint.shapes[mesh]
-					const count = atNum(block.runs, i + 6)
-					if (count === 0 || mesh === PATTERN_MESH || Predicate.isUndefined(shape)) return
-					const [x, y, z, radius] = block.centres.subarray(i, i + 4)
-					if (
-						!sees(
-							(x ?? 0) + area.origin[0],
-							(y ?? 0) + area.origin[1],
-							(z ?? 0) + area.origin[2],
-							Number.increment(radius ?? 0)
-						)
-					) {
-						return
-					}
-					pass.setVertexBuffer(0, shape.v)
-					pass.setIndexBuffer(shape.i, 'uint16')
-					pass.drawIndexed(shape.n, count, 0, 0, atNum(block.runs, i + 5))
-				})
+				paint.faces.project(pass, block, {least: 2.8, sees, square: false}, 8)
 			})
 		})
 	}
