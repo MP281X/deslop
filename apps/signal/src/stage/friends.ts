@@ -1,5 +1,5 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
-import {Array, Effect, FiberSet, Function, Number, Option, Stream, String, Struct, pipe} from 'effect'
+import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 
@@ -27,8 +27,12 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	const sound = new FightSound(effect => {
 		runSound(effect)
 	})
+	const strikes = MutableRef.make(0)
 	link.onEvent = Option.some(ev => {
 		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
+		if (ev.source === localSlot && (ev.n === 'hit' || ev.n === 'crit' || ev.n === 'block')) {
+			MutableRef.increment(strikes)
+		}
 		const isFoeSource = ev.source >= FRIENDS
 		const otherFriendHurt = ev.n === 'hurt' && ev.source !== localSlot
 		sound.event({
@@ -67,7 +71,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			})
 		},
 		player() {
-			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot))
+			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot, strikes.current))
 		},
 		reportStart(record) {
 			link.reportStart(StartRecord.make(record))

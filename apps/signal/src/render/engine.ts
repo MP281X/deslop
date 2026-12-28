@@ -1928,15 +1928,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const skins = encoder.beginComputePass()
 			cast.compute(skins)
 			skins.end()
-			// A box the size of a house or a wall is no opening.
-			const open = pipe(
-				drawOptions.state?.open ?? [],
-				Array.filter(
-					box =>
-						box[7] > 0 && Number.max(box[2], box[3]) <= 6 && Number.min(box[2], box[3]) <= 1.6 && box[6] - box[5] <= 12
-				),
-				Array.take(4)
-			)
+			// The camera ranks the four openings, including grouped foliage and awnings.
+			const open = drawOptions.state?.open ?? []
 			const doors = pipe(
 				open,
 				Array.filter(box => box[7] > 0.5),

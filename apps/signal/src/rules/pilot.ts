@@ -30,7 +30,7 @@ export class Pilot {
 	private way = 0
 	// The thumb that parries is still down.
 	private up = false
-	private charging = false
+	charging = false
 	// Until when the next cut has to wait.
 	private cutAt = LONG_AGO
 

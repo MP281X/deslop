@@ -14,7 +14,6 @@ import {
 	Number,
 	Option,
 	String,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -26,16 +25,16 @@ import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
 
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
+import {Camera} from '#hands/camera.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
 import type {Player} from '#hands/hands.ts'
 import type {Standing} from '#hands/marks.ts'
 import {createEngine} from '#render/engine.ts'
-import type {CameraTuple, Engine} from '#render/engine.ts'
+import type {Engine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
 import {createTestLand} from '#rules/land.ts'
-import {clamp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
@@ -90,42 +89,6 @@ export type PlayOptions = {
 	readonly tracker: StartTracker
 }
 
-// Temporary plain camera seam until the rewritten hands/camera + moves/92 modules freeze together.
-export type CameraRig = {
-	readonly pitch: number
-	readonly step: (target: {readonly x: number; readonly y: number; readonly z: number}, aspect: number) => CameraTuple
-	readonly turn: (dx: number, dy: number) => void
-	readonly yaw: number
-}
-
-export function createPlainCamera(): CameraRig {
-	const state = {pitch: -0.22, yaw: 0}
-	return {
-		get pitch() {
-			return state.pitch
-		},
-		step(target, aspect) {
-			const dist = aspect >= 1 ? 5.2 : 5.8
-			const fov = (aspect >= 1 ? 42 : 50) * (Math.PI / 180)
-			return Tuple.make(
-				target.x - Math.sin(state.yaw) * Math.cos(state.pitch) * dist,
-				target.y + 1.55 - Math.sin(state.pitch) * dist,
-				target.z - Math.cos(state.yaw) * Math.cos(state.pitch) * dist,
-				state.yaw,
-				state.pitch,
-				fov
-			)
-		},
-		turn(dx, dy) {
-			state.yaw -= dx * 0.006
-			state.pitch = clamp(state.pitch - dy * 0.004, -0.58, 0.2)
-		},
-		get yaw() {
-			return state.yaw
-		}
-	}
-}
-
 function summarizeFeeling(options: {
 	readonly canvas: HTMLCanvasElement
 	readonly frameGaps: readonly number[]
@@ -168,15 +131,16 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	canvas.tabIndex = 0
 	options.screen.replaceChildren(canvas)
 
-	const camera = createPlainCamera()
+	const calm = matchMedia('(prefers-reduced-motion: reduce)')
 	// Local runner lets the player stand and steer in the first 40 m before Piece 2 connects to the lobby.
 	const localGame = new Game(createTestLand())
 	localGame.start(0)
 	localGame.join(0)
+	const camera = new Camera(localGame.land)
 	const localStepOrigin = MutableRef.make(nowMs())
 
 	function syncSize() {
-		const dpr = Number.min(devicePixelRatio > 0 ? devicePixelRatio : 1, 3)
+		const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1
 		const width = Number.max(1, Math.floor(options.screen.clientWidth * dpr))
 		const height = Number.max(1, Math.floor(options.screen.clientHeight * dpr))
 		if (canvas.width !== width || canvas.height !== height) {
@@ -207,7 +171,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			signal: yield* Effect.abortSignal
 		})
 		function readControlInput() {
-			return hands.ask({lock: -1, yaw: camera.yaw})
+			return hands.ask({lock: camera.track.slot, yaw: camera.track.yaw})
 		}
 		const backend = yield* createWorkerBackend()
 		const edges = yield* Effect.forkScoped(hands.prepare(playerOf(localGame, 0)))
@@ -251,6 +215,13 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const frameGaps = Array.empty<number>()
 		const scriptTimes = Array.empty<number>()
 
+		function playerHere() {
+			return pipe(
+				options.friends.current,
+				Option.flatMap(session => session.player()),
+				Option.orElse(() => playerOf(localGame, 0))
+			)
+		}
 		function stepFrame() {
 			if (!alive.current) return
 			syncSize()
@@ -261,14 +232,20 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			firstShown.current = true
 
 			const turned = hands.tick(frameStart, dt)
-			camera.turn(turned.x, turned.y)
+			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
+			camera.track.turn(turned)
+			Option.map(playerHere(), one => {
+				camera.track.choose(one, seconds)
+			})
 
 			const focus = pipe(
 				options.friends.current,
 				Option.flatMap(session => session.tick(frameStart, readControlInput)),
 				Option.getOrElse(() => {
 					const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
-					while (localGame.m.tick < targetTick && localGame.m.tick - targetTick > -12) {
+					const until = Number.min(targetTick, localGame.m.tick + 12)
+					if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
+					while (localGame.m.tick < until) {
 						localGame.step([readControlInput()])
 					}
 					const actor = localGame.v[0]
@@ -277,16 +254,12 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			)
 
 			const aspect = canvas.width / Number.max(1, canvas.height)
-			const cam = camera.step(focus, aspect)
+			const player = playerHere()
+			const cam = camera.step(seconds, player, aspect)
 			Option.map(options.friends.current, session => {
 				session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]})
 			})
 
-			const player = pipe(
-				options.friends.current,
-				Option.flatMap(session => session.player()),
-				Option.orElse(() => playerOf(localGame, 0))
-			)
 			const alone = Array.map(
 				Option.toArray(player),
 				one => ({at: focus, body: one.me, left: 1, nth: 0}) satisfies Standing
@@ -298,13 +271,14 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Option.getOrElse(Function.constant(alone))
 			)
 			const eye = new Vec(cam[0], cam[1], cam[2])
-			actors.show(standing, eye, dt / 1000)
+			actors.show(standing, eye, seconds)
 			const scene = {
 				at: frameStart,
-				eye: {at: eye, pitch: cam[4], yaw: cam[3]},
-				lock: -1,
+				eye: {at: eye, pitch: -camera.track.pitch, yaw: camera.track.yaw},
+				lock: camera.track.slot,
 				player,
-				seconds: dt / 1000,
+				seconds,
+				sees: (point: Vec) => camera.view.seen(point),
 				standing
 			}
 
@@ -320,6 +294,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					hands.draw(pass, brushes, view, scene)
 				},
 				seconds: focus.seconds,
+				state: {open: camera.sight.openings(seconds, calm.matches ? 60 : 30)},
 				time: frameStart / 1000
 			})
 			if (!openingDone.current) {

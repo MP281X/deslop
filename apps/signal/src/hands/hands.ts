@@ -31,7 +31,13 @@ const STILL = 100
 // What he asks of the next steps, one a step. Its way is seen from the view, 0 ahead and above it to the right.
 type Asked = {readonly held: number; readonly hold: Option.Option<Hold>; readonly way: number; readonly word: number}
 
-export type Player = {readonly foe: (slot: number) => Option.Option<Fighter>; readonly land: Land; readonly me: Fighter}
+export type Player = {
+	readonly charging: boolean
+	readonly foe: (slot: number) => Option.Option<Fighter>
+	readonly land: Land
+	readonly me: Fighter
+	readonly strikes: number
+}
 
 export type Brushes = {readonly cord: Brush; readonly cut: Brush; readonly stroke: Brush}
 
@@ -44,6 +50,7 @@ export type Scene = {
 	readonly player: Option.Option<Player>
 	// Since the last picture.
 	readonly seconds: number
+	readonly sees: (point: Vec) => boolean
 	readonly standing: readonly Standing[]
 }
 
@@ -222,7 +229,7 @@ export class Hands {
 				lock: scene.lock,
 				now: scene.at,
 				pitch: scene.eye.pitch,
-				shows: at => lens.holds(at),
+				shows: scene.sees,
 				yaw: scene.eye.yaw
 			})
 			this.grab.write(player.me, lens, how)

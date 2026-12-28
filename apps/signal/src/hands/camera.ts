@@ -1,0 +1,206 @@
+// A spring follows the body; a second keeps the lens out of the street.
+// The lens can look away from the stick's bearing to keep both fighters in frame.
+import {Option, Predicate} from 'effect'
+
+import {Framing, RAD, Spring} from './framing.ts'
+import type {Player} from './hands.ts'
+import {LEAST, Room, SPARE, behind, rise} from './room.ts'
+import {Sight} from './sight.ts'
+import {Tracking} from './tracking.ts'
+
+import type {CameraTuple} from '#render/engine.ts'
+import type {Fighter} from '#rules/fighter.ts'
+import type {Land} from '#rules/land.ts'
+import {larger, smaller} from '#rules/math.ts'
+import {Vec} from '#rules/vector.ts'
+
+const FAST = 14
+const LAGS = 13
+
+// In camera axes: behind, above, to the side.
+function relative(eye: Vec, at: Vec, yaw: number) {
+	const x = eye.x - at.x
+	const z = eye.z - at.z
+	return new Vec(-x * Math.sin(yaw) - z * Math.cos(yaw), eye.y - at.y, x * Math.cos(yaw) - z * Math.sin(yaw))
+}
+
+export class Camera {
+	readonly view = new Framing()
+	readonly track: Tracking
+	readonly sight: Sight
+	private readonly room: Room
+	private readonly arm = new Spring(5.5)
+	private readonly length = new Spring(5.5)
+	private readonly lift = new Spring()
+	private give = 1
+	private lean = 0.3
+	private readonly pose = new Vec()
+	private readonly lag = new Vec()
+	private readonly goes = new Vec()
+	private readonly speed = new Vec()
+	private readonly shown = new Vec()
+	private previous = 1
+
+	constructor(land: Land) {
+		this.room = new Room(land)
+		this.sight = new Sight(land, this.room, this.view)
+		this.track = new Tracking(this.sight, this.view, land.start.hero.yaw)
+	}
+
+	step(seconds: number, player: Option.Option<Player>, aspect: number) {
+		const one = Option.getOrUndefined(player)
+		if (Predicate.isNotUndefined(one)) this.follow(one.me, larger(seconds, 1e-4), aspect)
+		return [
+			this.view.eye.x,
+			this.view.eye.y,
+			this.view.eye.z,
+			this.view.yaw,
+			this.view.pitch,
+			this.view.fov
+		] as const satisfies CameraTuple
+	}
+
+	private follow(hero: Fighter, dt: number, aspect: number) {
+		this.view.aspect = aspect
+		const fresh = this.track.follow(hero, dt, this.room.at)
+		const normal = aspect > 1 ? 6.55 : 5.5
+		const held = aspect > 1 ? 7.5 : 6.3
+		if (fresh) {
+			this.length.reset(normal)
+			this.arm.reset(normal)
+		}
+		this.track.steer(hero, this.room.at, dt, this.length.value, this.shown.x)
+		this.room.near(dt)
+		this.room.top.set(hero.rig.head.at)
+		this.room.hips.set(hero.rig.pelvis.at)
+		this.track.wait(dt, yaw => this.room.clear(this.shown, 0.12, yaw), {fresh})
+		this.room.yaw = this.track.yaw
+		const locked = Option.isSome(this.track.lock)
+		this.lean += ((locked ? 0.24 : 0.3) - this.lean) * (1 - Math.exp(-dt * 4))
+		this.length.ease(locked ? held : normal, 5, dt)
+		const from = larger(this.track.pitch, -9 * RAD)
+		const offset = this.reach(from, dt, {fresh})
+		this.move(offset, dt, {fresh})
+		this.aim(hero, dt, from, {fresh})
+	}
+
+	private reach(from: number, dt: number, state: {readonly fresh: boolean}) {
+		const deep = this.length.value * Math.cos(from)
+		const low = this.length.value * Math.sin(from)
+		const now = this.room.fit(this.room.at, this.track.yaw, deep, low)
+		const next = this.track.rest === 0 ? now : this.room.fit(this.room.at, this.track.future(this.room.at), deep, low)
+		const to = smaller(smaller(now, next), this.room.ahead(this.track.velocity, this.track.speed, deep, low))
+		if (state.fresh) {
+			this.arm.reset(to)
+			this.give = 1
+		}
+		this.arm.ease(to, to < this.arm.value ? 9 : 2.5, dt)
+		if (this.arm.value < 0) this.arm.reset(0)
+		if (this.room.arm(this.arm.value, rise(this.arm.value, low) + this.lift.value) < 1) this.arm.reset(now)
+		const back = larger(0, this.arm.value)
+		const over = this.raise(back, rise(back, low), dt)
+		const fraction = this.room.arm(back, over)
+		this.give = smaller(fraction, this.give + (1 - this.give) * (1 - Math.exp(-dt * 4)))
+		const target = new Vec(back * this.give, over * this.give, 0)
+		if (fraction >= 1 || state.fresh) return target
+		return (
+			Option.getOrUndefined(this.room.nearest(this.shown, LEAST)) ??
+			Option.getOrUndefined(this.room.nearest(this.shown, 2)) ??
+			target
+		)
+	}
+
+	private raise(back: number, height: number, dt: number) {
+		this.lift.ease(larger(this.room.crest(back, height, this.track.velocity), this.room.overlook(back, height)), 6, dt)
+		const over = height + this.lift.value
+		const end = behind(this.room.at, this.track.yaw, back, over)
+		const up = this.room.floor(end) + 0.35 - this.room.at.y - over
+		if (up > 0) {
+			this.lift.value += up
+			this.lift.speed = larger(0, this.lift.speed)
+		}
+		this.room.lift = this.lift.value
+		return over + larger(0, up)
+	}
+
+	private move(target: Vec, dt: number, state: {readonly fresh: boolean}) {
+		if (state.fresh) {
+			this.lag.put(0, 0, 0)
+			this.goes.put(0, 0, 0)
+			this.speed.put(0, 0, 0)
+		} else {
+			const thrown = new Vec().sum(this.pose, this.speed, dt).add(target, -1)
+			if (thrown.length() > 0.1 * dt * 30) {
+				this.lag.add(thrown)
+				this.speed.put(0, 0, 0)
+			} else {
+				this.speed.difference(target, this.pose).scale(1 / dt)
+			}
+		}
+		this.pose.set(target)
+		const k = Math.exp(-LAGS * dt)
+		const t = new Vec().sum(this.goes, this.lag, LAGS).scale(dt)
+		this.lag.add(t).scale(k)
+		this.goes.add(t, -LAGS).scale(k)
+		const place = new Vec().sum(target, this.lag)
+		if (!state.fresh) {
+			if (!this.room.clear(place, SPARE)) this.brake(place, dt)
+			this.spare(place, dt)
+		}
+		this.shown.set(place)
+		this.view.old.set(this.view.eye)
+		this.previous = dt
+	}
+
+	// Brake toward a clear place, without jumping through a wall when it intervenes.
+	private brake(place: Vec, dt: number) {
+		const start = relative(this.view.eye, this.room.at, this.track.yaw)
+		const velocity = relative(this.view.eye, this.view.old, this.track.yaw).scale(1 / this.previous)
+		const next = new Vec().sum(start, velocity, dt)
+		const most = FAST * dt
+		const best = Option.getOrUndefined(this.room.nearest(place))
+		const goal =
+			Predicate.isUndefined(best) || best.distance(next) > most
+				? (Option.getOrUndefined(this.room.nearest(next, 2.4, most)) ?? best)
+				: best
+		if (Predicate.isUndefined(goal)) return
+		const delta = new Vec().difference(goal, start)
+		const d = larger(delta.length(), 1e-6)
+		const go = (smaller(smaller(d / dt, 26), Math.sqrt(((1.6 * FAST) / dt) * d)) * dt) / d
+		const change = new Vec().sum(start, delta, go).add(next, -1)
+		place.sum(next, change, smaller(1, most / larger(change.length(), 1e-6)))
+		this.lag.difference(place, this.pose)
+		this.goes
+			.difference(place, this.shown)
+			.scale(1 / dt)
+			.add(this.speed, -1)
+	}
+
+	private spare(place: Vec, dt: number) {
+		const free = Option.getOrUndefined(this.room.spare(place))
+		if (Predicate.isUndefined(free)) return
+		const predict = new Vec()
+			.difference(this.view.eye, this.view.old)
+			.scale(dt / this.previous)
+			.add(this.view.eye)
+		const delta = new Vec().difference(free, predict)
+		const next = relative(
+			predict.add(delta, smaller(1, larger(0.62 * dt * 30, 0.2) / larger(delta.length(), 1e-6))),
+			this.room.at,
+			this.track.yaw
+		)
+		this.lag.add(new Vec().difference(next, place))
+		place.set(next)
+	}
+
+	private aim(hero: Fighter, dt: number, from: number, state: {readonly fresh: boolean}) {
+		const over = Math.atan2(this.shown.y, Math.hypot(this.shown.x, this.shown.z))
+		const tilt = larger(this.track.pitch + larger(0, over - from) * (1 - this.lean), smaller(over, 80 * RAD) - 12 * RAD)
+		const way = this.track.yaw - Math.atan2(this.shown.z, larger(1, this.shown.x))
+		this.view.eye.set(behind(this.room.at, this.track.yaw, this.shown.x, this.shown.y, this.shown.z))
+		this.view.look(way, -tilt)
+		if (state.fresh) this.view.old.set(this.view.eye)
+		this.view.whole(hero, this.track.lock, dt, state)
+		this.sight.step(hero, this.track.lock, dt)
+	}
+}
