@@ -3,8 +3,9 @@
 import {Array, Number, Option, Predicate, Schema, String, Tuple, pipe} from 'effect'
 
 import cornerUrl from './corner.webp?url'
+import {glyphStep} from './glyphs.ts'
 import {bindings} from './keys.ts'
-import {INK, Pen} from './pen.ts'
+import {INK, Pen, RED} from './pen.ts'
 import {paper} from './plans.ts'
 import type {Plan, Rect} from './plans.ts'
 import {hand, pauses, save} from './settings.ts'
@@ -15,6 +16,7 @@ import type {Edges} from '#hands/glass.ts'
 import type {Device} from '#hands/input.ts'
 import {capture} from '#hands/waiting.ts'
 import {clamp, smaller, larger} from '#rules/math.ts'
+import {NAME_MAX, NAME_MIN, cleanName, scrubTypedName} from '#rules/names.ts'
 
 const MAPS = [
 	['OpenStreetMap', 'https://www.openstreetmap.org/copyright'],
@@ -136,6 +138,10 @@ function slider(label: string, r: Rect, value: number, change: (n: number) => vo
 	return position(node, r)
 }
 
+function currentName() {
+	return String.isNonEmpty(hand.shownName) ? hand.shownName : hand.name
+}
+
 export class Sheet {
 	private plan = paper(innerWidth, innerHeight)
 	private pen: Pen = canvasOf(this.plan.wide, this.plan.high)
@@ -169,8 +175,14 @@ export class Sheet {
 	private signed = 52
 
 	private readonly release: () => void
+	private readonly rename: (name: string) => void
 	// Opens Dev mode.
 	private readonly develop: () => void
+	private readonly nameBox = document.createElement('input')
+	private draftName = currentName()
+	private editedName = false
+	private seenName = currentName()
+	private typingName = false
 	private extra = Option.none<Extra>()
 	private page: typeof Tab.Type = 'fight'
 	private state = ''
@@ -188,10 +200,12 @@ export class Sheet {
 	constructor(
 		canvas: HTMLCanvasElement,
 		signal: AbortSignal,
-		does: {readonly develop: () => void; readonly release: () => void}
+		does: {readonly develop: () => void; readonly release: () => void; readonly rename: (name: string) => void}
 	) {
 		this.release = does.release
+		this.rename = does.rename
 		this.develop = does.develop
+		this.setupNameBox()
 		this.under.alt = ''
 		this.back.id = 'sheet-back'
 		this.back.hidden = true
@@ -240,6 +254,7 @@ export class Sheet {
 		document.addEventListener(
 			'keydown',
 			event => {
+				if (event.target === this.nameBox) return
 				if (
 					(event.code === 'Digit0' || event.code === 'Escape') &&
 					!event.repeat &&
@@ -298,6 +313,7 @@ export class Sheet {
 		})
 	}
 	private open() {
+		if (this.typingName) this.nameBox.blur()
 		hand.open = !hand.open
 		if (hand.open) this.release()
 		if (hand.open && document.pointerLockElement instanceof Element) document.exitPointerLock()
@@ -341,6 +357,7 @@ export class Sheet {
 	}
 
 	private turn(tab: typeof Tab.Type) {
+		if (this.typingName) this.nameBox.blur()
 		this.page = tab
 		if (tab === 'speed' || tab === 'settings') hand.settings = tab === 'settings'
 		save()
@@ -353,7 +370,12 @@ export class Sheet {
 			onNone: () => [],
 			onSome: extra => (drawn ? extra.parts(tab, this.plan) : [])
 		})
-		this.box.replaceChildren(
+		// Keep the text input mounted as the last child so folding, rotating or resizing never blurs an active edit.
+		if (this.nameBox.parentNode !== this.box) this.box.append(this.nameBox)
+		for (const child of Array.fromIterable(this.box.children)) {
+			if (child !== this.nameBox) child.remove()
+		}
+		this.nameBox.before(
 			...Option.match(this.extra, {onNone: () => [], onSome: () => [this.under]}),
 			this.tab,
 			...this.pictures(),
@@ -365,12 +387,17 @@ export class Sheet {
 			this.keys.g.canvas.style.setProperty('top', `${this.plan.high}px`)
 			this.keys.g.canvas.style.setProperty('left', `${(this.plan.wide - 390) / 2}px`)
 			bindings(this.keys, {pad: this.device === 'pad'})
-			this.box.append(this.keys.g.canvas)
+			this.nameBox.before(this.keys.g.canvas)
 		}
-		if (tab === 'settings') this.settings()
-		else if (tab === 'speed') this.tick('Keep small', this.plan.corner, 'corner')
-		for (const part of this.parts) if (String.isNonEmpty(part.name)) this.box.append(this.control(part))
-		for (const one of this.tabs) this.box.append(this.hang(one))
+		this.nameBox.hidden = tab !== 'settings'
+		if (tab === 'settings') {
+			this.settings()
+			position(this.nameBox, this.plan.name)
+		} else if (tab === 'speed') {
+			this.tick('Keep small', this.plan.corner, 'corner')
+		}
+		for (const part of this.parts) if (String.isNonEmpty(part.name)) this.nameBox.before(this.control(part))
+		for (const one of this.tabs) this.nameBox.before(this.hang(one))
 		this.paint(tab)
 		this.show()
 	}
@@ -457,7 +484,7 @@ export class Sheet {
 	}
 
 	private settings() {
-		this.box.append(
+		this.nameBox.before(
 			slider('Sound', this.plan.sound, hand.sound, n => {
 				hand.sound = n
 				save()
@@ -479,7 +506,7 @@ export class Sheet {
 			})
 		})
 		door.ariaPressed = hand.dev ? 'true' : 'false'
-		this.box.append(position(door, this.doorway))
+		this.nameBox.before(position(door, this.doorway))
 		Array.forEach(MAPS, (item, i) => {
 			const r = this.plan.maps[i]
 			if (Predicate.isUndefined(r)) return
@@ -488,7 +515,7 @@ export class Sheet {
 			link.href = item[1]
 			link.rel = 'noreferrer'
 			link.target = '_blank'
-			this.box.append(position(link, r))
+			this.nameBox.before(position(link, r))
 		})
 	}
 	private tick(name: string, r: Rect, key: typeof Toggle.Type) {
@@ -499,7 +526,7 @@ export class Sheet {
 			this.draw()
 		})
 		node.ariaPressed = hand[key] ? 'true' : 'false'
-		this.box.append(position(node, r))
+		this.nameBox.before(position(node, r))
 	}
 
 	private draw() {
@@ -531,6 +558,7 @@ export class Sheet {
 			this.pen.stroke(this.plan.sound, hand.sound)
 			if (this.device === 'touch') this.square(this.plan.left, {on: hand.left, words: ['LEFT-', 'HANDED']})
 			this.square(this.doorway, {on: hand.dev, words: ['DEV', 'MODE']})
+			this.nameField(this.plan.name)
 		} else {
 			this.speed.draw(this.pen, this.plan, this.first, this.memory)
 			if (hand.corner) this.pen.tick(this.plan.corner[0] + 5, this.plan.corner[1] + 6)
@@ -553,6 +581,107 @@ export class Sheet {
 		this.pen.write(box.words[0], x + 48, y, {colour: INK, unit, width: 1.2})
 		this.pen.write(box.words[1], x + 48, y + 9 * unit, {colour: INK, unit, width: 1.2})
 	}
+	private setupNameBox() {
+		this.nameBox.type = 'text'
+		this.nameBox.ariaLabel = 'Name'
+		this.nameBox.maxLength = NAME_MAX
+		this.nameBox.autocomplete = 'off'
+		this.nameBox.autocapitalize = 'characters'
+		this.nameBox.spellcheck = false
+		this.nameBox.enterKeyHint = 'done'
+		this.nameBox.value = currentName()
+		this.nameBox.addEventListener('focus', () => {
+			this.typingName = true
+			this.editedName = false
+			this.draftName = currentName()
+			this.nameBox.value = currentName()
+			this.draw()
+		})
+		this.nameBox.addEventListener('input', () => {
+			const scrubbed = scrubTypedName(this.nameBox.value)
+			if (this.nameBox.value !== scrubbed) this.nameBox.value = scrubbed
+			this.editedName = true
+			this.draftName = scrubbed
+			this.draw()
+		})
+		this.nameBox.addEventListener('blur', () => {
+			this.typingName = false
+			this.commitName()
+			this.draw()
+		})
+		this.nameBox.addEventListener('keydown', event => {
+			event.stopPropagation()
+			if (event.code === 'Escape') {
+				event.preventDefault()
+				this.editedName = false
+				this.draftName = currentName()
+				this.nameBox.value = currentName()
+				this.nameBox.blur()
+			} else if (event.code === 'Enter') {
+				event.preventDefault()
+				this.nameBox.blur()
+			}
+		})
+	}
+	private commitName() {
+		const active = currentName()
+		if (!this.editedName) {
+			this.draftName = active
+			this.nameBox.value = active
+			return
+		}
+		this.editedName = false
+		const cleaned = scrubTypedName(this.draftName)
+		if (cleaned.length >= NAME_MIN && Option.isSome(cleanName(cleaned)) && cleaned !== active) {
+			this.rename(cleaned)
+			this.seenName = currentName()
+		}
+		const after = currentName()
+		this.draftName = after
+		this.nameBox.value = after
+	}
+	private nameField(rect: Rect) {
+		const [x, y, w, h] = rect
+		const compact = h < 40
+		const text = this.typingName ? this.draftName : currentName()
+		const lineColour = this.typingName ? RED : INK
+		const lineWidth = this.typingName ? 3 : 2.1
+		if (compact) {
+			this.pen.write('NAME', x + 2, y + 10, {colour: INK, unit: 1.35, width: 1.1})
+			const startX = x + 46
+			const unit = 1.65
+			this.pen.line([startX, y + 25, x + w - 4, y + 24], lineWidth, lineColour)
+			this.pen.write(text, startX + 2, y + 7, {colour: INK, unit, width: 1.2})
+			if (this.typingName) this.caret(text, startX + 2, y + 6, unit)
+			return
+		}
+		this.pen.write('NAME', x + 4, y + 4, {colour: INK, unit: this.plan.unit * 0.72, width: 1.1})
+		const unit = smaller(this.plan.unit * 0.92, (w - 14) / 55)
+		this.pen.line([x + 4, y + 46, x + w - 4, y + 45], lineWidth, lineColour)
+		this.pen.write(text, x + 6, y + 25, {colour: INK, unit, width: 1.25})
+		if (this.typingName) this.caret(text, x + 6, y + 24, unit)
+	}
+	private caret(text: string, startX: number, y: number, unit: number) {
+		const cx =
+			startX +
+			pipe(
+				text,
+				String.split(''),
+				Array.map(letter => glyphStep(letter, unit)),
+				Number.sumAll
+			) +
+			2
+		this.pen.line([cx, y, cx, y + 7 * unit], 2.4, RED)
+	}
+	private syncName() {
+		const current = currentName()
+		if (this.seenName === current) return
+		this.seenName = current
+		if (this.typingName) return
+		this.draftName = current
+		this.nameBox.value = current
+		if (hand.open && this.opened === 'settings') this.draw()
+	}
 	picture(
 		edges: Edges,
 		at: number,
@@ -569,6 +698,7 @@ export class Sheet {
 			this.device = metrics.device
 			if (this.opened !== 'speed') this.controls()
 		}
+		this.syncName()
 		this.first = metrics.first
 		this.memory = metrics.memory
 		if (edges.wide > 0 && (this.width !== edges.wide || this.height !== edges.high)) this.layout(edges)

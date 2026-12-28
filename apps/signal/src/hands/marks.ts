@@ -1,4 +1,4 @@
-import {Array, HashSet, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
+import {Array, HashSet, MutableHashMap, Number, Option, Result, String, Struct, pipe} from 'effect'
 
 import {loadOf} from './fight-finger.ts'
 import {Phase} from './finger.ts'
@@ -15,6 +15,7 @@ import type {Touch} from './touch.ts'
 // What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
 // mark above each thumb.
 import {dyesOf} from '#figure/dyes.ts'
+import {GLYPHS, glyphStep} from '#menu/glyphs.ts'
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
@@ -30,6 +31,8 @@ const SHRINK = 230
 const GONE = 200
 // Points a flick's mark keeps from the edge.
 const AWAY = 27
+// Metres past which a friend's name is no longer drawn.
+const FAR = 25
 // Two strokes that lean to one another and never meet; the second is a little shorter and lower.
 const WINGS = [
 	{ax: -19, ay: 10.5, bx: -5, by: -11.5, half: 2.2, late: 0, lean: -1, seed: 3},
@@ -45,11 +48,13 @@ export type Sheet = {
 	readonly held: Option.Option<Spot>
 	readonly lens: Lens
 	readonly living: readonly {
+		readonly down: boolean
 		// His cloak's, the second a stroke across it; an enemy's are red.
 		readonly dyes: {readonly main: number; readonly trim: number}
 		readonly head: Spot
 		// 0 to 1.
 		readonly left: number
+		readonly name: string
 		readonly nth: number
 		readonly place: Spot
 	}[]
@@ -132,7 +137,12 @@ function turned(at: Dot, way: number, by: Dot) {
 // Keep each stroke attached to its head.
 function over(one: Living, lens: Lens) {
 	const spot = lens.project(one.head)
-	return {k: clamp(5.5 / larger(spot.far, 1), one.nth > FRIENDS ? 0.85 : 0.62, 1.15), x: spot.x, y: spot.y}
+	return {
+		far: spot.far,
+		k: clamp(5.5 / larger(spot.far, 1), one.nth > FRIENDS ? 0.85 : 0.62, 1.15),
+		x: spot.x,
+		y: spot.y
+	}
 }
 
 // His own life, whom he is locked to, and his friends'.
@@ -148,9 +158,11 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 			standing,
 			Array.filter(one => one.nth <= FRIENDS || one.nth === foe),
 			Array.map(one => ({
+				down: one.down,
 				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Red, trim: Ink.Red})),
 				head: shiftOf(one).add(one.body.rig.head.at).add(ABOVE),
 				left: one.left,
+				name: one.nth > 0 && one.nth <= FRIENDS ? one.name : '',
 				nth: one.nth,
 				place: one.at
 			}))
@@ -271,6 +283,88 @@ export class Marks {
 		const long = (one.nth > FRIENDS ? 88 : 50) * spot.k
 		const half = (one.nth > FRIENDS ? 3.4 : 1.6) * spot.k
 		this.bar(life, {at: {x: spot.x - long / 2, y: spot.y - 6}, half, k: spot.k, long, one}, scene)
+	}
+
+	// Drawn last so dense friend names can never starve life bars, lock dots, thumb marks, arrows, hook signs or foam.
+	labels(scene: Sheet) {
+		const visible = pipe(
+			scene.living,
+			Array.filterMap(one => {
+				if (one.nth <= 0 || one.nth > FRIENDS || String.isEmpty(one.name) || !scene.lens.holds(one.head)) {
+					return Result.failVoid
+				}
+				const spot = over(one, scene.lens)
+				return spot.far <= FAR ? Result.succeed({one, spot}) : Result.failVoid
+			}),
+			Array.sortWith(item => item.spot.far, Number.Order)
+		)
+		for (const item of visible) this.label(item.one, item.spot)
+	}
+
+	private label(one: Living, spot: {readonly far: number; readonly k: number; readonly x: number; readonly y: number}) {
+		const alpha = clamp((FAR - spot.far) / 4)
+		const unit = (one.down ? 2.6 : 1.65) * spot.k
+		const half = (one.down ? 1.3 : 0.9) * spot.k
+		const letters = String.split(one.name, '')
+		const width = Array.reduce(letters, -1.45 * unit, (sum, ch) => sum + glyphStep(ch, unit))
+		const baseY = spot.y - (one.down ? 16 : 13) - 6 * unit
+		const cursor = {x: spot.x - width / 2}
+		Array.forEach(letters, (letter, nth) => {
+			const glyph = GLYPHS[letter] ?? ''
+			if (String.isNonEmpty(glyph)) {
+				this.glyph(glyph, {
+					alpha,
+					half,
+					ink: one.dyes.main,
+					seed: one.nth * 19 + nth * 7,
+					tear: 0.28 * spot.k,
+					unit,
+					x: cursor.x,
+					y: baseY
+				})
+			}
+			cursor.x += glyphStep(letter, unit)
+		})
+	}
+
+	private glyph(
+		glyph: string,
+		style: {
+			readonly alpha: number
+			readonly half: number
+			readonly ink: number
+			readonly seed: number
+			readonly tear: number
+			readonly unit: number
+			readonly x: number
+			readonly y: number
+		}
+	) {
+		for (const path of String.split(glyph, ' ')) {
+			const points = path.length / 2
+			forRange(0, Number.decrement(points), index => {
+				const i = index * 2
+				const ax = style.x + ((Option.getOrUndefined(String.codePointAt(path, i)) ?? 48) - 48) * style.unit * 0.78
+				const ay =
+					style.y + ((Option.getOrUndefined(String.codePointAt(path, Number.increment(i))) ?? 48) - 48) * style.unit
+				const bx = style.x + ((Option.getOrUndefined(String.codePointAt(path, i + 2)) ?? 48) - 48) * style.unit * 0.78
+				const by = style.y + ((Option.getOrUndefined(String.codePointAt(path, i + 3)) ?? 48) - 48) * style.unit
+				const bend = ((style.seed + index * 13) % 5) - 2
+				this.strokes.add({
+					alpha: style.alpha,
+					by: {x: (ax + bx) * 0.5 + bend * 0.14 * style.unit, y: (ay + by) * 0.5 - bend * 0.11 * style.unit},
+					end: 1,
+					from: {x: ax, y: ay},
+					half: style.half,
+					ink: style.ink,
+					rim: 0.95,
+					seed: style.seed + index,
+					start: 0,
+					tear: style.tear,
+					to: {x: bx, y: by}
+				})
+			})
+		}
 	}
 
 	// One stroke, as long as what is left, with a thin dark edge.

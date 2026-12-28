@@ -18,6 +18,7 @@ import {
 	Schedule,
 	Schema,
 	Stream,
+	String,
 	pipe
 } from 'effect'
 
@@ -26,13 +27,15 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {LobbyInput, LobbyJoin, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
+import {LobbyInput, LobbyJoin, LobbyName, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
 import type {LobbyEvent} from './contract.ts'
 
+import {hand, saveName} from '#menu/settings.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {currentRules} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {clamp, forRange} from '#rules/math.ts'
+import {cleanName} from '#rules/names.ts'
 import {Phone} from '#rules/phone.ts'
 import {BLOCK, FRIENDS, HZ, LANES, WAIT} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
@@ -86,6 +89,7 @@ export class LobbyLink {
 	atMs = 0
 	// A clean departure vanishes promptly. A broken connection leaves a dry impression until the lease ends.
 	readonly away = new Float64Array(FRIENDS)
+	readonly names: string[] = Array.makeBy(FRIENDS, Function.constant(''))
 	onEvent: Option.Option<(event: WireEvent) => void> = Option.none()
 	phone: Option.Option<Phone> = Option.none()
 	// What it costs and does, for who measures the play.
@@ -112,6 +116,8 @@ export class LobbyLink {
 	// The server's state begins the game anew on every connection, and corrects it from then on.
 	begun = false
 	private readonly doubts: Queue.Queue<void>
+	private readonly renames: Queue.Queue<string>
+	private wantedName = hand.name
 	private faults = 0
 	private received = 0
 	private clock = 0
@@ -129,6 +135,7 @@ export class LobbyLink {
 		readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
 		readonly makeGame: () => Game
 		readonly reconnects: Queue.Queue<void>
+		readonly renames: Queue.Queue<string>
 	}) {
 		this.clockService = options.clockService
 		this.doubts = options.doubts
@@ -136,6 +143,7 @@ export class LobbyLink {
 		this.lanes = options.lanes
 		this.makeGame = options.makeGame
 		this.reconnects = options.reconnects
+		this.renames = options.renames
 	}
 
 	static readonly make = Effect.fnUntraced(function* (makeGame: () => Game) {
@@ -158,8 +166,19 @@ export class LobbyLink {
 			{concurrency: 1}
 		)
 		const reconnects = yield* Queue.sliding<void>(1)
-		return new LobbyLink({clockService, doubts, key, lanes, makeGame, reconnects})
+		const renames = yield* Queue.sliding<string>(1)
+		return new LobbyLink({clockService, doubts, key, lanes, makeGame, reconnects, renames})
 	})
+
+	rename(name: string) {
+		Option.map(cleanName(name), cleaned => {
+			this.wantedName = cleaned
+			hand.name = cleaned
+			hand.shownName = cleaned
+			saveName(cleaned)
+			Queue.offerUnsafe(this.renames, cleaned)
+		})
+	}
 
 	nowMs() {
 		return Duration.toMillis(Duration.nanos(this.clockService.monotonicTimeNanosUnsafe()))
@@ -288,6 +307,24 @@ export class LobbyLink {
 				Effect.sync(() => {
 					this.away[notice.slot] = notice.lost ? this.nowMs() + 20_000 : 0
 				}),
+			Names: notice =>
+				Effect.sync(() => {
+					forRange(0, FRIENDS, slot => {
+						this.names[slot] = ''
+					})
+					for (const entry of notice.names) this.names[entry.slot] = entry.name
+					Option.map(this.phone, phone => {
+						const mine = this.names[phone.slot] ?? ''
+						if (String.isEmpty(mine)) return
+						hand.shownName = mine
+						// Save only the first generated name for a brand-new browser; never overwrite a saved name on a temporary clash.
+						if (String.isEmpty(this.wantedName)) {
+							this.wantedName = mine
+							hand.name = mine
+							saveName(mine)
+						}
+					})
+				}),
 			Packet: packet =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
@@ -368,8 +405,15 @@ export class LobbyLink {
 
 				// The other lines open once this one has brought a seat, or they would stand in its way.
 				const seat = Deferred.makeUnsafe<void>()
+
+				const renamer = Stream.runForEach(Stream.fromQueue(this.renames), name =>
+					Effect.ignore(client('lobby.name', LobbyName.make({key: this.key, name})), {
+						log: 'Debug',
+						message: 'Name change dropped'
+					})
+				)
 				// A sleeping radio can leave a socket open even before the first checkpoint arrives.
-				const events = client('lobby.join', LobbyJoin.make({key: this.key})).pipe(
+				const events = client('lobby.join', LobbyJoin.make({key: this.key, name: this.wantedName})).pipe(
 					Stream.tapError(error =>
 						Effect.sync(() => {
 							if (Predicate.isTagged(error, 'LobbyError') && error.message === WORLD_FULL) this.full = true
@@ -424,6 +468,7 @@ export class LobbyLink {
 							pinger,
 							goodbye,
 							doubter,
+							renamer,
 							Predicate.isNotUndefined(laneZero)
 								? this.sendLane(client, laneZero, 'Primary lane input dropped')
 								: Effect.never,

@@ -117,6 +117,7 @@ export type FriendsSession = {
 		readonly wrong: number
 	}
 	readonly player: () => Option.Option<Player>
+	readonly rename: (name: string) => void
 	// Gives up his place among friends, or asks for one again.
 	readonly rest: (options: {readonly on: boolean}) => void
 	readonly standing: () => readonly Standing[]
@@ -305,6 +306,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				)
 			},
 			engine,
+			rename: name => {
+				Option.map(options.friends.current, session => {
+					session.rename(name)
+				})
+			},
 			run: effect => {
 				runStretch(effect)
 			},
@@ -520,8 +526,10 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						at: focus,
 						body: one.me,
 						colour: world.localGame.friends[0]?.colour ?? -1,
+						down: false,
 						ink: 0,
 						left: 1,
+						name: '',
 						nth: 0
 					}) satisfies Standing
 			)
