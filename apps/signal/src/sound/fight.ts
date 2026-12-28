@@ -1,9 +1,9 @@
 import {Array, Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
+import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
 import {Flights} from './flight.ts'
-import {SoundKind, VARIATIONS, renderSound} from './synth.ts'
-import {SR} from './tone.ts'
+import {SoundKind, VARIATIONS} from './synth.ts'
 import {VOICES} from './voices.ts'
 import {Weather} from './weather.ts'
 
@@ -120,7 +120,7 @@ export class FightSound {
 		Option.none(),
 		Option.none()
 	]
-	private readonly buffers = MutableHashMap.empty<SoundKind, readonly Option.Option<AudioBuffer>[]>()
+	private readonly bank = new Bank()
 	private master = Option.none<GainNode>()
 	private volume = hand.sound
 	private comp: Option.Option<DynamicsCompressorNode> = Option.none()
@@ -137,14 +137,9 @@ export class FightSound {
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private started = false
 	private weather: Option.Option<Weather> = Option.none()
-	private warmCursor = 0
-
-	private readonly warmQueue: readonly SoundKind[]
 
 	constructor(run: (effect: Effect.Effect<void>) => void) {
 		this.run = run
-		const rest = Array.filter(SoundKind.literals, key => !Array.contains(PRIORITY, key))
-		this.warmQueue = [...PRIORITY, ...rest]
 	}
 
 	// The request itself has to start inside the touch. Autoplay rules and a closed context refuse it; the next touch asks again.
@@ -202,27 +197,6 @@ export class FightSound {
 		})
 	}
 
-	private getBuffer(kind: SoundKind, variant: number) {
-		return Option.flatMap(this.ctx, audio => {
-			const existing = pipe(
-				this.buffers,
-				MutableHashMap.get(kind),
-				Option.getOrElse(() => Array.makeBy(VARIATIONS, () => Option.none<AudioBuffer>()))
-			)
-			const cached = existing[variant]
-			if (Predicate.isNotUndefined(cached) && Option.isSome(cached)) return cached
-			const pcm = renderSound(kind, variant)
-			const buffer = audio.createBuffer(1, pcm.length, SR)
-			buffer.copyToChannel(pcm, 0)
-			MutableHashMap.set(
-				this.buffers,
-				kind,
-				Array.map(existing, (entry, index) => (index === variant ? Option.some(buffer) : entry))
-			)
-			return Option.some(buffer)
-		})
-	}
-
 	private pickVariant(kind: SoundKind) {
 		const prev = pipe(this.lastVar, MutableHashMap.get(kind), Option.getOrElse(Function.constant(-1)))
 		this.dice = nextDice(this.dice)
@@ -251,22 +225,6 @@ export class FightSound {
 		})
 	}
 
-	private warmStep() {
-		const end = performance.now() + 4
-		while (this.warmCursor < this.warmQueue.length * VARIATIONS && performance.now() < end) {
-			const kind = this.warmQueue[Math.floor(this.warmCursor / VARIATIONS)]
-			if (Predicate.isNotUndefined(kind)) this.getBuffer(kind, this.warmCursor % VARIATIONS)
-			this.warmCursor = Number.increment(this.warmCursor)
-		}
-		return this.warmCursor >= this.warmQueue.length * VARIATIONS
-	}
-	private warm(audio: AudioContext) {
-		const step = Effect.sync(() => this.warmStep())
-		return Effect.gen({self: this}, function* () {
-			yield* Effect.sleep('16 millis')
-			while (Option.contains(this.ctx, audio) && !(yield* step)) yield* Effect.sleep('4 millis')
-		})
-	}
 	start() {
 		const now = performance.now()
 		if (Option.isSome(this.ctx) && this.isStuck(now) && now - this.remadeAt > REMAKE_MS) {
@@ -309,8 +267,10 @@ export class FightSound {
 				if (!Option.contains(this.ctx, audio)) return
 				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
 			})
-			this.weather = Option.some(new Weather(audio, filter, this.run))
-			this.run(this.warm(audio))
+			this.weather = Option.some(new Weather(audio, filter, this.bank))
+			for (const variant of Array.range(0, Number.decrement(VARIATIONS))) {
+				for (const kind of [...PRIORITY, ...SoundKind.literals]) this.bank.get(kind, variant)
+			}
 		}
 		this.ensureRunning()
 		this.started = true
@@ -322,7 +282,7 @@ export class FightSound {
 			if (audio.state !== 'running') return Option.none<ActiveVoice>()
 			return Option.flatMap<AudioNode, ActiveVoice>(options.bypassInk === true ? this.comp : this.inkFilter, dest => {
 				const variant = this.pickVariant(kind)
-				return Option.map(this.getBuffer(kind, variant), buffer => {
+				return Option.map(this.bank.get(kind, variant), buffer => {
 					const src = audio.createBufferSource()
 					src.buffer = buffer
 					src.loop = options.loop ?? false
@@ -415,7 +375,7 @@ export class FightSound {
 		Option.zipWith(this.ctx, this.comp, (audio, to) => {
 			if (audio.state === 'running') {
 				this.flights.hear(event, seconds, this.listener, audio, to, () =>
-					this.getBuffer('wave_run', this.pickVariant('wave_run'))
+					this.bank.get('wave_run', this.pickVariant('wave_run'))
 				)
 			}
 		})
@@ -425,7 +385,7 @@ export class FightSound {
 		Option.zipWith(this.ctx, this.comp, (audio, to) => {
 			if (audio.state !== 'running') return
 			const fallen = this.comings.follow(standing, {audio, ear: this.listener, to}, kind =>
-				this.getBuffer(kind, this.pickVariant(kind))
+				this.bank.get(kind, this.pickVariant(kind))
 			)
 			for (const one of fallen) {
 				Option.map(VOICES[one.body.kind.name].out, kind =>
