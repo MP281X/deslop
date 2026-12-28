@@ -82,6 +82,8 @@ Effect.gen(function* () {
 			})
 		)
 	),
+	// The page stays, and so does what tells Scope why it did not open.
+	Effect.catchCause(() => Effect.never),
 	Layer.effectDiscard,
 	Layer.provide(FetchHttpClient.layer),
 	Layer.provide(layerWebTelemetry('@deslop/signal')),
