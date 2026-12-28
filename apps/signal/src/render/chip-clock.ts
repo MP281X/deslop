@@ -1,4 +1,5 @@
-import {Effect, Number} from 'effect'
+import type {Option} from 'effect'
+import {Effect, Exit, Number, pipe} from 'effect'
 
 import {u32} from '#rules/math.ts'
 
@@ -7,7 +8,7 @@ const PICTURES = 64
 const BYTES = PICTURES * 16
 
 // The begin and the end of each picture, in milliseconds.
-export type Times = (times: Effect.Effect<Float64Array>) => void
+export type Times = (times: Effect.Effect<Option.Option<Float64Array>>) => void
 
 export class ChipClock {
 	private readonly marks: GPUQuerySet
@@ -49,17 +50,25 @@ export class ChipClock {
 	private read() {
 		this.reading = true
 		this.tell(
-			Effect.map(
+			pipe(
 				Effect.promise(() => this.copy.mapAsync(GPUMapMode.READ)),
-				() => {
+				Effect.map(() => {
+					// Read before it is handed back: that empties it. Nanoseconds, in two halves each.
 					const words = new Uint32Array(this.copy.getMappedRange())
-					this.copy.unmap()
-					this.reading = false
-					// Nanoseconds, in two halves each.
-					return new Float64Array(PICTURES * 2).map(
+					const times = new Float64Array(PICTURES * 2).map(
 						(_, nth) => (u32(words, Number.increment(nth * 2)) * 2 ** 32 + u32(words, nth * 2)) / 1e6
 					)
-				}
+					this.copy.unmap()
+					return times
+				}),
+				Effect.ensuring(
+					Effect.sync(() => {
+						this.reading = false
+					})
+				),
+				// A lost device takes its times along: whoever waits for it starts the graphics anew.
+				Effect.exit,
+				Effect.map(Exit.getSuccess)
 			)
 		)
 	}

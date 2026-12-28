@@ -285,9 +285,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			},
 			onTimes: times => {
 				runStretch(
-					Effect.map(times, one => {
-						options.watch.chip(one)
-					})
+					Effect.map(
+						times,
+						Option.map(one => {
+							options.watch.chip(one)
+						})
+					)
 				)
 			}
 		})
