@@ -65,7 +65,8 @@ export class Swing {
 		const speed = this.gone / larger(this.me.last, 1e-5)
 		const was = this.me.fast
 		const cuts = act.def.power > 0 && !act.loads && (!act.early || act.def.falls > 0) && this.me.alt >= 0
-		this.me.fast = cuts ? clamp((speed - FAST) / 8) : 0
+		const least = act.def.iron && was > 0 ? 3 : FAST
+		this.me.fast = cuts ? clamp((speed - least) / 8) : 0
 		this.along.set(this.way)
 		if (this.gone > 1e-6) this.along.unit()
 		if (this.me.fast > 0) this.dodges(act, others)
@@ -201,7 +202,7 @@ export class Swing {
 	}
 
 	private meet(foe: Fighter, share: number) {
-		const high = foe.alt > 0 && foe.act.on && foe.act.t > 0.05
+		const high = !this.me.act.def.iron && foe.alt > 0 && foe.act.on && foe.act.t > 0.05
 		Array.forEach(foe.rig.hurts, (part, index) => {
 			// In the air the legs are drawn up.
 			if (!high || index !== clamp(index, 4, 7)) this.meetPart(foe, index, part, share)

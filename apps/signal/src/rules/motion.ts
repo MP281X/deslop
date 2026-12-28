@@ -245,11 +245,21 @@ export type Traits = {
 	readonly falls: number
 	readonly free: number
 	readonly gives: number
+	// Between these moments its drawn arm looks for him: metres it can be long, metres and radians a second.
+	readonly grabs: {
+		readonly far: number
+		readonly from: number
+		readonly speed: number
+		readonly till: number
+		readonly turn: number
+	}
 	readonly grip: number
 	readonly hands: readonly [Vec3, Vec3]
 	readonly harm: number
 	readonly heel: Pair
 	readonly hold: number
+	// A great slow weight: once on its way it cuts at any speed, also legs in the air, and stands a fully loaded blow.
+	readonly iron: boolean
 	readonly kneel: number
 	readonly late: number
 	readonly lay: Pair
@@ -307,6 +317,7 @@ const STILL: Traits = {
 	// When the legs may leave.
 	free: 0,
 	gives: Infinity,
+	grabs: {far: 0, from: Infinity, speed: 0, till: Infinity, turn: 0},
 	grip: 0,
 	hands: [
 		[0, 0, 0],
@@ -315,6 +326,7 @@ const STILL: Traits = {
 	harm: 0,
 	heel: [0, 0],
 	hold: 0,
+	iron: false,
 	// The knee it goes down on.
 	kneel: -1,
 	late: 0,

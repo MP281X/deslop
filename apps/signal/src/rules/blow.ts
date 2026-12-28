@@ -15,6 +15,8 @@ const BORNE = 0.2
 const DEEP = 27
 // What a parry takes of the balance.
 const PARRY = 40
+// What a cut at a drawn arm takes of it.
+const CUT = 14
 // Seconds held from which a light blow hurts the hero but does not throw him out of loading.
 const HALF = 0.45
 
@@ -23,6 +25,9 @@ export type Met = {readonly edge: Vec; readonly part: number; readonly share: nu
 // All that is known of the two before anything has changed.
 type Weighed = {
 	readonly bears: boolean
+	// It has its drawn arm out: he meets the bare line. One of a row of cuts frees him, but does not cut it.
+	readonly cuts: boolean
+	readonly drawn: boolean
 	readonly full: boolean
 	readonly harm: number
 	readonly kneels: boolean
@@ -79,14 +84,18 @@ export class Blow {
 		const light = !this.by.kind.foe && act.level <= 0.97
 		const spent = this.on.act.t > this.on.act.def.bite[1]
 		const strikes = this.on.act.def.power > 0 && this.on.act.t > 0.25 && !spent
-		const bears = light && !this.on.open && (this.on.steel > 0 || this.on.worn || strikes)
+		const drawn = this.on.rig.build.weapon.claw && this.on.drawn.bare
+		const cuts = drawn && act.name !== 'cut2' && act.name !== 'cut3'
+		const bears = light && !this.on.open && !drawn && (this.on.steel > 0 || this.on.worn || strikes)
 		return {
 			bears,
+			cuts,
+			drawn,
 			full: act.level > 0.97 && this.on.steel <= 0,
 			harm: act.def.harm * (1 + 0.5 * act.level) * (bears ? BORNE : 1),
 			kneels: this.on.act.knelt,
 			light,
-			loss: act.def.wear * (1 + 0.6 * act.level),
+			loss: act.def.wear * (1 + 0.6 * act.level) + (cuts ? CUT : 0),
 			open: this.on.open,
 			power: act.def.power * (1 + 0.35 * act.level),
 			reels: this.on.act.reels,
@@ -98,7 +107,8 @@ export class Blow {
 		const weighed = this.weigh(act)
 		const hardened = weighed.bears || this.on.steel > 0
 		const broke = this.on.kind.foe && !weighed.kneels && this.on.tire(weighed.loss * (hardened ? BORNE : 1))
-		if (weighed.light && !weighed.open && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
+		if (this.on.kind.foe && act.name !== 'wave') this.on.counts({light: weighed.light && !weighed.kneels})
+		if (weighed.light && !weighed.open && !weighed.drawn && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
 			if (act.name === 'wave') {
 				this.on.quiet = 0
 				this.on.thrust(this.dir, weighed.power * 0.12, 0, 1)
@@ -166,7 +176,9 @@ export class Blow {
 	private stands(act: Act, hurt: Hurt) {
 		if (this.on.hp <= 0) return false
 		if (hurt.reels) return true
-		if (hurt.full || hurt.broke || hurt.kneels) return false
+		if (hurt.broke || hurt.kneels || hurt.drawn) return false
+		// A blow already on its way with all that weight goes on through a fully loaded one.
+		if (hurt.full) return this.on.act.def.iron && this.armoured(hurt.wear)
 		return hurt.bears || (hurt.open && act.name !== 'heavy') || this.on.steel > 0 || this.armoured(hurt.wear)
 	}
 
@@ -178,6 +190,7 @@ export class Blow {
 		const firm = this.loadsOn(act.def, hurt.wear)
 		const harm = hurt.harm * (firm ? 1.5 : 1)
 		this.on.hp -= hurt.kneels ? larger(hurt.harm, DEEP) : harm
+		if (hurt.drawn) this.on.loosen()
 		const hard = (firm && this.on.hp > 0) || this.stands(act, hurt)
 		const counts = this.on.kind.foe && !hurt.broke && !hurt.kneels && !hurt.reels
 		this.on.bear({bears: hurt.bears, counts, light: hurt.light, spent: hurt.spent})
@@ -206,7 +219,8 @@ export class Blow {
 			this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
 			this.chronicle.say('hurt', this.on, {along: this.dir, power: hurt.power / 6, share: met.share})
 		} else {
-			const down = Option.liftPredicate('fall', () => hurt.full || hurt.open)
+			const limp = Option.liftPredicate('limp', () => hurt.cuts)
+			const down = hurt.full || hurt.open ? Option.some('fall') : limp
 			this.on.suffer({
 				as: hurt.broke ? Option.some('stagger') : down,
 				dir: this.dir,

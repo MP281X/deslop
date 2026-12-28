@@ -53,7 +53,8 @@ const KINDS = [
 	'beckon',
 	'broken',
 	'step',
-	'scrape'
+	'scrape',
+	'grasp'
 ] as const
 // These carry a clock of their own, independent of when the message arrives.
 const TIMED = ['wave', 'wavehit', 'wavebreak', 'beckon', 'white', 'red'] as const
@@ -85,7 +86,8 @@ const STRIKES = [
 	'bite',
 	'letgo',
 	'charge',
-	'cutend'
+	'cutend',
+	'grasp'
 ] as const
 
 export const FRAME = 2

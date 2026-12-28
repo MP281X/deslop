@@ -11,6 +11,7 @@ import {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {FoeMind} from './foe-mind.ts'
+import {HalfMind} from './half-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
 import {Dice} from './mind.ts'
@@ -209,7 +210,9 @@ export class Many {
 	}
 
 	private mindOf(fighter: Fighter, dice: Dice) {
-		return fighter.kind.name === 'caged' ? new CagedMind(fighter, this, dice) : new FoeMind(fighter, this, dice)
+		if (fighter.kind.name === 'caged') return new CagedMind(fighter, this, dice)
+		if (fighter.kind.name === 'half') return new HalfMind(fighter, this, dice)
+		return new FoeMind(fighter, this, dice)
 	}
 
 	private seatAt(slot: number, at: SpawnPoint, kind: Kind) {
@@ -423,6 +426,7 @@ export class Many {
 		for (const pair of near) if (!pair.rivals) pair.give()
 		for (const seat of this.present) footing(seat.fighter)
 		for (const pair of near) if (pair.rivals) pair.give()
+		for (const seat of this.present) if (seat.fighter.rig.build.weapon.claw) seat.fighter.drawn.clutch()
 		for (const nth of ROUNDS) if (!this.solve(near, nth)) break
 	}
 

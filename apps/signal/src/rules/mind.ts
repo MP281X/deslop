@@ -300,8 +300,13 @@ export abstract class Mind {
 		) {
 			return false
 		}
-		this.hop(wrap(to + (wrap(to - hero.yaw) > 0 ? 1.57 : -1.57) - this.me.yaw))
-		this.me.faceTo(to + Math.PI)
+		return this.sidesteps(wrap(to + (wrap(to - hero.yaw) > 0 ? 1.57 : -1.57) - this.me.yaw), to + Math.PI)
+	}
+
+	// Out of the way of a crescent that comes from further off.
+	protected sidesteps(dir: number, back: number) {
+		this.hop(dir)
+		this.me.faceTo(back)
 		return true
 	}
 

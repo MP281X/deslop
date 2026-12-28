@@ -206,7 +206,9 @@ export class Foot {
 	// Where a foot stands on guard.
 	stance(out: Vec) {
 		const own = Option.filter(this.body.act.def.stand, () => this.body.act.t >= this.body.act.def.stands)
-		const pair = Option.getOrElse(own, () => (this.body.lead === 1 ? GUARD_RIGHT : GUARD_LEFT))
+		const pair = Option.getOrElse(own, () =>
+			Option.getOrElse(this.body.rig.build.stand, () => (this.body.lead === 1 ? GUARD_RIGHT : GUARD_LEFT))
+		)
 		const wide = this.body.k * (Option.isSome(own) ? 1 : this.wide)
 		const s = exactSin(this.body.base)
 		const c = exactCos(this.body.base)
@@ -219,6 +221,7 @@ export class Foot {
 
 	splay() {
 		if (this.body.act.kneels) return this.index === 1 ? -0.12 : 0.12
+		if (Option.isSome(this.body.rig.build.stand)) return -0.38 * -this.side
 		return this.index === 1 ? lerp(-0.85, -0.25, this.body.leadShare) : lerp(0.25, 0.8, this.body.leadShare)
 	}
 
@@ -515,8 +518,12 @@ export class Foot {
 		this.landed = this.tilt
 		this.since = 0
 		this.plan.drop()
-		this.body.bearing.liftSpeed -= clamp(this.gait.pace * 0.035, 0, 0.2)
-		this.body.tell('step', this.ball, this.gait.pace / 4.5)
+		// Who limps comes down hard on his right foot, and hardly at all on the left.
+		const limps = this.body.rig.build.limp > 0
+		const heavy = limps && this.index === 1
+		this.body.bearing.liftSpeed -= clamp(this.gait.pace * 0.035, 0, 0.2) + (heavy ? 0.22 : 0)
+		const power = (this.gait.pace / 4.5) * (limps ? 0.4 : 1)
+		this.body.tell('step', this.ball, heavy ? larger(0.7, this.gait.pace / 2.5) : power)
 	}
 
 	// In the air the pose of the legs belongs to the body.

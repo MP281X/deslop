@@ -102,7 +102,11 @@ export class Feet {
 		}
 		if (this.floating) this.touchdown(act)
 		this.choose(act, {speed, wish}, pace)
-		this.stride = bySpeed(pace, STRIDE) * Math.sqrt(this.body.k) * (this.body.act.on && !act.on ? 0.85 : 1)
+		this.stride =
+			bySpeed(pace, STRIDE) *
+			Math.sqrt(this.body.k) *
+			(this.body.act.on && !act.on ? 0.85 : 1) *
+			(1 + this.body.rig.build.limp * 0.4)
 		this.duty = bySpeed(pace, DUTY)
 		const steps = this.mode === 'go'
 		this.swing(steps ? smooth(larger(speed, wish * 0.4), 0.1, 1.3) : 0, dt)
@@ -155,7 +159,10 @@ export class Feet {
 	// Its arms and trunk go on for a moment after its feet have stopped.
 	private swing(gone: number, dt: number) {
 		this.gone += (gone - this.gone) * (1 - exactExp(-dt * 13))
-		if (this.mode === 'go' || this.gone > 0.02) this.phase = (this.phase + dt / this.stride) % 1
+		if (this.mode !== 'go' && this.gone <= 0.02) return
+		// Who limps takes one long beat and one short.
+		const beat = 1 - this.body.rig.build.limp * exactCos(2 * Math.PI * (this.phase - 0.29))
+		this.phase = (this.phase + (dt / this.stride) * beat) % 1
 	}
 
 	private touchdown(act: Act) {
