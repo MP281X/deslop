@@ -8,7 +8,6 @@ import {StillHand} from './still-lines.ts'
 import type {StillInk} from './still-lines.ts'
 
 import {f32, forRange, larger, mostOf, u32} from '#rules/math.ts'
-import type {Vec3} from '#rules/math.ts'
 
 const WALL_KINDS: readonly number[] = [20, 21, 22, 25, 27, 32]
 // Paving that is painted without puddles on a dry day.
@@ -39,16 +38,6 @@ export type BlockShapeInfo = {
 	readonly least: Option.Option<Variant>
 	readonly low: Option.Option<Variant>
 	readonly pad: number
-}
-
-export type BlockDrip = {
-	readonly at: Vec3
-	readonly h: number
-	readonly house: number
-	readonly kind: string
-	readonly n: readonly [number, number]
-	readonly u: number
-	readonly w: number
 }
 
 // How many of a slot's pieces are paint, lie across the rim of the ink that lies there, and are ink.
@@ -105,7 +94,6 @@ export type BlockRegions = {
 export type BlockDrawing = {
 	// Some of it is water.
 	readonly ink: StillInk
-	readonly marks: Float32Array<ArrayBuffer>
 	readonly regions: BlockRegions
 }
 
@@ -114,15 +102,12 @@ export type BlockLayer = {
 	readonly actors: Option.Option<readonly MotionRow[]>
 	readonly chunks: ArrayBuffer
 	readonly drawing: Option.Option<BlockDrawing>
-	readonly drips: Option.Option<readonly BlockDrip[]>
 	readonly inland: Uint8Array<ArrayBuffer>
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Option.Option<Float32Array<ArrayBuffer>>
 	readonly poses: Option.Option<Float32Array<ArrayBuffer>>
 }
-
-type WallGroup = {readonly leaks: readonly BlockDrip[]; readonly wall: BlockDrip}
 
 export function shapeInfoOf(models: readonly BlockModel[]): readonly BlockShapeInfo[] {
 	const lows = lowShapes(models)
@@ -151,87 +136,6 @@ export function shapeInfoOf(models: readonly BlockModel[]): readonly BlockShapeI
 			nth % 8 < 3 ? larger(pad, Math.abs(value)) : pad
 		)
 	}))
-}
-
-function matchWallGroup(walls: readonly WallGroup[], x: number, z: number, u: number) {
-	const bestScore = MutableRef.make(0.24)
-	const matched = MutableRef.make(Option.none<WallGroup>())
-	for (const candidate of walls) {
-		if (Math.abs(candidate.wall.u - u) <= candidate.wall.w * 0.5 + 0.02) {
-			const dx = x - candidate.wall.at[0]
-			const dz = z - candidate.wall.at[2]
-			const du = u - candidate.wall.u - dx * candidate.wall.n[1] + dz * candidate.wall.n[0]
-			const off = dx * candidate.wall.n[0] + dz * candidate.wall.n[1]
-			if (Math.abs(du) <= 0.012 && off <= 0.025 && Math.abs(off) < bestScore.current) {
-				matched.current = Option.some(candidate)
-				bestScore.current = Math.abs(off)
-			}
-		}
-	}
-	return matched.current
-}
-
-// Prunes wall/sill/pipe drips to each wall piece and writes the pigment-run offset into instances[i + 19].
-function packMarks(layer: BlockLayer) {
-	const instances = layer.instances
-	const drips = Option.getOrElse(layer.drips, () => Array.empty<BlockDrip>())
-	if (Array.isReadonlyArrayEmpty(drips)) return new Float32Array(8)
-	const walls: readonly WallGroup[] = pipe(
-		drips,
-		Array.filter(drip => drip.kind === 'wall'),
-		Array.map(wall => ({
-			leaks: Array.filter(
-				drips,
-				drip =>
-					drip.kind !== 'wall' &&
-					wall.house === drip.house &&
-					Math.abs(drip.u - wall.u) < wall.w * 0.5 + 0.01 &&
-					wall.n[0] * drip.n[0] + wall.n[1] * drip.n[1] > 0.9999
-			),
-			wall
-		}))
-	)
-
-	const words = [0, 0, 0, 0, 0, 0, 0, 0]
-	const count = Math.floor(instances.length / 20)
-	forRange(0, count, index => {
-		const i = index * 20
-		const rule = f32(instances, i + 15)
-		const mat = f32(instances, i + 3)
-		if (rule !== 1 || !Array.contains(WALL_KINDS, mat)) return
-		const x = f32(instances, i + 12)
-		const y = f32(instances, i + 13)
-		const z = f32(instances, i + 14)
-		const u = f32(instances, i + 11)
-		Option.map(matchWallGroup(walls, x, z, u), found => {
-			const half = 0.5 * Math.hypot(f32(instances, i), f32(instances, i + 2))
-			const height = 0.5 * Math.abs(f32(instances, i + 5) === 0 ? f32(instances, i + 9) : f32(instances, i + 5))
-			instances.set([words.length / 4], i + 19)
-			const salt = ((Math.trunc(found.wall.house) * 0x04_59_ca_f5) % 4_294_967_296) / 4_294_967_296
-			const keptLeaks = Array.filter(
-				found.leaks,
-				drip =>
-					Math.abs(drip.u - u) <= half + drip.w * 0.5 + 0.61 &&
-					(drip.kind !== 'sill' || Number.between(drip.at[1], {maximum: y + height + 2.25, minimum: y - height - 0.04}))
-			)
-			const leakWords = Array.flatMap(keptLeaks, drip => [drip.u, drip.at[1], drip.w * 0.5, drip.h])
-			const nextWords = [
-				found.wall.u,
-				found.wall.at[1],
-				found.wall.w,
-				found.wall.h,
-				salt,
-				keptLeaks.length,
-				found.wall.n[0],
-				found.wall.n[1],
-				...leakWords
-			]
-			forRange(0, nextWords.length, offset => {
-				words[words.length] = nextWords[offset] ?? 0
-			})
-		})
-	})
-	return Float32Array.from(words)
 }
 
 function reflects(mesh: number, kind: number, type: number) {
@@ -638,13 +542,8 @@ export function prepareCells(
 
 // Also lays the mosaics, which changes the pieces they are made from.
 export function drawBlock(layer: BlockLayer, models: readonly BlockModel[]) {
-	const marks = packMarks(layer)
 	const stones = new Mosaics(layer.instances, models).lay(layer.chunks)
 	const ink = new StillHand(layer.instances, layer.chunks, models).draw(stones)
 	const runs = new Uint32Array(layer.chunks)
-	return {
-		ink,
-		marks,
-		regions: prepareCells(layer.instances, runs, shapeInfoOf(models), ink.drawn)
-	} satisfies BlockDrawing
+	return {ink, regions: prepareCells(layer.instances, runs, shapeInfoOf(models), ink.drawn)} satisfies BlockDrawing
 }

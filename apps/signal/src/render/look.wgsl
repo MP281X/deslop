@@ -698,7 +698,6 @@ fn paperInk(w:vec3f,c0:vec3f,al0:vec3f,s0:f32,local0:vec3f,mark0:vec4f,k:u32)->v
 // before wrapping, and stop inside the last texel of their own quadrant.
 fn stockAt(i:Surface)->vec4f{return pageAt(i.material,i.uv);}
 
-@group(1) @binding(2) var<storage,read> signs:array<vec4f>;
 // Wall metres, including the distance around a corner. Whitewash lifts in
 // small shelves on top of a deeper mineral ground. Runoff starts at the
 // actual soffit of the fitted windows and follows the fitted drainpipes.
@@ -975,45 +974,9 @@ fn drawn_(uv:vec2f,often:f32,level:f32)->vec2f{
  if(any(abs(at)>vec2f(.118))){return vec2f(0.);}
  let n=u32(id.a*15.99);let s=soft((vec2f(f32(n&3u),f32(n>>2u))+.5)*.25+at,6,level-3.);return vec2f(smoothstep(.28,.92,s.r),s.g);
 }
-// One run below a sill or along a pipe. They are asked for one after the other, never in a loop: in Safari that one loop doubled what a wall costs.
-fn leak(nth:u32,at:vec2f,pigment:f16,load:f16)->f16{
-  let edge=signs[nth];let x=f16(abs(at.x-edge.x));
-  let h=f16(edge.y-at.y);let side=x-f16(edge.z)+.19h*(pigment-.46h);let fans=1.h-smoothstep(.015h,.14h,abs(side+.047h));
-  let len=(.18h+.65h*fans)*(.12h+1.7h*pigment);
-  let run=(1.h-smoothstep(.12h*len,len,h))*(.38h+.36h*fans)*(.5h+pigment)*(1.h-smoothstep(-.05h,.14h,side))*step(0.h,h);
-  let pipe=.56h*(1.h-smoothstep(.05h,.13h+.25h*pigment,x))*(.33h+.94h*load);
-  return select(pipe,run,edge.w==0.);
-}
-// What the years did: runs below sills and along pipes, damp at the foot, the coat gone here and there.
-fn years(i:Ray,n:vec3f,al:vec3f,t:f32)->vec3f{
- let key=u32(i.wall);let wall=signs[key];let stamp=signs[key+1u];
- let on=step(.96,dot(n.xz,stamp.zw));
- let at=i.uv-vec2f(0.,land.origin.y);let q=at+vec2f(11.,33.)*stamp.x;
- let load=f16(t);let pigment=.64h*f16(noise4(q*vec2f(48.,1.4)).r)+.36h*load;
- let top=f16(wall.y+.5*wall.w-at.y);let low=f16(at.y-wall.y+.5*wall.w);
- let ragged=(load-.5h)*1.6h+(pigment-.5h)*.5h;
- var stain=.42h*(1.h-smoothstep(-.1h,1.3h,top+ragged))+.62h*(1.h-smoothstep(-.1h,1.7h,low+ragged*1.4h));
- if(stamp.y>0.){stain=max(stain,leak(key+2u,at,pigment,load));}
- if(stamp.y>1.){stain=max(stain,leak(key+3u,at,pigment,load));}
- if(stamp.y>2.){stain=max(stain,leak(key+4u,at,pigment,load));}
- if(stamp.y>3.){stain=max(stain,leak(key+5u,at,pigment,load));}
- if(stamp.y>4.){stain=max(stain,leak(key+6u,at,pigment,load));}
- if(stamp.y>5.){stain=max(stain,leak(key+7u,at,pigment,load));}
- if(stamp.y>6.){stain=max(stain,leak(key+8u,at,pigment,load));}
- if(stamp.y>7.){stain=max(stain,leak(key+9u,at,pigment,load));}
- var c=vec3h(al);
- let scale=clamp(wall.z*.28,.62,1.82);let v=(at-wall.xy-vec2f((stamp.x-.5)*wall.z*.48,scale-wall.w*.5+1.02))/scale+.03*(vec2f(t,f32(pigment))-.5);
- if(stamp.x>.57&&wall.z>3.7&&dot(v,v)<.8){ // a crest someone painted here once
-  let r=length(v);let water=smoothstep(.15,.23,abs(fract((v.y+.09*sin(v.x*6.))*6.)-.5));
-  let line=max(1.-smoothstep(.71,.74,r),1.-smoothstep(.026,.039,abs(r-.836)));
-  c=mix(c,select(vec3h(.15,.35,.40),vec3h(.79,.18,.066),v.y>0.)*(.8h+.4h*load),f16(on*.79*line*select(water,1.,v.y>.03+.07*sin(v.x*6.))*smoothstep(.30,.46,t)));
- }
- return vec3f(c*(1.h-f16(on)*stain*vec3h(.45h,.53h,.52h)));
-}
 fn wallPaint(i:Ray,k:u32)->vec4f{
  let w=i.w;let n=normalize(i.n);let d=distance(w,frame.eye.xyz);
  let level=levelOf(i.uv);let p=wallCoat(k,i.uv,n,i.dye.rgb,d,level);var al=p.al;
- if(i.wall>=2.&&d<60.){al=years(i,n,al,p.big.x);}
  var hurt=vec2f(0.);if(k!=20u&&d<45.){hurt=drawn_(i.uv,select(.17,.46,k==21u||k==27u),level)*(1.-smoothstep(28.,45.,d));}
  if(k==21u||k==27u){al=mix(al,al*vec3f(.80,.66,.60)*(1.+(stroked(i.uv/vec2f(4.64,4.7),2).x-.5)*2.2),hurt.y*.85);}
  var scratch=0.;if(d<80.){scratch=scratches(i.uv,d,level)*(1.-smoothstep(30.,80.,d));}

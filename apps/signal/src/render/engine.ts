@@ -1314,7 +1314,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		entries: [
 			{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
 			{binding: 1, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
-			{binding: 2, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 3, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
 			{binding: 5, buffer: {type: 'uniform'}, visibility: VF},
 			{binding: 6, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX}
