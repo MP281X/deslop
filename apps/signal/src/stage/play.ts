@@ -282,6 +282,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				MutableRef.increment(SIGNS)
 				options.watch.builds()
 				options.opening.progress(0.12 + 0.52 * ratio)
+			},
+			onTimes: times => {
+				runStretch(
+					Effect.map(
+						times,
+						Option.map(one => {
+							options.watch.chip(one)
+						})
+					)
+				)
 			}
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))

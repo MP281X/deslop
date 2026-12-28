@@ -17,10 +17,13 @@ import {
 	pipe
 } from 'effect'
 
+import {Air} from './air.ts'
 import {Faces, boxMasks, lantern, patch, sunlight} from './bundle.ts'
 import type {BallTest, GpuShape} from './bundle.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
+import {ChipClock} from './chip-clock.ts'
+import type {Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
 import countryWgsl from './country.wgsl?raw'
 import {CutSides} from './cut-sides.ts'
@@ -150,6 +153,7 @@ export type EngineOptions = {
 	readonly models?: readonly BlockModel[]
 	readonly onDeviceLost?: (reason: string) => void
 	readonly onProgram?: (ratio: number) => void
+	readonly onTimes?: Times
 }
 
 export type GlassPassInfo = {
@@ -846,6 +850,7 @@ function renderLampProbes(options: {
 function submitFramePasses(options: {
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	readonly cast: CastRenderer
+	readonly clock: Option.Option<ChipClock>
 	readonly context: GPUCanvasContext
 	readonly cubes: GPUTexture
 	readonly drawBlocks: (pass: Brush, phase: number, stamp: Option.Option<StampSlot>) => void
@@ -913,7 +918,8 @@ function submitFramePasses(options: {
 	)
 	const motionPass = options.encoder.beginRenderPass({
 		colorAttachments: [],
-		depthStencilAttachment: depthView(options.movingDepth, {store: true})
+		depthStencilAttachment: depthView(options.movingDepth, {store: true}),
+		...Option.match(options.clock, {onNone: Record.empty, onSome: clock => ({timestampWrites: clock.begins()})})
 	})
 	options.tapes.moving.play(motionPass)
 	motionPass.setBindGroup(0, options.eyeGroup)
@@ -968,7 +974,8 @@ function submitFramePasses(options: {
 				view: options.targets.msaa.createView()
 			}
 		],
-		depthStencilAttachment: depthView(options.targets.z, {store: false})
+		depthStencilAttachment: depthView(options.targets.z, {store: false}),
+		...Option.match(options.clock, {onNone: Record.empty, onSome: clock => ({timestampWrites: clock.ends()})})
 	})
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	const covered = f32(options.frame, 83) > 0
@@ -1270,11 +1277,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU adapter unavailable'}))
 	}
 
-	const hasAstc = adapter.features.has('texture-compression-astc')
 	if (!adapter.features.has('shader-f16')) {
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU shader-f16 feature unavailable'}))
 	}
-	const requiredFeatures: GPUFeatureName[] = hasAstc ? ['texture-compression-astc', 'shader-f16'] : ['shader-f16']
+	const requiredFeatures = Array.filter<GPUFeatureName>(
+		['texture-compression-astc', 'timestamp-query', 'shader-f16'],
+		feature => adapter.features.has(feature)
+	)
 	const device = yield* Effect.raceFirst(
 		Effect.tryPromise({
 			catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
@@ -1304,6 +1313,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const depthFormat: GPUTextureFormat = 'depth24plus'
 	context.configure({alphaMode: 'opaque', device, format})
 
+	const clock = pipe(
+		Option.fromUndefinedOr(options.onTimes),
+		Option.filter(() => device.features.has('timestamp-query')),
+		Option.map(tell => new ChipClock(device, tell))
+	)
 	const city = new Shader(device, 'Settled city', `${lookWgsl}\n${countryWgsl}\n${treeWgsl}`)
 
 	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
@@ -1323,6 +1337,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 11, texture: {viewDimension: '3d'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 12, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 14, texture: {viewDimension: '3d'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 15, sampler: {type: 'non-filtering'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 17, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
@@ -1516,6 +1531,15 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		return built
 	})
 
+	const computes = Effect.fnUntraced(function* (entry: string) {
+		const built = yield* Effect.tryPromise({
+			catch: cause => new RenderError({cause, message: `Compute pipeline failed: ${entry}`}),
+			try: () => device.createComputePipelineAsync({compute: city.stage(entry), label: `City ${entry}`, layout: 'auto'})
+		})
+		done()
+		return built
+	})
+
 	// For the pictures of the painted distance.
 	const far = {constants: {paintOnly: 1}, depth: Option.some(depthFormat), samples: 1, target: 'rgba8unorm'} as const
 
@@ -1592,14 +1616,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		}),
 		compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'rainVertex'}),
 		compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'dustVertex'}),
-		Effect.tap(
-			Effect.tryPromise({
-				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: lightRoom'}),
-				try: () =>
-					device.createComputePipelineAsync({compute: city.stage('lightRoom'), label: 'Incident light', layout: 'auto'})
-			}),
-			Effect.sync(done)
-		),
+		computes('lightRoom'),
+		computes('airTable'),
 		compile({blend: alphaBlend, buffers: strokeRow, frag: 'reedInk', layout: stageLayout, vert: 'reed'}),
 		compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
 		compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
@@ -1671,6 +1689,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		weatherPipe,
 		dustPipe,
 		lightRoomPipe,
+		airPipe,
 		reedPipe,
 		footPipe,
 		tuftPipe,
@@ -1838,6 +1857,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		layout: lightRoomPipe.getBindGroupLayout(0)
 	})
 
+	const air = new Air(device, airPipe, frameBuf)
+	own(air.table)
 	const finishesReady = yield* Fiber.join(finishes)
 	const programs = yield* Fiber.join(treePaint)
 	const trees = MutableRef.make(Option.none<Trees>())
@@ -1937,6 +1958,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				{binding: 11, resource: warmth.createView()},
 				{binding: 12, resource: ao.createView()},
 				{binding: 13, resource: clampEdge},
+				{binding: 14, resource: air.table.createView()},
 				{binding: 15, resource: nearestDepth},
 				{binding: 16, resource: movingDepth.createView()},
 				{binding: 17, resource: sheet.createView({dimension: '2d-array'})},
@@ -2009,6 +2031,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			for (const item of owned) item.destroy()
 			sky.destroy()
+			Option.map(clock, one => {
+				one.destroy()
+			})
 			context.unconfigure()
 			device.destroy()
 		},
@@ -2167,6 +2192,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			device.queue.writeBuffer(palBuf, 0, palette)
+			air.update(encoder, frame)
 
 			if (MutableHashMap.size(stream.areas) > 0 && !sunState.refresh) {
 				distance.draw({
@@ -2383,6 +2409,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			submitFramePasses({
 				areas: stream.areas,
 				cast,
+				clock,
 				context,
 				cubes,
 				drawBlocks,
@@ -2504,7 +2531,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			landRanges.upload(device.queue)
 			faces.upload(device.queue)
-			device.queue.submit([encoder.finish()])
+			Option.match(clock, {
+				onNone: () => {
+					device.queue.submit([encoder.finish()])
+				},
+				onSome: one => {
+					one.submit(device.queue, encoder)
+				}
+			})
 		},
 		drop: stream.drop,
 		frameLayout: fullLayout,
