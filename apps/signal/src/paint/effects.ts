@@ -2,6 +2,7 @@
 // those the camera sees, including corrections between server frames.
 import {Array, Effect, Option} from 'effect'
 
+import {Blade} from './blade.ts'
 import {Pen} from './pen.ts'
 import {makeProgram} from './program.ts'
 import {Trail} from './trail.ts'
@@ -11,6 +12,7 @@ import {World} from './world.ts'
 import type {Standing} from '#hands/marks.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
+import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
 
@@ -31,6 +33,7 @@ export type Effects = {
 }
 
 class Fight {
+	private readonly blades = new WeakMap<Fighter, Blade>()
 	private readonly land: Land
 	private readonly pen: Pen
 	private readonly trail = new Trail()
@@ -44,8 +47,14 @@ class Fight {
 		for (const wave of this.waves) if (wave.shorten(event)) return
 		this.waves[this.waves.length] = new Wave(event, this.pen, this.land)
 	}
+	private blade(body: Fighter) {
+		const blade = this.blades.get(body) ?? new Blade(body, this.pen)
+		this.blades.set(body, blade)
+		return blade
+	}
 	private receive(frame: Picture) {
 		for (const event of frame.events) {
+			for (const one of frame.standing) if (one.body.slot === event.source) this.blade(one.body).hear(event)
 			if (event.n === 'wave') this.hear(event)
 			if (event.n === 'dashend' && event.source === frame.slot) this.trail.stop()
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
@@ -53,6 +62,9 @@ class Fight {
 	}
 	update(frame: Picture) {
 		this.pen.look(frame.cam)
+		for (const one of frame.standing) {
+			Option.map(frame.pose(one.nth), pose => this.blade(one.body).watch(pose, frame.wall, frame.seconds))
+		}
 		this.receive(frame)
 		for (const one of frame.standing) {
 			if (one.nth === 0) Option.map(frame.pose(0), pose => this.trail.draw(one.body, pose, this.pen, frame.seconds))
@@ -61,6 +73,8 @@ class Fight {
 			this.waves = Array.filter(this.waves, wave => frame.clock - wave.event.t / 1000 <= 1.1)
 			for (const wave of this.waves) wave.draw(frame.clock, {edges: !frame.calm && wave.event.source === frame.slot})
 		}
+		for (const one of frame.standing) this.blade(one.body).draw(frame.wall)
+		for (const one of frame.standing) this.blade(one.body).warn(Math.floor(frame.wall * 24))
 		return this.world.state(frame.wall, frame.slot, frame.standing)
 	}
 }

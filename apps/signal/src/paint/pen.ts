@@ -59,6 +59,15 @@ export class Pen {
 		this.up.cross(this.right, this.forward)
 		this.scale = (2 * Math.tan(fov / 2)) / 2556
 	}
+	direction(angle: number, point: Vec) {
+		point.scaled(this.right, Math.cos(angle)).add(this.up, Math.sin(angle))
+	}
+	dart(origin: Vec, dir: Vec, length: number, width: number, tip: number, wear = 0) {
+		this.strip(7, {flat: false}, wear, (point, t) => {
+			point.sum(origin, dir, length * t)
+			point.setTip(width * (t < tip ? t / tip : (1 - t) / (1 - tip)) ** 0.8 + 0.002)
+		})
+	}
 	angle(x: number, y: number, z: number) {
 		this.along.put(x, y, z)
 		return Math.atan2(this.up.dot(this.along), this.right.dot(this.along))
@@ -141,7 +150,9 @@ export class Pen {
 			wear + point.wear,
 			piece ? 1.2 : i / last
 		)
-		if (i === 0) return
+		if (i > 0) this.join(k)
+	}
+	join(k: number) {
 		this.triangle(k - 2, Number.decrement(k), k)
 		this.triangle(Number.decrement(k), Number.increment(k), k)
 	}
