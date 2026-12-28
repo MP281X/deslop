@@ -11,6 +11,7 @@ import {
 	Predicate,
 	Record,
 	Result,
+	Semaphore,
 	Struct,
 	Tuple,
 	pipe
@@ -165,6 +166,7 @@ export type Engine = {
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	// Who is to be seen is written here before each picture.
 	readonly cast: CastRenderer
+	readonly country: Effect.Effect<void, RenderError>
 	readonly destroy: () => void
 	readonly device: GPUDevice
 	readonly draw: (options: DrawOptions) => void
@@ -1461,6 +1463,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		readonly frag?: string
 		readonly layout: GPUPipelineLayout
 		readonly samples?: number
+		readonly silent?: boolean
 		readonly target?: GPUTextureFormat
 		readonly vert: string
 	}) {
@@ -1501,6 +1504,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					vertex: {...city.stage(spec.vert), buffers: spec.buffers ?? []}
 				})
 		})
+		if (spec.silent === true) return built
 		done()
 		return built
 	})
@@ -1533,14 +1537,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		)
 	})
 	const core = [
-		// The land records are grouped in this order. A draw never pays for a different region's paint.
-		Effect.all(
-			Array.map(
-				['landPaint', 'fieldsPaint', 'stonePaint', 'westPaint', 'skylineInk', 'rifHand', 'rifCard', 'meeting'] as const,
-				frag => compile({buffers: corner, cull: true, frag, layout: landLayout, vert: 'terrain'})
-			),
-			{concurrency: 'unbounded'}
-		),
+		compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
 		compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
 		compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
 		compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
@@ -1641,7 +1638,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	timed('device', asked)
 	const compiled = performance.now()
 	const [
-		pigments,
+		soil,
 		river,
 		grass,
 		leaf,
@@ -1895,7 +1892,27 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
 	const inverse = frame.subarray(32, 48)
-	const soil = pigments[0]
+	// Lisbon uses only landPaint. Compile the seven country terrain programs
+	// after the first picture, before any country stretch is installed.
+	const pigments = MutableRef.make<readonly GPURenderPipeline[]>([soil])
+	const country = Semaphore.makeUnsafe(1).withPermits(1)(
+		Effect.suspend(() =>
+			pigments.current.length > 1
+				? Effect.void
+				: Effect.map(
+						Effect.all(
+							Array.map(
+								['fieldsPaint', 'stonePaint', 'westPaint', 'skylineInk', 'rifHand', 'rifCard', 'meeting'] as const,
+								frag => compile({buffers: corner, cull: true, frag, layout: landLayout, silent: true, vert: 'terrain'})
+							),
+							{concurrency: 'unbounded'}
+						),
+						extra => {
+							pigments.current = [soil, ...extra]
+						}
+					)
+		)
+	)
 	const family: Readonly<Record<string, GPURenderPipeline>> = {grass, land: soil, leaf, pen, spray, water: river}
 
 	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
@@ -1980,6 +1997,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		add: stream.add,
 		areas: stream.areas,
 		cast,
+		country,
 		destroy() {
 			cast.destroy()
 			Option.map(screenTargets.current, targets => {
@@ -2238,7 +2256,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							// GPU pipelines have no enumerable fields. Compare the packed paint number, not structural equality.
 							const pigment = paintLand ? q.pigment : 0
 							if (batch.pigment !== pigment) {
-								const selected = pigment === 0 ? layerPipeline : (pigments[pigment] ?? soil)
+								const selected = pigment === 0 ? layerPipeline : (pigments.current[pigment] ?? soil)
 								ranges.draw(pass, batch.start)
 								batch.start = ranges.start()
 								pass.setPipeline(selected)

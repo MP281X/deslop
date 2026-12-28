@@ -57,7 +57,7 @@ import formsUrl from '#stretch/forms.bin?url'
 import inlandUrl from '#stretch/inland.png?url'
 import lifeUrl from '#stretch/life.bin?url'
 import townUrl from '#stretch/lisbon.bin?url'
-import {StretchLoader, createWorkerBackend, loadImage, loadParcel} from '#stretch/loader.ts'
+import {StretchError, StretchLoader, createWorkerBackend, loadImage, loadParcel} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
 import line98 from '#stretch/m98.bin?url'
 import line160 from '#stretch/m160.bin?url'
@@ -180,9 +180,18 @@ const paintedLand = Effect.fnUntraced(function* (backend: WorkerBackend, engine:
 	return {
 		buildStretch(spec: StretchSpec) {
 			const build = backend.buildStretch(spec)
+			if (spec.recipe['country'] !== 1) return build
 			const sky = spec.recipe['sky']
-			if (!Predicate.isString(sky)) return build
-			return Effect.zipWith(build, Cache.get(skies, sky), Function.identity, {concurrent: true})
+			const shaders = Effect.mapError(
+				engine.country,
+				cause => new StretchError({cause, message: 'Country shaders unavailable'})
+			)
+			return Effect.zipWith(
+				build,
+				Predicate.isString(sky) ? Effect.all([shaders, Cache.get(skies, sky)], {concurrency: 'unbounded'}) : shaders,
+				Function.identity,
+				{concurrent: true}
+			)
 		},
 		destroy: backend.destroy
 	}
