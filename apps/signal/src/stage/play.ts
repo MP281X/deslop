@@ -22,6 +22,7 @@ import type {HttpClient} from 'effect/http'
 import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
 import {crowdOf, playerOf} from './player.ts'
+import {part} from './renew.ts'
 import {returning} from './return.ts'
 import {Wardrobe} from './wardrobe.ts'
 import {Step, timed} from './watch.ts'
@@ -63,12 +64,15 @@ import line650 from '#stretch/m650.bin?url'
 import line740 from '#stretch/m740.bin?url'
 import {animate} from '#stretch/motion.ts'
 import sightUrl from '#stretch/sight.bin?url'
+import {SIGNS, standsStill} from '#stretch/signs.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
 import treesUrl from '#stretch/trees.bin?url'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
 const SEATS = 4000
+// Seconds the opening may show no sign of life before it is begun anew: a phone may build all its programs in one silent go. One that needs longer gets twice as long the next time.
+const STILL = 60
 const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
@@ -133,6 +137,8 @@ export type PlayOptions = {
 	readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
 	readonly onLand: (land: () => Land) => void
 	readonly opening: OpeningScreen
+	// Loads the page anew if the server has another version by now.
+	readonly renew: Effect.Effect<void, never, HttpClient.HttpClient>
 	readonly screen: HTMLElement
 	readonly watch: Watch
 }
@@ -162,7 +168,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	const waiting = waitingThumbs(canvas, yield* Effect.abortSignal)
 
 	const calm = matchMedia('(prefers-reduced-motion: reduce)')
-	const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
 
 	function syncSize() {
 		const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1
@@ -180,15 +185,18 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 
 	const bootFailures = MutableRef.make(0)
 	const everRan = MutableRef.make(false)
+	// From here on the pictures follow each other, and no longer the opening.
+	const begun = MutableRef.make(false)
 
 	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
 	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
 	return yield* Effect.gen(function* () {
+		const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
 		const runStretch = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 		const lost = yield* Deferred.make<string>()
 		const resumes = Option.contains(returning(), true) || everRan.current
 		const map = yield* pipe(
-			Effect.all([Effect.promise(() => import('./running.ts')), loadParcel(cityUrl)], {concurrency: 'unbounded'}),
+			Effect.all([part(() => import('./running.ts')), loadParcel(cityUrl)], {concurrency: 'unbounded'}),
 			Effect.map(pair => {
 				const located = pair[0].locate({bytes: pair[1]})
 				options.onLand(located.another)
@@ -205,8 +213,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const sight = yield* Effect.forkScoped(loadParcel(sightUrl))
 		const trees = yield* Effect.forkScoped(loadParcel(treesUrl))
 		const foe = yield* Effect.forkScoped(loadFigure(backend, FOE_LOOK))
-		const slim = yield* Effect.forkScoped(Effect.promise(() => import('#figure/slim.ts')))
-		const brushes = yield* Effect.forkScoped(Effect.promise(() => import('#paint/effects.ts')))
+		const slim = yield* Effect.forkScoped(part(() => import('#figure/slim.ts')))
+		const brushes = yield* Effect.forkScoped(part(() => import('#paint/effects.ts')))
 		options.watch.opens('graphics')
 		const door = new Door(options.friends)
 		yield* Effect.addFinalizer(() => door.closed)
@@ -221,7 +229,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				options.watch.happened(`graphics lost: ${reason}`)
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
 			},
-			onProgram: ratio => options.opening.progress(0.12 + 0.52 * ratio)
+			onProgram: ratio => {
+				MutableRef.increment(SIGNS)
+				options.watch.builds()
+				options.opening.progress(0.12 + 0.52 * ratio)
+			}
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
 		yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
@@ -261,7 +273,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		options.opening.progress(0.78)
 
 		document.body.classList.add('on')
-		document.body.classList.remove('failed')
 		const spawn = yield* pipe(
 			loader.extra('lisbon'),
 			Option.flatMap(extra => Array.head(extra.line)),
@@ -637,6 +648,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			options.watch.end()
 		}
 
+		begun.current = true
+		if (!uncovering.current) options.watch.opens('seat')
 		rafId.current = requestAnimationFrame(stepFrame)
 
 		yield* Effect.ensuring(
@@ -647,6 +660,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			})
 		)
 	}).pipe(
+		Effect.raceFirst(
+			Effect.catchIf(
+				Effect.suspend(() => {
+					begun.current = false
+					return standsStill('The opening', SIGNS, STILL * 2 ** bootFailures.current)
+				}),
+				() => begun.current,
+				() => Effect.never
+			)
+		),
 		Effect.scoped,
 		Effect.ensuring(
 			Effect.sync(() => {
@@ -662,7 +685,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				bootFailures.current = Number.increment(bootFailures.current)
 				if (bootFailures.current > 3) return Effect.failCause(cause)
 			}
-			return Effect.andThen(Effect.logWarning('Signal renderer restarting', message), Effect.sleep('200 millis'))
+			options.watch.happened('begun anew')
+			if (!everRan.current) options.opening.rest(Option.some('ours'))
+			return Effect.logWarning('Signal renderer restarting', message).pipe(
+				Effect.andThen(everRan.current ? Effect.void : options.renew),
+				Effect.andThen(Effect.sleep('200 millis'))
+			)
 		}),
 		Effect.forever,
 		Effect.ensuring(

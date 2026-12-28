@@ -108,7 +108,7 @@ const flushOnLeave = Effect.fnUntraced(function* (
 	})
 })
 
-// What a page or an iPhone app tells Scope: spans, logs and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads wait for that.
+// What a page or an iPhone app tells Scope: spans, logs and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads and log lines wait for that.
 export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	readonly config: string
 	readonly exporter: Effect.Effect<
@@ -126,6 +126,8 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	const remote = MutableRef.make(Option.none<Tracer.Tracer>())
 	const exportLoggers = MutableRef.make<readonly Logger.Logger<unknown, unknown>[]>([])
 	const waiting = MutableRef.make(Option.some<readonly FirstValue[]>([]))
+	// A start that fails says so before anything could be sent.
+	const early = MutableRef.make(Option.some<readonly Logger.Options<unknown>[]>([]))
 
 	yield* Effect.all(
 		{
@@ -156,6 +158,9 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 						Array.filter(logger => !localLoggers.has(logger))
 					)
 				)
+				for (const entry of Option.getOrElse(MutableRef.get(early), Array.empty<Logger.Options<unknown>>)) {
+					for (const logger of MutableRef.get(exportLoggers)) logger.log(entry)
+				}
 				for (const value of Option.getOrElse(MutableRef.get(waiting), Array.empty<FirstValue>)) {
 					emitFirstValue(tracer, value)
 				}
@@ -164,7 +169,12 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 			})
 		),
 		Effect.ignore({log: 'Warn', message: 'Telemetry is off: the runtime config or the exporter did not load'}),
-		Effect.ensuring(Effect.sync(() => MutableRef.set(waiting, Option.none()))),
+		Effect.ensuring(
+			Effect.sync(() => {
+				MutableRef.set(early, Option.none())
+				MutableRef.set(waiting, Option.none())
+			})
+		),
 		Effect.interruptible,
 		Effect.forkScoped
 	)
@@ -180,11 +190,12 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 		),
 		Logger.layer(
 			[
-				Logger.make(entry =>
-					Array.forEach(MutableRef.get(exportLoggers), logger => {
-						logger.log(entry)
-					})
-				)
+				Logger.make(entry => {
+					for (const logger of MutableRef.get(exportLoggers)) logger.log(entry)
+					const entries = Option.getOrUndefined(MutableRef.get(early))
+					if (Predicate.isUndefined(entries) || entries.length >= 64) return
+					MutableRef.set(early, Option.some(Array.append(entries, entry)))
+				})
 			],
 			{mergeWithExisting: true}
 		),
