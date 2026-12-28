@@ -150,15 +150,17 @@ export class Room {
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()
-	constructor(land: Scenery) {
+	private readonly length: number
+	constructor(land: Scenery, length: number) {
+		this.length = length
 		this.land = land
 		this.around = new Around(land)
 	}
 
 	private readonly sample = new Vec()
 	stop = 1
-	groundLimit = 1
-	eaves = 1
+	private groundLimit = 1
+	shortest = 0
 
 	// Let the eye clear a flight without changing either angle. Move both
 	// ends of the arm together, gently releasing the lift over the landing.
@@ -184,6 +186,14 @@ export class Room {
 		this.rise = (this.rise - rate * slope * dt) * decay
 		this.at.y += this.lift
 	}
+	private clearance(wall: Solid) {
+		// Stalls and sloping roofs also come through as floors. The lens
+		// can come closer to the hero to stay in front of an overhang.
+		const overhead = wall.y1 > this.at.y && (wall.name === 'roof' || wall.name === 'floor' || wall.name === 'stall')
+		// Beside the round tower, only a shoulder view fits on the parapet.
+		if (wall.name === 'house' && wall.radius > 0) return 0.8
+		return overhead ? 1.35 : this.length
+	}
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
 	private brush(wall: Solid, delta: Vec, ceiling: number) {
@@ -195,9 +205,7 @@ export class Room {
 		) {
 			return ceiling
 		}
-		// Stalls and sloping roofs also come through as floors. The lens
-		// can come closer to the hero to stay in front of an overhang.
-		const overhead = wall.y1 > this.at.y && (wall.name === 'roof' || wall.name === 'floor' || wall.name === 'stall')
+		const minimum = this.clearance(wall)
 		const away = apart(wall, this.at)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
@@ -212,7 +220,7 @@ export class Room {
 			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
 			const room = clamp((d - pad) / (radius - pad))
 			const reach = t + (1 - t) * room
-			if (overhead) this.eaves = smaller(this.eaves, reach)
+			if (minimum < this.shortest) this.shortest = smaller(this.shortest, larger(minimum, this.length * reach))
 			limit.value = smaller(limit.value, reach)
 		}
 		return limit.value
@@ -240,7 +248,8 @@ export class Room {
 	// A low orbit can outrun the spring on a hill. Let the lens ride
 	// just above the slope without turning it. At a cliff, find the
 	// last safe point instead of lifting the player out of the picture.
-	settle(out: Vec, delta: Vec, desired: number, length: number) {
+	settle(out: Vec, delta: Vec, desired: number) {
+		const length = this.length
 		const arm = smaller(desired, length * this.groundLimit + 0.65)
 		const eye = out.sum(this.at, delta, arm / length)
 		if (arm === length) return arm
@@ -268,7 +277,7 @@ export class Room {
 
 		const limit = {value: this.dips(this.at, end)}
 		this.groundLimit = this.stop
-		this.eaves = 1
+		this.shortest = larger(1.65, this.length * this.groundLimit)
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))

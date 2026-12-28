@@ -36,7 +36,7 @@ export class Camera {
 	readonly near = 0.18
 
 	constructor(land: Scenery) {
-		this.room = new Room(land)
+		this.room = new Room(land, LENGTH)
 		this.sight = new Sight(land, this.room, this.view)
 		this.track = new Tracking(this.sight, this.view, land.start.hero.yaw)
 	}
@@ -111,10 +111,7 @@ export class Camera {
 		// A hillside can force us closer than a wall. Start braking for
 		// it at the same speed, before the lens reaches the ground.
 		const room = LENGTH * this.room.reach(this.delta, dt, state)
-		const shortest = smaller(
-			clamp(LENGTH * this.room.groundLimit, 1.65, SHORTEST),
-			larger(1.35, LENGTH * this.room.eaves)
-		)
+		const shortest = smaller(this.room.shortest, SHORTEST)
 		const reach = larger(shortest, room)
 		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {
@@ -126,7 +123,7 @@ export class Camera {
 			this.clear += dt
 			if (this.clear > 0.3) this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
 		}
-		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, LENGTH)
+		this.arm = this.room.settle(this.view.eye, this.delta, this.arm)
 		this.view.look(this.track.yaw, -this.track.pitch)
 	}
 }
