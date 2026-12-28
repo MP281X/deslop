@@ -132,7 +132,7 @@ export class Practice implements FriendsSession {
 		pipe(
 			Array.range(FRIENDS, Number.decrement(ACTORS)),
 			Array.findFirst(slot => this.game.m.on[slot] !== 1),
-			Option.map(slot => this.game.join(slot, this.ahead(slot), {ground: 0, kind}))
+			Option.map(slot => this.game.join(slot, this.ahead(slot, ENEMY_KINDS[kind]?.build.k ?? 1), {ground: 0, kind}))
 		)
 	}
 
@@ -144,9 +144,9 @@ export class Practice implements FriendsSession {
 		for (const foe of this.foes) if (!foe.dead) foe.spend(foe.hp - foe.full)
 	}
 
-	private ahead(slot: number) {
-		// Metres in front of him.
-		const far = 4.5
+	private ahead(slot: number, size: number) {
+		// Metres in front of him, further off for a giant.
+		const far = larger(4.5, size * 4)
 		return Option.flatMap(this.me, me =>
 			this.game.place(
 				{
@@ -291,7 +291,7 @@ export class Practice implements FriendsSession {
 		forRange(1, Number.increment(MATES), slot => {
 			if (this.game.m.on[slot] === 1) this.put(slot, this.beside(slot))
 		})
-		for (const foe of this.foes) this.put(foe.slot, this.ahead(foe.slot))
+		for (const foe of this.foes) this.put(foe.slot, this.ahead(foe.slot, foe.k))
 	}
 
 	private put(slot: number, at: Option.Option<SpawnPoint>) {
