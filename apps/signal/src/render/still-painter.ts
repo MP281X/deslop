@@ -22,7 +22,8 @@ type Stroke = {readonly corners: number; readonly first: number}
 
 const ANY = {from: -Infinity, marks: -1, to: Infinity}
 // Which squares are drawn how: from and to so many metres away, and only strokes with these marks. The tuft shader makes
-// twelve blades at a joint and the last six scattered leaves at a drift; the empty ones on either side are left out. The
+// twelve blades at a joint and the last six scattered leaves at a drift; the empty ones on either side are left out. Far
+// off it lets fewer blades grow, each of them broader, so no more corners are sent than those that still stand. The
 // earth under the stones is one plain fan, whose corners the stone shader keeps behind those of the stones.
 const STROKES = {
 	bed: [
@@ -34,8 +35,13 @@ const STROKES = {
 		{...ANY, corners: 8, first: 100, from: 11}
 	],
 	tufts: [
-		{...ANY, corners: 168, first: 0, marks: 0},
-		{...ANY, corners: 72, first: 0, marks: Mark.Sprout},
+		{...ANY, corners: 168, first: 0, marks: 0, to: 24},
+		{...ANY, corners: 84, first: 0, from: 24, marks: 0, to: 50},
+		{...ANY, corners: 48, first: 0, from: 50, marks: 0},
+		{...ANY, corners: 36, first: 132, from: 24, marks: 0, to: 60},
+		{...ANY, corners: 72, first: 0, marks: Mark.Sprout, to: 24},
+		{...ANY, corners: 48, first: 0, from: 24, marks: Mark.Sprout, to: 50},
+		{...ANY, corners: 24, first: 0, from: 50, marks: Mark.Sprout},
 		{...ANY, corners: 36, first: 132, marks: Mark.Drift}
 	],
 	wash: [{...ANY, corners: 4, first: 0}]

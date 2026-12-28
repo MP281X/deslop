@@ -202,7 +202,7 @@ export class StillHand {
 			weight: 0.55 + 0.45 * big
 		}
 		if (foot.isSoil && foot.high > 0.5) {
-			this.tufts[this.tufts.length] = {...stroke, marks: 0, reach: 34, room: 0.5, seed: this.seed(), weight: 1}
+			this.tufts[this.tufts.length] = {...stroke, marks: 0, reach: 110, room: 0.5, seed: this.seed(), weight: 1}
 		}
 		if (foot.high > 0.35) {
 			this.wash[this.wash.length] = {
@@ -277,7 +277,7 @@ export class StillHand {
 			from,
 			marks: Mark.Sprout,
 			one: [-way[1], 0, way[0]],
-			reach: 24,
+			reach: 80,
 			room: 0.4,
 			seed: this.seed(),
 			to: [from[0] + way[0] * long, from[1], from[2] + way[1] * long],
@@ -294,7 +294,7 @@ export class StillHand {
 			from,
 			marks: Mark.Drift,
 			one: [-Math.sin(turn), 0, Math.cos(turn)],
-			reach: 32,
+			reach: 60,
 			room: wide,
 			seed: this.seed(),
 			to: [from[0] + Math.cos(turn) * wide, from[1], from[2] + Math.sin(turn) * wide],
