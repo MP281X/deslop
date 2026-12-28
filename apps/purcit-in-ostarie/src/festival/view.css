@@ -101,10 +101,9 @@ img {
 	width: 100%;
 	height: auto;
 }
-/* Black ink keeps its paper when the visitor's own colours turn the page dark. */
-h1 img,
-.intro::after {
-	background-color: var(--paper);
+/* Black lettering keeps its paper when the visitor's own colours turn the page dark. */
+h1 img {
+	background: var(--paper);
 	forced-color-adjust: none;
 }
 nav {
@@ -214,10 +213,12 @@ li::before {
 	background-image: url('./mascot.webp');
 	background-size: 100% 100%;
 }
-/* The visitor's own colours put a plate behind the words, wide enough to hide his head. */
+/* The visitor's own colours can turn the page dark, and put a plate behind the words wide enough to hide his head. */
 @media (forced-colors: active) {
 	.intro::after {
 		z-index: auto;
+		background-color: var(--paper);
+		forced-color-adjust: none;
 	}
 }
 /* Enlarged text grows the word up to the mascot. */
