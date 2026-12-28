@@ -184,41 +184,54 @@ export class Room {
 		this.rise = (this.rise - rate * slope * dt) * decay
 		this.at.y += this.lift
 	}
-	private clearance(wall: Solid, length: number) {
-		// Stalls and sloping roofs also come through as floors. The lens
-		// can come closer to the hero to stay in front of an overhang.
-		const overhead = wall.y1 > this.at.y && (wall.name === 'roof' || wall.name === 'floor' || wall.name === 'stall')
-		// Beside the round tower, only a shoulder view fits on the parapet.
-		if (wall.name === 'house' && wall.radius > 0) return 0.8
-		return overhead ? 1.35 : length
+	private overhead(wall: Solid) {
+		// Stalls and sloping roofs also come through as floors. Exclude tall
+		// terrace blocks and stair landings so open street stairs keep their distance.
+		if (wall.y1 <= this.at.y) return false
+		if (wall.name === 'roof' || wall.name === 'stall') return true
+		return wall.name === 'floor' && wall.y1 > this.at.y + 1.2 && wall.y1 - wall.y0 <= 3.5
+	}
+	private clearance(wall: Solid, length: number, away: number, pad: number) {
+		// Beside the round tower or right under a roof, stay in front of the
+		// surface instead of pushing the lens inside it.
+		if (wall.name === 'house' && wall.radius > 0) return smaller(0.8, larger(0.2, away - pad))
+		return this.overhead(wall) ? smaller(1.35, larger(0.35, away - pad)) : length
+	}
+	private allow(minimum: number, distance: number) {
+		if (minimum < this.shortest) this.shortest = smaller(this.shortest, larger(minimum, distance))
+	}
+	private skip(wall: Solid) {
+		return (
+			this.stairs &&
+			(tread(wall) || (wall.name === 'floor' && !this.overhead(wall))) &&
+			!through(wall, this.at, this.end, 0.06)
+		)
 	}
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
 	private brush(wall: Solid, delta: Vec, ceiling: number, length: number) {
 		// Do not treat clear space above a stair or its landing as a wall.
-		if (
-			this.stairs &&
-			(tread(wall) || (wall.name === 'floor' && wall.y1 <= this.at.y)) &&
-			!through(wall, this.at, this.end, 0.06)
-		) {
-			return ceiling
-		}
-		const minimum = this.clearance(wall, length)
+		if (this.skip(wall)) return ceiling
 		const away = apart(wall, this.at)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
-		if (through(wall, this.at, this.end)) this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
+		const minimum = this.clearance(wall, length, away, pad)
+		if (through(wall, this.at, this.end)) {
+			const hit = larger(0, CUT.from - 0.045)
+			this.stop = smaller(this.stop, hit)
+			this.allow(minimum, length * hit)
+		}
 		const limit = {value: smaller(this.stop, ceiling)}
 		const radius = smaller(away, 1.8)
 		for (const i of SAMPLES) {
 			const t = i / 14
-			if (t > limit.value + 0.08) break
+			if (t > (minimum < this.shortest ? larger(limit.value, this.shortest / length) : limit.value) + 0.08) break
 			const point = this.sample.sum(this.at, delta, t)
 			// A horizontal street under the arm cannot push it in sideways.
 			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
 			const room = clamp((d - pad) / (radius - pad))
 			const reach = t + (1 - t) * room
-			if (minimum < this.shortest) this.shortest = smaller(this.shortest, larger(minimum, length * reach))
+			this.allow(minimum, length * reach)
 			limit.value = smaller(limit.value, reach)
 		}
 		return limit.value
