@@ -10,7 +10,7 @@ import type {Air} from './sheet.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
 import {exactCos, exactHypot, exactSin} from '#rules/exact.ts'
-import {atNum, clamp, forRange, smaller} from '#rules/math.ts'
+import {clamp, forRange, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // Metres a second: of what goes beyond, in a flight, the cloth feels nothing and is carried along.
@@ -185,7 +185,7 @@ export class Drapes {
 			const c = this.ahead[axis]
 			const at = bone.at[axis] + off[axis] + (by[row] ?? 0)
 			this.pose.pieces.set(
-				[a, b, c, at - a * atNum(joint, 0) - b * atNum(joint, 1) - c * atNum(joint, 2)],
+				[a, b, c, at - a * (joint[0] ?? 0) - b * (joint[1] ?? 0) - c * (joint[2] ?? 0)],
 				index * 12 + row * 4
 			)
 		})

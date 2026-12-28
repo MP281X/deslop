@@ -7,7 +7,7 @@ import {Mosaics} from './mosaic.ts'
 import {StillHand} from './still-lines.ts'
 import type {StillInk} from './still-lines.ts'
 
-import {atNum, forRange, larger, mostOf} from '#rules/math.ts'
+import {f32, forRange, larger, mostOf, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const WALL_KINDS: readonly number[] = [20, 21, 22, 25, 27, 32]
@@ -197,16 +197,16 @@ function packMarks(layer: BlockLayer) {
 	const count = Math.floor(instances.length / 20)
 	forRange(0, count, index => {
 		const i = index * 20
-		const rule = instances[i + 15] ?? 0
-		const mat = instances[i + 3] ?? 0
+		const rule = f32(instances, i + 15)
+		const mat = f32(instances, i + 3)
 		if (rule !== 1 || !Array.contains(WALL_KINDS, mat)) return
-		const x = instances[i + 12] ?? 0
-		const y = instances[i + 13] ?? 0
-		const z = instances[i + 14] ?? 0
-		const u = instances[i + 11] ?? 0
+		const x = f32(instances, i + 12)
+		const y = f32(instances, i + 13)
+		const z = f32(instances, i + 14)
+		const u = f32(instances, i + 11)
 		Option.map(matchWallGroup(walls, x, z, u), found => {
-			const half = 0.5 * Math.hypot(instances[i] ?? 0, instances[i + 2] ?? 0)
-			const height = 0.5 * Math.abs((instances[i + 5] ?? 0) === 0 ? (instances[i + 9] ?? 0) : (instances[i + 5] ?? 0))
+			const half = 0.5 * Math.hypot(f32(instances, i), f32(instances, i + 2))
+			const height = 0.5 * Math.abs(f32(instances, i + 5) === 0 ? f32(instances, i + 9) : f32(instances, i + 5))
 			instances.set([words.length / 4], i + 19)
 			const salt = ((Math.trunc(found.wall.house) * 0x04_59_ca_f5) % 4_294_967_296) / 4_294_967_296
 			const keptLeaks = Array.filter(
@@ -274,9 +274,9 @@ type MutableCell = {
 }
 
 function resolveMaterialType(instances: Float32Array, i: number, mesh: number, signs: Float32Array) {
-	const baseType = classifyMaterial(Math.trunc(atNum(instances, i + 3)), mesh, atNum(instances, i + 15))
+	const baseType = classifyMaterial(Math.trunc(f32(instances, i + 3)), mesh, f32(instances, i + 15))
 	if (baseType !== 5 && baseType !== 6) return baseType
-	const markKey = instances[i + 19] ?? 0
+	const markKey = f32(instances, i + 19)
 	const leaks = markKey < 2 ? -1 : signs[markKey * 4 + 5]
 	return Predicate.isNotUndefined(leaks) && leaks <= 2 ? 8 + Number.increment(leaks) * 2 + (baseType - 5) : baseType
 }
@@ -312,9 +312,9 @@ function shouldKeepEdge(options: {
 	readonly sizeY: number
 	readonly sizeZ: number
 }) {
-	const along = Math.abs(atNum(options.edgeData, options.base) - atNum(options.edgeData, options.base + 4)) > 0.8
-	const ey = (atNum(options.edgeData, Number.increment(options.base)) + atNum(options.edgeData, options.base + 5)) * 0.5
-	const ez = (atNum(options.edgeData, options.base + 2) + atNum(options.edgeData, options.base + 6)) * 0.5
+	const along = Math.abs(f32(options.edgeData, options.base) - f32(options.edgeData, options.base + 4)) > 0.8
+	const ey = (f32(options.edgeData, Number.increment(options.base)) + f32(options.edgeData, options.base + 5)) * 0.5
+	const ez = (f32(options.edgeData, options.base + 2) + f32(options.edgeData, options.base + 6)) * 0.5
 	if (options.isSlab && (!along || ey >= 0 || options.sizeZ <= 0.12 || options.sizeY <= 0.076)) return false
 	const treadDir = options.rule < 0 ? -1 : 1
 	if (options.isTread && (!along || ey <= 0 || ez * treadDir >= 0 || options.sizeX <= 1.3 || options.sizeY >= 0.52)) {
@@ -346,19 +346,19 @@ function collectInstanceEdges(options: {
 	readonly team: (id: number, bytes: number, type: number, mesh: number) => number
 }) {
 	const sizeX = Math.hypot(
-		options.instances[options.i] ?? 0,
-		options.instances[Number.increment(options.i)] ?? 0,
-		options.instances[options.i + 2] ?? 0
+		f32(options.instances, options.i),
+		f32(options.instances, Number.increment(options.i)),
+		f32(options.instances, options.i + 2)
 	)
 	const sizeY = Math.hypot(
-		options.instances[options.i + 4] ?? 0,
-		options.instances[options.i + 5] ?? 0,
-		options.instances[options.i + 6] ?? 0
+		f32(options.instances, options.i + 4),
+		f32(options.instances, options.i + 5),
+		f32(options.instances, options.i + 6)
 	)
 	const sizeZ = Math.hypot(
-		options.instances[options.i + 8] ?? 0,
-		options.instances[options.i + 9] ?? 0,
-		options.instances[options.i + 10] ?? 0
+		f32(options.instances, options.i + 8),
+		f32(options.instances, options.i + 9),
+		f32(options.instances, options.i + 10)
 	)
 	const isWall = options.rule === 1
 	const isTread = options.k === 38 || options.k === 23
@@ -412,12 +412,10 @@ function isShellPiece(k: number, mesh: number, span: number) {
 }
 
 function computeBoundRadius(instances: Float32Array, i: number, motion: number, pad: number) {
-	const dx = Math.abs(atNum(instances, i)) + Math.abs(atNum(instances, i + 4)) + Math.abs(atNum(instances, i + 8))
+	const dx = Math.abs(f32(instances, i)) + Math.abs(f32(instances, i + 4)) + Math.abs(f32(instances, i + 8))
 	const dy =
-		Math.abs(atNum(instances, Number.increment(i))) +
-		Math.abs(atNum(instances, i + 5)) +
-		Math.abs(atNum(instances, i + 9))
-	const dz = Math.abs(atNum(instances, i + 2)) + Math.abs(atNum(instances, i + 6)) + Math.abs(atNum(instances, i + 10))
+		Math.abs(f32(instances, Number.increment(i))) + Math.abs(f32(instances, i + 5)) + Math.abs(f32(instances, i + 9))
+	const dz = Math.abs(f32(instances, i + 2)) + Math.abs(f32(instances, i + 6)) + Math.abs(f32(instances, i + 10))
 	const moving = motion > 0 && (motion < 7 || motion >= 10)
 	const movingPad = motion === 5 || (motion >= 3 && motion < 4) ? 20 : 7
 	return {
@@ -428,7 +426,7 @@ function computeBoundRadius(instances: Float32Array, i: number, motion: number, 
 }
 
 function square(instances: Float32Array, at: number) {
-	return atNum(instances, at) ** 2 + atNum(instances, Number.increment(at)) ** 2 + atNum(instances, at + 2) ** 2
+	return f32(instances, at) ** 2 + f32(instances, Number.increment(at)) ** 2 + f32(instances, at + 2) ** 2
 }
 
 function getOrCreateCell(
@@ -471,7 +469,7 @@ function wallOf(instances: Float32Array, i: number, mesh: number, k: number, bou
 	if ((mesh !== 0 && mesh !== 4) || bound.moving || k === 7 || k === 15) return Option.none<Occluder>()
 	function point(offset: number) {
 		const at = i + offset
-		return Tuple.make(atNum(instances, at), atNum(instances, Number.increment(at)), atNum(instances, at + 2))
+		return Tuple.make(f32(instances, at), f32(instances, Number.increment(at)), f32(instances, at + 2))
 	}
 	const axis = [point(0), point(4), point(8)] as const
 	const sizes = pipe(
@@ -479,8 +477,8 @@ function wallOf(instances: Float32Array, i: number, mesh: number, k: number, bou
 		Array.map(v => Math.hypot(...v)),
 		Array.sort(Number.Order)
 	)
-	const size = atNum(sizes, 2) * atNum(sizes, 1)
-	if (atNum(sizes, 1) < 1.2 || size < 4) return Option.none<Occluder>()
+	const size = (sizes[2] ?? 0) * (sizes[1] ?? 0)
+	if ((sizes[1] ?? 0) < 1.2 || size < 4) return Option.none<Occluder>()
 	return Option.some<Occluder>({
 		at: point(12),
 		axis,
@@ -551,19 +549,19 @@ export function prepareCells(
 
 	forRange(0, Math.floor(runs.length / 8), runIndex => {
 		const ix = runIndex * 8
-		const mesh = runs[ix + 4] ?? 0
-		const start = runs[ix + 5] ?? 0
-		const end = start + (runs[ix + 6] ?? 0)
-		const pen = start + (runs[ix + 7] ?? 0)
+		const mesh = u32(runs, ix + 4)
+		const start = u32(runs, ix + 5)
+		const end = start + u32(runs, ix + 6)
+		const pen = start + u32(runs, ix + 7)
 		const shape = shapes[mesh]
 		if (Predicate.isUndefined(shape)) return
 		forRange(start, end, j => {
 			const i = 20 * j
-			const k = Math.trunc(atNum(instances, i + 3))
-			const x = atNum(instances, i + 12)
-			const y = atNum(instances, i + 13)
-			const z = atNum(instances, i + 14)
-			const bound = computeBoundRadius(instances, i, atNum(instances, i + 7), shape.pad)
+			const k = Math.trunc(f32(instances, i + 3))
+			const x = f32(instances, i + 12)
+			const y = f32(instances, i + 13)
+			const z = f32(instances, i + 14)
+			const bound = computeBoundRadius(instances, i, f32(instances, i + 7), shape.pad)
 			rays.set([x, y, z, bound.radius], j * 4)
 			Option.map(wallOf(instances, i, mesh, k, bound), box => {
 				walls[walls.length] = box
@@ -584,7 +582,7 @@ export function prepareCells(
 				tiny[j] = (0.25 * length2) / small.px ** 2
 				if (Predicate.isNotUndefined(last)) {
 					least[2 * j] = Number.increment(team(0, 1, type, last.id))
-					tiny2[j] = atNum(tiny, j) * (small.px / last.px) ** 2
+					tiny2[j] = f32(tiny, j) * (small.px / last.px) ** 2
 				}
 			})
 			const mirrored = last?.id ?? Option.match(low, {onNone: () => mesh, onSome: Struct.get('id')})
@@ -595,7 +593,7 @@ export function prepareCells(
 			}
 			// Its edges are among the hand's own lines.
 			if (drawn[j] === 1) return
-			const rule = atNum(instances, i + 15)
+			const rule = f32(instances, i + 15)
 			function rim(kind: number) {
 				meta[p + 2] = Number.increment(team(3, 1, kind, mesh))
 				Option.map(low, small => {

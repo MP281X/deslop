@@ -42,9 +42,15 @@ function collectBuffers(result: StretchBuildResult) {
 					drawing.regions.strokes,
 					drawing.regions.tiny,
 					drawing.regions.tiny2,
+					drawing.ink.bed.balls,
+					drawing.ink.bed.rows,
+					drawing.ink.lines.balls,
 					drawing.ink.lines.rows,
+					drawing.ink.stones.balls,
 					drawing.ink.stones.rows,
+					drawing.ink.tufts.balls,
 					drawing.ink.tufts.rows,
+					drawing.ink.wash.balls,
 					drawing.ink.wash.rows
 				]) {
 					add(list.buffer)

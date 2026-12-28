@@ -6,7 +6,7 @@ import type {Picture} from './effects.ts'
 
 import type {Bolt} from '#render/storm.ts'
 import {nearby} from '#render/storm.ts'
-import {larger, smaller, smooth} from '#rules/math.ts'
+import {f32, larger, smaller, smooth} from '#rules/math.ts'
 
 const LAST = 1.5
 
@@ -31,7 +31,7 @@ export class Lightning {
 		const light = frame.calm
 			? 0.45 * smooth(age, 0, 0.5) * (1 - smooth(age, 0.7, LAST))
 			: larger(1 - 0.58 * smooth(age, 0.09, 0.24), 0.72 * smooth(age, 0.29, 0.32)) * (1 - smooth(age, 0.42, 1.3))
-		if (light * bolt.size > (this.flash[3] ?? 0)) {
+		if (light * bolt.size > f32(this.flash, 3)) {
 			const dx = bolt.x - frame.cam[0]
 			const dz = bolt.z - frame.cam[2]
 			const d = Math.hypot(dx, dz)

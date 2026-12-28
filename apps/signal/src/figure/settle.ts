@@ -7,7 +7,7 @@ import opening from './opening.json' with {type: 'json'}
 
 import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple} from '#render/engine.ts'
-import {atNum, ease, forRange, larger, lerp} from '#rules/math.ts'
+import {ease, f32, forRange, larger, lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const AXES = ['x', 'y', 'z'] as const
@@ -26,17 +26,17 @@ function blend(points: Float32Array, rest: readonly number[], by: Vec, share: nu
 		const sign = row === 1 ? 1 : -1
 		forRange(0, points.length / 3, point => {
 			const i = point * 3 + row
-			points.set([lerp(atNum(points, i), by[axis] + sign * atNum(rest, i), share)], i)
+			points.set([lerp(f32(points, i), by[axis] + sign * (rest[i] ?? 0), share)], i)
 		})
 	})
 }
 
 function jointAt(matrix: ArrayLike<number>, q: number, joint: readonly number[]) {
 	return (
-		atNum(matrix, q) * atNum(joint, 0) +
-		atNum(matrix, Number.increment(q)) * atNum(joint, 1) +
-		atNum(matrix, q + 2) * atNum(joint, 2) +
-		atNum(matrix, q + 3)
+		(matrix[q] ?? 0) * (joint[0] ?? 0) +
+		(matrix[Number.increment(q)] ?? 0) * (joint[1] ?? 0) +
+		(matrix[q + 2] ?? 0) * (joint[2] ?? 0) +
+		(matrix[q + 3] ?? 0)
 	)
 }
 
@@ -125,21 +125,24 @@ export class Arrival {
 			this.shareOf[6 + row] = lerp(p, this.base[axis] + sign * a, this.share)
 			forRange(0, 2, column => {
 				this.shareOf[column * 3 + row] = lerp(
-					atNum(matrix, q + column),
-					sign * atNum(opening.pieces, q + column),
+					f32(matrix, q + column),
+					sign * (opening.pieces[q + column] ?? 0),
 					this.share
 				)
 			})
 		})
 		Array.forEach(AXES, (axis, row) => {
-			this.x[axis] = atNum(this.shareOf, row)
-			this.y[axis] = atNum(this.shareOf, row + 3)
-			this.joint[axis] = atNum(this.shareOf, row + 6)
+			this.x[axis] = f32(this.shareOf, row)
+			this.y[axis] = f32(this.shareOf, row + 3)
+			this.joint[axis] = f32(this.shareOf, row + 6)
 		})
 		this.x.unit()
 		this.y.add(this.x, -this.x.dot(this.y)).unit()
 		this.z.cross(this.x, this.y)
-		this.joint.add(this.x, -atNum(joint, 0)).add(this.y, -atNum(joint, 1)).add(this.z, -atNum(joint, 2))
+		this.joint
+			.add(this.x, -(joint[0] ?? 0))
+			.add(this.y, -(joint[1] ?? 0))
+			.add(this.z, -(joint[2] ?? 0))
 		Array.forEach(AXES, (axis, row) => {
 			matrix.set([this.x[axis], this.y[axis], this.z[axis], this.joint[axis]], start + row * 4)
 		})

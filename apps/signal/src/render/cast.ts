@@ -1,4 +1,3 @@
-// Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
 import {Array, Effect, MutableHashMap, Option, Predicate, Struct, pipe} from 'effect'
 
 import paintShader from './cast-paint.wgsl?raw'
@@ -10,7 +9,8 @@ import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
 
 import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
-import {atNum} from '#rules/math.ts'
+// Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
+import {f32} from '#rules/math.ts'
 
 // Where a foot's contact lies, seen from its bone.
 const SOLES = [
@@ -409,7 +409,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 						Array.flatMap(SOLES, sole => [
 							...Array.map([0, 4, 8], row => {
 								const m = 12 * sole.bone + row
-								return sole.across * atNum(slot.words, m) + 0.056 * atNum(slot.words, m + 2) + atNum(slot.words, m + 3)
+								return sole.across * f32(slot.words, m) + 0.056 * f32(slot.words, m + 2) + f32(slot.words, m + 3)
 							}),
 							1
 						])

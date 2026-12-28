@@ -11,7 +11,7 @@ import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
-import {clamp, smooth} from '#rules/math.ts'
+import {clamp, f64, smooth} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 // Metres from the eye beyond which nobody is drawn.
@@ -109,7 +109,7 @@ export class Actors {
 		if (nth === 0 || nth > FRIENDS) return false
 		const one = Option.getOrUndefined(MutableHashMap.get(this.dressed, nth))
 		if (Predicate.isUndefined(one)) return false
-		const waiting = Option.exists(line.session, session => (session.away[Number.decrement(nth)] ?? 0) > line.now)
+		const waiting = Option.exists(line.session, session => f64(session.away, Number.decrement(nth)) > line.now)
 		one.fade = Number.min(waiting ? 0.76 : 1, one.fade + seconds * 3.6)
 		if (one.fade >= 1) return false
 		Option.map(this.cast.read(nth), slot => {

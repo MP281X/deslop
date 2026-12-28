@@ -6,7 +6,7 @@ import {Shape, listAt} from './solids.ts'
 import type {HullEdge, Solid, SolidGrid} from './solids.ts'
 import {apart, dot, minus, moved, part, scaled, towards} from './triple.ts'
 
-import {atNum, larger, mostOf, smaller} from '#rules/math.ts'
+import {larger, mostOf, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // The cells around one, in the order they are looked through.
@@ -122,7 +122,7 @@ class HullLine {
 							from: part(this.from, this.to, first, steps),
 							isFirst: first === 0,
 							isLast: last === steps,
-							kind: atNum(kinds, first),
+							kind: kinds[first] ?? 0,
 							to: part(this.from, this.to, last, steps)
 						} satisfies StillEdge)
 			)

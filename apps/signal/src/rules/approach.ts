@@ -6,7 +6,7 @@ import type {Chronicle} from './events.ts'
 import {exactAtan2, exactExp, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import type {Dice} from './foe-mind.ts'
-import {atNum, larger, smaller, wrap} from './math.ts'
+import {f64, larger, smaller, wrap} from './math.ts'
 import {Search} from './search.ts'
 import type {Tape} from './tape.ts'
 import {straight} from './terrain.ts'
@@ -61,16 +61,16 @@ export class Approach {
 		return !this.direct && !this.me.act.on && this.me.alt <= 0
 	}
 	private get x() {
-		return atNum(this.road, this.leg * 4)
+		return f64(this.road, this.leg * 4)
 	}
 	private get z() {
-		return atNum(this.road, Number.increment(this.leg * 4))
+		return f64(this.road, Number.increment(this.leg * 4))
 	}
 	private get y() {
-		return atNum(this.road, this.leg * 4 + 2)
+		return f64(this.road, this.leg * 4 + 2)
 	}
 	private get kind() {
-		return atNum(this.road, this.leg * 4 + 3)
+		return f64(this.road, this.leg * 4 + 3)
 	}
 	private get near() {
 		return exactHypot(this.x - this.me.place.x, this.z - this.me.place.z)
@@ -162,7 +162,7 @@ export class Approach {
 			this.legs = -n
 			const i = Number.decrement(larger(1, -n)) * 4
 			if (n === 0) this.post.set(this.me.place)
-			else this.post.put(atNum(this.road, i), 0, atNum(this.road, Number.increment(i)))
+			else this.post.put(f64(this.road, i), 0, f64(this.road, Number.increment(i)))
 		}
 		while (this.leg < Number.decrement(this.legs) && this.kind === 0 && this.near < 0.6) this.leg += 1
 	}
@@ -194,7 +194,7 @@ export class Approach {
 		const at: Vec = this.me.place
 		const tried = Array.some(
 			PAIRS,
-			i => exactHypot(atNum(this.bars, i) - at.x, atNum(this.bars, Number.increment(i)) - at.z) < 0.5
+			i => exactHypot(f64(this.bars, i) - at.x, f64(this.bars, Number.increment(i)) - at.z) < 0.5
 		)
 		if (!this.can || tried || !this.wedged) {
 			this.fail(x, z)

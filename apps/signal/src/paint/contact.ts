@@ -6,7 +6,7 @@ import {DYE, MARK, STRIDE, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import type {Sweep} from './sweep.ts'
 
-import {atNum, clamp, forRange, larger, smaller, smooth} from '#rules/math.ts'
+import {clamp, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Vec, roundPoint} from '#rules/vector.ts'
 
 const LENGTH = 17
@@ -129,7 +129,7 @@ export class Contact {
 		const first = pen.count
 		pen.strip(LENGTH, {flat: false}, k < 2 ? 0 : 0.22 + (0.5 * Number.decrement(k)) / (frames - 2), (point, t, i) => {
 			point.set(this.path[i] ?? point)
-			point.setTip(width * 1.25 * Math.sin(Math.PI * t ** 1.5) ** 0.8 + 0.002, 1.5 * larger(0, atNum(DRY, k) - t))
+			point.setTip(width * 1.25 * Math.sin(Math.PI * t ** 1.5) ** 0.8 + 0.002, 1.5 * larger(0, (DRY[k] ?? 0) - t))
 		})
 		forRange(first, pen.count, i => {
 			pen.vertices.set(

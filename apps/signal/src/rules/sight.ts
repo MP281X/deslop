@@ -1,8 +1,9 @@
-// Whom one phone replays: whole fights only, so that nothing it works out depends on somebody it does not have.
 import {Array, Function, Number} from 'effect'
 
 import type {ActorView} from './actor.ts'
 import type {Game} from './game.ts'
+// Whom one phone replays: whole fights only, so that nothing it works out depends on somebody it does not have.
+import {f64, u32} from './math.ts'
 import {ACTORS, FRIENDS, HZ} from './wire.ts'
 
 // Metres a phone sees, within which two are in one fight, and within which a friend counts for an enemy's life.
@@ -39,7 +40,7 @@ function spread(scene: Scene, inside: readonly boolean[]): readonly boolean[] {
 
 // Another one in the same place is another number.
 function whoIs(game: Game, slot: number) {
-	return Number.increment(game.m.born[slot] ?? 0)
+	return Number.increment(u32(game.m.born, slot))
 }
 
 export class Sight {
@@ -76,7 +77,7 @@ export class Sight {
 					(self?.on === true &&
 						game.v[slot]?.on === true &&
 						this.has[slot] === whoIs(game, slot) &&
-						(this.until[slot] ?? 0) > game.m.tick)
+						f64(this.until, slot) > game.m.tick)
 			)
 		)
 		this.next = Array.map(whole, (isIn, slot) => (isIn ? whoIs(game, slot) : 0))

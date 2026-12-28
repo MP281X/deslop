@@ -4,7 +4,7 @@ import {Array, MutableRef, Number} from 'effect'
 import {ART} from './packs.ts'
 import type {FigurePack} from './packs.ts'
 
-import {atNum, forRange, smaller} from '#rules/math.ts'
+import {forRange, smaller} from '#rules/math.ts'
 import {paintLevels, putBytes} from '#stretch/press.ts'
 import type {Press} from '#stretch/press.ts'
 
@@ -21,9 +21,9 @@ export type FigureMesh = {
 }
 
 function toUnit(from: Int32Array, at: number) {
-	const x = atNum(from, at)
-	const y = atNum(from, Number.increment(at))
-	const z = atNum(from, at + 2)
+	const x = from[at] ?? 0
+	const y = from[Number.increment(at)] ?? 0
+	const z = from[at + 2] ?? 0
 	const far = Math.hypot(x, y, z)
 	return far > 0 ? [x / far, y / far, z / far] : [0, 0, 0]
 }
@@ -76,20 +76,20 @@ export class Unpacker {
 			const o = i * POINT
 			const v = i * 24
 			// Of the fine parts, twice as fine.
-			const scale = Math.floor(atNum(from, o) / 256) % 256 >= 2 ? 4096 : 2048
+			const scale = Math.floor((from[o] ?? 0) / 256) % 256 >= 2 ? 4096 : 2048
 			forRange(0, 3, j => {
-				verts.setFloat32(v + j * 4, atNum(from, o + 2 + j) / scale, true)
+				verts.setFloat32(v + j * 4, (from[o + 2 + j] ?? 0) / scale, true)
 			})
 			forRange(0, 8, j => {
-				verts.setInt8(v + 12 + j, atNum(from, o + 5 + j))
+				verts.setInt8(v + 12 + j, from[o + 5 + j] ?? 0)
 			})
-			verts.setUint16(v + 20, atNum(from, o), true)
-			verts.setUint16(v + 22, atNum(from, Number.increment(o)), true)
-			flat.setUint16(i * 8, smaller(65_535, atNum(from, o + 13) * 16), true)
-			flat.setUint16(i * 8 + 2, smaller(65_535, atNum(from, o + 14) * 16), true)
-			flat.setUint8(i * 8 + 4, atNum(from, o + 15))
-			flat.setUint8(i * 8 + 5, atNum(from, o + 16))
-			flat.setUint16(i * 8 + 6, atNum(from, o + 17), true)
+			verts.setUint16(v + 20, from[o] ?? 0, true)
+			verts.setUint16(v + 22, from[Number.increment(o)] ?? 0, true)
+			flat.setUint16(i * 8, smaller(65_535, (from[o + 13] ?? 0) * 16), true)
+			flat.setUint16(i * 8 + 2, smaller(65_535, (from[o + 14] ?? 0) * 16), true)
+			flat.setUint8(i * 8 + 4, from[o + 15] ?? 0)
+			flat.setUint8(i * 8 + 5, from[o + 16] ?? 0)
+			flat.setUint16(i * 8 + 6, from[o + 17] ?? 0, true)
 		})
 		return {flat: new Uint8Array(flat.buffer), verts: new Uint8Array(verts.buffer)}
 	}
@@ -100,14 +100,14 @@ export class Unpacker {
 		forRange(0, this.pack.strokes, i => {
 			const o = i * STROKE
 			strokes.set(
-				Array.makeBy(6, j => atNum(from, o + j) / 2048),
+				Array.makeBy(6, j => (from[o + j] ?? 0) / 2048),
 				o
 			)
 			strokes.set(toUnit(from, o + 6), o + 6)
 			strokes.set(toUnit(from, o + 9), o + 9)
-			strokes[o + 12] = atNum(from, o + 12) / 4
-			strokes[o + 13] = (atNum(from, o + 13) * 5) / 1024
-			kinds[o + 14] = atNum(from, o + 14)
+			strokes[o + 12] = (from[o + 12] ?? 0) / 4
+			strokes[o + 13] = ((from[o + 13] ?? 0) * 5) / 1024
+			kinds[o + 14] = from[o + 14] ?? 0
 		})
 		return new Uint8Array(strokes.buffer)
 	}
@@ -118,7 +118,7 @@ export class Unpacker {
 		Array.forEach(this.pack.cuts, (length, colour) => {
 			const top = this.press.mark()
 			const packed = putBytes(this.press, this.bytes.subarray(read.current, read.current + length))
-			this.press.soft(at + colour, 4, ART.w, ART.h, atNum(this.pack.steps, colour), packed)
+			this.press.soft(at + colour, 4, ART.w, ART.h, this.pack.steps[colour] ?? 0, packed)
 			this.press.drop(top)
 			read.current += length
 		})

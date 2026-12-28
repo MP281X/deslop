@@ -7,7 +7,7 @@ import type {Pen} from './pen.ts'
 
 import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {atNum, clamp, larger, lerp, smaller, smooth} from '#rules/math.ts'
+import {clamp, f32, f64, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const HOLD = 32
@@ -23,9 +23,9 @@ const LINES: readonly LineSpec[] = [
 export function bone(matrix: Float32Array, nth: number, height: number, point: Vec) {
 	const start = nth * 12
 	return point.put(
-		Math.fround(atNum(matrix, Number.increment(start)) * height + atNum(matrix, start + 3)),
-		Math.fround(atNum(matrix, start + 5) * height + atNum(matrix, start + 7)),
-		Math.fround(atNum(matrix, start + 9) * height + atNum(matrix, start + 11))
+		Math.fround(f32(matrix, Number.increment(start)) * height + f32(matrix, start + 3)),
+		Math.fround(f32(matrix, start + 5) * height + f32(matrix, start + 7)),
+		Math.fround(f32(matrix, start + 9) * height + f32(matrix, start + 11))
 	)
 }
 
@@ -59,10 +59,10 @@ class Line {
 		const last = Number.decrement(trail.count)
 		const range = smaller(last, Number.decrement(HOLD))
 		const seek = {i: 0}
-		while (seek.i < range && atNum(this.distances, seek.i) < distance) seek.i = Number.increment(seek.i)
+		while (seek.i < range && f64(this.distances, seek.i) < distance) seek.i = Number.increment(seek.i)
 		const prev = larger(0, Number.decrement(seek.i))
-		const from = atNum(this.distances, seek.i)
-		const to = atNum(this.distances, prev)
+		const from = f64(this.distances, seek.i)
+		const to = f64(this.distances, prev)
 		const u = from > to ? clamp((from - distance) / (from - to)) : 0
 		point.between(this.sample(last - seek.i), this.sample(last - prev), u).add(trail.dir, -larger(0, distance - from))
 		point.put(point.x, larger(trail.low, point.y + this.spec.offset), point.z)
@@ -75,10 +75,10 @@ class Line {
 			this.distances[i] = this.difference.difference(end, this.sample(last - i)).dot(trail.dir)
 		}
 		const gap = 0.34 + 0.05 * this.nth
-		const far = atNum(this.distances, Number.decrement(count))
+		const far = f64(this.distances, Number.decrement(count))
 		if (far < gap + 0.25) return
 		const more = trail.speed > 0 ? clamp(trail.speed / 9, 0.6, 3.4) : 1
-		const from = lerp(smaller(far + 0.25, this.spec.long * more + gap), gap, trail.on ? 0 : atNum(EAT, step))
+		const from = lerp(smaller(far + 0.25, this.spec.long * more + gap), gap, trail.on ? 0 : (EAT[step] ?? 0))
 		const seed = trail.seed + this.nth * 0.13
 		const width = this.spec.width * more
 		for (const edge of [true, false]) {

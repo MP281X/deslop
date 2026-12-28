@@ -5,7 +5,7 @@ import {Array, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 import {Crossing} from './crossing.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Ride} from './land.ts'
-import {atNum, clamp, forRange, larger, smaller} from './math.ts'
+import {clamp, f64, forRange, larger, smaller} from './math.ts'
 import type {Parcel} from './parcel.ts'
 import {makeBox, makePost, Solid} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -47,24 +47,24 @@ class Feature {
 	private wall = Option.none<Solid>()
 	private last = 0
 	constructor(row: Float64Array, points: Float64Array, names: readonly string[], works: Crossing) {
-		this.x = atNum(row, 0)
-		this.low = atNum(row, 1)
-		this.z = atNum(row, 2)
-		this.height = atNum(row, 3)
-		this.far = atNum(row, 4)
-		this.radius = atNum(row, 5)
-		this.hx = atNum(row, 6)
-		this.hz = atNum(row, 7)
-		this.angle = atNum(row, 8)
+		this.x = f64(row, 0)
+		this.low = f64(row, 1)
+		this.z = f64(row, 2)
+		this.height = f64(row, 3)
+		this.far = f64(row, 4)
+		this.radius = f64(row, 5)
+		this.hx = f64(row, 6)
+		this.hz = f64(row, 7)
+		this.angle = f64(row, 8)
 		this.cos = exactCos(this.angle)
 		this.sin = exactSin(this.angle)
-		this.name = names[atNum(row, 9)] ?? 'rock'
-		this.move = atNum(row, 10)
+		this.name = names[f64(row, 9)] ?? 'rock'
+		this.move = f64(row, 10)
 		this.by = works.offset(this.move)
-		this.points = points.subarray(atNum(row, 11), atNum(row, 12))
-		this.base = atNum(row, 13)
-		this.ax = atNum(row, 14)
-		this.az = atNum(row, 15)
+		this.points = points.subarray(f64(row, 11), f64(row, 12))
+		this.base = f64(row, 13)
+		this.ax = f64(row, 14)
+		this.az = f64(row, 15)
 	}
 
 	get deck() {
@@ -88,9 +88,9 @@ class Feature {
 		const i = {at: 0}
 		while (i.at < this.points.length) {
 			const j = (i.at + 2) % this.points.length
-			const a = atNum(this.points, i.at)
-			const b = atNum(this.points, Number.increment(i.at))
-			const c = (atNum(this.points, j) - a) * (z - b) - (atNum(this.points, Number.increment(j)) - b) * (x - a)
+			const a = f64(this.points, i.at)
+			const b = f64(this.points, Number.increment(i.at))
+			const c = (f64(this.points, j) - a) * (z - b) - (f64(this.points, Number.increment(j)) - b) * (x - a)
 			if (c > 0) sides.left = true
 			if (c < 0) sides.right = true
 			if (sides.left && sides.right) return false
@@ -104,8 +104,8 @@ class Feature {
 		const dx = at.x - this.x - this.by.x
 		const dz = at.z - this.z - this.by.z
 		if (dx * dx + dz * dz > 12) return
-		const x = atNum(this.points, 2) - atNum(this.points, 0)
-		const z = atNum(this.points, 3) - atNum(this.points, 1)
+		const x = f64(this.points, 2) - f64(this.points, 0)
+		const z = f64(this.points, 3) - f64(this.points, 1)
 		const width = exactHypot(x, z)
 		const side = width / 2
 		const across = (dx * z - dz * x) / width
@@ -183,7 +183,7 @@ export class Line {
 		const scan = (from: number, to: number, step: number) => {
 			const n = {at: from}
 			while (n.at < to) {
-				const d = (atNum(this.path, n.at) - x) ** 2 + (atNum(this.path, Number.increment(n.at)) - z) ** 2
+				const d = (f64(this.path, n.at) - x) ** 2 + (f64(this.path, Number.increment(n.at)) - z) ** 2
 				if (d < best.d) {
 					best.d = d
 					best.i = n.at
@@ -197,10 +197,10 @@ export class Line {
 	}
 	street(x: number, z: number, y: number, ground: number) {
 		const i = this.closest(x, z).i
-		return atNum(this.path, i + 2) <= 104.5 ? y - atNum(this.path, i + 6) < 1.3 : y <= ground + 2
+		return f64(this.path, i + 2) <= 104.5 ? y - f64(this.path, i + 6) < 1.3 : y <= ground + 2
 	}
 	metres(x: number, z: number) {
-		return atNum(this.path, this.closest(x, z).i + 2)
+		return f64(this.path, this.closest(x, z).i + 2)
 	}
 	// If the first step was already on the lip, try the way just behind
 	// him, then its two shoulders, before falling back to the start.
@@ -208,12 +208,12 @@ export class Line {
 		const best = this.closest(at.x, at.z)
 		for (const n of Array.range(0, 28)) {
 			const i = larger(0, best.i - (3 + n * 2) * MARK)
-			const a = atNum(this.path, i + 3)
+			const a = f64(this.path, i + 3)
 			for (const across of [0, 3.5, -3.5]) {
-				const x = atNum(this.path, i) + exactCos(a) * across
-				const z = atNum(this.path, Number.increment(i)) - exactSin(a) * across
+				const x = f64(this.path, i) + exactCos(a) * across
+				const z = f64(this.path, Number.increment(i)) - exactSin(a) * across
 				const y = height(x, z)
-				if (y > 0.6 && Math.abs(y - larger(atNum(this.path, i + 6), 1.2)) < 3) {
+				if (y > 0.6 && Math.abs(y - larger(f64(this.path, i + 6), 1.2)) < 3) {
 					at.put(x, y, z)
 					return true
 				}
@@ -223,11 +223,11 @@ export class Line {
 	}
 	outside(x: number, z: number) {
 		const best = this.closest(x, z)
-		if (atNum(this.path, best.i + 2) <= 104.5) return false
-		const a = atNum(this.path, best.i + 3)
+		if (f64(this.path, best.i + 2) <= 104.5) return false
+		const a = f64(this.path, best.i + 3)
 		const right =
-			(x - atNum(this.path, best.i)) * exactCos(a) - (z - atNum(this.path, Number.increment(best.i))) * exactSin(a) >= 0
-		return Math.sqrt(best.d) > atNum(this.path, best.i + (right ? 5 : 4)) + 2
+			(x - f64(this.path, best.i)) * exactCos(a) - (z - f64(this.path, Number.increment(best.i))) * exactSin(a) >= 0
+		return Math.sqrt(best.d) > f64(this.path, best.i + (right ? 5 : 4)) + 2
 	}
 }
 

@@ -5,7 +5,7 @@ import {Shape} from './solids.ts'
 import type {Face, Solid, SolidGrid} from './solids.ts'
 import {apart, dot, minus, unit} from './triple.ts'
 
-import {atNum, forRange, larger, leastOf, mostOf, smaller} from '#rules/math.ts'
+import {forRange, larger, leastOf, mostOf, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Earth, grass, sand and the like, in which something grows at the foot of a wall.
@@ -49,8 +49,8 @@ class Outline {
 		const best = MutableRef.make(-1e9)
 		forRange(0, this.corners.length, one => {
 			forRange(Number.increment(one), this.corners.length, two => {
-				const a = atNum(this.along, one)
-				const b = atNum(this.along, two)
+				const a = this.along[one] ?? 0
+				const b = this.along[two] ?? 0
 				const y = this.corners[one]?.[1] ?? 0
 				const other = this.corners[two]?.[1] ?? 0
 				if (Math.abs(a - b) < 1e-4) {

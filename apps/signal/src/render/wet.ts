@@ -3,7 +3,7 @@ import {Number} from 'effect'
 
 import {hourOf} from './hour.ts'
 
-import {atNum, lerp, smooth} from '#rules/math.ts'
+import {lerp, smooth} from '#rules/math.ts'
 
 function tile(value: number) {
 	return ((value % 256) + 256) % 256
@@ -14,7 +14,7 @@ function grain(noise: Uint8Array, x: number, z: number, channel: number) {
 	const b = Math.floor(z - 0.5)
 	function row(j: number) {
 		const index = tile(j) * 1024 + channel
-		return lerp(atNum(noise, index + tile(a) * 4), atNum(noise, index + tile(Number.increment(a)) * 4), x - 0.5 - a)
+		return lerp(noise[index + tile(a) * 4] ?? 0, noise[index + tile(Number.increment(a)) * 4] ?? 0, x - 0.5 - a)
 	}
 	return lerp(row(b), row(Number.increment(b)), z - 0.5 - b) / 255
 }

@@ -5,7 +5,7 @@ import {Array, Number, Option, Predicate, pipe} from 'effect'
 import type {BlockModel} from './pack.ts'
 import {apart} from './triple.ts'
 
-import {atNum, forRange, larger, smaller} from '#rules/math.ts'
+import {f32, forRange, larger, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const WIDTH = 88
@@ -15,7 +15,6 @@ const COLS = WIDTH / SIDE
 const TILES = (COLS * HEIGHT) / SIDE
 // Limit the work in a dense street, even when approaching from above.
 const LIMIT = 72
-export const TRAVEL = 0.13
 
 type Point = {u: number; v: number; w: number; x: number; y: number; z: number}
 type Bounds = {x0: number; x1: number; y0: number; y1: number}
@@ -38,9 +37,9 @@ class Shape {
 		const points = Array.empty<Vec3>()
 		const indices = Array.makeBy(model.v.length / 8, j => {
 			const i = j * 8
-			const x = atNum(model.v, i)
-			const y = atNum(model.v, Number.increment(i))
-			const z = atNum(model.v, i + 2)
+			const x = f32(model.v, i)
+			const y = f32(model.v, Number.increment(i))
+			const z = f32(model.v, i + 2)
 			return pipe(
 				points,
 				Array.findFirstIndex(p => p[0] === x && p[1] === y && p[2] === z),
@@ -86,61 +85,81 @@ class Image {
 		const gy = ((c.w - a.w) * (b.u - a.u) - (b.w - a.w) * (c.u - a.u)) / area
 		// The furthest corner, not the middle of each square.
 		const back = 0.5 * (Math.abs(gx) + Math.abs(gy))
-		forRange(top, bottom, y => {
+		const row = {y: top}
+		while (row.y < bottom) {
+			const y = row.y + 0.5
 			this.line.left = 1e9
 			this.line.right = -1e9
-			this.line.cut(y + 0.5, a, b)
-			this.line.cut(y + 0.5, b, c)
-			this.line.cut(y + 0.5, c, a)
+			this.line.cut(y, a, b)
+			this.line.cut(y, b, c)
+			this.line.cut(y, c, a)
 			const left = larger(0, Math.ceil(this.line.left - 0.5))
 			const right = smaller(WIDTH, Number.increment(Math.floor(this.line.right - 0.5)))
-			const origin = a.w + (left + 0.5 - a.u) * gx + (y + 0.5 - a.v) * gy - back
-			forRange(left, right, x => {
-				const i = y * WIDTH + x
-				const w = origin + (x - left) * gx
-				if (w > atNum(this.depth, i)) this.depth[i] = w
-			})
-		})
+			const origin = a.w + (left + 0.5 - a.u) * gx + (y - a.v) * gy - back
+			const at = {x: left}
+			while (at.x < right) {
+				const i = row.y * WIDTH + at.x
+				const w = origin + (at.x - left) * gx
+				if (w > f32(this.depth, i)) this.depth[i] = w
+				at.x += 1
+			}
+			row.y += 1
+		}
 	}
 	group() {
-		forRange(0, TILES, i => {
-			const start = Math.floor(i / COLS) * WIDTH * SIDE + (i % COLS) * SIDE
-			const span = {high: 0, low: 9}
-			forRange(0, SIDE, y => {
-				const row = start + y * WIDTH
-				forRange(row, row + SIDE, j => {
-					const w = atNum(this.depth, j)
-					span.low = smaller(w, span.low)
-					span.high = larger(w, span.high)
-				})
-			})
-			this.front[i] = span.high
-			this.back[i] = span.low
-		})
+		const at = {high: 0, i: 0, low: 9, tile: 0, y: 0}
+		while (at.tile < TILES) {
+			const start = Math.floor(at.tile / COLS) * WIDTH * SIDE + (at.tile % COLS) * SIDE
+			at.low = 9
+			at.high = 0
+			at.y = 0
+			while (at.y < SIDE) {
+				at.i = start + at.y * WIDTH
+				const end = at.i + SIDE
+				while (at.i < end) {
+					const w = f32(this.depth, at.i)
+					at.low = smaller(w, at.low)
+					at.high = larger(w, at.high)
+					at.i += 1
+				}
+				at.y += 1
+			}
+			this.front[at.tile] = at.high
+			this.back[at.tile] = at.low
+			at.tile += 1
+		}
 	}
 	nearest(r: Bounds) {
 		const x0 = Math.floor(r.x0 / SIDE)
 		const x1 = Math.floor(r.x1 / SIDE)
 		const y0 = Math.floor(r.y0 / SIDE)
 		const y1 = Math.floor(r.y1 / SIDE)
-		const scan = {max: 0}
-		forRange(y0, Number.increment(y1), y => {
-			forRange(y * COLS + x0, Number.increment(y * COLS + x1), i => {
-				scan.max = larger(scan.max, atNum(this.front, i))
-			})
-		})
+		const scan = {max: 0, x: x0, y: y0}
+		while (scan.y <= y1) {
+			scan.x = x0
+			while (scan.x <= x1) {
+				scan.max = larger(scan.max, f32(this.front, scan.y * COLS + scan.x))
+				scan.x += 1
+			}
+			scan.y += 1
+		}
 		return scan.max
 	}
 
-	covers(r: Bounds, inverse: number, dilation: number) {
-		if (r.x1 < r.x0 || r.y1 < r.y0) return false
+	// `room` is how far the eye that asks may be from the one that saw this.
+	covers(r: Bounds, inverse: number, dilation: number, room: number) {
 		const mid = Math.floor((r.y0 + r.y1) / 2) * WIDTH + Math.floor((r.x0 + r.x1) / 2)
-		if (atNum(this.depth, mid) <= inverse) return false
-		const margin = Math.ceil(TRAVEL * this.nearest(r) * 0.5 * dilation)
-		const x0 = larger(0, r.x0 - margin)
-		const x1 = smaller(Number.decrement(WIDTH), r.x1 + margin)
-		const y0 = larger(0, r.y0 - margin)
-		const y1 = smaller(Number.decrement(HEIGHT), r.y1 + margin)
+		if (r.x0 <= 0 || r.y0 <= 0 || r.x1 >= WIDTH || r.y1 >= HEIGHT || f32(this.depth, mid) <= inverse) return false
+		// Which part of the way to the nearest wall the eye may have gone: past it, the wall hides nothing.
+		const gone = room * this.nearest(r)
+		if (gone >= 1) return false
+		const margin = Math.ceil((gone / (1 - gone)) * 0.5 * dilation)
+		const x0 = r.x0 - margin
+		const x1 = r.x1 + margin
+		const y0 = r.y0 - margin
+		const y1 = r.y1 + margin
+		// Nothing is known beyond the edge.
+		if (x0 <= 0 || y0 <= 0 || x1 >= Number.decrement(WIDTH) || y1 >= Number.decrement(HEIGHT)) return false
 		const broad = (x1 - x0) * (y1 - y0) > 150
 		const size = broad ? SIDE : 1
 		const width = broad ? COLS : WIDTH
@@ -151,7 +170,7 @@ class Image {
 			const cursor = {at: row + Math.floor(x0 / size)}
 			const end = row + Math.floor(x1 / size)
 			while (cursor.at <= end) {
-				if (atNum(values, cursor.at) <= inverse) return false
+				if (f32(values, cursor.at) <= inverse) return false
 				cursor.at = Number.increment(cursor.at)
 			}
 			index.y = Number.increment(index.y)
@@ -189,15 +208,18 @@ export class Mask {
 			i === 0 || i === 4 ? Option.some(new Shape(model)) : Option.none<Shape>()
 		)
 	}
-	drift(eye: Vec3) {
+	private room = 0
+	// Who asks next, and how far that eye may still go.
+	look(eye: Vec3, travel: number) {
 		this.shift = [eye[0] - this.eye[0], eye[1] - this.eye[1], eye[2] - this.eye[2]]
+		this.room = Math.hypot(this.shift[0], this.shift[1], this.shift[2]) + travel
 	}
 	begin(areas: readonly Walls[], revision: number, view: Float32Array, eye: Vec3, frame: Float32Array) {
 		this.eye = eye
 		this.shift = [0, 0, 0]
 		this.view.set(view)
-		this.kx = Math.hypot(atNum(view, 0), atNum(view, 8))
-		this.ky = Math.hypot(atNum(view, 1), atNum(view, 5), atNum(view, 9))
+		this.kx = Math.hypot(f32(view, 0), f32(view, 8))
+		this.ky = Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
 		if (this.revision !== revision || apart(eye, this.last) > 1) {
 			this.revision = revision
 			this.last = eye
@@ -227,23 +249,23 @@ export class Mask {
 		if (this.on) this.image.group()
 	}
 	private horizontal(x: number, z: number) {
-		return x * atNum(this.view, 0) + z * atNum(this.view, 8)
+		return x * f32(this.view, 0) + z * f32(this.view, 8)
 	}
 	private vertical(x: number, y: number, z: number) {
-		return x * atNum(this.view, 1) + y * atNum(this.view, 5) + z * atNum(this.view, 9)
+		return x * f32(this.view, 1) + y * f32(this.view, 5) + z * f32(this.view, 9)
 	}
 	private depth(x: number, y: number, z: number) {
-		return x * atNum(this.view, 3) + y * atNum(this.view, 7) + z * atNum(this.view, 11)
+		return x * f32(this.view, 3) + y * f32(this.view, 7) + z * f32(this.view, 11)
 	}
 
 	private open(frame: Float32Array, x: number, z: number, r: number) {
 		const cursor = {i: 208}
-		const end = 208 + 8 * atNum(frame, 55)
+		const end = 208 + 8 * f32(frame, 55)
 		while (cursor.i < end) {
 			const i: number = cursor.i
 			if (
-				Math.hypot(x + this.eye[0] - atNum(frame, i), z + this.eye[2] - atNum(frame, Number.increment(i))) - r <
-				Math.hypot(atNum(frame, i + 2), atNum(frame, i + 3))
+				Math.hypot(x + this.eye[0] - f32(frame, i), z + this.eye[2] - f32(frame, Number.increment(i))) - r <
+				Math.hypot(f32(frame, i + 2), f32(frame, i + 3))
 			) {
 				return true
 			}
@@ -293,12 +315,7 @@ export class Mask {
 	private raster(model: Shape, centre: Vec3) {
 		forRange(0, model.indices.length / 3, triangle => {
 			const i = triangle * 3
-			this.facing(
-				atNum(model.indices, i),
-				atNum(model.indices, Number.increment(i)),
-				atNum(model.indices, i + 2),
-				centre
-			)
+			this.facing(model.indices[i] ?? 0, model.indices[Number.increment(i)] ?? 0, model.indices[i + 2] ?? 0, centre)
 		})
 	}
 	// Test the camera and box centre against the same plane.
@@ -339,7 +356,7 @@ export class Mask {
 		const d = this.depth(x, y, z)
 		if (d - r < 3) return false
 		this.bounds(x, y, z, d, r)
-		return this.image.covers(this.area, 1 / (d - r), larger(WIDTH * this.kx, HEIGHT * this.ky))
+		return this.image.covers(this.area, 1 / (d - r), larger(WIDTH * this.kx, HEIGHT * this.ky), this.room)
 	}
 	clear(x: number, y: number, z: number, r: number) {
 		if (!this.on) return true
