@@ -1,5 +1,5 @@
 // The mind of an enemy. It sees late, guesses, and remembers what the other likes to do.
-import {Array, Number, Option, String, pipe} from 'effect'
+import {Array, Number, Option, String, pipe, Schema} from 'effect'
 
 import {Approach} from './approach.ts'
 import {wordOf} from './body.ts'
@@ -134,9 +134,13 @@ function moodFor(range: number, chance: number) {
 	return chance < 0.9 ? MOOD.back : MOOD.still
 }
 
+// How enemies meet a friend.
+export const Manner = Schema.Literals(['still', 'guard', 'fight'])
+
 export type Table = {
 	readonly chronicle: Chronicle
 	readonly hunting: (foe: number, friend: number) => boolean
+	readonly manner: typeof Manner.Type
 	readonly minds: readonly FoeMind[]
 	// Steps between an announcement and its blow.
 	readonly notice: number
@@ -210,11 +214,11 @@ export class FoeMind {
 		return this.me.act.t < this.me.act.def.bite[1] + 0.05
 	}
 
-	// Several on one do not all strike together: the next only when the first has gone through.
 	private get fights() {
 		return this.table.manner === 'fight'
 	}
 
+	// Several on one do not all strike together: the next only when the first has gone through.
 	private turn() {
 		return this.fights && !Array.some(this.allies, mind => mind.strikes)
 	}
