@@ -51,7 +51,9 @@ export type DrawCall = {
 	readonly far: boolean
 	readonly first: number
 	readonly from: number
+	readonly horizon: number
 	readonly owner: number
+	readonly pigment: number
 	readonly planes: Float32Array
 	readonly r: number
 	readonly ring: number

@@ -2354,17 +2354,157 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
 }
 fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 
-@fragment fn landPaint(i:Surface)->@location(0) vec4f{
- takeSide(i.w);
+// The packet chooses the entry point. Keep opaque slopes free of discard,
+// and the last seam of the Rif out of the rest of the country.
+fn groundPaint(i:Surface)->vec4f{
  if(takeFar(i.w)){
   if(drawn.a>=1.){return vec4f(murky(mix(farInk(drawn.rgb),drawn.rgb,here),distance(i.w,frame.eye.xyz),here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
  }
  return tideLine(i.w,landHand(i));
 }
+fn masonry(i:Surface)->vec4f{
+ let mode=i.material>>24u;
+ let w=i.w;let n=normalize(i.n.xyz);let d=distance(w,frame.eye.xyz);
+ if(mode==14u||mode==16u){
+  let p=select(vec2f(select(w.x,w.z,abs(n.x)>.57),w.y),w.xz,n.y>.73);
+  let split=noise4(p*vec2f(17.,8.)).xy;
+  let row=3.12*p.y+.058*split.r;
+  let drift=noise4(vec2f(floor(row),12.)).xy;
+  let along=p.x*(1.02+.83*drift.r)+drift.g*4.+.051*split.g;
+  let joint=vec2f(along,row);let tile=noise4(floor(joint));
+  let seam=min(fract(joint),1.-fract(joint));
+  let width=min(seam.x*1.52,seam.y);
+  let lip=.033+.058*smoothstep(.57,.84,split.y);
+  let mortar=1.-smoothstep(lip,lip+.022,width);
+  var base=select(i.tint.rgb,vec3f(.78,.583,.431),mode==16u)*(.78+.46*tile.r);
+  base*=1.-.43*mortar+.12*step(fract(row),.148);
+  if(mode==16u){
+   let moss=noise4(p*1.18).g*.69+.22*split.g+.26*mortar;
+   base=mix(base,vec3f(.33,.384,.168),smoothstep(.59,.79,moss)*.87);
+  }
+  return vec4f(fresco(w,n,base,d),1.);
+ }
+ return vec4f(fresco(w,n,i.tint.rgb,d),1.);
+}
+fn fieldLight(i:Surface,al:vec3f,lit:vec3f,pasture:bool)->vec4f{
+ let w=i.w;let n=normalize(i.n.xyz);let d=distance(w,frame.eye.xyz);
+ var c=lit;
+  let nearLamp=min(min(distance(w,vec3f(92.99,21.61,197.08)),distance(w,vec3f(100.43,21.38,199.76))),min(distance(w,vec3f(109.14,21.27,200.90)),distance(w,vec3f(118.26,21.15,201.19))));
+  let fire=1.-smoothstep(.15,3.8,distance(w,vec3f(111.6,19.3,202.46)));
+  c+=vec3f(1.,.53,.17)*(.48*(1.-smoothstep(.2,4.35,distance(w,vec3f(74.04,20.6,185.4)))));
+  c+=vec3f(1.,.29,.072)*fire*(.38+.065*sin(frame.eye.w*10.4));
+  c+=vec3f(1.,.51,.18)*(.1+al)*(.55*(1.-smoothstep(.0,5.9,nearLamp)));
+  c=countryInk(w,n,c,al,orchardSee,orchardPen);
+  if(pasture){
+   c*=soleContact(w);
+   let path=1.-smoothstep(1.2,2.4,abs(i.uv.y));
+   let away=smoothstep(2.,9.,abs(i.uv.y))*(1.-path);
+   if(away==0.){return vec4f(air(c,w),1.);}
+   return tideLine(w,vec4f(mix(air(c,w),terraceLand(w,n,d),away),1.));
+  }
+ return vec4f(air(c,w),1.);
+}
+fn field(i:Surface)->vec4f{
+ let w=i.w;let n=normalize(i.n.xyz);let d=distance(w,frame.eye.xyz);
+ if(w.z>109.&&w.z<236.&&w.x>4.&&w.x<158.&&((i.material&8192u)==0u||n.y<.34)){
+   return tideLine(w,vec4f(terraceLand(w,n,d),1.));
+ }
+ let hinterland=(i.material&256u)!=0u&&n.y>.65&&i.n.w<.4&&distance(w.xz,vec2f(107.,186.))<152.;
+ if(hinterland){
+  let al=orchardFloor(w,n,vec3f(.56,.59,.22),0.);
+  let c=orchardLight(w,n,al);
+  return vec4f(air(countryInk(w,n,c,al,orchardSee,orchardPen),w),1.);
+ }
+ let pasture=(i.material&8192u)!=0u&&i.uv.x>123.&&i.uv.x<298.&&n.y>=.34;
+ if(!pasture){return groundPaint(i);}
+ if(abs(i.uv.y)>=9.){return tideLine(w,vec4f(terraceLand(w,n,d),1.));}
+ let al=orchardFloor(w,n,vec3f(.55,.61,.215),1.-smoothstep(.65,1.58,abs(i.uv.y-.43*sin(i.uv.x*.39))));
+ return fieldLight(i,al,orchardLight(w,n,al),true);
+}
+fn western(i:Surface)->vec4f{
+ let mode=i.material>>24u;
+ let w=i.w;let n=normalize(i.n.xyz);let d=distance(w,frame.eye.xyz);
+ if(mode==4u){return vec4f(air(stitchAt(vec3f(1.,.67,.24)*(.93+.035*sin(6.*frame.eye.w)+.13*noise4(w.xy*2.).r),vec3f(1.)),w),1.);}
+ if(mode==5u){
+  let p=vec2f(i.uv.x,i.uv.y*5.-frame.eye.w*.55);
+  let smoke=noise4(p*1.7).rg-.5;let dust=noise4(p*7.).r-.5;
+  let roll=abs(p.x+smoke.g*.43+.15*sin(p.y));
+  let ink=.17-roll+.27*smoke.r+.18*dust-i.uv.y*.19;
+  if(ink<0.){discard;}
+  let body=mix(frame.fog.rgb,vec3f(.53,.43,.45),smoothstep(.04,.44,ink+.087*dust)*.65);
+  return vec4f(air(distantSheet(body),w),1.);
+ }
+ let al=i.tint.rgb;
+ let c=orchardLight(w,n,al);
+ return fieldLight(i,al,c,false);
+}
+fn joinRif(given:Surface)->vec4f{
+ if((given.material>>24u)==21u&&given.uv.x>548.6){
+  // the same corner as the ground beyond 560 carries: its sheets, its tint, how far it is trodden
+  let torn=rifTorn(given.uv,given.w);
+  if(torn>0.){
+   var j=given;let edge=given.tint.r*10.;let rock=given.tint.g>.02;
+   let trod=1.-smoothstep(edge*.35,edge*.95,abs(given.uv.y));
+   j.material=select(0x7f2044u,0x7f2034u,rock);j.ignite=.498;j.n.w=select(trod,given.tint.g,rock);j.tint=vec4f(mix(vec3f(.963,.820,.746),vec3f(1.039,.889,.790),trod),1.);
+   var old=tideLine(j.w,landHand(j));
+   // in the shade the old brown turns to dark red at dusk: there it starts in the violet of this place and finds its own by 558.6
+   let up=normalize(given.n.xyz);let far=distance(given.w,frame.eye.xyz);let lit=rifSun(given.w,up,far);
+   let calm=(1.-lit)*(1.-smoothstep(551.5,558.4,given.uv.x));
+   if(calm>0.){
+    let al=mix(vec3f(.62,.43,.27),vec3f(.74,.54,.34),trod);
+    let shade=countryInk(j.w,up,rifTone(al,lit,j.w,up,far),al,lit,0.);
+    old=vec4f(mix(old.rgb,shade,calm),old.a);
+   }
+   if(torn>=1.){return old;}
+   let own=rifPaint(21u,given.w,normalize(given.n.xyz),given.uv,given.tint,given.n.w*32.,distance(given.w,frame.eye.xyz));
+   return vec4f(mix(own,old.rgb,torn),1.);
+  }
+ }
+ return vec4f(rifPaint(given.material>>24u,given.w,normalize(given.n.xyz),given.uv,given.tint,given.n.w*32.,distance(given.w,frame.eye.xyz)),1.);
+}
+@fragment fn landPaint(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
+ return groundPaint(i);
+}
+@fragment fn fieldsPaint(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
+ return field(i);
+}
+@fragment fn stonePaint(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
+ return masonry(i);
+}
+@fragment fn westPaint(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
+ return western(i);
+}
+@fragment fn rifHand(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
+ return vec4f(rifPaint(i.material>>24u,i.w,normalize(i.n.xyz),i.uv,i.tint,i.n.w*32.,distance(i.w,frame.eye.xyz)),1.);
+}
+@fragment fn rifCard(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
+ return vec4f(distantSheet(rifSheet(i.uv,i.w)),1.);
+}
+@fragment fn meeting(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
+ return joinRif(i);
+}
 @fragment fn grassPrint(a:Vein)->@location(0) vec4f{
  takeSide(a.w);
-return grassPigment(a);}
+ if(a.local.z>.5){
+   let y=a.local.y;
+   let straw=a.local.z>1.5;
+   let head=straw&&y>.68;
+   let al=mix(vec3f(.29,.215,.126),select(vec3f(.79,.61,.23),vec3f(1.,.79,.356),straw),smoothstep(.12,.95,y));
+   let grain=select(1.,.86+.25*step(.4,fract(y*15.+a.local.x*.38)),head);
+   let lit=gardenSun(a.w+vec3f(0,.05,0),a.n,.45);
+   var c=al*grain*(.77+.38*a.local.w)*mix(shaded()*1.7,sunlit(),.15+.85*lit);
+   if(rent<.63){c=stitchAt(c,gardenInk(c,a.w,false));}
+   return vec4f(air(c,a.w),1.);
+ }
+ return grassPigment(a);}
 
 // The same sheet of dragged pigment as the street. The slow swell carries
 // long strokes; a second hand breaks the high edges across the swell.
@@ -2519,16 +2659,16 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  if(grow<=0.){return Vein(vec4f(2,2,2,1),vec3f(0),vec3f(0),vec4f(0),vec3f(1));}
  // eleven corners near, seven, then five far away
  let grade=i/100u;let j=i%100u;let last=array<u32,3>(6u,10u,4u)[grade];let y=f32(j/2u)/f32(last/2u);
- let l=select(vec2f((f32(j&1u)*2.-1.)*(1.-.62*y*y),y),vec2f(0.,1.),j==last);
+ let l=select(vec2f((f32(j&1u)*2.-1.)*select(1.-.62*y*y,select(.21,1.,y>.66),b.form.w>=2.),y),vec2f(0.,1.),j==last);
  let t=frame.eye.w;let a=b.root+vec4f(land.origin.xyz,0.);let wide=1./sqrt(keep);
- let gust=sin(t*1.6+a.x*.35+a.z*.27)*.5+sin(t*3.3+a.x*.8+b.form.w*6.)*.2+(noise4(a.xz*.6-land.wind.xy*t*1.7).r-.5)*1.1;
+ let gust=fieldGlint(a.xz)*1.3+sin(t*1.6+a.x*.35+a.z*.27)*.5+sin(t*3.3+a.x*.8+b.form.w*6.)*.2+(noise4(a.xz*.6-land.wind.xy*t*1.7).r-.5)*1.1;
  let bend=vec2f(cos(b.form.x),sin(b.form.x))*b.form.y+land.wind.xy*(min(.85,land.wind.z*.85)*(1.+.45*gust));
  let side=normalize(cross(vec3f(0,1,0),frame.eye.xyz-a.xyz)+vec3f(-bend.y,0.,bend.x)*.35);
  let h=a.w*grow;let k=min(1.,length(bend)*.5);
- let w=a.xyz+side*(b.form.z*wide*l.x)+vec3f(bend.x*(.35+.65*l.y),1.05-.30*l.y*k,bend.y*(.35+.65*l.y))*l.y*h*(1.-.16*k);
+ let w=a.xyz+side*(b.form.z*wide*l.x*grow)+vec3f(bend.x*(.35+.65*l.y),1.05-.30*l.y*k,bend.y*(.35+.65*l.y))*l.y*h*(1.-.16*k);
  let n=normalize(vec3f(-bend.x*.4,1.,-bend.y*.4));
  let hue=noise4(a.xz*.33).r;
- return Vein(frame.viewProj*vec4f(w,1.),w,n,vec4f(l,0.,seed),mix(vec3f(1.),land.sea.yzw,.45+.9*hue));
+ return Vein(frame.viewProj*vec4f(w,1.),w,n,vec4f(l,floor(b.form.w),seed),mix(vec3f(1.),land.sea.yzw,.45+.9*hue));
 }
 @fragment fn twigPaint(a:Twig)->@location(0) vec4f{
  takeSide(a.w);

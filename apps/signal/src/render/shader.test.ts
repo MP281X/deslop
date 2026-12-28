@@ -4,6 +4,7 @@ import {Array, String, pipe} from 'effect'
 
 import castWgsl from './cast-paint.wgsl?raw'
 import commonWgsl from './common.wgsl?raw'
+import countryWgsl from './country.wgsl?raw'
 import lookWgsl from './look.wgsl?raw'
 import {ShaderText} from './shader.ts'
 import treeWgsl from './trees.wgsl?raw'
@@ -26,7 +27,7 @@ it('gives a program what it uses, however deep, and nothing else', () => {
 
 // A program that may throw a point away has to paint it before the chip knows what it hides: five times the work in the city.
 it('lets only small, thin or far things throw points away', () => {
-	const code = Array.join([commonWgsl, lookWgsl, treeWgsl, castWgsl], '\n')
+	const code = Array.join([commonWgsl, lookWgsl, countryWgsl, treeWgsl, castWgsl], '\n')
 	const text = new ShaderText(code)
 	assert.deepStrictEqual(
 		pipe(
@@ -34,6 +35,19 @@ it('lets only small, thin or far things throw points away', () => {
 			Array.map(stage => stage.groups?.['name'] ?? ''),
 			Array.filter(name => String.includes(text.of(name), 'discard'))
 		),
-		['mirrorInk', 'farBlock', 'farLand', 'farTwig', 'outline', 'settlePlace', 'figure', 'contourInk', 'ribbonInk']
+		[
+			'mirrorInk',
+			'farBlock',
+			'farLand',
+			'farTwig',
+			'outline',
+			'westPaint',
+			'rifCard',
+			'settlePlace',
+			'skylineInk',
+			'figure',
+			'contourInk',
+			'ribbonInk'
+		]
 	)
 })

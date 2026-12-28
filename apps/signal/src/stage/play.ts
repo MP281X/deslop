@@ -2,18 +2,22 @@
 // Friends transport, fight sound, minds and blows arrive in Piece 2 (stage/friends.ts) after the first picture.
 import {
 	Array,
+	Cache,
 	Cause,
 	Clock,
 	Deferred,
 	Duration,
 	Effect,
+	Exit,
 	Fiber,
 	FiberSet,
 	Function,
 	MutableRef,
 	Number,
 	Option,
+	Predicate,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -47,11 +51,13 @@ import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
+import coastUrl from '#stretch/coast.png?url'
 import farUrl from '#stretch/far.bin?url'
 import formsUrl from '#stretch/forms.bin?url'
+import inlandUrl from '#stretch/inland.png?url'
 import lifeUrl from '#stretch/life.bin?url'
 import townUrl from '#stretch/lisbon.bin?url'
-import {StretchLoader, createWorkerBackend, loadParcel} from '#stretch/loader.ts'
+import {StretchError, StretchLoader, createWorkerBackend, loadImage, loadParcel} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
 import line98 from '#stretch/m98.bin?url'
 import line160 from '#stretch/m160.bin?url'
@@ -63,6 +69,7 @@ import line560 from '#stretch/m560.bin?url'
 import line650 from '#stretch/m650.bin?url'
 import line740 from '#stretch/m740.bin?url'
 import {animate} from '#stretch/motion.ts'
+import rifUrl from '#stretch/rif.png?url'
 import sightUrl from '#stretch/sight.bin?url'
 import {SIGNS, standsStill} from '#stretch/signs.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
@@ -79,12 +86,12 @@ const DEFAULT_STRETCHES: readonly StretchSpec[] = [
 	{builder: townUrl, from: -20, id: 'lisbon', recipe: {}, to: 104.5},
 	{builder: lifeUrl, from: -20, id: 'lisbon-life', recipe: {}, to: 104.5},
 	{builder: farUrl, from: -20, id: 'far', recipe: {country: 1}, to: 880},
-	{builder: line98, from: 104.5, id: 'm98', recipe: {country: 1}, to: 160},
-	{builder: line160, from: 160, id: 'm160', recipe: {country: 1}, to: 214},
-	{builder: line214, from: 214, id: 'm214', recipe: {country: 1}, to: 304},
+	{builder: line98, from: 104.5, id: 'm98', recipe: {country: 1, sky: inlandUrl}, to: 160},
+	{builder: line160, from: 160, id: 'm160', recipe: {country: 1, sky: inlandUrl}, to: 214},
+	{builder: line214, from: 214, id: 'm214', recipe: {country: 1, sky: coastUrl}, to: 304},
 	{builder: line304, from: 304, id: 'm304', recipe: {country: 1}, to: 394},
-	{builder: line394, from: 394, id: 'm394', recipe: {country: 1}, to: 484},
-	{builder: line484, from: 484, id: 'm484', recipe: {country: 1}, to: 560},
+	{builder: line394, from: 394, id: 'm394', recipe: {country: 1, sky: rifUrl}, to: 484},
+	{builder: line484, from: 484, id: 'm484', recipe: {country: 1, sky: rifUrl}, to: 560},
 	{builder: line560, from: 560, id: 'm560', recipe: {country: 1}, to: 650},
 	{builder: line650, from: 650, id: 'm650', recipe: {country: 1}, to: 740},
 	{builder: line740, from: 740, id: 'm740', recipe: {country: 1}, to: 880}
@@ -148,6 +155,47 @@ export type PlayOptions = {
 function seated(friends: Option.Option<FriendsSession>) {
 	return Option.flatMap(friends, session => Array.findFirst(session.standing(), one => one.nth === 0))
 }
+
+// Two neighbouring stretches can ask for the same skyline at once. Upload it
+// once per device, not when entering Lisbon, and let a failed stretch retry.
+const paintedLand = Effect.fnUntraced(function* (backend: WorkerBackend, engine: Engine) {
+	const skies = yield* Cache.makeWith(
+		Effect.fnUntraced(function* (url: string) {
+			const image = yield* loadImage(url)
+			const keys = pipe(
+				DEFAULT_STRETCHES,
+				Array.filter(spec => spec.recipe['sky'] === url),
+				Array.map(Struct.get('id'))
+			)
+			engine.hillside(keys, image)
+		}),
+		{
+			capacity: 3,
+			timeToLive: Exit.match({
+				onFailure: Function.constant(Duration.zero),
+				onSuccess: Function.constant(Duration.infinity)
+			})
+		}
+	)
+	return {
+		buildStretch(spec: StretchSpec) {
+			const build = backend.buildStretch(spec)
+			if (spec.recipe['country'] !== 1) return build
+			const sky = spec.recipe['sky']
+			const shaders = Effect.mapError(
+				engine.country,
+				cause => new StretchError({cause, message: 'Country shaders unavailable'})
+			)
+			return Effect.zipWith(
+				build,
+				Predicate.isString(sky) ? Effect.all([shaders, Cache.get(skies, sky)], {concurrency: 'unbounded'}) : shaders,
+				Function.identity,
+				{concurrent: true}
+			)
+		},
+		destroy: backend.destroy
+	}
+})
 
 function seaPlane(metres: number) {
 	return (metres > 87 && metres < 140) || (metres > 224 && metres < 420) ? {plane: [0, 1, 0, 0] as const} : {}
@@ -242,7 +290,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		options.opening.progress(0.68)
 		const loader = new StretchLoader({
 			ahead: 1,
-			backend,
+			backend: yield* paintedLand(backend, engine),
 			list: DEFAULT_STRETCHES,
 			onPart: (id, workMs) => {
 				options.watch.unpacked(id, workMs)

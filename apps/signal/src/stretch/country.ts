@@ -12,12 +12,12 @@ import type {Vec3} from '#rules/math.ts'
 import {Parcel} from '#rules/parcel.ts'
 
 const SHEETS = ['turf', 'mud', 'granite', 'sandstone', 'track', 'sand', 'basalt']
-const WIDTH = 10
 
 function terrain(source: Parcel, kind: string, origin: Vec3) {
 	const rows = source.doubles()
-	const calls = Array.makeBy(rows.length / WIDTH, i => {
-		const j = i * WIDTH
+	const width = kind === 'land' ? 12 : 10
+	const calls = Array.makeBy(rows.length / width, i => {
+		const j = i * width
 		return {
 			balls: new Float32Array(),
 			c: Option.some<Vec3>([f64(rows, j + 2), f64(rows, j + 3), f64(rows, j + 4)]),
@@ -25,7 +25,9 @@ function terrain(source: Parcel, kind: string, origin: Vec3) {
 			far: false,
 			first: f64(rows, j),
 			from: f64(rows, j + 8),
+			horizon: kind === 'land' ? f64(rows, j + 10) : 0,
 			owner: f64(rows, j + 7),
+			pigment: kind === 'land' ? f64(rows, j + 11) : 0,
 			planes: new Float32Array(),
 			r: f64(rows, j + 5),
 			ring: f64(rows, j + 6),
