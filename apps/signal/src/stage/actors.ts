@@ -3,6 +3,7 @@ import {Array, HashSet, MutableHashMap, Number, Option, Struct, pipe} from 'effe
 
 import {Drapes} from '#figure/drapes.ts'
 import {lookOf} from '#figure/looks.ts'
+import type {Arrival} from '#figure/settle.ts'
 import type {Spot} from '#hands/lens.ts'
 import type {Standing} from '#hands/marks.ts'
 import type {CastRenderer} from '#render/cast.ts'
@@ -23,7 +24,7 @@ export class Actors {
 	}
 
 	// `seconds` since the last picture. Cloth goes as fast as its body, and never quite stops.
-	show(standing: readonly Standing[], eye: Spot, seconds: number) {
+	show(standing: readonly Standing[], eye: Spot, seconds: number, arrival: Arrival) {
 		const seen = Array.filter(standing, one => Math.hypot(one.at.x - eye.x, one.at.z - eye.z) < SEEN)
 		const still = HashSet.fromIterable(Array.map(seen, Struct.get('nth')))
 		for (const nth of Array.fromIterable(MutableHashMap.keys(this.dressed))) {
@@ -37,15 +38,13 @@ export class Actors {
 			const gone = clamp(Number.max(one.body.time - dressed.time, 0.3 * seconds), 0, 0.05)
 			dressed.time = one.body.time
 			dressed.drapes.step(gone)
-			this.cast.write(
-				one.nth,
-				lookOf(one.body),
-				dressed.drapes.show({
-					x: one.at.x - one.body.place.x,
-					y: one.at.y - one.body.place.y,
-					z: one.at.z - one.body.place.z
-				})
-			)
+			const pose = dressed.drapes.show({
+				x: one.at.x - one.body.place.x,
+				y: one.at.y - one.body.place.y,
+				z: one.at.z - one.body.place.z
+			})
+			if (one.nth === 0) arrival.settle(pose)
+			this.cast.write(one.nth, lookOf(one.body), pose)
 		}
 	}
 

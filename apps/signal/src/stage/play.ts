@@ -25,6 +25,7 @@ import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
 
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
+import {Arrival} from '#figure/settle.ts'
 import {Camera} from '#hands/camera.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
 import type {Player} from '#hands/hands.ts'
@@ -137,6 +138,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	localGame.start(0)
 	localGame.join(0)
 	const camera = new Camera(localGame.land)
+	const arrival = new Arrival(localGame.land.start.hero)
 	const localStepOrigin = MutableRef.make(nowMs())
 
 	function syncSize() {
@@ -255,7 +257,12 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
-			const cam = camera.step(seconds, player, aspect)
+			arrival.step(seconds)
+			const actual = camera.step(seconds, player, aspect)
+			const cam = Option.match(player, {
+				onNone: () => actual,
+				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
+			})
 			Option.map(options.friends.current, session => {
 				session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]})
 			})
@@ -271,7 +278,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Option.getOrElse(Function.constant(alone))
 			)
 			const eye = new Vec(cam[0], cam[1], cam[2])
-			actors.show(standing, eye, seconds)
+			actors.show(standing, eye, seconds, arrival)
 			const scene = {
 				at: frameStart,
 				eye: {at: eye, pitch: -camera.track.pitch, yaw: camera.track.yaw},
@@ -291,7 +298,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
-					hands.draw(pass, brushes, view, scene)
+					if (arrival.marks) hands.draw(pass, brushes, view, scene)
 				},
 				seconds: focus.seconds,
 				state: {open: camera.sight.openings(seconds, calm.matches ? 60 : 30)},
