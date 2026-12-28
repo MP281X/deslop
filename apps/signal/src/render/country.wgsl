@@ -389,7 +389,6 @@ fn rifFloor(p:vec2f,d:f32)->vec3f{
  return mix(c,mix(frame.fog.rgb,vec3f(.98,.72,.50)*(1.-.35*frame.mode.z),.45),smoothstep(60.,620.,d)*.86);
 }
 fn rifPaint(mode:u32,w:vec3f,n:vec3f,uv:vec2f,t:vec4f,wide:f32,d:f32)->vec3f{
- if(mode==28u){return distantSheet(rifSheet(uv,w));}
  if(mode==27u){return stitchAt(vec3f(1.,.70,.28)*(.95+.05*sin(5.*frame.eye.w+w.x*3.)+.12*(noise4(w.xy*2.).r-.5)),vec3f(1.));}
  if(mode==29u&&t.a<.5){return distantSheet(rifFloor(w.xz,d));}
  var see=rifSun(w,n,d);if(mode==25u){see=smoothstep(.0,.05,dot(n,frame.sun.xyz));}var c=t.rgb;

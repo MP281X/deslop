@@ -167,7 +167,7 @@ export type Engine = {
 	readonly drop: (key: string) => void
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
-	readonly hillside: (keys: readonly string[], image: HTMLImageElement) => void
+	readonly hillside: (keys: readonly string[], image: ImageBitmap) => void
 	readonly init: (key: string, body: StretchRenderBody) => number
 	readonly models: readonly BlockModel[]
 	readonly next: (key: string, limit: number) => boolean
@@ -2227,7 +2227,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 										dist.current = Math.hypot(dx, dy, dz) - r
 										const penCutoff = PEN_CUTOFFS[q.ring] ?? 90
 										return !(
-											(layer.kind === 'grass' && dist.current > 128) ||
+											(layer.kind === 'grass' && dist.current > 60) ||
 											(layer.kind === 'pen' && dist.current > Number.min(150, penCutoff))
 										)
 									}
@@ -2490,11 +2490,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		hillside(keys, image) {
 			const texture = device.createTexture({
 				format: 'rgba8unorm',
-				size: [image.naturalWidth, image.naturalHeight],
+				size: [image.width, image.height],
 				usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
 			})
 			own(texture)
-			device.queue.copyExternalImageToTexture({source: image}, {texture}, [image.naturalWidth, image.naturalHeight])
+			device.queue.copyExternalImageToTexture({source: image}, {texture}, [image.width, image.height])
+			image.close()
 			const chart = bindSheet(texture.createView())
 			hills.current = {...hills.current, ...Record.fromIterableWith(keys, key => Tuple.make(key, chart))}
 		},

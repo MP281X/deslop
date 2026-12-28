@@ -233,6 +233,14 @@ const fetchBytes = Effect.fnUntraced(function* (url: string) {
 	)
 })
 
+export const loadImage = Effect.fn('Stretch.loadImage')(function* (url: string) {
+	const bytes = yield* fetchBytes(url)
+	return yield* Effect.tryPromise({
+		catch: cause => new StretchError({cause, message: 'Country painting unavailable'}),
+		try: () => createImageBitmap(new Blob([bytes]))
+	})
+})
+
 export const loadParcel = Effect.fn('Stretch.loadParcel')(function* (url: string) {
 	const bytes = yield* fetchBytes(url)
 	return yield* Effect.tryPromise({

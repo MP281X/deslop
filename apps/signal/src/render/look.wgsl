@@ -2670,7 +2670,7 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  let d=distance((b.root.xyz+land.origin.xyz),frame.eye.xyz);
  // fewer and broader with distance, each shrinking away before it is left out
  let keep=clamp(1.25-d/land.wind.w,.10,1.);let seed=fract(b.form.w);let rank=fract(b.form.w*61.7);
- let grow=smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w)*(1.-smoothstep(41.,60.,d));
+ let grow=clearing(b.root.xyz+land.origin.xyz)*smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w)*(1.-smoothstep(41.,60.,d));
  if(grow<=0.){return Vein(vec4f(2,2,2,1),vec3f(0),vec3f(0),vec4f(0),vec3f(1));}
  // eleven corners near, seven, then five far away
  let grade=i/100u;let j=i%100u;let last=array<u32,3>(6u,10u,4u)[grade];let y=f32(j/2u)/f32(last/2u);

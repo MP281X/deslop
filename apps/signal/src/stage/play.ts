@@ -57,7 +57,7 @@ import formsUrl from '#stretch/forms.bin?url'
 import inlandUrl from '#stretch/inland.png?url'
 import lifeUrl from '#stretch/life.bin?url'
 import townUrl from '#stretch/lisbon.bin?url'
-import {StretchError, StretchLoader, createWorkerBackend, loadParcel} from '#stretch/loader.ts'
+import {StretchLoader, createWorkerBackend, loadImage, loadParcel} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
 import line98 from '#stretch/m98.bin?url'
 import line160 from '#stretch/m160.bin?url'
@@ -160,12 +160,7 @@ function seated(friends: Option.Option<FriendsSession>) {
 const paintedLand = Effect.fnUntraced(function* (backend: WorkerBackend, engine: Engine) {
 	const skies = yield* Cache.makeWith(
 		Effect.fnUntraced(function* (url: string) {
-			const image = new Image()
-			image.src = url
-			yield* Effect.tryPromise({
-				catch: cause => new StretchError({cause, message: 'Country painting unavailable'}),
-				try: () => image.decode()
-			})
+			const image = yield* loadImage(url)
 			const keys = pipe(
 				DEFAULT_STRETCHES,
 				Array.filter(spec => spec.recipe['sky'] === url),
