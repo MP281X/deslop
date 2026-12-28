@@ -14,7 +14,6 @@ const WALL_KINDS: readonly number[] = [20, 21, 22, 25, 27, 32]
 // Paving that is painted without puddles on a dry day.
 const PAVING_KINDS: readonly number[] = [2, 29, 40]
 const TIMBER_KINDS: readonly number[] = [0, 3, 6, 14, 16, 26, 28, 46, 47, 48, 49, 50, 51, 52]
-const PLANK_KINDS: readonly number[] = [0, 3, 26, 51]
 const RIM_KINDS: readonly number[] = [24, 35, 36, 28]
 // Materials whose outline is never drawn round the whole piece.
 const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
@@ -22,7 +21,7 @@ const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
 export const FIRST_WORD = 2_097_152
 
 // Slots that are drawn by a program of their own, or not at all.
-export const SlotType = {DryFloor: 12, DryPaving: 8, Leaves: 4, Paving: 3, WetFloor: 13} as const
+export const SlotType = {DryFloor: 7, DryPaving: 6, Leaves: 4, Paving: 3, WetFloor: 8} as const
 
 export type BlockModel = Form & {readonly levels: readonly (Form & {readonly px: number})[]}
 export type Form = {
@@ -246,22 +245,14 @@ function reflects(mesh: number, kind: number, type: number) {
 	)
 }
 
-function classifyWood(kind: number, mesh: number) {
-	if (kind === 52) return 10
-	if (kind === 6) return 11
-	return mesh === 0 && Array.contains(PLANK_KINDS, kind) ? 9 : 7
-}
-
-function classifyMaterial(kind: number, mesh: number, rule: number) {
+function classifyMaterial(kind: number, rule: number) {
 	if (Number.between(kind, {maximum: 59, minimum: 53})) return SlotType.DryFloor
 	if (kind === 41 || kind === 42) return 1
-	if (kind === 21) return 5
-	if (kind === 22) return 6
-	if (kind === 20 || kind === 27 || kind === 32 || kind === 25) return 2
+	if (Array.contains(WALL_KINDS, kind)) return 2
 	if (Array.contains(PAVING_KINDS, kind) || (kind === 23 && Math.abs(rule) !== 4)) return SlotType.DryPaving
 	if (kind === 38 || kind === 23 || kind === 7) return SlotType.Paving
 	if (kind === 45) return SlotType.Leaves
-	return Array.contains(TIMBER_KINDS, kind) ? classifyWood(kind, mesh) : 0
+	return Array.contains(TIMBER_KINDS, kind) ? 5 : 0
 }
 
 type MutableCell = {
@@ -560,7 +551,7 @@ export function prepareCells(
 			const cell = getOrCreateCell(cells, x, y, z, bound.radius)
 			cell.ids[cell.ids.length] = j
 
-			const type = classifyMaterial(k, mesh, f32(instances, i + 15))
+			const type = classifyMaterial(k, f32(instances, i + 15))
 			const low = shape.low
 			const length2 = mostOf([square(instances, i), square(instances, i + 4), square(instances, i + 8)])
 			if (!bound.moving) big[j] = Math.sqrt(length2)

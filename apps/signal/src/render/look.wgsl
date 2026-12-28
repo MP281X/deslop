@@ -2,7 +2,6 @@ enable f16; diagnostic(off, derivative_uniformity);
 override clearSky:bool=false;
 override paintOnly:bool=false;
 override inkOnly:bool=false;
-override washCode:u32=0u;
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
@@ -768,17 +767,18 @@ fn penAt(uv:vec2f,px:f32,a:f32,off:vec2f)->f32{
 struct Form{ uv:vec2f,gx:vec2f,gy:vec2f, half:vec2f, edge:vec4f, out0:vec3f,out1:vec3f, n:vec3f, round:f32 }
 // Where on the thing are we, and along what would a hand move here?
 fn form(i:Ray)->Form{
- let L=i.loc.xyz;let S=i.size.xyz*.5;let mesh=select(i32(i.size.w),0,washCode==1u);let a=abs(i.near);
+ let L=i.loc.xyz;let S=i.size.xyz*.5;let mesh=i32(i.size.w);let a=abs(i.near);
  var f:Form;
  f.edge=vec4f(9.);f.half=vec2f(9.);f.n=normalize(i.near/i.size.xyz); // a mesh squeezed into its box leans otherwise than it was made
- if(washCode!=1u&&i.axisX.w>0.){ // a thing that brings its own metres
+ let k=u32(i.dye.w);let plank=mesh==0&&(k==0u||k==3u||k==26u||k==51u);
+ if(!plank&&i.axisX.w>0.){ // a thing that brings its own metres
   f.n=normalize(i.near);f.uv=i.uv;f.gx=dpdx(i.uv);f.gy=dpdy(i.uv);f.round=1.;f.out0=vec3f(0.,1.,0.);f.out1=vec3f(0.,1.,0.);return f;
  }
- if(washCode!=1u&&mesh==4){ // a triangle of a larger sheet, a sail or a big flag: one hand goes over all of them
+ if(mesh==4){ // a triangle of a larger sheet, a sail or a big flag: one hand goes over all of them
   f.uv=i.uv;f.gx=dpdx(i.uv);f.gy=dpdy(i.uv);f.half=vec2f(1.6);f.round=.3;f.out0=vec3f(0.,1.,0.);f.out1=vec3f(0.,1.,0.);return f;
  }
  let drum=mesh==1||mesh==29||mesh==2;let ball=mesh==3||mesh==30;
- if(washCode==1u){}else if(ball||(drum&&a.y<.8)){
+ if(ball||(drum&&a.y<.8)){
   let dx=dpdx(L);let dy=dpdy(L);let r=max(.5*(S.x+S.z),.002);let q=vec2f(L.x/S.x,L.z/S.z);let rim=max(length(q),.03);
   let T=vec2f(-q.y,q.x)/rim;f.uv=vec2f(atan2(q.y,q.x)*r,L.y);
   f.gx=vec2f(dot(dx.xz,T)/rim,dx.y);f.gy=vec2f(dot(dy.xz,T)/rim,dy.y);
@@ -788,7 +788,7 @@ fn form(i:Ray)->Form{
   f.half=vec2f(r*3.14,S.y);f.out0=vec3f(0.,1.,0.);f.out1=vec3f(0.,1.,0.);
   return f;
  }
- if(washCode!=1u&&mesh==6){let g=i.uv.yx;f.uv=g;f.gx=dpdx(g);f.gy=dpdy(g);f.half=vec2f(S.y,S.x);
+ if(mesh==6){let g=i.uv.yx;f.uv=g;f.gx=dpdx(g);f.gy=dpdy(g);f.half=vec2f(S.y,S.x);
   f.out0=vec3f(0.,1.,0.);f.out1=vec3f(1.,0.,0.);f.round=.35;return f;}
  var U=vec3f(1.,0.,0.);var V=vec3f(0.,1.,0.); // flat faces: along the longer side
  if(a.x>a.y&&a.x>a.z){U=vec3f(0.,0.,1.);}
@@ -812,8 +812,6 @@ fn rim(q:f32,way:vec3f,along:f32,len:f32,thin:f32,px:f32,up:vec3f,sun:vec3f,seed
 }
 struct Hue{base:vec3f,scale:f32,page:i32,tone:f32,hue:f32,gloss:f32,lines:f32,turn:f32}
 fn stuff(k:u32,c:vec3f)->Hue {
- if(washCode==2u){return Hue(c*1.32+vec3f(.02,.0,.0),1.5,5,.85,.9,.0,.0,0.);}
- if(washCode==3u){return Hue(c*1.08,.42,0,.55,.7,.0,.0,0.);}
  if(k==46u){return Hue(c*1.12,.62,0,.72,.9,.55,0.,0.);}              // clay: bands round the pot
  if(k==47u){return Hue(c*1.05,1.5,0,.5,.8,.5,0.,.5);}                // fruit
  if(k==48u){return Hue(c*1.25+.012,.9,1,.7,.7,.0,.0,0.);}            // fur and soft bodies
@@ -825,11 +823,10 @@ fn stuff(k:u32,c:vec3f)->Hue {
  if(k==26u||k==3u||k==0u){return Hue(c*1.22+vec3f(.012,.004,.004),.6,0,.95,.9,.0,1.,0.);} // wood
  return Hue(c*1.1,.8,1,.7,.8,.0,.2,0.);
 }
-// one program for each family, said by washCode: 0 all sorts, 1 wood in boxes, 2 leaves, 3 cloth. What a family never needs is not in its program.
 fn propPaint(i:Ray)->vec4f{
  let k=u32(i.dye.w);let skew=i.size.w==4.;let seed=select(i.own,vec3f(.37,.61,.5),skew);let f=form(i);
- let m=stuff(k,i.dye.rgb);let E=frame.eye.xyz-i.w;let d=length(E);let leafy=washCode==2u;let S=frame.sun.xyz;
- var W=normalize(i.n);if(washCode==0u&&f.round>=.8&&i.axisX.w==0.){W=normalize(i.axisX.xyz*f.n.x+i.axisY.xyz*f.n.y+cross(i.axisX.xyz,i.axisY.xyz)*(i.axisY.w*f.n.z));} // drums and balls are round, whatever their mesh
+ let m=stuff(k,i.dye.rgb);let E=frame.eye.xyz-i.w;let d=length(E);let leafy=k==52u;let cloth=k==6u;let S=frame.sun.xyz;
+ var W=normalize(i.n);if(!leafy&&!cloth&&f.round>=.8&&i.axisX.w==0.){W=normalize(i.axisX.xyz*f.n.x+i.axisY.xyz*f.n.y+cross(i.axisX.xyz,i.axisY.xyz)*(i.axisY.w*f.n.z));} // drums and balls are round, whatever their mesh
  let ny=f16(W.y);let nl=f16(dot(W,S));let round=f16(f.round);let one=f16(seed.z)-.5h;
  let px=max(length(f.gx),length(f.gy))+.00002;
  let place=vec2f(seed.x,seed.y)*7.31;let a=m.turn+(seed.z-.5)*.10;
@@ -841,15 +838,15 @@ fn propPaint(i:Ray)->vec4f{
  let t=vec2h(mix_);
  let load=clamp(t.x,.2h,.8h)-.5h;let base=vec3h(m.base);
  // 1. the colour as it was mixed
- var al=coatH(base*(1.h+select(.16h,.05h,washCode==3u)*one),t,vec2h(f16(m.tone*select(.68,1.1,leafy)),f16(m.hue*HUES))*(1.h-.35h*f16(smoothstep(8.,30.,d))));
+ var al=coatH(base*(1.h+select(.16h,.05h,cloth)*one),t,vec2h(f16(m.tone*select(.68,1.1,leafy)),f16(m.hue*HUES))*(1.h-.35h*f16(smoothstep(8.,30.,d))));
  // 2. darker and cooler toward its foot and into the corners, by strokes rather than a ramp
  var foot=smoothstep(.0h,.62h,f16(clamp(i.loc.w*1.5,0.,1.))+.16h*load);
  if(leafy){foot=smoothstep(-.38h,.25h,f16(i.loc.y/i.size.y)+load*.5h);}
  al=mix(deepH(al),al,mix(.36h,1.h,foot));
  let low=f16(f.out1.x*i.axisX.y+f.out1.y*i.axisY.y+f.out1.z*(i.axisX.z*i.axisY.x-i.axisX.x*i.axisY.z)*i.axisY.w);
- if(!skew&&washCode!=3u&&f.round<.5&&f.half.y<8.&&abs(low)>.4h){al*=1.h+.22h*clamp(f16(f.uv.y/max(f.half.y,.001))*sign(low)+load*1.6h,-1.h,1.h);}
+ if(!skew&&!cloth&&f.round<.5&&f.half.y<8.&&abs(low)>.4h){al*=1.h+.22h*clamp(f16(f.uv.y/max(f.half.y,.001))*sign(low)+load*1.6h,-1.h,1.h);}
  // 3. what only this material has
- if(washCode==0u&&k==46u&&i.axisX.w>0.&&d<24.){
+ if(k==46u&&i.axisX.w>0.&&d<24.){
   // the glaze that was poured over the shoulder and ran: tongues, each with its own width and length
   let y=f.uv.y;let around=f.uv.x;let ld=f32(load);
   let col=around*15.+seed.x*40.+.35*sin(around*31.);let tongue=dice2(vec2f(floor(col),seed.y*250.));let x=fract(col)*2.-1.;
@@ -858,7 +855,7 @@ fn propPaint(i:Ray)->vec4f{
   al=mix(mix(raw,al,.18h),al*1.06h,f16(smoothstep(line-.004,line+.004,y)));
   al*=1.h-.42h*f16(1.-smoothstep(.0,.009,abs(y-line+.004)))*smoothstep(.36h,.52h,t.x);
  }
- if(washCode==3u&&d<40.){ // folds: soft, painted, wider toward the free end
+ if(cloth&&d<40.){ // folds: soft, painted, wider toward the free end
   let across=f.uv.y;let down=f.uv.x;
   let fold=f16(round4(vec2f(across*17.+seed.x*60.+.6*sin(down*3.+seed.y*9.),down*1.1+seed.y*30.)).r)-.5h+.3h*load;
   al=mix(al,deepH(al),.72h*smoothstep(.02h,.19h,-fold));al=mix(al,paleH(al),.45h*smoothstep(.07h,.21h,fold));
@@ -889,7 +886,7 @@ fn propPaint(i:Ray)->vec4f{
   }
   c=mix(c,c*vec3h(.45h,.40h,.55h),.8h*(1.h-f16(smoothstep(.0,.16,i.loc.w+.10*f32(load))))); // dirt where it stands
   // small hard lights on metal and glaze
-  if(washCode==0u&&m.gloss>.3){
+  if(m.gloss>.3){
    let V=E/d;let g=f16(max(dot(W,normalize(S+V)),0.))+load*.13h;let gloss=f16(m.gloss);
    c+=key*(gloss*smoothstep(.93h,.955h,g)*(.30h+.7h*see))*.62h;
    c+=sky*.42h*gloss*smoothstep(.945h,.965h,f16(dot(W,normalize(vec3f(0.,1.,0.)+V*.9)))+load*.13h)*round;
@@ -1864,7 +1861,7 @@ fn drafted(p:vec2f)->vec4f{
 @fragment fn lime(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
  if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
- return wallPaint(i,select(u32(i.dye.w),washCode,washCode!=0u));
+ return wallPaint(i,u32(i.dye.w));
 }
 @fragment fn facade(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);

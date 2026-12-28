@@ -129,11 +129,19 @@ export const createCast = Effect.fnUntraced(function* (options: {
 ${rows}
 ${skinShader}`
 	)
-	const mPaint = new Shader(options.device, 'cast paint', `${options.common}
+	const mPaint = new Shader(
+		options.device,
+		'cast paint',
+		`${options.common}
 ${rows}
-${paintShader}`)
-	const mDepth = new Shader(options.device, 'cast depth', `${options.shadowCommon}
-${shadowShader}`)
+${paintShader}`
+	)
+	const mDepth = new Shader(
+		options.device,
+		'cast depth',
+		`${options.shadowCommon}
+${shadowShader}`
+	)
 
 	const flatBuffer: GPUVertexBufferLayout = {
 		arrayStride: 8,

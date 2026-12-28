@@ -70,22 +70,17 @@ const FLASH = [
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
-// What each kind of slot is painted with, by its number in SlotType. `wash` leaves out what only the others need.
+// What each kind of slot is painted with, by its number in SlotType.
 const COLOUR_PROGRAMS = [
-	Option.some({cull: false, frag: 'surface', wash: 0}),
-	Option.some({cull: false, frag: 'sprout', wash: 0}),
-	Option.some({cull: true, frag: 'lime', wash: 0}),
-	Option.some({cull: true, frag: 'slabPaint', wash: 0}),
+	Option.some({cull: false, frag: 'surface'}),
+	Option.some({cull: false, frag: 'sprout'}),
+	Option.some({cull: true, frag: 'lime'}),
+	Option.some({cull: true, frag: 'slabPaint'}),
 	Option.none(),
-	Option.some({cull: true, frag: 'lime', wash: 21}),
-	Option.some({cull: true, frag: 'lime', wash: 22}),
-	Option.some({cull: false, frag: 'timber', wash: 0}),
-	Option.some({cull: true, frag: 'dryPaint', wash: 0}),
-	Option.some({cull: false, frag: 'timber', wash: 1}),
-	Option.some({cull: false, frag: 'timber', wash: 2}),
-	Option.some({cull: false, frag: 'timber', wash: 3}),
-	Option.some({cull: true, frag: 'floorDry', wash: 4}),
-	Option.some({cull: true, frag: 'floorWet', wash: 5})
+	Option.some({cull: false, frag: 'timber'}),
+	Option.some({cull: true, frag: 'dryPaint'}),
+	Option.some({cull: true, frag: 'floorDry'}),
+	Option.some({cull: true, frag: 'floorWet'})
 ]
 
 export class RenderError {
@@ -1507,13 +1502,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					onNone: () => Effect.succeedNone,
 					onSome: one =>
 						Effect.asSome(
-							compile({
-								constants: {...only, washCode: one.wash},
-								cull: one.cull,
-								frag: one.frag,
-								layout: shadeLayout,
-								vert: 'world'
-							})
+							compile({constants: only, cull: one.cull, frag: one.frag, layout: shadeLayout, vert: 'world'})
 						)
 				})
 			),
