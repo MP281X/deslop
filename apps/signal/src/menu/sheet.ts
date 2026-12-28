@@ -461,7 +461,7 @@ export class Sheet {
 				this.draw()
 			})
 		)
-		this.tick('Left-handed', this.plan.left, 'left')
+		if (this.device === 'touch') this.tick('Left-handed', this.plan.left, 'left')
 		const door = button('Dev mode', () => {
 			Option.match(this.extra, {
 				onNone: this.develop,
@@ -471,7 +471,7 @@ export class Sheet {
 			})
 		})
 		door.ariaPressed = hand.dev ? 'true' : 'false'
-		this.box.append(position(door, this.plan.dev))
+		this.box.append(position(door, this.doorway))
 		Array.forEach(MAPS, (item, i) => {
 			const r = this.plan.maps[i]
 			if (Predicate.isUndefined(r)) return
@@ -514,25 +514,29 @@ export class Sheet {
 		} else if (tab === 'settings') {
 			this.pen.stroke(this.plan.camera, hand.camera)
 			this.pen.stroke(this.plan.sound, hand.sound)
-			if (hand.left) this.pen.tick(this.plan.left[0] + 5, this.plan.left[1] + 6)
-			this.door()
+			if (this.device === 'touch') this.square(this.plan.left, {on: hand.left, words: ['LEFT-', 'HANDED']})
+			this.square(this.doorway, {on: hand.dev, words: ['DEV', 'MODE']})
 		} else {
 			this.speed.draw(this.pen, this.plan, this.first, this.memory)
 			if (hand.corner) this.pen.tick(this.plan.corner[0] + 5, this.plan.corner[1] + 6)
 		}
 	}
-	// Drawn as the box beside it on the paper is.
-	private door() {
-		const x = this.plan.dev[0] + 5
-		const y = this.plan.dev[1] + 7
+	// Which thumb steers is asked only of thumbs: without them Dev mode stands in its place.
+	private get doorway() {
+		if (this.device === 'touch') return this.plan.dev
+		return Tuple.make(this.plan.left[0], this.plan.left[1], this.plan.dev[2], this.plan.dev[3])
+	}
+	private square(rect: Rect, box: {readonly on: boolean; readonly words: readonly [string, string]}) {
+		const x = rect[0] + 5
+		const y = rect[1] + 7
 		this.pen.line([x - 4, Number.increment(y), x + 40, Number.decrement(y)], 4)
 		this.pen.line([x + 36, y - 5, x + 35, y + 40], 4.2)
 		this.pen.line([x + 41, y + 36, x - 3, y + 37], 3.8)
 		this.pen.line([x, y + 42, Number.increment(x), y - 5], 4.2)
-		if (hand.dev) this.pen.tick(x, Number.decrement(y))
+		if (box.on) this.pen.tick(x, Number.decrement(y))
 		const unit = this.plan.unit * 0.9
-		this.pen.write('DEV', x + 48, y, {colour: INK, unit, width: 1.2})
-		this.pen.write('MODE', x + 48, y + 9 * unit, {colour: INK, unit, width: 1.2})
+		this.pen.write(box.words[0], x + 48, y, {colour: INK, unit, width: 1.2})
+		this.pen.write(box.words[1], x + 48, y + 9 * unit, {colour: INK, unit, width: 1.2})
 	}
 	picture(
 		edges: Edges,
