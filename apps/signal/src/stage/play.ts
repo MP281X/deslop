@@ -396,7 +396,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						Effect.flatMap(program => program.makeEffects(engine, world.localGame.land)),
 						Effect.map(fx => {
 							paint.current = Option.some(fx)
-							runStretch(Effect.ignore(fx.grow, {log: 'Warn', message: 'Wheat could not be loaded'}))
+							runStretch(fx.grow)
 						}),
 						Effect.tapCause(cause => Deferred.succeed(lost, Cause.pretty(cause))),
 						Effect.ignore({log: 'Error', message: 'Fight could not be drawn'})

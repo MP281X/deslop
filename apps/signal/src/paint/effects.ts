@@ -6,6 +6,7 @@ import type {HttpClient} from 'effect/http'
 
 import {Blade} from './blade.ts'
 import {makeBirds, makeWheat} from './country.ts'
+import {makeHills} from './hills.ts'
 import {Impacts} from './impact.ts'
 import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
@@ -38,7 +39,7 @@ export type Picture = {
 }
 export type Effects = {
 	readonly draw: (pass: GPURenderPassEncoder) => void
-	readonly grow: Effect.Effect<void, unknown, HttpClient.HttpClient>
+	readonly grow: Effect.Effect<void, never, HttpClient.HttpClient>
 	readonly update: (frame: Picture) => RenderStateOptions
 }
 
@@ -129,19 +130,28 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: La
 		[makeBirds(engine), makeWeather(engine), makeProgram(engine, pen, fight.prints, fight.stains.ground)],
 		{concurrency: 'unbounded'}
 	)
-	const crop = {field: Option.none<{draw: (pass: GPURenderPassEncoder) => void; update: (frame: Picture) => void}>()}
+	const fields = Array.empty<{draw: (pass: GPURenderPassEncoder) => void; update: (frame: Picture) => void}>()
 	return {
 		draw(pass) {
 			birds(pass)
-			Option.map(crop.field, wheat => wheat.draw(pass))
+			for (const field of fields) field.draw(pass)
 			weather.draw(pass)
 			draw(pass)
 		},
-		grow: Effect.map(makeWheat(engine), wheat => {
-			crop.field = Option.some(wheat)
-		}),
+		grow: Effect.forEach(
+			[makeHills(engine), makeWheat(engine)],
+			task =>
+				pipe(
+					task,
+					Effect.map(field => {
+						fields[fields.length] = field
+					}),
+					Effect.ignore({log: 'Warn', message: 'The landscape could not be loaded'})
+				),
+			{concurrency: 'unbounded', discard: true}
+		),
 		update(frame) {
-			Option.map(crop.field, wheat => wheat.update(frame))
+			for (const field of fields) field.update(frame)
 			const state = fight.update(frame)
 			weather.lightning.update(frame)
 			weather.gust.update(frame, one => one.body.kind.foe && fight.blade(one.body).sign !== 0)

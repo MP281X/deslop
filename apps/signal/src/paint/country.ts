@@ -3,44 +3,14 @@ import {Effect} from 'effect'
 import birds from './birds.wgsl?raw'
 import type {Picture} from './effects.ts'
 import {makeTracks} from './lay.ts'
+import {program, shape} from './outdoors.ts'
 import {Sheaves} from './sheaves.ts'
 import url from './wheat.bin?url'
 import wheat from './wheat.wgsl?raw'
 
-import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
 import {Parcel} from '#rules/parcel.ts'
 import {loadParcel} from '#stretch/loader.ts'
-
-const program = Effect.fnUntraced(function* (
-	engine: Engine,
-	spec: {
-		readonly buffers: readonly GPUVertexBufferLayout[]
-		readonly code: string
-		readonly fragment: string
-		readonly groups: readonly GPUBindGroupLayout[]
-		readonly vertex: string
-	}
-) {
-	const device: GPUDevice = engine.device
-	const module = device.createShaderModule({code: common + spec.code, label: spec.vertex})
-	return yield* Effect.promise(() =>
-		device.createRenderPipelineAsync({
-			depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: true, format: engine.glass.depthFormat},
-			fragment: {entryPoint: spec.fragment, module, targets: [{format: engine.glass.format}]},
-			layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, ...spec.groups]}),
-			multisample: {count: engine.glass.samples},
-			vertex: {buffers: [...spec.buffers], entryPoint: spec.vertex, module}
-		})
-	)
-})
-
-function shape(device: GPUDevice, bytes: Uint8Array, usage: number) {
-	const buffer = device.createBuffer({mappedAtCreation: true, size: Math.ceil(bytes.byteLength / 4) * 4, usage})
-	new Uint8Array(buffer.getMappedRange()).set(bytes)
-	buffer.unmap()
-	return buffer
-}
 
 export const makeBirds = Effect.fnUntraced(function* (engine: Engine) {
 	const flock = yield* program(engine, {buffers: [], code: birds, fragment: 'f', groups: [], vertex: 'v'})
