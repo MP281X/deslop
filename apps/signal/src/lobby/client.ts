@@ -89,6 +89,8 @@ export class LobbyLink {
 	private readonly doubts: Queue.Queue<void>
 	private faults = 0
 	private received = 0
+	private clock = 0
+	private heard = 0
 
 	get lost() {
 		return Option.isSome(this.phone) && (!this.ready || this.nowMs() - this.received > 450)
@@ -133,7 +135,7 @@ export class LobbyLink {
 		const doubts = yield* Queue.sliding<void>(1)
 		const feelings = yield* Queue.sliding<Feeling>(2)
 		const lanes = yield* Effect.all(
-			Array.makeBy(LANES, () => Queue.sliding<Uint8Array<ArrayBuffer>>(4)),
+			Array.makeBy(LANES, () => Queue.sliding<Uint8Array<ArrayBuffer>>(1)),
 			{concurrency: 1}
 		)
 		const reconnects = yield* Queue.sliding<void>(1)
@@ -156,25 +158,20 @@ export class LobbyLink {
 	tick(now: number, readInput: (tick: number) => ActorInput) {
 		if (!this.ready) return
 		Option.map(this.phone, phone => {
-			const target = this.serverStep + Math.floor(((now - this.atMs) * HZ) / 1000)
+			const estimate = this.serverStep + Math.floor(((now - this.atMs) * HZ) / 1000)
 			if (phone.faults > this.faults) {
 				this.faults = phone.faults
 				Queue.offerUnsafe(this.doubts, undefined)
 			}
-			if (target - phone.now > 180) {
+			if (this.clock - this.heard > HZ * 0.75) {
 				this.ready = false
 				Queue.offerUnsafe(this.reconnects, undefined)
 				return
 			}
-			forRange(0, 12, () => {
-				if (phone.now >= target) return
-				const step = Number.increment(phone.now)
-				phone.follow(target, readInput)
-				if (step % BLOCK === 0) {
-					const lane = Math.floor(step / BLOCK) % LANES
-					const queue = this.lanes[lane]
-					if (Predicate.isNotUndefined(queue)) Queue.offerUnsafe(queue, phone.mine.packet(step))
-				}
+			phone.play({clock: this.clock, estimate, heard: this.heard}, readInput, (step, bytes) => {
+				const lane = Math.floor(step / BLOCK) % LANES
+				const queue = this.lanes[lane]
+				if (Predicate.isNotUndefined(queue)) Queue.offerUnsafe(queue, bytes)
 			})
 		})
 	}
@@ -219,6 +216,8 @@ export class LobbyLink {
 						this.atMs = this.nowMs()
 						this.received = this.atMs
 						this.serverStep = checkpoint.clock
+						this.clock = checkpoint.clock
+						this.heard = checkpoint.clock
 						this.pingMs = Infinity
 						this.full = false
 						this.ready = true
@@ -233,6 +232,8 @@ export class LobbyLink {
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
 						this.received = this.nowMs()
+						this.clock = packet.clock
+						this.heard = Number.max(this.heard, packet.heard)
 						phone.receive(packet.bytes)
 					})
 				})
@@ -270,7 +271,7 @@ export class LobbyLink {
 					const serverClock = yield* client('lobby.ping', undefined)
 					const now = this.nowMs()
 					const rtt = now - sent
-					if (rtt < this.pingMs) {
+					if (rtt < this.pingMs || now - this.atMs > 5000) {
 						this.pingMs = rtt
 						this.atMs = now - rtt * 0.5
 						this.serverStep = serverClock

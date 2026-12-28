@@ -338,6 +338,7 @@ export class Lobby {
 		this.history.begin(step)
 		Array.forEach(this.seats, (seat, slot) => {
 			if (this.game.m.on[slot] !== 1) return
+			seat.commands.carry(step)
 			this.history.add(slot, step, seat.commands)
 			const input = this.control[slot]
 			if (Predicate.isNotUndefined(input)) seat.commands.get(step, input)

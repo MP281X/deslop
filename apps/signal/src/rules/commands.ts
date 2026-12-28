@@ -46,9 +46,18 @@ export class Commands {
 	private readonly gestures = new Uint32Array(KEPT)
 	heard = 0
 	private past = 0
+	private lateStick = 0
+	private until = 0
+
 	private readonly sticks = new Uint16Array(KEPT)
 	private readonly tags = new Uint32Array(KEPT)
 	private readonly tos: Vec[] = Array.makeBy(KEPT, Function.constant(NOTHING.to))
+
+	// A held stick can still move him on the next open steps. Never replay a
+	// press or a defence, displace a timely input, or extend a stale packet.
+	carry(tick: number) {
+		if (tick <= this.until && !this.has(tick)) this.put(tick, {...NOTHING, stick: this.lateStick})
+	}
 
 	has(tick: number) {
 		return tick > 0 && this.tags[tick % KEPT] === tick
@@ -130,6 +139,12 @@ export class Commands {
 			asked => isGesture(asked.gesture) && isFiniteNumber(asked.to.x + asked.to.y + asked.to.z)
 		)
 		if (!reader.complete || !isPossible) return Option.none<boolean>()
+		if (end <= settled && settled - end < WAIT) {
+			this.lateStick = now.stick
+			this.until = settled + Number.min(end - this.heard, WAIT - (settled - end))
+		} else {
+			this.until = 0
+		}
 		this.heard = end
 		Array.forEach(steps, (asked, nth) => {
 			this.settle(Number.increment(end - count + nth), asked, settled)

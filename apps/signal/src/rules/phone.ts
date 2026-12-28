@@ -1,5 +1,5 @@
 // The game on one phone: a copy of what is over, a copy that runs ahead with what he does now, and what is shown.
-import {Array, Function, Number, Option, Predicate, String} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
 import {Commands, readChanges} from './commands.ts'
@@ -10,7 +10,7 @@ import {EnemyPlan} from './game.ts'
 import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
 import {forRange} from './math.ts'
-import {ACTORS, ActorInput, FRIENDS, HZ, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, makeInputs} from './wire.ts'
 
 // Steps after which what runs ahead is begun again from what is over.
 const RENEWS = 24
@@ -76,6 +76,11 @@ export class Shown extends ActorView {
 		const x = this.x - fromX
 		const z = this.z - fromZ
 		const off = exactHypot(x, this.height, z)
+		// Do not walk a missed second backwards through the scenery.
+		if (off > 0.6) {
+			this.height = 0
+			return
+		}
 		const gain = Number.min(this.gain, FURTHEST / Number.max(0.0001, off))
 		this.x = fromX + x * gain
 		this.z = fromZ + z * gain
@@ -117,6 +122,7 @@ export class Phone {
 	private renewing = false
 	// The step what runs ahead was last begun from.
 	private since = 0
+	private stranded = false
 	private told = false
 	private readonly truth: Replica
 
@@ -202,6 +208,42 @@ export class Phone {
 		})
 	}
 
+	// A slow picture can leave even the next input in the settled past.
+	// Skip to the last confirmed state before sampling the controls again.
+	play(
+		line: {readonly clock: number; readonly estimate: number; readonly heard: number},
+		read: (tick: number) => ActorInput,
+		send: (tick: number, bytes: Uint8Array<ArrayBuffer>) => void
+	) {
+		const settled = this.closed.m.tick
+		// The last ping can be stale. Give each picture one open block, but
+		// never play on for seconds without the server hearing the stick.
+		const latest = Number.max(line.heard + HZ * 0.4, settled + BLOCK)
+		const target = pipe(
+			line.estimate,
+			Number.clamp({maximum: line.clock + WAIT, minimum: line.clock + BLOCK}),
+			Number.min(latest)
+		)
+		// If the lobby has advanced past our last packet, keep sending the
+		// stick but show what it settled, not a walk it never heard.
+		this.stranded = settled > line.heard && line.clock - line.heard > WAIT
+		if (settled > this.now) {
+			this.closed.save(this.page)
+			this.live.load(this.page)
+			copyInputs(this.ahead, this.truth.control)
+			this.now = settled
+			this.since = settled
+			this.renewing = false
+			this.shown[this.slot]?.appear()
+			this.paint()
+		}
+		const until = Number.min(target, this.now + WAIT)
+		while (this.now < until) {
+			this.follow(target, read)
+			if (this.now % BLOCK === 0) send(this.now, this.mine.packet(this.now))
+		}
+	}
+
 	// Do not drain a live gesture into the steps before the welcome reached us.
 	// Those steps may already be settled with neutral input.
 	follow(target: number, read: (tick: number) => ActorInput) {
@@ -257,7 +299,9 @@ export class Phone {
 	private paint() {
 		Array.forEach(this.shown, (shown, slot) => {
 			const closed = this.closed.v[slot]
-			const live = this.live.v[slot]
+			const missing = this.stranded && slot === this.slot
+			const live = missing ? closed : this.live.v[slot]
+			if (missing) shown.appear()
 			const mark = this.marks[slot]
 			if (Predicate.isUndefined(closed) || Predicate.isUndefined(live) || Predicate.isUndefined(mark)) return
 			if ((slot !== this.slot && this.told && !mark.on) || !live.on || !closed.on) shown.hide()

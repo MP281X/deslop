@@ -162,7 +162,9 @@ export class Sheet {
 		document.body.append(this.box, this.sign, mini)
 		for (const node of [this.box, this.sign]) {
 			node.addEventListener('keydown', event => {
-				if (event instanceof KeyboardEvent && event.code !== 'Digit0') event.stopPropagation()
+				if (event instanceof KeyboardEvent && event.code !== 'Digit0' && event.code !== 'Escape') {
+					event.stopPropagation()
+				}
 			})
 		}
 		document.addEventListener(
@@ -175,9 +177,8 @@ export class Sheet {
 		document.addEventListener(
 			'keydown',
 			event => {
-				if (event.code === 'Escape' && !hand.open) this.open()
 				if (
-					event.code === 'Digit0' &&
+					(event.code === 'Digit0' || event.code === 'Escape') &&
 					!event.repeat &&
 					!event.metaKey &&
 					!event.ctrlKey &&

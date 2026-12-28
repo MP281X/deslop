@@ -8,11 +8,11 @@ class Preferences extends Schema.Class<Preferences, {readonly brand: unique symb
 	camera: Level,
 	corner: Schema.Boolean,
 	left: Schema.Boolean,
-	open: Schema.Boolean,
 	settings: Schema.Boolean,
 	sound: Level
 }) {}
 export const hand = {
+	open: false,
 	...pipe(
 		Option.liftThrowable(() => localStorage.getItem(KEY))(),
 		Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(Preferences))),
@@ -20,11 +20,10 @@ export const hand = {
 			camera: value.camera,
 			corner: value.corner,
 			left: value.left,
-			open: value.open,
 			settings: value.settings,
 			sound: value.sound
 		})),
-		Option.getOrElse(() => ({camera: 0.5, corner: false, left: false, open: false, settings: false, sound: 1}))
+		Option.getOrElse(() => ({camera: 0.5, corner: false, left: false, settings: false, sound: 1}))
 	)
 }
 export const save = Option.liftThrowable(() => {

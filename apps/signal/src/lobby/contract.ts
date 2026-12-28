@@ -35,7 +35,7 @@ export const LobbyEvent = Schema.TaggedUnion({
 		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 	},
 	Departure: {lost: Schema.Boolean, slot: Schema.Int},
-	Packet: {bytes: Schema.Uint8Array}
+	Packet: {bytes: Schema.Uint8Array, clock: Schema.Int, heard: Schema.Int}
 })
 
 export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('signal/Feeling')({

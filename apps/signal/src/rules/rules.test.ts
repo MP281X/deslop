@@ -342,6 +342,20 @@ describe('what a friend asks', () => {
 		assert.deepStrictEqual(receiver.hear(sender.packet(9), 12, 5), Option.some(false))
 	})
 
+	it('carries a late stick for at most its unplayed duration without replaying the parry', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		sender.put(6, {gesture: gestureOf(Word.Parry), stick: 83, to: new Vec()})
+		receiver.hear(sender.packet(6), 30, 30)
+		forRange(31, 38, tick => {
+			receiver.carry(tick)
+		})
+		assert.strictEqual(receiver.asked(31).stick, 83)
+		assert.strictEqual(receiver.asked(31).gesture, 0)
+		assert.strictEqual(receiver.asked(36).stick, 83)
+		assert.isFalse(receiver.has(37))
+	})
+
 	it('refuses what nobody could have sent', () => {
 		const sender = new Commands()
 		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700, to: new Vec()})

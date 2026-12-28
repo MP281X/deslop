@@ -99,7 +99,10 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				Queue.offerUnsafe(queue, LobbyEvent.cases.Checkpoint.make({bytes, clock: lobby.clock, slot: place.slot}))
 			},
 			send(bytes) {
-				Queue.offerUnsafe(queue, LobbyEvent.cases.Packet.make({bytes}))
+				Queue.offerUnsafe(
+					queue,
+					LobbyEvent.cases.Packet.make({bytes, clock: lobby.clock, heard: lobby.seats[place.slot]?.commands.heard ?? 0})
+				)
 			}
 		}
 		const assigned = Option.getOrUndefined(lobby.connect(payload.key, line))
