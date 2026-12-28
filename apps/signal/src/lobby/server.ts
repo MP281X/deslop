@@ -45,6 +45,13 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 	const originMsRef = MutableRef.make((yield* nowMs) - (lobby.clock * 1000) / HZ)
 	const online = MutableHashMap.empty<SeatKey, Connection>()
 	const peers = new WeakMap<Socket, Peer>()
+	const nextRecord = MutableRef.make(0)
+	const mayRecord = Effect.gen(function* () {
+		const now = yield* nowMs
+		if (now < nextRecord.current) return false
+		nextRecord.current = now + 1000
+		return true
+	})
 	function peerOf(socket: Socket) {
 		const known = peers.get(socket)
 		if (Predicate.isNotUndefined(known)) return known
@@ -79,6 +86,9 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		}
 		const place = {slot: -1}
 		const line: Line = {
+			departed(slot, how) {
+				Queue.offerUnsafe(queue, LobbyEvent.cases.Departure.make({lost: how.lost, slot}))
+			},
 			end() {
 				MutableHashMap.remove(online, payload.key)
 				peer.connected = false
@@ -110,7 +120,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			const peer = peerOf(socket)
 			if (peer.felt) return
 			peer.felt = true
-			yield* Effect.logInfo('A device played for ten seconds', feeling)
+			if (yield* mayRecord) yield* Effect.logInfo('A device played for ten seconds', feeling)
 		}),
 		input: Effect.fn('WorldLobby.input', {sampled: false})(function* (payload: LobbyInput) {
 			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
@@ -121,18 +131,27 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		join: (payload: LobbyJoin, socket: Socket) =>
 			Effect.acquireRelease(enter(payload, socket), session =>
 				Effect.sync(() => {
-					lobby.disconnect(session.slot, session.line)
+					lobby.disconnect(session.slot, session.line, {lost: true})
 				})
 			).pipe(
 				Effect.map(session => Stream.fromQueue(session.queue)),
 				Stream.unwrap
 			),
+		leave: (key: SeatKey, socket: Socket) =>
+			Effect.sync(() => {
+				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
+				if (active?.peer === peerOf(socket)) {
+					Option.map(lobby.seats[active.slot]?.line ?? Option.none(), line =>
+						lobby.disconnect(active.slot, line, {lost: false})
+					)
+				}
+			}),
 		ping: Effect.sync(() => lobby.clock),
 		start: Effect.fnUntraced(function* (record: StartRecord, socket: Socket) {
 			const peer = peerOf(socket)
 			if (peer.started) return
 			peer.started = true
-			yield* Effect.logInfo('A device started the game', record)
+			if (yield* mayRecord) yield* Effect.logInfo('A device started the game', record)
 		})
 	}
 })

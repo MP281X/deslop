@@ -268,6 +268,16 @@ export class Ground {
 		this.deck.vz = this.rides.vz
 	}
 
+	// A fallen fighter cannot step, but a moving deck still picks up the whole pose.
+	carryStill() {
+		const at = this.body.place
+		if (!this.land.ride({x: at.x, y: at.y + MORE, z: at.z}, this.rides)) return
+		const y = this.height(at.x, at.z, at.y)
+		if (!isFiniteNumber(y)) return
+		this.rides.dy = y - at.y
+		this.body.ride(this.rides)
+	}
+
 	// Nothing of his way since the step began goes on into a face.
 	private slide(x: number, z: number) {
 		const dx = this.body.place.x - this.was.x
@@ -638,8 +648,8 @@ export class Ground {
 		return {x: this.safe.x, y: this.safe.y, yaw: start.yaw, z: this.safe.z}
 	}
 
-	// Do not walk straight back into the water on the same held stick.
-	// Release, turn, jump or leave the bank and the guard is gone.
+	// Do not walk straight back over the edge on the same held stick.
+	// Release, turn or jump and the guard is gone.
 	private guardBank() {
 		const want: Vec = this.body.want
 		const place: Vec = this.body.place
@@ -652,12 +662,11 @@ export class Ground {
 		const x = place.x + this.caution.x * 1.1
 		const z = place.z + this.caution.z * 1.1
 		if (
+			this.floor < place.y - DROP ||
 			this.floor <= this.land.water(place.x, place.z) + 0.08 ||
-			this.height(x, z, place.y) <= this.land.water(x, z) + 0.08
+			this.height(x, z, place.y) <= larger(place.y - 1.1, this.land.water(x, z) + 0.08)
 		) {
 			this.stay()
-		} else {
-			this.caution.y -= exactHypot(this.was.x - place.x, this.was.z - place.z)
 		}
 	}
 
@@ -665,7 +674,7 @@ export class Ground {
 		const want: Vec = this.body.want
 		const speed = exactHypot(want.x, want.z)
 		if (this.body.kind.foe || speed < 0.1) return
-		this.caution.put(want.x / speed, 8, want.z / speed)
+		this.caution.put(want.x / speed, 1, want.z / speed)
 		const from = new Vec().set(this.safe)
 		for (const step of AHEAD) {
 			const x = from.x - this.caution.x * 0.45 * step
@@ -679,7 +688,7 @@ export class Ground {
 	private returnToLand() {
 		this.body.hook.rest(1)
 		this.surer()
-		if (this.splash === this.body.time) this.retreat()
+		if (!this.body.contact.trapped) this.retreat()
 		this.returned = this.body.time
 		this.adrift = 0
 		this.firm = 0

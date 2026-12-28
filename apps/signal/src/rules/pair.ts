@@ -12,16 +12,27 @@ const FRIENDLY = 1
 // Metres within which their bodies may touch.
 const NEAR = 3.3
 
-// Only yield into free, supported space. A walking friend can always
-// pass us, even if neither of us has room to step sideways.
-function yieldTo(body: Fighter, x: number, z: number, by: number) {
+// A standing friend does not go along for the ride. If both have
+// stopped in the same place, let them find their footing together.
+function yieldTo(body: Fighter, other: Fighter, x: number, z: number, by: number) {
 	if (body.alt > 0) return
 	if (body.want.x * x + body.want.z * z < 0) return
-	const a = body.place.x + x * 0.36
-	const b = body.place.z + z * 0.36
-	const h = body.ground.height(a, b, body.place.y)
-	if (Math.abs(h - body.place.y) > 0.28 || h <= body.land.water(a, b) + 0.08 || !body.contact.roomy(a, b, 0)) return
+	if (body.rests && !other.rests) return
 	body.apart.put(body.apart.x + x * by, 0, body.apart.z + z * by)
+}
+
+// Check the combined shove, not the directions of individual friends.
+export function footing(body: Fighter) {
+	const far = exactHypot(body.apart.x, body.apart.z)
+	if (far === 0) return
+	const x = body.place.x + (body.apart.x * 0.36) / far
+	const z = body.place.z + (body.apart.z * 0.36) / far
+	const h = body.ground.height(x, z, body.place.y)
+	if (Math.abs(h - body.place.y) > 0.28 || h <= body.land.water(x, z) + 0.08 || !body.contact.roomy(x, z, 0)) {
+		body.apart.put(0, 0, 0)
+	} else if (far > 2.2) {
+		body.apart.scale(2.2 / far)
+	}
 }
 
 export class Pair {
@@ -43,7 +54,7 @@ export class Pair {
 	}
 
 	// Only friends pass through each other.
-	private get rivals() {
+	get rivals() {
 		return this.q.kind.foe
 	}
 
@@ -72,8 +83,8 @@ export class Pair {
 			const by = smaller(2.2, (FRIENDLY - far) * 5)
 			const dx = far === 0 ? 1 : x / safe
 			const dz = z / safe
-			yieldTo(this.p, -dx, -dz, by)
-			yieldTo(this.q, dx, dz, by)
+			yieldTo(this.p, this.q, -dx, -dz, by)
+			yieldTo(this.q, this.p, dx, dz, by)
 		}
 	}
 

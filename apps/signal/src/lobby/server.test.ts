@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, Function, Match, Number, Option, Predicate, Stream} from 'effect'
+import {Array, Effect, Fiber, Function, Match, Number, Option, Predicate, Result, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -38,6 +38,7 @@ class Friend {
 		this.lobby = lobby
 		this.slot = Option.getOrElse(
 			lobby.connect(key, {
+				departed: Function.constUndefined,
 				end: Function.constUndefined,
 				seed: state => {
 					const copy = Float64Array.from(state)
@@ -140,7 +141,20 @@ const soon = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) 
 	return yield* Fiber.join(fiber)
 })
 
-const silent: Line = {end: Function.constUndefined, seed: Function.constUndefined, send: Function.constUndefined}
+function walking(tick: number) {
+	const input = new ActorInput()
+	input.z = 1
+	const commands = new Commands()
+	commands.put(tick, input)
+	return commands.packet(tick)
+}
+
+const silent: Line = {
+	departed: Function.constUndefined,
+	end: Function.constUndefined,
+	seed: Function.constUndefined,
+	send: Function.constUndefined
+}
 
 describe('one lobby', () => {
 	it('keeps two phones in the same fight, 150 ms away and with one connection stalled', () => {
@@ -175,14 +189,14 @@ describe('one lobby', () => {
 			lobby.pulse()
 		})
 		assert.isAtLeast(lobby.game.m.tick, 199)
-		lobby.hear(0, new Commands().packet(Number.increment(lobby.clock)))
-		lobby.disconnect(0, silent)
+		lobby.hear(0, walking(Number.increment(lobby.clock)))
+		lobby.disconnect(0, silent, {lost: true})
 		forRange(0, 19 * HZ, () => {
 			lobby.pulse()
 		})
 		assert.deepStrictEqual(lobby.connect('player-other', silent), Option.some(1))
 		assert.deepStrictEqual(lobby.connect('player-silent', silent), Option.some(0))
-		lobby.disconnect(0, silent)
+		lobby.disconnect(0, silent, {lost: true})
 		forRange(0, 21 * HZ, () => {
 			lobby.pulse()
 		})
@@ -190,18 +204,36 @@ describe('one lobby', () => {
 		assert.deepStrictEqual(lobby.connect('player-third', silent), Option.some(0))
 	})
 
+	it('takes a silent body off the field while keeping its place and health for its owner', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-alpha', silent)
+		lobby.hear(0, walking(1))
+		const hero = Option.getOrThrow(lobby.game.m.fighter(0))
+		hero.hp = 73
+		forRange(0, HZ + 5, () => {
+			lobby.pulse()
+		})
+		assert.isFalse(lobby.game.m.fighting(0))
+		assert.isFalse(lobby.game.v[0]?.on ?? true)
+		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		assert.isFalse(next.game.m.fighting(0))
+		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
+		assert.strictEqual(next.game.v[0]?.hp, 73)
+		assert.strictEqual(next.game.v[0]?.x, hero.place.x)
+	})
+
 	it('reserves seats for players, not for unused connections', () => {
 		const lobby = newLobby(0)
 		lobby.connect('unused-seat', silent)
-		lobby.disconnect(0, silent)
+		lobby.disconnect(0, silent, {lost: true})
 		assert.strictEqual(lobby.game.m.on[0], 0)
 		forRange(0, FRIENDS, slot => {
 			assert.deepStrictEqual(lobby.connect(`friend-number-${slot}`, silent), Option.some(slot))
 		})
-		lobby.hear(0, new Commands().packet(1))
-		lobby.disconnect(0, silent)
+		lobby.hear(0, walking(1))
+		lobby.disconnect(0, silent, {lost: true})
 		assert.isTrue(Option.isNone(lobby.connect('new-player', silent)))
-		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		assert.deepStrictEqual(next.connect('new-player', silent), Option.some(1))
 		assert.deepStrictEqual(next.connect('friend-number-0', silent), Option.some(0))
 		lobby.clock = 20 * HZ
@@ -209,13 +241,27 @@ describe('one lobby', () => {
 		assert.deepStrictEqual(lobby.connect('friend-number-0', silent), Option.some(0))
 	})
 
+	it('does not renew a silent seat by reopening it or sending a neutral stick', () => {
+		const lobby = newLobby(0)
+		forRange(0, FRIENDS, slot => {
+			lobby.connect(`friend-number-${slot}`, silent)
+		})
+		lobby.clock = 19 * HZ
+		lobby.connect('friend-number-0', silent)
+		lobby.hear(0, new Commands().packet(Number.increment(lobby.clock)))
+		assert.isFalse(lobby.seats[0]?.played)
+		lobby.clock = 20 * HZ
+		assert.deepStrictEqual(lobby.connect('new-player', silent), Option.some(0))
+	})
+
 	it('lets leases expire while an empty world sleeps without advancing the fight', () => {
 		const lobby = newLobby(0)
 		lobby.connect('friend-alpha', silent)
-		lobby.hear(0, new Commands().packet(1))
-		lobby.disconnect(0, silent)
+		lobby.hear(0, walking(1))
+		lobby.disconnect(0, silent, {lost: true})
 		lobby.wake(15 * HZ)
-		assert.strictEqual(lobby.game.m.on[0], 1)
+		assert.strictEqual(lobby.game.m.on[0], 0)
+		assert.isFalse(lobby.seats[0]?.isFree ?? true)
 		lobby.wake(6 * HZ)
 		assert.strictEqual(lobby.game.m.on[0], 0)
 		assert.strictEqual(lobby.clock, 0)
@@ -224,34 +270,36 @@ describe('one lobby', () => {
 	it('resumes the fight and keeps the right seat when friends return in reverse order', () => {
 		const lobby = newLobby(1)
 		lobby.connect('friend-alpha', silent)
-		lobby.hear(0, new Commands().packet(1))
+		lobby.hear(0, walking(1))
 		lobby.connect('friend-bravo', silent)
-		lobby.hear(1, new Commands().packet(1))
+		lobby.hear(1, walking(1))
 		forRange(0, HZ, () => {
 			lobby.pulse()
 		})
 		const body = Option.getOrThrow(lobby.game.m.fighter(1))
 		body.hp = 71
 		const saved = archive(lobby)
-		const next = Option.getOrThrow(readLobby(createTestLand, saved))
+		const next = Result.getOrThrow(readLobby(createTestLand, saved))
 		assert.strictEqual(next.clock, lobby.game.m.tick)
 		assert.deepStrictEqual(next.connect('friend-bravo', silent), Option.some(1))
 		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
 		assert.strictEqual(next.game.v[1]?.hp, 71)
-		assert.isTrue(Option.isNone(readLobby(createTestLand, saved.subarray(0, 30))))
+		assert.isTrue(Result.isFailure(readLobby(createTestLand, saved.subarray(0, 30))))
 	})
 
 	it('keeps the rest of the world when one body needs a fresh pose', () => {
 		const lobby = newLobby(0)
 		lobby.connect('friend-alpha', silent)
-		lobby.hear(0, new Commands().packet(1))
+		lobby.hear(0, walking(1))
 		lobby.connect('friend-bravo', silent)
-		lobby.hear(1, new Commands().packet(1))
+		lobby.hear(1, walking(1))
 		const a = Option.getOrThrow(lobby.game.m.fighter(0))
 		const b = Option.getOrThrow(lobby.game.m.fighter(1))
 		b.hp = 77
 		a.place.y = Infinity
-		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		next.connect('friend-alpha', silent)
+		next.connect('friend-bravo', silent)
 		for (const world of [lobby, next]) {
 			world.game.step([])
 			assert.strictEqual(world.game.v[0]?.y, 0)

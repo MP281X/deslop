@@ -32,7 +32,7 @@ class Feature {
 	private readonly cos: number
 	private readonly sin: number
 	private readonly name: string
-	private readonly base: number
+	readonly base: number
 	private readonly ax: number
 	private readonly az: number
 	private readonly points: Float64Array
@@ -229,6 +229,19 @@ export class Road {
 			if (Predicate.isNotUndefined(parts)) for (const part of parts) part.visit(this.query, x, z, r, list)
 		})
 		return list
+	}
+	// The flat ship deck has four metres of hull underneath. Its sloping gangway does not.
+	roof(x: number, z: number, y: number) {
+		const parts = Option.getOrUndefined(MutableHashMap.get(this.cells, key(Math.floor(x / SIDE), Math.floor(z / SIDE))))
+		if (Predicate.isNotUndefined(parts)) {
+			for (const part of parts) {
+				if (part.move === 0 && part.deck && part.base === 36 && part.over(x, z)) {
+					const bottom = part.top(x, z) - 4
+					if (y < bottom) return bottom
+				}
+			}
+		}
+		return Infinity
 	}
 	floor(x: number, z: number, ceiling: number, ground: number) {
 		this.winner = -1

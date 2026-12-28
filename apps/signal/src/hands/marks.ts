@@ -220,9 +220,15 @@ export class Marks {
 	}
 
 	// The body is already back on deck. Leave the middle of the splash clear.
-	foam(hero: Fighter, lens: Lens) {
+	foam(hero: Fighter, lens: Lens, eye: Vec) {
 		const u = (hero.time - hero.ground.splash) / 0.54
 		if (!Number.between(u, {maximum: 1, minimum: 0})) return
+		// Foam is on the water, not the glass. Hide it behind a quay, a bank or a deck.
+		const along = new Vec()
+		for (const step of Array.range(0, 23)) {
+			along.between(hero.ground.foam, eye, step / 24)
+			if (hero.land.floor(along.x, along.z, eye.y) > along.y) return
+		}
 		const spot = lens.project(hero.ground.foam)
 		if (spot.far < 0.2) return
 		const r = lens.high / larger(3, spot.far)

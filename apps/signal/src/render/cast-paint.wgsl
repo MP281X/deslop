@@ -24,7 +24,7 @@ fn band(vi:u32,r:u32,vp:mat4x4f,eye:vec3f,flat_:bool)->Band{
 }
 @group(1) @binding(2) var art:texture_2d<f32>;
 @group(1) @binding(3) var artSampler:sampler;
-struct Seen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) @interpolate(flat) k:vec4u}
+struct Seen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) @interpolate(flat) k:vec4u,@location(4) @interpolate(flat) fade:f32}
 // a phone keeps every corner of the picture until the last is known: three colours in twelve bytes, by their roots, so the darks stay fine
 fn tight(c:vec3f)->u32{let q=vec3u(sqrt(clamp(c,vec3f(0.),vec3f(1.)))*vec3f(2047.,2047.,1023.)+.5);return q.x|(q.y<<11u)|(q.z<<22u);}
 fn loose(u:u32)->vec3f{let q=vec3f(f32(u&2047u),f32((u>>11u)&2047u),f32(u>>22u))/vec3f(2047.,2047.,1023.);return q*q;}
@@ -36,7 +36,7 @@ fn loose(u:u32)->vec3f{let q=vec3f(f32(u&2047u),f32((u>>11u)&2047u),f32(u>>22u))
   let side=select(1.,.58,cloth==3u);
   lit=vec3f(.33,.8,.77)*side;mid=vec3f(.175,.57,.56)*side;dark=vec3f(.075,.28,.31)*side;
  }
- return Seen(frame.viewProj*vec4f(p,1.),p,n.xyz,uv,vec4u(k,tight(lit),tight(mid),tight(dark)));
+ return Seen(frame.viewProj*vec4f(p,1.),p,n.xyz,uv,vec4u(k,tight(lit),tight(mid),tight(dark)),bones[242u].w);
 }
 const inkBlack=vec3f(.055,.042,.075);
 struct Tone{lit:vec3f,mid:vec3f,dark:vec3f}
@@ -109,7 +109,12 @@ fn look(c0:vec3f,t:Tone,m:u32,creamy:f32,sharp:f32,half_:f32,ink:f32,a:vec4f,n:v
  var print=mix(vec3f(.05,.045,.065),vec3f(.97,.95,.90),smoothstep(.10,.60,y));print=mix(print,vec3f(1.,.20,.07)*(.45+.75*y),smoothstep(.12,.32,own.r-max(own.g,own.b)*1.3)*select(1.,0.,strike[0].w==1.&&m>=10u));
  return solidAir(stitch(c,print,w),w);
 }
-@fragment fn figure(i:Seen)->@location(0) vec4f{return painted(i);}
+@fragment fn figure(i:Seen)->@location(0) vec4f{
+ // Dry flecks remain on the paper when the friend's line is gone.
+ let colour=painted(i);
+ if(i.fade>0. && fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))))<i.fade){discard;}
+ return colour;
+}
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i).rgb,1.);}
 // ---- the outline: pushed out along the seams' shared normals, swelling and starving like a nib
 struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) j:f32,@location(2) lit:f32}

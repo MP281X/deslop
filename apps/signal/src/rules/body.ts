@@ -320,7 +320,7 @@ export abstract class Body {
 		this.blade.spin.z -= dir.x * power * 0.8
 	}
 
-	step(dt: number) {
+	step(dt: number, elapsed = dt) {
 		this.blade.remember()
 		this.time += dt
 		if (dt <= 0) return
@@ -331,6 +331,8 @@ export abstract class Body {
 			this.velocity.put(0, 0, 0)
 			this.gain.put(0, 0, 0)
 			this.act.t += dt
+			this.ground.carryStill()
+			this.ground.shore(elapsed)
 			return
 		}
 		this.leadSpeed += (this.lead - this.leadShare - this.leadSpeed) * (1 - exactExp(-dt * 13))
@@ -341,6 +343,12 @@ export abstract class Body {
 			this.hook.rest(dt)
 			this.travel(dt)
 		}
+		// A rescue moves the skeleton and the body on the same tick.
+		this.ground.shore(elapsed)
+		this.pose(dt)
+	}
+
+	pose(dt: number) {
 		this.feet.walk(dt)
 		this.bearing.pose(dt)
 		if (this.dead && this.act.t > this.act.def.drops) {
@@ -638,7 +646,12 @@ export abstract class Body {
 			// with receding ground instead of floating just above a steep slope.
 			this.vy -= (20 + 90 * smooth(-this.vy, 10, 14)) * dt
 		}
+		const room = this.land.roof(this.place.x, this.place.z, this.place.y + this.alt) - this.place.y - 1.95 * this.k
 		this.alt += this.vy * dt
+		if (this.vy > 0 && this.alt > room) {
+			this.alt = larger(0, room)
+			this.vy = 0
+		}
 		if (this.alt <= 0) this.touchdown()
 	}
 

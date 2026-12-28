@@ -236,7 +236,7 @@ export class Hands {
 			this.grab.write(player.me, lens, how)
 		})
 		this.marks.write({...how, ...livesOf(scene.visible, scene.lock), lens})
-		Option.map(scene.player, player => this.marks.foam(player.me, lens))
+		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
 		this.ropes(scene, lens)
 		this.strokes.cuts.write([this.grab.marks.what, this.grab.marks.thumb], scene.at, how)
 		brushes.stroke.draw(pass, this.strokes.marks, this.glass)

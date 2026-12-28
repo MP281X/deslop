@@ -22,6 +22,7 @@ runApp({
 						'lobby.feel': (payload, options) => lobby.feel(payload.feeling, options.client),
 						'lobby.input': payload => lobby.input(payload),
 						'lobby.join': (payload, options) => lobby.join(payload, options.client),
+						'lobby.leave': (payload, options) => lobby.leave(payload.key, options.client),
 						'lobby.ping': () => lobby.ping,
 						'lobby.start': (payload, options) => lobby.start(payload.record, options.client)
 					})

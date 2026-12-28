@@ -225,6 +225,21 @@ export class StretchLoader {
 		)
 	}
 
+	ready(metres: number) {
+		const ready =
+			metres < 104.5 ||
+			(Option.contains(this.status('far'), 'here') &&
+				Option.exists(this.here(), where => Option.contains(this.status(where.id), 'here')))
+		this.upload(ready ? 1 : 24)
+		return ready
+	}
+
+	private upload(count: number) {
+		forRange(0, count, () => {
+			this.stepUpload()
+		})
+	}
+
 	stepUpload() {
 		const job = this.queue[0]
 		if (Predicate.isUndefined(job)) return false
@@ -386,9 +401,7 @@ export class StretchLoader {
 					body: () =>
 						Effect.andThen(
 							Effect.sync(() => {
-								forRange(0, 24, () => {
-									this.stepUpload()
-								})
+								this.upload(24)
 							}),
 							Effect.sleep('1 millis')
 						),

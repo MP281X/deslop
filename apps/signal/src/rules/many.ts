@@ -10,7 +10,7 @@ import {Fighter} from './fighter.ts'
 import {Dice, FoeMind} from './foe-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger} from './math.ts'
-import {Pair} from './pair.ts'
+import {Pair, footing} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
@@ -215,9 +215,17 @@ export class Many {
 	}
 
 	private spawn(slot: number, at: SpawnPoint) {
-		this.seats[slot] = Option.some(this.seatAt(slot, at))
+		// A raised body can be seen before the next tick. Its bones must already be here.
+		const seat = this.seatAt(slot, at)
+		seat.fighter.pose(1 / HZ)
+		this.seats[slot] = Option.some(seat)
 		this.on[slot] = 1
 		this.born[slot] = Number.increment(this.born[slot] ?? 0)
+		this.gather()
+	}
+
+	resume(slot: number) {
+		this.on[slot] = 1
 		this.gather()
 	}
 
@@ -355,13 +363,23 @@ export class Many {
 		const near = Array.filter(this.pairs, pair => pair.near)
 		for (const seat of this.present) seat.fighter.advance(1 / HZ)
 		for (const seat of this.present) seat.fighter.free()
-		for (const pair of near) pair.give()
+		this.separate(near)
+		this.strike()
+		this.end()
+	}
+
+	private separate(near: readonly Pair[]) {
+		for (const pair of near) if (!pair.rivals) pair.give()
+		for (const seat of this.present) footing(seat.fighter)
+		for (const pair of near) if (pair.rivals) pair.give()
 		for (const nth of ROUNDS) if (!this.solve(near, nth)) break
+	}
+
+	private strike() {
 		for (const seat of this.present) seat.swing.step(seat.fighter.kind.foe ? this.friends : this.foes)
 		for (const seat of this.present) {
 			if (!seat.fighter.kind.foe) seat.wave.step(seat.fighter, this.foes, this.land, this.chronicle, this.blow)
 		}
-		this.end()
 	}
 
 	private end() {
@@ -402,7 +420,7 @@ export class Many {
 	}
 
 	// Each in his own place on the page, so a phone that lacks somebody has the others where the server has them.
-	private keep(page: Float64Array, options: {readonly loads: boolean}) {
+	private keep(page: Float64Array, options: {readonly loads: boolean}, sleeping: readonly number[] = []) {
 		const tape = new Tape(page, options)
 		this.chronicle.keep(tape)
 		forRange(0, ACTORS, slot => {
@@ -411,13 +429,23 @@ export class Many {
 		// Keep every slot's stream, even between a departure and the next arrival.
 		for (const dice of this.dice) dice.keep(tape)
 		if (options.loads) this.occupy()
-		const targets = Array.map(this.present, seat => {
-			tape.seek(1 + ACTORS * 2 + seat.fighter.slot)
-			const target = tape.num(seat.fighter.foe.slot)
-			tape.seek(1 + ACTORS * 3 + seat.fighter.slot * this.stride)
-			seat.keep(tape)
-			return target
+		// Offline seats are saved only in the server archive, never on a phone.
+		const kept = Array.flatMap(sleeping, slot => {
+			tape.seek(Number.increment(slot))
+			tape.num(1)
+			return Option.toArray(this.seats[slot] ?? Option.none())
 		})
+		const targets = pipe(
+			this.present,
+			Array.appendAll(kept),
+			Array.map(seat => {
+				tape.seek(1 + ACTORS * 2 + seat.fighter.slot)
+				const target = tape.num(seat.fighter.foe.slot)
+				tape.seek(1 + ACTORS * 3 + seat.fighter.slot * this.stride)
+				seat.keep(tape)
+				return target
+			})
+		)
 		if (options.loads) {
 			for (const pair of Array.zip(this.present, targets)) {
 				const foe = Option.filter(this.fighter(pair[1]), () => this.on[pair[1]] === 1)
@@ -436,9 +464,9 @@ export class Many {
 		this.gather()
 	}
 
-	save(page: Float64Array) {
+	save(page: Float64Array, sleeping: readonly number[] = []) {
 		page.set(this.blank)
-		this.keep(page, {loads: false})
+		this.keep(page, {loads: false}, sleeping)
 	}
 
 	load(page: Float64Array) {

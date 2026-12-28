@@ -5,7 +5,7 @@ import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 import {Panel} from './city-view.ts'
 import type {Scenery} from './city-view.ts'
 import type {Framing} from './framing.ts'
-import {Around, cuts, large, slim} from './room.ts'
+import {Around, apart, cuts, large, slim} from './room.ts'
 import type {Room} from './room.ts'
 
 import type {Opening} from '#render/engine.ts'
@@ -41,10 +41,9 @@ class Veil {
 	weigh(dt: number, hidden: number) {
 		this.time = this.post > 0 ? this.time + dt : 0
 		const crosses = this.post > 1 || (this.post > 0 && (this.time > PASSES || this.stay > 0))
-		this.urgent =
-			this.hits >= 2 || this.post > 1 || (this.hits > 0 && (this.wall.name === 'cloth' || this.wall.name === 'grove'))
+		this.urgent = this.hits > 0 || this.post > 1
 		this.stay = this.urgent || crosses || (this.hits > 0 && hidden > PASSES) ? 1 : this.stay - dt
-		const priority = this.who === 1 ? 200 : 400
+		const priority = (this.who === 1 ? 200 : 400) + (this.hits >= 15 ? 180 : 0)
 		this.rank = (this.stay < 1 ? 0 : priority) + (this.post > 0 ? 100 : 0) + (this.open ? 50 : 0) + this.hits
 	}
 	show(index: number) {
@@ -205,7 +204,7 @@ export class Sight {
 			joints,
 			Array.map((point, index) => {
 				const hits = Array.filter(small, wall => cuts(wall, point, this.view.eye, index < 5 ? 0.12 : 0))
-				for (const wall of hits) this.told(wall, who).hits += 1
+				for (const wall of hits) this.told(wall, who).hits += index < 3 ? 15 : 1
 				return hits.length
 			}),
 			Array.countBy(n => n > 0)
@@ -214,7 +213,9 @@ export class Sight {
 
 	private poles(body: Fighter, who: number) {
 		for (const wall of this.room.close) {
-			if (!large(wall) && slim(wall)) {
+			if (who === 0 && !large(wall) && apart(wall, this.view.eye) < 1.15) {
+				this.told(wall, who).post = 2
+			} else if (!large(wall) && slim(wall)) {
 				const on = pole(wall, body, this.view, who)
 				if (on > 0) {
 					const veil = this.told(wall, who)
@@ -231,7 +232,13 @@ export class Sight {
 		this.wall = false
 		const other = Option.getOrUndefined(lock)
 		if (Predicate.isNotUndefined(other)) {
-			const both = Array.dedupe([...this.room.close, ...this.around.take(other.place, 4, dt)])
+			// Both searches borrow the same panels. Compare their identity, not every plane and vertex.
+			const seen = new WeakSet<Solid>()
+			const both = Array.filter([...this.room.close, ...this.around.take(other.place, 4, dt)], wall => {
+				if (seen.has(wall)) return false
+				seen.add(wall)
+				return true
+			})
 			this.wall = this.walled(other, both)
 			this.veil = this.count(other, both, 1) > 2 ? this.veil + dt : 0
 		} else {

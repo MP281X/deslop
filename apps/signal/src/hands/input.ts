@@ -2,6 +2,7 @@
 import {Array, Effect, HashMap, MutableHashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {Phase} from './finger.ts'
+import type {Landing} from './finger.ts'
 import type {Dot} from './strokes.ts'
 import type {Touch} from './touch.ts'
 
@@ -69,7 +70,7 @@ export class Input {
 	private pressed: readonly boolean[] = Array.replicate(false, PAD.length)
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private readonly takes: (at: Dot) => boolean
-	private taken = Option.none<number>()
+	private taken = Option.none<Landing>()
 	private readonly touch: Touch
 
 	constructor(options: {
@@ -87,6 +88,8 @@ export class Input {
 		this.takes = options.takes
 		this.touch = options.touch
 		const quick = {passive: false, signal: options.signal}
+		const sources = document.getElementById('sources')
+		if (Predicate.isNotNull(sources)) this.menu(sources, options.signal)
 		options.canvas.addEventListener(
 			'pointerdown',
 			event => {
@@ -181,6 +184,52 @@ export class Input {
 		)
 	}
 
+	// Preserve native clicks on the credits button, but let a swipe starting there turn the view.
+	private menu(button: HTMLElement, signal: AbortSignal) {
+		const gesture = {drag: false, id: -1, x: 0, y: 0}
+		button.addEventListener(
+			'pointerdown',
+			event => {
+				gesture.drag = false
+				gesture.id = event.pointerId
+				gesture.x = event.clientX
+				gesture.y = event.clientY
+				if (event.pointerType !== 'mouse') {
+					button.setPointerCapture(event.pointerId)
+					this.touch.down({at: event.timeStamp, id: event.pointerId, still: false, x: event.clientX, y: event.clientY})
+				}
+			},
+			{signal}
+		)
+		button.addEventListener(
+			'pointermove',
+			event => {
+				if (event.pointerType === 'mouse' || event.pointerId !== gesture.id) return
+				if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 7) gesture.drag = true
+				if (gesture.drag) this.move(event)
+			},
+			{signal}
+		)
+		for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+			button.addEventListener(
+				name,
+				event => {
+					if (event.pointerId !== gesture.id || event.pointerType === 'mouse') return
+					gesture.id = -1
+					this.lift(event, {lost: !gesture.drag || name !== 'pointerup'})
+				},
+				{signal}
+			)
+		}
+		button.addEventListener(
+			'click',
+			event => {
+				if (gesture.drag && event.detail > 0) event.preventDefault()
+			},
+			{signal}
+		)
+	}
+
 	private land(event: PointerEvent) {
 		event.preventDefault()
 		if (event.pointerType === 'mouse') {
@@ -203,8 +252,7 @@ export class Input {
 		this.canvas.setPointerCapture(event.pointerId)
 		const at = {x: event.clientX, y: event.clientY}
 		if (Option.isNone(this.taken) && this.takes(at)) {
-			this.taken = Option.some(event.pointerId)
-			this.on(Press.Hook, {at: event.timeStamp, down: true})
+			this.taken = Option.some({...at, at: event.timeStamp, id: event.pointerId, still: false})
 			return
 		}
 		this.touch.down({...at, at: event.timeStamp, id: event.pointerId, still: false})
@@ -218,6 +266,11 @@ export class Input {
 		// The points between two pictures tell a stroke's speed; the stick asks only where the thumb is.
 		const walks = Option.exists(this.touch.find(event.pointerId), finger => finger.phase === Phase.Stick)
 		for (const one of [...Array.dropRight(walks ? [] : event.getCoalescedEvents(), 1), event]) {
+			const mark = Option.getOrUndefined(this.taken)
+			if (mark?.id === one.pointerId && Math.hypot(one.clientX - mark.x, one.clientY - mark.y) > 7) {
+				this.taken = Option.none()
+				this.touch.down(mark)
+			}
 			this.touch.move({at: one.timeStamp, id: event.pointerId, x: one.clientX, y: one.clientY})
 		}
 	}
@@ -227,9 +280,13 @@ export class Input {
 			if (!options.lost) this.on(event.button === 2 ? Press.Parry : Press.Cut, {at: event.timeStamp, down: false})
 			return
 		}
-		if (Option.contains(this.taken, event.pointerId)) {
+		const mark = Option.getOrUndefined(this.taken)
+		if (mark?.id === event.pointerId) {
 			this.taken = Option.none()
-			this.on(Press.Hook, {at: event.timeStamp, down: false})
+			if (!options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= 7) {
+				this.on(Press.Hook, {at: event.timeStamp, down: true})
+				this.on(Press.Hook, {at: event.timeStamp, down: false})
+			}
 			return
 		}
 		this.touch.up({at: event.timeStamp, id: event.pointerId, x: event.clientX, y: event.clientY}, options)

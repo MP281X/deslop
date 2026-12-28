@@ -34,6 +34,7 @@ export const LobbyEvent = Schema.TaggedUnion({
 		clock: Schema.Int,
 		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 	},
+	Departure: {lost: Schema.Boolean, slot: Schema.Int},
 	Packet: {bytes: Schema.Uint8Array}
 })
 
@@ -87,6 +88,7 @@ export const LobbyRpcs = RpcGroup.make(
 	Rpc.make('lobby.join', {error: LobbyError, payload: LobbyJoin, stream: true, success: LobbyEvent}).middleware(
 		RpcMember
 	),
+	Rpc.make('lobby.leave', {payload: {key: SeatKey}}).middleware(RpcMember),
 	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcMember),
 	Rpc.make('lobby.start', {payload: {record: StartRecord}}).middleware(RpcMember)
 )

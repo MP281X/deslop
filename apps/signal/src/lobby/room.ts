@@ -24,7 +24,7 @@ const CATCH_UP = 6
 const FRAMES = 15
 // How many things may happen before they are told at once.
 const CROWDED = 96
-// Steps for which a place is kept for somebody who is gone.
+// Lease in ticks after the last line goes away.
 const LEASE = 20 * HZ
 // Everybody gets the whole state once a minute, not all in the same moment, and nobody more than once a second.
 const ANEW = 60 * HZ
@@ -32,6 +32,7 @@ const APART = ANEW / FRIENDS
 
 // How one phone is reached. The state is borrowed: it has to be packed at once.
 export type Line = {
+	readonly departed: (slot: number, how: {readonly lost: boolean}) => void
 	readonly end: () => void
 	readonly seed: (state: Float64Array) => void
 	readonly send: (bytes: Uint8Array<ArrayBuffer>) => void
@@ -49,6 +50,7 @@ export class Seat {
 	private notBefore = 0
 	// When it was last heard, how long that may be ago, and whether the others wait for it.
 	private last = 0
+	private active = 0
 	private limit = FIRST_WAIT
 	since = 0
 	private waited = false
@@ -60,7 +62,8 @@ export class Seat {
 		return String.isEmpty(this.key)
 	}
 
-	take(key: string) {
+	take(key: string, clock: number) {
+		this.active = clock
 		this.key = key
 		this.played = false
 		this.commands = new Commands()
@@ -83,6 +86,7 @@ export class Seat {
 	close(clock: number) {
 		Option.map(this.line, line => line.end())
 		this.line = Option.none()
+		this.commands = new Commands()
 		if (!this.played) this.key = ''
 		this.since = clock
 	}
@@ -90,6 +94,7 @@ export class Seat {
 	keepFor(key: string, clock: number) {
 		this.key = key
 		this.played = true
+		this.active = clock
 		this.since = clock
 	}
 
@@ -111,12 +116,18 @@ export class Seat {
 
 	// In a full world only a connected but silent seat can give way.
 	idle(clock: number) {
-		return Option.isSome(this.line) && clock - this.last >= LEASE
+		return Option.isSome(this.line) && clock - this.active >= LEASE
+	}
+
+	// Even a still phone sends a packet every three steps. A socket can outlive a dead radio.
+	silent(clock: number) {
+		return Option.isSome(this.line) && clock - this.last > (this.last === this.since ? 2 * HZ : HZ)
 	}
 
 	// Free again when nobody came back in time.
 	expires(clock: number, elapsed = 0) {
 		this.since -= elapsed
+		this.active -= elapsed
 		if (this.waited && clock - this.last >= this.limit) this.waited = false
 		if (String.isEmpty(this.key) || Option.isSome(this.line) || clock - this.since <= LEASE) return false
 		this.key = ''
@@ -138,20 +149,24 @@ export class Seat {
 	hear(bytes: Uint8Array, clock: number, settled: number) {
 		return Option.map(this.commands.hear(bytes, clock, settled), isNew => {
 			if (!isNew) return []
-			this.played = true
 			this.last = Number.increment(clock)
 			this.waited = true
 			this.limit = WAIT
-			return this.news()
+			return this.news(clock)
 		})
 	}
 
-	private news() {
+	private news(clock: number) {
 		const first = Number.increment(Number.max(this.commands.last - WAIT, this.echoed))
 		this.echoed = Number.max(this.echoed, this.commands.last)
 		const input = new ActorInput()
 		return Array.filterMap(Array.range(first, this.commands.last), tick => {
 			if (!this.commands.get(tick, input)) return Result.failVoid
+			// A stream of neutral sticks and automatic locks keeps time, not a seat.
+			if (input.word !== Word.None || input.x !== 0 || input.z !== 0) {
+				this.played = true
+				this.active = clock
+			}
 			const strays = tick % 6 === 0 && (input.x !== this.told.x || input.z !== this.told.z)
 			if (input.word === Word.None && input.lock === this.told.lock && !strays) return Result.failVoid
 			this.told.copy(input)
@@ -202,22 +217,32 @@ export class Lobby {
 	private sit(slot: number, key: string, line: Line) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat)) return false
-		if (Option.isSome(seat.line)) seat.close(this.clock)
-		if (seat.key !== key) {
+		if (seat.key === key) {
+			Option.map(seat.line, previous => previous.end())
+			if (this.game.m.on[slot] !== 1) {
+				this.game.m.resume(slot)
+				this.game.read()
+				this.game.changed = true
+			}
+		} else {
+			if (Option.isSome(seat.line)) seat.close(this.clock)
 			seat.key = ''
 			if (this.game.m.on[slot] === 1) this.game.leave(slot)
 			if (!this.game.join(slot)) return false
-			seat.take(key)
+			seat.take(key, this.clock)
 		}
 		seat.open(line, this.clock, this.game.m.tick)
 		return true
 	}
 
-	disconnect(slot: number, line: Line) {
+	disconnect(slot: number, line: Line, how: {readonly lost: boolean}) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
 		seat.close(this.clock)
-		if (seat.isFree) this.game.leave(slot)
+		this.game.leave(slot)
+		for (const other of this.seats) {
+			if (other.sight.sees(slot)) Option.map(other.line, watcher => watcher.departed(slot, how))
+		}
 	}
 
 	// Its copy is not what it should be.
@@ -286,6 +311,7 @@ export class Lobby {
 	pulse() {
 		this.clock = Number.increment(this.clock)
 		Array.forEach(this.seats, (seat, slot) => {
+			if (seat.silent(this.clock)) Option.map(seat.line, line => this.disconnect(slot, line, {lost: true}))
 			if (seat.expires(this.clock)) this.game.leave(slot)
 			if ((this.clock + slot * APART) % ANEW === 0) seat.renew()
 		})

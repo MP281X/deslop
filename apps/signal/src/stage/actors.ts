@@ -1,5 +1,7 @@
 // Everybody who is to be seen, in his cloth, where the picture has him.
-import {Array, HashSet, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
+import {Array, HashSet, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
+
+import type {FriendsSession} from './play.ts'
 
 import {Drapes} from '#figure/drapes.ts'
 import {lookOf} from '#figure/looks.ts'
@@ -10,11 +12,12 @@ import type {Standing} from '#hands/marks.ts'
 import type {CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
 import {clamp} from '#rules/math.ts'
+import {FRIENDS} from '#rules/wire.ts'
 
 // Metres from the eye beyond which nobody is drawn.
 const SEEN = 120
 
-type Dressed = {readonly body: Body; readonly drapes: Drapes; time: number}
+type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; time: number}
 
 export class Actors {
 	private readonly cast: CastRenderer
@@ -34,11 +37,17 @@ export class Actors {
 	}
 
 	// `seconds` since the last picture. Cloth goes as fast as its body, and never quite stops.
-	show(standing: readonly Standing[], eye: Spot, seconds: number, arrival: Arrival) {
+	show(
+		standing: readonly Standing[],
+		eye: Spot,
+		seconds: number,
+		arrival: Arrival,
+		line: {readonly now: number; readonly session: Option.Option<FriendsSession>}
+	) {
 		const seen = Array.filter(standing, one => Math.hypot(one.at.x - eye.x, one.at.z - eye.z) < SEEN)
 		const still = HashSet.fromIterable(Array.map(seen, Struct.get('nth')))
 		for (const nth of Array.fromIterable(MutableHashMap.keys(this.dressed))) {
-			if (!HashSet.has(still, nth)) {
+			if (!HashSet.has(still, nth) && !this.leaves(nth, seconds, line)) {
 				MutableHashMap.remove(this.dressed, nth)
 				this.cast.hide(nth)
 			}
@@ -47,6 +56,7 @@ export class Actors {
 			const dressed = this.dress(one)
 			const gone = clamp(Number.max(one.body.time - dressed.time, 0.3 * seconds), 0, 0.05)
 			dressed.time = one.body.time
+			dressed.fade = 0
 			dressed.drapes.step(gone)
 			const pose = dressed.drapes.show(shiftOf(one))
 			pose.ink = one.ink
@@ -54,12 +64,30 @@ export class Actors {
 		}
 	}
 
+	// A departing friend's last pose is only a drawing: no target, life bar, movement or collision.
+	private leaves(
+		nth: number,
+		seconds: number,
+		line: {readonly now: number; readonly session: Option.Option<FriendsSession>}
+	) {
+		if (nth === 0 || nth > FRIENDS) return false
+		const one = Option.getOrUndefined(MutableHashMap.get(this.dressed, nth))
+		if (Predicate.isUndefined(one)) return false
+		const waiting = Option.exists(line.session, session => (session.away[Number.decrement(nth)] ?? 0) > line.now)
+		one.fade = Number.min(waiting ? 0.76 : 1, one.fade + seconds * 3.6)
+		if (one.fade >= 1) return false
+		Option.map(this.cast.read(nth), slot => {
+			slot.fade(one.fade)
+		})
+		return true
+	}
+
 	private dress(one: Standing) {
 		return pipe(
 			MutableHashMap.get(this.dressed, one.nth),
 			Option.filter(dressed => dressed.body === one.body),
 			Option.getOrElse(() => {
-				const dressed: Dressed = {body: one.body, drapes: new Drapes(one.body, one.nth), time: one.body.time}
+				const dressed: Dressed = {body: one.body, drapes: new Drapes(one.body, one.nth), fade: 0, time: one.body.time}
 				MutableHashMap.set(this.dressed, one.nth, dressed)
 				return dressed
 			})

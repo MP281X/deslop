@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, ground recovery and long falls must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x69_47_e5_30] as const
+const RULES = [0x6f_6a_76_93, 0x69_47_e5_31] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9
@@ -26,12 +26,16 @@ const BELIEVED = 180
 const NEARBY = {max: 8, min: 0} as const
 const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken'] as const
 
-// A friend this near for this many ticks lifts who lies there, with this much of his life; nothing touches him then for
+// A friend this near for this many ticks lifts who lies there, with all his life; nothing touches him then for
 // a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
-export const AID = {fraction: 0.4, hold: 180, immune: 72, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 240} as const
+export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 240} as const
+
+export function gamePage(page: Float64Array) {
+	return atNum(page, page.length - 2) === RULES[0]
+}
 
 export function currentRules(page: Float64Array) {
-	return atNum(page, page.length - 2) === RULES[0] && page[Number.decrement(page.length)] === RULES[1]
+	return gamePage(page) && page[Number.decrement(page.length)] === RULES[1]
 }
 
 type Spot = {readonly x: number; readonly y: number; readonly z: number}
@@ -338,7 +342,7 @@ export class Game {
 		const view = this.v[slot] ?? new ActorView()
 		const friend = Array.get(this.friends, slot)
 		const lifted = Option.isSome(friend)
-		this.m.raise(slot, view.full * (lifted ? AID.fraction : 1), at, lifted ? AID.immune : 0)
+		this.m.raise(slot, view.full, at, lifted ? AID.immune : 0)
 		this.read()
 		Option.map(friend, one => {
 			one.stand()
@@ -434,8 +438,8 @@ export class Game {
 		for (const half of RULES) tape.num(half)
 	}
 
-	save(page: Float64Array) {
-		this.m.save(page)
+	save(page: Float64Array, sleeping: readonly number[] = []) {
+		this.m.save(page, sleeping)
 		const tape = new Tape(page, {loads: false})
 		tape.seek(this.m.size)
 		this.keep(tape)

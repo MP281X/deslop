@@ -322,6 +322,9 @@ export class City implements Land {
 		const soil = this.soil.ground(x, z)
 		return this.cellAt(x, z)?.ground(x, z, soil) ?? soil
 	}
+	roof(x: number, z: number, y: number) {
+		return this.road.roof(x, z, y)
+	}
 	floor(x: number, z: number, y: number) {
 		const cell = this.cellAt(x, z)
 		const top = y + STEP_HEIGHT

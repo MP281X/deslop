@@ -56,13 +56,13 @@ function wait(game: Game, steps: number, asked: readonly ActorInput[] = makeInpu
 }
 
 describe('land contract', () => {
-	it('returns a held stick to a dry bank once, then lets the body turn away', () => {
+	it.each([1.2, 18])('rescues a held stick once from a %d m bank and lets the body turn away', height => {
 		const game = new Game({
 			...createTestLand(),
-			floor: (x: number) => (x < 3 ? 1.2 : -Infinity),
+			floor: (x: number) => (x < 3 ? height : -Infinity),
 			water: Function.constant(0)
 		})
-		game.join(0, Option.some({x: 0, y: 1.2, yaw: 0, z: 0}))
+		game.join(0, Option.some({x: 0, y: height, yaw: 0, z: 0}))
 		const input = new ActorInput()
 		input.x = 1
 		input.lock = -1
@@ -89,6 +89,15 @@ describe('land contract', () => {
 		b.place.set(a.place)
 		wait(game, HZ)
 		assert.isAbove(a.place.distance(b.place), 0.95)
+	})
+
+	it('does not carry a standing friend along when another walks through', () => {
+		const game = twoFriends()
+		const input = new ActorInput()
+		input.x = 1
+		wait(game, HZ, [input])
+		assert.strictEqual(game.v[1]?.x, 1)
+		assert.isAbove(Option.getOrThrow(game.m.fighter(0)).place.x, 1)
 	})
 
 	it('does not give way off a narrow ledge', () => {
@@ -253,7 +262,7 @@ describe('friends help each other up', () => {
 		assert.isTrue(copy.load(page))
 		for (const one of [game, copy]) {
 			wait(one, 1)
-			assert.strictEqual(one.v[0]?.hp, 100 * AID.fraction)
+			assert.strictEqual(one.v[0]?.hp, 100)
 			assert.strictEqual(one.v[0]?.immune, AID.immune)
 		}
 	})
@@ -283,8 +292,8 @@ describe('friends help each other up', () => {
 		wait(game, Number.decrement(AID.wipe))
 		assert.isTrue(game.v[0]?.dead)
 		wait(game, 1)
-		assert.strictEqual(game.v[0].hp, 100 * AID.fraction)
-		assert.strictEqual(game.v[1]?.hp, 100 * AID.fraction)
+		assert.strictEqual(game.v[0].hp, 100)
+		assert.strictEqual(game.v[1]?.hp, 100)
 		assert.strictEqual(Option.getOrThrow(Array.get(game.v, FRIENDS)).hp, foe.full)
 	})
 })

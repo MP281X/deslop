@@ -303,7 +303,16 @@ export class FigureSlot {
 		this.on = false
 	}
 
+	fading = false
+	fade(amount: number) {
+		this.fading = true
+		this.words[TONES * 4 + 7] = amount
+		this.queue.writeBuffer(this.state, 0, this.words)
+	}
+
 	show(pose: ActorPose) {
+		this.fading = false
+		this.words[TONES * 4 + 7] = 0
 		this.on = pose.ink < 0.985
 		this.sinks = pose.ink >= 0.42
 		this.words.set(pose.pieces, 0)

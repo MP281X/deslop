@@ -60,11 +60,10 @@ export class Panel extends Solid {
 		)
 	}
 	distance(at: Vec) {
-		const d = {value: -1e9}
-		forRange(0, 5, n => {
-			d.value = larger(d.value, this.offset(n * 4, at))
-		})
-		return d.value
+		// Five planes for each sheet. Do not allocate a counter for every lens sample.
+		const ends = larger(this.offset(0, at), this.offset(4, at))
+		const sides = larger(this.offset(8, at), this.offset(12, at))
+		return larger(larger(ends, sides), this.offset(16, at))
 	}
 	crosses(cut: Cut, a: Vec, b: Vec, r: number) {
 		const span: Cut = cut
@@ -114,7 +113,7 @@ export class CityView implements Scenery {
 			planes.set(this.planes.subarray(first, first + 20))
 			return {
 				offset: land.road.works.offset(j < atNum(bounds, 2) ? 0 : 5),
-				panel: new Panel(row, 'deck', planes, Option.none()),
+				panel: new Panel(row, j < atNum(bounds, 2) ? 'deck' : 'lift', planes, Option.none()),
 				rest: this.panel(j)
 			}
 		})

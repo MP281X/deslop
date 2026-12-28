@@ -5,6 +5,7 @@ import {
 	Context,
 	Duration,
 	Effect,
+	FiberSet,
 	Layer,
 	Match,
 	Number,
@@ -31,11 +32,9 @@ import {currentRules} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {forRange} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
-import {BLOCK, HZ, LANES} from '#rules/wire.ts'
+import {BLOCK, FRIENDS, HZ, LANES} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
-
-// Write only when leaving. A second tab opened from a live game must get its own seat.
-const RETURN_SEAT = 'signal-seat'
+import {RETURN_SEAT} from '#stage/return.ts'
 
 class DecompressError extends Schema.TaggedError<DecompressError, {readonly brand: unique symbol}>()(
 	'DecompressError',
@@ -61,8 +60,18 @@ const randomSeatKey = Effect.map(
 	pair => SeatKey.make(`s-${pair[0]}-${pair[1]}`)
 )
 
+// Do not carry a previous departure into the next use of the same slot.
+function clearDepartures(phone: Phone, link: LobbyLink) {
+	const away: Float64Array = link.away
+	forRange(0, FRIENDS, slot => {
+		if (phone.closed.m.on[slot] === 1) away[slot] = 0
+	})
+}
+
 export class LobbyLink {
 	atMs = 0
+	// A clean departure vanishes promptly. A broken connection leaves a dry impression until the lease ends.
+	readonly away = new Float64Array(FRIENDS)
 	onEvent: Option.Option<(event: WireEvent) => void> = Option.none()
 	phone: Option.Option<Phone> = Option.none()
 	pingMs = Infinity
@@ -191,6 +200,7 @@ export class LobbyLink {
 						if (this.begun) {
 							Option.map(this.phone, phone => {
 								phone.realign(seed)
+								clearDepartures(phone, this)
 							})
 							return
 						}
@@ -200,6 +210,7 @@ export class LobbyLink {
 								hear(told)
 							})
 						})
+						clearDepartures(next, this)
 						this.phone = Option.some(next)
 						this.begun = true
 						this.faults = 0
@@ -212,6 +223,10 @@ export class LobbyLink {
 					}),
 					{log: 'Warn', message: 'Checkpoint could not be unpacked'}
 				),
+			Departure: notice =>
+				Effect.sync(() => {
+					this.away[notice.slot] = notice.lost ? this.nowMs() + 20_000 : 0
+				}),
 			Packet: packet =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
@@ -284,6 +299,29 @@ export class LobbyLink {
 					Stream.runForEach(event => this.handleEvent(event))
 				)
 
+				const goodbye = Effect.scoped(
+					Effect.gen({self: this}, function* () {
+						const signal = yield* Effect.abortSignal
+						const run = yield* FiberSet.makeRuntime()
+						const leave = () => {
+							run(
+								Effect.ignore(client('lobby.leave', {key: this.key}, {discard: true}), {
+									log: 'Debug',
+									message: 'Already disconnected'
+								})
+							)
+						}
+						addEventListener('pagehide', leave, {signal})
+						document.addEventListener(
+							'visibilitychange',
+							() => {
+								if (document.hidden) leave()
+							},
+							{capture: true, signal}
+						)
+						return yield* Effect.never
+					})
+				)
 				const laneZero = this.lanes[0]
 				return Effect.raceAllFirst([
 					events,
@@ -291,6 +329,7 @@ export class LobbyLink {
 					Effect.all(
 						[
 							pinger,
+							goodbye,
 							doubter,
 							feeler,
 							starter,

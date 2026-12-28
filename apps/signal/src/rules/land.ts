@@ -40,6 +40,7 @@ export type Land = {
 	readonly holds: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
+	readonly roof: (x: number, z: number, y: number) => number
 	// Too smooth to stand on where it is steep.
 	readonly slick: (x: number, z: number, y: number) => boolean
 	readonly start: LandStart
@@ -125,6 +126,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		holds: near,
 		near,
 		ride: Function.constFalse,
+		roof: Function.constant(Infinity),
 		slick: Function.constFalse,
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},

@@ -90,6 +90,7 @@ export class Framing {
 	private readonly pan = new Spring()
 	private readonly tilt = new Spring()
 	private based = 0
+	private readonly prior = new Angle()
 	locked = false
 
 	get fov() {
@@ -155,7 +156,17 @@ export class Framing {
 		const small = Math.abs(side.yaw) + Math.abs(side.pitch) < 1e-4
 		this.pan.value = small ? 0 : side.yaw
 		this.tilt.value = small ? 0 : side.pitch
-		if (!small) this.look(this.yaw + side.yaw, this.pitch + side.pitch)
+		const yaw = this.yaw + this.pan.value
+		const pitch = clamp(this.pitch + this.tilt.value, -1.4, 1.4)
+		const mid = new Vec().between(hero.rig.head.at, hero.rig.pelvis.at, 0.5).add(this.eye, -1)
+		const flat = Math.hypot(mid.x, mid.z)
+		const ideal = Math.atan2(mid.x, mid.z)
+		const high = Math.atan2(mid.y, flat)
+		const dx = bearing((Math.abs(bearing(ideal - yaw)) > 0.45 && flat > 0.35 ? ideal : yaw) - this.prior.yaw)
+		const dy = clamp(Math.abs(high - pitch) > 0.42 ? high : pitch, -1.4, 1.4) - this.prior.pitch
+		const part = options.fresh ? 1 : smaller(1, (11 * dt) / larger(1e-6, Math.hypot(dx, dy)))
+		this.prior.point(this.prior.yaw + dx * part, this.prior.pitch + dy * part)
+		this.look(this.prior.yaw, this.prior.pitch)
 	}
 
 	private follow(aim: Angle, wide: number, dt: number, options: {readonly fresh: boolean}) {

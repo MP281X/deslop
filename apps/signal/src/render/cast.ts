@@ -297,7 +297,10 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			pass.setPipeline(pSkin)
 			for (const slot of list) if (slot.on) slot.focus(view)
 			group.active = Option.none()
-			const friends = Array.filter(list, slot => slot.visible && !slot.local && slot.model.look === HERO_LOOK)
+			const friends = Array.filter(
+				list,
+				slot => slot.visible && !slot.fading && !slot.local && slot.model.look === HERO_LOOK
+			)
 			if (friends.length >= 3) {
 				group.active = Option.map(group.build, build => {
 					const crowd = Option.getOrElse(group.ready, build)
@@ -330,11 +333,11 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			for (const slot of list) {
 				if (!slot.grouped && slot.visible && slot.inView) {
 					bindSlotMesh(pass, slot, pFill, slot.geometry.cut)
-					if (line > 0) {
+					if (line > 0 && !slot.fading) {
 						pass.setPipeline(pRim)
 						pass.drawIndexed(slot.geometry.cut.corners, 1, 0)
 					}
-					drawSlotRibbons(pass, slot, pBand)
+					if (!slot.fading) drawSlotRibbons(pass, slot, pBand)
 				}
 			}
 		},
@@ -349,7 +352,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		},
 		lines(pass) {
 			for (const slot of list) {
-				if (slot.visible && slot.count > 0) {
+				if (slot.visible && !slot.fading && slot.count > 0) {
 					pass.setBindGroup(1, slot.paint)
 					pass.setPipeline(pLine)
 					pass.setVertexBuffer(0, slot.geometry.strokes)
@@ -360,7 +363,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		mirror(pass) {
 			Option.map(group.active, crowd => crowd.draw(pass, pMirror, pMirrorBand, Option.none(), 'mirror'))
 			for (const slot of list) {
-				if (slot.visible && !slot.grouped) {
+				if (slot.visible && !slot.fading && !slot.grouped) {
 					bindSlotMesh(pass, slot, pMirror, slot.geometry.dim)
 					drawSlotRibbons(pass, slot, pMirrorBand)
 				}
@@ -370,7 +373,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		shadow(pass) {
 			Option.map(group.active, crowd => crowd.draw(pass, pDepth, pBandDepth, Option.none(), 'shadow'))
 			for (const slot of list) {
-				if (slot.visible && !slot.grouped) {
+				if (slot.visible && !slot.fading && !slot.grouped) {
 					pass.setBindGroup(1, slot.depth)
 					pass.setPipeline(pDepth)
 					pass.setVertexBuffer(0, slot.out)

@@ -203,7 +203,7 @@ export class Camera {
 		const tilt = larger(this.track.pitch + larger(0, over - from) * (1 - this.lean), smaller(over, 80 * RAD) - 12 * RAD)
 		const way = this.track.yaw - Math.atan2(this.shown.z, larger(1, this.shown.x))
 		this.view.eye.set(behind(this.room.at, this.track.yaw, this.shown.x, this.shown.y, this.shown.z))
-		this.clearance.place(this.view.eye, hero, dt)
+		this.clearance.place(this.view.eye, this.view.old, hero, dt, state)
 		this.view.look(way, -tilt)
 		if (state.fresh) this.view.old.set(this.view.eye)
 		this.view.whole(hero, this.track.lock, dt, state)

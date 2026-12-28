@@ -127,10 +127,6 @@ body {
 	display: none;
 }
 
-#cover.paused #backdrop {
-	opacity: 0.62;
-}
-
 #cover.clear {
 	pointer-events: none;
 }
@@ -143,6 +139,10 @@ body {
 #cover.clear #actor {
 	opacity: 0;
 	transition: opacity 115ms linear 185ms;
+}
+
+.returning #cover.clear #actor {
+	transition: none;
 }
 
 #cover.clear #brush {
@@ -269,6 +269,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
 	#cover.clear #actor,
 	#cover.clear #backdrop,
+	.returning #cover.clear #actor {
+		transition: none;
+	}
+
 	#cover.clear #brush {
 		transition: none;
 	}
@@ -313,6 +317,7 @@ body {
 }
 
 #sources {
+	touch-action: none;
 	background: transparent;
 	block-size: 44px;
 	border: 0;

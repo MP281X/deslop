@@ -11,22 +11,26 @@ import type {Engine} from '#render/engine.ts'
 import {City} from '#rules/city.ts'
 import {Game} from '#rules/game.ts'
 
+export function locate(options: {readonly bytes: ArrayBuffer}) {
+	return {another: () => new City(options.bytes), city: new City(options.bytes)}
+}
+
 export const running = Effect.fn('Stage.running')(function* (options: {
-	readonly bytes: ArrayBuffer
+	readonly another: () => City
 	readonly canvas: HTMLCanvasElement
+	readonly city: City
 	readonly engine: Engine
 	readonly run: (effect: Effect.Effect<void>) => void
 	readonly screen: HTMLElement
 	readonly sight: ArrayBuffer
 }) {
-	const city = new City(options.bytes)
-	const localGame = new Game(city)
+	const localGame = new Game(options.city)
 	localGame.start(0)
 	localGame.join(0)
-	const streets = new CityView(city, options.sight)
+	const streets = new CityView(options.city, options.sight)
 	const hands = new Hands({
 		canvas: options.canvas,
-		land: city,
+		land: options.city,
 		run: options.run,
 		screen: options.screen,
 		signal: yield* Effect.abortSignal
@@ -36,10 +40,10 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	yield* Fiber.join(edges)
 	return {
 		actors: new Actors(options.engine.cast),
-		another: () => new City(options.bytes),
+		another: options.another,
 		brushes,
 		camera: new Camera(streets),
-		city,
+		city: options.city,
 		hands,
 		localGame,
 		streets
