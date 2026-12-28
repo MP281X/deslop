@@ -15,6 +15,8 @@ const FIRST = ['slam', 'mow', 'shove', 'late', 'slide', 'drop', 'shove', 'slam',
 const SECOND = ['jab', 'arm', 'crush', 'wheel', 'slide', 'drop', 'jab', 'arm', 'crush', 'wheel', 'arm', 'jab'] as const
 // How near he comes for a blow, in metres, and how near for every other one.
 const REACHES: Record<string, number> = {jab: 3.6, shove: 2.65, slide: 5.8}
+// Metres he looks and strikes higher than the others.
+const TALLER = 1.6
 // Radians he may be off from who he strikes at.
 const FACES = 0.32
 
@@ -95,11 +97,11 @@ export class GateMind extends Mind {
 	}
 
 	private isFree() {
-		return this.turn() && this.me.clear() && !this.me.foe.act.def.lying
+		return this.turn() && this.me.clear(TALLER) && !this.me.foe.act.def.lying
 	}
 
 	private step(range: number, far: number) {
-		if (!this.me.clear()) return PACE
+		if (!this.me.clear(TALLER)) return PACE
 		if (range > far - 0.3) return smaller(3.2, 1.3 + (range - far) * 0.75)
 		return range < 1.9 ? -1.4 : 0
 	}

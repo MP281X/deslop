@@ -308,10 +308,10 @@ export class Fighter extends Body {
 	}
 
 	// Nothing stands between the two at the height of a blow.
-	clear() {
-		this.eye.put(this.place.x, this.place.y + 1.1, this.place.z)
+	clear(taller = 0) {
+		this.eye.put(this.place.x, this.place.y + 1.1 + taller, this.place.z)
 		this.spot.put(this.foe.place.x, this.foe.place.y + 1.1, this.foe.place.z)
-		return Math.abs(this.eye.y - this.spot.y) <= 1 && this.contact.clear(this.eye, this.spot)
+		return Math.abs(this.place.y - this.foe.place.y) <= 1 + taller && this.contact.clear(this.eye, this.spot, taller)
 	}
 
 	// A blow goes where its owner faces. A cut's step is as long as the gap needs. A far turn first takes a little more.

@@ -269,8 +269,8 @@ export class Contact {
 	}
 
 	// Nothing higher than his chest stands between two places.
-	clear(from: Vec, to: Vec) {
-		const chest = this.body.place.y + 0.9
+	clear(from: Vec, to: Vec, taller = 0) {
+		const chest = this.body.place.y + 0.9 + taller
 		return !Array.some(this.walls, solid => !solid.prop && solid.y1 > chest && this.cut.through(solid, from, to))
 	}
 
