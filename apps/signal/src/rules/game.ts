@@ -69,6 +69,10 @@ export class Friend {
 		this.calm = spot
 	}
 
+	wear(colour: number) {
+		this.colour = colour
+	}
+
 	met() {
 		this.newcomer = false
 	}
@@ -266,7 +270,7 @@ export class Game {
 	free(slot: number) {
 		this.leave(slot)
 		const friend = this.friends[slot]
-		if (Predicate.isNotUndefined(friend)) friend.colour = -1
+		friend?.wear(-1)
 	}
 
 	// His place was kept. Away for long, he does not come back into the fight he left.

@@ -79,6 +79,8 @@ export class LobbyLink {
 	onReceived: (ms: number) => void = Function.constVoid
 	onReplay: (begins: boolean) => void = Function.constVoid
 	onState: () => void = Function.constVoid
+	// Tells the server that he goes, while there is a line to tell it on.
+	goodbye: () => void = Function.constVoid
 	private silence = 0
 	private wrong = 0
 	pingMs = Infinity
@@ -321,6 +323,7 @@ export class LobbyLink {
 								})
 							)
 						}
+						this.goodbye = leave
 						addEventListener('pagehide', leave, {signal})
 						document.addEventListener(
 							'visibilitychange',

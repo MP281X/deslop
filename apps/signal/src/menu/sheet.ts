@@ -1,13 +1,13 @@
 // Lay the original paper behind the live ink. Only the paper for the
 // current fold and tab needs to be fetched. Controls remain real elements.
-import {Array, Number, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Schema, String, Tuple, pipe} from 'effect'
 
 import cornerUrl from './corner.webp?url'
 import {bindings} from './keys.ts'
-import {Pen} from './pen.ts'
+import {INK, Pen} from './pen.ts'
 import {paper} from './plans.ts'
-import type {Rect} from './plans.ts'
-import {hand, save} from './settings.ts'
+import type {Plan, Rect} from './plans.ts'
+import {hand, pauses, save} from './settings.ts'
 import signUrl from './sign.webp?url'
 import {Speed} from './speed.ts'
 
@@ -24,6 +24,31 @@ const MAPS = [
 	['NASA Power', 'https://power.larc.nasa.gov/'],
 	['Macrostrat', 'https://macrostrat.org/']
 ] as const
+
+export const Drawn = Schema.Literals(['fight', 'world'])
+export const Tab = Schema.Literals(['fight', 'world', 'speed', 'settings', 'close'])
+// One thing to tap or to pull on a page that is drawn live.
+export type Part = {
+	readonly act: () => void
+	readonly draw: (pen: Pen, keys: boolean) => void
+	// The letter or digit that does the same, none if empty.
+	readonly key: string
+	readonly level: Option.Option<{readonly set: (value: number) => void; readonly value: number}>
+	readonly name: string
+	readonly picture: Option.Option<{readonly rect: Rect; readonly url: string}>
+	readonly pressed: Option.Option<boolean>
+	readonly rect: Rect
+}
+// What Dev mode adds: two pages, their tabs, and the way back.
+export type Extra = {
+	readonly leave: () => void
+	readonly paper: (plan: Plan) => string
+	readonly parts: (tab: typeof Drawn.Type, plan: Plan) => readonly Part[]
+	readonly slip: (pen: Pen) => void
+	readonly state: () => string
+	readonly strip: (pen: Pen, plan: Plan, open: typeof Tab.Type) => void
+	readonly tabs: (plan: Plan) => readonly {readonly rect: Rect; readonly tab: typeof Tab.Type}[]
+}
 
 const Toggle = Schema.Literals(['corner', 'left'])
 class PaperError extends Schema.TaggedError<PaperError, {readonly brand: unique symbol}>()('PaperError', {}) {}
@@ -134,15 +159,40 @@ export class Sheet {
 		return this.box.hidden === true ? 0 : this.bottom
 	}
 	private bottom = 0
+	private signed = 52
 
 	private readonly release: () => void
-	constructor(canvas: HTMLCanvasElement, signal: AbortSignal, release: () => void) {
-		this.release = release
+	// Opens Dev mode.
+	private readonly develop: () => void
+	private extra = Option.none<Extra>()
+	private page: typeof Tab.Type = 'fight'
+	private state = ''
+	private parts: readonly Part[] = []
+	private readonly under = document.createElement('img')
+	private readonly strip = canvasOf(726, 340)
+	private readonly slip = canvasOf(68, 48)
+	private readonly back = button('Back to friends', () => {
+		Option.map(this.extra, extra => {
+			extra.leave()
+		})
+	})
+
+	constructor(
+		canvas: HTMLCanvasElement,
+		signal: AbortSignal,
+		does: {readonly develop: () => void; readonly release: () => void}
+	) {
+		this.release = does.release
+		this.develop = does.develop
+		this.under.alt = ''
+		this.back.id = 'sheet-back'
+		this.back.hidden = true
+		this.back.append(this.slip.g.canvas)
 		canvas.addEventListener(
 			'pointerdown',
 			event => {
 				// A second thumb landing with the menu tap is not a dismissal.
-				if (hand.open && event.isPrimary) this.open()
+				if (pauses() && event.isPrimary) this.open()
 			},
 			{signal}
 		)
@@ -153,17 +203,19 @@ export class Sheet {
 		this.box.ariaLabel = 'Menu'
 		this.box.hidden = true
 		this.tab.alt = ''
-		this.tab.addEventListener('load', () => {
-			this.box.ariaBusy = 'false'
-			this.show()
-		})
+		for (const art of [this.tab, this.under]) {
+			art.addEventListener('load', () => {
+				this.box.ariaBusy = 'false'
+				this.show()
+			})
+		}
 		const mini = this.mini.g.canvas
 		mini.id = 'sheet-corner'
 		mini.style.backgroundImage = `url("${cornerUrl}")`
 		mini.hidden = true
 		this.sign.hidden = true
-		document.body.append(this.box, this.sign, mini)
-		for (const node of [this.box, this.sign]) {
+		document.body.append(this.box, this.sign, this.back, mini)
+		for (const node of [this.box, this.sign, this.back]) {
 			node.addEventListener('keydown', event => {
 				if (event instanceof KeyboardEvent && event.code !== 'Digit0' && event.code !== 'Escape') {
 					event.stopPropagation()
@@ -173,7 +225,7 @@ export class Sheet {
 		document.addEventListener(
 			'pointerlockchange',
 			() => {
-				if (document.pointerLockElement instanceof Element === hand.open) this.open()
+				if (!hand.dev && document.pointerLockElement instanceof Element === hand.open) this.open()
 			},
 			{signal}
 		)
@@ -191,13 +243,44 @@ export class Sheet {
 					event.preventDefault()
 					this.open()
 				}
+				if (hand.dev) this.key(event)
 			},
 			{signal}
 		)
 		signal.addEventListener('abort', () => {
 			this.box.remove()
 			this.sign.remove()
+			this.back.remove()
 			mini.remove()
+		})
+	}
+	// With its two pages, or without them again.
+	extend(extra: Option.Option<Extra>) {
+		this.extra = extra
+		this.page = 'fight'
+		hand.dev = Option.isSome(extra)
+		Option.map(extra, one => {
+			one.slip(this.slip)
+		})
+		this.back.hidden = !hand.dev
+		this.controls()
+	}
+	private get opened() {
+		if (hand.dev) return this.page
+		return hand.settings ? 'settings' : 'speed'
+	}
+	private key(event: KeyboardEvent) {
+		if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+		Option.map(this.extra, extra => {
+			pipe(
+				['fight', 'world'] as const,
+				Array.flatMap(tab => extra.parts(tab, this.plan)),
+				Array.findFirst(part => event.code === `Key${part.key}` || event.code === `Digit${part.key}`),
+				Option.map(part => {
+					event.preventDefault()
+					part.act()
+				})
+			)
 		})
 	}
 	private open() {
@@ -208,10 +291,13 @@ export class Sheet {
 		this.show()
 	}
 	private show() {
-		this.keys.g.canvas.hidden = !hand.open || !hand.settings || this.device === 'touch'
+		this.keys.g.canvas.hidden = !hand.open || this.opened !== 'settings' || this.device === 'touch'
 		this.box.hidden = !hand.open
 		this.sign.hidden = hand.open
 		this.mini.g.canvas.hidden = hand.open || !hand.corner
+		// Under the sign, or under the sheet where that reaches it.
+		const beside = !hand.open || this.width - this.plan.wide * 1.2 > 160
+		this.back.style.setProperty('top', `${beside ? this.signed : this.bottom + 6}px`)
 		this.draw()
 	}
 	private layout(edges: Edges) {
@@ -233,51 +319,124 @@ export class Sheet {
 		this.box.style.setProperty('width', `${this.plan.wide}px`)
 		this.sign.style.setProperty('right', `${edges.right + 2}px`)
 		this.sign.style.setProperty('top', `${larger(edges.top, 2)}px`)
+		this.signed = larger(edges.top, 2) + 50
+		this.back.style.setProperty('right', `${edges.right + 2}px`)
 		this.mini.g.canvas.style.setProperty('left', `${edges.left + 10}px`)
 		this.mini.g.canvas.style.setProperty('top', `${from}px`)
 		this.controls()
 	}
 
-	private turn(options: {readonly settings: boolean}) {
-		hand.settings = options.settings
+	private turn(tab: typeof Tab.Type) {
+		this.page = tab
+		if (tab === 'speed' || tab === 'settings') hand.settings = tab === 'settings'
 		save()
 		this.controls()
 	}
 	private controls() {
-		const tabs = this.plan.tabs
-		const speed = button('Speed', () => {
-			this.turn({settings: false})
+		const tab = this.opened
+		const drawn = tab === 'fight' || tab === 'world'
+		this.parts = Option.match(this.extra, {
+			onNone: () => [],
+			onSome: extra => (drawn ? extra.parts(tab, this.plan) : [])
 		})
-		const settings = button('Settings', () => {
-			this.turn({settings: true})
-		})
-		speed.ariaCurrent = hand.settings ? 'false' : 'true'
-		settings.ariaCurrent = hand.settings ? 'true' : 'false'
-		this.box.replaceChildren(this.tab, this.pen.g.canvas)
-		if (hand.settings && this.device !== 'touch') {
+		this.box.replaceChildren(
+			...Option.match(this.extra, {onNone: () => [], onSome: () => [this.under]}),
+			this.tab,
+			...this.pictures(),
+			this.pen.g.canvas,
+			...Option.match(this.extra, {onNone: () => [], onSome: () => [position(this.strip.g.canvas, [0, 0, 726, 340])]})
+		)
+		if (tab === 'settings' && this.device !== 'touch') {
 			this.keys.g.canvas.id = 'bindings'
 			this.keys.g.canvas.style.setProperty('top', `${this.plan.high}px`)
 			this.keys.g.canvas.style.setProperty('left', `${(this.plan.wide - 390) / 2}px`)
 			bindings(this.keys, {pad: this.device === 'pad'})
 			this.box.append(this.keys.g.canvas)
 		}
-		if (hand.settings) this.settings()
-		else this.tick('Keep small', this.plan.corner, 'corner')
-		this.box.append(
-			position(speed, tabs[0]),
-			position(settings, tabs[1]),
-			position(
-				button('Close', () => {
-					this.open()
-				}),
-				tabs[2]
-			)
-		)
+		if (tab === 'settings') this.settings()
+		else if (tab === 'speed') this.tick('Keep small', this.plan.corner, 'corner')
+		for (const part of this.parts) if (String.isNonEmpty(part.name)) this.box.append(this.control(part))
+		for (const one of this.tabs) this.box.append(this.hang(one))
 		// Keep real, labelled controls usable even if the sheet artwork has not arrived.
 		this.box.ariaBusy = 'true'
-		this.tab.src = hand.settings ? this.plan.settings : this.plan.speed
-		if (this.tab.complete && this.tab.naturalWidth > 0) this.box.ariaBusy = 'false'
+		this.tab.hidden = drawn
+		// In Dev mode only the page itself is taken from the drawing: the tabs are others.
+		this.tab.style.clipPath = hand.dev ? `inset(8px 12px ${this.plan.high - this.plan.tabs[0][1] + 6}px 12px)` : ''
+		const art = this.artOf(tab)
+		const shown = drawn ? this.under : this.tab
+		if (hand.dev) this.under.src = this.artOf('fight')
+		if (!drawn) this.tab.src = art
+		if (shown.complete && shown.naturalWidth > 0) this.box.ariaBusy = 'false'
 		this.show()
+	}
+	private artOf(tab: typeof Tab.Type) {
+		if (tab === 'settings') return this.plan.settings
+		return pipe(
+			this.extra,
+			Option.filter(() => tab !== 'speed'),
+			Option.match({onNone: () => this.plan.speed, onSome: extra => extra.paper(this.plan)})
+		)
+	}
+	private pictures() {
+		return Array.flatMap(this.parts, part =>
+			Option.toArray(
+				Option.map(part.picture, picture => {
+					const node = document.createElement('img')
+					node.alt = ''
+					node.src = picture.url
+					return position(node, picture.rect)
+				})
+			)
+		)
+	}
+	private get tabs() {
+		const [speed, settings, close] = this.plan.tabs
+		return Option.match(this.extra, {
+			onNone: () =>
+				Tuple.make(
+					{rect: speed, tab: Tab.make('speed')},
+					{rect: settings, tab: Tab.make('settings')},
+					{rect: close, tab: Tab.make('close')}
+				),
+			onSome: extra => extra.tabs(this.plan)
+		})
+	}
+	private hang(one: {readonly rect: Rect; readonly tab: typeof Tab.Type}) {
+		const node = button(String.capitalize(one.tab), () => {
+			if (one.tab === 'close') this.open()
+			else this.turn(one.tab)
+		})
+		if (one.tab !== 'close') node.ariaCurrent = one.tab === this.opened ? 'true' : 'false'
+		return position(node, one.rect)
+	}
+	private control(part: Part) {
+		return Option.match(part.level, {
+			onNone: () => {
+				const node = button(part.name, () => {
+					// The page may have been laid out anew since: what it does is asked again.
+					part.act()
+					this.redraw()
+				})
+				Option.map(part.pressed, on => {
+					node.ariaPressed = on ? 'true' : 'false'
+				})
+				return position(node, part.rect)
+			},
+			onSome: level =>
+				slider(part.name, part.rect, level.value, value => {
+					level.set(value)
+					this.redraw()
+				})
+		})
+	}
+	// Only what is drawn: a finger may still be on a slider.
+	private redraw() {
+		const tab = this.opened
+		Option.map(this.extra, extra => {
+			this.state = extra.state()
+			if (tab === 'fight' || tab === 'world') this.parts = extra.parts(tab, this.plan)
+		})
+		this.draw()
 	}
 
 	private settings() {
@@ -294,6 +453,16 @@ export class Sheet {
 			})
 		)
 		this.tick('Left-handed', this.plan.left, 'left')
+		const door = button('Dev mode', () => {
+			Option.match(this.extra, {
+				onNone: this.develop,
+				onSome: extra => {
+					extra.leave()
+				}
+			})
+		})
+		door.ariaPressed = hand.dev ? 'true' : 'false'
+		this.box.append(position(door, this.plan.dev))
 		Array.forEach(MAPS, (item, i) => {
 			const r = this.plan.maps[i]
 			if (Predicate.isUndefined(r)) return
@@ -326,14 +495,35 @@ export class Sheet {
 		}
 		this.pen.g.clearRect(0, 0, this.plan.wide, this.plan.high)
 		this.pen.seed = 1194
-		if (hand.settings) {
+		const tab = this.opened
+		Option.map(this.extra, extra => {
+			this.strip.g.clearRect(0, 0, 726, 340)
+			extra.strip(this.strip, this.plan, tab)
+		})
+		if (tab === 'fight' || tab === 'world') {
+			for (const part of this.parts) part.draw(this.pen, this.device === 'keys')
+		} else if (tab === 'settings') {
 			this.pen.stroke(this.plan.camera, hand.camera)
 			this.pen.stroke(this.plan.sound, hand.sound)
 			if (hand.left) this.pen.tick(this.plan.left[0] + 5, this.plan.left[1] + 6)
+			this.door()
 		} else {
 			this.speed.draw(this.pen, this.plan, this.first, this.memory)
 			if (hand.corner) this.pen.tick(this.plan.corner[0] + 5, this.plan.corner[1] + 6)
 		}
+	}
+	// Drawn as the box beside it on the paper is.
+	private door() {
+		const x = this.plan.dev[0] + 5
+		const y = this.plan.dev[1] + 7
+		this.pen.line([x - 4, Number.increment(y), x + 40, Number.decrement(y)], 4)
+		this.pen.line([x + 36, y - 5, x + 35, y + 40], 4.2)
+		this.pen.line([x + 41, y + 36, x - 3, y + 37], 3.8)
+		this.pen.line([x, y + 42, Number.increment(x), y - 5], 4.2)
+		if (hand.dev) this.pen.tick(x, Number.decrement(y))
+		const unit = this.plan.unit * 0.9
+		this.pen.write('DEV', x + 48, y, {colour: INK, unit, width: 1.2})
+		this.pen.write('MODE', x + 48, y + 9 * unit, {colour: INK, unit, width: 1.2})
 	}
 	picture(
 		edges: Edges,
@@ -348,7 +538,7 @@ export class Sheet {
 	) {
 		if (this.device !== metrics.device) {
 			this.device = metrics.device
-			if (hand.settings) this.controls()
+			if (this.opened !== 'speed') this.controls()
 		}
 		this.first = metrics.first
 		this.memory = metrics.memory
@@ -356,7 +546,8 @@ export class Sheet {
 		const shift = edges.high < 600 ? 0.3 : 0.17
 		const gap = (this.box.hidden === true ? 0 : shift) - this.down
 		this.down += Math.abs(gap) < 0.004 ? gap : gap * (1 - Math.exp(-smaller(dt, 50) * 0.006))
-		if (this.speed.picture(at, metrics.chip) && !(hand.open && hand.settings)) this.draw()
+		if (this.speed.picture(at, metrics.chip) && (!hand.open || this.opened === 'speed')) this.draw()
+		if (hand.open && Option.exists(this.extra, extra => extra.state() !== this.state)) this.redraw()
 	}
 	spent(ms: number) {
 		this.speed.cost(ms)

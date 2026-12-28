@@ -7,7 +7,7 @@ import type {Picture} from './effects.ts'
 import type {Standing} from '#hands/subject.ts'
 import {weatherDice} from '#render/dice.ts'
 import {hourOf} from '#render/hour.ts'
-import {STORM_SEED, WIND} from '#render/storm.ts'
+import {STORM_SEED, WIND, gustOf} from '#render/storm.ts'
 import {cross, dot, minus, moved, scaled, unit} from '#render/triple.ts'
 import {atNum, clamp, forRange, smaller, smooth} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -68,13 +68,7 @@ export class Gust {
 		const d = Math.sin(pitch)
 		const lens: Lens = {at: [x, y, z], forward: [b * c, d, a * c], right: [-a, 0, b], up: [-b * d, c, -a * d]}
 		const t: number = frame.clock
-		const wind: Wind = {
-			dt: clamp(t - this.last, 0, 0.1),
-			frame,
-			gust: smooth(0.5 + 0.5 * Math.sin(t * 0.47 + STORM_SEED) * Math.sin(Number.increment(t * 0.19)), 0.1, 0.9),
-			lens,
-			rain: hourOf(t).rain
-		}
+		const wind: Wind = {dt: clamp(t - this.last, 0, 0.1), frame, gust: gustOf(t), lens, rain: hourOf(t).rain}
 		this.last = t
 		this.count = 0
 		this.shields = Array.flatMap(frame.standing, one => {

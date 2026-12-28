@@ -105,6 +105,7 @@ export type StretchLight = {
 }
 
 export function fillLight(options: {
+	readonly fog?: number
 	readonly frame: Float32Array
 	readonly night: number
 	readonly palette: Float32Array
@@ -130,7 +131,8 @@ export function fillLight(options: {
 		})
 	})
 	const [theta, height] = options.sun
-	const damp = lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)
+	const damp =
+		lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night) + 0.16 * (options.fog ?? 0)
 	options.frame.set(
 		[Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height), damp],
 		60
