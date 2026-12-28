@@ -1,7 +1,6 @@
 // A packed body as the graphics chip reads it. Runs in the worker.
 import {Array, MutableRef, Number} from 'effect'
 
-import {ART} from './packs.ts'
 import type {FigurePack} from './packs.ts'
 
 import {forRange, smaller} from '#rules/math.ts'
@@ -113,15 +112,15 @@ export class Unpacker {
 	}
 
 	private art(format: {readonly astc: boolean}) {
-		const at = this.press.get(ART.w * ART.h * 4)
+		const at = this.press.get(this.pack.art.w * this.pack.art.h * 4)
 		const read = MutableRef.make(this.pack.body)
 		Array.forEach(this.pack.cuts, (length, colour) => {
 			const top = this.press.mark()
 			const packed = putBytes(this.press, this.bytes.subarray(read.current, read.current + length))
-			this.press.soft(at + colour, 4, ART.w, ART.h, this.pack.steps[colour] ?? 0, packed)
+			this.press.soft(at + colour, 4, this.pack.art.w, this.pack.art.h, this.pack.steps[colour] ?? 0, packed)
 			this.press.drop(top)
 			read.current += length
 		})
-		return paintLevels(this.press, {...ART, ...format, at})
+		return paintLevels(this.press, {...this.pack.art, ...format, at})
 	}
 }

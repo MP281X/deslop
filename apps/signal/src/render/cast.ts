@@ -47,6 +47,8 @@ export type ActorPose = {
 	line: Option.Option<readonly [number, number, number, number]>
 	readonly pieces: Float32Array<ArrayBuffer>
 	readonly ribbons: RibbonPose[]
+	// Of a sheet: how far it is torn open, a 1, and the seconds its fire has burnt.
+	tear: Option.Option<readonly [number, number, number]>
 }
 
 export type CastRenderer = {
@@ -68,14 +70,25 @@ export type CastRenderer = {
 	readonly write: (nth: number, look: Look, pose: ActorPose) => void
 }
 
-function bindSlotMesh(pass: GPURenderPassEncoder, slot: FigureSlot, bodyPipe: GPURenderPipeline, cut: CutIndex) {
+function bindSlotMesh(
+	pass: GPURenderPassEncoder,
+	slot: FigureSlot,
+	body: GPURenderPipeline,
+	fire: GPURenderPipeline,
+	cut: CutIndex
+) {
 	pass.setBindGroup(1, slot.paint)
 	pass.setVertexBuffer(0, slot.out)
 	pass.setVertexBuffer(1, slot.geometry.flat)
 
 	pass.setIndexBuffer(cut.index, 'uint16')
-	pass.setPipeline(bodyPipe)
-	pass.drawIndexed(cut.corners)
+	const pane: number = slot.model.look.pack.pane
+	pass.setPipeline(body)
+	pass.drawIndexed(cut.corners - pane, 1, pane)
+	// Close to the lens the sheet stands open: he is seen through it.
+	if (pane === 0 || slot.fading) return
+	pass.setPipeline(fire)
+	pass.drawIndexed(pane)
 }
 
 function drawSlotRibbons(pass: GPURenderPassEncoder, slot: FigureSlot, bandPipe: GPURenderPipeline) {
@@ -204,78 +217,95 @@ ${shadowShader}`
 		)
 	}
 
-	const [pSkin, pFill, pBehind, pRim, pLine, pBand, pMirror, pMirrorBand, pDepth, pBandDepth] = yield* Effect.all(
-		[
-			Effect.promise(() =>
-				options.device.createComputePipelineAsync({
-					compute: mSkin.stage('skin'),
-					layout: options.device.createPipelineLayout({bindGroupLayouts: [skinLayout]})
+	const [pSkin, pFill, pBehind, pRim, pLine, pBand, pMirror, pMirrorBand, pDepth, pBandDepth, pPane, pMirrorPane] =
+		yield* Effect.all(
+			[
+				Effect.promise(() =>
+					options.device.createComputePipelineAsync({
+						compute: mSkin.stage('skin'),
+						layout: options.device.createPipelineLayout({bindGroupLayouts: [skinLayout]})
+					})
+				),
+				makePipe({
+					buffers: [...SKIN_BUFFERS, flatBuffer],
+					cullMode: 'back',
+					fs: 'figure',
+					layout: mainLayout,
+					module: mPaint,
+					vs: 'body'
+				}),
+				makePipe({
+					behind: true,
+					buffers: SKIN_BUFFERS,
+					cullMode: 'back',
+					fs: 'hiddenInk',
+					layout: mainLayout,
+					module: mPaint,
+					vs: 'hiddenBody'
+				}),
+				makePipe({
+					buffers: SKIN_BUFFERS,
+					cullMode: 'front',
+					fs: 'contourInk',
+					layout: mainLayout,
+					module: mPaint,
+					vs: 'contour'
+				}),
+				makePipe({
+					blend: over,
+					buffers: lineBuffers,
+					fs: 'creaseInk',
+					layout: mainLayout,
+					module: mPaint,
+					topology: 'triangle-strip',
+					vs: 'crease'
+				}),
+				makePipe({
+					buffers: [],
+					fs: 'ribbonInk',
+					layout: mainLayout,
+					module: mPaint,
+					topology: 'triangle-strip',
+					vs: 'ribbon'
+				}),
+				makePipe({
+					buffers: [...SKIN_BUFFERS, flatBuffer],
+					count: 1,
+					fs: 'echo',
+					layout: mainLayout,
+					module: mPaint,
+					vs: 'body'
+				}),
+				makePipe({
+					buffers: [],
+					count: 1,
+					fs: 'ribbonInk',
+					layout: mainLayout,
+					module: mPaint,
+					topology: 'triangle-strip',
+					vs: 'ribbon'
+				}),
+				makePipe({buffers: SKIN_BUFFERS, layout: darkLayout, module: mDepth, vs: 'castDepth'}),
+				makePipe({buffers: [], layout: darkLayout, module: mDepth, topology: 'triangle-strip', vs: 'bandDepth'}),
+				makePipe({
+					buffers: [...SKIN_BUFFERS, flatBuffer],
+					cullMode: 'back',
+					fs: 'paneFire',
+					layout: mainLayout,
+					module: mPaint,
+					vs: 'pane'
+				}),
+				makePipe({
+					buffers: [...SKIN_BUFFERS, flatBuffer],
+					count: 1,
+					fs: 'paneFire',
+					layout: mainLayout,
+					module: mPaint,
+					vs: 'pane'
 				})
-			),
-			makePipe({
-				buffers: [...SKIN_BUFFERS, flatBuffer],
-				cullMode: 'back',
-				fs: 'figure',
-				layout: mainLayout,
-				module: mPaint,
-				vs: 'body'
-			}),
-			makePipe({
-				behind: true,
-				buffers: SKIN_BUFFERS,
-				cullMode: 'back',
-				fs: 'hiddenInk',
-				layout: mainLayout,
-				module: mPaint,
-				vs: 'hiddenBody'
-			}),
-			makePipe({
-				buffers: SKIN_BUFFERS,
-				cullMode: 'front',
-				fs: 'contourInk',
-				layout: mainLayout,
-				module: mPaint,
-				vs: 'contour'
-			}),
-			makePipe({
-				blend: over,
-				buffers: lineBuffers,
-				fs: 'creaseInk',
-				layout: mainLayout,
-				module: mPaint,
-				topology: 'triangle-strip',
-				vs: 'crease'
-			}),
-			makePipe({
-				buffers: [],
-				fs: 'ribbonInk',
-				layout: mainLayout,
-				module: mPaint,
-				topology: 'triangle-strip',
-				vs: 'ribbon'
-			}),
-			makePipe({
-				buffers: [...SKIN_BUFFERS, flatBuffer],
-				count: 1,
-				fs: 'echo',
-				layout: mainLayout,
-				module: mPaint,
-				vs: 'body'
-			}),
-			makePipe({
-				buffers: [],
-				count: 1,
-				fs: 'ribbonInk',
-				layout: mainLayout,
-				module: mPaint,
-				topology: 'triangle-strip',
-				vs: 'ribbon'
-			}),
-			makePipe({buffers: SKIN_BUFFERS, layout: darkLayout, module: mDepth, vs: 'castDepth'}),
-			makePipe({buffers: [], layout: darkLayout, module: mDepth, topology: 'triangle-strip', vs: 'bandDepth'})
-		],
-		{concurrency: 'unbounded'}
-	)
+			],
+			{concurrency: 'unbounded'}
+		)
 
 	const sampler = options.device.createSampler({
 		magFilter: 'linear',
@@ -323,6 +353,7 @@ ${shadowShader}`
 			pass,
 			slot,
 			pFill,
+			pPane,
 			slot.fading && slot.model.look === HERO_LOOK && Option.isSome(group.active)
 				? slot.geometry.dim
 				: slot.geometry.cut
@@ -405,7 +436,7 @@ ${shadowShader}`
 			Option.map(group.active, crowd => crowd.draw(pass, pMirror, pMirrorBand, Option.none(), 'mirror'))
 			for (const slot of list) {
 				if (slot.visible && slot.drawn && !slot.grouped) {
-					bindSlotMesh(pass, slot, pMirror, slot.geometry.dim)
+					bindSlotMesh(pass, slot, pMirror, pMirrorPane, slot.geometry.dim)
 					drawSlotRibbons(pass, slot, pMirrorBand)
 				}
 			}
@@ -417,7 +448,7 @@ ${shadowShader}`
 		reveal(pass, line) {
 			const hero = Option.getOrUndefined(MutableHashMap.get(slots, 0))
 			if (Predicate.isUndefined(hero) || !hero.visible || !hero.inView) return
-			bindSlotMesh(pass, hero, pBehind, hero.geometry.cut)
+			bindSlotMesh(pass, hero, pBehind, pPane, hero.geometry.cut)
 			drawBody(pass, hero, line)
 		},
 		shadow(pass) {

@@ -19,6 +19,7 @@ import {
 	TAU,
 	wave
 } from './tone.ts'
+import {TORN_SOUNDS, TornSound} from './torn.ts'
 
 import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 
@@ -28,6 +29,7 @@ export type SoundKind = typeof SoundKind.Type
 export const SoundKind = Schema.Literals([
 	...CagedSound.literals,
 	...HalfSound.literals,
+	...TornSound.literals,
 	'being_hit',
 	'bite',
 	'block',
@@ -70,6 +72,7 @@ export const SoundKind = Schema.Literals([
 export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBuffer>> = {
 	...CAGED_SOUNDS,
 	...HALF_SOUNDS,
+	...TORN_SOUNDS,
 	being_hit(v) {
 		const r = prng(707 + v * 997)
 		const n = Math.floor(0.245 * jit(r, 0.07) * SR)

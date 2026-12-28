@@ -216,6 +216,7 @@ export class Keys {
 }
 
 export type Pair = readonly [number, number]
+export type Quarters = readonly [number, number, number, number]
 
 // A foot thrown to a place under the end of the lunge, at a share of the way that is still to come.
 export type StepOptions = {
@@ -276,6 +277,8 @@ export type Traits = {
 	readonly power: number
 	readonly quake: boolean
 	readonly rest: number
+	// When the picture inside a sheet begins to tear, is open, begins to close and is whole again.
+	readonly rips: Quarters
 	readonly rises: number
 	// Between these moments the legs run by themselves, whatever the trunk does.
 	readonly roams: Pair
@@ -284,12 +287,18 @@ export type Traits = {
 	readonly skim: {readonly from: number; readonly high: number; readonly to: number}
 	readonly slow: number
 	readonly snap: boolean
+	// A sheet in the air: from when it is over him, when it lies flat, and until when.
+	readonly soars: {readonly lands: number; readonly over: number; readonly up: number}
 	// Once round itself.
 	readonly spin: {readonly by: number; readonly from: number; readonly to: number}
+	// How far the wind draws a sheet out, and between which moments.
+	readonly spreads: {readonly by: number; readonly when: Quarters}
 	readonly steer: boolean
 	readonly steps: readonly StepOptions[]
 	readonly stiff: number
 	readonly stop: number
+	// Between these moments it waits, as long as it likes.
+	readonly stretch: Pair
 	// Seconds before it lands that its warning is given.
 	readonly tells: number
 	readonly touch: number
@@ -347,17 +356,21 @@ const STILL: Traits = {
 	power: 0,
 	quake: false,
 	rest: Infinity,
+	rips: [90, 91, 92, 93],
 	rises: Infinity,
 	roams: [Infinity, Infinity],
 	side: 0,
 	skim: {from: Infinity, high: 0, to: Infinity},
 	slow: Infinity,
 	snap: false,
+	soars: {lands: Infinity, over: Infinity, up: Infinity},
 	spin: {by: 0, from: Infinity, to: Infinity},
+	spreads: {by: 1, when: [90, 91, 92, 93]},
 	steer: false,
 	steps: [],
 	stiff: 1,
 	stop: 0,
+	stretch: [Infinity, Infinity],
 	tells: 0.42,
 	// When its edge arrives, for the sign before it.
 	touch: 0,

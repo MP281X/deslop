@@ -518,6 +518,8 @@ export class Foot {
 		this.landed = this.tilt
 		this.since = 0
 		this.plan.drop()
+		// Who glides treads on nothing.
+		if (this.body.kind.glides) return
 		// Who limps comes down hard on his right foot, and hardly at all on the left.
 		const limps = this.body.rig.build.limp > 0
 		const heavy = limps && this.index === 1

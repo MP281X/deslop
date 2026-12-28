@@ -1,26 +1,10 @@
 // Half drawn: the right arm is iron and ends in a claw, the left is only drawn and can be drawn longer.
-import {Array, Record, Struct, pipe} from 'effect'
-
 import {exactAsin, exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import {learnt} from './learnt.ts'
 import {smaller} from './math.ts'
 import type {Vec3} from './math.ts'
-import {motion, pose, wholeKeys} from './motion.ts'
-import type {Motion, PoseShape, WholeKey} from './motion.ts'
-import {FOE_MOTIONS} from './motions.ts'
-
-// They end as it stands.
-const STANDS: readonly string[] = [
-	'broken',
-	'fall',
-	'hop',
-	'hurt',
-	'rebound',
-	'rise',
-	'short0',
-	'short1',
-	'stagger0',
-	'stagger1'
-]
+import {motion, pose} from './motion.ts'
+import type {PoseShape, WholeKey} from './motion.ts'
 
 // How it holds itself while nothing happens.
 const GUARD: PoseShape & {readonly palm: Vec3} = {
@@ -56,20 +40,6 @@ function pointed(key: WholeKey) {
 		palm: [0.6, smaller(grip[1] + 0.1, -0.1), grip[2] * 0.7]
 	} satisfies WholeKey
 }
-
-function own(of: Motion, options: {readonly stands: boolean}) {
-	const [first, ...rest] = wholeKeys(of.shape.keys)
-	const later = Array.map(rest, pointed)
-	const end = Array.reduce(rest, 0, (_, key) => key.t)
-	const keys = options.stands ? [...Array.dropRight(later, 1), {...GUARD, t: end}] : later
-	return motion(of.name, {...of.shape, keys: [pointed(first), ...keys]})
-}
-
-const LEARNT = pipe(
-	FOE_MOTIONS,
-	Struct.omit(['beckon', 'reap', 'slam', 'sweep']),
-	Record.map((of, name) => own(of, {stands: Array.contains(STANDS, name)}))
-)
 
 // The claw is lifted a little and falls, and the drawn arm points at the ground before it.
 const BECKON = motion('beckon', {
@@ -303,4 +273,10 @@ export const HALF_SPENT = pose({
 	palm: [0.62, -0.6, 0.14],
 	place: [-0.07, -0.12, 0]
 })
-export const HALF_MOTIONS = {...LEARNT, beckon: BECKON, claw: CLAW, limp: LIMP, reach: REACH}
+export const HALF_MOTIONS = {
+	...learnt({guard: GUARD, takes: pointed}),
+	beckon: BECKON,
+	claw: CLAW,
+	limp: LIMP,
+	reach: REACH
+}

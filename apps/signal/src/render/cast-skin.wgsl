@@ -21,6 +21,14 @@ fn knot(g:vec4f,c0:i32,r0:i32)->vec3f{
  if(r>=rows){return 2.*pick(g,c,rows-1)-pick(g,c,2*(rows-1)-r);}
  return pick(g,c,r);
 }
+// The sheet of Torn paper opens along its middle, and its rim is pressed aside.
+fn rip(v:vec3f)->vec3f{
+ let r=live[poseAt+66u].x;let x=v.x-7.5;let ax=abs(x);if(live[poseAt+66u].y<.5||r<=0.||v.z<-.032||ax>7.5){return v;}
+ let g=r*smoothstep(-.1,1.5,v.y)*(1.-smoothstep(4.75,5.75,v.y));let A=1.95;let B=mix(A,4.95,g);
+ var y=select(B+(ax-A)*(7.5-B)/(7.5-A),B*pow(ax/A,mix(1.,.36,g)),ax<A);
+ let up=r*.62*smoothstep(-.3,.45,v.y)*(1.-smoothstep(.5,2.4,v.y))*(1.-smoothstep(2.,6.,y));
+ let crush=(7.5-A)/(7.5-B);return vec3f(7.5+sign(x)*y,v.y-up,select(v.z,v.z*mix(1.,crush*1.25,select(.35,1.,ax>A)*smoothstep(.3,2.2,v.y)),v.z>0.));
+}
 fn wt(t:f32)->vec4f{let s=1.-t;return vec4f(s*s*s,3.*t*t*t-6.*t*t+4.,-3.*t*t*t+3.*t*t+3.*t+1.,t*t*t)/6.;}
 fn dw(t:f32)->vec4f{let s=1.-t;return vec4f(-s*s,3.*t*t-4.*t,-3.*t*t+2.*t+1.,t*t)*.5;}
 fn nib(q:vec3f)->f32{return .5+.25*sin(q.x*41.+2.1*sin(q.y*23.+q.z*9.))+.25*sin(q.y*37.+q.z*29.+1.7*sin(q.x*19.));}
@@ -31,9 +39,10 @@ fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
 @compute @workgroup_size(64) fn skin(@builtin(global_invocation_id) id:vec3u){
  let i=id.x;if(i>=arrayLength(&verts)){return;}
  poseAt=id.y*ROW;pointAt=id.y*arrayLength(&verts);
- let v=verts[i];let n=unpack4x8snorm(v.n).xyz;let hh=unpack4x8snorm(v.h);let h=hh.xyz;
+ var v=verts[i];let n=unpack4x8snorm(v.n).xyz;let hh=unpack4x8snorm(v.h);let h=hh.xyz;
  let b=v.info&255u;let kind=(v.info>>8u)&255u;
  if(kind<2u){
+  let o=rip(vec3f(v.x,v.y,v.z));v.x=o.x;v.y=o.y;v.z=o.z;
   let g=live[poseAt+64u+kind];let rows=i32(g.z);
   var ci=i32(floor(v.x));if(g.w<.5){ci=clamp(ci,0,i32(g.y)-2);}
   let ri=clamp(i32(floor(v.y)),0,rows-2);

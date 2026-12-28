@@ -27,7 +27,7 @@ class Told {
 	out = true
 }
 
-function placed(at: Standing['at'], ear: Ear) {
+export function placed(at: Standing['at'], ear: Ear) {
 	const dx = at.x - ear.ex
 	const dz = at.z - ear.ez
 	const distance = Math.hypot(dx, at.y - ear.ey, dz)

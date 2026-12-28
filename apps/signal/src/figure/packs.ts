@@ -3,24 +3,33 @@ import cagedUrl from './caged.bin?url'
 import foeUrl from './foe.bin?url'
 import halfUrl from './half.bin?url'
 import heroUrl from './hero.bin?url'
+import tornUrl from './torn.bin?url'
+
+// The size of most pictures.
+const SHEET = {h: 648, levels: 6, w: 1296} as const
 
 export type FigurePack = {
+	readonly art: Art
 	// Bytes of the body; the picture follows, a part for each of its colours.
 	readonly body: number
 	readonly corners: number
 	readonly cuts: readonly number[]
+	// The first so many corners are a window onto a burning street, which has a program of its own.
+	readonly pane: number
 	readonly points: number
 	readonly steps: readonly number[]
 	readonly strokes: number
 	readonly url: string
 }
 
-export const ART = {h: 648, levels: 6, w: 1296} as const
+export type Art = {readonly h: number; readonly levels: number; readonly w: number}
 
 export const CAGED_PACK: FigurePack = {
+	art: SHEET,
 	body: 67_373,
 	corners: 20_526,
 	cuts: [7976, 8272, 26_072, 20_149],
+	pane: 0,
 	points: 7003,
 	steps: [28, 60, 52, 80],
 	strokes: 1850,
@@ -28,9 +37,11 @@ export const CAGED_PACK: FigurePack = {
 }
 
 export const FOE_PACK: FigurePack = {
+	art: SHEET,
 	body: 84_724,
 	corners: 28_251,
 	cuts: [7021, 6578, 21_722, 20_835],
+	pane: 0,
 	points: 8959,
 	steps: [28, 60, 52, 80],
 	strokes: 2009,
@@ -38,9 +49,11 @@ export const FOE_PACK: FigurePack = {
 }
 
 export const HALF_PACK: FigurePack = {
+	art: SHEET,
 	body: 71_048,
 	corners: 23_106,
 	cuts: [10_437, 10_091, 25_063, 15_271],
+	pane: 0,
 	points: 7997,
 	steps: [28, 60, 52, 80],
 	strokes: 1469,
@@ -48,11 +61,25 @@ export const HALF_PACK: FigurePack = {
 }
 
 export const HERO_PACK: FigurePack = {
+	art: SHEET,
 	body: 86_477,
 	corners: 28_311,
 	cuts: [14_433, 9972, 52_294, 21_700],
+	pane: 0,
 	points: 9015,
 	steps: [24, 60, 30, 80],
 	strokes: 1902,
 	url: heroUrl
+}
+
+export const TORN_PACK: FigurePack = {
+	art: {h: 2016, levels: 7, w: 2016},
+	body: 36_335,
+	corners: 12_654,
+	cuts: [99_049, 63_395, 52_325, 60_164],
+	pane: 459,
+	points: 3965,
+	steps: [16, 20, 20, 60],
+	strokes: 907,
+	url: tornUrl
 }

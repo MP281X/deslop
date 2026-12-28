@@ -22,7 +22,7 @@ export const DYE = {
 	white: 6,
 	wine: 3
 } as const
-export const MARK = {blade: 1, brush: 3, enemy: 2, line: 5, piece: 0, pool: 4, slash: 7, splash: 6} as const
+export const MARK = {blade: 1, brush: 3, enemy: 2, line: 5, piece: 0, shade: 4, slash: 7, splash: 6} as const
 
 export function ink(mark: number, light: number, dark = light) {
 	return mark + light * 8 + dark * 128
@@ -140,6 +140,22 @@ export class Pen {
 		forRange(0, count, i => put(this.point(i), i / last, i))
 		this.length = 0
 		forRange(0, count, i => this.pair(i, last, options, wear))
+	}
+	// A square of `many` by `many` fields that lies on what is there; `u` and `v` run from -1 to 1.
+	sheet(many: number, wear: number, put: (u: number, v: number) => Vec) {
+		const side = Number.increment(many)
+		if (!this.room(side * side, many * many * 6)) return
+		const first = this.count
+		forRange(0, side * side, i => {
+			const u = Number.decrement((2 * Math.floor(i / side)) / many)
+			const v = Number.decrement((2 * (i % side)) / many)
+			this.corner(put(u, v), u, v, wear, 0)
+		})
+		forRange(0, many * many, i => {
+			const k = first + Math.floor(i / many) * side + (i % many)
+			this.triangle(k, Number.increment(k), k + side)
+			this.triangle(Number.increment(k), Number.increment(k + side), k + side)
+		})
 	}
 	private point(i: number) {
 		return this.trail[i] ?? new Point()
