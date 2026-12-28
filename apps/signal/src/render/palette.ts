@@ -1,8 +1,8 @@
 // Settled palette, sun/dusk lighting, camera/sun projection matrices, and deterministic noise (lab/style/walk/index.js).
-import {MutableRef, Predicate} from 'effect'
+import {MutableRef, Number, Predicate} from 'effect'
 import type {Option} from 'effect'
 
-import {forRange, lerp} from '#rules/math.ts'
+import {atNum, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Exact settled dusk palette from lab/kept/89-renderer/index.js.
@@ -137,11 +137,26 @@ export function fillLight(options: {
 	)
 }
 
+// Align the silhouette with the loading brush at every depth. Undo the
+// displacement in the sky's inverse so the horizon moves with the street.
+function centreDrawing(share: number, aspect: number, view: Float32Array, back: Float32Array) {
+	const scale =
+		((share * 2) / 2715) * (aspect >= 1 ? Math.tan((28 * Math.PI) / 180) / Math.tan((25 * Math.PI) / 180) : 1)
+	const dx = (-231.5 * scale) / aspect
+	const dy = 308.5 * scale
+	forRange(0, 4, j => {
+		const w = atNum(view, 4 * j + 3)
+		view.set([atNum(view, 4 * j) + dx * w, atNum(view, Number.increment(4 * j)) + dy * w], 4 * j)
+		back.set([atNum(back, 12 + j) - dx * atNum(back, j) - dy * atNum(back, 4 + j)], 12 + j)
+	})
+}
+
 // X east, Y up, Z south: screen right is forward cross up (exact projection from lab/style/walk/index.js).
 export function projectMatrix(options: {
 	readonly aspect: number
 	readonly eye: Vec3
 	readonly fov: number
+	readonly gate?: number
 	readonly inv?: Float32Array
 	readonly out: Float32Array
 	readonly pitch: number
@@ -180,6 +195,9 @@ export function projectMatrix(options: {
 	if (Predicate.isNotUndefined(options.inv)) {
 		options.inv.set([1 / mB], 11)
 		options.inv.set([-mA / mB], 15)
+		if (Predicate.isNotUndefined(options.gate) && options.gate > 0) {
+			centreDrawing(options.gate, options.aspect, options.out, options.inv)
+		}
 	}
 }
 

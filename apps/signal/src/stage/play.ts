@@ -213,6 +213,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const lastMs = MutableRef.make(nowMs())
 		const firstShown = MutableRef.make(false)
 		const openingDone = MutableRef.make(false)
+		const uncovered = MutableRef.make(false)
 		const feelSent = MutableRef.make(false)
 		const frameGaps = Array.empty<number>()
 		const scriptTimes = Array.empty<number>()
@@ -257,7 +258,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
-			arrival.step(seconds)
+			if (uncovered.current) arrival.step(seconds)
 			const actual = camera.step(seconds, player, aspect)
 			const cam = Option.match(player, {
 				onNone: () => actual,
@@ -301,7 +302,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					if (arrival.marks) hands.draw(pass, brushes, view, scene)
 				},
 				seconds: focus.seconds,
-				state: {open: camera.sight.openings(seconds, calm.matches ? 60 : 30)},
+				state: {gate: arrival.gate, open: camera.sight.openings(seconds, calm.matches ? 60 : 30)},
 				time: frameStart / 1000
 			})
 			if (!openingDone.current) {
@@ -322,6 +323,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					Effect.andThen(
 						options.opening.finish,
 						Effect.sync(() => {
+							uncovered.current = true
 							options.tracker.noteReady()
 							markStartPhase('ready')
 						})

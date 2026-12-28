@@ -52,6 +52,9 @@ export class Arrival {
 	constructor(start: {readonly x: number; readonly y: number; readonly z: number}) {
 		this.base = new Vec(start.x, start.y, start.z)
 	}
+	get gate() {
+		return this.share
+	}
 	get marks() {
 		return this.remaining <= 0.6
 	}
@@ -82,16 +85,19 @@ export class Arrival {
 	}
 
 	settle(pose: ActorPose) {
-		if (this.share === 0) return
+		if (this.share === 0) return pose
 		Array.forEach(HERO_LOOK.joints, (joint, index) => this.place(pose.pieces, joint, index * 12))
 		Record.map(opening.cloth, (rest, name) => {
 			const points = pose.cloth[name]
 			if (Predicate.isNotUndefined(points)) blend(points, rest, this.base, this.share)
 		})
-		for (const band of pose.ribbons) {
+		const ribbons = Array.map(pose.ribbons, band => {
 			const rest = BANDS[band.name]
-			if (Predicate.isNotUndefined(rest)) blend(band.points, rest.points, this.base, this.share)
-		}
+			if (Predicate.isUndefined(rest)) return this.share > 0.5 ? {...band, width: new Float32Array(16)} : band
+			blend(band.points, rest.points, this.base, this.share)
+			return this.share === 1 ? {...band, width: new Float32Array(rest.width)} : band
+		})
+		return {...pose, ribbons}
 	}
 
 	private place(matrix: Float32Array, joint: readonly number[], start: number) {

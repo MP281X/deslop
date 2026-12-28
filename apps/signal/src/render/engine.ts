@@ -83,6 +83,7 @@ export type RenderStateOptions = {
 	readonly ebb?: Ebb
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
+	readonly gate?: number
 	readonly hero?: Vec3
 	readonly open?: readonly Opening[]
 	readonly red?: number
@@ -1902,7 +1903,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const aspect = targets.w / targets.h
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
-			projectMatrix({aspect, eye, fov: angle, inv: inverse, out: view, pitch, yaw})
+			projectMatrix({aspect, eye, fov: angle, gate: drawOptions.state?.gate ?? 0, inv: inverse, out: view, pitch, yaw})
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
 

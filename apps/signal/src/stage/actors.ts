@@ -43,8 +43,7 @@ export class Actors {
 				y: one.at.y - one.body.place.y,
 				z: one.at.z - one.body.place.z
 			})
-			if (one.nth === 0) arrival.settle(pose)
-			this.cast.write(one.nth, lookOf(one.body), pose)
+			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
 		}
 	}
 
