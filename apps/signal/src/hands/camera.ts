@@ -74,6 +74,10 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
+	get bank() {
+		return this.room.bank && !this.clearSteps
+	}
+
 	// A clear flight needs no hole through the steps under the eye.
 	get clearSteps() {
 		return this.room.stairs && this.room.stop * LENGTH >= this.arm && this.arm > SHORTEST

@@ -98,6 +98,7 @@ export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number
 export type Opening = readonly [number, number, number, number, number, number, number, number]
 
 export type RenderStateOptions = {
+	readonly bank?: boolean
 	readonly bolt?: Float32Array
 	readonly clearSteps?: boolean
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
@@ -2053,6 +2054,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				angle,
 				areas: stream.areas,
 				aspect,
+				bank: state.bank === true,
 				door,
 				eye,
 				frame,
@@ -2316,6 +2318,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					if (fresh.strokes) {
 						lists.mask.look(eye, lists.strokes.travel)
 						eyeRanges.begin()
+						eyeRanges.bankOpen = lists.bank
 						eyeRanges.travel = lists.strokes.travel
 						painter.stones({group: targets.paperGroup, pass: tapes.stones.wind()})
 						painter.wash({group: targets.paperGroup, pass: tapes.wash.wind()})

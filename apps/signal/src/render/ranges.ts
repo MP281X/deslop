@@ -41,6 +41,7 @@ export class Ranges {
 	// Grow the few foreground packets down from the other end. Only
 	// those need the shader that can cut a window through a bank.
 	private bank = this.indices.length
+	bankOpen = false
 	private sent = 0
 	// Metres the eye may go before they are listed anew.
 	travel = 0
@@ -115,6 +116,7 @@ export class Ranges {
 			const r = f32(b, p + 3) + 0.2
 			const visible = (part < 0 || p % 16 === 4 * part) && sees(x, y, z, r)
 			const near =
+				this.bankOpen &&
 				visible &&
 				Predicate.isNotUndefined(origin) &&
 				(x - origin[0]) ** 2 + (y - origin[1]) ** 2 + (z - origin[2]) ** 2 < (r + 8 + this.travel) ** 2
