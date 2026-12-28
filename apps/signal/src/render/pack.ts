@@ -22,7 +22,7 @@ const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
 export const FIRST_WORD = 2_097_152
 
 // Slots that are drawn by a program of their own, or not at all.
-export const SlotType = {DryFloor: 20, DryPaving: 16, Leaves: 4, Paving: 3, WetFloor: 21} as const
+export const SlotType = {DryFloor: 12, DryPaving: 8, Leaves: 4, Paving: 3, WetFloor: 13} as const
 
 export type BlockModel = Form & {readonly levels: readonly (Form & {readonly px: number})[]}
 export type Form = {
@@ -247,9 +247,9 @@ function reflects(mesh: number, kind: number, type: number) {
 }
 
 function classifyWood(kind: number, mesh: number) {
-	if (kind === 52) return 18
-	if (kind === 6) return 19
-	return mesh === 0 && Array.contains(PLANK_KINDS, kind) ? 17 : 7
+	if (kind === 52) return 10
+	if (kind === 6) return 11
+	return mesh === 0 && Array.contains(PLANK_KINDS, kind) ? 9 : 7
 }
 
 function classifyMaterial(kind: number, mesh: number, rule: number) {
@@ -271,14 +271,6 @@ type MutableCell = {
 	readonly x: number
 	readonly y: number
 	readonly z: number
-}
-
-function resolveMaterialType(instances: Float32Array, i: number, mesh: number, signs: Float32Array) {
-	const baseType = classifyMaterial(Math.trunc(f32(instances, i + 3)), mesh, f32(instances, i + 15))
-	if (baseType !== 5 && baseType !== 6) return baseType
-	const markKey = f32(instances, i + 19)
-	const leaks = markKey < 2 ? -1 : signs[markKey * 4 + 5]
-	return Predicate.isNotUndefined(leaks) && leaks <= 2 ? 8 + Number.increment(leaks) * 2 + (baseType - 5) : baseType
 }
 
 function isTinyWallMeshEdge(options: {
@@ -492,7 +484,6 @@ export function prepareCells(
 	instances: Float32Array,
 	runs: Uint32Array,
 	shapes: readonly BlockShapeInfo[],
-	signs: Float32Array,
 	drawn: Uint8Array
 ): BlockRegions {
 	const count = Math.floor(instances.length / 20)
@@ -569,7 +560,7 @@ export function prepareCells(
 			const cell = getOrCreateCell(cells, x, y, z, bound.radius)
 			cell.ids[cell.ids.length] = j
 
-			const type = resolveMaterialType(instances, i, mesh, signs)
+			const type = classifyMaterial(k, mesh, f32(instances, i + 15))
 			const low = shape.low
 			const length2 = mostOf([square(instances, i), square(instances, i + 4), square(instances, i + 8)])
 			if (!bound.moving) big[j] = Math.sqrt(length2)
@@ -663,6 +654,6 @@ export function drawBlock(layer: BlockLayer, models: readonly BlockModel[]) {
 	return {
 		ink,
 		marks,
-		regions: prepareCells(layer.instances, runs, shapeInfoOf(models), marks, ink.drawn)
+		regions: prepareCells(layer.instances, runs, shapeInfoOf(models), ink.drawn)
 	} satisfies BlockDrawing
 }

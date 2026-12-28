@@ -70,22 +70,22 @@ const FLASH = [
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
-const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
-	Option.some('surface'),
-	Option.some('sprout'),
-	Option.some('lime'),
-	Option.some('slabPaint'),
+// What each kind of slot is painted with, by its number in SlotType. `wash` leaves out what only the others need.
+const COLOUR_PROGRAMS = [
+	Option.some({cull: false, frag: 'surface', wash: 0}),
+	Option.some({cull: false, frag: 'sprout', wash: 0}),
+	Option.some({cull: true, frag: 'lime', wash: 0}),
+	Option.some({cull: true, frag: 'slabPaint', wash: 0}),
 	Option.none(),
-	Option.some('lime'),
-	Option.some('lime'),
-	Option.some('timber'),
-	...Array.makeBy(8, () => Option.some('lime')),
-	Option.some('dryPaint'),
-	Option.some('timber'),
-	Option.some('timber'),
-	Option.some('timber'),
-	Option.some('floorDry'),
-	Option.some('floorWet')
+	Option.some({cull: true, frag: 'lime', wash: 21}),
+	Option.some({cull: true, frag: 'lime', wash: 22}),
+	Option.some({cull: false, frag: 'timber', wash: 0}),
+	Option.some({cull: true, frag: 'dryPaint', wash: 0}),
+	Option.some({cull: false, frag: 'timber', wash: 1}),
+	Option.some({cull: false, frag: 'timber', wash: 2}),
+	Option.some({cull: false, frag: 'timber', wash: 3}),
+	Option.some({cull: true, frag: 'floorDry', wash: 4}),
+	Option.some({cull: true, frag: 'floorWet', wash: 5})
 ]
 
 export class RenderError {
@@ -1501,27 +1501,20 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	const programsFor = Effect.fnUntraced(function* (only: Readonly<Record<string, number>>) {
 		return yield* Effect.all(
-			Array.map(COLOUR_PROGRAMS, (entry, index) =>
-				Option.match(entry, {
-					onNone: () => Effect.succeed(Option.none<GPURenderPipeline>()),
-					onSome: frag => {
-						const wood = index > 16 ? index - 16 : 0
-						const fallbackWall = index === 5 || index === 6 ? index + 16 : wood
-						const runs = Math.floor(index / 2) - 5
-						return Effect.asSome(
+			Array.map(
+				COLOUR_PROGRAMS,
+				Option.match({
+					onNone: () => Effect.succeedNone,
+					onSome: one =>
+						Effect.asSome(
 							compile({
-								constants: {
-									...only,
-									runs: index >= 8 && index < 16 ? runs : 99,
-									washCode: index >= 8 && index < 16 ? 21 + (index % 2) : fallbackWall
-								},
-								cull: index > 1 && index !== 7 && !Number.between(index, {maximum: 19, minimum: 17}),
-								frag,
+								constants: {...only, washCode: one.wash},
+								cull: one.cull,
+								frag: one.frag,
 								layout: shadeLayout,
 								vert: 'world'
 							})
 						)
-					}
 				})
 			),
 			{concurrency: 'unbounded'}

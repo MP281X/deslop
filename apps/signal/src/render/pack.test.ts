@@ -47,7 +47,7 @@ describe('renderer packing, lighting and projection', () => {
 		const instances = new Float32Array(20)
 		instances.set([1, 0, 0, 20, 0, 2, 0, 0, 0, 0, 1, 0, 3, 1, 4, 1, 0.9, 0.8, 0.7, 1], 0)
 		const runs = new Uint32Array([0, 0, 0, 0, 0, 0, 1, 1])
-		const regions = prepareCells(instances, runs, shapes, new Float32Array(8), new Uint8Array(1))
+		const regions = prepareCells(instances, runs, shapes, new Uint8Array(1))
 		assert.strictEqual(regions.bins.length, 1)
 		assert.strictEqual(regions.colour.length, 1)
 		assert.strictEqual(regions.rims.length, 1)
