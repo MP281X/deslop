@@ -15,12 +15,12 @@ export class Knots {
 
 	// Everything a body that is somewhere else at once takes along.
 	carry(x: number, y: number, z: number) {
-		const by = [x, y, z]
-		for (const points of [this.points, this.old]) {
-			forRange(0, points.length, j => {
-				points[j] = f32(points, j) + (by[j % 3] ?? 0)
-			})
-		}
+		forRange(0, this.points.length, j => {
+			const by = j % 3 === 0 ? x : y
+			const push = j % 3 === 2 ? z : by
+			this.points[j] = f32(this.points, j) + push
+			this.old[j] = f32(this.old, j) + push
+		})
 	}
 
 	// Asleep, a point stays where it was.
