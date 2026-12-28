@@ -389,6 +389,11 @@ export class Practice implements FriendsSession {
 		return Option.isSome(this.bench)
 	}
 
+	// How far the benchmark is.
+	get share() {
+		return Option.map(this.bench, bench => bench.share)
+	}
+
 	// Where the camera looks while nobody turns it.
 	get gaze() {
 		return Option.map(this.bench, bench => this.land.road.line.spot(this.metres).yaw + bench.sway)

@@ -60,6 +60,11 @@ export class Bench {
 		return Math.floor(this.steps / STAY)
 	}
 
+	// From 0 to 1.
+	get share() {
+		return this.steps / (STAY * PLACES.length)
+	}
+
 	// Off the road, to and fro: the same view each time, whoever holds the phone.
 	get sway() {
 		return Math.sin((this.steps / HZ) * 0.9) * 0.7

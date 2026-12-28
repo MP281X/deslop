@@ -362,6 +362,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					memory: engine.stats.bytes / 1e6
 				})
 				world.hands.menuBottom = sheet.low
+				world.hands.menuCorner = sheet.corner
 			},
 			finish() {
 				if (!openingDone.current) {

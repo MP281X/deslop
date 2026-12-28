@@ -166,6 +166,7 @@ export class Hands {
 		return this.touch.glass.edges
 	}
 	menuBottom = 0
+	menuCorner = 0
 	adopt(waiting: Waiting) {
 		this.ears.adopt(waiting)
 	}
@@ -256,7 +257,14 @@ export class Hands {
 
 	// Last thing in the picture.
 	draw(pass: GPURenderPassEncoder, brushes: Brushes, view: Float32Array<ArrayBuffer>, scene: Scene) {
-		const lens = new Lens({...this.edges, top: Number.max(this.menuBottom, this.edges.top)}, view)
+		const lens = new Lens(
+			{
+				...this.edges,
+				corner: Number.max(this.menuCorner, this.edges.top),
+				top: Number.max(this.menuBottom, this.edges.top)
+			},
+			view
+		)
 		const how = {at: scene.at, quiet: this.ears.quiet, still: this.motion.matches}
 		this.ropes(scene, lens)
 		const mine = pipe(

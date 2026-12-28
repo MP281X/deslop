@@ -41,6 +41,8 @@ export type Part = {
 }
 // What Dev mode adds: two pages, their tabs, and the way back.
 export type Extra = {
+	// While it measures, how far it is: drawn where the small speed stands.
+	readonly gauge: () => Option.Option<(pen: Pen) => void>
 	readonly leave: () => void
 	readonly paper: (plan: Plan) => string
 	readonly parts: (tab: typeof Drawn.Type, plan: Plan) => readonly Part[]
@@ -158,7 +160,12 @@ export class Sheet {
 	get low() {
 		return this.box.hidden === true ? 0 : this.bottom
 	}
+	// The same for the top left corner, which a wide screen leaves free.
+	get corner() {
+		return this.beside > 230 ? 0 : this.low
+	}
 	private bottom = 0
+	private beside = 0
 	private signed = 52
 
 	private readonly release: () => void
@@ -174,6 +181,7 @@ export class Sheet {
 	private readonly back = button('Back to friends', () => {
 		Option.map(this.extra, extra => {
 			extra.leave()
+			this.fold(Option.none())
 		})
 	})
 
@@ -300,7 +308,6 @@ export class Sheet {
 		this.keys.g.canvas.hidden = !hand.open || this.opened !== 'settings' || this.device === 'touch'
 		this.box.hidden = !hand.open
 		this.sign.hidden = hand.open
-		this.mini.g.canvas.hidden = hand.open || !hand.corner
 		// Under the sign, or under the sheet where that reaches it.
 		const beside = !hand.open || this.width - this.plan.wide * 1.2 > 160
 		this.back.style.setProperty('top', `${beside ? this.signed : this.bottom + 6}px`)
@@ -319,7 +326,8 @@ export class Sheet {
 		this.pen = canvasOf(this.plan.wide, this.plan.high)
 		this.bottom = from + this.plan.high * scale
 		this.box.style.setProperty('height', `${this.plan.high}px`)
-		this.box.style.setProperty('left', `${edges.left + (free - this.plan.wide * scale) / 2}px`)
+		this.beside = (free - this.plan.wide * scale) / 2
+		this.box.style.setProperty('left', `${edges.left + this.beside}px`)
 		this.box.style.setProperty('top', `${from}px`)
 		this.box.style.setProperty('transform', `scale(${scale})`)
 		this.box.style.setProperty('width', `${this.plan.wide}px`)
@@ -495,11 +503,18 @@ export class Sheet {
 	}
 
 	private draw() {
+		const gauge = Option.flatMap(this.extra, extra => extra.gauge())
+		this.mini.g.canvas.hidden = hand.open || !(hand.corner || Option.isSome(gauge))
 		if (!hand.open) {
-			if (hand.corner) {
-				this.mini.g.clearRect(0, 0, 118, 38)
-				this.speed.small(this.mini)
-			}
+			this.mini.g.clearRect(0, 0, 118, 38)
+			Option.match(gauge, {
+				onNone: () => {
+					if (hand.corner) this.speed.small(this.mini)
+				},
+				onSome: draws => {
+					draws(this.mini)
+				}
+			})
 			return
 		}
 		this.pen.g.clearRect(0, 0, this.plan.wide, this.plan.high)
