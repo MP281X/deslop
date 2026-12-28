@@ -1,0 +1,257 @@
+// One move of one body while it lasts.
+import {Array, Predicate, String} from 'effect'
+
+import {larger, smaller} from './math.ts'
+import {motion} from './motion.ts'
+import type {Motion, StepOptions} from './motion.ts'
+import {Slots} from './slots.ts'
+import type {Tape} from './tape.ts'
+
+// No move has more steps than these.
+const STEPS = [0, 1, 2, 3] as const
+const NOTHING = motion('', {
+	even: true,
+	keys: [
+		{blade: [0, 0, 0], chest: [0, 0, 0], grip: [0, 0, 0], hips: [0, 0, 0], look: [0, 0], place: [0, 0, 0], t: 0},
+		{t: 1}
+	]
+})
+
+export class Step {
+	done = false
+	readonly plan: StepOptions
+	z: number
+
+	constructor(plan: StepOptions) {
+		this.plan = plan
+		this.z = plan.z
+	}
+
+	due(time: number) {
+		return !this.done && time >= this.plan.at
+	}
+
+	take() {
+		this.done = true
+	}
+
+	further(by: number) {
+		this.z += by
+	}
+
+	keep(tape: Tape) {
+		this.done = tape.flag({on: this.done})
+		this.z = tape.num(this.z)
+	}
+}
+
+const NO_STEP = new Step({at: 0, foot: 0, high: 0, strike: 0, till: 0, trail: 0, x: 0, z: 0})
+
+// Where a move sends a foot, kept by the foot: the move may be over before it lands.
+export class Plan {
+	on = false
+	part = 1
+	splays = true
+	strike = 0
+	x = 0
+	yaw = 0
+	z = 0
+
+	set(step: Step) {
+		this.on = true
+		this.part = step.plan.part ?? 1
+		this.splays = Predicate.isUndefined(step.plan.yaw)
+		this.strike = step.plan.strike
+		this.x = step.plan.x
+		this.yaw = step.plan.yaw ?? 0
+		this.z = step.z
+	}
+
+	drop() {
+		this.on = false
+	}
+
+	keep(tape: Tape) {
+		this.on = tape.flag({on: this.on})
+		this.part = tape.num(this.part)
+		this.splays = tape.flag({on: this.splays})
+		this.strike = tape.num(this.strike)
+		this.x = tape.num(this.x)
+		this.yaw = tape.num(this.yaw)
+		this.z = tape.num(this.z)
+	}
+}
+
+// The blow that struck: from where, how strong, and whether it drove up or down.
+export class Hit {
+	power = 0
+	side = 0
+	up = 0
+	x = 0
+	z = 0
+
+	keep(tape: Tape) {
+		this.power = tape.num(this.power)
+		this.side = tape.num(this.side)
+		this.up = tape.num(this.up)
+		this.x = tape.num(this.x)
+		this.z = tape.num(this.z)
+	}
+}
+
+export class Act {
+	boom = false
+	readonly def: Motion
+	dir = 0
+	first = -1
+	from = ''
+	halt = false
+	held = 0
+	readonly hit = new Hit()
+	let = false
+	level = 0
+	// Whom it has struck, a bit for each: nobody twice.
+	private readonly met = new Slots()
+	readonly name: string
+	readonly on: boolean
+	rate = 1
+	reach = 1
+	ring = 0
+	sign = false
+	readonly steps: readonly Step[]
+	struck = false
+	t = 0
+	told = false
+	wait = false
+
+	constructor(name: string, def: Motion = NOTHING) {
+		this.def = def
+		this.name = name
+		this.on = String.isNonEmpty(name)
+		this.steps = Array.map(def.steps, plan => new Step(plan))
+	}
+
+	// A cut of the hero's chain, or the one out of a jump.
+	get cuts() {
+		return String.includes(this.name, 'cut')
+	}
+
+	// Its edge has not yet come to where it cuts.
+	get early() {
+		return this.def.power > 0 && this.t < (this.def.falls > 0 ? 0 : this.def.bite[0])
+	}
+
+	// Thrown out of balance: on its way down to the knee, and there.
+	get reels() {
+		return this.name === 'stagger' && !this.halt
+	}
+
+	get knelt() {
+		return this.name === 'stagger' && this.halt
+	}
+
+	// On the hook's rope, or thrown by it.
+	get hauls() {
+		return this.name === 'haul'
+	}
+
+	get flung() {
+		return this.name === 'fling'
+	}
+
+	get flies() {
+		return this.hauls || this.flung
+	}
+
+	// Held back, waiting to be let go.
+	get loads() {
+		return this.def.hold > 0 && !this.let
+	}
+
+	get winds() {
+		return this.loads && this.def.power > 0
+	}
+
+	get kneels() {
+		return this.def.kneel >= 0
+	}
+
+	hasMet(slot: number) {
+		return this.met.has(slot)
+	}
+
+	meets(slot: number) {
+		this.met.add(slot)
+		this.struck = true
+	}
+
+	quakes() {
+		this.boom = true
+	}
+
+	stand() {
+		this.halt = true
+	}
+
+	// Back to where the blow is wound up.
+	wound() {
+		this.t = this.def.hold
+	}
+
+	// A blow that is wound up, and its last moments before it leaves.
+	get heavy() {
+		return this.def.hold > 0 && this.def.power > 0
+	}
+
+	// How fast it lets him turn. Loading, one sees him turn.
+	get swiftest() {
+		if (this.heavy) return this.let ? 11 : 7.5
+		return this.def.turn > 20 ? 17 : 11
+	}
+
+	get leaves() {
+		return this.heavy && this.let && this.t > this.def.hold && this.t < this.def.hold + 0.03
+	}
+
+	// On its way forward.
+	get lunges() {
+		return this.def.lunge.to > 0 && this.t < this.def.lunge.to
+	}
+
+	// A short way on is over sooner.
+	get pace() {
+		if (!(this.def.snap && this.lunges && this.t >= this.def.lunge.from)) return this.rate
+		const far = larger(0.01, this.def.lunge.far * Math.abs(this.reach))
+		return this.rate * smaller(1, (22 * (this.def.lunge.to - this.def.lunge.from)) / far)
+	}
+
+	pass(by: number, dt: number) {
+		this.t += by
+		if (!this.loads || this.t <= this.def.hold) return
+		this.wound()
+		this.held += dt
+		if (this.held > 3) this.let = true
+	}
+
+	keep(tape: Tape) {
+		this.boom = tape.flag({on: this.boom})
+		this.dir = tape.num(this.dir)
+		this.first = tape.num(this.first)
+		this.halt = tape.flag({on: this.halt})
+		this.held = tape.num(this.held)
+		this.hit.keep(tape)
+		this.let = tape.flag({on: this.let})
+		this.level = tape.num(this.level)
+		this.met.keep(tape)
+		this.rate = tape.num(this.rate)
+		this.reach = tape.num(this.reach)
+		this.ring = tape.num(this.ring)
+		this.sign = tape.flag({on: this.sign})
+		// The same length for every move: whatever is kept after it has its place.
+		for (const nth of STEPS) (this.steps[nth] ?? NO_STEP).keep(tape)
+		this.struck = tape.flag({on: this.struck})
+		this.t = tape.num(this.t)
+		this.told = tape.flag({on: this.told})
+		this.wait = tape.flag({on: this.wait})
+	}
+}

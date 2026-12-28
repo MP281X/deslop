@@ -1,10 +1,47 @@
-import {MutableRef, Number} from 'effect'
+import {Array, MutableRef, Number} from 'effect'
 
 export type Vec3 = readonly [number, number, number]
 
 export function clamp(value: number, low = 0, high = 1) {
 	if (value < low) return low
 	return value > high ? high : value
+}
+
+// Effect's Number.max and Number.min take 3.6 ns against 0.6 here, and a step of the fight asks thousands of times.
+export function larger(value: number, other: number) {
+	return value > other ? value : other
+}
+
+export function smaller(value: number, other: number) {
+	return value < other ? value : other
+}
+
+export function lerp(from: number, to: number, share: number) {
+	return from + (to - from) * share
+}
+
+export function wrap(angle: number) {
+	const turned = (angle + Math.PI) % (2 * Math.PI)
+	return turned < 0 ? turned + Math.PI : turned - Math.PI
+}
+
+export function ease(share: number) {
+	const t = clamp(share)
+	return t * t * (3 - 2 * t)
+}
+
+export function easeLong(share: number) {
+	const t = clamp(share)
+	return t * t * t * (t * (6 * t - 15) + 10)
+}
+
+// How far a value has come from one bound to the other, starting and ending softly.
+export function smooth(value: number, from: number, to: number) {
+	return ease((value - from) / (to - from))
+}
+
+export function isFiniteNumber(value: number) {
+	return value > -Infinity && value < Infinity
 }
 
 export function forRange(start: number, end: number, visit: (index: number) => void) {
@@ -15,39 +52,27 @@ export function forRange(start: number, end: number, visit: (index: number) => v
 	}
 }
 
-export function lerp(from: number, to: number, share: number) {
-	return from + (to - from) * share
-}
-
-export function between(from: Vec3, to: Vec3, share: number) {
-	return [lerp(from[0], to[0], share), lerp(from[1], to[1], share), lerp(from[2], to[2], share)] satisfies Vec3
-}
-
-// From 0 at `from` to 1 at `to`, easing in and out.
-export function soft(value: number, from = 0, to = 1) {
-	const share = clamp((value - from) / (to - from))
-	return share * share * (3 - 2 * share)
-}
-
-export function wrap(angle: number) {
-	return Math.atan2(Math.sin(angle), Math.cos(angle))
-}
-
-export function damp(from: number, to: number, rate: number, dt: number) {
-	return to + (from - to) * Math.exp(-dt * rate)
-}
-
-// The next number of a row of dice whose whole memory is one integer, so it travels in a snapshot.
 export function nextDice(dice: number) {
 	return Math.imul(Number.sum(dice, 0x6d_2b_79_f5), 1)
 }
 
-// What such a number shows, from 0 up to 1.
-export function shown(dice: number) {
-	// oxlint-disable-next-line eslint/no-bitwise -- Mulberry32 mixes 32-bit integers.
-	const first = Math.imul(dice ^ (dice >>> 15), 1 | dice)
-	// oxlint-disable-next-line eslint/no-bitwise -- Mulberry32 mixes 32-bit integers.
-	const second = (first + Math.imul(first ^ (first >>> 7), 61 | first)) ^ first
-	// oxlint-disable-next-line eslint/no-bitwise -- Mulberry32 ends as an unsigned 32-bit integer.
-	return ((second ^ (second >>> 14)) >>> 0) / 4_294_967_296
+export function atNum(values: ArrayLike<number>, index: number) {
+	return values[index] ?? 0
+}
+
+export const mostOf = Array.reduce(-Infinity, larger)
+
+export const leastOf = Array.reduce(Infinity, smaller)
+
+// Keep east-major order: a body resolves two simultaneous contacts in this order.
+export function nearbyCells(
+	x: number,
+	z: number,
+	r: number,
+	side: number,
+	visit: (east: number, south: number) => void
+) {
+	forRange(Math.floor((x - r) / side), Number.increment(Math.floor((x + r) / side)), i => {
+		forRange(Math.floor((z - r) / side), Number.increment(Math.floor((z + r) / side)), j => visit(i, j))
+	})
 }

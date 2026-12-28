@@ -1,206 +1,177 @@
-// One finger on the glass, from where it landed to where it is now. Points and milliseconds.
-import {Array, Number, Option, Schema, Tuple, pipe} from 'effect'
+// One thumb from landing to lifting: where it is, where it set out from, and how fast it goes. By itself it means nothing:
+// the palm behind the walking thumb, or the system's own swipe along the bottom.
+import {Array, Function, Option, pipe} from 'effect'
 
-import {clamp, soft} from '#rules/math.ts'
+import type {Glass} from './glass.ts'
 
-// The stick: nothing below DEAD, all of it 23 further on, and past REACH it drags its base along.
-const DEAD = 3
-const REACH = 36
+import {larger, smaller} from '#rules/math.ts'
 
-export type FingerKind = typeof FingerKind.Type
-const FingerKind = Schema.Literals(['ask', 'eye', 'look', 'spent', 'stick'])
+// What the mark above a thumb tells of it.
+export const Phase = {Ask: 2, Charge: 5, Ignored: 6, Look: 3, Spent: 4, Stick: 1} as const
 
-export type Heard = typeof Heard.Type
-const Heard = Schema.Literals(['flick', 'hold', 'release', 'tap'])
+export type Point = {readonly at: number; readonly x: number; readonly y: number}
 
-export type Past = {readonly t: number; readonly x: number; readonly y: number}
+export type Landing = Point & {readonly id: number; readonly still: boolean}
 
 export class Finger {
-	// Which way its last flick went, in radians to the right of up.
-	angle = 0
-	readonly born: number
+	at: number
+	born: number
 	readonly id: number
-	// The page changed under it, so its next jump is the page's.
-	isMoved = false
-	readonly isOnMark: boolean
-	readonly isTouch: boolean
-	kind: FingerKind
-	// Taken by the system, or gone over an edge of the glass.
-	isLost = false
-	gone = 0
-	// How fast it went the way of its stroke, at most.
-	peak = 0
-	// Counts its strokes; a new one starts where it rested or turned.
-	round = 0
-	said = Option.none<Heard>()
-	// Never, until it says something.
-	saidAt = Infinity
-	speed = 0
-	// Points a further stroke of the same finger needs before it counts; 0 for its first.
-	strict = 0
-	// Pictures drawn since it landed.
-	ticks = 0
-	t: number
-	vx = 0
-	vy = 0
+	phase: number = Phase.Ignored
+	// A button or a key: it has no place and can only be pressed, held and let go.
+	readonly still: boolean
 	x: number
 	y: number
-	// Where its stroke began, and when it landed.
-	fromX: number
-	fromY: number
-	since: number
 
-	private past: Array.NonEmptyReadonlyArray<Past>
-	// Where it was a moment ago.
-	private trail: Past
+	protected fromX: number
+	protected fromY: number
+	protected readonly glass: Glass
+	// When it last set out.
+	protected set: number
+	protected speed = 0
+	protected vx = 0
+	protected vy = 0
 
-	constructor(
-		id: number,
-		at: {readonly isOnMark: boolean; readonly isTouch: boolean; readonly kind: FingerKind; readonly t: number} & Past
-	) {
-		this.id = id
-		this.isOnMark = at.isOnMark
-		this.isTouch = at.isTouch
-		this.kind = at.kind
-		this.born = at.t
-		this.since = at.t
-		this.t = at.t
-		this.x = at.x
-		this.y = at.y
-		this.fromX = at.x
-		this.fromY = at.y
-		this.trail = {t: at.t, x: at.x, y: at.y}
-		this.past = [this.trail]
+	// What it does with a point before that is where it is: true if there is nothing more to it.
+	protected takes: (point: Point, how: {readonly goesOn: boolean}) => boolean = Function.constFalse
+	// After every point, by how much, and when the one before was.
+	protected goes: (dx: number, dy: number, before: number) => void = Function.constVoid
+	protected left: (at: number, options: {readonly lost: boolean}) => void = Function.constVoid
+	// Once a picture.
+	tick: (at: number) => void = Function.constVoid
+
+	// The newest first.
+	private points: readonly Point[]
+	private first = Infinity
+	private raw: number
+	// The page changed under it, not the thumb.
+	private shifted = false
+
+	constructor(glass: Glass, landing: Landing) {
+		this.glass = glass
+		this.id = landing.id
+		this.still = landing.still
+		this.at = landing.at
+		this.born = landing.at
+		this.raw = landing.at
+		this.set = landing.at
+		this.x = landing.x
+		this.y = landing.y
+		this.fromX = landing.x
+		this.fromY = landing.y
+		this.points = [landing]
 	}
 
-	get far() {
+	slip() {
+		this.shifted = true
+	}
+
+	// Safari's clock stumbles after a hold-up: points of one bundle share a time, an end may carry the time of an older one.
+	private clock(at: number) {
+		const time = at <= this.raw ? this.at + 8 : larger(at, this.at + 0.5)
+		this.raw = larger(at, this.raw)
+		return time
+	}
+
+	private note(at: number, x: number, y: number) {
+		this.points = pipe(this.points, Array.prepend({at, x, y}), Array.take(8))
+	}
+
+	protected anchor() {
+		this.set = this.at
+		this.fromX = this.x
+		this.fromY = this.y
+	}
+
+	protected get far() {
 		return Math.hypot(this.x - this.fromX, this.y - this.fromY)
 	}
 
-	// Milliseconds its last points cover.
-	get told() {
-		return this.t - Array.headNonEmpty(this.past).t
+	// Where it was before its last 12 ms: a thumb rolls as it lifts, and they say nothing.
+	protected get unrolled() {
+		return Array.findFirst(this.points, point => point.at <= this.at - 12)
 	}
 
-	get heading() {
-		return Math.atan2(this.vx, -this.vy)
+	// How far it was, now or then.
+	protected get reached() {
+		return Option.match(this.unrolled, {
+			onNone: () => this.far,
+			onSome: point => larger(this.far, Math.hypot(point.x - this.fromX, point.y - this.fromY))
+		})
 	}
 
-	become(kind: FingerKind) {
-		this.kind = kind
-	}
-
-	noteMoved() {
-		this.isMoved = true
-	}
-
-	flickTo(angle: number) {
-		this.angle = angle
-	}
-
-	// The page moved, not the finger.
-	jumpTo(x: number, y: number, t: number) {
-		this.isMoved = false
-		if (this.kind === 'stick') {
-			this.fromX += x - this.x
-			this.fromY += y - this.y
-		} else if (this.kind !== 'look' && this.kind !== 'eye') {
-			this.kind = 'spent'
-			this.fromX = x
-			this.fromY = y
+	move(x: number, y: number, at: number) {
+		if (this.still) return
+		const time = this.clock(at)
+		if (this.shifted) {
+			this.shifted = false
+			this.carry(x, y)
+			this.x = x
+			this.y = y
+			this.at = time
+			this.points = [{at: time, x, y}]
+			return
 		}
+		const dx = x - this.x
+		const dy = y - this.y
+		// It did not rest, the page did, when what comes next goes on the same way.
+		const goesOn = this.speed > 0.3 && (dx * this.vx + dy * this.vy) / this.speed > larger(5, Math.hypot(dx, dy) * 0.7)
+		this.patch(time, {goesOn})
+		if (this.takes({at: time, x, y}, {goesOn})) {
+			this.at = time
+			return
+		}
+		const before = this.at
 		this.x = x
 		this.y = y
-		this.t = t
-		this.past = [{t, x, y}]
+		this.at = time
+		this.note(time, x, y)
+		this.measure()
+		if (this.far < 3) this.set = time
+		this.goes(dx, dy, before)
 	}
 
-	// Its speed is that of the last 14 ms or so: two points at 120 a second, one at 60.
-	moveTo(x: number, y: number, t: number) {
-		this.x = x
-		this.y = y
-		this.t = t
-		this.past = pipe(this.past, Array.takeRight(7), Array.append({t, x, y}))
-		this.trail = pipe(
-			this.past,
-			Array.findLast(point => point.t <= t - 14),
-			Option.getOrElse(() => Array.headNonEmpty(this.past))
+	// A resting thumb sends nothing: its stroke begins now, not when it was last heard. And the glass tells a landed thumb's
+	// first move late and all at once.
+	private patch(at: number, how: {readonly goesOn: boolean}) {
+		const gap = at - this.at
+		if (gap > 2) {
+			this.glass.beat = gap < this.glass.beat ? larger(8, gap) : smaller(17, this.glass.beat + 0.05)
+		}
+		if (this.points.length === 1) {
+			this.first = at
+			if (gap > 38) this.note(at - 30, this.x, this.y)
+		} else if (!how.goesOn && gap > this.glass.beat * 1.6 && (this.speed < 0.12 || gap > 60)) {
+			this.note(at - this.glass.beat, this.x, this.y)
+		}
+	}
+
+	// Its speed over the last 14 ms: two points at 120 a second, one at 60.
+	private measure() {
+		pipe(
+			this.points,
+			Array.drop(1),
+			Array.findFirst(point => point.at <= this.at - 14 && !(point.at >= this.first && point.at < this.first + 6)),
+			Option.orElse(() => Array.last(this.points)),
+			Option.map(point => {
+				const ms = larger(4, this.at - point.at)
+				this.vx = (this.x - point.x) / ms
+				this.vy = (this.y - point.y) / ms
+				this.speed = Math.hypot(this.vx, this.vy)
+			})
 		)
-		const ms = Number.max(4, t - this.trail.t)
-		this.vx = (x - this.trail.x) / ms
-		this.vy = (y - this.trail.y) / ms
-		this.speed = Math.hypot(this.vx, this.vy)
 	}
 
-	// Goes on as the stick another finger was a blink ago.
-	goOnFrom(old: Finger) {
-		this.fromX = old.fromX + this.x - old.x
-		this.fromY = old.fromY + this.y - old.y
-		this.since = this.t - 99
+	protected carry(x: number, y: number) {
+		this.fromX = x
+		this.fromY = y
 	}
 
-	// How far the stick is pushed, right and up, after this finger moved so much.
-	steer(dx: number, dy: number) {
-		// The pad of a landing thumb flattens and slides a little: that is not a wish to walk.
-		if (this.t - this.since < 34 && this.far < 5 && this.speed < 0.3) {
-			this.fromX = this.x
-			this.fromY = this.y
-		}
-		const long: number = this.far
-		if (long <= 0) return Tuple.make(0, 0)
-		// Turning back is meant at once: the base comes to meet the thumb.
-		const back = -(dx * (this.x - this.fromX) + dy * (this.y - this.fromY)) / long
-		if (back > 0 && this.speed > 0.22) this.drag(Number.min(back * 0.75, long) / long)
-		if (this.far > REACH) this.drag(1 - REACH / this.far)
-		const out: number = this.far
-		const share = clamp((out - DEAD) / 23)
-		const by = out > 0 ? (share * 0.5 + soft(share) * 0.5) / out : 0
-		return Tuple.make((this.x - this.fromX) * by, -(this.y - this.fromY) * by)
-	}
-
-	private drag(share: number) {
-		this.fromX += (this.x - this.fromX) * share
-		this.fromY += (this.y - this.fromY) * share
-	}
-
-	// A trembling finger that rests takes its base along.
-	settle() {
-		this.drag(0.2)
-	}
-
-	say(what: Heard) {
-		this.kind = 'spent'
-		this.said = Option.some(what)
-		this.saidAt = this.t
-	}
-
-	// Its next stroke begins at the turn it just made, or right here.
-	again(strict: number, where: {readonly isAtTurn: boolean}) {
-		this.fromX = where.isAtTurn ? this.trail.x : this.x
-		this.fromY = where.isAtTurn ? this.trail.y : this.y
-		this.kind = 'ask'
-		this.peak = 0
-		this.round = Number.increment(this.round)
-		this.strict = strict
-	}
-
-	waitUntil(t: number) {
-		this.t = Number.max(this.t, t)
-	}
-
-	// Speed along the stroke so far.
-	along() {
-		const speed = (this.vx * (this.x - this.fromX) + this.vy * (this.y - this.fromY)) / this.far
-		this.peak = Number.max(this.peak, speed)
-		return speed
-	}
-
-	leave(t: number, how: {readonly isLost: boolean}) {
-		this.gone = t
-		this.isLost = how.isLost
-	}
-
-	countPicture() {
-		this.ticks = Number.increment(this.ticks)
+	// Lost: the system took it, so nothing half done is said.
+	lift(x: number, y: number, at: number, options: {readonly lost: boolean}) {
+		if (!options.lost && !this.still && (x !== this.x || y !== this.y)) this.move(x, y, at)
+		// An end with an old time came just now.
+		const heard = at < this.glass.now - 30 ? this.glass.now : at
+		this.left(this.still ? at : larger(heard, this.at), options)
 	}
 }

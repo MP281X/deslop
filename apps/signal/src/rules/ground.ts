@@ -1,301 +1,845 @@
-import {Array, Function, HashSet, MutableHashMap, Number, Option, Tuple, pipe} from 'effect'
+// The ground under a body. `place.y` is the floor under him, `alt` how far above it his feet are.
+import {Array, Tuple} from 'effect'
 
-import type {Line} from './line.ts'
-import {between, clamp, forRange} from './math.ts'
+import type {Body} from './body.ts'
+import {exactAtan2, exactCos, exactExp, exactHypot, exactSin, exactTan} from './exact.ts'
+import type {Foot} from './foot.ts'
+import type {Land, Ride} from './land.ts'
+import {clamp, isFiniteNumber, larger, lerp, smaller} from './math.ts'
+import {Way} from './solid.ts'
+import type {Tape} from './tape.ts'
+import {Quat, Vec} from './vector.ts'
 
-const CELL = 9
-const TALL = 1.945
+const DROP = 0.5
+const DEEP = 40
+// The deepest water he stands in, whether walking or letting go of a rope.
+const WADE = 0.85
+const SLIP = 0.67
+// The highest ledge taken at a run, and what he hops over.
+const LEDGE = 1.27
+// Metres a second squared the hips may gain in height, and fall.
+const SOFT = 40
+// What carries him, when he was only just put there.
+const PUT = -1
+// Where the slope under him is felt.
+const THRICE = [0, 1, 2] as const
+const RINGS = [0.28, 0.56, 0.85] as const
+const WAYS = [
+	[0, 1],
+	[0.8660254, 0.5],
+	[0.8660254, -0.5]
+] as const
+const TRIES = [0, 1, 2, 3] as const
+const AHEAD = [1, 2, 3, 4] as const
+const NUDGES = [0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.21, 0.24] as const
+const RAD = Math.PI / 180
+// Metres walked up, of which the land itself gives 0.35, walked down, a void, and water he walks in.
+export const STEP = 0.45
+const MORE = STEP - 0.35
+// The steepest way up, and the steepest slippery ground that still holds him.
+const STEEP = exactTan(46 * RAD)
+const SIXTHS = [...WAYS, ...Array.map(WAYS, way => Tuple.make(-way[0], -way[1]))]
+const CLOCK = Array.makeBy(12, index => (index * Math.PI) / 6)
+const LIFTS = Array.range(0, 899)
 
-// Beside a road these never carry a foot, and the last ones never stop a body either.
-const NEVER_FLOOR = HashSet.make(
-	'bench',
-	'furnace',
-	'gate',
-	'guard',
-	'landing',
-	'plinth',
-	'rail',
-	'rim',
-	'skirt',
-	'smith',
-	'vat',
-	'viaduct'
-)
-const NEVER_WALL = HashSet.make('apron', 'bridge', 'forge', 'landing', 'plinth', 'rail', 'steps', 'vault', 'viaduct')
-const STEPPED = HashSet.make('bridge', 'join', 'steps')
-// Two walls and a corner settle in this many rounds.
-const PASSES = Array.range(1, 5)
-
-// Probe above the boots so a step up still counts as ground.
-export const STEP_UP = 0.335
-
-// x, y, z, width, depth, thickness, angle, slope and kind, as the builders of a place write it.
-export type PackedSlab = readonly [number, number, number, number, number, number, number, number, string]
-
-// One board, wall or step: a turned box whose top may slope along its length.
-export type Slab = ReturnType<typeof slabOf>
-
-// Somebody who stands in the way: a worker, a cart, what is left of the enemy.
-export type Bystander = {
-	readonly r: number
-	readonly tall: number
-	readonly x: number
-	readonly y: number
-	readonly z: number
+// How far a foot has to move until it stands well, or as far as it may.
+function firstNudge(stands: (by: number) => boolean) {
+	for (const by of NUDGES) if (stands(by)) return by
+	return 0.24
 }
 
-// A body on the move. Whoever is in the air clears a low rim, whoever is past the edge is free of it.
-export type Mover = {
-	readonly isAirborne: boolean
-	readonly isBeyond: boolean
-	readonly radius: number
-	readonly x: number
-	readonly y: number
-	readonly z: number
-}
+type Turned = {readonly c: number; readonly s: number; readonly toe: number}
 
-// How a place that is one road between edges bends the ordinary rules of slabs.
-export type Road = {
-	readonly inside: (x: number, z: number) => boolean
-	readonly line: Line
-	readonly treads: (x: number, z: number, level: number) => number
-}
+// How a height rises along x and z, from pairs of places round him, and the mean height there.
+class Fit {
+	count = 0
+	private sum = 0
+	private weight = 0
+	private xh = 0
+	private xx = 0
+	private xz = 0
+	private zh = 0
+	private zz = 0
 
-function cellOf(x: number, z: number) {
-	return Math.floor(x / CELL) + Math.floor(z / CELL) * 131_071
-}
+	start(least: number, height: number) {
+		this.count = 0
+		this.sum = height
+		this.weight = 1
+		this.xh = 0
+		this.xx = least
+		this.xz = 0
+		this.zh = 0
+		this.zz = least
+	}
 
-function slabOf(packed: PackedSlab) {
-	const angle = packed[6]
-	return {
-		angle,
-		cos: Math.cos(angle),
-		grade: packed[7],
-		kind: packed[8],
-		sin: Math.sin(angle),
-		thick: packed[5],
-		u: packed[3] / 2,
-		v: packed[4] / 2,
-		x: packed[0],
-		y: packed[1],
-		z: packed[2]
+	add(x: number, z: number, height: number) {
+		this.count += 1
+		this.xh += x * height
+		this.xx += x * x
+		this.xz += x * z
+		this.zh += z * height
+		this.zz += z * z
+	}
+
+	level(pair: number, weight: number) {
+		this.sum += pair * weight
+		this.weight += 2 * weight
+	}
+
+	mean() {
+		return this.sum / this.weight
+	}
+
+	solve(out: Vec) {
+		const area = this.xx * this.zz - this.xz * this.xz
+		return out.put((this.xh * this.zz - this.zh * this.xz) / area, 0, (this.zh * this.xx - this.xh * this.xz) / area)
 	}
 }
 
-function padOf(kind: string, pad: number) {
-	if (kind === 'freight') return Number.min(-0.044, pad)
-	return kind === 'forge' ? Number.min(0, pad) : pad
-}
-
-// The paving between the slabs of a bend is ground too, as wide as the road is there.
-function halfOf(along: number) {
-	if (along > 43) return 2.8
-	if (along < 12.5) return 5 - 0.111 * along
-	return along > 19.5 && along < 32 ? 6.48 : 3.47
-}
-
-function paving(road: Road, x: number, z: number) {
-	const near = road.line.closest(x, z)
-	return near.far <= halfOf(near.along) && near.along > 0.04 ? road.line.place(near.along)[1] : -Infinity
-}
-
-function isInTheWay(slab: Slab, height: number, mover: Mover) {
-	if (slab.kind === 'vat') return true
-	if (slab.kind === 'rim') return !mover.isBeyond && !(mover.isAirborne && mover.y >= height - 0.024)
-	return height > mover.y + 0.339 && height - slab.thick < mover.y + TALL - 0.003
-}
-
-// How far a disc has to go to leave a slab, in the slab's own directions.
-function wayOut(slab: Slab, u: number, v: number, radius: number) {
-	const across = u - clamp(u, -slab.u, slab.u)
-	const ahead = v - clamp(v, -slab.v, slab.v)
-	const square = across * across + ahead * ahead
-	if (square > 1e-8) {
-		const by = Number.decrement(radius / Math.sqrt(square))
-		return Tuple.make(across * by, ahead * by)
-	}
-	if (slab.u - Math.abs(u) < slab.v - Math.abs(v)) {
-		return Tuple.make((u < 0 ? -1 : 1) * (slab.u + radius - Math.abs(u)), 0)
-	}
-	return Tuple.make(0, (v < 0 ? -1 : 1) * (slab.v + radius - Math.abs(v)))
-}
-
-// A body on its way out of everything it runs into.
-class Disc {
-	burn = Option.none<readonly [number, number]>()
-	x: number
-	z: number
-
-	constructor(mover: Mover) {
-		this.x = mover.x
-		this.z = mover.z
-	}
-
-	passBystander(one: Bystander, mover: Mover) {
-		const dx = this.x - one.x
-		const dz = this.z - one.z
-		const reach = mover.radius + one.r
-		const far = Math.hypot(dx, dz)
-		if (mover.y > one.y + one.tall + 0.02 || mover.y + TALL < one.y || far >= reach - 0.000001) return false
-		const by = far > 1e-5 ? Number.decrement(reach / far) : 0
-		this.x += far > 1e-5 ? dx * by : reach
-		this.z += dz * by
-		return true
-	}
-
-	passSlab(slab: Slab, mover: Mover, road: {readonly isRoad: boolean}) {
-		const dx = this.x - slab.x
-		const dz = this.z - slab.z
-		const u = dx * slab.cos - dz * slab.sin
-		const v = dx * slab.sin + dz * slab.cos
-		if (
-			Math.hypot(u - clamp(u, -slab.u, slab.u), v - clamp(v, -slab.v, slab.v)) >= mover.radius ||
-			(road.isRoad && HashSet.has(NEVER_WALL, slab.kind))
-		) {
-			return false
-		}
-		const height = slab.y + slab.grade * clamp(v, -slab.v, slab.v)
-		if (!isInTheWay(slab, height, mover)) return false
-		const out = wayOut(slab, u, v, mover.radius)
-		const x = out[0] * slab.cos + out[1] * slab.sin
-		const z = out[1] * slab.cos - out[0] * slab.sin
-		const size = Math.hypot(x, z)
-		this.x += x
-		this.z += z
-		if (slab.kind === 'vat' && mover.isAirborne && Math.abs(mover.y - height - 0.203) < 0.527 && size > 0.0001) {
-			this.burn = Option.some([x / size, z / size])
-		}
-		return size > 1e-5
-	}
-}
-
-// How far over the feet a floor may be and still carry them.
-function stepOf(slab: Slab) {
-	return slab.kind === 'forge' ? 0.126 : 0.0001
-}
-
-function covers(slab: Slab, u: number, v: number, margin: number) {
-	return Math.abs(u) <= slab.u + margin && Math.abs(v) <= slab.v + margin
-}
-
-// What carries, stops and covers whoever moves. Heights are asked from where the feet are, so a roof can be a floor too.
 export class Ground {
-	readonly slabs: readonly Slab[]
-	bystanders: readonly Bystander[] = []
-	private readonly cells = MutableHashMap.empty<number, readonly Slab[]>()
-	private readonly road: Option.Option<Road>
+	// How far he lies along the slope.
+	along = 0
+	// How steep the ground is along x and z.
+	readonly rail = new Vec()
+	ride = 0
+	rise = 0
+	slipX = 0
+	slipZ = 0
 
-	constructor(packed: readonly PackedSlab[], road: Option.Option<Road>) {
-		this.road = road
-		this.slabs = Array.map(packed, slabOf)
-		for (const slab of this.slabs) this.index(slab)
+	private readonly body: Body
+	private readonly deck: Ride = {dx: 0, dy: 0, dz: 0, id: 0, turn: 0, vx: 0, vy: 0, vz: 0}
+	private downX = 0
+	private downZ = 0
+	private edge = 0
+	private readonly face = new Vec()
+	private firm = 0
+	private readonly fit = new Fit()
+	private floor = 0
+	private readonly land: Land
+	private readonly line = {c: 1, dx: 0, dz: 0, s: 0, way: 0}
+	private lift = 0
+	private mean = 0
+	private reached = 0
+	private readonly rides: Ride = {dx: 0, dy: 0, dz: 0, id: 0, turn: 0, vx: 0, vy: 0, vz: 0}
+	returned = -1e9
+	private adrift = 0
+	readonly foam = new Vec()
+	splash = -1e9
+	private readonly safe = new Vec()
+	private readonly caution = new Vec()
+	private readonly gap = new Way()
+	private readonly spot = new Vec(1e9, 0, 0)
+	private readonly tilt = new Quat()
+	private readonly was = new Vec()
+	private whole = 0
+
+	constructor(body: Body, land: Land) {
+		this.body = body
+		this.land = land
 	}
 
-	private index(slab: Slab) {
-		const wide = Math.abs(slab.cos) * slab.u + Math.abs(slab.sin) * slab.v + 0.86
-		const deep = Math.abs(slab.cos) * slab.v + Math.abs(slab.sin) * slab.u + 0.86
-		const across = [Math.floor((slab.x - wide) / CELL), Math.floor((slab.x + wide) / CELL)] as const
-		const ahead = [Math.floor((slab.z - deep) / CELL), Math.floor((slab.z + deep) / CELL)] as const
-		forRange(across[0], Number.increment(across[1]), i => {
-			forRange(ahead[0], Number.increment(ahead[1]), j => {
-				const cell = cellOf(i * CELL, j * CELL)
-				MutableHashMap.set(this.cells, cell, [...this.near(i * CELL, j * CELL), slab])
-			})
-		})
+	// The highest place to stand on that he could step up to: minus infinity over a void or deep water, infinity inside
+	// the earth.
+	height(x: number, z: number, y: number) {
+		const floor = this.land.floor(x, z, y + MORE)
+		return floor < this.land.water(x, z) - WADE ? -Infinity : floor
 	}
 
-	near(x: number, z: number) {
-		return pipe(this.cells, MutableHashMap.get(cellOf(x, z)), Option.getOrElse(Array.empty<Slab>))
+	// Seen from where he stands.
+	under(x: number, z: number) {
+		const floor = this.height(x, z, this.body.place.y)
+		if (floor === Infinity) return this.body.place.y
+		return floor === -Infinity ? this.body.place.y - DEEP : floor
 	}
 
-	setBystanders(bystanders: readonly Bystander[]) {
-		this.bystanders = bystanders
+	private round(x: number, z: number) {
+		return this.height(this.body.place.x + x, this.body.place.z + z, this.body.place.y + 0.5)
 	}
 
-	isInside(x: number, z: number) {
-		return Option.match(this.road, {onNone: Function.constTrue, onSome: road => road.inside(x, z)})
-	}
-
-	// What the slabs alone say.
-	private between(x: number, y: number, z: number, pad: number) {
-		const found = {ceiling: Infinity, level: -Infinity, slab: Option.none<Slab>()}
-		const isRoad = Option.isSome(this.road)
-		for (const slab of this.near(x, z)) {
-			const dx = x - slab.x
-			const dz = z - slab.z
-			const v = dx * slab.sin + dz * slab.cos
-			if (
-				covers(slab, dx * slab.cos - dz * slab.sin, v, padOf(slab.kind, pad)) &&
-				!(isRoad && HashSet.has(NEVER_FLOOR, slab.kind))
-			) {
-				const height = slab.y + slab.grade * clamp(v, -slab.v, slab.v)
-				if (height <= y + stepOf(slab) && height > found.level) {
-					found.level = height
-					found.slab = Option.some(slab)
+	// The line the body goes on: the mean of the ground round him, so that stairs are the slope they make.
+	private glide() {
+		const dx = this.body.place.x - this.spot.x
+		const dz = this.body.place.z - this.spot.z
+		if (dx * dx + dz * dz < 1e-8 && this.spot.y === this.body.place.y) return this.mean
+		this.spot.set(this.body.place)
+		this.fit.start(0.02, this.body.place.y)
+		for (const radius of RINGS) {
+			const most = 0.1 + 0.8 * radius
+			for (const way of WAYS) {
+				const x = way[0] * radius
+				const z = way[1] * radius
+				const a = this.round(x, z) - this.body.place.y
+				const b = this.round(-x, -z) - this.body.place.y
+				if (Math.abs(a) < most && Math.abs(b) < most) {
+					this.fit.level(a + b + 2 * this.body.place.y, 1.35 - radius)
+					this.fit.add(x, z, (a - b) / 2)
 				}
-				if (height - slab.thick > y) found.ceiling = Number.min(found.ceiling, height - slab.thick)
 			}
 		}
-		return found
+		this.fit.solve(this.rail)
+		this.whole = this.fit.count / 9
+		this.mean = this.fit.mean()
+		return this.mean
 	}
 
-	// The highest floor at or under `y`, and the lowest ceiling over it. `pad` lets a foot stand past an edge.
-	under(x: number, y: number, z: number, pad = 0) {
-		if (!this.isInside(x, z)) return {ceiling: Infinity, kind: Option.none<string>(), level: -Infinity}
-		const found = this.between(x, y, z, pad)
-		const bare = {ceiling: found.ceiling, kind: Option.map(found.slab, slab => slab.kind), level: found.level}
-		return Option.match(this.road, {
-			onNone: () => bare,
-			onSome: road => {
-				const paved = Option.match(found.slab, {
-					onNone: Function.constTrue,
-					onSome: slab => slab.y < -1.35 || slab.kind === 'forge'
-				})
-					? paving(road, x, z)
-					: -Infinity
-				const isPaved = Number.between(paved, {maximum: y, minimum: bare.level})
-				const kind = isPaved ? Option.some('join') : bare.kind
-				const level = isPaved ? paved : bare.level
-				const isStepped = Option.exists(kind, name => HashSet.has(STEPPED, name))
-				return {ceiling: bare.ceiling, kind, level: isStepped ? road.treads(x, z, level) : level}
+	// The way out of a face too high to step on, from the places round him that lie inside it, and how far off it is.
+	private wall(x: number, z: number, y: number) {
+		this.face.put(0, 0, 0)
+		const inside = Array.filter(
+			CLOCK,
+			angle => this.height(x + exactSin(angle) * 0.16, z + exactCos(angle) * 0.16, y) === Infinity
+		)
+		for (const angle of inside) {
+			this.face.x -= exactSin(angle)
+			this.face.z -= exactCos(angle)
+		}
+		const length = exactHypot(this.face.x, this.face.z)
+		if (length < 0.01) return 0
+		this.face.x /= length
+		this.face.z /= length
+		return larger(0.001, 0.16 * exactCos((smaller(inside.length, 6) * Math.PI) / 12))
+	}
+
+	// The feet can fit beside a riser where the spine cannot. Find the first
+	// obstruction behind the hips, following a walkable slope without lifting him.
+	fallRoom(dt: number) {
+		const x = -exactSin(this.body.yaw)
+		const z = -exactCos(this.body.yaw)
+		const grade = this.rail.x * x + this.rail.z * z
+		for (const i of [1, 2, 3, 4, 5]) {
+			const d = 0.24 * i * this.body.k
+			const a = this.body.place.x + x * d
+			const b = this.body.place.z + z * d
+			const y = this.body.place.y + grade * d
+			if (this.height(a, b, y) === Infinity) {
+				if (this.wall(a, b, y) > 0 || this.wall(a - 0.12 * x, b - 0.12 * z, y) > 0) {
+					this.clearBack(smaller(3.8 * dt, (1.33 * this.body.k - d) * 0.5))
+				}
+				return
 			}
-		})
+		}
 	}
 
-	// Where a body ends up once it is out of whatever it ran into, corners too, and which way hot metal threw it.
-	free(mover: Mover, bystanders = this.bystanders) {
-		const disc = new Disc(mover)
-		const isRoad = Option.isSome(this.road)
-		Array.takeWhile(PASSES, () => {
-			const passed = Array.filter(bystanders, one => disc.passBystander(one, mover))
-			const left = Array.filter(this.near(disc.x, disc.z), slab => disc.passSlab(slab, mover, {isRoad}))
-			return passed.length + left.length > 0
-		})
-		return {burn: disc.burn, x: disc.x, z: disc.z}
+	private clearBack(by: number) {
+		const x = this.body.place.x + this.face.x * by
+		const z = this.body.place.z + this.face.z * by
+		if (
+			Math.abs(this.height(x, z, this.body.place.y) - this.body.place.y) > 0.3 ||
+			!this.body.contact.roomy(x, z, 0, 0.03)
+		) {
+			return
+		}
+		this.body.place.x = x
+		this.body.place.z = z
+		const into = smaller(0, this.body.velocity.x * this.face.x + this.body.velocity.z * this.face.z)
+		this.body.velocity.x -= this.face.x * into
+		this.body.velocity.z -= this.face.z * into
 	}
 
-	// How much of the way from one point to another is free for something `radius` thick, from 0 to 1.
-	clear(from: readonly [number, number, number], to: readonly [number, number, number], radius: number) {
-		const long = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2])
-		const steps = Number.max(2, Math.ceil(long / 0.13))
-		return pipe(
-			Array.range(1, steps),
-			Array.findFirst(step => {
-				const share = step / steps
-				return this.isSolid(between(from, to, share), radius)
-			}),
-			Option.match({onNone: Function.constant(1), onSome: step => Number.max(0.02, Number.decrement(step) / steps)})
+	// From one thing that moves to another, or off it.
+	private change(now: {readonly on: boolean}) {
+		if (this.deck.id !== 0) {
+			this.body.velocity.x += this.deck.vx
+			this.body.velocity.z += this.deck.vz
+			this.body.vy += this.body.alt > 0 ? this.deck.vy : 0
+		}
+		if (now.on && this.deck.id !== PUT) {
+			this.body.velocity.x -= this.rides.vx
+			this.body.velocity.z -= this.rides.vz
+		}
+	}
+
+	// What he stands on moves: he goes along with all of him, and is at rest upon it. Off it he keeps its speed, once.
+	carry() {
+		const reach = this.body.place.y + MORE
+		const on = this.body.alt <= 0 && this.land.ride({x: this.body.place.x, y: reach, z: this.body.place.z}, this.rides)
+		if (this.body.alt > 0 && this.deck.id === 0) return
+		if (
+			(on && this.deck.id !== 0 && this.deck.id !== PUT) ||
+			(this.body.alt > 0 && this.land.ride({x: this.body.place.x, y: reach, z: this.body.place.z}, this.rides))
+		) {
+			this.body.ride(this.rides)
+			this.mean += this.rides.dy
+		}
+		if (on ? this.deck.id !== this.rides.id : this.deck.id !== 0) this.change({on})
+		this.deck.id = on ? this.rides.id : 0
+		this.deck.vx = this.rides.vx
+		this.deck.vy = this.rides.vy
+		this.deck.vz = this.rides.vz
+	}
+
+	// A fallen fighter cannot step, but a moving deck still picks up the whole pose.
+	carryStill() {
+		const at = this.body.place
+		if (!this.land.ride({x: at.x, y: at.y + MORE, z: at.z}, this.rides)) return
+		const y = this.height(at.x, at.z, at.y)
+		if (!isFiniteNumber(y)) return
+		this.rides.dy = y - at.y
+		this.body.ride(this.rides)
+	}
+
+	// Nothing of his way since the step began goes on into a face.
+	private slide(x: number, z: number) {
+		const dx = this.body.place.x - this.was.x
+		const dz = this.body.place.z - this.was.z
+		const into = smaller(0, dx * x + dz * z)
+		const speed = smaller(0, this.body.velocity.x * x + this.body.velocity.z * z)
+		this.body.place.x = this.was.x + dx - x * into
+		this.body.place.z = this.was.z + dz - z * into
+		this.body.velocity.x -= x * speed
+		this.body.velocity.z -= z * speed
+		this.body.contact.lean(x, z)
+		this.floor = this.height(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
+	}
+
+	// Onto the floor of the place he has come to. `from` is where the step began.
+	walk(dt: number, from: Vec) {
+		this.was.set(from)
+		this.floor = this.height(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
+		if (this.floor === Infinity || this.whole < 1) this.leave()
+		if (this.floor === Infinity) {
+			this.stay()
+		}
+		if (this.body.alt <= 0 && this.whole > 0.5) this.skirt()
+		this.slip(dt)
+		// A slide across the slope can end inside the next wall, too.
+		if (this.floor === Infinity) this.stay()
+		this.guardBank()
+		if (this.floor === -Infinity) this.floor = this.body.place.y + this.body.alt - DEEP
+		const up = this.floor - this.body.place.y
+		this.body.place.y = this.floor
+		if (this.body.alt > 0) {
+			this.fall(up, dt)
+		} else if (up < -DROP) {
+			this.body.alt = -up
+			this.body.vy = smaller(0, this.rise)
+			this.rise = 0
+			if (!this.body.act.def.dash && !this.body.act.def.lying) this.body.start('leap', {t: 0.3})
+		} else {
+			this.follow(up, dt)
+		}
+		this.climb(dt)
+	}
+
+	// Nothing there to stand on: back to where the step began.
+	private stay() {
+		this.body.place.x = this.was.x
+		this.body.place.z = this.was.z
+		this.body.velocity.x = 0
+		this.body.velocity.z = 0
+		this.floor = this.height(this.was.x, this.was.z, this.body.place.y + this.body.alt)
+		if (this.floor === Infinity) this.floor = this.body.place.y
+	}
+
+	// Too steep to walk up: along it.
+	private skirt() {
+		const steep = exactHypot(this.rail.x, this.rail.z)
+		if (steep > STEEP && this.body.velocity.x * this.rail.x + this.body.velocity.z * this.rail.z > 0) {
+			this.slide(-this.rail.x / steep, -this.rail.z / steep)
+		}
+	}
+
+	// A face too high to step on keeps a hand's breadth away, so that he slides along it however ragged it is.
+	private leave() {
+		for (const nth of THRICE) {
+			const far = this.wall(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
+			if (far === 0) return
+			if (far >= 0.1) {
+				if (nth === 0 && far < 0.13) this.body.contact.lean(this.face.x, this.face.z)
+				return
+			}
+			this.body.place.x += this.face.x * (0.115 - far)
+			this.body.place.z += this.face.z * (0.115 - far)
+			this.slide(this.face.x, this.face.z)
+		}
+	}
+
+	private fall(up: number, dt: number) {
+		this.body.alt -= up
+		this.rise = 0
+		this.ride *= exactExp(-dt * 5)
+		if (this.body.alt <= 0) {
+			this.ride += this.body.alt
+			this.body.touchdown()
+			this.mean = this.glide()
+		} else if (this.body.alt > 8 && this.body.vy < -15 && !this.lands) {
+			this.returnToLand()
+		}
+	}
+
+	// The hips follow the ground softly, over steps as over a slope.
+	private follow(up: number, dt: number) {
+		const was: number = this.mean
+		const mean = this.glide()
+		const most = 0.4 + 1.3 * exactHypot(this.body.velocity.x + this.slipX, this.body.velocity.z + this.slipZ)
+		const soft = this.body.act.def.dash ? 3 * SOFT : SOFT
+		const speed = clamp((mean - was) / dt, -most, most)
+		const y = this.body.place.y - up + this.ride
+		this.rise += clamp((speed + (mean - y) * 9 - this.rise) * (1 - exactExp(-dt * 22)), -SOFT * dt, soft * dt)
+		this.ride = clamp(y + this.rise * dt - this.body.place.y, -0.45, 0.45)
+	}
+
+	private quicken(go: number, dt: number) {
+		this.slide(this.downX, this.downZ)
+		const dx = this.downX * go - this.slipX
+		const dz = this.downZ * go - this.slipZ
+		const length = exactHypot(dx, dz)
+		const share = length > 0 ? smaller(1, (5 * dt) / length) : 0
+		this.slipX += dx * share
+		this.slipZ += dz * share
+	}
+
+	private slow(dt: number) {
+		const speed = exactHypot(this.slipX, this.slipZ)
+		const share = speed > 0 ? larger(0, speed - 9 * dt) / speed : 0
+		this.slipX *= share
+		this.slipZ *= share
+	}
+
+	// What stands in the way stops it.
+	private stopSlip() {
+		for (const touch of this.body.contact.touches) {
+			const into = this.slipX * touch.x + this.slipZ * touch.z
+			if (into < 0) {
+				this.slipX -= touch.x * into
+				this.slipZ -= touch.z * into
+			}
+		}
+	}
+
+	// Steep and slippery ground that falls evenly does not hold him: down he goes, slowly, his feet with him, and no step
+	// or jump leads up it. Off it he keeps that speed, and until he lands he comes no higher up the same slope.
+	private slip(dt: number) {
+		if (this.body.alt > 0) {
+			if (this.downX !== 0 || this.downZ !== 0) this.slide(this.downX, this.downZ)
+			return
+		}
+		const steep = this.evenFall()
+		const go = steep > SLIP ? smaller(3, 1.1 + 2.4 * (steep - SLIP)) : 0
+		this.downX = go > 0 ? this.face.x : 0
+		this.downZ = go > 0 ? this.face.z : 0
+		if (go > 0) this.quicken(go, dt)
+		else this.slow(dt)
+		this.stopSlip()
+		if (go === 0) return
+		for (const foot of this.body.feet.pair) {
+			if (foot.down) {
+				foot.ball.x += this.slipX * dt
+				foot.ball.z += this.slipZ * dt
+				foot.ball.y = this.sole(foot)
+			}
+		}
+	}
+
+	// The fall that fits the even ones of six directions best. A step or an edge is not even, and holds.
+	private evenFall() {
+		if (!(Math.abs(this.floor) < 1e6 && this.land.slick(this.body.place.x, this.body.place.z, this.floor))) return 0
+		this.fit.start(0, 0)
+		for (const way of SIXTHS) {
+			const x: number = way[0]
+			const z: number = way[1]
+			const a =
+				(this.floor - this.height(this.body.place.x + x * 0.08, this.body.place.z + z * 0.08, this.floor + 0.3)) / 0.08
+			const b =
+				(this.floor - this.height(this.body.place.x + x * 0.16, this.body.place.z + z * 0.16, this.floor + 0.3)) /
+					0.08 -
+				a
+			if (Math.abs(a) < 4 && Math.abs(a - b) < 0.12 + 0.2 * Math.abs(a)) this.fit.add(x, z, a)
+		}
+		this.face.put(0, 0, 0)
+		if (this.fit.count <= 2) return 0
+		this.fit.solve(this.face)
+		const steep = exactHypot(this.face.x, this.face.z)
+		if (steep > 0.01) {
+			this.face.x /= steep
+			this.face.z /= steep
+		}
+		return steep
+	}
+
+	// Lying, he lies along the slope and on the edges of the steps.
+	incline(dt: number, hips: Vec, turns: readonly Quat[]) {
+		const lies = this.body.act.def.lying ? 1 : 0
+		const share = 1 - exactExp(-dt * 9)
+		this.along += (lies - this.along) * share
+		if (lies === 1) this.edge += (this.bump() - this.edge) * share
+		const up = this.body.alt > 0 ? 0 : this.edge * this.along
+		this.body.rig.slope.x = this.rail.x
+		this.body.rig.slope.z = this.rail.z
+		this.body.rig.slope.atX = this.body.place.x
+		this.body.rig.slope.atZ = this.body.place.z
+		this.body.rig.ground = this.body.place.y + this.ride + up
+		const steep = exactHypot(this.rail.x, this.rail.z)
+		const angle = (exactAtan2(steep, 1) * this.along) / 2
+		if (angle < 0.002) {
+			hips.put(hips.x, hips.y + up, hips.z)
+			return
+		}
+		const s = exactSin(angle) / steep
+		const y = this.body.place.y + this.ride
+		this.tilt.put(this.rail.z * -s, 0, this.rail.x * s, exactCos(angle))
+		hips.put(hips.x - this.body.place.x, hips.y - y, hips.z - this.body.place.z).turn(this.tilt)
+		hips.put(hips.x + this.body.place.x, hips.y + (y + up), hips.z + this.body.place.z)
+		for (const turn of turns) turn.product(this.tilt, turn)
+	}
+
+	// How far the edges of steps and stones stand out of the slope under him.
+	private bump() {
+		const edges = Array.flatMap(RINGS, radius =>
+			Array.map(SIXTHS, way => {
+				const x = way[0] * radius
+				const z = way[1] * radius
+				const edge = this.round(x, z) - this.mean - this.rail.x * x - this.rail.z * z
+				return edge < 0.25 ? edge : -Infinity
+			})
+		)
+		return clamp(Array.reduce(edges, this.body.place.y - this.mean, larger), 0, 0.25)
+	}
+
+	private ahead(x: number, z: number) {
+		return (
+			this.height(this.body.place.x + x, this.body.place.z + z, this.body.place.y + LEDGE - MORE) - this.body.place.y
 		)
 	}
 
-	private isSolid(at: readonly [number, number, number], radius: number) {
-		return Array.some(this.near(at[0], at[2]), slab => {
-			const dx = at[0] - slab.x
-			const dz = at[2] - slab.z
-			const v = dx * slab.sin + dz * slab.cos
-			if (Math.abs(dx * slab.cos - dz * slab.sin) > slab.u + radius || Math.abs(v) > slab.v + radius) return false
-			const height = slab.y + slab.grade * clamp(v, -slab.v, slab.v)
-			return at[1] < height + radius && at[1] > height - slab.thick - radius
-		})
+	// A ledge he runs at, up to a man's chest: up he goes, by himself.
+	private climb(dt: number) {
+		const speed = exactHypot(this.body.want.x, this.body.want.z)
+		const x = this.body.want.x / speed
+		const z = this.body.want.z / speed
+		const up = this.body.kind.foe || this.body.act.on || this.body.alt > 0 || speed < 2.5 ? 0 : this.ledge(x, z)
+		if (up === 0) {
+			this.reached = 0
+			return
+		}
+		this.reached += dt
+		if (this.reached < 0.05) return
+		this.reached = 0
+		this.body.alt = 0.001
+		this.body.vy = Math.sqrt(2 * 20 * (up + 0.06))
+		this.body.velocity.x = x * 3.4
+		this.body.velocity.z = z * 3.4
+		this.body.start('leap')
+		this.body.tell('jump', this.body.place, 1)
+	}
+
+	// Onto it if one can stand there, over it if it is low and there is ground behind; earth too high to step on counts.
+	private ledge(x: number, z: number) {
+		const up = this.body.contact.ledge(x, z, {highest: LEDGE, lowest: STEP})
+		if (up > 0) {
+			if (Math.abs(this.ahead(x * 0.75, z * 0.75) - up) <= 0.05) return up
+			return up < 0.7 &&
+				Math.abs(this.ahead(x * 0.9, z * 0.9)) < DROP &&
+				this.body.contact.roomy(this.body.place.x + x * 0.9, this.body.place.z + z * 0.9, 0)
+				? up
+				: 0
+		}
+		if (
+			Array.isReadonlyArrayEmpty(this.body.contact.touches) ||
+			this.height(this.body.place.x + x * 0.3, this.body.place.z + z * 0.3, this.body.place.y) !== Infinity
+		) {
+			return 0
+		}
+		const high = this.ahead(x * 0.6, z * 0.6)
+		return high > STEP &&
+			high <= LEDGE &&
+			this.body.contact.roomy(this.body.place.x + x * 0.6, this.body.place.z + z * 0.6, high)
+			? high
+			: 0
+	}
+
+	// Carried through the air to a place.
+	hang(at: Vec) {
+		const floor = this.height(at.x, at.z, at.y)
+		const under = floor === -Infinity ? at.y - DEEP : floor
+		this.body.place.put(at.x, floor === Infinity ? at.y : under, at.z)
+		this.body.alt = larger(0.001, at.y - this.body.place.y)
+		this.ride *= 0.9
+		this.rise = 0
+	}
+
+	// Come down from there: level with the ground at once.
+	alight() {
+		this.mean = this.glide()
+		this.ride = 0
+	}
+
+	// A hero may fall as deep as he likes, if there is ground below that he can stand on.
+	private get lands() {
+		const floor = this.land.floor(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
+		return !this.body.kind.foe && floor > -1e5 && floor >= this.land.water(this.body.place.x, this.body.place.z) - WADE
+	}
+
+	// The solver moves a virtual floor forty metres underneath a falling
+	// body. Only its feet, never that floor, can touch the surface of the sea.
+	shore(dt: number) {
+		const body: Body = this.body
+
+		if (body.contact.trapped) {
+			this.returnToLand()
+			return
+		}
+		const sea = this.land.water(body.place.x, body.place.z)
+		if (body.alt <= 0 && body.place.y > sea + 0.08) {
+			this.adrift = 0
+			this.firm -= dt
+			if (this.firm <= 0) {
+				this.firm = 0.055
+				if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
+			}
+			return
+		}
+		const feet = body.place.y + body.alt + this.ride
+		this.adrift =
+			body.alt > 8 && this.height(body.place.x, body.place.z, body.place.y + body.alt) === -Infinity
+				? this.adrift + dt
+				: 0
+		if (feet <= sea + 0.035) {
+			this.foam.put(body.place.x, sea + 0.07, body.place.z)
+			this.splash = body.time
+			this.returnToLand()
+		} else if (this.adrift >= 0.69) {
+			this.returnToLand()
+		}
+	}
+
+	private dry(x: number, y: number, z: number) {
+		return y > this.land.water(x, z) + 0.08 && Math.abs(this.land.floor(x, z, y) - y) < 0.44
+	}
+	private stable(x: number, y: number, z: number) {
+		return (
+			this.dry(x, y, z) &&
+			this.dry(x - 0.48, y, z) &&
+			this.dry(x + 0.48, y, z) &&
+			this.dry(x, y, z - 0.48) &&
+			this.dry(x, y, z + 0.48) &&
+			!Array.some(
+				this.land.near(x, z, 0.5),
+				solid => solid.y1 > y + STEP && solid.y0 < y + 1.75 && solid.away(x, z, this.gap).d < 0.48
+			)
+		)
+	}
+
+	// A spawn just on the lip, or a deck that has since moved away.
+	private surer() {
+		if (this.stable(this.safe.x, this.safe.y, this.safe.z)) return
+		for (const n of Array.range(0, 9)) {
+			const d = 0.65 + n * 0.55
+			for (const k of Array.range(0, 15)) {
+				const a = this.safe.x + d * exactCos(k * 0.3927)
+				const b = this.safe.z + d * exactSin(k * 0.3927)
+				const v = this.land.floor(a, b, this.safe.y + 0.6)
+				if (Math.abs(v - this.safe.y) < 2 && this.stable(a, v, b)) {
+					this.safe.put(a, v, b)
+					return
+				}
+			}
+		}
+		if (this.land.back(this.safe)) return
+		const home = this.body.kind.foe ? this.land.start.foe : this.land.start.hero
+		this.safe.put(home.x, home.y, home.z)
+	}
+
+	// Do not take a damaged pose, velocity or target into another pair's step.
+	home() {
+		const start = this.body.kind.foe ? this.land.start.foe : this.land.start.hero
+		if (!isFiniteNumber(this.safe.x + this.safe.y + this.safe.z)) return start
+		this.surer()
+		return {x: this.safe.x, y: this.safe.y, yaw: start.yaw, z: this.safe.z}
+	}
+
+	// Do not walk straight back over the edge on the same held stick.
+	// Release, turn or jump and the guard is gone.
+	private guardBank() {
+		const want: Vec = this.body.want
+		const place: Vec = this.body.place
+		if (this.caution.y <= 0) return
+		const speed = exactHypot(want.x, want.z)
+		if (this.body.alt > 0 || speed < 0.1 || want.x * this.caution.x + want.z * this.caution.z < speed * 0.72) {
+			this.caution.y = 0
+			return
+		}
+		const x = place.x + this.caution.x * 1.1
+		const z = place.z + this.caution.z * 1.1
+		if (
+			this.floor < place.y - DROP ||
+			this.floor <= this.land.water(place.x, place.z) + 0.08 ||
+			this.height(x, z, place.y) <= larger(place.y - 1.1, this.land.water(x, z) + 0.08)
+		) {
+			this.stay()
+		}
+	}
+
+	private retreat() {
+		const want: Vec = this.body.want
+		const speed = exactHypot(want.x, want.z)
+		if (this.body.kind.foe || speed < 0.1) return
+		this.caution.put(want.x / speed, 1, want.z / speed)
+		const from = new Vec().set(this.safe)
+		for (const step of AHEAD) {
+			const x = from.x - this.caution.x * 0.45 * step
+			const z = from.z - this.caution.z * 0.45 * step
+			const y = this.height(x, z, this.safe.y)
+			if (Math.abs(y - this.safe.y) > 0.4 || !this.stable(x, y, z)) return
+			this.safe.put(x, y, z)
+		}
+	}
+
+	private returnToLand() {
+		this.body.hook.rest(1)
+		this.surer()
+		if (!this.body.contact.trapped) this.retreat()
+		this.returned = this.body.time
+		this.adrift = 0
+		this.firm = 0
+		this.body.lost = 2
+		this.body.place.set(this.safe)
+		this.body.alt = 0
+		this.body.vy = 0
+		this.body.velocity.put(0, 0, 0)
+		this.body.gain.put(0, 0, 0)
+		this.body.act = this.body.idle
+		this.body.feet.mode = 'stand'
+		this.settle()
+		this.body.tell('back', this.body.place, 1)
+	}
+
+	// Put somewhere: on his feet, on the floor there.
+	settle() {
+		for (const nth of LIFTS) {
+			this.floor = this.height(this.body.place.x, this.body.place.z, this.body.place.y + 0.7 * nth)
+			if (this.floor !== Infinity) break
+		}
+		if (Math.abs(this.floor) < 1e6) this.body.place.y = this.floor
+		this.ride = this.glide() - this.body.place.y
+		this.rise = 0
+		this.deck.id = PUT
+		this.deck.vx = 0
+		this.deck.vy = 0
+		this.deck.vz = 0
+		this.safe.set(this.body.place)
+		this.body.contact.forget()
+		this.body.first = true
+		this.body.feet.set()
+	}
+
+	private near(x: number, z: number) {
+		const floor = this.height(x, z, this.body.place.y + 0.3)
+		return floor > this.body.place.y - DROP - 0.45 && floor < Infinity ? floor : -Infinity
+	}
+
+	// Where a foot will stand: flat on one tread, or turned with the slope. Past an edge it stays on this side.
+	tread(foot: Foot, dt: number, options: {readonly now: boolean}) {
+		const spot = this.face.put(foot.to.x, this.near(foot.to.x, foot.to.z), foot.to.z)
+		for (const _ of TRIES) {
+			if (spot.y > -Infinity) break
+			spot.x = lerp(spot.x, this.body.place.x, 0.3)
+			spot.z = lerp(spot.z, this.body.place.z, 0.3)
+			spot.y = this.near(spot.x, spot.z)
+		}
+		if (spot.y === -Infinity) spot.y = this.body.place.y
+		const s = exactSin(foot.toYaw)
+		const c = exactCos(foot.toYaw)
+		const length = this.body.rig.build.ball + this.body.rig.build.heel
+		const go = this.clearOf(spot, {c, s, toe: this.body.rig.build.toe + 0.02}, length)
+		if (go !== 0) {
+			spot.x += s * go
+			spot.z += c * go
+			const floor = this.near(spot.x, spot.z)
+			if (floor > -Infinity) spot.y = floor
+		}
+		foot.to.put(
+			spot.x,
+			options.now || foot.share > 0.8 ? spot.y : foot.to.y + (spot.y - foot.to.y) * (1 - exactExp(-dt * 40)),
+			spot.z
+		)
+		const heel = this.near(spot.x - s * length, spot.z - c * length)
+		const middle = this.near(spot.x - (s * length) / 2, spot.z - (c * length) / 2)
+		const flat = Math.abs(middle - (heel + spot.y) / 2) < 0.025 && Math.abs(heel - spot.y) < 0.2
+		foot.level(flat ? exactAtan2(heel - spot.y, length) : 0, dt)
+	}
+
+	private rises(spot: Vec, turned: Turned, along: number) {
+		return this.near(spot.x + turned.s * along, spot.z + turned.c * along) > spot.y + 0.06 + 0.8 * Math.abs(along) * 0.5
+	}
+
+	// A riser before the toes or behind the heel: the foot moves on its tread until it is free of both, the toes first.
+	private clearOf(spot: Vec, turned: Turned, length: number) {
+		if (this.rises(spot, turned, turned.toe)) {
+			return -firstNudge(by => !this.rises(spot, turned, turned.toe - by))
+		}
+		if (!this.rises(spot, turned, -length)) return 0
+		return firstNudge(by => !this.rises(spot, turned, by - length) || this.rises(spot, turned, by + turned.toe + 0.03))
+	}
+
+	// The tread a standing foot is on, looked for from as high up as the aim does.
+	sole(foot: Foot) {
+		const floor = this.height(foot.ball.x, foot.ball.z, this.body.place.y + 0.3)
+		return floor < 1e6 && floor > this.body.place.y - DROP - 0.45 ? floor : foot.ball.y
+	}
+
+	// How high an ankle has to be here for heel, ball and toe to be over every tread, those it is coming to as well.
+	clearance(foot: Foot, tilt: number, dx: number, dz: number) {
+		const size = this.body.rig.build
+		const way = exactHypot(dx, dz)
+		const n = exactSin(tilt)
+		const c = exactCos(tilt)
+		const bend = way > 0 ? 1 - clamp(foot.toe / larger(tilt, 0.02)) : 1
+		const heel = size.ankle * c - size.heel * n
+		const ball = size.ankle * c + size.ball * n
+		this.line.c = exactCos(foot.yaw)
+		this.line.s = exactSin(foot.yaw)
+		this.line.dx = dx / way
+		this.line.dz = dz / way
+		this.lift = -1e9
+		this.line.way = 0
+		this.clears(foot, -size.heel * c - size.ankle * n, heel)
+		this.line.way = way > 0.02 ? way : 0
+		this.clears(foot, size.ball * c - size.ankle * n, ball)
+		this.clears(foot, size.ball * c - size.ankle * n + size.toe, ball + size.toe * n * bend)
+		return this.lift
+	}
+
+	private clears(foot: Foot, along: number, up: number) {
+		const x = foot.ankle.x + this.line.s * along
+		const z = foot.ankle.z + this.line.c * along
+		this.rest(x, z, {by: 0, up})
+		for (const step of AHEAD) {
+			const d = step * 0.09
+			if (d > this.line.way) return
+			this.rest(x + this.line.dx * d, z + this.line.dz * d, {by: d * 1.3, up})
+		}
+	}
+
+	private rest(x: number, z: number, held: {readonly by: number; readonly up: number}) {
+		const floor = this.height(x, z, this.body.place.y + 0.4)
+		if (floor < 1e6) this.lift = larger(this.lift, floor + held.up - held.by)
+	}
+
+	keep(tape: Tape) {
+		this.along = tape.num(this.along)
+		this.deck.id = tape.num(this.deck.id)
+		this.deck.vx = tape.num(this.deck.vx)
+		this.deck.vy = tape.num(this.deck.vy)
+		this.deck.vz = tape.num(this.deck.vz)
+		this.downX = tape.num(this.downX)
+		this.downZ = tape.num(this.downZ)
+		this.edge = tape.num(this.edge)
+		this.firm = tape.num(this.firm)
+		this.mean = tape.num(this.mean)
+		tape.vec(this.rail)
+		this.reached = tape.num(this.reached)
+		this.ride = tape.num(this.ride)
+		this.rise = tape.num(this.rise)
+		this.returned = tape.num(this.returned)
+		this.adrift = tape.num(this.adrift)
+		this.splash = tape.num(this.splash)
+		tape.vec(this.foam)
+		tape.vec(this.safe)
+		tape.vec(this.caution)
+		this.slipX = tape.num(this.slipX)
+		this.slipZ = tape.num(this.slipZ)
+		tape.vec(this.spot)
+		this.whole = tape.num(this.whole)
 	}
 }

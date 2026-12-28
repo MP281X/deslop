@@ -1,0 +1,354 @@
+// What a move wants of the body: a few poses at a few moments. How it gets there is the body's own affair.
+import {Array, Number, Option, Predicate} from 'effect'
+
+import {exactSin} from './exact.ts'
+import type {Vec3} from './math.ts'
+import {clamp, larger, smaller} from './math.ts'
+import type {Tape} from './tape.ts'
+import {Vec} from './vector.ts'
+
+const RAD = Math.PI / 180
+
+export type PoseShape = {
+	readonly blade: Vec3
+	readonly chest: Vec3
+	readonly grip: Vec3
+	readonly hips: Vec3
+	readonly look: readonly [number, number]
+	readonly place: Vec3
+}
+
+// Six parts of the body, each on its own clock: metres for the hips' place and the grip, yaw, pitch and roll elsewhere.
+export class Pose {
+	readonly blade = new Vec()
+	readonly chest = new Vec()
+	readonly grip = new Vec()
+	readonly hips = new Vec()
+	readonly look = new Vec()
+	readonly place = new Vec()
+
+	towards(to: Pose, share: number) {
+		this.blade.between(this.blade, to.blade, share)
+		this.chest.between(this.chest, to.chest, share)
+		this.grip.between(this.grip, to.grip, share)
+		this.hips.between(this.hips, to.hips, share)
+		this.look.between(this.look, to.look, share)
+		this.place.between(this.place, to.place, share)
+	}
+
+	keep(tape: Tape) {
+		tape.vec(this.blade)
+		tape.vec(this.chest)
+		tape.vec(this.grip)
+		tape.vec(this.hips)
+		tape.vec(this.look)
+		tape.vec(this.place)
+	}
+}
+
+function turned(degrees: Vec3) {
+	return new Vec(degrees[0] * RAD, degrees[1] * RAD, degrees[2] * RAD)
+}
+
+export function pose(shape: PoseShape) {
+	const made = new Pose()
+	made.blade.set(turned(shape.blade))
+	made.chest.set(turned(shape.chest))
+	made.grip.put(shape.grip[0], shape.grip[1], shape.grip[2])
+	made.hips.set(turned(shape.hips))
+	made.look.put(shape.look[0] * RAD, shape.look[1] * RAD, 0)
+	made.place.put(shape.place[0], shape.place[1], shape.place[2])
+	return made
+}
+
+type Knot = {readonly t: number; readonly value: Vec}
+
+// How steeply a number passes through a key: never beyond its neighbours.
+function steepness(before: number, after: number) {
+	if (before * after <= 0) return 0
+	const a = Math.abs(before)
+	const b = Math.abs(after)
+	return (Math.sign(before) * 3 * before * after) / (larger(a, b) + 2 * smaller(a, b))
+}
+
+function slopeAt(knots: readonly Knot[], index: number) {
+	const knot = knots[index]
+	const before = knots[Number.decrement(index)]
+	const after = knots[Number.increment(index)]
+	if (Predicate.isUndefined(knot) || Predicate.isUndefined(before) || Predicate.isUndefined(after)) return new Vec()
+	const rise = new Vec().difference(knot.value, before.value)
+	const fall = new Vec().difference(after.value, knot.value)
+	const early = knot.t - before.t
+	const late = after.t - knot.t
+	return new Vec(
+		steepness(rise.x / early, fall.x / late),
+		steepness(rise.y / early, fall.y / late),
+		steepness(rise.z / early, fall.z / late)
+	)
+}
+
+// The smooth way from one key to the next.
+class Span {
+	readonly end: number
+	private readonly from: Vec
+	private readonly fromSlope: Vec
+	private readonly start: number
+	private readonly time: number
+	private readonly to: Vec
+	private readonly toSlope: Vec
+
+	constructor(knots: readonly Knot[], from: Knot, to: Knot, index: number) {
+		this.start = from.t
+		this.end = to.t
+		this.time = to.t - from.t
+		this.from = from.value
+		this.to = to.value
+		this.fromSlope = slopeAt(knots, index).scale(this.time)
+		this.toSlope = slopeAt(knots, Number.increment(index)).scale(this.time)
+	}
+
+	write(out: Vec, time: number) {
+		if (this.time === 0) {
+			out.set(this.from)
+			return
+		}
+		const u = clamp((time - this.start) / this.time)
+		const u2 = u * u
+		const u3 = u2 * u
+		const a = 1 + (2 * u3 - 3 * u2)
+		const b = u3 - 2 * u2 + u
+		const c = 3 * u2 - 2 * u3
+		const d = u3 - u2
+		out.put(
+			a * this.from.x + b * this.fromSlope.x + c * this.to.x + d * this.toSlope.x,
+			a * this.from.y + b * this.fromSlope.y + c * this.to.y + d * this.toSlope.y,
+			a * this.from.z + b * this.fromSlope.z + c * this.to.z + d * this.toSlope.z
+		)
+	}
+}
+
+class Track {
+	private readonly early: readonly Span[]
+	private readonly last: Span
+
+	constructor(first: Knot, rest: readonly Knot[]) {
+		const knots = [first, ...rest]
+		const spans = Array.map(rest, (to, index) => new Span(knots, knots[index] ?? first, to, index))
+		this.early = Array.dropRight(spans, 1)
+		this.last = spans[this.early.length] ?? new Span(knots, first, first, 0)
+	}
+
+	write(out: Vec, time: number) {
+		for (const span of this.early) {
+			if (time <= span.end) {
+				span.write(out, time)
+				return
+			}
+		}
+		this.last.write(out, time)
+	}
+}
+
+export type KeyShape = Partial<PoseShape> & {readonly t: number}
+export type KeyShapes = readonly [PoseShape & {readonly t: number}, ...KeyShape[]]
+type Key = {readonly pose: Pose; readonly t: number}
+
+type Keyed = readonly [Key, ...Key[]]
+
+function trackOf(keys: Keyed, read: (key: Key) => Vec) {
+	const [first, ...rest] = Array.map(keys, key => ({t: key.t, value: read(key)}))
+	return new Track(first, rest)
+}
+
+// Smooth through all keys, each part of the body a little before or after the others.
+export class Keys {
+	private readonly blade: Track
+	private readonly chest: Track
+	private readonly even: boolean
+	private readonly grip: Track
+	private readonly hips: Track
+	private readonly look: Track
+	private readonly place: Track
+
+	constructor(shapes: KeyShapes, options: {readonly even: boolean}) {
+		const [first, ...later] = shapes
+		const [, rest] = Array.mapAccum(later, first, (before: PoseShape, shape) => {
+			const whole = {...before, ...shape}
+			return [whole, {pose: pose(whole), t: shape.t}]
+		})
+		const keys: Keyed = [{pose: pose(first), t: first.t}, ...rest]
+		this.even = options.even
+		this.blade = trackOf(keys, key => key.pose.blade)
+		this.chest = trackOf(keys, key => key.pose.chest)
+		this.grip = trackOf(keys, key => key.pose.grip)
+		this.hips = trackOf(keys, key => key.pose.hips)
+		this.look = trackOf(keys, key => key.pose.look)
+		this.place = trackOf(keys, key => key.pose.place)
+	}
+
+	write(out: Pose, time: number) {
+		const lead = this.even ? 0 : 1
+		this.place.write(out.place, time + 0.035 * lead)
+		this.hips.write(out.hips, time + 0.045 * lead)
+		this.chest.write(out.chest, time + 0.02 * lead)
+		this.grip.write(out.grip, time)
+		this.blade.write(out.blade, time - 0.008 * lead)
+		this.look.write(out.look, time + 0.05 * lead)
+	}
+}
+
+export type Pair = readonly [number, number]
+
+// A foot thrown to a place under the end of the lunge, at a share of the way that is still to come.
+export type StepOptions = {
+	readonly at: number
+	readonly foot: number
+	readonly high: number
+	readonly part?: number
+	readonly strike: number
+	readonly till: number
+	readonly trail: number
+	readonly x: number
+	readonly yaw?: number
+	readonly z: number
+}
+
+export type Traits = {
+	readonly armour: Pair
+	readonly bears: number
+	readonly bite: Pair
+	readonly blend: number
+	readonly dash: boolean
+	readonly drops: number
+	readonly dur: number
+	readonly even: boolean
+	readonly falls: number
+	readonly free: number
+	readonly gives: number
+	readonly grip: number
+	readonly hands: readonly [Vec3, Vec3]
+	readonly harm: number
+	readonly heel: Pair
+	readonly hold: number
+	readonly kneel: number
+	readonly late: number
+	readonly lay: Pair
+	readonly lob: readonly [number, number, number, number]
+	readonly lock: Pair
+	readonly loose: number
+	readonly lunge: {readonly far: number; readonly flat: boolean; readonly from: number; readonly to: number}
+	readonly lying: boolean
+	readonly next: number
+	readonly out: number
+	readonly pin: boolean
+	readonly power: number
+	readonly quake: boolean
+	readonly rest: number
+	readonly rises: number
+	readonly side: number
+	readonly slow: number
+	readonly snap: boolean
+	readonly steer: boolean
+	readonly steps: readonly StepOptions[]
+	readonly stiff: number
+	readonly stop: number
+	readonly touch: number
+	readonly track: number
+	readonly turn: number
+	readonly up: number
+	readonly ward: Pair
+	readonly warn: string
+	readonly wear: number
+}
+
+// What a move is when nothing is said: seconds, metres a second and, for what never comes, infinity.
+const STILL: Traits = {
+	// Between these moments a light blow does not throw it out of the move.
+	armour: [Infinity, Infinity],
+	bears: 0,
+	// When the edge cuts.
+	bite: [Infinity, Infinity],
+	blend: 0.22,
+	dash: false,
+	// Dead hands open.
+	drops: Infinity,
+	dur: 0,
+	even: false,
+	falls: 0,
+	// When the legs may leave.
+	free: 0,
+	gives: Infinity,
+	grip: 0,
+	hands: [
+		[0, 0, 0],
+		[0, 0, 0]
+	],
+	harm: 0,
+	heel: [0, 0],
+	hold: 0,
+	// The knee it goes down on.
+	kneel: -1,
+	late: 0,
+	lay: [0, 0],
+	lob: [0, 0, 0, 0],
+	// Between these moments nothing breaks it off.
+	lock: [Infinity, Infinity],
+	loose: 0.5,
+	lunge: {far: 0, flat: false, from: 0, to: 0},
+	lying: false,
+	// When another cut may follow.
+	next: 0,
+	out: 0.36,
+	pin: false,
+	power: 0,
+	quake: false,
+	rest: Infinity,
+	rises: Infinity,
+	side: 0,
+	slow: Infinity,
+	snap: false,
+	steer: false,
+	steps: [],
+	stiff: 1,
+	stop: 0,
+	// When its edge arrives, for the sign before it.
+	touch: 0,
+	track: Infinity,
+	turn: 9,
+	up: 0,
+	ward: [Infinity, Infinity],
+	warn: '',
+	wear: 0
+}
+
+export type Motion = Traits & {
+	readonly keys: Keys
+	readonly name: string
+	// Where the feet stand once the first of them has gone.
+	readonly stand: Option.Option<readonly [Pair, Pair]>
+	readonly stands: number
+}
+
+export type MotionOptions = Partial<Traits> & {readonly keys: KeyShapes; readonly stand?: readonly [Pair, Pair]}
+
+export function motion(name: string, shape: MotionOptions): Motion {
+	return {
+		...STILL,
+		...shape,
+		keys: new Keys(shape.keys, {even: shape.even ?? false}),
+		name,
+		stand: Option.fromUndefinedOr(shape.stand),
+		stands: shape.steps?.[0]?.at ?? -Infinity
+	}
+}
+
+// How much of a lunge is still to come.
+export function leftOf(motionNow: Motion, reach: number, time: number) {
+	if (motionNow.lunge.to === 0) return 0
+	const u = clamp((time - motionNow.lunge.from) / (motionNow.lunge.to - motionNow.lunge.from))
+	const s = 1 - u
+	const soft = s < 0.47 ? s * s + 0.06 * s : s - 0.221
+	return (
+		motionNow.lunge.far * reach * (motionNow.lunge.flat ? soft / 0.755 : s + exactSin(2 * Math.PI * u) / (2 * Math.PI))
+	)
+}

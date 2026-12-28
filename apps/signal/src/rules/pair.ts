@@ -1,0 +1,165 @@
+// Two that stand near each other: they keep an arm's length, and never share a place.
+import {exactHypot} from './exact.ts'
+import type {Fighter} from './fighter.ts'
+import {larger, smaller} from './math.ts'
+import type {Part} from './skeleton.ts'
+import {Nearest, Vec} from './vector.ts'
+import {FRIENDS} from './wire.ts'
+
+// Metres between two that fight, when one of them dashes or lies, and between friends.
+const ROOM = 1.15
+const FRIENDLY = 1
+// Metres within which their bodies may touch.
+const NEAR = 3.3
+
+// A standing friend does not go along for the ride. If both have
+// stopped in the same place, let them find their footing together.
+function yieldTo(body: Fighter, other: Fighter, x: number, z: number, by: number) {
+	if (body.alt > 0) return
+	if (body.want.x * x + body.want.z * z < 0) return
+	if (body.rests && !other.rests) return
+	body.apart.put(body.apart.x + x * by, 0, body.apart.z + z * by)
+}
+
+// Check the combined shove, not the directions of individual friends.
+export function footing(body: Fighter) {
+	const far = exactHypot(body.apart.x, body.apart.z)
+	if (far === 0) return
+	const x = body.place.x + (body.apart.x * 0.36) / far
+	const z = body.place.z + (body.apart.z * 0.36) / far
+	const h = body.ground.height(x, z, body.place.y)
+	if (Math.abs(h - body.place.y) > 0.28 || h <= body.land.water(x, z) + 0.08 || !body.contact.roomy(x, z, 0)) {
+		body.apart.put(0, 0, 0)
+	} else if (far > 2.2) {
+		body.apart.scale(2.2 / far)
+	}
+}
+
+export class Pair {
+	near = false
+	private readonly p: Fighter
+	private readonly q: Fighter
+
+	private readonly a = new Vec()
+	private readonly b = new Vec()
+	private deep = 0
+	private readonly nearest = new Nearest()
+	private x = 0
+	private z = 0
+
+	// The lower slot first: a friend before an enemy.
+	constructor(p: Fighter, q: Fighter) {
+		this.p = p
+		this.q = q
+	}
+
+	// Only friends pass through each other.
+	get rivals() {
+		return this.q.kind.foe
+	}
+
+	private get apart() {
+		return this.p.place.y + this.p.alt - this.q.place.y - this.q.alt
+	}
+
+	// Friends walk through one of them who is down, to help.
+	look() {
+		const x = this.p.place.x - this.q.place.x
+		const z = this.p.place.z - this.q.place.z
+		const lies = (this.p.dead && this.p.slot < FRIENDS) || (this.q.dead && this.q.slot < FRIENDS)
+		this.near = x * x + z * z < NEAR * NEAR && !lies
+	}
+
+	// Whoever comes nearer stops there of its own, and what is too near gives way.
+	give() {
+		const x = this.q.place.x - this.p.place.x
+		const z = this.q.place.z - this.p.place.z
+		const far = exactHypot(x, z)
+		const safe = far === 0 ? 1 : far
+		if (Math.abs(this.apart) >= 1.4) return
+		if (this.rivals) {
+			this.keepRoom(x, z, safe)
+		} else if (far < FRIENDLY) {
+			const by = smaller(2.2, (FRIENDLY - far) * 5)
+			const dx = far === 0 ? 1 : x / safe
+			const dz = z / safe
+			yieldTo(this.p, this.q, -dx, -dz, by)
+			yieldTo(this.q, this.p, dx, dz, by)
+		}
+	}
+
+	private get tumbles() {
+		return (
+			this.p.act.def.dash ||
+			this.q.act.def.dash ||
+			this.p.dead ||
+			this.q.dead ||
+			this.p.act.def.lying ||
+			this.q.act.def.lying
+		)
+	}
+
+	private keepRoom(x: number, z: number, far: number) {
+		const least = this.tumbles ? 0.8 : ROOM
+		if (far >= least || !this.q.firm) return
+		const by = ((least - far) * (this.tumbles ? 14 : 20)) / far
+		const stop = this.tumbles ? 0 : smaller(1, (least - far) / 0.15) / far
+		const p = stop * larger(0, (this.p.velocity.x * x + this.p.velocity.z * z) / far)
+		const q = stop * larger(0, -(this.q.velocity.x * x + this.q.velocity.z * z) / far)
+		this.p.apart.put(this.p.apart.x - x * (by * 0.6 + p), 0, this.p.apart.z - z * (by * 0.6 + p))
+		this.q.apart.put(this.q.apart.x + x * (by * 0.4 + q), 0, this.q.apart.z + z * (by * 0.4 + q))
+	}
+
+	// Whoever is in the other is moved out sideways, in the same step.
+	solve(nth: number) {
+		if (!this.rivals || !this.p.firm || !this.q.firm) return false
+		const x = this.p.place.x - this.q.place.x
+		const z = this.p.place.z - this.q.place.z
+		if (exactHypot(x, z) > 3) return false
+		this.deep = 0.001
+		this.q.rig.solid()
+		for (const part of this.p.rig.solid()) for (const other of this.q.rig.solids) this.press(part, other)
+		if (this.deep <= 0.001) return false
+		const share = this.share(nth)
+		this.p.shove(this.x * share, this.z * share, 1)
+		this.q.shove(-this.x * (1 - share), -this.z * (1 - share), 1)
+		return true
+	}
+
+	// How much of the way out the first of them goes: whoever stands against a wall cannot.
+	private share(nth: number) {
+		if (this.p.pinned !== this.q.pinned) return this.q.pinned ? 1 : 0
+		if (this.p.pinned) return 0.5
+		if (this.q.dead) return 1
+		if (this.p.dead) return 0
+		return nth > 3 ? 0.5 : 0.6
+	}
+
+	private press(part: Part, other: Part) {
+		const reach = part.radius + other.radius
+		if (Math.abs(part.a.x - other.a.x) + Math.abs(part.a.z - other.a.z) > 1.7) return
+		const deep = reach - this.nearest.between(part.a, part.b, other.a, other.b)
+		if (deep <= this.deep) return
+		this.deep = deep
+		this.a.between(part.a, part.b, this.nearest.along)
+		this.b.between(other.a, other.b, this.nearest.other)
+		const x = this.a.x - this.b.x
+		const y = this.a.y - this.b.y
+		const z = this.a.z - this.b.z
+		const far = exactHypot(x, z)
+		const ox = this.p.place.x - this.q.place.x
+		const oz = this.p.place.z - this.q.place.z
+		const length = exactHypot(ox, oz)
+		const safe = length === 0 ? 1 : length
+		const high = Math.sqrt(larger(0, reach * reach - y * y))
+		if (far < 0.03 || x * ox + z * oz < -0.2 * far * safe) {
+			const by = larger(smaller(0.3, high), deep)
+			this.x = (ox / safe) * by
+			this.z = (oz / safe) * by
+		} else {
+			const by = larger(smaller(0.3, high - far), deep)
+			this.x = (x / far) * by
+			this.z = (z / far) * by
+		}
+	}
+}

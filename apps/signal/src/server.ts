@@ -5,27 +5,31 @@ import {layerRpc} from '@deslop/runtime/server/rpc'
 
 import icon from './icon.svg'
 
-import {SignalRpcs} from '#room/contract.ts'
-import {Rooms} from '#room/server.ts'
+import {LobbyRpcs} from '#lobby/contract.ts'
+import {WorldLobby} from '#lobby/server.ts'
 
 runApp({
 	icon,
-	maxFrameSize: ByteSize.kibibytes(32),
+	maxFrameSize: ByteSize.kibibytes(256),
 	routes: Layer.provide(
 		layerRpc({
 			disableTracing: true,
-			group: SignalRpcs,
-			handlers: SignalRpcs.toLayer(
-				Effect.map(Rooms, rooms =>
-					SignalRpcs.of({
-						'room.feel': payload => rooms.feel(payload.feeling),
-						'room.join': (payload, options) => rooms.join(payload, options.client.id),
-						'room.move': (payload, options) => rooms.move(payload, options.client.id)
+			group: LobbyRpcs,
+			handlers: LobbyRpcs.toLayer(
+				Effect.map(WorldLobby, lobby =>
+					LobbyRpcs.of({
+						'lobby.again': (payload, options) => lobby.again(payload.key, options.client),
+						'lobby.feel': (payload, options) => lobby.feel(payload.feeling, options.client),
+						'lobby.input': payload => lobby.input(payload),
+						'lobby.join': (payload, options) => lobby.join(payload, options.client),
+						'lobby.leave': (payload, options) => lobby.leave(payload.key, options.client),
+						'lobby.ping': () => lobby.ping,
+						'lobby.start': (payload, options) => lobby.start(payload.record, options.client)
 					})
 				)
 			)
 		}),
-		Rooms.layer
+		WorldLobby.layer
 	),
 	store: false,
 	strangers: true

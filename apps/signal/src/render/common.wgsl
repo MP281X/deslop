@@ -1,0 +1,191 @@
+enable f16; diagnostic(off, derivative_uniformity);
+struct Frame {
+ viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
+ eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,bolt:vec4f,wind:vec4f
+}
+@group(0) @binding(0) var<uniform> frame:Frame;
+
+struct Palette{
+  s0:vec4f,s1:vec4f,s2:vec4f,c0:vec4f,c1:vec4f,line:vec4f,
+}
+
+@group(0) @binding(1) var coreNoise:texture_2d<f32>;
+@group(0) @binding(2) var coreRepeat:sampler;
+@group(0) @binding(3) var coreStatic:texture_depth_2d;
+
+@group(0) @binding(5) var corePCF:sampler_comparison;
+
+fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/256.,0.);}
+
+// The same plane in world space cuts the ink, the moving cast and the
+// reflected figures. Keep the matrix still until the torn sheet is gone.
+ // the cut on the glass; ink that lies on the ground: middle x z, radius, how far torn (metres); ink that draws back to a wound: x y z, radius
+@group(0) @binding(8) var<uniform> strike:mat4x4f;
+var<private> seen:bool=false;
+var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of the cut (7 to a tangent), so its lips look the same from everywhere
+var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
+var<private> dome:f32=-1.;  // the sky: how high
+fn whole()->bool{return frame.mode.x>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
+fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye.xyz,w)/7.,.35,14.);}
+fn lies(w:vec3f)->f32{
+ if(seen){return kept;}
+ seen=true;let unit=unitAt(w);
+ let R=frame.zone.z;let dying=frame.zone.w<0.;var ground=9.; // he is dead: ink only where both still lie
+ if(R>0.&&dome<0.){
+  let v=w.xz-frame.zone.xy;let r=length(v);let play=min(1.4,.05+.28*R);let band=max(0.,frame.zone.w);var g=r-R;
+  if(g< -play*1.5-unit){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
+  else if(g<play*1.5+unit+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
+    if(band>.02){let q=w.xz+w.y*vec2f(.71,-.53);wet=smoothstep(0.,1.,g/band+(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4);}}
+ }
+ if(dying){if(ground>.6){return kept;}kept=9.;}
+ let E=frame.ebb.w;
+ if(E>0.){
+  var r=distance(w,frame.ebb.xyz);r=select(r,20.+14.*(1.-exp(-(r-20.)/24.)),r>20.);if(dome>=0.){r=27.+9.*dome;}
+  let play=min(.05+.46*E,.55+.12*min(E,9.));let near=1.-smoothstep(1.,6.,E);let band=.35+.42*min(E,14.);var g=r-E;
+  if(g< -play*1.5-unit){wet=0.;kept=select(-9.,ground,dying);return kept;}
+  if(g<play*1.5+band*1.5){
+   // the paper lies still and the rim walks over it: what is thirsty dries last
+   let p=(w.xz+w.y*vec2f(.71,-.53))*select(.62,.15,dome>=0.);let a=noise4(p+9.);let b=noise4(p*3.9);
+   g+=play*((a.r-.5)*mix(1.35,.7,near)+(b.g-.5)*mix(.7,1.25,near)+(noise4(p*13.).b-.5)*mix(.22,.6,near));
+   if(g<kept*unit){wet=smoothstep(0.,1.,g/band+(b.r-.5)*.5+(a.b-.5)*.4);kept=g/unit;}
+  }
+ }
+ if(dying&&ground>kept){kept=ground;if(ground>0.){wet=1.;}}
+ return kept;
+}
+// How far inside the opening a point of the glass lies. Most of the glass is
+// far from the rim and leaves after no noise, or after one look at it.
+fn cutField(q0:vec2f)->f32{
+ let mine=strike[3].w<0.;let s=select(frame.mode.x,1.-frame.mode.x,mine);let more=select(.37,0.,mine);
+ let q=mat2x2f(.825,.565,-.565,.825)*(q0+vec2f(.01,1.));let r=abs(q.y);let d=q.x;
+ let run=smoothstep(.04,1.,(s*44.-r)/(.72+s*8.));
+ let w=s*(2.44+4.18*s*s+32.*pow(s,18.))*mix(.91,1.09,smoothstep(-.075,.075,d))*run;
+ let play=min(.64+.07*r,w*.60);var g=w-abs(d)-.018-(1.-run)*1.84;
+ if(g>play+.82){return 3.;}if(g<-play-.82){return -3.;}
+ let track=vec2f(q.y*.91,log(r+.6)*2.1)+select(9.7,0.,d>0.)+17.3;
+ g+=play*(noise4(track).r-.5)*1.35;
+ if(g>play*.5+.82){return 3.;}if(g<-play*.5-.82){return -3.;}
+ let mid=noise4(track*3.7);g+=play*((mid.g-.5)*.9+(noise4(track*13.+d*.02).b-.5)*.45);
+ if(g>.82){return 3.;}if(g<-.82){return -3.;}
+ let open=smoothstep(0.,.087,s);
+ g+=((noise4(q*vec2f(3.1,.34)+7.).r-.5)*.49+(noise4(q*3.+40.).g-.5)*.22)*open;
+ if(!mine){let fleck=noise4(q*7.5+90.).b;g+=more*(1.-smoothstep(.2,.5,abs(g)))*(smoothstep(.76,.94,fleck)-1.+smoothstep(.06,.21,fleck))*open;}
+ return g;
+}
+fn cutCoords(world:vec3f)->vec2f{
+ let ray=strike*vec4f(world,1.);
+ return ray.xy*7./max(.7,-ray.z);
+}
+// Everything about the rim is worked out here, once and first: which side this
+// pixel lies on, how far from the rim, and four shares for stitchAt(). What
+// follows then needs no more of it than those few numbers, and stays cheap.
+var<private> here:f32=1.;     // 1 paint, 0 ink
+var<private> rent:f32=9.;     // how far from the rim, under 0 ink
+var<private> ripped:bool=false;
+var<private> back:f32=1.;     // how much colour is back behind a drying rim
+var<private> tear:vec4f=vec4f(0.,1.,1.,0.); // black lip, paint side, past the white lip, peel
+fn rip(w:vec3f){
+ if(ripped){return;}ripped=true;
+ if(whole()){return;}
+ let there=lies(w);let dry=(frame.ebb.w>0.||frame.zone.w>0.)&&wet<1.;let style=frame.mode.x;
+ var cut=9.;var q=vec2f(0.);
+ if(style<=0.){cut=-9.;}else if(style<1.&&there>-.6){q=cutCoords(w);cut=cutField(q)*strike[3].w;}
+ let g=min(there,cut);let slope=fwidth(g)*.61;
+ back=select(1.,wet,dry);here=select(0.,back,g>0.);rent=select(g,min(g,.0299),dry);
+ if(g>.63){return;}
+ tear=vec4f(0.);if(g<-.6){return;}
+ let ground=there<cut;let mine=strike[3].w<0.;
+ var aa=clamp(slope,.002,.023);var small=q*vec2f(16.,21.);var wide=q*1.93;var deep=1.;
+ if(ground){
+  q=w.xz+w.y*vec2f(.7,.45);aa=clamp(slope,.002,.09);wide=q*1.1;
+  small=q*vec2f(11.,14.)/exp2(floor(log2(max(1.,unitAt(w)))));
+ }else{deep=smoothstep(0.,.09,select(style,1.-style,mine));}
+ let lip=(.037+.22*pow(noise4(wide+31.).b,2.))*deep;let grit=noise4(small+72.).g;let rim=lip+max(0.,grit-.69)*.86;
+ tear=vec4f(smoothstep(-rim-aa,-rim+aa,g)*smoothstep(-lip-.22-aa,-lip-.22+aa,g),smoothstep(-aa,aa,g),smoothstep(.018-aa,.018+aa,g),0.);
+ if(!ground){
+  if(mine){tear.z=max(tear.z,step(aa,g));}
+  else{tear.w=smoothstep(.04,.16,g)*(1.-smoothstep(.19,.34,g))*smoothstep(.77,.91,grit);}
+ }
+}
+fn stitchAt(colour:vec3f,ink:vec3f)->vec3f{
+ let paint=mix(vec3f(1.,.959,.86),mix(mix(ink,colour,back),vec3f(1.,.945,.84),tear.w),tear.z);
+ return mix(mix(ink,vec3f(.015,.011,.028),tear.x),paint,tear.y);
+}
+fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{rip(world);return stitchAt(colour,ink);}
+fn coreWipe(w:vec3f)->f32{rip(w);return here;}
+
+@group(0) @binding(7) var clouds:texture_2d<f32>;
+@group(0) @binding(9) var glass:texture_2d<f32>;
+@group(0) @binding(10) var<uniform> pal:Palette;
+@group(0) @binding(11) var coreRoom:texture_3d<f32>;
+@group(0) @binding(12) var occlusion:texture_depth_2d;
+@group(0) @binding(13) var edgeSampler:sampler;
+@group(0) @binding(15) var nearestDepth:sampler;
+@group(0) @binding(21) var cubeAtlas:texture_depth_2d;
+fn foundation(w:vec3f)->f32{return dot(frame.focal,vec4f(w,1.))/max(.5,frame.focal.y);}
+fn coreLightUV(p:vec3f)->vec3f{
+ return (frame.lightVP*vec4f(p,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-.000066);
+}
+@group(0) @binding(16) var mobile:texture_depth_2d;
+fn openSky(w:vec3f,n:vec3f)->f32{
+ let p=coreLightUV(w+n*.019);
+ if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
+ return textureSampleCompareLevel(mobile,corePCF,p.xy,p.z-.00004);
+}
+fn sunlight(w:vec3f,n:vec3f)->f32{
+ let p=coreLightUV(w+n*.013);
+ if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
+ let staticLight=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);
+ if(staticLight==0.){return 0.;}
+ return min(openSky(w,n),staticLight);
+}
+fn coreProbe(uv:vec3f,face:f32)->vec3f{
+ return textureSampleLevel(coreRoom,coreRepeat,vec3f(uv.xy,(uv.z+face)/6.),0.).rgb*3.;
+}
+fn lampGain(w:vec3f)->f32{
+ let rise=.20+.40*smoothstep(-5.3,3.8,w.x-frame.me.x)+.051*smoothstep(-5.,.3,w.z-frame.me.z);
+ return smoothstep(rise,rise+.22,frame.mode.z)+.52*frame.mode.y;
+}
+fn coreLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{
+ if(frame.shift.x==0.||frame.mode.y+frame.mode.z<=0.){return vec3f(0.);}
+ let p=(w-frame.dye[11].xyz+n*.13+vec3f(16.,8.,16.))/vec3f(32.,16.,32.);
+ if(any(abs(p-.5)>vec3f(.5))){return vec3f(0.);}
+ let uv=clamp(p,vec3f(.008,.011,.008),vec3f(.992,.989,.992));
+ let k=n*n;
+ var local=vec3f(0.);
+ if(k.x>.016){local+=coreProbe(uv,select(0.,1.,n.x<0.))*k.x;}
+ if(k.y>.016){local+=coreProbe(uv,select(2.,3.,n.y<0.))*k.y;}
+ if(k.z>.016){local+=coreProbe(uv,select(4.,5.,n.z<0.))*k.z;}
+ return local*(al*.95+.078)*(mix(1.,.84,frame.mode.z)*lampGain(w));
+}
+fn air(colour:vec3f,world:vec3f)->vec3f{
+ if(frame.edition.x>0.){return colour;}
+ let d=distance(frame.eye.xyz,world);
+ let side=coreWipe(world);
+ if(d<=7.&&(side==1.||frame.mode.y==0.)){return colour*1.076-.045;}
+ let base=1.-smoothstep(.0,3.8,foundation(world));
+ let rain=frame.mode.y;
+ let night=frame.mode.z*side;
+ let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;
+ // Red on paper stays red far away and never turns pink.
+ let plain=mix(1.-smoothstep(.12,.35,max(colour.r,max(colour.g,colour.b))-min(colour.r,min(colour.g,colour.b))),1.,side);
+ let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*frame.key.rgb;
+ let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,side);
+ var result=mix(colour,fog,min(.92-.44*smoothstep(500.,3000.,d),mist*.32)*plain);
+ let weight=smoothstep(7.,10.,d)*plain;
+ let light=(.016+.020*base+.0425*mix(smoothstep(2.6,4.,world.x-frame.me.x),.5,smoothstep(16.,40.,d)))*weight*(1.-.86*rain)*(1.-.46*night);
+ result+=mix(vec3f(.46),frame.key.rgb,side)*light*(1.-result*.74);
+ let wash=(1.-side)*(1.-.65*night)*rain;
+ result=mix(result*(1.-wash*.137),vec3f(.95),wash*weight*(.11+.28*base));
+ result=result*1.076-.045;
+ return result;
+}
+// A body one fights stays solid and dark: haze only from far down the street.
+fn solidAir(colour:vec3f,world:vec3f)->vec3f{
+ let far=smoothstep(24.,70.,distance(frame.eye.xyz,world));
+ let near=select(colour*1.076-.045,colour,frame.edition.x>0.);
+ if(far<=0.){return near;}
+ return mix(near,air(colour,world),far);
+}
+

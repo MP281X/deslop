@@ -1,0 +1,170 @@
+// One-lobby Effect server service (replaces multi-room Hall and Bun prototype server).
+import {gunzipSync, gzipSync} from 'node:zlib'
+
+import {
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	FileSystem,
+	Layer,
+	MutableHashMap,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Queue,
+	Schedule,
+	Stream
+} from 'effect'
+import type {Cause} from 'effect'
+
+import {openWorld} from './checkpoint.ts'
+import {LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
+import type {Feeling, LobbyInput, LobbyJoin, SeatKey, StartRecord} from './contract.ts'
+import type {Lobby, Line} from './room.ts'
+
+import {City} from '#rules/city.ts'
+import {forRange} from '#rules/math.ts'
+import {HZ} from '#rules/wire.ts'
+
+// The RPC server owns one client object for the lifetime of a socket, across streams.
+export type Socket = {readonly id: number}
+class Peer {
+	connected = false
+	felt = false
+	nextJoin = 0
+	started = false
+}
+
+type Connection = {readonly peer: Peer; readonly slot: number}
+
+const nowMs = Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos)))
+
+export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
+	const originMsRef = MutableRef.make((yield* nowMs) - (lobby.clock * 1000) / HZ)
+	const online = MutableHashMap.empty<SeatKey, Connection>()
+	const peers = new WeakMap<Socket, Peer>()
+	const nextRecord = MutableRef.make(0)
+	const mayRecord = Effect.gen(function* () {
+		const now = yield* nowMs
+		if (now < nextRecord.current) return false
+		nextRecord.current = now + 5000
+		return true
+	})
+	function peerOf(socket: Socket) {
+		const known = peers.get(socket)
+		if (Predicate.isNotUndefined(known)) return known
+		const peer = new Peer()
+		peers.set(socket, peer)
+		return peer
+	}
+
+	// oxlint-disable-next-line repository/every-so-often -- 120 Hz simulation clock pulse runs every 4 ms without per-tick span overhead.
+	yield* Effect.gen(function* () {
+		if (MutableHashMap.size(online) === 0) return
+		const now = yield* nowMs
+		const targetClock = Math.floor(((now - originMsRef.current) * HZ) / 1000)
+		forRange(0, 12, () => {
+			if (lobby.clock >= targetClock) return
+			lobby.pulse()
+		})
+	}).pipe(Effect.repeat(Schedule.spaced('4 millis')), Effect.forkScoped)
+
+	const enter = Effect.fnUntraced(function* (payload: LobbyJoin, socket: Socket) {
+		const queue = yield* Queue.sliding<LobbyEvent, Cause.Done>(64)
+		const now = yield* nowMs
+		const peer = peerOf(socket)
+		if (peer.connected || now < peer.nextJoin) {
+			return yield* LobbyError.make({message: 'Already joined on this connection'})
+		}
+		peer.nextJoin = now + 1000
+		if (MutableHashMap.size(online) === 0) {
+			const asleep = Number.max(0, Math.floor(((now - originMsRef.current) * HZ) / 1000) - lobby.clock)
+			lobby.wake(asleep)
+			originMsRef.current += (asleep * 1000) / HZ
+		}
+		const place = {slot: -1}
+		const line: Line = {
+			departed(slot, how) {
+				Queue.offerUnsafe(queue, LobbyEvent.cases.Departure.make({lost: how.lost, slot}))
+			},
+			end() {
+				MutableHashMap.remove(online, payload.key)
+				peer.connected = false
+				Queue.endUnsafe(queue)
+			},
+			seed(state) {
+				const bytes = Uint8Array.from(gzipSync(new Uint8Array(state.buffer, state.byteOffset, state.byteLength)))
+				Queue.offerUnsafe(queue, LobbyEvent.cases.Checkpoint.make({bytes, clock: lobby.clock, slot: place.slot}))
+			},
+			send(bytes) {
+				Queue.offerUnsafe(
+					queue,
+					LobbyEvent.cases.Packet.make({bytes, clock: lobby.clock, heard: lobby.seats[place.slot]?.commands.heard ?? 0})
+				)
+			}
+		}
+		const assigned = Option.getOrUndefined(lobby.connect(payload.key, line))
+		if (Predicate.isUndefined(assigned)) return yield* LobbyError.make({message: WORLD_FULL})
+		place.slot = assigned
+		MutableHashMap.set(online, payload.key, {peer, slot: assigned})
+		peer.connected = true
+		return {line, queue, slot: assigned}
+	})
+
+	return {
+		again: (key: SeatKey, socket: Socket) =>
+			Effect.sync(() => {
+				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
+				if (active?.peer === peerOf(socket)) lobby.again(active.slot)
+			}),
+		feel: Effect.fnUntraced(function* (feeling: Feeling, socket: Socket) {
+			const peer = peerOf(socket)
+			if (peer.felt) return
+			peer.felt = true
+			if (yield* mayRecord) yield* Effect.logInfo('A device played for ten seconds', feeling)
+		}),
+		input: Effect.fn('WorldLobby.input', {sampled: false})(function* (payload: LobbyInput) {
+			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
+			if (Predicate.isNotUndefined(active) && !lobby.hear(active.slot, payload.packet)) {
+				return yield* LobbyError.make({message: 'Invalid input frame'})
+			}
+		}),
+		join: (payload: LobbyJoin, socket: Socket) =>
+			Effect.acquireRelease(enter(payload, socket), session =>
+				Effect.sync(() => {
+					lobby.disconnect(session.slot, session.line, {lost: true})
+				})
+			).pipe(
+				Effect.map(session => Stream.fromQueue(session.queue)),
+				Stream.unwrap
+			),
+		leave: (key: SeatKey, socket: Socket) =>
+			Effect.sync(() => {
+				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
+				if (active?.peer === peerOf(socket)) {
+					Option.map(lobby.seats[active.slot]?.line ?? Option.none(), line =>
+						lobby.disconnect(active.slot, line, {lost: false})
+					)
+				}
+			}),
+		ping: Effect.sync(() => lobby.clock),
+		start: Effect.fnUntraced(function* (record: StartRecord, socket: Socket) {
+			const peer = peerOf(socket)
+			if (peer.started) return
+			peer.started = true
+			if (yield* mayRecord) yield* Effect.logInfo('A device started the game', record)
+		})
+	}
+})
+
+export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lobby/server/WorldLobby', {
+	make: Effect.gen(function* () {
+		const plan = yield* (yield* FileSystem.FileSystem).readFile(`${import.meta.dirname}/../bin/lisbon.bin`)
+		const bytes = Uint8Array.from(gunzipSync(plan)).buffer
+		return yield* makeWorldLobby(yield* openWorld(() => new City(bytes)))
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}

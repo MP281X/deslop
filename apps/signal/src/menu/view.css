@@ -1,13 +1,19 @@
-/* design-scale: off -- the game paints its own dark-first page; the game owns its canvas. */
+/* design-scale: off -- the game paints its own dark-first page and frozen 85-loading opening/sitting states; the game owns its canvas. */
+* {
+	box-sizing: border-box;
+}
+
 html,
 body {
-	background: #15131a;
+	background: #0d0e10;
 	block-size: 100%;
-	color: #eee;
+	color: #faf9f5;
 	font:
-		500 12px/16px -apple-system,
+		500 14px/1.4 -apple-system,
+		BlinkMacSystemFont,
 		system-ui,
 		sans-serif;
+	font-variant-numeric: tabular-nums;
 	margin: 0;
 	overflow: hidden;
 	overscroll-behavior: none;
@@ -18,12 +24,12 @@ body {
 	-webkit-user-select: none;
 }
 
-/* The first world as a blur, until it is there. */
 #screen {
-	background: #15131a;
+	background: #0d0e10;
 	inset: 0;
 	isolation: isolate;
 	overflow: hidden;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 	position: fixed;
 	touch-action: none;
 }
@@ -38,11 +44,255 @@ body {
 	touch-action: none;
 }
 
-body:not(.on) #screen > * {
-	opacity: 0;
+/* Frozen 85-loading opening cover and sitting states (lab/kept/85-loading). */
+#cover {
+	background: transparent;
+	display: grid;
+	inset: 0;
+	overflow: hidden;
+	place-items: center;
+	pointer-events: auto;
+	position: fixed;
+	z-index: 2;
 }
 
-/* It says so by itself when no picture came, whatever went wrong. */
+#backdrop {
+	background: #0d0e10;
+	inset: 0;
+	position: absolute;
+}
+
+#actor {
+	block-size: 100dvh;
+	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 288 14'%3E%3Cpath d='M1 7.65L13 6.05 8 5.85 50 5.02 78 5.36 101 5.13 139 5.36 199 4.93 218 5.39 268 5.12 265 5.55 286 5.76 272 7.12 280 7.67 243 8.57 217 8.44 185 8.93 153 8.57 101 9.02 69 8.47 37 8.66 9 8.12 19 7.49Z M0 9.68L37 8.54 66 8.91 18 9.28Z M234 4.8L273 4.08 288 4.42 263 4.75Z'/%3E%3C/svg%3E");
+	inline-size: 100dvh;
+	left: 50%;
+	pointer-events: none;
+	position: absolute;
+	top: 50%;
+	transform: translate(-50%, -50%);
+}
+
+#actor > * {
+	display: block;
+	opacity: 0;
+	position: absolute;
+	will-change: transform, opacity;
+}
+
+#actor svg {
+	block-size: 100%;
+	display: block;
+	inline-size: 100%;
+	overflow: visible;
+}
+
+#brush,
+#torn {
+	aspect-ratio: 288 / 14;
+	background: #52535a;
+	inline-size: min(53vw, 31dvh, 284px);
+	left: 50%;
+	mask: var(--grain) center / 100% 100% no-repeat;
+	-webkit-mask: var(--grain) center / 100% 100% no-repeat;
+	position: absolute;
+	top: 62.89135%;
+	transform: translate(-50%, 0.08%);
+}
+
+#brush {
+	overflow: hidden;
+}
+
+#actor > #brush {
+	opacity: 1;
+}
+
+#amount {
+	background: #ff4b24;
+	inset: 0;
+	position: absolute;
+	transform: translate3d(-100%, 0, 0);
+	will-change: transform;
+}
+
+@media (min-aspect-ratio: 1 / 1) {
+	#actor {
+		block-size: 114.025456dvh;
+		inline-size: 114.025456dvh;
+	}
+}
+
+#cover.done {
+	display: none;
+}
+
+#cover.clear {
+	pointer-events: none;
+}
+
+#cover.clear #backdrop {
+	opacity: 0;
+	transition: opacity 280ms cubic-bezier(0.36, 0.03, 0.35, 1);
+}
+
+#cover.clear #actor {
+	opacity: 0;
+	transition: opacity 115ms linear 185ms;
+}
+
+.returning #cover.clear #actor {
+	transition: none;
+}
+
+#cover.clear #brush {
+	opacity: 0;
+	transition: opacity 98ms ease-in;
+}
+
+/* Sitting states (lab/kept/85-loading/source/sit/rest.css). */
+#rest {
+	inset: 0;
+	opacity: 1;
+	position: absolute;
+	transition: visibility 0s 260ms !important;
+	visibility: hidden;
+}
+
+#sheath {
+	inset: 0 0 36.5% 0;
+	opacity: 1 !important;
+	overflow: hidden;
+	position: absolute;
+}
+
+#rest > *,
+#blade {
+	display: block;
+	opacity: 0;
+	position: absolute;
+}
+
+#rest > * {
+	transition: opacity 130ms linear;
+}
+
+#still,
+.head {
+	transform: translateY(-14%);
+	transform-origin: 50% 100%;
+	transition:
+		opacity 170ms linear,
+		transform 260ms cubic-bezier(0.3, 1.5, 0.55, 1) !important;
+}
+
+.head {
+	transform: translateY(-24%);
+}
+
+#torn {
+	opacity: 0;
+	transform-origin: 100% 50%;
+	transition: transform 260ms cubic-bezier(0.3, 1.6, 0.5, 1);
+	visibility: hidden;
+}
+
+#full,
+#need {
+	color: #c9c3b6;
+	font-size: 15px;
+	left: 50%;
+	opacity: 0;
+	position: absolute;
+	top: 65.2%;
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+
+#cover[data-rest] {
+	touch-action: manipulation;
+}
+
+#cover[data-rest] #rest {
+	transition: none !important;
+	visibility: visible;
+}
+
+#cover .run {
+	filter: opacity(1);
+	transition: filter 170ms linear;
+}
+
+#cover[data-rest] .run {
+	filter: opacity(0);
+}
+
+#cover[data-rest='full'] #full {
+	opacity: 1;
+}
+
+#cover[data-rest='full'] :is(#still, .on),
+#cover[data-rest='line'] :is(#still, .on),
+#cover[data-rest='ours'] :is(#still, .on) {
+	opacity: 1;
+	transform: none;
+}
+
+#cover[data-rest='none'] #ink.here,
+#cover[data-rest='none'] #need {
+	opacity: 1;
+}
+
+#cover[data-rest='line'] #brush,
+#cover[data-rest='ours'] #brush {
+	background: transparent;
+}
+
+#cover[data-rest='line'] #amount,
+#cover[data-rest='ours'] #amount {
+	clip-path: polygon(0 0, 99.2% 0, 97.4% 24%, 99.6% 41%, 96.8% 63%, 98.9% 80%, 97.6% 100%, 0 100%);
+}
+
+#cover[data-rest='line'] #torn,
+#cover[data-rest='ours'] #torn {
+	opacity: 1;
+	transform: translate(-50%, 34%) rotate(1.7deg);
+	visibility: visible;
+}
+
+#cover[data-rest='none'] #brush {
+	background: #c9c3b6;
+}
+
+#cover[data-rest='none'] #amount {
+	visibility: hidden;
+}
+
+#cover[data-rest] .head {
+	transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	#cover.clear #actor,
+	#cover.clear #backdrop,
+	.returning #cover.clear #actor {
+		transition: none;
+	}
+
+	#cover.clear #brush {
+		transition: none;
+	}
+
+	#rest,
+	#rest > *,
+	#still,
+	#torn,
+	#cover .run {
+		transition: none !important;
+	}
+}
+
+/* Fallback message when scripts fail to boot at all. */
 #sorry {
 	animation: sorry 0s 20s both;
 	color: #eee;
@@ -70,4 +320,55 @@ body:not(.on) #screen > * {
 	to {
 		visibility: visible;
 	}
+}
+
+#sheet,
+#sheet-sign,
+#sheet-corner {
+	position: fixed;
+	touch-action: none;
+	transform-origin: top left;
+	background-size: 100% 100%;
+}
+#sheet-sign {
+	block-size: 50px;
+	inline-size: 52px;
+	background-color: transparent;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+}
+#sheet-corner {
+	block-size: 38px;
+	inline-size: 118px;
+	pointer-events: none;
+}
+#sheet :is(img, canvas) {
+	position: absolute;
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+	pointer-events: none;
+}
+#sheet #bindings {
+	inline-size: 390px;
+	block-size: 166px;
+}
+#sheet :is(button, input, a) {
+	position: absolute;
+	opacity: 0;
+	margin: 0;
+	padding: 0;
+	touch-action: none;
+	cursor: pointer;
+}
+#sheet :is(button, input, a):focus-visible {
+	appearance: none;
+	opacity: 1;
+	outline: 3px solid #e2431e;
+	border: 0;
+	background: transparent;
+}
+#sheet input::-webkit-slider-thumb {
+	appearance: none;
 }

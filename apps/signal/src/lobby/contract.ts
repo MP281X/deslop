@@ -1,0 +1,82 @@
+// One-lobby RPC contract over @deslop/runtime binary WebSocket framing.
+import {Number, Schema} from 'effect'
+
+import {Rpc, RpcGroup} from 'effect/rpc'
+
+import {RpcMember} from '@deslop/runtime/shared/auth'
+
+import {FRIENDS} from '#rules/wire.ts'
+
+export type SeatKey = typeof SeatKey.Type
+export const SeatKey = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{8,64}$/u)).pipe(
+	Schema.brand('SignalSeatKey')
+)
+
+export class LobbyJoin extends Schema.Class<LobbyJoin, {readonly brand: unique symbol}>('signal/LobbyJoin')({
+	key: SeatKey
+}) {}
+
+const InputPacketBytes = Schema.Uint8Array.check(
+	Schema.makeFilter(bytes => bytes.byteLength > 0 && bytes.byteLength <= 256, {
+		expected: 'a binary input packet of 1 to 256 bytes'
+	})
+)
+
+export class LobbyInput extends Schema.Class<LobbyInput, {readonly brand: unique symbol}>('signal/LobbyInput')({
+	key: SeatKey,
+	packet: InputPacketBytes
+}) {}
+
+export type LobbyEvent = typeof LobbyEvent.Type
+export const LobbyEvent = Schema.TaggedUnion({
+	Checkpoint: {
+		bytes: Schema.Uint8Array,
+		clock: Schema.Int,
+		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
+	},
+	Departure: {lost: Schema.Boolean, slot: Schema.Int},
+	Packet: {bytes: Schema.Uint8Array, clock: Schema.Int, heard: Schema.Int}
+})
+
+export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('signal/Feeling')({
+	fps: Schema.Finite,
+	height: Schema.Finite,
+	late: Schema.Finite,
+	middle: Schema.Finite,
+	opened: Schema.Finite,
+	people: Schema.Finite,
+	ratio: Schema.Finite,
+	script: Schema.Finite,
+	slowest: Schema.Finite,
+	width: Schema.Finite
+}) {}
+
+// A start sample is fixed-size. File names, phase labels and per-file timings stay on the device.
+export class StartRecord extends Schema.Class<StartRecord, {readonly brand: unique symbol}>('signal/StartRecord')({
+	bytes: Schema.Int,
+	first: Schema.Int,
+	gpu: Schema.Int,
+	kept: Schema.Boolean,
+	load: Schema.Int,
+	ready: Schema.Int,
+	runs: Schema.Int,
+	work: Schema.Int
+}) {}
+
+export const WORLD_FULL = 'World is full'
+
+export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: unique symbol}>()('LobbyError', {
+	message: Schema.String
+}) {}
+
+export const LobbyRpcs = RpcGroup.make(
+	Rpc.make('lobby.again', {payload: {key: SeatKey}}).middleware(RpcMember),
+	Rpc.make('lobby.feel', {payload: {feeling: Feeling}}).middleware(RpcMember),
+	Rpc.make('lobby.input', {error: LobbyError, payload: LobbyInput}).middleware(RpcMember),
+	Rpc.make('lobby.join', {error: LobbyError, payload: LobbyJoin, stream: true, success: LobbyEvent}).middleware(
+		RpcMember
+	),
+	Rpc.make('lobby.leave', {payload: {key: SeatKey}}).middleware(RpcMember),
+	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcMember),
+	Rpc.make('lobby.start', {payload: {record: StartRecord}}).middleware(RpcMember)
+)

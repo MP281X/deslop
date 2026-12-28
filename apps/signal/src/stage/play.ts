@@ -1,69 +1,577 @@
-// What plays on the page: one open world at a time, until the Collector falls.
-import {Effect, FiberSet, MutableRef, Stream, pipe} from 'effect'
+// Piece 1 game loop: WebGPU renderer, stretch loader, local running rules and camera seam.
+// Friends transport, fight sound, minds and blows arrive in Piece 2 (stage/friends.ts) after the first picture.
+import {
+	Array,
+	Cause,
+	Clock,
+	Deferred,
+	Duration,
+	Effect,
+	Fiber,
+	FiberSet,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	String,
+	pipe
+} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 
-import {Show} from './show.ts'
-import type {Page} from './show.ts'
-import {keepStill, openStage} from './stage.ts'
+import type {OpeningScreen} from './opening.ts'
+import {playerOf} from './player.ts'
+import {returning} from './return.ts'
+import {markStartPhase} from './start-record.ts'
+import type {StartTracker} from './start-record.ts'
 
-import {openFoundry} from '#foundry/open.ts'
-import type {World} from '#room/world.ts'
+import cityUrl from '#bin/lisbon.bin?url'
+import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
+import type {Look} from '#figure/looks.ts'
+import {Arrival} from '#figure/settle.ts'
+import type {Player} from '#hands/hands.ts'
+import {shiftOf} from '#hands/subject.ts'
+import type {Standing} from '#hands/subject.ts'
+import {waitingThumbs} from '#hands/waiting.ts'
+import type {Sheet} from '#menu/sheet.ts'
+import type {Effects} from '#paint/effects.ts'
+import {createEngine} from '#render/engine.ts'
+import type {Engine} from '#render/engine.ts'
+import type {FigureAsset} from '#render/figure.ts'
+import type {WireEvent} from '#rules/frame.ts'
+import type {Land} from '#rules/land.ts'
+import {Vec} from '#rules/vector.ts'
+import {HZ} from '#rules/wire.ts'
+import type {ActorInput} from '#rules/wire.ts'
+import farUrl from '#stretch/far.bin?url'
+import formsUrl from '#stretch/forms.bin?url'
+import lifeUrl from '#stretch/life.bin?url'
+import townUrl from '#stretch/lisbon.bin?url'
+import {StretchLoader, createWorkerBackend, loadParcel} from '#stretch/loader.ts'
+import type {WorkerBackend} from '#stretch/loader.ts'
+import line98 from '#stretch/m98.bin?url'
+import line160 from '#stretch/m160.bin?url'
+import line214 from '#stretch/m214.bin?url'
+import line304 from '#stretch/m304.bin?url'
+import line394 from '#stretch/m394.bin?url'
+import line484 from '#stretch/m484.bin?url'
+import line560 from '#stretch/m560.bin?url'
+import line650 from '#stretch/m650.bin?url'
+import line740 from '#stretch/m740.bin?url'
+import {animate} from '#stretch/motion.ts'
+import sightUrl from '#stretch/sight.bin?url'
+import type {StretchSpec} from '#stretch/spec.ts'
+import {formsOf} from '#stretch/town.ts'
 
-const playWorld = Effect.fnUntraced(function* (page: Page) {
-	const world: World = page.room.world
-	const isOpen = MutableRef.make(false)
-	yield* pipe(
-		Effect.sync(() => {
-			page.room.wait()
-		}),
-		Effect.andThen(Effect.sleep('250 millis')),
-		Effect.repeat({until: () => isOpen.current}),
-		Effect.forkScoped
-	)
-	const stage = yield* openStage(page.screen, world.place)
-	const drawing = yield* Effect.acquireRelease(openFoundry(stage), one =>
-		Effect.sync(() => {
-			one.dispose()
-		})
-	)
-	const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
-	const show = yield* Effect.acquireRelease(
-		Effect.sync(
-			() =>
-				new Show({
-					drawing,
-					page,
-					run: one => {
-						run(one)
-					},
-					stage,
-					world
-				})
-		),
-		one =>
-			Effect.sync(() => {
-				one.dispose()
-			})
-	)
-	yield* Effect.all([drawing.opened, show.ready], {concurrency: 'unbounded', discard: true})
-	show.begin()
-	MutableRef.set(isOpen, true)
-	yield* Effect.addFinalizer(() =>
-		Effect.sync(() => {
-			show.draw(0)
-			keepStill(stage)
-		})
-	)
+const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
-	yield* pipe(drawing.sharpened, Effect.andThen(show.brushed), Effect.forkScoped)
-	return yield* show.play
-})
+const DEFAULT_STRETCHES: readonly StretchSpec[] = [
+	{builder: townUrl, from: -20, id: 'lisbon', recipe: {}, to: 104.5},
+	{builder: lifeUrl, from: -20, id: 'lisbon-life', recipe: {}, to: 104.5},
+	{builder: farUrl, from: -20, id: 'far', recipe: {country: 1}, to: 880},
+	{builder: line98, from: 104.5, id: 'm98', recipe: {country: 1}, to: 160},
+	{builder: line160, from: 160, id: 'm160', recipe: {country: 1}, to: 214},
+	{builder: line214, from: 214, id: 'm214', recipe: {country: 1}, to: 304},
+	{builder: line304, from: 304, id: 'm304', recipe: {country: 1}, to: 394},
+	{builder: line394, from: 394, id: 'm394', recipe: {country: 1}, to: 484},
+	{builder: line484, from: 484, id: 'm484', recipe: {country: 1}, to: 560},
+	{builder: line560, from: 560, id: 'm560', recipe: {country: 1}, to: 650},
+	{builder: line650, from: 650, id: 'm650', recipe: {country: 1}, to: 740},
+	{builder: line740, from: 740, id: 'm740', recipe: {country: 1}, to: 880}
+]
 
-export function playWorlds(page: Page) {
-	return page.room.changes().pipe(
-		Stream.changes,
-		Stream.switchMap(() => Stream.fromEffect(Effect.scoped(playWorld(page)))),
-		Stream.runDrain
-	)
+export type FeelingSnapshot = {
+	readonly fps: number
+	readonly height: number
+	readonly late: number
+	readonly middle: number
+	readonly opened: number
+	readonly people: number
+	readonly ratio: number
+	readonly script: number
+	readonly slowest: number
+	readonly width: number
 }
+
+export type FriendsSession = {
+	readonly away: Float64Array
+	readonly dry: () => void
+	readonly feel: (feeling: FeelingSnapshot) => void
+	readonly frame: (
+		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
+		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
+		noise: Uint8Array
+	) => readonly WireEvent[]
+	readonly full: () => boolean
+	readonly lost: () => boolean
+	readonly people: () => number
+	readonly player: () => Option.Option<Player>
+	readonly reportStart: (record: ReturnType<StartTracker['snapshot']>) => void
+	readonly standing: () => readonly Standing[]
+	readonly tick: (
+		nowMs: number,
+		readInput: (tick: number) => ActorInput
+	) => Option.Option<{
+		// Of the server's clock.
+		readonly seconds: number
+		readonly x: number
+		readonly y: number
+		readonly z: number
+	}>
+}
+
+export type PlayOptions = {
+	readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
+	readonly onLand: (land: () => Land) => void
+	readonly opening: OpeningScreen
+	readonly screen: HTMLElement
+	readonly tracker: StartTracker
+}
+
+function seaPlane(metres: number) {
+	return (metres > 87 && metres < 140) || (metres > 224 && metres < 420) ? {plane: [0, 1, 0, 0] as const} : {}
+}
+
+// Keep only the opening sample. A slow or absent connection must not keep recording the whole game.
+class OpeningSample {
+	private readonly frameGaps = Array.empty<number>()
+	private readonly scriptTimes = Array.empty<number>()
+
+	measure(elapsed: number, dt: number, script: number) {
+		if (elapsed >= 10_000 && this.scriptTimes.length >= 12) return false
+		if (Array.isArrayNonEmpty(this.scriptTimes) && dt > 0 && dt < 500) this.frameGaps[this.frameGaps.length] = dt
+		this.scriptTimes[this.scriptTimes.length] = script
+		return true
+	}
+
+	report(canvas: HTMLCanvasElement, opened: number, people: number) {
+		const sortedGaps = Array.sort(this.frameGaps, Number.Order)
+		const sortedScript = Array.sort(this.scriptTimes, Number.Order)
+		const middle = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 16.6
+		const slowest = Option.getOrElse(Array.last(sortedGaps), () => middle)
+		const scriptMiddle = sortedScript[Math.floor(sortedScript.length / 2)] ?? 0
+		const late = Array.countBy(sortedGaps, gap => gap > 18)
+		return {
+			fps: middle > 0 ? 1000 / middle : 60,
+			height: canvas.height,
+			late,
+			middle,
+			opened,
+			people,
+			ratio: devicePixelRatio > 0 ? devicePixelRatio : 1,
+			script: scriptMiddle,
+			slowest,
+			width: canvas.width
+		} satisfies FeelingSnapshot
+	}
+}
+
+function loadFigure(backend: WorkerBackend, look: Look) {
+	return Effect.map(backend.unpackFigure(look.pack), mesh => ({look, mesh}) satisfies FigureAsset)
+}
+
+export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOptions) {
+	const clockService = yield* Clock.Clock
+	function nowMs() {
+		return Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe()))
+	}
+
+	const openedAt = nowMs()
+	const canvas = document.createElement('canvas')
+	canvas.tabIndex = 0
+	options.screen.replaceChildren(canvas)
+	const waiting = waitingThumbs(canvas, yield* Effect.abortSignal)
+
+	const calm = matchMedia('(prefers-reduced-motion: reduce)')
+	const forms = yield* pipe(loadParcel(formsUrl), Effect.map(formsOf), Effect.forkScoped)
+
+	function syncSize() {
+		const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1
+		const width = Number.max(1, Math.floor(options.screen.clientWidth * dpr))
+		const height = Number.max(1, Math.floor(options.screen.clientHeight * dpr))
+		if (canvas.width !== width || canvas.height !== height) {
+			canvas.width = width
+			canvas.height = height
+		}
+	}
+
+	addEventListener('resize', syncSize)
+	syncSize()
+
+	const bootFailures = MutableRef.make(0)
+	const everRan = MutableRef.make(false)
+	const startReported = MutableRef.make(false)
+
+	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
+	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
+	return yield* Effect.gen(function* () {
+		const runStretch = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
+		const lost = yield* Deferred.make<string>()
+		const resumes = Option.contains(returning(), true) || everRan.current
+		const map = yield* pipe(
+			Effect.all([Effect.promise(() => import('./running.ts')), loadParcel(cityUrl)], {concurrency: 'unbounded'}),
+			Effect.map(pair => {
+				const located = pair[0].locate({bytes: pair[1]})
+				if (resumes) options.onLand(located.another)
+				return {located, motion: pair[0]}
+			}),
+			Effect.forkScoped
+		)
+		const models = yield* Fiber.join(forms)
+		const compressed = yield* Deferred.make<boolean>()
+		const backend: WorkerBackend = yield* createWorkerBackend(models, Deferred.await(compressed))
+		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
+		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
+		const sight = yield* Effect.forkScoped(loadParcel(sightUrl))
+		const foe = yield* Effect.forkScoped(loadFigure(backend, FOE_LOOK))
+		const slim = yield* Effect.forkScoped(Effect.promise(() => import('#figure/slim.ts')))
+		const brushes = yield* Effect.forkScoped(Effect.promise(() => import('#paint/effects.ts')))
+		markStartPhase('gpu:start')
+		const paint = MutableRef.make(Option.none<Effects>())
+		const engine: Engine = yield* createEngine(canvas, {
+			animate,
+			effects: pass => {
+				Option.map(paint.current, fx => fx.draw(pass))
+			},
+			models,
+			onDeviceLost: reason => {
+				Deferred.doneUnsafe(lost, Effect.succeed(reason))
+			}
+		})
+		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
+		yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
+		options.tracker.noteGpu()
+		markStartPhase('gpu:ready')
+		options.opening.progress(0.45)
+		const loader = new StretchLoader({
+			ahead: 1,
+			backend,
+			list: DEFAULT_STRETCHES,
+			onPart: workMs => {
+				options.tracker.notePart(workMs)
+			},
+			target: engine
+		})
+		// Finish the fighting shaders while the worker unpacks the first stretch, not during the first fight.
+		const fight = yield* Effect.forkScoped(
+			Effect.gen(function* () {
+				const program = yield* Fiber.join(brushes)
+				const location = yield* Fiber.join(map)
+				const effects = yield* program.makeEffects(engine, location.located.city)
+				yield* effects.grow
+				return effects
+			})
+		)
+		const distant = yield* pipe(
+			slim,
+			Fiber.join,
+			Effect.flatMap(program => program.loadSlim(backend, engine.cast)),
+			Effect.forkScoped
+		)
+		yield* loader.first(0)
+
+		engine.cast.add(yield* Fiber.join(hero))
+		options.tracker.noteLoad()
+		markStartPhase('stretch:first')
+		options.opening.progress(0.88)
+
+		document.body.classList.add('on')
+		document.body.classList.remove('failed')
+		const spawn = yield* pipe(
+			loader.extra('lisbon'),
+			Option.flatMap(extra => Array.head(extra.line)),
+			Effect.fromOption
+		)
+		const arrival = new Arrival({x: spawn[0], y: spawn[1], z: spawn[2]})
+		const setup = yield* Fiber.join(map)
+		// Prepare every program, including the chalk and weather, before revealing the first picture.
+		const world = yield* setup.motion.running({
+			...setup.located,
+			canvas,
+			engine,
+			run: effect => {
+				runStretch(effect)
+			},
+			screen: options.screen,
+			sight: yield* Fiber.join(sight)
+		})
+		const effects = yield* Fiber.join(fight)
+		const street =
+			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
+		document.body.classList.toggle('returning', !street)
+		const reveal = yield* Deferred.make<void>()
+		function uncover() {
+			options.tracker.noteFirst()
+			markStartPhase('first')
+			runStretch(Effect.andThen(options.opening.finish, Deferred.succeed(reveal, undefined)))
+		}
+		if (street) {
+			const first = arrival.first(canvas.width / Number.max(1, canvas.height))
+			engine.cast.write(0, HERO_LOOK, first.pose)
+			engine.draw({cam: first.cam, seconds: 0, state: {gate: arrival.gate, hero: spawn}, time: nowMs() / 1000})
+			uncover()
+		} else {
+			arrival.step(1)
+		}
+
+		// Do not show the running world until the whole cast is ready.
+		engine.cast.add(yield* Fiber.join(foe))
+		yield* Fiber.join(distant)
+		paint.current = Option.some(effects)
+		options.onLand(world.another)
+		function readControlInput() {
+			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
+		}
+		const localStepOrigin = MutableRef.make(nowMs())
+
+		const rafId = MutableRef.make(0)
+		const lastMs = MutableRef.make(nowMs())
+		const openingDone = MutableRef.make(false)
+		const uncovered = MutableRef.make(false)
+		const startup = MutableRef.make(Option.some(new OpeningSample()))
+
+		function playerHere() {
+			return pipe(
+				options.friends.current,
+				Option.flatMap(session => session.player()),
+				Option.orElse(() => playerOf(world.localGame, 0))
+			)
+		}
+
+		const sheet: Sheet = world.sheet
+		const frame = {
+			begin(frameStart: number, dt: number) {
+				const chip = Option.getOrUndefined(engine.chip)
+				Option.map(chip?.sample(frameStart) ?? Option.none(), read => {
+					runStretch(read)
+				})
+				sheet.picture(world.hands.edges, frameStart, dt, {
+					chip: chip?.ms ?? -1,
+					device: world.hands.device,
+					first: options.tracker.first,
+					memory: engine.stats.bytes / 1e6
+				})
+				world.hands.menuBottom = sheet.low
+			},
+			finish() {
+				if (!openingDone.current) {
+					openingDone.current = true
+
+					everRan.current = true
+					bootFailures.current = 0
+					options.tracker.noteRuns()
+					if (!street) uncover()
+					runStretch(
+						Effect.andThen(
+							Deferred.await(reveal),
+							Effect.sync(() => {
+								world.hands.adopt(waiting)
+								uncovered.current = true
+								options.tracker.noteReady()
+								markStartPhase('ready')
+							})
+						)
+					)
+				}
+				if (!startReported.current && options.tracker.ready) {
+					Option.map(options.friends.current, session => {
+						startReported.current = true
+						session.reportStart(options.tracker.snapshot())
+					})
+				}
+			},
+			focus(frameStart: number) {
+				return pipe(
+					options.friends.current,
+					Option.flatMap(session => session.tick(frameStart, readControlInput)),
+					Option.getOrElse(() => {
+						const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
+						const until = Number.min(targetTick, world.localGame.m.tick + 12)
+						if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
+						while (world.localGame.m.tick < until) {
+							// The lobby alone introduces attackers. No invisible local opponent while connecting.
+							world.localGame.step([readControlInput()])
+						}
+						const actor = world.localGame.v[0]
+						return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
+					})
+				)
+			}
+		}
+		function stepFrame() {
+			const full = Option.exists(options.friends.current, session => session.full())
+			options.opening.recovering({
+				full,
+				line: true,
+				lost: Option.exists(options.friends.current, session => uncovered.current && session.lost())
+			})
+			// Do not run a solo stand-in while the join stream waits for a seat.
+			if (full) {
+				rafId.current = requestAnimationFrame(stepFrame)
+				return
+			}
+			syncSize()
+			const frameStart = nowMs()
+			const dt = frameStart - lastMs.current
+			lastMs.current = frameStart
+
+			if (uncovered.current) frame.begin(frameStart, dt)
+			const turned = world.hands.tick(frameStart, dt)
+			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
+			world.camera.track.turn(turned)
+			Option.map(playerHere(), one => {
+				world.camera.track.choose(one, seconds)
+			})
+
+			const focus = frame.focus(frameStart)
+
+			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
+			if (
+				!openingDone.current &&
+				resumes &&
+				!Option.exists(options.friends.current, session => Option.isSome(session.player()))
+			) {
+				rafId.current = requestAnimationFrame(stepFrame)
+				return
+			}
+			const metres = world.city.road.line.metres(focus.x, focus.z)
+			// On a long return hold the last complete picture until the land underfoot is uploaded.
+			for (const task of loader.plan(metres)) {
+				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
+			}
+			if (!loader.ready(metres)) {
+				rafId.current = requestAnimationFrame(stepFrame)
+				return
+			}
+			world.city.tick(Number.round(focus.seconds * HZ, 0))
+			world.streets.sync()
+			const aspect = canvas.width / Number.max(1, canvas.height)
+			const player = playerHere()
+			if (uncovered.current) arrival.step(seconds)
+			const alone: readonly Standing[] = Array.map(
+				Option.toArray(player),
+				one => ({at: focus, body: one.me, ink: 0, left: 1, nth: 0}) satisfies Standing
+			)
+			const standing = pipe(
+				options.friends.current,
+				Option.map(session => session.standing()),
+				Option.filter(Array.isReadonlyArrayNonEmpty),
+				Option.getOrElse(Function.constant(alone)),
+				Array.filter(one => one.nth === 0 || arrival.gate < 0.06)
+			)
+			const actual = world.camera.step(seconds, player, aspect, standing)
+			const cam = Option.match(player, {
+				onNone: () => actual,
+				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
+			})
+			if (world.hands.takeClick()) Option.map(options.friends.current, session => session.dry())
+			const events = Option.match(options.friends.current, {
+				onNone: () => [],
+				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
+			})
+			const eye = new Vec(cam[0], cam[1], cam[2])
+			world.actors.show(standing, eye, seconds, arrival, {now: frameStart, session: options.friends.current})
+			const scene = {
+				at: frameStart,
+				eye: {at: eye, pitch: world.camera.view.pitch, yaw: world.camera.view.yaw},
+				lock: world.camera.track.slot,
+				player,
+				seconds,
+
+				standing,
+				visible: Array.filter(
+					standing,
+					one =>
+						one.nth === 0 ||
+						(one.ink < 1 &&
+							world.camera.view.seen(shiftOf(one).add(one.body.rig.chest.at)) &&
+							!world.camera.sight.walled(one.body))
+				)
+			}
+
+			const colour = Option.match(paint.current, {
+				onNone: () => ({}),
+				onSome: fx =>
+					fx.update({
+						aspect,
+						calm: calm.matches,
+						cam,
+						clock: focus.seconds,
+						events,
+						metres,
+						pose: nth => world.actors.pose(nth),
+						seconds,
+						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),
+						standing,
+						wall: frameStart / 1000
+					})
+			})
+			engine.draw({
+				cam,
+				glass: (pass, view) => {
+					if (arrival.marks) {
+						world.hands.draw(pass, world.brushes, view, {
+							...scene,
+							visible: Array.filter(scene.visible, one => one.nth === 0 || world.actors.drawn(one.nth))
+						})
+					}
+				},
+				...seaPlane(metres),
+				seconds: focus.seconds,
+				state: {
+					...colour,
+					gate: arrival.gate,
+					hero: [focus.x, focus.y, focus.z],
+					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30),
+					sink: sheet.sink
+				},
+				time: frameStart / 1000
+			})
+			frame.finish()
+			sheet.spent(nowMs() - frameStart)
+			const sample = Option.getOrUndefined(startup.current)
+			if (Predicate.isNotUndefined(sample) && !sample.measure(frameStart - openedAt, dt, nowMs() - frameStart)) {
+				Option.map(options.friends.current, session => {
+					startup.current = Option.none()
+					session.feel(sample.report(canvas, frameStart - openedAt, session.people()))
+				})
+			}
+
+			rafId.current = requestAnimationFrame(stepFrame)
+		}
+
+		rafId.current = requestAnimationFrame(stepFrame)
+
+		yield* Effect.ensuring(
+			Deferred.await(lost),
+			Effect.sync(() => {
+				cancelAnimationFrame(rafId.current)
+			})
+		)
+	}).pipe(
+		Effect.scoped,
+		Effect.ensuring(
+			Effect.sync(() => {
+				if (everRan.current) options.opening.recovering({full: false, line: false, lost: true})
+			})
+		),
+		Effect.catchCause(cause => {
+			const message = Cause.pretty(cause)
+			if (!everRan.current && Option.isSome(String.match(message, GPU_FATAL_RE))) {
+				return Effect.failCause(cause)
+			}
+			if (!everRan.current) {
+				bootFailures.current = Number.increment(bootFailures.current)
+				if (bootFailures.current > 3) return Effect.failCause(cause)
+			}
+			return Effect.andThen(Effect.logWarning('Signal renderer restarting', message), Effect.sleep('200 millis'))
+		}),
+		Effect.forever,
+		Effect.ensuring(
+			Effect.sync(() => {
+				removeEventListener('resize', syncSize)
+			})
+		)
+	)
+})

@@ -1,431 +1,314 @@
-// What a player's hands want: thumbs, keys, a mouse and a controller in, the game's own words out. The last one used counts.
-import {Array, Function, MutableHashMap, MutableHashSet, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Number, Effect, MutableHashMap, Predicate, Option, pipe} from 'effect'
 
-import type {Finger} from './finger.ts'
-import {Marks} from './marks.ts'
-import {Pad} from './pad.ts'
-import {Shapes} from './shapes.ts'
-import {Signs} from './signs.ts'
-import type {HandsView} from './signs.ts'
-import {Thumbs} from './thumbs.ts'
-import type {Gesture} from './thumbs.ts'
+import {Aim} from './aim.ts'
+import {makeBrush} from './brush.ts'
+import type {Brush} from './brush.ts'
+import {chalkSheet, Signs} from './chalk.ts'
+import chalkCode from './chalk.wgsl?raw'
+import {company} from './company.ts'
+import {Cord, CordStrokes} from './cord.ts'
+import cordCode from './cord.wgsl?raw'
+import {Grab, visible} from './grab.ts'
+import {Input, Press} from './input.ts'
+import {Lens} from './lens.ts'
+import {Marks, livesOf} from './marks.ts'
+import strokeCode from './stroke.wgsl?raw'
+import {STROKE_ROOM, Strokes} from './strokes.ts'
+import {shiftOf} from './subject.ts'
+import type {Standing} from './subject.ts'
+import {Tops} from './tops.ts'
+import {Touch} from './touch.ts'
+import type {Waiting} from './waiting.ts'
 
-import type {Sign} from '#rules/body.ts'
-import type {Command, Order} from '#rules/hero.ts'
+// All a player does, and all that is written over the picture for it, behind one door.
+import {hand} from '#menu/settings.ts'
+import type {GlassPassInfo} from '#render/engine.ts'
+import type {Fighter} from '#rules/fighter.ts'
+import type {Land} from '#rules/land.ts'
+import type {Hold} from '#rules/roofs.ts'
+import type {Vec} from '#rules/vector.ts'
+import {ActorInput, Word} from '#rules/wire.ts'
 
-const KEYS: Readonly<Record<string, Command>> = {
-	KeyI: 'heavy',
-	KeyJ: 'cut',
-	KeyK: 'dodge',
-	KeyL: 'deflect',
-	ShiftLeft: 'deflect',
-	Space: 'jump'
+// The finger a button or a key is.
+const STILL = 100
+
+// What he asks of the next steps, one a step. Its way is seen from the view, 0 ahead and above it to the right.
+type Asked = {readonly held: number; readonly hold: Option.Option<Hold>; readonly way: number; readonly word: number}
+
+export type Player = {
+	readonly charging: boolean
+	readonly foe: (slot: number) => Option.Option<Fighter>
+	readonly land: Land
+	readonly me: Fighter
+	readonly strikes: number
 }
-const WALK = ['KeyA', 'KeyD', 'KeyS', 'KeyW']
 
-// What the hero is at right now, asked the moment a gesture is heard.
-export type Situation = {
-	readonly canJump: boolean
-	readonly isAir: boolean
-	// Whether a new gesture would interrupt recovery.
-	readonly isBusy: boolean
-	readonly isFighting: boolean
+export type Brushes = {readonly chalk: Brush; readonly cord: Brush; readonly stroke: Brush}
+
+export type Scene = {
+	readonly at: number
+	// Pitch is above 0 when he looks up.
+	readonly eye: {readonly at: Vec; readonly pitch: number; readonly yaw: number}
+	// The slot of whom he is locked to, or -1.
+	readonly lock: number
+	readonly player: Option.Option<Player>
+	// Since the last picture.
+	readonly seconds: number
+
+	readonly standing: readonly Standing[]
+	readonly visible: readonly Standing[]
 }
 
-export type HandsOptions = {
-	readonly canvas: HTMLCanvasElement
-	readonly onOrder: (order: Order) => void
-	readonly onTurn: (dx: number, dy: number) => void
-	readonly situation: () => Situation
-}
-
-function isOnControl(event: Event) {
-	return (
-		event.target instanceof Element &&
-		Predicate.isNotNull(event.target.closest('button, a, input, textarea, [contenteditable=true]'))
+export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPUDevice, glass: GlassPassInfo) {
+	const shared = {device, glass}
+	return yield* Effect.all(
+		{
+			chalk: makeBrush({
+				...shared,
+				art: chalkSheet(),
+				code: chalkCode,
+				corners: 4,
+				name: 'chalk',
+				parts: [4, 4],
+				room: 96,
+				shared: 4,
+				solid: false,
+				step: 'instance'
+			}),
+			cord: makeBrush({
+				...shared,
+				code: cordCode,
+				corners: 1,
+				name: 'cord',
+				parts: [3, 1, 4],
+				room: 5120,
+				shared: 16,
+				solid: true,
+				step: 'vertex'
+			}),
+			stroke: makeBrush({
+				...shared,
+				code: strokeCode,
+				corners: 26,
+				name: 'stroke',
+				parts: [4, 4, 4, 4],
+				room: STROKE_ROOM,
+				shared: 4,
+				solid: false,
+				step: 'instance'
+			})
+		},
+		{concurrency: 'unbounded'}
 	)
-}
-
-function dontAct(event: Event) {
-	if (event.cancelable) event.preventDefault()
-}
-
-// When the finger did it, not when a busy phone got round to it.
-function timeOf(event: Event) {
-	return event.timeStamp > 0 ? event.timeStamp : performance.now()
-}
-
-function pointsIn(length: string) {
-	return pipe(length, String.replace('px', ''), Number.parse, Option.getOrElse(Function.constant(0)))
-}
+})
 
 export class Hands {
-	private bounds: DOMRect
-	private readonly canvas: HTMLCanvasElement
-	// The finger that loads a heavy blow, and the one that holds a glide.
-	private charging = Option.none<Finger>()
-	private cleanups: readonly (() => void)[] = []
-	private drawnAt = 0
-	private readonly frame = document.createElement('div')
-	private gliding = Option.none<Finger>()
-	// Keys or a controller: no marks are needed.
-	private isHandless = matchMedia('(hover:hover) and (pointer:fine)').matches
-	private readonly keys = MutableHashSet.empty<string>()
-	// No finger was on the glass at that time, so one still known then has lost its end.
-	private liftedAt = Option.none<number>()
+	private aim = Option.none<{readonly aim: Aim; readonly me: Fighter}>()
+	private asked: readonly Asked[] = []
+	private readonly cords = MutableHashMap.empty<number, Cord>()
+	private readonly ears: Input
+	private readonly glass = new Float32Array(4)
+	private readonly grab: Grab
+	private readonly input = new ActorInput()
 	private readonly marks: Marks
-	private readonly onOrder: HandsOptions['onOrder']
-	private readonly pad: Pad
-	private sign = Option.none<Sign>()
-	private readonly signs: Signs
-	private readonly situation: HandsOptions['situation']
-	private readonly thumbs: Thumbs
-	private guarding = Option.none<Finger>()
+	private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
+	private readonly strokes = {chalk: new Signs(), cords: new CordStrokes(), marks: new Strokes()}
+	private readonly tops: Tops
+	private readonly touch = new Touch()
 
-	constructor(options: HandsOptions) {
-		const host = options.canvas.parentElement ?? document.body
-		const shapes = new Shapes()
-		this.canvas = options.canvas
-		this.onOrder = options.onOrder
-		this.situation = options.situation
-		this.bounds = this.canvas.getBoundingClientRect()
-		this.thumbs = new Thumbs({
-			isFighting: () => this.situation().isFighting,
-			look: options.onTurn,
-			say: gesture => {
-				this.hear(gesture)
-			}
+	constructor(options: {
+		readonly canvas: HTMLCanvasElement
+		readonly land: Land
+		readonly run: (effect: Effect.Effect<void>) => void
+		readonly screen: HTMLElement
+		readonly signal: AbortSignal
+	}) {
+		this.tops = new Tops(options.land)
+		this.marks = new Marks(this.touch, this.strokes.marks)
+		this.grab = new Grab(() => this.touch.glass.edges)
+		this.ears = new Input({
+			canvas: options.canvas,
+			grab: this.grab,
+			on: (press, how) => {
+				this.press(press, how)
+			},
+			run: options.run,
+			signal: options.signal,
+			touch: this.touch
 		})
-		this.pad = new Pad({
-			look: options.onTurn,
-			order: options.onOrder,
-			touched: () => {
-				this.isHandless = true
-			}
-		})
-		this.marks = new Marks(host, this.thumbs, shapes)
-		this.signs = new Signs(this.marks, shapes)
-		this.frame.style.cssText =
-			'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'
-		host.append(this.frame)
-		this.listenToFingers()
-		this.listenToPage()
-		this.layOut()
-	}
-
-	private onCanvas<Name extends keyof HTMLElementEventMap>(
-		name: Name,
-		handler: (event: HTMLElementEventMap[Name]) => void
-	) {
-		this.canvas.addEventListener(name, handler)
-		this.cleanups = [
-			...this.cleanups,
-			() => {
-				this.canvas.removeEventListener(name, handler)
-			}
-		]
-	}
-
-	private onWindow<Name extends keyof WindowEventMap>(name: Name, handler: (event: WindowEventMap[Name]) => void) {
-		addEventListener(name, handler)
-		this.cleanups = [
-			...this.cleanups,
-			() => {
-				removeEventListener(name, handler)
-			}
-		]
-	}
-
-	private listenToFingers() {
-		this.onCanvas('pointerdown', event => {
-			event.preventDefault()
-			if (event.pointerType === 'mouse' && event.button === 2) {
-				this.order('deflect')
-				this.stop('deflect')
-				return
-			}
-			try {
-				this.canvas.setPointerCapture(event.pointerId)
-			} catch {
-				// It left again before this was heard.
-			}
-			this.isHandless = false
-			this.thumbs.down(event.pointerId, {
-				isTouch: event.pointerType === 'touch',
-				t: timeOf(event),
-				x: event.clientX - this.bounds.left,
-				y: event.clientY - this.bounds.top
+		const watch = new ResizeObserver(entries => {
+			Option.map(Array.head(entries), entry => {
+				this.touch.resize({
+					high: entry.target.clientHeight,
+					// Its padding is the room the system needs.
+					left: entry.contentRect.x,
+					low: entry.target.clientHeight - entry.contentRect.bottom,
+					right: entry.target.clientWidth - entry.contentRect.right,
+					top: entry.contentRect.y,
+					wide: entry.target.clientWidth
+				})
 			})
-			this.paint(performance.now())
 		})
-		this.onCanvas('pointermove', event => {
-			// The points between two pictures too. Their own pointerId is wrong in Safari 18.2.
-			for (const point of event.getCoalescedEvents()) this.move(event.pointerId, point, timeOf(point))
-			this.move(event.pointerId, event, timeOf(event))
+		watch.observe(options.screen, {box: 'border-box'})
+		options.signal.addEventListener('abort', () => {
+			watch.disconnect()
 		})
-		this.onCanvas('pointerup', event => {
-			this.lift(event)
-		})
-		for (const name of ['pointercancel', 'lostpointercapture'] as const) {
-			this.onCanvas(name, event => {
-				this.thumbs.up(event.pointerId, timeOf(event), {isLost: true})
-			})
-		}
-		// What Safari would do with a touch: scroll, go back from the edge, zoom.
-		for (const name of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange']) {
-			this.canvas.addEventListener(name, dontAct, {passive: false})
-			this.cleanups = [
-				...this.cleanups,
-				() => {
-					this.canvas.removeEventListener(name, dontAct)
-				}
-			]
+	}
+
+	get device() {
+		return this.ears.device
+	}
+	get edges() {
+		return this.touch.glass.edges
+	}
+	menuBottom = 0
+	adopt(waiting: Waiting) {
+		this.ears.adopt(waiting)
+	}
+	private press(press: number, how: {readonly at: number; readonly down: boolean}) {
+		if (press === Press.Cut) {
+			const point = {at: how.at, id: STILL, x: 0, y: 0}
+			if (how.down) this.touch.down({...point, still: true})
+			else this.touch.up(point, {lost: false})
+		} else if (press === Press.Parry || press === Press.Jump || press === Press.Load) {
+			this.action(press, how)
+		} else if (press === Press.Dodge && how.down) {
+			const way = Math.atan2(this.ears.stick.x, this.ears.stick.y)
+			this.say(Word.Dodge, Math.hypot(this.ears.stick.x, this.ears.stick.y) > 0.1 ? way : Math.PI)
+		} else if (press === Press.Hook) {
+			this.hook(how)
 		}
 	}
 
-	private move(id: number, point: PointerEvent, t: number) {
-		this.thumbs.move(id, point.clientX - this.bounds.left, point.clientY - this.bounds.top, t)
+	private action(press: number, how: {readonly down: boolean}) {
+		if (press === Press.Load) this.say(how.down ? Word.Charge : Word.Heavy)
+		else if (how.down) this.say(press === Press.Jump ? Word.Jump : Word.Guard)
+		else this.say(Word.Let)
+	}
+	private say(word: number, way = 0) {
+		this.asked = [...this.asked, {held: 0, hold: Option.none(), way, word}]
 	}
 
-	private lift(event: PointerEvent) {
-		pipe(
-			this.thumbs.fingers,
-			MutableHashMap.get(event.pointerId),
-			Option.map(finger => {
-				this.move(event.pointerId, event, Number.max(finger.t, timeOf(event)))
-				if (event.pointerType === 'mouse' && finger.kind === 'eye') this.order('tap')
-				this.thumbs.up(event.pointerId, timeOf(event), {isLost: false})
+	// Once a picture, before the steps of it.
+	tick(at: number, ms: number) {
+		this.ears.tick(at, ms)
+		Option.map(this.grab.retry(performance.now()), hold => {
+			this.asked = [...this.asked, {held: 0, hold: Option.some(hold), way: 0, word: Word.Hook}]
+			if (!this.grab.held) this.say(Word.Unhook)
+		})
+		const heard = this.touch.glass.hear()
+		for (const said of heard) this.marks.hear(said, at)
+		this.asked = [
+			...this.asked,
+			...Array.map(heard, said => ({
+				held: said.at - said.born,
+				hold: Option.none<Hold>(),
+				way: said.way,
+				word: said.word
+			}))
+		]
+		const turn = this.ears.look()
+		const pace = 2 ** ((hand.camera - 0.5) * 2.6)
+		return {...turn, x: turn.x * pace, y: turn.y * pace}
+	}
+
+	// What he asks of one step, seen from the view.
+	ask(view: {readonly lock: number; readonly yaw: number}) {
+		const stick = this.ears.stick
+		const s = Math.sin(view.yaw)
+		const c = Math.cos(view.yaw)
+		this.input.x = s * stick.y - c * stick.x
+		this.input.z = c * stick.y + s * stick.x
+		this.input.lock = view.lock
+		this.input.word = Word.None
+		Option.map(Array.head(this.asked), next => {
+			this.input.word = next.word
+			this.input.held = next.held
+			this.input.way = view.yaw - next.way
+			Option.map(next.hold, hold => {
+				this.input.side = hold.side
+				this.input.to.set(hold.to)
+				this.input.who = hold.who
 			})
+		})
+		this.asked = Array.drop(this.asked, 1)
+		return this.input
+	}
+
+	takeClick() {
+		const dry = this.grab.dry
+		this.grab.dry = false
+		return dry
+	}
+	private hook(options: {readonly down: boolean}) {
+		if (options.down) {
+			const hold = this.grab.press()
+			if (Option.isSome(hold)) this.asked = [...this.asked, {held: 0, hold, way: 0, word: Word.Hook}]
+		} else if (this.grab.held) {
+			this.grab.leave()
+			this.say(Word.Unhook)
+		}
+	}
+
+	// Last thing in the picture.
+	draw(pass: GPURenderPassEncoder, brushes: Brushes, view: Float32Array<ArrayBuffer>, scene: Scene) {
+		const lens = new Lens({...this.edges, top: Number.max(this.menuBottom, this.edges.top)}, view)
+		const how = {at: scene.at, quiet: this.ears.quiet, still: this.motion.matches}
+		this.glass.set([lens.wide, lens.high, devicePixelRatio])
+		this.ropes(scene, lens)
+		Option.map(scene.player, player => {
+			this.grab.see(player.me, this.aimOf(player), {
+				eye: scene.eye.at,
+				now: scene.at,
+				pitch: scene.eye.pitch,
+				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
+				yaw: scene.eye.yaw
+			})
+			this.grab.write(player.me, lens, how, this.strokes)
+		})
+		this.marks.write({...how, ...livesOf(scene.visible, scene.lock), lens})
+		company(this.strokes.marks, lens, scene.standing)
+		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
+		this.strokes.chalk.write(scene.at, {keys: this.device === 'keys', still: how.still})
+		brushes.stroke.draw(pass, this.strokes.marks, this.glass)
+		brushes.cord.draw(pass, this.strokes.cords, view)
+		brushes.chalk.draw(pass, this.strokes.chalk, this.glass)
+		this.strokes.chalk.count = 0
+	}
+
+	prepare(player: Option.Option<Player>) {
+		return Effect.gen({self: this}, function* () {
+			const start = Option.getOrUndefined(player)
+			if (Predicate.isUndefined(start)) return
+			const aim = this.aimOf(start)
+			while (aim.ready(60, 40)) yield* Effect.yieldNow
+		})
+	}
+
+	private aimOf(player: Player) {
+		const aim = pipe(
+			this.aim,
+			Option.filter(one => one.me === player.me),
+			Option.getOrElse(() => ({aim: new Aim(player.me, player.land, player.foe, this.tops), me: player.me}))
 		)
+		this.aim = Option.some(aim)
+		return aim.aim
 	}
 
-	private listenToPage() {
-		for (const name of ['dblclick', 'contextmenu', 'selectstart'] as const) {
-			this.onWindow(name, event => {
-				if (!isOnControl(event)) event.preventDefault()
-			})
+	private ropes(scene: Scene, lens: Lens) {
+		this.strokes.cords.begin(lens, scene.eye.at)
+		for (const one of scene.standing) {
+			pipe(
+				this.cords,
+				MutableHashMap.get(one.nth),
+				Option.orElse(() => (one.body.act.hauls ? Option.some(new Cord()) : Option.none())),
+				Option.map(rope => {
+					rope.step(one.body, shiftOf(one), scene.seconds)
+					this.strokes.cords.add(rope)
+					if (rope.live > 0) MutableHashMap.set(this.cords, one.nth, rope)
+					else MutableHashMap.remove(this.cords, one.nth)
+				})
+			)
 		}
-		for (const name of ['touchend', 'touchcancel'] as const) {
-			this.onWindow(name, event => {
-				if (Array.isArrayEmpty(Array.fromIterable(event.touches))) this.liftedAt = Option.some(event.timeStamp)
-			})
-		}
-		for (const name of ['keydown', 'keyup'] as const) {
-			this.onWindow(name, event => {
-				this.press(event)
-			})
-		}
-		for (const name of ['blur', 'pagehide'] as const) {
-			this.onWindow(name, () => {
-				this.letGo()
-			})
-		}
-		const hide = () => {
-			if (document.hidden) this.letGo()
-		}
-		document.addEventListener('visibilitychange', hide)
-		for (const name of ['resize', 'orientationchange'] as const) {
-			this.onWindow(name, () => {
-				this.layOut()
-			})
-		}
-		const watch = new ResizeObserver(() => {
-			this.layOut()
-		})
-		watch.observe(this.canvas)
-		// The edges kept free settle a moment after the phone was turned.
-		watch.observe(this.frame, {box: 'border-box'})
-		this.cleanups = [
-			...this.cleanups,
-			() => {
-				watch.disconnect()
-				document.removeEventListener('visibilitychange', hide)
-			}
-		]
-	}
-
-	private layOut() {
-		const insets = getComputedStyle(this.frame)
-		const density = Number.min(3, devicePixelRatio)
-		const left = pointsIn(insets.paddingLeft)
-		this.bounds = this.canvas.getBoundingClientRect()
-		this.thumbs.size(this.bounds.width, this.bounds.height, {
-			left,
-			low: pointsIn(insets.paddingBottom),
-			right: pointsIn(insets.paddingRight)
-		})
-		this.marks.size(density)
-		this.signs.size(
-			density,
-			{height: this.bounds.height, left, top: pointsIn(insets.paddingTop), width: this.bounds.width},
-			performance.now()
-		)
-	}
-
-	private press(event: KeyboardEvent) {
-		const name = Option.fromUndefinedOr(KEYS[event.code])
-		if (
-			!(Option.isSome(name) || Array.contains(WALK, event.code)) ||
-			event.ctrlKey ||
-			event.metaKey ||
-			event.altKey ||
-			isOnControl(event)
-		) {
-			return
-		}
-		event.preventDefault()
-		const isDown = event.type === 'keydown'
-		// One held since before the world was there counts too.
-		if (isDown) MutableHashSet.add(this.keys, event.code)
-		else MutableHashSet.remove(this.keys, event.code)
-		if (event.repeat) return
-		this.isHandless = true
-		Option.map(name, one => {
-			this.onOrder({isDown, name: one, way: Option.none()})
-		})
-	}
-
-	private order(name: Command) {
-		this.onOrder({isDown: true, name, way: Option.none()})
-	}
-
-	private stop(name: Command) {
-		this.onOrder({isDown: false, name, way: Option.none()})
-	}
-
-	// Release is never dropped, even while the arms are full.
-	private hear(gesture: Gesture) {
-		this.marks.said(gesture, performance.now())
-		if (gesture.word === 'release') {
-			this.release(gesture.finger)
-			return
-		}
-		if (gesture.word === 'charge') {
-			this.charging = Option.some(gesture.finger)
-			this.order('charge')
-			return
-		}
-		if (gesture.what === 'flick' && this.isCharging(gesture.finger)) this.stopCharging()
-		if (!this.situation().isBusy) this.send(gesture)
-	}
-
-	private release(finger: Finger) {
-		if (Option.exists(this.gliding, one => one === finger)) {
-			this.gliding = Option.none()
-			this.stop('jump')
-		}
-		if (this.isCharging(finger)) this.stopCharging()
-		if (Option.contains(this.guarding, finger)) {
-			this.guarding = Option.none()
-			this.stop('deflect')
-		}
-	}
-
-	private isCharging(finger: Finger) {
-		return Option.exists(this.charging, one => one === finger)
-	}
-
-	private stopCharging() {
-		if (Option.isNone(this.charging)) return
-		this.charging = Option.none()
-		this.stop('charge')
-	}
-
-	private isOnGlass(finger: Finger) {
-		return MutableHashMap.has(this.thumbs.fingers, finger.id)
-	}
-
-	private heavy(finger: Finger) {
-		if (!this.isCharging(finger)) return
-		this.order('heavy')
-		if (!this.isOnGlass(finger)) this.stopCharging()
-	}
-	private send(gesture: Gesture) {
-		const situation = this.situation()
-		if (gesture.word === 'strike') {
-			this.order('tap')
-		} else if (gesture.word === 'heavy') {
-			this.heavy(gesture.finger)
-		} else if (gesture.word === 'jump' && situation.isFighting && !situation.canJump) {
-			this.guarding = Option.some(gesture.finger)
-			this.order('deflect')
-		} else if (gesture.word === 'jump') {
-			this.order('jump')
-			if (this.isOnGlass(gesture.finger)) this.gliding = Option.some(gesture.finger)
-			else this.stop('jump')
-		} else if (situation.isAir && Option.contains(gesture.way, 'down')) {
-			this.order('tap')
-		} else {
-			this.onOrder({isDown: true, name: 'dodge', way: gesture.toward})
-		}
-	}
-
-	// Whatever is held when the page goes away is let go.
-	private letGo() {
-		MutableHashSet.clear(this.keys)
-		this.stop('deflect')
-		this.thumbs.clear()
-		this.stopCharging()
-		this.stop('jump')
-	}
-
-	private dropLost(now: number) {
-		if (!Option.exists(this.liftedAt, at => now - at > 40)) return
-		const lifted = Option.getOrElse(this.liftedAt, Function.constant(0))
-		this.liftedAt = Option.none()
-		for (const finger of Array.fromIterable(MutableHashMap.values(this.thumbs.fingers))) {
-			if (finger.isTouch && finger.born < lifted) this.thumbs.up(finger.id, now, {isLost: true})
-		}
-	}
-
-	// How far to run, right and back on the screen, up to 1.
-	stick() {
-		const right = this.isDown('KeyD') - this.isDown('KeyA')
-		const back = this.isDown('KeyS') - this.isDown('KeyW')
-		const long = Math.hypot(right, back)
-		if (long > 0) return {u: right / long, v: back / long}
-		const [u, v] = this.pad.stick
-		return u !== 0 || v !== 0 ? {u, v} : {u: this.thumbs.stick.x, v: -this.thumbs.stick.y}
-	}
-
-	private isDown(code: string) {
-		return MutableHashSet.has(this.keys, code) ? 1 : 0
-	}
-
-	// Before the game reads its input, as often as it likes: it draws once a picture.
-	tick(dt: number) {
-		const now = performance.now()
-		this.dropLost(now)
-		this.thumbs.tick(now)
-		this.pad.read(dt)
-
-		if (now - this.drawnAt <= 4) return
-		this.drawnAt = now
-		this.paint(now)
-	}
-
-	private paint(now: number) {
-		this.marks.box.hidden = this.isHandless
-		if (!this.isHandless) this.marks.draw(now, this.situation())
-	}
-
-	// Once a picture, after the camera moved.
-	draw(view: HandsView) {
-		const now = performance.now()
-		const sign = Option.flatMap(view.fight, fight => fight.sign)
-		this.signs.show(view, now)
-		// A new warning shows in the picture that caused it, not one after the blade.
-		if (Option.getOrUndefined(sign) !== Option.getOrUndefined(this.sign) && !this.isHandless) {
-			this.marks.draw(now, this.situation())
-		}
-		this.sign = sign
-	}
-
-	dispose() {
-		for (const cleanup of this.cleanups) cleanup()
-		this.cleanups = []
-		this.marks.dispose()
-		this.signs.dispose()
-		this.frame.remove()
 	}
 }

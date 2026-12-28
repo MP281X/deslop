@@ -1,106 +1,80 @@
-import {Array, Effect, Layer, Option, Predicate, Random, Stream, String} from 'effect'
+// Piece 1 entry: opening + sitting states, WebGPU renderer, first 40 m stretch and local running.
+// Piece 2 (#lobby/friends.ts) loads dynamically right after the first picture.
+import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate} from 'effect'
 
-import {FetchHttpClient, HttpClientRequest} from 'effect/http'
+import {FetchHttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 
-import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
+import {startOpening} from '#stage/opening.ts'
+import {playGame} from '#stage/play.ts'
+import type {FriendsSession} from '#stage/play.ts'
+import {StartTracker, markStartPhase} from '#stage/start-record.ts'
 
-import {Sound} from '#brush/sound.ts'
-import {Room, SignalClient} from '#room/client.ts'
-import {playWorlds} from '#stage/play.ts'
-
-// Where the page keeps its game while it is opened anew.
-const KEPT = 'signal-game'
-
-function takeKept() {
-	try {
-		const kept = Option.fromNullishOr(sessionStorage.getItem(KEPT))
-		sessionStorage.removeItem(KEPT)
-		return kept
-	} catch {
-		return Option.none()
+class FriendsBundleError {
+	readonly _tag = 'FriendsBundleError'
+	readonly cause: unknown
+	constructor(options: {readonly cause: unknown}) {
+		this.cause = options.cause
 	}
 }
-
-function keep(room: Room) {
-	Option.map(room.keep(), game => {
-		try {
-			sessionStorage.setItem(KEPT, game)
-		} catch {
-			// A private window keeps nothing.
-		}
-	})
-}
-
-// The server may be another version by now, with another page: then this one opens anew and goes on with its game.
-const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
-	Effect.map(page => {
-		if (!String.includes(page, new URL(import.meta.url).pathname)) location.reload()
-	}),
-	Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
-)
 
 Effect.gen(function* () {
-	const screen = document.getElementById('screen')
-
-	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
-	// Taken, so a copy of this tab does not play on the same seat.
-	const room = yield* Room.make(
-		yield* Random.nextIntBetween(1, 2_147_483_647),
-		takeKept(),
-		String.slice(location.hash, 0, 128)
-	)
-	const sound = new Sound()
-	document.addEventListener('visibilitychange', () => {
-		takeKept()
-		if (document.hidden) keep(room)
+	const tracker = new StartTracker()
+	markStartPhase('boot')
+	const opening = yield* startOpening()
+	addEventListener('error', event => {
+		opening.fault(event.message)
 	})
-	for (const name of ['pointerup', 'keydown']) {
-		document.addEventListener(name, () => {
-			sound.unlock()
-		})
-	}
-	// Another app may take the graphics chip away: the page opens anew once it is looked at. Lost again right after that, it waits for a tap.
-	const early = Array.some(
-		performance.getEntriesByType('navigation'),
-		one => Predicate.hasProperty(one, 'type') && one.type === 'reload'
-	)
-		? performance.now() + 8000
-		: 0
-	screen.addEventListener(
-		'webglcontextlost',
-		event => {
-			// A world that was left gives its own back.
-			if (!(event.target instanceof Node && screen.contains(event.target))) return
-			if (performance.now() < early) {
-				document.body.classList.add('failed')
-				return
-			}
-			if (!document.hidden) {
-				keep(room)
-				location.reload()
-			}
-			document.addEventListener('visibilitychange', () => {
-				if (document.hidden) return
-				keep(room)
-				location.reload()
+	addEventListener('unhandledrejection', event => {
+		opening.fault(`${event.reason}`)
+	})
+	const screen = document.getElementById('screen')
+	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
+
+	const friends = MutableRef.make(Option.none<FriendsSession>())
+	const friendsRequested = MutableRef.make(false)
+	const runAsync = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
+
+	return yield* Effect.tapCause(
+		playGame({
+			friends,
+			onLand: land => {
+				if (friendsRequested.current) return
+				friendsRequested.current = true
+				const entryPath = new URL(import.meta.url).pathname
+				runAsync(
+					Effect.tryPromise({
+						catch: cause => new FriendsBundleError({cause}),
+						try: () => import('#stage/friends.ts')
+					}).pipe(
+						Effect.flatMap(mod =>
+							mod.startFriends(entryPath, land, session => {
+								friends.current = Option.some(session)
+							})
+						),
+						Effect.scoped,
+						Effect.ignoreCause({log: 'Warn', message: 'Friends transport stopped'})
+					)
+				)
+			},
+			opening,
+			screen,
+			tracker
+		}),
+		cause =>
+			Effect.sync(() => {
+				opening.fault(Cause.pretty(cause))
 			})
-		},
-		{capture: true}
 	)
-	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
-		Stream.prepend([undefined]),
-		Stream.map(() => !document.hidden),
-		Stream.changes
-	)
-	yield* Effect.forkScoped(room.play(SignalClient.layer, isSeen, renew))
-	yield* Effect.repeat(Effect.sleep('10 millis'), {until: () => room.isReady()})
-	yield* playWorlds({room, screen, sound})
 }).pipe(
 	Effect.tapCause(cause =>
 		Effect.andThen(
 			Effect.logError('Signal startup failed', cause),
 			Effect.sync(() => {
-				document.body.classList.add('failed')
+				const cover = document.getElementById('cover')
+				if (Predicate.isNull(cover) || Predicate.isUndefined(cover.dataset['rest'])) {
+					document.body.classList.add('failed')
+				}
 			})
 		)
 	),

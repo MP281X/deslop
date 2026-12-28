@@ -1,0 +1,490 @@
+import {assert, describe, it} from '@effect/vitest'
+
+import {Array, Function, Number, Option, Struct} from 'effect'
+
+import {Commands} from './commands.ts'
+import {
+	exactAcos,
+	exactAsin,
+	exactAtan,
+	exactAtan2,
+	exactCos,
+	exactExp,
+	exactHypot,
+	exactLog,
+	exactPow,
+	exactSin,
+	exactTan,
+	exactTanh
+} from './exact.ts'
+import {AID, Game} from './game.ts'
+import {Journal} from './journal.ts'
+import {BODY_RADIUS, createTestLand} from './land.ts'
+import {forRange} from './math.ts'
+import {Phone} from './phone.ts'
+import {Pilot} from './pilot.ts'
+import {Sight} from './sight.ts'
+import {Way} from './solid.ts'
+import {Tape} from './tape.ts'
+import {Vec} from './vector.ts'
+import {ActorInput, FRIENDS, HZ, Word, makeInputs} from './wire.ts'
+
+// Two friends a step apart on flat ground, and nobody else.
+function twoFriends() {
+	const game = new Game(createTestLand())
+	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+	game.join(1, Option.some({x: 1, y: 0, yaw: 0, z: 0}))
+	return game
+}
+
+function gestureOf(word: number) {
+	const input = new ActorInput()
+	input.word = word
+	return input.gesture
+}
+
+function fell(game: Game, slot: number) {
+	const fighter = Option.getOrThrow(game.m.fighter(slot))
+	fighter.hp = 0
+	fighter.dead = true
+}
+
+function wait(game: Game, steps: number, asked: readonly ActorInput[] = makeInputs()) {
+	forRange(0, steps, () => {
+		game.step(asked)
+	})
+}
+
+describe('land contract', () => {
+	it.each([1.2, 18])('rescues a held stick once from a %d m bank and lets the body turn away', height => {
+		const game = new Game({
+			...createTestLand(),
+			floor: (x: number) => (x < 3 ? height : -Infinity),
+			water: Function.constant(0)
+		})
+		game.join(0, Option.some({x: 0, y: height, yaw: 0, z: 0}))
+		const input = new ActorInput()
+		input.x = 1
+		input.lock = -1
+		const me = Option.getOrThrow(game.m.fighter(0))
+		wait(game, HZ * 2, [input])
+		const saved: number = me.ground.returned
+		assert.isAbove(saved, 0)
+		wait(game, HZ * 8, [input])
+		assert.strictEqual(me.ground.returned, saved)
+		assert.isBelow(me.place.x, 3)
+		input.x = -1
+		wait(game, HZ, [input])
+		assert.isBelow(me.place.x, 0)
+	})
+
+	it('keeps new arrivals apart even before the first step, and separates a shared landing', () => {
+		const game = new Game(createTestLand())
+		game.join(0)
+		game.join(1)
+		const a = Option.getOrThrow(game.m.fighter(0))
+		const b = Option.getOrThrow(game.m.fighter(1))
+		assert.isAtLeast(a.place.distance(b.place), 2)
+		assert.isAtMost(a.place.distance(b.place), 3)
+		b.place.set(a.place)
+		wait(game, HZ)
+		assert.isAbove(a.place.distance(b.place), 0.95)
+	})
+
+	it('does not carry a standing friend along when another walks through', () => {
+		const game = twoFriends()
+		const input = new ActorInput()
+		input.x = 1
+		wait(game, HZ, [input])
+		assert.strictEqual(game.v[1]?.x, 1)
+		assert.isAbove(Option.getOrThrow(game.m.fighter(0)).place.x, 1)
+	})
+
+	it('does not give way off a narrow ledge', () => {
+		const game = new Game({
+			...createTestLand(),
+			floor: (x: number) => (Math.abs(x) < 0.31 ? 1.2 : -Infinity),
+			water: Function.constant(0)
+		})
+		for (const slot of [0, 1]) game.join(slot, Option.some({x: slot * 0.2, y: 1.2, yaw: 0, z: 0}))
+		wait(game, HZ)
+		for (const slot of [0, 1]) {
+			const me = Option.getOrThrow(game.m.fighter(slot))
+			assert.isBelow(Math.abs(me.place.x), 0.31)
+			assert.isBelow(me.ground.returned, 0)
+		}
+	})
+
+	it('puts a friend or an enemy back on the last firm deck, even across a checkpoint in midair', () => {
+		const land = {
+			...createTestLand(),
+			floor: (x: number) => (Math.abs(x) < 3 ? 1.2 : -Infinity),
+			water: Function.constant(0)
+		}
+		for (const slot of [0, FRIENDS]) {
+			const game = new Game(land)
+			game.join(slot, Option.some({x: 0, y: 1.2, yaw: 0, z: 0}))
+			const body = Option.getOrThrow(game.m.fighter(slot))
+			body.place.x = 1.5
+			wait(game, 10)
+			body.place.x = 4
+			wait(game, 6)
+			const saved = new Float64Array(game.size)
+			game.save(saved)
+			const restored = new Game(land)
+			assert.isTrue(restored.load(saved))
+			for (const world of [game, restored]) {
+				const fighter = Option.getOrThrow(world.m.fighter(slot))
+				wait(world, HZ - 7)
+				assert.closeTo(fighter.place.x, 1.5, 0.01)
+				assert.closeTo(fighter.place.y, 1.2, 0.01)
+				assert.strictEqual(fighter.alt, 0)
+				assert.isAbove(fighter.ground.splash, 0)
+			}
+		}
+	})
+
+	it('reports exact ground elevations, stairs, ledges, drops and solid clearances', () => {
+		const land = createTestLand()
+		assert.strictEqual(land.floor(0, 0, 0), 0)
+		assert.isAbove(land.floor(0, 12, 2), 1)
+		assert.isAbove(land.floor(0, 22, 4), land.floor(0, 20, 4))
+		assert.strictEqual(land.floor(0, 100, 0), -Infinity)
+
+		const solids = land.near(0, 4, 4)
+		assert.isTrue(Array.isReadonlyArrayNonEmpty(solids))
+		const post = Array.findFirst(land.near(4.4, 2, 1), solid => solid.radius > 0)
+		assert.isTrue(Option.isSome(post))
+		Option.map(post, found => {
+			const hit = found.gap(4.4 + 0.5, 1, 2, new Way())
+			assert.closeTo(hit.d, 0.5 - 0.16, 1e-4)
+			assert.closeTo(hit.x, 1, 1e-4)
+		})
+		assert.strictEqual(BODY_RADIUS, 0.34)
+	})
+})
+
+describe('a held stick and an upward flick', () => {
+	it('keeps walking while the stick is held and stops asking when it goes quiet', () => {
+		const game = twoFriends()
+		const asked = makeInputs()
+		const input = Option.getOrThrow(Array.head(asked))
+		input.z = 1
+		wait(game, 60, asked)
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		assert.isAbove(hero.place.z, 0.5)
+		input.z = 0
+		wait(game, 1, asked)
+		assert.strictEqual(hero.want.length(), 0)
+	})
+
+	it('keeps an explicit parry distinct from jumping when nothing threatens', () => {
+		for (const word of [Word.Guard, Word.Jump, Word.Parry]) {
+			const hero = Option.getOrThrow(twoFriends().m.fighter(0))
+			const pilot = new Pilot(hero, () => [])
+			pilot.input.ask(gestureOf(word))
+			pilot.listen(0)
+			pilot.step(0)
+			assert.strictEqual(hero.act.name, word === Word.Guard ? 'parry' : 'leap')
+		}
+	})
+
+	it('remembers a jump even with a still stick, until release, dash or death', () => {
+		const hero = Option.getOrThrow(twoFriends().m.fighter(0))
+		const pilot = new Pilot(hero, () => [])
+		const seed = new Float64Array(64)
+		for (const word of [Word.Let, Word.Drop, Word.Dodge]) {
+			pilot.input.word = Word.Jump
+			pilot.listen(0)
+			pilot.step(0)
+			pilot.keep(new Tape(seed, {loads: false}))
+			const other = new Pilot(hero, () => [])
+			other.keep(new Tape(seed, {loads: true}))
+			assert.isTrue(other.jumpHeld)
+			other.input.word = word
+			other.listen(9)
+			assert.isFalse(other.jumpHeld)
+		}
+		hero.dead = true
+		pilot.settle()
+		assert.isFalse(pilot.jumpHeld)
+	})
+
+	it('rejects a checkpoint of the same size under different combat rules', () => {
+		const game = twoFriends()
+		const seed = new Float64Array(game.size)
+		game.save(seed)
+		seed[Number.decrement(seed.length)] = 0
+		assert.isFalse(game.load(seed))
+	})
+})
+
+describe('meeting in the square', () => {
+	it('a returning friend does not aim at a new enemy in the same place', () => {
+		const land = createTestLand()
+		const game = new Game(land)
+		game.start(1, 1)
+		const input = new ActorInput()
+		input.lock = FRIENDS
+		game.m.hear(0, input)
+		const friend = Option.getOrThrow(game.m.fighter(0))
+		wait(game, 1)
+		assert.strictEqual(friend.foe.slot, FRIENDS)
+		game.m.leave(0)
+		game.m.raise(FRIENDS, 100, Option.some(land.start.foe), 0)
+		game.m.resume(0)
+		game.m.heard(0, input)
+		assert.strictEqual(input.lock, -1)
+		assert.strictEqual(friend.foe.slot, -1)
+	})
+
+	it('leaves room for friends and offers the next arrival a fight even with a friend still beside the ink', () => {
+		const land = createTestLand()
+		const game = new Game({...land, encounters: [{at: land.start.foe, radius: 7, sand: false}]})
+		game.start(1)
+		game.encounter()
+		wait(game, 1)
+		fell(game, FRIENDS)
+		wait(game, HZ * 4)
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS]?.dead)
+		assert.isTrue(game.join(1))
+		const first = Option.getOrThrow(Array.get(game.v, 0))
+		const next = Option.getOrThrow(Array.get(game.v, 1))
+		assert.isTrue(Number.between(Math.hypot(first.x - next.x, first.z - next.z), {maximum: 3, minimum: 2}))
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS].on)
+		assert.isFalse(game.v[FRIENDS].dead)
+	})
+})
+
+describe('friends help each other up', () => {
+	it('never waits more than five seconds, even if the last friend falls just before the deadline', () => {
+		const game = new Game(createTestLand())
+		game.start(2, 0)
+		fell(game, 0)
+		wait(game, Number.decrement(5 * HZ))
+		assert.isTrue(game.v[0]?.dead)
+		fell(game, 1)
+		wait(game, 1)
+		assert.isFalse(game.v[0].dead)
+	})
+
+	it('lifts after a second and a half beside him, and starts over when he who lifts strikes', () => {
+		const game = twoFriends()
+		fell(game, 0)
+		wait(game, AID.hold - 5)
+		assert.strictEqual(game.friends[0]?.held, AID.hold - 5)
+
+		const asked = makeInputs()
+		asked[1]?.ask(gestureOf(Word.Cut))
+		wait(game, 1, asked)
+		assert.strictEqual(game.friends[0]?.held, 0)
+		// Until his cut is over he does not help.
+		while ((game.friends[0]?.held ?? 0) === 0) wait(game, 1)
+		wait(game, AID.hold - 2)
+		assert.isTrue(game.v[0]?.dead)
+
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const copy = new Game(createTestLand())
+		assert.isTrue(copy.load(page))
+		for (const one of [game, copy]) {
+			wait(one, 1)
+			assert.strictEqual(one.v[0]?.hp, 100)
+			assert.strictEqual(one.v[0]?.immune, AID.immune)
+		}
+	})
+
+	it('gets up some way off when nobody comes', () => {
+		const game = new Game(createTestLand())
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		game.join(1, Option.some({x: 0, y: 0, yaw: 0, z: 9}))
+		fell(game, 0)
+		wait(game, Number.decrement(AID.wait))
+		const view = Option.getOrThrow(Array.get(game.v, 0))
+		assert.isTrue(view.dead)
+		const before = Struct.pick(view, ['x', 'z'])
+		wait(game, 1)
+		assert.isFalse(view.dead)
+		const far = Math.hypot(before.x - view.x, before.z - view.z)
+		assert.isTrue(Number.between(far, {maximum: AID.max + 0.01, minimum: AID.min - 0.01}))
+	})
+
+	it('starts over when all lie there, with the enemy whole again', () => {
+		const game = twoFriends()
+		game.join(FRIENDS, Option.some({x: 5, y: 0, yaw: 0, z: 0}))
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+		foe.hp = 11
+		fell(game, 0)
+		fell(game, 1)
+		wait(game, Number.decrement(AID.wipe))
+		assert.isTrue(game.v[0]?.dead)
+		wait(game, 1)
+		assert.strictEqual(game.v[0].hp, 100)
+		assert.strictEqual(game.v[1]?.hp, 100)
+		assert.strictEqual(Option.getOrThrow(Array.get(game.v, FRIENDS)).hp, foe.full)
+	})
+})
+
+describe('what a friend asks', () => {
+	it('counts a step once and refuses a defence that comes after its step', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		forRange(1, 13, tick => {
+			sender.put(tick, {gesture: tick === 4 ? gestureOf(Word.Parry) : 0, stick: 0, to: new Vec()})
+		})
+		assert.deepStrictEqual(receiver.hear(sender.packet(6), 6, 5), Option.some(true))
+		assert.strictEqual(receiver.refused, 1)
+		assert.deepStrictEqual(receiver.hear(sender.packet(6), 6, 5), Option.some(false))
+		assert.strictEqual(receiver.refused, 1)
+		assert.deepStrictEqual(receiver.hear(sender.packet(12), 12, 5), Option.some(true))
+		assert.deepStrictEqual(receiver.hear(sender.packet(9), 12, 5), Option.some(false))
+	})
+
+	it('carries a late stick for at most its unplayed duration without replaying the parry', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		sender.put(6, {gesture: gestureOf(Word.Parry), stick: 83, to: new Vec()})
+		receiver.hear(sender.packet(6), 30, 30)
+		forRange(31, 38, tick => {
+			receiver.carry(tick)
+		})
+		assert.strictEqual(receiver.asked(31).stick, 83)
+		assert.strictEqual(receiver.asked(31).gesture, 0)
+		assert.strictEqual(receiver.asked(36).stick, 83)
+		assert.isFalse(receiver.has(37))
+	})
+
+	it('refuses what nobody could have sent', () => {
+		const sender = new Commands()
+		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700, to: new Vec()})
+		const good = sender.packet(3)
+		const none = Option.none<boolean>()
+		assert.deepStrictEqual(new Commands().hear(good.subarray(0, -1), 3, 0), none)
+		assert.deepStrictEqual(new Commands().hear(new Uint8Array([...good, 0]), 3, 0), none)
+		assert.deepStrictEqual(new Commands().hear(new Uint8Array(600), 3, 0), none)
+		assert.deepStrictEqual(new Commands().hear(good, 3, 0), Option.some(true))
+	})
+
+	it('brings a hook where it was shown, and refuses one that nobody could have thrown', () => {
+		const sent = new ActorInput()
+		sent.word = Word.Hook
+		sent.side = 3
+		sent.to.put(12.015625, 6.5, -40.25)
+		const sender = new Commands()
+		sender.put(3, {gesture: sent.gesture, stick: 0, to: sent.to})
+		const receiver = new Commands()
+		assert.deepStrictEqual(receiver.hear(sender.packet(3), 3, 0), Option.some(true))
+		const got = new ActorInput()
+		receiver.get(3, got)
+		assert.deepStrictEqual(Struct.pick(got, ['side', 'who', 'word']), {side: 3, who: -1, word: Word.Hook})
+		assert.deepStrictEqual(Struct.pick(got.to, ['x', 'y', 'z']), Struct.pick(sent.to, ['x', 'y', 'z']))
+		sent.who = FRIENDS + 2
+		got.ask(sent.gesture)
+		assert.strictEqual(got.who, FRIENDS + 2)
+		for (const wrong of [
+			{gesture: gestureOf(Word.Hook) + 7, stick: 0, to: sent.to},
+			{gesture: gestureOf(Word.Hook), stick: 0, to: new Vec(0, Infinity, 0)}
+		]) {
+			sender.put(3, wrong)
+			assert.deepStrictEqual(new Commands().hear(sender.packet(3), 3, 0), Option.none<boolean>())
+		}
+	})
+
+	it('comes back as it was sent', () => {
+		const input = new ActorInput()
+		input.steer(200 * 256 + 90)
+		input.lock = FRIENDS + 2
+		input.word = Word.Let
+		input.way = -1.25
+		input.held = 400
+		const back = new ActorInput()
+		back.steer(input.stick)
+		back.ask(input.gesture)
+		assert.closeTo(back.x, input.x, 0.01)
+		assert.closeTo(back.z, input.z, 0.01)
+		assert.closeTo(back.way, input.way, 1e-4)
+		assert.strictEqual(back.lock, input.lock)
+		assert.strictEqual(back.word, input.word)
+		assert.strictEqual(back.held, input.held)
+	})
+})
+
+describe('whom a phone has', () => {
+	it('takes in the whole fight, however far it reaches, and nobody else', () => {
+		const game = new Game(createTestLand())
+		const row = [0, 30, 35, 40, 70] as const
+		Array.forEach(row, (z, slot) => {
+			game.join(slot, Option.some({x: 0, y: 0, yaw: 0, z}))
+		})
+		const sight = new Sight()
+		assert.isTrue(sight.look(game, 0))
+		sight.take()
+		const seen = Array.map(row, (_z, slot) => sight.sees(slot))
+		assert.deepStrictEqual(seen, [true, true, true, true, false])
+		assert.isFalse(sight.look(game, 0))
+		game.leave(3)
+		assert.isTrue(sight.look(game, 0))
+	})
+})
+
+describe('portable maths', () => {
+	it('matches host transcendentals within ulp bounds with portable deterministic exact math', () => {
+		for (const x of [-5.2, -1.23456, -0.3, 0, 0.3, 1.23456, 5.2, 100.5]) {
+			assert.closeTo(exactSin(x), Math.sin(x), 1e-12)
+			assert.closeTo(exactCos(x), Math.cos(x), 1e-12)
+			assert.closeTo(exactTan(x), Math.tan(x), 1e-11)
+			assert.closeTo(exactAtan(x), Math.atan(x), 1e-12)
+			assert.closeTo(exactExp(x * 0.1), Math.exp(x * 0.1), 1e-12)
+			assert.closeTo(exactTanh(x), Math.tanh(x), 1e-12)
+		}
+		assert.closeTo(exactAtan2(-0.7, -1.3), Math.atan2(-0.7, -1.3), 1e-12)
+		assert.closeTo(exactAsin(0.45), Math.asin(0.45), 1e-12)
+		assert.closeTo(exactAcos(0.45), Math.acos(0.45), 1e-12)
+		assert.closeTo(exactLog(2.75), Math.log(2.75), 1e-12)
+		assert.closeTo(exactPow(2.5, 3), 15.625, 1e-12)
+		assert.closeTo(exactPow(2.5, 1.5), 2.5 ** 1.5, 1e-12)
+		assert.closeTo(exactHypot(3, 4, 12), 13, 1e-12)
+	})
+})
+
+describe('a journal without changes', () => {
+	it('does not turn a fallen head after the last lock', () => {
+		const game = twoFriends()
+		game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: 3, z: 6}))
+		const asked = makeInputs()
+		Option.getOrThrow(Array.head(asked)).lock = FRIENDS
+		wait(game, 2, asked)
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		assert.isTrue(hero.sees)
+		fell(game, 0)
+		wait(game, 2, asked)
+		assert.isFalse(hero.sees)
+	})
+
+	it('carries a held stick and lock into both copies when a friend joins', () => {
+		const game = twoFriends()
+		game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: 3, z: 6}))
+		const asked = makeInputs()
+		const input = Option.getOrThrow(Array.head(asked))
+		input.x = 0.43
+		input.z = 0.9
+		input.lock = FRIENDS
+		wait(game, 9, asked)
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 1, page)
+		const journal = new Journal()
+		journal.begin(10)
+		wait(game, 3, asked)
+		phone.receive(journal.packet(12, new Sight(), 9))
+		forRange(10, 13, tick => phone.advance(tick, new ActorInput()))
+		game.save(page)
+		const copy = new Float64Array(game.size)
+		for (const other of [phone.closed, phone.live]) {
+			other.save(copy)
+			assert.deepStrictEqual(copy, page)
+		}
+	})
+})
