@@ -30,11 +30,11 @@ function across(eye: Spot, hero: Spot, other: Spot) {
 	const z = other.z - eye.z
 	const length = Math.hypot(dx, dy, dz)
 	// A shoulder or sword can already cross the near plane while its centre is behind it.
-	if (Math.hypot(x, y, z) < 1.5) return 1
+	const near = clamp((2.3 - Math.hypot(x, y, z)) / 0.9)
 	const t = (x * dx + y * dy + z * dz) / Number.max(0.01, length * length)
-	if (t < -0.2 || t >= 1) return 0
+	if (t < -0.2 || t >= 1) return near
 	const gap = Math.hypot(x - dx * t, (y - dy * t) * 0.55, z - dz * t)
-	return 0.95 * clamp((1.13 - gap) / 0.42) * clamp(((1 - t) * length) / 0.4)
+	return Number.max(near, 0.95 * clamp((1.13 - gap) / 0.42) * clamp(((1 - t) * length) / 0.4))
 }
 
 export class Actors {

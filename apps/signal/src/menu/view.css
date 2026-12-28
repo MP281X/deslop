@@ -223,6 +223,20 @@ body {
 	transition: filter 170ms linear;
 }
 
+/* Let the assembled figure keep its stride between graphics milestones.
+   Translate is independent of the transforms that bring the pieces in. */
+@media (prefers-reduced-motion: no-preference) {
+	#cover:not([data-rest], .clear, .done) #actor {
+		animation: stride 380ms ease-in-out infinite alternate;
+	}
+}
+
+@keyframes stride {
+	to {
+		translate: 0 -0.5dvh;
+	}
+}
+
 #cover[data-rest] .run {
 	filter: opacity(0);
 }

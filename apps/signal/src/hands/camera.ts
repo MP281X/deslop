@@ -10,7 +10,7 @@ import type {Framed, Standing} from './subject.ts'
 import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
-import {clamp, larger} from '#rules/math.ts'
+import {clamp, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // A damped follower with a physical acceleration limit. Integrate the
@@ -24,10 +24,18 @@ class Slide {
 		this.speed = 0
 	}
 
-	move(goal: number, dt: number, rate: number, limit: number) {
+	move(goal: number, seconds: number, rate: number, limit: number, top = 13) {
+		// During a long frame keep each integration inside the damping limit.
+		const steps = seconds > 0.025 ? 2 : 1
+		const dt = seconds / steps
+		this.advance(goal, dt, rate, limit, top)
+		if (steps === 2) this.advance(goal, dt, rate, limit, top)
+	}
+
+	private advance(goal: number, dt: number, rate: number, limit: number, top: number) {
 		// Brake in time even when a hook outruns the follower.
 		const gap = goal - this.value
-		const stop = Math.sqrt(1.6 * limit * Math.abs(gap))
+		const stop = smaller(top, Math.sqrt(1.6 * limit * Math.abs(gap)))
 		const acceleration = rate * (clamp((rate * gap) / 2, -stop, stop) - this.speed) * 2
 		const change = clamp(acceleration, -limit, limit) * dt
 		this.value += (this.speed + change / 2) * dt
@@ -52,7 +60,7 @@ export class Camera {
 	private reach = 0
 	private yaw = 0
 	private pitch = 0
-	near = 0.1
+	near = 1.1
 
 	constructor(land: Scenery) {
 		this.room = new Room(land)
@@ -92,9 +100,17 @@ export class Camera {
 			this.y.reset(level)
 			this.z.reset(hero.place.z)
 		}
-		this.x.move(hero.place.x, dt, 18, 70)
-		this.y.move(level, dt, 13, 45)
-		this.z.move(hero.place.z, dt, 18, 70)
+		// The rope can tow the body faster than it can run. Follow it
+		// without steering the view or adding a kick at either end.
+		if (hero.act.flies) {
+			this.x.move(hero.place.x, dt, 27, 165, 40)
+			this.y.move(level, dt, 27, 165, 40)
+			this.z.move(hero.place.z, dt, 27, 165, 40)
+		} else {
+			this.x.move(hero.place.x, dt, 18, 70)
+			this.y.move(level, dt, 17, 52)
+			this.z.move(hero.place.z, dt, 18, 70)
+		}
 		const at = this.room.at.put(this.x.value, this.y.value + 1.28, this.z.value)
 		this.velocity.put(this.x.speed, this.y.speed, this.z.speed)
 
@@ -106,7 +122,7 @@ export class Camera {
 			back * Math.cos(this.track.yaw)
 		)
 		// In narrower alleys, open the occluder rather than looking down from above.
-		const reach = larger(2.85, length * this.room.reach(this.delta, this.velocity, dt))
+		const reach = larger(3.55, length * this.room.reach(this.delta, this.velocity, dt))
 		// A lift or ship moving past a still observer may open, not push the eye.
 		if (fresh || this.velocity.length() > 0.01 || this.yaw !== this.track.yaw || this.pitch !== this.track.pitch) {
 			this.reach = reach
@@ -116,7 +132,7 @@ export class Camera {
 		if (fresh) this.arm.reset(reach)
 		this.arm.move(this.reach, dt, this.arm.value > this.reach ? 7 : 3, 18)
 		// Cut away only the space between the eye and an intervening wall.
-		this.near = larger(0.1, this.arm.value - larger(0.85, this.room.clear * length))
+		this.near = larger(1.1, this.arm.value - larger(0.85, this.room.clear * length))
 		this.view.eye.sum(at, this.delta, this.arm.value / length)
 		this.view.look(this.track.yaw, -this.track.pitch)
 	}
