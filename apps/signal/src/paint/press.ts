@@ -2,8 +2,9 @@
 // impact, then return it to the street with local coordinates for the ink.
 import {Array, Number} from 'effect'
 
-import type {Face, Surface} from './surface.ts'
+import type {Surface} from './surface.ts'
 
+import type {Face} from '#render/faces.ts'
 import {forRange} from '#rules/math.ts'
 import {Vec, roundPoint} from '#rules/vector.ts'
 

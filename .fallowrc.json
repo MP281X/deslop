@@ -8,8 +8,8 @@
 		"tools/lint/src/repository.ts",
 		"tools/create/app/template/src/server.ts",
 		"apps/*/src/web/document.ts",
-		// Vite spawns Signal's stretch worker dynamically via new URL('worker.ts', import.meta.url).
-		"apps/signal/src/stretch/worker.ts",
+		// Vite spawns Signal's workers dynamically via new URL('worker.ts', import.meta.url).
+		"apps/signal/src/{sound,stretch}/worker.ts",
 		// The HTML in document.ts links a public page's own sheet.
 		"apps/*/src/*/view.css",
 		// The gallery page draws the primitives from this module.
