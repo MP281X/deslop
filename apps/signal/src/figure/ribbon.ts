@@ -12,7 +12,7 @@ import {Vec} from '#rules/vector.ts'
 const KNOTS = 16
 const LAST = 15
 // Metres a knot may go in one picture.
-export const KNOT_STEP = 0.15
+const KNOT_STEP = 0.15
 // The two waves that run down a band, as every knot has them.
 const WAVES = Array.makeBy(KNOTS, i => ({
 	cos5: exactCos((i / LAST) * 5),

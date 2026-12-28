@@ -9,7 +9,7 @@ import type {KindName} from '#rules/body.ts'
 const CLOTH = {full: 'land_cloth_full', heavy: 'land_cloth_heavy', light: 'land_cloth'} as const
 
 // What the edge meets, light, heavy and fully loaded.
-type Meets = {readonly full: SoundKind; readonly heavy: SoundKind; readonly light: SoundKind}
+export type Meets = {readonly full: SoundKind; readonly heavy: SoundKind; readonly light: SoundKind}
 
 export type Voice = {
 	// Of the half of him that is only drawn: what the edge meets there, and how he steps on it.
@@ -81,5 +81,33 @@ export const VOICES: Readonly<Record<typeof KindName.Type, Voice>> = {
 	},
 	first: PLAIN,
 	half: HALF_VOICE,
-	hero: PLAIN
+	hero: PLAIN,
+	torn: {
+		drawn: Option.none(),
+		land: {full: 'land_torn_full', heavy: 'land_torn_heavy', light: 'land_torn'},
+		leads: {
+			line0: {kind: 'torn_turn', most: 0.42},
+			line1: {kind: 'torn_turn', most: 0.42},
+			sheet: {kind: 'torn_sheet', most: 1.3}
+		},
+		out: Option.none(),
+		says: {
+			beckon: 'torn_turn',
+			broken: 'torn_broken',
+			cut: 'torn_cut',
+			dash: 'torn_slide',
+			dashend: 'torn_slide',
+			die: 'torn_die',
+			down: 'torn_broken',
+			flop: 'torn_flop',
+			heavy: 'torn_cut',
+			jump: 'torn_slide',
+			land: 'torn_slide',
+			red: 'torn_red',
+			stagger: 'torn_broken',
+			step: 'torn_slide',
+			through: 'torn_through',
+			white: 'torn_white'
+		}
+	}
 }

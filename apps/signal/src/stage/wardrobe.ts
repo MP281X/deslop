@@ -1,11 +1,12 @@
 // The bodies of the enemies, sent for while whoever wears them is still out of sight.
-import {Array, Effect, MutableHashMap, Option, pipe} from 'effect'
+import {Array, Effect, Exit, MutableHashMap, Option, pipe} from 'effect'
 
 import {FOE_LOOK, LOOKS} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import type {Standing} from '#hands/subject.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {Encounter} from '#rules/land.ts'
+import {LEASH} from '#rules/many.ts'
 
 // Metres at which a body is sent for.
 const ASKS = 260
@@ -23,10 +24,11 @@ export class Wardrobe<E> {
 		this.encounters = encounters
 	}
 
+	// Who may be within so many metres, for he follows a friend a little way off his ground.
 	private near(at: Place, metres: number) {
 		return pipe(
 			this.encounters,
-			Array.filter(fight => Math.hypot(fight.at.x - at.x, fight.at.z - at.z) < metres),
+			Array.filter(fight => Math.hypot(fight.at.x - at.x, fight.at.z - at.z) < metres + fight.radius + LEASH),
 			Array.map(fight => LOOKS[(ENEMY_KINDS[fight.kind] ?? ENEMY_KINDS[0]).name])
 		)
 	}
@@ -47,15 +49,17 @@ export class Wardrobe<E> {
 		)
 		for (const look of looks) MutableHashMap.set(this.bodies, look, false)
 		return Array.map(looks, look =>
-			this.load(look).pipe(
-				Effect.tap(() => Effect.sync(() => MutableHashMap.set(this.bodies, look, true))),
-				Effect.tapError(() => Effect.sync(() => MutableHashMap.remove(this.bodies, look)))
+			Effect.onExit(this.load(look), exit =>
+				Effect.sync(() => {
+					if (Exit.isSuccess(exit)) MutableHashMap.set(this.bodies, look, true)
+					else MutableHashMap.remove(this.bodies, look)
+				})
 			)
 		)
 	}
 
 	// Nobody is drawn beyond 120 metres.
 	ready(at: Place) {
-		return Array.every(this.near(at, 125), look => pipe(this.bodies, MutableHashMap.get(look), Option.contains(true)))
+		return Array.every(this.near(at, 120), look => pipe(this.bodies, MutableHashMap.get(look), Option.contains(true)))
 	}
 }

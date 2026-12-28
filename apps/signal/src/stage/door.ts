@@ -148,6 +148,13 @@ export class Door {
 		})
 	}
 
+	// What the picture just drawn has cost, in milliseconds.
+	spent(cost: {readonly graphics: number; readonly work: number}) {
+		Option.map(this.room, room => {
+			room.practice.spent(cost)
+		})
+	}
+
 	get look() {
 		return (
 			Option.exists(this.room, room => room.practice.shows.ink) ? {flip: true, red: 1, style: 0} : {}

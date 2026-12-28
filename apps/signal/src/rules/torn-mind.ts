@@ -24,15 +24,19 @@ const QUARTER = Math.PI / 2
 
 type Turn = {readonly mine: boolean}
 
+// How fast it comes, open.
+function comes(range: number) {
+	if (range > 6.5) return WALKS
+	if (range > OUTER + 0.6) return 1.6
+	return range < 2.4 ? -1.2 : 0
+}
+
 export class TornMind extends Mind {
 	protected readonly pairs = false
 	// Another blow follows the one before.
 	private again = false
 	// Whether it was free to do anything of its own in this step.
 	private free = false
-	// Where the sheet comes down, and which way it lies.
-	private readonly fall = new Vec()
-	private lies = 0
 	private readonly out = new Way()
 
 	constructor(me: Fighter, table: Table, dice: Dice) {
@@ -56,14 +60,14 @@ export class TornMind extends Mind {
 
 	private sheet(to: number) {
 		this.me.strike('sheet')
-		this.lies = to
-		this.fall.set(this.me.place)
+		this.me.tear.lies = to
+		this.me.tear.fall.set(this.me.place)
 		this.settleOver(this.me.act, 1)
 		this.me.turnThin(0)
 		this.announce()
 		const event = this.table.chronicle.say('sheet', this.me, {
 			along: new Vec(exactSin(to), 0, exactCos(to)),
-			at: this.fall
+			at: this.me.tear.fall
 		})
 		event.yaw = to
 		event.ms = this.me.act.def.touch * 1000
@@ -73,17 +77,21 @@ export class TornMind extends Mind {
 	// under it; to the sides it goes along with him a little longer.
 	private settleOver(act: Act, dt: number) {
 		if (act.t > 1.2) return
-		const s = exactSin(this.lies)
-		const c = exactCos(this.lies)
+		const s = exactSin(this.me.tear.lies)
+		const c = exactCos(this.me.tear.lies)
 		const him: Fighter = this.me.foe
 		const x = him.place.x - this.me.place.x
 		const z = him.place.z - this.me.place.z
-		const fromX = this.fall.x - this.me.place.x
-		const fromZ = this.fall.z - this.me.place.z
+		const fromX = this.me.tear.fall.x - this.me.place.x
+		const fromZ = this.me.tear.fall.z - this.me.place.z
 		const off = fromX * c - fromZ * s
 		const ahead = act.t < 0.84 ? clamp(x * s + z * c + 1.25, 1.6, 6.6) : fromX * s + fromZ * c
 		const aside = off + clamp(x * c - z * s - off, -dt * 8, dt * 8)
-		this.fall.put(this.me.place.x + s * ahead + c * aside, this.me.place.y, this.me.place.z + c * ahead - s * aside)
+		this.me.tear.fall.put(
+			this.me.place.x + s * ahead + c * aside,
+			this.me.place.y,
+			this.me.place.z + c * ahead - s * aside
+		)
 	}
 
 	// The sky open over both, even ground under him, and a way to him.
@@ -251,20 +259,17 @@ export class TornMind extends Mind {
 		const [from, till] = act.def.roams
 		if (act.t >= till) return
 		this.settleOver(act, DT)
-		if (act.t < from + 0.3) this.me.faceTo(this.lies)
+		if (act.t < from + 0.3) this.me.faceTo(this.me.tear.lies)
 		const left = larger(0.05, till - 0.08 - act.t)
-		const x = (this.fall.x - this.me.place.x) / left
-		const z = (this.fall.z - this.me.place.z) / left
+		const x = (this.me.tear.fall.x - this.me.place.x) / left
+		const z = (this.me.tear.fall.z - this.me.place.z) / left
 		const speed = exactHypot(x, z)
 		const share = speed > 9.5 ? 9.5 / speed : 1
 		this.me.want.put(x * share, 0, z * share)
 	}
 
 	private fedUp(turn: Turn) {
-		if (!this.me.bore && !this.me.enough) return false
-		this.me.bore = false
-		this.me.enough = false
-		this.me.steel = larger(this.me.steel, 0.3)
+		if (!this.snaps(0.3)) return false
 		if (this.dice.roll() < 0.5 && turn.mine) this.line()
 		else this.slides()
 		return true
@@ -342,21 +347,13 @@ export class TornMind extends Mind {
 			return
 		}
 		const sway = exactSin(this.me.time * 1.7) * 0.5
-		const speed = this.comes(range)
+		const speed = comes(range)
 		this.go(s * speed + c * sway, c * speed - s * sway)
 		this.me.faceTo(to)
-	}
-
-	private comes(range: number) {
-		if (range > 6.5) return WALKS
-		if (range > OUTER + 0.6) return 1.6
-		return range < 2.4 ? -1.2 : 0
 	}
 
 	override keep(tape: Tape) {
 		super.keep(tape)
 		this.again = tape.flag({on: this.again})
-		tape.vec(this.fall)
-		this.lies = tape.num(this.lies)
 	}
 }

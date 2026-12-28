@@ -417,12 +417,15 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				return full
 			}
 		}
+		function graphicsMs() {
+			return Option.match(engine.chip, {onNone: Function.constant(-1), onSome: chip => chip.ms})
+		}
 		options.watch.watches(window => {
 			const hour = hourOf(seen.seconds)
 			return {
 				device: world.hands.device,
 				...crowdOf(seen.standing),
-				graphics: Option.match(engine.chip, {onNone: Function.constant(-1), onSome: chip => chip.ms}),
+				graphics: graphicsMs(),
 				height: canvas.height,
 				ink: seen.ink,
 				loading: loader.busy(),
@@ -580,10 +583,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					...colour,
 					cage: world.actors.cage,
 					...door.look,
+					bank: world.camera.bank,
+					clearSteps: world.camera.clearSteps,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
 					near: world.camera.near,
-					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30),
+					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 11),
 					sink: sheet.sink
 				},
 				time: frameStart / 1000
@@ -594,7 +599,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seen.metres = metres
 			seen.seconds = focus.seconds
 			seen.standing = standing
-			sheet.spent(nowMs() - frameStart)
+			const work = nowMs() - frameStart
+			sheet.spent(work)
+			door.spent({graphics: graphicsMs(), work})
 			options.watch.mark(Step.Menu)
 
 			rafId.current = requestAnimationFrame(stepFrame)

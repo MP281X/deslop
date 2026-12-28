@@ -8,6 +8,7 @@ import type {Air, Cut} from './sheet.ts'
 import type {Body} from '#rules/body.ts'
 import {exactCos, exactExp, exactSin} from '#rules/exact.ts'
 import {f32, forRange, larger, lerp, smooth} from '#rules/math.ts'
+import type {Motion} from '#rules/motion.ts'
 import type {Rig} from '#rules/skeleton.ts'
 import {FLAT} from '#rules/swing.ts'
 import {Vec} from '#rules/vector.ts'
@@ -21,7 +22,7 @@ export class Paper extends Sheet {
 	// The ground under every point as it lies, a quarter of them asked anew each time.
 	private readonly lows: Float32Array
 	private readonly place = new Vec()
-	private readonly turn = 0
+	private quarter = 0
 	private spread = 1
 	private readonly farFlat: Float32Array
 	private readonly lengthsFlat: Float32Array
@@ -97,15 +98,16 @@ export class Paper extends Sheet {
 		else this.lows.set(Array.replicate(-Infinity, this.lows.length))
 	}
 
-	private shift(j: number, by: number) {
+	private haul(j: number, by: number) {
 		this.points[j] = f32(this.points, j) + by
 		this.old[j] = f32(this.old, j) + by
 	}
 
 	// The wind draws the hem taut as it hits: it lies where the blow is, which knows nothing of cloth.
 	private flatten(rig: Rig) {
-		const {lands, over, up} = this.body.act.def.soars
-		const share = smooth(this.body.act.t, over, lands) * (1 - smooth(this.body.act.t, up, up + 0.18))
+		const soars: Motion['soars'] = this.body.act.def.soars
+		const share =
+			smooth(this.body.act.t, soars.over, soars.lands) * (1 - smooth(this.body.act.t, soars.up, soars.up + 0.18))
 		if (share === 0) return
 		const s = exactSin(this.body.yaw)
 		const c = exactCos(this.body.yaw)
@@ -114,21 +116,21 @@ export class Paper extends Sheet {
 			const col = i % this.cut.cols
 			const back = row / Number.decrement(this.cut.rows)
 			const along = lerp(FLAT.before, FLAT.behind, back)
-			const aside = ((2 * col) / Number.decrement(this.cut.cols) - 1) * lerp(FLAT.narrow, FLAT.wide, back)
+			const aside = Number.decrement((2 * col) / Number.decrement(this.cut.cols)) * lerp(FLAT.narrow, FLAT.wide, back)
 			this.place.put(this.body.place.x + aside * c + along * s, 0, this.body.place.z + along * c - aside * s)
 			const low = rig.low(this.place) + 0.045 + 0.02 * exactSin(col * 2.4 + row * 0.4)
-			this.shift(i * 3, share * (this.place.x - f32(this.points, i * 3)))
-			this.shift(Number.increment(i * 3), share * (low - f32(this.points, Number.increment(i * 3))))
-			this.shift(i * 3 + 2, share * (this.place.z - f32(this.points, i * 3 + 2)))
+			this.haul(i * 3, share * (this.place.x - f32(this.points, i * 3)))
+			this.haul(Number.increment(i * 3), share * (low - f32(this.points, Number.increment(i * 3))))
+			this.haul(i * 3 + 2, share * (this.place.z - f32(this.points, i * 3 + 2)))
 		})
 	}
 
 	// Lying, each of its points is on what is under it, steps too. What it has come to lie on it stays on.
 	private settle() {
 		const falls = !this.body.dead && this.body.act.t < this.body.act.def.soars.lands
-		this.turn = Number.increment(this.turn) % 4
+		this.quarter = Number.increment(this.quarter) % 4
 		forRange(0, this.lows.length, i => {
-			if (i % 4 === this.turn) {
+			if (i % 4 === this.quarter) {
 				const low = this.under(f32(this.points, i * 3), f32(this.points, i * 3 + 2))
 				this.lows[i] = falls ? low : larger(f32(this.lows, i), low)
 			}

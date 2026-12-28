@@ -3,6 +3,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 
 import type {FigurePack} from '#figure/packs.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
+import type {Faces} from '#render/faces.ts'
 import type {BlockDrawing, BlockDrip, BlockLayer, BlockModel, MotionRow} from '#render/pack.ts'
 import type {StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
@@ -35,6 +36,7 @@ export type DrawCallEncoded = Omit<DrawCall, 'c'> & {readonly c: Vec3 | undefine
 
 export type TerrainLayerEncoded = {
 	readonly draws: readonly DrawCallEncoded[]
+	readonly faces: Faces
 	readonly index: ArrayBuffer | ArrayBufferView | undefined
 	readonly kind: string
 	readonly vertex: ArrayBuffer | ArrayBufferView

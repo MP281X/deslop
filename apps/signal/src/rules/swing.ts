@@ -81,7 +81,13 @@ export class Swing {
 		if (this.me.fast > 0) this.through(act, others)
 		this.quake(act, speed)
 		if (falls) this.flop(act, others)
-		if (this.me.act !== act || act.name !== 'heavy' || !act.let || act.told) return
+		this.lets(act)
+	}
+
+	// The loaded blow is told once, as he lets it go.
+	private lets(before: Act) {
+		const act: Act = this.me.act
+		if (before !== act || act.name !== 'heavy' || !act.let || act.told) return
 		act.told = true
 		this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
 	}

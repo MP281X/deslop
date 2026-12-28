@@ -14,6 +14,7 @@ import {clamp, larger, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const LENGTH = 5.5
+const SHORTEST = 2.45
 
 export class Camera {
 	readonly view = new Framing()
@@ -75,6 +76,16 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
+	get bank() {
+		// A low lens can see through the side of a ridge beside the ray.
+		return (this.room.bank || this.view.eye.y < this.height + 0.35) && !this.clearSteps
+	}
+
+	// A clear flight needs no hole through the steps under the eye.
+	get clearSteps() {
+		return this.room.stairs && this.room.stop * this.length >= this.arm && this.arm > SHORTEST
+	}
+
 	private follow(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
 		if (state.reset) {
@@ -86,7 +97,7 @@ export class Camera {
 		const gap = this.height - level
 		const decay = Math.exp(-14 * dt)
 		const slope = this.rise + 14 * gap
-		this.height = level + (gap + slope * dt) * decay
+		this.height = level + clamp((gap + slope * dt) * decay, -0.55, 0.55)
 		this.rise = (this.rise - 14 * slope * dt) * decay
 		const at = this.room.at.put(hero.place.x, this.height + 1.28, hero.place.z)
 		const back = -this.length * Math.cos(this.track.pitch)
@@ -95,17 +106,17 @@ export class Camera {
 			this.length * Math.sin(this.track.pitch),
 			back * Math.cos(this.track.yaw)
 		)
-		// A wall shortens the boom immediately. Only its return takes time.
-		const reach = larger(0.08, this.length * this.room.reach(this.delta, dt))
+		// The hole, not a jump of the lens, takes care of sudden contact.
+		const reach = larger(SHORTEST, this.length * this.room.reach(this.delta, dt, state))
+		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {
-			// The wide probe brakes before contact. A hard obstruction
-			// always wins, even on a long frame or a fast orbit.
-			const brake = this.arm + (reach - this.arm) * (1 - Math.exp(-dt * 12))
-			this.arm = state.reset ? reach : smaller(brake, larger(0.08, this.room.stop * this.length))
 			this.clear = 0
+			const brake = (this.arm - reach) * (1 - Math.exp(-dt * 12))
+			const contact = this.arm - larger(SHORTEST, this.room.stop * this.length)
+			this.arm = state.reset ? reach : this.arm - smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
-			if (this.clear > 0.3) this.arm += smaller(this.arm * dt * 1.6, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
+			if (this.clear > 0.3) this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
 		}
 		this.view.eye.sum(at, this.delta, this.arm / this.length)
 		this.view.look(this.track.yaw, -this.track.pitch)

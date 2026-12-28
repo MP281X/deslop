@@ -1,6 +1,6 @@
 // Pick a single tree scale before any pass. The small overlap keeps a
 // previously visible scale until the eye has moved a metre and a half.
-import {Number, Function, MutableHashMap, Option} from 'effect'
+import {Number, Function, MutableHashMap, Option, Predicate} from 'effect'
 
 import type {BallTest} from './bundle.ts'
 import type {DrawCall, ResidentSlot, ResidentTerrain} from './streams.ts'
@@ -38,6 +38,10 @@ export function chooseCountry(areas: MutableHashMap.MutableHashMap<string, Resid
 export class Ranges {
 	private readonly indices = new Uint32Array(3 * 1024 * 1024)
 	private readonly gpu: GPUBuffer
+	// Grow the few foreground packets down from the other end. Only
+	// those need the shader that can cut a window through a bank.
+	private bank = this.indices.length
+	bankOpen = false
 	private sent = 0
 	// Metres the eye may go before they are listed anew.
 	travel = 0
@@ -53,7 +57,7 @@ export class Ranges {
 		this.sent = 0
 	}
 	append(layer: ResidentTerrain, draw: DrawCall) {
-		if (Option.isNone(layer.index) || this.used + draw.count > this.indices.length) return false
+		if (Option.isNone(layer.index) || this.used + draw.count > this.bank) return false
 		this.copy(layer, draw.first, draw.first + draw.count)
 		return true
 	}
@@ -61,7 +65,14 @@ export class Ranges {
 		this.indices.set(layer.source.subarray(from, to), this.used)
 		this.used += to - from
 	}
-	private front(layer: ResidentTerrain, draw: DrawCall, eye: Vec3, from: number, to: number) {
+	private front(
+		layer: ResidentTerrain,
+		draw: DrawCall,
+		eye: Vec3,
+		from: number,
+		to: number,
+		run: {readonly near: boolean}
+	) {
 		const faces: Float32Array = draw.planes
 		const [x, y, z] = eye
 		const cursor = {at: from, p: ((from - draw.first) / 3) * 4}
@@ -73,10 +84,12 @@ export class Ranges {
 			// It may come to face the eye before the lists are made anew.
 			const soon = this.travel * (Math.abs(nx) + Math.abs(ny) + Math.abs(nz))
 			if (x * nx + y * ny + z * nz + soon >= f32(faces, p + 3)) {
-				this.indices[this.used] = u32(layer.source, cursor.at)
-				this.indices[Number.increment(this.used)] = u32(layer.source, Number.increment(cursor.at))
-				this.indices[this.used + 2] = u32(layer.source, cursor.at + 2)
-				this.used += 3
+				const at = run.near ? this.bank - 3 : this.used
+				this.indices[at] = u32(layer.source, cursor.at)
+				this.indices[Number.increment(at)] = u32(layer.source, Number.increment(cursor.at))
+				this.indices[at + 2] = u32(layer.source, cursor.at + 2)
+				if (run.near) this.bank = at
+				else this.used += 3
 			}
 			cursor.at += 3
 			cursor.p += 4
@@ -84,28 +97,38 @@ export class Ranges {
 	}
 	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest, part = -1, eye = Option.none<Vec3>()) {
 		if (draw.balls.byteLength === 0) return this.append(layer, draw)
-		if (this.used + draw.count > this.indices.length) return false
-		const keep = (from: number, to: number) => {
+		if (this.used + draw.count > this.bank) return false
+		const keep = (from: number, to: number, run: {readonly near: boolean}) => {
+			if (to <= from) return
 			if (Option.isNone(eye)) this.copy(layer, from, to)
-			else this.front(layer, draw, eye.value, from, to)
+			else this.front(layer, draw, eye.value, from, to, run)
 		}
-		const at = {from: draw.first, i: 0, next: draw.first}
+		const at = {from: draw.first, i: 0, near: false, next: draw.first}
+		const origin = Option.getOrUndefined(eye)
 		const b: Float32Array = draw.balls
 		const end = draw.first + draw.count
 		while (at.i < b.length) {
 			const p: number = at.i
 			const to = smaller(end, at.next + PACKET)
-			if (
-				(part >= 0 && p % 16 !== 4 * part) ||
-				!sees(f32(b, p), f32(b, Number.increment(p)), f32(b, p + 2), f32(b, p + 3) + 0.2)
-			) {
-				if (at.next > at.from) keep(at.from, at.next)
-				at.from = to
+			const x = f32(b, p)
+			const y = f32(b, Number.increment(p))
+			const z = f32(b, p + 2)
+			const r = f32(b, p + 3) + 0.2
+			const visible = (part < 0 || p % 16 === 4 * part) && sees(x, y, z, r)
+			const near =
+				this.bankOpen &&
+				visible &&
+				Predicate.isNotUndefined(origin) &&
+				(x - origin[0]) ** 2 + (y - origin[1]) ** 2 + (z - origin[2]) ** 2 < (r + 8 + this.travel) ** 2
+			if (!visible || near !== at.near) {
+				keep(at.from, at.next, at)
+				at.from = visible ? at.next : to
+				at.near = near
 			}
 			at.i += 4
 			at.next = to
 		}
-		if (end > at.from) keep(at.from, end)
+		keep(at.from, end, at)
 		return true
 	}
 	draw(pass: Brush, start: number) {
@@ -114,6 +137,16 @@ export class Ranges {
 			pass.setIndexBuffer(this.gpu, 'uint32')
 			pass.drawIndexed(n, 1, start)
 		}
+	}
+	foreground(pass: Brush, program: GPURenderPipeline) {
+		const n = this.indices.length - this.bank
+		if (n === 0) return
+		const from = this.used
+		this.indices.copyWithin(from, this.bank)
+		this.used += n
+		this.bank = this.indices.length
+		pass.setPipeline(program)
+		this.draw(pass, from)
 	}
 	upload(queue: GPUQueue) {
 		if (this.used > this.sent) {

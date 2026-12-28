@@ -6,6 +6,8 @@ import type {HttpClient} from 'effect/http'
 
 import {Blade} from './blade.ts'
 import {makeBirds, makeWheat} from './country.ts'
+import {Embers} from './embers.ts'
+import {Flop} from './flop.ts'
 import {makeHills} from './hills.ts'
 import {Impacts, colourOf} from './impact.ts'
 import {Pen} from './pen.ts'
@@ -47,6 +49,8 @@ class Fight {
 	readonly stains: Stains
 	readonly prints = new Prints()
 	private readonly blades = new WeakMap<Fighter, Blade>()
+	private readonly embers: Embers
+	private readonly flop: Flop
 	private readonly land: Land
 	private readonly pen: Pen
 	private waves: Wave[] = []
@@ -54,6 +58,8 @@ class Fight {
 	constructor(pen: Pen, land: Land, engine: Engine) {
 		this.stains = new Stains(engine)
 		this.impacts = new Impacts(pen)
+		this.embers = new Embers(pen)
+		this.flop = new Flop(pen, land, this.embers)
 		this.pen = pen
 		this.land = land
 	}
@@ -84,6 +90,7 @@ class Fight {
 				if (event.n === 'dashend') blade.trail.stop()
 			})
 			if (event.n === 'wave') this.hear(event, frame)
+			this.flop.hear(event, frame)
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
 		}
 	}
@@ -111,6 +118,11 @@ class Fight {
 			this.pen.dip(one.colour)
 			this.blade(one.body).draw(frame.wall)
 		}
+		this.flop.draw(frame)
+		for (const one of frame.standing) {
+			if (one.body.kind.glides && !frame.calm) this.embers.shed(one, frame.wall, frame.seconds)
+		}
+		this.embers.draw(frame.wall)
 		this.impacts.draw(frame)
 		for (const one of frame.standing) {
 			const blade = this.blade(one.body)

@@ -9,7 +9,7 @@ import type {Level, Practice} from './practice.ts'
 import {channels, dyesOf} from '#figure/dyes.ts'
 import foldedPaper from '#menu/folded-dev.webp?url'
 import openPaper from '#menu/open-dev.webp?url'
-import {INK, RED} from '#menu/pen.ts'
+import {CPU, GPU, INK, RED} from '#menu/pen.ts'
 import type {Pen, Point} from '#menu/pen.ts'
 import type {Plan, Rect} from '#menu/plans.ts'
 import {Tab} from '#menu/sheet.ts'
@@ -26,6 +26,8 @@ const SHADOW = '#17131b66'
 // Milliseconds for which a tap stays marked.
 const LIT = 220
 const LAST = {name: '', until: 0}
+// Milliseconds for one of 120 pictures a second.
+const BUDGET = 1000 / 120
 // Where things lie: folded, open and sideways, by the width of the paper.
 const PLACES = {
 	390: {
@@ -420,7 +422,12 @@ function hang(pen: Pen, plan: Plan, one: {readonly on: boolean; readonly rect: R
 	if (one.on) pen.line([from - 2, low, from + wide / 2, low - 2, from + wide + 3, low], 4, RED)
 }
 
-// What the benchmark found: for each place the pictures a second, then the middle and the worst 1 % in milliseconds.
+function told(value: number) {
+	return value < 0 ? '-' : value.toFixed(1)
+}
+
+// What the benchmark found: for each place the pictures a second, in the middle and in the worst hundredth, then what one
+// costs the processor and the graphics chip in milliseconds. Red is what cannot be drawn 120 times a second.
 function found(game: Practice, plan: Plan, measure: () => void) {
 	if (Array.isReadonlyArrayEmpty(game.results)) return []
 	const place = PLACES[plan.wide].table
@@ -429,21 +436,24 @@ function found(game: Practice, plan: Plan, measure: () => void) {
 		...Array.map(game.results, (result, i) => {
 			const x = place.at[0] + Math.floor(i / rows) * place.pitch[0]
 			const y = place.at[1] + Number.increment(i % rows) * place.pitch[1]
-			const ends = [0.6, 0.79, 1]
 			return {
 				...NOTHING,
 				draw: (pen: Pen) => {
-					const words = [`${result.rate}`, result.middle.toFixed(1), result.worst.toFixed(1)]
 					const look = {colour: INK, unit: place.unit, width: 1.2}
+					const cells = [
+						{colour: INK, end: 0.47, head: `OF ${result.goal}`, word: (1000 / result.middle).toFixed(0)},
+						{colour: INK, end: 0.63, head: 'WORST', word: (1000 / result.worst).toFixed(0)},
+						{colour: result.work > BUDGET ? RED : CPU, end: 0.83, head: 'CPU', word: told(result.work)},
+						{colour: result.graphics > BUDGET ? RED : GPU, end: 1, head: 'GPU', word: told(result.graphics)}
+					]
 					pen.write(result.name, x, y, look)
-					Array.forEach(words, (word, nth) => {
-						const right = x + (ends[nth] ?? 0) * place.wide
-						pen.write(word, right, y, {...look, colour: nth === 2 && result.worst > 25 ? RED : INK, right: true})
+					for (const cell of cells) {
+						const right = x + cell.end * place.wide
+						pen.write(cell.word, right, y, {...look, colour: cell.colour, right: true})
 						if (i % rows === 0) {
-							const head = ['A SECOND', 'MIDDLE', 'WORST'][nth] ?? ''
-							pen.write(head, right, place.at[1], {colour: GREY, right: true, unit: place.unit * 0.72, width: 1.2})
+							pen.write(cell.head, right, place.at[1], {colour: GREY, right: true, unit: place.unit * 0.72, width: 1.2})
 						}
-					})
+					}
 				}
 			} satisfies Part
 		}),
@@ -515,7 +525,7 @@ export function pagesOf(game: Practice, does: {readonly leave: () => void; reado
 						toggle('SHAPES', 'shapes', 'O', {act: () => game.flip('shapes'), on: game.shows.shapes}),
 						toggle('STOP', 'stop', 'P', {act: () => game.flip('stopped'), on: game.shows.stopped}),
 						press('STEP', 'step', '9', () => game.step()),
-						press(game.place.name, 'place', '8', () => game.next()),
+						press(game.following.name, 'place', '8', () => game.next()),
 						press('BENCHMARK', 'bench', '', does.measure)
 					],
 					PLACES[plan.wide].tools,
@@ -538,7 +548,7 @@ export function pagesOf(game: Practice, does: {readonly leave: () => void; reado
 			Array.join(
 				[
 					`${game.foes.length}${game.friends}${game.manner}${game.doing}${game.undying}`,
-					`${game.shows.ink}${game.shows.shapes}${game.shows.stopped}${game.place.name}${game.results.length}`,
+					`${game.shows.ink}${game.shows.shapes}${game.shows.stopped}${game.following.name}${game.results.length}`,
 					performance.now() < LAST.until ? LAST.name : ''
 				],
 				' '

@@ -177,11 +177,16 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
  let pool=.30*smoothstep(.10,.14,e)+.55*smoothstep(.42,.50,e)+.9*smoothstep(1.25,1.45,e)+e*.22;
  return mix(vec3f(.10,.46,.95),vec3f(.38,.86,1.),smoothstep(.4,1.6,e))*pool*mix(.50,1.05,frame.mode.z);
 }
+// Dev mode's own fog over whatever the air left: none of it in the world of the day. side: how far the place is in colour.
+fn murky(c:vec3f,d:f32,side:f32)->vec3f{
+ if(frame.fog.w<=0.){return c;}
+ return mix(c,mix(vec3f(.80),frame.fog.rgb*1.076-.045,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
+}
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
  let d=distance(frame.eye.xyz,world);
  let side=coreWipe(world);
- if(d<=7.&&(side==1.||frame.mode.y==0.)){return colour*1.076-.045;}
+ if(d<=7.&&(side==1.||frame.mode.y==0.)){return murky(colour*1.076-.045,d,side);}
  let base=1.-smoothstep(.0,3.8,foundation(world));
  let rain=frame.mode.y;
  let night=frame.mode.z*side;
@@ -197,12 +202,12 @@ fn air(colour:vec3f,world:vec3f)->vec3f{
  let wash=(1.-side)*(1.-.65*night)*rain;
  result=mix(result*(1.-wash*.137),vec3f(.95),wash*weight*(.11+.28*base));
  result=result*1.076-.045;
- return result;
+ return murky(result,d,side);
 }
 // A body one fights stays solid and dark: haze only from far down the street.
 fn solidAir(colour:vec3f,world:vec3f)->vec3f{
- let far=smoothstep(24.,70.,distance(frame.eye.xyz,world));
- let near=select(colour*1.076-.045,colour,frame.edition.x>0.);
+ let d=distance(frame.eye.xyz,world);let far=smoothstep(24.,70.,d);
+ let near=murky(select(colour*1.076-.045,colour,frame.edition.x>0.),d,1.);
  if(far<=0.){return near;}
  return mix(near,air(colour,world),far);
 }

@@ -5,6 +5,9 @@ import halfUrl from './half.bin?url'
 import heroUrl from './hero.bin?url'
 import tornUrl from './torn.bin?url'
 
+// The size of most pictures.
+const SHEET = {h: 648, levels: 6, w: 1296} as const
+
 export type FigurePack = {
 	readonly art: Art
 	// Bytes of the body; the picture follows, a part for each of its colours.
@@ -18,9 +21,6 @@ export type FigurePack = {
 	readonly strokes: number
 	readonly url: string
 }
-
-// The size of most pictures.
-const SHEET = {h: 648, levels: 6, w: 1296} as const
 
 type Art = {readonly h: number; readonly levels: number; readonly w: number}
 

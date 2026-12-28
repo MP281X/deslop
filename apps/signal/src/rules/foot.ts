@@ -21,11 +21,11 @@ const HALVINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const
 const THRICE = [0, 1, 2] as const
 const SEVEN = [0, 1, 2, 3, 4, 5, 6] as const
 // By speed: how high the foot goes, how far ahead it lands, and in degrees how it rolls off, strikes and trails.
-const LIFT: Curve = [0.05, 0.08, 0.14, 0.23, 0.33, 0.46]
-const AHEAD: Curve = [0.42, 0.4, 0.38, 0.35, 0.31, 0.3]
-const OFF: Curve = [22, 36, 42, 48, 52, 56]
-const STRIKE: Curve = [-8, -15, -10, -4, 0, 4]
-const TRAIL: Curve = [22, 38, 52, 66, 76, 86]
+const LIFT: Curve = [0.05, 0.08, 0.14, 0.23, 0.33, 0.46, 0.52]
+const AHEAD: Curve = [0.42, 0.4, 0.38, 0.35, 0.31, 0.3, 0.3]
+const OFF: Curve = [22, 36, 42, 48, 52, 56, 58]
+const STRIKE: Curve = [-8, -15, -10, -4, 0, 4, 4]
+const TRAIL: Curve = [22, 38, 52, 66, 76, 86, 94]
 // Where each foot stands on guard, the left one ahead or the right one.
 const GUARD_LEFT = [
 	[0.2, 0.34],

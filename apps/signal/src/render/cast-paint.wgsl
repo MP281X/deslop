@@ -72,7 +72,7 @@ fn painted(i:Seen)->vec4f{
  let a=textureSample(art,artSampler,i.uv);let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
  let v=normalize(frame.eye.xyz-i.w);
  if(m==19u){return vec4f(caged(i,v),1.);}
- if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),smoothstep(.35,.65,frame.mode.z)),i.w),1.);} // a pencil line
+ if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),smoothstep(.49,.51,frame.mode.z)),i.w),1.);} // a pencil line
  let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
@@ -159,6 +159,7 @@ fn embers(p:vec2f,T:f32,k:f32,seed:f32,to:vec3f)->vec3f{
  let e=vec2f(o.x-o.y*tilt,o.y*.42);let r=(.0052+.0050*h.b)*k;let on=1.-smoothstep(r*.8,r*1.15,length(e));let hot=.5+.5*sin(T*(5.+h.r*6.)+h.g*6.3);
  return mix(to,mix(vec3f(.93,.30,.08),vec3f(1.,.86,.46),smoothstep(.35,.6,hot)),on*smoothstep(-.35,.1,p.y)*(1.-smoothstep(1.5,2.0,p.y+h.r*.3)));
 }
+fn glows(c:vec3f,beat:f32)->vec3f{return c*mix(1.,beat,smoothstep(.22,.60,c.r));}
 fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
  let a=dpdx(uv);let b=dpdy(uv);
  // where the ray goes behind the sheet, in the sheet's own metres (it is 2.14 x 2.40 m); the way is bent back so that nobody sees past the painted edge
@@ -170,9 +171,8 @@ fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
  let T=floor(time*10.)*.1;let P=vec2f(2.14,-2.40);let O=vec2f(-1.07,2.09);let beat=1.+.30*(noise4(vec2f(T*9.,3.5)).r-.5)+.16*(noise4(vec2f(T*31.,9.5)).g-.5);
  let w=1.4*max(length(da),length(db))+.04;
  // what the fire lights beats with it, what lies in the shade stays
- let lit=array<vec3f,3>(far.rgb,mid.rgb,near.rgb);var s=lit;for(var i=0;i<3;i++){s[i]=lit[i]*mix(1.,beat,smoothstep(.22,.60,lit[i].r));}
- var c=mix(flames(U*P+O,T,s[0]),s[0],far.a);c=mix(c,s[1],smoothstep(.5-w,.5+w,mid.a));c=embers((uv+t*.60/(1.+q*1.9))*P+O,time,1.,3.,c);
- c=mix(c,s[2],smoothstep(.5-w,.5+w,near.a));return embers((uv+t*.10)*P+O,time,1.9,11.,c);
+ let back=glows(far.rgb,beat);var c=mix(flames(U*P+O,T,back),back,far.a);c=mix(c,glows(mid.rgb,beat),smoothstep(.5-w,.5+w,mid.a));c=embers((uv+t*.60/(1.+q*1.9))*P+O,time,1.,3.,c);
+ c=mix(c,glows(near.rgb,beat),smoothstep(.5-w,.5+w,near.a));return embers((uv+t*.10)*P+O,time,1.9,11.,c);
 }
 struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32,@location(6) @interpolate(flat) fade:f32}
 @vertex fn pane(@location(0) p:vec3f,@location(3) uv:vec2f)->Pane{
@@ -206,7 +206,7 @@ fn inInk(w:vec3f)->bool{return frame.zone.z>0.&&distance(w.xz,frame.zone.xy)<fra
  return Rim(P+vec4f(out*wide*2./frame.screen.xy*P.w,.00025*P.w,0.),p,j,lit);
 }
 @fragment fn contourInk(i:Rim)->@location(0) vec4f{
- if(i.j<-.5){return vec4f(solidAir(mix(vec3f(.95,.90,.79),vec3f(.105,.10,.17),smoothstep(.35,.65,frame.mode.z)),i.w),1.);}
+ if(i.j<-.5){return vec4f(solidAir(mix(vec3f(.95,.90,.79),vec3f(.105,.10,.17),smoothstep(.49,.51,frame.mode.z)),i.w),1.);}
  if(frame.edition.y>1.&&i.j<.11){discard;}
  return vec4f(solidAir(mix(inkBlack,vec3f(.97,.95,.90),smoothstep(.35,.6,i.lit)),i.w),1.);
 }
