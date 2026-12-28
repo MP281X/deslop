@@ -89,3 +89,24 @@ it.layer(layer)(test =>
 		})
 	)
 )
+
+it.layer(layer)(test =>
+	test.effect(
+		'a page may send the header its exporter names itself in, or Safari sends nothing',
+		Effect.fnUntraced(function* () {
+			const asked = new Request('https://scope.example.test/v1/traces', {
+				headers: {'access-control-request-method': 'POST', origin: 'https://signal.example.test'},
+				method: 'OPTIONS'
+			})
+			const response = yield* Effect.mapError(
+				// oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- the router leaves its routes’ errors untyped.
+				(yield* AppRouter).router.asHttpEffect(),
+				cause => new Cause.UnknownError(cause)
+			).pipe(
+				Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(asked)),
+				Effect.scoped
+			)
+			assert.strictEqual(response.headers['access-control-allow-headers'], 'content-type,user-agent')
+		})
+	)
+)

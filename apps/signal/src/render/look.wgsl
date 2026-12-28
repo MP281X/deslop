@@ -1866,7 +1866,7 @@ fn drafted(p:vec2f)->vec4f{
  // Dark metal stays light enough for the line on it; no two cloths carry the same marks.
  if(!emit&&(k==14u||k==28u||k==0u||k==26u)){shade=mix(shade,vec3f(.30,.27,.33),.42*(1.-smoothstep(.03,.16,lum(shade))));}
  let page=Surface(i.clip,w,vec4f(n,0.),select(i.uv,i.uv+seed*vec2f(7.31,11.93),k==6u),vec4f(shade,0.),k,glow);
- return surfaceAt(page,select(7u,8u,emit));
+ return tideLine(w,surfaceAt(page,select(7u,8u,emit)));
 }
 @fragment fn sprout(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
@@ -1928,7 +1928,7 @@ fn drafted(p:vec2f)->vec4f{
   var drawing=result;if(!paintOnly&&rent<.03){level=n.y;drawing=paperInk(w,result,al,f32(laid.strength)*(.55+.45*max(0.,dot(frame.sun.xyz,n))),vec3f(laid.local),vec4f(.5,0.,0.,0.),2u);}
   result=stitchAt(result,drawing);
  }
- return vec4f(air(result,w),1.);
+ return tideAt(w,vec4f(air(result,w),1.),1.);
 }
 @fragment fn slabPaint(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
@@ -1952,7 +1952,7 @@ fn drafted(p:vec2f)->vec4f{
   var plate=page;plate.tint.w=0.;plate.n.w=i.tread.x;plate.ignite=i.tread.y;
   if(abs(i.tread.z-1.)<.5){plate.material=43u;}
   if(i.tread.z>1.5){plate.material=44u;}
-  return panel(plate,floor,false,i.chart);
+  return tideAt(w,panel(plate,floor,false,i.chart),1.);
  }
 }
 struct Line{
@@ -2408,15 +2408,16 @@ return grassPigment(a);}
  let t=frame.eye.w;
  let uv=vec2f(.91*p.y-.415*p.x,.91*p.x+.415*p.y);
  let px=max(length(dpdx(p)),length(dpdy(p)));
- let broad=noise4(uv*vec2f(.041,.122)+vec2f(.011,-.027)*t).rgb-.5;
- let q=uv+vec2f(broad.y*3.,broad.x*1.6)+vec2f(.047,-.093)*t;
+ let broad=noise4(uv*vec2f(.041,.122)+vec2f(.027,-.071)*t).rgb-.5;
+ let q=uv+vec2f(broad.y*3.,broad.x*1.6)+vec2f(.17,-.36)*t;
  let scale=smoothstep(19.,96.,d);
  let roll=noise4(q*vec2f(.26,1.12)).rgb-.5;
  let near=1.-smoothstep(.085,.56,px);
  let tip=1.-smoothstep(.018,.18,px);
  let bristle=soft(q*vec2f(.056,.41)+roll.xy*.042,1,levelOf(q)-1.9)-.5;
- let chop=(noise4(q*vec2f(.82,6.1)+roll.xy*.58+vec2f(0.,t*.11)).rg-.5)*tip;
- let wave=broad.x*.43+near*(roll.x*(1.-scale*.47)+bristle.x*1.24+chop.x*.34+roll.z*scale*.41);
+ let chop=(noise4(q*vec2f(.82,6.1)+roll.xy*.58+vec2f(-.13,.47)*t).rg-.5)*tip; // against the swell, so strokes break and close again
+ let heave=sin(dot(p,vec2f(.19,.31))+.83*t+5.*broad.z)*(1.-smoothstep(40.,140.,d));
+ let wave=broad.x*.43+.085*heave+near*(roll.x*(1.-scale*.47)+bristle.x*1.24+chop.x*.34+roll.z*scale*.41);
  let edge=.018+min(.19,px*.37);
  let trough=smoothstep(-.17-edge,-.17+edge,wave);
  let crest=smoothstep(.22-edge,.22+edge,wave+.19*chop.y);
@@ -2456,7 +2457,7 @@ return grassPigment(a);}
   let shore=step(min(a,b),h);
   let gap=step(h,max(a,b));
   let second=step(min(e,f),h)*(1.-shore)*smoothstep(.12,.27,roll.y+chop.y*.39);
-  foam=max(foam,max(shore*gap*smoothstep(-.12,.14,roll.z+chop.y*.48),second*.71));
+  foam=max(foam,max(shore*gap*smoothstep(-.42,-.16,roll.z+chop.y*.48),second*.71));
   c*=1.-.33*shore;
   c+=coreLamp(i.w,vec3f(0.,1.,0.),vec3f(.72))*(.15+.84*glint);
  }
@@ -2477,19 +2478,22 @@ return grassPigment(a);}
 }
 
 // A thin broken brush of surf on the wet foot of a bank, from real height.
-fn tideLine(w:vec3f,c:vec4f)->vec4f{
+fn tideLine(w:vec3f,c:vec4f)->vec4f{return tideAt(w,c,0.);}
+// Upright stone breaks the swell harder than a bank: a broader line that seldom tears.
+fn tideAt(w:vec3f,c:vec4f,wall:f32)->vec4f{
  let y=w.y+frame.focal.w;
  if(y<0.||y>.54||abs(frame.focal.w)>.6){return c;}
- let a=noise4(w.xz*.78+frame.eye.w*.092).rgb;
+ let a=noise4(w.xz*.78+frame.eye.w*.092).rgb;let lap=.045*sin(frame.eye.w*.83+dot(w.xz,vec2f(.19,.31))+4.*a.y);
  let b=noise4(w.xz*5.7).rg;
- let crest=.036+.14*a.x+.071*(b.x-.5);
+ let crest=max(.012,.05+.14*a.x+.071*(b.x-.5)+lap);
  let wash=1.-smoothstep(crest,.51,y);
- let width=.012+.067*a.z*a.z;
+ let width=.012+.067*a.z*a.z+.030*wall;
  let line=1.-smoothstep(width*.33,width+.55*fwidth(y),abs(y-crest));
  let echo=1.-smoothstep(.003,.028+.45*fwidth(y),abs(y-crest*.28));
- let torn=max(line*smoothstep(.42,.60,a.y+.36*(b.y-.5)),echo*smoothstep(.51,.68,a.z+.19*sin(frame.eye.w*1.25+w.x+w.z))*.83);
+ let torn=max(line*smoothstep(.42,.60,a.y+.36*(b.y-.5)+.17*wall),echo*smoothstep(.51,.68,a.z+.19*sin(frame.eye.w*1.25+w.x+w.z))*.83);
  let dusk=1.-abs(hour()*2.-1.);
- let pale=mix(vec3f(.83,.88,.79),vec3f(.95,.645,.385),dusk)*mix(1.,.34,smoothstep(.53,1.,hour()));
+ var pale=mix(vec3f(.83,.88,.79),vec3f(.95,.645,.385),dusk)*mix(1.,.34,smoothstep(.53,1.,hour()));
+ pale=air(mix(pale,lum(pale)*vec3f(.78,.89,1.)+.04,select(frame.mode.y,0.,clearSky)*.66),w);
  return vec4f(mix(c.rgb*(1.-.37*wash),mix(vec3f(1.),pale,here),torn),1.);
 }
 struct Twig{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) leaf:vec4f,@location(3) @interpolate(flat) kind:u32}
