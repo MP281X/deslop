@@ -1055,7 +1055,23 @@ fn leafDab(i:Ray)->vec3f{
 }
 // Open country and the stone of far houses. What it is made of (EARTH, by number), how the brush goes on it.
 fn earth(k:i32)->vec3f{
- switch k{case 1:{return vec3f(.58,.60,.24);}case 2:{return vec3f(.40,.35,.36);}case 3:{return vec3f(.59,.58,.47);}case 4:{return vec3f(.78,.56,.40);}case 5:{return vec3f(.64,.54,.47);}case 6:{return vec3f(.85,.65,.41);}case 7:{return vec3f(.67,.64,.62);}case 8:{return vec3f(.40,.45,.18);}case 9:{return vec3f(.83,.78,.72);}case 10:{return vec3f(.59,.58,.47);}case 11:{return vec3f(.55,.53,.55);}case 12:{return vec3f(.90,.88,.91);}case 13:{return vec3f(.80,.78,.84);}default:{return vec3f(.70,.68,.70);}}
+ // A switch returning constants becomes a dynamically indexed table on
+ // some Metal paths, even in programs that never reach this part of the road.
+ var rgb=vec3f(.70,.68,.70);
+ rgb=select(rgb,vec3f(.58,.60,.24),k==1);
+ rgb=select(rgb,vec3f(.40,.35,.36),k==2);
+ rgb=select(rgb,vec3f(.59,.58,.47),k==3);
+ rgb=select(rgb,vec3f(.78,.56,.40),k==4);
+ rgb=select(rgb,vec3f(.64,.54,.47),k==5);
+ rgb=select(rgb,vec3f(.85,.65,.41),k==6);
+ rgb=select(rgb,vec3f(.67,.64,.62),k==7);
+ rgb=select(rgb,vec3f(.40,.45,.18),k==8);
+ rgb=select(rgb,vec3f(.83,.78,.72),k==9);
+ rgb=select(rgb,vec3f(.59,.58,.47),k==10);
+ rgb=select(rgb,vec3f(.55,.53,.55),k==11);
+ rgb=select(rgb,vec3f(.90,.88,.91),k==12);
+ rgb=select(rgb,vec3f(.80,.78,.84),k==13);
+ return rgb;
 }
 fn brushed(at:vec2f,rock:bool,far:f32)->vec2f{ // strokes grow with the distance, so that they stay strokes; on rock they are long and lie across
  let uv=at*select(vec2f(1.),vec2f(.42,1.05),rock);
