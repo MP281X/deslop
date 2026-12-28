@@ -28,7 +28,6 @@ export const document = {
 		<link rel="icon" href="/src/icon.svg" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="preload" as="image" href="/src/festival/icons.avif" />
-		<link rel="preload" as="image" href="/src/festival/mascot.webp" />
 		<link rel="preload" as="font" type="font/woff2" crossorigin href="/src/festival/cormorant-garamond.woff2" />
 		<link rel="stylesheet" href="/src/festival/view.css" />
 	</head>

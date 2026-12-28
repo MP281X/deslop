@@ -2,7 +2,13 @@ import {Array, Option} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 
-const SECTIONS = ['festa', 'programma', 'menu', 'storia', 'foto'] as const
+const SECTIONS = ['programma', 'festa', 'menu', 'storia', 'foto', 'illustrazione'] as const
+const NAMED_SECTIONS = [
+	{id: 'programma', label: 'Programma'},
+	{id: 'menu', label: 'Menù'},
+	{id: 'storia', label: 'Storia'},
+	{id: 'foto', label: 'Foto'}
+] as const
 
 // Past editions, as told by the authors credited under them: nothing here announces this year's.
 const STORY = [
@@ -238,6 +244,9 @@ export function FestivalPage(h: WebHost) {
 								})
 							)
 					),
+					...Array.map(NAMED_SECTIONS, section =>
+						h.span.class(`current current-${section.id}`).attr('aria-hidden', 'true').children(section.label)
+					),
 					...Array.map(SECTIONS, section =>
 						h.a
 							.class(`toggle open open-${section}`)
@@ -250,7 +259,6 @@ export function FestivalPage(h: WebHost) {
 					)
 				),
 			h.nav.attr('aria-label', 'Informazioni sulla festa').children(
-				h.a.class('nav-festa').attr('href', '#festa').children('Festa'),
 				h.a.class('nav-programma').attr('href', '#programma').children('Programma'),
 				h.a.class('nav-menu').attr('href', '#menu').children('Menù'),
 				h.a.class('nav-storia').attr('href', '#storia').children('Storia'),
@@ -258,6 +266,7 @@ export function FestivalPage(h: WebHost) {
 				h.a
 					.attr('href', 'https://www.google.com/maps/search/?api=1&query=Martignacco%2C+Udine%2C+Italia')
 					.children('Mappa'),
+				h.a.attr('href', 'https://www.facebook.com/elpurcitinostarie/').children('Facebook'),
 				h.div
 					.class('menu-foot')
 					.attr('aria-hidden', 'true')
@@ -279,14 +288,20 @@ export function FestivalPage(h: WebHost) {
 				.attrs({'aria-label': 'Festa', id: 'festa'})
 				.children(
 					h.div.class('hero').children(
-						// The size keeps the illustration's room while it loads.
-						h.img.attrs({
-							alt: 'Illustrazione della chiesa di Santa Maria Assunta a Martignacco: sul sagrato la gente si ritrova attorno a una tavola imbandita.',
-							fetchpriority: 'high',
-							height: '887',
-							src: '/src/festival/festa.avif',
-							width: '1774'
-						}),
+						// The size keeps the illustration's room while it loads; tapping it opens its CC BY-SA credit.
+						h.a
+							.class('hero-link')
+							.attr('href', '#illustrazione')
+							.children(
+								h.img.attrs({
+									alt: 'Illustrazione della chiesa di Santa Maria Assunta a Martignacco: sul sagrato la gente si ritrova attorno a una tavola imbandita. Apri i crediti dell’illustrazione.',
+									decoding: 'async',
+									height: '887',
+									loading: 'lazy',
+									src: '/src/festival/festa.avif',
+									width: '1774'
+								})
+							),
 						h.p
 							.class('dates')
 							.children(
@@ -382,20 +397,28 @@ export function FestivalPage(h: WebHost) {
 									)
 							)
 						)
+				),
+			h.section
+				.class('credit')
+				.attrs({'aria-labelledby': 'illustrazione-title', id: 'illustrazione'})
+				.children(
+					h.h2.attr('id', 'illustrazione-title').children('Illustrazione'),
+					h.p.children(
+						'Illustrazione generata e modificata a partire dalla fotografia ',
+						h.a
+							.attr(
+								'href',
+								'https://commons.wikimedia.org/wiki/File:Chiesa_di_Santa_Maria_Assunta_(Martignacco)_01.jpg'
+							)
+							.children('Chiesa di Santa Maria Assunta (Martignacco) 01'),
+						' di Threecharlie, distribuita con licenza ',
+						h.a
+							.attrs({href: 'https://creativecommons.org/licenses/by-sa/4.0/deed.it', rel: 'license'})
+							.children('CC BY-SA 4.0'),
+						'.'
+					),
+					h.a.class('back').attr('href', '#festa').children('Torna alla festa')
 				)
-		),
-		h.footer.children(
-			h.a.attr('href', 'https://www.facebook.com/elpurcitinostarie/').children('La festa su Facebook'),
-			h.p.children(
-				'Illustrazione generata da una ',
-				h.a
-					.attr('href', 'https://commons.wikimedia.org/wiki/File:Chiesa_di_Santa_Maria_Assunta_(Martignacco)_01.jpg')
-					.children('foto di Threecharlie'),
-				', ',
-				h.a
-					.attrs({href: 'https://creativecommons.org/licenses/by-sa/4.0/deed.it', rel: 'license'})
-					.children('CC BY-SA 4.0')
-			)
 		)
 	)
 }
