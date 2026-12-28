@@ -146,6 +146,7 @@ export const WorkerKind = {Failed: 1, Figure: 2, Land: 0, Press: 3} as const
 export type PressRequestEncoded = {readonly id: number; readonly kind: number; readonly wasmBytes: ArrayBuffer}
 
 export type FigureRequestEncoded = {
+	readonly astc: boolean
 	readonly bytes: ArrayBuffer
 	readonly id: number
 	readonly kind: number

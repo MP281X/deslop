@@ -13,6 +13,7 @@ import {
 	MutableRef,
 	Number,
 	Option,
+	Predicate,
 	String,
 	pipe
 } from 'effect'
@@ -96,6 +97,7 @@ export type FriendsSession = {
 		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
 		noise: Uint8Array
 	) => readonly WireEvent[]
+	readonly lost: () => boolean
 	readonly people: () => number
 	readonly player: () => Option.Option<Player>
 	readonly reportStart: (record: StartRecordSnapshot) => void
@@ -124,31 +126,38 @@ function seaPlane(metres: number) {
 	return (metres > 87 && metres < 140) || (metres > 224 && metres < 420) ? {plane: [0, 1, 0, 0] as const} : {}
 }
 
-function summarizeFeeling(options: {
-	readonly canvas: HTMLCanvasElement
-	readonly frameGaps: readonly number[]
-	readonly openedMs: number
-	readonly people: number
-	readonly scriptTimes: readonly number[]
-}) {
-	const sortedGaps = Array.sort(options.frameGaps, Number.Order)
-	const sortedScript = Array.sort(options.scriptTimes, Number.Order)
-	const middle = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 16.6
-	const slowest = Option.getOrElse(Array.last(sortedGaps), () => middle)
-	const scriptMiddle = sortedScript[Math.floor(sortedScript.length / 2)] ?? 0
-	const late = Array.countBy(sortedGaps, gap => gap > 18)
-	return {
-		fps: middle > 0 ? 1000 / middle : 60,
-		height: options.canvas.height,
-		late,
-		middle,
-		opened: options.openedMs,
-		people: options.people,
-		ratio: devicePixelRatio > 0 ? devicePixelRatio : 1,
-		script: scriptMiddle,
-		slowest,
-		width: options.canvas.width
-	} satisfies FeelingSnapshot
+// Keep only the opening sample. A slow or absent connection must not keep recording the whole game.
+class OpeningSample {
+	private readonly frameGaps = Array.empty<number>()
+	private readonly scriptTimes = Array.empty<number>()
+
+	measure(elapsed: number, dt: number, script: number) {
+		if (elapsed >= 10_000 && this.scriptTimes.length >= 12) return false
+		if (Array.isArrayNonEmpty(this.scriptTimes) && dt > 0 && dt < 500) this.frameGaps[this.frameGaps.length] = dt
+		this.scriptTimes[this.scriptTimes.length] = script
+		return true
+	}
+
+	report(canvas: HTMLCanvasElement, opened: number, people: number) {
+		const sortedGaps = Array.sort(this.frameGaps, Number.Order)
+		const sortedScript = Array.sort(this.scriptTimes, Number.Order)
+		const middle = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 16.6
+		const slowest = Option.getOrElse(Array.last(sortedGaps), () => middle)
+		const scriptMiddle = sortedScript[Math.floor(sortedScript.length / 2)] ?? 0
+		const late = Array.countBy(sortedGaps, gap => gap > 18)
+		return {
+			fps: middle > 0 ? 1000 / middle : 60,
+			height: canvas.height,
+			late,
+			middle,
+			opened,
+			people,
+			ratio: devicePixelRatio > 0 ? devicePixelRatio : 1,
+			script: scriptMiddle,
+			slowest,
+			width: canvas.width
+		} satisfies FeelingSnapshot
+	}
 }
 
 function loadFigure(backend: WorkerBackend, look: Look) {
@@ -192,7 +201,8 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const runStretch = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 		const lost = yield* Deferred.make<string>()
 		const models = yield* Fiber.join(forms)
-		const backend: WorkerBackend = yield* createWorkerBackend(models)
+		const compressed = yield* Deferred.make<boolean>()
+		const backend: WorkerBackend = yield* createWorkerBackend(models, Deferred.await(compressed))
 		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		markStartPhase('gpu:start')
@@ -208,6 +218,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			}
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
+		yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
 		options.tracker.noteGpu()
 		markStartPhase('gpu:ready')
 		options.opening.progress(0.45)
@@ -275,12 +286,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		const alive = MutableRef.make(true)
 		const rafId = MutableRef.make(0)
 		const lastMs = MutableRef.make(nowMs())
-		const firstShown = MutableRef.make(false)
 		const openingDone = MutableRef.make(false)
 		const uncovered = MutableRef.make(false)
-		const feelSent = MutableRef.make(false)
-		const frameGaps = Array.empty<number>()
-		const scriptTimes = Array.empty<number>()
+		const startup = MutableRef.make(Option.some(new OpeningSample()))
 
 		function playerHere() {
 			return pipe(
@@ -289,15 +297,15 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Option.orElse(() => playerOf(world.localGame, 0))
 			)
 		}
+
 		function stepFrame() {
 			if (!alive.current) return
 			syncSize()
 			const frameStart = nowMs()
 			const dt = frameStart - lastMs.current
 			lastMs.current = frameStart
-			if (firstShown.current && dt > 0 && dt < 500) frameGaps[frameGaps.length] = dt
-			firstShown.current = true
 
+			options.opening.recovering({line: true, lost: Option.exists(options.friends.current, session => session.lost())})
 			const turned = world.hands.tick(frameStart, dt)
 			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
 			world.camera.track.turn(turned)
@@ -398,6 +406,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			})
 			if (!openingDone.current) {
 				openingDone.current = true
+
 				everRan.current = true
 				bootFailures.current = 0
 				options.tracker.noteRuns()
@@ -430,20 +439,11 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					session.reportStart(options.tracker.snapshot())
 				})
 			}
-			scriptTimes[scriptTimes.length] = nowMs() - frameStart
-
-			if (!feelSent.current && frameStart - openedAt >= 10_000 && frameGaps.length > 10) {
+			const sample = Option.getOrUndefined(startup.current)
+			if (Predicate.isNotUndefined(sample) && !sample.measure(frameStart - openedAt, dt, nowMs() - frameStart)) {
 				Option.map(options.friends.current, session => {
-					feelSent.current = true
-					session.feel(
-						summarizeFeeling({
-							canvas,
-							frameGaps,
-							openedMs: frameStart - openedAt,
-							people: session.people(),
-							scriptTimes
-						})
-					)
+					startup.current = Option.none()
+					session.feel(sample.report(canvas, frameStart - openedAt, session.people()))
 				})
 			}
 
@@ -461,9 +461,14 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		)
 	}).pipe(
 		Effect.scoped,
+		Effect.ensuring(
+			Effect.sync(() => {
+				if (everRan.current) options.opening.recovering({line: false, lost: true})
+			})
+		),
 		Effect.catchCause(cause => {
 			const message = Cause.pretty(cause)
-			if (Option.isSome(String.match(message, GPU_FATAL_RE))) {
+			if (!everRan.current && Option.isSome(String.match(message, GPU_FATAL_RE))) {
 				return Effect.failCause(cause)
 			}
 			if (!everRan.current) {

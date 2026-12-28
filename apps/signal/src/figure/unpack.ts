@@ -39,11 +39,11 @@ export class Unpacker {
 		this.bytes = bytes
 	}
 
-	unpack() {
+	unpack(format: {readonly astc: boolean}) {
 		const top = this.press.mark()
 		const mesh = this.body()
 		this.press.drop(top)
-		const art = this.art()
+		const art = this.art(format)
 		this.press.drop(top)
 		return {...mesh, art} satisfies FigureMesh
 	}
@@ -112,7 +112,7 @@ export class Unpacker {
 		return new Uint8Array(strokes.buffer)
 	}
 
-	private art() {
+	private art(format: {readonly astc: boolean}) {
 		const at = this.press.get(ART.w * ART.h * 4)
 		const read = MutableRef.make(this.pack.body)
 		Array.forEach(this.pack.cuts, (length, colour) => {
@@ -122,6 +122,6 @@ export class Unpacker {
 			this.press.drop(top)
 			read.current += length
 		})
-		return paintLevels(this.press, {...ART, at})
+		return paintLevels(this.press, {...ART, ...format, at})
 	}
 }

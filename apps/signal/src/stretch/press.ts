@@ -46,15 +46,21 @@ export function putBytes(press: Press, bytes: Uint8Array) {
 // A picture as paint blocks, with its smaller copies; a size that is no multiple of four is filled up.
 export function paintLevels(
 	press: Press,
-	picture: {readonly at: number; readonly h: number; readonly levels: number; readonly w: number}
+	picture: {
+		readonly astc: boolean
+		readonly at: number
+		readonly h: number
+		readonly levels: number
+		readonly w: number
+	}
 ) {
 	const at = MutableRef.make(picture.at)
 	return Array.makeBy(picture.levels, level => {
 		const w = Math.floor(picture.w / 2 ** level)
 		const h = Math.floor(picture.h / 2 ** level)
-		const size = Math.ceil(w / 4) * Math.ceil(h / 4) * 16
-		const out = press.get(size)
-		press.astc(at.current, w, h, 0, h, out)
+		const size = picture.astc ? Math.ceil(w / 4) * Math.ceil(h / 4) * 16 : w * h * 4
+		const out = picture.astc ? press.get(size) : at.current
+		if (picture.astc) press.astc(at.current, w, h, 0, h, out)
 		const blocks = Uint8Array.from(new Uint8Array(press.memory.buffer, out, size))
 		const half = press.get(w * h + 64)
 		press.half(at.current, w, h, half)

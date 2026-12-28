@@ -56,8 +56,6 @@ type UploadJob = {
 	readonly run: () => boolean
 }
 
-export type StretchStats = {late: number; readonly log: (readonly [string, number])[]; worst: number}
-
 export type StretchBackend = {
 	readonly buildStretch: (spec: StretchSpec) => Effect.Effect<readonly [StretchBuildResult, number], StretchError>
 	readonly destroy: () => void
@@ -67,7 +65,6 @@ export type StretchLoaderOptions = {
 	readonly ahead?: number
 	readonly backend: StretchBackend
 	readonly list: readonly StretchSpec[]
-	readonly nowMs?: () => number
 	readonly onPart?: (name: string, workMs: number) => void
 	readonly target: StretchUploadTarget
 }
@@ -140,7 +137,10 @@ export const loadParcel = Effect.fn('Stretch.loadParcel')(function* (url: string
 	})
 })
 
-export const createWorkerBackend = Effect.fnUntraced(function* (models: readonly BlockModel[]) {
+export const createWorkerBackend = Effect.fnUntraced(function* (
+	models: readonly BlockModel[],
+	compressed: Effect.Effect<boolean>
+) {
 	const services = yield* Effect.context<HttpClient.HttpClient>()
 	const landWorker = makeSerialWorker()
 	const pressWorker = makeSerialWorker()
@@ -180,7 +180,8 @@ export const createWorkerBackend = Effect.fnUntraced(function* (models: readonly
 				const [bytes] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), openedPress], {
 					concurrency: 2
 				})
-				const response = yield* pressWorker.send(id => ({bytes, id, kind: WorkerKind.Figure, pack}), [bytes])
+				const astc = yield* compressed
+				const response = yield* pressWorker.send(id => ({astc, bytes, id, kind: WorkerKind.Figure, pack}), [bytes])
 				if (Predicate.isNotUndefined(response.figure)) return response.figure
 				return yield* Effect.fail(new StretchError({cause: response.bad, message: 'Figure unpacking failed'}))
 			})
@@ -191,12 +192,10 @@ export const createWorkerBackend = Effect.fnUntraced(function* (models: readonly
 export class StretchLoader {
 	readonly far: Option.Option<StretchEntry>
 	readonly onPart: Option.Option<(name: string, workMs: number) => void>
-	readonly stats: StretchStats = {late: 0, log: Array.empty(), worst: 0}
 
 	private readonly ahead: number
 	private readonly backend: StretchBackend
 	private hereIndex = -1
-	private readonly nowMs: () => number
 	private queue: readonly UploadJob[] = Array.empty()
 	private readonly state = MutableHashMap.empty<string, StretchEntry>()
 	private readonly target: StretchUploadTarget
@@ -206,7 +205,6 @@ export class StretchLoader {
 	constructor(options: StretchLoaderOptions) {
 		this.ahead = options.ahead ?? AHEAD_STRETCHES
 		this.backend = options.backend
-		this.nowMs = options.nowMs ?? (() => performance.now())
 		this.onPart = Option.fromUndefinedOr(options.onPart)
 		this.target = options.target
 		const entries = Array.map(options.list, spec => {
@@ -230,10 +228,7 @@ export class StretchLoader {
 	stepUpload() {
 		const job = this.queue[0]
 		if (Predicate.isUndefined(job)) return false
-		const t0 = this.nowMs()
 		const done = job.run()
-		const ms = this.nowMs() - t0
-		if (ms > this.stats.worst) this.stats.worst = ms
 		if (!job.more || done) {
 			this.queue = Array.filter(this.queue, item => item !== job)
 			Option.map(job.end, fn => {
@@ -280,7 +275,6 @@ export class StretchLoader {
 							const [built, ms] = yield* this.backend.buildStretch(initial.spec)
 							if (!this.isTurn(id, mine)) return
 							this.setEntry(id, entry => ({...entry, extra: Option.some(built.extra), is: 'loading'}))
-							this.stats.log[this.stats.log.length] = [id, Number.round(ms, 0)]
 							Option.map(this.onPart, report => {
 								report(id, ms)
 							})
@@ -321,7 +315,12 @@ export class StretchLoader {
 			Option.map(entry => {
 				if (entry.is === 'away') return
 				const was: string = entry.is
-				this.setEntry(id, current => ({...current, is: 'away', turn: Number.increment(current.turn)}))
+				this.setEntry(id, current => ({
+					...current,
+					extra: Option.none(),
+					is: 'away',
+					turn: Number.increment(current.turn)
+				}))
 				for (const job of this.queue) if (Option.contains(job.key, id)) Option.map(job.end, end => end())
 				this.queue = Array.filter(this.queue, queued => !Option.contains(queued.key, id))
 				if (was === 'loading' || was === 'here') this.target.drop(id)
@@ -365,17 +364,6 @@ export class StretchLoader {
 				)
 			)
 		})
-		const currentWay = this.way[index]
-		if (
-			Predicate.isNotUndefined(currentWay) &&
-			!pipe(
-				this.state,
-				MutableHashMap.get(currentWay.spec.id),
-				Option.exists(item => item.is === 'here')
-			)
-		) {
-			this.stats.late = Number.increment(this.stats.late)
-		}
 		if (Option.isSome(this.far) && Option.contains(this.status('far'), 'away')) return [this.bringId('far'), ...starts]
 		return starts
 	}

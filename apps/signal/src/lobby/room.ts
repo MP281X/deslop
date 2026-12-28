@@ -48,7 +48,7 @@ export class Seat {
 	// When it was last heard, how long that may be ago, and whether the others wait for it.
 	private last = 0
 	private limit = FIRST_WAIT
-	private since = 0
+	since = 0
 	private waited = false
 	// What the others were last told it asks.
 	private echoed = 0
@@ -104,7 +104,8 @@ export class Seat {
 	}
 
 	// Free again when nobody came back in time.
-	expires(clock: number) {
+	expires(clock: number, elapsed = 0) {
+		this.since -= elapsed
 		if (this.waited && clock - this.last >= this.limit) this.waited = false
 		if (String.isEmpty(this.key) || Option.isSome(this.line) || clock - this.since <= LEASE) return false
 		this.key = ''
@@ -170,18 +171,33 @@ export class Lobby {
 		this.closed = game.m.tick
 	}
 
-	// His own, else the one he had, else any.
-	private find(key: string, preferred: number) {
-		return pipe(
-			Array.findFirstIndex(this.seats, seat => seat.key === key),
-			Option.orElse(() => Array.findFirstIndex(this.seats, (seat, slot) => slot === preferred && seat.isFree)),
-			Option.orElse(() => Array.findFirstIndex(this.seats, seat => seat.isFree))
-		)
+	// Keep a disconnected friend's place unless every seat is taken. In a full lobby
+	// the longest absent gives way first; an online owner is never displaced.
+	private vacant() {
+		const oldest = {since: Infinity, slot: -1}
+		Array.forEach(this.seats, (seat, slot) => {
+			if (Option.isNone(seat.line) && seat.since < oldest.since) {
+				oldest.since = seat.since
+				oldest.slot = slot
+			}
+		})
+		return Option.liftPredicate(oldest.slot, n => n >= 0)
 	}
 
-	// The place he gets, none when the world is full.
-	connect(key: string, line: Line, preferred = -1) {
-		return Option.filter(this.find(key, preferred), slot => this.sit(slot, key, line))
+	// With nobody connected the fight sleeps, but absent friends' leases still run.
+	wake(elapsed: number) {
+		Array.forEach(this.seats, (seat, slot) => {
+			if (seat.expires(this.clock, elapsed)) this.game.leave(slot)
+		})
+	}
+
+	connect(key: string, line: Line) {
+		return pipe(
+			Array.findFirstIndex(this.seats, seat => seat.key === key),
+			Option.orElse(() => Array.findFirstIndex(this.seats, seat => seat.isFree)),
+			Option.orElse(() => this.vacant()),
+			Option.filter(slot => this.sit(slot, key, line))
+		)
 	}
 
 	private sit(slot: number, key: string, line: Line) {

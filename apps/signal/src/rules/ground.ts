@@ -5,7 +5,7 @@ import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin, exactTan} from './exact.ts'
 import type {Foot} from './foot.ts'
 import type {Land, Ride} from './land.ts'
-import {clamp, larger, lerp, smaller} from './math.ts'
+import {clamp, isFiniteNumber, larger, lerp, smaller} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
@@ -289,6 +289,8 @@ export class Ground {
 		}
 		if (this.body.alt <= 0 && this.whole > 0.5) this.skirt()
 		this.slip(dt)
+		// A slide across the slope can end inside the next wall, too.
+		if (this.floor === Infinity) this.stay()
 		if (this.floor === -Infinity) this.floor = this.body.place.y + this.body.alt - DEEP
 		const up = this.floor - this.body.place.y
 		this.body.place.y = this.floor
@@ -614,6 +616,14 @@ export class Ground {
 		if (this.land.back(this.safe)) return
 		const home = this.body.kind.foe ? this.land.start.foe : this.land.start.hero
 		this.safe.put(home.x, home.y, home.z)
+	}
+
+	// Do not take a damaged pose, velocity or target into another pair's step.
+	home() {
+		const start = this.body.kind.foe ? this.land.start.foe : this.land.start.hero
+		if (!isFiniteNumber(this.safe.x + this.safe.y + this.safe.z)) return start
+		this.surer()
+		return {x: this.safe.x, y: this.safe.y, yaw: start.yaw, z: this.safe.z}
 	}
 
 	private returnToLand() {

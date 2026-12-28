@@ -9,6 +9,7 @@ import {ART} from '#figure/packs.ts'
 import type {Cut} from '#figure/sheet.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import {atNum, forRange} from '#rules/math.ts'
+import {FRIENDS} from '#rules/wire.ts'
 
 // Rows of four numbers before the colours in a body's state.
 export const TONES = 241
@@ -141,21 +142,23 @@ export class FigureModel {
 	constructor(store: FigureStore, asset: FigureAsset) {
 		this.look = asset.look
 		this.full = new Geometry(store, asset.mesh, asset.look.pack.corners)
+		const compressed = store.device.features.has('texture-compression-astc')
+		const tile = compressed ? 4 : 1
 		this.tex = store.device.createTexture({
-			format: 'astc-4x4-unorm',
+			format: compressed ? 'astc-4x4-unorm' : 'rgba8unorm',
 			mipLevelCount: ART.levels,
 			size: [ART.w, ART.h],
 			usage: GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.COPY_DST
 		})
 		store.own(this.tex, Number.sumAll(Array.map(asset.mesh.art, blocks => blocks.byteLength)))
 		Array.forEach(asset.mesh.art, (blocks, mipLevel) => {
-			const across = Math.ceil(Math.floor(ART.w / 2 ** mipLevel) / 4)
-			const down = Math.ceil(Math.floor(ART.h / 2 ** mipLevel) / 4)
+			const across = Math.ceil(Math.floor(ART.w / 2 ** mipLevel) / tile)
+			const down = Math.ceil(Math.floor(ART.h / 2 ** mipLevel) / tile)
 			store.device.queue.writeTexture(
 				{mipLevel, texture: this.tex},
 				blocks,
-				{bytesPerRow: across * 16, rowsPerImage: down},
-				[across * 4, down * 4]
+				{bytesPerRow: across * (compressed ? 16 : 4), rowsPerImage: down},
+				[across * tile, down * tile]
 			)
 		})
 	}
@@ -229,6 +232,8 @@ export class FigureSlot {
 		this.model = model
 		this.queue = store.device.queue
 		this.words.set(CAST_TONES, TONES * 4)
+		// The unused fourth channel of the first swatch identifies a friend's sash and ribbons.
+		this.words[TONES * 4 + 3] = identity > 0 && identity <= FRIENDS ? 1 : 0
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([67, 16, 7, 0], 65 * 4)
 		// The hood is no grid and has places of its own.

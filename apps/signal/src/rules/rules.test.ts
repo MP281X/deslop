@@ -149,7 +149,39 @@ describe('a held stick and an upward flick', () => {
 	})
 })
 
+describe('meeting in the square', () => {
+	it('leaves room for friends and offers the next arrival a fight even with a friend still beside the ink', () => {
+		const land = createTestLand()
+		const game = new Game({...land, encounters: [{at: land.start.foe, radius: 7, sand: false}]})
+		game.start(1)
+		game.encounter()
+		wait(game, 1)
+		fell(game, FRIENDS)
+		wait(game, HZ * 4)
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS]?.dead)
+		assert.isTrue(game.join(1))
+		const first = Option.getOrThrow(Array.get(game.v, 0))
+		const next = Option.getOrThrow(Array.get(game.v, 1))
+		assert.isTrue(Number.between(Math.hypot(first.x - next.x, first.z - next.z), {maximum: 3, minimum: 2}))
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS].on)
+		assert.isFalse(game.v[FRIENDS].dead)
+	})
+})
+
 describe('friends help each other up', () => {
+	it('never waits more than five seconds, even if the last friend falls just before the deadline', () => {
+		const game = new Game(createTestLand())
+		game.start(2, 0)
+		fell(game, 0)
+		wait(game, Number.decrement(5 * HZ))
+		assert.isTrue(game.v[0]?.dead)
+		fell(game, 1)
+		wait(game, 1)
+		assert.isFalse(game.v[0].dead)
+	})
+
 	it('lifts after a second and a half beside him, and starts over when he who lifts strikes', () => {
 		const game = twoFriends()
 		fell(game, 0)

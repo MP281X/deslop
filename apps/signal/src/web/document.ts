@@ -46,6 +46,15 @@ export const document = {
 	</head>
 	<body>
 		<div id="screen"></div>
+		<button type="button" id="sources" popovertarget="credits" aria-label="Map credits">
+			<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+		</button>
+		<nav id="credits" popover aria-label="Map credits">
+			<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+			<a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
+			<a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>
+			<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noreferrer">Terrain Tiles, Mapzen</a>
+		</nav>
 		<div id="cover">
 			<div id="backdrop"></div>
 			<div id="actor">${Array.join(openingImgs, '')}</div>

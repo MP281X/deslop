@@ -9,7 +9,7 @@ import {Chronicle} from './events.ts'
 import {Fighter} from './fighter.ts'
 import {Dice, FoeMind} from './foe-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
-import {forRange, larger} from './math.ts'
+import {forRange, isFiniteNumber, larger} from './math.ts'
 import {Pair} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Swing} from './swing.ts'
@@ -290,9 +290,33 @@ export class Many {
 		mind.decide()
 	}
 
+	// Reset the whole seat, including its joints and pilot. Never solve a pair
+	// against a broken pose or carry it into somebody else's saved state.
+	private replace(fighter: Fighter) {
+		const spot = fighter.ground.home()
+		this.leave(fighter.slot)
+		this.spawn(fighter.slot, spot)
+	}
+
+	// On disk each seat has its own fixed slice. One bad slice does not cost the others their game.
+	recover(page: Float64Array) {
+		for (const seat of this.present) {
+			const from = 1 + ACTORS * 3 + seat.fighter.slot * this.stride
+			for (const word of page.subarray(from, from + this.stride)) {
+				if (!isFiniteNumber(word)) {
+					this.replace(seat.fighter)
+					break
+				}
+			}
+		}
+	}
+
 	step() {
 		this.chronicle.pass()
 		this.land.tick(this.tick)
+		for (const seat of this.present) {
+			if (!seat.fighter.sound) this.replace(seat.fighter)
+		}
 		for (const pair of this.pairs) pair.look()
 		const now = this.tick * MS
 		for (const seat of this.present) {

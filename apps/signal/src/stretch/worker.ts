@@ -100,7 +100,7 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 		Effect.mapError(() => new PressError({message: 'The press was not sent before its first job'}))
 	)
 	if (!Predicate.hasProperty(request, 'pack')) return
-	const figure = new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack()
+	const figure = new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack(request)
 	const done: StretchWorkerResponseEncoded = {
 		...NOTHING,
 		figure,

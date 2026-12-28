@@ -63,6 +63,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			})
 			return told
 		},
+		lost: () => link.lost,
 		people() {
 			return Option.match(link.phone, {
 				onNone: Function.constant(1),

@@ -133,7 +133,7 @@ function turned(at: Dot, way: number, by: Dot) {
 	} satisfies Dot
 }
 
-// Above a head; off the picture it waits at the edge on that side.
+// Above a head; only a locked enemy waits at the edge of the picture.
 function over(one: Living, lens: Lens) {
 	const spot = lens.project(one.head)
 	const isFoe = one.ink === Ink.Red
@@ -141,6 +141,7 @@ function over(one: Living, lens: Lens) {
 	const half = (isFoe ? 44 : 25) * k
 	const isBehind = spot.far < 0.1
 	const beside = spot.x > lens.wide / 2 ? -99 : lens.wide + 99
+	if (!isFoe) return {k, x: spot.x, y: spot.y}
 	const x = isBehind ? beside : spot.x
 	return {
 		k,
@@ -282,6 +283,7 @@ export class Marks {
 			this.bar(life, {at, half: 2.8, k: 1.75, long: clamp(scene.lens.wide * 0.3, 112, 200), one}, scene)
 			return
 		}
+		if (one.ink === Ink.Teal && !scene.lens.holds(one.head)) return
 		const spot = over(one, scene.lens)
 		const long = (one.ink === Ink.Red ? 88 : 50) * spot.k
 		const half = (one.ink === Ink.Red ? 3.4 : 1.6) * spot.k

@@ -12,12 +12,8 @@ export const SeatKey = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{8,64}
 	Schema.brand('SignalSeatKey')
 )
 
-export const SlotIndex = Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: -1}))
-
 export class LobbyJoin extends Schema.Class<LobbyJoin, {readonly brand: unique symbol}>('signal/LobbyJoin')({
-	hasBackup: Schema.Boolean,
-	key: SeatKey,
-	preferredSeat: SlotIndex
+	key: SeatKey
 }) {}
 
 const InputPacketBytes = Schema.Uint8Array.check(
@@ -26,21 +22,9 @@ const InputPacketBytes = Schema.Uint8Array.check(
 	})
 )
 
-const CheckpointBytes = Schema.Uint8Array.check(
-	Schema.makeFilter(bytes => bytes.byteLength > 0 && bytes.byteLength <= 196_608, {
-		expected: 'a restore checkpoint of 1 to 196608 bytes'
-	})
-)
-
 export class LobbyInput extends Schema.Class<LobbyInput, {readonly brand: unique symbol}>('signal/LobbyInput')({
 	key: SeatKey,
 	packet: InputPacketBytes
-}) {}
-
-export class LobbyRestore extends Schema.Class<LobbyRestore, {readonly brand: unique symbol}>('signal/LobbyRestore')({
-	checkpoint: CheckpointBytes,
-	key: SeatKey,
-	seat: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 }) {}
 
 export type LobbyEvent = typeof LobbyEvent.Type
@@ -50,8 +34,7 @@ export const LobbyEvent = Schema.TaggedUnion({
 		clock: Schema.Int,
 		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 	},
-	Packet: {bytes: Schema.Uint8Array},
-	RestoreRequest: {}
+	Packet: {bytes: Schema.Uint8Array}
 })
 
 export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('signal/Feeling')({
@@ -104,6 +87,5 @@ export const LobbyRpcs = RpcGroup.make(
 		RpcMember
 	),
 	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcMember),
-	Rpc.make('lobby.restore', {error: LobbyError, payload: LobbyRestore}).middleware(RpcMember),
 	Rpc.make('lobby.start', {payload: {record: StartRecord}}).middleware(RpcMember)
 )

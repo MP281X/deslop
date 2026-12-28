@@ -166,6 +166,7 @@ describe('stretch builder and window loader', () => {
 			assert.isAtMost(maxCycling.current, 4)
 			assert.isTrue(MutableHashSet.has(resident, 'far'))
 			assert.isFalse(MutableHashSet.has(resident, 's0'))
+			assert.isTrue(Option.isNone(loader.extra('s0')))
 			assert.isAbove(uploadSteps.current, 4)
 			loader.destroy()
 		})

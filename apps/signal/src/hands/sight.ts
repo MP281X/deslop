@@ -26,6 +26,7 @@ class Veil {
 	stay = 0
 	rank = 0
 	open = false
+	urgent = false
 
 	constructor(wall: Solid) {
 		this.wall = wall
@@ -40,13 +41,14 @@ class Veil {
 	weigh(dt: number, hidden: number) {
 		this.time = this.post > 0 ? this.time + dt : 0
 		const crosses = this.post > 1 || (this.post > 0 && (this.time > PASSES || this.stay > 0))
-		this.stay = crosses || (this.hits > 0 && hidden > PASSES) ? 1 : this.stay - dt
+		this.urgent = this.hits >= 3 || this.post > 1 || (this.hits > 0 && this.wall.name === 'cloth')
+		this.stay = this.urgent || crosses || (this.hits > 0 && hidden > PASSES) ? 1 : this.stay - dt
 		const priority = this.who === 1 ? 200 : 400
 		this.rank = (this.stay < 1 ? 0 : priority) + (this.post > 0 ? 100 : 0) + (this.open ? 50 : 0) + this.hits
 	}
 	show(index: number) {
 		this.open = index < HOLES
-		return this.wall
+		return this
 	}
 }
 
@@ -57,8 +59,9 @@ class Hole {
 	get empty() {
 		return this.amount < 0.01
 	}
-	take(wall: Solid) {
-		this.wall = Option.some(wall)
+	take(veil: Veil) {
+		if (veil.urgent) this.amount = 1
+		this.wall = Option.some(veil.wall)
 		this.age = 0
 	}
 	step(dt: number, rate: number) {
@@ -130,7 +133,7 @@ export class Sight {
 	private list = Array.empty<Veil>()
 	private shut = 0
 	private veil = 0
-	private opens: readonly Solid[] = []
+	private opens: readonly Veil[] = []
 	wall = false
 
 	constructor(land: Scenery, room: Room, view: Framing) {
@@ -252,15 +255,25 @@ export class Sight {
 		)
 	}
 
+	// Do not queue a parasol over the fighter behind four disappearing obstructions.
+	private fading() {
+		return pipe(
+			this.holes,
+			Array.filter(hole => !Option.exists(hole.wall, wall => Array.some(this.opens, veil => wall === veil.wall))),
+			Array.findFirst(hole => hole.age > 0)
+		)
+	}
+
 	openings(dt: number, rate: number) {
 		for (const hole of this.holes) hole.age += dt
-		for (const wall of this.opens) {
+		for (const veil of this.opens) {
 			pipe(
 				this.holes,
-				Array.findFirst(hole => Option.exists(hole.wall, one => one === wall)),
+				Array.findFirst(hole => Option.exists(hole.wall, one => one === veil.wall)),
 				Option.orElse(() => Array.findFirst(this.holes, hole => hole.empty && hole.age > 0.05)),
+				Option.orElse(() => (veil.urgent ? this.fading() : Option.none())),
 				Option.map(hole => {
-					hole.take(wall)
+					hole.take(veil)
 				})
 			)
 		}

@@ -7,7 +7,7 @@ import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {Hook} from './hook.ts'
 import type {Land} from './land.ts'
-import {clamp, larger, lerp, smaller, wrap} from './math.ts'
+import {clamp, isFiniteNumber, larger, lerp, smaller, wrap} from './math.ts'
 import {Part} from './skeleton.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
@@ -328,6 +328,20 @@ export class Fighter extends Body {
 		this.rest -= dt
 		const back = this.kind.foe ? dt * 0.08 * this.balance : dt * 14
 		if (this.rest < 0) this.posture = larger(0, this.posture - back)
+	}
+
+	get sound() {
+		return isFiniteNumber(
+			this.place.x +
+				this.place.y +
+				this.place.z +
+				this.alt +
+				this.yaw +
+				this.vy +
+				this.velocity.x +
+				this.velocity.z +
+				this.hp
+		)
 	}
 
 	advance(dt: number) {

@@ -239,6 +239,7 @@ export type OpeningScreen = {
 	readonly finish: Effect.Effect<void>
 	readonly halt: (options: {readonly on: boolean; readonly why: string}) => void
 	readonly progress: (ratio: number) => void
+	readonly recovering: (state: {readonly line: boolean; readonly lost: boolean}) => void
 	readonly rest: (kind: Option.Option<string>) => void
 	readonly whole: () => void
 }
@@ -534,6 +535,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			finish: Effect.void,
 			halt: Function.constUndefined,
 			progress: Function.constUndefined,
+			recovering: Function.constUndefined,
 			rest: Function.constUndefined,
 			whole: Function.constUndefined
 		} satisfies OpeningScreen
@@ -745,6 +747,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const failed = MutableRef.make(false)
 	const finished = MutableRef.make(false)
 	const restState = MutableRef.make(Option.none<string>())
+	const outage = MutableRef.make(Option.none<Fiber.Fiber<void>>())
 	const headFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
 	const reloadFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
 	const bladeAnim = MutableRef.make(Option.none<Animation>())
@@ -1049,6 +1052,28 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			if (from > 0.9) return
 			animate(buildPlan({at: t, final: false, from, until: t + Number.max(140, (1 - from) * 900)}))
 		},
+		recovering(state: {readonly line: boolean; readonly lost: boolean}) {
+			if (!state.lost) {
+				if (Option.isNone(outage.current)) return
+				cancelFiber(outage)
+				rest(Option.none())
+				coverEl.className = 'done'
+				return
+			}
+			if (Option.isSome(outage.current)) return
+			outage.current = Option.some(
+				Effect.sleep(state.line ? '350 millis' : '1 second').pipe(
+					Effect.andThen(
+						Effect.sync(() => {
+							coverEl.className = 'paused'
+							rest(Option.some(state.line ? 'line' : 'ours'))
+						})
+					),
+					runAsync
+				)
+			)
+		},
+
 		rest,
 		whole
 	} satisfies OpeningScreen

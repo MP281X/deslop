@@ -127,6 +127,10 @@ body {
 	display: none;
 }
 
+#cover.paused #backdrop {
+	opacity: 0.62;
+}
+
 #cover.clear {
 	pointer-events: none;
 }
@@ -306,4 +310,44 @@ body {
 	to {
 		visibility: visible;
 	}
+}
+
+#sources {
+	background: transparent;
+	block-size: 44px;
+	border: 0;
+	color: #faf9f5;
+	cursor: pointer;
+	display: grid;
+	filter: drop-shadow(0 1px 2px #151211);
+	inline-size: 44px;
+	inset-block-start: max(0px, env(safe-area-inset-top) - 12px);
+	inset-inline-end: calc(6px + env(safe-area-inset-right));
+	padding: 0;
+	place-items: center;
+	position: fixed;
+}
+
+#credits {
+	background: #191818;
+	border: 1px solid #ffffff26;
+	border-radius: 12px;
+	color: #faf9f5;
+	inset: max(44px, env(safe-area-inset-top) + 32px) calc(12px + env(safe-area-inset-right)) auto auto;
+	margin: 0;
+	padding: 4px;
+}
+
+#credits a {
+	align-items: center;
+	border-radius: 8px;
+	color: inherit;
+	display: flex;
+	min-block-size: 44px;
+	padding-inline: 12px;
+	text-decoration: none;
+}
+
+#credits a:is(:hover, :focus-visible) {
+	background: #ffffff14;
 }

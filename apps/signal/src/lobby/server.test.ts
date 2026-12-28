@@ -1,12 +1,11 @@
-import {gzipSync} from 'node:zlib'
-
 import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Effect, Fiber, Function, Match, Number, Option, Predicate, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {LobbyInput, LobbyJoin, LobbyRestore, SeatKey, StartRecord} from './contract.ts'
+import {archive, startWorld} from './checkpoint.ts'
+import {LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
 import {Lobby} from './room.ts'
 import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
@@ -188,120 +187,67 @@ describe('one lobby', () => {
 		assert.deepStrictEqual(lobby.connect('player-third', silent), Option.some(0))
 	})
 
-	it.effect(
-		'runs one lobby over Effect RPC and restores state after server restart',
-		Effect.fnUntraced(function* () {
-			const service = yield* makeWorldLobby(createTestLand)
-			const firstKey = SeatKey.make('friend-00000001')
-			const firstEvent = yield* soon(
-				Stream.runHead(service.join(LobbyJoin.make({hasBackup: false, key: firstKey, preferredSeat: -1})))
-			)
-			assert.isTrue(Option.isSome(firstEvent))
-			Option.map(firstEvent, event => {
-				assert.isTrue(Predicate.isTagged(event, 'Checkpoint'))
-				if (Predicate.isTagged(event, 'Checkpoint')) {
-					assert.strictEqual(event.slot, 0)
-				}
-			})
+	it('lets leases expire while an empty world sleeps without advancing the fight', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-alpha', silent)
+		lobby.disconnect(0, silent)
+		lobby.wake(15 * HZ)
+		assert.strictEqual(lobby.game.m.on[0], 1)
+		lobby.wake(6 * HZ)
+		assert.strictEqual(lobby.game.m.on[0], 0)
+		assert.strictEqual(lobby.clock, 0)
+	})
 
-			// Disconnected seat ignores input safely.
-			const afterLeave = yield* Effect.exit(
-				service.input(LobbyInput.make({key: firstKey, packet: new Uint8Array([99])}))
-			)
-			assert.strictEqual(afterLeave._tag, 'Success')
-
-			// Fresh server process requests restore from returning client with backup.
-			const fresh = yield* makeWorldLobby(createTestLand)
-			const restoreKey = SeatKey.make('returning-0001')
-			const backupGame = new Game(createTestLand())
-			backupGame.start(1)
-			const backupBuf = new Float64Array(backupGame.size)
-			backupGame.save(backupBuf)
-			const backupBytes = Uint8Array.from(
-				gzipSync(new Uint8Array(backupBuf.buffer, backupBuf.byteOffset, backupBuf.byteLength))
-			)
-
-			const events = Array.fromIterable(
-				yield* soon(
-					fresh.join(LobbyJoin.make({hasBackup: true, key: restoreKey, preferredSeat: 0})).pipe(
-						Stream.take(2),
-						Stream.tap(ev =>
-							Predicate.isTagged(ev, 'RestoreRequest')
-								? fresh.restore(LobbyRestore.make({checkpoint: backupBytes, key: restoreKey, seat: 0}))
-								: Effect.void
-						),
-						Stream.runCollect
-					)
-				)
-			)
-			assert.strictEqual(events[0]?._tag, 'RestoreRequest')
-			assert.strictEqual(events[1]?._tag, 'Checkpoint')
+	it('resumes the fight and keeps the right seat when friends return in reverse order', () => {
+		const lobby = newLobby(1)
+		lobby.connect('friend-alpha', silent)
+		lobby.connect('friend-bravo', silent)
+		forRange(0, HZ, () => {
+			lobby.pulse()
 		})
-	)
+		const body = Option.getOrThrow(lobby.game.m.fighter(1))
+		body.hp = 71
+		const saved = archive(lobby)
+		const next = startWorld(createTestLand, Option.some(saved))
+		assert.strictEqual(next.clock, lobby.game.m.tick)
+		assert.deepStrictEqual(next.connect('friend-bravo', silent), Option.some(1))
+		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
+		assert.strictEqual(next.game.v[1]?.hp, 71)
+		assert.strictEqual(startWorld(createTestLand, Option.some(saved.subarray(0, 30))).clock, 0)
+	})
+
+	it('keeps the rest of the world when one body needs a fresh pose', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-alpha', silent)
+		lobby.connect('friend-bravo', silent)
+		const a = Option.getOrThrow(lobby.game.m.fighter(0))
+		const b = Option.getOrThrow(lobby.game.m.fighter(1))
+		b.hp = 77
+		a.place.y = Infinity
+		const next = startWorld(createTestLand, Option.some(archive(lobby)))
+		for (const world of [lobby, next]) {
+			world.game.step([])
+			assert.strictEqual(world.game.v[0]?.y, 0)
+			assert.strictEqual(world.game.v[1]?.hp, 77)
+		}
+	})
 
 	it.effect(
-		'rejects invalid restore checkpoints without locking out friends and times out stalled restores',
+		'allows only one live seat per connection and releases it on disconnect',
 		Effect.fnUntraced(function* () {
-			const fresh = yield* makeWorldLobby(createTestLand)
-			const badKey = SeatKey.make('bad-restore-01')
-			const nextKey = SeatKey.make('next-friend-01')
-			const backupGame = new Game(createTestLand())
-			backupGame.start(1)
-			const badBuf = new Float64Array(backupGame.size)
-			backupGame.save(badBuf)
-			// Corrupt tick past uint32 range.
-			badBuf[0] = 1e15
-			const badBytes = Uint8Array.from(gzipSync(new Uint8Array(badBuf.buffer, badBuf.byteOffset, badBuf.byteLength)))
-
-			const badRestoreExit = yield* fresh
-				.join(LobbyJoin.make({hasBackup: true, key: badKey, preferredSeat: 0}))
-				.pipe(
-					Stream.take(1),
-					Stream.runDrain,
-					Effect.andThen(Effect.exit(fresh.restore(LobbyRestore.make({checkpoint: badBytes, key: badKey, seat: 0}))))
-				)
-			assert.strictEqual(badRestoreExit._tag, 'Failure')
-
-			// Next friend must not be locked out and must get a fresh world at tick 0.
-			const nextEvent = yield* soon(
-				Stream.runHead(fresh.join(LobbyJoin.make({hasBackup: false, key: nextKey, preferredSeat: -1})))
-			)
-			assert.isTrue(Option.isSome(nextEvent))
-			Option.map(nextEvent, ev => {
-				assert.isTrue(Predicate.isTagged(ev, 'Checkpoint'))
-				if (Predicate.isTagged(ev, 'Checkpoint')) assert.isBelow(ev.clock, 10)
-			})
-
-			// A stalled hasBackup client expires after the restore timeout so others can join.
-			const stalled = yield* makeWorldLobby(createTestLand)
-			const stallFiber = yield* Effect.forkChild(
-				Stream.runDrain(stalled.join(LobbyJoin.make({hasBackup: true, key: badKey, preferredSeat: 0})))
-			)
-			yield* Effect.yieldNow
-			yield* TestClock.adjust('6 seconds')
-			const recovered = yield* soon(
-				Stream.runHead(stalled.join(LobbyJoin.make({hasBackup: false, key: nextKey, preferredSeat: -1})))
-			)
-			assert.isTrue(Option.isSome(recovered))
-			Option.map(recovered, ev => {
-				assert.isTrue(Predicate.isTagged(ev, 'Checkpoint'))
-			})
-			yield* stalled.start(
-				StartRecord.make({
-					bytes: [[120, 50_000]],
-					files: [['page', 0, 10, 20, 25, 80, 120, 97_000]],
-					first: 420,
-					gpu: 180,
-					kept: false,
-					load: 380,
-					marks: [['first', 420]],
-					parts: {'test-0': [360, 14]},
-					ready: 610,
-					run: 1_700_000_000_000,
-					runs: 420
-				})
-			)
-			yield* Fiber.interrupt(stallFiber)
+			const service = yield* makeWorldLobby(newLobby(0))
+			const key = SeatKey.make('friend-00000001')
+			const second = LobbyJoin.make({key: SeatKey.make('friend-00000002')})
+			const active = yield* Effect.forkChild(Stream.runDrain(service.join(LobbyJoin.make({key}), 4)))
+			yield* TestClock.adjust('100 millis')
+			const denied = yield* service.join(second, 4).pipe(Stream.runHead, soon, Effect.exit)
+			assert.strictEqual(denied._tag, 'Failure')
+			yield* Fiber.interrupt(active)
+			const first = Option.getOrThrow(yield* soon(Stream.runHead(service.join(LobbyJoin.make({key}), 4))))
+			assert.isTrue(Predicate.isTagged(first, 'Checkpoint'))
+			if (Predicate.isTagged(first, 'Checkpoint')) assert.strictEqual(first.slot, 0)
+			const afterLeave = yield* Effect.exit(service.input(LobbyInput.make({key, packet: new Uint8Array([99])})))
+			assert.strictEqual(afterLeave._tag, 'Success')
 		})
 	)
 })

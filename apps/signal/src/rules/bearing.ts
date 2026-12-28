@@ -354,6 +354,14 @@ export class Bearing {
 		if (this.body.act.hit.power !== 0) this.bear(this.body.act)
 		const breath = exactSin(this.body.breath)
 		const deep = 1 + 1.8 * this.body.tired
+		// Into a railing the wall clips the whole stride. Keep both soles down,
+		// but let the shoulder take and release the weight of the push.
+		if (!this.body.act.on && this.body.feet.mode === 'stand') {
+			const brace = this.body.contact.press * (1 + exactSin(this.body.breath * 2))
+			this.wish.place.y -= brace * 0.023
+			this.wish.chest.y -= brace * 3 * RAD
+			this.wish.grip.y += brace * 0.035
+		}
 		this.wish.chest.y -= breath * 1.1 * RAD * deep
 		this.wish.grip.y += breath * 0.007 * deep
 		this.wish.blade.y += exactSin(this.body.time * 1.75 - 0.5) * 0.8 * RAD

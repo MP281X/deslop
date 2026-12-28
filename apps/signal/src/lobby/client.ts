@@ -5,7 +5,6 @@ import {
 	Context,
 	Duration,
 	Effect,
-	Function,
 	Layer,
 	Match,
 	Number,
@@ -15,7 +14,8 @@ import {
 	Random,
 	Schedule,
 	Schema,
-	Stream
+	Stream,
+	pipe
 } from 'effect'
 
 import {RpcClient} from 'effect/rpc'
@@ -23,7 +23,7 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {LobbyInput, LobbyJoin, LobbyRestore, LobbyRpcs, SeatKey} from './contract.ts'
+import {LobbyInput, LobbyJoin, LobbyRpcs, SeatKey} from './contract.ts'
 import type {Feeling, LobbyEvent, StartRecord} from './contract.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
@@ -33,6 +33,9 @@ import {forRange} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
 import {BLOCK, HZ, LANES} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
+
+// Write only when leaving. A second tab opened from a live game must get its own seat.
+const RETURN_SEAT = 'signal-seat'
 
 class DecompressError extends Schema.TaggedError<DecompressError, {readonly brand: unique symbol}>()(
 	'DecompressError',
@@ -45,6 +48,13 @@ export class LobbyClient extends Context.Service<LobbyClient>()('@deslop/signal/
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), layerPageProtocol)
 	static readonly layerWithoutProtocol = Layer.effect(this, this.make)
 }
+
+const takeSeat = Option.liftThrowable(() => {
+	const kept = sessionStorage.getItem(RETURN_SEAT)
+	sessionStorage.removeItem(RETURN_SEAT)
+	return kept
+})
+const leaveSeat = Option.liftThrowable((key: SeatKey) => sessionStorage.setItem(RETURN_SEAT, key))
 
 const randomSeatKey = Effect.map(
 	Effect.all([Random.nextIntBetween(1, 1e12), Random.nextIntBetween(1, 1e12)], {concurrency: 1}),
@@ -68,6 +78,11 @@ export class LobbyLink {
 	begun = false
 	private readonly doubts: Queue.Queue<void>
 	private faults = 0
+	private received = 0
+
+	get lost() {
+		return Option.isSome(this.phone) && (!this.ready || this.nowMs() - this.received > 450)
+	}
 	private readonly reconnects: Queue.Queue<void>
 	private readonly starts: Queue.Queue<StartRecord>
 
@@ -92,7 +107,18 @@ export class LobbyLink {
 	}
 
 	static readonly make = Effect.fnUntraced(function* (makeGame: () => Game) {
-		const key = yield* randomSeatKey
+		const key = yield* pipe(
+			takeSeat(),
+			Option.flatMap(Schema.decodeUnknownOption(SeatKey)),
+			Option.match({onNone: () => randomSeatKey, onSome: Effect.succeed})
+		)
+		addEventListener(
+			'pagehide',
+			event => {
+				if (!event.persisted) leaveSeat(key)
+			},
+			{signal: yield* Effect.abortSignal}
+		)
 		const clockService = yield* Clock.Clock
 		const doubts = yield* Queue.sliding<void>(1)
 		const feelings = yield* Queue.sliding<Feeling>(2)
@@ -143,7 +169,7 @@ export class LobbyLink {
 		})
 	}
 
-	private handleEvent(event: LobbyEvent, primary: typeof LobbyClient.Service) {
+	private handleEvent(event: LobbyEvent) {
 		return Match.valueTags(event, {
 			Checkpoint: checkpoint =>
 				Effect.ignore(
@@ -177,10 +203,11 @@ export class LobbyLink {
 						this.phone = Option.some(next)
 						this.begun = true
 						this.faults = 0
-						if (this.pingMs === Infinity) {
-							this.atMs = this.nowMs()
-							this.serverStep = checkpoint.clock
-						}
+						// A new server may be a checkpoint behind the previous clock.
+						this.atMs = this.nowMs()
+						this.received = this.atMs
+						this.serverStep = checkpoint.clock
+						this.pingMs = Infinity
 						this.ready = true
 					}),
 					{log: 'Warn', message: 'Checkpoint could not be unpacked'}
@@ -188,36 +215,9 @@ export class LobbyLink {
 			Packet: packet =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
+						this.received = this.nowMs()
 						phone.receive(packet.bytes)
 					})
-				}),
-			RestoreRequest: () =>
-				Option.match(this.phone, {
-					onNone: () => Effect.void,
-					onSome: phone =>
-						Effect.ignore(
-							Effect.gen({self: this}, function* () {
-								const buf = new Float64Array(phone.closed.size)
-								phone.closed.save(buf)
-								const compressed = yield* Effect.tryPromise({
-									catch: cause => DecompressError.make({cause, message: 'Restore checkpoint compression failed'}),
-									try: () =>
-										new Response(
-											new Blob([new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)])
-												.stream()
-												.pipeThrough(new CompressionStream('gzip'))
-										).arrayBuffer()
-								})
-								yield* Effect.ignore(
-									primary(
-										'lobby.restore',
-										LobbyRestore.make({checkpoint: new Uint8Array(compressed), key: this.key, seat: phone.slot})
-									),
-									{log: 'Warn', message: 'Lobby restore upload failed'}
-								)
-							}),
-							{log: 'Warn', message: 'Lobby restore compression failed'}
-						)
 				})
 		})
 	}
@@ -248,8 +248,6 @@ export class LobbyLink {
 			Layer.build,
 			Effect.flatMap(services => {
 				const client = Context.get(services, LobbyClient)
-				const preferredSeat = Option.match(this.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
-				const hasBackup = Option.isSome(this.phone)
 				const pinger = Effect.gen({self: this}, function* () {
 					const sent = this.nowMs()
 					const serverClock = yield* client('lobby.ping', undefined)
@@ -280,16 +278,18 @@ export class LobbyLink {
 					Effect.ignore(client('lobby.start', {record}), {log: 'Debug', message: 'Start record skipped'})
 				)
 
-				const events = Stream.runForEach(
-					client('lobby.join', LobbyJoin.make({hasBackup, key: this.key, preferredSeat})),
-					event => this.handleEvent(event, client)
+				// A sleeping radio can leave a socket open even before the first checkpoint arrives.
+				const events = client('lobby.join', LobbyJoin.make({key: this.key})).pipe(
+					Stream.timeout('1500 millis'),
+					Stream.runForEach(event => this.handleEvent(event))
 				)
 
 				const laneZero = this.lanes[0]
-				return Effect.raceFirst(
+				return Effect.raceAllFirst([
+					events,
+					Queue.take(this.reconnects),
 					Effect.all(
 						[
-							events,
 							pinger,
 							doubter,
 							feeler,
@@ -308,9 +308,8 @@ export class LobbyLink {
 							)
 						],
 						{concurrency: 'unbounded', discard: true}
-					),
-					Queue.take(this.reconnects)
-				)
+					)
+				])
 			}),
 			Effect.scoped,
 			Effect.ensuring(
