@@ -86,8 +86,7 @@ a:focus-visible {
 }
 .head,
 main > section:not(.photos),
-.photos h2,
-footer {
+.photos h2 {
 	width: 100%;
 	max-width: 80rem;
 	margin-inline: auto;
@@ -109,15 +108,18 @@ footer {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 0.5rem 1rem;
+	gap: 0.5rem 0.75rem;
 	min-height: var(--bar-h);
 	padding: calc(clamp(0.5rem, 1.2cqw, 1rem) + env(safe-area-inset-top)) var(--edge) clamp(0.5rem, 1.2cqw, 1rem);
 	background: var(--paper);
 	border-bottom: 1px solid var(--rule);
 }
+.current {
+	display: none;
+}
 h1 {
 	flex: none;
-	width: clamp(5.6875rem, 16cqw, 8rem);
+	width: min(clamp(5.6875rem, 16cqw, 8rem), 34cqw);
 	font-size: 1rem;
 	line-height: 1;
 }
@@ -140,8 +142,8 @@ h1 img {
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	width: 2.75rem;
-	height: 2.75rem;
+	width: min(2.75rem, 22cqw);
+	height: min(2.75rem, 22cqw);
 	margin-right: -0.625rem;
 	text-decoration: none;
 }
@@ -197,6 +199,9 @@ li::before {
 	position: relative;
 	margin: clamp(0.75rem, 2cqw, 1.5rem) var(--edge) 0 calc(var(--edge) + 5cqw);
 }
+.hero-link {
+	display: block;
+}
 /* Until the illustration arrives, or without it, the dates stand on its sky and its description stays unseen. */
 .hero img {
 	background: #fccf86;
@@ -208,6 +213,7 @@ li::before {
 	position: absolute;
 	top: 21%;
 	left: -5cqw;
+	pointer-events: none;
 	transform: scaleX(0.82);
 	transform-origin: left;
 	/* Enlarged text grows the dates too, up to the church. */
@@ -443,26 +449,29 @@ section section {
 	height: 100%;
 	object-fit: cover;
 }
-footer {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: space-between;
-	gap: 0 2rem;
-	padding: 0 var(--edge) 1.25rem;
-	font-size: 0.875rem;
+.credit {
+	padding: clamp(1.25rem, 3cqw, 2.25rem) var(--edge) clamp(1.75rem, 4.4cqw, 3.5rem);
 }
-footer > * {
-	padding-block: 0.8rem;
+.credit p {
+	max-width: 38rem;
+	margin-top: 0.75rem;
+	color: var(--muted);
+	line-height: 1.5;
+	text-wrap: pretty;
 }
-footer a {
+.credit a {
 	text-underline-offset: 0.2em;
 }
 [rel='license'] {
 	white-space: nowrap;
 }
-/* A finger's room above and below, without spreading the credit's lines apart. */
-footer p a {
-	padding-block: 0.8rem;
+.credit .back {
+	display: inline-block;
+	margin-top: 1.25rem;
+	padding-block: 0.5rem;
+	color: var(--red);
+	font-weight: 700;
+	text-decoration: none;
 }
 @container (max-width: 470px) {
 	.hero img {
@@ -472,9 +481,6 @@ footer p a {
 	.dates {
 		top: 17%;
 		font-size: clamp(9cqw, 1.5rem, 12cqw);
-	}
-	footer {
-		font-size: 0.8125rem;
 	}
 }
 /* Too narrow for enlarged words beside a drawing. */
@@ -552,76 +558,118 @@ footer p a {
 	}
 }
 @media screen {
-	/* Exactly one section shows on screen: Festa by default, or whichever section is targeted. */
-	.page:not(:has(#programma:target, #nav-programma:target)) .programme,
+	/* Screen readers still hear each section's heading; visually the header or active link names it once. */
+	.programme h2,
+	.menu h2,
+	.story h2,
+	.photos h2 {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.programme > section:first-of-type h3,
+	.menu > section:first-of-type h3,
+	.story > section:first-of-type {
+		margin-top: 0;
+	}
+	.photos {
+		padding-top: 0.2rem;
+	}
+	.photos .wall {
+		margin-top: 0;
+	}
+	@container (min-width: 40rem) {
+		.programme > section:nth-of-type(2) h3,
+		.story > section:nth-of-type(2) {
+			margin-top: 0;
+		}
+	}
+	@container (min-width: 64rem) {
+		.story > section {
+			margin-top: 0;
+		}
+	}
+	/* Exactly one section shows on screen: Programma by default, or whichever section is targeted. */
+	.page:not(:has(#festa:target, #nav-festa:target)) .festa,
 	.page:not(:has(#menu:target, #nav-menu:target)) .menu,
 	.page:not(:has(#storia:target, #nav-storia:target)) .story,
 	.page:not(:has(#foto:target, #nav-foto:target)) .photos,
+	.page:not(:has(#illustrazione:target, #nav-illustrazione:target)) .credit,
 	.page:has(
-			#programma:target,
-			#nav-programma:target,
+			#festa:target,
+			#nav-festa:target,
 			#menu:target,
 			#nav-menu:target,
 			#storia:target,
 			#nav-storia:target,
 			#foto:target,
-			#nav-foto:target
+			#nav-foto:target,
+			#illustrazione:target,
+			#nav-illustrazione:target
 		)
-		.festa {
+		.programme {
 		display: none;
 	}
 	.page:not(
 			:has(
-				#programma:target,
-				#nav-programma:target,
+				#festa:target,
+				#nav-festa:target,
 				#menu:target,
 				#nav-menu:target,
 				#storia:target,
 				#nav-storia:target,
 				#foto:target,
-				#nav-foto:target
+				#nav-foto:target,
+				#illustrazione:target,
+				#nav-illustrazione:target
 			)
 		)
-		.nav-festa,
-	.page:has(#programma:target, #nav-programma:target) .nav-programma,
+		.nav-programma,
 	.page:has(#menu:target, #nav-menu:target) .nav-menu,
 	.page:has(#storia:target, #nav-storia:target) .nav-storia,
 	.page:has(#foto:target, #nav-foto:target) .nav-foto {
 		color: var(--red);
-	}
-	.page:not(
-			:has(
-				#programma:target,
-				#nav-programma:target,
-				#menu:target,
-				#nav-menu:target,
-				#storia:target,
-				#nav-storia:target,
-				#foto:target,
-				#nav-foto:target
-			)
-		)
-		.nav-festa::after,
-	.page:has(#programma:target, #nav-programma:target) .nav-programma::after,
-	.page:has(#menu:target, #nav-menu:target) .nav-menu::after,
-	.page:has(#storia:target, #nav-storia:target) .nav-storia::after,
-	.page:has(#foto:target, #nav-foto:target) .nav-foto::after {
-		content: '';
-		background: var(--red);
+		&::after {
+			content: '';
+			background: currentColor;
+		}
 	}
 	/* Folded phone: menu button in the header opens a full-screen list of the six words. */
 	@container (width < 36rem) {
+		.current {
+			margin-left: auto;
+			color: var(--red);
+			font-size: min(clamp(1rem, 4.4cqw, 1.125rem), 6cqw);
+			font-weight: 700;
+			line-height: 1.2;
+			white-space: nowrap;
+		}
+		.page:not(:has(#festa:target, #menu:target, #storia:target, #foto:target, #illustrazione:target, .state:target))
+			.current-programma,
+		.page:has(#menu:target) .current-menu,
+		.page:has(#storia:target) .current-storia,
+		.page:has(#foto:target) .current-foto {
+			display: block;
+		}
 		/* Only the toggle matching the current section and menu state stays in the tree. */
-		.page:not(:has(#programma:target, #menu:target, #storia:target, #foto:target, .state:target)) .open-festa,
-		.page:has(#programma:target) .open-programma,
+		.page:not(:has(#festa:target, #menu:target, #storia:target, #foto:target, #illustrazione:target, .state:target))
+			.open-programma,
+		.page:has(#festa:target) .open-festa,
 		.page:has(#menu:target) .open-menu,
 		.page:has(#storia:target) .open-storia,
 		.page:has(#foto:target) .open-foto,
-		.page:has(#nav-festa:target) .close-festa,
+		.page:has(#illustrazione:target) .open-illustrazione,
 		.page:has(#nav-programma:target) .close-programma,
+		.page:has(#nav-festa:target) .close-festa,
 		.page:has(#nav-menu:target) .close-menu,
 		.page:has(#nav-storia:target) .close-storia,
-		.page:has(#nav-foto:target) .close-foto {
+		.page:has(#nav-foto:target) .close-foto,
+		.page:has(#nav-illustrazione:target) .close-illustrazione {
 			display: flex;
 		}
 		nav {
@@ -712,12 +760,11 @@ footer p a {
 			display: flex;
 			flex: 1;
 		}
-		.page:has(.state:target) main,
-		.page:has(.state:target) footer {
+		.page:has(.state:target) main {
 			display: none;
 		}
 	}
-	/* Where the five links fit beside the wordmark, they stay in sight and the phone menu disappears. */
+	/* Where the six links fit beside the wordmark, they stay in sight and the phone menu disappears. */
 	@container (width >= 36rem) {
 		.head {
 			display: flex;
@@ -736,9 +783,8 @@ footer p a {
 		nav {
 			display: flex;
 			align-items: center;
-			gap: clamp(1rem, 2.6cqw, 2rem);
+			gap: clamp(0.875rem, 2.2cqw, 2rem);
 		}
-		.nav-festa,
 		.menu-foot {
 			display: none;
 		}
@@ -770,7 +816,7 @@ footer p a {
 		text-decoration: none;
 	}
 }
-/* Paper prints every section cleanly. */
+/* Paper prints every section cleanly, with its title and the illustration credit. */
 @media print {
 	.head,
 	.bar {
@@ -781,7 +827,18 @@ footer p a {
 		break-after: avoid;
 	}
 	.toggle,
-	nav {
+	nav,
+	.credit h2,
+	.credit .back {
 		display: none;
+	}
+	.credit {
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--rule);
+	}
+	.credit p {
+		max-width: none;
+		margin-top: 0;
+		font-size: 0.8125rem;
 	}
 }
