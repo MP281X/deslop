@@ -1,5 +1,6 @@
 import {Array, Number, Option} from 'effect'
 
+import {bounds} from './bounds.ts'
 import {grove, patches} from './grove.ts'
 import type {StretchBuildResult} from './spec.ts'
 import {blocks} from './town.ts'
@@ -17,6 +18,7 @@ function terrain(source: Parcel, kind: string, origin: Vec3) {
 	const calls = Array.makeBy(rows.length / WIDTH, i => {
 		const j = i * WIDTH
 		return {
+			balls: new Float32Array(),
 			c: Option.some<Vec3>([atNum(rows, j + 2), atNum(rows, j + 3), atNum(rows, j + 4)]),
 			count: atNum(rows, Number.increment(j)),
 			far: false,
@@ -31,7 +33,12 @@ function terrain(source: Parcel, kind: string, origin: Vec3) {
 	})
 	if (kind === 'land') {
 		const ground = grove(source)
-		return {draws: calls, index: Option.some(ground.index), kind, vertex: ground.vertex} satisfies TerrainLayer
+		return {
+			draws: Array.map(calls, q => ({...q, balls: bounds(ground.vertex, ground.index, q.first, q.count)})),
+			index: Option.some(ground.index),
+			kind,
+			vertex: ground.vertex
+		} satisfies TerrainLayer
 	}
 	return {draws: calls, index: Option.none(), kind, vertex: patches(source, kind, origin)} satisfies TerrainLayer
 }

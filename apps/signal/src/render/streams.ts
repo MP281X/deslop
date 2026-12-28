@@ -44,6 +44,7 @@ export const SLOT_BYTES = 12 * 1024 * 1024
 export const SLOT_COUNT = 5
 
 export type DrawCall = {
+	readonly balls: Float32Array
 	readonly c: Option.Option<Vec3>
 	readonly count: number
 	readonly far: boolean
@@ -330,6 +331,7 @@ export function createStreams(options: {
 										? item.draws
 										: [
 												{
+													balls: new Float32Array(),
 													c: Option.none(),
 													count: defaultCount,
 													far: false,

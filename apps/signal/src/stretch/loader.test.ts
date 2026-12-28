@@ -28,6 +28,7 @@ const STRETCH: StretchBuildResult = {
 			{
 				draws: [
 					{
+						balls: new Float32Array(),
 						c: Option.some([0, 0, 0]),
 						count: 3,
 						far: false,

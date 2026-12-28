@@ -1,11 +1,13 @@
 // Pick a single tree scale before any pass. The small overlap keeps a
 // previously visible scale until the eye has moved a metre and a half.
-import {Function, MutableHashMap, Option} from 'effect'
+import {Number, Function, MutableHashMap, Option} from 'effect'
 
+import type {BallTest} from './bundle.ts'
 import type {DrawCall, ResidentSlot, ResidentTerrain} from './streams.ts'
 
 import type {Vec3} from '#rules/math.ts'
-import {larger} from '#rules/math.ts'
+import {atNum, larger, smaller} from '#rules/math.ts'
+import {PACKET} from '#stretch/bounds.ts'
 
 const OWNERS = ['m98', 'm160', 'm214', 'm304', 'm394', 'm484', 'm560', 'm650', 'm740']
 
@@ -49,8 +51,30 @@ export class Ranges {
 	}
 	append(layer: ResidentTerrain, draw: DrawCall) {
 		if (Option.isNone(layer.index) || this.used + draw.count > this.indices.length) return false
-		this.indices.set(layer.source.subarray(draw.first, draw.first + draw.count), this.used)
-		this.used += draw.count
+		this.copy(layer, draw.first, draw.first + draw.count)
+		return true
+	}
+	private copy(layer: ResidentTerrain, from: number, to: number) {
+		this.indices.set(layer.source.subarray(from, to), this.used)
+		this.used += to - from
+	}
+	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest) {
+		if (draw.balls.byteLength === 0) return this.append(layer, draw)
+		if (this.used + draw.count > this.indices.length) return false
+		const at = {from: draw.first, i: 0, next: draw.first}
+		const b: Float32Array = draw.balls
+		const end = draw.first + draw.count
+		while (at.i < b.length) {
+			const p: number = at.i
+			const to = smaller(end, at.next + PACKET)
+			if (!sees(atNum(b, p), atNum(b, Number.increment(p)), atNum(b, p + 2), atNum(b, p + 3) + 0.2)) {
+				if (at.next > at.from) this.copy(layer, at.from, at.next)
+				at.from = to
+			}
+			at.i += 4
+			at.next = to
+		}
+		if (end > at.from) this.copy(layer, at.from, end)
 		return true
 	}
 	draw(pass: GPURenderPassEncoder, start: number) {
@@ -66,5 +90,27 @@ export class Ranges {
 			queue.writeBuffer(this.gpu, this.sent * 4, this.indices, this.sent, this.used - this.sent)
 		}
 		this.sent = this.used
+	}
+}
+
+// The same test applies to a whole run and to each packet inside it.
+export function groundView(
+	origin: Vec3,
+	eye: Vec3,
+	phase: number,
+	stamp: Option.Option<{readonly x: number; readonly z: number}>,
+	sees: BallTest
+) {
+	const [ox, oy, oz] = origin
+	const [x, y, z0] = eye
+	return function inside(a: number, b: number, c: number, r: number) {
+		if (phase === 2) {
+			return Option.exists(
+				stamp,
+				s => Math.abs(a + ox - s.x * 4 - 2) <= r + 2 && Math.abs(c + oz - s.z * 4 - 2) <= r + 2
+			)
+		}
+		if (phase === 1) return (a + ox - x) ** 2 + (c + oz - z0) ** 2 <= (r + 26) ** 2
+		return sees(a + ox - x, b + oy - y, c + oz - z0, r)
 	}
 }

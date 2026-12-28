@@ -32,6 +32,7 @@ export type StretchLightEncoded = {
 }
 
 export type DrawCallEncoded = {
+	readonly balls: Float32Array
 	readonly c: Vec3 | undefined
 	readonly count: number
 	readonly far: boolean

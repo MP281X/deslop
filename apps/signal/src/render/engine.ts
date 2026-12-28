@@ -39,7 +39,7 @@ import type {BlockLayer, BlockModel, BlockSlot, Form} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
-import {Ranges, chooseCountry} from './ranges.ts'
+import {Ranges, chooseCountry, groundView} from './ranges.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 import {Sky} from './sky.ts'
 import {StillPainter} from './still-painter.ts'
@@ -311,7 +311,15 @@ function cullBlockActor(j: number, options: Cull) {
 	appendActor(options, j, r, x * x + y * y + z * z)
 }
 // Whether anything wet lies near by; without it the mirror holds only the sky.
-function isWaterNear(areas: MutableHashMap.MutableHashMap<string, ResidentSlot>, eye: Vec3, sees: StillView['sees']) {
+function reflects(
+	drawing: DrawOptions,
+	rain: number,
+	areas: MutableHashMap.MutableHashMap<string, ResidentSlot>,
+	eye: Vec3,
+	sees: StillView['sees']
+) {
+	if (rain > 0) return true
+	if (Predicate.isUndefined(drawing.plane)) return false
 	for (const area of MutableHashMap.values(areas)) {
 		const draws = pipe(
 			area.layers,
@@ -2150,6 +2158,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				pass.setBindGroup(0, phase === 1 ? eyeGroup : targets.paperGroup)
 				for (const area of MutableHashMap.values(stream.areas)) {
 					const [ox, oy, oz] = area.origin
+					const inside = groundView(area.origin, eye, phase, stamp, sees)
 					const matchingLayers = Array.filter(area.layers, layer => {
 						const nonZeroWants = phase === 3 ? layer.kind === 'pen' || layer.kind === 'spray' : layer.kind === 'land'
 						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
@@ -2171,17 +2180,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 										const gy = oy + center[1]
 										const gz = oz + center[2]
 										const r = Number.increment(q.r)
-										if (phase === 2) {
-											return Option.exists(
-												stamp,
-												s => Math.abs(gx - s.x * 4 - 2) <= r + 2 && Math.abs(gz - s.z * 4 - 2) <= r + 2
-											)
-										}
-										if (phase === 1) return (gx - x) ** 2 + (gz - z0) ** 2 <= (r + 26) ** 2
+										if (!inside(center[0], center[1], center[2], r)) return false
+										if (phase === 2 || phase === 1) return true
 										const dx = gx - x
 										const dy = gy - y
 										const dz = gz - z0
-										if (!sees(dx, dy, dz, r)) return false
 										dist.current = Math.hypot(dx, dy, dz) - r
 										const penCutoff = PEN_CUTOFFS[q.ring] ?? 90
 										return !(
@@ -2205,14 +2208,15 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								bindCorners(pass, layer)
 								bound.current = true
 							}
-							if (!landRanges.append(layer, q)) stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
+							if (!landRanges.clip(layer, q, inside)) {
+								stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
+							}
 						})
 						const amount = landRanges.draw(pass, start)
 						if (amount > 0) stats.drew(1, amount)
 					}
 				}
 			}
-
 			function drawPieces(
 				pass: GPURenderPassEncoder,
 				b: ResidentBlock,
@@ -2311,7 +2315,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				frame,
 				glass: drawOptions.glass,
 				haloPipe,
-				isWet: hour.rain > 0 || isWaterNear(stream.areas, eye, sees),
+				isWet: reflects(drawOptions, hour.rain, stream.areas, eye, sees),
 				lightRoomPipe,
 				line,
 				mirrorSkyPipe,
