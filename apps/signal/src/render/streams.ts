@@ -49,8 +49,12 @@ export type DrawCall = {
 	readonly count: number
 	readonly far: boolean
 	readonly first: number
+	readonly from: number
+	readonly owner: number
 	readonly r: number
 	readonly ring: number
+	readonly to: number
+	visible: boolean
 }
 
 export type TerrainLayer = {
@@ -103,6 +107,7 @@ export type ResidentTerrain = {
 	readonly draws: readonly DrawCall[]
 	readonly index: Option.Option<BufferSlice>
 	readonly kind: string
+	readonly source: Uint32Array
 	readonly vertex: BufferSlice
 }
 
@@ -343,9 +348,29 @@ export function createStreams(options: {
 								return Result.succeed<ResidentTerrain>({
 									draws: Array.isReadonlyArrayNonEmpty(item.draws)
 										? item.draws
-										: [{c: Option.none(), count: defaultCount, far: false, first: 0, r: 0, ring: 0}],
+										: [
+												{
+													c: Option.none(),
+													count: defaultCount,
+													far: false,
+													first: 0,
+													from: 0,
+													owner: -1,
+													r: 0,
+													ring: 0,
+													to: 1e9,
+													visible: true
+												}
+											],
 									index,
 									kind: item.kind,
+									source: Option.match(item.index, {
+										onNone: () => new Uint32Array(),
+										onSome: raw => {
+											const view = asBytes(raw)
+											return new Uint32Array(view.buffer, view.byteOffset, view.byteLength / 4)
+										}
+									}),
 									vertex
 								})
 							}

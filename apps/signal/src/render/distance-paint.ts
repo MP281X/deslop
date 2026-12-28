@@ -3,6 +3,7 @@ import {Array, MutableHashMap, Number, Option} from 'effect'
 
 import type {Faces} from './bundle.ts'
 import type {FarSight} from './distance.ts'
+import type {Ranges} from './ranges.ts'
 import {bindCorners} from './streams.ts'
 import type {ResidentSlot} from './streams.ts'
 
@@ -15,6 +16,7 @@ export type DistancePaint = {
 		readonly land: GPURenderPipeline
 		readonly leaf: GPURenderPipeline
 	}
+	readonly ranges: Ranges
 }
 
 function drawLayer(
@@ -27,11 +29,16 @@ function drawLayer(
 	pass.setPipeline(layer.kind === 'land' ? paint.pipes.land : paint.pipes.leaf)
 	if (layer.kind === 'land') pass.setBindGroup(2, paint.charts)
 	bindCorners(pass, layer)
+	const start = paint.ranges.start()
 	for (const q of draws) {
-		if (layer.kind === 'leaf') pass.draw(18, q.count, 200, q.first)
-		else if (Option.isSome(layer.index)) pass.drawIndexed(q.count, 1, q.first)
-		else pass.draw(q.count, 1, q.first)
+		if (layer.kind === 'leaf') {
+			pass.draw(18, q.count, 200, q.first)
+		} else if (!paint.ranges.append(layer, q)) {
+			if (Option.isSome(layer.index)) pass.drawIndexed(q.count, 1, q.first)
+			else pass.draw(q.count, 1, q.first)
+		}
 	}
+	paint.ranges.draw(pass, start)
 }
 
 export function paintDistance(paint: DistancePaint, pass: GPURenderPassEncoder, group: GPUBindGroup, sees: FarSight) {
@@ -46,6 +53,7 @@ export function paintDistance(paint: DistancePaint, pass: GPURenderPassEncoder, 
 				Array.filter(
 					layer.draws,
 					q =>
+						q.visible &&
 						q.count > 0 &&
 						!Option.exists(
 							q.c,

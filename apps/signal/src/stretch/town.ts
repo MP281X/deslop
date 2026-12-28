@@ -36,27 +36,27 @@ export function formsOf(buffer: ArrayBuffer) {
 	return models satisfies readonly BlockModel[]
 }
 
-export function town(buffer: ArrayBuffer): StretchBuildResult {
-	const source = new Parcel(buffer)
+export function blocks(source: Parcel, actors: BlockLayer['actors']) {
 	const chunks = Uint8Array.from(source.bytes()).buffer
 	const instances = source.floats()
 	const lamps = source.floats()
 	const poses = source.floats()
 	return {
+		actors,
+		chunks,
+		drawing: Option.none(),
+		drips: Option.none(),
+		inland: source.bytes(),
+		instances,
+		kind: 'block',
+		lamps: Option.liftPredicate(lamps, values => values.byteLength > 0),
+		poses: Option.some(poses)
+	} satisfies BlockLayer
+}
+export function town(buffer: ArrayBuffer): StretchBuildResult {
+	return {
 		body: {
-			layers: [
-				{
-					actors: Option.none(),
-					chunks,
-					drawing: Option.none(),
-					drips: Option.none(),
-					inland: source.bytes(),
-					instances,
-					kind: 'block',
-					lamps: Option.liftPredicate(lamps, values => values.byteLength > 0),
-					poses: Option.some(poses)
-				} satisfies BlockLayer
-			],
+			layers: [blocks(new Parcel(buffer), Option.none())],
 			light: Option.none(),
 			mid: [77, 8, 58],
 			origin: [0, 0, 0],

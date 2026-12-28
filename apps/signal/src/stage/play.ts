@@ -43,11 +43,21 @@ import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
+import farUrl from '#stretch/far.bin?url'
 import formsUrl from '#stretch/forms.bin?url'
 import lifeUrl from '#stretch/life.bin?url'
 import townUrl from '#stretch/lisbon.bin?url'
 import {StretchLoader, createWorkerBackend, loadParcel} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
+import line98 from '#stretch/m98.bin?url'
+import line160 from '#stretch/m160.bin?url'
+import line214 from '#stretch/m214.bin?url'
+import line304 from '#stretch/m304.bin?url'
+import line394 from '#stretch/m394.bin?url'
+import line484 from '#stretch/m484.bin?url'
+import line560 from '#stretch/m560.bin?url'
+import line650 from '#stretch/m650.bin?url'
+import line740 from '#stretch/m740.bin?url'
 import sightUrl from '#stretch/sight.bin?url'
 import type {StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
@@ -56,7 +66,17 @@ const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
 	{builder: townUrl, from: -20, id: 'lisbon', recipe: {}, to: 104.5},
-	{builder: lifeUrl, from: 104.5, id: 'lisbon-life', recipe: {}, to: 160}
+	{builder: lifeUrl, from: -20, id: 'lisbon-life', recipe: {}, to: 104.5},
+	{builder: farUrl, from: -20, id: 'far', recipe: {country: 1}, to: 880},
+	{builder: line98, from: 104.5, id: 'm98', recipe: {country: 1}, to: 160},
+	{builder: line160, from: 160, id: 'm160', recipe: {country: 1}, to: 214},
+	{builder: line214, from: 214, id: 'm214', recipe: {country: 1}, to: 304},
+	{builder: line304, from: 304, id: 'm304', recipe: {country: 1}, to: 394},
+	{builder: line394, from: 394, id: 'm394', recipe: {country: 1}, to: 484},
+	{builder: line484, from: 484, id: 'm484', recipe: {country: 1}, to: 560},
+	{builder: line560, from: 560, id: 'm560', recipe: {country: 1}, to: 650},
+	{builder: line650, from: 650, id: 'm650', recipe: {country: 1}, to: 740},
+	{builder: line740, from: 740, id: 'm740', recipe: {country: 1}, to: 880}
 ]
 
 export type FeelingSnapshot = {
@@ -214,6 +234,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		markStartPhase('gpu:ready')
 		options.opening.progress(0.45)
 		const loader = new StretchLoader({
+			ahead: 1,
 			backend,
 			list: DEFAULT_STRETCHES,
 			onPart: (name, workMs) => {
@@ -317,7 +338,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				standing
 			}
 
-			const planned = loader.plan(focus.z)
+			const planned = openingDone.current ? loader.plan(city.road.line.metres(focus.x, focus.z)) : []
 			for (const task of planned) {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
 			}

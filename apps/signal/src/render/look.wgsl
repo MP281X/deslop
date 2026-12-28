@@ -1055,12 +1055,39 @@ fn soil(i:Surface,far:f32)->Soil{
  if(a==0){tint=mix(tint,vec3f(dot(tint,vec3f(.35,.45,.2))),.45);} // built stone keeps near the paving's grey
  return Soil(coat(base*tint,t,vec2f(.38*TONE,.40*HUES)),t);
 }
+// The same page of the brush atlas and the same two-colour mix as the leaves on Lisbon's walls.
+fn treeWash(i:Surface)->vec4f {
+ let w=i.w;let d=distance(w,frame.eye.xyz);let fade=smoothstep(16.,65.,d);
+ let n=normalize(i.n.xyz);
+ let weights=pow(abs(n),vec3f(3.));let a=weights/max(.001,weights.x+weights.y+weights.z);
+ let level=max(0.,log2(max(.01,d)*.15));let t=a.x*soft(w.zy*.53,5,level)+a.y*soft(w.xz*.53,5,level)+a.z*soft(w.xy*.53,5,level);
+ let light=smoothstep(-.27,.33,dot(n,frame.sun.xyz)+(t.x-.5)*1.53+.15*n.y);
+ let colour=coat(mix(vec3f(.21,.26,.18),vec3f(.53,.59,.22),light),t,vec2f(.83,.56));
+ let dusk=mix(shaded()*.9+vec3f(.10,.09,.16),sunlit(),.25+.75*light);
+ return vec4f(air(mix(colour*dusk,vec3f(.51,.52,.33)*sunlit(),fade*.56),w),1.);
+}
+fn fieldGlint(p:vec2f)->f32{
+ let a=dot(p,vec2f(.867423,.497571));let b=dot(p,vec2f(-.497571,.867423));
+ let warp=noise4(vec2f(b*.075,a*.02)).r*.95+noise4(vec2f(b*.31+40.,a*.08)).g*.13;
+ let at=(frame.eye.w*10.5-a)/36.+warp;let k=floor(at);
+ let l=(vec3f(fract(at))-vec3f(.12,.255,.40))/vec3f(.05,.08,.034);
+ let torn=noise4(vec2f(b*.16+k*5.1,a*.05)).rgb;
+ return min(1.,dot(exp(-l*l)*smoothstep(vec3f(.15,.10,.25),vec3f(.6,.6,.65),torn),vec3f(1.,.80,.50))*(.65+.95*noise4(vec2f(b*.052+k*7.3,k*3.1+a*.006)).b));
+}
+
 fn landHand(i:Surface)->vec4f{
+ if((i.material&4096u)!=0u){return treeWash(i);}
+
  let n=normalize(i.n.xyz);let w=i.w;let up=smoothstep(.45,.75,n.y);let far=distance(frame.eye.xyz,w);
  let p=soil(i,far);let al=p.al;
  // The light's own map covers 58 m. Further off, light and shade are the painter's.
  var field=vec4f(1.);if(far<90.){field=mix(settled(w,n),field,smoothstep(24.,85.,far));}
- var see=field.r;let away=smoothstep(30.,60.,far);var foot=1.;
+ var see=field.r;
+ if((i.material&8192u)!=0u&&i.uv.x>214.&&i.uv.x<290.){
+  let opening=smoothstep(214.,226.,i.uv.x)*(1.-smoothstep(269.,290.,i.uv.x));
+  see=mix(see,.83+.17*smoothstep(.35,.68,noise4(w.xz*.34).r),opening);
+ }
+ let away=smoothstep(30.,60.,far);var foot=1.;
  if(away>0.&&up<1.){foot=mix(1.,mass(w,n,p.t.x),away*(1.-up));see*=mix(.2,1.,foot);}
  let paint=layPigment(al,n,see,i.tint.a*field.g,clamp((p.t.x-.5)*1.7,-1.,1.),up,0.,vec3f(0.),frame.sun.xyz,sunlit(),shaded(),deepest(),frame.mode.y,hour());
  var c=vec3f(paint.colour);let strength=f32(paint.strength);
@@ -1073,6 +1100,31 @@ fn landHand(i:Surface)->vec4f{
  }
  let px=max(length(dpdx(i.uv)),length(dpdy(i.uv)));var pen=0.;
  if(px<.03){pen=penAt(i.uv,px,.2,vec2f(i.ignite))*(1.-smoothstep(.012,.03,px));c=mix(c,pal.line.rgb,pen*HATCH*.5*(.15+.85*(1.-strength)));}
+ if((i.material&8192u)!=0u){
+  let s=i.uv.x;let e=i.uv.y;let loc=w.xz-vec2f(62.,147.);
+  let fleck=noise4(w.xz*vec2f(19.,7.)+w.zx*vec2f(4.,-3.)).rg;
+  let d=abs(e)+.45*sin(s*.27)+(fleck.x-.5)*.46;
+  if(s>129.&&s<210.){
+   let edge=smoothstep(1.05,1.56,d)*(1.-smoothstep(9.,12.,d-2.*sin(s*.37)))*smoothstep(143.,146.,s)*(1.-smoothstep(194.,197.,s));
+   let ears=mix(vec3f(.62,.39,.148),vec3f(.92,.66,.30),mix(smoothstep(.35,.68,fleck.x),.54,smoothstep(18.,43.,far)));
+   let sway=mix(ears,vec3f(1.,.88,.59),fieldGlint(loc)*.86);
+   c=mix(c,sway*mix(shaded(),sunlit(),.41+.59*see),edge*(.5+.5*smoothstep(5.,12.,far)));
+  }else if(s>212.&&s<745.){
+   let ed=smoothstep(.67,1.56,abs(e-.43*sin(s*.39))+(p.t.x-.5)*1.6);
+   let track=mix(vec3f(.79,.62,.40),vec3f(.57,.395,.235),ed);
+   let dust=coat(track,p.t,vec2f(.46,.22))*mix(shaded(),sunlit(),.43+.57*see);
+   c=mix(c,dust,(1.-smoothstep(2.4,5.3,d))*.54);
+  }
+ }
+ if((i.material&16384u)!=0u){
+  let lime=vec3f(.83,.79,.70)*(.72+.28*p.t.x)*i.tint.r;
+  c=lime*mix(shaded(),sunlit(),.32+.68*see);
+ }
+ if((i.material&32768u)!=0u||(w.x>323.&&w.x<371.&&w.z>420.&&w.z<490.&&n.y<.55)){
+  let bed=sandstone(w,vec3f(.808,.529,.380));
+  let light=mix(shaded(),sunlit(),.25+.75*max(dot(n,frame.sun.xyz),0.)*see);
+  c=mix(c,bed.al*light*(1.-bed.pen*.58),.93);
+ }
  c*=soleContact(w);
  if(rent>=.63){return vec4f(air(c,w),1.);}
  var drawing=c;
@@ -2186,7 +2238,10 @@ struct Corner {
  @location(3) tint:vec4f,@location(4) id:u32
 }
 @vertex fn terrain(i:Corner)->Surface{
- let w=i.p+land.origin.xyz;
+ var w=i.p+land.origin.xyz;
+ if((i.id&4096u)!=0u){
+  w.x+=.105*sin(frame.eye.w*1.13+w.x*.41+w.z*.28)+.04*sin(frame.eye.w*1.9+w.y);
+ }
  return Surface(frame.viewProj*vec4f(w,1.),w,i.normal,i.uv,vec4f(i.tint.rgb*1.275,i.tint.a),i.id,f32(i.id>>16u)/255.);
 }
 // Only open water can follow the reflected tide plane. Its
@@ -2218,9 +2273,9 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
  let crest=smoothstep(.33,.74,s);
  let light=field.r*(.10+.90*gain);
  let dusk=1.-abs(hour()*2.-1.);
- let lit=mix(sunlit()*vec3f(.84,.84,.83),vec3f(.95,.698,.462),dusk*.82);
- let rim=mix(lit,vec3f(1.,.844,.63),dusk*.81)*1.028;
- let lee=mix(shaded()*vec3f(.96,.84,1.),vec3f(.258,.166,.326),dusk);
+ let lit=vec3f(.88,.452,.226);
+ let rim=vec3f(1.,.638,.328);
+ let lee=vec3f(.412,.246,.419);
  let face=mix(lee,mix(lit,rim,crest),light);
  let tone=.985+.085*wash.r+.06*wash.b+.034*eddy.x+.071*ridge+.049*grain*sharp;
  return face*tone*(.71+.29*field.g)*(1.-.26*frame.mode.y);

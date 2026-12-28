@@ -1,22 +1,8 @@
 // Module worker that builds stretches and encodes ASTC-4x4 terrain sheets off the main thread (lab/light/stretch-worker.js).
 // Fetches nothing itself: what it needs is sent to it, so no HTTP client enters the worker bundle.
-import {
-	Array,
-	Cause,
-	Clock,
-	Duration,
-	Effect,
-	Function,
-	Layer,
-	MutableRef,
-	Option,
-	Predicate,
-	Stream,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Cause, Clock, Duration, Effect, Layer, MutableRef, Option, Predicate, Stream, Struct, pipe} from 'effect'
 
-import {MeetingGrounds} from './meet.ts'
+import {country} from './country.ts'
 import {PressError, openPress} from './press.ts'
 import type {Press} from './press.ts'
 import {WorkerKind, encodeStretchForWorker} from './spec.ts'
@@ -74,33 +60,16 @@ function collectBuffers(result: StretchBuildResult) {
 	return seen
 }
 
-function bytesOf(source: ArrayBuffer | ArrayBufferView) {
-	return source instanceof ArrayBuffer
-		? new Uint8Array(source)
-		: new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
-}
-
-// What a layer needs before it is sent to the device: how its blocks are drawn, or how its grounds meet.
+// The road already names the two paints and their share at every corner.
 function readied(layer: BlockLayer | TerrainLayer, models: readonly BlockModel[]) {
-	if (isBlockLayer(layer)) return {...layer, drawing: Option.some(drawBlock(layer, models))}
-	if (layer.kind !== 'land') return layer
-	const vertex = bytesOf(layer.vertex)
-	const land = new MeetingGrounds(
-		vertex,
-		Option.match(layer.index, {
-			onNone: () => Uint32Array.from(Array.makeBy(vertex.byteLength / 32, Function.identity)),
-			onSome: index => new Uint32Array(Uint8Array.from(bytesOf(index)).buffer)
-		})
-	).meet()
-	return {...layer, index: Option.some(land.index), vertex: land.vertex}
+	return isBlockLayer(layer) ? {...layer, drawing: Option.some(drawBlock(layer, models))} : layer
 }
-
 const opened = MutableRef.make(Option.none<Press>())
 
 const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
 	const started = yield* nowMs
 	if (request.kind === WorkerKind.Land && Predicate.hasProperty(request, 'models')) {
-		const raised = town(request.bytes)
+		const raised = request.country ? country(request.bytes) : town(request.bytes)
 		const built = {
 			...raised,
 			body: {...raised.body, layers: Array.map(raised.body.layers, layer => readied(layer, request.models))}

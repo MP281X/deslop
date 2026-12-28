@@ -36,8 +36,12 @@ export type DrawCallEncoded = {
 	readonly count: number
 	readonly far: boolean
 	readonly first: number
+	readonly from: number
+	readonly owner: number
 	readonly r: number
 	readonly ring: number
+	readonly to: number
+	visible: boolean
 }
 
 export type TerrainLayerEncoded = {
@@ -161,6 +165,7 @@ export type FigureRequestEncoded = {
 
 export type LandRequestEncoded = {
 	readonly bytes: ArrayBuffer
+	readonly country: boolean
 	readonly id: number
 	readonly kind: number
 	readonly models: readonly BlockModel[]

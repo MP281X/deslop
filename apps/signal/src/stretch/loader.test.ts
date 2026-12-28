@@ -17,7 +17,6 @@ import {
 
 import {StretchLoader} from './loader.ts'
 import type {StretchBackend} from './loader.ts'
-import {MeetingGrounds} from './meet.ts'
 import {WorkerKind, decodeStretchFromWorker, encodeStretchForWorker} from './spec.ts'
 import type {StretchBuildResult, StretchSpec, StretchUploadTarget, StretchWorkerResponseEncoded} from './spec.ts'
 
@@ -27,7 +26,20 @@ const STRETCH: StretchBuildResult = {
 	body: {
 		layers: [
 			{
-				draws: [{c: Option.some([0, 0, 0]), count: 3, far: false, first: 0, r: 1, ring: 0}],
+				draws: [
+					{
+						c: Option.some([0, 0, 0]),
+						count: 3,
+						far: false,
+						first: 0,
+						from: 0,
+						owner: -1,
+						r: 1,
+						ring: 0,
+						to: 1e9,
+						visible: true
+					}
+				],
 				index: Option.some(Uint32Array.of(0, 1, 2)),
 				kind: 'land',
 				vertex: new Uint8Array(96)
@@ -156,31 +168,4 @@ describe('stretch builder and window loader', () => {
 			loader.destroy()
 		})
 	)
-
-	it('lets two grounds meet along the corners they share, and only there', () => {
-		const vertex = new Uint8Array(6 * 32)
-		const places = new Float32Array(vertex.buffer)
-		// Two triangles side by side, of the first and the second ground, and the same place mirrored in the middle.
-		Array.forEach(
-			[
-				[-1, -2],
-				[1, 2],
-				[-1, 2],
-				[-1, -2],
-				[1, -2],
-				[1, 2]
-			],
-			(place, nth) => {
-				places.set([place[0] ?? 0, 0, place[1] ?? 0], nth * 8)
-				vertex[nth * 32 + 28] = nth < 3 ? 1 : 2
-			}
-		)
-		const land = new MeetingGrounds(vertex, Uint32Array.from([0, 1, 2, 3, 4, 5])).meet()
-		assert.strictEqual(land.vertex.length / 32, 12)
-		// How much of the other ground: half at the two shared corners, none at the third.
-		assert.deepStrictEqual(
-			Array.map(Array.fromIterable(land.index), corner => land.vertex[corner * 32 + 15]),
-			[64, 64, 0, 64, 0, 64]
-		)
-	})
 })

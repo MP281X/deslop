@@ -39,6 +39,7 @@ import type {BlockLayer, BlockModel, BlockSlot, Form} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
+import {Ranges, chooseCountry} from './ranges.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 import {Sky} from './sky.ts'
 import {StillPainter} from './still-painter.ts'
@@ -656,7 +657,7 @@ function emitFoliageDraw(
 	dist: number
 ) {
 	if (kind === 'grass') {
-		const num = Math.ceil(q.count * Number.min(1, Number.max(0.1, 1.25 - Number.max(0, dist) / 26) + 0.02))
+		const num = Math.ceil(q.count * 0.55 * Number.min(1, Number.max(0.1, 1.25 - Number.max(0, dist) / 26) + 0.02))
 		if (dist < 9) {
 			pass.draw(11, num, 100, q.first)
 			return 9 * num
@@ -668,16 +669,17 @@ function emitFoliageDraw(
 		pass.draw(5, num, 200, q.first)
 		return 3 * num
 	}
+	const leaves = Math.ceil(q.count * 0.55)
 	if (!q.far && dist < 12) {
-		pass.draw(78, q.count, 0, q.first)
-		return 26 * q.count
+		pass.draw(78, leaves, 0, q.first)
+		return 26 * leaves
 	}
 	if (!q.far && dist < 34) {
-		pass.draw(42, q.count, 100, q.first)
-		return 14 * q.count
+		pass.draw(42, leaves, 100, q.first)
+		return 14 * leaves
 	}
-	pass.draw(18, q.count, 200, q.first)
-	return 6 * q.count
+	pass.draw(18, leaves, 200, q.first)
+	return 6 * leaves
 }
 
 function emitTerrainDraw(options: {
@@ -694,9 +696,9 @@ function emitTerrainDraw(options: {
 		return emitFoliageDraw(options.pass, options.layer.kind, options.q, options.dist)
 	}
 	if (options.layer.kind === 'pen') {
-		const verts = options.dist > 40 ? 8 : 18
-		options.pass.draw(verts, options.q.count, options.dist > 40 ? 18 : 0, options.q.first)
-		return (options.dist > 40 ? 6 : 16) * options.q.count
+		const verts = options.dist > 28 ? 8 : 18
+		options.pass.draw(verts, options.q.count, options.dist > 28 ? 18 : 0, options.q.first)
+		return (options.dist > 28 ? 6 : 16) * options.q.count
 	}
 	if (options.layer.kind === 'spray') {
 		options.pass.draw(4, options.q.count, 0, options.q.first)
@@ -1863,11 +1865,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		outline: farOutlinePipe,
 		own
 	})
+	const landRanges = new Ranges(makeBuffer)
 	const paint: DistancePaint = {
 		areas: stream.areas,
 		charts,
 		faces: farFaces,
-		pipes: {block: farBlockPipe, land: farLandPipe, leaf: farTwigPipe}
+		pipes: {block: farBlockPipe, land: farLandPipe, leaf: farTwigPipe},
+		ranges: landRanges
 	}
 
 	const cutSides = new CutSides(strike, noise)
@@ -1949,6 +1953,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 			const [x, y, z0, yaw, pitch, camFov] = drawOptions.cam
 			const eye: Vec3 = [x, y, z0]
+			landRanges.begin()
+			chooseCountry(stream.areas, eye)
 			const angle = camFov > 0 ? camFov : Number.clamp((1.2 * targets.h) / targets.w, {maximum: 1.39, minimum: 1.04})
 			const aspect = targets.w / targets.h
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
@@ -2069,6 +2075,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						farFrame.set(at, 48)
 						paintDistance(paint, pass, group, holds)
 						farFaces.upload(device.queue)
+						landRanges.upload(device.queue)
 					},
 					seconds: drawOptions.time,
 					version: stream.revision()
@@ -2102,12 +2109,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
 					})
 					for (const layer of matchingLayers) {
+						const start = landRanges.start()
 						const bound = MutableRef.make(false)
 						const nonDepthPipeline = phase === 2 ? bakeLand : (family[layer.kind] ?? soil)
 						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
 						forRange(0, layer.draws.length, drawIdx => {
 							const q = layer.draws[drawIdx]
-							if (Predicate.isUndefined(q) || q.count <= 0) return
+							if (Predicate.isUndefined(q) || !q.visible || q.count <= 0) return
 							const dist = MutableRef.make(0)
 							if (
 								!Option.match(q.c, {
@@ -2123,7 +2131,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 												s => Math.abs(gx - s.x * 4 - 2) <= r + 2 && Math.abs(gz - s.z * 4 - 2) <= r + 2
 											)
 										}
-										if (phase === 1) return (gx - x) ** 2 + (gz - z0) ** 2 <= (r + 98) ** 2
+										if (phase === 1) return (gx - x) ** 2 + (gz - z0) ** 2 <= (r + 26) ** 2
 										const dx = gx - x
 										const dy = gy - y
 										const dz = gz - z0
@@ -2151,8 +2159,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								bindCorners(pass, layer)
 								bound.current = true
 							}
-							stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
+							if (!landRanges.append(layer, q)) stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
 						})
+						const amount = landRanges.draw(pass, start)
+						if (amount > 0) stats.drew(1, amount)
 					}
 				}
 			}
@@ -2323,6 +2333,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				view,
 				weatherPipe
 			})
+			landRanges.upload(device.queue)
 			faces.upload(device.queue)
 			device.queue.submit([encoder.finish()])
 			shown.openUnsafe()

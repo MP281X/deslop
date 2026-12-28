@@ -157,7 +157,12 @@ export const createWorkerBackend = Effect.fnUntraced(function* (models: readonly
 				pipe(
 					loadParcel(spec.builder),
 					Effect.provide(services),
-					Effect.flatMap(bytes => landWorker.send(id => ({bytes, id, kind: WorkerKind.Land, models}), [bytes]))
+					Effect.flatMap(bytes =>
+						landWorker.send(
+							id => ({bytes, country: spec.recipe['country'] === 1, id, kind: WorkerKind.Land, models}),
+							[bytes]
+						)
+					)
 				),
 				response =>
 					response.kind === WorkerKind.Land && Predicate.isNotUndefined(response.land)
@@ -195,6 +200,7 @@ export class StretchLoader {
 	private queue: readonly UploadJob[] = Array.empty()
 	private readonly state = MutableHashMap.empty<string, StretchEntry>()
 	private readonly target: StretchUploadTarget
+	readonly town: Option.Option<StretchEntry>
 	private readonly way: readonly StretchEntry[]
 
 	constructor(options: StretchLoaderOptions) {
@@ -209,7 +215,8 @@ export class StretchLoader {
 			return entry
 		})
 		this.far = Array.findFirst(entries, entry => entry.spec.id === 'far')
-		this.way = Array.filter(entries, entry => entry.spec.id !== 'far')
+		this.town = Array.findFirst(entries, entry => entry.spec.id === 'lisbon')
+		this.way = Array.filter(entries, entry => entry.spec.id !== 'far' && entry.spec.id !== 'lisbon')
 	}
 
 	private indexAt(metres: number) {
@@ -277,7 +284,11 @@ export class StretchLoader {
 							Option.map(this.onPart, report => {
 								report(id, ms)
 							})
-							this.target.init(id, built.body)
+							if (this.target.init(id, built.body) < 0) {
+								return yield* Effect.fail(
+									new StretchError({cause: id, message: 'Stretch does not fit its device slot'})
+								)
+							}
 							const finished = yield* Deferred.make<void>()
 							this.queue = [
 								...this.queue,
@@ -311,6 +322,7 @@ export class StretchLoader {
 				if (entry.is === 'away') return
 				const was: string = entry.is
 				this.setEntry(id, current => ({...current, is: 'away', turn: Number.increment(current.turn)}))
+				for (const job of this.queue) if (Option.contains(job.key, id)) Option.map(job.end, end => end())
 				this.queue = Array.filter(this.queue, queued => !Option.contains(queued.key, id))
 				if (was === 'loading' || was === 'here') this.target.drop(id)
 			})
@@ -364,16 +376,22 @@ export class StretchLoader {
 		) {
 			this.stats.late = Number.increment(this.stats.late)
 		}
+		if (Option.isSome(this.far) && Option.contains(this.status('far'), 'away')) return [this.bringId('far'), ...starts]
 		return starts
 	}
 
 	first(metres = 0) {
 		return Effect.gen({self: this}, function* () {
-			const firstStretch = this.way[this.indexAt(metres)]
-			const initial = [
-				...Option.match(this.far, {onNone: () => [], onSome: far => [this.bringId(far.spec.id)]}),
-				...(Predicate.isNotUndefined(firstStretch) ? [this.bringId(firstStretch.spec.id)] : [])
-			]
+			const initial = Option.match(this.town, {
+				onNone: () => {
+					const firstStretch = this.way[this.indexAt(metres)]
+					return [
+						...Option.match(this.far, {onNone: () => [], onSome: far => [this.bringId(far.spec.id)]}),
+						...(Predicate.isNotUndefined(firstStretch) ? [this.bringId(firstStretch.spec.id)] : [])
+					]
+				},
+				onSome: town => [this.bringId(town.spec.id)]
+			})
 			const active = MutableRef.make(true)
 			const fiber = yield* Effect.forkChild(
 				Effect.whileLoop({
@@ -399,9 +417,6 @@ export class StretchLoader {
 					Fiber.interrupt(fiber)
 				)
 			)
-			for (const task of this.plan(metres)) {
-				yield* pipe(task, Effect.ignore({log: 'Warn', message: 'Ahead stretch load failed'}), Effect.forkChild)
-			}
 		})
 	}
 
