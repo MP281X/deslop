@@ -105,6 +105,7 @@ export class LobbyLink {
 	private frameMs = 16
 	private lastTickMs = 0
 	private unheardSinceMs = 0
+	private wokeMs = -Infinity
 	full = false
 	ready = false
 	serverStep = 0
@@ -212,7 +213,10 @@ export class LobbyLink {
 			this.frameMs = this.frameMs * 0.85 + dt * 0.15
 		}
 		this.lastTickMs = now
-		if (froze) this.unheardSinceMs = now
+		if (froze) {
+			this.unheardSinceMs = now
+			this.wokeMs = now
+		}
 		Option.map(this.phone, phone => {
 			// Lead the server clock by one-way trip, observed jitter, frame cadence and one block so inputs arrive on time
 			// without missing presses or pushing enemy announcements further ahead than needed.
@@ -236,11 +240,15 @@ export class LobbyLink {
 			} else {
 				this.unheardSinceMs = 0
 			}
-			phone.play({clock: this.clock, estimate, heard: this.heard}, readInput, (step, bytes) => {
-				const lane = Math.floor(step / BLOCK) % LANES
-				const queue = this.lanes[lane]
-				if (Predicate.isNotUndefined(queue)) Queue.offerUnsafe(queue, bytes)
-			})
+			phone.play(
+				{clock: this.clock, estimate, heard: this.heard, woke: now - this.wokeMs < 500},
+				readInput,
+				(step, bytes) => {
+					const lane = Math.floor(step / BLOCK) % LANES
+					const queue = this.lanes[lane]
+					if (Predicate.isNotUndefined(queue)) Queue.offerUnsafe(queue, bytes)
+				}
+			)
 		})
 	}
 

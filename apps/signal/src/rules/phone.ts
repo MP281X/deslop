@@ -628,10 +628,13 @@ export class Phone {
 	// A slow picture can leave even the next input in the settled past.
 	// Skip to the last confirmed state before sampling the controls again.
 	play(
-		line: {readonly clock: number; readonly estimate: number; readonly heard: number},
+		line: {readonly clock: number; readonly estimate: number; readonly heard: number; readonly woke: boolean},
 		read: (tick: number) => ActorInput,
 		send: (tick: number, bytes: Uint8Array<ArrayBuffer>) => void
 	) {
+		// The first picture after a page freeze can come before the news that waited. Its steps are long over:
+		// a dash asked for in them would begin here and be taken back.
+		if (line.woke && line.estimate > line.clock + 2 * WAIT) return
 		const settled = this.closed.m.tick
 		// After a page freeze, closed.m.tick has jumped ahead of this.now. Catch up live smoothly,
 		// grant a short grace window so the first packet after waking reaches the server on time,
@@ -641,6 +644,7 @@ export class Phone {
 			this.live.load(this.page)
 			copyInputs(this.ahead, this.truth.control)
 			this.now = settled
+			this.joined = -1
 			this.since = settled
 			this.dirty = false
 			clearTicks(this.ranTick)
@@ -651,7 +655,7 @@ export class Phone {
 		const grace = settled <= this.freezeGraceUntil
 		// The last ping can be stale. Give each picture one open block, but
 		// never play on for seconds without the server hearing the stick.
-		const latest = grace ? line.clock + WAIT : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
+		const latest = grace ? Infinity : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
 		const target = pipe(
 			line.estimate,
 			Number.clamp({maximum: line.clock + 2 * WAIT, minimum: line.clock + BLOCK}),
@@ -674,7 +678,7 @@ export class Phone {
 		this.replayLeft = 3
 	}
 
-	// Do not drain a live gesture into the steps before the welcome reached us.
+	// Do not drain a live gesture into the steps before the welcome, or the news after a freeze, reached us.
 	// Those steps may already be settled with neutral input.
 	follow(target: number, read: (tick: number) => ActorInput) {
 		if (this.joined < 0) this.joined = target

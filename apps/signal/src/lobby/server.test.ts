@@ -38,6 +38,8 @@ import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
 
 // The connection nothing gets through on.
 const STALLED = 2
+// Steps a phone leads by for its own pictures, as the page does at sixty a second.
+const LEAD = 2
 // 150 ms in each direction.
 const DELAY = 18
 const FAR = {dashes: false, delay: DELAY, late: 0}
@@ -407,21 +409,35 @@ function measureFreeze(rttMs: number) {
 	const freezeStart = 2 * HZ
 	const freezeEnd = freezeStart + Number.round(1.5 * HZ, 0)
 	const check = {answeredTick: -1, beforeZ: 0, minAfterZ: Infinity, rightAfterZ: 0}
+	const here = new Dashes()
+	const there = new Dashes()
+	const pressed = {done: false}
 	for (const tick of Array.range(0, Number.decrement(5 * HZ))) {
 		lobby.pulse()
+		there.see(lobby.game, slot)
 		if (tick >= freezeStart && tick < freezeEnd) {
 			// Browser main thread frozen.
 		} else {
-			const ready = Array.filter(state.queue, item => item.at <= tick)
-			state.queue = Array.filter(state.queue, item => item.at > tick)
+			// The first picture comes before the news that waited.
+			const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
+			state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
 			for (const item of ready) item.run()
 			Option.map(state.phone, phone => {
 				if (tick === Number.decrement(freezeStart)) check.beforeZ = phone.shown[slot]?.path.at.z ?? 0
 				phone.play(
-					{clock: state.lastClock, estimate: tick + oneWay + BLOCK, heard: state.heard},
+					{
+						clock: state.lastClock,
+						estimate: tick + oneWay + BLOCK + LEAD,
+						heard: state.heard,
+						woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
+					},
 					() => {
 						input.clear()
 						input.z = 1
+						if (tick >= freezeEnd && !pressed.done) {
+							input.word = Word.Dodge
+							pressed.done = true
+						}
 						input.steer(input.stick)
 						return input
 					},
@@ -434,6 +450,7 @@ function measureFreeze(rttMs: number) {
 						})
 					}
 				)
+				here.see(phone.live, slot)
 				if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
 				const z = phone.shown[slot]?.path.at.z ?? 0
 				if (tick === freezeEnd) check.rightAfterZ = z
@@ -444,7 +461,13 @@ function measureFreeze(rttMs: number) {
 			})
 		}
 	}
-	return {...check, disconnected: state.disconnected, refused: lobby.seats[slot]?.commands.refused ?? -1}
+	return {
+		...check,
+		disconnected: state.disconnected,
+		here: here.steps,
+		refused: lobby.seats[slot]?.commands.refused ?? -1,
+		there: there.steps
+	}
 }
 
 function measureHookPull(rttMs: number) {
@@ -855,13 +878,16 @@ describe('one lobby', () => {
 	})
 
 	it('recovers from a 1.5 s page freeze immediately without disconnecting or jumping back', () => {
-		for (const rttMs of [40, 150]) {
+		for (const rttMs of [40, 80, 150, 300]) {
 			const check = measureFreeze(rttMs)
 			assert.isFalse(check.disconnected)
 			assert.isAtLeast(check.minAfterZ, check.beforeZ - 0.01)
 			assert.isAtLeast(check.answeredTick, 0)
 			assert.isAtMost(check.answeredTick, 8)
 			assert.strictEqual(check.refused, 0)
+			// The dash he asked for as it woke begins once, in the same step here and there.
+			assert.strictEqual(check.here.length, 1)
+			assert.deepStrictEqual(check.here, check.there)
 		}
 	})
 
