@@ -288,7 +288,14 @@ export class Mask {
 		) {
 			return false
 		}
-		if (this.open(frame, ox, oz, radius)) return false
+		// A wall between the eye and the hero can have a window through it.
+		const far = atNum(frame, 83)
+		if (
+			ox * (atNum(frame, 80) - this.eye[0]) + oz * (atNum(frame, 82) - this.eye[2]) < far * (far + radius) ||
+			this.open(frame, ox, oz, radius)
+		) {
+			return false
+		}
 		const model = Option.getOrUndefined(this.boxes[one.box.mesh] ?? Option.none<Shape>())
 		if (Predicate.isUndefined(model)) return false
 		const centre: Vec3 = [ox, oy, oz]

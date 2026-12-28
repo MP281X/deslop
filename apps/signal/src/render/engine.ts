@@ -1151,7 +1151,8 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set([...(options.drawOptions.state?.hero ?? options.eye), 0], 80)
+	const hero = options.drawOptions.state?.hero ?? options.eye
+	options.frame.set([...hero, Math.hypot(hero[0] - x, hero[2] - z0)], 80)
 	options.frame.set([0, options.line, options.anchor[1] - 1.66, options.atlasPixels], 148)
 	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
 	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)
