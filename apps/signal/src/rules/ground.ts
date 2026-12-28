@@ -364,7 +364,13 @@ export class Ground {
 		this.body.alt -= up
 		this.rise = 0
 		this.ride *= exactExp(-dt * 5)
-		if (this.body.alt <= 0) {
+		// The next step of a stair, higher than he is yet: it carries him on up, never higher than his jump alone.
+		const left = this.body.alt <= 0 && this.body.vy > 0 ? this.body.vy ** 2 + 40 * this.body.alt : 0
+		if (left > 0) {
+			this.ride = larger(-0.45, this.ride + this.body.alt)
+			this.body.vy = Math.sqrt(left)
+			this.body.alt = 0.001
+		} else if (this.body.alt <= 0) {
 			this.ride += this.body.alt
 			this.body.touchdown()
 			this.mean = this.glide()

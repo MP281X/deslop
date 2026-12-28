@@ -10,6 +10,7 @@ import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 
 const THIN = /rail|awning|lantern|crown|tree top|cable|rope/u
+const CLEARANCE = 0.22
 const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
@@ -155,8 +156,8 @@ export class Room {
 	}
 
 	private readonly sample = new Vec()
-	bank = false
 	stop = 1
+	groundLimit = 1
 
 	// Let the eye clear a flight without changing either angle. Move both
 	// ends of the arm together, gently releasing the lift over the landing.
@@ -209,15 +210,11 @@ export class Room {
 	private dips(a: Vec, b: Vec) {
 		const ground = {previous: 1, reach: 1}
 		this.stop = 1
-		this.bank = false
 		for (const i of SAMPLES) {
 			const t = i / 14
 			const y = a.y + (b.y - a.y) * t
 			const h = this.land.ground(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
-			const d = larger(-9, y - 0.08 - h)
-			// Ground clear of the whole arm cannot hide the body. Keep it
-			// on the opaque path where the GPU can reject buried fragments.
-			if (d < 1.1 - 0.6 * t) this.bank = true
+			const d = larger(-9, y - CLEARANCE - h)
 			if (d < 0) {
 				this.stop = (Number.decrement(i) + ground.previous / (ground.previous - d)) / 14
 				return smaller(ground.reach, this.stop)
@@ -228,6 +225,29 @@ export class Room {
 		return ground.reach
 	}
 
+	// A low orbit can outrun the spring on a hill. Let the lens ride
+	// just above the slope without turning it. At a cliff, find the
+	// last safe point instead of lifting the player out of the picture.
+	settle(out: Vec, delta: Vec, desired: number, length: number) {
+		const arm = smaller(desired, length * this.groundLimit + 0.65)
+		const eye = out.sum(this.at, delta, arm / length)
+		if (arm === length) return arm
+		const gap = this.land.ground(eye.x, eye.z) + CLEARANCE - eye.y
+		if (gap <= 0.47) {
+			eye.y += larger(0, gap)
+			return arm
+		}
+		const span = {hi: arm, lo: 0}
+		while (span.hi - span.lo > 0.01) {
+			const x = (span.lo + span.hi) * 0.5
+			eye.sum(this.at, delta, x / length)
+			if (this.land.ground(eye.x, eye.z) + CLEARANCE > eye.y + smaller(0.47, 0.27 * x)) span.hi = x
+			else span.lo = x
+		}
+		eye.sum(this.at, delta, span.lo / length)
+		eye.y = larger(eye.y, this.land.ground(eye.x, eye.z) + CLEARANCE)
+		return span.lo
+	}
 	reach(delta: Vec, dt: number, state: {readonly reset: boolean}) {
 		this.close = this.around.take(this.at, 10, dt)
 		this.climb(delta, dt, state)
@@ -235,10 +255,9 @@ export class Room {
 		this.ray.set(this.at, end, 1.8)
 
 		const limit = {value: this.dips(this.at, end)}
+		this.groundLimit = this.stop
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
-				// Beyond the street the terrain mesh also carries rocks, trees and boats.
-				if (!(wall instanceof Panel)) this.bank = true
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
 			}
 		}

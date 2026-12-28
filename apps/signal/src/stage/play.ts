@@ -314,7 +314,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Option.map(seated(door.line), one => {
 				const first = arrival.first(canvas.width / Number.max(1, canvas.height), one.colour)
 				engine.cast.write(0, HERO_LOOK, first.pose)
-				engine.draw({cam: first.cam, seconds: 0, state: {gate: arrival.gate, hero: spawn}, time: nowMs() / 1000})
+				engine.draw({
+					cam: first.cam,
+					seconds: 0,
+					state: {gate: arrival.gate, hero: [...spawn, 0]},
+					time: nowMs() / 1000
+				})
 				uncover()
 			})
 		} else {
@@ -361,6 +366,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					memory: engine.stats.bytes / 1e6
 				})
 				world.hands.menuBottom = sheet.low
+				world.hands.menuCorner = sheet.corner
 			},
 			finish() {
 				if (!openingDone.current) {
@@ -583,10 +589,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					...colour,
 					cage: world.actors.cage,
 					...door.look,
-					bank: world.camera.bank,
-					clearSteps: world.camera.clearSteps,
 					gate: arrival.gate,
-					hero: [focus.x, focus.y, focus.z],
+					hero: [focus.x, focus.y, focus.z, world.camera.behind],
 					near: world.camera.near,
 					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 11),
 					sink: sheet.sink

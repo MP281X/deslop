@@ -54,11 +54,12 @@ export type CastRenderer = {
 	readonly bytes: () => number
 	readonly compute: (pass: GPUComputePassEncoder, view: CastView) => void
 	readonly destroy: () => void
-	readonly draw: (pass: GPURenderPassEncoder, line: number) => void
+	readonly draw: (pass: GPURenderPassEncoder, line: number, covered: boolean) => void
 	readonly hide: (nth: number) => void
 	readonly lines: (pass: GPURenderPassEncoder) => void
 	readonly mirror: (pass: GPURenderPassEncoder) => void
 	readonly read: (nth: number) => Option.Option<FigureSlot>
+	readonly reveal: (pass: GPURenderPassEncoder, line: number) => void
 	readonly shadow: (pass: GPURenderPassEncoder) => void
 	readonly slim: (look: Look, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array, far: Uint8Array) => void
 	// Both of the first one's as they stand, each with a 1 behind it, or zeroes.
@@ -163,6 +164,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 	const darkLayout = options.device.createPipelineLayout({bindGroupLayouts: [options.shadowLayout, depthLayout]})
 
 	function makePipe(spec: {
+		readonly behind?: boolean
 		readonly blend?: typeof over
 		readonly buffers: GPUVertexBufferLayout[]
 		readonly count?: number
@@ -179,8 +181,8 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		return Effect.promise(() =>
 			options.device.createRenderPipelineAsync({
 				depthStencil: {
-					depthCompare: 'less-equal',
-					depthWriteEnabled: Predicate.isUndefined(spec.blend),
+					depthCompare: spec.behind === true ? 'greater' : 'less-equal',
+					depthWriteEnabled: spec.behind !== true && Predicate.isUndefined(spec.blend),
 					format: Predicate.isNotUndefined(spec.fs) ? options.depthFormat : options.shadowDepthFormat
 				},
 				...(Predicate.isNotUndefined(spec.fs)
@@ -195,7 +197,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		)
 	}
 
-	const [pSkin, pFill, pRim, pLine, pBand, pMirror, pMirrorBand, pDepth, pBandDepth] = yield* Effect.all(
+	const [pSkin, pFill, pBehind, pRim, pLine, pBand, pMirror, pMirrorBand, pDepth, pBandDepth] = yield* Effect.all(
 		[
 			Effect.promise(() =>
 				options.device.createComputePipelineAsync({
@@ -210,6 +212,15 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				layout: mainLayout,
 				module: mPaint,
 				vs: 'body'
+			}),
+			makePipe({
+				behind: true,
+				buffers: SKIN_BUFFERS,
+				cullMode: 'back',
+				fs: 'hiddenInk',
+				layout: mainLayout,
+				module: mPaint,
+				vs: 'hiddenBody'
 			}),
 			makePipe({
 				buffers: SKIN_BUFFERS,
@@ -298,6 +309,23 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		)
 	}
 	const slots = MutableHashMap.empty<number, FigureSlot>()
+	function drawBody(pass: GPURenderPassEncoder, slot: FigureSlot, line: number) {
+		// A crowd uses the same silhouette even when a friend crosses the lens.
+		// Its individual fade is not shared with the rest of the batch.
+		bindSlotMesh(
+			pass,
+			slot,
+			pFill,
+			slot.fading && slot.model.look === HERO_LOOK && Option.isSome(group.active)
+				? slot.geometry.dim
+				: slot.geometry.cut
+		)
+		if (line > 0 && !slot.fading) {
+			pass.setPipeline(pRim)
+			pass.drawIndexed(slot.geometry.cut.corners, 1, 0)
+		}
+		drawSlotRibbons(pass, slot, pBand)
+	}
 	return {
 		add(asset) {
 			MutableHashMap.set(models, asset.look, new FigureModel(store, asset))
@@ -331,7 +359,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		destroy() {
 			store.destroy()
 		},
-		draw(pass, line) {
+		draw(pass, line, covered) {
 			Option.map(group.active, crowd =>
 				crowd.draw(
 					pass,
@@ -342,22 +370,8 @@ export const createCast = Effect.fnUntraced(function* (options: {
 				)
 			)
 			for (const slot of list) {
-				if (!slot.grouped && slot.visible && slot.inView) {
-					// A crowd uses the same silhouette even when a friend crosses the lens.
-					// Its individual fade is not shared with the rest of the batch.
-					bindSlotMesh(
-						pass,
-						slot,
-						pFill,
-						slot.fading && slot.model.look === HERO_LOOK && Option.isSome(group.active)
-							? slot.geometry.dim
-							: slot.geometry.cut
-					)
-					if (line > 0 && !slot.fading) {
-						pass.setPipeline(pRim)
-						pass.drawIndexed(slot.geometry.cut.corners, 1, 0)
-					}
-					drawSlotRibbons(pass, slot, pBand)
+				if (!slot.grouped && slot.visible && slot.inView && (!covered || !slot.local)) {
+					drawBody(pass, slot, line)
 				}
 			}
 		},
@@ -390,6 +404,15 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			}
 		},
 		read: nth => MutableHashMap.get(slots, nth),
+		// The scenery and other players have written depth, but he has not.
+		// Only fragments farther away than the wall can leave the flat print.
+		// His normal front faces then cover it wherever he is actually visible.
+		reveal(pass, line) {
+			const hero = Option.getOrUndefined(MutableHashMap.get(slots, 0))
+			if (Predicate.isUndefined(hero) || !hero.visible || !hero.inView) return
+			bindSlotMesh(pass, hero, pBehind, hero.geometry.cut)
+			drawBody(pass, hero, line)
+		},
 		shadow(pass) {
 			Option.map(group.active, crowd => crowd.draw(pass, pDepth, pBandDepth, Option.none(), 'shadow'))
 			for (const slot of list) {
