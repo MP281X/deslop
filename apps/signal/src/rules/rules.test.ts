@@ -466,20 +466,26 @@ describe('a journal without changes', () => {
 		assert.isFalse(hero.sees)
 	})
 
-	it('shares the distance between two local poses but never crosses a respawn', () => {
+	it('interpolates the slope under each pose but never crosses a respawn', () => {
 		const game = twoFriends()
 		const page = new Float64Array(game.size)
 		game.save(page)
 		const phone = new Phone(() => new Game(createTestLand()), 0, page)
-		const actor = Option.getOrThrow(Array.head(phone.shown))
-		const origin = phone.path.read(100).x
-		actor.x = Number.increment(origin)
-		phone.path.record(2, actor)
-		assert.strictEqual(phone.path.read(100 + 3000 / HZ).x, origin + 0.5)
-		actor.x = origin + 25
-		actor.returned = 4
-		phone.path.record(4, actor)
-		assert.strictEqual(phone.path.read(130).x, actor.x)
+		for (const actor of Array.take(phone.shown, 2)) {
+			const x = actor.path.read(100).x
+			const y = actor.path.at.y
+			actor.x = Number.increment(x)
+			actor.y = y + 0.165
+			actor.ride = -0.125
+			actor.path.record(2, actor)
+			const half = actor.path.read(100 + 3000 / HZ)
+			assert.strictEqual(half.x, x + 0.5)
+			assert.closeTo(half.y, y + 0.02, 1e-8)
+			actor.x = x + 25
+			actor.returned = 4
+			actor.path.record(4, actor)
+			assert.strictEqual(actor.path.read(130).x, actor.x)
+		}
 	})
 
 	it('carries a held stick and lock into both copies when a friend joins', () => {

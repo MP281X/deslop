@@ -19,9 +19,14 @@ export type Standing = {
 	// 0 is who plays here, else one more than his slot.
 	readonly nth: number
 }
-// The network position and the posed bones both include altitude. Shift only by the correction between them.
+// The pose already includes the slope offset. Shift only by the difference
+// between the displayed and simulated points on that same slope.
 export function shiftOf(one: Standing, out = new Vec()) {
-	return out.put(one.at.x - one.body.place.x, one.at.y - (one.body.place.y + one.body.alt), one.at.z - one.body.place.z)
+	return out.put(
+		one.at.x - one.body.place.x,
+		one.at.y - (one.body.place.y + one.body.alt + one.body.ground.ride),
+		one.at.z - one.body.place.z
+	)
 }
 class Joint {
 	readonly at = new Vec()
