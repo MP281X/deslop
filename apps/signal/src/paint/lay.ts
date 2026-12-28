@@ -1,11 +1,12 @@
-// The ground remembers when a foot or blade went through each 15 cm cell.
-// A dispatch touches only the rectangle around that stroke.
 import {Array, Effect, Number, Predicate} from 'effect'
 
 import type {Picture} from './effects.ts'
 import lay from './lay.wgsl?raw'
 
 import type {Standing} from '#hands/subject.ts'
+// The ground remembers when a foot or blade went through each 15 cm cell.
+// A dispatch touches only the rectangle around that stroke.
+import {Shader} from '#render/shader.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {ACTORS} from '#rules/wire.ts'
 
@@ -100,7 +101,7 @@ export const makeTracks = Effect.fnUntraced(function* (device: GPUDevice) {
 	})
 	const pipeline = yield* Effect.promise(() =>
 		device.createComputePipelineAsync({
-			compute: {entryPoint: 'lay', module: device.createShaderModule({code: lay, label: 'Footprints'})},
+			compute: new Shader(device, 'Footprints', lay).stage('lay'),
 			layout: device.createPipelineLayout({bindGroupLayouts: [layout]})
 		})
 	)

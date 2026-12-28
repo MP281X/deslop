@@ -124,6 +124,8 @@ export class Watch {
 	private time = 0
 	private touches = 0
 	private finger = 0
+	// The longest a touch was on its way to the page: the phone may keep one back at the edge of its screen.
+	private slowest = 0
 	private handed = 0
 	private done = 0
 	private crowded = 0
@@ -180,6 +182,7 @@ export class Watch {
 				name,
 				event => {
 					if (watch.finger === 0) watch.finger = event.timeStamp
+					watch.slowest = larger(watch.slowest, performance.now() - event.timeStamp)
 				},
 				{capture: true, passive: true, signal}
 			)
@@ -452,6 +455,7 @@ export class Watch {
 		this.seen = 0
 		this.time = 0
 		this.touches = 0
+		this.slowest = 0
 		this.crowded = this.waiting
 		this.received = 0
 		this.summing = 0
@@ -486,6 +490,7 @@ export class Watch {
 		const attributes = {
 			...this.scene({ends: true}),
 			asked: Number.round(this.asked / second, 1),
+			'finger.arrives': Number.round(this.slowest, 2),
 			'finger.middle': fingers.middle,
 			'finger.worst1': fingers.worst,
 			graphics: this.ended > 0 ? Number.round(this.busy / this.ended, 2) : -1,
