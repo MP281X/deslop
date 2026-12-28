@@ -57,7 +57,10 @@ import treeWgsl from './trees.wgsl?raw'
 import {clamp, f32, forRange, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {timed} from '#stage/watch.ts'
+import {standsStill} from '#stretch/signs.ts'
 
+// Seconds the browser may take to hand over the graphics.
+const ANSWER = 5
 const FLASH = [
 	[0.8, 0.74, 0.98, 0.16],
 	[0.55, 0.47, 0.74, 0.1],
@@ -1234,10 +1237,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	}
 	const gpu = navigator.gpu
 	const asked = performance.now()
-	const adapter = yield* Effect.tryPromise({
-		catch: cause => new RenderError({cause, message: 'Could not request WebGPU adapter'}),
-		try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
-	})
+	const adapter = yield* Effect.raceFirst(
+		Effect.tryPromise({
+			catch: cause => new RenderError({cause, message: 'Could not request WebGPU adapter'}),
+			try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
+		}),
+		standsStill('The graphics', MutableRef.make(0), ANSWER)
+	)
 	if (Predicate.isNull(adapter)) {
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU adapter unavailable'}))
 	}
@@ -1247,10 +1253,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU shader-f16 feature unavailable'}))
 	}
 	const requiredFeatures: GPUFeatureName[] = hasAstc ? ['texture-compression-astc', 'shader-f16'] : ['shader-f16']
-	const device = yield* Effect.tryPromise({
-		catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
-		try: () => adapter.requestDevice({requiredFeatures})
-	})
+	const device = yield* Effect.raceFirst(
+		Effect.tryPromise({
+			catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
+			try: () => adapter.requestDevice({requiredFeatures})
+		}),
+		standsStill('The graphics', MutableRef.make(0), ANSWER)
+	)
 
 	if (Predicate.isNotUndefined(options.onDeviceLost)) {
 		const notify = options.onDeviceLost

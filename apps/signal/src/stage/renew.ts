@@ -8,7 +8,7 @@ import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 import {SIGNS, StoodStill, standsStill, tellTrouble} from '#stretch/signs.ts'
 
 // Seconds in which a part of the program must come, or anything else the opening waits for.
-const PART = 10
+const PART = 6
 
 const reload = Effect.andThen(
 	Effect.sync(() => {
@@ -17,10 +17,7 @@ const reload = Effect.andThen(
 	Effect.never
 )
 
-const page = Effect.ensuring(
-	fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds'),
-	Effect.sync(() => MutableRef.increment(SIGNS))
-)
+const page = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds')
 
 // Another version by now: this page never plays with it.
 export function renewed(entryPath: string) {
@@ -34,6 +31,7 @@ export function renewed(entryPath: string) {
 export const again = page.pipe(
 	Effect.tapError(() =>
 		Effect.sync(() => {
+			MutableRef.increment(SIGNS)
 			tellTrouble('line')
 		})
 	),
