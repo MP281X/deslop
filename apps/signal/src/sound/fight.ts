@@ -1,11 +1,16 @@
 import {Array, Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
+import {Comings} from './coming.ts'
 import {Flights} from './flight.ts'
-import {SR, SoundKind, VARIATIONS, renderSound} from './synth.ts'
+import {SoundKind, VARIATIONS, renderSound} from './synth.ts'
+import {SR} from './tone.ts'
+import {VOICES} from './voices.ts'
 import {Weather} from './weather.ts'
 
 // Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
+import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
+import type {KindName} from '#rules/body.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, nextDice} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -64,12 +69,15 @@ export type SoundEventOptions = {
 	readonly m?: string | undefined
 	readonly material?: SoundMaterial | undefined
 	readonly n: string
+	// Whom a blow meets, and whose sound it is.
+	readonly on?: typeof KindName.Type | undefined
 	readonly other?: boolean | undefined
 	readonly p?: number | undefined
 	readonly pan?: number | undefined
 	readonly surface?: SoundSurface | undefined
 	readonly target?: string | undefined
 	readonly thing?: string | undefined
+	readonly voice?: SoundKind | undefined
 	readonly who?: number | undefined
 }
 
@@ -117,6 +125,7 @@ export class FightSound {
 	private volume = hand.sound
 	private comp: Option.Option<DynamicsCompressorNode> = Option.none()
 	private ctx: Option.Option<AudioContext> = Option.none()
+	private readonly comings = new Comings()
 	private readonly flights = new Flights()
 	private dice = 0x51_6a_11_01
 	private inkFilter: Option.Option<BiquadFilterNode> = Option.none()
@@ -176,6 +185,7 @@ export class FightSound {
 
 	private drop() {
 		Option.map(this.ctx, audio => {
+			this.comings.clear()
 			this.flights.clear()
 			this.weather = Option.none()
 			this.ctx = Option.none()
@@ -410,6 +420,21 @@ export class FightSound {
 			}
 		})
 	}
+	// The blows that are on their way, and the light that goes out as its cage meets the ground.
+	watch(standing: readonly Standing[]) {
+		Option.zipWith(this.ctx, this.comp, (audio, to) => {
+			if (audio.state !== 'running') return
+			const fallen = this.comings.follow(standing, {audio, ear: this.listener, to}, kind =>
+				this.getBuffer(kind, this.pickVariant(kind))
+			)
+			for (const one of fallen) {
+				Option.map(VOICES[one.body.kind.name].out, kind =>
+					this.play(kind, {at: [one.at.x, one.at.y, one.at.z], bypassInk: true, p: 1.1})
+				)
+			}
+		})
+	}
+
 	event(ev: SoundEventOptions) {
 		if (String.isEmpty(ev.n) || !this.started) return Option.none<ActiveVoice>()
 		return Option.flatMap(this.ctx, audio => {
@@ -422,6 +447,14 @@ export class FightSound {
 			if (ev.n === 'wavehit') return this.play('wave_hit', {at: ev.at, p: 0.6 + p})
 			if (ev.n === 'wavebreak') return this.play('wave_break', {at: ev.at, p: 1})
 			if (ev.n === 'beckon') return this.play('land_iron', {at: ev.at, gainMul: 0.6, p: 0.8})
+			if (Predicate.isNotUndefined(ev.voice)) {
+				const calls = ev.n === 'white' || ev.n === 'red'
+				if (ev.n === 'cut') this.duckSwing(who)
+				const force = ev.n === 'step' ? clamp(p, 0.45, 1.35) : p
+				const voice = this.play(ev.voice, {at: ev.at, bypassInk: calls, p: force, pan: ev.pan, rateMul})
+				if (ev.n === 'cut') this.activeSwings[who] = voice
+				return voice
+			}
 			const mapped = SIMPLE_EVENT_SOUNDS[ev.n]
 			if (Predicate.isNotUndefined(mapped)) return this.play(mapped, {at: ev.at, p, pan: ev.pan, rateMul})
 
@@ -467,9 +500,10 @@ export class FightSound {
 					if (mat === 'iron') return this.play('land_iron', {at: ev.at, p, pan: ev.pan})
 					const full = ev.full === true || p >= 2.5
 					const heavy = !full && (p >= 1.5 || Option.isSome(String.match(m, HEAVY_RE)))
-					const clothKind: SoundKind = heavy ? 'land_cloth_heavy' : 'land_cloth'
+					const land = VOICES[ev.on ?? 'first'].land
+					const kind = heavy ? land.heavy : land.light
 					const clothForce = heavy ? 1.08 : p
-					return this.play(full ? 'land_cloth_full' : clothKind, {at: ev.at, p: full ? 1.15 : clothForce, pan: ev.pan})
+					return this.play(full ? land.full : kind, {at: ev.at, p: full ? 1.15 : clothForce, pan: ev.pan})
 				}),
 				Match.when('hurt', () => {
 					if (who === 0 && audio.currentTime - this.lastBeingHitAt > 0.06) {

@@ -57,6 +57,31 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		sound.leave()
 	})
 
+	function standing() {
+		return Option.match(link.phone, {
+			onNone: () => Array.empty<Standing>(),
+			onSome: phone =>
+				Array.flatMap(phone.shown, (at, slot) =>
+					pipe(
+						phone.live.m.fighter(slot),
+						Option.filter(() => at.on),
+						Option.map(body => ({
+							at: at.path.at,
+							body,
+							colour: phone.closed.friends[slot]?.colour ?? -1,
+							ink: Option.match(phone.closed.m.fighter(slot), {
+								onNone: Function.constant(0),
+								onSome: closed => (closed.ground.returned === body.ground.returned ? closed.ink : body.ink)
+							}),
+							left: at.life,
+							nth: slot === phone.slot ? 0 : Number.increment(slot)
+						})),
+						Option.toArray
+					)
+				)
+		})
+	}
+
 	onReady({
 		away: link.away,
 		dry() {
@@ -66,7 +91,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
 			const told = MutableRef.getAndSet(events, Array.empty<WireEvent>())
 			Option.map(link.phone, phone => {
-				for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, phone.slot)
+				const here = standing()
+				sound.watch(here)
+				for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, phone.slot, here)
 			})
 			return told
 		},
@@ -76,41 +103,20 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		player() {
 			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot))
 		},
-		standing() {
-			return Option.match(link.phone, {
-				onNone: () => Array.empty<Standing>(),
-				onSome: phone =>
-					Array.flatMap(phone.shown, (at, slot) =>
-						pipe(
-							phone.live.m.fighter(slot),
-							Option.filter(() => at.on),
-							Option.map(body => ({
-								at: slot === phone.slot ? phone.path.at : at,
-								body,
-								colour: phone.closed.friends[slot]?.colour ?? -1,
-								ink: Option.match(phone.closed.m.fighter(slot), {
-									onNone: Function.constant(0),
-									onSome: closed => (closed.ground.returned === body.ground.returned ? closed.ink : body.ink)
-								}),
-								left: at.life,
-								nth: slot === phone.slot ? 0 : Number.increment(slot)
-							})),
-							Option.toArray
-						)
-					)
-			})
-		},
+		standing,
 		tick(nowMs, readInput, picture) {
 			link.tick(nowMs, readInput)
-			return Option.flatMap(link.phone, phone =>
-				pipe(
+			return Option.flatMap(link.phone, phone => {
+				for (const actor of phone.shown) {
+					if (actor.on) actor.path.read(picture)
+				}
+				return pipe(
 					phone.shown,
 					Array.get(phone.slot),
 					Option.filter(Struct.get('on')),
-					Option.map(() => phone.path.read(picture)),
-					Option.map(actor => ({seconds: phone.now / HZ, x: actor.x, y: actor.y, z: actor.z}))
+					Option.map(actor => ({seconds: phone.now / HZ, x: actor.path.at.x, y: actor.path.at.y, z: actor.path.at.z}))
 				)
-			)
+			})
 		}
 	})
 

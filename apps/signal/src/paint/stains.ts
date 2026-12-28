@@ -6,12 +6,14 @@ import type {Picture} from './effects.ts'
 import {Ground, STAIN} from './ground.ts'
 import type {Place, Stamp} from './ground.ts'
 import {weightOf} from './impact.ts'
+import {Run} from './run.ts'
 import {Scratch} from './scratch.ts'
 
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Engine} from '#render/engine.ts'
 import {wet} from '#render/wet.ts'
+import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
 import {clamp, smooth} from '#rules/math.ts'
@@ -30,6 +32,7 @@ export class Stains {
 	private readonly from = new Vec()
 	private readonly way = new Vec()
 	private readonly pools = Array.empty<Place>()
+	private readonly runs = new WeakMap<Fighter, Run>()
 	private readonly scrape = new Scratch()
 	constructor(engine: Engine) {
 		this.ground = new Ground(engine)
@@ -172,7 +175,14 @@ export class Stains {
 		)
 	}
 	step(frame: Picture) {
-		for (const one of frame.standing) if (one.body.kind.foe) this.pool(one)
+		for (const one of frame.standing) {
+			if (one.body.kind.foe) this.pool(one)
+			if (one.body.kind.name === 'caged') {
+				const run = this.runs.get(one.body) ?? new Run()
+				this.runs.set(one.body, run)
+				run.step(one, this.ground, frame.seconds, {calm: frame.calm})
+			}
+		}
 		this.ground.step(frame.seconds)
 	}
 }

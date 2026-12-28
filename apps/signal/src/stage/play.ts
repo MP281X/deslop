@@ -298,17 +298,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
 		}
 		const wardrobe = new Wardrobe(setup.located.city.encounters)
-		function fetchBody(look: Look) {
-			return Effect.match(loadFigure(backend, look), {
-				onFailure() {
-					wardrobe.loses(look)
-				},
-				onSuccess(asset) {
-					engine.cast.add(asset)
-					wardrobe.arrives(look)
-				}
-			})
-		}
 		const localStepOrigin = MutableRef.make(nowMs())
 
 		const rafId = MutableRef.make(0)
@@ -372,7 +361,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 							world.localGame.step([readControlInput()])
 						}
 						const actor = world.localGame.v[0]
-						return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
+						return {
+							seconds: world.localGame.m.tick / HZ,
+							x: actor?.x ?? 0,
+							y: (actor?.y ?? 0) + (actor?.ride ?? 0),
+							z: actor?.z ?? 0
+						}
 					})
 				)
 			},
@@ -452,7 +446,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			for (const task of loader.plan(metres)) {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
 			}
-			for (const look of wardrobe.asks(focus, seen.standing)) runStretch(fetchBody(look))
+			for (const look of wardrobe.asks(focus, seen.standing)) {
+				runStretch(
+					Effect.match(loadFigure(backend, look), {
+						onFailure() {
+							wardrobe.loses(look)
+						},
+						onSuccess(asset) {
+							engine.cast.add(asset)
+							wardrobe.arrives(look)
+						}
+					})
+				)
+			}
 			if (!loader.ready(metres) || !wardrobe.ready(focus)) {
 				options.watch.happened('waiting for land')
 				rafId.current = requestAnimationFrame(stepFrame)

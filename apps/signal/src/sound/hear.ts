@@ -1,9 +1,11 @@
-// One first enemy or a crowd: at most two of the same sound from the
-// same breed each second. Every third warning or cut is a fifth slower.
-import {Array, MutableHashMap, Number, Option, pipe} from 'effect'
+// One enemy or a crowd: at most two of the same sound from the
+// same kind each second. Every third warning or cut is a fifth slower.
+import {Array, Function, MutableHashMap, Number, Option, pipe} from 'effect'
 
 import type {FightSound} from './fight.ts'
+import {VOICES} from './voices.ts'
 
+import type {Standing} from '#hands/subject.ts'
 import {wet} from '#render/wet.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
@@ -11,6 +13,16 @@ import {FRIENDS} from '#rules/wire.ts'
 
 const ANSWER = ['block', 'parry', 'hurt', 'die', 'stagger', 'down']
 const VARY = ['cut', 'hurt', 'white', 'red']
+
+function kindOf(standing: readonly Standing[], slot: number) {
+	return pipe(
+		standing,
+		Array.findFirst(one => one.body.slot === slot),
+		Option.map(one => one.body.kind.name),
+		Option.getOrElse(Function.constant('first' as const))
+	)
+}
+
 class Limit {
 	private older = -Infinity
 	private last = -Infinity
@@ -48,24 +60,31 @@ export class Hearing {
 			})
 		)
 	}
-	hear(event: WireEvent, seconds: number, noise: Uint8Array, local: number) {
+	hear(event: WireEvent, seconds: number, noise: Uint8Array, local: number, standing: readonly Standing[]) {
 		if (event.n === 'wave') {
 			this.sound.flight(event, seconds)
 			return
 		}
-		const foe = (Array.contains(ANSWER, event.n) ? event.target : event.source) >= FRIENDS
-		const limit = this.limit(event.n)
+		const tells = Array.contains(ANSWER, event.n) ? event.target : event.source
+		const foe = tells >= FRIENDS
+		const kind = kindOf(standing, tells)
+		const voices = VOICES[kind]
+		if (event.n === 'die' && Option.isSome(voices.out)) return
+		const voice = voices.says[event.n]
+		const limit = this.limit(voice ?? `${event.n} ${kind}`)
 		if (foe && !limit.allow(seconds) && event.n !== 'cutend') return
 		if ((event.n === 'crit' || event.n === 'critend') && event.source !== local && event.target !== local) return
 		this.sound.event({
 			at: [event.x, event.y, event.z],
 			m: NAMES[event.move],
 			n: event.n,
+			on: kindOf(standing, event.target),
 			other: foe && Array.contains(VARY, event.n) && limit.third,
 			p: event.power,
 			surface: event.n === 'step' && wet(noise, event.x, event.z, seconds) ? 'water' : 'stone',
 			target: event.target === local ? 'hero' : undefined,
 			thing: event.thing,
+			voice,
 			who: foe ? 1 : 0
 		})
 	}

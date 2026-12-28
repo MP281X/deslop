@@ -13,12 +13,12 @@ import {HZ} from './wire.ts'
 
 // Seconds a second swordsman leaves after the first blade passes.
 const DELAY = 0.24
+// Metres a second on its way back to its post.
+const STROLL = 1.9
 // What it does while it does not strike.
 export const MOOD = {back: 2, come: 0, ring: 1, still: 3} as const
 
 export const DT = 1 / HZ
-// Metres a second on its way back to its post.
-const STROLL = 1.9
 
 // Everybody rolls its own dice: a phone that is not sent a distant enemy rolls the same for the ones it has.
 export class Dice {

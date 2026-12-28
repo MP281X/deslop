@@ -1,42 +1,43 @@
 // The bodies of the enemies, sent for while whoever wears them is still out of sight.
 import {Array, MutableHashMap, Option, pipe} from 'effect'
 
-import {FOE_LOOK, lookOf} from '#figure/looks.ts'
+import {FOE_LOOK, LOOKS} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
-import type {Spot} from '#hands/lens.ts'
 import type {Standing} from '#hands/subject.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {Encounter} from '#rules/land.ts'
 
-// Metres at which a body is sent for, and at which it has to be here. Nobody is drawn beyond 120.
+// Metres at which a body is sent for.
 const ASKS = 260
-const SEEN = 125
+
+type Place = {readonly x: number; readonly z: number}
 
 export class Wardrobe {
 	private readonly encounters: readonly Encounter[]
 	// The ones sent for, and whether they are here. The first enemy's comes with the page.
-	private readonly bodies = MutableHashMap.make([FOE_LOOK, true] as readonly [Look, boolean])
+	private readonly bodies = MutableHashMap.fromIterable<Look, boolean>([[FOE_LOOK, true]])
 
 	constructor(encounters: readonly Encounter[]) {
 		this.encounters = encounters
 	}
 
-	private near(at: Pick<Spot, 'x' | 'z'>, metres: number) {
+	private near(at: Place, metres: number) {
 		return pipe(
 			this.encounters,
 			Array.filter(fight => Math.hypot(fight.at.x - at.x, fight.at.z - at.z) < metres),
-			Array.map(fight => lookOf(ENEMY_KINDS[fight.kind] ?? ENEMY_KINDS[0]))
+			Array.map(fight => LOOKS[(ENEMY_KINDS[fight.kind] ?? ENEMY_KINDS[0]).name])
 		)
 	}
 
 	// What nobody has sent for yet, once.
-	asks(at: Pick<Spot, 'x' | 'z'>, standing: readonly Standing[]) {
+	asks(at: Place, standing: readonly Standing[]) {
 		const looks = pipe(
 			this.near(at, ASKS),
 			Array.appendAll(
-				Array.map(
-					Array.filter(standing, one => one.body.kind.foe),
-					one => lookOf(one.body.kind)
+				pipe(
+					standing,
+					Array.filter(one => one.body.kind.foe),
+					Array.map(one => LOOKS[one.body.kind.name])
 				)
 			),
 			Array.filter(look => !MutableHashMap.has(this.bodies, look)),
@@ -55,7 +56,8 @@ export class Wardrobe {
 		MutableHashMap.remove(this.bodies, look)
 	}
 
-	ready(at: Pick<Spot, 'x' | 'z'>) {
-		return Array.every(this.near(at, SEEN), look => Option.contains(MutableHashMap.get(this.bodies, look), true))
+	// Nobody is drawn beyond 120 metres.
+	ready(at: Place) {
+		return Array.every(this.near(at, 125), look => pipe(this.bodies, MutableHashMap.get(look), Option.contains(true)))
 	}
 }

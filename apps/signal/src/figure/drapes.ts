@@ -1,7 +1,7 @@
 // What hangs and drifts on a body: its cloths, its ribbons and its loose pieces. Only looks; nothing here counts.
 import {Array, Option, Predicate, Record} from 'effect'
 
-import {lookOf} from './looks.ts'
+import {LOOKS} from './looks.ts'
 import type {Look} from './looks.ts'
 import {KNOT_STEP, Ribbon} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
@@ -25,10 +25,9 @@ const OUT = {die: 0.9, dieback: 0.55} as const
 
 // The light in a cage. From the deadly blow on it sinks and comes back twice, never more: quick flashes hurt some eyes.
 function burns(body: Body) {
-	const {name, t} = body.act
-	const end = name === 'die' || name === 'dieback' ? OUT[name] : 0
+	const end = body.act.name === 'die' || body.act.name === 'dieback' ? OUT[body.act.name] : 0
 	if (end === 0) return body.dead ? 0 : 1
-	const share = t / end
+	const share = body.act.t / end
 	return share >= 1 ? 0 : (1 - 0.5 * share) * (0.55 + 0.45 * exactCos(share * 4 * Math.PI))
 }
 
@@ -71,7 +70,7 @@ export class Drapes {
 
 	constructor(body: Body, seed: number) {
 		this.body = body
-		this.look = lookOf(body.kind)
+		this.look = LOOKS[body.kind.name]
 		this.sheets = Record.map(this.look.cuts, cut => new Sheet(cut))
 		this.ribbons = Array.map(this.look.bands, band => new Ribbon(band))
 		this.time = seed * 9

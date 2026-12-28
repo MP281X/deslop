@@ -7,7 +7,7 @@ import rest from './rest.json' with {type: 'json'}
 import type {Band} from './ribbon.ts'
 import type {Cut} from './sheet.ts'
 
-import type {Kind, KindName} from '#rules/body.ts'
+import type {KindName} from '#rules/body.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Everything that makes a kind of body look as it does.
@@ -261,8 +261,4 @@ export const HERO_LOOK: Look = {
 	shoulders: 0.085
 }
 
-const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {caged: CAGED_LOOK, first: FOE_LOOK, hero: HERO_LOOK}
-
-export function lookOf(kind: Kind) {
-	return LOOKS[kind.name]
-}
+export const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {caged: CAGED_LOOK, first: FOE_LOOK, hero: HERO_LOOK}

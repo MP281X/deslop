@@ -4,7 +4,7 @@ import {Array, HashSet, MutableHashMap, Number, Option, Predicate, Struct, pipe}
 import type {FriendsSession} from './play.ts'
 
 import {Drapes} from '#figure/drapes.ts'
-import {lookOf} from '#figure/looks.ts'
+import {LOOKS} from '#figure/looks.ts'
 import type {Arrival} from '#figure/settle.ts'
 import type {Spot} from '#hands/lens.ts'
 import {shiftOf} from '#hands/subject.ts'
@@ -83,7 +83,7 @@ export class Actors {
 				this.cast.hide(nth)
 			}
 		}
-		this.cage.fill(0)
+		this.cage[3] = 0
 		const lit = {far: Infinity}
 		for (const one of seen) {
 			const dressed = this.dress(one)
@@ -100,7 +100,7 @@ export class Actors {
 				lit.far = far
 				this.shine(one, pose)
 			}
-			this.cast.write(one.nth, lookOf(one.body.kind), one.nth === 0 ? arrival.settle(pose) : pose)
+			this.cast.write(one.nth, LOOKS[one.body.kind.name], one.nth === 0 ? arrival.settle(pose) : pose)
 			if (Predicate.isNotUndefined(hero)) {
 				const veil = across(eye, hero.at, one, arrival.gate)
 				if (veil > 0) {
@@ -113,7 +113,7 @@ export class Actors {
 	}
 
 	private shine(one: Standing, pose: ActorPose) {
-		const at = Option.getOrUndefined(lookOf(one.body.kind).cage)
+		const at = Option.getOrUndefined(LOOKS[one.body.kind.name].cage)
 		if (Predicate.isUndefined(at)) return
 		const [x, y, z] = at
 		// From the chest's row of the pose, and the way it is turned.

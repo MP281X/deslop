@@ -5,9 +5,6 @@ import type {Option} from 'effect'
 import {f32, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-// Numbers in what all the shaders share about one picture.
-export const FRAME = 308
-
 // Exact settled dusk palette from lab/kept/89-renderer/index.js.
 const DUSK: LightPalette = {
 	uC0: [1, 0.69, 0.478],
@@ -86,6 +83,9 @@ const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
 	'uC1',
 	'uInkC'
 ]
+
+// Numbers in what all the shaders share about one picture.
+export const FRAME = 308
 
 type LightPalette = {
 	readonly uC0: Vec3

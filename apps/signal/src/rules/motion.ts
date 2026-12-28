@@ -8,7 +8,6 @@ import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
 const RAD = Math.PI / 180
-const PALM: Vec3 = [0.4, -0.5, 0.1]
 
 export type PoseShape = {
 	readonly blade: Vec3
@@ -63,7 +62,7 @@ export function pose(shape: PoseShape & Partial<FreeHand>) {
 	made.chest.set(turned(shape.chest))
 	made.grip.put(shape.grip[0], shape.grip[1], shape.grip[2])
 	made.hips.set(turned(shape.hips))
-	const [x, y, z] = shape.palm ?? PALM
+	const [x, y, z] = shape.palm ?? [0.4, -0.5, 0.1]
 	made.palm.put(x, y, z)
 	made.look.put(shape.look[0] * RAD, shape.look[1] * RAD, 0)
 	made.place.put(shape.place[0], shape.place[1], shape.place[2])

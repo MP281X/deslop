@@ -14,6 +14,28 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
  let grain=noise4((i.w.xz+i.w.yy*vec2f(1.,.7))*3.1).r;let fine=noise4((i.w.xz+i.w.yy*vec2f(1.,.7))*13.+seed*7.);
  let worn=smoothstep(.55,1.,age);
  var a=0.;var lip=0.; // ink, and the pale torn rim
+ if(kind==7u){ // where the point of his sword is dragged: a hair of his light that cools to a scratch
+  let y=m.y+(noise4(vec2f((i.size.w+m.x)*5.,3.)).r-.5)*.02;let w=.016*(.5+.9*fine.r)*(1.-.5*age);let on=smoothstep(-px,px,w-abs(y));let rim=smoothstep(-px,px,w+.012-abs(y))*(1.-on);if(on+rim<.01){discard;}
+  let hot=1.-smoothstep(.10,.55,age);let hold=1.-smoothstep(.7,1.,age);let paint=coreWipe(i.w);
+  let glow=mix(vec3f(1.,.958,.852),mix(vec3f(.12,.50,.95),vec3f(.80,.97,1.),smoothstep(.5,1.,hot)),paint);
+  return vec4f(glow*on*hot,1.-(on*max(hot,.8)+rim*.5)*hold);
+ }
+ if(kind==6u){ // a light runs over the ground ahead of him: how.w is how far it has come, size.w where this piece of its way begins, both in metres; age: his run
+  let s=i.size.w+m.x+i.size.x;let back=grow-s;if(back<-.75||grow<=0.){discard;}
+  let torn=(fine.r-.5)*.16+(grain-.5)*.10;let across=abs(m.y)/i.size.y;
+  let head=1.-length(vec2f(select(back*.55,back*1.35,back<0.),m.y*2.1))+torn; // the pool in front
+  let bars=abs(fract(i.q.y*2.5)-.5)*2.; // behind it what falls through the bars, three stripes that thin out until he is there
+  let thin=mix(.60,.30,smoothstep(0.,1.,age))+.10*smoothstep(0.,2.5,back);
+  let trail=min((bars-1.+thin)*.5,(1.-across)*.5)+torn*.55-select(1.,0.,back>-.05);
+  let e=max(head-.34,trail);let soft=max(px*1.4,.012);
+  let on=smoothstep(-soft,soft,e);let rim=smoothstep(-soft,soft,e+.055)*(1.-on);if(on+rim<.01){discard;}
+  let gone=1.-smoothstep(.86,1.,age);let hot=smoothstep(.10,.30,head-.34);
+  let day=1.-frame.mode.z;let paint=coreWipe(i.w);
+  let blue=mix(vec3f(.16,.56,.98),vec3f(.80,.97,1.),max(hot,.35*smoothstep(.05,.2,e)))*(.86+.28*grain);
+  let c=mix(vec3f(1.,.958,.852),blue,paint);
+  let cover=on*mix(.78,.96,hot)*gone;let dark=rim*mix(.30,.62,day)*gone;
+  return vec4f(c*cover,1.-cover-dark);
+ }
  if(kind==0u){ // ink thrown: tongues the way of the edge, drops before them
   let u=i.q.x*.5+.5;let open=.16+.84*u;let t=i.q.y/open*4.+(fine.r-.5)*.5;let c=floor(t);let f=fract(t)-.5;let h=h1(c+seed*91.);let g=h1(c*3.7+seed*17.);
   let len=(.30+.62*h)*(1.-.35*abs(i.q.y));let x=u-.04;let head=.36*sqrt(max(0.,1.-pow((x-len*.86)/(.10+.08*g),2.)));let neck=(.30-.24*clamp(x/len,0.,1.))*step(x,len)*step(0.,x);
