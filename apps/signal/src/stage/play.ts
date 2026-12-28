@@ -173,6 +173,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Effect.forkScoped
 		)
 		const models = yield* Fiber.join(forms)
+		options.opening.progress(0.1)
 		const compressed = yield* Deferred.make<boolean>()
 		const backend: WorkerBackend = yield* createWorkerBackend(models, Deferred.await(compressed))
 		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
@@ -192,12 +193,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			onDeviceLost: reason => {
 				options.watch.happened(`graphics lost: ${reason}`)
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
-			}
+			},
+			onProgram: ratio => options.opening.progress(0.12 + 0.52 * ratio)
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
 		yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
 		options.watch.opens('land')
-		options.opening.progress(0.45)
+		options.opening.progress(0.68)
 		const loader = new StretchLoader({
 			ahead: 1,
 			backend,
@@ -229,7 +231,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 
 		engine.cast.add(yield* Fiber.join(hero))
 		options.watch.opens('player')
-		options.opening.progress(0.88)
+		options.opening.progress(0.78)
 
 		document.body.classList.add('on')
 		document.body.classList.remove('failed')
@@ -253,7 +255,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			sight: yield* Fiber.join(sight)
 		})
 		timed('controls', moving)
+		options.opening.progress(0.85)
 		const effects = yield* Fiber.join(fight)
+		options.opening.progress(0.91)
 		const street =
 			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
 		document.body.classList.toggle('returning', !street)
@@ -507,6 +511,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					...colour,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
+					near: world.camera.near,
 					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30),
 					sink: sheet.sink
 				},

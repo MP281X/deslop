@@ -284,37 +284,10 @@ function makeSvgPath(
 	return path
 }
 
-function buildPlan(options: {
-	readonly at: number
-	readonly final: boolean
-	readonly from: number
-	readonly until: number
-}) {
-	const span = Number.max(1, options.until - options.at)
-	const remaining = 1 - options.from
-	const startPoint: readonly Point[] = [[options.at, options.from]]
-	if (options.final) {
-		const k = Number.max(0, 1 - options.from)
-		return [
-			...startPoint,
-			...Array.makeBy(16, step => {
-				const x = Number.increment(step) / 16
-				return Tuple.make(options.at + span * x, options.from + remaining * x * (1 - k + k * x))
-			})
-		]
-	}
-	const finish = 0.94
-	const ramp = Array.makeBy(24, step => {
-		const x = Number.increment(step) / 24
-		return Tuple.make(options.at + span * x, options.from + (finish - options.from) * x * (0.82 + 0.18 * x))
-	})
-	const scale = (span * 0.06 * 0.35) / ((finish - options.from) * 1.18)
-	const tail = Array.unfold(scale * 0.125, t =>
-		t < 600_000
-			? Option.some(Tuple.make(Tuple.make(options.until + t, 1 - (1 - finish) / (1 + t / scale) ** 0.35), t * 1.32))
-			: Option.none()
-	)
-	return [...startPoint, ...ramp, ...tail]
+// The bar and the drawing share one clock. Interpolate only up to the
+// last completed piece of work, never to a deadline for the next piece.
+function buildPlan(at: number, from: number, to: number) {
+	return [Tuple.make(at, from), Tuple.make(at + 160, to)]
 }
 
 function samplePlan(points: readonly Point[], t: number) {
@@ -742,7 +715,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const firstMs = MutableRef.make(Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe())))
 	const haltedAt = MutableRef.make(0)
 	const stops = MutableHashSet.empty<string>()
-	const currentPlan = MutableRef.make<readonly Point[]>(buildPlan({at: 0, final: false, from: 0, until: 1700}))
+	const currentPlan = MutableRef.make<readonly Point[]>(buildPlan(0, 0, 0.045))
 	const barAnimation = MutableRef.make(Option.none<PauseableAnimation>())
 	const failed = MutableRef.make(false)
 	const finished = MutableRef.make(false)
@@ -1020,15 +993,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			whole()
 			finished.current = true
 			const t = elapsedMs()
-			const from = samplePlan(currentPlan.current, t)
-			animate(
-				buildPlan({
-					at: t,
-					final: true,
-					from,
-					until: t + Number.clamp(((1 - from) * t) / Number.max(0.05, from), {maximum: 150, minimum: 30})
-				})
-			)
+			animate(buildPlan(t, samplePlan(currentPlan.current, t), 1))
 			const currentAnim = Option.getOrUndefined(barAnimation.current)
 			if (Predicate.isNotUndefined(currentAnim)) {
 				yield* Effect.ignore(
@@ -1045,12 +1010,12 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		halt,
 		progress(ratio: number) {
 			if (failed.current || finished.current || MutableHashSet.size(stops) > 0) return
-			const clamped = Number.clamp(ratio, {maximum: 0.92, minimum: 0})
+			// A batch of pipelines can finish in a single turn of the event loop.
+			const goal = Number.clamp(ratio, {maximum: 0.94, minimum: 0})
+			if (Option.exists(Array.last(currentPlan.current), previous => goal - previous[1] < 0.025)) return
 			const t = elapsedMs()
-			const from = Number.max(samplePlan(currentPlan.current, t), clamped)
-			brushEl.setAttribute('aria-valuenow', `${Math.floor(from * 100)}`)
-			if (from > 0.9) return
-			animate(buildPlan({at: t, final: false, from, until: t + Number.max(140, (1 - from) * 900)}))
+			brushEl.setAttribute('aria-valuenow', `${Math.floor(goal * 100)}`)
+			animate(buildPlan(t, samplePlan(currentPlan.current, t), goal))
 		},
 		recovering(state: {readonly full: boolean; readonly line: boolean; readonly lost: boolean}) {
 			if (state.full) {

@@ -159,6 +159,7 @@ export function projectMatrix(options: {
 	readonly fov: number
 	readonly gate?: number
 	readonly inv?: Float32Array
+	readonly near?: number | undefined
 	readonly out: Float32Array
 	readonly pitch: number
 	readonly sink?: number
@@ -178,8 +179,9 @@ export function projectMatrix(options: {
 	function dot(p: Vec3) {
 		return p[0] * options.eye[0] + p[1] * options.eye[1] + p[2] * options.eye[2]
 	}
-	const mA = span > 0 ? 1 / 220 : 140_000 / 139_999
-	const mB = span > 0 ? 0 : -0.1 * mA
+	const near = options.near ?? 0.1
+	const mA = span > 0 ? 1 / 220 : 14_000 / (14_000 - near)
+	const mB = span > 0 ? 0 : -near * mA
 	forRange(0, 3, j => {
 		const rj = r[j] ?? 0
 		const uj = u[j] ?? 0

@@ -99,7 +99,7 @@ export class Touch {
 		this.glass.now = at
 		for (const finger of this.fingers) finger.tick(at)
 		this.stick.tick(at, ms)
-		this.view.tick(ms, {held: Array.some(this.fingers, finger => finger.phase === Phase.Look)})
+		this.view.tick({held: Array.some(this.fingers, finger => finger.phase === Phase.Look)})
 	}
 
 	// No finger is on the glass since then: one still known has lost its end.
