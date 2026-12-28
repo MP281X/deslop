@@ -323,7 +323,10 @@ export class Many {
 	// The one he is locked on or in the middle of a blow at or on the rope to, else the nearest.
 	private select(seat: Seat) {
 		if (seat.fighter.kind.foe) {
-			const target = Option.flatMap(seat.mind, mind => this.fighter(mind.target))
+			// Whom a drawn hand has it does not leave for another.
+			const target = seat.fighter.drawn.holds
+				? this.fighter(seat.fighter.drawn.whom)
+				: Option.flatMap(seat.mind, mind => this.fighter(mind.target))
 			if (Option.isSome(target)) return target
 		} else {
 			const held = holds(seat.fighter)
@@ -370,7 +373,7 @@ export class Many {
 	// On disk each seat has its own fixed slice. One bad slice does not cost the others their game.
 	recover(page: Float64Array) {
 		for (const seat of this.present) {
-			const from = 1 + ACTORS * 4 + seat.fighter.slot * this.stride
+			const from = 1 + ACTORS * 5 + seat.fighter.slot * this.stride
 			for (const word of page.subarray(from, from + this.stride)) {
 				if (!isFiniteNumber(word)) {
 					this.replace(seat.fighter)

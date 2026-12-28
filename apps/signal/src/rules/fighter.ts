@@ -426,7 +426,7 @@ export class Fighter extends Body {
 	warn() {
 		if (String.isEmpty(this.act.def.warn) || this.act.sign || this.dead) return
 		const left = (this.act.def.touch - this.act.t) / this.act.rate
-		if (left > 0.42) return
+		if (left > this.act.def.tells) return
 		this.act.sign = true
 		const event = this.chronicle.say(this.act.def.warn, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
 		event.ms = larger(0, left * 1000)

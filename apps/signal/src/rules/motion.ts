@@ -290,6 +290,8 @@ export type Traits = {
 	readonly steps: readonly StepOptions[]
 	readonly stiff: number
 	readonly stop: number
+	// Seconds before it lands that its warning is given.
+	readonly tells: number
 	readonly touch: number
 	readonly track: number
 	readonly turn: number
@@ -357,6 +359,7 @@ const STILL: Traits = {
 	stiff: 1,
 	stop: 0,
 	// When its edge arrives, for the sign before it.
+	tells: 0.42,
 	touch: 0,
 	track: Infinity,
 	turn: 9,
