@@ -625,7 +625,7 @@ struct TileFace: View {
       let size = room.size
       VStack(spacing: 0) {
         Spacer(minLength: 0)
-        TileIcon(icon: tile.icon, side: min(size.width * 0.5, size.height * (tile.hours.isEmpty ? 0.6 : 0.47)), squared: true)
+        TileIcon(icon: tile.icon, side: min(size.width * 0.5, size.height * 0.47), squared: true)
           .opacity(tile.dimmed ? 0.35 : 1)
           .overlay(alignment: .bottomTrailing) {
             if let badge = tile.badge { TileBadge(symbol: badge, side: min(size.width * 0.5, size.height * 0.47)) }
@@ -635,6 +635,11 @@ struct TileFace: View {
         if !tile.hours.isEmpty {
           TileDay(hours: tile.hours, color: tile.color, bins: size.width < 90 ? 12 : 24, onRed: false)
             .frame(width: size.width * 0.77, height: size.height * 0.17).hourTrack(tile)
+          Spacer(minLength: 0)
+        } else if tile.icon.person != nil {
+          // Two pictures can be alike, so a person's name stands under theirs.
+          Text(tile.name).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            .frame(width: size.width * 0.86)
           Spacer(minLength: 0)
         }
       }
@@ -750,7 +755,7 @@ private struct AskingRow: View {
       Button(action: open) {
         HStack(spacing: 12) {
           TileIcon(icon: tile.icon, side: 40)
-          Text(tile.name).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+          Text(tile.name).font(.headline).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
           Spacer(minLength: 0)
         }
         .frame(maxHeight: .infinity)
