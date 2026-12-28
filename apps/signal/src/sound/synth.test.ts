@@ -4,7 +4,7 @@ import {MutableRef} from 'effect'
 
 import {SR, SoundKind, VARIATIONS, renderSound} from './synth.ts'
 
-import {forRange, isFiniteNumber} from '#rules/math.ts'
+import {f32, forRange, isFiniteNumber} from '#rules/math.ts'
 
 describe('frozen fight sound synthesiser', () => {
 	it('renders every sound kind deterministically with finite calibrated peaks', () => {
@@ -16,7 +16,7 @@ describe('frozen fight sound synthesiser', () => {
 			assert.strictEqual(pcmA.length, pcmB.length)
 			const peak = MutableRef.make(0)
 			forRange(0, pcmA.length, index => {
-				const sample = pcmA[index] ?? 0
+				const sample = f32(pcmA, index)
 				assert.isTrue(isFiniteNumber(sample))
 				assert.strictEqual(sample, pcmB[index])
 				const amp = Math.abs(sample)

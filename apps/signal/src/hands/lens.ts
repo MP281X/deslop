@@ -4,7 +4,7 @@ import {Array, Number, Option, pipe} from 'effect'
 import type {Edges} from './glass.ts'
 import type {Dot} from './strokes.ts'
 
-import {atNum, larger} from '#rules/math.ts'
+import {f32, larger} from '#rules/math.ts'
 
 const SIGNED = {absolute: false}
 export type Spot = {readonly x: number; readonly y: number; readonly z: number}
@@ -30,10 +30,10 @@ export class Lens implements Edges {
 
 	private row(nth: number, at: Spot) {
 		return (
-			atNum(this.view, nth) * at.x +
-			atNum(this.view, nth + 4) * at.y +
-			atNum(this.view, nth + 8) * at.z +
-			atNum(this.view, nth + 12)
+			f32(this.view, nth) * at.x +
+			f32(this.view, nth + 4) * at.y +
+			f32(this.view, nth + 8) * at.z +
+			f32(this.view, nth + 12)
 		)
 	}
 
@@ -56,12 +56,12 @@ export class Lens implements Edges {
 
 	// Points of a metre standing that far off.
 	metre(far: number) {
-		return (atNum(this.view, 5) * this.high * 0.5) / far
+		return (f32(this.view, 5) * this.high * 0.5) / far
 	}
 
 	// Metres of a point, a metre away.
 	get grain() {
-		return 2 / (Math.hypot(atNum(this.view, 1), atNum(this.view, 5), atNum(this.view, 9)) * this.high)
+		return 2 / (Math.hypot(f32(this.view, 1), f32(this.view, 5), f32(this.view, 9)) * this.high)
 	}
 }
 

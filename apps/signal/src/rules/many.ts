@@ -10,7 +10,7 @@ import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {Dice, FoeMind} from './foe-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
-import {forRange, isFiniteNumber, larger} from './math.ts'
+import {forRange, isFiniteNumber, larger, u32} from './math.ts'
 import {Pair, footing} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Swing} from './swing.ts'
@@ -234,7 +234,7 @@ export class Many {
 		seat.fighter.pose(1 / HZ)
 		this.seats[slot] = Option.some(seat)
 		this.on[slot] = 1
-		this.born[slot] = Number.increment(this.born[slot] ?? 0)
+		this.born[slot] = Number.increment(u32(this.born, slot))
 		// A new body, even a metre from the old one, is a cut for both the lens and the painted pose.
 		// Use the shared tick, not this replica’s local birth counter. Water rescues have positive times.
 		seat.fighter.ground.returned = -Number.increment(this.tick)

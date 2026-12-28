@@ -359,7 +359,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 							world.localGame.step([readControlInput()])
 						}
 						const actor = world.localGame.v[0]
-						return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
+						return {
+							seconds: world.localGame.m.tick / HZ,
+							x: actor?.x ?? 0,
+							y: (actor?.y ?? 0) + (actor?.ride ?? 0),
+							z: actor?.z ?? 0
+						}
 					})
 				)
 			},

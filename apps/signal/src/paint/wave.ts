@@ -8,7 +8,7 @@ import type {Pen} from './pen.ts'
 import {WAVE_SPEED} from '#rules/crescent.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
-import {atNum, clamp, forRange, isFiniteNumber, larger, lerp, smaller, smooth} from '#rules/math.ts'
+import {clamp, forRange, isFiniteNumber, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const DRY = 0.26
@@ -174,7 +174,7 @@ export class Wave {
 				count: 14,
 				fat: 0.5,
 				from: larger(-1, centre - length),
-				paint: ink(MARK.line, atNum(THREADS, i % 4)),
+				paint: ink(MARK.line, THREADS[i % 4] ?? 0),
 				seed: 0.2 + i * 0.11,
 				to: smaller(1, centre + length),
 				up: bow(0.04 + 0.2 * grain(i, seed + 9), 0.05 + 0.32 * grain(i, seed + 10), 0.04 + 0.2 * grain(i, seed + 11)),
@@ -206,7 +206,7 @@ export class Wave {
 	private edges() {
 		const seed: number = this.event.seed
 		const z = Math.floor(this.t / 0.045)
-		const fade = atNum([1, 0.8, 0.5, 0.5], z)
+		const fade = [1, 0.8, 0.5, 0.5][z] ?? 0
 		this.pen.choose(ink(MARK.line, DYE.ink), seed, 1, -9)
 		forRange(0, 40, i => {
 			const angle = ((i + 0.8 * grain(i, seed + z)) / 40) * 2 * Math.PI

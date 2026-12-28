@@ -7,6 +7,7 @@ export type Standing = {
 	readonly move: number
 	readonly rate: number
 	readonly returned: number
+	readonly ride: number
 	readonly t: number
 	readonly vx: number
 	readonly vz: number
@@ -28,6 +29,7 @@ export class ActorView implements Standing {
 	on = false
 	rate = 1
 	returned = -1e9
+	ride = 0
 	t = 0
 	vx = 0
 	vz = 0
@@ -47,6 +49,7 @@ export class ActorView implements Standing {
 		this.move = from.move
 		this.rate = from.rate
 		this.returned = from.returned
+		this.ride = from.ride
 		this.t = from.t
 		this.halt = from.halt
 		this.hp = from.hp

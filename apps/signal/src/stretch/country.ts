@@ -6,7 +6,7 @@ import type {StretchBuildResult} from './spec.ts'
 import {blocks} from './town.ts'
 
 import type {DrawCall, TerrainLayer} from '#render/streams.ts'
-import {atNum} from '#rules/math.ts'
+import {f64} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {Parcel} from '#rules/parcel.ts'
 
@@ -19,16 +19,16 @@ function terrain(source: Parcel, kind: string, origin: Vec3) {
 		const j = i * WIDTH
 		return {
 			balls: new Float32Array(),
-			c: Option.some<Vec3>([atNum(rows, j + 2), atNum(rows, j + 3), atNum(rows, j + 4)]),
-			count: atNum(rows, Number.increment(j)),
+			c: Option.some<Vec3>([f64(rows, j + 2), f64(rows, j + 3), f64(rows, j + 4)]),
+			count: f64(rows, Number.increment(j)),
 			far: false,
-			first: atNum(rows, j),
-			from: atNum(rows, j + 8),
-			owner: atNum(rows, j + 7),
+			first: f64(rows, j),
+			from: f64(rows, j + 8),
+			owner: f64(rows, j + 7),
 			planes: new Float32Array(),
-			r: atNum(rows, j + 5),
-			ring: atNum(rows, j + 6),
-			to: atNum(rows, j + 9),
+			r: f64(rows, j + 5),
+			ring: f64(rows, j + 6),
+			to: f64(rows, j + 9),
 			visible: true
 		} satisfies DrawCall
 	})
@@ -51,7 +51,7 @@ function terrain(source: Parcel, kind: string, origin: Vec3) {
 export function country(buffer: ArrayBuffer): StretchBuildResult {
 	const source = new Parcel(buffer)
 	const at = source.doubles()
-	const origin: Vec3 = [atNum(at, 0), atNum(at, 1), atNum(at, 2)]
+	const origin: Vec3 = [f64(at, 0), f64(at, 1), f64(at, 2)]
 
 	return {
 		body: {

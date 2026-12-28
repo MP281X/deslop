@@ -1,9 +1,9 @@
 // The hand's own line on everything that stands still, and what gathers at its foot: a wash up the wall and out over the
 // ground, grass in the joints and leaves that drifted together. A long edge becomes strokes of about two metres.
-import {Array, Function, Number, Option, Predicate, Tuple} from 'effect'
+import {Array, Function, Number, Option, Predicate, Tuple, pipe} from 'effect'
 
 import {threeOf, throwOf} from './dice.ts'
-import {onJoint} from './mosaic.ts'
+import {Cell, onJoint} from './mosaic.ts'
 import type {Stone} from './mosaic.ts'
 import type {BlockModel} from './pack.ts'
 import {Shape, SolidGrid, solidsOf} from './solids.ts'
@@ -16,7 +16,7 @@ import {apart, dot, moved, towards} from './triple.ts'
 import {WallFeet} from './wall-feet.ts'
 import type {Foot} from './wall-feet.ts'
 
-import {atNum, larger, leastOf, mostOf, smaller} from '#rules/math.ts'
+import {f32, larger, leastOf, mostOf, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const UP: Vec3 = [0, 1, 0]
@@ -27,6 +27,7 @@ const PATCH = 1.5
 
 // `drawn` tells of every piece whether its edges are among the lines.
 export type StillInk = {
+	readonly bed: StillRows
 	readonly drawn: Uint8Array<ArrayBuffer>
 	readonly lines: StillRows
 	readonly stones: StillRows
@@ -51,9 +52,10 @@ function endsOf(ends: {readonly isFirst: boolean; readonly isLast: boolean}) {
 	return (ends.isFirst ? Mark.IsFirst : 0) + (ends.isLast ? Mark.IsLast : 0)
 }
 
-function packStrokes(strokes: readonly Stroke[]) {
+function packStrokes(strokes: readonly Stroke[], margin: (stroke: Stroke) => number) {
 	return packStill(
 		Array.map(strokes, stroke => ({
+			ball: [...towards(stroke.from, stroke.to, 0.5), apart(stroke.from, stroke.to) / 2 + margin(stroke)],
 			body: stroke.body,
 			from: stroke.from,
 			reach: stroke.reach,
@@ -63,6 +65,28 @@ function packStrokes(strokes: readonly Stroke[]) {
 			to: stroke.to,
 			touches: [stroke.from, stroke.to]
 		}))
+	)
+}
+
+// Those with as many corners lie together, and are drawn together.
+function packStones(stones: readonly Stone[]) {
+	return packStill(
+		pipe(
+			stones,
+			Array.sortWith(stone => stone.corners.length, Number.Order),
+			Array.map(stone => ({
+				ball: [...stone.at, 0.64],
+				body: stone.nth,
+				from: stone.at,
+				reach: 60,
+				seven: stone.corners.length,
+				small: Array.map(Array.flatten(stone.corners), value => value / 1.5),
+				tail: [60],
+				to: [stone.tone, stone.seed, stone.kind],
+				touches: [stone.at]
+			}))
+		),
+		5
 	)
 }
 
@@ -79,7 +103,7 @@ export class StillHand {
 		this.rows = rows
 		// What moves is drawn as it stands; water and the glass of lamps have no line.
 		this.solids = Array.filter(solidsOf(rows, chunks, models), solid => {
-			const motion = atNum(rows, solid.nth * 20 + 7)
+			const motion = f32(rows, solid.nth * 20 + 7)
 			return (
 				(motion <= 0 || (motion >= 7 && motion < 10)) && solid.isWhole && solid.material !== 7 && solid.material !== 15
 			)
@@ -242,8 +266,8 @@ export class StillHand {
 
 	// Which way its paving runs.
 	private turnOf(solid: Solid) {
-		const rule = atNum(this.rows, solid.nth * 20 + 15)
-		return rule === 2 || Math.abs(rule) === 4 ? atNum(this.rows, solid.nth * 20 + 11) : 0
+		const rule = f32(this.rows, solid.nth * 20 + 15)
+		return rule === 2 || Math.abs(rule) === 4 ? f32(this.rows, solid.nth * 20 + 11) : 0
 	}
 
 	private sprout(body: number, from: Vec3, way: readonly [number, number], chance: number) {
@@ -291,23 +315,12 @@ export class StillHand {
 		const drawn = new Uint8Array(this.rows.length / 20)
 		for (const solid of this.solids) drawn[solid.nth] = solid.mesh === Shape.Drum ? 0 : 1
 		return {
+			bed: packStones(Array.filter(stones, stone => stone.kind > Cell.Dark)),
 			drawn,
-			lines: packStrokes(this.lines),
-			stones: packStill(
-				Array.map(stones, stone => ({
-					body: stone.nth,
-					from: stone.at,
-					reach: 60,
-					seven: stone.corners.length,
-					small: Array.map(Array.flatten(stone.corners), value => value / 1.5),
-					tail: [60],
-					to: [stone.tone, stone.seed, stone.kind],
-					touches: [stone.at]
-				})),
-				5
-			),
-			tufts: packStrokes(this.tufts),
-			wash: packStrokes(this.wash)
+			lines: packStrokes(this.lines, Function.constant(0.28)),
+			stones: packStones(Array.filter(stones, stone => stone.kind <= Cell.Dark)),
+			tufts: packStrokes(this.tufts, Function.constant(1.2)),
+			wash: packStrokes(this.wash, stroke => 2 * stroke.room)
 		} satisfies StillInk
 	}
 }

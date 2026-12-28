@@ -6,7 +6,7 @@ import {leaves} from './leaf.ts'
 import type {StretchBuildResult} from './spec.ts'
 
 import type {BlockLayer, BlockModel, Form} from '#render/pack.ts'
-import {atNum, forRange} from '#rules/math.ts'
+import {f64, forRange, u32} from '#rules/math.ts'
 import {Parcel} from '#rules/parcel.ts'
 
 export function formsOf(buffer: ArrayBuffer) {
@@ -14,8 +14,8 @@ export function formsOf(buffer: ArrayBuffer) {
 	const counts = source.words()
 	const table = source.words()
 	const recipes = source.words()
-	const forms = Array.makeBy(atNum(counts, 1), k => {
-		const seed = atNum(recipes, k)
+	const forms = Array.makeBy(u32(counts, 1), k => {
+		const seed = u32(recipes, k)
 		if (seed > 0) return leaves(seed)
 		const v = source.floats()
 		const index = source.bytes()
@@ -26,14 +26,14 @@ export function formsOf(buffer: ArrayBuffer) {
 		} satisfies Form
 	})
 	const empty = {edges: new Float32Array(), i: new Uint16Array(), v: new Float32Array()}
-	const models = Array.makeBy(atNum(counts, 0), () => ({...empty, levels: Array.empty<Form & {readonly px: number}>()}))
+	const models = Array.makeBy(u32(counts, 0), () => ({...empty, levels: Array.empty<Form & {readonly px: number}>()}))
 	forRange(0, table.length / 3, entry => {
 		const pos = entry * 3
-		const form = forms[atNum(table, Number.increment(pos))]
-		const id = atNum(table, pos)
+		const form = forms[u32(table, Number.increment(pos))]
+		const id = u32(table, pos)
 		const model = models[id]
 		if (Predicate.isUndefined(form) || Predicate.isUndefined(model)) return
-		const px = atNum(table, pos + 2)
+		const px = u32(table, pos + 2)
 		if (px === 0) models[id] = {...form, levels: model.levels}
 		else model.levels[model.levels.length] = {...form, px}
 	})
@@ -78,6 +78,6 @@ export function town(buffer: ArrayBuffer): StretchBuildResult {
 			sheets: [],
 			wind: [0.84, 0.54]
 		},
-		extra: {line: [[atNum(at, 0), atNum(at, 1), atNum(at, 2)]]}
+		extra: {line: [[f64(at, 0), f64(at, 1), f64(at, 2)]]}
 	}
 }

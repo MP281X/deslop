@@ -502,6 +502,7 @@ export class Fighter extends Body {
 			move: moveOf(name),
 			rate: this.act.rate,
 			returned: this.ground.returned,
+			ride: this.ground.ride,
 			t: this.act.t,
 			vx: this.velocity.x,
 			vz: this.velocity.z,

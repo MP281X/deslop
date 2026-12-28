@@ -4,7 +4,7 @@ import {Array, MutableHashMap, Number, Option, Order, Predicate, Struct, Tuple, 
 import type {BlockModel} from './pack.ts'
 import {apart, cross, dot, minus, moved, scaled, unit} from './triple.ts'
 
-import {atNum, forRange, leastOf} from '#rules/math.ts'
+import {f32, forRange, leastOf, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Metres to the side of a cell in which bodies are looked up.
@@ -35,8 +35,8 @@ export class Hull {
 	constructor(model: BlockModel) {
 		forRange(0, model.i.length / 3, triangle => {
 			const corners = Array.map([0, 1, 2], corner => {
-				const at = atNum(model.i, triangle * 3 + corner) * 8
-				return Tuple.make(atNum(model.v, at), atNum(model.v, Number.increment(at)), atNum(model.v, at + 2))
+				const at = (model.i[triangle * 3 + corner] ?? 0) * 8
+				return Tuple.make(f32(model.v, at), f32(model.v, Number.increment(at)), f32(model.v, at + 2))
 			})
 			this.add(corners)
 		})
@@ -95,15 +95,15 @@ export class Solid {
 
 	constructor(rows: Float32Array, nth: number, mesh: number, hull: Hull) {
 		const o = nth * 20
-		const x: Vec3 = [atNum(rows, o), atNum(rows, Number.increment(o)), atNum(rows, o + 2)]
-		const y: Vec3 = [atNum(rows, o + 4), atNum(rows, o + 5), atNum(rows, o + 6)]
-		const z: Vec3 = [atNum(rows, o + 8), atNum(rows, o + 9), atNum(rows, o + 10)]
+		const x: Vec3 = [f32(rows, o), f32(rows, Number.increment(o)), f32(rows, o + 2)]
+		const y: Vec3 = [f32(rows, o + 4), f32(rows, o + 5), f32(rows, o + 6)]
+		const z: Vec3 = [f32(rows, o + 8), f32(rows, o + 9), f32(rows, o + 10)]
 		const room = dot(x, cross(y, z))
 		this.nth = nth
 		this.mesh = mesh
 		this.hull = hull
-		this.material = Math.trunc(atNum(rows, o + 3))
-		this.at = [atNum(rows, o + 12), atNum(rows, o + 13), atNum(rows, o + 14)]
+		this.material = Math.trunc(f32(rows, o + 3))
+		this.at = [f32(rows, o + 12), f32(rows, o + 13), f32(rows, o + 14)]
 		this.axes = [x, y, z]
 		this.isWhole = Math.abs(room) >= 1e-9
 		this.back = [scaled(cross(y, z), 1 / room), scaled(cross(z, x), 1 / room), scaled(cross(x, y), 1 / room)]
@@ -225,11 +225,11 @@ export function solidsOf(rows: Float32Array, chunks: ArrayBuffer, models: readon
 	return pipe(
 		runs.length / 8,
 		Array.makeBy(run => {
-			const first = atNum(runs, run * 8 + 5)
-			const mesh = atNum(runs, run * 8 + 4)
+			const first = u32(runs, run * 8 + 5)
+			const mesh = u32(runs, run * 8 + 4)
 			return Option.match(Option.flatten(Array.get(hulls, mesh)), {
 				onNone: () => [],
-				onSome: hull => Array.makeBy(atNum(runs, run * 8 + 6), nth => new Solid(rows, first + nth, mesh, hull))
+				onSome: hull => Array.makeBy(u32(runs, run * 8 + 6), nth => new Solid(rows, first + nth, mesh, hull))
 			})
 		}),
 		Array.flatten,

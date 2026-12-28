@@ -2,7 +2,7 @@
 // starts with a byte count and padding, then its data on an eight-byte boundary.
 import {String} from 'effect'
 
-import {atNum, forRange} from './math.ts'
+import {forRange, u32} from './math.ts'
 
 export class Parcel {
 	private cursor = 0
@@ -32,7 +32,7 @@ export class Parcel {
 		const table = new Uint32Array(words.length)
 		forRange(0, width, k => {
 			forRange(0, n, i => {
-				table[width * i + k] = atNum(words, k * n + i)
+				table[width * i + k] = u32(words, k * n + i)
 			})
 		})
 		return new Float32Array(table.buffer)

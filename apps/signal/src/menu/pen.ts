@@ -2,7 +2,7 @@
 // already on the paper. Keep the seed with the sample, not the pixel.
 import {Array, Number, String, Option, Predicate, pipe} from 'effect'
 
-import {atNum, clamp, larger, forRange} from '#rules/math.ts'
+import {clamp, larger, forRange} from '#rules/math.ts'
 
 const GLYPHS: Readonly<Record<string, string>> = {
 	'%': '4006 0011 3546',
@@ -83,10 +83,10 @@ export class Pen {
 		const points = Array.empty<Point>()
 		forRange(0, Number.decrement(path.length / 2), index => {
 			const i = index * 2
-			const x = atNum(path, i)
-			const y = atNum(path, Number.increment(i))
-			const dx = atNum(path, i + 2) - x
-			const dy = atNum(path, i + 3) - y
+			const x = path[i] ?? 0
+			const y = path[Number.increment(i)] ?? 0
+			const dx = (path[i + 2] ?? 0) - x
+			const dy = (path[i + 3] ?? 0) - y
 			const steps = larger(2, Math.floor(Math.hypot(dx, dy) / 6))
 			forRange(i > 0 ? 1 : 0, Number.increment(steps), j => {
 				points[points.length] = {x: x + (dx * j) / steps, y: y + (dy * j) / steps}
@@ -187,11 +187,11 @@ export class Pen {
 		this.line([x + 6, y + 17, x + 17, y + 31, x + 42, y - 7], 6.4)
 	}
 	stroke(rect: readonly number[], amount: number) {
-		const x = atNum(rect, 0)
-		const y = atNum(rect, 1)
+		const x = rect[0] ?? 0
+		const y = rect[1] ?? 0
 		const a = x + 40
-		const b = x + atNum(rect, 2) - 8
-		const m = y + atNum(rect, 3) - 15
+		const b = x + (rect[2] ?? 0) - 8
+		const m = y + (rect[3] ?? 0) - 15
 		const to = a + (b - a) * amount
 		if (amount <= 0) return
 		this.seed = 40 + Number.round(x + y * 7, 0)

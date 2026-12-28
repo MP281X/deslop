@@ -3,7 +3,7 @@
 import {Array, Number, Tuple} from 'effect'
 
 import type {MotionRow} from '#render/pack.ts'
-import {atNum, clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, ease, f32, f64, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const HIDDEN = new Float32Array(12)
@@ -31,18 +31,18 @@ class Resident {
 	private yaw: number
 	private look = 0
 	constructor(poses: Float32Array, actor: MotionRow) {
-		const base = atNum(actor.row, 0) * 12
-		this.parts = poses.subarray(base, base + 12 * atNum(actor.row, 6))
+		const base = f64(actor.row, 0) * 12
+		this.parts = poses.subarray(base, base + 12 * f64(actor.row, 6))
 		this.kind = actor.name
-		this.x = atNum(actor.row, 1)
-		this.y = atNum(actor.row, 2)
-		this.z = atNum(actor.row, 3)
-		this.r = atNum(actor.row, 4)
-		this.size = atNum(actor.row, 5)
-		this.k = atNum(actor.row, 7)
-		this.hang = this.y + atNum(actor.row, 8)
-		this.seat = [atNum(actor.row, 9), atNum(actor.row, 10), atNum(actor.row, 11)]
-		this.carry = atNum(actor.row, 12) > 0
+		this.x = f64(actor.row, 1)
+		this.y = f64(actor.row, 2)
+		this.z = f64(actor.row, 3)
+		this.r = f64(actor.row, 4)
+		this.size = f64(actor.row, 5)
+		this.k = f64(actor.row, 7)
+		this.hang = this.y + f64(actor.row, 8)
+		this.seat = [f64(actor.row, 9), f64(actor.row, 10), f64(actor.row, 11)]
+		this.carry = f64(actor.row, 12) > 0
 		this.px = this.x
 		this.py = this.y
 		this.pz = this.z
@@ -115,10 +115,9 @@ class Resident {
 		this.parts[n + 9] = scale * (b * f + a * d * e)
 		this.parts[n + 10] = scale * (a * c * C - zx * S)
 		this.parts[n + 3] =
-			tx - atNum(this.parts, n) * X - atNum(this.parts, Number.increment(n)) * Y - atNum(this.parts, n + 2) * Z
-		this.parts[n + 7] = ty - atNum(this.parts, n + 4) * X - atNum(this.parts, n + 5) * Y - atNum(this.parts, n + 6) * Z
-		this.parts[n + 11] =
-			tz - atNum(this.parts, n + 8) * X - atNum(this.parts, n + 9) * Y - atNum(this.parts, n + 10) * Z
+			tx - f32(this.parts, n) * X - f32(this.parts, Number.increment(n)) * Y - f32(this.parts, n + 2) * Z
+		this.parts[n + 7] = ty - f32(this.parts, n + 4) * X - f32(this.parts, n + 5) * Y - f32(this.parts, n + 6) * Z
+		this.parts[n + 11] = tz - f32(this.parts, n + 8) * X - f32(this.parts, n + 9) * Y - f32(this.parts, n + 10) * Z
 	}
 
 	private lantern(t: number) {
@@ -128,8 +127,8 @@ class Resident {
 		this.parts[1] = -Math.sin(b)
 		this.parts[4] = Math.sin(b)
 		this.parts[5] = Math.cos(b)
-		this.parts[3] = this.x - atNum(this.parts, 0) * this.x - atNum(this.parts, 1) * this.hang
-		this.parts[7] = this.hang - atNum(this.parts, 4) * this.x - atNum(this.parts, 5) * this.hang
+		this.parts[3] = this.x - this.parts[0] * this.x - this.parts[1] * this.hang
+		this.parts[7] = this.hang - this.parts[4] * this.x - this.parts[5] * this.hang
 		for (const i of [12, 24, 36, 48]) this.parts.copyWithin(i, 0, 12)
 	}
 

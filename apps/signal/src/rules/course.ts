@@ -2,7 +2,7 @@
 import {Array, Number} from 'effect'
 
 import {exactHypot} from './exact.ts'
-import {atNum, smaller} from './math.ts'
+import {f64, smaller} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
@@ -60,9 +60,9 @@ export class Course {
 	// Where he is on it.
 	here(out: Vec) {
 		const done = smaller(this.done, this.all)
-		const nth = 1 + Array.takeWhile(NTHS, end => end < PARTS && atNum(this.ends, end) < done).length
-		const before = atNum(this.ends, Number.decrement(nth))
-		const part = atNum(this.ends, nth) - before
+		const nth = 1 + Array.takeWhile(NTHS, end => end < PARTS && f64(this.ends, end) < done).length
+		const before = f64(this.ends, Number.decrement(nth))
+		const part = f64(this.ends, nth) - before
 		return this.point(out, (Number.decrement(nth) + (done - before) / (part === 0 ? 1 : part)) / PARTS)
 	}
 

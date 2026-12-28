@@ -6,7 +6,7 @@ import {CPU, GPU, INK, RED} from './pen.ts'
 import type {Pen} from './pen.ts'
 import type {Plan} from './plans.ts'
 
-import {atNum, forRange, clamp, larger, smaller} from '#rules/math.ts'
+import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'
 
 const SPAN = 240
 const BEAT = 250
@@ -72,7 +72,7 @@ export class Speed {
 		return Number.decrement(this.n + SPAN) % SPAN
 	}
 	private get rate() {
-		return `${Number.round(atNum(this.fps, this.lastIndex), 0)}`
+		return `${Number.round(f32(this.fps, this.lastIndex), 0)}`
 	}
 
 	small(pen: Pen) {
@@ -83,10 +83,10 @@ export class Speed {
 		forRange(0, length, i => {
 			const j = (this.n - length + i) % SPAN
 			const x = 48 + i * 1.25
-			const y = 11 + clamp(1 - atNum(this.fps, j) / 120) * 16
+			const y = 11 + clamp(1 - f32(this.fps, j) / 120) * 16
 			path[path.length] = x
 			path[path.length] = y
-			const late = atNum(this.slow, j)
+			const late = f32(this.slow, j)
 			if (late > 0) pen.line([x, y + 2, x, y + 7 + clamp(late / this.budget / 6) * 8], 2.4, RED)
 		})
 		if (length > 1) pen.line(path, 2.6)
@@ -98,14 +98,14 @@ export class Speed {
 		pen.reset(1000)
 		pen.write(this.rate, plan.num[0], plan.num[1], {colour: INK, unit: plan.num[2], width: 0.92})
 		pen.reset(1194)
-		pen.write(load(atNum(this.gpu, this.lastIndex)), plan.gpu[0] + right, plan.gpu[1], {
+		pen.write(load(f32(this.gpu, this.lastIndex)), plan.gpu[0] + right, plan.gpu[1], {
 			colour: GPU,
 			right: true,
 			unit: lettering,
 			width: 1.25
 		})
 		pen.reset(1291)
-		pen.write(load(atNum(this.cpu, this.lastIndex)), plan.cpu[0] + right, plan.cpu[1], {
+		pen.write(load(f32(this.cpu, this.lastIndex)), plan.cpu[0] + right, plan.cpu[1], {
 			colour: CPU,
 			right: true,
 			unit: lettering,
@@ -146,7 +146,7 @@ export class Speed {
 			const up = Array.empty<{x: number; y: number}>()
 			const down = Array.empty<{x: number; y: number}>()
 			forRange(0, length, i => {
-				const value = atNum(row, (start + i) % SPAN)
+				const value = f32(row, (start + i) % SPAN)
 				if (value < 0) {
 					pen.band(up, down, colour)
 					up.length = 0
@@ -165,10 +165,10 @@ export class Speed {
 		trace(this.fps, frame, 3.8, INK, 5)
 		forRange(0, length, i => {
 			const j = (start + i) % SPAN
-			const gap = atNum(this.slow, j)
+			const gap = f32(this.slow, j)
 			if (gap > 0) {
 				pen.reset(1 + (start + i) * 7919)
-				const mid = frame(atNum(this.fps, j)) + 2
+				const mid = frame(f32(this.fps, j)) + 2
 				pen.line(
 					[column(i), mid, column(i) + pen.jitter(1), mid + 5 + clamp(gap / this.budget / 6) * h * 0.3],
 					3.2,

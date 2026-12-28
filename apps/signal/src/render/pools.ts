@@ -3,7 +3,7 @@ import {MutableHashMap, Number, Option, pipe} from 'effect'
 
 import type {ResidentSlot} from './streams.ts'
 
-import {atNum, forRange, larger} from '#rules/math.ts'
+import {f32, forRange, larger, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const SIDE = 256
@@ -56,10 +56,10 @@ export class Pools {
 					forRange(0, lamps.length / 4, index => {
 						const i = index * 4
 						this.place({
-							power: atNum(lamps, i + 3),
-							x: atNum(lamps, i) + area.origin[0],
-							y: atNum(lamps, Number.increment(i)) + area.origin[1],
-							z: atNum(lamps, i + 2) + area.origin[2]
+							power: f32(lamps, i + 3),
+							x: f32(lamps, i) + area.origin[0],
+							y: f32(lamps, Number.increment(i)) + area.origin[1],
+							z: f32(lamps, i + 2) + area.origin[2]
 						})
 					})
 				})
@@ -70,7 +70,7 @@ export class Pools {
 
 	// The painter truncates the significand and flushes subnormal halves to zero.
 	private half(i: number) {
-		const bits = atNum(this.bits, i)
+		const bits = u32(this.bits, i)
 		const sign = bits >= 2_147_483_648 ? 32_768 : 0
 		const exponent = (Math.floor(bits / 8_388_608) % 256) - 112
 		const mantissa = Math.floor(bits / 8192) % 1024
@@ -90,7 +90,7 @@ export class Pools {
 				const f = 1 - larger(0, d - 0.6) / (RADIUS - 0.6)
 				const energy = lamp.power * f * f * (3 - 2 * f)
 				const i = (wrap(v) * SIDE + wrap(u)) * 4
-				if (energy > atNum(this.sum, i)) {
+				if (energy > f32(this.sum, i)) {
 					this.sum[i] = energy
 					this.sum[Number.increment(i)] = energy * lamp.y
 					this.sum[i + 2] = energy * (lamp.x - x)

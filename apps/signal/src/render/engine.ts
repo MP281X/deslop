@@ -17,7 +17,7 @@ import {
 } from 'effect'
 
 import {Faces, boxMasks, lantern, patch, sunlight} from './bundle.ts'
-import type {GpuShape} from './bundle.ts'
+import type {BallTest, GpuShape} from './bundle.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
 import {Chip} from './chip.ts'
@@ -28,11 +28,11 @@ import type {DistancePaint} from './distance-paint.ts'
 import {Distance} from './distance.ts'
 import {hourOf} from './hour.ts'
 import {Lists} from './lists.ts'
+import type {Reach} from './lists.ts'
 import lookWgsl from './look.wgsl?raw'
 import {lowShapes} from './low-shapes.ts'
 import {lyingOf, sidesOf} from './lying.ts'
 import type {Ebb, Lying, Zone} from './lying.ts'
-import {TRAVEL} from './mask.ts'
 import type {Mask} from './mask.ts'
 import {looseShadows} from './moving.ts'
 import {FIRST_WORD, SlotType} from './pack.ts'
@@ -44,14 +44,15 @@ import {Ranges, chooseCountry, groundView} from './ranges.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 import {Sky} from './sky.ts'
 import {StillPainter} from './still-painter.ts'
-import type {StillView} from './still-painter.ts'
 import {WIND} from './storm.ts'
 import {StreamStats, bindCorners, createStreams} from './streams.ts'
 import type {ResidentBlock, ResidentSlot, StretchRenderBody} from './streams.ts'
 import {STROKE_ROW} from './stroke-rows.ts'
 import {Sun} from './sun.ts'
+import {Tape} from './tape.ts'
+import type {Brush} from './tape.ts'
 
-import {atNum, clamp, forRange} from '#rules/math.ts'
+import {clamp, f32, forRange, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {timed} from '#stage/watch.ts'
 
@@ -216,9 +217,9 @@ function slotFrom(less: number, whole: number) {
 // Its pen lines, from where they are listed.
 function appendPens(order: ResidentBlock['drawOrder'], strokes: Uint32Array, from: number) {
 	if (from <= 0) return
-	const slot = atNum(strokes, from)
-	forRange(from + 2, atNum(strokes, Number.increment(from)), nth => {
-		order.append(slot, atNum(strokes, nth))
+	const slot = u32(strokes, from)
+	forRange(from + 2, u32(strokes, Number.increment(from)), nth => {
+		order.append(slot, u32(strokes, nth))
 	})
 }
 
@@ -250,14 +251,15 @@ type Cull = {
 	readonly regions: ResidentBlock['regions']
 	readonly rx: number
 	readonly ry: number
+	readonly travel: number
 }
 function reflectActor(options: Cull, j: number, x: number, y: number, z: number, r: number) {
 	const w = options.a3 * x + options.a11 * z
 	const w0 = Math.abs(x * options.a0 + z * options.a8)
 	const w1 = x * options.a1 + z * options.a9
 	const p = j * 4
-	const radius = r + TRAVEL
-	const mirSlot = atNum(options.regions.meta, Number.increment(p))
+	const radius = r + options.travel
+	const mirSlot = u32(options.regions.meta, Number.increment(p))
 	const m = w + (options.floorOffset - y) * options.a7
 	const mirInFrustum =
 		!options.level ||
@@ -267,7 +269,7 @@ function reflectActor(options: Cull, j: number, x: number, y: number, z: number,
 			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + options.ry * radius)
 	if (
 		mirSlot > 0 &&
-		((atNum(options.regions.rays, p + 3) > 2.8 && options.inland[j] !== 1) || options.isWet) &&
+		((f32(options.regions.rays, p + 3) > 2.8 && options.inland[j] !== 1) || options.isWet) &&
 		x * x + y * y + z * z < (30 + r) ** 2 &&
 		mirInFrustum
 	) {
@@ -276,30 +278,36 @@ function reflectActor(options: Cull, j: number, x: number, y: number, z: number,
 }
 function appendActor(options: Cull, j: number, r: number, distSq: number) {
 	const regions: ResidentBlock['regions'] = options.regions
-	const size = atNum(regions.big, j)
+	const size = f32(regions.big, j)
 	if (size > 0 && size * size * options.lens < 4 * distSq) return
 	const p = j * 4
-	const small = atNum(regions.tiny, j) * options.lens < distSq ? 1 : 0
-	const tiny = small > 0 && atNum(regions.least, 2 * j) > 0 && atNum(regions.tiny2, j) * options.lens < distSq ? 1 : 0
-	function choose(i: number, whole: number) {
-		return slotFrom(tiny * atNum(regions.least, i), slotFrom(small * atNum(regions.less, i), whole))
-	}
-	options.order.append(Number.decrement(choose(j * 2, Number.increment(atNum(regions.meta, p)))), j)
-	const rimSlot = choose(Number.increment(j * 2), atNum(regions.meta, p + 2))
+	const small = f32(regions.tiny, j) * options.lens < distSq ? 1 : 0
+	const tiny = small > 0 && u32(regions.least, 2 * j) > 0 && f32(regions.tiny2, j) * options.lens < distSq ? 1 : 0
+	const paint = j * 2
+	const rim = Number.increment(paint)
+	const paintSlot = slotFrom(
+		tiny * u32(regions.least, paint),
+		slotFrom(small * u32(regions.less, paint), Number.increment(u32(regions.meta, p)))
+	)
+	const rimSlot = slotFrom(
+		tiny * u32(regions.least, rim),
+		slotFrom(small * u32(regions.less, rim), u32(regions.meta, p + 2))
+	)
+	options.order.append(Number.decrement(paintSlot), j)
 	const isShell = options.regions.slots[Number.decrement(rimSlot)]?.type === 1
 	if (rimSlot > 0 && distSq < (rimReach(r, {isShell}) + r) ** 2) {
 		options.order.append(Number.decrement(rimSlot), j)
 	}
-	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, atNum(options.regions.meta, p + 3))
+	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, u32(options.regions.meta, p + 3))
 }
 
 function cullBlockActor(j: number, options: Cull) {
 	const p = j * 4
-	const x = atNum(options.points, p) - options.ex
-	const y = atNum(options.points, Number.increment(p)) - options.ey
-	const z = atNum(options.points, p + 2) - options.ez
-	const r = atNum(options.points, p + 3)
-	const radius = r + TRAVEL
+	const x = f32(options.points, p) - options.ex
+	const y = f32(options.points, Number.increment(p)) - options.ey
+	const z = f32(options.points, p + 2) - options.ez
+	const r = f32(options.points, p + 3)
+	const radius = r + options.travel
 	const w = options.a3 * x + options.a11 * z
 	const w0 = Math.abs(x * options.a0 + z * options.a8)
 	const w1 = x * options.a1 + z * options.a9
@@ -324,7 +332,7 @@ function reflects(
 	rain: number,
 	areas: MutableHashMap.MutableHashMap<string, ResidentSlot>,
 	eye: Vec3,
-	sees: StillView['sees']
+	sees: BallTest
 ) {
 	if (rain > 0) return true
 	if (Predicate.isUndefined(drawing.plane)) return false
@@ -377,7 +385,7 @@ function collectCloseEdgeMarks(options: {
 	if (Predicate.isUndefined(wallShape)) return Array.empty<CloseEdgeMark>()
 	const b = options.block.v
 	const edges = wallShape.edges
-	const dpr = atNum(options.frame, 54)
+	const dpr = f32(options.frame, 54)
 	return Array.flatMap(options.block.regions.edges, slot => {
 		if (slot.mesh !== 0 || slot.count <= 0) return Array.empty<CloseEdgeMark>()
 		const first = slot.begin - FIRST_WORD
@@ -385,36 +393,36 @@ function collectCloseEdgeMarks(options: {
 			slot.count,
 			Array.makeBy(offset => first + offset),
 			Array.filterMap(p => {
-				const packed = atNum(options.out, p)
+				const packed = u32(options.out, p)
 				const i = Math.floor(packed / 256) * 20
 				const e = (packed % 256) * 16
-				const kind = atNum(b, i + 3)
-				const fam = atNum(b, i + 15)
+				const kind = f32(b, i + 3)
+				const fam = f32(b, i + 15)
 				if (
 					(fam !== 1 && kind !== 22 && kind !== 21 && kind !== 27) ||
-					atNum(b, i + 7) >= 10 ||
-					Math.abs(atNum(edges, Number.increment(e)) - atNum(edges, e + 5)) < 0.98
+					f32(b, i + 7) >= 10 ||
+					Math.abs(f32(edges, Number.increment(e)) - f32(edges, e + 5)) < 0.98
 				) {
 					return Result.failVoid
 				}
-				const u = atNum(edges, e)
-				const w = atNum(edges, e + 2)
-				const x = atNum(b, i + 12) + atNum(b, i) * u + atNum(b, i + 8) * w - options.eyeX
-				const z = atNum(b, i + 14) + atNum(b, i + 2) * u + atNum(b, i + 10) * w - options.eyeZ
+				const u = f32(edges, e)
+				const w = f32(edges, e + 2)
+				const x = f32(b, i + 12) + f32(b, i) * u + f32(b, i + 8) * w - options.eyeX
+				const z = f32(b, i + 14) + f32(b, i + 2) * u + f32(b, i + 10) * w - options.eyeZ
 				const d = Math.hypot(x, z)
 				if (!Number.between(d, {maximum: 7, minimum: 0.12})) return Result.failVoid
-				const front = (x * atNum(b, i + 8) + z * atNum(b, i + 10)) * w < 0
-				const side = (x * atNum(b, i) + z * atNum(b, i + 2)) * u < 0
+				const front = (x * f32(b, i + 8) + z * f32(b, i + 10)) * w < 0
+				const side = (x * f32(b, i) + z * f32(b, i + 2)) * u < 0
 				if (fam === 1 ? !front || (side && kind !== 33) : !front && !side) return Result.failVoid
-				if ((Math.hypot(atNum(b, i + 8), atNum(b, i + 9), atNum(b, i + 10)) / (options.angle * d)) * dpr <= 12) {
+				if ((Math.hypot(f32(b, i + 8), f32(b, i + 9), f32(b, i + 10)) / (options.angle * d)) * dpr <= 12) {
 					return Result.failVoid
 				}
-				const height = Math.abs(atNum(b, i + 5))
-				const y = atNum(b, i + 13) - options.eyeY
+				const height = Math.abs(f32(b, i + 5))
+				const y = f32(b, i + 13) - options.eyeY
 				const bearing = Math.atan2(
-					x * atNum(options.view, 0) + z * atNum(options.view, 8),
-					(x * atNum(options.view, 3) + z * atNum(options.view, 11)) *
-						Math.hypot(atNum(options.view, 0), atNum(options.view, 8))
+					x * f32(options.view, 0) + z * f32(options.view, 8),
+					(x * f32(options.view, 3) + z * f32(options.view, 11)) *
+						Math.hypot(f32(options.view, 0), f32(options.view, 8))
 				)
 				return Result.succeed<CloseEdgeMark>({
 					bearing,
@@ -438,14 +446,14 @@ function combCloseEdges(options: {
 	readonly view: Float32Array
 }) {
 	const angle =
-		((2 * atNum(options.frame, 54)) / Number.max(1, options.heightPx)) *
-		Math.hypot(atNum(options.inverse, 4), atNum(options.inverse, 5), atNum(options.inverse, 6))
+		((2 * f32(options.frame, 54)) / Number.max(1, options.heightPx)) *
+		Math.hypot(f32(options.inverse, 4), f32(options.inverse, 5), f32(options.inverse, 6))
 	const marks = collectCloseEdgeMarks({
 		angle,
 		block: options.block,
-		eyeX: atNum(options.frame, 48) - options.block.origin[0],
-		eyeY: atNum(options.frame, 49) - options.block.origin[1],
-		eyeZ: atNum(options.frame, 50) - options.block.origin[2],
+		eyeX: f32(options.frame, 48) - options.block.origin[0],
+		eyeY: f32(options.frame, 49) - options.block.origin[1],
+		eyeZ: f32(options.frame, 50) - options.block.origin[2],
 		frame: options.frame,
 		out: options.out,
 		shapes: options.shapes,
@@ -472,7 +480,7 @@ function combCloseEdges(options: {
 			const first = slot.begin - FIRST_WORD
 			const write = MutableRef.make(first)
 			forRange(first, first + slot.count, i => {
-				const val = atNum(options.out, i)
+				const val = u32(options.out, i)
 				if (val !== 4_294_967_295) {
 					options.out.set([val], write.current)
 					MutableRef.increment(write)
@@ -492,33 +500,33 @@ function batchBlock(options: {
 	readonly lying: Option.Option<Lying>
 	readonly mask: Mask
 	readonly queue: GPUQueue
+	readonly reach: Reach
 	readonly shapes: readonly GpuShape[]
-	readonly view: Float32Array
 }) {
 	const regions: ResidentBlock['regions'] = options.block.regions
+	const view: Float32Array = options.reach.wide
 	const out: Uint32Array<ArrayBuffer> = options.block.drawOrder.words
-	const ex = atNum(options.frame, 48) - options.block.origin[0]
-	const ey = atNum(options.frame, 49) - options.block.origin[1]
-	const ez = atNum(options.frame, 50) - options.block.origin[2]
-	const level = atNum(options.frame, 157) > 0.9999
-	const floorY = -atNum(options.frame, 159) - options.block.origin[1]
+	const ex = f32(options.frame, 48) - options.block.origin[0]
+	const ey = f32(options.frame, 49) - options.block.origin[1]
+	const ez = f32(options.frame, 50) - options.block.origin[2]
+	const level = f32(options.frame, 157) > 0.9999
+	const floorY = -f32(options.frame, 159) - options.block.origin[1]
 	forRange(0, regions.slots.length, i => {
 		regions.ends[i] = (regions.slots[i]?.first ?? FIRST_WORD) - FIRST_WORD
 	})
 	const points = options.block.movers.place(options.block.body)
-	looseShadows(options.block, points, options.frame, options.view)
-	const a0 = atNum(options.view, 0)
-	const a1 = atNum(options.view, 1)
-	const a3 = atNum(options.view, 3)
-	const a5 = atNum(options.view, 5)
-	const a7 = atNum(options.view, 7)
-	const a8 = atNum(options.view, 8)
-	const a9 = atNum(options.view, 9)
-	const a11 = atNum(options.view, 11)
+	looseShadows(options.block, points, options.frame, view, options.reach.travel)
+	const a0 = f32(view, 0)
+	const a1 = f32(view, 1)
+	const a3 = f32(view, 3)
+	const a5 = f32(view, 5)
+	const a7 = f32(view, 7)
+	const a8 = f32(view, 8)
+	const a9 = f32(view, 9)
+	const a11 = f32(view, 11)
 	const floorOffset = 2 * (floorY - ey)
 	const lens =
-		(options.heightPx / 2) ** 2 *
-		(atNum(options.frame, 1) ** 2 + atNum(options.frame, 5) ** 2 + atNum(options.frame, 9) ** 2)
+		(options.heightPx / 2) ** 2 * (f32(options.frame, 1) ** 2 + f32(options.frame, 5) ** 2 + f32(options.frame, 9) ** 2)
 	const rx = 1.02 * Math.hypot(1, a0, a8)
 	const ry = 1.02 * Math.hypot(1, a1, a5, a9)
 	const cull = {
@@ -536,7 +544,7 @@ function batchBlock(options: {
 		floorOffset,
 		floorY,
 		inland: options.block.body.inland,
-		isWet: atNum(options.frame, 57) > 0,
+		isWet: f32(options.frame, 57) > 0,
 		lens,
 		level,
 		main: false,
@@ -547,10 +555,11 @@ function batchBlock(options: {
 		points,
 		regions,
 		rx,
-		ry
+		ry,
+		travel: options.reach.travel
 	}
 	for (const cell of regions.bins) {
-		const radius = cell.side + TRAVEL
+		const radius = cell.side + options.reach.travel
 		const cx = cell.x - ex
 		const cy = cell.y - ey
 		const cz = cell.z - ez
@@ -590,7 +599,7 @@ function batchBlock(options: {
 		offset.current += count
 	})
 	Option.map(options.lying, lying => {
-		const eye: Vec3 = [atNum(options.frame, 48), atNum(options.frame, 49), atNum(options.frame, 50)]
+		const eye: Vec3 = [f32(options.frame, 48), f32(options.frame, 49), f32(options.frame, 50)]
 		const side = sidesOf(lying, eye, options.block.origin)
 		for (const slot of regions.colour) slot.sides = options.block.drawOrder.part(slot, regions.rays, side)
 	})
@@ -601,69 +610,44 @@ function batchBlock(options: {
 		inverse: options.inverse,
 		out,
 		shapes: options.shapes,
-		view: options.view
+		view
 	})
 	if (offset.current > 0) {
 		options.queue.writeBuffer(options.block.raw, options.block.order.offset, out, 0, offset.current)
 	}
 }
 
-function emitFoliageDraw(
-	pass: GPURenderPassEncoder,
-	kind: string,
-	q: ResidentSlot['layers'][number]['draws'][number],
-	dist: number
-) {
+function emitFoliageDraw(pass: Brush, kind: string, q: ResidentSlot['layers'][number]['draws'][number], dist: number) {
 	if (kind === 'grass') {
 		const num = Math.ceil(q.count * 0.55 * Number.min(1, Number.max(0.1, 1.25 - Number.max(0, dist) / 26) + 0.02))
-		if (dist < 9) {
-			pass.draw(11, num, 100, q.first)
-			return 9 * num
-		}
-		if (dist < 34) {
-			pass.draw(7, num, 0, q.first)
-			return 5 * num
-		}
-		pass.draw(5, num, 200, q.first)
-		return 3 * num
+		if (dist < 9) pass.draw(11, num, 100, q.first)
+		else if (dist < 34) pass.draw(7, num, 0, q.first)
+		else pass.draw(5, num, 200, q.first)
+		return
 	}
 	const leaves = Math.ceil(q.count * 0.55)
-	if (!q.far && dist < 12) {
-		pass.draw(78, leaves, 0, q.first)
-		return 26 * leaves
-	}
-	if (!q.far && dist < 34) {
-		pass.draw(42, leaves, 100, q.first)
-		return 14 * leaves
-	}
-	pass.draw(18, leaves, 200, q.first)
-	return 6 * leaves
+	if (!q.far && dist < 12) pass.draw(78, leaves, 0, q.first)
+	else if (!q.far && dist < 34) pass.draw(42, leaves, 100, q.first)
+	else pass.draw(18, leaves, 200, q.first)
 }
 
 function emitTerrainDraw(options: {
 	readonly dist: number
 	readonly layer: ResidentSlot['layers'][number]
-	readonly pass: GPURenderPassEncoder
+	readonly pass: Brush
 	readonly q: ResidentSlot['layers'][number]['draws'][number]
 }) {
 	if (Option.isSome(options.layer.index)) {
 		options.pass.drawIndexed(options.q.count, 1, options.q.first)
-		return options.q.count / 3
-	}
-	if (options.layer.kind === 'grass' || options.layer.kind === 'leaf') {
-		return emitFoliageDraw(options.pass, options.layer.kind, options.q, options.dist)
-	}
-	if (options.layer.kind === 'pen') {
-		const verts = options.dist > 28 ? 8 : 18
-		options.pass.draw(verts, options.q.count, options.dist > 28 ? 18 : 0, options.q.first)
-		return (options.dist > 28 ? 6 : 16) * options.q.count
-	}
-	if (options.layer.kind === 'spray') {
+	} else if (options.layer.kind === 'grass' || options.layer.kind === 'leaf') {
+		emitFoliageDraw(options.pass, options.layer.kind, options.q, options.dist)
+	} else if (options.layer.kind === 'pen') {
+		options.pass.draw(options.dist > 28 ? 8 : 18, options.q.count, options.dist > 28 ? 18 : 0, options.q.first)
+	} else if (options.layer.kind === 'spray') {
 		options.pass.draw(4, options.q.count, 0, options.q.first)
-		return options.q.count * 2
+	} else {
+		options.pass.draw(options.q.count, 1, options.q.first)
 	}
-	options.pass.draw(options.q.count, 1, options.q.first)
-	return options.q.count / 3
 }
 
 function findNextStampTile(options: {
@@ -716,14 +700,14 @@ class Lanterns {
 			const o = 84 + i * 4
 			return (
 				i < n &&
-				atNum(frame, o) === Math.fround(lamp.x) &&
-				atNum(frame, Number.increment(o)) === Math.fround(lamp.y) &&
-				atNum(frame, o + 2) === Math.fround(lamp.z)
+				f32(frame, o) === Math.fround(lamp.x) &&
+				f32(frame, Number.increment(o)) === Math.fround(lamp.y) &&
+				f32(frame, o + 2) === Math.fround(lamp.z)
 			)
 		})
 	}
 	private seat(frame: Float32Array, wanted: readonly NearLamp[], revision: number) {
-		const previous = atNum(frame, 152)
+		const previous = f32(frame, 152)
 		const count = Number.min(Number.increment(previous), wanted.length)
 		const seats = Array.map(wanted, lamp =>
 			Option.getOrElse(this.find(frame, Number.min(count, previous), lamp), Function.constant(-1))
@@ -765,12 +749,12 @@ class Lanterns {
 								Math.floor(lamps.length / 4),
 								Array.makeBy(idx => idx * 4),
 								Array.filterMap(j => {
-									const lx = atNum(lamps, j) + area.origin[0]
-									const ly = atNum(lamps, Number.increment(j)) + area.origin[1]
-									const lz = atNum(lamps, j + 2) + area.origin[2]
+									const lx = f32(lamps, j) + area.origin[0]
+									const ly = f32(lamps, Number.increment(j)) + area.origin[1]
+									const lz = f32(lamps, j + 2) + area.origin[2]
 									const d = (lx - options.eye[0]) ** 2 + (ly - options.eye[1]) ** 2 + (lz - options.eye[2]) ** 2
 									return d < 625
-										? Result.succeed<NearLamp>({d, p: atNum(lamps, j + 3), x: lx, y: ly, z: lz})
+										? Result.succeed<NearLamp>({d, p: f32(lamps, j + 3), x: lx, y: ly, z: lz})
 										: Result.failVoid
 								})
 							)
@@ -841,8 +825,8 @@ function submitFramePasses(options: {
 	readonly cast: CastRenderer
 	readonly context: GPUCanvasContext
 	readonly cubes: GPUTexture
-	readonly drawBlocks: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
-	readonly drawTerrain: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
+	readonly drawBlocks: (pass: Brush, phase: number, stamp: Option.Option<StampSlot>) => void
+	readonly drawTerrain: (pass: Brush, phase: number, stamp: Option.Option<StampSlot>) => void
 	readonly dustPipe: GPURenderPipeline
 	readonly effects?: ((pass: GPURenderPassEncoder, viewProj: Float32Array) => void) | undefined
 	readonly emitter: GPUBindGroup
@@ -860,22 +844,33 @@ function submitFramePasses(options: {
 	readonly moved: ReturnType<Lanterns['update']>
 	readonly movingDepth: GPUTexture
 	readonly night: number
-	readonly painter: StillPainter
 	readonly palette: Float32Array
 	readonly projectLampPipe: GPURenderPipeline
 	readonly rain: number
+	// Lists what the picture draws, where the lists are new.
+	readonly record: () => void
 	readonly refresh: boolean
-	readonly sees: StillView['sees']
 	readonly skyPipe: GPURenderPipeline
 	readonly stampStage: () => void
 	readonly stamps: Option.Option<Chip>
-	readonly stats: StreamStats
 	readonly sun: Sun
+	readonly tapes: {
+		readonly blocks: Tape
+		readonly land: Tape
+		readonly lines: Tape
+		readonly mirror: Tape
+		readonly moving: Tape
+		readonly pens: Tape
+		readonly rims: Tape
+		readonly stones: Tape
+		readonly wash: Tape
+	}
 	readonly targets: ScreenTargets
 	readonly view: Float32Array<ArrayBuffer>
 	readonly weatherPipe: GPURenderPipeline
 	readonly wipe: GPURenderPipeline
 }) {
+	options.record()
 	options.sun.draw(
 		options.encoder,
 		options.frame,
@@ -889,12 +884,12 @@ function submitFramePasses(options: {
 		colorAttachments: [],
 		depthStencilAttachment: depthView(options.movingDepth, {store: true})
 	})
-	options.drawBlocks(motionPass, 4, Option.none())
+	options.tapes.moving.play(motionPass)
 	motionPass.setBindGroup(0, options.eyeGroup)
 	options.cast.shadow(motionPass)
 	motionPass.end()
 
-	if (atNum(options.frame, 152) > 0 && (options.moved.changed || options.refresh)) {
+	if (f32(options.frame, 152) > 0 && (options.moved.changed || options.refresh)) {
 		renderLampProbes({
 			areas: options.areas,
 			cubes: options.cubes,
@@ -913,7 +908,7 @@ function submitFramePasses(options: {
 	const mirrorPass = options.encoder.beginRenderPass({
 		colorAttachments: [
 			{
-				clearValue: [atNum(options.palette, 4), atNum(options.palette, 5), atNum(options.palette, 6), 1],
+				clearValue: [f32(options.palette, 4), f32(options.palette, 5), f32(options.palette, 6), 1],
 				loadOp: 'clear',
 				storeOp: 'store',
 				view: options.targets.glass.createView()
@@ -922,7 +917,7 @@ function submitFramePasses(options: {
 		depthStencilAttachment: depthView(options.targets.glassZ, {store: false})
 	})
 	if (options.isWet) {
-		options.drawBlocks(mirrorPass, 5, Option.none())
+		options.tapes.mirror.play(mirrorPass)
 		mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
 		options.cast.mirror(mirrorPass)
 	}
@@ -947,26 +942,25 @@ function submitFramePasses(options: {
 	})
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	options.cast.draw(mainPass, options.line)
-	const still = {eye: options.eye, group: options.targets.paperGroup, pass: mainPass, sees: options.sees}
-	options.painter.stones(still)
-	options.drawBlocks(mainPass, 0, Option.none())
-	options.drawTerrain(mainPass, 0, Option.none())
+	options.tapes.stones.play(mainPass)
+	options.tapes.blocks.play(mainPass)
+	options.tapes.land.play(mainPass)
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	mainPass.setPipeline(options.skyPipe)
 	mainPass.draw(3)
-	options.painter.wash(still)
-	options.drawBlocks(mainPass, 3, Option.none())
-	options.painter.lines(still)
-	options.drawTerrain(mainPass, 3, Option.none())
+	options.tapes.wash.play(mainPass)
+	options.tapes.rims.play(mainPass)
+	options.tapes.lines.play(mainPass)
+	options.tapes.pens.play(mainPass)
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	options.cast.lines(mainPass)
-	const lampCount = atNum(options.frame, 152)
+	const lampCount = f32(options.frame, 152)
 	if (lampCount > 0) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
 		mainPass.setPipeline(options.haloPipe)
 		mainPass.draw(4, lampCount)
 	}
-	if (atNum(options.frame, 155) > 0) {
+	if (f32(options.frame, 155) > 0) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
 		mainPass.setPipeline(options.dustPipe)
 		mainPass.draw(4, options.night === 1 ? 396 : 1188)
@@ -996,10 +990,11 @@ function prepareAreaBlocks(options: {
 	readonly lying: Option.Option<Lying>
 	readonly mask: Mask
 	readonly queue: GPUQueue
+	readonly reach: Reach
 	readonly shapes: readonly GpuShape[]
 	readonly time: number
-	readonly view: Float32Array
 }) {
+	if (options.fresh) options.mask.look(options.eye, options.reach.travel)
 	for (const area of MutableHashMap.values(options.areas)) {
 		const areaBlock = Option.getOrUndefined(area.block)
 		if (Predicate.isNotUndefined(areaBlock)) {
@@ -1016,7 +1011,7 @@ function prepareAreaBlocks(options: {
 					options.time,
 					options.ink,
 					[options.eye[0] - area.origin[0], options.eye[1] - area.origin[1], options.eye[2] - area.origin[2]],
-					[atNum(options.frame, 80), atNum(options.frame, 81), atNum(options.frame, 82)]
+					[f32(options.frame, 80), f32(options.frame, 81), f32(options.frame, 82)]
 				)
 				options.queue.writeBuffer(areaBlock.raw, poseSlice.offset, poseBuf)
 			}
@@ -1029,8 +1024,8 @@ function prepareAreaBlocks(options: {
 					lying: options.lying,
 					mask: options.mask,
 					queue: options.queue,
-					shapes: options.shapes,
-					view: options.view
+					reach: options.reach,
+					shapes: options.shapes
 				})
 			}
 		}
@@ -1053,9 +1048,9 @@ function writeTearStrike(options: {
 	forRange(0, 4, j => {
 		options.strike.set(
 			[
-				atNum(options.view, 4 * j) * invX,
-				atNum(options.view, Number.increment(4 * j)) * invY,
-				-atNum(options.view, 4 * j + 3)
+				f32(options.view, 4 * j) * invX,
+				f32(options.view, Number.increment(4 * j)) * invY,
+				-f32(options.view, 4 * j + 3)
 			],
 			4 * j
 		)
@@ -1063,24 +1058,24 @@ function writeTearStrike(options: {
 	Option.map(options.cut, cut => {
 		const w = Number.max(
 			1e-5,
-			atNum(options.view, 3) * cut.x +
-				atNum(options.view, 7) * cut.y +
-				atNum(options.view, 11) * cut.z +
-				atNum(options.view, 15)
+			f32(options.view, 3) * cut.x +
+				f32(options.view, 7) * cut.y +
+				f32(options.view, 11) * cut.z +
+				f32(options.view, 15)
 		)
 		const cx =
-			((atNum(options.view, 0) * cut.x +
-				atNum(options.view, 4) * cut.y +
-				atNum(options.view, 8) * cut.z +
-				atNum(options.view, 12)) /
+			((f32(options.view, 0) * cut.x +
+				f32(options.view, 4) * cut.y +
+				f32(options.view, 8) * cut.z +
+				f32(options.view, 12)) /
 				w) *
 			invY *
 			options.aspect
 		const cy =
-			((atNum(options.view, 1) * cut.x +
-				atNum(options.view, 5) * cut.y +
-				atNum(options.view, 9) * cut.z +
-				atNum(options.view, 13)) /
+			((f32(options.view, 1) * cut.x +
+				f32(options.view, 5) * cut.y +
+				f32(options.view, 9) * cut.z +
+				f32(options.view, 13)) /
 				w) *
 			invY
 		const ang = 0.97 - cut.a
@@ -1088,9 +1083,9 @@ function writeTearStrike(options: {
 		const sinA = Math.sin(ang)
 		forRange(0, 4, col => {
 			const j = col * 4
-			const sz = atNum(options.strike, j + 2)
-			const sx = atNum(options.strike, j) + cx * sz
-			const sy = atNum(options.strike, Number.increment(j)) + cy * sz
+			const sz = f32(options.strike, j + 2)
+			const sx = f32(options.strike, j) + cx * sz
+			const sy = f32(options.strike, Number.increment(j)) + cy * sz
 			options.strike.set([cosA * sx - sinA * sy + (0.01 / 7) * sz, sinA * sx + cosA * sy + (1 / 7) * sz], j)
 		})
 	})
@@ -1102,13 +1097,13 @@ function writeTearStrike(options: {
 function flashSky(frame: Float32Array, drawOptions: DrawOptions) {
 	const bolt = drawOptions.state?.bolt ?? NO_FLASH
 	frame.set([0], 295)
-	if (atNum(bolt, 3) === 0) return
+	if (f32(bolt, 3) === 0) return
 	frame.set(bolt, 292)
 	Array.forEach(FLASH, (colour, row) => {
 		forRange(0, 3, j => {
 			const n = 68 + 4 * row + j
-			const from = atNum(frame, n)
-			frame.set([from + (atNum(colour, j) - from) * colour[3] * atNum(bolt, 3)], n)
+			const from = f32(frame, n)
+			frame.set([from + ((colour[j] ?? 0) - from) * colour[3] * f32(bolt, 3)], n)
 		})
 	})
 }
@@ -1692,9 +1687,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const lists = new Lists(models)
 	const frame = new Float32Array(300)
 	const masks = shapes[0]?.n === 36 ? boxMasks(shapes[0]) : []
-	const faces = new Faces(frame, shapes, stats, masks, makeBuffer)
+	const faces = new Faces(frame, shapes, masks, makeBuffer)
 	const farFrame = new Float32Array(51)
-	const farFaces = new Faces(farFrame, shapes, stats, masks, makeBuffer)
+	const farFaces = new Faces(farFrame, shapes, masks, makeBuffer)
 	const book = makeBuffer(GPUBufferUsage.STORAGE, points)
 	const palette = new Float32Array(24)
 	const strike = new Float32Array(16)
@@ -1861,6 +1856,20 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		own
 	})
 	const landRanges = new Ranges(makeBuffer)
+	const eyeRanges = new Ranges(makeBuffer)
+	const eyeFaces = new Faces(frame, shapes, masks, makeBuffer)
+	// Those of the blocks are laid together, and those of the strokes and the ground.
+	const tapes = {
+		blocks: new Tape(),
+		land: new Tape(),
+		lines: new Tape(),
+		mirror: new Tape(),
+		moving: new Tape(),
+		pens: new Tape(),
+		rims: new Tape(),
+		stones: new Tape(),
+		wash: new Tape()
+	}
 	const paint: DistancePaint = {
 		areas: stream.areas,
 		charts,
@@ -1870,17 +1879,23 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	}
 
 	const cutSides = new CutSides(strike, noise)
-	const painter = new StillPainter(
-		makeBuffer,
-		lists.mask,
-		stream.areas,
-		charts,
-		{bed: bedPipe, lines: reedPipe, stones: pebblePipe, tufts: tuftPipe, wash: footPipe},
-		stats
-	)
+	const painter = new StillPainter(makeBuffer, lists, stream.areas, charts, {
+		bed: bedPipe,
+		lines: reedPipe,
+		stones: pebblePipe,
+		tufts: tuftPipe,
+		wash: footPipe
+	})
 
 	const lamps = new Lanterns()
-	const anchorState = {clear: true, open: '', px: Option.none<number>(), pz: Option.none<number>(), wasCut: false}
+	const anchorState = {
+		clear: true,
+		lay: false,
+		open: '',
+		px: Option.none<number>(),
+		pz: Option.none<number>(),
+		wasCut: false
+	}
 
 	return {
 		add: stream.add,
@@ -1937,7 +1952,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					}
 					screenTargets.current = Option.some(nextTargets)
 					distance.bind()
-					stats.cast = cast.bytes()
 					return nextTargets
 				})
 			)
@@ -1969,19 +1983,19 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			frame.set([WIND.x, WIND.z, 0.34, 0], 296)
 			if (hour.night > 0.6) pools.lay(eye, stream.areas, stream.revision())
 
-			const sx = atNum(frame, 60)
+			const sx = f32(frame, 60)
 			const sy = frame[61] ?? 1
-			const sz = atNum(frame, 62)
+			const sz = f32(frame, 62)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const motes = drawOptions.motes ?? 0.45
 			const encoder = device.createCommandEncoder()
 			// Whether a ball, from the eye, is in the picture.
 			function sees(dx: number, dy: number, dz: number, r: number) {
-				const depth = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
+				const depth = f32(view, 3) * dx + f32(view, 7) * dy + f32(view, 11) * dz
 				return (
 					depth + r > 0.1 &&
-					Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz) < depth + mx * r &&
-					Math.abs(atNum(view, 1) * dx + atNum(view, 5) * dy + atNum(view, 9) * dz) < depth + my * r
+					Math.abs(f32(view, 0) * dx + f32(view, 8) * dz) < depth + mx * r &&
+					Math.abs(f32(view, 1) * dx + f32(view, 5) * dy + f32(view, 9) * dz) < depth + my * r
 				)
 			}
 
@@ -2029,22 +2043,18 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				angle,
 				areas: stream.areas,
 				aspect,
-				door: door || sunState.refresh,
+				door,
 				eye,
 				frame,
 				height: targets.h,
 				revision: stream.revision(),
 				sink,
-				split: Option.isSome(lying),
-				view
+				view,
+				works: sunState.refresh || anchorState.lay || Option.isSome(lying)
 			})
+			anchorState.lay = Option.isSome(lying)
 			const skins = encoder.beginComputePass(begin)
-			cast.compute(skins, {
-				eye,
-				mask: lists.mask,
-				sees,
-				zoom: Math.hypot(atNum(view, 1), atNum(view, 5), atNum(view, 9))
-			})
+			cast.compute(skins, {eye, mask: lists.mask, sees, zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))})
 			skins.end()
 			const moved = lamps.update({
 				areas: stream.areas,
@@ -2055,7 +2065,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				revision: stream.revision()
 			})
 
-			stats.begin({depth: sunState.refresh})
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			device.queue.writeBuffer(palBuf, 0, palette)
 
@@ -2080,7 +2089,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				areas: stream.areas,
 				eye,
 				frame,
-				fresh,
+				fresh: fresh.blocks,
 				// Choose authored prop meshes in screen points. A higher pixel density
 				// sharpens their paint but does not put more trees in the street.
 				heightPx: targets.h / dpr,
@@ -2089,16 +2098,17 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				lying,
 				mask: lists.mask,
 				queue: device.queue,
+				reach: lists.blocks,
 				shapes,
-				time: drawOptions.seconds,
-				view: lists.wide
+				time: drawOptions.seconds
 			})
 
-			function drawTerrain(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
+			function drawTerrain(pass: Brush, phase: number, stamp: Option.Option<StampSlot>) {
 				const terrain =
 					phase === 1
 						? {at: sunState.centre, group: sunState.group, part: sunState.part}
 						: {at: eye, group: targets.paperGroup, part: -1}
+				const ranges = phase === 0 || phase === 3 ? eyeRanges : landRanges
 				pass.setBindGroup(0, terrain.group)
 				for (const area of MutableHashMap.values(stream.areas)) {
 					const [ox, oy, oz] = area.origin
@@ -2108,14 +2118,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						terrain.at,
 						phase,
 						stamp,
-						(a, b, c, r) => sees(a, b, c, r) && !lists.mask.behind(a, b, c, r)
+						(a, b, c, r) => lists.strokes.sees(a, b, c, r) && !lists.mask.behind(a, b, c, r)
 					)
 					const matchingLayers = Array.filter(area.layers, layer => {
 						const nonZeroWants = phase === 3 ? layer.kind === 'pen' || layer.kind === 'spray' : layer.kind === 'land'
 						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
 					})
 					for (const layer of matchingLayers) {
-						const start = landRanges.start()
+						const start = ranges.start()
 						const bound = MutableRef.make(false)
 						const nonDepthPipeline = phase === 2 ? bakeLand : (family[layer.kind] ?? soil)
 						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
@@ -2159,17 +2169,16 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								bindCorners(pass, layer)
 								bound.current = true
 							}
-							if (!landRanges.clip(layer, q, inside, terrain.part, localEye)) {
-								stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
+							if (!ranges.clip(layer, q, inside, terrain.part, localEye)) {
+								emitTerrainDraw({dist: dist.current, layer, pass, q})
 							}
 						})
-						const amount = landRanges.draw(pass, start)
-						if (amount > 0) stats.drew(1, amount)
+						ranges.draw(pass, start)
 					}
 				}
 			}
 			function drawPieces(
-				pass: GPURenderPassEncoder,
+				pass: Brush,
 				b: ResidentBlock,
 				phase: number,
 				slots: readonly BlockSlot[],
@@ -2193,17 +2202,17 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							run => {
 								Option.map(run.pipe, program => {
 									if (run.count === 0) return
-									faces.add(program, shape, run.count, at.current)
+									eyeFaces.add(program, shape, run.count, at.current)
 								})
 								at.current += run.count
 							}
 						)
 					}
 				}
-				faces.draw(pass, b, phase, leafCastPipe)
+				eyeFaces.draw(pass, b, phase, leafCastPipe)
 			}
 
-			function drawBlocks(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
+			function drawBlocks(pass: Brush, phase: number, stamp: Option.Option<StampSlot>) {
 				const basic = phase === 1 || phase === 6 ? sunState.group : eyeGroup
 				pass.setBindGroup(0, phase === 0 || phase === 2 || phase === 3 ? targets.paperGroup : basic)
 				forEachBoundBlock(stream.areas, (_area, b, bind) => {
@@ -2225,7 +2234,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								if (q.count === 0) return
 								pass.setBindGroup(2, edgeBind)
 								pass.draw(18, q.count, 0, q.begin)
-								stats.drew(1, 16 * q.count)
 							})
 						}
 					} else if (phase === 2) {
@@ -2246,7 +2254,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							b,
 							{
 								least: 0.8,
-								sees: patch(atNum(sunState.next, 204), atNum(sunState.next, 205), atNum(sunState.next, 206), 16, 4),
+								sees: patch(f32(sunState.next, 204), f32(sunState.next, 205), f32(sunState.next, 206), 16, 4),
 								square: false
 							},
 							phase
@@ -2282,12 +2290,32 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				moved,
 				movingDepth,
 				night: hour.night,
-				painter,
 				palette,
 				projectLampPipe,
 				rain: hour.rain,
+				record: () => {
+					if (fresh.blocks) {
+						eyeFaces.travel = lists.blocks.travel
+						drawBlocks(tapes.moving.wind(), 4, Option.none())
+						drawBlocks(tapes.mirror.wind(), 5, Option.none())
+						drawBlocks(tapes.blocks.wind(), 0, Option.none())
+						drawBlocks(tapes.rims.wind(), 3, Option.none())
+						eyeFaces.upload(device.queue)
+					}
+					if (fresh.strokes) {
+						lists.mask.look(eye, lists.strokes.travel)
+						eyeRanges.begin()
+						eyeRanges.travel = lists.strokes.travel
+						painter.stones({group: targets.paperGroup, pass: tapes.stones.wind()})
+						painter.wash({group: targets.paperGroup, pass: tapes.wash.wind()})
+						painter.lines({group: targets.paperGroup, pass: tapes.lines.wind()})
+						drawTerrain(tapes.land.wind(), 0, Option.none())
+						drawTerrain(tapes.pens.wind(), 3, Option.none())
+						painter.upload(device.queue)
+						eyeRanges.upload(device.queue)
+					}
+				},
 				refresh: sunState.refresh,
-				sees,
 				skyPipe,
 				stampStage: () => {
 					const dx = Option.match(anchorState.px, {onNone: Function.constant(0), onSome: prev => x - prev})
@@ -2330,7 +2358,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							activePass.setScissorRect(u, v, tileSize, tileSize)
 							drawTerrain(activePass, 2, Option.some(stamp))
 							drawBlocks(activePass, 2, Option.some(stamp))
-							stats.tiles = Number.increment(stats.tiles)
 						})
 					}
 					Option.map(stampPass.current, pass => {
@@ -2338,14 +2365,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					})
 				},
 				stamps: chip,
-				stats,
 				sun: sunState,
+				tapes,
 				targets,
 				view,
 				weatherPipe,
 				wipe
 			})
-			painter.upload(device.queue)
 			landRanges.upload(device.queue)
 			faces.upload(device.queue)
 			resolve(encoder)

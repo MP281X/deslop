@@ -37,7 +37,8 @@ function copyInputs(to: readonly ActorInput[], from: readonly ActorInput[]) {
 
 // The lobby paints sixty poses per second. A faster display needs the position
 // between those poses, not two identical pictures followed by a double step.
-// Only the local drawing and its pivot use this clock, never input or replay.
+// Sample the slope the rig stands on, not the individual treads the feet use.
+// This clock moves drawings and the local pivot, never input or replay.
 class Path {
 	readonly at = new Vec()
 	private readonly past = new Vec()
@@ -54,7 +55,7 @@ class Path {
 		this.returned = actor.returned
 		this.past.set(this.last)
 		this.last.set(this.here)
-		this.here.put(actor.x, actor.y, actor.z)
+		this.here.put(actor.x, actor.y + actor.ride, actor.z)
 		if (change) {
 			this.past.set(this.here)
 			this.last.set(this.here)
@@ -81,6 +82,7 @@ export class Shown extends ActorView {
 	life = 1
 	// The largest step it was ever put right by.
 	peak = 0
+	readonly path = new Path()
 	readonly plan = new EnemyPlan()
 	private readonly gain: number
 	// How far above the copy that runs ahead he still is.
@@ -152,7 +154,6 @@ export class Phone {
 	onReplay: (begins: boolean) => void = Function.constVoid
 	show: Option.Option<(event: WireEvent) => void> = Option.none()
 	readonly shown: readonly Shown[]
-	readonly path = new Path()
 	readonly slot: number
 	private readonly ahead = makeInputs()
 	private readonly commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
@@ -335,7 +336,7 @@ export class Phone {
 		Array.forEach(this.shown, (shown, slot) => {
 			const was = this.live.v[slot]
 			const is = this.next.v[slot]
-			if (was?.on === true && is?.on === true) shown.rises(was.y - is.y)
+			if (was?.on === true && is?.on === true) shown.rises(was.y + was.ride - (is.y + is.ride))
 		})
 		this.next.save(this.page)
 		this.live.load(this.page)
@@ -355,7 +356,7 @@ export class Phone {
 				shown.hide()
 			} else {
 				shown.follow({closed, friend: Array.get(this.closed.friends, slot), live, mark, move: this.move(slot, live)})
-				if (slot === this.slot) this.path.record(this.now, shown)
+				shown.path.record(this.now, shown)
 			}
 		})
 	}

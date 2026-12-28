@@ -9,7 +9,7 @@ import {capture, shortcut} from './waiting.ts'
 import type {Waiting} from './waiting.ts'
 
 import {hand} from '#menu/settings.ts'
-import {atNum, clamp, smaller} from '#rules/math.ts'
+import {clamp, smaller} from '#rules/math.ts'
 
 // Do not let a resting controller take over from a keyboard or a thumb.
 const DEAD = 0.28
@@ -415,17 +415,17 @@ export class Input {
 			Option.match({
 				onNone: () => ({x: 0, y: 0}),
 				onSome: pad => {
-					const x = atNum(pad.axes, 2)
-					const y = atNum(pad.axes, 3)
+					const x = pad.axes[2] ?? 0
+					const y = pad.axes[3] ?? 0
 					const turn = axisScale(Math.hypot(x, y))
-					const share = axisScale(Math.hypot(atNum(pad.axes, 0), atNum(pad.axes, 1)))
+					const share = axisScale(Math.hypot(pad.axes[0] ?? 0, pad.axes[1] ?? 0))
 					if (turn === 0 && share === 0) this.centered = true
 					if (!this.centered) return {x: 0, y: 0}
 					if (turn > 0 || share > 0) this.device = 'pad'
 					const scale = turn * smaller(ms, 50) * 1.2
 					this.turn(x * scale, y * scale)
 					this.buttons(pad, at)
-					return {x: atNum(pad.axes, 0) * share, y: -atNum(pad.axes, 1) * share}
+					return {x: (pad.axes[0] ?? 0) * share, y: -(pad.axes[1] ?? 0) * share}
 				}
 			})
 		)

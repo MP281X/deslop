@@ -5,7 +5,7 @@ import {Array, Function, MutableHashMap, Number, Option, Predicate, pipe} from '
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT} from './land.ts'
 import type {Land, LandStart, Ride, Encounter} from './land.ts'
-import {atNum, forRange, isFiniteNumber, larger, nearbyCells, smaller} from './math.ts'
+import {f32, f64, forRange, isFiniteNumber, larger, nearbyCells, smaller} from './math.ts'
 import {Parcel} from './parcel.ts'
 import {Road} from './road.ts'
 import {makeBox, makePost} from './solid.ts'
@@ -41,19 +41,19 @@ class Facet {
 	private readonly e: number
 	private readonly f: number
 	constructor(rows: Float64Array | Float32Array, at: number) {
-		this.ax = atNum(rows, at + 6)
-		this.az = atNum(rows, at + 7)
-		this.base = atNum(rows, at + 5)
-		this.deep = atNum(rows, at + 4)
-		this.opens = atNum(rows, at + 2) > 0
-		this.tile = atNum(rows, Number.increment(at)) === 2
-		this.slick = atNum(rows, Number.increment(at)) > 0 && exactHypot(this.ax, this.az) > 0.67
-		this.a = atNum(rows, at + 8)
-		this.b = atNum(rows, at + 9)
-		this.c = atNum(rows, at + 10)
-		this.d = atNum(rows, at + 11)
-		this.e = atNum(rows, at + 12)
-		this.f = atNum(rows, at + 13)
+		this.ax = rows[at + 6] ?? 0
+		this.az = rows[at + 7] ?? 0
+		this.base = rows[at + 5] ?? 0
+		this.deep = rows[at + 4] ?? 0
+		this.opens = (rows[at + 2] ?? 0) > 0
+		this.tile = (rows[Number.increment(at)] ?? 0) === 2
+		this.slick = (rows[Number.increment(at)] ?? 0) > 0 && exactHypot(this.ax, this.az) > 0.67
+		this.a = rows[at + 8] ?? 0
+		this.b = rows[at + 9] ?? 0
+		this.c = rows[at + 10] ?? 0
+		this.d = rows[at + 11] ?? 0
+		this.e = rows[at + 12] ?? 0
+		this.f = rows[at + 13] ?? 0
 		this.x0 = smaller(this.a, smaller(this.c, this.e))
 		this.x1 = larger(this.a, larger(this.c, this.e))
 		this.z0 = smaller(this.b, smaller(this.d, this.f))
@@ -87,16 +87,16 @@ class Wall {
 	private body = Option.none<Solid>()
 	private seen = 0
 	constructor(rows: Float64Array, at: number, names: readonly string[]) {
-		this.name = names[atNum(rows, at)] ?? 'wall'
-		this.edge = atNum(rows, Number.increment(at)) !== 0
-		this.x = atNum(rows, at + 4)
-		this.z = atNum(rows, at + 5)
-		this.y0 = atNum(rows, at + 6)
-		this.y1 = atNum(rows, at + 7)
-		this.radius = atNum(rows, at + 8)
-		this.hx = atNum(rows, at + 9)
-		this.hz = atNum(rows, at + 10)
-		this.a = atNum(rows, at + 11)
+		this.name = names[f64(rows, at)] ?? 'wall'
+		this.edge = f64(rows, Number.increment(at)) !== 0
+		this.x = f64(rows, at + 4)
+		this.z = f64(rows, at + 5)
+		this.y0 = f64(rows, at + 6)
+		this.y1 = f64(rows, at + 7)
+		this.radius = f64(rows, at + 8)
+		this.hx = f64(rows, at + 9)
+		this.hz = f64(rows, at + 10)
+		this.a = f64(rows, at + 11)
 		this.c = exactCos(this.a)
 		this.s = exactSin(this.a)
 		this.far = this.radius > 0 ? this.radius : exactHypot(this.hx, this.hz)
@@ -193,10 +193,10 @@ class Heights {
 	private readonly samples: Float32Array
 	constructor(plan: Parcel) {
 		const bounds = plan.doubles()
-		this.x0 = atNum(bounds, 0)
-		this.z0 = atNum(bounds, 1)
-		this.width = atNum(bounds, 2)
-		this.height = atNum(bounds, 3)
+		this.x0 = f64(bounds, 0)
+		this.z0 = f64(bounds, 1)
+		this.width = f64(bounds, 2)
+		this.height = f64(bounds, 3)
 		this.samples = plan.floats()
 	}
 	ground(x: number, z: number) {
@@ -208,9 +208,9 @@ class Heights {
 		const a = u - i
 		const b = v - j
 		const k = j * this.width + i
-		const right = atNum(this.samples, Number.increment(k))
-		const bottom = atNum(this.samples, k + this.width)
-		const base = atNum(this.samples, a + b < 1 ? k : Number.increment(k + this.width))
+		const right = f32(this.samples, Number.increment(k))
+		const bottom = f32(this.samples, k + this.width)
+		const base = f32(this.samples, a + b < 1 ? k : Number.increment(k + this.width))
 		const h =
 			a + b < 1
 				? base + (right - base) * a + (bottom - base) * b
@@ -248,12 +248,7 @@ export class City implements Land {
 		const names = plan.names()
 		const starts = plan.doubles()
 		function at(i: number) {
-			return {
-				x: atNum(starts, i),
-				y: atNum(starts, Number.increment(i)),
-				yaw: atNum(starts, i + 3),
-				z: atNum(starts, i + 2)
-			}
+			return {x: f64(starts, i), y: f64(starts, Number.increment(i)), yaw: f64(starts, i + 3), z: f64(starts, i + 2)}
 		}
 		this.start = {foe: at(4), hero: at(0)}
 		const walls = plan.doubles()
@@ -264,15 +259,15 @@ export class City implements Land {
 		this.eaves = Array.makeBy(rims.length / EAVE, i => {
 			const n = i * EAVE
 			return makeBox({
-				a: atNum(rims, n + 4),
-				eave: {drop: atNum(rims, n + 7), lip: atNum(rims, n + 6)},
-				hx: atNum(rims, n + 5),
+				a: f64(rims, n + 4),
+				eave: {drop: f64(rims, n + 7), lip: f64(rims, n + 6)},
+				hx: f64(rims, n + 5),
 				hz: 0.8,
 				name: 'eave',
-				x: atNum(rims, n),
-				y0: atNum(rims, Number.increment(n)),
-				y1: atNum(rims, n + 3),
-				z: atNum(rims, n + 2)
+				x: f64(rims, n),
+				y0: f64(rims, Number.increment(n)),
+				y1: f64(rims, n + 3),
+				z: f64(rims, n + 2)
 			})
 		})
 		this.encounters = [
@@ -354,7 +349,7 @@ export class City implements Land {
 		const z = Math.floor(at.z * 4 + 0.5)
 		if (x < 0 || x >= 2400 || z < 0 || z >= 2900) return false
 		const cell = z * 2400 + x
-		const byte = atNum(this.exits, Math.floor(cell / 8))
+		const byte = this.exits[Math.floor(cell / 8)] ?? 0
 		return Math.floor(byte / 2 ** (cell % 8)) % 2 === 1 && Math.abs(this.floor(x / 4, z / 4, 1e9) - at.y) < 0.34
 	}
 	slick(x: number, z: number, y: number) {

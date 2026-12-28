@@ -4,7 +4,7 @@ import {Array, MutableHashMap, Number, Order, Struct, Tuple, pipe} from 'effect'
 
 import {listAt} from './solids.ts'
 
-import {atNum, leastOf, mostOf} from '#rules/math.ts'
+import {leastOf, mostOf} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const WORDS = 16
@@ -15,6 +15,8 @@ export const STROKE_ROW = WORDS * 4
 export const Mark = {Again: 16, Drift: 64, Flat: 8, Foot: 4, IsFirst: 1, IsLast: 2, Sprout: 32, Twin: 32} as const
 
 export type StillRow = {
+	// What it can cover: its middle, and how far from there.
+	readonly ball: readonly [number, number, number, number]
 	readonly body: number
 	readonly from: Vec3
 	// Metres to which it is seen.
@@ -35,11 +37,15 @@ export type StillPart = {
 	readonly reach: Float32Array<ArrayBuffer>
 }
 
-export type StillRows = {readonly parts: readonly StillPart[]; readonly rows: Float32Array<ArrayBuffer>}
+export type StillRows = {
+	readonly balls: Float32Array<ArrayBuffer>
+	readonly parts: readonly StillPart[]
+	readonly rows: Float32Array<ArrayBuffer>
+}
 
 // From where to where points lie along one way of the world.
 function spanOf(points: readonly Vec3[], axis: number) {
-	const along = Array.map(points, point => atNum(point, axis))
+	const along = Array.map(points, point => point[axis] ?? 0)
 	return Tuple.make(leastOf(along), mostOf(along))
 }
 
@@ -54,6 +60,7 @@ export function packStill(list: readonly StillRow[], size = 10): StillRows {
 	}
 	const buffer = new ArrayBuffer(list.length * STROKE_ROW)
 	const floats = new Float32Array(buffer)
+	const balls = new Float32Array(list.length * 4)
 	const bytes = new Int8Array(buffer)
 	const words = new Uint32Array(buffer)
 	const sorted = pipe(
@@ -63,14 +70,16 @@ export function packStill(list: readonly StillRow[], size = 10): StillRows {
 	)
 	const firsts = Array.scan(sorted, 0, (first, square) => first + square.length)
 	return {
+		balls,
 		parts: Array.map(sorted, (square, nth) => {
-			const first = atNum(firsts, nth)
+			const first = firsts[nth] ?? 0
 			const touches = Array.flatMap(square, Struct.get('touches'))
 			const x = spanOf(touches, 0)
 			const y = spanOf(touches, 1)
 			const z = spanOf(touches, 2)
 			Array.forEach(square, (row, index) => {
 				const at = (first + index) * WORDS
+				balls.set(row.ball, at / 4)
 				floats.set(row.from, at)
 				words[at + 3] = row.body
 				floats.set(row.to, at + 4)

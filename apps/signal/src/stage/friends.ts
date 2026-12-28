@@ -85,7 +85,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 							phone.live.m.fighter(slot),
 							Option.filter(() => at.on),
 							Option.map(body => ({
-								at: slot === phone.slot ? phone.path.at : at,
+								at: at.path.at,
 								body,
 								colour: phone.closed.friends[slot]?.colour ?? -1,
 								ink: Option.match(phone.closed.m.fighter(slot), {
@@ -102,15 +102,17 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		},
 		tick(nowMs, readInput, picture) {
 			link.tick(nowMs, readInput)
-			return Option.flatMap(link.phone, phone =>
-				pipe(
+			return Option.flatMap(link.phone, phone => {
+				for (const actor of phone.shown) {
+					if (actor.on) actor.path.read(picture)
+				}
+				return pipe(
 					phone.shown,
 					Array.get(phone.slot),
 					Option.filter(Struct.get('on')),
-					Option.map(() => phone.path.read(picture)),
-					Option.map(actor => ({seconds: phone.now / HZ, x: actor.x, y: actor.y, z: actor.z}))
+					Option.map(actor => ({seconds: phone.now / HZ, x: actor.path.at.x, y: actor.path.at.y, z: actor.path.at.z}))
 				)
-			)
+			})
 		}
 	})
 

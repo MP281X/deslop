@@ -5,7 +5,7 @@ import {Array, MutableRef, Number, Predicate, Schema, Option, String, Tuple} fro
 import {SR, makeSvf, prng} from './synth.ts'
 
 import {xor} from '#render/dice.ts'
-import {atNum, forRange, larger, smaller, smooth} from '#rules/math.ts'
+import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 
 type Random = () => number
 type Filter = (frequency: number, q: number) => (input: number) => number
@@ -188,15 +188,15 @@ export class Bake {
 		const over = this.samples.length - this.length
 		forRange(0, over, i => {
 			this.samples[i] =
-				atNum(this.samples, i) * Math.sqrt(i / over) + atNum(this.samples, this.length + i) * Math.sqrt(1 - i / over)
+				f32(this.samples, i) * Math.sqrt(i / over) + f32(this.samples, this.length + i) * Math.sqrt(1 - i / over)
 		})
 		const top = MutableRef.make(0)
 		forRange(0, this.length, i => {
-			top.current = larger(top.current, Math.abs(atNum(this.samples, i)))
+			top.current = larger(top.current, Math.abs(f32(this.samples, i)))
 		})
 		const gain = this.peak / top.current
 		forRange(0, this.length, i => {
-			this.samples[i] = atNum(this.samples, i) * gain
+			this.samples[i] = f32(this.samples, i) * gain
 		})
 		return this.samples.subarray(0, this.length)
 	}
