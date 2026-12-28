@@ -19,7 +19,7 @@ import {isTold, readFrame, writeFrame} from '#rules/frame.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {AID, Game} from '#rules/game.ts'
 import type {Encounter, SpawnPoint} from '#rules/land.ts'
-import {forRange, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
 import {Vec} from '#rules/vector.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, makeInputs} from '#rules/wire.ts'
@@ -38,6 +38,9 @@ export const Level = Schema.Literals(['distance', 'fog', 'hour', 'rain', 'slow',
 class Ground extends City {
 	override readonly encounters: readonly Encounter[] = []
 }
+
+// Ways to look for room: ahead, then ever further to both sides.
+const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth / 2) * (Math.PI / 6))
 
 export class Practice implements FriendsSession {
 	readonly away = new Float64Array(FRIENDS)
@@ -141,21 +144,27 @@ export class Practice implements FriendsSession {
 		for (const foe of this.foes) if (!foe.dead) foe.spend(foe.hp - foe.full)
 	}
 
+	// Metres in front of him, further off for a giant. With a wall or a railing that way it is the next way round that is free.
 	private ahead(slot: number, size: number) {
-		// Metres in front of him, further off for a giant.
-		const far = larger(4.5, size * 4)
-		return Option.flatMap(this.me, me =>
-			this.game.place(
+		const far = clamp(size * 4, 4.5, 5.9)
+		return Option.flatMap(this.me, me => {
+			me.contact.survey()
+			const way = pipe(
+				ROUND,
+				Array.map(by => ({free: me.contact.runway(me.yaw + by, far), yaw: me.yaw + by})),
+				Array.reduce({free: 0, yaw: me.yaw}, (best, next) => (next.free > best.free ? next : best))
+			)
+			return this.game.place(
 				{
-					x: me.place.x + exactSin(me.yaw) * far,
+					x: me.place.x + exactSin(way.yaw) * way.free,
 					y: me.place.y,
-					yaw: me.yaw + Math.PI,
-					z: me.place.z + exactCos(me.yaw) * far
+					yaw: way.yaw + Math.PI,
+					z: me.place.z + exactCos(way.yaw) * way.free
 				},
 				slot,
 				{max: 8, min: 0}
 			)
-		)
+		})
 	}
 
 	// ------ Friends
