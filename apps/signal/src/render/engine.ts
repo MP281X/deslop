@@ -633,7 +633,11 @@ function batchBlock(options: {
 
 function emitFoliageDraw(pass: Brush, kind: string, q: ResidentSlot['layers'][number]['draws'][number], dist: number) {
 	if (kind === 'grass') {
-		const num = Math.ceil(q.count * 0.55 * Number.min(1, Number.max(0.1, 1.25 - Number.max(0, dist) / 26) + 0.02))
+		// Where the blades are sorted by how long they stay, the ring says how many times over that share must be drawn so
+		// that each has shrunk away before it is left out.
+		const share = q.ring > 0 ? q.ring : 0.55
+		const keep = Number.min(1, Number.max(0.1, 1.25 - Number.max(0, dist) / 26) + 0.02)
+		const num = Number.min(q.count, Math.ceil(q.count * share * keep))
 		if (dist < 9) pass.draw(11, num, 100, q.first)
 		else if (dist < 34) pass.draw(7, num, 0, q.first)
 		else pass.draw(5, num, 200, q.first)
