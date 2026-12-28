@@ -17,6 +17,7 @@ import type {Touch} from './touch.ts'
 import {dyesOf} from '#figure/dyes.ts'
 import {GLYPHS, glyphStep} from '#menu/glyphs.ts'
 import {hand} from '#menu/settings.ts'
+import {PAUSE} from '#rules/fighter.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -29,6 +30,10 @@ const HOLD = 170
 const SHRINK = 230
 // Milliseconds after which a flick's mark is gone.
 const GONE = 200
+// Milliseconds the bow of a dash stays once it is whole.
+const WHOLE = 220
+// Seconds a dash asked for too early shakes it.
+const SHAKES = 0.18
 // Points a flick's mark keeps from the edge.
 const AWAY = 27
 // Metres past which a friend's name is no longer drawn.
@@ -170,7 +175,71 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 	}
 }
 
+function bowLine(at: Dot, long: number) {
+	return {
+		by: {x: at.x, y: at.y + long * 0.3},
+		from: {x: at.x - long / 2, y: at.y},
+		rim: 1.2,
+		seed: 6,
+		to: {x: at.x + long / 2, y: at.y}
+	}
+}
+
+// A dash comes back as a bow in his colour, drawn from one end to the other: under the mark of the thumb that flicks, or at
+// his feet. Asked for too early, it shakes and goes pale; whole again, it springs open, even as the next dash begins.
+class Bow {
+	// Its place is free to follow the thumb: not while it is drawn.
+	loose = true
+	// He asked too early since this was last read.
+	refused = false
+	private denied = -Infinity
+	private left = 0
+	private whole = -Infinity
+
+	see(me: Fighter, at: number) {
+		const begins = me.pause > this.left
+		if (this.left > 0 && (begins || me.pause === 0) && !me.dead) this.whole = at
+		this.left = me.pause
+		this.loose = begins || me.pause === 0
+		const again = me.denied !== this.denied && me.time - me.denied < SHAKES
+		this.denied = me.denied
+		if (again) this.refused = true
+		return again
+	}
+
+	draw(
+		strokes: Strokes,
+		me: Fighter,
+		look: {readonly at: Dot; readonly ink: number; readonly long: number},
+		scene: Sheet
+	) {
+		if (me.dead) return
+		const gone = (scene.at - this.whole) / WHOLE
+		if (gone < 1) {
+			const wide = look.long * (scene.still ? 1 : 1 + 0.5 * out(gone))
+			strokes.add({
+				...bowLine(look.at, wide),
+				alpha: 1 - gone ** 2,
+				end: 1,
+				half: 3.4,
+				ink: look.ink,
+				start: 0,
+				tear: 1.6
+			})
+		}
+		if (this.left === 0) return
+		const share = 1 - this.left / PAUSE
+		const shakes = clamp(1 - (me.time - me.denied) / SHAKES)
+		const aside = scene.still ? 0 : 9 * shakes * Math.sin(shakes * 16)
+		const line = bowLine({x: look.at.x + aside, y: look.at.y}, look.long)
+		strokes.add({...line, alpha: 0.75, end: 1, half: 1.3 + 2 * shakes, ink: Ink.Bone, start: share, tear: 1})
+		const ink = shakes > 0.4 ? Ink.Bone : look.ink
+		strokes.add({...line, alpha: 1, end: share, half: 3.2 + 1.4 * shakes, ink, start: 0, tear: 1.6})
+	}
+}
+
 export class Marks {
+	private readonly bow = new Bow()
 	private readonly strokes: Strokes
 	private readonly touch: Touch
 	// Since when the hint at the start waits; none once the view was turned.
@@ -178,7 +247,8 @@ export class Marks {
 	private flicks: readonly Flick[] = []
 	private flicked = 0
 	private readonly lives = MutableHashMap.empty<number, Life>()
-	// Where the thumbs rested last.
+	// The mark of the thumb that flicks, and where the thumbs rested last.
+	private fight: Dot = {x: 0, y: 0}
 	private rest = {fight: {x: 0, y: 0}, walk: {x: 0, y: 0}}
 	private wide = 0
 
@@ -212,6 +282,37 @@ export class Marks {
 			})
 		)
 		if (!scene.quiet) this.thumbs(scene)
+	}
+
+	takeRefused() {
+		const refused = this.bow.refused
+		this.bow.refused = false
+		return refused
+	}
+
+	// A flick that is refused leaves no mark of a dash.
+	see(me: Fighter, at: number) {
+		if (this.bow.see(me, at)) this.flicks = Array.filter(this.flicks, flick => flick.ink !== Ink.Red)
+	}
+
+	dash(me: Fighter, scene: Sheet) {
+		pipe(
+			scene.living,
+			Array.findFirst(one => one.nth === 0),
+			Option.map(one => {
+				this.bow.draw(this.strokes, me, {...this.bowAt(one, scene), ink: one.dyes.main}, scene)
+			})
+		)
+	}
+
+	private bowAt(one: Living, scene: Sheet) {
+		if (!scene.quiet) return {at: {x: this.fight.x, y: this.fight.y + 12}, long: 48}
+		const feet = scene.lens.project(one.place)
+		const metre = scene.lens.metre(larger(feet.far, 1))
+		return {
+			at: {x: feet.x, y: smaller(feet.y + metre * 0.12, scene.lens.high - scene.lens.low - 24)},
+			long: clamp(metre * 0.7, 48, 84)
+		}
 	}
 
 	// The body is already back on deck. Leave the middle of the splash clear.
@@ -434,6 +535,7 @@ export class Marks {
 		const fights = Array.some(on, finger => finger.phase !== Phase.Stick)
 		if (!walks) this.idle(this.rest.walk, feet)
 		if (!fights) this.idle(this.rest.fight, feet)
+		if (this.bow.loose) this.fight = {x: feet.clear(this.rest.fight, 26), y: this.rest.fight.y}
 		this.flicks = Array.filter(this.flicks, flick => scene.at - flick.since < GONE)
 		for (const flick of this.flicks) this.flick(flick, scene, feet)
 	}

@@ -18,6 +18,7 @@ import {
 	exactTan,
 	exactTanh
 } from './exact.ts'
+import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
 import {Mark} from './frame.ts'
 import {AID, Game} from './game.ts'
@@ -64,6 +65,56 @@ function wait(game: Game, steps: number, asked: readonly ActorInput[] = makeInpu
 	forRange(0, steps, () => {
 		game.step(asked)
 	})
+}
+
+// One on open ground, and when his dashes begin.
+class Dasher {
+	readonly begun = Array.empty<number>()
+	readonly game = new Game({
+		...createTestLand(),
+		floor: Function.constant(0),
+		ground: Function.constant(0),
+		near: () => []
+	})
+	readonly input = new ActorInput()
+	readonly me: Fighter
+	private tick = 0
+
+	constructor() {
+		this.game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		this.me = Option.getOrThrow(this.game.m.fighter(0))
+	}
+
+	// The same word in every step.
+	ask(word: number, steps = 1) {
+		forRange(0, steps, () => {
+			const before = this.me.pause
+			this.input.word = word
+			this.game.step([this.input])
+			this.tick = Number.increment(this.tick)
+			if (this.me.pause > before) this.begun[this.begun.length] = this.tick
+		})
+	}
+
+	// An enemy strikes, and he dashes back or into it so many seconds before the edge comes.
+	meets(options: {
+		readonly again?: boolean
+		readonly before: number
+		readonly into: boolean
+		readonly kind?: number
+		readonly move?: string
+	}) {
+		this.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 2.2}), {ground: 0, kind: options.kind ?? 0})
+		const foe = Option.getOrThrow(this.game.m.fighter(FRIENDS))
+		foe.tear.lies = Math.PI
+		foe.strike(options.move ?? 'sweep')
+		while (foe.act.t < foe.act.def.touch - options.before) this.ask(Word.None)
+		this.input.way = options.into ? 0 : Math.PI
+		this.ask(Word.Dodge)
+		while (foe.act.t < foe.act.def.bite[1] + 0.1) {
+			this.ask(options.again === true && this.me.pause === 0 ? Word.Dodge : Word.None)
+		}
+	}
 }
 
 describe('land contract', () => {
@@ -314,6 +365,106 @@ describe('four enemies of any mix', () => {
 		game.save(page)
 		copy.save(other)
 		assert.deepStrictEqual(page, other)
+	})
+})
+
+describe('a dash', () => {
+	it.each([
+		['on the ground', Word.None, 1],
+		['in the air', Word.Jump, HZ / 5],
+		['after a cut', Word.Cut, HZ / 4]
+	])('comes again after the same wait %s, however often it is asked for', (_where, first, steps) => {
+		const hero = new Dasher()
+		hero.ask(first)
+		hero.ask(Word.None, steps)
+		hero.ask(Word.Dodge, 3 * PAUSE)
+		const [one = 0] = hero.begun
+		assert.isBelow(one, steps + HZ / 4)
+		assert.deepStrictEqual(
+			Array.take(hero.begun, 3),
+			Array.map([0, 1, 2], nth => one + nth * PAUSE)
+		)
+	})
+
+	it.each([
+		{again: [1, 1 + PAUSE], early: 0.15},
+		{again: [1], early: 0.16}
+	])('is kept when it is asked for $early s too early: starts at $again', row => {
+		const hero = new Dasher()
+		hero.ask(Word.Dodge)
+		hero.ask(Word.None, Number.decrement(Number.round(PAUSE - row.early * HZ, 0)))
+		hero.ask(Word.Dodge)
+		hero.ask(Word.None, HZ)
+		assert.deepStrictEqual(hero.begun, row.again)
+	})
+
+	it('leaves a run and a loading blow alone when it is refused', () => {
+		const hero = new Dasher()
+		hero.input.z = RUN
+		hero.ask(Word.Dodge)
+		hero.ask(Word.None, HZ / 2)
+		const run = exactHypot(hero.me.velocity.x, hero.me.velocity.z)
+		hero.ask(Word.Dodge)
+		assert.closeTo(exactHypot(hero.me.velocity.x, hero.me.velocity.z), run, 0.1)
+		assert.strictEqual(hero.me.denied, hero.me.time - 1 / HZ)
+		hero.input.z = 0
+		hero.ask(Word.Charge)
+		hero.ask(Word.Dodge)
+		assert.strictEqual(hero.me.act.name, 'heavy')
+	})
+
+	it('waited for, ends a loading blow only when it comes', () => {
+		const hero = new Dasher()
+		hero.ask(Word.Dodge)
+		hero.ask(Word.None, HZ / 2)
+		hero.ask(Word.Charge)
+		hero.ask(Word.None, PAUSE - HZ / 2 - 12)
+		hero.ask(Word.Dodge)
+		hero.ask(Word.None, 5)
+		assert.strictEqual(hero.me.act.name, 'heavy')
+		hero.ask(Word.None, 10)
+		assert.strictEqual(hero.me.act.name, 'dodge')
+		hero.ask(Word.None, HZ)
+		assert.notStrictEqual(hero.me.act.name, 'heavy')
+	})
+
+	it('is given back once by one blow, not again by its end', () => {
+		const hero = new Dasher()
+		hero.meets({again: true, before: 0.1, into: false, move: 'slam'})
+		assert.strictEqual(hero.begun.length, 2)
+		assert.isAbove(hero.me.pause, 0)
+	})
+
+	it.each([
+		{back: false, before: 0.5, hit: true},
+		{back: true, before: 0.25, hit: false},
+		{back: false, before: 0.1, hit: true}
+	])('$before s before a sheet drops on him, away from under it, gives the next one back: $back', row => {
+		const hero = new Dasher()
+		hero.meets({before: row.before, into: false, kind: 3, move: 'sheet'})
+		assert.deepStrictEqual({back: hero.me.pause === 0, hit: hero.me.hp < hero.me.full}, {back: row.back, hit: row.hit})
+	})
+
+	it.each([
+		{back: false, before: 0.15, hit: true, into: false},
+		{back: true, before: 0.15, hit: false, into: true}
+	])('$before s before the Doorman throws his door down, past him $into, gives the next one back: $back', row => {
+		const hero = new Dasher()
+		hero.meets({before: row.before, into: row.into, kind: 4, move: 'slam'})
+		assert.deepStrictEqual({back: hero.me.pause === 0, hit: hero.me.hp < hero.me.full}, {back: row.back, hit: row.hit})
+	})
+
+	it.each([
+		{back: true, before: 0.25, into: false},
+		{back: true, before: 0.1, into: false},
+		{back: true, before: 0.05, into: true},
+		{back: false, before: 0.25, into: true},
+		{back: false, before: 0.6, into: false}
+	])('$before s before the edge, into it $into, gives the next one back: $back', row => {
+		const hero = new Dasher()
+		hero.meets(row)
+		assert.strictEqual(hero.me.pause === 0, row.back)
+		if (row.back) assert.strictEqual(hero.me.hp, hero.me.full)
 	})
 })
 
@@ -582,6 +733,21 @@ describe('what a friend asks', () => {
 		receiver.hear(sender.packet(11), 13, 12)
 		assert.strictEqual(receiver.asked(13).gesture, gestureOf(Word.Cut))
 		assert.strictEqual(receiver.asked(13).stick, 100)
+	})
+
+	it('rescues a late dodge of somebody who walks, whose stick was carried on meanwhile, once', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		sender.put(9, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(9), 9, 8)
+		for (const tick of [10, 11, 12]) receiver.carry(tick)
+		sender.put(10, {gesture: gestureOf(Word.Dodge), stick: 100})
+		sender.put(11, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(11), 13, 12)
+		assert.strictEqual(receiver.asked(13).gesture, gestureOf(Word.Dodge))
+		sender.put(14, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(14), 14, 13)
+		assert.strictEqual(receiver.asked(14).gesture, 0)
 	})
 
 	it('refuses what nobody could have sent', () => {
@@ -890,13 +1056,13 @@ describe('a journal without changes', () => {
 			phone.realign(page)
 			// First picture must NOT dump all 18 replay steps in one go.
 			const est0 = 18 + ticksPerFrame
-			phone.play({clock: est0 - 10, estimate: est0, heard: est0}, read, Function.constVoid)
+			phone.play({clock: est0 - 10, estimate: est0, heard: est0, woke: false}, read, Function.constVoid)
 			assert.strictEqual(phone.live.m.tick, phone.now)
 			assert.isAbove(Math.abs(Option.getOrThrow(Array.get(phone.live.v, 0)).x - truthX), 0.5)
 			// Subsequent pictures finish the replay cleanly and restore live to truth even at 20 fps.
 			for (const frame of Array.range(1, 12)) {
 				const est = 18 + Number.increment(frame) * ticksPerFrame
-				phone.play({clock: est - 10, estimate: est, heard: est}, read, Function.constVoid)
+				phone.play({clock: est - 10, estimate: est, heard: est, woke: false}, read, Function.constVoid)
 				assert.strictEqual(phone.live.m.tick, phone.now)
 			}
 			assert.closeTo(Option.getOrThrow(Array.get(phone.live.v, 0)).x, truthX, 0.05)
@@ -910,7 +1076,7 @@ describe('a journal without changes', () => {
 		fast.realign(page)
 		for (const frame of Array.range(0, 60)) {
 			const est = 12 + Math.floor((frame * HZ) / 175)
-			fast.play({clock: est - 8, estimate: est, heard: est}, read, Function.constVoid)
+			fast.play({clock: est - 8, estimate: est, heard: est, woke: false}, read, Function.constVoid)
 			assert.strictEqual(fast.live.m.tick, fast.now)
 		}
 		assert.closeTo(Option.getOrThrow(Array.get(fast.live.v, 0)).x, fastTruthX, 0.05)

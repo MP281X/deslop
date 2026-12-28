@@ -2,7 +2,7 @@
 import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
-import {Commands, readChanges} from './commands.ts'
+import {Commands, LET_IN, letsIn, readChanges} from './commands.ts'
 import {exactHypot} from './exact.ts'
 import {FRAME, Mark, readFrame} from './frame.ts'
 import type {WireEvent} from './frame.ts'
@@ -305,6 +305,8 @@ export class Phone {
 	readonly slot: number
 	private readonly ahead = makeInputs()
 	private readonly commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
+	private readonly held = new ActorInput()
+	private readonly missed = {gesture: 0, last: 0, step: 0}
 	private readonly neutral = new ActorInput()
 	private joined = -1
 	private readonly marks: readonly Mark[] = Array.makeBy(ACTORS, () => new Mark())
@@ -347,6 +349,7 @@ export class Phone {
 			if (Option.exists(this.closed.m.fighter(this.slot), fighter => fighter.hook.towed || fighter.act.flies)) {
 				this.towGraceUntil = Number.max(this.towGraceUntil, this.now + 2 * WAIT)
 			}
+			this.heed(tick)
 			this.checkDiverged(tick)
 			this.recordFriends(tick)
 		}
@@ -524,6 +527,22 @@ export class Phone {
 		this.since = -Infinity
 	}
 
+	// A press that came too late for its step is let in at one of the next: played again, it is asked for there too, or what it
+	// began here would be gone until the news of it.
+	private heed(tick: number) {
+		if (this.truth.control[this.slot]?.word !== Word.None) {
+			this.missed.gesture = 0
+			return
+		}
+		const asked = this.mine.asked(tick)
+		if (letsIn(asked.gesture)) {
+			this.missed.gesture = asked.gesture
+			this.missed.last = tick + LET_IN
+		}
+		this.missed.step = Number.increment(tick)
+		if (tick > this.missed.last) this.missed.gesture = 0
+	}
+
 	private checkDiverged(tick: number) {
 		const idx = tick % RAN_RING
 		const hash = hashInputs(this.truth.control)
@@ -628,10 +647,13 @@ export class Phone {
 	// A slow picture can leave even the next input in the settled past.
 	// Skip to the last confirmed state before sampling the controls again.
 	play(
-		line: {readonly clock: number; readonly estimate: number; readonly heard: number},
+		line: {readonly clock: number; readonly estimate: number; readonly heard: number; readonly woke: boolean},
 		read: (tick: number) => ActorInput,
 		send: (tick: number, bytes: Uint8Array<ArrayBuffer>) => void
 	) {
+		// The first picture after a stall can come before the news that waited. Its steps are long over:
+		// a dash asked for in them would begin here and be taken back.
+		if (line.woke && line.estimate > line.clock + 2 * WAIT) return
 		const settled = this.closed.m.tick
 		// After a page freeze, closed.m.tick has jumped ahead of this.now. Catch up live smoothly,
 		// grant a short grace window so the first packet after waking reaches the server on time,
@@ -641,6 +663,7 @@ export class Phone {
 			this.live.load(this.page)
 			copyInputs(this.ahead, this.truth.control)
 			this.now = settled
+			this.joined = -1
 			this.since = settled
 			this.dirty = false
 			clearTicks(this.ranTick)
@@ -648,10 +671,10 @@ export class Phone {
 			this.freezeGraceUntil = settled + 2 * WAIT
 			this.paint()
 		}
-		const grace = settled <= this.freezeGraceUntil
+		const grace = line.woke || settled <= this.freezeGraceUntil
 		// The last ping can be stale. Give each picture one open block, but
 		// never play on for seconds without the server hearing the stick.
-		const latest = grace ? line.clock + WAIT : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
+		const latest = grace ? Infinity : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
 		const target = pipe(
 			line.estimate,
 			Number.clamp({maximum: line.clock + 2 * WAIT, minimum: line.clock + BLOCK}),
@@ -660,13 +683,11 @@ export class Phone {
 		// If the lobby has advanced past our last packet while we are awake and sending,
 		// keep sending the stick but show what it settled, not a walk it never heard.
 		this.stranded = !grace && settled > line.heard && line.clock - line.heard > WAIT
-		const until = Number.min(target, this.now + WAIT)
-		const ticks = larger(0, until - this.now)
 		// Always advance replay strictly faster than the picture's ticks so even 20 fps phones catch up,
 		// without multiplying replay by 3 per tick (12-18 steps in one slow picture).
-		this.replayLeft = ticks + 2
+		this.replayLeft = clamp(target - this.now, 0, WAIT) + 2
 		this.inPlay = true
-		while (this.now < until) {
+		while (this.now < target) {
 			this.follow(target, read)
 			if (this.now % BLOCK === 0) send(this.now, this.mine.packet(this.now))
 		}
@@ -674,12 +695,15 @@ export class Phone {
 		this.replayLeft = 3
 	}
 
-	// Do not drain a live gesture into the steps before the welcome reached us.
-	// Those steps may already be settled with neutral input.
+	// Do not drain a live gesture into the steps before the welcome, or the news after a freeze, reached us.
+	// Those steps may already be settled with neutral input. After a shorter stall the steps that are over by now go on with
+	// what he held, as the server guessed, and a press waits for the first one still open.
 	follow(target: number, read: (tick: number) => ActorInput) {
 		if (this.joined < 0) this.joined = target
 		const tick = Number.increment(this.now)
-		this.advance(tick, tick < this.joined ? this.neutral : read(tick))
+		if (tick < this.joined) this.advance(tick, this.neutral)
+		else if (tick <= target - BLOCK) this.advance(tick, this.mine.hold(this.held))
+		else this.advance(tick, read(tick))
 	}
 	advance(tick: number, input: ActorInput) {
 		this.now = tick
@@ -706,11 +730,17 @@ export class Phone {
 		}
 	}
 
+	private asksAgain(tick: number, input: ActorInput) {
+		if (tick !== this.missed.step || this.missed.gesture === 0 || input.word !== Word.None) return
+		input.ask(this.missed.gesture)
+	}
+
 	private run(tick: number, game: Game, inputs: readonly ActorInput[]) {
 		Array.forEach(inputs, (input, slot) => {
 			const commands = this.commands[slot]
 			if (commands?.has(tick) === true) commands.get(tick, input)
 			else input.done()
+			if (slot === this.slot) this.asksAgain(tick, input)
 		})
 		game.step(inputs)
 	}

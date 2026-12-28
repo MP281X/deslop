@@ -105,6 +105,7 @@ export class LobbyLink {
 	private frameMs = 16
 	private lastTickMs = 0
 	private unheardSinceMs = 0
+	private wokeMs = -Infinity
 	full = false
 	ready = false
 	serverStep = 0
@@ -211,6 +212,7 @@ export class LobbyLink {
 			const dt = clamp(now - this.lastTickMs, 8, 50)
 			this.frameMs = this.frameMs * 0.85 + dt * 0.15
 		}
+		if (this.lastTickMs > 0 && now - this.lastTickMs > 100) this.wokeMs = now
 		this.lastTickMs = now
 		if (froze) this.unheardSinceMs = now
 		Option.map(this.phone, phone => {
@@ -236,11 +238,15 @@ export class LobbyLink {
 			} else {
 				this.unheardSinceMs = 0
 			}
-			phone.play({clock: this.clock, estimate, heard: this.heard}, readInput, (step, bytes) => {
-				const lane = Math.floor(step / BLOCK) % LANES
-				const queue = this.lanes[lane]
-				if (Predicate.isNotUndefined(queue)) Queue.offerUnsafe(queue, bytes)
-			})
+			phone.play(
+				{clock: this.clock, estimate, heard: this.heard, woke: now - this.wokeMs < 500},
+				readInput,
+				(step, bytes) => {
+					const lane = Math.floor(step / BLOCK) % LANES
+					const queue = this.lanes[lane]
+					if (Predicate.isNotUndefined(queue)) Queue.offerUnsafe(queue, bytes)
+				}
+			)
 		})
 	}
 
