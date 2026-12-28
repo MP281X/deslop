@@ -178,6 +178,8 @@ dl div::before {
 	opacity: 0;
 }
 .intro {
+	flex-wrap: wrap;
+	gap: 0.5rem 1rem;
 	margin: 1.125rem 4%;
 	color: var(--red);
 	font-size: clamp(1.25rem, 6cqw, 1.625rem);
@@ -207,7 +209,7 @@ h3 {
 	line-height: 1.17;
 }
 h2 {
-	font-size: 1.5rem;
+	font-size: min(1.5rem, 18cqw);
 	scroll-margin-top: 1.5rem;
 }
 h3 {
@@ -231,6 +233,10 @@ dl div + div {
 dl div::before {
 	grid-row: span 2;
 	width: min(3.125rem, 18cqw);
+}
+dt,
+dd {
+	overflow-wrap: anywhere;
 }
 dt {
 	align-self: end;
@@ -259,7 +265,6 @@ footer a {
 	display: inline-block;
 	padding-block: 0.8rem;
 	text-underline-offset: 0.2em;
-	white-space: nowrap;
 }
 @container (max-width: 470px) {
 	.hero {
@@ -275,6 +280,16 @@ footer a {
 	}
 	footer {
 		font-size: 0.8125rem;
+	}
+}
+/* Too narrow for enlarged words beside a drawing. */
+@container (max-width: 9rem) {
+	dl div {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	dl div::before,
+	dt:last-child {
+		grid-row: auto;
 	}
 }
 /* Wide enough for two groups side by side, each event a row of its name and description. */
