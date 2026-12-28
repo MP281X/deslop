@@ -2,7 +2,7 @@ import {Array, Option} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 
-const SECTIONS = ['programma', 'festa', 'menu', 'storia', 'foto', 'illustrazione'] as const
+const SECTIONS = ['festa', 'programma', 'menu', 'storia', 'foto'] as const
 const NAMED_SECTIONS = [
 	{id: 'programma', label: 'Programma'},
 	{id: 'menu', label: 'Menù'},
@@ -54,7 +54,12 @@ const DISHES = [
 	}
 ] as const
 
-// Past festival photos: each ships a phone and a large-screen AVIF, with focal points that keep faces whole.
+const MENU = [
+	{art: '0 0', name: 'Porchetta alla brace'},
+	{art: '50% 0', name: 'Specialità norcine friulane e degustazioni'}
+] as const
+
+// Past festival photos: each ships a phone and a large-screen AVIF, with focal points that keep faces and vehicles whole.
 const PHOTOS = [
 	{
 		alt: 'Taglio del nastro tricolore sotto il tendone della festa',
@@ -62,7 +67,7 @@ const PHOTOS = [
 		height: '426',
 		lg: '/src/festival/photos/taglio-nastro-lg.avif 1200w',
 		shape: 'lead',
-		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 50vw, 100vw',
+		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
 		sm: '/src/festival/photos/taglio-nastro-sm.avif',
 		smW: '640w',
 		width: '640'
@@ -72,8 +77,8 @@ const PHOTOS = [
 		focus: '50% 56%',
 		height: '852',
 		lg: '/src/festival/photos/moto-storica-lg.avif 860w',
-		shape: 'narrow',
-		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
+		shape: 'tall',
+		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
 		sm: '/src/festival/photos/moto-storica-sm.avif',
 		smW: '480w',
 		width: '480'
@@ -83,8 +88,8 @@ const PHOTOS = [
 		focus: '50% 26%',
 		height: '852',
 		lg: '/src/festival/photos/volontari-cucina-lg.avif 860w',
-		shape: 'narrow',
-		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
+		shape: 'tall',
+		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
 		sm: '/src/festival/photos/volontari-cucina-sm.avif',
 		smW: '480w',
 		width: '480'
@@ -94,20 +99,31 @@ const PHOTOS = [
 		focus: '50% 52%',
 		height: '852',
 		lg: '/src/festival/photos/auto-rossa-verde-lg.avif 860w',
-		shape: 'narrow',
-		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
+		shape: 'tall',
+		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
 		sm: '/src/festival/photos/auto-rossa-verde-sm.avif',
 		smW: '480w',
 		width: '480'
 	},
 	{
 		alt: 'Piazza davanti alla chiesa di Martignacco con visitatori e auto storiche',
-		focus: '50% 60%',
+		focus: '50% 58%',
 		height: '360',
 		lg: '/src/festival/photos/piazza-chiesa-lg.avif 1200w',
 		shape: 'wide',
-		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 50vw, 100vw',
+		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
 		sm: '/src/festival/photos/piazza-chiesa-sm.avif',
+		smW: '640w',
+		width: '640'
+	},
+	{
+		alt: 'Tre berline nere d’epoca affiancate in piazza',
+		focus: '50% 62%',
+		height: '360',
+		lg: '/src/festival/photos/tre-auto-nere-lg.avif 1200w',
+		shape: 'wide',
+		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
+		sm: '/src/festival/photos/tre-auto-nere-sm.avif',
 		smW: '640w',
 		width: '640'
 	},
@@ -116,8 +132,8 @@ const PHOTOS = [
 		focus: '55% 42%',
 		height: '720',
 		lg: '/src/festival/photos/tavoli-tendone-lg.avif 960w',
-		shape: 'half',
-		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 25vw, 50vw',
+		shape: 'tall',
+		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
 		sm: '/src/festival/photos/tavoli-tendone-sm.avif',
 		smW: '540w',
 		width: '540'
@@ -127,11 +143,22 @@ const PHOTOS = [
 		focus: '48% 26%',
 		height: '720',
 		lg: '/src/festival/photos/cucina-lg.avif 960w',
-		shape: 'half',
-		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 25vw, 50vw',
+		shape: 'tall',
+		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
 		sm: '/src/festival/photos/cucina-sm.avif',
 		smW: '540w',
 		width: '540'
+	},
+	{
+		alt: 'Auto d’epoca blu e bianca parcheggiate sotto i cipressi',
+		focus: '55% 56%',
+		height: '852',
+		lg: '/src/festival/photos/auto-blu-bianca-lg.avif 860w',
+		shape: 'tall',
+		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
+		sm: '/src/festival/photos/auto-blu-bianca-sm.avif',
+		smW: '480w',
+		width: '480'
 	},
 	{
 		alt: 'Gruppo di amici sorridenti sotto il tendone della festa',
@@ -139,32 +166,10 @@ const PHOTOS = [
 		height: '480',
 		lg: '/src/festival/photos/amici-festa-lg.avif 1200w',
 		shape: 'lead',
-		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 50vw, 100vw',
+		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
 		sm: '/src/festival/photos/amici-festa-sm.avif',
 		smW: '640w',
 		width: '640'
-	},
-	{
-		alt: 'Tre berline nere d’epoca affiancate in piazza',
-		focus: '50% 52%',
-		height: '360',
-		lg: '/src/festival/photos/tre-auto-nere-lg.avif 1200w',
-		shape: 'feature',
-		sizes: '(min-width: 72rem) 29vw, (min-width: 40rem) 34vw, 67vw',
-		sm: '/src/festival/photos/tre-auto-nere-sm.avif',
-		smW: '640w',
-		width: '640'
-	},
-	{
-		alt: 'Auto d’epoca blu e bianca parcheggiate sotto i cipressi',
-		focus: '55% 56%',
-		height: '852',
-		lg: '/src/festival/photos/auto-blu-bianca-lg.avif 860w',
-		shape: 'narrow',
-		sizes: '(min-width: 72rem) 15vw, (min-width: 40rem) 17vw, 33vw',
-		sm: '/src/festival/photos/auto-blu-bianca-sm.avif',
-		smW: '480w',
-		width: '480'
 	}
 ] as const
 
@@ -206,24 +211,7 @@ const PROGRAMME = [
 	}
 ] as const
 
-const MENU = [
-	{about: Option.none(), art: '0 0', name: 'Porchetta alla brace'},
-	{about: Option.none(), art: '50% 0', name: 'Specialità norcine friulane e degustazioni'}
-] as const
-
-// Each event's name beside its drawing, over what is known of it.
-function drawEvents(
-	h: WebHost,
-	events: readonly {readonly about: Option.Option<string>; readonly art: string; readonly name: string}[]
-) {
-	return Array.map(events, event =>
-		h.li
-			.attr('style', `--art: ${event.art}`)
-			.children(h.h4.children(event.name), Option.getOrUndefined(Option.map(event.about, about => h.p.children(about))))
-	)
-}
-
-// The festival's public page: one section at a time under a header that stays on screen, with no script.
+// The festival's public page: hero and programme on home, or one section at a time under a sticky header, with no script.
 export function FestivalPage(h: WebHost) {
 	return h.div.class('page').children(
 		...Array.map(SECTIONS, section => h.span.class('state').attr('id', `nav-${section}`)),
@@ -287,30 +275,25 @@ export function FestivalPage(h: WebHost) {
 				.class('festa')
 				.attrs({'aria-label': 'Festa', id: 'festa'})
 				.children(
-					h.div.class('hero').children(
-						// The size keeps the illustration's room while it loads; tapping it opens its CC BY-SA credit.
-						h.a
-							.class('hero-link')
-							.attr('href', '#illustrazione')
-							.children(
-								h.img.attrs({
-									alt: 'Illustrazione della chiesa di Santa Maria Assunta a Martignacco: sul sagrato la gente si ritrova attorno a una tavola imbandita. Apri i crediti dell’illustrazione.',
-									decoding: 'async',
-									height: '887',
-									loading: 'lazy',
-									src: '/src/festival/festa.avif',
-									width: '1774'
-								})
-							),
-						h.p
-							.class('dates')
-							.children(
-								h.time.attr('datetime', '2027-01-29').children('29 gennaio'),
-								h.span.class('spoken').children(' – '),
-								h.time.attr('datetime', '2027-02-07').children('7 febbraio'),
-								h.span.class('year').children(' 2027')
-							)
-					),
+					h.div
+						.class('hero')
+						.children(
+							h.img.attrs({
+								alt: 'Illustrazione della chiesa di Santa Maria Assunta a Martignacco: sul sagrato la gente si ritrova attorno a una tavola imbandita.',
+								decoding: 'async',
+								height: '887',
+								src: '/src/festival/festa.avif',
+								width: '1774'
+							}),
+							h.p
+								.class('dates')
+								.children(
+									h.time.attr('datetime', '2027-01-29').children('29 gennaio'),
+									h.span.class('spoken').children(' – '),
+									h.time.attr('datetime', '2027-02-07').children('7 febbraio'),
+									h.span.class('year').children(' 2027')
+								)
+						),
 					h.div
 						.class('intro')
 						.children(
@@ -324,7 +307,19 @@ export function FestivalPage(h: WebHost) {
 				.children(
 					h.h2.attr('id', 'programma-title').children('Programma'),
 					...Array.map(PROGRAMME, group =>
-						h.section.children(h.h3.children(group.title), h.ul.children(...drawEvents(h, group.events)))
+						h.section.children(
+							h.h3.children(group.title),
+							h.ul.children(
+								...Array.map(group.events, event =>
+									h.li
+										.attr('style', `--art: ${event.art}`)
+										.children(
+											h.h4.children(event.name),
+											Option.getOrUndefined(Option.map(event.about, about => h.p.children(about)))
+										)
+								)
+							)
+						)
 					)
 				),
 			h.section
@@ -332,25 +327,29 @@ export function FestivalPage(h: WebHost) {
 				.attrs({'aria-labelledby': 'menu-title', id: 'menu'})
 				.children(
 					h.h2.attr('id', 'menu-title').children('Menù'),
-					h.section.children(
-						h.h3.children('A tavola'),
-						h.ul.children(
-							...Array.map(DISHES, dish =>
-								h.li
-									.class('dish')
-									.children(
-										h.img.attrs({
-											alt: dish.alt,
-											decoding: 'async',
-											height: '360',
-											loading: 'lazy',
-											src: dish.src,
-											width: '360'
-										}),
-										h.h4.children(dish.name)
-									)
-							),
-							...drawEvents(h, MENU)
+					h.ul.children(
+						...Array.map(DISHES, dish =>
+							h.li
+								.class('dish')
+								.children(
+									h.img.attrs({
+										alt: dish.alt,
+										decoding: 'async',
+										height: '360',
+										loading: 'lazy',
+										src: dish.src,
+										width: '360'
+									}),
+									h.h4.children(dish.name)
+								)
+						),
+						...Array.map(MENU, dish =>
+							h.li
+								.class('dish')
+								.children(
+									h.span.class('dish-art').attrs({'aria-hidden': 'true', style: `--art: ${dish.art}`}),
+									h.h4.children(dish.name)
+								)
 						)
 					)
 				),
@@ -397,27 +396,6 @@ export function FestivalPage(h: WebHost) {
 									)
 							)
 						)
-				),
-			h.section
-				.class('credit')
-				.attrs({'aria-labelledby': 'illustrazione-title', id: 'illustrazione'})
-				.children(
-					h.h2.attr('id', 'illustrazione-title').children('Illustrazione'),
-					h.p.children(
-						'Illustrazione generata e modificata a partire dalla fotografia ',
-						h.a
-							.attr(
-								'href',
-								'https://commons.wikimedia.org/wiki/File:Chiesa_di_Santa_Maria_Assunta_(Martignacco)_01.jpg'
-							)
-							.children('Chiesa di Santa Maria Assunta (Martignacco) 01'),
-						' di Threecharlie, distribuita con licenza ',
-						h.a
-							.attrs({href: 'https://creativecommons.org/licenses/by-sa/4.0/deed.it', rel: 'license'})
-							.children('CC BY-SA 4.0'),
-						'.'
-					),
-					h.a.class('back').attr('href', '#festa').children('Torna alla festa')
 				)
 		)
 	)
