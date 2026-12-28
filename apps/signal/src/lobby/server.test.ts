@@ -363,7 +363,7 @@ function trackOvershoot(
 	out.has = true
 }
 
-function measureFreeze(rttMs: number) {
+function measureFreeze(rttMs: number, seconds = 1.5) {
 	const oneWay = Number.max(1, Number.round((rttMs * 0.5 * HZ) / 1000, 0))
 	const lobby = newLobby(0)
 	const state = {
@@ -407,7 +407,7 @@ function measureFreeze(rttMs: number) {
 	)
 	const input = new ActorInput()
 	const freezeStart = 2 * HZ
-	const freezeEnd = freezeStart + Number.round(1.5 * HZ, 0)
+	const freezeEnd = freezeStart + Number.round(seconds * HZ, 0)
 	const check = {answeredTick: -1, beforeZ: 0, minAfterZ: Infinity, rightAfterZ: 0}
 	const here = new Dashes()
 	const there = new Dashes()
@@ -890,6 +890,17 @@ describe('one lobby', () => {
 			assert.deepStrictEqual(check.here, check.there)
 		}
 	})
+
+	it.each([0.1, 0.15, 0.2, 0.25, 0.3, 0.5, 0.8])(
+		'begins a dash asked for right after a stall of %d s once, in the same step here and there',
+		seconds => {
+			for (const rttMs of [40, 80, 150, 300]) {
+				const check = measureFreeze(rttMs, seconds)
+				assert.strictEqual(check.here.length, 1)
+				assert.deepStrictEqual(check.here, check.there)
+			}
+		}
+	)
 
 	it('keeps a friend pulled by a hook smooth on both screens at 40, 80 and 150 ms', () => {
 		for (const rttMs of [40, 80, 150]) {

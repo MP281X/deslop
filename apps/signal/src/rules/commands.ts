@@ -99,6 +99,13 @@ export class Commands {
 		return this.has(tick)
 	}
 
+	// What he held last, without a press.
+	hold(out: ActorInput) {
+		out.steer(this.latestStick)
+		out.ask(gestureOfLock(this.latestLock))
+		return out
+	}
+
 	// The last quarter of a second, only where something changed: a gap on one connection cannot swallow a cut.
 	packet(end: number) {
 		const writer = new Writer(LONGEST)

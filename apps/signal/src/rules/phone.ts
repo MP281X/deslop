@@ -305,6 +305,7 @@ export class Phone {
 	readonly slot: number
 	private readonly ahead = makeInputs()
 	private readonly commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
+	private readonly held = new ActorInput()
 	private readonly neutral = new ActorInput()
 	private joined = -1
 	private readonly marks: readonly Mark[] = Array.makeBy(ACTORS, () => new Mark())
@@ -632,7 +633,7 @@ export class Phone {
 		read: (tick: number) => ActorInput,
 		send: (tick: number, bytes: Uint8Array<ArrayBuffer>) => void
 	) {
-		// The first picture after a page freeze can come before the news that waited. Its steps are long over:
+		// The first picture after a stall can come before the news that waited. Its steps are long over:
 		// a dash asked for in them would begin here and be taken back.
 		if (line.woke && line.estimate > line.clock + 2 * WAIT) return
 		const settled = this.closed.m.tick
@@ -652,7 +653,7 @@ export class Phone {
 			this.freezeGraceUntil = settled + 2 * WAIT
 			this.paint()
 		}
-		const grace = settled <= this.freezeGraceUntil
+		const grace = line.woke || settled <= this.freezeGraceUntil
 		// The last ping can be stale. Give each picture one open block, but
 		// never play on for seconds without the server hearing the stick.
 		const latest = grace ? Infinity : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
@@ -664,13 +665,11 @@ export class Phone {
 		// If the lobby has advanced past our last packet while we are awake and sending,
 		// keep sending the stick but show what it settled, not a walk it never heard.
 		this.stranded = !grace && settled > line.heard && line.clock - line.heard > WAIT
-		const until = Number.min(target, this.now + WAIT)
-		const ticks = larger(0, until - this.now)
 		// Always advance replay strictly faster than the picture's ticks so even 20 fps phones catch up,
 		// without multiplying replay by 3 per tick (12-18 steps in one slow picture).
-		this.replayLeft = ticks + 2
+		this.replayLeft = clamp(target - this.now, 0, WAIT) + 2
 		this.inPlay = true
-		while (this.now < until) {
+		while (this.now < target) {
 			this.follow(target, read)
 			if (this.now % BLOCK === 0) send(this.now, this.mine.packet(this.now))
 		}
@@ -679,11 +678,14 @@ export class Phone {
 	}
 
 	// Do not drain a live gesture into the steps before the welcome, or the news after a freeze, reached us.
-	// Those steps may already be settled with neutral input.
+	// Those steps may already be settled with neutral input. After a shorter stall the steps that are over by now go on with
+	// what he held, as the server guessed, and a press waits for the first one still open.
 	follow(target: number, read: (tick: number) => ActorInput) {
 		if (this.joined < 0) this.joined = target
 		const tick = Number.increment(this.now)
-		this.advance(tick, tick < this.joined ? this.neutral : read(tick))
+		if (tick < this.joined) this.advance(tick, this.neutral)
+		else if (tick <= target - BLOCK) this.advance(tick, this.mine.hold(this.held))
+		else this.advance(tick, read(tick))
 	}
 	advance(tick: number, input: ActorInput) {
 		this.now = tick

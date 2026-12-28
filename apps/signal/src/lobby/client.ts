@@ -212,11 +212,9 @@ export class LobbyLink {
 			const dt = clamp(now - this.lastTickMs, 8, 50)
 			this.frameMs = this.frameMs * 0.85 + dt * 0.15
 		}
+		if (this.lastTickMs > 0 && now - this.lastTickMs > 100) this.wokeMs = now
 		this.lastTickMs = now
-		if (froze) {
-			this.unheardSinceMs = now
-			this.wokeMs = now
-		}
+		if (froze) this.unheardSinceMs = now
 		Option.map(this.phone, phone => {
 			// Lead the server clock by one-way trip, observed jitter, frame cadence and one block so inputs arrive on time
 			// without missing presses or pushing enemy announcements further ahead than needed.
