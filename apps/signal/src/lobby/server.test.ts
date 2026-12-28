@@ -42,11 +42,11 @@ const STALLED = 2
 const LEAD = 2
 // 150 ms in each direction.
 const DELAY = 18
-const FAR = {dashes: false, delay: DELAY, late: 0}
+const FAR = {dashes: 0, delay: DELAY, late: 0}
 
 type Connection = {
-	// He does nothing but dash, far more often than he can.
-	readonly dashes: boolean
+	// He does nothing but dash: steps between two presses.
+	readonly dashes: number
 	// Steps each way, and how many more what he asks takes in every other second.
 	readonly delay: number
 	readonly late: number
@@ -79,11 +79,11 @@ class Friend {
 	private readonly input = new ActorInput()
 	private readonly lobby: Lobby
 	private readonly delay: number
-	private readonly dashes: boolean
+	private readonly dashes: number
 	private readonly late: number
 	readonly dashed = new Dashes()
 	readonly blows = Array.empty<WireEvent>()
-	private phone: Option.Option<Phone> = Option.none()
+	phone: Option.Option<Phone> = Option.none()
 
 	constructor(lobby: Lobby, key: string, options: Connection) {
 		this.lobby = lobby
@@ -147,14 +147,14 @@ class Friend {
 			this.input.word = tick === 65 ? Word.Cut : Word.None
 			return
 		}
-		if (this.dashes) {
+		if (this.dashes > 0) {
 			// Up to the enemy, and back from every blow.
 			const me = Option.getOrThrow(this.open.live.m.fighter(this.slot))
 			const pace = me.range > 2.4 ? 0.9 : 0
 			this.input.x = Math.sin(me.toward) * pace
 			this.input.z = Math.cos(me.toward) * pace
 			this.input.way = me.toward + Math.PI
-			this.input.word = tick % 13 === 0 ? Word.Dodge : Word.None
+			this.input.word = tick % this.dashes === 0 ? Word.Dodge : Word.None
 			return
 		}
 		this.input.x = Math.sin(tick * 0.04 + this.slot) * 0.7
@@ -582,7 +582,7 @@ describe('one lobby', () => {
 	])('never takes back a dash that began on a phone $ms ms away and heard $late steps late', row => {
 		const lobby = newLobby(1)
 		const friend = new Friend(lobby, 'friend-one', {
-			dashes: true,
+			dashes: 13,
 			delay: Math.ceil((row.ms * HZ) / 1000),
 			late: row.late === 0 ? 0 : 2 * BLOCK + row.late
 		})
@@ -614,6 +614,39 @@ describe('one lobby', () => {
 			Array.filter(waited, step => !dashed.plays(step)),
 			[]
 		)
+	})
+
+	it.each([
+		{late: 2, ms: 40},
+		{late: 2, ms: 80},
+		{late: 2, ms: 150},
+		{late: 8, ms: 40},
+		{late: 8, ms: 80},
+		{late: 8, ms: 150},
+		{late: 6, ms: 40},
+		{late: 6, ms: 80},
+		{late: 6, ms: 150}
+	])('goes on showing a dash heard $late steps late from $ms ms away', row => {
+		const lobby = newLobby(0)
+		const friend = new Friend(lobby, 'friend-one', {
+			dashes: 125,
+			delay: Math.ceil((row.ms * HZ) / 1000),
+			late: 2 * BLOCK + row.late
+		})
+		const seen = {least: 0, pause: 0}
+		forRange(0, 12 * HZ, () => {
+			lobby.pulse()
+			friend.play()
+			const pause = Option.match(friend.phone, {
+				onNone: Function.constant(0),
+				onSome: phone =>
+					Option.match(phone.live.m.fighter(friend.slot), {onNone: Function.constant(0), onSome: me => me.pause})
+			})
+			seen.least = Number.min(seen.least, pause - seen.pause)
+			seen.pause = pause
+		})
+		assert.isAbove(lobby.seats[friend.slot]?.commands.refused ?? 0, 0)
+		assert.isAtLeast(seen.least, -BLOCK)
 	})
 
 	it('goes on without somebody silent, and keeps his place for twenty seconds', () => {

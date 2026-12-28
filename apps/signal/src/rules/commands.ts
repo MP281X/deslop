@@ -20,6 +20,14 @@ const LONGEST = 5 + WAIT * (3 + GESTURE)
 const AHEAD = HZ / 2
 
 export const CHANGES = 3
+// Steps a press may be late and still count.
+export const LET_IN = 12
+
+// A parry or a guard that is late is none.
+export function letsIn(gesture: number) {
+	const word = wordOfGesture(gesture)
+	return word !== Word.None && word !== Word.Parry && word !== Word.Guard
+}
 
 export type Asked = {readonly gesture: number; readonly stick: number}
 
@@ -181,7 +189,7 @@ export class Commands {
 		const word = wordOfGesture(asked.gesture)
 		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
 		this.past = tick
-		return word !== Word.None && word !== Word.Parry && word !== Word.Guard && settled - tick <= 12
+		return letsIn(asked.gesture) && settled - tick <= LET_IN
 	}
 
 	// Move a slightly late action press onto the next open step so brief jitter never swallows a gesture.

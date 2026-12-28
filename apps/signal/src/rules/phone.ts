@@ -2,7 +2,7 @@
 import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
-import {Commands, readChanges} from './commands.ts'
+import {Commands, LET_IN, letsIn, readChanges} from './commands.ts'
 import {exactHypot} from './exact.ts'
 import {FRAME, Mark, readFrame} from './frame.ts'
 import type {WireEvent} from './frame.ts'
@@ -306,6 +306,7 @@ export class Phone {
 	private readonly ahead = makeInputs()
 	private readonly commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
 	private readonly held = new ActorInput()
+	private readonly missed = {gesture: 0, last: 0, step: 0}
 	private readonly neutral = new ActorInput()
 	private joined = -1
 	private readonly marks: readonly Mark[] = Array.makeBy(ACTORS, () => new Mark())
@@ -348,6 +349,7 @@ export class Phone {
 			if (Option.exists(this.closed.m.fighter(this.slot), fighter => fighter.hook.towed || fighter.act.flies)) {
 				this.towGraceUntil = Number.max(this.towGraceUntil, this.now + 2 * WAIT)
 			}
+			this.heed(tick)
 			this.checkDiverged(tick)
 			this.recordFriends(tick)
 		}
@@ -523,6 +525,22 @@ export class Phone {
 		clearTicks(this.ranTick)
 		this.renewing = false
 		this.since = -Infinity
+	}
+
+	// A press that came too late for its step is let in at one of the next: played again, it is asked for there too, or what it
+	// began here would be gone until the news of it.
+	private heed(tick: number) {
+		if (this.truth.control[this.slot]?.word !== Word.None) {
+			this.missed.gesture = 0
+			return
+		}
+		const asked = this.mine.asked(tick)
+		if (letsIn(asked.gesture)) {
+			this.missed.gesture = asked.gesture
+			this.missed.last = tick + LET_IN
+		}
+		this.missed.step = Number.increment(tick)
+		if (tick > this.missed.last) this.missed.gesture = 0
 	}
 
 	private checkDiverged(tick: number) {
@@ -712,11 +730,17 @@ export class Phone {
 		}
 	}
 
+	private asksAgain(tick: number, input: ActorInput) {
+		if (tick !== this.missed.step || this.missed.gesture === 0 || input.word !== Word.None) return
+		input.ask(this.missed.gesture)
+	}
+
 	private run(tick: number, game: Game, inputs: readonly ActorInput[]) {
 		Array.forEach(inputs, (input, slot) => {
 			const commands = this.commands[slot]
 			if (commands?.has(tick) === true) commands.get(tick, input)
 			else input.done()
+			if (slot === this.slot) this.asksAgain(tick, input)
 		})
 		game.step(inputs)
 	}
