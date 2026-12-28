@@ -21,7 +21,7 @@ import type {Cause} from 'effect'
 
 import {openWorld} from './checkpoint.ts'
 import {LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
-import type {Feeling, LobbyInput, LobbyJoin, SeatKey, StartRecord} from './contract.ts'
+import type {LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
 import type {Lobby, Line} from './room.ts'
 
 import {City} from '#rules/city.ts'
@@ -32,9 +32,7 @@ import {HZ} from '#rules/wire.ts'
 export type Socket = {readonly id: number}
 class Peer {
 	connected = false
-	felt = false
 	nextJoin = 0
-	started = false
 }
 
 type Connection = {readonly peer: Peer; readonly slot: number}
@@ -45,13 +43,6 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 	const originMsRef = MutableRef.make((yield* nowMs) - (lobby.clock * 1000) / HZ)
 	const online = MutableHashMap.empty<SeatKey, Connection>()
 	const peers = new WeakMap<Socket, Peer>()
-	const nextRecord = MutableRef.make(0)
-	const mayRecord = Effect.gen(function* () {
-		const now = yield* nowMs
-		if (now < nextRecord.current) return false
-		nextRecord.current = now + 5000
-		return true
-	})
 	function peerOf(socket: Socket) {
 		const known = peers.get(socket)
 		if (Predicate.isNotUndefined(known)) return known
@@ -119,12 +110,6 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
 				if (active?.peer === peerOf(socket)) lobby.again(active.slot)
 			}),
-		feel: Effect.fnUntraced(function* (feeling: Feeling, socket: Socket) {
-			const peer = peerOf(socket)
-			if (peer.felt) return
-			peer.felt = true
-			if (yield* mayRecord) yield* Effect.logInfo('A device played for ten seconds', feeling)
-		}),
 		input: Effect.fn('WorldLobby.input', {sampled: false})(function* (payload: LobbyInput) {
 			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
 			if (Predicate.isNotUndefined(active) && !lobby.hear(active.slot, payload.packet)) {
@@ -149,13 +134,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 					)
 				}
 			}),
-		ping: Effect.sync(() => lobby.clock),
-		start: Effect.fnUntraced(function* (record: StartRecord, socket: Socket) {
-			const peer = peerOf(socket)
-			if (peer.started) return
-			peer.started = true
-			if (yield* mayRecord) yield* Effect.logInfo('A device started the game', record)
-		})
+		ping: Effect.sync(() => lobby.clock)
 	}
 })
 

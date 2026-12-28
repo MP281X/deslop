@@ -53,6 +53,7 @@ import {Sun} from './sun.ts'
 
 import {atNum, clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
+import {timed} from '#stage/watch.ts'
 
 const FLASH = [
 	[0.8, 0.74, 0.98, 0.16],
@@ -1222,6 +1223,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU is unavailable in this browser'}))
 	}
 	const gpu = navigator.gpu
+	const asked = performance.now()
 	const adapter = yield* Effect.tryPromise({
 		catch: cause => new RenderError({cause, message: 'Could not request WebGPU adapter'}),
 		try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
@@ -1492,6 +1494,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{concurrency: 'unbounded'}
 		)
 	)
+	timed('device', asked)
+	const compiled = performance.now()
 	const [
 		soil,
 		river,
@@ -1595,6 +1599,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		{concurrency: 'unbounded'}
 	)
 
+	timed('landPrograms', compiled)
 	const owned = Array.empty<GPUBuffer | GPUTexture>()
 	function own(resource: GPUBuffer | GPUTexture) {
 		owned[owned.length] = resource
@@ -1763,6 +1768,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 
 	const finishesReady = yield* Fiber.join(finishes)
+	timed('blockPrograms', compiled)
+	const figures = performance.now()
 	const cast = yield* createCast({
 		common: commonWgsl,
 		depthFormat,
@@ -1775,6 +1782,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		shadowLayout: basicLayout
 	})
 
+	timed('figurePrograms', figures)
 	const stream = createStreams({actorLayout, book, device, landLayout: geoLayout, own, stats})
 	const tileSize = 192
 	const side = 8

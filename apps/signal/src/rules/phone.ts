@@ -108,6 +108,8 @@ export class Phone {
 	readonly live: Game
 	readonly mine: Commands
 	now = 0
+	// Hears when catching up with the server begins and ends.
+	onReplay: (begins: boolean) => void = Function.constVoid
 	show: Option.Option<(event: WireEvent) => void> = Option.none()
 	readonly shown: readonly Shown[]
 	readonly slot: number
@@ -255,7 +257,11 @@ export class Phone {
 		this.now = tick
 		this.mine.put(tick, input)
 		const behind = this.closed.m.tick >= this.since + RENEWS && this.closed.m.tick < tick
-		if (this.renewing || behind) this.renew()
+		if (this.renewing || behind) {
+			this.onReplay(true)
+			this.renew()
+			this.onReplay(false)
+		}
 		if (this.live.m.tick < tick) this.run(tick, this.live, this.ahead)
 		if (tick % (HZ / PICTURES) === 0 || this.shown[this.slot]?.returned !== this.live.v[this.slot]?.returned) {
 			this.paint()

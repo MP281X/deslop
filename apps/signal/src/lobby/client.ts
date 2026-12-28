@@ -6,6 +6,7 @@ import {
 	Duration,
 	Effect,
 	FiberSet,
+	Function,
 	Layer,
 	Match,
 	Number,
@@ -25,7 +26,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import {LobbyInput, LobbyJoin, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
-import type {Feeling, LobbyEvent, StartRecord} from './contract.ts'
+import type {LobbyEvent} from './contract.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
 import {currentRules} from '#rules/game.ts'
@@ -74,6 +75,12 @@ export class LobbyLink {
 	readonly away = new Float64Array(FRIENDS)
 	onEvent: Option.Option<(event: WireEvent) => void> = Option.none()
 	phone: Option.Option<Phone> = Option.none()
+	// What it costs and does, for who measures the play.
+	onReceived: (ms: number) => void = Function.constVoid
+	onReplay: (begins: boolean) => void = Function.constVoid
+	onState: () => void = Function.constVoid
+	private silence = 0
+	private wrong = 0
 	pingMs = Infinity
 	full = false
 	ready = false
@@ -81,7 +88,6 @@ export class LobbyLink {
 
 	readonly makeGame: () => Game
 	private readonly clockService: Clock.Clock
-	private readonly feelings: Queue.Queue<Feeling>
 	private readonly key: SeatKey
 	private readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
 	// The server's state begins the game anew on every connection, and corrects it from then on.
@@ -96,26 +102,21 @@ export class LobbyLink {
 		return Option.isSome(this.phone) && (!this.ready || this.nowMs() - this.received > 450)
 	}
 	private readonly reconnects: Queue.Queue<void>
-	private readonly starts: Queue.Queue<StartRecord>
 
 	private constructor(options: {
 		readonly clockService: Clock.Clock
 		readonly doubts: Queue.Queue<void>
-		readonly feelings: Queue.Queue<Feeling>
 		readonly key: SeatKey
 		readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
 		readonly makeGame: () => Game
 		readonly reconnects: Queue.Queue<void>
-		readonly starts: Queue.Queue<StartRecord>
 	}) {
 		this.clockService = options.clockService
 		this.doubts = options.doubts
-		this.feelings = options.feelings
 		this.key = options.key
 		this.lanes = options.lanes
 		this.makeGame = options.makeGame
 		this.reconnects = options.reconnects
-		this.starts = options.starts
 	}
 
 	static readonly make = Effect.fnUntraced(function* (makeGame: () => Game) {
@@ -133,26 +134,27 @@ export class LobbyLink {
 		)
 		const clockService = yield* Clock.Clock
 		const doubts = yield* Queue.sliding<void>(1)
-		const feelings = yield* Queue.sliding<Feeling>(2)
 		const lanes = yield* Effect.all(
 			Array.makeBy(LANES, () => Queue.sliding<Uint8Array<ArrayBuffer>>(1)),
 			{concurrency: 1}
 		)
 		const reconnects = yield* Queue.sliding<void>(1)
-		const starts = yield* Queue.sliding<StartRecord>(2)
-		return new LobbyLink({clockService, doubts, feelings, key, lanes, makeGame, reconnects, starts})
+		return new LobbyLink({clockService, doubts, key, lanes, makeGame, reconnects})
 	})
 
 	nowMs() {
 		return Duration.toMillis(Duration.nanos(this.clockService.monotonicTimeNanosUnsafe()))
 	}
 
-	feel(feeling: Feeling) {
-		Queue.offerUnsafe(this.feelings, feeling)
-	}
-
-	reportStart(record: StartRecord) {
-		Queue.offerUnsafe(this.starts, record)
+	// Since the last window ended: the longest the server was silent, and how often the fight was not what it said.
+	network(window: {readonly ends: boolean}) {
+		const silence = Number.round(this.silence, 0)
+		const wrong = this.wrong
+		if (window.ends) {
+			this.silence = 0
+			this.wrong = 0
+		}
+		return {ping: this.pingMs < Infinity ? Number.round(this.pingMs, 0) : -1, silence, wrong}
 	}
 
 	tick(now: number, readInput: (tick: number) => ActorInput) {
@@ -160,6 +162,7 @@ export class LobbyLink {
 		Option.map(this.phone, phone => {
 			const estimate = this.serverStep + Math.floor(((now - this.atMs) * HZ) / 1000)
 			if (phone.faults > this.faults) {
+				this.wrong += phone.faults - this.faults
 				this.faults = phone.faults
 				Queue.offerUnsafe(this.doubts, undefined)
 			}
@@ -195,6 +198,7 @@ export class LobbyLink {
 						if (!currentRules(seed)) {
 							return yield* DecompressError.make({cause: seed.length, message: 'Checkpoint from different rules'})
 						}
+						this.onState()
 						if (this.begun) {
 							Option.map(this.phone, phone => {
 								phone.realign(seed)
@@ -203,6 +207,9 @@ export class LobbyLink {
 							return
 						}
 						const next = new Phone(this.makeGame, checkpoint.slot, seed)
+						next.onReplay = begins => {
+							this.onReplay(begins)
+						}
 						next.show = Option.some(told => {
 							Option.map(this.onEvent, hear => {
 								hear(told)
@@ -231,10 +238,13 @@ export class LobbyLink {
 			Packet: packet =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
-						this.received = this.nowMs()
+						const now = this.nowMs()
+						this.silence = Number.max(this.silence, now - this.received)
+						this.received = now
 						this.clock = packet.clock
 						this.heard = Number.max(this.heard, packet.heard)
 						phone.receive(packet.bytes)
+						this.onReceived(this.nowMs() - now)
 					})
 				})
 		})
@@ -288,14 +298,6 @@ export class LobbyLink {
 					)
 				)
 
-				const feeler = Stream.runForEach(Stream.fromQueue(this.feelings), feeling =>
-					Effect.ignore(client('lobby.feel', {feeling}), {log: 'Debug', message: 'Telemetry skipped'})
-				)
-
-				const starter = Stream.runForEach(Stream.fromQueue(this.starts), record =>
-					Effect.ignore(client('lobby.start', {record}), {log: 'Debug', message: 'Start record skipped'})
-				)
-
 				// A sleeping radio can leave a socket open even before the first checkpoint arrives.
 				const events = client('lobby.join', LobbyJoin.make({key: this.key})).pipe(
 					Stream.tapError(error =>
@@ -339,8 +341,6 @@ export class LobbyLink {
 							pinger,
 							goodbye,
 							doubter,
-							feeler,
-							starter,
 							Predicate.isNotUndefined(laneZero)
 								? Stream.runForEach(Stream.fromQueue(laneZero), packet =>
 										Effect.ignore(client('lobby.input', LobbyInput.make({key: this.key, packet})), {
