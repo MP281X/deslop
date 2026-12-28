@@ -214,8 +214,8 @@ export class Faces {
 		const p = id * 4
 		const mesh = q.slots[u32(q.meta, p)]?.mesh
 		if (Predicate.isUndefined(mesh) || mesh === 23 || (view.square && mesh !== 0 && mesh !== 4)) return
-		const form = phase === 8 ? (this.shapes[mesh]?.coarse ?? mesh) : 0
-		const shape = this.shapes[view.square ? mesh : form]
+		// Its own form: the box round a slanted wall or a gable stands out of it and would shade it in stripes.
+		const shape = this.shapes[phase === 8 ? (this.shapes[mesh]?.coarse ?? mesh) : mesh]
 		if (Predicate.isUndefined(shape)) return
 		if (
 			!view.sees(
@@ -230,7 +230,7 @@ export class Faces {
 		this.write(
 			id,
 			shape,
-			phase === 1 || (phase === 8 && form === 0) ? this.sides(b, id, phase, shape.faces) : shape.faces
+			(phase === 1 || phase === 8) && shape === this.shapes[0] ? this.sides(b, id, phase, shape.faces) : shape.faces
 		)
 	}
 	project(pass: Brush, b: ResidentBlock, view: MapView, phase: number, code = 0, part = -1) {
