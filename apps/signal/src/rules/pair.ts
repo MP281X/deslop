@@ -76,7 +76,7 @@ export class Pair {
 		const z = this.q.place.z - this.p.place.z
 		const far = exactHypot(x, z)
 		const safe = far === 0 ? 1 : far
-		if (Math.abs(this.apart) >= 1.4) return
+		if (Math.abs(this.apart) >= 1.4 || this.covers) return
 		if (this.rivals) {
 			this.keepRoom(x, z, safe)
 		} else if (far < FRIENDLY) {
@@ -86,6 +86,11 @@ export class Pair {
 			yieldTo(this.p, this.q, -dx, -dz, by)
 			yieldTo(this.q, this.p, dx, dz, by)
 		}
+	}
+
+	// A sheet comes down on him: neither gives way.
+	private get covers() {
+		return this.p.act.soars || this.q.act.soars
 	}
 
 	private get tumbles() {
@@ -112,7 +117,7 @@ export class Pair {
 
 	// Whoever is in the other is moved out sideways, in the same step.
 	solve(nth: number) {
-		if (!this.rivals || !this.p.firm || !this.q.firm) return false
+		if (!this.rivals || this.covers || !this.p.firm || !this.q.firm) return false
 		const x = this.p.place.x - this.q.place.x
 		const z = this.p.place.z - this.q.place.z
 		if (exactHypot(x, z) > 3) return false

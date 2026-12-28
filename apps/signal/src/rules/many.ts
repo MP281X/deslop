@@ -20,6 +20,7 @@ import {Pair, footing} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
+import {TornMind} from './torn-mind.ts'
 import {ACTORS, FRIENDS, HZ} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
@@ -218,6 +219,7 @@ export class Many {
 	private mindOf(fighter: Fighter, dice: Dice) {
 		if (fighter.kind.name === 'caged') return new CagedMind(fighter, this, dice)
 		if (fighter.kind.name === 'half') return new HalfMind(fighter, this, dice)
+		if (fighter.kind.name === 'torn') return new TornMind(fighter, this, dice)
 		return new FoeMind(fighter, this, dice)
 	}
 

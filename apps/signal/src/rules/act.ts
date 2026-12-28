@@ -118,6 +118,8 @@ export class Act {
 	reach = 1
 	ring = 0
 	sign = false
+	// It went through one who stood as a line.
+	slipped = false
 	readonly steps: readonly Step[]
 	struck = false
 	t = 0
@@ -233,6 +235,26 @@ export class Act {
 		return this.def.hold > 0 && this.def.power > 0
 	}
 
+	// Seconds until a moment of it, also through a wait drawn out.
+	until(moment: number) {
+		const [from, till] = this.def.stretch
+		const left = (moment - this.t) / this.rate
+		return this.t >= from && this.t < till ? (till - this.t) / this.rate + (moment - till) : left
+	}
+
+	// A sheet over him or flat on the ground.
+	get soars() {
+		return this.t > this.def.soars.over && this.t < this.def.soars.up
+	}
+
+	get liesFlat() {
+		return this.t > this.def.soars.lands && this.t < this.def.soars.up
+	}
+
+	slips() {
+		this.slipped = true
+	}
+
 	// How fast it lets him turn. Loading, one sees him turn.
 	get swiftest() {
 		if (this.heavy) return this.let ? 11 : 7.5
@@ -277,6 +299,7 @@ export class Act {
 		this.reach = tape.num(this.reach)
 		this.ring = tape.num(this.ring)
 		this.sign = tape.flag({on: this.sign})
+		this.slipped = tape.flag({on: this.slipped})
 		// The same length for every move: whatever is kept after it has its place.
 		for (const nth of STEPS) (this.steps[nth] ?? NO_STEP).keep(tape)
 		this.struck = tape.flag({on: this.struck})

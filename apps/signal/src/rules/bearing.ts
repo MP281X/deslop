@@ -512,7 +512,7 @@ export class Bearing {
 	private walkAlong(pace: number) {
 		const phase = this.body.feet.phase * 2 * Math.PI
 		const middle = this.body.feet.duty * Math.PI
-		this.gait.goes = this.body.feet.gone
+		this.gait.goes = this.body.kind.glides ? 0 : this.body.feet.gone
 		this.gait.bob = exactCos(2 * (phase - middle))
 		this.gait.sway = exactCos(phase - middle)
 		this.gait.hips = -bySpeed(pace, HIPS) * RAD * exactCos(phase - 0.12) * this.gait.goes
@@ -558,7 +558,7 @@ export class Bearing {
 				0.078 *
 				this.body.k *
 				larger(this.gait.goes, 0.5)
-		if (this.body.feet.mode === 'go') return nominal
+		if (this.body.feet.mode === 'go' || this.body.kind.glides) return nominal
 		return Array.reduce(this.body.feet.pair, nominal, (top, foot) => {
 			if (!foot.down) return top
 			const ankle = foot.stand(this.pulled, (this.body.act.on ? 40 : 26) * RAD)

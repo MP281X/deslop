@@ -15,10 +15,12 @@ import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion, Pose} from './motion.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
+import {TORN_CARRY, TORN_MOTIONS, TORN_SPENT} from './motions-torn.ts'
 import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
-import {CAGED, FOE, HALF, HERO, Rig} from './skeleton.ts'
+import {CAGED, FOE, HALF, HERO, Rig, TORN} from './skeleton.ts'
 import type {Build} from './skeleton.ts'
 import type {Tape} from './tape.ts'
+import {Tear} from './tear.ts'
 import {Vec} from './vector.ts'
 
 // Metres a second up, metres a second squared down: a metre high, 0.63 s long.
@@ -29,12 +31,14 @@ const HARD = 9.5
 const PIVOT = 5
 const NOTHING = new Act('')
 
-export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half'])
+export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn'])
 
 export type Kind = {
 	readonly build: Build
 	readonly carry: Motion
 	readonly foe: boolean
+	// It takes no steps.
+	readonly glides: boolean
 	// Its life and its hidden balance against the first enemy's.
 	readonly holds: number
 	readonly lives: number
@@ -54,6 +58,7 @@ export const HERO_KIND: Kind = {
 	build: HERO,
 	carry: HERO_CARRY,
 	foe: false,
+	glides: false,
 	holds: 1,
 	lives: 1,
 	motions: HERO_MOTIONS,
@@ -69,6 +74,7 @@ export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
 		build: FOE,
 		carry: FOE_CARRY,
 		foe: true,
+		glides: false,
 		holds: 1,
 		lives: 1,
 		motions: FOE_MOTIONS,
@@ -82,6 +88,7 @@ export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
 		build: CAGED,
 		carry: CAGED_CARRY,
 		foe: true,
+		glides: false,
 		holds: 1.3,
 		lives: 1.3,
 		motions: CAGED_MOTIONS,
@@ -95,6 +102,7 @@ export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
 		build: HALF,
 		carry: HALF_CARRY,
 		foe: true,
+		glides: false,
 		holds: 1.3,
 		lives: 1.4,
 		motions: HALF_MOTIONS,
@@ -103,6 +111,20 @@ export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
 		spent: HALF_SPENT,
 		stout: true,
 		weight: 300
+	},
+	{
+		build: TORN,
+		carry: TORN_CARRY,
+		foe: true,
+		glides: true,
+		holds: 1.1,
+		lives: 1.4,
+		motions: TORN_MOTIONS,
+		name: 'torn',
+		runs: false,
+		spent: TORN_SPENT,
+		stout: false,
+		weight: 25
 	}
 ]
 
@@ -227,6 +249,7 @@ export abstract class Body {
 	slack = 0
 	swayX = 0
 	swayZ = 0
+	readonly tear = new Tear()
 	time: number
 	// The hips turned against the way it faces.
 	twist = 0
@@ -428,6 +451,7 @@ export abstract class Body {
 		}
 		// A rescue moves the skeleton and the body on the same tick.
 		this.ground.shore(elapsed)
+		if (this.kind.glides) this.tear.pass(this.act, dt)
 		this.pose(dt)
 	}
 
@@ -498,7 +522,8 @@ export abstract class Body {
 		const against =
 			this.velocity.x * this.contact.way.x + this.velocity.z * this.contact.way.z <
 			0.7 * exactHypot(this.velocity.x, this.velocity.z) * exactHypot(this.contact.way.x, this.contact.way.z)
-		const turns = this.kind.runs ? lerp(60, 7, this.tired) : 60
+		const walks = this.kind.glides ? 34 : 60
+		const turns = this.kind.runs ? lerp(60, 7, this.tired) : walks
 		this.pull = !act.on && (against || this.whirl > 0) ? turns : 90
 		this.slowness = 0.018
 		if (act.on) this.drive(act, dt)
@@ -656,7 +681,7 @@ export abstract class Body {
 		const aim = this.whirl > 0 && !this.faces ? this.spun(free) : free
 		const strong = act.on && stiff < 20 ? 170 : 420
 		this.yawSpeed += clamp((aim - this.yawSpeed) * stiff * 2.4, -strong, strong) * dt
-		if (!act.on && this.alt <= 0) this.waitForFeet(dt)
+		if (!act.on && this.alt <= 0 && !this.kind.glides) this.waitForFeet(dt)
 		if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = roundSpeed(act)
 		this.yaw += this.yawSpeed * dt
 	}
@@ -756,7 +781,7 @@ export abstract class Body {
 		this.vy = 0
 		this.bearing.liftSpeed -= smaller(2.4, speed * 0.2)
 		this.feet.land()
-		if (!this.kind.foe || speed > 3) this.tell('land', this.place, speed / RISE)
+		if (!this.kind.foe || (speed > 3 && !this.kind.glides)) this.tell('land', this.place, speed / RISE)
 		if (speed > HARD && act.def.falls === 0 && !this.dead && !act.def.lying) {
 			this.start('thud')
 			this.velocity.x *= 0.25
@@ -843,6 +868,7 @@ export abstract class Body {
 
 	keep(tape: Tape) {
 		this.keepAct(tape)
+		if (this.kind.glides) this.tear.keep(tape)
 		this.alt = tape.num(this.alt)
 		this.balance = tape.num(this.balance)
 		this.base = tape.num(this.base)
