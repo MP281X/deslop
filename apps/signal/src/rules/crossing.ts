@@ -27,6 +27,20 @@ function warning(seconds: number) {
 	return f < 2.35 ? ease((2.35 - f) / 0.35) : 0
 }
 
+export function piston(t: number) {
+	return 1.25 * warning(t)
+}
+export function keel(t: number) {
+	return -1.2 * exactCos((t * (2 * Math.PI)) / 11)
+}
+export function hoist(t: number) {
+	return 8.85 * lift(t)
+}
+export function stride(t: number, leg: {readonly other: boolean}) {
+	const stroke = (((t % 11) + 11) % 11) / 5.5
+	const f = clamp((stroke % 1) * 2 - (leg.other ? 1 : 0))
+	return {along: (stroke >= 1 ? -1 : 1) * 1.2 * Number.decrement(2 * ease(f)), up: 1.25 * exactSin(Math.PI * f) ** 2}
+}
 class Carriage {
 	readonly id: number
 	readonly offset = new Vec()
@@ -42,18 +56,12 @@ class Carriage {
 	}
 
 	private pose(t: number, to: Vec) {
-		if (this.id === PISTON) return to.put(0, 0, 0).add(this.across, 1.25 * warning(t))
+		if (this.id === PISTON) return to.put(0, 0, 0).add(this.across, piston(t))
 		if (this.id === KEEL || this.id === HOIST) {
-			return to
-				.put(0, this.id === HOIST ? 8.85 * lift(t) : 0, 0)
-				.add(this.along, -1.2 * exactCos((t * (2 * Math.PI)) / 11))
+			return to.put(0, this.id === HOIST ? hoist(t) : 0, 0).add(this.along, keel(t))
 		}
-		const stroke = (((t % 11) + 11) % 11) / 5.5
-		const other = this.id === 3 || this.id === 4
-		const f = clamp((stroke % 1) * 2 - (other ? 1 : 0))
-		return to
-			.put(0, 1.25 * exactSin(Math.PI * f) ** 2, 0)
-			.add(this.along, (stroke >= 1 ? -1 : 1) * 1.2 * Number.decrement(2 * ease(f)))
+		const foot = stride(t, {other: this.id === 3 || this.id === 4})
+		return to.put(0, foot.up, 0).add(this.along, foot.along)
 	}
 
 	tick(n: number) {

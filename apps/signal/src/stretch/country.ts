@@ -45,12 +45,7 @@ export function country(buffer: ArrayBuffer): StretchBuildResult {
 		body: {
 			layers: Array.map(source.names(), kind => {
 				if (kind !== 'block') return terrain(source, kind, origin)
-				const names = source.names()
-				const rows = source.doubles()
-				return blocks(
-					source,
-					Option.some(Array.map(names, (name, i) => ({name, row: rows.subarray(i * 13, i * 13 + 13)})))
-				)
+				return blocks(source, {street: false})
 			}),
 			light: Option.none(),
 			mid: origin,

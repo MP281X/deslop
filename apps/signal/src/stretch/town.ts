@@ -36,7 +36,15 @@ export function formsOf(buffer: ArrayBuffer) {
 	return models satisfies readonly BlockModel[]
 }
 
-export function blocks(source: Parcel, actors: BlockLayer['actors']) {
+export function blocks(source: Parcel, location: {readonly street: boolean}) {
+	const names = source.names()
+	const rows = source.doubles()
+	const actors =
+		rows.byteLength === 0
+			? Option.none()
+			: Option.some(
+					Array.map(names, (name, i) => ({name, row: rows.subarray(i * 13, i * 13 + 13), street: location.street}))
+				)
 	const chunks = Uint8Array.from(source.bytes()).buffer
 	const instances = source.floats()
 	const lamps = source.floats()
@@ -56,7 +64,7 @@ export function blocks(source: Parcel, actors: BlockLayer['actors']) {
 export function town(buffer: ArrayBuffer): StretchBuildResult {
 	return {
 		body: {
-			layers: [blocks(new Parcel(buffer), Option.none())],
+			layers: [blocks(new Parcel(buffer), {street: true})],
 			light: Option.none(),
 			mid: [77, 8, 58],
 			origin: [0, 0, 0],

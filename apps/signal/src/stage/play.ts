@@ -58,6 +58,7 @@ import line484 from '#stretch/m484.bin?url'
 import line560 from '#stretch/m560.bin?url'
 import line650 from '#stretch/m650.bin?url'
 import line740 from '#stretch/m740.bin?url'
+import {animate} from '#stretch/motion.ts'
 import sightUrl from '#stretch/sight.bin?url'
 import type {StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
@@ -121,6 +122,10 @@ export type PlayOptions = {
 	readonly opening: OpeningScreen
 	readonly screen: HTMLElement
 	readonly tracker: StartTracker
+}
+
+function seaPlane(metres: number) {
+	return (metres > 87 && metres < 140) || (metres > 224 && metres < 420) ? {plane: [0, 1, 0, 0] as const} : {}
 }
 
 function summarizeFeeling(options: {
@@ -220,6 +225,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		markStartPhase('gpu:start')
 		const paint = MutableRef.make(Option.none<Effects>())
 		const engine: Engine = yield* createEngine(canvas, {
+			animate,
 			effects: pass => {
 				Option.map(paint.current, fx => fx.draw(pass))
 			},
@@ -338,7 +344,8 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				standing
 			}
 
-			const planned = openingDone.current ? loader.plan(city.road.line.metres(focus.x, focus.z)) : []
+			const metres = city.road.line.metres(focus.x, focus.z)
+			const planned = openingDone.current ? loader.plan(metres) : []
 			for (const task of planned) {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
 			}
@@ -365,6 +372,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				glass: (pass, view) => {
 					if (arrival.marks) hands.draw(pass, brushes, view, scene)
 				},
+				...seaPlane(metres),
 				seconds: focus.seconds,
 				state: {
 					...colour,

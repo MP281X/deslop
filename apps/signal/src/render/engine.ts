@@ -2096,7 +2096,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				mask: lists.mask,
 				queue: device.queue,
 				shapes,
-				time: drawOptions.time,
+				time: drawOptions.seconds,
 				view: lists.wide
 			})
 

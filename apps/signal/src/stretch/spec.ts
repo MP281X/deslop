@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 
 import type {FigurePack} from '#figure/packs.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
-import type {BlockDrawing, BlockDrip, BlockLayer, BlockModel} from '#render/pack.ts'
+import type {BlockDrawing, BlockDrip, BlockLayer, BlockModel, MotionRow} from '#render/pack.ts'
 import type {StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
 import type {StretchRenderBody, TerrainLayer} from '#render/streams.ts'
@@ -52,7 +52,7 @@ export type TerrainLayerEncoded = {
 }
 
 export type BlockLayerEncoded = {
-	readonly actors: readonly unknown[] | undefined
+	readonly actors: readonly MotionRow[] | undefined
 	readonly chunks: ArrayBuffer
 	readonly drawing: BlockDrawing | undefined
 	readonly drips: readonly BlockDrip[] | undefined

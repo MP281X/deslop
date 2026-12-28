@@ -110,8 +110,9 @@ export type BlockDrawing = {
 	readonly regions: BlockRegions
 }
 
+export type MotionRow = {readonly name: string; readonly row: Float64Array; readonly street: boolean}
 export type BlockLayer = {
-	readonly actors: Option.Option<readonly unknown[]>
+	readonly actors: Option.Option<readonly MotionRow[]>
 	readonly chunks: ArrayBuffer
 	readonly drawing: Option.Option<BlockDrawing>
 	readonly drips: Option.Option<readonly BlockDrip[]>
