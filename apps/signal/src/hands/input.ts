@@ -209,7 +209,7 @@ export class Input {
 			this.device = 'keys'
 			this.focus = true
 			this.mouse(event.buttons, event.timeStamp)
-			if (document.pointerLockElement !== this.canvas) {
+			if (document.pointerLockElement !== this.canvas && Predicate.hasProperty(this.canvas, 'requestPointerLock')) {
 				this.run(
 					Effect.ignore(
 						Effect.tryPromise({

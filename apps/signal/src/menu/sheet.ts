@@ -138,8 +138,9 @@ export class Sheet {
 	constructor(canvas: HTMLCanvasElement, signal: AbortSignal) {
 		canvas.addEventListener(
 			'pointerdown',
-			() => {
-				if (hand.open) this.open()
+			event => {
+				// A second thumb landing with the menu tap is not a dismissal.
+				if (hand.open && event.isPrimary) this.open()
 			},
 			{signal}
 		)

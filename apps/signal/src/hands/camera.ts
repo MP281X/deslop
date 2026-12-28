@@ -48,7 +48,10 @@ export class Camera {
 	private readonly foe = new SubjectPose()
 	private readonly delta = new Vec()
 	private readonly velocity = new Vec()
-	private readonly last = new Vec(1e9)
+	private fresh = true
+	private reach = 0
+	private yaw = 0
+	private pitch = 0
 	near = 0.1
 
 	constructor(land: Scenery) {
@@ -82,9 +85,8 @@ export class Camera {
 
 	private follow(hero: Framed, dt: number) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
-		const fresh = this.last.distance(hero.place) > 4
-
-		this.last.set(hero.place)
+		const fresh = this.fresh
+		this.fresh = false
 		if (fresh) {
 			this.x.reset(hero.place.x)
 			this.y.reset(level)
@@ -105,8 +107,14 @@ export class Camera {
 		)
 		// In narrower alleys, open the occluder rather than looking down from above.
 		const reach = larger(2.85, length * this.room.reach(this.delta, this.velocity, dt))
+		// A lift or ship moving past a still observer may open, not push the eye.
+		if (fresh || this.velocity.length() > 0.01 || this.yaw !== this.track.yaw || this.pitch !== this.track.pitch) {
+			this.reach = reach
+			this.yaw = this.track.yaw
+			this.pitch = this.track.pitch
+		}
 		if (fresh) this.arm.reset(reach)
-		this.arm.move(reach, dt, this.arm.value > reach ? 7 : 3, 18)
+		this.arm.move(this.reach, dt, this.arm.value > this.reach ? 7 : 3, 18)
 		// Cut away only the space between the eye and an intervening wall.
 		this.near = larger(0.1, this.arm.value - larger(0.85, this.room.clear * length))
 		this.view.eye.sum(at, this.delta, this.arm.value / length)
