@@ -44,7 +44,7 @@ export class Commands {
 	// Defences that came after their step was over.
 	refused = 0
 	private readonly gestures = new Uint32Array(KEPT)
-	private heard = 0
+	heard = 0
 	private past = 0
 	private readonly sticks = new Uint16Array(KEPT)
 	private readonly tags = new Uint32Array(KEPT)

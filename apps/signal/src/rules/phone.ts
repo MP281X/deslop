@@ -10,8 +10,7 @@ import {EnemyPlan} from './game.ts'
 import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
 import {forRange} from './math.ts'
-import {ACTORS, FRIENDS, HZ, makeInputs} from './wire.ts'
-import type {ActorInput} from './wire.ts'
+import {ACTORS, ActorInput, FRIENDS, HZ, makeInputs} from './wire.ts'
 
 // Steps after which what runs ahead is begun again from what is over.
 const RENEWS = 24
@@ -108,6 +107,8 @@ export class Phone {
 	readonly slot: number
 	private readonly ahead = makeInputs()
 	private readonly commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
+	private readonly neutral = new ActorInput()
+	private joined = -1
 	private readonly marks: readonly Mark[] = Array.makeBy(ACTORS, () => new Mark())
 	private readonly next: Game
 	private readonly nextInputs = makeInputs()
@@ -200,6 +201,13 @@ export class Phone {
 		})
 	}
 
+	// Do not drain a live gesture into the steps before the welcome reached us.
+	// Those steps may already be settled with neutral input.
+	follow(target: number, read: (tick: number) => ActorInput) {
+		if (this.joined < 0) this.joined = target
+		const tick = Number.increment(this.now)
+		this.advance(tick, tick < this.joined ? this.neutral : read(tick))
+	}
 	advance(tick: number, input: ActorInput) {
 		this.now = tick
 		this.mine.put(tick, input)

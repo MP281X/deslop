@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // The 105 rules changed a held gesture inside a fixed-size seat. Length alone
 // cannot distinguish old saves. Store both halves exactly, even in a Float64 tape.
-const RULES = [0x7e_23_fb_88, 0x5c_5e_8f_8f] as const
+const RULES = [0xf4_30_69_5b, 0xc3_64_e2_e3] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9

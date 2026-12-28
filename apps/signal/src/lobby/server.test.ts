@@ -25,6 +25,7 @@ class Friend {
 	bytes = 0
 	readonly slot: number
 	private away: readonly {readonly at: number; readonly run: () => void}[] = []
+	private playing = 0
 	private readonly input = new ActorInput()
 	private readonly lobby: Lobby
 	private phone: Option.Option<Phone> = Option.none()
@@ -89,8 +90,11 @@ class Friend {
 		if (Option.isNone(this.phone)) return
 		while (this.open.now < this.lobby.clock + 12) {
 			const tick = Number.increment(this.open.now)
-			this.ask(tick)
-			this.open.advance(tick, this.input)
+			this.open.follow(this.lobby.clock + 12, () => {
+				this.playing = Number.increment(this.playing)
+				this.ask(this.playing)
+				return this.input
+			})
 			if (tick % BLOCK === 0 && (tick / BLOCK) % LANES !== STALLED) this.speak(this.open.mine.packet(tick))
 		}
 	}
@@ -140,7 +144,11 @@ describe('one lobby', () => {
 	it('goes on without somebody silent, and keeps his place for twenty seconds', () => {
 		const lobby = newLobby(0)
 		assert.deepStrictEqual(lobby.connect('player-silent', silent), Option.some(0))
-		forRange(0, 200, () => {
+		forRange(0, 2 * BLOCK, () => {
+			lobby.pulse()
+		})
+		assert.isAbove(lobby.game.m.tick, 0)
+		forRange(2 * BLOCK, 200, () => {
 			lobby.pulse()
 		})
 		assert.isAtLeast(lobby.game.m.tick, 199)

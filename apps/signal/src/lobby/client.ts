@@ -133,7 +133,7 @@ export class LobbyLink {
 			forRange(0, 12, () => {
 				if (phone.now >= target) return
 				const step = Number.increment(phone.now)
-				phone.advance(step, readInput(step))
+				phone.follow(target, readInput)
 				if (step % BLOCK === 0) {
 					const lane = Math.floor(step / BLOCK) % LANES
 					const queue = this.lanes[lane]
@@ -177,9 +177,10 @@ export class LobbyLink {
 						this.phone = Option.some(next)
 						this.begun = true
 						this.faults = 0
-						this.atMs = this.nowMs()
-						this.serverStep = checkpoint.clock
-						this.pingMs = Infinity
+						if (this.pingMs === Infinity) {
+							this.atMs = this.nowMs()
+							this.serverStep = checkpoint.clock
+						}
 						this.ready = true
 					}),
 					{log: 'Warn', message: 'Checkpoint could not be unpacked'}
@@ -315,6 +316,7 @@ export class LobbyLink {
 			Effect.ensuring(
 				Effect.sync(() => {
 					this.begun = false
+					this.pingMs = Infinity
 					this.ready = false
 				})
 			)

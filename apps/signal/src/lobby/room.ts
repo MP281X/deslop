@@ -12,7 +12,10 @@ import {Sight} from '#rules/sight.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from '#rules/wire.ts'
 
 // Steps for which the first word of somebody new is waited for.
-const FIRST_WAIT = 90
+const FIRST_WAIT = 2 * BLOCK
+// A 300 ms trip and three packets of jitter. Even an old stream cannot
+// keep new steps open for longer than this.
+const MAX_BEHIND = HZ * 0.3 + 3 * BLOCK
 // A step late, at most this many are made up for at once.
 const CATCH_UP = 6
 // Steps between two pictures of how all stand.
@@ -106,7 +109,12 @@ export class Seat {
 		return true
 	}
 
-	holdsUp(tick: number) {
+	holdsUp(tick: number, clock: number, nth: number) {
+		if (clock - tick >= MAX_BEHIND) return false
+		// Late first packets: build up delay at half speed instead of stopping all seats.
+		if (nth === 0 && clock % 2 === 0 && this.commands.heard > this.since && this.commands.last <= this.since) {
+			return false
+		}
 		return this.waited && !this.commands.has(tick) && tick > this.since && tick > this.commands.last
 	}
 
@@ -258,9 +266,12 @@ export class Lobby {
 			if (seat.expires(this.clock)) this.game.leave(slot)
 			if ((this.clock + slot * APART) % ANEW === 0) seat.renew()
 		})
-		forRange(0, CATCH_UP, () => {
+		forRange(0, CATCH_UP, nth => {
 			const step = Number.increment(this.game.m.tick)
-			const waits = Array.some(this.seats, (seat, slot) => this.game.m.on[slot] === 1 && seat.holdsUp(step))
+			const waits = Array.some(
+				this.seats,
+				(seat, slot) => this.game.m.on[slot] === 1 && seat.holdsUp(step, this.clock, nth)
+			)
 			if (step <= this.clock && !waits) this.step(step)
 		})
 		if (this.clock % BLOCK === 0) this.flush()
