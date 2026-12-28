@@ -15,6 +15,8 @@ import {f32, forRange} from '#rules/math.ts'
 // Rows of four numbers before the colours in a body's state.
 export const TONES = 241
 export const RIBBONS = 8
+// What bodies are made of, three colours each.
+export const STUFFS = 20
 
 // Exact sun, sky and shade tone table from lab/cast/paint.wgsl.js.
 const CAST_TONES = new Float32Array([
@@ -27,7 +29,9 @@ const CAST_TONES = new Float32Array([
 	0.06, 0, 0.04, 0.028, 0.048, 0, 0.7, 0.535, 0.39, 0, 0.505, 0.375, 0.285, 0, 0.238, 0.172, 0.16, 0, 0.2, 0.15, 0.14,
 	0, 0.14, 0.105, 0.108, 0, 0.07, 0.052, 0.066, 0, 0.44, 0.345, 0.28, 0, 0.32, 0.245, 0.21, 0, 0.165, 0.122, 0.128, 0,
 	0.56, 0.33, 0.23, 0, 0.37, 0.225, 0.18, 0, 0.15, 0.1, 0.11, 0, 0.59, 0.44, 0.325, 0, 0.42, 0.308, 0.24, 0, 0.202,
-	0.148, 0.142, 0
+	0.148, 0.142, 0, 0.47, 0.445, 0.44, 0, 0.33, 0.312, 0.335, 0, 0.15, 0.138, 0.185, 0, 0.56, 0.5, 0.42, 0, 0.4, 0.35,
+	0.315, 0, 0.185, 0.155, 0.18, 0, 0.19, 0.165, 0.18, 0, 0.13, 0.112, 0.14, 0, 0.066, 0.056, 0.088, 0, 0.3, 0.76, 0.96,
+	0, 0.3, 0.76, 0.96, 0, 0.3, 0.76, 0.96, 0
 ])
 
 export type FigureAsset = {readonly look: Look; readonly mesh: FigureMesh}
@@ -214,6 +218,7 @@ export class FigureSlot {
 	private slimSkin: Option.Option<GPUBindGroup> = Option.none()
 	private readonly bindSkin: (geometry: Geometry) => GPUBindGroup
 	readonly local: boolean
+	readonly nth: number
 	grouped = false
 	distance = 0
 	private low = false
@@ -221,7 +226,7 @@ export class FigureSlot {
 	private away = false
 	short = false
 	count = 0
-	readonly words = new Float32Array((TONES + 48) * 4)
+	readonly words = new Float32Array((TONES + STUFFS * 3) * 4)
 	readonly bandWords = new Float32Array(RIBBONS * 64)
 	private readonly bands: GPUBuffer
 	private readonly grids: readonly Grid[]
@@ -229,6 +234,7 @@ export class FigureSlot {
 	private readonly state: GPUBuffer
 
 	constructor(store: FigureStore, layouts: FigureLayouts, model: FigureModel, identity: number) {
+		this.nth = identity
 		this.local = identity === 0
 		this.model = model
 		this.queue = store.device.queue
@@ -318,6 +324,7 @@ export class FigureSlot {
 		this.on = pose.ink < 0.985
 		this.sinks = pose.ink >= 0.42
 		this.words.set(pose.pieces, 0)
+		this.words[TONES * 4 + 19] = pose.light
 		this.dye(pose.colour)
 		this.drape(pose)
 		this.hood(pose)

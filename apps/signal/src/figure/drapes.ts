@@ -20,6 +20,18 @@ const OFF = 0.022
 // How far each piece drifts on its own; nothing holds them to each other.
 const LOOSE = [0.8, 0, 0.7, 0, 1, 0.6, 0.6, 0.45, 0.45, 0, 0, 0, 0, 0.35, 0.35, 0, 0, 0, 0, 0] as const
 
+// Seconds into its fall at which a cage meets the ground.
+const OUT = {die: 0.9, dieback: 0.55} as const
+
+// The light in a cage. From the deadly blow on it sinks and comes back twice, never more: quick flashes hurt some eyes.
+function burns(body: Body) {
+	const {name, t} = body.act
+	const end = name === 'die' || name === 'dieback' ? OUT[name] : 0
+	if (end === 0) return body.dead ? 0 : 1
+	const share = t / end
+	return share >= 1 ? 0 : (1 - 0.5 * share) * (0.55 + 0.45 * exactCos(share * 4 * Math.PI))
+}
+
 class Drift {
 	readonly off = new Vec()
 	private readonly before = new Vec()
@@ -59,7 +71,7 @@ export class Drapes {
 
 	constructor(body: Body, seed: number) {
 		this.body = body
-		this.look = lookOf(body)
+		this.look = lookOf(body.kind)
 		this.sheets = Record.map(this.look.cuts, cut => new Sheet(cut))
 		this.ribbons = Array.map(this.look.bands, band => new Ribbon(band))
 		this.time = seed * 9
@@ -68,6 +80,7 @@ export class Drapes {
 			cloth: Record.map(this.sheets, sheet => new Float32Array(sheet.points.length)),
 			colour: -1,
 			ink: 0,
+			light: 0,
 			pieces: new Float32Array(LOOSE.length * 12),
 			ribbons: Array.map(this.ribbons, ribbon => ({
 				name: ribbon.band.name,
@@ -129,7 +142,7 @@ export class Drapes {
 		})
 		this.limb(8, [5, 7], 0.07)
 		this.limb(9, [6, 8], 0.07)
-		this.limb(10, [5, 6], 0.085)
+		this.limb(10, [5, 6], this.look.shoulders)
 	}
 
 	private limb(capsule: number, ends: readonly [number, number], radius: number) {
@@ -168,6 +181,7 @@ export class Drapes {
 		forRange(0, LOOSE.length, index => {
 			this.place(index, by)
 		})
+		this.pose.light = Option.isSome(this.look.cage) ? burns(this.body) : 0
 		return this.pose
 	}
 

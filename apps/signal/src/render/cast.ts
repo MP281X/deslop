@@ -1,10 +1,10 @@
-import {Array, Effect, MutableHashMap, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
 import {Crowd} from './crowd.ts'
-import {FigureModel, FigureSlot, FigureStore} from './figure.ts'
+import {FigureModel, FigureSlot, FigureStore, STUFFS, TONES} from './figure.ts'
 import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
 
 import {HERO_LOOK} from '#figure/looks.ts'
@@ -40,6 +40,8 @@ export type ActorPose = {
 	// His cloak, -1 for an enemy.
 	colour: number
 	ink: number
+	// Of the light in his chest, 0 to 1.
+	light: number
 	readonly pieces: Float32Array<ArrayBuffer>
 	readonly ribbons: RibbonPose[]
 }
@@ -114,11 +116,16 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		]
 	})
 
+	// How the shaders find one body's rows among several.
+	const rows = `const TONES=${TONES}u;const ROW=${TONES + STUFFS * 3}u;const LAST=${Number.decrement(STUFFS)}u;`
 	const mSkin = options.device.createShaderModule({
-		code: `diagnostic(off, derivative_uniformity);\n${skinShader}`,
+		code: `diagnostic(off, derivative_uniformity);\n${rows}\n${skinShader}`,
 		label: 'cast skin'
 	})
-	const mPaint = options.device.createShaderModule({code: `${options.common}\n${paintShader}`, label: 'cast paint'})
+	const mPaint = options.device.createShaderModule({
+		code: `${options.common}\n${rows}\n${paintShader}`,
+		label: 'cast paint'
+	})
 	const mDepth = options.device.createShaderModule({
 		code: `${options.shadowCommon}\n${shadowShader}`,
 		label: 'cast depth'
@@ -421,6 +428,12 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			pipe(
 				slots,
 				MutableHashMap.get(nth),
+				Option.filter(slot => {
+					if (slot.model.look !== look) slot.hide()
+					return slot.model.look === look
+				}),
+				// Another kind stands in this place now.
+				Option.orElse(() => Array.findFirst(list, slot => slot.nth === nth && slot.model.look === look)),
 				// Made when somebody first stands in it, and never before his kind has arrived.
 				Option.orElse(() =>
 					pipe(
@@ -429,12 +442,12 @@ export const createCast = Effect.fnUntraced(function* (options: {
 						Option.map(model => {
 							const slot = new FigureSlot(store, layouts, model, nth)
 							list[list.length] = slot
-							MutableHashMap.set(slots, nth, slot)
 							return slot
 						})
 					)
 				),
 				Option.map(slot => {
+					MutableHashMap.set(slots, nth, slot)
 					slot.show(pose)
 				})
 			)

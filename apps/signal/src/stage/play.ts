@@ -22,6 +22,7 @@ import type {HttpClient} from 'effect/http'
 import type {OpeningScreen} from './opening.ts'
 import {crowdOf, playerOf} from './player.ts'
 import {returning} from './return.ts'
+import {Wardrobe} from './wardrobe.ts'
 import {Step, timed} from './watch.ts'
 import type {Watch} from './watch.ts'
 
@@ -296,6 +297,18 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		function readControlInput() {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
 		}
+		const wardrobe = new Wardrobe(setup.located.city.encounters)
+		function fetchBody(look: Look) {
+			return Effect.match(loadFigure(backend, look), {
+				onFailure() {
+					wardrobe.loses(look)
+				},
+				onSuccess(asset) {
+					engine.cast.add(asset)
+					wardrobe.arrives(look)
+				}
+			})
+		}
 		const localStepOrigin = MutableRef.make(nowMs())
 
 		const rafId = MutableRef.make(0)
@@ -439,7 +452,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			for (const task of loader.plan(metres)) {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
 			}
-			if (!loader.ready(metres)) {
+			for (const look of wardrobe.asks(focus, seen.standing)) runStretch(fetchBody(look))
+			if (!loader.ready(metres) || !wardrobe.ready(focus)) {
 				options.watch.happened('waiting for land')
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
@@ -537,6 +551,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				seconds: focus.seconds,
 				state: {
 					...colour,
+					cage: world.actors.cage,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
 					near: world.camera.near,

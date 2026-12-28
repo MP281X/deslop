@@ -9,9 +9,10 @@ import type {Arrival} from '#figure/settle.ts'
 import type {Spot} from '#hands/lens.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
-import type {CastRenderer} from '#render/cast.ts'
+import type {ActorPose, CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
-import {clamp, f64, smooth} from '#rules/math.ts'
+import {clamp, f32, f64, smooth} from '#rules/math.ts'
+import type {Bone} from '#rules/skeleton.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 // Metres from the eye beyond which nobody is drawn.
@@ -44,6 +45,8 @@ function across(eye: Spot, hero: Spot, actor: Standing, gate: number) {
 export class Actors {
 	private readonly cast: CastRenderer
 	private readonly dressed = MutableHashMap.empty<number, Dressed>()
+	// The light in the cage nearest to him: place, strength and turn.
+	readonly cage = new Float32Array(8)
 
 	constructor(cast: CastRenderer) {
 		this.cast = cast
@@ -80,6 +83,8 @@ export class Actors {
 				this.cast.hide(nth)
 			}
 		}
+		this.cage.fill(0)
+		const lit = {far: Infinity}
 		for (const one of seen) {
 			const dressed = this.dress(one)
 			const gone = clamp(Number.max(one.body.time - dressed.time, 0.3 * seconds), 0, 0.05)
@@ -89,7 +94,13 @@ export class Actors {
 			const pose = dressed.drapes.show(shiftOf(one))
 			pose.colour = one.colour
 			pose.ink = one.ink
-			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
+			pose.light *= 1 - one.ink
+			const far = Math.hypot(one.at.x - eye.x, one.at.z - eye.z)
+			if (pose.light > 0 && far < lit.far) {
+				lit.far = far
+				this.shine(one, pose)
+			}
+			this.cast.write(one.nth, lookOf(one.body.kind), one.nth === 0 ? arrival.settle(pose) : pose)
 			if (Predicate.isNotUndefined(hero)) {
 				const veil = across(eye, hero.at, one, arrival.gate)
 				if (veil > 0) {
@@ -99,6 +110,22 @@ export class Actors {
 				}
 			}
 		}
+	}
+
+	private shine(one: Standing, pose: ActorPose) {
+		const at = Option.getOrUndefined(lookOf(one.body.kind).cage)
+		if (Predicate.isUndefined(at)) return
+		const [x, y, z] = at
+		// From the chest's row of the pose, and the way it is turned.
+		Array.forEach([24, 28, 32], (row, axis) => {
+			this.cage[axis] =
+				f32(pose.pieces, row) * x +
+				f32(pose.pieces, Number.increment(row)) * y +
+				f32(pose.pieces, row + 2) * z +
+				f32(pose.pieces, row + 3)
+		})
+		const chest: Bone = one.body.rig.chest
+		this.cage.set([pose.light, chest.turn.x, chest.turn.y, chest.turn.z, chest.turn.w], 3)
 	}
 
 	// A departing friend's last pose is only a drawing: no target, life bar, movement or collision.

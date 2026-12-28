@@ -28,7 +28,7 @@ const HARD = 9.5
 const PIVOT = 5
 const NOTHING = new Act('')
 
-export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn', 'doorman'])
+export const KindName = Schema.Literals(['hero', 'first', 'caged'])
 
 export type Kind = {
 	readonly build: Build

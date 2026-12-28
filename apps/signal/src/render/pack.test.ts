@@ -4,7 +4,7 @@ import {Option} from 'effect'
 
 import {drawBlock, prepareCells, shapeInfoOf} from './pack.ts'
 import type {BlockLayer, BlockModel} from './pack.ts'
-import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
+import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 
 import {f32, isFiniteNumber} from '#rules/math.ts'
 
@@ -74,7 +74,7 @@ describe('renderer packing, lighting and projection', () => {
 		for (const v of view) assert.isTrue(isFiniteNumber(v))
 		for (const v of inv) assert.isTrue(isFiniteNumber(v))
 
-		const frame = new Float32Array(300)
+		const frame = new Float32Array(FRAME)
 		const palette = new Float32Array(24)
 		fillLight({frame, night: 0.5, palette, rain: 0, sun: [-2.31, 0.265]})
 		// Dusk sun is warm orange-red.
