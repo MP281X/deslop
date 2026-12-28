@@ -148,6 +148,7 @@ export type Engine = {
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
 	readonly init: (key: string, body: StretchRenderBody) => number
+	readonly models: readonly BlockModel[]
 	readonly next: (key: string, limit: number) => boolean
 	readonly noise: Uint8Array
 	readonly stats: StreamStats
@@ -2377,6 +2378,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		frameLayout: fullLayout,
 		glass: {depthFormat, format, samples: 4},
 		init: stream.init,
+		models,
 		next: stream.next,
 		noise,
 		stats
