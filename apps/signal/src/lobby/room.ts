@@ -21,9 +21,6 @@ const CROWDED = 96
 const LEASE = 20 * HZ
 // Longer gone, somebody arrives anew.
 const ABSENT = 3 * HZ
-// Everybody gets the whole state once a minute, not all in the same moment, and nobody more than once a second.
-const ANEW = 60 * HZ
-const APART = ANEW / FRIENDS
 
 // How one phone is reached. The state is borrowed: it has to be packed at once.
 export type Line = {
@@ -311,7 +308,6 @@ export class Lobby {
 		Array.forEach(this.seats, (seat, slot) => {
 			if (seat.silent(this.clock)) Option.map(seat.line, line => this.disconnect(slot, line, {lost: true}))
 			if (seat.expires(this.clock)) this.game.free(slot)
-			if ((this.clock + slot * APART) % ANEW === 0) seat.renew()
 		})
 		forRange(0, CATCH_UP, () => {
 			const step = Number.increment(this.game.m.tick)

@@ -774,4 +774,67 @@ describe('one lobby', () => {
 			assert.strictEqual(stats.preyFaults, 0)
 		}
 	})
+
+	it('sends no periodic full state to a healthy player, and still recovers immediately on divergence', () => {
+		const lobby = newLobby(0)
+		const state = {phone: Option.none<Phone>(), seeds: 0}
+		const slot = Option.getOrThrow(
+			lobby.connect('healthy-player', {
+				departed: Function.constUndefined,
+				end: Function.constUndefined,
+				seed: bytes => {
+					state.seeds += 1
+					const copy = Float64Array.from(bytes)
+					if (Option.isNone(state.phone)) {
+						state.phone = Option.some(new Phone(() => new Game(createTestLand()), 0, copy))
+					} else {
+						Option.getOrThrow(state.phone).realign(copy)
+					}
+				},
+				send: bytes => {
+					Option.map(state.phone, phone => {
+						phone.receive(bytes)
+					})
+				}
+			})
+		)
+		const input = new ActorInput()
+		// 125 seconds of play: must receive only the initial checkpoint.
+		for (const tick of Array.range(0, Number.decrement(125 * HZ))) {
+			lobby.pulse()
+			const phone = Option.getOrUndefined(state.phone)
+			if (tick % 2 === 0 && Predicate.isNotUndefined(phone)) {
+				phone.play(
+					{clock: lobby.clock, estimate: lobby.clock + 6, heard: lobby.seats[slot]?.commands.heard ?? 0},
+					step => {
+						input.clear()
+						input.z = step % 120 < 60 ? 0.5 : -0.5
+						input.steer(input.stick)
+						return input
+					},
+					(_step, pkt) => {
+						lobby.hear(slot, pkt)
+					}
+				)
+			}
+		}
+		const phone = Option.getOrThrow(state.phone)
+		assert.strictEqual(state.seeds, 1)
+		assert.strictEqual(phone.faults, 0)
+		// Perturb local state: the very next FRAME must catch it and lobby.again must restore truth.
+		const local = Option.getOrThrow(phone.closed.m.fighter(slot))
+		local.place.x += 1
+		phone.closed.read()
+		forRange(0, 20, () => {
+			lobby.pulse()
+		})
+		assert.isAbove(phone.faults, 0)
+		lobby.again(slot)
+		forRange(0, BLOCK * 2, () => {
+			lobby.pulse()
+		})
+		assert.strictEqual(state.seeds, 2)
+		const truth = Option.getOrThrow(Array.get(lobby.game.v, slot))
+		assert.closeTo(Option.getOrThrow(Array.get(phone.closed.v, slot)).x, truth.x, 1e-4)
+	})
 })
