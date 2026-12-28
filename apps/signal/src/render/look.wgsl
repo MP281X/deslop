@@ -185,19 +185,22 @@ fn farInk(c:vec3f)->vec3f{
 var<private> border:f32=0.;
 fn windowInk(w:vec3f)->f32{
  let ray=w-frame.eye.xyz;
- if(dot(ray,ray)>49.){return 0.;}
- let to=frame.me.xyz-frame.eye.xyz;
  let span=frame.me.w;
+ let to=frame.me.xyz-frame.eye.xyz;
  let along=dot(ray.xz,to.xz);
  if(along<=0.||along>=span*(span-.04)||(w.y<=frame.me.y+.02&&to.y<-.02)){return 0.;}
- let delta=ray*(span*span/along)-to;
- let extent=vec2f(.89,1.21)+max(0.,span-2.45)*vec2f(.23,.18);
- let p=vec2f(dot(delta.xz,vec2f(to.z,-to.x))/span,delta.y-1.10)/extent;
- // Let a surface pass the near plane already open, not in a single flash.
- let r=dot(p,p)*smoothstep(.31,1.02,length(ray));if(r>1.36){return 0.;}
- if(r<.84){discard;}
+ // All the layers of a wall share one rim. Give the flanks more room in
+ // landscape, and do not leave a thin roof strip at the near plane.
+ let wide=smoothstep(.8,1.9,frame.screen.x/frame.screen.y);
+ let extent=vec2f(.89+.85*wide,1.21)+max(0.,span-2.45)*vec2f(.35+.26*wide,.39);
+ let q=vec2f(dot(ray.xz,vec2f(to.z,-to.x))*span,ray.y*span*span-(to.y+1.10)*along)/extent;
+ // Clear the near plane before its cut can flash across the sides.
+ let r=dot(q,q)*smoothstep(.15*span,1.31*span,along);
+ if(r>1.36*along*along){return 0.;}
+ if(r<.84*along*along){discard;}
+ let p=q/along;
  let paper=noise4(p*15.).rg-.5;
- let d=sqrt(r)-1.+dot(paper,vec2f(.033,.016));
+ let d=sqrt(r)/along-1.+dot(paper,vec2f(.033,.016));
  if(d<0.){discard;}
  return .78*(1.-smoothstep(.006,.032,d))+.22*(1.-smoothstep(0.,.16,d));
 }
@@ -2352,7 +2355,7 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
 fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 
 @fragment fn landPaint(i:Surface)->@location(0) vec4f{
- takeSide(i.w);
+ choosePaint(i.w);
  if(takeFar(i.w)){
   if(drawn.a>=1.){return vec4f(mix(farInk(drawn.rgb),drawn.rgb,here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
@@ -2360,13 +2363,13 @@ fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
  return tideLine(i.w,landHand(i));
 }
 @fragment fn grassPrint(a:Vein)->@location(0) vec4f{
- takeSide(a.w);
+ choosePaint(a.w);
 return grassPigment(a);}
 
 // The same sheet of dragged pigment as the street. The slow swell carries
 // long strokes; a second hand breaks the high edges across the swell.
 @fragment fn river(i:Surface)->@location(0) vec4f{
- takeSide(i.w);
+ choosePaint(i.w);
  let p=i.w.xz;
  let delta=i.w-frame.eye.xyz;let d=length(delta);let ray=delta/d;
  let wet=frame.mode.y;let night=hour();let dusk=1.-abs(night*2.-1.);
@@ -2917,7 +2920,7 @@ fn running(i:Ray,under:vec3f)->vec3f{
  c=mix(c,mix(sunlit(),vec3f(1.),.3)*(1.-.55*hour()),light*.55);return mix(c,under*vec3f(.30,.27,.38),dark*.38);
 }
 fn floorBody(i:Ray,rainy:bool)->vec4f{
- takeSide(i.w);
+ choosePaint(i.w);
  if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let w=i.w;let n=normalize(i.n);let far=distance(w,frame.eye.xyz);let k=u32(i.dye.w);let top=n.y>.65;
  var f:Floor;

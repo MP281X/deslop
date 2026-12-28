@@ -521,7 +521,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
 					near: world.camera.near,
-					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30),
+					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 11),
 					sink: sheet.sink
 				},
 				time: frameStart / 1000

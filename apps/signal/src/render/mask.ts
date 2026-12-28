@@ -288,14 +288,9 @@ export class Mask {
 		) {
 			return false
 		}
-		// A wall between the eye and the hero can have a window through it.
-		const far = atNum(frame, 83)
-		if (
-			ox * (atNum(frame, 80) - this.eye[0]) + oz * (atNum(frame, 82) - this.eye[2]) < far * (far + radius) ||
-			this.open(frame, ox, oz, radius)
-		) {
-			return false
-		}
+		// A foreground wall is not an occluder. Leave the whole arm and
+		// the space it can sweep before the next visibility update clear.
+		if (ox * ox + oz * oz < (8 + radius) ** 2 || this.open(frame, ox, oz, radius)) return false
 		const model = Option.getOrUndefined(this.boxes[one.box.mesh] ?? Option.none<Shape>())
 		if (Predicate.isUndefined(model)) return false
 		const centre: Vec3 = [ox, oy, oz]
