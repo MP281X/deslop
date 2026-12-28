@@ -50,8 +50,10 @@ export class LobbyClient extends Context.Service<LobbyClient>()('@deslop/signal/
 	static readonly layerWithoutProtocol = Layer.effect(this, this.make)
 }
 
-// A browser opens the sockets to one server one after the other, so on a slow line a seat may take this long. In play a second and a half of silence is a broken line.
+// A browser opens the sockets to one server one after the other, so on a slow line a seat may take this long.
 const SEATED = Duration.seconds(6)
+// Tenths of a second the server may say nothing in play before the line is opened anew, as long as the server waits for him.
+const SILENT = 30
 
 // The first answers come while the phone is busiest: ask a few times before settling down.
 const PINGS = pipe(
@@ -376,9 +378,15 @@ export class LobbyLink {
 					Stream.timeout(SEATED),
 					Stream.runForEach(event => Effect.andThen(this.handleEvent(event), Deferred.succeed(seat, undefined)))
 				)
+				// Looks, not time: a page that froze for a while finds what the server said meanwhile on its first look.
+				const quiet = {looks: 0, since: 0}
 				const silent = Effect.repeat(
-					Effect.sync(() => this.begun && this.nowMs() - this.received > 1500),
-					{schedule: Schedule.spaced('100 millis'), until: quiet => quiet}
+					Effect.sync(() => {
+						quiet.looks = this.begun && quiet.since === this.received ? Number.increment(quiet.looks) : 0
+						quiet.since = this.received
+						return quiet.looks
+					}),
+					{schedule: Schedule.spaced('100 millis'), until: looks => looks >= SILENT}
 				)
 
 				const goodbye = Effect.scoped(
