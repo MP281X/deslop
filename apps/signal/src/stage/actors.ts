@@ -149,7 +149,7 @@ export class Actors {
 		if (share <= 0) return
 		Option.map(this.cast.read(one.nth), slot => {
 			// Whoever strikes is never quite gone.
-			slot.fade(Number.min(share, one.body.kind.foe ? 0.85 : 1))
+			slot.fade(Number.min(share, one.body.kind.foe ? 0.6 : 1))
 		})
 	}
 
