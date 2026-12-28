@@ -158,6 +158,7 @@ export class Room {
 	private readonly sample = new Vec()
 	stop = 1
 	groundLimit = 1
+	eaves = 1
 
 	// Let the eye clear a flight without changing either angle. Move both
 	// ends of the arm together, gently releasing the lift over the landing.
@@ -187,7 +188,16 @@ export class Room {
 	// outward along the arm, so sideways movement takes up the slack too.
 	private brush(wall: Solid, delta: Vec, ceiling: number) {
 		// Do not treat clear space above a stair or its landing as a wall.
-		if (this.stairs && (tread(wall) || wall.name === 'floor') && !through(wall, this.at, this.end, 0.06)) return ceiling
+		if (
+			this.stairs &&
+			(tread(wall) || (wall.name === 'floor' && wall.y1 <= this.at.y)) &&
+			!through(wall, this.at, this.end, 0.06)
+		) {
+			return ceiling
+		}
+		// Stalls and sloping roofs also come through as floors. The lens
+		// can come closer to the hero to stay in front of an overhang.
+		const overhead = wall.y1 > this.at.y && (wall.name === 'roof' || wall.name === 'floor' || wall.name === 'stall')
 		const away = apart(wall, this.at)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
@@ -201,7 +211,9 @@ export class Room {
 			// A horizontal street under the arm cannot push it in sideways.
 			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
 			const room = clamp((d - pad) / (radius - pad))
-			limit.value = smaller(limit.value, t + (1 - t) * room)
+			const reach = t + (1 - t) * room
+			if (overhead) this.eaves = smaller(this.eaves, reach)
+			limit.value = smaller(limit.value, reach)
 		}
 		return limit.value
 	}
@@ -256,6 +268,7 @@ export class Room {
 
 		const limit = {value: this.dips(this.at, end)}
 		this.groundLimit = this.stop
+		this.eaves = 1
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
