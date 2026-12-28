@@ -5,7 +5,7 @@ import {Array, Effect, Number, Option, Predicate} from 'effect'
 import {DYE} from './pen.ts'
 import type {Pen} from './pen.ts'
 
-import type {Standing} from '#hands/marks.ts'
+import type {Standing} from '#hands/subject.ts'
 import {SKIN_BUFFERS} from '#render/cast.ts'
 import type {Engine} from '#render/engine.ts'
 import type {WireEvent} from '#rules/frame.ts'

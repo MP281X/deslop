@@ -77,6 +77,8 @@ export class Crowd {
 			this.poses.set(slot.words, at * STRIDE)
 			this.ribbons.set(slot.bandWords, at * BANDS)
 		}
+		// Each indexed corner can recover its pose row even in a single draw.
+		this.poses[TONES * 4 + 15] = this.points
 		this.queue.writeBuffer(this.live, 0, this.poses, 0, STRIDE * this.count)
 		this.queue.writeBuffer(this.bands, 0, this.ribbons, 0, BANDS * this.count)
 		pass.setBindGroup(0, this.skin)

@@ -7,6 +7,7 @@ import {playerOf} from './player.ts'
 import {Camera} from '#hands/camera.ts'
 import {CityView} from '#hands/city-view.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
+import {Sheet} from '#menu/sheet.ts'
 import type {Engine} from '#render/engine.ts'
 import {City} from '#rules/city.ts'
 import {Game} from '#rules/game.ts'
@@ -46,6 +47,7 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 		city: options.city,
 		hands,
 		localGame,
+		sheet: new Sheet(yield* Effect.abortSignal),
 		streets
 	}
 })

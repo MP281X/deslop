@@ -1,6 +1,6 @@
 // What the hook would take if the thumb came down now: an enemy, or the edge nearest to the middle of the picture of a top
 // that sticks out over him or lies across a gap.
-import {Array, Predicate, MutableRef, Number, Option, Result, pipe} from 'effect'
+import {Array, Predicate, MutableRef, Number, Option, Order, Result, pipe} from 'effect'
 
 import {Tops} from './tops.ts'
 import type {Lip, Place} from './tops.ts'
@@ -39,8 +39,14 @@ export type Aimed = {
 	readonly solid: Option.Option<Solid>
 }
 
-type View = Sighting & {readonly x: number; readonly z: number}
-type Pick = {readonly at: Vec; readonly away: number; readonly edge: Lip; readonly kept: boolean; readonly place: Place}
+type View = Sighting & {readonly wide: boolean; readonly x: number; readonly z: number}
+export type Pick = {
+	readonly at: Vec
+	readonly away: number
+	readonly edge: Lip
+	readonly kept: boolean
+	readonly place: Place
+}
 type Choice = {readonly best: Option.Option<Aimed>; readonly least: number}
 
 function turn(from: View, at: Vec) {
@@ -52,6 +58,37 @@ function turn(from: View, at: Vec) {
 	)
 }
 
+function freshWay() {
+	return {at: 0, edge: Option.none<Lip>(), from: new Vec(), nth: 0, place: Option.none<Place>()}
+}
+class Search {
+	readonly free
+	constructor(free: ReturnType<typeof freshWay>) {
+		this.free = free
+	}
+	readonly from = new Vec()
+	nth = 0
+	place = Option.none<Place>()
+	reset() {
+		this.place = Option.none()
+	}
+	begin(place: Place, at: Vec) {
+		if (!Option.contains(this.place, place) || at.distance(this.from) >= 0.6) {
+			this.place = Option.some(place)
+			this.from.set(at)
+			this.nth = 0
+		}
+	}
+	next() {
+		this.nth += 1
+	}
+	again() {
+		this.nth = larger(0, Number.decrement(this.nth))
+	}
+}
+
+export type Scratch = {readonly pick: Pick; since: number}
+
 export class Aim {
 	private readonly hook: Hook
 	private readonly land: Land
@@ -61,8 +98,11 @@ export class Aim {
 	private readonly here = new Vec()
 	private readonly shoulder = new Vec()
 	private readonly chase = {at: 0, foe: Option.none<Fighter>(), ok: false}
-	private readonly free = {at: 0, edge: Option.none<Lip>(), from: new Vec(), place: Option.none<Place>(), v: 0}
-	private readonly begun = {from: new Vec(), nth: 0, place: Option.none<Place>()}
+	private readonly ahead = new Search(freshWay())
+	private readonly around = new Search(this.ahead.free)
+	private readonly spare = new Search(freshWay())
+	private turns = 0
+	others: readonly Scratch[] = []
 	private was = Option.none<Aimed>()
 	constructor(me: Fighter, land: Land, foe: (slot: number) => Option.Option<Fighter>, tops = new Tops(land)) {
 		this.hook = new Hook(me, land, foe)
@@ -79,7 +119,9 @@ export class Aim {
 	look(from: Sighting) {
 		this.here.set(this.me.place).y += this.me.alt
 		this.shoulder.set(this.here).y += 1.45
-		this.was = this.me.dead ? Option.none() : this.find({...from, x: Math.sin(from.yaw), z: Math.cos(from.yaw)})
+		this.was = this.me.dead
+			? Option.none()
+			: this.find({...from, wide: false, x: Math.sin(from.yaw), z: Math.cos(from.yaw)})
 		return this.was
 	}
 
@@ -90,27 +132,16 @@ export class Aim {
 		const result = Array.reduce(SLOTS, {best: Option.none<Aimed>(), least: 1.05}, (choice, slot) =>
 			this.prey(from, choice, slot)
 		)
-		if (result.least <= 0) return result.best
-		const picks = pipe(
-			edges,
-			Array.flatMap(edge => this.placesOn(edge, from, result.least)),
-			Array.sortWith(pick => pick.away, Number.Order)
-		)
-		const mine = Option.getOrUndefined(Array.findFirst(picks, pick => pick.kept))
-		const kept = Predicate.isNotUndefined(mine) && this.goes(mine, from, {kept: true}) ? mine : undefined
-		const chosen =
-			Option.getOrUndefined(
-				Array.findFirst(
-					picks,
-					pick =>
-						pick !== mine &&
-						pick.away < (kept?.away ?? 9) &&
-						this.hook.roofs.work > 0 &&
-						this.goes(pick, from, {kept: false})
-				)
-			) ?? kept
+		if (result.least <= 0) {
+			this.others = []
+			return result.best
+		}
+		const picks = this.ranked(edges, from, result.least)
+		const choice = this.best(picks, from, this.ahead)
+		if (Predicate.isNotUndefined(choice) && this.me.alt <= 0) this.secondary(choice, picks, from)
+		else this.others = []
+		const chosen = choice ?? this.allAround(edges, from)
 		if (Predicate.isUndefined(chosen)) return result.best
-
 		const hold = edgeOf(chosen.edge.solid, chosen.edge.side, chosen.place.to)
 		return this.me.act.name === 'fling' && hold.at.distance(this.here) < 5
 			? Option.none<Aimed>()
@@ -120,6 +151,71 @@ export class Aim {
 					sign: chosen.at,
 					solid: Option.some(chosen.edge.solid)
 				})
+	}
+
+	still(hold: Hold) {
+		return this.hook.still(hold)
+	}
+
+	private allAround(edges: readonly Lip[], from: View) {
+		if (this.me.alt > 0 || this.land.street(this.here.x, this.here.z, this.here.y)) return undefined
+		this.hook.roofs.work = 260
+		const wide = {...from, wide: true}
+		return this.best(this.ranked(edges, wide, 9), wide, this.around)
+	}
+
+	private ranked(edges: readonly Lip[], from: View, least: number) {
+		return pipe(
+			edges,
+			Array.flatMap(edge => this.placesOn(edge, from, least)),
+			Array.sortWith(pick => pick.away, Number.Order)
+		)
+	}
+
+	private best(picks: readonly Pick[], from: View, search: Search) {
+		const mine = Option.getOrUndefined(Array.findFirst(picks, pick => pick.kept))
+		const kept = Predicate.isNotUndefined(mine) && this.goes(mine, from, search) ? mine : undefined
+		for (const pick of picks) {
+			if (this.hook.roofs.work <= 0 || pick.away >= (kept?.away ?? 9)) break
+			if (pick !== mine && this.goes(pick.kept ? {...pick, kept: false} : pick, from, search)) return pick
+		}
+		return kept
+	}
+
+	// These scratches never participate in a throw. Check one every fourth
+	// picture, with a separate budget and without displacing the main route.
+	private secondary(chosen: Pick, picks: readonly Pick[], from: View) {
+		function far(a: Pick, b: Pick) {
+			return Math.hypot(a.at.x - b.at.x, a.at.z - b.at.z) > 5
+		}
+		this.others = Array.filter(this.others, one => from.now - one.since <= 900 && far(one.pick, chosen))
+		this.turns += 1
+		if (this.turns % 4 !== 0) return
+		const oldest = Array.isReadonlyArrayNonEmpty(this.others)
+			? Array.min(
+					this.others,
+					Order.mapInput(Number.Order, (one: Scratch) => one.since)
+				)
+			: undefined
+		const refresh = Predicate.isNotUndefined(oldest) && from.now - oldest.since > 350
+		if (!refresh && this.others.length >= 2) return
+		const pick = refresh
+			? oldest.pick
+			: Option.getOrUndefined(
+					Array.findFirst(
+						picks,
+						one =>
+							one.place.ready &&
+							one.place.until <= from.now &&
+							far(one, chosen) &&
+							Array.every(this.others, t => far(t.pick, one))
+					)
+				)
+		if (Predicate.isUndefined(pick)) return
+		this.hook.roofs.work = 65
+		if (!this.goes({...pick, kept: false}, from, this.spare)) return
+		if (refresh) oldest.since = from.now
+		else this.others = [...this.others, {pick, since: from.now}]
 	}
 
 	private prey(from: View, choice: Choice, slot: number) {
@@ -137,17 +233,16 @@ export class Aim {
 		) {
 			return choice
 		}
-		const kept = Option.exists(this.chase.foe, one => one === foe) && from.now - this.chase.at < 150
-		if (kept && !this.chase.ok) return choice
+		if (!this.chase.ok && Option.exists(this.chase.foe, one => one === foe) && from.now - this.chase.at < 150) {
+			return choice
+		}
 		const close = Option.getOrUndefined(this.tops.within(this.here, foe.place, 2))
 		if (Predicate.isUndefined(close)) return choice
 		this.hook.roofs.close = close
-		const hold = this.hook.prey(slot, {skip: kept})
-		if (!kept) {
-			this.chase.foe = Option.some(foe)
-			this.chase.at = from.now
-			this.chase.ok = Option.isSome(hold)
-		}
+		const hold = this.hook.prey(slot, {skip: false})
+		this.chase.foe = Option.some(foe)
+		this.chase.at = from.now
+		this.chase.ok = Option.isSome(hold)
 		const target = Option.getOrUndefined(hold)
 		if (Predicate.isUndefined(target)) return choice
 		return {
@@ -160,7 +255,7 @@ export class Aim {
 		const x = this.here.x - edge.at.x
 		const z = this.here.z - edge.at.z
 		const up = edge.at.y - this.here.y
-		if (x * edge.out.x + z * edge.out.z < 0.1 || up < -7 || up > REACH) return []
+		if (x * edge.out.x + z * edge.out.z < 0.1 || up < (from.wide ? -14 : -7) || up > REACH) return []
 		if (
 			up < 1.3 &&
 			up > -0.5 &&
@@ -171,6 +266,16 @@ export class Aim {
 		) {
 			return []
 		}
+		if (from.wide) {
+			return Array.filterMap(edge.places, (place, q) => {
+				if (q % 3 !== 0 || place.bad || place.far > from.now) return Result.failVoid
+				return this.rank(edge, place, new Vec().set(place.at), from, least)
+			})
+		}
+		return this.inFront(edge, from, least, x, z)
+	}
+
+	private inFront(edge: Lip, from: View, least: number, x: number, z: number) {
 		const ex = from.eye.x - edge.at.x
 		const ez = from.eye.z - edge.at.z
 		const across = from.x * edge.out.x + from.z * edge.out.z
@@ -200,7 +305,8 @@ export class Aim {
 
 	private rank(edge: Lip, place: Place, at: Vec, from: View, least: number) {
 		const distance = this.shoulder.distance(at)
-		if ((at.x - this.here.x) * from.x + (at.z - this.here.z) * from.z < 0.5 || distance > REACH + 0.1) {
+		const behind = (at.x - this.here.x) * from.x + (at.z - this.here.z) * from.z < 0.5
+		if ((from.wide ? distance < 3 : behind) || distance > REACH + 0.1) {
 			return Result.failVoid
 		}
 		const kept = Option.exists(
@@ -210,26 +316,25 @@ export class Aim {
 				Option.exists(was.solid, one => one === edge.solid) &&
 				Math.hypot(was.sign.x - at.x, was.sign.z - at.z) < 1.5
 		)
-		const away = turn(from, at) + distance * 0.008 - (kept ? 0.09 : 0)
+		const bias = from.wide ? 0.4 : 0.09
+		const away = turn(from, at) + distance * 0.008 - (kept ? bias : 0)
 		return away < least ? Result.succeed<Pick>({at, away, edge, kept, place}) : Result.failVoid
 	}
 
-	private goes(pick: Pick, from: View, state: {readonly kept: boolean}) {
+	private goes(pick: Pick, from: View, search: Search) {
 		const roofs = this.hook.roofs
 		if (!pick.place.checked) {
 			roofs.work -= 1.5
 			pick.place.measure(this.land, pick.edge)
 		}
 		pick.at.put(pick.at.x, pick.edge.height, pick.at.z)
-		if (pick.place.bad || (!from.shows(pick.at) && !this.under(pick, from))) return false
+		if (pick.place.bad || (!from.wide && !from.shows(pick.at) && !this.under(pick, from))) return false
 		roofs.work -= 3
 		const tip = new Vec().sum(pick.place.at, pick.edge.out, 0.08)
 		tip.y += 0.06
-		if (
-			!Number.between(this.shoulder.distance(tip), {maximum: REACH, minimum: 3}) ||
-			this.tops.met(this.shoulder, tip, 0.02)
-		) {
-			pick.place.defer(from.now)
+		const over = this.tops.met(this.shoulder, tip, 0.02)
+		if (!Number.between(this.shoulder.distance(tip), {maximum: REACH, minimum: 3}) || (over && !from.wide)) {
+			pick.place.defer(from.now, from)
 			return false
 		}
 		if (!pick.place.ready) {
@@ -238,49 +343,55 @@ export class Aim {
 			if (!pick.place.accepted()) return false
 		}
 
-		if (
-			Option.exists(this.free.edge, one => one === pick.edge) &&
-			from.now - this.free.at < (Option.exists(this.free.place, one => one === pick.place) ? 150 : 70) &&
-			Math.abs(this.free.v - pick.place.along) < 0.8 &&
-			this.here.distance(this.free.from) < 1.2
-		) {
-			return true
-		}
-		if (roofs.work <= 0 && !state.kept) return false
-		return this.flight(pick, from.now, state)
+		return this.flight(pick, from, search, {over})
 	}
 
-	// A particularly awkward edge can take more than one picture to resolve.
-	private flight(pick: Pick, now: number, state: {readonly kept: boolean}) {
-		const begun = this.begun
-		if (!Option.exists(begun.place, one => one === pick.place) || this.here.distance(begun.from) >= 0.6) {
-			begun.place = Option.some(pick.place)
-			begun.from.set(this.here)
-			begun.nth = 0
-		}
+	// A cached way only sets the order of the trials once he moves. A route
+	// that worked a fraction of a second ago can be blocked from here.
+	private flight(pick: Pick, from: View, search: Search, state: {readonly over: boolean}) {
+		const free = search.free
+		const recent = Option.contains(free.edge, pick.edge) && from.now - free.at < 150
+		if (recent && Option.contains(free.place, pick.place) && this.here.distance(free.from) < 0.01) return true
 		const close = Option.getOrUndefined(this.tops.within(this.here, pick.place.to, 2))
 		if (Predicate.isNotUndefined(close)) {
 			const roofs = this.hook.roofs
 			roofs.close = close
 			const hold = {at: pick.place.at, out: pick.edge.out, side: pick.edge.side, to: pick.place.to, who: -1}
-			do {
-				const result = roofs.way(begun.nth, this.here, hold)
-				if (result < 0) break
-				if (result > 0) {
-					begun.nth = larger(0, Number.decrement(begun.nth))
-					this.free.edge = Option.some(pick.edge)
-					this.free.place = Option.some(pick.place)
-					this.free.at = now
-					this.free.from.set(this.here)
-					this.free.v = pick.place.along
-					return true
-				}
-				begun.nth += 1
-			} while (roofs.work > 0)
-			if (roofs.work <= 0) return state.kept
+			const attempt = (nth: number) => {
+				const way = roofs.way(nth, this.here, hold)
+				if (way !== 1) return way
+				if (state.over && !roofs.clears(hold)) return 0
+				free.edge = Option.some(pick.edge)
+				free.place = Option.some(pick.place)
+				free.from.set(this.here)
+				free.at = from.now
+				free.nth = nth
+				return 1
+			}
+			if (recent && attempt(free.nth) === 1) return true
+			return this.trials(pick, from, search, attempt)
 		}
-		begun.place = Option.none()
-		pick.place.defer(now)
+		search.reset()
+		pick.place.defer(from.now, from)
+		return false
+	}
+
+	private trials(pick: Pick, from: View, search: Search, attempt: (n: number) => number) {
+		if (this.hook.roofs.work <= 0 && !pick.kept) return false
+		search.begin(pick.place, this.here)
+		do {
+			const result = attempt(search.nth)
+			if (result < 0) {
+				search.reset()
+				pick.place.defer(from.now, from)
+				return false
+			}
+			if (result === 1) {
+				search.again()
+				return true
+			}
+			search.next()
+		} while (this.hook.roofs.work > (pick.kept ? -130 : 0))
 		return false
 	}
 

@@ -20,7 +20,7 @@ fn band(vi:u32,r:u32,vp:mat4x4f,eye:vec3f,flat_:bool)->Band{
  let brush=1.+.16*sin(u*19.+f32(r%8u)*5.);
  let w=p.w*.5*mix(.50,1.20,smoothstep(.05,.7,lean))*brush;
  let q=p.xyz+S*side*w;
- return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),r%8u+8u*u32(bones[241u].w),normalize(cross(S,T)));
+ return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),(r%8u)|(u32(bones[243u+(r/8u)*289u].w)<<8u),normalize(cross(S,T)));
 }
 @group(1) @binding(2) var art:texture_2d<f32>;
 @group(1) @binding(3) var artSampler:sampler;
@@ -28,15 +28,21 @@ struct Seen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:ve
 // a phone keeps every corner of the picture until the last is known: three colours in twelve bytes, by their roots, so the darks stay fine
 fn tight(c:vec3f)->u32{let q=vec3u(sqrt(clamp(c,vec3f(0.),vec3f(1.)))*vec3f(2047.,2047.,1023.)+.5);return q.x|(q.y<<11u)|(q.z<<22u);}
 fn loose(u:u32)->vec3f{let q=vec3f(f32(u&2047u),f32((u>>11u)&2047u),f32(u>>22u))/vec3f(2047.,2047.,1023.);return q*q;}
-@vertex fn body(@location(0) p:vec3f,@location(1) n:vec4f,@location(3) uv:vec2f,@location(4) k:u32)->Seen{
- let cloth=k&255u;let q=241u+min(cloth,15u)*3u;
+@vertex fn body(@builtin(vertex_index) vertex:u32,@location(0) p:vec3f,@location(1) n:vec4f,@location(3) uv:vec2f,@location(4) k:u32)->Seen{
+ // Crowds share a draw, not a dye. The first pose records the number of vertices per mesh; single bodies leave it zero.
+ let rowSize=u32(bones[244u].w);
+ let row=241u+289u*(vertex/select(0xffffffffu,rowSize,rowSize>0u));
+ let cloth=k&255u;let q=row+min(cloth,15u)*3u;
  var lit=bones[q].rgb;var mid=bones[q+1u].rgb;var dark=bones[q+2u].rgb;
- // The waist sheet spans rows 320..719 of the 1024-row original; the hood and mantle stay red.
- if(bones[241u].w>0. && (cloth==2u||cloth==3u) && uv.y>=.3125 && uv.y<.703125){
+ let ally=bones[row].w>0. && (cloth==2u||cloth==3u||cloth==9u);
+ if(ally){
+  // The waist runs from row 320 to 719 in the original 1024-row sheet.
+  let trim=uv.y>=.3125 && uv.y<.703125;
+  let dye=unpack4x8unorm(u32(select(bones[row].w,bones[row+2u].w,trim))).zyx;
   let side=select(1.,.58,cloth==3u);
-  lit=vec3f(.33,.8,.77)*side;mid=vec3f(.175,.57,.56)*side;dark=vec3f(.075,.28,.31)*side;
+  lit=dye*side;mid=(dye*vec3f(.72,.74,.79))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
  }
- return Seen(frame.viewProj*vec4f(p,1.),p,n.xyz,uv,vec4u(k,tight(lit),tight(mid),tight(dark)),bones[242u].w);
+ return Seen(frame.viewProj*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
 }
 const inkBlack=vec3f(.055,.042,.075);
 struct Tone{lit:vec3f,mid:vec3f,dark:vec3f}
@@ -89,10 +95,10 @@ fn painted(i:Seen)->vec4f{
  }
  var ink=smoothstep(.5-fwidth(a.r)*.8-.01,.5+fwidth(a.r)*.8+.01,a.r)*select(1.,0.,edge==1u);
  if(m==3u||m==12u){ink*=.55;}
- return vec4f(look(c,t,m,creamy,sharp,half_,max(ink,0.),a,n,v,i.w,i.clip,g),1.);
+ return vec4f(look(c,t,m,(i.k.x&0x80000000u)!=0u,creamy,sharp,half_,max(ink,0.),a,n,v,i.w,i.clip,g),1.);
 }
 fn grey(c:vec3f)->f32{return dot(c,vec3f(.3,.59,.11));}
-fn look(c0:vec3f,t:Tone,m:u32,creamy:f32,sharp:f32,half_:f32,ink:f32,a:vec4f,n:vec3f,v:vec3f,w:vec3f,clip:vec4f,g:vec2f)->vec3f{
+fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a:vec4f,n:vec3f,v:vec3f,w:vec3f,clip:vec4f,g:vec2f)->vec3f{
  let night=frame.mode.z;let rain=frame.mode.y;let wet=max(night,rain);
  let dusk=4.*night*(1.-night);
  var c=c0;
@@ -107,10 +113,14 @@ fn look(c0:vec3f,t:Tone,m:u32,creamy:f32,sharp:f32,half_:f32,ink:f32,a:vec4f,n:v
  // The ink sees the brush before the hour: no colour from the light.
  let own=mix(c0,inkBlack,ink*.94);let y=grey(own);
  var print=mix(vec3f(.05,.045,.065),vec3f(.97,.95,.90),smoothstep(.10,.60,y));print=mix(print,vec3f(1.,.20,.07)*(.45+.75*y),smoothstep(.12,.32,own.r-max(own.g,own.b)*1.3)*select(1.,0.,strike[0].w==1.&&m>=10u));
+ if(ally){
+  c=mix(c,own,.45*max(night,dusk));
+  print=mix(own,t.lit*(.52+.58*y),.4*(1.-ink)*(1.-creamy));
+ }
  return solidAir(stitch(c,print,w),w);
 }
 @fragment fn figure(i:Seen)->@location(0) vec4f{
- // Dry flecks remain on the paper when the friend's line is gone.
+ // Dry flecks remain on the paper when the ally's line is gone.
  let colour=painted(i);
  if(i.fade>0. && fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))))<i.fade){discard;}
  return colour;
@@ -173,7 +183,7 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u]
  // one flat ink, one broad cooler plane where the band turns to the light, a dry lip
  let plane=smoothstep(.02,.06,facing*.5+.32*sin(u*17.+seed)-.30+.16*(dry-.5));
  var c=mix(vec3f(.066,.056,.088),vec3f(.140,.126,.176),plane);
- if(i.id>=8u){c=mix(vec3f(.105,.38,.38),vec3f(.33,.8,.77),plane);}
+ if(i.id>=8u){c=unpack4x8unorm(i.id>>8u).zyx*mix(.44,1.,plane);}
  let drag=smoothstep(.66,.72,noise4(vec2f(u*3.5+seed,s*8.+seed*2.)).b)*smoothstep(.25,.7,abs(s));
  c=mix(c,vec3f(.215,.198,.258),drag*.55*plane);
  c=mix(c,vec3f(.50,.55,.80),smoothstep(.86,.94,abs(s))*step(.45,dry)*night*.55);

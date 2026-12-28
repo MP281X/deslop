@@ -31,9 +31,10 @@ import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {Arrival} from '#figure/settle.ts'
 import type {Player} from '#hands/hands.ts'
-import {shiftOf} from '#hands/marks.ts'
-import type {Standing} from '#hands/marks.ts'
+import {shiftOf} from '#hands/subject.ts'
+import type {Standing} from '#hands/subject.ts'
 import {waitingThumbs} from '#hands/waiting.ts'
+import type {Sheet} from '#menu/sheet.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
 import type {Engine} from '#render/engine.ts'
@@ -335,16 +336,83 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			)
 		}
 
+		const sheet: Sheet = world.sheet
+		const frame = {
+			begin(frameStart: number, dt: number) {
+				const chip = Option.getOrUndefined(engine.chip)
+				Option.map(chip?.sample(frameStart) ?? Option.none(), read => {
+					runStretch(read)
+				})
+				sheet.picture(world.hands.edges, frameStart, dt, {
+					chip: chip?.ms ?? -1,
+					first: options.tracker.first,
+					memory: engine.stats.bytes / 1e6
+				})
+				world.hands.menuBottom = sheet.low
+			},
+			finish() {
+				if (!openingDone.current) {
+					openingDone.current = true
+
+					everRan.current = true
+					bootFailures.current = 0
+					options.tracker.noteRuns()
+					if (!street) uncover()
+					runStretch(
+						Effect.andThen(
+							Deferred.await(reveal),
+							Effect.sync(() => {
+								world.hands.adopt(waiting)
+								uncovered.current = true
+								options.tracker.noteReady()
+								markStartPhase('ready')
+							})
+						)
+					)
+				}
+				if (!startReported.current && options.tracker.ready) {
+					Option.map(options.friends.current, session => {
+						startReported.current = true
+						session.reportStart(options.tracker.snapshot())
+					})
+				}
+			},
+			focus(frameStart: number) {
+				return pipe(
+					options.friends.current,
+					Option.flatMap(session => session.tick(frameStart, readControlInput)),
+					Option.getOrElse(() => {
+						const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
+						const until = Number.min(targetTick, world.localGame.m.tick + 12)
+						if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
+						while (world.localGame.m.tick < until) {
+							// The lobby alone introduces attackers. No invisible local opponent while connecting.
+							world.localGame.step([readControlInput()])
+						}
+						const actor = world.localGame.v[0]
+						return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
+					})
+				)
+			}
+		}
 		function stepFrame() {
+			const full = Option.exists(options.friends.current, session => session.full())
+			options.opening.recovering({
+				full,
+				line: true,
+				lost: Option.exists(options.friends.current, session => uncovered.current && session.lost())
+			})
+			// Do not run a solo stand-in while the join stream waits for a seat.
+			if (full) {
+				rafId.current = requestAnimationFrame(stepFrame)
+				return
+			}
 			syncSize()
 			const frameStart = nowMs()
 			const dt = frameStart - lastMs.current
 			lastMs.current = frameStart
 
-			options.opening.recovering({
-				line: true,
-				lost: uncovered.current && Option.exists(options.friends.current, session => session.lost())
-			})
+			if (uncovered.current) frame.begin(frameStart, dt)
 			const turned = world.hands.tick(frameStart, dt)
 			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
 			world.camera.track.turn(turned)
@@ -352,27 +420,13 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				world.camera.track.choose(one, seconds)
 			})
 
-			const focus = pipe(
-				options.friends.current,
-				Option.flatMap(session => session.tick(frameStart, readControlInput)),
-				Option.getOrElse(() => {
-					const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
-					const until = Number.min(targetTick, world.localGame.m.tick + 12)
-					if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
-					while (world.localGame.m.tick < until) {
-						// The lobby alone introduces attackers. No invisible local opponent while connecting.
-						world.localGame.step([readControlInput()])
-					}
-					const actor = world.localGame.v[0]
-					return {seconds: world.localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
-				})
-			)
+			const focus = frame.focus(frameStart)
 
 			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
 			if (
 				!openingDone.current &&
 				resumes &&
-				!Option.exists(options.friends.current, session => session.full() || Option.isSome(session.player()))
+				!Option.exists(options.friends.current, session => Option.isSome(session.player()))
 			) {
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
@@ -391,15 +445,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
 			if (uncovered.current) arrival.step(seconds)
-			const actual = world.camera.step(seconds, player, aspect)
-			const cam = Option.match(player, {
-				onNone: () => actual,
-				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
-			})
-			const events = Option.match(options.friends.current, {
-				onNone: () => [],
-				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
-			})
 			const alone: readonly Standing[] = Array.map(
 				Option.toArray(player),
 				one => ({at: focus, body: one.me, ink: 0, left: 1, nth: 0}) satisfies Standing
@@ -411,11 +456,20 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				Option.getOrElse(Function.constant(alone)),
 				Array.filter(one => one.nth === 0 || arrival.gate < 0.06)
 			)
+			const actual = world.camera.step(seconds, player, aspect, standing)
+			const cam = Option.match(player, {
+				onNone: () => actual,
+				onSome: one => arrival.lens(actual, one.me.rig.pelvis.at, aspect)
+			})
+			const events = Option.match(options.friends.current, {
+				onNone: () => [],
+				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
+			})
 			const eye = new Vec(cam[0], cam[1], cam[2])
 			world.actors.show(standing, eye, seconds, arrival, {now: frameStart, session: options.friends.current})
 			const scene = {
 				at: frameStart,
-				eye: {at: eye, pitch: -world.camera.track.pitch, yaw: world.camera.track.yaw},
+				eye: {at: eye, pitch: world.camera.view.pitch, yaw: world.camera.view.yaw},
 				lock: world.camera.track.slot,
 				player,
 				seconds,
@@ -459,35 +513,13 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 					...colour,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z],
-					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30)
+					open: world.camera.sight.openings(seconds, calm.matches ? 60 : 30),
+					sink: sheet.sink
 				},
 				time: frameStart / 1000
 			})
-			if (!openingDone.current) {
-				openingDone.current = true
-
-				everRan.current = true
-				bootFailures.current = 0
-				options.tracker.noteRuns()
-				if (!street) uncover()
-				runStretch(
-					Effect.andThen(
-						Deferred.await(reveal),
-						Effect.sync(() => {
-							world.hands.adopt(waiting)
-							uncovered.current = true
-							options.tracker.noteReady()
-							markStartPhase('ready')
-						})
-					)
-				)
-			}
-			if (!startReported.current && options.tracker.ready) {
-				Option.map(options.friends.current, session => {
-					startReported.current = true
-					session.reportStart(options.tracker.snapshot())
-				})
-			}
+			frame.finish()
+			sheet.spent(nowMs() - frameStart)
 			const sample = Option.getOrUndefined(startup.current)
 			if (Predicate.isNotUndefined(sample) && !sample.measure(frameStart - openedAt, dt, nowMs() - frameStart)) {
 				Option.map(options.friends.current, session => {
@@ -511,7 +543,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		Effect.scoped,
 		Effect.ensuring(
 			Effect.sync(() => {
-				if (everRan.current) options.opening.recovering({line: false, lost: true})
+				if (everRan.current) options.opening.recovering({full: false, line: false, lost: true})
 			})
 		),
 		Effect.catchCause(cause => {

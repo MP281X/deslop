@@ -22,6 +22,7 @@ export type View = {
 	readonly frame: Float32Array
 	readonly height: number
 	readonly revision: number
+	readonly sink: number
 	readonly split: boolean
 	readonly view: Float32Array
 }
@@ -40,12 +41,14 @@ export class Lists {
 	private angle = 0
 	private aspect = 0
 	private height = 0
+	private sink = 0
 	private split = false
 	private readonly status = new Float32Array(4)
 	constructor(models: readonly BlockModel[]) {
 		this.mask = new Mask(models)
 	}
 	private changed(next: View, forward: Vec3, right: Vec3) {
+		if (Math.abs(this.sink - next.sink) > 0.02) return true
 		if (this.split || next.split || next.door || next.revision !== this.revision) return true
 		if (this.angle !== next.angle || this.aspect !== next.aspect || this.height !== next.height) return true
 		if (apart(next.eye, this.eye) > TRAVEL || dot(forward, this.forward) < TURN || dot(right, this.right) < TURN) {
@@ -70,6 +73,7 @@ export class Lists {
 		this.angle = next.angle
 		this.aspect = next.aspect
 		this.height = next.height
+		this.sink = next.sink
 		this.split = next.split
 		this.status.set(Array.map(WATCH, key => atNum(next.frame, key)))
 		const wx = widen(h)

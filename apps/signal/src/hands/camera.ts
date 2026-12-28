@@ -1,6 +1,6 @@
 // A spring follows the body; a second keeps the lens out of the street.
 // Frame both fighters before reporting the bearing to the stick.
-import {Option, Predicate} from 'effect'
+import {Number, Option, Predicate} from 'effect'
 
 import type {Scenery} from './city-view.ts'
 import {Clearance} from './clearance.ts'
@@ -8,10 +8,11 @@ import {Framing, RAD, Spring} from './framing.ts'
 import type {Player} from './hands.ts'
 import {LEAST, Room, SPARE, behind, rise} from './room.ts'
 import {Sight} from './sight.ts'
+import {SubjectPose} from './subject.ts'
+import type {Framed, Standing} from './subject.ts'
 import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
-import type {Fighter} from '#rules/fighter.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -40,6 +41,8 @@ export class Camera {
 	private readonly lag = new Vec()
 	private readonly goes = new Vec()
 	private readonly speed = new Vec()
+	private readonly local = new SubjectPose()
+	private readonly foe = new SubjectPose()
 	private readonly shown = new Vec()
 	private readonly target = new Vec()
 	private readonly start = new Vec()
@@ -62,10 +65,11 @@ export class Camera {
 		this.track = new Tracking(this.sight, this.view, land.start.hero.yaw)
 	}
 
-	step(seconds: number, player: Option.Option<Player>, aspect: number) {
+	step(seconds: number, player: Option.Option<Player>, aspect: number, standing: readonly Standing[] = []) {
 		const one = Option.getOrUndefined(player)
 		if (Predicate.isNotUndefined(one)) {
-			this.follow(one.me, larger(seconds, 1e-4), aspect)
+			this.track.framed = Option.map(this.track.lock, body => this.foe.read(body, standing))
+			this.follow(this.local.read(one.me, standing), larger(seconds, 1e-4), aspect)
 		}
 		return [
 			this.view.eye.x,
@@ -77,7 +81,7 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
-	private follow(hero: Fighter, dt: number, aspect: number) {
+	private follow(hero: Framed, dt: number, aspect: number) {
 		this.view.aspect = aspect
 		const fresh = this.track.follow(hero, dt, this.room.at)
 		const normal = aspect > 1 ? 6.55 : 5.5
@@ -92,7 +96,7 @@ export class Camera {
 		this.room.hips.set(hero.rig.pelvis.at)
 		this.track.wait(dt, yaw => this.room.clear(this.shown, 0.12, yaw), {fresh})
 		this.room.yaw = this.track.wanted
-		const locked = Option.isSome(this.track.lock)
+		const locked = Option.isSome(this.track.framed)
 		this.lean += ((locked ? 0.24 : 0.3) - this.lean) * (1 - Math.exp(-dt * 4))
 		this.length.ease(locked ? held : normal, 5, dt)
 		const from = larger(this.track.pitch, -9 * RAD)
@@ -211,22 +215,36 @@ export class Camera {
 		place.set(next)
 	}
 
-	private aim(hero: Fighter, dt: number, from: number, state: {readonly fresh: boolean}) {
+	private aim(hero: Framed, dt: number, from: number, state: {readonly fresh: boolean}) {
 		const over = Math.atan2(this.shown.y, Math.hypot(this.shown.x, this.shown.z))
 		const tilt = larger(this.track.pitch + larger(0, over - from) * (1 - this.lean), smaller(over, 80 * RAD) - 12 * RAD)
-		const way = this.track.wanted - Math.atan2(this.shown.z, larger(1, this.shown.x))
+
 		behind(this.room.at, this.track.wanted, this.shown.x, this.shown.y, this.shown.z, this.view.eye)
-		this.clearance.place(
-			this.view.eye,
-			this.view.old,
-			hero,
-			dt,
-			{...state, locked: Option.isSome(this.track.lock)},
-			this.track.direction
-		)
-		this.view.look(way, -tilt)
+		Option.map(this.track.framed, enemy => {
+			// Share the arm between the two bodies, including a dodge across the line.
+			// Give ground and gain height before asking the frame to turn.
+			const axis = this.delta.difference(enemy.rig.chest.at, hero.rig.chest.at)
+			const forward = Math.sin(this.track.wanted) * axis.x + Math.cos(this.track.wanted) * axis.z
+			const cross = Math.abs(Math.cos(this.track.wanted) * axis.x - Math.sin(this.track.wanted) * axis.z)
+			const space = smaller(1, larger(0, Number.decrement(cross) / 2 - smaller(0, forward) * 0.4))
+			const offset = this.change.set(axis).scale(smaller(0.45, 1.8 / larger(1, axis.length())))
+			this.view.eye.add(offset)
+			this.view.eye.y += space * 1.8
+			// A short lunge may use the spare screen space. Follow the moving centre, not each strike.
+			if (!state.fresh) {
+				const glide = this.delta.difference(this.view.eye, this.view.old)
+				const gap = glide.length()
+				const limit = larger(gap - 2.4, dt * smaller(5.5, 4 * gap))
+				this.view.eye.set(this.view.old).add(glide, smaller(1, limit / larger(1e-6, gap)))
+			}
+		})
+		this.clearance.place(this.view.eye, this.view.old, hero, dt, this.track.framed, {
+			...state,
+			direction: this.track.direction
+		})
+		this.view.look(this.track.wanted, -tilt)
 		if (state.fresh) this.view.old.set(this.view.eye)
-		this.view.whole(hero, this.track.lock, dt, state, this.track.direction)
-		this.sight.step(hero, this.track.lock, dt)
+		this.view.whole(hero, this.track.framed, dt, state, this.track.direction)
+		this.sight.step(hero, this.track.framed, dt)
 	}
 }

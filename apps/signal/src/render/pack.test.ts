@@ -53,6 +53,20 @@ describe('renderer packing, lighting and projection', () => {
 		assert.strictEqual(regions.rims.length, 1)
 	})
 
+	it('moves the horizon and street together at every depth below the sheet', () => {
+		const view = new Float32Array(16)
+		const inv = new Float32Array(16)
+		const sink = 0.3
+		projectMatrix({aspect: 2.16, eye: [0, 0, 0], fov: 1, inv, out: view, pitch: 0, sink, yaw: 0})
+		// Looking along +Z, the optical axis projects below centre. Inverting
+		// that ray for the sky must put it back on the horizontal.
+		for (const distance of [2, 200]) {
+			const y = ((view[9] ?? 0) * distance + (view[13] ?? 0)) / distance
+			assert.closeTo(y, -sink, 1e-6)
+			assert.closeTo((inv[5] ?? 0) * y + (inv[13] ?? 0), 0, 1e-6)
+		}
+	})
+
 	it('produces finite projection, lighting and deterministic noise', () => {
 		const view = new Float32Array(16)
 		const inv = new Float32Array(16)

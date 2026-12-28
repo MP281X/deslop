@@ -139,11 +139,12 @@ export function fillLight(options: {
 
 // Align the silhouette with the loading brush at every depth. Undo the
 // displacement in the sky's inverse so the horizon moves with the street.
-function centreDrawing(share: number, aspect: number, view: Float32Array, back: Float32Array) {
+function centreDrawing(share: number, aspect: number, view: Float32Array, back: Float32Array, sink: number) {
+	if (share === 0 && sink === 0) return
 	const scale =
 		((share * 2) / 2715) * (aspect >= 1 ? Math.tan((28 * Math.PI) / 180) / Math.tan((25 * Math.PI) / 180) : 1)
 	const dx = (-231.5 * scale) / aspect
-	const dy = 308.5 * scale
+	const dy = 308.5 * scale - sink
 	forRange(0, 4, j => {
 		const w = atNum(view, 4 * j + 3)
 		view.set([atNum(view, 4 * j) + dx * w, atNum(view, Number.increment(4 * j)) + dy * w], 4 * j)
@@ -160,6 +161,7 @@ export function projectMatrix(options: {
 	readonly inv?: Float32Array
 	readonly out: Float32Array
 	readonly pitch: number
+	readonly sink?: number
 	readonly span?: number
 	readonly yaw: number
 }) {
@@ -195,9 +197,7 @@ export function projectMatrix(options: {
 	if (Predicate.isNotUndefined(options.inv)) {
 		options.inv.set([1 / mB], 11)
 		options.inv.set([-mA / mB], 15)
-		if (Predicate.isNotUndefined(options.gate) && options.gate > 0) {
-			centreDrawing(options.gate, options.aspect, options.out, options.inv)
-		}
+		centreDrawing(options.gate ?? 0, options.aspect, options.out, options.inv, options.sink ?? 0)
 	}
 }
 

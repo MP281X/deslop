@@ -28,6 +28,7 @@ export const Word = {
 	Cut: 2,
 	Dodge: 6,
 	Drop: 8,
+	Guard: 12,
 	Heavy: 4,
 	Hook: 10,
 	Jump: 9,
@@ -81,7 +82,7 @@ export function isGesture(gesture: number) {
 	const target = targetOf(gesture)
 	return (
 		lockOfGesture(gesture) <= ENEMIES &&
-		wordOfGesture(gesture) <= Word.Unhook &&
+		wordOfGesture(gesture) <= Word.Guard &&
 		(wordOfGesture(gesture) !== Word.Hook ||
 			hooksRoof(gesture) ||
 			target === clamp(target, FRIENDS, Number.decrement(ACTORS)))
@@ -183,7 +184,7 @@ export class ActorInput {
 		const lock = lockOfGesture(gesture)
 		const word = wordOfGesture(gesture)
 		this.lock = lock > 0 ? Number.decrement(FRIENDS) + lock : -1
-		this.word = word <= Word.Unhook ? word : 0
+		this.word = word <= Word.Guard ? word : 0
 		this.side = targetOf(gesture) % EDGES
 		this.who = hooksRoof(gesture) ? -1 : targetOf(gesture)
 		this.way = fromShortAngle(signed(Math.floor(gesture / BYTE) % SHORT, SHORT))

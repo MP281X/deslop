@@ -5,7 +5,7 @@ import {Array, Effect, Number, Predicate} from 'effect'
 import type {Picture} from './effects.ts'
 import lay from './lay.wgsl?raw'
 
-import type {Standing} from '#hands/marks.ts'
+import type {Standing} from '#hands/subject.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {ACTORS} from '#rules/wire.ts'
 

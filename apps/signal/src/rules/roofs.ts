@@ -149,8 +149,20 @@ export class Roofs {
 	}
 
 	// The way there: one curve, straight at first, close over the edge and down behind it.
-	plan(from: Vec, hold: Hold) {
-		return Array.some(TRIES, n => this.way(n, from, hold) === 1)
+	plan(from: Vec, hold: Hold, options: {readonly over: boolean}) {
+		return Array.some(TRIES, n => this.way(n, from, hold) === 1 && (!options.over || this.clears(hold)))
+	}
+
+	// A lip between the shoulder and the hook is fine if the rope clears it
+	// at the bend of this particular flight.
+	clears(hold: Hold) {
+		this.spot.sum(hold.at, hold.out, 0.08).y += 0.06
+		return !Array.some(this.close, solid => this.cut.through(solid, this.bend, this.spot, 0.02))
+	}
+
+	inReach(from: Vec, at: Vec) {
+		this.eye.put(from.x, from.y + 1.45, from.z)
+		return Number.between(this.eye.distance(at), {maximum: REACH, minimum: LEAST})
 	}
 
 	// One try at the curve. A phone may budget the tries over multiple pictures;

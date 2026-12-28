@@ -97,6 +97,8 @@ export class Pilot {
 			Option.map(this.me.hook.told(this.input), hold => {
 				this.throw(hold)
 			})
+		} else if (word === Word.Guard) {
+			this.press(Word.Parry, press)
 		} else if (word === Word.Unhook) {
 			this.me.hook.drop()
 		} else {
@@ -127,8 +129,7 @@ export class Pilot {
 	}
 
 	private throw(hold: Hold) {
-		if (this.me.act.def.lying || this.me.act.name === 'hurt') return
-		if (this.me.act.on && this.me.alt <= 0 && this.me.slow > 0.03) return
+		if (!this.me.hook.available) return
 		this.drop()
 		this.attack = Word.None
 		this.defend = Word.None

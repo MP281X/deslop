@@ -145,6 +145,16 @@ export class Hook {
 		this.roofs = new Roofs(land)
 	}
 
+	// Shared by the chalk under the thumb and the pilot accepting the throw.
+	get available() {
+		return (
+			!this.fighter.dead &&
+			!this.fighter.act.def.lying &&
+			this.fighter.act.name !== 'hurt' &&
+			!(this.fighter.act.on && this.fighter.alt <= 0 && this.fighter.slow > 0.03)
+		)
+	}
+
 	get flying() {
 		return this.fighter.alt > 0 && this.fighter.act.flies
 	}
@@ -179,16 +189,27 @@ export class Hook {
 	told(input: ActorInput) {
 		this.gather()
 		if (input.who >= 0) return this.prey(input.who, {skip: false})
-		return pipe(
-			this.roofs.close,
-			Array.findFirst(solid => isOn(solid, input.to)),
-			Option.map(solid => edgeOf(solid, input.side, input.to)),
-			Option.filter(hold => this.fits(hold))
-		)
+		// Adjacent roofs can overlap at the same height. A destination and
+		// side identify the first one with an actual route, not the first box.
+		for (const solid of this.roofs.close) {
+			if (isOn(solid, input.to)) {
+				const hold = edgeOf(solid, input.side, input.to)
+				if (this.fits(hold)) return Option.some(hold)
+			}
+		}
+		return Option.none<Hold>()
+	}
+
+	still(hold: Hold) {
+		this.gather()
+		return hold.who < 0 ? this.fits(hold) : Option.isSome(this.prey(hold.who, {skip: false}))
 	}
 
 	private fits(hold: Hold) {
-		return this.roofs.sees(this.here(), hold) && this.roofs.isGood(hold.to) && this.roofs.plan(this.here(), hold)
+		const here = this.here()
+		const over = !this.roofs.sees(here, hold)
+		if (over && (this.fighter.alt > 0 || !this.roofs.inReach(here, hold.at))) return false
+		return this.roofs.isGood(hold.to) && this.roofs.plan(here, hold, {over})
 	}
 
 	prey(slot: number, options: {readonly skip: boolean}) {
@@ -313,7 +334,7 @@ export class Hook {
 	}
 
 	private goTo(to: Vec) {
-		this.roofs.plan(this.here(), this.holdOf(to))
+		this.roofs.plan(this.here(), this.holdOf(to), {over: false})
 		this.course.from.set(this.roofs.start)
 		this.course.bend.set(this.roofs.bend)
 		this.course.to.set(to)
@@ -384,7 +405,7 @@ export class Hook {
 			const to = new Vec(x, this.land.floor(x, z, this.at.y + 1.2), z)
 			if (to.y < this.at.y - 4.5 || !this.fanned(x, z) || !this.isRoof(to)) return Option.none<Landing>()
 			if (places.on !== ON.any && this.isSame(to) !== (places.on === ON.own)) return Option.none<Landing>()
-			return this.roofs.plan(this.here(), this.holdOf(to))
+			return this.roofs.plan(this.here(), this.holdOf(to), {over: false})
 				? Option.some<Landing>({at: to, far})
 				: Option.none<Landing>()
 		})
@@ -611,7 +632,7 @@ export class Hook {
 
 	private isFree(to: Vec) {
 		return this.who < 0
-			? this.roofs.plan(this.here(), this.holdOf(to))
+			? this.roofs.plan(this.here(), this.holdOf(to), {over: false})
 			: Option.exists(this.thrownAt, foe => this.reaches(foe, to, {skip: false}))
 	}
 

@@ -5,7 +5,7 @@ import {Array, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 import {Crossing} from './crossing.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Ride} from './land.ts'
-import {atNum, forRange, larger, smaller} from './math.ts'
+import {atNum, clamp, forRange, larger, smaller} from './math.ts'
 import type {Parcel} from './parcel.ts'
 import {makeBox, makePost, Solid} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -16,6 +16,12 @@ const MARK = 7
 
 function key(i: number, j: number) {
 	return (i + 4096) * 8192 + j + 4096
+}
+
+function displace(at: Vec, x: number, z: number, across: number, along: number) {
+	const place: Vec = at
+	place.x += z * across + x * along
+	place.z += x * -across + z * along
 }
 
 class Feature {
@@ -91,6 +97,37 @@ class Feature {
 			i.at += 2
 		}
 		return true
+	}
+	// The hoist is square. The first edge faces the ship; the other
+	// three are exits. Use the same corners as the surface underfoot.
+	guide(at: Vec, alt: number) {
+		const dx = at.x - this.x - this.by.x
+		const dz = at.z - this.z - this.by.z
+		if (dx * dx + dz * dz > 12) return
+		const x = atNum(this.points, 2) - atNum(this.points, 0)
+		const z = atNum(this.points, 3) - atNum(this.points, 1)
+		const width = exactHypot(x, z)
+		const side = width / 2
+		const across = (dx * z - dz * x) / width
+		const along = (dx * x + dz * z) / width
+		const above = this.base + this.by.y - at.y - alt
+		if (larger(Math.abs(along), Math.abs(across)) > side + 0.4) return
+		if (above > 0.45) {
+			// Empty the space below the floor as it closes, before it meets a head.
+			const rim = side + 0.36 - clamp((above - 2.45) / 2.3) * (side + 0.36)
+			if (rim <= 0 || larger(-across, Math.abs(along)) >= rim) return
+			if (-across > Math.abs(along)) displace(at, x, z, (-rim - across) / width, 0)
+			else displace(at, x, z, 0, ((along < 0 ? -rim : rim) - along) / width)
+		} else if (
+			Math.abs(above) < 0.06 &&
+			this.by.y > 0.32 &&
+			this.by.y < 8.5 &&
+			larger(Math.abs(along), Math.abs(across)) <= side
+		) {
+			// In transit keep both feet on the boards; release at either landing.
+			const edge = side - 0.32
+			displace(at, x, z, (clamp(across, -edge, edge) - across) / width, (clamp(along, -edge, edge) - along) / width)
+		}
 	}
 	private get solid() {
 		const rest = Option.getOrElse(this.rest, () => {
@@ -204,6 +241,7 @@ export class Road {
 	readonly works: Crossing
 	private readonly cells = MutableHashMap.empty<number, Feature[]>()
 	private readonly moving = Array.empty<Feature>()
+	private lift = Option.none<Feature>()
 	private winner = -1
 	private query = 0
 	constructor(plan: Parcel) {
@@ -214,6 +252,7 @@ export class Road {
 		const points = plan.doubles()
 		forRange(0, rows.length / WIDTH, i => {
 			const part = new Feature(rows.subarray(i * WIDTH, Number.increment(i) * WIDTH), points, names, this.works)
+			if (part.move === 5 && part.deck) this.lift = Option.some(part)
 			if (part.move >= 0 && !part.deck) this.moving[this.moving.length] = part
 			visit(part.x, part.z, part.far + (part.move < 0 ? 0 : 3), id => {
 				const bin = pipe(
@@ -227,6 +266,12 @@ export class Road {
 				)
 				bin[bin.length] = part
 			})
+		})
+	}
+	sweep(at: Vec, alt: number) {
+		this.works.sweep(at, alt)
+		Option.map(this.lift, lift => {
+			lift.guide(at, alt)
 		})
 	}
 	sync() {
@@ -244,12 +289,11 @@ export class Road {
 	// The flat ship deck has four metres of hull underneath. Its sloping gangway does not.
 	roof(x: number, z: number, y: number) {
 		const parts = Option.getOrUndefined(MutableHashMap.get(this.cells, key(Math.floor(x / SIDE), Math.floor(z / SIDE))))
-		if (Predicate.isNotUndefined(parts)) {
-			for (const part of parts) {
-				if (part.move === 0 && part.deck && part.base === 36 && part.over(x, z)) {
-					const bottom = part.top(x, z) - 4
-					if (y < bottom) return bottom
-				}
+		if (Predicate.isUndefined(parts)) return Infinity
+		for (const part of parts) {
+			if (part.deck && part.over(x, z)) {
+				if (part.move === 5 && y < part.top(x, z) - 0.35) return part.top(x, z) - 0.32
+				if (part.move === 0 && part.base === 36 && y < part.top(x, z) - 4) return part.top(x, z) - 4
 			}
 		}
 		return Infinity
@@ -261,7 +305,12 @@ export class Road {
 		const best = {h: ground}
 		for (const part of parts) {
 			const h = part.top(x, z)
-			if (part.move > 0 && part.deck && h > ceiling && h < ceiling + 1.65 && part.over(x, z)) {
+			if (
+				part.deck &&
+				h > ceiling &&
+				part.over(x, z) &&
+				((part.move > 0 && h < ceiling + 1.65) || (part.move === 0 && part.base === 36 && h < ceiling + 5.65))
+			) {
 				this.winner = -1
 				return Infinity
 			}

@@ -7,15 +7,16 @@ import type {Scenery} from './city-view.ts'
 import type {Framing} from './framing.ts'
 import {Around, Panels, apart, cuts, large, sheet, slim} from './room.ts'
 import type {Room} from './room.ts'
+import type {Framed} from './subject.ts'
 
 import type {Opening} from '#render/engine.ts'
-import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 
 const PASSES = 0.06
 const HOLES = 4
+export type Torso = {readonly rig: {readonly chest: {readonly at: Vec}; readonly head: {readonly at: Vec}}}
 
 class Veil {
 	readonly wall: Solid
@@ -84,7 +85,7 @@ class Hole {
 	}
 }
 
-function pole(wall: Solid, body: Fighter, view: Framing, who: number) {
+function pole(wall: Solid, body: Framed, view: Framing, who: number) {
 	const eye: Vec = view.eye
 	const x = body.rig.chest.at.x - eye.x
 	const z = body.rig.chest.at.z - eye.z
@@ -148,11 +149,11 @@ export class Sight {
 		this.view = view
 	}
 
-	between(hero: Fighter, foe: Fighter) {
+	between(hero: Torso, foe: Torso) {
 		return Array.some(this.room.close, wall => wall.name !== 'end' && cuts(wall, hero.rig.head.at, foe.rig.chest.at))
 	}
 
-	walled(foe: Fighter, all = this.room.close) {
+	walled(foe: Torso, all = this.room.close) {
 		const eye: Vec = this.view.eye
 		function blocked(point: Vec) {
 			return Array.some(all, wall => wall.name !== 'end' && large(wall) && cuts(wall, point, eye))
@@ -174,7 +175,7 @@ export class Sight {
 		return veil
 	}
 
-	private count(body: Fighter, walls: readonly Solid[], who: number) {
+	private count(body: Framed, walls: readonly Solid[], who: number) {
 		const [left, right] = body.rig.arms
 		const joints = [
 			body.rig.head.at,
@@ -221,7 +222,7 @@ export class Sight {
 		return seen.n
 	}
 
-	private poles(body: Fighter, who: number) {
+	private poles(body: Framed, who: number) {
 		for (const wall of this.room.close) {
 			if (
 				who === 0 &&
@@ -256,7 +257,7 @@ export class Sight {
 		return this.both
 	}
 
-	step(hero: Fighter, lock: Option.Option<Fighter>, dt: number) {
+	step(hero: Framed, lock: Option.Option<Framed>, dt: number) {
 		for (const veil of this.list) veil.start()
 		const n = this.count(hero, this.room.close, 0)
 		this.shut = n > 2 ? this.shut + dt : 0

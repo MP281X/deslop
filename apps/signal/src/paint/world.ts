@@ -4,8 +4,8 @@ import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Pen} from './pen.ts'
 
-import {shiftOf} from '#hands/marks.ts'
-import type {Standing} from '#hands/marks.ts'
+import {shiftOf} from '#hands/subject.ts'
+import type {Standing} from '#hands/subject.ts'
 import type {RenderStateOptions} from '#render/engine.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {WireEvent} from '#rules/frame.ts'

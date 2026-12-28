@@ -3,7 +3,8 @@ import {Number} from 'effect'
 
 // Numbers of a stroke, and strokes in a picture.
 const PER = 16
-export const MOST = 64
+const MOST = 160
+export const STROKE_ROOM = PER * MOST
 
 export const Ink = {Black: 1, Bone: 0, Red: 2, Teal: 3} as const
 

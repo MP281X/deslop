@@ -20,6 +20,7 @@ import {Faces, boxMasks, lantern, patch, sunlight} from './bundle.ts'
 import type {GpuShape} from './bundle.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
+import {Chip} from './chip.ts'
 import commonWgsl from './common.wgsl?raw'
 import {CutSides} from './cut-sides.ts'
 import {paintDistance} from './distance-paint.ts'
@@ -35,7 +36,7 @@ import {TRAVEL} from './mask.ts'
 import type {Mask} from './mask.ts'
 import {looseShadows} from './moving.ts'
 import {FIRST_WORD, SlotType} from './pack.ts'
-import type {BlockLayer, BlockModel, BlockSlot, Form} from './pack.ts'
+import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
 import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
@@ -104,6 +105,7 @@ export type RenderStateOptions = {
 	readonly hero?: Vec3
 	readonly open?: readonly Opening[]
 	readonly red?: number
+	readonly sink?: number
 	// 1 is paint, 0 ink.
 	readonly style?: number
 	readonly zone?: Zone
@@ -145,6 +147,7 @@ export type Engine = {
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	// Who is to be seen is written here before each picture.
 	readonly cast: CastRenderer
+	readonly chip: Option.Option<Chip>
 	readonly destroy: () => void
 	readonly device: GPUDevice
 	readonly draw: (options: DrawOptions) => void
@@ -602,33 +605,6 @@ function batchBlock(options: {
 	}
 }
 
-function orientWallIndices(model: Form, id: number) {
-	if (id !== 0 && id !== 4) return model.i
-	const indices = Uint16Array.from(model.i)
-	const v = model.v
-	forRange(0, Math.floor(indices.length / 3), tri => {
-		const j = tri * 3
-		const a = 8 * atNum(indices, j)
-		const b = 8 * atNum(indices, Number.increment(j))
-		const c = 8 * atNum(indices, j + 2)
-		const x = atNum(v, b) - atNum(v, a)
-		const y = atNum(v, Number.increment(b)) - atNum(v, Number.increment(a))
-		const z = atNum(v, b + 2) - atNum(v, a + 2)
-		const gx = atNum(v, c) - atNum(v, a)
-		const gy = atNum(v, Number.increment(c)) - atNum(v, Number.increment(a))
-		const gz = atNum(v, c + 2) - atNum(v, a + 2)
-		if (
-			(y * gz - z * gy) * atNum(v, a + 3) + (z * gx - x * gz) * atNum(v, a + 4) + (x * gy - y * gx) * atNum(v, a + 5) <
-			0
-		) {
-			const swap = atNum(indices, Number.increment(j))
-			indices[Number.increment(j)] = atNum(indices, j + 2)
-			indices[j + 2] = swap
-		}
-	})
-	return indices
-}
-
 function emitFoliageDraw(
 	pass: GPURenderPassEncoder,
 	kind: string,
@@ -889,6 +865,7 @@ function submitFramePasses(options: {
 	readonly sees: StillView['sees']
 	readonly skyPipe: GPURenderPipeline
 	readonly stampStage: () => void
+	readonly stamps: Option.Option<Chip>
 	readonly stats: StreamStats
 	readonly sun: Sun
 	readonly targets: ScreenTargets
@@ -954,6 +931,7 @@ function submitFramePasses(options: {
 	options.stampStage()
 
 	const mainPass = options.encoder.beginRenderPass({
+		...Option.getOrUndefined(options.stamps)?.end,
 		colorAttachments: [
 			{
 				loadOp: 'clear',
@@ -1225,6 +1203,15 @@ function runsOf(
 	]
 }
 
+function inkAt(state: RenderStateOptions, ink: number, cutSides: CutSides, anchorState: {readonly wasCut: boolean}) {
+	const cut = Option.filter(Option.some(cutSides), () => anchorState.wasCut)
+	Option.map(cut, sides => {
+		sides.read(1 - ink)
+	})
+	return ink < 1
+		? lyingOf(Option.fromUndefinedOr(state.zone), Option.fromUndefinedOr(state.ebb), cut)
+		: Option.none<Lying>()
+}
 export const createEngine = Effect.fn('Render.createEngine')(function* (
 	canvas: HTMLCanvasElement,
 	options: EngineOptions = {}
@@ -1246,6 +1233,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU shader-f16 feature unavailable'}))
 	}
 	const requiredFeatures: GPUFeatureName[] = hasAstc ? ['texture-compression-astc', 'shader-f16'] : ['shader-f16']
+	if (adapter.features.has('timestamp-query')) requiredFeatures[requiredFeatures.length] = 'timestamp-query'
 	const device = yield* Effect.tryPromise({
 		catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
 		try: () => adapter.requestDevice({requiredFeatures})
@@ -1609,6 +1597,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	function own(resource: GPUBuffer | GPUTexture) {
 		owned[owned.length] = resource
 	}
+	const chip = device.features.has('timestamp-query') ? Option.some(new Chip(device)) : Option.none<Chip>()
+	const begin = Option.getOrUndefined(chip)?.start
+	const resolve = Option.match(chip, {
+		onNone: () => Function.constVoid,
+		onSome: timer => (encoder: GPUCommandEncoder) => {
+			timer.resolve(encoder)
+		}
+	})
 	const stats = new StreamStats()
 
 	function makeBuffer(usage: number, source: ArrayBufferView | number) {
@@ -1643,7 +1639,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const points = new Float32Array(Number.sumAll(Array.map(forms, form => form.v.length)))
 	const written = MutableRef.make(0)
 	const shapes: readonly GpuShape[] = Array.map(forms, (model, id) => {
-		const indices = orientWallIndices(model, id)
+		// All closed forms in the parcel, including lower levels, wind outwards.
 		const count = Math.floor(model.edges.length / 16)
 		const lowest = Option.getOrUndefined(Array.last(models[id]?.levels ?? []))
 		const coarse = pipe(
@@ -1668,9 +1664,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						)
 					: Option.none(),
 			edges: model.edges,
-			faces: indices,
-			i: makeBuffer(GPUBufferUsage.INDEX, indices),
-			n: indices.length,
+			faces: model.i,
+			i: makeBuffer(GPUBufferUsage.INDEX, model.i),
+			n: model.i.length,
 			source: model.v
 		}
 	})
@@ -1869,6 +1865,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		add: stream.add,
 		areas: stream.areas,
 		cast,
+		chip,
 		destroy() {
 			cast.destroy()
 			Option.map(screenTargets.current, targets => {
@@ -1882,8 +1879,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		device,
 		draw(drawOptions: DrawOptions) {
 			const hour = hourOf(drawOptions.seconds)
+			const state = drawOptions.state ?? {}
 			const line = drawOptions.line ?? 2
-			const ink = 1 - (drawOptions.state?.style ?? 1)
+			const ink = 1 - (state.style ?? 1)
 			const targets = pipe(
 				screenTargets.current,
 				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
@@ -1929,9 +1927,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			chooseCountry(stream.areas, eye)
 			const angle = camFov > 0 ? camFov : Number.clamp((1.2 * targets.h) / targets.w, {maximum: 1.39, minimum: 1.04})
 			const aspect = targets.w / targets.h
+			const sink = state.sink ?? 0
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
-			projectMatrix({aspect, eye, fov: angle, gate: drawOptions.state?.gate ?? 0, inv: inverse, out: view, pitch, yaw})
+			projectMatrix({aspect, eye, fov: angle, gate: state.gate ?? 0, inv: inverse, out: view, pitch, sink, yaw})
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
 			flashSky(frame, drawOptions)
@@ -1955,7 +1954,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			}
 
 			// The camera ranks the four openings, including grouped foliage and awnings.
-			const open = drawOptions.state?.open ?? []
+			const open = state.open ?? []
 			const doors = pipe(
 				open,
 				Array.filter(box => box[7] > 0.5),
@@ -1993,18 +1992,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				view,
 				wasCut: anchorState.wasCut
 			})
-			const cut = Option.filter(Option.some(cutSides), () => anchorState.wasCut)
-			Option.map(cut, sides => {
-				sides.read(1 - ink)
-			})
-			const lying =
-				ink < 1
-					? lyingOf(
-							Option.fromUndefinedOr(drawOptions.state?.zone),
-							Option.fromUndefinedOr(drawOptions.state?.ebb),
-							cut
-						)
-					: Option.none<Lying>()
+			const lying = inkAt(state, ink, cutSides, anchorState)
 			const fresh = lists.refresh({
 				angle,
 				areas: stream.areas,
@@ -2014,10 +2002,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				frame,
 				height: targets.h,
 				revision: stream.revision(),
+				sink,
 				split: Option.isSome(lying),
 				view
 			})
-			const skins = encoder.beginComputePass()
+			const skins = encoder.beginComputePass(begin)
 			cast.compute(skins, {
 				eye,
 				mask: lists.mask,
@@ -2316,6 +2305,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						pass.end()
 					})
 				},
+				stamps: chip,
 				stats,
 				sun: sunState,
 				targets,
@@ -2326,6 +2316,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			painter.upload(device.queue)
 			landRanges.upload(device.queue)
 			faces.upload(device.queue)
+			resolve(encoder)
 			device.queue.submit([encoder.finish()])
 		},
 		drop: stream.drop,

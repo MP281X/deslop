@@ -1,12 +1,12 @@
 // The spring and the look-ahead can each be clear and still put the
 // interpolated lens behind a crest. Test the final shot, in world space.
-import {Array} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {bearing} from './framing.ts'
 import {apart, behind, cuts, large, sheet} from './room.ts'
 import type {Room} from './room.ts'
+import type {Framed} from './subject.ts'
 
-import type {Fighter} from '#rules/fighter.ts'
 import {larger, smaller} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
@@ -19,8 +19,8 @@ const SHOULDERS = [
 	[2.85, -0.25],
 	[1.35, 3.8]
 ] as const
-const DEPTHS = [0, 4, 3, 2.4, 1.6] as const
-const HEIGHTS = [0, 0.4, 2.6, 4.2, 6] as const
+const DEPTHS = [0, 4, 3, 2.4, 1.6, 0.8, 0.25] as const
+const HEIGHTS = [0, 0.4, 2.6, 3.6, 5, -0.5] as const
 const SAMPLES = Array.range(1, 23)
 const ANGLES = Array.makeBy(16, n => (Math.ceil(n / 2) * (n % 2 === 0 ? 1 : -1) * Math.PI) / 8)
 
@@ -54,6 +54,22 @@ function blocks(wall: Solid, eye: Vec, chest: Vec, hips: Vec, overhead: Vec) {
 
 export class Clearance {
 	private readonly room: Room
+	private other = Option.none<Framed>()
+	private readonly across = new Vec()
+	private readonly arm = new Vec()
+	private readonly line = new Vec()
+
+	// No point between or too close to either fighter makes a useful
+	// vantage point, even when there is a clear path there.
+	private apart(eye: Vec, chest: Vec) {
+		const enemy = Option.getOrUndefined(this.other)
+		if (Predicate.isUndefined(enemy)) return SPACE
+		const line = this.line.difference(enemy.rig.chest.at, chest)
+		const arm = this.arm.difference(eye, chest)
+		const part = smaller(1, larger(0, arm.dot(line) / larger(0.01, line.dot(line))))
+		return this.across.sum(arm, line, -part).length()
+	}
+
 	private readonly offset = new Vec()
 	private readonly goal = new Vec()
 	private readonly pace = new Vec()
@@ -78,13 +94,14 @@ export class Clearance {
 		this.room = room
 	}
 
-	private clear(eye: Vec, hero: Fighter) {
+	private clear(eye: Vec, hero: Framed, separation = 3.8) {
 		const chest: Vec = hero.rig.chest.at
 		const hips: Vec = hero.rig.pelvis.at
 		if (
-			Math.hypot(eye.x - chest.x, eye.z - chest.z) < 1.25 ||
+			this.room.floor(eye) + 0.24 > eye.y ||
 			eye.distance(this.room.at) > 9.7 ||
 			eye.distance(chest) < SPACE ||
+			(Option.isSome(this.other) && this.apart(eye, chest) < separation) ||
 			eye.distance(hips) < 2.3
 		) {
 			return false
@@ -110,12 +127,12 @@ export class Clearance {
 		return true
 	}
 
-	private above(eye: Vec, hero: Fighter) {
-		const y = larger(eye.y, larger(this.room.floor(eye) + 0.22, hero.land.water(eye.x, eye.z) + 0.18))
+	private above(eye: Vec, hero: Framed) {
+		const y = larger(eye.y, larger(this.room.floor(eye) + 0.26, hero.land.water(eye.x, eye.z) + 0.18))
 		return eye.put(eye.x, y, eye.z)
 	}
 
-	private seek(wanted: Vec, hero: Fighter, route: {readonly direct: boolean}) {
+	private seek(wanted: Vec, hero: Framed, route: {readonly direct: boolean}) {
 		const chest: Vec = hero.rig.chest.at
 		const trial = this.probe
 		const heading = route.direct ? Math.atan2(chest.x - wanted.x, chest.z - wanted.z) : this.room.yaw
@@ -141,7 +158,7 @@ export class Clearance {
 	}
 
 	// A deck can block every straight route. Find a rim we can reach, then drop below it.
-	private roundEdge(old: Vec, hero: Fighter, heading: number) {
+	private roundEdge(old: Vec, hero: Framed, heading: number) {
 		const chest: Vec = hero.rig.chest.at
 		for (const turn of ANGLES) {
 			const low = this.above(behind(chest, heading + turn, 3.5, 0.4, 0, this.probe), hero)
@@ -151,7 +168,7 @@ export class Clearance {
 		return old
 	}
 
-	private outside(hero: Fighter) {
+	private outside(hero: Framed) {
 		const chest: Vec = hero.rig.chest.at
 		// A jumping body can itself be inside a canopy. Always leave the eye outside.
 		for (const turn of ANGLES) {
@@ -163,7 +180,7 @@ export class Clearance {
 
 	// Keep the chosen shoulder as the body moves. Give it time to leave
 	// the corner before trying to extend the arm again.
-	private choose(wanted: Vec, hero: Fighter, dt: number, old: Vec) {
+	private choose(wanted: Vec, hero: Framed, dt: number, old: Vec) {
 		this.hold -= dt
 		if (this.hold <= 0 && this.clear(wanted, hero)) {
 			if (this.free(old, wanted, hero)) {
@@ -176,6 +193,7 @@ export class Clearance {
 			}
 		}
 		const held = this.folded.sum(this.room.at, this.offset)
+		if (old.distance(hero.rig.chest.at) < 4.5 && this.higher(wanted, old, hero)) return
 		if (this.clear(held, hero) && this.free(old, held, hero)) {
 			this.goal.set(held)
 			return
@@ -185,10 +203,23 @@ export class Clearance {
 		this.hold = 0.18
 	}
 
-	private free(from: Vec, to: Vec, hero: Fighter) {
+	private higher(wanted: Vec, old: Vec, hero: Framed) {
+		for (const rise of [2, 3.8, 5.5]) {
+			const trial = this.probe.between(wanted, this.room.at, 0.3)
+			trial.y = this.room.at.y + rise
+			if (this.clear(trial, hero) && this.free(old, trial, hero)) {
+				this.goal.set(trial)
+				return true
+			}
+		}
+		return false
+	}
+
+	private free(from: Vec, to: Vec, hero: Framed) {
 		const chest: Vec = hero.rig.chest.at
 		if (to.distance(chest) < smaller(SPACE, from.distance(chest))) return false
-		if (this.room.floor(to) + 0.08 > to.y || hero.land.water(to.x, to.z) + 0.08 > to.y) return false
+		if (Option.isSome(this.other) && this.apart(to, chest) < smaller(3.2, this.apart(from, chest))) return false
+		if (this.room.floor(to) + 0.24 > to.y || hero.land.water(to.x, to.z) + 0.18 > to.y) return false
 		const reach = from.distance(to) + 0.05
 		const margin = larger(0.2, reach)
 		for (const wall of this.room.close) {
@@ -199,12 +230,12 @@ export class Clearance {
 
 	private crosses(wall: Solid, from: Vec, to: Vec, reach: number) {
 		const gap = gapAt(wall, to, this.overhead)
-		if (gap < 0.08) return gap <= gapAt(wall, from, this.overhead)
+		if (gap < 0.15) return gap <= gapAt(wall, from, this.overhead)
 		return gap < reach && apart(wall, from) > 0.045 && cuts(wall, from, to, 0.045)
 	}
 
 	// Turning past a post: fold the arm on this side, then extend it on the far side.
-	private around(old: Vec, wanted: Vec, hero: Fighter) {
+	private around(old: Vec, wanted: Vec, hero: Framed) {
 		const trial = this.probe
 		for (const part of [0.18, 0.34, 0.49]) {
 			trial.between(wanted, this.room.at, part)
@@ -227,13 +258,17 @@ export class Clearance {
 	}
 
 	private adjustment(at: Vec) {
-		if (this.direction === 0) return 0
+		if (Option.isSome(this.other)) return 0
+		if (this.direction === 0) {
+			const angle = Math.atan2(this.pivot.x - at.x, this.pivot.z - at.z)
+			return larger(0, Math.abs(bearing(angle - this.room.yaw)) - 0.32)
+		}
 		const angle = Math.atan2(this.pivot.x - at.x, this.pivot.z - at.z)
 		const by = this.direction * bearing(angle - this.room.yaw)
 		return larger(0, larger(-by, by * 0.28) - 0.1)
 	}
 
-	private slide(from: Vec, to: Vec, hero: Fighter, limit: number) {
+	private slide(from: Vec, to: Vec, hero: Framed, limit: number) {
 		const best = this.best.set(from)
 		const next = this.candidate
 		const penalty = this.clear(from, hero) ? 0 : 2
@@ -260,67 +295,68 @@ export class Clearance {
 		return best
 	}
 
-	// A manual orbit searches up and down the same radius, never the opposite shoulder.
-	private orbit(eye: Vec, old: Vec, hero: Fighter) {
+	// A corner shortens the boom in the plane of the requested bearing.
+	// Keep raising it along that plane rather than swapping shoulders.
+	private orbit(eye: Vec, old: Vec, hero: Framed) {
 		const at = this.pivot.put(hero.place.x, this.room.at.y, hero.place.z)
 		const yaw = this.room.yaw
-		const far = smaller(7, larger(2.8, Math.hypot(at.x - eye.x, at.z - eye.z)))
+		const far = smaller(7, larger(0.2, Math.hypot(at.x - eye.x, at.z - eye.z)))
 		const over = eye.y - at.y
+		const trial = this.probe
 		for (const depth of DEPTHS) {
 			const back = depth === 0 ? far : depth
 			for (const height of HEIGHTS) {
 				const rise = height === 0 ? over : height
-				const trial = this.above(behind(at, yaw, back, rise, 0, this.probe), hero)
+				this.above(behind(at, yaw, back, rise, 0, trial), hero)
 				if (this.clear(trial, hero) && this.free(old, trial, hero)) {
 					this.goal.set(trial)
 					return
 				}
 			}
 		}
-		// If he runs behind something mid-turn, try to see over it or slide on around it.
-		if (!this.refuge(old, hero)) behind(at, yaw, 2.4, larger(2, over), 0, this.goal)
-	}
-	private refuge(old: Vec, hero: Fighter) {
-		if (this.clear(old, hero)) return false
-		const place = this.seek(old, hero, {direct: true})
-		if (place === old || this.adjustment(place) >= 0.65) return false
-		this.goal.set(place)
-		return true
+		// If a deck lies between the old and new shots, route around its edge.
+		if (this.clear(old, hero)) behind(at, yaw, 0.6, 3.2, 0, this.goal)
+		else this.goal.set(this.seek(old, hero, {direct: true}))
 	}
 
 	place(
 		eye: Vec,
 		old: Vec,
-		hero: Fighter,
+		hero: Framed,
 		dt: number,
-		state: {readonly fresh: boolean; readonly locked: boolean},
-		direction: number
+		lock: Option.Option<Framed>,
+		state: {readonly direction: number; readonly fresh: boolean}
 	) {
+		this.other = lock
 		if (state.fresh) {
 			this.hold = 0
 			this.offset.put(0, 0, 0)
 			this.pace.put(0, 0, 0)
 			this.above(eye, hero)
-			if (!this.clear(eye, hero)) eye.set(this.seek(eye, hero, {direct: false}))
+			if (!this.clear(eye, hero)) {
+				this.orbit(eye, eye, hero)
+				eye.set(this.clear(this.goal, hero) ? this.goal : this.seek(eye, hero, {direct: false}))
+			}
 			return
 		}
-		this.direction = direction
-		if (direction === 0) {
+		this.direction = state.direction
+		if (Option.isSome(lock)) {
 			this.choose(this.above(eye, hero), hero, dt, old)
 		} else {
 			this.orbit(eye, old, hero)
 			this.hold = 0
 		}
-		this.advance(eye, old, hero, dt, state)
+		this.advance(eye, old, hero, dt, {locked: Option.isSome(lock)})
 	}
-	private advance(eye: Vec, old: Vec, hero: Fighter, dt: number, state: {readonly locked: boolean}) {
+	private advance(eye: Vec, old: Vec, hero: Framed, dt: number, state: {readonly locked: boolean}) {
 		// Catch up when a fall or moving deck has cut the sightline. Never snap to the far side.
-		const covered = !this.clear(old, hero) || this.adjustment(old) > 0.16
+		const covered = !this.clear(old, hero, 0) || this.adjustment(old) > 0.16
 		// Do not swing the whole street around a passing enemy to change shoulders.
-		const ordinary = state.locked && old.distance(hero.rig.chest.at) < 8 && hero.alt < 0.6 ? 9 : 21
-		const top = covered ? 36 : ordinary
+		const ordinary = state.locked && old.distance(hero.rig.chest.at) < 8 && hero.alt < 0.6 ? 7 : 21
+		const hurry = state.locked ? 16 : 36
+		const top = covered ? hurry : ordinary
 		const limit = dt * top
-		const route = this.route(old, hero.rig.chest.at)
+		const route = state.locked ? this.route(old, hero.rig.chest.at) : this.goal
 		const delta = this.delta.difference(route, old)
 		const speed = smaller(top, Math.sqrt((covered ? 850 : ordinary * 13) * delta.length()))
 		const step = delta.scale(smaller(1, (dt * speed) / larger(delta.length(), 1e-6)))
@@ -329,9 +365,8 @@ export class Clearance {
 			.sum(old, this.pace, dt)
 			.add(change, smaller(1, ((covered ? 720 : 240) * dt * dt) / larger(change.length(), 1e-6)))
 		eye.set(
-			this.adjustment(next) < larger(0.08, this.adjustment(old)) &&
-				this.free(old, next, hero) &&
-				(this.clear(next, hero) || (covered && this.free(old, route, hero) && this.clear(this.goal, hero)))
+			this.free(old, next, hero) &&
+				(this.clear(next, hero, 0) || (covered && this.free(old, route, hero) && this.clear(this.goal, hero, 0)))
 				? next
 				: this.slide(old, next, hero, limit)
 		)

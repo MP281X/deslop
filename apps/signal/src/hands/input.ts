@@ -1,10 +1,11 @@
 // Fingers, mouse, keys and a controller, as they come from the page.
-import {Array, Effect, HashMap, MutableHashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Effect, HashMap, MutableHashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
-import type {Dot} from './strokes.ts'
+import type {Grab} from './grab.ts'
 import type {Touch} from './touch.ts'
+import {capture} from './waiting.ts'
 import type {Waiting} from './waiting.ts'
 
 import {atNum, clamp, smaller} from '#rules/math.ts'
@@ -22,29 +23,17 @@ const REFUSED = [
 	'selectstart'
 ] as const
 
-export const Press = {Cut: 0, Dodge: 1, Hook: 2, Parry: 3} as const
-
-// A B X Y, then the shoulders and the triggers.
-const PAD = [Press.Parry, Press.Dodge, Press.Cut, Press.Parry, Press.Parry, Press.Cut, Press.Dodge, Press.Cut] as const
-
-const KEYS = HashMap.make(
-	['KeyJ', Press.Cut],
-	['KeyK', Press.Parry],
-	['KeyL', Press.Dodge],
-	['Space', Press.Dodge],
-	['KeyE', Press.Hook]
-)
+export const Device = Schema.Literals(['keys', 'pad', 'touch'])
+export const Press = {Cut: 0, Dodge: 1, Hook: 2, Jump: 4, Load: 5, Lock: 6, Parry: 3} as const
+const PAD = [Press.Jump, Press.Dodge, Press.Cut, Press.Load, Press.Parry, Press.Hook, Press.Lock] as const
+const KEYS = HashMap.make(['KeyQ', Press.Lock], ['ShiftLeft', Press.Dodge], ['Space', Press.Jump], ['KeyE', Press.Hook])
 const WALK = HashMap.make(
 	['KeyW', {x: 0, y: 1}],
-	['ArrowUp', {x: 0, y: 1}],
 	['KeyA', {x: -1, y: 0}],
-	['ArrowLeft', {x: -1, y: 0}],
 	['KeyS', {x: 0, y: -1}],
-	['ArrowDown', {x: 0, y: -1}],
-	['KeyD', {x: 1, y: 0}],
-	['ArrowRight', {x: 1, y: 0}]
+	['KeyD', {x: 1, y: 0}]
 )
-
+const MOUSE = [Press.Cut, Press.Lock, Press.Parry] as const
 export type PressListener = (press: number, how: {readonly at: number; readonly down: boolean}) => void
 
 class PointerLockError {
@@ -57,7 +46,15 @@ class PointerLockError {
 
 export class Input {
 	// Keys or a controller, no thumbs.
-	quiet = false
+	device: typeof Device.Type = matchMedia('(pointer: fine)').matches ? 'keys' : 'touch'
+	get quiet() {
+		return this.device !== 'touch'
+	}
+	private wheel = 0
+	private toggle = false
+	private readonly clicked = MutableHashSet.empty<number>()
+	private readonly active = MutableHashSet.empty<number>()
+	private focus = true
 	// Points the mouse or a controller turned the view by since it was last asked.
 	private turned = {x: 0, y: 0}
 	private readonly canvas: HTMLCanvasElement
@@ -70,27 +67,43 @@ export class Input {
 	private pads = 0
 	private pressed: readonly boolean[] = Array.replicate(false, PAD.length)
 	private readonly run: (effect: Effect.Effect<void>) => void
-	private readonly takes: (at: Dot) => boolean
+	private readonly grab: Grab
 	private taken = Option.none<Landing>()
+	private pulls = false
 	private readonly touch: Touch
 
 	constructor(options: {
 		readonly canvas: HTMLCanvasElement
+		readonly grab: Grab
 		readonly on: PressListener
 		readonly run: (effect: Effect.Effect<void>) => void
 		readonly signal: AbortSignal
-		// A finger that lands there belongs to the hook.
-		readonly takes: (at: Dot) => boolean
 		readonly touch: Touch
 	}) {
 		this.canvas = options.canvas
+		options.canvas.addEventListener(
+			'wheel',
+			event => {
+				if (event.deltaY !== 0) {
+					event.preventDefault()
+					this.wheel = Math.sign(event.deltaY)
+					this.device = 'keys'
+				}
+			},
+			{passive: false, signal: options.signal}
+		)
+		addEventListener(
+			'focus',
+			() => {
+				this.focus = true
+			},
+			{signal: options.signal}
+		)
 		this.on = options.on
 		this.run = options.run
-		this.takes = options.takes
+		this.grab = options.grab
 		this.touch = options.touch
-		const quick = {passive: false, signal: options.signal}
-		const sources = document.getElementById('sources')
-		if (Predicate.isNotNull(sources)) this.menu(sources, options.signal)
+		const quick = {capture: true, passive: false, signal: options.signal}
 		options.canvas.addEventListener(
 			'pointerdown',
 			event => {
@@ -98,21 +111,21 @@ export class Input {
 			},
 			quick
 		)
-		options.canvas.addEventListener(
+		addEventListener(
 			'pointermove',
 			event => {
 				this.move(event)
 			},
 			quick
 		)
-		options.canvas.addEventListener(
+		addEventListener(
 			'pointerup',
 			event => {
 				this.lift(event, {lost: false})
 			},
 			quick
 		)
-		options.canvas.addEventListener(
+		addEventListener(
 			'pointercancel',
 			event => {
 				this.lift(event, {lost: true})
@@ -180,54 +193,9 @@ export class Input {
 			'gamepaddisconnected',
 			() => {
 				this.pads = Number.decrement(this.pads)
+				this.releasePad(performance.now())
 			},
 			quick
-		)
-	}
-
-	// Preserve native clicks on the credits button, but let a swipe starting there turn the view.
-	private menu(button: HTMLElement, signal: AbortSignal) {
-		const gesture = {drag: false, id: -1, x: 0, y: 0}
-		button.addEventListener(
-			'pointerdown',
-			event => {
-				gesture.drag = false
-				gesture.id = event.pointerId
-				gesture.x = event.clientX
-				gesture.y = event.clientY
-				if (event.pointerType !== 'mouse') {
-					button.setPointerCapture(event.pointerId)
-					this.touch.down({at: event.timeStamp, id: event.pointerId, still: false, x: event.clientX, y: event.clientY})
-				}
-			},
-			{signal}
-		)
-		button.addEventListener(
-			'pointermove',
-			event => {
-				if (event.pointerType === 'mouse' || event.pointerId !== gesture.id) return
-				if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 7) gesture.drag = true
-				if (gesture.drag) this.move(event)
-			},
-			{signal}
-		)
-		for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-			button.addEventListener(
-				name,
-				event => {
-					if (event.pointerId !== gesture.id || event.pointerType === 'mouse') return
-					gesture.id = -1
-					this.lift(event, {lost: !gesture.drag || name !== 'pointerup'})
-				},
-				{signal}
-			)
-		}
-		button.addEventListener(
-			'click',
-			event => {
-				if (gesture.drag && event.detail > 0) event.preventDefault()
-			},
-			{signal}
 		)
 	}
 
@@ -240,8 +208,10 @@ export class Input {
 	private land(event: PointerEvent) {
 		event.preventDefault()
 		if (event.pointerType === 'mouse') {
-			this.quiet = true
-			this.on(event.button === 2 ? Press.Parry : Press.Cut, {at: event.timeStamp, down: true})
+			this.device = 'keys'
+			this.focus = true
+			MutableHashSet.add(this.clicked, event.button)
+			this.button(MOUSE[event.button] ?? Press.Cut, event.timeStamp, {down: true})
 			if (document.pointerLockElement !== this.canvas) {
 				this.run(
 					Effect.ignore(
@@ -255,12 +225,12 @@ export class Input {
 			}
 			return
 		}
-		this.quiet = false
-		this.canvas.setPointerCapture(event.pointerId)
+		this.device = 'touch'
+		if (!capture(this.canvas, event.pointerId)) return
 		const at = {x: event.clientX, y: event.clientY}
-		if (Option.isNone(this.taken) && this.takes(at)) {
+		if (Option.isNone(this.taken) && this.grab.touch(at)) {
 			this.taken = Option.some({...at, at: event.timeStamp, id: event.pointerId, still: false})
-			return
+			this.pulls = false
 		}
 		this.touch.down({...at, at: event.timeStamp, id: event.pointerId, still: false})
 	}
@@ -271,12 +241,14 @@ export class Input {
 			return
 		}
 		// The points between two pictures tell a stroke's speed; the stick asks only where the thumb is.
-		const walks = Option.exists(this.touch.find(event.pointerId), finger => finger.phase === Phase.Stick)
+		const held = Option.getOrUndefined(this.touch.find(event.pointerId))
+		if (Predicate.isUndefined(held)) return
+		const walks = held.phase === Phase.Stick
 		for (const one of [...Array.dropRight(walks ? [] : event.getCoalescedEvents(), 1), event]) {
 			const mark = Option.getOrUndefined(this.taken)
-			if (mark?.id === one.pointerId && Math.hypot(one.clientX - mark.x, one.clientY - mark.y) > 7) {
+			if (!this.pulls && mark?.id === one.pointerId && Math.hypot(one.clientX - mark.x, one.clientY - mark.y) > 10) {
 				this.taken = Option.none()
-				this.touch.down(mark)
+				this.grab.leave()
 			}
 			this.touch.move({at: one.timeStamp, id: event.pointerId, x: one.clientX, y: one.clientY})
 		}
@@ -284,43 +256,74 @@ export class Input {
 
 	private lift(event: PointerEvent, options: {readonly lost: boolean}) {
 		if (event.pointerType === 'mouse') {
-			if (!options.lost) this.on(event.button === 2 ? Press.Parry : Press.Cut, {at: event.timeStamp, down: false})
-			return
-		}
-		const mark = Option.getOrUndefined(this.taken)
-		if (mark?.id === event.pointerId) {
-			this.taken = Option.none()
-			if (!options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= 7) {
-				this.on(Press.Hook, {at: event.timeStamp, down: true})
-				this.on(Press.Hook, {at: event.timeStamp, down: false})
+			if (MutableHashSet.has(this.clicked, event.button)) {
+				MutableHashSet.remove(this.clicked, event.button)
+				this.button(MOUSE[event.button] ?? Press.Cut, event.timeStamp, {down: false})
 			}
 			return
 		}
+		this.releaseGrip(event, options)
 		this.touch.up({at: event.timeStamp, id: event.pointerId, x: event.clientX, y: event.clientY}, options)
 	}
 
+	private releaseGrip(event: PointerEvent, options: {readonly lost: boolean}) {
+		const mark = Option.getOrUndefined(this.taken)
+		if (mark?.id === event.pointerId) {
+			this.taken = Option.none()
+			const tap = !options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= 10
+			if (!this.pulls && tap) this.on(Press.Hook, {at: event.timeStamp, down: true})
+			if (this.pulls || tap) this.on(Press.Hook, {at: event.timeStamp, down: false})
+			else this.grab.leave()
+		}
+	}
+
 	private key(event: KeyboardEvent) {
-		if (event.metaKey || event.ctrlKey) return
+		if (
+			event.type === 'keydown' &&
+			(event.metaKey ||
+				event.altKey ||
+				(event.target instanceof HTMLElement && Predicate.isNotNull(event.target.closest('#sheet'))))
+		) {
+			return
+		}
 		const press = HashMap.get(KEYS, event.code)
-		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'ShiftLeft') return
+		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'ControlLeft') return
 		event.preventDefault()
 		if (event.repeat) return
-		this.quiet = true
 		const down = event.type === 'keydown'
+		if (down === MutableHashSet.has(this.keys, event.code)) return
+		this.device = 'keys'
 		if (down) MutableHashSet.add(this.keys, event.code)
 		else MutableHashSet.remove(this.keys, event.code)
 		Option.map(press, name => {
-			this.on(name, {at: event.timeStamp, down})
+			this.button(name, event.timeStamp, {down})
 		})
+	}
+	private button(name: number, at: number, state: {readonly down: boolean}) {
+		if (name === Press.Lock) {
+			if (state.down) this.toggle = true
+			return
+		}
+		if (state.down) MutableHashSet.add(this.active, name)
+		else MutableHashSet.remove(this.active, name)
+		this.on(name, {at, down: state.down})
 	}
 
 	// The page is no longer in front: nothing is held.
 	private leave() {
 		const at = performance.now()
+		this.focus = false
+		this.toggle = false
+		this.wheel = 0
+		this.turned = {x: 0, y: 0}
 		MutableHashSet.clear(this.keys)
+		MutableHashSet.clear(this.clicked)
+		this.pressed = Array.replicate(false, PAD.length)
+		for (const name of this.active) this.on(name, {at, down: false})
+		MutableHashSet.clear(this.active)
 		this.taken = Option.none()
+		this.grab.leave()
 		this.touch.clear(at)
-		for (const name of [Press.Cut, Press.Parry, Press.Hook]) this.on(name, {at, down: false})
 	}
 
 	private turn(x: number, y: number) {
@@ -331,8 +334,15 @@ export class Input {
 	look() {
 		const turned = this.turned
 		this.turned = {x: 0, y: 0}
+		const toggle = this.toggle
+		const wheel = this.wheel
+		this.toggle = false
+		this.wheel = 0
 		return {
+			manual: this.quiet,
+			toggle,
 			turning: this.touch.view.turning || turned.x !== 0 || turned.y !== 0,
+			wheel,
 			x: this.touch.view.x + turned.x * 0.5,
 			y: this.touch.view.y + turned.y * 0.5
 		}
@@ -345,8 +355,13 @@ export class Input {
 			this.touch.drop(since, at)
 			return false
 		})
+		const mark = Option.getOrUndefined(this.taken)
+		if (!this.pulls && Predicate.isNotUndefined(mark) && at - mark.at >= 90) {
+			this.pulls = true
+			this.on(Press.Hook, {at, down: true})
+		}
 		this.touch.tick(at)
-		this.lean = this.pads > 0 ? this.pad(at, ms) : {x: 0, y: 0}
+		this.lean = this.pads > 0 && this.focus ? this.pad(at, ms) : {x: 0, y: 0}
 	}
 
 	// Right and ahead, to 1.
@@ -359,7 +374,7 @@ export class Input {
 		const x = clamp(Number.sumAll(Array.map(held, Struct.get('x'))), -1)
 		const y = clamp(Number.sumAll(Array.map(held, Struct.get('y'))), -1)
 		if (x !== 0 || y !== 0) {
-			const share = (MutableHashSet.has(this.keys, 'ShiftLeft') ? 0.4 : 1) / Math.hypot(x, y)
+			const share = (MutableHashSet.has(this.keys, 'ControlLeft') ? 0.4 : 1) / Math.hypot(x, y)
 			return {x: x * share, y: y * share}
 		}
 		return this.lean.x !== 0 || this.lean.y !== 0 ? this.lean : {x: this.touch.stick.x, y: this.touch.stick.y}
@@ -376,6 +391,7 @@ export class Input {
 					const x = atNum(pad.axes, 2)
 					const y = atNum(pad.axes, 3)
 					const far = Math.hypot(x, y)
+					if (far > DEAD || Math.hypot(atNum(pad.axes, 0), atNum(pad.axes, 1)) > DEAD) this.device = 'pad'
 					if (far > DEAD) this.turn(x * far * ms * 1.2, y * far * ms * 1.2)
 					this.buttons(pad, at)
 					const lean = Math.hypot(atNum(pad.axes, 0), atNum(pad.axes, 1))
@@ -386,15 +402,21 @@ export class Input {
 		)
 	}
 
+	private releasePad(at: number) {
+		Array.forEach(this.pressed, (was, i) => {
+			if (was) this.button(PAD[i] ?? Press.Cut, at, {down: false})
+		})
+		this.pressed = Array.replicate(false, PAD.length)
+	}
 	private buttons(pad: Gamepad, at: number) {
 		const down = Array.map(PAD, (_, nth) => {
-			const button = pad.buttons[nth]
+			const button = pad.buttons[nth === 6 ? 11 : nth]
 			return button?.pressed === true || (button?.value ?? 0) > 0.35
 		})
 		Array.forEach(down, (is, nth) => {
 			if (is !== this.pressed[nth]) {
-				this.quiet = true
-				this.on(PAD[nth] ?? Press.Cut, {at, down: is})
+				this.device = 'pad'
+				this.button(PAD[nth] ?? Press.Cut, at, {down: is})
 			}
 		})
 		this.pressed = down

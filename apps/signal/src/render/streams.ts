@@ -22,8 +22,6 @@ import type {StretchLight} from './palette.ts'
 import {isFiniteNumber} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-const STRIDE: Readonly<Record<string, number>> = {grass: 32, land: 32, leaf: 32, pen: 56, spray: 16, water: 32}
-
 // What the land can be made of, by the number the shader knows it by.
 const EARTH: Readonly<Record<string, number>> = {
 	basalt: 7,
@@ -326,29 +324,8 @@ export function createStreams(options: {
 							onNone: () => Result.failVoid,
 							onSome: vertex => {
 								const index = alloc(item.index)
-								const defaultCount = Option.match(index, {
-									onNone: () => vertex.size / (STRIDE[item.kind] ?? 32),
-									onSome: idx => idx.size / 4
-								})
 								return Result.succeed<ResidentTerrain>({
-									draws: Array.isReadonlyArrayNonEmpty(item.draws)
-										? item.draws
-										: [
-												{
-													balls: new Float32Array(),
-													c: Option.none(),
-													count: defaultCount,
-													far: false,
-													first: 0,
-													from: 0,
-													owner: -1,
-													planes: new Float32Array(),
-													r: 0,
-													ring: 0,
-													to: 1e9,
-													visible: true
-												}
-											],
+									draws: item.draws,
 									index,
 									kind: item.kind,
 									source: Option.match(item.index, {

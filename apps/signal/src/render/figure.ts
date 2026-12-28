@@ -4,12 +4,12 @@ import {Array, MutableRef, Number, Option, Predicate, Record, Tuple, pipe} from 
 import type {ActorPose} from './cast.ts'
 import type {Mask} from './mask.ts'
 
+import {cloak} from '#figure/dyes.ts'
 import type {Look} from '#figure/looks.ts'
 import {ART} from '#figure/packs.ts'
 import type {Cut} from '#figure/sheet.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import {atNum, forRange} from '#rules/math.ts'
-import {FRIENDS} from '#rules/wire.ts'
 
 // Rows of four numbers before the colours in a body's state.
 export const TONES = 241
@@ -232,8 +232,10 @@ export class FigureSlot {
 		this.model = model
 		this.queue = store.device.queue
 		this.words.set(CAST_TONES, TONES * 4)
-		// The unused fourth channel of the first swatch identifies a friend's sash and ribbons.
-		this.words[TONES * 4 + 3] = identity > 0 && identity <= FRIENDS ? 1 : 0
+		// The fourth channels travel with this pose when the crowd changes order.
+		const dyes = cloak(identity)
+		this.words[TONES * 4 + 3] = dyes.colour
+		this.words[TONES * 4 + 11] = dyes.trim
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([67, 16, 7, 0], 65 * 4)
 		// The hood is no grid and has places of its own.

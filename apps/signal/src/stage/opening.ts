@@ -239,7 +239,7 @@ export type OpeningScreen = {
 	readonly finish: Effect.Effect<void>
 	readonly halt: (options: {readonly on: boolean; readonly why: string}) => void
 	readonly progress: (ratio: number) => void
-	readonly recovering: (state: {readonly line: boolean; readonly lost: boolean}) => void
+	readonly recovering: (state: {readonly full: boolean; readonly line: boolean; readonly lost: boolean}) => void
 	readonly rest: (kind: Option.Option<string>) => void
 	readonly whole: () => void
 }
@@ -1052,7 +1052,17 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			if (from > 0.9) return
 			animate(buildPlan({at: t, final: false, from, until: t + Number.max(140, (1 - from) * 900)}))
 		},
-		recovering(state: {readonly line: boolean; readonly lost: boolean}) {
+		recovering(state: {readonly full: boolean; readonly line: boolean; readonly lost: boolean}) {
+			if (state.full) {
+				cancelFiber(outage)
+				coverEl.className = 'paused'
+				rest(Option.some('full'))
+				return
+			}
+			if (Option.contains(restState.current, 'full')) {
+				rest(Option.none())
+				coverEl.className = finished.current ? 'done' : ''
+			}
 			if (!state.lost) {
 				if (Option.isNone(outage.current)) return
 				cancelFiber(outage)

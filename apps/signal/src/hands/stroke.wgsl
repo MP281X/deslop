@@ -16,7 +16,7 @@ fn wave(x: f32) -> f32 { let i = floor(x); let u = x - i; return mix(chance(i), 
 		let along = o.at.z * o.b.w; let press = .74 + .34 * sin(3.1 * pow(clamp(o.at.z * .94 + .05, 0, 1), .7)) - .2 * o.at.z; let side = sign(o.at.y); let w = o.a.y * (press + .5 * (wave(along * .05 + seed * 3.1 + side * 5) - .5) + .07 * (wave(along * .4 + seed + side * 9) - .5));
 		let s = o.at.y + o.a.y * .3 * (wave(along * .03 + seed * 7) - .5); let start = rough * (wave(s * .75 + seed * 11) * .8 - .1); let end = rough * (wave(s * .85 + seed * 17) * 1.25 - .1); d = max(abs(s) - w, max(start - u, u - (o.a.x - end)));
 	}
-	let tone = i32(o.b.x + .5); var c = vec3f(.965, .93, .85); if (tone == 1) { c = vec3f(.045, .035, .06); } else if (tone == 2) { c = vec3f(.93, .17, .08); } else if (tone == 3) { c = vec3f(.33, .8, .77); }
+	let tone = i32(o.b.x); var c = vec3f(.965, .93, .85); if (tone == 1) { c = vec3f(.045, .035, .06); } else if (tone == 2) { c = vec3f(.93, .17, .08); } else if (tone == 3) { c = vec3f(.33, .8, .77); } else if (tone > 3) { c = unpack4x8unorm(u32(tone)).zyx; }
 	let hair = select(vec3f(.045, .035, .06), vec3f(.74, .68, .68), tone == 1); let k = glass.z;
 	// ink is caught by light on its lower side only: a hair, not a second line round it
 	// red over red: outside its ink a pale edge as well

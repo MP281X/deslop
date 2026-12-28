@@ -2,12 +2,12 @@
 // picture first, then the opponent, then the hero's feet.
 import {Option, Predicate} from 'effect'
 
-import type {Fighter} from '#rules/fighter.ts'
+import type {Framed} from './subject.ts'
+
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const WHOLE = 0.92
-const EDGE = 0.85
 export const RAD = Math.PI / 180
 const STILL = new Vec()
 
@@ -51,23 +51,21 @@ class Angle {
 		this.pitch = pitch
 	}
 }
-type Subject = {readonly hero: Fighter; readonly lead: Vec; readonly other: Option.Option<Vec>}
+type Subject = {readonly hero: Framed; readonly lead: Vec}
 
 // The fit may try 24 times. Reuse its projections and intervals across iterations and pictures.
 class Interval {
 	by = 0
 	need = 1
 
-	fit(a: number, b: number, left: number, right: number, foe: number, bound = WHOLE) {
+	fit(a: number, b: number, left: number, right: number, bound = WHOLE) {
 		const hi = larger(a, b)
 		const lo = smaller(a, b)
 		const top = larger(hi, larger(left, right))
 		const bottom = smaller(lo, smaller(left, right))
 		const shift = top - bottom <= bound * 2 ? clamp(0, top - bound, bottom + bound) : 0
-		const x = foe === Infinity ? shift : clamp(shift, foe - EDGE, foe + EDGE)
-		this.by = hi - lo > bound * 2 ? (hi + lo) / 2 : clamp(x, hi - bound, lo + bound)
-		const need = larger(1, (hi - lo) / bound / 2)
-		this.need = foe === Infinity ? need : larger(need, (larger(hi, foe) - smaller(lo, foe)) / (bound + EDGE))
+		this.by = hi - lo > bound * 2 ? (hi + lo) / 2 : clamp(shift, hi - bound, lo + bound)
+		this.need = larger(1, (hi - lo) / bound / 2)
 	}
 }
 
@@ -125,11 +123,9 @@ export class Framing {
 	private readonly wide = new Spring(56)
 	private readonly pan = new Spring()
 	private readonly tilt = new Spring()
-	private based = 0
 	private readonly prior = new Angle()
 	private readonly lens = new Projection(this.eye)
 	private readonly lead = new Vec()
-	private readonly predict = new Vec()
 	private readonly direction = new Vec()
 	private readonly delta = new Vec()
 	private readonly across = new Interval()
@@ -142,7 +138,6 @@ export class Framing {
 	private readonly middle = new Vec()
 	private readonly aim = new Angle()
 	private readonly side = new Angle()
-	locked = false
 
 	get fov() {
 		return this.wide.value * RAD
@@ -175,36 +170,30 @@ export class Framing {
 		)
 	}
 
-	whole(
-		hero: Fighter,
-		lock: Option.Option<Fighter>,
-		dt: number,
-		options: {readonly fresh: boolean},
-		direction: number
-	) {
-		this.locked = Option.isSome(lock)
+	whole(hero: Framed, lock: Option.Option<Framed>, dt: number, options: {readonly fresh: boolean}, direction: number) {
 		const base = this.aspect > 1 ? 48 : 56
-		const lead = (body: Fighter) =>
-			options.fresh
-				? STILL
-				: this.lead
-						.put(
-							body.velocity.x - (this.eye.x - this.old.x) / dt,
-							body.vy - (this.eye.y - this.old.y) / dt,
-							body.velocity.z - (this.eye.z - this.old.z) / dt
-						)
-						.scale(0.07)
-		const other = Option.map(lock, foe => this.predict.sum(foe.rig.belly.at, lead(foe)))
+		const foe = Option.getOrUndefined(lock)
+		if (Predicate.isNotUndefined(foe)) {
+			this.pair(hero, foe, base, dt, options)
+			return
+		}
+		const lead = options.fresh
+			? STILL
+			: this.lead
+					.put(
+						hero.velocity.x - (this.eye.x - this.old.x) / dt,
+						hero.vy - (this.eye.y - this.old.y) / dt,
+						hero.velocity.z - (this.eye.z - this.old.z) / dt
+					)
+					.scale(0.07)
 		const aim = this.aim
 		aim.point(0, 0)
-		const need = this.keep({hero, lead: lead(hero), other}, aim)
-		const wide = this.locked ? clamp(this.degrees(need), base, base + 12) : base
+		this.keep({hero, lead}, aim)
 		const was = this.pan.value
-		const before = this.follow(aim, wide, dt, options)
-		this.based = this.pitch
+		const before = this.follow(aim, base, dt, options)
 		const side = this.side
 		side.point(this.pan.value, this.tilt.value)
-		const own = {hero, lead: STILL, other: Option.none<Vec>()}
+		const own = {hero, lead: STILL}
 		const needs = this.keep(own, side)
 		if (needs > 1.001) {
 			this.wide.value = smaller(base + 12, this.degrees(needs))
@@ -217,27 +206,95 @@ export class Framing {
 		const small = Math.abs(side.yaw) + Math.abs(side.pitch) < 1e-4
 		this.pan.value = small ? 0 : side.yaw
 		this.tilt.value = small ? 0 : side.pitch
-		const yaw = this.yaw + this.pan.value
 		const pitch = clamp(this.pitch + this.tilt.value, -1.4, 1.4)
 		const mid = this.middle.between(hero.rig.head.at, hero.rig.pelvis.at, 0.5).add(this.eye, -1)
-		const flat = Math.hypot(mid.x, mid.z)
+		const wanted = bearing(this.yaw + clamp(bearing(this.pan.value), -0.36, 0.36) - this.prior.yaw)
 		const ideal = Math.atan2(mid.x, mid.z)
-		const high = Math.atan2(mid.y, flat)
-		const desired = bearing((Math.abs(bearing(ideal - yaw)) > 0.45 && flat > 0.35 ? ideal : yaw) - this.prior.yaw)
+		const turn = Math.hypot(mid.x, mid.z) < 1 ? this.yaw : ideal
+		// If a wall pins the arm during a fall, frame him from where it
+		// actually is. Keep the original course inside the available cone.
+		const room = Math.atan(this.aspect * Math.tan(54 * RAD))
+		const miss = bearing(turn - this.prior.yaw - wanted)
+		// Do not give the clearance detour control of the stick. Keep the
+		// composition on its own side of the travel cone, spending extra
+		// field of view while the lens climbs past an obstruction.
+		const course = bearing(this.yaw - this.prior.yaw)
+		const extra = bearing(wanted + miss - clamp(miss, -room, room) - course)
+		const desired = bearing(course + clamp(extra, -40 * RAD, 40 * RAD))
 		const dx =
 			direction === 0 || options.fresh
 				? desired
-				: direction * clamp(direction * bearing(ideal - this.prior.yaw), 0, 8 * dt)
-		const dy = clamp(Math.abs(high - pitch) > 0.42 ? high : pitch, -1.4, 1.4) - this.prior.pitch
-		// Let a locked enemy cross the shot rather than whipping the street past the player.
-		// Borrow more speed only when the hero himself approaches the edge.
+				: direction * clamp(direction * bearing(turn - this.prior.yaw), 0, 8 * dt)
+		const high = Math.atan2(mid.y, mid.x * Math.sin(this.prior.yaw + dx) + mid.z * Math.cos(this.prior.yaw + dx))
+		const dy = clamp(Math.abs(high - pitch) > 0.36 ? high : pitch, -1.5, 1.4) - this.prior.pitch
 		const gap = Math.abs(bearing(ideal - this.prior.yaw))
 		const edge = Math.atan(this.aspect * Math.tan(this.fov * 0.5))
 		const urgency = larger((gap - edge * 0.52) / (edge * 0.45), (Math.abs(high - this.prior.pitch) - 0.25) / 0.2)
-		const speed = direction === 0 ? 1.1 + 9.9 * clamp(urgency) : 11
+		const speed = direction === 0 ? 1.1 + 9.89 * clamp(urgency) : 10.99
 		const part = options.fresh ? 1 : smaller(1, (speed * dt) / larger(1e-6, Math.hypot(dx, dy)))
 		this.prior.point(this.prior.yaw + dx * part, this.prior.pitch + dy * part)
 		this.look(this.prior.yaw, this.prior.pitch)
+		this.include(hero.rig.chest.at, hero.rig.head.at)
+	}
+
+	// Keep both bodies in one cone. Spend room in the lens before turning
+	// the street. When they pass each other, do not swap shoulders.
+	private pair(hero: Framed, enemy: Framed, base: number, dt: number, options: {readonly fresh: boolean}) {
+		const chest: Vec = hero.rig.chest.at
+		const other: Vec = enemy.rig.chest.at
+		const home = this.middle.difference(chest, this.eye)
+		const away = this.delta.difference(other, this.eye)
+		const mid = this.direction.sum(home.unit(), away.unit()).unit()
+		const yaw = Math.atan2(mid.x, mid.z)
+		const pitch = Math.asin(clamp(mid.y, -1, 1))
+		const flat = Math.cos(pitch)
+		const side = Math.abs(home.x * Math.cos(yaw) - home.z * Math.sin(yaw))
+		const depth = larger(0.01, home.dot(mid))
+		const up = Math.abs(home.y * flat - (home.x * Math.sin(yaw) + home.z * Math.cos(yaw)) * mid.y)
+		const extent = larger(side / this.aspect, up) / depth
+		const target = clamp((2 * Math.atan(extent / 0.7)) / RAD, base, base + 26)
+		this.wide.ease(target, target > this.wide.value ? 14 : 4, dt)
+		// If there is spare room, let the pair travel across the picture.
+		const room = Math.tan(this.fov * 0.5)
+		const x = Math.atan(larger(0, room * this.aspect * 0.8 - side / depth))
+		const y = larger(0, smaller(flat * 0.36, room * 0.65 - up / depth)) * clamp(Math.cos(bearing(yaw - this.prior.yaw)))
+		const dx = bearing(yaw - this.prior.yaw)
+		// When the arm passes over the midpoint its azimuth changes sides.
+		// Look down the old axis until the turn catches up.
+		const along = mid.x * Math.sin(this.prior.yaw) + mid.z * Math.cos(this.prior.yaw)
+		const elevation = Math.atan2(mid.y, larger(0, along))
+		const dy = clamp(elevation, -1.5, 1.4) - this.prior.pitch
+		// Pan with the distant street while the pair has room to move.
+		// Otherwise a sideways step turns both the lens and the background.
+		const across =
+			(this.old.x - this.eye.x) * Math.cos(this.prior.yaw) - (this.old.z - this.eye.z) * Math.sin(this.prior.yaw)
+		const street = Math.atan2(across, 16)
+		const tilt = dy - clamp(dy, -y, y) * Math.exp(-dt)
+		// First keep the horizon still as the eye moves. Use the spare cone
+		// for a quick step, not a pan through the whole street.
+		const zone = Math.atan(larger(0, Math.tan(((base + 32) * RAD) / 2) * this.aspect * 0.84 - side / depth))
+		const loose = dx - clamp(dx - street, -x, x) * Math.exp(-dt * 0.68)
+		const urgent = dx - clamp(dx - street, -zone, zone)
+		const pace = room * this.aspect * dt * 0.62
+		const pan = Math.abs(urgent - street) > pace ? urgent : street + clamp(loose - street, -pace, pace)
+		const budget = options.fresh ? Math.PI : 10.99 * dt
+		const vertical = clamp(tilt, -budget, budget)
+		const limit = Math.sqrt(larger(0, budget * budget - vertical * vertical))
+		this.prior.point(this.prior.yaw + clamp(pan, -limit, limit), this.prior.pitch + vertical)
+		this.look(this.prior.yaw, this.prior.pitch)
+		this.include(chest, other)
+		this.pan.reset(0)
+		this.tilt.reset(0)
+	}
+
+	private include(chest: Vec, other: Vec) {
+		const view = this.lens.set(this)
+		this.side.point(0, 0)
+		view.aim(this.side)
+		const one = view.project(this.head, chest, 0, STILL)
+		const two = view.project(this.foe, other, 0, STILL)
+		const need = larger(larger(Math.abs(one.x), Math.abs(one.y)), larger(Math.abs(two.x), Math.abs(two.y)))
+		if (need > 0.96) this.wide.value = smaller(116, this.degrees(need / 0.96))
 	}
 
 	private follow(aim: Angle, wide: number, dt: number, options: {readonly fresh: boolean}) {
@@ -247,13 +304,12 @@ export class Framing {
 			this.wide.reset(wide)
 		} else {
 			this.wide.ease(wide, wide > this.wide.value ? 14 : 4, dt)
-			if (this.locked) this.tilt.value += this.based - this.pitch
 			this.pan.value = aim.yaw + bearing(this.pan.value - aim.yaw)
 		}
 		const before = this.tilt.value
 		if (!options.fresh) {
-			this.pan.ease(aim.yaw, this.locked ? 10 : 8, dt)
-			this.tilt.ease(aim.pitch, this.locked ? 10 : 8, dt)
+			this.pan.ease(aim.yaw, 8, dt)
+			this.tilt.ease(aim.pitch, 8, dt)
 		}
 		return before
 	}
@@ -279,18 +335,14 @@ export class Framing {
 	}
 
 	private fit(subject: Subject, side: Angle, view: Projection) {
-		const other = Option.getOrUndefined(subject.other)
 		const result = {need: 1, step: 0}
 		while (result.step < 24) {
 			view.aim(side)
 			const a = view.project(this.head, subject.hero.rig.head.at, 0.2, subject.lead)
 			const b = view.project(this.hip, subject.hero.rig.pelvis.at, -0.1, subject.lead)
-			const feet = result.step <= 9 && (!this.locked || Option.isSome(subject.other))
+			const feet = result.step <= 9
 			const left = feet ? view.project(this.left, subject.hero.rig.legs[0].foot.at, -0.1, subject.lead) : a
 			const right = feet ? view.project(this.right, subject.hero.rig.legs[1].foot.at, -0.1, subject.lead) : b
-			const foe = Predicate.isNotUndefined(other)
-				? view.project(this.foe, other, 0, STILL)
-				: this.foe.put(Infinity, Infinity, 0)
 			const x = this.across
 			const y = this.high
 			x.fit(
@@ -298,10 +350,9 @@ export class Framing {
 				b.x,
 				left.x,
 				right.x,
-				foe.x,
 				clamp(1 - 0.5 / (larger(1, this.eye.distance(subject.hero.rig.chest.at)) * view.wide), 0.38, WHOLE)
 			)
-			y.fit(a.y, b.y, left.y, right.y, foe.y)
+			y.fit(a.y, b.y, left.y, right.y)
 			result.need = larger(x.need, y.need)
 			if (Math.abs(x.by) + Math.abs(y.by) < 0.002) break
 			side.point(

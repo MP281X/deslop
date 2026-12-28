@@ -1,4 +1,3 @@
-// Thumbs and time in, words out. It runs without a page.
 import {Array, Option} from 'effect'
 
 import {FightFinger} from './fight-finger.ts'
@@ -9,6 +8,8 @@ import type {Edges} from './glass.ts'
 import {LookFinger, View} from './look-finger.ts'
 import {Stick, WalkFinger} from './walk-finger.ts'
 
+// Thumbs and time in, words out. It runs without a page.
+import {hand} from '#menu/settings.ts'
 import {clamp, smaller} from '#rules/math.ts'
 
 // Points from the bottom of the glass above which all of it turns the view, as does what lies between the two sides.
@@ -35,7 +36,8 @@ export class Touch {
 		this.glass.edges = edges
 	}
 
-	private zoneOf(x: number, y: number) {
+	private zoneOf(screenX: number, y: number) {
+		const x = hand.left ? this.glass.edges.wide - screenX : screenX
 		const left = smaller(LEFT, this.glass.edges.wide * 0.45)
 		const right = smaller(RIGHT, this.glass.edges.wide * 0.5)
 		if (y < this.glass.edges.high - smaller(LOWER, this.glass.edges.high * 0.46)) return ZONE.View

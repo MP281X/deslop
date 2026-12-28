@@ -38,6 +38,9 @@ export class StartTracker {
 		if (this.readyMs === 0) this.readyMs = Number.round(performance.now(), 0)
 	}
 
+	get first() {
+		return this.firstMs
+	}
 	get ready() {
 		return this.readyMs > 0
 	}

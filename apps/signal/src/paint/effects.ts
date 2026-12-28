@@ -17,7 +17,7 @@ import {Wave} from './wave.ts'
 import {makeWeather} from './weather.ts'
 import {World} from './world.ts'
 
-import type {Standing} from '#hands/marks.ts'
+import type {Standing} from '#hands/subject.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'

@@ -197,6 +197,7 @@ body {
 	visibility: hidden;
 }
 
+#full,
 #need {
 	color: #c9c3b6;
 	font-size: 15px;
@@ -226,6 +227,11 @@ body {
 	filter: opacity(0);
 }
 
+#cover[data-rest='full'] #full {
+	opacity: 1;
+}
+
+#cover[data-rest='full'] :is(#still, .on),
 #cover[data-rest='line'] :is(#still, .on),
 #cover[data-rest='ours'] :is(#still, .on) {
 	opacity: 1;
@@ -316,43 +322,49 @@ body {
 	}
 }
 
-#sources {
-	touch-action: none;
-	background: transparent;
-	block-size: 44px;
-	border: 0;
-	color: #faf9f5;
-	cursor: pointer;
-	display: grid;
-	filter: drop-shadow(0 1px 2px #151211);
-	inline-size: 44px;
-	inset-block-start: max(0px, env(safe-area-inset-top) - 12px);
-	inset-inline-end: calc(6px + env(safe-area-inset-right));
-	padding: 0;
-	place-items: center;
+#sheet,
+#sheet-sign,
+#sheet-corner {
 	position: fixed;
+	touch-action: none;
+	transform-origin: top left;
+	background-size: 100% 100%;
 }
-
-#credits {
-	background: #191818;
-	border: 1px solid #ffffff26;
-	border-radius: 12px;
-	color: #faf9f5;
-	inset: max(44px, env(safe-area-inset-top) + 32px) calc(12px + env(safe-area-inset-right)) auto auto;
+#sheet-sign {
+	block-size: 50px;
+	inline-size: 52px;
+	background-color: transparent;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+}
+#sheet-corner {
+	block-size: 38px;
+	inline-size: 118px;
+	pointer-events: none;
+}
+#sheet :is(img, canvas) {
+	position: absolute;
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+	pointer-events: none;
+}
+#sheet :is(button, input, a) {
+	position: absolute;
+	opacity: 0;
 	margin: 0;
-	padding: 4px;
+	padding: 0;
+	touch-action: none;
+	cursor: pointer;
 }
-
-#credits a {
-	align-items: center;
-	border-radius: 8px;
-	color: inherit;
-	display: flex;
-	min-block-size: 44px;
-	padding-inline: 12px;
-	text-decoration: none;
+#sheet :is(button, input, a):focus-visible {
+	appearance: none;
+	opacity: 1;
+	outline: 3px solid #e2431e;
+	border: 0;
+	background: transparent;
 }
-
-#credits a:is(:hover, :focus-visible) {
-	background: #ffffff14;
+#sheet input::-webkit-slider-thumb {
+	appearance: none;
 }

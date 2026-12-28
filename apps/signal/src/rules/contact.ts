@@ -222,7 +222,9 @@ export class Contact {
 	// point of the thing.
 	over(solid: Solid, alt: number) {
 		const y = this.body.place.y + alt
-		if (y > solid.y1 - STEP - 0.01 || y + 1.75 < solid.y0) return true
+		// A foot in the air cannot step the last half metre up onto a thin rail.
+		const step = alt > 0 && solid.name === 'rail' ? 0 : STEP
+		if (y > solid.y1 - step - 0.01 || y + 1.75 < solid.y0) return true
 		if (alt > 0 || solid.y1 > y + 1.4) return false
 		const way = solid.away(this.body.place.x, this.body.place.z, this.spare)
 		const up = -(way.x * this.body.ground.rail.x + way.z * this.body.ground.rail.z) * smaller(larger(0, way.d), 0.7)

@@ -32,6 +32,7 @@ export class Place {
 	readonly to = new Vec()
 	foot = 0
 	until = 0
+	far = 0
 	checked = false
 	bad = false
 	ready = false
@@ -51,8 +52,9 @@ export class Place {
 	reject() {
 		this.bad = true
 	}
-	defer(now: number) {
-		this.until = now + 130
+	defer(now: number, view: {readonly wide: boolean}) {
+		if (view.wide) this.far = now + 900
+		else this.until = now + 130
 	}
 	constructor(at: Vec, along: number) {
 		this.at = at

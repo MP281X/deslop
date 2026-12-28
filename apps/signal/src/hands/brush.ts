@@ -1,5 +1,5 @@
 // What lies over the picture is drawn by brushes: one program, one buffer of its strokes, and a few numbers they share.
-import {Array, Effect, Number} from 'effect'
+import {Array, Effect, Number, Option} from 'effect'
 
 import type {GlassPassInfo} from '#render/engine.ts'
 
@@ -16,6 +16,7 @@ export type Brush = {
 }
 
 export const makeBrush = Effect.fnUntraced(function* (options: {
+	readonly art?: OffscreenCanvas
 	readonly code: string
 	// Of one stroke.
 	readonly corners: number
@@ -32,8 +33,27 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 	readonly step: GPUVertexStepMode
 }) {
 	const module = options.device.createShaderModule({code: options.code, label: options.name})
+	const art = Option.map(Option.fromUndefinedOr(options.art), source => {
+		const size = [source.width, source.height]
+		const texture = options.device.createTexture({
+			format: 'rgba8unorm',
+			size,
+			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
+		})
+		options.device.queue.copyExternalImageToTexture({source}, {premultipliedAlpha: true, texture}, size)
+		return texture.createView()
+	})
+
 	const layout = options.device.createBindGroupLayout({
-		entries: [{binding: 0, buffer: {}, visibility: GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT}]
+		entries: [
+			{binding: 0, buffer: {}, visibility: GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT},
+			...(Option.isSome(art)
+				? [
+						{binding: 1, texture: {}, visibility: GPUShaderStage.FRAGMENT},
+						{binding: 2, sampler: {}, visibility: GPUShaderStage.FRAGMENT}
+					]
+				: [])
+		]
 	})
 	const shared = options.device.createBuffer({
 		size: options.shared * 4,
@@ -43,7 +63,18 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 		size: options.room * 4,
 		usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
 	})
-	const bind = options.device.createBindGroup({entries: [{binding: 0, resource: {buffer: shared}}], layout})
+	const bind = options.device.createBindGroup({
+		entries: [
+			{binding: 0, resource: {buffer: shared}},
+			...(Option.isSome(art)
+				? [
+						{binding: 1, resource: art.value},
+						{binding: 2, resource: options.device.createSampler({magFilter: 'linear', minFilter: 'linear'})}
+					]
+				: [])
+		],
+		layout
+	})
 	const per = Number.sumAll(options.parts)
 	const program = yield* Effect.promise(() =>
 		options.device.createRenderPipelineAsync({

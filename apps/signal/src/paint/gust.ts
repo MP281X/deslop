@@ -4,7 +4,7 @@ import {Array, Number, Option, Predicate} from 'effect'
 
 import type {Picture} from './effects.ts'
 
-import type {Standing} from '#hands/marks.ts'
+import type {Standing} from '#hands/subject.ts'
 import {weatherDice} from '#render/dice.ts'
 import {hourOf} from '#render/hour.ts'
 import {STORM_SEED, WIND} from '#render/storm.ts'

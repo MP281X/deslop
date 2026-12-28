@@ -144,7 +144,7 @@ export class Commands {
 			return
 		}
 		const word = wordOfGesture(asked.gesture)
-		if (word === Word.Parry || word === Word.Dodge) this.refused = Number.increment(this.refused)
+		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
 		this.past = tick
 	}
 }

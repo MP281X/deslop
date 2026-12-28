@@ -236,7 +236,7 @@ export class City implements Land {
 		this.road.works.tick(n)
 	}
 	sweep(at: Vec, alt: number) {
-		this.road.works.sweep(at, alt)
+		this.road.sweep(at, alt)
 	}
 	ride(at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) {
 		return this.road.ride(at.x, at.y, at.z, this.ground(at.x, at.z), out)

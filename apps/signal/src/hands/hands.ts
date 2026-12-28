@@ -1,24 +1,27 @@
-// All a player does, and all that is written over the picture for it, behind one door.
-import {Array, Effect, MutableHashMap, Predicate, Option, pipe} from 'effect'
+import {Array, Number, Effect, MutableHashMap, Predicate, Option, pipe} from 'effect'
 
 import {Aim} from './aim.ts'
 import {makeBrush} from './brush.ts'
 import type {Brush} from './brush.ts'
+import {chalkSheet, Signs} from './chalk.ts'
+import chalkCode from './chalk.wgsl?raw'
+import {company} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
-import cutCode from './cut.wgsl?raw'
-import {CutStrokes} from './cuts.ts'
 import {Grab} from './grab.ts'
 import {Input, Press} from './input.ts'
 import {Lens} from './lens.ts'
-import {Marks, livesOf, shiftOf} from './marks.ts'
-import type {Standing} from './marks.ts'
+import {Marks, livesOf} from './marks.ts'
 import strokeCode from './stroke.wgsl?raw'
-import {Strokes} from './strokes.ts'
+import {STROKE_ROOM, Strokes} from './strokes.ts'
+import {shiftOf} from './subject.ts'
+import type {Standing} from './subject.ts'
 import {Tops} from './tops.ts'
 import {Touch} from './touch.ts'
 import type {Waiting} from './waiting.ts'
 
+// All a player does, and all that is written over the picture for it, behind one door.
+import {hand} from '#menu/settings.ts'
 import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
@@ -40,7 +43,7 @@ export type Player = {
 	readonly strikes: number
 }
 
-export type Brushes = {readonly cord: Brush; readonly cut: Brush; readonly stroke: Brush}
+export type Brushes = {readonly chalk: Brush; readonly cord: Brush; readonly stroke: Brush}
 
 export type Scene = {
 	readonly at: number
@@ -60,6 +63,18 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 	const shared = {device, glass}
 	return yield* Effect.all(
 		{
+			chalk: makeBrush({
+				...shared,
+				art: chalkSheet(),
+				code: chalkCode,
+				corners: 4,
+				name: 'chalk',
+				parts: [4, 4],
+				room: 96,
+				shared: 4,
+				solid: false,
+				step: 'instance'
+			}),
 			cord: makeBrush({
 				...shared,
 				code: cordCode,
@@ -71,24 +86,13 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				solid: true,
 				step: 'vertex'
 			}),
-			cut: makeBrush({
-				...shared,
-				code: cutCode,
-				corners: 4,
-				name: 'cut',
-				parts: [4, 4, 4],
-				room: 144,
-				shared: 4,
-				solid: false,
-				step: 'instance'
-			}),
 			stroke: makeBrush({
 				...shared,
 				code: strokeCode,
 				corners: 26,
 				name: 'stroke',
 				parts: [4, 4, 4, 4],
-				room: 1024,
+				room: STROKE_ROOM,
 				shared: 4,
 				solid: false,
 				step: 'instance'
@@ -108,7 +112,7 @@ export class Hands {
 	private readonly input = new ActorInput()
 	private readonly marks: Marks
 	private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
-	private readonly strokes = {cords: new CordStrokes(), cuts: new CutStrokes(), marks: new Strokes()}
+	private readonly strokes = {chalk: new Signs(), cords: new CordStrokes(), marks: new Strokes()}
 	private readonly tops: Tops
 	private readonly touch = new Touch()
 
@@ -124,12 +128,12 @@ export class Hands {
 		this.grab = new Grab(() => this.touch.glass.edges)
 		this.ears = new Input({
 			canvas: options.canvas,
+			grab: this.grab,
 			on: (press, how) => {
 				this.press(press, how)
 			},
 			run: options.run,
 			signal: options.signal,
-			takes: at => this.grab.takes(at),
 			touch: this.touch
 		})
 		const watch = new ResizeObserver(entries => {
@@ -151,6 +155,13 @@ export class Hands {
 		})
 	}
 
+	get device() {
+		return this.ears.device
+	}
+	get edges() {
+		return this.touch.glass.edges
+	}
+	menuBottom = 0
 	adopt(waiting: Waiting) {
 		this.ears.adopt(waiting)
 	}
@@ -159,8 +170,8 @@ export class Hands {
 			const point = {at: how.at, id: STILL, x: 0, y: 0}
 			if (how.down) this.touch.down({...point, still: true})
 			else this.touch.up(point, {lost: false})
-		} else if (press === Press.Parry) {
-			this.say(how.down ? Word.Parry : Word.Let)
+		} else if (press === Press.Parry || press === Press.Jump || press === Press.Load) {
+			this.action(press, how)
 		} else if (press === Press.Dodge && how.down) {
 			const way = Math.atan2(this.ears.stick.x, this.ears.stick.y)
 			this.say(Word.Dodge, Math.hypot(this.ears.stick.x, this.ears.stick.y) > 0.1 ? way : Math.PI)
@@ -169,6 +180,11 @@ export class Hands {
 		}
 	}
 
+	private action(press: number, how: {readonly down: boolean}) {
+		if (press === Press.Load) this.say(how.down ? Word.Charge : Word.Heavy)
+		else if (how.down) this.say(press === Press.Jump ? Word.Jump : Word.Guard)
+		else this.say(Word.Let)
+	}
 	private say(word: number, way = 0) {
 		this.asked = [...this.asked, {held: 0, hold: Option.none(), way, word}]
 	}
@@ -187,7 +203,9 @@ export class Hands {
 				word: said.word
 			}))
 		]
-		return this.ears.look()
+		const turn = this.ears.look()
+		const pace = 2 ** ((hand.camera - 0.5) * 2.6)
+		return {...turn, x: turn.x * pace, y: turn.y * pace}
 	}
 
 	// What he asks of one step, seen from the view.
@@ -225,7 +243,7 @@ export class Hands {
 
 	// Last thing in the picture.
 	draw(pass: GPURenderPassEncoder, brushes: Brushes, view: Float32Array<ArrayBuffer>, scene: Scene) {
-		const lens = new Lens(this.touch.glass.edges, view)
+		const lens = new Lens({...this.edges, top: Number.max(this.menuBottom, this.edges.top)}, view)
 		const how = {at: scene.at, quiet: this.ears.quiet, still: this.motion.matches}
 		this.glass.set([lens.wide, lens.high, devicePixelRatio])
 		Option.map(scene.player, player => {
@@ -237,15 +255,17 @@ export class Hands {
 				shows: scene.sees,
 				yaw: scene.eye.yaw
 			})
-			this.grab.write(player.me, lens, how)
+			this.grab.write(player.me, lens, how, this.strokes.chalk)
 		})
 		this.marks.write({...how, ...livesOf(scene.visible, scene.lock), lens})
+		company(this.strokes.marks, lens, scene.standing)
 		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
 		this.ropes(scene, lens)
-		this.strokes.cuts.write([this.grab.marks.what, this.grab.marks.thumb], scene.at, how)
+		this.strokes.chalk.write(scene.at, how)
 		brushes.stroke.draw(pass, this.strokes.marks, this.glass)
 		brushes.cord.draw(pass, this.strokes.cords, view)
-		brushes.cut.draw(pass, this.strokes.cuts, this.glass)
+		brushes.chalk.draw(pass, this.strokes.chalk, this.glass)
+		this.strokes.chalk.count = 0
 	}
 
 	prepare(player: Option.Option<Player>) {

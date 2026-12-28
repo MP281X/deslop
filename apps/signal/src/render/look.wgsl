@@ -1684,7 +1684,14 @@ return packed(bodyVertex(p,n,uv,id,false));}
 @vertex fn mirrorWorld(@builtin(vertex_index) point:u32,@builtin(instance_index) row:u32)->Glass{
  let ix=point&65535u;let id=pieceNumber(point,row);
  let words0=bookOfForms[ix*2u];let p=words0.xyz;let words1=bookOfForms[ix*2u+1u];let n=vec3f(words0.w,words1.xy);let uv=words1.zw;
-let r=bodyVertex(p,n,uv,id,true);return Glass(r.clip,r.w,vec3h(r.n),vec3h(r.lamps),vec4h(r.dye));}
+let r=bodyVertex(p,n,uv,id,true);
+ // Drop cables, rails and other thread-thin solids from the sea mirror.
+ let dims=r.size.xyz;
+ let breadth=max(min(dims.x,dims.y),min(max(dims.x,dims.y),dims.z));
+ if(abs(frame.focal.w)<.6&&breadth<.32&&r.dye.w!=5.){
+  return Glass(vec4f(2.,2.,2.,1.),r.w,vec3h(0.),vec3h(0.),vec4h(0.));
+ }
+ return Glass(r.clip,r.w,vec3h(r.n),vec3h(r.lamps),vec4h(r.dye));}
 @fragment fn mirrorInk(i:Glass)->@location(0) vec4f{
  let k=u32(vec4f(i.dye).w);
  if(dot(frame.focal,vec4f(i.w,1.))<.055||k==38u||k==23u||k==2u||k==40u||k==7u||k==29u||((k>=53u&&k<=57u)||k==59u)){discard;}
@@ -1756,7 +1763,7 @@ fn drafted(p:vec2f)->vec4f{
 @fragment fn timber(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
  if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
- return propPaint(i);
+ return tideLine(i.w,propPaint(i));
 }
 @fragment fn surface(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
@@ -2294,37 +2301,105 @@ fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
   if(drawn.a>=1.){return vec4f(mix(farInk(drawn.rgb),drawn.rgb,here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
  }
- return landHand(i);
+ return tideLine(i.w,landHand(i));
 }
 @fragment fn grassPrint(a:Vein)->@location(0) vec4f{
  takeSide(a.w);
 return grassPigment(a);}
+
+// The same sheet of dragged pigment as the street. The slow swell carries
+// long strokes; a second hand breaks the high edges across the swell.
 @fragment fn river(i:Surface)->@location(0) vec4f{
  takeSide(i.w);
- let q=i.uv+vec2f(0.,-.45*frame.eye.w);
- // Wind combs the reflected sky into long strokes. Foam belongs to the banks.
- let still=smoothstep(.25,.9,max(fwidth(q.x)*.54,fwidth(q.y)*3.8));
- let waves=mix(noise4(q*vec2f(.54,3.8)).rg,vec2f(.5)+.35*(noise4(q*vec2f(.021,.11)).rg-.5),still);
- let tint=i.tint.rgb*.784;
- let c=mix(vec3f(.08,.15,.17),tint,.48+.38*waves.r);
- let blue=c*mix(vec3f(1.),shaded(),hour());
- var waterInk=mix(water(i,c,1.,c).colour,blue,.64);
- if(!paintOnly&&rent<.63){
-  // Black water, the mirror cut into it, and the crests left as paper.
-  let print=water(i,vec3f(.05),1.,vec3f(.05)).colour;
-  let cut=mix(vec3f(.035,.036,.05),print,smoothstep(.40,.58,waves.r));
-  waterInk=stitchAt(waterInk,mix(cut,vec3f(.93),smoothstep(.66,.70,waves.g)*.8));
+ let p=i.w.xz;
+ let delta=i.w-frame.eye.xyz;let d=length(delta);let ray=delta/d;
+ let wet=frame.mode.y;let night=hour();let dusk=1.-abs(night*2.-1.);
+ let t=frame.eye.w;
+ let uv=vec2f(.91*p.y-.415*p.x,.91*p.x+.415*p.y);
+ let px=max(length(dpdx(p)),length(dpdy(p)));
+ let broad=noise4(uv*vec2f(.041,.122)+vec2f(.011,-.027)*t).rgb-.5;
+ let q=uv+vec2f(broad.y*3.,broad.x*1.6)+vec2f(.047,-.093)*t;
+ let scale=smoothstep(19.,96.,d);
+ let roll=noise4(q*vec2f(.26,1.12)).rgb-.5;
+ let near=1.-smoothstep(.085,.56,px);
+ let tip=1.-smoothstep(.018,.18,px);
+ let bristle=soft(q*vec2f(.056,.41)+roll.xy*.042,1,levelOf(q)-1.9)-.5;
+ let chop=(noise4(q*vec2f(.82,6.1)+roll.xy*.58+vec2f(0.,t*.11)).rg-.5)*tip;
+ let wave=broad.x*.43+near*(roll.x*(1.-scale*.47)+bristle.x*1.24+chop.x*.34+roll.z*scale*.41);
+ let edge=.018+min(.19,px*.37);
+ let trough=smoothstep(-.17-edge,-.17+edge,wave);
+ let crest=smoothstep(.22-edge,.22+edge,wave+.19*chop.y);
+ let low=mix(vec3f(.033,.181,.211),vec3f(.084,.063,.165),dusk);
+ let mid=mix(vec3f(.078,.375,.385),vec3f(.235,.177,.308),dusk);
+ let high=mix(vec3f(.26,.563,.526),vec3f(.444,.316,.399),dusk);
+ var c=mix(mix(low,mid,trough),high,crest*.83);
+ c*=1.+.26*broad.y+.8*bristle.y*near;
+ c=mix(c,c*vec3f(.28,.36,.52),smoothstep(.52,1.,night));
+ // Let the long swell carry the silhouette through the shorter bends.
+ let fold=smoothstep(-.44,.44,roll.y*.74+broad.x*.26)*2.-1.;
+ let reflected=textureSampleLevel(glass,edgeSampler,i.pos.xy/frame.screen.xy+near*vec2f(.012*fold+.014*broad.y,.028*roll.x+.012*fold),0.).rgb;
+ let mask=1.-smoothstep(.075,.29,lum(reflected));
+ c=mix(c,reflected*vec3f(.83,.88,.94),.16+.39*mask+.14*crest);
+ let sun=max(0.,dot(normalize(ray.xz),normalize(frame.sun.xz)));
+ let lane=smoothstep(.92,.99,sun+.015*broad.z);
+ let ridge=wave+.19*chop.x+.33*roll.z;
+ let glint=smoothstep(.34-edge,.34+edge,ridge+.29*roll.y+.15*chop.y-.44*(1.-lane))*near;
+ let pale=mix(vec3f(.93,.88,.70),vec3f(1.,.61,.32),dusk);
+ c=mix(c,pale,(.14+.68*sqrt(lane))*(1.-.91*mask)*glint*(1.-wet)*(.98-.78*smoothstep(.55,1.,night)));
+ let fleck=smoothstep(.26,.39,chop.y+.8*bristle.x)*smoothstep(.06,.27,wave);
+ let zone=p-frame.dye[11].xz;
+ let froth=mix(vec3f(.83,.88,.79),vec3f(.95,.645,.385),dusk)*mix(1.,.34,smoothstep(.53,1.,night));
+ var foam=i.tint.a;
+ if(all(abs(zone)<vec2f(15.6))&&abs(settledHeight(i.w))<3.8){
+  let at=zone/32.+.5;
+  let spread=(.105+.14*roll.y+.061*chop.x)/32.;
+  let h=.5-settledHeight(i.w)/8.-.005;
+  // Look back across the crest in the existing height map. Four neighbouring
+  // depths make a single torn line without a second height or colour pass.
+  let dir=normalize(ray.xz+vec2f(.0001));
+  let a=textureSampleLevel(occlusion,nearestDepth,at+dir*spread,0);
+  let b=textureSampleLevel(occlusion,nearestDepth,at-dir*spread,0);
+  let outer=(.30+.13*broad.y+.13*roll.z+.065*sin(t*1.7+uv.y))/32.;
+  let e=textureSampleLevel(occlusion,nearestDepth,at+dir*outer,0);
+  let f=textureSampleLevel(occlusion,nearestDepth,at-dir*outer,0);
+  let shore=step(min(a,b),h);
+  let gap=step(h,max(a,b));
+  let second=step(min(e,f),h)*(1.-shore)*smoothstep(.12,.27,roll.y+chop.y*.39);
+  foam=max(foam,max(shore*gap*smoothstep(-.12,.14,roll.z+chop.y*.48),second*.71));
+  c*=1.-.33*shore;
+  c+=coreLamp(i.w,vec3f(0.,1.,0.),vec3f(.72))*(.15+.84*glint);
  }
- let foam=smoothstep(.71,.81,waves.g*.71+i.tint.a*.29);
- let dull=.68*frame.mode.y*(1.-smoothstep(.1,.4,hour()))*here;var c0=air(mix(waterInk,pal.c0.rgb,foam*.81),i.w);c0=mix(c0,lum(c0)*vec3f(.86,.90,1.02),dull);
- let delta=i.w-frame.eye.xyz;
- let reach=length(delta);
- if(reach<=310.){return vec4f(c0,1.);}
- // The open sea meets the same low sky as the horizon shader.
- let sun=pow(max(dot(delta/reach,frame.sun.xyz)*.5+.5,0.),5.);
- var horizon=mix(pal.s1.rgb,frame.fog.rgb*1.04+sunlit()*sun*.3,.92);
- horizon=mix(horizon,lum(horizon)*vec3f(.86,.90,1.02),dull);
- return vec4f(mix(c0,horizon,smoothstep(310.,1200.,reach)*here),1.);
+ c=mix(c,froth,.84*max(fleck*.58,smoothstep(.26,.68,foam+.19*wave)));
+ let mist=smoothstep(12.,112.,d);
+ let haze=mix(pal.s1.rgb,frame.fog.rgb,.34);
+ c=mix(c,haze,.48*mist+.52*smoothstep(100.,520.,d));
+ if(wet>.01&&px<.046){
+  let g=p*1.52;let seed=dice2(floor(g));
+  let f=fract(t*.85+seed.z);
+  let r=length(fract(g)-.5-(seed.xy-.5)*.24);
+  let ring=(1.-smoothstep(.005,.017+px,abs(r-.33*f)))*(1.-smoothstep(.3,.95,f));
+  c+=vec3f(.29,.29,.26)*ring*wet*(1.-smoothstep(.009,.046,px));
+ }
+ c=mix(c,lum(c)*vec3f(.78,.89,1.)+.04,wet*.66);
+ if(!paintOnly&&rent<.63){c=stitchAt(c,mix(vec3f(.034,.026,.057),vec3f(1.),max(foam,max(crest,glint))));}
+ return vec4f(c,1.);
+}
+
+// A thin broken brush of surf on the wet foot of a bank, from real height.
+fn tideLine(w:vec3f,c:vec4f)->vec4f{
+ let y=w.y+frame.focal.w;
+ if(y<0.||y>.54||abs(frame.focal.w)>.6){return c;}
+ let a=noise4(w.xz*.78+frame.eye.w*.092).rgb;
+ let b=noise4(w.xz*5.7).rg;
+ let crest=.036+.14*a.x+.071*(b.x-.5);
+ let wash=1.-smoothstep(crest,.51,y);
+ let width=.012+.067*a.z*a.z;
+ let line=1.-smoothstep(width*.33,width+.55*fwidth(y),abs(y-crest));
+ let echo=1.-smoothstep(.003,.028+.45*fwidth(y),abs(y-crest*.28));
+ let torn=max(line*smoothstep(.42,.60,a.y+.36*(b.y-.5)),echo*smoothstep(.51,.68,a.z+.19*sin(frame.eye.w*1.25+w.x+w.z))*.83);
+ let dusk=1.-abs(hour()*2.-1.);
+ let pale=mix(vec3f(.83,.88,.79),vec3f(.95,.645,.385),dusk)*mix(1.,.34,smoothstep(.53,1.,hour()));
+ return vec4f(mix(c.rgb*(1.-.37*wash),mix(vec3f(1.),pale,here),torn),1.);
 }
 struct Twig{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) leaf:vec4f,@location(3) @interpolate(flat) kind:u32}
 struct Sprig{@location(0) root:vec4f,@location(1) form:vec4f}

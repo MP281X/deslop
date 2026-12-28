@@ -8,7 +8,7 @@ import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 import type {FriendsSession} from './play.ts'
 import {playerOf} from './player.ts'
 
-import type {Standing} from '#hands/marks.ts'
+import type {Standing} from '#hands/subject.ts'
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import {Feeling, StartRecord} from '#lobby/contract.ts'
 import type {WireEvent} from '#rules/frame.ts'

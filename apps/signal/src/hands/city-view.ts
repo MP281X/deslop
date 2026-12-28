@@ -54,6 +54,7 @@ export class Panel extends Solid {
 	}
 	move(rest: Panel, by: Vec) {
 		this.follow(rest, by)
+		if (!this.sheet) return
 		for (const i of [0, 4, 8, 12, 16]) {
 			this.planes[i + 3] =
 				atNum(rest.planes, i + 3) +
@@ -120,11 +121,12 @@ export class CityView implements Scenery {
 			const j = end + i
 			const row = this.rows.subarray(j * WIDTH, Number.increment(j) * WIDTH)
 			const first = atNum(row, 3)
-			const planes = new Float64Array(20)
-			planes.set(this.planes.subarray(first, first + 20))
+			const planes = new Float64Array(first < 0 ? 0 : 20)
+			if (first >= 0) planes.set(this.planes.subarray(first, first + 20))
+			const support = j < atNum(bounds, 2) ? 'deck' : 'lift'
 			return {
 				offset: land.road.works.offset(j < atNum(bounds, 2) ? 0 : 5),
-				panel: new Panel(row, j < atNum(bounds, 2) ? 'deck' : 'lift', planes, Option.none()),
+				panel: new Panel(row, first < 0 ? 'cable' : support, planes, Option.none()),
 				rest: this.panel(j)
 			}
 		})
@@ -149,7 +151,16 @@ export class CityView implements Scenery {
 	// The hull and lift move separately. Keep the same planes for the lifetime of a fade.
 	sync() {
 		this.land.road.sync()
-		for (const face of this.hull) face.panel.move(face.rest, face.offset)
+		for (const face of this.hull) {
+			face.panel.move(face.rest, face.offset)
+			// A cable travels with the hull, but its lower end rides the lift.
+			if (face.panel.radius > 0) {
+				const rise = this.land.road.works.offset(5).y
+				face.panel.y0 += rise
+				face.panel.centre.y += rise / 2
+				face.panel.half.y = face.rest.half.y - rise / 2
+			}
+		}
 	}
 	private cell(id: number) {
 		return pipe(

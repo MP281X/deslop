@@ -1,5 +1,3 @@
-// What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
-// mark above each thumb.
 import {Array, HashSet, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
 
 import {loadOf} from './fight-finger.ts'
@@ -10,8 +8,14 @@ import {Feet} from './lens.ts'
 import type {Lens, Spot} from './lens.ts'
 import {Ink} from './strokes.ts'
 import type {Dot, Strokes} from './strokes.ts'
+import {shiftOf} from './subject.ts'
+import type {Standing} from './subject.ts'
 import type {Touch} from './touch.ts'
 
+// What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
+// mark above each thumb.
+import {cloak} from '#figure/dyes.ts'
+import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -35,18 +39,6 @@ const WINGS = [
 // How far the life stroke sits above the head.
 const ABOVE = new Vec(0, 0.5, 0)
 
-export type Standing = {
-	// Where he is shown, which is not always where his body is.
-	readonly at: Spot
-	readonly body: Fighter
-	// Only the confirmed body can sink into the street.
-	readonly ink: number
-	// What is left of his life, 0 to 1.
-	readonly left: number
-	// 0 is who plays here, else one more than his slot.
-	readonly nth: number
-}
-
 export type Sheet = {
 	readonly at: number
 	// The chest of whom he is locked to.
@@ -54,7 +46,7 @@ export type Sheet = {
 	readonly lens: Lens
 	readonly living: readonly {
 		readonly head: Spot
-		// Bone for himself, red for an enemy, teal for a friend.
+		// Bone for himself, red for an enemy, a friend's own dye.
 		readonly ink: number
 		// 0 to 1.
 		readonly left: number
@@ -144,11 +136,6 @@ function over(one: Living, lens: Lens) {
 	return {k: clamp(5.5 / larger(spot.far, 1), isFoe ? 0.85 : 0.62, 1.15), x: spot.x, y: spot.y}
 }
 
-// The network position and the posed bones both include altitude. Shift only by the correction between them.
-export function shiftOf(one: Standing) {
-	return new Vec(one.at.x - one.body.place.x, one.at.y - (one.body.place.y + one.body.alt), one.at.z - one.body.place.z)
-}
-
 // His own life, whom he is locked to, and his friends'.
 export function livesOf(standing: readonly Standing[], lock: number) {
 	const foe = Number.increment(lock)
@@ -162,7 +149,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 			standing,
 			Array.filter(one => one.nth <= FRIENDS || one.nth === foe),
 			Array.map(one => {
-				const other = one.nth === foe ? Ink.Red : Ink.Teal
+				const other = one.nth > FRIENDS ? Ink.Red : cloak(one.nth).colour
 				return {
 					head: shiftOf(one).add(one.body.rig.head.at).add(ABOVE),
 					ink: one.nth === 0 ? Ink.Bone : other,
@@ -319,14 +306,20 @@ export class Marks {
 			})
 		}
 		if (left > 0.002) {
-			this.strokes.add({
-				...line,
-				end: smaller(on, larger(left, 0.03)),
-				ink: look.one.ink,
-				seed,
-				start: 0,
-				tear: 2.2 * look.k
-			})
+			const end = smaller(on, larger(left, 0.03))
+			this.strokes.add({...line, end, ink: look.one.ink, seed, start: 0, tear: 2.2 * look.k})
+			const dye = cloak(look.one.nth)
+			if (dye.trim !== dye.colour && end > 0.18) {
+				this.strokes.add({
+					...line,
+					end: smaller(0.3, end),
+					ink: dye.trim,
+					rim: 0,
+					seed,
+					start: 0.18,
+					tear: 0.35 * look.k
+				})
+			}
 		}
 	}
 
@@ -335,7 +328,7 @@ export class Marks {
 			scene.lens,
 			pipe(
 				scene.living,
-				Array.filter(one => one.ink !== Ink.Teal),
+				Array.filter(one => one.ink === Ink.Red || one.ink === Ink.Bone),
 				Array.map(Struct.get('place'))
 			)
 		)
@@ -399,7 +392,8 @@ export class Marks {
 			if (share <= 0 || share >= 1) return
 			const inner = scene.lens.wide - scene.lens.right
 			const long = smaller(150, scene.lens.wide * 0.34)
-			const x = smaller(inner - smaller(100, scene.lens.wide * 0.24), inner - 16 - long / 2)
+			const from = smaller(inner - smaller(100, scene.lens.wide * 0.24), inner - 16 - long / 2)
+			const x = hand.left ? scene.lens.wide - from : from
 			const y = scene.lens.high - smaller(300, scene.lens.high * 0.55) - 24
 			this.strokes.add({
 				alpha: 0.6,

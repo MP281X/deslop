@@ -6,6 +6,7 @@ import type {Dot} from './strokes.ts'
 
 import {atNum, larger} from '#rules/math.ts'
 
+const SIGNED = {absolute: false}
 export type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
 export class Lens implements Edges {
@@ -37,9 +38,9 @@ export class Lens implements Edges {
 	}
 
 	// `far` is how far ahead it is, below 0 behind.
-	project(at: Spot) {
+	project(at: Spot, options = SIGNED) {
 		const far = this.row(3, at)
-		const k = (far < 0 ? -1 : 1) / larger(Math.abs(far), 0.05)
+		const k = (far < 0 && !options.absolute ? -1 : 1) / larger(Math.abs(far), options.absolute ? 0.1 : 0.05)
 		return {far, x: (this.row(0, at) * k * 0.5 + 0.5) * this.wide, y: (0.5 - this.row(1, at) * k * 0.5) * this.high}
 	}
 

@@ -1,10 +1,11 @@
-// Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
 import {Array, Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Flights} from './flight.ts'
 import {SR, SoundKind, VARIATIONS, renderSound} from './synth.ts'
 import {Weather} from './weather.ts'
 
+// Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
+import {hand} from '#menu/settings.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, nextDice} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -112,6 +113,8 @@ export class FightSound {
 		Option.none()
 	]
 	private readonly buffers = MutableHashMap.empty<SoundKind, readonly Option.Option<AudioBuffer>[]>()
+	private master = Option.none<GainNode>()
+	private volume = hand.sound
 	private comp: Option.Option<DynamicsCompressorNode> = Option.none()
 	private ctx: Option.Option<AudioContext> = Option.none()
 	private readonly flights = new Flights()
@@ -280,7 +283,9 @@ export class FightSound {
 			compressor.release.value = 0.08
 
 			const master = audio.createGain()
-			master.gain.value = 0.92
+			this.master = Option.some(master)
+			this.volume = hand.sound
+			master.gain.value = 0.92 * this.volume ** 2
 
 			filter.connect(compressor)
 			compressor.connect(master)
@@ -524,6 +529,12 @@ export class FightSound {
 	}
 
 	frame(listener: ListenerPoseOptions, t: number, hero: Vec3) {
+		if (this.volume !== hand.sound) {
+			this.volume = hand.sound
+			Option.map(this.master, master => {
+				master.gain.setTargetAtTime(0.92 * this.volume ** 2, master.context.currentTime, 0.02)
+			})
+		}
 		this.watchClock()
 		if (Predicate.isNotUndefined(listener.eye) && Predicate.isNotUndefined(listener.at)) {
 			this.listener.ex = listener.eye[0]

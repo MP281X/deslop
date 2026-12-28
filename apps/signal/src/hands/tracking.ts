@@ -6,6 +6,7 @@ import {RAD, Spring, bearing} from './framing.ts'
 import type {Framing} from './framing.ts'
 import type {Player} from './hands.ts'
 import type {Sight} from './sight.ts'
+import type {Framed} from './subject.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
@@ -33,11 +34,16 @@ export class Tracking {
 	private free = 9
 	private walks = 0
 	private pull = 0
+	private toggle = false
+	private manual = false
+	private cycle = 0
+	private flick = 0
+	private cool = 0
 	private ban = 0
 	private hid = 0
 	private loads = false
 	private heard = 0
-	private drifts = false
+	private course = 0
 	private mine = TILT
 	private vertical = 0
 	private horizontal = 0
@@ -45,6 +51,7 @@ export class Tracking {
 	private freed = 1
 	private prior = 0
 	private readonly released = new Vec()
+	framed = Option.none<Framed>()
 	private readonly enemyAt = new Vec()
 	direction = 0
 	private returned = -1e9
@@ -63,9 +70,9 @@ export class Tracking {
 		this.prior = yaw
 	}
 
-	// Movement always uses the picture already shown, even when the arm folded against a wall.
+	// A wall may change the shot, not the course of a held stick.
 	get yaw() {
-		return this.view.aspect > 0 ? this.view.yaw : this.wanted
+		return this.direction === 0 && Option.isNone(this.lock) ? this.wanted : this.view.yaw
 	}
 	get wanted() {
 		return this.pan.value
@@ -77,7 +84,26 @@ export class Tracking {
 		return Option.match(this.lock, {onNone: Function.constant(-1), onSome: enemy => enemy.slot})
 	}
 
-	turn(input: {readonly turning: boolean; readonly x: number; readonly y: number}) {
+	turn(input: {
+		readonly manual?: boolean
+		readonly toggle?: boolean
+		readonly turning: boolean
+		readonly wheel?: number
+		readonly x: number
+		readonly y: number
+	}) {
+		this.manual = input.manual === true
+		this.toggle = input.toggle === true
+		this.cycle = input.wheel ?? 0
+		if (this.manual && Option.isSome(this.lock)) {
+			this.flick += input.x
+			if (Math.abs(this.flick) > 33 && this.cool <= 0) this.cycle = Math.sign(this.flick)
+			return
+		}
+		this.flick = 0
+		this.panBy(input)
+	}
+	private panBy(input: {readonly turning: boolean; readonly x: number; readonly y: number}) {
 		if (input.turning || input.x !== 0 || input.y !== 0) {
 			this.free = 0
 			this.walks = 0
@@ -86,8 +112,8 @@ export class Tracking {
 		if (input.x !== 0 && Option.isNone(this.lock)) {
 			const sign = -Math.sign(input.x)
 			if (this.direction !== sign) {
-				this.pan.reset(this.yaw)
-				this.prior = this.yaw
+				this.pan.reset(this.view.yaw)
+				this.prior = this.view.yaw
 				this.horizontal = 0
 			}
 			this.direction = sign
@@ -105,7 +131,9 @@ export class Tracking {
 		const drag = this.free > 0 ? 5 : 2
 		this.pull = loads ? 0 : this.pull * Math.exp(-dt * drag)
 		const held = Option.getOrUndefined(this.lock)
-		if (Predicate.isNotUndefined(held)) {
+		if (this.manual) {
+			this.select(player, dt)
+		} else if (Predicate.isNotUndefined(held)) {
 			if (!this.stays(player, held, dt)) this.lock = Option.none()
 		} else if (!loads || press) {
 			this.lock = this.take(player, {press})
@@ -119,6 +147,46 @@ export class Tracking {
 		if (Option.isNone(this.lock)) this.pull = 0
 	}
 
+	// A mouse or controller explicitly owns the lock. Cycle by screen
+	// direction, wrapping at the last visible enemy.
+	private select(player: Player, dt: number) {
+		this.cool -= dt
+		this.flick *= Math.exp(-dt * 12)
+		this.pull = 0
+		const held = Option.getOrUndefined(this.lock)
+		if (Predicate.isNotUndefined(held) && (this.toggle || !this.stays(player, held, dt))) {
+			this.lock = Option.none()
+			return
+		}
+		if (!this.toggle && (Predicate.isUndefined(held) || this.cycle === 0)) return
+		const best = {score: Infinity}
+		function angle(enemy: Fighter) {
+			return Math.atan2(enemy.place.x - player.me.place.x, enemy.place.z - player.me.place.z)
+		}
+		Array.forEach(SLOTS, slot => {
+			const enemy = Option.getOrUndefined(player.foe(slot))
+			if (
+				Predicate.isUndefined(enemy) ||
+				enemy === held ||
+				!there(player.me, enemy) ||
+				range(player.me, enemy) > 14 ||
+				!this.view.seen(enemy.rig.chest.at) ||
+				this.sight.between(player.me, enemy) ||
+				this.sight.walled(enemy)
+			) {
+				return
+			}
+			const score = Predicate.isUndefined(held)
+				? Math.abs(bearing(angle(enemy) - this.view.yaw)) + range(player.me, enemy) * 0.02
+				: ((angle(held) - angle(enemy)) * this.cycle + 2 * Math.PI) % (2 * Math.PI)
+			if (score >= best.score) return
+			best.score = score
+			this.lock = Option.some(enemy)
+			this.hid = 0
+		})
+		this.flick = 0
+		this.cool = 0.24
+	}
 	private stays(player: Player, held: Fighter, dt: number) {
 		const elapsed = this.sight.wall ? 2 * dt : dt
 		this.hid = this.sight.between(player.me, held) || this.sight.wall ? this.hid + elapsed : 0
@@ -156,7 +224,7 @@ export class Tracking {
 		return best.enemy
 	}
 
-	follow(hero: Fighter, dt: number, at: Vec) {
+	follow(hero: Framed, dt: number, at: Vec) {
 		const y = hero.place.y + larger(0, hero.alt)
 		const fresh =
 			this.returned !== hero.ground.returned || Math.hypot(hero.place.x - this.was.x, hero.place.z - this.was.z) > 4
@@ -180,11 +248,11 @@ export class Tracking {
 		return fresh
 	}
 
-	steer(hero: Fighter, at: Vec, dt: number, arm: number, shown: number) {
+	steer(hero: Framed, at: Vec, dt: number, arm: number, shown: number) {
 		const k = (1 - Math.exp(-dt * 18)) * this.freed
 		const dx = this.horizontal * k
 		const dy = this.vertical * k
-		const enemy = Option.getOrUndefined(this.lock)
+		const enemy = Option.getOrUndefined(this.framed)
 		if (Predicate.isNotUndefined(enemy)) {
 			this.pan.speed += clamp(this.horizontal * 18, -1.5, 1.5)
 			this.horizontal = 0
@@ -208,7 +276,12 @@ export class Tracking {
 		const speed = this.pan.speed
 		const angle = Math.atan2(to.x, to.z)
 		const offset = (1.8 / held) * clamp((shown / held) * 1.3, 0.2, 1)
-		this.pan.ease(yaw + bearing(angle + offset - yaw), 7 * smaller(1, Math.hypot(to.x, to.z) / 1.8), dt, 1.15)
+		// Do not chase each step around the hero. Begin moving the shoulder
+		// only when the opponent leaves the inner third of the picture.
+		const off = bearing(angle + offset - yaw)
+		const slack = Math.atan(this.view.aspect * Math.tan(this.view.fov / 2) * 0.35)
+		const follow = off - clamp(off, -slack, slack)
+		this.pan.ease(yaw + follow, 6 * smaller(1, Math.hypot(to.x, to.z) / 1.8), dt, 0.42)
 		const most = (65 * dt) / arm
 		const change = this.pan.speed - speed
 		if (Math.abs(change) > most && this.pan.speed * change > 0) {
@@ -217,15 +290,16 @@ export class Tracking {
 		}
 	}
 
-	private drift(hero: Fighter, dt: number) {
+	// Ease towards the first direction of travel, not the direction our own
+	// turn gives the stick on the next step. Otherwise a straight walk spirals.
+	private drift(hero: Framed, dt: number) {
 		const go = Math.hypot(this.x.speed, this.z.speed)
-		const angle = bearing(Math.atan2(this.x.speed, this.z.speed) - this.wanted)
-		this.drifts = Math.abs(angle) > (this.drifts ? 0.06 : 0.35)
-		this.walks = go > 1.5 && angle * this.speed > -0.02 ? this.walks + dt : 0
-		const turn =
-			this.walks > 0.8 && !hero.act.on && this.drifts
-				? 40 * RAD * Math.sin(angle) * clamp((2.2 - Math.abs(angle)) / 0.6)
-				: 0
+		this.walks = go > 1.5 && !hero.act.on ? this.walks + dt : 0
+		if (this.walks <= 0.8) {
+			const angle = bearing(Math.atan2(this.x.speed, this.z.speed) - this.wanted)
+			this.course = this.wanted + 0.65 * Math.sin(angle) * clamp((2.2 - Math.abs(angle)) / 0.6)
+		}
+		const turn = this.walks > 0.8 ? bearing(this.course - this.wanted) : 0
 		this.pan.speed += (turn - this.speed) * (1 - Math.exp(-dt * 5))
 		this.pan.value += this.speed * dt
 	}
@@ -261,7 +335,7 @@ export class Tracking {
 	}
 
 	future(at: Vec) {
-		const angle = Option.match(this.lock, {
+		const angle = Option.match(this.framed, {
 			onNone: () => this.horizontal,
 			onSome: foe => bearing(Math.atan2(foe.place.x - at.x, foe.place.z - at.z) - this.wanted)
 		})
