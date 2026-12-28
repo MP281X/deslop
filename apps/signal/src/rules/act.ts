@@ -123,6 +123,8 @@ export class Act {
 	t = 0
 	told = false
 	wait = false
+	// Seconds its beat waited for the other.
+	waited = 0
 
 	constructor(name: string, def: Motion = NOTHING) {
 		this.def = def
@@ -172,6 +174,16 @@ export class Act {
 		return this.loads && this.def.power > 0
 	}
 
+	// Its legs run by themselves.
+	get roams() {
+		return this.t >= this.def.roams[0] && this.t < this.def.roams[1]
+	}
+
+	// A long blow that goes past the other.
+	get runs() {
+		return this.def.roams[1] < Infinity
+	}
+
 	get kneels() {
 		return this.def.kneel >= 0
 	}
@@ -183,6 +195,10 @@ export class Act {
 	meets(slot: number) {
 		this.met.add(slot)
 		this.struck = true
+	}
+
+	lingers(dt: number) {
+		this.waited += dt
 	}
 
 	quakes() {
@@ -253,5 +269,6 @@ export class Act {
 		this.t = tape.num(this.t)
 		this.told = tape.flag({on: this.told})
 		this.wait = tape.flag({on: this.wait})
+		this.waited = tape.num(this.waited)
 	}
 }

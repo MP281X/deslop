@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x69_47_e5_35] as const
+const RULES = [0x6f_6a_76_93, 0x2c_91_b0_4e] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9
@@ -220,10 +220,10 @@ export class Game {
 		})
 	}
 
-	join(slot: number, at = this.place(this.land.start.hero, slot, {max: 12, min: 0})) {
+	join(slot: number, at = this.place(this.land.start.hero, slot, {max: 12, min: 0}), kind = 0) {
 		if (this.m.on[slot] === 1) return true
 		return Option.exists(at, spot => {
-			this.m.join(slot, spot)
+			this.m.join(slot, spot, kind)
 			this.read()
 			this.friends[slot]?.arrive(spot)
 			this.changed = true
@@ -295,7 +295,7 @@ export class Game {
 		if (!arrival.here) return
 		const d = fight.sand ? 0 : 2.5
 		const spot = {...fight.at, x: fight.at.x + exactSin(fight.at.yaw) * d, z: fight.at.z + exactCos(fight.at.yaw) * d}
-		this.join(slot, this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot))
+		this.join(slot, this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot), fight.kind)
 	}
 
 	private hear(event: SimEvent) {

@@ -1,14 +1,13 @@
 // Hips, chest and head: what the move asks for, how the weight leans, and what blows leave in the trunk.
-import {Array} from 'effect'
+import {Array, Option, Record} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Body} from './body.ts'
-import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
+import {exactAsin, exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {bySpeed} from './gait.ts'
 import type {Curve} from './gait.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {Pose} from './motion.ts'
-import {SPENT} from './motions.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
@@ -193,6 +192,7 @@ export class Bearing {
 		grip: new Channel(this.fade, this.wish.grip, this.now.grip),
 		hips: new Channel(this.fade, this.wish.hips, this.now.hips),
 		look: new Channel(this.fade, this.wish.look, this.now.look),
+		palm: new Channel(this.fade, this.wish.palm, this.now.palm),
 		place: new Channel(this.fade, this.wish.place, this.now.place)
 	}
 	private readonly parts: readonly Channel[]
@@ -200,7 +200,7 @@ export class Bearing {
 	constructor(body: Body) {
 		this.body = body
 		this.look.x = body.yaw
-		this.parts = [this.channels.place, this.channels.hips, this.channels.chest, this.channels.grip, this.channels.look]
+		this.parts = Record.values(this.channels)
 	}
 
 	// The next step takes over from here, in so many seconds.
@@ -261,7 +261,8 @@ export class Bearing {
 		this.wish.chest.z += this.body.noise.drift(0, this.body.time * 0.55 - 0.25) * -1.6 * RAD * calm
 		const spent = ease(this.body.tired)
 		if (spent > 0) {
-			this.wish.towards(SPENT, spent)
+			// Who runs by nature sags only where he stands.
+			this.wish.towards(this.body.kind.spent, this.body.kind.runs ? spent * calm : spent, spent)
 			this.wish.hips.z += this.body.noise.drift(0, this.body.time * 1.3) * 3 * RAD * spent
 			this.wish.place.x += this.body.noise.drift(2, this.body.time * 0.8) * 0.03 * spent
 		}
@@ -347,8 +348,10 @@ export class Bearing {
 			this.wish.place.y -= 0.09 * q
 			this.wish.hips.y += 7 * RAD * q
 			this.wish.chest.y += 9 * RAD * q
-			this.wish.grip.y -= 0.06 * q
-			this.wish.blade.y -= 34 * RAD * q
+			if (Option.isNone(this.body.rig.build.cage)) {
+				this.wish.grip.y -= 0.06 * q
+				this.wish.blade.y -= 34 * RAD * q
+			}
 		}
 		this.coilUp(dt)
 		if (this.body.act.hit.power !== 0) this.bear(this.body.act)
@@ -439,15 +442,31 @@ export class Bearing {
 		this.lean.z += this.leanSpeed.z * dt
 	}
 
+	private carries(pace: number) {
+		if (this.body.kind.runs) return smooth(pace, 1, 4)
+		if (this.body.kind.foe) return 0.55 * smooth(pace, 2, 3.5)
+		return smooth(pace, 2, 3.6) * 0.8 + smooth(pace, 4.6, 6) * 0.2
+	}
+
+	// A blow close to the ground: the point follows what lies under it, up and down a slope.
+	private skim(act: Act) {
+		if (act.def.skim.high === 0 || this.body.first) return
+		const share =
+			smooth(act.t, act.def.skim.from, act.def.skim.from + 0.08) *
+			(1 - smooth(act.t, act.def.skim.to - 0.1, act.def.skim.to))
+		const low = this.body.ground.beneath(this.body.blade.tip.x, this.body.blade.tip.z) + act.def.skim.high
+		const pitch = exactAsin(clamp((low - this.body.blade.held.y) / this.body.rig.build.weapon.to, -0.8, 0.5))
+		this.wish.blade.y += (pitch - this.wish.blade.y) * share
+	}
+
 	pose(dt: number) {
 		const pace: number = this.body.feet.pace
 		// How the weapon is carried follows the speed, at the weapon's own pace.
-		const runs = this.body.kind.foe
-			? 0.55 * smooth(pace, 2, 3.5)
-			: smooth(pace, 2, 3.6) * 0.8 + smooth(pace, 4.6, 6) * 0.2
-		this.carrySpeed += (((this.body.act.on ? this.carry : runs) - this.carry) * 62 - this.carrySpeed * 14.5) * dt
+		this.carrySpeed +=
+			(((this.body.act.on ? this.carry : this.carries(pace)) - this.carry) * 62 - this.carrySpeed * 14.5) * dt
 		this.carry += this.carrySpeed * dt
 		this.source(dt)
+		this.skim(this.body.act)
 		this.follow(dt)
 		const s = exactSin(this.body.yaw)
 		const c = exactCos(this.body.yaw)
@@ -483,6 +502,10 @@ export class Bearing {
 		this.lookOut(dt)
 		this.body.rig.ground = this.body.place.y
 		this.body.ground.incline(dt, this.place, [this.hips, this.chest, this.head])
+		this.body.rig.trunk(this.place, this.hips, this.chest, this.head)
+		const {buried} = this.body.rig
+		if (buried === 0) return
+		this.place.y += buried
 		this.body.rig.trunk(this.place, this.hips, this.chest, this.head)
 	}
 

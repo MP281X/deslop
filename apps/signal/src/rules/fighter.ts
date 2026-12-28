@@ -1,18 +1,19 @@
 // A body in a fight: whom it fights, what it can take, and what a blow does to it.
 import {Array, Number, Option, String} from 'effect'
 
-import {Body, ENEMY_KINDS, HERO_KIND} from './body.ts'
-import type {Start} from './body.ts'
+import {Body} from './body.ts'
+import type {Kind, Start} from './body.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {Hook} from './hook.ts'
 import type {Land} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, wrap} from './math.ts'
+import type {Motion} from './motion.ts'
 import {Part} from './skeleton.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {FRIENDS, HZ} from './wire.ts'
+import {HZ} from './wire.ts'
 
 // Metres between two bodies at which the outer half of the hero's blade meets.
 const MEETS = 1.75
@@ -83,6 +84,8 @@ export type Ring = {
 	readonly enemy: (slot: number) => Option.Option<Fighter>
 	readonly land: Land
 	readonly slot: number
+	// Which of the kinds an enemy is.
+	readonly kind: Kind
 }
 
 export class Fighter extends Body {
@@ -145,7 +148,7 @@ export class Fighter extends Body {
 	private readonly spot = new Vec()
 
 	constructor(ring: Ring, start: Start) {
-		super(ring.slot < FRIENDS ? HERO_KIND : ENEMY_KINDS[0], ring.land, start)
+		super(ring.kind, ring.land, start)
 		this.chronicle = ring.chronicle
 		this.slot = ring.slot
 		this.hook = new Hook(this, ring.land, ring.enemy)
@@ -178,6 +181,11 @@ export class Fighter extends Body {
 	// Nothing touches it, nor on the ground until it is up again.
 	get away() {
 		return this.immune > 0 || this.dashes || (this.act.def.lying && this.act.t < this.act.def.free)
+	}
+
+	// Nor does this blow: a dash saves from no blow close to the ground.
+	awayFrom(blow: Motion) {
+		return this.away && !(blow.low && this.dashes && this.immune === 0)
 	}
 
 	// Which move it is in, unlike every other move of anybody.
@@ -302,10 +310,12 @@ export class Fighter extends Body {
 		if (friends === this.friends) return
 		this.friends = friends
 		const size = 0.75 + 0.25 * friends
-		this.hp *= (LIFE * size) / this.full
-		this.full = LIFE * size
-		if (this.posture > 0) this.posture *= (BALANCE * size) / this.balance
-		this.balance = BALANCE * size
+		const full = LIFE * size * this.kind.lives
+		const balance = BALANCE * size * this.kind.holds
+		this.hp *= full / this.full
+		this.full = full
+		if (this.posture > 0) this.posture *= balance / this.balance
+		this.balance = balance
 	}
 
 	private feel(dt: number) {

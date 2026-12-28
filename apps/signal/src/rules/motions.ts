@@ -1403,6 +1403,7 @@ const BECKON = motion('beckon', {
 	next: 0.3,
 	out: 0.4,
 	stiff: 0.9,
+	touch: 0.46,
 	track: 9,
 	turn: 5
 })

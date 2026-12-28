@@ -1,6 +1,6 @@
 // The skeleton, and how a body is put together from a pelvis, a chest, a weapon and two feet. Metres; +x is the body's
 // left, +z its front. Bones start at the near joint and -y runs to the far one, all unturned with hanging arms.
-import {Array, Number, Record} from 'effect'
+import {Array, Function, Number, Option, Record} from 'effect'
 
 import {exactAcos, exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp, larger, smaller, smooth, wrap} from './math.ts'
@@ -35,10 +35,30 @@ export type Weapon = {
 	readonly from: number
 	readonly gap: number
 	readonly mass: number
+	// Held in the right hand alone: the left goes where the body wants it.
+	readonly one: boolean
 	readonly to: number
 }
 
+// A part of the trunk as a segment in its bone and how thick it is for touching.
+type Girth = {readonly a: Vec; readonly b: Vec; readonly radius: number}
+
+// A bar from side to side, so far up its bone.
+function bar(x: number, y: number, radius: number) {
+	return {a: new Vec(x, y, 0), b: new Vec(-x, y, 0), radius} satisfies Girth
+}
+
+function trunkOf(k: number) {
+	return [
+		bar(0.06 * k, 0, 0.115 * k),
+		bar(0.045 * k, 0.07 * k, 0.105 * k),
+		bar(0.075 * k, 0.11 * k, 0.12 * k)
+	] as const satisfies Build['trunk']
+}
+
 export type Build = typeof BASE & {
+	// A cage for a chest, never into the ground: lying, he lies on it. Its middle in the chest, and half its size.
+	readonly cage: Option.Option<{readonly at: Vec; readonly half: Vec}>
 	readonly head0: Vec
 	readonly head1: Vec
 	readonly k: number
@@ -52,30 +72,57 @@ export type Build = typeof BASE & {
 		readonly thigh: number
 		readonly upper: number
 	}
+	// Hips, belly and ribs.
+	readonly trunk: readonly [Girth, Girth, Girth]
 	readonly weapon: Weapon
 	readonly weight: number
 }
 
 export const HERO: Build = {
 	...BASE,
+	cage: Option.none(),
 	head0: new Vec(0, 0.02, 0.05),
 	head1: new Vec(0, 0.11, 0.01),
 	k: 1,
 	radii: {belly: 0.09, fore: 0.075, head: 0.13, hips: 0.115, ribs: 0.12, shin: 0.085, thigh: 0.065, upper: 0.045},
-	weapon: {balance: 0.42, end: -0.345, from: 0.1, gap: 0.27, mass: 5, to: 1.42},
+	trunk: trunkOf(1),
+	weapon: {balance: 0.42, end: -0.345, from: 0.1, gap: 0.27, mass: 5, one: false, to: 1.42},
 	weight: 82
 }
 export const FOE: Build = {
 	...Record.map(BASE, size => size * 1.14),
 	arm: 0.385,
+	cage: Option.none(),
 	fore: 0.335,
 	head0: new Vec(0, 0.2, 0.02),
 	head1: new Vec(0, 0.27, -0.01),
 	k: 1.14,
 	radii: {belly: 0.12, fore: 0.085, head: 0.15, hips: 0.13, ribs: 0.14, shin: 0.075, thigh: 0.08, upper: 0.095},
 	shoulder: 0.235,
-	weapon: {balance: 0.6, end: -0.42, from: 0.16, gap: 0.46, mass: 7, to: 1.5},
+	trunk: trunkOf(1.14),
+	weapon: {balance: 0.6, end: -0.42, from: 0.16, gap: 0.46, mass: 7, one: false, to: 1.5},
 	weight: 120
+}
+export const CAGED: Build = {
+	...FOE,
+	arm: 0.42,
+	ball: 0.25,
+	cage: Option.some({at: new Vec(0, 0.008, 0.044), half: new Vec(0.345, 0.385, 0.335)}),
+	chest: 0.165,
+	fore: 0.42,
+	head0: new Vec(0, 0.04, 0.1),
+	head1: new Vec(0, 0.12, 0.02),
+	heel: 0.13,
+	hip: 0.1,
+	radii: {...FOE.radii, head: 0.17, ribs: 0.32},
+	shin: 0.54,
+	shoulder: 0.35,
+	thigh: 0.54,
+	toe: 0.005,
+	trunk: [FOE.trunk[0], FOE.trunk[1], {a: new Vec(0, -0.05, 0.04), b: new Vec(0, 0.06, 0.04), radius: 0.32}],
+	waist: 0.11,
+	weapon: {balance: 0.5, end: -0.18, from: 0.12, gap: 0, mass: 4, one: true, to: 1.45},
+	weight: 96
 }
 
 export class Bone {
@@ -198,6 +245,7 @@ export class Arm {
 	readonly upper = new Bone()
 
 	private readonly axis = new Vec()
+	private readonly back = new Vec()
 	private readonly elbow: Hinge
 	private readonly fistSpeed = new Vec()
 	private holds = false
@@ -209,6 +257,10 @@ export class Arm {
 	private readonly probe: Hinge
 	private readonly probed = new Vec()
 	private readonly probedMiddle = new Vec()
+	// Where the elbow lies, seen from the chest, and where it lay a step before.
+	private readonly out = new Vec()
+	private readonly outBefore = new Vec()
+	private outMost = 0
 	private swing = 0
 	private twist = 0
 	private twistSpeed = 0
@@ -257,8 +309,10 @@ export class Arm {
 	}
 
 	// To the weapon. The elbow hangs out and down, and swings forward when the hand goes over the head.
-	hold(rig: Rig, blade: Vec, dt: number) {
+	hold(rig: Rig, along: Vec, dt: number) {
 		const s = this.build
+		// An empty hand hangs with its back outwards.
+		const blade = s.weapon.one && this.side === 1 ? this.back.put(1, 0, 0).turn(rig.chest.turn) : along
 		const line = this.line.difference(this.grip, this.shoulder)
 		const inner = this.inner.unturned(rig.chest.turn, line)
 		const distance = inner.length()
@@ -285,8 +339,34 @@ export class Arm {
 		this.elbow.bend(wish)
 		this.elbow.forget()
 		if (rig.lies) this.elbow.lay(wish, 0.085 * s.k + rig.low(this.fore.at))
+		if (s.weapon.one) this.comeRound(rig.chest.turn, dt)
 		this.upper.at.set(this.shoulder)
 		this.shape(blade, dt)
+	}
+
+	// An elbow comes round to its other side as fast as an arm can, never from one picture to the next.
+	private comeRound(chest: Quat, dt: number) {
+		if (dt > 0) {
+			this.outBefore.set(this.out)
+			this.outMost = 24 * dt
+		}
+		this.line.difference(this.hand.at, this.shoulder).unit()
+		const now = this.inner.difference(this.fore.at, this.shoulder)
+		now.add(this.line, -now.dot(this.line))
+		if (now.length() < 0.01) return
+		now.unit()
+		const was = this.was.turned(chest, this.outBefore)
+		was.add(this.line, -was.dot(this.line))
+		if (was.length() > 0.05) {
+			was.unit()
+			const by = exactAtan2(this.lower.cross(was, now).dot(this.line), was.dot(now))
+			if (Math.abs(by) > this.outMost) {
+				now.set(was).spin(this.line, by < 0 ? -this.outMost : this.outMost)
+				this.elbow.bend(now)
+			}
+			this.wish.set(now)
+		}
+		this.out.unturned(chest, now)
 	}
 
 	// The elbow gives way when the arm would go through the trunk.
@@ -416,6 +496,9 @@ export class Arm {
 		tape.vec(this.grip)
 		tape.vec(this.fist)
 		tape.vec(this.fistSpeed)
+		tape.vec(this.out)
+		tape.vec(this.outBefore)
+		this.outMost = tape.num(this.outMost)
 		this.holds = tape.flag({on: this.holds})
 		this.swing = tape.num(this.swing)
 		this.twist = tape.num(this.twist)
@@ -506,13 +589,7 @@ export class Leg {
 
 type Weight = {readonly bone: Bone; readonly share: number; readonly y: number; readonly z: number}
 
-type TrunkPart = {
-	readonly bone: Bone
-	readonly hurt: Part
-	readonly solid: Part
-	readonly x: number
-	readonly y: number
-}
+type TrunkPart = {readonly bone: Bone; readonly girth: Girth; readonly hurt: Part; readonly solid: Part}
 
 export class Rig {
 	readonly armHurts: readonly Part[]
@@ -530,6 +607,9 @@ export class Rig {
 	lies = false
 	readonly neck = new Bone()
 	readonly pelvis = new Bone()
+	// Where the hand is that holds nothing, and the arms that do hold the weapon.
+	readonly palm = new Vec()
+	readonly holders: readonly Arm[]
 	// How much the ground rises along x and z, from where.
 	readonly slope = {atX: 0, atZ: 0, x: 0, z: 0}
 	readonly solids: readonly Part[]
@@ -555,6 +635,7 @@ export class Rig {
 		const near = new Leg(build, 1)
 		const far = new Leg(build, -1)
 		this.arms = [left, right]
+		this.holders = build.weapon.one ? [right] : [left, right]
 		this.legs = [near, far]
 		const upright = [
 			this.pelvis,
@@ -582,22 +663,11 @@ export class Rig {
 			far.toe,
 			this.weapon
 		]
+		const [hips, belly, ribs] = build.trunk
 		this.trunkParts = [
-			{bone: this.pelvis, hurt: new Part(build.radii.hips), solid: new Part(0.115 * build.k), x: 0.06 * build.k, y: 0},
-			{
-				bone: this.belly,
-				hurt: new Part(build.radii.belly),
-				solid: new Part(0.105 * build.k),
-				x: 0.045 * build.k,
-				y: 0.07 * build.k
-			},
-			{
-				bone: this.chest,
-				hurt: new Part(build.radii.ribs),
-				solid: new Part(0.12 * build.k),
-				x: 0.075 * build.k,
-				y: 0.11 * build.k
-			}
+			{bone: this.pelvis, girth: hips, hurt: new Part(build.radii.hips), solid: new Part(hips.radius)},
+			{bone: this.belly, girth: belly, hurt: new Part(build.radii.belly), solid: new Part(belly.radius)},
+			{bone: this.chest, girth: ribs, hurt: new Part(build.radii.ribs), solid: new Part(ribs.radius)}
 		]
 		this.headSolid = new Part(0.115 * build.k)
 		this.headHurt = new Part(build.radii.head)
@@ -652,16 +722,40 @@ export class Rig {
 		this.head.turn.set(head)
 	}
 
+	// How far a cage for a chest would be in the ground.
+	get buried() {
+		return Option.match(this.build.cage, {
+			onNone: Function.constant(0),
+			onSome: cage => {
+				const turn: Quat = this.chest.turn
+				const at = this.chest.point(this.line, cage.at.x, cage.at.y, cage.at.z)
+				const reach = exactHypot(
+					cage.half.x * 2 * (turn.x * turn.y + turn.z * turn.w),
+					cage.half.y * (1 - 2 * (turn.x * turn.x + turn.z * turn.z)),
+					cage.half.z * 2 * (turn.y * turn.z - turn.x * turn.w)
+				)
+				return larger(0, this.low(at) + reach - at.y)
+			}
+		})
+	}
+
 	root() {
 		for (const arm of this.arms) {
 			this.chest.point(arm.origin, arm.side * this.build.shoulder, this.build.shoulderY, -0.01 * this.build.k)
 		}
 	}
 
+	// Both hands on the weapon, or the right one alone.
+	grasp(place: Vec, blade: Vec) {
+		const [left, right] = this.arms
+		if (this.build.weapon.one) left.grip.set(this.palm)
+		else left.grip.sum(place, blade, -this.build.weapon.gap / 2)
+		right.grip.sum(place, blade, this.build.weapon.gap / 2)
+	}
+
 	private take(place: Vec, blade: Vec) {
 		const [left, right] = this.arms
-		left.grip.sum(place, blade, -this.build.weapon.gap / 2)
-		right.grip.sum(place, blade, this.build.weapon.gap / 2)
+		this.grasp(place, blade)
 		left.reachOut()
 		right.reachOut()
 	}
@@ -673,7 +767,7 @@ export class Rig {
 		this.root()
 		for (const share of REACHES) {
 			this.take(place, blade)
-			const moved = Array.reduce(this.arms, 0, (most, arm) => {
+			const moved = Array.reduce(this.holders, 0, (most, arm) => {
 				const strain = arm.strain(near, far)
 				if (strain !== 0) arm.pull(place, strain, share)
 				return larger(most, Math.abs(strain))
@@ -711,8 +805,8 @@ export class Rig {
 	// The solid parts, for touching.
 	solid() {
 		for (const part of this.trunkParts) {
-			part.bone.point(part.solid.a, part.x, part.y, 0)
-			part.bone.point(part.solid.b, -part.x, part.y, 0)
+			part.bone.point(part.solid.a, part.girth.a.x, part.girth.a.y, part.girth.a.z)
+			part.bone.point(part.solid.b, part.girth.b.x, part.girth.b.y, part.girth.b.z)
 		}
 		this.head.point(this.headSolid.a, 0, 0.07 * this.build.k, 0.01 * this.build.k)
 		this.head.point(this.headSolid.b, 0, 0.14 * this.build.k, 0.01 * this.build.k)
@@ -733,6 +827,7 @@ export class Rig {
 	keep(tape: Tape) {
 		for (const bone of [this.pelvis, this.belly, this.chest, this.neck, this.head, this.weapon]) bone.keep(tape)
 		for (const limb of [...this.arms, ...this.legs]) limb.keep(tape)
+		tape.vec(this.palm)
 		this.ground = tape.num(this.ground)
 		this.lies = tape.flag({on: this.lies})
 		this.slope.x = tape.num(this.slope.x)

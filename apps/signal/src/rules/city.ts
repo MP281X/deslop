@@ -271,9 +271,9 @@ export class City implements Land {
 			})
 		})
 		this.encounters = [
-			{at: this.start.foe, radius: 7, sand: false},
-			{at: at(8), radius: 9.5, sand: false},
-			{at: at(12), radius: 14, sand: true}
+			{at: this.start.foe, kind: 0, radius: 7, sand: false},
+			{at: at(8), kind: 1, radius: 9.5, sand: false},
+			{at: at(12), kind: 0, radius: 14, sand: true}
 		]
 		forRange(0, walls.length / WALL, i => {
 			const wall = new Wall(walls, i * WALL, names)

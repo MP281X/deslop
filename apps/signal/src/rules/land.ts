@@ -28,7 +28,13 @@ export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 // What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
 export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number; vx: number; vy: number; vz: number}
 
-export type Encounter = {readonly at: SpawnPoint; readonly radius: number; readonly sand: boolean}
+// A place for a fight, and which kind of enemy stands there.
+export type Encounter = {
+	readonly at: SpawnPoint
+	readonly kind: number
+	readonly radius: number
+	readonly sand: boolean
+}
 export type Land = {
 	readonly back: (at: Vec) => boolean
 	readonly encounters: readonly Encounter[]

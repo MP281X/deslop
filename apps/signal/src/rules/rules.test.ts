@@ -240,7 +240,7 @@ describe('meeting in the square', () => {
 
 	it('leaves room for friends and offers the next arrival a fight even with a friend still beside the ink', () => {
 		const land = createTestLand()
-		const game = new Game({...land, encounters: [{at: land.start.foe, radius: 7, sand: false}]})
+		const game = new Game({...land, encounters: [{at: land.start.foe, kind: 0, radius: 7, sand: false}]})
 		game.start(1)
 		game.encounter()
 		wait(game, 1)

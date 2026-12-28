@@ -190,7 +190,7 @@ export class Blow {
 		this.by.slow = stop
 		// The weight meets something: the blade loses speed and the arms feel it.
 		this.by.blade.spin.scale(0.78)
-		this.by.velocity.scale(0.4)
+		if (!act.runs) this.by.velocity.scale(0.4)
 		this.by.bearing.kicks.chest.y -= 0.5
 		return told
 	}
@@ -235,6 +235,7 @@ export class Blow {
 			this.withstand(def)
 			return told
 		}
+		if (this.by.act.runs) this.by.velocity.scale(0.25)
 		const broke = this.by.tire(PARRY)
 		if (broke) {
 			this.chronicle.say('crit', this.on, said)
