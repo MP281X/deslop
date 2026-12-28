@@ -10,7 +10,7 @@ const STORY = [
 		year: '1999'
 	},
 	{
-		text: 'A febbraio, nella corte dell’Osteria di Lenot, i norcini mostrano il loro mestiere sotto un tendone di sette metri per dieci. Con le degustazioni ci sono musica, teatro e giochi per i bambini; da lì nasce il Comitato del Purcit in Ostarie.',
+		text: 'A febbraio, nella corte dell’Osteria di Lenot, i norcini mostrano il loro mestiere sotto un tendone di sette metri per dieci. Alle degustazioni si affiancano musica, teatro e giochi per bambini. Da questa prima festa nasce il Comitato del Purcit in Ostarie.',
 		title: 'La prima festa',
 		year: '2000'
 	},
@@ -20,7 +20,7 @@ const STORY = [
 		year: '2009'
 	},
 	{
-		text: 'A Martignacco arrivano ospiti e produttori da altre regioni italiane e da Austria, Slovenia e Croazia. Nel 2013 i volontari sono circa 130.',
+		text: 'A Martignacco arrivano ospiti e produttori da altre regioni italiane, dall’Austria, dalla Slovenia e dalla Croazia. Nel 2013 i volontari sono circa 130.',
 		title: 'Oltre confine',
 		year: '2012–2013'
 	}
@@ -53,7 +53,7 @@ const PROGRAMME = [
 			{about: Option.none(), art: '0 50%', name: 'Musica dal vivo'},
 			{about: Option.none(), art: '100% 75%', name: 'Attività per famiglie e bambini'}
 		],
-		title: 'Per tutti'
+		title: 'Musica e famiglie'
 	},
 	{
 		events: [
