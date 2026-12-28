@@ -104,6 +104,9 @@ export type FriendsSession = {
 	) => void
 	readonly lost: () => boolean
 	readonly network: (window: {readonly ends: boolean}) => {
+		readonly delay: number
+		readonly jitter: number
+		readonly jump: number
 		readonly ping: number
 		readonly silence: number
 		readonly wrong: number

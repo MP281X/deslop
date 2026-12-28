@@ -9,19 +9,28 @@ import type {WireEvent} from './frame.ts'
 import {EnemyPlan} from './game.ts'
 import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
-import {clamp, forRange} from './math.ts'
+import {clamp, forRange, larger, smaller} from './math.ts'
+import {Puppet} from './puppet.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from './wire.ts'
 
 // Steps after which what runs ahead is begun again from what is over.
 const RENEWS = 24
-// How much of what is wrong is made good in a picture, for himself and for others.
-const GAINS = {others: 0.24, own: 0.34} as const
-// Metres of it that are made good in one picture at most.
-const FURTHEST = 0.086
+const RAN_RING = 128
+// How much of what is wrong is made good in a picture, for himself and for enemies.
+const GAINS = {others: 0.22, own: 0.34} as const
+// Metres of it that are made good in one 60 Hz picture at most.
+const FURTHEST = {others: 0.022, own: 0.086} as const
 // Pictures a second in which what is shown moves on.
 const PICTURES = 60
+const PATH_RING = 16
 const BLOWS = ['sweep', 'reap', 'slam'] as const
+// Minimum and maximum adaptive display buffer for remote friends (ms).
+const DELAY_LIMIT = {max: 275, min: (BLOCK * 1000) / HZ + 14} as const
+// Rate at which peak downlink lateness decays when the line calms down (ms per second).
+const JITTER_DECAY = 10
+// Milliseconds per baseline window so a slower route adapts within seconds.
+const BASE_WINDOW = 4000
 
 export type Known = {
 	readonly closed: ActorView
@@ -29,48 +38,139 @@ export type Known = {
 	readonly live: ActorView
 	readonly mark: Mark
 	readonly move: {readonly move: number; readonly t: number}
+	readonly striking: boolean
+	readonly towed: boolean
 }
 
 function copyInputs(to: readonly ActorInput[], from: readonly ActorInput[]) {
 	for (const pair of Array.zip(to, from)) pair[0].copy(pair[1])
 }
 
+function keepForward(
+	next: {x: number; z: number},
+	state: {
+		readonly cap: number
+		readonly prevX: number
+		readonly prevZ: number
+		readonly vx: number
+		readonly vz: number
+	}
+) {
+	const speed = exactHypot(state.vx, state.vz)
+	if (speed <= 0.5) return
+	const stepX = next.x - state.prevX
+	const stepZ = next.z - state.prevZ
+	const ux = state.vx / speed
+	const uz = state.vz / speed
+	const minForward = (speed / PICTURES) * 0.25
+	if (stepX * ux + stepZ * uz >= minForward) return
+	const clampedLat = clamp(stepX * -uz + stepZ * ux, -state.cap, state.cap)
+	const out = next
+	out.x = state.prevX + ux * minForward - uz * clampedLat
+	out.z = state.prevZ + uz * minForward + ux * clampedLat
+}
+
+function hashInputs(inputs: readonly ActorInput[]) {
+	const state = {h: 2_166_136_261}
+	forRange(0, FRIENDS, slot => {
+		const one = inputs[slot]
+		if (Predicate.isUndefined(one)) return
+		state.h = Math.imul(state.h + one.stick, 16_777_619)
+		state.h = Math.imul(state.h + (one.word === Word.None ? one.lock : one.gesture), 16_777_619)
+	})
+	return state.h
+}
+
+function clearTicks(ticks: Int32Array) {
+	const out: Int32Array = ticks
+	forRange(0, out.length, i => {
+		out[i] = -1
+	})
+}
+
+class PathNode {
+	tick = -Infinity
+	readonly at = new Vec()
+}
+
 // The lobby paints sixty poses per second. A faster display needs the position
 // between those poses, not two identical pictures followed by a double step.
-// Sample the slope the rig stands on, not the individual treads the feet use.
-// This clock moves drawings and the local pivot, never input or replay.
+// A short ring absorbs frame bursts without overwriting unplayed poses.
 class Path {
 	readonly at = new Vec()
-	private readonly past = new Vec()
-	private readonly last = new Vec()
-	private readonly here = new Vec()
+	private readonly ring: readonly PathNode[] = Array.makeBy(PATH_RING, () => new PathNode())
+	private count = 0
+	private head = -1
 	private tick = -Infinity
 	private cursor = 0
 	private stamp = 0
 	private returned = -Infinity
 
 	record(tick: number, actor: Shown) {
-		const change = tick - this.tick !== HZ / PICTURES || actor.returned !== this.returned
+		const step = HZ / PICTURES
+		const reset =
+			this.count === 0 || tick <= this.tick || tick - this.tick > step * 4 || actor.returned !== this.returned
 		this.tick = tick
 		this.returned = actor.returned
-		this.past.set(this.last)
-		this.last.set(this.here)
-		this.here.put(actor.x, actor.y + actor.ride, actor.z)
-		if (change) {
-			this.past.set(this.here)
-			this.last.set(this.here)
-			this.cursor = tick - HZ / PICTURES
+		if (reset) {
+			this.head = 0
+			this.count = 1
+			const first = this.ring[0]
+			if (Predicate.isNotUndefined(first)) {
+				first.tick = tick
+				first.at.put(actor.x, actor.y + actor.ride, actor.z)
+			}
+			this.at.put(actor.x, actor.y + actor.ride, actor.z)
+			this.cursor = tick - step
 			this.stamp = 0
+			return
+		}
+		this.head = Number.increment(this.head) % PATH_RING
+		this.count = smaller(PATH_RING, Number.increment(this.count))
+		const slot = this.ring[this.head]
+		if (Predicate.isNotUndefined(slot)) {
+			slot.tick = tick
+			slot.at.put(actor.x, actor.y + actor.ride, actor.z)
 		}
 	}
+
 	read(ms: number) {
 		const step = HZ / PICTURES
+		if (this.count === 0) return this.at
 		const elapsed = this.stamp === 0 ? 0 : ((ms - this.stamp) * HZ) / 1000
 		this.stamp = ms
-		this.cursor = clamp(this.cursor + elapsed, this.tick - 2 * step, this.tick)
-		const t = (this.tick - this.cursor) / step
-		if (t > 1) this.at.between(this.past, this.last, 2 - t)
-		else this.at.between(this.last, this.here, 1 - t)
+		// Gently pull cursor toward 1 step behind head only when buffer drifts by more than a full step.
+		const lag = this.tick - step - this.cursor
+		const rate = this.count <= 2 || Math.abs(lag) <= step ? 1 : clamp(1 + lag * 0.04, 0.9, 1.25)
+		this.cursor = clamp(this.cursor + elapsed * rate, this.tick - PATH_RING * step, this.tick)
+		const newest = this.ring[this.head]
+		if (Predicate.isUndefined(newest)) return this.at
+		if (this.count === 1) {
+			this.at.set(newest.at)
+			return this.at
+		}
+		const found = {done: false, hi: newest, lo: newest}
+		forRange(0, this.count, i => {
+			if (found.done) return
+			const node = this.ring[(this.head - i + PATH_RING) % PATH_RING]
+			if (Predicate.isUndefined(node)) {
+				found.done = true
+				return
+			}
+			if (node.tick <= this.cursor) {
+				found.lo = node
+				found.done = true
+				return
+			}
+			found.hi = node
+			found.lo = node
+		})
+		if (found.lo === found.hi || found.hi.tick <= found.lo.tick) {
+			this.at.set(found.hi.at)
+		} else {
+			const u = clamp((this.cursor - found.lo.tick) / (found.hi.tick - found.lo.tick))
+			this.at.between(found.lo.at, found.hi.at, u)
+		}
 		return this.at
 	}
 }
@@ -82,21 +182,36 @@ export class Shown extends ActorView {
 	life = 1
 	// The largest step it was ever put right by.
 	peak = 0
+	// Largest drawn overshoot above speed * dt in metres since last window reset.
+	jump = 0
 	readonly path = new Path()
 	readonly plan = new EnemyPlan()
 	private readonly gain: number
+	private readonly furthest: number
+	private readonly own: boolean
 	// How far above the copy that runs ahead he still is.
 	private height = 0
 	private jumps = true
+	private prevX = 0
+	private prevY = 0
+	private prevZ = 0
+	private prevSpeed = 0
+	private prevReturned = -Infinity
+	private hasDrawn = false
+	private towed = false
 
 	constructor(options: {readonly own: boolean}) {
 		super()
+		this.own = options.own
 		this.gain = options.own ? GAINS.own : GAINS.others
+		this.furthest = options.own ? FURTHEST.own : FURTHEST.others
 	}
 
 	// From here on he is where he is, without coming from where he was.
 	appear() {
 		this.jumps = true
+		this.hasDrawn = false
+		this.towed = false
 	}
 
 	rises(by: number) {
@@ -106,6 +221,8 @@ export class Shown extends ActorView {
 	follow(known: Known) {
 		// The camera snaps back to dry land with him. Never glide there through the wall he fell from.
 		const moves = this.on && !this.jumps && this.returned === known.live.returned
+		const prevX = this.x
+		const prevZ = this.z
 		const fromX = this.x + known.live.vx / PICTURES
 		const fromZ = this.z + known.live.vz / PICTURES
 		if (!moves) this.height = 0
@@ -118,17 +235,48 @@ export class Shown extends ActorView {
 		const x = this.x - fromX
 		const z = this.z - fromZ
 		const off = exactHypot(x, this.height, z)
-		// Do not walk a missed second backwards through the scenery.
-		if (off > 0.6) {
+		const tight = this.isTight(known, off)
+		if (off > (tight ? 0.6 : 18)) {
 			this.height = 0
+			this.towed = false
 			return
 		}
-		const gain = Number.min(this.gain, FURTHEST / Number.max(0.0001, off))
-		this.x = fromX + x * gain
-		this.z = fromZ + z * gain
+		const soft = this.own ? 0.2 : this.furthest
+		const cap = tight ? FURTHEST.own : soft
+		const gain = Number.min(tight ? GAINS.own : this.gain, cap / Number.max(0.0001, off))
+		const next = {x: fromX + x * gain, z: fromZ + z * gain}
+		if (!tight) keepForward(next, {cap, prevX, prevZ, vx: known.live.vx, vz: known.live.vz})
+		this.x = next.x
+		this.z = next.z
 		this.peak = Number.max(this.peak, off * gain)
 		this.height *= 1 - gain
 		this.y += this.height
+	}
+
+	private isTight(known: Known, off: number) {
+		if (this.own) {
+			if (known.towed) this.towed = true
+			else if (off < 0.05) this.towed = false
+		}
+		return (this.own && !this.towed) || known.striking
+	}
+
+	sampleDrawn(ms: number, dt: number, vy: number) {
+		const at = this.path.read(ms)
+		const speed = exactHypot(this.vx, vy, this.vz)
+		if (this.hasDrawn && this.returned === this.prevReturned && dt > 0) {
+			const over =
+				exactHypot(at.x - this.prevX, at.y - this.prevY, at.z - this.prevZ) -
+				larger(larger(speed, this.prevSpeed), 0.5) * dt
+			if (over > this.jump) this.jump = over
+		}
+		this.prevX = at.x
+		this.prevY = at.y
+		this.prevZ = at.z
+		this.prevSpeed = speed
+		this.prevReturned = this.returned
+		this.hasDrawn = true
+		return at
 	}
 
 	private state(known: Known) {
@@ -163,6 +311,14 @@ export class Phone {
 	private readonly next: Game
 	private readonly nextInputs = makeInputs()
 	private readonly page: Float64Array
+	private readonly puppets: Option.Option<Puppet>[] = Array.makeBy(FRIENDS, () => Option.none())
+	private readonly ran = new Int32Array(RAN_RING)
+	private readonly ranTick = new Int32Array(RAN_RING)
+	private readonly nextRan = new Int32Array(RAN_RING)
+	private readonly nextRanTick = new Int32Array(RAN_RING)
+	private dirty = false
+	private freezeGraceUntil = -Infinity
+	private towGraceUntil = -Infinity
 	private renewing = false
 	// The step what runs ahead was last begun from.
 	private since = 0
@@ -170,11 +326,28 @@ export class Phone {
 	private told = false
 	private readonly truth: Replica
 
+	// Confirmed-time adaptive playback clock for remote friends.
+	private playTick = -Infinity
+	private lastPresentMs = 0
+	private winMinOffset = Infinity
+	private prevMinOffset = Infinity
+	private winStartMs = 0
+	private lastNewsMs = 0
+	private peakLateMs = 0
+	private windowJitterMs = 0
+
 	constructor(make: () => Game, slot: number, seed: Float64Array) {
 		this.slot = slot
 		this.shown = Array.makeBy(ACTORS, nth => new Shown({own: nth === slot}))
 		this.closed = make()
 		this.truth = new Replica(this.closed)
+		this.truth.onStep = tick => {
+			if (Option.exists(this.closed.m.fighter(this.slot), fighter => fighter.hook.towed || fighter.act.flies)) {
+				this.towGraceUntil = Number.max(this.towGraceUntil, this.now + 2 * WAIT)
+			}
+			this.checkDiverged(tick)
+			this.recordFriends(tick)
+		}
 		this.live = make()
 		this.next = make()
 		this.page = new Float64Array(this.live.size)
@@ -184,14 +357,143 @@ export class Phone {
 		copyInputs(this.ahead, this.truth.control)
 		this.now = this.closed.m.tick
 		this.since = this.now
+		clearTicks(this.ranTick)
+		clearTicks(this.nextRanTick)
+		this.recordFriends(this.closed.m.tick)
 		this.paint()
+	}
+
+	get friendDelayMs() {
+		return clamp(DELAY_LIMIT.min + this.peakLateMs, DELAY_LIMIT.min, DELAY_LIMIT.max)
+	}
+
+	puppet(slot: number) {
+		return this.puppets[slot] ?? Option.none<Puppet>()
+	}
+
+	// Called when a JOURNAL packet advances closed.m.tick, to track downlink unevenness.
+	newsArrived(nowMs: number) {
+		const offset = nowMs - (this.closed.m.tick * 1000) / HZ
+		if (this.lastNewsMs > 0) {
+			const elapsedSec = larger(0, (nowMs - this.lastNewsMs) / 1000)
+			this.peakLateMs = larger(0, this.peakLateMs - elapsedSec * JITTER_DECAY)
+			if (nowMs - this.winStartMs >= BASE_WINDOW) {
+				this.prevMinOffset = this.winMinOffset
+				this.winMinOffset = offset
+				this.winStartMs = nowMs
+			}
+		} else {
+			this.winStartMs = nowMs
+		}
+		if (offset < this.winMinOffset) this.winMinOffset = offset
+		const base = smaller(this.winMinOffset, this.prevMinOffset)
+		const late = larger(0, offset - base)
+		if (late > this.peakLateMs) this.peakLateMs = smaller(DELAY_LIMIT.max - DELAY_LIMIT.min, late)
+		if (late > this.windowJitterMs) this.windowJitterMs = late
+		this.lastNewsMs = nowMs
+	}
+
+	// Advance confirmed-time playback for remote friends and display interpolation for self & enemies.
+	present(pictureMs: number) {
+		const dt = this.lastPresentMs === 0 ? 1 / 60 : clamp((pictureMs - this.lastPresentMs) / 1000, 0.001, 0.1)
+		this.lastPresentMs = pictureMs
+		const head: number = this.closed.m.tick
+		const targetDelayTicks = (this.friendDelayMs * HZ) / 1000
+
+		// Compute fastest active remote friend speed so catch-up never exceeds speed * dt + 2.2 cm.
+		const bounds = {maxSpeed: 0, oldest: head}
+		forRange(0, FRIENDS, slot => {
+			if (slot === this.slot) return
+			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+				if (!puppet.on && puppet.newestTick < 0) return
+				if (puppet.speed > bounds.maxSpeed) bounds.maxSpeed = puppet.speed
+				if (puppet.oldestTick > -Infinity && puppet.oldestTick < bounds.oldest) {
+					bounds.oldest = puppet.oldestTick
+				}
+			})
+		})
+
+		if (this.playTick === -Infinity) {
+			this.playTick = head - targetDelayTicks
+		} else {
+			const err = head - this.playTick - targetDelayTicks
+			const safeCatchRate = clamp(1 + 0.012 / larger(0.05, bounds.maxSpeed * dt), 1, 1.85)
+			const rate =
+				err > 15 ? clamp(1 + err * 0.02, 1, safeCatchRate) : clamp(1 + err * 0.015, 0.85, smaller(1.25, safeCatchRate))
+			this.playTick += dt * HZ * rate
+			if (this.playTick < bounds.oldest) this.playTick = bounds.oldest
+			// Never coast further than 250 ms past confirmed head.
+			if (this.playTick > head + WAIT) this.playTick = head + WAIT
+		}
+
+		forRange(0, FRIENDS, slot => {
+			if (slot === this.slot) return
+			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+				const closedView = this.closed.v[slot]
+				const mark = this.marks[slot]
+				if (closedView?.on === true && (!this.told || mark?.on === true)) {
+					puppet.sample(this.playTick, dt, this.closed.land)
+				} else {
+					puppet.hide()
+				}
+			})
+		})
+
+		// Self and enemies interpolate through Path.
+		const self = this.shown[this.slot]
+		if (self?.on === true) self.path.read(pictureMs)
+		forRange(FRIENDS, ACTORS, slot => {
+			const enemy = this.shown[slot]
+			if (enemy?.on === true) {
+				const vy = Option.match(this.live.m.fighter(slot), {onNone: Function.constant(0), onSome: f => f.vy})
+				enemy.sampleDrawn(pictureMs, dt, vy)
+			}
+		})
+	}
+
+	metrics(window: {readonly ends: boolean}) {
+		const peak = {jump: 0}
+		forRange(0, FRIENDS, slot => {
+			if (slot === this.slot) return
+			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+				const jump = puppet.takeJump(window)
+				if (jump > peak.jump) peak.jump = jump
+			})
+		})
+		forRange(FRIENDS, ACTORS, slot => {
+			const enemy = this.shown[slot]
+			if (Predicate.isNotUndefined(enemy)) {
+				if (enemy.jump > peak.jump) peak.jump = enemy.jump
+				if (window.ends) enemy.jump = 0
+			}
+		})
+		const jitter = Number.round(this.windowJitterMs, 0)
+		if (window.ends) this.windowJitterMs = 0
+		return {delay: Number.round(this.friendDelayMs, 0), jitter, jump: Number.round(peak.jump * 100, 1)}
 	}
 
 	// Somebody came or left, or it was not what the server has. What is shown goes on from where it is.
 	realign(seed: Float64Array) {
 		this.resume(seed)
+		this.recordFriends(this.closed.m.tick)
+		this.dirty = true
+		clearTicks(this.ranTick)
 		this.renewing = false
 		this.since = -Infinity
+	}
+
+	private checkDiverged(tick: number) {
+		const idx = tick % RAN_RING
+		const hash = hashInputs(this.truth.control)
+		if (this.renewing && tick > this.since && this.nextRanTick[idx] === tick) {
+			if (this.nextRan[idx] !== hash) this.dirty = true
+			return
+		}
+		if (this.ranTick[idx] === tick) {
+			if (this.ran[idx] !== hash) this.dirty = true
+		} else if (tick <= this.now) {
+			this.dirty = true
+		}
 	}
 
 	// Journal rows are changes only. A thumb already held at welcome might
@@ -205,6 +507,26 @@ export class Phone {
 
 		Array.forEach(this.closed.plan, (plan, nth) => {
 			this.shown[FRIENDS + nth]?.plan.copy(plan)
+		})
+	}
+
+	private recordFriends(tick: number) {
+		forRange(0, FRIENDS, slot => {
+			if (slot === this.slot) return
+			const view = this.closed.v[slot]
+			if (view?.on !== true) {
+				Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+					puppet.hide()
+				})
+				return
+			}
+			const fighter = Option.getOrUndefined(this.closed.m.fighter(slot))
+			const mark = this.marks[slot]
+			if (Predicate.isUndefined(fighter) || Predicate.isUndefined(mark)) return
+			const existing = Option.getOrUndefined(this.puppets[slot] ?? Option.none())
+			const puppet = Predicate.isNotUndefined(existing) ? existing : new Puppet(slot, this.closed.land)
+			if (Predicate.isUndefined(existing)) this.puppets[slot] = Option.some(puppet)
+			puppet.record(tick, fighter, view, Array.get(this.closed.friends, slot), mark)
 		})
 	}
 
@@ -260,27 +582,33 @@ export class Phone {
 		send: (tick: number, bytes: Uint8Array<ArrayBuffer>) => void
 	) {
 		const settled = this.closed.m.tick
-		// The last ping can be stale. Give each picture one open block, but
-		// never play on for seconds without the server hearing the stick.
-		const latest = Number.max(line.heard + HZ * 0.4, settled + BLOCK)
-		const target = pipe(
-			line.estimate,
-			Number.clamp({maximum: line.clock + WAIT, minimum: line.clock + BLOCK}),
-			Number.min(latest)
-		)
-		// If the lobby has advanced past our last packet, keep sending the
-		// stick but show what it settled, not a walk it never heard.
-		this.stranded = settled > line.heard && line.clock - line.heard > WAIT
+		// After a page freeze, closed.m.tick has jumped ahead of this.now. Catch up live smoothly,
+		// grant a short grace window so the first packet after waking reaches the server on time,
+		// and never snap the hero backward.
 		if (settled > this.now) {
 			this.closed.save(this.page)
 			this.live.load(this.page)
 			copyInputs(this.ahead, this.truth.control)
 			this.now = settled
 			this.since = settled
+			this.dirty = false
+			clearTicks(this.ranTick)
 			this.renewing = false
-			this.shown[this.slot]?.appear()
+			this.freezeGraceUntil = settled + 2 * WAIT
 			this.paint()
 		}
+		const grace = settled <= this.freezeGraceUntil
+		// The last ping can be stale. Give each picture one open block, but
+		// never play on for seconds without the server hearing the stick.
+		const latest = grace ? line.clock + WAIT : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
+		const target = pipe(
+			line.estimate,
+			Number.clamp({maximum: line.clock + 2 * WAIT, minimum: line.clock + BLOCK}),
+			Number.min(latest)
+		)
+		// If the lobby has advanced past our last packet while we are awake and sending,
+		// keep sending the stick but show what it settled, not a walk it never heard.
+		this.stranded = !grace && settled > line.heard && line.clock - line.heard > WAIT
 		const until = Number.min(target, this.now + WAIT)
 		while (this.now < until) {
 			this.follow(target, read)
@@ -298,13 +626,18 @@ export class Phone {
 	advance(tick: number, input: ActorInput) {
 		this.now = tick
 		this.mine.put(tick, input)
-		const behind = this.closed.m.tick >= this.since + RENEWS && this.closed.m.tick < tick
+		const behind = this.dirty && this.closed.m.tick >= this.since + RENEWS && this.closed.m.tick < tick
 		if (this.renewing || behind) {
 			this.onReplay(true)
 			this.renew()
 			this.onReplay(false)
 		}
-		if (this.live.m.tick < tick) this.run(tick, this.live, this.ahead)
+		if (this.live.m.tick < tick) {
+			this.run(tick, this.live, this.ahead)
+			const idx = tick % RAN_RING
+			this.ranTick[idx] = tick
+			this.ran[idx] = hashInputs(this.ahead)
+		}
 		if (tick % (HZ / PICTURES) === 0 || this.shown[this.slot]?.returned !== this.live.v[this.slot]?.returned) {
 			this.paint()
 		}
@@ -326,11 +659,19 @@ export class Phone {
 			this.next.load(this.page)
 			copyInputs(this.nextInputs, this.truth.control)
 			this.since = this.closed.m.tick
+			this.dirty = false
+			clearTicks(this.nextRanTick)
 			this.renewing = true
 		}
 		const until = Number.decrement(this.now)
 		forRange(0, 3, () => {
-			if (this.next.m.tick < until) this.run(Number.increment(this.next.m.tick), this.next, this.nextInputs)
+			if (this.next.m.tick < until) {
+				const step = Number.increment(this.next.m.tick)
+				this.run(step, this.next, this.nextInputs)
+				const idx = step % RAN_RING
+				this.nextRanTick[idx] = step
+				this.nextRan[idx] = hashInputs(this.nextInputs)
+			}
 		})
 		if (this.next.m.tick < until) return
 		Array.forEach(this.shown, (shown, slot) => {
@@ -341,24 +682,43 @@ export class Phone {
 		this.next.save(this.page)
 		this.live.load(this.page)
 		copyInputs(this.ahead, this.nextInputs)
+		this.ran.set(this.nextRan)
+		this.ranTick.set(this.nextRanTick)
 		this.renewing = false
 	}
 
 	private paint() {
 		Array.forEach(this.shown, (shown, slot) => {
-			const closed = this.closed.v[slot]
-			const missing = this.stranded && slot === this.slot
-			const live = missing ? closed : this.live.v[slot]
-			if (missing) shown.appear()
-			const mark = this.marks[slot]
-			if (Predicate.isUndefined(closed) || Predicate.isUndefined(live) || Predicate.isUndefined(mark)) return
-			if ((slot !== this.slot && this.told && !mark.on) || !live.on || !closed.on) {
-				shown.hide()
-			} else {
-				shown.follow({closed, friend: Array.get(this.closed.friends, slot), live, mark, move: this.move(slot, live)})
-				shown.path.record(this.now, shown)
-			}
+			this.paintOne(shown, slot)
 		})
+	}
+
+	private paintOne(shown: Shown, slot: number) {
+		const closed = this.closed.v[slot]
+		const missing = this.stranded && slot === this.slot
+		const live = missing ? closed : this.live.v[slot]
+		if (missing) shown.appear()
+		const mark = this.marks[slot]
+		if (Predicate.isUndefined(closed) || Predicate.isUndefined(live) || Predicate.isUndefined(mark)) return
+		if ((slot !== this.slot && this.told && !mark.on) || !live.on || !closed.on) {
+			shown.hide()
+			return
+		}
+		const move = this.move(slot, live)
+		const striking =
+			slot >= FRIENDS &&
+			(Number.between(this.now, {maximum: shown.plan.until, minimum: shown.plan.start - BLOCK}) ||
+				Array.some(BLOWS, blow => String.includes(this.live.m.names[move.move] ?? '', blow)))
+		const towed = this.isSelfTowed(slot)
+		shown.follow({closed, friend: Array.get(this.closed.friends, slot), live, mark, move, striking, towed})
+		shown.path.record(this.now, shown)
+	}
+
+	private isSelfTowed(slot: number) {
+		if (slot !== this.slot) return false
+		const active = Option.exists(this.live.m.fighter(slot), fighter => fighter.hook.towed || fighter.act.flies)
+		if (active) this.towGraceUntil = this.now + WAIT
+		return active || this.now <= this.towGraceUntil
 	}
 
 	// An enemy's blow is shown as announced, and none that was not.

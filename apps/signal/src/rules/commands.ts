@@ -33,6 +33,9 @@ export class Commands {
 	private past = 0
 	private lateStick = 0
 	private until = 0
+	private latestStick = 0
+	private latestLock = 0
+	private latestTick = 0
 
 	private readonly sticks = new Uint16Array(KEPT)
 	private readonly tags = new Uint32Array(KEPT)
@@ -40,7 +43,25 @@ export class Commands {
 	// A held stick can still move him on the next open steps. Never replay a
 	// press or a defence, displace a timely input, or extend a stale packet.
 	carry(tick: number) {
-		if (tick <= this.until && !this.has(tick)) this.put(tick, {...NOTHING, stick: this.lateStick})
+		if (this.has(tick)) return
+		if (tick <= this.until) {
+			this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick: this.lateStick})
+			return
+		}
+		if (
+			this.latestTick > 0 &&
+			tick > this.latestTick &&
+			tick - this.latestTick <= WAIT &&
+			(this.latestStick !== 0 || this.latestLock !== 0)
+		) {
+			this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick: this.latestStick})
+		}
+	}
+
+	private putCarried(tick: number, asked: Asked) {
+		this.gestures[tick % KEPT] = asked.gesture
+		this.sticks[tick % KEPT] = asked.stick
+		this.tags[tick % KEPT] = tick
 	}
 
 	has(tick: number) {
@@ -57,6 +78,11 @@ export class Commands {
 		this.sticks[tick % KEPT] = asked.stick
 		this.tags[tick % KEPT] = tick
 		this.last = Number.max(this.last, tick)
+		if (tick >= this.latestTick) {
+			this.latestTick = tick
+			this.latestStick = asked.stick
+			this.latestLock = lockOfGesture(asked.gesture)
+		}
 	}
 
 	get(tick: number, out: ActorInput) {
@@ -119,6 +145,11 @@ export class Commands {
 			this.until = settled + Number.min(end - this.heard, WAIT - (settled - end))
 		} else {
 			this.until = 0
+		}
+		if (end >= this.latestTick) {
+			this.latestTick = end
+			this.latestStick = now.stick
+			this.latestLock = now.lock
 		}
 		this.heard = end
 		Array.forEach(steps, (asked, nth) => {

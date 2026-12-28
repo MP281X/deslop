@@ -31,9 +31,9 @@ import type {LobbyEvent} from './contract.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {currentRules} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
-import {forRange} from '#rules/math.ts'
+import {clamp, forRange} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
-import {BLOCK, FRIENDS, HZ, LANES} from '#rules/wire.ts'
+import {BLOCK, FRIENDS, HZ, LANES, WAIT} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
 import {RETURN_SEAT} from '#stage/return.ts'
 
@@ -91,6 +91,10 @@ export class LobbyLink {
 	private silence = 0
 	private wrong = 0
 	pingMs = Infinity
+	private rttJitterMs = 0
+	private frameMs = 16
+	private lastTickMs = 0
+	private unheardSinceMs = 0
 	full = false
 	ready = false
 	serverStep = 0
@@ -155,7 +159,8 @@ export class LobbyLink {
 		return Duration.toMillis(Duration.nanos(this.clockService.monotonicTimeNanosUnsafe()))
 	}
 
-	// Since the last window ended: the longest the server was silent, and how often the fight was not what it said.
+	// Since the last window ended: the longest the server was silent, how often the fight was not what it said,
+	// how unevenly friends' news arrived, the adaptive display delay, and the largest jump drawn.
 	network(window: {readonly ends: boolean}) {
 		const silence = Number.round(this.silence, 0)
 		const wrong = this.wrong
@@ -163,24 +168,52 @@ export class LobbyLink {
 			this.silence = 0
 			this.wrong = 0
 		}
-		return {ping: this.pingMs < Infinity ? Number.round(this.pingMs, 0) : -1, silence, wrong}
+		return {
+			...Option.match(this.phone, {
+				onNone: () => ({delay: 0, jitter: 0, jump: 0}),
+				onSome: phone => phone.metrics(window)
+			}),
+			ping: this.pingMs < Infinity ? Number.round(this.pingMs, 0) : -1,
+			silence,
+			wrong
+		}
 	}
 
 	tick(now: number, readInput: (tick: number) => ActorInput) {
 		if (!this.ready) return
+		const froze = this.lastTickMs > 0 && now - this.lastTickMs > 250
+		if (this.lastTickMs > 0 && !froze) {
+			const dt = clamp(now - this.lastTickMs, 8, 50)
+			this.frameMs = this.frameMs * 0.85 + dt * 0.15
+		}
+		this.lastTickMs = now
+		if (froze) this.unheardSinceMs = now
 		Option.map(this.phone, phone => {
-			// The block being played is always the one after the server's. Aimed at the server's own step, every packet
-			// would push the fight on by a block and leave it standing until the next.
-			const estimate = this.serverStep + BLOCK + Math.floor(((now - this.atMs) * HZ) / 1000)
+			// Lead the server clock by one-way trip, observed jitter, frame cadence and one block so inputs arrive on time
+			// without pushing enemy announcements or replay work further ahead than needed.
+			const oneWayMs = (this.pingMs < Infinity ? this.pingMs : 40) * 0.5
+			const frameLead = this.frameMs > 20 ? Math.ceil(((this.frameMs - 16) * HZ) / 1000) : 0
+			const jitterLead = this.rttJitterMs > 4 ? Math.ceil((Number.min(50, this.rttJitterMs) * HZ) / 1000) : 0
+			const lead = clamp(
+				Math.ceil((oneWayMs * HZ) / 1000) + jitterLead + Number.increment(BLOCK) + frameLead,
+				BLOCK,
+				WAIT
+			)
+			const estimate = this.serverStep + lead + Math.floor(((now - this.atMs) * HZ) / 1000)
 			if (phone.faults > this.faults) {
 				this.wrong += phone.faults - this.faults
 				this.faults = phone.faults
 				Queue.offerUnsafe(this.doubts, undefined)
 			}
 			if (this.clock - this.heard > HZ * 0.75) {
-				this.ready = false
-				Queue.offerUnsafe(this.reconnects, undefined)
-				return
+				if (this.unheardSinceMs === 0) this.unheardSinceMs = now
+				if (now - this.unheardSinceMs > 750) {
+					this.ready = false
+					Queue.offerUnsafe(this.reconnects, undefined)
+					return
+				}
+			} else {
+				this.unheardSinceMs = 0
 			}
 			phone.play({clock: this.clock, estimate, heard: this.heard}, readInput, (step, bytes) => {
 				const lane = Math.floor(step / BLOCK) % LANES
@@ -210,14 +243,17 @@ export class LobbyLink {
 							return yield* DecompressError.make({cause: seed.length, message: 'Checkpoint from different rules'})
 						}
 						this.onState()
+						const existing = Option.getOrUndefined(this.phone)
 						if (this.begun) {
-							Option.map(this.phone, phone => {
-								phone.realign(seed)
-								clearDepartures(phone, this)
-							})
+							if (Predicate.isNotUndefined(existing)) {
+								existing.realign(seed)
+								clearDepartures(existing, this)
+							}
 							return
 						}
-						const next = new Phone(this.makeGame, checkpoint.slot, seed)
+						const reusable = Predicate.isNotUndefined(existing) && existing.slot === checkpoint.slot
+						const next = reusable ? existing : new Phone(this.makeGame, checkpoint.slot, seed)
+						if (reusable) next.realign(seed)
 						next.onReplay = begins => {
 							this.onReplay(begins)
 						}
@@ -255,11 +291,24 @@ export class LobbyLink {
 						this.received = now
 						this.clock = packet.clock
 						this.heard = Number.max(this.heard, packet.heard)
+						const before: number = phone.closed.m.tick
 						phone.receive(packet.bytes)
+						if (phone.closed.m.tick > before) phone.newsArrived(now)
 						this.onReceived(this.nowMs() - now)
 					})
 				})
 		})
+	}
+
+	private sendLane(client: typeof LobbyClient.Service, queue: Queue.Queue<Uint8Array<ArrayBuffer>>, message: string) {
+		return Stream.fromQueue(queue).pipe(
+			Stream.mapEffect(
+				packet =>
+					Effect.ignore(client('lobby.input', LobbyInput.make({key: this.key, packet})), {log: 'Debug', message}),
+				{concurrency: 4}
+			),
+			Stream.runDrain
+		)
 	}
 
 	private runLane(laneIndex: number, line: Layer.Layer<LobbyClient>) {
@@ -267,15 +316,7 @@ export class LobbyLink {
 		if (Predicate.isUndefined(queue)) return Effect.void
 		return Layer.fresh(line).pipe(
 			Layer.build,
-			Effect.flatMap(services => {
-				const client = Context.get(services, LobbyClient)
-				return Stream.runForEach(Stream.fromQueue(queue), packet =>
-					Effect.ignore(client('lobby.input', LobbyInput.make({key: this.key, packet})), {
-						log: 'Debug',
-						message: 'Lane input dropped'
-					})
-				)
-			}),
+			Effect.flatMap(services => this.sendLane(Context.get(services, LobbyClient), queue, 'Lane input dropped')),
 			Effect.scoped,
 			Effect.ignoreCause({log: 'Debug', message: 'Input lane reconnecting'}),
 			Effect.andThen(Effect.sleep('450 millis')),
@@ -288,16 +329,24 @@ export class LobbyLink {
 			Layer.build,
 			Effect.flatMap(services => {
 				const client = Context.get(services, LobbyClient)
+				const bestPing = {at: 0}
 				const clock = Effect.gen({self: this}, function* () {
 					const sent = this.nowMs()
 					const serverClock = yield* client('lobby.ping', undefined)
 					const now = this.nowMs()
 					const rtt = now - sent
-					if (rtt < this.pingMs || now - this.atMs > 5000) {
-						this.pingMs = rtt
+					if (this.pingMs === Infinity || rtt <= this.pingMs + 4) {
+						this.pingMs = Number.min(this.pingMs, rtt)
 						this.atMs = now - rtt * 0.5
 						this.serverStep = serverClock
+						bestPing.at = now
+					} else if (now - bestPing.at > 6000) {
+						const curAt = now - rtt * 0.5 - ((serverClock - this.serverStep) * 1000) / HZ
+						this.pingMs = this.pingMs * 0.7 + rtt * 0.3
+						this.atMs = this.atMs * 0.7 + curAt * 0.3
+						bestPing.at = now
 					}
+					this.rttJitterMs = this.rttJitterMs * 0.75 + Number.max(0, rtt - this.pingMs) * 0.25
 				}).pipe(Effect.ignore({log: 'Debug', message: 'Lobby ping missed'}), Effect.repeat(PINGS))
 				// The first ping also waits for the line to open, and only on its way there: its clock would run ahead.
 				const pinger = client('lobby.ping', undefined).pipe(
@@ -358,12 +407,7 @@ export class LobbyLink {
 							goodbye,
 							doubter,
 							Predicate.isNotUndefined(laneZero)
-								? Stream.runForEach(Stream.fromQueue(laneZero), packet =>
-										Effect.ignore(client('lobby.input', LobbyInput.make({key: this.key, packet})), {
-											log: 'Debug',
-											message: 'Primary lane input dropped'
-										})
-									)
+								? this.sendLane(client, laneZero, 'Primary lane input dropped')
 								: Effect.never,
 							Effect.all(
 								Array.makeBy(Number.decrement(LANES), index => this.runLane(Number.increment(index), line)),
@@ -379,6 +423,9 @@ export class LobbyLink {
 				Effect.sync(() => {
 					this.begun = false
 					this.pingMs = Infinity
+					this.rttJitterMs = 0
+					this.lastTickMs = 0
+					this.unheardSinceMs = 0
 					this.ready = false
 				})
 			)
