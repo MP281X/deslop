@@ -1,5 +1,3 @@
-// Reuse the figure already skinned in this picture. The liquid silhouette
-// still needs its skin when it has left the painted and shadow passes.
 import {Array, Effect, Number, Option, Predicate} from 'effect'
 
 import {DYE} from './pen.ts'
@@ -8,6 +6,9 @@ import type {Pen} from './pen.ts'
 import type {Standing} from '#hands/subject.ts'
 import {SKIN_BUFFERS} from '#render/cast.ts'
 import type {Engine} from '#render/engine.ts'
+// Reuse the figure already skinned in this picture. The liquid silhouette
+// still needs its skin when it has left the painted and shadow passes.
+import type {Shader} from '#render/shader.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Vec} from '#rules/vector.ts'
 import {ENEMIES} from '#rules/wire.ts'
@@ -120,7 +121,7 @@ export class Prints {
 	}
 }
 
-export const makePrints = Effect.fnUntraced(function* (engine: Engine, module: GPUShaderModule, prints: Prints) {
+export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Shader, prints: Prints) {
 	const device: GPUDevice = engine.device
 	const group = device.createBindGroupLayout({
 		entries: [
@@ -132,12 +133,12 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, module: G
 		return Effect.promise(() =>
 			device.createRenderPipelineAsync({
 				depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: true, format: engine.glass.depthFormat},
-				fragment: {entryPoint: fragment, module, targets: [{format: engine.glass.format}]},
+				fragment: {...drawn.stage(fragment), targets: [{format: engine.glass.format}]},
 				label: fragment,
 				layout,
 				multisample: {count: engine.glass.samples},
 				primitive: {cullMode},
-				vertex: {buffers: SKIN_BUFFERS, entryPoint, module}
+				vertex: {...drawn.stage(entryPoint), buffers: SKIN_BUFFERS}
 			})
 		)
 	}

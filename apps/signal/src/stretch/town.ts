@@ -58,7 +58,6 @@ export function blocks(source: Parcel, location: {readonly street: boolean}) {
 		actors,
 		chunks,
 		drawing: Option.none(),
-		drips: Option.none(),
 		inland: source.bytes(),
 		instances,
 		kind: 'block',

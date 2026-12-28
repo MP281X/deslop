@@ -4,7 +4,7 @@ import {Array, Function, Option, Predicate} from 'effect'
 import type {FigurePack} from '#figure/packs.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import type {Faces} from '#render/faces.ts'
-import type {BlockDrawing, BlockDrip, BlockLayer, BlockModel, MotionRow} from '#render/pack.ts'
+import type {BlockDrawing, BlockLayer, BlockModel, MotionRow} from '#render/pack.ts'
 import type {StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
 import type {DrawCall, StretchRenderBody, TerrainLayer} from '#render/streams.ts'
@@ -46,7 +46,6 @@ export type BlockLayerEncoded = {
 	readonly actors: readonly MotionRow[] | undefined
 	readonly chunks: ArrayBuffer
 	readonly drawing: BlockDrawing | undefined
-	readonly drips: readonly BlockDrip[] | undefined
 	readonly inland: Uint8Array<ArrayBuffer>
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
@@ -87,7 +86,6 @@ export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildR
 							...layer,
 							actors: Option.getOrUndefined(layer.actors),
 							drawing: Option.getOrUndefined(layer.drawing),
-							drips: Option.getOrUndefined(layer.drips),
 							lamps: Option.getOrUndefined(layer.lamps),
 							poses: Option.getOrUndefined(layer.poses)
 						} satisfies BlockLayerEncoded)
@@ -122,7 +120,6 @@ export function decodeStretchFromWorker(wire: StretchBuildResultEncoded): Stretc
 							...layer,
 							actors: Option.fromUndefinedOr(layer.actors),
 							drawing: Option.fromUndefinedOr(layer.drawing),
-							drips: Option.fromUndefinedOr(layer.drips),
 							lamps: Option.fromUndefinedOr(layer.lamps),
 							poses: Option.fromUndefinedOr(layer.poses)
 						} satisfies BlockLayer)

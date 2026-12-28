@@ -1,4 +1,3 @@
-// One draw in the street's own depth buffer and lighting bind group.
 import {Effect} from 'effect'
 
 import {makeGround} from './ground.ts'
@@ -11,16 +10,17 @@ import strokes from './strokes.wgsl?raw'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
+// One draw in the street's own depth buffer and lighting bind group.
+import {Shader} from '#render/shader.ts'
 
 export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen, prints: Prints, ground: Ground) {
 	const device: GPUDevice = engine.device
-	const module = device.createShaderModule({code: common + strokes, label: 'Fight strokes'})
+	const drawn = new Shader(device, 'Fight strokes', common + strokes)
 	const program = yield* Effect.promise(() =>
 		device.createRenderPipelineAsync({
 			depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: false, format: engine.glass.depthFormat},
 			fragment: {
-				entryPoint: 'markInk',
-				module,
+				...drawn.stage('markInk'),
 				targets: [
 					{
 						blend: {
@@ -35,6 +35,7 @@ export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen
 			layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout]}),
 			multisample: {count: engine.glass.samples},
 			vertex: {
+				...drawn.stage('mark'),
 				buffers: [
 					{
 						arrayStride: STRIDE * 4,
@@ -45,13 +46,11 @@ export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen
 							{format: 'float32x4', offset: 32, shaderLocation: 3}
 						]
 					}
-				],
-				entryPoint: 'mark',
-				module
+				]
 			}
 		})
 	)
-	const [print, press] = yield* Effect.all([makePrints(engine, module, prints), makeGround(engine, ground)], {
+	const [print, press] = yield* Effect.all([makePrints(engine, drawn, prints), makeGround(engine, ground)], {
 		concurrency: 'unbounded'
 	})
 	const vertices = device.createBuffer({

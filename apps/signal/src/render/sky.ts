@@ -1,10 +1,11 @@
-// The gouache sky. Its clouds are painted on the device and change slowly for ever; the shared clock decides all of it, so
-// friends see one sky. One map of the whole round holds two moments, a half each and 30 s apart, and the shader goes from
-// one to the other: how much cloud, which way a stroke faces, how much it looks up, and a sheet of brush for the air.
 import {Array, Number, pipe} from 'effect'
 
 import {Dice, acrossEdges} from './dice.ts'
 import {STROKE_BUFFERS, STROKE_CORNERS, grainOf} from './paper.ts'
+// The gouache sky. Its clouds are painted on the device and change slowly for ever; the shared clock decides all of it, so
+// friends see one sky. One map of the whole round holds two moments, a half each and 30 s apart, and the shader goes from
+// one to the other: how much cloud, which way a stroke faces, how much it looks up, and a sheet of brush for the air.
+import {Shader} from './shader.ts'
 import {BODIES, cloudStrokes} from './sky-clouds.ts'
 import skyWgsl from './sky.wgsl?raw'
 
@@ -56,15 +57,15 @@ export class Sky {
 			size: BODIES * ROOM,
 			usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
 		})
-		const module = device.createShaderModule({code: skyWgsl, label: 'Painted clouds'})
+		const drawn = new Shader(device, 'Painted clouds', skyWgsl)
 		const grain = grainOf(device, random, wrap)
 		this.bind = grain.group
 		function make(entryPoint: string, target: GPUColorTargetState, vertex = 'lay') {
 			return device.createRenderPipeline({
-				fragment: {entryPoint, module, targets: [target]},
+				fragment: {...drawn.stage(entryPoint), targets: [target]},
 				layout: grain.layout,
 				primitive: {topology: 'triangle-strip'},
-				vertex: {buffers: STROKE_BUFFERS, entryPoint: vertex, module}
+				vertex: {...drawn.stage(vertex), buffers: STROKE_BUFFERS}
 			})
 		}
 		const still = {dstFactor: 'one', srcFactor: 'zero'} as const
@@ -81,18 +82,17 @@ export class Sky {
 		})
 		this.wipe = device.createRenderPipeline({
 			fragment: {
-				entryPoint: 'bare',
-				module,
+				...drawn.stage('bare'),
 				targets: [{format: FORMAT, writeMask: GPUColorWrite.RED + GPUColorWrite.GREEN + GPUColorWrite.BLUE}]
 			},
 			layout: 'auto',
-			vertex: {entryPoint: 'all', module}
+			vertex: drawn.stage('all')
 		})
-		this.air(make('hair', {blend: {alpha: OVER, color: OVER}, format: 'r8unorm'}, 'sweep'), module)
+		this.air(make('hair', {blend: {alpha: OVER, color: OVER}, format: 'r8unorm'}, 'sweep'), drawn)
 	}
 
 	// The brush for the air, once.
-	private air(brush: GPURenderPipeline, module: GPUShaderModule) {
+	private air(brush: GPURenderPipeline, drawn: Shader) {
 		const r = new Dice(317)
 		const strokes = Float32Array.from(
 			pipe(
@@ -132,9 +132,9 @@ export class Sky {
 		sweep.draw(STROKE_CORNERS, strokes.length / 12)
 		sweep.end()
 		const copy = this.device.createRenderPipeline({
-			fragment: {entryPoint: 'keep', module, targets: [{format: FORMAT, writeMask: GPUColorWrite.ALPHA}]},
+			fragment: {...drawn.stage('keep'), targets: [{format: FORMAT, writeMask: GPUColorWrite.ALPHA}]},
 			layout: 'auto',
-			vertex: {entryPoint: 'all', module}
+			vertex: drawn.stage('all')
 		})
 		const pass = encoder.beginRenderPass({
 			colorAttachments: [{clearValue: [0, 0.5, 0.5, 0.5], loadOp: 'clear', storeOp: 'store', view: this.view}]

@@ -86,7 +86,6 @@ export type ResidentBlock = {
 	readonly drawOrder: DrawOrder
 	readonly ink: BlockDrawing['ink']
 	readonly ins: BufferSlice
-	readonly marks: Option.Option<BufferSlice>
 	readonly movers: Movers
 	readonly order: BufferSlice
 	origin: Vec3
@@ -267,7 +266,6 @@ export function createStreams(options: {
 							if (item.instances.byteLength > 0 && Option.isNone(block.current)) {
 								Option.zipWith(alloc(Option.some(item.instances), 256), item.drawing, (ins, drawing) => {
 									const poses = alloc(item.poses, 256)
-									const marks = alloc(Option.some(drawing.marks), 256)
 									const indices = new Uint32Array(drawing.regions.capacity)
 									const orderOffset = Math.ceil(bytes.current / 256) * 256
 									const order: BufferSlice = {buffer: slot.raw, offset: orderOffset, size: indices.byteLength}
@@ -279,7 +277,6 @@ export function createStreams(options: {
 										drawOrder: new DrawOrder(indices, drawing.regions.ends),
 										ink: drawing.ink,
 										ins,
-										marks,
 										movers: new Movers(item, drawing.regions),
 										order,
 										origin: body.origin,
@@ -398,7 +395,6 @@ export function createStreams(options: {
 					})
 					Option.map(target.block, block => {
 						const poses = Option.getOrElse(block.poses, () => block.ins)
-						const marks = Option.getOrElse(block.marks, () => block.ins)
 						target.block = Option.some({
 							...block,
 							bind: Option.some(
@@ -406,7 +402,6 @@ export function createStreams(options: {
 									entries: [
 										{binding: 0, resource: block.ins},
 										{binding: 1, resource: poses},
-										{binding: 2, resource: marks},
 										{binding: 3, resource: block.order},
 										{binding: 5, resource: {buffer: target.u}},
 										{binding: 6, resource: {buffer: options.book}}

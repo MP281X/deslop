@@ -1,4 +1,3 @@
-// Both atmospheric draws use the scene's depth, without writing into it.
 import {Effect} from 'effect'
 
 import bolt from './bolt.wgsl?raw'
@@ -8,6 +7,8 @@ import {Lightning} from './lightning.ts'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
+// Both atmospheric draws use the scene's depth, without writing into it.
+import {Shader} from '#render/shader.ts'
 
 const program = Effect.fnUntraced(function* (
 	engine: Engine,
@@ -22,7 +23,7 @@ const program = Effect.fnUntraced(function* (
 	}
 ) {
 	const device: GPUDevice = engine.device
-	const module = device.createShaderModule({code: common + spec.code, label: spec.vertex})
+	const drawn = new Shader(device, spec.vertex, common + spec.code)
 	const buffer = device.createBuffer({
 		size: spec.source.words.byteLength,
 		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
@@ -35,8 +36,7 @@ const program = Effect.fnUntraced(function* (
 		device.createRenderPipelineAsync({
 			depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: false, format: engine.glass.depthFormat},
 			fragment: {
-				entryPoint: spec.fragment,
-				module,
+				...drawn.stage(spec.fragment),
 				targets: [
 					{
 						blend: {
@@ -51,7 +51,7 @@ const program = Effect.fnUntraced(function* (
 			layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, layout]}),
 			multisample: {count: engine.glass.samples},
 			primitive: {topology: spec.topology},
-			vertex: {entryPoint: spec.vertex, module}
+			vertex: drawn.stage(spec.vertex)
 		})
 	)
 	return (pass: GPURenderPassEncoder) => {

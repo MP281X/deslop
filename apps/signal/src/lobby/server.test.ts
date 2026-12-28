@@ -57,6 +57,7 @@ class Friend {
 			lobby.connect(key, {
 				departed: Function.constUndefined,
 				end: Function.constUndefined,
+				names: Function.constUndefined,
 				seed: state => {
 					const copy = Float64Array.from(state)
 					this.later(() => {
@@ -190,6 +191,7 @@ class JitterPeer {
 			options.lobby.connect(options.key, {
 				departed: Function.constUndefined,
 				end: Function.constUndefined,
+				names: Function.constUndefined,
 				seed: state => {
 					const copy = Float64Array.from(state)
 					this.schedule(() => this.takeSeed(copy), {down: true, gapEnd: -1, gapStart: -1})
@@ -326,6 +328,7 @@ function measureFreeze(rttMs: number) {
 			end: () => {
 				state.disconnected = true
 			},
+			names: Function.constUndefined,
 			seed: snap => {
 				const copy = Float64Array.from(snap)
 				state.queue = Array.append(state.queue, {
@@ -456,6 +459,7 @@ function walking(tick: number) {
 const silent: Line = {
 	departed: Function.constUndefined,
 	end: Function.constUndefined,
+	names: Function.constUndefined,
 	seed: Function.constUndefined,
 	send: Function.constUndefined
 }
@@ -631,8 +635,10 @@ describe('one lobby', () => {
 			const service = yield* makeWorldLobby(newLobby(0))
 			const client = {id: 4}
 			const key = SeatKey.make('friend-00000001')
-			const second = LobbyJoin.make({key: SeatKey.make('friend-00000002')})
-			const active = yield* Effect.forkChild(Stream.runDrain(service.join(LobbyJoin.make({key}), client, ALONE)))
+			const second = LobbyJoin.make({key: SeatKey.make('friend-00000002'), name: ''})
+			const active = yield* Effect.forkChild(
+				Stream.runDrain(service.join(LobbyJoin.make({key, name: ''}), client, ALONE))
+			)
 			yield* TestClock.adjust('100 millis')
 			const denied = yield* service.join(second, client, ALONE).pipe(Stream.runHead, soon, Effect.exit)
 			assert.strictEqual(denied._tag, 'Failure')
@@ -640,7 +646,9 @@ describe('one lobby', () => {
 			const early = yield* service.join(second, client, ALONE).pipe(Stream.runHead, soon, Effect.exit)
 			assert.strictEqual(early._tag, 'Failure')
 			yield* TestClock.adjust('1 second')
-			const first = Option.getOrThrow(yield* soon(Stream.runHead(service.join(LobbyJoin.make({key}), client, ALONE))))
+			const first = Option.getOrThrow(
+				yield* soon(Stream.runHead(service.join(LobbyJoin.make({key, name: ''}), client, ALONE)))
+			)
 			assert.isTrue(Predicate.isTagged(first, 'Checkpoint'))
 			if (Predicate.isTagged(first, 'Checkpoint')) assert.strictEqual(first.slot, 0)
 			const afterLeave = yield* Effect.exit(service.input(LobbyInput.make({key, packet: new Uint8Array([99])})))
@@ -658,7 +666,7 @@ describe('one lobby', () => {
 				const id = MutableRef.incrementAndGet(count)
 				const key = SeatKey.make(`friend-${String.padStart(`${id}`, 8, '0')}`)
 				const inside = yield* service
-					.join(LobbyJoin.make({key}), {id}, who)
+					.join(LobbyJoin.make({key, name: ''}), {id}, who)
 					.pipe(Stream.runDrain, Effect.forkScoped({startImmediately: true}))
 				yield* TestClock.adjust('100 millis')
 				return {inside, isIn: Predicate.isUndefined(inside.pollUnsafe())}
@@ -782,6 +790,7 @@ describe('one lobby', () => {
 			lobby.connect('healthy-player', {
 				departed: Function.constUndefined,
 				end: Function.constUndefined,
+				names: Function.constUndefined,
 				seed: bytes => {
 					state.seeds += 1
 					const copy = Float64Array.from(bytes)
@@ -836,5 +845,57 @@ describe('one lobby', () => {
 		assert.strictEqual(state.seeds, 2)
 		const truth = Option.getOrThrow(Array.get(lobby.game.v, slot))
 		assert.closeTo(Option.getOrThrow(Array.get(phone.closed.v, slot)).x, truth.x, 1e-4)
+	})
+
+	it('assigns clean unique player names, broadcasts live renames, and never archives guest names', () => {
+		const lobby = newLobby(0)
+		const heard = {
+			a: Array.empty<{readonly name: string; readonly slot: number}>(),
+			b: Array.empty<{readonly name: string; readonly slot: number}>()
+		}
+		const lineA: Line = {
+			...silent,
+			names: list => {
+				heard.a = Array.fromIterable(list)
+			}
+		}
+		const lineB: Line = {
+			...silent,
+			names: list => {
+				heard.b = Array.fromIterable(list)
+			}
+		}
+		const slotA = Option.getOrThrow(lobby.connect('friend-alpha', lineA, ''))
+		const slotB = Option.getOrThrow(lobby.connect('friend-bravo', lineB, 'alex'))
+		forRange(0, BLOCK * 2, () => {
+			lobby.pulse()
+		})
+		const nameA = lobby.seats[slotA]?.name ?? ''
+		const nameB = lobby.seats[slotB]?.name ?? ''
+		assert.isTrue(String.isNonEmpty(nameA))
+		assert.strictEqual(nameB, 'ALEX')
+		assert.notStrictEqual(nameA, nameB)
+		assert.deepStrictEqual(heard.a, [
+			{name: nameA, slot: slotA},
+			{name: 'ALEX', slot: slotB}
+		])
+		// Duplicate custom name gets suffixed; rejected profanity keeps the player's current name.
+		assert.strictEqual(lobby.rename(slotA, 'alex'), 'ALEX2')
+		assert.strictEqual(lobby.rename(slotA, 'fuck'), 'ALEX2')
+		forRange(0, BLOCK * 2, () => {
+			lobby.pulse()
+		})
+		assert.deepStrictEqual(heard.b, [
+			{name: 'ALEX2', slot: slotA},
+			{name: 'ALEX', slot: slotB}
+		])
+		// Archiving the world never persists guest names on the server.
+		lobby.hear(slotA, walking(Number.increment(lobby.clock)))
+		lobby.hear(slotB, walking(Number.increment(lobby.clock)))
+		const raw = archive(lobby)
+		assert.isFalse(String.includes(Buffer.from(raw).toString('latin1'), 'ALEX'))
+		const restored = Result.getOrThrow(readLobby(createTestLand, raw))
+		assert.strictEqual(restored.seats[slotA]?.name, '')
+		assert.strictEqual(restored.seats[slotB]?.name, '')
 	})
 })
