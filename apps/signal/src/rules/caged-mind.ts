@@ -126,31 +126,32 @@ export class CagedMind extends Mind {
 			this.during(this.me.act, range, to)
 			return
 		}
-		if (this.seizes(range, 0.5)) {
-			if (range > 2.9 && this.free(range, to)) {
-				this.pass(to)
-				return
-			}
-			if (range < 2.9 && this.near(to)) {
-				this.circle(to)
-				return
-			}
-		}
+		if (this.steps(range, to)) return
 		this.rank(range)
 		const mine = !him.dead && !him.act.def.lying && Math.abs(him.place.y - this.me.place.y) < 2.2 && this.turn()
 		if (this.fedUp(to, {mine}) || this.backsOff(range, to)) return
 		if (mine && this.answers(range, to)) return
-		if (range < 2.6 && !him.dead && this.pressed(to, {mine})) return
+		if (this.pressed(range, to, {mine})) return
 		if (mine && this.heat > LASTS && this.mood !== MOOD.come) this.set(MOOD.come, 2.2)
 		if (this.t > this.wait && this.looked(range, to, {mine})) return
-		if (this.again) {
-			this.again = false
-			if (range > 2.9 && mine && this.free(range, to)) {
-				this.pass(to)
-				return
-			}
-		}
+		if (this.runsAgain(range, to, {mine})) return
 		this.move(range, to, {mine})
+	}
+
+	// Into the moment in which he loads or is spent.
+	private steps(range: number, to: number) {
+		if (!this.seizes(range, 0.5)) return false
+		if (range > 2.9 && this.free(range, to)) this.pass(to)
+		else if (range < 2.9 && this.near(to)) this.circle(to)
+		return this.me.act.on
+	}
+
+	private runsAgain(range: number, to: number, turn: {readonly mine: boolean}) {
+		if (!this.again) return false
+		this.again = false
+		if (range <= 2.9 || !turn.mine || !this.free(range, to)) return false
+		this.pass(to)
+		return true
 	}
 
 	// It sees a loaded blow come, and most times it is gone, also out of its own run; the blow spent, it comes at once.
@@ -259,7 +260,8 @@ export class CagedMind extends Mind {
 	}
 
 	// Somebody next to it makes it impatient fast.
-	private pressed(to: number, turn: {readonly mine: boolean}) {
+	private pressed(range: number, to: number, turn: {readonly mine: boolean}) {
+		if (range >= 2.6 || this.me.foe.dead) return false
 		this.heat += DT * 2.6
 		if (this.heat > 0.3 + this.dice.roll() * 3 && turn.mine && (this.level || (this.heat > 1.5 && this.near(to)))) {
 			this.circle(to)
@@ -269,11 +271,15 @@ export class CagedMind extends Mind {
 		return false
 	}
 
+	private stopsToLook(range: number, to: number, turn: {readonly mine: boolean}) {
+		if (turn.mine && range < 6.2 && !this.free(range, to)) this.set(MOOD.come, 2.2)
+		else this.set(MOOD.still, (0.33 + this.dice.roll() * 0.5) * (this.crowd > 0 ? 0.3 : 1))
+	}
+
 	// It has looked: past him, or on. It stops to look only where a run past him can follow.
 	private looked(range: number, to: number, turn: {readonly mine: boolean}) {
 		if (this.mood !== MOOD.still) {
-			if (turn.mine && range < 6.2 && !this.free(range, to)) this.set(MOOD.come, 2.2)
-			else this.set(MOOD.still, (0.33 + this.dice.roll() * 0.5) * (this.crowd > 0 ? 0.3 : 1))
+			this.stopsToLook(range, to, turn)
 			return false
 		}
 		if (turn.mine && range > 3.3 && range < 6.2 && this.dice.roll() < (this.wary ? 1 : 0.85)) {

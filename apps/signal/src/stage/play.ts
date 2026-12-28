@@ -276,7 +276,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			...setup.located,
 			canvas,
 			develop: () => {
-				runStretch(door.enter({bytes: setup.located.bytes, seconds: () => seen.seconds, sheet: world.sheet}))
+				runStretch(
+					door.enter({
+						bytes: setup.located.bytes,
+						measured: results => {
+							options.watch.measured(results)
+						},
+						seconds: () => seen.seconds,
+						sheet: world.sheet
+					})
+				)
 			},
 			engine,
 			run: effect => {
@@ -319,7 +328,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		function readControlInput() {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
 		}
-		const wardrobe = new Wardrobe(setup.located.city.encounters)
+		const wardrobe = new Wardrobe(setup.located.city.encounters, look =>
+			Effect.map(loadFigure(backend, look), asset => engine.cast.add(asset))
+		)
 		const localStepOrigin = MutableRef.make(nowMs())
 
 		const rafId = MutableRef.make(0)
@@ -417,6 +428,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				loading: loader.busy(),
 				memory: Number.round(engine.stats.bytes / 1e6, 0),
 				metres: Number.round(seen.metres, 0),
+				mode: door.mode,
 				night: Number.round(hour.night, 2),
 				...Option.match(door.line, {
 					onNone: () => ({connected: false}),
@@ -448,6 +460,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Option.map(playerHere(), one => {
 				world.camera.track.choose(one, seconds)
 			})
+			Option.map(door.gaze, yaw => {
+				world.camera.track.reset(yaw)
+			})
 
 			options.watch.mark(Step.Input)
 			const focus = frame.focus(frameStart, picture)
@@ -460,22 +475,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			}
 			const metres = world.city.road.line.metres(focus.x, focus.z)
 			// On a long return hold the last complete picture until the land underfoot is uploaded.
-			for (const task of loader.plan(metres)) {
+			Array.forEach([...loader.plan(metres), ...wardrobe.asks(focus, seen.standing)], task => {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
-			}
-			for (const look of wardrobe.asks(focus, seen.standing)) {
-				runStretch(
-					Effect.match(loadFigure(backend, look), {
-						onFailure() {
-							wardrobe.loses(look)
-						},
-						onSuccess(asset) {
-							engine.cast.add(asset)
-							wardrobe.arrives(look)
-						}
-					})
-				)
-			}
+			})
 			if (!loader.ready(metres) || !wardrobe.ready(focus)) {
 				options.watch.happened('waiting for land')
 				rafId.current = requestAnimationFrame(stepFrame)

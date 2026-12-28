@@ -38,6 +38,7 @@ const PLACES = {
 		],
 		rule: 108,
 		slides: {across: 2, at: [16, 18], high: 54, pitch: [182, 60], wide: 172},
+		table: {across: 2, at: [18, 22], pitch: [182, 22.5], unit: 1.35, wide: 170},
 		tabs: {from: 12, high: 56, tall: true, to: 378, top: 256, unit: 1.6},
 		tools: [13, 204, 364, 48],
 		unit: 1.2,
@@ -52,6 +53,7 @@ const PLACES = {
 		],
 		rule: 158,
 		slides: {across: 2, at: [26, 22], high: 58, pitch: [278, 64], wide: 256},
+		table: {across: 2, at: [28, 26], pitch: [274, 24], unit: 1.9, wide: 250},
 		tabs: {from: 17, high: 50, tall: false, to: 569, top: 272, unit: 2},
 		tools: [18, 218, 548, 54],
 		unit: 1.4,
@@ -67,6 +69,7 @@ const PLACES = {
 		],
 		rule: 0,
 		slides: {across: 3, at: [20, 9], high: 42, pitch: [234, 41], wide: 220},
+		table: {across: 3, at: [22, 12], pitch: [232, 13.2], unit: 1.3, wide: 214},
 		tabs: {from: 11, high: 46, tall: false, to: 715, top: 127, unit: 2},
 		tools: [20, 89, 686, 40],
 		unit: 1.1,
@@ -417,12 +420,50 @@ function hang(pen: Pen, plan: Plan, one: {readonly on: boolean; readonly rect: R
 	if (one.on) pen.line([from - 2, low, from + wide / 2, low - 2, from + wide + 3, low], 4, RED)
 }
 
-export function pagesOf(game: Practice, leave: () => void) {
+// What the benchmark found: for each place the pictures a second, then the middle and the worst 1 % in milliseconds.
+function found(game: Practice, plan: Plan, measure: () => void) {
+	if (Array.isReadonlyArrayEmpty(game.results)) return []
+	const place = PLACES[plan.wide].table
+	const rows = Math.ceil(game.results.length / place.across)
+	return [
+		...Array.map(game.results, (result, i) => {
+			const x = place.at[0] + Math.floor(i / rows) * place.pitch[0]
+			const y = place.at[1] + Number.increment(i % rows) * place.pitch[1]
+			const ends = [0.6, 0.79, 1]
+			return {
+				...NOTHING,
+				draw: (pen: Pen) => {
+					const words = [`${result.rate}`, result.middle.toFixed(1), result.worst.toFixed(1)]
+					const look = {colour: INK, unit: place.unit, width: 1.2}
+					pen.write(result.name, x, y, look)
+					Array.forEach(words, (word, nth) => {
+						const right = x + (ends[nth] ?? 0) * place.wide
+						pen.write(word, right, y, {...look, colour: nth === 2 && result.worst > 25 ? RED : INK, right: true})
+						if (i % rows === 0) {
+							const head = ['A SECOND', 'MIDDLE', 'WORST'][nth] ?? ''
+							pen.write(head, right, place.at[1], {colour: GREY, right: true, unit: place.unit * 0.72, width: 1.2})
+						}
+					})
+				}
+			} satisfies Part
+		}),
+		...row(
+			[press('AGAIN', 'bench', '', measure), press('DONE', 'back', '', () => game.forget())],
+			PLACES[plan.wide].tools,
+			PLACES[plan.wide].unit
+		)
+	]
+}
+
+export function pagesOf(game: Practice, does: {readonly leave: () => void; readonly measure: () => void}) {
 	return {
-		leave,
+		leave: does.leave,
 		paper: plan => PLACES[plan.wide].paper,
 		parts: (tab: typeof Drawn.Type, plan: Plan) => {
 			if (tab === 'fight') return fight(game, plan)
+			const results = found(game, plan, does.measure)
+			if (Array.isReadonlyArrayNonEmpty(results)) return results
+
 			return [
 				...Array.map(
 					[
@@ -472,7 +513,8 @@ export function pagesOf(game: Practice, leave: () => void) {
 						toggle('SHAPES', 'shapes', 'O', {act: () => game.flip('shapes'), on: game.shows.shapes}),
 						toggle('STOP', 'stop', 'P', {act: () => game.flip('stopped'), on: game.shows.stopped}),
 						press('STEP', 'step', '9', () => game.step()),
-						press(game.place.name, 'place', '8', () => game.next())
+						press(game.place.name, 'place', '8', () => game.next()),
+						press('BENCHMARK', 'bench', '', does.measure)
 					],
 					PLACES[plan.wide].tools,
 					PLACES[plan.wide].unit
@@ -494,7 +536,7 @@ export function pagesOf(game: Practice, leave: () => void) {
 			Array.join(
 				[
 					`${game.foes.length}${game.friends}${game.manner}${game.doing}${game.undying}`,
-					`${game.shows.ink}${game.shows.shapes}${game.shows.stopped}${game.place.name}`,
+					`${game.shows.ink}${game.shows.shapes}${game.shows.stopped}${game.place.name}${game.results.length}`,
 					performance.now() < LAST.until ? LAST.name : ''
 				],
 				' '

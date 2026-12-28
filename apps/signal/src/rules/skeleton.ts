@@ -41,7 +41,7 @@ export type Weapon = {
 }
 
 // A part of the trunk as a segment in its bone and how thick it is for touching.
-type Girth = {readonly a: Vec; readonly b: Vec; readonly radius: number}
+export type Girth = {readonly a: Vec; readonly b: Vec; readonly radius: number}
 
 // A bar from side to side, so far up its bone.
 function bar(x: number, y: number, radius: number) {

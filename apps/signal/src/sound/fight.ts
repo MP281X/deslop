@@ -435,6 +435,21 @@ export class FightSound {
 		})
 	}
 
+	// What a body says in its own way.
+	private says(
+		ev: SoundEventOptions,
+		kind: SoundKind,
+		who: SwingSlot,
+		how: {readonly p: number; readonly rateMul: number}
+	) {
+		const calls = ev.n === 'white' || ev.n === 'red'
+		const p = ev.n === 'step' ? clamp(how.p, 0.45, 1.35) : how.p
+		if (ev.n === 'cut') this.duckSwing(who)
+		const voice = this.play(kind, {at: ev.at, bypassInk: calls, p, pan: ev.pan, rateMul: how.rateMul})
+		if (ev.n === 'cut') this.activeSwings[who] = voice
+		return voice
+	}
+
 	event(ev: SoundEventOptions) {
 		if (String.isEmpty(ev.n) || !this.started) return Option.none<ActiveVoice>()
 		return Option.flatMap(this.ctx, audio => {
@@ -447,14 +462,7 @@ export class FightSound {
 			if (ev.n === 'wavehit') return this.play('wave_hit', {at: ev.at, p: 0.6 + p})
 			if (ev.n === 'wavebreak') return this.play('wave_break', {at: ev.at, p: 1})
 			if (ev.n === 'beckon') return this.play('land_iron', {at: ev.at, gainMul: 0.6, p: 0.8})
-			if (Predicate.isNotUndefined(ev.voice)) {
-				const calls = ev.n === 'white' || ev.n === 'red'
-				if (ev.n === 'cut') this.duckSwing(who)
-				const force = ev.n === 'step' ? clamp(p, 0.45, 1.35) : p
-				const voice = this.play(ev.voice, {at: ev.at, bypassInk: calls, p: force, pan: ev.pan, rateMul})
-				if (ev.n === 'cut') this.activeSwings[who] = voice
-				return voice
-			}
+			if (Predicate.isNotUndefined(ev.voice)) return this.says(ev, ev.voice, who, {p, rateMul})
 			const mapped = SIMPLE_EVENT_SOUNDS[ev.n]
 			if (Predicate.isNotUndefined(mapped)) return this.play(mapped, {at: ev.at, p, pan: ev.pan, rateMul})
 

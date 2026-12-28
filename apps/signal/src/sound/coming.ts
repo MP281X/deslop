@@ -18,7 +18,7 @@ type Voice = {
 	readonly src: AudioBufferSourceNode
 	readonly till: number
 }
-type Out = {readonly audio: AudioContext; readonly ear: Ear; readonly to: AudioNode}
+export type Out = {readonly audio: AudioContext; readonly ear: Ear; readonly to: AudioNode}
 
 // What it was doing in the last picture, and whether its fall has been heard.
 class Told {

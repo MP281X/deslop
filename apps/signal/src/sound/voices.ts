@@ -8,7 +8,7 @@ import type {KindName} from '#rules/body.ts'
 // What the edge meets of a coat.
 const CLOTH = {full: 'land_cloth_full', heavy: 'land_cloth_heavy', light: 'land_cloth'} as const
 
-type Voice = {
+export type Voice = {
 	// What the edge meets, light, heavy and fully loaded.
 	readonly land: {readonly full: SoundKind; readonly heavy: SoundKind; readonly light: SoundKind}
 	// Blows that are heard from their first moment, by move, and the most seconds each takes.

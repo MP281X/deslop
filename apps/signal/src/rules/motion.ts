@@ -18,7 +18,7 @@ export type PoseShape = {
 	readonly place: Vec3
 }
 // The hand that holds nothing, from between the shoulders. Who holds with both never moves it.
-type FreeHand = {readonly palm: Vec3}
+export type FreeHand = {readonly palm: Vec3}
 
 // Seven parts of the body, each on its own clock: metres for the hips' place and the hands, yaw, pitch and roll elsewhere.
 export class Pose {

@@ -90,7 +90,7 @@ class Detour {
 }
 
 // What it has announced: which blow, at whom, from which step on, how fast and how far.
-class Order {
+export class Order {
 	active = false
 	move = 'sweep'
 	rate = 1

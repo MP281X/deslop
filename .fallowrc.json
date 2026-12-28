@@ -56,7 +56,7 @@
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**",
 					// Signal draws on a canvas instead of in views.
-					"apps/signal/src/{figure,hands,menu,paint,render,sound,stage,stretch}/**",
+					"apps/signal/src/{dev,figure,hands,menu,paint,render,sound,stage,stretch}/**",
 					"apps/signal/src/lobby/client.ts"
 				]
 			},

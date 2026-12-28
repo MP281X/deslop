@@ -1,5 +1,5 @@
 // The bodies of the enemies, sent for while whoever wears them is still out of sight.
-import {Array, MutableHashMap, Option, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Option, pipe} from 'effect'
 
 import {FOE_LOOK, LOOKS} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
@@ -10,14 +10,16 @@ import type {Encounter} from '#rules/land.ts'
 // Metres at which a body is sent for.
 const ASKS = 260
 
-type Place = {readonly x: number; readonly z: number}
+export type Place = {readonly x: number; readonly z: number}
 
-export class Wardrobe {
+export class Wardrobe<E> {
+	private readonly load: (look: Look) => Effect.Effect<unknown, E>
 	private readonly encounters: readonly Encounter[]
 	// The ones sent for, and whether they are here. The first enemy's comes with the page.
 	private readonly bodies = MutableHashMap.fromIterable<Look, boolean>([[FOE_LOOK, true]])
 
-	constructor(encounters: readonly Encounter[]) {
+	constructor(encounters: readonly Encounter[], load: (look: Look) => Effect.Effect<unknown, E>) {
+		this.load = load
 		this.encounters = encounters
 	}
 
@@ -29,7 +31,7 @@ export class Wardrobe {
 		)
 	}
 
-	// What nobody has sent for yet, once.
+	// What nobody has sent for yet, once. What did not come is asked for again in the next picture.
 	asks(at: Place, standing: readonly Standing[]) {
 		const looks = pipe(
 			this.near(at, ASKS),
@@ -44,16 +46,12 @@ export class Wardrobe {
 			Array.dedupe
 		)
 		for (const look of looks) MutableHashMap.set(this.bodies, look, false)
-		return looks
-	}
-
-	arrives(look: Look) {
-		MutableHashMap.set(this.bodies, look, true)
-	}
-
-	// It did not come: the next picture asks again.
-	loses(look: Look) {
-		MutableHashMap.remove(this.bodies, look)
+		return Array.map(looks, look =>
+			this.load(look).pipe(
+				Effect.tap(() => Effect.sync(() => MutableHashMap.set(this.bodies, look, true))),
+				Effect.tapError(() => Effect.sync(() => MutableHashMap.remove(this.bodies, look)))
+			)
+		)
 	}
 
 	// Nobody is drawn beyond 120 metres.

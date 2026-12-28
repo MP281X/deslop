@@ -1136,6 +1136,7 @@ function writeFrameState(options: {
 	readonly wasCut: boolean
 }) {
 	const [x, y, z0] = options.eye
+	const state: RenderStateOptions = options.drawOptions.state ?? {}
 	const styleValue = 1 - options.ink
 	options.frame.set(
 		[
@@ -1154,7 +1155,7 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set([...(options.drawOptions.state?.hero ?? options.eye), 0], 80)
+	options.frame.set([...(state.hero ?? options.eye), 0], 80)
 	options.frame.set([0, options.line, options.anchor[1] - 1.66, options.atlasPixels], 148)
 	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
 	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)
@@ -1162,22 +1163,22 @@ function writeFrameState(options: {
 	options.frame.set(CLOSED, 208)
 	options.frame.set(Array.flatten(options.open), 208)
 	options.frame.set(options.soles, 244)
-	options.frame.set(options.drawOptions.state?.cage ?? NO_CAGE, 300)
-	const zone = options.drawOptions.state?.zone ?? NO_ZONE
-	const ebb = options.drawOptions.state?.ebb ?? NO_EBB
+	const zone = state.zone ?? NO_ZONE
+	const ebb = state.ebb ?? NO_EBB
+	options.frame.set(state.cage ?? NO_CAGE, 300)
 	options.frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
-	if (Predicate.isNotUndefined(options.drawOptions.state?.foe)) options.frame.set(options.drawOptions.state.foe, 240)
+	if (Predicate.isNotUndefined(state.foe)) options.frame.set(state.foe, 240)
 	const tear = styleValue > 0 && styleValue < 1
-	const cut = options.drawOptions.state?.cut ?? Option.none()
+	const cut = state.cut ?? Option.none()
 	if (tear && (!options.wasCut || Option.isSome(cut))) {
 		writeTearStrike({
 			angle: options.angle,
 			aspect: options.aspect,
 			bladeBuf: options.bladeBuf,
 			cut,
-			flip: options.drawOptions.state?.flip === true,
+			flip: state.flip === true,
 			queue: options.queue,
-			red: options.drawOptions.state?.red ?? 0,
+			red: state.red ?? 0,
 			strike: options.strike,
 			view: options.view
 		})

@@ -265,6 +265,12 @@ export class Sheet {
 		this.back.hidden = !hand.dev
 		this.controls()
 	}
+	// Folds away, or shows this page of Dev mode.
+	fold(page: Option.Option<typeof Drawn.Type>) {
+		this.page = Option.getOrElse(page, () => this.page)
+		if (hand.open !== Option.isSome(page)) this.open()
+		this.controls()
+	}
 	private get opened() {
 		if (hand.dev) return this.page
 		return hand.settings ? 'settings' : 'speed'

@@ -12,6 +12,8 @@ import {NAMES} from '#rules/many.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 const ANSWER = ['block', 'parry', 'hurt', 'die', 'stagger', 'down']
+// Only who strikes or is struck hears the ink world open and close.
+const CRITS = ['crit', 'critend']
 const VARY = ['cut', 'hurt', 'white', 'red']
 
 function kindOf(standing: readonly Standing[], slot: number) {
@@ -78,7 +80,7 @@ export class Hearing {
 		const voice = voices.says[event.n]
 		const limit = this.limit(voice ?? `${event.n} ${kind}`)
 		if (foe && !limit.allow(seconds) && event.n !== 'cutend') return
-		if ((event.n === 'crit' || event.n === 'critend') && event.source !== local && event.target !== local) return
+		if (Array.contains(CRITS, event.n) && event.source !== local && event.target !== local) return
 		this.sound.event({
 			at: [event.x, event.y, event.z],
 			m: NAMES[event.move],

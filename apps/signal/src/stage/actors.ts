@@ -101,15 +101,15 @@ export class Actors {
 				this.shine(one, pose)
 			}
 			this.cast.write(one.nth, LOOKS[one.body.kind.name], one.nth === 0 ? arrival.settle(pose) : pose)
-			if (Predicate.isNotUndefined(hero)) {
-				const veil = across(eye, hero.at, one, arrival.gate)
-				if (veil > 0) {
-					Option.map(this.cast.read(one.nth), slot => {
-						slot.fade(veil)
-					})
-				}
-			}
+			if (Predicate.isNotUndefined(hero)) this.veil(one, across(eye, hero.at, one, arrival.gate))
 		}
+	}
+
+	private veil(one: Standing, share: number) {
+		if (share <= 0) return
+		Option.map(this.cast.read(one.nth), slot => {
+			slot.fade(share)
+		})
 	}
 
 	private shine(one: Standing, pose: ActorPose) {
