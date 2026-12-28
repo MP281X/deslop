@@ -1,7 +1,7 @@
 // What each kind of body wears: heavy cloth that streams and swings, and bands of ink between pieces that never touch.
 import {Option} from 'effect'
 
-import {CAGED_PACK, FOE_PACK, HERO_PACK} from './packs.ts'
+import {CAGED_PACK, FOE_PACK, HALF_PACK, HERO_PACK} from './packs.ts'
 import type {FigurePack} from './packs.ts'
 import rest from './rest.json' with {type: 'json'}
 import type {Band} from './ribbon.ts'
@@ -86,6 +86,19 @@ export const CAGED_LOOK: Look = {
 	shoulders: 0.0965
 }
 
+const FOE_COAT: Cut = {
+	bone: 2,
+	closed: false,
+	cols: 16,
+	drag: 1.8,
+	flat: 0.55,
+	hits: [0, 1, 2, 4, 5, 6, 7],
+	joint: [0, 1.4592, -0.01368],
+	rest: rest.foe.coat,
+	rows: 7,
+	stray: 0.5
+}
+
 export const FOE_LOOK: Look = {
 	bands: [
 		{
@@ -131,23 +144,18 @@ export const FOE_LOOK: Look = {
 		}
 	],
 	cage: Option.none(),
-	cuts: {
-		coat: {
-			bone: 2,
-			closed: false,
-			cols: 16,
-			drag: 1.8,
-			flat: 0.55,
-			hits: [0, 1, 2, 4, 5, 6, 7],
-			joint: [0, 1.4592, -0.01368],
-			rest: rest.foe.coat,
-			rows: 7,
-			stray: 0.5
-		}
-	},
+	cuts: {coat: FOE_COAT},
 	joints: rest.foe.joints,
 	pack: FOE_PACK,
 	shoulders: 0.085
+}
+
+// The first enemy's coat and ribbons on a taller body, half of which is only drawn.
+export const HALF_LOOK: Look = {
+	...FOE_LOOK,
+	cuts: {coat: {...FOE_COAT, joint: [0, 1.657, -0.01368], rest: rest.half.coat}},
+	joints: rest.half.joints,
+	pack: HALF_PACK
 }
 
 export const HERO_LOOK: Look = {
@@ -261,4 +269,9 @@ export const HERO_LOOK: Look = {
 	shoulders: 0.085
 }
 
-export const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {caged: CAGED_LOOK, first: FOE_LOOK, hero: HERO_LOOK}
+export const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {
+	caged: CAGED_LOOK,
+	first: FOE_LOOK,
+	half: HALF_LOOK,
+	hero: HERO_LOOK
+}

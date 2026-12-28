@@ -1,5 +1,5 @@
 // What the fight's sounds are made of: noise, filters, bars that ring and pieces that fly.
-import {Array, MutableRef, Number} from 'effect'
+import {Array, MutableRef, Number, Tuple} from 'effect'
 
 import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'
 
@@ -174,4 +174,22 @@ export function wave(
 		out[i] = sample(i / SR, i / n)
 	})
 	return finish(out, peak, 1.25)
+}
+
+// Rises and fades from the moment it begins.
+export function hum(t: number, rises: number, fades: number) {
+	return t < 0 ? 0 : (1 - Math.exp(-t / rises)) * Math.exp(-t / fades)
+}
+
+export function longer(bars: Bars, by: number): Bars {
+	return Array.map(bars, bar => Tuple.make(bar[0], bar[1], bar[2] * by))
+}
+
+// A thump that falls from `high` above `low`.
+export function thump(low: number, high: number, falls: number) {
+	const phase = MutableRef.make(0)
+	return (t: number) => {
+		phase.current += (TAU * (low + high * Math.exp(-t / falls))) / SR
+		return Math.sin(phase.current)
+	}
 }

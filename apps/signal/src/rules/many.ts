@@ -28,6 +28,7 @@ const COUNTS = 20
 // Metres within which somebody is worth a look, and how much nearer another has to be to be looked at instead.
 const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
+export const FIRST_POST: Post = {ground: 0, kind: 0}
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
 // Metres beyond its ground to which an enemy follows.
@@ -52,6 +53,9 @@ export const SIGNS = Array.map(NAMES, name =>
 )
 
 // Moves go by their number between server and phone.
+// What an enemy is, by its place among the kinds, and which of the land's grounds it keeps.
+export type Post = {readonly ground: number; readonly kind: number}
+
 export function moveOf(name: string) {
 	return pipe(
 		NAMES,
@@ -117,6 +121,8 @@ export class Many {
 	readonly born = new Uint32Array(ACTORS)
 	// Which of the kinds stands in each enemy's place.
 	readonly kinds = new Uint32Array(ACTORS)
+	// Which of the land's grounds it keeps.
+	readonly grounds = new Uint32Array(ACTORS)
 	readonly size: number
 
 	readonly chronicle = new Chronicle()
@@ -158,7 +164,7 @@ export class Many {
 			return measure.length
 		})
 		this.stride = Array.reduce(lengths, 0, larger)
-		this.size = 1 + ACTORS * 4 + ACTORS * this.stride
+		this.size = 1 + ACTORS * 5 + ACTORS * this.stride
 		this.blank = new Float64Array(this.size)
 	}
 
@@ -183,9 +189,9 @@ export class Many {
 		return this.fighting(friend) && Option.exists(this.fighter(friend), one => this.isWithin(foe, one))
 	}
 
-	// The second one in the first place shares its ground. A land without grounds is one ground.
+	// A land without grounds is one ground.
 	private isWithin(foe: number, friend: Fighter) {
-		const ground = this.land.encounters[foe - FRIENDS] ?? this.land.encounters[0]
+		const ground = this.land.encounters[u32(this.grounds, foe)]
 		return (
 			Predicate.isUndefined(ground) ||
 			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) < ground.radius + LEASH
@@ -253,16 +259,17 @@ export class Many {
 		)
 	}
 
-	join(slot: number, at: SpawnPoint, kind = 0) {
+	join(slot: number, at: SpawnPoint, post: Post = FIRST_POST) {
 		if (this.on[slot] === 1) return
-		this.spawn(slot, at, kind)
+		this.kinds[slot] = post.kind
+		this.grounds[slot] = post.ground
+		this.spawn(slot, at)
 	}
 
-	private spawn(slot: number, at: SpawnPoint, kind = u32(this.kinds, slot)) {
+	private spawn(slot: number, at: SpawnPoint) {
 		if (this.on[slot] === 1) this.forget(slot)
-		this.kinds[slot] = kind
 		// A raised body can be seen before the next tick. Its bones must already be here.
-		const seat = this.seatAt(slot, at, kindOf(slot, kind))
+		const seat = this.seatAt(slot, at, kindOf(slot, u32(this.kinds, slot)))
 		seat.fighter.pose(1 / HZ)
 		this.seats[slot] = Option.some(seat)
 		this.on[slot] = 1
@@ -484,6 +491,9 @@ export class Many {
 		forRange(0, ACTORS, slot => {
 			this.kinds[slot] = tape.num(this.kinds[slot] ?? 0)
 		})
+		forRange(0, ACTORS, slot => {
+			this.grounds[slot] = tape.num(this.grounds[slot] ?? 0)
+		})
 		// Keep every slot's stream, even between a departure and the next arrival.
 		for (const dice of this.dice) dice.keep(tape)
 		if (options.loads) this.occupy()
@@ -497,9 +507,9 @@ export class Many {
 			this.present,
 			Array.appendAll(kept),
 			Array.map(seat => {
-				tape.seek(1 + ACTORS * 3 + seat.fighter.slot)
+				tape.seek(1 + ACTORS * 4 + seat.fighter.slot)
 				const target = tape.num(seat.fighter.foe.slot)
-				tape.seek(1 + ACTORS * 4 + seat.fighter.slot * this.stride)
+				tape.seek(1 + ACTORS * 5 + seat.fighter.slot * this.stride)
 				seat.keep(tape)
 				return target
 			})

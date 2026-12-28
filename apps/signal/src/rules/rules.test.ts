@@ -231,7 +231,7 @@ describe('four enemies of any mix', () => {
 		})
 		forRange(0, ENEMIES, nth => {
 			const at = Option.some({x: nth * 1.5 - 1.2, y: 0, yaw: Math.PI, z: 6})
-			game.join(FRIENDS + nth, at, (nth + seconds) % ENEMY_KINDS.length)
+			game.join(FRIENDS + nth, at, {ground: 0, kind: (nth + seconds) % ENEMY_KINDS.length})
 		})
 		const asked = makeInputs()
 		function strike(tick: number) {
@@ -296,6 +296,24 @@ describe('meeting in the square', () => {
 		game.encounter()
 		assert.isTrue(game.v[FRIENDS].on)
 		assert.isFalse(game.v[FRIENDS].dead)
+	})
+
+	it('gives more grounds than places their guards, taking them from where nobody is', () => {
+		const land = createTestLand()
+		const encounters = Array.makeBy(ENEMIES + 1, nth => {
+			const at = {x: 0, y: 0, yaw: Math.PI, z: nth * 200}
+			return {at, kind: nth % ENEMY_KINDS.length, radius: 7, sand: false}
+		})
+		const game = new Game({...land, encounters, floor: Function.constant(0)})
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		for (const fight of encounters) {
+			hero.place.z = fight.at.z
+			game.step(makeInputs())
+			game.encounter()
+		}
+		const kept = Array.map(Array.range(FRIENDS, FRIENDS + ENEMIES - 1), slot => game.m.grounds[slot])
+		assert.deepStrictEqual(Array.sort(kept, Number.Order), [1, 2, 3, 4])
 	})
 })
 

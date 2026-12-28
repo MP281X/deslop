@@ -72,6 +72,7 @@ fn painted(i:Seen)->vec4f{
  let a=textureSample(art,artSampler,i.uv);
  let v=normalize(frame.eye.xyz-i.w);
  if(m==19u){return vec4f(caged(i,v),1.);}
+ if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),smoothstep(.35,.65,frame.mode.z)),i.w),1.);} // a pencil line
  let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
@@ -99,7 +100,7 @@ fn painted(i:Seen)->vec4f{
  // worn edges and chamfers catch the light
  if(!soft){
   let w=max(a.a,select(0.,.85,edge==1u));
-  c=mix(c,mix(t.mid*1.12,t.lit*1.13+.03,mix(.35*half_,1.,sharp)),w*select(.62,.35,m==5u||m==4u));
+  c=mix(c,select(mix(t.mid*1.12,t.lit*1.13+.03,mix(.35*half_,1.,sharp)),mix(vec3f(.36,.30,.31),vec3f(.80,.71,.62),mix(.35*half_,1.,sharp)),m==21u),w*select(.62,.35,m==5u||m==4u));
  }else if(edge==1u){c=mix(lit,vec3f(1.,.62,.34),.32)*(.60+.42*open)*(1.+tone*.4);if(m==12u||m==10u||m==18u){c=mid;}}
  // hatching in the shade, along the form
  let shade=(1.-sharp)*(1.-half_*.55);
@@ -147,6 +148,8 @@ fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a
 struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) j:f32,@location(2) lit:f32}
 fn inInk(w:vec3f)->bool{return frame.zone.z>0.&&distance(w.xz,frame.zone.xy)<frame.zone.z;}
 @vertex fn contour(@location(0) p:vec3f,@location(1) n:vec4f,@location(2) h:vec4f)->Rim{
+ // What is only drawn has paper behind its lines, wider from afar and never before them.
+ if(n.w<-.9){let d=distance(frame.eye.xyz,p);return Rim(frame.viewProj*vec4f(p+h.xyz*.017*clamp(d/5.,1.,2.4)+(p-frame.eye.xyz)/d*.06,1.),p,-1.,1.);}
  let P=frame.viewProj*vec4f(p,1.);let Q=frame.viewProj*vec4f(p+h.xyz*.02,1.);
  let s=(Q.xy*P.w-P.xy*Q.w)*frame.screen.xy;let d=distance(frame.eye.xyz,p);
  let j=n.w;
@@ -159,13 +162,15 @@ fn inInk(w:vec3f)->bool{return frame.zone.z>0.&&distance(w.xz,frame.zone.xy)<fra
  return Rim(P+vec4f(out*wide*2./frame.screen.xy*P.w,.00025*P.w,0.),p,j,lit);
 }
 @fragment fn contourInk(i:Rim)->@location(0) vec4f{
+ if(i.j<-.5){return vec4f(solidAir(mix(vec3f(.95,.90,.79),vec3f(.105,.10,.17),smoothstep(.35,.65,frame.mode.z)),i.w),1.);}
  if(frame.edition.y>1.&&i.j<.11){discard;}
  return vec4f(solidAir(mix(inkBlack,vec3f(.97,.95,.90),smoothstep(.35,.6,i.lit)),i.w),1.);
 }
 // ---- drawn edges of the solids, with overshoot
 struct Pen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) a:vec3f}
 fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u],p),dot(bones[b*3u+2u],p));}
-@vertex fn crease(@location(0) s:vec3f,@location(1) e:vec3f,@location(2) n1:vec3f,@location(3) n2:vec3f,@location(4) q:vec2f,@location(5) b:u32,@builtin(vertex_index) ix:u32)->Pen{
+@vertex fn crease(@location(0) s:vec3f,@location(1) e:vec3f,@location(2) n1:vec3f,@location(3) n2:vec3f,@location(4) q:vec2f,@location(5) bb:u32,@builtin(vertex_index) ix:u32)->Pen{
+ let b=bb&63u;if(bb>63u&&bones[60].y<.9){return Pen(vec4f(2.,2.,2.,1.),vec3f(0.),vec3f(0.));} // the paper arm's
  let A=turn(b,vec4f(s,1.));let B=turn(b,vec4f(e,1.));let L=frame.eye.xyz-(A+B)*.5;
  let f1=dot(turn(b,vec4f(n1,0.)),L)>0.;let f2=dot(turn(b,vec4f(n2,0.)),L)>0.;
  if(!f1&&!f2){return Pen(vec4f(2.,2.,2.,1.),A,vec3f(0.));}

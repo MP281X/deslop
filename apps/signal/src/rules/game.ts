@@ -6,7 +6,7 @@ import {SimEvent} from './events.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
-import {LEASH, Many, moveOf} from './many.ts'
+import {FIRST_POST, LEASH, Many, moveOf} from './many.ts'
 import {clamp, forRange, isFiniteNumber, smaller} from './math.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x51_e8_07_3d] as const
+const RULES = [0x6f_6a_76_93, 0x51_e8_07_3e] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -23,10 +23,13 @@ const CALM = 9
 const APART = 15
 // How steep a place may be to be put there, on a slippery roof less.
 const STEEP = 0.84
+// Metres beyond which nobody is drawn.
+const UNSEEN = 130
 // Ticks an announced blow is believed in.
 const BELIEVED = 180
 const NEARBY = {max: 8, min: 0} as const
 const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken'] as const
+const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 // A friend this near for this many ticks lifts who lies there, with all his life; nothing touches him then for
 // a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
@@ -234,10 +237,10 @@ export class Game {
 		})
 	}
 
-	join(slot: number, at = this.threshold(slot), kind = 0) {
+	join(slot: number, at = this.threshold(slot), post = FIRST_POST) {
 		if (this.m.on[slot] === 1) return true
 		return Option.exists(at, spot => {
-			this.m.join(slot, spot, kind)
+			this.m.join(slot, spot, post)
 			this.read()
 			this.friends[slot]?.arrive(spot)
 			this.dye(slot)
@@ -347,49 +350,80 @@ export class Game {
 	// may contain just one corner of the world and must not invent a second copy.
 	encounter() {
 		const players = Array.filter(this.here, one => !one.view.dead)
-		Array.forEach(this.land.encounters, (fight, i) => {
+		Array.forEach(this.land.encounters, (fight, ground) => {
 			const near = Array.filter(
 				players,
 				one =>
 					(!fight.sand || Math.abs(one.view.y - fight.at.y) < 1.4) &&
 					exactHypot(one.view.x - fight.at.x, one.view.z - fight.at.z) < fight.radius + 2
 			)
-			const fresh = i === 0 && Array.some(near, one => one.friend.newcomer)
+			const fresh = ground === 0 && Array.some(near, one => one.friend.newcomer)
 			const here = Array.isReadonlyArrayNonEmpty(near)
-			const slot = FRIENDS + i
-			this.guard(slot, fight, {fresh, here})
+			for (const slot of this.keepers(ground)) this.relieve(slot, fight, {fresh, here})
+			const keepers = this.keepers(ground)
 			// A friend may have drawn the first guard right out of the square.
 			// Never move him out of their fight to meet a newcomer.
-			if (i === 0 && this.land.encounters.length < ENEMIES) {
-				const guard = this.v[slot]
-				const away = guard?.on === true && !guard.dead && far(guard, fight.at) > 14
-				this.guard(Number.decrement(ACTORS), fight, {fresh: fresh && away, here: fresh && away})
-			}
+			const second =
+				fresh &&
+				keepers.length === 1 &&
+				Array.every(keepers, slot => Option.exists(this.living(slot), guard => far(guard, fight.at) > 14))
+			if (here && (Array.isArrayEmpty(keepers) || second)) this.post(fight, ground)
 		})
 	}
 
-	private guard(slot: number, fight: Encounter, arrival: {readonly fresh: boolean; readonly here: boolean}) {
-		const fallen = this.v[slot]
-		if (fallen?.on === true && !fallen.dead && this.isLost(fallen, fight)) {
-			this.plan[slot - FRIENDS]?.drop()
-			this.leave(slot)
+	private keepers(ground: number) {
+		return Array.filter(POSTS, slot => this.v[slot]?.on === true && this.m.grounds[slot] === ground)
+	}
+
+	private living(slot: number) {
+		return Option.filter(Option.fromUndefinedOr(this.v[slot]), view => view.on && !view.dead)
+	}
+
+	private dismiss(slot: number) {
+		this.plan[slot - FRIENDS]?.drop()
+		this.leave(slot)
+	}
+
+	// Away goes who is lost, and who has fallen once nobody is there to see it, or somebody new comes.
+	private relieve(slot: number, fight: Encounter, arrival: {readonly fresh: boolean; readonly here: boolean}) {
+		const foe = this.v[slot]
+		if (Predicate.isUndefined(foe)) return
+		if (!foe.dead) {
+			if (this.isLost(foe, fight)) this.dismiss(slot)
 			return
 		}
-		if (fallen?.on === true) {
-			if (!fallen.dead || !Option.exists(this.m.fighter(slot), body => body.ink >= 1)) return
-			if (
-				!arrival.fresh &&
-				(arrival.here || Array.some(this.v, (who, n) => n < FRIENDS && who.on && far(who, fallen) < fight.radius + 2))
-			) {
-				return
-			}
-			this.plan[slot - FRIENDS]?.drop()
-			this.leave(slot)
-		}
-		if (!arrival.here) return
-		const d = fight.sand ? 0 : 2.5
-		const spot = {...fight.at, x: fight.at.x + exactSin(fight.at.yaw) * d, z: fight.at.z + exactCos(fight.at.yaw) * d}
-		this.join(slot, this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot), fight.kind)
+		const seen =
+			arrival.here || Array.some(this.v, (who, n) => n < FRIENDS && who.on && far(who, foe) < fight.radius + 2)
+		if ((arrival.fresh || !seen) && Option.exists(this.m.fighter(slot), body => body.ink >= 1)) this.dismiss(slot)
+	}
+
+	private post(fight: Encounter, ground: number) {
+		pipe(
+			Array.findFirst(POSTS, slot => this.v[slot]?.on !== true),
+			Option.orElse(() => this.unwatched()),
+			Option.map(slot => {
+				if (this.v[slot]?.on === true) this.dismiss(slot)
+				const d = fight.sand ? 0 : 2.5
+				const spot = {
+					...fight.at,
+					x: fight.at.x + exactSin(fight.at.yaw) * d,
+					z: fight.at.z + exactCos(fight.at.yaw) * d
+				}
+				const at = this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot)
+				this.join(slot, at, {ground, kind: fight.kind})
+			})
+		)
+	}
+
+	// One whom nobody can see any more gives up his place: there are more grounds than places.
+	private unwatched() {
+		return Array.findFirst(POSTS, slot => {
+			const foe = this.v[slot]
+			return (
+				Predicate.isNotUndefined(foe) &&
+				!Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < UNSEEN)
+			)
+		})
 	}
 
 	// It cannot find its way back to its ground, and nobody is near enough to see it go.

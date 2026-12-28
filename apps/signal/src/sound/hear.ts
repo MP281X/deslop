@@ -1,6 +1,6 @@
 // One enemy or a crowd: at most two of the same sound from the
 // same kind each second. Every third warning or cut is a fifth slower.
-import {Array, Function, MutableHashMap, Number, Option, pipe} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
 
 import type {FightSound} from './fight.ts'
 import {VOICES} from './voices.ts'
@@ -77,12 +77,23 @@ export class Hearing {
 		const kind = kindOf(standing, tells)
 		const voices = VOICES[kind]
 		if (event.n === 'die' && Option.isSome(voices.out)) return
-		const voice = voices.says[event.n]
+		const voice = pipe(
+			voices.drawn,
+			Option.filter(() => event.n === 'step' && event.power < 0.7),
+			Option.match({onNone: () => voices.says[event.n], onSome: Struct.get('step')})
+		)
 		const limit = this.limit(voice ?? `${event.n} ${kind}`)
 		if (foe && !limit.allow(seconds) && event.n !== 'cutend') return
 		if (Array.contains(CRITS, event.n) && event.source !== local && event.target !== local) return
 		this.sound.event({
 			at: [event.x, event.y, event.z],
+			// On his left side.
+			drawn: Array.some(
+				standing,
+				one =>
+					one.body.slot === event.target &&
+					(event.x - one.body.place.x) * Math.cos(one.body.yaw) > (event.z - one.body.place.z) * Math.sin(one.body.yaw)
+			),
 			m: NAMES[event.move],
 			n: event.n,
 			on: kindOf(standing, event.target),

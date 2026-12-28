@@ -48,7 +48,12 @@ fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
   let N=normalize(cross(W,U));let T=normalize(U);let B=cross(N,T);
   put(i,P+N*v.z,T*n.x+B*n.y+N*n.z,T*h.x+B*h.y+N*h.z,hh.w,nib(vec3f(v.x*.1,v.y*.1,f32(kind))));return;
  }
- var p=bone(b,vec4f(v.x,v.y,v.z,1.));
+ // What is only drawn: its line trembles, and once paper is round it it is hidden. Paper grows out of the bone's middle.
+ let line=live[poseAt+60u];var q=vec3f(v.x,v.y,v.z);var gone=false;
+ if(kind==3u){let s=line.x*vec3f(1.7,2.9,4.3);
+  q+=(.011+.005*sin(s.x))*vec3f(sin(q.y*11.+s.y)+.6*sin(q.z*27.+s.z),.6*sin(q.z*17.+q.x*13.+s.x),sin(q.y*13.+q.x*9.+s.z)+.6*sin(q.y*31.+s.y));gone=line.y>.5;}
+ if(kind==4u){q=vec3f(mix(line.zw,q.xz,min(1.,line.y)),q.y).xzy;gone=line.y<=0.;}
+ var p=bone(b,vec4f(q,1.));if(gone){p=vec3f(0.,-50.,0.);} // all in one point under the ground
  if(kind==2u){let k=f32(v.info>>16u)/65535.*3.;let j=min(u32(k),2u);p+=mix(live[poseAt+60u+j].xyz,live[poseAt+61u+j].xyz,k-f32(j))*min(1.,k*2.);}
- put(i,p,bone(b,vec4f(n,0.)),bone(b,vec4f(h,0.)),hh.w,nib(vec3f(v.x,v.y,v.z)+f32(b)));
+ put(i,p,bone(b,vec4f(n,0.)),bone(b,vec4f(h,0.)),hh.w,select(nib(vec3f(v.x,v.y,v.z)+f32(b)),-1.,kind==3u));
 }

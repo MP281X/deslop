@@ -198,6 +198,8 @@ export abstract class Body {
 	faces = false
 	// How the trunk feels the change of speed.
 	readonly felt = new Vec()
+	// The arm that is only drawn.
+	abstract readonly drawn: {readonly paper: number}
 	first = true
 	readonly gain = new Vec()
 	// How hard his cloth is to be blown by a thumb that landed; only for the look.

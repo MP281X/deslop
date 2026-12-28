@@ -80,6 +80,7 @@ export class Drapes {
 			colour: -1,
 			ink: 0,
 			light: 0,
+			line: Option.none(),
 			pieces: new Float32Array(LOOSE.length * 12),
 			ribbons: Array.map(this.ribbons, ribbon => ({
 				name: ribbon.band.name,
@@ -169,7 +170,7 @@ export class Drapes {
 	}
 
 	// All of it as the look takes it, that far from where the body is.
-	show(shift: {readonly x: number; readonly y: number; readonly z: number}) {
+	show(shift: {readonly x: number; readonly y: number; readonly z: number}, options: {readonly calm: boolean}) {
 		const by = [shift.x, shift.y, shift.z] as const
 		Record.map(this.sheets, (sheet, name) => {
 			this.pose.cloth[name]?.set(sheet.points.map((value, index) => value + (by[index % 3] ?? 0)))
@@ -181,6 +182,15 @@ export class Drapes {
 			this.place(index, by)
 		})
 		this.pose.light = Option.isSome(this.look.cage) ? burns(this.body) : 0
+		// The hand that draws starts anew five times a second.
+		if (this.body.rig.build.weapon.claw) {
+			this.pose.line = Option.some([
+				options.calm ? 0 : Math.floor(this.time * 5) % 997,
+				this.body.drawn.paper,
+				0.47,
+				-0.025
+			])
+		}
 		return this.pose
 	}
 

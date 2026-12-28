@@ -17,7 +17,8 @@ const EAT = [0, 0.3, 0.58, 0.8]
 const DRY = [0, 0.08, 0.2, 0.34]
 const THIRD_RE = /3|slam|fall|plunge/u
 const AXES = ['x', 'y', 'z'] as const
-const SPANS = {caged: {from: 0.12, to: 1.45}, first: {from: 0.55, to: 1.5}, hero: {from: 0.25, to: 1.42}} as const
+// Of those whose handle takes up a part of it.
+const SPANS: Readonly<Record<string, Span>> = {first: {from: 0.55, to: 1.5}, hero: {from: 0.25, to: 1.42}}
 
 function curve(a: number, b: number, c: number, d: number, t: number) {
 	return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
@@ -42,6 +43,8 @@ function pair(i: number) {
 	return PAIRS[i] ?? new Pair()
 }
 
+type Span = {readonly from: number; readonly to: number}
+
 type Layer = {
 	readonly broad: number
 	readonly late: number
@@ -56,7 +59,7 @@ export class Sweep {
 	readonly tip = new Vec()
 	readonly foe: boolean
 	// Metres along the weapon between which it paints.
-	private readonly span: {readonly from: number; readonly to: number}
+	private readonly span: Span
 	private readonly pen: Pen
 	private readonly history = Array.makeBy(HOLD, () => new Edge())
 	readonly speed = new Vec()
@@ -82,7 +85,7 @@ export class Sweep {
 	constructor(pen: Pen, owner: Fighter) {
 		this.pen = pen
 		this.foe = owner.kind.foe
-		this.span = SPANS[owner.kind.name]
+		this.span = SPANS[owner.kind.name] ?? owner.rig.build.weapon
 	}
 
 	private edge(index: number) {

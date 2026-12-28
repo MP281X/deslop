@@ -1,6 +1,6 @@
 // The loading drawing and the game share a pose. In seven tenths of a second
 // the joints travel straight to the living body and the pieces turn about them.
-import {Array, Number, Struct, Predicate, Record} from 'effect'
+import {Array, Number, Option, Struct, Predicate, Record} from 'effect'
 
 import {HERO_LOOK} from './looks.ts'
 import opening from './opening.json' with {type: 'json'}
@@ -61,6 +61,7 @@ export class Arrival {
 				colour,
 				ink: 0,
 				light: 0,
+				line: Option.none(),
 				pieces: new Float32Array(opening.pieces.length),
 				ribbons: Array.map(opening.ribbons, band => ({
 					name: band.name,
