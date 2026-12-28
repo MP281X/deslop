@@ -98,7 +98,7 @@ export class Pair {
 	}
 
 	private get towers() {
-		return this.q.rig.build.weapon.gate
+		return this.p.rig.build.weapon.gate || this.q.rig.build.weapon.gate
 	}
 
 	private get tumbles() {
@@ -130,7 +130,7 @@ export class Pair {
 		const x = this.p.place.x - this.q.place.x
 		const z = this.p.place.z - this.q.place.z
 		if (exactHypot(x, z) > 3) return false
-		if (this.towers && this.tread.clear(this.p, this.q, nth)) return true
+		if (this.towers && this.treads(nth)) return true
 		this.deep = 0.001
 		this.q.rig.solid()
 		for (const part of this.p.rig.solid()) for (const other of this.q.rig.solids) this.press(part, other)
@@ -139,6 +139,10 @@ export class Pair {
 		this.p.shove(this.x * share, this.z * share, 1)
 		this.q.shove(-this.x * (1 - share), -this.z * (1 - share), 1)
 		return true
+	}
+
+	private treads(nth: number) {
+		return this.q.rig.build.weapon.gate ? this.tread.clear(this.p, this.q, nth) : this.tread.clear(this.q, this.p, nth)
 	}
 
 	// How much of the way out the first of them goes: whoever stands against a wall cannot.

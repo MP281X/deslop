@@ -49,7 +49,9 @@ export class Paving {
 		})
 	}
 
-	show(now: number) {
+	// It goes with him who broke it.
+	show(now: number, options: {readonly stays: boolean}) {
+		if (!options.stays) this.born = Number.min(this.born, now - LIES)
 		const t = now - this.born
 		if (t > LIES + SINKS) {
 			this.cast.hide(PLACE)

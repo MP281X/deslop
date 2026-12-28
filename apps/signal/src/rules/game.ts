@@ -404,7 +404,9 @@ export class Game {
 		}
 		const seen =
 			arrival.here || Array.some(this.v, (who, n) => n < FRIENDS && who.on && far(who, foe) < fight.radius + 2)
-		if ((arrival.fresh || !seen) && Option.exists(this.m.fighter(slot), body => body.ink >= 1)) this.dismiss(slot)
+		if ((arrival.fresh || !seen || !fight.stays) && Option.exists(this.m.fighter(slot), body => body.ink >= 1)) {
+			this.dismiss(slot)
+		}
 	}
 
 	private post(fight: Encounter, ground: number) {

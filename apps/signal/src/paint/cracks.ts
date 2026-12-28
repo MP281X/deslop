@@ -58,6 +58,9 @@ export class Cracks extends OnGround {
 
 	draw(frame: Picture) {
 		if (Array.isReadonlyArrayEmpty(this.breaks)) return
+		if (!Array.some(frame.standing, one => one.body.rig.build.weapon.gate)) {
+			for (const one of this.breaks) one.till = smaller(one.till, frame.wall - one.wall + 0.5)
+		}
 		this.breaks = Array.filter(this.breaks, one => frame.wall - one.wall < one.till)
 		for (const one of this.breaks) {
 			const t = frame.wall - one.wall

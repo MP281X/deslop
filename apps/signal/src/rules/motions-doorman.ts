@@ -18,10 +18,10 @@ const BLOWS = {
 	drop: {active: 0.16, at: 1.05, harm: 32, step: 0.12, warn: 'red', way: 'down'},
 	jab: {active: 0.12, at: 0.8, harm: 26, step: 1.42, warn: 'white', way: 'out'},
 	late: {active: 0.1, at: 1.55, harm: 39, step: 0.67, warn: 'red', way: 'down'},
+	mow: {active: 0.26, at: 0.9, harm: 28, step: 0.5, warn: 'red', way: 'round'},
 	shove: {active: 0.2, at: 0.8, harm: 26, step: 0.76, warn: 'white', way: 'out'},
 	slam: {active: 0.1, at: 0.9, harm: 35, step: 0.45, warn: 'red', way: 'down'},
 	slide: {active: 0.42, at: 0.9, harm: 35, step: 2.95, warn: 'red', way: 'out'},
-	sweep: {active: 0.26, at: 0.9, harm: 28, step: 0.5, warn: 'red', way: 'round'},
 	wheel: {active: 0.21, at: 1.55, harm: 31, step: 1.22, warn: 'white', way: 'round'}
 } as const satisfies Record<string, Blow>
 const DEGREES = 180 / Math.PI
@@ -182,7 +182,7 @@ type Swung = {readonly lead: number; readonly low: boolean; readonly side: Whole
 function winds(name: string, blow: Blow, swung: Swung) {
 	// He turns the long edge away; the head stays on who he fights. He loads the hind hip, then leads with the pelvis
 	// before the far leaf can come round.
-	if (name === 'sweep') {
+	if (name === 'mow') {
 		return [
 			{
 				...ACROSS,
@@ -256,7 +256,7 @@ function round(name: string, blow: Blow) {
 			...side,
 			blade: [0.85 * lead * DEGREES, pitch, roll],
 			chest: [24 * lead, 25, 0],
-			grip: [1.47 * lead, level, name === 'sweep' ? 1.27 : 1.29],
+			grip: [1.47 * lead, level, name === 'mow' ? 1.27 : 1.29],
 			hips: [3 * lead, 8, 0],
 			t: blow.at
 		},
@@ -358,6 +358,8 @@ function strike(name: string, blow: Blow) {
 		],
 		stiff: 1.3,
 		stop: 0.09,
+		// Whoever stands nearer than the one he pushes at is met first.
+		tells: slides ? 0.63 : 0.42,
 		touch: blow.at + (slides ? 0.13 : way.touch),
 		track: blow.at - 0.32,
 		turn: 5,
@@ -448,6 +450,6 @@ export const DOORMAN_MOTIONS = {
 	shove: strike('shove', BLOWS.shove),
 	slam: strike('slam', BLOWS.slam),
 	slide: strike('slide', BLOWS.slide),
-	sweep: strike('sweep', BLOWS.sweep),
+	mow: strike('mow', BLOWS.mow),
 	wheel: strike('wheel', BLOWS.wheel)
 }

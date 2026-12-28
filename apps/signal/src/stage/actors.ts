@@ -119,7 +119,7 @@ export class Actors {
 			if (Predicate.isNotUndefined(hero)) this.veil(one, across(eye, hero.at, one))
 		}
 		this.paving.hear(line.events, line.now / 1000)
-		this.paving.show(line.now / 1000)
+		this.paving.show(line.now / 1000, {stays: Array.some(seen, one => one.body.rig.build.weapon.gate)})
 	}
 
 	// What the nearest of a kind does to the ground round him.

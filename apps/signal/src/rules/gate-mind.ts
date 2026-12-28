@@ -11,7 +11,7 @@ import type {Slab} from './slab.ts'
 import type {Tape} from './tape.ts'
 
 const PACE = 2.4
-const FIRST = ['slam', 'sweep', 'shove', 'late', 'slide', 'drop', 'shove', 'slam', 'sweep', 'late'] as const
+const FIRST = ['slam', 'mow', 'shove', 'late', 'slide', 'drop', 'shove', 'slam', 'mow', 'late'] as const
 const SECOND = ['jab', 'arm', 'crush', 'wheel', 'slide', 'drop', 'jab', 'arm', 'crush', 'wheel', 'arm', 'jab'] as const
 // How near he comes for a blow, in metres, and how near for every other one.
 const REACHES: Record<string, number> = {jab: 3.6, shove: 2.65, slide: 5.8}

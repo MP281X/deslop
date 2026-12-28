@@ -138,7 +138,7 @@ export class Shore {
 	step(frame: Picture) {
 		pipe(
 			frame.standing,
-			Array.findFirst(one => one.body.rig.build.weapon.gate && one.ink === 0),
+			Array.findFirst(one => one.body.rig.build.weapon.gate),
 			Option.match({
 				onNone: () => {
 					this.tide = Option.none()
