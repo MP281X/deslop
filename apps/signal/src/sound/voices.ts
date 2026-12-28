@@ -9,7 +9,7 @@ import type {KindName} from '#rules/body.ts'
 const CLOTH = {full: 'land_cloth_full', heavy: 'land_cloth_heavy', light: 'land_cloth'} as const
 
 // What the edge meets, light, heavy and fully loaded.
-type Meets = {readonly full: SoundKind; readonly heavy: SoundKind; readonly light: SoundKind}
+export type Meets = {readonly full: SoundKind; readonly heavy: SoundKind; readonly light: SoundKind}
 
 export type Voice = {
 	// Of the half of him that is only drawn: what the edge meets there, and how he steps on it.

@@ -436,6 +436,15 @@ export abstract class Mind {
 		this.answer = ''
 	}
 
+	// Once it has had enough, and then harder to throw out of what it answers with.
+	protected snaps(steel: number) {
+		if (!this.me.bore && !this.me.enough) return false
+		this.me.bore = false
+		this.me.enough = false
+		this.me.steel = larger(this.me.steel, steel)
+		return true
+	}
+
 	protected flip() {
 		return this.dice.roll() < 0.5 ? 1 : -1
 	}

@@ -58,7 +58,7 @@ function trunkOf(k: number) {
 	] as const satisfies Build['trunk']
 }
 
-type Place = readonly [number, number]
+export type Place = readonly [number, number]
 
 export type Build = typeof BASE & {
 	// A cage for a chest, never into the ground: lying, he lies on it. Its middle in the chest, and half its size.

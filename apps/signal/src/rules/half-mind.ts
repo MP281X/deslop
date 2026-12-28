@@ -151,10 +151,7 @@ export class HalfMind extends Mind {
 	}
 
 	private fedUp(range: number, turn: Turn) {
-		if (!this.me.bore && !this.me.enough) return false
-		this.me.bore = false
-		this.me.enough = false
-		this.me.steel = larger(this.me.steel, 0.7)
+		if (!this.snaps(0.7)) return false
 		if (!turn.mine || range >= 3.6) return false
 		this.claw()
 		return true
