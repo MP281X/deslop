@@ -31,7 +31,7 @@ import {Lists} from './lists.ts'
 import type {Reach} from './lists.ts'
 import lookWgsl from './look.wgsl?raw'
 import {lowShapes} from './low-shapes.ts'
-import {lyingOf, sidesOf} from './lying.ts'
+import {holds, lyingOf, sidesOf} from './lying.ts'
 import type {Ebb, Lying, Zone} from './lying.ts'
 import type {Mask} from './mask.ts'
 import {looseShadows} from './moving.ts'
@@ -1909,10 +1909,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const lamps = new Lanterns()
 	const anchorState = {
 		clear: true,
-		lay: false,
 		open: '',
 		px: Option.none<number>(),
 		pz: Option.none<number>(),
+		told: Option.none<Lying>(),
 		wasCut: false
 	}
 
@@ -2070,9 +2070,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				revision: stream.revision(),
 				sink,
 				view,
-				works: sunState.refresh || anchorState.lay || Option.isSome(lying)
+				works: sunState.refresh || !holds(anchorState.told, lying)
 			})
-			anchorState.lay = Option.isSome(lying)
+			if (fresh.blocks) anchorState.told = lying
 			const skins = encoder.beginComputePass(begin)
 			cast.compute(skins, {eye, mask: lists.mask, sees, zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))})
 			skins.end()

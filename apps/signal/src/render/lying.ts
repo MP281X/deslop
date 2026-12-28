@@ -1,6 +1,6 @@
 // Ink that lies in the world: over a piece of ground with a torn rim, or drawn back to a wound as it dries. Which blocks
 // are paint, which are ink, and which lie across the rim is told once a picture, so only those pay for both.
-import {Option} from 'effect'
+import {Option, Struct, pipe} from 'effect'
 
 import type {CutSides} from './cut-sides.ts'
 
@@ -9,6 +9,10 @@ import type {Vec3} from '#rules/math.ts'
 
 // Metres to which the ink is laid straight; farther out it runs to the end of the world.
 const STRAIGHT = 20
+// Metres that ink on the ground and its rim may go before it is told anew what lies on which side.
+const SLACK = 0.5
+// What of it is left for the eye, whose way swells the rim.
+const GOES = 0.4
 
 export const Side = {Across: 1, Ink: 2, Paint: 0} as const
 
@@ -46,17 +50,42 @@ export function lyingOf(zone: Option.Option<Zone>, ebb: Option.Option<Ebb>, cut:
 	const lying = {
 		cut,
 		ebb: Option.filter(ebb, one => one.radius > 0),
-		zone: Option.filter(zone, one => one.radius > 0)
+		// A copy: he who lays it moves it.
+		zone: pipe(
+			zone,
+			Option.filter(one => one.radius > 0),
+			Option.map(one => ({...one}))
+		)
 	} satisfies Lying
 	return Option.isSome(cut) || Option.isSome(lying.ebb) || Option.isSome(lying.zone)
 		? Option.some(lying)
 		: Option.none()
 }
 
+// The ground alone: a cut and an ebb run too fast.
+function groundOf(lying: Option.Option<Lying>) {
+	return pipe(
+		lying,
+		Option.filter(one => Option.isNone(one.cut) && Option.isNone(one.ebb)),
+		Option.flatMap(Struct.get('zone'))
+	)
+}
+
+// Whether what was told for one still holds for another.
+export function holds(told: Option.Option<Lying>, now: Option.Option<Lying>) {
+	if (Option.isNone(told) && Option.isNone(now)) return true
+	const goes = Option.zipWith(
+		groundOf(told),
+		groundOf(now),
+		(a, b) => Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.radius - b.radius) + 1.5 * Math.abs(a.wash - b.wash)
+	)
+	return Option.exists(goes, far => far < GOES)
+}
+
 // Tells of a ball in a piece of the world with that origin on which side it lies.
 export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
 	const zone = Option.map(lying.zone, ground => {
-		const play = smaller(1.4, 0.05 + 0.28 * ground.radius) * 1.5 + lipAt(eye, ground.x, ground.z, ground.radius)
+		const play = smaller(1.4, 0.05 + 0.28 * ground.radius) * 1.5 + lipAt(eye, ground.x, ground.z, ground.radius) + SLACK
 		return {
 			inner: ground.radius - play,
 			outer: ground.radius + play + 1.5 * larger(0, ground.wash),
