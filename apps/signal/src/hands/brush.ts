@@ -1,7 +1,8 @@
-// What lies over the picture is drawn by brushes: one program, one buffer of its strokes, and a few numbers they share.
 import {Array, Effect, Number, Option} from 'effect'
 
 import type {GlassPassInfo} from '#render/engine.ts'
+// What lies over the picture is drawn by brushes: one program, one buffer of its strokes, and a few numbers they share.
+import {Shader} from '#render/shader.ts'
 
 // As a stroke leaves its program its ink is already mixed with how much there is of it.
 const OVER = {dstFactor: 'one-minus-src-alpha', srcFactor: 'one'} as const
@@ -32,7 +33,7 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 	readonly solid: boolean
 	readonly step: GPUVertexStepMode
 }) {
-	const module = options.device.createShaderModule({code: options.code, label: options.name})
+	const drawn = new Shader(options.device, options.name, options.code)
 	const art = Option.map(Option.fromUndefinedOr(options.art), source => {
 		const size = [source.width, source.height]
 		const texture = options.device.createTexture({
@@ -83,16 +84,13 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 				depthWriteEnabled: false,
 				format: options.glass.depthFormat
 			},
-			fragment: {
-				entryPoint: 'ink',
-				module,
-				targets: [{blend: {alpha: OVER, color: OVER}, format: options.glass.format}]
-			},
+			fragment: {...drawn.stage('ink'), targets: [{blend: {alpha: OVER, color: OVER}, format: options.glass.format}]},
 			label: options.name,
 			layout: options.device.createPipelineLayout({bindGroupLayouts: [layout]}),
 			multisample: {count: options.glass.samples},
 			primitive: {topology: 'triangle-strip'},
 			vertex: {
+				...drawn.stage('line'),
 				buffers: [
 					{
 						arrayStride: per * 4,
@@ -103,9 +101,7 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 						})),
 						stepMode: options.step
 					}
-				],
-				entryPoint: 'line',
-				module
+				]
 			}
 		})
 	)

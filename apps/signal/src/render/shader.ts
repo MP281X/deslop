@@ -1,0 +1,102 @@
+// Every program is given only the shader text it uses. Safari works through the whole text again for each program,
+// and a program whose text an update left alone is still in the browser. So nothing else here makes a shader module.
+import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+
+const NOTE_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\//gu
+const EDGE_RE = /[(){};]/gu
+const NAMED_RE = /^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?<kind>[a-z]+)\b(?:<[^>]*>)?\s*(?<name>\w*)/u
+const WORD_RE = /[A-Za-z_]\w*/gu
+
+// What a program sets by name has to be there, and what turns something on has no name.
+const ALWAYS = ['diagnostic', 'enable', 'override']
+
+type Part = {
+	readonly name: string
+	readonly nth: number
+	readonly text: string
+	readonly words: MutableHashSet.MutableHashSet<string>
+}
+
+export class ShaderText {
+	private readonly parts: readonly Part[]
+	private readonly named: Readonly<Record<string, Part>>
+
+	constructor(code: string) {
+		// One part for each thing the text declares: it ends where every bracket is closed again.
+		const text = String.replaceAll(code, NOTE_RE, '')
+		const [, closed] = pipe(
+			text,
+			String.matchAll(EDGE_RE),
+			Array.mapAccum(0, (depth, edge) => {
+				const [mark] = edge
+				const opens = mark === '(' || mark === '{' ? 1 : -1
+				const next = mark === ';' ? depth : depth + opens
+				return [next, next === 0 && mark !== ')' ? [Number.increment(edge.index ?? 0)] : []]
+			})
+		)
+		const ends = Array.flatten(closed)
+		this.parts = Array.map(ends, (end, nth) =>
+			pipe(text, String.slice(ends[Number.decrement(nth)] ?? 0, end), part => {
+				const named = Option.getOrUndefined(String.match(part, NAMED_RE))?.groups
+				return {
+					name: Array.contains(ALWAYS, named?.['kind']) ? '' : (named?.['name'] ?? ''),
+					nth,
+					text: part,
+					words: pipe(
+						Array.fromIterable(String.matchAll(part, WORD_RE)),
+						Array.map(word => word[0]),
+						MutableHashSet.fromIterable
+					)
+				} satisfies Part
+			})
+		)
+		this.named = Record.fromIterableBy(this.parts, Struct.get('name'))
+	}
+
+	// The text of one entry point and of what it calls, in the order it was written.
+	of(entry: string) {
+		const kept = MutableHashSet.empty<number>()
+		const keep = (part: Part) => {
+			if (MutableHashSet.has(kept, part.nth)) return
+			MutableHashSet.add(kept, part.nth)
+			for (const word of part.words) {
+				const used = this.named[word]
+				if (Predicate.isNotUndefined(used)) keep(used)
+			}
+		}
+		for (const part of this.parts) {
+			if (Array.contains(['', entry], part.name)) keep(part)
+		}
+		return pipe(
+			this.parts,
+			Array.filter(part => MutableHashSet.has(kept, part.nth)),
+			Array.map(Struct.get('text')),
+			Array.join('')
+		)
+	}
+}
+
+export class Shader {
+	private readonly made = MutableHashMap.empty<string, GPUShaderModule>()
+	private readonly device: GPUDevice
+	private readonly label: string
+	private readonly text: ShaderText
+
+	constructor(device: GPUDevice, label: string, code: string) {
+		this.device = device
+		this.label = label
+		this.text = new ShaderText(code)
+	}
+
+	stage(entryPoint: string) {
+		const module = pipe(
+			this.made,
+			MutableHashMap.get(entryPoint),
+			Option.getOrElse(() =>
+				this.device.createShaderModule({code: this.text.of(entryPoint), label: `${this.label}: ${entryPoint}`})
+			)
+		)
+		MutableHashMap.set(this.made, entryPoint, module)
+		return {entryPoint, module}
+	}
+}

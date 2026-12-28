@@ -1,4 +1,3 @@
-// One WebGPU renderer for terrain, blocks, cast figures, sky, reflections, ink tear and overlays (lab/style/walk/index.js).
 import {
 	Array,
 	Effect,
@@ -40,6 +39,8 @@ import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.t
 import {paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
 import {Ranges, chooseCountry, groundView} from './ranges.ts'
+// One WebGPU renderer for terrain, blocks, cast figures, sky, reflections, ink tear and overlays (lab/style/walk/index.js).
+import {Shader} from './shader.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 import {Sky} from './sky.ts'
 import {StillPainter} from './still-painter.ts'
@@ -1287,7 +1288,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const depthFormat: GPUTextureFormat = 'depth24plus'
 	context.configure({alphaMode: 'opaque', device, format})
 
-	const module = device.createShaderModule({code: `${lookWgsl}\n${treeWgsl}`, label: 'Settled city'})
+	const city = new Shader(device, 'Settled city', `${lookWgsl}\n${treeWgsl}`)
 
 	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
 
@@ -1472,7 +1473,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		const surface: GPUColorTargetState = {format: spec.target ?? format}
 		const target = Predicate.isNotUndefined(spec.blend) ? {...surface, blend: spec.blend} : surface
 		const fragmentPart = Predicate.isNotUndefined(spec.frag)
-			? {fragment: {constants: {...spec.constants}, entryPoint: spec.frag, module, targets: [target]}}
+			? {fragment: {...city.stage(spec.frag), constants: {...spec.constants}, targets: [target]}}
 			: {}
 		const built = yield* Effect.tryPromise({
 			catch: cause => new RenderError({cause, message: `Shader pipeline failed: ${spec.vert}`}),
@@ -1488,7 +1489,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						frontFace: 'ccw',
 						topology: isStrip ? 'triangle-strip' : 'triangle-list'
 					},
-					vertex: {buffers: spec.buffers ?? [], entryPoint: spec.vert, module}
+					vertex: {...city.stage(spec.vert), buffers: spec.buffers ?? []}
 				})
 		})
 		done()
@@ -1579,11 +1580,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			Effect.tryPromise({
 				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: lightRoom'}),
 				try: () =>
-					device.createComputePipelineAsync({
-						compute: {entryPoint: 'lightRoom', module},
-						label: 'Incident light',
-						layout: 'auto'
-					})
+					device.createComputePipelineAsync({compute: city.stage('lightRoom'), label: 'Incident light', layout: 'auto'})
 			}),
 			Effect.sync(done)
 		),

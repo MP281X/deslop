@@ -6,6 +6,7 @@ import skinShader from './cast-skin.wgsl?raw'
 import {Crowd} from './crowd.ts'
 import {FigureModel, FigureSlot, FigureStore, STUFFS, TONES} from './figure.ts'
 import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
+import {Shader} from './shader.ts'
 
 import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
@@ -121,18 +122,18 @@ export const createCast = Effect.fnUntraced(function* (options: {
 
 	// How the shaders find one body's rows among several.
 	const rows = `const TONES=${TONES}u;const ROW=${TONES + STUFFS * 3}u;const LAST=${Number.decrement(STUFFS)}u;`
-	const mSkin = options.device.createShaderModule({
-		code: `diagnostic(off, derivative_uniformity);\n${rows}\n${skinShader}`,
-		label: 'cast skin'
-	})
-	const mPaint = options.device.createShaderModule({
-		code: `${options.common}\n${rows}\n${paintShader}`,
-		label: 'cast paint'
-	})
-	const mDepth = options.device.createShaderModule({
-		code: `${options.shadowCommon}\n${shadowShader}`,
-		label: 'cast depth'
-	})
+	const mSkin = new Shader(
+		options.device,
+		'cast skin',
+		`diagnostic(off, derivative_uniformity);
+${rows}
+${skinShader}`
+	)
+	const mPaint = new Shader(options.device, 'cast paint', `${options.common}
+${rows}
+${paintShader}`)
+	const mDepth = new Shader(options.device, 'cast depth', `${options.shadowCommon}
+${shadowShader}`)
 
 	const flatBuffer: GPUVertexBufferLayout = {
 		arrayStride: 8,
@@ -171,7 +172,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		readonly cullMode?: GPUCullMode
 		readonly fs?: string
 		readonly layout: GPUPipelineLayout
-		readonly module: GPUShaderModule
+		readonly module: Shader
 		readonly topology?: GPUPrimitiveTopology
 		readonly vs: string
 	}) {
@@ -185,14 +186,12 @@ export const createCast = Effect.fnUntraced(function* (options: {
 					depthWriteEnabled: spec.behind !== true && Predicate.isUndefined(spec.blend),
 					format: Predicate.isNotUndefined(spec.fs) ? options.depthFormat : options.shadowDepthFormat
 				},
-				...(Predicate.isNotUndefined(spec.fs)
-					? {fragment: {entryPoint: spec.fs, module: spec.module, targets: [target]}}
-					: {}),
+				...(Predicate.isNotUndefined(spec.fs) ? {fragment: {...spec.module.stage(spec.fs), targets: [target]}} : {}),
 				label: `cast ${spec.vs}`,
 				layout: spec.layout,
 				multisample: {count: Predicate.isNotUndefined(spec.fs) ? (spec.count ?? options.samples) : 1},
 				primitive: {cullMode: spec.cullMode ?? 'none', topology: spec.topology ?? 'triangle-list'},
-				vertex: {buffers: spec.buffers, entryPoint: spec.vs, module: spec.module}
+				vertex: {...spec.module.stage(spec.vs), buffers: spec.buffers}
 			})
 		)
 	}
@@ -201,7 +200,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 		[
 			Effect.promise(() =>
 				options.device.createComputePipelineAsync({
-					compute: {entryPoint: 'skin', module: mSkin},
+					compute: mSkin.stage('skin'),
 					layout: options.device.createPipelineLayout({bindGroupLayouts: [skinLayout]})
 				})
 			),
