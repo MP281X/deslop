@@ -180,7 +180,6 @@ function down(name: string, blow: Blow) {
 type Swung = {readonly lead: number; readonly low: boolean; readonly side: Whole}
 
 function winds(name: string, blow: Blow, swung: Swung) {
-	const side = swung.side
 	// He turns the long edge away; the head stays on who he fights. He loads the hind hip, then leads with the pelvis
 	// before the far leaf can come round.
 	if (name === 'sweep') {
@@ -194,7 +193,7 @@ function winds(name: string, blow: Blow, swung: Swung) {
 				t: 0.18
 			},
 			{
-				...side,
+				...swung.side,
 				chest: [62, 23, 12],
 				hips: [33, 12, 0],
 				look: [-8, 8],
@@ -203,7 +202,7 @@ function winds(name: string, blow: Blow, swung: Swung) {
 				t: 0.39
 			},
 			{
-				...side,
+				...swung.side,
 				chest: [75, 19, 15],
 				hips: [46, 14, 0],
 				look: [-10, 1],
@@ -212,7 +211,7 @@ function winds(name: string, blow: Blow, swung: Swung) {
 				t: 0.61
 			},
 			{
-				...side,
+				...swung.side,
 				chest: [70, 27, 8],
 				hips: [29, 19, 0],
 				look: [-8, 1],
@@ -223,10 +222,10 @@ function winds(name: string, blow: Blow, swung: Swung) {
 		] satisfies readonly WholeKey[]
 	}
 	return [
-		{...side, chest: [36 * swung.lead, 13, 0], grip: [1.08 * swung.lead, 1.45, 0.42], t: 0.35},
-		...(blow.at > 1.3 ? [{...side, t: 0.62}] : []),
+		{...swung.side, chest: [36 * swung.lead, 13, 0], grip: [1.08 * swung.lead, 1.45, 0.42], t: 0.35},
+		...(blow.at > 1.3 ? [{...swung.side, t: 0.62}] : []),
 		{
-			...side,
+			...swung.side,
 			chest: [52 * swung.lead, 13, 7 * swung.lead],
 			grip: [1.47 * swung.lead, swung.low ? 1.19 : 1.63, 0.42],
 			t: blow.at - 0.18

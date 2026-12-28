@@ -56,6 +56,8 @@ export class Actors {
 	// Under the feet of the Doorman nearest to him the ground is dark: place and width of both.
 	readonly heavy = new Float32Array(8)
 	private readonly paving: Paving
+	private lit = Infinity
+	private pressed = Infinity
 
 	constructor(cast: CastRenderer) {
 		this.cast = cast
@@ -100,8 +102,8 @@ export class Actors {
 		}
 		this.cage[3] = 0
 		this.heavy.set(NOBODY)
-		const lit = {far: Infinity}
-		const pressed = {far: Infinity}
+		this.lit = Infinity
+		this.pressed = Infinity
 		for (const one of seen) {
 			const dressed = this.dress(one)
 			dressed.drapes.advance(one.body.time - dressed.time, seconds)
@@ -111,20 +113,24 @@ export class Actors {
 			pose.colour = one.colour
 			pose.ink = one.ink
 			pose.light *= 1 - one.ink
-			const far = Math.hypot(one.at.x - eye.x, one.at.z - eye.z)
-			if (pose.light > 0 && far < lit.far) {
-				lit.far = far
-				this.shine(one, pose)
-			}
-			if (one.body.rig.build.weapon.gate && one.ink === 0 && far < pressed.far) {
-				pressed.far = far
-				this.press(pose)
-			}
+			this.marks(one, pose, Math.hypot(one.at.x - eye.x, one.at.z - eye.z))
 			this.cast.write(one.nth, LOOKS[one.body.kind.name], one.nth === 0 ? arrival.settle(pose) : pose)
 			if (Predicate.isNotUndefined(hero)) this.veil(one, across(eye, hero.at, one))
 		}
 		this.paving.hear(line.events, line.now / 1000)
 		this.paving.show(line.now / 1000)
+	}
+
+	// What the nearest of a kind does to the ground round him.
+	private marks(one: Standing, pose: ActorPose, far: number) {
+		if (pose.light > 0 && far < this.lit) {
+			this.lit = far
+			this.shine(one, pose)
+		}
+		if (one.body.rig.build.weapon.gate && one.ink === 0 && far < this.pressed) {
+			this.pressed = far
+			this.press(pose)
+		}
 	}
 
 	private press(pose: ActorPose) {

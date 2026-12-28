@@ -290,7 +290,7 @@ export class Slab extends Blade {
 		for (const arm of this.body.rig.arms) arm.grip.add(by)
 	}
 
-	private settle() {
+	private sits() {
 		this.ends()
 		this.hang(0)
 	}
@@ -316,7 +316,7 @@ export class Slab extends Blade {
 			this.by.difference(this.held, this.spot)
 			for (const arm of this.body.rig.arms) arm.grip.add(this.by)
 		}
-		this.settle()
+		this.sits()
 	}
 
 	private get wedged() {
@@ -411,7 +411,7 @@ export class Slab extends Blade {
 	// Somebody or a wall holds it off its way: each hand slides along the rim before a forearm grows longer. Seen from the
 	// door the wrist's reach is a ball, which cuts one piece out of each edge.
 	regrip(options: {readonly moved: boolean}) {
-		if (options.moved) this.settle()
+		if (options.moved) this.sits()
 		const reach = this.body.rig.build.arm + this.body.rig.build.fore - 0.002
 		if (
 			Array.reduce(this.body.rig.arms, false, (some, arm) => {
@@ -482,12 +482,10 @@ export class Slab extends Blade {
 		this.ends()
 	}
 
-	protected override back(share: number) {
-		this.held.between(this.heldBefore, this.held, share)
-		this.turn.blend(this.turnBefore, this.turn, share)
+	protected override settle() {
 		this.slide()
 		this.take()
 		for (const arm of this.body.rig.arms) arm.reachOut()
-		this.settle()
+		this.sits()
 	}
 }

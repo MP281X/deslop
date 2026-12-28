@@ -3,16 +3,15 @@
 import {Array, Number, Option, pipe} from 'effect'
 
 import type {Picture} from './effects.ts'
+import {OnGround} from './on-ground.ts'
 import {DYE, MARK, grain, ink} from './pen.ts'
-import type {Pen} from './pen.ts'
 
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import type {Land} from '#rules/land.ts'
-import {clamp, f32, forRange, isFiniteNumber, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, f32, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // Seconds of the burst.
@@ -85,22 +84,14 @@ function placeOf(pose: ActorPose, bone: number, x: number, y: number, z: number)
 	return new Vec(a, b, c)
 }
 
-export class Keyhole {
+export class Keyhole extends OnGround {
 	private readonly across = new Vec()
 	private readonly along = new Vec()
-	private readonly land: Land
 	private readonly middle = new Vec()
-	private readonly pen: Pen
 	private readonly right = new Vec()
-	private readonly spot = new Vec()
 	// Since when it burns.
 	private readonly turned = new WeakMap<Fighter, number>()
 	private readonly up = new Vec()
-
-	constructor(pen: Pen, land: Land) {
-		this.pen = pen
-		this.land = land
-	}
 
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'turn') return
@@ -230,8 +221,11 @@ export class Keyhole {
 			const from = row[nth]?.at ?? this.middle
 			const at = this.spot.between(from, row[Number.increment(nth)]?.at ?? from, share)
 			const far = Number.increment(Number.decrement(6 / larger(1.1, one.at.y + 6 - at.y)) * go)
-			const ground = this.land.floor(x + (at.x - x) * far, z + (at.z - z) * far, one.at.y)
-			point.put(x + (at.x - x) * far, (isFiniteNumber(ground) ? ground : one.at.y) + 0.022, z + (at.z - z) * far)
+			point.put(
+				x + (at.x - x) * far,
+				this.heightAt(x + (at.x - x) * far, z + (at.z - z) * far, one.at.y) + 0.022,
+				z + (at.z - z) * far
+			)
 			point.setTip(widthAt(row, nth, share) * far * (1 - 0.13 * grain(pull.nth + 3, i) ** 2))
 		})
 	}

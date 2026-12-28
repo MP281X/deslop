@@ -3,12 +3,11 @@
 import {Array, Number} from 'effect'
 
 import type {Picture} from './effects.ts'
+import {OnGround} from './on-ground.ts'
 import {DYE, MARK, grain, ink} from './pen.ts'
-import type {Pen} from './pen.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
-import type {Land} from '#rules/land.ts'
-import {clamp, forRange, isFiniteNumber, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // Half the broken ground, along the door and across it, in metres.
@@ -39,16 +38,8 @@ function rim(share: number) {
 	}
 }
 
-export class Cracks {
+export class Cracks extends OnGround {
 	private breaks: readonly Break[] = []
-	private readonly land: Land
-	private readonly pen: Pen
-	private readonly spot = new Vec()
-
-	constructor(pen: Pen, land: Land) {
-		this.pen = pen
-		this.land = land
-	}
 
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'crack') return
@@ -84,8 +75,7 @@ export class Cracks {
 	private lay(one: Break, ahead: number, aside: number, up = 0) {
 		const x = one.at.x + one.x * ahead + one.z * aside
 		const z = one.at.z + one.z * ahead - one.x * aside
-		const ground = this.land.floor(x, z, one.at.y)
-		return this.spot.put(x, (isFiniteNumber(ground) ? ground : one.at.y) + up, z)
+		return this.spot.put(x, this.heightAt(x, z, one.at.y) + up, z)
 	}
 
 	// Out in a tenth of a second, with two or three knees, and every other one with a branch.

@@ -4,13 +4,14 @@ import {Array, Number, Option, pipe} from 'effect'
 
 import type {Picture} from './effects.ts'
 import type {Embers} from './embers.ts'
+import {OnGround} from './on-ground.ts'
 import {DYE, MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
-import {clamp, forRange, isFiniteNumber, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {FLAT} from '#rules/swing.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -36,17 +37,13 @@ function hemAt(nth: number, along: number) {
 	return {ahead: lerp(hem.from[0], hem.to[0], along), aside: lerp(hem.from[1], hem.to[1], along), out: hem.out}
 }
 
-export class Flop {
+export class Flop extends OnGround {
 	private readonly embers: Embers
-	private readonly land: Land
 	private marks: readonly Mark[] = []
-	private readonly pen: Pen
-	private readonly spot = new Vec()
 	private readonly way = new Vec()
 
 	constructor(pen: Pen, land: Land, embers: Embers) {
-		this.pen = pen
-		this.land = land
+		super(pen, land)
 		this.embers = embers
 	}
 
@@ -88,8 +85,7 @@ export class Flop {
 	private lay(q: Lies, ahead: number, aside: number, up: number) {
 		const x = q.x + Math.sin(q.yaw) * ahead + Math.cos(q.yaw) * aside
 		const z = q.z + Math.cos(q.yaw) * ahead - Math.sin(q.yaw) * aside
-		const ground = this.land.floor(x, z, q.y)
-		return this.spot.put(x, (isFiniteNumber(ground) ? ground : q.y) + up, z)
+		return this.spot.put(x, this.heightAt(x, z, q.y) + up, z)
 	}
 
 	private shadow(one: Standing) {

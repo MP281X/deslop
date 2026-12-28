@@ -34,6 +34,8 @@ export type Encounter = {
 	readonly kind: number
 	readonly radius: number
 	readonly sand: boolean
+	// Another stands there as soon as nobody sees the fallen one. Who does not stay leaves it empty for a while.
+	readonly stays: boolean
 }
 export type Land = {
 	readonly back: (at: Vec) => boolean

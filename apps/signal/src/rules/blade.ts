@@ -355,9 +355,13 @@ export class Blade {
 	}
 
 	// The blade stands as deep as it bit when the picture stops; the move goes on from there.
-	protected back(share: number) {
+	private back(share: number) {
 		this.held.between(this.heldBefore, this.held, share)
 		this.turn.blend(this.turnBefore, this.turn, share)
+		this.settle()
+	}
+
+	protected settle() {
 		this.point()
 		this.hold(0)
 		this.measure()

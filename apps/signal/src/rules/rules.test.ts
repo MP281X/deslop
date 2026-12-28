@@ -312,7 +312,7 @@ describe('meeting in the square', () => {
 
 	it('leaves room for friends and offers the next arrival a fight even with a friend still beside the ink', () => {
 		const land = createTestLand()
-		const game = new Game({...land, encounters: [{at: land.start.foe, kind: 0, radius: 7, sand: false}]})
+		const game = new Game({...land, encounters: [{at: land.start.foe, kind: 0, radius: 7, sand: false, stays: true}]})
 		game.start(1)
 		game.encounter()
 		wait(game, 1)
@@ -335,7 +335,8 @@ describe('meeting in the square', () => {
 			at: {x: 0, y: 0, yaw: Math.PI, z: nth * 200},
 			kind: nth % ENEMY_KINDS.length,
 			radius: 7,
-			sand: false
+			sand: false,
+			stays: true
 		}))
 		const game = new Game({...land, encounters, floor: Function.constant(0)})
 		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
@@ -432,7 +433,7 @@ describe('friends help each other up', () => {
 	it('gets up away from every enemy, and none of them follows him out of its ground', () => {
 		const land = createTestLand()
 		const at = {x: 0, y: land.floor(0, 50, 99), yaw: 0, z: 50}
-		const game = new Game({...land, encounters: [{at, kind: 0, radius: 7, sand: false}]})
+		const game = new Game({...land, encounters: [{at, kind: 0, radius: 7, sand: false, stays: true}]})
 		game.join(0, Option.some({...at, z: 46}))
 		game.encounter()
 		wait(game, 1)
@@ -463,14 +464,45 @@ describe('friends help each other up', () => {
 	})
 
 	it('raises an enemy where he belongs, whichever place he took', () => {
-		const encounters = Array.map([400, 0], x => ({at: {x, y: 0, yaw: 0, z: 0}, kind: 0, radius: 7, sand: false}))
+		const encounters = Array.map([400, 0], x => ({
+			at: {x, y: 0, yaw: 0, z: 0},
+			kind: 0,
+			radius: 7,
+			sand: false,
+			stays: true
+		}))
 		const game = new Game({...createTestLand(), encounters, floor: Function.constant(0)})
 		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 		game.encounter()
 		assert.isTrue(game.v[FRIENDS]?.on)
 		fell(game, 0)
 		wait(game, AID.wipe)
-		assert.isBelow(game.v[FRIENDS]?.x ?? Infinity, 20)
+		assert.isBelow(game.v[FRIENDS].x, 20)
+	})
+
+	it('leaves the ground of a defeated boss empty for three minutes, even after a wipe', () => {
+		const at = {x: 0, y: 0, yaw: 0, z: 0}
+		const game = new Game({
+			...createTestLand(),
+			encounters: [{at, kind: 4, radius: 13, sand: false, stays: false}],
+			floor: Function.constant(0)
+		})
+		game.join(0, Option.some({...at, x: 9}))
+		game.encounter()
+		fell(game, FRIENDS)
+		wait(game, 1)
+		fell(game, 0)
+		wait(game, AID.wipe)
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS]?.dead)
+		game.leave(FRIENDS)
+		wait(game, 170 * HZ)
+		game.join(1, Option.some({...at, x: -9}))
+		game.encounter()
+		assert.isFalse(game.v[FRIENDS].on)
+		wait(game, 11 * HZ)
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS].on)
 	})
 })
 
