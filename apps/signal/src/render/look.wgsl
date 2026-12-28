@@ -162,7 +162,7 @@ fn distant(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f)->vec4f{
  let d=distance(w,frame.eye.xyz);var c=drawn.rgb;
  if(drawn.a<1.){c=mix(farPaint(albedo,w,n,uv,d),c,drawn.a);}
  if(paintOnly){return vec4f(c,1.);}
- return vec4f(mix(farInk(c),c,here),1.);
+ return vec4f(murky(mix(farInk(c),c,here),d,here),1.);
 }
 // Into the picture. The last bit of blue tells land (0) from things (1).
 fn laid(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f,thing:f32)->vec4f{
@@ -1205,7 +1205,7 @@ fn farPaint(colour:vec3f,w:vec3f,n:vec3f,uv:vec2f,distance_:f32)->vec3f{
  let q=log2(max(distance_,60.)/60.)*1.15+load*.16;let step_=floor(q)+smoothstep(.72,1.,fract(q));
  let toward=pow(max(dot(normalize(v),frame.sun.xyz)*.5+.5,0.),5.);
  let haze=mix(frame.fog.rgb,pal.s1.rgb,.25)+sunlit()*toward*.22;
- return murky(mix(c,haze,clamp(1.-exp(-.23*step_*(1.+.5*frame.mode.y)),0.,.93)),distance_,1.);
+ return mix(c,haze,clamp(1.-exp(-.23*step_*(1.+.5*frame.mode.y)),0.,.93));
 }
 // END painter
 
@@ -1815,7 +1815,7 @@ fn drafted(p:vec2f)->vec4f{
  let d=100./max(e0,1e-5);
  let broken=smoothstep(.27,.36,hand.g+.22*(nib-.5));
  let ink=mix(pal.line.rgb,frame.fog.rgb*.62,.12+.60*smoothstep(180.,2600.,d));
- return vec4f(mix(c,ink,min(1.,line*1.7)*broken*(1.-.85*smoothstep(700.,4000.,d))*(1.-frame.fog.w)),c0.a);
+ return vec4f(mix(c,ink,min(1.,line*1.7)*broken*(1.-.85*smoothstep(700.,4000.,d))),c0.a);
 }
 @fragment fn timber(corner:Thin)->@location(0) vec4f{let i=opened(corner);
  takeSide(i.w);
@@ -2370,7 +2370,7 @@ fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 }
 fn groundPaint(i:Surface)->vec4f{
  if(takeFar(i.w)){
-  if(drawn.a>=1.){return vec4f(mix(farInk(drawn.rgb),drawn.rgb,here),1.);}
+  if(drawn.a>=1.){return vec4f(murky(mix(farInk(drawn.rgb),drawn.rgb,here),distance(i.w,frame.eye.xyz),here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
  }
  return tideLine(i.w,landHand(i));
