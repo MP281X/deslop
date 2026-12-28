@@ -3,7 +3,7 @@ import {Effect, Function, Schema, Struct, pipe, Option} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {RpcUser} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 
 export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: unique symbol}>()('NotesError', {
@@ -298,4 +298,4 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
 	// Deletes the note for good; one already gone fails, and one yet to arrive is refused then.
 	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Void})
-).middleware(RpcMember)
+).middleware(RpcUser)

@@ -1,9 +1,9 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
-import {Effect, Layer, Option, Redacted, Schema, Stream} from 'effect'
+import {Effect, Function, Layer, Option, Redacted, Schema, Stream} from 'effect'
 
 import {FigureScene} from '@deslop/components/widget'
-import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
+import {Callers, NOBODY, identifyRequestOf} from '@deslop/runtime/server/callers'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {Origins} from '@deslop/runtime/server/origins'
@@ -18,8 +18,13 @@ import {gatewayNotifications} from '#ai-metering/notifications.ts'
 import {aiProxyHttp} from '#ai-proxy/handlers.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
 import {AllowedAccount, GitHub} from '#github/server.ts'
+import {guestsHttp} from '#guests/handlers.ts'
+import {Guests} from '#guests/server.ts'
 import {identityHttp} from '#identity/handlers.ts'
 import {Identity} from '#identity/server.ts'
+import {Machine} from '#machine/server.ts'
+import {peopleHttp} from '#people/handlers.ts'
+import {People} from '#people/server.ts'
 import {sessionsHttp} from '#sessions/handlers.ts'
 import {Sessions} from '#sessions/server.ts'
 import {signInsHttp} from '#sign-ins/handlers.ts'
@@ -28,8 +33,34 @@ import {Tailnet} from '#tailnet/server.ts'
 import {gatewayToolHandlers, gatewayTools} from '#wall/mcp.ts'
 import {GatewayWall} from '#wall/server.ts'
 
-// Gateway names every caller, its own included, by cookie session or by Tailscale account.
-const layerIdentity = Identity.layer.pipe(Layer.provideMerge(Tailnet.layer), Layer.provideMerge(Sessions.layer))
+// Gateway names every caller, its own included, by cookie session, by Tailscale account or by who on this machine holds the connection.
+const layerIdentity = Identity.layer.pipe(
+	Layer.provideMerge(Layer.mergeAll(Guests.layer, Machine.layer, Tailnet.layer, People.layer)),
+	Layer.provideMerge(Sessions.layer)
+)
+
+// What the apps ask Gateway over their connection, Gateway's own pages ask here.
+const callers = Layer.provide(
+	Layer.effect(
+		Callers,
+		Effect.gen(function* () {
+			const guests = yield* Guests
+			const identity = yield* Identity
+			const people = yield* People
+			return Callers.of({
+				approved: people.approved,
+				glimpse: Effect.fnUntraced(function* (headers) {
+					return Option.getOrElse(yield* Effect.option(identity.caller(headers, 'verify')), Function.constant(NOBODY))
+				}),
+				hearEnded: (yield* Sessions).ended,
+				identify: identity.caller,
+				invite: guests.invite,
+				refresh: identity.caller
+			})
+		})
+	),
+	layerIdentity
+)
 
 // Without a domain every caller is the developer, and nobody signs in.
 const signIns = Layer.unwrap(
@@ -44,14 +75,19 @@ const signIns = Layer.unwrap(
 	)
 )
 
-const handlers = WallRpcs.toLayer(
+const group = WallRpcs.user
+
+const handlers = group.toLayer(
 	Effect.map(GatewayWall, wall =>
-		WallRpcs.of({
-			'wall.act': input => Effect.flatMap(CurrentUser, user => wall.act(user.id, input)),
+		group.of({
+			'wall.act': input => Effect.flatMap(CurrentUser, user => wall.act(user, input)),
 			'wall.watch': (_, options) =>
 				Stream.unwrap(
 					Effect.map(CurrentUser, user =>
-						wall.watch(user.id, Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value))
+						wall.watch(
+							user,
+							Option.map(identifyRequestOf('gateway', options.headers, 'verify').session, Redacted.value)
+						)
 					)
 				)
 		})
@@ -59,39 +95,43 @@ const handlers = WallRpcs.toLayer(
 )
 
 runApp({
-	auth: Effect.gen(function* () {
-		const identity = yield* Identity
-		// What the apps hear over their connection, Gateway's own pages hear here.
-		return Auth.makeContext(identity.caller, identity.caller, (yield* Sessions).ended)
-	}).pipe(Layer.effectContext, Layer.provide(layerIdentity)),
+	access: 'user',
+	callers,
+	everyone: true,
 	icon,
 	routes: Layer.provide(
 		Layer.mergeAll(
 			gatewayNotifications,
 			aiProxyHttp,
+			guestsHttp,
 			identityHttp,
+			peopleHttp,
 			sessionsHttp,
 			signIns,
 			layerWidget(
 				widgetOf(FigureScene),
-				Effect.map(GatewayWall, wall => Effect.flatMap(CurrentUser, user => wall.widget(user.id)))
+				Effect.map(GatewayWall, wall => Effect.flatMap(CurrentUser, user => wall.widget(user.id))),
+				'user'
 			),
-			layerRpc({group: WallRpcs, handlers}),
+			layerRpc({group, handlers}),
 			layerMcp({
+				// One server holds every caller's session, which a crowd of others would push out: agents are the admin's.
+				access: {list_ai_keys: 'admin', read_ai_use: 'admin'},
 				handlers: gatewayToolHandlers,
 				instructions:
 					'Use list_ai_keys to see which AI provider keys the user saved and whether each still works, and read_ai_use for metered calls, cost and tokens by app and model, including since a given time.',
 				toolkit: gatewayTools
 			})
 		),
-		Layer.provideMerge(GatewayWall.layer, Layer.mergeAll(AiProxy.layer, layerIdentity))
+		Layer.provideMerge(GatewayWall.layer, AiProxy.layer)
 	),
 	settings: {
-		GITHUB_ADMINS: {description: 'The id of the one GitHub account let in', flag: 'admins', schema: AllowedAccount},
+		GITHUB_ADMINS: {description: "The id of the admin's GitHub account", flag: 'admins', schema: AllowedAccount},
 		GITHUB_CLIENT_ID: {
 			description: "The GitHub app's client id",
 			flag: 'github-client-id',
 			schema: Schema.NonEmptyString
 		}
-	}
+	},
+	shared: layerIdentity
 })

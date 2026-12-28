@@ -11,6 +11,7 @@ import {
 	Schedule,
 	Semaphore,
 	Stream,
+	String,
 	pipe
 } from 'effect'
 import type {Schema} from 'effect'
@@ -25,9 +26,9 @@ import {trackOutage} from '#client/outage.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
-import {AuthError, isDenied, outageUnlessRefused} from '#shared/auth.ts'
+import {Account, AuthError, isDenied, isWaiting, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
-import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
+import {ACCOUNT_PATH} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
@@ -41,7 +42,7 @@ export function readAccount(origin: string, headers: Headers.Input) {
 					return yield* AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 				}
 				if (response.status === 403) {
-					return yield* AuthError.make({message: 'This account is refused', reason: 'Refused'})
+					return yield* AuthError.make({message: yield* response.text, reason: 'Refused'})
 				}
 				return yield* okJson(Account)(response)
 			}),
@@ -166,22 +167,27 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(currentAtom, AsyncResult.fail(error))
 			registry.set(verifyingAtom, false)
 		})
-		return !browser
+		// The phone keeps asking whatever it was refused for, a page only while someone is to decide about its caller.
+		return !browser || isWaiting(error)
 	})
-	// Browser profiles can change accounts while a tab is closed. Bind the browser store, not the phone's saved view.
+	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so what names none there is dropped too; the phone's stays with the sign-in it always had, and a new one leaves an empty name to drop it by.
 	const bind = Effect.fnUntraced(function* (account: Account) {
 		const session: string = account.id
 		const found = yield* snapshots.storage.read('session')
 		if (Option.contains(found, session)) return
-		if (Option.isSome(found) || Option.isSome(yield* snapshots.storage.read('copy'))) yield* retire
+		const unnamed =
+			(browser || Option.isSome(found)) &&
+			(Option.isSome(yield* snapshots.storage.read('copy')) || Option.isSome(yield* snapshots.storage.read('outbox')))
+		if (Option.exists(found, String.isNonEmpty) || unnamed) yield* retire
 		yield* snapshots.storage.write('session', session)
 	})
 	const admit = Effect.fnUntraced(function* (account: Account, start: bigint, end: bigint) {
 		const before = registry.get(currentAtom)
 		const previous = AsyncResult.value(before)
 		const refused = Option.exists(AsyncResult.error(before), isDenied)
-		if (browser && !Option.contains(previous, account)) {
-			yield* Effect.catchTag(bind(account), 'SnapshotError', () => retire)
+		if (!Option.contains(previous, account)) {
+			// A locked phone cannot read whose copy it holds, and keeps it.
+			yield* Effect.catchTag(bind(account), 'SnapshotError', () => (browser ? retire : Effect.void))
 		}
 		if (registry.get(changingAtom)) return
 		misses.answered()
@@ -301,7 +307,17 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			if (Predicate.isUndefined(accepted) || departure !== MutableRef.get(departures) || !active(expected)) return false
 			yield* commits.withPermit(
 				Effect.uninterruptible(
-					Effect.suspend(() => (active(expected) ? Effect.andThen(recover, accepted) : Effect.fail(changed)))
+					Effect.catchTag(
+						Effect.gen(function* () {
+							if (!active(expected)) return yield* changed
+							yield* recover
+							yield* accepted
+							// Kept on the device, as the app may close before a server says who signed in.
+							if (Option.isNone(yield* snapshots.storage.read('session'))) yield* snapshots.storage.write('session', '')
+						}),
+						'SnapshotError',
+						() => Effect.fail(failedClear)
+					)
 				)
 			)
 			if (!active(expected)) return false

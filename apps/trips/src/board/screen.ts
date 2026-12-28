@@ -8,8 +8,8 @@ import {isDropped, isLive} from '@deslop/runtime/client/live-stream'
 import {unsent} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import type {Account} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import type {Account} from '@deslop/runtime/shared/schema'
 
 import {RpcContracts} from '#contracts.ts'
 

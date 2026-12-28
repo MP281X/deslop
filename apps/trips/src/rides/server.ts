@@ -26,7 +26,6 @@ import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {sharedRead} from '@deslop/runtime/server/shared-read'
-import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson, retryRead} from '@deslop/runtime/shared/fetch'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {withOutcome, answered} from '@deslop/runtime/shared/spans'
@@ -282,12 +281,8 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 				)
 			}),
 			// The rides the share is for, soonest first.
-			save: Effect.fn('Rides.save')(function* <E, R>(
-				userId: UserId,
-				id: ImportId,
-				source: Effect.Effect<BookingSource, E, R>
-			) {
-				yield* Effect.annotateCurrentSpan({channel: 'share', userId})
+			save: Effect.fn('Rides.save')(function* <E, R>(id: ImportId, source: Effect.Effect<BookingSource, E, R>) {
+				yield* Effect.annotateCurrentSpan('channel', 'share')
 				return yield* withOutcome(lock(id, saveOnce(id, source)))
 			}),
 			// The whole board now and after each change; a slow reader skips to the latest.

@@ -51,7 +51,7 @@ export class FaFlights extends Schema.Class<FaFlights, {readonly brand: unique s
 	flights: Schema.Array(FaFlight.fromFlightAware)
 }) {}
 
-// FlightAware lookups made in a month, so the monthly allowance holds across restarts.
+// FlightAware lookups made in a month, so the monthly allowance holds across restarts. Those made for the people the admin approved count together under `2026-12:people`, and nothing says for whom.
 export class Lookups extends Model.Class<Lookups>('Lookups')({calls: Schema.Int, month: Schema.String}) {
 	static readonly table = 'lookups'
 }

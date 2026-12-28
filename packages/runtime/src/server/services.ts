@@ -3,7 +3,7 @@ import {Array, Config, Effect, FileSystem, Option, Path, String, Struct, pipe} f
 import {executeProcess} from '#server/process.ts'
 
 // The apps' own slice, beside the app.slice where agents run: under contention the apps get ten times an agent's CPU share, and reclaim spares their first gigabyte. Both weigh only what the apps use, so idle apps take nothing from agents.
-const SLICE = 'deslop.slice'
+export const SLICE = 'deslop.slice'
 
 // systemd expands percent specifiers even inside a quoted argument.
 function systemdArgument(value: string) {

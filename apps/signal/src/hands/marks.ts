@@ -263,7 +263,7 @@ export class Marks {
 		)
 		if (one.nth === 0) {
 			const at = {x: scene.lens.left + 18, y: larger(scene.lens.corner + 8, 20)}
-			this.bar(life, {at, half: 2.8, k: 1.75, long: clamp(scene.lens.wide * 0.3, 112, 200), one}, scene)
+			this.bar(life, {at, half: 2.8, k: 1.75, long: scene.lens.life, one}, scene)
 			return
 		}
 		if (!scene.lens.holds(one.head)) return

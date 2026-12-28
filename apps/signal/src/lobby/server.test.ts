@@ -1,8 +1,24 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, Function, Match, Number, Option, Predicate, Result, Stream} from 'effect'
+import {
+	Array,
+	Effect,
+	Fiber,
+	Function,
+	Match,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Result,
+	Stream,
+	String,
+	Struct
+} from 'effect'
 
 import {TestClock} from 'effect/testing'
+
+import {CurrentGuest, GuestId} from '@deslop/runtime/shared/auth'
 
 import {archive, readLobby} from './checkpoint.ts'
 import {LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
@@ -132,6 +148,16 @@ function newLobby(enemies: number) {
 	game.start(0, enemies)
 	return new Lobby(game, new Game(createTestLand()))
 }
+
+// One browser, on one network inside a wider one.
+function guest(name: string, network: string, provider = `${network} provider`) {
+	return CurrentGuest.of({
+		id: GuestId.make(String.padStart(name, 32, '0')),
+		isAdmin: false,
+		networks: [network, provider]
+	})
+}
+const ALONE = guest('a', 'home')
 
 // The first state comes with the next step of the world.
 const soon = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) {
@@ -328,19 +354,53 @@ describe('one lobby', () => {
 			const client = {id: 4}
 			const key = SeatKey.make('friend-00000001')
 			const second = LobbyJoin.make({key: SeatKey.make('friend-00000002')})
-			const active = yield* Effect.forkChild(Stream.runDrain(service.join(LobbyJoin.make({key}), client)))
+			const active = yield* Effect.forkChild(Stream.runDrain(service.join(LobbyJoin.make({key}), client, ALONE)))
 			yield* TestClock.adjust('100 millis')
-			const denied = yield* service.join(second, client).pipe(Stream.runHead, soon, Effect.exit)
+			const denied = yield* service.join(second, client, ALONE).pipe(Stream.runHead, soon, Effect.exit)
 			assert.strictEqual(denied._tag, 'Failure')
 			yield* Fiber.interrupt(active)
-			const early = yield* service.join(second, client).pipe(Stream.runHead, soon, Effect.exit)
+			const early = yield* service.join(second, client, ALONE).pipe(Stream.runHead, soon, Effect.exit)
 			assert.strictEqual(early._tag, 'Failure')
 			yield* TestClock.adjust('1 second')
-			const first = Option.getOrThrow(yield* soon(Stream.runHead(service.join(LobbyJoin.make({key}), client))))
+			const first = Option.getOrThrow(yield* soon(Stream.runHead(service.join(LobbyJoin.make({key}), client, ALONE))))
 			assert.isTrue(Predicate.isTagged(first, 'Checkpoint'))
 			if (Predicate.isTagged(first, 'Checkpoint')) assert.strictEqual(first.slot, 0)
 			const afterLeave = yield* Effect.exit(service.input(LobbyInput.make({key, packet: new Uint8Array([99])})))
 			assert.strictEqual(afterLeave._tag, 'Success')
 		})
+	)
+
+	it.effect(
+		'one browser holds two places and one network six, so nobody fills the world alone',
+		Effect.fnUntraced(function* () {
+			const service = yield* makeWorldLobby(newLobby(0))
+			const count = MutableRef.make(0)
+			// Enters and stays; whether they got in.
+			const enter = Effect.fnUntraced(function* (who: CurrentGuest['Service']) {
+				const id = MutableRef.incrementAndGet(count)
+				const key = SeatKey.make(`friend-${String.padStart(`${id}`, 8, '0')}`)
+				const inside = yield* service
+					.join(LobbyJoin.make({key}), {id}, who)
+					.pipe(Stream.runDrain, Effect.forkScoped({startImmediately: true}))
+				yield* TestClock.adjust('100 millis')
+				return {inside, isIn: Predicate.isUndefined(inside.pollUnsafe())}
+			})
+			const tries = Effect.fnUntraced(function* (all: readonly CurrentGuest['Service'][]) {
+				return Array.map(yield* Effect.forEach(all, enter, {concurrency: 1}), Struct.get('isIn'))
+			})
+			const lena = guest('b', 'home')
+			const [first, second] = [yield* enter(lena), yield* enter(lena)]
+			assert.deepStrictEqual([first.isIn, second.isIn, (yield* enter(lena)).isIn], [true, true, false])
+			// A tab that closed keeps its place for a while, and theirs alone gives way to a new one.
+			yield* Fiber.interrupt(first.inside)
+			assert.deepStrictEqual(yield* tries([lena, lena]), [true, false])
+			const family = Array.makeBy(5, index => guest(`c${index}`, 'home'))
+			assert.deepStrictEqual(yield* tries(family), [true, true, true, true, false])
+			// Next door, where the same provider's homes are counted together.
+			const street = Array.makeBy(8, index => guest(`d${index}`, `home ${index % 2}`, 'home provider'))
+			assert.deepStrictEqual(yield* tries(street), [true, true, true, true, true, true, false, false])
+			assert.deepStrictEqual(yield* tries([guest('e', 'elsewhere')]), [true])
+			assert.deepStrictEqual(yield* tries(Array.replicate({...ALONE, isAdmin: true}, 3)), [true, true, true])
+		}, Effect.scoped)
 	)
 })

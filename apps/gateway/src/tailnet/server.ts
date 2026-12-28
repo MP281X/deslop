@@ -1,27 +1,10 @@
-import {networkInterfaces} from 'node:os'
+import {Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, String} from 'effect'
 
-import {
-	Array,
-	Cache,
-	Context,
-	Effect,
-	Exit,
-	Function,
-	Layer,
-	Option,
-	Predicate,
-	Record,
-	Result,
-	Schema,
-	String
-} from 'effect'
-
-import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {executeProcess} from '@deslop/runtime/server/process'
-import {AuthError, CLIENT_HEADER, outageUnlessRefused} from '@deslop/runtime/shared/auth'
+import {AuthError, outageUnlessRefused} from '@deslop/runtime/shared/auth'
 
 import {StatusJson, WhoisJson} from './contract.ts'
 
@@ -36,26 +19,6 @@ export function isTailnetAddress(address: string) {
 	return Option.exists(
 		Result.getSuccess(NetAddress.ipFromString(address)),
 		ip => IpNetwork.contains(V4, ip) || IpNetwork.contains(V6, ip)
-	)
-}
-
-export function isMachine(address: string) {
-	return Array.some(
-		Record.values(networkInterfaces()),
-		entries => Predicate.isNotUndefined(entries) && Array.some(entries, entry => entry.address === address)
-	)
-}
-
-const Asked = Symbol('@deslop/gateway/tailnet/server/Machine')
-
-// Proof that an app on this machine is asking. Only machineCaller makes one, so Gateway's machine-only answers cannot be served to anyone else.
-export type Machine = {readonly [Asked]: true}
-
-export function machineCaller(headers: Headers.Headers, message: string) {
-	return Effect.filterOrFail(
-		Effect.succeed<Machine>({[Asked]: true}),
-		() => isMachine(headers[CLIENT_HEADER] ?? ''),
-		() => AuthError.make({message, reason: 'Refused'})
 	)
 }
 

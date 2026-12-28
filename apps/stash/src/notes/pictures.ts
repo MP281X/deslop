@@ -161,7 +161,9 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 		const kept = yield* pipe(
 			yield* rows.picture(key),
 			Option.filter(found => Option.isNone(asked.revision) || Option.contains(asked.revision, found.folder)),
-			Effect.fromOption(() => answered(NotesError.make({message: 'This note has no such picture.'})))
+			Effect.fromOption(() =>
+				answered(NotesError.make({message: 'This note has no such picture.', reason: Option.some('Removed')}))
+			)
 		)
 		const file = fileOf(kept, key)
 		const drawn = yield* asked.draw.pipe(

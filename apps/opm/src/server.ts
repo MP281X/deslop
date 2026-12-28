@@ -9,10 +9,11 @@ import {RpcContracts} from '#contracts.ts'
 
 import icon from './icon.svg'
 
+import {Crawl} from '#chapters/crawl.ts'
 import {chapterNotifications} from '#chapters/notifications.ts'
 import {Chapters} from '#chapters/server.ts'
 import {opmWidget} from '#chapters/widget.ts'
-import {covers} from '#library/server.ts'
+import {Covers, covers} from '#library/server.ts'
 import {scans} from '#reader/server.ts'
 
 const handlers = RpcContracts.toLayer(
@@ -36,16 +37,22 @@ const widget = layerWidget(
 			const progress = yield* Effect.flatMap(Stream.runHead(chapters.progress), Effect.fromOption)
 			return opmWidget(yield* Effect.fromOption(shelf.entries), progress, yield* DateTime.now)
 		})
-	)
+	),
+	'user'
 )
 
+// The site is crawled and its covers are drawn once for everybody.
+const shared = Layer.provideMerge(Covers.layer, Crawl.layer)
+
 runApp({
+	access: 'user',
 	icon,
 	routes: layerRpc({group: RpcContracts, handlers}).pipe(
 		Layer.merge(scans),
 		Layer.merge(covers),
 		Layer.merge(widget),
 		Layer.merge(chapterNotifications),
-		Layer.provide(Layer.provideMerge(Chapters.layer, Chapters.migrations))
-	)
+		Layer.provide(Chapters.layer)
+	),
+	shared
 })

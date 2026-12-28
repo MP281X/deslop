@@ -20,13 +20,14 @@ import type {View} from 'effect/ui'
 
 import {APP_NAMES, SIGN_IN_APPS, STARTER_TINTS} from './apps.gen.ts'
 import type {AppName} from './apps.gen.ts'
-import {DELETE, SIGN_OUT, appTitle} from './components.ts'
+import {DELETE, REMOVE, SIGN_OUT, appTitle} from './components.ts'
 import {compactCountFormat, countFormat, dayOf, hourSpan, inZone, isSameDay, nounOf} from './format.ts'
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {WallRange} from './range.ts'
+import type {ShellProblem} from './shell.ts'
 import {FAILED, Squares} from './squares.ts'
 import {APP_TINTS} from './tokens.ts'
 import type {Scheme} from './tokens.ts'
@@ -161,23 +162,33 @@ export const TileActionId = Schema.String.pipe(Schema.brand('TileActionId'))
 // What the button of a tile that `takes` presses.
 export const PASTE = TileActionId.make('paste')
 
-// What stands for a tile or one of its shares: an app's own icon, a company's logo, another picture's data, or a symbol in the screen's own colour.
+// What stands for a tile or one of its shares: an app's own icon, a company's logo, another picture's data, a person's picture, or a symbol in the screen's own colour.
 export type TileMark = typeof TileMark.Type
 export const TileMark = Schema.TaggedUnion({
 	App: {app: Schema.String},
 	Brand: {brand: Brand},
 	Logo: {source: Schema.String},
+	Person: {name: Schema.String, source: Schema.String},
 	Symbol: {symbol: SymbolName}
 })
 
-// What ends for good once its question is answered: a delete, or a sign-out.
+// What is pressed on a tile at once, without a question and without opening it.
+export class TileAct extends Schema.Class<TileAct, {readonly brand: unique symbol}>('components/TileAct')({
+	id: TileActionId,
+	label: Schema.String,
+	// The one most likely meant, on the accent.
+	leads: Schema.Boolean,
+	symbol: SymbolName
+}) {}
+
+// What ends for good once its question is answered: a delete, a sign-out, or somebody's access.
 export class TileRemoval extends Schema.Class<TileRemoval, {readonly brand: unique symbol}>('components/TileRemoval')({
 	id: TileActionId,
-	kind: Schema.Literals(['delete', 'signOut']),
+	kind: Schema.Literals(['delete', 'remove', 'signOut']),
 	question: Schema.String
 }) {
 	static act(removal: TileRemoval) {
-		return removal.kind === 'delete' ? DELETE : SIGN_OUT
+		return {delete: DELETE, remove: REMOVE, signOut: SIGN_OUT}[removal.kind]
 	}
 }
 
@@ -222,6 +233,8 @@ export class TilePart extends Schema.Class<TilePart, {readonly brand: unique sym
 
 // One thing a screen watches. Its mark alone names it on the wall; its name is what VoiceOver reads and the opened tile's title.
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
+	// What decides about it, pressed on its row itself as well as opened.
+	acts: Schema.Array(TileAct).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	// On the corner of its mark, such as the device a browser runs on. The iPhone draws it, as a web row says its name.
 	badge: Schema.OptionFromOptionalKey(SymbolName).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// What its row in a list ends with while it is fine or its trouble is past, where that is not its figure and words, such as 110 MB. The iPhone draws none.
@@ -356,9 +369,9 @@ export function standingFailures<F extends Failure>(
 	)
 }
 
-// The kind of tile a screen stands small under the others, in place of any that holds them.
+// The kinds of tile a screen stands small under the others, in place of any that holds them.
 export type SmallTiles = {
-	readonly kind: string
+	readonly kinds: Array.NonEmptyReadonlyArray<string>
 	// About how many, for the shapes before the first answer.
 	readonly likely: number
 }
@@ -404,7 +417,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 					kind: pipe(
 						small,
 						Option.filter(() => bare && at >= tiles),
-						Option.map(Struct.get('kind'))
+						Option.map(found => Array.headNonEmpty(found.kinds))
 					),
 					name: bare ? '' : appTitle(id),
 					words: ''
@@ -485,7 +498,11 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return Wall.make({
 			squares: wall.squares,
 			tiles: Array.map(wall.tiles, tile =>
-				Tile.make({...Struct.omit(tile, ['removal', 'takes', 'url']), cause: Option.as(tile.cause, ''), facts: []})
+				Tile.make({
+					...Struct.omit(tile, ['acts', 'removal', 'takes', 'url']),
+					cause: Option.as(tile.cause, ''),
+					facts: []
+				})
 			)
 		})
 	}
@@ -517,12 +534,7 @@ export type WallScreenOptions = {
 	readonly failureDismiss: Press
 	readonly notice: Option.Option<string>
 	readonly opened: Option.Option<string>
-	readonly problem: Option.Option<{
-		readonly back: boolean
-		readonly signIn: boolean
-		readonly signInFailed: boolean
-		readonly text: string
-	}>
+	readonly problem: Option.Option<ShellProblem>
 	readonly question: Option.Option<QuestionOptions>
 	// The range the page is asked for and how another is chosen, where its app has them.
 	readonly range: Option.Option<{

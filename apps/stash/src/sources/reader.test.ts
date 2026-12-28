@@ -4,6 +4,8 @@ import {Number, Array, Effect, Option, Ref, Result} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
+
 import {readPublicArticle} from './reader.ts'
 
 const ARTICLE = 'https://example.com/articles/a-plain-post'
@@ -37,6 +39,7 @@ it.effect(
 					Ref.update(requests, Array.append(url.href))
 				).pipe(
 					Effect.provideService(Dns.Dns, dns),
+					Effect.provideService(Origins, originsOn('example.test', 'stash')),
 					Effect.result,
 					Effect.map(Result.getFailure),
 					Effect.map(Option.flatMap(error => error.reason))
