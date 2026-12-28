@@ -79,8 +79,7 @@ a:focus-visible {
 	margin-inline: auto;
 }
 .bar,
-nav,
-.intro {
+nav {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -102,9 +101,10 @@ img {
 	width: 100%;
 	height: auto;
 }
-/* Black lettering keeps its paper when the visitor's own colours turn the page dark. */
-h1 img {
-	background: var(--paper);
+/* Black ink keeps its paper when the visitor's own colours turn the page dark. */
+h1 img,
+.intro::after {
+	background-color: var(--paper);
 	forced-color-adjust: none;
 }
 nav {
@@ -132,6 +132,7 @@ nav a::before {
 }
 /* Paper gets the drawings too. */
 .map,
+.intro,
 li {
 	-webkit-print-color-adjust: exact;
 	print-color-adjust: exact;
@@ -188,36 +189,45 @@ li::before {
 	position: absolute;
 	opacity: 0;
 }
+/* The title and the mascot share one size, a tenth of the line, so they never meet and look the same at every width. */
 .intro {
-	flex-wrap: wrap;
-	gap: 0.5rem 1.5rem;
-	overflow-x: clip;
-	margin: clamp(1.125rem, 3cqw, 2.25rem) var(--edge);
+	--title: min((100cqw - 2 * var(--edge)) * 0.103, 5rem);
+	position: relative;
+	margin: clamp(1.375rem, 3cqw, 2.25rem) var(--edge) clamp(1.625rem, 3cqw, 2.25rem);
+	padding-bottom: 0.26em;
+	border-bottom: 1.5px solid var(--ink);
 	color: var(--red);
-	font-size: clamp(1.25rem, 0.9rem + 2.6cqw, 3rem);
+	font-size: var(--title);
 	font-weight: 700;
-	line-height: 1.02;
+	line-height: 1.04;
 	letter-spacing: -0.035em;
 }
-.edition {
-	position: relative;
-	color: var(--ink);
-	font-size: clamp(0.6875rem, 1.9cqw, 1rem);
-	font-weight: 400;
-	letter-spacing: 0;
-	text-align: center;
-	text-transform: uppercase;
-}
-/* The line between the two; when the edition wraps under the title it falls outside and goes unseen. */
-.edition::before {
+/* The mascot stands on the line, behind the words should a visitor's own lettering run wider. */
+.intro::after {
 	content: '';
 	position: absolute;
-	inset: 0 auto 0 calc(-1 * clamp(0.5rem, 2cqw, 1.5rem));
-	border-left: 1px solid #cfc8ba;
+	z-index: -1;
+	right: 0;
+	bottom: 0;
+	width: 3.88em;
+	aspect-ratio: 800 / 517;
+	background-image: url('./mascot.webp');
+	background-size: 100% 100%;
+}
+/* Enlarged text grows the word up to the mascot. */
+.edition {
+	margin-top: calc(var(--title) * 0.38);
+	color: var(--ink);
+	font-size: min(clamp(0.9375rem, 4.2cqw, 2.1875rem), 7cqw);
+	font-weight: 400;
+	line-height: 1;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
 }
 .edition b {
-	display: block;
-	font-size: clamp(1.3125rem, 3.4cqw, 2.5rem);
+	font-size: var(--title);
+	line-height: 1;
+	letter-spacing: -0.035em;
 }
 .programme,
 .menu,
