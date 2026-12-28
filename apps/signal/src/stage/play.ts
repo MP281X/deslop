@@ -17,6 +17,8 @@ import {
 	pipe
 } from 'effect'
 
+import type {HttpClient} from 'effect/http'
+
 import type {OpeningScreen} from './opening.ts'
 import {playerOf} from './player.ts'
 import {markStartPhase} from './start-record.ts'
@@ -187,7 +189,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
 	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
 	return yield* Effect.gen(function* () {
-		const runStretch = yield* FiberSet.makeRuntime()
+		const runStretch = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 		const lost = yield* Deferred.make<string>()
 		const models = yield* Fiber.join(forms)
 		const backend: WorkerBackend = yield* createWorkerBackend(models)
@@ -360,6 +362,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						cam,
 						clock: focus.seconds,
 						events,
+						metres,
 						pose: nth => world.actors.pose(nth),
 						seconds,
 						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),
@@ -393,6 +396,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						Effect.flatMap(program => program.makeEffects(engine, world.localGame.land)),
 						Effect.map(fx => {
 							paint.current = Option.some(fx)
+							runStretch(Effect.ignore(fx.grow, {log: 'Warn', message: 'Wheat could not be loaded'}))
 						}),
 						Effect.tapCause(cause => Deferred.succeed(lost, Cause.pretty(cause))),
 						Effect.ignore({log: 'Error', message: 'Fight could not be drawn'})

@@ -2,7 +2,10 @@
 // those the camera sees, including corrections between server frames.
 import {Array, Effect, Option, pipe} from 'effect'
 
+import type {HttpClient} from 'effect/http'
+
 import {Blade} from './blade.ts'
+import {makeBirds, makeWheat} from './country.ts'
 import {Impacts} from './impact.ts'
 import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
@@ -26,6 +29,7 @@ export type Picture = {
 	readonly cam: CameraTuple
 	readonly clock: number
 	readonly events: readonly WireEvent[]
+	readonly metres: number
 	readonly pose: (nth: number) => Option.Option<ActorPose>
 	readonly seconds: number
 	readonly slot: number
@@ -34,6 +38,7 @@ export type Picture = {
 }
 export type Effects = {
 	readonly draw: (pass: GPURenderPassEncoder) => void
+	readonly grow: Effect.Effect<void, unknown, HttpClient.HttpClient>
 	readonly update: (frame: Picture) => RenderStateOptions
 }
 
@@ -120,16 +125,23 @@ class Fight {
 export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Land) {
 	const pen = new Pen()
 	const fight = new Fight(pen, land, engine)
-	const [weather, draw] = yield* Effect.all(
-		[makeWeather(engine), makeProgram(engine, pen, fight.prints, fight.stains.ground)],
+	const [birds, weather, draw] = yield* Effect.all(
+		[makeBirds(engine), makeWeather(engine), makeProgram(engine, pen, fight.prints, fight.stains.ground)],
 		{concurrency: 'unbounded'}
 	)
+	const crop = {field: Option.none<{draw: (pass: GPURenderPassEncoder) => void; update: (frame: Picture) => void}>()}
 	return {
 		draw(pass) {
+			birds(pass)
+			Option.map(crop.field, wheat => wheat.draw(pass))
 			weather.draw(pass)
 			draw(pass)
 		},
+		grow: Effect.map(makeWheat(engine), wheat => {
+			crop.field = Option.some(wheat)
+		}),
 		update(frame) {
+			Option.map(crop.field, wheat => wheat.update(frame))
 			const state = fight.update(frame)
 			weather.lightning.update(frame)
 			weather.gust.update(frame, one => one.body.kind.foe && fight.blade(one.body).sign !== 0)
