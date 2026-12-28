@@ -371,9 +371,34 @@ export class Phone {
 		return this.puppets[slot] ?? Option.none<Puppet>()
 	}
 
+	// Clear stale remote puppet history and lateness baselines on reconnect or after a long pause.
+	resetDisplay() {
+		forRange(0, FRIENDS, slot => {
+			if (slot === this.slot) return
+			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+				puppet.hide()
+			})
+		})
+		this.playTick = -Infinity
+		this.lastPresentMs = 0
+		this.winMinOffset = Infinity
+		this.prevMinOffset = Infinity
+		this.winStartMs = 0
+		this.lastNewsMs = 0
+		this.peakLateMs = 0
+	}
+
 	// Called when a JOURNAL packet advances closed.m.tick, to track downlink unevenness.
 	newsArrived(nowMs: number) {
 		const offset = nowMs - (this.closed.m.tick * 1000) / HZ
+		if (this.lastNewsMs > 0 && nowMs - this.lastNewsMs > 1000) {
+			this.winMinOffset = offset
+			this.prevMinOffset = offset
+			this.winStartMs = nowMs
+			this.peakLateMs = 0
+			this.lastNewsMs = nowMs
+			return
+		}
 		if (this.lastNewsMs > 0) {
 			const elapsedSec = larger(0, (nowMs - this.lastNewsMs) / 1000)
 			this.peakLateMs = larger(0, this.peakLateMs - elapsedSec * JITTER_DECAY)
@@ -395,10 +420,10 @@ export class Phone {
 
 	// Advance confirmed-time playback for remote friends and display interpolation for self & enemies.
 	present(pictureMs: number) {
+		const paused = this.lastPresentMs > 0 && pictureMs - this.lastPresentMs > 500
 		const dt = this.lastPresentMs === 0 ? 1 / 60 : clamp((pictureMs - this.lastPresentMs) / 1000, 0.001, 0.1)
 		this.lastPresentMs = pictureMs
 		const head: number = this.closed.m.tick
-		const targetDelayTicks = (this.friendDelayMs * HZ) / 1000
 
 		// Compute fastest active remote friend speed so catch-up never exceeds speed * dt + 2.2 cm.
 		const bounds = {maxSpeed: 0, oldest: head}
@@ -413,9 +438,15 @@ export class Phone {
 			})
 		})
 
-		if (this.playTick === -Infinity) {
-			this.playTick = head - targetDelayTicks
+		if (this.playTick === -Infinity || paused || head - this.playTick > 72) {
+			if (this.playTick > -Infinity) {
+				this.resetDisplay()
+				this.lastPresentMs = pictureMs
+				this.recordFriends(head)
+			}
+			this.playTick = head - (this.friendDelayMs * HZ) / 1000
 		} else {
+			const targetDelayTicks = (this.friendDelayMs * HZ) / 1000
 			const err = head - this.playTick - targetDelayTicks
 			const safeCatchRate = clamp(1 + 0.012 / larger(0.05, bounds.maxSpeed * dt), 1, 1.85)
 			const rate =
@@ -469,12 +500,21 @@ export class Phone {
 		})
 		const jitter = Number.round(this.windowJitterMs, 0)
 		if (window.ends) this.windowJitterMs = 0
-		return {delay: Number.round(this.friendDelayMs, 0), jitter, jump: Number.round(peak.jump * 100, 1)}
+		return {
+			delay:
+				this.playTick > -Infinity
+					? Number.round(larger(0, ((this.closed.m.tick - this.playTick) * 1000) / HZ), 0)
+					: Number.round(this.friendDelayMs, 0),
+			jitter,
+			jump: Number.round(peak.jump * 100, 1)
+		}
 	}
 
 	// Somebody came or left, or it was not what the server has. What is shown goes on from where it is.
 	realign(seed: Float64Array) {
+		const prevTick: number = this.closed.m.tick
 		this.resume(seed)
+		if (Math.abs(this.closed.m.tick - prevTick) > WAIT) this.resetDisplay()
 		this.recordFriends(this.closed.m.tick)
 		this.dirty = true
 		clearTicks(this.ranTick)

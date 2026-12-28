@@ -190,15 +190,11 @@ export class LobbyLink {
 		if (froze) this.unheardSinceMs = now
 		Option.map(this.phone, phone => {
 			// Lead the server clock by one-way trip, observed jitter, frame cadence and one block so inputs arrive on time
-			// without pushing enemy announcements or replay work further ahead than needed.
+			// without missing presses or pushing enemy announcements further ahead than needed.
 			const oneWayMs = (this.pingMs < Infinity ? this.pingMs : 40) * 0.5
-			const frameLead = this.frameMs > 20 ? Math.ceil(((this.frameMs - 16) * HZ) / 1000) : 0
-			const jitterLead = this.rttJitterMs > 4 ? Math.ceil((Number.min(50, this.rttJitterMs) * HZ) / 1000) : 0
-			const lead = clamp(
-				Math.ceil((oneWayMs * HZ) / 1000) + jitterLead + Number.increment(BLOCK) + frameLead,
-				BLOCK,
-				WAIT
-			)
+			const frameLead = Math.ceil((this.frameMs * HZ) / 1000)
+			const jitterLead = Math.ceil((Number.min(50, this.rttJitterMs) * HZ) / 1000)
+			const lead = clamp(Math.ceil((oneWayMs * HZ) / 1000) + jitterLead + BLOCK + frameLead, BLOCK, WAIT)
 			const estimate = this.serverStep + lead + Math.floor(((now - this.atMs) * HZ) / 1000)
 			if (phone.faults > this.faults) {
 				this.wrong += phone.faults - this.faults
@@ -253,7 +249,10 @@ export class LobbyLink {
 						}
 						const reusable = Predicate.isNotUndefined(existing) && existing.slot === checkpoint.slot
 						const next = reusable ? existing : new Phone(this.makeGame, checkpoint.slot, seed)
-						if (reusable) next.realign(seed)
+						if (reusable) {
+							next.resetDisplay()
+							next.realign(seed)
+						}
 						next.onReplay = begins => {
 							this.onReplay(begins)
 						}
@@ -368,7 +367,7 @@ export class LobbyLink {
 							if (Predicate.isTagged(error, 'LobbyError') && error.message === WORLD_FULL) this.full = true
 						})
 					),
-					Stream.timeout('1500 millis'),
+					Stream.timeout('4 seconds'),
 					Stream.runForEach(event => this.handleEvent(event))
 				)
 

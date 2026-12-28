@@ -1,5 +1,5 @@
 // What one friend asked, step by step, and how it travels.
-import {Array, Number, Option} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
 import {u32} from './math.ts'
@@ -152,21 +152,33 @@ export class Commands {
 			this.latestLock = now.lock
 		}
 		this.heard = end
-		Array.forEach(steps, (asked, nth) => {
-			this.settle(Number.increment(end - count + nth), asked, settled)
-		})
+		const late = Array.filter(steps, (asked, nth) => this.settle(Number.increment(end - count + nth), asked, settled))
+		for (const asked of late) this.rescue(settled, asked)
 		return Option.some(true)
 	}
 
 	private settle(tick: number, asked: Asked, settled: number) {
-		if (tick <= this.past || this.has(tick)) return
+		if (tick <= this.past || this.has(tick)) return false
 		if (tick > settled) {
 			this.put(tick, asked)
-			return
+			return false
 		}
 		const word = wordOfGesture(asked.gesture)
 		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
 		this.past = tick
+		return word !== Word.None && word !== Word.Parry && word !== Word.Guard && settled - tick <= 12
+	}
+
+	// Move a slightly late action press onto the next open step so brief jitter never swallows a gesture.
+	private rescue(settled: number, asked: Asked) {
+		pipe(
+			Array.range(Number.increment(settled), settled + 6),
+			Array.findFirst(next => wordOfGesture(this.asked(next).gesture) === Word.None),
+			Option.map(next => {
+				const stick = this.has(next) ? this.asked(next).stick : asked.stick
+				this.putCarried(next, {gesture: asked.gesture, stick})
+			})
+		)
 	}
 }
 

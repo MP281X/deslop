@@ -473,6 +473,16 @@ describe('what a friend asks', () => {
 		assert.strictEqual(receiver.asked(25).stick, 0)
 	})
 
+	it('rescues a slightly late cut or dodge onto the next open step without replaying old parries', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		sender.put(10, {gesture: gestureOf(Word.Cut), stick: 100})
+		sender.put(11, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(11), 13, 12)
+		assert.strictEqual(receiver.asked(13).gesture, gestureOf(Word.Cut))
+		assert.strictEqual(receiver.asked(13).stick, 100)
+	})
+
 	it('refuses what nobody could have sent', () => {
 		const sender = new Commands()
 		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700})
@@ -739,5 +749,27 @@ describe('a journal without changes', () => {
 		const altBefore: number = puppet.body.alt
 		puppet.sample(6, 1 / 60, phone.closed.land)
 		assert.isAbove(puppet.body.alt, altBefore - 0.1)
+	})
+
+	it('resets remote puppet playback and lateness baselines on realign after time away', () => {
+		const game = twoFriends()
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		phone.newsArrived(1000)
+		phone.present(1000)
+		// Advance world 10 seconds while away, then realign.
+		const asked = makeInputs()
+		Option.getOrThrow(Array.get(asked, 1)).z = 1
+		wait(game, 10 * HZ, asked)
+		game.save(page)
+		phone.realign(page)
+		phone.newsArrived(11_000)
+		phone.present(11_000)
+		const metrics = phone.metrics({ends: true})
+		assert.isBelow(metrics.delay, 100)
+		assert.strictEqual(metrics.jitter, 0)
+		const puppet = Option.getOrThrow(phone.puppet(1))
+		assert.closeTo(puppet.at.z, Option.getOrThrow(Array.get(game.v, 1)).z, 0.25)
 	})
 })
