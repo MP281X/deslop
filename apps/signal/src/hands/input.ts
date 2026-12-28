@@ -8,7 +8,7 @@ import type {Touch} from './touch.ts'
 import {capture, shortcut} from './waiting.ts'
 import type {Waiting} from './waiting.ts'
 
-import {hand} from '#menu/settings.ts'
+import {pauses} from '#menu/settings.ts'
 import {clamp, smaller} from '#rules/math.ts'
 
 // Do not let a resting controller take over from a keyboard or a thumb.
@@ -95,7 +95,7 @@ export class Input {
 		options.canvas.addEventListener(
 			'wheel',
 			event => {
-				if (!hand.open && event.deltaY !== 0) {
+				if (!pauses() && event.deltaY !== 0) {
 					event.preventDefault()
 					this.wheel = Math.sign(event.deltaY)
 					this.device = 'keys'
@@ -221,7 +221,7 @@ export class Input {
 	}
 	private land(event: PointerEvent) {
 		event.preventDefault()
-		if (hand.open) return
+		if (pauses()) return
 		if (event.pointerType === 'mouse') {
 			this.device = 'keys'
 			this.focus = true
@@ -261,7 +261,7 @@ export class Input {
 	private move(event: PointerEvent) {
 		if (event.pointerType === 'mouse') {
 			if (this.clicked !== 0 && this.clicked !== event.buttons) this.mouse(event.buttons, event.timeStamp)
-			if (document.pointerLockElement === this.canvas && !hand.open) this.mouseTurn(event)
+			if (document.pointerLockElement === this.canvas && !pauses()) this.mouseTurn(event)
 			return
 		}
 		// The points between two pictures tell a stroke's speed; the stick asks only where the thumb is.
@@ -313,7 +313,7 @@ export class Input {
 		if (
 			event.type === 'keydown' &&
 			(event.repeat ||
-				hand.open ||
+				pauses() ||
 				(event.target instanceof HTMLElement && Predicate.isNotNull(event.target.closest('#sheet'))))
 		) {
 			return
@@ -388,7 +388,7 @@ export class Input {
 		}
 		this.touch.tick(at)
 		this.lean =
-			this.focus && !hand.open && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
+			this.focus && !pauses() && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
 	}
 
 	// Right and ahead, to 1.

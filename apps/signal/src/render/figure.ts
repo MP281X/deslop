@@ -333,9 +333,9 @@ export class FigureSlot {
 		this.queue.writeBuffer(this.bands, 0, this.bandWords)
 	}
 
-	// The fourth channels travel with this pose when the crowd changes order. The first colour is the painter's own cloth.
+	// The fourth channels travel with this pose when the crowd changes order. Without a colour it is the painter's own cloth.
 	private dye(colour: number) {
-		const dyes = Option.getOrUndefined(Option.filter(dyesOf(colour), () => colour > 0))
+		const dyes = Option.getOrUndefined(dyesOf(colour))
 		this.words[TONES * 4 + 3] = dyes?.main ?? 0
 		this.words[TONES * 4 + 11] = dyes?.trim ?? 0
 	}

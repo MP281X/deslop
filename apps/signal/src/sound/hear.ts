@@ -60,11 +60,16 @@ export class Hearing {
 			})
 		)
 	}
-	hear(event: WireEvent, seconds: number, noise: Uint8Array, local: number, standing: readonly Standing[]) {
+	hear(event: WireEvent, seconds: number, noise: Uint8Array, standing: readonly Standing[]) {
 		if (event.n === 'wave') {
 			this.sound.flight(event, seconds)
 			return
 		}
+		const local = pipe(
+			standing,
+			Array.findFirst(one => one.nth === 0),
+			Option.match({onNone: Function.constant(-1), onSome: one => one.body.slot})
+		)
 		const tells = Array.contains(ANSWER, event.n) ? event.target : event.source
 		const foe = tells >= FRIENDS
 		const kind = kindOf(standing, tells)

@@ -20,6 +20,8 @@ export class Camera {
 	readonly track: Tracking
 	readonly sight: Sight
 	private readonly room: Room
+	// Metres behind him, with nothing in the way.
+	length = LENGTH
 	private arm = LENGTH
 	private height = 0
 	private rise = 0
@@ -87,25 +89,25 @@ export class Camera {
 		this.height = level + (gap + slope * dt) * decay
 		this.rise = (this.rise - 14 * slope * dt) * decay
 		const at = this.room.at.put(hero.place.x, this.height + 1.28, hero.place.z)
-		const back = -LENGTH * Math.cos(this.track.pitch)
+		const back = -this.length * Math.cos(this.track.pitch)
 		this.delta.put(
 			back * Math.sin(this.track.yaw),
-			LENGTH * Math.sin(this.track.pitch),
+			this.length * Math.sin(this.track.pitch),
 			back * Math.cos(this.track.yaw)
 		)
 		// A wall shortens the boom immediately. Only its return takes time.
-		const reach = larger(0.08, LENGTH * this.room.reach(this.delta, dt))
+		const reach = larger(0.08, this.length * this.room.reach(this.delta, dt))
 		if (state.reset || reach <= this.arm) {
 			// The wide probe brakes before contact. A hard obstruction
 			// always wins, even on a long frame or a fast orbit.
 			const brake = this.arm + (reach - this.arm) * (1 - Math.exp(-dt * 12))
-			this.arm = state.reset ? reach : smaller(brake, larger(0.08, this.room.stop * LENGTH))
+			this.arm = state.reset ? reach : smaller(brake, larger(0.08, this.room.stop * this.length))
 			this.clear = 0
 		} else {
 			this.clear += dt
 			if (this.clear > 0.3) this.arm += smaller(this.arm * dt * 1.6, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
 		}
-		this.view.eye.sum(at, this.delta, this.arm / LENGTH)
+		this.view.eye.sum(at, this.delta, this.arm / this.length)
 		this.view.look(this.track.yaw, -this.track.pitch)
 	}
 }

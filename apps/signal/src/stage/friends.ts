@@ -1,5 +1,18 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
-import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	FiberSet,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Stream,
+	String,
+	Struct,
+	SubscriptionRef,
+	pipe
+} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 
@@ -82,26 +95,34 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		})
 	}
 
+	// While he plays in Dev mode his place in the shared world is free.
+	const resting = yield* SubscriptionRef.make(false)
+	function hear(...[told, here, listener, focus, noise]: Parameters<FriendsSession['hear']>) {
+		sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
+		sound.watch(here)
+		for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, here)
+	}
+
 	onReady({
 		away: link.away,
 		dry() {
 			sound.event({n: 'dry'})
 		},
 		frame(listener, focus, noise) {
-			sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
 			const told = MutableRef.getAndSet(events, Array.empty<WireEvent>())
-			Option.map(link.phone, phone => {
-				const here = standing()
-				sound.watch(here)
-				for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, phone.slot, here)
-			})
+			hear(told, standing(), listener, focus, noise)
 			return told
 		},
 		full: () => link.full,
+		hear,
 		lost: () => link.lost,
 		network: window => link.network(window),
 		player() {
 			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot))
+		},
+		rest(options) {
+			if (options.on) link.goodbye()
+			runSound(SubscriptionRef.set(resting, options.on))
 		},
 		standing,
 		tick(nowMs, readInput, picture) {
@@ -123,6 +144,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
 		Stream.prepend([undefined]),
 		Stream.map(() => !document.hidden),
+		Stream.zipLatestWith(SubscriptionRef.changes(resting), (seen, rests) => seen && !rests),
 		Stream.changes
 	)
 	const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(

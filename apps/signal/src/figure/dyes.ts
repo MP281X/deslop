@@ -4,8 +4,8 @@ import {Array, Option, pipe} from 'effect'
 
 import {COLOURS} from '#rules/wire.ts'
 
-// Orange, blue, yellow, violet, turquoise, pink, green and petrol, in the painter's RGB. Red and white are an enemy's.
-const DYES = [0xff_98_38, 0x5a_aa_ff, 0xf2_de_2a, 0x7d_4b_c8, 0x2f_dc_b8, 0xff_8a_cb, 0x6a_a0_2a, 0x1c_7a_80] as const
+// Orange, blue, yellow, violet, mint, pink, green and petrol, in the painter's RGB. Red and white are an enemy's.
+const DYES = [0xff_98_38, 0x5a_aa_ff, 0xf2_de_2a, 0x7d_4b_c8, 0x60_f5_a0, 0xff_8a_cb, 0x6a_a0_2a, 0x14_60_70] as const
 
 // None for who has no colour: an enemy.
 export function dyesOf(colour: number) {

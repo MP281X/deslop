@@ -166,6 +166,13 @@ export class Fighter extends Body {
 	set hp(value: number) {
 		this.life = larger(this.least, value)
 	}
+	// Less than nothing gives some back.
+	spend(life: number) {
+		this.hp -= life
+	}
+	keepAlive(least: number) {
+		this.least = least
+	}
 
 	get range() {
 		return exactHypot(this.place.x - this.foe.place.x, this.place.z - this.foe.place.z)

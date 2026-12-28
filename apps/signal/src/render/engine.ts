@@ -1984,7 +1984,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
 			flashSky(frame, drawOptions)
-			frame.set([WIND.x, WIND.z, 0.34, 0], 296)
+			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 0], 296)
 			if (hour.night > 0.6) pools.lay(eye, stream.areas, stream.revision())
 
 			const sx = f32(frame, 60)
