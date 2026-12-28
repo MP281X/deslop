@@ -446,6 +446,15 @@ describe('a dash', () => {
 	})
 
 	it.each([
+		{back: false, before: 0.15, hit: true, into: false},
+		{back: true, before: 0.15, hit: false, into: true}
+	])('$before s before the Doorman throws his door down, past him $into, gives the next one back: $back', row => {
+		const hero = new Dasher()
+		hero.meets({before: row.before, into: row.into, kind: 4, move: 'slam'})
+		assert.deepStrictEqual({back: hero.me.pause === 0, hit: hero.me.hp < hero.me.full}, {back: row.back, hit: row.hit})
+	})
+
+	it.each([
 		{back: true, before: 0.25, into: false},
 		{back: true, before: 0.1, into: false},
 		{back: true, before: 0.05, into: true},

@@ -495,6 +495,14 @@ export class Fighter extends Body {
 		this.evaded.drop(other.slot)
 	}
 
+	// Its blow is over. Whom a dash saved from all of it can dash again at once.
+	spares(others: readonly Fighter[]) {
+		for (const other of Array.filter(others, one => this.evadedBy(one))) {
+			other.pause = 0
+			this.meant(other)
+		}
+	}
+
 	// Takes from its balance: was it the blow that used it up?
 	tire(by: number) {
 		if (this.posture < 0 || this.dead) return false

@@ -38,6 +38,7 @@ export class Gate {
 	private readonly from = new Vec()
 	// Where on the slab it met him.
 	private readonly spot = new Vec()
+	private readonly shift = new Vec()
 	private readonly to = new Vec()
 	private readonly out = new Way()
 	private part = 0
@@ -54,7 +55,7 @@ export class Gate {
 		const act: Act = this.me.act
 		if (Array.isReadonlyArrayNonEmpty(this.me.contact.close)) this.door.unpin()
 		if (String.isNonEmpty(act.def.gate) && act.t >= act.def.bite[0] && act.t <= act.def.bite[1]) this.swing(act, others)
-		else this.rests(act)
+		else this.rests(act, others)
 		if (this.me.dead) return
 		const pressing =
 			this.me.act.def.gate === 'down' &&
@@ -80,7 +81,8 @@ export class Gate {
 		this.me.slow = 0.065
 	}
 
-	private rests(act: Act) {
+	private rests(act: Act, others: readonly Fighter[]) {
+		this.me.spares(others)
 		const falls = act.def.gate === 'down' && !act.boom
 		if (this.me.fast > 0 && !falls) this.chronicle.say('cutend', this.me, {at: this.door.tip})
 		this.me.fast = 0
@@ -101,8 +103,9 @@ export class Gate {
 	private meet(act: Act, other: Fighter, parts: number) {
 		const away = other.awayFrom(act.def)
 		if (this.isAnswered(act, other)) act.misses(other.slot)
-		if (away && !other.act.def.dash) return
 		other.rig.hurt()
+		if (other.slipped) this.dodges(other, parts)
+		if (away && !other.act.def.dash) return
 		pipe(
 			Array.range(1, parts),
 			Array.findFirst(nth => this.finds(other, nth / parts)),
@@ -112,6 +115,17 @@ export class Gate {
 				else this.hit(act, other, nth / parts)
 			})
 		)
+	}
+
+	// Where he stood before his dash it would have met him.
+	private dodges(other: Fighter, parts: number) {
+		this.shift.put(
+			other.stood.x - other.place.x,
+			other.stood.y - other.place.y - other.alt,
+			other.stood.z - other.place.z
+		)
+		if (Array.some(Array.range(1, parts), nth => this.finds(other, nth / parts))) this.me.missed(other)
+		this.shift.put(0, 0, 0)
 	}
 
 	private pass(act: Act, other: Fighter) {
@@ -141,8 +155,8 @@ export class Gate {
 			// In the air the legs are drawn up.
 			if (high && nth === clamp(nth, 4, 7)) return false
 			const before = other.partsBefore[nth] ?? part
-			this.door.seen(this.from, this.a.between(before.a, part.a, share), share)
-			this.door.seen(this.to, this.b.between(before.b, part.b, share), share)
+			this.door.seen(this.from, this.a.between(before.a, part.a, share).add(this.shift), share)
+			this.door.seen(this.to, this.b.between(before.b, part.b, share).add(this.shift), share)
 			this.from.z -= FORE
 			this.to.z -= FORE
 			if (!this.touches(part.radius)) return false

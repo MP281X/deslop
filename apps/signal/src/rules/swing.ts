@@ -100,15 +100,7 @@ export class Swing {
 
 	private passes(act: Act, others: readonly Fighter[], was: number) {
 		if (this.me.fast > 0) this.through(act, others)
-		if (was > 0 && this.me.fast <= 0) this.spares(others)
-	}
-
-	// The blow is over. Whom a dash saved from all of it can dash again at once.
-	private spares(others: readonly Fighter[]) {
-		for (const foe of Array.filter(others, other => this.me.evadedBy(other))) {
-			foe.pause = 0
-			this.me.meant(foe)
-		}
+		if (was > 0 && this.me.fast <= 0) this.me.spares(others)
 	}
 
 	private get lies() {
@@ -144,7 +136,7 @@ export class Swing {
 				this.me.missed(foe)
 			}
 		}
-		this.spares(others)
+		this.me.spares(others)
 	}
 
 	private isUnder(foe: Fighter, at: Vec, lies: {readonly c: number; readonly s: number}) {
