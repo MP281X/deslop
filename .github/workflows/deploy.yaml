@@ -15,6 +15,11 @@ concurrency:
   group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # Git by itself waits for ever on a silent connection. Ended after half a minute, a checkout fetches again.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
 defaults:
   run:
     shell: bash
@@ -73,12 +78,19 @@ jobs:
         id: checkout
         with:
           ref: main
-          fetch-depth: 0
-          filter: blob:none
       - uses: voidzero-dev/setup-vp@v1.23.2
         if: steps.checkout.outputs.commit == github.sha
         with:
           node-version: '26'
+      # Portfolio dates each app by its newest commit. Files left out of a checkout would be fetched without a second try.
+      - name: Fetch history
+        if: steps.checkout.outputs.commit == github.sha
+        run: |
+          for wait in 10 20 0; do
+            git fetch --no-tags --unshallow --filter=blob:none origin "$GITHUB_SHA" && exit
+            sleep "$wait"
+          done
+          exit 1
       - name: Publish packages
         if: steps.checkout.outputs.commit == github.sha
         env:

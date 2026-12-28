@@ -20,6 +20,9 @@ defaults:
 
 env:
   APPLE_TEAM_ID: 99K7MQUK7F
+  # Git by itself waits for ever on a silent connection. Ended after half a minute, a checkout fetches again.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
   RELEASE_NUMBER: ${{ github.run_number }}
 
 jobs:
