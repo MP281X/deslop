@@ -36,14 +36,16 @@ function reachOf(radius: number) {
 	return radius < 33.9 ? STRAIGHT - 24 * Math.log(1 - (radius - STRAIGHT) / 14) : 1e9
 }
 
-function sideOf(far: number, radius: number, ring: Ring) {
-	if (far > (ring.outer + radius) ** 2) return Side.Paint
-	const inner = ring.inner - radius
+// Slack: metres more on both sides, and the ball's own size.
+function sideOf(far: number, slack: number, ring: Ring) {
+	if (far > (ring.outer + slack) ** 2) return Side.Paint
+	const inner = ring.inner - slack
 	return inner > 0 && far < inner * inner ? Side.Ink : Side.Across
 }
 
-function lipAt(eye: Vec3, x: number, z: number, radius: number) {
-	return 0.7 * clamp((Math.hypot(x - eye[0], z - eye[2]) + radius + 4) / 7, 0.35, 14)
+// The lip looks the same from everywhere, so far off it is wide.
+function lipOf(far: number) {
+	return 0.7 * clamp(far / 7, 0.35, 14)
 }
 
 export function lyingOf(zone: Option.Option<Zone>, ebb: Option.Option<Ebb>, cut: Option.Option<CutSides>) {
@@ -95,7 +97,8 @@ export class Told {
 // Tells of a ball in a piece of the world with that origin on which side it lies.
 export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
 	const zone = Option.map(lying.zone, ground => {
-		const play = smaller(1.4, 0.05 + 0.28 * ground.radius) * 1.5 + lipAt(eye, ground.x, ground.z, ground.radius) + SLACK
+		// No noise moves the rim farther than that.
+		const play = smaller(1.4, 0.05 + 0.28 * ground.radius) * 1.1 + SLACK
 		return {
 			inner: ground.radius - play,
 			outer: ground.radius + play + 1.5 * larger(0, ground.wash),
@@ -107,7 +110,7 @@ export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
 	const ebb = Option.map(lying.ebb, wound => {
 		const play =
 			1.5 * smaller(0.05 + 0.46 * wound.radius, 0.55 + 0.12 * smaller(wound.radius, 9)) +
-			lipAt(eye, wound.x, wound.z, smaller(wound.radius, 34))
+			lipOf(Math.hypot(wound.x - eye[0], wound.z - eye[2]) + smaller(wound.radius, 34) + 4)
 		return {
 			inner: reachOf(larger(0, wound.radius - play)),
 			outer: reachOf(wound.radius + play + 1.5 * (0.35 + 0.42 * smaller(wound.radius, 14))),
@@ -120,7 +123,10 @@ export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
 	return (x: number, y: number, z: number, radius: number) => {
 		const ground = Option.match(zone, {
 			onNone: () => Side.Paint,
-			onSome: ring => sideOf((x - ring.x) ** 2 + (z - ring.z) ** 2, radius, ring)
+			onSome: ring => {
+				const lip = lipOf(Math.hypot(x + origin[0] - eye[0], y + origin[1] - eye[1], z + origin[2] - eye[2]) + radius)
+				return sideOf((x - ring.x) ** 2 + (z - ring.z) ** 2, radius + lip, ring)
+			}
 		})
 		const wound = Option.match(ebb, {
 			onNone: () => Side.Paint,
