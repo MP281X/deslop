@@ -20,7 +20,6 @@ import {Faces, boxMasks, lantern, patch, sunlight} from './bundle.ts'
 import type {BallTest, GpuShape} from './bundle.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
-import {Chip} from './chip.ts'
 import commonWgsl from './common.wgsl?raw'
 import {CutSides} from './cut-sides.ts'
 import {paintDistance} from './distance-paint.ts'
@@ -154,7 +153,6 @@ export type Engine = {
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 	// Who is to be seen is written here before each picture.
 	readonly cast: CastRenderer
-	readonly chip: Option.Option<Chip>
 	readonly destroy: () => void
 	readonly device: GPUDevice
 	readonly draw: (options: DrawOptions) => void
@@ -856,7 +854,6 @@ function submitFramePasses(options: {
 	readonly refresh: boolean
 	readonly skyPipe: GPURenderPipeline
 	readonly stampStage: () => void
-	readonly stamps: Option.Option<Chip>
 	readonly sun: Sun
 	readonly tapes: {
 		readonly blocks: Tape
@@ -942,7 +939,6 @@ function submitFramePasses(options: {
 	options.stampStage()
 
 	const mainPass = options.encoder.beginRenderPass({
-		...Option.getOrUndefined(options.stamps)?.end,
 		colorAttachments: [
 			{
 				loadOp: 'clear',
@@ -1251,7 +1247,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU shader-f16 feature unavailable'}))
 	}
 	const requiredFeatures: GPUFeatureName[] = hasAstc ? ['texture-compression-astc', 'shader-f16'] : ['shader-f16']
-	if (adapter.features.has('timestamp-query')) requiredFeatures[requiredFeatures.length] = 'timestamp-query'
 	const device = yield* Effect.tryPromise({
 		catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
 		try: () => adapter.requestDevice({requiredFeatures})
@@ -1660,14 +1655,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	function own(resource: GPUBuffer | GPUTexture) {
 		owned[owned.length] = resource
 	}
-	const chip = device.features.has('timestamp-query') ? Option.some(new Chip(device)) : Option.none<Chip>()
-	const begin = Option.getOrUndefined(chip)?.start
-	const resolve = Option.match(chip, {
-		onNone: () => Function.constVoid,
-		onSome: timer => (encoder: GPUCommandEncoder) => {
-			timer.resolve(encoder)
-		}
-	})
 	const stats = new StreamStats()
 
 	function makeBuffer(usage: number, source: ArrayBufferView | number) {
@@ -1955,7 +1942,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		add: stream.add,
 		areas: stream.areas,
 		cast,
-		chip,
 		destroy() {
 			cast.destroy()
 			Option.map(screenTargets.current, targets => {
@@ -2107,7 +2093,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				works: sunState.refresh || anchorState.lay || Option.isSome(lying)
 			})
 			anchorState.lay = Option.isSome(lying)
-			const skins = encoder.beginComputePass(begin)
+			const skins = encoder.beginComputePass()
 			cast.compute(skins, {eye, mask: lists.mask, sees, zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))})
 			skins.end()
 			const moved = lamps.update({
@@ -2434,7 +2420,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						pass.end()
 					})
 				},
-				stamps: chip,
 				sun: sunState,
 				tapes,
 				targets,
@@ -2445,7 +2430,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			landRanges.upload(device.queue)
 			faces.upload(device.queue)
-			resolve(encoder)
 			device.queue.submit([encoder.finish()])
 		},
 		drop: stream.drop,
