@@ -89,7 +89,9 @@ export class Fighter extends Body {
 	readonly slot: number
 	foe: Fighter = this
 	full = 100
-	hp = 100
+	private life = 100
+	// Of his life, what no blow takes. Only Dev mode sets it.
+	least = -Infinity
 	// Steps in which nothing touches it.
 	immune = 0
 	// How much of it has gone into the ink, and for how long it has lain there.
@@ -152,6 +154,13 @@ export class Fighter extends Body {
 		this.locked = this.kind.foe
 		if (this.kind.foe) this.share(1)
 		this.hp = this.full
+	}
+
+	get hp() {
+		return this.life
+	}
+	set hp(value: number) {
+		this.life = larger(this.least, value)
 	}
 
 	get range() {
