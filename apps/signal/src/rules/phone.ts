@@ -9,6 +9,7 @@ import type {WireEvent} from './frame.ts'
 import {EnemyPlan} from './game.ts'
 import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
+import {SIGNS} from './many.ts'
 import {clamp, forRange, larger, smaller} from './math.ts'
 import {Puppet} from './puppet.ts'
 import {Vec} from './vector.ts'
@@ -24,7 +25,6 @@ const FURTHEST = {others: 0.022, own: 0.086} as const
 // Pictures a second in which what is shown moves on.
 const PICTURES = 60
 const PATH_RING = 16
-const BLOWS = ['sweep', 'reap', 'slam'] as const
 // Minimum and maximum adaptive display buffer for remote friends (ms).
 const DELAY_LIMIT = {max: 275, min: (BLOCK * 1000) / HZ + 14} as const
 // Rate at which peak downlink lateness decays when the line calms down (ms per second).
@@ -748,7 +748,7 @@ export class Phone {
 		const striking =
 			slot >= FRIENDS &&
 			(Number.between(this.now, {maximum: shown.plan.until, minimum: shown.plan.start - BLOCK}) ||
-				Array.some(BLOWS, blow => String.includes(this.live.m.names[move.move] ?? '', blow)))
+				String.isNonEmpty(SIGNS[move.move] ?? ''))
 		const towed = this.isSelfTowed(slot)
 		shown.follow({closed, friend: Array.get(this.closed.friends, slot), live, mark, move, striking, towed})
 		shown.path.record(this.now, shown)
@@ -766,8 +766,10 @@ export class Phone {
 		const plan = this.shown[slot]?.plan
 		if (slot < FRIENDS || Predicate.isUndefined(plan)) return live
 		if (Number.between(this.now, {maximum: plan.until, minimum: plan.start})) {
+			// Once it is under way here too, its own clock counts: a blow may wait for him.
+			if (live.move === plan.move) return live
 			return {move: plan.move, t: ((this.now - plan.start) * plan.rate) / HZ}
 		}
-		return Array.some(BLOWS, blow => String.includes(this.live.m.names[live.move] ?? '', blow)) ? {move: 0, t: 0} : live
+		return String.isNonEmpty(SIGNS[live.move] ?? '') ? {move: 0, t: 0} : live
 	}
 }

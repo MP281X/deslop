@@ -17,6 +17,7 @@ const EAT = [0, 0.3, 0.58, 0.8]
 const DRY = [0, 0.08, 0.2, 0.34]
 const THIRD_RE = /3|slam|fall|plunge/u
 const AXES = ['x', 'y', 'z'] as const
+const SPANS = {caged: {from: 0.12, to: 1.45}, first: {from: 0.55, to: 1.5}, hero: {from: 0.25, to: 1.42}} as const
 
 function curve(a: number, b: number, c: number, d: number, t: number) {
 	return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
@@ -54,6 +55,8 @@ export class Sweep {
 	readonly base = new Vec()
 	readonly tip = new Vec()
 	readonly foe: boolean
+	// Metres along the weapon between which it paints.
+	private readonly span: {readonly from: number; readonly to: number}
 	private readonly pen: Pen
 	private readonly history = Array.makeBy(HOLD, () => new Edge())
 	readonly speed = new Vec()
@@ -79,6 +82,7 @@ export class Sweep {
 	constructor(pen: Pen, owner: Fighter) {
 		this.pen = pen
 		this.foe = owner.kind.foe
+		this.span = SPANS[owner.kind.name]
 	}
 
 	private edge(index: number) {
@@ -103,8 +107,8 @@ export class Sweep {
 
 	watch(owner: Fighter, pose: ActorPose, clock: number, dt: number) {
 		this.last.set(this.tip)
-		bone(pose.pieces, 19, this.foe ? 0.55 : 0.25, this.base)
-		bone(pose.pieces, 19, this.foe ? 1.5 : 1.42, this.tip)
+		bone(pose.pieces, 19, this.span.from, this.base)
+		bone(pose.pieces, 19, this.span.to, this.tip)
 		if (!this.fresh) {
 			this.tmp.difference(this.tip, this.last).scale(1 / dt)
 			this.speed.between(this.speed, this.tmp, 1 - Math.exp(-dt / 0.0091))

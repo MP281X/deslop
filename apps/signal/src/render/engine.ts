@@ -36,7 +36,7 @@ import type {Mask} from './mask.ts'
 import {looseShadows} from './moving.ts'
 import {FIRST_WORD, SlotType} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
-import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
+import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
 import {Ranges, chooseCountry, groundView} from './ranges.ts'
@@ -101,6 +101,8 @@ export type Opening = readonly [number, number, number, number, number, number, 
 
 export type RenderStateOptions = {
 	readonly bolt?: Float32Array
+	// The light in the nearest cage: place, strength and turn.
+	readonly cage?: Float32Array
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
@@ -147,6 +149,7 @@ export type GlassPassInfo = {
 // Nothing open: 32 numbers of the frame.
 const CLOSED = new Float32Array(32)
 const NO_FLASH = new Float32Array(4)
+const NO_CAGE = new Float32Array(8)
 
 export type Engine = {
 	readonly add: (key: string, body: StretchRenderBody) => boolean
@@ -1146,6 +1149,7 @@ function writeFrameState(options: {
 	readonly wasCut: boolean
 }) {
 	const [x, y, z0] = options.eye
+	const state: RenderStateOptions = options.drawOptions.state ?? {}
 	const styleValue = 1 - options.ink
 	options.frame.set(
 		[
@@ -1172,21 +1176,22 @@ function writeFrameState(options: {
 	options.frame.set(CLOSED, 208)
 	options.frame.set(Array.flatten(options.open), 208)
 	options.frame.set(options.soles, 244)
-	const zone = options.drawOptions.state?.zone ?? NO_ZONE
-	const ebb = options.drawOptions.state?.ebb ?? NO_EBB
+	const zone = state.zone ?? NO_ZONE
+	const ebb = state.ebb ?? NO_EBB
+	options.frame.set(state.cage ?? NO_CAGE, 300)
 	options.frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
-	if (Predicate.isNotUndefined(options.drawOptions.state?.foe)) options.frame.set(options.drawOptions.state.foe, 240)
+	if (Predicate.isNotUndefined(state.foe)) options.frame.set(state.foe, 240)
 	const tear = styleValue > 0 && styleValue < 1
-	const cut = options.drawOptions.state?.cut ?? Option.none()
+	const cut = state.cut ?? Option.none()
 	if (tear && (!options.wasCut || Option.isSome(cut))) {
 		writeTearStrike({
 			angle: options.angle,
 			aspect: options.aspect,
 			bladeBuf: options.bladeBuf,
 			cut,
-			flip: options.drawOptions.state?.flip === true,
+			flip: state.flip === true,
 			queue: options.queue,
-			red: options.drawOptions.state?.red ?? 0,
+			red: state.red ?? 0,
 			strike: options.strike,
 			view: options.view
 		})
@@ -1722,7 +1727,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 
 	const lists = new Lists(models)
-	const frame = new Float32Array(300)
+	const frame = new Float32Array(FRAME)
 	const masks = shapes[0]?.n === 36 ? boxMasks(shapes[0]) : []
 	const faces = new Faces(frame, shapes, masks, makeBuffer)
 	const farFrame = new Float32Array(51)

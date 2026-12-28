@@ -36,7 +36,13 @@ export function ironRing(at: Vec3, to: Vec3): IronRing {
 	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
 }
 
-export type Encounter = {readonly at: SpawnPoint; readonly radius: number; readonly sand: boolean}
+// A place for a fight, and which kind of enemy stands there.
+export type Encounter = {
+	readonly at: SpawnPoint
+	readonly kind: number
+	readonly radius: number
+	readonly sand: boolean
+}
 export type Land = {
 	readonly back: (at: Vec) => boolean
 	readonly encounters: readonly Encounter[]

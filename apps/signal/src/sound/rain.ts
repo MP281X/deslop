@@ -2,7 +2,7 @@
 // their seam, while each tear and roll has its own start and end.
 import {Array, MutableRef, Number, Predicate, Schema, Option, String, Tuple} from 'effect'
 
-import {SR, makeSvf, prng} from './synth.ts'
+import {SR, makeSvf, prng} from './tone.ts'
 
 import {xor} from '#render/dice.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'

@@ -3,7 +3,7 @@
 // read its output in that order. Never batch the player or the enemy being hit.
 import {Array, Number, Option, Schema} from 'effect'
 
-import {RIBBONS, TONES, bindPose} from './figure.ts'
+import {RIBBONS, STUFFS, TONES, bindPose} from './figure.ts'
 import type {FigureLayouts, FigureSlot, FigureStore, Geometry} from './figure.ts'
 
 import {forRange} from '#rules/math.ts'
@@ -11,7 +11,7 @@ import {FRIENDS} from '#rules/wire.ts'
 
 const BANDS = RIBBONS * 64
 // One row is an array of vec4s, as in cast-skin.wgsl.
-const STRIDE = (TONES + 48) * 4
+const STRIDE = (TONES + STUFFS * 3) * 4
 
 function copies(store: FigureStore, points: number, bytes: Uint8Array) {
 	const order = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)

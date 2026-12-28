@@ -2,7 +2,7 @@ enable f16; diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
- lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,bolt:vec4f,wind:vec4f
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,bolt:vec4f,wind:vec4f,cage:array<vec4f,2>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -158,6 +158,26 @@ fn coreLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{
  if(k.y>.016){local+=coreProbe(uv,select(2.,3.,n.y<0.))*k.y;}
  if(k.z>.016){local+=coreProbe(uv,select(4.,5.,n.z<0.))*k.z;}
  return local*(al*.95+.078)*(mix(1.,.84,frame.mode.z)*lampGain(w));
+}
+// The light in the nearest cage: its place and strength, and how the cage is turned.
+fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}
+fn cageLight(w:vec3f,n:vec3f)->vec3f{
+ let power=frame.cage[0].w;if(power<=0.){return vec3f(0.);}
+ let ray=frame.cage[0].xyz-w;let d=length(ray);if(d>6.5){return vec3f(0.);}
+ let l=ray/max(d,.001);let nl=dot(n,l);if(nl<=-.10){return vec3f(0.);}
+ let bare=(.12+.88*max(nl,0.))*smoothstep(-.10,.10,nl)*power/(.22+d*d*.62)*(1.-smoothstep(4.2,6.5,d));
+ if(bare<.04){return vec3f(0.);} // too faint to be seen, and most of its ground
+ let q=cageTurn(-l);
+ // The bars throw their stripes, sharp near him and gone after three metres; hood and cloak keep his back and what is above him dark.
+ let bar=abs(fract(atan2(q.x,q.z)*11./6.2832)-.5)*2.;let soft=.10+.16*d;
+ let ribs=mix(1.,smoothstep(.18-soft,.18+soft,bar),(1.-smoothstep(1.2,4.2,d))*smoothstep(.34,.42,d));
+ let shut=smoothstep(.30,.42,d);
+ let open=mix(1.,(1.-smoothstep(.60,.80,q.y))*(1.-.92*smoothstep(.10,-.45,q.z)*step(-.86,q.y)),shut);
+ let grain=noise4(w.xz*2.3+w.y*1.7).r*.6+noise4(w.xz*9.+w.y*5.).g*.4-.5;
+ var e=bare*ribs*open;
+ e*=1.+grain*.9;
+ let pool=.30*smoothstep(.10,.14,e)+.55*smoothstep(.42,.50,e)+.9*smoothstep(1.25,1.45,e)+e*.22;
+ return mix(vec3f(.10,.46,.95),vec3f(.38,.86,1.),smoothstep(.4,1.6,e))*pool*mix(.50,1.05,frame.mode.z);
 }
 // Dev mode's own fog over whatever the air left: none of it in the world of the day. side: how far the place is in colour.
 fn murky(c:vec3f,d:f32,side:f32)->vec3f{

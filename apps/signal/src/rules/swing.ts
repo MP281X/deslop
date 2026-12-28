@@ -102,7 +102,7 @@ export class Swing {
 	// person first, with the other bodies and walls still in the way.
 	private dodges(act: Act, others: readonly Fighter[]) {
 		for (const foe of others) {
-			if (foe.dashes && !this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) {
+			if (foe.dashes && foe.awayFrom(act.def) && !this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) {
 				this.probe = foe.slot
 				this.through(act, others)
 				this.probe = -1
@@ -112,7 +112,7 @@ export class Swing {
 	private through(act: Act, others: readonly Fighter[]) {
 		const foes = Array.filter(
 			others,
-			other => (this.probe === other.slot || !other.away) && !act.hasMet(other.slot) && this.reaches(other)
+			other => (this.probe === other.slot || !other.awayFrom(act.def)) && !act.hasMet(other.slot) && this.reaches(other)
 		)
 		for (const foe of foes) foe.rig.hurt()
 		const root = this.me.blade.root.distance(this.me.rootBefore)

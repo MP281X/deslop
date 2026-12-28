@@ -23,6 +23,7 @@ import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
 import {crowdOf, playerOf} from './player.ts'
 import {returning} from './return.ts'
+import {Wardrobe} from './wardrobe.ts'
 import {Step, timed} from './watch.ts'
 import type {Watch} from './watch.ts'
 
@@ -94,10 +95,10 @@ export type FriendsSession = {
 		noise: Uint8Array
 	) => readonly WireEvent[]
 	readonly full: () => boolean
-	// Sounds what was told, for who stands in this place.
+	// Sounds what was told, and what these bodies are doing.
 	readonly hear: (
 		told: readonly WireEvent[],
-		slot: number,
+		standing: readonly Standing[],
 		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
 		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
 		noise: Uint8Array
@@ -338,6 +339,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		function readControlInput() {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
 		}
+		const wardrobe = new Wardrobe(setup.located.city.encounters, look =>
+			Effect.map(loadFigure(backend, look), asset => engine.cast.add(asset))
+		)
 		const localStepOrigin = MutableRef.make(nowMs())
 
 		const rafId = MutableRef.make(0)
@@ -485,10 +489,10 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			}
 			const metres = world.city.road.line.metres(focus.x, focus.z)
 			// On a long return hold the last complete picture until the land underfoot is uploaded.
-			for (const task of loader.plan(metres)) {
+			Array.forEach([...loader.plan(metres), ...wardrobe.asks(focus, seen.standing)], task => {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
-			}
-			if (!loader.ready(metres)) {
+			})
+			if (!loader.ready(metres) || !wardrobe.ready(focus)) {
 				options.watch.happened('waiting for land')
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
@@ -599,6 +603,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				seconds: focus.seconds,
 				state: {
 					...colour,
+					cage: world.actors.cage,
 					...door.look,
 					gate: arrival.gate,
 					hero: [focus.x, focus.y, focus.z, world.camera.behind],

@@ -84,6 +84,9 @@ const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
 	'uInkC'
 ]
 
+// Numbers in what all the shaders share about one picture.
+export const FRAME = 308
+
 type LightPalette = {
 	readonly uC0: Vec3
 	readonly uC1: Vec3

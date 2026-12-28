@@ -3,7 +3,7 @@ struct Vert{x:f32,y:f32,z:f32,n:u32,h:u32,info:u32}
 @group(0) @binding(0) var<storage,read> verts:array<Vert>;
 @group(0) @binding(1) var<storage,read> live:array<vec4f>;
 @group(0) @binding(2) var<storage,read_write> outv:array<u32>;
-// One dispatch row per fighter: 241 vectors of bones and cloth, 48 of colour.
+// One dispatch row per fighter: TONES vectors of bones and cloth, then colours.
 var<private> poseAt:u32;
 var<private> pointAt:u32;
 fn bone(b:u32,p:vec4f)->vec3f{return vec3f(dot(live[poseAt+b*3u],p),dot(live[poseAt+b*3u+1u],p),dot(live[poseAt+b*3u+2u],p));}
@@ -30,7 +30,7 @@ fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
 }
 @compute @workgroup_size(64) fn skin(@builtin(global_invocation_id) id:vec3u){
  let i=id.x;if(i>=arrayLength(&verts)){return;}
- poseAt=id.y*289u;pointAt=id.y*arrayLength(&verts);
+ poseAt=id.y*ROW;pointAt=id.y*arrayLength(&verts);
  let v=verts[i];let n=unpack4x8snorm(v.n).xyz;let hh=unpack4x8snorm(v.h);let h=hh.xyz;
  let b=v.info&255u;let kind=(v.info>>8u)&255u;
  if(kind<2u){

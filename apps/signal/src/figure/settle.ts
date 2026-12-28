@@ -60,6 +60,7 @@ export class Arrival {
 				cloth: Record.map(opening.cloth, points => new Float32Array(points.length)),
 				colour,
 				ink: 0,
+				light: 0,
 				pieces: new Float32Array(opening.pieces.length),
 				ribbons: Array.map(opening.ribbons, band => ({
 					name: band.name,

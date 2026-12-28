@@ -2,7 +2,8 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {MutableRef} from 'effect'
 
-import {SR, SoundKind, VARIATIONS, renderSound} from './synth.ts'
+import {SoundKind, VARIATIONS, renderSound} from './synth.ts'
+import {SR} from './tone.ts'
 
 import {f32, forRange, isFiniteNumber} from '#rules/math.ts'
 

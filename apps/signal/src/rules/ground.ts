@@ -145,6 +145,12 @@ export class Ground {
 		return floor < this.land.water(x, z) - WADE ? -Infinity : floor
 	}
 
+	// The ground under a point far out, up a slope too.
+	beneath(x: number, z: number) {
+		const floor = this.height(x, z, this.body.place.y + 0.9)
+		return Math.abs(floor - this.body.place.y) < 2 ? floor : this.under(x, z)
+	}
+
 	// Seen from where he stands.
 	under(x: number, z: number) {
 		const floor = this.height(x, z, this.body.place.y)

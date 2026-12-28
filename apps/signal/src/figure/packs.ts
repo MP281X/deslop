@@ -1,4 +1,5 @@
 // The packed bodies, and how each was packed.
+import cagedUrl from './caged.bin?url'
 import foeUrl from './foe.bin?url'
 import heroUrl from './hero.bin?url'
 
@@ -14,6 +15,16 @@ export type FigurePack = {
 }
 
 export const ART = {h: 648, levels: 6, w: 1296} as const
+
+export const CAGED_PACK: FigurePack = {
+	body: 67_373,
+	corners: 20_526,
+	cuts: [7976, 8272, 26_072, 20_149],
+	points: 7003,
+	steps: [28, 60, 52, 80],
+	strokes: 1850,
+	url: cagedUrl
+}
 
 export const FOE_PACK: FigurePack = {
 	body: 84_724,

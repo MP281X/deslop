@@ -12,8 +12,10 @@ import {forRange, smaller} from '#rules/math.ts'
 import type {Vec} from '#rules/vector.ts'
 
 const SLOTS = 24
-const GROW = [0.05, 0.07, 0, 0, 0.16, 0]
-export const STAIN = {crack: 1, pool: 5, ring: 4, scratch: 3, skid: 2, splat: 0} as const
+// Metres a mark may reach below and above its place, by kind.
+const DEEP = [0.09, 0.32, 0.09, 0.09, 0.32, 0.32, 0.32, 0.2]
+const GROW = [0.05, 0.07, 0, 0, 0.16, 0, 0, 0]
+export const STAIN = {crack: 1, lane: 6, pool: 5, ring: 4, scratch: 3, skid: 2, splat: 0, trail: 7} as const
 
 export type Stamp = {
 	readonly bend: number
@@ -69,9 +71,8 @@ export class Ground {
 		const i = this.choose()
 		const slot = this.slots[i]
 		if (Predicate.isUndefined(slot)) return Option.none<Place>()
-		const deep = stamp.kind === STAIN.crack || stamp.kind === STAIN.ring || stamp.kind === STAIN.pool
 		slot.start = i * EACH
-		slot.count = this.press.clip(i, this.surface, way, stamp.long, stamp.wide, deep ? 0.32 : 0.09)
+		slot.count = this.press.clip(i, this.surface, way, stamp.long, stamp.wide, DEEP[stamp.kind] ?? 0.09)
 		this.changed = true
 		if (slot.count === 0) return Option.none<Place>()
 		slot.age = -stamp.wait

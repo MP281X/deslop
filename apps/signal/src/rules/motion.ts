@@ -17,17 +17,22 @@ export type PoseShape = {
 	readonly look: readonly [number, number]
 	readonly place: Vec3
 }
+// The hand that holds nothing, from between the shoulders. Who holds with both never moves it.
+export type FreeHand = {readonly palm: Vec3}
 
-// Six parts of the body, each on its own clock: metres for the hips' place and the grip, yaw, pitch and roll elsewhere.
+// Seven parts of the body, each on its own clock: metres for the hips' place and the hands, yaw, pitch and roll elsewhere.
 export class Pose {
 	readonly blade = new Vec()
 	readonly chest = new Vec()
 	readonly grip = new Vec()
 	readonly hips = new Vec()
 	readonly look = new Vec()
+	readonly palm = new Vec()
 	readonly place = new Vec()
 
-	towards(to: Pose, share: number) {
+	// The hand that holds nothing goes all the way, the rest by its own share.
+	towards(to: Pose, share: number, free = share) {
+		this.palm.between(this.palm, to.palm, free)
 		this.blade.between(this.blade, to.blade, share)
 		this.chest.between(this.chest, to.chest, share)
 		this.grip.between(this.grip, to.grip, share)
@@ -42,6 +47,7 @@ export class Pose {
 		tape.vec(this.grip)
 		tape.vec(this.hips)
 		tape.vec(this.look)
+		tape.vec(this.palm)
 		tape.vec(this.place)
 	}
 }
@@ -50,12 +56,14 @@ function turned(degrees: Vec3) {
 	return new Vec(degrees[0] * RAD, degrees[1] * RAD, degrees[2] * RAD)
 }
 
-export function pose(shape: PoseShape) {
+export function pose(shape: PoseShape & Partial<FreeHand>) {
 	const made = new Pose()
 	made.blade.set(turned(shape.blade))
 	made.chest.set(turned(shape.chest))
 	made.grip.put(shape.grip[0], shape.grip[1], shape.grip[2])
 	made.hips.set(turned(shape.hips))
+	const [x, y, z] = shape.palm ?? [0.4, -0.5, 0.1]
+	made.palm.put(x, y, z)
 	made.look.put(shape.look[0] * RAD, shape.look[1] * RAD, 0)
 	made.place.put(shape.place[0], shape.place[1], shape.place[2])
 	return made
@@ -149,9 +157,20 @@ class Track {
 	}
 }
 
-export type KeyShape = Partial<PoseShape> & {readonly t: number}
-export type KeyShapes = readonly [PoseShape & {readonly t: number}, ...KeyShape[]]
+export type KeyShape = Partial<PoseShape & FreeHand> & {readonly t: number}
+export type WholeKey = PoseShape & Partial<FreeHand> & {readonly t: number}
+export type KeyShapes = readonly [WholeKey, ...KeyShape[]]
 type Key = {readonly pose: Pose; readonly t: number}
+
+// Every key with all it leaves unsaid.
+export function wholeKeys(keys: KeyShapes) {
+	const [first, ...later] = keys
+	const [, rest] = Array.mapAccum(later, first, (before: WholeKey, shape) => {
+		const whole = {...before, ...shape}
+		return [whole, whole]
+	})
+	return [first, ...rest] as const
+}
 
 type Keyed = readonly [Key, ...Key[]]
 
@@ -168,21 +187,19 @@ export class Keys {
 	private readonly grip: Track
 	private readonly hips: Track
 	private readonly look: Track
+	private readonly palm: Track
 	private readonly place: Track
 
 	constructor(shapes: KeyShapes, options: {readonly even: boolean}) {
-		const [first, ...later] = shapes
-		const [, rest] = Array.mapAccum(later, first, (before: PoseShape, shape) => {
-			const whole = {...before, ...shape}
-			return [whole, {pose: pose(whole), t: shape.t}]
-		})
-		const keys: Keyed = [{pose: pose(first), t: first.t}, ...rest]
+		const [first, ...rest] = Array.map(wholeKeys(shapes), whole => ({pose: pose(whole), t: whole.t}))
+		const keys: Keyed = [first, ...rest]
 		this.even = options.even
 		this.blade = trackOf(keys, key => key.pose.blade)
 		this.chest = trackOf(keys, key => key.pose.chest)
 		this.grip = trackOf(keys, key => key.pose.grip)
 		this.hips = trackOf(keys, key => key.pose.hips)
 		this.look = trackOf(keys, key => key.pose.look)
+		this.palm = trackOf(keys, key => key.pose.palm)
 		this.place = trackOf(keys, key => key.pose.place)
 	}
 
@@ -194,6 +211,7 @@ export class Keys {
 		this.grip.write(out.grip, time)
 		this.blade.write(out.blade, time - 0.008 * lead)
 		this.look.write(out.look, time + 0.05 * lead)
+		this.palm.write(out.palm, time - 0.01 * lead)
 	}
 }
 
@@ -218,6 +236,8 @@ export type Traits = {
 	readonly bears: number
 	readonly bite: Pair
 	readonly blend: number
+	// How hard its feet stop it once its legs no longer run.
+	readonly brake: number
 	readonly dash: boolean
 	readonly drops: number
 	readonly dur: number
@@ -236,6 +256,8 @@ export type Traits = {
 	readonly lob: readonly [number, number, number, number]
 	readonly lock: Pair
 	readonly loose: number
+	// So close to the ground that a dash does not save from it, only a leap.
+	readonly low: boolean
 	readonly lunge: {readonly far: number; readonly flat: boolean; readonly from: number; readonly to: number}
 	readonly lying: boolean
 	readonly next: number
@@ -245,13 +267,21 @@ export type Traits = {
 	readonly quake: boolean
 	readonly rest: number
 	readonly rises: number
+	// Between these moments the legs run by themselves, whatever the trunk does.
+	readonly roams: Pair
 	readonly side: number
+	// Between these moments its point follows what lies under it, so far above.
+	readonly skim: {readonly from: number; readonly high: number; readonly to: number}
 	readonly slow: number
 	readonly snap: boolean
+	// Once round itself.
+	readonly spin: {readonly by: number; readonly from: number; readonly to: number}
 	readonly steer: boolean
 	readonly steps: readonly StepOptions[]
 	readonly stiff: number
 	readonly stop: number
+	// Seconds before it lands that its warning is given.
+	readonly tells: number
 	readonly touch: number
 	readonly track: number
 	readonly turn: number
@@ -269,6 +299,7 @@ const STILL: Traits = {
 	// When the edge cuts.
 	bite: [Infinity, Infinity],
 	blend: 0.22,
+	brake: 0,
 	dash: false,
 	// Dead hands open.
 	drops: Infinity,
@@ -294,6 +325,7 @@ const STILL: Traits = {
 	// Between these moments nothing breaks it off.
 	lock: [Infinity, Infinity],
 	loose: 0.5,
+	low: false,
 	lunge: {far: 0, flat: false, from: 0, to: 0},
 	lying: false,
 	// When another cut may follow.
@@ -304,13 +336,17 @@ const STILL: Traits = {
 	quake: false,
 	rest: Infinity,
 	rises: Infinity,
+	roams: [Infinity, Infinity],
 	side: 0,
+	skim: {from: Infinity, high: 0, to: Infinity},
 	slow: Infinity,
 	snap: false,
+	spin: {by: 0, from: Infinity, to: Infinity},
 	steer: false,
 	steps: [],
 	stiff: 1,
 	stop: 0,
+	tells: 0.42,
 	// When its edge arrives, for the sign before it.
 	touch: 0,
 	track: Infinity,
@@ -324,6 +360,8 @@ const STILL: Traits = {
 export type Motion = Traits & {
 	readonly keys: Keys
 	readonly name: string
+	// What it was made of, for a body that does the same in its own way.
+	readonly shape: MotionOptions
 	// Where the feet stand once the first of them has gone.
 	readonly stand: Option.Option<readonly [Pair, Pair]>
 	readonly stands: number
@@ -337,6 +375,7 @@ export function motion(name: string, shape: MotionOptions): Motion {
 		...shape,
 		keys: new Keys(shape.keys, {even: shape.even ?? false}),
 		name,
+		shape,
 		stand: Option.fromUndefinedOr(shape.stand),
 		stands: shape.steps?.[0]?.at ?? -Infinity
 	}

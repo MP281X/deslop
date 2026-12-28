@@ -297,7 +297,7 @@ function fight(game: Practice, plan: Plan) {
 				const left = x + i * face.pitch
 				return {
 					...NOTHING,
-					act: () => game.enter(),
+					act: () => game.enter(one.name),
 					draw: (pen, keys) => {
 						titled(pen, one.words, {x: left + face.size / 2, y: y + high + 9}, {colour: INK, unit})
 						badges(pen, game, one.name, {left, right: left + face.size, y: y + high})

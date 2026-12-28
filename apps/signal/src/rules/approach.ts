@@ -5,8 +5,8 @@ import {Array, Function, Number, Option} from 'effect'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactExp, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import type {Dice} from './foe-mind.ts'
 import {f64, larger, smaller, wrap} from './math.ts'
+import type {Dice} from './mind.ts'
 import {Search} from './search.ts'
 import type {Tape} from './tape.ts'
 import {straight} from './terrain.ts'
@@ -23,6 +23,8 @@ export class Approach {
 	readonly me: Fighter
 	private readonly dice: Dice
 	private readonly chronicle: Chronicle
+	// Metres a second at which it comes round to him.
+	private readonly pace: number
 	private readonly home = new Vec()
 	private readonly from = new Vec()
 	private readonly to = new Vec(1e6, 1e6, 1e6)
@@ -51,7 +53,8 @@ export class Approach {
 	private climbedHp = 0
 	private stalls = 0
 
-	constructor(me: Fighter, dice: Dice, chronicle: Chronicle) {
+	constructor(me: Fighter, dice: Dice, chronicle: Chronicle, pace: number) {
+		this.pace = pace
 		this.me = me
 		this.dice = dice
 		this.chronicle = chronicle
@@ -379,7 +382,7 @@ export class Approach {
 				return false
 			}
 			this.me.faceTo(this.me.toward)
-			if (this.me.act.t >= 0.46 && !this.me.act.told) {
+			if (this.me.act.t >= this.me.act.def.touch && !this.me.act.told) {
 				this.me.act.told = true
 				this.chronicle.say('beckon', this.me, {at: this.me.blade.tip})
 			}
@@ -394,7 +397,7 @@ export class Approach {
 		}
 		if (this.can) {
 			this.idle = 0
-			this.follow(3.1)
+			this.follow(this.pace)
 			return true
 		}
 		this.wait(allies)

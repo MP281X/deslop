@@ -10,15 +10,17 @@ import {PLACES} from './places.ts'
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
 import {hourOf, staged} from '#render/hour.ts'
+import {ENEMY_KINDS} from '#rules/body.ts'
+import type {KindName} from '#rules/body.ts'
 import {City} from '#rules/city.ts'
 import {SimEvent} from '#rules/events.ts'
 import {exactCos, exactSin} from '#rules/exact.ts'
-import type {Manner} from '#rules/foe-mind.ts'
 import {isTold, readFrame, writeFrame} from '#rules/frame.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {AID, Game} from '#rules/game.ts'
 import type {Encounter, SpawnPoint} from '#rules/land.ts'
 import {forRange, larger, lerp, smaller} from '#rules/math.ts'
+import type {Manner} from '#rules/mind.ts'
 import {Vec} from '#rules/vector.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, makeInputs} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
@@ -122,11 +124,12 @@ export class Practice implements FriendsSession {
 		this.game.m.manner = manner
 	}
 
-	enter() {
+	enter(name: typeof KindName.Type) {
+		const kind = Array.takeWhile(ENEMY_KINDS, one => one.name !== name).length
 		pipe(
 			Array.range(FRIENDS, Number.decrement(ACTORS)),
 			Array.findFirst(slot => this.game.m.on[slot] !== 1),
-			Option.map(slot => this.game.join(slot, this.ahead(slot)))
+			Option.map(slot => this.game.join(slot, this.ahead(slot), kind))
 		)
 	}
 
@@ -349,8 +352,8 @@ export class Practice implements FriendsSession {
 					ends(results)
 				},
 				refill: () => {
-					forRange(this.foes.length, ENEMIES, () => {
-						this.enter()
+					forRange(this.foes.length, ENEMIES, nth => {
+						this.enter((ENEMY_KINDS[nth % ENEMY_KINDS.length] ?? ENEMY_KINDS[0]).name)
 					})
 				},
 				stage: stage => {
@@ -411,7 +414,7 @@ export class Practice implements FriendsSession {
 		const was = {
 			...Struct.pick(this.shows, ['ink', 'shapes', 'stopped']),
 			doing: this.doing,
-			foes: this.foes.length,
+			foes: Array.map(this.foes, foe => foe.kind.name),
 			friends: this.friends,
 			levels: this.levels,
 			manner: this.manner,
@@ -422,9 +425,7 @@ export class Practice implements FriendsSession {
 			this.renew(at, seconds)
 			this.go(at)
 			this.gather(was.friends)
-			forRange(0, was.foes, () => {
-				this.enter()
-			})
+			for (const name of was.foes) this.enter(name)
 			this.doing = was.doing
 			this.hold(was.manner)
 			this.outlive({on: was.undying})
@@ -448,7 +449,7 @@ export class Practice implements FriendsSession {
 			told[told.length] = event
 		})
 		this.events = Array.empty<SimEvent>()
-		this.lobby.hear(told, 0, ...asked)
+		this.lobby.hear(told, this.standing(), ...asked)
 		return told
 	}
 

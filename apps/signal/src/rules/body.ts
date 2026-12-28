@@ -11,10 +11,11 @@ import {Feet} from './feet.ts'
 import {Ground} from './ground.ts'
 import type {Hook} from './hook.ts'
 import type {Land, Ride} from './land.ts'
-import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
-import type {Motion} from './motion.ts'
-import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS} from './motions.ts'
-import {FOE, HERO, Rig} from './skeleton.ts'
+import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import type {Motion, Pose} from './motion.ts'
+import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
+import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
+import {CAGED, FOE, HERO, Rig} from './skeleton.ts'
 import type {Build} from './skeleton.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
@@ -27,14 +28,21 @@ const HARD = 9.5
 const PIVOT = 5
 const NOTHING = new Act('')
 
-export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn', 'doorman'])
+export const KindName = Schema.Literals(['hero', 'first', 'caged'])
 
 export type Kind = {
 	readonly build: Build
 	readonly carry: Motion
 	readonly foe: boolean
+	// Its life and its hidden balance against the first enemy's.
+	readonly holds: number
+	readonly lives: number
 	readonly motions: Readonly<Record<string, Motion>>
 	readonly name: typeof KindName.Type
+	// It runs by nature: it slides rather than turns round, and trails its weapon early.
+	readonly runs: boolean
+	// Hardly any balance left.
+	readonly spent: Pose
 	// Kilograms: on the hook an enemy lighter than he is comes to him, and to any other he goes himself.
 	readonly weight: number
 }
@@ -43,13 +51,50 @@ export const HERO_KIND: Kind = {
 	build: HERO,
 	carry: HERO_CARRY,
 	foe: false,
+	holds: 1,
+	lives: 1,
 	motions: HERO_MOTIONS,
 	name: 'hero',
+	runs: false,
+	spent: SPENT,
 	weight: 90
 }
+// Every kind of enemy, by the number it goes by between server and phone.
 export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
-	{build: FOE, carry: FOE_CARRY, foe: true, motions: FOE_MOTIONS, name: 'first', weight: 400}
+	{
+		build: FOE,
+		carry: FOE_CARRY,
+		foe: true,
+		holds: 1,
+		lives: 1,
+		motions: FOE_MOTIONS,
+		name: 'first',
+		runs: false,
+		spent: SPENT,
+		weight: 400
+	},
+	{
+		build: CAGED,
+		carry: CAGED_CARRY,
+		foe: true,
+		holds: 1.3,
+		lives: 1.3,
+		motions: CAGED_MOTIONS,
+		name: 'caged',
+		runs: true,
+		spent: CAGED_SPENT,
+		weight: 60
+	}
 ]
+
+// Once round itself: up to its speed, and out of it.
+function roundSpeed(act: Act) {
+	const u = (act.t - act.def.spin.from) / (act.def.spin.to - act.def.spin.from)
+	const soft = u < 0.3 ? ease(u / 0.3) : 1
+	return (
+		(act.def.spin.by / (act.def.spin.to - act.def.spin.from) / 0.7) * (u > 0.7 ? ease((1 - u) / 0.3) : soft) * act.rate
+	)
+}
 
 // The names a move goes by, kept as their place here. Some stand for several moves.
 const WORDS = Array.dedupe([
@@ -431,7 +476,8 @@ export abstract class Body {
 		const against =
 			this.velocity.x * this.contact.way.x + this.velocity.z * this.contact.way.z <
 			0.7 * exactHypot(this.velocity.x, this.velocity.z) * exactHypot(this.contact.way.x, this.contact.way.z)
-		this.pull = !act.on && (against || this.whirl > 0) ? 60 : 90
+		const turns = this.kind.runs ? lerp(60, 7, this.tired) : 60
+		this.pull = !act.on && (against || this.whirl > 0) ? turns : 90
 		this.slowness = 0.018
 		if (act.on) this.drive(act, dt)
 		this.dashOn(act, dt)
@@ -479,6 +525,7 @@ export abstract class Body {
 		if (act.leaves && this.faces && Math.abs(wrap(this.face - this.yaw)) > 0.12) act.wound()
 		if (act.def.steer) this.pull = 26
 		else if (act.winds) this.pull = 22
+		else if (act.roams) this.pull = 60
 		else this.brake(act)
 		if (act.lunges && act.t > act.def.lunge.from) this.lunge(act, act.pace, dt)
 		if (act.kneels && !act.halt && this.alt <= 0) this.contact.inwards(dt)
@@ -489,6 +536,8 @@ export abstract class Body {
 		this.goal.put(0, 0, 0)
 		if (act.kneels && act.halt) {
 			this.pull = 14
+		} else if (act.def.brake > 0) {
+			this.pull = act.def.brake * lerp(1, 0.5, this.tired)
 		} else if (act.def.grip > 0) {
 			this.pull = act.def.grip
 		} else if (act.def.lunge.to > 0 && act.t > act.def.lunge.to) {
@@ -586,6 +635,7 @@ export abstract class Body {
 		const strong = act.on && stiff < 20 ? 170 : 420
 		this.yawSpeed += clamp((aim - this.yawSpeed) * stiff * 2.4, -strong, strong) * dt
 		if (!act.on && this.alt <= 0) this.waitForFeet(dt)
+		if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = roundSpeed(act)
 		this.yaw += this.yawSpeed * dt
 	}
 

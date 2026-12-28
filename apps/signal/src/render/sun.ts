@@ -2,7 +2,7 @@
 // half a new one: swap the two depth maps and their projection together.
 import {Number} from 'effect'
 
-import {projectMatrix} from './palette.ts'
+import {FRAME, projectMatrix} from './palette.ts'
 
 import {clamp} from '#rules/math.ts'
 
@@ -28,7 +28,7 @@ export class Sun {
 	private again = false
 	private swap = false
 	readonly matrix = new Float32Array(16)
-	readonly next = new Float32Array(300)
+	readonly next = new Float32Array(FRAME)
 	readonly group: GPUBindGroup
 	private readonly queue: GPUQueue
 	private readonly uniform: GPUBuffer

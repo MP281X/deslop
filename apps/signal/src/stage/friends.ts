@@ -70,12 +70,56 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		sound.leave()
 	})
 
+	function standing() {
+		return Option.match(link.phone, {
+			onNone: () => Array.empty<Standing>(),
+			onSome: phone =>
+				Array.flatMap(phone.shown, (at, slot) => {
+					if (slot !== phone.slot && slot < FRIENDS) {
+						return pipe(
+							phone.puppet(slot),
+							Option.filter(Struct.get('on')),
+							Option.map(
+								puppet =>
+									({
+										at: puppet.at,
+										body: puppet.body,
+										colour: phone.closed.friends[slot]?.colour ?? -1,
+										ink: puppet.ink,
+										left: puppet.life,
+										nth: Number.increment(slot)
+									}) satisfies Standing
+							),
+							Option.toArray
+						)
+					}
+					return pipe(
+						phone.live.m.fighter(slot),
+						Option.filter(() => at.on),
+						Option.map(body => ({
+							at: at.path.at,
+							body,
+							colour: phone.closed.friends[slot]?.colour ?? -1,
+							ink: Option.match(phone.closed.m.fighter(slot), {
+								onNone: Function.constant(0),
+								onSome: closed => (closed.ground.returned === body.ground.returned ? closed.ink : body.ink)
+							}),
+							left: at.life,
+							nth: slot === phone.slot ? 0 : Number.increment(slot)
+						})),
+						Option.toArray
+					)
+				})
+		})
+	}
+
 	// While he plays in Dev mode his place in the shared world is free.
 	const resting = yield* SubscriptionRef.make(false)
 	const gone = MutableRef.make(false)
-	function hear(...[told, slot, listener, focus, noise]: Parameters<FriendsSession['hear']>) {
+	function hear(...[told, here, listener, focus, noise]: Parameters<FriendsSession['hear']>) {
 		sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
-		for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, slot)
+		sound.watch(here)
+		for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, here)
 	}
 
 	onReady({
@@ -85,13 +129,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		},
 		frame(listener, focus, noise) {
 			const told = MutableRef.getAndSet(events, Array.empty<WireEvent>())
-			hear(
-				told,
-				Option.match(link.phone, {onNone: Function.constant(-1), onSome: Struct.get('slot')}),
-				listener,
-				focus,
-				noise
-			)
+			hear(told, standing(), listener, focus, noise)
 			return told
 		},
 		full: () => link.full,
@@ -120,48 +158,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 				)
 			)
 		},
-		standing() {
-			return Option.match(link.phone, {
-				onNone: () => Array.empty<Standing>(),
-				onSome: phone =>
-					Array.flatMap(phone.shown, (at, slot) => {
-						if (slot !== phone.slot && slot < FRIENDS) {
-							return pipe(
-								phone.puppet(slot),
-								Option.filter(Struct.get('on')),
-								Option.map(
-									puppet =>
-										({
-											at: puppet.at,
-											body: puppet.body,
-											colour: phone.closed.friends[slot]?.colour ?? -1,
-											ink: puppet.ink,
-											left: puppet.life,
-											nth: Number.increment(slot)
-										}) satisfies Standing
-								),
-								Option.toArray
-							)
-						}
-						return pipe(
-							phone.live.m.fighter(slot),
-							Option.filter(() => at.on),
-							Option.map(body => ({
-								at: at.path.at,
-								body,
-								colour: phone.closed.friends[slot]?.colour ?? -1,
-								ink: Option.match(phone.closed.m.fighter(slot), {
-									onNone: Function.constant(0),
-									onSome: closed => (closed.ground.returned === body.ground.returned ? closed.ink : body.ink)
-								}),
-								left: at.life,
-								nth: slot === phone.slot ? 0 : Number.increment(slot)
-							})),
-							Option.toArray
-						)
-					})
-			})
-		},
+		standing,
 		tick(nowMs, readInput, picture) {
 			link.tick(nowMs, readInput)
 			return Option.flatMap(link.phone, phone => {

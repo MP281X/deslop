@@ -1,17 +1,20 @@
 // The whole fight: every friend, every enemy, and one step of all of them.
-import {Array, Filter, Function, Number, Option, Predicate, Record, Struct, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import type {ActorView} from './actor.ts'
 import {Blow} from './blow.ts'
 import {ENEMY_KINDS, HERO_KIND} from './body.ts'
+import type {Kind} from './body.ts'
+import {CagedMind} from './caged-mind.ts'
 import {Crescent} from './crescent.ts'
 import {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
-import {Dice, FoeMind} from './foe-mind.ts'
-import type {Manner} from './foe-mind.ts'
+import {FoeMind} from './foe-mind.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
+import {Dice} from './mind.ts'
+import type {Manner, Mind} from './mind.ts'
 import {Pair, footing} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Swing} from './swing.ts'
@@ -37,6 +40,16 @@ export const NAMES = Array.dedupe([
 	'wave'
 ])
 
+// The colour each blow of an enemy is announced in, by its number. Whatever else he does has none.
+export const SIGNS = Array.map(NAMES, name =>
+	pipe(
+		ENEMY_KINDS,
+		Array.findFirst(kind => String.isNonEmpty(kind.motions[name]?.warn ?? '')),
+		Option.flatMapNullishOr(kind => kind.motions[name]),
+		Option.match({onNone: Function.constant(''), onSome: Struct.get('warn')})
+	)
+)
+
 // Moves go by their number between server and phone.
 export function moveOf(name: string) {
 	return pipe(
@@ -46,18 +59,22 @@ export function moveOf(name: string) {
 	)
 }
 
+function kindOf(slot: number, kind: number) {
+	return slot < FRIENDS ? HERO_KIND : (ENEMY_KINDS[kind] ?? ENEMY_KINDS[0])
+}
+
 // One place in the lobby and whoever stands there.
 class Seat {
 	readonly wave: Crescent
 	readonly fighter: Fighter
-	readonly mind: Option.Option<FoeMind>
+	readonly mind: Option.Option<Mind>
 	readonly pilot: Option.Option<Pilot>
 	readonly swing: Swing
 
 	constructor(options: {
 		readonly dice: Dice
 		readonly fighter: Fighter
-		readonly mind: Option.Option<FoeMind>
+		readonly mind: Option.Option<Mind>
 		readonly pilot: Option.Option<Pilot>
 		readonly swing: Swing
 	}) {
@@ -97,10 +114,12 @@ export class Many {
 	readonly on = new Uint8Array(ACTORS)
 	// How many have been in each place, so that another one there is news.
 	readonly born = new Uint32Array(ACTORS)
+	// Which of the kinds stands in each enemy's place.
+	readonly kinds = new Uint32Array(ACTORS)
 	readonly size: number
 
 	readonly chronicle = new Chronicle()
-	minds: readonly FoeMind[] = []
+	minds: readonly Mind[] = []
 	// Only Dev mode holds them back.
 	manner: typeof Manner.Type = 'fight'
 	private readonly blank: Float64Array
@@ -127,18 +146,18 @@ export class Many {
 			ACTORS,
 			slot => new Dice(Number.increment(Math.floor(options.seed * 7919) + slot * 104_729))
 		)
-		this.nobody = this.fighterAt(-1, ORIGIN)
+		this.nobody = this.fighterAt(-1, ORIGIN, HERO_KIND)
 		this.nobody.place.x = 1e6
 		this.nobody.dead = true
 		this.blow = new Blow(this.chronicle, this.nobody)
 		const measure = new Tape(new Float64Array(0), {loads: false})
-		const lengths = Array.map([0, FRIENDS], slot => {
+		const lengths = Array.map([HERO_KIND, ...ENEMY_KINDS], kind => {
 			measure.seek(0)
-			this.seatAt(slot, ORIGIN).keep(measure)
+			this.seatAt(kind.foe ? FRIENDS : 0, ORIGIN, kind).keep(measure)
 			return measure.length
 		})
 		this.stride = Array.reduce(lengths, 0, larger)
-		this.size = 1 + ACTORS * 3 + ACTORS * this.stride
+		this.size = 1 + ACTORS * 4 + ACTORS * this.stride
 		this.blank = new Float64Array(this.size)
 	}
 
@@ -185,22 +204,28 @@ export class Many {
 		return Option.filter(this.there(slot), fighter => fighter.kind.foe)
 	}
 
-	private fighterAt(slot: number, at: SpawnPoint) {
+	private fighterAt(slot: number, at: SpawnPoint, kind: Kind) {
 		const seed = slot < FRIENDS ? this.seed * 0.37 + 0.1 + slot * 3.1 : this.seed * 0.53 + 0.6 + (slot - FRIENDS) * 3.1
-		return new Fighter({chronicle: this.chronicle, land: this.land, other: one => this.there(one), slot}, {...at, seed})
+		return new Fighter(
+			{chronicle: this.chronicle, kind, land: this.land, other: one => this.there(one), slot},
+			{...at, seed}
+		)
 	}
 
-	private seatAt(slot: number, at: SpawnPoint) {
-		const fighter = this.fighterAt(slot, at)
+	private mindOf(fighter: Fighter, dice: Dice) {
+		return fighter.kind.name === 'caged' ? new CagedMind(fighter, this, dice) : new FoeMind(fighter, this, dice)
+	}
+
+	private seatAt(slot: number, at: SpawnPoint, kind: Kind) {
+		const fighter = this.fighterAt(slot, at, kind)
 		fighter.foe = this.nobody
 		fighter.sight = this.nobody.rig.head.at
-		const foe = slot >= FRIENDS
 		const dice = this.dice[slot] ?? new Dice(slot)
 		return new Seat({
 			dice,
 			fighter,
-			mind: foe ? Option.some(new FoeMind(fighter, this, dice)) : Option.none(),
-			pilot: foe ? Option.none() : Option.some(new Pilot(fighter, () => this.foes)),
+			mind: kind.foe ? Option.some(this.mindOf(fighter, dice)) : Option.none(),
+			pilot: kind.foe ? Option.none() : Option.some(new Pilot(fighter, () => this.foes)),
 			swing: new Swing(fighter, this.chronicle, this.blow)
 		})
 	}
@@ -229,15 +254,16 @@ export class Many {
 		)
 	}
 
-	join(slot: number, at: SpawnPoint) {
+	join(slot: number, at: SpawnPoint, kind = 0) {
 		if (this.on[slot] === 1) return
-		this.spawn(slot, at)
+		this.spawn(slot, at, kind)
 	}
 
-	private spawn(slot: number, at: SpawnPoint) {
+	private spawn(slot: number, at: SpawnPoint, kind = u32(this.kinds, slot)) {
 		if (this.on[slot] === 1) this.forget(slot)
+		this.kinds[slot] = kind
 		// A raised body can be seen before the next tick. Its bones must already be here.
-		const seat = this.seatAt(slot, at)
+		const seat = this.seatAt(slot, at, kindOf(slot, kind))
 		seat.fighter.pose(1 / HZ)
 		this.seats[slot] = Option.some(seat)
 		this.on[slot] = 1
@@ -319,7 +345,7 @@ export class Many {
 		).other
 	}
 
-	private think(mind: FoeMind, me: Fighter) {
+	private think(mind: Mind, me: Fighter) {
 		if (!me.dead) {
 			const near = Array.countBy(this.friends, friend => !friend.dead && floorDistance(me, friend) <= COUNTS * COUNTS)
 			me.share(Number.max(1, near))
@@ -338,7 +364,7 @@ export class Many {
 	// On disk each seat has its own fixed slice. One bad slice does not cost the others their game.
 	recover(page: Float64Array) {
 		for (const seat of this.present) {
-			const from = 1 + ACTORS * 3 + seat.fighter.slot * this.stride
+			const from = 1 + ACTORS * 4 + seat.fighter.slot * this.stride
 			for (const word of page.subarray(from, from + this.stride)) {
 				if (!isFiniteNumber(word)) {
 					this.replace(seat.fighter)
@@ -455,6 +481,9 @@ export class Many {
 		forRange(0, ACTORS, slot => {
 			this.on[slot] = tape.num(this.on[slot] ?? 0)
 		})
+		forRange(0, ACTORS, slot => {
+			this.kinds[slot] = tape.num(this.kinds[slot] ?? 0)
+		})
 		// Keep every slot's stream, even between a departure and the next arrival.
 		for (const dice of this.dice) dice.keep(tape)
 		if (options.loads) this.occupy()
@@ -468,9 +497,9 @@ export class Many {
 			this.present,
 			Array.appendAll(kept),
 			Array.map(seat => {
-				tape.seek(1 + ACTORS * 2 + seat.fighter.slot)
+				tape.seek(1 + ACTORS * 3 + seat.fighter.slot)
 				const target = tape.num(seat.fighter.foe.slot)
-				tape.seek(1 + ACTORS * 3 + seat.fighter.slot * this.stride)
+				tape.seek(1 + ACTORS * 4 + seat.fighter.slot * this.stride)
 				seat.keep(tape)
 				return target
 			})
@@ -487,8 +516,10 @@ export class Many {
 	private occupy() {
 		this.land.tick(this.tick)
 		forRange(0, ACTORS, slot => {
-			if (this.on[slot] !== 1 || Option.isSome(this.seats[slot] ?? Option.none())) return
-			this.seats[slot] = Option.some(this.seatAt(slot, ORIGIN))
+			if (this.on[slot] !== 1) return
+			const kind = kindOf(slot, u32(this.kinds, slot))
+			if (Option.exists(this.fighter(slot), fighter => fighter.kind === kind)) return
+			this.seats[slot] = Option.some(this.seatAt(slot, ORIGIN, kind))
 		})
 		this.gather()
 	}

@@ -1,21 +1,89 @@
 // What each kind of body wears: heavy cloth that streams and swings, and bands of ink between pieces that never touch.
 import {Option} from 'effect'
 
-import {FOE_PACK, HERO_PACK} from './packs.ts'
+import {CAGED_PACK, FOE_PACK, HERO_PACK} from './packs.ts'
 import type {FigurePack} from './packs.ts'
 import rest from './rest.json' with {type: 'json'}
 import type {Band} from './ribbon.ts'
 import type {Cut} from './sheet.ts'
 
-import type {Body} from '#rules/body.ts'
+import type {KindName} from '#rules/body.ts'
+import type {Vec3} from '#rules/math.ts'
 
 // Everything that makes a kind of body look as it does.
 export type Look = {
 	readonly bands: readonly Band[]
+	// Where a light burns in the chest.
+	readonly cage: Option.Option<Vec3>
 	readonly cuts: Readonly<Record<string, Cut>>
 	// Where each bone's joint is in the drawn body.
 	readonly joints: readonly (readonly number[])[]
 	readonly pack: FigurePack
+	// How thick the shoulders are under the cloth.
+	readonly shoulders: number
+}
+
+export const CAGED_LOOK: Look = {
+	bands: [
+		{
+			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
+			length: 0.256,
+			name: 'neck',
+			phase: 0,
+			to: Option.some({bone: 4, x: 0, y: 0.1, z: -0.02}),
+			width: 0.04
+		},
+		{
+			from: {bone: 0, x: 0.11, y: -0.3, z: 0},
+			length: 0.56,
+			name: 'legL',
+			phase: 4,
+			to: Option.some({bone: 13, x: 0, y: -0.24, z: -0.02}),
+			width: 0.0425
+		},
+		{
+			from: {bone: 0, x: -0.11, y: -0.3, z: 0},
+			length: 0.56,
+			name: 'legR',
+			phase: 5.3,
+			to: Option.some({bone: 14, x: 0, y: -0.24, z: -0.02}),
+			width: 0.0425
+		},
+		{
+			from: {bone: 2, x: 0.1, y: 0.2, z: -0.14},
+			length: 0.72,
+			name: 'tailA',
+			phase: 6,
+			to: Option.none(),
+			width: 0.0425
+		},
+		{
+			from: {bone: 0, x: -0.1, y: 0.1, z: -0.13},
+			length: 0.64,
+			name: 'tailB',
+			phase: 7.7,
+			to: Option.none(),
+			width: 0.04
+		}
+	],
+	cage: Option.some([0, 1.5, 0.03]),
+	cuts: {
+		coat: {
+			bone: 2,
+			closed: false,
+			cols: 16,
+			drag: 1.8,
+			flat: 0,
+			hits: [0, 1, 2, 4, 5, 6, 7, 8, 9, 10],
+			joint: [0, 1.492, -0.01368],
+			rest: rest.caged.coat,
+			rows: 7,
+			stray: 0.6
+		}
+	},
+	joints: rest.caged.joints,
+	pack: CAGED_PACK,
+	shoulders: 0.0965
 }
 
 export const FOE_LOOK: Look = {
@@ -62,6 +130,7 @@ export const FOE_LOOK: Look = {
 			width: 0.076
 		}
 	],
+	cage: Option.none(),
 	cuts: {
 		coat: {
 			bone: 2,
@@ -77,7 +146,8 @@ export const FOE_LOOK: Look = {
 		}
 	},
 	joints: rest.foe.joints,
-	pack: FOE_PACK
+	pack: FOE_PACK,
+	shoulders: 0.085
 }
 
 export const HERO_LOOK: Look = {
@@ -147,6 +217,7 @@ export const HERO_LOOK: Look = {
 			width: 0.042
 		}
 	],
+	cage: Option.none(),
 	cuts: {
 		hood: {
 			bone: 4,
@@ -186,9 +257,8 @@ export const HERO_LOOK: Look = {
 		}
 	},
 	joints: rest.hero.joints,
-	pack: HERO_PACK
+	pack: HERO_PACK,
+	shoulders: 0.085
 }
 
-export function lookOf(body: Body) {
-	return body.kind.foe ? FOE_LOOK : HERO_LOOK
-}
+export const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {caged: CAGED_LOOK, first: FOE_LOOK, hero: HERO_LOOK}

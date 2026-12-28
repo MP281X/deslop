@@ -87,8 +87,8 @@ export class Feet {
 	// Time and speed of the gait, and whether he stands, goes or follows a move.
 	walk(dt: number) {
 		const long = exactHypot(this.body.contact.way.x, this.body.contact.way.z)
-		const act = this.body.act.winds && long > 0.3 ? this.body.idle : this.body.act
 		const speed = exactHypot(this.body.velocity.x, this.body.velocity.z)
+		const act = this.goes(speed, long) ? this.body.idle : this.body.act
 		const wish = act.on ? 0 : long
 		this.pace += (larger(speed, smaller(wish, speed + 1.6)) - this.pace) * (1 - exactExp(-dt * 16))
 		const pace = this.pace / Math.sqrt(this.body.k)
@@ -104,12 +104,20 @@ export class Feet {
 		this.choose(act, {speed, wish}, pace)
 		this.stride = bySpeed(pace, STRIDE) * Math.sqrt(this.body.k) * (this.body.act.on && !act.on ? 0.85 : 1)
 		this.duty = bySpeed(pace, DUTY)
-		const goes = this.mode === 'go'
-		this.swing(goes ? smooth(larger(speed, wish * 0.4), 0.1, 1.3) : 0, dt)
+		const steps = this.mode === 'go'
+		this.swing(steps ? smooth(larger(speed, wish * 0.4), 0.1, 1.3) : 0, dt)
 		this.lean()
-		if (goes) this.go(speed, pace, dt)
+		if (steps) this.go(speed, pace, dt)
 		else this.keepUp(act, {speed, still}, dt)
 		for (const foot of this.pair) foot.arrive(dt)
+	}
+
+	// The legs run or walk by themselves whatever the trunk does: loading a blow, or in one that is a run, until it has
+	// come to a stop.
+	private goes(speed: number, wish: number) {
+		const act: Act = this.body.act
+		if (act.winds) return wish > 0.3
+		return act.runs && act.t >= act.def.roams[0] && (act.roams ? wish > 0.3 || speed > 0.9 : speed > 0.9)
 	}
 
 	private face(act: Act, state: {readonly still: boolean}) {

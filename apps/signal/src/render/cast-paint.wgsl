@@ -20,7 +20,7 @@ fn band(vi:u32,r:u32,vp:mat4x4f,eye:vec3f,flat_:bool)->Band{
  let brush=1.+.16*sin(u*19.+f32(r%8u)*5.);
  let w=p.w*.5*mix(.50,1.20,smoothstep(.05,.7,lean))*brush;
  let q=p.xyz+S*side*w;
- return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),(r%8u)|(u32(bones[243u+(r/8u)*289u].w)<<8u),normalize(cross(S,T)));
+ return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),(r%8u)|(u32(bones[TONES+2u+(r/8u)*ROW].w)<<8u),normalize(cross(S,T)));
 }
 @group(1) @binding(2) var art:texture_2d<f32>;
 @group(1) @binding(3) var artSampler:sampler;
@@ -30,10 +30,16 @@ fn tight(c:vec3f)->u32{let q=vec3u(sqrt(clamp(c,vec3f(0.),vec3f(1.)))*vec3f(2047
 fn loose(u:u32)->vec3f{let q=vec3f(f32(u&2047u),f32((u>>11u)&2047u),f32(u>>22u))/vec3f(2047.,2047.,1023.);return q*q;}
 @vertex fn body(@builtin(vertex_index) vertex:u32,@location(0) p:vec3f,@location(1) n:vec4f,@location(3) uv:vec2f,@location(4) k:u32)->Seen{
  // Crowds share a draw, not a dye. The first pose records the number of vertices per mesh; single bodies leave it zero.
- let rowSize=u32(bones[244u].w);
- let row=241u+289u*(vertex/select(0xffffffffu,rowSize,rowSize>0u));
- let cloth=k&255u;let q=row+min(cloth,15u)*3u;
+ let rowSize=u32(bones[TONES+3u].w);
+ let row=TONES+ROW*(vertex/select(0xffffffffu,rowSize,rowSize>0u));
+ let cloth=k&255u;let q=row+min(cloth,LAST)*3u;
  var lit=bones[q].rgb;var mid=bones[q+1u].rgb;var dark=bones[q+2u].rgb;
+ if(cloth==19u){ // the light: where on it, seen from the cage, and how strong
+  let a=bones[row-TONES+6u];let b=bones[row-TONES+7u];let c=bones[row-TONES+8u];
+  let at=vec4f(0.,1.5,.03,1.);let d=p-vec3f(dot(a,at),dot(b,at),dot(c,at));
+  let g=a.xyz*d.x+b.xyz*d.y+c.xyz*d.z;
+  return Seen(frame.viewProj*vec4f(p,1.),p,n.xyz,vec2f(g.x*1.3/max(.1,length(g.xz)),g.y),vec4u(k,bitcast<u32>(bones[row+4u].w),0u,0u),bones[row+1u].w);
+ }
  let ally=bones[row].w>0. && (cloth==2u||cloth==3u||cloth==9u);
  if(ally){
   // The waist runs from row 320 to 719 in the original 1024-row sheet.
@@ -52,11 +58,21 @@ fn pen(p:vec2f,gap:f32,press:f32)->f32{
  let f=abs(fract(r.x)-.5+(noise4(vec2f(r.y*.07,n)).r-.5)*.3);let w=press*(.35+.9*h.r)*.5;let aa=fwidth(r.x)*.7;
  return (1.-smoothstep(w-aa,w+aa,f))*(1.-smoothstep(.3,.6,aa));
 }
+// The light itself: three flat blues with ragged borders that climb, bright where one looks into the middle.
+fn caged(i:Seen,v:vec3f)->vec3f{
+ let t=frame.eye.w;let up=vec2f(i.uv.x,i.uv.y*2.4);
+ let a=noise4(vec2f(up.x*5.,(up.y-t*.55)*5.)+7.).r;let b=noise4(vec2f(up.x*13.,(up.y-t*.8)*11.)).g;
+ // Far off, bars and ink cover most of it: more of it is bright.
+ let k=abs(dot(normalize(i.n),v))*.95+(a-.5)*.95+(b-.5)*.35-.10*i.uv.y+.30*smoothstep(6.,14.,distance(frame.eye.xyz,i.w));
+ var c=mix(vec3f(.045,.20,.42),vec3f(.12,.52,.82),smoothstep(.24,.29,k));c=mix(c,vec3f(.42,.86,.98),smoothstep(.56,.61,k));c=mix(c,vec3f(.90,1.,.98),smoothstep(.86,.92,k));
+ return mix(vec3f(.030,.050,.085),c,saturate(bitcast<f32>(i.k.y)*1.1)); // out: dark glass
+}
 fn painted(i:Seen)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
  let a=textureSample(art,artSampler,i.uv);
  let v=normalize(frame.eye.xyz-i.w);
- let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u;
+ if(m==19u){return vec4f(caged(i,v),1.);}
+ let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
  if(!soft&&fl>1e-12){n=f/fl;n*=select(-1.,1.,dot(n,v)>0.);}
@@ -84,17 +100,17 @@ fn painted(i:Seen)->vec4f{
  if(!soft){
   let w=max(a.a,select(0.,.85,edge==1u));
   c=mix(c,mix(t.mid*1.12,t.lit*1.13+.03,mix(.35*half_,1.,sharp)),w*select(.62,.35,m==5u||m==4u));
- }else if(edge==1u){c=mix(lit,vec3f(1.,.62,.34),.32)*(.60+.42*open)*(1.+tone*.4);if(m==12u||m==10u){c=mid;}}
+ }else if(edge==1u){c=mix(lit,vec3f(1.,.62,.34),.32)*(.60+.42*open)*(1.+tone*.4);if(m==12u||m==10u||m==18u){c=mid;}}
  // hatching in the shade, along the form
  let shade=(1.-sharp)*(1.-half_*.55);
  let g=i.uv*vec2f(2048.,1024.);
  let hatch=pen(vec2f(g.x*.86+g.y*.5,-g.x*.5+g.y*.86),7.5,.30*shade+.10*max(0.,-tone));
- if(m!=1u&&m!=3u&&m!=10u&&m!=12u){c=mix(c,inkBlack,hatch*select(.17,.15,soft));}
- if(m==3u||m==12u){ // looking into an empty garment
+ if(m!=1u&&m!=3u&&m!=10u&&m!=12u&&m!=18u){c=mix(c,inkBlack,hatch*select(.17,.15,soft));}
+ if(m==3u||m==12u||m==18u){ // looking into an empty garment
   let deep=smoothstep(.35,-.6,n.y+tone*1.4);c=mix(c,vec3f(.095,.036,.052),deep*.55);
  }
  var ink=smoothstep(.5-fwidth(a.r)*.8-.01,.5+fwidth(a.r)*.8+.01,a.r)*select(1.,0.,edge==1u);
- if(m==3u||m==12u){ink*=.55;}
+ if(m==3u||m==12u||m==18u){ink*=.55;}
  return vec4f(look(c,t,m,(i.k.x&0x80000000u)!=0u,creamy,sharp,half_,max(ink,0.),a,n,v,i.w,i.clip,g),1.);
 }
 fn grey(c:vec3f)->f32{return dot(c,vec3f(.3,.59,.11));}
@@ -106,6 +122,7 @@ fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a
  c=mix(c,c*vec3f(1.05,.80,.72),dusk);
  c=mix(c,c*vec3f(.50,.54,.80)+vec3f(.012,.014,.040),night);
  c+=coreLamp(w,n,t.mid)*.85*max(night,rain*.4);
+ c+=cageLight(w,n)*(t.mid*.85+.03);
  // rim light of the lamps and the moon keeps the shape off a dark street
  let rim=smoothstep(.62,.80,1.-abs(dot(n,v)))*smoothstep(-.1,.4,dot(n,normalize(vec3f(.72,.45,-.55))));
  c+=rim*night*mix(vec3f(.30,.36,.62),vec3f(.85,.42,.18),smoothstep(-.3,.5,n.x))*.55*select(1.,0.,m==3u||m==12u);

@@ -197,13 +197,13 @@ export class Line {
 	}
 	// Where the road is after so many metres, looking along it.
 	spot(metres: number) {
-		const first = this.path[2] ?? 0
+		const first = f64(this.path, 2)
 		const i = clamp(Number.round((metres - first) * 2, 0) * MARK, 0, this.path.length - MARK)
 		return {
-			x: this.path[i] ?? 0,
-			y: this.path[i + 6] ?? 0,
-			yaw: this.path[i + 3] ?? 0,
-			z: this.path[Number.increment(i)] ?? 0
+			x: f64(this.path, i),
+			y: f64(this.path, i + 6),
+			yaw: f64(this.path, i + 3),
+			z: f64(this.path, Number.increment(i))
 		}
 	}
 	metres(x: number, z: number) {

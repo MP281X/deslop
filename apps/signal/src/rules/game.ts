@@ -15,7 +15,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x51_d4_2e_7d] as const
+const RULES = [0x6f_6a_76_93, 0x51_3e_c8_74] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -234,10 +234,10 @@ export class Game {
 		})
 	}
 
-	join(slot: number, at = this.threshold(slot)) {
+	join(slot: number, at = this.threshold(slot), kind = 0) {
 		if (this.m.on[slot] === 1) return true
 		return Option.exists(at, spot => {
-			this.m.join(slot, spot)
+			this.m.join(slot, spot, kind)
 			this.read()
 			this.friends[slot]?.arrive(spot)
 			this.dye(slot)
@@ -389,7 +389,7 @@ export class Game {
 		if (!arrival.here) return
 		const d = fight.sand ? 0 : 2.5
 		const spot = {...fight.at, x: fight.at.x + exactSin(fight.at.yaw) * d, z: fight.at.z + exactCos(fight.at.yaw) * d}
-		this.join(slot, this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot))
+		this.join(slot, this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot), fight.kind)
 	}
 
 	// It cannot find its way back to its ground, and nobody is near enough to see it go.

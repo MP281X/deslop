@@ -2,6 +2,7 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option, Struct} from 'effect'
 
+import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
 import {
 	exactAcos,
@@ -28,7 +29,7 @@ import {Pilot} from './pilot.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
-import {ACTORS, ActorInput, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
 // Steps of a stair, up ahead.
 function stair(_: number, z: number) {
@@ -279,6 +280,43 @@ describe('a held stick and an upward flick', () => {
 	})
 })
 
+describe('four enemies of any mix', () => {
+	it.each(Array.range(0, 5))('fight on the same from a checkpoint taken at %d seconds', seconds => {
+		const [game, copy] = [new Game(createTestLand()), new Game(createTestLand())]
+		forRange(0, 3, slot => {
+			game.join(slot, Option.some({x: slot * 1.5, y: 0, yaw: 0, z: 0}))
+		})
+		forRange(0, ENEMIES, nth => {
+			const at = Option.some({x: nth * 1.5 - 1.2, y: 0, yaw: Math.PI, z: 6})
+			game.join(FRIENDS + nth, at, (nth + seconds) % ENEMY_KINDS.length)
+		})
+		const asked = makeInputs()
+		function strike(tick: number) {
+			forRange(0, 3, slot => {
+				const input = asked[slot] ?? new ActorInput()
+				input.lock = FRIENDS + slot
+				input.word = tick % (40 + slot) === 0 ? Word.Cut : Word.None
+			})
+		}
+		forRange(0, 60 + seconds * HZ, tick => {
+			strike(tick)
+			game.step(asked)
+		})
+		const [page, other] = [new Float64Array(game.size), new Float64Array(game.size)]
+		game.save(page)
+		copy.load(page)
+		forRange(0, 3 * HZ, tick => {
+			strike(tick)
+			game.step(asked)
+			strike(tick)
+			copy.step(asked)
+		})
+		game.save(page)
+		copy.save(other)
+		assert.deepStrictEqual(page, other)
+	})
+})
+
 describe('meeting in the square', () => {
 	it('a returning friend does not aim at a new enemy in the same place', () => {
 		const land = createTestLand()
@@ -300,7 +338,7 @@ describe('meeting in the square', () => {
 
 	it('leaves room for friends and offers the next arrival a fight even with a friend still beside the ink', () => {
 		const land = createTestLand()
-		const game = new Game({...land, encounters: [{at: land.start.foe, radius: 7, sand: false}]})
+		const game = new Game({...land, encounters: [{at: land.start.foe, kind: 0, radius: 7, sand: false}]})
 		game.start(1)
 		game.encounter()
 		wait(game, 1)
@@ -400,7 +438,7 @@ describe('friends help each other up', () => {
 	it('gets up away from every enemy, and none of them follows him out of its ground', () => {
 		const land = createTestLand()
 		const at = {x: 0, y: land.floor(0, 50, 99), yaw: 0, z: 50}
-		const game = new Game({...land, encounters: [{at, radius: 7, sand: false}]})
+		const game = new Game({...land, encounters: [{at, kind: 0, radius: 7, sand: false}]})
 		game.join(0, Option.some({...at, z: 46}))
 		game.encounter()
 		wait(game, 1)

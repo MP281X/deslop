@@ -3,6 +3,7 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {Act} from './act.ts'
 import type {ActorView} from './actor.ts'
+import {HERO_KIND} from './body.ts'
 import {Chronicle} from './events.ts'
 import {exactExp, exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
@@ -191,7 +192,7 @@ export class Puppet {
 
 	constructor(slot: number, land: Land) {
 		this.body = new Fighter(
-			{chronicle: new Chronicle(), land, other: Function.constant(Option.none()), slot},
+			{chronicle: new Chronicle(), kind: HERO_KIND, land, other: Function.constant(Option.none()), slot},
 			{seed: slot * 3.1 + 0.1, x: 0, y: 0, yaw: 0, z: 0}
 		)
 	}
