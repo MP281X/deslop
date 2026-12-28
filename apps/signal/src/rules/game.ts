@@ -13,9 +13,9 @@ import {Tape} from './tape.ts'
 import {ACTORS, ENEMIES, FRIENDS, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
-// Join timing of 105, then the shore rescue state for every seat.
+// Shared timing, ground recovery and long falls must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x69_47_e5_2f] as const
+const RULES = [0x6f_6a_76_93, 0x69_47_e5_30] as const
 
 // Metres from any enemy at which a friend is safe, and the furthest an enemy starts over from where they all get up.
 const CALM = 9
@@ -203,7 +203,11 @@ export class Game {
 	place(at: SpawnPoint, slot: number, reach: {readonly max: number; readonly min: number}) {
 		return Array.findFirst(Array.range(0, 639), nth => {
 			const radius = reach.min + ((reach.max - reach.min) * Math.floor(nth / 32)) / 19
-			const angle = nth * 2.39996323 + slot * 1.272
+			// Try beside the first player before placing a newcomer in front of their lens.
+			const angle =
+				slot < FRIENDS && this.m.on[slot] !== 1 && nth % 32 === 0
+					? at.yaw + Math.PI / 2
+					: nth * 2.39996323 + slot * 1.272
 			const x = at.x + radius * exactSin(angle)
 			const z = at.z + radius * exactCos(angle)
 			return Option.liftPredicate({x, y: this.land.floor(x, z, at.y), yaw: at.yaw, z} satisfies SpawnPoint, spot =>

@@ -4,12 +4,13 @@ import {Array, Effect, Fiber, Function, Match, Number, Option, Predicate, Stream
 
 import {TestClock} from 'effect/testing'
 
-import {archive, startWorld} from './checkpoint.ts'
+import {archive, readLobby} from './checkpoint.ts'
 import {LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
 import {Lobby} from './room.ts'
 import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
 
+import {Commands} from '#rules/commands.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
@@ -37,6 +38,7 @@ class Friend {
 		this.lobby = lobby
 		this.slot = Option.getOrElse(
 			lobby.connect(key, {
+				end: Function.constUndefined,
 				seed: state => {
 					const copy = Float64Array.from(state)
 					this.later(() => {
@@ -138,7 +140,7 @@ const soon = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) 
 	return yield* Fiber.join(fiber)
 })
 
-const silent: Line = {seed: Function.constUndefined, send: Function.constUndefined}
+const silent: Line = {end: Function.constUndefined, seed: Function.constUndefined, send: Function.constUndefined}
 
 describe('one lobby', () => {
 	it('keeps two phones in the same fight, 150 ms away and with one connection stalled', () => {
@@ -173,6 +175,7 @@ describe('one lobby', () => {
 			lobby.pulse()
 		})
 		assert.isAtLeast(lobby.game.m.tick, 199)
+		lobby.hear(0, new Commands().packet(Number.increment(lobby.clock)))
 		lobby.disconnect(0, silent)
 		forRange(0, 19 * HZ, () => {
 			lobby.pulse()
@@ -187,9 +190,29 @@ describe('one lobby', () => {
 		assert.deepStrictEqual(lobby.connect('player-third', silent), Option.some(0))
 	})
 
+	it('reserves seats for players, not for unused connections', () => {
+		const lobby = newLobby(0)
+		lobby.connect('unused-seat', silent)
+		lobby.disconnect(0, silent)
+		assert.strictEqual(lobby.game.m.on[0], 0)
+		forRange(0, FRIENDS, slot => {
+			assert.deepStrictEqual(lobby.connect(`friend-number-${slot}`, silent), Option.some(slot))
+		})
+		lobby.hear(0, new Commands().packet(1))
+		lobby.disconnect(0, silent)
+		assert.isTrue(Option.isNone(lobby.connect('new-player', silent)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		assert.deepStrictEqual(next.connect('new-player', silent), Option.some(1))
+		assert.deepStrictEqual(next.connect('friend-number-0', silent), Option.some(0))
+		lobby.clock = 20 * HZ
+		assert.deepStrictEqual(lobby.connect('new-player', silent), Option.some(1))
+		assert.deepStrictEqual(lobby.connect('friend-number-0', silent), Option.some(0))
+	})
+
 	it('lets leases expire while an empty world sleeps without advancing the fight', () => {
 		const lobby = newLobby(0)
 		lobby.connect('friend-alpha', silent)
+		lobby.hear(0, new Commands().packet(1))
 		lobby.disconnect(0, silent)
 		lobby.wake(15 * HZ)
 		assert.strictEqual(lobby.game.m.on[0], 1)
@@ -201,30 +224,34 @@ describe('one lobby', () => {
 	it('resumes the fight and keeps the right seat when friends return in reverse order', () => {
 		const lobby = newLobby(1)
 		lobby.connect('friend-alpha', silent)
+		lobby.hear(0, new Commands().packet(1))
 		lobby.connect('friend-bravo', silent)
+		lobby.hear(1, new Commands().packet(1))
 		forRange(0, HZ, () => {
 			lobby.pulse()
 		})
 		const body = Option.getOrThrow(lobby.game.m.fighter(1))
 		body.hp = 71
 		const saved = archive(lobby)
-		const next = startWorld(createTestLand, Option.some(saved))
+		const next = Option.getOrThrow(readLobby(createTestLand, saved))
 		assert.strictEqual(next.clock, lobby.game.m.tick)
 		assert.deepStrictEqual(next.connect('friend-bravo', silent), Option.some(1))
 		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
 		assert.strictEqual(next.game.v[1]?.hp, 71)
-		assert.strictEqual(startWorld(createTestLand, Option.some(saved.subarray(0, 30))).clock, 0)
+		assert.isTrue(Option.isNone(readLobby(createTestLand, saved.subarray(0, 30))))
 	})
 
 	it('keeps the rest of the world when one body needs a fresh pose', () => {
 		const lobby = newLobby(0)
 		lobby.connect('friend-alpha', silent)
+		lobby.hear(0, new Commands().packet(1))
 		lobby.connect('friend-bravo', silent)
+		lobby.hear(1, new Commands().packet(1))
 		const a = Option.getOrThrow(lobby.game.m.fighter(0))
 		const b = Option.getOrThrow(lobby.game.m.fighter(1))
 		b.hp = 77
 		a.place.y = Infinity
-		const next = startWorld(createTestLand, Option.some(archive(lobby)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		for (const world of [lobby, next]) {
 			world.game.step([])
 			assert.strictEqual(world.game.v[0]?.y, 0)
@@ -236,14 +263,18 @@ describe('one lobby', () => {
 		'allows only one live seat per connection and releases it on disconnect',
 		Effect.fnUntraced(function* () {
 			const service = yield* makeWorldLobby(newLobby(0))
+			const client = {id: 4}
 			const key = SeatKey.make('friend-00000001')
 			const second = LobbyJoin.make({key: SeatKey.make('friend-00000002')})
-			const active = yield* Effect.forkChild(Stream.runDrain(service.join(LobbyJoin.make({key}), 4)))
+			const active = yield* Effect.forkChild(Stream.runDrain(service.join(LobbyJoin.make({key}), client)))
 			yield* TestClock.adjust('100 millis')
-			const denied = yield* service.join(second, 4).pipe(Stream.runHead, soon, Effect.exit)
+			const denied = yield* service.join(second, client).pipe(Stream.runHead, soon, Effect.exit)
 			assert.strictEqual(denied._tag, 'Failure')
 			yield* Fiber.interrupt(active)
-			const first = Option.getOrThrow(yield* soon(Stream.runHead(service.join(LobbyJoin.make({key}), 4))))
+			const early = yield* service.join(second, client).pipe(Stream.runHead, soon, Effect.exit)
+			assert.strictEqual(early._tag, 'Failure')
+			yield* TestClock.adjust('1 second')
+			const first = Option.getOrThrow(yield* soon(Stream.runHead(service.join(LobbyJoin.make({key}), client))))
 			assert.isTrue(Predicate.isTagged(first, 'Checkpoint'))
 			if (Predicate.isTagged(first, 'Checkpoint')) assert.strictEqual(first.slot, 0)
 			const afterLeave = yield* Effect.exit(service.input(LobbyInput.make({key, packet: new Uint8Array([99])})))

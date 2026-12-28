@@ -199,6 +199,7 @@ export class Contact {
 	}
 
 	forget() {
+		this.pent = 0
 		this.good = false
 	}
 
@@ -613,7 +614,7 @@ export class Contact {
 		const x = this.body.place.x - this.goodAt.x
 		const z = this.body.place.z - this.goodAt.z
 		const length = exactHypot(x, z)
-		if (this.escape(length, dt)) return
+		if (this.escape(dt)) return
 		if (length < 0.001) return
 		const by = this.body.alt > 0 ? 0.07 : GIVE + exactHypot(this.body.velocity.x, this.body.velocity.z) * dt
 		const share = smaller(1, by / length)
@@ -626,13 +627,19 @@ export class Contact {
 		if (this.body.alt <= 0) this.lean(-x / length, -z / length)
 	}
 
-	private escape(length: number, dt: number) {
-		if (!this.body.kind.foe && this.body.alt <= 0 && (length > 0.1 || this.goodAt.y > this.body.place.y + 0.05)) {
-			if (exactHypot(this.body.want.x, this.body.want.z) > 0.5) this.pent += dt
-			if (this.pent > 0.3 && !this.body.act.on && this.above()) return true
-		}
-		return false
+	// Even a few millimetres of retreat can cancel the entire next step.
+	private escape(dt: number) {
+		if (this.body.kind.foe || this.body.alt > 0 || this.body.act.on) return false
+		if (exactHypot(this.body.want.x, this.body.want.z) <= 0.5) return false
+		this.pent += dt
+		return this.pent > 0.3 && this.pent - dt <= 0.3 && this.above()
 	}
+
+	// Fallen between opposing walls with neither space to retreat nor a way over.
+	get trapped() {
+		return this.pent > 0.6 && this.body.alt <= 0 && !this.body.act.on
+	}
+
 	private above() {
 		const at: Vec = this.body.place
 		for (const up of [0.9, 0.5]) {
@@ -671,7 +678,7 @@ export class Contact {
 			for (const angle of SIXTEENTHS) {
 				const x = this.body.place.x + exactSin(angle) * d
 				const z = this.body.place.z + exactCos(angle) * d
-				if (this.roomy(x, z, 0)) {
+				if (this.roomy(x, z, 0, -0.06)) {
 					this.goodAt.put(x, this.body.place.y, z)
 					return
 				}
@@ -757,6 +764,9 @@ export class Contact {
 		const slow = (this.body.act.def.lying ? 0.04 : GIVE) - this.gave
 		const fast = smaller(far, by * (1 - 0.012 / larger(deep, 0.012)))
 		const step = smaller(by, larger(0, larger(slow, fast)))
+		// Shoulders may yield to a wall but never force the centre into a narrower gap.
+		const at = this.body.place
+		if (!this.roomy(at.x + nx * step, at.z + nz * step, this.body.alt) && this.roomy(at.x, at.z, this.body.alt)) return
 		this.gave += step
 		this.moved.x += nx * step
 		this.moved.z += nz * step

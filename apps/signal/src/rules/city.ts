@@ -40,7 +40,7 @@ class Facet {
 	private readonly d: number
 	private readonly e: number
 	private readonly f: number
-	constructor(rows: Float64Array, at: number) {
+	constructor(rows: Float64Array | Float32Array, at: number) {
 		this.ax = atNum(rows, at + 6)
 		this.az = atNum(rows, at + 7)
 		this.base = atNum(rows, at + 5)
@@ -129,7 +129,16 @@ class Wall {
 
 class Cell {
 	readonly faces = Array.empty<Facet>()
+	readonly rocks = Array.empty<Facet>()
 	readonly walls = Array.empty<Wall>()
+
+	ground(x: number, z: number, soil: number) {
+		const best = {h: soil}
+		for (const face of this.rocks) {
+			if (face.over(x, z, 0)) best.h = larger(best.h, face.top(x, z))
+		}
+		return best.h
+	}
 	height(x: number, z: number, ceiling: number) {
 		const best = {h: EMPTY}
 		for (const face of this.faces) {
@@ -274,10 +283,16 @@ export class City implements Land {
 				list[list.length] = wall
 			})
 		})
+		// Even the outcrops beyond the track are reachable from the water.
+		// Their upper faces belong to the ground, not to a roof one can walk under.
+		this.facets(plan.floats(), cell => cell.rocks)
+		this.facets(faces, cell => cell.faces)
+	}
+	private facets(faces: Float64Array | Float32Array, listOf: (cell: Cell) => Facet[]) {
 		forRange(0, faces.length / FACE, i => {
 			const face = new Facet(faces, i * FACE)
 			this.cover(face.x0, face.x1, face.z0, face.z1, cell => {
-				const list: Facet[] = cell.faces
+				const list: Facet[] = listOf(cell)
 				list[list.length] = face
 			})
 		})
@@ -304,12 +319,14 @@ export class City implements Land {
 		return Option.getOrUndefined(MutableHashMap.get(this.cells, key(Math.floor(x / SIDE), Math.floor(z / SIDE))))
 	}
 	ground(x: number, z: number) {
-		return this.soil.ground(x, z)
+		const soil = this.soil.ground(x, z)
+		return this.cellAt(x, z)?.ground(x, z, soil) ?? soil
 	}
 	floor(x: number, z: number, y: number) {
 		const cell = this.cellAt(x, z)
 		const top = y + STEP_HEIGHT
-		const ground = this.road.floor(x, z, top, this.ground(x, z))
+		const soil = this.soil.ground(x, z)
+		const ground = this.road.floor(x, z, top, cell?.ground(x, z, soil) ?? soil)
 		const h = larger(ground, cell?.height(x, z, top) ?? EMPTY)
 		if (top > 1e8) return h < -1e5 ? -Infinity : h
 		if (h > top || (cell?.height(x, z, Number.increment(top)) ?? EMPTY) > top + 0.05) return Infinity

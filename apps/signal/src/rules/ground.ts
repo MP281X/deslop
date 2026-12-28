@@ -6,6 +6,7 @@ import {exactAtan2, exactCos, exactExp, exactHypot, exactSin, exactTan} from './
 import type {Foot} from './foot.ts'
 import type {Land, Ride} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller} from './math.ts'
+import {Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
@@ -125,6 +126,8 @@ export class Ground {
 	readonly foam = new Vec()
 	splash = -1e9
 	private readonly safe = new Vec()
+	private readonly caution = new Vec()
+	private readonly gap = new Way()
 	private readonly spot = new Vec(1e9, 0, 0)
 	private readonly tilt = new Quat()
 	private readonly was = new Vec()
@@ -291,6 +294,7 @@ export class Ground {
 		this.slip(dt)
 		// A slide across the slope can end inside the next wall, too.
 		if (this.floor === Infinity) this.stay()
+		this.guardBank()
 		if (this.floor === -Infinity) this.floor = this.body.place.y + this.body.alt - DEEP
 		const up = this.floor - this.body.place.y
 		this.body.place.y = this.floor
@@ -561,6 +565,10 @@ export class Ground {
 	shore(dt: number) {
 		const body: Body = this.body
 
+		if (body.contact.trapped) {
+			this.returnToLand()
+			return
+		}
 		const sea = this.land.water(body.place.x, body.place.z)
 		if (body.alt <= 0 && body.place.y > sea + 0.08) {
 			this.adrift = 0
@@ -594,7 +602,11 @@ export class Ground {
 			this.dry(x - 0.48, y, z) &&
 			this.dry(x + 0.48, y, z) &&
 			this.dry(x, y, z - 0.48) &&
-			this.dry(x, y, z + 0.48)
+			this.dry(x, y, z + 0.48) &&
+			!Array.some(
+				this.land.near(x, z, 0.5),
+				solid => solid.y1 > y + STEP && solid.y0 < y + 1.75 && solid.away(x, z, this.gap).d < 0.48
+			)
 		)
 	}
 
@@ -626,9 +638,48 @@ export class Ground {
 		return {x: this.safe.x, y: this.safe.y, yaw: start.yaw, z: this.safe.z}
 	}
 
+	// Do not walk straight back into the water on the same held stick.
+	// Release, turn, jump or leave the bank and the guard is gone.
+	private guardBank() {
+		const want: Vec = this.body.want
+		const place: Vec = this.body.place
+		if (this.caution.y <= 0) return
+		const speed = exactHypot(want.x, want.z)
+		if (this.body.alt > 0 || speed < 0.1 || want.x * this.caution.x + want.z * this.caution.z < speed * 0.72) {
+			this.caution.y = 0
+			return
+		}
+		const x = place.x + this.caution.x * 1.1
+		const z = place.z + this.caution.z * 1.1
+		if (
+			this.floor <= this.land.water(place.x, place.z) + 0.08 ||
+			this.height(x, z, place.y) <= this.land.water(x, z) + 0.08
+		) {
+			this.stay()
+		} else {
+			this.caution.y -= exactHypot(this.was.x - place.x, this.was.z - place.z)
+		}
+	}
+
+	private retreat() {
+		const want: Vec = this.body.want
+		const speed = exactHypot(want.x, want.z)
+		if (this.body.kind.foe || speed < 0.1) return
+		this.caution.put(want.x / speed, 8, want.z / speed)
+		const from = new Vec().set(this.safe)
+		for (const step of AHEAD) {
+			const x = from.x - this.caution.x * 0.45 * step
+			const z = from.z - this.caution.z * 0.45 * step
+			const y = this.height(x, z, this.safe.y)
+			if (Math.abs(y - this.safe.y) > 0.4 || !this.stable(x, y, z)) return
+			this.safe.put(x, y, z)
+		}
+	}
+
 	private returnToLand() {
 		this.body.hook.rest(1)
 		this.surer()
+		if (this.splash === this.body.time) this.retreat()
 		this.returned = this.body.time
 		this.adrift = 0
 		this.firm = 0
@@ -776,6 +827,7 @@ export class Ground {
 		this.splash = tape.num(this.splash)
 		tape.vec(this.foam)
 		tape.vec(this.safe)
+		tape.vec(this.caution)
 		this.slipX = tape.num(this.slipX)
 		this.slipZ = tape.num(this.slipZ)
 		tape.vec(this.spot)

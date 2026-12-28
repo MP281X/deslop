@@ -12,7 +12,7 @@ import {Vec} from '#rules/vector.ts'
 const KNOTS = 16
 const LAST = 15
 // Metres a knot may go in one picture.
-const FASTEST = 0.15
+export const KNOT_STEP = 0.15
 // The two waves that run down a band, as every knot has them.
 const WAVES = Array.makeBy(KNOTS, i => ({
 	cos5: exactCos((i / LAST) * 5),
@@ -123,7 +123,7 @@ export class Ribbon extends Knots {
 
 	private go(j: number, keep: number, push: number) {
 		const was = atNum(this.points, j)
-		this.points[j] = was + clamp(was - atNum(this.old, j), -FASTEST, FASTEST) * keep + push
+		this.points[j] = was + clamp(was - atNum(this.old, j), -KNOT_STEP, KNOT_STEP) * keep + push
 		this.old[j] = was
 	}
 

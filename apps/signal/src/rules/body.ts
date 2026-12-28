@@ -634,7 +634,9 @@ export abstract class Body {
 		} else if (this.act.def.falls > 0) {
 			this.plunge(dt)
 		} else {
-			this.vy -= 20 * dt
+			// Keep the ordinary arc through a hard landing. In a long drop, catch up
+			// with receding ground instead of floating just above a steep slope.
+			this.vy -= (20 + 90 * smooth(-this.vy, 10, 14)) * dt
 		}
 		this.alt += this.vy * dt
 		if (this.alt <= 0) this.touchdown()

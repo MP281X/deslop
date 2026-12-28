@@ -30,6 +30,7 @@ import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {Arrival} from '#figure/settle.ts'
 import type {Player} from '#hands/hands.ts'
+import {shiftOf} from '#hands/marks.ts'
 import type {Standing} from '#hands/marks.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
@@ -343,7 +344,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				onNone: () => [],
 				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
 			})
-			const alone = Array.map(
+			const alone: readonly Standing[] = Array.map(
 				Option.toArray(player),
 				one => ({at: focus, body: one.me, ink: 0, left: 1, nth: 0}) satisfies Standing
 			)
@@ -351,7 +352,8 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				options.friends.current,
 				Option.map(session => session.standing()),
 				Option.filter(Array.isReadonlyArrayNonEmpty),
-				Option.getOrElse(Function.constant(alone))
+				Option.getOrElse(Function.constant(alone)),
+				Array.filter(one => one.nth === 0 || arrival.gate < 0.06)
 			)
 			const eye = new Vec(cam[0], cam[1], cam[2])
 			world.actors.show(standing, eye, seconds, arrival)
@@ -362,7 +364,15 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				player,
 				seconds,
 				sees: (point: Vec) => world.camera.view.seen(point),
-				standing
+				standing,
+				visible: Array.filter(
+					standing,
+					one =>
+						one.nth === 0 ||
+						(one.ink < 1 &&
+							world.camera.view.seen(shiftOf(one).add(one.body.rig.chest.at)) &&
+							!world.camera.sight.walled(one.body))
+				)
 			}
 
 			const metres = world.city.road.line.metres(focus.x, focus.z)

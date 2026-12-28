@@ -44,7 +44,11 @@ export class Panel extends Solid {
 	move(rest: Panel, by: Vec) {
 		this.follow(rest, by)
 		for (const i of [0, 4, 8, 12, 16]) {
-			this.planes[i + 3] = atNum(rest.planes, i + 3) + atNum(rest.planes, i) * by.x + atNum(rest.planes, i + 2) * by.z
+			this.planes[i + 3] =
+				atNum(rest.planes, i + 3) +
+				atNum(rest.planes, i) * by.x +
+				atNum(rest.planes, Number.increment(i)) * by.y +
+				atNum(rest.planes, i + 2) * by.z
 		}
 	}
 	private offset(i: number, p: Vec) {
@@ -90,7 +94,7 @@ export class CityView implements Scenery {
 	private readonly panels = MutableHashMap.empty<number, Panel>()
 	private readonly cells = MutableHashMap.empty<number, number[]>()
 	private readonly seen: Uint32Array
-	private readonly hull: readonly {readonly panel: Panel; readonly rest: Panel}[]
+	private readonly hull: readonly {readonly offset: Vec; readonly panel: Panel; readonly rest: Panel}[]
 	private turn = 0
 	constructor(land: City, buffer: ArrayBuffer) {
 		this.land = land
@@ -108,7 +112,11 @@ export class CityView implements Scenery {
 			const first = atNum(row, 3)
 			const planes = new Float64Array(20)
 			planes.set(this.planes.subarray(first, first + 20))
-			return {panel: new Panel(row, 'deck', planes, Option.none()), rest: this.panel(j)}
+			return {
+				offset: land.road.works.offset(j < atNum(bounds, 2) ? 0 : 5),
+				panel: new Panel(row, 'deck', planes, Option.none()),
+				rest: this.panel(j)
+			}
 		})
 		forRange(groups, end, j => {
 			const p = j * WIDTH + 20
@@ -128,10 +136,9 @@ export class CityView implements Scenery {
 			)
 		})
 	}
-	// Only the camera meets the four metres of hull underneath a walkable deck.
+	// The hull and lift move separately. Keep the same planes for the lifetime of a fade.
 	sync() {
-		const by = this.land.road.works.offset(0)
-		for (const face of this.hull) face.panel.move(face.rest, by)
+		for (const face of this.hull) face.panel.move(face.rest, face.offset)
 	}
 	private cell(id: number) {
 		return pipe(
@@ -181,20 +188,16 @@ export class CityView implements Scenery {
 		}
 	}
 	near(x: number, z: number, r: number) {
-		if (this.land.road.line.metres(x, z) >= 98) {
-			const list = this.land.near(x, z, r)
-			for (const face of this.hull) {
-				if (
-					Math.hypot(face.panel.centre.x - x, face.panel.centre.z - z) <
-					r + Math.hypot(face.panel.half.x, face.panel.half.z)
-				) {
-					list[list.length] = face.panel
-				}
+		const out = this.land.road.line.metres(x, z) >= 98 ? this.land.near(x, z, r) : Array.empty<Solid>()
+		for (const face of this.hull) {
+			if (
+				Math.hypot(face.panel.centre.x - x, face.panel.centre.z - z) <
+				r + Math.hypot(face.panel.half.x, face.panel.half.z)
+			) {
+				out[out.length] = face.panel
 			}
-			return list
 		}
 		this.turn = Number.increment(this.turn)
-		const out = Array.empty<Solid>()
 		nearbyCells(x, z, r, SIDE, (i, j) => {
 			pipe(
 				this.cells,

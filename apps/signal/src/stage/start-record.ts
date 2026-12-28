@@ -74,7 +74,7 @@ export class StartTracker {
 	noteBytes(bytes: number) {
 		const t = Number.round(performance.now(), 0)
 		const last = Option.getOrUndefined(Array.last(this.byteSteps))
-		if (Predicate.isUndefined(last) || t - last[0] > 90) {
+		if (this.byteSteps.length < 128 && (Predicate.isUndefined(last) || t - last[0] > 90)) {
 			this.byteSteps[this.byteSteps.length] = Tuple.make(t, bytes)
 		}
 	}
@@ -115,7 +115,7 @@ export class StartTracker {
 		]
 		const marks = Array.filterMap(performance.getEntriesByType('mark'), entry =>
 			String.startsWith(entry.name, 'signal:')
-				? Result.succeed(Tuple.make(String.slice(entry.name, 7), Number.round(entry.startTime, 0)))
+				? Result.succeed(Tuple.make(String.slice(entry.name, 7, 39), Number.round(entry.startTime, 0)))
 				: Result.failVoid
 		)
 		return {
@@ -126,7 +126,7 @@ export class StartTracker {
 			kept:
 				Predicate.hasProperty(navigator, 'serviceWorker') && Predicate.isNotNull(navigator.serviceWorker.controller),
 			load: this.loadMs,
-			marks,
+			marks: Array.take(marks, 32),
 			parts: {...this.partTimes},
 			ready: this.readyMs,
 			run: Number.round(performance.timeOrigin, 0),

@@ -18,12 +18,12 @@ runApp({
 			handlers: LobbyRpcs.toLayer(
 				Effect.map(WorldLobby, lobby =>
 					LobbyRpcs.of({
-						'lobby.again': payload => lobby.again(payload.key),
-						'lobby.feel': payload => lobby.feel(payload.feeling),
+						'lobby.again': (payload, options) => lobby.again(payload.key, options.client),
+						'lobby.feel': (payload, options) => lobby.feel(payload.feeling, options.client),
 						'lobby.input': payload => lobby.input(payload),
-						'lobby.join': (payload, options) => lobby.join(payload, options.client.id),
+						'lobby.join': (payload, options) => lobby.join(payload, options.client),
 						'lobby.ping': () => lobby.ping,
-						'lobby.start': payload => lobby.start(payload.record)
+						'lobby.start': (payload, options) => lobby.start(payload.record, options.client)
 					})
 				)
 			)

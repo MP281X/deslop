@@ -50,8 +50,9 @@ export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbo
 	width: Schema.Finite
 }) {}
 
+const Label = Schema.String.check(Schema.isMaxLength(32))
 const TimingRow = Schema.Tuple([
-	Schema.String,
+	Label,
 	Schema.Int,
 	Schema.Int,
 	Schema.Int,
@@ -62,14 +63,14 @@ const TimingRow = Schema.Tuple([
 ])
 
 export class StartRecord extends Schema.Class<StartRecord, {readonly brand: unique symbol}>('signal/StartRecord')({
-	bytes: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
-	files: Schema.Array(TimingRow),
+	bytes: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])).check(Schema.isMaxLength(128)),
+	files: Schema.Array(TimingRow).check(Schema.isMaxLength(17)),
 	first: Schema.Int,
 	gpu: Schema.Int,
 	kept: Schema.Boolean,
 	load: Schema.Int,
-	marks: Schema.Array(Schema.Tuple([Schema.String, Schema.Int])),
-	parts: Schema.Record(Schema.String, Schema.Tuple([Schema.Int, Schema.Int])),
+	marks: Schema.Array(Schema.Tuple([Label, Schema.Int])).check(Schema.isMaxLength(32)),
+	parts: Schema.Record(Label, Schema.Tuple([Schema.Int, Schema.Int])).check(Schema.isMaxProperties(16)),
 	ready: Schema.Int,
 	run: Schema.Int,
 	runs: Schema.Int

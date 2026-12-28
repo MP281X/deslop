@@ -1978,6 +1978,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const door = doors !== anchorState.open
 			anchorState.open = doors
 			const anchor = sunState.begin([x, y, z0, sx, sy, sz], stream.revision(), {door}, sunView, addresses)
+			// A replaced stretch changes the occluders. Reject all its old
+			// impressions together, not a four-metre square at a time.
+			anchorState.clear = sunState.needsClear(anchorState)
 			faces.sun.set(sunState.matrix)
 			anchorState.wasCut = writeFrameState({
 				anchor,

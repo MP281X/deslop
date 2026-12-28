@@ -2245,7 +2245,10 @@ struct Corner {
  if((i.id&4096u)!=0u){
   w.x+=.105*sin(frame.eye.w*1.13+w.x*.41+w.z*.28)+.04*sin(frame.eye.w*1.9+w.y);
  }
- return Surface(frame.viewProj*vec4f(w,1.),w,i.normal,i.uv,vec4f(i.tint.rgb*1.275,i.tint.a),i.id,f32(i.id>>16u)/255.);
+ // A crown and its dark backing open together. Keep the early depth test.
+ var clip=frame.viewProj*vec4f(w,1.);
+ if((i.id&6144u)!=0u && frame.screen.w>0. && gone(w)>.5){clip=nowhere(i.id);}
+ return Surface(clip,w,i.normal,i.uv,vec4f(i.tint.rgb*1.275,i.tint.a),i.id,f32(i.id>>16u)/255.);
 }
 // Only open water can follow the reflected tide plane. Its
 // vertex height is then the local wave relative to mean water.
@@ -2359,7 +2362,7 @@ fn clearing(p:vec3f)->f32{
 }
 @vertex fn twig(b:Sprig,@builtin(vertex_index) i:u32)->Twig{
  let t=frame.eye.w;let g=sin(t*1.3+b.root.x*.3+b.root.z*.2)*.5+sin(t*2.9+b.root.x*.9+b.form.w*6.)*.3;
- var branch=b;let root=b.root.xyz+land.origin.xyz;branch.root.w*=clearing(root);
+ var branch=b;let root=b.root.xyz+land.origin.xyz;branch.root.w*=clearing(root)*(1.-gone(root));
  var grade=0u;
  if(i<200u){let d=distance(root,frame.eye.xyz)+7.*fract(b.form.w*61.7);grade=max(i/100u,select(select(0u,1u,d>12.),2u,d>34.));}
  else{grade=2u;}

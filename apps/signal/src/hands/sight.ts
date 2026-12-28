@@ -41,7 +41,8 @@ class Veil {
 	weigh(dt: number, hidden: number) {
 		this.time = this.post > 0 ? this.time + dt : 0
 		const crosses = this.post > 1 || (this.post > 0 && (this.time > PASSES || this.stay > 0))
-		this.urgent = this.hits >= 3 || this.post > 1 || (this.hits > 0 && this.wall.name === 'cloth')
+		this.urgent =
+			this.hits >= 2 || this.post > 1 || (this.hits > 0 && (this.wall.name === 'cloth' || this.wall.name === 'grove'))
 		this.stay = this.urgent || crosses || (this.hits > 0 && hidden > PASSES) ? 1 : this.stay - dt
 		const priority = this.who === 1 ? 200 : 400
 		this.rank = (this.stay < 1 ? 0 : priority) + (this.post > 0 ? 100 : 0) + (this.open ? 50 : 0) + this.hits

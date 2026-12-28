@@ -1,7 +1,7 @@
 // Only the host can resume the shared fight. A phone gets a filtered view, never this file.
 import {gunzipSync, gzipSync} from 'node:zlib'
 
-import {Array, Effect, FileSystem, MutableRef, Option, Path, Schema, String, Predicate, pipe} from 'effect'
+import {Array, DateTime, Result, Effect, FileSystem, MutableRef, Option, Path, Schema, String, Predicate} from 'effect'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {dataDirectory} from '@deslop/runtime/server/store'
@@ -24,12 +24,13 @@ export function archive(lobby: Lobby) {
 	const bytes = Buffer.alloc(page.byteLength + KEY_BYTES * FRIENDS)
 	bytes.set(new Uint8Array(page.buffer))
 	Array.forEach(lobby.seats, (seat, slot) => {
-		bytes.write(seat.key, page.byteLength + slot * KEY_BYTES, KEY_BYTES, 'ascii')
+		if (seat.played) bytes.write(seat.key, page.byteLength + slot * KEY_BYTES, KEY_BYTES, 'ascii')
 	})
 	return gzipSync(bytes, {level: 1})
 }
 
-function resume(game: Game, part: Game, bytes: Uint8Array) {
+export function readLobby(land: () => Land, bytes: Uint8Array) {
+	const game = new Game(land())
 	const page = new Float64Array(game.size)
 	const length = page.byteLength + KEY_BYTES * FRIENDS
 	const unpacked = Option.getOrUndefined(Option.liftThrowable(() => gunzipSync(bytes, {maxOutputLength: length}))())
@@ -39,7 +40,7 @@ function resume(game: Game, part: Game, bytes: Uint8Array) {
 	if (tick !== Math.floor(tick) || tick < 0 || tick >= LAST_CLOCK || !game.load(page)) return Option.none<Lobby>()
 	game.m.recover(page)
 	game.read()
-	const lobby = new Lobby(game, part)
+	const lobby = new Lobby(game, new Game(land()))
 	Array.forEach(lobby.seats, (seat, slot) => {
 		if (game.m.on[slot] !== 1) return
 		const offset = page.byteLength + slot * KEY_BYTES
@@ -50,23 +51,39 @@ function resume(game: Game, part: Game, bytes: Uint8Array) {
 	return Option.some(lobby)
 }
 
-export function startWorld(land: () => Land, saved: Option.Option<Uint8Array>) {
+function fresh(land: () => Land) {
 	const game = new Game(land())
-	const part = new Game(land())
-	return pipe(
-		saved,
-		Option.flatMap(bytes => resume(game, part, bytes)),
-		Option.getOrElse(() => {
-			game.start(0)
-			return new Lobby(game, part)
-		})
-	)
+	game.start(0)
+	return new Lobby(game, new Game(land()))
 }
+
+const restore = Effect.fnUntraced(function* (land: () => Land, file: string) {
+	const fs = yield* FileSystem.FileSystem
+	const saved = yield* Effect.result(fs.readFile(file))
+	if (Result.isSuccess(saved)) {
+		const loaded = readLobby(land, saved.success)
+		if (Option.isSome(loaded)) return {lobby: loaded.value, writable: true}
+	} else if (Predicate.isTagged(saved.failure.reason, 'NotFound')) {
+		return {lobby: fresh(land), writable: true}
+	}
+
+	// Never replace a checkpoint we could not read, even when moving it aside fails.
+	const aside = `${file}.damaged-${DateTime.formatIso(yield* DateTime.now)}`
+	const writable = yield* Effect.isSuccess(fs.rename(file, aside))
+	yield* Effect.logWarning(
+		writable
+			? 'Unreadable Signal checkpoint moved aside; starting a new world'
+			: 'Unreadable Signal checkpoint left in place; saving disabled'
+	)
+	return {lobby: fresh(land), writable}
+})
 
 export const openWorld = Effect.fn('Signal.openWorld')(function* (land: () => Land) {
 	const fs = yield* FileSystem.FileSystem
 	const file = (yield* Path.Path).join(yield* dataDirectory, 'world.gz')
-	const lobby = startWorld(land, yield* Effect.option(fs.readFile(file)))
+	const restored = yield* restore(land, file)
+	const lobby = restored.lobby
+	if (!restored.writable) return lobby
 	const written = MutableRef.make(lobby.clock)
 	const save = Effect.gen(function* () {
 		// Capture the step before yielding: the clock advances during both disk writes.

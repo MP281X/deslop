@@ -3,6 +3,7 @@
 import {Option, Predicate} from 'effect'
 
 import type {Scenery} from './city-view.ts'
+import {Clearance} from './clearance.ts'
 import {Framing, RAD, Spring} from './framing.ts'
 import type {Player} from './hands.ts'
 import {LEAST, Room, SPARE, behind, rise} from './room.ts'
@@ -29,6 +30,7 @@ export class Camera {
 	readonly track: Tracking
 	readonly sight: Sight
 	private readonly room: Room
+	private readonly clearance: Clearance
 	private readonly arm = new Spring(5.5)
 	private readonly length = new Spring(5.5)
 	private readonly lift = new Spring()
@@ -43,6 +45,7 @@ export class Camera {
 
 	constructor(land: Scenery) {
 		this.room = new Room(land)
+		this.clearance = new Clearance(this.room)
 		this.sight = new Sight(land, this.room, this.view)
 		this.track = new Tracking(this.sight, this.view, land.start.hero.yaw)
 	}
@@ -51,7 +54,6 @@ export class Camera {
 		const one = Option.getOrUndefined(player)
 		if (Predicate.isNotUndefined(one)) {
 			this.follow(one.me, larger(seconds, 1e-4), aspect)
-			this.view.eye.y = larger(this.view.eye.y, one.land.water(this.view.eye.x, this.view.eye.z) + 0.18)
 		}
 		return [
 			this.view.eye.x,
@@ -73,7 +75,7 @@ export class Camera {
 			this.arm.reset(normal)
 		}
 		this.track.steer(hero, this.room.at, dt, this.length.value, this.shown.x)
-		this.room.near(dt, larger(8, this.length.value + 0.5))
+		this.room.near(dt, larger(10, this.length.value + 2.5))
 		this.room.top.set(hero.rig.head.at)
 		this.room.hips.set(hero.rig.pelvis.at)
 		this.track.wait(dt, yaw => this.room.clear(this.shown, 0.12, yaw), {fresh})
@@ -201,6 +203,7 @@ export class Camera {
 		const tilt = larger(this.track.pitch + larger(0, over - from) * (1 - this.lean), smaller(over, 80 * RAD) - 12 * RAD)
 		const way = this.track.yaw - Math.atan2(this.shown.z, larger(1, this.shown.x))
 		this.view.eye.set(behind(this.room.at, this.track.yaw, this.shown.x, this.shown.y, this.shown.z))
+		this.clearance.place(this.view.eye, hero, dt)
 		this.view.look(way, -tilt)
 		if (state.fresh) this.view.old.set(this.view.eye)
 		this.view.whole(hero, this.track.lock, dt, state)

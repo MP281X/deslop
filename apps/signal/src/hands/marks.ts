@@ -137,22 +137,11 @@ function turned(at: Dot, way: number, by: Dot) {
 	} satisfies Dot
 }
 
-// Above a head; only a locked enemy waits at the edge of the picture.
+// Keep each stroke attached to its head.
 function over(one: Living, lens: Lens) {
 	const spot = lens.project(one.head)
 	const isFoe = one.ink === Ink.Red
-	const k = clamp(5.5 / larger(spot.far, 1), isFoe ? 0.85 : 0.62, 1.15)
-	const half = (isFoe ? 44 : 25) * k
-	const isBehind = spot.far < 0.1
-	const beside = spot.x > lens.wide / 2 ? -99 : lens.wide + 99
-	if (!isFoe) return {k, x: spot.x, y: spot.y}
-	const x = isBehind ? beside : spot.x
-	return {
-		k,
-		x: clamp(x, lens.left + 12 + half, lens.wide - lens.right - 12 - half),
-		// Not under his own.
-		y: clamp(isBehind ? lens.high * 0.45 : spot.y, lens.top + 14 + (x < lens.wide * 0.5 ? 28 : 0), lens.high * 0.62)
-	}
+	return {k: clamp(5.5 / larger(spot.far, 1), isFoe ? 0.85 : 0.62, 1.15), x: spot.x, y: spot.y}
 }
 
 // The network position and the posed bones both include altitude. Shift only by the correction between them.
@@ -288,7 +277,7 @@ export class Marks {
 			this.bar(life, {at, half: 2.8, k: 1.75, long: clamp(scene.lens.wide * 0.3, 112, 200), one}, scene)
 			return
 		}
-		if (one.ink === Ink.Teal && !scene.lens.holds(one.head)) return
+		if (!scene.lens.holds(one.head)) return
 		const spot = over(one, scene.lens)
 		const long = (one.ink === Ink.Red ? 88 : 50) * spot.k
 		const half = (one.ink === Ink.Red ? 3.4 : 1.6) * spot.k

@@ -97,7 +97,7 @@ class Corners {
 	}
 	underside(p: Vec3, mat: number) {
 		const pos = this.index * 8
-		this.write(p, [0, -1, 0], [0.05, 0.035, 0.08], 0, mat)
+		this.write(p, [0, -1, 0], [0.05, 0.035, 0.08], 0, mat + 2048)
 		this.floats[pos + 4] = 0
 		this.floats[pos + 5] = 0
 	}

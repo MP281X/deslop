@@ -1,5 +1,5 @@
 // The same six-metre grid for the bridge, the hills and the moving works.
-// A deck carries feet but is never a vertical wall for the fighter.
+// Board a rising platform or pass underneath only once it clears the head.
 import {Array, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
 import {Crossing} from './crossing.ts'
@@ -61,7 +61,7 @@ class Feature {
 		this.az = atNum(row, 15)
 	}
 
-	private get deck() {
+	get deck() {
 		return this.points.byteLength > 0
 	}
 	top(x: number, z: number) {
@@ -237,6 +237,10 @@ export class Road {
 		const best = {h: ground}
 		for (const part of parts) {
 			const h = part.top(x, z)
+			if (part.move > 0 && part.deck && h > ceiling && h < ceiling + 1.65 && part.over(x, z)) {
+				this.winner = -1
+				return Infinity
+			}
 			if (h > best.h && h <= ceiling && part.over(x, z)) {
 				best.h = h
 				this.winner = part.move

@@ -9,15 +9,13 @@ import {
 	FileSystem,
 	Layer,
 	MutableHashMap,
-	MutableHashSet,
 	MutableRef,
 	Number,
 	Option,
 	Predicate,
 	Queue,
 	Schedule,
-	Stream,
-	pipe
+	Stream
 } from 'effect'
 import type {Cause} from 'effect'
 
@@ -30,19 +28,30 @@ import {City} from '#rules/city.ts'
 import {forRange} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
 
-type Connection = {
-	readonly key: string
-	readonly line: Line
-	readonly queue: Queue.Queue<LobbyEvent, Cause.Done>
-	readonly slot: number
+// The RPC server owns one client object for the lifetime of a socket, across streams.
+export type Socket = {readonly id: number}
+class Peer {
+	connected = false
+	felt = false
+	nextJoin = 0
+	started = false
 }
+
+type Connection = {readonly peer: Peer; readonly slot: number}
 
 const nowMs = Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos)))
 
 export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 	const originMsRef = MutableRef.make((yield* nowMs) - (lobby.clock * 1000) / HZ)
 	const online = MutableHashMap.empty<SeatKey, Connection>()
-	const connected = MutableHashSet.empty<number>()
+	const peers = new WeakMap<Socket, Peer>()
+	function peerOf(socket: Socket) {
+		const known = peers.get(socket)
+		if (Predicate.isNotUndefined(known)) return known
+		const peer = new Peer()
+		peers.set(socket, peer)
+		return peer
+	}
 
 	// oxlint-disable-next-line repository/every-so-often -- 120 Hz simulation clock pulse runs every 4 ms without per-tick span overhead.
 	yield* Effect.gen(function* () {
@@ -55,27 +64,26 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		})
 	}).pipe(Effect.repeat(Schedule.spaced('4 millis')), Effect.forkScoped)
 
-	const enter = Effect.fnUntraced(function* (payload: LobbyJoin, socket: number) {
+	const enter = Effect.fnUntraced(function* (payload: LobbyJoin, socket: Socket) {
 		const queue = yield* Queue.sliding<LobbyEvent, Cause.Done>(64)
 		const now = yield* nowMs
-		if (MutableHashSet.has(connected, socket)) {
-			return yield* LobbyError.make({message: 'Already playing on this connection'})
+		const peer = peerOf(socket)
+		if (peer.connected || now < peer.nextJoin) {
+			return yield* LobbyError.make({message: 'Already joined on this connection'})
 		}
+		peer.nextJoin = now + 1000
 		if (MutableHashMap.size(online) === 0) {
-			const elapsed = Math.floor(((now - originMsRef.current) * HZ) / 1000)
-			lobby.wake(Number.max(0, elapsed - lobby.clock))
+			const asleep = Number.max(0, Math.floor(((now - originMsRef.current) * HZ) / 1000) - lobby.clock)
+			lobby.wake(asleep)
+			originMsRef.current += (asleep * 1000) / HZ
 		}
-		pipe(
-			online,
-			MutableHashMap.get(payload.key),
-			Option.map(before => {
-				lobby.disconnect(before.slot, before.line)
-				Queue.endUnsafe(before.queue)
-				MutableHashMap.remove(online, payload.key)
-			})
-		)
 		const place = {slot: -1}
 		const line: Line = {
+			end() {
+				MutableHashMap.remove(online, payload.key)
+				peer.connected = false
+				Queue.endUnsafe(queue)
+			},
 			seed(state) {
 				const bytes = Uint8Array.from(gzipSync(new Uint8Array(state.buffer, state.byteOffset, state.byteLength)))
 				Queue.offerUnsafe(queue, LobbyEvent.cases.Checkpoint.make({bytes, clock: lobby.clock, slot: place.slot}))
@@ -87,26 +95,21 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		const assigned = Option.getOrUndefined(lobby.connect(payload.key, line))
 		if (Predicate.isUndefined(assigned)) return yield* LobbyError.make({message: 'World is full'})
 		place.slot = assigned
-		MutableHashMap.set(online, payload.key, {key: payload.key, line, queue, slot: assigned})
-		if (MutableHashMap.size(online) === 1) {
-			originMsRef.current = now - (lobby.clock * 1000) / HZ
-		}
-		MutableHashSet.add(connected, socket)
-		return {key: payload.key, queue}
+		MutableHashMap.set(online, payload.key, {peer, slot: assigned})
+		peer.connected = true
+		return {line, queue, slot: assigned}
 	})
 
 	return {
-		again: (key: SeatKey) =>
+		again: (key: SeatKey, socket: Socket) =>
 			Effect.sync(() => {
-				pipe(
-					online,
-					MutableHashMap.get(key),
-					Option.map(connection => {
-						lobby.again(connection.slot)
-					})
-				)
+				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
+				if (active?.peer === peerOf(socket)) lobby.again(active.slot)
 			}),
-		feel: Effect.fn('WorldLobby.feel')(function* (feeling: Feeling) {
+		feel: Effect.fnUntraced(function* (feeling: Feeling, socket: Socket) {
+			const peer = peerOf(socket)
+			if (peer.felt) return
+			peer.felt = true
 			yield* Effect.logInfo('A device played for ten seconds', feeling)
 		}),
 		input: Effect.fn('WorldLobby.input', {sampled: false})(function* (payload: LobbyInput) {
@@ -115,23 +118,20 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				return yield* LobbyError.make({message: 'Invalid input frame'})
 			}
 		}),
-		join: (payload: LobbyJoin, socket: number) =>
+		join: (payload: LobbyJoin, socket: Socket) =>
 			Effect.acquireRelease(enter(payload, socket), session =>
 				Effect.sync(() => {
-					MutableHashSet.remove(connected, socket)
-					const current = Option.getOrUndefined(MutableHashMap.get(online, session.key))
-					if (current?.queue === session.queue) {
-						lobby.disconnect(current.slot, current.line)
-						MutableHashMap.remove(online, session.key)
-					}
-					Queue.endUnsafe(session.queue)
+					lobby.disconnect(session.slot, session.line)
 				})
 			).pipe(
 				Effect.map(session => Stream.fromQueue(session.queue)),
 				Stream.unwrap
 			),
 		ping: Effect.sync(() => lobby.clock),
-		start: Effect.fn('WorldLobby.start')(function* (record: StartRecord) {
+		start: Effect.fnUntraced(function* (record: StartRecord, socket: Socket) {
+			const peer = peerOf(socket)
+			if (peer.started) return
+			peer.started = true
 			yield* Effect.logInfo('A device started the game', record)
 		})
 	}

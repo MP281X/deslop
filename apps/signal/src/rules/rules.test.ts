@@ -56,6 +56,56 @@ function wait(game: Game, steps: number, asked: readonly ActorInput[] = makeInpu
 }
 
 describe('land contract', () => {
+	it('returns a held stick to a dry bank once, then lets the body turn away', () => {
+		const game = new Game({
+			...createTestLand(),
+			floor: (x: number) => (x < 3 ? 1.2 : -Infinity),
+			water: Function.constant(0)
+		})
+		game.join(0, Option.some({x: 0, y: 1.2, yaw: 0, z: 0}))
+		const input = new ActorInput()
+		input.x = 1
+		input.lock = -1
+		const me = Option.getOrThrow(game.m.fighter(0))
+		wait(game, HZ * 2, [input])
+		const saved: number = me.ground.returned
+		assert.isAbove(saved, 0)
+		wait(game, HZ * 8, [input])
+		assert.strictEqual(me.ground.returned, saved)
+		assert.isBelow(me.place.x, 3)
+		input.x = -1
+		wait(game, HZ, [input])
+		assert.isBelow(me.place.x, 0)
+	})
+
+	it('keeps new arrivals apart even before the first step, and separates a shared landing', () => {
+		const game = new Game(createTestLand())
+		game.join(0)
+		game.join(1)
+		const a = Option.getOrThrow(game.m.fighter(0))
+		const b = Option.getOrThrow(game.m.fighter(1))
+		assert.isAtLeast(a.place.distance(b.place), 2)
+		assert.isAtMost(a.place.distance(b.place), 3)
+		b.place.set(a.place)
+		wait(game, HZ)
+		assert.isAbove(a.place.distance(b.place), 0.95)
+	})
+
+	it('does not give way off a narrow ledge', () => {
+		const game = new Game({
+			...createTestLand(),
+			floor: (x: number) => (Math.abs(x) < 0.31 ? 1.2 : -Infinity),
+			water: Function.constant(0)
+		})
+		for (const slot of [0, 1]) game.join(slot, Option.some({x: slot * 0.2, y: 1.2, yaw: 0, z: 0}))
+		wait(game, HZ)
+		for (const slot of [0, 1]) {
+			const me = Option.getOrThrow(game.m.fighter(slot))
+			assert.isBelow(Math.abs(me.place.x), 0.31)
+			assert.isBelow(me.ground.returned, 0)
+		}
+	})
+
 	it('puts a friend or an enemy back on the last firm deck, even across a checkpoint in midair', () => {
 		const land = {
 			...createTestLand(),

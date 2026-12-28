@@ -89,6 +89,9 @@ export class Sun {
 		}
 		return this.current
 	}
+	needsClear(sheet: {readonly clear: boolean}) {
+		return sheet.clear || (this.reset && (this.swap || this.part === ALL))
+	}
 	get refresh() {
 		return this.part === ALL || this.part === 0
 	}

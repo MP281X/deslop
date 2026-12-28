@@ -32,6 +32,7 @@ const APART = ANEW / FRIENDS
 
 // How one phone is reached. The state is borrowed: it has to be packed at once.
 export type Line = {
+	readonly end: () => void
 	readonly seed: (state: Float64Array) => void
 	readonly send: (bytes: Uint8Array<ArrayBuffer>) => void
 }
@@ -39,6 +40,7 @@ export type Line = {
 export class Seat {
 	commands = new Commands()
 	key = ''
+	played = false
 	line: Option.Option<Line> = Option.none()
 	readonly sight = new Sight()
 	// The last step it has, and the first in which it may have the state again.
@@ -60,6 +62,7 @@ export class Seat {
 
 	take(key: string) {
 		this.key = key
+		this.played = false
 		this.commands = new Commands()
 	}
 
@@ -78,12 +81,15 @@ export class Seat {
 	}
 
 	close(clock: number) {
+		Option.map(this.line, line => line.end())
 		this.line = Option.none()
+		if (!this.played) this.key = ''
 		this.since = clock
 	}
 
 	keepFor(key: string, clock: number) {
 		this.key = key
+		this.played = true
 		this.since = clock
 	}
 
@@ -101,6 +107,11 @@ export class Seat {
 		this.again = false
 		this.notBefore = clock + HZ
 		this.from = tick
+	}
+
+	// In a full world only a connected but silent seat can give way.
+	idle(clock: number) {
+		return Option.isSome(this.line) && clock - this.last >= LEASE
 	}
 
 	// Free again when nobody came back in time.
@@ -127,6 +138,7 @@ export class Seat {
 	hear(bytes: Uint8Array, clock: number, settled: number) {
 		return Option.map(this.commands.hear(bytes, clock, settled), isNew => {
 			if (!isNew) return []
+			this.played = true
 			this.last = Number.increment(clock)
 			this.waited = true
 			this.limit = WAIT
@@ -171,19 +183,6 @@ export class Lobby {
 		this.closed = game.m.tick
 	}
 
-	// Keep a disconnected friend's place unless every seat is taken. In a full lobby
-	// the longest absent gives way first; an online owner is never displaced.
-	private vacant() {
-		const oldest = {since: Infinity, slot: -1}
-		Array.forEach(this.seats, (seat, slot) => {
-			if (Option.isNone(seat.line) && seat.since < oldest.since) {
-				oldest.since = seat.since
-				oldest.slot = slot
-			}
-		})
-		return Option.liftPredicate(oldest.slot, n => n >= 0)
-	}
-
 	// With nobody connected the fight sleeps, but absent friends' leases still run.
 	wake(elapsed: number) {
 		Array.forEach(this.seats, (seat, slot) => {
@@ -195,7 +194,7 @@ export class Lobby {
 		return pipe(
 			Array.findFirstIndex(this.seats, seat => seat.key === key),
 			Option.orElse(() => Array.findFirstIndex(this.seats, seat => seat.isFree)),
-			Option.orElse(() => this.vacant()),
+			Option.orElse(() => Array.findFirstIndex(this.seats, seat => seat.idle(this.clock))),
 			Option.filter(slot => this.sit(slot, key, line))
 		)
 	}
@@ -203,7 +202,9 @@ export class Lobby {
 	private sit(slot: number, key: string, line: Line) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat)) return false
+		if (Option.isSome(seat.line)) seat.close(this.clock)
 		if (seat.key !== key) {
+			seat.key = ''
 			if (this.game.m.on[slot] === 1) this.game.leave(slot)
 			if (!this.game.join(slot)) return false
 			seat.take(key)
@@ -214,7 +215,9 @@ export class Lobby {
 
 	disconnect(slot: number, line: Line) {
 		const seat = this.seats[slot]
-		if (Option.contains(seat?.line ?? Option.none(), line)) seat?.close(this.clock)
+		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
+		seat.close(this.clock)
+		if (seat.isFree) this.game.leave(slot)
 	}
 
 	// Its copy is not what it should be.

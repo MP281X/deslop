@@ -1,9 +1,9 @@
 // What hangs and drifts on a body: its cloths, its ribbons and its loose pieces. Only looks; nothing here counts.
-import {Array, Predicate, Record} from 'effect'
+import {Array, Option, Predicate, Record} from 'effect'
 
 import {lookOf} from './looks.ts'
 import type {Look} from './looks.ts'
-import {Ribbon} from './ribbon.ts'
+import {KNOT_STEP, Ribbon} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
 import type {Air} from './sheet.ts'
 
@@ -109,9 +109,17 @@ export class Drapes {
 		const z = this.body.rig.pelvis.at.z - this.was.z
 		const far = exactHypot(x, y, z)
 		this.was.set(this.body.rig.pelvis.at)
-		if (far <= PACE * dt) return
-		const share = 1 - (PACE * dt) / far
-		for (const part of [...Record.values(this.sheets), ...this.ribbons]) part.carry(x * share, y * share, z * share)
+		const travel = PACE * dt
+		// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow.
+		const loose = smaller(travel, KNOT_STEP)
+		if (far <= loose) return
+		for (const part of [...Record.values(this.sheets), ...this.ribbons]) {
+			const limit = part instanceof Ribbon && Option.isNone(part.band.to) ? loose : travel
+			if (far > limit) {
+				const share = 1 - limit / far
+				part.carry(x * share, y * share, z * share)
+			}
+		}
 	}
 
 	private lay() {

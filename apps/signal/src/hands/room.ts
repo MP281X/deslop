@@ -28,7 +28,7 @@ const WAY = new Way()
 const CUT = new Cut()
 
 export function large(wall: Solid) {
-	if (wall instanceof Panel) return wall.large
+	if (wall instanceof Panel) return wall.large && wall.name !== 'grove'
 	if (THIN.test(wall.name)) return false
 	if (wall.radius > 0) return wall.radius > 0.3
 

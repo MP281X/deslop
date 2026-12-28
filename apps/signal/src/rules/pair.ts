@@ -8,9 +8,21 @@ import {FRIENDS} from './wire.ts'
 
 // Metres between two that fight, when one of them dashes or lies, and between friends.
 const ROOM = 1.15
-const FRIENDLY = 0.72
+const FRIENDLY = 1
 // Metres within which their bodies may touch.
 const NEAR = 3.3
+
+// Only yield into free, supported space. A walking friend can always
+// pass us, even if neither of us has room to step sideways.
+function yieldTo(body: Fighter, x: number, z: number, by: number) {
+	if (body.alt > 0) return
+	if (body.want.x * x + body.want.z * z < 0) return
+	const a = body.place.x + x * 0.36
+	const b = body.place.z + z * 0.36
+	const h = body.ground.height(a, b, body.place.y)
+	if (Math.abs(h - body.place.y) > 0.28 || h <= body.land.water(a, b) + 0.08 || !body.contact.roomy(a, b, 0)) return
+	body.apart.put(body.apart.x + x * by, 0, body.apart.z + z * by)
+}
 
 export class Pair {
 	near = false
@@ -56,10 +68,12 @@ export class Pair {
 		if (Math.abs(this.apart) >= 1.4) return
 		if (this.rivals) {
 			this.keepRoom(x, z, safe)
-		} else if (safe < FRIENDLY) {
-			const by = ((FRIENDLY - safe) * 7) / safe
-			this.p.apart.put(this.p.apart.x - x * by, 0, this.p.apart.z - z * by)
-			this.q.apart.put(this.q.apart.x + x * by, 0, this.q.apart.z + z * by)
+		} else if (far < FRIENDLY) {
+			const by = smaller(2.2, (FRIENDLY - far) * 5)
+			const dx = far === 0 ? 1 : x / safe
+			const dz = z / safe
+			yieldTo(this.p, -dx, -dz, by)
+			yieldTo(this.q, dx, dz, by)
 		}
 	}
 

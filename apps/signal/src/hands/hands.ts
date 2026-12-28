@@ -52,6 +52,7 @@ export type Scene = {
 	readonly seconds: number
 	readonly sees: (point: Vec) => boolean
 	readonly standing: readonly Standing[]
+	readonly visible: readonly Standing[]
 }
 
 export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPUDevice, glass: GlassPassInfo) {
@@ -234,7 +235,7 @@ export class Hands {
 			})
 			this.grab.write(player.me, lens, how)
 		})
-		this.marks.write({...how, ...livesOf(scene.standing, scene.lock), lens})
+		this.marks.write({...how, ...livesOf(scene.visible, scene.lock), lens})
 		Option.map(scene.player, player => this.marks.foam(player.me, lens))
 		this.ropes(scene, lens)
 		this.strokes.cuts.write([this.grab.marks.what, this.grab.marks.thumb], scene.at, how)

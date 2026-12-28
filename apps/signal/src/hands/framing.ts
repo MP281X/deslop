@@ -53,24 +53,30 @@ class Angle {
 }
 type Projected = {readonly x: number; readonly y: number}
 type Subject = {readonly hero: Fighter; readonly lead: Vec; readonly other: Option.Option<Vec>}
-function adjust(a: number, b: number, feet: Option.Option<readonly [number, number]>, foe: Option.Option<number>) {
+function adjust(
+	a: number,
+	b: number,
+	feet: Option.Option<readonly [number, number]>,
+	foe: Option.Option<number>,
+	bound = WHOLE
+) {
 	const hi = larger(a, b)
 	const lo = smaller(a, b)
-	const need = larger(1, (hi - lo) / WHOLE / 2)
+	const need = larger(1, (hi - lo) / bound / 2)
 	const shift = Option.match(feet, {
 		onNone: Function.constant(0),
 		onSome: foot => {
 			const top = larger(hi, larger(foot[0], foot[1]))
 			const bottom = smaller(lo, smaller(foot[0], foot[1]))
-			return top - bottom <= WHOLE * 2 ? clamp(0, top - WHOLE, bottom + WHOLE) : 0
+			return top - bottom <= bound * 2 ? clamp(0, top - bound, bottom + bound) : 0
 		}
 	})
 	const x = Option.match(foe, {onNone: () => shift, onSome: q => clamp(shift, q - EDGE, q + EDGE)})
 	return {
-		by: hi - lo > WHOLE * 2 ? (hi + lo) / 2 : clamp(x, hi - WHOLE, lo + WHOLE),
+		by: hi - lo > bound * 2 ? (hi + lo) / 2 : clamp(x, hi - bound, lo + bound),
 		need: Option.match(foe, {
 			onNone: () => need,
-			onSome: q => larger(need, (larger(hi, q) - smaller(lo, q)) / (WHOLE + EDGE))
+			onSome: q => larger(need, (larger(hi, q) - smaller(lo, q)) / (bound + EDGE))
 		})
 	}
 }
@@ -225,7 +231,8 @@ export class Framing {
 				a.x,
 				b.x,
 				Option.map(feet, f => Tuple.make(f[0].x, f[1].x)),
-				Option.map(foe, Struct.get('x'))
+				Option.map(foe, Struct.get('x')),
+				clamp(1 - 0.5 / (larger(1, this.eye.distance(subject.hero.rig.chest.at)) * view.wide), 0.38, WHOLE)
 			)
 			const y = adjust(
 				a.y,
