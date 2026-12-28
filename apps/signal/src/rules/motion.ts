@@ -360,7 +360,6 @@ const STILL: Traits = {
 	stop: 0,
 	tells: 0.42,
 	// When its edge arrives, for the sign before it.
-	tells: 0.42,
 	touch: 0,
 	track: Infinity,
 	turn: 9,
