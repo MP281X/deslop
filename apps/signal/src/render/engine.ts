@@ -13,6 +13,7 @@ import {
 	Record,
 	Result,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -21,6 +22,7 @@ import type {BallTest, GpuShape} from './bundle.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
+import countryWgsl from './country.wgsl?raw'
 import {CutSides} from './cut-sides.ts'
 import {paintDistance} from './distance-paint.ts'
 import type {DistancePaint} from './distance-paint.ts'
@@ -165,6 +167,7 @@ export type Engine = {
 	readonly drop: (key: string) => void
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
+	readonly hillside: (keys: readonly string[], image: HTMLImageElement) => void
 	readonly init: (key: string, body: StretchRenderBody) => number
 	readonly models: readonly BlockModel[]
 	readonly next: (key: string, limit: number) => boolean
@@ -1287,7 +1290,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const depthFormat: GPUTextureFormat = 'depth24plus'
 	context.configure({alphaMode: 'opaque', device, format})
 
-	const module = device.createShaderModule({code: `${lookWgsl}\n${treeWgsl}`, label: 'Settled city'})
+	const module = device.createShaderModule({code: `${lookWgsl}\n${countryWgsl}\n${treeWgsl}`, label: 'Settled city'})
 
 	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
 
@@ -1328,7 +1331,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		entries: [{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX}]
 	})
 	const bakeLayout = device.createBindGroupLayout({
-		entries: [{binding: 1, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
+		entries: [
+			{binding: 1, texture: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 7, texture: {}, visibility: GPUShaderStage.FRAGMENT}
+		]
 	})
 	const treeLayout = device.createBindGroupLayout({
 		entries: Array.makeBy(6, i => ({
@@ -1527,7 +1533,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		)
 	})
 	const core = [
-		compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
+		// The land records are grouped in this order. A draw never pays for a different region's paint.
+		Effect.all(
+			Array.map(
+				['landPaint', 'fieldsPaint', 'stonePaint', 'westPaint', 'skylineInk', 'rifHand', 'rifCard', 'meeting'] as const,
+				frag => compile({buffers: corner, cull: true, frag, layout: landLayout, vert: 'terrain'})
+			),
+			{concurrency: 'unbounded'}
+		),
 		compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
 		compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
 		compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
@@ -1628,7 +1641,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	timed('device', asked)
 	const compiled = performance.now()
 	const [
-		soil,
+		pigments,
 		river,
 		grass,
 		leaf,
@@ -1857,7 +1870,17 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	own(atlas)
 	own(tileDepth)
 
-	const charts = device.createBindGroup({entries: [{binding: 1, resource: atlas.createView()}], layout: bakeLayout})
+	function bindSheet(sheet: GPUTextureView) {
+		return device.createBindGroup({
+			entries: [
+				{binding: 1, resource: atlas.createView()},
+				{binding: 7, resource: sheet}
+			],
+			layout: bakeLayout
+		})
+	}
+	const charts = bindSheet(random.createView({arrayLayerCount: 1, dimension: '2d'}))
+	const hills = MutableRef.make<Readonly<Record<string, GPUBindGroup>>>({})
 	const stamps: readonly StampSlot[] = Array.makeBy(1, () => {
 		const buffer = makeBuffer(GPUBufferUsage.UNIFORM, 16)
 		return {
@@ -1872,6 +1895,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
 	const inverse = frame.subarray(32, 48)
+	const soil = pigments[0]
 	const family: Readonly<Record<string, GPURenderPipeline>> = {grass, land: soil, leaf, pen, spray, water: river}
 
 	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
@@ -2179,8 +2203,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
 					})
 					for (const layer of matchingLayers) {
-						const start = ranges.start()
-						const bound = MutableRef.make(false)
+						const paintLand = phase === 0 && layer.kind === 'land'
+						const batch = {pigment: -1, start: ranges.start()}
 						const nonDepthPipeline = phase === 2 ? bakeLand : (family[layer.kind] ?? soil)
 						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
 						forRange(0, layer.draws.length, drawIdx => {
@@ -2211,23 +2235,37 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							) {
 								return
 							}
-							if (!bound.current) {
-								pass.setPipeline(layerPipeline)
+							// GPU pipelines have no enumerable fields. Compare the packed paint number, not structural equality.
+							const pigment = paintLand ? q.pigment : 0
+							if (batch.pigment !== pigment) {
+								const selected = pigment === 0 ? layerPipeline : (pigments[pigment] ?? soil)
+								ranges.draw(pass, batch.start)
+								batch.start = ranges.start()
+								pass.setPipeline(selected)
 								pass.setBindGroup(1, area.land)
 								if (phase === 2) {
 									Option.map(stamp, s => {
 										pass.setBindGroup(2, s.bind)
 									})
 								}
-								if (phase === 0 && layer.kind === 'land') pass.setBindGroup(2, charts)
+								if (paintLand) {
+									pass.setBindGroup(
+										2,
+										pipe(
+											area.key,
+											Option.flatMap(key => Record.get(hills.current, key)),
+											Option.getOrElse(() => charts)
+										)
+									)
+								}
 								bindCorners(pass, layer)
-								bound.current = true
+								batch.pigment = pigment
 							}
 							if (!ranges.clip(layer, q, inside, terrain.part, localEye)) {
 								emitTerrainDraw({dist: dist.current, layer, pass, q})
 							}
 						})
-						ranges.draw(pass, start)
+						ranges.draw(pass, batch.start)
 					}
 				}
 			}
@@ -2449,6 +2487,17 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		drop: stream.drop,
 		frameLayout: fullLayout,
 		glass: {depthFormat, format, samples: 4},
+		hillside(keys, image) {
+			const texture = device.createTexture({
+				format: 'rgba8unorm',
+				size: [image.naturalWidth, image.naturalHeight],
+				usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
+			})
+			own(texture)
+			device.queue.copyExternalImageToTexture({source: image}, {texture}, [image.naturalWidth, image.naturalHeight])
+			const chart = bindSheet(texture.createView())
+			hills.current = {...hills.current, ...Record.fromIterableWith(keys, key => Tuple.make(key, chart))}
+		},
 		init: stream.init,
 		models,
 		next: stream.next,
