@@ -9,7 +9,7 @@ import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import type {Cut} from '#figure/sheet.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
-import {f32, forRange} from '#rules/math.ts'
+import {f32} from '#rules/math.ts'
 
 // Rows of four numbers before the colours in a body's state.
 export const TONES = 241
@@ -236,6 +236,7 @@ export class FigureSlot {
 	readonly bandWords = new Float32Array(RIBBONS * 64)
 	private readonly bands: GPUBuffer
 	private readonly grids: readonly Grid[]
+	private readonly hoodRest: Option.Option<readonly number[]>
 	private readonly queue: GPUQueue
 	private readonly state: GPUBuffer
 
@@ -256,6 +257,7 @@ export class FigureSlot {
 			),
 			Tuple.get(1)
 		)
+		this.hoodRest = Option.fromUndefinedOr(model.look.cuts['hood']?.rest)
 		Array.forEach(this.grids, (grid, nth) => {
 			this.words.set([grid.at, grid.cut.cols, grid.cut.rows, grid.cut.closed ? 1 : 0], (64 + nth) * 4)
 		})
@@ -325,8 +327,9 @@ export class FigureSlot {
 		// Do not leave an opaque outline or ribbon across the lens when
 		// the figure itself has faded. The warning still draws in the HUD.
 		this.fading = this.model.look === HERO_LOOK || amount > 0.5
-		this.words[TONES * 4 + 7] = amount
-		this.queue.writeBuffer(this.state, 0, this.words)
+		const slot = TONES * 4 + 7
+		this.words[slot] = amount
+		this.queue.writeBuffer(this.state, slot * 4, this.words, slot, 1)
 	}
 
 	show(pose: ActorPose) {
@@ -341,12 +344,19 @@ export class FigureSlot {
 		this.hood(pose)
 		this.band(pose)
 		// He has no hood, whose places these are.
-		Option.map(pose.line, line => {
-			this.words.set(line, 60 * 4)
-		})
-		Option.map(pose.tear, tear => {
-			this.words.set(tear, 66 * 4)
-		})
+		const drawn = Option.getOrUndefined(pose.line)
+		if (Predicate.isNotUndefined(drawn)) {
+			this.words[240] = drawn[0]
+			this.words[241] = drawn[1]
+			this.words[242] = drawn[2]
+			this.words[243] = drawn[3]
+		}
+		const tear = Option.getOrUndefined(pose.tear)
+		if (Predicate.isNotUndefined(tear)) {
+			this.words[264] = tear[0]
+			this.words[265] = tear[1]
+			this.words[266] = tear[2]
+		}
 		this.queue.writeBuffer(this.state, 0, this.words)
 		this.queue.writeBuffer(this.bands, 0, this.bandWords)
 	}
@@ -362,43 +372,68 @@ export class FigureSlot {
 		for (const grid of this.grids) {
 			const points = pose.cloth[grid.name]
 			if (Predicate.isNotUndefined(points)) {
-				forRange(0, points.length, j => {
-					this.words[(grid.at + Math.floor(j / 3)) * 4 + (j % 3)] = f32(points, j)
-				})
+				const loop = {j: 0, out: grid.at * 4}
+				while (loop.j < points.length) {
+					this.words[loop.out] = f32(points, loop.j)
+					this.words[Number.increment(loop.out)] = f32(points, Number.increment(loop.j))
+					this.words[loop.out + 2] = f32(points, loop.j + 2)
+					loop.j += 3
+					loop.out += 4
+				}
 			}
 		}
 	}
 
 	// How far the hood is from where the head would have it.
 	private hood(pose: ActorPose) {
-		const rest = this.model.look.cuts['hood']?.rest ?? []
-		pipe(
-			pose.cloth,
-			Record.get('hood'),
-			Option.map(hood => {
-				forRange(0, hood.length, index => {
-					const j = Math.floor(index / 3)
-					const m = (12 + (index % 3)) * 4
-					this.words[(60 + j) * 4 + (index % 3)] =
-						f32(hood, index) -
-						f32(this.words, m) * (rest[j * 3] ?? 0) -
-						f32(this.words, Number.increment(m)) * (rest[Number.increment(j * 3)] ?? 0) -
-						f32(this.words, m + 2) * (rest[j * 3 + 2] ?? 0) -
-						f32(this.words, m + 3)
-				})
-			})
-		)
+		const rest = Option.getOrUndefined(this.hoodRest)
+		const hood = pose.cloth['hood']
+		if (Predicate.isUndefined(rest) || Predicate.isUndefined(hood)) return
+		const m0 = f32(this.words, 48)
+		const m1 = f32(this.words, 49)
+		const m2 = f32(this.words, 50)
+		const m3 = f32(this.words, 51)
+		const m4 = f32(this.words, 52)
+		const m5 = f32(this.words, 53)
+		const m6 = f32(this.words, 54)
+		const m7 = f32(this.words, 55)
+		const m8 = f32(this.words, 56)
+		const m9 = f32(this.words, 57)
+		const m10 = f32(this.words, 58)
+		const m11 = f32(this.words, 59)
+		const loop = {j: 0, out: 240}
+		while (loop.j < hood.length) {
+			const j1 = Number.increment(loop.j)
+			const j2 = loop.j + 2
+			const rx = rest[loop.j] ?? 0
+			const ry = rest[j1] ?? 0
+			const rz = rest[j2] ?? 0
+			this.words[loop.out] = f32(hood, loop.j) - m0 * rx - m1 * ry - m2 * rz - m3
+			this.words[Number.increment(loop.out)] = f32(hood, j1) - m4 * rx - m5 * ry - m6 * rz - m7
+			this.words[loop.out + 2] = f32(hood, j2) - m8 * rx - m9 * ry - m10 * rz - m11
+			loop.j += 3
+			loop.out += 4
+		}
 	}
 
 	private band(pose: ActorPose) {
 		this.ribbons = pose.ribbons.length
-		Array.forEach(pose.ribbons, (ribbon, nth) => {
-			forRange(0, ribbon.points.length, j => {
-				this.bandWords[(nth * 16 + Math.floor(j / 3)) * 4 + (j % 3)] = f32(ribbon.points, j)
-			})
-			forRange(0, ribbon.width.length, knot => {
-				this.bandWords[(nth * 16 + knot) * 4 + 3] = f32(ribbon.width, knot)
-			})
-		})
+		const outer = {nth: 0}
+		while (outer.nth < pose.ribbons.length) {
+			const ribbon = pose.ribbons[outer.nth]
+			if (Predicate.isNotUndefined(ribbon)) {
+				const inner = {j: 0, knot: 0, out: outer.nth * 64}
+				while (inner.knot < ribbon.width.length) {
+					this.bandWords[inner.out] = f32(ribbon.points, inner.j)
+					this.bandWords[Number.increment(inner.out)] = f32(ribbon.points, Number.increment(inner.j))
+					this.bandWords[inner.out + 2] = f32(ribbon.points, inner.j + 2)
+					this.bandWords[inner.out + 3] = f32(ribbon.width, inner.knot)
+					inner.j += 3
+					inner.knot += 1
+					inner.out += 4
+				}
+			}
+			outer.nth += 1
+		}
 	}
 }
