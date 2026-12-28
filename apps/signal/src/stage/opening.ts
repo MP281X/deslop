@@ -736,7 +736,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	}
 
 	function rest(kind: Option.Option<string>) {
-		if (Option.contains(restState.current, 'none')) return
+		if (Option.contains(restState.current, 'none') || (failed.current && !Option.contains(kind, 'none'))) return
 		if (Option.getOrUndefined(kind) === Option.getOrUndefined(restState.current)) return
 		const from = restState.current
 		restState.current = kind
@@ -788,8 +788,8 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 				)
 				tornEl.style.setProperty('clip-path', `polygon(${polygonPoints},100% 100%,100% 0)`)
 				coverEl.dataset['rest'] = targetKind
+				coverEl.classList.toggle('opening', !finished.current)
 				document.body.classList.add('on')
-				document.body.classList.remove('failed')
 				face(Option.some('low'))
 				lookAround()
 				bladeAnim.current = animateBladeEntry({
@@ -842,7 +842,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		if (finished.current || !(event instanceof CustomEvent)) return
 		if (event.detail === 'server') rest(Option.some('ours'))
 		else if (event.detail === 'line') rest(Option.some('line'))
-		else if (Predicate.isNull(event.detail)) rest(Option.none())
+		else if (event.detail === 'back') rest(Option.none())
 	})
 	coverEl.addEventListener('pointerdown', () => {
 		if (Option.isNone(restState.current) || Option.contains(restState.current, 'none')) return
@@ -859,7 +859,8 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 				runAsync
 			)
 		)
-		dispatchEvent(new Event('again'))
+		// In play the line comes back by itself, and a full world gives its place to whoever stays.
+		if (!finished.current && !Option.contains(restState.current, 'full')) dispatchEvent(new Event('again'))
 	})
 
 	return {
@@ -881,9 +882,10 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			animate(buildPlan(t, samplePlan(currentPlan.current, t), 1))
 			const currentAnim = Option.getOrUndefined(barAnimation.current)
 			if (Predicate.isNotUndefined(currentAnim)) {
-				yield* Effect.ignore(
-					Effect.promise(() => currentAnim.anim.finished),
-					{log: 'Debug', message: 'Opening bar animation cancelled'}
+				// A bar the browser holds still never ends.
+				yield* Effect.promise(() => currentAnim.anim.finished).pipe(
+					Effect.timeout('2 seconds'),
+					Effect.ignore({log: 'Debug', message: 'Opening bar animation cancelled'})
 				)
 			}
 			if (MutableRef.get(failed)) return
@@ -917,7 +919,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 				if (Option.isNone(outage.current)) return
 				cancelFiber(outage)
 				rest(Option.none())
-				coverEl.className = 'done'
+				coverEl.className = finished.current ? 'done' : ''
 				return
 			}
 			if (Option.isSome(outage.current)) return

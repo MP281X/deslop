@@ -112,8 +112,8 @@ export class Camera {
 		)
 		// A hillside can force us closer than a wall. Start braking for
 		// it at the same speed, before the lens reaches the ground.
-		const room = this.length * this.room.reach(this.delta, dt, state)
-		const shortest = clamp(this.length * this.room.groundLimit, 1.65, SHORTEST)
+		const room = this.length * this.room.reach(this.delta, dt, state, this.length)
+		const shortest = smaller(this.room.shortest, SHORTEST)
 		const reach = larger(shortest, room)
 		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {

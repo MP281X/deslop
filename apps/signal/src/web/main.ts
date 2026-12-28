@@ -10,15 +10,8 @@ import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 import {startOpening} from '#stage/opening.ts'
 import {playGame} from '#stage/play.ts'
 import type {FriendsSession} from '#stage/play.ts'
+import {again, part, renewed} from '#stage/renew.ts'
 import {Watch} from '#stage/watch.ts'
-
-class FriendsBundleError {
-	readonly _tag = 'FriendsBundleError'
-	readonly cause: unknown
-	constructor(options: {readonly cause: unknown}) {
-		this.cause = options.cause
-	}
-}
 
 Effect.gen(function* () {
 	const watch = yield* Watch.make
@@ -38,6 +31,16 @@ Effect.gen(function* () {
 	const friends = MutableRef.make(Option.none<FriendsSession>())
 	const friendsRequested = MutableRef.make(false)
 	const runAsync = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
+	const renew = renewed(new URL(import.meta.url).pathname)
+	addEventListener('again', () => {
+		runAsync(again)
+	})
+	function stops(cause: Cause.Cause<unknown>) {
+		return Effect.sync(() => {
+			opening.fault(Cause.pretty(cause))
+			watch.fails(cause)
+		})
+	}
 
 	return yield* Effect.tapCause(
 		playGame({
@@ -45,31 +48,25 @@ Effect.gen(function* () {
 			onLand: land => {
 				if (friendsRequested.current) return
 				friendsRequested.current = true
-				const entryPath = new URL(import.meta.url).pathname
 				runAsync(
-					Effect.tryPromise({
-						catch: cause => new FriendsBundleError({cause}),
-						try: () => import('#stage/friends.ts')
-					}).pipe(
+					part(() => import('#stage/friends.ts')).pipe(
 						Effect.flatMap(mod =>
-							mod.startFriends(entryPath, land, watch, session => {
+							mod.startFriends(land, watch, renew, session => {
 								friends.current = Option.some(session)
 							})
 						),
 						Effect.scoped,
+						Effect.tapCause(stops),
 						Effect.ignoreCause({log: 'Warn', message: 'Friends transport stopped'})
 					)
 				)
 			},
 			opening,
+			renew,
 			screen,
 			watch
 		}),
-		cause =>
-			Effect.sync(() => {
-				opening.fault(Cause.pretty(cause))
-				watch.fails(cause)
-			})
+		stops
 	)
 }).pipe(
 	// The watch tells what matters; a span for each inner step would only hide it.
@@ -85,6 +82,8 @@ Effect.gen(function* () {
 			})
 		)
 	),
+	// The page stays, and so does what tells Scope why it did not open.
+	Effect.catchCause(() => Effect.never),
 	Layer.effectDiscard,
 	Layer.provide(FetchHttpClient.layer),
 	Layer.provide(layerWebTelemetry('@deslop/signal')),
