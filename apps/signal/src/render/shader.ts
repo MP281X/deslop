@@ -1,14 +1,16 @@
 // Every program is given only the shader text it uses. Safari works through the whole text again for each program,
 // and a program whose text an update left alone is still in the browser. So nothing else here makes a shader module.
-import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, MutableHashMap, MutableHashSet, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 const NOTE_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\//gu
 const EDGE_RE = /[(){};]/gu
 const NAMED_RE = /^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?<kind>[a-z]+)\b(?:<[^>]*>)?\s*(?<name>\w*)/u
-const WORD_RE = /[A-Za-z_]\w*/gu
+const STAGE_RE = /@(?:vertex|fragment|compute)\b/u
+// Not what comes after a dot: that is a field.
+const WORD_RE = /(?<![.\w])[A-Za-z_]\w*/gu
 
 // What a program sets by name has to be there, and what turns something on has no name.
-const ALWAYS = ['diagnostic', 'enable', 'override']
+const ALWAYS = ['diagnostic', 'enable', 'override', 'requires']
 
 type Part = {
 	readonly name: string
@@ -19,11 +21,12 @@ type Part = {
 
 export class ShaderText {
 	private readonly parts: readonly Part[]
+	// No text can call an entry point, but a value inside may well have the name of one.
 	private readonly named: Readonly<Record<string, Part>>
 
 	constructor(code: string) {
 		// One part for each thing the text declares: it ends where every bracket is closed again.
-		const text = String.replaceAll(code, NOTE_RE, '')
+		const text = String.replaceAll(code, NOTE_RE, ' ')
 		const [, closed] = pipe(
 			text,
 			String.matchAll(EDGE_RE),
@@ -50,7 +53,11 @@ export class ShaderText {
 				} satisfies Part
 			})
 		)
-		this.named = Record.fromIterableBy(this.parts, Struct.get('name'))
+		this.named = pipe(
+			this.parts,
+			Array.filter(part => !STAGE_RE.test(part.text)),
+			Record.fromIterableBy(Struct.get('name'))
+		)
 	}
 
 	// The text of one entry point and of what it calls, in the order it was written.
@@ -60,8 +67,7 @@ export class ShaderText {
 			if (MutableHashSet.has(kept, part.nth)) return
 			MutableHashSet.add(kept, part.nth)
 			for (const word of part.words) {
-				const used = this.named[word]
-				if (Predicate.isNotUndefined(used)) keep(used)
+				pipe(this.named, Record.get(word), Option.map(keep))
 			}
 		}
 		for (const part of this.parts) {
