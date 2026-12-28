@@ -2355,7 +2355,7 @@ fn dune(w:vec3f,n:vec3f,field:vec4f,far:f32)->vec3f{
 fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
 
 @fragment fn landPaint(i:Surface)->@location(0) vec4f{
- choosePaint(i.w);
+ takeSide(i.w);
  if(takeFar(i.w)){
   if(drawn.a>=1.){return vec4f(mix(farInk(drawn.rgb),drawn.rgb,here),1.);}
   return distant(plainLand(i),i.w,normalize(i.n.xyz),i.uv);
@@ -2363,13 +2363,13 @@ fn mineralNo(k:u32)->i32{return i32(land.planes[(k>>2u)&1u][k&3u]);}
  return tideLine(i.w,landHand(i));
 }
 @fragment fn grassPrint(a:Vein)->@location(0) vec4f{
- choosePaint(a.w);
+ takeSide(a.w);
 return grassPigment(a);}
 
 // The same sheet of dragged pigment as the street. The slow swell carries
 // long strokes; a second hand breaks the high edges across the swell.
 @fragment fn river(i:Surface)->@location(0) vec4f{
- choosePaint(i.w);
+ takeSide(i.w);
  let p=i.w.xz;
  let delta=i.w-frame.eye.xyz;let d=length(delta);let ray=delta/d;
  let wet=frame.mode.y;let night=hour();let dusk=1.-abs(night*2.-1.);
