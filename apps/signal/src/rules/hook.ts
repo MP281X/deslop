@@ -62,7 +62,7 @@ export class Hook {
 	private out = false
 	readonly passage: Passage
 	// Somebody comes to him on the rope he has thrown.
-	private pulls = false
+	pulls = false
 	private since = 0
 	private speed = 0
 	private readonly tilt = new Vec()
@@ -71,7 +71,7 @@ export class Hook {
 	private readonly trail = new Vec(0, -1, 0)
 	private readonly trailSpeed = new Vec()
 	// Whom he has thrown it at, or which ring, -1 for nothing.
-	private who = -1
+	who = -1
 
 	private readonly from = new Vec()
 	private readonly goal = new Vec()

@@ -38,13 +38,18 @@ export class Speed {
 		this.spent += ms
 		this.frames += 1
 	}
-	picture(at: number, chip: number) {
+	private shows(at: number) {
 		if (this.last > 0 && at - this.last < 2000) this.gaps[this.gaps.length] = {at, gap: at - this.last}
 		this.last = at
+	}
+	// Counts what the graphics chip has finished, not what the browser asked for.
+	picture(at: number, chip: {readonly graphics: number; readonly shown: boolean}) {
+		if (chip.shown) this.shows(at)
 		if (at < this.next) return false
 		this.next = at + BEAT
 		this.gaps = Array.filter(this.gaps, p => at - p.at <= SECOND)
-		if (Array.isArrayEmpty(this.gaps)) return false
+		const oldest = this.gaps[0]
+		if (this.n === 0 && Predicate.isUndefined(oldest)) return false
 		if (this.n % 8 === 0 && this.gaps.length >= 31) {
 			const sorted = pipe(
 				this.gaps,
@@ -55,9 +60,8 @@ export class Speed {
 			if (Predicate.isNotUndefined(mid)) this.budget = SECOND / (mid.gap < 11 ? 120 : 60)
 		}
 		const i = this.n % SPAN
-		const time = Number.sumAll(Array.map(this.gaps, p => p.gap))
-		this.fps[i] = (SECOND * this.gaps.length) / time
-		this.gpu[i] = chip < 0 ? -1 : (chip / this.budget) * 100
+		this.fps[i] = Predicate.isUndefined(oldest) ? 0 : (SECOND * this.gaps.length) / (at - oldest.at + oldest.gap)
+		this.gpu[i] = chip.graphics < 0 ? -1 : (chip.graphics / this.budget) * 100
 		this.cpu[i] = (this.spent / larger(1, this.frames) / this.budget) * 100
 		this.slow[i] = Array.reduce(this.gaps, 0, (worst, p) =>
 			at - p.at <= BEAT && p.gap > this.budget * 1.6 ? larger(worst, p.gap) : worst

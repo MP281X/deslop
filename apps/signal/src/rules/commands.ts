@@ -1,5 +1,5 @@
 // What one friend asked, step by step, and how it travels.
-import {Array, Number, Option} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
 import {u32} from './math.ts'
@@ -33,6 +33,9 @@ export class Commands {
 	private past = 0
 	private lateStick = 0
 	private until = 0
+	private latestStick = 0
+	private latestLock = 0
+	private latestTick = 0
 
 	private readonly sticks = new Uint16Array(KEPT)
 	private readonly tags = new Uint32Array(KEPT)
@@ -40,7 +43,25 @@ export class Commands {
 	// A held stick can still move him on the next open steps. Never replay a
 	// press or a defence, displace a timely input, or extend a stale packet.
 	carry(tick: number) {
-		if (tick <= this.until && !this.has(tick)) this.put(tick, {...NOTHING, stick: this.lateStick})
+		if (this.has(tick)) return
+		if (tick <= this.until) {
+			this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick: this.lateStick})
+			return
+		}
+		if (
+			this.latestTick > 0 &&
+			tick > this.latestTick &&
+			tick - this.latestTick <= WAIT &&
+			(this.latestStick !== 0 || this.latestLock !== 0)
+		) {
+			this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick: this.latestStick})
+		}
+	}
+
+	private putCarried(tick: number, asked: Asked) {
+		this.gestures[tick % KEPT] = asked.gesture
+		this.sticks[tick % KEPT] = asked.stick
+		this.tags[tick % KEPT] = tick
 	}
 
 	has(tick: number) {
@@ -57,6 +78,11 @@ export class Commands {
 		this.sticks[tick % KEPT] = asked.stick
 		this.tags[tick % KEPT] = tick
 		this.last = Number.max(this.last, tick)
+		if (tick >= this.latestTick) {
+			this.latestTick = tick
+			this.latestStick = asked.stick
+			this.latestLock = lockOfGesture(asked.gesture)
+		}
 	}
 
 	get(tick: number, out: ActorInput) {
@@ -120,22 +146,39 @@ export class Commands {
 		} else {
 			this.until = 0
 		}
+		if (end >= this.latestTick) {
+			this.latestTick = end
+			this.latestStick = now.stick
+			this.latestLock = now.lock
+		}
 		this.heard = end
-		Array.forEach(steps, (asked, nth) => {
-			this.settle(Number.increment(end - count + nth), asked, settled)
-		})
+		const late = Array.filter(steps, (asked, nth) => this.settle(Number.increment(end - count + nth), asked, settled))
+		for (const asked of late) this.rescue(settled, asked)
 		return Option.some(true)
 	}
 
 	private settle(tick: number, asked: Asked, settled: number) {
-		if (tick <= this.past || this.has(tick)) return
+		if (tick <= this.past || this.has(tick)) return false
 		if (tick > settled) {
 			this.put(tick, asked)
-			return
+			return false
 		}
 		const word = wordOfGesture(asked.gesture)
 		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
 		this.past = tick
+		return word !== Word.None && word !== Word.Parry && word !== Word.Guard && settled - tick <= 12
+	}
+
+	// Move a slightly late action press onto the next open step so brief jitter never swallows a gesture.
+	private rescue(settled: number, asked: Asked) {
+		pipe(
+			Array.range(Number.increment(settled), settled + 6),
+			Array.findFirst(next => wordOfGesture(this.asked(next).gesture) === Word.None),
+			Option.map(next => {
+				const stick = this.has(next) ? this.asked(next).stick : asked.stick
+				this.putCarried(next, {gesture: asked.gesture, stick})
+			})
+		)
 	}
 }
 

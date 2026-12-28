@@ -19,6 +19,7 @@ import {
 	exactTanh
 } from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import {Mark} from './frame.ts'
 import {AID, Game} from './game.ts'
 import {Journal} from './journal.ts'
 import {BODY_RADIUS, createTestLand} from './land.ts'
@@ -528,6 +529,29 @@ describe('what a friend asks', () => {
 		assert.isFalse(receiver.has(37))
 	})
 
+	it('does not resume an older stick after a late release', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		sender.put(10, {gesture: 0, stick: 83})
+		receiver.hear(sender.packet(10), 10, 0)
+		sender.put(13, {gesture: 0, stick: 0})
+		receiver.hear(sender.packet(13), 16, 16)
+		forRange(17, 30, tick => {
+			receiver.carry(tick)
+		})
+		assert.strictEqual(receiver.asked(25).stick, 0)
+	})
+
+	it('rescues a slightly late cut or dodge onto the next open step without replaying old parries', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		sender.put(10, {gesture: gestureOf(Word.Cut), stick: 100})
+		sender.put(11, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(11), 13, 12)
+		assert.strictEqual(receiver.asked(13).gesture, gestureOf(Word.Cut))
+		assert.strictEqual(receiver.asked(13).stick, 100)
+	})
+
 	it('refuses what nobody could have sent', () => {
 		const sender = new Commands()
 		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700})
@@ -757,5 +781,64 @@ describe('a journal without changes', () => {
 			other.save(copy)
 			assert.deepStrictEqual(copy, page)
 		}
+	})
+
+	it('copies blade speed, move mark, dash direction and one-shot mantle gust to a remote puppet without dropping in midair', () => {
+		const game = twoFriends()
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		const remote = Option.getOrThrow(phone.closed.m.fighter(1))
+		const asked = makeInputs()
+		const second = Option.getOrThrow(Array.get(asked, 1))
+		second.word = Word.Cut
+		phone.closed.step(asked)
+		remote.gust = 0.8
+		remote.fast = 0.9
+		remote.begun = 3
+		remote.alt = 0.7
+		remote.vy = 2.5
+		remote.act.dir = 1.5
+		phone.closed.read()
+		const puppet = Option.getOrThrow(phone.puppet(1))
+		const view = Option.getOrThrow(Array.get(phone.closed.v, 1))
+		const mark = new Mark()
+		puppet.record(2, remote, view, Option.none(), mark)
+		puppet.sample(2, 1 / 60, phone.closed.land)
+		assert.closeTo(puppet.body.fast, 0.9, 1e-4)
+		assert.strictEqual(puppet.body.begun, 3)
+		assert.strictEqual(puppet.body.mark, Number.increment(3 * 64))
+		assert.closeTo(puppet.body.act.dir, 1.5, 1e-4)
+		assert.closeTo(puppet.body.gust, 0.8, 1e-4)
+		puppet.body.gust = 0
+		puppet.record(4, remote, view, Option.none(), mark)
+		puppet.sample(4, 1 / 60, phone.closed.land)
+		assert.strictEqual(puppet.body.gust, 0)
+		// Dry coast while airborne must not snap alt to 0.
+		const altBefore: number = puppet.body.alt
+		puppet.sample(6, 1 / 60, phone.closed.land)
+		assert.isAbove(puppet.body.alt, altBefore - 0.1)
+	})
+
+	it('resets remote puppet playback and lateness baselines on realign after time away', () => {
+		const game = twoFriends()
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		phone.newsArrived(1000)
+		phone.present(1000)
+		// Advance world 10 seconds while away, then realign.
+		const asked = makeInputs()
+		Option.getOrThrow(Array.get(asked, 1)).z = 1
+		wait(game, 10 * HZ, asked)
+		game.save(page)
+		phone.realign(page)
+		phone.newsArrived(11_000)
+		phone.present(11_000)
+		const metrics = phone.metrics({ends: true})
+		assert.isBelow(metrics.delay, 100)
+		assert.strictEqual(metrics.jitter, 0)
+		const puppet = Option.getOrThrow(phone.puppet(1))
+		assert.closeTo(puppet.at.z, Option.getOrThrow(Array.get(game.v, 1)).z, 0.25)
 	})
 })

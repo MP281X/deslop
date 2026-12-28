@@ -25,8 +25,8 @@ import {hand} from '#menu/settings.ts'
 import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
-import type {Vec} from '#rules/vector.ts'
-import {ActorInput, Word} from '#rules/wire.ts'
+import {Vec} from '#rules/vector.ts'
+import {ACTORS, ActorInput, Word} from '#rules/wire.ts'
 
 // The finger a button or a key is.
 const STILL = 100
@@ -295,6 +295,8 @@ export class Hands {
 		return aim
 	}
 
+	private readonly anchor = new Vec()
+
 	private ropes(scene: Scene, lens: Lens) {
 		this.strokes.cords.begin(lens, scene.eye.at)
 		for (const one of scene.standing) {
@@ -303,7 +305,16 @@ export class Hands {
 				MutableHashMap.get(one.nth),
 				Option.orElse(() => (one.body.hook.taut ? Option.some(new Cord()) : Option.none())),
 				Option.map(rope => {
-					rope.step(one.body, shiftOf(one), scene.seconds)
+					const who: number = one.body.hook.who
+					const target =
+						one.body.hook.taut && who >= 0 && who < ACTORS
+							? pipe(
+									scene.standing,
+									Array.findFirst(other => other.body.slot === who),
+									Option.map(other => this.anchor.set(other.body.rig.chest.at).add(shiftOf(other)))
+								)
+							: Option.none<Vec>()
+					rope.step(one.body, shiftOf(one), scene.seconds, target)
 					this.strokes.cords.add(rope, one.colour)
 					if (rope.live > 0) MutableHashMap.set(this.cords, one.nth, rope)
 					else MutableHashMap.remove(this.cords, one.nth)
