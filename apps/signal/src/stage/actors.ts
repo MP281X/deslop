@@ -63,7 +63,7 @@ export class Actors {
 		)
 	}
 
-	// `seconds` since the last picture. Cloth goes as fast as its body, and never quite stops.
+	// `seconds` since the last picture.
 	show(
 		standing: readonly Standing[],
 		eye: Spot,
@@ -82,10 +82,9 @@ export class Actors {
 		}
 		for (const one of seen) {
 			const dressed = this.dress(one)
-			const gone = clamp(Number.max(one.body.time - dressed.time, 0.3 * seconds), 0, 0.05)
+			dressed.drapes.advance(one.body.time - dressed.time, seconds)
 			dressed.time = one.body.time
 			dressed.fade = 0
-			dressed.drapes.step(gone)
 			const pose = dressed.drapes.show(shiftOf(one))
 			pose.ink = one.ink
 			this.cast.write(one.nth, lookOf(one.body), one.nth === 0 ? arrival.settle(pose) : pose)
@@ -119,14 +118,13 @@ export class Actors {
 	}
 
 	private dress(one: Standing) {
-		return pipe(
-			MutableHashMap.get(this.dressed, one.nth),
-			Option.filter(dressed => dressed.body === one.body),
-			Option.getOrElse(() => {
-				const dressed: Dressed = {body: one.body, drapes: new Drapes(one.body, one.nth), fade: 0, time: one.body.time}
-				MutableHashMap.set(this.dressed, one.nth, dressed)
-				return dressed
-			})
-		)
+		const before = Option.getOrUndefined(MutableHashMap.get(this.dressed, one.nth))
+		if (Predicate.isNotUndefined(before) && before.body === one.body) return before
+		// He himself keeps his clothes when the server's copy of him takes over.
+		const drapes =
+			Predicate.isNotUndefined(before) && one.nth === 0 ? before.drapes.wornBy(one.body) : new Drapes(one.body, one.nth)
+		const dressed: Dressed = {body: one.body, drapes, fade: 0, time: one.body.time}
+		MutableHashMap.set(this.dressed, one.nth, dressed)
+		return dressed
 	}
 }
