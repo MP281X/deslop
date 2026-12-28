@@ -257,7 +257,7 @@ export class Room {
 	// just above the slope without turning it. At a cliff, find the
 	// last safe point instead of lifting the player out of the picture.
 	settle(out: Vec, delta: Vec, desired: number, length: number) {
-		const arm = smaller(desired, larger(1.35, length * this.groundLimit + 0.65))
+		const arm = smaller(desired, length * this.groundLimit + 0.65)
 		const eye = out.sum(this.at, delta, arm / length)
 		if (arm === length) return arm
 		const gap = this.land.ground(eye.x, eye.z) + CLEARANCE - eye.y
@@ -265,7 +265,7 @@ export class Room {
 			eye.y += larger(0, gap)
 			return arm
 		}
-		const span = {hi: arm, lo: smaller(arm, 1.35)}
+		const span = {hi: arm, lo: 0}
 		while (span.hi - span.lo > 0.01) {
 			const x = (span.lo + span.hi) * 0.5
 			eye.sum(this.at, delta, x / length)
