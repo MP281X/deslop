@@ -695,7 +695,7 @@ export class Ground {
 	}
 
 	private returnToLand() {
-		this.body.hook.rest(1)
+		this.body.hook.drop()
 		this.surer()
 		if (!this.body.contact.trapped) this.retreat()
 		this.returned = this.body.time

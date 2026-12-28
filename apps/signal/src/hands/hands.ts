@@ -1,4 +1,4 @@
-import {Array, Function, Number, Effect, MutableHashMap, Predicate, Option, pipe} from 'effect'
+import {Array, Function, Number, Effect, MutableHashMap, Option, pipe} from 'effect'
 
 import {Aim} from './aim.ts'
 import {makeBrush} from './brush.ts'
@@ -16,7 +16,6 @@ import strokeCode from './stroke.wgsl?raw'
 import {STROKE_ROOM, Strokes} from './strokes.ts'
 import {shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
-import {Tops} from './tops.ts'
 import {Touch} from './touch.ts'
 import type {Waiting} from './waiting.ts'
 
@@ -26,7 +25,6 @@ import {hand} from '#menu/settings.ts'
 import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
-import type {Hold} from '#rules/roofs.ts'
 import type {Vec} from '#rules/vector.ts'
 import {ActorInput, Word} from '#rules/wire.ts'
 
@@ -34,7 +32,7 @@ import {ActorInput, Word} from '#rules/wire.ts'
 const STILL = 100
 
 // What he asks of the next steps, one a step. Its way is seen from the view, 0 ahead and above it to the right.
-type Asked = {readonly held: number; readonly hold: Option.Option<Hold>; readonly way: number; readonly word: number}
+type Asked = {readonly held: number; readonly way: number; readonly who: number; readonly word: number}
 
 export type Player = {
 	readonly foe: (slot: number) => Option.Option<Fighter>
@@ -103,7 +101,7 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 })
 
 export class Hands {
-	private aim = Option.none<{readonly aim: Aim; readonly me: Fighter}>()
+	private aim = Option.none<Aim>()
 	private asked: readonly Asked[] = []
 	private readonly cords = MutableHashMap.empty<number, Cord>()
 	private readonly ears: Input
@@ -113,17 +111,14 @@ export class Hands {
 	private readonly marks: Marks
 	private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
 	private readonly strokes = {chalk: new Signs(), cords: new CordStrokes(), marks: new Strokes()}
-	private readonly tops: Tops
 	private readonly touch = new Touch()
 
 	constructor(options: {
 		readonly canvas: HTMLCanvasElement
-		readonly land: Land
 		readonly run: (effect: Effect.Effect<void>) => void
 		readonly screen: HTMLElement
 		readonly signal: AbortSignal
 	}) {
-		this.tops = new Tops(options.land)
 		this.marks = new Marks(this.touch, this.strokes.marks)
 		this.grab = new Grab(() => this.touch.glass.edges)
 		this.ears = new Input({
@@ -157,7 +152,7 @@ export class Hands {
 
 	release() {
 		this.ears.release()
-		this.asked = Array.filter(this.asked, next => next.word === Word.Let || next.word === Word.Unhook)
+		this.asked = Array.filter(this.asked, next => next.word === Word.Let)
 	}
 	get device() {
 		return this.ears.device
@@ -190,26 +185,18 @@ export class Hands {
 		else this.say(Word.Let)
 	}
 	private say(word: number, way = 0) {
-		this.asked = [...this.asked, {held: 0, hold: Option.none(), way, word}]
+		this.asked = [...this.asked, {held: 0, way, who: -1, word}]
 	}
 
 	// Once a picture, before the steps of it.
 	tick(at: number, ms: number) {
 		this.ears.tick(at, ms)
-		Option.map(this.grab.retry(performance.now()), hold => {
-			this.asked = [...this.asked, {held: 0, hold: Option.some(hold), way: 0, word: Word.Hook}]
-			if (!this.grab.held) this.say(Word.Unhook)
-		})
+		this.throw(this.grab.retry(performance.now()))
 		const heard = this.touch.glass.hear()
 		for (const said of heard) this.marks.hear(said, at)
 		this.asked = [
 			...this.asked,
-			...Array.map(heard, said => ({
-				held: said.at - said.born,
-				hold: Option.none<Hold>(),
-				way: said.way,
-				word: said.word
-			}))
+			...Array.map(heard, said => ({held: said.at - said.born, way: said.way, who: -1, word: said.word}))
 		]
 		const turn = this.ears.look()
 		const pace = 2 ** ((hand.camera - 0.5) * 2.6)
@@ -229,11 +216,7 @@ export class Hands {
 			this.input.word = next.word
 			this.input.held = next.held
 			this.input.way = view.yaw - next.way
-			Option.map(next.hold, hold => {
-				this.input.side = hold.side
-				this.input.to.set(hold.to)
-				this.input.who = hold.who
-			})
+			this.input.who = next.who
 		})
 		this.asked = Array.drop(this.asked, 1)
 		return this.input
@@ -245,13 +228,14 @@ export class Hands {
 		return dry
 	}
 	private hook(options: {readonly down: boolean}) {
-		if (options.down) {
-			const hold = this.grab.press()
-			if (Option.isSome(hold)) this.asked = [...this.asked, {held: 0, hold, way: 0, word: Word.Hook}]
-		} else if (this.grab.held) {
-			this.grab.leave()
-			this.say(Word.Unhook)
-		}
+		if (options.down) this.throw(this.grab.press())
+		else this.grab.leave()
+	}
+
+	private throw(at: Option.Option<number>) {
+		Option.map(at, who => {
+			this.asked = [...this.asked, {held: 0, way: 0, who, word: Word.Hook}]
+		})
 	}
 
 	// Last thing in the picture.
@@ -264,7 +248,6 @@ export class Hands {
 			Array.findFirst(one => one.nth === 0),
 			Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
 		)
-		this.strokes.cords.dip(mine)
 		this.glass.set([
 			lens.wide,
 			lens.high,
@@ -275,40 +258,33 @@ export class Hands {
 			this.ears.ran(player.me.hurry)
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
-				now: scene.at,
 				pitch: scene.eye.pitch,
 				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
 				yaw: scene.eye.yaw
 			})
-			this.grab.write(player.me, lens, how, this.strokes)
+			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
 		})
 		this.marks.write({...how, ...livesOf(scene.visible, scene.lock), lens})
 		company(this.strokes.marks, lens, scene.standing)
+		const key = Option.flatMap(scene.player, player =>
+			this.grab.sign(player.me, {lens, standing: scene.standing, strokes: this.strokes.marks})
+		)
 		Option.map(scene.player, player => this.marks.foam(player.me, lens, scene.eye.at))
-		this.strokes.chalk.write(scene.at, {keys: this.device === 'keys', still: how.still})
+		this.strokes.chalk.write(scene.at, {key: Option.filter(key, () => this.device === 'keys'), still: how.still})
 		brushes.stroke.draw(pass, this.strokes.marks, this.glass)
 		brushes.cord.draw(pass, this.strokes.cords, view)
 		brushes.chalk.draw(pass, this.strokes.chalk, this.glass)
 		this.strokes.chalk.count = 0
 	}
 
-	prepare(player: Option.Option<Player>) {
-		return Effect.gen({self: this}, function* () {
-			const start = Option.getOrUndefined(player)
-			if (Predicate.isUndefined(start)) return
-			const aim = this.aimOf(start)
-			while (aim.ready(60, 40)) yield* Effect.yieldNow
-		})
-	}
-
 	private aimOf(player: Player) {
 		const aim = pipe(
 			this.aim,
 			Option.filter(one => one.me === player.me),
-			Option.getOrElse(() => ({aim: new Aim(player.me, player.land, player.foe, this.tops), me: player.me}))
+			Option.getOrElse(() => new Aim(player.me, player.land, player.foe))
 		)
 		this.aim = Option.some(aim)
-		return aim.aim
+		return aim
 	}
 
 	private ropes(scene: Scene, lens: Lens) {
@@ -317,7 +293,7 @@ export class Hands {
 			pipe(
 				this.cords,
 				MutableHashMap.get(one.nth),
-				Option.orElse(() => (one.body.act.hauls ? Option.some(new Cord()) : Option.none())),
+				Option.orElse(() => (one.body.hook.taut ? Option.some(new Cord()) : Option.none())),
 				Option.map(rope => {
 					rope.step(one.body, shiftOf(one), scene.seconds)
 					this.strokes.cords.add(rope, one.colour)

@@ -1,7 +1,8 @@
 // Mesh ids are shared by every stretch. Different levels can refer to the
 // same vertices, so decode the table once, not once per reference.
-import {Array, Option, Predicate, Number} from 'effect'
+import {Array, Function, Option, Predicate, Number} from 'effect'
 
+import {irons} from './irons.ts'
 import {leaves} from './leaf.ts'
 import type {StretchBuildResult} from './spec.ts'
 
@@ -65,12 +66,23 @@ export function blocks(source: Parcel, location: {readonly street: boolean}) {
 		poses: Option.some(poses)
 	} satisfies BlockLayer
 }
+
 export function town(buffer: ArrayBuffer): StretchBuildResult {
 	const source = new Parcel(buffer)
 	const at = source.doubles()
+	const houses = blocks(source, {street: true})
+	const more = irons(houses.instances.length / 20)
 	return {
 		body: {
-			layers: [blocks(source, {street: true})],
+			layers: [
+				{
+					...houses,
+					chunks: Uint32Array.from([...new Uint32Array(houses.chunks), ...Array.flatMap(more.runs, run => [...run])])
+						.buffer,
+					inland: Uint8Array.from([...houses.inland, ...Array.map(more.rows, Function.constant(1))]),
+					instances: Float32Array.from([...houses.instances, ...Array.flatten(more.rows)])
+				}
+			],
 			light: Option.none(),
 			mid: [77, 8, 58],
 			origin: [0, 0, 0],

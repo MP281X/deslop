@@ -4,7 +4,7 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 import type {Lens} from './lens.ts'
 
 import {channels, dyesOf} from '#figure/dyes.ts'
-import type {Body} from '#rules/body.ts'
+import type {Fighter} from '#rules/fighter.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -27,10 +27,10 @@ export class Cord {
 	live = 0
 
 	// `by` is how far he is shown from where his body is.
-	step(body: Body, by: Vec, dt: number) {
+	step(body: Fighter, by: Vec, dt: number) {
 		const [left] = body.rig.arms
 		left.hand.point(this.hand, 0, -0.07, 0.01).add(by)
-		if (body.act.hauls) {
+		if (body.hook.taut) {
 			this.live = 1
 			this.end.between(this.hand, body.hook.at, larger(body.hook.tip, 0.35))
 		} else if (this.live > 0) {
@@ -58,17 +58,12 @@ export class CordStrokes {
 
 	add(cord: Cord, colour: number) {
 		if (cord.live === 0) return
-		this.dip(colour)
+		this.lit = Option.match(dyesOf(colour), {onNone: Function.constant(BONE), onSome: dyes => channels(dyes.main)})
 		this.band(
 			Array.map(LINE, share => new Vec().between(cord.hand, cord.end, share)),
 			Function.constant(0.014)
 		)
 		if (cord.live > 0.3) this.claws(cord)
-	}
-
-	// Whose ropes and rings come next.
-	dip(colour: number) {
-		this.lit = Option.match(dyesOf(colour), {onNone: Function.constant(BONE), onSome: dyes => channels(dyes.main)})
 	}
 
 	private claws(cord: Cord) {
@@ -88,35 +83,7 @@ export class CordStrokes {
 		}
 	}
 
-	// The chalk sits on the landing point, including when a lip hides it.
-	ring(to: Vec, at: number, options: {readonly foe: boolean; readonly still: boolean}) {
-		const k = options.still ? 0 : Math.floor(at / 250) % 2
-		const centre = new Vec(to.x, to.y + 0.03, to.z)
-		const x = centre.x - this.eye.x
-		const y = centre.y - this.eye.y
-		const z = centre.z - this.eye.z
-		const flat = Math.hypot(x, z)
-		const across = flat === 0 ? 1 : flat
-		const d = Math.hypot(across, y) * this.grain
-		const fx = x / across
-		const fz = z / across
-		const radius = larger(0.34, 15 * d)
-		const tip = options.foe ? 0 : larger(0, Math.asin(0.34) - Math.atan2(-y, across))
-		const run = Math.cos(tip) * radius
-		const up = Math.sin(tip) * radius
-		const points = Array.makeBy(31, i => {
-			const angle = k * 2.3 + (i / 30) * 2 * Math.PI * 1.03
-			const rough = 1 + 0.07 * Math.sin(angle * 2 + k * 2) + 0.035 * Math.sin(Number.increment(angle * 5) + k)
-			const u = Math.sin(angle) * rough * radius
-			const v = Math.cos(angle) * rough
-			return new Vec(centre.x - fz * u + fx * v * run, centre.y + v * up, centre.z + fx * u + fz * v * run)
-		})
-		const layer = options.foe ? 3 : 2
-		this.band(points, Function.constant(d * 3.1), [0.05, 0.035, 0.07, layer])
-		this.band(points, t => d * (1.35 + 0.5 * Math.sin(t * 17 + k * 3) + 0.25 * Math.sin(t * 41)), [...this.lit, layer])
-		return new Vec(centre.x + fx * run, centre.y + up, centre.z + fz * run)
-	}
-	private band(points: readonly Vec[], half: (share: number) => number, colour: readonly number[] = [...this.lit, 1]) {
+	private band(points: readonly Vec[], half: (share: number) => number) {
 		if (this.count + points.length * 2 + 2 > MOST) return
 		const joins = this.count > 0
 		if (joins) this.repeat()
@@ -128,15 +95,15 @@ export class CordStrokes {
 			this.along.difference(this.eye, at)
 			const wide = larger(half(nth / Number.decrement(points.length)), this.along.length() * this.grain * 1.1)
 			this.across.difference(after, before).cross(this.across, this.along).unit().scale(wide)
-			this.corner(at, -1, colour)
-			if (nth === 0 && joins) this.corner(at, -1, colour)
-			this.corner(at, 1, colour)
+			this.corner(at, -1)
+			if (nth === 0 && joins) this.corner(at, -1)
+			this.corner(at, 1)
 		})
 	}
 
-	private corner(at: Vec, side: number, colour: readonly number[]) {
+	private corner(at: Vec, side: number) {
 		this.data.set(
-			[at.x + this.across.x * side, at.y + this.across.y * side, at.z + this.across.z * side, side, ...colour],
+			[at.x + this.across.x * side, at.y + this.across.y * side, at.z + this.across.z * side, side, ...this.lit, 1],
 			this.count * PER
 		)
 		this.count = Number.increment(this.count)
