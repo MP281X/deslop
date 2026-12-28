@@ -7,8 +7,9 @@ import type {AiError} from 'effect/ai'
 import {HttpClient, HttpClientRequest} from 'effect/http'
 
 import {Origins} from '#server/origins.ts'
+import {Owner} from '#server/owner.ts'
 import {appName} from '#server/package.ts'
-import {AI_APP_HEADER, AccountRefusal, AiApp} from '#shared/ai.ts'
+import {AI_APP_HEADER, AI_PERSON_HEADER, AccountRefusal, AiApp} from '#shared/ai.ts'
 import type {ClaudeModel} from '#shared/ai.ts'
 
 export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {readonly brand: unique symbol}>()(
@@ -52,18 +53,22 @@ export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/ser
 	make: Effect.gen(function* () {
 		const app = Schema.decodeOption(AiApp)(yield* appName)
 		const domain = (yield* Origins).domain
+		const person = (yield* Owner).person
 		return {
 			apiUrl: pipe(
 				domain,
 				Effect.fromOption(() => AiUnavailableError.make({message: 'AI processing is unavailable.'})),
 				Effect.map(found => new URL('/ai', found.gateway).href)
 			),
-			// Gateway knows an app on its own machine by its address, and charges the owner's own key.
+			// Gateway knows an app on its own machine by its address. In a person's copy of the app every call names them, and Gateway uses their key or none; what the admin's copy does is the admin's.
 			authorize: (client: HttpClient.HttpClient) =>
-				Option.match(app, {
-					onNone: () => client,
-					onSome: label => HttpClient.mapRequest(client, HttpClientRequest.setHeader(AI_APP_HEADER, label))
-				})
+				HttpClient.mapRequest(
+					client,
+					HttpClientRequest.setHeaders({
+						...Option.match(app, {onNone: () => ({}), onSome: label => ({[AI_APP_HEADER]: label})}),
+						...Option.match(person, {onNone: () => ({}), onSome: id => ({[AI_PERSON_HEADER]: id})})
+					})
+				)
 		}
 	})
 }) {

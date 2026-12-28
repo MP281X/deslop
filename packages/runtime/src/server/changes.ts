@@ -3,7 +3,7 @@ import {Context, Duration, Effect, Function, PubSub, Schedule, Scope, Stream, St
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import {AuthError, CHANGES_PATH, recheckUser} from '#shared/auth.ts'
-import type {User} from '#shared/auth.ts'
+import type {Caller} from '#shared/auth.ts'
 
 // Two of Gateway's empty lines missed: the connection is dead even when nothing closed it.
 const SILENCE = Duration.seconds(50)
@@ -24,8 +24,8 @@ export function hearing(ended: PubSub.PubSub<void>): HearEnded {
 // Runs what a caller opened for only as long as their access stands: until a check refuses them or its answers run out. It listens from before Gateway is first asked, so an answer from before a session ended is asked for again at once.
 export function whileAdmitted<A, E, R>(
 	hearEnded: HearEnded,
-	checks: {readonly again: Effect.Effect<User, AuthError>; readonly first: Effect.Effect<User, AuthError>},
-	opened: (user: User) => Effect.Effect<A, E, R>
+	checks: {readonly again: Effect.Effect<Caller, AuthError>; readonly first: Effect.Effect<Caller, AuthError>},
+	opened: (caller: Caller) => Effect.Effect<A, E, R>
 ) {
 	return Effect.acquireUseRelease(
 		Scope.make(),

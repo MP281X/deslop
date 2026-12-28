@@ -26,8 +26,7 @@ import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {AuthError, UserId} from '#shared/auth.ts'
-import {Account} from '#shared/schema.ts'
+import {Account, AuthError, UserId} from '#shared/auth.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 const github = Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})
@@ -618,5 +617,18 @@ it.effect(
 		yield* page.answer(Effect.succeed(Account.make(Struct.assign(github, {id: UserId.make('github:2')}))))
 		assert.isTrue(Option.isNone(yield* page.app.lifecycle.outbox.read('outbox')))
 		assert.isTrue(Option.isNone(yield* page.copy.load))
+	})
+)
+
+it.effect(
+	'an iPhone somebody else signs in on drops the copy and pending work of whoever it was',
+	Effect.fnUntraced(function* () {
+		const phone = yield* refusedLater(github, {leavesForSignIn: false})
+		yield* phone.app.lifecycle.outbox.write('outbox', 'page 7')
+		yield* phone.answer(Effect.succeed(tailnet))
+		assert.deepStrictEqual(yield* phone.app.lifecycle.outbox.read('outbox'), Option.some('page 7'))
+		yield* phone.answer(Effect.succeed(Account.make(Struct.assign(github, {id: UserId.make('github:2')}))))
+		assert.isTrue(Option.isNone(yield* phone.app.lifecycle.outbox.read('outbox')))
+		assert.isTrue(Option.isNone(yield* phone.copy.load))
 	})
 )

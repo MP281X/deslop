@@ -13,15 +13,16 @@ import type {
 } from '#src/shared/model.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
-// What a whole-screen message is about, which picks its symbol: a refusal, or a link that leads nowhere.
+// What a whole-screen message is about, which picks its symbol: a refusal, a wait for somebody's decision, or a link that leads nowhere.
 export type MessageKind = typeof MessageKind.Type
-export const MessageKind = Schema.Literals(['missing', 'refused'])
+export const MessageKind = Schema.Literals(['missing', 'refused', 'waiting'])
 
 // Each whole-screen message's symbol, the same on the web and the iPhone.
-export const MESSAGE_SYMBOLS = {missing: STATE_SYMBOLS.missing, refused: 'lock'} as const satisfies Record<
-	MessageKind,
-	SymbolName
->
+export const MESSAGE_SYMBOLS = {
+	missing: STATE_SYMBOLS.missing,
+	refused: 'lock',
+	waiting: 'clock'
+} as const satisfies Record<MessageKind, SymbolName>
 
 // A whole-screen message: a short title, and the one-line cause under it.
 export type MessageOptions = {cause?: string | undefined; kind: MessageKind; title: string}
@@ -70,6 +71,12 @@ export type Components<H, C, S> = {
 
 // Delete, for what is owned and goes for good, worded and drawn alike in every app's rows, toolbars, swipes and questions.
 export const DELETE = {label: 'Delete', symbol: 'trash'} as const satisfies {
+	readonly label: string
+	readonly symbol: SymbolName
+}
+
+// Takes back what somebody was given.
+export const REMOVE = {label: 'Remove', symbol: 'xmark'} as const satisfies {
 	readonly label: string
 	readonly symbol: SymbolName
 }

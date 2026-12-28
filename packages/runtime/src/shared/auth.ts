@@ -1,4 +1,4 @@
-import {Array, Context, Duration, Effect, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
+import {Array, Context, Duration, Effect, Option, Predicate, Result, Schedule, Schema, String, pipe} from 'effect'
 import type {Record} from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -21,7 +21,7 @@ export class AuthError extends Schema.TaggedError<AuthError, {readonly brand: un
 	}
 }
 
-// `github:<id>`, the GitHub account Gateway lets in.
+// `github:<id>`, a GitHub account: people are told apart by it, never by a name.
 export type UserId = typeof UserId.Type
 export const UserId = pipe(Schema.NonEmptyString, Schema.brand('UserId'))
 
@@ -46,6 +46,34 @@ export class User extends Schema.Class<User, {readonly brand: unique symbol}>('r
 	id: UserId,
 	name: Schema.NonEmptyString
 }) {}
+
+// `signOut` is true only for a browser signed in at Gateway; the developer and tailnet callers have nothing to end.
+export class Account extends User.extend<Account>('runtime/Account')({signOut: Schema.Boolean}) {}
+
+// What Gateway says a caller is. Anyone is a guest. Someone who signed in and is not approved yet waits, and may do no more than a guest. The admin approves users.
+export type Kind = typeof Kind.Type
+export const Kind = Schema.Literals(['guest', 'waiting', 'user', 'admin'])
+
+// Who may call something, as its app declares it. Whatever is left out is the admin's alone.
+export type Access = typeof Access.Type
+export const Access = Schema.Literals(['guest', 'user', 'admin'])
+
+// What only someone Gateway let in may call.
+export type MemberAccess = Exclude<Access, 'guest'>
+
+// One browser of a guest as one app sees it: made by Gateway from its cookie, another in each app, and never traced back to the cookie.
+export type GuestId = typeof GuestId.Type
+export const GuestId = Schema.String.check(Schema.isPattern(/^[\da-f]{32}$/u)).pipe(Schema.brand('GuestId'))
+
+// Gateway's answer. Someone who waits has an account too, so an app reads `kind` first.
+export class Caller extends Schema.Class<Caller, {readonly brand: unique symbol}>('runtime/Caller')({
+	account: Schema.OptionFromOptionalKey(Account),
+	guest: Schema.OptionFromOptionalKey(GuestId),
+	kind: Kind
+}) {}
+
+// A user or the admin, as whom a call is made.
+export class Member extends User.extend<Member>('runtime/Member')({kind: Schema.Literals(['user', 'admin'])}) {}
 
 // The browser sign-in every `*.<domain>` app reads; tailnet callers need none.
 export const SESSION_COOKIE = '__Secure-deslop-session'
@@ -77,20 +105,28 @@ export function signedCookie(origin: string) {
 	} as const
 }
 
+// A browser's guest cookie, which Gateway makes and every app on the domain forwards. A page cannot read it.
+export const GUEST_COOKIE = '__Secure-deslop-guest'
+export const GUESTS_PATH = '/api/guests'
+export const GuestCookie = Schema.String.check(Schema.isPattern(/^[\w-]{22}\.[\w-]{43}$/u))
+
 // The client address the runtime derived from its proxy, replacing any value a caller sent.
 export const CLIENT_HEADER = 'x-deslop-client'
+
+// Names one open connection, set by the server: the guest it belongs to when no cookie names one.
+export const CONNECTION_HEADER = 'x-deslop-connection'
 
 // Effect appends each frame's headers to the upgrade request's; this entry marks where a client's own begin.
 export const FRAME_HEADERS = 'x-deslop-frame'
 
-// The derived address and the session cookie come only from the upgrade request the proxy and `clientAddress` checked; browsers and iOS apps send the cookie there.
+// The derived address, the connection's name and the cookies come only from the upgrade request the proxy and `clientAddress` checked; browsers and iOS apps send the cookie there.
 export function upgradeOnlyHeaders(headers: readonly [string, string][]) {
 	const start = Array.findFirstIndex(headers, entry => entry[0] === FRAME_HEADERS)
 	return Array.filter(
 		headers,
 		(entry, index) =>
 			Option.exists(start, boundary => index < boundary) ||
-			!Array.contains([FRAME_HEADERS, CLIENT_HEADER, 'cookie'], String.toLowerCase(entry[0]))
+			!Array.contains([FRAME_HEADERS, CLIENT_HEADER, CONNECTION_HEADER, 'cookie'], String.toLowerCase(entry[0]))
 	)
 }
 
@@ -108,6 +144,9 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 	'runtime/IdentifyRequest'
 )({
 	address: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
+	// Which app asks, as a guest is somebody else in each.
+	app: Schema.NonEmptyString,
+	guest: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(GuestCookie)),
 	purpose: IdentifyPurpose,
 	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 }) {}
@@ -115,6 +154,10 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 // Gateway keeps this answer open to each app on its machine: `ENDED` once it listens and after each session that ended, an empty line as a sign of life.
 export const CHANGES_PATH = `${IDENTIFY_PATH}/changes`
 export const ENDED = 'ended'
+
+// Which of the asked people are still approved, answered by Gateway to the apps on its machine.
+export const APPROVED_PATH = '/api/people/approved'
+export const UserIds = Schema.Array(UserId)
 
 export const DEVELOPER = User.make({id: UserId.make('github:0'), name: 'dev'})
 
@@ -168,11 +211,36 @@ const accountChanged = AuthError.make({
 
 const outlasted = AuthError.make({message: 'Gateway did not answer for fifteen minutes', reason: 'Unavailable'})
 
-// Fails once Gateway refuses the caller or names another account, or stays unreachable until its last answer is fifteen minutes old.
+const signInFirst = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
+const waiting = AuthError.make({message: 'Waiting for approval', reason: 'Refused'})
+export const noAccess = AuthError.make({message: 'This account has no access', reason: 'Refused'})
+
+// Whether the admin has yet to decide about the caller, who comes in without doing anything once approved. A page reads it off the words, which are all an HTTP refusal has.
+export function isWaiting(error: AuthError) {
+	return error.reason === waiting.reason && error.message === waiting.message
+}
+
+// The account of a caller who may use what asks for `access`, or why they may not.
+export function admit(caller: Caller, access: MemberAccess) {
+	const account = Option.getOrUndefined(caller.account)
+	if (Predicate.isUndefined(account) || caller.kind === 'guest') return Result.fail(signInFirst)
+	if (caller.kind === 'waiting') return Result.fail(waiting)
+	if (access === 'admin' && caller.kind !== 'admin') return Result.fail(noAccess)
+	return Result.succeed({account, member: Member.make({id: account.id, kind: caller.kind, name: account.name})})
+}
+
+// Whether two answers name the same caller with the same rights.
+export function isSame(before: Caller, now: Caller) {
+	return (
+		before.kind === now.kind && Option.getOrUndefined(before.account)?.id === Option.getOrUndefined(now.account)?.id
+	)
+}
+
+// Fails once Gateway refuses the caller or names another account or kind, or stays unreachable until its last answer is fifteen minutes old.
 // `ended` asks at once, whatever is being asked. This session may be the one that ended, so without an answer it closes within seconds.
 export function recheckUser(
-	current: Effect.Effect<User, AuthError>,
-	found: User,
+	current: Effect.Effect<Caller, AuthError>,
+	found: Caller,
 	ended: Effect.Effect<void> = Effect.never
 ) {
 	function ask(within: Duration.Duration, unanswered: AuthError) {
@@ -192,20 +260,35 @@ export function recheckUser(
 		}),
 		Effect.flatten,
 		Effect.filterOrFail(
-			next => next.id === found.id,
+			next => isSame(found, next),
 			() => accountChanged
 		),
 		Effect.forever
 	)
 }
 
-export class CurrentUser extends Context.Service<CurrentUser, User>()('@deslop/runtime/shared/auth/CurrentUser') {}
+// The user or admin who calls.
+export class CurrentUser extends Context.Service<CurrentUser, Member>()('@deslop/runtime/shared/auth/CurrentUser') {}
 
-// Every RPC names who may call it, and the server refuses a group that leaves one unnamed: anyone, or the owner alone.
-export class RpcPublic extends RpcMiddleware.Service<RpcPublic>()('@deslop/runtime/shared/auth/RpcPublic') {}
+// Whoever calls something guests may use: which guest, and from which networks, the narrowest first, both only ever held in memory. `isAdmin` is the one thing said of a signed-in caller.
+export class CurrentGuest extends Context.Service<
+	CurrentGuest,
+	{readonly id: GuestId; readonly isAdmin: boolean; readonly networks: Array.NonEmptyReadonlyArray<string>}
+>()('@deslop/runtime/shared/auth/CurrentGuest') {}
 
-export class RpcMember extends RpcMiddleware.Service<RpcMember, {provides: CurrentUser}>()(
-	'@deslop/runtime/shared/auth/RpcMember',
+// Every RPC names who may call it, and the server refuses a group that leaves one unnamed.
+export class RpcGuest extends RpcMiddleware.Service<RpcGuest, {provides: CurrentGuest}>()(
+	'@deslop/runtime/shared/auth/RpcGuest',
+	{error: AuthError}
+) {}
+
+export class RpcUser extends RpcMiddleware.Service<RpcUser, {provides: CurrentUser}>()(
+	'@deslop/runtime/shared/auth/RpcUser',
+	{error: AuthError}
+) {}
+
+export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: CurrentUser}>()(
+	'@deslop/runtime/shared/auth/RpcAdmin',
 	{error: AuthError}
 ) {}
 

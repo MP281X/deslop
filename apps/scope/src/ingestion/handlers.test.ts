@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, Layer, MutableRef, Struct} from 'effect'
+import {Array, Cause, Effect, Layer, MutableRef, Option, Struct} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the budget is spent per request, before the service is asked.
 import {HttpRouter, HttpServerRequest} from 'effect/http'
@@ -8,12 +8,18 @@ import {TestClock} from 'effect/testing'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {AppRouter, layerAppRouter} from '@deslop/runtime/server/router'
-import {AuthError, CLIENT_HEADER, User, UserId} from '@deslop/runtime/shared/auth'
+import {Account, AuthError, CLIENT_HEADER, Caller, UserId} from '@deslop/runtime/shared/auth'
 
 import type {Origin} from './contract.ts'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the budget is counted in the route itself, so the route is what is asked.
 import {ingestionHttp} from './handlers.ts'
 import {Ingestion} from './server.ts'
+
+const OWNER = Caller.make({
+	account: Option.some(Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})),
+	guest: Option.none(),
+	kind: 'admin'
+})
 
 // Whom each export that got in was saved as.
 const saved = MutableRef.make(Array.empty<Origin>())
@@ -23,13 +29,15 @@ const layer = ingestionHttp.pipe(
 	Layer.provide(HttpRouter.layer),
 	Layer.provide(
 		Layer.mock(Auth, {
-			user: headers => {
+			identify: headers => {
 				if (headers['cookie'] === 'down') {
 					return Effect.fail(AuthError.make({message: 'Down', reason: 'Unavailable'}))
 				}
-				return headers['cookie'] === 'owner'
-					? Effect.succeed(User.make({id: UserId.make('github:1'), name: 'Owner'}))
-					: Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
+				return Effect.succeed(
+					headers['cookie'] === 'owner'
+						? OWNER
+						: Caller.make({account: Option.none(), guest: Option.none(), kind: 'guest'})
+				)
 			}
 		})
 	),

@@ -42,8 +42,8 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {COVER_WIDTHS} from './shared.ts'
 
+import {Crawl} from '#chapters/crawl.ts'
 import {isGone} from '#chapters/provider-read.ts'
-import {Chapters} from '#chapters/server.ts'
 import {scanPath} from '#reader/shared.ts'
 
 // One picture, small in every width a panel may need. A wide one is as much wider as fills a panel of a page's shape, and none is drawn larger than it is.
@@ -69,10 +69,10 @@ const drawing = [
 	])
 ]
 
-// The covers in the sizes the web draws them, as their sites send only whole pages.
-class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Covers', {
+// The covers, one set for everybody, in the sizes the web draws them, as their sites send only whole pages.
+export class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Covers', {
 	make: Effect.gen(function* () {
-		const chapters = yield* Chapters
+		const crawl = yield* Crawl
 		const digest = yield* Digest.Digest
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -140,7 +140,7 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 						Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 						Effect.delay('10 seconds')
 					)
-					yield* Option.match(page, {onNone: () => chapters.lose(source), onSome: found => draw(source, found)})
+					yield* Option.match(page, {onNone: () => crawl.lose(source), onSome: found => draw(source, found)})
 				}),
 				// Also for a page sent in the picture's place.
 				() => Ref.update(refusing, HashSet.add(host))
@@ -203,23 +203,20 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)
 }
 
-export const covers = Layer.provide(
-	layerHttp(
-		Effect.map(Covers, sized => [
-			route.member(
-				'GET',
-				'/api/covers/:width',
-				Effect.gen(function* () {
-					const params = yield* HttpRouter.schemaPathParams(
-						Schema.Struct({
-							width: Schema.FiniteFromString.check(Schema.makeFilter(width => Array.contains(COVER_WIDTHS, width)))
-						})
-					)
-					const query = yield* HttpServerRequest.schemaSearchParams(Schema.Struct({of: Schema.String}))
-					return yield* sized.find(query.of, params.width)
-				})
-			)
-		])
-	),
-	Covers.layer
+export const covers = layerHttp(
+	Effect.map(Covers, sized => [
+		route.user(
+			'GET',
+			'/api/covers/:width',
+			Effect.gen(function* () {
+				const params = yield* HttpRouter.schemaPathParams(
+					Schema.Struct({
+						width: Schema.FiniteFromString.check(Schema.makeFilter(width => Array.contains(COVER_WIDTHS, width)))
+					})
+				)
+				const query = yield* HttpServerRequest.schemaSearchParams(Schema.Struct({of: Schema.String}))
+				return yield* sized.find(query.of, params.width)
+			})
+		)
+	])
 )

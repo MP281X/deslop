@@ -14,7 +14,8 @@ import {
 	Predicate,
 	Queue,
 	Stream,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import {Headers} from 'effect/http'
@@ -23,14 +24,18 @@ import {TestClock} from 'effect/testing'
 
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {ENDED, CLIENT_HEADER} from '@deslop/runtime/shared/auth'
+import {CLIENT_HEADER, ENDED, Member, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
+import {People, adminOf} from '#people/server.ts'
 import {machineCaller} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
+
+const OWNER = UserId.make('github:1')
+const LENA = UserId.make('github:7')
 
 // The test clock starts at zero and stands for the present.
 function daysAgo(days: number) {
@@ -38,7 +43,13 @@ function daysAgo(days: number) {
 }
 
 // The browsers signed in now.
-const list = Sessions.use(sessions => sessions.list(Option.none()))
+const list = Sessions.use(sessions => sessions.list(OWNER, Option.none()))
+
+// One browser's session as it is kept, by its secret.
+const kept = Effect.fnUntraced(function* (secret: string) {
+	const rows = yield* (yield* Sessions).list(OWNER, Option.some(secret))
+	return yield* pipe(rows, Array.findFirst(Struct.get('current')), Option.map(Struct.get('session')), Effect.fromOption)
+})
 
 function order(rows: Effect.Success<typeof list>) {
 	return Array.map(rows, row => [row.session.browser, row.current])
@@ -46,7 +57,7 @@ function order(rows: Effect.Success<typeof list>) {
 
 // A browser of the owner's, by the name it goes by.
 function browser(name: string) {
-	return {address: Option.none(), browser: name, name: 'owner-login', unclaimed: false}
+	return {address: Option.none(), browser: name, name: 'owner-login', unclaimed: false, userId: OWNER}
 }
 
 const layer = Sessions.layer.pipe(
@@ -78,7 +89,7 @@ it.layer(layer)(test =>
 			const [first, second] = Array.map(yield* list, Struct.get('session'))
 			if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) return assert.fail('Expected two sessions')
 			const ids = [first.id, second.id]
-			yield* sessions.remove(first.id)
+			yield* sessions.remove(OWNER, first.id)
 			const machine = yield* machineCaller(
 				Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}),
 				'Only this machine may verify sessions'
@@ -130,12 +141,12 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'a session of anyone but the owner runs out however often it is used',
+		'a session of somebody Gateway knows nothing of runs out however often it is used',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
 			yield* TestClock.setTime(daysAgo(30))
 			const secret = yield* sessions.create(browser('Safari'))
-			yield* SqlClient.SqlClient.use(sql => sql`UPDATE ${sql(CookieSession.table)} SET userId = '2'`)
+			yield* SqlClient.SqlClient.use(sql => sql`UPDATE ${sql(CookieSession.table)} SET userId = 'github:2'`)
 			yield* TestClock.setTime(daysAgo(10))
 			assert.isTrue(Option.isSome(yield* sessions.current(secret, 'use')))
 			yield* TestClock.setTime(0)
@@ -152,8 +163,8 @@ it.layer(layer)(test =>
 			const first = yield* sessions.create(browser('Firefox'))
 			yield* TestClock.adjust(Duration.millis(1))
 			const second = yield* sessions.create(browser('Safari'))
-			const a = sessions.list(Option.some(first))
-			const b = sessions.list(Option.some(second))
+			const a = sessions.list(OWNER, Option.some(first))
+			const b = sessions.list(OWNER, Option.some(second))
 			assert.deepStrictEqual(order(yield* a), [
 				['Safari', false],
 				['Firefox', true]
@@ -164,9 +175,11 @@ it.layer(layer)(test =>
 			])
 
 			yield* TestClock.adjust('1 second')
-			const glanced = yield* Effect.flatMap(sessions.current(first, 'glance'), Effect.fromOption)
+			yield* sessions.current(first, 'glance')
+			const glanced = yield* kept(first)
 			assert.deepStrictEqual(glanced.expiresAt, DateTime.add(glanced.createdAt, {days: 30}))
-			const verified = yield* Effect.flatMap(sessions.current(first, 'verify'), Effect.fromOption)
+			yield* sessions.current(first, 'verify')
+			const verified = yield* kept(first)
 			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(0)))
 			assert.deepStrictEqual(verified.expiresAt, DateTime.add(verified.createdAt, {days: 30, milliseconds: 1001}))
 
@@ -209,7 +222,8 @@ it.layer(layer)(test =>
 			const sessions = yield* Sessions
 			const secret = yield* sessions.create(browser('Safari'))
 			const marks = Effect.fnUntraced(function* (purpose: IdentifyPurpose) {
-				return (yield* Effect.flatMap(sessions.current(secret, purpose), Effect.fromOption)).activeHours
+				yield* sessions.current(secret, purpose)
+				return (yield* kept(secret)).activeHours
 			})
 			assert.strictEqual(yield* marks('use'), 0b1)
 			yield* TestClock.adjust('3 hours')
@@ -220,6 +234,43 @@ it.layer(layer)(test =>
 			assert.strictEqual(yield* marks('use'), Number.increment(2 ** 21))
 			yield* TestClock.adjust('2 days')
 			assert.strictEqual(yield* marks('use'), 0b1)
+		})
+	)
+)
+
+it.layer(Layer.provideMerge(People.layer, layer))(test =>
+	test.effect(
+		'someone else’s browser lasts a month while they wait and as the admin’s once approved, and they have twenty at most',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const people = yield* People
+			const admin = yield* adminOf(Member.make({id: OWNER, kind: 'admin', name: 'owner-login'}))
+			const theirs = {...browser('Safari'), name: 'lena', userId: LENA}
+			yield* people.ask({id: LENA, name: 'lena', network: '203.0.113.4'})
+			yield* TestClock.setTime(daysAgo(30))
+			// Handed to an app in an address, whose first use keeps it for as long as anyone may wait.
+			const early = yield* sessions.create({...theirs, unclaimed: true})
+			assert.isTrue(Option.isSome(yield* sessions.current(early, 'use')))
+			yield* TestClock.setTime(daysAgo(1))
+			assert.isTrue(Option.isSome(yield* sessions.current(early, 'use')))
+			// Approved, each use starts the month over.
+			const secret = yield* sessions.create(theirs)
+			yield* TestClock.setTime(0)
+			assert.isTrue(Option.isNone(yield* sessions.current(early, 'use')))
+			yield* people.decide(admin, LENA, 'approve')
+			assert.isTrue(Option.isSome(yield* sessions.current(secret, 'use')))
+			yield* TestClock.setTime(daysAgo(-29.5))
+			assert.isTrue(Option.isSome(yield* sessions.current(secret, 'use')))
+
+			const own = yield* sessions.create(browser('Safari'))
+			const [admins] = yield* sessions.list(OWNER, Option.some(own))
+			if (Predicate.isUndefined(admins)) return assert.fail('Expected the admin’s session')
+			yield* Effect.flip(sessions.remove(LENA, admins.session.id))
+			assert.isTrue(Option.isSome(yield* sessions.current(own, 'verify')))
+			for (const _ of Array.range(1, 20)) yield* sessions.create(theirs)
+			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')))
+			assert.lengthOf(yield* sessions.list(LENA, Option.none()), 20)
+			assert.isTrue(Option.isSome(yield* sessions.current(own, 'verify')))
 		})
 	)
 )
@@ -253,18 +304,20 @@ it.layer(layer)(test =>
 			assert.strictEqual(yield* Queue.take(told), ENDED)
 			const secret = yield* sessions.create(browser('Firefox'))
 			yield* sessions.current(secret, 'verify')
-			const id = (yield* Effect.flatMap(sessions.current(secret, 'use'), Effect.fromOption)).id
+			yield* sessions.current(secret, 'use')
+			const id = (yield* kept(secret)).id
 			// An app told of a removal that is then undone would drop a browser that is still signed in.
 			const held = yield* sessions.create(browser('Safari'))
-			const kept = (yield* Effect.flatMap(sessions.current(held, 'verify'), Effect.fromOption)).id
-			for (const end of [sessions.remove(kept), sessions.forget(held)]) {
+			yield* sessions.current(held, 'verify')
+			const other = (yield* kept(held)).id
+			for (const end of [sessions.remove(OWNER, other), sessions.forget(held)]) {
 				yield* end.pipe(Effect.andThen(Effect.fail('undone')), sql.withTransaction, Effect.flip)
 			}
-			yield* sessions.remove(id)
+			yield* sessions.remove(OWNER, id)
 			assert.strictEqual(yield* Queue.take(told), ENDED)
 			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')))
 			// Asked again it already ended, and nobody has anything open.
-			yield* Effect.flip(sessions.remove(id))
+			yield* Effect.flip(sessions.remove(OWNER, id))
 			yield* sessions.forget(secret)
 			yield* sessions.forget(held)
 			assert.strictEqual(yield* Queue.take(told), ENDED)

@@ -25,9 +25,9 @@ import {trackOutage} from '#client/outage.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
-import {AuthError, isDenied, outageUnlessRefused} from '#shared/auth.ts'
+import {Account, AuthError, isDenied, isWaiting, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
-import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
+import {ACCOUNT_PATH} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
@@ -41,7 +41,7 @@ export function readAccount(origin: string, headers: Headers.Input) {
 					return yield* AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 				}
 				if (response.status === 403) {
-					return yield* AuthError.make({message: 'This account is refused', reason: 'Refused'})
+					return yield* AuthError.make({message: yield* response.text, reason: 'Refused'})
 				}
 				return yield* okJson(Account)(response)
 			}),
@@ -166,22 +166,24 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(currentAtom, AsyncResult.fail(error))
 			registry.set(verifyingAtom, false)
 		})
-		return !browser
+		// The phone keeps asking whatever it was refused for, a page only while someone is to decide about its caller.
+		return !browser || isWaiting(error)
 	})
-	// Browser profiles can change accounts while a tab is closed. Bind the browser store, not the phone's saved view.
+	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so a copy there that names none is dropped too; the phone's is the one it always had.
 	const bind = Effect.fnUntraced(function* (account: Account) {
 		const session: string = account.id
 		const found = yield* snapshots.storage.read('session')
 		if (Option.contains(found, session)) return
-		if (Option.isSome(found) || Option.isSome(yield* snapshots.storage.read('copy'))) yield* retire
+		if (Option.isSome(found) || (browser && Option.isSome(yield* snapshots.storage.read('copy')))) yield* retire
 		yield* snapshots.storage.write('session', session)
 	})
 	const admit = Effect.fnUntraced(function* (account: Account, start: bigint, end: bigint) {
 		const before = registry.get(currentAtom)
 		const previous = AsyncResult.value(before)
 		const refused = Option.exists(AsyncResult.error(before), isDenied)
-		if (browser && !Option.contains(previous, account)) {
-			yield* Effect.catchTag(bind(account), 'SnapshotError', () => retire)
+		if (!Option.contains(previous, account)) {
+			// A locked phone cannot read whose copy it holds, and keeps it.
+			yield* Effect.catchTag(bind(account), 'SnapshotError', () => (browser ? retire : Effect.void))
 		}
 		if (registry.get(changingAtom)) return
 		misses.answered()

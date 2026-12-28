@@ -42,12 +42,12 @@ export const signInsHttp = layerHttp(
 		const home = HttpServerResponse.redirect(origins.app.origin, {status: 303})
 		const sessionCookie = {...COOKIE, domain: parentDomain(origins.app.origin), maxAge: '365 days' as const}
 		return [
-			route.public(
+			route.guest(
 				'GET',
 				'/.well-known/apple-app-site-association',
 				Effect.succeed(HttpServerResponse.jsonUnsafe(association))
 			),
-			route.public(
+			route.guest(
 				'GET',
 				'/sign-in',
 				authResponse(
@@ -62,7 +62,7 @@ export const signInsHttp = layerHttp(
 					})
 				)
 			),
-			route.public(
+			route.guest(
 				'GET',
 				'/auth/github/callback',
 				authResponse(
@@ -86,7 +86,7 @@ export const signInsHttp = layerHttp(
 				)
 			),
 			// The end of an app's sign-in, which iOS hands to the app and never asks for. A browser that opened the app's link itself comes here, and leaves without the session in its address or history.
-			route.public(
+			route.guest(
 				'GET',
 				'/signed-in/:app',
 				authResponse(
@@ -96,7 +96,7 @@ export const signInsHttp = layerHttp(
 					})
 				)
 			),
-			route.public(
+			route.guest(
 				'POST',
 				'/sign-out',
 				authResponse(

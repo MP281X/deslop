@@ -27,7 +27,7 @@ import type {Html} from 'effect/ui/html'
 import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
-import {Button, LinkButton} from './controls.ts'
+import {Button, IconButton, LinkButton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
 import {Question} from './feedback.ts'
 import {compare, endIn} from './hour.ts'
@@ -38,7 +38,7 @@ import {Graph} from './row.ts'
 import type {StepOptions} from './row.ts'
 import {Screen, Shell} from './shell.ts'
 import {Opened, Split} from './split.ts'
-import {Mark} from './status.ts'
+import {Avatar, Mark} from './status.ts'
 
 import {appMarkOf, failureAlert} from '#src/shared/components.ts'
 import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
@@ -57,7 +57,7 @@ import {
 	squareOpacity
 } from '#src/shared/squares.ts'
 import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
-import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
+import type {Health, TileAct, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
 const USUAL = 0.25
@@ -69,17 +69,20 @@ export function appIcon(app: string) {
 	return Option.match(appMarkOf(app), {onNone: () => ({}), onSome: source => ({pixel: true, source})})
 }
 
-// What stands for a tile or one of its shares: an app's icon, a logo, or a symbol.
+// What stands for a tile or one of its shares: an app's icon, a logo, a person's picture, or a symbol.
 export function TileIcon<M>(h: Html.H<M>, mark: TileMark) {
-	return Mark(
-		h,
-		TileMark.match(mark, {
-			App: found => appIcon(found.app),
-			Brand: Struct.pick(['brand']),
-			Logo: Struct.pick(['source']),
-			Symbol: Struct.pick(['symbol'])
-		})
-	)
+	return TileMark.match(mark, {
+		App: found => Mark(h, appIcon(found.app)),
+		Brand: found => Mark(h, Struct.pick(found, ['brand'])),
+		Logo: found => Mark(h, Struct.pick(found, ['source'])),
+		Person: found =>
+			h.span
+				.class('ui-mark')
+				.children(
+					Avatar(h, {initial: String.toUpperCase(String.takeLeft(found.name, 1)), url: Option.some(found.source)})
+				),
+		Symbol: found => Mark(h, Struct.pick(found, ['symbol']))
+	})
 }
 
 // The last 24 hours: at the foot with nothing in them, a step over it as usual, higher the further past that, and in its colour where something stood out.
@@ -199,7 +202,9 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 		TileIcon(h, Tile.face(tile)),
 		h.span.class('ui-row-name').children(tile.name),
 		Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
-		h.span.class('ui-row-end').attr('data-tone', TONES[tile.health]).children(endOf(tile))
+		// What decides about it says as much.
+		Array.isReadonlyArrayEmpty(tile.acts) &&
+			h.span.class('ui-row-end').attr('data-tone', TONES[tile.health]).children(endOf(tile))
 	]
 }
 
@@ -232,6 +237,13 @@ function rowLabel(tile: Tile) {
 	return `${tile.name}${tile.dimmed ? '' : ', fine'}, ${endOf(tile)}`
 }
 
+// A button of a tile's, which acts at once.
+function pressAct<M>(button: ReturnType<typeof Button<M>>, act: TileAct, tile: Tile, screen: WallScreenOptions) {
+	return screen
+		.act(button, 'click', () => Option.some(TilePress.make({action: act.id})), Option.some(tile.id))
+		.key(act.id)
+}
+
 // The rows of a list, each a link to its tile opened.
 function links<M>(
 	h: Html.H<M>,
@@ -241,7 +253,7 @@ function links<M>(
 		// Whether what is shown was opened, or is only the first of the list.
 		readonly chosen: boolean
 		readonly open: Selection['select']
-		readonly range: WallScreenOptions['range']
+		readonly screen: WallScreenOptions
 		readonly shown: Option.Option<Tile>
 		readonly wall: Wall
 	}
@@ -253,7 +265,7 @@ function links<M>(
 	// What needs a look has two boxes, so the others stand one further on.
 	const wide = Option.isSome(options.wall.squares) && Option.exists(Array.head(tiles), tile => tile.health !== 'fine')
 	const size = {'--days': `${days}`, '--tiles': `${tiles.length + (wide ? 1 : 0)}`}
-	return Array.map(tiles, (tile, at) => {
+	return Array.flatMap(tiles, (tile, at) => {
 		const firstWide = wide && at === 0
 		const row = Option.match(Wall.cells(options.wall, tile), {
 			onNone: () => ({beside: undefined, children: tileRow(h, tile), label: rowLabel(tile)}),
@@ -263,28 +275,59 @@ function links<M>(
 				label: Wall.spoken(options.wall, tile)
 			})
 		})
-		return options
-			.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.range))), ROW_OPEN, tile.id)
-			.key(tile.id)
-			.class('ui-row')
-			.attrs({
-				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
-				'aria-label': row.label,
-				'data-apart': pipe(
-					Array.get(tiles, Number.decrement(at)),
-					Option.filter(above => !Equal.equals(above.kind, tile.kind)),
-					Option.as(''),
-					Option.getOrUndefined
-				),
-				'data-beside': row.beside,
-				'data-dimmed': tile.dimmed ? '' : undefined,
-				'data-past': Option.isSome(tile.past) ? '' : undefined,
-				'data-row-link': '',
-				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined,
-				'data-wide': firstWide ? '' : undefined
+		// Its buttons lie on the row, as a link holds none.
+		return [
+			options
+				.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.screen.range))), ROW_OPEN, tile.id)
+				.key(tile.id)
+				.class('ui-row')
+				.attrs({
+					'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
+					'aria-label': row.label,
+					'data-apart': pipe(
+						Array.get(tiles, Number.decrement(at)),
+						Option.filter(above => !Equal.equals(above.kind, tile.kind)),
+						Option.as(''),
+						Option.getOrUndefined
+					),
+					'data-beside': row.beside,
+					'data-dimmed': tile.dimmed ? '' : undefined,
+					'data-past': Option.isSome(tile.past) ? '' : undefined,
+					'data-row-link': '',
+					'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined,
+					'data-wide': firstWide ? '' : undefined
+				})
+				.style({
+					...ink(tileColor(tile, options.app)),
+					...size,
+					...(Array.isReadonlyArrayNonEmpty(tile.acts) && {gridRow: `${Number.increment(at)}`})
+				})
+				.children(...row.children),
+			...Array.match(tile.acts, {
+				onEmpty: Function.constant([]),
+				onNonEmpty: acts => [
+					h.div
+						.key(`${tile.id} acts`)
+						.class('ui-row-acts')
+						.style({gridRow: `${Number.increment(at)}`})
+						.children(
+							...Array.map(acts, act =>
+								pressAct(
+									IconButton(h, {
+										disabled: options.screen.running,
+										label: `${act.label} ${tile.name}`,
+										lit: act.leads,
+										symbol: act.symbol
+									}),
+									act,
+									tile,
+									options.screen
+								)
+							)
+						)
+				]
 			})
-			.style({...ink(tileColor(tile, options.app)), ...size})
-			.children(...row.children)
+		]
 	})
 }
 
@@ -321,21 +364,34 @@ function leaveOf(tile: Tile, screen: WallScreenOptions) {
 
 // The opened tile's buttons: what it offers, where it leads, and what ends for good.
 function openedActs<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
-	const acts = Array.getSomes([
-		Option.liftPredicate(
-			Button(h, {disabled: screen.running, variant: 'primary'}).children('Paste').onMount(PasteOnPress({})),
-			() => tile.takes
+	const acts = [
+		...Array.map(tile.acts, act =>
+			pressAct(
+				Button(h, {disabled: screen.running, variant: act.leads ? 'primary' : undefined}).children(
+					Icon(h, act.symbol),
+					act.label
+				),
+				act,
+				tile,
+				screen
+			)
 		),
-		Option.map(tile.url, href =>
-			LinkButton(h, {external: true, href}).children(`Open ${tile.name}`, Icon(h, 'arrow.up.right'))
-		),
-		Option.map(tile.removal, removal => {
-			const end = TileRemoval.act(removal)
-			return screen
-				.ask(Button(h, {disabled: screen.running, variant: 'danger'}), 'click', tile.id)
-				.children(Icon(h, end.symbol), end.label)
-		})
-	])
+		...Array.getSomes([
+			Option.liftPredicate(
+				Button(h, {disabled: screen.running, variant: 'primary'}).children('Paste').onMount(PasteOnPress({})),
+				() => tile.takes
+			),
+			Option.map(tile.url, href =>
+				LinkButton(h, {external: true, href}).children(`Open ${tile.name}`, Icon(h, 'arrow.up.right'))
+			),
+			Option.map(tile.removal, removal => {
+				const end = TileRemoval.act(removal)
+				return screen
+					.ask(Button(h, {disabled: screen.running, variant: 'danger'}), 'click', tile.id)
+					.children(Icon(h, end.symbol), end.label)
+			})
+		])
+	]
 	return Array.isReadonlyArrayNonEmpty(acts) && h.div.class('ui-opened-acts').children(...acts)
 }
 
@@ -542,7 +598,7 @@ function openedTile<M>(
 								app: options.app,
 								chosen: false,
 								open: options.screen.selection.select,
-								range: options.screen.range,
+								screen: options.screen,
 								shown: Option.none(),
 								wall: options.wall
 							})
@@ -686,7 +742,7 @@ export function WallPage(
 										app: options.app,
 										chosen: Option.isSome(chosen),
 										open: screen.selection.select,
-										range: screen.range,
+										screen,
 										shown: Option.map(shown, Struct.get('on')),
 										wall
 									})

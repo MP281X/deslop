@@ -1,72 +1,32 @@
-import {
-	Cache,
-	Context,
-	Effect,
-	Exit,
-	Function,
-	Layer,
-	Option,
-	Redacted,
-	Result,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Context, Effect, Layer, Option, Predicate, Result, Schema, Stream, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {
-	Cookies,
-	Headers,
-	HttpClient,
-	HttpClientRequest,
-	HttpClientResponse,
-	HttpMiddleware,
-	HttpRouter,
-	HttpServerRequest,
-	HttpServerResponse
-} from 'effect/http'
-import {NetAddress} from 'effect/net'
+import {Headers, HttpBody, HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {IpNetwork, NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
-import {hearing, listenToGateway, unheard, whileAdmitted} from '#server/changes.ts'
-import type {HearEnded} from '#server/changes.ts'
-import {Origins} from '#server/origins.ts'
-import {Strangers} from '#server/strangers.ts'
+import {Callers} from '#server/callers.ts'
+import {whileAdmitted} from '#server/changes.ts'
+import {Owner, isAtHome} from '#server/owner.ts'
+import {OpenTo} from '#server/strangers.ts'
 import {
 	AuthError,
 	CLIENT_HEADER,
+	CONNECTION_HEADER,
+	CurrentGuest,
 	CurrentUser,
-	DEVELOPER,
-	failureOptions,
-	IDENTIFY_PATH,
-	IdentifyRequest,
-	outageUnlessRefused,
-	RpcMember,
-	RpcPublic,
-	SESSION_COOKIE,
+	GuestId,
+	RpcAdmin,
+	RpcGuest,
+	RpcUser,
 	SessionId,
-	User,
-	WIDGET_HEADER
+	WIDGET_HEADER,
+	admit,
+	failureOptions
 } from '#shared/auth.ts'
-import type {IdentifyPurpose} from '#shared/auth.ts'
-import {fetchDecoded} from '#shared/fetch.ts'
-import {Account} from '#shared/schema.ts'
-
-// What a request carries for Gateway: the address the runtime derived and the shared browser cookie.
-export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPurpose) {
-	return IdentifyRequest.make({
-		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
-		purpose,
-		session: pipe(
-			Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE]),
-			Option.filter(String.isNonEmpty),
-			Option.map(Redacted.make<string>)
-		)
-	})
-}
+import type {Access, Caller, IdentifyPurpose, Member, MemberAccess} from '#shared/auth.ts'
 
 // The proxy in front of every app runs on its machine, so only a loopback peer's X-Forwarded-For is read; a request without one names no client.
 export const clientAddress = HttpMiddleware.make(app =>
@@ -84,8 +44,8 @@ export const clientAddress = HttpMiddleware.make(app =>
 			return yield* Effect.provideService(
 				app,
 				HttpServerRequest.HttpServerRequest,
-				// From here on only the header names the caller, which no record prints for an app strangers open.
-				request.modify({headers, ...((yield* Strangers) && {remoteAddress: Option.none()})})
+				// From here on only the header names the caller, which no record prints for an app others than its admin open.
+				request.modify({headers, ...((yield* OpenTo) !== 'admin' && {remoteAddress: Option.none()})})
 			)
 		})
 	)
@@ -97,122 +57,139 @@ function purposeOf(success: Schema.Constraint) {
 	return 'use'
 }
 
+// A person whose own copy could not be opened reaches the admin's, where nothing is theirs.
+const unopened = AuthError.make({message: 'Your data could not be opened. Nothing was changed.', reason: 'Unavailable'})
+
+const elsewhere = AuthError.make({
+	message: 'The account changed; reconnect the socket',
+	readmit: Option.some(true),
+	reason: 'Refused'
+})
+
+// The networks a caller is in, the narrowest first: one address of the old internet, and of the new what a home or a phone is given, as many as 64 bits name, and what a provider gives a customer at most.
+export function networksOf(headers: Headers.Headers) {
+	const address = headers[CLIENT_HEADER] ?? ''
+	const ip = pipe(
+		NetAddress.ipFromString(address),
+		Result.getSuccess,
+		Option.map(found => NetAddress.toCanonical(found)),
+		Option.getOrUndefined
+	)
+	if (Predicate.isUndefined(ip)) return Array.of(address)
+	if (!NetAddress.isIpv6Address(ip)) return Array.of(NetAddress.formatIp(ip))
+	return Array.map([64, 48] as const, length => IpNetwork.format(IpNetwork.fromAddressUnsafe(ip, length)))
+}
+
 export class Auth extends Context.Service<
 	Auth,
 	{
-		readonly account: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
-		readonly recheck: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
-		readonly user: (headers: Headers.Headers) => Effect.Effect<User, AuthError>
+		// Who calls, and that they may use what asks for `access`. An answer about a use is never one from before.
+		readonly admit: (
+			headers: Headers.Headers,
+			access: MemberAccess
+		) => Effect.Effect<Result.Result.Success<ReturnType<typeof admit>>, AuthError>
+		// Ends once such a caller may no longer.
+		readonly ended: (headers: Headers.Headers, access: MemberAccess) => Effect.Effect<void>
+		// Whoever calls, guests included. Only an outage leaves it unanswered.
+		readonly identify: (headers: Headers.Headers) => Effect.Effect<Caller, AuthError>
+		// The same as `admit`, asked of Gateway anew, and no use.
+		readonly recheck: (
+			headers: Headers.Headers,
+			access: MemberAccess
+		) => Effect.Effect<Result.Result.Success<ReturnType<typeof admit>>, AuthError>
 	}
 >()('@deslop/runtime/server/auth') {
+	// The checks of one copy of the app, which besides Gateway's word asks that it is the caller's own.
 	// A socket stays open only while Gateway keeps naming its caller, checked again every five minutes and whenever a session ended.
-	static readonly makeContext = (
-		identify: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>,
-		refresh = identify,
-		hearEnded: HearEnded = unheard
-	) => {
-		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options: Tracer.SpanOptionsNoTrace = {}) {
-			return Effect.suspend(() => identify(headers, purpose)).pipe(
-				Effect.map(found => User.make({id: found.id, name: found.name})),
-				Effect.withSpan('Auth.user', options)
-			)
-		}
-		return pipe(
-			Context.make(
-				Auth,
-				Auth.of({
-					account: Effect.fn('Auth.account')(headers => identify(headers, 'verify')),
-					recheck: Effect.fn('Auth.recheck')(headers => refresh(headers, 'verify')),
-					user(headers) {
-						return user(headers, Headers.has(headers, WIDGET_HEADER) ? 'glance' : 'use')
-					}
-				})
-			),
-			Context.add(
-				RpcMember,
-				RpcMember.of((effect, request) =>
-					whileAdmitted(
-						hearEnded,
-						{
-							again: user(request.headers, 'verify', {root: true}),
-							first: user(request.headers, purposeOf(request.rpc.successSchema))
-						},
-						found => Effect.provideService(effect, CurrentUser, found)
-					)
-				)
-			),
-			Context.add(RpcPublic, RpcPublic.of(Function.identity))
-		)
-	}
-
-	// Gateway names every caller. Verification may reuse an answer; each use of a browser session is recorded.
-	static readonly layer = Layer.unwrap(
+	static readonly layer = Layer.effectContext(
 		Effect.gen(function* () {
-			const domain = (yield* Origins).domain
-			// Without a domain there is no sign-in: every request is this trusted developer.
-			if (Option.isNone(domain)) {
-				return Layer.succeedContext(
-					Auth.makeContext(() => Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false}))))
+			const callers = yield* Callers
+			const owner = yield* Owner
+			const enter = Effect.fnUntraced(function* (caller: Caller, access: MemberAccess) {
+				const admitted = yield* Effect.fromResult(admit(caller, access))
+				if (isAtHome(owner, caller)) return admitted
+				return yield* Option.isNone(owner.person) ? unopened : elsewhere
+			})
+			function named(
+				headers: Headers.Headers,
+				access: MemberAccess,
+				purpose: IdentifyPurpose,
+				options: Tracer.SpanOptionsNoTrace = {}
+			) {
+				return Effect.suspend(() => callers.identify(headers, purpose)).pipe(
+					Effect.tap(caller => enter(caller, access)),
+					Effect.withSpan('Auth.user', options)
 				)
 			}
-			const issuer = domain.value.gateway
-			return Layer.effectContext(
-				Effect.gen(function* () {
-					const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-					const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
-						if (response.status === 401 || response.status === 403) {
-							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
-							return yield* AuthError.make({message, reason: response.status === 403 ? 'Refused' : 'SignIn'})
-						}
-						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
-					})
-					const identify = Effect.fnUntraced(
-						function* (request: IdentifyRequest) {
-							return yield* fetchDecoded(
-								HttpClientRequest.bodyText(
-									HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
-									yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request),
-									'application/json'
-								),
-								read,
-								'10 seconds'
+			function member(access: MemberAccess) {
+				return (effect: Parameters<RpcUser['Service']>[0], request: Parameters<RpcUser['Service']>[1]) =>
+					whileAdmitted(
+						callers.hearEnded,
+						{
+							again: named(request.headers, access, 'verify', {root: true}),
+							first: named(request.headers, access, purposeOf(request.rpc.successSchema))
+						},
+						caller =>
+							Effect.flatMap(enter(caller, access), admitted =>
+								Effect.provideService(effect, CurrentUser, admitted.member)
+							)
+					)
+			}
+			return pipe(
+				Context.make(
+					Auth,
+					Auth.of({
+						admit(headers, access) {
+							return Effect.flatMap(
+								named(headers, access, Headers.has(headers, WIDGET_HEADER) ? 'glance' : 'use'),
+								caller => enter(caller, access)
 							)
 						},
-						Effect.provideService(HttpClient.HttpClient, client),
-						// Only Gateway's 401 or 403 refuses a caller.
-						outageUnlessRefused('The authorization service is temporarily unavailable')
-					)
-					const answers = yield* Cache.makeWith(identify, {
-						capacity: 1024,
-						timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
+						ended(headers, access) {
+							return Effect.catchTag(
+								whileAdmitted(
+									callers.hearEnded,
+									{again: named(headers, access, 'verify', {root: true}), first: named(headers, access, 'verify')},
+									() => Effect.never
+								),
+								'AuthError',
+								() => Effect.void
+							)
+						},
+						identify: Effect.fn('Auth.identify')(headers => callers.identify(headers, 'verify')),
+						recheck: Effect.fn('Auth.recheck')((headers, access) =>
+							Effect.flatMap(callers.refresh(headers, 'verify'), caller => enter(caller, access))
+						)
 					})
-					function lookup(options: {readonly refresh: boolean}) {
-						return Effect.fnUntraced(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
-							const request = identifyRequestOf(headers, purpose)
-							if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(request)
-							if (options.refresh) yield* Cache.invalidate(answers, request)
-							return yield* Cache.get(answers, request)
+				),
+				Context.add(RpcAdmin, RpcAdmin.of(member('admin'))),
+				Context.add(RpcUser, RpcUser.of(member('user'))),
+				Context.add(
+					RpcGuest,
+					RpcGuest.of(
+						Effect.fnUntraced(function* (effect, request) {
+							const found = yield* callers.glimpse(request.headers)
+							// The guest is the one Gateway reads from their cookie, or without one their connection's own.
+							function opened(caller: Caller) {
+								const guest = CurrentGuest.of({
+									id: Option.getOrElse(caller.guest, () => GuestId.make(request.headers[CONNECTION_HEADER] ?? '')),
+									isAdmin: caller.kind === 'admin',
+									networks: networksOf(request.headers)
+								})
+								return Effect.provideService(effect, CurrentGuest, guest)
+							}
+							// Nothing a mere guest has can end: only someone signed in is asked about again.
+							if (found.kind === 'guest') return yield* opened(found)
+							return yield* whileAdmitted(
+								callers.hearEnded,
+								{again: callers.identify(request.headers, 'verify'), first: callers.glimpse(request.headers)},
+								opened
+							)
 						})
-					}
-					return Auth.makeContext(
-						lookup({refresh: false}),
-						lookup({refresh: true}),
-						hearing(yield* listenToGateway(issuer, Cache.invalidateAll(answers)))
 					)
-				})
+				)
 			)
 		})
-	)
-}
-
-// A public surface may know its caller. Only an outage needs a policy decision from the app.
-export function optional(caller: Effect.Effect<Account | User, AuthError>) {
-	return caller.pipe(
-		Effect.map(user => Option.some(User.make({id: user.id, name: user.name}))),
-		Effect.catchIf(
-			error => error.reason !== 'Unavailable',
-			() => Effect.succeedNone
-		)
 	)
 }
 
@@ -230,32 +207,41 @@ export function refusedText(error: AuthError) {
 	return HttpServerResponse.text(error.message, failureOptions(error))
 }
 
-// The one gate every member surface shares: Gateway names the caller before the handler runs, and a refusal or an outage answers instead.
+// The one gate every member surface shares: Gateway names the caller before the handler runs, and a refusal or an outage answers instead. An answer that stays open ends with the caller's access.
 // oxlint-disable-next-line @deslop/lint/service-method-span -- Auth.user times the check; a span here would take what a handler says of its request.
 export const gate = Effect.fnUntraced(function* <E, R>(
 	auth: Auth['Service'],
 	headers: Headers.Headers,
-	refused: Refusal,
-	handler: (user: User) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+	asks: {readonly access: MemberAccess; readonly refused: Refusal},
+	handler: (user: Member) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
 ) {
-	const user = yield* Effect.result(auth.user(headers))
-	if (Result.isFailure(user)) return refused(user.failure)
-	return yield* handler(user.success)
+	const admitted = yield* Effect.result(auth.admit(headers, asks.access))
+	if (Result.isFailure(admitted)) return asks.refused(admitted.failure)
+	const response = yield* handler(admitted.success.member)
+	if (!(response.body instanceof HttpBody.Stream)) return response
+	return HttpServerResponse.setBody(
+		response,
+		HttpBody.stream(
+			Stream.interruptWhen(response.body.stream, auth.ended(headers, asks.access)),
+			response.body.contentType,
+			response.body.contentLength
+		)
+	)
 })
 
-export const HttpAuth = HttpRouter.middleware<{provides: CurrentUser}>()(
-	Effect.map(
-		Auth,
-		auth => app =>
-			Effect.flatMap(HttpServerRequest.HttpServerRequest, request =>
-				gate(auth, request.headers, refusedText, user => Effect.provideService(app, CurrentUser, user))
-			)
+export function httpAuth(access: MemberAccess) {
+	return HttpRouter.middleware<{provides: CurrentUser}>()(
+		Effect.map(
+			Auth,
+			auth => app =>
+				Effect.flatMap(HttpServerRequest.HttpServerRequest, request =>
+					gate(auth, request.headers, {access, refused: refusedText}, user =>
+						Effect.provideService(app, CurrentUser, user)
+					)
+				)
+		)
 	)
-)
-
-// Who may call a route: anyone, or only the person Gateway lets in.
-export type Access = typeof Access.Type
-export const Access = Schema.Literals(['member', 'public'])
+}
 
 // The methods the apps serve; a route on any other is a new line here.
 export type Method = typeof Method.Type
@@ -275,34 +261,57 @@ function declared<E, R>(
 	return {...HttpRouter.route(method, path, handler), [Declared]: access}
 }
 
-// A public handler cannot read `CurrentUser`: nothing provides it, so the app does not compile.
-export const route = {
+function gated(access: MemberAccess) {
 	// `refused` answers in the route's own protocol, as the AI SDKs read JSON.
-	member<E, R>(
+	return <E, R>(
 		method: Method,
 		path: HttpRouter.PathInput,
 		handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 		options: {readonly refused?: Refusal} = {}
-	) {
-		return declared(
-			'member',
+	) =>
+		declared(
+			access,
 			method,
 			path,
 			Effect.gen(function* () {
 				return yield* gate(
 					yield* Auth,
 					(yield* HttpServerRequest.HttpServerRequest).headers,
-					options.refused ?? refusedText,
+					{access, refused: options.refused ?? refusedText},
 					user => Effect.provideService(handler, CurrentUser, user)
 				)
 			})
 		)
-	},
-	public<E, R>(
+}
+
+export const route = {
+	admin: gated('admin'),
+	// Anyone. The handler cannot read `CurrentUser`: nothing provides it, so the app does not compile.
+	guest<E, R>(
 		method: Method,
 		path: HttpRouter.PathInput,
 		handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
 	) {
-		return declared('public', method, path, handler)
+		return declared('guest', method, path, handler)
+	},
+	user: gated('user')
+}
+
+// A route that got past the types without naming who may call it is the admin's alone.
+export function orAdmin<E, R>(
+	found: AccessRoute<E, R>
+): HttpRouter.Route<E, Auth | HttpServerRequest.HttpServerRequest | R> {
+	if (Predicate.hasProperty(found, Declared)) return found
+	const bare: HttpRouter.Route<E, R> = found
+	return {
+		...bare,
+		handler: Effect.gen(function* () {
+			return yield* gate(
+				yield* Auth,
+				(yield* HttpServerRequest.HttpServerRequest).headers,
+				{access: 'admin', refused: refusedText},
+				() => bare.handler
+			)
+		})
 	}
 }

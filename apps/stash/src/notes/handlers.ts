@@ -81,9 +81,9 @@ export const notesHttp = layerHttp(
 			refusal
 		)
 		return [
-			route.member('POST', '/api/capture', capture),
-			route.member('POST', '/api/files/:id', file),
-			route.member(
+			route.user('POST', '/api/capture', capture),
+			route.user('POST', '/api/files/:id', file),
+			route.user(
 				'GET',
 				'/api/icons/:site',
 				Effect.gen(function* () {
@@ -97,7 +97,7 @@ export const notesHttp = layerHttp(
 					})
 				})
 			),
-			route.member(
+			route.user(
 				'GET',
 				'/api/notes/:id/pictures/:position',
 				Effect.gen(function* () {

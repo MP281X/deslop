@@ -1,9 +1,9 @@
 import type {Schema} from 'effect'
-import {ByteSize, Cache, Duration, Effect, Number, Option, Ref, Result, Tuple} from 'effect'
+import {Array, ByteSize, Cache, Duration, Effect, Number, Option, Ref, Result, Tuple} from 'effect'
 
 import {HttpIncomingMessage, HttpMiddleware, HttpServerError, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth, optional, route} from '@deslop/runtime/server/auth'
+import {Auth, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
@@ -37,16 +37,17 @@ export const ingestionHttp = layerHttp(
 			save: (payload: A, origin: Origin) => Effect.Effect<void, TelemetryError>
 		) {
 			const request = yield* HttpServerRequest.HttpServerRequest
-			const person = yield* Effect.result(optional(auth.user(request.headers)))
+			const person = yield* Effect.result(auth.identify(request.headers))
 			if (Result.isFailure(person)) {
 				return yield* refused(503)
 			}
 			// Exports per sender and minute. A missing or refused identity is still an admitted public sender, budgeted by its address, which several apps on one machine share; a request without one comes from this machine.
-			const [sender, budget] = Option.match(person.success, {
+			const known = Option.filter(person.success.account, () => Array.contains(['user', 'admin'], person.success.kind))
+			const [sender, budget] = Option.match(known, {
 				onNone: () => Tuple.make(`address:${request.headers[CLIENT_HEADER] ?? 'local'}`, 600),
 				onSome: user => Tuple.make(`user:${user.id}`, 1200)
 			})
-			const origin = Option.isSome(person.success) ? 'identified' : 'anonymous'
+			const origin = Option.isSome(known) ? 'identified' : 'anonymous'
 			const response = yield* (yield* Ref.modify(yield* Cache.get(admissions, sender), used => [
 				used < budget,
 				Number.increment(used)
@@ -78,9 +79,9 @@ export const ingestionHttp = layerHttp(
 			// What it stores is never recorded in turn.
 		}, Effect.withTracerEnabled(false))
 		return [
-			route.public('POST', '/v1/traces', cors(ingest(TracesWire, ingestion.ingestTraces))),
-			route.public('POST', '/v1/logs', cors(ingest(LogsWire, ingestion.ingestLogs))),
-			route.public('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
+			route.guest('POST', '/v1/traces', cors(ingest(TracesWire, ingestion.ingestTraces))),
+			route.guest('POST', '/v1/logs', cors(ingest(LogsWire, ingestion.ingestLogs))),
+			route.guest('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
 		]
 	})
 )

@@ -17,9 +17,10 @@ import {serverMiddleware} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 import {namesTrace} from './rpc.ts'
 import {fileAnswer, isStray} from './site.ts'
-import {Strangers} from './strangers.ts'
+import {OpenTo} from './strangers.ts'
 
 import {
+	Account,
 	AuthError,
 	CLIENT_HEADER,
 	SESSION_COOKIE,
@@ -28,7 +29,7 @@ import {
 	UserId,
 	isSignedIn
 } from '#shared/auth.ts'
-import {Account} from '#shared/schema.ts'
+import type {Access} from '#shared/auth.ts'
 
 const KEPT = 'Max-Age=2592000; Domain=example.test; Path=/; Secure; SameSite=Lax'
 const GONE = 'Max-Age=0; Domain=example.test; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax'
@@ -40,7 +41,7 @@ const LOCAL = Origins.of({app: new URL('http://localhost:5101'), domain: Option.
 const seen = Effect.fnUntraced(function* (
 	peer: string,
 	headers: Readonly<Record<string, string>>,
-	options: {readonly origins?: Origins['Service']; readonly path?: string; readonly strangers?: boolean} = {}
+	options: {readonly open?: Access; readonly origins?: Origins['Service']; readonly path?: string} = {}
 ) {
 	const request = HttpServerRequest.fromWeb(
 		new Request(new URL(options.path ?? '/', app), {headers: {host: app.host, ...headers}})
@@ -48,12 +49,12 @@ const seen = Effect.fnUntraced(function* (
 	const response = yield* serverMiddleware(
 		Effect.gen(function* () {
 			const inner = yield* HttpServerRequest.HttpServerRequest
-			// An app strangers open has their address in that header alone, which no record prints.
-			assert.strictEqual(Option.isNone(inner.remoteAddress), yield* Strangers)
+			// An app others than the admin open has their address in that header alone, which no record prints.
+			assert.strictEqual(Option.isNone(inner.remoteAddress), (yield* OpenTo) !== 'admin')
 			return HttpServerResponse.empty({headers: {seen: inner.headers[CLIENT_HEADER] ?? 'nobody'}, status: 200})
 		})
 	).pipe(
-		Effect.provideService(Strangers, options.strangers ?? false),
+		Effect.provideService(OpenTo, options.open ?? 'admin'),
 		Effect.provideService(HttpServerRequest.HttpServerRequest, request.modify({remoteAddress: Option.some(peer)})),
 		Effect.provideService(Origins, options.origins ?? PUBLIC)
 	)
@@ -83,7 +84,8 @@ it.effect.each([
 	'%s',
 	Effect.fnUntraced(function* (call) {
 		assert.strictEqual(yield* seen(call[1], call[2]), call[3])
-		assert.strictEqual(yield* seen(call[1], call[2], {strangers: true}), call[3])
+		assert.strictEqual(yield* seen(call[1], call[2], {open: 'user'}), call[3])
+		assert.strictEqual(yield* seen(call[1], call[2], {open: 'guest'}), call[3])
 	})
 )
 

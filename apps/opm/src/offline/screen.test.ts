@@ -8,9 +8,8 @@ import {RpcClient, RpcSerialization} from 'effect/rpc'
 
 import {layerShell} from '@deslop/runtime/client/shell'
 import type {SnapshotEntry} from '@deslop/runtime/client/snapshot'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {Account, UserId} from '@deslop/runtime/shared/auth'
 import {layerRpcStreamClient} from '@deslop/runtime/shared/rpc'
-import {Account} from '@deslop/runtime/shared/schema'
 
 import {progressOutbox} from './screen.ts'
 

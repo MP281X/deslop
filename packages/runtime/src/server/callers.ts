@@ -1,0 +1,171 @@
+import {
+	Array,
+	Cache,
+	Context,
+	Effect,
+	Exit,
+	Function,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
+
+import {Cookies, HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import type {Headers} from 'effect/http'
+
+import {hearing, listenToGateway, unheard} from '#server/changes.ts'
+import type {HearEnded} from '#server/changes.ts'
+import {Origins} from '#server/origins.ts'
+import {
+	APPROVED_PATH,
+	Account,
+	AuthError,
+	CLIENT_HEADER,
+	Caller,
+	DEVELOPER,
+	GUESTS_PATH,
+	GUEST_COOKIE,
+	GuestCookie,
+	IDENTIFY_PATH,
+	IdentifyRequest,
+	SESSION_COOKIE,
+	UserIds,
+	outageUnlessRefused
+} from '#shared/auth.ts'
+import type {IdentifyPurpose, UserId} from '#shared/auth.ts'
+import {fetchDecoded, okJson} from '#shared/fetch.ts'
+
+// What a request carries for Gateway: the address the runtime derived and the shared browser cookies.
+export function identifyRequestOf(app: string, headers: Headers.Headers, purpose: IdentifyPurpose) {
+	const cookies = Cookies.parseHeader(headers['cookie'] ?? '')
+	return IdentifyRequest.make({
+		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
+		app,
+		guest: pipe(cookies[GUEST_COOKIE], Schema.decodeUnknownOption(GuestCookie), Option.map(Redacted.make<string>)),
+		purpose,
+		session: pipe(
+			Option.fromNullishOr(cookies[SESSION_COOKIE]),
+			Option.filter(String.isNonEmpty),
+			Option.map(Redacted.make<string>)
+		)
+	})
+}
+
+export const NOBODY = Caller.make({account: Option.none(), guest: Option.none(), kind: 'guest'})
+
+// On a local install every caller is this trusted developer, its admin.
+export const LOCAL = Caller.make({
+	account: Option.some(Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false})),
+	guest: Option.none(),
+	kind: 'admin'
+})
+
+// Gateway's word on who calls, the only one there is. Verification may reuse an answer; each use of a browser session is recorded.
+export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/callers', {
+	make: Effect.fnUntraced(function* (origins: Origins['Service'], issuer: URL) {
+		const app = Array.headNonEmpty(String.split(origins.app.hostname, '.'))
+		const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+		const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+			if (response.status === 401 || response.status === 403) {
+				const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
+				return yield* AuthError.make({message, reason: response.status === 403 ? 'Refused' : 'SignIn'})
+			}
+			return yield* HttpClientResponse.schemaBodyJson(Caller)(yield* HttpClientResponse.filterStatusOk(response))
+		})
+		const ask = Effect.fnUntraced(
+			function* (request: IdentifyRequest) {
+				return yield* fetchDecoded(
+					HttpClientRequest.bodyText(
+						HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
+						yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request),
+						'application/json'
+					),
+					read,
+					'10 seconds'
+				)
+			},
+			Effect.provideService(HttpClient.HttpClient, client),
+			// Only Gateway's 401 or 403 refuses a caller.
+			outageUnlessRefused('The authorization service is temporarily unavailable')
+		)
+		const answers = yield* Cache.makeWith(ask, {
+			capacity: 1024,
+			timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
+		})
+		// Kept apart, so a crowd of guests never pushes out the answer about someone signed in. Also what could not be answered is kept, or each guest would wait for a Gateway that is down at every step.
+		const glimpses = yield* Cache.makeWith((request: IdentifyRequest) => Effect.timeout(ask(request), '3 seconds'), {
+			capacity: 4096,
+			timeToLive: (exit, request) =>
+				Exit.isFailure(exit) || Option.isSome(request.session) || Option.isNone(request.guest)
+					? '30 seconds'
+					: '5 minutes'
+		})
+		function lookup(options: {readonly refresh: boolean}) {
+			return Effect.fnUntraced(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
+				const request = identifyRequestOf(app, headers, purpose)
+				if (purpose === 'use' && Option.isSome(request.session)) return yield* ask(request)
+				if (options.refresh) yield* Cache.invalidate(answers, request)
+				return yield* Cache.get(answers, request)
+			})
+		}
+		return {
+			// Which of these people are still approved.
+			approved: Effect.fn('Callers.approved')(
+				function* (people: readonly UserId[]) {
+					const request = yield* HttpClientRequest.schemaBodyJson(UserIds)(
+						HttpClientRequest.post(new URL(APPROVED_PATH, issuer).href),
+						people
+					)
+					return yield* fetchDecoded(request, okJson(UserIds), '10 seconds')
+				},
+				Effect.provideService(HttpClient.HttpClient, client),
+				outageUnlessRefused('Gateway did not say who is approved')
+			),
+			// Who calls something guests may use too: in doubt, or without Gateway, a guest.
+			glimpse: Effect.fnUntraced(function* (headers: Headers.Headers) {
+				return Option.getOrElse(
+					yield* Effect.option(Cache.get(glimpses, identifyRequestOf(app, headers, 'verify'))),
+					Function.constant(NOBODY)
+				)
+			}),
+			hearEnded: hearing(
+				yield* listenToGateway(issuer, Effect.andThen(Cache.invalidateAll(answers), Cache.invalidateAll(glimpses)))
+			),
+			identify: lookup({refresh: false}),
+			// A new guest's cookie. A page waits for it, and opens without it.
+			invite: fetchDecoded(
+				HttpClientRequest.post(new URL(GUESTS_PATH, issuer).href),
+				okJson(GuestCookie),
+				'1 second'
+			).pipe(Effect.provideService(HttpClient.HttpClient, client), outageUnlessRefused('Gateway made no guest')),
+			// The same as `identify` without an answer from before.
+			refresh: lookup({refresh: true})
+		}
+	})
+}) {
+	static readonly layer = Layer.unwrap(
+		Effect.map(Origins, origins =>
+			Option.match(origins.domain, {
+				onNone: () =>
+					Layer.succeed(Callers, {
+						approved: Effect.succeed,
+						glimpse: Function.constant(Effect.succeed(LOCAL)),
+						hearEnded: unheard,
+						identify: Function.constant(Effect.succeed(LOCAL)),
+						invite: Effect.fail(AuthError.make({message: 'A local install has no guests', reason: 'Invalid'})),
+						refresh: Function.constant(Effect.succeed(LOCAL))
+					}),
+				onSome: named => Layer.effect(Callers, Callers.make(origins, named.gateway))
+			})
+		)
+	)
+}
+
+// Emits each time a session ended or someone's access changed.
+export function accessChanges(hearEnded: HearEnded) {
+	return Stream.unwrap(Effect.map(hearEnded, heard => Stream.fromEffectRepeat(heard)))
+}

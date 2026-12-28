@@ -34,10 +34,11 @@ import {
 	NotificationDevices
 } from './notifications.ts'
 import {Origins, originsOn} from './origins.ts'
+import {Owner, Phones} from './owner.ts'
 import {layerMemoryStore} from './store.ts'
 
 import {ApnsError, ApnsToken, apnsAnswer} from '#shared/apns.ts'
-import {ACTIVE_SESSIONS_PATH, SessionId} from '#shared/auth.ts'
+import {ACTIVE_SESSIONS_PATH, SessionId, UserId} from '#shared/auth.ts'
 
 const OPTIONS = {cooldown: '30 minutes'} as const
 
@@ -57,11 +58,17 @@ const RECOVERED = Notice.make(
 const database = Layer.provideMerge(notificationMigrations, layerMemoryStore)
 
 // The phones of one app: what Apple answers each push, and the sessions Gateway says still stand.
-const devicesWith = Effect.fnUntraced(function* (apns: Layer.Layer<Apns>, live: readonly SessionId[]) {
+const devicesWith = Effect.fnUntraced(function* (
+	apns: Layer.Layer<Apns>,
+	live: readonly SessionId[],
+	copy: {readonly person?: Option.Option<UserId>; readonly phones?: Layer.Layer<Phones>} = {}
+) {
 	return Context.get(
 		yield* Layer.build(
 			Layer.provide(Layer.effect(NotificationDevices, NotificationDevices.make), [
 				apns,
+				Layer.succeed(Owner, {directory: '/data', everyone: false, person: copy.person ?? Option.none()}),
+				copy.phones ?? Phones.layer,
 				Layer.succeed(Origins, originsOn('example.test', 'scope')),
 				Layer.succeed(
 					HttpClient.HttpClient,
@@ -382,3 +389,25 @@ it.layer(database)(test => {
 		})
 	)
 })
+
+it.effect(
+	'a phone somebody else uses the app on now is told nothing more of the one before',
+	Effect.fnUntraced(function* () {
+		const apns = Layer.mock(Apns, {enabled: true})
+		const phones = Layer.succeedContext(yield* Layer.build(Phones.layer))
+		const copyOf = Effect.fnUntraced(function* (person: Option.Option<UserId>) {
+			const store = yield* Layer.build(Layer.fresh(database))
+			return yield* Effect.provideContext(devicesWith(apns, [], {person, phones}), store)
+		})
+		const admins = yield* copyOf(Option.none())
+		const hers = yield* copyOf(Option.some(UserId.make('github:7')))
+		const kept = phoneOf('b', Option.none())
+		yield* Effect.forEach([phone(), kept], admins.register, {concurrency: 1, discard: true})
+		yield* hers.register(phone())
+		yield* TestClock.adjust('1 milli')
+		assert.deepStrictEqual([yield* admins.list, yield* hers.list], [[kept], [phone()]])
+		yield* admins.register(phone())
+		yield* TestClock.adjust('1 milli')
+		assert.deepStrictEqual([(yield* admins.list).length, yield* hers.list], [2, []])
+	}, Effect.scoped)
+)

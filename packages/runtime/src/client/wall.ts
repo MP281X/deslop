@@ -51,7 +51,7 @@ const SETTLES = Duration.seconds(3)
 const PRESS = {press: TilePress, tile: TileId}
 
 class Tiles extends Query.StreamService<Tiles>()('Wall/Tiles', {
-	error: UiRpc.schemas({group: WallRpcs, tag: 'wall.watch'}).error,
+	error: UiRpc.schemas({group: WallRpcs.user, tag: 'wall.watch'}).error,
 	success: Wall
 }) {}
 export type WallRead = typeof WallRead.Type
@@ -72,7 +72,7 @@ function rangeOf(route: WallRoute, options: WallOptions) {
 const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 	const shell = yield* Shell
 	class Client extends AtomRpc.Service<Client>()('Wall/Rpc', {
-		group: WallRpcs.middleware(RpcStream),
+		group: WallRpcs.user.middleware(RpcStream),
 		protocol: shell.protocol
 	}) {}
 

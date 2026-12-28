@@ -1,38 +1,67 @@
-import {Effect, String} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, String} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {CurrentUser, failureOptions} from '@deslop/runtime/shared/auth'
+import {AI_PERSON_HEADER} from '@deslop/runtime/shared/ai'
+import {AuthError, CurrentUser, UserId, failureOptions, isDenied} from '@deslop/runtime/shared/auth'
 
 import {AiProxy} from './server.ts'
 
-// The AI SDKs read a refusal from JSON, so the member gate answers in their shape.
+import {People} from '#people/server.ts'
+import {machineCaller} from '#tailnet/server.ts'
+
+const notApproved = AuthError.make({message: 'The person this call is for has no access', reason: 'Refused'})
+
+// Whose key a call uses: its caller's, or that of the approved person an app on this machine makes it for. Nobody else may name one, and a name that is not approved never falls back to the admin.
+const payerOf = Effect.fnUntraced(function* (people: People['Service']) {
+	const headers = (yield* HttpServerRequest.HttpServerRequest).headers
+	const named = headers[AI_PERSON_HEADER]
+	if (Predicate.isUndefined(named)) return (yield* CurrentUser).id
+	yield* machineCaller(headers, 'Only this machine may name who a call is for')
+	const asked = Option.toArray(Schema.decodeOption(UserId)(named))
+	return yield* Effect.fromOption(Array.head(yield* people.approved(asked)), () => notApproved)
+})
+
+// The AI SDKs read a refusal from JSON, so the gate answers in their shape.
 export const aiProxyHttp = layerHttp(
-	Effect.map(AiProxy, ai => [
-		route.member(
-			'*',
-			'/ai/*',
-			Effect.gen(function* () {
-				const rest = String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length)
-				// Only the read of the saved key fails so, before anything is sent. Caught here, so the proxy's own span says why.
-				return yield* Effect.catchTag(ai.proxy(yield* CurrentUser, rest), 'AuthError', error =>
-					Effect.succeed(
-						HttpServerResponse.jsonUnsafe(
-							{error: {message: 'Your saved keys could not be read. No request was sent.'}},
-							failureOptions(error)
+	Effect.gen(function* () {
+		const ai = yield* AiProxy
+		const people = yield* People
+		return [
+			route.user(
+				'*',
+				'/ai/*',
+				Effect.gen(function* () {
+					const rest = String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length)
+					// Only who pays and the read of their key fail so, before anything is sent. Caught here, so the proxy's own span says why.
+					return yield* payerOf(people).pipe(
+						Effect.flatMap(payer => ai.proxy(payer, rest)),
+						Effect.catchTag('AuthError', error =>
+							Effect.succeed(
+								HttpServerResponse.jsonUnsafe(
+									{
+										error: {
+											message: isDenied(error)
+												? 'This person has no access. No request was sent.'
+												: 'Your saved keys could not be read. No request was sent.'
+										}
+									},
+									failureOptions(error)
+								)
+							)
 						)
 					)
-				)
-			}),
-			{
-				refused: error =>
-					HttpServerResponse.jsonUnsafe(
-						{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
-						failureOptions(error)
-					)
-			}
-		)
-	])
+				}),
+				{
+					refused: error =>
+						HttpServerResponse.jsonUnsafe(
+							{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
+							failureOptions(error)
+						)
+				}
+			)
+		]
+	})
 )

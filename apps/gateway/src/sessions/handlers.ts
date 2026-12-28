@@ -15,7 +15,7 @@ import {machineCaller} from '#tailnet/server.ts'
 // A background delivery may check a session id without its cookie or extending its lease.
 export const sessionsHttp = layerHttp(
 	Effect.map(Sessions, sessions => [
-		route.public(
+		route.guest(
 			'POST',
 			ACTIVE_SESSIONS_PATH,
 			authResponse(
@@ -28,7 +28,7 @@ export const sessionsHttp = layerHttp(
 			)
 		),
 		// Stays open: each app on this machine ends what a browser has open the moment its session does.
-		route.public(
+		route.guest(
 			'GET',
 			CHANGES_PATH,
 			authResponse(

@@ -11,14 +11,14 @@ import type {HttpRouter} from 'effect/http'
 import {RpcSerialization} from 'effect/rpc'
 
 import {accountRoutes} from '#server/account.ts'
-import {clientAddress, route} from '#server/auth.ts'
+import {clientAddress, orAdmin, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
 import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
 import {layerStartup} from '#server/rounds.ts'
 import {AppRouter, OTLP_PATHS, isUnrecorded, pathOf} from '#server/router.ts'
-import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
+import {OpenTo, layerWithoutCallers} from '#server/strangers.ts'
 import {layerOtlp} from '#shared/otlp.ts'
 import {RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 import {layerAnswers} from '#shared/spans.ts'
@@ -39,7 +39,7 @@ export function layerHttp<const Routes extends readonly AccessRoute<unknown, unk
 	return Layer.effectDiscard(
 		Effect.gen(function* () {
 			const registered = yield* Effect.isEffect(routes) ? routes : Effect.succeed(routes)
-			yield* (yield* AppRouter).router.addAll(registered)
+			yield* (yield* AppRouter).router.addAll(Array.map(registered, orAdmin))
 		})
 	)
 }
@@ -111,7 +111,7 @@ export function layerTelemetry(options: {readonly receiver: boolean}) {
 			return pipe(
 				layerAnswers,
 				Layer.provideMerge(layerStartup),
-				Layer.provideMerge((yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
+				Layer.provideMerge((yield* OpenTo) === 'admin' ? exported : Layer.provideMerge(layerWithoutCallers, exported))
 			)
 		})
 	)
@@ -126,7 +126,7 @@ export const layerRoutes = layerHttp(
 		return [
 			...(yield* iphoneUpdateRoutes(origins.app.origin)),
 			...(yield* accountRoutes),
-			route.public(
+			route.guest(
 				'GET',
 				RUNTIME_PATH,
 				Effect.gen(function* () {
