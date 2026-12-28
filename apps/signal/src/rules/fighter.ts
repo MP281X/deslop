@@ -34,6 +34,11 @@ const LIES = 2.5
 const HELP = (12 * Math.PI) / 180
 const TURN = (45 * Math.PI) / 180
 const CONE = (60 * Math.PI) / 180
+// Steps from the start of a dash to the next one's. Two blows, whoever strikes them, are at least a second apart: no pair
+// needs a dash given back.
+export const PAUSE = 0.9 * HZ
+// Steps in which a blow through the place he dashed from was meant for him: longer, and he only walked away in time.
+const MEANT = 0.3 * HZ
 
 // How far each part gives where a blow met it: along the blow, across it and round.
 type Give = {
@@ -138,6 +143,10 @@ export class Fighter extends Body {
 	airdash = false
 	// He dashed when nobody struck.
 	wasted = false
+	// Steps until he can dash again, where the last one began, and when he asked too early.
+	pause = 0
+	readonly stood = new Vec()
+	denied = -1e9
 
 	// The next of three cuts and when the last one was, and seconds he has run with nobody near.
 	chain = 0
@@ -205,6 +214,11 @@ export class Fighter extends Body {
 	// The first fifth of a second of a dash goes through everything.
 	get dashes() {
 		return this.act.def.dash && this.act.t < 0.2
+	}
+
+	// He has only just dashed: a blow that goes through where he stood would have met him.
+	get slipped() {
+		return this.pause > PAUSE - MEANT
 	}
 
 	// Nothing touches it, nor on the ground until it is up again.
@@ -476,6 +490,11 @@ export class Fighter extends Body {
 		event.target = other.slot
 	}
 
+	// Its blow met him after all, or is over.
+	meant(other: Fighter) {
+		this.evaded.drop(other.slot)
+	}
+
 	// Takes from its balance: was it the blow that used it up?
 	tire(by: number) {
 		if (this.posture < 0 || this.dead) return false
@@ -555,6 +574,7 @@ export class Fighter extends Body {
 	// The step is over. A fallen enemy lies a while and goes into the ink; a fallen friend stays where he can be raised.
 	settle() {
 		if (this.immune > 0) this.immune = Number.decrement(this.immune)
+		if (this.pause > 0) this.pause = Number.decrement(this.pause)
 		if (!this.dead) return
 		if (this.kind.foe) {
 			this.vanish += 1 / HZ
@@ -678,6 +698,9 @@ export class Fighter extends Body {
 		this.evaded.keep(tape)
 		this.hook.keep(tape)
 		if (this.rig.build.weapon.claw) this.drawn.keep(tape)
+		this.denied = tape.num(this.denied)
+		this.pause = tape.num(this.pause)
+		tape.vec(this.stood)
 		this.chain = tape.num(this.chain)
 		this.chainAt = tape.num(this.chainAt)
 		this.sprint = tape.num(this.sprint)

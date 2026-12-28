@@ -17,6 +17,7 @@ const FAST = 7
 const EDGE = 0.055
 // A sheet that has dropped flat: metres it lies behind and before its hips, and half its width there.
 export const FLAT = {before: 1.3, behind: -1.95, narrow: 1.4, wide: 2} as const
+const NOWHERE = new Vec()
 
 export class Swing {
 	private readonly blow: Blow
@@ -39,8 +40,9 @@ export class Swing {
 	private bestAt = 0
 	private part = 0
 	private victim: Fighter
-	// During a dodge probe the blade sees just this one dash as vulnerable.
+	// During a dodge probe the blade sees just this one dash as vulnerable, this far from where it is.
 	private probe = -1
+	private readonly shift = new Vec()
 
 	private readonly a = new Vec()
 	private readonly b = new Vec()
@@ -78,7 +80,7 @@ export class Swing {
 			this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power, share: 0})
 		}
 		if (this.me.fast <= 0 && was > 0) this.stops()
-		if (this.me.fast > 0) this.through(act, others)
+		this.passes(act, others, was)
 		this.quake(act, speed)
 		if (falls) this.flop(act, others)
 		this.lets(act)
@@ -94,6 +96,19 @@ export class Swing {
 
 	private stops() {
 		this.chronicle.say('cutend', this.me, {along: this.along, at: this.me.blade.tip})
+	}
+
+	private passes(act: Act, others: readonly Fighter[], was: number) {
+		if (this.me.fast > 0) this.through(act, others)
+		if (was > 0 && this.me.fast <= 0) this.spares(others)
+	}
+
+	// The blow is over. Whom a dash saved from all of it can dash again at once.
+	private spares(others: readonly Fighter[]) {
+		for (const foe of Array.filter(others, other => this.me.evadedBy(other))) {
+			foe.pause = 0
+			this.me.meant(foe)
+		}
 	}
 
 	private get lies() {
@@ -119,45 +134,58 @@ export class Swing {
 		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
 		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
 		for (const foe of others) {
-			if (this.isUnder(foe, s, c) && !foe.awayFrom(act.def) && this.isInTheOpen(foe)) {
+			this.b.put(foe.place.x, foe.place.y + foe.alt, foe.place.z)
+			if (this.isUnder(foe, this.b, {c, s})) {
+				if (foe.awayFrom(act.def) || !this.isInTheOpen(foe.place)) continue
 				const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
 				this.blow.land(this.me, foe, {edge: new Vec(s * 0.3, -0.95, c * 0.3), part: 2, share: 1, where})
+			} else if (foe.slipped && this.isUnder(foe, foe.stood, {c, s}) && this.isInTheOpen(foe.stood)) {
+				this.me.missed(foe)
 			}
 		}
+		this.spares(others)
 	}
 
-	private isUnder(foe: Fighter, s: number, c: number) {
-		const x = foe.place.x - this.me.tear.fall.x
-		const z = foe.place.z - this.me.tear.fall.z
-		const along = (x * s + z * c - FLAT.behind) / (FLAT.before - FLAT.behind)
+	private isUnder(foe: Fighter, at: Vec, lies: {readonly c: number; readonly s: number}) {
+		const x = at.x - this.me.tear.fall.x
+		const z = at.z - this.me.tear.fall.z
+		const along = (x * lies.s + z * lies.c - FLAT.behind) / (FLAT.before - FLAT.behind)
 		return (
 			!foe.dead &&
 			foe.firm &&
 			foe.immune === 0 &&
-			Math.abs(foe.place.y + foe.alt - this.me.place.y) <= 1.7 &&
+			Math.abs(at.y - this.me.place.y) <= 1.7 &&
 			along >= 0 &&
 			along <= 1 &&
-			Math.abs(x * c - z * s) <= lerp(FLAT.wide, FLAT.narrow, along)
+			Math.abs(x * lies.c - z * lies.s) <= lerp(FLAT.wide, FLAT.narrow, along)
 		)
 	}
 
-	private isInTheOpen(foe: Fighter) {
+	private isInTheOpen(at: Vec) {
 		this.a.put(this.me.place.x, this.me.place.y + 0.6, this.me.place.z)
-		this.b.put(foe.place.x, foe.place.y + 0.6, foe.place.z)
+		this.b.put(at.x, at.y + 0.6, at.z)
 		return !Array.some(this.me.contact.close, solid => !solid.prop && this.cut.through(solid, this.a, this.b))
 	}
 
-	// A dash makes a sound only if the real sweep would have landed on this
-	// person first, with the other bodies and walls still in the way.
+	// A dash saved somebody if the real sweep would have landed on him first, in the dash or where he stood before it, with
+	// the other bodies and walls still in the way.
 	private dodges(act: Act, others: readonly Fighter[]) {
 		for (const foe of others) {
-			if (foe.dashes && foe.awayFrom(act.def) && !this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) {
-				this.probe = foe.slot
-				this.through(act, others)
-				this.probe = -1
+			if (foe.dashes && foe.awayFrom(act.def)) this.dodge(act, others, foe)
+			if (foe.slipped) {
+				this.shift.put(foe.stood.x - foe.place.x, foe.stood.y - foe.place.y - foe.alt, foe.stood.z - foe.place.z)
+				this.dodge(act, others, foe)
+				this.shift.put(0, 0, 0)
 			}
 		}
 	}
+
+	private dodge(act: Act, others: readonly Fighter[], foe: Fighter) {
+		this.probe = foe.slot
+		if (!this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) this.through(act, others)
+		this.probe = -1
+	}
+
 	private through(act: Act, others: readonly Fighter[]) {
 		const foes = Array.filter(
 			others,
@@ -170,8 +198,9 @@ export class Swing {
 	}
 
 	private reaches(other: Fighter) {
-		const x = this.me.place.x - other.place.x
-		const z = this.me.place.z - other.place.z
+		const at = this.probe === other.slot ? this.shift : NOWHERE
+		const x = this.me.place.x - other.place.x - at.x
+		const z = this.me.place.z - other.place.z - at.z
 		return !other.dead && other.firm && other.immune === 0 && exactHypot(x, z) < 4
 	}
 
@@ -261,6 +290,10 @@ export class Swing {
 		const before = foe.partsBefore[index] ?? part
 		this.a.between(before.a, part.a, share)
 		this.b.between(before.b, part.b, share)
+		if (this.probe === foe.slot) {
+			this.a.add(this.shift)
+			this.b.add(this.shift)
+		}
 		// The hero's reaches a little further.
 		const thick = part.radius + (this.me.kind.foe ? EDGE : EDGE + 0.06)
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick

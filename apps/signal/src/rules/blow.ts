@@ -63,6 +63,7 @@ export class Blow {
 		this.chronicle.between(by.slot, on.slot)
 		this.dir.put(on.place.x - by.place.x, 0, on.place.z - by.place.z).unit()
 		act.meets(on.slot)
+		by.meant(on)
 		const told = this.shut ? this.knock(act, met) : this.answer(act, met)
 		if (act.name === 'wave') told.m = 'wave'
 		told.harm = hp - on.hp
