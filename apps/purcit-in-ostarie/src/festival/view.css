@@ -102,7 +102,7 @@ img {
 }
 nav {
 	flex-wrap: wrap;
-	gap: 1.5rem clamp(1rem, 5cqw, 2rem);
+	gap: 1.5rem clamp(0.8rem, 3.6cqw, 2rem);
 	color: var(--red);
 	font-size: 0.9375rem;
 	font-weight: 700;
@@ -116,7 +116,7 @@ nav a {
 nav a::before {
 	content: '';
 	position: absolute;
-	inset: -0.75rem -0.5rem;
+	inset: -0.75rem max(-0.4rem, -2cqw);
 }
 .map {
 	display: flex;
@@ -132,16 +132,16 @@ li {
 	-webkit-print-color-adjust: exact;
 	print-color-adjust: exact;
 }
-/* The drawings stand in one picture, three by three; without it the words stay where they are. */
+/* The drawings stand in one picture, three across and five down; without it the words stay where they are. */
 .map::after,
 li::before {
 	content: '';
 	flex: none;
 	aspect-ratio: 1;
-	background: url('./icons.avif') var(--art) / 300% 300%;
+	background: url('./icons.avif') var(--art) / 300% 500%;
 }
 .map::after {
-	--art: 100% 100%;
+	--art: 100% 50%;
 	order: -1;
 	width: 1.9em;
 }
@@ -207,8 +207,10 @@ li::before {
 	display: block;
 	font-size: 1.3125rem;
 }
-.programme {
-	padding: 0 4% 1.25rem;
+.programme,
+.menu,
+.story {
+	padding: 0 4% 1.75rem;
 }
 ul {
 	padding: 0;
@@ -221,6 +223,10 @@ h3 {
 h2 {
 	font-size: min(1.5rem, 18cqw);
 	scroll-margin-top: 1.5rem;
+}
+/* The page can end before a link's section reaches the top: its heading says which one was meant. */
+h2:target {
+	color: var(--red);
 }
 h3 {
 	margin-top: 1rem;
@@ -263,6 +269,40 @@ li p {
 	font-size: 0.9375rem;
 	line-height: 1.26;
 }
+.story {
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+.story h3 {
+	border: 0;
+	padding: 0;
+	color: inherit;
+}
+.when {
+	display: block;
+	color: var(--red);
+	font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
+	font-style: italic;
+	margin-bottom: 0.15em;
+	font-size: 1.75rem;
+	line-height: 1.15;
+	letter-spacing: -0.04em;
+}
+.story section {
+	break-inside: avoid;
+}
+.story section p {
+	max-width: 34rem;
+	margin-top: 0.25rem;
+	color: #49433c;
+	line-height: 1.45;
+}
+.source {
+	max-width: 40rem;
+	margin-top: 1.25rem;
+	color: #6a6259;
+	font-size: 0.8125rem;
+}
 footer {
 	display: flex;
 	flex-wrap: wrap;
@@ -277,6 +317,13 @@ footer a {
 	text-underline-offset: 0.2em;
 }
 @container (max-width: 470px) {
+	.bar {
+		column-gap: 0.75rem;
+	}
+	nav {
+		gap: 1.5rem 0.75rem;
+		font-size: 0.875rem;
+	}
 	.hero {
 		margin-left: 8%;
 	}
@@ -292,6 +339,12 @@ footer a {
 		font-size: 0.8125rem;
 	}
 }
+/* The links no longer fit beside the lettering: they take a whole row under it. */
+@container (max-width: 374px) {
+	nav {
+		flex-basis: 100%;
+	}
+}
 /* Too narrow for enlarged words beside a drawing. */
 @container (max-width: 9rem) {
 	li {
@@ -300,6 +353,18 @@ footer a {
 	li::before,
 	h4:last-child {
 		grid-row: auto;
+	}
+}
+/* An open phone reads the story in two columns before the events have room for theirs. */
+@container (min-width: 700px) {
+	.story {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		column-gap: 3cqw;
+	}
+	.story h2,
+	.source {
+		grid-column: 1 / -1;
 	}
 }
 /* Wide enough for two groups side by side, each event a row of its name and description. */
@@ -345,11 +410,24 @@ footer a {
 	.edition b {
 		font-size: 4.5cqw;
 	}
-	.programme {
+	.programme,
+	.menu,
+	.story {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		column-gap: 3cqw;
 		padding: 0 5% 4rem 10%;
+	}
+	.menu section {
+		grid-column: 1 / -1;
+	}
+	.menu ul {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		column-gap: 3cqw;
+	}
+	.source {
+		margin-top: 2.5rem;
 	}
 	h2 {
 		grid-column: 1 / -1;
@@ -383,7 +461,7 @@ footer a {
 		line-height: 1.12;
 	}
 	h4:last-child {
-		flex-basis: auto;
+		flex: 0 1 auto;
 	}
 	li p {
 		color: inherit;
