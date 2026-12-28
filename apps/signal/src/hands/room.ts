@@ -91,6 +91,7 @@ export class Around {
 	private readonly land: Land
 	private readonly was = new Vec(1e9)
 	private age = 0
+	private radius = 0
 	private all: readonly Solid[] = []
 	constructor(land: Land) {
 		this.land = land
@@ -101,9 +102,11 @@ export class Around {
 			Math.abs(at.x - this.was.x) >= 1.75 ||
 			Math.abs(at.z - this.was.z) >= 1.75 ||
 			Math.abs(at.y - this.was.y) >= 2.5 ||
+			r > this.radius + 0.25 ||
 			this.age >= 0.5
 		) {
 			this.was.set(at)
+			this.radius = r
 			this.age = 0
 			this.all = this.land.near(at.x, at.z, r + 2.5)
 		}
@@ -164,8 +167,8 @@ export class Room {
 		this.around = new Around(land)
 	}
 
-	near(dt: number) {
-		this.close = this.around.take(this.at, 8, dt)
+	near(dt: number, radius: number) {
+		this.close = this.around.take(this.at, radius, dt)
 		this.big = Array.filter(this.close, large)
 	}
 

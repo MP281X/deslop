@@ -70,7 +70,7 @@ export class Camera {
 			this.arm.reset(normal)
 		}
 		this.track.steer(hero, this.room.at, dt, this.length.value, this.shown.x)
-		this.room.near(dt)
+		this.room.near(dt, larger(8, this.length.value + 0.5))
 		this.room.top.set(hero.rig.head.at)
 		this.room.hips.set(hero.rig.pelvis.at)
 		this.track.wait(dt, yaw => this.room.clear(this.shown, 0.12, yaw), {fresh})

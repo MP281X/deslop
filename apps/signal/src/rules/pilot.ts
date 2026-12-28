@@ -30,6 +30,8 @@ export class Pilot {
 	private way = 0
 	// The thumb that parries is still down.
 	private up = false
+	// The meaning at the instant of the flick survives a change in the warning.
+	jumpHeld = false
 	charging = false
 	// Until when the next cut has to wait.
 	private cutAt = LONG_AGO
@@ -86,6 +88,7 @@ export class Pilot {
 		if (word === Word.Touch) {
 			this.me.stir()
 		} else if (word === Word.Let) {
+			this.jumpHeld = false
 			this.up = false
 			if (this.me.act.name === 'parry') this.me.act.let = true
 		} else if (word === Word.Charge) {
@@ -103,11 +106,13 @@ export class Pilot {
 
 	private press(word: number, press: Press) {
 		this.me.ready = false
+		if (word === Word.Drop) this.jumpHeld = false
 		if (word === Word.Parry || word === Word.Dodge || word === Word.Jump) {
 			this.defend = word
 			this.defendAt = press.at
 			this.way = press.way
 			this.attack = Word.None
+			this.jumpHeld = word === Word.Jump
 			this.up = word === Word.Parry
 			this.drop()
 		} else if (word === Word.Cut || word === Word.Heavy) {
@@ -269,6 +274,7 @@ export class Pilot {
 
 	step(now: number) {
 		if (this.me.dead) {
+			this.jumpHeld = false
 			this.me.want.put(0, 0, 0)
 			this.me.sees = false
 		} else {
@@ -286,7 +292,8 @@ export class Pilot {
 		this.take(now)
 		const pace = this.pace(long)
 		if (long > 0.05) this.me.want.put((this.input.x / long) * pace, 0, (this.input.z / long) * pace)
-		else this.me.want.put(0, 0, 0)
+		else this.jumpHeld = false
+		this.me.want.put(0, 0, 0)
 		this.carryOn(now, long)
 		if (!this.me.act.on) {
 			if (this.me.locked) this.me.faceTo(this.me.toward)
@@ -314,6 +321,7 @@ export class Pilot {
 	// Up again, he has nothing in mind.
 	forget() {
 		this.charging = false
+		this.jumpHeld = false
 		this.up = false
 		this.attack = Word.None
 		this.defend = Word.None
@@ -328,6 +336,7 @@ export class Pilot {
 		this.cutAt = tape.num(this.cutAt)
 		this.defend = tape.num(this.defend)
 		this.defendAt = tape.num(this.defendAt)
+		this.jumpHeld = tape.flag({on: this.jumpHeld})
 		this.up = tape.flag({on: this.up})
 		this.way = tape.num(this.way)
 		this.input.keep(tape)
