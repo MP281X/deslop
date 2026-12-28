@@ -27,12 +27,16 @@ export class Cord {
 	live = 0
 
 	// `by` is how far he is shown from where his body is.
-	step(body: Fighter, by: Vec, dt: number) {
+	step(body: Fighter, by: Vec, dt: number, anchor: Option.Option<Vec> = Option.none()) {
 		const [left] = body.rig.arms
 		left.hand.point(this.hand, 0, -0.07, 0.01).add(by)
 		if (body.hook.taut) {
 			this.live = 1
-			this.end.between(this.hand, body.hook.at, larger(body.hook.tip, 0.35))
+			this.end.between(
+				this.hand,
+				Option.getOrElse(anchor, () => body.hook.at),
+				larger(body.hook.tip, 0.35)
+			)
 		} else if (this.live > 0) {
 			this.live = larger(0, this.live - dt / BACK)
 			this.end.between(this.end, this.hand, smaller(1, dt * 16))

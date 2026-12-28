@@ -558,10 +558,11 @@ export class Sheet {
 		at: number,
 		dt: number,
 		metrics: {
-			readonly chip: number
 			readonly device: typeof Device.Type
 			readonly first: number
+			readonly graphics: number
 			readonly memory: number
+			readonly shown: boolean
 		}
 	) {
 		if (this.device !== metrics.device) {
@@ -574,7 +575,7 @@ export class Sheet {
 		const shift = edges.high < 600 ? 0.3 : 0.17
 		const gap = (this.box.hidden === true ? 0 : shift) - this.down
 		this.down += Math.abs(gap) < 0.004 ? gap : gap * (1 - Math.exp(-smaller(dt, 50) * 0.006))
-		if (this.speed.picture(at, metrics.chip) && (!hand.open || this.opened === 'speed')) this.draw()
+		if (this.speed.picture(at, metrics) && (!hand.open || this.opened === 'speed')) this.draw()
 		if (hand.open && Option.exists(this.extra, extra => extra.state() !== this.state)) this.redraw()
 	}
 	spent(ms: number) {
