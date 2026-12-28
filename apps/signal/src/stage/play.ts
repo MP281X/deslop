@@ -91,7 +91,11 @@ export type FriendsSession = {
 	) => readonly WireEvent[]
 	readonly full: () => boolean
 	readonly lost: () => boolean
-	readonly network: () => {readonly ping: number; readonly silence: number; readonly wrong: number}
+	readonly network: (window: {readonly ends: boolean}) => {
+		readonly ping: number
+		readonly silence: number
+		readonly wrong: number
+	}
 	readonly player: () => Option.Option<Player>
 	readonly standing: () => readonly Standing[]
 	readonly tick: (
@@ -348,7 +352,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seconds: 0,
 			standing: []
 		}
-		options.watch.watches(() => {
+		options.watch.watches(window => {
 			const hour = hourOf(seen.seconds)
 			return {
 				device: world.hands.device,
@@ -362,7 +366,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				night: Number.round(hour.night, 2),
 				...Option.match(options.friends.current, {
 					onNone: () => ({connected: false}),
-					onSome: session => ({connected: true, ...session.network()})
+					onSome: session => ({connected: true, ...session.network(window)})
 				}),
 				rain: Number.round(hour.rain, 2),
 				width: canvas.width
@@ -377,6 +381,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			})
 			// Do not run a solo stand-in while the join stream waits for a seat.
 			if (full) {
+				options.watch.pauses()
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
@@ -414,6 +419,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
 			}
 			if (!loader.ready(metres)) {
+				options.watch.happened('waiting for land')
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
@@ -514,9 +520,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seen.standing = standing
 			sheet.spent(nowMs() - frameStart)
 			options.watch.mark(Step.Menu)
-			options.watch.end()
 
 			rafId.current = requestAnimationFrame(stepFrame)
+			options.watch.end()
 		}
 
 		rafId.current = requestAnimationFrame(stepFrame)

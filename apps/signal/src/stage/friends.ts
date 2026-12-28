@@ -77,7 +77,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		},
 		full: () => link.full,
 		lost: () => link.lost,
-		network: () => link.takeNetwork(),
+		network: window => link.network(window),
 		player() {
 			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot, strikes.current))
 		},

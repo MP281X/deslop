@@ -26,7 +26,7 @@ Effect.gen(function* () {
 	const opening = yield* startOpening()
 	addEventListener('error', event => {
 		opening.fault(event.message)
-		watch.fault(Cause.die(event.error))
+		watch.fault(Cause.die(event.error ?? event.message))
 	})
 	addEventListener('unhandledrejection', event => {
 		opening.fault(`${event.reason}`)

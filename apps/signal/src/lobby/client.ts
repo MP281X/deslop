@@ -146,12 +146,14 @@ export class LobbyLink {
 		return Duration.toMillis(Duration.nanos(this.clockService.monotonicTimeNanosUnsafe()))
 	}
 
-	// Since it was last asked: the longest the server was silent, and how often the fight was not what it said.
-	takeNetwork() {
+	// Since the last window ended: the longest the server was silent, and how often the fight was not what it said.
+	network(window: {readonly ends: boolean}) {
 		const silence = Number.round(this.silence, 0)
 		const wrong = this.wrong
-		this.silence = 0
-		this.wrong = 0
+		if (window.ends) {
+			this.silence = 0
+			this.wrong = 0
+		}
 		return {ping: this.pingMs < Infinity ? Number.round(this.pingMs, 0) : -1, silence, wrong}
 	}
 

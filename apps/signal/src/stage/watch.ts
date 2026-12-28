@@ -61,7 +61,7 @@ export function timed(name: string, start: number) {
 export class Watch {
 	// When the first picture was there, since the page was asked for.
 	first = 0
-	private scene: () => Attributes = Record.empty
+	private scene: (window: {readonly ends: boolean}) => Attributes = Record.empty
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private readonly tracer: Tracer.Tracer
 	private readonly clock: Clock.Clock
@@ -71,6 +71,7 @@ export class Watch {
 	private phases: readonly {readonly at: number; readonly end: number; readonly name: string}[] = []
 	private faults = 0
 	private ready = 0
+	private left = false
 
 	private readonly gaps = new Float64Array(PICTURES)
 	private readonly works = new Float64Array(PICTURES)
@@ -139,8 +140,8 @@ export class Watch {
 		this.phase = {at, name}
 	}
 
-	// What the play looks like now, asked once a window.
-	watches(scene: () => Attributes) {
+	// What the play looks like now. A window that ends takes its counts with it.
+	watches(scene: (window: {readonly ends: boolean}) => Attributes) {
 		this.scene = scene
 	}
 
@@ -166,7 +167,7 @@ export class Watch {
 		this.faults += 1
 		if (this.faults > FAULTS) return
 		this.tell('Play.fault', {
-			attributes: {...this.scene(), during: this.during(performance.now() - 1000)},
+			attributes: {...this.scene({ends: false}), during: this.during(performance.now() - 1000), play: this.play},
 			exit: Exit.failCause(cause),
 			from: performance.now(),
 			ms: 0
@@ -175,7 +176,12 @@ export class Watch {
 
 	// Rare work beside the pictures, which a slow one may have waited for.
 	happened(name: string) {
-		this.events = pipe(this.events, Array.append({at: performance.now(), name}), Array.takeRight(24))
+		this.events = pipe(
+			this.events,
+			Array.filter(event => event.name !== name),
+			Array.append({at: performance.now(), name}),
+			Array.takeRight(24)
+		)
 	}
 
 	// Work between two pictures: the server's word taken in.
@@ -234,8 +240,13 @@ export class Watch {
 		)
 	}
 
-	private rest() {
+	// No picture is due until the next one is made.
+	pauses() {
 		this.last = 0
+	}
+
+	private rest() {
+		this.pauses()
 		this.opened = performance.now()
 		this.pictures = 0
 		this.received = 0
@@ -245,8 +256,12 @@ export class Watch {
 
 	// A phone may never come back to a hidden page.
 	private leave() {
-		if (this.ready === 0) this.tellOpening('left', Exit.void)
-		else this.close()
+		if (this.ready > 0) {
+			this.close()
+		} else if (!this.left) {
+			this.left = true
+			this.tellOpening('left', Exit.void)
+		}
 	}
 
 	private close() {
@@ -263,7 +278,7 @@ export class Watch {
 		const last = Number.decrement(n)
 		const time = Number.sumAll(gaps)
 		const attributes = {
-			...this.scene(),
+			...this.scene({ends: true}),
 			late: Array.countBy(gaps, gap => gap > LATE),
 			minute: Math.floor((this.opened - this.ready) / 60_000),
 			'picture.middle': Number.round(atNum(gaps, middle), 2),
@@ -325,7 +340,7 @@ export class Watch {
 		)
 		const bytes = Number.sumAll(Array.map(files, file => file.transferSize))
 		const attributes = {
-			...this.scene(),
+			...this.scene({ends: false}),
 			bytes,
 			first: Number.round(this.first, 2),
 			outcome,
@@ -333,7 +348,8 @@ export class Watch {
 			step: this.phase.name
 		}
 		const root = this.tell(bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open', {attributes, exit, from: 0, ms: now})
-		for (const phase of [...this.phases, {...this.phase, end: now}]) {
+		const phases = Array.append(this.phases, {...this.phase, end: now})
+		for (const phase of phases) {
 			this.tell(`Open.${phase.name}`, {from: phase.at, ms: phase.end - phase.at, parent: root})
 		}
 		for (const entry of performance.getEntriesByType('measure')) {
@@ -349,7 +365,8 @@ export class Watch {
 			this.tell('Open.download', {
 				attributes: {
 					bytes: file.transferSize,
-					file: Option.getOrElse(Array.last(String.split(file.name, '/')), Function.constant(''))
+					// Without its query, which may name who asks.
+					file: Option.getOrElse(Array.last(String.split(new URL(file.name).pathname, '/')), Function.constant(''))
 				},
 				from: file.startTime,
 				// A worker's own file ends on the worker's clock.
@@ -359,7 +376,7 @@ export class Watch {
 		}
 		this.say(root, `Play ${this.play}: ${outcome} after ${Number.round(now / 1000, 1)} s of opening`, {
 			...attributes,
-			...Record.fromIterableWith(this.phases, phase => [`open.${phase.name}`, Number.round(phase.end - phase.at, 2)])
+			...Record.fromIterableWith(phases, phase => [`open.${phase.name}`, Number.round(phase.end - phase.at, 2)])
 		})
 	}
 
