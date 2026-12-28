@@ -575,7 +575,20 @@ export abstract class Body {
 			const left = to * foot.side > 0 ? turned + 0.45 : 0.92 - turned
 			const open = this.yaw + this.twist + foot.splay() * (this.feet.mode === 'go' ? 0.4 : 1) - foot.yaw
 			const due = left < 0.3 && !up && Math.abs(speed) > 0.5 && Math.abs(wrap(open)) > 0.25
-			if (due) foot.ask()
+			if (due) {
+				// A foot just planted at the old stance angle would step back to
+				// exactly the same spot and keep the hips pinned indefinitely.
+				const other = foot === this.feet.left ? this.feet.right : this.feet.left
+				if (
+					this.feet.mode === 'stand' &&
+					foot.since < 0.1 &&
+					other.since > 0.5 &&
+					Math.abs(wrap(this.base + foot.splay() - foot.yaw)) < 0.035
+				) {
+					this.base = this.yaw
+				}
+				foot.ask()
+			}
 			const room = larger(0, left - 0.03) / dt
 			if (Math.abs(speed) > room) {
 				this.yawSpeed *= room / Math.abs(speed)

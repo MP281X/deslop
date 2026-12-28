@@ -12,6 +12,8 @@ import {HZ} from './wire.ts'
 
 // Metres it keeps to while it circles.
 const NEAR = 2.5
+// Seconds a second swordsman leaves after the first blade passes.
+const DELAY = 0.24
 // How fast it grows impatient before a blade, and further off; how impatient a blow leaves it.
 const PRESS = 0.6
 // Blows begun from further off, and dashes aside, each a second.
@@ -190,7 +192,13 @@ export class FoeMind {
 		return Array.filter(this.table.minds, mind => mind !== this && !mind.me.dead && mind.me.foe === this.me.foe)
 	}
 
+	private get spent() {
+		if (!String.isEmpty(this.me.act.def.warn)) return this.me.act.t - this.me.act.def.bite[1]
+		return this.me.act.name === 'broken' || this.me.act.name === 'stagger' ? this.me.act.t : Infinity
+	}
+
 	get strikes() {
+		if (this.spent < DELAY) return true
 		if (String.isEmpty(this.me.act.def.warn)) return this.order.active
 		return this.me.act.t < this.me.act.def.bite[1] + 0.05
 	}
@@ -301,7 +309,7 @@ export class FoeMind {
 			this.openingIn = 0
 			return false
 		}
-		if (this.openingIn === 0) this.openingIn = this.dice.roll() < 0.5 ? 0.08 + this.dice.roll() * 0.2 : -1
+		if (this.openingIn === 0) this.openingIn = this.dice.roll() < 0.9 ? 0.08 + this.dice.roll() * 0.2 : -1
 		if (this.openingIn > 0) this.openingIn = larger(1e-6, this.openingIn - DT)
 		if (
 			!Number.between(this.openingIn, {maximum: 1e-5, minimum: 0}) ||
@@ -452,6 +460,7 @@ export class FoeMind {
 			this.me.faceTo(to)
 			return
 		}
+		if (this.followThrough(range, to)) return
 		if (this.seizes(range)) {
 			this.chase(range)
 			this.me.faceTo(to)
@@ -587,13 +596,33 @@ export class FoeMind {
 		return true
 	}
 
+	// When a partner has just spent his swing, step in behind it without
+	// taking his space. A parry leaves the same opening.
+	private followThrough(range: number, to: number) {
+		if (this.table.minds.length < 2 || this.isDown || this.me.alt > 0 || range >= 5 || !this.me.clear()) return false
+		if (!Array.some(this.allies, mind => Number.between(mind.spent, {maximum: 0.6, minimum: 0}))) return false
+		this.me.faceTo(to)
+		if (range < 4.2 && this.turn()) {
+			this.attack('sweep', 0.9)
+		} else {
+			const step = clamp(2 * (range - 2.85), 0, 2.4)
+			this.me.want.put(
+				exactSin(to) * step + exactCos(to) * this.side * 0.42,
+				0,
+				exactCos(to) * step - exactSin(to) * this.side * 0.42
+			)
+		}
+		return true
+	}
+
 	private get isDown() {
 		return this.me.foe.dead || this.me.foe.act.def.lying
 	}
 
 	// Impatient, but not over somebody who lies there or whom it cannot reach.
 	private grow(range: number) {
-		this.heat += DT * (range < NEAR + 0.5 && this.crowd === 0 ? PRESS : 0.44)
+		const pace = range < NEAR + 0.5 ? PRESS : 0.44
+		this.heat += DT * (this.crowd > 0 ? 0.9 : pace)
 		if (this.isDown || !this.me.clear()) this.heat = smaller(this.heat, 0.4)
 	}
 

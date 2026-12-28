@@ -94,6 +94,14 @@ export class Approach {
 		}
 		this.choose()
 	}
+	private inReach(hero: Fighter, d: number) {
+		if (Math.abs(hero.place.y - this.me.place.y) >= 1) return false
+		return (
+			d < 1.8 ||
+			(d < 2.7 && this.me.clear()) ||
+			(d < 24 && straight(this.me.land, this.me.place, hero.place, this.bars))
+		)
+	}
 	private choose() {
 		this.judgeIn -= DT
 		if (this.judgeIn > 0) return
@@ -104,10 +112,7 @@ export class Approach {
 		}
 		this.judgeIn = 0.5
 		const d = this.me.range
-		if (
-			Math.abs(hero.place.y - this.me.place.y) < 1 &&
-			(d < 1.8 || (d < 24 && straight(this.me.land, this.me.place, hero.place, this.bars)))
-		) {
+		if (this.inReach(hero, d)) {
 			this.can = true
 			this.direct = true
 			this.doubt = 0
