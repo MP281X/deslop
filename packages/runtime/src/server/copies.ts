@@ -152,14 +152,15 @@ export const openCopies = Effect.fnUntraced(function* <E, R, E2, R2>(options: {
 		const id = Option.getOrUndefined(personOf(yield* Effect.result(callers.identify(headers, purpose))))
 		const folder = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(id), folderOf))
 		if (Predicate.isUndefined(id) || Predicate.isUndefined(folder)) return yield* options.first
-		if (!MutableHashMap.has(copies, id)) {
+		const isNew = !MutableHashMap.has(copies, id)
+		if (isNew) {
 			// Nobody's copy is made on an answer from before.
 			const now = personOf(yield* Effect.result(callers.refresh(headers, purpose)))
 			if (!Option.contains(now, id)) return yield* options.first
-			// Gateway may have taken it back meanwhile.
-			yield* Queue.offer(wake, undefined)
 		}
 		const copy = yield* open(id, folder)
+		// Gateway may have taken it back meanwhile, which is asked now that the copy is there to be closed.
+		if (isNew) yield* Queue.offer(wake, undefined)
 		const answer = Option.getOrUndefined(yield* Deferred.await(copy.answer))
 		if (Predicate.isUndefined(answer)) return yield* options.first
 		return yield* Effect.raceFirst(pipe(copy.over, Deferred.await, Effect.as(closed)), answer)

@@ -114,7 +114,8 @@ runApp({
 			),
 			layerRpc({group, handlers}),
 			layerMcp({
-				access: {list_ai_keys: 'user', read_ai_use: 'user'},
+				// One server holds every caller's session, which a crowd of others would push out: agents are the admin's.
+				access: {list_ai_keys: 'admin', read_ai_use: 'admin'},
 				handlers: gatewayToolHandlers,
 				instructions:
 					'Use list_ai_keys to see which AI provider keys the user saved and whether each still works, and read_ai_use for metered calls, cost and tokens by app and model, including since a given time.',

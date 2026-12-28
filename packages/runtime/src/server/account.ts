@@ -71,7 +71,7 @@ export const accountAnswer = Effect.fn('Http.accountAnswer')(function* (
 	const options = signedCookie(origins.app.origin)
 	if (Result.isSuccess(answer) && answer.success.signOut) {
 		const name = Record.has(cookies, SIGNED_OUT_COOKIE) ? SIGNED_OUT_COOKIE : SIGNED_IN_COOKIE
-		return HttpServerResponse.setCookieUnsafe(base, name, '1', options)
+		return HttpServerResponse.setCookieUnsafe(base, name, name === SIGNED_IN_COOKIE ? answer.success.id : '1', options)
 	}
 	return pipe(
 		Result.isSuccess(answer) ? [SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE] : [SIGNED_IN_COOKIE],

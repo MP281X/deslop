@@ -246,7 +246,7 @@ it.layer(Layer.provideMerge(People.layer, layer))(test =>
 			const people = yield* People
 			const admin = yield* adminOf(Member.make({id: OWNER, kind: 'admin', name: 'owner-login'}))
 			const theirs = {...browser('Safari'), name: 'lena', userId: LENA}
-			yield* people.ask({id: LENA, name: 'lena', network: '203.0.113.4'})
+			yield* people.ask({id: LENA, name: 'lena', networks: ['203.0.113.4']})
 			yield* TestClock.setTime(daysAgo(30))
 			// Handed to an app in an address, whose first use keeps it for as long as anyone may wait.
 			const early = yield* sessions.create({...theirs, unclaimed: true})

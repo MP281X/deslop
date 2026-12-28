@@ -27,7 +27,7 @@ import {
 	SIGNED_IN_COOKIE,
 	SIGNED_OUT_COOKIE,
 	UserId,
-	isSignedIn
+	signedInAs
 } from '#shared/auth.ts'
 import type {Access} from '#shared/auth.ts'
 
@@ -165,7 +165,7 @@ it.effect.each([
 		'a signed-in browser keeps its pages for as long as its session lasts unused',
 		true,
 		{},
-		[`${SIGNED_IN_COOKIE}=1; ${KEPT}`]
+		[`${SIGNED_IN_COOKIE}=github%3A1; ${KEPT}`]
 	],
 	[
 		'a sign-out Gateway never heard stays one, though the session still opens the app',
@@ -199,10 +199,8 @@ it.effect.each([
 )
 
 it('a saved page opens only while a server says someone is signed in and nobody signed out since', () => {
-	assert.isTrue(isSignedIn({[SIGNED_IN_COOKIE]: '1'}))
-	assert.isFalse(isSignedIn(BOTH))
-	assert.isFalse(isSignedIn({}))
-	assert.isFalse(isSignedIn({[SIGNED_IN_COOKIE]: ''}))
+	assert.deepStrictEqual(signedInAs({[SIGNED_IN_COOKIE]: 'github:1'}), Option.some('github:1'))
+	for (const cookies of [BOTH, {}, {[SIGNED_IN_COOKIE]: ''}]) assert.isTrue(Option.isNone(signedInAs(cookies)))
 })
 
 it('takes the trace a caller names only by real ids', () => {

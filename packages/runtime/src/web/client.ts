@@ -8,11 +8,11 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {endSession, unconfirmed} from '#client/sign-out.ts'
 import {SnapshotEntry, SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
-import {AuthError, SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE, isSignedIn, signInUrl, signedCookie} from '#shared/auth.ts'
+import {AuthError, SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE, signInUrl, signedCookie, signedInAs} from '#shared/auth.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
 // Read each time: another app's page, a server's answer or the browser itself may have changed it.
-const signedIn = Effect.sync(() => isSignedIn(Cookies.parseHeader(document.cookie)))
+const signedIn = Effect.sync(() => signedInAs(Cookies.parseHeader(document.cookie)))
 
 // What the browser keeps, asked at once.
 function asked<A>(ask: () => A) {
@@ -98,14 +98,14 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 	}
 	const unsaved = yield* Ref.make(false)
 	// Whether this page shows what a sign-in opened: out of reach later, the browser still knows when that is over.
-	const opened = yield* Ref.make(yield* signedIn)
+	const opened = yield* Ref.make(Option.isSome(yield* signedIn))
 	const read = readPageAccount.pipe(
 		Effect.tap(account => Ref.set(opened, account.signOut)),
 		Effect.catchIf(
 			error => error.reason === 'Unavailable',
 			error =>
 				Ref.get(opened).pipe(
-					Effect.zipWith(signedIn, (was, is) => was && !is),
+					Effect.zipWith(signedIn, (was, is) => was && Option.isNone(is)),
 					Effect.flatMap(over => Effect.fail(over ? signInFirst : error))
 				)
 		)

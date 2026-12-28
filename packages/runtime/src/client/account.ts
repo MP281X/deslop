@@ -85,6 +85,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const measured = MutableRef.make(-1)
 	const misses = trackOutage()
 	const reopened = MutableRef.make(Option.none<boolean>())
+	const signedAnew = MutableRef.make(false)
 
 	function active(expected: number) {
 		return registry.get(credentialsAtom) === expected && !registry.get(changingAtom)
@@ -169,12 +170,15 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		// The phone keeps asking whatever it was refused for, a page only while someone is to decide about its caller.
 		return !browser || isWaiting(error)
 	})
-	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so a copy there that names none is dropped too; the phone's is the one it always had.
+	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so what names none there is dropped too; the phone's stays with the sign-in it always had, and is dropped at a new one.
 	const bind = Effect.fnUntraced(function* (account: Account) {
 		const session: string = account.id
 		const found = yield* snapshots.storage.read('session')
 		if (Option.contains(found, session)) return
-		if (Option.isSome(found) || (browser && Option.isSome(yield* snapshots.storage.read('copy')))) yield* retire
+		const unnamed =
+			(browser || MutableRef.get(signedAnew)) &&
+			(Option.isSome(yield* snapshots.storage.read('copy')) || Option.isSome(yield* snapshots.storage.read('outbox')))
+		if (Option.isSome(found) || unnamed) yield* retire
 		yield* snapshots.storage.write('session', session)
 	})
 	const admit = Effect.fnUntraced(function* (account: Account, start: bigint, end: bigint) {
@@ -307,6 +311,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				)
 			)
 			if (!active(expected)) return false
+			MutableRef.set(signedAnew, true)
 			// A new handshake, not a new person: keep the screen and pending work.
 			registry.update(connectionAtom, Number.increment)
 			check()

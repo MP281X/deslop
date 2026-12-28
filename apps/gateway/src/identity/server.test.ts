@@ -180,7 +180,7 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 			const lena = {address: Option.none(), browser: 'Safari', name: 'lena', unclaimed: false, userId: LENA}
 			// A session of somebody who never asked names nobody.
 			assert.deepStrictEqual(yield* named({session: yield* sessions.create(lena)}), GUEST)
-			yield* people.ask({id: LENA, name: 'lena', network: '203.0.113.4'})
+			yield* people.ask({id: LENA, name: 'lena', networks: ['203.0.113.4']})
 			const session = yield* sessions.create(lena)
 			// Not even from the admin's own device: the browser says who it is.
 			assert.deepStrictEqual(yield* named({address: '100.64.0.1', session}), ['waiting', LENA, 'lena', true])
@@ -188,7 +188,7 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 			assert.deepStrictEqual(yield* named({session}), ['user', LENA, 'lena', true])
 			yield* people.decide(admin, LENA, 'remove')
 			assert.deepStrictEqual(yield* named({session}), GUEST)
-			yield* people.ask({id: LENA, name: 'lena', network: '203.0.113.4'})
+			yield* people.ask({id: LENA, name: 'lena', networks: ['203.0.113.4']})
 			yield* people.decide(admin, LENA, 'refuse')
 			assert.deepStrictEqual(yield* named({session: yield* sessions.create(lena)}), GUEST)
 		})

@@ -33,7 +33,7 @@ const layer = People.layer.pipe(
 const admin = adminOf(Member.make({id: UserId.make('github:1'), kind: 'admin', name: 'owner-login'}))
 
 function person(id: number, network = `203.0.113.${id}`) {
-	return {id: UserId.make(`github:${id}`), name: `person ${id}`, network}
+	return {id: UserId.make(`github:${id}`), name: `person ${id}`, networks: [network]}
 }
 
 const standings = Effect.gen(function* () {
@@ -82,11 +82,17 @@ it.layer(layer)(test =>
 			yield* TestClock.setTime(0)
 			for (const id of Array.range(100, 104)) yield* people.ask(person(id, 'home'))
 			assert.strictEqual((yield* Effect.flip(people.ask(person(105, 'home')))).reason, 'Refused')
+			// A customer’s many homes count as one network too.
+			for (const id of Array.range(110, 114)) {
+				yield* people.ask({id: person(id).id, name: 'away', networks: [`home ${id}`, 'customer']})
+			}
+			const sixth = {id: person(115).id, name: 'away', networks: ['home 115', 'customer']}
+			assert.strictEqual((yield* Effect.flip(people.ask(sixth))).reason, 'Refused')
 			// Who waits already may come back.
 			yield* people.ask(person(104, 'home'))
 			yield* TestClock.adjust('1 hour')
 			yield* people.ask(person(105, 'home'))
-			for (const id of Array.range(1, 14)) yield* people.ask(person(id + 200))
+			for (const id of Array.range(1, 9)) yield* people.ask(person(id + 200))
 			// The one from a month ago is gone by now.
 			assert.lengthOf(yield* standings, 20)
 			assert.strictEqual((yield* Effect.flip(people.ask(person(50)))).reason, 'Refused')

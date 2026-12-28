@@ -632,3 +632,43 @@ it.effect(
 		assert.isTrue(Option.isNone(yield* phone.copy.load))
 	})
 )
+
+it.effect(
+	'what an iPhone keeps of nobody it names stays with the sign-in it has, and goes at a new one',
+	Effect.fnUntraced(function* () {
+		for (const isNew of [false, true]) {
+			const phone = yield* refusedLater(github, {leavesForSignIn: false})
+			yield* phone.app.lifecycle.outbox.write('outbox', 'page 7')
+			yield* phone.app.lifecycle.outbox.remove('session')
+			if (isNew) assert.isTrue(yield* phone.app.lifecycle.authenticate)
+			yield* phone.answer(Effect.succeed(github))
+			assert.strictEqual(Option.isNone(yield* phone.app.lifecycle.outbox.read('outbox')), isNew)
+			assert.strictEqual(Option.isNone(yield* phone.copy.load), isNew)
+		}
+	})
+)
+
+it.effect(
+	'out of reach, a browser shows only what it keeps of whoever is signed in there now',
+	Effect.fnUntraced(function* () {
+		for (const cookie of [Option.some<string>(github.id), Option.some('github:2'), Option.none<string>()]) {
+			const fixture = snapshotFixture()
+			const page = yield* mount(
+				Layer.succeed(Host, {
+					acceptSignIn: Effect.succeedNone,
+					endSession: Effect.void,
+					leavesForSignIn: true,
+					read: Effect.succeed(github),
+					recordFirstValue: Function.constant(Effect.void),
+					snapshot: {...fixture.host, browserCookie: Effect.succeed(cookie)}
+				})
+			)
+			yield* AtomRegistry.getResult(page.registry, page.lifecycle.account)
+			const copy = page.lifecycle.snapshot(Schema.String)
+			yield* copy.save(0, 'Own flight')
+			assert.strictEqual(Option.isSome(yield* copy.load), Option.contains(cookie, github.id))
+			// Somebody else’s stays until a server names the new one; a sign-out takes it at once.
+			assert.strictEqual(Option.isSome(yield* page.lifecycle.outbox.read('copy')), Option.isSome(cookie))
+		}
+	})
+)

@@ -81,12 +81,15 @@ export const SESSION_COOKIE = '__Secure-deslop-session'
 // A session ends this many days after its last accepted request.
 export const IDLE_DAYS = 30
 
-// What every page on the domain may read of the browser's sign-in, also offline, as the session's own cookie is out of its reach. Two, as an answer on its way when someone signs out would undo one: a server says the browser is signed in, for as long as the session would last unused, and a sign-out in any app overrules it until Gateway signs someone in. Neither opens anything at a server.
+// What every page on the domain may read of the browser's sign-in, also offline, as the session's own cookie is out of its reach. Two, as an answer on its way when someone signs out would undo one: a server says by account id who is signed in, for as long as the session would last unused, and a sign-out in any app overrules it until Gateway signs someone in. Neither opens anything at a server.
 export const SIGNED_IN_COOKIE = '__Secure-deslop-signed-in'
 export const SIGNED_OUT_COOKIE = '__Secure-deslop-signed-out'
 
-export function isSignedIn(cookies: Record.ReadonlyRecord<string, string>) {
-	return cookies[SIGNED_IN_COOKIE] === '1' && cookies[SIGNED_OUT_COOKIE] !== '1'
+export function signedInAs(cookies: Record.ReadonlyRecord<string, string>) {
+	return Option.filter(
+		Option.fromNullishOr(cookies[SIGNED_IN_COOKIE]),
+		id => String.isNonEmpty(id) && cookies[SIGNED_OUT_COOKIE] !== '1'
+	)
 }
 
 // The domain whose cookies every app beside this one reads.

@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, Option, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Context, Effect, Layer, Option, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -56,9 +56,9 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 						const userId = UserId.make(`github:${profile.id}`)
 						// Anyone else asks by signing in, and is known by that session once the admin approves them.
 						if (userId !== owner) {
-							yield* people.ask({id: userId, name: profile.login, network: Array.headNonEmpty(networksOf(headers))})
+							yield* people.ask({id: userId, name: profile.login, networks: networksOf(headers)})
 						}
-						return yield* sessions.create({
+						const secret = yield* sessions.create({
 							// Where from is only ever kept of the admin's own browsers.
 							address: userId === owner ? Option.fromNullishOr(headers[CLIENT_HEADER]) : Option.none(),
 							browser: headers['user-agent'] ?? 'Browser',
@@ -66,17 +66,22 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 							unclaimed: Option.isSome(pending.app),
 							userId
 						})
+						return {secret, userId}
 					}),
 					asAuthError('Cannot finish the sign-in'),
 					Effect.result
 				)
 				if (Option.isSome(pending.app)) {
-					const answer = Result.isSuccess(signed) ? {session: signed.success} : {error: signed.failure.message}
+					const answer = Result.isSuccess(signed) ? {session: signed.success.secret} : {error: signed.failure.message}
 					const target = `${canonical}/signed-in/${pending.app.value}?${new URLSearchParams(answer)}`
 					return {session: Option.none(), state, target}
 				}
 				if (Result.isSuccess(signed)) {
-					return {session: Option.some(Redacted.make(signed.success)), state, target: pending.next}
+					return {
+						session: Option.some({...signed.success, secret: Redacted.make(signed.success.secret)}),
+						state,
+						target: pending.next
+					}
 				}
 				// GitHub has spent the code by now, so the person lands where a new sign-in starts, told why this one failed.
 				const failed = new URLSearchParams({error: signed.failure.message, next: pending.next})

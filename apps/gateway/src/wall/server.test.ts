@@ -176,7 +176,7 @@ it.layer(
 			const people = yield* People
 			const sessions = yield* Sessions
 			const asking = UserId.make('github:9')
-			yield* people.ask({id: asking, name: 'omar', network: '203.0.113.4'})
+			yield* people.ask({id: asking, name: 'omar', networks: ['203.0.113.4']})
 			yield* sessions.create({address: Option.none(), browser: 'Safari', name: 'o', unclaimed: false, userId: OWNER})
 			const tilesOf = Effect.fnUntraced(function* (member: Member) {
 				const shown = yield* Stream.runHead(wall.watch(member, Option.none()))

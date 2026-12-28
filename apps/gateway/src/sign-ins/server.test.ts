@@ -67,7 +67,7 @@ const layer = SignIns.layer.pipe(
 	Layer.provide(
 		Layer.mock(People, {
 			ask: Effect.fnUntraced(function* (who: Parameters<People['Service']['ask']>[0]) {
-				MutableRef.update(asked, Array.append([who.id, who.name, who.network]))
+				MutableRef.update(asked, Array.append([who.id, who.name, ...who.networks]))
 				if (who.id === 'github:3') return yield* noAccess
 			})
 		})
@@ -105,7 +105,7 @@ it.layer(layer)(test => {
 			const cookie = Headers.fromInput({cookie: '__Host-login-state=state'})
 			const signed = yield* signIns.finish(new URLSearchParams({code: 'code', state: 'state'}), cookie)
 			assert.deepStrictEqual(
-				[signed.target, Option.map(signed.session, Redacted.value)],
+				[signed.target, Option.map(signed.session, session => Redacted.value(session.secret))],
 				['https://stash.example.test/', Option.some('secret')]
 			)
 			assert.deepStrictEqual(
@@ -166,7 +166,7 @@ it.layer(layer)(test => {
 			assert.isTrue(Option.isSome(web.session))
 			assert.deepStrictEqual(
 				Array.last(MutableRef.get(asked)),
-				Option.some(['github:2', 'person', '2001:db8:1:2::/64'])
+				Option.some(['github:2', 'person', '2001:db8:1:2::/64', '2001:db8:1::/48'])
 			)
 			// Where from is kept of the admin alone.
 			assert.deepStrictEqual(

@@ -78,8 +78,8 @@ export const signInsHttp = layerHttp(
 						)
 						if (Option.isNone(finished.value.session)) return response
 						return HttpServerResponse.setCookiesUnsafe(response, [
-							[SESSION_COOKIE, Redacted.value(finished.value.session.value), sessionCookie],
-							[SIGNED_IN_COOKIE, '1', signed],
+							[SESSION_COOKIE, Redacted.value(finished.value.session.value.secret), sessionCookie],
+							[SIGNED_IN_COOKIE, finished.value.session.value.userId, signed],
 							[SIGNED_OUT_COOKIE, '', {...signed, maxAge: 0}]
 						])
 					})

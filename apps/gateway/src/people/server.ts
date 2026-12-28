@@ -1,18 +1,4 @@
-import {
-	Array,
-	Clock,
-	Context,
-	DateTime,
-	Effect,
-	Function,
-	Layer,
-	MutableHashMap,
-	Number,
-	Option,
-	Schema,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Clock, Context, DateTime, Effect, Equal, Layer, MutableRef, Option, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -28,7 +14,7 @@ import {peopleMigrations} from './migrations.ts'
 
 import {Sessions} from '#sessions/server.ts'
 
-// How many wait at once, how long, and how many new ones one network may send in an hour.
+// How many wait at once, how long, and how many new ones one network may send in an hour, however much of it is counted.
 const WAITING = {days: 30, most: 20, perNetwork: 5} as const
 
 declare module 'effect/reactivity/Reactivity' {
@@ -58,8 +44,8 @@ export class People extends Context.Service<People>()('@deslop/gateway/people/se
 		const sessions = yield* Sessions
 		const table = sql(Person.table)
 		const changed = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['people'])))
-		// How many new people each network sent since the last sweep, in memory alone.
-		const sent = MutableHashMap.empty<string, number>()
+		// The networks of each new person since the last sweep, in memory alone.
+		const sent = MutableRef.make<readonly string[]>([])
 		const find = SqlSchema.findOneOption({
 			Request: UserId,
 			Result: Person,
@@ -83,7 +69,7 @@ export class People extends Context.Service<People>()('@deslop/gateway/people/se
 			'People.sweep',
 			{every: '1 hour', failed: 'People who waited too long could not be deleted'},
 			Effect.gen(function* () {
-				MutableHashMap.clear(sent)
+				MutableRef.set(sent, [])
 				const since = pipe(yield* DateTime.now, DateTime.subtract({days: WAITING.days}), DateTime.toEpochMillis)
 				if (
 					Array.isReadonlyArrayEmpty(
@@ -103,7 +89,7 @@ export class People extends Context.Service<People>()('@deslop/gateway/people/se
 			}, asAuthError('Cannot read who is approved')),
 			// Someone signed in: they wait, unless the admin decided already. Fails for whom the admin refused, and when too many ask.
 			ask: Effect.fn('People.ask')(
-				function* (who: {readonly id: UserId; readonly name: string; readonly network: string}) {
+				function* (who: {readonly id: UserId; readonly name: string; readonly networks: readonly string[]}) {
 					const known = Option.getOrUndefined(yield* find(who.id))
 					if (known?.standing === 'refused') return yield* noAccess
 					if (known?.name === who.name) return
@@ -111,11 +97,16 @@ export class People extends Context.Service<People>()('@deslop/gateway/people/se
 						yield* sql`UPDATE ${table} SET name = ${who.name} WHERE id = ${who.id}`
 						return yield* changed
 					}
-					const before = pipe(sent, MutableHashMap.get(who.network), Option.getOrElse(Function.constant(0)))
-					if (before >= WAITING.perNetwork || (yield* countWaiting()).waiting >= WAITING.most) {
+					if (
+						Array.some(
+							who.networks,
+							network => Array.countBy(MutableRef.get(sent), Equal.equals(network)) >= WAITING.perNetwork
+						) ||
+						(yield* countWaiting()).waiting >= WAITING.most
+					) {
 						return yield* AuthError.make({message: 'Too many people are waiting. Try again later.', reason: 'Refused'})
 					}
-					MutableHashMap.set(sent, who.network, Number.increment(before))
+					MutableRef.update(sent, Array.appendAll(who.networks))
 					yield* insert({
 						askedAt: yield* DateTime.now,
 						decidedAt: Option.none(),
