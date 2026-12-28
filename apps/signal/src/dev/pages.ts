@@ -40,7 +40,7 @@ const PLACES = {
 		],
 		rule: 108,
 		slides: {across: 2, at: [16, 18], high: 54, pitch: [182, 60], wide: 172},
-		table: {across: 2, at: [18, 24], pitch: [184, 22.3], unit: 1.35, wide: 158},
+		table: {across: 2, at: [18, 30], pitch: [177, 21.6], unit: 1.35, wide: 155},
 		tabs: {from: 12, high: 56, tall: true, to: 378, top: 256, unit: 1.6},
 		tools: [13, 204, 364, 48],
 		unit: 1.2,
@@ -55,7 +55,7 @@ const PLACES = {
 		],
 		rule: 158,
 		slides: {across: 2, at: [26, 22], high: 58, pitch: [278, 64], wide: 256},
-		table: {across: 2, at: [28, 26], pitch: [278, 23.5], unit: 1.8, wide: 236},
+		table: {across: 2, at: [28, 32], pitch: [270, 22.8], unit: 1.8, wide: 232},
 		tabs: {from: 17, high: 50, tall: false, to: 569, top: 272, unit: 2},
 		tools: [18, 218, 548, 54],
 		unit: 1.4,
@@ -71,7 +71,7 @@ const PLACES = {
 		],
 		rule: 0,
 		slides: {across: 3, at: [20, 9], high: 42, pitch: [234, 41], wide: 220},
-		table: {across: 3, at: [22, 12], pitch: [234, 13.2], unit: 1.3, wide: 204},
+		table: {across: 3, at: [36, 15], pitch: [221, 12.8], unit: 1.3, wide: 196},
 		tabs: {from: 11, high: 46, tall: false, to: 715, top: 127, unit: 2},
 		tools: [20, 89, 686, 40],
 		unit: 1.1,
@@ -441,7 +441,12 @@ function found(game: Practice, plan: Plan, measure: () => void) {
 				draw: (pen: Pen) => {
 					const look = {colour: INK, unit: place.unit, width: 1.2}
 					const cells = [
-						{colour: INK, end: 0.47, head: `OF ${result.goal}`, word: (1000 / result.middle).toFixed(0)},
+						{
+							colour: INK,
+							end: 0.47,
+							head: `OF ${result.goal}`,
+							word: Number.min(result.goal, 1000 / result.middle).toFixed(0)
+						},
 						{colour: INK, end: 0.63, head: 'WORST', word: (1000 / result.worst).toFixed(0)},
 						{colour: result.work > BUDGET ? RED : CPU, end: 0.83, head: 'CPU', word: told(result.work)},
 						{colour: result.graphics > BUDGET ? RED : GPU, end: 1, head: 'GPU', word: told(result.graphics)}

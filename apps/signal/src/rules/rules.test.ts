@@ -461,6 +461,17 @@ describe('friends help each other up', () => {
 		assert.strictEqual(game.v[1]?.hp, 100)
 		assert.strictEqual(Option.getOrThrow(Array.get(game.v, FRIENDS)).hp, foe.full)
 	})
+
+	it('raises an enemy where he belongs, whichever place he took', () => {
+		const encounters = Array.map([400, 0], x => ({at: {x, y: 0, yaw: 0, z: 0}, kind: 0, radius: 7, sand: false}))
+		const game = new Game({...createTestLand(), encounters, floor: Function.constant(0)})
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS]?.on)
+		fell(game, 0)
+		wait(game, AID.wipe)
+		assert.isBelow(game.v[FRIENDS]?.x ?? Infinity, 20)
+	})
 })
 
 describe('what a friend asks', () => {
