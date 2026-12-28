@@ -138,6 +138,8 @@ export class Fighter extends Body {
 	chain = 0
 	chainAt = -1e9
 	sprint = 0
+	// How far he is in a run, to 1.
+	hurry = 0
 	readonly hook: Hook
 	readonly drawn = new Drawn(this)
 
@@ -648,6 +650,7 @@ export class Fighter extends Body {
 		this.chain = tape.num(this.chain)
 		this.chainAt = tape.num(this.chainAt)
 		this.sprint = tape.num(this.sprint)
+		this.hurry = tape.num(this.hurry)
 		this.fast = tape.num(this.fast)
 		this.flinch = tape.num(this.flinch)
 		this.friends = tape.num(this.friends)

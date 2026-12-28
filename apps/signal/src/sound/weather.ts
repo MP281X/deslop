@@ -1,9 +1,9 @@
 // The same wind and lightning as the street. The two sides of each loop
 // run at slightly different speeds; the thunder is never looped.
-import {Array, Effect, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
+import {MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
+import type {Bank} from './bank.ts'
 import type {Ear} from './flight.ts'
-import {Bake} from './rain.ts'
 import type {WeatherKind} from './rain.ts'
 
 import {hourOf} from '#render/hour.ts'
@@ -13,6 +13,7 @@ import {clamp, larger, smooth} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const ROLLS = ['roll0', 'roll1', 'roll2'] as const
+const LOOPS = ['leaf', 'stone', 'cloth'] as const
 const SIDES = [-1, 1]
 const QUIET = 0.004
 const CLAPS = ['tear0', 'tear1', ...ROLLS] as const
@@ -30,50 +31,16 @@ type Echo = {
 export class Weather {
 	private readonly audio: AudioContext
 	private readonly to: AudioNode
-	private readonly run: (effect: Effect.Effect<void>) => void
-	private readonly buffers = MutableHashMap.empty<WeatherKind, AudioBuffer>()
+	private readonly bank: Bank
 	private readonly loops = MutableHashMap.empty<string, Loop>()
-	private readonly queue = Array.empty<WeatherKind>()
-	private cursor = 0
 	private previous = -Infinity
 	private lastRoll = 0
 	private claps = 0
-	constructor(audio: AudioContext, to: AudioNode, run: (effect: Effect.Effect<void>) => void) {
+	constructor(audio: AudioContext, to: AudioNode, bank: Bank) {
 		this.audio = audio
 		this.to = to
-		this.run = run
-	}
-	private bake() {
-		return Effect.gen({self: this}, function* () {
-			yield* Effect.sleep('1 millis')
-			while (this.cursor < this.queue.length) {
-				const name = this.queue[this.cursor]
-				if (Predicate.isUndefined(name)) return
-				const recipe = new Bake(name)
-				const slice = {end: performance.now() + 3}
-				while (!recipe.fillBlock()) {
-					if (performance.now() >= slice.end) {
-						yield* Effect.sleep('1 millis')
-						if (this.audio.state === 'closed') return
-						slice.end = performance.now() + 3
-					}
-				}
-				const samples = recipe.finish()
-				const buffer = this.audio.createBuffer(1, samples.length, recipe.rate)
-				buffer.copyToChannel(samples, 0)
-				MutableHashMap.set(this.buffers, name, buffer)
-				this.cursor = Number.increment(this.cursor)
-				if (this.cursor < this.queue.length) yield* Effect.sleep('1 millis')
-			}
-		})
-	}
-	private need(name: WeatherKind) {
-		if (!Array.contains(this.queue, name)) {
-			const idle = this.cursor === this.queue.length
-			this.queue[this.queue.length] = name
-			if (idle) this.run(this.bake())
-		}
-		return MutableHashMap.get(this.buffers, name)
+		this.bank = bank
+		for (const kind of LOOPS) bank.get(kind)
 	}
 	private start(key: string, buffer: AudioBuffer, side: number) {
 		const src = this.audio.createBufferSource()
@@ -98,7 +65,7 @@ export class Weather {
 			this.loops,
 			MutableHashMap.get(key),
 			Option.orElse(() =>
-				level < QUIET ? Option.none<Loop>() : Option.map(this.need(name), buffer => this.start(key, buffer, side))
+				level < QUIET ? Option.none<Loop>() : Option.map(this.bank.get(name), buffer => this.start(key, buffer, side))
 			),
 			Option.getOrUndefined
 		)
@@ -114,7 +81,7 @@ export class Weather {
 	}
 	private echo(echo: Echo) {
 		if (echo.gain < 0.02) return
-		Option.map(this.need(echo.kind), buffer => {
+		Option.map(this.bank.get(echo.kind), buffer => {
 			const src = this.audio.createBufferSource()
 			const low = this.audio.createBiquadFilter()
 			const gain = this.audio.createGain()
@@ -170,7 +137,7 @@ export class Weather {
 	}
 	private wind(t: number, ear: Ear) {
 		const rain = hourOf(t).rain
-		if (rain > 0.3) for (const kind of CLAPS) this.need(kind)
+		if (rain > 0.3) for (const kind of CLAPS) this.bank.get(kind)
 		const wet = smooth(rain, 0.02, 0.9)
 		const puff = gustOf(t)
 		for (const side of SIDES) {

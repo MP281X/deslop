@@ -20,6 +20,7 @@ import type {StretchBackend} from './loader.ts'
 import {WorkerKind, decodeStretchFromWorker, encodeStretchForWorker} from './spec.ts'
 import type {StretchBuildResult, StretchSpec, StretchUploadTarget, StretchWorkerResponseEncoded} from './spec.ts'
 
+import {noFaces} from '#render/faces.ts'
 import {forRange} from '#rules/math.ts'
 
 const STRETCH: StretchBuildResult = {
@@ -42,11 +43,12 @@ const STRETCH: StretchBuildResult = {
 						visible: true
 					}
 				],
+				faces: noFaces(),
 				index: Option.some(Uint32Array.of(0, 1, 2)),
 				kind: 'land',
 				vertex: new Uint8Array(96)
 			},
-			{draws: [], index: Option.none(), kind: 'pen', vertex: new Float32Array(14)}
+			{draws: [], faces: noFaces(), index: Option.none(), kind: 'pen', vertex: new Float32Array(14)}
 		],
 		light: Option.none(),
 		mid: [0, 0, 0],

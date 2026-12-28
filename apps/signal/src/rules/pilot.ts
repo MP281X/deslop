@@ -4,13 +4,15 @@ import {Array, Number, Option, String} from 'effect'
 import type {Act} from './act.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {clamp, larger, smaller, wrap} from './math.ts'
+import {clamp, larger, lerp, smaller, wrap} from './math.ts'
 import type {Hold} from './roofs.ts'
 import type {Tape} from './tape.ts'
 import {ActorInput, HZ, Word} from './wire.ts'
 
 // Milliseconds a press too early is kept.
 const KEEP = 150
+// Metres a second of a run.
+const FASTEST = 8.9
 // Before anything he ever did.
 const LONG_AGO = -1e9
 const MS = 1000 / HZ
@@ -257,7 +259,8 @@ export class Pilot {
 
 	// Half the way of the thumb walks, all of it runs, and a while of that with nobody near is a sprint. Locked on somebody
 	// he keeps his front to it, whichever way he walks: a little slower sideways and back.
-	private pace(long: number) {
+	private pace(asked: number) {
+		const long = smaller(1, asked)
 		const alone = this.me.foe.dead || this.me.range > 4.5
 		this.me.sprint =
 			long > 0.93 && !this.me.act.on && alone
@@ -267,10 +270,20 @@ export class Pilot {
 		const free = long < 0.5 ? 0.5 + 2.4 * long : runs
 		if (long < 0.06) return 0
 		const most = this.me.act.winds ? 1.5 : Infinity
-		if (!this.me.locked) return smaller(free, most)
-		const off = Math.abs(wrap(this.to - this.me.toward))
+		const off = this.me.locked ? Math.abs(wrap(this.to - this.me.toward)) : 0
 		const back = off < 1.9 ? 3.9 : 3.2
-		return smaller(smaller(free, off < 0.8 ? 9 : back), most)
+		return smaller(lerp(off < 0.8 ? free : smaller(free, back), FASTEST, this.me.hurry), most)
+	}
+
+	// A run comes and goes within half a second, and begins on the ground. A dash still held as it ends leads into it, and
+	// whatever else he does ends it.
+	private hurry(long: number) {
+		const act: Act = this.me.act
+		const runs = long > 1.1
+		if (act.on && !act.def.dash && act.name !== 'leap') this.me.hurry = 0
+		else if (!runs) this.me.hurry = larger(0, this.me.hurry - 4 / HZ)
+		else if (this.me.alt <= 0 && !act.def.dash) this.me.hurry = smaller(1, this.me.hurry + 2.5 / HZ)
+		else if (this.me.alt <= 0 && act.t > act.def.free - 0.03) this.me.hurry = 1
 	}
 
 	settle() {
@@ -294,12 +307,14 @@ export class Pilot {
 		this.me.wish = long > 0.1 ? this.to : this.me.yaw
 		this.me.rests = long <= 0.1
 		this.take(now)
+		this.hurry(long)
 		const pace = this.pace(long)
 		if (long > 0.05) this.me.want.put((this.input.x / long) * pace, 0, (this.input.z / long) * pace)
 		else this.me.want.put(0, 0, 0)
 		this.carryOn(now, long)
 		if (!this.me.act.on) {
-			if (this.me.locked) this.me.faceTo(this.me.toward)
+			// Running he looks where he goes, locked on somebody or not.
+			if (this.me.locked && this.me.hurry === 0) this.me.faceTo(this.me.toward)
 			else this.me.faces = false
 		} else if (this.me.act.early) {
 			this.me.aim()
