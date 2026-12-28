@@ -156,6 +156,7 @@ export class Room {
 
 	private readonly sample = new Vec()
 	stop = 1
+	groundLimit = 1
 
 	// Let the eye clear a flight without changing either angle. Move both
 	// ends of the arm together, gently releasing the lift over the landing.
@@ -212,7 +213,7 @@ export class Room {
 			const t = i / 14
 			const y = a.y + (b.y - a.y) * t
 			const h = this.land.ground(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
-			const d = larger(-9, y - 0.08 - h)
+			const d = larger(-9, y - 0.22 - h)
 			if (d < 0) {
 				this.stop = (Number.decrement(i) + ground.previous / (ground.previous - d)) / 14
 				return smaller(ground.reach, this.stop)
@@ -230,6 +231,7 @@ export class Room {
 		this.ray.set(this.at, end, 1.8)
 
 		const limit = {value: this.dips(this.at, end)}
+		this.groundLimit = this.stop
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))

@@ -104,7 +104,7 @@ export type RenderStateOptions = {
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
 	readonly gate?: number
-	readonly hero?: Vec3
+	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
 	readonly near?: number
 	readonly open?: readonly Opening[]
 	readonly red?: number
@@ -941,7 +941,8 @@ function submitFramePasses(options: {
 		depthStencilAttachment: depthView(options.targets.z, {store: false})
 	})
 	mainPass.setBindGroup(0, options.targets.paperGroup)
-	options.cast.draw(mainPass, options.line)
+	const covered = f32(options.frame, 83) > 0
+	options.cast.draw(mainPass, options.line, covered)
 	options.tapes.stones.play(mainPass)
 	options.tapes.blocks.play(mainPass)
 	options.tapes.land.play(mainPass)
@@ -953,6 +954,7 @@ function submitFramePasses(options: {
 	options.tapes.lines.play(mainPass)
 	options.tapes.pens.play(mainPass)
 	mainPass.setBindGroup(0, options.targets.paperGroup)
+	if (covered) options.cast.reveal(mainPass, options.line)
 	options.cast.lines(mainPass)
 	const lampCount = f32(options.frame, 152)
 	if (lampCount > 0) {
@@ -1151,7 +1153,7 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set([...(options.drawOptions.state?.hero ?? options.eye), 0], 80)
+	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 80)
 	options.frame.set([0, options.line, options.anchor[1] - 1.66, options.atlasPixels], 148)
 	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
 	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)

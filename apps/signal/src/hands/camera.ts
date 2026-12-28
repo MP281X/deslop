@@ -27,10 +27,12 @@ export class Camera {
 	private readonly local = new SubjectPose()
 	private readonly foe = new SubjectPose()
 	private readonly delta = new Vec()
+	private readonly nearest = new Vec()
 	private clear = 0
 	private returned = Option.none<number>()
 	private opening = 0
 	ink = 0
+	behind = 0
 	readonly near = 0.18
 
 	constructor(land: Scenery) {
@@ -58,6 +60,7 @@ export class Camera {
 			this.ink = larger(smooth(one.untilRise, 0.32, 0.05), smooth(this.opening, 0, 0.32))
 			this.opening = larger(0, this.opening - dt)
 			this.follow(hero, dt, {reset})
+			this.protect(hero, dt, {reset})
 			this.sight.step(
 				hero,
 				Option.map(this.track.lock, body => this.foe.read(body, standing)),
@@ -74,6 +77,17 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
+	// While the spring is still coming in, only show ink if even the
+	// shortest arm would leave him hidden. A passing corner does not qualify.
+	private protect(hero: Framed, dt: number, state: {readonly reset: boolean}) {
+		const close = this.arm <= SHORTEST
+		const hidden =
+			(close || LENGTH * this.room.stop <= SHORTEST) &&
+			this.sight.covered(hero, this.view.eye) &&
+			(close || this.sight.covered(hero, this.nearest.sum(this.room.at, this.delta, SHORTEST / LENGTH)))
+		if (state.reset) this.behind = hidden ? 1 : 0
+		else this.behind = clamp(this.behind + dt * (hidden ? 10 : -12))
+	}
 	private follow(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
 		if (state.reset) {
@@ -106,6 +120,9 @@ export class Camera {
 			this.clear += dt
 			if (this.clear > 0.3) this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
 		}
+		// A sudden downhill turn can outrun the spring. Stop the lens at
+		// the ridge, then ease back out with the same arm and hand angles.
+		this.arm = smaller(this.arm, larger(0.35, LENGTH * this.room.groundLimit))
 		this.view.eye.sum(at, this.delta, this.arm / LENGTH)
 		this.view.look(this.track.yaw, -this.track.pitch)
 	}
