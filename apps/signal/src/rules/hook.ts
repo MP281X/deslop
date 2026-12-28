@@ -149,6 +149,11 @@ export class Hook {
 		return this.fighter.alt > 0 && this.fighter.act.flies
 	}
 
+	// What it could hold.
+	get close() {
+		return this.roofs.close
+	}
+
 	private get left() {
 		return this.course.left
 	}
@@ -171,7 +176,7 @@ export class Hook {
 		return this.from.put(this.fighter.place.x, this.fighter.place.y + this.fighter.alt, this.fighter.place.z)
 	}
 
-	private gather() {
+	gather() {
 		this.roofs.gather(this.fighter.place.x, this.fighter.place.z)
 	}
 
@@ -187,11 +192,11 @@ export class Hook {
 		)
 	}
 
-	private fits(hold: Hold) {
-		return this.roofs.isGood(hold.to) && this.roofs.sees(this.here(), hold) && this.roofs.plan(this.here(), hold)
+	fits(hold: Hold) {
+		return this.roofs.sees(this.here(), hold) && this.roofs.isGood(hold.to) && this.roofs.plan(this.here(), hold)
 	}
 
-	private prey(slot: number) {
+	prey(slot: number) {
 		return Option.flatMap(this.foe(slot), foe => {
 			const hold = {
 				at: new Vec().set(foe.rig.chest.at),

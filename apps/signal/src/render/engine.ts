@@ -93,6 +93,8 @@ export type RenderStateOptions = {
 
 export type DrawOptions = {
 	readonly cam: CameraTuple
+	// Last thing over the picture.
+	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
 	readonly line?: number
 	readonly motes?: number
 	readonly plane?: readonly [number, number, number, number]
@@ -106,7 +108,6 @@ export type DrawOptions = {
 export type EngineOptions = {
 	readonly animate?: (body: BlockLayer, seconds: number, ink: number, eye: Vec3) => void
 	readonly effects?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
-	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
 	readonly models?: readonly BlockModel[]
 	readonly onDeviceLost?: (reason: string) => void
 }
@@ -887,7 +888,7 @@ function submitFramePasses(options: {
 	readonly eye: Vec3
 	readonly eyeGroup: GPUBindGroup
 	readonly frame: Float32Array
-	readonly glass?: ((pass: GPURenderPassEncoder, viewProj: Float32Array) => void) | undefined
+	readonly glass?: ((pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void) | undefined
 	readonly haloPipe: GPURenderPipeline
 	readonly isWet: boolean
 	readonly lightRoomPipe: GPUComputePipeline
@@ -908,7 +909,7 @@ function submitFramePasses(options: {
 	readonly stampStage: () => void
 	readonly stats: StreamStats
 	readonly targets: ScreenTargets
-	readonly view: Float32Array
+	readonly view: Float32Array<ArrayBuffer>
 	readonly weatherPipe: GPURenderPipeline
 }) {
 	if (options.refresh || options.door) {
@@ -2165,7 +2166,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				eye,
 				eyeGroup,
 				frame,
-				glass: options.glass,
+				glass: drawOptions.glass,
 				haloPipe,
 				isWet: hour.rain > 0 || isWaterNear(stream.areas, eye, sees),
 				lightRoomPipe,

@@ -2,7 +2,7 @@
 // Pure deterministic synthesis into mono 44.1 kHz Float32Arrays; all frequencies, timings and gains preserved verbatim.
 import {Array, MutableRef, Number, Schema} from 'effect'
 
-import {clamp, forRange} from '#rules/math.ts'
+import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 
 export const SR = 44_100
 export const VARIATIONS = 4
@@ -11,12 +11,14 @@ const TAU = Math.PI * 2
 export type SoundKind = typeof SoundKind.Type
 export const SoundKind = Schema.Literals([
 	'being_hit',
+	'bite',
 	'block',
 	'broken',
 	'charge',
 	'dash',
 	'dashend',
 	'die',
+	'hook',
 	'ink_enter',
 	'ink_exit',
 	'jump',
@@ -26,6 +28,7 @@ export const SoundKind = Schema.Literals([
 	'land_cloth_heavy',
 	'land_iron',
 	'land_stone',
+	'letgo',
 	'miss',
 	'parry',
 	'red_warn',
@@ -135,6 +138,21 @@ function finish(buf: Float32Array<ArrayBuffer>, targetPeak = 0.72, drive = 1.15)
 	return out
 }
 
+// A sound of the hook, told moment by moment.
+function sampled(seconds: number, peak: number, at: (t: number) => number) {
+	const count = Math.floor(seconds * SR)
+	const out = new Float32Array(count)
+	forRange(0, count, i => {
+		out[i] = Math.tanh(at(i / SR) * Number.min(1, (count - i) / 400))
+	})
+	const most = Array.reduce(out, 1e-6, (loudest, value) => larger(loudest, Math.abs(value)))
+	return Float32Array.from(out, value => (value * peak) / most)
+}
+
+function hump(t: number, until: number, fades: number) {
+	return t < until ? (t / until) ** 2 : Math.exp(-(t - until) / fades)
+}
+
 export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBuffer>> = {
 	being_hit(v) {
 		const r = prng(707 + v * 997)
@@ -163,6 +181,22 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 			out[i] = sub + cav + body + crack
 		})
 		return finish(out, 0.76, 1.35)
+	},
+	// The bite, and the pull behind it.
+	bite(v) {
+		const r = prng(1301 + v * 977)
+		const pull = makeSvf(420, 1.1)
+		const crack = makeSvf(3400, 1.4)
+		const j = jit(r, 0.05)
+		return sampled(
+			0.62,
+			0.6,
+			t =>
+				(Math.sin(TAU * 1870 * j * t) * 0.5 + Math.sin(TAU * 2930 * j * t) * 0.3) * Math.exp(-t / 0.028) +
+				Math.sin(TAU * (150 - 420 * smaller(t, 0.15)) * t) * Math.exp(-t / 0.05) +
+				(crack.bp(r()) / 1.4) * Math.exp(-t / 0.008) +
+				(pull.bpDyn(r(), 420 + 1500 * smaller(t / 0.4, 1)) / 1.1) * hump(t, 0.34, 0.09) * 1.9
+		)
 	},
 	block(v) {
 		const r = prng(404 + v * 997)
@@ -291,6 +325,19 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 			out[i] = thud + hol + clat + ink
 		})
 		return finish(out, 0.74, 1.3)
+	},
+	hook(v) {
+		const r = prng(911 + v * 977)
+		const air = makeSvf(900, 2.2)
+		const reel = makeSvf(2600, 5)
+		const j = jit(r, 0.06)
+		return sampled(
+			0.2,
+			0.4,
+			t =>
+				(air.bpDyn(r(), (900 + 5200 * t) * j) / 2.2) * hump(t, 0.02, 0.05) +
+				(reel.bpDyn(r(), 2600 * j) / 5) * (Math.sin(TAU * 62 * t) > 0.2 ? 0.5 : 0.1) * Math.exp(-t / 0.07)
+		)
 	},
 	ink_enter(v) {
 		const r = prng(2707 + v * 997)
@@ -490,6 +537,26 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 			out[i] = thump + modes + crack + grit
 		})
 		return finish(out, 0.7, 1.35)
+	},
+	// The rope cracks and the wind has him until he comes down.
+	letgo(v) {
+		const r = prng(1709 + v * 977)
+		const gust = makeSvf(380, 1.3)
+		const crack = makeSvf(2900, 1.2)
+		const wind = makeSvf(520, 0.9)
+		const j = jit(r, 0.06)
+		return sampled(
+			1.75,
+			0.74,
+			t =>
+				(crack.bpDyn(r(), 2900 * j) / 1.2) * Math.exp(-t / 0.011) * 1.5 +
+				Math.sin(TAU * (210 * j - 500 * smaller(t, 0.2)) * t) * Math.exp(-t / 0.06) * 0.7 +
+				(gust.bpDyn(r(), 380 + 1500 * Math.exp(-(((t - 0.2) / 0.17) ** 2))) / 1.3) * hump(t, 0.16, 0.2) * 1.5 +
+				(wind.bpDyn(r(), (520 + 240 * Math.sin(TAU * 1.7 * t + v) + 380 * t) * j) / 0.9) *
+					smaller(1, t / 0.3) *
+					Math.exp(-larger(0, Number.decrement(t)) / 0.25) *
+					0.55
+		)
 	},
 	miss(v) {
 		const r = prng(606 + v * 997)

@@ -22,7 +22,9 @@ const FOUR = [0, 1, 2, 3] as const
 const OVER = [0.75, 0.6, 0.9, 1.2, 1.7] as const
 // Metres of rope at most.
 export const REACH = 22
-const CLOCK = Array.makeBy(12, index => (index * Math.PI) / 6)
+const CLOCK = Array.makeBy(6, index => (index * Math.PI) / 6)
+// How much a slope that holds his feet may rise over them, .84 m apart.
+const SLOPE = 0.87
 // Right under a wall the way goes round the edge: how high over it and how far out.
 const ROUND = Array.flatMap(Array.range(0, 5), nth => [
 	{out: 0.75, up: 0.5 + nth * 0.55},
@@ -99,27 +101,29 @@ export class Roofs {
 		this.close = this.land.near(x, z, REACH)
 	}
 
-	// Good enough to stand on: one level all round, a body's room to every wall, dry.
+	// Good enough to stand on: one level or one even slope that holds his feet, a body's room to every wall, dry.
 	isGood(place: Vec) {
 		if (Math.abs(this.land.floor(place.x, place.z, place.y + 0.1) - place.y) > 0.06) return false
 		if (this.land.water(place.x, place.z) > place.y - 0.2) return false
+		const sides = Array.map(CLOCK, angle => {
+			const x = exactSin(angle) * 0.42
+			const z = exactCos(angle) * 0.42
+			return Tuple.make(this.rise(place, x, z), this.rise(place, -x, -z))
+		})
+		const flat = Array.every(sides, side => Math.abs(side[0]) <= 0.16 && Math.abs(side[1]) <= 0.16)
+		const even = Array.every(sides, side => Math.abs(side[0] + side[1]) < 0.1 && Math.abs(side[0] - side[1]) < SLOPE)
 		return (
-			Array.every(
-				CLOCK,
-				angle =>
-					!(
-						Math.abs(
-							this.land.floor(place.x + exactSin(angle) * 0.42, place.z + exactCos(angle) * 0.42, place.y + 0.1) -
-								place.y
-						) > 0.16
-					)
-			) &&
+			(flat || (even && !this.land.slick(place.x, place.z, place.y))) &&
 			!Array.some(
 				this.close,
 				solid =>
 					solid.y1 >= place.y + 0.3 && solid.y0 <= place.y + 1.95 && solid.away(place.x, place.z, this.out).d < ROOM
 			)
 		)
+	}
+
+	private rise(place: Vec, x: number, z: number) {
+		return this.land.floor(place.x + x, place.z + z, place.y + 0.1) - place.y
 	}
 
 	// Nothing stands between his shoulder and the hook, a little off the edge.

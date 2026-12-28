@@ -3,22 +3,14 @@ import {Array, HashSet, MutableHashMap, Number, Option, Struct, pipe} from 'effe
 
 import {Drapes} from '#figure/drapes.ts'
 import {lookOf} from '#figure/looks.ts'
+import type {Spot} from '#hands/lens.ts'
+import type {Standing} from '#hands/marks.ts'
 import type {CastRenderer} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
 import {clamp} from '#rules/math.ts'
 
 // Metres from the eye beyond which nobody is drawn.
 const SEEN = 120
-
-export type Spot = {readonly x: number; readonly y: number; readonly z: number}
-
-export type Standing = {
-	// Where he is shown, which is not always where his body is.
-	readonly at: Spot
-	readonly body: Body
-	// 0 is who plays here.
-	readonly nth: number
-}
 
 type Dressed = {readonly body: Body; readonly drapes: Drapes; time: number}
 

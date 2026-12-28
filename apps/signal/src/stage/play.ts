@@ -9,6 +9,7 @@ import {
 	Effect,
 	Fiber,
 	FiberSet,
+	Function,
 	MutableRef,
 	Number,
 	Option,
@@ -18,20 +19,25 @@ import {
 } from 'effect'
 
 import {Actors} from './actors.ts'
-import type {Standing} from './actors.ts'
 import type {OpeningScreen} from './opening.ts'
+import {playerOf} from './player.ts'
 import {markStartPhase} from './start-record.ts'
 import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
 
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
+import {Hands, makeBrushes} from '#hands/hands.ts'
+import type {Player} from '#hands/hands.ts'
+import type {Standing} from '#hands/marks.ts'
 import {createEngine} from '#render/engine.ts'
 import type {CameraTuple, Engine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
 import {clamp} from '#rules/math.ts'
-import {HZ, Word, ActorInput} from '#rules/wire.ts'
+import {Vec} from '#rules/vector.ts'
+import {HZ} from '#rules/wire.ts'
+import type {ActorInput} from '#rules/wire.ts'
 import {StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
@@ -60,6 +66,7 @@ export type FriendsSession = {
 	readonly feel: (feeling: FeelingSnapshot) => void
 	readonly frame: (listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}) => void
 	readonly people: () => number
+	readonly player: () => Option.Option<Player>
 	readonly reportStart: (record: StartRecordSnapshot) => void
 	readonly standing: () => readonly Standing[]
 	readonly tick: (
@@ -161,10 +168,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	options.screen.replaceChildren(canvas)
 
 	const camera = createPlainCamera()
-	const keys = {a: false, d: false, s: false, w: false}
-	const pendingWord = MutableRef.make<number>(Word.None)
-	const drag = {active: false, id: -1, x: 0, y: 0}
-
 	// Local runner lets the player stand and steer in the first 40 m before Piece 2 connects to the lobby.
 	const localGame = new Game(createTestLand())
 	localGame.start(0)
@@ -181,77 +184,29 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		}
 	}
 
-	function onKeyDown(event: KeyboardEvent) {
-		const lower = String.toLowerCase(event.key)
-		if (lower === 'w' || event.key === 'ArrowUp') keys.w = true
-		if (lower === 's' || event.key === 'ArrowDown') keys.s = true
-		if (lower === 'a' || event.key === 'ArrowLeft') keys.a = true
-		if (lower === 'd' || event.key === 'ArrowRight') keys.d = true
-		if (lower === 'j') pendingWord.current = Word.Cut
-		if (lower === 'k') pendingWord.current = Word.Dodge
-		if (event.key === ' ') pendingWord.current = Word.Jump
-		if (event.key === 'Shift') pendingWord.current = Word.Parry
-	}
-	function onKeyUp(event: KeyboardEvent) {
-		const lower = String.toLowerCase(event.key)
-		if (lower === 'w' || event.key === 'ArrowUp') keys.w = false
-		if (lower === 's' || event.key === 'ArrowDown') keys.s = false
-		if (lower === 'a' || event.key === 'ArrowLeft') keys.a = false
-		if (lower === 'd' || event.key === 'ArrowRight') keys.d = false
-	}
-	function onPointerDown(event: PointerEvent) {
-		if (drag.active) return
-		drag.active = true
-		drag.id = event.pointerId
-		drag.x = event.clientX
-		drag.y = event.clientY
-	}
-	function onPointerMove(event: PointerEvent) {
-		if (!drag.active || event.pointerId !== drag.id) return
-		camera.turn(event.clientX - drag.x, event.clientY - drag.y)
-		drag.x = event.clientX
-		drag.y = event.clientY
-	}
-	function onPointerUp(event: PointerEvent) {
-		if (event.pointerId === drag.id) drag.active = false
-	}
-
 	addEventListener('resize', syncSize)
-	addEventListener('keydown', onKeyDown)
-	addEventListener('keyup', onKeyUp)
-	canvas.addEventListener('pointerdown', onPointerDown)
-	canvas.addEventListener('pointermove', onPointerMove)
-	canvas.addEventListener('pointerup', onPointerUp)
-	canvas.addEventListener('pointercancel', onPointerUp)
-
-	const inputScratch = new ActorInput()
 	syncSize()
 
 	const bootFailures = MutableRef.make(0)
 	const everRan = MutableRef.make(false)
 	const startReported = MutableRef.make(false)
 
-	function readControlInput() {
-		const ix = (keys.d ? 1 : 0) - (keys.a ? 1 : 0)
-		const iz = (keys.w ? 1 : 0) - (keys.s ? 1 : 0)
-		const len = Math.hypot(ix, iz)
-		const sinY = Math.sin(camera.yaw)
-		const cosY = Math.cos(camera.yaw)
-		inputScratch.x = len > 0 ? (-cosY * ix + sinY * iz) / len : 0
-		inputScratch.z = len > 0 ? (sinY * ix + cosY * iz) / len : 0
-		inputScratch.word = pendingWord.current
-		inputScratch.way = camera.yaw
-		inputScratch.held = 0
-		inputScratch.lock = -1
-		pendingWord.current = Word.None
-		return inputScratch
-	}
-
 	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
 	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
 	return yield* Effect.gen(function* () {
 		const runStretch = yield* FiberSet.makeRuntime()
 		const lost = yield* Deferred.make<string>()
+		const hands = new Hands({
+			canvas,
+			run: effect => {
+				runStretch(effect)
+			},
+			screen: options.screen,
+			signal: yield* Effect.abortSignal
+		})
+		function readControlInput() {
+			return hands.ask({lock: -1, yaw: camera.yaw})
+		}
 		const backend = yield* createWorkerBackend()
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		markStartPhase('gpu:start')
@@ -261,6 +216,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			}
 		})
 		const actors = new Actors(engine.cast)
+		const brushes = yield* makeBrushes(engine.device, engine.glass)
 		options.tracker.noteGpu()
 		markStartPhase('gpu:ready')
 		options.opening.progress(0.45)
@@ -300,6 +256,9 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			if (firstShown.current && dt > 0 && dt < 500) frameGaps[frameGaps.length] = dt
 			firstShown.current = true
 
+			const turned = hands.tick(frameStart, dt)
+			camera.turn(turned.x, turned.y)
+
 			const focus = pipe(
 				options.friends.current,
 				Option.flatMap(session => session.tick(frameStart, readControlInput)),
@@ -319,21 +278,31 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]})
 			})
 
-			actors.show(
-				pipe(
-					options.friends.current,
-					Option.map(session => session.standing()),
-					Option.filter(Array.isReadonlyArrayNonEmpty),
-					Option.getOrElse(() =>
-						Option.match(localGame.m.fighter(0), {
-							onNone: () => Array.empty<Standing>(),
-							onSome: body => [{at: focus, body, nth: 0}]
-						})
-					)
-				),
-				{x: cam[0], y: cam[1], z: cam[2]},
-				dt / 1000
+			const player = pipe(
+				options.friends.current,
+				Option.flatMap(session => session.player()),
+				Option.orElse(() => playerOf(localGame, 0))
 			)
+			const alone = Array.map(
+				Option.toArray(player),
+				one => ({at: focus, body: one.me, left: 1, nth: 0}) satisfies Standing
+			)
+			const standing = pipe(
+				options.friends.current,
+				Option.map(session => session.standing()),
+				Option.filter(Array.isReadonlyArrayNonEmpty),
+				Option.getOrElse(Function.constant(alone))
+			)
+			const eye = new Vec(cam[0], cam[1], cam[2])
+			actors.show(standing, eye, dt / 1000)
+			const scene = {
+				at: frameStart,
+				eye: {at: eye, pitch: cam[4], yaw: cam[3]},
+				lock: -1,
+				player,
+				seconds: dt / 1000,
+				standing
+			}
 
 			const planned = loader.plan(focus.z)
 			for (const task of planned) {
@@ -341,7 +310,14 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			}
 			loader.stepUpload()
 
-			engine.draw({cam, seconds: focus.seconds, time: frameStart / 1000})
+			engine.draw({
+				cam,
+				glass: (pass, view) => {
+					hands.draw(pass, brushes, view, scene)
+				},
+				seconds: focus.seconds,
+				time: frameStart / 1000
+			})
 			if (!openingDone.current) {
 				openingDone.current = true
 				everRan.current = true
@@ -420,12 +396,6 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		Effect.ensuring(
 			Effect.sync(() => {
 				removeEventListener('resize', syncSize)
-				removeEventListener('keydown', onKeyDown)
-				removeEventListener('keyup', onKeyUp)
-				canvas.removeEventListener('pointerdown', onPointerDown)
-				canvas.removeEventListener('pointermove', onPointerMove)
-				canvas.removeEventListener('pointerup', onPointerUp)
-				canvas.removeEventListener('pointercancel', onPointerUp)
 			})
 		)
 	)

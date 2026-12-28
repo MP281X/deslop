@@ -5,9 +5,10 @@ import {HttpClientRequest} from 'effect/http'
 
 import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
-import type {Standing} from './actors.ts'
 import type {FriendsSession} from './play.ts'
+import {playerOf} from './player.ts'
 
+import type {Standing} from '#hands/marks.ts'
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import {Feeling, StartRecord} from '#lobby/contract.ts'
 import {Game} from '#rules/game.ts'
@@ -70,6 +71,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 				onSome: phone => Array.countBy(phone.shown, Struct.get('on'))
 			})
 		},
+		player() {
+			return Option.flatMap(link.phone, phone => playerOf(phone.live, phone.slot))
+		},
 		reportStart(record) {
 			link.reportStart(StartRecord.make(record))
 		},
@@ -81,7 +85,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 						pipe(
 							phone.live.m.fighter(slot),
 							Option.filter(() => at.on),
-							Option.map(body => ({at, body, nth: slot === phone.slot ? 0 : Number.increment(slot)})),
+							Option.map(body => ({at, body, left: at.life, nth: slot === phone.slot ? 0 : Number.increment(slot)})),
 							Option.toArray
 						)
 					)
