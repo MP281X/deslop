@@ -37,6 +37,8 @@ export class Commands {
 	private latestLock = 0
 	private latestTick = 0
 
+	// Steps played with what he held before, for want of news.
+	private readonly guessed = new Uint32Array(KEPT)
 	private readonly sticks = new Uint16Array(KEPT)
 	private readonly tags = new Uint32Array(KEPT)
 
@@ -45,7 +47,7 @@ export class Commands {
 	carry(tick: number) {
 		if (this.has(tick)) return
 		if (tick <= this.until) {
-			this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick: this.lateStick})
+			this.guess(tick, this.lateStick)
 			return
 		}
 		if (
@@ -54,8 +56,13 @@ export class Commands {
 			tick - this.latestTick <= WAIT &&
 			(this.latestStick !== 0 || this.latestLock !== 0)
 		) {
-			this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick: this.latestStick})
+			this.guess(tick, this.latestStick)
 		}
+	}
+
+	private guess(tick: number, stick: number) {
+		this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick})
+		this.guessed[tick % KEPT] = tick
 	}
 
 	private putCarried(tick: number, asked: Asked) {
@@ -158,7 +165,8 @@ export class Commands {
 	}
 
 	private settle(tick: number, asked: Asked, settled: number) {
-		if (tick <= this.past || this.has(tick)) return false
+		// What he asked for in a step that was guessed is late, not known.
+		if (tick <= this.past || (this.has(tick) && this.guessed[tick % KEPT] !== tick)) return false
 		if (tick > settled) {
 			this.put(tick, asked)
 			return false

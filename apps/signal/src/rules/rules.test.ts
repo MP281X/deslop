@@ -709,6 +709,21 @@ describe('what a friend asks', () => {
 		assert.strictEqual(receiver.asked(13).stick, 100)
 	})
 
+	it('rescues a late dodge of somebody who walks, whose stick was carried on meanwhile, once', () => {
+		const sender = new Commands()
+		const receiver = new Commands()
+		sender.put(9, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(9), 9, 8)
+		for (const tick of [10, 11, 12]) receiver.carry(tick)
+		sender.put(10, {gesture: gestureOf(Word.Dodge), stick: 100})
+		sender.put(11, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(11), 13, 12)
+		assert.strictEqual(receiver.asked(13).gesture, gestureOf(Word.Dodge))
+		sender.put(14, {gesture: 0, stick: 100})
+		receiver.hear(sender.packet(14), 14, 13)
+		assert.strictEqual(receiver.asked(14).gesture, 0)
+	})
+
 	it('refuses what nobody could have sent', () => {
 		const sender = new Commands()
 		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700})

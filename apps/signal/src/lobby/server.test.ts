@@ -40,7 +40,15 @@ import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
 const STALLED = 2
 // 150 ms in each direction.
 const DELAY = 18
-const FAR = {dashes: false, delay: DELAY}
+const FAR = {dashes: false, delay: DELAY, late: 0}
+
+type Connection = {
+	// He does nothing but dash, far more often than he can.
+	readonly dashes: boolean
+	// Steps each way, and how many more what he asks takes in every other second.
+	readonly delay: number
+	readonly late: number
+}
 
 // The steps in which somebody's dashes began.
 class Dashes {
@@ -53,6 +61,11 @@ class Dashes {
 			this.steps[this.steps.length] = step
 		})
 	}
+
+	// Whether one asked for in this step began, at most as much later as is still let in.
+	plays(asked: number) {
+		return Array.some(this.steps, step => Number.between(step - asked, {maximum: 12, minimum: 0}))
+	}
 }
 
 // One phone 150 ms away, both ways, each packet on the next of four connections.
@@ -63,18 +76,18 @@ class Friend {
 	private playing = 0
 	private readonly input = new ActorInput()
 	private readonly lobby: Lobby
-	// Steps each way.
 	private readonly delay: number
-	// He does nothing but dash, far more often than he can.
 	private readonly dashes: boolean
+	private readonly late: number
 	readonly dashed = new Dashes()
 	readonly blows = Array.empty<WireEvent>()
 	private phone: Option.Option<Phone> = Option.none()
 
-	constructor(lobby: Lobby, key: string, options: {readonly dashes: boolean; readonly delay: number}) {
+	constructor(lobby: Lobby, key: string, options: Connection) {
 		this.lobby = lobby
 		this.delay = options.delay
 		this.dashes = options.dashes
+		this.late = options.late
 		this.slot = Option.getOrElse(
 			lobby.connect(key, {
 				departed: Function.constUndefined,
@@ -101,8 +114,8 @@ class Friend {
 		return Option.getOrThrow(this.phone)
 	}
 
-	private later(run: () => void) {
-		this.away = Array.append(this.away, {at: this.lobby.clock + this.delay, run})
+	private later(run: () => void, more = 0) {
+		this.away = Array.append(this.away, {at: this.lobby.clock + this.delay + more, run})
 	}
 
 	private take(state: Float64Array) {
@@ -155,7 +168,7 @@ class Friend {
 
 	play() {
 		const here = Array.filter(this.away, one => one.at <= this.lobby.clock)
-		this.away = Array.drop(this.away, here.length)
+		this.away = Array.filter(this.away, one => one.at > this.lobby.clock)
 		for (const one of here) one.run()
 		if (Option.isNone(this.phone)) return
 		const target = this.lobby.clock + this.delay + 2 * BLOCK
@@ -173,9 +186,12 @@ class Friend {
 
 	private speak(packet: Uint8Array) {
 		this.bytes += packet.byteLength
-		this.later(() => {
-			assert.isTrue(this.lobby.hear(this.slot, packet))
-		})
+		this.later(
+			() => {
+				assert.isTrue(this.lobby.hear(this.slot, packet))
+			},
+			Math.floor(this.lobby.clock / HZ) % 2 === 1 ? this.late : 0
+		)
 	}
 }
 
@@ -533,21 +549,48 @@ describe('one lobby', () => {
 		}
 	})
 
-	it.each([40, 80, 150])('never takes back a dash that began on a phone %d ms away', ms => {
+	it.each([
+		{late: 0, ms: 40},
+		{late: 0, ms: 80},
+		{late: 0, ms: 150},
+		{late: 2, ms: 40},
+		{late: 2, ms: 80},
+		{late: 2, ms: 150}
+	])('never takes back a dash that began on a phone $ms ms away and heard $late steps late', row => {
 		const lobby = newLobby(1)
-		const friend = new Friend(lobby, 'friend-one', {dashes: true, delay: Math.ceil((ms * HZ) / 1000)})
+		const friend = new Friend(lobby, 'friend-one', {
+			dashes: true,
+			delay: Math.ceil((row.ms * HZ) / 1000),
+			late: row.late === 0 ? 0 : 2 * BLOCK + row.late
+		})
 		const dashed = new Dashes()
 		forRange(0, 12 * HZ, () => {
 			lobby.pulse()
 			dashed.see(lobby.game, friend.slot)
 			friend.play()
 		})
+		const last = Option.getOrThrow(Array.last(dashed.steps))
 		assert.isAbove(dashed.steps.length, 8)
 		// Some were given back.
 		assert.isTrue(
 			Array.some(dashed.steps, (step, nth) => step - (dashed.steps[Number.decrement(nth)] ?? -PAUSE) < PAUSE)
 		)
-		assert.deepStrictEqual(Array.take(friend.dashed.steps, dashed.steps.length), dashed.steps)
+		if (row.late === 0) {
+			assert.deepStrictEqual(Array.take(friend.dashed.steps, dashed.steps.length), dashed.steps)
+			return
+		}
+		// One heard late begins with the next step that is still open. Whether it saved him is seen only then, so one that the
+		// phone gave back may have to wait after all.
+		assert.isAbove(lobby.seats[friend.slot]?.commands.refused ?? 0, 0)
+		const waited = Array.filter(
+			friend.dashed.steps,
+			(step, nth) => step <= last && step - (friend.dashed.steps[Number.decrement(nth)] ?? -PAUSE) >= PAUSE
+		)
+		assert.isAbove(waited.length, 8)
+		assert.deepStrictEqual(
+			Array.filter(waited, step => !dashed.plays(step)),
+			[]
+		)
 	})
 
 	it('goes on without somebody silent, and keeps his place for twenty seconds', () => {
@@ -742,8 +785,8 @@ describe('one lobby', () => {
 
 	it('never stalls a fast player when another player drops out for 250 ms', () => {
 		const lobby = newLobby(0)
-		const fast = new Friend(lobby, 'friend-fast')
-		const slow = new Friend(lobby, 'friend-slow')
+		const fast = new Friend(lobby, 'friend-fast', FAR)
+		const slow = new Friend(lobby, 'friend-slow', FAR)
 		forRange(0, 3 * HZ, tick => {
 			lobby.pulse()
 			fast.play()
