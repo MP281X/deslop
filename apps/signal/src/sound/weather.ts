@@ -7,7 +7,7 @@ import type {Ear} from './flight.ts'
 import type {WeatherKind} from './rain.ts'
 
 import {hourOf} from '#render/hour.ts'
-import {STORM_SEED, WIND, thunder} from '#render/storm.ts'
+import {WIND, gustOf, thunder} from '#render/storm.ts'
 import type {Thunder} from '#render/storm.ts'
 import {clamp, larger, smooth} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -139,7 +139,7 @@ export class Weather {
 		const rain = hourOf(t).rain
 		if (rain > 0.3) for (const kind of CLAPS) this.bank.get(kind)
 		const wet = smooth(rain, 0.02, 0.9)
-		const puff = smooth(0.5 + 0.5 * Math.sin(t * 0.47 + STORM_SEED) * Math.sin(Number.increment(t * 0.19)), 0.1, 0.9)
+		const puff = gustOf(t)
 		for (const side of SIDES) {
 			this.hold('stone', side, wet * (0.78 + 0.4 * puff) * 0.3)
 			this.hold('cloth', side, wet * 0.32 * (side < 0 ? 1 : 0.8))

@@ -150,9 +150,7 @@ export class Room {
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()
-	private readonly length: number
-	constructor(land: Scenery, length: number) {
-		this.length = length
+	constructor(land: Scenery) {
 		this.land = land
 		this.around = new Around(land)
 	}
@@ -186,17 +184,17 @@ export class Room {
 		this.rise = (this.rise - rate * slope * dt) * decay
 		this.at.y += this.lift
 	}
-	private clearance(wall: Solid) {
+	private clearance(wall: Solid, length: number) {
 		// Stalls and sloping roofs also come through as floors. The lens
 		// can come closer to the hero to stay in front of an overhang.
 		const overhead = wall.y1 > this.at.y && (wall.name === 'roof' || wall.name === 'floor' || wall.name === 'stall')
 		// Beside the round tower, only a shoulder view fits on the parapet.
 		if (wall.name === 'house' && wall.radius > 0) return 0.8
-		return overhead ? 1.35 : this.length
+		return overhead ? 1.35 : length
 	}
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
-	private brush(wall: Solid, delta: Vec, ceiling: number) {
+	private brush(wall: Solid, delta: Vec, ceiling: number, length: number) {
 		// Do not treat clear space above a stair or its landing as a wall.
 		if (
 			this.stairs &&
@@ -205,7 +203,7 @@ export class Room {
 		) {
 			return ceiling
 		}
-		const minimum = this.clearance(wall)
+		const minimum = this.clearance(wall, length)
 		const away = apart(wall, this.at)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
@@ -220,7 +218,7 @@ export class Room {
 			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
 			const room = clamp((d - pad) / (radius - pad))
 			const reach = t + (1 - t) * room
-			if (minimum < this.shortest) this.shortest = smaller(this.shortest, larger(minimum, this.length * reach))
+			if (minimum < this.shortest) this.shortest = smaller(this.shortest, larger(minimum, length * reach))
 			limit.value = smaller(limit.value, reach)
 		}
 		return limit.value
@@ -248,8 +246,7 @@ export class Room {
 	// A low orbit can outrun the spring on a hill. Let the lens ride
 	// just above the slope without turning it. At a cliff, find the
 	// last safe point instead of lifting the player out of the picture.
-	settle(out: Vec, delta: Vec, desired: number) {
-		const length = this.length
+	settle(out: Vec, delta: Vec, desired: number, length: number) {
 		const arm = smaller(desired, length * this.groundLimit + 0.65)
 		const eye = out.sum(this.at, delta, arm / length)
 		if (arm === length) return arm
@@ -269,7 +266,7 @@ export class Room {
 		eye.y = larger(eye.y, this.land.ground(eye.x, eye.z) + CLEARANCE)
 		return span.lo
 	}
-	reach(delta: Vec, dt: number, state: {readonly reset: boolean}) {
+	reach(delta: Vec, dt: number, state: {readonly reset: boolean}, length: number) {
 		this.close = this.around.take(this.at, 10, dt)
 		this.climb(delta, dt, state)
 		const end = this.end.sum(this.at, delta)
@@ -277,10 +274,10 @@ export class Room {
 
 		const limit = {value: this.dips(this.at, end)}
 		this.groundLimit = this.stop
-		this.shortest = larger(1.65, this.length * this.groundLimit)
+		this.shortest = larger(1.65, length * this.groundLimit)
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
-				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
+				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value, length))
 			}
 		}
 		return limit.value

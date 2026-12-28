@@ -12,13 +12,14 @@ import {City} from '#rules/city.ts'
 import {Game} from '#rules/game.ts'
 
 export function locate(options: {readonly bytes: ArrayBuffer}) {
-	return {another: () => new City(options.bytes), city: new City(options.bytes)}
+	return {another: () => new City(options.bytes), bytes: options.bytes, city: new City(options.bytes)}
 }
 
 export const running = Effect.fn('Stage.running')(function* (options: {
 	readonly another: () => City
 	readonly canvas: HTMLCanvasElement
 	readonly city: City
+	readonly develop: () => void
 	readonly engine: Engine
 	readonly run: (effect: Effect.Effect<void>) => void
 	readonly screen: HTMLElement
@@ -43,8 +44,11 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 		city: options.city,
 		hands,
 		localGame,
-		sheet: new Sheet(options.canvas, yield* Effect.abortSignal, () => {
-			hands.release()
+		sheet: new Sheet(options.canvas, yield* Effect.abortSignal, {
+			develop: options.develop,
+			release: () => {
+				hands.release()
+			}
 		}),
 		streets
 	}

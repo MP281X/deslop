@@ -105,6 +105,7 @@ export type StretchLight = {
 }
 
 export function fillLight(options: {
+	readonly fog?: number
 	readonly frame: Float32Array
 	readonly night: number
 	readonly palette: Float32Array
@@ -135,6 +136,7 @@ export function fillLight(options: {
 		[Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height), damp],
 		60
 	)
+	options.frame.set([options.fog ?? 0], 79)
 }
 
 // Align the silhouette with the loading brush at every depth. Undo the

@@ -195,6 +195,17 @@ export class Line {
 		scan(larger(0, best.i - 16 * MARK), smaller(this.path.length, best.i + 17 * MARK), MARK)
 		return best
 	}
+	// Where the road is after so many metres, looking along it.
+	spot(metres: number) {
+		const first = this.path[2] ?? 0
+		const i = clamp(Number.round((metres - first) * 2, 0) * MARK, 0, this.path.length - MARK)
+		return {
+			x: this.path[i] ?? 0,
+			y: this.path[i + 6] ?? 0,
+			yaw: this.path[i + 3] ?? 0,
+			z: this.path[Number.increment(i)] ?? 0
+		}
+	}
 	metres(x: number, z: number) {
 		return f64(this.path, this.closest(x, z).i + 2)
 	}

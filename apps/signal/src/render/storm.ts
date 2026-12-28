@@ -1,11 +1,11 @@
 // Bolts live on the shared clock, not the camera. The same strike lights
 // the clouds for everyone and reaches each ear after the sound has travelled.
-import {Array, MutableHashMap, Number, Option, pipe} from 'effect'
+import {Array, MutableHashMap, MutableRef, Number, Option, pipe} from 'effect'
 
 import {weatherDice} from './dice.ts'
-import {hourOf} from './hour.ts'
+import {hourOf, staged} from './hour.ts'
 
-import {smaller} from '#rules/math.ts'
+import {larger, smaller, smooth} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const EVERY = 25
@@ -83,8 +83,22 @@ function single(j: number) {
 	] satisfies Bolt[]
 }
 
+// How hard the wind blows, 0 to 1.
+export function gustOf(t: number) {
+	const puff = smooth(0.5 + 0.5 * Math.sin(t * 0.47 + STORM_SEED) * Math.sin(Number.increment(t * 0.19)), 0.1, 0.9)
+	return Option.match(staged.current, {
+		onNone: () => puff,
+		onSome: sky => smaller(1, 2 * sky.wind * puff + larger(0, Number.decrement(2 * sky.wind)) * (1 - puff))
+	})
+}
+
+const skies = MutableRef.make(staged.current)
 const kept = MutableHashMap.empty<number, readonly Bolt[]>()
 function strikes(k: number, make: (index: number) => readonly Bolt[]) {
+	if (skies.current !== staged.current) {
+		skies.current = staged.current
+		MutableHashMap.clear(kept)
+	}
 	const key = k * 2 + (make === single ? 1 : 0)
 	return pipe(
 		kept,

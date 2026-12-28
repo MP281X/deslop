@@ -19,6 +19,7 @@ import {
 } from 'effect'
 import type {Cause, Tracer} from 'effect'
 
+import type {Result} from '#dev/bench.ts'
 import {f64, forRange, larger} from '#rules/math.ts'
 
 // Short enough to see a stretch of road or one fight, and long enough for its worst 1 % to be a dozen pictures.
@@ -263,6 +264,30 @@ export class Watch {
 	// No picture is due until the next one is made.
 	pauses() {
 		this.last = 0
+	}
+
+	// What the benchmark of Dev mode found, place by place.
+	measured(results: readonly Result[]) {
+		const scene = {...this.scene({ends: false}), mode: 'benchmark', play: this.play}
+		for (const one of results) {
+			const attributes = {
+				...scene,
+				metres: one.metres,
+				'picture.middle': one.middle,
+				'picture.worst1': one.worst,
+				pictures: one.pictures,
+				place: String.toLowerCase(one.name),
+				rate: Number.round(1000 / one.middle, 0),
+				'screen.rate': one.goal,
+				'work.graphics': one.graphics,
+				'work.middle': one.work
+			}
+			this.say(
+				this.tell('Play.benchmark', {attributes, from: performance.now(), ms: one.middle}),
+				`Benchmark ${this.play}: ${attributes.place}, ${attributes.rate} pictures a second`,
+				attributes
+			)
+		}
 	}
 
 	private rest() {

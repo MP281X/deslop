@@ -1,5 +1,5 @@
 // Hour and weather, the same for everybody from the server's clock: a new world starts in sunlight.
-import {Array, Number, Struct, pipe} from 'effect'
+import {Array, MutableRef, Number, Option, Struct, pipe} from 'effect'
 
 import {lerp, smooth} from '#rules/math.ts'
 
@@ -17,6 +17,8 @@ const PARTS = [
 	{minutes: 5, night: 0.24, sun: [-3.36, 0.213]},
 	{minutes: 30, night: 0.04, sun: [-2.86, 0.467]}
 ] as const
+// Day, dusk and moonlight, each half an hour of Dev mode's slider from the next.
+const STAGES = [PARTS[3], PARTS[0], PARTS[1]] as const
 const DUSK = PARTS[0]
 const ENDS = pipe(
 	PARTS,
@@ -28,7 +30,7 @@ function wrapped(value: number, size: number) {
 	return value - size * Math.floor(value / size)
 }
 
-export function hourOf(seconds: number) {
+function clockHour(seconds: number) {
 	const minutes = seconds / 60
 	const now = wrapped(minutes + (ENDS[2] ?? 0), Number.sumAll(Array.map(PARTS, Struct.get('minutes'))))
 	const index = Array.countBy(ENDS, end => now >= end)
@@ -42,4 +44,28 @@ export function hourOf(seconds: number) {
 		rain: smooth(0.5 + (RAIN / 2 - storm) / WET, 0, 1),
 		sun: [lerp(part.sun[0], next.sun[0], share), lerp(part.sun[1], next.sun[1], share)] as const
 	}
+}
+
+// Hour, rain, wind and fog that Dev mode puts in the place of the clock's, 0 to 1 each.
+export const staged = MutableRef.make(
+	Option.none<{readonly fog: number; readonly hour: number; readonly rain: number; readonly wind: number}>()
+)
+
+export function hourOf(seconds: number) {
+	return Option.match(staged.current, {
+		onNone: () => ({fog: 0, wind: 0.5, ...clockHour(seconds)}),
+		onSome: sky => {
+			const late = sky.hour > 0.5
+			const from = late ? STAGES[1] : STAGES[0]
+			const to = late ? STAGES[2] : STAGES[1]
+			const share = sky.hour * 2 - (late ? 1 : 0)
+			return {
+				fog: sky.fog,
+				night: lerp(from.night, to.night, share),
+				rain: sky.rain,
+				sun: [lerp(from.sun[0], to.sun[0], share), lerp(from.sun[1], to.sun[1], share)] as const,
+				wind: sky.wind
+			}
+		}
+	})
 }
