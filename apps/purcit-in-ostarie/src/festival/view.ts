@@ -5,22 +5,22 @@ import type {WebHost} from '@deslop/components/web/page'
 // Past editions, as told by the authors credited under them: nothing here announces this year's.
 const STORY = [
 	{
-		text: 'Come riportare la gente in piazza? A Martignacco la risposta arriva dalla tradizione contadina del purcitâ, la lavorazione del maiale, e dalla festa di San Biagio, il 3\u00A0febbraio.',
+		text: 'Per riportare la gente in piazza, Martignacco unisce la tradizione contadina del purcitâ (la lavorazione del maiale) alla festa di San Biagio, il 3\u00A0febbraio.',
 		title: 'L’idea',
 		year: '1999'
 	},
 	{
-		text: 'A febbraio, nella corte dell’Osteria di Lenot, sotto un tendone di sette metri per dieci, i norcini mostrano il loro mestiere. Tra una degustazione e l’altra c’è spazio per la musica, il teatro e i giochi dei bambini. Da quell’esperienza nasce il Comitato del Purcit in Ostarie.',
+		text: 'A febbraio, nella corte dell’Osteria di Lenot, i norcini mostrano il loro mestiere sotto un tendone di sette metri per dieci. Con le degustazioni ci sono musica, teatro e giochi per i bambini; da lì nasce il Comitato del Purcit in Ostarie.',
 		title: 'La prima festa',
 		year: '2000'
 	},
 	{
-		text: 'Per la decima edizione i macellai del paese scelgono un’etichetta comune per i loro prodotti. La neve accompagna l’inaugurazione e le premiazioni.',
-		title: 'Il decennale sotto la neve',
+		text: 'I macellai del paese scelgono un’etichetta comune per i loro prodotti. Inaugurazione e premiazioni si svolgono sotto la neve.',
+		title: 'La decima edizione',
 		year: '2009'
 	},
 	{
-		text: 'A Martignacco si incontrano ospiti e produttori di altre regioni italiane, dell’Austria, della Slovenia e della Croazia. Nel 2013 la festa conta circa 130 volontari.',
+		text: 'A Martignacco arrivano ospiti e produttori da altre regioni italiane e da Austria, Slovenia e Croazia. Nel 2013 i volontari sono circa 130.',
 		title: 'Oltre confine',
 		year: '2012–2013'
 	}
@@ -32,13 +32,13 @@ const PROGRAMME = [
 		events: [
 			{about: Option.some('Dimostrazioni di lavorazione del maiale'), art: '0 75%', name: 'Il mestiere del norcino'},
 			{
-				about: Option.some('Vecchia parrocchiale di Santa Maria Maggiore e ville del territorio'),
+				about: Option.some('Vecchia parrocchiale di Santa\u00A0Maria\u00A0Maggiore e ville del territorio'),
 				art: '100% 0',
 				name: 'Visite guidate'
 			},
 			{about: Option.some('Presentazione del libro'), art: '0 25%', name: 'Il Purcit dal cjot al camarin'}
 		],
-		title: 'Alla scoperta di Martignacco'
+		title: 'Tradizione e cultura'
 	},
 	{
 		events: [
@@ -53,7 +53,7 @@ const PROGRAMME = [
 			{about: Option.none(), art: '0 50%', name: 'Musica dal vivo'},
 			{about: Option.none(), art: '100% 75%', name: 'Attività per famiglie e bambini'}
 		],
-		title: 'Musica e famiglie'
+		title: 'Per tutti'
 	},
 	{
 		events: [
@@ -66,7 +66,7 @@ const PROGRAMME = [
 
 const MENU = [
 	{about: Option.none(), art: '0 0', name: 'Porchetta alla brace'},
-	{about: Option.none(), art: '50% 0', name: 'Degustazioni e specialità norcine friulane'}
+	{about: Option.none(), art: '50% 0', name: 'Specialità norcine friulane e degustazioni'}
 ] as const
 
 // Each event's name beside its drawing, over what is known of it.
@@ -89,30 +89,30 @@ function drawEvents(
 // The festival's public page: its dates over the illustration, then the programme, the menu and the story in sight.
 export function FestivalPage(h: WebHost) {
 	return h.div.class('page').children(
-		h.header.class('bar').children(
-			h.h1.children(
-				h.img.attrs({
-					alt: 'El Purcît in Ostarie',
-					height: '216',
-					lang: 'fur',
-					src: '/src/festival/wordmark.webp',
-					width: '480'
-				})
-			),
-			h.nav.attr('aria-label', 'Informazioni sulla festa').children(
-				h.a.attr('href', '#programma').children('Programma'),
-				h.a.attr('href', '#menu').children('Menù'),
-				h.a.attr('href', '#storia').children('Storia'),
-				h.a
-					.class('map')
-					.attr('href', 'https://www.google.com/maps/search/?api=1&query=Martignacco%2C+Udine%2C+Italia')
+		h.header
+			.class('bar')
+			.children(
+				h.h1.children(
+					h.img.attrs({
+						alt: 'El Purcît in Ostarie',
+						height: '216',
+						lang: 'fur',
+						src: '/src/festival/wordmark.webp',
+						width: '480'
+					})
+				),
+				h.nav
+					.attr('aria-label', 'Informazioni sulla festa')
 					.children(
-						// A phone names the drawn map; a wide page has room to say what it is for.
-						h.span.class('narrow').children('Mappa'),
-						h.span.class('wide').children('Come arrivare')
+						h.a.attr('href', '#programma').children('Programma'),
+						h.a.attr('href', '#menu').children('Menù'),
+						h.a.attr('href', '#storia').children('Storia'),
+						h.a
+							.class('map')
+							.attr('href', 'https://www.google.com/maps/search/?api=1&query=Martignacco%2C+Udine%2C+Italia')
+							.children('Mappa')
 					)
-			)
-		),
+			),
 		h.main.children(
 			h.div.class('hero').children(
 				// The size keeps the illustration's room while it loads.
@@ -156,7 +156,7 @@ export function FestivalPage(h: WebHost) {
 				.class('story')
 				.attrs({'aria-labelledby': 'storia'})
 				.children(
-					h.h2.attr('id', 'storia').children('La storia'),
+					h.h2.attr('id', 'storia').children('Storia'),
 					...Array.map(STORY, chapter =>
 						h.section.children(
 							h.h3.children(h.span.class('when').children(chapter.year), ' ', chapter.title),
