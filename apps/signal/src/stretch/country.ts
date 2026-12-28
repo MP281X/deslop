@@ -5,6 +5,7 @@ import {grove, patches} from './grove.ts'
 import type {StretchBuildResult} from './spec.ts'
 import {blocks} from './town.ts'
 
+import {indexFaces, noFaces} from '#render/faces.ts'
 import type {DrawCall, TerrainLayer} from '#render/streams.ts'
 import {f64} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -40,12 +41,19 @@ function terrain(source: Parcel, kind: string, origin: Vec3) {
 				balls: bounds(ground.vertex, ground.index, q.first, q.count),
 				planes: planes(ground.vertex, ground.index, q.first, q.count)
 			})),
+			faces: indexFaces(ground.vertex, ground.index, origin),
 			index: Option.some(ground.index),
 			kind,
 			vertex: ground.vertex
 		} satisfies TerrainLayer
 	}
-	return {draws: calls, index: Option.none(), kind, vertex: patches(source, kind, origin)} satisfies TerrainLayer
+	return {
+		draws: calls,
+		faces: noFaces(),
+		index: Option.none(),
+		kind,
+		vertex: patches(source, kind, origin)
+	} satisfies TerrainLayer
 }
 
 export function country(buffer: ArrayBuffer): StretchBuildResult {

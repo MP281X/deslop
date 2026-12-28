@@ -13,6 +13,7 @@ import {
 	pipe
 } from 'effect'
 
+import type {Faces} from './faces.ts'
 import {Side} from './lying.ts'
 import {Movers} from './moving.ts'
 import {FIRST_WORD} from './pack.ts'
@@ -60,6 +61,7 @@ export type DrawCall = {
 
 export type TerrainLayer = {
 	readonly draws: readonly DrawCall[]
+	readonly faces: Faces
 	readonly index: Option.Option<ArrayBuffer | ArrayBufferView>
 	readonly kind: string
 	readonly vertex: ArrayBuffer | ArrayBufferView
