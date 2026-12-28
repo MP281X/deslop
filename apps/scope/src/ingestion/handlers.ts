@@ -13,8 +13,8 @@ import {Ingestion} from './server.ts'
 
 import type {TelemetryError} from '#telemetry/contract.ts'
 
-// Any page, server or phone may export without signing in, as OTLP receivers take it.
-const cors = HttpMiddleware.cors({allowedHeaders: ['content-type'], allowedMethods: ['POST']})
+// Any page, server or phone may export without signing in, as OTLP receivers take it. The exporter names itself, and Safari sends nothing unless that header is allowed too.
+const cors = HttpMiddleware.cors({allowedHeaders: ['content-type', 'user-agent'], allowedMethods: ['POST']})
 
 // An exporter reads the status alone.
 function refused(status: number) {
