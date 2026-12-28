@@ -22,7 +22,7 @@ export type FigurePack = {
 	readonly url: string
 }
 
-type Art = {readonly h: number; readonly levels: number; readonly w: number}
+export type Art = {readonly h: number; readonly levels: number; readonly w: number}
 
 export const CAGED_PACK: FigurePack = {
 	art: SHEET,

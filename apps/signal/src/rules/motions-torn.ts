@@ -1,25 +1,10 @@
 // Torn paper: one sheet, taller than he and as thin as nothing. Seen from its edge it is a line, and no cut meets it.
-import {Array, Record, Struct, pipe} from 'effect'
-
+import {learnt} from './learnt.ts'
 import {smaller} from './math.ts'
 import type {Vec3} from './math.ts'
-import {motion, pose, wholeKeys} from './motion.ts'
-import type {Motion, PoseShape, WholeKey} from './motion.ts'
-import {FOE_MOTIONS} from './motions.ts'
+import {motion, pose} from './motion.ts'
+import type {PoseShape, WholeKey} from './motion.ts'
 
-// They end as it stands.
-const STANDS: readonly string[] = [
-	'broken',
-	'fall',
-	'hop',
-	'hurt',
-	'rebound',
-	'rise',
-	'short0',
-	'short1',
-	'stagger0',
-	'stagger1'
-]
 const GUARD: PoseShape & {readonly palm: Vec3} = {
 	blade: [-78, -58, 0],
 	chest: [0, 4, 0],
@@ -29,32 +14,6 @@ const GUARD: PoseShape & {readonly palm: Vec3} = {
 	palm: [0.36, -0.6, 0.06],
 	place: [0, 0.02, 0]
 }
-
-// A pose of the first enemy in this body: held in one hand, and hardly wrung, for it stays one plane.
-function flat(key: WholeKey) {
-	const [x, y, z] = key.grip
-	return {
-		...key,
-		chest: [key.chest[0] * 0.35, key.chest[1], key.chest[2]],
-		grip: [smaller(x - 0.16, -0.2), y, z],
-		hips: [key.hips[0] * 0.3, key.hips[1], key.hips[2]],
-		palm: [0.42, smaller(y - 0.05, -0.05), z * 0.7]
-	} satisfies WholeKey
-}
-
-function own(of: Motion, options: {readonly stands: boolean}) {
-	const [first, ...rest] = wholeKeys(of.shape.keys)
-	const later = Array.map(rest, flat)
-	const end = Array.reduce(rest, 0, (_, key) => key.t)
-	const keys = options.stands ? [...Array.dropRight(later, 1), {...GUARD, t: end}] : later
-	return motion(of.name, {...of.shape, keys: [flat(first), ...keys]})
-}
-
-const LEARNT = pipe(
-	FOE_MOTIONS,
-	Struct.omit(['beckon', 'reap', 'slam', 'sweep']),
-	Record.map((of, name) => own(of, {stands: Array.contains(STANDS, name)}))
-)
 
 // A corner of it lifts and falls, twice, then the hood goes back.
 const BECKON = motion('beckon', {
@@ -312,4 +271,22 @@ export const TORN_SPENT = pose({
 	palm: [0.3, -0.7, 0.2],
 	place: [0, -0.16, 0]
 })
-export const TORN_MOTIONS = {...LEARNT, beckon: BECKON, line0: LINE0, line1: LINE1, sheet: SHEET}
+export const TORN_MOTIONS = {
+	...learnt({
+		guard: GUARD, // Held in one hand, and hardly wrung, for it stays one plane.
+		takes: (key: WholeKey) => {
+			const [x, y, z] = key.grip
+			return {
+				...key,
+				chest: [key.chest[0] * 0.35, key.chest[1], key.chest[2]],
+				grip: [smaller(x - 0.16, -0.2), y, z],
+				hips: [key.hips[0] * 0.3, key.hips[1], key.hips[2]],
+				palm: [0.42, smaller(y - 0.05, -0.05), z * 0.7]
+			} satisfies WholeKey
+		}
+	}),
+	beckon: BECKON,
+	line0: LINE0,
+	line1: LINE1,
+	sheet: SHEET
+}

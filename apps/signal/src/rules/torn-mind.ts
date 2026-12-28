@@ -164,17 +164,15 @@ export class TornMind extends Mind {
 		const down = him.dead || him.act.def.lying
 		const mine = !down && Math.abs(him.place.y - this.me.place.y) < 1.6 && this.turn() && this.me.clear()
 		if (this.leavesLoad(range) || this.answersThird({mine}) || this.baits(range, {mine})) return
-		if (this.me.act.on) {
-			this.during(this.me.act, range, to)
-			return
-		}
-		if (range < 5 && this.seizes(range)) {
-			this.line()
-			return
-		}
+		if (this.me.act.on) this.during(this.me.act, range, to)
+		else if (range < 5 && this.seizes(range)) this.line()
+		else this.moves(range, to, {down, mine})
+	}
+
+	private moves(range: number, to: number, turn: Turn & {readonly down: boolean}) {
 		const nth = this.rank(range)
-		if (this.fedUp({mine})) return
-		if (down) {
+		if (this.fedUp(turn)) return
+		if (turn.down) {
 			this.waits(range, to)
 			return
 		}
@@ -182,9 +180,9 @@ export class TornMind extends Mind {
 			this.slides()
 			return
 		}
-		if (mine && this.strikes(range, to, nth)) return
+		if (turn.mine && this.strikes(range, to, nth)) return
 		if (nth > 0 && range < 7) this.standsOut(range, to)
-		else this.move(range, to, {mine})
+		else this.move(range, to, turn)
 	}
 
 	// It sees a loaded blow let go, and most times it is already a line.
@@ -238,16 +236,25 @@ export class TornMind extends Mind {
 	}
 
 	private unfold(act: Act, range: number, to: number) {
-		const [from, till] = act.def.stretch
+		const till = act.def.stretch[1]
 		if (act.t < act.def.track) this.me.faceTo(to - (this.me.thin === 0 ? 1 : this.me.thin) * QUARTER)
-		if (act.t < from) act.goesAt(1 - 0.3 * this.me.tired)
-		else if (act.t < till) act.goesAt(this.me.pierced ? 2 : (till - from) / act.reach)
-		else act.goesAt(1)
+		act.goesAt(this.pace(act))
 		if (act.t > act.def.spin.from + 0.05) this.me.turnThin(0)
 		const late = act.t < act.def.touch ? clamp((range - REACHES) * 8, -2, 5.5) : 0
 		const speed = act.t < till ? clamp((range - REACHES - 0.5) * 5, -1.5, DRIFTS) : late
 		this.me.want.put(exactSin(to) * speed, 0, exactCos(to) * speed)
-		if (act.t <= 1.6 || act.t > 1.6 + DT) return
+		if (act.t > 1.6 && act.t <= 1.6 + DT) this.lingers()
+	}
+
+	// As a line it waits as long as it chose to, but not once a blade went through beside it.
+	private pace(act: Act) {
+		const [from, till] = act.def.stretch
+		if (act.t < from) return 1 - 0.3 * this.me.tired
+		if (act.t >= till) return 1
+		return this.me.pierced ? 2 : (till - from) / act.reach
+	}
+
+	private lingers() {
 		this.again = this.dice.roll() < 0.38
 		// Wide open for a second, but not for a loaded blow that it sees coming.
 		if (this.me.foe.act.name !== 'heavy' || this.dice.roll() >= 0.6) return
