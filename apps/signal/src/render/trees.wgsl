@@ -45,29 +45,34 @@ fn treeLeaf(id:u32,i:u32,shade:bool)->Leaf{
  return Leaf(clipOf(w,shade),w,treeTurn(t,n0),vec4f(v.xy,by,seed),vec2f(select(treeOpen(t,k,c.xyz,p,seed),1.,fall),select(length(c.xyz)*.6,1.,fall)),ti);
 }
 @vertex fn treeLeafy(@location(0) id:u32,@builtin(vertex_index) i:u32)->Leaf{return treeLeaf(id,i,false);}
-// Four tones: dark, its own, lit, and a few bright ones. k: how the leaf faces, s: how much sun comes there
-fn treeTone(t:Tree,k:Kind,w:vec3f,face:f32,s:f32,fw:f32,seed:f32)->vec3f{
- var c=mix(k.l0.rgb,k.l1.rgb,smoothstep(-.02-fw,-.02+fw,face));let open=smoothstep(.42,.70,s);
- c=mix(c,k.l2.rgb,smoothstep(.40-fw,.40+fw,face)*open);c=mix(c,k.tip.rgb,step(.885,seed)*smoothstep(.45-fw,.45+fw,face)*open);
+// Four tones with unified 3-tier ramp + translucent backlit foliage (zero hardcoded region boxes).
+fn treeTone(t:Tree,k:Kind,w:vec3f,n:vec3f,face:f32,s:f32,fw:f32,seed:f32,openCrown:f32)->vec3f{
+ var c=mix(k.l0.rgb,k.l1.rgb,smoothstep(-.05-fw,-.05+fw,face));let open=smoothstep(.38,.68,s);
+ c=mix(c,k.l2.rgb,smoothstep(.38-fw,.38+fw,face)*open);c=mix(c,k.tip.rgb,step(.885,seed)*smoothstep(.44-fw,.44+fw,face)*open);
  c*=1.+t.shape.w*vec3f(1.,.35,-.5);
- c*=mix(shaded()*1.45,sunlit(),.30+.70*s);
- if(w.z>107.&&w.z<195.&&w.x<100.){
-  c+=vec3f(.097,.134,.161)*(1.-s)+k.l2.rgb*.47*step(.79,seed)*(1.-s);
- }return c+k.l1.rgb*sunlit()*backlight(w)*s*.30;
+ let hemi=smoothstep(-.08,.12,.55*n.y+.30*openCrown+.20*face);
+ let darkT=shaded()*pal.dark.rgb*2.1;
+ let midT=shaded()*pal.mid.rgb*1.65+pal.bounce.rgb*.22;
+ let litT=sunlit()*pal.lit.rgb;
+ c*=mix(mix(darkT,midT,hemi),litT,open);
+ // Translucent backlit leaf transmission: warm subsurface scatter when looking toward the sun or through thin outer crown.
+ let trans=foliageTranslucency(w,n,s,openCrown);
+ let leafGlow=mix(k.l1.rgb,pal.foliage.rgb,.48)*sunlit();
+ return c+leafGlow*trans;
 }
 // Dusk is calm: no blacks, no glare, a breath of violet, as measured on settled.jpg
-fn treeCalm(c:vec3f)->vec3f{let k=smoothstep(.1,.5,hour())*(1.-smoothstep(.7,1.,hour()));return mix(c,c*vec3f(.70,.66,.70)+vec3f(.10,.030,.035),k);}
+fn treeCalm(c:vec3f)->vec3f{let k=smoothstep(.1,.5,hour())*(1.-smoothstep(.7,1.,hour()));return mix(c,c*vec3f(.74,.69,.74)+vec3f(.08,.025,.032),k);}
 @fragment fn treeLeafPaint(a:Leaf)->@location(0) vec4f{
  takeSide(a.w);let t=trees[a.tree];let kd=treeKinds[u32(t.more.w)];let n=normalize(a.n);let p=a.p.xy;let seed=a.p.w;
  let k=dot(n,frame.sun.xyz)*.6+a.p.z*.35+(seed-.5)*.5;let fw=max(fwidth(k),.02);
  var s=a.lit.x;if(t.more.z>0.){let map=sunlight(a.w+n*.12,n);s=mix(s,max(a.lit.x*.62,min(map,.25+.75*smoothstep(0.,.3,a.lit.x))),t.more.z);}
  s=mix(s,.4,select(frame.mode.y,0.,clearSky));
- var c=treeTone(t,kd,a.w,k,s,fw,seed)*mix(vec3f(.50,.46,.60),vec3f(1.),smoothstep(.0,.62,a.lit.x+.35*(a.lit.y-.6)));
+ var c=treeTone(t,kd,a.w,n,k,s,fw,seed,a.lit.x)*mix(vec3f(.56,.52,.68),vec3f(1.),smoothstep(.0,.62,a.lit.x+.35*(a.lit.y-.6)));
  let mid=p.y+.065*sin(p.x*3.+seed*8.);let aa=max(.018,fwidth(mid)*.59);let width=clamp(.060-.046*(p.x+.5),.004,.07);
  let stem=(1.-smoothstep(width-aa,width+aa,abs(mid)))*smoothstep(.44,.77,seed)*(1.-smoothstep(.24,.84,p.x));
  let lit=smoothstep(.17,.61,lum(c));let facet=smoothstep(-aa,aa,mid);
  let notch=(1.-smoothstep(.042-aa,.042+aa,abs(p.x-.12-.96*abs(p.y))))*step(.82,seed);
- c*=.86+.19*facet;c=mix(c,mix(kd.l0.rgb*.5,mix(kd.tip.rgb,vec3f(1.,.95,.8),.35)*sunlit(),lit),max(stem,notch)*.75*(1.-.7*t.more.x));
+ c*=.88+.18*facet;c=mix(c,mix(kd.l0.rgb*.5,mix(kd.tip.rgb,vec3f(1.,.95,.8),.35)*sunlit(),lit),max(stem,notch)*.70*(1.-.7*t.more.x));
  c=treeCalm(c);
  if(!paintOnly&&rent<.63){c=stitchAt(c,gardenInk(c,a.w,kd.l1.r>.7));}
  return vec4f(air(c,a.w),1.);
@@ -89,9 +94,9 @@ fn corePaint(a:Leaf)->vec4f{
  let q=turned(vec2f(p.x+.7*p.z,p.y-.35*p.z),.55+.5*sin(p.x*1.3+p.z))/(.15*(1.+1.3*t.more.x));
  let g=vec2f(q.x*.55+q.y,q.x*.55-q.y);let own=dice2(floor(g)+vec2f(37.*t.more.y,11.));
  let face=dot(n,frame.sun.xyz)*.6+n.y*.35+(own.r-.5)*.72;let s=mix(clamp(a.lit.x+(own.g-.5)*.34,0.,1.),.4,select(frame.mode.y,0.,clearSky));
- let tone=treeTone(t,kd,a.w,face,s,.04,own.b)*mix(vec3f(.50,.46,.60),vec3f(1.),smoothstep(0.,.62,a.lit.x+.14));
- let deep=kd.deep.rgb*(.85+.4*own.r)*mix(shaded()*1.6,sunlit(),.25);
- var c=treeCalm(mix(deep+select(vec3f(0.),vec3f(.058,.093,.104),a.w.z>107.&&a.w.z<195.&&a.w.x<100.),tone*.90,smoothstep(.06,.45,t.more.x)));
+ let tone=treeTone(t,kd,a.w,n,face,s,.04,own.b,a.lit.x)*mix(vec3f(.56,.52,.68),vec3f(1.),smoothstep(0.,.62,a.lit.x+.14));
+ let deep=kd.deep.rgb*(.85+.4*own.r)*mix(shaded()*pal.dark.rgb*2.1,sunlit()*pal.lit.rgb,.25);
+ var c=treeCalm(mix(deep,tone*.92,smoothstep(.06,.45,t.more.x)));
  if(!paintOnly&&rent<.63){c=stitchAt(c,gardenInk(c,a.w,kd.l1.r>.7));}
  return vec4f(air(c,a.w),1.);
 }
@@ -117,9 +122,10 @@ fn trunkPaint(a:Bark)->vec4f{
  let bare=smoothstep(.45,.55,a.p.w+g.g*.25);let plates=smoothstep(.47,.53,noise4(q*vec2f(5.,2.1)+3.).r);
  var al=mix(kd.bark.rgb,mix(vec3f(.40,.165,.11),vec3f(.49,.23,.14),plates),bare*select(.0,1.,a.p.w>.8));al=mix(al,al*vec3f(1.42,1.12,1.),plates*step(.3,a.p.w)*step(a.p.w,.8));
  if(a.p.w>1.5){al=vec3f(.60,.29,.17)*(.92+.16*plates);}
- var c=al*(1.+g.g*.35)*mix(shaded()*.95,sunlit()*1.18,s);
- let away=smoothstep(-.12,-.62,dot(n,frame.sun.xyz)+g.g*.55);let brink=mix(.60,.49,away);
- c=mix(c,pal.line.rgb,max(smoothstep(brink,brink+.06,cut)*mix(.85,.5,s)*(1.-t.more.x),away*.46));c*=mix(.72,1.,smoothstep(.0,.5,a.p.y));
+ let laid=layPigment(al*(1.+g.g*.28),n,s,mix(.72,1.,smoothstep(.0,.5,a.p.y)),g.r*.4,0.,a.p.y,anyLamp(a.w,n,al),frame.sun.xyz,sunlit(),shaded(),deepest(),select(frame.mode.y,0.,clearSky),hour());
+ var c=vec3f(laid.colour);
+ let away=smoothstep(-.12,-.62,dot(n,frame.sun.xyz)+g.g*.55);let brink=mix(.64,.53,away);
+ c=mix(c,pal.line.rgb,max(smoothstep(brink,brink+.06,cut)*mix(.58,.32,s)*(1.-t.more.x),away*.30));
  if(!paintOnly&&rent<.63){c=stitchAt(c,gardenInk(c,a.w,false));}
  return vec4f(air(c,a.w),1.);
 }

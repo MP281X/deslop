@@ -2,12 +2,15 @@ enable f16; diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
- lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,bolt:vec4f,wind:vec4f,cage:array<vec4f,2>
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,bolt:vec4f,wind:vec4f,cage:array<vec4f,2>,
+ farLightVP:mat4x4f
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
 struct Palette{
   s0:vec4f,s1:vec4f,s2:vec4f,c0:vec4f,c1:vec4f,line:vec4f,
+  lit:vec4f,mid:vec4f,dark:vec4f,bounce:vec4f,mist:vec4f,
+  waterLow:vec4f,waterMid:vec4f,waterHigh:vec4f,foam:vec4f,foliage:vec4f,
 }
 
 @group(0) @binding(1) var coreNoise:texture_2d<f32>;
@@ -129,6 +132,22 @@ fn coreLightUV(p:vec3f)->vec3f{
  return (frame.lightVP*vec4f(p,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-.000066);
 }
 @group(0) @binding(16) var mobile:texture_depth_2d;
+@group(0) @binding(19) var farStatic:texture_depth_2d;
+fn farSunlight(w:vec3f,n:vec3f)->f32{
+ let nl=max(0.,dot(n,frame.sun.xyz));
+ let biasN=mix(.72,.30,nl);
+ let p=(frame.farLightVP*vec4f(w+n*biasN,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-.0016);
+ let edge=max(abs(p.x-.5),abs(p.y-.5));
+ if(edge>.5||p.z<0.||p.z>1.){return 1.;}
+ let t=1./1024.;
+ let s=(
+  textureSampleCompareLevel(farStatic,corePCF,p.xy+vec2f(t,0.),p.z)+
+  textureSampleCompareLevel(farStatic,corePCF,p.xy-vec2f(t,0.),p.z)+
+  textureSampleCompareLevel(farStatic,corePCF,p.xy+vec2f(0.,t),p.z)+
+  textureSampleCompareLevel(farStatic,corePCF,p.xy-vec2f(0.,t),p.z)
+ )*.25;
+ return mix(s,1.,smoothstep(.40,.49,edge));
+}
 fn openSky(w:vec3f,n:vec3f)->f32{
  let p=coreLightUV(w+n*.019);
  if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
@@ -136,16 +155,19 @@ fn openSky(w:vec3f,n:vec3f)->f32{
 }
 fn sunlight(w:vec3f,n:vec3f)->f32{
  let p=coreLightUV(w+n*.013);
- if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
+ let edge=max(abs(p.x-.5),abs(p.y-.5));
+ if(edge>=.49||p.z<0.||p.z>1.){return farSunlight(w,n);}
  let staticLight=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);
- if(staticLight==0.){return 0.;}
- return min(openSky(w,n),staticLight);
+ let near=select(min(openSky(w,n),staticLight),0.,staticLight==0.);
+ let blend=smoothstep(.37,.48,edge);
+ if(blend<=0.){return near;}
+ return mix(near,farSunlight(w,n),blend);
 }
 fn coreProbe(uv:vec3f,face:f32)->vec3f{
  return textureSampleLevel(coreRoom,coreRepeat,vec3f(uv.xy,(uv.z+face)/6.),0.).rgb*3.;
 }
 fn lampGain(w:vec3f)->f32{
- let rise=.20+.40*smoothstep(-5.3,3.8,w.x-frame.me.x)+.051*smoothstep(-5.,.3,w.z-frame.me.z);
+ let rise=.24+.18*(noise4(w.xz*.07).r-.5);
  return smoothstep(rise,rise+.22,frame.mode.z)+.52*frame.mode.y;
 }
 fn coreLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{
@@ -187,23 +209,30 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
 }
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
- let d=distance(frame.eye.xyz,world);
+ let ray=world-frame.eye.xyz;
+ let d=length(ray);
  let side=coreWipe(world);
  if(d<=7.&&(side==1.||frame.mode.y==0.)){return murky(colour*1.076-.045,d,side);}
- let base=1.-smoothstep(.0,3.8,foundation(world));
+ let heightAbove=max(0.,world.y-pal.bounce.w);
+ let valley=exp(-heightAbove*.072);
  let rain=frame.mode.y;
  let night=frame.mode.z*side;
- let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;
+ let density=pal.mist.w;
+ let midMist=smoothstep(18.,115.,d)*valley*(.24+.30*rain)*density;
+ let farMist=smoothstep(65.,380.,d)*(.38+.30*valley)*density+smoothstep(220.,900.,d)*.32;
+ let mistAmt=min(.90-.38*smoothstep(500.,3000.,d),midMist+farMist);
  // Red on paper stays red far away and never turns pink.
  let plain=mix(1.-smoothstep(.12,.35,max(colour.r,max(colour.g,colour.b))-min(colour.r,min(colour.g,colour.b))),1.,side);
- let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*frame.key.rgb;
+ let sunPhase=pow(clamp(dot(ray/max(d,.001),frame.sun.xyz)*.5+.5,0.,1.),3.5);
+ let backlit=frame.key.rgb*sunPhase*(.22+.24*valley)*(1.-.80*rain)*(1.-.62*night);
+ let tint=mix(frame.fog.rgb,pal.mist.rgb,.62)*(.92+.14*valley)+backlit+night*(.032+.09*valley)*frame.key.rgb;
  let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,side);
- var result=mix(colour,fog,min(.92-.44*smoothstep(500.,3000.,d),mist*.32)*plain);
- let weight=smoothstep(7.,10.,d)*plain;
- let light=(.016+.020*base+.0425*mix(smoothstep(2.6,4.,world.x-frame.me.x),.5,smoothstep(16.,40.,d)))*weight*(1.-.86*rain)*(1.-.46*night);
- result+=mix(vec3f(.46),frame.key.rgb,side)*light*(1.-result*.74);
+ var result=mix(colour,fog,mistAmt*plain);
+ let weight=smoothstep(10.,28.,d)*plain;
+ let scatter=(.014+.022*valley+.032*sunPhase)*weight*(1.-.86*rain)*(1.-.46*night);
+ result+=mix(vec3f(.46),frame.key.rgb,side)*scatter*(1.-result*.74);
  let wash=(1.-side)*(1.-.65*night)*rain;
- result=mix(result*(1.-wash*.137),vec3f(.95),wash*weight*(.11+.28*base));
+ result=mix(result*(1.-wash*.137),vec3f(.95),wash*weight*(.11+.28*valley));
  result=result*1.076-.045;
  return murky(result,d,side);
 }

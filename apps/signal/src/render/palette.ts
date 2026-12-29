@@ -2,6 +2,8 @@
 import {MutableRef, Number, Predicate} from 'effect'
 import type {Option} from 'effect'
 
+import {fillBiome} from './biome.ts'
+
 import {f32, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -84,8 +86,8 @@ const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
 	'uInkC'
 ]
 
-// Numbers in what all the shaders share about one picture.
-export const FRAME = 308
+// Numbers in what all the shaders share about one picture (308 + 16 for far sun cascade matrix).
+export const FRAME = 324
 
 type LightPalette = {
 	readonly uC0: Vec3
@@ -110,6 +112,7 @@ export type StretchLight = {
 export function fillLight(options: {
 	readonly fog?: number
 	readonly frame: Float32Array
+	readonly metres?: number | undefined
 	readonly night: number
 	readonly palette: Float32Array
 	readonly rain: number
@@ -140,6 +143,7 @@ export function fillLight(options: {
 		60
 	)
 	options.frame.set([options.fog ?? 0], 79)
+	fillBiome({metres: options.metres ?? 0, night: options.night, palette: options.palette, rain: options.rain})
 }
 
 // Align the silhouette with the loading brush at every depth. Undo the
@@ -160,6 +164,7 @@ function centreDrawing(share: number, aspect: number, view: Float32Array, back: 
 // X east, Y up, Z south: screen right is forward cross up (exact projection from lab/style/walk/index.js).
 export function projectMatrix(options: {
 	readonly aspect: number
+	readonly depth?: number
 	readonly eye: Vec3
 	readonly fov: number
 	readonly gate?: number
@@ -185,7 +190,8 @@ export function projectMatrix(options: {
 		return p[0] * options.eye[0] + p[1] * options.eye[1] + p[2] * options.eye[2]
 	}
 	const near = options.near ?? 0.1
-	const mA = span > 0 ? 1 / 220 : 14_000 / (14_000 - near)
+	const orthoDepth = options.depth ?? 220
+	const mA = span > 0 ? 1 / orthoDepth : 14_000 / (14_000 - near)
 	const mB = span > 0 ? 0 : -near * mA
 	forRange(0, 3, j => {
 		const rj = r[j] ?? 0

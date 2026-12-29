@@ -1,7 +1,7 @@
 // One book of corners. In a combined draw the low half of an index points
 // into the book and the high half names a piece (plus one). A zero high
 // half leaves the shader free to read a complete instanced run instead.
-import {Array, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {FIRST_WORD} from './pack.ts'
 import type {ResidentBlock} from './streams.ts'
@@ -92,9 +92,9 @@ export function patch(x: number, y: number, z: number, size: number, height: num
 	return (a, b, c, r) => Math.abs(a - x) < size + r && Math.abs(c - z) < size + r && Math.abs(b - y) < height + r
 }
 
-export function sunlight(m: Float32Array): BallTest {
+export function sunlight(m: Float32Array, span = 29): BallTest {
 	return (x, y, z, r) => {
-		const limit = 1 + r / 29
+		const limit = 1 + r / span
 		return (
 			Math.abs(f32(m, 0) * x + f32(m, 4) * y + f32(m, 8) * z + f32(m, 12)) < limit &&
 			Math.abs(f32(m, 1) * x + f32(m, 5) * y + f32(m, 9) * z + f32(m, 13)) < limit
@@ -233,11 +233,20 @@ export class Faces {
 			(phase === 1 || phase === 8) && shape === this.shapes[0] ? this.sides(b, id, phase, shape.faces) : shape.faces
 		)
 	}
-	project(pass: Brush, b: ResidentBlock, view: MapView, phase: number, code = 0, part = -1) {
+	project(
+		pass: Brush,
+		b: ResidentBlock,
+		view: MapView,
+		phase: number,
+		code = 0,
+		slice: Option.Option<{readonly part: number; readonly parts: number}> = Option.none()
+	) {
 		const start = this.written
+		const part = Option.match(slice, {onNone: Function.constant(-1), onSome: Struct.get('part')})
+		const parts = Option.match(slice, {onNone: Function.constant(4), onSome: Struct.get('parts')})
 		for (const bin of b.regions.bins) {
 			if (view.sees(bin.x + b.origin[0], bin.y + b.origin[1], bin.z + b.origin[2], bin.side)) {
-				for (const id of bin.ids) if (part < 0 || id % 4 === part) this.pick(b, view, id, phase)
+				for (const id of bin.ids) if (part < 0 || id % parts === part) this.pick(b, view, id, phase)
 			}
 		}
 		this.flush(pass, start, code)

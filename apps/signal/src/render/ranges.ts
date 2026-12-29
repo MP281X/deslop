@@ -98,7 +98,7 @@ export class Ranges {
 			cursor.p += 4
 		}
 	}
-	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest, part = -1, eye = Option.none<Vec3>()) {
+	clip(layer: ResidentTerrain, draw: DrawCall, sees: BallTest, part = -1, eye = Option.none<Vec3>(), parts = 4) {
 		if (draw.balls.byteLength === 0) return this.append(layer, draw)
 		if (this.used + draw.count > this.indices.length) return false
 		const keep = (from: number, to: number) => {
@@ -108,11 +108,12 @@ export class Ranges {
 		const at = {from: draw.first, i: 0, next: draw.first}
 		const b: Float32Array = draw.balls
 		const end = draw.first + draw.count
+		const stride = parts * 4
 		while (at.i < b.length) {
 			const p: number = at.i
 			const to = smaller(end, at.next + PACKET)
 			if (
-				(part >= 0 && p % 16 !== 4 * part) ||
+				(part >= 0 && p % stride !== 4 * part) ||
 				!sees(f32(b, p), f32(b, Number.increment(p)), f32(b, p + 2), f32(b, p + 3) + 0.2)
 			) {
 				if (at.next > at.from) keep(at.from, at.next)
@@ -145,7 +146,8 @@ export function groundView(
 	eye: readonly [number, number, number, ...number[]],
 	phase: number,
 	stamp: Option.Option<{readonly x: number; readonly z: number}>,
-	sees: BallTest
+	sees: BallTest,
+	reach = 26
 ) {
 	const [ox, oy, oz] = origin
 	const [x, y, z0] = eye
@@ -156,7 +158,7 @@ export function groundView(
 				s => Math.abs(a + ox - s.x * 4 - 2) <= r + 2 && Math.abs(c + oz - s.z * 4 - 2) <= r + 2
 			)
 		}
-		if (phase === 1) return (a + ox - x) ** 2 + (c + oz - z0) ** 2 <= (r + 26) ** 2
+		if (phase === 1 || phase === 6 || phase === 7) return (a + ox - x) ** 2 + (c + oz - z0) ** 2 <= (r + reach) ** 2
 		return sees(a + ox - x, b + oy - y, c + oz - z0, r)
 	}
 }

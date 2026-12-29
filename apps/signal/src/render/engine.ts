@@ -1,8 +1,9 @@
 import {
 	Array,
 	Effect,
-	Function,
 	Fiber,
+	Function,
+	HashMap,
 	MutableHashMap,
 	MutableRef,
 	Number,
@@ -18,6 +19,7 @@ import {
 } from 'effect'
 
 import {Air} from './air.ts'
+import {PALETTE} from './biome.ts'
 import {Faces, boxMasks, lantern, patch, sunlight} from './bundle.ts'
 import type {BallTest, GpuShape} from './bundle.ts'
 import {createCast} from './cast.ts'
@@ -30,6 +32,8 @@ import {CutSides} from './cut-sides.ts'
 import {paintDistance} from './distance-paint.ts'
 import type {DistancePaint} from './distance-paint.ts'
 import {Distance} from './distance.ts'
+import {Gtao} from './gtao.ts'
+import type {GtaoTargets} from './gtao.ts'
 import {hourOf} from './hour.ts'
 import {Lists} from './lists.ts'
 import type {Reach} from './lists.ts'
@@ -54,12 +58,13 @@ import {WIND} from './storm.ts'
 import {StreamStats, bindCorners, createStreams} from './streams.ts'
 import type {ResidentBlock, ResidentSlot, StretchRenderBody} from './streams.ts'
 import {STROKE_ROW} from './stroke-rows.ts'
-import {Sun} from './sun.ts'
+import {FAR_SPAN, Sun} from './sun.ts'
 import {Tape} from './tape.ts'
 import type {Brush} from './tape.ts'
 import {Trees} from './trees.ts'
 import type {Ground} from './trees.ts'
 import treeWgsl from './trees.wgsl?raw'
+import {Waterfalls} from './waterfall.ts'
 
 import {clamp, f32, forRange, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -138,6 +143,7 @@ export type DrawOptions = {
 	// Last thing over the picture.
 	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
 	readonly line?: number
+	readonly metres?: number
 	readonly motes?: number
 	readonly plane?: readonly [number, number, number, number]
 	// Of the server's clock, which tells the hour and the weather.
@@ -200,6 +206,7 @@ type ScreenTargets = {
 	readonly attachments: readonly GPUTexture[]
 	readonly glass: GPUTexture
 	readonly glassZ: GPUTexture
+	readonly gtao: GtaoTargets
 	readonly h: number
 	readonly mirrorGroup: GPUBindGroup
 	readonly msaa: GPUTexture
@@ -677,6 +684,103 @@ function emitTerrainDraw(options: {
 	}
 }
 
+function drawTerrainArea(options: {
+	readonly area: ResidentSlot
+	readonly bakeLand: GPURenderPipeline
+	readonly charts: GPUBindGroup
+	readonly eye: Vec3
+	readonly family: Readonly<Record<string, GPURenderPipeline>>
+	readonly hills: Readonly<Record<string, GPUBindGroup>>
+	readonly inside: BallTest
+	readonly isSunPhase: boolean
+	readonly localEye: Option.Option<Vec3>
+	readonly part: number
+	readonly parts: number
+	readonly pass: Brush
+	readonly phase: number
+	readonly pigments: readonly GPURenderPipeline[]
+	readonly ranges: Ranges
+	readonly soil: GPURenderPipeline
+	readonly stamp: Option.Option<StampSlot>
+	readonly sunState: Sun
+	readonly terrainDepth: GPURenderPipeline
+	readonly terrainHeightPipe: GPURenderPipeline
+}) {
+	const depthStage = options.phase === 6 ? options.terrainHeightPipe : options.terrainDepth
+	const layers = Array.filter(options.area.layers, layer => {
+		if (options.phase === 0) return layer.kind !== 'pen' && layer.kind !== 'spray'
+		if (options.phase === 3) return layer.kind === 'pen' || layer.kind === 'spray'
+		return layer.kind === 'land'
+	})
+	for (const layer of layers) {
+		const nonDepthPipeline = options.phase === 2 ? options.bakeLand : (options.family[layer.kind] ?? options.soil)
+		const layerPipeline = options.isSunPhase ? depthStage : nonDepthPipeline
+		const paintLand = options.phase === 0 && layer.kind === 'land'
+		const batch = {pigment: -1, start: options.ranges.start()}
+		forRange(0, layer.draws.length, drawIdx => {
+			const q = layer.draws[drawIdx]
+			if (
+				Predicate.isUndefined(q) ||
+				!(options.phase === 1 ? options.sunState.visible(q) : q.visible) ||
+				q.count <= 0
+			) {
+				return
+			}
+			const dist = MutableRef.make(0)
+			if (
+				!Option.match(q.c, {
+					onNone: Function.constTrue,
+					onSome: center => {
+						const r = Number.increment(q.r)
+						if (!options.inside(center[0], center[1], center[2], r)) return false
+						if (options.isSunPhase || options.phase === 2) return true
+						const dx = options.area.origin[0] + center[0] - options.eye[0]
+						const dy = options.area.origin[1] + center[1] - options.eye[1]
+						const dz = options.area.origin[2] + center[2] - options.eye[2]
+						dist.current = Math.hypot(dx, dy, dz) - r
+						const penCutoff = PEN_CUTOFFS[q.ring] ?? 90
+						return !(
+							(layer.kind === 'grass' && dist.current > 128) ||
+							(layer.kind === 'pen' && dist.current > Number.min(150, penCutoff))
+						)
+					}
+				})
+			) {
+				return
+			}
+			const pigment = paintLand ? q.pigment : 0
+			if (batch.pigment !== pigment) {
+				const selected = pigment === 0 ? layerPipeline : (options.pigments[pigment] ?? options.soil)
+				options.ranges.draw(options.pass, batch.start)
+				batch.start = options.ranges.start()
+				options.pass.setPipeline(selected)
+				options.pass.setBindGroup(1, options.area.land)
+				if (options.phase === 2) {
+					Option.map(options.stamp, s => {
+						options.pass.setBindGroup(2, s.bind)
+					})
+				}
+				if (paintLand) {
+					options.pass.setBindGroup(
+						2,
+						pipe(
+							options.area.key,
+							Option.flatMap(key => Record.get(options.hills, key)),
+							Option.getOrElse(() => options.charts)
+						)
+					)
+				}
+				bindCorners(options.pass, layer)
+				batch.pigment = pigment
+			}
+			if (!options.ranges.clip(layer, q, options.inside, options.part, options.localEye, options.parts)) {
+				emitTerrainDraw({dist: dist.current, layer, pass: options.pass, q})
+			}
+		})
+		options.ranges.draw(options.pass, batch.start)
+	}
+}
+
 function findNextStampTile(options: {
 	readonly addresses: readonly TileAddress[]
 	readonly ax: number
@@ -864,6 +968,7 @@ function submitFramePasses(options: {
 	readonly faces: Faces
 	readonly frame: Float32Array
 	readonly glass?: ((pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void) | undefined
+	readonly gtao: Gtao
 	readonly haloPipe: GPURenderPipeline
 	readonly isWet: boolean
 	readonly lightRoomPipe: GPUComputePipeline
@@ -897,6 +1002,7 @@ function submitFramePasses(options: {
 	readonly targets: ScreenTargets
 	readonly trees: Option.Option<Trees>
 	readonly view: Float32Array<ArrayBuffer>
+	readonly waterfalls: Waterfalls
 	readonly weatherPipe: GPURenderPipeline
 	readonly wipe: GPURenderPipeline
 }) {
@@ -914,7 +1020,14 @@ function submitFramePasses(options: {
 			}
 			options.drawBlocks(pass, 1, Option.none())
 		},
-		contact => options.drawBlocks(contact, 6, Option.none())
+		farPass => {
+			options.drawTerrain(farPass, 7, Option.none())
+			options.drawBlocks(farPass, 7, Option.none())
+		},
+		contact => {
+			options.drawBlocks(contact, 6, Option.none())
+			options.drawTerrain(contact, 6, Option.none())
+		}
 	)
 	const motionPass = options.encoder.beginRenderPass({
 		colorAttachments: [],
@@ -969,13 +1082,12 @@ function submitFramePasses(options: {
 		colorAttachments: [
 			{
 				loadOp: 'clear',
-				resolveTarget: options.context.getCurrentTexture().createView(),
+				resolveTarget: options.targets.gtao.scene.createView(),
 				storeOp: 'discard',
 				view: options.targets.msaa.createView()
 			}
 		],
-		depthStencilAttachment: depthView(options.targets.z, {store: false}),
-		...Option.match(options.clock, {onNone: Record.empty, onSome: clock => ({timestampWrites: clock.ends()})})
+		depthStencilAttachment: depthView(options.targets.z, {store: true})
 	})
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	const covered = f32(options.frame, 83) > 0
@@ -984,6 +1096,7 @@ function submitFramePasses(options: {
 	options.tapes.blocks.play(mainPass)
 	options.tapes.plants.play(mainPass)
 	options.tapes.land.play(mainPass)
+	options.waterfalls.draw(mainPass, options.targets.paperGroup)
 	options.tapes.shadows.play(mainPass)
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	mainPass.setPipeline(options.skyPipe)
@@ -1017,6 +1130,13 @@ function submitFramePasses(options: {
 	}
 	if (Predicate.isNotUndefined(options.glass)) options.glass(mainPass, options.view)
 	mainPass.end()
+
+	options.gtao.run({
+		encoder: options.encoder,
+		endStamp: Option.map(options.clock, clock => clock.ends()),
+		out: options.context.getCurrentTexture().createView(),
+		targets: options.targets.gtao
+	})
 }
 
 function prepareAreaBlocks(options: {
@@ -1341,7 +1461,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 15, sampler: {type: 'non-filtering'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 17, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 18, texture: {}, visibility: GPUShaderStage.FRAGMENT}
+			{binding: 18, texture: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 19, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
 
@@ -1428,6 +1549,16 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	]
 	const mist: GPUVertexBufferLayout[] = [
 		{arrayStride: 16, attributes: [{format: 'float32x4', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
+	]
+	const waterfallRow: GPUVertexBufferLayout[] = [
+		{
+			arrayStride: 32,
+			attributes: [
+				{format: 'float32x4', offset: 0, shaderLocation: 0},
+				{format: 'float32x4', offset: 16, shaderLocation: 1}
+			],
+			stepMode: 'instance'
+		}
 	]
 
 	const strokeRow: GPUVertexBufferLayout[] = [
@@ -1622,7 +1753,15 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
 		compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
 		compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
-		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
+		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
+		compile({buffers: corner, layout: castLayout, samples: 1, vert: 'terrainHeight'}),
+		compile({
+			blend: alphaBlend,
+			buffers: waterfallRow,
+			frag: 'waterfallPaint',
+			layout: soloLayout,
+			vert: 'waterfallVert'
+		})
 	] as const
 	work.total += core.length + 5
 	const treeIds: GPUVertexBufferLayout[] = [
@@ -1694,7 +1833,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		footPipe,
 		tuftPipe,
 		pebblePipe,
-		bedPipe
+		bedPipe,
+		terrainHeightPipe,
+		waterfallPipe
 	] = yield* Effect.all(core, {concurrency: 'unbounded'})
 
 	timed('landPrograms', compiled)
@@ -1775,10 +1916,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const farFrame = new Float32Array(51)
 	const farFaces = new Faces(farFrame, shapes, masks, makeBuffer)
 	const book = makeBuffer(GPUBufferUsage.STORAGE, points)
-	const palette = new Float32Array(24)
+	const palette = new Float32Array(PALETTE)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
-	const palBuf = makeBuffer(GPUBufferUsage.UNIFORM, 96)
+	const palBuf = makeBuffer(GPUBufferUsage.UNIFORM, palette.byteLength)
 	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
 	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
 
@@ -1816,6 +1957,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 	const depthBinding: number = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST)
+	const farShadow = makeTexture(1024, 1024, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST)
 	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
 	const ao = makeTexture(1024, 1024, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST)
 	const cubes = makeTexture(384, 512, 'depth16unorm', 1, depthBinding)
@@ -1827,6 +1969,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		1,
 		GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.COPY_SRC
 	)
+	const nextFarShade = makeTexture(
+		1024,
+		1024,
+		'depth16unorm',
+		1,
+		GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.COPY_SRC
+	)
 	const nextHeight = makeTexture(
 		1024,
 		1024,
@@ -1834,15 +1983,18 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		1,
 		GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.COPY_SRC
 	)
-	const sunState = new Sun(device, basicLayout, makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength), {
-		height: ao,
-		nextHeight,
-		nextShade,
-		shade: shadow
-	})
+	const sunState = new Sun(
+		device,
+		basicLayout,
+		makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength),
+		makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength),
+		{farShade: farShadow, height: ao, nextFarShade, nextHeight, nextShade, shade: shadow}
+	)
 	own(nextShade)
+	own(nextFarShade)
 	own(nextHeight)
 	own(shadow)
+	own(farShadow)
 	own(movingDepth)
 	own(ao)
 	own(cubes)
@@ -1857,8 +2009,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		layout: lightRoomPipe.getBindGroupLayout(0)
 	})
 
-	const air = new Air(device, airPipe, frameBuf)
+	const air = new Air(device, airPipe, frameBuf, palBuf)
 	own(air.table)
+	const gtao = yield* Gtao.make({device, format, frameBuf, palBuf})
+	const waterfalls = new Waterfalls({
+		buffer: makeBuffer(GPUBufferUsage.VERTEX, Waterfalls.bufferBytes),
+		pipeline: waterfallPipe,
+		queue: device.queue
+	})
 	const finishesReady = yield* Fiber.join(finishes)
 	const programs = yield* Fiber.join(treePaint)
 	const trees = MutableRef.make(Option.none<Trees>())
@@ -1917,6 +2075,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
 	const inverse = frame.subarray(32, 48)
+	const farSunView = frame.subarray(308, 324)
 	// Lisbon uses only landPaint. Compile the seven country terrain programs
 	// after the first picture, before any country stretch is installed.
 	const pigments = MutableRef.make<readonly GPURenderPipeline[]>([soil])
@@ -1962,7 +2121,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				{binding: 15, resource: nearestDepth},
 				{binding: 16, resource: movingDepth.createView()},
 				{binding: 17, resource: sheet.createView({dimension: '2d-array'})},
-				{binding: 18, resource: pools.sheet.createView()}
+				{binding: 18, resource: pools.sheet.createView()},
+				{binding: 19, resource: farShadow.createView()}
 			],
 			layout: fullLayout
 		})
@@ -2020,7 +2180,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	}
 
 	return {
-		add: stream.add,
+		add(key, body) {
+			const ok = stream.add(key, body)
+			if (ok) waterfalls.set(key, body)
+			return ok
+		},
 		areas: stream.areas,
 		cast,
 		country,
@@ -2053,9 +2217,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					const safeW = Number.max(1, canvas.width)
 					const safeH = Number.max(1, canvas.height)
 					const msaa = makeTexture(safeW, safeH, format, 4)
-					const zTex = makeTexture(safeW, safeH, depthFormat, 4)
-					const mw = Number.max(1, Math.ceil(safeW * 0.32))
-					const mh = Number.max(1, Math.ceil(safeH * 0.32))
+					const zTex = makeTexture(safeW, safeH, depthFormat, 4, depthBinding)
+					const mw = Number.max(1, Math.ceil(safeW * 0.42))
+					const mh = Number.max(1, Math.ceil(safeH * 0.42))
 					const glassTex = makeTexture(
 						mw,
 						mh,
@@ -2064,10 +2228,21 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 					)
 					const glassZ = makeTexture(mw, mh, depthFormat)
+					const gtaoTargets = gtao.createTargets({format, height: safeH, sceneDepth: zTex, width: safeW})
 					const nextTargets: ScreenTargets = {
-						attachments: [msaa, zTex, glassTex, glassZ],
+						attachments: [
+							msaa,
+							zTex,
+							glassTex,
+							glassZ,
+							gtaoTargets.scene,
+							gtaoTargets.halfDepth,
+							gtaoTargets.aoRaw,
+							gtaoTargets.aoBlur
+						],
 						glass: glassTex,
 						glassZ,
+						gtao: gtaoTargets,
 						h: safeH,
 						mirrorGroup: makeFrameBind(random, frameBuf, distance.sheet),
 						msaa,
@@ -2102,7 +2277,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				sink,
 				yaw
 			})
-			fillLight({...hour, frame, palette})
+			fillLight({...hour, frame, metres: drawOptions.metres, palette})
 			sky.step(drawOptions.seconds)
 			flashSky(frame, drawOptions)
 			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 0], 296)
@@ -2134,7 +2309,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			)
 			const door = doors !== anchorState.open
 			anchorState.open = doors
-			const anchor = sunState.begin([x, y, z0, sx, sy, sz], stream.revision(), {door}, sunView, addresses)
+			const anchor = sunState.begin([x, y, z0, sx, sy, sz], stream.revision(), {door}, sunView, farSunView, addresses)
 			// A replaced stretch changes the occluders. Reject all its old
 			// impressions together, not a four-metre square at a time.
 			anchorState.clear = sunState.needsClear(anchorState)
@@ -2192,7 +2367,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			device.queue.writeBuffer(palBuf, 0, palette)
-			air.update(encoder, frame)
+			air.update(encoder, frame, palette)
 
 			if (MutableHashMap.size(stream.areas) > 0 && !sunState.refresh) {
 				distance.draw({
@@ -2230,91 +2405,49 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 
 			function drawTerrain(pass: Brush, phase: number, stamp: Option.Option<StampSlot>) {
-				const terrain =
-					phase === 1
-						? {at: sunState.centre, group: sunState.group, part: sunState.part}
-						: {at: eye, group: targets.paperGroup, part: -1}
+				const isSunPhase = phase === 1 || phase === 6 || phase === 7
+				const terrain = pipe(
+					HashMap.make(
+						[1, {at: sunState.centre, group: sunState.group, part: sunState.part, parts: 4, reach: 26}],
+						[6, {at: sunState.centre, group: sunState.group, part: -1, parts: 4, reach: 36}],
+						[7, {at: sunState.farCentre, group: sunState.farGroup, part: sunState.farPart, parts: 8, reach: 118}]
+					),
+					HashMap.get(phase),
+					Option.getOrElse(() => ({at: eye, group: targets.paperGroup, part: -1, parts: 4, reach: 26}))
+				)
 				const ranges = phase === 0 || phase === 3 ? eyeRanges : landRanges
 				pass.setBindGroup(0, terrain.group)
 				for (const area of MutableHashMap.values(stream.areas)) {
 					const [ox, oy, oz] = area.origin
-					const localEye = Option.liftPredicate([x - ox, y - oy, z0 - oz] satisfies Vec3, () => phase === 0)
-					const inside = groundView(
-						area.origin,
-						terrain.at,
+					drawTerrainArea({
+						area,
+						bakeLand,
+						charts,
+						eye,
+						family,
+						hills: hills.current,
+						inside: groundView(
+							area.origin,
+							terrain.at,
+							phase,
+							stamp,
+							(a, b, c, r) => lists.strokes.sees(a, b, c, r) && !lists.mask.behind(a, b, c, r),
+							terrain.reach
+						),
+						isSunPhase,
+						localEye: Option.liftPredicate([x - ox, y - oy, z0 - oz] satisfies Vec3, () => phase === 0),
+						part: terrain.part,
+						parts: terrain.parts,
+						pass,
 						phase,
+						pigments: pigments.current,
+						ranges,
+						soil,
 						stamp,
-						(a, b, c, r) => lists.strokes.sees(a, b, c, r) && !lists.mask.behind(a, b, c, r)
-					)
-					const matchingLayers = Array.filter(area.layers, layer => {
-						const nonZeroWants = phase === 3 ? layer.kind === 'pen' || layer.kind === 'spray' : layer.kind === 'land'
-						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
+						sunState,
+						terrainDepth,
+						terrainHeightPipe
 					})
-					for (const layer of matchingLayers) {
-						const paintLand = phase === 0 && layer.kind === 'land'
-						const batch = {pigment: -1, start: ranges.start()}
-						const nonDepthPipeline = phase === 2 ? bakeLand : (family[layer.kind] ?? soil)
-						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
-						forRange(0, layer.draws.length, drawIdx => {
-							const q = layer.draws[drawIdx]
-							if (Predicate.isUndefined(q) || !(phase === 1 ? sunState.visible(q) : q.visible) || q.count <= 0) return
-							const dist = MutableRef.make(0)
-							if (
-								!Option.match(q.c, {
-									onNone: Function.constTrue,
-									onSome: center => {
-										const gx = ox + center[0]
-										const gy = oy + center[1]
-										const gz = oz + center[2]
-										const r = Number.increment(q.r)
-										if (!inside(center[0], center[1], center[2], r)) return false
-										if (phase === 2 || phase === 1) return true
-										const dx = gx - x
-										const dy = gy - y
-										const dz = gz - z0
-										dist.current = Math.hypot(dx, dy, dz) - r
-										const penCutoff = PEN_CUTOFFS[q.ring] ?? 90
-										return !(
-											(layer.kind === 'grass' && dist.current > 128) ||
-											(layer.kind === 'pen' && dist.current > Number.min(150, penCutoff))
-										)
-									}
-								})
-							) {
-								return
-							}
-							// GPU pipelines have no enumerable fields. Compare the packed paint number, not structural equality.
-							const pigment = paintLand ? q.pigment : 0
-							if (batch.pigment !== pigment) {
-								const selected = pigment === 0 ? layerPipeline : (pigments.current[pigment] ?? soil)
-								ranges.draw(pass, batch.start)
-								batch.start = ranges.start()
-								pass.setPipeline(selected)
-								pass.setBindGroup(1, area.land)
-								if (phase === 2) {
-									Option.map(stamp, s => {
-										pass.setBindGroup(2, s.bind)
-									})
-								}
-								if (paintLand) {
-									pass.setBindGroup(
-										2,
-										pipe(
-											area.key,
-											Option.flatMap(key => Record.get(hills.current, key)),
-											Option.getOrElse(() => charts)
-										)
-									)
-								}
-								bindCorners(pass, layer)
-								batch.pigment = pigment
-							}
-							if (!ranges.clip(layer, q, inside, terrain.part, localEye)) {
-								emitTerrainDraw({dist: dist.current, layer, pass, q})
-							}
-						})
-						ranges.draw(pass, batch.start)
-					}
 				}
 			}
 			function drawPieces(
@@ -2353,8 +2486,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			}
 
 			function drawBlocks(pass: Brush, phase: number, stamp: Option.Option<StampSlot>) {
-				const basic = phase === 1 || phase === 6 ? sunState.group : eyeGroup
-				pass.setBindGroup(0, phase === 0 || phase === 2 || phase === 3 ? targets.paperGroup : basic)
+				const sunGroup = phase === 1 || phase === 6 ? sunState.group : eyeGroup
+				const depthGroup = phase === 7 ? sunState.farGroup : sunGroup
+				pass.setBindGroup(0, phase === 0 || phase === 2 || phase === 3 ? targets.paperGroup : depthGroup)
 				forEachBoundBlock(stream.areas, (_area, b, bind) => {
 					pass.setBindGroup(1, bind)
 					if (phase === 4) {
@@ -2394,14 +2528,31 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							b,
 							{
 								least: 0.8,
-								sees: patch(f32(sunState.next, 204), f32(sunState.next, 205), f32(sunState.next, 206), 16, 4),
+								sees: patch(f32(sunState.next, 204), f32(sunState.next, 205), f32(sunState.next, 206), 32, 8),
 								square: false
 							},
 							phase
 						)
+					} else if (phase === 7) {
+						pass.setPipeline(depthPipe)
+						faces.project(
+							pass,
+							b,
+							{least: 2, sees: sunlight(sunState.farMatrix, FAR_SPAN), square: false},
+							phase,
+							0,
+							Option.some({part: sunState.farPart, parts: 8})
+						)
 					} else {
 						pass.setPipeline(depthPipe)
-						faces.project(pass, b, {least: 1, sees: sunlight(sunState.matrix), square: false}, phase, 0, sunState.part)
+						faces.project(
+							pass,
+							b,
+							{least: 1, sees: sunlight(sunState.matrix), square: false},
+							phase,
+							0,
+							Option.some({part: sunState.part, parts: 4})
+						)
 					}
 				})
 			}
@@ -2423,6 +2574,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				faces,
 				frame,
 				glass: drawOptions.glass,
+				gtao,
 				haloPipe,
 				isWet: reflects(drawOptions, hour.rain, stream.areas, eye, sees),
 				lightRoomPipe,
@@ -2526,6 +2678,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				targets,
 				trees: trees.current,
 				view,
+				waterfalls,
 				weatherPipe,
 				wipe
 			})
@@ -2540,7 +2693,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				}
 			})
 		},
-		drop: stream.drop,
+		drop(key) {
+			waterfalls.drop(key)
+			stream.drop(key)
+		},
 		frameLayout: fullLayout,
 		glass: {depthFormat, format, samples: 4},
 		hillside(keys, image) {
@@ -2555,7 +2711,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const chart = bindSheet(texture.createView())
 			hills.current = {...hills.current, ...Record.fromIterableWith(keys, key => Tuple.make(key, chart))}
 		},
-		init: stream.init,
+		init(key, body) {
+			const n = stream.init(key, body)
+			if (n >= 0) waterfalls.set(key, body)
+			return n
+		},
 		models,
 		next: stream.next,
 		noise,

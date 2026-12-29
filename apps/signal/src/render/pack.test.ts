@@ -1,5 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
+import {PALETTE} from './biome.ts'
 import {prepareCells, shapeInfoOf} from './pack.ts'
 import type {BlockModel} from './pack.ts'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
@@ -46,7 +47,7 @@ describe('renderer packing, lighting and projection', () => {
 		for (const v of inv) assert.isTrue(isFiniteNumber(v))
 
 		const frame = new Float32Array(FRAME)
-		const palette = new Float32Array(24)
+		const palette = new Float32Array(PALETTE)
 		fillLight({frame, night: 0.5, palette, rain: 0, sun: [-2.31, 0.265]})
 		// Dusk sun is warm orange-red.
 		assert.isAbove(f32(frame, 64), f32(frame, 66))

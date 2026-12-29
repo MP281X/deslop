@@ -198,7 +198,9 @@ const paintedLand = Effect.fnUntraced(function* (backend: WorkerBackend, engine:
 })
 
 function seaPlane(metres: number) {
-	return (metres > 87 && metres < 140) || (metres > 224 && metres < 420) ? {plane: [0, 1, 0, 0] as const} : {}
+	return (metres > 75 && metres < 155) || (metres > 210 && metres < 460) || metres > 620
+		? {plane: [0, 1, 0, 0] as const}
+		: {}
 }
 
 function loadFigure(backend: WorkerBackend, look: Look) {
@@ -397,6 +399,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				engine.cast.write(0, HERO_LOOK, first.pose)
 				engine.draw({
 					cam: first.cam,
+					metres: 0,
 					seconds: 0,
 					state: {gate: arrival.gate, hero: [...spawn, 0]},
 					time: nowMs() / 1000
@@ -681,6 +684,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						})
 					}
 				},
+				metres,
 				...seaPlane(metres),
 				seconds: focus.seconds,
 				state: {
