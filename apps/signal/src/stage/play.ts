@@ -40,6 +40,7 @@ import type {Player} from '#hands/hands.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import {waitingThumbs} from '#hands/waiting.ts'
+import type {AdminAction} from '#lobby/contract.ts'
 import type {Sheet} from '#menu/sheet.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
@@ -48,6 +49,7 @@ import type {FigureAsset} from '#render/figure.ts'
 import {hourOf} from '#render/hour.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
+import type {Manner} from '#rules/mind.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
@@ -98,8 +100,11 @@ const DEFAULT_STRETCHES: readonly StretchSpec[] = [
 ]
 
 export type FriendsSession = {
+	readonly admin: () => boolean
+	readonly adminAction: (action: AdminAction) => void
 	readonly away: Float64Array
 	readonly dry: () => void
+	readonly foeCount: () => number
 	readonly frame: (
 		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
 		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
@@ -115,6 +120,7 @@ export type FriendsSession = {
 		noise: Uint8Array
 	) => void
 	readonly lost: () => boolean
+	readonly manner: () => typeof Manner.Type
 	readonly network: (window: {readonly ends: boolean}) => {
 		readonly delay: number
 		readonly jitter: number
@@ -139,6 +145,7 @@ export type FriendsSession = {
 		readonly y: number
 		readonly z: number
 	}>
+	readonly undying: () => boolean
 }
 
 export type PlayOptions = {
@@ -351,18 +358,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const world = yield* setup.motion.running({
 			...setup.located,
 			canvas,
-			develop: () => {
-				runStretch(
-					door.enter({
-						bytes: setup.located.bytes,
-						measured: results => {
-							options.watch.measured(results)
-						},
-						seconds: () => seen.seconds,
-						sheet: world.sheet
-					})
-				)
-			},
 			engine,
 			rename: name => {
 				Option.map(options.friends.current, session => {
@@ -374,6 +369,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			},
 			screen: options.screen,
 			sight: yield* Fiber.join(sight)
+		})
+		door.bind({
+			bytes: setup.located.bytes,
+			engine,
+			loader,
+			measured: results => {
+				options.watch.measured(results)
+			},
+			run: effect => {
+				runStretch(effect)
+			},
+			seconds: () => seen.seconds,
+			setScenery: world.setScenery
 		})
 		timed('controls', moving)
 		options.opening.progress(0.85)
@@ -492,6 +500,26 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				)
 			},
 			// Tells the cover how the line to the server is, and whether the world is full.
+			land(focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number}) {
+				if (door.inDevMap) {
+					Array.forEach(wardrobe.asks(focus, seen.standing), task => {
+						runStretch(Effect.ignore(task, {log: 'Warn', message: 'Figure load failed'}))
+					})
+					return Option.some(0)
+				}
+				const metres = world.city.road.line.metres(focus.x, focus.z)
+				// On a long return hold the last complete picture until the land underfoot is uploaded.
+				Array.forEach([...loader.plan(metres), ...wardrobe.asks(focus, seen.standing)], task => {
+					runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
+				})
+				if (!loader.ready(metres) || !wardrobe.ready(focus)) {
+					options.watch.happened('waiting for land')
+					return Option.none<number>()
+				}
+				world.city.tick(Number.round(focus.seconds * HZ, 0))
+				world.streets.sync()
+				return Option.some(metres)
+			},
 			line() {
 				const full = Option.exists(door.line, session => session.full())
 				options.opening.recovering({
@@ -540,7 +568,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			lastMs.current = frameStart
 
 			options.watch.begin(performance.now())
-			door.watch()
+			door.watch(world.hands.edges)
 			if (uncovered.current) frame.begin(frameStart, dt)
 			options.watch.mark(Step.Menu)
 			const turned = world.hands.tick(frameStart, dt)
@@ -562,18 +590,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
-			const metres = world.city.road.line.metres(focus.x, focus.z)
-			// On a long return hold the last complete picture until the land underfoot is uploaded.
-			Array.forEach([...loader.plan(metres), ...wardrobe.asks(focus, seen.standing)], task => {
-				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
-			})
-			if (!loader.ready(metres) || !wardrobe.ready(focus)) {
-				options.watch.happened('waiting for land')
+			const metres = Option.getOrUndefined(frame.land(focus))
+			if (Predicate.isUndefined(metres)) {
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
-			world.city.tick(Number.round(focus.seconds * HZ, 0))
-			world.streets.sync()
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
 			if (uncovered.current) arrival.step(seconds)
@@ -681,7 +702,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						})
 					}
 				},
-				...seaPlane(metres),
+				...(door.inDevMap ? {} : seaPlane(metres)),
 				seconds: focus.seconds,
 				state: {
 					...colour,

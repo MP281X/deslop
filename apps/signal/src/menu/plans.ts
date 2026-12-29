@@ -1,3 +1,4 @@
+import {screenKind} from './controls.ts'
 import foldedSettings from './folded-settings.webp?url'
 import foldedSpeed from './folded-speed.webp?url'
 import openSettings from './open-settings.webp?url'
@@ -7,12 +8,10 @@ import openSpeed from './open-speed.webp?url'
 import sidewaysSettings from './sideways-settings.webp?url'
 import sidewaysSpeed from './sideways-speed.webp?url'
 
-export type Rect = readonly [number, number, number, number]
 const OPEN = {
 	camera: [304, 30, 256, 70],
 	corner: [463, 184, 96.535, 54],
 	cpu: [28, 146],
-	dev: [160, 105, 130, 54],
 	gpu: [28, 122],
 	high: 334,
 	left: [21, 105, 114.455, 54],
@@ -47,7 +46,6 @@ const FOLDED = {
 	camera: [200, 26, 172, 66],
 	corner: [227, 206, 93.62755000000001, 54],
 	cpu: [176, 54],
-	dev: [122, 100, 92, 54],
 	gpu: [176, 28],
 	high: 324,
 	left: [13, 100, 105.4075, 54],
@@ -82,7 +80,6 @@ const SIDEWAYS = {
 	camera: [20, 72, 220, 54],
 	corner: [611, 62, 93.62755000000001, 54],
 	cpu: [19, 102],
-	dev: [259, 72, 120, 54],
 	gpu: [19, 82],
 	high: 185,
 	left: [259, 18, 105.4075, 54],
@@ -114,7 +111,7 @@ const SIDEWAYS = {
 	wide: 726
 } as const
 export type Plan = typeof OPEN | typeof FOLDED | typeof SIDEWAYS
-export function paper(wide: number, high: number) {
-	if (high < 600) return SIDEWAYS
-	return wide < 500 ? FOLDED : OPEN
+const PLANS = {folded: FOLDED, open: OPEN, sideways: SIDEWAYS} as const
+export function paper(wide: number, high: number): Plan {
+	return PLANS[screenKind(wide, high)]
 }

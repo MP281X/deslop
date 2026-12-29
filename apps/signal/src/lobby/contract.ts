@@ -5,6 +5,8 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcGuest} from '@deslop/runtime/shared/auth'
 
+import {KindName} from '#rules/body.ts'
+import {Manner} from '#rules/mind.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 export type SeatKey = typeof SeatKey.Type
@@ -35,9 +37,25 @@ export class LobbyInput extends Schema.Class<LobbyInput, {readonly brand: unique
 	packet: InputPacketBytes
 }) {}
 
+export type AdminAction = typeof AdminAction.Type
+export const AdminAction = Schema.TaggedUnion({
+	Clear: {},
+	Heal: {},
+	NoDeath: {on: Schema.Boolean},
+	Spawn: {kind: KindName},
+	Stance: {manner: Manner},
+	Teleport: {metres: Schema.Finite}
+})
+
+export class LobbyAdmin extends Schema.Class<LobbyAdmin, {readonly brand: unique symbol}>('signal/LobbyAdmin')({
+	action: AdminAction,
+	key: SeatKey
+}) {}
+
 export type LobbyEvent = typeof LobbyEvent.Type
 export const LobbyEvent = Schema.TaggedUnion({
 	Checkpoint: {
+		admin: Schema.Boolean,
 		bytes: Schema.Uint8Array,
 		clock: Schema.Int,
 		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
@@ -55,12 +73,14 @@ export const LobbyEvent = Schema.TaggedUnion({
 })
 
 export const WORLD_FULL = 'World is full'
+export const ADMIN_ONLY = 'Admin only'
 
 export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: unique symbol}>()('LobbyError', {
 	message: Schema.String
 }) {}
 
 export const LobbyRpcs = RpcGroup.make(
+	Rpc.make('lobby.admin', {error: LobbyError, payload: LobbyAdmin}).middleware(RpcGuest),
 	Rpc.make('lobby.again', {payload: {key: SeatKey}}).middleware(RpcGuest),
 	Rpc.make('lobby.input', {error: LobbyError, payload: LobbyInput}).middleware(RpcGuest),
 	Rpc.make('lobby.join', {error: LobbyError, payload: LobbyJoin, stream: true, success: LobbyEvent}).middleware(

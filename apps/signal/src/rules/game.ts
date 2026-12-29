@@ -2,12 +2,15 @@
 import {Array, Function, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
+import {ENEMY_KINDS} from './body.ts'
+import type {KindName} from './body.ts'
 import {SimEvent} from './events.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, LEASH, Many, moveOf} from './many.ts'
 import {clamp, forRange, isFiniteNumber, smaller} from './math.ts'
+import {Manner} from './mind.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
@@ -15,7 +18,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x18_f5_a2_3f] as const
+const RULES = [0x6f_6a_76_93, 0x18_f5_a2_40] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -32,6 +35,7 @@ const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken
 // Ticks a defeated boss stays away once nobody sees him lie there.
 const GONE = 180 * HZ
 const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
+const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth / 2) * (Math.PI / 6))
 
 // A friend this near for this many ticks lifts who lies there, with all his life; nothing touches him then for
 // a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
@@ -180,6 +184,41 @@ export class Game {
 		measure.seek(this.m.size)
 		this.keep(measure)
 		this.size = measure.length
+	}
+
+	placeAhead(slot: number, sourceSlot: number, size: number) {
+		const reach = clamp(size * 4, 4.5, 5.9)
+		return Option.flatMap(this.m.fighter(sourceSlot), me => {
+			me.contact.survey()
+			const way = pipe(
+				ROUND,
+				Array.map(by => ({free: me.contact.runway(me.yaw + by, reach), yaw: me.yaw + by})),
+				Array.reduce({free: 0, yaw: me.yaw}, (best, next) => (next.free > best.free ? next : best))
+			)
+			return this.place(
+				{
+					x: me.place.x + exactSin(way.yaw) * way.free,
+					y: me.place.y,
+					yaw: way.yaw + Math.PI,
+					z: me.place.z + exactCos(way.yaw) * way.free
+				},
+				slot,
+				{max: 8, min: 0}
+			)
+		})
+	}
+
+	spawnAhead(sourceSlot: number, name: typeof KindName.Type) {
+		const kind = Array.takeWhile(ENEMY_KINDS, one => one.name !== name).length
+		const size = ENEMY_KINDS[kind]?.build.k ?? 1
+		pipe(
+			Array.range(FRIENDS, Number.decrement(ACTORS)),
+			Array.findFirst(slot => this.m.on[slot] !== 1),
+			// Use an out-of-range ground index so admin-spawned foes hunt freely anywhere on the map.
+			Option.map(slot =>
+				this.join(slot, this.placeAhead(slot, sourceSlot, size), {ground: this.land.encounters.length, kind})
+			)
+		)
 	}
 
 	read() {
@@ -591,6 +630,14 @@ export class Game {
 	private keep(tape: Tape) {
 		this.allDown = tape.num(this.allDown)
 		this.returns = tape.num(this.returns)
+		const mannerIndex = tape.num(
+			pipe(
+				Manner.literals,
+				Array.findFirstIndex(one => one === this.m.manner),
+				Option.getOrElse(Function.constant(0))
+			)
+		)
+		this.m.manner = Manner.literals[mannerIndex] ?? 'fight'
 		for (const friend of this.friends) friend.keep(tape)
 		for (const plan of this.plan) plan.keep(tape)
 		for (const half of RULES) tape.num(half)

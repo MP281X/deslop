@@ -23,8 +23,8 @@ import type {Cause} from 'effect'
 import type {CurrentGuest} from '@deslop/runtime/shared/auth'
 
 import {openWorld} from './checkpoint.ts'
-import {LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
-import type {LobbyInput, LobbyJoin, LobbyName, SeatKey} from './contract.ts'
+import {ADMIN_ONLY, LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
+import type {LobbyAdmin, LobbyInput, LobbyJoin, LobbyName, SeatKey} from './contract.ts'
 import {makePlaces} from './places.ts'
 import type {Lobby, Line} from './room.ts'
 
@@ -97,7 +97,10 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			},
 			seed(state) {
 				const bytes = Uint8Array.from(gzipSync(new Uint8Array(state.buffer, state.byteOffset, state.byteLength)))
-				Queue.offerUnsafe(queue, LobbyEvent.cases.Checkpoint.make({bytes, clock: lobby.clock, slot: place.slot}))
+				Queue.offerUnsafe(
+					queue,
+					LobbyEvent.cases.Checkpoint.make({admin: guest.isAdmin, bytes, clock: lobby.clock, slot: place.slot})
+				)
 			},
 			send(bytes) {
 				Queue.offerUnsafe(
@@ -117,6 +120,11 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 	})
 
 	return {
+		admin: Effect.fnUntraced(function* (payload: LobbyAdmin, socket: Socket, guest: CurrentGuest['Service']) {
+			if (!guest.isAdmin) return yield* LobbyError.make({message: ADMIN_ONLY})
+			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
+			if (active?.peer === peerOf(socket)) lobby.admin(active.slot, payload.action)
+		}),
 		again: (key: SeatKey, socket: Socket) =>
 			Effect.sync(() => {
 				const active = Option.getOrUndefined(MutableHashMap.get(online, key))

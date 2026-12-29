@@ -473,6 +473,11 @@ export class StretchLoader {
 		)
 	}
 
+	clear() {
+		this.hereIndex = -1
+		for (const id of MutableHashMap.keys(this.state)) this.leaveId(id)
+	}
+
 	plan(metres: number) {
 		if (Array.isReadonlyArrayEmpty(this.way)) return Array.empty<Effect.Effect<void, StretchError>>()
 		const index = this.indexAt(metres)
@@ -503,8 +508,17 @@ export class StretchLoader {
 			}
 			return Result.succeed(this.bringId(wayEntry.spec.id))
 		})
-		if (Option.isSome(this.far) && Option.contains(this.status('far'), 'away')) return [this.bringId('far'), ...starts]
-		return starts
+		const withTown = Option.match(this.town, {
+			onNone: () => starts,
+			onSome: town =>
+				Option.contains(this.status(town.spec.id), 'away') && metres < town.spec.to + 40
+					? [this.bringId(town.spec.id), ...starts]
+					: starts
+		})
+		if (Option.isSome(this.far) && Option.contains(this.status('far'), 'away')) {
+			return [this.bringId('far'), ...withTown]
+		}
+		return withTown
 	}
 
 	first(metres = 0) {

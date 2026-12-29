@@ -1,13 +1,13 @@
 // The rules made visible: what stops a body, how wide everybody is, and the blade where it bites.
+// Works identically in the live shared world and in the isolated Dev map.
 import {Array, Number, Option, Predicate} from 'effect'
-
-import type {Practice} from './practice.ts'
 
 import type {Edges} from '#hands/glass.ts'
 import {Lens} from '#hands/lens.ts'
 import type {Spot} from '#hands/lens.ts'
 import {BODY_RADIUS} from '#rules/land.ts'
 import type {Solid} from '#rules/solid.ts'
+import type {FriendsSession} from '#stage/play.ts'
 
 // Metres round him in which it is drawn.
 const NEAR = 9
@@ -39,15 +39,15 @@ export class Shapes {
 		document.getElementById('sheet')?.before(this.canvas)
 	}
 
-	draw(practice: Practice, edges: Edges, view: Float32Array<ArrayBuffer>) {
-		if (this.drawn || practice.shows.shapes) {
+	draw(session: FriendsSession, options: {readonly show: boolean}, edges: Edges, view: Float32Array<ArrayBuffer>) {
+		if (this.drawn || options.show) {
 			this.canvas.width = edges.wide * devicePixelRatio
 			this.canvas.height = edges.high * devicePixelRatio
 		}
-		this.drawn = practice.shows.shapes
-		if (!practice.shows.shapes) return
+		this.drawn = options.show
+		if (!options.show) return
 		this.g?.scale(devicePixelRatio, devicePixelRatio)
-		this.paint(practice, new Lens({...edges, corner: 0}, view))
+		this.paint(session, new Lens({...edges, corner: 0}, view))
 	}
 
 	private line(lens: Lens, ends: readonly [Spot, Spot], look: {readonly colour: string; readonly width: number}) {
@@ -72,11 +72,11 @@ export class Shapes {
 		}
 	}
 
-	private paint(practice: Practice, lens: Lens) {
-		Option.map(practice.me, me => {
-			for (const solid of me.land.near(me.place.x, me.place.z, NEAR)) this.box(lens, solid)
+	private paint(session: FriendsSession, lens: Lens) {
+		Option.map(session.player(), one => {
+			for (const solid of one.land.near(one.me.place.x, one.me.place.z, NEAR)) this.box(lens, solid)
 		})
-		for (const one of practice.standing()) {
+		for (const one of session.standing()) {
 			for (const high of [0.05, 1.7]) {
 				const ring = Array.makeBy(Number.increment(SIDES), i => ({
 					x: one.at.x + Math.cos((i / SIDES) * 2 * Math.PI) * BODY_RADIUS,

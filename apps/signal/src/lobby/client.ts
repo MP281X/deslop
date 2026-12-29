@@ -27,8 +27,8 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {LobbyInput, LobbyJoin, LobbyName, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
-import type {LobbyEvent} from './contract.ts'
+import {LobbyAdmin, LobbyInput, LobbyJoin, LobbyName, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
+import type {AdminAction, LobbyEvent} from './contract.ts'
 
 import {hand, saveName} from '#menu/settings.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -108,9 +108,11 @@ export class LobbyLink {
 	private wokeMs = -Infinity
 	full = false
 	ready = false
+	admin = false
 	serverStep = 0
 
 	readonly makeGame: () => Game
+	private readonly adminQueue: Queue.Queue<AdminAction>
 	private readonly clockService: Clock.Clock
 	private readonly key: SeatKey
 	private readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
@@ -130,6 +132,7 @@ export class LobbyLink {
 	private readonly reconnects: Queue.Queue<void>
 
 	private constructor(options: {
+		readonly adminQueue: Queue.Queue<AdminAction>
 		readonly clockService: Clock.Clock
 		readonly doubts: Queue.Queue<void>
 		readonly key: SeatKey
@@ -138,6 +141,7 @@ export class LobbyLink {
 		readonly reconnects: Queue.Queue<void>
 		readonly renames: Queue.Queue<string>
 	}) {
+		this.adminQueue = options.adminQueue
 		this.clockService = options.clockService
 		this.doubts = options.doubts
 		this.key = options.key
@@ -160,6 +164,7 @@ export class LobbyLink {
 			},
 			{signal: yield* Effect.abortSignal}
 		)
+		const adminQueue = yield* Queue.sliding<AdminAction>(8)
 		const clockService = yield* Clock.Clock
 		const doubts = yield* Queue.sliding<void>(1)
 		const lanes = yield* Effect.all(
@@ -168,8 +173,13 @@ export class LobbyLink {
 		)
 		const reconnects = yield* Queue.sliding<void>(1)
 		const renames = yield* Queue.sliding<string>(1)
-		return new LobbyLink({clockService, doubts, key, lanes, makeGame, reconnects, renames})
+		return new LobbyLink({adminQueue, clockService, doubts, key, lanes, makeGame, reconnects, renames})
 	})
+
+	sendAdmin(action: AdminAction) {
+		if (!this.admin) return
+		Queue.offerUnsafe(this.adminQueue, action)
+	}
 
 	rename(name: string) {
 		Option.map(cleanName(name), cleaned => {
@@ -270,6 +280,7 @@ export class LobbyLink {
 							return yield* DecompressError.make({cause: seed.length, message: 'Checkpoint from different rules'})
 						}
 						this.onState()
+						this.admin = checkpoint.admin
 						const existing = Option.getOrUndefined(this.phone)
 						if (this.begun) {
 							if (Predicate.isNotUndefined(existing)) {
@@ -412,6 +423,12 @@ export class LobbyLink {
 				// The other lines open once this one has brought a seat, or they would stand in its way.
 				const seat = Deferred.makeUnsafe<void>()
 
+				const adminSender = Stream.runForEach(Stream.fromQueue(this.adminQueue), action =>
+					Effect.ignore(client('lobby.admin', LobbyAdmin.make({action, key: this.key})), {
+						log: 'Debug',
+						message: 'Admin action dropped'
+					})
+				)
 				const renamer = Stream.runForEach(Stream.fromQueue(this.renames), name =>
 					Effect.ignore(client('lobby.name', LobbyName.make({key: this.key, name})), {
 						log: 'Debug',
@@ -474,6 +491,7 @@ export class LobbyLink {
 							pinger,
 							goodbye,
 							doubter,
+							adminSender,
 							renamer,
 							Predicate.isNotUndefined(laneZero)
 								? this.sendLane(client, laneZero, 'Primary lane input dropped')

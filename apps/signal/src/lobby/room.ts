@@ -1,16 +1,20 @@
 // The one world everybody is in: it has a single clock, and a step that is over is over.
-import {Array, Number, Option, Predicate, Result, String, pipe} from 'effect'
+import {Array, Match, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
+import type {AdminAction} from './contract.ts'
+
+import {City} from '#rules/city.ts'
 import {Commands, writeChanges} from '#rules/commands.ts'
 import type {Change} from '#rules/commands.ts'
 import type {SimEvent} from '#rules/events.ts'
 import {isTold, writeFrame} from '#rules/frame.ts'
+import {AID} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {Journal} from '#rules/journal.ts'
 import {forRange} from '#rules/math.ts'
 import {cleanName, pickName} from '#rules/names.ts'
 import {Sight} from '#rules/sight.ts'
-import {ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from '#rules/wire.ts'
+import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from '#rules/wire.ts'
 
 // A step late, at most this many are made up for at once.
 const CATCH_UP = 6
@@ -108,6 +112,11 @@ export class Seat {
 
 	renew() {
 		this.again = true
+	}
+
+	forceRenew() {
+		this.again = true
+		this.notBefore = 0
 	}
 
 	takeNamesDirty() {
@@ -312,6 +321,65 @@ export class Lobby {
 	// Its copy is not what it should be.
 	again(slot: number) {
 		this.seats[slot]?.renew()
+	}
+
+	// Admin-only world actions in the live shared world, synced immediately to every connected seat.
+	admin(slot: number, action: AdminAction) {
+		Match.valueTags(action, {
+			Clear: () => {
+				for (const foeSlot of Array.range(FRIENDS, Number.decrement(ACTORS))) {
+					if (this.game.m.on[foeSlot] === 1) this.game.leave(foeSlot)
+				}
+			},
+			Heal: () => {
+				Option.map(this.game.m.fighter(slot), me => {
+					if (me.dead) {
+						this.game.m.raise(
+							slot,
+							100,
+							Option.some({x: me.place.x, y: me.place.y, yaw: me.yaw, z: me.place.z}),
+							AID.immune
+						)
+						this.game.friends[slot]?.stand()
+					}
+					me.spend(me.hp - me.full)
+				})
+				for (const foeSlot of Array.range(FRIENDS, Number.decrement(ACTORS))) {
+					if (this.game.m.on[foeSlot] === 1) {
+						Option.map(this.game.m.fighter(foeSlot), foe => {
+							if (!foe.dead) foe.spend(foe.hp - foe.full)
+						})
+					}
+				}
+			},
+			NoDeath: input => {
+				Option.map(this.game.m.fighter(slot), me => {
+					me.keepAlive(input.on ? 1 : -Infinity)
+				})
+			},
+			Spawn: input => {
+				this.game.spawnAhead(slot, input.kind)
+			},
+			Stance: input => {
+				this.game.m.manner = input.manner
+			},
+			Teleport: input => {
+				if (!(this.game.land instanceof City)) return
+				const spot = this.game.land.road.line.spot(input.metres)
+				const undying = Option.exists(this.game.m.fighter(slot), me => me.least > 0)
+				const placed = Option.orElse(this.game.place(spot, slot, {max: 8, min: 0}), () => Option.some(spot))
+				this.game.m.raise(slot, 100, placed, AID.immune)
+				this.game.friends[slot]?.stand()
+				Option.map(this.game.m.fighter(slot), me => {
+					me.keepAlive(undying ? 1 : -Infinity)
+				})
+			}
+		})
+		this.game.read()
+		for (const seat of this.seats) {
+			if (Option.isSome(seat.line)) seat.forceRenew()
+		}
+		this.flush()
 	}
 
 	// Whether anybody could have sent it.
