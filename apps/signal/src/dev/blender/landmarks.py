@@ -495,7 +495,7 @@ def arena():
             for face in obj.data.polygons[19:]:
                 face.material_index = 2
             if i == 2:
-                hook(x-1.6*s, y, 3.73+h-.91)
+                hook(x-1.6*s, y, 3.73+h-1.21)
     return out
 
 
