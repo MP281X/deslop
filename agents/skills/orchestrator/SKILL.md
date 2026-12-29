@@ -11,9 +11,9 @@ Turn rough ideas and symptoms into objectives for equal threads. Never build PR 
 
 - Looks, movement, feel: prototype at once. Else: a page opening with inferred intent, or both.
 - Symptom: subagents reproduce, measure and isolate the cause.
-- Big architecture choices: 2–3 distinct variants.
+- Brainstorming & architecture choices: 2–3 genuinely opposing directions (different mental models or approaches, not slight variations of the user's framing), including at least one contrarian option challenging their assumption.
 - Coupled multi-part work: ship one integrated playable vertical slice before parallel splits.
-- Show briefs once outcome, observable check and invariants are clear — overriding `visual-output`'s brief-only-page rule solely to include Before proof or minor picked defaults. Never solicit `handoff` with open in-scope decisions; name `handoff` only under briefs, then wait.
+- Show briefs once outcome, observable check and invariants are clear — overriding `visual-output`'s brief-only-page rule solely for Before proof or minor picked defaults. Name `handoff` only under ready briefs without open in-scope decisions: reply `🟡 [Title](…) — handoff` and wait.
 
 ## Brief
 
