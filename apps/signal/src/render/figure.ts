@@ -241,7 +241,6 @@ export class FigureSlot {
 	private low = false
 	private seen = true
 	private away = false
-	short = false
 	count = 0
 	readonly words = new Float32Array((TONES + STUFFS * 3) * 4)
 	readonly bandWords = new Float32Array(BAND_WORDS)
@@ -305,7 +304,6 @@ export class FigureSlot {
 			!this.local && Option.isSome(this.model.slim) && (this.fading || d / (0.835 * view.zoom) > (this.low ? 5 : 5.6))
 		this.seen = view.sees(dx, dy, dz, 3)
 		this.away = !this.seen && !view.sees(dx, dy, dz, 12)
-		this.short = d > 4.4
 		const least = d > 6.2 ? ((0.0059 * 2) / view.zoom) * Number.decrement(d) : 0
 		this.count = this.seen ? this.geometry.count(least) : 0
 		this.grouped = false
@@ -314,7 +312,6 @@ export class FigureSlot {
 	group(rank: number) {
 		this.grouped = true
 		this.low = true
-		this.short = true
 		this.count = this.inView && rank < 8 ? this.geometry.count(0.1) : 0
 	}
 	get visible() {

@@ -99,23 +99,6 @@ for j in range(51):
 shore = len(land.faces)*3
 
 
-# World anchors, signed nib pressure and an occasional overshoot in pixels.
-# Paired vertices coincide until the scene pass opens the nib in screen space.
-nibs = {}
-def stroke(a,b,seed):
-    start,end = Vector(land.vertices[a]),Vector(land.vertices[b])
-    direction = (end-start).normalized()
-    length = .53+.38*abs(sin(seed))
-    flick = seed%4==0
-    for j,(t,width) in enumerate([(0 if flick else .07,.03),(.13,1.14),(.32,.54),(length,.02)]):
-        p = start.lerp(end,t)
-        for side in (-1,1):
-            m = land.dot((p.x,p.z,-p.y),0,.5,.5)
-            nibs[m] = (direction,width*side+.18*sin(seed+j),2 if flick and not j else 0)
-        if j:
-            land.join(m-3,m-2,m,m-1)
-
-
 def rock(x,y,z,r,h,depth,wall=False,turn=None):
     """Fracture along planar faults; knock an asymmetric bevel off each end."""
     turn = roll(-.54,.54) if turn is None else turn
@@ -163,10 +146,6 @@ def rock(x,y,z,r,h,depth,wall=False,turn=None):
         land.faces.append((m,m-i,m-i-1))
         if y>0:
             land.faces.append((start,start+i+1,start+i))
-    if (-2<x<8 and 5<z<12 and r>.52) or (h>4 and -11<x<-5 and -10<z<0):
-        for i in (0,5):
-            stroke(m-7+i,m-7+(i+1)%8,start+i)
-            stroke(m-15+i,m-23+i,start+i+3)
     if wall:
         posts.append([x,z,y,y+h,min(r,depth)*.94])
 
@@ -214,13 +193,6 @@ def cedar(x,y,z,r,length,vertical=False,slope=0):
     for i in range(1,7):
         land.faces.append((start,start+i+1,start+i))
         land.faces.append((m,m-i-1,m-i))
-    # Draw along the open cheek, following the crown of the beam.
-    if vertical and length>.2:
-        for i in (0,2,6):
-            stroke(start+8+i,start+16+i,start+i)
-            stroke(start+16+i,start+24+i,start+i+3)
-    elif vertical:
-        stroke(start+32,start+33,start)
 
 
 for i,y in enumerate(steps):
@@ -239,20 +211,6 @@ for i,y in enumerate(steps):
         for side in (-1,1):
             timber(-1.85+side*.88,y+.002,z,.019,.004,.019,tint=.21)
 for x in (-2.88,-.82):
-    # Independent pencil sweeps follow the arch, passing across
-    # joints rather than restarting at each post. Lift between passes.
-    for side,level in [(-1,0),(1,0),(1,1),(-1,1),(1,.54)]:
-        for j in range(49):
-            z = -6+j*.25
-            a = z*1.78+x+side+level*3.7
-            y = arch(z)+.732+.107*level+.037*sin(a*.63)+.022*cos(a)
-            u = x+side*(.087+.031*cos(.78*a))
-            direction = Vector((0,-1,-.0533*z+.041*cos(.63*a)-.039*sin(a))).normalized()
-            for edge in (-1,1):
-                m = land.dot((u,y,z),0,.5,.5)
-                nibs[m] = (direction,edge*(1.02+.31*sin(a)+.19*cos(a*1.7)),0)
-            if j and sin(.47*a)>-.68:
-                land.join(m-3,m-2,m,m-1)
     for i in range(9):
         z = i*1.5-6
         y = arch(z)
@@ -617,15 +575,6 @@ def shelf(x,z,y,width,depth,angle):
             k = land.dot((x+a*scale,y-h,z+b*scale),0,.5,.5,value)
             prev = k-1 if i else k+7
             land.join(prev-8,k-8,k,prev)
-    # A taper crosses the heavy corner and runs out onto the next face.
-    # Split the stroke on the sun side; anchor the points in the cap plane.
-    for i in (0,3,5):
-        a,b = rim[i]
-        u,v = rim[(i+1)%8]
-        end = .42 if i==3 else .79
-        for t,scale in [(-.08,.987),(.05,.94),(end,.998)]:
-            k = land.dot((x+scale*(a+t*(u-a)),y+.004,z+scale*(b+t*(v-b))),0,.5,.5,.04)
-        land.faces.append((k-2,k-1,k))
     for i in range(start,len(land.vertices)):
         fittings[i] = -32768
 
@@ -874,9 +823,6 @@ def pack(brush,obj,kind,ao=None):
             pivot = fish_centres.get(i,0)
         span = 0
         alpha = 0 if bark else 255
-        if brush is land and i in nibs:
-            (a,b,c),pressure,over = nibs[i]
-            value,alpha = round(128+pressure*80),128+over
         green,blue = value,value
         if brush is leaves and i in roots:
             # Offsets from the stem, including the flower's four corners.

@@ -12,10 +12,13 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
  let m=i.q*i.size.xy;let kind=u32(i.how.x);let seed=i.how.z;let grow=i.how.w;let age=i.how.y; // metres in the mark's own plane
  let px=max(length(fwidth(m)),1e-4);
  let grain=noise4((i.w.xz+i.w.yy*vec2f(1.,.7))*3.1).r;let fine=noise4((i.w.xz+i.w.yy*vec2f(1.,.7))*13.+seed*7.);
- let worn=smoothstep(.55,1.,age);
+ let worn=smoothstep(.55,1.,age);let reach=distance(i.w,frame.eye.xyz);
  var a=0.;var lip=0.; // ink, and the pale torn rim
  if(kind==7u){ // where the point of his sword is dragged: a hair of his light that cools to a scratch
-  let y=m.y+(noise4(vec2f((i.size.w+m.x)*5.,3.)).r-.5)*.02;let w=.016*(.5+.9*fine.r)*(1.-.5*age);let on=smoothstep(-px,px,w-abs(y));let rim=smoothstep(-px,px,w+.012-abs(y))*(1.-on);if(on+rim<.01){discard;}
+  let t=(i.size.w+m.x)*101.;
+  let on=pencil(t,m.y/px,reach,seed,1.23-.43*age);
+  let rim=pencil(t,(m.y+.016)/px,reach,seed,.73)*(1.-on);
+  if(on+rim<.01){discard;}
   let hot=1.-smoothstep(.10,.55,age);let hold=1.-smoothstep(.7,1.,age);let paint=coreWipe(i.w);
   let glow=mix(vec3f(1.,.958,.852),mix(vec3f(.12,.50,.95),vec3f(.80,.97,1.),smoothstep(.5,1.,hot)),paint);
   return vec4f(glow*on*hot,1.-(on*max(hot,.8)+rim*.5)*hold);
@@ -52,19 +55,23 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
    return vec4f(mix(vec3f(.03,.02,.05),vec3f(1.,.958,.852),hot)*ink,1.-ink);
   }
   let r=length(m);let L=i.size.x;let th=atan2(m.y,m.x)+(noise4(vec2f(r*3.+seed*9.,seed*5.)).r-.5)*1.1;let n=5.;let t=(th/6.2831853+.5)*n+seed;let c=floor(t);let f=fract(t)-.5+(h1(c+seed*31.)-.5)*.5+(noise4(vec2f(r*8.,c*3.+seed)).g-.5)*.34;
-  let len=L*(.45+.5*h1(c*5.+seed*13.))*grow;let wide=.013*(1.-r/len);let d=abs(f)*r*6.2831853/n;
-  a=smoothstep(-px,px,wide-d)*step(r,len);lip=smoothstep(-px,px,wide+.006-d)*step(r,len)*(1.-a);
+  let len=L*(.45+.5*h1(c*5.+seed*13.))*grow;let y=f*r*6.2831853/n;
+  a=pencil(r*91.,y/px,reach,seed+c,saturate(1.-r/len));
+  lip=pencil(r*91.,(y+.009)/px,reach,seed+c,.76)*step(r,len)*(1.-a);
   let core=smoothstep(-px,px,.055*(.6+.9*fine.r)-r);a=max(a,core*.85);
  }else if(kind==2u){ // a sole dragged over stone
   let v=i.q.y*2.;let hairs=noise4(vec2f(m.x*1.6+seed*7.,m.y*70.)).g*.6+grain*.5;let ends=abs(i.q.x);
   a=smoothstep(.50,.56,hairs-.45*ends*ends-.25*smoothstep(.6,1.,abs(i.q.y)))*.8;
  }else if(kind==3u){ // the edge has scraped: one gouge with a pale torn flank, a hair beside it
-  let along=i.q.x;let y=m.y-i.size.w*(1.-along*along)+(noise4(vec2f(m.x*5.+seed*9.,seed)).r-.5)*.02;let w=.013*pow(max(0.,1.-pow(abs(along),2.4)),.7)*(.55+.9*fine.r);
-  let hop=abs(fract(m.x/.062+(fine.g-.5)*.9+seed)-.5)*2.;let g=w*1.15*mix(.10,1.,smoothstep(.12,.42,hop));lip=smoothstep(-px,px,g-abs(y));a=smoothstep(-px,px,g*.9-abs(y+.020))*(1.-lip);
-  let w2=.004*(1.-abs(along+.2)*1.5);lip=max(lip,smoothstep(-px,px,w2-abs(y+.052)));
+  let along=i.q.x;
+  let y=m.y-i.size.w*(1.-along*along);
+  let lift=1.-along*along;
+  lip=pencil(m.x*123.,y/px,reach,seed,lift);
+  a=pencil(m.x*123.,(y+.02)/px,reach,seed,lift*.87)*(1.-lip);
  }else if(kind==4u){ // pressed away: a torn ring that runs outward
-  let r=length(i.q)/max(grow,.05);let w=.10*(1.-age);let n=noise4(vec2f(atan2(i.q.y,i.q.x)*2.2+seed*9.,seed*3.)).r;
-  lip=smoothstep(0.,.03,w*(.4+n)-abs(r-.88))*step(.36+.4*age,n);a=0.;
+  let r=length(i.q)/max(grow,.05);
+  let along=atan2(i.q.y,i.q.x)*39.;
+  lip=pencil(along,(r-.88)/max(.001,fwidth(r)),reach,seed,1.63*(1.-age));
  }else{ // the pool he sinks into
   let r=length(i.q)/max(grow,.02);let n=noise4(i.w.xz*2.6+seed).r*.5;a=smoothstep(-.02,.02,.62+n*.7-r);
  }

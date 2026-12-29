@@ -3,10 +3,10 @@ import {Array, Effect, Exit, Function, Number, Predicate, pipe} from 'effect'
 
 import {f64, forRange, larger, smaller, u32} from '#rules/math.ts'
 
-const PASS_COUNT = 8
+const PASS_COUNT = 7
 const STAGING_SLOTS = 2
 // Logical bucket for each hardware pass (0 shadow, 1 probes, 2 reflection, 3 main, 4 post).
-const PASS_BUCKET: readonly number[] = [0, 0, 1, 1, 2, 3, 3, 4]
+const PASS_BUCKET: readonly number[] = [0, 0, 1, 2, 3, 3, 4]
 
 // The graphics chip's own times: per-pass begin and end for each picture, read back in small double-buffered batches
 // so benchmark stops and Scope windows see exact hardware pass durations without stalling or skipping batches.
@@ -16,11 +16,10 @@ const TOTAL_QUERIES = CLOCK_PICTURES * QUERIES_PER_PICTURE
 const BYTES = TOTAL_QUERIES * 8
 
 export const GpuPass = {
-	Air: 3,
-	LagoonBloom: 7,
-	LagoonScene: 6,
-	Main: 5,
-	Mirror: 4,
+	LagoonBloom: 6,
+	LagoonScene: 5,
+	Main: 4,
+	Mirror: 3,
 	MovingShadow: 1,
 	Skin: 2,
 	SunShade: 0

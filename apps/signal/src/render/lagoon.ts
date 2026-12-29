@@ -3,6 +3,7 @@ import {Array, Effect, MutableRef, Option, pipe} from 'effect'
 import {worldShader} from './engine.ts'
 import type {Engine, Landmark} from './engine.ts'
 import lagoon from './lagoon.wgsl?raw'
+import {ridges} from './ridges.ts'
 
 import parcel from '#bin/lagoon.bin?url'
 import {shape} from '#paint/outdoors.ts'
@@ -62,13 +63,23 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const finish = fragment === 'impression'
 		const shade = vertex === 'occluder'
 		const mirror = vertex === 'reflection' || fragment === 'skyImage'
+		const edge = vertex === 'ridge'
 		const mist = vertex === 'mist'
+		const overlay = edge || mist
+		const ridgeBuffer: GPUVertexBufferLayout = {
+			arrayStride: 32,
+			attributes: [
+				{format: 'float32x4', offset: 0, shaderLocation: 0},
+				{format: 'float32x4', offset: 16, shaderLocation: 1}
+			],
+			stepMode: 'instance'
+		}
 		const color: GPUBlendComponent = {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
 		// Leave transmittance in alpha so the final ink fades behind spray.
-		const blend = mist
-			? {blend: {alpha: {dstFactor: 'one-minus-src-alpha' as const, srcFactor: 'zero' as const}, color}}
-			: {}
-		const writeMask = mist ? 0 : GPUColorWrite.ALL
+		const dstFactor = edge ? ('one' as const) : ('one-minus-src-alpha' as const)
+		const buffers = mist || vertex === 'domeVertex' ? [] : [VERTEX]
+		const blend = overlay ? {blend: {alpha: {dstFactor, srcFactor: 'zero' as const}, color}} : {}
+		const writeMask = overlay ? 0 : GPUColorWrite.ALL
 		const targets: GPUColorTargetState[] =
 			mirror || finish
 				? [{format: engine.glass.format}]
@@ -80,7 +91,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			device.createRenderPipelineAsync({
 				depthStencil: {
 					depthCompare: 'less-equal',
-					depthWriteEnabled: !mist,
+					depthWriteEnabled: !overlay,
 					format: shade ? 'depth16unorm' : engine.glass.depthFormat
 				},
 				fragment: {...shader.stage(fragment), targets: shade ? [] : targets},
@@ -88,34 +99,36 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 					bindGroupLayouts: [shade ? engine.shadowLayout : engine.frameLayout, finish ? proof : layout]
 				}),
 				multisample: {count: finish ? engine.glass.samples : 1},
-				primitive: {topology: mist ? 'triangle-strip' : 'triangle-list'},
-				vertex: {...shader.stage(vertex), buffers: mist || vertex === 'domeVertex' ? [] : [VERTEX]}
+				primitive: {topology: overlay ? 'triangle-strip' : 'triangle-list'},
+				vertex: {...shader.stage(vertex), buffers: edge ? [ridgeBuffer] : buffers}
 			})
 		)
 	})
-	const [asset, shade, mirror, stone, foliage, falls, water, sky, skyImage, mist, print, bloom] = yield* Effect.all(
-		[
-			Effect.flatMap(loadParcel(parcel), readLagoon),
-			pipeline('occluder', 'gaps'),
-			pipeline('reflection', 'inverted'),
-			pipeline('scene', 'stone'),
-			pipeline('scene', 'leafCard'),
-			pipeline('current', 'torrent'),
-			pipeline('poolVertex', 'poolPaint'),
-			pipeline('domeVertex', 'daylight'),
-			pipeline('domeVertex', 'skyImage'),
-			pipeline('mist', 'spray'),
-			pipeline('domeVertex', 'impression'),
-			Effect.promise(() =>
-				device.createRenderPipelineAsync({
-					fragment: {...shader.stage('bleed'), targets: [{format: 'rgba8unorm'}]},
-					layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, bright]}),
-					vertex: shader.stage('domeVertex')
-				})
-			)
-		],
-		{concurrency: 'unbounded'}
-	)
+	const [asset, shade, mirror, stone, foliage, falls, water, sky, skyImage, mist, contours, print, bloom] =
+		yield* Effect.all(
+			[
+				Effect.flatMap(loadParcel(parcel), readLagoon),
+				pipeline('occluder', 'gaps'),
+				pipeline('reflection', 'inverted'),
+				pipeline('scene', 'stone'),
+				pipeline('scene', 'leafCard'),
+				pipeline('current', 'torrent'),
+				pipeline('poolVertex', 'poolPaint'),
+				pipeline('domeVertex', 'daylight'),
+				pipeline('domeVertex', 'skyImage'),
+				pipeline('mist', 'spray'),
+				pipeline('ridge', 'graphite'),
+				pipeline('domeVertex', 'impression'),
+				Effect.promise(() =>
+					device.createRenderPipelineAsync({
+						fragment: {...shader.stage('bleed'), targets: [{format: 'rgba8unorm'}]},
+						layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, bright]}),
+						vertex: shader.stage('domeVertex')
+					})
+				)
+			],
+			{concurrency: 'unbounded'}
+		)
 	const memory = {buffers: 0, textures: 0}
 	const chain = yield* mipChain(asset.image)
 	const [first] = chain
@@ -163,6 +176,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			}
 		}
 	}
+	const edges = shape(device, ridges(asset.terrain, asset.shore), GPUBufferUsage.VERTEX)
+	memory.buffers += edges.size
 	const terrain = upload(asset.terrain)
 	const cards = upload(asset.foliage)
 	const curtain = upload(asset.falls)
@@ -231,7 +246,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			Option.map(current.current, page => {
 				page.destroy()
 			})
-			for (const item of [terrain, cards, curtain, atlas, tracks]) item.destroy()
+			for (const item of [terrain, cards, curtain, atlas, tracks, edges]) item.destroy()
 			engine.stats.addBuffer(-memory.buffers)
 			engine.stats.addTexture(-memory.textures)
 		},
@@ -272,6 +287,13 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			cards.draw(pass, foliage)
 			pass.setPipeline(sky)
 			pass.draw(3)
+			pass.setPipeline(contours)
+			pass.setVertexBuffer(0, edges)
+			pass.draw(4, edges.size / 32)
+			engine.cast.draw(pass)
+			engine.cast.reveal(pass)
+			engine.cast.lines(pass)
+			pass.setBindGroup(1, bind)
 			pass.setPipeline(mist)
 			pass.draw(4, 27)
 			pass.end()
