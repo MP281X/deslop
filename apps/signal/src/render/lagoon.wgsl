@@ -213,32 +213,52 @@ fn cascade(i:BankVertex)->vec3f{
  let pixel=clamp(fwidth(uv.x)*span,.002,.25);
  let t=uv.y;
  let time=frame.eye.w*run.motion.x;
+
+ // t is time of flight in the mesh, not height. The same carved silhouette
+ // appears in the mirror. Let the rock show through the thin end of a run.
  let left=uv.x*span;
  let right=span-left;
- let rim=min(left,right);
- let fade=1.-smoothstep(.85,1.,t);
  let d=distance(i.w,frame.eye.xyz);
- let runLength=t*530.;
- let peel=.035*sin(t*7.+.3)+.014*sin(t*16.);
- let rake=.019*sin(6.*t+time*1.7);
- var lead=pencil(runLength,(rim-.012)/pixel,d,.89,1.03);
- let a=1.-smoothstep(.01,.12,abs(fract(t-.61*time+.12)-.5));
- let b=1.-smoothstep(.01,.16,abs(fract(t-.68*time+.68)-.5));
- let c=1.-smoothstep(.0,.11,abs(fract(t-.56*time+.35)-.5));
- lead=max(lead,pencil(runLength,(left-.074-peel)/pixel,d,.47,.77)*.51);
- lead=max(lead,pencil(runLength,(right-.112-.064*t-rake)/pixel,d,.29,.45+1.38*b)*(.42+.58*b));
+ let flight=t-.67*time;
+ let fold=noise4(vec2f(left*2.7,flight*5.7))-.5;
+ let strand=noise4(vec2f(left*13.+fold.g*.26,flight*9.3))-.5;
+ let twist=.038*sin(t*7.-.4)+.036*fold.r+.021*strand.g;
+ let sheet=select(right-.84+.26*t-.071*sin(3.*t)-twist,1.,side);
+ let cleft=abs(sheet)-.142*smoothstep(.22,.96,t+.135*fold.g);
+ let rim=min(min(left,right)-(.019+twist*.56+.061*t*t+.052*t*strand.r),cleft);
+ if(rim<0.){discard;}
+ let fade=1.-smoothstep(.81,1.,t);
+ let track=t*637.;
+ let ridge=left-1.42+.37*t-.062*sin(4.*t)-twist*.52;
+ let tail=1.-smoothstep(.02,.18,abs(fract(flight+.48)-.5));
+ var lead=pencil(track,(rim-.012)/pixel,d,.89,.98);
+ let seam=left-.155+.073*t+twist*.47;
+ lead=max(lead,pencil(track,seam/pixel,d,.27,.39+1.53*tail)*(.25+.75*tail));
  if(!side){
-  let rush=1.-smoothstep(.024,.124,abs(fract(t-.51*time+.084)-.5));
-  let flick=1.-smoothstep(.035,.118,abs(t-.113-.027*sin(time)));
-  lead=max(lead,pencil(runLength,(left-.49+.21*t+peel)/pixel,d,.34,.46+2.25*flick)*(.21+.79*flick));
-  lead=max(lead,pencil(runLength,(right-.91+.23*t-peel-rake)/pixel,d,.16,.51+1.97*rush)*(.31+.69*rush));
-  lead=max(lead,pencil(runLength,(left-.27+.16*t+peel+rake)/pixel,d,.69,.66+1.22*a));
-  lead=max(lead,pencil(runLength,(right-.58+.25*t*t-peel)/pixel,d,.38,.76+1.68*c));
-  lead=max(lead,pencil(runLength,(left-1.22+.24*t-rake)/pixel,d,.21,.51+1.76*b)*(.33+.67*b));
+  let rush=1.-smoothstep(.016,.14,abs(fract(t-.62*time+.16)-.5));
+  let flick=1.-smoothstep(.014,.11,abs(t-.19+.023*sin(time*3.)));
+  lead=max(lead,pencil(track,ridge/pixel,d,.16,.41+2.67*rush)*(.23+.77*rush));
+  lead=max(lead,pencil(track,(left-.88+.28*t+twist)/pixel,d,.63,.54+2.31*flick)*(.19+.81*flick));
+  lead=max(lead,pencil(track,(right-.125-.13*t+twist)/pixel,d,.71,.64+1.07*tail)*.62);
  }
- let cool=mix(vec3f(.92,.98,.98),vec3f(.69,.85,.86),(.26+.61*exp(-rim*4.)+.12*sin(7.*left+peel*3.))*fade);
- let body=mix(cool,gouache(cool,1.,i.w),.72);
- return mix(stitch(body,PAPER,i.w),GRAPHITE,saturate(lead*fade*1.42));
+
+ // Catch a few threads with the side of the pencil. Packets lengthen as
+ // they accelerate and taper at each end, without scrolling a painted map.
+ let ribbon=left+.049*sin(6.*t)+.013*strand.b+.028*fold.r;
+ let lane=ribbon*6.6;
+ let seed=fract(floor(lane)*.754+.48);
+ let phase=t-(.63+.046*seed)*time+seed*3.1;
+ let pulse=1.-smoothstep(.001,.117,abs(fract(phase)-.5));
+ let along=(fract(lane)-.5)/(pixel*5.7);
+ let stroke=pencil(track,along,d,seed,.41+1.85*pulse)*pulse;
+ lead=max(lead,stroke*(.51+.49*seed));
+ let skip=smoothstep(.05,.29,strand.b+.44*fold.g);
+ let cool=saturate(.77*exp(-rim*9.)+.46*exp(-abs(ridge-.053)*16.)+
+    .29*skip*smoothstep(.32,.68,seed)+.16*fold.g+.11*strand.r+.18*pulse);
+
+ let ice=mix(vec3f(.99,.99,.943),vec3f(.48,.771,.837),cool);
+ let body=mix(ice,gouache(ice,.93,i.w),.43);
+ return mix(stitch(body,PAPER*(1.-.078*cool),i.w),GRAPHITE,saturate(lead*fade*1.41));
 }
 @fragment fn stone(i:BankVertex)->Sheet{
  let deck=i.uv.x>.5 && abs(i.w.x+1.85)<1.24 && abs(i.w.z)<6.02 && i.w.y<1.6;
@@ -301,9 +321,13 @@ fn cascade(i:BankVertex)->vec3f{
 }
 @fragment fn inverted(i:BankVertex)->@location(0) vec4f{
  if(i.w.y<0.){discard;}
- if(i.uv.y<.25){return vec4f(mineral(i,bankFace(i,true)),1.);}
- if(i.uv.y>.75 && i.uv.x>.5){return vec4f(cascade(i),1.);}
- return vec4f(botanical(i),1.);
+ // Coverage comes from the material, not its brightness in either world.
+ if(i.uv.y<.25){
+  let timber=i.uv.x>.5 && i.w.y<2.8;
+  return vec4f(mineral(i,bankFace(i,true)),select(.26,1.,timber));
+ }
+ if(i.uv.y>.75 && i.uv.x>.5){return vec4f(cascade(i),0.);}
+ return vec4f(botanical(i),.37);
 }
 // The reflected light breaks into a ribbon along the sightline to each lamp.
 fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
@@ -326,9 +350,16 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  // stay rooted in the bed while the glints follow the viewer.
  let away=normalize(vec2f(frame.viewProj[0].w,frame.viewProj[2].w)+vec2f(.00001));
  let q=vec2f(dot(w.xz,vec2f(away.y,-away.x)),dot(w.xz,away));
- let f=wash(w.xz*.12+axis*(dot(w.xz,axis)*.61-flow*.083));
- let g=wash(q*vec2f(.15,.83)+vec2f(flow*.032,.0));
- let wave=(f.rg+g.gb)*(.92+.36*gust(w.xz,.22));
+
+ // No fract() on an atlas quadrant: continuous, crossing wave trains.
+ let current=w.xz-axis*flow*.32;
+ let swell=noise4(current*1.31)-.5;
+ let drift=q.y+.27*swell.r+.042*sin(2.4*q.x+flow);
+ let ripple=noise4(vec2f(q.x*1.6-.41*flow,drift*8.6+flow*1.7))-.5;
+ let hair=noise4(vec2f(q.x*3.9+.43*flow,drift*21.7-flow*3.4))-.5;
+ let f=swell.rgb*.28;
+ let g=ripple.rgb*.24+hair.rgb*.14;
+ let wave=(f.rg+.89*g.gb+.096*hair.rb)*(.91+.42*gust(w.xz,.22));
  let uv=i.pos.xy/frame.screen.xy;
  let depth=smoothstep(.0,1.52,-i.w.y);
  let key=sun(w,vec3f(0.,1.,0.));
@@ -336,7 +367,14 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let shore=select(1.-smoothstep(.0,.13,-i.w.y+f.y*.22),0.,koi);
  let d=min(distance(w.xz,landings[1])*.81,min(distance(w.xz,landings[0]),distance(w.xz,landings[2])));
  let foam=1.-smoothstep(.51,1.68,d+wave.x*1.26+g.y*.9);
- let rings=pow(.5+.5*sin(d*14.-flow*4.+g.x*3.),12.)*(1.-smoothstep(1.,3.,d));
+
+ var rings=0.;
+ if(d<3.8){
+  let eddy=noise4(w.xz*3.24-axis*.84*flow)-.5;
+  rings=pow(.5+.5*sin(d*12.-flow*5.+eddy.r*2.7+g.x*4.),8.)*
+   (1.-smoothstep(.7,3.8,d))*smoothstep(-.16,.33,eddy.g+.77*ripple.r);
+ }
+
  // A moving foot parts the water. A planted foot sends one crest out
  // from its impact, and the same slope displaces the reflected drawing.
  var froth=0.;
@@ -380,7 +418,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   }
   slope+=normal*(crest-.6*(1.-smoothstep(0.,.08,abs(lip+.09))))*fade;
  }
- let mirror=textureSampleLevel(glass,edgeSampler,uv+(wave+slope*.24)*vec2f(.023,.081),0.);
+ let mirror=textureSampleLevel(glass,edgeSampler,uv+(wave+slope*.24)*vec2f(.051,.125),0.);
  let image=mirror.rgb;
  let bubbles=saturate(foam*(.88+g.r)+shore*.145+rings*.46+froth*run.motion.x);
  let lights=column(w,lampA,wave)+column(w,lampB,wave)+column(w,lampC,wave);
@@ -397,22 +435,26 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let pool=mix(gouache(dye,.56+.42*key,w),bounce,reflected+skyLight*.36)+wave.x*.085+gold*lights*.15;
  let body=mix(pool*(1.-foot*.38-shadow*.41),vec3f(.96,.97,.91),max(bubbles,.78*contactFoam));
  let wake=max(contactFoam,max(shadow*run.motion.x,rings*(.48+g.x)));
- let under=1.-smoothstep(.89,1.96,abs(w.x+1.85)+max(0.,abs(w.z)-5.));
- let band=q.y*3.93+.47*g.y+.24*f.g+.093*sin(q.x*4.3);
- let seed=fract(floor(band)*.61);
+
+ // A dark mark belongs to the post and its broken echo. Skip tangles
+ // where ripples are narrower than a pixel. No outline at a box boundary.
+ let band=drift*4.68+.37*ripple.g+.27*swell.b+.64*flow;
  let spacing=max(.01,length(vec2f(dpdx(band),dpdy(band))));
- let slat=pencil(q.x*79.,(fract(band)-.5)/spacing,reach,seed,.79+under*1.24);
- let dry=smoothstep(-.07,.11,f.g+g.b);
- let glint=smoothstep(.12,.22,wave.y);
- let breakUp=noise4(vec2f(q.x*1.42+flow*.1,floor(band)*17.));
- let short=smoothstep(.28,.64,breakUp.g+.23*dry);
- // Read the same displaced reflection on paper. The underside of
- // the bridge holds a longer mark; light between posts lifts the point.
- let value=dot(image,vec3f(.25,.62,.13));
- let reflectedInk=mirror.a*(1.-smoothstep(.17,.95,value));
- let reflection=slat*mix((.15+.39*reflectedInk)*short,.62+.35*reflectedInk,under)*(.48+.52*dry);
- let paper=PAPER*(1.-.06*foot-.044*under-.14*reflectedInk-.19*select(0.,1.,koi));
- let washout=stitch(body+vec3f(.14*glint+.22*slat*short*dry*(1.-under)),paper,w);
+ let bridge=1.-smoothstep(.38,2.13,abs(w.x+1.85)+.42*swell.r+max(0.,abs(w.z)-4.9));
+ let weight=bridge*mix(.68,1.,mirror.a);
+ var reflection=0.;
+ if(weight>0. && spacing<.96){
+  let seed=fract(floor(band)*.618);
+  let dry=smoothstep(-.29,.21,ripple.r+.67*hair.b);
+  let patches=noise4(vec2f(q.x*1.95+flow*.18,floor(band)*17.));
+  let short=smoothstep(.36,.79,patches.g+.12*dry+.22*hair.g);
+  let lifted=fract(band)-.5+.25*(seed-.5)+.095*hair.r;
+  let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.51+1.17*mirror.a);
+  reflection=slat*.84*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
+ }
+ let paper=PAPER*(1.-.065*foot-.065*weight-.018*mirror.a-.19*select(0.,1.,koi));
+ let glint=smoothstep(.085,.225,wave.y);
+ let washout=stitch(body+.16*glint,paper,w);
  return finishPaint(mix(washout,GRAPHITE,max(reflection,wake*.53)),w,vec3f(0.));
 }
 struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }
@@ -423,30 +465,34 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  let source=select(select(lampA,lampB,index==25u),lampC,index==26u);
  // Six impact fans, six drifting wisps and twelve ballistic drops.
  let flow=index%3u;
- let bed=landings[flow];
- let speed=select(.22,.79,index>=12u);
- let a=fract(frame.eye.w*run.motion.x*(speed+.027*sin(k*2.7))+k*.618);
+ let bed=landings[flow]+vec2f(.19,.49);
  let fan=index<6u;
  let drop=index>=12u;
+ let speed=select(select(.29,.64,fan),1.04,drop);
+ let a=fract(frame.eye.w*run.motion.x*(speed+.027*sin(k*2.7))+k*.618);
  let spread=vec2f(sin(17.*k+2.),cos(7.*k));
  let drift=gust(bed,.13+.37*a)*select(select(1.48,.46,fan),.29,drop);
- let xz=bed+spread*(.13+a*select(.73,2.34,drop))+frame.wind.xy*drift*a*a;
+ let outflow=spread*select(1.11,1.58,drop);
+ let wind=frame.wind.xy*drift;
+ let xz=bed+.13*spread+a*outflow+wind*a*a;
  let height=select(select(.63,.77,flow==2u),1.,flow==1u);
- let rise=select(select(1.11+2.69*a,.24+.53*a,fan)*height,.19+13.8*a*(1.-a),drop);
+ let arc=5.9;
+ let rise=select(select(.18+1.48*a,.15+.39*a,fan)*height,.15+arc*a*(1.-a),drop);
  let centre=vec3f(xz.x,rise,xz.y);
  let p=select(centre,source+normalize(frame.eye.xyz-source)*.28,lamp);
- let extent=select(select(vec2f(.98,.89),vec2f(.92,.71),fan),vec2f(.058,.131)*smoothstep(.0,13.,distance(frame.eye.xyz,centre)),drop);
+ let reach=distance(frame.eye.xyz,centre);
+ let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.043,.106)*smoothstep(.0,13.,reach),drop);
  let size=select(extent*select((1.+.45*a)*height,1.,drop),vec2f(.92),lamp);
  let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-p));
- let dx=dot(spread*2.34+frame.wind.xy*drift*2.*a,right.xz);
- let dy=13.8*(1.-2.*a);
+ let dx=dot(outflow+wind*2.*a,right.xz);
+ let dy=arc*(1.-2.*a);
  let tangent=normalize(vec2f(dx,dy)+vec2f(.01));
  let point=select(uv*size,vec2f(tangent.y,-tangent.x)*uv.x*size.x+tangent*uv.y*size.y,drop && !lamp);
  let w=p+right*point.x+vec3f(0.,point.y,0.);
  let fade=smoothstep(0.,.18,a)*(1.-smoothstep(.59,1.,a));
  // Let the camera pass through the plume without veiling the fight.
- let thin=mix(.37,1.,smoothstep(4.,15.,distance(frame.eye.xyz,centre)));
- let strength=select(select(.45,.78,fan)*thin,run.motion.x,drop);
+ let thin=mix(.37,1.,smoothstep(1.9,8.,reach));
+ let strength=select(select(.467,.82,fan)*thin,run.motion.x,drop);
  let opacity=fade*strength+select(select(0.,4.,fan),2.,drop);
  return Haze(frame.viewProj*vec4f(w,1.),uv,select(opacity,-1.,lamp),w);
 }
@@ -459,23 +505,28 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  if(i.opacity>=4.){
   // The crest of each fan lifts in an open, tapering arc.
   let x=i.uv.x;
-  let gap=i.uv.y-.36+1.84*x*x-.21*x;
+  let gap=i.uv.y-.32+1.46*x*x-.26*x+.33*(noise4(i.uv*5.7+i.w.xz).g-.5);
   let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.15-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
   let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
-  let froth=mix(vec3f(1.),vec3f(1.37,1.57,1.71),pigment);
-  return vec4f(mix(froth,vec3f(.09,.07,.08),crest),(i.opacity-4.)*max(crest,body));
+  // A soft graphite underside separates white spray from white water.
+  let shade=.15*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
+  let froth=stitchAt(vec3f(1.02,1.06,1.11),PAPER*(1.-shade));
+  return vec4f(mix(froth,GRAPHITE,crest),(i.opacity-4.)*max(crest,body)*smoothstep(0.,.11,i.w.y));
  }
  if(i.opacity>=2.){
   // A hard, tapered white flick follows the arc, not a blurred mist sprite.
   let edge=abs(i.uv.x)+.54*abs(i.uv.y)+.27*i.uv.y;
   let coverage=1.-smoothstep(.54,.91,edge);
-  let tip=mix(mix(vec3f(1.),GRAPHITE,smoothstep(.14,.55,edge)),vec3f(1.81,1.67,1.42),pigment);
+  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42),vec3f(1.)),GRAPHITE,smoothstep(.18,.62,edge));
   return vec4f(tip,(i.opacity-2.)*coverage);
  }
- let plume=wash(i.uv*.69);
+ let plume=(noise4(i.uv*3.7+i.w.xz*.87).rgb-.5)*.49+(noise4(i.uv*10.4).rgb-.5)*.19;
  let density=smoothstep(.03,.78,1.-r+plume.r*1.34+plume.g*.88)*(1.-smoothstep(.71,1.,r));
- let foam=mix(vec3f(1.),vec3f(1.29,1.19,1.03)+plume.b*.25,pigment);
- return vec4f(foam,density*i.opacity);
+ let foam=stitchAt(vec3f(1.04,1.04,1.01)+plume.b*.25,PAPER*(.975+.23*plume.b));
+
+ let curl=pencil(i.uv.x*72.,(r-.54-plume.r*.66)/max(.005,fwidth(r)),8.,.27,1.1);
+ let edge=curl*smoothstep(.02,.58,i.uv.y)*smoothstep(-.12,.15,plume.g);
+ return vec4f(mix(foam,GRAPHITE,edge),max(edge,density)*i.opacity*smoothstep(.0,.21,i.w.y));
 }
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn domeVertex(@builtin(vertex_index) j:u32)->Horizon{
