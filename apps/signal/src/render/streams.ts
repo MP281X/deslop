@@ -125,12 +125,28 @@ export type ResidentSlot = {
 	readonly values: Float32Array<ArrayBuffer>
 }
 
-// What the renderer holds on the device.
+// What the renderer holds on the device: resident stretch slots, static/dynamic buffers and GPU textures.
 export class StreamStats {
-	bytes = 0
+	stretchBytes = 0
+	bufferBytes = 0
+	textureBytes = 0
+	stretches = 0
+
+	get bytes() {
+		return this.bufferBytes + this.textureBytes
+	}
 
 	hold(bytes: number) {
-		this.bytes += bytes
+		this.stretchBytes += bytes
+		this.stretches += bytes > 0 ? 1 : -1
+	}
+
+	addBuffer(bytes: number) {
+		this.bufferBytes += bytes
+	}
+
+	addTexture(bytes: number) {
+		this.textureBytes += bytes
 	}
 }
 
@@ -205,6 +221,7 @@ export function createStreams(options: {
 	function makeBuffer(size: number, usage: number) {
 		const buf = options.device.createBuffer({size, usage: usage + GPUBufferUsage.COPY_DST})
 		options.own(buf)
+		options.stats.addBuffer(size)
 		return buf
 	}
 

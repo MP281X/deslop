@@ -1,4 +1,7 @@
-// What a play costs its phone, told to Scope while it lasts: how it opened, then every ten seconds the middle and the worst pictures, their steps, and each slow picture with what ran in it. A picture counts once its graphics work has ended, not when the browser asks for it: Safari asks 120 times a second however far behind the graphics chip is.
+// What a play costs its phone, told to Scope while it lasts: how it opened, then every ten seconds the middle and the
+// worst pictures, their CPU steps, per-pass GPU durations, substep/replay counts, memory, thermal drift and stall causes.
+// A picture counts once its graphics work has ended, not when the browser asks for it: Safari asks 120 times a second
+// however far behind the graphics chip is.
 import {
 	Array,
 	Clock,
@@ -20,6 +23,7 @@ import {
 import type {Cause, Tracer} from 'effect'
 
 import type {Result} from '#dev/bench.ts'
+import type {ChipBatch} from '#render/chip-clock.ts'
 import {f64, forRange, larger} from '#rules/math.ts'
 
 // Short enough to see a stretch of road or one fight, and long enough for its worst 1 % to be a dozen pictures.
@@ -70,6 +74,7 @@ type Slow = {
 	readonly steps: Float64Array
 	readonly waiting: number
 }
+type CompileRecord = {readonly at: number; readonly count: number; readonly group: string; readonly ms: number}
 // A picture handed to the graphics chip, and the first touch it answers: 0 is none.
 export type Handed = {readonly at: number; readonly finger: number; readonly nth: number}
 
@@ -93,8 +98,12 @@ export function timed(name: string, start: number) {
 export class Watch {
 	// When the first picture was there, since the page was asked for.
 	first = 0
-	// Milliseconds the graphics chip has one picture for on average, the wait behind the one before it left out: a little more than it works, never less. Under 0 while nobody knows.
+	// Wall-time completion EMA (ms), fallback when timestamp-query is absent. Under 0 while nobody knows.
 	graphics = -1
+	// Most recent hardware GPU batch mean duration (ms). Under 0 when timestamp-query is absent or not yet received.
+	chipCost = -1
+	// Thermal yardstick drift relative to initial settled baseline (1.0 = no drift).
+	yardstickDrift = 1
 	// A picture ended since the last one was begun. Two that end between two refreshes are one for the eye.
 	shown = false
 	private fresh = false
@@ -106,6 +115,11 @@ export class Watch {
 	private readonly play: string
 	private phase = {at: 0, name: 'page'}
 	private phases: readonly {readonly at: number; readonly end: number; readonly name: string}[] = []
+	private compiles: readonly CompileRecord[] = []
+	private gateReason = 'none'
+	private gateStartedAt = 0
+	private gateMs: Record<string, number> = {}
+	private lobbyRetries = 0
 	private faults = 0
 	private ready = 0
 	// Graphics programs built, when the last one was, and the longest wait for one.
@@ -117,9 +131,14 @@ export class Watch {
 	private readonly works = new Float64Array(PICTURES)
 	private readonly delays = new Float64Array(PICTURES)
 	private readonly fingers = new Float64Array(PICTURES)
-	// By the chip's own clock: how long it had each picture, and from the end of one to the end of the next.
+	// By the chip's own clock: how long it had each picture, end-to-end cadence, and per-pass durations.
 	private readonly chips = new Float64Array(PICTURES)
 	private readonly steady = new Float64Array(PICTURES)
+	private readonly passShadow = new Float64Array(PICTURES)
+	private readonly passProbes = new Float64Array(PICTURES)
+	private readonly passReflection = new Float64Array(PICTURES)
+	private readonly passMain = new Float64Array(PICTURES)
+	private readonly passPost = new Float64Array(PICTURES)
 	private chipped = 0
 	private left = 0
 	private readonly sums = new Float64Array(STEPS.length)
@@ -153,6 +172,14 @@ export class Watch {
 	private summing = 0
 	private weighed = 0
 	private sum = 1
+	private yardstickBase = -1
+	private yardstickPeak = 0
+	private simSubstepSum = 0
+	private simSubstepMax = 0
+	private simReplaySum = 0
+	private simReplayMax = 0
+	private clothSubstepSum = 0
+	private clothSubstepMax = 0
 
 	private constructor(options: {
 		readonly clock: Clock.Clock
@@ -220,6 +247,45 @@ export class Watch {
 		this.phase = {at, name}
 	}
 
+	// Records the explicit wait reason while blocked on an opening gate (seat, land, wardrobe, full, uncover).
+	gate(reason: string) {
+		if (this.ready > 0) return
+		const now = performance.now()
+		if (this.gateReason !== 'none' && this.gateStartedAt > 0) {
+			this.gateMs[this.gateReason] = (this.gateMs[this.gateReason] ?? 0) + (now - this.gateStartedAt)
+		}
+		this.gateReason = reason
+		this.gateStartedAt = reason === 'none' ? 0 : now
+	}
+
+	// Records a shader group's compilation count, actual start timestamp, and duration.
+	compiled(group: string, count: number, start: number, ms: number) {
+		const record = {at: start, count, group, ms: Number.round(ms, 2)} satisfies CompileRecord
+		this.compiles = Array.append(this.compiles, record)
+		if (this.ready > 0) {
+			this.tell('Play.compile', {attributes: {count, play: this.play, target: group}, from: start, ms})
+			this.happened(`compiled ${group}`)
+		}
+	}
+
+	// Records lobby retry attempts and disconnect reasons for startup and play diagnostics.
+	lobbyRetry(reason: string, retries: number) {
+		this.lobbyRetries = retries
+		this.happened(`lobby retry: ${reason}`)
+		if (this.ready === 0) this.gate(`lobby:${reason}`)
+	}
+
+	// Records per-frame simulation substeps, server reconciliation replays, and visual cloth substeps.
+	substeps(counts: {readonly cloth: number; readonly replays: number; readonly sim: number}) {
+		if (this.ready === 0) return
+		this.simSubstepSum += counts.sim
+		this.simSubstepMax = larger(this.simSubstepMax, counts.sim)
+		this.simReplaySum += counts.replays
+		this.simReplayMax = larger(this.simReplayMax, counts.replays)
+		this.clothSubstepSum += counts.cloth
+		this.clothSubstepMax = larger(this.clothSubstepMax, counts.cloth)
+	}
+
 	// One more graphics program is there. Whether they come one by one or all at the end says how long silence may last.
 	builds() {
 		if (this.ready > 0) return
@@ -244,6 +310,7 @@ export class Watch {
 
 	plays() {
 		if (this.ready > 0) return
+		this.gate('none')
 		this.ready = performance.now()
 		this.tellOpening('ready', Exit.void)
 		this.rest()
@@ -266,7 +333,12 @@ export class Watch {
 		this.faults += 1
 		if (this.faults > FAULTS) return
 		this.tell('Play.fault', {
-			attributes: {...this.scene({ends: false}), during: this.during(performance.now() - 1000), play: this.play},
+			attributes: {
+				...this.scene({ends: false}),
+				during: this.during(performance.now() - 1000),
+				play: this.play,
+				'wait.reason': this.gateReason
+			},
 			exit: Exit.failCause(cause),
 			from: performance.now(),
 			ms: 0
@@ -391,24 +463,40 @@ export class Watch {
 			at.i += 1
 		}
 		this.sum = at.sum
-		this.summing += performance.now() - from
+		const sample = performance.now() - from
+		this.summing += sample
 		this.weighed += 1
+		if (this.yardstickBase < 0 && sample > 0.05) this.yardstickBase = sample
+		if (sample > this.yardstickPeak) this.yardstickPeak = sample
+		if (this.yardstickBase > 0) {
+			const mean = this.summing / this.weighed
+			this.yardstickDrift = Number.round(mean / this.yardstickBase, 2)
+		}
 	}
 
-	// The picture before it was made in the time this one came late.
-	// By the chip's own clock, some dozen pictures at a time. A pause is not a picture.
-	chip(times: Float64Array) {
-		for (const nth of Array.range(0, Number.decrement(times.length / 2))) {
-			const start = f64(times, nth * 2)
-			const end = f64(times, Number.increment(nth * 2))
+	// By the chip's own clock, per-frame and per-pass hardware timestamps. A pause is not a picture.
+	chip(batch: ChipBatch) {
+		const totals = {count: 0, gpu: 0}
+		forRange(0, batch.count, nth => {
+			const start = f64(batch.frame, nth * 2)
+			const end = f64(batch.frame, Number.increment(nth * 2))
 			const gap = end - this.left
 			if (gap > 0 && gap < PAUSE && this.chipped < PICTURES) {
-				this.chips[this.chipped] = end - larger(start, this.left)
+				const frameDur = end - larger(start, this.left)
+				this.chips[this.chipped] = frameDur
 				this.steady[this.chipped] = gap
+				this.passShadow[this.chipped] = f64(batch.passes.shadow, nth)
+				this.passProbes[this.chipped] = f64(batch.passes.probes, nth)
+				this.passReflection[this.chipped] = f64(batch.passes.reflection, nth)
+				this.passMain[this.chipped] = f64(batch.passes.main, nth)
+				this.passPost[this.chipped] = f64(batch.passes.post, nth)
 				this.chipped += 1
+				totals.count += 1
+				totals.gpu += frameDur
 			}
-			this.left = end
-		}
+			if (end > 0) this.left = end
+		})
+		if (totals.count > 0) this.chipCost = Number.round(totals.gpu / totals.count, 2)
 	}
 
 	private keep(late: {readonly gap: number; readonly graphics: number; readonly waiting: number}) {
@@ -448,15 +536,22 @@ export class Watch {
 		for (const one of results) {
 			const attributes = {
 				...scene,
+				'gpu.main': one.passes.main,
+				'gpu.post': one.passes.post,
+				'gpu.probes': one.passes.probes,
+				'gpu.reflection': one.passes.reflection,
+				'gpu.shadow': one.passes.shadow,
+				'gpu.source': one.gpuSource,
 				metres: one.metres,
 				'picture.middle': one.middle,
 				'picture.worst1': one.worst,
 				pictures: one.pictures,
 				place: String.toLowerCase(one.name),
-				rate: Number.round(1000 / one.middle, 0),
+				rate: one.middle > 0 ? Number.round(1000 / one.middle, 0) : 0,
 				'screen.rate': one.goal,
 				'work.graphics': one.graphics,
-				'work.middle': one.work
+				'work.middle': one.work,
+				'yardstick.drift': this.yardstickDrift
 			}
 			this.say(
 				this.tell('Play.benchmark', {attributes, from: performance.now(), ms: one.middle}),
@@ -487,6 +582,12 @@ export class Watch {
 		this.received = 0
 		this.summing = 0
 		this.weighed = 0
+		this.simSubstepSum = 0
+		this.simSubstepMax = 0
+		this.simReplaySum = 0
+		this.simReplayMax = 0
+		this.clothSubstepSum = 0
+		this.clothSubstepMax = 0
 		this.slow = []
 		this.sums.set(NOTHING)
 	}
@@ -515,6 +616,15 @@ export class Watch {
 		const fingers = sortedOf(this.fingers, this.touches)
 		const chips = sortedOf(this.chips, this.chipped)
 		const steady = sortedOf(this.steady, this.chipped)
+		const gpuShadow = meanOf(this.passShadow, this.chipped)
+		const gpuProbes = meanOf(this.passProbes, this.chipped)
+		const gpuReflection = meanOf(this.passReflection, this.chipped)
+		const gpuMain = meanOf(this.passMain, this.chipped)
+		const gpuPost = meanOf(this.passPost, this.chipped)
+		const yardstick = Number.round(this.summing / larger(1, this.weighed), 2)
+		if (this.yardstickBase < 0 && yardstick > 0.05) this.yardstickBase = yardstick
+		const drift = this.yardstickBase > 0 ? Number.round(yardstick / this.yardstickBase, 2) : 1
+		this.yardstickDrift = drift
 		const second = larger(1, this.time) / 1000
 		const attributes = {
 			...this.scene({ends: true}),
@@ -530,9 +640,16 @@ export class Watch {
 			'chip.steadyMean': meanOf(this.steady, this.chipped),
 			'chip.steadyWorst1': steady.worst,
 			'chip.worst1': chips.worst,
+			'cloth.substeps.max': this.clothSubstepMax,
+			'cloth.substeps.mean': Number.round(this.clothSubstepSum / n, 2),
 			'finger.arrives': Number.round(this.slowest, 2),
 			'finger.middle': fingers.middle,
 			'finger.worst1': fingers.worst,
+			'gpu.main': gpuMain,
+			'gpu.post': gpuPost,
+			'gpu.probes': gpuProbes,
+			'gpu.reflection': gpuReflection,
+			'gpu.shadow': gpuShadow,
 			graphics: this.ended > 0 ? Number.round(this.busy / this.ended, 2) : -1,
 			'handed.middle': delays.middle,
 			'handed.worst1': delays.worst,
@@ -542,6 +659,7 @@ export class Watch {
 				Array.take(this.gone),
 				Array.countBy(gap => gap > LATE)
 			),
+			'lobby.retries': this.lobbyRetries,
 			minute: Math.floor((this.opened - this.ready) / 60_000),
 			'picture.middle': gaps.middle,
 			'picture.slowest': gaps.last,
@@ -550,6 +668,10 @@ export class Watch {
 			play: this.play,
 			rate: Number.round(this.seen / second, 1),
 			'receive.mean': Number.round(this.received / n, 2),
+			'sim.replays.max': this.simReplayMax,
+			'sim.replays.mean': Number.round(this.simReplaySum / n, 2),
+			'sim.substeps.max': this.simSubstepMax,
+			'sim.substeps.mean': Number.round(this.simSubstepSum / n, 2),
 			...Record.fromEntries(
 				Array.map(STEPS, (name, step) => [
 					`step.${String.toLowerCase(name)}`,
@@ -560,7 +682,10 @@ export class Watch {
 			'work.middle': works.middle,
 			'work.slowest': works.last,
 			'work.worst1': works.worst,
-			yardstick: Number.round(this.summing / larger(1, this.weighed), 2)
+			yardstick,
+			'yardstick.base': this.yardstickBase > 0 ? Number.round(this.yardstickBase, 2) : -1,
+			'yardstick.drift': drift,
+			'yardstick.peak': Number.round(this.yardstickPeak, 2)
 		}
 		const from = this.opened
 		this.say(
@@ -571,6 +696,30 @@ export class Watch {
 		this.tell('Play.pictureWorst', {from, ms: gaps.worst})
 		this.tellSteps(this.tell('Play.work', {from, ms: works.middle}), from, step => f64(this.sums, step) / n)
 		this.tell('Play.workWorst', {from, ms: works.worst})
+		if (this.chipped > 0) {
+			const gpuParent = this.tell('Play.gpu', {
+				attributes: {count: this.chipped, play: this.play},
+				from,
+				ms: meanOf(this.chips, this.chipped)
+			})
+			const cursor = MutableRef.make(from)
+			for (const entry of [
+				{ms: gpuShadow, name: 'shadow'},
+				{ms: gpuProbes, name: 'probes'},
+				{ms: gpuReflection, name: 'reflection'},
+				{ms: gpuMain, name: 'main'},
+				{ms: gpuPost, name: 'post'}
+			] as const) {
+				const dur = larger(0, entry.ms)
+				this.tell(`Play.gpu.${entry.name}`, {
+					attributes: {count: this.chipped, target: entry.name},
+					from: cursor.current,
+					ms: dur,
+					parent: gpuParent
+				})
+				cursor.current += dur
+			}
+		}
 		for (const slow of this.slow) {
 			const span = this.tell('Play.slow', {from: slow.at, ms: slow.gap})
 			this.tellSteps(span, slow.at, step => f64(slow.steps, step))
@@ -602,16 +751,25 @@ export class Watch {
 			entry => entry instanceof PerformanceResourceTiming
 		)
 		const bytes = Number.sumAll(Array.map(files, file => file.transferSize))
+		const gateDurations = Record.fromIterableWith(Record.toEntries(this.gateMs), entry => [
+			`gate.${entry[0]}`,
+			Number.round(entry[1], 1)
+		])
+		const compileAttrs = Record.fromIterableWith(this.compiles, rec => [`compile.${rec.group}`, rec.ms])
 		const attributes = {
 			...this.scene({ends: false}),
+			...gateDurations,
+			...compileAttrs,
 			bytes,
 			during: this.during(0),
 			first: Number.round(this.first, 2),
+			'lobby.retries': this.lobbyRetries,
 			outcome,
 			play: this.play,
 			programs: this.programs.built,
 			silence: Number.round(this.silence(), 2),
-			step: this.phase.name
+			step: this.phase.name,
+			'wait.reason': this.gateReason
 		}
 		const name = bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open'
 		const root = this.tell(outcome === 'waiting' ? 'Play.openWaits' : name, {attributes, exit, from: 0, ms: now})
@@ -619,13 +777,20 @@ export class Watch {
 		for (const phase of phases) {
 			this.tell(`Open.${phase.name}`, {from: phase.at, ms: phase.end - phase.at, parent: root})
 		}
+		for (const rec of this.compiles) {
+			this.tell(`Open.compile.${rec.group}`, {
+				attributes: {count: rec.count, target: rec.group},
+				from: rec.at,
+				ms: rec.ms,
+				parent: root
+			})
+		}
 		for (const entry of performance.getEntriesByType('measure')) {
 			if (String.startsWith(entry.name, MEASURE)) {
-				this.tell(`Open.${String.replace(entry.name, MEASURE, '')}`, {
-					from: entry.startTime,
-					ms: entry.duration,
-					parent: root
-				})
+				const measureName = String.replace(entry.name, MEASURE, '')
+				if (!String.startsWith(measureName, 'compile.')) {
+					this.tell(`Open.${measureName}`, {from: entry.startTime, ms: entry.duration, parent: root})
+				}
 			}
 		}
 		for (const file of files) {

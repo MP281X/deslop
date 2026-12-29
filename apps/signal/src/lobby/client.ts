@@ -10,6 +10,7 @@ import {
 	Function,
 	Layer,
 	Match,
+	MutableRef,
 	Number,
 	Option,
 	Predicate,
@@ -40,6 +41,10 @@ import {Phone} from '#rules/phone.ts'
 import {BLOCK, FRIENDS, HZ, LANES, WAIT} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
 import {RETURN_SEAT} from '#stage/return.ts'
+import {SIGNS} from '#stretch/signs.ts'
+
+// Tenths of a second the server may say nothing in play before the line is opened anew, as long as the server waits for him.
+const SILENT = 30
 
 class DecompressError extends Schema.TaggedError<DecompressError, {readonly brand: unique symbol}>()(
 	'DecompressError',
@@ -55,9 +60,6 @@ export class LobbyClient extends Context.Service<LobbyClient>()('@deslop/signal/
 
 // A browser opens the sockets to one server one after the other, so on a slow line a seat may take this long.
 const SEATED = Duration.seconds(4)
-// Tenths of a second the server may say nothing in play before the line is opened anew, as long as the server waits for him.
-const SILENT = 30
-
 // The first answers come while the phone is busiest: ask a few times before settling down.
 const PINGS = pipe(
 	Schedule.spaced('150 millis'),
@@ -96,9 +98,13 @@ export class LobbyLink {
 	// What it costs and does, for who measures the play.
 	onReceived: (ms: number) => void = Function.constVoid
 	onReplay: (begins: boolean) => void = Function.constVoid
+	onRetry: (reason: string, retries: number) => void = Function.constVoid
 	onState: () => void = Function.constVoid
 	// Tells the server that he goes, while there is a line to tell it on.
 	goodbye: Effect.Effect<void> = Effect.void
+	retries = 0
+	waitReason = 'connecting'
+	private hadSeat = false
 	private silence = 0
 	private wrong = 0
 	pingMs = Infinity
@@ -272,64 +278,70 @@ export class LobbyLink {
 
 	private handleEvent(event: LobbyEvent) {
 		return Match.valueTags(event, {
-			Checkpoint: checkpoint =>
-				Effect.ignore(
-					Effect.gen({self: this}, function* () {
-						const raw = yield* Effect.tryPromise({
-							catch: cause => DecompressError.make({cause, message: 'Checkpoint decompression failed'}),
-							try: () => {
-								const copy = new Uint8Array(checkpoint.bytes.byteLength)
-								copy.set(checkpoint.bytes)
-								return new Response(
-									new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'))
-								).arrayBuffer()
-							}
+			Checkpoint: checkpoint => {
+				const unpack = Effect.gen({self: this}, function* () {
+					const raw = yield* Effect.tryPromise({
+						catch: cause => DecompressError.make({cause, message: 'Checkpoint decompression failed'}),
+						try: () => {
+							const copy = new Uint8Array(checkpoint.bytes.byteLength)
+							copy.set(checkpoint.bytes)
+							return new Response(new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+						}
+					})
+					const seed = new Float64Array(raw)
+					if (!currentRules(seed)) {
+						return yield* DecompressError.make({cause: seed.length, message: 'Checkpoint from different rules'})
+					}
+					this.onState()
+					this.admin = checkpoint.admin
+					const existing = Option.getOrUndefined(this.phone)
+					if (this.begun) {
+						if (Predicate.isNotUndefined(existing)) {
+							existing.realign(seed)
+							clearDepartures(existing, this)
+						}
+						return
+					}
+					const reusable = Predicate.isNotUndefined(existing) && existing.slot === checkpoint.slot
+					const next = reusable ? existing : new Phone(this.makeGame, checkpoint.slot, seed)
+					if (reusable) {
+						next.resetDisplay()
+						next.realign(seed)
+					}
+					next.onReplay = begins => {
+						this.onReplay(begins)
+					}
+					next.show = Option.some(told => {
+						Option.map(this.onEvent, hear => {
+							hear(told)
 						})
-						const seed = new Float64Array(raw)
-						if (!currentRules(seed)) {
-							return yield* DecompressError.make({cause: seed.length, message: 'Checkpoint from different rules'})
-						}
-						this.onState()
-						this.admin = checkpoint.admin
-						const existing = Option.getOrUndefined(this.phone)
-						if (this.begun) {
-							if (Predicate.isNotUndefined(existing)) {
-								existing.realign(seed)
-								clearDepartures(existing, this)
-							}
-							return
-						}
-						const reusable = Predicate.isNotUndefined(existing) && existing.slot === checkpoint.slot
-						const next = reusable ? existing : new Phone(this.makeGame, checkpoint.slot, seed)
-						if (reusable) {
-							next.resetDisplay()
-							next.realign(seed)
-						}
-						next.onReplay = begins => {
-							this.onReplay(begins)
-						}
-						next.show = Option.some(told => {
-							Option.map(this.onEvent, hear => {
-								hear(told)
+					})
+					clearDepartures(next, this)
+					this.phone = Option.some(next)
+					this.begun = true
+					this.hadSeat = true
+					this.faults = 0
+					this.received = this.nowMs()
+					// A ping of this connection may have been answered while this was unpacked, and knows the clock better.
+					if (this.pingMs === Infinity) {
+						this.atMs = this.received
+						this.serverStep = checkpoint.clock
+					}
+					this.clock = checkpoint.clock
+					this.heard = checkpoint.clock
+					this.full = false
+					this.ready = true
+					this.waitReason = 'connected'
+				})
+				// Never swallow an initial Checkpoint failure: fail the stream so runPrimary retries and checks for a newer server version.
+				return this.begun
+					? Effect.ignore(unpack, {log: 'Warn', message: 'Checkpoint could not be unpacked'})
+					: Effect.tapError(unpack, () =>
+							Effect.sync(() => {
+								this.waitReason = 'checkpoint_failed'
 							})
-						})
-						clearDepartures(next, this)
-						this.phone = Option.some(next)
-						this.begun = true
-						this.faults = 0
-						this.received = this.nowMs()
-						// A ping of this connection may have been answered while this was unpacked, and knows the clock better.
-						if (this.pingMs === Infinity) {
-							this.atMs = this.received
-							this.serverStep = checkpoint.clock
-						}
-						this.clock = checkpoint.clock
-						this.heard = checkpoint.clock
-						this.full = false
-						this.ready = true
-					}),
-					{log: 'Warn', message: 'Checkpoint could not be unpacked'}
-				),
+						)
+			},
 			Departure: notice =>
 				Effect.sync(() => {
 					this.away[notice.slot] = notice.lost ? this.nowMs() + 20_000 : 0
@@ -449,21 +461,35 @@ export class LobbyLink {
 				const events = client('lobby.join', LobbyJoin.make({key: this.key, name: this.wantedName})).pipe(
 					Stream.tapError(error =>
 						Effect.sync(() => {
-							if (Predicate.isTagged(error, 'LobbyError') && error.message === WORLD_FULL) this.full = true
+							if (Predicate.isTagged(error, 'LobbyError') && error.message === WORLD_FULL) {
+								this.full = true
+								this.waitReason = 'full'
+								MutableRef.increment(SIGNS)
+							} else {
+								this.waitReason = 'join_failed'
+							}
 						})
 					),
 					Stream.timeout(SEATED),
-					Stream.runForEach(event => Effect.andThen(this.handleEvent(event), Deferred.succeed(seat, undefined)))
+					Stream.runForEach(event =>
+						Effect.flatMap(this.handleEvent(event), () =>
+							this.begun ? Deferred.succeed(seat, undefined) : Effect.void
+						)
+					)
 				)
 				// Looks, not time: a page that froze for a while finds what the server said meanwhile on its first look.
-				const quiet = {looks: 0, since: 0}
+				// Also guards against an open stream that sends packets without ever delivering a valid initial Checkpoint.
+				const quiet = {looks: 0, since: 0, unseated: 0}
 				const silent = Effect.repeat(
 					Effect.sync(() => {
 						quiet.looks = this.begun && quiet.since === this.received ? Number.increment(quiet.looks) : 0
+						quiet.unseated = this.begun ? 0 : Number.increment(quiet.unseated)
 						quiet.since = this.received
-						return quiet.looks
+						const stalled = quiet.looks >= SILENT || quiet.unseated >= SILENT + 10
+						if (stalled) this.waitReason = 'silent'
+						return stalled
 					}),
-					{schedule: Schedule.spaced('100 millis'), until: looks => looks >= SILENT}
+					{schedule: Schedule.spaced('100 millis'), until: stalled => stalled}
 				)
 
 				const goodbye = Effect.scoped(
@@ -537,9 +563,19 @@ export class LobbyLink {
 		isSeen: Stream.Stream<boolean>,
 		renew: Effect.Effect<void, never, Needs>
 	) {
+		const backoff = {attempt: 0}
 		const connected = this.runPrimary(line).pipe(
-			Effect.ignoreCause({log: 'Debug', message: 'Lobby reconnecting'}),
-			Effect.andThen(Effect.sleep('350 millis')),
+			Effect.ignoreCause({log: 'Warn', message: 'Lobby reconnecting'}),
+			Effect.andThen(
+				Effect.suspend(() => {
+					backoff.attempt = this.hadSeat ? 0 : Number.min(4, Number.increment(backoff.attempt))
+					this.hadSeat = false
+					this.retries += 1
+					this.waitReason = this.waitReason === 'connected' ? 'reconnecting' : this.waitReason
+					this.onRetry(this.waitReason, this.retries)
+					return Effect.sleep(Duration.millis(Number.min(4000, 350 * 2 ** backoff.attempt)))
+				})
+			),
 			Effect.andThen(renew),
 			Effect.forever
 		)

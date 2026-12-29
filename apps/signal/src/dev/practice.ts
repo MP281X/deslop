@@ -5,12 +5,13 @@ import {Array, Function, Match, MutableRef, Number, Option, Predicate, pipe} fro
 import {ARENA_PLACES} from './arena.ts'
 import type {DevArena} from './arena.ts'
 import {Bench} from './bench.ts'
-import type {Result} from './bench.ts'
+import type {PictureCost, Result} from './bench.ts'
 import {Mate} from './mates.ts'
 import type {Doing} from './mates.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import type {AdminAction} from '#lobby/contract.ts'
+import type {ChipBatch} from '#render/chip-clock.ts'
 import {staged} from '#render/hour.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {KindName} from '#rules/body.ts'
@@ -28,6 +29,8 @@ import type {ActorInput} from '#rules/wire.ts'
 import type {FriendsSession} from '#stage/play.ts'
 import {playerOf} from '#stage/player.ts'
 
+// Maximum 120 Hz steps caught up in one rendered frame (covers 30-120 FPS real-time without spiraling).
+const MAX_SUBSTEPS = 4
 const MATES = 7
 
 // The real land without its encounters, used only for Lisbon benchmark runs.
@@ -52,6 +55,7 @@ export class Practice implements FriendsSession {
 	private events = Array.empty<SimEvent>()
 	private last = 0
 	private owed = 0
+	private lastSubsteps = 0
 
 	constructor(
 		land: Land,
@@ -257,7 +261,14 @@ export class Practice implements FriendsSession {
 		if (this.measuring) this.stops()
 	}
 
-	spent(cost: {readonly graphics: number; readonly work: number}) {
+	// Hardware GPU timestamps resolved for the current benchmark stop.
+	chip(batch: ChipBatch) {
+		Option.map(this.bench, bench => {
+			bench.chip(batch)
+		})
+	}
+
+	spent(cost: PictureCost) {
 		Option.map(this.bench, bench => {
 			bench.picture(this.last, cost)
 		})
@@ -387,11 +398,20 @@ export class Practice implements FriendsSession {
 		return new Vec().put(lerp(was.x, view.x, this.owed), lerp(was.y, view.y, this.owed), lerp(was.z, view.z, this.owed))
 	}
 
+	readonly waitReason = Function.constant('local')
+
+	substeps() {
+		return {replays: 0, substeps: this.lastSubsteps}
+	}
+
 	tick(nowMs: number, readInput: (tick: number) => ActorInput) {
 		this.owed += (smaller(nowMs - this.last, 50) * HZ) / 1000
 		this.last = nowMs
-		while (this.owed >= 1) {
+		this.lastSubsteps = 0
+		if (this.owed > Number.increment(MAX_SUBSTEPS)) this.owed = MAX_SUBSTEPS + (this.owed % 1)
+		while (this.owed >= 1 && this.lastSubsteps < MAX_SUBSTEPS) {
 			this.owed -= 1
+			this.lastSubsteps += 1
 			this.advance(readInput)
 		}
 		const at = this.shown(0)

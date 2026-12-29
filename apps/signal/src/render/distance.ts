@@ -2,7 +2,7 @@
 // outline at the silhouettes, and laid back onto the same shapes. A fifth sheet takes the next quarter, a strip a
 // picture, and is faded in; the sheet it replaces is the next free one. Steps are even in angle across, and grow away
 // from the horizon up and down: that is where the haze and the small things are.
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, Record, pipe} from 'effect'
 
 import {projectMatrix} from './palette.ts'
 
@@ -47,8 +47,10 @@ type Coming = Quarter & {readonly nth: number; readonly time: number}
 export type FarDrawing = {
 	readonly encoder: GPUCommandEncoder
 	readonly eye: Vec3
+	readonly outlineStamp: Option.Option<() => GPURenderPassTimestampWrites>
 	readonly paint: FarPaint
 	readonly seconds: number
+	readonly stripStamp: Option.Option<() => GPURenderPassTimestampWrites>
 	// Changes with everything that stands there.
 	readonly version: number
 }
@@ -58,7 +60,7 @@ export type DistanceTools = {
 	readonly device: GPUDevice
 	readonly draftLayout: GPUBindGroupLayout
 	readonly frame: Float32Array<ArrayBuffer>
-	readonly outline: GPURenderPipeline
+	readonly outline: () => Option.Option<GPURenderPipeline>
 	readonly own: (resource: GPUBuffer | GPUTexture) => void
 }
 
@@ -169,7 +171,7 @@ export class Distance {
 	}
 
 	// One strip: its shapes into the draft, then their outline into the sheet.
-	private paint(coming: Coming, group: GPUBindGroup, encoder: GPUCommandEncoder, paint: FarPaint) {
+	private paint(coming: Coming, group: GPUBindGroup, drawing: FarDrawing) {
 		const margin = (2 * EDGE * REACH) / SIZE
 		const from = Math.tan(Number.decrement((this.step / STRIPS) * 2) * REACH - margin)
 		const to = Math.tan(Number.decrement((Number.increment(this.step) / STRIPS) * 2) * REACH + margin)
@@ -193,13 +195,14 @@ export class Distance {
 		this.data.set([DRAFT.wide, DRAFT.down, 1, 0, 1], 52)
 		this.data.set([middle, half, SIZE, HIGH], POINTS.fading)
 		this.tools.device.queue.writeBuffer(this.raw, 0, this.data)
-		const pass = encoder.beginRenderPass({
+		const pass = drawing.encoder.beginRenderPass({
 			colorAttachments: [{clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store', view: this.draft}],
-			depthStencilAttachment: {depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', view: this.depth}
+			depthStencilAttachment: {depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', view: this.depth},
+			...Option.match(drawing.stripStamp, {onNone: Record.empty, onSome: stamp => ({timestampWrites: stamp()})})
 		})
-		paint(pass, group, this.sight(coming.at, middle, half), coming.at)
+		drawing.paint(pass, group, this.sight(coming.at, middle, half), coming.at)
 		pass.end()
-		this.outline(coming, group, encoder)
+		this.outline(coming, group, drawing)
 		this.step = Number.increment(this.step)
 		if (this.step === STRIPS) this.fade = 0
 	}
@@ -222,18 +225,19 @@ export class Distance {
 		}
 	}
 
-	private outline(coming: Coming, group: GPUBindGroup, encoder: GPUCommandEncoder) {
+	private outline(coming: Coming, group: GPUBindGroup, drawing: FarDrawing) {
 		pipe(
 			this.views,
 			Array.get(coming.sheet),
-			Option.map(view => {
-				const pass = encoder.beginRenderPass({
+			Option.zipWith(this.tools.outline(), (view, pipeline) => {
+				const pass = drawing.encoder.beginRenderPass({
 					colorAttachments: [
 						{clearValue: [0, 0, 0, 0], loadOp: this.step === 0 ? 'clear' : 'load', storeOp: 'store', view}
-					]
+					],
+					...Option.match(drawing.outlineStamp, {onNone: Record.empty, onSome: stamp => ({timestampWrites: stamp()})})
 				})
 				pass.setScissorRect(this.step * WIDE, 0, WIDE, HIGH)
-				pass.setPipeline(this.tools.outline)
+				pass.setPipeline(pipeline)
 				pass.setBindGroup(0, group)
 				pass.setBindGroup(1, this.draftGroup)
 				pass.draw(3)
@@ -263,7 +267,7 @@ export class Distance {
 		})
 		if (Option.isNone(this.coming)) this.choose(drawing)
 		Option.zipWith(this.coming, this.group, (coming, group) => {
-			if (this.fade < 0) this.paint(coming, group, drawing.encoder, drawing.paint)
+			if (this.fade < 0) this.paint(coming, group, drawing)
 			// When there was no previous sheet there is nothing to fade from.
 			if (this.fade === 0 && Option.isNone(this.quarters[coming.nth] ?? Option.none())) this.settle(coming)
 		})

@@ -125,6 +125,7 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 export class Hands {
 	private aim = Option.none<Aim>()
 	private asked: readonly Asked[] = []
+	private readonly canvas: HTMLCanvasElement
 	private readonly cords = MutableHashMap.empty<number, Cord>()
 	private readonly ears: Input
 	private readonly glass = new Float32Array(4)
@@ -142,6 +143,7 @@ export class Hands {
 		readonly screen: HTMLElement
 		readonly signal: AbortSignal
 	}) {
+		this.canvas = options.canvas
 		this.marks = new Marks(this.touch, this.strokes.marks)
 		this.grab = new Grab(() => this.touch.glass.edges)
 		this.ears = new Input({
@@ -280,10 +282,11 @@ export class Hands {
 			Array.findFirst(one => one.nth === 0),
 			Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
 		)
+		const scale = this.canvas.clientWidth > 0 ? this.canvas.width / this.canvas.clientWidth : devicePixelRatio
 		this.glass.set([
 			lens.wide,
 			lens.high,
-			devicePixelRatio,
+			scale > 0 ? scale : 1,
 			Option.match(dyesOf(mine), {onNone: Function.constant(0), onSome: dyes => dyes.main})
 		])
 		this.lockTargets = Option.match(scene.player, {

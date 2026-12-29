@@ -1,6 +1,6 @@
 // Piece 1 entry: opening + sitting states, WebGPU renderer, first 40 m stretch and local running.
 // Piece 2 (#lobby/friends.ts) loads dynamically right after the first picture.
-import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate} from 'effect'
+import {Cause, Duration, Effect, FiberSet, Layer, MutableRef, Number, Option, Predicate} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import type {HttpClient} from 'effect/http'
@@ -12,6 +12,7 @@ import {playGame} from '#stage/play.ts'
 import type {FriendsSession} from '#stage/play.ts'
 import {again, part, renewed} from '#stage/renew.ts'
 import {Watch} from '#stage/watch.ts'
+import {SIGNS} from '#stretch/signs.ts'
 
 Effect.gen(function* () {
 	const watch = yield* Watch.make
@@ -29,35 +30,47 @@ Effect.gen(function* () {
 	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
 
 	const friends = MutableRef.make(Option.none<FriendsSession>())
-	const friendsRequested = MutableRef.make(false)
+	const friendsActive = MutableRef.make(false)
 	const runAsync = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 	const renew = renewed(new URL(import.meta.url).pathname)
 	addEventListener('again', () => {
 		runAsync(again)
 	})
-	function stops(cause: Cause.Cause<unknown>) {
-		return Effect.sync(() => {
-			opening.fault(Cause.pretty(cause))
-			watch.fails(cause)
-		})
-	}
 
 	return yield* Effect.tapCause(
 		playGame({
 			friends,
 			onLand: land => {
-				if (friendsRequested.current) return
-				friendsRequested.current = true
+				if (friendsActive.current) return
+				friendsActive.current = true
+				const attempts = MutableRef.make(0)
 				runAsync(
-					part(() => import('#stage/friends.ts')).pipe(
-						Effect.flatMap(mod =>
-							mod.startFriends(land, watch, renew, session => {
-								friends.current = Option.some(session)
-							})
-						),
+					Effect.gen(function* () {
+						yield* (yield* part(() => import('#stage/friends.ts'))).startFriends(land, watch, renew, session => {
+							attempts.current = 0
+							MutableRef.increment(SIGNS)
+							friends.current = Option.some(session)
+							opening.recovering({full: false, line: true, lost: false})
+						})
+					}).pipe(
 						Effect.scoped,
-						Effect.tapCause(stops),
-						Effect.ignoreCause({log: 'Warn', message: 'Friends transport stopped'})
+						Effect.catchCause(cause => {
+							attempts.current = Number.increment(attempts.current)
+							friends.current = Option.none()
+							watch.lobbyRetry('transport_failed', attempts.current)
+							opening.recovering({full: false, line: true, lost: true})
+							const delayMs = Number.min(4000, 500 * 2 ** Number.min(3, Number.decrement(attempts.current)))
+							return Effect.logWarning('Friends transport failed, retrying', Cause.pretty(cause)).pipe(
+								Effect.andThen(renew),
+								Effect.andThen(Effect.sleep(Duration.millis(delayMs)))
+							)
+						}),
+						Effect.forever,
+						Effect.ensuring(
+							Effect.sync(() => {
+								friendsActive.current = false
+							})
+						)
 					)
 				)
 			},
@@ -66,7 +79,11 @@ Effect.gen(function* () {
 			screen,
 			watch
 		}),
-		stops
+		cause =>
+			Effect.sync(() => {
+				opening.fault(Cause.pretty(cause))
+				watch.fails(cause)
+			})
 	)
 }).pipe(
 	// The watch tells what matters; a span for each inner step would only hide it.

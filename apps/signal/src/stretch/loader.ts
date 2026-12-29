@@ -350,10 +350,15 @@ export class StretchLoader {
 	}
 
 	ready(metres: number) {
+		const townReady = Option.match(this.town, {
+			onNone: Function.constTrue,
+			onSome: town => Option.contains(this.status(town.spec.id), 'here')
+		})
 		const ready =
-			metres < 104.5 ||
-			(Option.contains(this.status('far'), 'here') &&
-				Option.exists(this.here(), where => Option.contains(this.status(where.id), 'here')))
+			metres < 104.5
+				? townReady
+				: Option.contains(this.status('far'), 'here') &&
+					Option.exists(this.here(), where => Option.contains(this.status(where.id), 'here'))
 		this.upload(ready ? 1 : 24)
 		return ready
 	}
@@ -367,6 +372,7 @@ export class StretchLoader {
 	stepUpload() {
 		const job = this.queue[0]
 		if (Predicate.isUndefined(job)) return false
+		MutableRef.increment(SIGNS)
 		const done = job.run()
 		if (!job.more || done) {
 			this.queue = Array.filter(this.queue, item => item !== job)
@@ -483,7 +489,11 @@ export class StretchLoader {
 		const index = this.indexAt(metres)
 		if (index === this.hereIndex) return Array.empty<Effect.Effect<void, StretchError>>()
 		this.hereIndex = index
-		// Drop behind/out-of-window first so a GPU slot is free before bringing new stretches.
+		const wantsTown = index <= 1
+		// Drop behind/out-of-window first (including Lisbon once passed) so a GPU slot is free before bringing new stretches.
+		Option.map(this.town, town => {
+			if (!wantsTown) this.leaveId(town.spec.id)
+		})
 		forRange(0, this.way.length, k => {
 			const entry = this.way[k]
 			if (
@@ -492,6 +502,11 @@ export class StretchLoader {
 			) {
 				this.leaveId(entry.spec.id)
 			}
+		})
+		const townTask = Option.match(this.town, {
+			onNone: () => Array.empty<Effect.Effect<void, StretchError>>(),
+			onSome: town =>
+				wantsTown && Option.contains(this.status(town.spec.id), 'away') ? [this.bringId(town.spec.id)] : []
 		})
 		const starts = Array.filterMap([index, Number.increment(index), Number.decrement(index), index + 2], k => {
 			const wayEntry = this.way[k]
@@ -508,17 +523,8 @@ export class StretchLoader {
 			}
 			return Result.succeed(this.bringId(wayEntry.spec.id))
 		})
-		const withTown = Option.match(this.town, {
-			onNone: () => starts,
-			onSome: town =>
-				Option.contains(this.status(town.spec.id), 'away') && metres < town.spec.to + 40
-					? [this.bringId(town.spec.id), ...starts]
-					: starts
-		})
-		if (Option.isSome(this.far) && Option.contains(this.status('far'), 'away')) {
-			return [this.bringId('far'), ...withTown]
-		}
-		return withTown
+		const farTask = Option.isSome(this.far) && Option.contains(this.status('far'), 'away') ? [this.bringId('far')] : []
+		return [...townTask, ...farTask, ...starts]
 	}
 
 	first(metres = 0) {

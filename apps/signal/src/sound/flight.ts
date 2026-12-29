@@ -19,6 +19,7 @@ class Flight {
 	private readonly gain: GainNode
 	private readonly pan: StereoPannerNode
 	private end: number
+	private lastFollow = -Infinity
 	private stopped = false
 	constructor(event: WireEvent, audio: AudioContext, buffer: AudioBuffer, to: AudioNode, ear: Ear, late: number) {
 		this.event = event
@@ -53,6 +54,8 @@ class Flight {
 	}
 	follow(ear: Ear, now: number, slew: number) {
 		if (this.stopped || now > this.start + DURATION) return
+		if (slew > 0 && now - this.lastFollow < 0.033) return
+		this.lastFollow = now
 		const travel = this.end * clamp((now - this.start - RISE) / (DURATION - RISE))
 		const dx = this.event.x + Math.sin(this.event.yaw) * travel - ear.ex
 		const dz = this.event.z + Math.cos(this.event.yaw) * travel - ear.ez

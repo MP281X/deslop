@@ -14,13 +14,14 @@ const LOOPS = ['leaf', 'stone', 'cloth'] as const
 const SIDES = [-1, 1]
 const QUIET = 0.004
 
-type Loop = {readonly gain: GainNode; readonly src: AudioBufferSourceNode; still: number}
+type Loop = {readonly gain: GainNode; level: number; readonly src: AudioBufferSourceNode; still: number}
 
 export class Weather {
 	private readonly audio: AudioContext
 	private readonly to: AudioNode
 	private readonly bank: Bank
 	private readonly loops = MutableHashMap.empty<string, Loop>()
+	private lastWindAt = -Infinity
 	constructor(audio: AudioContext, to: AudioNode, bank: Bank) {
 		this.audio = audio
 		this.to = to
@@ -40,7 +41,7 @@ export class Weather {
 		gain.connect(pan)
 		pan.connect(this.to)
 		src.start(this.audio.currentTime, side < 0 ? 0 : buffer.duration * 0.43)
-		const loop = {gain, src, still: 0}
+		const loop = {gain, level: 0, src, still: 0}
 		MutableHashMap.set(this.loops, key, loop)
 		return loop
 	}
@@ -56,7 +57,10 @@ export class Weather {
 		)
 		if (Predicate.isUndefined(loop)) return
 		const now: number = this.audio.currentTime
-		loop.gain.gain.setTargetAtTime(level, now, 0.09)
+		if (Math.abs(level - loop.level) >= 0.004) {
+			loop.level = level
+			loop.gain.gain.setTargetAtTime(level, now, 0.09)
+		}
 		if (level >= QUIET) {
 			loop.still = now
 		} else if (now - loop.still > 1) {
@@ -66,8 +70,15 @@ export class Weather {
 	}
 
 	step(t: number, ear: Ear) {
-		if (this.audio.state !== 'running') return
-		this.wind(t, ear)
+		if (this.audio.state !== 'running') {
+			this.lastWindAt = -Infinity
+			return
+		}
+		const audioNow: number = this.audio.currentTime
+		if (audioNow - this.lastWindAt >= 0.05) {
+			this.lastWindAt = audioNow
+			this.wind(t, ear)
+		}
 	}
 	private wind(t: number, ear: Ear) {
 		const rain = hourOf(t).rain

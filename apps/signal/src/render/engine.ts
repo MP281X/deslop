@@ -2,7 +2,6 @@ import {
 	Array,
 	Effect,
 	Function,
-	Fiber,
 	MutableHashMap,
 	MutableRef,
 	Number,
@@ -22,7 +21,7 @@ import {Faces, boxMasks, lantern, patch, sunlight} from './bundle.ts'
 import type {BallTest, GpuShape} from './bundle.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
-import {ChipClock} from './chip-clock.ts'
+import {ChipClock, GpuPass} from './chip-clock.ts'
 import type {Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
 import countryWgsl from './country.wgsl?raw'
@@ -42,13 +41,13 @@ import {looseShadows} from './moving.ts'
 import {FIRST_WORD, SlotType} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
-import {paintPaper} from './paper.ts'
+import {PAPER_BYTES, paintPaper} from './paper.ts'
 import {Pools} from './pools.ts'
 import {Ranges, chooseCountry, groundView} from './ranges.ts'
 // One WebGPU renderer for terrain, blocks, cast figures, sky, reflections, ink tear and overlays (lab/style/walk/index.js).
 import {Shader} from './shader.ts'
 import shadowWgsl from './shadow.wgsl?raw'
-import {Sky} from './sky.ts'
+import {SKY_BUFFER_BYTES, SKY_TEXTURE_BYTES, Sky} from './sky.ts'
 import {StillPainter} from './still-painter.ts'
 import {WIND} from './storm.ts'
 import {StreamStats, bindCorners, createStreams} from './streams.ts'
@@ -144,7 +143,9 @@ export type DrawOptions = {
 export type EngineOptions = {
 	readonly animate?: (body: BlockLayer, seconds: number, ink: number, eye: Vec3, hero: Vec3) => void
 	readonly effects?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
+	readonly mobile?: boolean
 	readonly models?: readonly BlockModel[]
+	readonly onCompile?: (group: string, count: number, start: number, ms: number) => void
 	readonly onDeviceLost?: (reason: string) => void
 	readonly onProgram?: (ratio: number) => void
 	readonly onTimes?: Times
@@ -160,6 +161,8 @@ export type GlassPassInfo = {
 const CLOSED = new Float32Array(32)
 const NO_CAGE = new Float32Array(8)
 
+export type EngineMemory = {readonly buffers: number; readonly stretches: number; readonly textures: number}
+
 export type Engine = {
 	readonly add: (key: string, body: StretchRenderBody) => boolean
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
@@ -174,16 +177,18 @@ export type Engine = {
 	readonly glass: GlassPassInfo
 	readonly hillside: (keys: readonly string[], image: ImageBitmap) => void
 	readonly init: (key: string, body: StretchRenderBody) => number
+	readonly memory: () => EngineMemory
 	readonly models: readonly BlockModel[]
 	readonly next: (key: string, limit: number) => boolean
 	readonly noise: Uint8Array
 	readonly plant: (record: ArrayBuffer, ground: Ground) => void
 	readonly stats: StreamStats
+	readonly warm: Effect.Effect<void>
 }
 
 type Programs = readonly Option.Option<GPURenderPipeline>[]
 
-type InkPrograms = {readonly inked: Programs; readonly torn: Programs}
+type InkPrograms = {inked: Programs; torn: Programs}
 
 type StampSlot = {readonly bind: GPUBindGroup; readonly data: GPUBuffer; x: number; z: number}
 
@@ -191,11 +196,12 @@ type TileAddress = {x: number; z: number}
 
 type ScreenTargets = {
 	readonly attachments: readonly GPUTexture[]
+	readonly byteLength: number
 	readonly glass: GPUTexture
 	readonly glassZ: GPUTexture
 	readonly h: number
 	readonly mirrorGroup: GPUBindGroup
-	readonly msaa: GPUTexture
+	readonly msaa: Option.Option<GPUTexture>
 	readonly paperGroup: GPUBindGroup
 	readonly w: number
 	readonly z: GPUTexture
@@ -751,6 +757,7 @@ class Lanterns {
 		readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
 		readonly eye: Vec3
 		readonly frame: Float32Array
+		readonly maxLamps: number
 		readonly night: number
 		readonly rain: number
 		readonly revision: number
@@ -782,7 +789,7 @@ class Lanterns {
 						Array.sortWith(Struct.get('d'), Order.Number)
 					)
 				: Array.empty<NearLamp>()
-		const change = this.seat(options.frame, Array.take(sorted, 8), options.revision)
+		const change = this.seat(options.frame, Array.take(sorted, options.maxLamps), options.revision)
 		options.frame.set([change.count, glow, Math.sin(Math.PI * options.night) ** 2], 152)
 		const clampedGlow = clamp(glow)
 		forRange(0, change.count, i => {
@@ -792,52 +799,29 @@ class Lanterns {
 	}
 }
 
-function renderLampProbes(options: {
-	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
-	readonly cubes: GPUTexture
-	readonly emitter: GPUBindGroup
-	readonly encoder: GPUCommandEncoder
-	readonly eyeGroup: GPUBindGroup
-	readonly faces: Faces
-	readonly frame: Float32Array
-	readonly lightRoomPipe: GPUComputePipeline
-	readonly projectLampPipe: GPURenderPipeline
-	readonly row: number
-	readonly wipe: GPURenderPipeline
-}) {
-	if (options.row >= 0) {
-		const pass = options.encoder.beginRenderPass({
-			colorAttachments: [],
-			depthStencilAttachment: {depthLoadOp: 'load', depthStoreOp: 'store', view: options.cubes.createView()}
-		})
-		pass.setPipeline(options.wipe)
-		pass.setBindGroup(0, options.eyeGroup)
-		pass.setViewport(0, options.row * 64, 384, 64, 0, 1)
-		pass.setScissorRect(0, options.row * 64, 384, 64)
-		pass.draw(3)
-		pass.setPipeline(options.projectLampPipe)
-		forEachBoundBlock(options.areas, (_area, b, bind) => {
-			pass.setBindGroup(1, bind)
+function stampSpread(stamp: Option.Option<GPURenderPassTimestampWrites>) {
+	return Option.match(stamp, {onNone: Record.empty, onSome: timestampWrites => ({timestampWrites})})
+}
 
-			forRange(0, 6, face => {
-				pass.setViewport(face * 64, options.row * 64, 64, 64, 0, 1)
-				pass.setScissorRect(face * 64, options.row * 64, 64, 64)
-				options.faces.project(
-					pass,
-					b,
-					{least: 0.15, sees: lantern(options.frame, options.row, face), square: true},
-					7,
-					(options.row * 6 + face) * 4_194_304
-				)
-			})
-		})
-		pass.end()
+function hasDryReflections(areas: MutableHashMap.MutableHashMap<string, ResidentSlot>) {
+	for (const area of MutableHashMap.values(areas)) {
+		if (Option.contains(area.key, 'lisbon')) return true
+		if (
+			pipe(
+				area.body,
+				Option.flatMap(Struct.get('light')),
+				Option.flatMap(Struct.get('wet')),
+				Option.exists(level => level > 0.01)
+			)
+		) {
+			return true
+		}
 	}
-	const lightPass = options.encoder.beginComputePass()
-	lightPass.setPipeline(options.lightRoomPipe)
-	lightPass.setBindGroup(0, options.emitter)
-	lightPass.dispatchWorkgroups(12, 6, 12)
-	lightPass.end()
+	return false
+}
+
+function stampOf(clock: Option.Option<ChipClock>, id: number) {
+	return Option.map(clock, one => one.pass(id))
 }
 
 function submitFramePasses(options: {
@@ -848,32 +832,34 @@ function submitFramePasses(options: {
 	readonly cubes: GPUTexture
 	readonly drawBlocks: (pass: Brush, phase: number, stamp: Option.Option<StampSlot>) => void
 	readonly drawTerrain: (pass: Brush, phase: number, stamp: Option.Option<StampSlot>) => void
-	readonly dustPipe: GPURenderPipeline
+	readonly dustPipe: Option.Option<GPURenderPipeline>
 	readonly effects?: ((pass: GPURenderPassEncoder, viewProj: Float32Array) => void) | undefined
-	readonly emitter: GPUBindGroup
+	readonly emitter: Option.Option<GPUBindGroup>
 	readonly encoder: GPUCommandEncoder
 	readonly eye: Vec3
 	readonly eyeGroup: GPUBindGroup
 	readonly faces: Faces
 	readonly frame: Float32Array
 	readonly glass?: ((pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void) | undefined
-	readonly haloPipe: GPURenderPipeline
+	readonly haloPipe: Option.Option<GPURenderPipeline>
 	readonly isWet: boolean
-	readonly lightRoomPipe: GPUComputePipeline
+	readonly lightRoomDirty: MutableRef.MutableRef<boolean>
+	readonly lightRoomPipe: Option.Option<GPUComputePipeline>
 	readonly line: number
-	readonly mirrorSkyPipe: GPURenderPipeline
+	readonly mirrorSkyDryPipe: Option.Option<GPURenderPipeline>
+	readonly mirrorSkyPipe: Option.Option<GPURenderPipeline>
 	readonly moved: ReturnType<Lanterns['update']>
 	readonly movingDepth: GPUTexture
 	readonly night: number
 	readonly palette: Float32Array
-	readonly projectLampPipe: GPURenderPipeline
+	readonly projectLampPipe: Option.Option<GPURenderPipeline>
 	readonly rain: number
 	// Lists what the picture draws, where the lists are new.
 	readonly record: () => void
-	readonly refresh: boolean
 	readonly skyPipe: GPURenderPipeline
 	readonly stampStage: () => void
 	readonly sun: Sun
+	readonly sunMoved: boolean
 	readonly tapes: {
 		readonly blocks: Tape
 		readonly land: Tape
@@ -890,8 +876,8 @@ function submitFramePasses(options: {
 	readonly targets: ScreenTargets
 	readonly trees: Option.Option<Trees>
 	readonly view: Float32Array<ArrayBuffer>
-	readonly weatherPipe: GPURenderPipeline
-	readonly wipe: GPURenderPipeline
+	readonly weatherPipe: Option.Option<GPURenderPipeline>
+	readonly wipe: Option.Option<GPURenderPipeline>
 }) {
 	options.record()
 	options.sun.draw(
@@ -907,68 +893,113 @@ function submitFramePasses(options: {
 			}
 			options.drawBlocks(pass, 1, Option.none())
 		},
-		contact => options.drawBlocks(contact, 6, Option.none())
+		contact => options.drawBlocks(contact, 6, Option.none()),
+		Option.map(options.clock, clock => ({
+			height: () => clock.pass(GpuPass.SunHeight),
+			shade: () => clock.pass(GpuPass.SunShade)
+		}))
 	)
 	const motionPass = options.encoder.beginRenderPass({
 		colorAttachments: [],
 		depthStencilAttachment: depthView(options.movingDepth, {store: true}),
-		...Option.match(options.clock, {onNone: Record.empty, onSome: clock => ({timestampWrites: clock.begins()})})
+		...stampSpread(stampOf(options.clock, GpuPass.MovingShadow))
 	})
 	options.tapes.moving.play(motionPass)
 	motionPass.setBindGroup(0, options.eyeGroup)
 	options.cast.shadow(motionPass)
 	motionPass.end()
 
-	if (f32(options.frame, 152) > 0 && (options.moved.changed || options.refresh)) {
-		renderLampProbes({
-			areas: options.areas,
-			cubes: options.cubes,
-			emitter: options.emitter,
-			encoder: options.encoder,
-			eyeGroup: options.eyeGroup,
-			faces: options.faces,
-			frame: options.frame,
-			lightRoomPipe: options.lightRoomPipe,
-			projectLampPipe: options.projectLampPipe,
-			row: options.moved.row,
-			wipe: options.wipe
+	const lampCount = f32(options.frame, 152)
+	if (lampCount === 0) {
+		MutableRef.set(options.lightRoomDirty, false)
+	} else if (options.moved.row >= 0) {
+		const cubeTools = Option.getOrUndefined(Option.all([options.projectLampPipe, options.wipe]))
+		if (Predicate.isNotUndefined(cubeTools)) {
+			const pass = options.encoder.beginRenderPass({
+				colorAttachments: [],
+				depthStencilAttachment: {depthLoadOp: 'load', depthStoreOp: 'store', view: options.cubes.createView()},
+				...stampSpread(stampOf(options.clock, GpuPass.LampCubes))
+			})
+			pass.setPipeline(cubeTools[1])
+			pass.setBindGroup(0, options.eyeGroup)
+			pass.setViewport(0, options.moved.row * 64, 384, 64, 0, 1)
+			pass.setScissorRect(0, options.moved.row * 64, 384, 64)
+			pass.draw(3)
+			pass.setPipeline(cubeTools[0])
+			forEachBoundBlock(options.areas, (_area, b, bind) => {
+				pass.setBindGroup(1, bind)
+
+				forRange(0, 6, face => {
+					pass.setViewport(face * 64, options.moved.row * 64, 64, 64, 0, 1)
+					pass.setScissorRect(face * 64, options.moved.row * 64, 64, 64)
+					options.faces.project(
+						pass,
+						b,
+						{least: 0.15, sees: lantern(options.frame, options.moved.row, face), square: true},
+						7,
+						(options.moved.row * 6 + face) * 4_194_304
+					)
+				})
+			})
+			pass.end()
+			MutableRef.set(options.lightRoomDirty, true)
+		}
+	} else if (options.lightRoomDirty.current || options.sunMoved || options.moved.changed) {
+		Option.zipWith(options.lightRoomPipe, options.emitter, (lightRoomPipe, emitter) => {
+			const lightPass = options.encoder.beginComputePass(
+				Option.match(stampOf(options.clock, GpuPass.LightRoom), {
+					onNone: Function.constUndefined,
+					onSome: timestampWrites => ({timestampWrites})
+				})
+			)
+			lightPass.setPipeline(lightRoomPipe)
+			lightPass.setBindGroup(0, emitter)
+			lightPass.dispatchWorkgroups(12, 6, 12)
+			lightPass.end()
+			MutableRef.set(options.lightRoomDirty, false)
 		})
 	}
 
-	const mirrorPass = options.encoder.beginRenderPass({
-		colorAttachments: [
-			{
-				clearValue: [f32(options.palette, 4), f32(options.palette, 5), f32(options.palette, 6), 1],
-				loadOp: 'clear',
-				storeOp: 'store',
-				view: options.targets.glass.createView()
+	Option.map(
+		options.isWet
+			? options.mirrorSkyPipe
+			: Option.filter(options.mirrorSkyDryPipe, () => hasDryReflections(options.areas)),
+		skyPipe => {
+			const mirrorPass = options.encoder.beginRenderPass({
+				colorAttachments: [
+					{
+						clearValue: [f32(options.palette, 4), f32(options.palette, 5), f32(options.palette, 6), 1],
+						loadOp: 'clear',
+						storeOp: 'store',
+						view: options.targets.glass.createView()
+					}
+				],
+				...(options.isWet ? {depthStencilAttachment: depthView(options.targets.glassZ, {store: false})} : {}),
+				...stampSpread(stampOf(options.clock, GpuPass.Mirror))
+			})
+			if (options.isWet) {
+				options.tapes.mirror.play(mirrorPass)
+				mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
+				options.cast.mirror(mirrorPass)
 			}
-		],
-		depthStencilAttachment: depthView(options.targets.glassZ, {store: false})
-	})
-	if (options.isWet) {
-		options.tapes.mirror.play(mirrorPass)
-		mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
-		options.cast.mirror(mirrorPass)
-	}
-	mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
-	mirrorPass.setPipeline(options.mirrorSkyPipe)
-	mirrorPass.draw(3)
-	mirrorPass.end()
+			mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
+			mirrorPass.setPipeline(skyPipe)
+			mirrorPass.draw(3)
+			mirrorPass.end()
+		}
+	)
 
 	options.stampStage()
 
+	const swapView = options.context.getCurrentTexture().createView()
+	const mainColor: GPURenderPassColorAttachment = Option.match(options.targets.msaa, {
+		onNone: () => ({loadOp: 'clear', storeOp: 'store', view: swapView}),
+		onSome: msaa => ({loadOp: 'clear', resolveTarget: swapView, storeOp: 'discard', view: msaa.createView()})
+	})
 	const mainPass = options.encoder.beginRenderPass({
-		colorAttachments: [
-			{
-				loadOp: 'clear',
-				resolveTarget: options.context.getCurrentTexture().createView(),
-				storeOp: 'discard',
-				view: options.targets.msaa.createView()
-			}
-		],
+		colorAttachments: [mainColor],
 		depthStencilAttachment: depthView(options.targets.z, {store: false}),
-		...Option.match(options.clock, {onNone: Record.empty, onSome: clock => ({timestampWrites: clock.ends()})})
+		...stampSpread(stampOf(options.clock, GpuPass.Main))
 	})
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	const covered = f32(options.frame, 83) > 0
@@ -988,21 +1019,26 @@ function submitFramePasses(options: {
 	mainPass.setBindGroup(0, options.targets.paperGroup)
 	if (covered) options.cast.reveal(mainPass, options.line)
 	options.cast.lines(mainPass)
-	const lampCount = f32(options.frame, 152)
 	if (lampCount > 0) {
-		mainPass.setBindGroup(0, options.targets.paperGroup)
-		mainPass.setPipeline(options.haloPipe)
-		mainPass.draw(4, lampCount)
+		Option.map(options.haloPipe, haloPipe => {
+			mainPass.setBindGroup(0, options.targets.paperGroup)
+			mainPass.setPipeline(haloPipe)
+			mainPass.draw(4, lampCount)
+		})
 	}
 	if (f32(options.frame, 155) > 0) {
-		mainPass.setBindGroup(0, options.targets.paperGroup)
-		mainPass.setPipeline(options.dustPipe)
-		mainPass.draw(4, options.night === 1 ? 396 : 1188)
+		Option.map(options.dustPipe, dustPipe => {
+			mainPass.setBindGroup(0, options.targets.paperGroup)
+			mainPass.setPipeline(dustPipe)
+			mainPass.draw(4, options.night === 1 ? 396 : 1188)
+		})
 	}
 	if (options.rain > 0) {
-		mainPass.setBindGroup(0, options.targets.paperGroup)
-		mainPass.setPipeline(options.weatherPipe)
-		mainPass.draw(4, 1400)
+		Option.map(options.weatherPipe, weatherPipe => {
+			mainPass.setBindGroup(0, options.targets.paperGroup)
+			mainPass.setPipeline(weatherPipe)
+			mainPass.draw(4, 1400)
+		})
 	}
 	if (Predicate.isNotUndefined(options.effects)) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
@@ -1218,12 +1254,15 @@ function runsOf(
 	const floor = q.type === SlotType.DryFloor && style.isWet ? SlotType.WetFloor : q.type
 	const type = q.type === SlotType.DryPaving && style.isWet ? SlotType.Paving : floor
 	const inky = type === SlotType.Foliage || type === SlotType.Cloth ? SlotType.Wood : type
-	if (style.ink >= 1) return [{count: q.count, pipe: style.sets.inked[inky] ?? Option.none()}]
-	if (!style.lies) return [{count: q.count, pipe: style.closed[type] ?? Option.none()}]
+	const painted = style.closed[type] ?? Option.none()
+	if (style.ink >= 1) {
+		return [{count: q.count, pipe: Option.orElse(style.sets.inked[inky] ?? Option.none(), () => painted)}]
+	}
+	if (!style.lies) return [{count: q.count, pipe: painted}]
 	return [
-		{count: q.sides.paint, pipe: style.closed[type] ?? Option.none()},
-		{count: q.sides.across, pipe: style.sets.torn[inky] ?? Option.none()},
-		{count: q.sides.ink, pipe: style.sets.inked[inky] ?? Option.none()}
+		{count: q.sides.paint, pipe: painted},
+		{count: q.sides.across, pipe: Option.orElse(style.sets.torn[inky] ?? Option.none(), () => painted)},
+		{count: q.sides.ink, pipe: Option.orElse(style.sets.inked[inky] ?? Option.none(), () => painted)}
 	]
 }
 
@@ -1441,6 +1480,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		}
 	]
 
+	const mainSamples = options.mobile === true ? 1 : 4
+	const maxLamps = options.mobile === true ? 4 : 8
+	const mirrorScale = options.mobile === true ? 0.25 : 0.32
+
 	const alphaBlend: GPUBlendState = {
 		alpha: {dstFactor: 'one', srcFactor: 'zero'},
 		color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
@@ -1450,11 +1493,21 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		color: {dstFactor: 'one', srcFactor: 'src-alpha'}
 	}
 
-	const work = {ready: 0, total: Array.getSomes([...COLOUR_PROGRAMS, ...INK_PROGRAMS, ...INK_PROGRAMS]).length}
+	const firstFrameClosed = Array.getSomes(COLOUR_PROGRAMS).length
+	// 23 core + 5 trees + 10 closed + 7 cast + 4 paper + 5 sky = 54 first-frame pipelines (all compiled in parallel).
+	const work = {ready: 0, total: 23 + 5 + firstFrameClosed + 7 + 4 + 5}
 	function done() {
 		work.ready += 1
-		options.onProgram?.(work.ready / work.total)
+		options.onProgram?.(Number.min(1, work.ready / work.total))
 	}
+	const timedGroup = Effect.fnUntraced(function* <A, E>(group: string, count: number, task: Effect.Effect<A, E>) {
+		const start = performance.now()
+		const out = yield* task
+		const ms = performance.now() - start
+		timed(`compile.${group}`, start)
+		options.onCompile?.(group, count, start, ms)
+		return out
+	})
 	const compile = Effect.fnUntraced(function* (spec: {
 		readonly blend?: typeof alphaBlend
 		readonly buffers?: GPUVertexBufferLayout[]
@@ -1496,7 +1549,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					...fragmentPart,
 					label: `City ${spec.vert}`,
 					layout: spec.layout,
-					multisample: {count: spec.samples ?? 4},
+					multisample: {count: spec.samples ?? mainSamples},
 					primitive: {
 						cullMode: spec.vert === 'treeInk' ? 'front' : cull,
 						frontFace: 'ccw',
@@ -1510,11 +1563,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		return built
 	})
 
-	const computes = Effect.fnUntraced(function* (entry: string) {
+	const computes = Effect.fnUntraced(function* (entry: string, mode: {readonly silent?: boolean} = {}) {
 		const built = yield* Effect.tryPromise({
 			catch: cause => new RenderError({cause, message: `Compute pipeline failed: ${entry}`}),
 			try: () => device.createComputePipelineAsync({compute: city.stage(entry), label: `City ${entry}`, layout: 'auto'})
 		})
+		if (mode.silent === true) return built
 		done()
 		return built
 	})
@@ -1524,7 +1578,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	const programsFor = Effect.fnUntraced(function* (
 		only: Readonly<Record<string, number>>,
-		slots: typeof COLOUR_PROGRAMS
+		slots: typeof COLOUR_PROGRAMS,
+		optionsFor: {readonly concurrency: number; readonly silent: boolean}
 	) {
 		return yield* Effect.all(
 			Array.map(
@@ -1538,145 +1593,16 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								cull: one.cull,
 								frag: one.frag,
 								layout: shadeLayout,
+								silent: optionsFor.silent,
 								vert: 'world'
 							})
 						)
 				})
 			),
-			{concurrency: 'unbounded'}
+			{concurrency: optionsFor.concurrency}
 		)
 	})
-	const core = [
-		compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
-		compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
-		compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
-		compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
-		compile({blend: alphaBlend, buffers: pens, frag: 'outline', layout: countryLayout, vert: 'landPen'}),
-		compile({blend: alphaBlend, buffers: mist, frag: 'sprayPaint', layout: countryLayout, vert: 'sprayCard'}),
-		compile({buffers: corner, layout: castLayout, samples: 1, vert: 'castTerrain'}),
-		compile({buffers: corner, frag: 'settlePlace', layout: stampMeshLayout, samples: 1, vert: 'terrainPoint'}),
-		compile({frag: 'settlePlace', layout: stampBlockLayout, samples: 1, vert: 'blockPoint'}),
-		compile({layout: simpleLayout, samples: 1, vert: 'shade'}),
-		compile({layout: simpleLayout, samples: 1, vert: 'swing'}),
-		compile({
-			depth: Option.some(depthFormat),
-			frag: 'mirrorInk',
-			layout: simpleLayout,
-			samples: 1,
-			vert: 'mirrorWorld'
-		}),
-		compile({blend: alphaBlend, buffers: [], frag: 'outline', layout: linesLayout, vert: 'stroke'}),
-		compile({layout: simpleLayout, samples: 1, vert: 'height'}),
-		compile({layout: simpleLayout, samples: 1, vert: 'projection'}),
-		compile({buffers: [], layout: pl(basicLayout), samples: 1, vert: 'wipe'}),
-		compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
-		compile({
-			buffers: [],
-			depth: Option.some(depthFormat),
-			frag: 'mirrorSky',
-			layout: soloLayout,
-			samples: 1,
-			vert: 'tri'
-		}),
-		compile({blend: additiveBlend, buffers: [], frag: 'halo', layout: soloLayout, vert: 'lampCard'}),
-		compile({blend: alphaBlend, frag: 'leafContact', layout: stageLayout, vert: 'leafCast'}),
-		compile({blend: alphaBlend, frag: 'outline', layout: stageLayout, vert: 'crest'}),
-		compile({blend: alphaBlend, frag: 'shellInk', layout: stageLayout, vert: 'shell'}),
-		compile({...far, frag: 'farBlock', layout: shadeLayout, vert: 'world'}),
-		compile({...far, buffers: corner, frag: 'farLand', layout: landLayout, vert: 'terrain'}),
-		compile({...far, buffers: plant, frag: 'farTwig', layout: countryLayout, vert: 'twig'}),
-		compile({
-			...far,
-			buffers: [],
-			depth: Option.none(),
-			frag: 'farOutline',
-			layout: pl(fullLayout, draftLayout),
-			vert: 'tri'
-		}),
-		compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'rainVertex'}),
-		compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'dustVertex'}),
-		computes('lightRoom'),
-		computes('airTable'),
-		compile({blend: alphaBlend, buffers: strokeRow, frag: 'reedInk', layout: stageLayout, vert: 'reed'}),
-		compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
-		compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
-		compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
-		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
-	] as const
-	work.total += core.length + 5
-	const treeIds: GPUVertexBufferLayout[] = [
-		{arrayStride: 4, attributes: [{format: 'uint32', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
-	]
-	const treePass = {buffers: treeIds, layout: pl(fullLayout, treeLayout)}
-	const treePaint = yield* Effect.forkChild(
-		Effect.all(
-			{
-				cast: compile({
-					...treePass,
-					blend: {alpha: {dstFactor: 'one', srcFactor: 'zero'}, color: {dstFactor: 'src', srcFactor: 'zero'}},
-					frag: 'treeCastPaint',
-					vert: 'treeCast'
-				}),
-				ink: compile({...treePass, frag: 'treeInkPaint', vert: 'treeInk'}),
-				leaves: compile({...treePass, frag: 'treeLeafPaint', vert: 'treeLeafy'}),
-				shade: compile({buffers: treeIds, layout: pl(basicLayout, treeLayout), samples: 1, vert: 'treeShade'}),
-				solid: compile({...treePass, cull: true, frag: 'treeSolidPaint', vert: 'treeSolid'})
-			},
-			{concurrency: 'unbounded'}
-		)
-	)
-	// Issue all three finishes together. A first blow can tear the painted street immediately.
-	const finishes = yield* Effect.forkChild(
-		Effect.all(
-			{
-				closed: programsFor({paintOnly: 1}, COLOUR_PROGRAMS),
-				inked: programsFor({inkOnly: 1}, INK_PROGRAMS),
-				torn: programsFor({}, INK_PROGRAMS)
-			},
-			{concurrency: 'unbounded'}
-		)
-	)
-	timed('device', asked)
-	const compiled = performance.now()
-	const [
-		soil,
-		river,
-		grass,
-		leaf,
-		pen,
-		spray,
-		terrainDepth,
-		bakeLand,
-		bakeBlock,
-		depthPipe,
-		swingPipe,
-		mirrorPipe,
-		strokePipe,
-		heightPipe,
-		projectLampPipe,
-		wipe,
-		skyPipe,
-		mirrorSkyPipe,
-		haloPipe,
-		leafCastPipe,
-		crestPipe,
-		shellPipe,
-		farBlockPipe,
-		farLandPipe,
-		farTwigPipe,
-		farOutlinePipe,
-		weatherPipe,
-		dustPipe,
-		lightRoomPipe,
-		airPipe,
-		reedPipe,
-		footPipe,
-		tuftPipe,
-		pebblePipe,
-		bedPipe
-	] = yield* Effect.all(core, {concurrency: 'unbounded'})
 
-	timed('landPrograms', compiled)
 	const owned = Array.empty<GPUBuffer | GPUTexture>()
 	function own(resource: GPUBuffer | GPUTexture) {
 		owned[owned.length] = resource
@@ -1696,6 +1622,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			buf.unmap()
 		}
 		own(buf)
+		stats.addBuffer(aligned)
 		return buf
 	}
 
@@ -1709,6 +1636,137 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		const usage = flags === GPUTextureUsage.RENDER_ATTACHMENT ? flags + GPUTextureUsage.TRANSIENT_ATTACHMENT : flags
 		return device.createTexture({format: fmt, sampleCount: samples, size: [width, height], usage})
 	}
+
+	const wrap = device.createSampler({
+		addressModeU: 'repeat',
+		addressModeV: 'repeat',
+		magFilter: 'linear',
+		maxAnisotropy: 4,
+		minFilter: 'linear',
+		mipmapFilter: 'linear'
+	})
+	const compare = device.createSampler({compare: 'less-equal', magFilter: 'linear', minFilter: 'linear'})
+	const clampEdge = device.createSampler({magFilter: 'linear', minFilter: 'linear'})
+	const nearestDepth = device.createSampler({})
+
+	const noise = makeNoiseTextureData()
+	const random = device.createTexture({
+		format: 'rgba8unorm',
+		size: [256, 256],
+		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
+	})
+	device.queue.writeTexture({texture: random}, noise, {bytesPerRow: 1024}, [256, 256])
+	own(random)
+	stats.addTexture(256 * 256 * 4)
+
+	// First-frame core pipelines only; mirror, distance, night/weather and ink permutations compile in background after uncover.
+	const core = [
+		compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
+		compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
+		compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
+		compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
+		compile({blend: alphaBlend, buffers: pens, frag: 'outline', layout: countryLayout, vert: 'landPen'}),
+		compile({blend: alphaBlend, buffers: mist, frag: 'sprayPaint', layout: countryLayout, vert: 'sprayCard'}),
+		compile({buffers: corner, layout: castLayout, samples: 1, vert: 'castTerrain'}),
+		compile({buffers: corner, frag: 'settlePlace', layout: stampMeshLayout, samples: 1, vert: 'terrainPoint'}),
+		compile({frag: 'settlePlace', layout: stampBlockLayout, samples: 1, vert: 'blockPoint'}),
+		compile({layout: simpleLayout, samples: 1, vert: 'shade'}),
+		compile({layout: simpleLayout, samples: 1, vert: 'swing'}),
+		compile({blend: alphaBlend, buffers: [], frag: 'outline', layout: linesLayout, vert: 'stroke'}),
+		compile({layout: simpleLayout, samples: 1, vert: 'height'}),
+		compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
+		compile({blend: alphaBlend, frag: 'leafContact', layout: stageLayout, vert: 'leafCast'}),
+		compile({blend: alphaBlend, frag: 'outline', layout: stageLayout, vert: 'crest'}),
+		compile({blend: alphaBlend, frag: 'shellInk', layout: stageLayout, vert: 'shell'}),
+		computes('airTable'),
+		compile({blend: alphaBlend, buffers: strokeRow, frag: 'reedInk', layout: stageLayout, vert: 'reed'}),
+		compile({blend: alphaBlend, buffers: strokeRow, frag: 'footWash', layout: stageLayout, vert: 'foot'}),
+		compile({buffers: strokeRow, frag: 'tuftPaint', layout: stageLayout, vert: 'tuft'}),
+		compile({buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'}),
+		compile({blend: alphaBlend, buffers: stoneRow, frag: 'pebblePaint', layout: shadeLayout, vert: 'pebble'})
+	] as const
+	const treeIds: GPUVertexBufferLayout[] = [
+		{arrayStride: 4, attributes: [{format: 'uint32', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
+	]
+	const treePass = {buffers: treeIds, layout: pl(fullLayout, treeLayout)}
+
+	timed('device', asked)
+	const compiled = performance.now()
+	// Compile all first-frame groups in one parallel wave: core, trees, painted blocks, figures, paper and sky.
+	const [corePipes, closedPrograms, programs, cast, paper, sky] = yield* Effect.all(
+		[
+			timedGroup('core', core.length, Effect.all(core, {concurrency: 'unbounded'})),
+			timedGroup(
+				'blocks',
+				firstFrameClosed,
+				programsFor({paintOnly: 1}, COLOUR_PROGRAMS, {concurrency: firstFrameClosed, silent: false})
+			),
+			timedGroup(
+				'trees',
+				5,
+				Effect.all(
+					{
+						cast: compile({
+							...treePass,
+							blend: {alpha: {dstFactor: 'one', srcFactor: 'zero'}, color: {dstFactor: 'src', srcFactor: 'zero'}},
+							frag: 'treeCastPaint',
+							vert: 'treeCast'
+						}),
+						ink: compile({...treePass, frag: 'treeInkPaint', vert: 'treeInk'}),
+						leaves: compile({...treePass, frag: 'treeLeafPaint', vert: 'treeLeafy'}),
+						shade: compile({buffers: treeIds, layout: pl(basicLayout, treeLayout), samples: 1, vert: 'treeShade'}),
+						solid: compile({...treePass, cull: true, frag: 'treeSolidPaint', vert: 'treeSolid'})
+					},
+					{concurrency: 'unbounded'}
+				)
+			),
+			timedGroup(
+				'figures',
+				7,
+				createCast({
+					common: commonWgsl,
+					depthFormat,
+					device,
+					format,
+					frameLayout: fullLayout,
+					onProgram: done,
+					samples: mainSamples,
+					shadowCommon: shadowWgsl,
+					shadowDepthFormat: 'depth16unorm',
+					shadowLayout: basicLayout
+				})
+			),
+			timedGroup('paper', 4, paintPaper(device, random, wrap, done)),
+			timedGroup('sky', 5, Sky.make(device, random, wrap, done))
+		],
+		{concurrency: 'unbounded'}
+	)
+	const [
+		soil,
+		river,
+		grass,
+		leaf,
+		pen,
+		spray,
+		terrainDepth,
+		bakeLand,
+		bakeBlock,
+		depthPipe,
+		swingPipe,
+		strokePipe,
+		heightPipe,
+		skyPipe,
+		leafCastPipe,
+		crestPipe,
+		shellPipe,
+		airPipe,
+		reedPipe,
+		footPipe,
+		tuftPipe,
+		pebblePipe,
+		bedPipe
+	] = corePipes
+	timed('firstPrograms', compiled)
 
 	const models = options.models ?? []
 	const forms = [...models, ...lowShapes(models)]
@@ -1761,31 +1819,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
 	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
 
-	const wrap = device.createSampler({
-		addressModeU: 'repeat',
-		addressModeV: 'repeat',
-		magFilter: 'linear',
-		maxAnisotropy: 4,
-		minFilter: 'linear',
-		mipmapFilter: 'linear'
-	})
-	const compare = device.createSampler({compare: 'less-equal', magFilter: 'linear', minFilter: 'linear'})
-	const clampEdge = device.createSampler({magFilter: 'linear', minFilter: 'linear'})
-	const nearestDepth = device.createSampler({})
-
-	const noise = makeNoiseTextureData()
-	const random = device.createTexture({
-		format: 'rgba8unorm',
-		size: [256, 256],
-		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
-	})
-	device.queue.writeTexture({texture: random}, noise, {bytesPerRow: 1024}, [256, 256])
-	own(random)
-	const paper = paintPaper(device, random, wrap)
 	own(paper)
+	stats.addTexture(PAPER_BYTES)
 	const pools = new Pools(device)
 	own(pools.sheet)
-	const sky = new Sky(device, random, wrap)
+	stats.addTexture(pools.byteLength)
+	stats.addTexture(SKY_TEXTURE_BYTES)
+	stats.addBuffer(SKY_BUFFER_BYTES)
 	const warmth = device.createTexture({
 		dimension: '3d',
 		format: 'rgba8unorm',
@@ -1825,37 +1865,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	own(movingDepth)
 	own(ao)
 	own(cubes)
-
-	const emitter = device.createBindGroup({
-		entries: [
-			{binding: 0, resource: {buffer: frameBuf}},
-			{binding: 5, resource: compare},
-			{binding: 21, resource: cubes.createView()},
-			{binding: 22, resource: warmth.createView()}
-		],
-		layout: lightRoomPipe.getBindGroupLayout(0)
-	})
+	// warmth (48*24*288*4) + 3*shadow2048 (2048*2048*2*3) + 2*ao1024 (1024*1024*2*2) + cubes (384*512*2) + air (128*16*4*8)
+	stats.addTexture(48 * 24 * 288 * 4 + 2048 * 2048 * 6 + 1024 * 1024 * 4 + 384 * 512 * 2 + 128 * 16 * 4 * 8)
 
 	const air = new Air(device, airPipe, frameBuf)
 	own(air.table)
-	const finishesReady = yield* Fiber.join(finishes)
-	const programs = yield* Fiber.join(treePaint)
 	const trees = MutableRef.make(Option.none<Trees>())
-	timed('blockPrograms', compiled)
-	const figures = performance.now()
-	const cast = yield* createCast({
-		common: commonWgsl,
-		depthFormat,
-		device,
-		format,
-		frameLayout: fullLayout,
-		samples: 4,
-		shadowCommon: shadowWgsl,
-		shadowDepthFormat: 'depth16unorm',
-		shadowLayout: basicLayout
-	})
-
-	timed('figurePrograms', figures)
 	const stream = createStreams({actorLayout, book, device, landLayout: geoLayout, own, stats})
 	const tileSize = 192
 	const side = 8
@@ -1870,6 +1885,229 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const tileDepth = makeTexture(atlasPixels, atlasPixels, 'depth16unorm')
 	own(atlas)
 	own(tileDepth)
+	stats.addTexture(atlasPixels * atlasPixels * 6)
+
+	// Deferred pipelines compiled in background after the first frame lifts the cover.
+	const deferred = {
+		dustPipe: Option.none<GPURenderPipeline>(),
+		emitter: Option.none<GPUBindGroup>(),
+		farBlockPipe: Option.none<GPURenderPipeline>(),
+		farLandPipe: Option.none<GPURenderPipeline>(),
+		farOutlinePipe: Option.none<GPURenderPipeline>(),
+		farTwigPipe: Option.none<GPURenderPipeline>(),
+		haloPipe: Option.none<GPURenderPipeline>(),
+		inkWarmed: false,
+		lightRoomPipe: Option.none<GPUComputePipeline>(),
+		mirrorPipe: Option.none<GPURenderPipeline>(),
+		mirrorSkyDryPipe: Option.none<GPURenderPipeline>(),
+		mirrorSkyPipe: Option.none<GPURenderPipeline>(),
+		mirrorWarmed: false,
+		projectLampPipe: Option.none<GPURenderPipeline>(),
+		weatherPipe: Option.none<GPURenderPipeline>(),
+		wipe: Option.none<GPURenderPipeline>()
+	}
+	const inkSets: InkPrograms = {
+		inked: Array.map(INK_PROGRAMS, () => Option.none<GPURenderPipeline>()),
+		torn: Array.map(INK_PROGRAMS, () => Option.none<GPURenderPipeline>())
+	}
+	const lightRoomDirty = MutableRef.make(false)
+
+	const warmMirror = timedGroup(
+		'deferred.mirror',
+		8,
+		Effect.map(
+			Effect.all(
+				[
+					Effect.map(
+						compile({
+							depth: Option.some(depthFormat),
+							frag: 'mirrorInk',
+							layout: simpleLayout,
+							samples: 1,
+							silent: true,
+							vert: 'mirrorWorld'
+						}),
+						built => {
+							deferred.mirrorPipe = Option.some(built)
+						}
+					),
+					Effect.map(
+						compile({
+							buffers: [],
+							constants: {mirrorScale},
+							depth: Option.some(depthFormat),
+							frag: 'mirrorSky',
+							layout: soloLayout,
+							samples: 1,
+							silent: true,
+							vert: 'tri'
+						}),
+						built => {
+							deferred.mirrorSkyPipe = Option.some(built)
+						}
+					),
+					Effect.map(
+						compile({
+							buffers: [],
+							constants: {mirrorScale},
+							depth: Option.none(),
+							frag: 'mirrorSky',
+							layout: soloLayout,
+							samples: 1,
+							silent: true,
+							vert: 'tri'
+						}),
+						built => {
+							deferred.mirrorSkyDryPipe = Option.some(built)
+						}
+					),
+					cast.warm
+				],
+				{concurrency: 2, discard: true}
+			),
+			() => {
+				deferred.mirrorWarmed = true
+			}
+		)
+	)
+	const warmFar = timedGroup(
+		'deferred.far',
+		4,
+		Effect.all(
+			[
+				Effect.map(compile({...far, frag: 'farBlock', layout: shadeLayout, silent: true, vert: 'world'}), built => {
+					deferred.farBlockPipe = Option.some(built)
+				}),
+				Effect.map(
+					compile({...far, buffers: corner, frag: 'farLand', layout: landLayout, silent: true, vert: 'terrain'}),
+					built => {
+						deferred.farLandPipe = Option.some(built)
+					}
+				),
+				Effect.map(
+					compile({...far, buffers: plant, frag: 'farTwig', layout: countryLayout, silent: true, vert: 'twig'}),
+					built => {
+						deferred.farTwigPipe = Option.some(built)
+					}
+				),
+				Effect.map(
+					compile({
+						...far,
+						buffers: [],
+						depth: Option.none(),
+						frag: 'farOutline',
+						layout: pl(fullLayout, draftLayout),
+						silent: true,
+						vert: 'tri'
+					}),
+					built => {
+						deferred.farOutlinePipe = Option.some(built)
+					}
+				)
+			],
+			{concurrency: 2, discard: true}
+		)
+	)
+	const warmNight = timedGroup(
+		'deferred.night',
+		7,
+		Effect.all(
+			[
+				Effect.map(compile({layout: simpleLayout, samples: 1, silent: true, vert: 'projection'}), built => {
+					deferred.projectLampPipe = Option.some(built)
+				}),
+				Effect.map(compile({buffers: [], layout: pl(basicLayout), samples: 1, silent: true, vert: 'wipe'}), built => {
+					deferred.wipe = Option.some(built)
+				}),
+				Effect.map(computes('lightRoom', {silent: true}), built => {
+					deferred.lightRoomPipe = Option.some(built)
+					deferred.emitter = Option.some(
+						device.createBindGroup({
+							entries: [
+								{binding: 0, resource: {buffer: frameBuf}},
+								{binding: 5, resource: compare},
+								{binding: 21, resource: cubes.createView()},
+								{binding: 22, resource: warmth.createView()}
+							],
+							layout: built.getBindGroupLayout(0)
+						})
+					)
+					lightRoomDirty.current = true
+				}),
+				Effect.map(
+					compile({
+						blend: additiveBlend,
+						buffers: [],
+						frag: 'halo',
+						layout: soloLayout,
+						silent: true,
+						vert: 'lampCard'
+					}),
+					built => {
+						deferred.haloPipe = Option.some(built)
+					}
+				),
+				Effect.map(
+					compile({
+						blend: alphaBlend,
+						buffers: [],
+						frag: 'rainInk',
+						layout: soloLayout,
+						silent: true,
+						vert: 'rainVertex'
+					}),
+					built => {
+						deferred.weatherPipe = Option.some(built)
+					}
+				),
+				Effect.map(
+					compile({
+						blend: alphaBlend,
+						buffers: [],
+						frag: 'rainInk',
+						layout: soloLayout,
+						silent: true,
+						vert: 'dustVertex'
+					}),
+					built => {
+						deferred.dustPipe = Option.some(built)
+					}
+				),
+				pools.warm
+			],
+			{concurrency: 2, discard: true}
+		)
+	)
+	const warmInk = timedGroup(
+		'deferred.ink',
+		Array.getSomes(INK_PROGRAMS).length * 2,
+		Effect.map(
+			Effect.all(
+				{
+					inked: programsFor({inkOnly: 1}, INK_PROGRAMS, {concurrency: 2, silent: true}),
+					torn: programsFor({}, INK_PROGRAMS, {concurrency: 2, silent: true})
+				},
+				{concurrency: 1}
+			),
+			built => {
+				inkSets.inked = built.inked
+				inkSets.torn = built.torn
+				deferred.inkWarmed = true
+			}
+		)
+	)
+	const warm = Semaphore.makeUnsafe(1).withPermits(1)(
+		Effect.suspend(() =>
+			Option.isSome(deferred.mirrorPipe)
+				? Effect.void
+				: warmMirror.pipe(
+						Effect.andThen(warmFar),
+						Effect.andThen(warmNight),
+						Effect.andThen(warmInk),
+						Effect.ignore({log: 'Warn', message: 'Deferred shader compilation interrupted'})
+					)
+		)
+	)
 
 	function bindSheet(sheet: GPUTextureView) {
 		return device.createBindGroup({
@@ -1903,17 +2141,22 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		Effect.suspend(() =>
 			pigments.current.length > 1
 				? Effect.void
-				: Effect.map(
-						Effect.all(
-							Array.map(
-								['fieldsPaint', 'stonePaint', 'westPaint', 'skylineInk', 'rifHand', 'rifCard', 'meeting'] as const,
-								frag => compile({buffers: corner, cull: true, frag, layout: landLayout, silent: true, vert: 'terrain'})
+				: timedGroup(
+						'country',
+						7,
+						Effect.map(
+							Effect.all(
+								Array.map(
+									['fieldsPaint', 'stonePaint', 'westPaint', 'skylineInk', 'rifHand', 'rifCard', 'meeting'] as const,
+									frag =>
+										compile({buffers: corner, cull: true, frag, layout: landLayout, silent: true, vert: 'terrain'})
+								),
+								{concurrency: 2}
 							),
-							{concurrency: 'unbounded'}
-						),
-						extra => {
-							pigments.current = [soil, ...extra]
-						}
+							extra => {
+								pigments.current = [soil, ...extra]
+							}
+						)
 					)
 		)
 	)
@@ -1951,9 +2194,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		device,
 		draftLayout,
 		frame,
-		outline: farOutlinePipe,
+		outline: () => deferred.farOutlinePipe,
 		own
 	})
+	// distance sheet (1664*656*5*4) + draft (184*1272*4) + depth (184*1272*4)
+	stats.addTexture(1664 * 656 * 5 * 4 + 184 * 1272 * 8)
 	const landRanges = new Ranges(makeBuffer)
 	const eyeRanges = new Ranges(makeBuffer)
 	const eyeFaces = new Faces(frame, shapes, masks, makeBuffer)
@@ -1970,13 +2215,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		shadows: new Tape(),
 		stones: new Tape(),
 		wash: new Tape()
-	}
-	const paint: DistancePaint = {
-		areas: stream.areas,
-		charts,
-		faces: farFaces,
-		pipes: {block: farBlockPipe, land: farLandPipe, leaf: farTwigPipe},
-		ranges: landRanges
 	}
 
 	const cutSides = new CutSides(strike, noise)
@@ -2005,6 +2243,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		country,
 		destroy() {
 			cast.destroy()
+			pools.destroy()
 			Option.map(screenTargets.current, targets => {
 				for (const tex of targets.attachments) tex.destroy()
 			})
@@ -2026,15 +2265,24 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				screenTargets.current,
 				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
 				Option.getOrElse(() => {
-					Option.map(screenTargets.current, prev => {
-						for (const tex of prev.attachments) tex.destroy()
+					const prevBytes = Option.match(screenTargets.current, {
+						onNone: Function.constant(0),
+						onSome: prev => {
+							for (const tex of prev.attachments) tex.destroy()
+							return prev.byteLength
+						}
 					})
 					const safeW = Number.max(1, canvas.width)
 					const safeH = Number.max(1, canvas.height)
-					const msaa = makeTexture(safeW, safeH, format, 4)
-					const zTex = makeTexture(safeW, safeH, depthFormat, 4)
-					const mw = Number.max(1, Math.ceil(safeW * 0.32))
-					const mh = Number.max(1, Math.ceil(safeH * 0.32))
+					const msaaSamples = mainSamples > 1 ? mainSamples : 0
+					const msaa = pipe(
+						msaaSamples,
+						Option.liftPredicate(n => n > 1),
+						Option.map(samples => makeTexture(safeW, safeH, format, samples))
+					)
+					const zTex = makeTexture(safeW, safeH, depthFormat, mainSamples)
+					const mw = Number.max(1, Math.ceil(safeW * mirrorScale))
+					const mh = Number.max(1, Math.ceil(safeH * mirrorScale))
 					const glassTex = makeTexture(
 						mw,
 						mh,
@@ -2043,8 +2291,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 					)
 					const glassZ = makeTexture(mw, mh, depthFormat)
+					const byteLength = safeW * safeH * (msaaSamples + mainSamples) * 4 + mw * mh * 8
+					stats.addTexture(byteLength - prevBytes)
 					const nextTargets: ScreenTargets = {
-						attachments: [msaa, zTex, glassTex, glassZ],
+						attachments: [...Option.toArray(msaa), zTex, glassTex, glassZ],
+						byteLength,
 						glass: glassTex,
 						glassZ,
 						h: safeH,
@@ -2084,10 +2335,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
 			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 0], 292)
-			if (hour.night > 0.6) pools.lay(eye, stream.areas, stream.revision())
 
 			const sx = f32(frame, 60)
-			const sy = frame[61] ?? 1
+			const sy = f32(frame, 61)
 			const sz = f32(frame, 62)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const motes = drawOptions.motes ?? 0.45
@@ -2142,6 +2392,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				wasCut: anchorState.wasCut
 			})
 			const lying = inkAt(state, ink, cutSides, anchorState)
+			const needInk = ink > 0 || Option.isSome(lying)
+			const rewarmBlocks = deferred.mirrorWarmed || (deferred.inkWarmed && needInk)
+			deferred.mirrorWarmed = false
+			deferred.inkWarmed &&= !needInk
 			const fresh = lists.refresh({
 				angle,
 				areas: stream.areas,
@@ -2153,39 +2407,77 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				revision: stream.revision(),
 				sink,
 				view,
-				works: sunState.refresh || !anchorState.told.holds(lying)
+				works: sunState.refresh || rewarmBlocks || !anchorState.told.holds(lying)
 			})
 			anchorState.told.keep(lying, {fresh: fresh.blocks})
-			const skins = encoder.beginComputePass()
+			const skins = encoder.beginComputePass(
+				Option.match(stampOf(clock, GpuPass.Skin), {
+					onNone: Function.constUndefined,
+					onSome: timestampWrites => ({timestampWrites})
+				})
+			)
 			cast.compute(skins, {eye, mask: lists.mask, sees, zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))})
 			skins.end()
-			const moved = lamps.update({
-				areas: stream.areas,
-				eye,
-				frame,
-				night: hour.night,
-				rain: hour.rain,
-				revision: stream.revision()
+			const moved = Option.match(Option.all([deferred.projectLampPipe, deferred.wipe]), {
+				onNone: () => {
+					frame.set([0, 0, 0], 152)
+					return {changed: false, count: 0, row: -1}
+				},
+				onSome: () =>
+					lamps.update({
+						areas: stream.areas,
+						eye,
+						frame,
+						maxLamps,
+						night: hour.night,
+						rain: hour.rain,
+						revision: stream.revision()
+					})
 			})
 
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			device.queue.writeBuffer(palBuf, 0, palette)
-			air.update(encoder, frame)
+			air.update(
+				encoder,
+				frame,
+				Option.map(clock, one => () => one.pass(GpuPass.Air))
+			)
+			pools.lay(
+				encoder,
+				eye,
+				stream.areas,
+				stream.revision(),
+				hour.night,
+				Option.map(clock, one => () => one.pass(GpuPass.Pools))
+			)
 
-			if (MutableHashMap.size(stream.areas) > 0 && !sunState.refresh) {
-				distance.draw({
-					encoder,
-					eye,
-					paint: (pass, group, holds, at) => {
-						farFrame.set(at, 48)
-						paintDistance(paint, pass, group, holds)
-						farFaces.upload(device.queue)
-						landRanges.upload(device.queue)
-					},
-					seconds: drawOptions.time,
-					version: stream.revision()
+			pipe(
+				Option.all([deferred.farBlockPipe, deferred.farLandPipe, deferred.farTwigPipe, deferred.farOutlinePipe]),
+				Option.filter(() => MutableHashMap.size(stream.areas) > 0 && !sunState.refresh),
+				Option.map(farPipes => {
+					const farPaint: DistancePaint = {
+						areas: stream.areas,
+						charts,
+						faces: farFaces,
+						pipes: {block: farPipes[0], land: farPipes[1], leaf: farPipes[2]},
+						ranges: landRanges
+					}
+					distance.draw({
+						encoder,
+						eye,
+						outlineStamp: Option.map(clock, one => () => one.pass(GpuPass.DistanceOutline)),
+						paint: (pass, group, holds, at) => {
+							farFrame.set(at, 48)
+							paintDistance(farPaint, pass, group, holds)
+							farFaces.upload(device.queue)
+							landRanges.upload(device.queue)
+						},
+						seconds: drawOptions.time,
+						stripStamp: Option.map(clock, one => () => one.pass(GpuPass.DistanceDraft)),
+						version: stream.revision()
+					})
 				})
-			}
+			)
 			distance.put(frameBuf)
 
 			prepareAreaBlocks({
@@ -2311,11 +2603,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							Option.isSome(one)
 								? [{count: q.count, pipe: one}]
 								: runsOf(q, {
-										closed: finishesReady.closed,
+										closed: closedPrograms,
 										ink,
 										isWet: hour.rain > 0,
 										lies: Option.isSome(lying),
-										sets: finishesReady
+										sets: inkSets
 									}),
 							run => {
 								Option.map(run.pipe, program => {
@@ -2338,7 +2630,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					if (phase === 4) {
 						drawPieces(pass, b, phase, b.regions.actors, () => Option.some(swingPipe))
 					} else if (phase === 5) {
-						drawPieces(pass, b, phase, b.regions.reflection, () => Option.some(mirrorPipe))
+						if (Option.isSome(deferred.mirrorPipe)) {
+							drawPieces(pass, b, phase, b.regions.reflection, Function.constant(deferred.mirrorPipe))
+						}
 					} else if (phase === 0) {
 						pass.setBindGroup(2, charts)
 						drawPieces(pass, b, phase, b.regions.colour, type =>
@@ -2392,25 +2686,27 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				cubes,
 				drawBlocks,
 				drawTerrain,
-				dustPipe,
+				dustPipe: deferred.dustPipe,
 				effects: options.effects,
-				emitter,
+				emitter: deferred.emitter,
 				encoder,
 				eye,
 				eyeGroup,
 				faces,
 				frame,
 				glass: drawOptions.glass,
-				haloPipe,
+				haloPipe: deferred.haloPipe,
 				isWet: reflects(drawOptions, hour.rain, stream.areas, eye, sees),
-				lightRoomPipe,
+				lightRoomDirty,
+				lightRoomPipe: deferred.lightRoomPipe,
 				line,
-				mirrorSkyPipe,
+				mirrorSkyDryPipe: deferred.mirrorSkyDryPipe,
+				mirrorSkyPipe: deferred.mirrorSkyPipe,
 				moved,
 				movingDepth,
 				night: hour.night,
 				palette,
-				projectLampPipe,
+				projectLampPipe: deferred.projectLampPipe,
 				rain: hour.rain,
 				record: () => {
 					if (fresh.blocks) {
@@ -2450,7 +2746,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						plants.shadows({group: targets.paperGroup, pass: tapes.shadows.wind()})
 					})
 				},
-				refresh: sunState.refresh,
 				skyPipe,
 				stampStage: () => {
 					const dx = Option.match(anchorState.px, {onNone: Function.constant(0), onSome: prev => x - prev})
@@ -2473,7 +2768,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 											view: atlas.createView()
 										}
 									],
-									depthStencilAttachment: depthView(tileDepth, {store: false})
+									depthStencilAttachment: depthView(tileDepth, {store: false}),
+									...stampSpread(stampOf(clock, GpuPass.Stamp))
 								})
 								anchorState.clear = false
 								stampPass.current = Option.some(created)
@@ -2500,12 +2796,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					})
 				},
 				sun: sunState,
+				sunMoved: sunState.moved,
 				tapes,
 				targets,
 				trees: trees.current,
 				view,
-				weatherPipe,
-				wipe
+				weatherPipe: deferred.weatherPipe,
+				wipe: deferred.wipe
 			})
 			landRanges.upload(device.queue)
 			faces.upload(device.queue)
@@ -2520,7 +2817,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		},
 		drop: stream.drop,
 		frameLayout: fullLayout,
-		glass: {depthFormat, format, samples: 4},
+		glass: {depthFormat, format, samples: mainSamples},
 		hillside(keys, image) {
 			const texture = device.createTexture({
 				format: 'rgba8unorm',
@@ -2528,18 +2825,25 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
 			})
 			own(texture)
+			stats.addTexture(image.width * image.height * 4)
 			device.queue.copyExternalImageToTexture({source: image}, {texture}, [image.width, image.height])
 			image.close()
 			const chart = bindSheet(texture.createView())
 			hills.current = {...hills.current, ...Record.fromIterableWith(keys, key => Tuple.make(key, chart))}
 		},
 		init: stream.init,
+		memory: () => ({
+			buffers: stats.bufferBytes + stats.stretchBytes + cast.bufferBytes(),
+			stretches: stats.stretches,
+			textures: stats.textureBytes + cast.textureBytes()
+		}),
 		models,
 		next: stream.next,
 		noise,
 		plant(record, ground) {
 			trees.current = Option.some(new Trees({device, ground, layout: treeLayout, make: makeBuffer, programs, record}))
 		},
-		stats
+		stats,
+		warm
 	} satisfies Engine
 })

@@ -42,6 +42,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	link.onState = () => {
 		watch.happened('state from the server')
 	}
+	link.onRetry = (reason, retries) => {
+		watch.lobbyRetry(reason, retries)
+	}
 	link.onReplay = begins => {
 		watch.mark(begins ? Step.Simulation : Step.Replay)
 	}
@@ -175,6 +178,12 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			)
 		},
 		standing,
+		substeps() {
+			return Option.match(link.phone, {
+				onNone: () => ({replays: 0, substeps: 0}),
+				onSome: phone => ({replays: phone.lastReplays, substeps: phone.lastSubsteps})
+			})
+		},
 		tick(nowMs, readInput, picture) {
 			link.tick(nowMs, readInput)
 			return Option.flatMap(link.phone, phone => {
@@ -188,7 +197,8 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			})
 		},
 		undying: () =>
-			Option.exists(link.phone, phone => Option.exists(phone.live.m.fighter(phone.slot), me => me.least > 0))
+			Option.exists(link.phone, phone => Option.exists(phone.live.m.fighter(phone.slot), me => me.least > 0)),
+		waitReason: () => link.waitReason
 	})
 
 	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(

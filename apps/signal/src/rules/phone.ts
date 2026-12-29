@@ -295,6 +295,9 @@ export class Phone {
 	readonly closed: Game
 	// How often what is over was not what the server says it is.
 	faults = 0
+	// Substeps and server-reconciliation replay steps executed in the most recent play() call.
+	lastReplays = 0
+	lastSubsteps = 0
 	readonly live: Game
 	readonly mine: Commands
 	now = 0
@@ -685,9 +688,12 @@ export class Phone {
 		this.stranded = !grace && settled > line.heard && line.clock - line.heard > WAIT
 		// Always advance replay strictly faster than the picture's ticks so even 20 fps phones catch up,
 		// without multiplying replay by 3 per tick (12-18 steps in one slow picture).
+		this.lastSubsteps = 0
+		this.lastReplays = 0
 		this.replayLeft = clamp(target - this.now, 0, WAIT) + 2
 		this.inPlay = true
 		while (this.now < target) {
+			this.lastSubsteps += 1
 			this.follow(target, read)
 			if (this.now % BLOCK === 0) send(this.now, this.mine.packet(this.now))
 		}
@@ -764,6 +770,7 @@ export class Phone {
 			this.nextRanTick[idx] = step
 			this.nextRan[idx] = hashInputs(this.nextInputs)
 			this.replayLeft = Number.decrement(this.replayLeft)
+			this.lastReplays += 1
 		}
 		if (this.next.m.tick < until) return
 		Array.forEach(this.shown, (shown, slot) => {
