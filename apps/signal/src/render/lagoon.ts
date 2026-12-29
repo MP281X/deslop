@@ -80,13 +80,14 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const dstFactor = edge ? ('one' as const) : ('one-minus-src-alpha' as const)
 		const buffers = mist || vertex === 'domeVertex' ? [] : [VERTEX]
 		const blend = overlay ? {blend: {alpha: {dstFactor, srcFactor: 'zero' as const}, color}} : {}
-		const writeMask = overlay ? 0 : GPUColorWrite.ALL
+		const writeMask = fragment === 'depthOnly' || fragment === 'bankDepth' ? 0 : GPUColorWrite.ALL
+		const contourMask = overlay ? 0 : writeMask
 		const targets: GPUColorTargetState[] =
 			mirror || finish
-				? [{format: engine.glass.format}]
+				? [{format: engine.glass.format, writeMask}]
 				: [
-						{format: 'rgba8unorm', ...blend},
-						{format: 'rgba8unorm', writeMask}
+						{format: 'rgba8unorm', writeMask, ...blend},
+						{format: 'rgba8unorm', writeMask: contourMask}
 					]
 		return yield* Effect.promise(() =>
 			device.createRenderPipelineAsync({
@@ -105,10 +106,18 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			})
 		)
 	})
-	const [asset, shade, mirror, stone, foliage, falls, water, sky, skyImage, mist, contours, print, bloom] =
+	const [asset, prepass, shade, mirror, stone, foliage, falls, water, sky, skyImage, mist, contours, print, bloom] =
 		yield* Effect.all(
 			[
 				Effect.flatMap(loadParcel(parcel), readLagoon),
+				Effect.all(
+					{
+						bank: pipeline('reflection', 'bankDepth'),
+						pool: pipeline('poolVertex', 'depthOnly'),
+						stone: pipeline('scene', 'depthOnly')
+					},
+					{concurrency: 'unbounded'}
+				),
 				pipeline('occluder', 'gaps'),
 				pipeline('reflection', 'inverted'),
 				pipeline('scene', 'stone'),
@@ -251,6 +260,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		mirror(pass) {
 			device.queue.writeBuffer(tracks, 0, environment.words)
 			pass.setBindGroup(1, bind)
+			terrain.draw(pass, prepass.bank)
 			terrain.draw(pass, mirror)
 			cards.draw(pass, mirror)
 			curtain.draw(pass, mirror)
@@ -280,6 +290,9 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			const pass = page.begin(encoder, stamps.scene)
 			pass.setBindGroup(0, frame)
 			pass.setBindGroup(1, bind)
+			// Seed only opaque surfaces. Moving cutouts still decide coverage in their paint draw.
+			terrain.draw(pass, prepass.stone)
+			terrain.draw(pass, prepass.pool, asset.shore)
 			terrain.draw(pass, stone)
 			terrain.draw(pass, water, asset.shore)
 			curtain.draw(pass, falls)

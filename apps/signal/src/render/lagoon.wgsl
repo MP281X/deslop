@@ -7,7 +7,7 @@ struct Vertex {
  @location(0) p:vec4i, @location(1) n:vec4f, @location(2) uv:vec2f, @location(3) colour:vec4f
 }
 struct BankVertex {
- @builtin(position) pos:vec4f, @location(0) w:vec3f, @location(1) n:vec3f,
+ @invariant @builtin(position) pos:vec4f, @location(0) w:vec3f, @location(1) n:vec3f,
  @location(2) uv:vec2f, @location(3) shade:f32, @location(4) @interpolate(flat) fitting:i32, @location(5) @interpolate(flat) bark:f32
 }
 struct Shade { @builtin(position) pos:vec4f,@location(0) uv:vec2f }
@@ -71,6 +71,7 @@ fn vertex(i:Vertex,inverted:bool)->BankVertex {
 }
 const FLAGSTONE=-32768;
 @vertex fn scene(i:Vertex)->BankVertex{return vertex(i,false);}
+@fragment fn depthOnly(){}
 @vertex fn ridge(@location(0) a:vec4f,@location(1) b:vec4f,@builtin(vertex_index) ix:u32)->Sweep{
  return sweep(a.xyz,b.xyz,a.w,b.w,ix);
 }
@@ -319,8 +320,12 @@ fn cascade(i:BankVertex)->vec3f{
  }
  return shallows(i,true);
 }
+fn clipReflection(w:vec3f){
+ if(w.y<0.){discard;}
+}
+@fragment fn bankDepth(i:BankVertex){clipReflection(i.w);}
 @fragment fn inverted(i:BankVertex)->@location(0) vec4f{
- if(i.w.y<0.){discard;}
+ clipReflection(i.w);
  // Coverage comes from the material, not its brightness in either world.
  if(i.uv.y<.25){
   let timber=i.uv.x>.5 && i.w.y<2.8;
