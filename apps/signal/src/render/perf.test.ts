@@ -156,7 +156,20 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.isFalse(cooldown.changed)
 		assert.strictEqual(cooldown.scale, 0.95)
 
-		// Thermal drift alone triggers step-down even if GPU ms looks ok.
+		// A noisy CPU sample cannot force a resize in the GPU recovery range.
+		const light = stepAdaptiveScale({
+			coolStreak: 0,
+			drift: 1.5,
+			enabled: true,
+			gpuMs: 2.8,
+			lastChangedAt: 4000,
+			lastCheckedAt: 6000,
+			now: 8000,
+			scale: 1
+		})
+		assert.isFalse(light.changed)
+
+		// Thermal drift still triggers step-down before the GPU exhausts its budget.
 		const thermal = stepAdaptiveScale({
 			coolStreak: 0,
 			drift: 1.3,

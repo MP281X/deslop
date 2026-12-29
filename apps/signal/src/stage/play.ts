@@ -123,11 +123,14 @@ export function stepAdaptiveScale(options: {
 	if (options.now - options.lastChangedAt < 3500) {
 		return {changed: false, coolStreak: options.coolStreak, lastCheckedAt: options.now, scale: options.scale}
 	}
-	if (options.gpuMs > 7.5 || options.drift > 1.25) {
+	// The CPU yardstick can take less than one WebKit clock tick. Drift alone
+	// must not keep reallocating cool render targets on a lightly loaded GPU.
+	const cool = options.gpuMs >= 0 && options.gpuMs < 4.5
+	if (options.gpuMs > 7.5 || (!cool && options.drift > 1.25)) {
 		const next = pipe(options.scale - SCALE_STEP, Number.max(MIN_RENDER_SCALE), Number.round(2))
 		return {changed: next !== options.scale, coolStreak: 0, lastCheckedAt: options.now, scale: next}
 	}
-	if (options.gpuMs >= 0 && options.gpuMs < 4.5 && options.drift < 1.1) {
+	if (cool && options.drift < 1.1) {
 		const streak = Number.increment(options.coolStreak)
 		if (streak < 4) return {changed: false, coolStreak: streak, lastCheckedAt: options.now, scale: options.scale}
 		const next = pipe(options.scale + SCALE_STEP, Number.min(1), Number.round(2))
