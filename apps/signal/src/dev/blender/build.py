@@ -1,5 +1,6 @@
 """Run inside Blender; see apps/signal/README.md."""
 from array import array
+import json
 from math import pi
 from pathlib import Path
 import random
@@ -7,6 +8,7 @@ import runpy
 import struct
 import sys
 import tempfile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import bmesh
 import bpy
@@ -157,7 +159,7 @@ def section(file, data):
     file.write(bytes(-len(raw) % 8))
 
 
-def bake(mesh, folder):
+def bake(mesh, folder, pixels):
     # Bake base colour even where a metallic shader has no diffuse lobe.
     for material in set(mesh.materials):
         tree = material.node_tree
@@ -186,7 +188,7 @@ def bake(mesh, folder):
         if name == "brush":
             mesh.materials.clear()
             mesh.materials.append(brush)
-        image = bpy.data.images.new(name, 384, 384, alpha=False, is_data=name != "paint")
+        image = bpy.data.images.new(name, pixels, pixels, alpha=False, is_data=name != "paint")
         for material in set(mesh.materials):
             nodes = material.node_tree.nodes
             target = nodes.new("ShaderNodeTexImage")
@@ -245,7 +247,21 @@ def sheet(obj, low, folder):
     ops.render.render(write_still=True)
 
 
-def distance_mesh(obj, count):
+def distance_mesh(obj, count, kit_asset):
+    # Kit recipes mark whole relief shells, keeping their supporting surfaces
+    # (and the exact same UVs and contact points) at distance.
+    if kit_asset:
+        low = obj.data.copy()
+        bm = bmesh.new()
+        bm.from_mesh(low)
+        layer = bm.verts.layers.int.get("detail")
+        check(layer, "Mark relief shells for the kit distance mesh")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v[layer]], context="VERTS")
+        bm.to_mesh(low)
+        bm.free()
+        check(inspect(low) < count, "No triangle reduction")
+        check_uv(low)
+        return low
     # Small closed shells can collapse before reaching the target ratio.
     decimate = obj.modifiers.new("Distance", "DECIMATE")
     for ratio in (.45, .7, .9):
@@ -264,12 +280,14 @@ def distance_mesh(obj, count):
     return None
 
 
-def build(recipe, folder):
+def reset():
     ops.object.select_all(action="SELECT")
     ops.object.delete()
     random.seed(17)
     noise.seed_set(17)
-    runpy.run_path(str(recipe), init_globals=dict(clay=clay, sculpt=sculpt, bevel=bevel), run_name="__main__")
+
+
+def build(folder, anchors=None, pixels=384):
     scene.frame_set(scene.frame_start)
     glb = folder / "source.glb"
     ops.export_scene.gltf(filepath=str(glb), export_yup=True, export_apply=True,
@@ -285,7 +303,12 @@ def build(recipe, folder):
         elif not material.use_nodes:
             mesh.materials[i] = clay(material.name, material.diffuse_color[:3])
     unwrap(mesh)
-    low = distance_mesh(obj, count)
+    low = distance_mesh(obj, count, anchors is not None)
+    if anchors is not None:
+        # Measure the evaluated mesh, not a nominal pad or an unapplied transform.
+        axes = list(zip(*((v.co.x, v.co.z, -v.co.y) for v in mesh.vertices)))
+        anchors["bounds"] = [[bound(axis) for axis in axes] for bound in (min, max)]
+        (folder / "anchors.json").write_text(json.dumps(anchors, separators=(",", ":")) + "\n")
     pack = folder / "town.bin"
     with pack.open("wb") as file:
         section(file, array("I", [1, 2 if low else 1]))
@@ -305,17 +328,47 @@ def build(recipe, folder):
     obj.hide_render = False
     context.view_layer.objects.active = obj
     obj.select_set(True)
-    bake(mesh, folder)
+    bake(mesh, folder, pixels)
     size = sum(p.stat().st_size for p in folder.iterdir() if p != glb and p.name != "sheet.png")
     print(f"Town + maps: {size} bytes; glTF: {glb.stat().st_size} bytes")
     check(max(size, glb.stat().st_size) < LIMIT, "Over 1 MB")
 
 
-recipe = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
+def kit(folder, assets):
+    archive = folder / "kit.zip"
+    with ZipFile(archive, "w") as pack:
+        for name, make in assets.items():
+            reset()
+            print(f"Building {name}", flush=True)
+            target = folder / name
+            target.mkdir()
+            anchors, pixels = make()
+            build(target, anchors, pixels)
+            for part in sorted(target.iterdir()):
+                if part.name not in ("source.glb", "sheet.png"):
+                    pack.writestr(ZipInfo(f"{name}/{part.name}"), part.read_bytes(), ZIP_DEFLATED, 9)
+    print(folder.parent.name, archive.stat().st_size, "packed bytes")
+    check(archive.stat().st_size < LIMIT, "Kit over 1 MB")
+
+
+args = sys.argv[sys.argv.index("--") + 1:]
+recipe = Path(args[0]).resolve()
 output = Path(".scratch/signal") / recipe.stem
-output.mkdir(parents=True, exist_ok=True)
-with tempfile.TemporaryDirectory(dir=output.resolve()) as tmp:
-    build(recipe, Path(tmp))
-    for path in Path(tmp).iterdir():
-        path.replace(output / path.name)
-print(output)
+reset()
+kits = runpy.run_path(str(recipe), init_globals=dict(clay=clay, sculpt=sculpt, bevel=bevel),
+                      run_name="__main__").get("kits")
+places = {name: kits[name] for name in args[1:]} if kits and args[1:] else kits
+for name, assets in (places or {"": None}).items():
+    dest = output / name
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.resolve()) as tmp:
+        if assets:
+            kit(Path(tmp), assets)
+        else:
+            build(Path(tmp))
+        for path in Path(tmp).rglob("*"):
+            if path.is_file():
+                target = dest / path.relative_to(tmp)
+                target.parent.mkdir(exist_ok=True)
+                path.replace(target)
+    print(dest)
