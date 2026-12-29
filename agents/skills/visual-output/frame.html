@@ -903,6 +903,23 @@
 			height: 8px;
 			border-radius: 2px;
 		}
+		@container (max-width: 420px) {
+			.matrix-table {
+				table-layout: fixed;
+				border-spacing: 3px;
+			}
+			.matrix-table th,
+			.matrix-table td {
+				padding: 5px 6px;
+			}
+			.matrix-table thead th,
+			.matrix-table tbody th,
+			.mx-cell {
+				font-size: 11px;
+				line-height: 15px;
+				overflow-wrap: anywhere;
+			}
+		}
 
 		/* 6. Filmstrip */
 		.shot {
@@ -1931,12 +1948,12 @@
 				return hasBg || hasBorder
 			}
 
-			// 1. Custom page <style> outside <choice> prototypes, and global/template selector escapes inside <choice>.
+			// 1. Custom page <style> outside <choice> prototypes, and unscoped/global/template selectors inside <choice>.
 			const TEMPLATE_CLASS_RE =
 				/\.(?:rail(?:-btn)?|cards?|sides|tiles?|tile-(?:head|name|delta|value|body)|box|good|viz(?:-[a-z]+)?|strip-(?:rail|track)|shot(?:-(?:head|label|note|media))?|matrix-(?:scroll|table)|mx-(?:cell|dot|scale|status|num))(?![\w-])/u
-			const GLOBAL_ROOT_RE =
-				/(?:^|[\s>+~,(])(?::root|html|body|section|brief|tiles?|choice|before|after|bars|timeline|sparkline|waterfall|matrix|filmstrip)(?=$|[\s>+~.:#[,)])/iu
-			const UNSCOPED_TAG_RE = /^(?:header|h1|h2|\*)(?=$|[\s>+~.:#[,)])/iu
+			const GLOBAL_ROOT_RE = /(?:^|[\s>+~,(])(?::root|html|body|brief)(?=$|[\s>+~.:#[,)])/iu
+			const SCOPED_START_RE = /^[.#][a-zA-Z_-][\w-]*/u
+			const KEYFRAME_STOP_RE = /^(?:from|to|\d+(?:\.\d+)?%)$/iu
 			const splitSelectors = raw => {
 				const out = []
 				let depth = 0
@@ -1956,8 +1973,10 @@
 			}
 			const collectSelectors = style => {
 				const found = new Set()
+				let parsed = false
 				const walk = rules => {
 					for (const rule of rules ?? []) {
+						if (typeof CSSKeyframesRule !== 'undefined' && rule instanceof CSSKeyframesRule) continue
 						if (rule.selectorText) {
 							for (const s of splitSelectors(rule.selectorText)) found.add(s)
 						}
@@ -1965,14 +1984,19 @@
 					}
 				}
 				try {
-					walk(style.sheet?.cssRules)
+					if (style.sheet?.cssRules) {
+						walk(style.sheet.cssRules)
+						parsed = true
+					}
 				} catch {
-					// Fall back to text parsing below.
+					parsed = false
 				}
-				const cleaned = (style.textContent ?? '').replace(/\/\*[\s\S]*?\*\//gu, '')
-				for (const match of cleaned.matchAll(/(?:^|[{}])\s*([^{}@][^{}]*?)\s*\{/gu)) {
-					for (const s of splitSelectors(match[1])) {
-						if (s && !s.startsWith('@')) found.add(s)
+				if (!parsed) {
+					const cleaned = (style.textContent ?? '').replace(/\/\*[\s\S]*?\*\//gu, '')
+					for (const match of cleaned.matchAll(/(?:^|[{}])\s*([^{}@][^{}]*?)\s*\{/gu)) {
+						for (const s of splitSelectors(match[1])) {
+							if (s && !s.startsWith('@') && !KEYFRAME_STOP_RE.test(s)) found.add(s)
+						}
 					}
 				}
 				return [...found]
@@ -1988,10 +2012,11 @@
 					continue
 				if (style.closest('.card') && !style.closest('.sides')) {
 					for (const sel of collectSelectors(style)) {
-						if (TEMPLATE_CLASS_RE.test(sel) || GLOBAL_ROOT_RE.test(sel) || UNSCOPED_TAG_RE.test(sel)) {
+						if (KEYFRAME_STOP_RE.test(sel)) continue
+						if (TEMPLATE_CLASS_RE.test(sel) || GLOBAL_ROOT_RE.test(sel) || !SCOPED_START_RE.test(sel)) {
 							warn(
 								'custom-style',
-								`Prototype <style> targets template/global selector "${sel}". Scope <choice> styles strictly to prototype classes.`
+								`Prototype <style> uses unscoped or template selector "${sel}". Scope <choice> styles to prototype classes.`
 							)
 						}
 					}
