@@ -75,6 +75,9 @@ export class Gust {
 		const wind: Wind = {dt: clamp(t - this.last, 0, 0.1), frame, gust: gustOf(t), lens, rain: hourOf(t).rain}
 		this.last = t
 		this.count = 0
+		this.words[3] = frame.biome.bloom
+		this.words[7] = frame.calm ? 0 : frame.biome.fire
+		this.words[11] = frame.biome.dust
 		this.shields = Array.flatMap(frame.standing, one => {
 			const hero = one.nth === 0
 			if (!hero && !warns(one)) return []
@@ -160,10 +163,11 @@ export class Gust {
 		const dx = wind.lens.forward[0] * 3.5
 		const dz = wind.lens.forward[2] * 3.5
 		const u = wrapped(f64(dice, 0) * 9 + WIND.x * drift - (x + dx) + 4.5, 9)
+		const lift = wind.frame.biome.fire * 0.46 + wind.frame.biome.bloom * 0.22 + wind.frame.biome.dust * 0.08
 		const v = wrapped(
 			f64(dice, 1) * 3.4 -
 				t * (0.25 + 0.2 * f64(dice, 4)) +
-				0.3 * Math.sin(t * Number.increment(f64(dice, 5)) + j) -
+				(0.3 + lift) * Math.sin(t * Number.increment(f64(dice, 5)) + j) -
 				y +
 				1.7,
 			3.4
@@ -188,7 +192,8 @@ export class Gust {
 			large: false,
 			look: f64(dice, 10),
 			over: moved(scaled(o, Math.cos(c)), cross(o, along), Math.sin(c)),
-			size: size * show
+			size:
+				size * show * (1 - 0.62 * wind.frame.biome.fire - 0.5 * wind.frame.biome.dust - 0.23 * wind.frame.biome.bloom)
 		})
 	}
 }

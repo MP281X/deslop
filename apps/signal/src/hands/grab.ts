@@ -20,8 +20,8 @@ const TOUCH = 64
 // Milliseconds a press waits for the throw to become possible again.
 const WAITS = 1200
 // Points from tip to tail of the arrow, and of each half of its head.
-const LONG = 40
-const HEAD = 18
+const LONG = 28
+const HEAD = 13
 export const GrabHit = {Button: 1, None: 0, Target: 2} as const
 function low(height: number) {
 	return smaller(340, height * 0.46)

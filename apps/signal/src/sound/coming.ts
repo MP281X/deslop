@@ -2,7 +2,7 @@
 // From outside the picture it is plainly on one side. Stopped, it is silent.
 import {Array, HashSet, MutableHashMap, Option, pipe} from 'effect'
 
-import type {Ear} from './flight.ts'
+import type {Ear} from './fight.ts'
 import {slewParam, stopSource} from './lifecycle.ts'
 import type {VoiceTracker} from './lifecycle.ts'
 import type {SoundKind} from './synth.ts'

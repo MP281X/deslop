@@ -56,7 +56,8 @@ export class Blow {
 		this.on = nobody
 	}
 
-	land(by: Fighter, on: Fighter, met: Met, act: Act = by.act) {
+	land(by: Fighter, on: Fighter, met: Met) {
+		const act: Act = by.act
 		this.by = by
 		this.on = on
 		const hp: number = on.hp
@@ -64,11 +65,9 @@ export class Blow {
 		this.dir.put(on.place.x - by.place.x, 0, on.place.z - by.place.z).unit()
 		act.meets(on.slot)
 		by.meant(on)
-		const told = this.shut ? this.knock(act, met) : this.answer(act, met)
-		if (act.name === 'wave') told.m = 'wave'
+		const told = this.shut ? this.knock(met) : this.answer(act, met)
 		told.harm = hp - on.hp
 		this.chronicle.between(-1, -1)
-		return told
 	}
 
 	private answer(act: Act, met: Met) {
@@ -80,9 +79,8 @@ export class Blow {
 		return this.on.rig.build.weapon.gate && !this.on.open && !this.on.dead
 	}
 
-	private knock(act: Act, met: Met) {
+	private knock(met: Met) {
 		const said = {along: this.dir, at: met.where, share: met.share}
-		if (act.name === 'wave') return this.chronicle.say('wavebreak', this.by, {...said, move: 'wave'})
 		const told = this.chronicle.say('block', this.on, said)
 		this.by.blade.halt(1, 'rebound')
 		this.by.slow = 0.045
@@ -126,13 +124,8 @@ export class Blow {
 		const weighed = this.weigh(act)
 		const hardened = weighed.bears || this.on.steel > 0
 		const broke = this.on.kind.foe && !weighed.kneels && this.on.tire(weighed.loss * (hardened ? BORNE : 1))
-		if (this.on.kind.foe && act.name !== 'wave') this.on.counts({light: weighed.light && !weighed.kneels})
+		if (this.on.kind.foe) this.on.counts({light: weighed.light && !weighed.kneels})
 		if (weighed.light && !weighed.open && !weighed.drawn && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
-			if (act.name === 'wave') {
-				this.on.quiet = 0
-				this.on.thrust(this.dir, weighed.power * 0.12, 0, 1)
-				return this.chronicle.say('wavebreak', this.by, {along: met.edge, at: met.where, move: 'wave'})
-			}
 			return this.bounce(act.def, met, weighed.power)
 		}
 		return this.cut(act, met, {
@@ -219,7 +212,6 @@ export class Blow {
 		this.on.give(met.part, met.where, met.edge, hard ? 0.5 : clamp(hurt.power / 3.2, 0.8, 1.7))
 		const stop = hurt.crit || hurt.kneels ? 0.12 : act.def.stop
 		this.on.slow = stop
-		if (act.name === 'wave') return told
 		this.by.slow = stop
 		// The weight meets something: the blade loses speed and the arms feel it.
 		this.by.blade.spin.scale(0.78)

@@ -2,7 +2,6 @@ import {Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Sche
 
 import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
-import {Flights} from './flight.ts'
 import {VoiceTracker, disconnectNode, rampExpParam, setParam, slewParam, stopSource} from './lifecycle.ts'
 import {SoundKind, VARIATIONS} from './synth.ts'
 import {Tears} from './tears.ts'
@@ -12,8 +11,8 @@ import {Weather} from './weather.ts'
 // Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
+import type {Biome} from '#render/biome.ts'
 import type {KindName} from '#rules/body.ts'
-import type {WireEvent} from '#rules/frame.ts'
 import {clamp, nextDice} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -88,6 +87,8 @@ export type SoundEventOptions = {
 	readonly who?: number | undefined
 }
 
+export type Ear = {ex: number; ey: number; ez: number; ready: boolean; rx: number; ry: number; rz: number}
+
 export type ListenerPoseOptions = {
 	readonly at?: Vec3 | undefined
 	readonly eye?: Vec3 | undefined
@@ -134,14 +135,13 @@ export class FightSound {
 	private ctx: Option.Option<AudioContext> = Option.none()
 	private readonly comings = new Comings()
 	private readonly tears = new Tears()
-	private readonly flights = new Flights()
 	private dice = 0x51_6a_11_01
 	private inkFilter: Option.Option<BiquadFilterNode> = Option.none()
 	private inkOpen = false
 	private inkUntil = 0
 	private lastBeingHitAt = -1
 	private readonly lastVar = MutableHashMap.empty<SoundKind, number>()
-	private readonly listener = {ex: 0, ey: 1.5, ez: 0, ready: false, rx: 1, ry: 0, rz: 0}
+	private readonly listener: Ear = {ex: 0, ey: 1.5, ez: 0, ready: false, rx: 1, ry: 0, rz: 0}
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private started = false
 	private readonly tracker = new VoiceTracker()
@@ -195,7 +195,6 @@ export class FightSound {
 			})
 			this.comings.clear()
 			this.tears.clear()
-			this.flights.clear()
 			Option.map(this.activeCharge, voice => {
 				stopSource(voice.src)
 				voice.release()
@@ -411,21 +410,6 @@ export class FightSound {
 		})
 	}
 
-	flight(event: WireEvent, seconds: number) {
-		Option.zipWith(this.ctx, this.comp, (audio, to) => {
-			if (audio.state === 'running') {
-				this.flights.hear({
-					audio,
-					buffer: () => this.bank.get('wave_run', this.pickVariant('wave_run')),
-					ear: this.listener,
-					event,
-					seconds,
-					to,
-					tracker: this.tracker
-				})
-			}
-		})
-	}
 	// The blows that are on their way, and the light that goes out as its cage meets the ground.
 	watch(standing: readonly Standing[]) {
 		Option.zipWith(this.ctx, this.comp, (audio, to) => {
@@ -467,8 +451,6 @@ export class FightSound {
 			const p = ev.p ?? 1
 			const m = ev.m ?? ''
 			const rateMul = ev.other === true ? 0.8 : 1
-			if (ev.n === 'wavehit') return this.play('wave_hit', {at: ev.at, p: 0.6 + p})
-			if (ev.n === 'wavebreak') return this.play('wave_break', {at: ev.at, p: 1})
 			if (Predicate.isNotUndefined(ev.voice)) return this.says(ev, ev.voice, who, {p, rateMul})
 			if (ev.n === 'beckon') return this.play('land_iron', {at: ev.at, gainMul: 0.6, p: 0.8})
 			const mapped = SIMPLE_EVENT_SOUNDS[ev.n]
@@ -583,7 +565,7 @@ export class FightSound {
 		})
 	}
 
-	frame(listener: ListenerPoseOptions, t: number) {
+	frame(listener: ListenerPoseOptions, t: number, biome: Biome) {
 		this.voicesThisFrame = 0
 		if (this.volume !== hand.sound) {
 			this.volume = hand.sound
@@ -614,8 +596,7 @@ export class FightSound {
 			this.listener.rz = Math.sin(yaw)
 			this.listener.ready = true
 		}
-		Option.map(this.weather, weather => weather.step(t, this.listener))
-		Option.map(this.ctx, audio => this.flights.follow(this.listener, audio.currentTime))
+		Option.map(this.weather, weather => weather.step(t, this.listener, biome))
 		if (this.inkOpen) {
 			Option.map(this.ctx, audio => {
 				if (audio.currentTime >= this.inkUntil) this.closeInkWorld()

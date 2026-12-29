@@ -140,12 +140,6 @@ export class TornMind extends Mind {
 		this.line()
 	}
 
-	// It does not leap out of the way of a crescent: it lets it pass as a line.
-	protected override sidesteps() {
-		this.slides()
-		return true
-	}
-
 	private frees(state: {readonly now: boolean}) {
 		this.free = state.now
 	}

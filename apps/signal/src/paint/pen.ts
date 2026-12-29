@@ -1,4 +1,4 @@
-// The same indexed strips for a slash, its wake and the blow released from the blade.
+// The same indexed strips for the blade, its wake and its contact.
 // World space until the shader: every stroke keeps the depth of what it passes behind.
 import {Array, Function, Number, Option} from 'effect'
 
@@ -22,7 +22,18 @@ export const DYE = {
 	white: 6,
 	wine: 3
 } as const
-export const MARK = {blade: 1, brush: 3, enemy: 2, line: 5, piece: 0, shade: 4, slash: 7, splash: 6} as const
+export const MARK = {
+	blade: 1,
+	brush: 3,
+	// The flag sits above both four-bit dyes.
+	contact: 2048 + 7,
+	enemy: 2,
+	line: 5,
+	piece: 0,
+	shade: 4,
+	slash: 7,
+	splash: 6
+} as const
 
 export function ink(mark: number, light: number, dark = light) {
 	return mark + light * 8 + dark * 128
@@ -61,17 +72,15 @@ export class Pen {
 	private seed = 0
 	private weight = 0
 	private lift = 0
-	private scale = 0
 
 	look(cam: CameraTuple) {
 		this.count = 0
 		this.size = 0
-		const [x, y, z, yaw, pitch, fov] = cam
+		const [x, y, z, yaw, pitch] = cam
 		this.eye.put(x, y, z)
 		this.right.put(-Math.cos(yaw), 0, Math.sin(yaw))
 		this.forward.put(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
 		this.up.cross(this.right, this.forward)
-		this.scale = (2 * Math.tan(fov / 2)) / 2556
 	}
 	direction(angle: number, point: Vec) {
 		point.scaled(this.right, Math.cos(angle)).add(this.up, Math.sin(angle))
@@ -86,11 +95,8 @@ export class Pen {
 		this.along.put(x, y, z)
 		return Math.atan2(this.up.dot(this.along), this.right.dot(this.along))
 	}
-	wide(pixels: number, point: Vec, scale = 1 / 2553) {
-		return pixels * larger(0.15, this.forward.dot(this.toward.difference(point, this.eye))) * scale
-	}
-	waveWidth(point: Vec) {
-		return this.wide(1.6, point, this.scale)
+	wide(pixels: number, point: Vec) {
+		return (pixels * larger(0.15, this.forward.dot(this.toward.difference(point, this.eye)))) / 2553
 	}
 	// Whose strokes come next, by the colour of his cloak.
 	dip(colour: number) {

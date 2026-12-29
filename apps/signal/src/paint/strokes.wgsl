@@ -25,26 +25,21 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
  let dpr=frame.screen.z;
  let wob=noise4(vec2f(u*11.+seed*37.,sign(v)*9.+seed*13.));
  let fine=noise4(vec2f(u*34.+seed*17.,v*7.+seed*5.));
- if(kind==1u||kind==2u){                   // a cut of a blade: mine is paper with a red heel, his is ink with a lip in the colour of the warning
-  let dry=noise4(vec2f(u*2.6+seed*31.,v*19.+seed*7.)).r*.62+noise4(vec2f(u*6.5+seed*11.,v*58.)).g*.38;
-  let rake=wear+smoothstep(-.25,-1.05,v)*.60;
-  if(dry<rake*1.22-.17){discard;}
-  let y=v+(wob.r-.5)*.17+(fine.g-.5)*.07;let aa=g*1.1;let along=i.wear.y;
-  var c:vec3f;
-  if(kind==1u){
-   let turn=mix(.95,-.20,smoothstep(.04,.80,along)); // the tail is red, the head is paper
-   c=mix(c2,c1,smoothstep(turn-aa,turn+aa,y));
-   c=mix(dye(0u),c,smoothstep(-.60-aa,-.60+aa,y+.55*(dry-.5)));
-   let hair=cut(.40,.455,y+.06*(wob.b-.5),aa)*step(.40,fine.r)+cut(-.12,-.07,y,aa)*step(.52,wob.g);
-   c=mix(c,dye(0u),clamp(hair,0.,1.)*.92);
-  }else{
-   c=mix(dye(0u),dye(7u),smoothstep(.52,.60,dry));
-   c=mix(c,c1,cut(.28,2.,y+.30*(1.-along)*(dry-.6),aa));
-   c=mix(c,dye(0u),cut(.52,.57,y,aa)*step(.45,fine.r));
-  }
-  let nib=dpr*i.k.z*(.55+1.0*wob.b);
-  c=mix(dye(0u),c,select(1.,smoothstep(nib-.7,nib+.7,edge),v>0.));
-  return vec4f(c,1.);
+ // One continuous silhouette: wear fades the whole cut, never isolated pixels.
+ if(kind==1u||kind==2u||(code&2048u)!=0u){
+  let t=i.wear.y;
+  let y=v+.045*(wob.r-.5);
+  let aa=min(.24,g*.75);
+  let black=ribbonBlack(smoothstep(.65,.72,wob.b));
+  let seam=.12-.32*t;
+  let bone=cut(seam-.31,seam+.36,y,aa);
+  let heel=cut(seam-.78,seam-.31,y,aa)*smoothstep(.05,.4,t);
+  let lip=select(c2,c1,kind==2u);
+  let core=select(c1,black,kind==2u);
+  var colour=mix(black,core,bone);
+  colour=mix(colour,lip,heel);
+  let opacity=(1.-wear)*clamp(edge+.5,0.,1.)*smoothstep(.48,1.35,1./g);
+  return vec4f(colour,opacity);
  }
  if(kind==3u){                             // a dry brush pulled fast: no outline, it splits into hairs
   let dry=noise4(vec2f(u*2.1+seed*31.,v*9.+seed*7.)).r*.55+noise4(vec2f(u*4.7+seed*11.,v*31.)).g*.45;

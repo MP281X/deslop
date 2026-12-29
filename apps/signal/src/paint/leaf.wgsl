@@ -24,6 +24,18 @@ struct Leaf{@builtin(position) clip:vec4f,@location(0) q:vec2f,@location(1) w:ve
  ink=max(ink,1.-smoothstep(.030-.018*q.x,.030-.018*q.x+far,vein));
  ink=max(ink,.8*(1.-smoothstep(.035,.035+far*3.,ribs))*step(abs(q.y),half*.72)*step(.42,g.a)*(1.-smoothstep(.05,.14,far)));
  if(sliver){c=select(blades.straw.rgb,blades.straw.rgb*vec3f(.72,.52,.50),q.y<-.15);ink=0.;}
+ // Reuse the smaller wind-borne strokes for petals, fireflies and chaff.
+ if(i.kind.z<.5){
+  if(sliver){
+   c=mix(c,vec3f(.86,.61,.32),blades.straw.w);
+   let light=blades.dark.w*(.35+.65*frame.mode.z);
+   c=mix(c,vec3f(1.,.86,.31),light);
+   a*=1.-light*(.45+.4*sin(frame.eye.w*3.+s));
+  }else{
+   c=mix(c,vec3f(1.,.69,.61),blades.leaf.w);
+   ink*=1.-.7*blades.leaf.w;
+  }
+ }
  let night=frame.mode.z;let rain=frame.mode.y;
  c=mix(c,c*vec3f(.60,.55,.78),.75*night*night+.16*rain);
  if(i.kind.z>.5){ink*=smoothstep(.30,.46,g.g+.12);} // near the lens the pen skips

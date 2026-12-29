@@ -77,10 +77,6 @@ export class Hearing {
 		)
 	}
 	hear(event: WireEvent, seconds: number, noise: Uint8Array, standing: readonly Standing[]) {
-		if (event.n === 'wave') {
-			this.sound.flight(event, seconds)
-			return
-		}
 		const local = pipe(
 			standing,
 			Array.findFirst(one => one.nth === 0),

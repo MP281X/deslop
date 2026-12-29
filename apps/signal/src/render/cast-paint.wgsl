@@ -234,7 +234,7 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u]
  let night=frame.mode.z;let nn=i.n*sign(dot(i.n,frame.eye.xyz-i.w));let facing=dot(nn,frame.sun.xyz);
  // one flat ink, one broad cooler plane where the band turns to the light, a dry lip
  let plane=smoothstep(.02,.06,facing*.5+.32*sin(u*17.+seed)-.30+.16*(dry-.5));
- var c=mix(vec3f(.066,.056,.088),vec3f(.140,.126,.176),plane);
+ var c=ribbonBlack(plane);
  if(i.id>=256u){c=unpack4x8unorm(i.id>>8u).zyx*mix(.44,1.,plane);}
  let drag=smoothstep(.66,.72,noise4(vec2f(u*3.5+seed,s*8.+seed*2.)).b)*smoothstep(.25,.7,abs(s));
  c=mix(c,vec3f(.215,.198,.258),drag*.55*plane);

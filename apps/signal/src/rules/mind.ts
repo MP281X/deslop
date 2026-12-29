@@ -135,7 +135,6 @@ export abstract class Mind {
 	protected readonly table: Table
 	readonly approach: Approach
 	protected heard = 0
-	protected shunned = false
 	protected openingIn = 0
 	protected hops = 0
 	protected hopped = -9
@@ -283,33 +282,6 @@ export abstract class Mind {
 		return false
 	}
 
-	private shuns(range: number) {
-		const hero: Fighter = this.me.foe
-		if (hero.act.name !== 'heavy' || !hero.act.let || hero.act.level <= 0.97) {
-			this.shunned = false
-			return false
-		}
-		if (this.shunned || range < 3.1 || range > 10.5 || hero.act.t > 0.4) return false
-		this.shunned = true
-		const to = hero.wayTo(this.me)
-		if (
-			this.me.act.on ||
-			this.me.alt > 0 ||
-			Math.abs(wrap(to - hero.yaw)) > 0.5 ||
-			this.dice.roll() > (this.load > 9 ? 0.9 : 0.7)
-		) {
-			return false
-		}
-		return this.sidesteps(wrap(to + (wrap(to - hero.yaw) > 0 ? 1.57 : -1.57) - this.me.yaw), to + Math.PI)
-	}
-
-	// Out of the way of a crescent that comes from further off.
-	protected sidesteps(dir: number, back: number) {
-		this.hop(dir)
-		this.me.faceTo(back)
-		return true
-	}
-
 	protected seizes(range: number, uses = 0.9) {
 		const act: Fighter['act'] = this.me.foe.act
 		const loads = act.name === 'heavy' && !act.let && act.held > 0.15
@@ -416,7 +388,6 @@ export abstract class Mind {
 			if (this.approach.can && this.approach.following) this.goesRound()
 			return
 		}
-		if (this.shuns(range)) return
 		this.engage(range, to)
 	}
 	// What the other just began is noticed a little later, never at once.
@@ -456,7 +427,6 @@ export abstract class Mind {
 		this.detour.keep(tape)
 		this.approach.keep(tape)
 		this.heard = tape.num(this.heard)
-		this.shunned = tape.flag({on: this.shunned})
 		this.openingIn = tape.num(this.openingIn)
 		this.hops = tape.num(this.hops)
 		this.hopped = tape.num(this.hopped)

@@ -1,7 +1,8 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {MutableRef} from 'effect'
+import {MutableRef, Number} from 'effect'
 
+import {weatherSound} from './rain.ts'
 import {SoundKind, renderSound} from './synth.ts'
 import {SR} from './tone.ts'
 
@@ -31,3 +32,16 @@ describe('frozen fight sound synthesiser', () => {
 		assert.isAbove(parry.length, block.length * 3)
 	})
 })
+
+it.each(['orchard', 'surf', 'dusk', 'hollow'] as const)(
+	'keeps the %s bed finite and within the loop headroom',
+	kind => {
+		const pcm = weatherSound(kind)
+		const peak = MutableRef.make(0)
+		forRange(0, pcm.samples.length, i => {
+			peak.current = Number.max(peak.current, Math.abs(f32(pcm.samples, i)))
+		})
+		assert.approximately(peak.current, 0.5, 1e-5)
+		assert.isAbove(pcm.samples.length, pcm.rate * 3)
+	}
+)

@@ -93,8 +93,8 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 					Array.countBy(Array.range(FRIENDS, Number.decrement(ACTORS)), slot => phone.live.m.on[slot] === 1)
 			}),
 		full: () => link.full,
-		hear(told, here, listener, focus, noise) {
-			sound.frame(listener, focus.seconds)
+		hear(told, here, listener, focus, noise, biome) {
+			sound.frame(listener, focus.seconds, biome)
 			sound.watch(here)
 			for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, here)
 		},

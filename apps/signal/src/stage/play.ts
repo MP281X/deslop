@@ -43,6 +43,8 @@ import {waitingThumbs} from '#hands/waiting.ts'
 import type {AdminAction} from '#lobby/contract.ts'
 import type {Sheet} from '#menu/sheet.ts'
 import type {Effects} from '#paint/effects.ts'
+import {Accent} from '#render/accent.ts'
+import {Biome} from '#render/biome.ts'
 import {createEngine} from '#render/engine.ts'
 import type {Engine, RenderStateOptions} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
@@ -176,7 +178,8 @@ export type FriendsSession = {
 		standing: readonly Standing[],
 		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
 		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
-		noise: Uint8Array
+		noise: Uint8Array,
+		biome: Biome
 	) => void
 	readonly lost: () => boolean
 	readonly manner: () => typeof Manner.Type
@@ -301,7 +304,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	options.screen.replaceChildren(canvas)
 	const waiting = waitingThumbs(canvas, yield* Effect.abortSignal)
 
+	const biome = new Biome()
 	const calm = matchMedia('(prefers-reduced-motion: reduce)')
+	const accent = new Accent(calm)
 	const isMobile = matchMedia('(pointer: coarse)').matches
 	const renderScale = MutableRef.make(1)
 	const pendingResize = MutableRef.make(
@@ -646,10 +651,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				})
 				options.watch.mark(Step.Events)
 				Option.map(door.line, session => {
-					session.hear(events, rawStanding, {x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
+					session.hear(events, rawStanding, {x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise, biome)
 				})
 				options.watch.mark(Step.Sound)
 				return events
+			},
+			hold(now: number, dt: number) {
+				return options.watch.full || accent.hold(now, dt)
 			},
 			land(focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number}) {
 				if (door.inDevMap) {
@@ -840,17 +848,20 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			})
 			if (world.hands.takeClick()) Option.map(door.line, session => session.dry())
 			options.watch.mark(Step.Camera)
+			biome.step(metres, focus.y)
 			const events = frame.hear(crowd.raw, cam, focus)
 			unseen.events = Array.appendAll(unseen.events, events)
 			unseen.seconds += seconds
 			// Only the picture is left out: the fight, the line, the camera and the sound went on.
-			if (options.watch.full) {
+			if (frame.hold(frameStart, dt)) {
 				options.watch.substeps({cloth: 0, replays: simCounts.replays, sim: simCounts.substeps})
 				rafId.current = requestAnimationFrame(stepFrame)
 				options.watch.end()
 				return
 			}
 			const happened = unseen.events
+			const slot = Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot})
+			const punch = accent.punch(happened, slot, frameStart)
 			const since = unseen.seconds
 			unseen.events = []
 			unseen.seconds = 0
@@ -886,6 +897,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				onSome: fx =>
 					fx.update({
 						aspect,
+						biome,
 						calm: calm.matches,
 						cam,
 						clock: focus.seconds,
@@ -893,7 +905,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						metres,
 						pose: nth => world.actors.pose(nth),
 						seconds: since,
-						slot: Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot}),
+						slot,
 						standing,
 						wall: frameStart / 1000
 					})
@@ -921,6 +933,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					hero: [focus.x, focus.y, focus.z, world.camera.behind],
 					near: world.camera.near,
 					open: world.camera.sight.openings(since, calm.matches ? 60 : 11),
+					punch,
 					sink: sheet.sink
 				},
 				time: frameStart / 1000

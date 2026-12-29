@@ -42,12 +42,17 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
   let far=len+.10+.16*g;let drop=.20*sqrt(max(0.,1.-pow((x-far)/(.03+.03*h),2.)));
   let cell=2.*i.size.y*open/8.;a=smoothstep(-px,px,(max(max(head,neck),drop)-abs(f))*cell)*step(abs(i.q.y),.96);
  }else if(kind==1u){ // a few thin cracks, thickest where the blow fell
-  let now=i.size.w>0.;let r=length(m);let L=i.size.x;let th=atan2(m.y,m.x)+(noise4(vec2f(r*3.+seed*9.,seed*5.)).r-.5)*select(1.1,.5,now);let n=select(5.,8.,now);let t=(th/6.2831853+.5)*n+seed;let c=floor(t);let f=fract(t)-.5+(h1(c+seed*31.)-.5)*.5+(noise4(vec2f(r*8.,c*3.+seed)).g-.5)*.34;
-  let len=L*(select(.45,.60,now)+select(.5,.36,now)*h1(c*5.+seed*13.))*grow;let wide=select(.013,.15,now)*(1.-r/len);let d=abs(f)*r*6.2831853/n;
-  if(now&&age<.72){ // his stance is gone, strike now: the ground under him stands open, paper in ink, as long as he does
-   let shut=smoothstep(.5,.72,age)*.13;let edge=wide-d-shut+(fine.g-.5)*.03;let ink=smoothstep(-px,px,edge)*step(r,len);let hot=smoothstep(-px,px,edge-.024);if(ink<.01){discard;}
+  if(i.size.w>0.){ // Broken stance: two torn passes under the feet, not a radial burst.
+   let x=i.q.x/grow;let y=m.y+.09*x+.045*(grain-.5);
+   let nib=.105*max(0.,1.-x*x);
+   let split=abs(y-.035+.028*x)-.014;
+   let edge=min(nib-abs(y),split)+.018*(fine.g-.5);
+   let ink=smoothstep(-px,px,edge)*step(abs(x),.98)*(1.-smoothstep(.70,1.,age));
+   let hot=smoothstep(.0,.035,edge)*.87;
    return vec4f(mix(vec3f(.03,.02,.05),vec3f(1.,.958,.852),hot)*ink,1.-ink);
   }
+  let r=length(m);let L=i.size.x;let th=atan2(m.y,m.x)+(noise4(vec2f(r*3.+seed*9.,seed*5.)).r-.5)*1.1;let n=5.;let t=(th/6.2831853+.5)*n+seed;let c=floor(t);let f=fract(t)-.5+(h1(c+seed*31.)-.5)*.5+(noise4(vec2f(r*8.,c*3.+seed)).g-.5)*.34;
+  let len=L*(.45+.5*h1(c*5.+seed*13.))*grow;let wide=.013*(1.-r/len);let d=abs(f)*r*6.2831853/n;
   a=smoothstep(-px,px,wide-d)*step(r,len);lip=smoothstep(-px,px,wide+.006-d)*step(r,len)*(1.-a);
   let core=smoothstep(-px,px,.055*(.6+.9*fine.r)-r);a=max(a,core*.85);
  }else if(kind==2u){ // a sole dragged over stone

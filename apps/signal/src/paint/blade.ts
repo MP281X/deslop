@@ -53,9 +53,6 @@ export class Blade {
 		if (this.left < -0.05 || this.owner.dead || this.owner.act.name !== this.warning) this.sign = 0
 	}
 
-	get red() {
-		return this.owner.act.def.warn === 'red'
-	}
 	disarm() {
 		this.sign = 0
 	}
@@ -78,7 +75,7 @@ export class Blade {
 		const tick = Math.floor(clock * 24)
 		if (this.charge > 0) this.gather(tick)
 		if (this.burst < 0.17) this.star()
-		this.sweep.draw(clock)
+		this.sweep.draw()
 	}
 	private star() {
 		const k = Math.floor(this.burst * 24 + 0.001)
@@ -119,13 +116,15 @@ export class Blade {
 		const end = lerp(0.45, 1.04, run)
 		this.pen.choose(ink(MARK.piece, this.sign), 0.4 + j, 2.4, 1.6)
 		if (this.sign === DYE.white) {
-			this.pen.dart(this.origin.add(this.dir, start), this.dir, end - start, 0.075, 0.72)
+			this.pen.dart(this.origin.add(this.dir, start), this.dir, end - start, 0.096, 0.72)
 			forRange(0, 2, i => this.ring(i, j, run))
 		} else {
 			this.side.cross(this.dir, this.pen.forward).unit()
 			this.pen.strip(9, {flat: false}, 0, (point, t, i) => {
-				point.sum(this.origin, this.dir, lerp(start, end, t)).add(this.side, i % 2 === 0 ? -0.085 : 0.085)
-				point.setTip(0.055 * Math.sin(Math.PI * lerp(0.12, 0.8, t)))
+				point
+					.sum(this.origin, this.dir, lerp(start, end, t))
+					.add(this.side, (i % 2 === 0 ? -1 : 1) * lerp(0.08, 0.19, run))
+				point.setTip(0.074 * Math.sin(Math.PI * lerp(0.12, 0.8, t)))
 			})
 		}
 	}

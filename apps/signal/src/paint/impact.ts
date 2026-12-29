@@ -15,14 +15,17 @@ import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
-const SHOTS = ['hit', 'deep', 'parry', 'block', 'die', 'fallcut', 'wall']
-const LENGTH = [0.95, 1.35, 2.3]
+const SHOTS = ['hit', 'parry', 'block', 'die', 'fallcut', 'wall']
 const WIDTH = [0.05, 0.075, 0.125]
 const THIN = [1, 0.86, 0.55, 0.3, 0.18, 0.1]
-const GROW = [0.86, 1, 1.04, 1.06, 1.07, 1.07]
 const SPRAY = [1.15, 1.4, 1.9]
 const SPREAD = [0.3, 0.36, 0.42]
 const TORN = [0.3, 0.24, 0.15, 0.07]
+const FLICKS = [
+	{angle: -0.29, length: 0.72, width: 0.035},
+	{angle: -0.07, length: 0.43, width: 0.021},
+	{angle: 0.31, length: 0.93, width: 0.026}
+]
 const PARRY = [1, 0.85, 0.58, 0.36]
 const FOE = [1.7, 2, 2.1, 2.1, 2.1]
 const HERO = [2.7, 3.2, 3.3, 3.3, 3.3]
@@ -40,14 +43,6 @@ export function weightOf(move: string, source: number) {
 	return source >= FRIENDS || THIRD_RE.test(move) ? 1 : 0
 }
 
-export function colourOf(frame: Picture, slot: number) {
-	return pipe(
-		frame.standing,
-		Array.findFirst(one => one.body.slot === slot),
-		Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
-	)
-}
-
 class Impact {
 	private readonly pen: Pen
 	private readonly at = new Vec()
@@ -56,7 +51,6 @@ class Impact {
 	private readonly side = new Vec()
 	private readonly spot = new Vec()
 	private readonly trail = new Contact()
-	private traced = false
 	private start = 0
 	private life = 0
 	private seed = 0
@@ -84,10 +78,8 @@ class Impact {
 		this.start = how.wall
 		this.at.put(event.x, event.y, event.z)
 		this.way.put(event.dx, event.dy, event.dz)
-		this.traced = false
 		this.life = 0.25
 		if (event.n === 'hit') this.strike(event, blade)
-		if (event.n === 'deep') this.weight = 2
 		if (event.n === 'die' || event.n === 'block') this.way.y = 0
 		if (event.n === 'block' || event.n === 'wall') this.life = 0.17
 		if (event.n === 'parry') {
@@ -106,11 +98,8 @@ class Impact {
 	private strike(event: WireEvent, blade: Blade) {
 		const move = NAMES[event.move] ?? ''
 		this.weight = weightOf(move, event.source)
-		if (this.weight === 2) return
-		this.life = 0.21
-		if (blade.red || move === 'wave') return
+		this.life = this.weight === 2 && event.source >= FRIENDS ? 0.25 : 0.21
 		this.trail.capture(blade.sweep, this.at, this.way, this.weight)
-		this.traced = true
 		blade.stop()
 	}
 	draw(frame: Picture) {
@@ -121,7 +110,7 @@ class Impact {
 		this.k = smaller(Math.floor(age * 24 + 0.001), Number.decrement(Number.round(this.life * 24, 0)))
 		this.angle = this.pen.angle(this.way.x, this.way.y, this.way.z)
 		this.scale = clamp(this.pen.forward.dot(this.spot.difference(this.at, this.pen.eye)) / 4.4, 1, 2.2) ** 0.75
-		if (event.n === 'hit' || event.n === 'deep') this.hit(event, frame)
+		if (event.n === 'hit') this.hit(event, frame)
 		if (event.n === 'parry') this.parry()
 		if (event.n === 'block') this.block()
 		if (event.n === 'wall' && this.k < 3) this.sparks(this.angle, 5, 0.75, clamp(event.power, 0.8, 1.5))
@@ -181,6 +170,10 @@ class Impact {
 	private hit(event: WireEvent, frame: Picture) {
 		const hero = event.source < FRIENDS
 		const k: number = this.k
+		if (hero && this.weight === 2) {
+			this.trail.heavy(this.pen, this.scale, k, this.seed, frame)
+			return
+		}
 		const frames = this.weight === 2 ? 6 : 5
 		const width = (WIDTH[this.weight] ?? 0) * (THIN[k] ?? 0) * this.scale
 		const length = (SPRAY[this.weight] ?? 0) * this.scale
@@ -203,24 +196,14 @@ class Impact {
 				ink(MARK.splash, DYE.red, DYE.wine)
 			)
 		}
-		this.cut(width, k, frames, {hero})
+		this.cut(width, k, {hero})
 		if (event.target === frame.slot && k < 4) this.torn((TORN[k] ?? 0) * (frame.calm ? 0.5 : 1))
 	}
-	private cut(width: number, k: number, frames: number, options: {readonly hero: boolean}) {
+	private cut(width: number, k: number, options: {readonly hero: boolean}) {
 		const wet = options.hero ? DYE.paper : DYE.red
 		const dry = options.hero ? DYE.own : DYE.wine
 		const core = k === 0 ? wet : dry
-		if (this.traced) {
-			this.trail.draw(this.pen, width, k, frames, core, this.seed)
-		} else {
-			this.slash(
-				this.angle,
-				(LENGTH[this.weight] ?? 0) * (GROW[k] ?? 0),
-				width,
-				core,
-				k < 2 ? 0 : 0.25 + (0.55 * Number.decrement(k)) / (frames - 2)
-			)
-		}
+		this.trail.draw(this.pen, width, k, core, this.seed)
 	}
 	private torn(width: number) {
 		if (!this.pen.room(18, 48)) return
@@ -257,7 +240,15 @@ class Impact {
 				Option.some({bend: 0.03, seed: this.seed})
 			)
 		}
-		if (this.k < 3) this.sparks(this.angle, 7, 1.1, 1.7 * this.scale)
+		if (this.k < 3) {
+			const size = (PARRY[this.k] ?? 0) * this.scale
+			for (const flick of FLICKS) {
+				this.pen.direction(this.angle + flick.angle, this.dir)
+				this.spot.sum(this.at, this.dir, 0.08 + 0.15 * this.k)
+				this.pen.choose(ink(MARK.piece, DYE.paper, DYE.ink), this.seed + flick.angle, 1.5, 0.48)
+				this.pen.dart(this.spot, this.dir, flick.length * size, flick.width * size, 0.24)
+			}
+		}
 	}
 	private block() {
 		if (this.k >= 3) return
@@ -307,12 +298,17 @@ export class Impacts {
 		this.ring = Array.makeBy(28, () => new Impact(pen))
 	}
 	hear(event: WireEvent, frame: Picture, blade: Blade, defender: Option.Option<Blade>) {
-		if (!Array.contains(SHOTS, event.n) || NAMES[event.move] === 'body') return
+		const move = NAMES[event.move] ?? ''
+		if (!Array.contains(SHOTS, event.n) || move === 'body') return
 
 		const shot = this.ring[this.count % this.ring.length]
 		this.count = Number.increment(this.count)
 		shot?.fire(event, blade, defender, {
-			colour: colourOf(frame, event.source),
+			colour: pipe(
+				frame.standing,
+				Array.findFirst(one => one.body.slot === event.source),
+				Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
+			),
 			seed: (this.count * 0.618) % 1,
 			wall: frame.wall
 		})

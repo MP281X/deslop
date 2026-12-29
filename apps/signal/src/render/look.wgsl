@@ -6,7 +6,7 @@ override family:u32=0u; // what timber is given: 0 anything, 1 neither leaves no
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
- lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,wind:vec4f,cage:array<vec4f,2>
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -2069,6 +2069,21 @@ struct Foot{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:ve
  let tint=mix(vec3f(.05,.045,.06),mix(vec3f(.085,.05,.075),pal.line.rgb,.45),here);
  return vec4f(tint,min(.75,(body+rim)*i.at.w)*mix(.72,1.,here)*(1.-smoothstep(1.,1.02,i.at.x)));
 }
+// Pressure is evaluated at the root and applied only up the stem.
+fn pressure(root:vec3f,contact:vec4f,radius:f32)->vec2f{
+ let away=root-contact.xyz;
+ return away.xz*max(0.,1.-dot(away,away)*radius)*contact.w;
+}
+fn partPlant(root:vec3f)->vec2f{
+ let delta=root-frame.me.xyz;
+ if(dot(delta,delta)>36.){return vec2f(0.);}
+ var bend=vec2f(0.);
+ for(var j=0u;j<12u;j+=3u){
+  bend+=1.65*(pressure(root,frame.brush[j],1.45)+pressure(root,frame.brush[j+1u],1.45));
+  bend+=pressure(root,frame.brush[j+2u],.78)*2.65;
+ }
+ return bend*inverseSqrt(1.+.32*dot(bend,bend));
+}
 // Grass and fallen leaves in the corner between a wall and the ground, in clumps.
 @vertex fn tuft(r:Reed,@builtin(vertex_index) ix:u32)->Vein{
  let none=Vein(vec4f(2.,2.,2.,1.),vec3f(0.),vec3f(0.),vec4f(0.),vec3f(1.));
@@ -2085,7 +2100,7 @@ struct Foot{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) at:ve
   var thick=smoothstep(.47,.62,clump);if(joint){thick=.45+.4*r.seed;}if(thick<=h.w*.8+.05){return none;}
   let stays=1.-smoothstep(thin-.02,thin+.06,(f+.5)/select(22.,12.,joint)-.06*step(1.,thin));if(stays<=0.){return none;}
   let tall=(.09+.27*thick*h.z)*fade*stays*select(1.,.55,joint);let t=select(array<vec2f,6>(vec2f(-1.,0.),vec2f(1.,0.),vec2f(.2,.66),vec2f(-.8,.3),vec2f(.8,.3),vec2f(0.,1.))[c],vec2f(0.),fade<=0.);
-  let away=r.n1.xyz*select(.015+.14*h.y*h.y,(h.y-.5)*.025,joint);let lean=(vec2f(h.w,fract(h.w*7.3))-.5)*1.1+r.n1.xz*select(.35,0.,joint)+vec2f(.10*sin(frame.eye.w*1.7+base.x*1.3+h.x*4.));
+  let away=r.n1.xyz*select(.015+.14*h.y*h.y,(h.y-.5)*.025,joint);let lean=partPlant(base)+(vec2f(h.w,fract(h.w*7.3))-.5)*1.1+r.n1.xz*select(.35,0.,joint)+vec2f(.10*sin(frame.eye.w*1.7+base.x*1.3+h.x*4.));
   let side=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-base));
   let p=base+away+side*t.x*(.0042+.0009*D)*pow(thin,-.35)+vec3f(lean.x*t.y,1.,lean.y*t.y)*t.y*tall;
   return Vein(frame.viewProj*vec4f(p,1.),p,normalize(vec3f(-lean.x*.4,1.,-lean.y*.4)),vec4f(t,0.,h.z*.93),vec3f(1.12,.96,.74));
@@ -2653,7 +2668,8 @@ fn clearing(p:vec3f)->f32{
  if(i<200u){let d=distance(root,frame.eye.xyz)+7.*fract(b.form.w*61.7);grade=max(i/100u,select(select(0u,1u,d>12.),2u,d>34.));}
  else{grade=2u;}
  let j=i%100u;if(j>=array<u32,3>(78u,42u,18u)[grade]){var none:Twig;none.pos=nowhere(i);return none;}
- return twigAt(branch,grade*100u+j,vec3f(land.wind.x,0.,land.wind.y)*land.wind.z*(.10+.10*g));
+ let brush=partPlant(root);
+ return twigAt(branch,grade*100u+j,vec3f(brush.x,0.,brush.y)*.46+vec3f(land.wind.x,0.,land.wind.y)*land.wind.z*(.10+.10*g));
 }
 @vertex fn twigShade(b:Sprig,@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return frame.lightVP*vec4f(twigAt(b,i,vec3f(0.)).w,1.);}
 // ---
@@ -2669,7 +2685,7 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  let l=select(vec2f((f32(j&1u)*2.-1.)*select(1.-.62*y*y,select(.21,1.,y>.66),b.form.w>=2.),y),vec2f(0.,1.),j==last);
  let t=frame.eye.w;let a=b.root+vec4f(land.origin.xyz,0.);let wide=1./sqrt(keep);
  let gust=fieldGlint(a.xz)*1.3+sin(t*1.6+a.x*.35+a.z*.27)*.5+sin(t*3.3+a.x*.8+b.form.w*6.)*.2+(noise4(a.xz*.6-land.wind.xy*t*1.7).r-.5)*1.1;
- let bend=vec2f(cos(b.form.x),sin(b.form.x))*b.form.y+land.wind.xy*(min(.85,land.wind.z*.85)*(1.+.45*gust));
+ let bend=partPlant(a.xyz)+vec2f(cos(b.form.x),sin(b.form.x))*b.form.y+land.wind.xy*(min(.85,land.wind.z*.85)*(1.+.45*gust));
  let side=normalize(cross(vec3f(0,1,0),frame.eye.xyz-a.xyz)+vec3f(-bend.y,0.,bend.x)*.35);
  let h=a.w*grow;let k=min(1.,length(bend)*.5);
  let w=a.xyz+side*(b.form.z*wide*l.x*grow)+vec3f(bend.x*(.35+.65*l.y),1.05-.30*l.y*k,bend.y*(.35+.65*l.y))*l.y*h*(1.-.16*k);

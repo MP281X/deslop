@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableRef, Option, pipe} from 'effect'
+import {Array, Function, MutableRef, Option} from 'effect'
 
 import {Mark, readFrame, writeFrame} from './frame.ts'
 import {Game} from './game.ts'
@@ -9,7 +9,7 @@ import {Many} from './many.ts'
 import {forRange} from './math.ts'
 import {Sight} from './sight.ts'
 import {makeBox} from './solid.ts'
-import {ACTORS, ActorInput, FRIENDS} from './wire.ts'
+import {ACTORS, ActorInput, FRIENDS, HZ, Word} from './wire.ts'
 
 function chase(height: number) {
 	const land = createTestLand()
@@ -75,80 +75,79 @@ function charge(z: number) {
 	const fight = new Many({land, seed: 1})
 	fight.join(0, land.start.hero)
 	fight.join(FRIENDS, {...land.start.foe, z})
-	const hero = Option.getOrThrow(fight.fighter(0))
-	hero.strike('heavy')
-	hero.act.let = true
-	hero.act.level = 1
-	hero.act.t = 0.45
-	Option.getOrThrow(fight.fighter(FRIENDS)).start('hurt')
+	fight.manner = 'still'
+	const input = new ActorInput()
+	input.word = Word.Charge
+	fight.hear(0, input)
+	advance(fight, 150)
+	input.word = Word.Heavy
+	fight.hear(0, input)
 	return fight
 }
 
-describe('the travelling edge of a full charge', () => {
-	it('carries the same roll and original time after a rewind and over the wire', () => {
-		const fight = charge(6)
+describe('a fully charged blade', () => {
+	// Against this stance the last centimetre of the sweep lies between 4.18 and 4.19 metres.
+	it.each([1.8, 4.18, 4.19, 6])('only hits within the lunging sweep at %s metres, including on replay', z => {
+		const fight = charge(z)
 		const start = checkpoint(fight)
+		const contact = z <= 4.18
+		const replay = new Many({land: createTestLand(), seed: 1})
+		replay.manner = 'still'
+		replay.load(start)
+		for (const game of [fight, replay]) {
+			advance(game, HZ)
+			const hero = Option.getOrThrow(game.fighter(0))
+			const foe = Option.getOrThrow(game.fighter(FRIENDS))
+			const release = Option.getOrThrow(Array.findFirst(game.events.list, event => event.n === 'heavy'))
+			assert.strictEqual(release.tick, 151)
+			assert.strictEqual(release.power, 3)
+			assert.closeTo(hero.place.z, z === 1.8 ? 0.05 : 1.8, 0.06)
+			assert.strictEqual(foe.full - foe.hp, contact ? 33 : 0)
+			assert.strictEqual(
+				Array.countBy(game.events.list, event => event.n === 'hit'),
+				contact ? 1 : 0
+			)
+		}
+		assert.deepStrictEqual(checkpoint(replay), checkpoint(fight))
+	})
+
+	it('does not make a distant opponent dodge a release', () => {
+		const fight = charge(6)
+		fight.manner = 'fight'
+		advance(fight, 30)
+		assert.isFalse(Array.some(fight.events.list, event => event.n === 'dash'))
+	})
+})
+
+describe('timed events', () => {
+	it('carries the original time with or without a new view', () => {
 		const game = new Game(createTestLand())
 		game.start(0)
 		game.join(0)
+		const sheet = game.m.chronicle.say('sheet', Option.getOrThrow(game.m.fighter(0)), {share: 0.5})
+		sheet.ms = 500
+		sheet.yaw = 1.5
 		const sight = new Sight()
 		sight.look(game, 0)
 		sight.take()
-		for (const state of [start, start]) {
-			fight.load(state)
-			const before: number = fight.events.head
-			advance(fight, 8)
-			const wave = pipe(
-				fight.events.list,
-				Array.drop(before),
-				Array.findFirst(event => event.n === 'wave'),
-				Option.getOrThrow
-			)
-			const packet = writeFrame(game, [wave], Option.some(sight))
-			assert.strictEqual(
-				wave.seed,
-				Math.floor((((7920 * 1_103_515_245 + 12_345) % 2_147_483_648) * 1000) / 2_147_483_648)
-			)
-			const seen = MutableRef.make(-1)
-			const marks = Array.makeBy(ACTORS, () => new Mark())
-			assert.deepStrictEqual(readFrame(packet, marks, Function.constUndefined), Option.some(game.m.tick))
-			assert.isTrue(marks[0].on)
+		const marks = Array.makeBy(ACTORS, () => new Mark())
+		for (const view of [Option.some(sight), Option.none<Sight>()]) {
+			const packet = writeFrame(game, [sheet], view)
+			const seen = MutableRef.make(false)
+			const tick = readFrame(packet, marks, event => {
+				assert.strictEqual(event.n, 'sheet')
+				assert.strictEqual(event.ms, sheet.ms)
+				assert.strictEqual(event.yaw, sheet.yaw)
+				assert.strictEqual(event.t, sheet.t)
+				seen.current = true
+			})
 			assert.deepStrictEqual(
-				readFrame(writeFrame(game, [wave], Option.none()), marks, ev => {
-					assert.strictEqual(ev.n, 'wave')
-					assert.strictEqual(ev.t, wave.t)
-					assert.strictEqual(ev.end, Math.fround(wave.end))
-					seen.current = ev.seed
-				}),
-				Option.none()
+				tick,
+				Option.map(view, () => game.m.tick)
 			)
+			assert.isTrue(seen.current)
 			assert.isTrue(marks[0].on)
-			assert.strictEqual(seen.current, wave.seed)
 		}
-	})
-
-	it('fades with distance and survives a rewind', () => {
-		const fight = charge(6)
-		advance(fight, 8)
-		const copy = charge(6)
-		copy.load(checkpoint(fight))
-		for (const game of [fight, copy]) {
-			advance(game, 34)
-			const foe = Option.getOrThrow(game.fighter(FRIENDS))
-			assert.closeTo(foe.full - foe.hp, 9.9, 1e-6)
-		}
-		assert.deepStrictEqual(checkpoint(copy), checkpoint(fight))
-	})
-
-	it('never counts somebody twice or beyond the end', () => {
-		const close = charge(1.8)
-		const far = charge(13)
-		for (const fight of [close, far]) {
-			advance(fight, 42)
-			assert.isFalse(Array.some(fight.events.list, event => event.n === 'wavehit'))
-		}
-		assert.isTrue(Array.some(close.events.list, event => event.n === 'hit'))
-		assert.isFalse(Array.some(far.events.list, event => event.n === 'hit'))
 	})
 })
 
