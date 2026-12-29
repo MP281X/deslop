@@ -481,7 +481,7 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  let centre=vec3f(xz.x,rise,xz.y);
  let p=select(centre,source+normalize(frame.eye.xyz-source)*.28,lamp);
  let reach=distance(frame.eye.xyz,centre);
- let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.043,.106)*smoothstep(.0,13.,reach),drop);
+ let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.051,.114)*smoothstep(.0,12.,reach),drop);
  let size=select(extent*select((1.+.45*a)*height,1.,drop),vec2f(.92),lamp);
  let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-p));
  let dx=dot(outflow+wind*2.*a,right.xz);
@@ -491,10 +491,16 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  let w=p+right*point.x+vec3f(0.,point.y,0.);
  let fade=smoothstep(0.,.18,a)*(1.-smoothstep(.59,1.,a));
  // Let the camera pass through the plume without veiling the fight.
- let thin=mix(.37,1.,smoothstep(1.9,8.,reach));
- let strength=select(select(.467,.82,fan)*thin,run.motion.x,drop);
+ let thin=mix(.37,1.,smoothstep(1.9,6.8,reach));
+ let strength=select(select(.61,.91,fan)*thin,run.motion.x,drop);
  let opacity=fade*strength+select(select(0.,4.,fan),2.,drop);
  return Haze(frame.viewProj*vec4f(w,1.),uv,select(opacity,-1.,lamp),w);
+}
+// Composite the pencil over the wash before fading the whole wisp. Using
+// its coverage for both colour and alpha would square away the fine ends.
+fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
+ let alpha=mix(body,1.,mark);
+ return vec4f(mix(wash,GRAPHITE,mark/max(.001,alpha)),alpha*fade);
 }
 @fragment fn spray(i:Haze)->@location(0) vec4f{
  let r=dot(i.uv,i.uv);
@@ -506,12 +512,12 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
   // The crest of each fan lifts in an open, tapering arc.
   let x=i.uv.x;
   let gap=i.uv.y-.32+1.46*x*x-.26*x+.33*(noise4(i.uv*5.7+i.w.xz).g-.5);
-  let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.15-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
+  let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.38-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
   let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
   // A soft graphite underside separates white spray from white water.
-  let shade=.15*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
+  let shade=.27*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
   let froth=stitchAt(vec3f(1.02,1.06,1.11),PAPER*(1.-shade));
-  return vec4f(mix(froth,GRAPHITE,crest),(i.opacity-4.)*max(crest,body)*smoothstep(0.,.11,i.w.y));
+  return sprayEdge(froth,body,crest,(i.opacity-4.)*smoothstep(0.,.11,i.w.y));
  }
  if(i.opacity>=2.){
   // A hard, tapered white flick follows the arc, not a blurred mist sprite.
@@ -525,8 +531,8 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  let foam=stitchAt(vec3f(1.04,1.04,1.01)+plume.b*.25,PAPER*(.975+.23*plume.b));
 
  let curl=pencil(i.uv.x*72.,(r-.54-plume.r*.66)/max(.005,fwidth(r)),8.,.27,1.1);
- let edge=curl*smoothstep(.02,.58,i.uv.y)*smoothstep(-.12,.15,plume.g);
- return vec4f(mix(foam,GRAPHITE,edge),max(edge,density)*i.opacity*smoothstep(.0,.21,i.w.y));
+ let edge=saturate(1.48*curl*smoothstep(-.09,.49,i.uv.y)*smoothstep(-.12,.15,plume.g));
+ return sprayEdge(foam,density*.8,edge,i.opacity*smoothstep(.0,.21,i.w.y));
 }
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn domeVertex(@builtin(vertex_index) j:u32)->Horizon{
