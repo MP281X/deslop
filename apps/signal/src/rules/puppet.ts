@@ -73,6 +73,10 @@ class Snapshot {
 	readonly bones = new Float32Array(BONES * 7)
 	readonly solids = new Float32Array(SOLIDS * 7)
 
+	get moving() {
+		return exactHypot(this.vx, this.vz) > 0.15
+	}
+
 	capture(tick: number, fighter: Fighter, view: ActorView, friend: Option.Option<Friend>, mark: Mark) {
 		this.tick = tick
 		this.x = fighter.place.x
@@ -286,9 +290,9 @@ export class Puppet {
 	private exitCoast(globalTick: number, latest: Snapshot, dt: number, land: Land) {
 		const matched = this.matchCoast(globalTick, latest.tick)
 		const nextTick = matched + dt * HZ
-		// A stationary friend always matches the newest pose. Once coasting
-		// stops, accept it instead of waiting forever for one more tick.
-		if (nextTick > latest.tick && this.coastSec < MAX_COAST) {
+		// Wait for forward progress before correcting a moving friend. A still
+		// one always matches the newest pose, so waiting would freeze it.
+		if (nextTick > latest.tick && latest.moving) {
 			this.coast(latest, nextTick, dt, land)
 			return Option.none<number>()
 		}
@@ -376,7 +380,7 @@ export class Puppet {
 	}
 
 	private coastStepHorizontal(latest: Snapshot, scale: number, land: Land) {
-		if (exactHypot(latest.vx, latest.vz) <= 0.15) return {dx: 0, dz: 0}
+		if (!latest.moving) return {dx: 0, dz: 0}
 		const tryX = this.coastX + latest.vx * scale
 		const tryZ = this.coastZ + latest.vz * scale
 		return Array.some(
