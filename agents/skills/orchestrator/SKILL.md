@@ -39,9 +39,9 @@ Implementation thread. Load `verify` first.
 Orchestrator: <this thread's id>
 Links: <tickets, PRs>
 Allowed: `handoff` for exactly this, <any `approve N`>. Not `merge`.
-Constraints: <model bans, scope boundary, limits>. Delegated subagents never call `t3_thread_send`.
+Constraints: <model bans, scope boundary, limits>. Delegates return via task only, never `t3_thread_send`.
 Brief: <concise inline brief; attached visuals are rough references, not to copy>
-When merge-ready or blocked: `unwatch_pull_request`, `t3_submit_output`, then ONE `t3_thread_send` to orchestrator with a stable `clientRequestId`. No progress updates.
+Launched thread only, when merge-ready or blocked: `unwatch_pull_request`, `t3_submit_output`, then ONE `t3_thread_send` to orchestrator with a stable `clientRequestId`. No progress updates.
 ```
 
 Name thread and group after the objective.
@@ -50,7 +50,7 @@ Name thread and group after the objective.
 
 On resume, compaction, pre-page or `merge`, reconcile via `t3_thread_list`/`t3_thread_read`/`t3_thread_wait` (`untilOutput: true`) so crashed/idle threads never strand.
 
-- **Nothing missing:** verify **CI-green** (head SHA green, no conflicts), **Proof-green** (`tested_sha` == head SHA, or Tier-0 clean disjoint rebase carryover citing verified SHA, new head SHA and disjointness; empty `missing`/`blocked`; claim-specific proof above the fold; valid non-quota-aborted review/walk) and **Live-green** (served build verified on changed runtime; `n/a` only for pure non-runtime text/config). All pass → 🟢 with link; else send back with gaps.
+- **Nothing missing:** verify **CI-green** (head SHA green, no conflicts), **Proof-green** (`tested_sha` == head SHA, or Tier-0 clean disjoint rebase carryover citing verified SHA, new head SHA and disjointness; empty `missing`/`blocked`; first proof above the fold and inline evidence for each outcome per `verify`’s PR/MR format; valid non-quota-aborted review/walk) and **Live-green** (served build verified on changed runtime; `n/a` only for pure non-runtime text/config). All pass → 🟢 with link; else send back with gaps.
 - **Missing or blocked:** settle what brief/advisor can and send back once; batch remaining user decisions (🟡).
 - **No output:** stay silent while running or watching CI; if stopped without output, 🔴 and why.
 

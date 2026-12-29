@@ -1,15 +1,18 @@
-<!-- 1-line verdict on head SHA. No file lists. -->
+## <!-- What can someone do now? Repeat by journey, in use order. -->
 
-**Verdict:** <!-- summary --> · **CI:** <!-- pending|pass|fail --> · **Proof:** `<tested_sha>` (`<reviewer>`) · **Live:** <!-- verified | n/a (non-runtime) -->
+<!-- One plain sentence: who sees what change, and when they don't. Put proof directly below each claim, first proof above the fold. No file lists or status preamble. -->
 
-<!-- UI/3D: Before/After (same data, size, crop; clip if moves). Perf: hardware curve. API/DB: trace waterfall or prod-copy row/decode diff. Tiny refactor: exact diff + check (no fake charts). -->
+<!-- UI/3D: embed desktop and phone side by side where supported. Match Before/After data, size and crop. Include meaningful edge states; use clips for movement. Replace the table for non-UI. -->
 
-| Before | After |
-| ------ | ----- |
-|        |       |
+|        | Desktop | Phone |
+| ------ | ------- | ----- |
+| Before |         |       |
+| After  |         |       |
 
-**Tested:** screens, sizes, data, served build on head SHA (or disjoint rebase carryover SHA + disjointness); migrations on prod copy.
+<!-- Non-UI: inline observed output, trace or diff. Performance: hardware curve. API/DB: waterfall or production-copy row/decode diff. Text/config or small refactor: exact diff + check. Label simulations and limits. Nothing invented or private. -->
 
-**Turned down:** rejected options and why.
+**Tested:** <!-- verdict on head SHA · CI/conflicts · tested SHA + reviewer (carryover: both SHAs and disjointness) · live build or non-runtime n/a · screens, sizes, data, migration on prod copy -->
 
-**Careful:** risks, manual steps, shortfalls or untested scope.
+**Turned down:** <!-- options and why -->
+
+**Careful:** <!-- risks, manual steps, gaps and untested scope -->

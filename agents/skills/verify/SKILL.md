@@ -8,7 +8,7 @@ description: 'Load first in every implementation thread, and before building or 
 **Merge-ready:** brief is met and all three gates hold on PR head SHA (a milestone is not an end; skipped or quota-aborted checks never pass):
 
 - **CI-green:** required checks pass, zero conflicts.
-- **Proof-green:** head SHA tested (or Tier-0 carryover below), `missing` empty, zero open questions, claim-specific proof above the fold, valid non-quota-aborted review (and blind walk for UI).
+- **Proof-green:** head SHA tested (or Tier-0 carryover below), `missing` empty, zero open questions, PR/MR format below with first proof above the fold, valid non-quota-aborted review (and blind walk for UI).
 - **Live-green:** served build verified on changed runtime (migrations on prod copy; `n/a` only for pure non-runtime text/config).
 
 1. **Before:** reproduce and capture it. If you can't across data, sizes and builds, stop and say so. Read the history behind it.
@@ -16,7 +16,16 @@ description: 'Load first in every implementation thread, and before building or 
 3. **Review:** fresh advisor from another allowed family meeting `quota` floors (≥10% weekly, ≥5% session) and model bans, proving bugs/regressions by run; if none qualifies, use a fresh advisor in an allowed eligible family — never bypass floors/bans. Rerun quota-aborted reviews or list in `missing`. You judge findings; only access, data loss and migrations get a second round.
 4. **Blind walk** (screens): fresh eligible agent runs step 5, told only the goal, what was liked and where it runs.
 5. **Use it** on head commit as the user: opening through return, common sizes, stress data (hundreds of rows, long names, missing images, empty, error; iPhone half-folded). No real names/docs in pictures or PRs. Fix what jumps, loses input, needs a second try or looks worse than liked. Semantic edits, shared-file changes, conflict fixes or red-check fixes restart this on the new head SHA. **Tier-0 rebase carryover:** a clean, conflict-free rebase disjoint from base's changes (no shared runtime, layout, native or config overlap) keeps prior Simulator/blind-walk proof — set `tested_sha` to that verified SHA, cite verified SHA, new head SHA and disjointness in the PR, and pass CI on the new head SHA.
-6. **After:** attach claim-specific proof above the fold (`gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, nothing private): UI/3D = Before/After with same data, size and crop (clip if it moves); Perf = real hardware curve; API/DB = trace waterfall or prod-copy row/decode diff; tiny refactor/text/config = exact diff + check (no fake charts). Fill PR template, clean owned scratch/routes/Mac dirs, leave checkout clean/idle. Wait on CI via `watch_pull_request` (no polling). End once: `unwatch_pull_request` → `t3_submit_output` → one `t3_thread_send` to parent with stable `clientRequestId`.
+6. **After:** attach safe evidence (`gh pr edit N --attach FILE` or `glab mr update N --attach FILE`), write the PR/MR below, clean owned scratch/routes/Mac dirs, leave checkout clean/idle. Wait on CI via `watch_pull_request` (no polling). Unwatch via `unwatch_pull_request` before handback. Only orchestrator-launched implementation threads finish via `t3_submit_output` → one `t3_thread_send` to orchestrator with stable `clientRequestId`. Delegates just return their result.
+
+## PR/MR format
+
+Every repo, even without a template. Keep required fields. Lead with the first outcome and proof, not status or a file list.
+
+- Group by user journey, in use order. Head each section with what people can now do. In a short plain-English sentence say who sees what change and when they don't. Put real proof directly under each claim, not in a gallery or behind a link.
+- UI/3D: pair desktop and phone where supported. For changes match Before/After per device (same data, size, crop). Show meaningful edge states, not just success. Clip movement.
+- Otherwise show observed output, trace or diff inline: real hardware curve for performance, trace waterfall or production-copy row/decode diff for API/DB, exact diff + check for small refactors or text/config. Label simulations and limits; never invent evidence or expose private data.
+- Close briefly: verdict, head, CI, tested SHA and reviewer, live build or justified n/a, screens/sizes/data and migration checks, rejected options and why, risks, manual steps and gaps.
 
 ## Where it runs
 
