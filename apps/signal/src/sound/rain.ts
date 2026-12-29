@@ -1,11 +1,10 @@
-// Wind and rain crossfade through
-// their seam, while each tear and roll has its own start and end.
+// Wind and rain crossfade through their seam.
 import {Array, MutableRef, Number, Predicate, Schema, Option, String, Tuple} from 'effect'
 
 import {SR, makeSvf, prng} from './tone.ts'
 
 import {xor} from '#render/dice.ts'
-import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
+import {f32, forRange, larger, smaller} from '#rules/math.ts'
 
 type Random = () => number
 type Filter = (frequency: number, q: number) => (input: number) => number
@@ -48,52 +47,8 @@ function drops(roll: Random, rate: number, low: number, high: number, duration: 
 	}
 }
 
-function tear(roll: Random, bp: Filter) {
-	const high = bp(2600, 0.7)
-	const mid = bp(1200, 0.8)
-	const low = bp(420, 0.8)
-	const cracks = [
-		{at: 0, decay: 0.035, gain: 1},
-		...Array.unfold(0.05, at => {
-			if (at >= 0.62) return Option.none()
-			const gain = (0.3 + 0.7 * roll()) * (1 - at * 1.05)
-			return Option.some(Tuple.make({at, decay: 0.01 + 0.03 * roll(), gain}, at + (0.025 + 0.07 * roll())))
-		})
-	]
-	return (t: number, _u: number, n: Random) => {
-		const level = MutableRef.make(0)
-		for (const crack of cracks) if (t >= crack.at) level.current += crack.gain * Math.exp(-(t - crack.at) / crack.decay)
-		const w = n()
-		return (
-			(high(w) * 1.1 * Math.exp(-t * 2.4) + mid(w) * 1.1) * level.current +
-			low(n()) * (level.current * 0.9 + 0.5 * Math.exp(-t / 0.4)) * 1.2
-		)
-	}
-}
-function rumble(r: Random, bp: Filter) {
-	const low = bp(95, 0.8)
-	const body = bp(240, 0.8)
-	const grain = bp(720, 0.8)
-	const lumps = Array.unfold(0.02, at => {
-		if (at >= 4.2) return Option.none()
-		const gain = (0.35 + 0.65 * r()) * Math.exp(-at / 2.1)
-		const up = 0.05 + 0.13 * r()
-		return Option.some(Tuple.make({at, down: 0.22 + 0.4 * r(), gain, up}, at + (0.16 + 0.5 * r())))
-	})
-	return (t: number, u: number, n: Random) => {
-		const level = MutableRef.make(0)
-		for (const lump of lumps) {
-			const a = t - lump.at
-			if (a > 0) level.current += lump.gain * (1 - Math.exp(-a / lump.up)) * Math.exp(-a / lump.down) * 1.6
-		}
-		const e = level.current * smooth(u, 1, 0.86)
-		const w = n()
-		return low(n()) * e * 1.5 + body(w) * e * 1.4 + grain(w) * e * e * 1.1
-	}
-}
-
 export type WeatherKind = typeof WeatherKind.Type
-export const WeatherKind = Schema.Literals(['stone', 'cloth', 'leaf', 'tear0', 'tear1', 'roll0', 'roll1', 'roll2'])
+export const WeatherKind = Schema.Literals(['stone', 'cloth', 'leaf'])
 const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 	cloth: [
 		2.1,
@@ -129,9 +84,6 @@ const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 			}
 		}
 	],
-	roll0: [5.6, 11_025, 0.95, rumble],
-	roll1: [6.2, 11_025, 0.95, rumble],
-	roll2: [5, 11_025, 0.95, rumble],
 	stone: [
 		2.6,
 		22_050,
@@ -143,9 +95,7 @@ const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 			const heavy = drops(roll, 16, 700, 1500, 0.006)
 			return (t, _u, n) => a(n()) * 0.34 + b(n()) * 0.16 + fine(t) * 0.5 + heavy(t) * 0.34
 		}
-	],
-	tear0: [1.15, 22_050, 0.95, tear],
-	tear1: [1.15, 22_050, 0.95, tear]
+	]
 }
 
 export function weatherSound(name: WeatherKind) {

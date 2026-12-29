@@ -262,7 +262,7 @@ export class Game {
 	place(
 		at: SpawnPoint,
 		slot: number,
-		reach: {readonly max: number; readonly min: number; readonly peaceful?: boolean}
+		reach: {readonly max: number; readonly min: number; readonly peaceful?: boolean; readonly safe?: boolean}
 	) {
 		return Array.findFirst(Array.range(0, 639), nth => {
 			const radius = reach.min + ((reach.max - reach.min) * Math.floor(nth / 32)) / 19
@@ -275,7 +275,10 @@ export class Game {
 			const z = at.z + radius * exactCos(angle)
 			return Option.liftPredicate(
 				{x, y: this.land.floor(x, z, at.y), yaw: at.yaw, z} satisfies SpawnPoint,
-				spot => (reach.peaceful !== true || this.isPeaceful(spot)) && this.open(x, z, spot.y, slot)
+				spot =>
+					(reach.peaceful !== true || this.isPeaceful(spot)) &&
+					(reach.safe !== true || !this.hasEnemyNear(spot)) &&
+					this.open(x, z, spot.y, slot)
 			)
 		})
 	}
@@ -319,28 +322,69 @@ export class Game {
 		friend?.wear(-1)
 	}
 
-	// His place was kept. Away for long, he does not come back into the fight he left.
+	// His place was kept. Away for long, only move to nearby safe ground if an enemy is right on top of him.
 	resume(slot: number, options: {readonly arrives: boolean}) {
 		if (this.m.on[slot] !== 1) this.m.resume(slot)
 		this.read()
 		this.changed = true
 		const view = this.v[slot]
-		if (!options.arrives || view?.on !== true || view.dead || this.isPeaceful(view)) return
-		this.m.raise(slot, view.hp, this.refuge(slot, view), AID.immune)
+		if (!options.arrives || view?.on !== true || view.dead || !this.hasEnemyNear(view)) return
+		this.m.raise(slot, view.hp, this.safeSpot(slot, view), AID.immune)
 		this.read()
+	}
+
+	// Returning after a seat expired: restore his last world spot (or nearest safe ground 15 m away if enemies sit on it).
+	rejoin(slot: number, saved: {readonly at: SpawnPoint; readonly calm: SpawnPoint; readonly colour: number}) {
+		if (this.m.on[slot] === 1) return true
+		const spot = Option.orElse(this.returnSpot(slot, saved), () => this.threshold(slot))
+		if (!this.join(slot, spot)) return false
+		const friend = this.friends[slot]
+		if (Predicate.isNotUndefined(friend)) {
+			friend.calm = saved.calm
+			friend.met()
+			if (
+				saved.colour >= 0 &&
+				!Array.some(this.friends, (other, nth) => nth !== slot && other.colour === saved.colour)
+			) {
+				friend.wear(saved.colour)
+			}
+		}
+		return true
+	}
+
+	private returnSpot(slot: number, saved: {readonly at: SpawnPoint; readonly calm: SpawnPoint}) {
+		if (this.hasEnemyNear(saved.at)) return this.safeSpot(slot, saved.at, saved.calm)
+		if (this.open(saved.at.x, saved.at.z, saved.at.y, slot)) return Option.some(saved.at)
+		return Option.orElse(this.place(saved.at, slot, NEARBY), () => this.place(saved.at, slot, {max: 20, min: 0}))
+	}
+
+	private hasEnemyNear(at: {readonly x: number; readonly z: number}) {
+		return Array.some(
+			this.v,
+			(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < APART
+		)
 	}
 
 	// No enemy there, nor one that would come.
 	private isPeaceful(at: {readonly x: number; readonly z: number}) {
 		return (
-			!Array.some(
-				this.v,
-				(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < APART
-			) &&
+			!this.hasEnemyNear(at) &&
 			!Array.some(
 				this.land.encounters,
 				fight => exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + LEASH + 2
 			)
+		)
+	}
+
+	// Nearest safe ground ~15 m away when reconnecting into an active fight, without resetting to world origin.
+	private safeSpot(slot: number, at: SpawnPoint, calm = this.friends[slot]?.calm) {
+		return pipe(
+			this.place(at, slot, {...AID, peaceful: true}),
+			Option.orElse(() => this.place(at, slot, {max: 35, min: APART, safe: true})),
+			Option.orElse(() =>
+				Predicate.isNotUndefined(calm) ? this.place(calm, slot, {...NEARBY, safe: true}) : Option.none()
+			),
+			Option.orElse(() => this.place(at, slot, {max: 20, min: 0}))
 		)
 	}
 
@@ -481,7 +525,7 @@ export class Game {
 	private isLost(foe: ActorView, fight: Encounter) {
 		return (
 			far(foe, fight.at) > fight.radius + 4 &&
-			!Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < 40)
+			!Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < UNSEEN)
 		)
 	}
 

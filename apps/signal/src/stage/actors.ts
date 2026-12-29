@@ -18,9 +18,14 @@ import type {Bone} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
-// Metres from the eye beyond which nobody is drawn (120 m squared).
-const SEEN_SQ = 14_400
+// Metres from the eye where actors begin to fade out, and beyond which nobody is drawn (130 m squared).
+const HORIZON = 120
+const SEEN_SQ = 16_900
 const NOBODY = [0, 0, 0, 0, 0, 0, 0, 0] as const
+
+function distanceSq(a: Spot, b: Spot) {
+	return (a.x - b.x) ** 2 + (a.z - b.z) ** 2
+}
 
 type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; mark: number; time: number}
 
@@ -98,9 +103,7 @@ export class Actors {
 		this.litSq = Infinity
 		this.pressedSq = Infinity
 		for (const one of standing) {
-			const dx = one.at.x - eye.x
-			const dz = one.at.z - eye.z
-			const farSq = dx * dx + dz * dz
+			const farSq = distanceSq(one.at, eye)
 			if (farSq < SEEN_SQ) {
 				if (one.nth === 0) hero.current = Option.some(one)
 				if (one.body.rig.build.weapon.gate) stays.gate = true
@@ -150,9 +153,12 @@ export class Actors {
 
 	private veilAll(standing: readonly Standing[], eye: Spot, heroAt: Spot) {
 		for (const one of standing) {
-			const dx = one.at.x - eye.x
-			const dz = one.at.z - eye.z
-			if (one.nth !== 0 && dx * dx + dz * dz < SEEN_SQ) this.veil(one, across(eye, heroAt, one))
+			const farSq = distanceSq(one.at, eye)
+			if (one.nth !== 0 && farSq < SEEN_SQ) {
+				const lensFade = Number.min(across(eye, heroAt, one), one.body.kind.foe ? 0.6 : 1)
+				const horizonFade = clamp((Math.sqrt(farSq) - HORIZON) / 10)
+				this.veil(one, Number.max(lensFade, horizonFade))
+			}
 		}
 	}
 
@@ -172,8 +178,7 @@ export class Actors {
 	private veil(one: Standing, share: number) {
 		if (share <= 0) return
 		Option.map(this.cast.read(one.nth), slot => {
-			// Whoever strikes is never quite gone.
-			slot.fade(Number.min(share, one.body.kind.foe ? 0.6 : 1))
+			slot.fade(share)
 		})
 	}
 

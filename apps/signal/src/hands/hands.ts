@@ -1,4 +1,4 @@
-import {Array, Function, Number, Effect, MutableHashMap, Option, pipe} from 'effect'
+import {Array, Function, Number, Effect, MutableHashMap, Option, Result, pipe} from 'effect'
 
 import {Aim} from './aim.ts'
 import {makeBrush} from './brush.ts'
@@ -26,7 +26,29 @@ import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
-import {ACTORS, ActorInput, Word} from '#rules/wire.ts'
+import {ACTORS, ActorInput, FRIENDS, Word} from '#rules/wire.ts'
+
+// Points from an enemy's chest-to-head segment within which a touch tap locks on.
+const LOCK_TOUCH = 64
+// Metres within which an enemy can be locked on.
+const LOCK_RANGE = 14
+
+type LockTarget = {
+	readonly ax: number
+	readonly ay: number
+	readonly bx: number
+	readonly by: number
+	readonly slot: number
+}
+
+function segmentDistance(at: {readonly x: number; readonly y: number}, seg: LockTarget) {
+	const dx = seg.bx - seg.ax
+	const dy = seg.by - seg.ay
+	const lenSq = dx * dx + dy * dy
+	const t =
+		lenSq > 1e-4 ? Number.clamp(((at.x - seg.ax) * dx + (at.y - seg.ay) * dy) / lenSq, {maximum: 1, minimum: 0}) : 0
+	return Math.hypot(at.x - (seg.ax + dx * t), at.y - (seg.ay + dy * t))
+}
 
 // The finger a button or a key is.
 const STILL = 100
@@ -108,6 +130,7 @@ export class Hands {
 	private readonly glass = new Float32Array(4)
 	private readonly grab: Grab
 	private readonly input = new ActorInput()
+	private lockTargets: readonly LockTarget[] = []
 	private readonly marks: Marks
 	private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
 	private readonly strokes = {chalk: new Signs(), cords: new CordStrokes(), marks: new Strokes()}
@@ -127,6 +150,7 @@ export class Hands {
 			on: (press, how) => {
 				this.press(press, how)
 			},
+			pickEnemy: at => this.pickEnemy(at),
 			run: options.run,
 			signal: options.signal,
 			touch: this.touch
@@ -262,6 +286,32 @@ export class Hands {
 			devicePixelRatio,
 			Option.match(dyesOf(mine), {onNone: Function.constant(0), onSome: dyes => dyes.main})
 		])
+		this.lockTargets = Option.match(scene.player, {
+			onNone: () => [],
+			onSome: player =>
+				Array.filterMap(scene.visible, one => {
+					if (
+						one.nth <= FRIENDS ||
+						one.body.dead ||
+						one.ink >= 0.6 ||
+						player.me.dead ||
+						Math.hypot(one.body.place.x - player.me.place.x, one.body.place.z - player.me.place.z) > LOCK_RANGE
+					) {
+						return Result.failVoid
+					}
+					const chest = lens.project(shiftOf(one).add(one.body.rig.chest.at))
+					const head = lens.project(shiftOf(one).add(one.body.rig.head.at))
+					return chest.far >= 0.3 && head.far >= 0.3
+						? Result.succeed({
+								ax: chest.x,
+								ay: chest.y,
+								bx: head.x,
+								by: head.y,
+								slot: one.body.slot
+							} satisfies LockTarget)
+						: Result.failVoid
+				})
+		})
 		Option.map(scene.player, player => {
 			this.ears.ran(player.me.hurry)
 			this.grab.see(player.me, this.aimOf(player), {
@@ -291,6 +341,14 @@ export class Hands {
 		brushes.cord.draw(pass, this.strokes.cords, view)
 		brushes.chalk.draw(pass, this.strokes.chalk, this.glass)
 		this.strokes.chalk.count = 0
+	}
+
+	private pickEnemy(at: {readonly x: number; readonly y: number}) {
+		const best = Array.reduce(this.lockTargets, {distance: LOCK_TOUCH, slot: -1}, (chosen, target) => {
+			const d = segmentDistance(at, target)
+			return d <= chosen.distance ? {distance: d, slot: target.slot} : chosen
+		})
+		return best.slot >= 0 ? Option.some(best.slot) : Option.none<number>()
 	}
 
 	private aimOf(player: Player) {

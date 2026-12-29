@@ -1,41 +1,26 @@
-// The same wind and lightning as the street. The two sides of each loop
-// run at slightly different speeds; the thunder is never looped.
-import {MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
+// The same wind and rain as the street. The two sides of each loop
+// run at slightly different speeds.
+import {MutableHashMap, Option, Predicate, pipe} from 'effect'
 
 import type {Bank} from './bank.ts'
 import type {Ear} from './flight.ts'
 import type {WeatherKind} from './rain.ts'
 
 import {hourOf} from '#render/hour.ts'
-import {WIND, gustOf, thunder} from '#render/storm.ts'
-import type {Thunder} from '#render/storm.ts'
-import {clamp, larger, smooth} from '#rules/math.ts'
-import type {Vec3} from '#rules/math.ts'
+import {WIND, gustOf} from '#render/storm.ts'
+import {smooth} from '#rules/math.ts'
 
-const ROLLS = ['roll0', 'roll1', 'roll2'] as const
 const LOOPS = ['leaf', 'stone', 'cloth'] as const
 const SIDES = [-1, 1]
 const QUIET = 0.004
-const CLAPS = ['tear0', 'tear1', ...ROLLS] as const
 
 type Loop = {readonly gain: GainNode; readonly src: AudioBufferSourceNode; still: number}
-type Echo = {
-	readonly cut: number
-	readonly gain: number
-	readonly kind: WeatherKind
-	readonly pan: number
-	readonly rate: number
-	readonly when: number
-}
 
 export class Weather {
 	private readonly audio: AudioContext
 	private readonly to: AudioNode
 	private readonly bank: Bank
 	private readonly loops = MutableHashMap.empty<string, Loop>()
-	private previous = -Infinity
-	private lastRoll = 0
-	private claps = 0
 	constructor(audio: AudioContext, to: AudioNode, bank: Bank) {
 		this.audio = audio
 		this.to = to
@@ -79,65 +64,13 @@ export class Weather {
 			MutableHashMap.remove(this.loops, key)
 		}
 	}
-	private echo(echo: Echo) {
-		if (echo.gain < 0.02) return
-		Option.map(this.bank.get(echo.kind), buffer => {
-			const src = this.audio.createBufferSource()
-			const low = this.audio.createBiquadFilter()
-			const gain = this.audio.createGain()
-			const pan = this.audio.createStereoPanner()
-			src.buffer = buffer
-			src.playbackRate.value = echo.rate
-			low.type = 'lowpass'
-			low.frequency.value = echo.cut
-			gain.gain.value = echo.gain
-			pan.pan.value = echo.pan
-			src.connect(low)
-			low.connect(gain)
-			gain.connect(pan)
-			pan.connect(this.to)
-			src.start(echo.when)
-		})
-	}
-	private clap(c: Thunder, ear: Ear) {
-		const near = 1 - smooth(c.dull, 0.3, 0.55)
-		const k = 1.1 * c.loud ** 0.6
-		const pan = clamp((Math.sin(c.heading) * ear.rx + Math.cos(c.heading) * ear.rz) * 0.75, -0.75, 0.75)
-		const when = this.audio.currentTime + larger(0, c.at - this.previous)
-		this.lastRoll = Number.increment(this.lastRoll + (this.claps % 2)) % 3
-		this.claps = Number.increment(this.claps)
-		this.echo({
-			cut: 9000 - 6000 * c.dull,
-			gain: k * near,
-			kind: this.claps % 2 === 0 ? 'tear0' : 'tear1',
-			pan,
-			rate: 1.05 - 0.2 * c.dull,
-			when
-		})
-		this.echo({
-			cut: 700 + 3200 * (1 - c.dull) ** 1.5,
-			gain: k * (0.75 + 0.25 * near),
-			kind: ROLLS[this.lastRoll] ?? 'roll0',
-			pan,
-			rate: 1.08 - 0.25 * c.dull,
-			when
-		})
-	}
 
-	step(t: number, hero: Vec3, ear: Ear) {
-		if (this.audio.state !== 'running') {
-			this.previous = -Infinity
-			return
-		}
+	step(t: number, ear: Ear) {
+		if (this.audio.state !== 'running') return
 		this.wind(t, ear)
-		if (t > this.previous && t - this.previous < 1) {
-			for (const strike of thunder(this.previous, t, hero)) this.clap(strike, ear)
-		}
-		if (t > this.previous || this.previous - t > 1) this.previous = t
 	}
 	private wind(t: number, ear: Ear) {
 		const rain = hourOf(t).rain
-		if (rain > 0.3) for (const kind of CLAPS) this.bank.get(kind)
 		const wet = smooth(rain, 0.02, 0.9)
 		const puff = gustOf(t)
 		for (const side of SIDES) {

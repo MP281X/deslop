@@ -6,8 +6,8 @@ import type {Game} from './game.ts'
 import {f64, u32} from './math.ts'
 import {ACTORS, FRIENDS, HZ} from './wire.ts'
 
-// Metres a phone sees, within which two are in one fight, and within which a friend counts for an enemy's life.
-const RADIUS = 32
+// Metres a phone sees (matching the 120 m draw horizon plus 10 m fade band), within which two are in one fight, and within which a friend counts for an enemy's life.
+const RADIUS = 130
 const CLOSE = 6
 const COUNTS = 22
 // Steps for which somebody stays after he has gone out of it.
