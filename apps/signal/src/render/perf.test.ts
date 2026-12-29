@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableHashMap, Number, Option} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Struct} from 'effect'
 
 import {GpuPass, decodeChipBatch} from './chip-clock.ts'
 import {Reach} from './lists.ts'
@@ -22,18 +22,20 @@ function writeTimestampNs(words: Uint32Array, queryIndex: number, ns: number) {
 
 describe('hardware timestamp decoding and pool coordinates', () => {
 	it('decodes per-pass buckets and skips unwritten passes across 64-bit timestamps', () => {
-		const queriesPerPicture = 13 * 2
+		const queriesPerPicture = 15 * 2
 		const words = new Uint32Array(2 * queriesPerPicture * 2)
 		const masks = new Uint32Array(2)
 
-		// Picture 0: SunShade (1.5 ms), Air (0.5 ms), Mirror (0.8 ms), Main (3.2 ms), Stamp (0.4 ms)
+		// Picture 0: SunShade (1.5 ms), Air (0.5 ms), Mirror (0.8 ms), Main (1.4 ms), scene (1.6 ms), bloom (0.2 ms), Stamp (0.4 ms)
 		// Base timestamp above 2^32 ns (~5 s) to exercise 64-bit split arithmetic.
 		const baseNs = 5_000_000_000
 		const entries: readonly (readonly [number, number, number])[] = [
 			[GpuPass.SunShade, baseNs, baseNs + 1_500_000],
 			[GpuPass.Air, baseNs + 1_600_000, baseNs + 2_100_000],
 			[GpuPass.Mirror, baseNs + 2_100_000, baseNs + 2_900_000],
-			[GpuPass.Main, baseNs + 3_000_000, baseNs + 6_200_000],
+			[GpuPass.LagoonScene, baseNs + 3_000_000, baseNs + 4_600_000],
+			[GpuPass.LagoonBloom, baseNs + 4_600_000, baseNs + 4_800_000],
+			[GpuPass.Main, baseNs + 4_800_000, baseNs + 6_200_000],
 			[GpuPass.Stamp, baseNs + 6_200_000, baseNs + 6_600_000]
 		]
 		for (const entry of entries) {
@@ -58,8 +60,8 @@ describe('hardware timestamp decoding and pool coordinates', () => {
 		assert.closeTo(batch.passes.shadow[0] ?? 0, 1.5, 0.001)
 		assert.closeTo(batch.passes.probes[0] ?? 0, 0.5, 0.001)
 		assert.closeTo(batch.passes.reflection[0] ?? 0, 0.8, 0.001)
-		assert.closeTo(batch.passes.main[0] ?? 0, 3.2, 0.001)
-		assert.closeTo(batch.passes.post[0] ?? 0, 0.4, 0.001)
+		assert.closeTo(batch.passes.main[0] ?? 0, 3, 0.001)
+		assert.closeTo(batch.passes.post[0] ?? 0, 0.6, 0.001)
 		assert.closeTo((batch.frame[1] ?? 0) - (batch.frame[0] ?? 0), 6.6, 0.001)
 
 		assert.closeTo(batch.passes.shadow[1] ?? 0, 1, 0.001)
@@ -252,6 +254,17 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		const quickStops = stopsFor('lisbon', 'quick')
 		const arenaQuick = stopsFor('arena', 'quick')
 		const arenaFull = stopsFor('arena', 'full')
+		const stops = Array.map(['COVE', 'BRIDGE', 'SHORE', 'FALLS'], (name, i) => ({
+			name,
+			spot: {x: 0, y: 0, yaw: i, z: 0}
+		}))
+		assert.deepStrictEqual(Array.map(stopsFor(stops, 'quick'), Struct.get('name')), [
+			'COVE',
+			'BRIDGE',
+			'SHORE',
+			'FALLS'
+		])
+		assert.deepStrictEqual(Array.map(stopsFor(stops, 'full'), Struct.get('metres')), [0, 1, 2, 3, 0, 1])
 		assert.strictEqual(quickStops.length, 5)
 		assert.strictEqual(arenaQuick.length, 5)
 		assert.strictEqual(arenaFull.length, 9)

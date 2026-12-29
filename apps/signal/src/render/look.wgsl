@@ -684,8 +684,9 @@ fn water(surf:Surface,c:vec3f,pz:f32,al:vec3f)->Water{
 var<private> level:f32=0.; // how flat the thing being drawn lies, 1 a floor
 // The rows of a tiled roof, for the pen: red on paper would be one flat field without them.
 var<private> tileInk:f32=0.;
+const PAPER=vec3f(1.,.985,.94);
 fn paperInk(w:vec3f,c0:vec3f,al0:vec3f,s0:f32,local0:vec3f,mark0:vec4f,k:u32)->vec3f{
- if(k==8u){return vec3f(1.,.985,.94);}
+ if(k==8u){return PAPER;}
  let sun=smoothstep(.10,.42,s0);let v=lum(al0);
  // What the brush made darker or lighter here than sun or shade alone: corners, seams.
  let press=clamp(sqrt(max(0.,lum(c0-local0))/(v*mix(lum(shaded()),lum(sunlit()),sun)+.03)),.62,1.12);
@@ -2156,19 +2157,19 @@ struct Stone{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) @int
  var ink=c;if(here<1.){level=n.y;ink=paperInk(w,vec3f(laid.colour),al,s,vec3f(laid.local),vec4f(.5,0.,0.,0.),1u);}
  return vec4f(air(mix(ink,c,here),w),cover);
 }
-@fragment fn outline(i:Line)->@location(0) vec4f{
+fn nibCoverage(distanceAcross:f32,halfWidth:f32)->f32{
+ return clamp(halfWidth-abs(distanceAcross)+.5,0.,1.);
+}
+// The same broken contour, whether the edge came from a mesh or the depth sheet.
+fn outlinePaint(i:Line)->vec4f{
  takeSide(i.w);let mist=mix(vec3f(.40),frame.fog.rgb*.62,here);let reach=distance(frame.eye.xyz,i.w);let nibInk=murky(mix(vec3f(.045,.04,.055),penInk(),here),reach,here);
  let fade=smoothstep(12.,37.,reach)*.36+.18*smoothstep(60.,150.,reach);
  let leave=1.-smoothstep(FAR0+5.,FAR1-3.,reach);
  if(i.attr.z>4.5){
   let grain=noise4((i.w.xy+i.w.z*vec2f(.81,.37))*1.76);
   let broken=smoothstep(.04,.31,grain.r+.12*grain.g);
-  let cover=clamp(i.attr.y*(.69+.66*grain.b)-abs(i.attr.x)+.5,0.,1.);
+  let cover=nibCoverage(i.attr.x,i.attr.y*(.69+.66*grain.b));
   return vec4f(mix(nibInk,mist,fade*.86),cover*broken*leave);
- }
- if(frame.edition.y>1.&&i.attr.z<3.){
-   let grind=noise4((i.w.xy+i.w.z*.69)*5.87);
-   if(grind.r<.23){discard;}
  }
  let white=select(0.,.78,frame.edition.x!=0.&&hour()>.7&&i.w.y>1.);
  let ink=mix(nibInk,vec3f(.99,.971,.926)*select(i.attr.z,.98,i.attr.z>=3.),white);
@@ -2185,7 +2186,14 @@ struct Stone{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) @int
    taper=mix(taper,broken*swell,i.attr.z-3.);
  }
  let depth=distance(frame.eye.xyz,i.w);
- return vec4f(mix(ink,mix(mist,vec3f(.42),white),fade),leave*clamp(i.attr.y*taper-abs(i.attr.x)+.5,0.,1.));
+ return vec4f(mix(ink,mix(mist,vec3f(.42),white),fade),leave*nibCoverage(i.attr.x,i.attr.y*taper));
+}
+@fragment fn outline(i:Line)->@location(0) vec4f{
+ if(frame.edition.y>1.&&i.attr.z<3.){
+   let grind=noise4((i.w.xy+i.w.z*.69)*5.87);
+   if(grind.r<.23){discard;}
+ }
+ return outlinePaint(i);
 }
 // ---
 struct Billboard{ @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) w:vec3f, @location(2) info:vec2f }

@@ -44,17 +44,19 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 		screen: options.screen,
 		signal: yield* Effect.abortSignal
 	})
+	const camera = new Camera(scenery)
 	const brushes = yield* makeBrushes(options.engine.device, options.engine.glass)
 	return {
 		actors: new Actors(options.engine.cast),
 		another: options.another,
 		brushes,
-		camera: new Camera(scenery),
+		camera,
 		city: options.city,
 		hands,
 		localGame,
-		setScenery: (override: Option.Option<Scenery>) => {
+		setScenery: (override: Option.Option<Scenery>, framing: {readonly shoulder: boolean}) => {
 			activeScenery.current = Option.getOrElse(override, () => streets)
+			camera.reset(activeScenery.current.start.hero, framing)
 		},
 		sheet: new Sheet(options.canvas, yield* Effect.abortSignal, {
 			release: () => {

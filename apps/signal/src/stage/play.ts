@@ -399,7 +399,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const engine: Engine = yield* createEngine(canvas, {
 			animate,
 			effects: pass => {
-				Option.map(paint.current, fx => fx.draw(pass))
+				Option.map(paint.current, fx => fx.draw(pass, {city: !door.inDevMap}))
 			},
 			mobile: isMobile,
 			models,
@@ -445,7 +445,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const program = yield* Fiber.join(brushes)
 			const location = yield* Fiber.join(map)
 			const start = performance.now()
-			const effects = yield* program.makeEffects(engine, location.located.city)
+			const effects = yield* program.makeEffects(engine, {
+				floor: (x, z, y) => (Option.getOrUndefined(door.practiceLand) ?? location.located.city).floor(x, z, y)
+			})
 			paint.current = Option.some(effects)
 			timed('effects', start)
 			yield* effects.grow
@@ -497,6 +499,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		door.bind({
 			bytes: setup.located.bytes,
 			engine,
+			face: yaw => {
+				world.camera.face(yaw)
+			},
 			loader,
 			measured: results => {
 				options.watch.measured(results)
@@ -505,7 +510,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				runStretch(effect)
 			},
 			seconds: () => seen.seconds,
-			setScenery: world.setScenery,
+			setScenery: (scenery, framing) => {
+				// Never blend the Lisbon opening pose or its camera into a different map.
+				arrival.step(1)
+				world.setScenery(scenery, framing)
+			},
 			sheet: world.sheet.admin
 		})
 		timed('controls', moving)
@@ -839,7 +848,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const crowd = frame.standing(player, focus)
 			const standing = crowd.shown
 			options.watch.mark(Step.Land)
-			world.camera.length = door.length
 			const actual = world.camera.step(seconds, player, aspect, standing, {calm: calm.matches})
 			frame.fade()
 			const cam = Option.match(player, {
@@ -900,6 +908,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						biome,
 						calm: calm.matches,
 						cam,
+						city: !door.inDevMap,
 						clock: focus.seconds,
 						events: happened,
 						metres,
@@ -922,7 +931,21 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						})
 					}
 				},
-				...(door.inDevMap ? {} : seaPlane(metres)),
+				...Option.match(door.lagoon, {
+					onNone: () => (door.inDevMap ? {} : seaPlane(metres)),
+					onSome: landmark => {
+						landmark.step(
+							// An airborne toe catch also sounds a step, but leaves no print.
+							Option.exists(player, one => one.me.alt <= 0.04 && !one.me.toeCaught)
+								? Array.filter(happened, event => event.source === 0 && event.n === 'step')
+								: [],
+							focus,
+							frameStart / 1000,
+							{calm: calm.matches}
+						)
+						return {landmark, plane: [0, 1, 0, 0] as const}
+					}
+				}),
 				seconds: focus.seconds,
 				state: {
 					...colour,
@@ -930,7 +953,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					heavy: world.actors.heavy,
 					...door.look,
 					gate: arrival.gate,
-					hero: [focus.x, focus.y, focus.z, world.camera.behind],
+					hero: [focus.x, focus.y, focus.z, Option.isSome(door.lagoon) ? 1 : world.camera.behind],
 					near: world.camera.near,
 					open: world.camera.sight.openings(since, calm.matches ? 60 : 11),
 					punch,

@@ -166,6 +166,7 @@ export class Bearing {
 	private readonly bladeTrace = new Trace()
 	private readonly body: Body
 	private carrySpeed = 0
+	private shoulder = 1
 	private readonly chest = new Quat()
 	private readonly fade = new Fade()
 	private readonly gait = {bob: 0, chest: 0, goes: 0, hips: 0, late: 0, nod: 0, sway: 0}
@@ -241,7 +242,7 @@ export class Bearing {
 	}
 
 	// Of nothing: he stands or walks, never quite still.
-	private rest() {
+	private rest(dt: number) {
 		this.body.kind.carry.keys.write(this.wish, this.carry)
 		const turning = this.carry * smaller(1, Math.abs(this.body.yawSpeed) / 7)
 		this.wish.blade.y += 0.32 * turning
@@ -276,6 +277,15 @@ export class Bearing {
 		this.wish.chest.x += 22 * RAD * lead
 		this.wish.grip.x += 0.07 * lead
 		this.wish.blade.x -= 3 * RAD * lead
+		// Take the sword off the shoulder as he sets out or turns to face a foe.
+		// An attack takes over the actual grip and blade velocity in takeOver.
+		if (!this.body.kind.foe) {
+			Option.map(this.body.land.rest, rest => {
+				const ready = this.body.faces || this.body.feet.pace > 0.45
+				this.shoulder = clamp(this.shoulder + dt * (ready ? -5 : 2.5), 0, 1)
+				this.wish.towards(rest, ease(this.shoulder) * (1 - spent) * (1 - this.body.low))
+			})
+		}
 	}
 
 	// Spun faster than he can turn: from the hips up he goes along.
@@ -343,8 +353,12 @@ export class Bearing {
 	}
 
 	private source(dt: number) {
-		if (this.body.act.on) this.ask(this.body.act)
-		else this.rest()
+		if (this.body.act.on) {
+			this.shoulder = 0
+			this.ask(this.body.act)
+		} else {
+			this.rest(dt)
+		}
 		if (this.body.low > 0.001) {
 			const q = ease(this.body.low) * (this.body.act.on ? 0.4 : 1)
 			this.wish.place.y -= 0.09 * q
@@ -682,6 +696,7 @@ export class Bearing {
 		this.bladeTrace.keep(tape)
 		this.carry = tape.num(this.carry)
 		this.carrySpeed = tape.num(this.carrySpeed)
+		this.shoulder = tape.num(this.shoulder)
 		this.coil = tape.num(this.coil)
 		this.fade.keep(tape)
 		tape.quat(this.heading)

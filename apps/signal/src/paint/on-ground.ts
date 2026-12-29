@@ -8,9 +8,9 @@ import {Vec} from '#rules/vector.ts'
 export class OnGround {
 	protected readonly pen: Pen
 	protected readonly spot = new Vec()
-	private readonly land: Land
+	private readonly land: Pick<Land, 'floor'>
 
-	constructor(pen: Pen, land: Land) {
+	constructor(pen: Pen, land: Pick<Land, 'floor'>) {
 		this.pen = pen
 		this.land = land
 	}

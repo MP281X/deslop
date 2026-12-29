@@ -249,6 +249,7 @@ export function createDevArena(): DevArena {
 			return Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius)
 		},
 		rain: stagedRain,
+		rest: Option.none(),
 		ride: Function.constFalse,
 		rings,
 		roof(x, z, y) {

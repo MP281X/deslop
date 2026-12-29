@@ -35,6 +35,7 @@ export type Picture = {
 	readonly biome: Biome
 	readonly calm: boolean
 	readonly cam: CameraTuple
+	readonly city: boolean
 	readonly clock: number
 	readonly events: readonly WireEvent[]
 	readonly metres: number
@@ -45,7 +46,7 @@ export type Picture = {
 	readonly wall: number
 }
 export type Effects = {
-	readonly draw: (pass: GPURenderPassEncoder) => void
+	readonly draw: (pass: GPURenderPassEncoder, options: {readonly city: boolean}) => void
 	readonly grow: Effect.Effect<void, never, HttpClient.HttpClient>
 	readonly update: (frame: Picture) => RenderStateOptions
 }
@@ -64,7 +65,7 @@ class Fight {
 	private readonly shore = new Shore()
 	private readonly spray: Spray
 	private readonly world = new World()
-	constructor(pen: Pen, land: Land, engine: Engine) {
+	constructor(pen: Pen, land: Pick<Land, 'floor'>, engine: Engine) {
 		this.stains = new Stains(engine)
 		this.impacts = new Impacts(pen)
 		this.embers = new Embers(pen)
@@ -161,7 +162,7 @@ class Fight {
 	}
 }
 
-export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Land) {
+export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Pick<Land, 'floor'>) {
 	const pen = new Pen()
 	const fight = new Fight(pen, land, engine)
 	const [birds, weather, draw] = yield* Effect.all(
@@ -170,10 +171,12 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: La
 	)
 	const fields = Array.empty<{draw: (pass: GPURenderPassEncoder) => void; update: (frame: Picture) => void}>()
 	return {
-		draw(pass) {
-			birds(pass)
-			for (const field of fields) field.draw(pass)
-			weather.draw(pass)
+		draw(pass, options) {
+			if (options.city) {
+				birds(pass)
+				for (const field of fields) field.draw(pass)
+				weather.draw(pass)
+			}
 			draw(pass)
 		},
 		grow: Effect.forEach(
@@ -189,6 +192,7 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: La
 			{concurrency: 'unbounded', discard: true}
 		),
 		update(frame) {
+			if (!frame.city) return fight.update(frame)
 			for (const field of fields) field.update(frame)
 			const state = fight.update(frame)
 			weather.gust.update(frame, one => one.body.kind.foe && fight.blade(one.body).sign !== 0)

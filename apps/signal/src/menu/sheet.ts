@@ -49,6 +49,7 @@ function currentName() {
 
 export type AdminSheetHost = {
 	readonly attach: (dev: DevSheet) => void
+	readonly close: () => void
 	readonly detach: () => void
 	readonly measuring: () => void
 	readonly showDev: () => void
@@ -106,6 +107,9 @@ export class Sheet {
 				this.lastDevView = dev.viewKey()
 				this.lastDevState = dev.stateKey()
 				this.controls()
+			},
+			close: () => {
+				if (hand.open) this.open()
 			},
 			detach: () => {
 				if (Option.isNone(this.dev)) return

@@ -1,10 +1,11 @@
 // Continuous land contract shared by server, phone, moves, camera and stretches (cast/walk/contract.md).
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
-import {Array, Function, MutableRef, Number, Predicate, Schema} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Schema} from 'effect'
 
 import {exactHypot, exactSin, exactTan} from './exact.ts'
 import {forRange} from './math.ts'
 import type {Vec3} from './math.ts'
+import type {Pose} from './motion.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -61,6 +62,7 @@ export type Land = {
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
 	// Deterministic rain intensity (0..1) on the shared weather clock.
 	readonly rain: (seconds: number) => number
+	readonly rest: Option.Option<Pose>
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
@@ -150,6 +152,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		near: (x, z, radius) =>
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
 		rain: rainAt,
+		rest: Option.none(),
 		ride: Function.constFalse,
 		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
 		roof: Function.constant(Infinity),

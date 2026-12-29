@@ -42,7 +42,7 @@ export class Flop extends OnGround {
 	private marks: readonly Mark[] = []
 	private readonly way = new Vec()
 
-	constructor(pen: Pen, land: Land, embers: Embers) {
+	constructor(pen: Pen, land: Pick<Land, 'floor'>, embers: Embers) {
 		super(pen, land)
 		this.embers = embers
 	}
