@@ -235,7 +235,7 @@ fn scumble(q:vec2f,d:f32,dark:f32)->f32{
  let crosswise=(fract(p.y/spacing)-.5+.32*(rhythm.g-.5)+run*(rhythm.b-.5)*.44)*spacing/pitch;
  let cluster=smoothstep(.38,.75,dark+.78*(field.r-.5));
  let lift=1.-smoothstep(.19,.47,abs(run)+.18*(rhythm.a-.5));
- return pencil(along*94.,crosswise,d,rhythm.b,.88)*cluster*lift*(1.-smoothstep(.21,.42,pitch/spacing));
+ return pencil(along*94.,crosswise,d,rhythm.b,.79+.32*dark)*cluster*lift*(1.-smoothstep(.21,.42,pitch/spacing));
 }
 fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
  let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.034,.033,.052);
@@ -244,8 +244,8 @@ fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
 }
 fn drawing(c:vec3f,w:vec3f,q:vec2f,dark:f32,accent:f32)->vec3f{
  let d=distance(frame.eye.xyz,w);
- let ink=max(accent,scumble(q,d,dark)*.71*dark);
- return mix(stitch(c,PAPER*(1.-.085*dark),w),GRAPHITE,saturate(ink));
+ let ink=max(accent,scumble(q,d,dark)*.82*dark);
+ return mix(stitch(c,PAPER*(1.-.076*dark-.116*smoothstep(.68,1.,dark)),w),GRAPHITE,saturate(ink));
 }
 
 // Only the endpoints differ between a posed crease and a static ridge.

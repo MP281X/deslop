@@ -155,7 +155,7 @@ fn botanical(i:BankVertex)->vec3f{
  let base=mix(vec3f(.207,.352,.35),vec3f(.59,.696,.43),saturate(1.22*pigment.g-.36+.33*blot.g+.24*light));
  let colour=gouache(select(base,pigment.rgb,flower||pad)*(.76+.26*i.shade),light,w);
  let d=distance(w,frame.eye.xyz);
- let dark=saturate(.95-light+.37*(uv.y-.45)+.49*(blot.b-.5));
+ let dark=saturate(.95-light+.37*(uv.y-.45)+select(0.,.26*(1.-light),canopy)+.49*(blot.b-.5));
  let axis=uv.x-.5-.019*sin(uv.y*5.);
  let vein=pencil(uv.y*97.,axis/max(.001,fwidth(axis)),d,.67,.91);
  let rib=uv.y+.42*abs(axis)+.037*sin(uv.x*16.);
