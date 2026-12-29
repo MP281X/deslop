@@ -5,18 +5,22 @@ description: 'Load first in every implementation thread, and before building or 
 
 # Verify
 
-**Merge-ready:** the brief is met, and the last commit is green, without conflicts and used as in 5, with migrations run on a production copy. A milestone is not an end, a check that couldn't run is not a pass.
+**Merge-ready:** brief is met and all three gates hold on PR head SHA (a milestone is not an end; skipped or quota-aborted checks never pass):
 
-1. **Before:** reproduce it and capture it. If you can't, with other data, sizes and builds too, stop and say so. Read the history that led to it.
-2. **Build.** An advisor settles small doubts. Return questions together, once nothing else is left to do.
-3. **Review:** a fresh advisor of another family than yours, if any has more than 0% left, even when `quota` names yours, for bugs and regressions, each shown by a run. You judge them. Only access, data loss and migrations get a second round.
-4. **Blind walk,** for screens: a fresh agent does 5, told only the goal, what was liked and where it runs.
-5. **Use it** on the last commit, as the user: from opening the app to coming back later, at the common sizes, with data that fills it: hundreds of rows, long names, missing images, nothing, an error; on iPhone, folding halfway. No real name or document in a picture or a PR. Fix what jumps, loses input, needs a second try or looks worse than what was liked. A later commit, for a red check too, starts this again.
-6. **After:** same data, size and crop, a clip if it moves. Fill in the PR template in short technical words and attach with `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, nothing private. Leave the checkout clean and nothing running.
+- **CI-green:** required checks pass, zero conflicts.
+- **Proof-green:** head SHA tested (or Tier-0 carryover below), `missing` empty, zero open questions, claim-specific proof above the fold, valid non-quota-aborted review (and blind walk for UI).
+- **Live-green:** served build verified on changed runtime (migrations on prod copy; `n/a` only for pure non-runtime text/config).
+
+1. **Before:** reproduce and capture it. If you can't across data, sizes and builds, stop and say so. Read the history behind it.
+2. **Build.** An advisor settles small doubts. Return questions together once nothing else remains.
+3. **Review:** fresh advisor from another allowed family meeting `quota` floors (≥10% weekly, ≥5% session) and model bans, proving bugs/regressions by run; if none qualifies, use a fresh advisor in an allowed eligible family — never bypass floors/bans. Rerun quota-aborted reviews or list in `missing`. You judge findings; only access, data loss and migrations get a second round.
+4. **Blind walk** (screens): fresh eligible agent runs step 5, told only the goal, what was liked and where it runs.
+5. **Use it** on head commit as the user: opening through return, common sizes, stress data (hundreds of rows, long names, missing images, empty, error; iPhone half-folded). No real names/docs in pictures or PRs. Fix what jumps, loses input, needs a second try or looks worse than liked. Semantic edits, shared-file changes, conflict fixes or red-check fixes restart this on the new head SHA. **Tier-0 rebase carryover:** a clean, conflict-free rebase disjoint from base's changes (no shared runtime, layout, native or config overlap) keeps prior Simulator/blind-walk proof — set `tested_sha` to that verified SHA, cite verified SHA, new head SHA and disjointness in the PR, and pass CI on the new head SHA.
+6. **After:** attach claim-specific proof above the fold (`gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, nothing private): UI/3D = Before/After with same data, size and crop (clip if it moves); Perf = real hardware curve; API/DB = trace waterfall or prod-copy row/decode diff; tiny refactor/text/config = exact diff + check (no fake charts). Fill PR template, clean owned scratch/routes/Mac dirs, leave checkout clean/idle. Wait on CI via `watch_pull_request` (no polling). End once: `unwatch_pull_request` → `t3_submit_output` → one `t3_thread_send` to parent with stable `clientRequestId`.
 
 ## Where it runs
 
-How to run it and where its data comes from: the project's skill, `deslop` or `dual`.
+Runtime/data: `deslop` or `dual` skill.
 
-- **Web:** the project's `preview` script; `preview stop` ends it. On the phone: `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, off when done.
-- **iPhone:** a free Duo Simulator on `macbook-pro`. Simulators that our agents left running may be shut down without asking.
+- **Web:** `preview` (`preview stop` ends it). Phone: `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, off when done.
+- **iPhone:** free Duo Simulator on `macbook-pro`; agent-left Simulators may be shut down unasked. Delete owned Mac build/sync dirs on finish.
