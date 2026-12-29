@@ -197,20 +197,23 @@ function nudge(
 	size: {readonly h: number; readonly w: number},
 	occupied: readonly LabelBox[],
 	options: {readonly up: boolean}
-) {
-	const pos = {y: startY}
-	forRange(0, 16, () => {
-		const cur = boxOf(cx, pos.y, size)
-		const hits = Array.filter(occupied, box => overlaps(cur, box))
-		if (Array.isReadonlyArrayEmpty(hits)) return
-		pos.y = options.up
+): number {
+	const cur = boxOf(cx, startY, size)
+	const hits = Array.filter(occupied, box => overlaps(cur, box))
+	if (Array.isReadonlyArrayEmpty(hits)) return startY
+	// Each move clears at least one box permanently.
+	return nudge(
+		cx,
+		options.up
 			? Array.reduce(hits, Infinity, (low, box) => smaller(low, box.y0)) - size.h - (LABEL_PAD_Y + 0.5)
-			: Array.reduce(hits, -Infinity, (high, box) => larger(high, box.y1)) + (LABEL_PAD_Y + 0.5)
-	})
-	return pos.y
+			: Array.reduce(hits, -Infinity, (high, box) => larger(high, box.y1)) + (LABEL_PAD_Y + 0.5),
+		size,
+		occupied,
+		options
+	)
 }
 
-// Place friend names nearest-first so crowded names stack cleanly and never cover each other or life strokes.
+// Keep seat order: even tiny changes in depth can cross a sorting boundary and swap whole rows.
 export function placeLabels<T extends LabelRequest>(
 	items: readonly T[],
 	bars: readonly LabelBox[],
@@ -223,32 +226,27 @@ export function placeLabels<T extends LabelRequest>(
 	}
 ) {
 	const occupied = Array.copy(bars)
-	return pipe(
-		items,
-		// Coarse 2 m buckets preserve stable seat order for neighbours so close friends never swap rows on jitter.
-		Array.sortWith(item => Math.floor(item.far / 2), Number.Order),
-		Array.map(item => {
-			const metrics = nameMetrics(item.far, {down: item.down})
-			const width = textWidth(item.name, metrics.unit)
-			const height = 6 * metrics.unit
-			const minX = bounds.left + width / 2 + LABEL_PAD_X
-			const maxX = larger(minX, bounds.wide - bounds.right - width / 2 - LABEL_PAD_X)
-			const cx = clamp(item.x, minX, maxX)
-			const size = {h: height, w: width}
-			const minY = bounds.top + 6
-			const upY = nudge(cx, item.y - (item.down ? 18 : 15) - height, size, occupied, {up: true})
-			const chosenY =
-				upY >= minY
-					? upY
-					: smaller(
-							nudge(cx, larger(item.y + 8, minY), size, occupied, {up: false}),
-							larger(minY, bounds.high - height - 6)
-						)
-			const box = boxOf(cx, chosenY, size)
-			occupied[occupied.length] = box
-			return {box, item, metrics, x: cx - width / 2, y: chosenY}
-		})
-	)
+	return Array.map(items, item => {
+		const metrics = nameMetrics(item.far, {down: item.down})
+		const width = textWidth(item.name, metrics.unit)
+		const height = 6 * metrics.unit
+		const minX = bounds.left + width / 2 + LABEL_PAD_X
+		const maxX = larger(minX, bounds.wide - bounds.right - width / 2 - LABEL_PAD_X)
+		const cx = clamp(item.x, minX, maxX)
+		const size = {h: height, w: width}
+		const minY = bounds.top + 6
+		const upY = nudge(cx, item.y - (item.down ? 18 : 15) - height, size, occupied, {up: true})
+		const chosenY =
+			upY >= minY
+				? upY
+				: smaller(
+						nudge(cx, larger(item.y + 8, minY), size, occupied, {up: false}),
+						larger(minY, bounds.high - height - 6)
+					)
+		const box = boxOf(cx, chosenY, size)
+		occupied[occupied.length] = box
+		return {box, item, metrics, x: cx - width / 2, y: chosenY}
+	})
 }
 
 // Keep each stroke attached to its head.
@@ -286,6 +284,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 		living: pipe(
 			standing,
 			Array.filter(one => one.nth <= FRIENDS || one.nth === foe),
+			Array.sortWith(Struct.get('nth'), Number.Order),
 			Array.map(one => ({
 				down: one.down,
 				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Red, trim: Ink.Red})),
@@ -364,6 +363,7 @@ class Bow {
 
 export class Marks {
 	private readonly bow = new Bow()
+	private readonly bars = Array.empty<LabelBox>()
 	private readonly strokes: Strokes
 	private readonly touch: Touch
 	// Since when the hint at the start waits; none once the view was turned.
@@ -397,6 +397,10 @@ export class Marks {
 		for (const nth of Array.fromIterable(MutableHashMap.keys(this.lives))) {
 			if (!HashSet.has(there, nth)) MutableHashMap.remove(this.lives, nth)
 		}
+		// Reserve the FPS paper and menu button before placing any overhead ink.
+		const right = scene.lens.wide - scene.lens.right
+		this.bars.length = 0
+		this.bars[0] = {x0: right - 174, x1: right, y0: 0, y1: scene.lens.top + 52}
 		for (const one of scene.living) this.life(one, scene)
 		pipe(
 			scene.held,
@@ -503,28 +507,35 @@ export class Marks {
 			const on = scene.still ? 1 : out(clamp((scene.at - life.since) / DRAW))
 			// A living fighter always has room for colour before the end tick.
 			const cut = left > 0 ? larger(4 / bar.long, smaller(on, left)) : 0
-			this.strokes.life(bar.at, {
-				...one.dyes,
-				half: bar.half,
-				left: cut,
-				long: bar.long,
-				lost: smaller(on, life.lost(scene)),
-				seed: one.nth * 3.7 + 2
-			})
+			const pad = Number.increment(bar.half * 1.6)
+			const span = bar.long / 2 + bar.half
+			const cx =
+				one.nth === 0
+					? bar.at.x + bar.long / 2
+					: clamp(bar.at.x + bar.long / 2, scene.lens.left + span, scene.lens.wide - scene.lens.right - span)
+			const size = {h: pad * 2, w: span * 2}
+			const top = larger(scene.lens.top, bar.at.y - pad)
+			const below = nudge(cx, top, size, this.bars, {up: false})
+			const row = below + size.h <= scene.lens.high ? below : nudge(cx, top, size, this.bars, {up: true})
+			const y = one.nth === 0 ? bar.at.y : pad + row
+			this.bars[this.bars.length] = {x0: cx - span, x1: cx + span, y0: y - pad, y1: y + pad}
+			this.strokes.life(
+				{x: cx - bar.long / 2, y},
+				{
+					...one.dyes,
+					half: bar.half,
+					left: cut,
+					long: bar.long,
+					lost: smaller(on, life.lost(scene)),
+					seed: one.nth * 3.7 + 2
+				}
+			)
 		})
 	}
 
 	// Drawn last so dense friend names can never starve other marks.
 	labels(scene: Sheet) {
 		this.strokes.lettering = this.strokes.count
-		const bars = Array.flatMap(scene.living, one =>
-			Array.map(Option.toArray(lifeBar(one, scene.lens)), bar => ({
-				x0: bar.at.x - bar.half,
-				x1: bar.at.x + bar.long + bar.half,
-				y0: Number.decrement(bar.at.y - bar.half * 1.6),
-				y1: Number.increment(bar.at.y + bar.half * 1.6)
-			}))
-		)
 		const placed = placeLabels(
 			Array.filterMap(scene.living, one => {
 				if (one.nth <= 0 || one.nth > FRIENDS || String.isEmpty(one.name) || !scene.lens.holds(one.head)) {
@@ -535,7 +546,7 @@ export class Marks {
 					? Result.succeed({down: one.down, far: spot.far, name: one.name, one, x: spot.x, y: spot.y})
 					: Result.failVoid
 			}),
-			bars,
+			this.bars,
 			scene.lens
 		)
 		for (const entry of placed) this.drawLabel(entry.item.one, entry.x, entry.y, entry.metrics)
