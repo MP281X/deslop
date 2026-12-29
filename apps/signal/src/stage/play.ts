@@ -676,7 +676,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					})
 				},
 				landmark: lagoon.landmark,
-				seconds: focus.seconds,
 				sky: focus.sky,
 				state: {
 					...colour,

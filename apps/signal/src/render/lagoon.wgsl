@@ -83,20 +83,12 @@ fn wash(p:vec2f)->vec3f{
  return textureSampleLevel(paint,brush,.751+fract(p)*.248,0.).rgb-.5;
 }
 const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-7.05));
-const gold=vec3f(1.,.736,.415);
-const lampA=vec3f(-3.61,3.54,0.);
-const lampB=vec3f(-.09,3.48,-1.5);
-const lampC=vec3f(-2.94,2.54,7.35);
-fn lanternLight(w:vec3f,p:vec3f)->f32{
- let d=w-p;
- return .45/(.56+dot(d,d)*1.48);
-}
 fn sun(w:vec3f,n:vec3f)->f32{
  return sunlight(w+frame.sun.xyz*.025,n);
 }
 fn bootContact(w:vec3f,p:vec3f)->f32{
  let d=w-p;
- return (1.-smoothstep(.012,.124,dot(d.xz,d.xz)))*(1.-smoothstep(.023,.22,abs(d.y)));
+ return (1.-smoothstep(.009,.051,dot(d.xz,d.xz)))*(1.-smoothstep(.023,.18,abs(d.y)));
 }
 fn cavern(w:vec3f)->f32{
  let throat=w.xz-vec2f(3.35,9.);
@@ -104,8 +96,12 @@ fn cavern(w:vec3f)->f32{
  let side=abs(dot(throat,vec2f(.66,-.75)));
  return smoothstep(-2.38,1.77,along+.66*side);
 }
-fn bankFace(i:BankVertex)->vec3f{
+fn bankFace(i:BankVertex,mirror:bool)->vec3f{
  let flat=normalize(cross(dpdy(i.w),dpdx(i.w)));
+ // Hewn sides and end caps share vertices. Use the exposed face,
+ // reversing the reflected winding, not the averaged bevel normals.
+ if(i.fitting!=0){return select(flat,-flat,mirror);}
+ if(i.uv.x>.25){return normalize(i.n);}
  let plane=flat*sign(dot(flat,i.n));
  // Shallow turns share the broad face. A fault has split normals at its lip.
  let weight=smoothstep(.055,.4,1.-dot(plane,i.n));
@@ -116,16 +112,24 @@ fn mineral(i:BankVertex,n:vec3f)->vec3f{
  if(i.uv.x>.75){return stitch(vec3f(1.,.88,.56),PAPER,w);}
  let timber=i.uv.x>.5;
  let sand=i.uv.x>.25 && !timber;
- let q=select(select(w.xy,w.zy,abs(n.x)>abs(n.z)),w.xz,n.y>.56);
+ let top=abs(n.y)>.56;
+ let q=select(select(w.xy,w.zy,abs(n.x)>abs(n.z)),w.xz,top);
  let fleck=wash(q*.23).r;
  let cut=cavern(w)*(1.-smoothstep(4.,8.,w.y));
- let lit=sun(w,n)*smoothstep(-.21,.38,dot(n,frame.sun.xyz)+fleck*.24);
- let soles=frame.soleL.w*max(bootContact(w,frame.soleL.xyz),bootContact(w,frame.soleR.xyz));
- let lamps=lanternLight(w,lampA)+lanternLight(w,lampB)+lanternLight(w,lampC);
- let plane=normalize(cross(dpdy(w),dpdx(w)));
- let bounce=smoothstep(-.32,.39,plane.x+.43*plane.y-.23*plane.z+fleck*.42);
- let light=saturate(.05+.18*n.y+.72*lit+.27*(i.shade-.8)-.25*cut+.21*fleck+select(.61,.34,timber)*bounce);
- let pocket=saturate(.61-.37*n.y-.55*lit+.52*(.84-i.shade)+.23*fleck-.32*bounce);
+ // Fibres divert the edge of the real shadow, not the sunlit grain.
+ // Keep the displacement in the receiving plane so it cannot cut into it.
+ let pull=noise4(q*vec2f(4.,28.)).r-.5;
+ let tooth=noise4(q*vec2f(17.,62.)).g-.5;
+ let drag=vec3f(.044*pull+.022*tooth,.023*tooth,.025*pull);
+ let sky=smoothstep(.13,.87,sun(w+drag-n*dot(drag,n),n));
+ let facing=smoothstep(-.095,.35,dot(n,frame.sun.xyz)+fleck*.24);
+ let lit=sky*facing;
+ let rain=frame.mode.y;
+ let pool=lamplight(w,n);
+ let bounce=smoothstep(-.32,.39,n.x+.43*n.y-.23*n.z+fleck*.42);
+ let light=saturate(.09+.72*lit+.27*(i.shade-.8)-.25*cut+.18*fleck+select(.43,.11,timber)*bounce);
+ let pocket=saturate(.72-.22*n.y-.69*lit+.52*(.84-i.shade)+.23*fleck-.26*bounce);
+ var contact=frame.soleL.w*max(bootContact(w,frame.soleL.xyz),bootContact(w,frame.soleR.xyz));
  let stone=mix(vec3f(.57,.63,.69),vec3f(.84,.80,.71),.18+.59*light+fleck*.35);
  var base=select(stone,vec3f(.87,.75,.56),sand || i.fitting==FLAGSTONE);
  var accent=0.;
@@ -134,6 +138,7 @@ fn mineral(i:BankVertex,n:vec3f)->vec3f{
   let grain=select(vec2f(w.x,w.z),vec2f(w.y,w.z+w.x),vertical);
   let split=wash(grain*vec2f(.19,1.31));
   base=mix(vec3f(.66,.411,.246),vec3f(.86,.59,.34),saturate(.42+split.r+.61*(i.shade-.8)));
+  base+=vec3f(.045,.062,.047)+(.068*pull+.032*tooth);
   if(i.bark>0.){base=vec3f(.46,.376,.33)+split.g*.16;}
   let dry=noise4(grain*vec2f(2.,11.));
   let fibre=fract(grain.y*9.+.47*split.r)-.5;
@@ -142,16 +147,23 @@ fn mineral(i:BankVertex,n:vec3f)->vec3f{
   if(i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.){
    let board=round(w.z/.3);
    let u=w.x+1.85;
+   // The cedar sockets sit at every fifth join in the arch.
+   let socket=vec2f(abs(u)-1.03,w.z-1.5*round(w.z/1.5));
+   contact=max(contact,1.-smoothstep(.082,.178,length(socket)+.015*tooth));
    let gap=w.z-board*.3+.009*sin(board*2.3)*u+.006*sin(u*3.1+board);
    let join=pencil(u*113.,gap/max(.001,fwidth(w.z)),d,fract(board*.613),1.19);
    accent=max(accent,join);
   }
  }
- let shade=(1.-.44*soles)*(.84+.16*i.shade);
- let warm=gouache(base+fleck*.076,light,w);
- let shadeHue=select(vec3f(1.),vec3f(.72,.67,.87),timber && light<.18);
- let c=warm*shadeHue*shade+gold*lamps*.32;
- return drawing(c,w,q,pocket,max(accent,soles*.31));
+ let blocked=(1.-sky)*facing;
+ let occlusion=max(contact,1.-smoothstep(.18,.46,i.shade));
+ let dark=max(occlusion,select(max(pocket,.73*blocked),1.-lit,timber)*(1.-.28*rain)*(1.-saturate(pool)));
+ let violet=mix(vec3f(1.),vec3f(.86,.87,1.04),select(0.,1.-lit,timber));
+ let paintLight=select(light,.08+.92*lit,timber && top);
+ let paint=gouache(base+fleck*.076,paintLight,w)*violet*(.78+.22*i.shade);
+ let c=(paint+gold*pool)*(1.-.45*occlusion);
+ let scale=select(1.,select(2.62,1.98,top),timber);
+ return drawing(c,w,q*scale,dark,max(accent,.48*occlusion));
 }
 fn botanical(i:BankVertex)->vec3f{
  let pigment=textureSampleBias(paint,brush,i.uv,select(0.,.48,i.uv.y<.5));
@@ -221,12 +233,9 @@ fn cascade(i:BankVertex)->vec3f{
  return mix(stitch(body,PAPER,i.w),GRAPHITE,saturate(lead*fade*1.42));
 }
 @fragment fn stone(i:BankVertex)->Sheet{
- let bank=i.uv.x>.25 && i.uv.x<.5;
  let deck=i.uv.x>.5 && abs(i.w.x+1.85)<1.24 && abs(i.w.z)<6.02 && i.w.y<1.6;
 
- let flat=bankFace(i);
- let plane=normalize(cross(dpdy(i.w),dpdx(i.w)));
- let n=select(select(flat,normalize(i.n),bank || i.uv.x>.5),plane*sign(dot(plane,i.n)),i.fitting==FLAGSTONE);
+ let n=bankFace(i,false);
  // Do not outline each plank twice. The brush draws the join itself.
  let tread=deck && i.fitting==0 && abs(n.x)<.45;
  var tone=mineral(i,n);
@@ -284,7 +293,7 @@ fn cascade(i:BankVertex)->vec3f{
 }
 @fragment fn inverted(i:BankVertex)->@location(0) vec4f{
  if(i.w.y<0.){discard;}
- if(i.uv.y<.25){return vec4f(mineral(i,bankFace(i)),1.);}
+ if(i.uv.y<.25){return vec4f(mineral(i,bankFace(i,true)),1.);}
  if(i.uv.y>.75 && i.uv.x>.5){return vec4f(cascade(i),1.);}
  return vec4f(botanical(i),1.);
 }
@@ -505,7 +514,6 @@ struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
  let h=hand(pos.x+.63*pos.y+noise4(pos*.017).r*18.,.43,d);
  let drag=(vec2f(h.drift,hand(pos.y-.57*pos.x,.15,d).drift)*.61+(paper.xy-.5)*.49+(texture.gb-.5)*.33);
  let uv=i.uv+px*drag;
- let ink=textureSampleLevel(page,edgeSampler,uv,0.);
  let size=max(.62,h.width+.52*paper.g);
  var edge=0.;
  var crease=0.;
@@ -516,6 +524,8 @@ struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
   edge=max(edge,smoothstep(.005,.031,delta));
   crease=max(crease,smoothstep(.14,.46,length(other.xyz-data.xyz)));
  }
+ // Drag the silhouette only. Never slide hatching over a flat receiver.
+ let ink=textureSampleLevel(page,edgeSampler,mix(i.uv,uv,max(edge,crease)),0.);
  let mass=smoothstep(.05,.24,length(data.xyz-.5));
  let key=max(edge,.39*crease)*mass*ink.a;
  let opacity=key*(.26+.74*h.load)*(.76+.24*texture.r);

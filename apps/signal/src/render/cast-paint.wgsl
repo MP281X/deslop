@@ -98,8 +98,9 @@ fn painted(i:Seen)->vec4f{
  let q=i.uv*vec2f(6.,3.*high);
  let hollow=m==3u||m==12u||m==18u;
  let shadow=1.-smoothstep(.11,.58,dot(c,vec3f(.24,.62,.14)));
- let graphite=saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
- let pigment=gouache(c*.86+vec3f(.107,.095,.086),.64+.35*sharp,i.w)+cageLight(i.w,n)*(t.mid*.85+.03);
+ let pool=lamplight(i.w,n);
+ let graphite=(1.-saturate(pool))*saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
+ let pigment=gouache(c*.86+vec3f(.107,.095,.086),.64+.35*sharp,i.w)+(cageLight(i.w,n)+gold*pool)*(t.mid*.85+.03);
  let mantle=m==2u && (i.uv.y<.3125 || i.uv.y>=.703125);
  let sheet=select(PAPER*(1.-.34*graphite),mix(PAPER,pigment,.86),mantle && creamy<.5);
  let hatch=scumble(q,distance(frame.eye.xyz,i.w),graphite);

@@ -158,6 +158,19 @@ fn compareSun(w:vec3f,lightVP:mat4x4f,map:texture_depth_2d,
  if(any(abs(p.xy-.5)>vec2f(.5-margin))||p.z<0.||p.z>1.){return -1.;}
  return textureSampleCompareLevel(map,pcf,p.xy,p.z);
 }
+const gold=vec3f(1.,.736,.415);
+const lampA=vec3f(-3.61,3.54,0.);
+const lampB=vec3f(-.09,3.48,-1.5);
+const lampC=vec3f(-2.94,2.54,7.35);
+fn lanternLight(w:vec3f,n:vec3f,p:vec3f)->f32{
+ let d=p-w;
+ let r=dot(d,d);
+ return saturate(.19+dot(d,n)*inverseSqrt(.01+r))/(1.+.69*r);
+}
+fn lamplight(w:vec3f,n:vec3f)->f32{
+ let lamps=lanternLight(w,n,lampA)+lanternLight(w,n,lampB)+lanternLight(w,n,lampC);
+ return lamps*(.078+.69*smoothstep(.32,1.,frame.mode.z)+.18*frame.mode.y);
+}
 // The light in the nearest cage: its place and strength, and how the cage is turned.
 fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}
 fn cageLight(w:vec3f,n:vec3f)->vec3f{
@@ -226,16 +239,21 @@ fn scumble(q:vec2f,d:f32,dark:f32)->f32{
  let field=noise4(q*1.65);
  let bend=.024*(field.g-.5)+.013*sin(q.x*4.+q.y*.57);
  let p=vec2f(dot(q,vec2f(.8,.6)),dot(q,vec2f(-.6,.8))+bend);
- let spacing=.068;
- let pitch=max(.0001,length(vec2f(dpdx(p.y),dpdy(p.y))));
- let row=floor(p.y/spacing);
- let rhythm=noise4(vec2f(row*9.34+.5,17.5));
+ let lanes=p.y/.068;
+ let pitch=max(.0001,length(vec2f(dpdx(lanes),dpdy(lanes))));
+ let rhythm=noise4(vec2f(floor(lanes)*9.34+.5,17.5));
  let along=p.x+rhythm.r*2.;
  let run=fract(along*(1.09+.75*rhythm.a))-.5;
- let crosswise=(fract(p.y/spacing)-.5+.32*(rhythm.g-.5)+run*(rhythm.b-.5)*.44)*spacing/pitch;
+ // Place the point and its pressure on the surface, even on a grazing
+ // board. Only the antialiasing footprint depends on the view.
+ let h=hand(along*94.,rhythm.b,d);
+ let across=fract(lanes)-.5+.35*(rhythm.g-.5)+run*(rhythm.b-.5)*.37;
+ let scale=scaleAt(d);
+ let gap=abs(across-.052*h.drift/scale)-(.09+.033*dark)*h.width/scale;
+ let line=saturate(.5-gap/pitch)*(1.-smoothstep(.21,.46,pitch));
  let cluster=smoothstep(.38,.75,dark+.78*(field.r-.5));
- let lift=1.-smoothstep(.19,.47,abs(run)+.18*(rhythm.a-.5));
- return pencil(along*94.,crosswise,d,rhythm.b,.79+.32*dark)*cluster*lift*(1.-smoothstep(.21,.42,pitch/spacing));
+ let lift=1.-smoothstep(.33,.51,abs(run)+.11*(rhythm.a-.5));
+ return line*mix(h.load,strengthAt(d),.26*dark)*cluster*lift;
 }
 fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
  let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.034,.033,.052);

@@ -3,10 +3,12 @@
 import {lerp} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 
+// The low western sky is behind the limestone rim. Keep the last warm
+// light above it so that even the far rail still casts onto the deck.
 const STAGES = [
-	{night: 0, sun: [-2.95, 0.91]},
-	{night: 0.5, sun: [-2.31, 0.265]},
-	{night: 1, sun: [-2.78, 0.334]}
+	{night: 0, sun: [-4.17, 1.14]},
+	{night: 0.5, sun: [-2.53, 0.974]},
+	{night: 1, sun: [-2.23, 0.72]}
 ] as const
 export function hourOf(sky: Readonly<Sky>) {
 	const late = sky.hour > 0.5

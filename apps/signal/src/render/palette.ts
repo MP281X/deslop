@@ -20,13 +20,13 @@ export function fillLight(options: {
 
 	options.frame.set(
 		[
-			1.06 + 0.29 * heat - 0.46 * night - 0.15 * options.rain,
-			1 - 0.1 * heat - 0.32 * night - 0.09 * options.rain,
-			0.91 - 0.27 * heat - 0.07 * night,
+			1.07 + 0.19 * heat - 0.58 * night - 0.22 * options.rain,
+			1.04 + 0.04 * heat - 0.46 * night - 0.13 * options.rain,
+			0.96 - 0.12 * heat - 0.18 * night,
 			0,
-			0.55 - 0.09 * heat - 0.23 * night,
-			0.62 - 0.18 * heat - 0.26 * night,
-			0.74 - 0.18 * heat - 0.19 * night,
+			0.51 - 0.04 * heat - 0.26 * night,
+			0.54 - 0.13 * heat - 0.24 * night,
+			0.76 - 0.08 * heat - 0.24 * night,
 			0
 		],
 		64
