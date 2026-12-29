@@ -54,6 +54,7 @@ export type BlockLayerEncoded = {
 }
 
 export type StretchRenderBodyEncoded = {
+	readonly lamps: Float32Array<ArrayBuffer> | undefined
 	readonly layers: readonly (BlockLayerEncoded | TerrainLayerEncoded)[]
 	readonly light: StretchLightEncoded | undefined
 	readonly mid: Vec3
@@ -80,6 +81,7 @@ export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildR
 		...built,
 		body: {
 			...built.body,
+			lamps: Option.getOrUndefined(built.body.lamps),
 			layers: Array.map(built.body.layers, layer =>
 				isBlockLayer(layer)
 					? ({
@@ -114,6 +116,7 @@ export function decodeStretchFromWorker(wire: StretchBuildResultEncoded): Stretc
 		...wire,
 		body: {
 			...wire.body,
+			lamps: Option.fromUndefinedOr(wire.body.lamps),
 			layers: Array.map(wire.body.layers, layer =>
 				Predicate.hasProperty(layer, 'chunks')
 					? ({

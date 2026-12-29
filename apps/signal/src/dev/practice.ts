@@ -5,7 +5,7 @@ import {Array, Function, Match, MutableRef, Number, Option, Predicate, pipe} fro
 import {ARENA_PLACES} from './arena.ts'
 import type {DevArena} from './arena.ts'
 import {Bench} from './bench.ts'
-import type {PictureCost, Result} from './bench.ts'
+import type {BenchMode, PictureCost, Result} from './bench.ts'
 import {Mate} from './mates.ts'
 import type {Doing} from './mates.ts'
 
@@ -222,9 +222,15 @@ export class Practice implements FriendsSession {
 
 	// ------ Benchmark
 
-	measure(ends: (results: readonly Result[]) => void) {
+	measure(options: {
+		readonly ends: (results: readonly Result[]) => void
+		readonly fence: () => number
+		readonly isReady: (metres: number) => boolean
+		readonly mode: BenchMode
+	}) {
 		const restore = this.keep()
 		const isCity = this.land instanceof City
+		const currentMetres = {value: 0}
 		this.renew(this.land.start.hero, 0)
 		this.gather(MATES)
 		this.outlive({on: true})
@@ -234,17 +240,22 @@ export class Practice implements FriendsSession {
 				ends: results => {
 					restore()
 					this.results = results
-					ends(results)
+					options.ends(results)
 				},
+				fence: options.fence,
+				isReady: () => options.isReady(currentMetres.value),
+				map: isCity ? 'lisbon' : 'arena',
+				mode: options.mode,
 				refill: () => {
 					forRange(this.foes.length, ENEMIES, nth => {
 						this.enter((ENEMY_KINDS[nth % ENEMY_KINDS.length] ?? ENEMY_KINDS[0]).name)
 					})
 				},
 				stage: stage => {
+					currentMetres.value = stage.metres
 					this.doing = stage.doing
 					this.ink = stage.ink
-					MutableRef.set(staged, Option.some({fog: 0, hour: stage.night, rain: stage.rain, wind: 0.5}))
+					MutableRef.set(staged, Option.some({fog: stage.fog, hour: stage.night, rain: stage.rain, wind: 0.5}))
 					if (isCity) {
 						this.visit(stage.metres)
 					} else {

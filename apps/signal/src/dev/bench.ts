@@ -1,18 +1,26 @@
-// The benchmark of Dev mode: it plays itself through every place of the map with everybody and everything there, the
-// same steps each time, and tells what the pictures took in each place.
-import {Array, Number, Option, Predicate, Schema} from 'effect'
+// Benchmark of Dev mode: map-aware Quick (~18 s) and Full de-confounded sweeps with
+// land-ready settle, stop-fenced GPU timestamps, equal-stop ALL summary and per-pass breakdown.
+import {Array, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import type {Doing} from './mates.ts'
-import {PLACES} from './places.ts'
 
 import type {ChipBatch} from '#render/chip-clock.ts'
 import {forRange, f64, larger, mostOf} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
 
-// Steps in each place.
-const STAY = 6 * HZ
+// Max wait for land readiness before skipping a stop (12 s) and measure window (2.5 s).
+const SETTLE_MAX = 12 * HZ
+export const MEASURE_STEPS = Number.round(2.5 * HZ, 0)
+const NOMINAL_STOP = HZ + MEASURE_STEPS
+
+export type BenchMode = typeof BenchMode.Type
+export const BenchMode = Schema.Literals(['quick', 'full'])
+
+export type BenchMap = typeof BenchMap.Type
+export const BenchMap = Schema.Literals(['lisbon', 'arena'])
 
 export const GpuSource = Schema.Literals(['chip', 'none', 'wall'])
+const BenchPhase = Schema.Literals(['done', 'measure', 'settle'])
 
 export type PassBreakdown = {
 	readonly main: number
@@ -54,6 +62,27 @@ export type Result = {
 	readonly worst: number
 }
 
+export type Stage = {
+	readonly doing: Exclude<typeof Doing.Type, 'walk'>
+	readonly fog: number
+	readonly ink: boolean
+	readonly metres: number
+	readonly name: string
+	readonly night: number
+	readonly rain: number
+}
+
+export type Course = {
+	readonly ends: (results: readonly Result[]) => void
+	readonly fence: () => number
+	readonly isReady: () => boolean
+	readonly map: BenchMap
+	readonly mode: BenchMode
+	// Four of them, however many have fallen.
+	readonly refill: () => void
+	readonly stage: (stage: Stage) => void
+}
+
 type Row = {
 	readonly chips: number[]
 	readonly gaps: number[]
@@ -68,24 +97,92 @@ type Row = {
 	readonly works: number[]
 }
 
-export type Stage = {
-	readonly doing: Exclude<typeof Doing.Type, 'walk'>
-	readonly ink: boolean
-	readonly metres: number
-	readonly night: number
-	readonly rain: number
+type StopOptions = {
+	readonly doing?: Exclude<typeof Doing.Type, 'walk'>
+	readonly fog?: number
+	readonly ink?: boolean
+	readonly night?: number
+	readonly rain?: number
 }
-export type Course = {
-	readonly ends: (results: readonly Result[]) => void
-	// Four of them, however many have fallen.
-	readonly refill: () => void
-	readonly stage: (stage: Stage) => void
+
+function stop(name: string, metres: number, options: StopOptions = {}) {
+	return {
+		doing: options.doing ?? 'fight',
+		fog: options.fog ?? 0,
+		ink: options.ink ?? false,
+		metres,
+		name,
+		night: options.night ?? 0,
+		rain: options.rain ?? 0
+	} satisfies Stage
+}
+
+export function stopsFor(map: BenchMap, mode: BenchMode): readonly Stage[] {
+	if (map === 'arena') {
+		if (mode === 'quick') {
+			return [stop('COURT', 0), stop('STAIRS', 1), stop('ARCHWAY', 3), stop('WATER', 4), stop('NIGHT', 0, {night: 1})]
+		}
+		return [
+			stop('COURT', 0),
+			stop('STAIRS', 1),
+			stop('TERRACE', 2),
+			stop('ARCHWAY', 3),
+			stop('WATER', 4),
+			stop('NIGHT', 0, {night: 1}),
+			stop('RAIN', 0, {rain: 1}),
+			stop('INK', 0, {ink: true}),
+			stop('HOOK', 0, {doing: 'hook'})
+		]
+	}
+	if (mode === 'quick') {
+		return [
+			stop('START', -2),
+			stop('QUAY', 102),
+			stop('WALLS', 432),
+			stop('NIGHT', 102, {night: 1}),
+			stop('STORM', 102, {fog: 0.4, rain: 1})
+		]
+	}
+	return [
+		stop('START', -2),
+		stop('QUAY', 102),
+		stop('TERRACES', 222),
+		stop('WALLS', 432),
+		stop('PASS', 612),
+		stop('SHIP', 822),
+		stop('NIGHT', 102, {night: 1}),
+		stop('RAIN', 102, {rain: 1}),
+		stop('INK', 102, {ink: true}),
+		stop('HOOK', 102, {doing: 'hook'})
+	]
+}
+
+export function topPass(passes: PassBreakdown): Option.Option<{readonly ms: number; readonly name: string}> {
+	const best = Array.reduce(
+		[
+			['MAIN', passes.main],
+			['SHAD', passes.shadow],
+			['POST', passes.post],
+			['REFL', passes.reflection],
+			['PROB', passes.probes]
+		] as const,
+		{ms: -1, name: ''},
+		(acc, entry) => (entry[1] > acc.ms ? {ms: entry[1], name: entry[0]} : acc)
+	)
+	return best.ms >= 0 ? Option.some(best) : Option.none()
 }
 
 // The value below which this share of them lies.
 function shareOf(values: readonly number[], share: number) {
 	if (Array.isReadonlyArrayEmpty(values)) return -1
-	return Number.round(Array.sort(values, Number.Order)[Math.floor(values.length * share)] ?? 0, 1)
+	const sorted = Array.sort(values, Number.Order)
+	return Number.round(sorted[Number.min(Number.decrement(sorted.length), Math.floor(sorted.length * share))] ?? 0, 1)
+}
+
+function meanOf(values: readonly number[]) {
+	const valid = Array.filter(values, value => value >= 0)
+	if (Array.isReadonlyArrayEmpty(valid)) return -1
+	return Number.round(Number.sumAll(valid) / valid.length, 1)
 }
 
 function gpuResultOf(row: Row) {
@@ -112,65 +209,112 @@ function soundSummaryOf(row: Row) {
 
 export class Bench {
 	private readonly course: Course
-	private readonly rows: readonly Row[] = Array.makeBy(PLACES.length, () => ({
-		chips: [],
-		gaps: [],
-		graphics: [],
-		main: [],
-		post: [],
-		probes: [],
-		reflection: [],
-		shadow: [],
-		soundNodes: [],
-		soundVoices: [],
-		works: []
-	}))
+	private readonly stops: readonly Stage[]
+	private readonly rows: readonly Row[]
 	private last = Option.none<number>()
-	private steps = 0
+	private nth = 0
+	private phase: typeof BenchPhase.Type = 'settle'
+	private stagedStop = -1
+	private settleSteps = 0
+	private readySteps = 0
+	private measureSteps = 0
+	private measureEpoch = -1
+	private totalSteps = 0
 
 	constructor(course: Course) {
 		this.course = course
+		this.stops = stopsFor(course.map, course.mode)
+		this.rows = Array.makeBy(this.stops.length, () => ({
+			chips: [],
+			gaps: [],
+			graphics: [],
+			main: [],
+			post: [],
+			probes: [],
+			reflection: [],
+			shadow: [],
+			soundNodes: [],
+			soundVoices: [],
+			works: []
+		}))
 	}
 
-	private get nth() {
-		return Math.floor(this.steps / STAY)
-	}
-
-	// From 0 to 1.
+	// From 0 to 1 across all stops.
 	get share() {
-		return this.steps / (STAY * PLACES.length)
+		if (Array.isReadonlyArrayEmpty(this.stops)) return 1
+		const inStop =
+			this.phase === 'measure'
+				? (HZ + this.measureSteps) / NOMINAL_STOP
+				: Number.min(HZ, this.readySteps) / NOMINAL_STOP
+		return Number.min(1, (this.nth + inStop) / this.stops.length)
 	}
 
-	// Off the road, to and fro: the same view each time, whoever holds the phone.
+	// Deterministic per-stop camera sweep: every stop starts from angle 0 so de-confounded comparisons match identically.
 	get sway() {
-		return Math.sin((this.steps / HZ) * 0.9) * 0.7
+		return this.phase === 'measure' ? Math.sin((this.measureSteps / HZ) * 0.9) * 0.7 : 0
+	}
+
+	private advanceStop() {
+		this.nth += 1
+		this.last = Option.none()
+		if (this.nth >= this.stops.length) {
+			this.phase = 'done'
+			this.finish()
+		} else {
+			// Immediately close the measure window so frames/GPU batches never leak into the next stop.
+			this.phase = 'settle'
+		}
+	}
+
+	private stepSettle() {
+		this.settleSteps += 1
+		if (this.course.isReady()) {
+			this.readySteps += 1
+			if (this.readySteps >= HZ) {
+				this.phase = 'measure'
+				this.measureSteps = 0
+				this.last = Option.none()
+				this.measureEpoch = this.course.fence()
+			}
+			return
+		}
+		// Never measure unloaded land: skip this stop if readiness times out.
+		if (this.settleSteps >= SETTLE_MAX) this.advanceStop()
 	}
 
 	// Before each step of the world.
 	step() {
-		const place = PLACES[this.nth]
-		if (Predicate.isUndefined(place)) {
+		if (this.phase === 'done') return
+		const current = this.stops[this.nth]
+		if (Predicate.isUndefined(current)) {
+			this.phase = 'done'
 			this.finish()
 			return
 		}
-		if (this.steps % STAY === 0) {
-			this.course.stage({
-				doing: this.nth % 3 === 2 ? 'hook' : 'fight',
-				// Now and then, so that dry, wet and ink each meet day and night.
-				ink: this.nth % 4 === 3,
-				metres: place.metres,
-				night: this.nth / Number.decrement(PLACES.length),
-				rain: (this.nth % 3) / 2
-			})
+		if (this.stagedStop !== this.nth) {
+			this.stagedStop = this.nth
+			this.phase = 'settle'
+			this.settleSteps = 0
+			this.readySteps = 0
+			this.measureSteps = 0
+			this.last = Option.none()
+			this.course.stage(current)
 		}
-		if (this.steps % (HZ / 2) === 0) this.course.refill()
-		this.steps += 1
+		if (this.totalSteps % (HZ / 2) === 0) this.course.refill()
+		this.totalSteps += 1
+		if (this.phase === 'settle') {
+			this.stepSettle()
+			return
+		}
+		this.measureSteps += 1
+		if (this.measureSteps >= MEASURE_STEPS) this.advanceStop()
 	}
 
-	// Each decoded hardware timestamp batch: records true per-frame GPU durations and pass splits.
+	// Each decoded hardware timestamp batch: only accepted when its fence epoch matches the active measure window.
 	chip(batch: ChipBatch) {
+		if (this.phase !== 'measure' || batch.epoch !== this.measureEpoch) return
 		const row = this.rows[this.nth]
-		if (Predicate.isUndefined(row) || this.steps % STAY < 2 * HZ) return
+		if (Predicate.isUndefined(row)) return
 		forRange(0, batch.count, i => {
 			const begin = f64(batch.frame, i * 2)
 			const end = f64(batch.frame, Number.increment(i * 2))
@@ -186,9 +330,12 @@ export class Bench {
 
 	// Each picture that was really drawn, once it is done.
 	picture(at: number, cost: PictureCost) {
+		if (this.phase !== 'measure') {
+			this.last = Option.none()
+			return
+		}
 		const row = this.rows[this.nth]
-		// Not until the land has come in and everybody stands.
-		if (Predicate.isUndefined(row) || this.steps % STAY < 2 * HZ) {
+		if (Predicate.isUndefined(row)) {
 			this.last = Option.none()
 			return
 		}
@@ -203,44 +350,84 @@ export class Bench {
 	}
 
 	private finish() {
-		const all: Row = {
-			chips: Array.flatMap(this.rows, row => row.chips),
-			gaps: Array.flatMap(this.rows, row => row.gaps),
-			graphics: Array.flatMap(this.rows, row => row.graphics),
-			main: Array.flatMap(this.rows, row => row.main),
-			post: Array.flatMap(this.rows, row => row.post),
-			probes: Array.flatMap(this.rows, row => row.probes),
-			reflection: Array.flatMap(this.rows, row => row.reflection),
-			shadow: Array.flatMap(this.rows, row => row.shadow),
-			soundNodes: Array.flatMap(this.rows, row => row.soundNodes),
-			soundVoices: Array.flatMap(this.rows, row => row.soundVoices),
-			works: Array.flatMap(this.rows, row => row.works)
-		}
 		// Its quickest pictures tell what the screen can do.
-		const fast = shareOf(all.gaps, 0.1)
+		const fast = shareOf(Array.flatMap(this.rows, Struct.get('gaps')), 0.1)
 		const goal = fast > 0 && fast < 11 ? 120 : 60
-		this.course.ends(
-			Array.map([...Array.zip(PLACES, this.rows), [{metres: 0, name: 'ALL'}, all] as const], one => {
-				const row = one[1]
-				return {
-					goal,
-					...gpuResultOf(row),
-					metres: one[0].metres,
-					middle: Number.max(0, shareOf(row.gaps, 0.5)),
-					name: one[0].name,
-					passes: {
-						main: shareOf(row.main, 0.5),
-						post: shareOf(row.post, 0.5),
-						probes: shareOf(row.probes, 0.5),
-						reflection: shareOf(row.reflection, 0.5),
-						shadow: shareOf(row.shadow, 0.5)
-					},
-					pictures: row.gaps.length,
-					sound: soundSummaryOf(row),
-					work: Number.max(0, shareOf(row.works, 0.5)),
-					worst: Number.max(0, shareOf(row.gaps, 0.99))
-				} satisfies Result
-			})
+		const perStop = pipe(
+			this.stops,
+			Array.zip(this.rows),
+			Array.map(
+				pair =>
+					({
+						goal,
+						...gpuResultOf(pair[1]),
+						metres: pair[0].metres,
+						middle: Number.max(0, shareOf(pair[1].gaps, 0.5)),
+						name: pair[0].name,
+						passes: {
+							main: shareOf(pair[1].main, 0.5),
+							post: shareOf(pair[1].post, 0.5),
+							probes: shareOf(pair[1].probes, 0.5),
+							reflection: shareOf(pair[1].reflection, 0.5),
+							shadow: shareOf(pair[1].shadow, 0.5)
+						},
+						pictures: pair[1].gaps.length,
+						sound: soundSummaryOf(pair[1]),
+						work: Number.max(0, shareOf(pair[1].works, 0.5)),
+						worst: Number.max(0, shareOf(pair[1].gaps, 0.99))
+					}) satisfies Result
+			)
 		)
+
+		// Equal-stop summary: every measured stop carries identical weight regardless of frame rate.
+		const measured = Array.filter(perStop, row => row.pictures > 0)
+		const chipStops = Array.filter(measured, row => row.gpuSource === 'chip')
+		const wallStops = Array.filter(measured, row => row.gpuSource === 'wall')
+		const wallSummary = Array.isReadonlyArrayNonEmpty(wallStops)
+			? {gpuSource: 'wall' as const, graphics: meanOf(Array.map(wallStops, Struct.get('graphics')))}
+			: {gpuSource: 'none' as const, graphics: -1}
+		const summaryGpu = Array.isReadonlyArrayNonEmpty(chipStops)
+			? {gpuSource: 'chip' as const, graphics: meanOf(Array.map(chipStops, Struct.get('graphics')))}
+			: wallSummary
+		const summarySound: SoundSummary = Array.isReadonlyArrayEmpty(measured)
+			? {nodes: 0, peakNodes: 0, peakVoices: 0, voices: 0}
+			: {
+					nodes: pipe(
+						Array.map(measured, row => row.sound.nodes),
+						meanOf,
+						Number.max(0),
+						Number.round(0)
+					),
+					peakNodes: Number.round(mostOf(Array.map(measured, row => row.sound.peakNodes)), 0),
+					peakVoices: Number.round(mostOf(Array.map(measured, row => row.sound.peakVoices)), 0),
+					voices: pipe(
+						Array.map(measured, row => row.sound.voices),
+						meanOf,
+						Number.max(0),
+						Number.round(0)
+					)
+				}
+
+		this.course.ends([
+			...perStop,
+			{
+				goal,
+				...summaryGpu,
+				metres: 0,
+				middle: Number.max(0, meanOf(Array.map(measured, Struct.get('middle')))),
+				name: 'ALL',
+				passes: {
+					main: meanOf(Array.map(chipStops, row => row.passes.main)),
+					post: meanOf(Array.map(chipStops, row => row.passes.post)),
+					probes: meanOf(Array.map(chipStops, row => row.passes.probes)),
+					reflection: meanOf(Array.map(chipStops, row => row.passes.reflection)),
+					shadow: meanOf(Array.map(chipStops, row => row.passes.shadow))
+				},
+				pictures: Number.sumAll(Array.map(measured, Struct.get('pictures'))),
+				sound: summarySound,
+				work: Number.max(0, meanOf(Array.map(measured, Struct.get('work')))),
+				worst: Number.max(0, meanOf(Array.map(measured, Struct.get('worst'))))
+			} satisfies Result
+		])
 	}
 }

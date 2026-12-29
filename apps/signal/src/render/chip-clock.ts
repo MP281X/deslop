@@ -41,6 +41,8 @@ export type PassTimings = {
 
 export type ChipBatch = {
 	readonly count: number
+	// Monotonic fence epoch captured when the batch was submitted; stops ignore stale epochs.
+	readonly epoch: number
 	// Interleaved [begin, end] in milliseconds for each picture.
 	readonly frame: Float64Array
 	readonly passes: PassTimings
@@ -63,7 +65,7 @@ function setBit(mask: number, bit: number) {
 }
 
 // Pure decoder for resolved GPU timestamp query words and per-frame written-pass masks.
-export function decodeChipBatch(words: Uint32Array, masks: Uint32Array, count: number): ChipBatch {
+export function decodeChipBatch(words: Uint32Array, masks: Uint32Array, count: number, epoch = 0): ChipBatch {
 	const frame = new Float64Array(count * 2)
 	const shadow = new Float64Array(count)
 	const probes = new Float64Array(count)
@@ -90,7 +92,7 @@ export function decodeChipBatch(words: Uint32Array, masks: Uint32Array, count: n
 		frame[Number.increment(pic * 2)] = bounds.end > -Infinity ? bounds.end : 0
 	})
 
-	return {count, frame, passes: {main, post, probes, reflection, shadow}}
+	return {count, epoch, frame, passes: {main, post, probes, reflection, shadow}}
 }
 
 export class ChipClock {
@@ -100,6 +102,7 @@ export class ChipClock {
 	private readonly busy: boolean[]
 	private readonly masks = new Uint32Array(CLOCK_PICTURES)
 	private readonly tell: Times
+	private epoch = 0
 	private nth = 0
 	private slot = 0
 
@@ -111,6 +114,14 @@ export class ChipClock {
 			device.createBuffer({size: BYTES, usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.MAP_READ})
 		)
 		this.busy = Array.makeBy(STAGING_SLOTS, Function.constFalse)
+	}
+
+	// Advances the stop fence and discards any in-progress partial batch so GPU times never bleed across stops.
+	fence() {
+		this.epoch = Number.increment(this.epoch)
+		this.nth = 0
+		this.masks[0] = 0
+		return this.epoch
 	}
 
 	// Marks both ends of one hardware pass in the current picture.
@@ -138,20 +149,21 @@ export class ChipClock {
 		queue.submit([encoder.finish()])
 		if (canRead) {
 			const snapshot = Uint32Array.from(this.masks)
+			const batchEpoch = this.epoch
 			this.slot = Number.increment(this.slot) % STAGING_SLOTS
-			this.read(bufIndex, copy, snapshot)
+			this.read(bufIndex, copy, snapshot, batchEpoch)
 		}
 		this.nth = next
 		this.masks[this.nth] = 0
 	}
 
-	private read(bufIndex: number, copy: GPUBuffer, snapshot: Uint32Array) {
+	private read(bufIndex: number, copy: GPUBuffer, snapshot: Uint32Array, epoch: number) {
 		this.busy[bufIndex] = true
 		this.tell(
 			pipe(
 				Effect.promise(() => copy.mapAsync(GPUMapMode.READ)),
 				Effect.map(() => {
-					const batch = decodeChipBatch(new Uint32Array(copy.getMappedRange()), snapshot, CLOCK_PICTURES)
+					const batch = decodeChipBatch(new Uint32Array(copy.getMappedRange()), snapshot, CLOCK_PICTURES, epoch)
 					copy.unmap()
 					return batch
 				}),

@@ -65,6 +65,7 @@ export function country(buffer: ArrayBuffer): StretchBuildResult {
 
 	return {
 		body: {
+			lamps: Option.none(),
 			layers: Array.map(source.names(), kind => {
 				if (kind !== 'block') return terrain(source, kind, origin)
 				return blocks(source, {street: false})

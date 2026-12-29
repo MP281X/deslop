@@ -1,21 +1,23 @@
-// Persistent Gateway-admin overlay controller: manages the compact admin strip,
-// collision shapes overlay, isolated Dev map, and benchmark runs without disconnecting
-// or resetting state when folding the strip.
-import {Array, Effect, Function, MutableRef, Option, Predicate} from 'effect'
+// Persistent Gateway-admin controller: attaches the hand-drawn Admin Dev tab to Sheet,
+// manages the collision shapes overlay, isolated Dev map, and Quick / Full benchmark runs
+// without disconnecting or resetting world state when closing the sheet.
+import {Array, Effect, Function, MutableRef, Option, Predicate, Record, Tuple, pipe} from 'effect'
 
 import type {FriendsSession} from './play.ts'
 
 import type {DevArena} from '#dev/arena.ts'
-import type {PictureCost, Result} from '#dev/bench.ts'
+import type {BenchMode, PictureCost, Result} from '#dev/bench.ts'
+import type {DevTab} from '#dev/pages.ts'
 import type {Practice} from '#dev/practice.ts'
 import type {Shapes} from '#dev/shapes.ts'
-import type {AdminStrip} from '#dev/strip.ts'
 import type {Scenery} from '#hands/city-view.ts'
 import type {Edges} from '#hands/glass.ts'
 import {AdminAction} from '#lobby/contract.ts'
+import type {AdminSheetHost} from '#menu/sheet.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
 import type {Engine, RenderStateOptions} from '#render/engine.ts'
 import {hourOf, staged} from '#render/hour.ts'
+import {ENEMY_KINDS} from '#rules/body.ts'
 import type {KindName} from '#rules/body.ts'
 import type {Manner} from '#rules/mind.ts'
 import type {StretchLoader} from '#stretch/loader.ts'
@@ -24,7 +26,7 @@ import type {StretchLoader} from '#stretch/loader.ts'
 const PATIENCE = 4000
 const DEV_ARENA_KEY = 'dev-arena'
 
-type AdminUi = {readonly shapes: Shapes; readonly strip: AdminStrip}
+type AdminUi = {readonly dev: DevTab; readonly shapes: Shapes}
 export type IsolatedRoom = {readonly arena: Option.Option<DevArena>; readonly practice: Practice}
 type Sky = {fog: number; hour: number; rain: number; wind: number}
 export type DoorContext = {
@@ -35,6 +37,7 @@ export type DoorContext = {
 	readonly run: (effect: Effect.Effect<void>) => void
 	readonly seconds: () => number
 	readonly setScenery: (scenery: Option.Option<Scenery>) => void
+	readonly sheet: AdminSheetHost
 }
 
 export class Door {
@@ -89,10 +92,21 @@ export class Door {
 			this.lastManner = this.activeSession.manner()
 			this.lastUndying = this.activeSession.undying()
 		}
+		const standing = this.activeSession?.standing() ?? []
 		return {
 			benchProgress: Option.flatMap(this.room, room => room.practice.share),
 			devMap: this.inDevMap,
 			foeCount: this.activeSession?.foeCount() ?? 0,
+			foeCounts: pipe(
+				ENEMY_KINDS,
+				Array.map(kind =>
+					Tuple.make(
+						kind.name,
+						Array.countBy(standing, one => one.body.kind.foe && one.body.kind.name === kind.name)
+					)
+				),
+				Record.fromEntries
+			),
 			fog: this.currentSky.fog,
 			hour: this.currentSky.hour,
 			manner: this.lastManner,
@@ -120,8 +134,8 @@ export class Door {
 		}
 		ctx.run(
 			Effect.gen({self: this}, function* () {
-				const [stripMod, shapesMod] = yield* Effect.all(
-					[Effect.promise(() => import('#dev/strip.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
+				const [pagesMod, shapesMod] = yield* Effect.all(
+					[Effect.promise(() => import('#dev/pages.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
 					{concurrency: 'unbounded'}
 				)
 				if (!Option.exists(this.friends.current, session => session.admin())) {
@@ -129,7 +143,7 @@ export class Door {
 					return
 				}
 				const shapes = new shapesMod.Shapes()
-				const strip = new stripMod.AdminStrip(this.currentSnapshot(), {
+				const dev = new pagesMod.DevTab(this.currentSnapshot(), {
 					clearEnemies: () => this.activeSession?.adminAction(AdminAction.cases.Clear.make({})),
 					dismissResults: () => {
 						this.results = []
@@ -138,8 +152,8 @@ export class Door {
 						})
 					},
 					heal: () => this.activeSession?.adminAction(AdminAction.cases.Heal.make({})),
-					runBenchmark: () => {
-						this.startBenchmark()
+					runBenchmark: mode => {
+						this.startBenchmark(mode)
 					},
 					setFog: value => {
 						this.currentSky.fog = value
@@ -174,10 +188,11 @@ export class Door {
 						this.showShapes = !this.showShapes
 					}
 				})
-				this.ui = Option.some({shapes, strip})
+				ctx.sheet.attach(dev)
+				this.ui = Option.some({dev, shapes})
 				this.loadingUi = false
 			}).pipe(
-				Effect.ignoreCause({log: 'Warn', message: 'Admin strip failed to load'}),
+				Effect.ignoreCause({log: 'Warn', message: 'Admin Dev tab failed to load'}),
 				Effect.ensuring(
 					Effect.sync(() => {
 						this.loadingUi = false
@@ -233,17 +248,21 @@ export class Door {
 		)
 	}
 
-	startBenchmark() {
+	startBenchmark(mode: BenchMode) {
 		const ctx = Option.getOrUndefined(this.context)
 		if (this.switching || Predicate.isUndefined(ctx)) return
+		ctx.sheet.close()
 		const existing = Option.getOrUndefined(this.room)
 		if (Predicate.isNotUndefined(existing)) {
-			existing.practice.measure(results => {
-				this.results = results
-				ctx.measured(results)
-				Option.map(this.ui, ui => {
-					ui.strip.showResults()
-				})
+			existing.practice.measure({
+				ends: results => {
+					this.results = results
+					ctx.measured(results)
+					ctx.sheet.showDev()
+				},
+				fence: () => ctx.engine.fence(),
+				isReady: metres => (this.inDevMap ? true : ctx.loader.ready(metres)),
+				mode
 			})
 			return
 		}
@@ -255,13 +274,16 @@ export class Door {
 				if (Predicate.isUndefined(friends) || !friends.admin()) return
 				const practice = practiceMod.Practice.forLisbonBench(ctx.bytes, friends, this.roomSeed(friends, ctx.seconds()))
 				this.openRoom(friends, {arena: Option.none(), practice})
-				practice.measure(results => {
-					this.results = results
-					ctx.measured(results)
-					this.exitIsolatedRoom()
-					Option.map(this.ui, ui => {
-						ui.strip.showResults()
-					})
+				practice.measure({
+					ends: results => {
+						this.results = results
+						ctx.measured(results)
+						this.exitIsolatedRoom()
+						ctx.sheet.showDev()
+					},
+					fence: () => ctx.engine.fence(),
+					isReady: metres => ctx.loader.ready(metres),
+					mode
 				})
 			}).pipe(
 				Effect.ignoreCause({log: 'Warn', message: 'Benchmark failed to start'}),
@@ -292,7 +314,7 @@ export class Door {
 		})
 	}
 
-	watch(edges: Edges) {
+	watch() {
 		const isAdmin = Option.exists(this.friends.current, session => session.admin())
 		if (isAdmin && Option.isNone(this.ui)) {
 			this.mountAdminUi()
@@ -300,7 +322,7 @@ export class Door {
 			this.teardownUi()
 		}
 		Option.map(this.ui, ui => {
-			ui.strip.update(edges, this.currentSnapshot())
+			ui.dev.update(this.currentSnapshot())
 		})
 		Option.map(Option.all([this.left, this.friends.current]), pair => {
 			if (pair[1].lost() && !pair[1].full() && performance.now() - pair[0] < PATIENCE) return
@@ -320,9 +342,11 @@ export class Door {
 	}
 
 	private teardownUi() {
+		Option.map(this.context, ctx => {
+			ctx.sheet.detach()
+		})
 		Option.map(this.ui, ui => {
 			ui.shapes.remove()
-			ui.strip.remove()
 		})
 		this.ui = Option.none()
 		this.showShapes = false

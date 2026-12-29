@@ -26,6 +26,7 @@ import {forRange} from '#rules/math.ts'
 
 const STRETCH: StretchBuildResult = {
 	body: {
+		lamps: Option.none(),
 		layers: [
 			{
 				draws: [
