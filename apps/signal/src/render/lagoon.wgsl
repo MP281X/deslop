@@ -210,7 +210,7 @@ fn botanical(i:BankVertex)->vec3f{
  let uv=fract(i.uv*4.);
  let fold=1.-smoothstep(.24,.56,select(pigment.g,pigment.r,flower));
  // Shade the underside of each whole branch, not each leaf boundary.
- let branch=vec2f(.71*(w.x-w.z),w.y)*.14;
+ let branch=vec2f(.71*(w.x-w.z),w.y+.046*sin(w.x*4.+w.z))*.14;
  let hatch=orchardHand(branch,.77,.011,4.2,vec2f(3.,7.),dpdx(branch),dpdy(branch));
  let shade=1.-smoothstep(.26,1.34,.52*level+.52*n.y+.37*(1.-uv.y));
  let vein=abs(uv.x-.5-.025*sin(uv.y*5.));
@@ -219,14 +219,14 @@ fn botanical(i:BankVertex)->vec3f{
  let petal=1.-smoothstep(.016,.039+fwidth(uv.x),abs(length(throat)-.103));
  let veinInk=select(rib*.51,petal*.74,flower);
  let foldInk=max(.43*fold,select(veinInk,0.,pad || (i.uv.y>.5 && i.uv.y<.75 && i.uv.x<.5)));
- let pressure=select(foldInk,.07*fold+.46*hatch*shade,canopy);
+ let pressure=select(foldInk,.07*fold+.41*hatch*shade,canopy);
  let sheet=mix(PAPER,vec3f(.45,.42,.46),shade*select(.07,.22,canopy));
  return mix(stitch(colour,sheet,w),penInk(),pressure);
 }
 // A single searching stroke: dwell towards the shoulder, then lift.
 // Width is in metres across the sheet, filtered once at the projected scale.
 fn fallLine(offset:f32,pressure:f32,pixel:f32)->f32{
- let radius=.038*pressure;
+ let radius=.021*pressure;
  return nibCoverage(offset/pixel,radius/pixel)*min(1.,2.*radius/pixel);
 }
 fn cascade(i:BankVertex)->vec3f{
@@ -240,7 +240,7 @@ fn cascade(i:BankVertex)->vec3f{
  let right=span-left;
  let rim=min(left,right);
  let fade=1.-smoothstep(.85,1.,t);
- let drag=.83+.36*sin(17.*t+uv.x*4.)+.24*sin(t*31.);
+ let drag=.78+.49*sin(17.*t+uv.x*4.)+.27*sin(t*31.);
  var lead=fallLine(rim-.012,drag,pixel)*.8;
  let peel=.035*sin(t*7.+.3)+.014*sin(t*16.);
  lead=max(lead,fallLine(left-.074-peel,.84*(1.-smoothstep(.45,.88,t)),pixel)*.54);
@@ -248,16 +248,19 @@ fn cascade(i:BankVertex)->vec3f{
  let one=fract(t-.61*time+.12)-.5;
  let two=fract(t-.68*time+.68)-.5;
  let three=fract(t-.56*time+.35)-.5;
- let a=1.-smoothstep(.01,.136,abs(one));
- let b=1.-smoothstep(.03,.208,abs(two));
+ let a=1.-smoothstep(.01,.091,abs(one));
+ let b=1.-smoothstep(.012,.13,abs(two));
  let c=1.-smoothstep(.0,.117,abs(three));
  let rake=.019*sin(6.*t+time*1.7);
- lead=max(lead,fallLine(right-.112-.064*t-rake,.26+b*1.08,pixel)*(.38+.57*b));
+ lead=max(lead,fallLine(right-.112-.064*t-rake,.18+b*1.06,pixel)*(.38+.57*b));
  if(!side){
   lead=max(lead,fallLine(left-.27+.16*t+peel+rake,.4+a*1.18,pixel)*(.34+.66*a));
   lead=max(lead,fallLine(right-.58+.25*t*t-peel,.26+c*1.35,pixel)*(.55+.45*c));
-  lead=max(lead,fallLine(left-1.22+.24*t-rake,1.37*b,pixel)*.91);
+  lead=max(lead,fallLine(left-1.22+.24*t-rake,1.65*b,pixel)*.91);
  }
+ // Narrow strands separate at the lip and vanish into the landing spray.
+ let comb=fallLine(left-.43+.16*t+peel,.36+.72*c,pixel);
+ lead=max(lead,comb*(1.-smoothstep(.19,.62,t))*.81);
  let paper=stitch(mix(vec3f(1.37,1.63,1.78),vec3f(.42,.83,1.04),
   (.18+.59*exp(-rim*4.)+.12*sin(7.*left+peel*3.))*fade),PAPER,i.w);
  return mix(paper,penInk(),lead*fade);
@@ -523,7 +526,7 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
   // The crest of each fan lifts in an open, tapering arc.
   let x=i.uv.x;
   let gap=i.uv.y-.36+1.84*x*x-.21*x;
-  let crest=fallLine(gap,1.3-.94*x,max(.001,fwidth(gap)))*(1.-smoothstep(.42,.79,abs(x)));
+  let crest=fallLine(gap,1.68-1.26*x,max(.001,fwidth(gap)))*(1.-smoothstep(.42,.79,abs(x)));
   let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
   let froth=select(vec3f(1.37,1.57,1.71),vec3f(1.),frame.mode.x<=0.);
   return vec4f(mix(froth,vec3f(.09,.07,.08),crest)*.53,(i.opacity-4.)*max(crest,body));
