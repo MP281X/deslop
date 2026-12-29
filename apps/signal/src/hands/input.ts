@@ -344,7 +344,8 @@ export class Input {
 		if (mark?.id !== event.pointerId) return
 		this.taken = Option.none()
 		const tap = !options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= HOOK_HOLD.slop
-		if (mark.mode === GrabHit.Button) {
+		const heldTarget = mark.mode === GrabHit.Target && tap && event.timeStamp - mark.at >= HOOK_HOLD.target
+		if (mark.mode === GrabHit.Button || heldTarget) {
 			if (!this.pulls && tap) this.on(Press.Hook, {at: event.timeStamp, down: true})
 			if (this.pulls || tap) this.on(Press.Hook, {at: event.timeStamp, down: false})
 			else this.grab.leave()

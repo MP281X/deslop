@@ -240,12 +240,13 @@ export class Lobby {
 	private remember(slot: number, key: string, name: string) {
 		if (String.isEmpty(key)) return
 		const view = this.game.v[slot]
-		if (view?.on !== true || view.dead) return
-		const at: SpawnPoint = {x: view.x, y: view.y, yaw: view.yaw, z: view.z}
+		if (view?.on !== true) return
+		const spot: SpawnPoint = {x: view.x, y: view.y, yaw: view.yaw, z: view.z}
 		const friend = this.game.friends[slot]
+		const calm = friend?.calm ?? spot
 		MutableHashMap.set(this.remembered, key, {
-			at,
-			calm: friend?.calm ?? at,
+			at: view.dead ? calm : spot,
+			calm,
 			colour: friend?.colour ?? -1,
 			expiresAt: this.clock + REMEMBER,
 			name

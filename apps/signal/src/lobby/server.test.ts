@@ -778,6 +778,27 @@ describe('one lobby', () => {
 		assert.isAtMost(fromSaved, 36)
 	})
 
+	it('preserves the last calm spot when disconnecting while down and returning after the seat lease', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-downed', silent)
+		lobby.hear(0, walking(1))
+		const hero = Option.getOrThrow(lobby.game.m.fighter(0))
+		const calmY = lobby.game.land.floor(1, 50, 10)
+		hero.place.x = 1
+		hero.place.z = 50
+		hero.place.y = calmY
+		lobby.game.read()
+		lobby.game.friends[0]?.rest(Option.getOrThrow(Array.get(lobby.game.v, 0)))
+		hero.hp = 0
+		lobby.game.read()
+		lobby.disconnect(0, silent, {lost: false})
+		lobby.wake(60 * HZ)
+		const slot = Option.getOrThrow(lobby.connect('friend-downed', silent))
+		const returned = Option.getOrThrow(Array.get(lobby.game.v, slot))
+		assert.closeTo(returned.x, 1, 1)
+		assert.closeTo(returned.z, 50, 1)
+	})
+
 	it('resumes the fight and keeps the right seat when friends return in reverse order', () => {
 		const lobby = newLobby(1)
 		lobby.connect('friend-alpha', silent)
