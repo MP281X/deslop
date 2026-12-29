@@ -12,8 +12,8 @@ import {ACTORS, FRIENDS} from '#rules/wire.ts'
 
 const TURN = 0.0072
 const TILT = 11 * RAD
-const UP = -14 * RAD
-const DOWN = 40 * RAD
+export const PITCH_UP = -14 * RAD
+export const PITCH_DOWN = 40 * RAD
 const SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 function range(hero: Fighter, enemy: Fighter) {
@@ -32,6 +32,8 @@ export class Tracking {
 	private pick = -1
 	private cycle = 0
 	private hid = 0
+	// Seconds remaining during which camera elasticity yields to manual camera input.
+	private manualTimer = 0
 	private arc = Option.none<{by: number; from: number; tilting: number; time: number}>()
 	pitch = TILT
 	lock = Option.none<Fighter>()
@@ -45,11 +47,20 @@ export class Tracking {
 		return Option.match(this.lock, {onNone: Function.constant(-1), onSome: enemy => enemy.slot})
 	}
 
+	get manual() {
+		return this.manualTimer > 0
+	}
+
+	yieldManual(dt: number) {
+		if (this.manualTimer > 0) this.manualTimer = clamp(this.manualTimer - dt, 0, 2)
+	}
+
 	reset(yaw: number) {
 		this.yaw = yaw
 		this.pitch = TILT
 		this.arc = Option.none()
 		this.lock = Option.none()
+		this.manualTimer = 0
 	}
 	turn(input: {
 		readonly pick?: number
@@ -63,8 +74,9 @@ export class Tracking {
 		this.cycle = input.wheel
 		if (input.x === 0 && input.y === 0) return
 		this.arc = Option.none()
+		this.manualTimer = 1.2
 		this.yaw = bearing(this.yaw - input.x * TURN)
-		this.pitch = clamp(this.pitch + input.y * TURN * 0.6, UP, DOWN)
+		this.pitch = clamp(this.pitch + input.y * TURN * 0.6, PITCH_UP, PITCH_DOWN)
 	}
 	choose(player: Player, dt: number) {
 		this.select(player, dt)

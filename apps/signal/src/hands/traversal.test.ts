@@ -1,0 +1,131 @@
+import {assert, describe, it} from '@effect/vitest'
+
+import {Function, MutableRef, Option} from 'effect'
+
+import {Camera} from './camera.ts'
+import {BASE_FOV, RAD} from './framing.ts'
+import {Touch} from './touch.ts'
+import {shortcut} from './waiting.ts'
+
+import {Game} from '#rules/game.ts'
+import {createTestLand} from '#rules/land.ts'
+import {forRange} from '#rules/math.ts'
+import {ActorInput, FRIENDS, HZ, RUN, Word} from '#rules/wire.ts'
+
+describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', () => {
+	it('preserves touch sprint across short thumb regrips', () => {
+		const touch = new Touch()
+		touch.resize({high: 678, left: 0, low: 0, right: 0, top: 0, wide: 466})
+		// Land left thumb and push past sprint threshold (PAST.most = 84 pt).
+		touch.down({at: 100, id: 1, still: false, x: 100, y: 560})
+		touch.move({at: 150, id: 1, x: 100, y: 460})
+		touch.tick(150)
+		assert.isAbove(Math.hypot(touch.stick.x, touch.stick.y), 1.1)
+		// Lift thumb for 150 ms and land nearby (short regrip).
+		touch.up({at: 200, id: 1, x: 100, y: 460}, {lost: false})
+		touch.tick(200)
+		touch.down({at: 350, id: 2, still: false, x: 108, y: 465})
+		touch.tick(350)
+		assert.isAbove(Math.hypot(touch.stick.x, touch.stick.y), 1.1)
+	})
+
+	it('treats Ctrl+W and Ctrl+Space as browser/OS shortcuts while leaving Shift free for sprint', () => {
+		assert.isTrue(shortcut({altKey: false, ctrlKey: true, key: 'w', metaKey: false}))
+		assert.isTrue(shortcut({altKey: false, ctrlKey: true, key: ' ', metaKey: false}))
+		assert.isFalse(shortcut({altKey: false, ctrlKey: false, key: 'Shift', metaKey: false}))
+	})
+
+	it('applies speed-coupled FOV breath, arm pull-back, look-ahead, touchdown dip and slope pitch drift cleanly', () => {
+		const land = {
+			...createTestLand(),
+			floor: (_x: number, z: number) => z * 0.3,
+			ground: (_x: number, z: number) => z * 0.3,
+			near: () => []
+		}
+		const game = new Game(land)
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		game.join(FRIENDS, Option.some({x: 0, y: 3, yaw: Math.PI, z: 10}))
+		const me = Option.getOrThrow(game.m.fighter(0))
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+		const player = Option.some({foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity})
+		const camera = new Camera(land)
+		camera.step(1 / 60, player, 16 / 9)
+		assert.closeTo(camera.view.fov, BASE_FOV, 1e-4)
+
+		// 1. Sprinting widens FOV up toward +3.5 deg and drifts uphill pitch without mutating track.pitch.
+		const startPitch: number = camera.track.pitch
+		const input = new ActorInput()
+		input.z = RUN
+		forRange(0, 45, () => {
+			game.step([input])
+			game.step([input])
+			camera.step(1 / 60, player, 16 / 9)
+		})
+		assert.isAbove(camera.view.fov, BASE_FOV + 2.5 * RAD)
+		assert.isAtMost(camera.view.fov, BASE_FOV + 3.6 * RAD)
+		assert.strictEqual(camera.track.pitch, startPitch)
+		// Uphill pitch drift tilts look slightly higher (less negative view.pitch).
+		assert.isAbove(camera.view.pitch, -startPitch + 0.5 * RAD)
+
+		// 2. Manual camera input yields drift immediately.
+		camera.track.turn({toggle: false, wheel: 0, x: 5, y: 0})
+		camera.step(1 / 60, player, 16 / 9)
+		assert.strictEqual(camera.view.fov, BASE_FOV)
+		assert.strictEqual(camera.view.pitch, -camera.track.pitch)
+		forRange(0, 75, () => {
+			camera.step(1 / 60, player, 16 / 9)
+		})
+
+		// 3. Dash widens FOV toward +5 deg.
+		input.word = Word.Dodge
+		game.step([input])
+		input.done()
+		forRange(0, 10, () => {
+			game.step([input])
+			game.step([input])
+			camera.step(1 / 60, player, 16 / 9)
+		})
+		assert.isAbove(camera.view.fov, BASE_FOV + 3.8 * RAD)
+
+		// 4. Lock-on zeroes FOV breath and camera elasticity.
+		camera.track.lock = Option.some(foe)
+		camera.step(1 / 60, player, 16 / 9)
+		assert.strictEqual(camera.view.fov, BASE_FOV)
+
+		// 5. Reduced-motion (calm) tones down FOV breath and zeroes slope drift.
+		camera.track.lock = Option.none()
+		const calmCam = new Camera(land)
+		calmCam.step(1 / 60, player, 16 / 9, [], {calm: true})
+		me.velocity.put(0, 0, 8.9)
+		forRange(0, 45, () => {
+			calmCam.step(1 / 60, player, 16 / 9, [], {calm: true})
+		})
+		assert.isBelow(calmCam.view.fov, BASE_FOV + RAD)
+		assert.closeTo(calmCam.view.pitch, -calmCam.track.pitch, 1e-3)
+
+		// 6. Vertical touchdown dip fires on landing when unlocked.
+		const flat = {...createTestLand(), floor: Function.constant(0), ground: Function.constant(0), near: () => []}
+		const dropGame = new Game(flat)
+		dropGame.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		const jumper = Option.getOrThrow(dropGame.m.fighter(0))
+		const dropPlayer = Option.some({foe: () => Option.none(), land: flat, me: jumper, untilRise: Infinity})
+		const dropCam = new Camera(flat)
+		dropCam.step(1 / 60, dropPlayer, 16 / 9)
+		const restingEyeY: number = dropCam.view.eye.y
+		jumper.alt = 0.2
+		jumper.vy = -8
+		dropCam.step(1 / 60, dropPlayer, 16 / 9)
+		jumper.alt = 0
+		jumper.vy = 0
+		const lowestEyeY = MutableRef.make(restingEyeY)
+		forRange(0, 12, () => {
+			dropCam.step(1 / 60, dropPlayer, 16 / 9)
+			if (dropCam.view.eye.y < lowestEyeY.current) lowestEyeY.current = dropCam.view.eye.y
+		})
+		assert.isBelow(lowestEyeY.current, restingEyeY - 0.04)
+		forRange(0, HZ, () => {
+			dropCam.step(1 / 60, dropPlayer, 16 / 9)
+		})
+		assert.closeTo(dropCam.view.eye.y, restingEyeY, 0.05)
+	})
+})

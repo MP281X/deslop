@@ -6,6 +6,8 @@ import {Array, Function, Number, Option, Struct, Tuple} from 'effect'
 
 import type {Scenery} from '#hands/city-view.ts'
 import {indexFaces} from '#render/faces.ts'
+import {stagedRain} from '#render/hour.ts'
+import {gustOf} from '#render/storm.ts'
 import type {DrawCall, StretchRenderBody, TerrainLayer} from '#render/streams.ts'
 import {exactHypot} from '#rules/exact.ts'
 import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
@@ -232,6 +234,7 @@ export function createDevArena(): DevArena {
 		boxes: ALL_BOX_SPECS,
 		braziers: BRAZIER_COORDS,
 		encounters: [],
+		exposure: Function.constant(0),
 		floor(x, z, y) {
 			if (Math.abs(x - ox) >= HALF || Math.abs(z - oz) >= HALF) return -Infinity
 			const ground = arenaGroundHeight(x, z)
@@ -245,6 +248,7 @@ export function createDevArena(): DevArena {
 		near(x, z, radius) {
 			return Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius)
 		},
+		rain: stagedRain,
 		ride: Function.constFalse,
 		rings,
 		roof(x, z, y) {
@@ -264,9 +268,11 @@ export function createDevArena(): DevArena {
 		},
 		solids,
 		start: {foe: {x: ox, y: 0, yaw: Math.PI, z: oz + 6}, hero: {x: ox, y: 0, yaw: 0, z: oz}},
+		surface: Function.constant('stone'),
 		sweep: Function.constVoid,
 		tick: Function.constVoid,
-		water: (x, z) => (inWaterBasin(x - ox, z - oz) ? WATER_LEVEL : -Infinity)
+		water: (x, z) => (inWaterBasin(x - ox, z - oz) ? WATER_LEVEL : -Infinity),
+		wind: gustOf
 	}
 }
 

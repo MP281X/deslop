@@ -16,6 +16,20 @@ const ANSWER = ['block', 'parry', 'hurt', 'die', 'stagger', 'down', 'through']
 const CRITS = ['crit', 'critend']
 const VARY = ['cut', 'hurt', 'white', 'red']
 
+function surfaceOf(standing: readonly Standing[], slot: number, options: {readonly wet: boolean}) {
+	if (options.wet) return 'water'
+	return pipe(
+		standing,
+		Array.findFirst(one => one.body.slot === slot),
+		Option.map(one => {
+			if (one.body.waterDepth > 0.04) return 'water' as const
+			if (one.body.surface === 'sand') return 'sand' as const
+			return one.body.surface === 'earth' ? ('grass' as const) : ('stone' as const)
+		}),
+		Option.getOrElse(Function.constant('stone' as const))
+	)
+}
+
 function kindOf(standing: readonly Standing[], slot: number) {
 	return pipe(
 		standing,
@@ -99,7 +113,7 @@ export class Hearing {
 			on: kindOf(standing, event.target),
 			other: foe && Array.contains(VARY, event.n) && limit.third,
 			p: event.power,
-			surface: event.n === 'step' && wet(noise, event.x, event.z, seconds) ? 'water' : 'stone',
+			surface: event.n === 'step' ? surfaceOf(standing, tells, {wet: wet(noise, event.x, event.z, seconds)}) : 'stone',
 			target: event.target === local ? 'hero' : undefined,
 			thing: event.thing,
 			voice,

@@ -16,6 +16,7 @@ import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
 import {makeProgram} from './program.ts'
 import {Shore} from './shore.ts'
+import {Spray} from './spray.ts'
 import {Stains} from './stains.ts'
 import {Wave} from './wave.ts'
 import {makeWeather} from './weather.ts'
@@ -59,6 +60,7 @@ class Fight {
 	private readonly land: Land
 	private readonly pen: Pen
 	private readonly shore = new Shore()
+	private readonly spray: Spray
 	private waves: Wave[] = []
 	private readonly world = new World()
 	constructor(pen: Pen, land: Land, engine: Engine) {
@@ -68,6 +70,7 @@ class Fight {
 		this.cracks = new Cracks(pen, land)
 		this.flop = new Flop(pen, land, this.embers)
 		this.keyhole = new Keyhole(pen, land)
+		this.spray = new Spray(pen)
 		this.pen = pen
 		this.land = land
 	}
@@ -101,6 +104,7 @@ class Fight {
 			this.flop.hear(event, frame)
 			this.cracks.hear(event, frame)
 			this.keyhole.hear(event, frame)
+			this.spray.hear(event, frame)
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
 		}
 	}
@@ -133,8 +137,10 @@ class Fight {
 		this.keyhole.draw(frame)
 		for (const one of frame.standing) {
 			if (one.body.kind.glides && !frame.calm) this.embers.shed(one, frame.wall, frame.seconds)
+			this.spray.shed(one, frame.wall, frame.seconds, {calm: frame.calm})
 		}
 		this.embers.draw(frame.wall)
+		this.spray.draw(frame.wall)
 		this.impacts.draw(frame)
 		for (const one of frame.standing) {
 			const blade = this.blade(one.body)

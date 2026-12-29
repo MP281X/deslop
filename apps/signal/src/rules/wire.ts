@@ -26,6 +26,7 @@ const LOCK = FLAGS * 16
 
 // How far the stick leans when he is to run: past its edge.
 export const RUN = 1.25
+export const SPRINT_SPEED = 8.9
 
 export const Word = {
 	Charge: 3,

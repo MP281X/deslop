@@ -3,6 +3,7 @@
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Act} from './act.ts'
+import {MAX_JUMP_REDIRECT, RISE} from './body.ts'
 import {Course} from './course.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -12,7 +13,7 @@ import type {Pose} from './motion.ts'
 import {Passage, shoulderOf} from './passage.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, FRIENDS, RINGS} from './wire.ts'
+import {ACTORS, FRIENDS, RINGS, SPRINT_SPEED} from './wire.ts'
 
 // Seconds until the hook bites.
 const OUT = 0.045
@@ -22,8 +23,10 @@ const PATIENCE = 1.5
 const ROPE = {least: 3, prey: 18, ring: 22} as const
 // Metres a second at most.
 const TOP = 17
-// Metres a second when he stands again.
+// Metres a second when he stands again, and full sprint carry off an iron ring.
 const LAST = 3
+// Seconds before ring arrival in which a jump press buffers a lip point-launch vault.
+const LAUNCH_WINDOW = 0.28
 // Metres a second squared until he is that fast, and in a turn: the picture follows him, thrown about less than by a dash.
 const GROWS = 55
 // Metres a second squared until he stands.
@@ -57,6 +60,8 @@ export class Hook {
 	private readonly land: Land
 	// He lies there and is drawn as he lies.
 	private limp = false
+	// Seconds remaining for a buffered ring-lip point-launch vault.
+	private launchTimer = 0
 	private readonly other: (slot: number) => Option.Option<Fighter>
 	// It has bitten.
 	private out = false
@@ -131,6 +136,11 @@ export class Hook {
 	// A flight to a ring is not left: beside its landing there may be no way back.
 	get fixed() {
 		return this.fighter.act.hauls && this.who >= RINGS
+	}
+
+	// Buffer a lip point-launch vault during a ring grapple.
+	queueLaunch() {
+		if (this.fixed) this.launchTimer = LAUNCH_WINDOW
 	}
 
 	private get left() {
@@ -266,6 +276,7 @@ export class Hook {
 		this.who = -1
 		this.by = -1
 		this.limp = false
+		this.launchTimer = 0
 	}
 
 	// On his feet: his arm goes with the rope while somebody comes, and what the flight did to his body fades.
@@ -354,6 +365,7 @@ export class Hook {
 	travel(dt: number) {
 		const act: Act = this.fighter.act
 		act.t += dt
+		if (this.launchTimer > 0) this.launchTimer = larger(0, this.launchTimer - dt)
 		this.fighter.hang(dt)
 		if (act.hauls) this.arm = 1 - (1 - this.arm) * exactExp(-dt * 48)
 		else this.hold(this.by)
@@ -473,11 +485,15 @@ export class Hook {
 
 	// One step along the curve: evenly faster, evenly slower, and no faster than its tightest turn is comfortable.
 	private advance(dt: number) {
+		const endSpeed =
+			this.fixed && (exactHypot(this.fighter.want.x, this.fighter.want.z) > 0.3 || this.launchTimer > 0)
+				? SPRINT_SPEED
+				: LAST
 		this.speed = smaller(
 			smaller(smaller(TOP, Math.sqrt(GROWS / larger(this.course.tight, 1e-6))), this.speed + GROWS * dt),
-			Math.sqrt(LAST * LAST + 2 * BRAKE * larger(0, this.left))
+			Math.sqrt(endSpeed * endSpeed + 2 * BRAKE * larger(0, this.left))
 		)
-		return this.course.move(this.speed * dt, this.spot)
+		return this.course.move(smaller(this.left, this.speed * dt), this.spot)
 	}
 
 	private pull(dt: number) {
@@ -487,19 +503,53 @@ export class Hook {
 		v.z = (to.z - this.fighter.place.z) / dt
 		this.fighter.vy = (to.y - (this.fighter.place.y + this.fighter.alt)) / dt
 		this.fighter.ground.hang(to)
-		if (this.left <= 0) this.arrive()
+		if (this.left <= 0 || this.metEnemy()) this.arrive()
 	}
 
-	// There, on his feet. A light enemy that was drawn stands open.
+	// A closing enemy may reach the end of the rope before we do. Only land early on safe footing.
+	private metEnemy() {
+		const foe = Option.getOrUndefined(this.hauled)
+		if (Predicate.isUndefined(foe) || this.fighter.alt > 0.4 || this.fighter.place.distance(foe.place) > ARM) {
+			return false
+		}
+		this.passage.gather(this.fighter.place)
+		return Option.isSome(this.passage.stands(this.fighter.place))
+	}
+
+	// Follow the rope out over the lip, with at most the same redirect as a running jump.
+	private flow(wish: number) {
+		const v = this.fighter.velocity
+		const flight = this.flat > 0.2 ? exactAtan2(v.x, v.z) : this.fighter.yaw
+		const turn = wish > 0.3 ? wrap(exactAtan2(this.fighter.want.x, this.fighter.want.z) - flight) : 0
+		const heading = flight + clamp(turn, -MAX_JUMP_REDIRECT, MAX_JUMP_REDIRECT)
+		this.fighter.hurry = 1
+		this.fighter.sprint = larger(this.fighter.sprint, 0.7)
+		v.x = exactSin(heading) * SPRINT_SPEED
+		v.z = exactCos(heading) * SPRINT_SPEED
+	}
+
 	private arrive() {
-		const v: Vec = this.fighter.velocity
-		v.scale(LAST / larger(LAST, this.flat))
+		const wish = exactHypot(this.fighter.want.x, this.fighter.want.z)
+		const launch = this.fixed && this.launchTimer > 0
+		const opens = this.by >= 0 && this.fighter.kind.foe
+		if (launch || (this.fixed && wish > 0.3)) this.flow(wish)
+		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
+		else this.fighter.velocity.scale(LAST / larger(LAST, this.flat))
 		this.fighter.gain.put(0, 0, 0)
 		this.fighter.contact.trust(this.fighter.place)
-		this.fighter.vy = -LAST
-		this.fighter.touchdown()
+		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.
+		if (launch) {
+			this.fighter.alt = larger(this.fighter.alt, 0.05)
+			this.fighter.vy = RISE * 1.15
+			this.fighter.coyote = 0
+			this.fighter.toeCaught = false
+			this.fighter.start('leap')
+			this.fighter.tell('jump', this.fighter.place, 1)
+		} else {
+			this.fighter.vy = -LAST
+			this.fighter.touchdown()
+		}
 		this.fighter.ground.alight()
-		const opens = this.by >= 0 && this.fighter.kind.foe
 		this.drop()
 		if (opens) this.fighter.start('broken')
 	}
@@ -565,6 +615,7 @@ export class Hook {
 	keep(tape: Tape) {
 		this.arm = tape.num(this.arm)
 		this.by = tape.num(this.by)
+		this.launchTimer = tape.num(this.launchTimer)
 		this.since = tape.num(this.since)
 		this.speed = tape.num(this.speed)
 		this.tip = tape.num(this.tip)

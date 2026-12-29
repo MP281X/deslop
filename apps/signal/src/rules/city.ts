@@ -5,13 +5,14 @@ import {Array, Function, MutableHashMap, Number, Option, Predicate, pipe} from '
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT} from './land.ts'
 import type {Land, LandStart, Ride, Encounter} from './land.ts'
-import {f32, f64, forRange, isFiniteNumber, larger, nearbyCells, smaller} from './math.ts'
+import {clamp, f32, f64, forRange, isFiniteNumber, larger, nearbyCells, smaller, smooth} from './math.ts'
 import {Parcel} from './parcel.ts'
 import {RINGS, SWORD} from './rings.ts'
 import {Road} from './road.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
 import type {Vec} from './vector.ts'
+import {WIND_UNIT, gustAt, rainAt} from './weather.ts'
 
 const EMPTY = -1e6
 const SIDE = 6
@@ -241,7 +242,9 @@ export class City implements Land {
 	ride(at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) {
 		return this.road.ride(at.x, at.y, at.z, this.ground(at.x, at.z), out)
 	}
+	readonly rain = rainAt
 	readonly water = Function.constant(0)
+	readonly wind = gustAt
 	constructor(buffer: ArrayBuffer) {
 		const plan = new Parcel(buffer)
 		const names = plan.names()
@@ -342,6 +345,33 @@ export class City implements Land {
 				0.8 >
 			0.92
 		)
+	}
+	surface(x: number, z: number, y: number) {
+		if (
+			Array.some(this.encounters, fight => fight.sand && exactHypot(x - fight.at.x, z - fight.at.z) < fight.radius + 6)
+		) {
+			return 'sand' as const
+		}
+		if (this.road.line.metres(x, z) <= 104.5) return 'stone' as const
+		const soil = this.soil.ground(x, z)
+		if (Math.abs(y - soil) > 0.15) return 'stone' as const
+		const cell = this.cellAt(x, z)
+		if (Predicate.isNotUndefined(cell) && cell.ground(x, z, soil) > soil + 0.08) return 'stone' as const
+		return y <= 2.2 ? ('sand' as const) : ('earth' as const)
+	}
+	exposure(x: number, z: number, y: number) {
+		const metres = this.road.line.metres(x, z)
+		const strait = smooth(metres, 200, 235) * (1 - smooth(metres, 415, 455))
+		const high = smooth(y, 14, 34)
+		const open = larger(strait * 0.9, high * 0.85)
+		if (open <= 0.01) return 0
+		const upX = x - WIND_UNIT.x * 2.2
+		const upZ = z - WIND_UNIT.z * 2.2
+		const sheltered = Array.some(
+			this.near(upX, upZ, 1.8),
+			wall => wall.y1 > y + 1.4 && wall.y0 <= y + 1.6 && wall.beside(upX, upZ, 1.4)
+		)
+		return clamp(open * (sheltered ? 0.3 : 1))
 	}
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)

@@ -435,10 +435,16 @@ export class Bearing {
 		const runs = this.body.act.on
 			? 0
 			: bySpeed(this.body.feet.pace, LEAN) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
+		const grade =
+			flat > 0.2 && !this.body.act.on && this.body.alt <= 0 && !this.body.kind.foe
+				? (this.body.velocity.x * this.body.ground.rail.x + this.body.velocity.z * this.body.ground.rail.z) / flat
+				: 0
+		const slopeLean = clamp(grade * 0.26, -0.1, 0.18) * this.body.envBlend * smooth(flat, 1.5, 5.5)
 		const towards =
 			this.body.contact.press * -(this.body.contact.pressed.x * s + this.body.contact.pressed.z * c) * 0.14 +
 			this.body.dash * larger(-0.12, exactCos(this.body.act.dir) * 0.5) +
-			(1 - this.body.dash) * clamp(runs + (ahead < 0 ? ahead * 0.1 : smaller(ahead, 1.3) * 0.36), -0.3, 0.62)
+			(1 - this.body.dash) *
+				clamp(runs + slopeLean + (ahead < 0 ? ahead * 0.1 : smaller(ahead, 1.3) * 0.36), -0.3, 0.62)
 		const over =
 			this.body.contact.press * (this.body.contact.pressed.x * c - this.body.contact.pressed.z * s) * 0.3 -
 			this.body.dash * exactSin(this.body.act.dir) * 0.5 +

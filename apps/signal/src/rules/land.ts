@@ -1,6 +1,6 @@
 // Continuous land contract shared by server, phone, moves, camera and stretches (cast/walk/contract.md).
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
-import {Array, Function, MutableRef, Number, Predicate} from 'effect'
+import {Array, Function, MutableRef, Number, Predicate, Schema} from 'effect'
 
 import {exactHypot, exactSin, exactTan} from './exact.ts'
 import {forRange} from './math.ts'
@@ -8,6 +8,7 @@ import type {Vec3} from './math.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
+import {gustAt, rainAt} from './weather.ts'
 
 const TEST_WIDE = 6
 const RAD = Math.PI / 180
@@ -36,6 +37,9 @@ export function ironRing(at: Vec3, to: Vec3): IronRing {
 	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
 }
 
+export type SurfaceKind = typeof SurfaceKind.Type
+export const SurfaceKind = Schema.Literals(['earth', 'sand', 'stone'])
+
 // A place for a fight, and which kind of enemy stands there.
 export type Encounter = {
 	readonly at: SpawnPoint
@@ -48,21 +52,29 @@ export type Encounter = {
 export type Land = {
 	readonly back: (at: Vec) => boolean
 	readonly encounters: readonly Encounter[]
+	// Exposed cliff/bridge wind factor from 0 (sheltered) to 1 (open ridge/bridge).
+	readonly exposure: (x: number, z: number, y: number) => number
 	// The highest place to stand on up to a step above `y`: minus infinity over a void, infinity inside the earth.
 	readonly floor: (x: number, z: number, y: number) => number
 	// The bare ground, with nothing built on it.
 	readonly ground: (x: number, z: number) => number
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
+	// Deterministic rain intensity (0..1) on the shared weather clock.
+	readonly rain: (seconds: number) => number
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
 	// Too smooth to stand on where it is steep.
 	readonly slick: (x: number, z: number, y: number) => boolean
 	readonly start: LandStart
+	// Physical ground material underfoot.
+	readonly surface: (x: number, z: number, y: number) => SurfaceKind
 	readonly sweep: (at: Vec, alt: number) => void
 	readonly tick: (tick: number) => void
 	// The height of the water there, minus infinity where there is none.
 	readonly water: (x: number, z: number) => number
+	// Deterministic wind gust intensity (0..1) on the shared weather clock.
+	readonly wind: (seconds: number) => number
 }
 
 function profileHeight(z: number) {
@@ -123,6 +135,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	return {
 		back: Function.constFalse,
 		encounters: [],
+		exposure: Function.constant(0),
 		floor(x, z, y) {
 			const ground = testGroundHeight(x, z)
 			const ceiling = y + STEP_HEIGHT
@@ -136,14 +149,17 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		ground: testGroundHeight,
 		near: (x, z, radius) =>
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
+		rain: rainAt,
 		ride: Function.constFalse,
 		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
 		roof: Function.constant(Infinity),
 		slick: Function.constFalse,
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
+		surface: Function.constant('stone'),
 		sweep: Function.constVoid,
 		tick: Function.constVoid,
-		water: () => -Infinity
+		water: () => -Infinity,
+		wind: gustAt
 	}
 }

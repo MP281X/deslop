@@ -12,7 +12,8 @@ import type {Doing} from './mates.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {AdminAction} from '#lobby/contract.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
-import {staged} from '#render/hour.ts'
+import {staged, stagedRain} from '#render/hour.ts'
+import {gustOf} from '#render/storm.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {KindName} from '#rules/body.ts'
 import {City} from '#rules/city.ts'
@@ -36,6 +37,8 @@ const MATES = 7
 // The real land without its encounters, used only for Lisbon benchmark runs.
 class Ground extends City {
 	override readonly encounters: readonly Encounter[] = []
+	override readonly rain = stagedRain
+	override readonly wind = gustOf
 }
 
 export class Practice implements FriendsSession {

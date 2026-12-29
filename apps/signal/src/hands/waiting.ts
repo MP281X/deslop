@@ -3,9 +3,21 @@ import {Array, MutableHashMap, Option} from 'effect'
 
 const EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const
 
-// A system shortcut can swallow the release of a key that was already down. Control is none: it runs.
-export function shortcut(event: KeyboardEvent) {
-	return event.metaKey || event.altKey || event.key === 'Meta' || event.key === 'Alt'
+// A system shortcut can swallow the release of a key that was already down. Control/Meta/Alt are always browser/OS shortcuts.
+export function shortcut(event: {
+	readonly altKey: boolean
+	readonly ctrlKey: boolean
+	readonly key: string
+	readonly metaKey: boolean
+}) {
+	return (
+		event.ctrlKey ||
+		event.metaKey ||
+		event.altKey ||
+		event.key === 'Control' ||
+		event.key === 'Meta' ||
+		event.key === 'Alt'
+	)
 }
 
 // A pointer can expire before its first event is replayed after loading.

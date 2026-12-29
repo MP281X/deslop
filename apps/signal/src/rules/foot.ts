@@ -749,7 +749,11 @@ export class Foot {
 			this.trail > 0.8
 				? (exactPow(u, 1.35) * exactPow(rest, 1.55)) / 0.1349
 				: (exactPow(u, 1.3) * exactPow(rest, 1.7)) / 0.1253
-		this.ankle.y += (this.height + 0.7 * larger(0, this.to.y - this.ball.y)) * arc
+		const wadeLift =
+			!this.body.kind.foe && this.body.waterDepth > 0.04
+				? 1 + 0.35 * smooth(this.body.waterDepth, 0.04, 0.65) * this.body.envBlend
+				: 1
+		this.ankle.y += (this.height * wadeLift + 0.7 * larger(0, this.to.y - this.ball.y)) * arc
 		const ceiling = hip.y - lerp(0.46, 0.33, smooth(this.gait.pace, 3.5, 6)) * this.body.k
 		if (this.ankle.y > ceiling) this.ankle.y = ceiling + 0.1 * (1 - exactExp((ceiling - this.ankle.y) / 0.1))
 		this.clearHip(hip)

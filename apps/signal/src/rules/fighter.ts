@@ -195,6 +195,12 @@ export class Fighter extends Body {
 		this.least = least
 	}
 
+	get inCombat() {
+		if (this.locked || !this.act.on) return this.locked
+		if (this.act.name === 'leap' || this.act.name === 'thud') return false
+		return !(this.act.hauls && this.hook.fixed)
+	}
+
 	get range() {
 		return exactHypot(this.place.x - this.foe.place.x, this.place.z - this.foe.place.z)
 	}
@@ -427,14 +433,14 @@ export class Fighter extends Body {
 		)
 	}
 
-	advance(dt: number) {
+	advance(dt: number, clock = this.clock) {
 		this.last = dt
 		if (this.slow > 0) {
 			this.last *= this.slow > 0.016 ? 0.02 : lerp(1, 0.02, this.slow / 0.016)
 			this.slow -= dt
 		}
 		this.feel(dt)
-		this.step(this.last, dt)
+		this.step(this.last, dt, clock)
 		this.steel -= this.last
 		this.steady(this.last)
 	}

@@ -43,9 +43,9 @@ const PAD = [
 	{at: 11, press: Press.Lock},
 	{at: 10, press: Press.Run}
 ] as const
-// Milliseconds within which Control let go again was tapped.
+// Milliseconds within which Shift let go again was tapped to toggle sprint.
 const TAP = 250
-const KEYS = HashMap.make(['KeyQ', Press.Lock], ['ShiftLeft', Press.Dodge], ['Space', Press.Jump], ['KeyE', Press.Hook])
+const KEYS = HashMap.make(['KeyQ', Press.Lock], ['KeyF', Press.Dodge], ['Space', Press.Jump], ['KeyE', Press.Hook])
 const WALK = HashMap.make(
 	['KeyW', {x: 0, y: 1}],
 	['KeyA', {x: -1, y: 0}],
@@ -78,7 +78,7 @@ export class Input {
 		return this.device !== 'touch'
 	}
 	private wheel = 0
-	// Control, which every key and every move of the mouse tells anew: its release may be lost.
+	// Shift, which every key and every move of the mouse tells anew: its release may be lost.
 	private runs = false
 	// Tapped, he runs on with nothing held: until he stands, strikes, is hit or it is tapped again.
 	private runsOn = false
@@ -242,8 +242,8 @@ export class Input {
 
 	adopt(waiting: Waiting) {
 		const pending = waiting()
-		for (const key of pending.keys) if (HashMap.has(WALK, key.code)) this.key(key)
-		this.runs = Array.some(pending.keys, key => key.key === 'Control')
+		for (const key of pending.keys) if (HashMap.has(WALK, key.code) || key.code === 'Space') this.key(key)
+		this.runs = Array.some(pending.keys, key => key.key === 'Shift')
 		for (const finger of pending.fingers) {
 			if (Option.isNone(this.touch.find(finger.down.pointerId))) this.land(finger.down)
 			if (finger.latest !== finger.down) this.move(finger.latest)
@@ -255,7 +255,7 @@ export class Input {
 		if (event.pointerType === 'mouse') {
 			this.device = 'keys'
 			this.focus = true
-			this.runs = event.ctrlKey
+			this.runs = event.shiftKey
 			this.mouse(event.buttons, event.timeStamp)
 			if (document.pointerLockElement !== this.canvas && Predicate.hasProperty(this.canvas, 'requestPointerLock')) {
 				this.run(
@@ -298,7 +298,7 @@ export class Input {
 	}
 	private move(event: PointerEvent) {
 		if (event.pointerType === 'mouse') {
-			this.runs = event.ctrlKey
+			this.runs = event.shiftKey
 			if (this.clicked !== 0 && this.clicked !== event.buttons) this.mouse(event.buttons, event.timeStamp)
 			if (document.pointerLockElement === this.canvas && !hand.open) this.mouseTurn(event)
 			return
@@ -382,7 +382,7 @@ export class Input {
 			return
 		}
 		const held = this.runs
-		this.runs = event.ctrlKey
+		this.runs = event.shiftKey
 		if (
 			event.type === 'keydown' &&
 			(event.repeat ||
@@ -391,7 +391,12 @@ export class Input {
 		) {
 			return
 		}
-		if (event.key === 'Control') this.control(event, {held})
+		if (event.key === 'Shift') {
+			event.preventDefault()
+			this.device = 'keys'
+			this.shiftKey(event, {held})
+			return
+		}
 		const press = HashMap.get(KEYS, event.code)
 		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'KeyC') return
 		event.preventDefault()
@@ -409,9 +414,9 @@ export class Input {
 		})
 	}
 
-	private control(event: KeyboardEvent, options: {readonly held: boolean}) {
-		// The other Control changes nothing.
-		if (event.type === 'keydown' ? options.held : event.ctrlKey) return
+	private shiftKey(event: KeyboardEvent, options: {readonly held: boolean}) {
+		// The other Shift changes nothing.
+		if (event.type === 'keydown' ? options.held : event.shiftKey) return
 		if (event.type === 'keyup') {
 			this.runsOn = event.timeStamp - this.tapped < TAP && this.moves
 			return
@@ -433,7 +438,12 @@ export class Input {
 
 	private button(name: number, at: number, state: {readonly down: boolean}) {
 		if (name === Press.Run) {
-			if (state.down) this.runsOn = !this.runsOn && this.moves
+			if (state.down) {
+				MutableHashSet.add(this.active, Press.Run)
+				this.runsOn = !this.runsOn && this.moves
+			} else {
+				MutableHashSet.remove(this.active, Press.Run)
+			}
 			return
 		}
 		if (state.down && (name === Press.Cut || name === Press.Load || name === Press.Parry)) {
@@ -511,11 +521,21 @@ export class Input {
 		if (this.stood > 150) this.runsOn = false
 	}
 
-	// Right and ahead, to 1, and past it when he is to run: with Control or the left stick's button, or when a dash is held on.
+	// Right and ahead, to 1, and past it when he is to run: with Shift, the left stick's button, or when a dash is held on.
 	get stick() {
 		const leaning = this.leaning()
 		const long = Math.hypot(leaning.x, leaning.y)
-		if (long < 0.1 || !(this.runs || this.runsOn || MutableHashSet.has(this.active, Press.Dodge))) return leaning
+		if (
+			long < 0.1 ||
+			!(
+				this.runs ||
+				this.runsOn ||
+				MutableHashSet.has(this.active, Press.Run) ||
+				MutableHashSet.has(this.active, Press.Dodge)
+			)
+		) {
+			return leaning
+		}
 		return {x: (leaning.x / long) * RUN, y: (leaning.y / long) * RUN}
 	}
 

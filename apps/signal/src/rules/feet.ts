@@ -7,7 +7,7 @@ import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {Foot} from './foot.ts'
 import {bySpeed} from './gait.ts'
 import type {Curve} from './gait.ts'
-import {clamp, larger, smaller, smooth, wrap} from './math.ts'
+import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
@@ -84,6 +84,11 @@ export class Feet {
 		}
 	}
 
+	private wadeStride() {
+		if (this.body.kind.foe || this.body.waterDepth <= 0.04) return 1
+		return 1 + lerp(0.12, 0.26, smooth(this.body.waterDepth, 0.04, 0.65)) * this.body.envBlend
+	}
+
 	// Time and speed of the gait, and whether he stands, goes or follows a move.
 	walk(dt: number) {
 		const long = exactHypot(this.body.contact.way.x, this.body.contact.way.z)
@@ -106,7 +111,8 @@ export class Feet {
 			bySpeed(pace, STRIDE) *
 			Math.sqrt(this.body.k) *
 			(this.body.act.on && !act.on ? 0.85 : 1) *
-			(1 + this.body.rig.build.limp * 0.4)
+			(1 + this.body.rig.build.limp * 0.4) *
+			this.wadeStride()
 		this.duty = bySpeed(pace, DUTY)
 		const steps = this.mode === 'go'
 		this.swing(steps ? smooth(larger(speed, wish * 0.4), 0.1, 1.3) : 0, dt)

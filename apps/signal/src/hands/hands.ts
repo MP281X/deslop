@@ -53,7 +53,7 @@ function segmentDistance(at: {readonly x: number; readonly y: number}, seg: Lock
 // The finger a button or a key is.
 const STILL = 100
 
-// What he asks of the next steps, one a step. Its way is seen from the view, 0 ahead and above it to the right.
+// What he asks of the next steps, one a step. Dodge headings are fixed at recognition.
 type Asked = {readonly held: number; readonly way: number; readonly who: number; readonly word: number}
 
 export type Player = {
@@ -136,6 +136,7 @@ export class Hands {
 	private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
 	private readonly strokes = {chalk: new Signs(), cords: new CordStrokes(), marks: new Strokes()}
 	private readonly touch = new Touch()
+	private viewYaw = 0
 
 	constructor(options: {
 		readonly canvas: HTMLCanvasElement
@@ -199,8 +200,9 @@ export class Hands {
 		} else if (press === Press.Parry || press === Press.Jump || press === Press.Load) {
 			this.action(press, how)
 		} else if (press === Press.Dodge && how.down) {
-			const way = Math.atan2(this.ears.stick.x, this.ears.stick.y)
-			this.say(Word.Dodge, Math.hypot(this.ears.stick.x, this.ears.stick.y) > 0.1 ? way : Math.PI)
+			const stick: Input['stick'] = this.ears.stick
+			const relative = Math.hypot(stick.x, stick.y) > 0.1 ? Math.atan2(stick.x, stick.y) : Math.PI
+			this.say(Word.Dodge, this.viewYaw - relative)
 		} else if (press === Press.Hook) {
 			this.hook(how)
 		}
@@ -215,15 +217,16 @@ export class Hands {
 		this.asked = [...this.asked, {held: 0, way, who: -1, word}]
 	}
 
-	// Once a picture, before the steps of it.
-	tick(at: number, ms: number) {
+	// Once a picture, before the steps of it. Resolve dodge headings at gesture recognition before camera turn.
+	tick(at: number, ms: number, yaw: number) {
+		this.viewYaw = yaw
 		this.ears.tick(at, ms)
 		this.throw(this.grab.retry(performance.now()))
 		const heard = this.touch.glass.hear()
 		for (const said of heard) this.marks.hear(said, at)
 		this.asked = [
 			...this.asked,
-			...Array.map(heard, said => ({held: said.at - said.born, way: said.way, who: -1, word: said.word}))
+			...Array.map(heard, said => ({held: said.at - said.born, way: this.viewYaw - said.way, who: -1, word: said.word}))
 		]
 		const turn = this.ears.look()
 		const pace = 2 ** ((hand.camera - 0.5) * 2.6)
@@ -232,7 +235,8 @@ export class Hands {
 
 	// What he asks of one step, seen from the view.
 	ask(view: {readonly lock: number; readonly yaw: number}) {
-		const stick = this.ears.stick
+		this.viewYaw = view.yaw
+		const stick: Input['stick'] = this.ears.stick
 		const s = Math.sin(view.yaw)
 		const c = Math.cos(view.yaw)
 		this.input.x = s * stick.y - c * stick.x
@@ -242,7 +246,7 @@ export class Hands {
 		Option.map(Array.head(this.asked), next => {
 			this.input.word = next.word
 			this.input.held = next.held
-			this.input.way = view.yaw - next.way
+			this.input.way = next.way
 			this.input.who = next.who
 		})
 		this.asked = Array.drop(this.asked, 1)
