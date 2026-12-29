@@ -212,12 +212,15 @@
 
 		.card {
 			display: flex;
-			flex: 1 0 auto;
+			flex: 1 1 0;
 			flex-direction: column;
 			gap: 6px;
-			min-width: 210px;
+			min-width: min(100%, 260px);
 			max-width: 100%;
 			scroll-snap-align: start;
+		}
+		.card.card-fixed {
+			flex: 1 0 auto;
 		}
 		/* A finger always scrolls, whatever a variant asks for. */
 		.cards * {
@@ -258,11 +261,28 @@
 			grid-template-columns: minmax(0, 1fr);
 			align-content: start;
 			gap: 10px;
+			min-width: 0;
 		}
 		.card > .box {
 			flex: 1;
 			padding: 6px;
 			border-radius: 8px;
+		}
+		.card > .box > figure {
+			margin: 0;
+		}
+		.card > .box > p,
+		.card > .box > small,
+		.card > .box > figcaption,
+		.card > .box > figure > figcaption {
+			margin: 0;
+			padding-inline: 2px;
+			color: var(--muted-foreground);
+			font: 500 12px/16px var(--font-sans);
+			text-wrap: pretty;
+		}
+		.card > .box > figure > figcaption {
+			margin-top: 6px;
 		}
 		.good {
 			box-shadow: 0 0 0 2px var(--agent-line);
@@ -284,6 +304,14 @@
 			max-width: 100%;
 			max-height: 660px;
 			border-radius: 5px;
+		}
+		.card > .box > img,
+		.card > .box > figure > img {
+			width: 100%;
+			max-width: 100%;
+			height: auto;
+			max-height: 660px;
+			object-fit: contain;
 		}
 		:is(.box, .tile-body, .shot-media) > svg[viewBox] {
 			display: block;
@@ -400,7 +428,7 @@
 			width: 100%;
 			min-width: 0;
 		}
-		.box > .viz:not(.viz-filmstrip) {
+		body > section > .box > .viz:not(.viz-filmstrip) {
 			padding: 12px;
 			border: 1px solid var(--line);
 			border-radius: var(--r);
@@ -816,13 +844,15 @@
 			padding: 2px 8px 6px;
 			color: var(--muted-foreground);
 			font: 500 11px/15px var(--font-mono);
-			white-space: nowrap;
+			white-space: normal;
+			overflow-wrap: break-word;
 		}
 		.matrix-table tbody th {
 			padding-left: 0;
 			color: var(--foreground);
 			font: 500 12px/16px var(--font-sans);
-			white-space: nowrap;
+			white-space: normal;
+			overflow-wrap: break-word;
 		}
 		.matrix-table tbody th small {
 			display: block;
@@ -835,16 +865,25 @@
 			background: var(--mx-bg, var(--track));
 			color: var(--foreground);
 			font: 500 12px/16px var(--font-mono);
+			white-space: normal;
+			overflow-wrap: break-word;
+		}
+		.mx-cell.mx-num {
 			white-space: nowrap;
+		}
+		.mx-status {
+			display: inline-flex;
+			align-items: baseline;
+			gap: 6px;
 		}
 		.mx-dot {
 			display: inline-block;
+			flex: none;
 			width: 6px;
 			height: 6px;
-			margin-right: 6px;
 			border-radius: 999px;
 			background: var(--c, var(--tone-1));
-			vertical-align: 1px;
+			transform: translateY(-1px);
 		}
 		.mx-scale {
 			display: flex;
@@ -1652,6 +1691,7 @@
 						if (Number.isFinite(val)) {
 							const t = clamp((val - min) / span, 0, 1)
 							const c = tone ? toneColor(tone) : baseColor
+							td.classList.add('mx-num')
 							td.style.setProperty('--mx-bg', `color-mix(in srgb, ${c} ${Math.round(10 + t * 42)}%, transparent)`)
 							td.style.setProperty('--mx-line', `color-mix(in srgb, ${c} ${Math.round(18 + t * 40)}%, transparent)`)
 							td.textContent = text || `${fmt(val)}${unit}`
@@ -1661,8 +1701,10 @@
 							td.style.setProperty('--mx-line', `color-mix(in srgb, ${c} 32%, transparent)`)
 							const dot = make('i', 'mx-dot')
 							dot.style.setProperty('--c', c)
-							td.append(dot, text)
+							if (text.length <= 7 && !/\s/u.test(text)) td.classList.add('mx-num')
+							td.append(make('span', 'mx-status', dot, make('span', '', text)))
 						} else {
+							if (text.length <= 7 && !/\s/u.test(text)) td.classList.add('mx-num')
 							td.textContent = text
 						}
 						tr.append(td)
@@ -1710,6 +1752,32 @@
 			}
 		}
 
+		function syncFixedCards(rail) {
+			if (rail.closest('.sides')) return
+			for (const card of all(':scope > .cards > .card', rail)) {
+				const box = card.querySelector(':scope > .box')
+				if (!box) continue
+				const cs = getComputedStyle(box)
+				const padX = Number.parseFloat(cs.paddingLeft) + Number.parseFloat(cs.paddingRight)
+				const contentW = box.clientWidth - padX
+				let fixedW = Number(card.dataset.fixedW || 0)
+				for (const child of [...box.children]) {
+					if (child.matches('style, script, p, small, figcaption, figure, img, svg, table, pre, .viz, .tiles, canvas'))
+						continue
+					const w = Math.ceil(child.getBoundingClientRect().width)
+					const inlinePx = /^\d+(?:\.\d+)?px$/u.test(child.style.width.trim())
+					if (w > 0 && (inlinePx || w > contentW + 1 || (contentW > 0 && Math.abs(w - contentW) > 1))) {
+						fixedW = Math.max(fixedW, w)
+					}
+				}
+				if (fixedW > 0) {
+					card.dataset.fixedW = String(fixedW)
+					card.classList.add('card-fixed')
+					card.style.minWidth = `min(100%, ${Math.max(260, Math.ceil(fixedW + padX))}px)`
+				}
+			}
+		}
+
 		// Overflow-aware desktop rail: thin scrollbar, floating step buttons, edge fade, drag-to-scroll, edge-releasing wheel.
 		const fineQuery = matchMedia('(hover: hover) and (pointer: fine)')
 		const isFinePointer = () =>
@@ -1733,6 +1801,7 @@
 				rail.append(prev, next)
 
 				const sync = () => {
+					syncFixedCards(rail)
 					const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth)
 					const overflows = maxScroll > 2
 					const fine = isFinePointer()
@@ -1862,7 +1931,52 @@
 				return hasBg || hasBorder
 			}
 
-			// 1. Custom page <style> outside <choice> prototypes.
+			// 1. Custom page <style> outside <choice> prototypes, and global/template selector escapes inside <choice>.
+			const TEMPLATE_CLASS_RE =
+				/\.(?:rail(?:-btn)?|cards?|sides|tiles?|tile-(?:head|name|delta|value|body)|box|good|viz(?:-[a-z]+)?|strip-(?:rail|track)|shot(?:-(?:head|label|note|media))?|matrix-(?:scroll|table)|mx-(?:cell|dot|scale|status|num))(?![\w-])/u
+			const GLOBAL_ROOT_RE =
+				/(?:^|[\s>+~,(])(?::root|html|body|section|brief|tiles?|choice|before|after|bars|timeline|sparkline|waterfall|matrix|filmstrip)(?=$|[\s>+~.:#[,)])/iu
+			const UNSCOPED_TAG_RE = /^(?:header|h1|h2|\*)(?=$|[\s>+~.:#[,)])/iu
+			const splitSelectors = raw => {
+				const out = []
+				let depth = 0
+				let start = 0
+				for (let i = 0; i < raw.length; i++) {
+					const ch = raw[i]
+					if (ch === '(' || ch === '[') depth++
+					else if ((ch === ')' || ch === ']') && depth > 0) depth--
+					else if (ch === ',' && depth === 0) {
+						out.push(raw.slice(start, i).trim())
+						start = i + 1
+					}
+				}
+				const tail = raw.slice(start).trim()
+				if (tail) out.push(tail)
+				return out
+			}
+			const collectSelectors = style => {
+				const found = new Set()
+				const walk = rules => {
+					for (const rule of rules ?? []) {
+						if (rule.selectorText) {
+							for (const s of splitSelectors(rule.selectorText)) found.add(s)
+						}
+						if (rule.cssRules?.length) walk(rule.cssRules)
+					}
+				}
+				try {
+					walk(style.sheet?.cssRules)
+				} catch {
+					// Fall back to text parsing below.
+				}
+				const cleaned = (style.textContent ?? '').replace(/\/\*[\s\S]*?\*\//gu, '')
+				for (const match of cleaned.matchAll(/(?:^|[{}])\s*([^{}@][^{}]*?)\s*\{/gu)) {
+					for (const s of splitSelectors(match[1])) {
+						if (s && !s.startsWith('@')) found.add(s)
+					}
+				}
+				return [...found]
+			}
 			const frameStyle = document.querySelector('style[data-frame-style]')
 			for (const style of all('style')) {
 				if (style === frameStyle) continue
@@ -1872,7 +1986,17 @@
 					style.compareDocumentPosition(frameStyle) & Node.DOCUMENT_POSITION_FOLLOWING
 				)
 					continue
-				if (style.closest('.card') && !style.closest('.sides')) continue
+				if (style.closest('.card') && !style.closest('.sides')) {
+					for (const sel of collectSelectors(style)) {
+						if (TEMPLATE_CLASS_RE.test(sel) || GLOBAL_ROOT_RE.test(sel) || UNSCOPED_TAG_RE.test(sel)) {
+							warn(
+								'custom-style',
+								`Prototype <style> targets template/global selector "${sel}". Scope <choice> styles strictly to prototype classes.`
+							)
+						}
+					}
+					continue
+				}
 				warn(
 					'custom-style',
 					'Custom <style> outside a <choice> prototype. Use built-in <tile> and visualization primitives instead.'

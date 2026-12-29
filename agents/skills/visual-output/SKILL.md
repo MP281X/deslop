@@ -30,12 +30,14 @@ HTML
 `html_preview` at width 630 and 1144 (430 when checking folded phone), fix any `[visual-lint]` console warnings, look, then `html_render` it.
 
 - Each `<h2>`: the thread's next number, a title, one sentence for someone who read nothing else, then the thing itself: screenshot, built-in visualization, `<tile>` grid, table, or exact text in `<pre>`.
-- Never dump prose into ad-hoc colored boxes or add page-level `<style>` outside `<choice>` prototypes.
+- Headings, labels and captions must be self-explanatory in plain English to someone jumping in cold — never use unexplained internal codes like `E1` or `Case 3`.
+- Never shrink readable artifacts (briefs, PR proof cards, dense screenshots or tables) into tiny side-by-side thumbnails; give readable images full width.
+- Never dump prose into ad-hoc colored boxes, add page-level `<style>` outside `<choice>` prototypes, or target global/template selectors (`.cards`, `.card`, `.tiles`, `body`, `section`, etc.) from inside a `<choice>` `<style>`.
 - `pick` marks yours and stands if they don't mention it. None where only taste decides.
 - Open questions come back on the next page under their old number.
 - Briefs share a page with nothing else.
 - Clips don't play in a page: `| Before | After |` table in the reply, or `<filmstrip>` for sequential keyframes.
-- Preview-only console lint inside `frame.html` stays silent for the user and flags custom page `<style>` outside `<choice>` prototypes, text-only cards, under-filled wide layouts (<75% on wide screens), and static Three.js art previews during `html_preview`.
+- Preview-only console lint inside `frame.html` stays silent for the user and flags custom page `<style>` (including global/template selector escapes inside `<choice>`), text-only cards, under-filled wide layouts (<75% on wide screens), and static Three.js art previews during `html_preview`.
 
 ## Built-in blocks
 
@@ -48,13 +50,14 @@ All primitives fill 100% width with fluid geometry and native HTML labels (no sq
 - **Trace waterfalls:** `<waterfall unit total>` with `<entry label start duration depth meta tone></entry>`.
 - **Matrices:** `<matrix cols min max unit tone>` with `<row label note>` and `<cell tone value>text</cell>` (`value` renders a heatmap scale, `tone` renders status cells).
 - **Filmstrips:** `<filmstrip>` with `<shot label note pick|good|warn|bad>` holding keyframes; overflows activate the desktop rail (thin scrollbar, floating left/right step buttons, edge fade, drag-to-scroll, edge-releasing wheel scroll) on fine pointers while keeping native touch swipe on phones.
+- **Choices:** fluid `<choice>` cards (images, SVGs, built-in charts) split available desktop width evenly (50/50 for 2, 33/33/33 for 3) and swipe in a rail on narrow screens; fixed-width UI prototypes keep their width and trigger the desktop rail when overflowing. Put a short `<small>` or `<p>` under media inside `<choice>` for built-in caption styling.
 - **Standalone SVGs:** omit fixed pixel width overrides; `<svg viewBox="…">` fills 100% width cleanly.
 
 ## Prototype
 
 The first page takes under 2 minutes, 4 in 3D, or they leave; a crude drawing is turned down whatever its idea. So take one look at the code or a picture at hand, then draw: no device, no research.
 
-1. Four ideas they could really keep, sharing at most one trait, one of them far past the request. Nothing they turned down.
+1. Four ideas they could really keep, each championing a genuinely different thesis — distinct visual language, layout/composition, mood/palette or interaction model — never slight variations or reskins of one scene or layout. Include at least one contrarian option that challenges the user's framing and goes far past the request. Nothing they turned down.
 2. `<scratch>/<round>/brief.md`, at most 200 words: what it is, what is wrong today, the finish they expect, what they liked, pictures by path, then the ideas, numbered, two sentences each on what is seen.
 3. One advisor subagent per idea, all at once in the background: "Draw idea 2 of <scratch>/<round>/brief.md as the `visual-output` skill says."
 4. Let subagent completion notifications wake you — never run shell `sleep` polling loops. Once three ideas have returned, assemble `page.html` from the finished `[1-4].html` files and `html_render` at height 900 without touching them up:
@@ -91,7 +94,7 @@ Be the best designer you know. Read only the brief and its pictures, then write 
 
 Skip heavy renders whenever a real screenshot or interactive feel test answers the question.
 
-1. **Art style, materials and mood (1–2 rounds):** show curated concept renders or headless Blender stills as `<img src="/abs/render.png">` inside `<choice>`. Never use 10 KB procedural Three.js scenes to explore 3D look direction.
+1. **Art style, materials and mood (1–2 rounds):** show curated concept renders or headless Blender stills as `<img src="/abs/render.png">` inside `<choice>`. Keep only the core subject comparable across renders — vary camera angle, composition, silhouette, materials, lighting and palette dramatically, never cloning the same scene, props or palette across variants. Never use 10 KB procedural Three.js scenes to explore 3D look direction.
 2. **Camera, controls and motion feel (after art direction is picked):** use live Three.js strictly outside `<choice>` under an `<h2>` with `data-moves` and `touch-action: none`:
 
 ```html
