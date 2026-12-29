@@ -1,6 +1,6 @@
 // Lay the original hand-drawn paper behind the live ink for both Settings and the admin-only Dev tab.
 // Always-on compact hand-drawn FPS sparkline sits cleanly clear of the health bar at top-right.
-import {Array, Filter, Function, Number, Option, Predicate, Schema, String} from 'effect'
+import {Array, Filter, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {makeButton, makeSlider, makeTabButton, position, sliderTrack} from './controls.ts'
 import type {Rect} from './controls.ts'
@@ -35,6 +35,7 @@ const SliderKind = Schema.Literals(['camera', 'sound'])
 
 export type DevSheet = {
 	readonly benchProgress: () => Option.Option<number>
+	readonly dismissResults: () => boolean
 	readonly draw: (pen: Pen, plan: Plan) => void
 	readonly mount: (plan: Plan, append: (node: HTMLElement) => void) => void
 	readonly stateKey: () => string
@@ -48,8 +49,8 @@ function currentName() {
 
 export type AdminSheetHost = {
 	readonly attach: (dev: DevSheet) => void
-	readonly close: () => void
 	readonly detach: () => void
+	readonly measuring: () => void
 	readonly showDev: () => void
 }
 
@@ -72,8 +73,7 @@ export class Sheet {
 	private lastDevState = ''
 	private lastDevView = ''
 	private lastBenchShare = ''
-	private width = 0
-	private height = 0
+	private edges = Option.none<Edges>()
 	private down = 0
 
 	get sink() {
@@ -82,12 +82,8 @@ export class Sheet {
 	get low() {
 		return this.box.hidden === true ? 0 : this.bottom
 	}
-	// Keeps the top-left health bar clear when the open sheet overlaps it on narrow folded screens.
-	get corner() {
-		return this.beside > 230 ? 0 : this.low
-	}
 	private bottom = 0
-	private beside = 0
+	private measuring = false
 
 	private readonly release: () => void
 	private readonly rename: (name: string) => void
@@ -111,11 +107,9 @@ export class Sheet {
 				this.lastDevState = dev.stateKey()
 				this.controls()
 			},
-			close: () => {
-				if (hand.open) this.open()
-			},
 			detach: () => {
 				if (Option.isNone(this.dev)) return
+				this.measuring = false
 				this.dev = Option.none()
 				this.lastDevView = ''
 				this.lastDevState = ''
@@ -123,15 +117,18 @@ export class Sheet {
 				this.benchBtn.hidden = true
 				this.controls()
 			},
+			measuring: () => {
+				// Keep gameplay input suspended while the paper is out of sight.
+				this.measuring = true
+				this.drawBenchSlip(Option.some(0))
+				this.show()
+				this.benchBtn.focus({preventScroll: true})
+			},
 			showDev: () => {
 				if (!this.isAdmin) return
-				hand.dev = true
-				if (!hand.open) {
-					hand.open = true
-					this.release()
-					if (document.pointerLockElement instanceof Element) document.exitPointerLock()
-				}
-				save()
+				this.measuring = false
+				this.benchBtn.hidden = true
+				this.lastBenchShare = ''
 				this.controls()
 			}
 		}
@@ -217,27 +214,32 @@ export class Sheet {
 	}
 
 	private open() {
-		if (this.typingName) this.nameBox.blur()
+		if (this.measuring) {
+			Option.map(this.dev, dev => dev.stopBenchmark())
+			return
+		}
+		if (hand.open && this.currentTab() === 'dev' && Option.exists(this.dev, dev => dev.dismissResults())) return
+		this.box.querySelector<HTMLElement>(':focus')?.blur()
 		hand.open = !hand.open
 		if (hand.open) this.release()
 		if (hand.open && document.pointerLockElement instanceof Element) document.exitPointerLock()
 		save()
 		this.show()
+		if (hand.open) this.box.querySelector<HTMLElement>('[aria-current=true]')?.focus({preventScroll: true})
 	}
 
 	private show() {
 		this.keys.g.canvas.hidden = !hand.open || this.currentTab() !== 'settings' || this.device === 'touch'
-		this.box.hidden = !hand.open
+		this.box.hidden = !hand.open || this.measuring
 		this.sign.hidden = hand.open
 		this.draw()
 	}
 
 	private layout(edges: Edges) {
-		this.width = edges.wide
-		this.height = edges.high
+		this.edges = Option.some({...edges})
 		const free = edges.wide - edges.left - edges.right
 		const topBar = larger(edges.top + 6, 8)
-		const from = edges.high < 600 ? larger(edges.top + 40, 42) : larger(edges.top + 46, 48)
+		const from = topBar + 40
 		this.plan = paper(free, edges.high)
 		// ~16% more compact across desktop, open Duo, folded phone and landscape while preserving comfortable touch targets.
 		const maxScale = this.plan.wide === 390 ? 0.96 : 1
@@ -248,8 +250,8 @@ export class Sheet {
 		this.pen = canvasOf(this.plan.wide, this.plan.high)
 		this.bottom = from + this.plan.high * scale
 		this.box.style.setProperty('height', `${this.plan.high}px`)
-		this.beside = (free - this.plan.wide * scale) / 2
-		this.box.style.setProperty('left', `${edges.left + this.beside}px`)
+		const beside = (free - this.plan.wide * scale) / 2
+		this.box.style.setProperty('left', `${edges.left + beside}px`)
 		this.box.style.setProperty('top', `${from}px`)
 		this.box.style.setProperty('transform', `scale(${scale})`)
 		this.box.style.setProperty('width', `${this.plan.wide}px`)
@@ -258,13 +260,15 @@ export class Sheet {
 		// Always-on compact hand-drawn FPS sparkline at top-right, cleanly clear of the top-left health bar.
 		this.mini.g.canvas.style.setProperty('right', `${edges.right + 56}px`)
 		this.mini.g.canvas.style.setProperty('top', `${topBar}px`)
-		this.benchBtn.style.setProperty('right', `${edges.right + 180}px`)
-		this.benchBtn.style.setProperty('top', `${topBar}px`)
+		this.benchBtn.style.setProperty('right', `${edges.right + (free < 460 ? 56 : 180)}px`)
+		this.benchBtn.style.setProperty('top', `${free < 460 ? topBar + 42 : topBar}px`)
 		this.controls()
 	}
 
 	private turn(tab: Tab) {
 		if (this.typingName) this.nameBox.blur()
+		if (this.currentTab() === 'dev') Option.map(this.dev, dev => dev.dismissResults())
+		if (tab === this.currentTab()) return
 		if (tab === 'settings' || (tab === 'dev' && this.isAdmin)) {
 			hand.dev = tab === 'dev'
 			save()
@@ -274,6 +278,8 @@ export class Sheet {
 
 	private controls() {
 		const tab = this.currentTab()
+		const focused = this.box.querySelector<HTMLElement>(':focus')
+		const restore = focused?.ariaLabel
 		// Keep the text input mounted as the last child so folding, rotating or resizing never blurs an active edit.
 		if (this.nameBox.parentNode !== this.box) this.box.append(this.nameBox)
 		for (const child of Array.fromIterable(this.box.children)) {
@@ -304,6 +310,14 @@ export class Sheet {
 		}
 		this.paint()
 		this.show()
+		if (hand.open && !this.measuring && !this.typingName) {
+			const target = pipe(
+				this.box.querySelectorAll<HTMLElement>('[aria-label]'),
+				Array.findFirst(node => node.ariaLabel === restore),
+				Option.getOrElse(() => this.box.querySelector<HTMLElement>('[aria-current=true]'))
+			)
+			target?.focus({preventScroll: true})
+		}
 	}
 
 	private paint() {
@@ -392,7 +406,7 @@ export class Sheet {
 
 	private draw() {
 		this.drawFps()
-		if (!hand.open) return
+		if (!hand.open || this.measuring) return
 		this.pen.g.clearRect(0, 0, this.plan.wide, this.plan.high)
 		this.pen.seed = 1194
 		const tab = this.currentTab()
@@ -538,13 +552,13 @@ export class Sheet {
 		})
 		this.nameBox.addEventListener('keydown', event => {
 			event.stopPropagation()
-			if (event.code === 'Escape') {
+			if (event.key === 'Escape') {
 				event.preventDefault()
 				this.editedName = false
 				this.draftName = currentName()
 				this.nameBox.value = currentName()
 				this.nameBox.blur()
-			} else if (event.code === 'Enter') {
+			} else if (event.key === 'Enter' && !event.isComposing) {
 				event.preventDefault()
 				this.nameBox.blur()
 			}
@@ -609,7 +623,7 @@ export class Sheet {
 	private syncAdmin() {
 		const dev = Option.getOrUndefined(this.dev)
 		if (Predicate.isUndefined(dev)) return
-		const progress = dev.benchProgress()
+		const progress = this.measuring ? dev.benchProgress() : Option.none<number>()
 		const benchKey = Option.match(progress, {onNone: Function.constant(''), onSome: p => p.toFixed(2)})
 		if (benchKey !== this.lastBenchShare) {
 			this.lastBenchShare = benchKey
@@ -641,7 +655,17 @@ export class Sheet {
 		}
 		this.syncName()
 		this.syncAdmin()
-		if (edges.wide > 0 && (this.width !== edges.wide || this.height !== edges.high)) this.layout(edges)
+		const last = Option.getOrUndefined(this.edges)
+		if (
+			edges.wide > 0 &&
+			(last?.wide !== edges.wide ||
+				last.high !== edges.high ||
+				last.top !== edges.top ||
+				last.left !== edges.left ||
+				last.right !== edges.right)
+		) {
+			this.layout(edges)
+		}
 		const shift = edges.high < 600 ? 0.25 : 0.14
 		const gap = (this.box.hidden === true ? 0 : shift) - this.down
 		this.down += Math.abs(gap) < 0.004 ? gap : gap * (1 - Math.exp(-smaller(dt, 50) * 0.006))

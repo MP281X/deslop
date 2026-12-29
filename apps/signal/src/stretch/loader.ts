@@ -569,6 +569,10 @@ export class StretchLoader {
 		return this.queue.length
 	}
 
+	stretchAt(metres: number) {
+		return metres < 104.5 ? 'lisbon' : (this.way[this.indexAt(metres)]?.spec.id ?? '')
+	}
+
 	here() {
 		return Option.fromNullishOr(this.way[this.hereIndex]?.spec)
 	}
