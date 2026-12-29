@@ -2,6 +2,7 @@ import {Array, Effect, MutableRef, Option, pipe} from 'effect'
 
 import {worldShader} from './engine.ts'
 import type {Engine, Landmark} from './engine.ts'
+import {Environment} from './environment.ts'
 import lagoon from './lagoon.wgsl?raw'
 import {ridges} from './ridges.ts'
 
@@ -142,15 +143,12 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		device.queue.copyExternalImageToTexture({source}, {mipLevel, texture: atlas}, [source.width, source.height])
 		memory.textures += source.width * source.height * 4
 	})
-	// Eight planted heels and eight recent positions. All three materials
-	// read this same short history; spray still comes from the fight.
-	const history = new Float32Array(68)
+	const environment = new Environment()
 	const tracks = device.createBuffer({
-		size: history.byteLength,
+		size: environment.words.byteLength,
 		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
 	})
-	memory.buffers += history.byteLength
-	const trail = {last: -Infinity, wet: -Infinity, x: 0, z: 0}
+	memory.buffers += environment.words.byteLength
 	const bind = device.createBindGroup({
 		entries: [
 			{binding: 0, resource: atlas.createView()},
@@ -251,6 +249,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			engine.stats.addTexture(-memory.textures)
 		},
 		mirror(pass) {
+			device.queue.writeBuffer(tracks, 0, environment.words)
 			pass.setBindGroup(1, bind)
 			terrain.draw(pass, mirror)
 			cards.draw(pass, mirror)
@@ -304,32 +303,14 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			pass.setBindGroup(1, bind)
 			terrain.draw(pass, shade)
 			cards.draw(pass, shade)
-		},
-		step(events, focus, time, options) {
-			if (Math.hypot(focus.x - trail.x, focus.z - trail.z) > 2 || time - trail.last > 0.5) {
-				history.set(new Float32Array(68))
-				trail.wet = -Infinity
-				trail.last = -Infinity
-			}
-			if (focus.y < 0) trail.wet = time
-			for (const event of events) {
-				const submerged = event.y < 0
-				if (submerged) trail.wet = time
-				if (time - trail.wet <= 2) {
-					history.copyWithin(4, 0, 28)
-					history.set([event.x, event.z, event.y, submerged ? time : -time])
-				}
-			}
-			if (time - trail.last > 0.059) {
-				history.copyWithin(36, 32, 60)
-				history.set([focus.x, focus.z, focus.y, time], 32)
-				trail.last = time
-				trail.x = focus.x
-				trail.z = focus.z
-			}
-			history.set([options.calm ? 0 : 1], 64)
-			device.queue.writeBuffer(tracks, 0, history)
 		}
 	}
-	return {land: asset.land, landmark, terrain: asset.terrain}
+	return {
+		environment,
+		foliage: asset.foliage.vertices,
+		land: asset.land,
+		landmark,
+		sand: asset.sand,
+		terrain: asset.terrain
+	}
 })

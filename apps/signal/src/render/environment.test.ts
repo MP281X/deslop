@@ -1,0 +1,73 @@
+import {assert, it} from '@effect/vitest'
+
+import {Option} from 'effect'
+
+import {Environment} from './environment.ts'
+
+import {Game} from '#rules/game.ts'
+import {createTestLand} from '#rules/land.ts'
+import {WIND, WIND_UNIT} from '#rules/weather.ts'
+import {HZ} from '#rules/wire.ts'
+
+const NORMAL = {calm: false, resumed: false}
+const HERE = {seconds: 1, x: 0, z: 0}
+
+it('carries the same gust downstream, then through a slower material', () => {
+	const air = new Environment()
+	air.step(1, HERE, [], [], NORMAL)
+	const pressure = air.wind(0, 0)
+	const x = WIND_UNIT.x * WIND.speed
+	const z = WIND_UNIT.z * WIND.speed
+	assert.notStrictEqual(air.wind(x, z), pressure)
+	air.step(2, HERE, [], [], NORMAL)
+	assert.closeTo(air.wind(x, z), pressure, 0.00001)
+	air.step(2.5, HERE, [], [], NORMAL)
+	assert.closeTo(air.wind(x, z, 0.5), pressure, 0.00001)
+	air.step(2.6, HERE, [], [], {...NORMAL, calm: true})
+	assert.strictEqual(air.wind(x, z), 0)
+})
+
+it('remembers a wet step, not a backlog, a teleport or a hidden tab', () => {
+	const game = new Game(createTestLand())
+	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+	const body = Option.getOrThrow(game.m.fighter(0))
+	const standing = [{at: body.place, body, colour: -1, down: false, ink: 0, left: 1, name: '', nth: 0}]
+	const step = {
+		dx: 0,
+		dy: 0,
+		dz: 0,
+		full: false,
+		harm: 0,
+		move: 0,
+		ms: 0,
+		n: 'step',
+		power: 1,
+		soft: false,
+		source: 0,
+		t: 0,
+		target: 0,
+		thing: '',
+		tick: HZ,
+		x: 1,
+		y: -0.15,
+		yaw: 0,
+		z: 2
+	}
+	const air = new Environment()
+	air.step(0.9, {...HERE, seconds: 0.9}, standing, [], NORMAL)
+	air.step(1.05, {...HERE, seconds: 1.05}, standing, [step], NORMAL)
+	assert.strictEqual(air.words[3], 1)
+	assert.strictEqual(air.words[0], 1)
+	assert.isBelow(air.words[2] ?? 0, 0)
+	air.step(1.2, {...HERE, seconds: 1.2}, standing, [{...step, tick: HZ + 22, y: 0.2}], NORMAL)
+	assert.strictEqual(air.words[7], 1)
+	air.step(1.3, {...HERE, seconds: 1.3}, standing, [step], {...NORMAL, resumed: true})
+	assert.strictEqual(air.words[3], 0)
+	air.step(1.4, {...HERE, seconds: 1.4}, standing, [step, {...step, tick: HZ + 35}], NORMAL)
+	assert.strictEqual(air.words[3], 0)
+	air.step(1.5, {...HERE, seconds: 1.5}, standing, [{...step, tick: HZ + 54, y: 0.2}], NORMAL)
+	assert.isAbove(air.words[3] ?? 0, 1.4)
+	assert.strictEqual(air.words[7], 0)
+	air.step(1.6, {...HERE, seconds: 1.6, x: 5}, standing, [step], NORMAL)
+	assert.strictEqual(air.words[3], 0)
+})

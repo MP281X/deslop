@@ -104,13 +104,13 @@ export class Drapes {
 	private readonly sheetList: readonly Sheet[]
 	private sleep = 0
 	private readonly tearLine: [number, number, number] = [0, 1, 0]
-	private time: number
+	private time = 0
 	private readonly was = new Vec()
 	private readonly lastPose = new Vec()
 	private readonly way = new Vec()
 	private readonly wind = new Vec()
 
-	constructor(body: Body, seed: number) {
+	constructor(body: Body) {
 		this.body = body
 		this.look = ROSTER[body.kind.name].look
 		this.hasCage = Option.isSome(this.look.cage)
@@ -119,7 +119,6 @@ export class Drapes {
 		this.mantle = Option.fromUndefinedOr(sheets['mantle'])
 		this.ribbons = Array.map(this.look.bands, band => new Ribbon(band))
 		this.parts = [...this.sheetList, ...this.ribbons]
-		this.time = seed * 9
 		this.was.set(body.rig.pelvis.at)
 		this.lastPose.set(this.was)
 		this.air = {doze: 0, dt: CLOTH_STEP, slack: 0, time: this.time, wind: this.wind}
@@ -167,7 +166,11 @@ export class Drapes {
 
 	// `body` seconds went by for the body and `picture` for the eye. Decoupled from 120 Hz combat ticks:
 	// advances at most one visual Verlet step per frame so thermal throttling cannot spiral.
-	advance(body: number, picture: number, options: {readonly calm?: boolean; readonly far?: boolean} = {}) {
+	advance(
+		body: number,
+		picture: number,
+		options: {readonly calm?: boolean; readonly far?: boolean; readonly pressure: number; readonly time: number}
+	) {
 		const step = options.far === true ? 1 / 30 : CLOTH_STEP
 		// The hood, belt and shoulders ride the rig, not the slower cloth clock.
 		if (body > 0) this.drift(smaller(body, step))
@@ -197,17 +200,12 @@ export class Drapes {
 		}
 	}
 
-	private blow(dt: number, options: {readonly calm?: boolean}) {
-		this.time += dt
-		const gust = 0.6 + 0.4 * Math.sin(this.time * 0.7) + 0.3 * Math.sin(this.time * 1.9)
-		const live = 1 - this.body.slack
-		const open = this.body.exposure * (0.45 + 0.55 * this.body.windGust) * (1 + 0.35 * this.body.wetness)
-		const worldWind = 5.4 * open
-		this.wind.put(
-			(-1.6 * gust + Math.sin(this.time * 6) * 0.5 + WIND_UNIT.x * worldWind) * live,
-			(Math.sin(this.time * 4.3) * 0.4 + 0.45 * open) * live,
-			(-1.1 * gust + WIND_UNIT.z * worldWind) * live
-		)
+	private blow(dt: number, options: {readonly calm?: boolean; readonly pressure: number; readonly time: number}) {
+		this.time = options.calm === true ? 0 : options.time
+		// The mantle carries momentum in the Verlet solver. The hood tip
+		// follows a second time in Wake, rather than inventing another gust.
+		const push = options.pressure * (1 - this.body.slack) * 6.3
+		this.wind.put(WIND_UNIT.x * push, 0.18 * push, WIND_UNIT.z * push)
 		this.air.doze = this.sleep
 		this.air.dt = dt
 		this.air.slack = this.body.slack

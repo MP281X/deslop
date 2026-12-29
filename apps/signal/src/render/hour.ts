@@ -17,7 +17,6 @@ export function hourOf(sky: Readonly<Sky>) {
 		fog: sky.fog,
 		night: lerp(from.night, to.night, share),
 		rain: sky.rain,
-		sun: [lerp(from.sun[0], to.sun[0], share), lerp(from.sun[1], to.sun[1], share)] as const,
-		wind: 0.35
+		sun: [lerp(from.sun[0], to.sun[0], share), lerp(from.sun[1], to.sun[1], share)] as const
 	}
 }

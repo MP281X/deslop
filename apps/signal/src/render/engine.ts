@@ -13,7 +13,7 @@ import shadowWgsl from './shadow.wgsl?raw'
 import {clamp, f32, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
-import {WIND} from '#rules/weather.ts'
+import {WIND_UNIT} from '#rules/weather.ts'
 import {timed} from '#stage/watch.ts'
 import {standsStill} from '#stretch/signs.ts'
 
@@ -86,12 +86,6 @@ export type Landmark = {
 		}
 	) => void
 	readonly shadow: (pass: GPURenderPassEncoder, frame: GPUBindGroup) => void
-	readonly step: (
-		steps: readonly {readonly x: number; readonly y: number; readonly z: number}[],
-		focus: {readonly x: number; readonly y: number; readonly z: number},
-		time: number,
-		options: {readonly calm: boolean}
-	) => void
 }
 
 export type DrawOptions = {
@@ -587,7 +581,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			projectMatrix({aspect, eye, fov: angle, gate: 0, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
 			fillLight({...hour, frame})
 
-			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 1], 292)
+			frame.set([WIND_UNIT.x, WIND_UNIT.z, 0, 0], 292)
 			const sx = f32(frame, 60)
 			const sy = f32(frame, 61)
 			const sz = f32(frame, 62)
