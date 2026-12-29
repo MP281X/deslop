@@ -1,6 +1,5 @@
 // Settled palette, sun/dusk lighting, camera/sun projection matrices, and deterministic noise (lab/style/walk/index.js).
 import {MutableRef, Number, Predicate} from 'effect'
-import type {Option} from 'effect'
 
 import {f32, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -98,13 +97,6 @@ type LightPalette = {
 	readonly uS2: Vec3
 	readonly uShade: Vec3
 	readonly uSunC: Vec3
-}
-
-export type StretchLight = {
-	readonly blow: Option.Option<number>
-	readonly cover: Option.Option<number>
-	readonly dry: Option.Option<Vec3>
-	readonly wet: Option.Option<number>
 }
 
 export function fillLight(options: {

@@ -16,15 +16,6 @@ const OPEN = {
 	camera: [304, 30, 256, 70] as const,
 	high: 334,
 	left: [21, 105, 114.455, 54] as const,
-	maps: [
-		[26, 192, 172, 44],
-		[206, 192, 172, 44],
-		[386, 192, 172, 44],
-		[26, 234, 172, 44],
-		[206, 234, 172, 44],
-		[386, 234, 172, 44]
-	] as const,
-	mapsTitle: [26, 174] as const,
 	name: [304, 105, 256, 54] as const,
 	paper: openDev,
 	rule: 164,
@@ -38,15 +29,6 @@ const FOLDED = {
 	camera: [200, 26, 172, 66] as const,
 	high: 324,
 	left: [13, 100, 105.4075, 54] as const,
-	maps: [
-		[18, 178, 118, 44],
-		[138, 178, 118, 44],
-		[258, 178, 118, 44],
-		[18, 220, 118, 44],
-		[138, 220, 118, 44],
-		[258, 220, 118, 44]
-	] as const,
-	mapsTitle: [18, 162] as const,
 	name: [218, 100, 156, 54] as const,
 	paper: foldedDev,
 	rule: 156,
@@ -60,15 +42,6 @@ const SIDEWAYS = {
 	camera: [20, 72, 220, 54] as const,
 	high: 185,
 	left: [259, 18, 105.4075, 54] as const,
-	maps: [
-		[388, 38, 110, 44],
-		[500, 38, 110, 44],
-		[612, 38, 110, 44],
-		[388, 82, 110, 44],
-		[500, 82, 110, 44],
-		[612, 82, 110, 44]
-	] as const,
-	mapsTitle: [388, 16] as const,
 	name: [500, 10, 208, 30] as const,
 	paper: sidewaysDev,
 	rule: 0,

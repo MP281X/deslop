@@ -1,4 +1,4 @@
-// The same wind and rain as the street. The two sides of each loop
+// The same wind and rain as the lobby. The two sides of each loop
 // run at slightly different speeds.
 import {MutableHashMap, Option, Predicate, pipe} from 'effect'
 
@@ -8,11 +8,8 @@ import {slewParam, stopSource} from './lifecycle.ts'
 import type {VoiceTracker} from './lifecycle.ts'
 import type {WeatherKind} from './rain.ts'
 
-import type {Biome} from '#render/biome.ts'
-import {hourOf} from '#render/hour.ts'
-import {gustOf} from '#render/storm.ts'
 import {smooth} from '#rules/math.ts'
-import {WIND} from '#rules/weather.ts'
+import {WIND, gustAt} from '#rules/weather.ts'
 
 const LOOPS = ['leaf', 'stone', 'cloth'] as const
 const SIDES = [-1, 1]
@@ -90,7 +87,7 @@ export class Weather {
 		}
 	}
 
-	step(t: number, ear: Ear, biome: Biome) {
+	step(t: number, ear: Ear, rain: number) {
 		if (this.audio.state !== 'running') {
 			this.lastWindAt = -Infinity
 			return
@@ -98,18 +95,13 @@ export class Weather {
 		const audioNow: number = this.audio.currentTime
 		if (audioNow - this.lastWindAt >= 0.05) {
 			this.lastWindAt = audioNow
-			this.wind(t, ear, biome)
+			this.wind(t, ear, rain)
 		}
 	}
-	private wind(t: number, ear: Ear, biome: Biome) {
-		const rain = hourOf(t).rain
+	private wind(t: number, ear: Ear, rain: number) {
 		const wet = smooth(rain, 0.02, 0.9)
-		const puff = gustOf(t)
+		const puff = gustAt(t)
 		for (const side of SIDES) {
-			this.hold('orchard', side, 0.12 * biome.bloom)
-			this.hold('hollow', side, 0.16 * biome.dust)
-			this.hold('dusk', side, 0.08 * biome.fire)
-			this.hold('surf', side, 0.22 * biome.spray + 0.065 * biome.water)
 			this.hold('stone', side, wet * (0.78 + 0.4 * puff) * 0.3)
 			this.hold('cloth', side, wet * 0.32 * (side < 0 ? 1 : 0.8))
 			this.hold(

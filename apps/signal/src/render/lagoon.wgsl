@@ -644,5 +644,7 @@ fn shafts(dir:vec3f,d:f32)->f32{
  let towardSun=smoothstep(-.37,.46,dot(dir,frame.sun.xyz));
  let scatter=shafts(dir,d)*mix(.21,1.,through)*mix(.19,1.,towardSun)*mix(.18,1.,smoothstep(5.,15.,d));
  let lit=mix(etch,vec3f(.49,.85,1.12),haze)+gold*scatter*.36+halo*.51;
- return Print(vec4f(aces(lit),1.),z);
+ // Apply the lobby lighting and fog, as on fighters. Clear noon is unchanged.
+ let weather=mix(vec3f(1.),frame.key.rgb,max(frame.mode.y,frame.mode.z));
+ return Print(vec4f(murky(aces(lit*weather),d,here),1.),z);
 }

@@ -1071,6 +1071,30 @@ describe('one lobby', () => {
 		assert.closeTo(Option.getOrThrow(Array.get(phone.closed.v, slot)).x, truth.x, 1e-4)
 	})
 
+	it('shares the sky and wet footing with another seat and a restored lobby', () => {
+		const lobby = newLobby(0)
+		const copy = new Game(createTestLand())
+		const admin = Option.getOrThrow(lobby.connect('friend-alpha', silent))
+		const other = Option.getOrThrow(
+			lobby.connect('friend-bravo', {
+				...silent,
+				seed: page => {
+					assert.isTrue(copy.load(page))
+				}
+			})
+		)
+		lobby.admin(admin, AdminAction.cases.Weather.make({field: 'fog', value: 0.4}))
+		lobby.admin(admin, AdminAction.cases.Weather.make({field: 'hour', value: 1}))
+		lobby.admin(admin, AdminAction.cases.Weather.make({field: 'rain', value: 0.8}))
+		assert.deepStrictEqual(copy.sky, {fog: 0.4, hour: 1, rain: 0.8})
+		copy.step([])
+		lobby.pulse()
+		assert.strictEqual(Option.getOrThrow(copy.m.fighter(other)).wetness, 0.8)
+		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(other)).wetness, 0.8)
+		const restored = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		assert.deepStrictEqual(restored.game.sky, copy.sky)
+	})
+
 	it('assigns clean unique player names, broadcasts live renames, and never archives guest names', () => {
 		const lobby = newLobby(0)
 		const heard = {
@@ -1165,6 +1189,15 @@ describe('one lobby', () => {
 				)
 			)
 			assert.strictEqual(denied.message, ADMIN_ONLY)
+			const weather = yield* Effect.flip(
+				service.admin(
+					LobbyAdmin.make({action: AdminAction.cases.Weather.make({field: 'rain', value: 1}), key: guestKey}),
+					guestSocket,
+					ALONE
+				)
+			)
+			assert.strictEqual(weather.message, ADMIN_ONLY)
+			assert.strictEqual(lobby.game.sky.rain, 0)
 
 			// Admin caller can spawn enemy, set stance, toggle no-death, heal and clear.
 			yield* service.admin(

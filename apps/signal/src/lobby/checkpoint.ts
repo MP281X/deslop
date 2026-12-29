@@ -92,11 +92,8 @@ const restore = Effect.fnUntraced(function* (land: () => Land, file: string) {
 	if (Result.isSuccess(saved)) {
 		const loaded = readLobby(land, saved.success)
 		if (Result.isSuccess(loaded)) return {lobby: loaded.success, writable: true}
-		if (loaded.failure === 'previous') {
-			const writable = yield* Effect.isSuccess(fs.rename(file, `${file}.previous`))
-			if (!writable) yield* Effect.logWarning('Could not set aside the previous Signal world; saving disabled')
-			return {lobby: fresh(land), writable}
-		}
+		// World coordinates are disposable. Replace an earlier ruleset on the first new save.
+		if (loaded.failure === 'previous') return {lobby: fresh(land), writable: true}
 	} else if (Predicate.isTagged(saved.failure.reason, 'NotFound')) {
 		return {lobby: fresh(land), writable: true}
 	}

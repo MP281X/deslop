@@ -545,7 +545,6 @@ export class Watch {
 				'gpu.reflection': one.passes.reflection,
 				'gpu.shadow': one.passes.shadow,
 				'gpu.source': one.gpuSource,
-				metres: one.metres,
 				'picture.middle': one.middle,
 				'picture.missed120': one.missed120,
 				'picture.overBudget120': one.overBudget120,

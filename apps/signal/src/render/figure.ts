@@ -2,7 +2,6 @@
 import {Array, MutableRef, Number, Option, Predicate, Record, Schema, Tuple, pipe} from 'effect'
 
 import type {ActorPose} from './cast.ts'
-import type {Mask} from './mask.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
 import {HERO_LOOK} from '#figure/looks.ts'
@@ -101,7 +100,6 @@ export type SkinMesh = Omit<FigureMesh, 'art'>
 export type CutIndex = {readonly corners: number; readonly index: GPUBuffer}
 export type CastView = {
 	readonly eye: readonly [number, number, number]
-	readonly mask: Mask
 	readonly sees: (x: number, y: number, z: number, r: number) => boolean
 	readonly zoom: number
 }
@@ -305,7 +303,7 @@ export class FigureSlot {
 		this.distance = d
 		this.low =
 			!this.local && Option.isSome(this.model.slim) && (this.fading || d / (0.835 * view.zoom) > (this.low ? 5 : 5.6))
-		this.seen = view.sees(dx, dy, dz, 3) && (this.local || !view.mask.behind(dx, dy, dz, 3))
+		this.seen = view.sees(dx, dy, dz, 3)
 		this.away = !this.seen && !view.sees(dx, dy, dz, 12)
 		this.short = d > 4.4
 		const least = d > 6.2 ? ((0.0059 * 2) / view.zoom) * Number.decrement(d) : 0

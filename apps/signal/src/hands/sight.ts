@@ -2,14 +2,13 @@
 // after three joints disappear, or as soon as a pole crowds the lens.
 import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
-import {Panel} from './city-view.ts'
-import type {Scenery} from './city-view.ts'
 import type {Framing} from './framing.ts'
-import {Around, Panels, apart, cuts, large, sheet, slim} from './room.ts'
 import type {Room} from './room.ts'
+import {Around, Panels, apart, cuts, large, slim} from './room.ts'
 import type {Framed} from './subject.ts'
 
 import type {Opening} from '#render/engine.ts'
+import type {Land} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
@@ -148,7 +147,7 @@ export class Sight {
 	private opens: readonly Veil[] = []
 	wall = false
 
-	constructor(land: Scenery, room: Room, view: Framing) {
+	constructor(land: Land, room: Room, view: Framing) {
 		this.around = new Around(land)
 		this.room = room
 		this.view = view
@@ -202,7 +201,7 @@ export class Sight {
 	}
 
 	private told(piece: Solid, who: number) {
-		const wall = piece instanceof Panel ? piece.group : piece
+		const wall = piece
 		const held = this.seen.get(wall)
 		if (Predicate.isNotUndefined(held)) {
 			held.who = smaller(held.who, who)
@@ -251,7 +250,7 @@ export class Sight {
 			if (
 				who === 0 &&
 				opens(wall) &&
-				(sheet(wall) || wall.beside(this.view.eye.x, this.view.eye.z, 1.3)) &&
+				wall.beside(this.view.eye.x, this.view.eye.z, 1.3) &&
 				apart(wall, this.view.eye) < 1.15
 			) {
 				this.told(wall, who).post = 2
