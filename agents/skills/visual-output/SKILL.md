@@ -32,6 +32,7 @@ HTML
 - Each `<h2>`: the thread's next number, a title, one sentence for someone who read nothing else, then the thing itself: screenshot, built-in visualization, `<tile>` grid, table, or exact text in `<pre>`.
 - Headings, labels and captions must be self-explanatory in plain English to someone jumping in cold — never use unexplained internal codes like `E1` or `Case 3`.
 - Never shrink readable artifacts (briefs, PR proof cards, dense screenshots or tables) into tiny side-by-side thumbnails; give readable images full width.
+- Never duplicate the same numbers across a summary tile row and detailed charts below — show each fact once in its strongest chart.
 - Never dump prose into ad-hoc colored boxes, add page-level `<style>` outside `<choice>` prototypes, or target global/template selectors (`.cards`, `.card`, `.tiles`, `body`, `section`, etc.) from inside a `<choice>` `<style>`.
 - `pick` marks yours and stands if they don't mention it. None where only taste decides.
 - Open questions come back on the next page under their old number.
@@ -94,7 +95,7 @@ Be the best designer you know. Read only the brief and its pictures, then write 
 
 Skip heavy renders whenever a real screenshot or interactive feel test answers the question.
 
-1. **Art style, materials and mood (1–2 rounds):** show curated concept renders or headless Blender stills as `<img src="/abs/render.png">` inside `<choice>`. Keep only the core subject comparable across renders — vary camera angle, composition, silhouette, materials, lighting and palette dramatically, never cloning the same scene, props or palette across variants. Never use 10 KB procedural Three.js scenes to explore 3D look direction.
+1. **Art style, lighting and mood (1–2 rounds):** generate curated concept renders via `image-generator` and embed them as `<img src="/abs/render.png">` inside `<choice>`. Keep only the core subject comparable across renders — vary camera angle, composition, silhouette, materials, lighting and palette dramatically, never cloning the same scene, props or palette across variants. Never hand-code primitive Blender `bpy` or Three.js geometry to fake concept art; if image generation fails, retry once or report `🔴`. Reserve headless Blender renders strictly for real project assets (`.glb` meshes and shaders).
 2. **Camera, controls and motion feel (after art direction is picked):** use live Three.js strictly outside `<choice>` under an `<h2>` with `data-moves` and `touch-action: none`:
 
 ```html
