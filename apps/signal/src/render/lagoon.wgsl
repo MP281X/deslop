@@ -440,13 +440,13 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  // where ripples are narrower than a pixel. No outline at a box boundary.
  let band=drift*4.68+.37*ripple.g+.27*swell.b+.64*flow;
  let spacing=max(.01,length(vec2f(dpdx(band),dpdy(band))));
- let bridge=1.-smoothstep(.38,2.13,abs(w.x+1.85)+.42*swell.r+max(0.,abs(w.z)-4.9));
+ let bridge=1.-smoothstep(.21,1.04,radius+.31*swell.r);
  let weight=bridge*mix(.68,1.,mirror.a);
  var reflection=0.;
  if(weight>0. && spacing<.96){
   let seed=fract(floor(band)*.618);
   let dry=smoothstep(-.29,.21,ripple.r+.67*hair.b);
-  let patches=noise4(vec2f(q.x*1.95+flow*.18,floor(band)*17.));
+  let patches=noise4(vec2f(q.x*3.1+flow*.18,floor(band)*17.));
   let short=smoothstep(.36,.79,patches.g+.12*dry+.22*hair.g);
   let lifted=fract(band)-.5+.25*(seed-.5)+.095*hair.r;
   let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.51+1.17*mirror.a);
@@ -481,7 +481,7 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  let centre=vec3f(xz.x,rise,xz.y);
  let p=select(centre,source+normalize(frame.eye.xyz-source)*.28,lamp);
  let reach=distance(frame.eye.xyz,centre);
- let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.051,.114)*smoothstep(.0,12.,reach),drop);
+ let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.063,.134)*smoothstep(.0,11.,reach),drop);
  let size=select(extent*select((1.+.45*a)*height,1.,drop),vec2f(.92),lamp);
  let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-p));
  let dx=dot(outflow+wind*2.*a,right.xz);
@@ -512,18 +512,18 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
   // The crest of each fan lifts in an open, tapering arc.
   let x=i.uv.x;
   let gap=i.uv.y-.32+1.46*x*x-.26*x+.33*(noise4(i.uv*5.7+i.w.xz).g-.5);
-  let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.38-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
+  let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.58-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
   let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
   // A soft graphite underside separates white spray from white water.
-  let shade=.27*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
+  let shade=.31*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
   let froth=stitchAt(vec3f(1.02,1.06,1.11),PAPER*(1.-shade));
   return sprayEdge(froth,body,crest,(i.opacity-4.)*smoothstep(0.,.11,i.w.y));
  }
  if(i.opacity>=2.){
   // A hard, tapered white flick follows the arc, not a blurred mist sprite.
   let edge=abs(i.uv.x)+.54*abs(i.uv.y)+.27*i.uv.y;
-  let coverage=1.-smoothstep(.54,.91,edge);
-  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42),vec3f(1.)),GRAPHITE,smoothstep(.18,.62,edge));
+  let coverage=1.-smoothstep(.63,.98,edge);
+  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42),vec3f(1.)),GRAPHITE,smoothstep(.14,.55,edge));
   return vec4f(tip,(i.opacity-2.)*coverage);
  }
  let plume=(noise4(i.uv*3.7+i.w.xz*.87).rgb-.5)*.49+(noise4(i.uv*10.4).rgb-.5)*.19;
