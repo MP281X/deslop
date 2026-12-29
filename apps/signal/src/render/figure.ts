@@ -13,7 +13,14 @@ import {f32} from '#rules/math.ts'
 
 // Rows of four numbers before the colours in a body's state.
 export const TONES = 241
-export const RIBBONS = 8
+export const RIBBONS = 11
+export const BAND_WORDS = 8 * 64
+// Pass the segment count in the high bits of vertex_index, so all levels
+// sample the whole ribbon without a uniform change or a separate pipeline.
+export function drawBands(pass: GPURenderPassEncoder, count: number, segments: number) {
+	pass.draw(Number.increment(segments) * 2, count, segments * 256)
+}
+
 // What bodies are made of, three colours each.
 export const STUFFS = 33
 
@@ -239,10 +246,9 @@ export class FigureSlot {
 	short = false
 	count = 0
 	readonly words = new Float32Array((TONES + STUFFS * 3) * 4)
-	readonly bandWords = new Float32Array(RIBBONS * 64)
+	readonly bandWords = new Float32Array(BAND_WORDS)
 	private readonly bands: GPUBuffer
 	private readonly grids: readonly Grid[]
-	private readonly hoodRest: Option.Option<readonly number[]>
 	private readonly queue: GPUQueue
 	private readonly state: GPUBuffer
 
@@ -254,16 +260,13 @@ export class FigureSlot {
 		this.words.set(CAST_TONES, TONES * 4)
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([67, 16, 7, 0], 65 * 4)
-		// The hood is no grid and has places of its own.
 		this.grids = pipe(
 			Record.toEntries(model.look.cuts),
-			Array.filter(entry => entry[1].cols > 1),
 			Array.mapAccum(67, (at, entry) =>
 				Tuple.make(at + entry[1].cols * entry[1].rows, {at, cut: entry[1], name: entry[0]})
 			),
 			Tuple.get(1)
 		)
-		this.hoodRest = Option.fromUndefinedOr(model.look.cuts['hood']?.rest)
 		Array.forEach(this.grids, (grid, nth) => {
 			this.words.set([grid.at, grid.cut.cols, grid.cut.rows, grid.cut.closed ? 1 : 0], (64 + nth) * 4)
 		})
@@ -347,9 +350,8 @@ export class FigureSlot {
 		this.words[TONES * 4 + 19] = pose.light
 		this.dye(pose.colour)
 		this.drape(pose)
-		this.hood(pose)
+		Option.getOrUndefined(pose.wake)?.write(this.words)
 		this.band(pose)
-		// He has no hood, whose places these are.
 		const drawn = Option.getOrUndefined(pose.line)
 		if (Predicate.isNotUndefined(drawn)) {
 			this.words[240] = drawn[0]
@@ -390,40 +392,8 @@ export class FigureSlot {
 		}
 	}
 
-	// How far the hood is from where the head would have it.
-	private hood(pose: ActorPose) {
-		const rest = Option.getOrUndefined(this.hoodRest)
-		const hood = pose.cloth['hood']
-		if (Predicate.isUndefined(rest) || Predicate.isUndefined(hood)) return
-		const m0 = f32(this.words, 48)
-		const m1 = f32(this.words, 49)
-		const m2 = f32(this.words, 50)
-		const m3 = f32(this.words, 51)
-		const m4 = f32(this.words, 52)
-		const m5 = f32(this.words, 53)
-		const m6 = f32(this.words, 54)
-		const m7 = f32(this.words, 55)
-		const m8 = f32(this.words, 56)
-		const m9 = f32(this.words, 57)
-		const m10 = f32(this.words, 58)
-		const m11 = f32(this.words, 59)
-		const loop = {j: 0, out: 240}
-		while (loop.j < hood.length) {
-			const j1 = Number.increment(loop.j)
-			const j2 = loop.j + 2
-			const rx = rest[loop.j] ?? 0
-			const ry = rest[j1] ?? 0
-			const rz = rest[j2] ?? 0
-			this.words[loop.out] = f32(hood, loop.j) - m0 * rx - m1 * ry - m2 * rz - m3
-			this.words[Number.increment(loop.out)] = f32(hood, j1) - m4 * rx - m5 * ry - m6 * rz - m7
-			this.words[loop.out + 2] = f32(hood, j2) - m8 * rx - m9 * ry - m10 * rz - m11
-			loop.j += 3
-			loop.out += 4
-		}
-	}
-
 	private band(pose: ActorPose) {
-		this.ribbons = pose.ribbons.length
+		this.ribbons = Option.isSome(pose.wake) ? RIBBONS : pose.ribbons.length
 		const outer = {nth: 0}
 		while (outer.nth < pose.ribbons.length) {
 			const ribbon = pose.ribbons[outer.nth]

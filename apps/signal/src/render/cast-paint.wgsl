@@ -1,27 +1,3 @@
-@group(1) @binding(0) var<storage,read> bones:array<vec4f>;
-@group(1) @binding(1) var<storage,read> bands:array<vec4f>; // ribbons, 16 points of place and width
-struct Band{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) st:vec3f,@location(2) @interpolate(flat) id:u32,@location(3) n:vec3f}
-fn bp(r:u32,i:i32)->vec4f{
- if(i<0){return 2.*bands[r*16u]-bands[r*16u+1u];}
- if(i>15){return 2.*bands[r*16u+15u]-bands[r*16u+14u];}
- return bands[r*16u+u32(i)];
-}
-fn band(vi:u32,r:u32,vp:mat4x4f,eye:vec3f,flat_:bool)->Band{
- let k=select(select(min(vi/2u,75u),((vi-200u)/2u)*5u,vi>=200u),((vi-300u)/2u)*15u,vi>=300u);let side=f32(vi&1u)*2.-1.;let seg=min(i32(k/5u),14);let t=f32(k)/5.-f32(seg);
- let a=bp(r,seg-1);let b=bp(r,seg);let c=bp(r,seg+1);let d=bp(r,seg+2);
- let p=.5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t);
- let g=.5*((c-a)+2.*(2.*a-5.*b+4.*c-d)*t+3.*(3.*b-a-3.*c+d)*t*t);
- let T=normalize(g.xyz+vec3f(1e-6,0.,0.));let V=normalize(eye-p.xyz);
- var S=cross(T,V);let l=length(S);S/=max(l,.05);
- // the band has a face of its own which turns slowly along it: seen on edge it is thin
- let u=(f32(seg)+t)/15.;let turn=u*3.6+f32(r%8u)*1.7;
- var X=normalize(cross(T,vec3f(.31,.9,.29)));let Y=cross(T,X);let face=X*cos(turn)+Y*sin(turn);
- let lean=abs(dot(face,S));
- let brush=1.+.16*sin(u*19.+f32(r%8u)*5.);
- let w=p.w*.5*mix(.50,1.20,smoothstep(.05,.7,lean))*brush;
- let q=p.xyz+S*side*w;
- return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),(r%8u)|(u32(bones[TONES+2u+(r/8u)*ROW].w)<<8u),normalize(cross(S,T)));
-}
 @group(1) @binding(2) var art:texture_2d<f32>;
 @group(1) @binding(3) var artSampler:sampler;
 struct Seen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) @interpolate(flat) k:vec4u,@location(4) @interpolate(flat) fade:f32}
@@ -247,19 +223,19 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u]
  return vec4f(solidAir(inkBlack,i.w),clamp(i.a.y-abs(i.a.x)+.5,0.,1.)*.92);
 }
 // ---- the ribbons that hold it all together
-@vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,frame.viewProj,frame.eye.xyz,false);}
+@vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,frame.viewProj);}
 @fragment fn ribbonInk(i:Band)->@location(0) vec4f{
- let u=i.st.x;let s=i.st.y;let seed=f32(i.id%8u)*13.7;
+ let u=i.st.x;let s=i.st.y;let seed=f32(i.id&255u)*13.7;
  let dry=noise4(vec2f(u*5.+seed,s*13.+seed)).r;let nick=noise4(vec2f(u*38.+seed,sign(s)*9.+seed)).g;
  if(abs(s)>1.-.20*smoothstep(.74,.86,nick)){discard;}
- let loose=select(0.,1.,i.id%8u>5u);
+ let loose=select(0.,1.,(i.id&255u)>5u);
  let away=smoothstep(mix(.955,.86,loose),1.,u);if(dry<away*1.1-.16){discard;}
  let near=1.-smoothstep(0.,.035,u);if(dry<near*.9-.2){discard;}
  let night=frame.mode.z;let nn=i.n*sign(dot(i.n,frame.eye.xyz-i.w));let facing=dot(nn,frame.sun.xyz);
  // one flat ink, one broad cooler plane where the band turns to the light, a dry lip
  let plane=smoothstep(.02,.06,facing*.5+.32*sin(u*17.+seed)-.30+.16*(dry-.5));
  var c=mix(vec3f(.066,.056,.088),vec3f(.140,.126,.176),plane);
- if(i.id>=8u){c=unpack4x8unorm(i.id>>8u).zyx*mix(.44,1.,plane);}
+ if(i.id>=256u){c=unpack4x8unorm(i.id>>8u).zyx*mix(.44,1.,plane);}
  let drag=smoothstep(.66,.72,noise4(vec2f(u*3.5+seed,s*8.+seed*2.)).b)*smoothstep(.25,.7,abs(s));
  c=mix(c,vec3f(.215,.198,.258),drag*.55*plane);
  c=mix(c,vec3f(.50,.55,.80),smoothstep(.86,.94,abs(s))*step(.45,dry)*night*.55);

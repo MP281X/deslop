@@ -8,6 +8,7 @@ import type {Look} from './looks.ts'
 import {Paper} from './paper.ts'
 import {Ribbon} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
+import {Wake} from './wake.ts'
 
 import type {ActorPose} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
@@ -154,7 +155,8 @@ export class Drapes {
 			line: body.rig.build.weapon.claw ? Option.some(this.drawnLine) : Option.none(),
 			pieces: new Float32Array(LOOSE.length * 12),
 			ribbons,
-			tear: body.kind.glides ? Option.some(this.tearLine) : Option.none()
+			tear: body.kind.glides ? Option.some(this.tearLine) : Option.none(),
+			wake: body.kind.name === 'hero' ? Option.some(new Wake()) : Option.none()
 		}
 		this.copies = [
 			...Array.map(
@@ -180,7 +182,7 @@ export class Drapes {
 
 	// `body` seconds went by for the body and `picture` for the eye. Decoupled from 120 Hz combat ticks:
 	// advances at most one visual Verlet step per frame so thermal throttling cannot spiral.
-	advance(body: number, picture: number, options: {readonly far?: boolean} = {}) {
+	advance(body: number, picture: number, options: {readonly calm?: boolean; readonly far?: boolean} = {}) {
 		const step = options.far === true ? 1 / 30 : CLOTH_STEP
 		this.lived += clamp(body, 0, LONGEST)
 		// Cloth goes as fast as its body, and never quite stops.
@@ -196,7 +198,7 @@ export class Drapes {
 		this.puff()
 		this.rest(dt)
 		const stepped = this.sleep < 1 ? 1 : 0
-		if (stepped > 0) this.blow(dt)
+		if (stepped > 0) this.blow(dt, options)
 		for (const item of this.looseDrifts) {
 			const bone = this.body.rig.bones[item.index]
 			if (Predicate.isNotUndefined(bone)) item.drift.step(bone.at, item.loose, dt)
@@ -204,7 +206,7 @@ export class Drapes {
 		return stepped
 	}
 
-	private blow(dt: number) {
+	private blow(dt: number, options: {readonly calm?: boolean}) {
 		this.time += dt
 		const gust = 0.6 + 0.4 * Math.sin(this.time * 0.7) + 0.3 * Math.sin(this.time * 1.9)
 		const live = 1 - this.body.slack
@@ -217,6 +219,7 @@ export class Drapes {
 		this.air.dt = dt
 		this.air.slack = this.body.slack
 		this.air.time = this.time
+		Option.getOrUndefined(this.pose.wake)?.step(this.body.rig.head, this.air, options)
 		for (const sheet of this.sheetList) sheet.step(this.body.rig, this.capsules, this.air)
 		for (const ribbon of this.ribbons) ribbon.step(this.body.rig, this.air)
 	}
