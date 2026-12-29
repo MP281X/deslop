@@ -36,7 +36,6 @@ export class Door {
 	}
 
 	enter(options: {
-		readonly bytes: ArrayBuffer
 		readonly measured: (results: readonly Result[]) => void
 		readonly seconds: () => number
 		readonly sheet: Sheet
@@ -56,7 +55,7 @@ export class Door {
 			if (Predicate.isUndefined(friends) || Option.isSome(this.room)) return
 			const me = Option.getOrUndefined(Array.findFirst(friends.standing(), one => one.nth === 0))
 			const room = {
-				practice: new practice.Practice(options.bytes, friends, {colour: me?.colour ?? 0, seconds: options.seconds()}),
+				practice: new practice.Practice(friends, {colour: me?.colour ?? 0, seconds: options.seconds()}),
 				shapes: new shapes.Shapes()
 			}
 			friends.rest({on: true})

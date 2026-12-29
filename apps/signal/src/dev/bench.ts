@@ -4,6 +4,7 @@ import {Array, Number, Option, Predicate} from 'effect'
 
 import type {Doing} from './mates.ts'
 import {PLACES} from './places.ts'
+import type {DevPlace} from './places.ts'
 
 import {HZ} from '#rules/wire.ts'
 
@@ -30,8 +31,8 @@ type Row = {readonly gaps: number[]; readonly graphics: number[]; readonly works
 export type Stage = {
 	readonly doing: Exclude<typeof Doing.Type, 'walk'>
 	readonly ink: boolean
-	readonly metres: number
 	readonly night: number
+	readonly place: DevPlace
 	readonly rain: number
 }
 export type Course = {
@@ -82,8 +83,8 @@ export class Bench {
 				doing: this.nth % 3 === 2 ? 'hook' : 'fight',
 				// Now and then, so that dry, wet and ink each meet day and night.
 				ink: this.nth % 4 === 3,
-				metres: place.metres,
 				night: this.nth / Number.decrement(PLACES.length),
+				place,
 				rain: (this.nth % 3) / 2
 			})
 		}

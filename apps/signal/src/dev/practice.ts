@@ -6,24 +6,25 @@ import type {Result} from './bench.ts'
 import {Mate} from './mates.ts'
 import type {Doing} from './mates.ts'
 import {PLACES} from './places.ts'
+import type {DevPlace} from './places.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
 import {hourOf, staged} from '#render/hour.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {KindName} from '#rules/body.ts'
-import {City} from '#rules/city.ts'
 import {SimEvent} from '#rules/events.ts'
 import {exactCos, exactSin} from '#rules/exact.ts'
 import {isTold, readFrame, writeFrame} from '#rules/frame.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {AID, Game} from '#rules/game.ts'
 import type {Encounter, SpawnPoint} from '#rules/land.ts'
-import {clamp, forRange, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, forRange, lerp, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
 import {Vec} from '#rules/vector.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, makeInputs} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
+import {World} from '#rules/world.ts'
 import type {FriendsSession} from '#stage/play.ts'
 import {playerOf} from '#stage/player.ts'
 
@@ -34,8 +35,8 @@ const SLOWEST = 0.1
 const PICTURE = 2
 export const Level = Schema.Literals(['distance', 'fog', 'hour', 'rain', 'slow', 'wind'])
 
-// The real land without its enemies: whoever is put there hunts everywhere.
-class Ground extends City {
+// The real multi-biome world without its automatic encounters: whoever is spawned hunts everywhere.
+class Ground extends World {
 	override readonly encounters: readonly Encounter[] = []
 }
 
@@ -54,7 +55,7 @@ export class Practice implements FriendsSession {
 	readonly hues: readonly number[]
 	private readonly first: Record<typeof Level.Type, number>
 	private readonly inputs = makeInputs()
-	private readonly land: City
+	private readonly land: World
 	private readonly lobby: FriendsSession
 	private mates: readonly Mate[]
 	private readonly before = Array.makeBy(ACTORS, () => new Vec())
@@ -64,12 +65,13 @@ export class Practice implements FriendsSession {
 	private events = Array.empty<SimEvent>()
 	private last = 0
 	private mark: SpawnPoint
+	private placeIndex = 0
 	// Steps still to be done, and what of one has gone by.
 	private owed = 0
 
-	constructor(bytes: ArrayBuffer, lobby: FriendsSession, from: {readonly colour: number; readonly seconds: number}) {
+	constructor(lobby: FriendsSession, from: {readonly colour: number; readonly seconds: number}) {
 		this.lobby = lobby
-		this.land = new Ground(bytes)
+		this.land = new Ground()
 		this.colour = from.colour
 		const here = pipe(
 			lobby.player(),
@@ -103,10 +105,7 @@ export class Practice implements FriendsSession {
 	}
 
 	get metres() {
-		return Option.match(this.me, {
-			onNone: Function.constant(0),
-			onSome: me => this.land.road.line.metres(me.place.x, me.place.z)
-		})
+		return Option.match(this.me, {onNone: Function.constant(0), onSome: me => Math.hypot(me.place.x, me.place.z)})
 	}
 
 	// ------ Enemies
@@ -263,27 +262,23 @@ export class Practice implements FriendsSession {
 		this.go(this.mark)
 	}
 
-	// How many places lie behind him or where he is.
-	private get passed() {
-		const here = this.metres + 3
-		return Array.countBy(PLACES, place => place.metres <= here)
-	}
-
 	// Where the next tap leads. The first of all has a button of its own.
 	get following() {
-		return PLACES[larger(1, this.passed)] ?? PLACES[1]
+		return PLACES[Number.increment(this.placeIndex) % PLACES.length] ?? PLACES[0]
 	}
 
 	next() {
-		this.visit(this.following.metres)
+		this.placeIndex = Number.increment(this.placeIndex) % PLACES.length
+		this.visit(PLACES[this.placeIndex] ?? PLACES[0])
 	}
 
 	begin() {
-		this.visit(PLACES[0].metres)
+		this.placeIndex = 0
+		this.visit(PLACES[0])
 	}
 
-	private visit(metres: number) {
-		this.go(this.land.road.line.spot(metres))
+	private visit(place: DevPlace) {
+		this.go({x: place.x, y: place.y, yaw: place.yaw, z: place.z})
 	}
 
 	// With everybody who is there.
@@ -370,7 +365,12 @@ export class Practice implements FriendsSession {
 					this.shows.ink = stage.ink
 					this.levels = {distance: 0.5, fog: 0, hour: stage.night, rain: stage.rain, slow: 0, wind: 0.5}
 					this.light()
-					this.visit(stage.metres)
+					this.placeIndex = pipe(
+						PLACES,
+						Array.findFirstIndex(p => p.name === stage.place.name),
+						Option.getOrElse(Function.constant(0))
+					)
+					this.visit(stage.place)
 				}
 			})
 		)
@@ -405,7 +405,8 @@ export class Practice implements FriendsSession {
 
 	// Where the camera looks while nobody turns it.
 	get gaze() {
-		return Option.map(this.bench, bench => this.land.road.line.spot(this.metres).yaw + bench.sway)
+		const place = PLACES[this.placeIndex] ?? PLACES[0]
+		return Option.map(this.bench, bench => place.yaw + bench.sway)
 	}
 
 	private renew(at: SpawnPoint, seconds: number) {
@@ -474,6 +475,9 @@ export class Practice implements FriendsSession {
 	player() {
 		return playerOf(this.game, 0)
 	}
+
+	// All landmarks are reachable in Dev mode.
+	readonly reached = Function.constant(0b1_1111)
 
 	readonly rename = Function.constVoid
 

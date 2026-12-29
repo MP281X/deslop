@@ -13,9 +13,9 @@ import {Tape} from './tape.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
-// Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
+// Shared timing, dashes, ground recovery, falls, warps and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x18_f5_a2_3f] as const
+const RULES = [0x6f_6a_76_93, 0x29_b7_c4_51] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -63,6 +63,8 @@ export class Friend {
 	down = 0
 	helper = -1
 	held = 0
+	// Bitmask of reached paper-tear warp landmarks (bit 0 = Sanctuary Hub always unlocked).
+	reached = 1
 
 	constructor(calm: SpawnPoint) {
 		this.calm = calm
@@ -71,6 +73,7 @@ export class Friend {
 	arrive(spot: SpawnPoint) {
 		this.stand()
 		this.newcomer = true
+		this.reached = 1
 		this.calm = spot
 	}
 
@@ -113,6 +116,7 @@ export class Friend {
 		this.helper = tape.num(this.helper)
 		this.held = tape.num(this.held)
 		this.down = tape.num(this.down)
+		this.reached = tape.num(this.reached)
 		this.calm = {
 			x: tape.num(this.calm.x),
 			y: tape.num(this.calm.y),
@@ -472,20 +476,76 @@ export class Game {
 		this.friends[slot]?.hinder()
 	}
 
+	reachedOf(slot: number) {
+		return this.friends[slot]?.reached ?? 1
+	}
+
+	private warp(slot: number, target: number) {
+		const friend = this.friends[slot]
+		const view = this.v[slot]
+		if (Predicate.isUndefined(friend) || view?.on !== true || view.dead) return
+		if (Math.floor(friend.reached / 2 ** target) % 2 !== 1) return
+		pipe(
+			this.land.landmarks,
+			Array.findFirst(item => item.index === target),
+			Option.map(landmark => {
+				if (exactHypot(view.x - landmark.warp.x, view.z - landmark.warp.z) <= 6) return
+				const destination = pipe(
+					this.place(landmark.warp, slot, {...NEARBY, peaceful: true}),
+					Option.orElse(() => this.place(landmark.warp, slot, NEARBY)),
+					Option.orElse(() => Option.some(landmark.warp))
+				)
+				this.m.raise(slot, view.hp, destination, 0)
+				this.read()
+				const landed = this.v[slot]
+				if (Predicate.isNotUndefined(landed)) {
+					friend.rest(landed)
+					const event = new SimEvent()
+					event.n = 'raise'
+					event.tick = this.m.tick
+					event.source = slot
+					event.target = slot
+					event.at.put(landed.x, landed.y, landed.z)
+					this.tell(event)
+				}
+			})
+		)
+	}
+
+	private discoverLandmarks() {
+		for (const one of this.here) {
+			if (!one.view.dead) {
+				for (const landmark of this.land.landmarks) {
+					const bit = 2 ** landmark.index
+					if (
+						Math.floor(one.friend.reached / bit) % 2 !== 1 &&
+						exactHypot(one.view.x - landmark.warp.x, one.view.z - landmark.warp.z) <= landmark.unlockRadius
+					) {
+						one.friend.reached += bit
+					}
+				}
+			}
+		}
+	}
+
 	step(inputs: readonly ActorInput[], emit: Option.Option<(event: SimEvent) => void> = Option.none()) {
 		this.emit = emit
 		for (const friend of this.friends) friend.busy = false
 		const before: number = this.m.events.head
-		Array.forEach(inputs, (input, slot) => {
-			if (this.m.on[slot] !== 1) return
+		const warps = Array.filterMap(inputs, (input, slot) => {
+			if (this.m.on[slot] !== 1) return Result.failVoid
+			if (input.word === Word.Warp) return Result.succeed({slot, target: input.who})
 			if (input.word === clamp(input.word, Word.Cut, Word.Heavy) || input.word === Word.Hook) this.keepBusy(slot)
 			this.m.hear(slot, input)
+			return Result.failVoid
 		})
 		this.m.step()
 		forRange(before, this.m.events.head, nth => {
 			this.hear(this.m.events.list[nth % this.m.events.list.length] ?? new SimEvent())
 		})
 		this.read()
+		this.discoverLandmarks()
+		for (const one of warps) this.warp(one.slot, one.target)
 		this.assist()
 		this.emit = Option.none()
 	}

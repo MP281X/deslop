@@ -1129,7 +1129,7 @@ fn fieldGlint(p:vec2f)->f32{
 // Tufts painted on green ground, as dark as the blades that stand there: the meadow keeps its mass between them and where they
 // thin out. They grow with the distance as the strokes do, so they never blur into one flat green.
 fn turf(w:vec3f,al:vec3f,up:f32,far:f32)->f32{
- let green=smoothstep(.03,.12,al.g-max(al.r,al.b))*up*(1.-smoothstep(185.,215.,w.z));if(green<=0.){return 0.;}
+ let green=smoothstep(.03,.12,al.g-max(al.r,al.b))*up;if(green<=0.){return 0.;}
  let level=log2(max(1.,far/5.));let whole=floor(level);let s=exp2(-whole);let q=w.xz+w.y*vec2f(.6,.4);
  let n=mix(noise4(q*13.*s).rg,noise4(q*6.5*s).rg,smoothstep(.4,1.,level-whole));
  return green*(.35+.65*smoothstep(.40,.60,n.r+.35*(n.g-.5)));
@@ -1180,7 +1180,7 @@ fn landHand(i:Surface)->vec4f{
   let lime=vec3f(.83,.79,.70)*(.72+.28*p.t.x)*i.tint.r;
   c=lime*mix(shaded(),sunlit(),.32+.68*see);
  }
- if((i.material&32768u)!=0u||(w.x>323.&&w.x<371.&&w.z>420.&&w.z<490.&&n.y<.55)){
+ if((i.material&32768u)!=0u){
   let bed=sandstone(w,vec3f(.808,.529,.380));
   let light=mix(shaded(),sunlit(),.25+.75*max(dot(n,frame.sun.xyz),0.)*see);
   c=mix(c,bed.al*light*(1.-bed.pen*.58),.93);

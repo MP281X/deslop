@@ -2,12 +2,11 @@
 // Fetches nothing itself: what it needs is sent to it, so no HTTP client enters the worker bundle.
 import {Array, Cause, Clock, Duration, Effect, Layer, MutableRef, Option, Predicate, Stream, Struct, pipe} from 'effect'
 
-import {country} from './country.ts'
 import {PressError, openPress} from './press.ts'
 import type {Press} from './press.ts'
 import {WorkerKind, encodeStretchForWorker} from './spec.ts'
 import type {StretchBuildResult, StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
-import {town} from './town.ts'
+import {buildWorldStretch} from './world-builder.ts'
 
 import {Unpacker} from '#figure/unpack.ts'
 import {drawBlock} from '#render/pack.ts'
@@ -80,7 +79,7 @@ const opened = MutableRef.make(Option.none<Press>())
 const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
 	const started = yield* nowMs
 	if (request.kind === WorkerKind.Land && Predicate.hasProperty(request, 'models')) {
-		const raised = request.country ? country(request.bytes) : town(request.bytes)
+		const raised = buildWorldStretch(request.stretchId)
 		const built = {
 			...raised,
 			body: {...raised.body, layers: Array.map(raised.body.layers, layer => readied(layer, request.models))}

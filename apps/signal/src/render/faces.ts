@@ -8,7 +8,7 @@ import type {Vec3} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // Side of one square in metres.
-const CELL = 0.5
+const CELL = 2
 // Three corners and the normal.
 const WIDTH = 12
 // One vertex of the land in numbers and in bytes.
@@ -107,6 +107,7 @@ export function indexFaces(vertex: Uint8Array<ArrayBuffer>, index: Uint32Array, 
 		place(points, a, origin, face.a)
 		place(points, b, origin, face.b)
 		place(points, c, origin, face.c)
+		if (larger(face.a.y, larger(face.b.y, face.c.y)) < -0.25) return
 		if (!face.orient(sign.put(bytes[first + 12] ?? 0, bytes[first + 13] ?? 0, bytes[first + 14] ?? 0))) return
 		room.set(points.subarray(a, a + 3), filled.at)
 		room.set(points.subarray(b, b + 3), filled.at + 3)

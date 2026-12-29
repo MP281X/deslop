@@ -5,11 +5,10 @@ import {Array, Effect, Option, pipe} from 'effect'
 import type {HttpClient} from 'effect/http'
 
 import {Blade} from './blade.ts'
-import {makeBirds, makeWheat} from './country.ts'
+import {makeBirds} from './country.ts'
 import {Cracks} from './cracks.ts'
 import {Embers} from './embers.ts'
 import {Flop} from './flop.ts'
-import {makeHills} from './hills.ts'
 import {Impacts, colourOf} from './impact.ts'
 import {Keyhole} from './keyhole.ts'
 import {Pen} from './pen.ts'
@@ -160,28 +159,14 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: La
 		[makeBirds(engine), makeWeather(engine), makeProgram(engine, pen, fight.prints, fight.stains.ground)],
 		{concurrency: 'unbounded'}
 	)
-	const fields = Array.empty<{draw: (pass: GPURenderPassEncoder) => void; update: (frame: Picture) => void}>()
 	return {
 		draw(pass) {
 			birds(pass)
-			for (const field of fields) field.draw(pass)
 			weather.draw(pass)
 			draw(pass)
 		},
-		grow: Effect.forEach(
-			[makeHills(engine), makeWheat(engine)],
-			task =>
-				pipe(
-					task,
-					Effect.map(field => {
-						fields[fields.length] = field
-					}),
-					Effect.ignore({log: 'Warn', message: 'The landscape could not be loaded'})
-				),
-			{concurrency: 'unbounded', discard: true}
-		),
+		grow: Effect.void,
 		update(frame) {
-			for (const field of fields) field.update(frame)
 			const state = fight.update(frame)
 			weather.lightning.update(frame)
 			weather.gust.update(frame, one => one.body.kind.foe && fight.blade(one.body).sign !== 0)

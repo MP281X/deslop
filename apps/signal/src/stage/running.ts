@@ -1,35 +1,35 @@
-// Everything the moving player needs after the first view of the street.
-import {Effect} from 'effect'
+// Everything the moving player needs after the first view of Sanctuary Hub.
+import {Effect, Option} from 'effect'
 
 import {Actors} from './actors.ts'
 
 import {Camera} from '#hands/camera.ts'
-import {CityView} from '#hands/city-view.ts'
+import {WorldView} from '#hands/city-view.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
 import {Sheet} from '#menu/sheet.ts'
 import type {Engine} from '#render/engine.ts'
-import {City} from '#rules/city.ts'
 import {Game} from '#rules/game.ts'
+import {World} from '#rules/world.ts'
 
-export function locate(options: {readonly bytes: ArrayBuffer}) {
-	return {another: () => new City(options.bytes), bytes: options.bytes, city: new City(options.bytes)}
+export function locate() {
+	return {another: () => new World(), world: new World()}
 }
 
 export const running = Effect.fn('Stage.running')(function* (options: {
-	readonly another: () => City
+	readonly another: () => World
 	readonly canvas: HTMLCanvasElement
-	readonly city: City
 	readonly develop: () => void
 	readonly engine: Engine
+	readonly reached: () => Option.Option<number>
 	readonly rename: (name: string) => void
 	readonly run: (effect: Effect.Effect<void>) => void
 	readonly screen: HTMLElement
-	readonly sight: ArrayBuffer
+	readonly world: World
 }) {
-	const localGame = new Game(options.city)
+	const localGame = new Game(options.world)
 	localGame.start(0)
 	localGame.join(0)
-	const streets = new CityView(options.city, options.sight)
+	const streets = new WorldView(options.world)
 	const hands = new Hands({
 		canvas: options.canvas,
 		run: options.run,
@@ -42,16 +42,20 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 		another: options.another,
 		brushes,
 		camera: new Camera(streets),
-		city: options.city,
 		hands,
 		localGame,
 		sheet: new Sheet(options.canvas, yield* Effect.abortSignal, {
 			develop: options.develop,
+			reached: () => Option.getOrElse(options.reached(), () => localGame.reachedOf(0)),
 			release: () => {
 				hands.release()
 			},
-			rename: options.rename
+			rename: options.rename,
+			warp: index => {
+				hands.warp(index)
+			}
 		}),
-		streets
+		streets,
+		world: options.world
 	}
 })

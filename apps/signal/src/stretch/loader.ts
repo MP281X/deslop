@@ -6,6 +6,7 @@ import {
 	Effect,
 	Fiber,
 	Function,
+	HashSet,
 	MutableHashMap,
 	MutableRef,
 	Number,
@@ -15,6 +16,7 @@ import {
 	Schedule,
 	Semaphore,
 	Stream,
+	String,
 	Tuple,
 	pipe
 } from 'effect'
@@ -39,6 +41,7 @@ import type {FigurePack} from '#figure/packs.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import type {BlockModel} from '#render/pack.ts'
 import {forRange} from '#rules/math.ts'
+import {selectActiveStretches} from '#rules/world-layout.ts'
 
 // Seconds a download may bring nothing before it is asked for anew.
 const SILENT = 5
@@ -233,14 +236,6 @@ const fetchBytes = Effect.fnUntraced(function* (url: string) {
 	)
 })
 
-export const loadImage = Effect.fn('Stretch.loadImage')(function* (url: string) {
-	const bytes = yield* fetchBytes(url)
-	return yield* Effect.tryPromise({
-		catch: cause => new StretchError({cause, message: 'Country painting unavailable'}),
-		try: () => createImageBitmap(new Blob([bytes]))
-	})
-})
-
 export const loadParcel = Effect.fn('Stretch.loadParcel')(function* (url: string) {
 	const bytes = yield* fetchBytes(url)
 	return yield* Effect.tryPromise({
@@ -270,14 +265,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* (
 	return {
 		buildStretch(spec) {
 			return pipe(
-				loadParcel(spec.builder),
-				Effect.provide(services),
-				Effect.flatMap(bytes =>
-					landWorker.send(
-						id => ({bytes, country: spec.recipe['country'] === 1, id, kind: WorkerKind.Land, models}),
-						[bytes]
-					)
-				),
+				landWorker.send(id => ({id, kind: WorkerKind.Land, models, stretchId: spec.id})),
 				Effect.flatMap(response =>
 					response.kind === WorkerKind.Land && Predicate.isNotUndefined(response.land)
 						? Effect.succeed(Tuple.make(decodeStretchFromWorker(response.land), response.ms))
@@ -319,6 +307,8 @@ export class StretchLoader {
 
 	private readonly ahead: number
 	private readonly backend: StretchBackend
+	private activeKey = ''
+	private activePrimary = ''
 	private hereIndex = -1
 	private queue: readonly UploadJob[] = Array.empty()
 	private readonly state = MutableHashMap.empty<string, StretchEntry>()
@@ -347,6 +337,76 @@ export class StretchLoader {
 			Array.findFirstIndex(entry => metres < entry.spec.to),
 			Option.getOrElse(() => Number.max(0, Number.decrement(this.way.length)))
 		)
+	}
+
+	readyAt(x: number, z: number) {
+		const primary = selectActiveStretches(x, z, 1)[0] ?? this.activePrimary
+		const ready =
+			(Option.isNone(this.far) || Option.contains(this.status('far'), 'here')) &&
+			(String.isEmpty(primary) || Option.contains(this.status(primary), 'here'))
+		this.upload(ready ? 1 : 24)
+		return ready
+	}
+
+	planAt(x: number, z: number, limit = 4) {
+		const desired = selectActiveStretches(x, z, limit)
+		const key = Array.join(desired, ',')
+		if (key === this.activeKey) return Array.empty<Effect.Effect<void, StretchError>>()
+		this.activeKey = key
+		this.activePrimary = desired[0] ?? ''
+		const wanted = HashSet.fromIterable(desired)
+		// Drop out-of-window stretches FIRST so GPU slots are freed before new stretches initialize.
+		for (const entry of this.way) {
+			if (!HashSet.has(wanted, entry.spec.id)) this.leaveId(entry.spec.id)
+		}
+		const starts = Array.filterMap(desired, id =>
+			pipe(
+				this.state,
+				MutableHashMap.get(id),
+				Option.exists(item => item.is === 'away')
+			)
+				? Result.succeed(this.bringId(id))
+				: Result.failVoid
+		)
+		if (Option.isSome(this.far) && Option.contains(this.status('far'), 'away')) return [this.bringId('far'), ...starts]
+		return starts
+	}
+
+	private runInitial(initial: readonly Effect.Effect<void, StretchError>[]) {
+		return Effect.gen({self: this}, function* () {
+			const active = MutableRef.make(true)
+			const fiber = yield* Effect.forkChild(
+				Effect.whileLoop({
+					body: () =>
+						Effect.andThen(
+							Effect.sync(() => {
+								this.upload(24)
+							}),
+							Effect.sleep('1 millis')
+						),
+					step: Function.constUndefined,
+					while: () => active.current
+				})
+			)
+			yield* Effect.ensuring(
+				Effect.all(initial, {concurrency: 'unbounded', discard: true}),
+				Effect.andThen(
+					Effect.sync(() => {
+						active.current = false
+					}),
+					Fiber.interrupt(fiber)
+				)
+			)
+		})
+	}
+
+	firstAt(x: number, z: number) {
+		const primary = selectActiveStretches(x, z, 1)[0] ?? 'hub'
+		this.activePrimary = primary
+		return this.runInitial([
+			...Option.match(this.far, {onNone: () => [], onSome: far => [this.bringId(far.spec.id)]}),
+			this.bringId(primary)
+		])
 	}
 
 	ready(metres: number) {
@@ -445,6 +505,7 @@ export class StretchLoader {
 									if (!this.isTurn(id, mine)) return
 									this.setTurnState(id, mine, 'away')
 									this.hereIndex = -1
+									this.activeKey = ''
 								})
 							)
 					)
@@ -508,41 +569,17 @@ export class StretchLoader {
 	}
 
 	first(metres = 0) {
-		return Effect.gen({self: this}, function* () {
-			const initial = Option.match(this.town, {
-				onNone: () => {
-					const firstStretch = this.way[this.indexAt(metres)]
-					return [
-						...Option.match(this.far, {onNone: () => [], onSome: far => [this.bringId(far.spec.id)]}),
-						...(Predicate.isNotUndefined(firstStretch) ? [this.bringId(firstStretch.spec.id)] : [])
-					]
-				},
-				onSome: town => [this.bringId(town.spec.id)]
-			})
-			const active = MutableRef.make(true)
-			const fiber = yield* Effect.forkChild(
-				Effect.whileLoop({
-					body: () =>
-						Effect.andThen(
-							Effect.sync(() => {
-								this.upload(24)
-							}),
-							Effect.sleep('1 millis')
-						),
-					step: Function.constUndefined,
-					while: () => active.current
-				})
-			)
-			yield* Effect.ensuring(
-				Effect.all(initial, {concurrency: 'unbounded', discard: true}),
-				Effect.andThen(
-					Effect.sync(() => {
-						active.current = false
-					}),
-					Fiber.interrupt(fiber)
-				)
-			)
+		const initial = Option.match(this.town, {
+			onNone: () => {
+				const firstStretch = this.way[this.indexAt(metres)]
+				return [
+					...Option.match(this.far, {onNone: () => [], onSome: far => [this.bringId(far.spec.id)]}),
+					...(Predicate.isNotUndefined(firstStretch) ? [this.bringId(firstStretch.spec.id)] : [])
+				]
+			},
+			onSome: town => [this.bringId(town.spec.id)]
 		})
+		return this.runInitial(initial)
 	}
 
 	busy() {

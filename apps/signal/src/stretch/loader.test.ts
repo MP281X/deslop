@@ -175,4 +175,64 @@ describe('stretch builder and window loader', () => {
 			loader.destroy()
 		})
 	)
+
+	it.live(
+		'streams radial multi-biome stretches around (x, z) without exceeding 4 cycling GPU slots',
+		Effect.fnUntraced(function* () {
+			const resident = MutableHashSet.empty<string>()
+			const maxCycling = MutableRef.make(0)
+			const target: StretchUploadTarget = {
+				drop(key) {
+					MutableHashSet.remove(resident, key)
+				},
+				init(key) {
+					MutableHashSet.add(resident, key)
+					const cycling = Array.countBy(Array.fromIterable(resident), id => id !== 'far')
+					if (cycling > maxCycling.current) maxCycling.current = cycling
+					return 420_000
+				},
+				next: Function.constTrue
+			}
+			const backend: StretchBackend = {
+				buildStretch: () =>
+					Effect.succeed(Tuple.make(decodeStretchFromWorker(structuredClone(encodeStretchForWorker(STRETCH))), 1)),
+				destroy: Function.constUndefined
+			}
+			const specs: readonly StretchSpec[] = Array.map(
+				['far', 'hub', 'east-1', 'east-2', 'south-1', 'south-2', 'west-1', 'west-2', 'north-1', 'north-2'],
+				id => ({builder: id, from: 0, id, recipe: {}, to: 0})
+			)
+			const loader = new StretchLoader({backend, list: specs, target})
+			yield* loader.firstAt(0, 0)
+			assert.isTrue(Option.contains(loader.status('far'), 'here'))
+			assert.isTrue(Option.contains(loader.status('hub'), 'here'))
+
+			for (const point of [
+				[110, 5],
+				[228, 0],
+				[0, 158],
+				[0, 250],
+				[-238, 0],
+				[0, -268]
+			] as const) {
+				const fibers = yield* Effect.forEach(loader.planAt(point[0], point[1]), task => Effect.forkChild(task), {
+					concurrency: 1
+				})
+				forRange(0, 8, () => {
+					loader.stepUpload()
+				})
+				yield* Effect.yieldNow
+				forRange(0, 8, () => {
+					loader.stepUpload()
+				})
+				for (const fiber of fibers) yield* Fiber.await(fiber)
+			}
+
+			assert.isAtMost(maxCycling.current, 4)
+			assert.isTrue(MutableHashSet.has(resident, 'far'))
+			assert.isTrue(MutableHashSet.has(resident, 'north-2'))
+			assert.isFalse(MutableHashSet.has(resident, 'east-2'))
+			loader.destroy()
+		})
+	)
 })

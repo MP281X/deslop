@@ -20,6 +20,7 @@ export const LANES = 4
 export const ACTORS = FRIENDS + ENEMIES
 // From here on the last byte of a hook is an iron ring, below it somebody's slot.
 export const RINGS = 64
+export const LANDMARK_COUNT = 5
 // A gesture is the lock, the word, the way and how long it was held, from the highest bits to the lowest.
 const FLAGS = SHORT * BYTE
 const LOCK = FLAGS * 16
@@ -39,7 +40,8 @@ export const Word = {
 	Let: 7,
 	None: 0,
 	Parry: 5,
-	Touch: 1
+	Touch: 1,
+	Warp: 12
 } as const
 
 function signed(value: number, size: number) {
@@ -79,10 +81,12 @@ function targetOf(gesture: number) {
 // Somebody could have asked for it.
 export function isGesture(gesture: number) {
 	const target = targetOf(gesture)
+	const word = wordOfGesture(gesture)
 	return (
 		lockOfGesture(gesture) <= ENEMIES &&
-		wordOfGesture(gesture) <= Word.Guard &&
-		(wordOfGesture(gesture) !== Word.Hook || target < ACTORS || target >= RINGS)
+		word <= Word.Warp &&
+		(word !== Word.Hook || target < ACTORS || target >= RINGS) &&
+		(word !== Word.Warp || target < LANDMARK_COUNT)
 	)
 }
 
@@ -146,7 +150,11 @@ export class ActorInput {
 	}
 
 	get gesture() {
-		return this.locked * LOCK + (this.word % 16) * FLAGS + (this.word === Word.Hook ? this.who : this.press)
+		return (
+			this.locked * LOCK +
+			(this.word % 16) * FLAGS +
+			(this.word === Word.Hook || this.word === Word.Warp ? this.who : this.press)
+		)
 	}
 
 	private get locked() {
@@ -171,8 +179,8 @@ export class ActorInput {
 		const lock = lockOfGesture(gesture)
 		const word = wordOfGesture(gesture)
 		this.lock = lock > 0 ? Number.decrement(FRIENDS) + lock : -1
-		this.word = word <= Word.Guard ? word : 0
-		this.who = word === Word.Hook ? targetOf(gesture) : -1
+		this.word = word <= Word.Warp ? word : 0
+		this.who = word === Word.Hook || word === Word.Warp ? targetOf(gesture) : -1
 		this.way = fromShortAngle(signed(Math.floor(gesture / BYTE) % SHORT, SHORT))
 		this.held = (gesture % BYTE) * 4
 	}

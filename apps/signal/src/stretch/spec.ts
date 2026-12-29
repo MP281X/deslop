@@ -153,11 +153,10 @@ export type FigureRequestEncoded = {
 }
 
 export type LandRequestEncoded = {
-	readonly bytes: ArrayBuffer
-	readonly country: boolean
 	readonly id: number
 	readonly kind: number
 	readonly models: readonly BlockModel[]
+	readonly stretchId: string
 }
 
 export type StretchWorkerRequest = FigureRequestEncoded | LandRequestEncoded | PressRequestEncoded

@@ -17,15 +17,12 @@ import type {Device} from '#hands/input.ts'
 import {capture} from '#hands/waiting.ts'
 import {clamp, smaller, larger} from '#rules/math.ts'
 import {NAME_MAX, NAME_MIN, cleanName, scrubTypedName} from '#rules/names.ts'
+import {LANDMARKS} from '#rules/world-layout.ts'
+import type {Landmark} from '#rules/world-layout.ts'
 
-const MAPS = [
-	['OpenStreetMap', 'https://www.openstreetmap.org/copyright'],
-	['OpenMapTiles', 'https://openmaptiles.org/'],
-	['OpenFreeMap', 'https://openfreemap.org/'],
-	['Mapzen heights', 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md'],
-	['NASA Power', 'https://power.larc.nasa.gov/'],
-	['Macrostrat', 'https://macrostrat.org/']
-] as const
+function isLandmarkReached(mask: number, index: number) {
+	return Math.floor(mask / 2 ** index) % 2 === 1
+}
 
 export const Drawn = Schema.Literals(['fight', 'world'])
 export const Tab = Schema.Literals(['fight', 'world', 'speed', 'settings', 'close'])
@@ -176,8 +173,11 @@ export class Sheet {
 
 	private readonly release: () => void
 	private readonly rename: (name: string) => void
+	private readonly reached: () => number
+	private readonly warp: (index: number) => void
 	// Opens Dev mode.
 	private readonly develop: () => void
+	private lastReached = 1
 	private readonly nameBox = document.createElement('input')
 	private draftName = currentName()
 	private editedName = false
@@ -200,10 +200,18 @@ export class Sheet {
 	constructor(
 		canvas: HTMLCanvasElement,
 		signal: AbortSignal,
-		does: {readonly develop: () => void; readonly release: () => void; readonly rename: (name: string) => void}
+		does: {
+			readonly develop: () => void
+			readonly reached: () => number
+			readonly release: () => void
+			readonly rename: (name: string) => void
+			readonly warp: (index: number) => void
+		}
 	) {
 		this.release = does.release
 		this.rename = does.rename
+		this.reached = does.reached
+		this.warp = does.warp
 		this.develop = does.develop
 		this.setupNameBox()
 		this.under.alt = ''
@@ -266,7 +274,25 @@ export class Sheet {
 					event.preventDefault()
 					this.open()
 				}
-				if (hand.dev) this.key(event)
+				if (hand.dev) {
+					this.key(event)
+				} else if (hand.open && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+					pipe(
+						event.code,
+						String.replace(/^Digit/u, ''),
+						Number.parse,
+						Option.map(digit => {
+							if (Number.between(digit, {maximum: LANDMARKS.length, minimum: 1})) {
+								const target = Number.decrement(digit)
+								if (isLandmarkReached(this.reached(), target)) {
+									event.preventDefault()
+									this.warp(target)
+									this.open()
+								}
+							}
+						})
+					)
+				}
 			},
 			{signal}
 		)
@@ -483,6 +509,34 @@ export class Sheet {
 		this.draw()
 	}
 
+	private paintWarpPanel() {
+		const g = this.pen.g
+		const first = this.plan.maps[0]
+		const last = this.plan.maps[5]
+		const left = first[0] - 8
+		const right = last[0] + last[2] + 4
+		const bottom = last[1] + last[3] - 4
+		g.fillStyle = '#e6dfcf'
+		if (this.plan.high < 200) {
+			// Sideways layout: mask "MAPS FROM" to the left of NAME, then the two credit rows below NAME.
+			g.fillRect(left, 14, 114, 24)
+			g.fillRect(left, first[1] - 2, right - left, bottom - first[1] + 4)
+			this.pen.write('WARPS', first[0] + 4, 20, {colour: '#8c7f6c', unit: this.plan.unit * 0.65, width: 1.05})
+			return
+		}
+		// Folded and open layouts: mask the baked "MAPS FROM" heading and old OpenStreetMap credits under the rule.
+		const top = first[1] - 20
+		g.fillRect(left, top, right - left, bottom - top)
+		this.pen.write('WARPS', first[0] + 4, top + 4, {colour: '#8c7f6c', unit: this.plan.unit * 0.65, width: 1.05})
+	}
+	private forLandmarks(visit: (landmark: Landmark, rect: Rect, unlocked: boolean) => void) {
+		const mask = this.reached()
+		Array.forEach(LANDMARKS, (landmark, i) => {
+			const rect = this.plan.maps[i]
+			if (Predicate.isNotUndefined(rect)) visit(landmark, rect, isLandmarkReached(mask, landmark.index))
+		})
+	}
+
 	private settings() {
 		this.nameBox.before(
 			slider('Sound', this.plan.sound, hand.sound, n => {
@@ -507,15 +561,15 @@ export class Sheet {
 		})
 		door.ariaPressed = hand.dev ? 'true' : 'false'
 		this.nameBox.before(position(door, this.doorway))
-		Array.forEach(MAPS, (item, i) => {
-			const r = this.plan.maps[i]
-			if (Predicate.isUndefined(r)) return
-			const link = document.createElement('a')
-			link.ariaLabel = item[0]
-			link.href = item[1]
-			link.rel = 'noreferrer'
-			link.target = '_blank'
-			this.nameBox.before(position(link, r))
+		this.forLandmarks((landmark, rect, unlocked) => {
+			const tear = button(`Warp to ${landmark.label}`, () => {
+				if (!isLandmarkReached(this.reached(), landmark.index)) return
+				this.warp(landmark.index)
+				this.open()
+			})
+			tear.disabled = !unlocked
+			tear.ariaPressed = unlocked ? 'true' : 'false'
+			this.nameBox.before(position(tear, rect))
 		})
 	}
 	private tick(name: string, r: Rect, key: typeof Toggle.Type) {
@@ -559,6 +613,16 @@ export class Sheet {
 			if (this.device === 'touch') this.square(this.plan.left, {on: hand.left, words: ['LEFT-', 'HANDED']})
 			this.square(this.doorway, {on: hand.dev, words: ['DEV', 'MODE']})
 			this.nameField(this.plan.name)
+			this.paintWarpPanel()
+			this.forLandmarks((landmark, rect, unlocked) => {
+				const [x, y, w, h] = rect
+				this.pen.line([x + 4, y + h - 8, x + w - 8, y + h - 9], unlocked ? 2.6 : 1.4, unlocked ? RED : '#9c8f7d')
+				this.pen.write(landmark.label, x + 6, y + 10, {
+					colour: unlocked ? INK : '#9c8f7d',
+					unit: this.plan.unit * 0.72,
+					width: 1.15
+				})
+			})
 		} else {
 			this.speed.draw(this.pen, this.plan, this.first, this.memory)
 			if (hand.corner) this.pen.tick(this.plan.corner[0] + 5, this.plan.corner[1] + 6)
@@ -682,6 +746,12 @@ export class Sheet {
 		this.nameBox.value = current
 		if (hand.open && this.opened === 'settings') this.draw()
 	}
+	private syncReached() {
+		const mask = this.reached()
+		if (mask === this.lastReached) return
+		this.lastReached = mask
+		if (hand.open && this.opened === 'settings') this.controls()
+	}
 	picture(
 		edges: Edges,
 		at: number,
@@ -706,6 +776,7 @@ export class Sheet {
 		const gap = (this.box.hidden === true ? 0 : shift) - this.down
 		this.down += Math.abs(gap) < 0.004 ? gap : gap * (1 - Math.exp(-smaller(dt, 50) * 0.006))
 		if (this.speed.picture(at, metrics) && (!hand.open || this.opened === 'speed')) this.draw()
+		this.syncReached()
 		if (hand.open && Option.exists(this.extra, extra => extra.state() !== this.state)) this.redraw()
 	}
 	spent(ms: number) {

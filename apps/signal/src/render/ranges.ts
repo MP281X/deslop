@@ -8,32 +8,16 @@ import type {Brush} from './tape.ts'
 
 import type {Vec3} from '#rules/math.ts'
 import {f32, larger, smaller, u32} from '#rules/math.ts'
+import {STRETCH_OWNERS} from '#rules/world-layout.ts'
 import {PACKET} from '#stretch/bounds.ts'
 
-const OWNERS = ['m98', 'm160', 'm214', 'm304', 'm394', 'm484', 'm560', 'm650', 'm740']
-
-// Do not paint the old distant hills through the new coastline. The
-// distant ship belongs to the two approaches, until the deck itself loads.
-const COAST = ['m98', 'm160', 'm214', 'm394', 'm484']
-
-function hiddenHorizons(areas: MutableHashMap.MutableHashMap<string, ResidentSlot>, eye: Vec3) {
-	const coast = Array.some(COAST, id => MutableHashMap.has(areas, id))
-	const ship = MutableHashMap.has(areas, 'm560') || MutableHashMap.has(areas, 'm650')
-	const past = (eye[0] - 314.96357195499604) * 0.6051864057360394 + (eye[2] - 410.533192975077) * 0.7960837985490559 > 0
-	// Ground draw codes: ordinary, old distance, far ship, Rif horizon, western sky.
-	// Once the valley card is behind us, restore the Atlas distance even
-	// while the return path through the Rif is still resident.
-	return [false, coast && !past, !ship, past, false]
-}
-
 export function chooseCountry(areas: MutableHashMap.MutableHashMap<string, ResidentSlot>, eye: Vec3) {
-	const hidden = hiddenHorizons(areas, eye)
-	const loaded = Array.map(OWNERS, id => MutableHashMap.has(areas, id))
+	const loaded = Array.map(STRETCH_OWNERS, id => MutableHashMap.has(areas, id))
 	for (const area of MutableHashMap.values(areas)) {
 		for (const layer of area.layers) {
 			for (const draw of layer.draws) {
-				if (draw.horizon !== 0 || draw.owner >= 0) {
-					draw.visible = hidden[draw.horizon] !== true && loaded[draw.owner] !== true
+				if (draw.owner >= 0) {
+					draw.visible = loaded[draw.owner] !== true
 				} else if (draw.from > 0 || draw.to < 1e9) {
 					draw.visible = Option.match(draw.c, {
 						onNone: Function.constTrue,

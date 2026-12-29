@@ -154,6 +154,9 @@ export class Hands {
 		this.ears.release()
 		this.asked = Array.filter(this.asked, next => next.word === Word.Let)
 	}
+	warp(landmarkIndex: number) {
+		this.asked = [...this.asked, {held: 0, way: 0, who: landmarkIndex, word: Word.Warp}]
+	}
 	get device() {
 		return this.ears.device
 	}

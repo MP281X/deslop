@@ -149,6 +149,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 				})
 			)
 		},
+		reached() {
+			return Option.match(link.phone, {onNone: Function.constant(1), onSome: phone => phone.live.reachedOf(phone.slot)})
+		},
 		rename(name) {
 			link.rename(name)
 		},

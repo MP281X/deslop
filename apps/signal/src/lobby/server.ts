@@ -1,5 +1,5 @@
-// One-lobby Effect server service (replaces multi-room Hall and Bun prototype server).
-import {gunzipSync, gzipSync} from 'node:zlib'
+// One-lobby Effect server service over the deterministic multi-biome world.
+import {gzipSync} from 'node:zlib'
 
 import {
 	Array,
@@ -7,7 +7,6 @@ import {
 	Context,
 	Duration,
 	Effect,
-	FileSystem,
 	Layer,
 	MutableHashMap,
 	MutableRef,
@@ -28,9 +27,9 @@ import type {LobbyInput, LobbyJoin, LobbyName, SeatKey} from './contract.ts'
 import {makePlaces} from './places.ts'
 import type {Lobby, Line} from './room.ts'
 
-import {City} from '#rules/city.ts'
 import {forRange} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
+import {World} from '#rules/world.ts'
 
 // The RPC server owns one client object for the lifetime of a socket, across streams.
 export type Socket = {readonly id: number}
@@ -160,9 +159,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 
 export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lobby/server/WorldLobby', {
 	make: Effect.gen(function* () {
-		const plan = yield* (yield* FileSystem.FileSystem).readFile(`${import.meta.dirname}/../bin/lisbon.bin`)
-		const bytes = Uint8Array.from(gunzipSync(plan)).buffer
-		return yield* makeWorldLobby(yield* openWorld(() => new City(bytes)))
+		return yield* makeWorldLobby(yield* openWorld(() => new World()))
 	})
 }) {
 	static readonly layer = Layer.effect(this, this.make)

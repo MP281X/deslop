@@ -45,6 +45,13 @@ export type Encounter = {
 	// Another stands there as soon as nobody sees the fallen one. Who does not stay leaves it empty for a while.
 	readonly stays: boolean
 }
+export type WarpLandmark = {
+	readonly index: number
+	readonly label: string
+	readonly unlockRadius: number
+	readonly warp: SpawnPoint
+}
+
 export type Land = {
 	readonly back: (at: Vec) => boolean
 	readonly encounters: readonly Encounter[]
@@ -52,6 +59,7 @@ export type Land = {
 	readonly floor: (x: number, z: number, y: number) => number
 	// The bare ground, with nothing built on it.
 	readonly ground: (x: number, z: number) => number
+	readonly landmarks: readonly WarpLandmark[]
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	readonly rings: readonly IronRing[]
@@ -134,6 +142,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			return best.current === -Infinity && inside ? Infinity : best.current
 		},
 		ground: testGroundHeight,
+		landmarks: [],
 		near: (x, z, radius) =>
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
 		ride: Function.constFalse,
