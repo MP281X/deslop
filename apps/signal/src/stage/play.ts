@@ -924,26 +924,29 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				time: frameStart / 1000
 			})
 			const handed = options.watch.hands()
-			runStretch(
-				Effect.andThen(
-					Effect.promise(() => engine.device.queue.onSubmittedWorkDone()),
-					Effect.sync(() => {
-						options.watch.finishes(handed)
-					})
-				)
-			)
 			options.watch.mark(Step.Draw)
 			frame.finish()
 			seen.ink = 1 - (colour.style ?? 1)
 			seen.metres = metres
 			seen.seconds = focus.seconds
 			seen.standing = standing
-			const work = nowMs() - frameStart
-			const audioNow = Option.match(door.line, {
-				onNone: Function.constant(EMPTY_SOUND_STATS),
-				onSome: session => session.soundStats({ends: false})
+			const complete = door.benchmark?.submit({
+				graphics: options.watch.graphics,
+				sound: Option.match(door.line, {
+					onNone: Function.constant(EMPTY_SOUND_STATS),
+					onSome: session => session.soundStats({ends: false})
+				}),
+				work: nowMs() - frameStart
 			})
-			door.spent({graphics: options.watch.graphics, sound: {nodes: audioNow.nodes, voices: audioNow.voices}, work})
+			runStretch(
+				Effect.andThen(
+					Effect.promise(() => engine.device.queue.onSubmittedWorkDone()),
+					Effect.sync(() => {
+						options.watch.finishes(handed)
+						complete?.(nowMs())
+					})
+				)
+			)
 			options.watch.mark(Step.Menu)
 
 			rafId.current = requestAnimationFrame(stepFrame)

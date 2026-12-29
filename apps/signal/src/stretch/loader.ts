@@ -172,14 +172,26 @@ function makeSerialWorker() {
 					MutableRef.increment(nextId)
 					const deferred = yield* Deferred.make<StretchWorkerResponseEncoded, StretchError>()
 					MutableHashMap.set(open, nextId.current, deferred)
-					running().postMessage(makeRequest(nextId.current), {transfer: [...transfer]})
+					const request = makeRequest(nextId.current)
+					running().postMessage(request, {transfer: [...transfer]})
 					// A phone that needs longer gets twice as long the next time.
-					return yield* Effect.raceFirst(
+					return yield* pipe(
 						Deferred.await(deferred),
-						Effect.mapError(standsStill('Stretch worker', nextId, JOB * 2 ** failures.current), cause => {
-							stop(cause.message)
-							return new StretchError({cause, message: 'Stretch worker stood still'})
-						})
+						Effect.raceFirst(
+							Effect.mapError(standsStill('Stretch worker', nextId, JOB * 2 ** failures.current), cause => {
+								stop(cause.message)
+								return new StretchError({cause, message: 'Stretch worker stood still'})
+							})
+						),
+						Effect.onInterrupt(() =>
+							Effect.sync(() => {
+								// Only this request owns the worker until we release the permit.
+								if (request.kind !== WorkerKind.Land || !MutableHashMap.has(open, request.id)) return
+								MutableHashMap.remove(open, request.id)
+								Option.getOrUndefined(current.current)?.terminate()
+								current.current = Option.none()
+							})
+						)
 					)
 				})
 			)
@@ -320,7 +332,11 @@ export class StretchLoader {
 	private readonly ahead: number
 	private readonly backend: StretchBackend
 	private hereIndex = -1
-	private prepared = Option.none<{readonly id: string; readonly job: ReturnType<StretchBackend['buildStretch']>}>()
+	private prepared = Option.none<{
+		readonly cancel: Deferred.Deferred<void>
+		readonly id: string
+		readonly job: ReturnType<StretchBackend['buildStretch']>
+	}>()
 	private queue: readonly UploadJob[] = Array.empty()
 	private readonly state = MutableHashMap.empty<string, StretchEntry>()
 	private readonly target: StretchUploadTarget
@@ -412,20 +428,27 @@ export class StretchLoader {
 		return Effect.gen({self: this}, function* () {
 			const entry = metres < 104.5 ? Option.getOrUndefined(this.town) : this.way[this.indexAt(metres)]
 			if (Predicate.isUndefined(entry) || !Option.contains(this.status(entry.spec.id), 'away')) return
+			this.forgetPrepared()
+			const cancel = yield* Deferred.make<void>()
 			const job = yield* Effect.cached(this.backend.buildStretch(entry.spec))
-			this.prepared = Option.some({id: entry.spec.id, job})
-			yield* Effect.ignore(job, {log: 'Warn', message: 'Next benchmark stretch failed to prepare'})
+			this.prepared = Option.some({cancel, id: entry.spec.id, job})
+			yield* pipe(
+				job,
+				Effect.raceFirst(Deferred.await(cancel)),
+				Effect.ignore({log: 'Warn', message: 'Next benchmark stretch failed to prepare'})
+			)
 		})
 	}
 
 	forgetPrepared() {
+		Option.map(this.prepared, next => Deferred.doneUnsafe(next.cancel, Effect.void))
 		this.prepared = Option.none()
 	}
 
 	private build(spec: StretchSpec) {
 		const next = Option.getOrUndefined(this.prepared)
 		if (next?.id !== spec.id) return this.backend.buildStretch(spec)
-		this.forgetPrepared()
+		this.prepared = Option.none()
 		return next.job
 	}
 

@@ -199,6 +199,42 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.strictEqual(cool4.coolStreak, 0)
 	})
 
+	it('counts distinct completions and the entire wait for an unfinished tail', () => {
+		const finished: {rows: readonly Result[]} = {rows: []}
+		const bench = new Bench({
+			ends: results => {
+				finished.rows = results
+			},
+			fence: Function.constant(0),
+			isReady: Function.constTrue,
+			map: 'lisbon',
+			mode: 'full',
+			prepare: Function.constVoid,
+			refill: Function.constVoid,
+			stage: Function.constVoid
+		})
+		const cost = {graphics: 1, sound: {nodes: 1, voices: 1}, work: 2}
+		const duration = HZ + MEASURE_STEPS
+		forRange(0, duration * 10, step => {
+			const at = (step * 1000) / HZ
+			bench.step(at)
+			const frame = Number.increment((step % duration) - HZ)
+			if (step < duration) {
+				if (frame % 2 !== 0) return
+				bench.submit(cost)?.(at + 2)
+				bench.submit(cost)?.(at + 2.1)
+			} else if (frame < MEASURE_STEPS - 24) {
+				bench.submit(cost)?.(at + 2)
+			}
+		})
+		assert.strictEqual(finished.rows[0]?.rate, 60)
+		assert.strictEqual(finished.rows[0]?.missed120, 150)
+		assert.strictEqual(finished.rows[1]?.rate, 110.4)
+		assert.strictEqual(finished.rows[1]?.missed120, 24)
+		assert.strictEqual(finished.rows[10]?.missed120, 150 + 9 * 24)
+		assert.isAbove(finished.rows[10]?.slowest ?? 0, 200)
+	})
+
 	it('runs map-aware Quick/Full de-confounded sweeps with land-ready settle, stop-fenced GPU epochs and equal-stop ALL summary', () => {
 		const quickStops = stopsFor('lisbon', 'quick')
 		const arenaQuick = stopsFor('arena', 'quick')
@@ -234,14 +270,14 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		const time = {ms: 0}
 		for (const stopIdx of Array.range(0, Number.decrement(quickStops.length))) {
 			forRange(0, 20, () => {
-				bench.step()
+				bench.step(time.ms)
 				time.ms += 16.6
 				// Frames during settle must be ignored.
-				bench.picture(time.ms, {graphics: 99, sound: {nodes: 99, voices: 99}, work: 99})
+				bench.submit({graphics: 99, sound: {nodes: 99, voices: 99}, work: 99})?.(time.ms)
 			})
 			ready.value = true
 			forRange(0, HZ, () => {
-				bench.step()
+				bench.step(time.ms)
 			})
 			// Every stop starts measuring from identical camera sway (0 rad).
 			assert.strictEqual(bench.sway, 0)
@@ -259,15 +295,15 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 				}
 			})
 			forRange(0, MEASURE_STEPS, step => {
-				bench.step()
+				bench.step(time.ms)
 				// Stop 0 runs at 60 FPS (16.6 ms), Stop 1 runs at 120 FPS (8.3 ms) to test equal-stop ALL weighting.
 				if (step % (stopIdx === 1 ? 1 : 2) === 0) {
 					time.ms += stopIdx === 1 ? 8.3 : 16.6
-					bench.picture(time.ms, {
+					bench.submit({
 						graphics: stopIdx === 1 ? 8.5 : -1,
 						sound: {nodes: 9 + stopIdx * 3, voices: 2 + stopIdx},
 						work: 2.1
-					})
+					})?.(time.ms)
 				}
 				if (stopIdx === 0 && step === 10) {
 					bench.chip({

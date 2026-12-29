@@ -6,7 +6,7 @@ import {Array, Effect, Function, MutableRef, Option, Predicate, Record, Tuple, p
 import type {FriendsSession} from './play.ts'
 
 import type {DevArena} from '#dev/arena.ts'
-import type {BenchMode, PictureCost, Result} from '#dev/bench.ts'
+import type {BenchMode, Result} from '#dev/bench.ts'
 import type {DevTab} from '#dev/pages.ts'
 import type {Practice} from '#dev/practice.ts'
 import type {Shapes} from '#dev/shapes.ts'
@@ -252,6 +252,7 @@ export class Door {
 		const ctx = Option.getOrUndefined(this.context)
 		if (this.switching || Predicate.isUndefined(ctx)) return
 		ctx.sheet.close()
+		if (Option.isSome(this.left)) this.shutRoom()
 		const existing = Option.getOrUndefined(this.room)
 		if (Predicate.isNotUndefined(existing)) {
 			existing.practice.measure({
@@ -391,10 +392,8 @@ export class Door {
 		})
 	}
 
-	spent(cost: PictureCost) {
-		Option.map(this.room, room => {
-			room.practice.spent(cost)
-		})
+	get benchmark() {
+		return Option.getOrUndefined(this.room)?.practice.benchmark
 	}
 
 	get look() {

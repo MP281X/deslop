@@ -5,7 +5,7 @@ import {Array, Function, Match, MutableRef, Number, Option, Predicate, pipe} fro
 import {ARENA_PLACES} from './arena.ts'
 import type {DevArena} from './arena.ts'
 import {Bench} from './bench.ts'
-import type {BenchMode, PictureCost, Result} from './bench.ts'
+import type {BenchMode, Result} from './bench.ts'
 import {Mate} from './mates.ts'
 import type {Doing} from './mates.ts'
 
@@ -285,10 +285,8 @@ export class Practice implements FriendsSession {
 		})
 	}
 
-	spent(cost: PictureCost) {
-		Option.map(this.bench, bench => {
-			bench.picture(this.last, cost)
-		})
+	get benchmark() {
+		return Option.getOrUndefined(this.bench)
 	}
 
 	forget() {
@@ -441,7 +439,7 @@ export class Practice implements FriendsSession {
 
 	private advance(readInput: (tick: number) => ActorInput) {
 		Option.map(this.bench, bench => {
-			bench.step()
+			bench.step(this.last)
 		})
 		this.inputs[0]?.copy(readInput(Number.increment(this.game.m.tick)))
 		Option.map(this.me, me => {

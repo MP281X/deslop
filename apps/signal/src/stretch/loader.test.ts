@@ -2,6 +2,7 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {
 	Array,
+	Deferred,
 	Effect,
 	Exit,
 	Fiber,
@@ -103,6 +104,32 @@ describe('stretch builder and window loader', () => {
 		if (firstPen?.kind === 'pen') assert.isTrue(Option.isNone(firstPen.index))
 		assert.isAbove(built.extra.line.length, 0)
 	})
+
+	it.live(
+		'abandons unclaimed worker builds when leaving a sweep',
+		Effect.fnUntraced(function* () {
+			const started = yield* Deferred.make<void>()
+			const stopped = MutableRef.make(false)
+			const loader = new StretchLoader({
+				backend: {
+					buildStretch: () =>
+						pipe(
+							Deferred.succeed(started, undefined),
+							Effect.andThen(Effect.never),
+							Effect.ensuring(Effect.sync(() => MutableRef.set(stopped, true)))
+						),
+					destroy: Function.constVoid
+				},
+				list: [{builder: 'test-land', from: 300, id: 's3', recipe: {}, to: 400}],
+				target: {drop: Function.constVoid, init: Function.constant(0), next: Function.constTrue}
+			})
+			const task = yield* Effect.forkChild(loader.prepare(350))
+			yield* Deferred.await(started)
+			loader.clear()
+			yield* Fiber.join(task)
+			assert.isTrue(stopped.current)
+		})
+	)
 
 	it.live(
 		'drops out-of-window stretches before bringing new ones and never exceeds 4 cycling slots',
