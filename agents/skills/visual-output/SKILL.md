@@ -42,7 +42,7 @@ HTML
 All primitives fill 100% width with fluid geometry and native HTML labels (no squished SVG text). Use `tone="good|warn|bad|info|muted|1..6"`.
 
 - **Tiles:** consecutive `<tile name value delta note good|warn|bad wide>` auto-group into a multi-column grid (1 col folded phone, 2 open Duo, up to 4 desktop). Wrap in `<tiles cols="2|3|4">` to fix desktop column count. Put a chart, screenshot or visual inside each tile — never prose alone.
-- **Bars:** `<bars max unit target target-label>` with `<bar label value was tone note>custom value</bar>`.
+- **Bars:** `<bars min max unit target target-label>` with `<bar label value was tone note>custom value</bar>` (supports negative deltas around a zero line).
 - **Timelines:** `<timeline min max unit ticks now>` with `<step label start end at tone note>detail</step>` (omit `start`/`at` for an ordered milestone strip).
 - **Sparklines:** `<sparkline values labels min max unit target target-label tone height>` or child `<series label values tone>` elements for multi-series trends.
 - **Trace waterfalls:** `<waterfall unit total>` with `<entry label start duration depth meta tone></entry>`.
@@ -61,7 +61,7 @@ The first page takes under 2 minutes, 4 in 3D, or they leave; a crude drawing is
 
    ```bash
    cd <scratch>/<round>
-   { cat ~/.claude/skills/visual-output/frame.html; echo '<h2>12 Title</h2>'; cat [1-4].html; } > page.html
+   { cat ~/.claude/skills/visual-output/frame.html; echo '<h2>12 Title</h2>'; cat $(grep -ls '</choice' [1-4].html); } > page.html
    ```
 
 5. Do not speculatively launch the next round while they look. Wait for their reply, then start the next round from their pick (folding in any late drawing, or drawing four ways to the middle ground when they split what is good in one and wrong in another).

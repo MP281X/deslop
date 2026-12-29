@@ -126,7 +126,7 @@
 		.rail[data-fine][data-overflow] > .cards,
 		.rail[data-fine][data-overflow] > .strip-track {
 			padding-bottom: 10px;
-			scroll-snap-type: x proximity;
+			scroll-snap-type: none;
 			scrollbar-color: color-mix(in srgb, var(--foreground) 26%, transparent) transparent;
 			scrollbar-width: thin;
 			cursor: grab;
@@ -152,9 +152,6 @@
 		.rail > [data-dragging] {
 			scroll-snap-type: none !important;
 			cursor: grabbing !important;
-		}
-		.rail > [data-wheeling] {
-			scroll-snap-type: none !important;
 		}
 		.rail[data-fine][data-right]:not([data-left]) > :is(.cards, .strip-track) {
 			-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
@@ -278,6 +275,10 @@
 			color: var(--muted-foreground);
 			font: 500 12px/16px var(--font-sans);
 		}
+		img {
+			color: var(--muted-foreground);
+			font: 500 12px/16px var(--font-mono);
+		}
 		.box img {
 			display: block;
 			max-width: 100%;
@@ -304,7 +305,7 @@
 		.tiles {
 			container-type: inline-size;
 			display: grid;
-			grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, max(240px, calc((100% - 30px) / 4))), 1fr));
 			gap: 10px;
 		}
 		.tiles[data-cols='2'] {
@@ -473,9 +474,18 @@
 			border-radius: 3px;
 			background: color-mix(in srgb, var(--foreground) 10%, transparent);
 		}
+		.bar-zero {
+			position: absolute;
+			top: -2px;
+			bottom: -2px;
+			z-index: 2;
+			width: 1px;
+			background: color-mix(in srgb, var(--foreground) 38%, transparent);
+		}
 		.bar-fill {
-			position: relative;
-			height: 100%;
+			position: absolute;
+			top: 0;
+			bottom: 0;
 			border-radius: 3px;
 			background: var(--c, var(--tone-1));
 		}
@@ -605,6 +615,12 @@
 		}
 		.tl-tag.left {
 			transform: translate(-100%, -50%);
+		}
+		.tl-tag.inside {
+			padding: 0 4px;
+			border-radius: 3px;
+			background: color-mix(in srgb, var(--background, #0a0a0a) 78%, transparent);
+			color: var(--foreground);
 		}
 		.tl-steps {
 			display: grid;
@@ -1098,7 +1114,9 @@
 		const parseList = raw =>
 			(raw ?? '')
 				.split(/[,\s]+/u)
-				.map(s => Number(s.trim()))
+				.map(s => s.trim())
+				.filter(Boolean)
+				.map(Number)
 				.filter(Number.isFinite)
 		const parseCsv = raw =>
 			(raw ?? '')
@@ -1221,9 +1239,16 @@
 				const unit = el.getAttribute('unit') ?? ''
 				const target = num(el.getAttribute('target'))
 				const targetLabel = el.getAttribute('target-label')
-				const vals = items.flatMap(b => [num(b.getAttribute('value'), 0), num(b.getAttribute('was'), 0)])
+				const vals = items
+					.flatMap(b => [num(b.getAttribute('value'), 0), num(b.getAttribute('was'))])
+					.filter(Number.isFinite)
 				if (Number.isFinite(target)) vals.push(target)
-				const max = num(el.getAttribute('max'), Math.max(...vals, unit.trim() === '%' ? 100 : 1))
+				const hasNeg = vals.some(v => v < 0)
+				const min = num(el.getAttribute('min'), hasNeg ? Math.min(0, ...vals) : 0)
+				const max = num(el.getAttribute('max'), Math.max(...vals, hasNeg ? 0 : unit.trim() === '%' ? 100 : 1))
+				const span = Math.max(max - min, 1e-6)
+				const posOf = v => clamp(((v - min) / span) * 100, 0, 100)
+				const zeroPct = posOf(0)
 				const root = make('div', 'viz viz-bars')
 				const list = make('div', 'bars-list')
 				for (const item of items) {
@@ -1236,18 +1261,31 @@
 					const track = make('div', 'bar-track')
 					if (Number.isFinite(was)) {
 						const ghost = make('div', 'bar-was')
-						ghost.style.width = `${clamp((was / max) * 100, 0, 100)}%`
+						const wasPos = posOf(was)
+						ghost.style.left = `${Math.min(zeroPct, wasPos)}%`
+						ghost.style.width = `${Math.abs(wasPos - zeroPct)}%`
 						track.append(ghost)
 					}
 					const fill = make('div', 'bar-fill')
-					const pct = clamp((value / max) * 100, 0, 100)
-					fill.style.width = `${pct}%`
-					if (value > 0 && pct < 1) fill.style.minWidth = '3px'
-					fill.style.setProperty('--c', toneColor(item.getAttribute('tone')))
+					const valPos = posOf(value)
+					const leftPct = Math.min(zeroPct, valPos)
+					const widthPct = Math.abs(valPos - zeroPct)
+					fill.style.left = `${leftPct}%`
+					fill.style.width = `${widthPct}%`
+					if (value !== 0 && widthPct < 1) fill.style.minWidth = '3px'
+					fill.style.setProperty(
+						'--c',
+						toneColor(item.getAttribute('tone'), value < 0 ? 'var(--destructive)' : 'var(--tone-1)')
+					)
 					track.append(fill)
+					if (hasNeg) {
+						const zero = make('div', 'bar-zero')
+						zero.style.left = `${zeroPct}%`
+						track.append(zero)
+					}
 					if (Number.isFinite(target)) {
 						const mark = make('div', 'bar-target')
-						mark.style.left = `${clamp((target / max) * 100, 0, 100)}%`
+						mark.style.left = `${posOf(target)}%`
 						track.append(mark)
 					}
 					const customVal = item.textContent.trim()
@@ -1338,9 +1376,16 @@
 						track.append(bar)
 						const tagText = text || `${fmt(end - start)}${unit}`
 						if (tagText) {
-							const flip = rightPct > 78
-							const tag = make('span', flip ? 'tl-tag left' : 'tl-tag', tagText)
-							tag.style.left = flip ? `calc(${leftPct}% - 6px)` : `calc(${rightPct}% + 6px)`
+							const tag = make('span', 'tl-tag', tagText)
+							if (rightPct <= 78) {
+								tag.style.left = `calc(${rightPct}% + 6px)`
+							} else if (leftPct >= 22) {
+								tag.classList.add('left')
+								tag.style.left = `calc(${leftPct}% - 6px)`
+							} else {
+								tag.classList.add('inside')
+								tag.style.left = `calc(${leftPct}% + 6px)`
+							}
 							track.append(tag)
 						}
 					} else if (Number.isFinite(at)) {
@@ -1763,7 +1808,6 @@
 					true
 				)
 
-				let wheelTimer
 				scroller.addEventListener(
 					'wheel',
 					event => {
@@ -1771,15 +1815,28 @@
 						if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return
 						const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroller.clientHeight : 1
 						const delta = event.deltaY * scale
+						for (
+							let cur = event.target instanceof Element ? event.target : null;
+							cur && cur !== scroller;
+							cur = cur.parentElement
+						) {
+							const maxV = cur.scrollHeight - cur.clientHeight
+							if (maxV <= 1) continue
+							const canV = (delta > 0 && cur.scrollTop < maxV - 1) || (delta < 0 && cur.scrollTop > 1)
+							if (!canV) continue
+							if (cur.hasAttribute('data-scroll')) {
+								event.preventDefault()
+								cur.scrollTop = clamp(cur.scrollTop + delta, 0, maxV)
+								return
+							}
+							if (/auto|scroll/u.test(getComputedStyle(cur).overflowY)) return
+						}
 						const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth)
 						const atStart = scroller.scrollLeft <= 1
 						const atEnd = scroller.scrollLeft >= maxScroll - 1
 						if ((delta < 0 && atStart) || (delta > 0 && atEnd)) return
 						event.preventDefault()
-						scroller.dataset.wheeling = ''
 						scroller.scrollLeft = clamp(scroller.scrollLeft + delta, 0, maxScroll)
-						clearTimeout(wheelTimer)
-						wheelTimer = setTimeout(() => delete scroller.dataset.wheeling, 140)
 					},
 					{passive: false}
 				)
@@ -1824,15 +1881,12 @@
 
 			// 2. Text-only cards (tiles, choices/before/after, or ad-hoc colored prose boxes).
 			for (const tile of all('.tile')) {
-				const body = tile.querySelector(':scope > .tile-body')
-				if (!body || body.querySelector(VISUAL_SEL)) continue
-				if (body.textContent.trim().length > 0) {
-					const name = tile.querySelector('.tile-name')?.textContent ?? 'untitled'
-					warn(
-						'text-only-card',
-						`Tile "${name}" has only text. Replace prose with a visual primitive or real screenshot.`
-					)
-				}
+				if (tile.querySelector(VISUAL_SEL)) continue
+				const name = tile.querySelector('.tile-name')?.textContent ?? 'untitled'
+				warn(
+					'text-only-card',
+					`Tile "${name}" has no visual. Add a chart, sparkline, bars or screenshot instead of text alone.`
+				)
 			}
 			for (const card of all('.card')) {
 				const box = card.querySelector(':scope > .box')
@@ -1875,8 +1929,8 @@
 			}
 			for (const box of all('body > section > .box')) {
 				for (const child of [...box.children]) {
-					if (child.matches('.viz, .tiles, .rail, brief, pre, table, ul, ol, p, img, svg, canvas, style, script'))
-						continue
+					if (child.matches('.viz, .tiles, .rail, brief, pre, table, img, svg, canvas, style, script')) continue
+					if (child.matches('p, ul, ol') && !isVisibleSurface(child)) continue
 					const boxes = [child, ...all(':scope > div', child)].filter(el => !el.matches('.viz, .tiles, .rail'))
 					for (const candidate of boxes) {
 						if (candidate.querySelector(VISUAL_SEL)) continue
@@ -1894,32 +1948,38 @@
 			// 3. Under-filled wide layouts (>= 800 px viewport).
 			const bodyWidth = document.body.getBoundingClientRect().width
 			if (window.innerWidth >= 800 && bodyWidth >= 760) {
+				const checkWide = target => {
+					if (target.localName === 'img' && target.getBoundingClientRect().height >= 640) return
+					const rect = target.getBoundingClientRect()
+					if (rect.width > 0 && rect.width < bodyWidth * 0.75) {
+						const pct = Math.round((rect.width / bodyWidth) * 100)
+						warn(
+							'underfilled-layout',
+							`<${target.localName}> uses only ${pct}% of ${Math.round(bodyWidth)} px width. Remove fixed pixel width clamps.`
+						)
+					}
+				}
 				for (const box of all('body > section > .box')) {
 					for (const child of [...box.children]) {
 						if (child.matches('p, ul, ol, small, style, script')) continue
-						if (child.localName === 'img') {
-							const rect = child.getBoundingClientRect()
-							if (rect.height >= 640) continue // portrait screenshot intentionally capped by max-height
-						}
-						const rect = child.getBoundingClientRect()
-						if (rect.width > 0 && rect.width < bodyWidth * 0.75) {
-							const pct = Math.round((rect.width / bodyWidth) * 100)
-							warn(
-								'underfilled-layout',
-								`<${child.localName}> uses only ${pct}% of ${Math.round(bodyWidth)} px width. Remove fixed pixel width clamps.`
-							)
+						checkWide(child)
+						if (child.localName === 'div' && !child.matches('.viz, .tiles, .rail')) {
+							for (const nested of all(':scope > :is(svg, table, canvas, .viz)', child)) checkWide(nested)
 						}
 					}
 				}
 				for (const rail of all('body > section > .rail')) {
 					const cards = rail.querySelector(':scope > .cards')
-					if (!cards || cards.children.length < 2 || rail.hasAttribute('data-overflow')) continue
+					if (!cards || !cards.children.length || rail.hasAttribute('data-overflow')) continue
 					const last = cards.lastElementChild.getBoundingClientRect()
 					const first = cards.firstElementChild.getBoundingClientRect()
 					const used = last.right - first.left
-					if (used > 0 && used < bodyWidth * 0.75) {
+					if (cards.children.length >= 2 && used > 0 && used < bodyWidth * 0.75) {
 						const pct = Math.round((used / bodyWidth) * 100)
 						warn('underfilled-layout', `Card row uses only ${pct}% of ${Math.round(bodyWidth)} px desktop width.`)
+					} else if (cards.children.length === 1) {
+						const inner = cards.firstElementChild.querySelector(':scope > .box > *')
+						if (inner) checkWide(inner)
 					}
 				}
 			}
