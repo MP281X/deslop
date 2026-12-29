@@ -35,7 +35,7 @@ const MAX_SUBSTEPS = 4
 const MATES = 7
 
 // The real land without its encounters, used only for Lisbon benchmark runs.
-class Ground extends City {
+export class BenchmarkGround extends City {
 	override readonly encounters: readonly Encounter[] = []
 	override readonly rain = stagedRain
 	override readonly wind = gustOf
@@ -91,19 +91,6 @@ export class Practice implements FriendsSession {
 		}
 	) {
 		return new Practice(arena, lobby, from)
-	}
-
-	static forLisbonBench(
-		bytes: ArrayBuffer,
-		lobby: FriendsSession,
-		from: {
-			readonly colour: number
-			readonly manner: typeof Manner.Type
-			readonly seconds: number
-			readonly undying: boolean
-		}
-	) {
-		return new Practice(new Ground(bytes), lobby, from)
 	}
 
 	private worldAt(here: SpawnPoint, seconds: number) {

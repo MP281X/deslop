@@ -38,7 +38,7 @@ import {Told, lyingOf, sidesOf} from './lying.ts'
 import type {Ebb, Lying, Zone} from './lying.ts'
 import type {Mask} from './mask.ts'
 import {looseShadows} from './moving.ts'
-import {FIRST_WORD, SlotType} from './pack.ts'
+import {FIRST_WORD, SlotType, blockReach} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {PAPER_BYTES, paintPaper} from './paper.ts'
@@ -59,7 +59,7 @@ import {Trees} from './trees.ts'
 import type {Ground} from './trees.ts'
 import treeWgsl from './trees.wgsl?raw'
 
-import {clamp, f32, forRange, u32} from '#rules/math.ts'
+import {clamp, f32, forRange, positiveMod, u32} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {WIND} from '#rules/weather.ts'
 import {timed} from '#stage/watch.ts'
@@ -208,10 +208,6 @@ type ScreenTargets = {
 	readonly z: GPUTexture
 }
 
-function positiveMod(value: number, mod: number) {
-	return ((value % mod) + mod) % mod
-}
-
 function depthView(tex: GPUTexture, options: {readonly store: boolean}) {
 	return {
 		depthClearValue: 1,
@@ -277,24 +273,21 @@ type Cull = {
 	readonly travel: number
 }
 function reflectActor(options: Cull, j: number, x: number, y: number, z: number, r: number) {
+	const p = j * 4
+	const mirSlot = u32(options.regions.meta, Number.increment(p))
+	if (mirSlot === 0 || x * x + y * y + z * z >= (30 + r) ** 2) return
+	if (!options.isWet && (f32(options.regions.rays, p + 3) <= 2.8 || options.inland[j] === 1)) return
 	const w = options.a3 * x + options.a11 * z
 	const w0 = Math.abs(x * options.a0 + z * options.a8)
 	const w1 = x * options.a1 + z * options.a9
-	const p = j * 4
 	const radius = r + options.travel
-	const mirSlot = u32(options.regions.meta, Number.increment(p))
 	const m = w + (options.floorOffset - y) * options.a7
-	const mirInFrustum =
+	if (
 		!options.level ||
 		(y + options.ey + r > options.floorY + 0.05 &&
 			m + radius > 0.1 &&
 			w0 < m + options.rx * radius &&
 			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + options.ry * radius)
-	if (
-		mirSlot > 0 &&
-		((f32(options.regions.rays, p + 3) > 2.8 && options.inland[j] !== 1) || options.isWet) &&
-		x * x + y * y + z * z < (30 + r) ** 2 &&
-		mirInFrustum
 	) {
 		options.order.append(Number.decrement(mirSlot), j)
 	}
@@ -317,9 +310,9 @@ function appendActor(options: Cull, j: number, r: number, distSq: number) {
 		slotFrom(small * u32(regions.less, rim), u32(regions.meta, p + 2))
 	)
 	options.order.append(Number.decrement(paintSlot), j)
-	const isShell = options.regions.slots[Number.decrement(rimSlot)]?.type === 1
-	if (rimSlot > 0 && distSq < (rimReach(r, {isShell}) + r) ** 2) {
-		options.order.append(Number.decrement(rimSlot), j)
+	if (rimSlot > 0) {
+		const slot = Number.decrement(rimSlot)
+		if (distSq < (rimReach(r, {isShell: regions.slots[slot]?.type === 1}) + r) ** 2) options.order.append(slot, j)
 	}
 	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, u32(options.regions.meta, p + 3))
 }
@@ -331,18 +324,14 @@ function cullBlockActor(j: number, options: Cull) {
 	const z = f32(options.points, p + 2) - options.ez
 	const r = f32(options.points, p + 3)
 	const radius = r + options.travel
-	const w = options.a3 * x + options.a11 * z
-	const w0 = Math.abs(x * options.a0 + z * options.a8)
-	const w1 = x * options.a1 + z * options.a9
 	if (options.mir) reflectActor(options, j, x, y, z, r)
-	const d = w + options.a7 * y
+	if (!options.main) return
+	const d = options.a3 * x + options.a11 * z + options.a7 * y
 	if (
-		!options.main ||
-		d > 105 + r ||
-		(d > 48 + r && r < 1.6) ||
+		d > blockReach(r) + r ||
 		d + radius < 0.1 ||
-		w0 > d + options.rx * radius ||
-		Math.abs(w1 + options.a5 * y) > d + options.ry * radius
+		Math.abs(x * options.a0 + z * options.a8) > d + options.rx * radius ||
+		Math.abs(x * options.a1 + z * options.a9 + options.a5 * y) > d + options.ry * radius
 	) {
 		return
 	}
@@ -595,6 +584,7 @@ function batchBlock(options: {
 		const depth = cx * a3 + cy * a7 + cz * a11
 		const xProj = Math.abs(cx * a0 + cz * a8)
 		const main =
+			depth <= cell.reach + radius &&
 			depth + radius > 0.1 &&
 			xProj < depth + rx * radius &&
 			Math.abs(cx * a1 + cy * a5 + cz * a9) < depth + ry * radius &&

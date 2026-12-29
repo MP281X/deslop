@@ -24,6 +24,21 @@ describe('renderer packing, lighting and projection', () => {
 		assert.strictEqual(regions.rims.length, 1)
 	})
 
+	it('keeps the longest draw distance in a mixed cell and defers moving bounds to their pose', () => {
+		const shapes = shapeInfoOf([{edges: new Float32Array(), i: new Uint16Array(), levels: [], v: new Float32Array()}])
+		const pieces = new Float32Array(60)
+		pieces[0] = 3.2
+		pieces[20] = 1
+		pieces[40] = 1
+		pieces[47] = 10
+		function cells(start: number, count: number) {
+			return prepareCells(pieces, new Uint32Array([0, 0, 0, 0, 0, start, count, 0]), shapes, new Uint8Array(3)).bins
+		}
+		assert.strictEqual(cells(1, 1)[0]?.reach, 48)
+		assert.strictEqual(cells(0, 2)[0]?.reach, 105)
+		assert.strictEqual(cells(2, 1)[0]?.reach, Infinity)
+	})
+
 	it('moves the horizon and street together at every depth below the sheet', () => {
 		const view = new Float32Array(16)
 		const inv = new Float32Array(16)

@@ -4,7 +4,7 @@ import {Array, Number, Order, Tuple} from 'effect'
 
 import {hashOf} from './dice.ts'
 
-import {larger, smaller} from '#rules/math.ts'
+import {larger, positiveMod, smaller} from '#rules/math.ts'
 
 // Seven large bodies round the compass, one always in the lens, which takes in a radian.
 export const BODIES = 7
@@ -66,7 +66,8 @@ class Cloud {
 		const [x = 0, y = 0, long = 0, wide = 0, angle = 0, floor = 0, side = 0, up = 0, bend = 0, strong = 1] = of
 		const turn = 2 * Math.PI
 		this.strokes[this.strokes.length] = [
-			Number.remainder(Number.remainder(x, turn) + turn, turn),
+			// The cloud goes straight to Float32. Decimal BigInt remainders cost a whole frame on a clock jump.
+			positiveMod(x, turn),
 			y,
 			long,
 			wide,
@@ -161,7 +162,7 @@ class Cloud {
 				ny * 0.8 + Math.sin(a) * 0.62 - 0.12 + this.r(-0.18, 0.18),
 				this.r(0.1, 0.28),
 				1,
-				Number.remainder(seed + j * 0.13, 1)
+				(seed + j * 0.13) % 1
 			]
 		})
 		// Its light first, which runs out downwards.

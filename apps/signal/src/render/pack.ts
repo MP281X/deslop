@@ -67,6 +67,7 @@ export type BlockSlot = {
 
 export type BlockCell = {
 	readonly ids: Uint32Array<ArrayBuffer>
+	readonly reach: number
 	readonly reflect: boolean
 	readonly side: number
 	readonly x: number
@@ -172,6 +173,7 @@ function classifyMaterial(kind: number, rule: number) {
 
 type MutableCell = {
 	readonly ids: number[]
+	reach: number
 	reflect: boolean
 	side: number
 	readonly x: number
@@ -327,15 +329,20 @@ function square(instances: Float32Array, at: number) {
 	return f32(instances, at) ** 2 + f32(instances, Number.increment(at)) ** 2 + f32(instances, at + 2) ** 2
 }
 
+// The cell can stop only after even its longest-reaching piece is out.
+export function blockReach(radius: number) {
+	return radius < 1.6 ? 48 : 105
+}
+
 function getOrCreateCell(
 	cells: MutableHashMap.MutableHashMap<number, MutableCell>,
 	x: number,
 	y: number,
 	z: number,
-	radius: number
+	bound: {readonly moving: boolean; readonly radius: number}
 ) {
-	const mediumSize = radius > 2 ? 8 : 4
-	const cellSize = radius > 8 ? 32 : mediumSize
+	const mediumSize = bound.radius > 2 ? 8 : 4
+	const cellSize = bound.radius > 8 ? 32 : mediumSize
 	const cellKey =
 		Math.floor(x / cellSize) +
 		1024 +
@@ -348,6 +355,7 @@ function getOrCreateCell(
 		Option.getOrElse(() => {
 			const created: MutableCell = {
 				ids: Array.empty(),
+				reach: 0,
 				reflect: false,
 				side: 0,
 				x: (Math.floor(x / cellSize) + 0.5) * cellSize,
@@ -358,7 +366,8 @@ function getOrCreateCell(
 			return created
 		})
 	)
-	cell.side = Number.max(cell.side, radius + 0.87 * cellSize)
+	cell.side = Number.max(cell.side, bound.radius + 0.87 * cellSize)
+	cell.reach = bound.moving ? Infinity : larger(cell.reach, blockReach(Math.fround(bound.radius)))
 	return cell
 }
 
@@ -463,7 +472,7 @@ export function prepareCells(
 			Option.map(wallOf(instances, i, mesh, k, bound), box => {
 				walls[walls.length] = box
 			})
-			const cell = getOrCreateCell(cells, x, y, z, bound.radius)
+			const cell = getOrCreateCell(cells, x, y, z, bound)
 			cell.ids[cell.ids.length] = j
 
 			const type = classifyMaterial(k, f32(instances, i + 15))
@@ -525,6 +534,7 @@ export function prepareCells(
 			Array.fromIterable,
 			Array.map(cell => ({
 				ids: Uint32Array.from(cell.ids),
+				reach: cell.reach,
 				reflect: cell.reflect,
 				side: cell.side,
 				x: cell.x,
