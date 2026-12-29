@@ -1,25 +1,16 @@
-// Benchmark of Dev mode: map-aware Quick (~18 s) and Full de-confounded sweeps with
-// land-ready settle, stop-fenced GPU timestamps, equal-stop ALL summary and per-pass breakdown.
+// Sweep the authored views and send cuts through the same input lane as a thumb.
 import {Array, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
-import type {ArenaPlace} from './arena.ts'
-import type {Doing} from './mates.ts'
-
 import type {ChipBatch} from '#render/chip-clock.ts'
+import type {LandPlace} from '#rules/land.ts'
 import {forRange, f64, larger, mostOf} from '#rules/math.ts'
-import {HZ} from '#rules/wire.ts'
+import {ActorInput, Word} from '#rules/wire.ts'
 import {cadence} from '#stage/cadence.ts'
 
-// Max wait for land readiness before skipping a stop (12 s) and measure window (2.5 s).
-const SETTLE_MAX = 12 * HZ
-export const MEASURE_STEPS = Number.round(2.5 * HZ, 0)
-const NOMINAL_STOP = HZ + MEASURE_STEPS
-
+const SETTLE = 1000
+const MEASURE = 2500
 export type BenchMode = typeof BenchMode.Type
 export const BenchMode = Schema.Literals(['quick', 'full'])
-
-export type BenchMap = typeof BenchMap.Type
-export const BenchMap = Schema.Literals(['lisbon', 'arena'])
 
 export const GpuSource = Schema.Literals(['chip', 'none', 'wall'])
 const BenchPhase = Schema.Literals(['done', 'measure', 'settle'])
@@ -52,7 +43,6 @@ export type Result = ReturnType<typeof cadence> & {
 	readonly gpuSource: typeof GpuSource.Type
 	// Milliseconds of the graphics chip for the middle picture (hardware timestamps when available, else -1).
 	readonly graphics: number
-	readonly metres: number
 	// Milliseconds from one picture to the next.
 	readonly middle: number
 	readonly name: string
@@ -64,28 +54,13 @@ export type Result = ReturnType<typeof cadence> & {
 	readonly worst: number
 }
 
-export type Stage = {
-	readonly doing: Exclude<typeof Doing.Type, 'walk'>
-	readonly fog: number
-	readonly ink: boolean
-	readonly metres: number
-	readonly name: string
-	readonly night: number
-	readonly rain: number
-}
-
 export type Course = {
 	readonly ends: (results: readonly Result[]) => void
 	readonly fence: () => number
-	readonly isReady: () => boolean
-	readonly map: BenchMap | readonly ArenaPlace[]
 	readonly mode: BenchMode
-	readonly prepare: (metres: number) => void
-	// Four of them, however many have fallen.
-	readonly refill: () => void
-	readonly stage: (stage: Stage) => void
+	readonly places: readonly LandPlace[]
+	readonly visit: (index: number) => void
 }
-
 type Row = {
 	readonly chips: number[]
 	readonly gaps: number[]
@@ -99,70 +74,6 @@ type Row = {
 	readonly soundVoices: number[]
 	tail: number
 	readonly works: number[]
-}
-
-type StopOptions = {
-	readonly doing?: Exclude<typeof Doing.Type, 'walk'>
-	readonly fog?: number
-	readonly ink?: boolean
-	readonly night?: number
-	readonly rain?: number
-}
-
-function stop(name: string, metres: number, options: StopOptions = {}) {
-	return {
-		doing: options.doing ?? 'fight',
-		fog: options.fog ?? 0,
-		ink: options.ink ?? false,
-		metres,
-		name,
-		night: options.night ?? 0,
-		rain: options.rain ?? 0
-	} satisfies Stage
-}
-
-export function stopsFor(map: Course['map'], mode: BenchMode): readonly Stage[] {
-	if (!Predicate.isString(map)) {
-		const route = Array.map(map, (place, index) => stop(place.name, index))
-		return mode === 'quick' ? route : [...route, stop('INK', 0, {ink: true}), stop('HOOK', 1, {doing: 'hook'})]
-	}
-	if (map === 'arena') {
-		if (mode === 'quick') {
-			return [stop('COURT', 0), stop('STAIRS', 1), stop('ARCHWAY', 3), stop('WATER', 4), stop('NIGHT', 0, {night: 1})]
-		}
-		return [
-			stop('COURT', 0),
-			stop('STAIRS', 1),
-			stop('TERRACE', 2),
-			stop('ARCHWAY', 3),
-			stop('WATER', 4),
-			stop('NIGHT', 0, {night: 1}),
-			stop('RAIN', 0, {rain: 1}),
-			stop('INK', 0, {ink: true}),
-			stop('HOOK', 0, {doing: 'hook'})
-		]
-	}
-	if (mode === 'quick') {
-		return [
-			stop('START', -2),
-			stop('QUAY', 102),
-			stop('WALLS', 432),
-			stop('NIGHT', 102, {night: 1}),
-			stop('STORM', 102, {fog: 0.4, rain: 1})
-		]
-	}
-	return [
-		stop('START', -2),
-		stop('QUAY', 102),
-		stop('TERRACES', 222),
-		stop('WALLS', 432),
-		stop('PASS', 612),
-		stop('SHIP', 822),
-		stop('NIGHT', 102, {night: 1}),
-		stop('RAIN', 102, {rain: 1}),
-		stop('INK', 102, {ink: true}),
-		stop('HOOK', 102, {doing: 'hook'})
-	]
 }
 
 export function topPass(passes: PassBreakdown): Option.Option<{readonly ms: number; readonly name: string}> {
@@ -217,21 +128,20 @@ function soundSummaryOf(row: Row) {
 
 export class Bench {
 	private readonly course: Course
-	private readonly stops: readonly Stage[]
+	private readonly stops: readonly LandPlace[]
+	private readonly command = new ActorInput()
+	private started = -1
+	private elapsed = 0
+	private cut = -1
 	private readonly rows: readonly Row[]
 	private last = -1
 	private nth = 0
 	private phase: typeof BenchPhase.Type = 'settle'
-	private stagedStop = -1
-	private settleSteps = 0
-	private readySteps = 0
-	private measureSteps = 0
 	private measureEpoch = -1
-	private totalSteps = 0
 
 	constructor(course: Course) {
 		this.course = course
-		this.stops = stopsFor(course.map, course.mode)
+		this.stops = course.mode === 'quick' ? Array.take(course.places, 2) : course.places
 		this.rows = Array.makeBy(this.stops.length, () => ({
 			chips: [],
 			gaps: [],
@@ -248,90 +158,56 @@ export class Bench {
 		}))
 	}
 
-	// From 0 to 1 across all stops.
 	get share() {
-		if (Array.isReadonlyArrayEmpty(this.stops)) return 1
-		const inStop =
-			this.phase === 'measure'
-				? (HZ + this.measureSteps) / NOMINAL_STOP
-				: Number.min(HZ, this.readySteps) / NOMINAL_STOP
-		return Number.min(1, (this.nth + inStop) / this.stops.length)
+		const time = this.phase === 'measure' ? SETTLE + this.elapsed : this.elapsed
+		return Number.min(1, (this.nth + time / (SETTLE + MEASURE)) / this.stops.length)
 	}
-
-	// Frame each Lagoon stop along its authored view; keep the same sweep around it.
-	private get bearing() {
-		if (Predicate.isString(this.course.map)) return 0
-		return this.course.map[this.stops[this.nth]?.metres ?? 0]?.spot.yaw ?? 0
-	}
-
 	get sway() {
-		return this.bearing + (this.phase === 'measure' ? Math.sin((this.measureSteps / HZ) * 0.9) * 0.7 : 0)
+		return (
+			(this.stops[this.nth]?.spot.yaw ?? 0) + (this.phase === 'measure' ? Math.sin(this.elapsed * 0.0009) * 0.7 : 0)
+		)
 	}
-
-	private advanceStop() {
+	input() {
+		this.command.clear()
+		const swing = Math.floor(this.elapsed / 750)
+		if (this.phase === 'measure' && swing !== this.cut) {
+			this.cut = swing
+			this.command.word = Word.Cut
+			this.command.way = this.sway
+		}
+		return this.command
+	}
+	// The route runs on elapsed time, not frames rendered or prediction replays.
+	step(now: number) {
+		if (this.phase === 'done') return
+		if (this.started < 0) {
+			this.started = now
+			this.course.visit(this.nth)
+		}
+		this.elapsed = now - this.started
+		if (this.phase === 'settle') {
+			if (this.elapsed < SETTLE) return
+			this.phase = 'measure'
+			this.cut = -1
+			this.elapsed = 0
+			this.started = now
+			this.last = now
+			this.measureEpoch = this.course.fence()
+			return
+		}
+		if (this.elapsed < MEASURE) return
+		const row = this.rows[this.nth]
+		if (Predicate.isNotUndefined(row)) row.tail = now - this.last
 		this.nth += 1
-		this.last = -1
-		if (this.nth >= this.stops.length) {
+		this.elapsed = 0
+		this.started = -1
+		if (this.nth === this.stops.length) {
 			this.phase = 'done'
 			this.finish()
 		} else {
-			// Immediately close the measure window so frames/GPU batches never leak into the next stop.
 			this.phase = 'settle'
 		}
 	}
-
-	private stepSettle(now: number) {
-		this.settleSteps += 1
-		if (this.course.isReady()) {
-			this.readySteps += 1
-			if (this.readySteps === HZ / 2) {
-				const next = this.stops[Number.increment(this.nth)]
-				if (Predicate.isNotUndefined(next)) this.course.prepare(next.metres)
-			}
-			if (this.readySteps >= HZ) {
-				this.phase = 'measure'
-				this.measureSteps = 0
-				this.last = now
-				this.measureEpoch = this.course.fence()
-			}
-			return
-		}
-		// Never measure unloaded land: skip this stop if readiness times out.
-		if (this.settleSteps >= SETTLE_MAX) this.advanceStop()
-	}
-
-	// Before each step of the world.
-	step(now: number) {
-		if (this.phase === 'done') return
-		const current = this.stops[this.nth]
-		if (Predicate.isUndefined(current)) {
-			this.phase = 'done'
-			this.finish()
-			return
-		}
-		if (this.stagedStop !== this.nth) {
-			this.stagedStop = this.nth
-			this.phase = 'settle'
-			this.settleSteps = 0
-			this.readySteps = 0
-			this.measureSteps = 0
-			this.last = -1
-			this.course.stage(current)
-		}
-		if (this.totalSteps % (HZ / 2) === 0) this.course.refill()
-		this.totalSteps += 1
-		if (this.phase === 'settle') {
-			this.stepSettle(now)
-			return
-		}
-		this.measureSteps += 1
-		if (this.measureSteps >= MEASURE_STEPS) {
-			const row = this.rows[this.nth]
-			if (Predicate.isNotUndefined(row)) row.tail = now - this.last
-			this.advanceStop()
-		}
-	}
-
 	// Each decoded hardware timestamp batch: only accepted when its fence epoch matches the active measure window.
 	chip(batch: ChipBatch) {
 		if (this.phase !== 'measure' || batch.epoch !== this.measureEpoch) return
@@ -380,7 +256,6 @@ export class Bench {
 						goal,
 						...cadence(pair[1].gaps, [pair[1].tail]),
 						...gpuResultOf(pair[1]),
-						metres: pair[0].metres,
 						middle: Number.max(0, shareOf(pair[1].gaps, 0.5)),
 						name: pair[0].name,
 						passes: {
@@ -433,7 +308,6 @@ export class Bench {
 				goal,
 				...cadence(gaps, Array.map(this.rows, Struct.get('tail'))),
 				...summaryGpu,
-				metres: 0,
 				middle: Number.max(0, meanOf(Array.map(measured, Struct.get('middle')))),
 				name: 'ALL',
 				passes: {

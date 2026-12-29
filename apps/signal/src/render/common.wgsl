@@ -1,4 +1,4 @@
-enable f16; diagnostic(off, derivative_uniformity);
+diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
@@ -117,14 +117,9 @@ fn stitchAt(colour:vec3f,ink:vec3f)->vec3f{
 fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{rip(world);return stitchAt(colour,ink);}
 fn coreWipe(w:vec3f)->f32{rip(w);return here;}
 
-@group(0) @binding(7) var clouds:texture_2d<f32>;
 @group(0) @binding(9) var glass:texture_2d<f32>;
 @group(0) @binding(10) var<uniform> pal:Palette;
-@group(0) @binding(11) var coreRoom:texture_3d<f32>;
-@group(0) @binding(12) var occlusion:texture_depth_2d;
 @group(0) @binding(13) var edgeSampler:sampler;
-@group(0) @binding(15) var nearestDepth:sampler;
-@group(0) @binding(21) var cubeAtlas:texture_depth_2d;
 fn foundation(w:vec3f)->f32{return dot(frame.focal,vec4f(w,1.))/max(.5,frame.focal.y);}
 fn coreLightUV(p:vec3f)->vec3f{
  return (frame.lightVP*vec4f(p,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-.000066);
@@ -141,25 +136,6 @@ fn sunlight(w:vec3f,n:vec3f)->f32{
  let staticLight=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);
  if(staticLight==0.){return 0.;}
  return min(openSky(w,n),staticLight);
-}
-fn coreProbe(uv:vec3f,face:f32)->vec3f{
- return textureSampleLevel(coreRoom,coreRepeat,vec3f(uv.xy,(uv.z+face)/6.),0.).rgb*3.;
-}
-fn lampGain(w:vec3f)->f32{
- let rise=.20+.40*smoothstep(-5.3,3.8,w.x-frame.me.x)+.051*smoothstep(-5.,.3,w.z-frame.me.z);
- return smoothstep(rise,rise+.22,frame.mode.z)+.52*frame.mode.y;
-}
-fn coreLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{
- if(frame.shift.x==0.||frame.mode.y+frame.mode.z<=0.){return vec3f(0.);}
- let p=(w-frame.dye[11].xyz+n*.13+vec3f(16.,8.,16.))/vec3f(32.,16.,32.);
- if(any(abs(p-.5)>vec3f(.5))){return vec3f(0.);}
- let uv=clamp(p,vec3f(.008,.011,.008),vec3f(.992,.989,.992));
- let k=n*n;
- var local=vec3f(0.);
- if(k.x>.016){local+=coreProbe(uv,select(0.,1.,n.x<0.))*k.x;}
- if(k.y>.016){local+=coreProbe(uv,select(2.,3.,n.y<0.))*k.y;}
- if(k.z>.016){local+=coreProbe(uv,select(4.,5.,n.z<0.))*k.z;}
- return local*(al*.95+.078)*(mix(1.,.84,frame.mode.z)*lampGain(w));
 }
 // The light in the nearest cage: its place and strength, and how the cage is turned.
 fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}

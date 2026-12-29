@@ -1,6 +1,5 @@
 import {Option, Predicate} from 'effect'
 
-import type {Scenery} from './city-view.ts'
 import {BASE_FOV, Framing, RAD} from './framing.ts'
 import type {Player} from './hands.ts'
 import {Room} from './room.ts'
@@ -10,7 +9,7 @@ import type {Framed, Standing} from './subject.ts'
 import {PITCH_DOWN, PITCH_UP, Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
-import type {SpawnPoint} from '#rules/land.ts'
+import type {Land, SpawnPoint} from '#rules/land.ts'
 import {clamp, larger, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -51,7 +50,7 @@ export class Camera {
 	behind = 0
 	readonly near = 0.18
 
-	constructor(land: Scenery) {
+	constructor(land: Land) {
 		this.room = new Room(land)
 		this.sight = new Sight(land, this.room, this.view)
 		this.track = new Tracking(this.sight, this.view, land.start.hero.yaw)

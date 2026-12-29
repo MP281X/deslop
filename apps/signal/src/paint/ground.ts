@@ -6,6 +6,7 @@ import {Surface} from './surface.ts'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
+import type {Terrain} from '#render/faces.ts'
 // Fixed slots for street marks. Only a change to the live set rebuilds
 // the index stream; the whole street takes one draw, even with 24 marks.
 import {Shader} from '#render/shader.ts'
@@ -54,8 +55,8 @@ export class Ground {
 	changed = false
 	private next = 0
 	private seed = 0
-	constructor(engine: Engine) {
-		this.surface = new Surface(engine)
+	constructor(terrain: Terrain) {
+		this.surface = new Surface(terrain)
 	}
 	private choose() {
 		const limit = this.next + SLOTS

@@ -1,17 +1,12 @@
 // The rules made visible: what stops a body, how wide everybody is, and the blade where it bites.
-// Works identically in the live shared world and in the isolated Dev map.
-import {Array, Number, Option, Predicate, Record} from 'effect'
-
-import type {DevArena} from './arena.ts'
+import {Array, Number, Predicate} from 'effect'
 
 import type {Edges} from '#hands/glass.ts'
 import {Lens} from '#hands/lens.ts'
-import {City} from '#rules/city.ts'
 import {BODY_RADIUS} from '#rules/land.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import type {FriendsSession} from '#stage/play.ts'
-import type {StretchLoader} from '#stretch/loader.ts'
 
 const SIDES = 20
 const DISTANT = {colour: '#5aaaff88', width: 0.75} as const
@@ -53,14 +48,6 @@ function visible(s: Solid, clip: ReturnType<typeof planes>) {
 	return true
 }
 
-function groups(city: City, loader: StretchLoader) {
-	return Record.toEntries(
-		Array.groupBy([...city.obstacles(), ...city.road.obstacles()], part =>
-			loader.stretchAt(city.road.line.metres(part.x, part.z))
-		)
-	)
-}
-
 // Interpolate in homogeneous coordinates before the perspective divide.
 function clipped(from: ReturnType<Lens['project']>, to: ReturnType<Lens['project']>, lens: Lens) {
 	const t = (0.05 - from.far) / (to.far - from.far)
@@ -82,29 +69,18 @@ function cornerOf(solid: Solid, nth: number, y: number) {
 export class Shapes {
 	readonly canvas = document.createElement('canvas')
 	private readonly g = this.canvas.getContext('2d')
-	private readonly loader: StretchLoader
-	private city = Option.none<City>()
-	private blocks: ReturnType<typeof groups> = []
 	private readonly near = Array.empty<Solid>()
 
-	constructor(loader: StretchLoader) {
-		this.loader = loader
+	constructor() {
 		this.canvas.id = 'shapes'
 		document.getElementById('sheet')?.before(this.canvas)
 	}
 
 	clear() {
 		this.canvas.width = 0
-		this.city = Option.none()
-		this.blocks = []
 	}
 
-	draw(
-		session: FriendsSession,
-		arena: Option.Option<Pick<DevArena, 'solids'>>,
-		edges: Edges,
-		view: Float32Array<ArrayBuffer>
-	) {
+	draw(session: FriendsSession, solids: readonly Solid[], edges: Edges, view: Float32Array<ArrayBuffer>) {
 		const width = Math.floor(edges.wide * devicePixelRatio)
 		const height = Math.floor(edges.high * devicePixelRatio)
 		if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -118,27 +94,11 @@ export class Shapes {
 		const clip = planes(view)
 		this.g?.beginPath()
 		this.near.length = 0
-		const draw = (solid: Solid) => {
-			if (!visible(solid, clip)) return
-			if (lens.project(solid.centre).far - solid.far < 14) this.near[this.near.length] = solid
-			else this.box(lens, solid, 8)
-		}
-		const map = Option.getOrUndefined(arena)
-		if (Predicate.isNotUndefined(map)) {
-			for (const solid of map.solids) draw(solid)
-		} else {
-			Option.map(session.player(), player => {
-				if (!(player.land instanceof City)) return
-				if (!Option.contains(this.city, player.land)) {
-					this.city = Option.some(player.land)
-					this.blocks = groups(player.land, this.loader)
-				}
-				Array.forEach(this.blocks, pair => {
-					const [id, parts] = pair
-					if (!Option.contains(this.loader.status(id), 'here')) return
-					for (const part of parts) draw(part.solid)
-				})
-			})
+		for (const solid of solids) {
+			if (visible(solid, clip)) {
+				if (lens.project(solid.centre).far - solid.far < 14) this.near[this.near.length] = solid
+				else this.box(lens, solid, 8)
+			}
 		}
 		this.stroke(DISTANT)
 		for (const solid of this.near) this.box(lens, solid, SIDES)

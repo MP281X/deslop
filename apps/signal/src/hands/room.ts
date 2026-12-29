@@ -1,9 +1,7 @@
 // Test only along the line chosen by the player. Small things open instead.
 import {Array, Number} from 'effect'
 
-import {Panel} from './city-view.ts'
-import type {Scenery} from './city-view.ts'
-
+import type {Land} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
@@ -16,7 +14,6 @@ const WAY = new Way()
 const CUT = new Cut()
 
 export function large(wall: Solid) {
-	if (wall instanceof Panel) return wall.large && wall.name !== 'grove'
 	if (THIN.test(wall.name)) return false
 	if (wall.radius > 0) return wall.radius > 0.3
 
@@ -27,13 +24,7 @@ export function large(wall: Solid) {
 	)
 }
 
-// An acute sheet's padded planes can reach beyond its bounds at a corner.
-export function sheet(wall: Solid): wall is Panel {
-	return wall instanceof Panel && wall.sheet
-}
-
 export function slim(wall: Solid) {
-	if (sheet(wall)) return false
 	if (wall.half.y <= 0.45) return false
 	if (wall.radius > 0) return wall.radius <= 0.2
 	return (
@@ -46,22 +37,11 @@ export function slim(wall: Solid) {
 }
 
 export function apart(wall: Solid, at: Vec) {
-	if (sheet(wall)) {
-		// The planes of a triangle can extend metres beyond an acute corner.
-		// Its bounding box supplies three more pairs of separating planes.
-		const x = larger(wall.x0 - at.x, at.x - wall.x1)
-		const y = larger(wall.y0 - at.y, at.y - wall.y1)
-		const z = larger(wall.z0 - at.z, at.z - wall.z1)
-		return larger(larger(x, y), larger(z, wall.distance(at)))
-	}
 	return wall.gap(at.x, at.y, at.z, WAY).d
 }
 
-function through(wall: Solid, a: Vec, b: Vec, r = 0) {
-	return sheet(wall) ? wall.crosses(CUT, a, b, r) : CUT.through(wall, a, b, r)
-}
 export function cuts(wall: Solid, a: Vec, b: Vec, r = 0) {
-	return through(wall, a, b, r) && (CUT.from > 0 || r === 0 || through(wall, a, b))
+	return CUT.through(wall, a, b, r) && (CUT.from > 0 || r === 0 || CUT.through(wall, a, b))
 }
 
 // Temporary groups used during one camera step. Keep their backing stores for the next picture.
@@ -82,13 +62,13 @@ export class Panels {
 
 // Gather once round a moving body; the padded area holds until it has moved 1.75 m.
 export class Around {
-	private readonly land: Scenery
+	private readonly land: Land
 	private readonly was = new Vec(1e9)
 	private age = 0
 	private radius = 0
 	private all: readonly Solid[] = []
 	private readonly near = new Panels()
-	constructor(land: Scenery) {
+	constructor(land: Land) {
 		this.land = land
 	}
 	take(at: Vec, r: number, dt: number) {
@@ -146,11 +126,11 @@ export class Room {
 	private readonly end = new Vec()
 	private readonly ray = new Ray()
 	private readonly around: Around
-	private readonly land: Scenery
+	private readonly land: Land
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()
-	constructor(land: Scenery) {
+	constructor(land: Land) {
 		this.land = land
 		this.around = new Around(land)
 	}
@@ -167,9 +147,9 @@ export class Room {
 		this.stairs = false
 		const target = {lift: 0}
 		for (const wall of this.close) {
-			if (tread(wall) && through(wall, this.at, end, 1.65)) {
+			if (tread(wall) && CUT.through(wall, this.at, end, 1.65)) {
 				this.stairs = true
-				if (through(wall, this.at, end, 0.6)) {
+				if (CUT.through(wall, this.at, end, 0.6)) {
 					const under = delta.y > 0 ? CUT.from : CUT.to
 					target.lift = larger(target.lift, wall.y1 + 0.55 - this.at.y - delta.y * under)
 				}
@@ -201,7 +181,7 @@ export class Room {
 		return (
 			this.stairs &&
 			(tread(wall) || (wall.name === 'floor' && !this.overhead(wall))) &&
-			!through(wall, this.at, this.end, 0.06)
+			!CUT.through(wall, this.at, this.end, 0.06)
 		)
 	}
 	// The arm brushes past a corner before its centre line meets it. Probe
@@ -213,7 +193,7 @@ export class Room {
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
 		const minimum = this.clearance(wall, length)
-		if (through(wall, this.at, this.end)) {
+		if (CUT.through(wall, this.at, this.end)) {
 			const hit = larger(0, CUT.from - 0.045)
 			this.stop = smaller(this.stop, hit)
 			this.allow(minimum, length * hit)

@@ -1,17 +1,5 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
-import {
-	Array,
-	Effect,
-	FiberSet,
-	Function,
-	MutableRef,
-	Number,
-	Option,
-	Stream,
-	Struct,
-	SubscriptionRef,
-	pipe
-} from 'effect'
+import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, Struct, pipe} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 
@@ -25,6 +13,7 @@ import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
+import {CLEAR} from '#rules/weather.ts'
 import {ACTORS, FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {Hearing} from '#sound/hear.ts'
@@ -70,10 +59,6 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		sound.leave()
 	})
 
-	// While he plays in Dev mode his place in the shared world is free.
-	const resting = yield* SubscriptionRef.make(false)
-	const gone = MutableRef.make(false)
-
 	onReady({
 		admin: () => link.admin,
 		adminAction(action) {
@@ -93,10 +78,10 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 					Array.countBy(Array.range(FRIENDS, Number.decrement(ACTORS)), slot => phone.live.m.on[slot] === 1)
 			}),
 		full: () => link.full,
-		hear(told, here, listener, focus, noise, biome) {
-			sound.frame(listener, focus.seconds, biome)
+		hear(told, here, listener, focus) {
+			sound.frame(listener, focus.seconds, focus.sky.rain)
 			sound.watch(here)
-			for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, here)
+			for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, here)
 		},
 		lost: () => link.lost,
 		manner: () =>
@@ -117,16 +102,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		rename(name) {
 			link.rename(name)
 		},
-		rest(options) {
-			gone.current = options.on
-			// The word that he goes leaves before its line is cut; he may be back by then.
-			runSound(
-				Effect.andThen(
-					options.on ? Effect.timeoutOption(link.goodbye, '1 second') : Effect.void,
-					Effect.suspend(() => SubscriptionRef.set(resting, gone.current))
-				)
-			)
-		},
+		sky: () => Option.match(link.phone, {onNone: Function.constant(CLEAR), onSome: phone => phone.live.sky}),
 		soundStats: window => sound.stats(window),
 		standing() {
 			return Option.match(link.phone, {
@@ -188,7 +164,13 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 					phone.shown,
 					Array.get(phone.slot),
 					Option.filter(Struct.get('on')),
-					Option.map(actor => ({seconds: phone.now / HZ, x: actor.path.at.x, y: actor.path.at.y, z: actor.path.at.z}))
+					Option.map(actor => ({
+						seconds: phone.now / HZ,
+						sky: phone.live.sky,
+						x: actor.path.at.x,
+						y: actor.path.at.y,
+						z: actor.path.at.z
+					}))
 				)
 			})
 		},
@@ -204,7 +186,6 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		Stream.switchMap(visible =>
 			visible ? Stream.succeed(true) : Stream.fromEffect(Effect.as(Effect.sleep('2 seconds'), false))
 		),
-		Stream.zipLatestWith(SubscriptionRef.changes(resting), (seen, rests) => seen && !rests),
 		Stream.changes
 	)
 	yield* link.play(LobbyClient.layer, isSeen, renew)

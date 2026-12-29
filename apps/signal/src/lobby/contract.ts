@@ -7,6 +7,7 @@ import {RpcGuest} from '@deslop/runtime/shared/auth'
 
 import {KindName} from '#rules/body.ts'
 import {Manner} from '#rules/mind.ts'
+import {SkyKind} from '#rules/weather.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 export type SeatKey = typeof SeatKey.Type
@@ -44,7 +45,8 @@ export const AdminAction = Schema.TaggedUnion({
 	NoDeath: {on: Schema.Boolean},
 	Spawn: {kind: KindName},
 	Stance: {manner: Manner},
-	Teleport: {metres: Schema.Finite}
+	Teleport: {place: Schema.Int},
+	Weather: {field: SkyKind, value: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))}
 })
 
 export class LobbyAdmin extends Schema.Class<LobbyAdmin, {readonly brand: unique symbol}>('signal/LobbyAdmin')({

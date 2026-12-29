@@ -103,7 +103,6 @@ fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a
  c*=mix(vec3f(1.),vec3f(.80,.83,.92),rain*(1.-night));
  c=mix(c,c*vec3f(1.05,.80,.72),dusk);
  c=mix(c,c*vec3f(.50,.54,.80)+vec3f(.012,.014,.040),night);
- c+=coreLamp(w,n,t.mid)*.85*max(night,rain*.4);
  c+=cageLight(w,n)*(t.mid*.85+.03);
  // rim light of the lamps and the moon keeps the shape off a dark street
  let rim=smoothstep(.62,.80,1.-abs(dot(n,v)))*smoothstep(-.1,.4,dot(n,normalize(vec3f(.72,.45,-.55))));

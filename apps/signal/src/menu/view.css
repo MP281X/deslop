@@ -138,10 +138,6 @@ body {
 
 #cover.clear #actor {
 	opacity: 0;
-	transition: opacity 115ms linear 185ms;
-}
-
-.returning #cover.clear #actor {
 	transition: none;
 }
 
@@ -291,8 +287,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
 	#cover.clear #actor,
-	#cover.clear #backdrop,
-	.returning #cover.clear #actor {
+	#cover.clear #backdrop {
 		transition: none;
 	}
 

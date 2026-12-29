@@ -2,7 +2,7 @@
 import {Array, Effect, Function, MutableRef, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
 import type {Land} from '#rules/land.ts'
-import {STEP_HEIGHT} from '#rules/land.ts'
+import {ironRing, STEP_HEIGHT} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {pose} from '#rules/motion.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
@@ -130,13 +130,16 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		place('SHORE', 0.69, 7.12, -2.02),
 		place('FALLS', -2.25, -7, -0.42)
 	)
+	const boss = place('Doorman', 1, -10, 0).spot
+	// Wake the Doorman at the far end of the bridge; keep the cove outside his leash.
 	const land: Land = {
 		back: Function.constFalse,
-		encounters: [],
+		encounters: [{at: boss, kind: 4, radius: 5, sand: true, stays: false}],
 		exposure: Function.constant(0),
 		floor,
 		ground,
 		near: (x, z, r) => Array.filter(solids, s => s.x0 < x + r && s.x1 > x - r && s.z0 < z + r && s.z1 > z - r),
+		places,
 		rain: Function.constant(0),
 		rest: Option.some(
 			pose({
@@ -149,10 +152,18 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 			})
 		),
 		ride: Function.constFalse,
-		rings: [],
+		// Aim just above the tall posts so the post itself cannot block the rope. Land on the deck.
+		rings: Array.flatMap(chart.posts, post => {
+			const x = post[0]
+			const z = post[1]
+			const top = post[3]
+			return Math.abs(z) <= 1.5 && Math.abs(x + 1.85) < 1.1 && top > 3
+				? [ironRing([x, top + 0.15, z], [-1.85, floor(-1.85, z, Infinity), z])]
+				: []
+		}),
 		roof: Function.constant(Infinity),
 		slick: Function.constFalse,
-		start: {foe: places[1].spot, hero: places[0].spot},
+		start: {foe: boss, hero: places[0].spot},
 		surface: Function.constant('stone'),
 		sweep: Function.constVoid,
 		tick: Function.constVoid,

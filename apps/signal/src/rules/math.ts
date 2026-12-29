@@ -20,10 +20,6 @@ export function lerp(from: number, to: number, share: number) {
 	return from + (to - from) * share
 }
 
-export function positiveMod(value: number, mod: number) {
-	return ((value % mod) + mod) % mod
-}
-
 export function wrap(angle: number) {
 	const turned = (angle + Math.PI) % (2 * Math.PI)
 	return turned < 0 ? turned + Math.PI : turned - Math.PI
@@ -72,18 +68,3 @@ export function u32(values: Uint32Array, index: number) {
 }
 
 export const mostOf = Array.reduce(-Infinity, larger)
-
-export const leastOf = Array.reduce(Infinity, smaller)
-
-// Keep east-major order: a body resolves two simultaneous contacts in this order.
-export function nearbyCells(
-	x: number,
-	z: number,
-	r: number,
-	side: number,
-	visit: (east: number, south: number) => void
-) {
-	forRange(Math.floor((x - r) / side), Number.increment(Math.floor((x + r) / side)), i => {
-		forRange(Math.floor((z - r) / side), Number.increment(Math.floor((z + r) / side)), j => visit(i, j))
-	})
-}

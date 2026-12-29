@@ -6,7 +6,6 @@ import type {FriendsSession} from './play.ts'
 
 import {Drapes} from '#figure/drapes.ts'
 import {LOOKS} from '#figure/looks.ts'
-import type {Arrival} from '#figure/settle.ts'
 import type {Spot} from '#hands/lens.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
@@ -87,7 +86,6 @@ export class Actors {
 		standing: readonly Standing[],
 		eye: Spot,
 		seconds: number,
-		arrival: Arrival,
 		line: {
 			readonly calm: boolean
 			readonly events: readonly WireEvent[]
@@ -121,7 +119,7 @@ export class Actors {
 				pose.ink = one.ink
 				pose.light *= 1 - one.ink
 				this.marks(one, pose, farSq)
-				this.cast.write(one.nth, LOOKS[one.body.kind.name], one.nth === 0 ? arrival.settle(pose) : pose)
+				this.cast.write(one.nth, LOOKS[one.body.kind.name], pose)
 			}
 		}
 		const heroFound = Option.getOrUndefined(hero.current)

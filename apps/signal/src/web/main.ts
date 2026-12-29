@@ -1,5 +1,3 @@
-// Piece 1 entry: opening + sitting states, WebGPU renderer, first 40 m stretch and local running.
-// Piece 2 (#lobby/friends.ts) loads dynamically right after the first picture.
 import {Cause, Duration, Effect, FiberSet, Layer, MutableRef, Number, Option, Predicate} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'

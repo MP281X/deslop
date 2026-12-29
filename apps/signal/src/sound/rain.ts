@@ -48,7 +48,7 @@ function drops(roll: Random, rate: number, low: number, high: number, duration: 
 }
 
 export type WeatherKind = typeof WeatherKind.Type
-export const WeatherKind = Schema.Literals(['stone', 'cloth', 'leaf', 'orchard', 'surf', 'dusk', 'hollow'])
+export const WeatherKind = Schema.Literals(['stone', 'cloth', 'leaf'])
 const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 	cloth: [
 		2.1,
@@ -69,29 +69,6 @@ const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 			}
 		}
 	],
-	dusk: [
-		7.2,
-		22_050,
-		0.5,
-		(roll, bp) => {
-			const air = bp(1150, 1.5)
-			const glass = drops(roll, 0.48, 1190, 1930, 0.24)
-			return (t, _u, n) => {
-				const pulse = larger(0, Math.sin(t * 114)) ** 3 * larger(0, Math.sin(t * 5.2 + Math.sin(t * 3))) ** 2
-				return 0.045 * air(n()) + 0.4 * glass(t) + 0.16 * pulse * Math.sin(t * 25_300 + Math.sin(t * 93) * 2)
-			}
-		}
-	],
-	hollow: [
-		5.6,
-		11_025,
-		0.5,
-		(_roll, bp) => {
-			const low = bp(124, 1.3)
-			const lip = bp(435, 8)
-			return (t, _u, n) => low(n()) * (0.75 + 0.23 * Math.sin(t * 2.4)) + lip(n()) * (0.13 + 0.11 * Math.sin(t * 1.1))
-		}
-	],
 	leaf: [
 		2.7,
 		22_050,
@@ -107,16 +84,6 @@ const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 			}
 		}
 	],
-	orchard: [
-		3.8,
-		22_050,
-		0.5,
-		(roll, bp) => {
-			const leaves = bp(2150, 1.8)
-			const ticks = drops(roll, 3.2, 1750, 3200, 0.025)
-			return (t, _u, n) => leaves(n()) * (0.24 + 0.15 * Math.sin(t * 3.3)) + ticks(t) * 0.22
-		}
-	],
 	stone: [
 		2.6,
 		22_050,
@@ -127,19 +94,6 @@ const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 			const fine = drops(roll, 150, 1700, 5200, 0.0016)
 			const heavy = drops(roll, 16, 700, 1500, 0.006)
 			return (t, _u, n) => a(n()) * 0.34 + b(n()) * 0.16 + fine(t) * 0.5 + heavy(t) * 0.34
-		}
-	],
-	surf: [
-		6.8,
-		22_050,
-		0.5,
-		(_roll, bp) => {
-			const undertow = bp(115, 0.85)
-			const hiss = bp(1800, 0.64)
-			return (t, u, n) => {
-				const crest = (0.5 - 0.5 * Math.cos(u * 4 * Math.PI + 0.65 * Math.sin(t * 1.8))) ** 3
-				return undertow(n()) * (0.48 + crest) + hiss(n()) * (0.026 + 0.32 * crest)
-			}
 		}
 	]
 }

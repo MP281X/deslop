@@ -1,102 +1,18 @@
-// Module worker that builds stretches and encodes ASTC-4x4 terrain sheets off the main thread (lab/light/stretch-worker.js).
 // Fetches nothing itself: what it needs is sent to it, so no HTTP client enters the worker bundle.
-import {Array, Cause, Clock, Duration, Effect, Layer, MutableRef, Option, Predicate, Stream, Struct, pipe} from 'effect'
+import {Array, Cause, Effect, Layer, MutableRef, Option, Predicate, Stream, Struct, pipe} from 'effect'
 
-import {country} from './country.ts'
 import {PressError, openPress} from './press.ts'
 import type {Press} from './press.ts'
-import {WorkerKind, encodeStretchForWorker} from './spec.ts'
-import type {StretchBuildResult, StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
-import {town} from './town.ts'
+import {WorkerKind} from './spec.ts'
+import type {StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
 
 import {Unpacker} from '#figure/unpack.ts'
-import {drawBlock} from '#render/pack.ts'
-import type {BlockLayer, BlockModel} from '#render/pack.ts'
-import {isBlockLayer} from '#render/streams.ts'
-import type {TerrainLayer} from '#render/streams.ts'
 
-const NOTHING = {bad: undefined, figure: undefined, land: undefined, ms: 0} as const
+const NOTHING = {bad: undefined, figure: undefined} as const
 
-const nowMs = Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos)))
-
-function collectBuffers(result: StretchBuildResult) {
-	const seen = Array.empty<ArrayBuffer>()
-	function add(buf: ArrayBufferLike) {
-		if (buf instanceof ArrayBuffer && !Array.contains(seen, buf)) seen[seen.length] = buf
-	}
-	for (const layer of result.body.layers) {
-		if (isBlockLayer(layer)) {
-			add(layer.instances.buffer)
-			add(layer.chunks)
-			Option.map(layer.poses, p => {
-				add(p.buffer)
-			})
-			Option.map(layer.drawing, drawing => {
-				for (const list of [
-					drawing.regions.big,
-					drawing.regions.least,
-					drawing.regions.less,
-					drawing.regions.meta,
-					drawing.regions.rays,
-					drawing.regions.strokes,
-					drawing.regions.tiny,
-					drawing.regions.tiny2,
-					drawing.ink.bed.balls,
-					drawing.ink.bed.rows,
-					drawing.ink.lines.balls,
-					drawing.ink.lines.rows,
-					drawing.ink.stones.balls,
-					drawing.ink.stones.rows,
-					drawing.ink.tufts.balls,
-					drawing.ink.tufts.rows,
-					drawing.ink.wash.balls,
-					drawing.ink.wash.rows
-				]) {
-					add(list.buffer)
-				}
-			})
-		} else {
-			for (const draw of layer.draws) {
-				if (draw.planes.byteLength > 0) add(draw.planes.buffer)
-			}
-			add(layer.faces.ids.buffer)
-			add(layer.faces.rows.buffer)
-			add(layer.faces.starts.buffer)
-			add(layer.vertex instanceof ArrayBuffer ? layer.vertex : layer.vertex.buffer)
-			Option.map(layer.index, idx => {
-				add(idx instanceof ArrayBuffer ? idx : idx.buffer)
-			})
-		}
-	}
-	return seen
-}
-
-// The road already names the two paints and their share at every corner.
-function readied(layer: BlockLayer | TerrainLayer, models: readonly BlockModel[]) {
-	return isBlockLayer(layer) ? {...layer, drawing: Option.some(drawBlock(layer, models))} : layer
-}
 const opened = MutableRef.make(Option.none<Press>())
 
 const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
-	const started = yield* nowMs
-	if (request.kind === WorkerKind.Land && Predicate.hasProperty(request, 'models')) {
-		const raised = request.country ? country(request.bytes) : town(request.bytes)
-		const built = {
-			...raised,
-			body: {...raised.body, layers: Array.map(raised.body.layers, layer => readied(layer, request.models))}
-		} satisfies StretchBuildResult
-		const elapsed = (yield* nowMs) - started
-		const transfer = collectBuffers(built)
-		const response: StretchWorkerResponseEncoded = {
-			...NOTHING,
-			id: request.id,
-			kind: WorkerKind.Land,
-			land: encodeStretchForWorker(built),
-			ms: elapsed
-		}
-		postMessage(response, {transfer})
-		return
-	}
 	if (Predicate.hasProperty(request, 'wasmBytes')) {
 		opened.current = Option.some(yield* openPress(request.wasmBytes))
 		postMessage({...NOTHING, id: request.id, kind: WorkerKind.Press} satisfies StretchWorkerResponseEncoded)
@@ -109,13 +25,7 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 	)
 	if (!Predicate.hasProperty(request, 'pack')) return
 	const figure = new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack(request)
-	const done: StretchWorkerResponseEncoded = {
-		...NOTHING,
-		figure,
-		id: request.id,
-		kind: WorkerKind.Figure,
-		ms: (yield* nowMs) - started
-	}
+	const done: StretchWorkerResponseEncoded = {...NOTHING, figure, id: request.id, kind: WorkerKind.Figure}
 	postMessage(done, {
 		transfer: Array.map([figure.flat, figure.index, figure.strokes, figure.verts, ...figure.art], Struct.get('buffer'))
 	})
@@ -123,7 +33,7 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 
 const runWorkerEvent = Effect.fnUntraced(function* (event: MessageEvent<StretchWorkerRequest>) {
 	yield* handleWorkerMessage(event.data).pipe(
-		Effect.tapCause(cause => Effect.logWarning('Stretch worker job failed', cause)),
+		Effect.tapCause(cause => Effect.logWarning('Figure worker job failed', cause)),
 		Effect.catchCause(cause =>
 			Effect.sync(() => {
 				const failed: StretchWorkerResponseEncoded = {

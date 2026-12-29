@@ -2,15 +2,11 @@
 // those the camera sees, including corrections between server frames.
 import {Array, Effect, Option, pipe} from 'effect'
 
-import type {HttpClient} from 'effect/http'
-
 import {Blade} from './blade.ts'
 import {Brush} from './brush.ts'
-import {makeBirds, makeWheat} from './country.ts'
 import {Cracks} from './cracks.ts'
 import {Embers} from './embers.ts'
 import {Flop} from './flop.ts'
-import {makeHills} from './hills.ts'
 import {Impacts} from './impact.ts'
 import {Keyhole} from './keyhole.ts'
 import {Pen} from './pen.ts'
@@ -19,26 +15,22 @@ import {makeProgram} from './program.ts'
 import {Shore} from './shore.ts'
 import {Spray} from './spray.ts'
 import {Stains} from './stains.ts'
-import {makeWeather} from './weather.ts'
 import {World} from './world.ts'
 
 import type {Standing} from '#hands/subject.ts'
-import type {Biome} from '#render/biome.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
+import type {Terrain} from '#render/faces.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
 
 export type Picture = {
 	readonly aspect: number
-	readonly biome: Biome
 	readonly calm: boolean
 	readonly cam: CameraTuple
-	readonly city: boolean
 	readonly clock: number
 	readonly events: readonly WireEvent[]
-	readonly metres: number
 	readonly pose: (nth: number) => Option.Option<ActorPose>
 	readonly seconds: number
 	readonly slot: number
@@ -46,8 +38,7 @@ export type Picture = {
 	readonly wall: number
 }
 export type Effects = {
-	readonly draw: (pass: GPURenderPassEncoder, options: {readonly city: boolean}) => void
-	readonly grow: Effect.Effect<void, never, HttpClient.HttpClient>
+	readonly draw: (pass: GPURenderPassEncoder) => void
 	readonly update: (frame: Picture) => RenderStateOptions
 }
 
@@ -65,8 +56,8 @@ class Fight {
 	private readonly shore = new Shore()
 	private readonly spray: Spray
 	private readonly world = new World()
-	constructor(pen: Pen, land: Pick<Land, 'floor'>, engine: Engine) {
-		this.stains = new Stains(engine)
+	constructor(pen: Pen, land: Pick<Land, 'floor'>, terrain: Terrain) {
+		this.stains = new Stains(terrain)
 		this.impacts = new Impacts(pen)
 		this.embers = new Embers(pen)
 		this.cracks = new Cracks(pen, land)
@@ -162,41 +153,9 @@ class Fight {
 	}
 }
 
-export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Pick<Land, 'floor'>) {
+export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Pick<Land, 'floor'>, terrain: Terrain) {
 	const pen = new Pen()
-	const fight = new Fight(pen, land, engine)
-	const [birds, weather, draw] = yield* Effect.all(
-		[makeBirds(engine), makeWeather(engine), makeProgram(engine, pen, fight.prints, fight.stains.ground)],
-		{concurrency: 'unbounded'}
-	)
-	const fields = Array.empty<{draw: (pass: GPURenderPassEncoder) => void; update: (frame: Picture) => void}>()
-	return {
-		draw(pass, options) {
-			if (options.city) {
-				birds(pass)
-				for (const field of fields) field.draw(pass)
-				weather.draw(pass)
-			}
-			draw(pass)
-		},
-		grow: Effect.forEach(
-			[makeHills(engine), makeWheat(engine)],
-			task =>
-				pipe(
-					task,
-					Effect.map(field => {
-						fields[fields.length] = field
-					}),
-					Effect.ignore({log: 'Warn', message: 'The landscape could not be loaded'})
-				),
-			{concurrency: 'unbounded', discard: true}
-		),
-		update(frame) {
-			if (!frame.city) return fight.update(frame)
-			for (const field of fields) field.update(frame)
-			const state = fight.update(frame)
-			weather.gust.update(frame, one => one.body.kind.foe && fight.blade(one.body).sign !== 0)
-			return state
-		}
-	} satisfies Effects
+	const fight = new Fight(pen, land, terrain)
+	const draw = yield* makeProgram(engine, pen, fight.prints, fight.stains.ground)
+	return {draw, update: frame => fight.update(frame)} satisfies Effects
 })

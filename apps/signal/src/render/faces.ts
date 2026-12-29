@@ -1,6 +1,4 @@
-// The triangles of the land that can be walked on or struck, by the square metre
-// quarter they cover. Indexed in the worker, so the first footstep on a new
-// stretch waits for nothing.
+// Index the stone mesh once for marks left by feet and weapons.
 import {Number} from 'effect'
 
 import {f32, forRange, larger, smaller, u32} from '#rules/math.ts'
@@ -11,9 +9,7 @@ import {Vec} from '#rules/vector.ts'
 const CELL = 0.5
 // Three corners and the normal.
 const WIDTH = 12
-// One vertex of the land in numbers and in bytes.
-const VERTEX = 8
-
+export type Terrain = {readonly indices: Uint8Array<ArrayBuffer>; readonly vertices: Uint8Array<ArrayBuffer>}
 export type Faces = {
 	readonly columns: number
 	readonly depth: number
@@ -26,7 +22,7 @@ export type Faces = {
 	readonly starts: Uint32Array<ArrayBuffer>
 }
 
-// Made anew each time: its buffers move out of the worker with it.
+// An empty index.
 export function noFaces(): Faces {
 	return {
 		columns: 0,
@@ -89,28 +85,27 @@ function read(faces: Faces, i: number, face: Face) {
 	face.normal.put(f32(faces.rows, at + 9), f32(faces.rows, at + 10), f32(faces.rows, at + 11))
 }
 
-export function indexFaces(vertex: Uint8Array<ArrayBuffer>, index: Uint32Array, origin: Vec3): Faces {
-	const points = new Float32Array(vertex.buffer)
-	const words = new Uint32Array(vertex.buffer)
-	const bytes = new Int8Array(vertex.buffer)
+export function indexFaces(terrain: Terrain): Faces {
+	const index = new Uint16Array(terrain.indices.buffer, terrain.indices.byteOffset, terrain.indices.length / 2)
+	const points = new Int16Array(terrain.vertices.buffer, terrain.vertices.byteOffset, terrain.vertices.length / 2)
+	const bytes = new Int8Array(terrain.vertices.buffer, terrain.vertices.byteOffset, terrain.vertices.length)
+	const origin: Vec3 = [0, 0, 0]
+	function vertex(out: Vec, i: number) {
+		const at = i * 10
+		out.put((points[at] ?? 0) / 512, (points[Number.increment(at)] ?? 0) / 512, (points[at + 2] ?? 0) / 512)
+	}
 	const room = new Float32Array((index.length / 3) * WIDTH)
 	const filled = {at: 0}
 	const face = new Face()
 	const sign = new Vec()
 	forRange(0, index.length / 3, i => {
-		const a = u32(index, i * 3) * VERTEX
-		const b = u32(index, Number.increment(i * 3)) * VERTEX
-		const c = u32(index, i * 3 + 2) * VERTEX
-		// What the wind moves carries its sway in the last three bytes: nobody stands on it.
-		if (u32(words, a + 7) > 255) return
-		const first = a * 4
-		place(points, a, origin, face.a)
-		place(points, b, origin, face.b)
-		place(points, c, origin, face.c)
-		if (!face.orient(sign.put(bytes[first + 12] ?? 0, bytes[first + 13] ?? 0, bytes[first + 14] ?? 0))) return
-		room.set(points.subarray(a, a + 3), filled.at)
-		room.set(points.subarray(b, b + 3), filled.at + 3)
-		room.set(points.subarray(c, c + 3), filled.at + 6)
+		const a = index[i * 3] ?? 0
+		vertex(face.a, a)
+		vertex(face.b, index[Number.increment(i * 3)] ?? 0)
+		vertex(face.c, index[i * 3 + 2] ?? 0)
+		const normal = a * 20 + 8
+		if (!face.orient(sign.put(bytes[normal] ?? 0, bytes[Number.increment(normal)] ?? 0, bytes[normal + 2] ?? 0))) return
+		room.set([face.a.x, face.a.y, face.a.z, face.b.x, face.b.y, face.b.z, face.c.x, face.c.y, face.c.z], filled.at)
 		room[filled.at + 9] = face.normal.x
 		room[filled.at + 10] = face.normal.y
 		room[filled.at + 11] = face.normal.z

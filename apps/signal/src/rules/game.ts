@@ -9,16 +9,17 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, LEASH, Many, moveOf} from './many.ts'
-import {clamp, forRange, isFiniteNumber, smaller} from './math.ts'
+import {clamp, forRange, isFiniteNumber, larger, smaller} from './math.ts'
 import {Manner} from './mind.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
+import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x18_f5_a2_42] as const
+const RULES = [0x6f_6a_76_93, 0x18_f5_a2_43] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -168,6 +169,7 @@ export class Game {
 	readonly m: Many
 	readonly plan: readonly EnemyPlan[] = Array.makeBy(ENEMIES, () => new EnemyPlan())
 	readonly size: number
+	readonly sky = {...CLEAR}
 	readonly v: readonly ActorView[] = Array.makeBy(ACTORS, () => new ActorView())
 	// Ticks for which nobody has been standing.
 	private allDown = 0
@@ -177,8 +179,9 @@ export class Game {
 	private readonly way = new Way()
 
 	constructor(land: Land) {
-		this.land = land
-		this.m = new Many({land, seed: 1655})
+		// Replays share geometry, never mutable weather with the live simulation.
+		this.land = {...land, rain: seconds => larger(land.rain(seconds), this.sky.rain)}
+		this.m = new Many({land: this.land, seed: 1655})
 		this.friends = Array.makeBy(FRIENDS, () => new Friend(land.start.hero))
 		const measure = new Tape(new Float64Array(0), {loads: false})
 		measure.seek(this.m.size)
@@ -297,10 +300,16 @@ export class Game {
 
 	// Where all begin, away from an enemy who strayed there. In a land without grounds one waits there.
 	private threshold(slot: number) {
-		const reach = {max: 12, min: 0}
+		const start = this.land.start.hero
 		const peaceful = Array.isReadonlyArrayNonEmpty(this.land.encounters)
-		return Option.orElse(this.place(this.land.start.hero, slot, {...reach, peaceful}), () =>
-			this.place(this.land.start.hero, slot, reach)
+		return pipe(
+			this.place(start, slot, {max: 12, min: 0, peaceful}),
+			// A crowded cove can exhaust the near shore before every friend has a seat.
+			Option.orElse(() =>
+				this.isPeaceful(start) ? this.place(start, slot, {max: 20, min: 0, peaceful}) : Option.none()
+			),
+			Option.orElse(() => this.place(start, slot, {max: 12, min: 0})),
+			Option.orElse(() => this.place(start, slot, {max: 20, min: 0}))
 		)
 	}
 
@@ -674,6 +683,9 @@ export class Game {
 	private keep(tape: Tape) {
 		this.allDown = tape.num(this.allDown)
 		this.returns = tape.num(this.returns)
+		this.sky.fog = tape.num(this.sky.fog)
+		this.sky.hour = tape.num(this.sky.hour)
+		this.sky.rain = tape.num(this.sky.rain)
 		const mannerIndex = tape.num(
 			pipe(
 				Manner.literals,

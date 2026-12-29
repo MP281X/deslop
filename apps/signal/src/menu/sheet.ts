@@ -21,16 +21,7 @@ import type {Device} from '#hands/input.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {NAME_MAX, NAME_MIN, cleanName, scrubTypedName} from '#rules/names.ts'
 
-const MAPS = [
-	['OpenStreetMap', 'https://www.openstreetmap.org/copyright'],
-	['OpenMapTiles', 'https://openmaptiles.org/'],
-	['OpenFreeMap', 'https://openfreemap.org/'],
-	['Mapzen heights', 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md'],
-	['NASA Power', 'https://power.larc.nasa.gov/'],
-	['Macrostrat', 'https://macrostrat.org/']
-] as const
 const LABEL_UNIT: Readonly<Record<Plan['wide'], number>> = {390: 1.6, 585: 1.9, 726: 1.55}
-const MAP_UNIT: Readonly<Record<Plan['wide'], number>> = {390: 1.15, 585: 1.55, 726: 1.05}
 const SliderKind = Schema.Literals(['camera', 'sound'])
 
 export type DevSheet = {
@@ -378,16 +369,6 @@ export class Sheet {
 			node.ariaPressed = hand.left ? 'true' : 'false'
 			this.nameBox.before(position(node, this.plan.left))
 		}
-		Array.forEach(MAPS, (item, i) => {
-			const r = this.plan.maps[i]
-			if (Predicate.isUndefined(r)) return
-			const link = document.createElement('a')
-			link.ariaLabel = item[0]
-			link.href = item[1]
-			link.rel = 'noreferrer'
-			link.target = '_blank'
-			this.nameBox.before(position(link, r))
-		})
 	}
 
 	private drawFps() {
@@ -425,7 +406,6 @@ export class Sheet {
 	}
 
 	private drawSettings() {
-		const unit = this.plan.unit
 		const labelUnit = LABEL_UNIT[this.plan.wide]
 		this.drawSliderRow('SOUND', 'sound', this.plan.sound, hand.sound, labelUnit)
 		this.drawSliderRow('CAMERA SPEED', 'camera', this.plan.camera, hand.camera, labelUnit)
@@ -446,21 +426,6 @@ export class Sheet {
 				0.09
 			)
 		}
-		this.pen.write('MAPS FROM', this.plan.mapsTitle[0], this.plan.mapsTitle[1], {
-			colour: GREY,
-			unit: unit * 0.62,
-			width: 1.15
-		})
-		const mapUnit = MAP_UNIT[this.plan.wide]
-		Array.forEach(MAPS, (item, i) => {
-			const r = this.plan.maps[i]
-			if (Predicate.isUndefined(r)) return
-			const text = String.toUpperCase(item[0])
-			const ty = r[1] + 10
-			this.pen.write(text, r[0] + 2, ty, {colour: INK, unit: mapUnit, width: 1.18})
-			const tw = textWidth(text, mapUnit) + 4
-			this.pen.line([r[0] + 2, ty + mapUnit * 7.2, r[0] + tw, ty + mapUnit * 7], 1.6, GREY, 0.08)
-		})
 	}
 
 	private drawSliderRow(label: string, kind: typeof SliderKind.Type, rect: Rect, value: number, unit: number) {

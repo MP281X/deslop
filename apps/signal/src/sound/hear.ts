@@ -6,7 +6,6 @@ import type {FightSound} from './fight.ts'
 import {VOICES} from './voices.ts'
 
 import type {Standing} from '#hands/subject.ts'
-import {wet} from '#render/wet.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
 import {FRIENDS} from '#rules/wire.ts'
@@ -15,20 +14,6 @@ const ANSWER = ['block', 'parry', 'hurt', 'die', 'stagger', 'down', 'through']
 // Only who strikes or is struck hears the ink world open and close.
 const CRITS = ['crit', 'critend']
 const VARY = ['cut', 'hurt', 'white', 'red']
-
-function surfaceOf(standing: readonly Standing[], slot: number, options: {readonly wet: boolean}) {
-	if (options.wet) return 'water'
-	return pipe(
-		standing,
-		Array.findFirst(one => one.body.slot === slot),
-		Option.map(one => {
-			if (one.body.waterDepth > 0.04) return 'water' as const
-			if (one.body.surface === 'sand') return 'sand' as const
-			return one.body.surface === 'earth' ? ('grass' as const) : ('stone' as const)
-		}),
-		Option.getOrElse(Function.constant('stone' as const))
-	)
-}
 
 function kindOf(standing: readonly Standing[], slot: number) {
 	return pipe(
@@ -76,7 +61,7 @@ export class Hearing {
 			})
 		)
 	}
-	hear(event: WireEvent, seconds: number, noise: Uint8Array, standing: readonly Standing[]) {
+	hear(event: WireEvent, seconds: number, standing: readonly Standing[]) {
 		const local = pipe(
 			standing,
 			Array.findFirst(one => one.nth === 0),
@@ -109,7 +94,19 @@ export class Hearing {
 			on: kindOf(standing, event.target),
 			other: foe && Array.contains(VARY, event.n) && limit.third,
 			p: event.power,
-			surface: event.n === 'step' ? surfaceOf(standing, tells, {wet: wet(noise, event.x, event.z, seconds)}) : 'stone',
+			surface:
+				event.n === 'step'
+					? pipe(
+							standing,
+							Array.findFirst(one => one.body.slot === tells),
+							Option.map(one => {
+								if (one.body.waterDepth > 0.04) return 'water' as const
+								if (one.body.surface === 'sand') return 'sand' as const
+								return one.body.surface === 'earth' ? ('grass' as const) : ('stone' as const)
+							}),
+							Option.getOrElse(Function.constant('stone' as const))
+						)
+					: 'stone',
 			target: event.target === local ? 'hero' : undefined,
 			thing: event.thing,
 			voice,

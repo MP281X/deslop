@@ -1,14 +1,12 @@
 // Hand-drawn Admin Dev tab rendered inside Sheet's parchment canvas:
 // direct clickable portraits for all 5 enemies/bosses (with live count badges) + Clear,
 // AI stance (Still / Guard / Fight), Undying / Heal, Hour / Rain / Fog sliders,
-// Collisions, Dev map toggle, Teleport, Quick / Full Benchmark and full hand-drawn results table.
-import {Array, Function, HashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
+// Collisions, Teleport, Quick / Full Benchmark and full hand-drawn results table.
+import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
-import type {ArenaPlace} from './arena.ts'
 import {topPass} from './bench.ts'
 import type {BenchMode, Result} from './bench.ts'
 import {FACES} from './faces.ts'
-import {PLACES} from './places.ts'
 
 import {makeButton, makeSlider, position, sliderTrack} from '#menu/controls.ts'
 import type {Rect} from '#menu/controls.ts'
@@ -21,8 +19,10 @@ import type {Plan} from '#menu/plans.ts'
 import type {DevSheet} from '#menu/sheet.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {KindName} from '#rules/body.ts'
+import type {LandPlace} from '#rules/land.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
+import type {SkyKind} from '#rules/weather.ts'
 import {ENEMIES} from '#rules/wire.ts'
 
 const BUDGET = 1000 / 120
@@ -59,20 +59,16 @@ const SHEET_LAYOUT = {
 } as const
 const THERE = HashSet.fromIterable(Array.map(ENEMY_KINDS, Struct.get('name')))
 const KNOWN = Array.filter(FACES, face => HashSet.has(THERE, face.name))
-const SkyKind = Schema.Literals(['fog', 'hour', 'rain'])
 
 export type AdminSnapshot = {
 	readonly benchProgress: Option.Option<number>
-	readonly devMap: boolean
 	readonly foeCount: number
 	readonly foeCounts: Readonly<Record<string, number>>
 	readonly fog: number
 	readonly hour: number
 	readonly ink: boolean
-	readonly lagoon: boolean
-	readonly loading: boolean
 	readonly manner: typeof Manner.Type
-	readonly places: Option.Option<readonly ArenaPlace[]>
+	readonly places: readonly LandPlace[]
 	readonly rain: number
 	readonly results: readonly Result[]
 	readonly shapes: boolean
@@ -91,10 +87,8 @@ export type AdminHandlers = {
 	readonly setStance: (manner: typeof Manner.Type) => void
 	readonly spawnEnemy: (kind: typeof KindName.Type) => void
 	readonly stopBenchmark: () => void
-	readonly teleport: (metres: number) => void
-	readonly toggleDevMap: () => void
+	readonly teleport: (place: number) => void
 	readonly toggleInk: () => void
-	readonly toggleLagoon: () => void
 	readonly toggleShapes: () => void
 }
 
@@ -228,12 +222,11 @@ export class DevTab implements DevSheet {
 	}
 
 	update(next: AdminSnapshot) {
-		if (next.devMap !== this.snapshot.devMap || next.lagoon !== this.snapshot.lagoon) this.placeIndex = 0
 		this.snapshot = next
 	}
 
 	private get places() {
-		return Option.getOrElse(this.snapshot.places, () => PLACES)
+		return this.snapshot.places
 	}
 
 	private get selectedPlace() {
@@ -255,9 +248,7 @@ export class DevTab implements DevSheet {
 	}
 
 	viewKey() {
-		return Array.isReadonlyArrayNonEmpty(this.snapshot.results)
-			? `results:${this.snapshot.results.length}`
-			: `controls:${this.snapshot.devMap}:${this.snapshot.lagoon}:${this.snapshot.loading}`
+		return Array.isReadonlyArrayNonEmpty(this.snapshot.results) ? `results:${this.snapshot.results.length}` : 'controls'
 	}
 
 	stateKey() {
@@ -268,7 +259,7 @@ export class DevTab implements DevSheet {
 			Array.join(',')
 		)
 		const lit = performance.now() < this.litUntil ? this.litName : ''
-		return `${this.placeIndex}|${s.devMap}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.results.length}|${lit}`
+		return `${this.placeIndex}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.results.length}|${lit}`
 	}
 
 	private flash(name: string) {
@@ -278,8 +269,6 @@ export class DevTab implements DevSheet {
 
 	private toolRows() {
 		const s = this.snapshot
-		const cove = s.loading ? 'LOADING' : 'LAGOON'
-		const arena = s.devMap && !s.lagoon
 		const ink: ToolCell = {
 			act: () => this.handlers.toggleInk(),
 			icon: 'map',
@@ -336,21 +325,7 @@ export class DevTab implements DevSheet {
 				}
 			],
 			[
-				{
-					act: () => this.handlers.toggleDevMap(),
-					icon: arena ? 'back' : 'map',
-					label: arena ? 'Return to Lisbon' : 'Dev map',
-					on: Option.none(),
-					word: arena ? 'LISBON' : 'DEV MAP'
-				},
-				...(s.lagoon ? [ink] : []),
-				{
-					act: () => this.handlers.toggleLagoon(),
-					icon: s.lagoon ? 'back' : 'lagoon',
-					label: s.lagoon ? 'Return to Lisbon' : 'Sunlit Lagoon',
-					on: Option.none(),
-					word: s.lagoon ? 'LISBON' : cove
-				},
+				ink,
 				{
 					act: () => {
 						this.placeIndex = Number.increment(this.placeIndex) % this.places.length
@@ -359,17 +334,12 @@ export class DevTab implements DevSheet {
 					icon: 'place',
 					label: 'Teleport destination',
 					on: Option.none(),
-					word: this.selectedPlace.name
+					word: this.selectedPlace?.name ?? ''
 				},
 				{
 					act: () => {
 						this.flash('TELEPORT')
-						if (this.snapshot.devMap) {
-							this.handlers.teleport(this.placeIndex % this.places.length)
-						} else {
-							const target = PLACES[this.placeIndex % PLACES.length] ?? PLACES[0]
-							this.handlers.teleport(target.metres)
-						}
+						this.handlers.teleport(this.placeIndex)
 					},
 					icon: 'back',
 					label: 'Teleport',
@@ -495,7 +465,7 @@ export class DevTab implements DevSheet {
 			})
 		)
 
-		// Tool rows (AI stance, Undying/Heal, Collisions, Dev map, Teleport, Quick/Full Benchmark)
+		// Tool rows (AI stance, Undying/Heal, Collisions, Teleport, Quick/Full Benchmark)
 		Array.forEach(this.toolRows(), (cells, idx) => {
 			const rect = layout.rows[idx]
 			if (Predicate.isNotUndefined(rect)) {

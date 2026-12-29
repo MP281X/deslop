@@ -28,7 +28,7 @@ import type {LobbyAdmin, LobbyInput, LobbyJoin, LobbyName, SeatKey} from './cont
 import {makePlaces} from './places.ts'
 import type {Lobby, Line} from './room.ts'
 
-import {City} from '#rules/city.ts'
+import {readLagoon} from '#rules/lagoon.ts'
 import {forRange} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
 
@@ -168,9 +168,10 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 
 export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lobby/server/WorldLobby', {
 	make: Effect.gen(function* () {
-		const plan = yield* (yield* FileSystem.FileSystem).readFile(`${import.meta.dirname}/../bin/lisbon.bin`)
+		const plan = yield* (yield* FileSystem.FileSystem).readFile(`${import.meta.dirname}/../bin/lagoon.bin`)
 		const bytes = Uint8Array.from(gunzipSync(plan)).buffer
-		return yield* makeWorldLobby(yield* openWorld(() => new City(bytes)))
+		const lagoon = yield* readLagoon(bytes)
+		return yield* makeWorldLobby(yield* openWorld(() => lagoon.land))
 	})
 }) {
 	static readonly layer = Layer.effect(this, this.make)

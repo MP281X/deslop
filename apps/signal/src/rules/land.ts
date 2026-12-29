@@ -1,4 +1,4 @@
-// Continuous land contract shared by server, phone, moves, camera and stretches (cast/walk/contract.md).
+// Shared collision and movement contract for server, browser and camera.
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
 import {Array, Function, MutableRef, Number, Option, Predicate, Schema} from 'effect'
 
@@ -50,6 +50,7 @@ export type Encounter = {
 	// Another stands there as soon as nobody sees the fallen one. Who does not stay leaves it empty for a while.
 	readonly stays: boolean
 }
+export type LandPlace = {readonly name: string; readonly spot: SpawnPoint}
 export type Land = {
 	readonly back: (at: Vec) => boolean
 	readonly encounters: readonly Encounter[]
@@ -60,6 +61,7 @@ export type Land = {
 	// The bare ground, with nothing built on it.
 	readonly ground: (x: number, z: number) => number
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
+	readonly places: readonly LandPlace[]
 	// Deterministic rain intensity (0..1) on the shared weather clock.
 	readonly rain: (seconds: number) => number
 	readonly rest: Option.Option<Pose>
@@ -151,6 +153,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		ground: testGroundHeight,
 		near: (x, z, radius) =>
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
+		places: [],
 		rain: rainAt,
 		rest: Option.none(),
 		ride: Function.constFalse,

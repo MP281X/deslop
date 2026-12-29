@@ -4,9 +4,9 @@ import {worldShader} from './engine.ts'
 import type {Engine, Landmark} from './engine.ts'
 import lagoon from './lagoon.wgsl?raw'
 
+import parcel from '#bin/lagoon.bin?url'
 import {shape} from '#paint/outdoors.ts'
-import parcel from '#stretch/lagoon.bin?url'
-import {readLagoon} from '#stretch/lagoon.ts'
+import {readLagoon} from '#rules/lagoon.ts'
 import {loadParcel} from '#stretch/loader.ts'
 
 const VERTEX: GPUVertexBufferLayout = {
@@ -166,7 +166,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	const terrain = upload(asset.terrain)
 	const cards = upload(asset.foliage)
 	const curtain = upload(asset.falls)
-	engine.stats.hold(memory.buffers)
+	engine.stats.addBuffer(memory.buffers)
 	engine.stats.addTexture(memory.textures)
 	function sheet(width: number, height: number) {
 		function target(format: GPUTextureFormat, scale = 1) {
@@ -232,10 +232,9 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				page.destroy()
 			})
 			for (const item of [terrain, cards, curtain, atlas, tracks]) item.destroy()
-			engine.stats.hold(-memory.buffers)
+			engine.stats.addBuffer(-memory.buffers)
 			engine.stats.addTexture(-memory.textures)
 		},
-		light: {fog: 0, night: 0, rain: 0, sun: [-2.95, 0.91], wind: 0.35},
 		mirror(pass) {
 			pass.setBindGroup(1, bind)
 			terrain.draw(pass, mirror)
@@ -310,5 +309,5 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			device.queue.writeBuffer(tracks, 0, history)
 		}
 	}
-	return {land: asset.land, landmark}
+	return {land: asset.land, landmark, terrain: asset.terrain}
 })

@@ -919,7 +919,7 @@ glb += struct.pack('<I4s',len(binary),b'BIN\0')+binary
 parcel = gzip.compress(glb,compresslevel=9,mtime=0)
 print('Parcel',len(parcel))
 assert len(parcel) < 1_000_000
-(Path(__file__).parents[2]/'stretch/lagoon.bin').write_bytes(parcel)
+(Path(__file__).parents[2]/'bin/lagoon.bin').write_bytes(parcel)
 
 
 # Round-trip the shipped GLB. This checks the actual accessors, maps, winding,

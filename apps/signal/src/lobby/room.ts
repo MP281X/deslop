@@ -3,7 +3,6 @@ import {Array, Match, MutableHashMap, Number, Option, Predicate, Result, String,
 
 import type {AdminAction} from './contract.ts'
 
-import {City} from '#rules/city.ts'
 import {Commands, writeChanges} from '#rules/commands.ts'
 import type {Change} from '#rules/commands.ts'
 import type {SimEvent} from '#rules/events.ts'
@@ -436,15 +435,19 @@ export class Lobby {
 				this.game.m.manner = input.manner
 			},
 			Teleport: input => {
-				if (!(this.game.land instanceof City)) return
-				const spot = this.game.land.road.line.spot(input.metres)
+				const spot = this.game.land.places[input.place]?.spot
+				if (Predicate.isUndefined(spot)) return
 				const undying = Option.exists(this.game.m.fighter(slot), me => me.least > 0)
-				const placed = Option.orElse(this.game.place(spot, slot, {max: 8, min: 0}), () => Option.some(spot))
+				const placed = this.game.place(spot, slot, {max: 8, min: 0})
+				if (Option.isNone(placed)) return
 				this.game.m.raise(slot, 100, placed, AID.immune)
 				this.game.friends[slot]?.stand()
 				Option.map(this.game.m.fighter(slot), me => {
 					me.keepAlive(undying ? 1 : -Infinity)
 				})
+			},
+			Weather: input => {
+				this.game.sky[input.field] = input.value
 			}
 		})
 		this.game.read()
