@@ -3,6 +3,7 @@ import {Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Sche
 import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
 import {Flights} from './flight.ts'
+import {VoiceTracker, disconnectNode, rampExpParam, setParam, slewParam, stopSource} from './lifecycle.ts'
 import {SoundKind, VARIATIONS} from './synth.ts'
 import {Tears} from './tears.ts'
 import {VOICES} from './voices.ts'
@@ -61,6 +62,7 @@ const SwingSlot = Schema.Literals([0, 1])
 export type ActiveVoice = {
 	readonly gain: GainNode
 	readonly kind: SoundKind
+	readonly release: () => void
 	readonly src: AudioBufferSourceNode
 	readonly t: number
 	readonly v: number
@@ -142,6 +144,7 @@ export class FightSound {
 	private readonly listener = {ex: 0, ey: 1.5, ez: 0, ready: false, rx: 1, ry: 0, rz: 0}
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private started = false
+	private readonly tracker = new VoiceTracker()
 	private voicesThisFrame = 0
 	private weather: Option.Option<Weather> = Option.none()
 
@@ -187,13 +190,32 @@ export class FightSound {
 
 	private drop() {
 		Option.map(this.ctx, audio => {
+			Option.map(this.weather, weather => {
+				weather.clear()
+			})
 			this.comings.clear()
 			this.tears.clear()
 			this.flights.clear()
+			Option.map(this.activeCharge, voice => {
+				stopSource(voice.src)
+				voice.release()
+			})
+			for (const slot of this.activeSwings) {
+				Option.map(slot, voice => {
+					stopSource(voice.src)
+					voice.release()
+				})
+			}
+			Option.map(this.inkFilter, disconnectNode)
+			Option.map(this.comp, disconnectNode)
+			Option.map(this.master, disconnectNode)
+			this.tracker.releaseAll()
+			this.tracker.reset()
 			this.weather = Option.none()
 			this.ctx = Option.none()
 			this.inkFilter = Option.none()
 			this.comp = Option.none()
+			this.master = Option.none()
 			this.activeCharge = Option.none()
 			this.activeSwings[0] = Option.none()
 			this.activeSwings[1] = Option.none()
@@ -270,12 +292,13 @@ export class FightSound {
 			this.ctx = Option.some(audio)
 			this.inkFilter = Option.some(filter)
 			this.comp = Option.some(compressor)
+			this.tracker.setBaseNodes(3)
 
 			audio.addEventListener('statechange', () => {
 				if (!Option.contains(this.ctx, audio)) return
 				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
 			})
-			this.weather = Option.some(new Weather(audio, filter, this.bank))
+			this.weather = Option.some(new Weather(audio, filter, this.bank, this.tracker))
 			// Pre-warm variant 0 of priority sounds first, then variant 0 of remaining kinds so first-use one-shots
 			// (including white warnings) never drop while keeping startup allocations 4x smaller than all variations.
 			for (const kind of PRIORITY) this.bank.get(kind, 0)
@@ -284,6 +307,12 @@ export class FightSound {
 		this.ensureRunning()
 		this.started = true
 		return true
+	}
+
+	private clearEnded(src: AudioBufferSourceNode) {
+		if (Option.exists(this.activeCharge, voice => voice.src === src)) this.activeCharge = Option.none()
+		if (Option.exists(this.activeSwings[0], voice => voice.src === src)) this.activeSwings[0] = Option.none()
+		if (Option.exists(this.activeSwings[1], voice => voice.src === src)) this.activeSwings[1] = Option.none()
 	}
 
 	private play(kind: SoundKind, options: PlayOptions = {}) {
@@ -300,27 +329,34 @@ export class FightSound {
 
 					const force = clamp(options.p ?? 1, 0.3, 3)
 					const rate = clamp((1.06 - 0.095 * force) * (options.rateMul ?? 1), 0.72, 1.22)
-					src.playbackRate.setValueAtTime(rate, audio.currentTime)
+					src.playbackRate.value = rate
 
 					const sp = this.spatial(Option.fromUndefinedOr(options.at))
 					const gain = audio.createGain()
 					const amp = clamp((0.56 + 0.44 * force) * sp.gain * (options.gainMul ?? 1), 0.08, 1.45)
-					gain.gain.setValueAtTime(amp, audio.currentTime)
+					gain.gain.value = amp
 
 					const finalPan = Predicate.isNotUndefined(options.pan) ? clamp(options.pan, -1, 1) : sp.pan
+					const nodes: AudioNode[] = [src, gain]
 					if (Math.abs(finalPan) > 0.01) {
 						const panner = audio.createStereoPanner()
-						panner.pan.setValueAtTime(finalPan, audio.currentTime)
+						panner.pan.value = finalPan
 						src.connect(gain)
 						gain.connect(panner)
 						panner.connect(dest)
+						nodes[nodes.length] = panner
 					} else {
 						src.connect(gain)
 						gain.connect(dest)
 					}
 
+					const release = this.tracker.track(src, nodes, {
+						onDone: () => {
+							this.clearEnded(src)
+						}
+					})
 					src.start(audio.currentTime)
-					return {gain, kind, src, t: audio.currentTime, v: variant} satisfies ActiveVoice
+					return {gain, kind, release, src, t: audio.currentTime, v: variant} satisfies ActiveVoice
 				})
 			})
 		})
@@ -328,14 +364,9 @@ export class FightSound {
 
 	private fadeVoice(voice: ActiveVoice, fadeSec: number, stopSec: number) {
 		Option.map(this.ctx, audio => {
-			try {
-				voice.gain.gain.cancelScheduledValues(audio.currentTime)
-				voice.gain.gain.setValueAtTime(voice.gain.gain.value, audio.currentTime)
-				voice.gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + fadeSec)
-				voice.src.stop(audio.currentTime + stopSec)
-			} catch {
-				// Voice already stopped.
-			}
+			const now: number = audio.currentTime
+			rampExpParam(voice.gain.gain, 0.001, now, now + fadeSec, 0.001)
+			stopSource(voice.src, {onError: voice.release, when: now + stopSec})
 		})
 	}
 
@@ -357,12 +388,11 @@ export class FightSound {
 	private openInkWorld() {
 		Option.map(this.ctx, audio => {
 			Option.map(this.inkFilter, filter => {
+				const now: number = audio.currentTime
 				this.inkOpen = true
-				this.inkUntil = audio.currentTime + 1.25
-				filter.frequency.cancelScheduledValues(audio.currentTime)
-				filter.frequency.setValueAtTime(filter.frequency.value, audio.currentTime)
-				filter.frequency.exponentialRampToValueAtTime(520, audio.currentTime + 0.09)
-				filter.Q.setValueAtTime(1.25, audio.currentTime)
+				this.inkUntil = now + 1.25
+				rampExpParam(filter.frequency, 520, now, now + 0.09, 200)
+				setParam(filter.Q, 1.25)
 				this.play('ink_enter', {bypassInk: true, gainMul: 0.78, p: 1})
 			})
 		})
@@ -372,11 +402,10 @@ export class FightSound {
 		if (!this.inkOpen) return
 		Option.map(this.ctx, audio => {
 			Option.map(this.inkFilter, filter => {
+				const now: number = audio.currentTime
 				this.inkOpen = false
-				filter.frequency.cancelScheduledValues(audio.currentTime)
-				filter.frequency.setValueAtTime(Number.max(200, filter.frequency.value), audio.currentTime)
-				filter.frequency.exponentialRampToValueAtTime(20_000, audio.currentTime + 0.17)
-				filter.Q.setValueAtTime(1, audio.currentTime)
+				rampExpParam(filter.frequency, 20_000, now, now + 0.17, 200)
+				setParam(filter.Q, 1)
 				this.play('ink_exit', {bypassInk: true, gainMul: 0.65, p: 1})
 			})
 		})
@@ -385,9 +414,15 @@ export class FightSound {
 	flight(event: WireEvent, seconds: number) {
 		Option.zipWith(this.ctx, this.comp, (audio, to) => {
 			if (audio.state === 'running') {
-				this.flights.hear(event, seconds, this.listener, audio, to, () =>
-					this.bank.get('wave_run', this.pickVariant('wave_run'))
-				)
+				this.flights.hear({
+					audio,
+					buffer: () => this.bank.get('wave_run', this.pickVariant('wave_run')),
+					ear: this.listener,
+					event,
+					seconds,
+					to,
+					tracker: this.tracker
+				})
 			}
 		})
 	}
@@ -395,7 +430,7 @@ export class FightSound {
 	watch(standing: readonly Standing[]) {
 		Option.zipWith(this.ctx, this.comp, (audio, to) => {
 			if (audio.state !== 'running') return
-			const out = {audio, ear: this.listener, to}
+			const out = {audio, ear: this.listener, to, tracker: this.tracker}
 			const buffer = (kind: SoundKind) => this.bank.get(kind, this.pickVariant(kind))
 			for (const one of this.tears.follow(standing, out, buffer)) {
 				this.play('torn_open', {at: [one.at.x, one.at.y, one.at.z]})
@@ -553,7 +588,7 @@ export class FightSound {
 		if (this.volume !== hand.sound) {
 			this.volume = hand.sound
 			Option.map(this.master, master => {
-				master.gain.setTargetAtTime(0.92 * this.volume ** 2, master.context.currentTime, 0.02)
+				slewParam(master.gain, 0.92 * this.volume ** 2, master.context.currentTime, 0.02)
 			})
 		}
 		this.watchClock()
@@ -586,6 +621,10 @@ export class FightSound {
 				if (audio.currentTime >= this.inkUntil) this.closeInkWorld()
 			})
 		}
+	}
+
+	stats(window: {readonly ends: boolean}) {
+		return this.tracker.snapshot(window)
 	}
 
 	// WebKit lets go of the phone's sound only once the type is 'auto' again and then no context is left.

@@ -6,7 +6,7 @@ import type {Doing} from './mates.ts'
 import {PLACES} from './places.ts'
 
 import type {ChipBatch} from '#render/chip-clock.ts'
-import {forRange, f64, larger} from '#rules/math.ts'
+import {forRange, f64, larger, mostOf} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
 
 // Steps in each place.
@@ -22,9 +22,17 @@ export type PassBreakdown = {
 	readonly shadow: number
 }
 
+export type SoundSummary = {
+	readonly nodes: number
+	readonly peakNodes: number
+	readonly peakVoices: number
+	readonly voices: number
+}
+
 export type PictureCost = {
 	// Wall-time GPU completion fallback in ms (< 0 when unavailable).
 	readonly graphics: number
+	readonly sound: {readonly nodes: number; readonly voices: number}
 	readonly work: number
 }
 
@@ -40,6 +48,7 @@ export type Result = {
 	readonly name: string
 	readonly passes: PassBreakdown
 	readonly pictures: number
+	readonly sound: SoundSummary
 	// Milliseconds of the processor for the middle picture.
 	readonly work: number
 	readonly worst: number
@@ -54,6 +63,8 @@ type Row = {
 	readonly probes: number[]
 	readonly reflection: number[]
 	readonly shadow: number[]
+	readonly soundNodes: number[]
+	readonly soundVoices: number[]
 	readonly works: number[]
 }
 
@@ -87,6 +98,18 @@ function gpuResultOf(row: Row) {
 	return {gpuSource: 'none' as const, graphics: -1}
 }
 
+function soundSummaryOf(row: Row) {
+	if (Array.isReadonlyArrayEmpty(row.soundNodes)) {
+		return {nodes: 0, peakNodes: 0, peakVoices: 0, voices: 0} satisfies SoundSummary
+	}
+	return {
+		nodes: Number.round(shareOf(row.soundNodes, 0.5), 0),
+		peakNodes: Number.round(mostOf(row.soundNodes), 0),
+		peakVoices: Number.round(mostOf(row.soundVoices), 0),
+		voices: Number.round(shareOf(row.soundVoices, 0.5), 0)
+	} satisfies SoundSummary
+}
+
 export class Bench {
 	private readonly course: Course
 	private readonly rows: readonly Row[] = Array.makeBy(PLACES.length, () => ({
@@ -98,6 +121,8 @@ export class Bench {
 		probes: [],
 		reflection: [],
 		shadow: [],
+		soundNodes: [],
+		soundVoices: [],
 		works: []
 	}))
 	private last = Option.none<number>()
@@ -170,6 +195,8 @@ export class Bench {
 		Option.map(this.last, last => {
 			row.gaps[row.gaps.length] = at - last
 			if (cost.graphics >= 0) row.graphics[row.graphics.length] = cost.graphics
+			row.soundNodes[row.soundNodes.length] = cost.sound.nodes
+			row.soundVoices[row.soundVoices.length] = cost.sound.voices
 			row.works[row.works.length] = cost.work
 		})
 		this.last = Option.some(at)
@@ -185,6 +212,8 @@ export class Bench {
 			probes: Array.flatMap(this.rows, row => row.probes),
 			reflection: Array.flatMap(this.rows, row => row.reflection),
 			shadow: Array.flatMap(this.rows, row => row.shadow),
+			soundNodes: Array.flatMap(this.rows, row => row.soundNodes),
+			soundVoices: Array.flatMap(this.rows, row => row.soundVoices),
 			works: Array.flatMap(this.rows, row => row.works)
 		}
 		// Its quickest pictures tell what the screen can do.
@@ -207,6 +236,7 @@ export class Bench {
 						shadow: shareOf(row.shadow, 0.5)
 					},
 					pictures: row.gaps.length,
+					sound: soundSummaryOf(row),
 					work: Number.max(0, shareOf(row.works, 0.5)),
 					worst: Number.max(0, shareOf(row.gaps, 0.99))
 				} satisfies Result

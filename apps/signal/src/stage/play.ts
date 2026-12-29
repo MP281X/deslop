@@ -54,6 +54,8 @@ import type {Manner} from '#rules/mind.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
+import {EMPTY_SOUND_STATS} from '#sound/lifecycle.ts'
+import type {SoundStats} from '#sound/lifecycle.ts'
 import coastUrl from '#stretch/coast.png?url'
 import farUrl from '#stretch/far.bin?url'
 import formsUrl from '#stretch/forms.bin?url'
@@ -162,12 +164,8 @@ export type FriendsSession = {
 	readonly adminAction: (action: AdminAction) => void
 	readonly away: Float64Array
 	readonly dry: () => void
+	readonly events: () => readonly WireEvent[]
 	readonly foeCount: () => number
-	readonly frame: (
-		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
-		focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number},
-		noise: Uint8Array
-	) => readonly WireEvent[]
 	readonly full: () => boolean
 	// Sounds what was told, and what these bodies are doing.
 	readonly hear: (
@@ -191,6 +189,7 @@ export type FriendsSession = {
 	readonly rename: (name: string) => void
 	// Gives up his place among friends, or asks for one again.
 	readonly rest: (options: {readonly on: boolean}) => void
+	readonly soundStats: (window: {readonly ends: boolean}) => SoundStats
 	readonly standing: () => readonly Standing[]
 	readonly substeps: () => {readonly replays: number; readonly substeps: number}
 	readonly tick: (
@@ -640,6 +639,22 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				)
 			},
 			// Tells the cover how the line to the server is, and whether the world is full.
+			hear(
+				rawStanding: readonly Standing[],
+				cam: readonly [number, number, number, number, number, number],
+				focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number}
+			) {
+				const events = Option.match(door.line, {
+					onNone: () => Array.empty<WireEvent>(),
+					onSome: session => session.events()
+				})
+				options.watch.mark(Step.Events)
+				Option.map(door.line, session => {
+					session.hear(events, rawStanding, {x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
+				})
+				options.watch.mark(Step.Sound)
+				return events
+			},
 			land(focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number}) {
 				if (door.inDevMap) {
 					Array.forEach(wardrobe.asks(focus, seen.standing), task => {
@@ -677,11 +692,45 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						: Option.isNone(seated(door.line)) && nowMs() - waited > SEATS
 				})
 				return full
+			},
+			standing(
+				player: Option.Option<Player>,
+				focus: {readonly seconds: number; readonly x: number; readonly y: number; readonly z: number}
+			) {
+				const alone: readonly Standing[] = Array.map(
+					Option.toArray(player),
+					one =>
+						({
+							at: focus,
+							body: one.me,
+							colour: world.localGame.friends[0]?.colour ?? -1,
+							down: false,
+							ink: 0,
+							left: 1,
+							name: '',
+							nth: 0
+						}) satisfies Standing
+				)
+				const raw = Option.match(door.line, {
+					onNone: Function.constant(Array.empty<Standing>()),
+					onSome: session => session.standing()
+				})
+				return {
+					raw,
+					shown: Array.filter(
+						Array.isReadonlyArrayNonEmpty(raw) ? raw : alone,
+						one => one.nth === 0 || arrival.gate < 0.06
+					)
+				}
 			}
 		}
 		options.watch.watches(window => {
 			const hour = hourOf(seen.seconds)
 			const mem = engine.memory()
+			const audio = Option.match(door.line, {
+				onNone: Function.constant(EMPTY_SOUND_STATS),
+				onSome: session => session.soundStats(window)
+			})
 			return {
 				device: world.hands.device,
 				...crowdOf(seen.standing),
@@ -703,6 +752,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				'render.pixels': canvas.width * canvas.height,
 				'render.samples': engine.glass.samples,
 				'render.scale': Number.round(renderScale.current, 2),
+				'sound.created': audio.created,
+				'sound.nodes': audio.nodes,
+				'sound.peakNodes': audio.peakNodes,
+				'sound.peakVoices': audio.peakVoices,
+				'sound.voices': audio.voices,
 				width: canvas.width
 			}
 		})
@@ -778,27 +832,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
 			if (uncovered.current) arrival.step(seconds)
-			const alone: readonly Standing[] = Array.map(
-				Option.toArray(player),
-				one =>
-					({
-						at: focus,
-						body: one.me,
-						colour: world.localGame.friends[0]?.colour ?? -1,
-						down: false,
-						ink: 0,
-						left: 1,
-						name: '',
-						nth: 0
-					}) satisfies Standing
-			)
-			const standing = pipe(
-				door.line,
-				Option.map(session => session.standing()),
-				Option.filter(Array.isReadonlyArrayNonEmpty),
-				Option.getOrElse(Function.constant(alone)),
-				Array.filter(one => one.nth === 0 || arrival.gate < 0.06)
-			)
+			const crowd = frame.standing(player, focus)
+			const standing = crowd.shown
 			options.watch.mark(Step.Land)
 			world.camera.length = door.length
 			const actual = world.camera.step(seconds, player, aspect, standing)
@@ -809,11 +844,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			})
 			if (world.hands.takeClick()) Option.map(door.line, session => session.dry())
 			options.watch.mark(Step.Camera)
-			const events = Option.match(door.line, {
-				onNone: () => [],
-				onSome: session => session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, focus, engine.noise)
-			})
-			options.watch.mark(Step.Sound)
+			const events = frame.hear(crowd.raw, cam, focus)
 			unseen.events = Array.appendAll(unseen.events, events)
 			unseen.seconds += seconds
 			// Only the picture is left out: the fight, the line, the camera and the sound went on.
@@ -916,7 +947,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seen.standing = standing
 			const work = nowMs() - frameStart
 			sheet.spent(work)
-			door.spent({graphics: options.watch.graphics, work})
+			const audioNow = Option.match(door.line, {
+				onNone: Function.constant(EMPTY_SOUND_STATS),
+				onSome: session => session.soundStats({ends: false})
+			})
+			door.spent({graphics: options.watch.graphics, sound: {nodes: audioNow.nodes, voices: audioNow.voices}, work})
 			options.watch.mark(Step.Menu)
 
 			rafId.current = requestAnimationFrame(stepFrame)

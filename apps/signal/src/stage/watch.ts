@@ -54,13 +54,14 @@ export const Step = {
 	Camera: 0,
 	Draw: 1,
 	Effects: 2,
-	Figures: 3,
-	Input: 4,
-	Land: 5,
-	Menu: 6,
-	Replay: 7,
-	Simulation: 8,
-	Sound: 9
+	Events: 3,
+	Figures: 4,
+	Input: 5,
+	Land: 6,
+	Menu: 7,
+	Replay: 8,
+	Simulation: 9,
+	Sound: 10
 } as const
 const STEPS = Record.keys(Step)
 const NOTHING = new Float64Array(STEPS.length)
@@ -549,6 +550,10 @@ export class Watch {
 				place: String.toLowerCase(one.name),
 				rate: one.middle > 0 ? Number.round(1000 / one.middle, 0) : 0,
 				'screen.rate': one.goal,
+				'sound.nodes': one.sound.nodes,
+				'sound.peakNodes': one.sound.peakNodes,
+				'sound.peakVoices': one.sound.peakVoices,
+				'sound.voices': one.sound.voices,
 				'work.graphics': one.graphics,
 				'work.middle': one.work,
 				'yardstick.drift': this.yardstickDrift

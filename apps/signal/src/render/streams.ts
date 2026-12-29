@@ -43,6 +43,7 @@ const EARTH: Readonly<Record<string, number>> = {
 
 export const SLOT_BYTES = 12 * 1024 * 1024
 export const SLOT_COUNT = 5
+const ZERO_VALUES = new Float32Array(32)
 
 export type DrawCall = {
 	readonly balls: Float32Array
@@ -387,7 +388,7 @@ export function createStreams(options: {
 							Option.flatMap(Struct.get('dry')),
 							Option.getOrElse(() => Tuple.make(1, 1, 1))
 						)
-						target.values.set(new Float32Array(target.values.length))
+						target.values.set(ZERO_VALUES)
 						target.values.set(target.origin, 0)
 						target.values[3] = body.sheets.length
 						target.values.set([body.wind[0], body.wind[1], Option.getOrElse(blow, Function.constant(0.42)), 26], 4)

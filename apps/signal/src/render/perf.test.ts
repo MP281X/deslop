@@ -184,7 +184,11 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 			if (step % 2 === 0) {
 				time.ms += 16.6
 				const placeIndex = Math.floor(step / stay)
-				bench.picture(time.ms, {graphics: placeIndex <= 1 ? 8.5 : -1, work: 2.1})
+				bench.picture(time.ms, {
+					graphics: placeIndex <= 1 ? 8.5 : -1,
+					sound: {nodes: 9 + placeIndex * 3, voices: 2 + placeIndex},
+					work: 2.1
+				})
 				if (placeIndex === 0 && step % 32 === 0) {
 					bench.chip({
 						count: 2,
@@ -217,6 +221,12 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.strictEqual(second.graphics, 8.5)
 		assert.strictEqual(third.gpuSource, 'none')
 		assert.strictEqual(third.graphics, -1)
+		assert.strictEqual(first.sound.voices, 2)
+		assert.strictEqual(first.sound.nodes, 9)
+		assert.strictEqual(second.sound.voices, 3)
+		assert.strictEqual(second.sound.nodes, 12)
+		assert.strictEqual(third.sound.voices, 4)
+		assert.strictEqual(third.sound.peakNodes, 15)
 		assert.isTrue(Array.every(finished.rows, row => row.work === 2.1))
 	})
 })
