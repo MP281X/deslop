@@ -6,7 +6,6 @@ import type {Finger} from './finger.ts'
 import type {Said} from './glass.ts'
 import {Feet} from './lens.ts'
 import type {Lens, Spot} from './lens.ts'
-import {Ink} from './strokes.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import {shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
@@ -15,7 +14,9 @@ import type {Touch} from './touch.ts'
 // What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
 // mark above each thumb.
 import {dyesOf} from '#figure/dyes.ts'
-import {GLYPHS, glyphStep, textWidth} from '#menu/glyphs.ts'
+import {letters, textWidth} from '#menu/glyphs.ts'
+import {Ink, WEIGHT} from '#menu/ink.ts'
+import {CORNER} from '#menu/plans.ts'
 import {hand} from '#menu/settings.ts'
 import {PAUSE} from '#rules/fighter.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -45,8 +46,8 @@ const LABEL_PAD_X = 6
 const LABEL_PAD_Y = 5
 // Two strokes that lean to one another and never meet; the second is a little shorter and lower.
 const WINGS = [
-	{ax: -19, ay: 10.5, bx: -5, by: -11.5, half: 2.2, late: 0, lean: -1, seed: 3},
-	{ax: 4.6, ay: -9.5, bx: 17.5, by: 7.5, half: 1.9, late: 18, lean: 1, seed: 8}
+	{ax: -19, ay: 10.5, bx: -5, by: -11.5, half: WEIGHT.rule, late: 0, lean: -1, seed: 3},
+	{ax: 4.6, ay: -9.5, bx: 17.5, by: 7.5, half: WEIGHT.rule - 0.3, late: 18, lean: 1, seed: 8}
 ] as const
 
 // How far the life stroke sits above the head.
@@ -160,7 +161,6 @@ function overlaps(a: LabelBox, b: LabelBox) {
 
 // Keep dark cloak dyes (petrol, violet) readable on dark walls and night while staying in the same colour.
 function nameInk(dye: number) {
-	if (dye <= 3) return dye
 	const r = Math.floor(dye / 65_536) % 256
 	const g = Math.floor(dye / 256) % 256
 	const b = dye % 256
@@ -264,7 +264,11 @@ function over(one: Living, lens: Lens) {
 
 function lifeBar(one: Living, lens: Lens) {
 	if (one.nth === 0) {
-		return Option.some({at: {x: lens.left + 18, y: larger(lens.corner + 20, 20)}, half: 6, long: lens.life})
+		return Option.some({
+			at: {x: lens.left + 18, y: larger(lens.corner + 20, 20)},
+			half: WEIGHT.wash / 2,
+			long: lens.life
+		})
 	}
 	if (!lens.holds(one.head)) return Option.none()
 	const spot = over(one, lens)
@@ -402,7 +406,7 @@ export class Marks {
 		// Reserve the FPS paper and menu button before placing any overhead ink.
 		const right = scene.lens.wide - scene.lens.right
 		this.bars.length = 0
-		this.bars[0] = {x0: right - 174, x1: right, y0: 0, y1: scene.lens.top + 52}
+		this.bars[0] = {x0: right - CORNER, x1: right, y0: 0, y1: scene.lens.top + 52}
 		for (const one of scene.living) this.life(one, scene)
 		pipe(
 			scene.held,
@@ -561,67 +565,31 @@ export class Marks {
 		metrics: {readonly alpha: number; readonly half: number; readonly rim: number; readonly unit: number}
 	) {
 		const ink = nameInk(one.dyes.main)
-		const cursor = {x: startX}
-		pipe(
-			one.name,
-			String.split(''),
-			Array.forEach((letter, nth) => {
-				const glyph = GLYPHS[letter] ?? ''
-				if (String.isNonEmpty(glyph)) {
-					this.glyph(glyph, {
-						alpha: metrics.alpha,
-						half: metrics.half,
-						ink,
-						rim: metrics.rim,
-						seed: one.nth * 19 + nth * 7,
-						unit: metrics.unit,
-						x: cursor.x,
-						y: baseY
-					})
-				}
-				cursor.x += glyphStep(letter, metrics.unit)
-			})
-		)
-	}
-
-	private glyph(
-		glyph: string,
-		style: {
-			readonly alpha: number
-			readonly half: number
-			readonly ink: number
-			readonly rim: number
-			readonly seed: number
-			readonly unit: number
-			readonly x: number
-			readonly y: number
-		}
-	) {
-		for (const path of String.split(glyph, ' ')) {
-			const points = path.length / 2
-			forRange(0, Number.decrement(points), index => {
-				const i = index * 2
-				const ax = style.x + ((Option.getOrUndefined(String.codePointAt(path, i)) ?? 48) - 48) * style.unit * 0.78
-				const ay =
-					style.y + ((Option.getOrUndefined(String.codePointAt(path, Number.increment(i))) ?? 48) - 48) * style.unit
-				const bx = style.x + ((Option.getOrUndefined(String.codePointAt(path, i + 2)) ?? 48) - 48) * style.unit * 0.78
-				const by = style.y + ((Option.getOrUndefined(String.codePointAt(path, i + 3)) ?? 48) - 48) * style.unit
-				const bend = ((style.seed + index * 13) % 5) - 2
+		const unit = metrics.unit
+		letters(one.name, unit, (path, left, nth) => {
+			const seed = one.nth * 19 + nth * 7
+			function point(i: number) {
+				return {x: startX + left + (path[i] ?? 0) * unit, y: baseY + (path[Number.increment(i)] ?? 0) * unit}
+			}
+			forRange(0, Number.decrement(path.length / 2), index => {
+				const from = point(index * 2)
+				const to = point(index * 2 + 2)
+				const bend = ((seed + index * 13) % 5) - 2
 				this.strokes.add({
-					alpha: style.alpha,
-					by: {x: (ax + bx) * 0.5 + bend * 0.1 * style.unit, y: (ay + by) * 0.5 - bend * 0.08 * style.unit},
+					alpha: metrics.alpha,
+					by: {x: (from.x + to.x) * 0.5 + bend * 0.1 * unit, y: (from.y + to.y) * 0.5 - bend * 0.08 * unit},
 					end: 1,
-					from: {x: ax, y: ay},
-					half: style.half,
-					ink: style.ink,
-					rim: style.rim,
-					seed: style.seed + index,
+					from,
+					half: metrics.half,
+					ink,
+					rim: metrics.rim,
+					seed: seed + index,
 					start: 0,
 					tear: 0,
-					to: {x: bx, y: by}
+					to
 				})
 			})
-		}
+		})
 	}
 
 	private thumbs(scene: Sheet) {
@@ -704,7 +672,7 @@ export class Marks {
 				from: {x: x - long / 2, y: y + 4},
 				half: 1.9,
 				ink: Ink.Bone,
-				rim: 0.8,
+				rim: WEIGHT.hair,
 				seed: 5,
 				start: scene.still ? 0 : ease(share * 1.7 - 0.7),
 				tear: 3,
@@ -738,7 +706,7 @@ export class Marks {
 				from: turned(at, flick.way, {x: wing.ax, y: wing.ay}),
 				half: wing.half,
 				ink: flick.ink,
-				rim: 0.85,
+				rim: WEIGHT.hair,
 				seed: flick.seed + wing.seed,
 				start: scene.still ? 0 : ease((gone - 118 - wing.late * 0.7) / 62),
 				tear: 3,

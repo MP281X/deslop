@@ -1,16 +1,17 @@
 // Lay the original hand-drawn paper behind the live ink for both Settings and the admin-only Dev tab.
 // Always-on compact hand-drawn FPS sparkline sits cleanly clear of the health bar at top-right.
-import {Array, Filter, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
-import {makeButton, makeSlider, makeTabButton, position, sliderTrack} from './controls.ts'
+import {makeButton, makeSlider, makeTabButton, position} from './controls.ts'
 import type {Rect} from './controls.ts'
 import cornerUrl from './corner.webp?url'
 import {textWidth} from './glyphs.ts'
-import {BONE, GREY, SHADOW, icon, sign, torn} from './icons.ts'
+import {icon, sign, torn} from './icons.ts'
+import {BONE, GREY, INK, RED, SHADE, SHADOW, WEIGHT} from './ink.ts'
 import {bindings} from './keys.ts'
-import {INK, RED, canvasOf} from './pen.ts'
+import {canvasOf} from './pen.ts'
 import type {Pen} from './pen.ts'
-import {paper, tabRects} from './plans.ts'
+import {CORNER, HUD, paper, settingsRows, tabRects} from './plans.ts'
 import type {Plan, Tab} from './plans.ts'
 import {hand, save} from './settings.ts'
 import signUrl from './sign.webp?url'
@@ -21,14 +22,12 @@ import type {Device} from '#hands/input.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {NAME_MAX, NAME_MIN, cleanName, scrubTypedName} from '#rules/names.ts'
 
-const LABEL_UNIT: Readonly<Record<Plan['wide'], number>> = {390: 1.6, 585: 1.9, 726: 1.55}
-const SliderKind = Schema.Literals(['camera', 'sound'])
+export type Draw = (pen: Pen, plan: Plan) => void
 
 export type DevSheet = {
 	readonly benchProgress: () => Option.Option<number>
 	readonly dismissResults: () => boolean
-	readonly draw: (pen: Pen, plan: Plan) => void
-	readonly mount: (plan: Plan, append: (node: HTMLElement) => void) => void
+	readonly mount: (append: (node: HTMLElement) => void) => Draw
 	readonly stateKey: () => string
 	readonly stopBenchmark: () => void
 	readonly viewKey: () => string
@@ -49,13 +48,12 @@ export type AdminSheetHost = {
 export class Sheet {
 	readonly admin: AdminSheetHost
 	private plan = paper(innerWidth, innerHeight)
-	private pen: Pen = canvasOf(this.plan.wide, this.plan.high)
+	private readonly pen: Pen = canvasOf(this.plan.wide, this.plan.high)
 	private readonly box = document.createElement('div')
-	private readonly tab = document.createElement('img')
-	private readonly keys = canvasOf(390, 166)
+	private page: Draw = Function.constVoid
 	private device: typeof Device.Type = 'touch'
-	private readonly mini = canvasOf(118, 38)
-	private readonly benchSlip = canvasOf(118, 38)
+	private readonly mini = canvasOf(HUD.width, HUD.height)
+	private readonly benchSlip = canvasOf(HUD.width, HUD.height)
 	private readonly benchBtn: HTMLButtonElement
 	private readonly sign = makeButton('Menu', () => {
 		this.open()
@@ -142,11 +140,7 @@ export class Sheet {
 		this.box.role = 'group'
 		this.box.ariaLabel = 'Menu'
 		this.box.hidden = true
-		this.tab.alt = ''
-		this.tab.addEventListener('load', () => {
-			this.box.ariaBusy = 'false'
-			this.show()
-		})
+		this.box.append(this.pen.g.canvas, this.nameBox)
 		const mini = this.mini.g.canvas
 		mini.id = 'sheet-corner'
 		mini.style.backgroundImage = `url("${cornerUrl}")`
@@ -160,6 +154,7 @@ export class Sheet {
 		this.benchBtn.append(this.benchSlip.g.canvas)
 		this.sign.hidden = true
 		document.body.append(this.box, this.sign, mini, this.benchBtn)
+		this.controls()
 		for (const node of [this.box, this.sign, this.benchBtn]) {
 			node.addEventListener('keydown', event => {
 				if (event instanceof KeyboardEvent && event.code !== 'Digit0' && event.code !== 'Escape') {
@@ -224,7 +219,6 @@ export class Sheet {
 	}
 
 	private show() {
-		this.keys.g.canvas.hidden = !hand.open || this.currentTab() !== 'settings' || this.device === 'touch'
 		this.box.hidden = !hand.open || this.measuring
 		this.sign.hidden = hand.open
 		this.draw()
@@ -234,30 +228,24 @@ export class Sheet {
 		this.edges = Option.some({...edges})
 		const free = edges.wide - edges.left - edges.right
 		const topBar = larger(edges.top + 6, 8)
-		const from = topBar + 40
-		this.plan = paper(free, edges.high)
-		// ~16% more compact across desktop, open Duo, folded phone and landscape while preserving comfortable touch targets.
-		const maxScale = this.plan.wide === 390 ? 0.96 : 1
-		const scale =
-			edges.high < 600
-				? smaller((free / this.plan.wide) * 0.84, (edges.high * 0.48 - from + 4) / (this.plan.high - 8))
-				: smaller((free / this.plan.wide) * 0.84, maxScale)
-		this.pen = canvasOf(this.plan.wide, this.plan.high)
-		this.bottom = from + this.plan.high * scale
-		this.box.style.setProperty('height', `${this.plan.high}px`)
-		const beside = (free - this.plan.wide * scale) / 2
-		this.box.style.setProperty('left', `${edges.left + beside}px`)
-		this.box.style.setProperty('top', `${from}px`)
-		this.box.style.setProperty('transform', `scale(${scale})`)
-		this.box.style.setProperty('width', `${this.plan.wide}px`)
+		const from = topBar + HUD.height + 2
+		const room = edges.high - edges.low - from
+		this.plan = paper(free, room)
+		const height = smaller(this.plan.high, room)
+		this.bottom = from + height
+		position(this.box, [edges.left + (free - this.plan.wide) / 2, from, this.plan.wide, height])
+		this.box.classList.toggle('clipped', height < this.plan.high)
+		this.box.style.setProperty('--paper-height', `${this.plan.high}px`)
+		this.pen.resize(this.plan.wide, this.plan.high)
 		this.sign.style.setProperty('right', `${edges.right + 2}px`)
 		this.sign.style.setProperty('top', `${larger(edges.top, 2)}px`)
 		// Always-on compact hand-drawn FPS sparkline at top-right, cleanly clear of the top-left health bar.
-		this.mini.g.canvas.style.setProperty('right', `${edges.right + 56}px`)
+		this.mini.g.canvas.style.setProperty('right', `${edges.right + HUD.sign}px`)
 		this.mini.g.canvas.style.setProperty('top', `${topBar}px`)
-		this.benchBtn.style.setProperty('right', `${edges.right + (free < 460 ? 56 : 180)}px`)
-		this.benchBtn.style.setProperty('top', `${free < 460 ? topBar + 42 : topBar}px`)
-		this.controls()
+		const stack = free < 480
+		this.benchBtn.style.setProperty('right', `${edges.right + (stack ? HUD.sign : CORNER + HUD.gap)}px`)
+		this.benchBtn.style.setProperty('top', `${stack ? topBar + HUD.height + HUD.gap : topBar - 3}px`)
+		this.draw()
 	}
 
 	private turn(tab: Tab) {
@@ -275,35 +263,34 @@ export class Sheet {
 		const tab = this.currentTab()
 		const focused = this.box.querySelector<HTMLElement>(':focus')
 		const restore = focused?.ariaLabel
-		// Keep the text input mounted as the last child so folding, rotating or resizing never blurs an active edit.
-		if (this.nameBox.parentNode !== this.box) this.box.append(this.nameBox)
+		// Only a change of page replaces controls. On a fold we paint again
+		// and reposition the same targets, including the captured pointer.
 		for (const child of Array.fromIterable(this.box.children)) {
-			if (child !== this.nameBox) child.remove()
-		}
-		this.nameBox.before(this.tab, this.pen.g.canvas)
-		if (tab === 'settings' && this.device !== 'touch') {
-			this.keys.g.canvas.id = 'bindings'
-			this.keys.g.canvas.style.setProperty('top', `${this.plan.high}px`)
-			this.keys.g.canvas.style.setProperty('left', `${(this.plan.wide - 390) / 2}px`)
-			bindings(this.keys, {pad: this.device === 'pad'})
-			this.nameBox.before(this.keys.g.canvas)
+			if (child !== this.nameBox && child !== this.pen.g.canvas) child.remove()
 		}
 		this.nameBox.hidden = tab !== 'settings'
-		if (tab === 'settings') {
-			this.settings()
-			position(this.nameBox, this.plan.name)
-		} else {
-			Option.map(this.dev, dev => {
-				dev.mount(this.plan, node => {
-					if (node instanceof HTMLImageElement) this.pen.g.canvas.before(node)
-					else this.nameBox.before(node)
-				})
+		const dev = Option.getOrUndefined(this.dev)
+		const page =
+			tab === 'dev' && Predicate.isNotUndefined(dev)
+				? dev.mount(node => {
+						if (node instanceof HTMLImageElement) this.pen.g.canvas.before(node)
+						else this.nameBox.before(node)
+					})
+				: this.settings()
+		const buttons = Array.map(tabRects(this.plan, {admin: this.isAdmin}), one => {
+			const button = this.hangButton(one.tab)
+			this.nameBox.before(button)
+			return button
+		})
+		this.page = (pen, plan) => {
+			page(pen, plan)
+			const tabs = tabRects(plan, {admin: this.isAdmin})
+			Array.forEach(tabs, (one, i) => {
+				const button = buttons[i]
+				if (Predicate.isNotUndefined(button)) position(button, one.rect)
 			})
+			this.drawTabs(tab, tabs)
 		}
-		for (const one of tabRects(this.plan, {admin: this.isAdmin})) {
-			this.nameBox.before(this.hangButton(one))
-		}
-		this.paint()
 		this.show()
 		if (hand.open && !this.measuring && !this.typingName) {
 			const target = pipe(
@@ -315,64 +302,65 @@ export class Sheet {
 		}
 	}
 
-	private paint() {
-		// Keep real, labelled controls usable even if the sheet artwork has not arrived.
-		this.box.ariaBusy = 'true'
-		if (this.tab.src !== this.plan.paper) this.tab.src = this.plan.paper
-		if (this.tab.complete && this.tab.naturalWidth > 0) this.box.ariaBusy = 'false'
-	}
-
-	private hangButton(one: {readonly rect: Rect; readonly tab: Tab}) {
-		const node =
-			one.tab === 'close'
-				? makeButton('Close', () => {
-						this.open()
-					})
-				: makeTabButton(String.capitalize(one.tab), {active: one.tab === this.currentTab()}, () => {
-						this.turn(one.tab)
-					})
-		return position(node, one.rect)
+	private hangButton(tab: Tab) {
+		return tab === 'close'
+			? makeButton('Close', () => this.open())
+			: makeTabButton(String.capitalize(tab), {active: tab === this.currentTab()}, () => this.turn(tab))
 	}
 
 	private settings() {
-		this.nameBox.before(
-			makeSlider({
-				label: 'Sound',
-				onChange: n => {
-					hand.sound = n
-					save()
-					this.draw()
-				},
-				rect: this.plan.sound,
-				snaps: [0, 1],
-				value: hand.sound
-			}),
-			makeSlider({
-				label: 'Camera speed',
-				onChange: n => {
-					hand.camera = n
-					save()
-					this.draw()
-				},
-				rect: this.plan.camera,
-				snaps: [0, 0.5, 1],
-				value: hand.camera
-			})
-		)
-		if (this.device === 'touch') {
-			const node = makeButton('Left-handed', () => {
-				hand.left = !hand.left
+		const sound = makeSlider({
+			label: 'Sound',
+			mark: 'sound',
+			onChange: n => {
+				hand.sound = n
 				save()
-				node.ariaPressed = hand.left ? 'true' : 'false'
 				this.draw()
-			})
-			node.ariaPressed = hand.left ? 'true' : 'false'
-			this.nameBox.before(position(node, this.plan.left))
+			},
+			snaps: [0, 1],
+			value: () => hand.sound
+		})
+		const camera = makeSlider({
+			label: 'Camera speed',
+			mark: 'camera',
+			onChange: n => {
+				hand.camera = n
+				save()
+				this.draw()
+			},
+			snaps: [0, 0.5, 1],
+			value: () => hand.camera
+		})
+		const left = makeButton('Left-handed', () => {
+			hand.left = !hand.left
+			save()
+			this.draw()
+		})
+		this.nameBox.before(sound.track, camera.track, left)
+		return (pen: Pen, plan: Plan) => {
+			const touch = this.device === 'touch'
+			const unit = plan.unit * 1.16
+			const rows = settingsRows(plan, {touch})
+			sound.draw(pen, rows.sound, unit)
+			camera.draw(pen, rows.camera, unit)
+			pen.reset(312)
+			left.hidden = !touch
+			if (touch) {
+				left.ariaPressed = hand.left ? 'true' : 'false'
+				position(left, rows.left)
+				this.square(rows.left)
+			} else {
+				bindings(pen, plan.tools, {pad: this.device === 'pad'})
+			}
+			position(this.nameBox, rows.name)
+			pen.reset(83)
+			this.nameField(rows.name)
+			pen.line(rows.rule, WEIGHT.rule, INK, 0.09)
 		}
 	}
 
 	private drawFps() {
-		this.mini.g.clearRect(0, 0, 118, 38)
+		this.mini.g.clearRect(0, 0, HUD.width, HUD.height)
 		this.speed.small(this.mini)
 	}
 
@@ -380,69 +368,27 @@ export class Sheet {
 		const share = Option.getOrUndefined(progress)
 		this.benchBtn.hidden = Predicate.isUndefined(share)
 		if (Predicate.isUndefined(share)) return
-		this.benchSlip.g.clearRect(0, 0, 118, 38)
+		this.benchSlip.g.clearRect(0, 0, HUD.width, HUD.height)
 		this.benchSlip.reset(61)
 		icon(this.benchSlip, 'bench', {x: 8, y: 8}, {ink: INK, paper: BONE, size: 22})
-		this.benchSlip.line([36, 20, 94, 19], 2, GREY)
-		this.benchSlip.line([36, 19, 36 + 58 * share, 19], 6, RED)
-		this.benchSlip.line([101, 13, 110, 25], 2.8, RED)
-		this.benchSlip.line([110, 13, 101, 25], 2.8, RED)
+		this.benchSlip.line([36, 20, 94, 19], WEIGHT.rule, GREY)
+		this.benchSlip.line([36, 19, 36 + 58 * share, 19], WEIGHT.wash / 2, RED)
+		this.benchSlip.line([101, 13, 110, 25], WEIGHT.edge, RED)
+		this.benchSlip.line([110, 13, 101, 25], WEIGHT.edge, RED)
 	}
 
 	private draw() {
 		this.drawFps()
 		if (!hand.open || this.measuring) return
 		this.pen.g.clearRect(0, 0, this.plan.wide, this.plan.high)
-		this.pen.seed = 1194
-		const tab = this.currentTab()
-		if (tab === 'settings') {
-			this.drawSettings()
-		} else {
-			Option.map(this.dev, dev => {
-				dev.draw(this.pen, this.plan)
-			})
-		}
-		this.drawTabs(tab)
+		this.pen.reset(1194)
+		this.page(this.pen, this.plan)
 	}
 
-	private drawSettings() {
-		const labelUnit = LABEL_UNIT[this.plan.wide]
-		this.drawSliderRow('SOUND', 'sound', this.plan.sound, hand.sound, labelUnit)
-		this.drawSliderRow('CAMERA SPEED', 'camera', this.plan.camera, hand.camera, labelUnit)
-		if (this.device === 'touch') this.square(this.plan.left, {on: hand.left, words: ['LEFT-', 'HANDED']})
-		this.nameField(this.plan.name)
-		if (this.plan.rule > 0) {
-			this.pen.line(
-				[
-					this.plan.tabBar.from + 6,
-					Number.increment(this.plan.rule),
-					this.plan.wide * 0.45,
-					Number.decrement(this.plan.rule),
-					this.plan.tabBar.to - 6,
-					Number.increment(this.plan.rule)
-				],
-				2.4,
-				INK,
-				0.09
-			)
-		}
-	}
-
-	private drawSliderRow(label: string, kind: typeof SliderKind.Type, rect: Rect, value: number, unit: number) {
-		const [x, y, w, h] = rect
-		const track = sliderTrack(w)
-		const from = x + track.from
-		const to = x + track.to
-		const mid = y + h - 15
-		sign(this.pen, kind, {x: x + 2, y: y + (h - 28) / 2 - 2}, 0.78)
-		this.pen.write(label, from, mid - 24, {colour: INK, unit, width: 1.2})
-		this.pen.line([from, mid, (from + to) / 2, mid + 1.5, to, Number.decrement(mid)], 2, GREY, 0.12)
-		this.pen.stroke(rect, value)
-	}
-
-	private drawTabs(active: Tab) {
+	private drawTabs(active: Tab, tabs: ReturnType<typeof tabRects>) {
+		const unit = smaller(this.plan.unit * 1.22, ((tabs[0]?.rect[2] ?? 100) - 8) / 50)
 		const [others, mine] = Array.partition(
-			tabRects(this.plan, {admin: this.isAdmin}),
+			tabs,
 			Filter.fromPredicate((one: {readonly rect: Rect; readonly tab: Tab}) => one.tab === active)
 		)
 		for (const one of [...others, ...mine]) {
@@ -456,39 +402,39 @@ export class Sheet {
 				this.pen.g.clip()
 			}
 			torn(this.pen, [x + 3, y + 4, w, h], SHADOW)
-			torn(this.pen, [x, Number.decrement(y), w, h], on ? BONE : '#b9ad99')
+			torn(this.pen, [x, Number.decrement(y), w, h], on ? BONE : SHADE)
 			this.pen.g.restore()
-			this.pen.line([Number.increment(x), y + 9, x + 4, y + h + 2], 3.2, INK, 0.05)
+			this.pen.line([Number.increment(x), y + 9, x + 4, y + h + 2], WEIGHT.edge, INK, 0.05)
 			this.pen.line([x + 2, Number.decrement(y + h), Number.decrement(x + w), y + h - 4], 3.4, INK, 0.05)
 			this.pen.line([x + w, y + 7, x + w - 4, y + h], 2.8, INK, 0.05)
 			const label = String.toUpperCase(one.tab)
-			const wide = textWidth(label, this.plan.tabBar.unit)
+			const wide = textWidth(label, unit)
 			const middle = x + w / 2
-			const iconScale = this.plan.wide === 390 ? 0.6 : 0.68
+			const iconScale = unit * 0.34
 			const iconGap = 30 * iconScale + 8
 			const left = middle - (wide + iconGap) / 2
 			const from = left + iconGap
-			const top = y + h / 2 - 3 * this.plan.tabBar.unit
+			const top = y + h / 2 - 3 * unit
 			sign(this.pen, one.tab, {x: left, y: y + h / 2 - 16 * iconScale}, iconScale)
-			this.pen.write(label, from, top, {colour: INK, unit: this.plan.tabBar.unit, width: 1.25})
+			this.pen.write(label, from, top, {colour: INK, unit, width: WEIGHT.letter})
 			if (on) {
-				const low = top + 6 * this.plan.tabBar.unit + 5
+				const low = top + 6 * unit + 5
 				this.pen.line([from - 2, low, from + wide / 2, low - 2, from + wide + 3, low], 4, RED)
 			}
 		}
 	}
 
-	private square(rect: Rect, box: {readonly on: boolean; readonly words: readonly [string, string]}) {
+	private square(rect: Rect) {
 		const x = rect[0] + 5
 		const y = rect[1] + 7
 		this.pen.line([x - 4, Number.increment(y), x + 40, Number.decrement(y)], 4)
 		this.pen.line([x + 36, y - 5, x + 35, y + 40], 4.2)
 		this.pen.line([x + 41, y + 36, x - 3, y + 37], 3.8)
 		this.pen.line([x, y + 42, Number.increment(x), y - 5], 4.2)
-		if (box.on) this.pen.tick(x, Number.decrement(y))
-		const unit = this.plan.unit * 0.9
-		this.pen.write(box.words[0], x + 48, y, {colour: INK, unit, width: 1.2})
-		this.pen.write(box.words[1], x + 48, y + 9 * unit, {colour: INK, unit, width: 1.2})
+		if (hand.left) this.pen.tick(x, Number.decrement(y))
+		const unit = this.plan.unit * 1.14
+		this.pen.write('LEFT-', x + 48, y, {colour: INK, unit, width: WEIGHT.letter})
+		this.pen.write('HANDED', x + 48, y + 9 * unit, {colour: INK, unit, width: WEIGHT.letter})
 	}
 
 	private setupNameBox() {
@@ -553,22 +499,12 @@ export class Sheet {
 	}
 
 	private nameField(rect: Rect) {
-		const [x, y, w, h] = rect
-		const compact = h < 40
+		const [x, y, w] = rect
 		const text = this.typingName ? this.draftName : currentName()
 		const lineColour = this.typingName ? RED : INK
-		const lineWidth = this.typingName ? 3 : 2.1
-		if (compact) {
-			this.pen.write('NAME', x + 2, y + 10, {colour: INK, unit: 1.35, width: 1.1})
-			const startX = x + 46
-			const unit = 1.65
-			this.pen.line([startX, y + 25, x + w - 4, y + 24], lineWidth, lineColour)
-			this.pen.write(text, startX + 2, y + 7, {colour: INK, unit, width: 1.2})
-			if (this.typingName) this.caret(text, startX + 2, y + 6, unit)
-			return
-		}
-		this.pen.write('NAME', x + 4, y + 4, {colour: INK, unit: this.plan.unit * 0.72, width: 1.1})
-		const unit = smaller(this.plan.unit * 0.92, (w - 14) / 55)
+		const lineWidth = this.typingName ? WEIGHT.edge : WEIGHT.rule
+		this.pen.write('NAME', x + 4, y + 4, {colour: INK, unit: this.plan.unit, width: 1.1})
+		const unit = smaller(this.plan.unit * 1.36, (w - 14) / 55)
 		this.pen.line([x + 4, y + 46, x + w - 4, y + 45], lineWidth, lineColour)
 		this.pen.write(text, x + 6, y + 25, {colour: INK, unit, width: 1.25})
 		if (this.typingName) this.caret(text, x + 6, y + 24, unit)
@@ -620,7 +556,7 @@ export class Sheet {
 	) {
 		if (this.device !== metrics.device) {
 			this.device = metrics.device
-			if (this.currentTab() === 'settings') this.controls()
+			if (this.currentTab() === 'settings') this.draw()
 		}
 		this.syncName()
 		this.syncAdmin()
@@ -631,7 +567,8 @@ export class Sheet {
 				last.high !== edges.high ||
 				last.top !== edges.top ||
 				last.left !== edges.left ||
-				last.right !== edges.right)
+				last.right !== edges.right ||
+				last.low !== edges.low)
 		) {
 			this.layout(edges)
 		}

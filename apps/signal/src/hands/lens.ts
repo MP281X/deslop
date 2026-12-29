@@ -4,6 +4,7 @@ import {Array, Number, Option, pipe} from 'effect'
 import type {Edges} from './glass.ts'
 import type {Dot} from './strokes.ts'
 
+import {CORNER} from '#menu/plans.ts'
 import {clamp, f32, larger} from '#rules/math.ts'
 
 const SIGNED = {absolute: false}
@@ -59,7 +60,7 @@ export class Lens implements Edges {
 
 	// Points his own life is drawn along, in the upper left corner.
 	get life() {
-		return clamp(this.wide * 0.3, 64, Number.min(200, this.wide - this.left - this.right - 204))
+		return clamp(this.wide * 0.3, 64, Number.min(200, this.wide - this.left - this.right - CORNER - 30))
 	}
 
 	// Points of a metre standing that far off.
