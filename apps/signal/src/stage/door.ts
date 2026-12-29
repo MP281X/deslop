@@ -1,31 +1,62 @@
-// Between the shared world and Dev mode's own: who is asked while one plays, and the way there and back.
-import type {MutableRef} from 'effect'
-import {Array, Effect, Function, Number, Option, Predicate} from 'effect'
+// Persistent Gateway-admin overlay controller: manages the compact admin strip,
+// collision shapes overlay, isolated Dev map, and benchmark runs without disconnecting
+// or resetting state when folding the strip.
+import {Array, Effect, Function, MutableRef, Option, Predicate} from 'effect'
 
 import type {FriendsSession} from './play.ts'
 
+import type {DevArena} from '#dev/arena.ts'
 import type {Result} from '#dev/bench.ts'
 import type {Practice} from '#dev/practice.ts'
 import type {Shapes} from '#dev/shapes.ts'
+import type {AdminStrip} from '#dev/strip.ts'
+import type {Scenery} from '#hands/city-view.ts'
 import type {Edges} from '#hands/glass.ts'
-import {hand} from '#menu/settings.ts'
-import type {Sheet} from '#menu/sheet.ts'
-import type {RenderStateOptions} from '#render/engine.ts'
-import {staged} from '#render/hour.ts'
+import {AdminAction} from '#lobby/contract.ts'
+import type {Engine, RenderStateOptions} from '#render/engine.ts'
+import {hourOf, staged} from '#render/hour.ts'
+import type {KindName} from '#rules/body.ts'
+import type {Manner} from '#rules/mind.ts'
+import type {StretchLoader} from '#stretch/loader.ts'
 
-// Milliseconds the friends' server has to seat him again before the page says what is wrong with it.
+// Milliseconds the friends' server has to seat him again after leaving Dev map.
 const PATIENCE = 4000
+const DEV_ARENA_KEY = 'dev-arena'
 
-type Room = {readonly practice: Practice; readonly shapes: Shapes}
+type AdminUi = {readonly shapes: Shapes; readonly strip: AdminStrip}
+export type IsolatedRoom = {readonly arena: Option.Option<DevArena>; readonly practice: Practice}
+type Sky = {fog: number; hour: number; rain: number; wind: number}
+export type DoorContext = {
+	readonly bytes: ArrayBuffer
+	readonly engine: Engine
+	readonly loader: StretchLoader
+	readonly measured: (results: readonly Result[]) => void
+	readonly run: (effect: Effect.Effect<void>) => void
+	readonly seconds: () => number
+	readonly setScenery: (scenery: Option.Option<Scenery>) => void
+}
 
 export class Door {
+	readonly length = 5.5
 	private readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
-	private room = Option.none<Room>()
-	// Since when he waits for his seat among friends.
+	private ui = Option.none<AdminUi>()
+	private loadingUi = false
+	private room = Option.none<IsolatedRoom>()
 	private left = Option.none<number>()
+	private switching = false
+	private sky = Option.none<Sky>()
+	private showShapes = false
+	private results: readonly Result[] = []
+	private lastManner: typeof Manner.Type = 'fight'
+	private lastUndying = false
+	private context = Option.none<DoorContext>()
 
 	constructor(friends: MutableRef.MutableRef<Option.Option<FriendsSession>>) {
 		this.friends = friends
+	}
+
+	bind(context: DoorContext) {
+		this.context = Option.some(context)
 	}
 
 	get line() {
@@ -35,112 +66,285 @@ export class Door {
 		})
 	}
 
-	enter(options: {
-		readonly bytes: ArrayBuffer
-		readonly measured: (results: readonly Result[]) => void
-		readonly seconds: () => number
-		readonly sheet: Sheet
-	}) {
-		return Effect.gen({self: this}, function* () {
-			const [practice, pages, shapes] = yield* Effect.all(
-				[
-					Effect.promise(() => import('#dev/practice.ts')),
-					Effect.promise(() => import('#dev/pages.ts')),
-					Effect.promise(() => import('#dev/shapes.ts'))
-				],
-				{concurrency: 'unbounded'}
-			)
-			const friends = Option.getOrUndefined(this.friends.current)
-			// Whoever turns round on his way back begins anew.
-			if (Option.isSome(this.left)) this.shut()
-			if (Predicate.isUndefined(friends) || Option.isSome(this.room)) return
-			const me = Option.getOrUndefined(Array.findFirst(friends.standing(), one => one.nth === 0))
-			const room = {
-				practice: new practice.Practice(options.bytes, friends, {colour: me?.colour ?? 0, seconds: options.seconds()}),
-				shapes: new shapes.Shapes()
-			}
-			friends.rest({on: true})
-			this.left = Option.none()
-			this.room = Option.some(room)
-			options.sheet.extend(
-				Option.some(
-					pages.pagesOf(room.practice, {
-						leave: () => {
-							this.leave(options.sheet)
-						},
-						measure: () => {
-							options.sheet.fold(Option.none())
-							room.practice.measure(results => {
-								options.sheet.fold(Option.some('world'))
-								options.measured(results)
-							})
-						}
-					})
-				)
-			)
+	get inDevMap() {
+		return Option.exists(this.room, room => Option.isSome(room.arena))
+	}
+
+	private get activeSession() {
+		return Option.getOrUndefined(this.line)
+	}
+
+	private get currentSky() {
+		return Option.getOrElse(this.sky, () => {
+			const now = hourOf(Option.match(this.context, {onNone: Function.constant(0), onSome: ctx => ctx.seconds()}))
+			const created: Sky = {fog: 0, hour: now.night < 0.1 ? 0 : now.night, rain: now.rain, wind: 0.5}
+			this.sky = Option.some(created)
+			return created
 		})
 	}
 
-	leave(sheet: Sheet) {
-		if (Option.isSome(this.left)) return
+	private currentSnapshot() {
+		if (Predicate.isNotUndefined(this.activeSession)) {
+			this.lastManner = this.activeSession.manner()
+			this.lastUndying = this.activeSession.undying()
+		}
+		return {
+			benchProgress: Option.flatMap(this.room, room => room.practice.share),
+			devMap: this.inDevMap,
+			foeCount: this.activeSession?.foeCount() ?? 0,
+			fog: this.currentSky.fog,
+			hour: this.currentSky.hour,
+			manner: this.lastManner,
+			rain: this.currentSky.rain,
+			results: this.results,
+			shapes: this.showShapes,
+			undying: this.lastUndying
+		}
+	}
+
+	private mountAdminUi() {
+		const ctx = Option.getOrUndefined(this.context)
+		if (Option.isSome(this.ui) || this.loadingUi || Predicate.isUndefined(ctx)) return
+		this.loadingUi = true
+		const applySky = () => {
+			MutableRef.set(
+				staged,
+				Option.some({
+					fog: this.currentSky.fog,
+					hour: this.currentSky.hour,
+					rain: this.currentSky.rain,
+					wind: this.currentSky.wind
+				})
+			)
+		}
+		ctx.run(
+			Effect.gen({self: this}, function* () {
+				const [stripMod, shapesMod] = yield* Effect.all(
+					[Effect.promise(() => import('#dev/strip.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
+					{concurrency: 'unbounded'}
+				)
+				if (!Option.exists(this.friends.current, session => session.admin())) {
+					this.loadingUi = false
+					return
+				}
+				const shapes = new shapesMod.Shapes()
+				const strip = new stripMod.AdminStrip(this.currentSnapshot(), {
+					clearEnemies: () => this.activeSession?.adminAction(AdminAction.cases.Clear.make({})),
+					dismissResults: () => {
+						this.results = []
+						Option.map(this.room, room => {
+							room.practice.forget()
+						})
+					},
+					heal: () => this.activeSession?.adminAction(AdminAction.cases.Heal.make({})),
+					runBenchmark: () => {
+						this.startBenchmark()
+					},
+					setFog: value => {
+						this.currentSky.fog = value
+						applySky()
+					},
+					setHour: value => {
+						this.currentSky.hour = value
+						applySky()
+					},
+					setNoDeath: on => {
+						this.lastUndying = on
+						this.activeSession?.adminAction(AdminAction.cases.NoDeath.make({on}))
+					},
+					setRain: value => {
+						this.currentSky.rain = value
+						applySky()
+					},
+					setStance: manner => {
+						this.lastManner = manner
+						this.activeSession?.adminAction(AdminAction.cases.Stance.make({manner}))
+					},
+					spawnEnemy: (kind: typeof KindName.Type) =>
+						this.activeSession?.adminAction(AdminAction.cases.Spawn.make({kind})),
+					stopBenchmark: () => {
+						this.stopBenchmark()
+					},
+					teleport: metres => this.activeSession?.adminAction(AdminAction.cases.Teleport.make({metres})),
+					toggleDevMap: () => {
+						this.toggleDevMap()
+					},
+					toggleShapes: () => {
+						this.showShapes = !this.showShapes
+					}
+				})
+				this.ui = Option.some({shapes, strip})
+				this.loadingUi = false
+			}).pipe(
+				Effect.ignoreCause({log: 'Warn', message: 'Admin strip failed to load'}),
+				Effect.ensuring(
+					Effect.sync(() => {
+						this.loadingUi = false
+					})
+				)
+			)
+		)
+	}
+
+	roomSeed(friends: FriendsSession, seconds: number) {
+		const me = Option.getOrUndefined(Array.findFirst(friends.standing(), one => one.nth === 0))
+		return {colour: me?.colour ?? 0, manner: this.lastManner, seconds, undying: this.lastUndying}
+	}
+
+	openRoom(friends: FriendsSession, room: IsolatedRoom) {
+		friends.rest({on: true})
+		this.left = Option.none()
+		this.room = Option.some(room)
+	}
+
+	toggleDevMap() {
+		const ctx = Option.getOrUndefined(this.context)
+		if (this.switching || Predicate.isUndefined(ctx)) return
+		if (this.inDevMap) {
+			this.exitIsolatedRoom()
+			return
+		}
+		this.switching = true
+		ctx.run(
+			Effect.gen({self: this}, function* () {
+				const [arenaMod, practiceMod] = yield* Effect.all(
+					[Effect.promise(() => import('#dev/arena.ts')), Effect.promise(() => import('#dev/practice.ts'))],
+					{concurrency: 'unbounded'}
+				)
+				const friends = Option.getOrUndefined(this.friends.current)
+				if (Predicate.isUndefined(friends) || !friends.admin()) return
+				yield* ctx.engine.country
+				if (Option.isSome(this.left)) this.shutRoom()
+				const arena = arenaMod.createDevArena()
+				ctx.loader.clear()
+				ctx.engine.add(DEV_ARENA_KEY, arenaMod.devArenaStretch(arena))
+				ctx.setScenery(Option.some(arena))
+				const practice = practiceMod.Practice.forArena(arena, friends, this.roomSeed(friends, ctx.seconds()))
+				this.openRoom(friends, {arena: Option.some(arena), practice})
+			}).pipe(
+				Effect.ignoreCause({log: 'Warn', message: 'Dev map failed to open'}),
+				Effect.ensuring(
+					Effect.sync(() => {
+						this.switching = false
+					})
+				)
+			)
+		)
+	}
+
+	startBenchmark() {
+		const ctx = Option.getOrUndefined(this.context)
+		if (this.switching || Predicate.isUndefined(ctx)) return
+		const existing = Option.getOrUndefined(this.room)
+		if (Predicate.isNotUndefined(existing)) {
+			existing.practice.measure(results => {
+				this.results = results
+				ctx.measured(results)
+				Option.map(this.ui, ui => {
+					ui.strip.showResults()
+				})
+			})
+			return
+		}
+		this.switching = true
+		ctx.run(
+			Effect.gen({self: this}, function* () {
+				const practiceMod = yield* Effect.promise(() => import('#dev/practice.ts'))
+				const friends = Option.getOrUndefined(this.friends.current)
+				if (Predicate.isUndefined(friends) || !friends.admin()) return
+				const practice = practiceMod.Practice.forLisbonBench(ctx.bytes, friends, this.roomSeed(friends, ctx.seconds()))
+				this.openRoom(friends, {arena: Option.none(), practice})
+				practice.measure(results => {
+					this.results = results
+					ctx.measured(results)
+					this.exitIsolatedRoom()
+					Option.map(this.ui, ui => {
+						ui.strip.showResults()
+					})
+				})
+			}).pipe(
+				Effect.ignoreCause({log: 'Warn', message: 'Benchmark failed to start'}),
+				Effect.ensuring(
+					Effect.sync(() => {
+						this.switching = false
+					})
+				)
+			)
+		)
+	}
+
+	stopBenchmark() {
+		const existing = Option.getOrUndefined(this.room)
+		if (Predicate.isUndefined(existing)) return
+		existing.practice.stop()
+		if (Option.isNone(existing.arena)) this.exitIsolatedRoom()
+	}
+
+	private exitIsolatedRoom() {
+		if (Option.isSome(this.left) || Option.isNone(this.room)) return
 		this.left = Option.some(performance.now())
 		Option.map(this.room, room => {
 			room.practice.stop()
 		})
-		sheet.extend(Option.none())
 		Option.map(this.friends.current, friends => {
 			friends.rest({on: false})
 		})
 	}
 
-	// He plays on in Dev mode until he has a seat again.
-	watch() {
+	watch(edges: Edges) {
+		const isAdmin = Option.exists(this.friends.current, session => session.admin())
+		if (isAdmin && Option.isNone(this.ui)) {
+			this.mountAdminUi()
+		} else if (!isAdmin && Option.isSome(this.ui)) {
+			this.teardownUi()
+		}
+		Option.map(this.ui, ui => {
+			ui.strip.update(edges, this.currentSnapshot())
+		})
 		Option.map(Option.all([this.left, this.friends.current]), pair => {
 			if (pair[1].lost() && !pair[1].full() && performance.now() - pair[0] < PATIENCE) return
-			this.shut()
+			this.shutRoom()
 		})
 	}
 
-	private shut() {
-		Option.map(this.room, room => {
-			room.shapes.remove()
-		})
+	private shutRoom() {
+		if (this.inDevMap) {
+			Option.map(this.context, ctx => {
+				ctx.engine.drop(DEV_ARENA_KEY)
+				ctx.setScenery(Option.none())
+			})
+		}
 		this.room = Option.none()
 		this.left = Option.none()
+	}
+
+	private teardownUi() {
+		Option.map(this.ui, ui => {
+			ui.shapes.remove()
+			ui.strip.remove()
+		})
+		this.ui = Option.none()
+		this.showShapes = false
 		staged.current = Option.none()
 	}
 
-	// The picture begins anew, and with it the shared world.
 	readonly closed = Effect.sync(() => {
 		this.close()
 	})
+
 	private close() {
+		this.teardownUi()
 		if (Option.isNone(this.room)) return
-		this.shut()
-		hand.dev = false
+		this.shutRoom()
 		Option.map(this.friends.current, friends => {
 			friends.rest({on: false})
 		})
 	}
 
-	// Metres of the camera behind him.
-	get length() {
-		return (
-			5.5 *
-			2 **
-				Option.match(this.room, {
-					onNone: Function.constant(0),
-					onSome: room => Number.decrement(2 * room.practice.levels.distance)
-				})
-		)
-	}
-
-	// Where the camera looks while the benchmark holds it.
 	get gaze() {
 		return Option.flatMap(this.room, room => room.practice.gaze)
 	}
 
-	// Which play this is, for whoever compares what plays cost.
 	get mode() {
 		return Option.match(this.room, {
 			onNone: Function.constant('friends'),
@@ -148,7 +352,6 @@ export class Door {
 		})
 	}
 
-	// What the picture just drawn has cost, in milliseconds.
 	spent(cost: {readonly graphics: number; readonly work: number}) {
 		Option.map(this.room, room => {
 			room.practice.spent(cost)
@@ -157,13 +360,15 @@ export class Door {
 
 	get look() {
 		return (
-			Option.exists(this.room, room => room.practice.shows.ink) ? {flip: true, red: 1, style: 0} : {}
+			Option.exists(this.room, room => room.practice.ink) ? {flip: true, red: 1, style: 0} : {}
 		) satisfies RenderStateOptions
 	}
 
 	shapes(edges: Edges, view: Float32Array<ArrayBuffer>) {
-		Option.map(this.room, room => {
-			room.shapes.draw(room.practice, edges, view)
+		if (Predicate.isUndefined(this.activeSession)) return
+		const session = this.activeSession
+		Option.map(this.ui, ui => {
+			ui.shapes.draw(session, {show: this.showShapes}, edges, view)
 		})
 	}
 }

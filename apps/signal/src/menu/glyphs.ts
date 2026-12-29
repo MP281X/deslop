@@ -1,3 +1,5 @@
+import {Array, String, pipe} from 'effect'
+
 // Hand-drawn letter polylines shared by the paper menu and over-head friend names.
 export const GLYPHS: Readonly<Record<string, string>> = {
 	'%': '4006 0011 3546',
@@ -44,4 +46,14 @@ export const GLYPHS: Readonly<Record<string, string>> = {
 export function glyphStep(letter: string, unit: number) {
 	if (letter === ' ') return 2.6 * unit
 	return unit * (letter === '1' || letter === '.' ? 2.25 : 4.55)
+}
+
+// Single source of truth for hand-drawn text width across paper menu, carets and labels.
+export function textWidth(text: string, unit: number) {
+	if (String.isEmpty(text)) return 0
+	return pipe(
+		text,
+		String.split(''),
+		Array.reduce(-1.45 * unit, (width, letter) => width + glyphStep(letter, unit))
+	)
 }

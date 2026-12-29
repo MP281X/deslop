@@ -13,7 +13,6 @@ class Preferences extends Schema.Class<Preferences, {readonly brand: unique symb
 	sound: Level
 }) {}
 export const hand = {
-	dev: false,
 	name: pipe(
 		Option.liftThrowable(() => localStorage.getItem(NAME_KEY))(),
 		Option.flatMap(Option.fromNullishOr),
@@ -35,10 +34,6 @@ export const hand = {
 		})),
 		Option.getOrElse(() => ({camera: 0.5, corner: false, left: false, settings: false, sound: 1}))
 	)
-}
-// A sheet that stops the hands. Beside that of Dev mode one plays on.
-export function pauses() {
-	return hand.open && !hand.dev
 }
 export const save = Option.liftThrowable(() => {
 	Option.map(Schema.encodeOption(Schema.fromJsonString(Preferences))(Preferences.make(hand)), value => {

@@ -22,7 +22,7 @@ import {TestClock} from 'effect/testing'
 import {CurrentGuest, GuestId} from '@deslop/runtime/shared/auth'
 
 import {archive, readLobby} from './checkpoint.ts'
-import {LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
+import {ADMIN_ONLY, AdminAction, LobbyAdmin, LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
 import {Lobby} from './room.ts'
 import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
@@ -1061,4 +1061,90 @@ describe('one lobby', () => {
 		assert.strictEqual(restored.seats[slotA]?.name, '')
 		assert.strictEqual(restored.seats[slotB]?.name, '')
 	})
+
+	it.effect(
+		'propagates admin flag in Checkpoint and gates lobby.admin server-side',
+		Effect.fnUntraced(function* () {
+			const lobby = newLobby(0)
+			const service = yield* makeWorldLobby(lobby)
+			const guestKey = SeatKey.make('guest-00000001')
+			const adminKey = SeatKey.make('admin-00000001')
+			const adminCaller = {...ALONE, isAdmin: true}
+
+			const guestFirst = Option.getOrThrow(
+				yield* soon(Stream.runHead(service.join(LobbyJoin.make({key: guestKey, name: ''}), {id: 10}, ALONE)))
+			)
+			assert.isTrue(Predicate.isTagged(guestFirst, 'Checkpoint'))
+			if (Predicate.isTagged(guestFirst, 'Checkpoint')) assert.isFalse(guestFirst.admin)
+
+			const adminFirst = Option.getOrThrow(
+				yield* soon(Stream.runHead(service.join(LobbyJoin.make({key: adminKey, name: ''}), {id: 11}, adminCaller)))
+			)
+			assert.isTrue(Predicate.isTagged(adminFirst, 'Checkpoint'))
+			if (Predicate.isTagged(adminFirst, 'Checkpoint')) assert.isTrue(adminFirst.admin)
+
+			// Keep both seats connected while testing admin RPC gating.
+			const guestSocket = {id: 12}
+			const adminSocket = {id: 13}
+			const guestFiber = yield* Effect.forkChild(
+				Stream.runDrain(service.join(LobbyJoin.make({key: guestKey, name: ''}), guestSocket, ALONE))
+			)
+			const adminFiber = yield* Effect.forkChild(
+				Stream.runDrain(service.join(LobbyJoin.make({key: adminKey, name: ''}), adminSocket, adminCaller))
+			)
+			yield* Effect.yieldNow
+			yield* TestClock.adjust('100 millis')
+
+			// Non-admin caller is rejected server-side with ADMIN_ONLY.
+			const denied = yield* Effect.flip(
+				service.admin(
+					LobbyAdmin.make({action: AdminAction.cases.Spawn.make({kind: 'first'}), key: guestKey}),
+					guestSocket,
+					ALONE
+				)
+			)
+			assert.strictEqual(denied.message, ADMIN_ONLY)
+
+			// Admin caller can spawn enemy, set stance, toggle no-death, heal and clear.
+			yield* service.admin(
+				LobbyAdmin.make({action: AdminAction.cases.Spawn.make({kind: 'first'}), key: adminKey}),
+				adminSocket,
+				adminCaller
+			)
+			assert.strictEqual(lobby.game.m.on[FRIENDS], 1)
+
+			yield* service.admin(
+				LobbyAdmin.make({action: AdminAction.cases.Stance.make({manner: 'still'}), key: adminKey}),
+				adminSocket,
+				adminCaller
+			)
+			assert.strictEqual(lobby.game.m.manner, 'still')
+
+			yield* service.admin(
+				LobbyAdmin.make({action: AdminAction.cases.NoDeath.make({on: true}), key: adminKey}),
+				adminSocket,
+				adminCaller
+			)
+			const adminSlot = Option.getOrThrow(Array.findFirstIndex(lobby.seats, seat => seat.key === adminKey))
+			assert.isTrue(Option.exists(lobby.game.m.fighter(adminSlot), me => me.least > 0))
+
+			// Checkpoint save/load preserves manner and undying.
+			const saved = new Float64Array(lobby.game.size)
+			lobby.game.save(saved)
+			const copy = new Game(createTestLand())
+			assert.isTrue(copy.load(saved))
+			assert.strictEqual(copy.m.manner, 'still')
+			assert.isTrue(Option.exists(copy.m.fighter(adminSlot), me => me.least > 0))
+
+			yield* service.admin(
+				LobbyAdmin.make({action: AdminAction.cases.Clear.make({}), key: adminKey}),
+				adminSocket,
+				adminCaller
+			)
+			assert.strictEqual(lobby.game.m.on[FRIENDS], 0)
+
+			yield* Fiber.interrupt(guestFiber)
+			yield* Fiber.interrupt(adminFiber)
+		})
+	)
 })

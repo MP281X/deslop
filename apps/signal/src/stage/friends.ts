@@ -25,7 +25,7 @@ import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
-import {FRIENDS, HZ} from '#rules/wire.ts'
+import {ACTORS, FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {Hearing} from '#sound/hear.ts'
 
@@ -124,10 +124,20 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	}
 
 	onReady({
+		admin: () => link.admin,
+		adminAction(action) {
+			link.sendAdmin(action)
+		},
 		away: link.away,
 		dry() {
 			sound.event({n: 'dry'})
 		},
+		foeCount: () =>
+			Option.match(link.phone, {
+				onNone: Function.constant(0),
+				onSome: phone =>
+					Array.countBy(Array.range(FRIENDS, Number.decrement(ACTORS)), slot => phone.live.m.on[slot] === 1)
+			}),
 		frame(listener, focus, noise) {
 			const told = MutableRef.getAndSet(events, Array.empty<WireEvent>())
 			hear(told, standing(), listener, focus, noise)
@@ -136,6 +146,8 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		full: () => link.full,
 		hear,
 		lost: () => link.lost,
+		manner: () =>
+			Option.match(link.phone, {onNone: Function.constant('fight' as const), onSome: phone => phone.live.m.manner}),
 		network: window => link.network(window),
 		player() {
 			return Option.flatMap(link.phone, phone =>
@@ -174,7 +186,9 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 					Option.map(actor => ({seconds: phone.now / HZ, x: actor.path.at.x, y: actor.path.at.y, z: actor.path.at.z}))
 				)
 			})
-		}
+		},
+		undying: () =>
+			Option.exists(link.phone, phone => Option.exists(phone.live.m.fighter(phone.slot), me => me.least > 0))
 	})
 
 	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(

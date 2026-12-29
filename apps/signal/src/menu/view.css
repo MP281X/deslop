@@ -329,7 +329,6 @@ body {
 
 #sheet,
 #sheet-sign,
-#sheet-back,
 #sheet-corner {
 	position: fixed;
 	touch-action: none;
@@ -344,23 +343,164 @@ body {
 	padding: 0;
 	cursor: pointer;
 }
-#sheet-back {
-	block-size: 48px;
-	inline-size: 68px;
-	background: transparent;
-	border: 0;
-	padding: 0;
-	cursor: pointer;
-}
-#sheet-back canvas {
-	block-size: 100%;
-	inline-size: 100%;
-	pointer-events: none;
-}
 #sheet-corner {
 	block-size: 38px;
 	inline-size: 118px;
 	pointer-events: none;
+}
+
+#admin-strip {
+	align-items: flex-end;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	position: fixed;
+	touch-action: none;
+	z-index: 3;
+}
+#admin-strip button,
+#admin-strip input {
+	font: inherit;
+	margin: 0;
+	touch-action: none;
+}
+#admin-strip .admin-pill {
+	align-items: center;
+	background: #14151ae6;
+	border: 1px solid #323540;
+	border-radius: 999px;
+	color: #faf9f5;
+	cursor: pointer;
+	display: inline-flex;
+	font-size: 11px;
+	font-weight: 600;
+	height: 32px;
+	justify-content: center;
+	letter-spacing: 0.04em;
+	margin-right: 50px;
+	overflow: hidden;
+	padding: 0 11px;
+	position: relative;
+}
+#admin-strip .admin-pill[data-active='true'] {
+	border-color: #e2431e;
+}
+#admin-strip .admin-bench-fill {
+	background: #e2431e66;
+	inset: 0;
+	pointer-events: none;
+	position: absolute;
+	transform: scaleX(0);
+	transform-origin: left;
+}
+#admin-strip .admin-pill > span:last-child {
+	position: relative;
+}
+#admin-strip .admin-panel {
+	background: #14151af0;
+	border: 1px solid #323540;
+	border-radius: 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	transform-origin: top right;
+}
+#admin-strip .admin-panel[hidden],
+#admin-strip .admin-body[hidden],
+#admin-strip .admin-results[hidden],
+#admin-strip button[hidden] {
+	display: none;
+}
+#admin-strip .admin-body {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+#admin-strip .admin-row {
+	align-items: center;
+	display: flex;
+	gap: 4px;
+}
+#admin-strip .admin-head button {
+	flex: 1 1 0;
+}
+#admin-strip .admin-head .admin-fold {
+	flex: 0 0 28px;
+	font-size: 15px;
+	padding: 0;
+}
+#admin-strip .admin-panel button {
+	background: #20222a;
+	border: 1px solid #353844;
+	border-radius: 6px;
+	color: #faf9f5;
+	cursor: pointer;
+	font-size: 11px;
+	font-weight: 600;
+	height: 28px;
+	padding: 0 7px;
+	white-space: nowrap;
+}
+#admin-strip .admin-panel button[aria-pressed='true'],
+#admin-strip .admin-panel button[aria-current='true'] {
+	background: #e2431e;
+	border-color: #e2431e;
+	color: #faf9f5;
+}
+#admin-strip .admin-seg {
+	display: inline-flex;
+	flex: 1 1 auto;
+	gap: 2px;
+	justify-content: flex-end;
+}
+#admin-strip .admin-seg button {
+	flex: 1 1 0;
+	padding: 0 5px;
+}
+#admin-strip .admin-sliders {
+	display: grid;
+	gap: 6px;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#admin-strip .admin-slider {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+#admin-strip .admin-slider-head {
+	color: #c9c3b6;
+	display: flex;
+	font-size: 10px;
+	font-weight: 600;
+	justify-content: space-between;
+}
+#admin-strip input[type='range'] {
+	accent-color: #e2431e;
+	cursor: pointer;
+	height: 18px;
+	width: 100%;
+}
+#admin-strip .admin-results {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+#admin-strip .admin-results-grid {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: 92px;
+	overflow-y: auto;
+}
+#admin-strip .admin-result-row {
+	color: #d8d3c8;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 10px;
+	white-space: pre;
+}
+#admin-strip .admin-result-row[data-slow='true'] {
+	color: #ff6a4d;
 }
 #shapes {
 	block-size: 100%;

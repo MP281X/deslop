@@ -1,8 +1,9 @@
 // The numbers are drawn with the same uneven strokes as the labels
 // already on the paper. Keep the seed with the sample, not the pixel.
-import {Array, Number, String, Option, Predicate, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
-import {GLYPHS, glyphStep} from './glyphs.ts'
+import {sliderTrack} from './controls.ts'
+import {GLYPHS, glyphStep, textWidth} from './glyphs.ts'
 
 import {clamp, larger, forRange} from '#rules/math.ts'
 
@@ -83,17 +84,7 @@ export class Pen {
 		y: number,
 		style: {readonly colour: string; readonly right?: boolean; readonly unit: number; readonly width: number}
 	) {
-		const at = {
-			x:
-				style.right === true
-					? x -
-						pipe(
-							text,
-							String.split(''),
-							Array.reduce(-1.45 * style.unit, (n, letter) => n + glyphStep(letter, style.unit))
-						)
-					: x
-		}
+		const at = {x: style.right === true ? x - textWidth(text, style.unit) : x}
 		for (const letter of text) {
 			const by = this.jitter(style.unit * 0.4)
 			for (const path of String.split(GLYPHS[letter] ?? '', ' ')) {
@@ -146,10 +137,11 @@ export class Pen {
 	stroke(rect: readonly number[], amount: number) {
 		const x = rect[0] ?? 0
 		const y = rect[1] ?? 0
-		const a = x + 40
-		const b = x + (rect[2] ?? 0) - 8
+		const track = sliderTrack(rect[2] ?? 0)
+		const a = x + track.from
+		const b = x + track.to
 		const m = y + (rect[3] ?? 0) - 15
-		const to = a + (b - a) * amount
+		const to = a + track.span * amount
 		if (amount <= 0) return
 		this.seed = 40 + Number.round(x + y * 7, 0)
 		this.g.save()
@@ -165,4 +157,16 @@ export class Pen {
 		})
 		this.line([to, m - 11, Number.increment(to), m + 11], 3.6)
 	}
+}
+
+class PaperError extends Schema.TaggedError<PaperError, {readonly brand: unique symbol}>()('PaperError', {}) {}
+
+export function canvasOf(width: number, height: number) {
+	const canvas = document.createElement('canvas')
+	canvas.width = width * 3
+	canvas.height = height * 3
+	const g = canvas.getContext('2d')
+	if (Predicate.isNull(g)) throw PaperError.make({})
+	g.scale(3, 3)
+	return new Pen(g)
 }

@@ -741,6 +741,7 @@ export class Fighter extends Body {
 		this.rests = tape.flag({on: this.rests})
 		this.spare = tape.flag({on: this.spare})
 		this.wasted = tape.flag({on: this.wasted})
+		this.keepAlive(tape.flag({on: this.least > 0}) ? 1 : -Infinity)
 		this.jab.keep(tape)
 		tape.vec(this.rootBefore)
 		tape.vec(this.tipBefore)

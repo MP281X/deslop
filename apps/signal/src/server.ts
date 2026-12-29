@@ -20,6 +20,8 @@ runApp({
 			handlers: LobbyRpcs.toLayer(
 				Effect.map(WorldLobby, lobby =>
 					LobbyRpcs.of({
+						'lobby.admin': (payload, options) =>
+							Effect.flatMap(CurrentGuest, guest => lobby.admin(payload, options.client, guest)),
 						'lobby.again': (payload, options) => lobby.again(payload.key, options.client),
 						'lobby.input': payload => lobby.input(payload),
 						'lobby.join': (payload, options) =>
