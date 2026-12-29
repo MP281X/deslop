@@ -77,7 +77,7 @@ export class Tracking {
 		}
 		// Look over the hood in close quarters, and up or down a slope without chasing every footfall.
 		const rise = foe.place.y + foe.alt + foe.ground.ride - (hero.place.y + hero.alt + hero.ground.ride)
-		const tilt = TILT + 14 * RAD * smooth(distance, 6, 1) - Math.atan2(rise, larger(4, distance))
+		const tilt = TILT + 16 * RAD * smooth(distance, 9, 1) - Math.atan2(rise, larger(4, distance))
 		this.pitch += (clamp(tilt, PITCH_UP, PITCH_DOWN) - this.pitch) * (1 - Math.exp(-9 * turn))
 	}
 

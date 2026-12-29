@@ -3,7 +3,7 @@ import {Finger, Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import type {Edges, Glass} from './glass.ts'
 
-import {clamp, smaller} from '#rules/math.ts'
+import {clamp, larger, smaller} from '#rules/math.ts'
 import {RUN} from '#rules/wire.ts'
 
 // Points: nothing until the first, walking until the second, running until the third.
@@ -95,8 +95,7 @@ export class WalkFinger extends Finger {
 		this.stick = stick
 		const before = stick.resumes(landing)
 		if (before.goesOn) {
-			this.fromX = before.x
-			this.fromY = before.y
+			this.pivot(before.x, before.y, landing.x, landing.y)
 			this.runs = before.runs
 			this.born = landing.at - 99
 		}
@@ -104,8 +103,15 @@ export class WalkFinger extends Finger {
 	}
 
 	protected override carry(x: number, y: number) {
-		this.fromX += x - this.x
-		this.fromY += y - this.y
+		this.pivot(this.fromX + x - this.x, this.fromY + y - this.y, x, y)
+	}
+
+	// A regrip or fold may translate the old centre past an edge. Leave room to stop and reverse,
+	// but never push the centre past a thumb that is already against the glass edge.
+	private pivot(fromX: number, fromY: number, x: number, y: number) {
+		const edges: Edges = this.glass.edges
+		this.fromX = clamp(fromX, smaller(x, edges.left + 16), larger(x, edges.wide - edges.right - 16))
+		this.fromY = clamp(fromY, smaller(y, edges.top + 16), larger(y, edges.high - edges.low - 16))
 	}
 
 	protected override goes = () => {
