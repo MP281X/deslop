@@ -99,7 +99,7 @@ fn rip(w:vec3f){
   small=q*vec2f(11.,14.)/exp2(floor(log2(max(1.,unitAt(w)))));
  }else{deep=smoothstep(0.,.09,select(style,1.-style,mine));}
  let bite=pencil(q.y*13.,g/aa,distance(w,frame.eye.xyz),.71,1.4);
- let lip=(.037+.22*pow(noise4(wide+31.).b,2.))*deep;let grit=noise4(small+72.).g;let rim=lip+max(0.,grit-.69)*.86;
+ let lip=(.016+.088*pow(noise4(wide+31.).b,2.))*deep;let grit=noise4(small+72.).g;let rim=lip+max(0.,grit-.69)*.38;
  tear=vec4f(max(bite,smoothstep(-rim-aa,-rim+aa,g)*smoothstep(-lip-.22-aa,-lip-.22+aa,g)),smoothstep(-aa,aa,g),smoothstep(.018-aa,.018+aa,g),0.);
  if(!ground){
   if(mine){tear.z=max(tear.z,step(aa,g));}
@@ -108,7 +108,7 @@ fn rip(w:vec3f){
 }
 fn stitchAt(colour:vec3f,ink:vec3f)->vec3f{
  let paint=mix(vec3f(1.,.959,.86),mix(mix(ink,colour,back),vec3f(1.,.945,.84),tear.w),tear.z);
- return mix(mix(ink,vec3f(.015,.011,.028),tear.x),paint,tear.y);
+ return mix(mix(ink,GRAPHITE,tear.x*.88),paint,tear.y);
 }
 fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{rip(world);return stitchAt(colour,ink);}
 fn coreWipe(w:vec3f)->f32{rip(w);return here;}

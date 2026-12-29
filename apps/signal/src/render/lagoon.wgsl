@@ -195,6 +195,10 @@ fn cascade(i:BankVertex)->vec3f{
  lead=max(lead,pencil(runLength,(left-.074-peel)/pixel,d,.47,.77)*.51);
  lead=max(lead,pencil(runLength,(right-.112-.064*t-rake)/pixel,d,.29,.45+1.38*b)*(.42+.58*b));
  if(!side){
+  let rush=1.-smoothstep(.024,.124,abs(fract(t-.51*time+.084)-.5));
+  let flick=1.-smoothstep(.035,.118,abs(t-.113-.027*sin(time)));
+  lead=max(lead,pencil(runLength,(left-.49+.21*t+peel)/pixel,d,.34,.46+2.25*flick)*(.21+.79*flick));
+  lead=max(lead,pencil(runLength,(right-.91+.23*t-peel-rake)/pixel,d,.16,.51+1.97*rush)*(.31+.69*rush));
   lead=max(lead,pencil(runLength,(left-.27+.16*t+peel+rake)/pixel,d,.69,.66+1.22*a));
   lead=max(lead,pencil(runLength,(right-.58+.25*t*t-peel)/pixel,d,.38,.76+1.68*c));
   lead=max(lead,pencil(runLength,(left-1.22+.24*t-rake)/pixel,d,.21,.51+1.76*b)*(.33+.67*b));
@@ -297,7 +301,8 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let g=wash(q*vec2f(.15,.83)+vec2f(flow*.032,.0));
  let wave=f.rg+g.gb;
  let uv=i.pos.xy/frame.screen.xy;
- let image=textureSampleLevel(glass,edgeSampler,uv+wave*vec2f(.023,.081),0.).rgb;
+ let mirror=textureSampleLevel(glass,edgeSampler,uv+wave*vec2f(.023,.081),0.);
+ let image=mirror.rgb;
  let depth=smoothstep(.0,1.52,-i.w.y);
  let key=sun(w,vec3f(0.,1.,0.));
  let poolColour=mix(vec3f(.45,.716,.68),vec3f(.23,.553,.596),depth);
@@ -368,12 +373,16 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let glint=smoothstep(.12,.22,wave.y);
  let breakUp=noise4(vec2f(q.x*1.42+flow*.1,floor(band)*17.));
  let short=smoothstep(.28,.64,breakUp.g+.23*dry);
- let reflection=slat*mix(.19*short,.82,under)*(.48+.52*dry);
- let paper=PAPER*(1.-.06*foot-.069*under-.19*select(0.,1.,koi));
+ // Read the same displaced reflection on paper. The underside of
+ // the bridge holds a longer mark; light between posts lifts the point.
+ let value=dot(image,vec3f(.25,.62,.13));
+ let reflectedInk=mirror.a*(1.-smoothstep(.17,.95,value));
+ let reflection=slat*mix((.15+.39*reflectedInk)*short,.62+.35*reflectedInk,under)*(.48+.52*dry);
+ let paper=PAPER*(1.-.06*foot-.044*under-.14*reflectedInk-.19*select(0.,1.,koi));
  let washout=stitch(body+vec3f(.14*glint+.22*slat*short*dry*(1.-under)),paper,w);
  return finishPaint(mix(washout,GRAPHITE,max(reflection,wake*.53)),w,vec3f(0.));
 }
-struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32 }
+struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }
 @vertex fn mist(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->Haze{
  let k=f32(index);
  let uv=vec2f(f32(j%2u),f32(j/2u))*2.-1.;
@@ -405,12 +414,13 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  let thin=mix(.37,1.,smoothstep(4.,15.,distance(frame.eye.xyz,centre)));
  let strength=select(select(.45,.78,fan)*thin,run.motion.x,drop);
  let opacity=fade*strength+select(select(0.,4.,fan),2.,drop);
- return Haze(frame.viewProj*vec4f(w,1.),uv,select(opacity,-1.,lamp));
+ return Haze(frame.viewProj*vec4f(w,1.),uv,select(opacity,-1.,lamp),w);
 }
 @fragment fn spray(i:Haze)->@location(0) vec4f{
  let r=dot(i.uv,i.uv);
+ let pigment=coreWipe(i.w);
  if(i.opacity<0.){
-  return vec4f(.95,.48,.12,select(.17*exp(-r*13.)+.044*exp(-r*4.),0.,frame.mode.x<=0.));
+  return vec4f(.95,.48,.12,(.17*exp(-r*13.)+.044*exp(-r*4.))*pigment);
  }
  if(i.opacity>=4.){
   // The crest of each fan lifts in an open, tapering arc.
@@ -418,19 +428,19 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
   let gap=i.uv.y-.36+1.84*x*x-.21*x;
   let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.15-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
   let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
-  let froth=select(vec3f(1.37,1.57,1.71),vec3f(1.),frame.mode.x<=0.);
+  let froth=mix(vec3f(1.),vec3f(1.37,1.57,1.71),pigment);
   return vec4f(mix(froth,vec3f(.09,.07,.08),crest),(i.opacity-4.)*max(crest,body));
  }
  if(i.opacity>=2.){
   // A hard, tapered white flick follows the arc, not a blurred mist sprite.
   let edge=abs(i.uv.x)+.54*abs(i.uv.y)+.27*i.uv.y;
   let coverage=1.-smoothstep(.54,.91,edge);
-  let tip=select(vec3f(1.81,1.67,1.42),mix(vec3f(1.),vec3f(.23,.21,.24),smoothstep(.14,.55,edge)),frame.mode.x<=0.);
+  let tip=mix(mix(vec3f(1.),GRAPHITE,smoothstep(.14,.55,edge)),vec3f(1.81,1.67,1.42),pigment);
   return vec4f(tip,(i.opacity-2.)*coverage);
  }
  let plume=wash(i.uv*.69);
  let density=smoothstep(.03,.78,1.-r+plume.r*1.34+plume.g*.88)*(1.-smoothstep(.71,1.,r));
- let foam=select(vec3f(1.29,1.19,1.03)+plume.b*.25,vec3f(1.),frame.mode.x<=0.);
+ let foam=mix(vec3f(1.),vec3f(1.29,1.19,1.03)+plume.b*.25,pigment);
  return vec4f(foam,density*i.opacity);
 }
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
@@ -446,7 +456,7 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
  let w=frame.eye.xyz+direction*63.;
  dome=zenith;
  return finishPaint(stitch(sky*frame.key.rgb+vec3f(.02,.031,.083),PAPER,w),w,vec3f(0.));}
-@fragment fn skyImage(i:Horizon)->@location(0) vec4f{return vec4f(.79,.865,.91,1.);}
+@fragment fn skyImage(i:Horizon)->@location(0) vec4f{return vec4f(.79,.865,.91,0.);}
 
 @group(1) @binding(0) var page:texture_2d<f32>;
 @group(1) @binding(1) var sheetNormals:texture_2d<f32>;

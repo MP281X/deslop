@@ -42,11 +42,21 @@ fn caged(i:Seen,v:vec3f)->vec3f{
  var c=mix(vec3f(.045,.20,.42),vec3f(.12,.52,.82),smoothstep(.24,.29,k));c=mix(c,vec3f(.42,.86,.98),smoothstep(.56,.61,k));c=mix(c,vec3f(.90,1.,.98),smoothstep(.86,.92,k));
  return mix(vec3f(.030,.050,.085),c,saturate(bitcast<f32>(i.k.y)*1.1)); // out: dark glass
 }
+// Keep the values of the light, flames and window even when their
+// pigment is gone. Exposed paper is the highlight, not the entire pane.
+fn lantern(c:vec3f,w:vec3f,uv:vec2f)->vec3f{
+ let value=dot(c,vec3f(.29,.54,.17));
+ let dark=1.-smoothstep(.05,.81,value);
+ let seam=length(vec2f(dpdx(value),dpdy(value)));
+ let ink=pencil(uv.y*156.,0.,distance(frame.eye.xyz,w),.56,.84)*smoothstep(.088,.37,seam);
+ let tone=stitch(c,mix(PAPER,GRAPHITE,.41*dark),w);
+ return mix(tone,GRAPHITE,max(ink,.71*scumble(uv*1.72,distance(frame.eye.xyz,w),dark)));
+}
 fn painted(i:Seen)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
  let a=textureSample(art,artSampler,i.uv);let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
  let v=normalize(frame.eye.xyz-i.w);
- if(m==19u){return vec4f(stitch(caged(i,v),PAPER,i.w),1.);}
+ if(m==19u){return vec4f(lantern(caged(i,v),i.w,i.uv),1.);}
  if(m==22u){return vec4f(mix(PAPER,GRAPHITE,pencil(i.uv.y*95.,0.,distance(i.w,frame.eye.xyz),seed,.82)),1.);}
  let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u||m==30u||m==31u;
  var n=normalize(i.n);
@@ -87,10 +97,11 @@ fn painted(i:Seen)->vec4f{
  let shade=(1.-sharp)*(1.-half_*.61);
  let q=i.uv*vec2f(6.,3.*high);
  let hollow=m==3u||m==12u||m==18u;
- let graphite=shade*.84+select(.0,.46,hollow)+.16*(1.-abs(dot(n,v)));
+ let shadow=1.-smoothstep(.11,.58,dot(c,vec3f(.24,.62,.14)));
+ let graphite=saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
  let pigment=gouache(c*.86+vec3f(.107,.095,.086),.64+.35*sharp,i.w)+cageLight(i.w,n)*(t.mid*.85+.03);
  let mantle=m==2u && (i.uv.y<.3125 || i.uv.y>=.703125);
- let sheet=select(PAPER*(1.-.25*graphite),mix(PAPER,pigment,.86),mantle && creamy<.5);
+ let sheet=select(PAPER*(1.-.34*graphite),mix(PAPER,pigment,.86),mantle && creamy<.5);
  let hatch=scumble(q,distance(frame.eye.xyz,i.w),graphite);
  return vec4f(mix(stitch(pigment,sheet,i.w),GRAPHITE,.73*hatch),1.);
 }
@@ -130,7 +141,7 @@ struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:v
  return Pane(projection()*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[0].z+bones[6].z,bones[1].z+bones[7].z,bones[2].z+bones[8].z)),normalize(vec3f(bones[0].x+bones[6].x,bones[1].x+bones[7].x,bones[2].x+bones[8].x)),bones[66].z);
 }
 fn fire(i:Pane)->vec3f{
- return stitch(through(i.uv,i.e,i.front,i.side,i.time),PAPER,i.w);
+ return lantern(through(i.uv,i.e,i.front,i.side,i.time),i.w,i.uv);
 }
 @fragment fn paneFire(i:Pane)->Sheet{return finishPaint(fire(i),i.w,i.front);}
 @fragment fn echoPane(i:Pane)->@location(0) vec4f{return vec4f(fire(i),1.);}
