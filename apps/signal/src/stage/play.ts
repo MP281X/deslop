@@ -790,7 +790,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			door.watch()
 			if (uncovered.current) frame.begin(frameStart, dt)
 			options.watch.mark(Step.Menu)
-			const turned = world.hands.tick(frameStart, dt)
+			const turned = world.hands.tick(frameStart, dt, world.camera.track.yaw)
 			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
 			world.camera.track.turn(turned)
 			Option.map(playerHere(), one => {
@@ -830,7 +830,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const standing = crowd.shown
 			options.watch.mark(Step.Land)
 			world.camera.length = door.length
-			const actual = world.camera.step(seconds, player, aspect, standing)
+			const actual = world.camera.step(seconds, player, aspect, standing, {calm: calm.matches})
 			frame.fade()
 			const cam = Option.match(player, {
 				onNone: () => actual,

@@ -68,23 +68,36 @@ export class Stains {
 	private round(kind: number, radius: number, life: number, strength = 0.92, bend = 0) {
 		this.under(this.from, ALONG, {bend, kind, life, long: radius, strength, wait: 0, wide: radius})
 	}
-	private land(event: WireEvent, frame: Picture, move: string, foot: number) {
+	private stepRing(event: WireEvent, frame: Picture, options: {readonly wading: boolean}) {
+		if (!options.wading && !(event.power > 0.5 && wet(this.noise, event.x, event.z, frame.clock))) return
+		const radius = (options.wading ? 0.34 : 0.24) * clamp(event.power, 0.6, 1.25)
+		this.round(STAIN.ring, radius, options.wading ? 0.26 : 0.21, 0.7)
+	}
+
+	private slamMark(event: WireEvent, move: string) {
+		this.from.y = event.y + 0.5
+		const scale = move === 'fallcut' || event.source >= FRIENDS ? 1.35 : 0.9
+		const size = move === 'heavy' ? 1 : scale
+		this.round(STAIN.crack, 0.52 * size, 2.4)
+		this.round(STAIN.ring, 0.95 * size, 0.25)
+	}
+
+	private land(event: WireEvent, frame: Picture, move: string, foot: number, options: {readonly wading: boolean}) {
 		this.from.y += 0.4
-		if (event.n === 'jump') this.round(STAIN.ring, 0.38, 0.17, 0.8)
-		if (event.n === 'step' && event.power > 0.5 && wet(this.noise, event.x, event.z, frame.clock)) {
-			this.round(STAIN.ring, 0.24 * clamp(event.power, 0.6, 1.25), 0.21, 0.7)
-		}
-		if (event.n === 'land' && move !== 'fallcut') {
+		if (event.n === 'jump') {
+			this.round(STAIN.ring, options.wading ? 0.52 : 0.38, options.wading ? 0.24 : 0.17, 0.8)
+		} else if (event.n === 'step') {
+			this.stepRing(event, frame, options)
+		} else if (event.n === 'land' && move !== 'fallcut') {
+			if (options.wading) {
+				this.round(STAIN.ring, 0.75, 0.28, 0.9)
+				return
+			}
 			this.round(STAIN.ring, 0.55, 0.21, 0.9)
 			this.from.y = foot + 0.5
 			if (event.power > 1.5) this.round(STAIN.crack, 0.6, 2.4)
-		}
-		if (event.n === 'slam') {
-			this.from.y = event.y + 0.5
-			const scale = move === 'fallcut' || event.source >= FRIENDS ? 1.35 : 0.9
-			const size = move === 'heavy' ? 1 : scale
-			this.round(STAIN.crack, 0.52 * size, 2.4)
-			this.round(STAIN.ring, 0.95 * size, 0.25)
+		} else if (event.n === 'slam') {
+			this.slamMark(event, move)
 		}
 	}
 
@@ -138,14 +151,13 @@ export class Stains {
 		const slot = event.n === 'stagger' ? event.target : event.source
 		for (const one of frame.standing) {
 			if (slot === one.body.slot) {
-				const foot = one.at.y + one.body.ground.ride
 				if (event.n === 'broken' || (event.n === 'stagger' && frame.calm)) {
-					this.from.put(one.at.x, Number.increment(foot), one.at.z)
+					this.from.put(one.at.x, Number.increment(one.at.y), one.at.z)
 					this.round(STAIN.crack, 1.75, 1.5, 1, 1)
 				} else if (event.n === 'dash' || event.n === 'dashend') {
-					this.skid(event, foot)
+					this.skid(event, one.at.y)
 				} else {
-					this.land(event, frame, move, foot)
+					this.land(event, frame, move, one.at.y, {wading: one.body.waterDepth > 0.04})
 				}
 			}
 		}

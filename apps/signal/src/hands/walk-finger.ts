@@ -19,7 +19,7 @@ export class Stick {
 
 	private aimX = 0
 	private aimY = 0
-	private gone = {at: -Infinity, fromX: 0, fromY: 0, lost: false, x: 0, y: 0}
+	private gone = {at: -Infinity, farX: 0, farY: 0, fromX: 0, fromY: 0, lost: false, runs: false, x: 0, y: 0}
 
 	aim(x: number, y: number) {
 		this.aimX = x
@@ -38,23 +38,35 @@ export class Stick {
 		this.gone = {...this.gone, at: -Infinity}
 	}
 
-	// Lost for a blink or taken by the system, the thumb goes on from where it was: where its middle is then.
+	// Lost for a blink, taken by the system, or a quick thumb regrip while sprinting: keep origin and sprint state.
 	resumes(landing: Landing) {
 		const gone = this.gone
 		const far = Math.hypot(landing.x - gone.x, landing.y - gone.y)
+		const regripMs = gone.runs ? 240 : 120
+		const regripFar = gone.runs ? 56 : 32
 		const goesOn =
-			landing.at - gone.at < (gone.lost ? 450 : 90) &&
-			far < (gone.lost ? 90 : 30) &&
-			far <= Math.hypot(landing.x - gone.fromX, landing.y - gone.fromY)
+			landing.at - gone.at < (gone.lost ? 450 : regripMs) &&
+			far < (gone.lost ? 90 : regripFar) &&
+			far <= Math.hypot(landing.x - gone.fromX, landing.y - gone.fromY) + (gone.runs ? 12 : 0)
 		if (!goesOn) this.stop()
-		return {goesOn, x: gone.fromX + landing.x - gone.x, y: gone.fromY + landing.y - gone.y}
+		return {
+			farX: gone.farX + landing.x - gone.x,
+			farY: gone.farY + landing.y - gone.y,
+			goesOn,
+			runs: goesOn && gone.runs,
+			x: gone.fromX + landing.x - gone.x,
+			y: gone.fromY + landing.y - gone.y
+		}
 	}
 
 	leave(gone: {
 		readonly at: number
+		readonly farX: number
+		readonly farY: number
 		readonly fromX: number
 		readonly fromY: number
 		readonly lost: boolean
+		readonly runs: boolean
 		readonly x: number
 		readonly y: number
 	}) {
@@ -97,10 +109,14 @@ export class WalkFinger extends Finger {
 		if (before.goesOn) {
 			this.fromX = before.x
 			this.fromY = before.y
+			this.farX = before.farX
+			this.farY = before.farY
+			this.runs = before.runs
 			this.born = landing.at - 99
+		} else {
+			this.farX = this.fromX
+			this.farY = this.fromY
 		}
-		this.farX = this.fromX
-		this.farY = this.fromY
 		this.steer(0, 0)
 	}
 
@@ -176,9 +192,12 @@ export class WalkFinger extends Finger {
 	protected override left = (at: number, options: {readonly lost: boolean}) => {
 		this.stick.leave({
 			at,
+			farX: this.farX,
+			farY: this.farY,
 			fromX: this.fromX,
 			fromY: this.fromY,
 			lost: options.lost || this.x < 8 || this.y > this.glass.edges.high - 8,
+			runs: this.runs,
 			x: this.x,
 			y: this.y
 		})

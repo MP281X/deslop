@@ -14,6 +14,7 @@ import type {ActorPose} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
 import {clamp, f32, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
+import {WIND_UNIT} from '#rules/weather.ts'
 
 // Seconds of a picture that counts, at most.
 const LONGEST = 0.05
@@ -210,10 +211,12 @@ export class Drapes {
 		this.time += dt
 		const gust = 0.6 + 0.4 * Math.sin(this.time * 0.7) + 0.3 * Math.sin(this.time * 1.9)
 		const live = 1 - this.body.slack
+		const open = this.body.exposure * (0.45 + 0.55 * this.body.windGust) * (1 + 0.35 * this.body.wetness)
+		const worldWind = 5.4 * open
 		this.wind.put(
-			(-1.6 * gust + Math.sin(this.time * 6) * 0.5) * live,
-			Math.sin(this.time * 4.3) * 0.4 * live,
-			-1.1 * gust * live
+			(-1.6 * gust + Math.sin(this.time * 6) * 0.5 + WIND_UNIT.x * worldWind) * live,
+			(Math.sin(this.time * 4.3) * 0.4 + 0.45 * open) * live,
+			(-1.1 * gust + WIND_UNIT.z * worldWind) * live
 		)
 		this.air.doze = this.sleep
 		this.air.dt = dt

@@ -255,6 +255,7 @@ export class Puppet {
 		this.on = true
 		const latest = this.slotAt(this.head)
 		if (Predicate.isUndefined(latest)) return
+		this.body.clock = globalTick / HZ
 		const target = this.convergeTick(globalTick, dt)
 		if (target > latest.tick) {
 			this.coast(latest, target, dt, land)
@@ -531,6 +532,7 @@ export class Puppet {
 	}
 
 	private finishFrame(dt: number) {
+		this.body.sampleEnv()
 		const x = this.body.place.x
 		const y = this.body.place.y + this.body.alt + this.body.ground.ride
 		const z = this.body.place.z

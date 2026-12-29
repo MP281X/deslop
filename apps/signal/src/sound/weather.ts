@@ -9,8 +9,9 @@ import type {VoiceTracker} from './lifecycle.ts'
 import type {WeatherKind} from './rain.ts'
 
 import {hourOf} from '#render/hour.ts'
-import {WIND, gustOf} from '#render/storm.ts'
+import {gustOf} from '#render/storm.ts'
 import {smooth} from '#rules/math.ts'
+import {WIND} from '#rules/weather.ts'
 
 const LOOPS = ['leaf', 'stone', 'cloth'] as const
 const SIDES = [-1, 1]

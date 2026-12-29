@@ -7,10 +7,11 @@ import type {Picture} from './effects.ts'
 import type {Standing} from '#hands/subject.ts'
 import {weatherDice} from '#render/dice.ts'
 import {hourOf} from '#render/hour.ts'
-import {STORM_SEED, WIND, gustOf} from '#render/storm.ts'
+import {gustOf} from '#render/storm.ts'
 import {cross, dot, minus, moved, scaled, unit} from '#render/triple.ts'
 import {clamp, f64, forRange, smaller, smooth} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
+import {STORM_SEED, WIND} from '#rules/weather.ts'
 
 const SLOT = 3.4
 const CROSS = 0.4

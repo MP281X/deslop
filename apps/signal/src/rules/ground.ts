@@ -5,10 +5,11 @@ import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin, exactTan} from './exact.ts'
 import type {Foot} from './foot.ts'
 import type {Land, Ride} from './land.ts'
-import {clamp, isFiniteNumber, larger, lerp, smaller} from './math.ts'
+import {clamp, isFiniteNumber, larger, lerp, smaller, smooth} from './math.ts'
 import {Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
+import {SPRINT_SPEED} from './wire.ts'
 
 const DROP = 0.5
 const DEEP = 40
@@ -17,6 +18,8 @@ const WADE = 0.85
 const SLIP = 0.67
 // The highest ledge taken at a run, and what he hops over.
 const LEDGE = 1.27
+// Natural walk-off coyote window in seconds.
+const COYOTE = 0.09
 // Metres a second squared the hips may gain in height, and fall.
 const SOFT = 40
 // What carries him, when he was only just put there.
@@ -119,7 +122,6 @@ export class Ground {
 	private readonly line = {c: 1, dx: 0, dz: 0, s: 0, way: 0}
 	private lift = 0
 	private mean = 0
-	private reached = 0
 	private readonly rides: Ride = {dx: 0, dy: 0, dz: 0, id: 0, turn: 0, vx: 0, vy: 0, vz: 0}
 	returned = -1e9
 	private adrift = 0
@@ -285,11 +287,11 @@ export class Ground {
 	}
 
 	// Nothing of his way since the step began goes on into a face.
-	private slide(x: number, z: number) {
+	private slide(x: number, z: number, share = 1) {
 		const dx = this.body.place.x - this.was.x
 		const dz = this.body.place.z - this.was.z
-		const into = smaller(0, dx * x + dz * z)
-		const speed = smaller(0, this.body.velocity.x * x + this.body.velocity.z * z)
+		const into = smaller(0, dx * x + dz * z) * share
+		const speed = smaller(0, this.body.velocity.x * x + this.body.velocity.z * z) * share
 		this.body.place.x = this.was.x + dx - x * into
 		this.body.place.z = this.was.z + dz - z * into
 		this.body.velocity.x -= x * speed
@@ -298,8 +300,17 @@ export class Ground {
 		this.floor = this.height(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
 	}
 
+	private stepOff(up: number) {
+		this.body.alt = -up
+		this.body.vy = smaller(0, this.rise)
+		this.rise = 0
+		if (this.body.act.def.dash || this.body.act.def.lying) return
+		if (!this.body.kind.foe && !this.body.act.on) this.body.coyote = COYOTE
+		this.body.start('leap', {t: 0.3})
+	}
+
 	// Onto the floor of the place he has come to. `from` is where the step began.
-	walk(dt: number, from: Vec) {
+	walk(dt: number, from: Vec, preSpeed = 0) {
 		this.was.set(from)
 		this.floor = this.height(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
 		if (this.floor === Infinity || this.whole < 1) this.leave()
@@ -316,15 +327,13 @@ export class Ground {
 		this.body.place.y = this.floor
 		if (this.body.alt > 0) {
 			this.fall(up, dt)
+			this.toeCatch()
 		} else if (up < -DROP) {
-			this.body.alt = -up
-			this.body.vy = smaller(0, this.rise)
-			this.rise = 0
-			if (!this.body.act.def.dash && !this.body.act.def.lying) this.body.start('leap', {t: 0.3})
+			this.stepOff(up)
 		} else {
 			this.follow(up, dt)
 		}
-		this.climb(dt)
+		this.climb(preSpeed)
 	}
 
 	// Nothing there to stand on: back to where the step began.
@@ -394,8 +403,8 @@ export class Ground {
 		this.ride = clamp(y + this.rise * dt - this.body.place.y, -0.45, 0.45)
 	}
 
-	private quicken(go: number, dt: number) {
-		this.slide(this.downX, this.downZ)
+	private quicken(go: number, dt: number, grip: number) {
+		this.slide(this.downX, this.downZ, grip)
 		const dx = this.downX * go - this.slipX
 		const dz = this.downZ * go - this.slipZ
 		const length = exactHypot(dx, dz)
@@ -425,18 +434,29 @@ export class Ground {
 	// Steep and slippery ground that falls evenly does not hold him: down he goes, slowly, his feet with him, and no step
 	// or jump leads up it. Off it he keeps that speed, and until he lands he comes no higher up the same slope.
 	private slip(dt: number) {
+		const grip = this.body.kind.foe ? 1 : this.body.envBlend
 		if (this.body.alt > 0) {
-			if (this.downX !== 0 || this.downZ !== 0) this.slide(this.downX, this.downZ)
+			if (this.downX !== 0 || this.downZ !== 0) this.slide(this.downX, this.downZ, grip)
+			if (grip < 1) this.slow(dt)
 			return
 		}
-		const steep = this.evenFall()
-		const go = steep > SLIP ? smaller(3, 1.1 + 2.4 * (steep - SLIP)) : 0
+		const go = this.slideSpeed(grip)
 		this.downX = go > 0 ? this.face.x : 0
 		this.downZ = go > 0 ? this.face.z : 0
-		if (go > 0) this.quicken(go, dt)
+		if (go > 0) this.quicken(go, dt, grip)
 		else this.slow(dt)
 		this.stopSlip()
-		if (go === 0) return
+		if (go > 0) this.slideFeet(dt)
+	}
+
+	private slideSpeed(grip: number) {
+		const steep = grip > 0 ? this.evenFall() : 0
+		if (steep <= SLIP) return 0
+		const base = smaller(3, 1.1 + 2.4 * (steep - SLIP))
+		return this.body.kind.foe ? base : base * (1 + 0.2 * this.body.wetness) * grip
+	}
+
+	private slideFeet(dt: number) {
 		for (const foot of this.body.feet.pair) {
 			if (foot.down) {
 				foot.ball.x += this.slipX * dt
@@ -517,36 +537,86 @@ export class Ground {
 		)
 	}
 
-	// A ledge he runs at, up to a man's chest: up he goes, by himself.
-	private climb(dt: number) {
+	// A ledge he runs at, up to a man's chest: up he goes at once, keeping up to 92% of sprint speed.
+	private climb(preSpeed: number) {
+		if (this.body.kind.foe || this.body.act.on || this.body.alt > 0) return
 		const speed = exactHypot(this.body.want.x, this.body.want.z)
+		if (speed < 2.5) return
 		const x = this.body.want.x / speed
 		const z = this.body.want.z / speed
-		const up = this.body.kind.foe || this.body.act.on || this.body.alt > 0 || speed < 2.5 ? 0 : this.ledge(x, z)
-		if (up === 0) {
-			this.reached = 0
-			return
-		}
-		this.reached += dt
-		if (this.reached < 0.05) return
-		this.reached = 0
+		const up = this.ledge(x, z, smaller(preSpeed, SPRINT_SPEED))
+		if (up === 0) return
+		const retain = lerp(0.92, 0.72, smooth(up, 0.65, LEDGE))
+		const vault = larger(3.4, smaller(preSpeed, SPRINT_SPEED) * retain)
+		this.body.coyote = 0
+		this.body.toeCaught = false
 		this.body.alt = 0.001
 		this.body.vy = Math.sqrt(2 * 20 * (up + 0.06))
-		this.body.velocity.x = x * 3.4
-		this.body.velocity.z = z * 3.4
+		this.body.gain.put(0, 0, 0)
+		this.body.velocity.x = x * vault
+		this.body.velocity.z = z * vault
 		this.body.start('leap')
 		this.body.tell('jump', this.body.place, 1)
 	}
 
+	// One-shot airborne ledge toe-catch: if a jump barely clips under a standable lip, mantle up once.
+	private toeCatch() {
+		if (
+			this.body.kind.foe ||
+			this.body.toeCaught ||
+			this.body.alt <= 0.05 ||
+			this.body.act.name !== 'leap' ||
+			this.body.vy > 1.6
+		) {
+			return
+		}
+		const wish = exactHypot(this.body.want.x, this.body.want.z)
+		if (wish <= 0.3) return
+		const x = this.body.want.x / wish
+		const z = this.body.want.z / wish
+		const feetY = this.body.place.y + this.body.alt
+		const top = this.lipAhead(x, z, feetY)
+		const gap = top - feetY
+		if (gap <= 0.04 || gap > 0.48) return
+		const probeX = this.body.place.x + x * 0.62
+		const probeZ = this.body.place.z + z * 0.62
+		if (!this.body.contact.roomy(probeX, probeZ, top - this.body.place.y)) return
+		this.body.coyote = 0
+		this.body.toeCaught = true
+		this.body.vy = smaller(5.35, Math.sqrt(2 * 20 * (gap + 0.14)))
+		const along = this.body.velocity.x * x + this.body.velocity.z * z
+		if (along < 3.2) {
+			this.body.velocity.x += x * (3.2 - along)
+			this.body.velocity.z += z * (3.2 - along)
+		}
+		this.body.tell('step', this.body.place, 0.85)
+	}
+
+	private lipAhead(x: number, z: number, feetY: number) {
+		const solidLip = this.body.contact.lip(x, z, feetY, {highest: 0.48, lowest: 0.04})
+		if (solidLip > 0) return feetY + solidLip
+		const probeX = this.body.place.x + x * 0.58
+		const probeZ = this.body.place.z + z * 0.58
+		// A rising slope is not a lip: the ground must break sharply just ahead.
+		const floor = this.height(probeX, probeZ, feetY + 0.52)
+		if (floor - this.height(this.body.place.x + x * 0.26, this.body.place.z + z * 0.26, feetY + 0.52) < 0.4) {
+			return -Infinity
+		}
+		if (!isFiniteNumber(floor) || floor <= feetY + 0.04 || floor > feetY + 0.48) return -Infinity
+		return floor
+	}
+
 	// Onto it if one can stand there, over it if it is low and there is ground behind; earth too high to step on counts.
-	private ledge(x: number, z: number) {
-		const up = this.body.contact.ledge(x, z, {highest: LEDGE, lowest: STEP})
-		if (up > 0) {
-			if (Math.abs(this.ahead(x * 0.75, z * 0.75) - up) <= 0.05) return up
-			return up < 0.7 &&
+	private ledge(x: number, z: number, speed: number) {
+		const lip = this.body.contact.ledge(x, z, {highest: LEDGE, lowest: STEP, speed})
+		if (lip.up > 0) {
+			const over = lip.distance + 0.36
+			if (Math.abs(this.ahead(x * over, z * over) - lip.up) <= 0.05) return lip.up
+			return lip.up < 0.7 &&
+				lip.distance < 0.5 &&
 				Math.abs(this.ahead(x * 0.9, z * 0.9)) < DROP &&
 				this.body.contact.roomy(this.body.place.x + x * 0.9, this.body.place.z + z * 0.9, 0)
-				? up
+				? lip.up
 				: 0
 		}
 		if (
@@ -602,6 +672,11 @@ export class Ground {
 				this.firm = 0.055
 				if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
 			}
+			return
+		}
+		// Shallow wadeable water (up to WADE = 0.85 m deep): keep walking/jumping without triggering deep-sea rescue.
+		if (sea > -Infinity && body.place.y >= sea - WADE && body.place.y <= sea + 0.08) {
+			this.adrift = 0
 			return
 		}
 		const feet = body.place.y + body.alt + this.ride
@@ -711,6 +786,9 @@ export class Ground {
 		this.body.place.set(this.safe)
 		this.body.alt = 0
 		this.body.vy = 0
+		this.body.coyote = 0
+		this.body.toeCaught = false
+		this.body.rollBuffered = false
 		this.body.velocity.put(0, 0, 0)
 		this.body.gain.put(0, 0, 0)
 		this.body.act = this.body.idle
@@ -843,7 +921,6 @@ export class Ground {
 		this.firm = tape.num(this.firm)
 		this.mean = tape.num(this.mean)
 		tape.vec(this.rail)
-		this.reached = tape.num(this.reached)
 		this.ride = tape.num(this.ride)
 		this.rise = tape.num(this.rise)
 		this.returned = tape.num(this.returned)

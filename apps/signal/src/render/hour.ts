@@ -2,13 +2,8 @@
 import {Array, MutableRef, Number, Option, Struct, pipe} from 'effect'
 
 import {lerp, smooth} from '#rules/math.ts'
+import {rainAt} from '#rules/weather.ts'
 
-// Minutes of rain.
-const RAIN = 4
-// Minutes from one rain to the next.
-const STORMS = 41.5
-// Minutes it takes to start.
-const WET = 1.75
 // Minutes in which one part of the day turns into the next.
 const PASSAGE = 3
 const PARTS = [
@@ -26,22 +21,18 @@ const ENDS = pipe(
 	Array.drop(1)
 )
 
-function wrapped(value: number, size: number) {
-	return value - size * Math.floor(value / size)
-}
-
 function clockHour(seconds: number) {
-	const minutes = seconds / 60
-	const now = wrapped(minutes + (ENDS[2] ?? 0), Number.sumAll(Array.map(PARTS, Struct.get('minutes'))))
+	const total = Number.sumAll(Array.map(PARTS, Struct.get('minutes')))
+	const shifted = seconds / 60 + (ENDS[2] ?? 0)
+	const now = shifted - total * Math.floor(shifted / total)
 	const index = Array.countBy(ENDS, end => now >= end)
 	const part = PARTS[index] ?? DUSK
 	const next = PARTS[Number.increment(index)] ?? DUSK
 	const left = (ENDS[index] ?? now) - now
 	const share = smooth(1 - left / PASSAGE, 0, 1)
-	const storm = Math.abs(wrapped(minutes + STORMS / 2 - 16, STORMS) - STORMS / 2)
 	return {
 		night: lerp(part.night, next.night, share),
-		rain: smooth(0.5 + (RAIN / 2 - storm) / WET, 0, 1),
+		rain: rainAt(seconds),
 		sun: [lerp(part.sun[0], next.sun[0], share), lerp(part.sun[1], next.sun[1], share)] as const
 	}
 }
@@ -50,6 +41,11 @@ function clockHour(seconds: number) {
 export const staged = MutableRef.make(
 	Option.none<{readonly fog: number; readonly hour: number; readonly rain: number; readonly wind: number}>()
 )
+
+// The local practice arena uses the same rain slider as its renderer, never the live lobby.
+export function stagedRain(seconds: number) {
+	return Option.match(staged.current, {onNone: () => rainAt(seconds), onSome: sky => sky.rain})
+}
 
 export function hourOf(seconds: number) {
 	return Option.match(staged.current, {

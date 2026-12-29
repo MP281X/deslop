@@ -1,0 +1,573 @@
+import {assert, describe, it} from '@effect/vitest'
+
+import {Array, Function, MutableRef, Number, Option} from 'effect'
+
+import {exactAtan2, exactHypot} from './exact.ts'
+import {PAUSE} from './fighter.ts'
+import {Game} from './game.ts'
+import {createTestLand} from './land.ts'
+import type {Land, SpawnPoint} from './land.ts'
+import {forRange, wrap} from './math.ts'
+import {makeBox} from './solid.ts'
+import {WIND_UNIT} from './weather.ts'
+import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
+
+const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
+
+function flatLand(overrides: Partial<Land> = {}) {
+	return {...createTestLand(), floor: Function.constant(0), ground: Function.constant(0), near: () => [], ...overrides}
+}
+
+function stepAll(game: Game, steps: number, input = new ActorInput()) {
+	forRange(0, steps, () => {
+		game.step([input])
+		input.done()
+	})
+}
+
+function spawnHero(land: Land, start: SpawnPoint = ORIGIN) {
+	const game = new Game(land)
+	game.join(0, Option.some(start))
+	return {game, me: Option.getOrThrow(game.m.fighter(0))}
+}
+
+function ticks(seconds: number) {
+	return Number.round(seconds * HZ, 0)
+}
+
+function scriptedWord(
+	tick: number,
+	first: {readonly at: number; readonly word: number},
+	second: {readonly at: number; readonly word: number}
+) {
+	if (tick === first.at) return first.word
+	if (tick === second.at) return second.word
+	return Word.None
+}
+
+describe('run + jump, sprint curve, curbs and ring grapples', () => {
+	it('preserves sprint speed and caps instant air redirect to 25 degrees on jump', () => {
+		const run = spawnHero(flatLand())
+		const input = new ActorInput()
+		input.z = RUN
+		stepAll(run.game, ticks(0.5), input)
+		const takeoffSpeed = exactHypot(run.me.velocity.x, run.me.velocity.z)
+		assert.isAbove(takeoffSpeed, 8.5)
+		// Turn stick to +X (90 degrees right) right on the jump frame.
+		input.x = RUN
+		input.z = 0
+		input.word = Word.Jump
+		stepAll(run.game, 1, input)
+		assert.strictEqual(run.me.act.name, 'leap')
+		assert.isAbove(run.me.alt, 0)
+		const airSpeed = exactHypot(run.me.velocity.x, run.me.velocity.z)
+		assert.isAtLeast(airSpeed, takeoffSpeed - 0.35)
+		const airYaw = exactAtan2(run.me.velocity.x, run.me.velocity.z)
+		assert.closeTo(wrap(airYaw), (25 * Math.PI) / 180, 1e-8)
+		// Sprint state survives mid-air leap.
+		assert.isAbove(run.me.hurry, 0.9)
+	})
+
+	it('ramps auto-sprint smoothly across 300-700 ms and explicit sprint in 320 ms / out 180 ms', () => {
+		const run = spawnHero(flatLand())
+		const input = new ActorInput()
+		input.z = 1
+		// At 500 ms auto-sprint is halfway through its 300-700 ms smoothstep (no snap at 700 ms).
+		stepAll(run.game, ticks(0.5), input)
+		const midSpeed = exactHypot(run.me.velocity.x, run.me.velocity.z)
+		assert.isAbove(midSpeed, 5.2)
+		assert.isBelow(midSpeed, 6.3)
+		stepAll(run.game, ticks(0.4), input)
+		assert.closeTo(exactHypot(run.me.velocity.x, run.me.velocity.z), 6.6, 0.15)
+
+		// Explicit sprint reaches 8.9 m/s in 320 ms and exits in 180 ms.
+		input.z = RUN
+		stepAll(run.game, ticks(0.32) + 2, input)
+		assert.strictEqual(run.me.hurry, 1)
+		assert.isAbove(exactHypot(run.me.velocity.x, run.me.velocity.z), 8.6)
+		input.z = 1
+		stepAll(run.game, ticks(0.18) + 2, input)
+		assert.strictEqual(run.me.hurry, 0)
+	})
+
+	it('stops for a thumb lift but retains the sprint ramp through a short regrip', () => {
+		const run = spawnHero(flatLand())
+		const input = new ActorInput()
+		input.z = RUN
+		stepAll(run.game, HZ, input)
+		stepAll(run.game, ticks(0.15))
+		assert.isBelow(run.me.velocity.z, 0.05)
+		stepAll(run.game, 1, input)
+		assert.strictEqual(run.me.hurry, 1)
+		assert.closeTo(run.me.want.z, 8.9, 0.001)
+	})
+
+	it('never drops a buffered jump after a dodge near a non-attacking locked enemy', () => {
+		const run = spawnHero(flatLand())
+		run.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 3.5}))
+		const input = new ActorInput()
+		input.lock = FRIENDS
+		input.z = RUN
+		input.word = Word.Dodge
+		stepAll(run.game, 1, input)
+		assert.strictEqual(run.me.act.name, 'dodge')
+		assert.isTrue(run.me.wasted)
+		// Press jump 40 ms into the wasted dodge; it must fire once the 160 ms lunge completes.
+		stepAll(run.game, 5, input)
+		input.word = Word.Jump
+		stepAll(run.game, 1, input)
+		stepAll(run.game, ticks(0.2), input)
+		assert.strictEqual(run.me.act.name, 'leap')
+		assert.isAbove(run.me.alt, 0.05)
+	})
+
+	it('auto-vaults curbs immediately while preserving up to 92% of sprint speed', () => {
+		const curb = makeBox({hx: 3, hz: 2, stand: true, x: 0, y0: 0, y1: 0.55, z: 12})
+		const run = spawnHero(
+			flatLand({
+				floor: (x, z, y) => {
+					if (curb.covers(x, z) && curb.y1 <= y + 0.35) return curb.y1
+					return curb.covers(x, z) ? Infinity : 0
+				},
+				near: () => [curb]
+			})
+		)
+		const input = new ActorInput()
+		input.z = RUN
+		const vaultSpeed = MutableRef.make(Infinity)
+		forRange(0, ticks(1.8), () => {
+			run.game.step([input])
+			if (run.me.act.name === 'leap' && run.me.place.z < 10) {
+				vaultSpeed.current = Number.min(vaultSpeed.current, exactHypot(run.me.velocity.x, run.me.velocity.z))
+			}
+		})
+		assert.closeTo(vaultSpeed.current, 8.9 * 0.92, 0.25)
+		assert.isAbove(run.me.place.z, 10)
+		assert.isAbove(run.me.hurry, 0.9)
+	})
+
+	it('flows from a ring grapple straight into 8.9 m/s sprint', () => {
+		// Hold forward through arrival.
+		const flow = spawnHero(createTestLand(), {x: 2.5, y: createTestLand().floor(2.5, 22, 9), yaw: 0, z: 22})
+		const input = new ActorInput()
+		input.z = RUN
+		input.word = Word.Hook
+		input.who = RINGS
+		stepAll(flow.game, 1, input)
+		const arrivedSpeed = MutableRef.make(0)
+		const arrivedHurry = MutableRef.make(0)
+		forRange(0, 150, () => {
+			const wasHaul: boolean = flow.me.act.hauls
+			flow.game.step([input])
+			if (wasHaul && !flow.me.act.hauls) {
+				arrivedSpeed.current = exactHypot(flow.me.velocity.x, flow.me.velocity.z)
+				arrivedHurry.current = flow.me.hurry
+			}
+		})
+		assert.isAbove(arrivedSpeed.current, 8.4)
+		assert.strictEqual(arrivedHurry.current, 1)
+	})
+
+	it('launches off the ring lip on one buffered jump, including after a rewind', () => {
+		const vault = spawnHero(createTestLand(), {x: 2.5, y: createTestLand().floor(2.5, 22, 9), yaw: 0, z: 22})
+		const vInput = new ActorInput()
+		vInput.z = RUN
+		vInput.word = Word.Hook
+		vInput.who = RINGS
+		stepAll(vault.game, 1, vInput)
+		forRange(0, HZ, () => {
+			if (vault.me.hook.waits || vault.me.hook.course.left > 2.2) vault.game.step([vInput])
+		})
+		assert.isTrue(vault.me.hook.fixed)
+		vInput.word = Word.Jump
+		stepAll(vault.game, 1, vInput)
+		const page = new Float64Array(vault.game.size)
+		vault.game.save(page)
+		const replay = new Game(createTestLand())
+		assert.isTrue(replay.load(page))
+		forRange(0, HZ, () => {
+			if (vault.me.hook.fixed) {
+				vault.game.step([vInput])
+				replay.step([vInput])
+			}
+		})
+		assert.strictEqual(vault.me.act.name, 'leap')
+		assert.isAbove(vault.me.vy, 6.5)
+		const copy = new Float64Array(replay.size)
+		vault.game.save(page)
+		replay.save(copy)
+		assert.deepStrictEqual(page, copy)
+	})
+
+	it('stops at arm’s length as an enemy closes during a grapple', () => {
+		const foeFight = spawnHero(flatLand())
+		foeFight.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 10}))
+		const foe = Option.getOrThrow(foeFight.game.m.fighter(FRIENDS))
+		const fInput = new ActorInput()
+		fInput.word = Word.Hook
+		fInput.who = FRIENDS
+		stepAll(foeFight.game, 1, fInput)
+		forRange(0, HZ, () => {
+			if (foeFight.me.act.hauls) foeFight.game.step([fInput])
+		})
+		assert.isFalse(foeFight.me.act.hauls)
+		assert.closeTo(foeFight.me.place.distance(foe.place), 2.3, 0.15)
+		assert.strictEqual(foeFight.me.velocity.z, 0)
+	})
+})
+
+describe('platforming forgiveness and combat fairness', () => {
+	it('grants 90 ms natural walk-off coyote time without permitting double jumps', () => {
+		const run = spawnHero(flatLand({floor: (_x, z) => (z < 4 ? 3 : 0), ground: (_x, z) => (z < 4 ? 3 : 0)}), {
+			x: 0,
+			y: 3,
+			yaw: 0,
+			z: 2.5
+		})
+		const input = new ActorInput()
+		input.z = 1
+		// Walk off the cliff edge.
+		forRange(0, HZ, () => {
+			if (run.me.alt <= 0) run.game.step([input])
+		})
+		assert.isAbove(run.me.coyote, 0.07)
+		// Wait 60 ms (still within 90 ms coyote window) then jump.
+		stepAll(run.game, ticks(0.06), input)
+		input.word = Word.Jump
+		stepAll(run.game, 1, input)
+		assert.isAbove(run.me.vy, 5.5)
+		assert.strictEqual(run.me.coyote, 0)
+		// Mid-air second jump must be refused (no double jump).
+		stepAll(run.game, 10, input)
+		const vyBefore: number = run.me.vy
+		input.word = Word.Jump
+		stepAll(run.game, 1, input)
+		assert.isBelow(run.me.vy, vyBefore)
+	})
+
+	it('honours a 100 ms pre-landing jump buffer and distinguishes short-hop from held apex hang', () => {
+		// Short-hop vs held jump height
+		const held = spawnHero(flatLand())
+		const short = spawnHero(flatLand())
+		const hIn = new ActorInput()
+		const sIn = new ActorInput()
+		hIn.word = Word.Jump
+		sIn.word = Word.Jump
+		stepAll(held.game, 1, hIn)
+		stepAll(short.game, 1, sIn)
+		const heldPeak = MutableRef.make(0)
+		const shortPeak = MutableRef.make(0)
+		forRange(0, HZ, tick => {
+			if (tick === 5) sIn.word = Word.Let
+			held.game.step([hIn])
+			short.game.step([sIn])
+			hIn.done()
+			sIn.done()
+			if (held.me.alt > heldPeak.current) heldPeak.current = held.me.alt
+			if (short.me.alt > shortPeak.current) shortPeak.current = short.me.alt
+		})
+		assert.isAbove(heldPeak.current, shortPeak.current + 0.2)
+
+		// Pre-landing 100 ms jump buffer fires on touchdown
+		const buf = spawnHero(flatLand())
+		buf.me.alt = 0.55
+		buf.me.vy = -8
+		buf.me.start('leap', {t: 0.4})
+		const bIn = new ActorInput()
+		bIn.word = Word.Jump
+		stepAll(buf.game, 1, bIn)
+		const rejumped = MutableRef.make(false)
+		forRange(0, 20, () => {
+			buf.game.step([bIn])
+			if (buf.me.vy > 5.5) rejumped.current = true
+		})
+		assert.isTrue(rejumped.current)
+
+		const early = spawnHero(flatLand())
+		early.me.alt = 0.94
+		early.me.vy = -6
+		early.me.start('leap', {t: 0.4})
+		bIn.word = Word.Jump
+		stepAll(early.game, 24, bIn)
+		assert.strictEqual(early.me.alt, 0)
+		assert.isFalse(early.me.act.on)
+	})
+
+	it('never toe-catches on a smooth incline', () => {
+		const run = spawnHero(flatLand({floor: (_x, z) => z * 0.35, ground: (_x, z) => z * 0.35}))
+		const input = new ActorInput()
+		input.z = RUN
+		stepAll(run.game, 60, input)
+		input.word = Word.Jump
+		forRange(0, HZ, () => {
+			run.game.step([input])
+			input.done()
+			assert.isFalse(run.me.toeCaught)
+		})
+	})
+
+	it('executes a one-shot airborne ledge toe-catch without chaining', () => {
+		const ledge = makeBox({hx: 2, hz: 2, stand: true, x: 0, y0: 0, y1: 1.4, z: 3})
+		const run = spawnHero(
+			flatLand({
+				floor: (x, z, y) => {
+					if (ledge.covers(x, z) && ledge.y1 <= y + 0.35) return ledge.y1
+					return ledge.covers(x, z) ? Infinity : 0
+				},
+				near: () => [ledge]
+			}),
+			{x: 0, y: 0, yaw: 0, z: 0.6}
+		)
+		// Place hero mid-leap just below the 1.4 m lip moving forward into it.
+		run.me.alt = 1.15
+		run.me.vy = 0.4
+		run.me.velocity.z = 3.5
+		run.me.start('leap', {t: 0.25})
+		const input = new ActorInput()
+		input.z = 1
+		stepAll(run.game, 4, input)
+		assert.isTrue(run.me.toeCaught)
+		assert.isAbove(run.me.vy, 2.5)
+	})
+
+	it('allows buffered dodge roll-out from hard falls while respecting the 900 ms dash cooldown', () => {
+		const roll = spawnHero(flatLand())
+		roll.me.alt = 0.45
+		roll.me.vy = -12
+		roll.me.velocity.z = 6
+		roll.me.start('leap', {t: 0.5})
+		const rIn = new ActorInput()
+		rIn.z = 1
+		rIn.word = Word.Dodge
+		stepAll(roll.game, 1, rIn)
+		stepAll(roll.game, 12, rIn)
+		assert.strictEqual(roll.me.act.name, 'dodge')
+		assert.isAbove(roll.me.pause, PAUSE - 15)
+
+		// Without dodge, hard fall triggers thud and slashes speed to 25%.
+		const thud = spawnHero(flatLand())
+		thud.me.alt = 0.45
+		thud.me.vy = -12
+		thud.me.velocity.z = 6
+		thud.me.start('leap', {t: 0.5})
+		stepAll(thud.game, 12)
+		assert.strictEqual(thud.me.act.name, 'thud')
+		rIn.word = Word.Dodge
+		stepAll(thud.game, 1, rIn)
+		assert.strictEqual(thud.me.act.name, 'thud')
+		assert.isBelow(Math.abs(thud.me.velocity.z), 2)
+	})
+
+	it('uses a 180 ms combo queue instead of 450 ms with strict cancel cut-points', () => {
+		// Early mash (at t = 0.04s, >250ms before cut1 next=0.30s) must expire before next.
+		const early = spawnHero(flatLand())
+		const eIn = new ActorInput()
+		eIn.word = Word.Cut
+		stepAll(early.game, 1, eIn)
+		stepAll(early.game, 5, eIn)
+		eIn.word = Word.Cut
+		stepAll(early.game, 1, eIn)
+		stepAll(early.game, ticks(0.42), eIn)
+		assert.notStrictEqual(early.me.act.name, 'cut2')
+
+		// Intentional press within 180 ms of whiffed cut1 cancel cut-point (0.40s) at t=0.25s chains cleanly into cut2.
+		const timely = spawnHero(flatLand())
+		const tIn = new ActorInput()
+		tIn.word = Word.Cut
+		stepAll(timely.game, 1, tIn)
+		stepAll(timely.game, ticks(0.25), tIn)
+		tIn.word = Word.Cut
+		stepAll(timely.game, 1, tIn)
+		const sawCut2 = MutableRef.make(false)
+		forRange(0, ticks(0.35), () => {
+			timely.game.step([tIn])
+			if (timely.me.act.name === 'cut2') sawCut2.current = true
+		})
+		assert.isTrue(sawCut2.current)
+	})
+})
+
+describe('five physical surfaces and combat-neutral fade', () => {
+	it('scales shallow-water drag (0.88x -> 0.72x), stride weight and knee-deep jump height', () => {
+		const dry = spawnHero(flatLand())
+		const ankle = spawnHero(flatLand({water: Function.constant(0.1)}))
+		const knee = spawnHero(flatLand({water: Function.constant(0.6)}))
+		const input = new ActorInput()
+		input.z = RUN
+		for (const one of [dry, ankle, knee]) stepAll(one.game, HZ, input)
+		const drySpeed = exactHypot(dry.me.velocity.x, dry.me.velocity.z)
+		const ankleSpeed = exactHypot(ankle.me.velocity.x, ankle.me.velocity.z)
+		const kneeSpeed = exactHypot(knee.me.velocity.x, knee.me.velocity.z)
+		assert.isBelow(ankleSpeed / drySpeed, 0.9)
+		assert.isAbove(ankleSpeed / drySpeed, 0.8)
+		assert.isBelow(kneeSpeed / drySpeed, 0.76)
+		assert.isAbove(kneeSpeed / drySpeed, 0.69)
+		assert.isAbove(knee.me.feet.stride, dry.me.feet.stride)
+
+		// Knee-deep jump is lower than dry jump.
+		const jumpIn = new ActorInput()
+		jumpIn.word = Word.Jump
+		stepAll(dry.game, 1, jumpIn)
+		jumpIn.word = Word.Jump
+		stepAll(knee.game, 1, jumpIn)
+		assert.isBelow(knee.me.vy, dry.me.vy - 0.5)
+	})
+
+	it('reduces pivot braking grip by 15% on rain-wet stone out of combat', () => {
+		const dry = spawnHero(flatLand({rain: Function.constant(0)}))
+		const wet = spawnHero(flatLand({rain: Function.constant(1)}))
+		const run = new ActorInput()
+		run.z = RUN
+		stepAll(dry.game, HZ, run)
+		stepAll(wet.game, HZ, run)
+		// Reverse direction sharply and measure speed remaining after 60 ms of braking.
+		const reverse = new ActorInput()
+		reverse.z = -1
+		stepAll(dry.game, 7, reverse)
+		stepAll(wet.game, 7, reverse)
+		assert.isAbove(wet.me.velocity.z, dry.me.velocity.z + 0.1)
+	})
+
+	it('slows uphill climbs (-15%) and boosts downhill surf (+10-12%) with crest-jump carry', () => {
+		const slope = flatLand({floor: (_x, z) => z * 0.45, ground: (_x, z) => z * 0.45})
+		const up = spawnHero(slope, {x: 0, y: 0, yaw: 0, z: 0})
+		const down = spawnHero(slope, {x: 0, y: 0, yaw: Math.PI, z: 0})
+		const flat = spawnHero(flatLand())
+		const upIn = new ActorInput()
+		upIn.z = RUN
+		const downIn = new ActorInput()
+		downIn.z = -RUN
+		stepAll(up.game, HZ, upIn)
+		stepAll(down.game, HZ, downIn)
+		stepAll(flat.game, HZ, upIn)
+		const flatSpeed = exactHypot(flat.me.velocity.x, flat.me.velocity.z)
+		const upSpeed = exactHypot(up.me.velocity.x, up.me.velocity.z)
+		const downSpeed = exactHypot(down.me.velocity.x, down.me.velocity.z)
+		assert.closeTo(upSpeed / flatSpeed, 0.85, 0.04)
+		assert.isAtLeast(downSpeed / flatSpeed, 1.09)
+		assert.isAtMost(downSpeed / flatSpeed, 1.13)
+
+		// Crest-jump carry gives slightly higher vertical takeoff when jumping out of an uphill climb.
+		const jumpIn = new ActorInput()
+		jumpIn.z = RUN
+		jumpIn.word = Word.Jump
+		stepAll(up.game, 1, jumpIn)
+		jumpIn.word = Word.Jump
+		stepAll(flat.game, 1, jumpIn)
+		assert.isAbove(up.me.vy, flat.me.vy + 0.15)
+	})
+
+	it('gives +1.5 m/s soft landing forgiveness on sand/earth and snappier dry-stone start-up', () => {
+		const sand = spawnHero(flatLand({surface: Function.constant('sand')}))
+		const stone = spawnHero(flatLand({surface: Function.constant('stone')}))
+		// 10.2 m/s fall triggers thud on stone (>9.5) but lands cleanly on sand (<11.0).
+		sand.me.alt = 0.08
+		sand.me.vy = -10.2
+		sand.me.start('leap', {t: 0.4})
+		stone.me.alt = 0.08
+		stone.me.vy = -10.2
+		stone.me.start('leap', {t: 0.4})
+		stepAll(sand.game, 4)
+		stepAll(stone.game, 4)
+		assert.notStrictEqual(sand.me.act.name, 'thud')
+		assert.strictEqual(stone.me.act.name, 'thud')
+
+		// Dry stone starts up faster than soft sand over the first 40 ms.
+		const sStart = spawnHero(flatLand({rain: Function.constant(0), surface: Function.constant('sand')}))
+		const rStart = spawnHero(flatLand({rain: Function.constant(0), surface: Function.constant('stone')}))
+		const go = new ActorInput()
+		go.z = 1
+		stepAll(sStart.game, 5, go)
+		stepAll(rStart.game, 5, go)
+		assert.isAbove(
+			exactHypot(rStart.me.velocity.x, rStart.me.velocity.z),
+			exactHypot(sStart.me.velocity.x, sStart.me.velocity.z)
+		)
+	})
+
+	it('applies subtle +/-5% tailwind/headwind on exposed cliffs with zero lateral push', () => {
+		const windy = flatLand({exposure: Function.constant(1), wind: Function.constant(1)})
+		const tail = spawnHero(windy)
+		const head = spawnHero(windy)
+		const cross = spawnHero(windy)
+		const tIn = new ActorInput()
+		tIn.x = WIND_UNIT.x * RUN
+		tIn.z = WIND_UNIT.z * RUN
+		const hIn = new ActorInput()
+		hIn.x = -WIND_UNIT.x * RUN
+		hIn.z = -WIND_UNIT.z * RUN
+		const cIn = new ActorInput()
+		cIn.x = -WIND_UNIT.z * RUN
+		cIn.z = WIND_UNIT.x * RUN
+		stepAll(tail.game, HZ, tIn)
+		stepAll(head.game, HZ, hIn)
+		stepAll(cross.game, HZ, cIn)
+		const tailSpeed = exactHypot(tail.me.velocity.x, tail.me.velocity.z)
+		const headSpeed = exactHypot(head.me.velocity.x, head.me.velocity.z)
+		assert.closeTo(tailSpeed / headSpeed, 1.05 / 0.95, 0.025)
+		// Crosswind produces zero lateral drift along the wind vector.
+		const lateralDrift = cross.me.place.x * WIND_UNIT.x + cross.me.place.z * WIND_UNIT.z
+		assert.closeTo(lateralDrift, 0, 1e-4)
+	})
+
+	it('fades every surface, slope, rain and wind modifier smoothly to neutral under lock-on', () => {
+		const run = spawnHero(
+			flatLand({
+				exposure: Function.constant(1),
+				floor: (_x, z) => z * 0.4,
+				ground: (_x, z) => z * 0.4,
+				rain: Function.constant(1),
+				water: Function.constant(0.55),
+				wind: Function.constant(1)
+			})
+		)
+		run.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 8}))
+		const input = new ActorInput()
+		input.lock = FRIENDS
+		input.z = RUN
+		stepAll(run.game, HZ, input)
+		assert.strictEqual(run.me.envBlend, 0)
+		// Under lock-on, speed matches neutral flat dry sprint (no sluggish water/uphill drag or wind exploit).
+		const neutral = spawnHero(flatLand())
+		neutral.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 8}))
+		stepAll(neutral.game, HZ, input)
+		assert.closeTo(
+			exactHypot(run.me.velocity.x, run.me.velocity.z),
+			exactHypot(neutral.me.velocity.x, neutral.me.velocity.z),
+			0.15
+		)
+	})
+
+	it('serializes all new movement and environment state bit-identically across rollback', () => {
+		const land = flatLand({
+			exposure: Function.constant(0.8),
+			floor: (_x, z) => (z < 6 ? 2 + z * 0.2 : 0),
+			ground: (_x, z) => (z < 6 ? 2 + z * 0.2 : 0),
+			rain: Function.constant(0.8),
+			surface: Function.constant('sand'),
+			water: Function.constant(0.25),
+			wind: Function.constant(0.9)
+		})
+		const [a, b] = [new Game(land), new Game(land)]
+		a.join(0, Option.some({x: 0, y: 2, yaw: 0, z: 3}))
+		const asked = makeInputs()
+		const input = Option.getOrThrow(Array.head(asked))
+		input.z = RUN
+		forRange(0, 80, tick => {
+			input.word = scriptedWord(tick, {at: 40, word: Word.Jump}, {at: 50, word: Word.Let})
+			a.step(asked)
+		})
+		const page = new Float64Array(a.size)
+		const copy = new Float64Array(a.size)
+		a.save(page)
+		assert.isTrue(b.load(page))
+		forRange(0, 120, tick => {
+			input.word = scriptedWord(tick, {at: 20, word: Word.Dodge}, {at: 60, word: Word.Jump})
+			a.step(asked)
+			b.step(asked)
+		})
+		a.save(page)
+		b.save(copy)
+		assert.deepStrictEqual(page, copy)
+	})
+})

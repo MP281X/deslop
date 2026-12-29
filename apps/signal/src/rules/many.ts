@@ -443,7 +443,8 @@ export class Many {
 	private move() {
 		this.chronicle.run()
 		const near = Array.filter(this.pairs, pair => pair.near)
-		for (const seat of this.present) seat.fighter.advance(1 / HZ)
+		const clock = this.tick / HZ
+		for (const seat of this.present) seat.fighter.advance(1 / HZ, clock)
 		for (const seat of this.present) seat.fighter.free()
 		this.separate(near)
 		this.strike()

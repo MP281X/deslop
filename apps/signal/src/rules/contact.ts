@@ -5,12 +5,13 @@ import type {Body} from './body.ts'
 import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
 import type {Land, Ride} from './land.ts'
-import {clamp, larger, smaller, smooth} from './math.ts'
+import {clamp, larger, lerp, smaller, smooth} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Cut, Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
+import {WIND_UNIT} from './weather.ts'
 
 const STEP = 0.45
 // Metres a step the body gives way to what its limbs touch.
@@ -316,12 +317,30 @@ export class Contact {
 	}
 
 	// The highest thing right before him that is neither a step nor a wall.
-	ledge(x: number, z: number, height: {readonly highest: number; readonly lowest: number}) {
-		return Array.reduce(this.beside, 0, (up, solid) => {
-			const high = solid.y1 - this.body.place.y
-			if (high !== clamp(high, larger(up, height.lowest), height.highest) || this.apartFrom(solid, 0.5)) return up
+	ledge(x: number, z: number, height: {readonly highest: number; readonly lowest: number; readonly speed: number}) {
+		return Array.reduce(this.beside, {distance: Infinity, up: 0}, (lip, solid) => {
+			const up = solid.y1 - this.body.place.y
+			if (!Number.between(up, {maximum: height.highest, minimum: height.lowest})) return lip
 			const way = solid.away(this.body.place.x, this.body.place.z, this.out)
-			return way.d < 0.42 && way.x * x + way.z * z < -0.6 ? high : up
+			const into = -(way.x * x + way.z * z)
+			if (into < 0.6) return lip
+			// Start far enough ahead to clear the vertical face before it can cancel momentum.
+			const lead = (Math.sqrt(40 * (up + 0.06)) - Math.sqrt(40 * (STEP + 0.06))) / 20
+			const distance = way.d / into
+			if (distance >= lip.distance || way.d > 0.46 + height.speed * lead * into) return lip
+			if (!solid.beside(this.body.place.x + x * distance, this.body.place.z + z * distance, 0.1)) return lip
+			return {distance, up}
+		})
+	}
+
+	// Standable ledge lip just above airborne feet for one-shot toe-catch.
+	lip(x: number, z: number, feetY: number, height: {readonly highest: number; readonly lowest: number}) {
+		return Array.reduce(this.beside, 0, (up, solid) => {
+			if (!solid.stand) return up
+			const high = solid.y1 - feetY
+			if (high !== clamp(high, larger(up, height.lowest), height.highest) || this.apartFrom(solid, 0.58)) return up
+			const way = solid.away(this.body.place.x, this.body.place.z, this.out)
+			return way.d < 0.52 && way.x * x + way.z * z < -0.55 ? high : up
 		})
 	}
 
@@ -466,17 +485,37 @@ export class Contact {
 		}
 	}
 
-	// Slower up a slope.
-	private uphill() {
+	// Slopes, shallow water, slick rain slopes and exposed cliff/bridge wind (fading cleanly to neutral in combat).
+	private environment() {
 		const flat = exactHypot(this.way.x, this.way.z)
-		const share =
-			1 -
-			0.15 *
-				smooth(
-					(this.way.x * this.body.ground.rail.x + this.way.z * this.body.ground.rail.z) / (flat === 0 ? 1 : flat),
-					0.12,
-					0.5
-				)
+		if (flat <= 0.01) return
+		const dx = this.way.x / flat
+		const dz = this.way.z / flat
+		const grade = dx * this.body.ground.rail.x + dz * this.body.ground.rail.z
+		if (this.body.kind.foe) {
+			const share = 1 - 0.15 * smooth(grade, 0.12, 0.5)
+			this.way.x *= share
+			this.way.z *= share
+			return
+		}
+		if (this.body.envBlend <= 0) return
+		const slopeScale =
+			grade >= 0
+				? 1 - (0.15 + 0.1 * this.body.slickness) * smooth(grade, 0.12, 0.5) * this.body.envBlend
+				: 1 + (0.11 + 0.05 * this.body.slickness) * smooth(-grade, 0.12, 0.5) * this.body.envBlend
+		const waterScale =
+			this.body.waterDepth > 0.04
+				? lerp(1, lerp(0.88, 0.72, smooth(this.body.waterDepth, 0.04, 0.65)), this.body.envBlend)
+				: 1
+		// Purely scalar tailwind/headwind along movement direction — zero lateral push near ledges.
+		const windScale =
+			1 +
+			0.05 *
+				(dx * WIND_UNIT.x + dz * WIND_UNIT.z) *
+				this.body.exposure *
+				(0.45 + 0.55 * this.body.windGust) *
+				this.body.envBlend
+		const share = slopeScale * waterScale * windScale
 		this.way.x *= share
 		this.way.z *= share
 	}
@@ -518,7 +557,7 @@ export class Contact {
 			this.way.x *= share
 			this.way.z *= share
 		}
-		if (length > 0.1 && this.body.alt <= 0) this.uphill()
+		if (length > 0.1 && this.body.alt <= 0) this.environment()
 		const share = stands ? 1 : 0.6
 		const press = this.into > 0 && !this.body.act.on ? (this.into / speed) * share : 0
 		this.press += (press - this.press) * (1 - exactExp(-dt * 14))
