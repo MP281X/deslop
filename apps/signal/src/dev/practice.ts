@@ -3,7 +3,7 @@
 import {Array, Function, Match, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import {ARENA_PLACES} from './arena.ts'
-import type {DevArena} from './arena.ts'
+import type {ArenaPlace} from './arena.ts'
 import {Bench} from './bench.ts'
 import type {BenchMode, Result} from './bench.ts'
 import {Mate} from './mates.ts'
@@ -48,7 +48,8 @@ export class Practice implements FriendsSession {
 	doing: typeof Doing.Type = 'fight'
 	ink = false
 	private readonly inputs = makeInputs()
-	private readonly land: Land
+	private readonly places: readonly ArenaPlace[]
+	readonly land: Land
 	private readonly lobby: FriendsSession
 	private mates: readonly Mate[]
 	private readonly before = Array.makeBy(ACTORS, () => new Vec())
@@ -69,8 +70,10 @@ export class Practice implements FriendsSession {
 			readonly manner: typeof Manner.Type
 			readonly seconds: number
 			readonly undying: boolean
-		}
+		},
+		places: readonly ArenaPlace[] = ARENA_PLACES
 	) {
+		this.places = places
 		this.lobby = lobby
 		this.land = land
 		this.colour = from.colour
@@ -78,19 +81,6 @@ export class Practice implements FriendsSession {
 		this.game.m.manner = from.manner
 		this.outlive({on: from.undying})
 		this.mates = this.others()
-	}
-
-	static forArena(
-		arena: DevArena,
-		lobby: FriendsSession,
-		from: {
-			readonly colour: number
-			readonly manner: typeof Manner.Type
-			readonly seconds: number
-			readonly undying: boolean
-		}
-	) {
-		return new Practice(arena, lobby, from)
 	}
 
 	private worldAt(here: SpawnPoint, seconds: number) {
@@ -173,7 +163,7 @@ export class Practice implements FriendsSession {
 			this.go(this.land.road.line.spot(metres))
 			return
 		}
-		const target = ARENA_PLACES[Number.round(metres, 0)] ?? ARENA_PLACES[0]
+		const target = this.places[Number.round(metres, 0)] ?? this.places[0]
 		if (Predicate.isNotUndefined(target)) this.go(target.spot)
 	}
 
@@ -208,7 +198,7 @@ export class Practice implements FriendsSession {
 		this.game.friends[slot]?.stand()
 		this.game.read()
 		const view = this.game.v[slot]
-		if (Predicate.isNotUndefined(view)) this.before[slot]?.put(view.x, view.y, view.z)
+		if (Predicate.isNotUndefined(view)) this.before[slot]?.put(view.x, view.y + view.ride, view.z)
 	}
 
 	// ------ Benchmark
@@ -222,6 +212,7 @@ export class Practice implements FriendsSession {
 	}) {
 		const restore = this.keep()
 		const isCity = this.land instanceof City
+		const local = this.places === ARENA_PLACES ? 'arena' : this.places
 		const currentMetres = {value: 0}
 		this.renew(this.land.start.hero, 0)
 		this.gather(MATES)
@@ -236,7 +227,7 @@ export class Practice implements FriendsSession {
 				},
 				fence: options.fence,
 				isReady: () => options.isReady(currentMetres.value),
-				map: isCity ? 'lisbon' : 'arena',
+				map: isCity ? 'lisbon' : local,
 				mode: options.mode,
 				prepare: options.prepare,
 				refill: () => {
@@ -249,12 +240,7 @@ export class Practice implements FriendsSession {
 					this.doing = stage.doing
 					this.ink = stage.ink
 					MutableRef.set(staged, Option.some({fog: stage.fog, hour: stage.night, rain: stage.rain, wind: 0.5}))
-					if (isCity) {
-						this.visit(stage.metres)
-					} else {
-						const idx = Math.abs(Number.round(stage.metres, 0)) % ARENA_PLACES.length
-						this.visit(idx)
-					}
+					this.visit(stage.metres)
 				}
 			})
 		)
@@ -401,7 +387,11 @@ export class Practice implements FriendsSession {
 		const view = this.game.v[slot]
 		const was = this.before[slot]
 		if (Predicate.isUndefined(view) || Predicate.isUndefined(was)) return new Vec()
-		return new Vec().put(lerp(was.x, view.x, this.owed), lerp(was.y, view.y, this.owed), lerp(was.z, view.z, this.owed))
+		return new Vec().put(
+			lerp(was.x, view.x, this.owed),
+			lerp(was.y, view.y + view.ride, this.owed),
+			lerp(was.z, view.z, this.owed)
+		)
 	}
 
 	readonly waitReason = Function.constant('local')
@@ -437,7 +427,7 @@ export class Practice implements FriendsSession {
 		})
 		Array.forEach(this.game.v, (view, slot) => {
 			this.previousLife[slot] = view.on ? view.returned : -Infinity
-			this.before[slot]?.put(view.x, view.y, view.z)
+			this.before[slot]?.put(view.x, view.y + view.ride, view.z)
 		})
 		this.game.step(
 			this.inputs,
@@ -447,7 +437,7 @@ export class Practice implements FriendsSession {
 		)
 		for (const foe of this.foes) if (foe.ink >= 1) this.game.leave(foe.slot)
 		Array.forEach(this.game.v, (view, slot) => {
-			if (this.previousLife[slot] !== view.returned) this.before[slot]?.put(view.x, view.y, view.z)
+			if (this.previousLife[slot] !== view.returned) this.before[slot]?.put(view.x, view.y + view.ride, view.z)
 		})
 	}
 }

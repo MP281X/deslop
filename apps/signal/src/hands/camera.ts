@@ -10,6 +10,7 @@ import type {Framed, Standing} from './subject.ts'
 import {PITCH_DOWN, PITCH_UP, Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
+import type {SpawnPoint} from '#rules/land.ts'
 import {clamp, larger, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -25,9 +26,11 @@ export class Camera {
 	readonly sight: Sight
 	private readonly room: Room
 	// Metres behind him, with nothing in the way.
-	length = LENGTH
+	private length = LENGTH
+	private shoulder = Option.none<SpawnPoint>()
 	private arm = LENGTH
 	private height = 0
+	private shore = 0
 	private rise = 0
 	private readonly local = new SubjectPose()
 	private readonly foe = new SubjectPose()
@@ -54,6 +57,17 @@ export class Camera {
 		this.track = new Tracking(this.sight, this.view, land.start.hero.yaw)
 	}
 
+	reset(start: SpawnPoint, framing: {readonly shoulder: boolean}) {
+		this.shoulder = framing.shoulder ? Option.some(start) : Option.none()
+		this.face(start.yaw)
+	}
+	// A map cut or explicit teleport has a new heading and no spring history.
+	face(yaw: number) {
+		this.returned = Option.none()
+		this.track.reset(yaw)
+		if (Option.exists(this.shoulder, start => start.yaw === yaw)) this.track.pitch = -0.027
+	}
+
 	step(
 		seconds: number,
 		player: Option.Option<Player>,
@@ -66,6 +80,9 @@ export class Camera {
 			const hero = this.local.read(one.me, standing)
 			const dt = clamp(seconds, 0, 0.05)
 			this.view.aspect = aspect
+			// Keep the bridge and the arch together on the narrow screen.
+			const folded = Option.isSome(this.shoulder) ? clamp((1.22 - aspect) * 1.9) : 0
+
 			const reset = !Option.contains(this.returned, hero.ground.returned)
 			if (reset) {
 				if (Option.isSome(this.returned) && (one.me.immune > 0 || hero.ground.returned >= 0)) {
@@ -81,6 +98,7 @@ export class Camera {
 			const target = Option.map(this.track.lock, body => this.foe.read(body, standing))
 			this.track.follow(hero, target, dt)
 			this.follow(hero, dt, {calm: options.calm === true, reset})
+			this.view.fov += 20 * folded * RAD
 			this.protect(hero, dt, {reset})
 			this.sight.step(hero, target, dt)
 		}
@@ -173,6 +191,19 @@ export class Camera {
 		}
 	}
 
+	// The shelf can hide both boots after a deep-water return. Keep looking
+	// over its lip until the player walks or turns the camera away.
+	private wading(hero: Framed, level: number, dt: number, state: {readonly reset: boolean}) {
+		if (level < 0) {
+			this.shore = 1.75
+		} else if (state.reset) {
+			this.shore = hero.ground.returned >= 0 ? 1.75 : 0
+		} else if (this.track.manual || Math.hypot(hero.velocity.x, hero.velocity.z) > 0.1) {
+			this.shore = larger(0, this.shore - dt)
+		}
+		return larger(smooth(this.height, 1.08, -0.08), smooth(this.shore, 0, 1.4) * 0.83)
+	}
+
 	private follow(hero: Framed, dt: number, state: {readonly calm: boolean; readonly reset: boolean}) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
 		if (state.reset) {
@@ -188,14 +219,24 @@ export class Camera {
 		this.height = level + clamp((gap + slope * dt) * decay, -0.55, 0.55)
 		this.rise = (this.rise - 14 * slope * dt) * decay
 		this.room.at.put(hero.place.x + this.lookAhead.x, this.height + 1.28 + this.dip, hero.place.z + this.lookAhead.z)
+		// Pull back from the establishing shot as he walks into the fight.
+		const start = Option.getOrUndefined(this.shoulder)
+		const close = Predicate.isUndefined(start)
+			? 0
+			: smooth(Math.hypot(hero.place.x - start.x, hero.place.z - start.z), 5.5, 0.4)
+		const wading = Predicate.isUndefined(start) ? 0 : this.wading(hero, level, dt, state)
+		this.room.at.y -= wading * 0.29
+		this.length = LENGTH - close * 1.56 * (1 - wading)
 		const desiredLength = this.length + this.pullBack
-		const pitch = clamp(this.track.pitch + this.pitchDrift, PITCH_UP, PITCH_DOWN)
+		const pitch = clamp(this.track.pitch + this.pitchDrift + wading * 0.46, PITCH_UP, PITCH_DOWN)
 		const back = -desiredLength * Math.cos(pitch)
-		this.delta.put(back * Math.sin(this.track.yaw), desiredLength * Math.sin(pitch), back * Math.cos(this.track.yaw))
+		// Offset the boom, not the aim: movement and lock-on keep their bearings.
+		const orbit = this.track.yaw + close * (1 - wading) * 0.235 * smaller(1, this.view.aspect ** 2 / 1.52)
+		this.delta.put(back * Math.sin(orbit), desiredLength * Math.sin(pitch), back * Math.cos(orbit))
 		// A hillside can force us closer than a wall. Start braking for
 		// it at the same speed, before the lens reaches the ground.
 		const room = desiredLength * this.room.reach(this.delta, dt, state, desiredLength)
-		const shortest = smaller(this.room.shortest, SHORTEST)
+		const shortest = smaller(this.room.shortest, SHORTEST + wading * 1.32)
 		const reach = larger(shortest, room)
 		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {

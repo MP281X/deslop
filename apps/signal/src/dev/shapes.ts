@@ -99,7 +99,12 @@ export class Shapes {
 		this.blocks = []
 	}
 
-	draw(session: FriendsSession, arena: Option.Option<DevArena>, edges: Edges, view: Float32Array<ArrayBuffer>) {
+	draw(
+		session: FriendsSession,
+		arena: Option.Option<Pick<DevArena, 'solids'>>,
+		edges: Edges,
+		view: Float32Array<ArrayBuffer>
+	) {
 		const width = Math.floor(edges.wide * devicePixelRatio)
 		const height = Math.floor(edges.high * devicePixelRatio)
 		if (this.canvas.width !== width || this.canvas.height !== height) {

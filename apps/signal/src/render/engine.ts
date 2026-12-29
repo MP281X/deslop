@@ -128,10 +128,35 @@ export type RenderStateOptions = {
 	readonly zone?: Zone
 }
 
+export type Landmark = {
+	readonly destroy: () => void
+	readonly light: ReturnType<typeof hourOf>
+	readonly mirror: (pass: GPURenderPassEncoder) => void
+	readonly paint: (pass: GPURenderPassEncoder) => void
+	readonly prepare: (
+		encoder: GPUCommandEncoder,
+		frame: GPUBindGroup,
+		width: number,
+		height: number,
+		stamps: {
+			readonly bloom: Pick<GPURenderPassDescriptor, 'timestampWrites'>
+			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
+		}
+	) => void
+	readonly shadow: (pass: GPURenderPassEncoder, frame: GPUBindGroup) => void
+	readonly step: (
+		steps: readonly {readonly x: number; readonly y: number; readonly z: number}[],
+		focus: {readonly x: number; readonly y: number; readonly z: number},
+		time: number,
+		options: {readonly calm: boolean}
+	) => void
+}
+
 export type DrawOptions = {
 	readonly cam: CameraTuple
 	// Last thing over the picture.
 	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
+	readonly landmark?: Landmark
 	readonly line?: number
 	readonly motes?: number
 	readonly plane?: readonly [number, number, number, number]
@@ -140,6 +165,11 @@ export type DrawOptions = {
 	readonly state?: RenderStateOptions
 	// Of the pictures.
 	readonly time: number
+}
+
+// ShaderText keeps only the declarations each material actually uses.
+export function worldShader(device: GPUDevice, label: string, material = '') {
+	return new Shader(device, label, Array.join([lookWgsl, countryWgsl, treeWgsl, material], '\n'))
 }
 
 export type EngineOptions = {
@@ -186,6 +216,7 @@ export type Engine = {
 	readonly next: (key: string, limit: number) => boolean
 	readonly noise: Uint8Array
 	readonly plant: (record: ArrayBuffer, ground: Ground) => void
+	readonly shadowLayout: GPUBindGroupLayout
 	readonly stats: StreamStats
 	readonly warm: Effect.Effect<void>
 }
@@ -353,7 +384,7 @@ function reflects(
 	eye: Vec3,
 	sees: BallTest
 ) {
-	if (rain > 0) return true
+	if (rain > 0 || Predicate.isNotUndefined(drawing.landmark)) return true
 	if (Predicate.isUndefined(drawing.plane)) return false
 	for (const area of MutableHashMap.values(areas)) {
 		for (const layer of area.layers) {
@@ -843,6 +874,7 @@ function submitFramePasses(options: {
 	readonly glass?: ((pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void) | undefined
 	readonly haloPipe: Option.Option<GPURenderPipeline>
 	readonly isWet: boolean
+	readonly landmark: Option.Option<Landmark>
 	readonly lightRoomDirty: MutableRef.MutableRef<boolean>
 	readonly lightRoomPipe: Option.Option<GPUComputePipeline>
 	readonly line: number
@@ -887,6 +919,9 @@ function submitFramePasses(options: {
 			options.drawTerrain(pass, 1, Option.none())
 			// All of them at once, into the first of the four parts.
 			if (options.sun.refresh) {
+				Option.map(options.landmark, place => {
+					place.shadow(pass, options.sun.group)
+				})
 				Option.map(options.trees, plants => {
 					plants.shade({centre: options.sun.centre, group: options.sun.group, pass})
 				})
@@ -960,11 +995,22 @@ function submitFramePasses(options: {
 		})
 	}
 
-	Option.map(
-		options.isWet
-			? options.mirrorSkyPipe
-			: Option.filter(options.mirrorSkyDryPipe, () => hasDryReflections(options.areas)),
-		skyPipe => {
+	pipe(
+		options.landmark,
+		Option.match({
+			onNone: () =>
+				Option.map(
+					options.isWet
+						? options.mirrorSkyPipe
+						: Option.filter(options.mirrorSkyDryPipe, () => hasDryReflections(options.areas)),
+					skyPipe => (pass: GPURenderPassEncoder) => {
+						pass.setPipeline(skyPipe)
+						pass.draw(3)
+					}
+				),
+			onSome: place => Option.some(place.mirror)
+		}),
+		Option.map(paint => {
 			const mirrorPass = options.encoder.beginRenderPass({
 				colorAttachments: [
 					{
@@ -983,14 +1029,19 @@ function submitFramePasses(options: {
 				options.cast.mirror(mirrorPass)
 			}
 			mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
-			mirrorPass.setPipeline(skyPipe)
-			mirrorPass.draw(3)
+			paint(mirrorPass)
 			mirrorPass.end()
-		}
+		})
 	)
 
 	options.stampStage()
 
+	Option.map(options.landmark, place => {
+		place.prepare(options.encoder, options.targets.paperGroup, options.targets.w, options.targets.h, {
+			bloom: stampSpread(stampOf(options.clock, GpuPass.LagoonBloom)),
+			scene: stampSpread(stampOf(options.clock, GpuPass.LagoonScene))
+		})
+	})
 	const swapView = options.context.getCurrentTexture().createView()
 	const mainColor: GPURenderPassColorAttachment = Option.match(options.targets.msaa, {
 		onNone: () => ({loadOp: 'clear', storeOp: 'store', view: swapView}),
@@ -1006,12 +1057,20 @@ function submitFramePasses(options: {
 	options.cast.draw(mainPass, options.line, covered)
 	options.tapes.stones.play(mainPass)
 	options.tapes.blocks.play(mainPass)
-	options.tapes.plants.play(mainPass)
-	options.tapes.land.play(mainPass)
-	options.tapes.shadows.play(mainPass)
-	mainPass.setBindGroup(0, options.targets.paperGroup)
-	mainPass.setPipeline(options.skyPipe)
-	mainPass.draw(3)
+	Option.match(options.landmark, {
+		onNone: () => {
+			options.tapes.plants.play(mainPass)
+			options.tapes.land.play(mainPass)
+			options.tapes.shadows.play(mainPass)
+			mainPass.setBindGroup(0, options.targets.paperGroup)
+			mainPass.setPipeline(options.skyPipe)
+			mainPass.draw(3)
+		},
+		onSome: place => {
+			mainPass.setBindGroup(0, options.targets.paperGroup)
+			place.paint(mainPass)
+		}
+	})
 	options.tapes.wash.play(mainPass)
 	options.tapes.rims.play(mainPass)
 	options.tapes.lines.play(mainPass)
@@ -1345,7 +1404,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		Option.filter(() => device.features.has('timestamp-query')),
 		Option.map(tell => new ChipClock(device, tell))
 	)
-	const city = new Shader(device, 'Settled city', `${lookWgsl}\n${countryWgsl}\n${treeWgsl}`)
+	const city = worldShader(device, 'Settled city')
 
 	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
 
@@ -2302,7 +2361,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		},
 		device,
 		draw(drawOptions: DrawOptions) {
-			const hour = hourOf(drawOptions.seconds)
+			const landmark = Option.fromUndefinedOr(drawOptions.landmark)
+			const hour = Option.match(landmark, {onNone: () => hourOf(drawOptions.seconds), onSome: place => place.light})
+			const forest = Option.filter(trees.current, () => Option.isNone(landmark))
 			const state = drawOptions.state ?? {}
 			const line = drawOptions.line ?? 2
 			const ink = 1 - (state.style ?? 1)
@@ -2379,7 +2440,15 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
-			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 0], 292)
+			frame.set(
+				[
+					WIND.x,
+					WIND.z,
+					0.68 * hour.wind,
+					Option.match(landmark, {onNone: Function.constant(0), onSome: Function.constant(1)})
+				],
+				292
+			)
 
 			const sx = f32(frame, 60)
 			const sy = f32(frame, 61)
@@ -2744,6 +2813,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				glass: drawOptions.glass,
 				haloPipe: deferred.haloPipe,
 				isWet: reflects(drawOptions, hour.rain, stream.areas, eye, sees),
+				landmark,
 				lightRoomDirty,
 				lightRoomPipe: deferred.lightRoomPipe,
 				line,
@@ -2776,7 +2846,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						painter.upload(device.queue)
 						eyeRanges.upload(device.queue)
 					}
-					Option.map(trees.current, plants => {
+					Option.map(forest, plants => {
 						plants.tend([sx, sy, sz])
 						if (!fresh.strokes && !plants.stale(anchor)) return
 						// From where the strokes were listed, since these hold as long as those.
@@ -2850,7 +2920,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				sunMoved: sunState.moved,
 				tapes,
 				targets,
-				trees: trees.current,
+				trees: forest,
 				view,
 				weatherPipe: deferred.weatherPipe,
 				wipe: deferred.wipe
@@ -2896,6 +2966,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		plant(record, ground) {
 			trees.current = Option.some(new Trees({device, ground, layout: treeLayout, make: makeBuffer, programs, record}))
 		},
+		shadowLayout: basicLayout,
 		stats,
 		warm
 	} satisfies Engine

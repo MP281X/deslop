@@ -3,9 +3,11 @@
 // without disconnecting or resetting world state when closing the sheet.
 import {Array, Effect, Function, MutableRef, Option, Predicate, Record, Tuple, pipe} from 'effect'
 
+import type {HttpClient} from 'effect/http'
+
 import type {FriendsSession} from './play.ts'
 
-import type {DevArena} from '#dev/arena.ts'
+import type {ArenaPlace, DevArena} from '#dev/arena.ts'
 import type {BenchMode, Result} from '#dev/bench.ts'
 import type {DevTab} from '#dev/pages.ts'
 import type {BenchmarkGround, Practice} from '#dev/practice.ts'
@@ -15,7 +17,7 @@ import type {Edges} from '#hands/glass.ts'
 import {AdminAction} from '#lobby/contract.ts'
 import type {AdminSheetHost} from '#menu/sheet.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
-import type {Engine, RenderStateOptions} from '#render/engine.ts'
+import type {Engine, Landmark, RenderStateOptions} from '#render/engine.ts'
 import {hourOf, staged} from '#render/hour.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {KindName} from '#rules/body.ts'
@@ -27,27 +29,33 @@ const PATIENCE = 4000
 const DEV_ARENA_KEY = 'dev-arena'
 
 type AdminUi = {readonly dev: DevTab; readonly shapes: Shapes}
-export type IsolatedRoom = {readonly arena: Option.Option<DevArena>; readonly practice: Practice}
+export type IsolatedRoom = {
+	readonly arena: Option.Option<readonly ArenaPlace[]>
+	readonly collision: Option.Option<Pick<DevArena, 'solids'>>
+	readonly lagoon: Option.Option<Landmark>
+	readonly practice: Practice
+}
 type Sky = {fog: number; hour: number; rain: number; wind: number}
 export type DoorContext = {
 	readonly bytes: ArrayBuffer
 	readonly engine: Engine
+	readonly face: (yaw: number) => void
 	readonly loader: StretchLoader
 	readonly measured: (results: readonly Result[]) => void
-	readonly run: (effect: Effect.Effect<void>) => void
+	readonly run: (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void
 	readonly seconds: () => number
-	readonly setScenery: (scenery: Option.Option<Scenery>) => void
+	readonly setScenery: (scenery: Option.Option<Scenery>, framing: {readonly shoulder: boolean}) => void
 	readonly sheet: AdminSheetHost
 }
 
 export class Door {
-	readonly length = 5.5
 	private readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
 	private ui = Option.none<AdminUi>()
 	private loadingUi = false
 	private room = Option.none<IsolatedRoom>()
 	private left = Option.none<number>()
 	private switching = false
+	private loadingLagoon = false
 	private readonly generation = MutableRef.make(0)
 	private sky = Option.none<Sky>()
 	private showShapes = false
@@ -74,6 +82,19 @@ export class Door {
 
 	get inDevMap() {
 		return Option.exists(this.room, room => Option.isSome(room.arena))
+	}
+
+	get practiceLand() {
+		return Option.map(this.room, room => room.practice.land)
+	}
+
+	get lagoon() {
+		return Option.flatMap(this.room, room => room.lagoon)
+	}
+
+	get admin() {
+		if (Option.isNone(this.context)) return
+		return Option.getOrUndefined(Option.filter(this.friends.current, session => session.admin()))
 	}
 
 	private get activeSession() {
@@ -111,7 +132,11 @@ export class Door {
 			),
 			fog: this.currentSky.fog,
 			hour: this.currentSky.hour,
+			ink: Option.exists(this.room, room => room.practice.ink),
+			lagoon: Option.isSome(this.lagoon),
+			loading: this.loadingLagoon,
 			manner: this.lastManner,
+			places: Option.flatMap(this.room, room => room.arena),
 			rain: this.currentSky.rain,
 			results: this.results,
 			shapes: this.showShapes,
@@ -140,7 +165,7 @@ export class Door {
 					[Effect.promise(() => import('#dev/pages.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
 					{concurrency: 'unbounded'}
 				)
-				if (!Option.exists(this.friends.current, session => session.admin())) {
+				if (Predicate.isUndefined(this.admin)) {
 					this.loadingUi = false
 					return
 				}
@@ -183,9 +208,31 @@ export class Door {
 					stopBenchmark: () => {
 						this.stopBenchmark()
 					},
-					teleport: metres => this.activeSession?.adminAction(AdminAction.cases.Teleport.make({metres})),
+					teleport: metres => {
+						this.activeSession?.adminAction(AdminAction.cases.Teleport.make({metres}))
+						if (Option.isSome(this.lagoon)) {
+							pipe(
+								this.room,
+								Option.flatMap(room => room.arena),
+								Option.flatMap(stops => Array.get(stops, metres)),
+								Option.map(stop => {
+									ctx.face(stop.spot.yaw)
+								})
+							)
+						}
+					},
 					toggleDevMap: () => {
 						this.toggleDevMap()
+					},
+					toggleInk: () => {
+						Option.map(this.room, room => {
+							const practice: Practice = room.practice
+							practice.ink = !practice.ink
+							ctx.sheet.close()
+						})
+					},
+					toggleLagoon: () => {
+						this.toggleDevMap({lagoon: true})
 					},
 					toggleShapes: () => {
 						this.showShapes = !this.showShapes
@@ -212,40 +259,80 @@ export class Door {
 	}
 
 	openRoom(friends: FriendsSession, room: IsolatedRoom) {
-		friends.rest({on: true})
+		if (Option.isNone(this.room) || Option.isSome(this.left)) friends.rest({on: true})
 		this.left = Option.none()
 		this.room = Option.some(room)
 	}
 
-	toggleDevMap() {
+	toggleDevMap(options: {lagoon?: boolean} = {}) {
 		const ctx = Option.getOrUndefined(this.context)
 		if (this.switching || Predicate.isUndefined(ctx)) return
-		if (this.inDevMap) {
+		if (this.inDevMap && Option.isSome(this.lagoon) === (options.lagoon === true)) {
+			ctx.sheet.close()
 			this.exitIsolatedRoom()
 			return
 		}
 		this.switching = true
+		this.loadingLagoon = options.lagoon === true
 		ctx.run(
 			Effect.gen({self: this}, function* () {
 				const [arenaMod, practiceMod] = yield* Effect.all(
 					[Effect.promise(() => import('#dev/arena.ts')), Effect.promise(() => import('#dev/practice.ts'))],
 					{concurrency: 'unbounded'}
 				)
-				const friends = Option.getOrUndefined(this.friends.current)
-				if (Predicate.isUndefined(friends) || !friends.admin()) return
 				yield* ctx.engine.country
-				if (Option.isSome(this.left)) this.shutRoom()
-				const arena = arenaMod.createDevArena()
-				ctx.loader.clear()
-				ctx.engine.add(DEV_ARENA_KEY, arenaMod.devArenaStretch(arena))
-				ctx.setScenery(Option.some(arena))
-				const practice = practiceMod.Practice.forArena(arena, friends, this.roomSeed(friends, ctx.seconds()))
-				this.openRoom(friends, {arena: Option.some(arena), practice})
+				const cove = yield* options.lagoon === true
+					? Effect.flatMap(
+							Effect.promise(() => import('#render/lagoon.ts')),
+							program => program.openLagoon(ctx.engine)
+						)
+					: Effect.void
+				// The lobby may disconnect or the whole game may close during the download.
+				const friends = this.admin
+				if (Predicate.isUndefined(friends)) {
+					cove?.landmark.destroy()
+					return
+				}
+				if (Option.isSome(this.room)) {
+					this.stopBenchmark()
+					this.releaseMap()
+				}
+				if (Predicate.isObject(cove)) {
+					const practice = new practiceMod.Practice(
+						cove.land,
+						friends,
+						{...this.roomSeed(friends, ctx.seconds()), colour: -1},
+						cove.land.places
+					)
+					ctx.loader.clear()
+					ctx.setScenery(Option.some(cove.land), {shoulder: true})
+					ctx.sheet.close()
+					this.openRoom(friends, {
+						arena: Option.some(cove.land.places),
+						collision: Option.some(cove.land),
+						lagoon: Option.some(cove.landmark),
+						practice
+					})
+				} else {
+					const arena = arenaMod.createDevArena()
+					ctx.loader.clear()
+					ctx.engine.add(DEV_ARENA_KEY, arenaMod.devArenaStretch(arena))
+					ctx.setScenery(Option.some(arena), {shoulder: false})
+					const practice = new practiceMod.Practice(arena, friends, this.roomSeed(friends, ctx.seconds()))
+					this.openRoom(friends, {
+						arena: Option.some(arenaMod.ARENA_PLACES),
+						collision: Option.some(arena),
+						lagoon: Option.none(),
+						practice
+					})
+				}
 			}).pipe(
+				Effect.scoped,
 				Effect.ignoreCause({log: 'Warn', message: 'Dev map failed to open'}),
 				Effect.ensuring(
 					Effect.sync(() => {
 						this.switching = false
+						this.loadingLagoon = false
 					})
 				)
 			)
@@ -285,7 +372,7 @@ export class Door {
 				// A new Game resets its moving ground to tick zero; never reuse a fighter.
 				const ground = Option.getOrElse(replay, () => new practiceMod.BenchmarkGround(ctx.bytes))
 				const practice = new practiceMod.Practice(ground, friends, this.roomSeed(friends, ctx.seconds()))
-				this.openRoom(friends, {arena: Option.none(), practice})
+				this.openRoom(friends, {arena: Option.none(), collision: Option.none(), lagoon: Option.none(), practice})
 				practice.measure({
 					ends: results => {
 						this.results = results
@@ -337,28 +424,45 @@ export class Door {
 	}
 
 	watch() {
-		const isAdmin = Option.exists(this.friends.current, session => session.admin())
+		const isAdmin = Predicate.isNotUndefined(this.admin)
 		if (isAdmin && Option.isNone(this.ui)) {
 			this.mountAdminUi()
-		} else if (!isAdmin && Option.isSome(this.ui)) {
-			this.teardownUi()
+		} else if (!isAdmin) {
+			this.exitIsolatedRoom()
+			if (Option.isSome(this.ui)) this.teardownUi()
 		}
 		Option.map(this.ui, ui => {
 			ui.dev.update(this.currentSnapshot())
 		})
-		Option.map(Option.all([this.left, this.friends.current]), pair => {
-			if (pair[1].lost() && !pair[1].full() && performance.now() - pair[0] < PATIENCE) return
+		// Wait only for a reconnecting session. Once it is gone there is
+		// no lobby handshake left to finish before freeing the isolated map.
+		Option.map(this.left, left => {
+			if (
+				performance.now() - left < PATIENCE &&
+				Option.exists(this.friends.current, friends => friends.lost() && !friends.full())
+			) {
+				return
+			}
 			this.shutRoom()
 		})
 	}
 
-	private shutRoom() {
+	private releaseMap() {
 		if (this.inDevMap) {
 			Option.map(this.context, ctx => {
-				ctx.engine.drop(DEV_ARENA_KEY)
-				ctx.setScenery(Option.none())
+				Option.match(this.lagoon, {
+					onNone: () => ctx.engine.drop(DEV_ARENA_KEY),
+					onSome: lagoon => {
+						lagoon.destroy()
+					}
+				})
+				ctx.setScenery(Option.none(), {shoulder: false})
 			})
 		}
+	}
+
+	private shutRoom() {
+		this.releaseMap()
 		this.room = Option.none()
 		this.left = Option.none()
 	}
@@ -383,8 +487,10 @@ export class Door {
 
 	private close() {
 		this.teardownUi()
-		if (Option.isNone(this.room)) return
+		const resting = Option.isSome(this.room)
 		this.shutRoom()
+		this.context = Option.none()
+		if (!resting) return
 		Option.map(this.friends.current, friends => {
 			friends.rest({on: false})
 		})
@@ -425,7 +531,7 @@ export class Door {
 		if (Predicate.isUndefined(ui) || Predicate.isUndefined(session)) return
 		ui.shapes.draw(
 			session,
-			Option.flatMap(this.room, room => room.arena),
+			Option.flatMap(this.room, room => room.collision),
 			edges,
 			view
 		)

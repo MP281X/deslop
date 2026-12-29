@@ -243,6 +243,8 @@ export class City implements Land {
 		return this.road.ride(at.x, at.y, at.z, this.ground(at.x, at.z), out)
 	}
 	readonly rain = rainAt
+	readonly rest = Option.none()
+
 	readonly water = Function.constant(0)
 	readonly wind = gustAt
 	constructor(buffer: ArrayBuffer) {

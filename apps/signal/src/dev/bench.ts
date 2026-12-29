@@ -2,6 +2,7 @@
 // land-ready settle, stop-fenced GPU timestamps, equal-stop ALL summary and per-pass breakdown.
 import {Array, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
+import type {ArenaPlace} from './arena.ts'
 import type {Doing} from './mates.ts'
 
 import type {ChipBatch} from '#render/chip-clock.ts'
@@ -77,7 +78,7 @@ export type Course = {
 	readonly ends: (results: readonly Result[]) => void
 	readonly fence: () => number
 	readonly isReady: () => boolean
-	readonly map: BenchMap
+	readonly map: BenchMap | readonly ArenaPlace[]
 	readonly mode: BenchMode
 	readonly prepare: (metres: number) => void
 	// Four of them, however many have fallen.
@@ -120,7 +121,11 @@ function stop(name: string, metres: number, options: StopOptions = {}) {
 	} satisfies Stage
 }
 
-export function stopsFor(map: BenchMap, mode: BenchMode): readonly Stage[] {
+export function stopsFor(map: Course['map'], mode: BenchMode): readonly Stage[] {
+	if (!Predicate.isString(map)) {
+		const route = Array.map(map, (place, index) => stop(place.name, index))
+		return mode === 'quick' ? route : [...route, stop('INK', 0, {ink: true}), stop('HOOK', 1, {doing: 'hook'})]
+	}
 	if (map === 'arena') {
 		if (mode === 'quick') {
 			return [stop('COURT', 0), stop('STAIRS', 1), stop('ARCHWAY', 3), stop('WATER', 4), stop('NIGHT', 0, {night: 1})]
@@ -253,9 +258,14 @@ export class Bench {
 		return Number.min(1, (this.nth + inStop) / this.stops.length)
 	}
 
-	// Deterministic per-stop camera sweep: every stop starts from angle 0 so de-confounded comparisons match identically.
+	// Frame each Lagoon stop along its authored view; keep the same sweep around it.
+	private get bearing() {
+		if (Predicate.isString(this.course.map)) return 0
+		return this.course.map[this.stops[this.nth]?.metres ?? 0]?.spot.yaw ?? 0
+	}
+
 	get sway() {
-		return this.phase === 'measure' ? Math.sin((this.measureSteps / HZ) * 0.9) * 0.7 : 0
+		return this.bearing + (this.phase === 'measure' ? Math.sin((this.measureSteps / HZ) * 0.9) * 0.7 : 0)
 	}
 
 	private advanceStop() {

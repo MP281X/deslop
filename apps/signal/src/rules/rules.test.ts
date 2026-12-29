@@ -118,6 +118,22 @@ class Dasher {
 }
 
 describe('land contract', () => {
+	it('lets a fighter wade onto a submerged bank but rescues him beyond the shallows', () => {
+		const game = new Game({...createTestLand(), floor: (x: number) => 0.3 - x * 0.24, water: Function.constant(0)})
+		game.join(0, Option.some({x: 0, y: 0.3, yaw: 0, z: 0}))
+		const input = new ActorInput()
+		input.x = 1
+		input.lock = -1
+		const me = Option.getOrThrow(game.m.fighter(0))
+		const start: number = me.ground.returned
+		wait(game, HZ / 2, [input])
+		assert.isBelow(me.place.y, 0)
+		assert.strictEqual(me.ground.returned, start)
+		wait(game, HZ, [input])
+		assert.isAbove(me.ground.returned, start)
+		assert.isAbove(me.place.y, 0)
+	})
+
 	it.each([1.2, 18])('rescues a held stick once from a %d m bank and lets the body turn away', height => {
 		const game = new Game({
 			...createTestLand(),

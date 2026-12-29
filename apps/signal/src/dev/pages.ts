@@ -4,7 +4,7 @@
 // Collisions, Dev map toggle, Teleport, Quick / Full Benchmark and full hand-drawn results table.
 import {Array, Function, HashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
-import {ARENA_PLACES} from './arena.ts'
+import type {ArenaPlace} from './arena.ts'
 import {topPass} from './bench.ts'
 import type {BenchMode, Result} from './bench.ts'
 import {FACES} from './faces.ts'
@@ -68,7 +68,11 @@ export type AdminSnapshot = {
 	readonly foeCounts: Readonly<Record<string, number>>
 	readonly fog: number
 	readonly hour: number
+	readonly ink: boolean
+	readonly lagoon: boolean
+	readonly loading: boolean
 	readonly manner: typeof Manner.Type
+	readonly places: Option.Option<readonly ArenaPlace[]>
 	readonly rain: number
 	readonly results: readonly Result[]
 	readonly shapes: boolean
@@ -89,6 +93,8 @@ export type AdminHandlers = {
 	readonly stopBenchmark: () => void
 	readonly teleport: (metres: number) => void
 	readonly toggleDevMap: () => void
+	readonly toggleInk: () => void
+	readonly toggleLagoon: () => void
 	readonly toggleShapes: () => void
 }
 
@@ -222,12 +228,12 @@ export class DevTab implements DevSheet {
 	}
 
 	update(next: AdminSnapshot) {
-		if (next.devMap !== this.snapshot.devMap) this.placeIndex = 0
+		if (next.devMap !== this.snapshot.devMap || next.lagoon !== this.snapshot.lagoon) this.placeIndex = 0
 		this.snapshot = next
 	}
 
 	private get places() {
-		return this.snapshot.devMap ? ARENA_PLACES : PLACES
+		return Option.getOrElse(this.snapshot.places, () => PLACES)
 	}
 
 	private get selectedPlace() {
@@ -249,7 +255,9 @@ export class DevTab implements DevSheet {
 	}
 
 	viewKey() {
-		return Array.isReadonlyArrayNonEmpty(this.snapshot.results) ? `results:${this.snapshot.results.length}` : 'controls'
+		return Array.isReadonlyArrayNonEmpty(this.snapshot.results)
+			? `results:${this.snapshot.results.length}`
+			: `controls:${this.snapshot.devMap}:${this.snapshot.lagoon}:${this.snapshot.loading}`
 	}
 
 	stateKey() {
@@ -270,6 +278,15 @@ export class DevTab implements DevSheet {
 
 	private toolRows() {
 		const s = this.snapshot
+		const cove = s.loading ? 'LOADING' : 'LAGOON'
+		const arena = s.devMap && !s.lagoon
+		const ink: ToolCell = {
+			act: () => this.handlers.toggleInk(),
+			icon: 'map',
+			label: 'Ink world',
+			on: Option.some(s.ink),
+			word: 'INK'
+		}
 		return [
 			[
 				{
@@ -321,10 +338,18 @@ export class DevTab implements DevSheet {
 			[
 				{
 					act: () => this.handlers.toggleDevMap(),
-					icon: 'map',
-					label: 'Dev map',
-					on: Option.some(s.devMap),
-					word: 'DEV MAP'
+					icon: arena ? 'back' : 'map',
+					label: arena ? 'Return to Lisbon' : 'Dev map',
+					on: Option.none(),
+					word: arena ? 'LISBON' : 'DEV MAP'
+				},
+				...(s.lagoon ? [ink] : []),
+				{
+					act: () => this.handlers.toggleLagoon(),
+					icon: s.lagoon ? 'back' : 'lagoon',
+					label: s.lagoon ? 'Return to Lisbon' : 'Sunlit Lagoon',
+					on: Option.none(),
+					word: s.lagoon ? 'LISBON' : cove
 				},
 				{
 					act: () => {
@@ -340,7 +365,7 @@ export class DevTab implements DevSheet {
 					act: () => {
 						this.flash('TELEPORT')
 						if (this.snapshot.devMap) {
-							this.handlers.teleport(this.placeIndex % ARENA_PLACES.length)
+							this.handlers.teleport(this.placeIndex % this.places.length)
 						} else {
 							const target = PLACES[this.placeIndex % PLACES.length] ?? PLACES[0]
 							this.handlers.teleport(target.metres)

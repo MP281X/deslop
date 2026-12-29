@@ -108,6 +108,13 @@ fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a
  // rim light of the lamps and the moon keeps the shape off a dark street
  let rim=smoothstep(.62,.80,1.-abs(dot(n,v)))*smoothstep(-.1,.4,dot(n,normalize(vec3f(.72,.45,-.55))));
  c+=rim*night*mix(vec3f(.30,.36,.62),vec3f(.85,.42,.18),smoothstep(-.3,.5,n.x))*.55*select(1.,0.,m==3u||m==12u);
+ // The exposed edge of the steel and the crown catch the canyon light.
+ if(frame.wind.w>0. && (m==0u || m==1u || m==2u || m==9u)){
+  let sunward=smoothstep(-.25,.39,dot(n,frame.sun.xyz));
+  let catchLight=smoothstep(.57,.84,1.-abs(dot(n,v)));
+  let glint=select(.47*catchLight,.78*max(a.a,catchLight),m<=1u);
+  c+=vec3f(1.,.72,.38)*sunward*glint;
+ }
  c=mix(c,inkBlack,ink*.94);
  // The ink sees the brush before the hour: no colour from the light.
  let own=mix(c0,inkBlack,ink*.94);let y=grey(own);
@@ -159,12 +166,14 @@ struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:v
 // triangle keeps the fade even where the arm lies across the chest.
 struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:vec3f}
 @vertex fn hiddenBody(@location(0) p:vec3f)->Print{
- return Print(frame.viewProj*vec4f(p,1.),unpack4x8unorm(u32(bones[241u].w)).zyx);
+ // The undyed practice cloak is painted vermilion in its atlas.
+ let dye=select(vec3f(.92,.19,.075),unpack4x8unorm(u32(bones[241u].w)).zyx,bones[241u].w>0.);
+ return Print(frame.viewProj*vec4f(p,1.),dye);
 }
 struct Imprint{@location(0) dye:vec4f,@builtin(sample_mask) mask:u32}
 @fragment fn hiddenInk(i:Print)->Imprint{
  let tooth=fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))));
- let count=u32(frame.me.w*3.48+tooth);
+ let count=select(u32(frame.me.w*3.48+tooth),4u,frame.me.w>=1.);
  return Imprint(vec4f(i.dye*.86+vec3f(.055,.032,.018),1.),(1u<<count)-1u);
 }
 @fragment fn figure(i:Seen)->@location(0) vec4f{
