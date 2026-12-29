@@ -1,13 +1,13 @@
-// A blow that is on its way: it moves with him and stays loud from afar.
-// From outside the picture it is plainly on one side. Stopped, it is silent.
 import {Array, HashSet, MutableHashMap, Option, pipe} from 'effect'
 
 import type {Ear} from './fight.ts'
 import {slewParam, stopSource} from './lifecycle.ts'
 import type {VoiceTracker} from './lifecycle.ts'
 import type {SoundKind} from './synth.ts'
-import {VOICES} from './voices.ts'
 
+// A blow that is on its way: it moves with him and stays loud from afar.
+// From outside the picture it is plainly on one side. Stopped, it is silent.
+import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Act} from '#rules/act.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -85,7 +85,7 @@ export class Comings {
 
 	private listen(one: Standing, out: Out, buffer: (kind: SoundKind) => Option.Option<AudioBuffer>) {
 		const act: Act = one.body.act
-		const lead = Option.fromUndefinedOr(act.on ? VOICES[one.body.kind.name].leads[act.name] : undefined)
+		const lead = Option.fromUndefinedOr(act.on ? ROSTER[one.body.kind.name].voice.leads[act.name] : undefined)
 		const told = this.told.get(one.body) ?? new Told()
 		this.told.set(one.body, told)
 		if (act.t < 0.3 && (act.name !== told.before || act.t < told.after - 0.3)) {

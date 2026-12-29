@@ -191,7 +191,7 @@ export const TORN: Build = {
 	shoulder: 0.34,
 	thigh: 0.52,
 	waist: 0.11,
-	weapon: {balance: 0.5, claw: false, end: -0.18, from: 0.12, gap: 0, gate: false, mass: 4, one: true, to: 1.45},
+	weapon: CAGED.weapon,
 	weight: 90
 }
 

@@ -497,6 +497,17 @@ describe('a dash', () => {
 })
 
 describe('meeting in the square', () => {
+	it('ends an announced blow when another enemy takes the slot', () => {
+		const game = new Game(createTestLand())
+		game.start(1, 1)
+		const plan = Option.getOrThrow(Array.head(game.plan))
+		plan.set({move: 1, rate: 1, start: game.m.tick, target: 0})
+		game.leave(FRIENDS)
+		game.spawnAhead(0, 'doorman')
+		assert.strictEqual(Option.getOrThrow(game.m.fighter(FRIENDS)).kind.name, 'doorman')
+		assert.isBelow(plan.until, game.m.tick)
+	})
+
 	it('a returning friend does not aim at a new enemy in the same place', () => {
 		const land = createTestLand()
 		const game = new Game(land)

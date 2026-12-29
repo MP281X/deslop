@@ -28,7 +28,7 @@ const KINDS = [
 	'unplan',
 	'raise',
 	'die',
-	'down',
+	'limp',
 	'crit',
 	'wall',
 	'jump',
@@ -37,16 +37,13 @@ const KINDS = [
 	'charge',
 	'land',
 	'slam',
-	'hurt',
 	'dashend',
-	'cutend',
 	'fallcut',
 	'hook',
 	'bite',
 	'letgo',
 	'stagger',
 	'critend',
-	'deep',
 	'beckon',
 	'broken',
 	'step',
@@ -64,7 +61,6 @@ const TIMED = ['beckon', 'white', 'red', 'sheet'] as const
 const STRIKES = [
 	'stagger',
 	'crit',
-	'deep',
 	'critend',
 	'hit',
 	'block',
@@ -79,16 +75,14 @@ const STRIKES = [
 	'fallcut',
 	'cut',
 	'heavy',
-	'hurt',
 	'broken',
 	'step',
 	'scrape',
-	'down',
+	'limp',
 	'hook',
 	'bite',
 	'letgo',
 	'charge',
-	'cutend',
 	'grasp',
 	'through',
 	'flop',
@@ -101,6 +95,7 @@ export type WireEvent = {
 	readonly dx: number
 	readonly dy: number
 	readonly dz: number
+	readonly full: boolean
 	readonly harm: number
 	readonly move: number
 	readonly ms: number
@@ -209,6 +204,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	writer.u32(event.tick)
 	writer.u8(moveOf(event.m))
 	writer.u16(event.harm * 100)
+	if (event.n === 'hit') writer.u8(event.full ? 1 : 0)
 	writer.f32(event.n === 'plan' ? event.start : event.at.x)
 	writer.f32(event.n === 'plan' ? event.rate : event.at.z)
 	if (timed(event.n)) {
@@ -267,6 +263,7 @@ function readEvent(reader: Reader) {
 	const tick = reader.u32()
 	const move = reader.u8()
 	const harm = reader.u16() / 100
+	const full = n === 'hit' && reader.u8() === 1
 	const x = reader.f32()
 	const z = reader.f32()
 	const extra = timed(n)
@@ -276,6 +273,7 @@ function readEvent(reader: Reader) {
 	const yaw = extra ? reader.f32() : 0
 	return {
 		...readContact(reader, n, timedPower),
+		full,
 		harm,
 		move,
 		ms,

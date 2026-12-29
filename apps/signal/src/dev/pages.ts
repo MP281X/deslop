@@ -2,12 +2,12 @@
 // direct clickable portraits for all 5 enemies/bosses (with live count badges) + Clear,
 // AI stance (Still / Guard / Fight), Undying / Heal, Hour / Rain / Fog sliders,
 // Collisions, Teleport, Quick / Full Benchmark and full hand-drawn results table.
-import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
 
 import {topPass} from './bench.ts'
 import type {BenchMode, Result} from './bench.ts'
-import {FACES} from './faces.ts'
 
+import {ROSTER} from '#figure/roster.ts'
 import {makeButton, makeSlider, position, sliderTrack} from '#menu/controls.ts'
 import type {Rect} from '#menu/controls.ts'
 import {textWidth} from '#menu/glyphs.ts'
@@ -18,7 +18,7 @@ import type {Pen, Point} from '#menu/pen.ts'
 import type {Plan} from '#menu/plans.ts'
 import type {DevSheet} from '#menu/sheet.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
-import type {KindName} from '#rules/body.ts'
+import type {EnemyName} from '#rules/body.ts'
 import type {LandPlace} from '#rules/land.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
@@ -57,8 +57,7 @@ const SHEET_LAYOUT = {
 		unit: 1
 	}
 } as const
-const THERE = HashSet.fromIterable(Array.map(ENEMY_KINDS, Struct.get('name')))
-const KNOWN = Array.filter(FACES, face => HashSet.has(THERE, face.name))
+const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
 
 export type AdminSnapshot = {
 	readonly benchProgress: Option.Option<number>
@@ -85,7 +84,7 @@ export type AdminHandlers = {
 	readonly setNoDeath: (on: boolean) => void
 	readonly setRain: (value: number) => void
 	readonly setStance: (manner: typeof Manner.Type) => void
-	readonly spawnEnemy: (kind: typeof KindName.Type) => void
+	readonly spawnEnemy: (kind: typeof EnemyName.Type) => void
 	readonly stopBenchmark: () => void
 	readonly teleport: (place: number) => void
 	readonly toggleInk: () => void
@@ -254,7 +253,7 @@ export class DevTab implements DevSheet {
 	stateKey() {
 		const s = this.snapshot
 		const counts = pipe(
-			KNOWN,
+			FACES,
 			Array.map(face => `${s.foeCounts[face.name] ?? 0}`),
 			Array.join(',')
 		)
@@ -398,11 +397,11 @@ export class DevTab implements DevSheet {
 			return
 		}
 
-		// 5 clickable hand-drawn enemy/boss portraits + Clear button
+		// Enemy portraits in wire order, then Clear.
 		const [fx, fy] = layout.face.at
 		const z = layout.face.size / 94
 		const boxHigh = 88 * z + 10 + layout.face.words * 16
-		Array.forEach(KNOWN, (one, i) => {
+		Array.forEach(FACES, (one, i) => {
 			const left = fx + i * layout.face.pitch
 			const img = document.createElement('img')
 			img.alt = ''
@@ -425,7 +424,7 @@ export class DevTab implements DevSheet {
 					this.flash('CLEAR')
 					this.handlers.clearEnemies()
 				}),
-				[fx + KNOWN.length * layout.face.pitch - 4, fy - 4, layout.face.pitch, boxHigh]
+				[fx + FACES.length * layout.face.pitch - 4, fy - 4, layout.face.pitch, boxHigh]
 			)
 		)
 
@@ -519,7 +518,7 @@ export class DevTab implements DevSheet {
 		const high = (88 * face.size) / 94
 		const s = this.snapshot
 		const by = fy + high
-		Array.forEach(KNOWN, (one, i) => {
+		Array.forEach(FACES, (one, i) => {
 			const left = fx + i * face.pitch
 			const right = left + face.size
 			titled(pen, one.words, {x: left + face.size / 2, y: by + 6}, {colour: INK, unit: face.words})
@@ -538,7 +537,7 @@ export class DevTab implements DevSheet {
 			}
 		})
 		// Clear tile beside the 5 portraits
-		const left = fx + KNOWN.length * face.pitch
+		const left = fx + FACES.length * face.pitch
 		const right = left + face.size
 		const low = fy + high
 		const hasFoes = s.foeCount > 0

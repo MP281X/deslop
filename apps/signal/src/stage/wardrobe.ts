@@ -1,11 +1,18 @@
-// The bodies of the enemies, sent for while whoever wears them is still out of sight.
 import {Array, Effect, Exit, MutableHashMap, Option, pipe} from 'effect'
 
-import {FOE_LOOK, looksOf} from '#figure/looks.ts'
+import {FOE_LOOK, PAVING_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
+// The bodies of the enemies, sent for while whoever wears them is still out of sight.
+import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
-import {ENEMY_KINDS} from '#rules/body.ts'
+import {enemyAt} from '#rules/body.ts'
+import type {KindName} from '#rules/body.ts'
 import type {Encounter} from '#rules/land.ts'
+
+function looksOf(name: KindName) {
+	const look = ROSTER[name].look
+	return name === 'doorman' ? [look, PAVING_LOOK] : [look]
+}
 
 export class Wardrobe<E> {
 	private readonly local: readonly Look[]
@@ -15,7 +22,7 @@ export class Wardrobe<E> {
 
 	constructor(encounters: readonly Encounter[], load: (look: Look) => Effect.Effect<unknown, E>) {
 		this.load = load
-		this.local = Array.flatMap(encounters, fight => looksOf((ENEMY_KINDS[fight.kind] ?? ENEMY_KINDS[0]).name))
+		this.local = Array.flatMap(encounters, fight => looksOf(enemyAt(fight.kind).name))
 	}
 
 	// What nobody has sent for yet, once. What did not come is asked for again in the next picture.

@@ -1,5 +1,7 @@
 // What each move wants of a body, as the approved prototype settled it: a few poses at a few moments. Angles in degrees,
 // metres from between the feet, the grip from between the shoulders. A key names only what changes from the key before.
+import {Array} from 'effect'
+
 import {motion, pose} from './motion.ts'
 import type {MotionOptions} from './motion.ts'
 
@@ -12,6 +14,16 @@ const GUARD = {
 	place: [0, -0.1, 0.02],
 	t: 0
 } as const
+const FOE_GUARD = {
+	blade: [22, 50, 0],
+	chest: [-14, 13, 3],
+	grip: [-0.06, -0.36, 0.4],
+	hips: [-20, 6, 0],
+	look: [0, 0],
+	place: [0, -0.06, 0.02],
+	t: 0
+} as const
+const DIP = {blade: [-16, -34, 8], chest: [-8, 30, -2], grip: [-0.2, -0.5, 0.4]} as const
 const CROUCHES = [
 	{
 		blade: [-158, 4, 40],
@@ -186,7 +198,7 @@ function lieBack(head: number) {
 
 // His guard is gone, he reels, his feet look for him, and the leg behind gives in: on one side or the other. `soon` is how
 // much earlier than usual he is up again.
-function reel(name: string, how: {readonly left: boolean; readonly soon: number}) {
+export function reel(name: string, how: {readonly left: boolean; readonly soon: number}) {
 	const s = how.left ? 1 : -1
 	const hind = how.left ? 0 : 1
 	return motion(name, {
@@ -252,15 +264,7 @@ function reel(name: string, how: {readonly left: boolean; readonly soon: number}
 				place: [0, -0.24, 0.04],
 				t: 2.78 - how.soon
 			},
-			{
-				blade: [22, 50, 0],
-				chest: [-14, 13, 3],
-				grip: [-0.06, -0.36, 0.4],
-				hips: [-20, 6, 0],
-				look: [0, 0],
-				place: [0, -0.06, 0.02],
-				t: 3.1 - how.soon
-			}
+			{...FOE_GUARD, t: 3.1 - how.soon}
 		],
 		kneel: hind,
 		loose: 0.34,
@@ -616,11 +620,78 @@ const DIE = motion('die', {
 })
 const DIEBACK = lieBack(-14)
 const DODGE = motion('dodge', DODGING)
+const GET_UP = {
+	blend: 0.4,
+	dur: 1.06,
+	free: 0.82,
+	grip: 6,
+	keys: [
+		{
+			blade: [-84, 0, 0],
+			chest: [-6, -76, -2],
+			grip: [-0.2, 0.29, 0.1],
+			hips: [-8, -78, 0],
+			look: [0, 36],
+			place: [0, -0.87, -0.46],
+			t: 0
+		},
+		{
+			blade: [-50, 0, 0],
+			chest: [-20, 4, -2],
+			grip: [-0.2, -0.04, 0.42],
+			hips: [-14, -30, 0],
+			look: [0, 10],
+			place: [0, -0.78, -0.27],
+			t: 0.22
+		},
+		{
+			blade: [-18, -30, 0],
+			chest: [-16, 42, 4],
+			grip: [-0.1, -0.12, 0.48],
+			hips: [-18, -8, 0],
+			look: [0, 0],
+			place: [0, -0.6, 0.04],
+			t: 0.42
+		},
+		{
+			blade: [-12, -22, 0],
+			chest: [-18, 44, 4],
+			grip: [-0.1, -0.22, 0.46],
+			hips: [-24, 10, 0],
+			place: [0, -0.42, 0.1],
+			t: 0.58
+		},
+		{
+			blade: [-10, -6, 0],
+			chest: [-22, 38, 4],
+			grip: [-0.1, -0.3, 0.42],
+			hips: [-26, 18, 0],
+			place: [0, -0.32, 0.05],
+			t: 0.77
+		},
+		{...GUARD, t: 1.02}
+	],
+	lock: [0, 0.62],
+	loose: 3,
+	lying: true,
+	next: 0.72,
+	out: 0.25,
+	stand: [
+		[0.2, 0.46],
+		[-0.2, 0.36]
+	],
+	steps: [
+		{at: 0.46, foot: 1, high: 0.07, strike: 0, till: 0.7, trail: 28, x: -0.24, yaw: -0.5, z: -0.3},
+		{at: 0.72, foot: 0, high: 0.06, strike: 0, till: 0.92, trail: 28, x: 0.17, z: 0.3}
+	],
+	stiff: 0.9
+} as const satisfies MotionOptions
+const RISE = motion('rise', GET_UP)
 const FALL = motion('fall', {
+	...GET_UP,
 	blend: 0.13,
 	dur: 1.84,
 	free: 1.6,
-	grip: 6,
 	keys: [
 		{
 			blade: [-40, 40, 0],
@@ -658,74 +729,15 @@ const FALL = motion('fall', {
 			place: [0, -0.83, -0.46],
 			t: 0.44
 		},
-		{
-			blade: [-84, 0, 0],
-			chest: [-6, -76, -2],
-			grip: [-0.2, 0.29, 0.1],
-			hips: [-8, -78, 0],
-			look: [0, 36],
-			place: [0, -0.87, -0.46],
-			t: 0.78
-		},
-		{
-			blade: [-50, 0, 0],
-			chest: [-20, 4, -2],
-			grip: [-0.2, -0.04, 0.42],
-			hips: [-14, -30, 0],
-			look: [0, 10],
-			place: [0, -0.78, -0.27],
-			t: 1
-		},
-		{
-			blade: [-18, -30, 0],
-			chest: [-16, 42, 4],
-			grip: [-0.1, -0.12, 0.48],
-			hips: [-18, -8, 0],
-			look: [0, 0],
-			place: [0, -0.6, 0.04],
-			t: 1.2
-		},
-		{
-			blade: [-12, -22, 0],
-			chest: [-18, 44, 4],
-			grip: [-0.1, -0.22, 0.46],
-			hips: [-24, 10, 0],
-			place: [0, -0.42, 0.1],
-			t: 1.36
-		},
-		{
-			blade: [-10, -6, 0],
-			chest: [-22, 38, 4],
-			grip: [-0.1, -0.3, 0.42],
-			hips: [-26, 18, 0],
-			place: [0, -0.32, 0.05],
-			t: 1.55
-		},
-		{
-			blade: [7, 54, 8],
-			chest: [-26, 14, -2],
-			grip: [-0.07, -0.4, 0.33],
-			hips: [-30, 8, 0],
-			place: [0, -0.1, 0.02],
-			t: 1.8
-		}
+		...Array.map(GET_UP.keys, key => ({...key, t: key.t + 0.78}))
 	],
 	lock: [0, 1.4],
-	loose: 3,
-	lying: true,
 	next: 1.5,
-	out: 0.25,
-	stand: [
-		[0.2, 0.46],
-		[-0.2, 0.36]
-	],
 	steps: [
 		{at: 0.04, foot: 0, high: 0.34, strike: 0, till: 0.32, trail: -20, x: 0.2, yaw: 0.2, z: 0.46},
 		{at: 0.08, foot: 1, high: 0.28, strike: 0, till: 0.37, trail: -14, x: -0.2, yaw: -0.3, z: 0.36},
-		{at: 1.24, foot: 1, high: 0.07, strike: 0, till: 1.48, trail: 28, x: -0.24, yaw: -0.5, z: -0.3},
-		{at: 1.5, foot: 0, high: 0.06, strike: 0, till: 1.7, trail: 28, x: 0.17, z: 0.3}
-	],
-	stiff: 0.9
+		...Array.map(GET_UP.steps, step => ({...step, at: step.at + 0.78, till: step.till + 0.78}))
+	]
 })
 const FALLCUT = motion('fallcut', {
 	blend: 0.07,
@@ -1005,79 +1017,6 @@ const PARRY = motion('parry', {
 	ward: [0.015, 0.3]
 })
 const REBOUND = motion('rebound', REBOUNDING)
-const RISE = motion('rise', {
-	blend: 0.4,
-	dur: 1.06,
-	free: 0.82,
-	grip: 6,
-	keys: [
-		{
-			blade: [-84, 0, 0],
-			chest: [-6, -76, -2],
-			grip: [-0.2, 0.29, 0.1],
-			hips: [-8, -78, 0],
-			look: [0, 36],
-			place: [0, -0.87, -0.46],
-			t: 0
-		},
-		{
-			blade: [-50, 0, 0],
-			chest: [-20, 4, -2],
-			grip: [-0.2, -0.04, 0.42],
-			hips: [-14, -30, 0],
-			look: [0, 10],
-			place: [0, -0.78, -0.27],
-			t: 0.22
-		},
-		{
-			blade: [-18, -30, 0],
-			chest: [-16, 42, 4],
-			grip: [-0.1, -0.12, 0.48],
-			hips: [-18, -8, 0],
-			look: [0, 0],
-			place: [0, -0.6, 0.04],
-			t: 0.42
-		},
-		{
-			blade: [-12, -22, 0],
-			chest: [-18, 44, 4],
-			grip: [-0.1, -0.22, 0.46],
-			hips: [-24, 10, 0],
-			place: [0, -0.42, 0.1],
-			t: 0.58
-		},
-		{
-			blade: [-10, -6, 0],
-			chest: [-22, 38, 4],
-			grip: [-0.1, -0.3, 0.42],
-			hips: [-26, 18, 0],
-			place: [0, -0.32, 0.05],
-			t: 0.77
-		},
-		{
-			blade: [7, 54, 8],
-			chest: [-26, 14, -2],
-			grip: [-0.07, -0.4, 0.33],
-			hips: [-30, 8, 0],
-			place: [0, -0.1, 0.02],
-			t: 1.02
-		}
-	],
-	lock: [0, 0.62],
-	loose: 3,
-	lying: true,
-	next: 0.72,
-	out: 0.25,
-	stand: [
-		[0.2, 0.46],
-		[-0.2, 0.36]
-	],
-	steps: [
-		{at: 0.46, foot: 1, high: 0.07, strike: 0, till: 0.7, trail: 28, x: -0.24, yaw: -0.5, z: -0.3},
-		{at: 0.72, foot: 0, high: 0.06, strike: 0, till: 0.92, trail: 28, x: 0.17, z: 0.3}
-	],
-	stiff: 0.9
-})
 const SLIP = motion('slip', {
 	blend: 0.045,
 	dash: true,
@@ -1186,72 +1125,66 @@ const WARD = motion('ward', {
 	out: 0.3,
 	stiff: 1.1
 })
-const BROKEN = motion('broken', {
-	blend: 0.12,
-	dur: 1.05,
-	free: 0.96,
-	grip: 6,
-	keys: [
-		{
-			blade: [-70, 74, 0],
-			chest: [-46, -18, -6],
-			grip: [-0.24, -0.02, 0.3],
-			hips: [-20, -8, 0],
-			look: [0, -12],
-			place: [0, -0.1, -0.14],
-			t: 0
-		},
-		{
-			blade: [-104, 50, 0],
-			chest: [-58, -10, -9],
-			grip: [-0.27, -0.12, 0.24],
-			hips: [-30, -8, 0],
-			look: [0, 10],
-			place: [0, -0.2, -0.16],
-			t: 0.2
-		},
-		{
-			blade: [-60, -26, 0],
-			chest: [-34, 32, 6],
-			grip: [-0.18, -0.46, 0.36],
-			hips: [-20, 14, 0],
-			look: [0, 34],
-			place: [0, -0.36, -0.02],
-			t: 0.5
-		},
-		{
-			blade: [-54, -20, 0],
-			chest: [-30, 20, 0],
-			grip: [-0.18, -0.44, 0.36],
-			hips: [-24, 8, 0],
-			look: [0, 14],
-			place: [0, -0.28, -0.05],
-			t: 0.8
-		},
-		{
-			blade: [-44, -20, 0],
-			chest: [-22, 30, -4],
-			grip: [-0.18, -0.45, 0.36],
-			hips: [-22, 12, 0],
-			look: [0, 20],
-			place: [0, -0.31, 0],
-			t: 1.1
-		},
-		{
-			blade: [22, 50, 0],
-			chest: [-14, 13, 3],
-			grip: [-0.06, -0.36, 0.4],
-			hips: [-20, 6, 0],
-			look: [0, 0],
-			place: [0, -0.06, 0.02],
-			t: 1.4
-		}
-	],
-	loose: 0.2,
-	next: 0.92,
-	out: 0.35,
-	stiff: 0.75
-})
+export function broken(stretch: number) {
+	return motion('broken', {
+		blend: 0.12,
+		dur: 0.2 + 0.85 * stretch,
+		free: 0.96,
+		grip: 6,
+		keys: [
+			{
+				blade: [-70, 74, 0],
+				chest: [-46, -18, -6],
+				grip: [-0.24, -0.02, 0.3],
+				hips: [-20, -8, 0],
+				look: [0, -12],
+				place: [0, -0.1, -0.14],
+				t: 0
+			},
+			{
+				blade: [-104, 50, 0],
+				chest: [-58, -10, -9],
+				grip: [-0.27, -0.12, 0.24],
+				hips: [-30, -8, 0],
+				look: [0, 10],
+				place: [0, -0.2, -0.16],
+				t: 0.2
+			},
+			{
+				blade: [-60, -26, 0],
+				chest: [-34, 32, 6],
+				grip: [-0.18, -0.46, 0.36],
+				hips: [-20, 14, 0],
+				look: [0, 34],
+				place: [0, -0.36, -0.02],
+				t: 0.2 + 0.3 * stretch
+			},
+			{
+				blade: [-54, -20, 0],
+				chest: [-30, 20, 0],
+				grip: [-0.18, -0.44, 0.36],
+				hips: [-24, 8, 0],
+				look: [0, 14],
+				place: [0, -0.28, -0.05],
+				t: 0.2 + 0.6 * stretch
+			},
+			{
+				blade: [-44, -20, 0],
+				chest: [-22, 30, -4],
+				grip: [-0.18, -0.45, 0.36],
+				hips: [-22, 12, 0],
+				look: [0, 20],
+				place: [0, -0.31, 0],
+				t: 0.2 + 0.9 * stretch
+			},
+			{...FOE_GUARD, t: 0.2 + 1.2 * stretch}
+		],
+		loose: 0.2,
+		next: 0.92,
+		out: 0.35,
+		stiff: 0.75
+	})
+}
 const FOE_DIEBACK = lieBack(-34)
 const CLAMBER = motion('clamber', {
 	blend: 0.14,
@@ -1334,7 +1267,7 @@ const BECKON = motion('beckon', {
 	dur: 1.7,
 	free: 0.3,
 	keys: [
-		GUARD,
+		FOE_GUARD,
 		{
 			blade: [-16, -8, 8],
 			chest: [-8, 20, -2],
@@ -1344,33 +1277,9 @@ const BECKON = motion('beckon', {
 			place: [0, -0.16, 0.02],
 			t: 0.3
 		},
-		{
-			blade: [-16, -34, 8],
-			chest: [-8, 28, -2],
-			grip: [-0.2, -0.5, 0.4],
-			hips: [-10, 12, 0],
-			look: [0, -10],
-			place: [0, -0.16, 0.02],
-			t: 0.46
-		},
-		{
-			blade: [-16, -14, 8],
-			chest: [-8, 22, -2],
-			grip: [-0.2, -0.36, 0.4],
-			hips: [-10, 12, 0],
-			look: [0, -10],
-			place: [0, -0.16, 0.02],
-			t: 0.62
-		},
-		{
-			blade: [-16, -34, 8],
-			chest: [-8, 30, -2],
-			grip: [-0.2, -0.5, 0.4],
-			hips: [-10, 12, 0],
-			look: [0, -10],
-			place: [0, -0.16, 0.02],
-			t: 0.78
-		},
+		{...DIP, t: 0.46},
+		{blade: [-16, -14, 8], chest: [-8, 22, -2], grip: [-0.2, -0.36, 0.4], t: 0.62},
+		{...DIP, t: 0.78},
 		{
 			blade: [-34, -20, 8],
 			chest: [-24, 2, -2],
@@ -1380,24 +1289,7 @@ const BECKON = motion('beckon', {
 			place: [0, -0.1, 0.02],
 			t: 1.05
 		},
-		{
-			blade: [-34, -20, 8],
-			chest: [-24, 2, -2],
-			grip: [-0.22, -0.44, 0.3],
-			hips: [-20, 4, 0],
-			look: [0, -20],
-			place: [0, -0.1, 0.02],
-			t: 1.4
-		},
-		{
-			blade: [7, 54, 8],
-			chest: [-26, 14, -2],
-			grip: [-0.07, -0.4, 0.33],
-			hips: [-30, 8, 0],
-			look: [0, 0],
-			place: [0, -0.1, 0.02],
-			t: 1.7
-		}
+		{...FOE_GUARD, t: 1.7}
 	],
 	loose: 0.7,
 	next: 0.3,
@@ -1415,36 +1307,18 @@ const HOP = motion('hop', {
 	lunge: {far: 2.2, flat: true, from: 0, to: 0.2},
 	next: 0.34
 })
-const FOE_HURT = motion('hurt', {
+// The same recoil, but a longer opening and no input lock.
+const FOE_HURT = {
+	...HURT,
 	blend: 0.13,
 	dur: 0.54,
 	free: 0.44,
 	grip: 6,
-	keys: [
-		{
-			blade: [-44, 56, 0],
-			chest: [0, 0, -2],
-			grip: [-0.12, -0.26, 0.46],
-			hips: [-10, 8, 0],
-			look: [0, 6],
-			place: [0, -0.1, -0.06],
-			t: 0
-		},
-		{
-			blade: [-56, 36, 0],
-			chest: [0, 14, -2],
-			grip: [-0.12, -0.3, 0.48],
-			look: [0, 18],
-			place: [0, -0.2, -0.06],
-			t: 0.18
-		},
-		{blade: [-40, 48, 0], chest: [-18, 14, -2], hips: [-24, 8, 0], place: [0, -0.12, -0.06], t: 0.44}
-	],
-	loose: 0.2,
+	lock: [Infinity, Infinity],
 	next: 0.44,
 	out: 0.42,
 	stiff: 0.65
-})
+} as const
 const REAP = motion('reap', {
 	armour: [0.4, 0.9],
 	bite: [0.73, 0.92],
@@ -1540,8 +1414,6 @@ const REAP = motion('reap', {
 	wear: 60
 })
 const FOE_REBOUND = motion('rebound', {...REBOUNDING, blend: 0.22, dur: 0.62, free: 0.5, next: 0.5})
-const SHORT0 = reel('short0', {left: true, soon: 0.5})
-const SHORT1 = reel('short1', {left: false, soon: 0.5})
 const SLAM = motion('slam', {
 	armour: [0.4, 0.95],
 	bite: [0.77, 0.94],
@@ -1722,21 +1594,13 @@ export const HERO_CARRY = motion('', {
 export const FOE_CARRY = motion('', {
 	even: true,
 	keys: [
-		{
-			blade: [22, 50, 0],
-			chest: [-14, 13, 3],
-			grip: [-0.06, -0.36, 0.4],
-			hips: [-20, 6, 0],
-			look: [0, 0],
-			place: [0, -0.06, 0.02],
-			t: 0
-		},
+		FOE_GUARD,
 		{blade: [-20, 24, 0], chest: [-14, 18, 3], grip: [-0.06, -0.42, 0.4], t: 0.5},
 		{blade: [-40, 14, 0], chest: [-14, 22, 3], grip: [-0.06, -0.44, 0.4], t: 1}
 	]
 })
 const HAUL = motion('haul', HANGING)
-const TOW = motion('tow', HANGING)
+const TOW = {...HAUL, name: 'tow'}
 // He draws somebody to him: the left shoulder goes to the rope, then all his weight goes back from it.
 const TUG = motion('tug', {
 	blend: 0.07,
@@ -1793,9 +1657,9 @@ export const HERO_MOTIONS = {
 	tug: TUG,
 	ward: WARD
 }
-export const FOE_MOTIONS = {
+export const COMMON = {
 	beckon: BECKON,
-	broken: BROKEN,
+	broken: broken(1),
 	clamber: CLAMBER,
 	die: DIE,
 	dieback: FOE_DIEBACK,
@@ -1803,15 +1667,11 @@ export const FOE_MOTIONS = {
 	hop: HOP,
 	hurt: FOE_HURT,
 	leap: LEAP,
-	reap: REAP,
 	rebound: FOE_REBOUND,
 	rise: RISE,
-	short0: SHORT0,
-	short1: SHORT1,
-	slam: SLAM,
 	stagger0: STAGGER0,
 	stagger1: STAGGER1,
-	sweep: SWEEP,
 	thud: THUD,
 	tow: TOW
 }
+export const FOE_MOTIONS = {...COMMON, reap: REAP, slam: SLAM, sweep: SWEEP}

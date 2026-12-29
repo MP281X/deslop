@@ -16,7 +16,7 @@ import type {AdminSheetHost} from '#menu/sheet.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
 import type {Engine, RenderStateOptions} from '#render/engine.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
-import type {KindName} from '#rules/body.ts'
+import type {EnemyName} from '#rules/body.ts'
 import type {Land} from '#rules/land.ts'
 import type {Manner} from '#rules/mind.ts'
 import type {Solid} from '#rules/solid.ts'
@@ -140,7 +140,7 @@ export class Door {
 						this.lastManner = manner
 						this.admin?.adminAction(AdminAction.cases.Stance.make({manner}))
 					},
-					spawnEnemy: (kind: typeof KindName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
+					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
 					stopBenchmark: () => {
 						this.stopBenchmark()
 					},

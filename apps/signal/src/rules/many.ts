@@ -4,7 +4,7 @@ import {Array, Filter, Function, Number, Option, Predicate, Record, String, Stru
 import type {ActorView} from './actor.ts'
 import type {Blade} from './blade.ts'
 import {Blow} from './blow.ts'
-import {ENEMY_KINDS, HERO_KIND} from './body.ts'
+import {ENEMY_KINDS, HERO_KIND, enemyAt} from './body.ts'
 import type {Kind} from './body.ts'
 import {CagedMind} from './caged-mind.ts'
 import {Chronicle} from './events.ts'
@@ -70,7 +70,7 @@ export function moveOf(name: string) {
 }
 
 function kindOf(slot: number, kind: number) {
-	return slot < FRIENDS ? HERO_KIND : (ENEMY_KINDS[kind] ?? ENEMY_KINDS[0])
+	return slot < FRIENDS ? HERO_KIND : enemyAt(kind)
 }
 
 // One place in the lobby and whoever stands there.

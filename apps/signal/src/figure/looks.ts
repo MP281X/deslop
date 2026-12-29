@@ -7,7 +7,6 @@ import rest from './rest.json' with {type: 'json'}
 import type {Band} from './ribbon.ts'
 import type {Cut} from './sheet.ts'
 
-import type {KindName} from '#rules/body.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Everything that makes a kind of body look as it does.
@@ -23,69 +22,6 @@ export type Look = {
 	readonly shoulders: number
 }
 
-export const CAGED_LOOK: Look = {
-	bands: [
-		{
-			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
-			length: 0.256,
-			name: 'neck',
-			phase: 0,
-			to: Option.some({bone: 4, x: 0, y: 0.1, z: -0.02}),
-			width: 0.04
-		},
-		{
-			from: {bone: 0, x: 0.11, y: -0.3, z: 0},
-			length: 0.56,
-			name: 'legL',
-			phase: 4,
-			to: Option.some({bone: 13, x: 0, y: -0.24, z: -0.02}),
-			width: 0.0425
-		},
-		{
-			from: {bone: 0, x: -0.11, y: -0.3, z: 0},
-			length: 0.56,
-			name: 'legR',
-			phase: 5.3,
-			to: Option.some({bone: 14, x: 0, y: -0.24, z: -0.02}),
-			width: 0.0425
-		},
-		{
-			from: {bone: 2, x: 0.1, y: 0.2, z: -0.14},
-			length: 0.72,
-			name: 'tailA',
-			phase: 6,
-			to: Option.none(),
-			width: 0.0425
-		},
-		{
-			from: {bone: 0, x: -0.1, y: 0.1, z: -0.13},
-			length: 0.64,
-			name: 'tailB',
-			phase: 7.7,
-			to: Option.none(),
-			width: 0.04
-		}
-	],
-	cage: Option.some([0, 1.5, 0.03]),
-	cuts: {
-		coat: {
-			bone: 2,
-			closed: false,
-			cols: 16,
-			drag: 1.8,
-			flat: 0,
-			hits: [0, 1, 2, 4, 5, 6, 7, 8, 9, 10],
-			joint: [0, 1.492, -0.01368],
-			rest: rest.caged.coat,
-			rows: 7,
-			stray: 0.6
-		}
-	},
-	joints: rest.caged.joints,
-	pack: CAGED_PACK,
-	shoulders: 0.0965
-}
-
 const FOE_COAT: Cut = {
 	bone: 2,
 	closed: false,
@@ -99,8 +35,43 @@ const FOE_COAT: Cut = {
 	stray: 0.5
 }
 
+// The same five ties on both coats. Keep the thicker strands behind the apron.
+function ribbons(neck: Band, leg: {readonly from: number; readonly to: number; readonly width: number}, tail: number) {
+	function shin(side: number) {
+		return {
+			from: {bone: 0, x: side * 0.11, y: -0.3, z: leg.from},
+			length: 0.56,
+			name: side > 0 ? 'legL' : 'legR',
+			phase: side > 0 ? 4 : 5.3,
+			to: Option.some({bone: side > 0 ? 13 : 14, x: 0, y: -0.24, z: leg.to}),
+			width: leg.width
+		} satisfies Band
+	}
+	return [
+		neck,
+		shin(1),
+		shin(-1),
+		{
+			from: {bone: 2, x: 0.1, y: 0.2, z: -0.14},
+			length: tail * 1.125,
+			name: 'tailA',
+			phase: 6,
+			to: Option.none(),
+			width: neck.width * 1.0625
+		},
+		{
+			from: {bone: 0, x: -0.1, y: 0.1, z: -0.13},
+			length: tail,
+			name: 'tailB',
+			phase: 7.7,
+			to: Option.none(),
+			width: neck.width
+		}
+	] satisfies readonly Band[]
+}
+
 export const FOE_LOOK: Look = {
-	bands: [
+	bands: ribbons(
 		{
 			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
 			length: 0.544,
@@ -109,45 +80,43 @@ export const FOE_LOOK: Look = {
 			to: Option.some({bone: 4, x: 0, y: 0.1, z: 0.05}),
 			width: 0.076
 		},
-		// Behind the thigh, never through the apron.
-		{
-			from: {bone: 0, x: 0.11, y: -0.3, z: -0.07},
-			length: 0.56,
-			name: 'legL',
-			phase: 4,
-			to: Option.some({bone: 13, x: 0, y: -0.24, z: -0.07}),
-			width: 0.056525
-		},
-		{
-			from: {bone: 0, x: -0.11, y: -0.3, z: -0.07},
-			length: 0.56,
-			name: 'legR',
-			phase: 5.3,
-			to: Option.some({bone: 14, x: 0, y: -0.24, z: -0.07}),
-			width: 0.056525
-		},
-		{
-			from: {bone: 2, x: 0.1, y: 0.2, z: -0.14},
-			length: 1.215,
-			name: 'tailA',
-			phase: 6,
-			to: Option.none(),
-			width: 0.08075
-		},
-		{
-			from: {bone: 0, x: -0.1, y: 0.1, z: -0.13},
-			length: 1.08,
-			name: 'tailB',
-			phase: 7.7,
-			to: Option.none(),
-			width: 0.076
-		}
-	],
+		{from: -0.07, to: -0.07, width: 0.056525},
+		1.08
+	),
 	cage: Option.none(),
 	cuts: {coat: FOE_COAT},
 	joints: rest.foe.joints,
 	pack: FOE_PACK,
 	shoulders: 0.085
+}
+
+export const CAGED_LOOK: Look = {
+	bands: ribbons(
+		{
+			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
+			length: 0.256,
+			name: 'neck',
+			phase: 0,
+			to: Option.some({bone: 4, x: 0, y: 0.1, z: -0.02}),
+			width: 0.04
+		},
+		{from: 0, to: -0.02, width: 0.0425},
+		0.64
+	),
+	cage: Option.some([0, 1.5, 0.03]),
+	cuts: {
+		coat: {
+			...FOE_COAT,
+			flat: 0,
+			hits: [0, 1, 2, 4, 5, 6, 7, 8, 9, 10],
+			joint: [0, 1.492, -0.01368],
+			rest: rest.caged.coat,
+			stray: 0.6
+		}
+	},
+	joints: rest.caged.joints,
+	pack: CAGED_PACK,
+	shoulders: 0.0965
 }
 
 // The first enemy's coat and ribbons on a taller body, half of which is only drawn.
@@ -262,18 +231,7 @@ export const TORN_LOOK: Look = {
 	bands: [],
 	cage: Option.none(),
 	cuts: {
-		coat: {
-			bone: 2,
-			closed: false,
-			cols: 16,
-			drag: 2.6,
-			flat: 0,
-			hits: [],
-			joint: [0, 1.457, -0.01368],
-			rest: rest.torn.coat,
-			rows: 7,
-			stray: 0.75
-		}
+		coat: {...FOE_COAT, drag: 2.6, flat: 0, hits: [], joint: [0, 1.457, -0.01368], rest: rest.torn.coat, stray: 0.75}
 	},
 	joints: rest.torn.joints,
 	pack: TORN_PACK,
@@ -292,17 +250,3 @@ export const DOORMAN_LOOK: Look = {
 
 // The ground his door has broken. It stands nowhere and wears nothing.
 export const PAVING_LOOK: Look = {...DOORMAN_LOOK, joints: [], pack: PAVING_PACK}
-
-export const LOOKS: Readonly<Record<typeof KindName.Type, Look>> = {
-	caged: CAGED_LOOK,
-	doorman: DOORMAN_LOOK,
-	first: FOE_LOOK,
-	half: HALF_LOOK,
-	hero: HERO_LOOK,
-	torn: TORN_LOOK
-}
-
-// All that is to be here before somebody of a kind can be seen.
-export function looksOf(name: typeof KindName.Type) {
-	return name === 'doorman' ? [LOOKS[name], PAVING_LOOK] : [LOOKS[name]]
-}

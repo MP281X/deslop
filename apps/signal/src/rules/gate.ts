@@ -54,8 +54,12 @@ export class Gate {
 		if (this.door.rebounds) this.rebound()
 		const act: Act = this.me.act
 		if (Array.isReadonlyArrayNonEmpty(this.me.contact.close)) this.door.unpin()
-		if (String.isNonEmpty(act.def.gate) && act.t >= act.def.bite[0] && act.t <= act.def.bite[1]) this.swing(act, others)
-		else this.rests(act, others)
+		if (String.isNonEmpty(act.def.gate) && act.t >= act.def.bite[0] && act.t <= act.def.bite[1]) {
+			this.swing(act, others)
+		} else {
+			this.me.spares(others)
+			this.me.fast = 0
+		}
 		if (this.me.dead) return
 		const pressing =
 			this.me.act.def.gate === 'down' &&
@@ -79,13 +83,6 @@ export class Gate {
 		this.chronicle.say('wall', this.me, {along: UP, at: this.door.held}).thing = 'door'
 		this.me.start('rebound', {from: this.me.act.name})
 		this.me.slow = 0.065
-	}
-
-	private rests(act: Act, others: readonly Fighter[]) {
-		this.me.spares(others)
-		const falls = act.def.gate === 'down' && !act.boom
-		if (this.me.fast > 0 && !falls) this.chronicle.say('cutend', this.me, {at: this.door.tip})
-		this.me.fast = 0
 	}
 
 	private swing(act: Act, others: readonly Fighter[]) {

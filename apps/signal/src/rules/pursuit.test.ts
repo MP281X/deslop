@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableRef, Option} from 'effect'
+import {Array, Function, MutableRef, Option, Struct} from 'effect'
 
 import {Mark, readFrame, writeFrame} from './frame.ts'
 import {Game} from './game.ts'
@@ -70,8 +70,7 @@ describe('a hero out of reach', () => {
 	})
 })
 
-function charge(z: number) {
-	const land = createTestLand()
+function charge(z: number, land = createTestLand()) {
 	const fight = new Many({land, seed: 1})
 	fight.join(0, land.start.hero)
 	fight.join(FRIENDS, {...land.start.foe, z})
@@ -86,6 +85,14 @@ function charge(z: number) {
 }
 
 describe('a fully charged blade', () => {
+	it('stops at a thin wall even when the grip reaches past it', () => {
+		const wall = makeBox({hx: 2, hz: 0.05, x: 0, y0: 0, y1: 3, z: 1})
+		const fight = charge(2.05, {...createTestLand(), near: () => [wall]})
+		advance(fight, HZ)
+		const foe = Option.getOrThrow(fight.fighter(FRIENDS))
+		assert.strictEqual(foe.hp, foe.full)
+	})
+
 	// Against this stance the last centimetre of the sweep lies between 4.18 and 4.19 metres.
 	it.each([1.8, 4.18, 4.19, 6])('only hits within the lunging sweep at %s metres, including on replay', z => {
 		const fight = charge(z)
@@ -103,10 +110,10 @@ describe('a fully charged blade', () => {
 			assert.strictEqual(release.power, 3)
 			assert.closeTo(hero.place.z, z === 1.8 ? 0.05 : 1.8, 0.06)
 			assert.strictEqual(foe.full - foe.hp, contact ? 33 : 0)
-			assert.strictEqual(
-				Array.countBy(game.events.list, event => event.n === 'hit'),
-				contact ? 1 : 0
-			)
+			const hits = Array.filter(game.events.list, event => event.n === 'hit')
+			assert.strictEqual(hits.length, contact ? 1 : 0)
+			assert.isFalse(Array.some(game.events.list, event => event.n === 'cut' && event.source === 0))
+			assert.isTrue(Array.every(hits, Struct.get('full')))
 		}
 		assert.deepStrictEqual(checkpoint(replay), checkpoint(fight))
 	})

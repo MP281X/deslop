@@ -1,5 +1,5 @@
 // What a move wants of the body: a few poses at a few moments. How it gets there is the body's own affair.
-import {Array, Number, Option, Predicate, Schema} from 'effect'
+import {Array, Function, Number, Option, Predicate, Schema} from 'effect'
 
 import {exactSin} from './exact.ts'
 import type {Vec3} from './math.ts'
@@ -162,16 +162,6 @@ export type WholeKey = PoseShape & Partial<FreeHand> & {readonly t: number}
 export type KeyShapes = readonly [WholeKey, ...KeyShape[]]
 export type Key = {readonly pose: Pose; readonly t: number}
 
-// Every key with all it leaves unsaid.
-export function wholeKeys(keys: KeyShapes) {
-	const [first, ...later] = keys
-	const [, rest] = Array.mapAccum(later, first, (before: WholeKey, shape) => {
-		const whole = {...before, ...shape}
-		return [whole, whole]
-	})
-	return [first, ...rest] as const
-}
-
 export type Keyed = readonly [Key, ...Key[]]
 
 function trackOf(keys: Keyed, read: (key: Key) => Vec) {
@@ -192,8 +182,12 @@ export class Keys {
 	private readonly place: Track
 
 	constructor(shapes: KeyShapes, options: {readonly even: boolean}) {
-		const [first, ...rest] = Array.map(wholeKeys(shapes), whole => ({pose: pose(whole), t: whole.t}))
-		const keys: Keyed = [first, ...rest]
+		const [first, ...later] = shapes
+		const [, rest] = Array.mapAccum(later, first, (before: WholeKey, shape) => {
+			const whole = {...before, ...shape}
+			return [whole, {pose: pose(whole), t: whole.t}]
+		})
+		const keys: Keyed = [{pose: pose(first), t: first.t}, ...rest]
 		this.even = options.even
 		this.poses = keys
 		this.blade = trackOf(keys, key => key.pose.blade)
@@ -390,10 +384,10 @@ const STILL: Traits = {
 }
 
 export type Motion = Traits & {
+	// Fit a shared track to this grip after sampling, without duplicating its curves.
+	readonly fit: (out: Pose, move: Motion, time: number) => void
 	readonly keys: Keys
 	readonly name: string
-	// What it was made of, for a body that does the same in its own way.
-	readonly shape: MotionOptions
 	// Where the feet stand once the first of them has gone.
 	readonly stand: Option.Option<readonly [Pair, Pair]>
 	readonly stands: number
@@ -405,9 +399,9 @@ export function motion(name: string, shape: MotionOptions): Motion {
 	return {
 		...STILL,
 		...shape,
+		fit: Function.constVoid,
 		keys: new Keys(shape.keys, {even: shape.even ?? false}),
 		name,
-		shape,
 		stand: Option.fromUndefinedOr(shape.stand),
 		stands: shape.steps?.[0]?.at ?? -Infinity
 	}

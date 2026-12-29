@@ -216,6 +216,7 @@ export class Bearing {
 	// Of a move: the pose of its moment, trembling when it is held back for long.
 	private ask(act: Act) {
 		act.def.keys.write(this.wish, act.t)
+		act.def.fit(this.wish, act.def, act.t)
 		if (act.held > 0) {
 			const share = smaller(1, act.held) * (act.def.pin ? 0.3 : 1)
 			this.wish.place.y -= 0.03 * share

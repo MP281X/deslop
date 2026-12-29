@@ -76,26 +76,21 @@ export class Swing {
 		this.along.set(this.way)
 		if (this.gone > 1e-6) this.along.unit()
 		if (this.me.fast > 0) this.dodges(act, others)
-		if (this.me.fast > 0 && was <= 0) {
-			this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power, share: 0})
-		}
-		if (this.me.fast <= 0 && was > 0) this.stops()
+		this.announce()
 		this.passes(act, others, was)
 		this.quake(act, speed)
 		if (falls) this.flop(act, others)
-		this.lets(act)
 	}
 
-	// The loaded blow is told once, as he lets it go.
-	private lets(before: Act) {
+	private announce() {
 		const act: Act = this.me.act
-		if (before !== act || act.name !== 'heavy' || !act.let || act.told) return
-		act.told = true
-		this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
-	}
-
-	private stops() {
-		this.chronicle.say('cutend', this.me, {along: this.along, at: this.me.blade.tip})
+		// The tip can cross the speed threshold several times in one stroke.
+		// A charged swing is already announced on release.
+		if (!act.told && (act.name === 'heavy' ? act.let : this.me.fast > 0)) {
+			act.told = true
+			if (act.name === 'heavy') this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
+			else this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power, share: 0})
+		}
 	}
 
 	private passes(act: Act, others: readonly Fighter[], was: number) {
@@ -244,7 +239,6 @@ export class Swing {
 		this.me.blade.halt(before, 'rebound')
 		this.me.slow = larger(this.me.slow, power > 5 ? 0.07 : 0.045)
 		this.me.fast = 0
-		this.stops()
 	}
 
 	// It stops where it runs into something, and scrapes along the rest.
@@ -291,6 +285,10 @@ export class Swing {
 		const thick = part.radius + (this.me.kind.foe ? EDGE : EDGE + 0.06)
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick
 		if (gap >= 0 || this.near.along >= this.end) return
+		// A lunge can put even the hilt beyond a thin wall. The sweep starts at the hilt.
+		for (const solid of this.me.contact.close) {
+			if (!solid.prop && this.cut.through(solid, this.me.rig.chest.at, this.root)) return
+		}
 		if (foe.isEdgeTo(this.me)) {
 			this.slip(foe, share)
 			return

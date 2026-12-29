@@ -1,11 +1,10 @@
-// Everybody who is to be seen, in his cloth, where the picture has him.
 import {MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
 import {Paving} from './paving.ts'
 import type {FriendsSession} from './play.ts'
 
 import {Drapes} from '#figure/drapes.ts'
-import {LOOKS} from '#figure/looks.ts'
+import {ROSTER} from '#figure/roster.ts'
 import type {Spot} from '#hands/lens.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
@@ -119,7 +118,7 @@ export class Actors {
 				pose.ink = one.ink
 				pose.light *= 1 - one.ink
 				this.marks(one, pose, farSq)
-				this.cast.write(one.nth, LOOKS[one.body.kind.name], pose)
+				this.cast.write(one.nth, ROSTER[one.body.kind.name].look, pose)
 			}
 		}
 		const heroFound = Option.getOrUndefined(hero.current)
@@ -186,7 +185,7 @@ export class Actors {
 	}
 
 	private shine(one: Standing, pose: ActorPose) {
-		const at = Option.getOrUndefined(LOOKS[one.body.kind.name].cage)
+		const at = Option.getOrUndefined(ROSTER[one.body.kind.name].look.cage)
 		if (Predicate.isUndefined(at)) return
 		const [x, y, z] = at
 		// From the chest's row of the pose, and the way it is turned.

@@ -65,7 +65,7 @@ export class Blade {
 			this.warning = NAMES[event.move] ?? ''
 			this.duration = larger(0.08, event.ms / 1000)
 			this.left = this.duration
-		} else if (event.n === 'hit' || event.n === 'deep') {
+		} else if (event.n === 'hit') {
 			this.sweep.touch()
 		} else if ((event.n === 'wall' && NAMES[event.move] !== 'body') || event.n === 'block' || event.n === 'parry') {
 			this.sweep.quiet(this.owner)
