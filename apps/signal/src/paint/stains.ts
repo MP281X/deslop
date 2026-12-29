@@ -65,8 +65,8 @@ export class Stains {
 		}
 	}
 
-	private round(kind: number, radius: number, life: number, strength = 0.92, bend = 0) {
-		this.under(this.from, ALONG, {bend, kind, life, long: radius, strength, wait: 0, wide: radius})
+	private round(kind: number, radius: number, life: number, strength = 0.92) {
+		this.under(this.from, ALONG, {bend: 0, kind, life, long: radius, strength, wait: 0, wide: radius})
 	}
 	private stepRing(event: WireEvent, frame: Picture, options: {readonly wading: boolean}) {
 		if (!options.wading && !(event.power > 0.5 && wet(this.noise, event.x, event.z, frame.clock))) return
@@ -153,7 +153,16 @@ export class Stains {
 			if (slot === one.body.slot) {
 				if (event.n === 'broken' || (event.n === 'stagger' && frame.calm)) {
 					this.from.put(one.at.x, Number.increment(one.at.y), one.at.z)
-					this.round(STAIN.crack, 0.78, 1.5, 1, 1)
+					this.way.put(Math.cos(frame.cam[3]), 0, -Math.sin(frame.cam[3]))
+					this.under(this.from, this.way, {
+						bend: 1,
+						kind: STAIN.crack,
+						life: 1.5,
+						long: 0.82,
+						strength: 1,
+						wait: 0,
+						wide: 0.24
+					})
 				} else if (event.n === 'dash' || event.n === 'dashend') {
 					this.skid(event, one.at.y)
 				} else {

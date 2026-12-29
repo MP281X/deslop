@@ -53,7 +53,7 @@ class Nib {
 			const x = p.xView - last.xView
 			const y = p.yView - last.yView
 			const length = Math.hypot(x, y)
-			if (length < 0.003) return
+			if (length < (this.count === 1 ? 0.032 : 0.003)) return
 			const angle = Math.atan2(y, x)
 			if (this.count === 1) {
 				this.low = angle
@@ -94,7 +94,7 @@ class Nib {
 		const tail = this.sample(Number.decrement(this.count))
 		const head = this.sample(0)
 		const chord = Math.hypot(tail.xView - head.xView, tail.yView - head.yView)
-		const alpha = (1 - fade) * smooth(chord, 0.025, 0.085)
+		const alpha = (1 - fade) * smooth(chord, 0.016, 0.06)
 		if (alpha <= 0) return
 		pen.direction((this.low + this.high + Math.PI) / 2, this.side)
 		const limit = (chord * 0.072) / (1 + 0.24 * (this.high - this.low))

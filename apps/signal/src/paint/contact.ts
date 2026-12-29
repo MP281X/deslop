@@ -20,8 +20,10 @@ export class Contact {
 		const share = clamp(this.point.difference(at, sweep.base).dot(blade) / (size === 0 ? 1 : size))
 		this.last.set(at)
 		const back = {left: [1.95, 2.35, 2.3][weight] ?? 2.35, started: false}
-		sweep.contact((base, tip) => {
-			this.point.between(base, tip, share)
+		// Ease from the moving tip into the struck part. A near-hilt hit
+		// alone can have almost no travel when viewed down the blade.
+		sweep.contact((base, tip, ago) => {
+			this.point.between(base, tip, share + (1 - share) * smaller(1, ago / 0.05))
 			if (!back.started && this.point.dot(dir) - at.dot(dir) > -0.02) return true
 			const distance = this.point.distance(this.last)
 			if (distance < 0.02) return true

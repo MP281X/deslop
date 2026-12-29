@@ -57,12 +57,12 @@ export class Sweep {
 		return this.history[index % HOLD] ?? this.now
 	}
 
-	backwards(visit: (base: Vec, tip: Vec) => boolean, since = this.start, from = 0, end = this.finish) {
+	backwards(visit: (base: Vec, tip: Vec, at: number) => boolean, since = this.start, from = 0, end = this.finish) {
 		const cursor = {i: end}
 		while (cursor.i > larger(since, this.count - HOLD)) {
 			cursor.i = Number.decrement(cursor.i)
 			const edge = this.edge(cursor.i)
-			if (edge.at < from || !visit(edge.base, edge.tip)) break
+			if (edge.at < from || !visit(edge.base, edge.tip, edge.at)) break
 		}
 	}
 	private remember(at: number) {
@@ -85,6 +85,7 @@ export class Sweep {
 		// A hit can arrive before the first fast pose. Keep its actual lead-in
 		// separately from the interval exposed as a visible sweep.
 		this.remember(clock)
+		if (owner.mark !== this.hush) this.hush = -1
 		const fast = owner.fast > 0 && this.hush !== owner.mark
 		if (fast && !this.live) this.begin(owner)
 		if (this.live) {
@@ -98,8 +99,9 @@ export class Sweep {
 		}
 		this.touched += dt
 	}
-	contact(visit: (base: Vec, tip: Vec) => boolean) {
-		this.backwards(visit, 0, this.edge(Number.decrement(this.count)).at - 0.115, this.count)
+	contact(visit: (base: Vec, tip: Vec, ago: number) => boolean) {
+		const now = this.edge(Number.decrement(this.count)).at
+		this.backwards((base, tip, at) => visit(base, tip, now - at), 0, now - 0.115, this.count)
 	}
 	private begin(owner: Fighter) {
 		this.live = true
