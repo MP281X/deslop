@@ -80,18 +80,21 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 			y: (grid[Number.increment(start * 10)] ?? 0) / 512
 		}
 	})
-	function ground(x: number, z: number) {
+	function sand(x: number, z: number) {
 		const u = clamp(x / 0.8 + 25, 0, 50)
 		const v = clamp(z / 0.8 + 25, 0, 50)
 		const i = smaller(49, Math.floor(u))
 		const j = smaller(49, Math.floor(v))
 		const a = u - i
 		const b = v - j
-		const level = MutableRef.make(
+		return (
 			height(i, j) * (1 - larger(a, b)) +
-				height(Number.increment(i), Number.increment(j)) * smaller(a, b) +
-				Math.abs(a - b) * (a > b ? height(Number.increment(i), j) : height(i, Number.increment(j)))
+			height(Number.increment(i), Number.increment(j)) * smaller(a, b) +
+			Math.abs(a - b) * (a > b ? height(Number.increment(i), j) : height(i, Number.increment(j)))
 		)
+	}
+	function ground(x: number, z: number) {
+		const level = MutableRef.make(sand(x, z))
 		for (const shelf of shelves) {
 			if (level.current < shelf.y && z >= shelf.low && z <= shelf.high && shelf.contains(x, z)) {
 				level.current = shelf.y
@@ -172,5 +175,5 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	}
 	const curtain = yield* part(falls)
 	const cards = yield* part(foliage)
-	return {falls: curtain, foliage: cards, image, land: {...land, places, solids}, shore: chart.shore, terrain}
+	return {falls: curtain, foliage: cards, image, land: {...land, places, solids}, sand, shore: chart.shore, terrain}
 })

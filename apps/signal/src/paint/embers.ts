@@ -5,9 +5,11 @@ import {DYE, MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 
 import type {Standing} from '#hands/subject.ts'
+import type {Environment} from '#render/environment.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
+import {WIND_UNIT} from '#rules/weather.ts'
 
 const MOST = 64
 // Metres from the eye beyond which none is drawn.
@@ -69,21 +71,21 @@ export class Embers {
 		}
 	}
 
-	draw(wall: number) {
+	draw(environment: Environment) {
 		for (const ember of this.all) {
-			const t = wall - ember.born
-			if (Number.between(t, {maximum: ember.life, minimum: 0})) this.glow(ember, t)
+			const t = environment.time - ember.born
+			if (Number.between(t, {maximum: ember.life, minimum: 0})) this.glow(ember, t, environment)
 		}
 	}
 
-	private glow(ember: Ember, t: number) {
+	private glow(ember: Ember, t: number, environment: Environment) {
 		const old = t / ember.life
-		const sway = 0.1 * Math.sin(t * 9 + ember.seed * 40)
+		const drift = environment.wind(ember.at.x, ember.at.z, t * 0.5) * t * t
 		const slows = t * (1 - 0.35 * old)
 		this.at.put(
-			ember.at.x + ember.way.x * slows + sway,
+			ember.at.x + ember.way.x * slows + WIND_UNIT.x * drift,
 			ember.at.y + ember.way.y * t,
-			ember.at.z + ember.way.z * slows - sway * 0.6
+			ember.at.z + ember.way.z * slows + WIND_UNIT.z * drift
 		)
 		if (this.at.distance(this.pen.eye) > SEEN) return
 		const long = (0.022 + 0.03 * ember.seed) * (1 - 0.7 * old)

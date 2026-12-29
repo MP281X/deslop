@@ -125,10 +125,11 @@ export class Ribbon extends Knots {
 		const fall = (3.2 + 6.6 * air.slack) * square
 		const slow = air.time * 3.1 + this.band.phase
 		const quick = air.time * 2.3 + this.band.phase * 2
-		const s1 = Math.sin(slow) * 5 * live
-		const c1 = Math.cos(slow) * 5 * live
-		const s2 = Math.sin(quick) * 4 * live
-		const c2 = Math.cos(quick) * 4 * live
+		const flutter = live * Math.abs(air.wind.x)
+		const s1 = Math.sin(slow) * flutter
+		const c1 = Math.cos(slow) * flutter
+		const s2 = Math.sin(quick) * flutter
+		const c2 = Math.cos(quick) * flutter
 		const wx = air.wind.x * 1.5 * live
 		const wy = air.wind.y * 1.5 * live - fall
 		const wz = air.wind.z * 1.5 * live

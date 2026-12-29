@@ -1,7 +1,6 @@
-import {bone} from './trail.ts'
-
+import {soles} from '#render/cast.ts'
 import {clamp, forRange} from '#rules/math.ts'
-import {Vec} from '#rules/vector.ts'
+import type {Vec} from '#rules/vector.ts'
 
 const EMPTY = new Float32Array(48)
 
@@ -9,8 +8,6 @@ const EMPTY = new Float32Array(48)
 // Each contact gives way to the next, then rebounds once behind the player.
 export class Brush {
 	readonly words = new Float32Array(48)
-	private readonly left = new Vec()
-	private readonly right = new Vec()
 	private readonly times = new Float64Array(4)
 	private last = -Infinity
 	private striking = false
@@ -39,9 +36,7 @@ export class Brush {
 				if (this.words[at] !== 0) this.words[at] = weight
 			}
 		})
-		bone(pieces, 15, 0.12, this.left)
-		bone(pieces, 16, 0.12, this.right)
-		this.words.set([this.left.x, this.left.y, this.left.z, 1, this.right.x, this.right.y, this.right.z, 1])
+		this.words.set(soles(pieces))
 		if (this.striking) this.words.set([tip.x, tip.y, tip.z, 1], 8)
 	}
 }

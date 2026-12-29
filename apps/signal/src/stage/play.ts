@@ -316,7 +316,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		yield* Effect.gen(function* () {
 			const program = yield* Fiber.join(brushes)
 			const start = performance.now()
-			paint.current = Option.some(yield* program.makeEffects(engine, lagoon.land, lagoon.terrain))
+			paint.current = Option.some(yield* program.makeEffects(engine, lagoon))
 			timed('effects', start)
 		}).pipe(Effect.ignore({log: 'Warn', message: 'Effects failed to initialize'}), Effect.forkScoped)
 		const distant = yield* pipe(
@@ -386,6 +386,17 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			return Option.flatMap(door.line, session => session.player())
 		}
 		const sheet: Sheet = world.sheet
+		// What the next picture still has to show.
+		const unseen: {events: readonly WireEvent[]; seconds: number} = {events: [], seconds: 0}
+		const environment = lagoon.environment
+		const visibility = {resumed: false}
+		document.addEventListener(
+			'visibilitychange',
+			() => {
+				visibility.resumed = true
+			},
+			{signal: yield* Effect.abortSignal}
+		)
 		const frame = {
 			begin(frameStart: number, dt: number) {
 				sheet.picture(world.hands.edges, frameStart, dt, {device: world.hands.device, shown: options.watch.shown})
@@ -451,6 +462,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				options.watch.mark(Step.Sound)
 				return events
 			},
+			// Do not replay a hidden tab's impacts on return. Keep the attack
+			// warnings and the end of an ink cut, which change persistent state.
+			history(dt: number) {
+				const resumed = visibility.resumed || dt > 500
+				visibility.resumed = document.hidden
+				const events = resumed
+					? Array.filter(unseen.events, event => event.n === 'white' || event.n === 'red' || event.n === 'critend')
+					: unseen.events
+				const seconds = Number.min(unseen.seconds, 0.1)
+				unseen.events = []
+				unseen.seconds = 0
+				return {events, resumed, seconds}
+			},
 			hold(now: number, dt: number) {
 				return options.watch.full || accent.hold(now, dt)
 			},
@@ -500,8 +524,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				width: canvas.width
 			}
 		})
-		// What the next picture still has to show.
-		const unseen: {events: readonly WireEvent[]; seconds: number} = {events: [], seconds: 0}
 		function stepFrame(picture: number) {
 			// Do not run a solo stand-in while the join stream waits for a seat.
 			if (frame.line()) {
@@ -593,15 +615,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				options.watch.end()
 				return
 			}
-			const happened = unseen.events
+			const batch = frame.history(dt)
+			const happened: readonly WireEvent[] = batch.events
+			const since: number = batch.seconds
+			environment.step(frameStart / 1000, focus, standing, happened, {calm: calm.matches, resumed: batch.resumed})
 			const slot = Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot})
 			const punch = accent.punch(happened, slot, frameStart)
-			const since = unseen.seconds
-			unseen.events = []
-			unseen.seconds = 0
 			const eye = new Vec(cam[0], cam[1], cam[2])
 			const clothSubsteps = world.actors.show(standing, eye, since, {
 				calm: calm.matches,
+				environment,
 				events: happened,
 				now: frameStart,
 				session: door.line
@@ -633,24 +656,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						aspect,
 						calm: calm.matches,
 						cam,
-						clock: focus.seconds,
+						environment,
 						events: happened,
 						pose: nth => world.actors.pose(nth),
 						seconds: since,
 						slot,
 						standing,
-						wall: frameStart / 1000
+						wall: environment.time
 					})
 			})
 			options.watch.mark(Step.Effects)
-			lagoon.landmark.step(
-				Option.exists(player, one => one.me.alt <= 0.04 && !one.me.toeCaught)
-					? Array.filter(happened, event => event.source === slot && event.n === 'step')
-					: [],
-				focus,
-				frameStart / 1000,
-				{calm: calm.matches}
-			)
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
@@ -674,7 +689,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					punch,
 					sink: sheet.sink
 				},
-				time: frameStart / 1000
+				time: environment.time
 			})
 			const handed = options.watch.hands()
 			options.watch.mark(Step.Draw)

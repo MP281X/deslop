@@ -9,6 +9,7 @@ import type {Spot} from '#hands/lens.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {ActorPose, CastRenderer} from '#render/cast.ts'
+import type {Environment} from '#render/environment.ts'
 import type {Body} from '#rules/body.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, f32, f64} from '#rules/math.ts'
@@ -87,6 +88,7 @@ export class Actors {
 		seconds: number,
 		line: {
 			readonly calm: boolean
+			readonly environment: Environment
 			readonly events: readonly WireEvent[]
 			readonly now: number
 			readonly session: Option.Option<FriendsSession>
@@ -109,7 +111,9 @@ export class Actors {
 				dressed.mark = this.epoch
 				clothSteps.count += dressed.drapes.advance(one.body.time - dressed.time, seconds, {
 					calm: line.calm,
-					far: one.nth !== 0 && farSq > 400
+					far: one.nth !== 0 && farSq > 400,
+					pressure: line.environment.wind(one.at.x, one.at.z, 0.085),
+					time: line.environment.time
 				})
 				dressed.time = one.body.time
 				dressed.fade = 0
@@ -223,7 +227,7 @@ export class Actors {
 		if (Predicate.isNotUndefined(before) && before.body === one.body) return before
 		// He himself keeps his clothes when the server's copy of him takes over.
 		const drapes =
-			Predicate.isNotUndefined(before) && one.nth === 0 ? before.drapes.wornBy(one.body) : new Drapes(one.body, one.nth)
+			Predicate.isNotUndefined(before) && one.nth === 0 ? before.drapes.wornBy(one.body) : new Drapes(one.body)
 		const dressed: Dressed = {body: one.body, drapes, fade: 0, mark: this.epoch, time: one.body.time}
 		MutableHashMap.set(this.dressed, one.nth, dressed)
 		return dressed

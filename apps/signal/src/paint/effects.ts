@@ -14,12 +14,14 @@ import {Prints} from './prints.ts'
 import {makeProgram} from './program.ts'
 import {Shore} from './shore.ts'
 import {Spray} from './spray.ts'
+import type {Bank} from './spray.ts'
 import {Stains} from './stains.ts'
 import {World} from './world.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
+import type {Environment} from '#render/environment.ts'
 import type {Terrain} from '#render/faces.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -29,7 +31,7 @@ export type Picture = {
 	readonly aspect: number
 	readonly calm: boolean
 	readonly cam: CameraTuple
-	readonly clock: number
+	readonly environment: Environment
 	readonly events: readonly WireEvent[]
 	readonly pose: (nth: number) => Option.Option<ActorPose>
 	readonly seconds: number
@@ -41,6 +43,8 @@ export type Effects = {
 	readonly draw: (pass: GPURenderPassEncoder) => void
 	readonly update: (frame: Picture) => RenderStateOptions
 }
+
+export type Landscape = Bank & {readonly land: Pick<Land, 'floor'>; readonly terrain: Terrain}
 
 class Fight {
 	private readonly brush = new Brush()
@@ -56,14 +60,14 @@ class Fight {
 	private readonly shore = new Shore()
 	private readonly spray: Spray
 	private readonly world = new World()
-	constructor(pen: Pen, land: Pick<Land, 'floor'>, terrain: Terrain) {
-		this.stains = new Stains(terrain)
+	constructor(pen: Pen, bank: Landscape) {
+		this.stains = new Stains(bank.terrain)
 		this.impacts = new Impacts(pen)
 		this.embers = new Embers(pen)
-		this.cracks = new Cracks(pen, land)
-		this.flop = new Flop(pen, land, this.embers)
-		this.keyhole = new Keyhole(pen, land)
-		this.spray = new Spray(pen)
+		this.cracks = new Cracks(pen, bank.land)
+		this.flop = new Flop(pen, bank.land, this.embers)
+		this.keyhole = new Keyhole(pen, bank.land)
+		this.spray = new Spray(pen, bank)
 		this.pen = pen
 	}
 	blade(body: Fighter) {
@@ -91,19 +95,19 @@ class Fight {
 			this.flop.hear(event, frame)
 			this.cracks.hear(event, frame)
 			this.keyhole.hear(event, frame)
-			this.spray.hear(event, frame)
 			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
 		}
 	}
 	update(frame: Picture) {
 		this.pen.look(frame.cam)
+		if (frame.environment.reset) this.brush.clear()
 		this.prints.begin(frame.events, frame.wall)
 		for (const one of frame.standing) {
 			Option.map(frame.pose(one.nth), pose => {
 				const blade = this.blade(one.body)
 				blade.watch(pose, frame.wall, frame.seconds)
 				if (one.nth === 0) {
-					if (frame.calm || one.body.away) this.brush.clear()
+					if (frame.calm || one.body.hook.towed) this.brush.clear()
 					else this.brush.touch(frame.wall, pose.pieces, blade.sweep.tip, one.body.fast)
 				}
 			})
@@ -127,10 +131,9 @@ class Fight {
 		this.keyhole.draw(frame)
 		for (const one of frame.standing) {
 			if (one.body.kind.glides && !frame.calm) this.embers.shed(one, frame.wall, frame.seconds)
-			this.spray.shed(one, frame.wall, frame.seconds, {calm: frame.calm})
 		}
-		this.embers.draw(frame.wall)
-		this.spray.draw(frame.wall)
+		this.embers.draw(frame.environment)
+		this.spray.draw(frame.environment)
 		this.impacts.draw(frame)
 		for (const one of frame.standing) {
 			const blade = this.blade(one.body)
@@ -153,9 +156,9 @@ class Fight {
 	}
 }
 
-export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: Pick<Land, 'floor'>, terrain: Terrain) {
+export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: Landscape) {
 	const pen = new Pen()
-	const fight = new Fight(pen, land, terrain)
+	const fight = new Fight(pen, bank)
 	const draw = yield* makeProgram(engine, pen, fight.prints, fight.stains.ground)
 	return {draw, update: frame => fight.update(frame)} satisfies Effects
 })

@@ -15,7 +15,7 @@ import type {Terrain} from '#render/faces.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
-import {clamp, smooth} from '#rules/math.ts'
+import {smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -73,17 +73,13 @@ export class Stains {
 		this.round(STAIN.ring, 0.95 * size, 0.25)
 	}
 
-	private land(event: WireEvent, move: string, foot: number, options: {readonly wading: boolean}) {
+	private land(event: WireEvent, move: string, foot: number) {
+		// Submerged steps, jumps and landings displace the surface, not the bed.
+		if (event.y < 0 && event.n !== 'slam') return
 		this.from.y += 0.4
 		if (event.n === 'jump') {
-			this.round(STAIN.ring, options.wading ? 0.52 : 0.38, options.wading ? 0.24 : 0.17, 0.8)
-		} else if (event.n === 'step' && options.wading) {
-			this.round(STAIN.ring, 0.34 * clamp(event.power, 0.6, 1.25), 0.26, 0.7)
+			this.round(STAIN.ring, 0.38, 0.17, 0.8)
 		} else if (event.n === 'land' && move !== 'fallcut') {
-			if (options.wading) {
-				this.round(STAIN.ring, 0.75, 0.28, 0.9)
-				return
-			}
 			this.round(STAIN.ring, 0.55, 0.21, 0.9)
 			this.from.y = foot + 0.5
 			if (event.power > 1.5) this.round(STAIN.crack, 0.6, 2.4)
@@ -93,6 +89,7 @@ export class Stains {
 	}
 
 	private skid(event: WireEvent, foot: number) {
+		if (foot < 0) return
 		const hero = event.source < FRIENDS
 		this.from.y = foot + 0.5
 		this.way.put(event.dx, 0, event.dz)
@@ -157,7 +154,7 @@ export class Stains {
 				} else if (event.n === 'dash' || event.n === 'dashend') {
 					this.skid(event, one.at.y)
 				} else {
-					this.land(event, move, one.at.y, {wading: one.body.waterDepth > 0.04})
+					this.land(event, move, one.at.y)
 				}
 			}
 		}

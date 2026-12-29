@@ -39,7 +39,7 @@ export class Wake {
 		this.gust.put(clamp(this.gust.x, -7, 7), clamp(this.gust.y, -5, 5), clamp(-this.gust.z, -3, 8)).scale(live)
 		this.flow.between(this.flow, this.gust, follow)
 		this.tip.between(this.tip, this.flow, follow)
-		this.strength = lerp(this.strength, live, follow)
+		this.strength = lerp(this.strength, clamp(this.flow.length() / 4) * live, follow)
 		this.phase += air.dt * (2.9 * this.strength + 0.24 * this.flow.z)
 	}
 

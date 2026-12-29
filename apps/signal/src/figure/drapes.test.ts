@@ -15,7 +15,7 @@ it('pins each seam to its drawn piece even when the solver skips a picture', () 
 	const game = new Game(createTestLand())
 	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 	const hero = Option.getOrThrow(game.m.fighter(0))
-	const drapes = new Drapes(hero, 0)
+	const drapes = new Drapes(hero)
 	const input = new ActorInput()
 	input.z = RUN
 	const shift = new Vec()
@@ -23,7 +23,8 @@ it('pins each seam to its drawn piece even when the solver skips a picture', () 
 	forRange(0, 180, i => {
 		input.word = i === 60 ? Word.Jump : Word.None
 		game.step([input])
-		state.skipped += drapes.advance(hero.time - state.time, 1 / HZ, {far: i >= 120}) === 0 ? 1 : 0
+		state.skipped +=
+			drapes.advance(hero.time - state.time, 1 / HZ, {far: i >= 120, pressure: 0.5, time: hero.time}) === 0 ? 1 : 0
 		state.time = hero.time
 		const pose = drapes.show(shift.put(0.1 * Math.sin(i), 0.03, 0.07), {calm: false})
 		for (const entry of Record.toEntries(HERO_LOOK.cuts)) {

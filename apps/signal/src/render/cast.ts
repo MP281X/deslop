@@ -15,11 +15,16 @@ import type {Wake} from '#figure/wake.ts'
 // Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
 import {f32} from '#rules/math.ts'
 
-// Where a foot's contact lies, seen from its bone.
-const SOLES = [
-	{across: 0.095, bone: 15},
-	{across: -0.095, bone: 16}
-] as const
+// Where each sole meets the ground, including the corrected network pose.
+export function soles(pieces: Float32Array) {
+	return Array.flatMap([15, 16], bone => [
+		...Array.map([0, 4, 8], row => {
+			const m = 12 * bone + row
+			return (bone === 15 ? 0.095 : -0.095) * f32(pieces, m) + 0.056 * f32(pieces, m + 2) + f32(pieces, m + 3)
+		}),
+		1
+	])
+}
 
 export const SKIN_BUFFERS: GPUVertexBufferLayout[] = [
 	{
@@ -539,17 +544,7 @@ ${shadowShader}`
 			pipe(
 				MutableHashMap.get(slots, 0),
 				Option.filter(Struct.get('on')),
-				Option.match({
-					onNone: () => Array.replicate(0, 8),
-					onSome: slot =>
-						Array.flatMap(SOLES, sole => [
-							...Array.map([0, 4, 8], row => {
-								const m = 12 * sole.bone + row
-								return sole.across * f32(slot.words, m) + 0.056 * f32(slot.words, m + 2) + f32(slot.words, m + 3)
-							}),
-							1
-						])
-				})
+				Option.match({onNone: () => Array.replicate(0, 8), onSome: slot => soles(slot.words)})
 			),
 		textureBytes: () => store.textureBytes.current,
 		warm,
