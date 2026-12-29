@@ -1,4 +1,4 @@
-"""Run inside Blender; see README.md."""
+"""Run inside Blender; see apps/signal/README.md."""
 from array import array
 from math import pi
 from pathlib import Path
@@ -52,7 +52,7 @@ def check(ok, message):
 
 def snapshot():
     # Keep the animated source in glTF; the town format carries a static pose.
-    meshes = [obj for obj in scene.objects if obj.type == "MESH"]
+    meshes = [obj for obj in scene.objects if obj.type == "MESH" and obj.visible_get() and not obj.hide_render]
     check(meshes, "Recipe produced no meshes")
     ops.object.select_all(action="DESELECT")
     for obj in meshes:
@@ -60,11 +60,17 @@ def snapshot():
     context.view_layer.objects.active = meshes[0]
     ops.object.convert(target="MESH")
     ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    for part in context.selected_objects:
+        if part.matrix_world.is_negative:
+            part.data.flip_normals()
     if len(meshes) > 1:
         ops.object.join()
     obj = context.object
     ops.object.transform_apply(location=True, rotation=True, scale=True)
     obj.animation_data_clear()
+    for other in list(scene.objects):
+        if other != obj:
+            bpy.data.objects.remove(other, do_unlink=True)
     return obj
 
 
@@ -106,7 +112,7 @@ def unwrap(mesh):
     mesh.uv_layers.active = atlas
     ops.object.mode_set(mode="EDIT")
     ops.mesh.select_all(action="SELECT")
-    ops.uv.smart_project(angle_limit=pi/3, island_margin=.004, margin_method="FRACTION")
+    ops.uv.smart_project(angle_limit=pi/3, island_margin=.004, margin_method="FRACTION", scale_to_bounds=True)
     ops.uv.select_all(action="DESELECT")
     ops.uv.select_overlap()
     ops.object.mode_set(mode="OBJECT")
@@ -136,7 +142,8 @@ def form(mesh, file):
         for i in tri.loops:
             x, y, z = mesh.vertices[mesh.loops[i].vertex_index].co
             a, b, c = normals[i].vector
-            key = (x, z, -y, a, c, -b, *uv[i].uv)
+            u, v = uv[i].uv
+            key = (x, z, -y, a, c, -b, u, 1-v)
             indices.append(vertices.setdefault(key, len(vertices)))
     section(file, array("f", (x for v in vertices for x in v)))
     section(file, indices)
@@ -238,6 +245,25 @@ def sheet(obj, low, folder):
     ops.render.render(write_still=True)
 
 
+def distance_mesh(obj, count):
+    # Small closed shells can collapse before reaching the target ratio.
+    decimate = obj.modifiers.new("Distance", "DECIMATE")
+    for ratio in (.45, .7, .9):
+        decimate.ratio = ratio
+        low = bpy.data.meshes.new_from_object(obj.evaluated_get(context.evaluated_depsgraph_get()))
+        try:
+            check(inspect(low) < count, "No triangle reduction")
+            check_uv(low)
+        except ValueError as error:
+            print(f"Skipping LOD at {ratio}: {error}")
+            bpy.data.meshes.remove(low)
+            continue
+        obj.modifiers.remove(decimate)
+        return low
+    obj.modifiers.remove(decimate)
+    return None
+
+
 def build(recipe, folder):
     ops.object.select_all(action="SELECT")
     ops.object.delete()
@@ -246,7 +272,8 @@ def build(recipe, folder):
     runpy.run_path(str(recipe), init_globals=dict(clay=clay, sculpt=sculpt, bevel=bevel), run_name="__main__")
     scene.frame_set(scene.frame_start)
     glb = folder / "source.glb"
-    ops.export_scene.gltf(filepath=str(glb), export_yup=True, export_apply=True)
+    ops.export_scene.gltf(filepath=str(glb), export_yup=True, export_apply=True,
+                          use_visible=True, use_renderable=True)
     obj = snapshot()
     mesh = obj.data
     count = inspect(mesh)
@@ -258,24 +285,20 @@ def build(recipe, folder):
         elif not material.use_nodes:
             mesh.materials[i] = clay(material.name, material.diffuse_color[:3])
     unwrap(mesh)
-    decimate = obj.modifiers.new("Distance", "DECIMATE")
-    decimate.ratio = .45
-    low = bpy.data.meshes.new_from_object(obj.evaluated_get(context.evaluated_depsgraph_get()))
-    obj.modifiers.remove(decimate)
-    check(inspect(low) < count, "No triangle reduction")
-    check_uv(low)
+    low = distance_mesh(obj, count)
     pack = folder / "town.bin"
     with pack.open("wb") as file:
-        section(file, array("I", [1, 2]))
-        section(file, array("I", [0, 0, 0, 0, 1, 96]))
-        section(file, array("I", [0, 0]))
+        section(file, array("I", [1, 2 if low else 1]))
+        section(file, array("I", [0, 0, 0] + ([0, 1, 96] if low else [])))
+        section(file, array("I", [0, 0] if low else [0]))
         form(mesh, file)
-        form(low, file)
+        if low:
+            form(low, file)
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 48
     scene.cycles.use_denoising = False
     scene.cycles.max_bounces = 2
-    sheet(obj, low, folder)
+    sheet(obj, low or mesh, folder)
     for other in list(scene.objects):
         if other != obj:
             bpy.data.objects.remove(other, do_unlink=True)
