@@ -1,6 +1,6 @@
 // Shared layout breakpoints, tab buttons, pointer-captured sliders and DOM helpers
 // used by both the normal Signal menu and the admin dev strip (zero duplicated sheet math).
-import {Array, Number, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Number, Option, Schema, pipe} from 'effect'
 
 import {capture} from '#hands/waiting.ts'
 import {clamp} from '#rules/math.ts'
@@ -27,16 +27,7 @@ export function makeButton(label: string, act: () => void) {
 	const node = document.createElement('button')
 	node.type = 'button'
 	node.ariaLabel = label
-	const touch = {at: -Infinity}
-	node.addEventListener('pointerdown', event => {
-		if (event.button !== 0) return
-		event.preventDefault()
-		touch.at = performance.now()
-		act()
-	})
-	node.addEventListener('click', () => {
-		if (performance.now() - touch.at > 700) act()
-	})
+	node.addEventListener('click', act)
 	return node
 }
 
@@ -76,7 +67,7 @@ export function makeSlider(options: {
 	readonly inset?: number
 	readonly label: string
 	readonly onChange: (value: number) => void
-	readonly rect?: Rect
+	readonly rect: Rect
 	readonly snaps: readonly number[]
 	readonly value: number
 }) {
@@ -87,43 +78,54 @@ export function makeSlider(options: {
 	node.max = '100'
 	node.step = '1'
 	node.valueAsNumber = Number.round(options.value * 100, 0)
-	const finger = {id: -1, level: node.valueAsNumber}
+	// The painted track owns the pointer. A native range can steal capture
+	// for its shadow thumb; keep it for keyboard and assistive input only.
+	const track = position(document.createElement('div'), options.rect)
+	track.className = 'slider'
+	track.append(node)
+	const finger = {id: -1}
 	function put(event: PointerEvent) {
-		const box = node.getBoundingClientRect()
-		const next = sliderValueAt({
-			clientX: event.clientX,
-			endInset: options.endInset ?? (Predicate.isNotUndefined(options.rect) ? 8 : 0),
-			inset: options.inset ?? (Predicate.isNotUndefined(options.rect) ? 40 : 0),
-			left: box.left,
-			logicalWidth: options.rect?.[2] ?? box.width,
-			renderedWidth: box.width,
-			snaps: options.snaps
-		})
-		finger.level = Number.round(next * 100, 0)
-		node.valueAsNumber = finger.level
-		options.onChange(next)
+		const box = track.getBoundingClientRect()
+		if (box.width === 0) return
+		const level = Number.round(
+			sliderValueAt({
+				clientX: event.clientX,
+				endInset: options.endInset ?? 8,
+				inset: options.inset ?? 40,
+				left: box.left,
+				logicalWidth: options.rect[2],
+				renderedWidth: box.width,
+				snaps: options.snaps
+			}) * 100,
+			0
+		)
+		if (node.valueAsNumber === level) return
+		node.valueAsNumber = level
+		options.onChange(level / 100)
 	}
-	// WebKit also sends native range input during a captured touch. Its
-	// thumb uses a different track than the one drawn on the sheet.
 	node.addEventListener('input', () => {
-		if (finger.id >= 0) {
-			node.valueAsNumber = finger.level
-			return
-		}
 		options.onChange(node.valueAsNumber / 100)
 	})
-	node.addEventListener('pointerdown', event => {
+	track.addEventListener('pointerdown', event => {
 		event.preventDefault()
-		if (finger.id < 0 && capture(node, event.pointerId)) {
-			finger.id = event.pointerId
-			put(event)
-		}
+		if (event.button !== 0 || finger.id >= 0 || !capture(track, event.pointerId)) return
+		finger.id = event.pointerId
+		node.focus({preventScroll: true})
+		put(event)
 	})
-	node.addEventListener('pointermove', event => {
+	node.addEventListener('blur', () => {
+		if (finger.id >= 0 && track.hasPointerCapture(finger.id)) track.releasePointerCapture(finger.id)
+		finger.id = -1
+	})
+	track.addEventListener('pointermove', event => {
 		if (finger.id === event.pointerId) put(event)
 	})
-	node.addEventListener('lostpointercapture', event => {
-		if (finger.id === event.pointerId) finger.id = -1
-	})
-	return Predicate.isNotUndefined(options.rect) ? position(node, options.rect) : node
+	for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+		track.addEventListener(type, event => {
+			if (finger.id !== event.pointerId) return
+			if (type === 'pointerup') put(event)
+			finger.id = -1
+		})
+	}
+	return track
 }

@@ -381,16 +381,17 @@ export class Input {
 			this.release()
 			return
 		}
-		const held = this.runs
-		this.runs = event.shiftKey
+		// Opening the menu already released every held control. Its keyups
+		// must not switch devices, toggle sprint or eat a button's Space.
 		if (
-			event.type === 'keydown' &&
-			(event.repeat ||
-				hand.open ||
-				(event.target instanceof HTMLElement && Predicate.isNotNull(event.target.closest('#sheet'))))
+			hand.open ||
+			(event.code === 'Space' && event.target instanceof HTMLButtonElement && event.type === 'keydown')
 		) {
 			return
 		}
+		const held = this.runs
+		this.runs = event.shiftKey
+		if (event.type === 'keydown' && event.repeat) return
 		if (event.key === 'Shift') {
 			event.preventDefault()
 			this.device = 'keys'

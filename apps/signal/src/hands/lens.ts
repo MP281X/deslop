@@ -10,7 +10,7 @@ const SIGNED = {absolute: false}
 export type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
 export class Lens implements Edges {
-	// How far down his own life has to stay clear of the menu.
+	// Physical top inset, independent of the menu below the HUD.
 	readonly corner: number
 	readonly high: number
 	readonly left: number
@@ -59,7 +59,7 @@ export class Lens implements Edges {
 
 	// Points his own life is drawn along, in the upper left corner.
 	get life() {
-		return clamp(this.wide * 0.3, 112, 200)
+		return clamp(this.wide * 0.3, 64, Number.min(200, this.wide - this.left - this.right - 204))
 	}
 
 	// Points of a metre standing that far off.

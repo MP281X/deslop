@@ -583,7 +583,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			begin(frameStart: number, dt: number) {
 				sheet.picture(world.hands.edges, frameStart, dt, {device: world.hands.device, shown: options.watch.shown})
 				world.hands.menuBottom = sheet.low
-				world.hands.menuCorner = sheet.corner
 			},
 			fade() {
 				if (world.camera.ink === 0 && String.isEmpty(canvas.style.opacity)) return

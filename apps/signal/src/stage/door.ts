@@ -48,6 +48,7 @@ export class Door {
 	private room = Option.none<IsolatedRoom>()
 	private left = Option.none<number>()
 	private switching = false
+	private readonly generation = MutableRef.make(0)
 	private sky = Option.none<Sky>()
 	private showShapes = false
 	private results: readonly Result[] = []
@@ -142,7 +143,7 @@ export class Door {
 					this.loadingUi = false
 					return
 				}
-				const shapes = new shapesMod.Shapes()
+				const shapes = new shapesMod.Shapes(ctx.loader)
 				const dev = new pagesMod.DevTab(this.currentSnapshot(), {
 					clearEnemies: () => this.activeSession?.adminAction(AdminAction.cases.Clear.make({})),
 					dismissResults: () => {
@@ -186,6 +187,7 @@ export class Door {
 					},
 					toggleShapes: () => {
 						this.showShapes = !this.showShapes
+						if (!this.showShapes) shapes.clear()
 					}
 				})
 				ctx.sheet.attach(dev)
@@ -251,7 +253,9 @@ export class Door {
 	startBenchmark(mode: BenchMode) {
 		const ctx = Option.getOrUndefined(this.context)
 		if (this.switching || Predicate.isUndefined(ctx)) return
-		ctx.sheet.close()
+		if (Option.isSome(this.left)) this.shutRoom()
+		this.results = []
+		ctx.sheet.measuring()
 		const existing = Option.getOrUndefined(this.room)
 		if (Predicate.isNotUndefined(existing)) {
 			existing.practice.measure({
@@ -266,12 +270,12 @@ export class Door {
 			})
 			return
 		}
-		this.switching = true
+		const start: number = this.generation.current
 		ctx.run(
 			Effect.gen({self: this}, function* () {
 				const practiceMod = yield* Effect.promise(() => import('#dev/practice.ts'))
 				const friends = Option.getOrUndefined(this.friends.current)
-				if (Predicate.isUndefined(friends) || !friends.admin()) return
+				if (this.generation.current !== start || Predicate.isUndefined(friends) || !friends.admin()) return
 				const practice = practiceMod.Practice.forLisbonBench(ctx.bytes, friends, this.roomSeed(friends, ctx.seconds()))
 				this.openRoom(friends, {arena: Option.none(), practice})
 				practice.measure({
@@ -289,7 +293,8 @@ export class Door {
 				Effect.ignoreCause({log: 'Warn', message: 'Benchmark failed to start'}),
 				Effect.ensuring(
 					Effect.sync(() => {
-						this.switching = false
+						if (this.generation.current !== start) return
+						if (Option.isNone(this.room)) ctx.sheet.showDev()
 					})
 				)
 			)
@@ -297,10 +302,12 @@ export class Door {
 	}
 
 	stopBenchmark() {
-		const existing = Option.getOrUndefined(this.room)
-		if (Predicate.isUndefined(existing)) return
-		existing.practice.stop()
-		if (Option.isNone(existing.arena)) this.exitIsolatedRoom()
+		MutableRef.increment(this.generation)
+		Option.map(this.room, room => {
+			if (Option.isNone(room.arena)) this.exitIsolatedRoom()
+			else room.practice.stop()
+		})
+		Option.map(this.context, ctx => ctx.sheet.showDev())
 	}
 
 	private exitIsolatedRoom() {
@@ -342,6 +349,7 @@ export class Door {
 	}
 
 	private teardownUi() {
+		MutableRef.increment(this.generation)
 		Option.map(this.context, ctx => {
 			ctx.sheet.detach()
 		})
@@ -397,10 +405,15 @@ export class Door {
 	}
 
 	shapes(edges: Edges, view: Float32Array<ArrayBuffer>) {
-		if (Predicate.isUndefined(this.activeSession)) return
-		const session = this.activeSession
-		Option.map(this.ui, ui => {
-			ui.shapes.draw(session, {show: this.showShapes}, edges, view)
-		})
+		if (!this.showShapes) return
+		const ui = Option.getOrUndefined(this.ui)
+		const session = Option.getOrUndefined(this.line)
+		if (Predicate.isUndefined(ui) || Predicate.isUndefined(session)) return
+		ui.shapes.draw(
+			session,
+			Option.flatMap(this.room, room => room.arena),
+			edges,
+			view
+		)
 	}
 }
