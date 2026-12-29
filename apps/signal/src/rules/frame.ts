@@ -47,9 +47,6 @@ const KINDS = [
 	'stagger',
 	'critend',
 	'deep',
-	'wave',
-	'wavehit',
-	'wavebreak',
 	'beckon',
 	'broken',
 	'step',
@@ -62,7 +59,7 @@ const KINDS = [
 	'turn'
 ] as const
 // These carry a clock of their own, independent of when the message arrives.
-const TIMED = ['wave', 'wavehit', 'wavebreak', 'beckon', 'white', 'red', 'sheet'] as const
+const TIMED = ['beckon', 'white', 'red', 'sheet'] as const
 // Those whose blow opens the ink or leaves a trace: told with their height and their way.
 const STRIKES = [
 	'stagger',
@@ -104,13 +101,11 @@ export type WireEvent = {
 	readonly dx: number
 	readonly dy: number
 	readonly dz: number
-	readonly end: number
 	readonly harm: number
 	readonly move: number
 	readonly ms: number
 	readonly n: string
 	readonly power: number
-	readonly seed: number
 	readonly soft: boolean
 	readonly source: number
 	readonly t: number
@@ -221,8 +216,6 @@ function writeEvent(writer: Writer, event: SimEvent) {
 		writer.f32(event.ms)
 		writer.f32(event.power)
 		writer.f32(event.yaw)
-		writer.u16(event.seed)
-		writer.f32(event.end)
 	}
 	if (!strikes(event.n)) return
 	writer.i8(event.along.x * ONE)
@@ -240,7 +233,7 @@ export function writeFrame(game: Game, events: readonly SimEvent[], marks: Optio
 		onNone: () => Array.empty<number>(),
 		onSome: sight => Array.filter(Array.range(0, Number.decrement(game.v.length)), slot => sight.sees(slot))
 	})
-	const writer = new Writer(7 + seen.length * 27 + events.length * 51)
+	const writer = new Writer(7 + seen.length * 27 + events.length * 45)
 	writer.u8(FRAME)
 	writer.u32(game.m.tick)
 	writer.u8(seen.length)
@@ -281,16 +274,12 @@ function readEvent(reader: Reader) {
 	const ms = extra ? reader.f32() : 0
 	const timedPower = extra ? reader.f32() : 1
 	const yaw = extra ? reader.f32() : 0
-	const seed = extra ? reader.u16() : 0
-	const end = extra ? reader.f32() : 0
 	return {
 		...readContact(reader, n, timedPower),
-		end,
 		harm,
 		move,
 		ms,
 		n,
-		seed,
 		source,
 		t,
 		target,

@@ -40,14 +40,6 @@ export function weightOf(move: string, source: number) {
 	return source >= FRIENDS || THIRD_RE.test(move) ? 1 : 0
 }
 
-export function colourOf(frame: Picture, slot: number) {
-	return pipe(
-		frame.standing,
-		Array.findFirst(one => one.body.slot === slot),
-		Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
-	)
-}
-
 class Impact {
 	private readonly pen: Pen
 	private readonly at = new Vec()
@@ -106,9 +98,9 @@ class Impact {
 	private strike(event: WireEvent, blade: Blade) {
 		const move = NAMES[event.move] ?? ''
 		this.weight = weightOf(move, event.source)
-		if (this.weight === 2) return
+		if (this.weight === 2 && event.source >= FRIENDS) return
 		this.life = 0.21
-		if (blade.red || move === 'wave') return
+		if (blade.red) return
 		this.trail.capture(blade.sweep, this.at, this.way, this.weight)
 		this.traced = true
 		blade.stop()
@@ -181,6 +173,10 @@ class Impact {
 	private hit(event: WireEvent, frame: Picture) {
 		const hero = event.source < FRIENDS
 		const k: number = this.k
+		if (this.traced && this.weight === 2) {
+			this.trail.heavy(this.pen, this.scale, k, this.seed, frame)
+			return
+		}
 		const frames = this.weight === 2 ? 6 : 5
 		const width = (WIDTH[this.weight] ?? 0) * (THIN[k] ?? 0) * this.scale
 		const length = (SPRAY[this.weight] ?? 0) * this.scale
@@ -310,12 +306,19 @@ export class Impacts {
 		this.ring = Array.makeBy(28, () => new Impact(pen))
 	}
 	hear(event: WireEvent, frame: Picture, blade: Blade, defender: Option.Option<Blade>) {
-		if (!Array.contains(SHOTS, event.n) || NAMES[event.move] === 'body') return
+		const move = NAMES[event.move] ?? ''
+		if (!Array.contains(SHOTS, event.n) || move === 'body') return
+		// A kneeling hit also reports deep. Keep its one captured blade path.
+		if (event.n === 'deep' && event.source < FRIENDS && weightOf(move, event.source) === 2) return
 
 		const shot = this.ring[this.count % this.ring.length]
 		this.count = Number.increment(this.count)
 		shot?.fire(event, blade, defender, {
-			colour: colourOf(frame, event.source),
+			colour: pipe(
+				frame.standing,
+				Array.findFirst(one => one.body.slot === event.source),
+				Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
+			),
 			seed: (this.count * 0.618) % 1,
 			wall: frame.wall
 		})

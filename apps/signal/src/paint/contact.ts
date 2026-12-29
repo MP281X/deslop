@@ -83,8 +83,8 @@ class Trace {
 		roundPoint(out.between(a, b, smaller(1, walk.r / (length === 0 ? 1 : length))))
 	}
 	write(path: Vec[], sweep: Sweep, at: Vec, dir: Vec, weight: number) {
-		const back = weight === 0 ? 1.15 : 1.4
-		const on = weight === 0 ? 0.8 : 0.95
+		const back = [1.15, 1.4, 1.95][weight] ?? 1.4
+		const on = [0.8, 0.95, 0.35][weight] ?? 0.95
 		this.past(sweep, at, dir, back)
 		this.bend(at, dir)
 		const progress = {distance: 0}
@@ -123,6 +123,17 @@ export class Contact {
 	private readonly path = Array.makeBy(LENGTH, () => new Vec())
 	capture(sweep: Sweep, at: Vec, dir: Vec, weight: number) {
 		TRACE.write(this.path, sweep, at, dir, weight)
+	}
+	// The contact stays fixed in world space. Only the ink dries, tail first.
+	heavy(pen: Pen, scale: number, k: number, seed: number, options: {readonly calm: boolean}) {
+		const width = options.calm ? 0.09 : 0.2 * scale
+		pen.choose(ink(MARK.heavy, DYE.paper, DYE.red), seed, 2, 0.72)
+		const dry = DRY[k] ?? 1
+		pen.strip(LENGTH, {flat: false}, dry * 0.7, (point, t, i) => {
+			point.set(this.path[i] ?? point)
+			const pressure = Math.sin(Math.PI * t ** 1.42) ** 0.72
+			point.setTip(width * pressure * (1 - 0.55 * dry), larger(0, dry - t) * 1.3)
+		})
 	}
 	draw(pen: Pen, width: number, k: number, frames: number, core: number, seed: number) {
 		pen.choose(ink(MARK.slash, core, DYE.ink), seed, 2, 1)

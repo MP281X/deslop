@@ -11,7 +11,7 @@ import {Cracks} from './cracks.ts'
 import {Embers} from './embers.ts'
 import {Flop} from './flop.ts'
 import {makeHills} from './hills.ts'
-import {Impacts, colourOf} from './impact.ts'
+import {Impacts} from './impact.ts'
 import {Keyhole} from './keyhole.ts'
 import {Pen} from './pen.ts'
 import {Prints} from './prints.ts'
@@ -19,7 +19,6 @@ import {makeProgram} from './program.ts'
 import {Shore} from './shore.ts'
 import {Spray} from './spray.ts'
 import {Stains} from './stains.ts'
-import {Wave} from './wave.ts'
 import {makeWeather} from './weather.ts'
 import {World} from './world.ts'
 
@@ -61,11 +60,9 @@ class Fight {
 	private readonly embers: Embers
 	private readonly flop: Flop
 	private readonly keyhole: Keyhole
-	private readonly land: Land
 	private readonly pen: Pen
 	private readonly shore = new Shore()
 	private readonly spray: Spray
-	private waves: Wave[] = []
 	private readonly world = new World()
 	constructor(pen: Pen, land: Land, engine: Engine) {
 		this.stains = new Stains(engine)
@@ -76,11 +73,6 @@ class Fight {
 		this.keyhole = new Keyhole(pen, land)
 		this.spray = new Spray(pen)
 		this.pen = pen
-		this.land = land
-	}
-	private hear(event: WireEvent, frame: Picture) {
-		for (const wave of this.waves) if (wave.shorten(event)) return
-		this.waves[this.waves.length] = new Wave(event, colourOf(frame, event.source), this.pen, this.land)
 	}
 	blade(body: Fighter) {
 		const blade = this.blades.get(body) ?? new Blade(body, this.pen)
@@ -104,7 +96,6 @@ class Fight {
 				blade.hear(event)
 				if (event.n === 'dashend') blade.trail.stop()
 			})
-			if (event.n === 'wave') this.hear(event, frame)
 			this.flop.hear(event, frame)
 			this.cracks.hear(event, frame)
 			this.keyhole.hear(event, frame)
@@ -134,10 +125,6 @@ class Fight {
 				Option.filter(() => !one.body.kind.foe),
 				Option.map(pose => this.blade(one.body).trail.draw(one.body, pose, this.pen, frame.seconds))
 			)
-		}
-		if (Array.isArrayNonEmpty(this.waves)) {
-			this.waves = Array.filter(this.waves, wave => frame.clock - wave.event.t / 1000 <= 1.1)
-			for (const wave of this.waves) wave.draw(frame.clock, {edges: !frame.calm && wave.event.source === frame.slot})
 		}
 		for (const one of frame.standing) {
 			this.pen.dip(one.colour)

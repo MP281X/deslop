@@ -12,8 +12,6 @@ const MS = 1000 / 120
 export class SimEvent {
 	readonly along = new Vec()
 	readonly at = new Vec()
-	end = 0
-	seed = 0
 	yaw = 0
 	harm = 0
 	// The move it came from.

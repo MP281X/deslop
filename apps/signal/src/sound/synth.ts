@@ -5,21 +5,7 @@ import {Array, MutableRef, Number, Schema} from 'effect'
 import {CAGED_SOUNDS, CagedSound} from './caged.ts'
 import {DOORMAN_SOUNDS, DoormanSound} from './doorman.ts'
 import {HALF_SOUNDS, HalfSound} from './half.ts'
-import {
-	finish,
-	fragments,
-	hump,
-	jit,
-	makeDualPhase,
-	makeSvf,
-	prng,
-	ringing,
-	sampled,
-	SR,
-	sumModes,
-	TAU,
-	wave
-} from './tone.ts'
+import {finish, hump, jit, makeDualPhase, makeSvf, prng, sampled, SR, sumModes, TAU} from './tone.ts'
 import {TORN_SOUNDS, TornSound} from './torn.ts'
 
 import {clamp, forRange, larger, smaller} from '#rules/math.ts'
@@ -65,9 +51,6 @@ export const SoundKind = Schema.Literals([
 	'step_wood',
 	'swing_heavy',
 	'swing_light',
-	'wave_break',
-	'wave_hit',
-	'wave_run',
 	'white_warn'
 ])
 
@@ -753,52 +736,6 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 			out[i] = (sv.bpDyn(w, fc, 1.35) * 1.15 + svHi.bpDyn(w, fc * 1.5, 2.4) * 0.36) * env
 		})
 		return finish(out, 0.56, 1.12)
-	},
-	wave_break(v) {
-		return wave(0.32, 0.74, 5061 + v * 997, r => {
-			const crack = fragments(r, 24, 0.01, 0.2, [1500, 5200], 0.006)
-			const edge = makeSvf(2300, 1.3)
-			const f = 830 * jit(r, 0.05)
-			return t =>
-				ringing(t, f) * 0.9 +
-				edge.bp(r()) *
-					(Math.exp(-t / 0.012) +
-						(t < 0.02 ? 0 : (1 - Math.exp(-(t - 0.02) / 0.003)) * Math.exp(-(t - 0.02) / 0.06) * 0.7)) *
-					1.5 +
-				crack(t) * 0.55
-		})
-	},
-	wave_hit(v) {
-		return wave(0.2, 0.7, 5031 + v * 997, r => {
-			const cut = makeSvf(3100 * jit(r, 0.06), 1.6)
-			const low = makeSvf(900, 1.2)
-			const crack = fragments(r, 10, 0.004, 0.09, [1600, 4200], 0.004)
-			return t => cut.bp(r()) * Math.exp(-t / 0.02) * 1.7 + low.bp(r()) * Math.exp(-t / 0.045) * 1.4 + crack(t) * 0.5
-		})
-	},
-	wave_run(v) {
-		return wave(0.36, 0.6, 5001 + v * 997, r => {
-			const rip = makeSvf(2000, 1.3)
-			const low = makeSvf(700, 1.2)
-			const edge = makeSvf(3400, 5)
-			const bite = makeSvf(1500, 1.2)
-			const pitch = jit(r, 0.05)
-			const phase = MutableRef.make(0)
-			return (t, u) => {
-				phase.current += (TAU * (70 + 160 * Math.exp(-t / 0.03))) / SR
-				const white = r()
-				const jag = 0.5 + 0.5 * Math.abs(Math.sin(t * 520 + v) * Math.sin(t * 211))
-				return (
-					bite.bp(r()) * Math.exp(-t / 0.012) * 1.3 +
-					Math.sin(phase.current) * Math.exp(-t / 0.06) * 0.45 +
-					(rip.bpDyn(white, (2700 - 1500 * u) * pitch, 1.3) * jag * 1.7 +
-						low.bp(white) * 0.9 +
-						edge.bpDyn(white, (4200 - 2200 * u) * pitch, 5) * 0.5) *
-						smaller(1, t / 0.006) *
-						(1 - u) ** 0.8
-				)
-			}
-		})
 	},
 	white_warn(v) {
 		const r = prng(1212 + v * 997)

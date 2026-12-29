@@ -97,7 +97,7 @@ describe('webAudio parameter automation and voice lifecycle', () => {
 		assert.isAtMost(param.events.length, 2)
 		assert.strictEqual(param.history[0], 'cancel:0:0.25')
 
-		// Future fade target (used when wave flights end ahead of now) stays bounded and preserved on mid-flight slew.
+		// Reapplying a scheduled fade after a slew keeps its start time and bounds the timeline.
 		slewParam(param, 0, 10, 0.012, 10.25)
 		assert.strictEqual(param.events.length, 2)
 		assert.strictEqual(param.events[0]?.time, 10)

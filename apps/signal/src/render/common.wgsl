@@ -16,6 +16,7 @@ struct Palette{
 
 @group(0) @binding(5) var corePCF:sampler_comparison;
 
+fn ribbonBlack(plane:f32)->vec3f{return mix(vec3f(.066,.056,.088),vec3f(.140,.126,.176),plane);}
 fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/256.,0.);}
 
 // The same plane in world space cuts the ink, the moving cast and the

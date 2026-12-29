@@ -7,7 +7,6 @@ import {Blow} from './blow.ts'
 import {ENEMY_KINDS, HERO_KIND} from './body.ts'
 import type {Kind} from './body.ts'
 import {CagedMind} from './caged-mind.ts'
-import {Crescent} from './crescent.ts'
 import {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
@@ -25,7 +24,7 @@ import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
 import {TornMind} from './torn-mind.ts'
-import {ACTORS, FRIENDS, HZ} from './wire.ts'
+import {ACTORS, ENEMIES, FRIENDS, HZ} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Metres within which a friend counts for how much life an enemy has.
@@ -34,6 +33,8 @@ const COUNTS = 20
 const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 export const FIRST_POST: Post = {ground: 0, kind: 0}
+const TARGETS = 1 + ACTORS * 3 + ENEMIES
+const SEATS = TARGETS + ACTORS
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
 // Metres beyond its ground to which an enemy follows.
@@ -43,8 +44,7 @@ export const NAMES = Array.dedupe([
 	...Record.keys(HERO_KIND.motions),
 	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions)),
 	'stagger',
-	'body',
-	'wave'
+	'body'
 ])
 
 // The colour each blow of an enemy is announced in, by its number. Whatever else he does has none.
@@ -75,20 +75,17 @@ function kindOf(slot: number, kind: number) {
 
 // One place in the lobby and whoever stands there.
 class Seat {
-	readonly wave: Crescent
 	readonly fighter: Fighter
 	readonly mind: Option.Option<Mind>
 	readonly pilot: Option.Option<Pilot>
 	readonly swing: Gate | Swing
 
 	constructor(options: {
-		readonly dice: Dice
 		readonly fighter: Fighter
 		readonly mind: Option.Option<Mind>
 		readonly pilot: Option.Option<Pilot>
 		readonly swing: Gate | Swing
 	}) {
-		this.wave = new Crescent(options.dice)
 		this.fighter = options.fighter
 		this.mind = options.mind
 		this.pilot = options.pilot
@@ -97,7 +94,6 @@ class Seat {
 
 	keep(tape: Tape) {
 		this.fighter.keep(tape)
-		if (!this.fighter.kind.foe) this.wave.keep(tape)
 		Option.map(this.mind, mind => {
 			mind.keep(tape)
 		})
@@ -155,8 +151,8 @@ export class Many {
 		this.seed = options.seed
 		this.seats = Array.makeBy(ACTORS, () => Option.none())
 		this.dice = Array.makeBy(
-			ACTORS,
-			slot => new Dice(Number.increment(Math.floor(options.seed * 7919) + slot * 104_729))
+			ENEMIES,
+			nth => new Dice(Number.increment(Math.floor(options.seed * 7919) + (FRIENDS + nth) * 104_729))
 		)
 		this.nobody = this.fighterAt(-1, ORIGIN, HERO_KIND)
 		this.nobody.place.x = 1e6
@@ -169,7 +165,7 @@ export class Many {
 			return measure.length
 		})
 		this.stride = Array.reduce(lengths, 0, larger)
-		this.size = 1 + ACTORS * 5 + ACTORS * this.stride
+		this.size = SEATS + ACTORS * this.stride
 		this.blank = new Float64Array(this.size)
 	}
 
@@ -243,11 +239,9 @@ export class Many {
 		const fighter = this.fighterAt(slot, at, kind)
 		fighter.foe = this.nobody
 		fighter.sight = this.nobody.rig.head.at
-		const dice = this.dice[slot] ?? new Dice(slot)
 		return new Seat({
-			dice,
 			fighter,
-			mind: kind.foe ? Option.some(this.mindOf(fighter, dice)) : Option.none(),
+			mind: kind.foe ? Option.some(this.mindOf(fighter, this.dice[slot - FRIENDS] ?? new Dice(slot))) : Option.none(),
 			pilot: kind.foe ? Option.none() : Option.some(new Pilot(fighter, () => this.foes)),
 			swing: this.swingOf(fighter)
 		})
@@ -391,7 +385,7 @@ export class Many {
 	// On disk each seat has its own fixed slice. One bad slice does not cost the others their game.
 	recover(page: Float64Array) {
 		for (const seat of this.present) {
-			const from = 1 + ACTORS * 5 + seat.fighter.slot * this.stride
+			const from = SEATS + seat.fighter.slot * this.stride
 			for (const word of page.subarray(from, from + this.stride)) {
 				if (!isFiniteNumber(word)) {
 					this.replace(seat.fighter)
@@ -461,9 +455,6 @@ export class Many {
 
 	private strike() {
 		for (const seat of this.present) seat.swing.step(seat.fighter.kind.foe ? this.friends : this.foes)
-		for (const seat of this.present) {
-			if (!seat.fighter.kind.foe) seat.wave.step(seat.fighter, this.foes, this.land, this.chronicle, this.blow)
-		}
 	}
 
 	private end() {
@@ -520,7 +511,7 @@ export class Many {
 		forRange(0, ACTORS, slot => {
 			this.grounds[slot] = tape.num(this.grounds[slot] ?? 0)
 		})
-		// Keep every slot's stream, even between a departure and the next arrival.
+		// Keep each enemy's stream, even between a departure and the next arrival.
 		for (const dice of this.dice) dice.keep(tape)
 		if (options.loads) this.occupy({regather: changed.on})
 		// Offline seats are saved only in the server archive, never on a phone.
@@ -533,9 +524,9 @@ export class Many {
 			this.present,
 			Array.appendAll(kept),
 			Array.map(seat => {
-				tape.seek(1 + ACTORS * 4 + seat.fighter.slot)
+				tape.seek(TARGETS + seat.fighter.slot)
 				const target = tape.num(seat.fighter.foe.slot)
-				tape.seek(1 + ACTORS * 5 + seat.fighter.slot * this.stride)
+				tape.seek(SEATS + seat.fighter.slot * this.stride)
 				seat.keep(tape)
 				return target
 			})

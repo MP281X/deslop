@@ -64,6 +64,22 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
   if(fine.r*.5+wob.r*.5<wear*1.2-.12){discard;}
   return vec4f(c1,clamp(edge+.5,0.,1.));
  }
+ // High bit of the slash: the hood's black, split by bone and one red hair.
+ if((code&2048u)!=0u){
+  let t=i.wear.y;
+  let rake=noise4(vec2f(u*2.7+seed*31.,v*22.+seed*7.)).r;
+  let y=v+.11*(wob.r-.5)+.07*(fine.b-.5);
+  let split=.42*smoothstep(.42,1.,abs(y))+.55*smoothstep(.66,1.,t);
+  let splitEnd=abs(y+.37-.12*t+.045*(fine.g-.5));
+  if(splitEnd<.052*smoothstep(.46,.79,t)||abs(y-.58+.18*t)<.04*smoothstep(.48,.84,t)){discard;}
+  if(rake*.74+fine.g*.26<split+wear-.12){discard;}
+  let aa=min(.14,g*.8);
+  let bone=.28*(1.-smoothstep(.61,.96,t))*(1.-wear);
+  let edgeInk=ribbonBlack(smoothstep(.65,.72,rake));
+  let slash=mix(edgeInk,c1,1.-smoothstep(bone-aa,bone+aa,abs(y-.15+.21*t)));
+  let thread=cut(-.63,-.52,y+.18*t,aa)*smoothstep(.1,.4,t);
+  return vec4f(mix(slash,c2,thread),clamp(edge+.5,0.,1.));
+ }
  if(kind==7u){                             // a blow: ink torn along its length, the slit of the edge in it
   let t=i.wear.y;let hairs=noise4(vec2f(u*3.2+seed*31.,v*8.+seed*7.)).r*.55+noise4(vec2f(u*9.+seed*11.,v*23.)).g*.45;
   let torn=.30*smoothstep(.55,1.,abs(v))+.62*smoothstep(.62,1.,t)*(.35+.65*abs(v))+.35*(1.-smoothstep(0.,.16,t));

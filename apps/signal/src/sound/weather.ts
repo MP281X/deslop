@@ -3,7 +3,7 @@
 import {MutableHashMap, Option, Predicate, pipe} from 'effect'
 
 import type {Bank} from './bank.ts'
-import type {Ear} from './flight.ts'
+import type {Ear} from './fight.ts'
 import {slewParam, stopSource} from './lifecycle.ts'
 import type {VoiceTracker} from './lifecycle.ts'
 import type {WeatherKind} from './rain.ts'

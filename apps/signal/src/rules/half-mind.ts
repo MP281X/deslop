@@ -49,12 +49,6 @@ export class HalfMind extends Mind {
 		this.claw()
 	}
 
-	// It does not leap out of the way of a crescent: it lets it break on its iron arm.
-	protected override sidesteps() {
-		this.me.steel = larger(this.me.steel, 0.2 + this.me.range / 30)
-		return false
-	}
-
 	// A loading that it sees, and means to answer: once for each.
 	private sees() {
 		const act: Act = this.me.foe.act
