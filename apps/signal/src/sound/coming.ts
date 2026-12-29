@@ -3,6 +3,8 @@
 import {Array, HashSet, MutableHashMap, Option, pipe} from 'effect'
 
 import type {Ear} from './flight.ts'
+import {slewParam, stopSource} from './lifecycle.ts'
+import type {VoiceTracker} from './lifecycle.ts'
 import type {SoundKind} from './synth.ts'
 import {VOICES} from './voices.ts'
 
@@ -18,10 +20,16 @@ type Voice = {
 	readonly move: string
 	readonly pan: StereoPannerNode
 	panValue: number
+	readonly release: () => void
 	readonly src: AudioBufferSourceNode
 	readonly till: number
 }
-export type Out = {readonly audio: AudioContext; readonly ear: Ear; readonly to: AudioNode}
+export type Out = {
+	readonly audio: AudioContext
+	readonly ear: Ear
+	readonly to: AudioNode
+	readonly tracker: VoiceTracker
+}
 
 // What it was doing in the last picture, and whether its fall has been heard.
 class Told {
@@ -48,24 +56,30 @@ export class Comings {
 	private readonly told = new WeakMap<Fighter, Told>()
 
 	clear() {
+		MutableHashMap.forEach(this.voices, voice => {
+			stopSource(voice.src)
+			voice.release()
+		})
 		MutableHashMap.clear(this.voices)
 	}
 
 	private hush(body: Fighter, voice: Voice, now: number) {
-		voice.gain.gain.cancelScheduledValues(now)
-		voice.gain.gain.setTargetAtTime(0, now, 0.014)
-		voice.src.stop(now + 0.08)
 		MutableHashMap.remove(this.voices, body)
+		slewParam(voice.gain.gain, 0, now, 0.014)
+		stopSource(voice.src, {onError: voice.release, when: now + 0.08})
 	}
 
 	// Once a picture. Gives the bodies that met the ground since the last one.
 	follow(standing: readonly Standing[], out: Out, buffer: (kind: SoundKind) => Option.Option<AudioBuffer>) {
 		const foes = Array.filter(standing, one => one.body.kind.foe)
-		const here = HashSet.fromIterable(Array.map(foes, one => one.body))
-		const now: number = out.audio.currentTime
-		MutableHashMap.forEach(this.voices, (voice, body) => {
-			if (!HashSet.has(here, body) || voice.move !== body.act.name || now > voice.till) this.hush(body, voice, now)
-		})
+		if (Array.isReadonlyArrayEmpty(foes) && MutableHashMap.isEmpty(this.voices)) return Array.empty<Standing>()
+		if (!MutableHashMap.isEmpty(this.voices)) {
+			const here = HashSet.fromIterable(Array.map(foes, one => one.body))
+			const now: number = out.audio.currentTime
+			MutableHashMap.forEach(this.voices, (voice, body) => {
+				if (!HashSet.has(here, body) || voice.move !== body.act.name || now > voice.till) this.hush(body, voice, now)
+			})
+		}
 		return Array.filter(foes, one => this.listen(one, out, buffer))
 	}
 
@@ -92,11 +106,11 @@ export class Comings {
 				next.at = now
 				if (Math.abs(place.pan - next.panValue) >= 0.01) {
 					next.panValue = place.pan
-					next.pan.pan.setTargetAtTime(place.pan, now, 0.03)
+					slewParam(next.pan.pan, place.pan, now, 0.03)
 				}
 				if (Math.abs(place.gain - next.gainValue) >= 0.01) {
 					next.gainValue = place.gain
-					next.gain.gain.setTargetAtTime(place.gain, now, 0.03)
+					slewParam(next.gain.gain, place.gain, now, 0.03)
 				}
 			})
 		)
@@ -130,8 +144,21 @@ export class Comings {
 		src.connect(gain)
 		gain.connect(pan)
 		pan.connect(out.to)
-		src.start(out.audio.currentTime)
 		const till = out.audio.currentTime + long + 0.1
+		const release = out.tracker.track(src, [src, gain, pan], {
+			onDone: () => {
+				if (
+					pipe(
+						this.voices,
+						MutableHashMap.get(one.body),
+						Option.exists(active => active.src === src)
+					)
+				) {
+					MutableHashMap.remove(this.voices, one.body)
+				}
+			}
+		})
+		src.start(out.audio.currentTime)
 		MutableHashMap.set(this.voices, one.body, {
 			at: out.audio.currentTime,
 			gain,
@@ -139,6 +166,7 @@ export class Comings {
 			move: act.name,
 			pan,
 			panValue: place.pan,
+			release,
 			src,
 			till
 		})

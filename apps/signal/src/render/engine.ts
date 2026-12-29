@@ -348,6 +348,19 @@ function cullBlockActor(j: number, options: Cull) {
 	if (!options.open && options.mask.behind(x, y, z, r)) return
 	appendActor(options, j, r, x * x + y * y + z * z)
 }
+function layerReflects(area: ResidentSlot, draws: ResidentSlot['layers'][number]['draws'], eye: Vec3, sees: BallTest) {
+	for (const draw of draws) {
+		const r = Number.increment(draw.r)
+		const centre = Option.getOrUndefined(draw.c)
+		if (Predicate.isUndefined(centre)) return true
+		const dx = area.origin[0] + centre[0] - eye[0]
+		const dy = area.origin[1] + centre[1] - eye[1]
+		const dz = area.origin[2] + centre[2] - eye[2]
+		if (Math.hypot(dx, dy, dz) - r < 40 && sees(dx, dy, dz, r)) return true
+	}
+	return false
+}
+
 // Whether anything wet lies near by; without it the mirror holds only the sky.
 function reflects(
 	drawing: DrawOptions,
@@ -359,26 +372,8 @@ function reflects(
 	if (rain > 0) return true
 	if (Predicate.isUndefined(drawing.plane)) return false
 	for (const area of MutableHashMap.values(areas)) {
-		const draws = pipe(
-			area.layers,
-			Array.filter(layer => layer.kind === 'water'),
-			Array.flatMap(Struct.get('draws'))
-		)
-		for (const draw of draws) {
-			const r = Number.increment(draw.r)
-			if (
-				Option.match(draw.c, {
-					onNone: Function.constTrue,
-					onSome: centre => {
-						const dx = area.origin[0] + centre[0] - eye[0]
-						const dy = area.origin[1] + centre[1] - eye[1]
-						const dz = area.origin[2] + centre[2] - eye[2]
-						return Math.hypot(dx, dy, dz) - r < 40 && sees(dx, dy, dz, r)
-					}
-				})
-			) {
-				return true
-			}
+		for (const layer of area.layers) {
+			if (layer.kind === 'water' && layerReflects(area, layer.draws, eye, sees)) return true
 		}
 	}
 	return false
@@ -408,6 +403,11 @@ function collectCloseEdgeMarks(options: {
 	const b = options.block.v
 	const edges = wallShape.edges
 	const dpr = f32(options.frame, 54)
+	const v0 = f32(options.view, 0)
+	const v3 = f32(options.view, 3)
+	const v8 = f32(options.view, 8)
+	const v11 = f32(options.view, 11)
+	const vScale = Math.hypot(v0, v8)
 	return Array.flatMap(options.block.regions.edges, slot => {
 		if (slot.mesh !== 0 || slot.count <= 0) return Array.empty<CloseEdgeMark>()
 		const first = slot.begin - FIRST_WORD
@@ -441,11 +441,7 @@ function collectCloseEdgeMarks(options: {
 				}
 				const height = Math.abs(f32(b, i + 5))
 				const y = f32(b, i + 13) - options.eyeY
-				const bearing = Math.atan2(
-					x * f32(options.view, 0) + z * f32(options.view, 8),
-					(x * f32(options.view, 3) + z * f32(options.view, 11)) *
-						Math.hypot(f32(options.view, 0), f32(options.view, 8))
-				)
+				const bearing = Math.atan2(x * v0 + z * v8, (x * v3 + z * v11) * vScale)
 				return Result.succeed<CloseEdgeMark>({
 					bearing,
 					hi: (y + height * 0.5) / d,
@@ -482,19 +478,29 @@ function combCloseEdges(options: {
 		view: options.view
 	})
 	if (marks.length < 2) return
+	const out = options.out
 	const sorted = Array.sortWith(marks, Struct.get('score'), Order.flip(Order.Number))
+	const maxGap = angle * 7.1
 	const changed = MutableRef.make(false)
 	forRange(1, sorted.length, i => {
 		const m = sorted[i]
 		if (Predicate.isUndefined(m)) return
-		forRange(0, i, j => {
-			const t = sorted[j]
-			if (Predicate.isUndefined(t) || options.out[m.p] === 4_294_967_295) return
-			if (options.out[t.p] === 4_294_967_295 || Math.abs(t.bearing - m.bearing) > angle * 7.1) return
-			if (Number.min(m.hi, t.hi) - Number.max(m.lo, t.lo) < 0.4 * Number.min(m.hi - m.lo, t.hi - t.lo)) return
-			options.out.set([4_294_967_295], m.p)
-			changed.current = true
-		})
+		const spanM = m.hi - m.lo
+		const cursor = {j: 0, killed: false}
+		while (cursor.j < i && !cursor.killed) {
+			const t = sorted[cursor.j]
+			cursor.j += 1
+			if (
+				Predicate.isNotUndefined(t) &&
+				out[t.p] !== 4_294_967_295 &&
+				Math.abs(t.bearing - m.bearing) <= maxGap &&
+				Number.min(m.hi, t.hi) - Number.max(m.lo, t.lo) >= 0.4 * Number.min(spanM, t.hi - t.lo)
+			) {
+				out[m.p] = 4_294_967_295
+				changed.current = true
+				cursor.killed = true
+			}
+		}
 	})
 	if (!changed.current) return
 	for (const slot of options.block.regions.edges) {
@@ -502,9 +508,9 @@ function combCloseEdges(options: {
 			const first = slot.begin - FIRST_WORD
 			const write = MutableRef.make(first)
 			forRange(first, first + slot.count, i => {
-				const val = u32(options.out, i)
+				const val = u32(out, i)
 				if (val !== 4_294_967_295) {
-					options.out.set([val], write.current)
+					out[write.current] = val
 					MutableRef.increment(write)
 				}
 			})
@@ -1911,6 +1917,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		torn: Array.map(INK_PROGRAMS, () => Option.none<GPURenderPipeline>())
 	}
 	const lightRoomDirty = MutableRef.make(false)
+	const deferredConcurrency = options.mobile === true ? 2 : 4
 
 	const warmMirror = timedGroup(
 		'deferred.mirror',
@@ -1963,7 +1970,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					),
 					cast.warm
 				],
-				{concurrency: 2, discard: true}
+				{concurrency: deferredConcurrency, discard: true}
 			),
 			() => {
 				deferred.mirrorWarmed = true
@@ -2005,7 +2012,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					}
 				)
 			],
-			{concurrency: 2, discard: true}
+			{concurrency: deferredConcurrency, discard: true}
 		)
 	)
 	const warmNight = timedGroup(
@@ -2075,23 +2082,56 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				),
 				pools.warm
 			],
-			{concurrency: 2, discard: true}
+			{concurrency: deferredConcurrency, discard: true}
 		)
 	)
+	const inkCount = Array.getSomes(INK_PROGRAMS).length
 	const warmInk = timedGroup(
 		'deferred.ink',
-		Array.getSomes(INK_PROGRAMS).length * 2,
+		inkCount * 2,
 		Effect.map(
 			Effect.all(
-				{
-					inked: programsFor({inkOnly: 1}, INK_PROGRAMS, {concurrency: 2, silent: true}),
-					torn: programsFor({}, INK_PROGRAMS, {concurrency: 2, silent: true})
-				},
-				{concurrency: 1}
+				[
+					...Array.map(
+						INK_PROGRAMS,
+						Option.match({
+							onNone: () => Effect.succeedNone,
+							onSome: one =>
+								Effect.asSome(
+									compile({
+										constants: {family: one.family, inkOnly: 1},
+										cull: one.cull,
+										frag: one.frag,
+										layout: shadeLayout,
+										silent: true,
+										vert: 'world'
+									})
+								)
+						})
+					),
+					...Array.map(
+						INK_PROGRAMS,
+						Option.match({
+							onNone: () => Effect.succeedNone,
+							onSome: one =>
+								Effect.asSome(
+									compile({
+										constants: {family: one.family},
+										cull: one.cull,
+										frag: one.frag,
+										layout: shadeLayout,
+										silent: true,
+										vert: 'world'
+									})
+								)
+						})
+					)
+				],
+				{concurrency: deferredConcurrency}
 			),
 			built => {
-				inkSets.inked = built.inked
-				inkSets.torn = built.torn
+				inkSets.inked = Array.take(built, INK_PROGRAMS.length)
+				inkSets.torn = Array.drop(built, INK_PROGRAMS.length)
 				deferred.inkWarmed = true
 			}
 		)
@@ -2129,6 +2169,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			z: 0
 		}
 	})
+	const stampData = new Float32Array(4)
 	const addresses: readonly TileAddress[] = Array.makeBy(side * side, () => ({x: Infinity, z: Infinity}))
 
 	const view = frame.subarray(0, 16)
@@ -2151,7 +2192,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 									frag =>
 										compile({buffers: corner, cull: true, frag, layout: landLayout, silent: true, vert: 'terrain'})
 								),
-								{concurrency: 2}
+								{concurrency: deferredConcurrency}
 							),
 							extra => {
 								pigments.current = [soil, ...extra]
@@ -2354,12 +2395,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 			// The camera ranks the four openings, including grouped foliage and awnings.
 			const open = state.open ?? []
-			const doors = pipe(
-				open,
-				Array.filter(box => box[7] > 0.5),
-				Array.map(box => `${Number.round(box[0] * 4, 0)},${Number.round(box[1] * 4, 0)}`),
-				Array.join(';')
-			)
+			const doors = Array.isReadonlyArrayEmpty(open)
+				? ''
+				: pipe(
+						open,
+						Array.filter(box => box[7] > 0.5),
+						Array.map(box => `${Number.round(box[0] * 4, 0)},${Number.round(box[1] * 4, 0)}`),
+						Array.join(';')
+					)
 			const door = doors !== anchorState.open
 			anchorState.open = doors
 			const anchor = sunState.begin([x, y, z0, sx, sy, sz], stream.revision(), {door}, sunView, addresses)
@@ -2782,7 +2825,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								address.x = picked.tx
 								address.z = picked.tz
 							}
-							device.queue.writeBuffer(stamp.data, 0, new Float32Array([picked.tx * 4, picked.tz * 4, y, 0]))
+							stampData[0] = picked.tx * 4
+							stampData[1] = picked.tz * 4
+							stampData[2] = y
+							stampData[3] = 0
+							device.queue.writeBuffer(stamp.data, 0, stampData)
 							const u = positiveMod(picked.tx, side) * tileSize
 							const v = positiveMod(picked.tz, side) * tileSize
 							activePass.setViewport(u, v, tileSize, tileSize, 0, 1)

@@ -52,7 +52,7 @@ export class Practice implements FriendsSession {
 	private readonly colour: number
 	private bench = Option.none<Bench>()
 	private stops = Function.constVoid
-	private events = Array.empty<SimEvent>()
+	private queued = Array.empty<SimEvent>()
 	private last = 0
 	private owed = 0
 	private lastSubsteps = 0
@@ -305,7 +305,7 @@ export class Practice implements FriendsSession {
 		this.mates = this.others()
 		this.owed = 0
 		this.ink = false
-		this.events = Array.empty<SimEvent>()
+		this.queued = Array.empty<SimEvent>()
 	}
 
 	private keep() {
@@ -339,13 +339,12 @@ export class Practice implements FriendsSession {
 		this.lobby.dry()
 	}
 
-	frame(...asked: Parameters<FriendsSession['frame']>) {
+	events() {
 		const told = Array.empty<WireEvent>()
-		readFrame(writeFrame(this.game, Array.takeRight(this.events, 64), Option.none()), [], event => {
+		readFrame(writeFrame(this.game, Array.takeRight(this.queued, 64), Option.none()), [], event => {
 			told[told.length] = event
 		})
-		this.events = Array.empty<SimEvent>()
-		this.lobby.hear(told, this.standing(), ...asked)
+		this.queued = Array.empty<SimEvent>()
 		return told
 	}
 
@@ -366,6 +365,10 @@ export class Practice implements FriendsSession {
 
 	rest(options: {readonly on: boolean}) {
 		this.lobby.rest(options)
+	}
+
+	soundStats(window: {readonly ends: boolean}) {
+		return this.lobby.soundStats(window)
 	}
 
 	standing() {
@@ -439,7 +442,7 @@ export class Practice implements FriendsSession {
 		this.game.step(
 			this.inputs,
 			Option.some(event => {
-				if (isTold(event)) this.events[this.events.length] = event
+				if (isTold(event)) this.queued[this.queued.length] = event
 			})
 		)
 		for (const foe of this.foes) if (foe.ink >= 1) this.game.leave(foe.slot)

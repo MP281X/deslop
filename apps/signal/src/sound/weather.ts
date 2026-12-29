@@ -4,6 +4,8 @@ import {MutableHashMap, Option, Predicate, pipe} from 'effect'
 
 import type {Bank} from './bank.ts'
 import type {Ear} from './flight.ts'
+import {slewParam, stopSource} from './lifecycle.ts'
+import type {VoiceTracker} from './lifecycle.ts'
 import type {WeatherKind} from './rain.ts'
 
 import {hourOf} from '#render/hour.ts'
@@ -14,19 +16,35 @@ const LOOPS = ['leaf', 'stone', 'cloth'] as const
 const SIDES = [-1, 1]
 const QUIET = 0.004
 
-type Loop = {readonly gain: GainNode; level: number; readonly src: AudioBufferSourceNode; still: number}
+type Loop = {
+	readonly gain: GainNode
+	level: number
+	readonly release: () => void
+	readonly src: AudioBufferSourceNode
+	still: number
+}
 
 export class Weather {
 	private readonly audio: AudioContext
 	private readonly to: AudioNode
 	private readonly bank: Bank
+	private readonly tracker: VoiceTracker
 	private readonly loops = MutableHashMap.empty<string, Loop>()
 	private lastWindAt = -Infinity
-	constructor(audio: AudioContext, to: AudioNode, bank: Bank) {
+	constructor(audio: AudioContext, to: AudioNode, bank: Bank, tracker: VoiceTracker) {
 		this.audio = audio
 		this.to = to
 		this.bank = bank
+		this.tracker = tracker
 		for (const kind of LOOPS) bank.get(kind)
+	}
+	clear() {
+		MutableHashMap.forEach(this.loops, loop => {
+			stopSource(loop.src)
+			loop.release()
+		})
+		MutableHashMap.clear(this.loops)
+		this.lastWindAt = -Infinity
 	}
 	private start(key: string, buffer: AudioBuffer, side: number) {
 		const src = this.audio.createBufferSource()
@@ -40,8 +58,9 @@ export class Weather {
 		src.connect(gain)
 		gain.connect(pan)
 		pan.connect(this.to)
+		const release = this.tracker.track(src, [src, gain, pan])
 		src.start(this.audio.currentTime, side < 0 ? 0 : buffer.duration * 0.43)
-		const loop = {gain, level: 0, src, still: 0}
+		const loop: Loop = {gain, level: 0, release, src, still: this.audio.currentTime}
 		MutableHashMap.set(this.loops, key, loop)
 		return loop
 	}
@@ -59,13 +78,13 @@ export class Weather {
 		const now: number = this.audio.currentTime
 		if (Math.abs(level - loop.level) >= 0.004) {
 			loop.level = level
-			loop.gain.gain.setTargetAtTime(level, now, 0.09)
+			slewParam(loop.gain.gain, level, now, 0.09)
 		}
 		if (level >= QUIET) {
 			loop.still = now
 		} else if (now - loop.still > 1) {
-			loop.src.stop()
 			MutableHashMap.remove(this.loops, key)
+			stopSource(loop.src, {onError: loop.release})
 		}
 	}
 
