@@ -15,7 +15,7 @@ import type {Touch} from './touch.ts'
 // What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
 // mark above each thumb.
 import {dyesOf} from '#figure/dyes.ts'
-import {GLYPHS, glyphStep} from '#menu/glyphs.ts'
+import {GLYPHS, glyphStep, textWidth} from '#menu/glyphs.ts'
 import {hand} from '#menu/settings.ts'
 import {PAUSE} from '#rules/fighter.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -38,6 +38,8 @@ const SHAKES = 0.18
 const AWAY = 27
 // Metres past which a friend's name is no longer drawn.
 const FAR = 25
+// Scale the lettering and both ink passes together, independently of the life bars.
+const NAME_SCALE = 0.75
 // Padding around a placed name box so crowded labels never touch.
 const LABEL_PAD_X = 6
 const LABEL_PAD_Y = 5
@@ -176,9 +178,9 @@ export function nameMetrics(far: number, options: {readonly down: boolean}) {
 	const fade = clamp((FAR - far) / 4)
 	return {
 		alpha: (options.down ? 0.96 : 0.85) * fade,
-		half: options.down ? lerp(1.4, 1.6, near) : lerp(0.98, 1.24, near),
-		rim: options.down ? 1.15 : lerp(0.9, 1.04, near),
-		unit: options.down ? lerp(2.55, 2.95, near) : lerp(1.9, 2.28, near)
+		half: NAME_SCALE * (options.down ? lerp(1.4, 1.6, near) : lerp(0.98, 1.24, near)),
+		rim: NAME_SCALE * (options.down ? 1.15 : lerp(0.9, 1.04, near)),
+		unit: NAME_SCALE * (options.down ? lerp(2.55, 2.95, near) : lerp(1.9, 2.28, near))
 	}
 }
 
@@ -197,20 +199,23 @@ function nudge(
 	size: {readonly h: number; readonly w: number},
 	occupied: readonly LabelBox[],
 	options: {readonly up: boolean}
-) {
-	const pos = {y: startY}
-	forRange(0, 16, () => {
-		const cur = boxOf(cx, pos.y, size)
-		const hits = Array.filter(occupied, box => overlaps(cur, box))
-		if (Array.isReadonlyArrayEmpty(hits)) return
-		pos.y = options.up
+): number {
+	const cur = boxOf(cx, startY, size)
+	const hits = Array.filter(occupied, box => overlaps(cur, box))
+	if (Array.isReadonlyArrayEmpty(hits)) return startY
+	// Each move clears at least one box permanently.
+	return nudge(
+		cx,
+		options.up
 			? Array.reduce(hits, Infinity, (low, box) => smaller(low, box.y0)) - size.h - (LABEL_PAD_Y + 0.5)
-			: Array.reduce(hits, -Infinity, (high, box) => larger(high, box.y1)) + (LABEL_PAD_Y + 0.5)
-	})
-	return pos.y
+			: Array.reduce(hits, -Infinity, (high, box) => larger(high, box.y1)) + (LABEL_PAD_Y + 0.5),
+		size,
+		occupied,
+		options
+	)
 }
 
-// Place friend names nearest-first so crowded names stack cleanly and never cover each other or life strokes.
+// Keep seat order: even tiny changes in depth can cross a sorting boundary and swap whole rows.
 export function placeLabels<T extends LabelRequest>(
 	items: readonly T[],
 	bars: readonly LabelBox[],
@@ -223,38 +228,27 @@ export function placeLabels<T extends LabelRequest>(
 	}
 ) {
 	const occupied = Array.copy(bars)
-	return pipe(
-		items,
-		// Coarse 2 m buckets preserve stable seat order for neighbours so close friends never swap rows on jitter.
-		Array.sortWith(item => Math.floor(item.far / 2), Number.Order),
-		Array.map(item => {
-			const metrics = nameMetrics(item.far, {down: item.down})
-			const width = pipe(
-				item.name,
-				String.split(''),
-				Array.map(ch => glyphStep(ch, metrics.unit)),
-				Number.sumAll,
-				sum => larger(0, sum - 1.43 * metrics.unit)
-			)
-			const height = 6 * metrics.unit
-			const minX = bounds.left + width / 2 + LABEL_PAD_X
-			const maxX = larger(minX, bounds.wide - bounds.right - width / 2 - LABEL_PAD_X)
-			const cx = clamp(item.x, minX, maxX)
-			const size = {h: height, w: width}
-			const minY = bounds.top + 6
-			const upY = nudge(cx, item.y - (item.down ? 18 : 15) - height, size, occupied, {up: true})
-			const chosenY =
-				upY >= minY
-					? upY
-					: smaller(
-							nudge(cx, larger(item.y + 8, minY), size, occupied, {up: false}),
-							larger(minY, bounds.high - height - 6)
-						)
-			const box = boxOf(cx, chosenY, size)
-			occupied[occupied.length] = box
-			return {box, item, metrics, x: cx - width / 2, y: chosenY}
-		})
-	)
+	return Array.map(items, item => {
+		const metrics = nameMetrics(item.far, {down: item.down})
+		const width = textWidth(item.name, metrics.unit)
+		const height = 6 * metrics.unit
+		const minX = bounds.left + width / 2 + LABEL_PAD_X
+		const maxX = larger(minX, bounds.wide - bounds.right - width / 2 - LABEL_PAD_X)
+		const cx = clamp(item.x, minX, maxX)
+		const size = {h: height, w: width}
+		const minY = bounds.top + 6
+		const upY = nudge(cx, item.y - (item.down ? 18 : 15) - height, size, occupied, {up: true})
+		const chosenY =
+			upY >= minY
+				? upY
+				: smaller(
+						nudge(cx, larger(item.y + 8, minY), size, occupied, {up: false}),
+						larger(minY, bounds.high - height - 6)
+					)
+		const box = boxOf(cx, chosenY, size)
+		occupied[occupied.length] = box
+		return {box, item, metrics, x: cx - width / 2, y: chosenY}
+	})
 }
 
 // Keep each stroke attached to its head.
@@ -266,6 +260,18 @@ function over(one: Living, lens: Lens) {
 		x: spot.x,
 		y: spot.y
 	}
+}
+
+function lifeBar(one: Living, lens: Lens) {
+	if (one.nth === 0) {
+		return Option.some({at: {x: lens.left + 18, y: larger(lens.corner + 8, 20)}, half: 6, long: lens.life})
+	}
+	if (!lens.holds(one.head)) return Option.none()
+	const spot = over(one, lens)
+	const enemy = one.nth > FRIENDS
+	const long = (enemy ? 88 : 50) * spot.k
+	const half = larger(2.6, (enemy ? 4.8 : 3.5) * spot.k)
+	return Option.some({at: {x: spot.x - long / 2, y: spot.y - 6}, half, long})
 }
 
 // His own life, whom he is locked to, and his friends'.
@@ -280,6 +286,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 		living: pipe(
 			standing,
 			Array.filter(one => one.nth <= FRIENDS || one.nth === foe),
+			Array.sortWith(Struct.get('nth'), Number.Order),
 			Array.map(one => ({
 				down: one.down,
 				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Red, trim: Ink.Red})),
@@ -358,6 +365,7 @@ class Bow {
 
 export class Marks {
 	private readonly bow = new Bow()
+	private readonly bars = Array.empty<LabelBox>()
 	private readonly strokes: Strokes
 	private readonly touch: Touch
 	// Since when the hint at the start waits; none once the view was turned.
@@ -391,6 +399,10 @@ export class Marks {
 		for (const nth of Array.fromIterable(MutableHashMap.keys(this.lives))) {
 			if (!HashSet.has(there, nth)) MutableHashMap.remove(this.lives, nth)
 		}
+		// Reserve the FPS paper and menu button before placing any overhead ink.
+		const right = scene.lens.wide - scene.lens.right
+		this.bars.length = 0
+		this.bars[0] = {x0: right - 174, x1: right, y0: 0, y1: scene.lens.top + 52}
 		for (const one of scene.living) this.life(one, scene)
 		pipe(
 			scene.held,
@@ -492,41 +504,40 @@ export class Marks {
 				return made
 			})
 		)
-		if (one.nth === 0) {
-			const at = {x: scene.lens.left + 18, y: larger(scene.lens.corner + 8, 20)}
-			this.bar(life, {at, half: 2.8, k: 1.75, long: scene.lens.life, one}, scene)
-			return
-		}
-		if (!scene.lens.holds(one.head)) return
-		const spot = over(one, scene.lens)
-		const long = (one.nth > FRIENDS ? 88 : 50) * spot.k
-		const half = (one.nth > FRIENDS ? 3.4 : 1.6) * spot.k
-		this.bar(life, {at: {x: spot.x - long / 2, y: spot.y - 6}, half, k: spot.k, long, one}, scene)
+		Option.map(lifeBar(one, scene.lens), bar => {
+			const left = life.tell(one.left, scene)
+			const on = scene.still ? 1 : out(clamp((scene.at - life.since) / DRAW))
+			// A living fighter always has room for colour before the end tick.
+			const cut = left > 0 ? larger(4 / bar.long, smaller(on, left)) : 0
+			const pad = Number.increment(bar.half * 1.6)
+			const span = bar.long / 2 + bar.half
+			const cx =
+				one.nth === 0
+					? bar.at.x + bar.long / 2
+					: clamp(bar.at.x + bar.long / 2, scene.lens.left + span, scene.lens.wide - scene.lens.right - span)
+			const size = {h: pad * 2, w: span * 2}
+			const top = larger(scene.lens.top, bar.at.y - pad)
+			const below = nudge(cx, top, size, this.bars, {up: false})
+			const row = below + size.h <= scene.lens.high ? below : nudge(cx, top, size, this.bars, {up: true})
+			const y = one.nth === 0 ? bar.at.y : pad + row
+			this.bars[this.bars.length] = {x0: cx - span, x1: cx + span, y0: y - pad, y1: y + pad}
+			this.strokes.life(
+				{x: cx - bar.long / 2, y},
+				{
+					...one.dyes,
+					half: bar.half,
+					left: cut,
+					long: bar.long,
+					lost: smaller(on, life.lost(scene)),
+					seed: one.nth * 3.7 + 2
+				}
+			)
+		})
 	}
 
-	// Drawn last so dense friend names can never starve life bars, lock dots, thumb marks, arrows, hook signs or foam.
+	// Drawn last so dense friend names can never starve other marks.
 	labels(scene: Sheet) {
-		const bars = Array.filterMap(scene.living, one => {
-			if (one.nth === 0) {
-				const y = larger(scene.lens.corner + 8, 20)
-				return Result.succeed({
-					x0: scene.lens.left + 14,
-					x1: scene.lens.left + 22 + scene.lens.life,
-					y0: y - 7,
-					y1: y + 7
-				})
-			}
-			if (one.nth < 0 || !scene.lens.holds(one.head)) return Result.failVoid
-			const spot = over(one, scene.lens)
-			const long = (one.nth > FRIENDS ? 88 : 50) * spot.k
-			const pad = (one.nth > FRIENDS ? 3.4 : 1.6) * spot.k + 3
-			return Result.succeed({
-				x0: spot.x - long / 2 - 4,
-				x1: spot.x + long / 2 + 4,
-				y0: spot.y - 6 - pad,
-				y1: spot.y - 6 + pad
-			})
-		})
+		this.strokes.lettering = this.strokes.count
 		const placed = placeLabels(
 			Array.filterMap(scene.living, one => {
 				if (one.nth <= 0 || one.nth > FRIENDS || String.isEmpty(one.name) || !scene.lens.holds(one.head)) {
@@ -537,7 +548,7 @@ export class Marks {
 					? Result.succeed({down: one.down, far: spot.far, name: one.name, one, x: spot.x, y: spot.y})
 					: Result.failVoid
 			}),
-			bars,
+			this.bars,
 			scene.lens
 		)
 		for (const entry of placed) this.drawLabel(entry.item.one, entry.x, entry.y, entry.metrics)
@@ -610,44 +621,6 @@ export class Marks {
 					to: {x: bx, y: by}
 				})
 			})
-		}
-	}
-
-	// One stroke, as long as what is left, with a thin dark edge.
-	private bar(
-		life: Life,
-		look: {readonly at: Dot; readonly half: number; readonly k: number; readonly long: number; readonly one: Living},
-		scene: Sheet
-	) {
-		const left = life.tell(look.one.left, scene)
-		const on = scene.still ? 1 : out(clamp((scene.at - life.since) / DRAW))
-		const lost = smaller(on, life.lost(scene))
-		const line = {
-			alpha: 1,
-			by: {x: look.at.x + look.long * 0.45, y: look.at.y + 1.1 * look.k},
-			from: look.at,
-			half: look.half,
-			rim: 1.1,
-			to: {x: look.at.x + look.long, y: look.at.y - 0.7 * look.k}
-		}
-		const seed = look.one.nth * 3.7 + 2
-		if (lost > left + 0.002) {
-			this.strokes.add({...line, end: lost, ink: Ink.Bone, seed, start: larger(0, left - 0.006), tear: 1.7 * look.k})
-		}
-		if (left > 0.002) {
-			const end = smaller(on, larger(left, 0.03))
-			this.strokes.add({...line, end, ink: look.one.dyes.main, seed, start: 0, tear: 2.2 * look.k})
-			if (look.one.dyes.trim !== look.one.dyes.main && end > 0.18) {
-				this.strokes.add({
-					...line,
-					end: smaller(0.3, end),
-					ink: look.one.dyes.trim,
-					rim: 0,
-					seed,
-					start: 0.18,
-					tear: 0.35 * look.k
-				})
-			}
 		}
 	}
 

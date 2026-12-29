@@ -11,7 +11,7 @@ const FORMATS = ['float32', 'float32x2', 'float32x3', 'float32x4'] as const
 export type Brush = {
 	readonly draw: (
 		pass: GPURenderPassEncoder,
-		strokes: {readonly count: number; readonly data: Float32Array<ArrayBuffer>},
+		strokes: {readonly count: number; readonly data: Float32Array<ArrayBuffer>; readonly lettering?: number},
 		shared: Float32Array<ArrayBuffer>
 	) => void
 }
@@ -113,8 +113,14 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 			pass.setPipeline(program)
 			pass.setBindGroup(0, bind)
 			pass.setVertexBuffer(0, strip)
-			if (options.step === 'instance') pass.draw(options.corners, strokes.count)
-			else pass.draw(strokes.count)
+			if (options.step === 'instance') {
+				pass.draw(options.corners, strokes.count)
+				// Repeat just the lettering with the next strip of vertices: colour over the complete silhouette.
+				const first = strokes.lettering ?? strokes.count
+				if (first < strokes.count) pass.draw(options.corners, strokes.count - first, options.corners, first)
+			} else {
+				pass.draw(strokes.count)
+			}
 		}
 	} satisfies Brush
 })
