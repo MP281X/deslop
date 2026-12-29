@@ -5,6 +5,7 @@ import {Array, Effect, Option, pipe} from 'effect'
 import type {HttpClient} from 'effect/http'
 
 import {Blade} from './blade.ts'
+import {Brush} from './brush.ts'
 import {makeBirds, makeWheat} from './country.ts'
 import {Cracks} from './cracks.ts'
 import {Embers} from './embers.ts'
@@ -23,6 +24,7 @@ import {makeWeather} from './weather.ts'
 import {World} from './world.ts'
 
 import type {Standing} from '#hands/subject.ts'
+import type {Biome} from '#render/biome.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -31,6 +33,7 @@ import type {Land} from '#rules/land.ts'
 
 export type Picture = {
 	readonly aspect: number
+	readonly biome: Biome
 	readonly calm: boolean
 	readonly cam: CameraTuple
 	readonly clock: number
@@ -49,6 +52,7 @@ export type Effects = {
 }
 
 class Fight {
+	private readonly brush = new Brush()
 	private readonly impacts: Impacts
 	readonly stains: Stains
 	readonly prints = new Prints()
@@ -112,7 +116,14 @@ class Fight {
 		this.pen.look(frame.cam)
 		this.prints.begin(frame.events, frame.wall)
 		for (const one of frame.standing) {
-			Option.map(frame.pose(one.nth), pose => this.blade(one.body).watch(pose, frame.wall, frame.seconds))
+			Option.map(frame.pose(one.nth), pose => {
+				const blade = this.blade(one.body)
+				blade.watch(pose, frame.wall, frame.seconds)
+				if (one.nth === 0) {
+					if (frame.calm || one.body.away) this.brush.clear()
+					else this.brush.touch(frame.wall, pose.pieces, blade.sweep.tip, one.body.fast)
+				}
+			})
 		}
 		this.receive(frame)
 		this.stains.step(frame)
@@ -155,7 +166,11 @@ class Fight {
 				wall: frame.wall
 			})
 		}
-		return {...this.shore.step(frame), ...this.world.state(frame.wall, frame.slot, frame.standing)}
+		return {
+			brush: this.brush.words,
+			...this.shore.step(frame),
+			...this.world.state(frame.wall, frame.slot, frame.standing)
+		}
 	}
 }
 

@@ -245,7 +245,7 @@ export class Sweep {
 		const seed = this.seed + (this.live ? 0 : step * 0.07)
 		const wear = DRY[step] ?? 0
 		const eat = EAT[step] ?? 0
-		if (!this.foe && this.touched > 8) {
+		if (!this.foe && !this.heavy && this.touched > 8) {
 			this.layer(eat, {
 				broad: 0.62,
 				late: 0,
@@ -274,12 +274,12 @@ export class Sweep {
 			seed,
 			wear
 		})
-		if (!this.foe && String.includes(this.name, '2')) {
+		if (!this.foe && (this.heavy || String.includes(this.name, '2'))) {
 			const start = 2 * Math.ceil((eat * Number.decrement(this.steps)) / 2)
 			this.pen.choose(ink(MARK.line, DYE.ink), this.seed + 0.6, 2, 0.5)
 			this.pen.strip(Math.ceil((this.steps - start) / 2), {flat: false}, wear, (point, _u, i) => {
 				const p = pair(start + i * 2)
-				point.sum(p.outer, p.delta, 0.44)
+				point.sum(p.outer, p.delta, this.heavy ? -0.13 : 0.44)
 				point.setTip(0.017 * Math.sin(Math.PI * p.t))
 			})
 		}

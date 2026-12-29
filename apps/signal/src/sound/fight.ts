@@ -12,6 +12,7 @@ import {Weather} from './weather.ts'
 // Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
+import type {Biome} from '#render/biome.ts'
 import type {KindName} from '#rules/body.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, nextDice} from '#rules/math.ts'
@@ -583,7 +584,7 @@ export class FightSound {
 		})
 	}
 
-	frame(listener: ListenerPoseOptions, t: number) {
+	frame(listener: ListenerPoseOptions, t: number, biome: Biome) {
 		this.voicesThisFrame = 0
 		if (this.volume !== hand.sound) {
 			this.volume = hand.sound
@@ -614,7 +615,7 @@ export class FightSound {
 			this.listener.rz = Math.sin(yaw)
 			this.listener.ready = true
 		}
-		Option.map(this.weather, weather => weather.step(t, this.listener))
+		Option.map(this.weather, weather => weather.step(t, this.listener, biome))
 		Option.map(this.ctx, audio => this.flights.follow(this.listener, audio.currentTime))
 		if (this.inkOpen) {
 			Option.map(this.ctx, audio => {

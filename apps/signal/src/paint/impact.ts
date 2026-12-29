@@ -257,7 +257,10 @@ class Impact {
 				Option.some({bend: 0.03, seed: this.seed})
 			)
 		}
-		if (this.k < 3) this.sparks(this.angle, 7, 1.1, 1.7 * this.scale)
+		if (this.k < 3) {
+			this.sparks(this.angle, 8, 1.1, 1.7 * this.scale)
+			this.sparks(this.angle + Math.PI, 5, 0.85, 1.3 * this.scale)
+		}
 	}
 	private block() {
 		if (this.k >= 3) return

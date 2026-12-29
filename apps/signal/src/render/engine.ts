@@ -107,6 +107,7 @@ export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number
 export type Opening = readonly [number, number, number, number, number, number, number, number]
 
 export type RenderStateOptions = {
+	readonly brush?: Float32Array
 	// The light in the nearest cage: place, strength and turn.
 	readonly cage?: Float32Array
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
@@ -119,6 +120,7 @@ export type RenderStateOptions = {
 	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
 	readonly near?: number
 	readonly open?: readonly Opening[]
+	readonly punch?: number
 	readonly red?: number
 	readonly sink?: number
 	// 1 is paint, 0 ink.
@@ -159,6 +161,7 @@ export type GlassPassInfo = {
 
 // Nothing open: 32 numbers of the frame.
 const CLOSED = new Float32Array(32)
+const NO_BRUSH = new Float32Array(48)
 const NO_CAGE = new Float32Array(8)
 
 export type EngineMemory = {readonly buffers: number; readonly stretches: number; readonly textures: number}
@@ -1161,6 +1164,20 @@ function writeTearStrike(options: {
 	options.queue.writeBuffer(options.bladeBuf, 0, options.strike)
 }
 
+function writeGround(frame: Float32Array, state: RenderStateOptions) {
+	const zone = state.zone ?? NO_ZONE
+	const ebb = state.ebb ?? NO_EBB
+	frame.set(state.cage ?? NO_CAGE, 296)
+	frame.set(state.brush ?? NO_BRUSH, 304)
+	frame.set(state.heavy ?? NO_CAGE, 284)
+	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
+	if (Predicate.isNotUndefined(state.foe)) frame.set(state.foe, 240)
+}
+
+function fieldOfView(camFov: number, aspect: number, punch = 0) {
+	return (camFov > 0 ? camFov : Number.clamp(1.2 / aspect, {maximum: 1.39, minimum: 1.04})) * (1 - punch)
+}
+
 function writeFrameState(options: {
 	readonly anchor: readonly [number, number, number, number, number, number]
 	readonly angle: number
@@ -1205,7 +1222,7 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 80)
+	options.frame.set(state.hero ?? [...options.eye, 0], 80)
 	options.frame.set([0, options.line, options.anchor[1] - 1.66, options.atlasPixels], 148)
 	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
 	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)
@@ -1213,12 +1230,7 @@ function writeFrameState(options: {
 	options.frame.set(CLOSED, 208)
 	options.frame.set(Array.flatten(options.open), 208)
 	options.frame.set(options.soles, 244)
-	const zone = state.zone ?? NO_ZONE
-	const ebb = state.ebb ?? NO_EBB
-	options.frame.set(state.cage ?? NO_CAGE, 296)
-	options.frame.set(state.heavy ?? NO_CAGE, 284)
-	options.frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
-	if (Predicate.isNotUndefined(state.foe)) options.frame.set(state.foe, 240)
+	writeGround(options.frame, state)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = state.cut ?? Option.none()
 	if (tear && (!options.wasCut || Option.isSome(cut))) {
@@ -2348,8 +2360,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const eye: Vec3 = [x, y, z0]
 			landRanges.begin()
 			chooseCountry(stream.areas, eye)
-			const angle = camFov > 0 ? camFov : Number.clamp((1.2 * targets.h) / targets.w, {maximum: 1.39, minimum: 1.04})
 			const aspect = targets.w / targets.h
+			const angle = fieldOfView(camFov, aspect, state.punch)
 			const sink = state.sink ?? 0
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
