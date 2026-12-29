@@ -27,7 +27,7 @@ Every repo, GitHub or GitLab, template or none: follow `verify`’s PR/MR format
 
 - User-opened code/project threads: load `orchestrator`. Research/personal non-code threads: skip `orchestrator`/PR ceremony, answer the current decision, stop.
 - Starting with "Implementation thread": load `verify`.
-- Subagents and scheduled runs load neither; delegates return through their task only, never `t3_thread_send` (no upstream/peer sends), even with an implementation brief.
+- Subagents and scheduled runs load neither; delegates return through their task only, never watch/unwatch PRs (parent owns CI) or use `t3_thread_send` (no upstream/peer sends), even with an implementation brief.
 - Non-delegate forked side-chats send one structured relay to parent on finish (outcome, evidence, decisions/blockers, stable `clientRequestId`), then `t3_thread_organize` `settle`.
 - Scratch: unique checkout-owned `.scratch/<slug>/` (never shared `/tmp` or provider caches); clean owned scratch, preview routes and Mac build dirs on finish.
 

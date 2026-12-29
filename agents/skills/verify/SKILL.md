@@ -16,7 +16,13 @@ description: 'Load first in every implementation thread, and before building or 
 3. **Review:** fresh advisor from another allowed family meeting `quota` floors (≥10% weekly, ≥5% session) and model bans, proving bugs/regressions by run; if none qualifies, use a fresh advisor in an allowed eligible family — never bypass floors/bans. Rerun quota-aborted reviews or list in `missing`. You judge findings; only access, data loss and migrations get a second round.
 4. **Blind walk** (screens): fresh eligible agent runs step 5, told only the goal, what was liked and where it runs.
 5. **Use it** on head commit as the user: opening through return, common sizes, stress data (hundreds of rows, long names, missing images, empty, error; iPhone half-folded). No real names/docs in pictures or PRs. Fix what jumps, loses input, needs a second try or looks worse than liked. Semantic edits, shared-file changes, conflict fixes or red-check fixes restart this on the new head SHA. **Tier-0 rebase carryover:** a clean, conflict-free rebase disjoint from base's changes (no shared runtime, layout, native or config overlap) keeps prior Simulator/blind-walk proof — set `tested_sha` to that verified SHA, cite verified SHA, new head SHA and disjointness in the PR, and pass CI on the new head SHA.
-6. **After:** attach safe evidence (`gh pr edit N --attach FILE` or `glab mr update N --attach FILE`), write the PR/MR below, clean owned scratch/routes/Mac dirs, leave checkout clean/idle. Wait on CI via `watch_pull_request` (no polling). Unwatch via `unwatch_pull_request` before handback. Only orchestrator-launched implementation threads finish via `t3_submit_output` → one `t3_thread_send` to orchestrator with stable `clientRequestId`. Delegates just return their result.
+6. **After:** attach safe evidence (`gh pr edit N --attach FILE` or `glab mr update N --attach FILE`), write the PR/MR below, clean owned scratch/routes/Mac dirs, leave checkout clean/idle.
+
+**Return by role:**
+
+- Delegates just return their result through the task. No watch, unwatch, output submission or thread send; their parent owns CI.
+- Non-delegates waiting on CI use `watch_pull_request` (no polling), then `unwatch_pull_request` for their watches before handback.
+- Orchestrator-launched implementation threads only: when merge-ready or blocked, call `t3_submit_output` only if this turn has an `outputSchema` (skip on schema-less CI wakes and follow-ups). Either way send one final `t3_thread_send` to the orchestrator with `pr`, `tested_sha`, `visual_proof`, `missing`, `blocked`. New `clientRequestId` per distinct result, reused on retries. No progress sends.
 
 ## PR/MR format
 

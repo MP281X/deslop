@@ -39,20 +39,20 @@ Implementation thread. Load `verify` first.
 Orchestrator: <this thread's id>
 Links: <tickets, PRs>
 Allowed: `handoff` for exactly this, <any `approve N`>. Not `merge`.
-Constraints: <model bans, scope boundary, limits>. Delegates return via task only, never `t3_thread_send`.
+Constraints: <model bans, scope boundary, limits>. Delegates return via task only; no watch, unwatch, submission or thread send. Parent owns their CI.
 Brief: <concise inline brief; attached visuals are rough references, not to copy>
-Launched thread only, when merge-ready or blocked: `unwatch_pull_request`, `t3_submit_output`, then ONE `t3_thread_send` to orchestrator with a stable `clientRequestId`. No progress updates.
+Launched thread only, when merge-ready or blocked: unwatch own PR watches. Use `t3_submit_output` only if this turn has an `outputSchema`; skip on schema-less CI wakes or follow-ups. Either way send ONE final `t3_thread_send` to orchestrator with pr, tested_sha, visual_proof, missing, blocked. Follow `verify` for idempotent result IDs. No progress updates.
 ```
 
-Name thread and group after the objective.
+Name thread and group after the objective. Schemas are per turn: include the same `outputSchema` on every `t3_thread_send` starting new implementation work, including sendbacks, not mid-turn steering.
 
 ## Reconcile & return
 
-On resume, compaction, pre-page or `merge`, reconcile via `t3_thread_list`/`t3_thread_read`/`t3_thread_wait` (`untilOutput: true`) so crashed/idle threads never strand.
+On resume, compaction, pre-page or `merge`, reconcile via `t3_thread_list` and `t3_thread_read`. Use `t3_thread_wait` with `untilOutput: true` only for a run with a schema. For schema-less wakes or follow-ups read the latest structured final instead; never wait for absent output.
 
 - **Nothing missing:** verify **CI-green** (head SHA green, no conflicts), **Proof-green** (`tested_sha` == head SHA, or Tier-0 clean disjoint rebase carryover citing verified SHA, new head SHA and disjointness; empty `missing`/`blocked`; first proof above the fold and inline evidence for each outcome per `verify`’s PR/MR format; valid non-quota-aborted review/walk) and **Live-green** (served build verified on changed runtime; `n/a` only for pure non-runtime text/config). All pass → 🟢 with link; else send back with gaps.
 - **Missing or blocked:** settle what brief/advisor can and send back once; batch remaining user decisions (🟡).
-- **No output:** stay silent while running or watching CI; if stopped without output, 🔴 and why.
+- **No result (neither output nor structured final):** stay silent while running or watching CI; if stopped without a result, 🔴 and why.
 
 On objective change, steer or cancel running threads once. After compaction, reconcile and re-read PRs/user messages.
 
