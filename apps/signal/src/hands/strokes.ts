@@ -3,7 +3,8 @@ import {Number} from 'effect'
 
 // Numbers of a stroke, and strokes in a picture.
 const PER = 16
-const MOST = 2048
+// Up to 32 names of 12 glyphs at 12 segments each, plus other marks.
+const MOST = 5120
 export const STROKE_ROOM = PER * MOST
 
 export const Ink = {Black: 1, Bone: 0, Red: 2, Teal: 3} as const
@@ -31,10 +32,12 @@ export type Stroke = {
 
 export class Strokes {
 	count = 0
+	lettering = MOST
 	readonly data = new Float32Array(PER * MOST)
 
 	clear() {
 		this.count = 0
+		this.lettering = MOST
 	}
 
 	add(stroke: Stroke) {
@@ -54,7 +57,47 @@ export class Strokes {
 				stroke.tear,
 				stroke.rim,
 				stroke.ink,
-				stroke.alpha
+				stroke.alpha,
+				this.count >= this.lettering ? -1 : 0,
+				0
+			],
+			this.count * PER
+		)
+		this.count = Number.increment(this.count)
+	}
+
+	// The whole track stays put. The last two slots select the brush and carry the cut and trim.
+	life(
+		at: Dot,
+		look: {
+			readonly half: number
+			readonly left: number
+			readonly long: number
+			readonly lost: number
+			readonly main: number
+			readonly seed: number
+			readonly trim: number
+		}
+	) {
+		if (this.count === MOST) return
+		this.data.set(
+			[
+				at.x,
+				at.y,
+				at.x + look.long / 2,
+				at.y - look.half * 0.24,
+				at.x + look.long,
+				at.y,
+				look.half,
+				look.seed,
+				0,
+				1,
+				look.lost,
+				1,
+				look.main,
+				1,
+				Number.increment(look.left),
+				look.trim
 			],
 			this.count * PER
 		)

@@ -15,7 +15,7 @@ import type {Touch} from './touch.ts'
 // What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
 // mark above each thumb.
 import {dyesOf} from '#figure/dyes.ts'
-import {GLYPHS, glyphStep} from '#menu/glyphs.ts'
+import {GLYPHS, glyphStep, textWidth} from '#menu/glyphs.ts'
 import {hand} from '#menu/settings.ts'
 import {PAUSE} from '#rules/fighter.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -229,13 +229,7 @@ export function placeLabels<T extends LabelRequest>(
 		Array.sortWith(item => Math.floor(item.far / 2), Number.Order),
 		Array.map(item => {
 			const metrics = nameMetrics(item.far, {down: item.down})
-			const width = pipe(
-				item.name,
-				String.split(''),
-				Array.map(ch => glyphStep(ch, metrics.unit)),
-				Number.sumAll,
-				sum => larger(0, sum - 1.43 * metrics.unit)
-			)
+			const width = textWidth(item.name, metrics.unit)
 			const height = 6 * metrics.unit
 			const minX = bounds.left + width / 2 + LABEL_PAD_X
 			const maxX = larger(minX, bounds.wide - bounds.right - width / 2 - LABEL_PAD_X)
@@ -266,6 +260,18 @@ function over(one: Living, lens: Lens) {
 		x: spot.x,
 		y: spot.y
 	}
+}
+
+function lifeBar(one: Living, lens: Lens) {
+	if (one.nth === 0) {
+		return Option.some({at: {x: lens.left + 18, y: larger(lens.corner + 8, 20)}, half: 6, long: lens.life})
+	}
+	if (!lens.holds(one.head)) return Option.none()
+	const spot = over(one, lens)
+	const enemy = one.nth > FRIENDS
+	const long = (enemy ? 88 : 50) * spot.k
+	const half = larger(2.6, (enemy ? 4.8 : 3.5) * spot.k)
+	return Option.some({at: {x: spot.x - long / 2, y: spot.y - 6}, half, long})
 }
 
 // His own life, whom he is locked to, and his friends'.
@@ -492,41 +498,33 @@ export class Marks {
 				return made
 			})
 		)
-		if (one.nth === 0) {
-			const at = {x: scene.lens.left + 18, y: larger(scene.lens.corner + 8, 20)}
-			this.bar(life, {at, half: 2.8, k: 1.75, long: scene.lens.life, one}, scene)
-			return
-		}
-		if (!scene.lens.holds(one.head)) return
-		const spot = over(one, scene.lens)
-		const long = (one.nth > FRIENDS ? 88 : 50) * spot.k
-		const half = (one.nth > FRIENDS ? 3.4 : 1.6) * spot.k
-		this.bar(life, {at: {x: spot.x - long / 2, y: spot.y - 6}, half, k: spot.k, long, one}, scene)
-	}
-
-	// Drawn last so dense friend names can never starve life bars, lock dots, thumb marks, arrows, hook signs or foam.
-	labels(scene: Sheet) {
-		const bars = Array.filterMap(scene.living, one => {
-			if (one.nth === 0) {
-				const y = larger(scene.lens.corner + 8, 20)
-				return Result.succeed({
-					x0: scene.lens.left + 14,
-					x1: scene.lens.left + 22 + scene.lens.life,
-					y0: y - 7,
-					y1: y + 7
-				})
-			}
-			if (one.nth < 0 || !scene.lens.holds(one.head)) return Result.failVoid
-			const spot = over(one, scene.lens)
-			const long = (one.nth > FRIENDS ? 88 : 50) * spot.k
-			const pad = (one.nth > FRIENDS ? 3.4 : 1.6) * spot.k + 3
-			return Result.succeed({
-				x0: spot.x - long / 2 - 4,
-				x1: spot.x + long / 2 + 4,
-				y0: spot.y - 6 - pad,
-				y1: spot.y - 6 + pad
+		Option.map(lifeBar(one, scene.lens), bar => {
+			const left = life.tell(one.left, scene)
+			const on = scene.still ? 1 : out(clamp((scene.at - life.since) / DRAW))
+			// A living fighter always has room for colour before the end tick.
+			const cut = left > 0 ? larger(4 / bar.long, smaller(on, left)) : 0
+			this.strokes.life(bar.at, {
+				...one.dyes,
+				half: bar.half,
+				left: cut,
+				long: bar.long,
+				lost: smaller(on, life.lost(scene)),
+				seed: one.nth * 3.7 + 2
 			})
 		})
+	}
+
+	// Drawn last so dense friend names can never starve other marks.
+	labels(scene: Sheet) {
+		this.strokes.lettering = this.strokes.count
+		const bars = Array.flatMap(scene.living, one =>
+			Array.map(Option.toArray(lifeBar(one, scene.lens)), bar => ({
+				x0: bar.at.x - bar.half,
+				x1: bar.at.x + bar.long + bar.half,
+				y0: Number.decrement(bar.at.y - bar.half * 1.6),
+				y1: Number.increment(bar.at.y + bar.half * 1.6)
+			}))
+		)
 		const placed = placeLabels(
 			Array.filterMap(scene.living, one => {
 				if (one.nth <= 0 || one.nth > FRIENDS || String.isEmpty(one.name) || !scene.lens.holds(one.head)) {
@@ -610,44 +608,6 @@ export class Marks {
 					to: {x: bx, y: by}
 				})
 			})
-		}
-	}
-
-	// One stroke, as long as what is left, with a thin dark edge.
-	private bar(
-		life: Life,
-		look: {readonly at: Dot; readonly half: number; readonly k: number; readonly long: number; readonly one: Living},
-		scene: Sheet
-	) {
-		const left = life.tell(look.one.left, scene)
-		const on = scene.still ? 1 : out(clamp((scene.at - life.since) / DRAW))
-		const lost = smaller(on, life.lost(scene))
-		const line = {
-			alpha: 1,
-			by: {x: look.at.x + look.long * 0.45, y: look.at.y + 1.1 * look.k},
-			from: look.at,
-			half: look.half,
-			rim: 1.1,
-			to: {x: look.at.x + look.long, y: look.at.y - 0.7 * look.k}
-		}
-		const seed = look.one.nth * 3.7 + 2
-		if (lost > left + 0.002) {
-			this.strokes.add({...line, end: lost, ink: Ink.Bone, seed, start: larger(0, left - 0.006), tear: 1.7 * look.k})
-		}
-		if (left > 0.002) {
-			const end = smaller(on, larger(left, 0.03))
-			this.strokes.add({...line, end, ink: look.one.dyes.main, seed, start: 0, tear: 2.2 * look.k})
-			if (look.one.dyes.trim !== look.one.dyes.main && end > 0.18) {
-				this.strokes.add({
-					...line,
-					end: smaller(0.3, end),
-					ink: look.one.dyes.trim,
-					rim: 0,
-					seed,
-					start: 0.18,
-					tear: 0.35 * look.k
-				})
-			}
 		}
 	}
 

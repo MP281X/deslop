@@ -67,11 +67,12 @@ export class Speed {
 		forRange(0, length, i => {
 			const j = (this.n - length + i) % SPAN
 			const x = 48 + i * 1.25
-			const y = 11 + clamp(1 - f32(this.fps, j) / 120) * 16
+			// Leave a separate lane below the trace, above the torn edge at y=31.
+			const y = 9 + clamp(1 - f32(this.fps, j) / 120) * 11
 			path[path.length] = x
 			path[path.length] = y
 			const late = f32(this.slow, j)
-			if (late > 0) pen.line([x, y + 2, x, y + 7 + clamp(late / this.budget / 6) * 8], 2.4, RED)
+			if (late > 0) pen.line([x, 23, x, 25 + clamp(late / this.budget / 6) * 4], 2.4, RED)
 		})
 		if (length > 1) pen.line(path, 2.6)
 	}
