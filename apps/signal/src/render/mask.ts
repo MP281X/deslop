@@ -66,11 +66,26 @@ class Span {
 		}
 	}
 }
+// An interval ending at i has i + 1 possible starts. Number only
+// non-empty rectangles: 66 horizontal intervals × 153 vertical.
+function intervals(n: number) {
+	return (n * Number.increment(n)) / 2
+}
+const ACROSS = intervals(COLS)
+const RECTANGLES = ACROSS * intervals(HEIGHT / SIDE)
+function rectangle(x0: number, y0: number, x1: number, y1: number) {
+	return (intervals(y1) + y0) * ACROSS + intervals(x1) + x0
+}
+
 class Image {
 	private readonly depth = new Float32Array(WIDTH * HEIGHT)
 	private readonly blank = new Float32Array(WIDTH * HEIGHT)
 	private readonly front = new Float32Array(TILES)
 	private readonly back = new Float32Array(TILES)
+	// The same tile rectangles recur across neighbouring pieces, shadows
+	// and strokes. Cache depths only, never a camera or a visibility result.
+	private readonly near = new Float32Array(RECTANGLES)
+	private readonly far = new Float32Array(RECTANGLES)
 	private readonly line = new Span()
 	clear() {
 		this.depth.set(this.blank)
@@ -107,6 +122,10 @@ class Image {
 		}
 	}
 	group() {
+		for (const cache of [this.near, this.far]) {
+			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Float32Array's own in-place reset.
+			cache.fill(-1)
+		}
 		const at = {high: 0, i: 0, low: 9, tile: 0, y: 0}
 		while (at.tile < TILES) {
 			const start = Math.floor(at.tile / COLS) * WIDTH * SIDE + (at.tile % COLS) * SIDE
@@ -134,6 +153,10 @@ class Image {
 		const x1 = Math.floor(r.x1 / SIDE)
 		const y0 = Math.floor(r.y0 / SIDE)
 		const y1 = Math.floor(r.y1 / SIDE)
+		if (x0 > x1 || y0 > y1) return 0
+		const key = rectangle(x0, y0, x1, y1)
+		const known = f32(this.near, key)
+		if (known >= 0) return known
 		const scan = {max: 0, x: x0, y: y0}
 		while (scan.y <= y1) {
 			scan.x = x0
@@ -143,9 +166,25 @@ class Image {
 			}
 			scan.y += 1
 		}
+		this.near[key] = scan.max
 		return scan.max
 	}
-
+	private furthest(x0: number, y0: number, x1: number, y1: number) {
+		const key = rectangle(x0, y0, x1, y1)
+		const known = f32(this.far, key)
+		if (known >= 0) return known
+		const scan = {min: Infinity, x: x0, y: y0}
+		while (scan.y <= y1 && scan.min > 0) {
+			scan.x = x0
+			while (scan.x <= x1) {
+				scan.min = smaller(scan.min, f32(this.back, scan.y * COLS + scan.x))
+				scan.x += 1
+			}
+			scan.y += 1
+		}
+		this.far[key] = scan.min
+		return scan.min
+	}
 	// `room` is how far the eye that asks may be from the one that saw this.
 	covers(r: Bounds, inverse: number, dilation: number, room: number) {
 		const mid = Math.floor((r.y0 + r.y1) / 2) * WIDTH + Math.floor((r.x0 + r.x1) / 2)
@@ -161,16 +200,19 @@ class Image {
 		// Nothing is known beyond the edge.
 		if (x0 <= 0 || y0 <= 0 || x1 >= Number.decrement(WIDTH) || y1 >= Number.decrement(HEIGHT)) return false
 		const broad = (x1 - x0) * (y1 - y0) > 150
-		const size = broad ? SIDE : 1
-		const width = broad ? COLS : WIDTH
-		const values = broad ? this.back : this.depth
-		const index = {y: Math.floor(y0 / size)}
-		while (index.y <= Math.floor(y1 / size)) {
-			const row = index.y * width
-			const cursor = {at: row + Math.floor(x0 / size)}
-			const end = row + Math.floor(x1 / size)
+		// If every touched tile is solid, each pixel in the smaller
+		// rectangle is solid too. Otherwise keep its exact pixel test.
+		const covered =
+			this.furthest(Math.floor(x0 / SIDE), Math.floor(y0 / SIDE), Math.floor(x1 / SIDE), Math.floor(y1 / SIDE)) >
+			inverse
+		if (broad || covered) return covered
+		const index = {y: y0}
+		while (index.y <= y1) {
+			const row = index.y * WIDTH
+			const cursor = {at: row + x0}
+			const end = row + x1
 			while (cursor.at <= end) {
-				if (f32(values, cursor.at) <= inverse) return false
+				if (f32(this.depth, cursor.at) <= inverse) return false
 				cursor.at = Number.increment(cursor.at)
 			}
 			index.y = Number.increment(index.y)

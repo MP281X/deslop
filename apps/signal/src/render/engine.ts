@@ -233,15 +233,6 @@ function slotFrom(less: number, whole: number) {
 	return less > 0 ? less : whole
 }
 
-// Its pen lines, from where they are listed.
-function appendPens(order: ResidentBlock['drawOrder'], strokes: Uint32Array, from: number) {
-	if (from <= 0) return
-	const slot = u32(strokes, from)
-	forRange(from + 2, u32(strokes, Number.increment(from)), nth => {
-		order.append(slot, u32(strokes, nth))
-	})
-}
-
 type Cull = {
 	readonly a0: number
 	readonly a1: number
@@ -297,24 +288,24 @@ function appendActor(options: Cull, j: number, r: number, distSq: number) {
 	const size = f32(regions.big, j)
 	if (size > 0 && size * size * options.lens < 4 * distSq) return
 	const p = j * 4
-	const small = f32(regions.tiny, j) * options.lens < distSq ? 1 : 0
-	const tiny = small > 0 && u32(regions.least, 2 * j) > 0 && f32(regions.tiny2, j) * options.lens < distSq ? 1 : 0
+	const small = f32(regions.tiny, j) * options.lens < distSq
+	const tiny = small && u32(regions.least, 2 * j) > 0 && f32(regions.tiny2, j) * options.lens < distSq
 	const paint = j * 2
 	const rim = Number.increment(paint)
 	const paintSlot = slotFrom(
-		tiny * u32(regions.least, paint),
-		slotFrom(small * u32(regions.less, paint), Number.increment(u32(regions.meta, p)))
+		tiny ? u32(regions.least, paint) : 0,
+		slotFrom(small ? u32(regions.less, paint) : 0, Number.increment(u32(regions.meta, p)))
 	)
 	const rimSlot = slotFrom(
-		tiny * u32(regions.least, rim),
-		slotFrom(small * u32(regions.less, rim), u32(regions.meta, p + 2))
+		tiny ? u32(regions.least, rim) : 0,
+		slotFrom(small ? u32(regions.less, rim) : 0, u32(regions.meta, p + 2))
 	)
 	options.order.append(Number.decrement(paintSlot), j)
 	if (rimSlot > 0) {
 		const slot = Number.decrement(rimSlot)
 		if (distSq < (rimReach(r, {isShell: regions.slots[slot]?.type === 1}) + r) ** 2) options.order.append(slot, j)
 	}
-	if (distSq < penReach(r) ** 2) appendPens(options.order, options.regions.strokes, u32(options.regions.meta, p + 3))
+	if (distSq < penReach(r) ** 2) options.order.appendPens(regions.strokes, u32(options.regions.meta, p + 3))
 }
 
 function cullBlockActor(j: number, options: Cull) {
@@ -600,7 +591,11 @@ function batchBlock(options: {
 			cull.main = main
 			cull.mir = mir
 			cull.open = !main || options.mask.clear(cx, cy, cz, radius)
-			for (const j of cell.ids) cullBlockActor(j, cull)
+			const at = {i: 0}
+			while (at.i < cell.ids.length) {
+				cullBlockActor(u32(cell.ids, at.i), cull)
+				at.i += 1
+			}
 		}
 	}
 
