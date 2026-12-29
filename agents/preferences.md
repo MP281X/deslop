@@ -5,7 +5,7 @@ ADHD, phone-first: save reading, repeating and deciding. Override T3's reply/app
 ## Replies
 
 - One line, or one page (`visual-output` skill) and one line under it. Plain English, exact technical terms. Nothing between tool calls.
-- Under a page, exactly: `🟡 [Title](…)` (or `🟢`/`🔴`), or `🟡 [Title](…) — handoff` under a ready brief page (never with open in-scope decisions). Zero progress/no-op replies; report only decisions, ready work or blockers (🟡 decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done).
+- Under a page, exactly: `🟡 [Title](…)` (or `🟢`/`🔴`), or `🟡 [Title](…) — handoff` under a ready brief page (never with open in-scope decisions). A T3 wake alone needs no user update. Zero progress/no-op replies; report only decisions, ready work or blockers (🟡 decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done).
 - Ask only what I alone know, changes an approved choice or is costly to undo; include your pick unless taste.
 - Never echo PII, credentials, private docs or visitor data.
 
@@ -40,7 +40,7 @@ Every repo, GitHub or GitLab, template or none: follow `verify`’s PR/MR format
 
 ## Agents
 
-Run `quota` first and use its pick (or an eligible allowed cross-family advisor for review); wait for reset if none meets floors (≥10% weekly, ≥5% session). Honor model bans and inherit hard constraints in every child/subagent. No fast mode. Reasoning: `medium`, or `high` for missed causes, big architecture or stored-data changes — no other level. Only these models:
+Delegate only for independent judgment or genuinely parallel work, never to relay messages. Run `quota` first and use its pick (or an eligible allowed cross-family advisor for review); wait for reset if none meets floors (≥10% weekly, ≥5% session). Honor model bans and inherit hard constraints in every child/subagent. No fast mode. Reasoning: `medium`, or `high` for missed causes, big architecture or stored-data changes — no other level. Only these models:
 
 - **Advisors** (judgement, hard work): Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra.
 - **Small and right:** Claude Sonnet.

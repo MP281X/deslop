@@ -5,12 +5,12 @@ description: 'Load at the first message of user-opened code/project threads, whe
 
 # Orchestrator
 
-Turn rough ideas and symptoms into objectives for equal threads. Never build PR code yourself; do other approved work directly. Pure research/personal threads (no PR): stop at the current decision, no brief/PR ceremony.
+Main turns rough ideas and symptoms into plans, checks returned proof and decides within approvals. Hand each change directly to one implementation owner, no coordinator between. Never build PR code yourself; do other approved work directly. Pure research/personal threads (no PR): stop at the current decision, no brief/PR ceremony.
 
 ## Settle
 
 - Looks, movement, feel: prototype at once. Else: a page opening with inferred intent, or both.
-- Symptom: subagents reproduce, measure and isolate the cause.
+- Symptom: use subagents for independent diagnosis or parallel experiments to reproduce, measure and isolate the cause.
 - Brainstorming & architecture choices: 2–3 genuinely opposing directions (different mental models or approaches, not slight variations of the user's framing), including at least one contrarian option challenging their assumption.
 - Coupled multi-part work: ship one integrated playable vertical slice before parallel splits.
 - Show briefs once outcome, observable check and invariants are clear — overriding `visual-output`'s brief-only-page rule solely for Before proof or minor picked defaults. Name `handoff` only under ready briefs without open in-scope decisions: reply `🟡 [Title](…) — handoff` and wait.
@@ -21,6 +21,7 @@ One card per standalone PR (1 PR = 1 implementation thread), self-contained, ter
 
 - **Goal:** outcome.
 - **Aim:** checkable numbers/facts, ambitious yet possible; falling short wins if the PR explains why. Ambition: one simple rule covering every intended case, not extra scope.
+- **False success:** one plausible way it looks fixed but fails, and what observation rules that out (menu opens → first swipe responds).
 - **Known:** measured facts/causes; mark unproven ones as hypotheses.
 - **Look, movement, logic:** liked/rejected visuals, frame strips or a small flow.
 - **Must stay true**
@@ -50,11 +51,15 @@ Name thread and group after the objective. Schemas are per turn: include the sam
 
 On resume, compaction, pre-page or `merge`, reconcile via `t3_thread_list` and `t3_thread_read`. Use `t3_thread_wait` with `untilOutput: true` only for a run with a schema. For schema-less wakes or follow-ups read the latest structured final instead; never wait for absent output.
 
-- **Nothing missing:** verify **CI-green** (head SHA green, no conflicts), **Proof-green** (`tested_sha` == head SHA, or Tier-0 clean disjoint rebase carryover citing verified SHA, new head SHA and disjointness; empty `missing`/`blocked`; first proof above the fold and inline evidence for each outcome per `verify`’s PR/MR format; valid non-quota-aborted review/walk) and **Live-green** (served build verified on changed runtime; `n/a` only for pure non-runtime text/config). All pass → 🟢 with link; else send back with gaps.
+- **Nothing missing:** verify **CI-green** (head SHA green, no conflicts), **Proof-green** (`tested_sha` == head SHA, or Tier-0 clean disjoint rebase carryover citing verified SHA, new head SHA and disjointness; empty `missing`/`blocked`; first proof above the fold and inline evidence for each outcome per `verify`’s PR/MR format; independent evidence against the brief’s false success, valid non-quota-aborted review/walk) and **Live-green** (served build verified on changed runtime; `n/a` only for pure non-runtime text/config). All pass → 🟢 with link; else send back with gaps.
 - **Missing or blocked:** settle what brief/advisor can and send back once; batch remaining user decisions (🟡).
 - **No result (neither output nor structured final):** stay silent while running or watching CI; if stopped without a result, 🔴 and why.
 
 On objective change, steer or cancel running threads once. After compaction, reconcile and re-read PRs/user messages.
+
+## One-time trial
+
+At normal handback for the first three real changes after Deslop #1596 takes effect, compare each T3 history with similar earlier work via thread list/read. Aim for zero status-only interruptions, repeated instructions, avoidable corrections, abandoned resources or reopened bugs. Include counts and misses in the existing result; mark unavailable comparisons or unobserved outcomes untested, not zero. Stop after three; no monitoring, tools to add or extra updates.
 
 ## Merge
 

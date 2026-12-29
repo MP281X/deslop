@@ -5,15 +5,17 @@ description: 'Load first in every implementation thread, and before building or 
 
 # Verify
 
+The implementation owner builds, arranges independent review, judges feedback, fixes and retries, runs CI and cleans up. Escalate a blocking user-only decision immediately; keep working on independent parts.
+
 **Merge-ready:** brief is met and all three gates hold on PR head SHA (a milestone is not an end; skipped or quota-aborted checks never pass):
 
 - **CI-green:** required checks pass, zero conflicts.
 - **Proof-green:** head SHA tested (or Tier-0 carryover below), `missing` empty, zero open questions, PR/MR format below with first proof above the fold, valid non-quota-aborted review (and blind walk for UI).
-- **Live-green:** served build verified on changed runtime (migrations on prod copy; `n/a` only for pure non-runtime text/config).
+- **Live-green:** served build verified on changed runtime, never by simulation (migrations on prod copy; `n/a` only for pure non-runtime text/config).
 
 1. **Before:** reproduce and capture it. If you can't across data, sizes and builds, stop and say so. Read the history behind it.
-2. **Build.** An advisor settles small doubts. Return questions together once nothing else remains.
-3. **Review:** fresh advisor from another allowed family meeting `quota` floors (≥10% weekly, ≥5% session) and model bans, proving bugs/regressions by run; if none qualifies, use a fresh advisor in an allowed eligible family — never bypass floors/bans. Rerun quota-aborted reviews or list in `missing`. You judge findings; only access, data loss and migrations get a second round.
+2. **Build.** An advisor settles small doubts. Batch remaining questions once nothing else remains.
+3. **Review:** fresh advisor from another allowed family meeting `quota` floors (≥10% weekly, ≥5% session) and model bans, proving bugs/regressions by run; if none qualifies, use a fresh advisor in an allowed eligible family — never bypass floors/bans. Give the reviewer the goal and false-success risk without the author’s explanation or conclusions. Have them try it independently and report what they observed; an untested risk stays in `missing`. Rerun quota-aborted reviews or list in `missing`. You judge findings; only access, data loss and migrations get a second round.
 4. **Blind walk** (screens): fresh eligible agent runs step 5, told only the goal, what was liked and where it runs.
 5. **Use it** on head commit as the user: opening through return, common sizes, stress data (hundreds of rows, long names, missing images, empty, error; iPhone half-folded). No real names/docs in pictures or PRs. Fix what jumps, loses input, needs a second try or looks worse than liked. Semantic edits, shared-file changes, conflict fixes or red-check fixes restart this on the new head SHA. **Tier-0 rebase carryover:** a clean, conflict-free rebase disjoint from base's changes (no shared runtime, layout, native or config overlap) keeps prior Simulator/blind-walk proof — set `tested_sha` to that verified SHA, cite verified SHA, new head SHA and disjointness in the PR, and pass CI on the new head SHA.
 6. **After:** attach safe evidence (`gh pr edit N --attach FILE` or `glab mr update N --attach FILE`), write the PR/MR below, clean owned scratch/routes/Mac dirs, leave checkout clean/idle.
