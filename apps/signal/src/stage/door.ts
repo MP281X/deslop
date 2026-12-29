@@ -6,9 +6,9 @@ import {Array, Effect, Function, MutableRef, Option, Predicate, Record, Tuple, p
 import type {FriendsSession} from './play.ts'
 
 import type {DevArena} from '#dev/arena.ts'
-import type {BenchMode, PictureCost, Result} from '#dev/bench.ts'
+import type {BenchMode, Result} from '#dev/bench.ts'
 import type {DevTab} from '#dev/pages.ts'
-import type {Practice} from '#dev/practice.ts'
+import type {BenchmarkGround, Practice} from '#dev/practice.ts'
 import type {Shapes} from '#dev/shapes.ts'
 import type {Scenery} from '#hands/city-view.ts'
 import type {Edges} from '#hands/glass.ts'
@@ -52,6 +52,7 @@ export class Door {
 	private sky = Option.none<Sky>()
 	private showShapes = false
 	private results: readonly Result[] = []
+	private replay = Option.none<BenchmarkGround>()
 	private lastManner: typeof Manner.Type = 'fight'
 	private lastUndying = false
 	private context = Option.none<DoorContext>()
@@ -147,6 +148,7 @@ export class Door {
 				const dev = new pagesMod.DevTab(this.currentSnapshot(), {
 					clearEnemies: () => this.activeSession?.adminAction(AdminAction.cases.Clear.make({})),
 					dismissResults: () => {
+						this.replay = Option.none()
 						this.results = []
 						Option.map(this.room, room => {
 							room.practice.forget()
@@ -266,28 +268,38 @@ export class Door {
 				},
 				fence: () => ctx.engine.fence(),
 				isReady: metres => (this.inDevMap ? true : ctx.loader.ready(metres)),
-				mode
+				mode,
+				prepare: Function.constVoid
 			})
 			return
 		}
+		const replay = this.replay
+		this.replay = Option.none()
 		const start: number = this.generation.current
 		ctx.run(
 			Effect.gen({self: this}, function* () {
 				const practiceMod = yield* Effect.promise(() => import('#dev/practice.ts'))
 				const friends = Option.getOrUndefined(this.friends.current)
 				if (this.generation.current !== start || Predicate.isUndefined(friends) || !friends.admin()) return
-				const practice = practiceMod.Practice.forLisbonBench(ctx.bytes, friends, this.roomSeed(friends, ctx.seconds()))
+				// Repeat from the results paper without decoding the same collision map.
+				// A new Game resets its moving ground to tick zero; never reuse a fighter.
+				const ground = Option.getOrElse(replay, () => new practiceMod.BenchmarkGround(ctx.bytes))
+				const practice = new practiceMod.Practice(ground, friends, this.roomSeed(friends, ctx.seconds()))
 				this.openRoom(friends, {arena: Option.none(), practice})
 				practice.measure({
 					ends: results => {
 						this.results = results
+						this.replay = Option.some(ground)
 						ctx.measured(results)
 						this.exitIsolatedRoom()
 						ctx.sheet.showDev()
 					},
 					fence: () => ctx.engine.fence(),
 					isReady: metres => ctx.loader.ready(metres),
-					mode
+					mode,
+					prepare: metres => {
+						ctx.run(ctx.loader.prepare(metres))
+					}
 				})
 			}).pipe(
 				Effect.ignoreCause({log: 'Warn', message: 'Benchmark failed to start'}),
@@ -313,6 +325,9 @@ export class Door {
 	private exitIsolatedRoom() {
 		if (Option.isSome(this.left) || Option.isNone(this.room)) return
 		this.left = Option.some(performance.now())
+		Option.map(this.context, ctx => {
+			ctx.loader.forgetPrepared()
+		})
 		Option.map(this.room, room => {
 			room.practice.stop()
 		})
@@ -349,6 +364,7 @@ export class Door {
 	}
 
 	private teardownUi() {
+		this.replay = Option.none()
 		MutableRef.increment(this.generation)
 		Option.map(this.context, ctx => {
 			ctx.sheet.detach()
@@ -392,10 +408,8 @@ export class Door {
 		})
 	}
 
-	spent(cost: PictureCost) {
-		Option.map(this.room, room => {
-			room.practice.spent(cost)
-		})
+	get benchmark() {
+		return Option.getOrUndefined(this.room)?.practice.benchmark
 	}
 
 	get look() {

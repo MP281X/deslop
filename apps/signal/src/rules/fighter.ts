@@ -1,5 +1,5 @@
 // A body in a fight: whom it fights, what it can take, and what a blow does to it.
-import {Array, Number, Option, String} from 'effect'
+import {Array, Equal, Number, Option, String} from 'effect'
 
 import {Body} from './body.ts'
 import type {Kind, Start} from './body.ts'
@@ -172,6 +172,9 @@ export class Fighter extends Body {
 
 	constructor(ring: Ring, start: Start) {
 		super(ring.kind, ring.land, start)
+		// Voice maps follow this body, not its slot or pose. A structural hash walks the
+		// cyclic fight and changes on every step, so an ended voice cannot remove its key.
+		Equal.byReferenceUnsafe(this)
 		this.chronicle = ring.chronicle
 		this.slot = ring.slot
 		this.hook = new Hook(this, ring.land, ring.other)

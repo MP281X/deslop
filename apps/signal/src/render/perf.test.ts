@@ -1,14 +1,17 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option} from 'effect'
 
 import {GpuPass, decodeChipBatch} from './chip-clock.ts'
+import {Reach} from './lists.ts'
+import type {View, Way} from './lists.ts'
 import {poolWorldCoord} from './pools.ts'
 
 import {Bench, MEASURE_STEPS, stopsFor, topPass} from '#dev/bench.ts'
 import type {Result} from '#dev/bench.ts'
 import {forRange} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
+import {cadence} from '#stage/cadence.ts'
 import {computeCanvasSize, stepAdaptiveScale} from '#stage/play.ts'
 
 function writeTimestampNs(words: Uint32Array, queryIndex: number, ns: number) {
@@ -79,6 +82,37 @@ describe('hardware timestamp decoding and pool coordinates', () => {
 })
 
 describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', () => {
+	it('keeps strict budget overruns separate from lost refreshes and accounts for long stalls', () => {
+		assert.deepStrictEqual(cadence([8, 9, 17, 25]), {missed120: 3, overBudget120: 3, rate: 67.8, slowest: 25})
+		assert.deepStrictEqual(cadence([]), {missed120: 0, overBudget120: 0, rate: 0, slowest: 0})
+	})
+
+	it('charges gradual lens drift against the last list and combines it with turning', () => {
+		const reach = new Reach()
+		const view: View = {
+			angle: 1,
+			areas: MutableHashMap.empty(),
+			aspect: 1,
+			door: false,
+			eye: [0, 0, 0],
+			frame: new Float32Array(160),
+			height: 900,
+			revision: 1,
+			sink: 0,
+			view: new Float32Array(16),
+			works: false
+		}
+		const way: Way = {forward: [0, 0, 1], right: [1, 0, 0]}
+		reach.take(view, way, {travel: 0, turn: 0})
+		const slight = {...view, angle: 1.001}
+		assert.isAbove(reach.lasts(slight, way), 0)
+		assert.strictEqual(reach.lasts({...view, angle: 1.003}, way), -1)
+		const turn = 0.0515
+		const facing: Way = {forward: [Math.sin(turn), 0, Math.cos(turn)], right: [Math.cos(turn), 0, -Math.sin(turn)]}
+		assert.isAbove(reach.lasts(view, facing), 0)
+		assert.strictEqual(reach.lasts(slight, facing), -1)
+	})
+
 	it('preserves full native resolution on desktop while capping mobile pixel budget', () => {
 		const desktop = computeCanvasSize({clientHeight: 1440, clientWidth: 2560, dpr: 2, mobile: false, scale: 0.75})
 		assert.strictEqual(desktop.width, 5120)
@@ -122,7 +156,20 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.isFalse(cooldown.changed)
 		assert.strictEqual(cooldown.scale, 0.95)
 
-		// Thermal drift alone triggers step-down even if GPU ms looks ok.
+		// A noisy CPU sample cannot force a resize in the GPU recovery range.
+		const light = stepAdaptiveScale({
+			coolStreak: 0,
+			drift: 1.5,
+			enabled: true,
+			gpuMs: 2.8,
+			lastChangedAt: 4000,
+			lastCheckedAt: 6000,
+			now: 8000,
+			scale: 1
+		})
+		assert.isFalse(light.changed)
+
+		// Thermal drift still triggers step-down before the GPU exhausts its budget.
 		const thermal = stepAdaptiveScale({
 			coolStreak: 0,
 			drift: 1.3,
@@ -165,6 +212,42 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.strictEqual(cool4.coolStreak, 0)
 	})
 
+	it('counts distinct completions and the entire wait for an unfinished tail', () => {
+		const finished: {rows: readonly Result[]} = {rows: []}
+		const bench = new Bench({
+			ends: results => {
+				finished.rows = results
+			},
+			fence: Function.constant(0),
+			isReady: Function.constTrue,
+			map: 'lisbon',
+			mode: 'full',
+			prepare: Function.constVoid,
+			refill: Function.constVoid,
+			stage: Function.constVoid
+		})
+		const cost = {graphics: 1, sound: {nodes: 1, voices: 1}, work: 2}
+		const duration = HZ + MEASURE_STEPS
+		forRange(0, duration * 10, step => {
+			const at = (step * 1000) / HZ
+			bench.step(at)
+			const frame = Number.increment((step % duration) - HZ)
+			if (step < duration) {
+				if (frame % 2 !== 0) return
+				bench.submit(cost)?.(at + 2)
+				bench.submit(cost)?.(at + 2.1)
+			} else if (frame < MEASURE_STEPS - 24) {
+				bench.submit(cost)?.(at + 2)
+			}
+		})
+		assert.strictEqual(finished.rows[0]?.rate, 60)
+		assert.strictEqual(finished.rows[0]?.missed120, 150)
+		assert.strictEqual(finished.rows[1]?.rate, 110.4)
+		assert.strictEqual(finished.rows[1]?.missed120, 24)
+		assert.strictEqual(finished.rows[10]?.missed120, 150 + 9 * 24)
+		assert.isAbove(finished.rows[10]?.slowest ?? 0, 200)
+	})
+
 	it('runs map-aware Quick/Full de-confounded sweeps with land-ready settle, stop-fenced GPU epochs and equal-stop ALL summary', () => {
 		const quickStops = stopsFor('lisbon', 'quick')
 		const arenaQuick = stopsFor('arena', 'quick')
@@ -190,6 +273,7 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 			isReady: () => ready.value,
 			map: 'lisbon',
 			mode: 'quick',
+			prepare: Function.constVoid,
 			refill: Function.constVoid,
 			stage: () => {
 				ready.value = false
@@ -199,14 +283,14 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		const time = {ms: 0}
 		for (const stopIdx of Array.range(0, Number.decrement(quickStops.length))) {
 			forRange(0, 20, () => {
-				bench.step()
+				bench.step(time.ms)
 				time.ms += 16.6
 				// Frames during settle must be ignored.
-				bench.picture(time.ms, {graphics: 99, sound: {nodes: 99, voices: 99}, work: 99})
+				bench.submit({graphics: 99, sound: {nodes: 99, voices: 99}, work: 99})?.(time.ms)
 			})
 			ready.value = true
 			forRange(0, HZ, () => {
-				bench.step()
+				bench.step(time.ms)
 			})
 			// Every stop starts measuring from identical camera sway (0 rad).
 			assert.strictEqual(bench.sway, 0)
@@ -224,15 +308,15 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 				}
 			})
 			forRange(0, MEASURE_STEPS, step => {
-				bench.step()
+				bench.step(time.ms)
 				// Stop 0 runs at 60 FPS (16.6 ms), Stop 1 runs at 120 FPS (8.3 ms) to test equal-stop ALL weighting.
 				if (step % (stopIdx === 1 ? 1 : 2) === 0) {
 					time.ms += stopIdx === 1 ? 8.3 : 16.6
-					bench.picture(time.ms, {
+					bench.submit({
 						graphics: stopIdx === 1 ? 8.5 : -1,
 						sound: {nodes: 9 + stopIdx * 3, voices: 2 + stopIdx},
 						work: 2.1
-					})
+					})?.(time.ms)
 				}
 				if (stopIdx === 0 && step === 10) {
 					bench.chip({
@@ -275,6 +359,12 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.strictEqual(third.sound.voices, 4)
 		assert.strictEqual(third.sound.peakNodes, 15)
 		assert.strictEqual(summary.name, 'ALL')
+		assert.strictEqual(first.rate, 60.2)
+		assert.strictEqual(first.missed120, first.pictures)
+		assert.strictEqual(second.missed120, 0)
+		assert.strictEqual(summary.missed120, first.pictures * 4)
+		assert.strictEqual(summary.worst, 16.6)
+		assert.strictEqual(summary.slowest, 16.6)
 		// Equal-stop mean of [16.6, 8.3, 16.6, 16.6, 16.6] = 14.9 ms (not biased toward 8.3 ms!).
 		assert.closeTo(summary.middle, 14.9, 0.2)
 		assert.isTrue(Array.every(finished.rows, row => row.work === 2.1))

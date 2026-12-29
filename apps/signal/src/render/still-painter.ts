@@ -127,9 +127,9 @@ class Page {
 		const y = f32(this.balls, Number.increment(row * 4)) + this.y
 		const z = f32(this.balls, row * 4 + 2) + this.z
 		const square = x * x + y * y + z * z
-		if (square > (reach + this.reach.travel) ** 2) return false
+		if (square > (reach + this.reach.travel) ** 2 || this.away(row, x, y, z)) return false
 		const r = f32(this.balls, row * 4 + 3) + (this.of === 'lines' ? 0.015 * Math.sqrt(square) : 0)
-		return this.reach.sees(x, y, z, r) && !this.away(row, x, y, z) && (this.open || !this.mask.behind(x, y, z, r))
+		return this.reach.sees(x, y, z, r) && (this.open || !this.mask.behind(x, y, z, r))
 	}
 }
 
@@ -180,8 +180,13 @@ export class StillPainter {
 		const to = this.used * 16
 		const at = {k: 0}
 		while (at.k < 16) {
-			this.pens[to + at.k] = u32(words, from + at.k)
-			at.k += 1
+			const dst = to + at.k
+			const src = from + at.k
+			this.pens[dst] = u32(words, src)
+			this.pens[Number.increment(dst)] = u32(words, Number.increment(src))
+			this.pens[dst + 2] = u32(words, src + 2)
+			this.pens[dst + 3] = u32(words, src + 3)
+			at.k += 4
 		}
 		this.used += 1
 	}

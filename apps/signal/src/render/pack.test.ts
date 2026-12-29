@@ -1,5 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
+import {Mask} from './mask.ts'
 import {prepareCells, shapeInfoOf} from './pack.ts'
 import type {BlockModel} from './pack.ts'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
@@ -22,6 +23,73 @@ describe('renderer packing, lighting and projection', () => {
 		assert.strictEqual(regions.bins.length, 1)
 		assert.strictEqual(regions.colour.length, 1)
 		assert.strictEqual(regions.rims.length, 1)
+	})
+
+	it('keeps the longest draw distance in a mixed cell and defers moving bounds to their pose', () => {
+		const shapes = shapeInfoOf([{edges: new Float32Array(), i: new Uint16Array(), levels: [], v: new Float32Array()}])
+		const pieces = new Float32Array(60)
+		pieces[0] = 3.2
+		pieces[20] = 1
+		pieces[40] = 1
+		pieces[47] = 10
+		function cells(start: number, count: number) {
+			return prepareCells(pieces, new Uint32Array([0, 0, 0, 0, 0, start, count, 0]), shapes, new Uint8Array(3)).bins
+		}
+		assert.strictEqual(cells(1, 1)[0]?.reach, 48)
+		assert.strictEqual(cells(0, 2)[0]?.reach, 105)
+		assert.strictEqual(cells(2, 1)[0]?.reach, Infinity)
+	})
+
+	it('tests depth and travel again in the same tiles and forgets their depths on a new wall image', () => {
+		const vertices = new Float32Array(32)
+		vertices.set([-1, -1, -1])
+		vertices.set([1, -1, -1], 8)
+		vertices.set([1, 1, -1], 16)
+		vertices.set([-1, 1, -1], 24)
+		const mask = new Mask([
+			{edges: new Float32Array(), i: new Uint16Array([0, 1, 2, 0, 2, 3]), levels: [], v: vertices}
+		])
+		const view = new Float32Array(16)
+		view[0] = 1
+		view[5] = 1
+		view[11] = 1
+		function wall(z: number) {
+			mask.begin(
+				[
+					{
+						origin: [0, 0, 0],
+						walls: [
+							{
+								at: [0, 0, z],
+								axis: [
+									[3, 0, 0],
+									[0, 3, 0],
+									[0, 0, 1]
+								],
+								mesh: 0,
+								radius: 5,
+								size: 36
+							}
+						]
+					}
+				],
+				z,
+				view,
+				[0, 0, 0],
+				new Float32Array(FRAME)
+			)
+			mask.look([0, 0, 0], 0)
+		}
+		wall(5)
+		assert.isTrue(mask.behind(0, 0, 12, 0.2))
+		assert.isFalse(mask.clear(0, 0, 12, 0.2))
+		assert.isFalse(mask.behind(0, 0, 3.5, 0.05))
+		mask.look([0, 0, 0], 4)
+		assert.isFalse(mask.behind(0, 0, 12, 0.2))
+		wall(15)
+		assert.isFalse(mask.behind(0, 0, 12, 0.2))
+		assert.isTrue(mask.clear(0, 0, 12, 0.2))
+		assert.isTrue(mask.behind(0, 0, 24, 0.4))
 	})
 
 	it('moves the horizon and street together at every depth below the sheet', () => {

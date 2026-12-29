@@ -5,7 +5,7 @@ import {Array, Function, Match, MutableRef, Number, Option, Predicate, pipe} fro
 import {ARENA_PLACES} from './arena.ts'
 import type {DevArena} from './arena.ts'
 import {Bench} from './bench.ts'
-import type {BenchMode, PictureCost, Result} from './bench.ts'
+import type {BenchMode, Result} from './bench.ts'
 import {Mate} from './mates.ts'
 import type {Doing} from './mates.ts'
 
@@ -35,7 +35,7 @@ const MAX_SUBSTEPS = 4
 const MATES = 7
 
 // The real land without its encounters, used only for Lisbon benchmark runs.
-class Ground extends City {
+export class BenchmarkGround extends City {
 	override readonly encounters: readonly Encounter[] = []
 	override readonly rain = stagedRain
 	override readonly wind = gustOf
@@ -52,6 +52,7 @@ export class Practice implements FriendsSession {
 	private readonly lobby: FriendsSession
 	private mates: readonly Mate[]
 	private readonly before = Array.makeBy(ACTORS, () => new Vec())
+	private readonly previousLife = new Float64Array(ACTORS)
 	private readonly colour: number
 	private bench = Option.none<Bench>()
 	private stops = Function.constVoid
@@ -90,19 +91,6 @@ export class Practice implements FriendsSession {
 		}
 	) {
 		return new Practice(arena, lobby, from)
-	}
-
-	static forLisbonBench(
-		bytes: ArrayBuffer,
-		lobby: FriendsSession,
-		from: {
-			readonly colour: number
-			readonly manner: typeof Manner.Type
-			readonly seconds: number
-			readonly undying: boolean
-		}
-	) {
-		return new Practice(new Ground(bytes), lobby, from)
 	}
 
 	private worldAt(here: SpawnPoint, seconds: number) {
@@ -230,6 +218,7 @@ export class Practice implements FriendsSession {
 		readonly fence: () => number
 		readonly isReady: (metres: number) => boolean
 		readonly mode: BenchMode
+		readonly prepare: (metres: number) => void
 	}) {
 		const restore = this.keep()
 		const isCity = this.land instanceof City
@@ -249,6 +238,7 @@ export class Practice implements FriendsSession {
 				isReady: () => options.isReady(currentMetres.value),
 				map: isCity ? 'lisbon' : 'arena',
 				mode: options.mode,
+				prepare: options.prepare,
 				refill: () => {
 					forRange(this.foes.length, ENEMIES, nth => {
 						this.enter((ENEMY_KINDS[nth % ENEMY_KINDS.length] ?? ENEMY_KINDS[0]).name)
@@ -282,10 +272,8 @@ export class Practice implements FriendsSession {
 		})
 	}
 
-	spent(cost: PictureCost) {
-		Option.map(this.bench, bench => {
-			bench.picture(this.last, cost)
-		})
+	get benchmark() {
+		return Option.getOrUndefined(this.bench)
 	}
 
 	forget() {
@@ -355,6 +343,7 @@ export class Practice implements FriendsSession {
 
 	events() {
 		const told = Array.empty<WireEvent>()
+		if (Array.isReadonlyArrayEmpty(this.queued)) return told
 		readFrame(writeFrame(this.game, Array.takeRight(this.queued, 64), Option.none()), [], event => {
 			told[told.length] = event
 		})
@@ -437,7 +426,7 @@ export class Practice implements FriendsSession {
 
 	private advance(readInput: (tick: number) => ActorInput) {
 		Option.map(this.bench, bench => {
-			bench.step()
+			bench.step(this.last)
 		})
 		this.inputs[0]?.copy(readInput(Number.increment(this.game.m.tick)))
 		Option.map(this.me, me => {
@@ -446,13 +435,10 @@ export class Practice implements FriendsSession {
 				if (Predicate.isNotUndefined(input) && (mate.slot > 0 || this.measuring)) mate.ask(input, me, this.doing)
 			}
 		})
-		const was = Array.map(this.game.v, view => ({
-			on: view.on,
-			returned: view.returned,
-			x: view.x,
-			y: view.y,
-			z: view.z
-		}))
+		Array.forEach(this.game.v, (view, slot) => {
+			this.previousLife[slot] = view.on ? view.returned : -Infinity
+			this.before[slot]?.put(view.x, view.y, view.z)
+		})
 		this.game.step(
 			this.inputs,
 			Option.some(event => {
@@ -461,9 +447,7 @@ export class Practice implements FriendsSession {
 		)
 		for (const foe of this.foes) if (foe.ink >= 1) this.game.leave(foe.slot)
 		Array.forEach(this.game.v, (view, slot) => {
-			const old = was[slot]
-			const from = old?.on === true && old.returned === view.returned ? old : view
-			this.before[slot]?.put(from.x, from.y, from.z)
+			if (this.previousLife[slot] !== view.returned) this.before[slot]?.put(view.x, view.y, view.z)
 		})
 	}
 }

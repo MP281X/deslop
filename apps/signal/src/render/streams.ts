@@ -168,6 +168,20 @@ export class DrawOrder {
 		this.ends[slot] = Number.increment(at)
 	}
 
+	// The pen edges of a piece already form a run in one slot.
+	appendPens(strokes: Uint32Array, from: number) {
+		if (from <= 0) return
+		const slot = u32(strokes, from)
+		const end = u32(strokes, Number.increment(from))
+		const at = {read: from + 2, write: u32(this.ends, slot)}
+		while (at.read < end) {
+			this.words[at.write] = u32(strokes, at.read)
+			at.read += 1
+			at.write += 1
+		}
+		this.ends[slot] = at.write
+	}
+
 	private swap(a: number, b: number) {
 		const word = u32(this.words, a)
 		this.words[a] = u32(this.words, b)

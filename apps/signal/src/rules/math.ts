@@ -20,6 +20,10 @@ export function lerp(from: number, to: number, share: number) {
 	return from + (to - from) * share
 }
 
+export function positiveMod(value: number, mod: number) {
+	return ((value % mod) + mod) % mod
+}
+
 export function wrap(angle: number) {
 	const turned = (angle + Math.PI) % (2 * Math.PI)
 	return turned < 0 ? turned + Math.PI : turned - Math.PI

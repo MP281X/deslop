@@ -170,7 +170,7 @@ function drawResultRow(
 	}
 ) {
 	const isAll = result.name === 'ALL'
-	const fps = result.middle > 0 ? Number.min(result.goal, 1000 / result.middle).toFixed(0) : '-'
+	const fps = result.rate > 0 ? result.rate.toFixed(0) : '-'
 	const slowGpu = result.graphics > BUDGET
 	const width = isAll ? 1.3 : 1.18
 	const passLabel = Option.match(topPass(result.passes), {

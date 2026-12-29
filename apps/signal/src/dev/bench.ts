@@ -7,6 +7,7 @@ import type {Doing} from './mates.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
 import {forRange, f64, larger, mostOf} from '#rules/math.ts'
 import {HZ} from '#rules/wire.ts'
+import {cadence} from '#stage/cadence.ts'
 
 // Max wait for land readiness before skipping a stop (12 s) and measure window (2.5 s).
 const SETTLE_MAX = 12 * HZ
@@ -44,7 +45,7 @@ export type PictureCost = {
 	readonly work: number
 }
 
-export type Result = {
+export type Result = ReturnType<typeof cadence> & {
 	// Pictures a second that the screen can show.
 	readonly goal: number
 	readonly gpuSource: typeof GpuSource.Type
@@ -78,6 +79,7 @@ export type Course = {
 	readonly isReady: () => boolean
 	readonly map: BenchMap
 	readonly mode: BenchMode
+	readonly prepare: (metres: number) => void
 	// Four of them, however many have fallen.
 	readonly refill: () => void
 	readonly stage: (stage: Stage) => void
@@ -94,6 +96,7 @@ type Row = {
 	readonly shadow: number[]
 	readonly soundNodes: number[]
 	readonly soundVoices: number[]
+	tail: number
 	readonly works: number[]
 }
 
@@ -211,7 +214,7 @@ export class Bench {
 	private readonly course: Course
 	private readonly stops: readonly Stage[]
 	private readonly rows: readonly Row[]
-	private last = Option.none<number>()
+	private last = -1
 	private nth = 0
 	private phase: typeof BenchPhase.Type = 'settle'
 	private stagedStop = -1
@@ -235,6 +238,7 @@ export class Bench {
 			shadow: [],
 			soundNodes: [],
 			soundVoices: [],
+			tail: 0,
 			works: []
 		}))
 	}
@@ -256,7 +260,7 @@ export class Bench {
 
 	private advanceStop() {
 		this.nth += 1
-		this.last = Option.none()
+		this.last = -1
 		if (this.nth >= this.stops.length) {
 			this.phase = 'done'
 			this.finish()
@@ -266,14 +270,18 @@ export class Bench {
 		}
 	}
 
-	private stepSettle() {
+	private stepSettle(now: number) {
 		this.settleSteps += 1
 		if (this.course.isReady()) {
 			this.readySteps += 1
+			if (this.readySteps === HZ / 2) {
+				const next = this.stops[Number.increment(this.nth)]
+				if (Predicate.isNotUndefined(next)) this.course.prepare(next.metres)
+			}
 			if (this.readySteps >= HZ) {
 				this.phase = 'measure'
 				this.measureSteps = 0
-				this.last = Option.none()
+				this.last = now
 				this.measureEpoch = this.course.fence()
 			}
 			return
@@ -283,7 +291,7 @@ export class Bench {
 	}
 
 	// Before each step of the world.
-	step() {
+	step(now: number) {
 		if (this.phase === 'done') return
 		const current = this.stops[this.nth]
 		if (Predicate.isUndefined(current)) {
@@ -297,17 +305,21 @@ export class Bench {
 			this.settleSteps = 0
 			this.readySteps = 0
 			this.measureSteps = 0
-			this.last = Option.none()
+			this.last = -1
 			this.course.stage(current)
 		}
 		if (this.totalSteps % (HZ / 2) === 0) this.course.refill()
 		this.totalSteps += 1
 		if (this.phase === 'settle') {
-			this.stepSettle()
+			this.stepSettle(now)
 			return
 		}
 		this.measureSteps += 1
-		if (this.measureSteps >= MEASURE_STEPS) this.advanceStop()
+		if (this.measureSteps >= MEASURE_STEPS) {
+			const row = this.rows[this.nth]
+			if (Predicate.isNotUndefined(row)) row.tail = now - this.last
+			this.advanceStop()
+		}
 	}
 
 	// Each decoded hardware timestamp batch: only accepted when its fence epoch matches the active measure window.
@@ -328,30 +340,26 @@ export class Bench {
 		})
 	}
 
-	// Each picture that was really drawn, once it is done.
-	picture(at: number, cost: PictureCost) {
-		if (this.phase !== 'measure') {
-			this.last = Option.none()
-			return
-		}
+	// Capture the stop on submission. A late queue callback cannot enter another
+	// window, and completions in the same clock tick yield only one picture.
+	submit(cost: PictureCost) {
 		const row = this.rows[this.nth]
-		if (Predicate.isUndefined(row)) {
-			this.last = Option.none()
-			return
+		if (this.phase !== 'measure' || Predicate.isUndefined(row)) return undefined
+		if (cost.graphics >= 0) row.graphics[row.graphics.length] = cost.graphics
+		row.soundNodes[row.soundNodes.length] = cost.sound.nodes
+		row.soundVoices[row.soundVoices.length] = cost.sound.voices
+		row.works[row.works.length] = cost.work
+		return (at: number) => {
+			if (this.phase !== 'measure' || row !== this.rows[this.nth] || at - this.last < 1) return
+			row.gaps[row.gaps.length] = at - this.last
+			this.last = at
 		}
-		Option.map(this.last, last => {
-			row.gaps[row.gaps.length] = at - last
-			if (cost.graphics >= 0) row.graphics[row.graphics.length] = cost.graphics
-			row.soundNodes[row.soundNodes.length] = cost.sound.nodes
-			row.soundVoices[row.soundVoices.length] = cost.sound.voices
-			row.works[row.works.length] = cost.work
-		})
-		this.last = Option.some(at)
 	}
 
 	private finish() {
 		// Its quickest pictures tell what the screen can do.
-		const fast = shareOf(Array.flatMap(this.rows, Struct.get('gaps')), 0.1)
+		const gaps = Array.flatMap(this.rows, Struct.get('gaps'))
+		const fast = shareOf(gaps, 0.1)
 		const goal = fast > 0 && fast < 11 ? 120 : 60
 		const perStop = pipe(
 			this.stops,
@@ -360,6 +368,7 @@ export class Bench {
 				pair =>
 					({
 						goal,
+						...cadence(pair[1].gaps, [pair[1].tail]),
 						...gpuResultOf(pair[1]),
 						metres: pair[0].metres,
 						middle: Number.max(0, shareOf(pair[1].gaps, 0.5)),
@@ -379,8 +388,8 @@ export class Bench {
 			)
 		)
 
-		// Equal-stop summary: every measured stop carries identical weight regardless of frame rate.
-		const measured = Array.filter(perStop, row => row.pictures > 0)
+		// Equal-stop medians, but keep the worst stop’s p99 and count every gap for throughput and misses.
+		const measured = Array.filter(perStop, row => row.pictures > 0 || row.slowest > 0)
 		const chipStops = Array.filter(measured, row => row.gpuSource === 'chip')
 		const wallStops = Array.filter(measured, row => row.gpuSource === 'wall')
 		const wallSummary = Array.isReadonlyArrayNonEmpty(wallStops)
@@ -412,6 +421,7 @@ export class Bench {
 			...perStop,
 			{
 				goal,
+				...cadence(gaps, Array.map(this.rows, Struct.get('tail'))),
 				...summaryGpu,
 				metres: 0,
 				middle: Number.max(0, meanOf(Array.map(measured, Struct.get('middle')))),
@@ -426,7 +436,7 @@ export class Bench {
 				pictures: Number.sumAll(Array.map(measured, Struct.get('pictures'))),
 				sound: summarySound,
 				work: Number.max(0, meanOf(Array.map(measured, Struct.get('work')))),
-				worst: Number.max(0, meanOf(Array.map(measured, Struct.get('worst'))))
+				worst: Number.max(0, mostOf(Array.map(measured, Struct.get('worst'))))
 			} satisfies Result
 		])
 	}
