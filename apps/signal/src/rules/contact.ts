@@ -635,6 +635,20 @@ export class Contact {
 		return true
 	}
 
+	// Just off a drop, the ledge still overlaps his heels. Don't pull him
+	// back into it if there's room to land one body radius ahead.
+	private clearsDrop() {
+		if (this.goodAt.y <= this.body.place.y + STEP) return false
+		const speed = exactHypot(this.body.velocity.x, this.body.velocity.z)
+		if (speed <= 0.5) return false
+		const ahead = WIDE / speed
+		return this.roomy(
+			this.body.place.x + this.body.velocity.x * ahead,
+			this.body.place.z + this.body.velocity.z * ahead,
+			0
+		)
+	}
+
 	// A gap too narrow for a body is not entered: back to the last place that was wide enough. Falling towards one, it
 	// comes down beside it.
 	private stay(dt: number) {
@@ -648,7 +662,7 @@ export class Contact {
 				this.pent = 0
 				return
 			}
-			if (this.body.vy > 0) return
+			if (this.body.vy > 0 || this.clearsDrop()) return
 		}
 		if (!this.roomy(this.goodAt.x, this.goodAt.z, larger(0, this.goodAt.y - this.body.place.y))) {
 			this.goodAt.y = this.body.place.y

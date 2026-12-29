@@ -218,12 +218,8 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 
 describe('platforming forgiveness and combat fairness', () => {
 	it('grants 90 ms natural walk-off coyote time without permitting double jumps', () => {
-		const run = spawnHero(flatLand({floor: (_x, z) => (z < 4 ? 3 : 0), ground: (_x, z) => (z < 4 ? 3 : 0)}), {
-			x: 0,
-			y: 3,
-			yaw: 0,
-			z: 2.5
-		})
+		const land = createTestLand()
+		const run = spawnHero(land, {x: 0, y: land.floor(0, 34, 9), yaw: 0, z: 34})
 		const input = new ActorInput()
 		input.z = 1
 		// Walk off the cliff edge.
@@ -232,7 +228,9 @@ describe('platforming forgiveness and combat fairness', () => {
 		})
 		assert.isAbove(run.me.coyote, 0.07)
 		// Wait 60 ms (still within 90 ms coyote window) then jump.
+		const edge: number = run.me.place.z
 		stepAll(run.game, ticks(0.06), input)
+		assert.isAbove(run.me.place.z, edge + 0.2)
 		input.word = Word.Jump
 		stepAll(run.game, 1, input)
 		assert.isAbove(run.me.vy, 5.5)
