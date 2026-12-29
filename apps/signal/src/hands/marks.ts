@@ -38,6 +38,8 @@ const SHAKES = 0.18
 const AWAY = 27
 // Metres past which a friend's name is no longer drawn.
 const FAR = 25
+// Scale the lettering and both ink passes together, independently of the life bars.
+const NAME_SCALE = 0.75
 // Padding around a placed name box so crowded labels never touch.
 const LABEL_PAD_X = 6
 const LABEL_PAD_Y = 5
@@ -176,9 +178,9 @@ export function nameMetrics(far: number, options: {readonly down: boolean}) {
 	const fade = clamp((FAR - far) / 4)
 	return {
 		alpha: (options.down ? 0.96 : 0.85) * fade,
-		half: options.down ? lerp(1.4, 1.6, near) : lerp(0.98, 1.24, near),
-		rim: options.down ? 1.15 : lerp(0.9, 1.04, near),
-		unit: options.down ? lerp(2.55, 2.95, near) : lerp(1.9, 2.28, near)
+		half: NAME_SCALE * (options.down ? lerp(1.4, 1.6, near) : lerp(0.98, 1.24, near)),
+		rim: NAME_SCALE * (options.down ? 1.15 : lerp(0.9, 1.04, near)),
+		unit: NAME_SCALE * (options.down ? lerp(2.55, 2.95, near) : lerp(1.9, 2.28, near))
 	}
 }
 
