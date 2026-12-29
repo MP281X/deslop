@@ -25,9 +25,9 @@ export const DYE = {
 export const MARK = {
 	blade: 1,
 	brush: 3,
+	// The flag sits above both four-bit dyes.
+	contact: 2048 + 7,
 	enemy: 2,
-	// Slash with the flag above the two four-bit dyes.
-	heavy: 2048 + 7,
 	line: 5,
 	piece: 0,
 	shade: 4,

@@ -53,9 +53,6 @@ export class Blade {
 		if (this.left < -0.05 || this.owner.dead || this.owner.act.name !== this.warning) this.sign = 0
 	}
 
-	get red() {
-		return this.owner.act.def.warn === 'red'
-	}
 	disarm() {
 		this.sign = 0
 	}
@@ -78,7 +75,7 @@ export class Blade {
 		const tick = Math.floor(clock * 24)
 		if (this.charge > 0) this.gather(tick)
 		if (this.burst < 0.17) this.star()
-		this.sweep.draw(clock)
+		this.sweep.draw()
 	}
 	private star() {
 		const k = Math.floor(this.burst * 24 + 0.001)

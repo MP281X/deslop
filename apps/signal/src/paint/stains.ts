@@ -153,7 +153,7 @@ export class Stains {
 			if (slot === one.body.slot) {
 				if (event.n === 'broken' || (event.n === 'stagger' && frame.calm)) {
 					this.from.put(one.at.x, Number.increment(one.at.y), one.at.z)
-					this.round(STAIN.crack, 1.75, 1.5, 1, 1)
+					this.round(STAIN.crack, 0.78, 1.5, 1, 1)
 				} else if (event.n === 'dash' || event.n === 'dashend') {
 					this.skid(event, one.at.y)
 				} else {
