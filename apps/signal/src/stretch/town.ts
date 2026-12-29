@@ -73,6 +73,7 @@ export function town(buffer: ArrayBuffer): StretchBuildResult {
 	const more = irons(houses.instances.length / 20)
 	return {
 		body: {
+			lamps: Option.none(),
 			layers: [
 				{
 					...houses,

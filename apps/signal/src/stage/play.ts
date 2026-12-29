@@ -497,7 +497,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				runStretch(effect)
 			},
 			seconds: () => seen.seconds,
-			setScenery: world.setScenery
+			setScenery: world.setScenery,
+			sheet: world.sheet.admin
 		})
 		timed('controls', moving)
 		options.opening.progress(0.9)
@@ -580,14 +581,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const sheet: Sheet = world.sheet
 		const frame = {
 			begin(frameStart: number, dt: number) {
-				const mem = engine.memory()
-				sheet.picture(world.hands.edges, frameStart, dt, {
-					device: world.hands.device,
-					first: options.watch.first,
-					graphics: options.watch.chipCost >= 0 ? options.watch.chipCost : options.watch.graphics,
-					memory: (mem.buffers + mem.textures) / 1e6,
-					shown: options.watch.shown
-				})
+				sheet.picture(world.hands.edges, frameStart, dt, {device: world.hands.device, shown: options.watch.shown})
 				world.hands.menuBottom = sheet.low
 				world.hands.menuCorner = sheet.corner
 			},
@@ -793,7 +787,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			}
 
 			options.watch.begin(performance.now())
-			door.watch(world.hands.edges)
+			door.watch()
 			if (uncovered.current) frame.begin(frameStart, dt)
 			options.watch.mark(Step.Menu)
 			const turned = world.hands.tick(frameStart, dt)
@@ -850,7 +844,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			// Only the picture is left out: the fight, the line, the camera and the sound went on.
 			if (options.watch.full) {
 				options.watch.substeps({cloth: 0, replays: simCounts.replays, sim: simCounts.substeps})
-				sheet.spent(nowMs() - frameStart)
 				rafId.current = requestAnimationFrame(stepFrame)
 				options.watch.end()
 				return
@@ -946,7 +939,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seen.seconds = focus.seconds
 			seen.standing = standing
 			const work = nowMs() - frameStart
-			sheet.spent(work)
 			const audioNow = Option.match(door.line, {
 				onNone: Function.constant(EMPTY_SOUND_STATS),
 				onSome: session => session.soundStats({ends: false})

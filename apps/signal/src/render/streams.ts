@@ -71,6 +71,7 @@ export type TerrainLayer = {
 }
 
 export type StretchRenderBody = {
+	readonly lamps: Option.Option<Float32Array<ArrayBuffer>>
 	readonly layers: readonly (BlockLayer | TerrainLayer)[]
 	readonly light: Option.Option<StretchLight>
 	readonly mid: Vec3

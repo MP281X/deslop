@@ -173,6 +173,7 @@ export type Engine = {
 	readonly device: GPUDevice
 	readonly draw: (options: DrawOptions) => void
 	readonly drop: (key: string) => void
+	readonly fence: () => number
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
 	readonly hillside: (keys: readonly string[], image: ImageBitmap) => void
@@ -776,7 +777,12 @@ class Lanterns {
 						MutableHashMap.values,
 						Array.fromIterable,
 						Array.flatMap(area => {
-							const lamps = Option.getOrUndefined(Option.flatMap(area.block, b => b.body.lamps))
+							const lamps = pipe(
+								area.block,
+								Option.flatMap(b => b.body.lamps),
+								Option.orElse(() => Option.flatMap(area.body, Struct.get('lamps'))),
+								Option.getOrUndefined
+							)
 							if (Predicate.isUndefined(lamps) || lamps.length < 4) return Array.empty<NearLamp>()
 							return pipe(
 								Math.floor(lamps.length / 4),
@@ -2277,6 +2283,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		wasCut: false
 	}
 
+	const fallbackFence = MutableRef.make(0)
 	return {
 		add: stream.add,
 		areas: stream.areas,
@@ -2863,6 +2870,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 		},
 		drop: stream.drop,
+		fence: () =>
+			Option.match(clock, {onNone: () => MutableRef.incrementAndGet(fallbackFence), onSome: one => one.fence()}),
 		frameLayout: fullLayout,
 		glass: {depthFormat, format, samples: mainSamples},
 		hillside(keys, image) {

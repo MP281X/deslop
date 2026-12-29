@@ -7,9 +7,8 @@ const NAME_KEY = 'signal-name'
 const Level = Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))
 class Preferences extends Schema.Class<Preferences, {readonly brand: unique symbol}>('Signal/Preferences')({
 	camera: Level,
-	corner: Schema.Boolean,
+	dev: Schema.Boolean,
 	left: Schema.Boolean,
-	settings: Schema.Boolean,
 	sound: Level
 }) {}
 export const hand = {
@@ -25,14 +24,8 @@ export const hand = {
 	...pipe(
 		Option.liftThrowable(() => localStorage.getItem(KEY))(),
 		Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(Preferences))),
-		Option.map(value => ({
-			camera: value.camera,
-			corner: value.corner,
-			left: value.left,
-			settings: value.settings,
-			sound: value.sound
-		})),
-		Option.getOrElse(() => ({camera: 0.5, corner: false, left: false, settings: false, sound: 1}))
+		Option.map(value => ({camera: value.camera, dev: value.dev, left: value.left, sound: value.sound})),
+		Option.getOrElse(() => ({camera: 0.5, dev: false, left: false, sound: 1}))
 	)
 }
 export const save = Option.liftThrowable(() => {
