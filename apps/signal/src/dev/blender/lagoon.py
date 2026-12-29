@@ -1,10 +1,10 @@
 """CC0 Sunlit Lagoon. Blender Z up, authored below in the game's Y-up metres."""
-import gzip
 import json
 import random
 import struct
 import sys
-from math import cos, sin, tau, pi, exp
+import zlib
+from math import cos, sin, tau, pi, exp, hypot
 from pathlib import Path
 from random import uniform as roll, choice
 
@@ -841,13 +841,58 @@ def pack(brush,obj,kind,ao=None):
     primitives.append(dict(material=kind,attributes=attributes,
                            indices=accessor(indices,0,5123,'SCALAR',len(brush.faces)*3)))
     print(obj.name,count,len(brush.faces))
+    return buf
+
+
+def ridges(vertices, faces):
+    # Weld the *packed* positions across UV and bedding splits. Deltas to the
+    # first copy compress well and keep the original edge IDs for pencil seeds.
+    points = list(struct.iter_unpack('<4h4xH6x',vertices))
+    first = {}
+    weld = [first.setdefault(p[:3],i) for i,p in enumerate(points)]
+    deltas = np.arange(len(points),dtype='<u2') - np.array(weld,dtype='<u2')
+    flags = np.zeros(len(faces)*3,dtype=np.uint8)
+    adjacent = {}
+    for face in range(shore//3,len(faces)):
+        a,b,c = faces[face]
+        x,y,z = points[a][:3]
+        u,v,w = points[b][:3]
+        l,m,n = points[c][:3]
+        nx = (v-y)*(n-z) - (w-z)*(m-y)
+        ny = (w-z)*(l-x) - (u-x)*(n-z)
+        nz = (u-x)*(m-y) - (v-y)*(l-x)
+        length = hypot(nx,ny,nz)
+        if not length:
+            continue
+        normal = nx/length,ny/length,nz/length
+        # Mark the second encounter, retaining its direction and material.
+        for slot,(i,j) in enumerate(((a,b),(b,c),(c,a))):
+            key = min(weld[i],weld[j]),max(weld[i],weld[j])
+            prev = adjacent.pop(key,None)
+            if prev is None:
+                adjacent[key] = normal
+                continue
+            timber = points[i][4] > 32767
+            if sum(p*q for p,q in zip(normal,prev)) >= (.79 if timber else .951):
+                continue
+            ax,ay,az,pivot,_ = points[i]
+            bx,by,bz = points[j][:3]
+            if max(ay,by) < 12 or hypot(bx-ax,by-ay,bz-az) < (48 if timber else 148):
+                continue
+            # The material already draws full-width deck seams.
+            if timber and pivot == 0 and abs(bx-ax) > 790:
+                continue
+            flags[face*3+slot] = 1
+    return dict(count=int(flags.sum()),edges=view(np.packbits(flags,bitorder='little').tobytes()),
+                weld=view(deltas.tobytes()))
 
 
 obj, ao = occlusion()
-pack(land,obj,0,ao)
+terrain = pack(land,obj,0,ao)
 pack(leaves,leaves.mesh('Fronds'),1)
 pack(stream,stream.mesh('Cataract'),2)
 images = [dict(bufferView=view(colour),mimeType='image/png')]
+creases = ridges(terrain,land.faces)
 materials = [dict(name=name,doubleSided=True,alphaMode=alpha,
                   pbrMetallicRoughness=dict(baseColorTexture=dict(index=0)))
              for name,alpha in [('Stone and cedar','OPAQUE'),('Botanical','MASK'),('Falls','OPAQUE')]]
@@ -856,13 +901,14 @@ model = dict(asset=dict(version='2.0',copyright='CC0'),extensionsUsed=extension,
              buffers=[dict(byteLength=len(binary))],bufferViews=views,accessors=accessors,images=images,
              materials=materials,textures=[dict(source=0)],meshes=[dict(primitives=primitives)],
              scene=0,scenes=[dict(nodes=[0])],nodes=[dict(mesh=0,scale=[1/512]*3)],
-             extras=dict(beds=beds,posts=posts,rails=rails,steps=steps,shore=shore))
+             extras=dict(beds=beds,posts=posts,rails=rails,steps=steps,shore=shore,ridges=creases))
 header = json.dumps(model,separators=(',',':')).encode()
 header += b' '*(-len(header)%4)
 glb = struct.pack('<4sIII4s',b'glTF',2,28+len(header)+len(binary),len(header),b'JSON')+header
 glb += struct.pack('<I4s',len(binary),b'BIN\0')+binary
 (folder/'lagoon.glb').write_bytes(glb)
-parcel = gzip.compress(glb,compresslevel=9,mtime=0)
+compressor = zlib.compressobj(level=9,wbits=31,memLevel=6)
+parcel = compressor.compress(glb)+compressor.flush()
 print('Parcel',len(parcel))
 assert len(parcel) < 1_000_000
 (Path(__file__).parents[2]/'bin/lagoon.bin').write_bytes(parcel)

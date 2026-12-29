@@ -12,6 +12,7 @@ class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>('Signal
 	beds: Schema.Array(N),
 	posts: Schema.Array(Schema.Tuple([N, N, N, N, N])),
 	rails: Schema.Array(Schema.Tuple([N, N, N, N])),
+	ridges: Schema.Struct({count: N, edges: N, weld: N}),
 	shore: N,
 	steps: Schema.Array(N)
 }) {}
@@ -175,5 +176,16 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	}
 	const curtain = yield* part(falls)
 	const cards = yield* part(foliage)
-	return {falls: curtain, foliage: cards, image, land: {...land, places, solids}, sand, shore: chart.shore, terrain}
+	const edges = yield* view(chart.ridges.edges)
+	const weld = yield* view(chart.ridges.weld)
+	return {
+		falls: curtain,
+		foliage: cards,
+		image,
+		land: {...land, places, solids},
+		ridges: {count: chart.ridges.count, edges, weld},
+		sand,
+		shore: chart.shore,
+		terrain
+	}
 })

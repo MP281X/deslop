@@ -174,7 +174,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			}
 		}
 	}
-	const edges = shape(device, ridges(asset.terrain, asset.shore), GPUBufferUsage.VERTEX)
+	const edges = shape(device, ridges(asset.terrain, asset.ridges), GPUBufferUsage.VERTEX)
 	memory.buffers += edges.size
 	const terrain = upload(asset.terrain)
 	const cards = upload(asset.foliage)
