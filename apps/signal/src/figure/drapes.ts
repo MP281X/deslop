@@ -8,6 +8,7 @@ import type {Look} from './looks.ts'
 import {Paper} from './paper.ts'
 import {Ribbon} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
+import {Strand} from './strand.ts'
 import {Wake} from './wake.ts'
 
 import type {ActorPose} from '#render/cast.ts'
@@ -36,28 +37,6 @@ function burns(body: Body) {
 	if (end === 0) return body.dead ? 0 : 1
 	const share = body.act.t / end
 	return share >= 1 ? 0 : (1 - 0.5 * share) * (0.55 + 0.45 * Math.cos(share * 4 * Math.PI))
-}
-
-class Shifted {
-	private readonly out: Float32Array
-	private readonly src: Float32Array
-
-	constructor(src: Float32Array, out: Float32Array) {
-		this.src = src
-		this.out = out
-	}
-
-	copy(sx: number, sy: number, sz: number) {
-		const loop = {j: 0}
-		while (loop.j < this.src.length) {
-			const j1 = Number.increment(loop.j)
-			const j2 = loop.j + 2
-			this.out[loop.j] = f32(this.src, loop.j) + sx
-			this.out[j1] = f32(this.src, j1) + sy
-			this.out[j2] = f32(this.src, j2) + sz
-			loop.j += 3
-		}
-	}
 }
 
 class Drift {
@@ -108,7 +87,7 @@ export class Drapes {
 	private readonly air: {doze: number; dt: number; slack: number; time: number; readonly wind: Vec}
 	private body: Body
 	private readonly capsules: readonly Capsule[] = Array.makeBy(11, () => new Capsule())
-	private readonly copies: readonly Shifted[]
+	private readonly copies: readonly Strand[]
 	private readonly drawnLine: [number, number, number, number] = [0, 0, 0.47, -0.025]
 	private readonly drifts: readonly Drift[] = Array.map(LOOSE, () => new Drift())
 	private readonly hasCage: boolean
@@ -127,6 +106,7 @@ export class Drapes {
 	private readonly tearLine: [number, number, number] = [0, 1, 0]
 	private time: number
 	private readonly was = new Vec()
+	private readonly lastPose = new Vec()
 	private readonly way = new Vec()
 	private readonly wind = new Vec()
 
@@ -141,6 +121,7 @@ export class Drapes {
 		this.parts = [...this.sheetList, ...this.ribbons]
 		this.time = seed * 9
 		this.was.set(body.rig.pelvis.at)
+		this.lastPose.set(this.was)
 		this.air = {doze: 0, dt: CLOTH_STEP, slack: 0, time: this.time, wind: this.wind}
 		const cloth = Record.map(sheets, sheet => new Float32Array(sheet.points.length))
 		const ribbons = Array.map(this.ribbons, ribbon => ({
@@ -160,13 +141,16 @@ export class Drapes {
 			wake: body.kind.name === 'hero' ? Option.some(new Wake()) : Option.none()
 		}
 		this.copies = [
-			...Array.map(
-				Record.toEntries(sheets),
-				entry => new Shifted(entry[1].points, cloth[entry[0]] ?? new Float32Array(0))
-			),
-			...Array.map(
-				this.ribbons,
-				(ribbon, nth) => new Shifted(ribbon.points, ribbons[nth]?.points ?? new Float32Array(0))
+			...Array.flatMap(Record.toEntries(sheets), entry => {
+				const [name, sheet] = entry
+				const out = cloth[name]
+				const cut = this.look.cuts[name]
+				return Predicate.isUndefined(out) || Predicate.isUndefined(cut)
+					? []
+					: Strand.sheet(sheet.points, out, cut, {paper: body.kind.glides})
+			}),
+			...Array.map(this.ribbons, (ribbon, nth) =>
+				Strand.ribbon(ribbon.points, ribbons[nth]?.points ?? new Float32Array(0), ribbon.band, this.look.joints)
 			)
 		]
 		this.looseDrifts = Array.filterMap(LOOSE, (loose, index) => {
@@ -185,6 +169,8 @@ export class Drapes {
 	// advances at most one visual Verlet step per frame so thermal throttling cannot spiral.
 	advance(body: number, picture: number, options: {readonly calm?: boolean; readonly far?: boolean} = {}) {
 		const step = options.far === true ? 1 / 30 : CLOTH_STEP
+		// The hood, belt and shoulders ride the rig, not the slower cloth clock.
+		if (body > 0) this.drift(smaller(body, step))
 		this.lived += clamp(body, 0, LONGEST)
 		// Cloth goes as fast as its body, and never quite stops.
 		this.least = larger(this.least + 0.3 * picture, this.lived - step)
@@ -194,17 +180,21 @@ export class Drapes {
 		// Cap accumulator remainder so slow frames never queue catch-up substeps.
 		this.lived = smaller(larger(0, this.lived - dt), step * 0.5)
 		this.least = smaller(larger(0, this.least - dt), step * 0.5)
-		this.stream(dt)
+		this.stream(dt, this.was, this.parts)
 		this.lay()
 		this.puff()
 		this.rest(dt)
 		const stepped = this.sleep < 1 ? 1 : 0
 		if (stepped > 0) this.blow(dt, options)
+		return stepped
+	}
+
+	private drift(dt: number) {
+		this.stream(dt, this.lastPose, this.drifts)
 		for (const item of this.looseDrifts) {
 			const bone = this.body.rig.bones[item.index]
 			if (Predicate.isNotUndefined(bone)) item.drift.step(bone.at, item.loose, dt)
 		}
-		return stepped
 	}
 
 	private blow(dt: number, options: {readonly calm?: boolean}) {
@@ -229,15 +219,10 @@ export class Drapes {
 
 	// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow: it is carried
 	// the rest, and so are the loose pieces.
-	private stream(dt: number) {
-		this.way.difference(this.body.rig.pelvis.at, this.was)
-		this.was.set(this.body.rig.pelvis.at)
-		const share = smaller(1, (PACE * dt) / larger(this.way.length(), 1e-6))
-		this.carry(this.drifts, 1 - share)
-		this.carry(this.parts, 1 - share)
-	}
-
-	private carry(parts: readonly {readonly carry: (x: number, y: number, z: number) => void}[], share: number) {
+	private stream(dt: number, before: Vec, parts: readonly (Knots | Drift)[]) {
+		this.way.difference(this.body.rig.pelvis.at, before)
+		before.set(this.body.rig.pelvis.at)
+		const share = 1 - smaller(1, (PACE * dt) / larger(this.way.length(), 1e-6))
 		const x = this.way.x * share
 		const y = this.way.y * share
 		const z = this.way.z * share
@@ -289,8 +274,8 @@ export class Drapes {
 
 	// All of it as the look takes it, that far from where the body is.
 	show(shift: {readonly x: number; readonly y: number; readonly z: number}, options: {readonly calm: boolean}) {
-		for (const copy of this.copies) copy.copy(shift.x, shift.y, shift.z)
 		this.placePieces(shift)
+		for (const copy of this.copies) copy.copy(this.pose.pieces, shift)
 		this.pose.light = this.hasCage ? burns(this.body) : 0
 		// The hand that draws starts anew five times a second.
 		if (this.body.rig.build.weapon.claw) {
