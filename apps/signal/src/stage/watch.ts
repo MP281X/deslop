@@ -22,6 +22,8 @@ import {
 } from 'effect'
 import type {Cause, Tracer} from 'effect'
 
+import {cadence} from './cadence.ts'
+
 import type {Result} from '#dev/bench.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
 import {f64, forRange, larger} from '#rules/math.ts'
@@ -545,10 +547,13 @@ export class Watch {
 				'gpu.source': one.gpuSource,
 				metres: one.metres,
 				'picture.middle': one.middle,
+				'picture.missed120': one.missed120,
+				'picture.overBudget120': one.overBudget120,
+				'picture.slowest': one.slowest,
 				'picture.worst1': one.worst,
 				pictures: one.pictures,
 				place: String.toLowerCase(one.name),
-				rate: one.middle > 0 ? Number.round(1000 / one.middle, 0) : 0,
+				rate: one.rate,
 				'screen.rate': one.goal,
 				'sound.nodes': one.sound.nodes,
 				'sound.peakNodes': one.sound.peakNodes,
@@ -616,6 +621,7 @@ export class Watch {
 	private tellWindow() {
 		const n = this.asked
 		const gaps = sortedOf(this.gaps, this.gone)
+		const completed = cadence(this.gaps.subarray(0, this.gone))
 		const works = sortedOf(this.works, this.made)
 		const delays = sortedOf(this.delays, this.ended)
 		const fingers = sortedOf(this.fingers, this.touches)
@@ -667,6 +673,8 @@ export class Watch {
 			'lobby.retries': this.lobbyRetries,
 			minute: Math.floor((this.opened - this.ready) / 60_000),
 			'picture.middle': gaps.middle,
+			'picture.missed120': completed.missed120,
+			'picture.overBudget120': completed.overBudget120,
 			'picture.slowest': gaps.last,
 			'picture.worst1': gaps.worst,
 			pictures: this.seen,

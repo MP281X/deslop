@@ -52,6 +52,7 @@ export class Practice implements FriendsSession {
 	private readonly lobby: FriendsSession
 	private mates: readonly Mate[]
 	private readonly before = Array.makeBy(ACTORS, () => new Vec())
+	private readonly previousLife = new Float64Array(ACTORS)
 	private readonly colour: number
 	private bench = Option.none<Bench>()
 	private stops = Function.constVoid
@@ -230,6 +231,7 @@ export class Practice implements FriendsSession {
 		readonly fence: () => number
 		readonly isReady: (metres: number) => boolean
 		readonly mode: BenchMode
+		readonly prepare: (metres: number) => void
 	}) {
 		const restore = this.keep()
 		const isCity = this.land instanceof City
@@ -249,6 +251,7 @@ export class Practice implements FriendsSession {
 				isReady: () => options.isReady(currentMetres.value),
 				map: isCity ? 'lisbon' : 'arena',
 				mode: options.mode,
+				prepare: options.prepare,
 				refill: () => {
 					forRange(this.foes.length, ENEMIES, nth => {
 						this.enter((ENEMY_KINDS[nth % ENEMY_KINDS.length] ?? ENEMY_KINDS[0]).name)
@@ -355,6 +358,7 @@ export class Practice implements FriendsSession {
 
 	events() {
 		const told = Array.empty<WireEvent>()
+		if (Array.isReadonlyArrayEmpty(this.queued)) return told
 		readFrame(writeFrame(this.game, Array.takeRight(this.queued, 64), Option.none()), [], event => {
 			told[told.length] = event
 		})
@@ -446,13 +450,10 @@ export class Practice implements FriendsSession {
 				if (Predicate.isNotUndefined(input) && (mate.slot > 0 || this.measuring)) mate.ask(input, me, this.doing)
 			}
 		})
-		const was = Array.map(this.game.v, view => ({
-			on: view.on,
-			returned: view.returned,
-			x: view.x,
-			y: view.y,
-			z: view.z
-		}))
+		Array.forEach(this.game.v, (view, slot) => {
+			this.previousLife[slot] = view.on ? view.returned : -Infinity
+			this.before[slot]?.put(view.x, view.y, view.z)
+		})
 		this.game.step(
 			this.inputs,
 			Option.some(event => {
@@ -461,9 +462,7 @@ export class Practice implements FriendsSession {
 		)
 		for (const foe of this.foes) if (foe.ink >= 1) this.game.leave(foe.slot)
 		Array.forEach(this.game.v, (view, slot) => {
-			const old = was[slot]
-			const from = old?.on === true && old.returned === view.returned ? old : view
-			this.before[slot]?.put(from.x, from.y, from.z)
+			if (this.previousLife[slot] !== view.returned) this.before[slot]?.put(view.x, view.y, view.z)
 		})
 	}
 }

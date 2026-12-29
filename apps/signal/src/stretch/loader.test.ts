@@ -109,6 +109,7 @@ describe('stretch builder and window loader', () => {
 		Effect.fnUntraced(function* () {
 			const resident = MutableHashSet.empty<string>()
 			const maxCycling = MutableRef.make(0)
+			const builds = MutableRef.make(0)
 			const uploadSteps = MutableRef.make(0)
 			const remaining = MutableHashMap.empty<string, number>()
 
@@ -135,8 +136,11 @@ describe('stretch builder and window loader', () => {
 			}
 
 			const backend: StretchBackend = {
-				buildStretch: () =>
-					Effect.succeed(Tuple.make(decodeStretchFromWorker(structuredClone(encodeStretchForWorker(STRETCH))), 2)),
+				buildStretch: spec =>
+					Effect.sync(() => {
+						if (spec.id === 's3') MutableRef.increment(builds)
+						return Tuple.make(decodeStretchFromWorker(structuredClone(encodeStretchForWorker(STRETCH))), 2)
+					}),
 				destroy: Function.constUndefined
 			}
 
@@ -154,6 +158,12 @@ describe('stretch builder and window loader', () => {
 			assert.isTrue(Option.contains(loader.status('far'), 'here'))
 			assert.isTrue(Option.contains(loader.status('s0'), 'here'))
 
+			// A landing can be built ahead of time, but must not take a slot or enter the view.
+			yield* loader.prepare(350)
+			assert.strictEqual(builds.current, 1)
+			assert.isFalse(MutableHashSet.has(resident, 's3'))
+			assert.isTrue(Option.contains(loader.status('s3'), 'away'))
+
 			// Advance along the road and step uploads incrementally.
 			for (const metres of [150, 250, 350, 450]) {
 				const fibers = yield* Effect.forEach(loader.plan(metres), task => Effect.forkChild(task), {
@@ -170,6 +180,7 @@ describe('stretch builder and window loader', () => {
 			}
 
 			assert.isAtMost(maxCycling.current, 4)
+			assert.strictEqual(builds.current, 1)
 			assert.isTrue(MutableHashSet.has(resident, 'far'))
 			assert.isFalse(MutableHashSet.has(resident, 's0'))
 			assert.isTrue(Option.isNone(loader.extra('s0')))

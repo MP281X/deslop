@@ -16,6 +16,8 @@ const TRAVEL = {least: 0.13, most: 0.6} as const
 const TURN = {least: 0.052, most: 0.2} as const
 // Pictures that lists are to last.
 const LASTS = 4
+// Limit lens drift within a list to about 0.25% in projected size at the player camera's narrowest angle.
+const LENS = 0.002
 // The walls, the blocks and the strokes.
 const PARTS = 3
 // Pictures after which the pieces of the blocks are listed anew for what flies or walks into view by itself.
@@ -70,6 +72,7 @@ export class Reach {
 	readonly wide = new Float32Array(16)
 	// Metres that the eye may go.
 	travel: number = TRAVEL.least
+	private angle = 0
 	private kx = 0
 	private ky = 0
 	private floor = 0
@@ -80,11 +83,13 @@ export class Reach {
 
 	// How much of it is used up, above 1 when it has to be made anew.
 	private share(next: View, way: Way) {
+		// Sprint, dash and grapple ease the FOV on every picture. Charge each list
+		// from its own last build, not the previous frame. The full vertical change
+		// bounds the change of either half-angle at our camera angles, even folded.
+		const lens = Math.abs(next.angle - this.angle)
+		const turn = larger(turned(way.forward, this.way.forward), turned(way.right, this.way.right))
 		return larger(
-			larger(
-				apart(next.eye, this.eye) / this.travel,
-				larger(turned(way.forward, this.way.forward), turned(way.right, this.way.right)) / this.turn
-			),
+			larger(apart(next.eye, this.eye) / this.travel, larger(lens / LENS, (turn + lens) / this.turn)),
 			larger(Math.abs(this.sink - next.sink), Math.abs(this.floor - f32(next.frame, FLOOR))) / SINK
 		)
 	}
@@ -99,6 +104,7 @@ export class Reach {
 	}
 
 	take(next: View, way: Way, pace: {readonly travel: number; readonly turn: number}) {
+		this.angle = next.angle
 		this.eye = next.eye
 		this.way = way
 		this.travel = smaller(TRAVEL.most, larger(TRAVEL.least, pace.travel * LASTS))
@@ -134,7 +140,6 @@ export class Lists {
 	readonly mask: Mask
 	readonly strokes = new Reach()
 	private age = 0
-	private angle = 0
 	private aspect = 0
 	private height = 0
 	private last: {readonly eye: Vec3; readonly way: Way} = {eye: [0, 0, 0], way: {forward: [0, 0, 0], right: [0, 0, 0]}}
@@ -152,12 +157,10 @@ export class Lists {
 		const changed =
 			next.door ||
 			next.revision !== this.revision ||
-			this.angle !== next.angle ||
 			this.aspect !== next.aspect ||
 			this.height !== next.height ||
 			this.status !== status
 		this.revision = next.revision
-		this.angle = next.angle
 		this.aspect = next.aspect
 		this.height = next.height
 		this.status = status

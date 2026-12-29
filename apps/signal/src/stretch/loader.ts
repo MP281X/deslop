@@ -320,6 +320,7 @@ export class StretchLoader {
 	private readonly ahead: number
 	private readonly backend: StretchBackend
 	private hereIndex = -1
+	private prepared = Option.none<{readonly id: string; readonly job: ReturnType<StretchBackend['buildStretch']>}>()
 	private queue: readonly UploadJob[] = Array.empty()
 	private readonly state = MutableHashMap.empty<string, StretchEntry>()
 	private readonly target: StretchUploadTarget
@@ -405,6 +406,29 @@ export class StretchLoader {
 		if (this.isTurn(id, mine)) this.setEntry(id, entry => ({...entry, failed: nextState === 'away', is: nextState}))
 	}
 
+	// A sweep knows its next jump. Unpack just that landing in the worker while
+	// the current scene runs. Only plan() may claim a GPU slot or change the view.
+	prepare(metres: number) {
+		return Effect.gen({self: this}, function* () {
+			const entry = metres < 104.5 ? Option.getOrUndefined(this.town) : this.way[this.indexAt(metres)]
+			if (Predicate.isUndefined(entry) || !Option.contains(this.status(entry.spec.id), 'away')) return
+			const job = yield* Effect.cached(this.backend.buildStretch(entry.spec))
+			this.prepared = Option.some({id: entry.spec.id, job})
+			yield* Effect.ignore(job, {log: 'Warn', message: 'Next benchmark stretch failed to prepare'})
+		})
+	}
+
+	forgetPrepared() {
+		this.prepared = Option.none()
+	}
+
+	private build(spec: StretchSpec) {
+		const next = Option.getOrUndefined(this.prepared)
+		if (next?.id !== spec.id) return this.backend.buildStretch(spec)
+		this.forgetPrepared()
+		return next.job
+	}
+
 	private bringId(id: string) {
 		return pipe(
 			this.state,
@@ -414,10 +438,11 @@ export class StretchLoader {
 				onSome: initial => {
 					if (initial.is !== 'away') return Effect.void
 					const mine = Number.increment(initial.turn)
+					const build = this.build(initial.spec)
 					this.setEntry(id, entry => ({...entry, is: 'coming', turn: mine}))
 					return Effect.tapError(
 						Effect.gen({self: this}, function* () {
-							const [built, ms] = yield* this.backend.buildStretch(initial.spec)
+							const [built, ms] = yield* build
 							if (!this.isTurn(id, mine)) return
 							this.setEntry(id, entry => ({...entry, extra: Option.some(built.extra), is: 'loading'}))
 							Option.map(this.onPart, report => {
@@ -480,6 +505,7 @@ export class StretchLoader {
 	}
 
 	clear() {
+		this.forgetPrepared()
 		this.hereIndex = -1
 		for (const id of MutableHashMap.keys(this.state)) this.leaveId(id)
 	}

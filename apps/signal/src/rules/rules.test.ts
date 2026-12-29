@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
 
 import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
@@ -332,6 +332,18 @@ describe('a held stick and an upward flick', () => {
 })
 
 describe('four enemies of any mix', () => {
+	it('keys a voice by the same moving body, independently of another world in the same slot', () => {
+		const game = twoFriends()
+		const body = Option.getOrThrow(game.m.fighter(1))
+		const other = Option.getOrThrow(twoFriends().m.fighter(1))
+		const voices = MutableHashMap.make([body, 1], [other, 2])
+		wait(game, 12)
+		MutableHashMap.remove(voices, body)
+		assert.strictEqual(MutableHashMap.size(voices), 1)
+		assert.isFalse(MutableHashMap.has(voices, body))
+		assert.deepStrictEqual(MutableHashMap.get(voices, other), Option.some(2))
+	})
+
 	it.each(Array.range(0, 5))('fight on the same from a checkpoint taken at %d seconds', seconds => {
 		const [game, copy] = [new Game(createTestLand()), new Game(createTestLand())]
 		forRange(0, 3, slot => {

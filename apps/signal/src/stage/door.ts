@@ -262,7 +262,8 @@ export class Door {
 				},
 				fence: () => ctx.engine.fence(),
 				isReady: metres => (this.inDevMap ? true : ctx.loader.ready(metres)),
-				mode
+				mode,
+				prepare: Function.constVoid
 			})
 			return
 		}
@@ -283,7 +284,10 @@ export class Door {
 					},
 					fence: () => ctx.engine.fence(),
 					isReady: metres => ctx.loader.ready(metres),
-					mode
+					mode,
+					prepare: metres => {
+						ctx.run(ctx.loader.prepare(metres))
+					}
 				})
 			}).pipe(
 				Effect.ignoreCause({log: 'Warn', message: 'Benchmark failed to start'}),
@@ -306,6 +310,9 @@ export class Door {
 	private exitIsolatedRoom() {
 		if (Option.isSome(this.left) || Option.isNone(this.room)) return
 		this.left = Option.some(performance.now())
+		Option.map(this.context, ctx => {
+			ctx.loader.forgetPrepared()
+		})
 		Option.map(this.room, room => {
 			room.practice.stop()
 		})
