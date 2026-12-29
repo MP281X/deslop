@@ -3,13 +3,14 @@ import {Array, Number, Predicate} from 'effect'
 
 import type {Edges} from '#hands/glass.ts'
 import {Lens} from '#hands/lens.ts'
+import {RED, WEIGHT, WHITE} from '#menu/ink.ts'
 import {BODY_RADIUS} from '#rules/land.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import type {FriendsSession} from '#stage/play.ts'
 
 const SIDES = 20
-const DISTANT = {colour: '#5aaaff88', width: 0.75} as const
+
 const SOLID = {colour: '#5aaaffcc', width: 1.2} as const
 // The corners of a box, seen from above.
 const ROUND = [
@@ -100,7 +101,7 @@ export class Shapes {
 				else this.box(lens, solid, 8)
 			}
 		}
-		this.stroke(DISTANT)
+		this.stroke({colour: '#5aaaff88', width: WEIGHT.hair})
 		for (const solid of this.near) this.box(lens, solid, SIDES)
 		this.stroke(SOLID)
 		this.paint(session, lens)
@@ -167,12 +168,12 @@ export class Shapes {
 					this.line(lens, lens.project(pair[0]), lens.project(pair[1]))
 				}
 			}
-			this.stroke({colour: one.body.kind.foe ? '#ff6a4d' : '#f2de2a', width: 1.6})
+			this.stroke({colour: one.body.kind.foe ? RED : '#f2de2a', width: WEIGHT.fine})
 			const bites =
 				one.body.act.def.power > 0 &&
 				Number.between(one.body.act.t, {maximum: one.body.act.def.bite[1], minimum: one.body.act.def.bite[0]})
 			this.line(lens, lens.project(one.body.blade.root), lens.project(one.body.blade.tip))
-			this.stroke(bites ? {colour: '#ff2a1a', width: 5} : {colour: '#ffffffaa', width: 1.6})
+			this.stroke(bites ? {colour: RED, width: 5} : {colour: `${WHITE}aa`, width: WEIGHT.fine})
 		}
 	}
 

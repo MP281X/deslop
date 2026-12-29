@@ -21,6 +21,7 @@ import type {Waiting} from './waiting.ts'
 
 // All a player does, and all that is written over the picture for it, behind one door.
 import {dyesOf} from '#figure/dyes.ts'
+import {Ink} from '#menu/ink.ts'
 import {hand} from '#menu/settings.ts'
 import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -81,6 +82,9 @@ export type Scene = {
 
 export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPUDevice, glass: GlassPassInfo) {
 	const shared = {device, glass}
+	const ink = `const BLACK = ${Ink.Black}u; const BONE = ${Ink.Bone}u; const RED = ${Ink.Red}u;
+	fn pigment(tone: u32) -> vec3f { return unpack4x8unorm(tone).zyx; }
+	`
 	return yield* Effect.all(
 		{
 			chalk: makeBrush({
@@ -97,7 +101,7 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 			}),
 			cord: makeBrush({
 				...shared,
-				code: cordCode,
+				code: ink + cordCode,
 				corners: 1,
 				name: 'cord',
 				parts: [3, 1, 4],
@@ -108,7 +112,7 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 			}),
 			stroke: makeBrush({
 				...shared,
-				code: strokeCode,
+				code: ink + strokeCode,
 				corners: 26,
 				name: 'stroke',
 				parts: [4, 4, 4, 4],

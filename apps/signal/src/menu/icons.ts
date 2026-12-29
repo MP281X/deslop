@@ -2,7 +2,7 @@
 import {Array, Function, Match, Number, Option, Record, Schema, String, pipe} from 'effect'
 
 import type {Rect} from './controls.ts'
-import {GPU, INK, RED} from './pen.ts'
+import {INK, RED, TEAL} from './ink.ts'
 import type {Pen, Point} from './pen.ts'
 
 import {lerp} from '#rules/math.ts'
@@ -13,17 +13,12 @@ const ICON_STROKES = {
 	fight: '=0077 =9017 =5985 =4915 =8899 =1809',
 	guard: '#108085594915 o42525747',
 	heal: '+022042527092944904',
-	lagoon: '=0524376595 =0827396898 =116162 =3134 =5153',
 	map: '=124072909779471912 =4047 =7279',
 	place: '=1019 +109215',
 	shapes: '=1161661611 =3383883833',
 	still: '#2040492920 #6080896960',
 	undying: '=44220405274554729495775544'
 } as const
-export const BONE = '#ebe2d1'
-export const WHITE = '#fbf6ea'
-export const GREY = '#9c8f7d'
-export const SHADOW = '#17131b66'
 export const Icon = Schema.Literals(Record.keys(ICON_STROKES))
 
 export function pairs(path: readonly number[]) {
@@ -122,9 +117,9 @@ const SIGNS = {
 	moon: [curve(3.2, [22, 3, 9, 6, 4, 17, 10, 29, 23, 31, 29, 25, 18, 21, 15, 11, 22, 3])],
 	rain: [
 		curve(3, [6, 19, 1, 14, 6, 7, 13, 8, 19, 1, 27, 6, 33, 12, 29, 19, 6, 19]),
-		line(2.8, [9, 24, 5, 34], GPU),
-		line(2.8, [17, 24, 13, 34], GPU),
-		line(2.8, [25, 24, 21, 34], GPU)
+		line(2.8, [9, 24, 5, 34], TEAL),
+		line(2.8, [17, 24, 13, 34], TEAL),
+		line(2.8, [25, 24, 21, 34], TEAL)
 	],
 	settings: [
 		line(3, [2, 9, 33, 8]),

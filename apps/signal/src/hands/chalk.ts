@@ -3,10 +3,11 @@ import {Array, Option, Predicate} from 'effect'
 
 import type {Dot} from './strokes.ts'
 
+import {INK, WHITE} from '#menu/ink.ts'
+
 const WIDTH = 60
 const LONG = 252
 const BOX = [296, 212] as const
-const INK = '#1c1024'
 const DRAWN = [
 	[
 		'M-109 31l39-44-9 46 54-34-9 31 43-35-1 38 42-33-5 35 45-49-8 51 55-46 4-12-11 6 5-10-8 4-4-3-39 41 8-46-54 42 13-30-41 29-2-31-44 33 11-30-50 32 5-43-50 46-6 11 12-8-7 13 9-6zM-50 -34l-5 11-2 10-1 12-13 13 2 27 2 24 3 10 4-11 3 15 4-12 4-1 7-23 2-22 11-3 3-16 3-14 3-12-4-10-8 9-1-16-7 10zM-9 -43l-11 8-2 15-5 17-2 17 1 34-7 33 6 9 5-10 2 13 5-9 7 0 4-33 10-33 2-15 3-14 1-10 7-11-3-17-11 13 2-16-9 10zM26 -41l-6 10-10 12 2 18-8 13-3 29 4 30 1 7 5-7 2 10 5-7 5 0 12-27 7-27-1-15 3-12 5-8 1-14 5-14-13 14 4-18-10 9zM63 -31l-10 12-4 9 3 9-15 10 3 22 3 19 1 9 5-9 2 11 5-8 6 1 7-17 5-15 5-5 2-15 10-14-7-15 1-17-8 18-1-21-8 16zM-124 14l42 1 42 1 50-1 50 3 34-6 34-6 2-1-2 0 3-2-3 0 0-1-34 0-34-1-50-2-50 1-42 4-42 3-3 1 3 1-5 2 5 1z',
@@ -44,7 +45,7 @@ export function chalkSheet() {
 		const path = new Path2D(drawing[0])
 		g.stroke(path)
 		paint(path)
-		g.fillStyle = '#fbf1dc'
+		g.fillStyle = WHITE
 		paint(new Path2D(drawing[1]))
 		if (Predicate.isNotUndefined(drawing[2])) {
 			g.fillStyle = INK
@@ -54,7 +55,7 @@ export function chalkSheet() {
 	g.setTransform(w / BOX[0], 0, 0, h / BOX[1], w / 2, h * 3.5)
 	g.fillStyle = INK
 	paint(new Path2D('M-80 -96 L76 -93 L81 92 L-83 97 Z'))
-	g.strokeStyle = '#fbf1dc'
+	g.strokeStyle = WHITE
 	g.lineWidth = 18
 	g.stroke(new Path2D('M42 -58 L-33 -55 L-37 59 L44 56 M-33 0 L31 -2'))
 	return sheet

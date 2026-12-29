@@ -1,78 +1,89 @@
-// Unified hand-drawn paper geometry for Settings and Admin Dev tabs across folded, open and sideways layouts.
-// Single source of truth for tab rects so non-admin (Settings + Close) and admin (Settings + Dev + Close)
-// share identical layout math with zero duplication.
 import {Array, Number, Schema} from 'effect'
 
-import {screenKind} from './controls.ts'
 import type {Rect} from './controls.ts'
-import foldedDev from './folded-dev.webp?url'
-import openDev from './open-dev.webp?url'
-import sidewaysDev from './sideways-dev.webp?url'
+
+import {clamp, larger, smaller} from '#rules/math.ts'
+
+// The menu sign and the always-visible frame counter occupy this corner.
+export const HUD = {gap: 6, height: 38, sign: 56, width: 118} as const
+export const CORNER = HUD.sign + HUD.width
 
 export type Tab = typeof Tab.Type
 export const Tab = Schema.Literals(['settings', 'dev', 'close'])
 
-const OPEN = {
-	camera: [304, 30, 256, 70] as const,
-	high: 334,
-	left: [21, 105, 114.455, 54] as const,
-	name: [304, 105, 256, 54] as const,
-	paper: openDev,
-	rule: 164,
-	sound: [26, 30, 256, 70] as const,
-	tabBar: {from: 16, high: 52, tall: false, to: 569, top: 272, unit: 2} as const,
-	unit: 2.3,
-	wide: 585
-} as const
-
-const FOLDED = {
-	camera: [200, 26, 172, 66] as const,
-	high: 324,
-	left: [13, 100, 105.4075, 54] as const,
-	name: [218, 100, 156, 54] as const,
-	paper: foldedDev,
-	rule: 156,
-	sound: [18, 26, 172, 66] as const,
-	tabBar: {from: 10, high: 56, tall: false, to: 380, top: 256, unit: 1.7} as const,
-	unit: 1.95,
-	wide: 390
-} as const
-
-const SIDEWAYS = {
-	camera: [20, 72, 220, 54] as const,
-	high: 185,
-	left: [259, 18, 105.4075, 54] as const,
-	name: [500, 10, 208, 30] as const,
-	paper: sidewaysDev,
-	rule: 0,
-	sound: [20, 16, 220, 54] as const,
-	tabBar: {from: 10, high: 48, tall: false, to: 716, top: 127, unit: 1.95} as const,
-	unit: 1.95,
-	wide: 726
-} as const
-
-export type Plan = typeof OPEN | typeof FOLDED | typeof SIDEWAYS
-
-const PLANS = {folded: FOLDED, open: OPEN, sideways: SIDEWAYS} as const
-
-export function paper(wide: number, high: number): Plan {
-	return PLANS[screenKind(wide, high)]
+export function cell(rect: Rect, count: number, i: number, gap = 0): Rect {
+	const [x, y, w, h] = rect
+	const pitch = (w + gap) / count
+	return [x + i * pitch, y, pitch - gap, h]
 }
 
-export function visibleTabs(options: {readonly admin: boolean}): readonly Tab[] {
-	return options.admin ? ['settings', 'dev', 'close'] : ['settings', 'close']
+// CSS points, never a scaled hit surface. Wrap the two groups onto one line
+// when height is short. Both grids wrap before any target gets too small.
+export function paper(free: number, room: number) {
+	const across = room < 460 && free >= 480
+	const wide = Number.round(smaller(free - 8, across ? 748 : clamp(free * 0.84, 372, 585)), 0)
+	const gap = 8
+	const portraits = 6 * 44
+	const minimum = across ? portraits + gap + 4 * 44 : portraits
+	const inset = clamp((wide - minimum) / 2, 12, 20)
+	const span = wide - inset * 2
+	const column = across ? larger(portraits, (span - gap) / 2) : span
+	const unit = clamp(column / 250, 1.4, 1.7)
+	const faceColumns = column < portraits ? 3 : 6
+	const faceHeight = Number.round(clamp(column / faceColumns - 8, 38, 68), 0) + 32
+	const faces: Rect = [inset, 16, column, faceHeight * (6 / faceColumns)]
+	const rule = faces[1] + faces[3] + 2
+	const weather: Rect = [inset, rule + 2, column, 46]
+	const end = weather[1] + weather[3]
+	const top = across ? faces[1] : end + 2
+	const toolsX = across ? inset + column + gap : inset
+	const toolWidth = wide - inset - toolsX
+	const lines = toolWidth < portraits ? 3 : 2
+	const tools: Rect = [toolsX, top, toolWidth, across ? larger(lines * 44, end - top) : lines * 48]
+	const tabs: Rect = [inset, top + tools[3] + 5, span, 48]
+	const high = tabs[1] + tabs[3] + 7
+	const settings: Rect = [inset, faces[1] + 4, column, end - faces[1] - 8]
+	const resultsTools: Rect = [inset, tabs[1] - 49, span, 46]
+	// Keep the outer headings inside the turned paper corners.
+	const margin = wide * 0.105
+	return {
+		faceColumns,
+		faceHeight,
+		faces,
+		high,
+		lines,
+		results: [margin, 16, wide - 2 * margin, resultsTools[1] - 16] as const,
+		resultsTools,
+		rule,
+		settings,
+		tabs,
+		tools,
+		unit,
+		weather,
+		wide
+	}
 }
 
-// Computes evenly spaced hand-drawn tab rects inside the paper's tab bar.
-export function tabRects(
-	plan: Plan,
-	options: {readonly admin: boolean}
-): readonly {readonly rect: Rect; readonly tab: Tab}[] {
-	const tabs = visibleTabs(options)
-	const gap = 6
-	const each = (plan.tabBar.to - plan.tabBar.from - gap * Number.decrement(tabs.length)) / tabs.length
-	return Array.map(tabs, (tab, i) => ({
-		rect: [plan.tabBar.from + i * (each + gap), plan.tabBar.top, each, plan.tabBar.high] as const,
-		tab
-	}))
+export type Plan = ReturnType<typeof paper>
+
+// Only keyboard and pad need a bindings area. Touch can use the whole
+// sheet without moving its tabs or scaling the lettering and strokes.
+export function settingsRows(plan: Plan, options: {readonly touch: boolean}) {
+	const [x, y, w, h] = plan.settings
+	const wide = options.touch ? plan.tabs[2] : w
+	const half = options.touch ? (plan.tabs[1] - y - 10) / 2 : h / 2
+	const sliders: Rect = [x, y, wide, half]
+	const fields: Rect = [x, y + half + (half - 54) / 2, wide, 54]
+	return {
+		camera: cell(sliders, 2, 1, 8),
+		left: cell(fields, 2, 0, 8),
+		name: options.touch ? cell(fields, 2, 1, 8) : fields,
+		rule: [x, y + half, x + wide / 2, y + half - 2, x + wide, y + half],
+		sound: cell(sliders, 2, 0, 8)
+	}
+}
+
+export function tabRects(plan: Plan, options: {readonly admin: boolean}) {
+	const tabs: readonly Tab[] = options.admin ? ['settings', 'dev', 'close'] : ['settings', 'close']
+	return Array.map(tabs, (tab, i) => ({rect: cell(plan.tabs, tabs.length, i, 6), tab}))
 }

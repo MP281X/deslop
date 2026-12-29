@@ -4,12 +4,12 @@ import type {Aim, Aimed, Sighting} from './aim.ts'
 import type {Grip} from './chalk.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
-import {Ink} from './strokes.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import type {Standing} from './subject.ts'
 
 // The sign on what the hook would take, and the grip under the thumb that throws it. Either place takes the touch.
 import {dyesOf} from '#figure/dyes.ts'
+import {Ink} from '#menu/ink.ts'
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'

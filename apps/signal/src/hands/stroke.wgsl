@@ -8,22 +8,14 @@ fn wave(x: f32) -> f32 { let i = floor(x); let u = x - i; return mix(chance(i), 
 	var way = mix(q.zw - q.xy, e.xy - q.zw, t); let l = length(way); way = select(vec2f(1, 0), way / max(l, 1e-4), l > .01); let on = mix(mix(q.xy, q.zw, t), mix(q.zw, e.xy, t), t) + way * (u - clamp(u, 0, len)); let s = select(-m, m, (i & 1) == 1); let at = on + vec2f(-way.y, way.x) * s;
 	return Pen(vec4f(at.x / glass.x * 2 - 1, 1 - at.y / glass.y * 2, 0, 1), vec3f(u, s, t), vec4f(len, e.z, e.w, d.z), vec4f(c.x, c.y, d.w, long), select(c.zw, vec2f(-2., 0.), i >= 26u));
 }
-fn pigment(tone: u32) -> vec3f {
-	if (tone == 0) { return vec3f(.965, .93, .85); }
-	if (tone == 1) { return vec3f(.045, .035, .06); }
-	if (tone == 2) { return vec3f(.93, .17, .08); }
-	if (tone == 3) { return vec3f(.33, .8, .77); }
-	return unpack4x8unorm(tone).zyx;
-}
-
 // Pull the Settings brush along a fixed track. Grain belongs to the track, not the screen or the moving cut.
 fn life(o: Pen) -> vec4f {
 	let x = o.at.x; let y = o.at.y; let h = o.a.y; let seed = o.a.z;
 	let end = (o.brush.x - 1.) * o.a.x; let lost = o.a.w * o.a.x;
 	let v = y / h; let side = sign(y);
 	let edge = h * (.84 + .28 * wave(x * .103 + seed + side * 4.) + .09 * wave(x * .46 + seed));
-	let black = pigment(1u);
-	let paper = pigment(0u);
+	let black = pigment(BLACK);
+	let paper = pigment(BONE);
 	let aa = glass.z;
 	// Thin broken grey line with a dark keyline on bright scenery.
 	let track = max(abs(y - .55 * sin(o.at.z * 4.)) - .76, max(-x, x - o.a.x));
@@ -68,10 +60,10 @@ fn life(o: Pen) -> vec4f {
 		// All outlines first, then all fills with the same geometry and no interior rims.
 		let outline = o.brush.x == -1.;
 		let alpha = clamp(.5 - (d - select(0., o.b.z, outline)) * glass.z, 0., 1.) * o.b.y;
-		return vec4f(select(c, pigment(1u), outline) * alpha, alpha);
+		return vec4f(select(c, pigment(BLACK), outline) * alpha, alpha);
 	}
-	let hair = select(vec3f(.045, .035, .06), vec3f(.74, .68, .68), tone == 1); let k = glass.z;
+	let hair = select(pigment(BLACK), pigment(BONE) * .75, tone == BLACK); let k = glass.z;
 	// ink is caught by light on its lower side only: a hair, not a second line round it
 	// red over red: outside its ink a pale edge as well
-	let rim = select(0., .95, tone == 2); let wide = o.b.z * select(1., select(0., 1., o.at.y > 0), tone == 1) + rim; let all = clamp(.5 - (d - wide) * k, 0, 1) * o.b.y; let inner = clamp(.5 - d * k, 0, 1); let ink = clamp(.5 - (d - o.b.z) * k, 0, 1); return vec4f(mix(mix(vec3f(.93, .87, .8), hair, select(1., ink, tone == 2)), c, inner) * all, all);
+	let rim = select(0., .95, tone == RED); let wide = o.b.z * select(1., select(0., 1., o.at.y > 0), tone == BLACK) + rim; let all = clamp(.5 - (d - wide) * k, 0, 1) * o.b.y; let inner = clamp(.5 - d * k, 0, 1); let ink = clamp(.5 - (d - o.b.z) * k, 0, 1); return vec4f(mix(mix(pigment(BONE), hair, select(1., ink, tone == RED)), c, inner) * all, all);
 }

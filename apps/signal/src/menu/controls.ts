@@ -1,19 +1,15 @@
-// Shared layout breakpoints, tab buttons, pointer-captured sliders and DOM helpers
-// used by both the normal Signal menu and the admin dev strip (zero duplicated sheet math).
-import {Array, Number, Option, Schema, pipe} from 'effect'
+import {Array, Number, Option, Schema, String, pipe} from 'effect'
+
+import {textWidth} from './glyphs.ts'
+import {pairs, sign} from './icons.ts'
+import {GREY, INK, RED, WEIGHT, WHITE} from './ink.ts'
+import type {Pen} from './pen.ts'
 
 import {capture} from '#hands/waiting.ts'
-import {clamp} from '#rules/math.ts'
+import {clamp, forRange, smaller} from '#rules/math.ts'
+import {SkyKind} from '#rules/weather.ts'
 
 export type Rect = readonly [number, number, number, number]
-
-export type ScreenKind = typeof ScreenKind.Type
-export const ScreenKind = Schema.Literals(['folded', 'open', 'sideways'])
-
-export function screenKind(wide: number, high: number): ScreenKind {
-	if (high < 600) return 'sideways'
-	return wide < 500 ? 'folded' : 'open'
-}
 
 export function position<T extends HTMLElement>(node: T, rect: Rect) {
 	node.style.setProperty('height', `${rect[3]}px`)
@@ -37,39 +33,75 @@ export function makeTabButton(label: string, state: {readonly active: boolean}, 
 	return node
 }
 
-// Single source of truth for slider track geometry and pointer-to-fraction mapping.
-export function sliderTrack(width: number, inset = 40, endInset = 8) {
-	return {from: inset, span: Number.max(1, width - inset - endInset), to: width - endInset}
+// Every slider lives at its painted size. Read the current bounds on each
+// pointer event: the same track keeps capture while the paper reflows.
+function sliderTrack(width: number) {
+	const from = clamp(width * 0.24, 26, 40)
+	const to = width - 9
+	return {from, span: to - from, to}
 }
 
-export function sliderValueAt(options: {
-	readonly clientX: number
-	readonly endInset?: number
-	readonly inset?: number
-	readonly left: number
-	readonly logicalWidth: number
-	readonly renderedWidth: number
-	readonly snaps: readonly number[]
-}) {
-	const width = Number.max(1, options.renderedWidth)
-	const x = ((options.clientX - options.left) * options.logicalWidth) / width
-	const track = sliderTrack(options.logicalWidth, options.inset ?? 40, options.endInset ?? 8)
-	const share = clamp((x - track.from) / track.span)
-	return pipe(
-		options.snaps,
-		Array.findFirst(snap => Math.abs(snap - share) < 0.04),
-		Option.getOrElse(() => share)
-	)
+const SliderMark = Schema.Literals(['sound', 'camera', ...SkyKind.literals])
+
+function hourSign(value: number) {
+	if (value < 0.33) return 'world' as const
+	return value < 0.75 ? ('dusk' as const) : ('moon' as const)
+}
+
+function paintSlider(pen: Pen, rect: Rect, label: string, mark: typeof SliderMark.Type, value: number, unit: number) {
+	const [x, y, w, h] = rect
+	const track = sliderTrack(w)
+	const a = x + track.from
+	const b = x + track.to
+	const mid = y + h / 2 + 10
+	const end = a + track.span * value
+	const scale = (track.from - 7) / 34
+	pen.reset(40 + Number.round(x + y * 7, 0))
+	sign(pen, mark === 'hour' ? hourSign(value) : mark, {x: x + 2, y: y + h / 2 - 17 * scale}, scale)
+	const word = String.toUpperCase(label)
+	pen.write(word, a, mid - 24, {
+		colour: INK,
+		unit: smaller(unit, track.span / textWidth(word, 1)),
+		width: WEIGHT.letter
+	})
+	pen.line([a, mid, (a + b) / 2, mid + 1.2, b, Number.decrement(mid)], WEIGHT.rule, GREY, 0.12)
+	if (mark === 'hour') {
+		for (const stop of [a, (a + b) / 2, b]) pen.line([stop, mid - 4, stop, mid + 5], WEIGHT.rule)
+		for (const tint of [
+			[8, INK],
+			[5, RED]
+		] as const) {
+			const [r, colour] = tint
+			pen.band(
+				pairs([end, mid - r - 2, end + r, mid, Number.increment(end), mid + r + 2, end - r, Number.increment(mid)]),
+				[],
+				colour
+			)
+		}
+		return
+	}
+	if (value > 0) {
+		pen.g.save()
+		pen.g.beginPath()
+		pen.g.rect(a - 6, mid - 10, end - a + 6, 20)
+		pen.g.clip()
+		pen.line([a - 3, Number.increment(mid), a + track.span * 0.4, Number.decrement(mid), b + 4, mid], WEIGHT.wash, RED)
+		pen.line([a, mid - 3, b, mid - 4], WEIGHT.hair, `${WHITE}66`, 0.1)
+		pen.line([a, mid + 3, b, mid + 4], WEIGHT.hair, `${INK}66`, 0.08)
+		pen.g.restore()
+		forRange(0, 4, i => {
+			pen.line([end - 3, mid - 4 + i * 2.8, end + 4 + pen.jitter(3), mid - 4.5 + i * 3], WEIGHT.rule, RED)
+		})
+	}
+	pen.line([end, mid - 9, Number.increment(end), mid + 9], WEIGHT.edge)
 }
 
 export function makeSlider(options: {
-	readonly endInset?: number
-	readonly inset?: number
 	readonly label: string
+	readonly mark: typeof SliderMark.Type
 	readonly onChange: (value: number) => void
-	readonly rect: Rect
 	readonly snaps: readonly number[]
-	readonly value: number
+	readonly value: () => number
 }) {
 	const node = document.createElement('input')
 	node.type = 'range'
@@ -77,27 +109,23 @@ export function makeSlider(options: {
 	node.min = '0'
 	node.max = '100'
 	node.step = '1'
-	node.valueAsNumber = Number.round(options.value * 100, 0)
+	node.valueAsNumber = Number.round(options.value() * 100, 0)
 	// The painted track owns the pointer. A native range can steal capture
 	// for its shadow thumb; keep it for keyboard and assistive input only.
-	const track = position(document.createElement('div'), options.rect)
+	const track = document.createElement('div')
 	track.className = 'slider'
 	track.append(node)
 	const finger = {id: -1}
 	function put(event: PointerEvent) {
 		const box = track.getBoundingClientRect()
 		if (box.width === 0) return
-		const level = Number.round(
-			sliderValueAt({
-				clientX: event.clientX,
-				endInset: options.endInset ?? 8,
-				inset: options.inset ?? 40,
-				left: box.left,
-				logicalWidth: options.rect[2],
-				renderedWidth: box.width,
-				snaps: options.snaps
-			}) * 100,
-			0
+		const ruler = sliderTrack(box.width)
+		const share = clamp((event.clientX - box.left - ruler.from) / ruler.span)
+		const level = pipe(
+			options.snaps,
+			Array.findFirst(snap => Math.abs(snap - share) < 0.04),
+			Option.getOrElse(() => share),
+			n => Number.round(n * 100, 0)
 		)
 		if (node.valueAsNumber === level) return
 		node.valueAsNumber = level
@@ -127,5 +155,13 @@ export function makeSlider(options: {
 			finger.id = -1
 		})
 	}
-	return track
+	return {
+		draw(pen: Pen, rect: Rect, unit: number) {
+			position(track, rect)
+			const value = finger.id < 0 ? options.value() : node.valueAsNumber / 100
+			if (finger.id < 0) node.valueAsNumber = Number.round(value * 100, 0)
+			paintSlider(pen, rect, options.label, options.mark, value, unit)
+		},
+		track
+	}
 }

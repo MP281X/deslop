@@ -2,7 +2,7 @@
 // A slow frame leaves a red stroke when it falls out of the mean.
 import {Array, Number, Predicate, pipe} from 'effect'
 
-import {INK, RED} from './pen.ts'
+import {INK, RED} from './ink.ts'
 import type {Pen} from './pen.ts'
 
 import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'

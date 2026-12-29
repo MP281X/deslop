@@ -1,36 +1,33 @@
 // The numbers are drawn with the same uneven strokes as the labels
 // already on the paper. Keep the seed with the sample, not the pixel.
-import {Array, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Number, Predicate, Schema} from 'effect'
 
-import {sliderTrack} from './controls.ts'
-import {GLYPHS, glyphStep, textWidth} from './glyphs.ts'
+import {letters, textWidth} from './glyphs.ts'
+import {INK, RED} from './ink.ts'
 
+import {Dice} from '#render/dice.ts'
 import {clamp, larger, forRange} from '#rules/math.ts'
-
-export const INK = '#17131b'
-export const RED = '#e2431e'
-export const GPU = '#2f8a84'
-export const CPU = '#a8641c'
 
 export type Point = {readonly x: number; readonly y: number}
 
 export class Pen {
 	readonly g: CanvasRenderingContext2D
-	seed = 1
+	private dice = new Dice(1)
 	reset(seed: number) {
-		this.seed = seed
+		this.dice = new Dice(seed)
+	}
+	resize(width: number, height: number) {
+		this.g.canvas.width = width * 3
+		this.g.canvas.height = height * 3
+		this.g.scale(3, 3)
 	}
 	private readonly paint: () => void
 	constructor(g: CanvasRenderingContext2D) {
 		this.paint = g.fill.bind(g)
 		this.g = g
 	}
-	private random() {
-		this.seed = (this.seed * 16_807) % 2_147_483_647
-		return this.seed / 2_147_483_647
-	}
 	jitter(scale: number) {
-		return (this.random() - 0.5) * 2 * scale
+		return this.dice.next(-scale, scale)
 	}
 	band(above: readonly Point[], below: readonly Point[], colour: string) {
 		if (above.length < 2) return
@@ -70,7 +67,7 @@ export class Pen {
 			const half = (width / 2) * thickness.value * (i === 0 || i === Number.decrement(points.length) ? 0.45 : 1)
 			left[left.length] = {x: point.x + x * (move + half), y: point.y + y * (move + half)}
 			right[right.length] = {x: point.x + x * (move - half), y: point.y + y * (move - half)}
-			if (this.random() < gaps) {
+			if (this.dice.next() < gaps) {
 				this.band(left, right, colour)
 				left.length = 0
 				right.length = 0
@@ -84,30 +81,22 @@ export class Pen {
 		y: number,
 		style: {readonly colour: string; readonly right?: boolean; readonly unit: number; readonly width: number}
 	) {
-		const at = {x: style.right === true ? x - textWidth(text, style.unit) : x}
-		for (const letter of text) {
-			const by = this.jitter(style.unit * 0.4)
-			for (const path of String.split(GLYPHS[letter] ?? '', ' ')) {
-				if (String.isNonEmpty(path)) {
-					this.line(
-						pipe(
-							path,
-							String.split(''),
-							Array.map(
-								(digit, i) =>
-									(i % 2 === 1
-										? y + by + ((Option.getOrUndefined(String.codePointAt(digit, 0)) ?? 48) - 48) * style.unit
-										: at.x + ((Option.getOrUndefined(String.codePointAt(digit, 0)) ?? 48) - 48) * style.unit * 0.78) +
-									this.jitter(style.unit * 0.19)
-							)
-						),
-						style.width * style.unit,
-						style.colour
-					)
-				}
+		const at = style.right === true ? x - textWidth(text, style.unit) : x
+		const letter = {by: 0, previous: -1}
+		letters(text, style.unit, (path, left, index) => {
+			if (letter.previous !== index) {
+				letter.by = this.jitter(style.unit * 0.35)
+				letter.previous = index
 			}
-			at.x += glyphStep(letter, style.unit)
-		}
+			this.line(
+				Array.map(
+					path,
+					(n, i) => (i % 2 === 0 ? at + left : y + letter.by) + n * style.unit + this.jitter(style.unit * 0.16)
+				),
+				style.width * style.unit,
+				style.colour
+			)
+		})
 	}
 	tick(x: number, y: number) {
 		this.line(
@@ -134,39 +123,14 @@ export class Pen {
 		)
 		this.line([x + 6, y + 17, x + 17, y + 31, x + 42, y - 7], 6.4)
 	}
-	stroke(rect: readonly number[], amount: number) {
-		const x = rect[0] ?? 0
-		const y = rect[1] ?? 0
-		const track = sliderTrack(rect[2] ?? 0)
-		const a = x + track.from
-		const b = x + track.to
-		const m = y + (rect[3] ?? 0) - 15
-		const to = a + track.span * amount
-		if (amount <= 0) return
-		this.seed = 40 + Number.round(x + y * 7, 0)
-		this.g.save()
-		this.g.beginPath()
-		this.g.rect(a - 8, m - 14, to - a + 8, 28)
-		this.g.clip()
-		this.line([a - 4, Number.increment(m), a + (b - a) * 0.4, Number.decrement(m), b + 6, m], 15, RED)
-		this.line([a, m - 4, b, m - 5], 1.4, '#f07a55', 0.1)
-		this.line([a, m + 4, b, m + 5], 1.6, '#a82c10', 0.08)
-		this.g.restore()
-		forRange(0, 4, i => {
-			this.line([to - 3, m - 5 + i * 3.4, to + 2 + this.random() * 7, m - 5.5 + i * 3.6], 2.4, RED)
-		})
-		this.line([to, m - 11, Number.increment(to), m + 11], 3.6)
-	}
 }
 
 class PaperError extends Schema.TaggedError<PaperError, {readonly brand: unique symbol}>()('PaperError', {}) {}
 
 export function canvasOf(width: number, height: number) {
-	const canvas = document.createElement('canvas')
-	canvas.width = width * 3
-	canvas.height = height * 3
-	const g = canvas.getContext('2d')
+	const g = document.createElement('canvas').getContext('2d')
 	if (Predicate.isNull(g)) throw PaperError.make({})
-	g.scale(3, 3)
-	return new Pen(g)
+	const pen = new Pen(g)
+	pen.resize(width, height)
+	return pen
 }

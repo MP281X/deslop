@@ -1,13 +1,13 @@
 // The strokes of one picture's marks, as the pen takes them.
 import {Number} from 'effect'
 
+import {Ink, WEIGHT} from '#menu/ink.ts'
+
 // Numbers of a stroke, and strokes in a picture.
 const PER = 16
 // Up to 32 names of 12 glyphs at 12 segments each, plus other marks.
 const MOST = 5120
 export const STROKE_ROOM = PER * MOST
-
-export const Ink = {Black: 1, Bone: 0, Red: 2, Teal: 3} as const
 
 export type Dot = {readonly x: number; readonly y: number}
 
@@ -115,7 +115,7 @@ export class Strokes {
 			from: at,
 			half: look.half,
 			ink: Ink.Bone,
-			rim: 0.8,
+			rim: WEIGHT.hair,
 			seed: 2,
 			start: 0,
 			tear: 0,

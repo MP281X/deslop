@@ -1,8 +1,11 @@
-// A slip of ink beneath Settings, only for the controls in use.
+// Key bindings use the free rows of the same sheet.
 import {Array} from 'effect'
 
-import {INK, RED} from './pen.ts'
+import type {Rect} from './controls.ts'
+import {INK, RED, WEIGHT} from './ink.ts'
 import type {Pen} from './pen.ts'
+
+import {smaller} from '#rules/math.ts'
 
 const KEYS: readonly (readonly [string, string])[] = [
 	['WASD', 'MOVE'],
@@ -30,37 +33,17 @@ const PAD: readonly (readonly [string, string])[] = [
 	['R3', 'LOCK'],
 	['L3', 'RUN']
 ] as const
-export function bindings(pen: Pen, options: {readonly pad: boolean}) {
-	pen.g.clearRect(0, 0, 390, 166)
-	pen.reset(79)
-	const top = [
-		{x: 6, y: 6},
-		{x: 189, y: 1},
-		{x: 384, y: 4}
-	]
-	const low = [
-		{x: 9, y: 160},
-		{x: 179, y: 164},
-		{x: 382, y: 158}
-	]
-	pen.band(top, low, INK)
-	pen.band(
-		[
-			{x: 9, y: 8},
-			{x: 189, y: 4},
-			{x: 381, y: 6}
-		],
-		[
-			{x: 12, y: 157},
-			{x: 179, y: 161},
-			{x: 379, y: 155}
-		],
-		'#f4ecda'
-	)
-	Array.forEach(options.pad ? PAD : KEYS, (line, i) => {
-		const x = 22 + 180 * (i % 2)
-		const y = 15 + 24 * Math.floor(i / 2)
-		pen.write(line[0], x, y, {colour: RED, unit: 2.08, width: 0.96})
-		pen.write(line[1], x + 73, y, {colour: INK, unit: 1.93, width: 0.88})
+
+export function bindings(pen: Pen, rect: Rect, options: {readonly pad: boolean}) {
+	const list = options.pad ? PAD : KEYS
+	const [x, y, w, h] = rect
+	const columns = w >= 420 ? 3 : 2
+	const step = h / Math.ceil(list.length / columns)
+	const unit = smaller(step / 10, w / columns / 70)
+	Array.forEach(list, (line, i) => {
+		const left = x + 7 + (w / columns) * (i % columns)
+		const top = y + step * (Math.floor(i / columns) + 0.5) - 3 * unit
+		pen.write(line[0], left, top, {colour: RED, unit, width: WEIGHT.letter})
+		pen.write(line[1], left + 33 * unit, top, {colour: INK, unit, width: WEIGHT.letter})
 	})
 }

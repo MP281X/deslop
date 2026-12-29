@@ -328,7 +328,6 @@ body {
 #sheet-bench {
 	position: fixed;
 	touch-action: none;
-	transform-origin: top left;
 	background-size: 100% 100%;
 }
 #sheet-sign {
@@ -345,7 +344,10 @@ body {
 	pointer-events: none;
 }
 #sheet-bench {
-	block-size: 38px;
+	block-size: 44px;
+	background-repeat: no-repeat;
+	background-position: center;
+	background-size: 100% 38px;
 	inline-size: 118px;
 	background-color: transparent;
 	border: 0;
@@ -353,7 +355,7 @@ body {
 	padding: 0;
 }
 #sheet-bench > canvas {
-	block-size: 100%;
+	block-size: 38px;
 	display: block;
 	inline-size: 100%;
 	pointer-events: none;
@@ -365,19 +367,29 @@ body {
 	pointer-events: none;
 	position: fixed;
 }
+#sheet.clipped {
+	overflow: hidden auto;
+	scrollbar-width: none;
+}
 #sheet :is(img, canvas) {
 	position: absolute;
 	inset: 0;
 	inline-size: 100%;
-	block-size: 100%;
+	block-size: var(--paper-height);
 	pointer-events: none;
 }
 #sheet .face {
 	inset: auto;
 }
-#sheet #bindings {
-	inline-size: 390px;
-	block-size: 166px;
+/* Keep the corners and ragged edges of the original sheet at native
+   weight. Only its centre stretches; the tabs are painted on top. */
+#sheet::before {
+	content: '';
+	position: absolute;
+	inset: 0 0 auto;
+	block-size: calc(var(--paper-height) + 7px);
+	border-image: url('./paper.webp') 60 60 190 fill / 20px 20px 63px stretch;
+	pointer-events: none;
 }
 #sheet :is(button, input, a) {
 	position: absolute;
@@ -386,6 +398,10 @@ body {
 	padding: 0;
 	touch-action: none;
 	cursor: pointer;
+}
+#sheet,
+#sheet button {
+	touch-action: pan-y;
 }
 #sheet .slider {
 	position: absolute;
@@ -423,20 +439,4 @@ body {
 }
 #sheet input::-webkit-slider-thumb {
 	appearance: none;
-}
-
-#sheet[aria-busy='true'] {
-	background: #0d0e10;
-}
-
-#sheet[aria-busy='true'] :is(img, canvas) {
-	visibility: hidden;
-}
-
-#sheet[aria-busy='true'] :is(button, input, a) {
-	opacity: 1;
-}
-
-#sheet[aria-busy='true'] :is(button, a)::before {
-	content: attr(aria-label);
 }
