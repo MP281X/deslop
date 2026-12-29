@@ -31,10 +31,10 @@ fn rip(v:vec3f)->vec3f{
 }
 fn wt(t:f32)->vec4f{let s=1.-t;return vec4f(s*s*s,3.*t*t*t-6.*t*t+4.,-3.*t*t*t+3.*t*t+3.*t+1.,t*t*t)/6.;}
 fn dw(t:f32)->vec4f{let s=1.-t;return vec4f(-s*s,3.*t*t-4.*t,-3.*t*t+2.*t+1.,t*t)*.5;}
-fn nib(q:vec3f)->f32{return .5+.25*sin(q.x*41.+2.1*sin(q.y*23.+q.z*9.))+.25*sin(q.y*37.+q.z*29.+1.7*sin(q.x*19.));}
-fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
+
+fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32){
  let k=(pointAt+i)*5u;outv[k]=bitcast<u32>(p.x);outv[k+1u]=bitcast<u32>(p.y);outv[k+2u]=bitcast<u32>(p.z);
- outv[k+3u]=pack4x8snorm(vec4f(normalize(n),j));outv[k+4u]=pack4x8snorm(vec4f(normalize(h),w));
+ outv[k+3u]=pack4x8snorm(vec4f(normalize(n),0.));outv[k+4u]=pack4x8snorm(vec4f(normalize(h),w));
 }
 @compute @workgroup_size(64) fn skin(@builtin(global_invocation_id) id:vec3u){
  let i=id.x;if(i>=arrayLength(&verts)){return;}
@@ -55,7 +55,7 @@ fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
    P+=q[y]*s;U+=q[y]*d;W+=dq[y]*s;
   }
   let N=normalize(cross(W,U));let T=normalize(U);let B=cross(N,T);
-  put(i,P+N*v.z,T*n.x+B*n.y+N*n.z,T*h.x+B*h.y+N*h.z,hh.w,nib(vec3f(v.x*.1,v.y*.1,f32(kind))));return;
+  put(i,P+N*v.z,T*n.x+B*n.y+N*n.z,T*h.x+B*h.y+N*h.z,hh.w);return;
  }
  // What is only drawn: its line trembles, and once paper is round it it is hidden. Paper grows out of the bone's middle.
  let line=live[poseAt+60u];var q=vec3f(v.x,v.y,v.z);var gone=false;
@@ -63,5 +63,5 @@ fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
   q+=(.011+.005*sin(s.x))*vec3f(sin(q.y*11.+s.y)+.6*sin(q.z*27.+s.z),.6*sin(q.z*17.+q.x*13.+s.x),sin(q.y*13.+q.x*9.+s.z)+.6*sin(q.y*31.+s.y));gone=line.y>.5;}
  if(kind==4u){q=vec3f(mix(line.zw,q.xz,min(1.,line.y)),q.y).xzy;gone=line.y<=0.;}
  var p=bone(b,vec4f(q,1.));if(gone){p=vec3f(0.,-50.,0.);} // all in one point under the ground
- put(i,p,bone(b,vec4f(n,0.)),bone(b,vec4f(h,0.)),hh.w,select(nib(vec3f(v.x,v.y,v.z)+f32(b)),-1.,kind==3u));
+ put(i,p,bone(b,vec4f(n,0.)),bone(b,vec4f(h,0.)),hh.w);
 }

@@ -57,19 +57,9 @@ fn vertex(i:Vertex,inverted:bool)->BankVertex {
  return BankVertex(frame.viewProj*vec4f(w,1.),p,i.n.xyz,i.uv,i.colour.r*1.25,i.p.w,1.-i.colour.a);
 }
 const FLAGSTONE=-32768;
-@vertex fn scene(i:Vertex)->BankVertex{
- var v=vertex(i,false);
- if(abs(i.colour.a-.5)<.02){
-  let tangent=frame.viewProj*vec4f(i.n.xyz,0.);
-  let delta=(tangent.xy*v.pos.w-v.pos.xy*tangent.w)*frame.screen.xy;
-  let axis=delta/max(.001,length(delta));
-  let pressure=(i.colour.r*255.-128.)/80.;
-  let over=i.colour.a*255.-128.;
-  let pixel=vec2f(-axis.y,axis.x)*pressure-axis*over;
-  let taper=1.-smoothstep(7.,19.,distance(frame.eye.xyz,v.w));
-  v.pos=vec4f(v.pos.xy+pixel*2.*taper*v.pos.w/frame.screen.xy,v.pos.z-.00004,v.pos.w);
- }
- return v;
+@vertex fn scene(i:Vertex)->BankVertex{return vertex(i,false);}
+@vertex fn ridge(@location(0) a:vec4f,@location(1) b:vec4f,@builtin(vertex_index) ix:u32)->Sweep{
+ return sweep(a.xyz,b.xyz,a.w,b.w,ix);
 }
 @vertex fn reflection(i:Vertex)->BankVertex{return vertex(i,true);}
 @vertex fn poolVertex(i:Vertex)->BankVertex{
@@ -79,9 +69,6 @@ const FLAGSTONE=-32768;
 fn wash(p:vec2f)->vec3f{
  return textureSampleLevel(paint,brush,.751+fract(p)*.248,0.).rgb-.5;
 }
-// A second sheet records the direction of the stone and log distance.
-// Keep the original depth for the fight, including water up to the knees.
-struct Sheet { @location(0) colour:vec4f, @location(1) marks:vec4f }
 const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-7.05));
 const gold=vec3f(1.,.736,.415);
 const lampA=vec3f(-3.61,3.54,0.);
@@ -90,10 +77,6 @@ const lampC=vec3f(-2.94,2.54,7.35);
 fn lanternLight(w:vec3f,p:vec3f)->f32{
  let d=w-p;
  return .45/(.56+dot(d,d)*1.48);
-}
-fn finishPaint(c:vec3f,w:vec3f,n:vec3f)->Sheet{
- let d=distance(w,frame.eye.xyz);
- return Sheet(vec4f(c*.53,1.),vec4f(n*.5+.5,log2(1.+d)/6.));
 }
 fn sun(w:vec3f,n:vec3f)->f32{
  return sunlight(w+frame.sun.xyz*.025,n);
@@ -117,70 +100,45 @@ fn bankFace(i:BankVertex)->vec3f{
 }
 fn mineral(i:BankVertex,n:vec3f)->vec3f{
  let w=i.w;
- if(i.uv.x>.75){return vec3f(1.86,1.38,.58);}
- let wood=i.uv.x>.5;
- let sand=i.uv.x>.25 && !wood;
- let slab=i.fitting==FLAGSTONE;
- if(slab && i.shade<.08){return vec3f(.061,.036,.087);}
- let cut=cavern(w);
- let fleck=wash(w.xz*.19+w.y*vec2f(.04,.23)).r;
- let washEdge=smoothstep(.03,.055,fleck+.06*n.x);
- var base=mix(vec3f(.64,.435,.371),vec3f(.79,.581,.429),washEdge);
- if(sand || slab){
-  base=mix(vec3f(.87,.615,.351),vec3f(.99,.78,.49),washEdge);
-  if(slab && n.y<.56){
-   base=mix(vec3f(.17,.135,.28),vec3f(.74,.37,.21),smoothstep(.46,.63,i.shade));
-  }
-  base*=mix(vec3f(.29,.44,.53),vec3f(1.),smoothstep(-.04,.23,w.y+fleck*.19));
- }
- if(wood){
-  let vertical=abs(n.y)<.62 && i.fitting!=0;
-  let grain=select(vec2f(w.x*.18,w.z*1.35),vec2f((w.x+w.z)*1.44,w.y*.18),vertical);
-  let stripe=smoothstep(.06,.14,wash(grain).r);
-  base=mix(vec3f(.84,.52,.31),vec3f(1.05,.78,.41),stripe);
-  if(i.bark>0.){base*=vec3f(.61,.71,.83);}
- }
- let key=sun(w,n);
- let direct=dot(n,frame.sun.xyz);
- let ochre=smoothstep(-.3,.24,direct+.12*fleck);
- let lit=smoothstep(.12,.27,direct*key+fleck*.21);
- let bounce=mix(vec3f(.155,.178,.365),vec3f(.45,.44,.63),n.y*.5+.5);
- let warm=mix(bounce,vec3f(1.09,.94,.76),ochre*.81);
- let inner=abs(dot(n,normalize(frame.eye.xyz-w)));
- let bevel=pow(1.-saturate(inner),2.6)*cut;
- let arch=smoothstep(7.85,10.32,w.z+max(0.,w.x-4.)*1.14)*smoothstep(1.47,2.,w.y);
- let cover=max(cut,arch)*(1.-smoothstep(4.,8.,w.y));
- let opening=select(1.-cover*.99,1.,sand || (abs(n.y)>.62 && w.y<1.6));
- let light=mix(warm*(1.-cover*.66),vec3f(1.68,1.32,.81)*(.81+.27*direct),lit*opening)+gold*bevel*.78;
- let lamps=lanternLight(w,lampA)+lanternLight(w,lampB)+lanternLight(w,lampC);
+ if(i.uv.x>.75){return stitch(vec3f(1.,.88,.56),PAPER,w);}
+ let timber=i.uv.x>.5;
+ let sand=i.uv.x>.25 && !timber;
+ let q=select(select(w.xy,w.zy,abs(n.x)>abs(n.z)),w.xz,n.y>.56);
+ let fleck=wash(q*.23).r;
+ let cut=cavern(w)*(1.-smoothstep(4.,8.,w.y));
+ let lit=sun(w,n)*smoothstep(-.21,.38,dot(n,frame.sun.xyz)+fleck*.24);
  let soles=frame.soleL.w*max(bootContact(w,frame.soleL.xyz),bootContact(w,frame.soleR.xyz));
- let shade=(1.-.66*soles)*(1.-.5*cut*smoothstep(8.81,10.57,w.z+fleck*1.64)*(1.-smoothstep(1.25,1.8,w.y)));
- let ambient=vec3f(.12,.144,.185)+vec3f(.21,.22,.21)*cover;
- // The opening reflects cool skylight into the vault. Late sun slips
- // through gaps in the canopy and picks out the ridges of the stone.
- let vein=wash(w.xz*.41+w.y*vec2f(.28,-.43)).g;
- let flecks=smoothstep(.03,.095,vein+fleck*.55+.04*n.y);
- let gap=smoothstep(5.,8.,w.z);
- let dapple=gap*(.14+.86*flecks);
- let fracture=select(1.,.61+.39*smoothstep(.46,.79,i.shade),!wood && !sand);
- let skylight=vec3f(.29,.38,.54)*(.6+.4*n.y);
- var keyLight=light+gold*lamps;
- if(wood){
-  let crown=smoothstep(-.4,.74,n.y);
-  let split=wash(vec2f(w.x*.7+w.z*.42,w.y*.49+w.x*.23)).r;
-  base*=.69+.31*smoothstep(-.09,.06,split+.07*n.x);
-  keyLight+=vec3f(.39,.34,.25)*(.35+crown);
-  base*=.64+.36*smoothstep(.04,.47,w.y);
- }else if(sand || slab){
-  keyLight=mix(keyLight,skylight,.94*(gap-dapple));
- }else{
-  let ridge=saturate(.45+.44*n.y-.32*n.x+vein);
-  let cliff=smoothstep(6.,15.,length(w.xz-vec2f(2.,6.)));
-  base=mix(base,vec3f(.26,.51,.65)+vein*.28,cliff);
-  keyLight=mix(keyLight,skylight+vec3f(.22,.37,.45)*ridge,cliff*.59);
-  keyLight+=cover*(skylight*.64+gold*ridge*(.28+1.23*flecks));
+ let lamps=lanternLight(w,lampA)+lanternLight(w,lampB)+lanternLight(w,lampC);
+ let plane=normalize(cross(dpdy(w),dpdx(w)));
+ let bounce=smoothstep(-.32,.39,plane.x+.43*plane.y-.23*plane.z+fleck*.42);
+ let light=saturate(.05+.18*n.y+.72*lit+.27*(i.shade-.8)-.25*cut+.21*fleck+select(.61,.34,timber)*bounce);
+ let pocket=saturate(.61-.37*n.y-.55*lit+.52*(.84-i.shade)+.23*fleck-.32*bounce);
+ let stone=mix(vec3f(.57,.63,.69),vec3f(.84,.80,.71),.18+.59*light+fleck*.35);
+ var base=select(stone,vec3f(.87,.75,.56),sand || i.fitting==FLAGSTONE);
+ var accent=0.;
+ if(timber){
+  let vertical=abs(n.y)<.62 && i.fitting!=0;
+  let grain=select(vec2f(w.x,w.z),vec2f(w.y,w.z+w.x),vertical);
+  let split=wash(grain*vec2f(.19,1.31));
+  base=mix(vec3f(.66,.411,.246),vec3f(.86,.59,.34),saturate(.42+split.r+.61*(i.shade-.8)));
+  if(i.bark>0.){base=vec3f(.46,.376,.33)+split.g*.16;}
+  let dry=noise4(grain*vec2f(2.,11.));
+  let fibre=fract(grain.y*9.+.47*split.r)-.5;
+  let d=distance(frame.eye.xyz,w);
+  accent=.23*pencil(grain.x*93.,fibre/max(.01,fwidth(grain.y)*9.),d,.72,.54)*smoothstep(.48,.79,dry.g);
+  if(i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.){
+   let board=round(w.z/.3);
+   let u=w.x+1.85;
+   let gap=w.z-board*.3+.009*sin(board*2.3)*u+.006*sin(u*3.1+board);
+   let join=pencil(u*113.,gap/max(.001,fwidth(w.z)),d,fract(board*.613),1.19);
+   accent=max(accent,join);
+  }
  }
- return shade*fracture*(base*(.25+i.shade*.85)*keyLight+ambient);
+ let shade=(1.-.44*soles)*(.84+.16*i.shade);
+ let warm=gouache(base+fleck*.076,light,w);
+ let shadeHue=select(vec3f(1.),vec3f(.72,.67,.87),timber && light<.18);
+ let c=warm*shadeHue*shade+gold*lamps*.32;
+ return drawing(c,w,q,pocket,max(accent,soles*.31));
 }
 fn botanical(i:BankVertex)->vec3f{
  let pigment=textureSampleBias(paint,brush,i.uv,select(0.,.48,i.uv.y<.5));
@@ -190,44 +148,30 @@ fn botanical(i:BankVertex)->vec3f{
  let key=sun(w,vec3f(0.,1.,0.));
  let canopy=i.uv.y<.5 && i.uv.x<.75;
  let pad=i.uv.y>.5 && i.uv.y<.75 && i.uv.x>.75;
- let axis=select(abs(n.y),dot(n,frame.sun.xyz),canopy);
- let level=axis*.6+key*.52+pigment.g*.8;
- let middle=smoothstep(.58,.68,level);
- let bright=smoothstep(1.1,1.24,level);
- let ramp=mix(mix(vec3f(.24,.31,.36),vec3f(.66,.68,.45),middle),vec3f(1.26,1.077,.64),bright);
- let ivy=i.uv.y>.75 && i.uv.x>.25;
- let backlight=select(0.,.64*smoothstep(.22,.82,abs(n.x)),ivy);
- let tips=select(0.,.38*smoothstep(.15,.83,axis),canopy && i.uv.x>.5);
  let flower=(i.uv.y>.75 && i.uv.x<.25) || (i.uv.y>.5 && i.uv.y<.75 && i.uv.x>.5 && i.uv.x<.75);
- let hanging=i.uv.y<.5 && !canopy && i.w.y>1.92;
- let transmission=select(.14,.08+.67*abs(n.z)*smoothstep(.48,1.12,i.shade),hanging || ivy);
- let leaf=pigment.rgb*(ramp*vec3f(.95,1.12,1.)+vec3f(1.3,1.04,.56)*(transmission+backlight+tips))*i.shade;
- var colour=leaf+vec3f(.026,.043,.071);
- if(pad){colour=pigment.rgb*vec3f(1.14,1.05,.77);}
- if(flower){colour=pigment.rgb*vec3f(1.24,.91,1.01);}
- // Follow the painted folds on the petals and leaves. The crown's
- // short pencil runs are bound to its branch card, not to the view.
  let uv=fract(i.uv*4.);
- let fold=1.-smoothstep(.24,.56,select(pigment.g,pigment.r,flower));
- // Shade the underside of each whole branch, not each leaf boundary.
- let branch=vec2f(.71*(w.x-w.z),w.y+.046*sin(w.x*4.+w.z))*.14;
- let hatch=orchardHand(branch,.77,.011,4.2,vec2f(3.,7.),dpdx(branch),dpdy(branch));
- let shade=1.-smoothstep(.26,1.34,.52*level+.52*n.y+.37*(1.-uv.y));
- let vein=abs(uv.x-.5-.025*sin(uv.y*5.));
- let rib=(1.-smoothstep(.006,.015+fwidth(uv.x),vein))*(1.-smoothstep(.46,.51,abs(uv.y-.52)));
- let throat=uv-vec2f(.5,.53);
- let petal=1.-smoothstep(.016,.039+fwidth(uv.x),abs(length(throat)-.103));
- let veinInk=select(rib*.51,petal*.74,flower);
- let foldInk=max(.43*fold,select(veinInk,0.,pad || (i.uv.y>.5 && i.uv.y<.75 && i.uv.x<.5)));
- let pressure=select(foldInk,.07*fold+.41*hatch*shade,canopy);
- let sheet=mix(PAPER,vec3f(.45,.42,.46),shade*select(.07,.22,canopy));
- return mix(stitch(colour,sheet,w),penInk(),pressure);
-}
-// A single searching stroke: dwell towards the shoulder, then lift.
-// Width is in metres across the sheet, filtered once at the projected scale.
-fn fallLine(offset:f32,pressure:f32,pixel:f32)->f32{
- let radius=.021*pressure;
- return nibCoverage(offset/pixel,radius/pixel)*min(1.,2.*radius/pixel);
+ let blot=noise4(w.xy*1.6+w.z*.6);
+ let light=saturate(.05+.34*n.y+.46*key+.52*(pigment.g-.4)+.52*(blot.r-.5));
+ let base=mix(vec3f(.207,.352,.35),vec3f(.59,.696,.43),saturate(1.22*pigment.g-.36+.33*blot.g+.24*light));
+ let colour=gouache(select(base,pigment.rgb,flower||pad)*(.76+.26*i.shade),light,w);
+ let d=distance(w,frame.eye.xyz);
+ let dark=saturate(.95-light+.37*(uv.y-.45)+.49*(blot.b-.5));
+ let axis=uv.x-.5-.019*sin(uv.y*5.);
+ let vein=pencil(uv.y*97.,axis/max(.001,fwidth(axis)),d,.67,.91);
+ let rib=uv.y+.42*abs(axis)+.037*sin(uv.x*16.);
+ let ribs=pencil(uv.x*66.,(fract(rib*6.)-.5)/max(.001,fwidth(rib)*6.),d,.19,.56);
+ let throat=length(uv-vec2f(.5,.53))-.105;
+ let petal=pencil(uv.x*87.,throat/max(.001,fwidth(throat)),d,.72,.73);
+ let detail=length(vec2f(dpdx(pigment.g),dpdy(pigment.g)));
+ let fold=select(max(vein,.57*ribs)*(1.-smoothstep(.06,.32,abs(axis))),petal,flower);
+ let contour=pencil(uv.y*178.,(pigment.a-.45)/max(.02,fwidth(pigment.a)),d,.34,.86);
+ let ink=max(contour,max(.62*smoothstep(.04,.31,detail),select(fold,0.,canopy||pad)));
+ // Follow the local plane instead of projecting all crowns onto one
+ // diagonal. A card seen end-on must not acquire horizontal stripes.
+ let plane=cross(dpdx(w),dpdy(w));
+ let tangent=normalize(vec2f(plane.z,-plane.x)+vec2f(1e-10));
+ let branch=vec2f(dot(w.xz,tangent),w.y+.034*sin(w.x*4.+w.z))*1.13;
+ return drawing(colour,w,branch,dark,ink);
 }
 fn cascade(i:BankVertex)->vec3f{
  let uv=(i.uv-vec2f(.503,.753))/.244;
@@ -240,80 +184,35 @@ fn cascade(i:BankVertex)->vec3f{
  let right=span-left;
  let rim=min(left,right);
  let fade=1.-smoothstep(.85,1.,t);
- let drag=.78+.49*sin(17.*t+uv.x*4.)+.27*sin(t*31.);
- var lead=fallLine(rim-.012,drag,pixel)*.8;
+ let d=distance(i.w,frame.eye.xyz);
+ let runLength=t*530.;
  let peel=.035*sin(t*7.+.3)+.014*sin(t*16.);
- lead=max(lead,fallLine(left-.074-peel,.84*(1.-smoothstep(.45,.88,t)),pixel)*.54);
- // Offset the three flight clocks; no repeated texture or horizontal seams.
- let one=fract(t-.61*time+.12)-.5;
- let two=fract(t-.68*time+.68)-.5;
- let three=fract(t-.56*time+.35)-.5;
- let a=1.-smoothstep(.01,.091,abs(one));
- let b=1.-smoothstep(.012,.13,abs(two));
- let c=1.-smoothstep(.0,.117,abs(three));
  let rake=.019*sin(6.*t+time*1.7);
- lead=max(lead,fallLine(right-.112-.064*t-rake,.18+b*1.06,pixel)*(.38+.57*b));
+ var lead=pencil(runLength,(rim-.012)/pixel,d,.89,1.03);
+ let a=1.-smoothstep(.01,.12,abs(fract(t-.61*time+.12)-.5));
+ let b=1.-smoothstep(.01,.16,abs(fract(t-.68*time+.68)-.5));
+ let c=1.-smoothstep(.0,.11,abs(fract(t-.56*time+.35)-.5));
+ lead=max(lead,pencil(runLength,(left-.074-peel)/pixel,d,.47,.77)*.51);
+ lead=max(lead,pencil(runLength,(right-.112-.064*t-rake)/pixel,d,.29,.45+1.38*b)*(.42+.58*b));
  if(!side){
-  lead=max(lead,fallLine(left-.27+.16*t+peel+rake,.4+a*1.18,pixel)*(.34+.66*a));
-  lead=max(lead,fallLine(right-.58+.25*t*t-peel,.26+c*1.35,pixel)*(.55+.45*c));
-  lead=max(lead,fallLine(left-1.22+.24*t-rake,1.65*b,pixel)*.91);
+  lead=max(lead,pencil(runLength,(left-.27+.16*t+peel+rake)/pixel,d,.69,.66+1.22*a));
+  lead=max(lead,pencil(runLength,(right-.58+.25*t*t-peel)/pixel,d,.38,.76+1.68*c));
+  lead=max(lead,pencil(runLength,(left-1.22+.24*t-rake)/pixel,d,.21,.51+1.76*b)*(.33+.67*b));
  }
- // Narrow strands separate at the lip and vanish into the landing spray.
- let comb=fallLine(left-.43+.16*t+peel,.36+.72*c,pixel);
- lead=max(lead,comb*(1.-smoothstep(.19,.62,t))*.81);
- let paper=stitch(mix(vec3f(1.37,1.63,1.78),vec3f(.42,.83,1.04),
-  (.18+.59*exp(-rim*4.)+.12*sin(7.*left+peel*3.))*fade),PAPER,i.w);
- return mix(paper,penInk(),lead*fade);
-}
-// The same orchard hatching and paper as the country, in local stone
-// and timber coordinates. The plank joins belong to the material.
-fn joinery(i:BankVertex,n:vec3f,tone:vec3f)->vec3f{
- let w=i.w;
- let wood=i.uv.x>.5;
- let q=select(select(w.xy,w.zy,abs(n.x)>abs(n.z)),w.xz,n.y>.45);
- // Let small clusters collect at the shaded foot of a plane, not
- // across every sunlit face. The paper and the paint share this plate.
- let dark=saturate(.38-.41*n.y-.35*dot(n,frame.sun.xyz)+.8*(.8-i.shade));
- let pool=noise4(q*2.7).rg;
- let shadow=smoothstep(.19,.74,dark+.28*(pool.r-.5));
- let cell=floor(q*.63);
- let patchUV=fract(q*.63)-.5;
- let hand=dice2(cell);
- let hatch=orchardHand(patchUV,.63+.35*hand.g,.034,.45,cell,dpdx(q)*.63,dpdy(q)*.63);
- var accent=hatch*shadow*.35*smoothstep(.08,.57,hand.r);
- if(wood && i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.){
-  let board=round(w.z/.3);
-  let u=w.x+1.85;
-  let gap=w.z-board*.3+.012*sin(board*2.3)*u+.009*sin(u*3.1+board);
-  let join=nibCoverage(gap/max(.001,fwidth(w.z)),.57+.32*pool.g);
-  let press=smoothstep(.3,.75,noise4(vec2f(u*1.6,board)).r);
-  accent=max(accent,join*(.37+.62*press));
- }
- takeSide(w);
-
- let timber=wood && i.bark==0. && i.uv.x<.75;
- // Brace ends take the weight of the arch. Keep the deck surface open.
- if(timber && i.fitting!=0 && abs(n.x)>.65 && w.y<1.24){
-  let brace=w.zy-vec2f(3.*round(w.z/3.),.55);
-  let cut=orchardHand(brace,-.71,.074,1.34,vec2f(12.,8.),dpdx(brace),dpdy(brace));
-  accent=max(accent,.72*cut);
- }
- let base=countryInk(w,n,tone,vec3f(.93),.65-.35*dark,accent);
- let mass=select(.025,.11,timber)*shadow;
- return mix(mix(base,PAPER,(1.-here)*.86),penInk(),max(mass,accent));
+ let cool=mix(vec3f(.92,.98,.98),vec3f(.69,.85,.86),(.26+.61*exp(-rim*4.)+.12*sin(7.*left+peel*3.))*fade);
+ let body=mix(cool,gouache(cool,1.,i.w),.72);
+ return mix(stitch(body,PAPER,i.w),GRAPHITE,saturate(lead*fade*1.42));
 }
 @fragment fn stone(i:BankVertex)->Sheet{
  let bank=i.uv.x>.25 && i.uv.x<.5;
  let deck=i.uv.x>.5 && abs(i.w.x+1.85)<1.24 && abs(i.w.z)<6.02 && i.w.y<1.6;
- if(abs(i.bark-.5)<.02){return finishPaint(penInk(),i.w,vec3f(0.));}
+
  let flat=bankFace(i);
  let plane=normalize(cross(dpdy(i.w),dpdx(i.w)));
  let n=select(select(flat,normalize(i.n),bank || i.uv.x>.5),plane*sign(dot(plane,i.n)),i.fitting==FLAGSTONE);
  // Do not outline each plank twice. The brush draws the join itself.
  let tread=deck && i.fitting==0 && abs(n.x)<.45;
- // Shorter normals keep the etched stone cross-hatch off the painted bark.
- let mark=select(n,n*.62,i.bark>0.);
- var tone=joinery(i,n,mineral(i,n));
+ var tone=mineral(i,n);
  if(n.y>.5 && distance(frame.me.xz,i.w.xz)<14.){
   for(var j=0;j<8;j++){
    let step=run.heels[j];
@@ -329,21 +228,14 @@ fn joinery(i:BankVertex,n:vec3f,tone:vec3f)->vec3f{
    tone*=1.-.82*stamp*(1.-smoothstep(.28,2.,age));
   }
  }
- var sheet=finishPaint(tone,i.w,select(mark,vec3f(0.,.31,0.),tread));
- // Leave the far cheek open in places. The model carries the longer
- // pencil returns; a second hard outline would close the whole shape.
- sheet.colour.a=.28+.38*smoothstep(.17,.85,.82-i.shade+.38*(1.-n.y));
- if(i.uv.x>.5 && i.uv.x<.75 && i.bark==0.){
-  let pressure=noise4(vec2f(i.w.y*2.+i.w.x,i.w.z*1.4)).g;
-  sheet.colour.a=select(.41+.59*smoothstep(.15,.64,pressure),.07,tread);
- }
+ var sheet=finishPaint(tone,i.w,n);
+ sheet.colour.a=select(select(.66,.89,i.uv.x>.5),.09,tread);
  return sheet;
 }
 @fragment fn leafCard(i:BankVertex)->Sheet{
  if(i.uv.y<.5 && i.uv.x<.75 && distance(i.w,frame.eye.xyz)<3.16){discard;}
- takeSide(i.w);
- var leaf=finishPaint(botanical(i),i.w,i.n*.18);
- leaf.colour.a=select(.37,.35,i.uv.y<.5);
+ var leaf=finishPaint(botanical(i),i.w,i.n);
+ leaf.colour.a=.57;
  return leaf;
 }
 // Swim below the surface, then project onto the water depth. This keeps
@@ -370,9 +262,7 @@ fn joinery(i:BankVertex,n:vec3f,tone:vec3f)->vec3f{
 }
 @fragment fn torrent(i:BankVertex)->Sheet{
  if(i.uv.y>.75){
-  takeSide(i.w);
-  let depth=log2(1.+distance(i.w,frame.eye.xyz))/6.;
-  return Sheet(vec4f(cascade(i)*.53,1.),vec4f(.5,.5,.5,depth));
+  return finishPaint(cascade(i),i.w,vec3f(0.));
  }
  return shallows(i,true);
 }
@@ -399,28 +289,23 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let t=frame.eye.w;
  let flow=t*run.motion.x;
  let axis=vec2f(.79,.613);
+ // Stretch the strokes across the sightline. The pools and wakes
+ // stay rooted in the bed while the glints follow the viewer.
+ let away=normalize(vec2f(frame.viewProj[0].w,frame.viewProj[2].w)+vec2f(.00001));
+ let q=vec2f(dot(w.xz,vec2f(away.y,-away.x)),dot(w.xz,away));
  let f=wash(w.xz*.12+axis*(dot(w.xz,axis)*.61-flow*.083));
- let g=wash(w.xz*.21+axis*(dot(w.xz,axis)*.84+flow*.13));
+ let g=wash(q*vec2f(.15,.83)+vec2f(flow*.032,.0));
  let wave=f.rg+g.gb;
  let uv=i.pos.xy/frame.screen.xy;
- let near=1.-smoothstep(.72,2.1,distance(w.xz,frame.me.xz));
- let image=textureSampleLevel(glass,edgeSampler,uv+wave*vec2f(.054,.128),0.).rgb;
+ let image=textureSampleLevel(glass,edgeSampler,uv+wave*vec2f(.023,.081),0.).rgb;
  let depth=smoothstep(.0,1.52,-i.w.y);
  let key=sun(w,vec3f(0.,1.,0.));
- let deep=mix(vec3f(.074,.36,.41),vec3f(.084,.64,.65),key);
- var poolColour=mix(vec3f(.13,.96,.78),deep,depth);
- if(koi){
-  let scale=mix(vec3f(1.36,1.44,1.22),vec3f(1.55,.48,.12),smoothstep(.59,.71,i.shade));
-  poolColour=scale*(.82+.18*i.n.y);
- }
- let red=smoothstep(.082,.18,image.r-max(image.g,image.b));
- let reflected=mix(.12+.27*pow(1.-saturate(v.y),3.),.88,red);
- let glint=smoothstep(.138,.18,wave.y)*(.06+key*.14)*(1.-near);
+ let poolColour=mix(vec3f(.45,.716,.68),vec3f(.23,.553,.596),depth);
  let shore=select(1.-smoothstep(.0,.13,-i.w.y+f.y*.22),0.,koi);
  let d=min(distance(w.xz,landings[1])*.81,min(distance(w.xz,landings[0]),distance(w.xz,landings[2])));
  let foam=1.-smoothstep(.51,1.68,d+wave.x*1.26+g.y*.9);
  let rings=pow(.5+.5*sin(d*14.-flow*4.+g.x*3.),12.)*(1.-smoothstep(1.,3.,d));
- // Join short, diverging sheetNormals along the actual path, not the current heading.
+ // Join short, diverging wakes along the actual path, not the current heading.
  var froth=0.;
  var shadow=0.;
  if(distance(w.xz,frame.me.xz)<5.){
@@ -466,22 +351,27 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let foot=1.-smoothstep(.08,.57,radius+wave.x*.24);
  let arc=1.-smoothstep(.012,.036,abs(radius-.28-wave.y*.61));
  let contactFoam=arc*smoothstep(.014,.11,f.x+g.y);
- let lane=1.-smoothstep(.04,1.56,abs(w.x+1.85+.22*w.z));
- let cut=smoothstep(.026,.05,wave.x-.41*wave.y);
- let caustic=cut*key*(1.-depth)*.19;
- let pool=(mix(poolColour,image,reflected)*.98+glint)*(1.-foot*.64)
-  +vec3f(.235,.26,.18)*lane*(.56+.44*key+wave.y)+vec3f(.48,.53,.35)*caustic+lights*vec3f(.79,.39,.089)*(1.-red);
- let jade=mix(pool,vec3f(.066,.55,.49),near*.29*(1.-red));
- let beneath=mix(jade,vec3f(.018,.054,.107),shadow*run.motion.x*.87);
- let body=mix(beneath,vec3f(1.34,1.23,.89),max(bubbles,.78*contactFoam));
+ let dye=select(poolColour,mix(vec3f(.94,.84,.59),vec3f(.76,.38,.19),i.shade),koi);
+ let reflected=.22+.33*pow(1.-saturate(v.y),3.);
+ let skyLight=saturate((frame.key.r-frame.key.b-.15)*1.8);
+ let bounce=mix(image,frame.fog.rgb*frame.key.rgb,skyLight*(.43+.4*key));
+ let pool=mix(gouache(dye,.56+.42*key,w),bounce,reflected+skyLight*.36)+wave.x*.085+gold*lights*.15;
+ let body=mix(pool*(1.-foot*.38-shadow*.41),vec3f(.96,.97,.91),max(bubbles,.78*contactFoam));
  let wake=max(contactFoam,max(shadow*run.motion.x,rings*(.48+g.x)));
- let streak=smoothstep(.105,.18,wave.y)*(.052+.13*(1.-key));
- // The bridge casts broken horizontal pencil strokes across the current.
- let shadeUV=vec2f(w.x-w.z,w.x+w.z+wave.x*.035);
- let under=1.-smoothstep(.85,1.9,abs(w.x+1.85)+max(0.,abs(w.z)-5.));
- let slats=orchardHand(shadeUV*.1,0.,.032,1.2,vec2f(37.,5.),dpdx(shadeUV)*.1,dpdy(shadeUV)*.1);
- let paper=mix(PAPER,vec3f(1.),foam)-vec3f(streak+.135*foot+under*(.055+.52*slats)+select(0.,.26,koi));
- return finishPaint(mix(stitch(body,paper,w),penInk(),.51*wake),w,vec3f(0.));
+ let under=1.-smoothstep(.89,1.96,abs(w.x+1.85)+max(0.,abs(w.z)-5.));
+ let reach=distance(w,frame.eye.xyz);
+ let band=q.y*3.93+.47*g.y+.24*f.g+.093*sin(q.x*4.3);
+ let seed=fract(floor(band)*.61);
+ let spacing=max(.01,length(vec2f(dpdx(band),dpdy(band))));
+ let slat=pencil(q.x*79.,(fract(band)-.5)/spacing,reach,seed,.79+under*1.24);
+ let dry=smoothstep(-.07,.11,f.g+g.b);
+ let glint=smoothstep(.12,.22,wave.y);
+ let breakUp=noise4(vec2f(q.x*1.42+flow*.1,floor(band)*17.));
+ let short=smoothstep(.28,.64,breakUp.g+.23*dry);
+ let reflection=slat*mix(.19*short,.82,under)*(.48+.52*dry);
+ let paper=PAPER*(1.-.06*foot-.069*under-.19*select(0.,1.,koi));
+ let washout=stitch(body+vec3f(.14*glint+.22*slat*short*dry*(1.-under)),paper,w);
+ return finishPaint(mix(washout,GRAPHITE,max(reflection,wake*.53)),w,vec3f(0.));
 }
 struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32 }
 @vertex fn mist(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->Haze{
@@ -520,28 +410,28 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
 @fragment fn spray(i:Haze)->@location(0) vec4f{
  let r=dot(i.uv,i.uv);
  if(i.opacity<0.){
-  return vec4f(.95,.48,.12,select(.43*exp(-r*13.)+.13*exp(-r*4.),0.,frame.mode.x<=0.));
+  return vec4f(.95,.48,.12,select(.17*exp(-r*13.)+.044*exp(-r*4.),0.,frame.mode.x<=0.));
  }
  if(i.opacity>=4.){
   // The crest of each fan lifts in an open, tapering arc.
   let x=i.uv.x;
   let gap=i.uv.y-.36+1.84*x*x-.21*x;
-  let crest=fallLine(gap,1.68-1.26*x,max(.001,fwidth(gap)))*(1.-smoothstep(.42,.79,abs(x)));
+  let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.15-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
   let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
   let froth=select(vec3f(1.37,1.57,1.71),vec3f(1.),frame.mode.x<=0.);
-  return vec4f(mix(froth,vec3f(.09,.07,.08),crest)*.53,(i.opacity-4.)*max(crest,body));
+  return vec4f(mix(froth,vec3f(.09,.07,.08),crest),(i.opacity-4.)*max(crest,body));
  }
  if(i.opacity>=2.){
   // A hard, tapered white flick follows the arc, not a blurred mist sprite.
   let edge=abs(i.uv.x)+.54*abs(i.uv.y)+.27*i.uv.y;
   let coverage=1.-smoothstep(.54,.91,edge);
   let tip=select(vec3f(1.81,1.67,1.42),mix(vec3f(1.),vec3f(.23,.21,.24),smoothstep(.14,.55,edge)),frame.mode.x<=0.);
-  return vec4f(tip*.53,(i.opacity-2.)*coverage);
+  return vec4f(tip,(i.opacity-2.)*coverage);
  }
  let plume=wash(i.uv*.69);
  let density=smoothstep(.03,.78,1.-r+plume.r*1.34+plume.g*.88)*(1.-smoothstep(.71,1.,r));
  let foam=select(vec3f(1.29,1.19,1.03)+plume.b*.25,vec3f(1.),frame.mode.x<=0.);
- return vec4f(foam*.53,density*i.opacity);
+ return vec4f(foam,density*i.opacity);
 }
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn domeVertex(@builtin(vertex_index) j:u32)->Horizon{
@@ -551,100 +441,59 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @fragment fn daylight(i:Horizon)->Sheet{let r=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),.5,1.);
  let direction=normalize(r.xyz-frame.eye.xyz*r.w);
  let zenith=smoothstep(.02,.67,direction.y);
- let sky=mix(vec3f(.46,.91,1.),vec3f(.083,.38,.81),zenith);
- return Sheet(vec4f(sky,1.),vec4f(.5,.5,.5,1.));}
-@fragment fn skyImage(i:Horizon)->@location(0) vec4f{return vec4f(.68,.91,1.,1.);}
+ let cloud=wash(direction.xz/max(.13,direction.y)*.083).r;
+ let sky=mix(vec3f(.995,.972,.92),vec3f(.59,.79,.91),smoothstep(.12,.67,zenith+cloud*2.7));
+ let w=frame.eye.xyz+direction*63.;
+ dome=zenith;
+ return finishPaint(stitch(sky*frame.key.rgb+vec3f(.02,.031,.083),PAPER,w),w,vec3f(0.));}
+@fragment fn skyImage(i:Horizon)->@location(0) vec4f{return vec4f(.79,.865,.91,1.);}
 
 @group(1) @binding(0) var page:texture_2d<f32>;
 @group(1) @binding(1) var sheetNormals:texture_2d<f32>;
 @group(1) @binding(2) var field:texture_depth_2d;
 @group(1) @binding(3) var glow:texture_2d<f32>;
-// Gather only luminous paint at quarter resolution. Blur again as it
-// returns to paper; the hard contours never enter the bloom buffer.
+struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
 @fragment fn bleed(i:Horizon)->@location(0) vec4f{
  var colour=vec3f(0.);
  for(var j=-1;j<=1;j++){
   for(var k=-1;k<=1;k++){
    let c=textureSampleLevel(page,edgeSampler,i.uv+vec2f(f32(j),f32(k))*3./frame.screen.xy,0.).rgb;
-   colour+=max(vec3f(0.),c-vec3f(.43,.42,.41));
+   colour+=c*smoothstep(.94,1.,c.r)*smoothstep(.16,.42,c.r-c.b);
   }
  }
- return vec4f(colour*.21,1.);
+ return vec4f(colour/9.,1.);
 }
-struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
-fn aces(x:vec3f)->vec3f{
- let a=x*x*.82;
- return sqrt(saturate((a*(2.51*a+.03))/(a*(2.43*a+.59)+.14)));
-}
-// A sheaf of sunlit mist. Project the view segment into the plane
-// normal to the sunlight and integrate a soft-edged beam up to depth d.
-fn beam(eye:vec2f,ray:vec2f,d:f32,offset:f32,width:f32)->f32{
- let p=(eye-vec2f(offset,0.))*vec2f(width,.26);
- let r=ray*vec2f(width,.26);
- let inverse=inverseSqrt(.0001+dot(r,r));
- let mid=-dot(p,r)*inverse;
- let miss=p+mid*r*inverse;
- let span=smoothstep(-1.6,1.6,d/inverse-mid)-smoothstep(-1.6,1.6,-mid);
- return span*exp(-dot(miss,miss));
-}
-fn shafts(dir:vec3f,d:f32)->f32{
- let centre=frame.eye.xyz-vec3f(-5.18,5.25,-3.86);
- // The shadow direction is the common axis of both shafts.
- let across=normalize(cross(frame.sun.xyz,vec3f(-.75,0.,-.66)));
- let along=cross(frame.sun.xyz,across);
- let eye=vec2f(dot(centre,across),dot(centre,along));
- let ray=vec2f(dot(dir,across),dot(dir,along));
- let broken=.57+.43*smoothstep(.26,.65,noise4((eye+ray*20.)*vec2f(3.,1.4)).g);
- return broken*(.71*beam(eye,ray,d,3.94,1.33)+.67*beam(eye,ray,d,-2.16,1.86));
-}
+// The same point of the pencil finds the changing silhouette of a cloak,
+// a branch or a cliff. Sample the whole drawing along the drag; keep the
+// unshifted depth for the blade, warnings and controls drawn afterwards.
 @fragment fn impression(i:Horizon)->Print{
  let xy=vec2i(i.pos.xy);
  let z=textureLoad(field,xy,0);
+ let px=1./frame.screen.xy;
  let data=textureLoad(sheetNormals,xy,0);
  let d=exp2(data.w*6.)-1.;
-
- let painting=textureLoad(page,xy,0);
- let c=painting.rgb/.53;
-
- let corner=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),z,1.);
- let w=corner.xyz/max(.000001,corner.w);
- let dir=normalize(w-frame.eye.xyz);
-
- let strength=1.-smoothstep(4.,33.,d);
- let stone= smoothstep(.16,.29,length(data.xyz-.5));
- let size=.58+.38*smoothstep(.68,.92,painting.a)*stone+strength*.82*(.37+.72*stone)*clamp(frame.screen.y/942.,.71,1.42);
-
- let pen=(.87-.44*smoothstep(8.,34.,d));
+ let pos=i.pos.xy;
+ let paper=noise4(pos*.149);
+ let texture=noise4(pos*.47);
+ let h=hand(pos.x+.63*pos.y+noise4(pos*.017).r*18.,.43,d);
+ let drag=(vec2f(h.drift,hand(pos.y-.57*pos.x,.15,d).drift)*.61+(paper.xy-.5)*.49+(texture.gb-.5)*.33);
+ let uv=i.uv+px*drag;
+ let ink=textureSampleLevel(page,edgeSampler,uv,0.);
+ let size=max(.62,h.width+.52*paper.g);
  var edge=0.;
- var halo=vec3f(0.);
- var smoothing=vec3f(0.);
- takeSide(w);
+ var crease=0.;
  for(var j=0;j<4;j++){
   let axis=array<vec2f,4>(vec2f(1,0),vec2f(0,1),vec2f(-1,0),vec2f(0,-1))[j];
-  let p=i.uv+axis*size/frame.screen.xy;
-  let other=textureSampleLevel(sheetNormals,edgeSampler,p,0.);
-  let change=length(other.xyz-data.xyz);
-  let rim=smoothstep(.002,.029,other.w-data.w);
-  let crease=pen*smoothstep(.1,.45,change);
-  edge=max(edge,max(rim,crease));
-  let nearby=textureSampleLevel(page,edgeSampler,i.uv+axis*.88/frame.screen.xy,0.).rgb/.53;
-  smoothing+=nearby*.25;
-  if(here>.0){halo+=textureSampleLevel(glow,edgeSampler,i.uv+axis*5.7/frame.screen.xy,0.).rgb*.112;}
+  let other=textureSampleLevel(sheetNormals,edgeSampler,uv+axis*size*px,0.);
+  let delta=other.w-data.w;
+  edge=max(edge,smoothstep(.005,.031,delta));
+  crease=max(crease,smoothstep(.14,.46,length(other.xyz-data.xyz)));
  }
- let strokesOn=smoothstep(.012,.06,length(data.xyz-.5));
- let line=outlinePaint(Line(i.pos,w,vec3f(.5,edge,5.)));
- let ink=line.a*strokesOn*(.69+.22*stone);
- let aa=smoothstep(.046,.21,length(c-smoothing));
- let etch=mix(mix(c,smoothing,aa*.31),line.rgb,painting.a*ink);
- if(here<=0.){
-  return Print(vec4f(select(etch,PAPER,data.w>.998),1.),z);
- }
- let haze=smoothstep(6.,31.,d)*.58;
- let through=smoothstep(3.,16.,distance(frame.eye.xz,landings[1]));
- let towardSun=smoothstep(-.37,.46,dot(dir,frame.sun.xyz));
- let scatter=shafts(dir,d)*mix(.21,1.,through)*mix(.19,1.,towardSun)*mix(.18,1.,smoothstep(5.,15.,d));
- let lit=mix(etch,vec3f(.49,.85,1.12),haze)+gold*scatter*.36+halo*.51;
- // Apply the lobby lighting and fog, as on fighters. Clear noon is unchanged.
- let weather=mix(vec3f(1.),frame.key.rgb,max(frame.mode.y,frame.mode.z));
- return Print(vec4f(murky(aces(lit*weather),d,here),1.),z);
+ let mass=smoothstep(.05,.24,length(data.xyz-.5));
+ let key=max(edge,.39*crease)*mass*ink.a;
+ let opacity=key*(.26+.74*h.load)*(.76+.24*texture.r);
+ let halo=textureSampleLevel(glow,edgeSampler,uv,0.).rgb;
+ let colour=mix(ink.rgb+halo*.093,GRAPHITE,opacity);
+ let fibre=(texture.r-.5)*.031+(paper.b-.5)*.016;
+ return Print(vec4f(murky(colour+fibre,d,frame.mode.x),1.),z);
 }

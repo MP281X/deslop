@@ -1,7 +1,7 @@
 // The same approved travelling figure, with a different pose in each row.
-// One dispatch skins the whole group; paint, outline, shadows and reflections
+// One dispatch skins the whole group; paint, shadows and reflections
 // read its output in that order. Never batch the player or the enemy being hit.
-import {Array, Number, Option, Schema} from 'effect'
+import {Array, Number, Schema} from 'effect'
 
 import {BAND_WORDS, RIBBONS, STUFFS, TONES, bindPose, drawBands} from './figure.ts'
 import type {FigureLayouts, FigureSlot, FigureStore, Geometry} from './figure.ts'
@@ -83,13 +83,7 @@ export class Crowd {
 		pass.setBindGroup(0, this.skin)
 		pass.dispatchWorkgroups(Math.ceil(this.points / 64), this.count)
 	}
-	draw(
-		pass: GPURenderPassEncoder,
-		body: GPURenderPipeline,
-		band: GPURenderPipeline,
-		outline: Option.Option<GPURenderPipeline>,
-		mode: typeof PassKind.Type
-	) {
+	draw(pass: GPURenderPassEncoder, body: GPURenderPipeline, band: GPURenderPipeline, mode: typeof PassKind.Type) {
 		const n = mode === 'paint' ? this.seen : this.count
 		if (n === 0) return
 		const near = mode === 'paint' ? Number.min(n, 6) : 0
@@ -98,20 +92,15 @@ export class Crowd {
 		if (mode !== 'shadow') pass.setVertexBuffer(1, this.flat)
 		// Keep the nearest row in full travelling paint. Beyond it use the
 		// same distant silhouette that is visible in the water.
-		const paint = (pipe: GPURenderPipeline, count: number) => {
-			pass.setPipeline(pipe)
-			if (near > 0) {
-				pass.setIndexBuffer(this.cut.index, 'uint32')
-				pass.drawIndexed(near * this.cut.corners)
-			}
-			if (count > near) {
-				pass.setIndexBuffer(this.dim.index, 'uint32')
-				pass.drawIndexed((count - near) * this.dim.corners, 1, near * this.dim.corners)
-			}
+		pass.setPipeline(body)
+		if (near > 0) {
+			pass.setIndexBuffer(this.cut.index, 'uint32')
+			pass.drawIndexed(near * this.cut.corners)
 		}
-		paint(body, n)
-		// Beyond the first row the silhouette itself is the edge, with no second coat of ink.
-		Option.map(outline, pipe => paint(pipe, near))
+		if (n > near) {
+			pass.setIndexBuffer(this.dim.index, 'uint32')
+			pass.drawIndexed((n - near) * this.dim.corners, 1, near * this.dim.corners)
+		}
 		pass.setPipeline(band)
 		drawBands(pass, n * RIBBONS, mode === 'paint' ? 10 : 3)
 	}

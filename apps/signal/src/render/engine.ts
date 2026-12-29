@@ -1,15 +1,12 @@
 import {Array, Effect, Function, MutableRef, Number, Option, Predicate, Record, pipe} from 'effect'
 
-import {Air} from './air.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
 import {ChipClock, GpuPass} from './chip-clock.ts'
 import type {Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
 import {hourOf} from './hour.ts'
-import lookWgsl from './look.wgsl?raw'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
-import {PAPER_BYTES, paintPaper} from './paper.ts'
 import {Shader} from './shader.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 
@@ -102,7 +99,6 @@ export type DrawOptions = {
 	// Last thing over the picture.
 	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
 	readonly landmark: Landmark
-	readonly line?: number
 	// Of the server's clock, which tells the hour and the weather.
 	readonly seconds: number
 	readonly sky: Readonly<Sky>
@@ -113,7 +109,7 @@ export type DrawOptions = {
 
 // ShaderText keeps only the declarations each material actually uses.
 export function worldShader(device: GPUDevice, label: string, material = '') {
-	return new Shader(device, label, Array.join([lookWgsl, material], '\n'))
+	return new Shader(device, label, Array.join([commonWgsl, material], '\n'))
 }
 
 export type EngineOptions = {
@@ -265,7 +261,6 @@ function writeFrameState(options: {
 	readonly eye: Vec3
 	readonly frame: Float32Array
 	readonly ink: number
-	readonly line: number
 	readonly night: number
 	readonly open: readonly Opening[]
 	readonly queue: GPUQueue
@@ -298,7 +293,7 @@ function writeFrameState(options: {
 		48
 	)
 	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 80)
-	options.frame.set([0, options.line, options.anchor[1] - 1.66, 0], 148)
+	options.frame.set([0, 0, options.anchor[1] - 1.66, 0], 148)
 	options.frame.set([0, 1, 0, 0], 156)
 	options.frame.set([options.anchor[0], options.anchor[1] - 1.66, options.anchor[2], options.drawOptions.seconds], 204)
 	options.frame.set(CLOSED, 208)
@@ -379,7 +374,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		Option.filter(() => device.features.has('timestamp-query')),
 		Option.map(tell => new ChipClock(device, tell))
 	)
-	const airShader = worldShader(device, 'Air')
 
 	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
 
@@ -389,13 +383,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 1, texture: {}, visibility: VF},
 			{binding: 2, sampler: {}, visibility: VF},
 			{binding: 3, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 4, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 5, sampler: {type: 'comparison'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 8, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 10, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 14, texture: {viewDimension: '3d'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
@@ -403,19 +394,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const basicLayout = device.createBindGroupLayout({entries: [{binding: 0, buffer: {type: 'uniform'}, visibility: VF}]})
 	const mainSamples = options.mobile === true ? 1 : 4
 	const mirrorScale = options.mobile === true ? 0.25 : 0.32
-	const work = {ready: 0, total: 12}
-	function done() {
-		work.ready += 1
-		options.onProgram?.(Number.min(1, work.ready / work.total))
-	}
-	const timedGroup = Effect.fnUntraced(function* <A, E>(group: string, count: number, task: Effect.Effect<A, E>) {
-		const start = performance.now()
-		const out = yield* task
-		const ms = performance.now() - start
-		timed(`compile.${group}`, start)
-		options.onCompile?.(group, count, start, ms)
-		return out
-	})
+	const work = {ready: 0, total: 6}
 	const owned = Array.empty<GPUBuffer | GPUTexture>()
 	function own(resource: GPUBuffer | GPUTexture) {
 		owned[owned.length] = resource
@@ -474,58 +453,35 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	timed('device', asked)
 	const compiled = performance.now()
 
-	const [airPipe, cast, paper] = yield* Effect.all(
-		[
-			timedGroup(
-				'air',
-				1,
-				Effect.tap(
-					Effect.tryPromise({
-						catch: cause => new RenderError({cause, message: 'Air pipeline failed'}),
-						try: () => device.createComputePipelineAsync({compute: airShader.stage('airTable'), layout: 'auto'})
-					}),
-					() => Effect.sync(done)
-				)
-			),
-			timedGroup(
-				'figures',
-				7,
-				createCast({
-					common: commonWgsl,
-					depthFormat,
-					device,
-					format,
-					frameLayout: fullLayout,
-					onProgram: done,
-					samples: mainSamples,
-					shadowCommon: shadowWgsl,
-					shadowDepthFormat: 'depth16unorm',
-					shadowLayout: basicLayout
-				})
-			),
-			timedGroup('paper', 4, paintPaper(device, random, wrap, done))
-		],
-		{concurrency: 'unbounded'}
-	)
+	const cast = yield* createCast({
+		common: commonWgsl,
+		depthFormat,
+		device,
+		format,
+		frameLayout: fullLayout,
+		onProgram() {
+			work.ready += 1
+			options.onProgram?.(Number.min(1, work.ready / work.total))
+		},
+		shadowCommon: shadowWgsl,
+		shadowDepthFormat: 'depth16unorm',
+		shadowLayout: basicLayout
+	})
+	timed('compile.figures', compiled)
+	options.onCompile?.('figures', work.total, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
 	const frame = new Float32Array(FRAME)
-	const palette = new Float32Array(24)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
-	const palBuf = makeBuffer(GPUBufferUsage.UNIFORM, 96)
 	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
 	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
 
-	own(paper)
-	stats.addTexture(PAPER_BYTES)
 	const depthBinding: number = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST)
 	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
 	own(movingDepth)
-	stats.addTexture(2048 * 2048 * 4 + 128 * 16 * 4 * 8)
+	stats.addTexture(2048 * 2048 * 4)
 	own(shadow)
-	const air = new Air(device, airPipe, frameBuf)
-	own(air.table)
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
 	const inverse = frame.subarray(32, 48)
@@ -538,13 +494,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				{binding: 1, resource: random.createView()},
 				{binding: 2, resource: wrap},
 				{binding: 3, resource: shadow.createView()},
-				{binding: 4, resource: paper.createView()},
 				{binding: 5, resource: compare},
 				{binding: 8, resource: {buffer: bladeBuf}},
 				{binding: 9, resource: glassTex.createView()},
-				{binding: 10, resource: {buffer: palBuf}},
 				{binding: 13, resource: clampEdge},
-				{binding: 14, resource: air.table.createView()},
 				{binding: 16, resource: movingDepth.createView()}
 			],
 			layout: fullLayout
@@ -574,7 +527,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		draw(drawOptions: DrawOptions) {
 			const hour = hourOf(drawOptions.sky)
 			const state = drawOptions.state ?? {}
-			const line = drawOptions.line ?? 2
 			const ink = 1 - (state.style ?? 1)
 			const targets = pipe(
 				screenTargets.current,
@@ -633,7 +585,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
 			projectMatrix({aspect, eye, fov: angle, gate: 0, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
-			fillLight({...hour, frame, palette})
+			fillLight({...hour, frame})
 
 			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 1], 292)
 			const sx = f32(frame, 60)
@@ -672,7 +624,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				eye,
 				frame,
 				ink,
-				line,
 				night: hour.night,
 				open,
 				queue: device.queue,
@@ -706,13 +657,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			skins.end()
 			device.queue.writeBuffer(frameBuf, 0, frame)
-			device.queue.writeBuffer(palBuf, 0, palette)
-			air.update(
-				encoder,
-				frame,
-				Option.map(clock, one => () => one.pass(GpuPass.Air))
-			)
-
 			if (refresh) {
 				const sun = encoder.beginRenderPass({
 					colorAttachments: [],
@@ -756,12 +700,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			mainPass.setBindGroup(0, targets.paperGroup)
 
-			cast.draw(mainPass, line, true)
-			mainPass.setBindGroup(0, targets.paperGroup)
 			drawOptions.landmark.paint(mainPass)
-			mainPass.setBindGroup(0, targets.paperGroup)
-			cast.reveal(mainPass, line)
-			cast.lines(mainPass)
 			mainPass.setBindGroup(0, targets.paperGroup)
 			options.effects?.(mainPass, view)
 			drawOptions.glass?.(mainPass, view)

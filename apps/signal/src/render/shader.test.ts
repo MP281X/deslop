@@ -4,7 +4,6 @@ import {Array, String, pipe} from 'effect'
 
 import castWgsl from './cast-paint.wgsl?raw'
 import commonWgsl from './common.wgsl?raw'
-import lookWgsl from './look.wgsl?raw'
 import {ShaderText} from './shader.ts'
 
 it('gives a program what it uses, however deep, and nothing else', () => {
@@ -24,7 +23,7 @@ it('gives a program what it uses, however deep, and nothing else', () => {
 })
 
 it('lets only small, thin or far things throw points away', () => {
-	const code = Array.join([commonWgsl, lookWgsl, castWgsl], '\n')
+	const code = Array.join([commonWgsl, castWgsl], '\n')
 	const text = new ShaderText(code)
 	assert.deepStrictEqual(
 		pipe(
@@ -32,6 +31,6 @@ it('lets only small, thin or far things throw points away', () => {
 			Array.map(stage => stage.groups?.['name'] ?? ''),
 			Array.filter(name => String.includes(text.of(name), 'discard'))
 		),
-		['figure', 'contourInk', 'ribbonInk']
+		['hiddenInk', 'figure', 'ribbonInk', 'echoBand']
 	)
 })

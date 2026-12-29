@@ -6,10 +6,6 @@ struct Frame {
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
-struct Palette{
-  s0:vec4f,s1:vec4f,s2:vec4f,c0:vec4f,c1:vec4f,line:vec4f,
-}
-
 @group(0) @binding(1) var coreNoise:texture_2d<f32>;
 @group(0) @binding(2) var coreRepeat:sampler;
 @group(0) @binding(3) var coreStatic:texture_depth_2d;
@@ -83,7 +79,6 @@ fn cutCoords(world:vec3f)->vec2f{
 // pixel lies on, how far from the rim, and four shares for stitchAt(). What
 // follows then needs no more of it than those few numbers, and stays cheap.
 var<private> here:f32=1.;     // 1 paint, 0 ink
-var<private> rent:f32=9.;     // how far from the rim, under 0 ink
 var<private> ripped:bool=false;
 var<private> back:f32=1.;     // how much colour is back behind a drying rim
 var<private> tear:vec4f=vec4f(0.,1.,1.,0.); // black lip, paint side, past the white lip, peel
@@ -94,7 +89,7 @@ fn rip(w:vec3f){
  var cut=9.;var q=vec2f(0.);
  if(style<=0.){cut=-9.;}else if(style<1.&&there>-.6){q=cutCoords(w);cut=cutField(q)*strike[3].w;}
  let g=min(there,cut);let slope=fwidth(g)*.61;
- back=select(1.,wet,dry);here=select(0.,back,g>0.);rent=select(g,min(g,.0299),dry);
+ back=select(1.,wet,dry);here=select(0.,back,g>0.);
  if(g>.63){return;}
  tear=vec4f(0.);if(g<-.6){return;}
  let ground=there<cut;let mine=strike[3].w<0.;
@@ -103,8 +98,9 @@ fn rip(w:vec3f){
   q=w.xz+w.y*vec2f(.7,.45);aa=clamp(slope,.002,.09);wide=q*1.1;
   small=q*vec2f(11.,14.)/exp2(floor(log2(max(1.,unitAt(w)))));
  }else{deep=smoothstep(0.,.09,select(style,1.-style,mine));}
+ let bite=pencil(q.y*13.,g/aa,distance(w,frame.eye.xyz),.71,1.4);
  let lip=(.037+.22*pow(noise4(wide+31.).b,2.))*deep;let grit=noise4(small+72.).g;let rim=lip+max(0.,grit-.69)*.86;
- tear=vec4f(smoothstep(-rim-aa,-rim+aa,g)*smoothstep(-lip-.22-aa,-lip-.22+aa,g),smoothstep(-aa,aa,g),smoothstep(.018-aa,.018+aa,g),0.);
+ tear=vec4f(max(bite,smoothstep(-rim-aa,-rim+aa,g)*smoothstep(-lip-.22-aa,-lip-.22+aa,g)),smoothstep(-aa,aa,g),smoothstep(.018-aa,.018+aa,g),0.);
  if(!ground){
   if(mine){tear.z=max(tear.z,step(aa,g));}
   else{tear.w=smoothstep(.04,.16,g)*(1.-smoothstep(.19,.34,g))*smoothstep(.77,.91,grit);}
@@ -118,9 +114,7 @@ fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{rip(world);return stitchAt(
 fn coreWipe(w:vec3f)->f32{rip(w);return here;}
 
 @group(0) @binding(9) var glass:texture_2d<f32>;
-@group(0) @binding(10) var<uniform> pal:Palette;
 @group(0) @binding(13) var edgeSampler:sampler;
-fn foundation(w:vec3f)->f32{return dot(frame.focal,vec4f(w,1.))/max(.5,frame.focal.y);}
 fn coreLightUV(p:vec3f)->vec3f{
  return (frame.lightVP*vec4f(p,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-.000066);
 }
@@ -128,14 +122,41 @@ fn coreLightUV(p:vec3f)->vec3f{
 fn openSky(w:vec3f,n:vec3f)->f32{
  let p=coreLightUV(w+n*.019);
  if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
- return textureSampleCompareLevel(mobile,corePCF,p.xy,p.z-.00004);
+ if(frame.mode.w==5.){return 1.;}
+ let depth=p.z-.00004;
+ let d=distance(frame.eye.xyz,w);
+ var level=0.;
+ if(d>5.){
+  level=textureSampleCompareLevel(mobile,corePCF,p.xy,depth);
+  if(d>=8.){return level;}
+ }
+
+
+ let f=fract(p.xy*2048.-.5);
+ let high=(1.+2.*f)*.25;
+ let a=p.xy-(f+(1.-f)/(3.-2.*f))*.00048828125;
+ let b=p.xy+(1.-f+f/(1.+2.*f))*.00048828125;
+ let s00=textureSampleCompareLevel(mobile,corePCF,a,depth);
+ let s10=textureSampleCompareLevel(mobile,corePCF,vec2f(b.x,a.y),depth);
+ let s01=textureSampleCompareLevel(mobile,corePCF,vec2f(a.x,b.y),depth);
+ let s11=textureSampleCompareLevel(mobile,corePCF,b,depth);
+ let shadow=mix(mix(s00,s10,high.x),mix(s01,s11,high.x),high.y);
+ return mix(shadow,level,smoothstep(5.,8.,d));
 }
+fn sunLift(n:vec3f)->f32{let base=mix(.013,.031,smoothstep(.48,.91,n.y));if(n.y>=.4){return base;}let l=abs((frame.lightVP*vec4f(n,0.)).xyz);return max(base,.821289*(l.x+l.y)-2.72*l.z+.0005);}
 fn sunlight(w:vec3f,n:vec3f)->f32{
- let p=coreLightUV(w+n*.013);
- if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
- let staticLight=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);
- if(staticLight==0.){return 0.;}
- return min(openSky(w,n),staticLight);
+ let shade=compareSun(w+n*sunLift(n),frame.lightVP,coreStatic,corePCF,.000066,0.);
+ if(shade==0.){return 0.;}
+ return min(openSky(w,n),select(shade,1.,shade<0.));
+}
+
+
+
+fn compareSun(w:vec3f,lightVP:mat4x4f,map:texture_depth_2d,
+              pcf:sampler_comparison,bias:f32,margin:f32)->f32{
+ let p=(lightVP*vec4f(w,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-bias);
+ if(any(abs(p.xy-.5)>vec2f(.5-margin))||p.z<0.||p.z>1.){return -1.;}
+ return textureSampleCompareLevel(map,pcf,p.xy,p.z);
 }
 // The light in the nearest cage: its place and strength, and how the cage is turned.
 fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}
@@ -157,38 +178,106 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
  let pool=.30*smoothstep(.10,.14,e)+.55*smoothstep(.42,.50,e)+.9*smoothstep(1.25,1.45,e)+e*.22;
  return mix(vec3f(.10,.46,.95),vec3f(.38,.86,1.),smoothstep(.4,1.6,e))*pool*mix(.50,1.05,frame.mode.z);
 }
-// Dev mode's own fog over whatever the air left: none of it in the world of the day. side: how far the place is in colour.
+// Optional weather veil. side: how far the place is in colour.
 fn murky(c:vec3f,d:f32,side:f32)->vec3f{
  if(frame.fog.w<=0.){return c;}
- return mix(c,mix(vec3f(.80),frame.fog.rgb*1.076-.045,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
-}
-fn air(colour:vec3f,world:vec3f)->vec3f{
- if(frame.edition.x>0.){return colour;}
- let d=distance(frame.eye.xyz,world);
- let side=coreWipe(world);
- if(d<=7.&&(side==1.||frame.mode.y==0.)){return murky(colour*1.076-.045,d,side);}
- let base=1.-smoothstep(.0,3.8,foundation(world));
- let rain=frame.mode.y;
- let night=frame.mode.z*side;
- let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;
- // Red on paper stays red far away and never turns pink.
- let plain=mix(1.-smoothstep(.12,.35,max(colour.r,max(colour.g,colour.b))-min(colour.r,min(colour.g,colour.b))),1.,side);
- let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*frame.key.rgb;
- let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,side);
- var result=mix(colour,fog,min(.92-.44*smoothstep(500.,3000.,d),mist*.32)*plain);
- let weight=smoothstep(7.,10.,d)*plain;
- let light=(.016+.020*base+.0425*mix(smoothstep(2.6,4.,world.x-frame.me.x),.5,smoothstep(16.,40.,d)))*weight*(1.-.86*rain)*(1.-.46*night);
- result+=mix(vec3f(.46),frame.key.rgb,side)*light*(1.-result*.74);
- let wash=(1.-side)*(1.-.65*night)*rain;
- result=mix(result*(1.-wash*.137),vec3f(.95),wash*weight*(.11+.28*base));
- result=result*1.076-.045;
- return murky(result,d,side);
-}
-// A body one fights stays solid and dark: haze only from far down the street.
-fn solidAir(colour:vec3f,world:vec3f)->vec3f{
- let d=distance(frame.eye.xyz,world);let far=smoothstep(24.,70.,d);
- let near=murky(select(colour*1.076-.045,colour,frame.edition.x>0.),d,1.);
- if(far<=0.){return near;}
- return mix(near,air(colour,world),far);
+ return mix(c,mix(PAPER,frame.fog.rgb,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
 }
 
+// One sheet for the whole scene. RGB is pigment, alpha is the weight of
+// the form. The other attachment carries orientation and optical distance.
+const PAPER=vec3f(.995,.984,.949);
+const GRAPHITE=vec3f(.065,.049,.086);
+struct Sheet { @location(0) colour:vec4f, @location(1) marks:vec4f }
+fn finishPaint(c:vec3f,w:vec3f,n:vec3f)->Sheet{
+ let d=distance(w,frame.eye.xyz);
+ return Sheet(vec4f(c,1.),vec4f(n*.5+.5,log2(1.+d)/6.));
+}
+fn scaleAt(d:f32)->f32{
+ return clamp(frame.screen.y/960.,.79,1.66)*(1.12-.38*smoothstep(3.,19.,d));
+}
+fn strengthAt(d:f32)->f32{
+ return (1.-.39*smoothstep(5.,22.,d))*(1.-smoothstep(28.,67.,d));
+}
+// A slow arc, a finer correction and a short return with a lifting point.
+// Phase follows the material or the length of the edge, never the clock.
+struct Hand { drift:f32, width:f32, load:f32, trace:f32 }
+fn hand(t:f32,seed:f32,d:f32)->Hand{
+ let s=seed*131.7;
+ let broad=sin(t*.029+s);
+ let turn=sin(.081*t-s);
+ let tooth=sin(.53*t+s);
+ let bend=.93*broad+.37*turn+.18*sin(.26*t+s)+.11*tooth;
+ let press=.53+.36*sin(.063*t+s+.61*turn)+.17*tooth+.12*sin(1.33*t-s);
+ let dry=smoothstep(.025,.31,press+.12*broad);
+ let scale=scaleAt(d);
+ return Hand(bend*scale,scale*(.48+.65*press),strengthAt(d)*(.11+.89*dry),scale*(1.85+.61*turn));
+}
+fn pencil(t:f32,across:f32,d:f32,seed:f32,weight:f32)->f32{
+ let h=hand(t,seed,d);
+ let y=across-h.drift*min(1.,weight);
+ let mark=saturate(h.width*weight+.5-abs(y))*saturate(weight*3.);
+ let echo=saturate(.89-abs(y-h.trace))*smoothstep(.48,.82,fract(seed))*min(1.,weight);
+ return h.load*max(mark,.39*echo);
+}
+// Local runs, in metres. Reject under-sampled strokes rather than aliasing
+// a distant bank into a repeating screen pattern.
+fn scumble(q:vec2f,d:f32,dark:f32)->f32{
+ let field=noise4(q*1.65);
+ let bend=.024*(field.g-.5)+.013*sin(q.x*4.+q.y*.57);
+ let p=vec2f(dot(q,vec2f(.8,.6)),dot(q,vec2f(-.6,.8))+bend);
+ let spacing=.068;
+ let pitch=max(.0001,length(vec2f(dpdx(p.y),dpdy(p.y))));
+ let row=floor(p.y/spacing);
+ let rhythm=noise4(vec2f(row*9.34+.5,17.5));
+ let along=p.x+rhythm.r*2.;
+ let run=fract(along*(1.09+.75*rhythm.a))-.5;
+ let crosswise=(fract(p.y/spacing)-.5+.32*(rhythm.g-.5)+run*(rhythm.b-.5)*.44)*spacing/pitch;
+ let cluster=smoothstep(.38,.75,dark+.78*(field.r-.5));
+ let lift=1.-smoothstep(.19,.47,abs(run)+.18*(rhythm.a-.5));
+ return pencil(along*94.,crosswise,d,rhythm.b,.88)*cluster*lift*(1.-smoothstep(.21,.42,pitch/spacing));
+}
+fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
+ let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.034,.033,.052);
+ let veil=smoothstep(5.,29.,distance(frame.eye.xyz,w))*.34;
+ return mix(value,frame.fog.rgb,veil);
+}
+fn drawing(c:vec3f,w:vec3f,q:vec2f,dark:f32,accent:f32)->vec3f{
+ let d=distance(frame.eye.xyz,w);
+ let ink=max(accent,scumble(q,d,dark)*.71*dark);
+ return mix(stitch(c,PAPER*(1.-.085*dark),w),GRAPHITE,saturate(ink));
+}
+
+// Only the endpoints differ between a posed crease and a static ridge.
+// Project once, then carry pixel distances without perspective distortion.
+struct Sweep {
+ @builtin(position) clip:vec4f,
+ @location(0) @interpolate(linear) xy:vec2f,
+ @location(1) @interpolate(flat) info:vec4f
+}
+fn blank()->Sweep{return Sweep(vec4f(0.,0.,2.,1.),vec2f(0.),vec4f(0.));}
+fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32)->Sweep{
+ let A=frame.viewProj*vec4f(a,1.);
+ let B=frame.viewProj*vec4f(b,1.);
+ if(min(A.w,B.w)<.06){return blank();}
+ let delta=(B.xy/B.w-A.xy/A.w)*frame.screen.xy*.5;
+ let span=length(delta);
+ if(span<3.){return blank();}
+ let axis=delta/span;
+ let side=f32(idx%2u)*2.-1.;
+ let end=f32(idx/2u);
+ let d=.5*(A.w+B.w);
+ let over=(seed*11.-3.)*smoothstep(6.,48.,span)*scaleAt(d);
+ let xy=vec2f(mix(-over,span+over,end),side*5.*scaleAt(d));
+ let offset=axis*(xy.x-span*end)+vec2f(-axis.y,axis.x)*xy.y;
+ var p=mix(A,B,end);
+ p=vec4f(p.xy+offset*2.*p.w/frame.screen.xy,p.z-.000045*p.w,p.w);
+ return Sweep(p,xy,vec4f(seed,span,d,weight));
+}
+@fragment fn graphite(i:Sweep)->@location(0) vec4f{
+ let tip=min(i.xy.x,i.info.y-i.xy.x);
+ let taper=mix(.26,1.,smoothstep(-5.,min(8.,i.info.y*.29),tip));
+ let fade=smoothstep(3.,12.,i.info.y);
+ let ink=pencil(i.xy.x,i.xy.y,i.info.z,i.info.x,taper*i.info.w);
+ return vec4f(GRAPHITE,ink*fade*(.52+.48*taper)*min(1.,i.info.w));
+}

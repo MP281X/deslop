@@ -87,7 +87,7 @@ export class Prints {
 			nth: one.nth,
 			pull: [0, 0, 0, 0],
 			rim: true,
-			seed: (Math.floor(options.wall * 24) * 0.17) % 1,
+			seed: (one.nth * 0.618) % 1,
 			width: options.sign === 0 ? 3.4 : wide
 		}
 	}

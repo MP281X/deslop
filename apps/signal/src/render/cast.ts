@@ -61,12 +61,12 @@ export type CastRenderer = {
 	readonly bytes: () => number
 	readonly compute: (pass: GPUComputePassEncoder, view: CastView) => void
 	readonly destroy: () => void
-	readonly draw: (pass: GPURenderPassEncoder, line: number, covered: boolean) => void
+	readonly draw: (pass: GPURenderPassEncoder) => void
 	readonly hide: (nth: number) => void
 	readonly lines: (pass: GPURenderPassEncoder) => void
 	readonly mirror: (pass: GPURenderPassEncoder) => void
 	readonly read: (nth: number) => Option.Option<FigureSlot>
-	readonly reveal: (pass: GPURenderPassEncoder, line: number) => void
+	readonly reveal: (pass: GPURenderPassEncoder) => void
 	readonly shadow: (pass: GPURenderPassEncoder) => void
 	readonly slim: (look: Look, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array, far: Uint8Array) => void
 	// Both of the first one's as they stand, each with a 1 behind it, or zeroes.
@@ -113,7 +113,6 @@ export const createCast = Effect.fnUntraced(function* (options: {
 	readonly format: GPUTextureFormat
 	readonly frameLayout: GPUBindGroupLayout
 	readonly onProgram?: () => void
-	readonly samples: number
 	readonly shadowCommon: string
 	readonly shadowDepthFormat: GPUTextureFormat
 	readonly shadowLayout: GPUBindGroupLayout
@@ -201,18 +200,24 @@ ${shadowShader}`
 		readonly behind?: boolean
 		readonly blend?: typeof over
 		readonly buffers: GPUVertexBufferLayout[]
-		readonly count?: number
 		readonly cullMode?: GPUCullMode
 		readonly fs?: string
 		readonly layout: GPUPipelineLayout
+		readonly mirror?: boolean
 		readonly module: Shader
 		readonly silent?: boolean
 		readonly topology?: GPUPrimitiveTopology
 		readonly vs: string
 	}) {
-		const target: GPUColorTargetState = Predicate.isNotUndefined(spec.blend)
-			? {blend: spec.blend, format: options.format}
-			: {format: options.format}
+		const blend = Predicate.isNotUndefined(spec.blend) ? {blend: spec.blend} : {}
+		const writeMask = Predicate.isNotUndefined(spec.blend) || spec.behind === true ? 0 : GPUColorWrite.ALL
+		const targets: GPUColorTargetState[] =
+			spec.mirror === true
+				? [{format: options.format}]
+				: [
+						{format: 'rgba8unorm', ...blend},
+						{format: 'rgba8unorm', writeMask}
+					]
 		return Effect.tap(
 			Effect.promise(() =>
 				options.device.createRenderPipelineAsync({
@@ -221,12 +226,15 @@ ${shadowShader}`
 						depthWriteEnabled: spec.behind !== true && Predicate.isUndefined(spec.blend),
 						format: Predicate.isNotUndefined(spec.fs) ? options.depthFormat : options.shadowDepthFormat
 					},
-					...(Predicate.isNotUndefined(spec.fs) ? {fragment: {...spec.module.stage(spec.fs), targets: [target]}} : {}),
+					...(Predicate.isNotUndefined(spec.fs) ? {fragment: {...spec.module.stage(spec.fs), targets}} : {}),
 					label: `cast ${spec.vs}`,
 					layout: spec.layout,
-					multisample: {count: Predicate.isNotUndefined(spec.fs) ? (spec.count ?? options.samples) : 1},
 					primitive: {cullMode: spec.cullMode ?? 'none', topology: spec.topology ?? 'triangle-list'},
-					vertex: {...spec.module.stage(spec.vs), buffers: spec.buffers}
+					vertex: {
+						...spec.module.stage(spec.vs),
+						buffers: spec.buffers,
+						...(spec.mirror === true ? {constants: {reflected: 1}} : {})
+					}
 				})
 			),
 			() =>
@@ -236,9 +244,9 @@ ${shadowShader}`
 		)
 	}
 
-	// Only compile the 7 first-frame figure pipelines before the cover lifts.
+	// Only compile the 6 first-frame figure pipelines before the cover lifts.
 	// Reflection, behind-wall silhouette and torn-pane fire pipelines compile in background right after.
-	const [pSkin, pFill, pRim, pLine, pBand, pDepth, pBandDepth] = yield* Effect.all(
+	const [pSkin, pFill, pLine, pBand, pDepth, pBandDepth] = yield* Effect.all(
 		[
 			Effect.tap(
 				Effect.promise(() =>
@@ -258,17 +266,9 @@ ${shadowShader}`
 				vs: 'body'
 			}),
 			makePipe({
-				buffers: SKIN_BUFFERS,
-				cullMode: 'front',
-				fs: 'contourInk',
-				layout: mainLayout,
-				module: mPaint,
-				vs: 'contour'
-			}),
-			makePipe({
 				blend: over,
 				buffers: lineBuffers,
-				fs: 'creaseInk',
+				fs: 'graphite',
 				layout: mainLayout,
 				module: mPaint,
 				topology: 'triangle-strip',
@@ -319,9 +319,9 @@ ${shadowShader}`
 				Effect.map(
 					makePipe({
 						buffers: [...SKIN_BUFFERS, flatBuffer],
-						count: 1,
 						fs: 'echo',
 						layout: mainLayout,
+						mirror: true,
 						module: mPaint,
 						silent: true,
 						vs: 'body'
@@ -333,9 +333,9 @@ ${shadowShader}`
 				Effect.map(
 					makePipe({
 						buffers: [],
-						count: 1,
-						fs: 'ribbonInk',
+						fs: 'echoBand',
 						layout: mainLayout,
+						mirror: true,
 						module: mPaint,
 						silent: true,
 						topology: 'triangle-strip',
@@ -362,9 +362,9 @@ ${shadowShader}`
 				Effect.map(
 					makePipe({
 						buffers: [...SKIN_BUFFERS, flatBuffer],
-						count: 1,
-						fs: 'paneFire',
+						fs: 'echoPane',
 						layout: mainLayout,
+						mirror: true,
 						module: mPaint,
 						silent: true,
 						vs: 'pane'
@@ -417,7 +417,7 @@ ${shadowShader}`
 		)
 	}
 	const slots = MutableHashMap.empty<number, FigureSlot>()
-	function drawBody(pass: GPURenderPassEncoder, slot: FigureSlot, line: number) {
+	function drawBody(pass: GPURenderPassEncoder, slot: FigureSlot) {
 		// A crowd uses the same silhouette even when a friend crosses the lens.
 		// Its individual fade is not shared with the rest of the batch.
 		bindSlotMesh(
@@ -429,10 +429,6 @@ ${shadowShader}`
 				? slot.geometry.dim
 				: slot.geometry.cut
 		)
-		if (line > 0 && !slot.fading) {
-			pass.setPipeline(pRim)
-			pass.drawIndexed(slot.geometry.cut.corners, 1, 0)
-		}
 		drawSlotRibbons(pass, slot, pBand)
 	}
 	return {
@@ -469,19 +465,11 @@ ${shadowShader}`
 		destroy() {
 			store.destroy()
 		},
-		draw(pass, line, covered) {
-			Option.map(group.active, crowd =>
-				crowd.draw(
-					pass,
-					pFill,
-					pBand,
-					Option.liftPredicate(pRim, () => line > 0),
-					'paint'
-				)
-			)
+		draw(pass) {
+			Option.map(group.active, crowd => crowd.draw(pass, pFill, pBand, 'paint'))
 			for (const slot of list) {
-				if (!slot.grouped && slot.visible && slot.inView && (!covered || !slot.local)) {
-					drawBody(pass, slot, line)
+				if (!slot.grouped && slot.visible && slot.inView && !slot.local) {
+					drawBody(pass, slot)
 				}
 			}
 		},
@@ -500,13 +488,13 @@ ${shadowShader}`
 					pass.setBindGroup(1, slot.paint)
 					pass.setPipeline(pLine)
 					pass.setVertexBuffer(0, slot.geometry.strokes)
-					pass.draw(slot.short ? 6 : 14, slot.count, slot.short ? 100 : 0)
+					pass.draw(4, slot.count)
 				}
 			}
 		},
 		mirror(pass) {
 			Option.zipWith(deferred.mirror, deferred.mirrorBand, (mirrorPipe, bandPipe) => {
-				Option.map(group.active, crowd => crowd.draw(pass, mirrorPipe, bandPipe, Option.none(), 'mirror'))
+				Option.map(group.active, crowd => crowd.draw(pass, mirrorPipe, bandPipe, 'mirror'))
 				for (const slot of list) {
 					if (slot.visible && slot.drawn && !slot.grouped) {
 						bindSlotMesh(pass, slot, mirrorPipe, deferred.mirrorPane, slot.geometry.dim)
@@ -519,16 +507,16 @@ ${shadowShader}`
 		// The scenery and other players have written depth, but he has not.
 		// Only fragments farther away than the wall can leave the flat print.
 		// His normal front faces then cover it wherever he is actually visible.
-		reveal(pass, line) {
+		reveal(pass) {
 			const hero = Option.getOrUndefined(MutableHashMap.get(slots, 0))
 			if (Predicate.isUndefined(hero) || !hero.visible || !hero.inView) return
 			Option.map(deferred.behind, behindPipe => {
 				bindSlotMesh(pass, hero, behindPipe, deferred.pane, hero.geometry.cut)
 			})
-			drawBody(pass, hero, line)
+			drawBody(pass, hero)
 		},
 		shadow(pass) {
-			Option.map(group.active, crowd => crowd.draw(pass, pDepth, pBandDepth, Option.none(), 'shadow'))
+			Option.map(group.active, crowd => crowd.draw(pass, pDepth, pBandDepth, 'shadow'))
 			for (const slot of list) {
 				if (slot.visible && slot.drawn && !slot.grouped) {
 					pass.setBindGroup(1, slot.depth)

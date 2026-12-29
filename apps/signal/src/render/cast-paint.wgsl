@@ -4,6 +4,12 @@ struct Seen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:ve
 // a phone keeps every corner of the picture until the last is known: three colours in twelve bytes, by their roots, so the darks stay fine
 fn tight(c:vec3f)->u32{let q=vec3u(sqrt(clamp(c,vec3f(0.),vec3f(1.)))*vec3f(2047.,2047.,1023.)+.5);return q.x|(q.y<<11u)|(q.z<<22u);}
 fn loose(u:u32)->vec3f{let q=vec3f(f32(u&2047u),f32((u>>11u)&2047u),f32(u>>22u))/vec3f(2047.,2047.,1023.);return q*q;}
+override reflected:bool=false;
+fn projection()->mat4x4f{
+ var vp=frame.viewProj;
+ if(reflected){vp[1]=-vp[1];}
+ return vp;
+}
 @vertex fn body(@builtin(vertex_index) vertex:u32,@location(0) p:vec3f,@location(1) n:vec4f,@location(3) uv:vec2f,@location(4) k:u32)->Seen{
  // Crowds share a draw, not a dye. The first pose records the number of vertices per mesh; single bodies leave it zero.
  let rowSize=u32(bones[TONES+3u].w);
@@ -14,7 +20,7 @@ fn loose(u:u32)->vec3f{let q=vec3f(f32(u&2047u),f32((u>>11u)&2047u),f32(u>>22u))
   let a=bones[row-TONES+6u];let b=bones[row-TONES+7u];let c=bones[row-TONES+8u];
   let at=vec4f(0.,1.5,.03,1.);let d=p-vec3f(dot(a,at),dot(b,at),dot(c,at));
   let g=a.xyz*d.x+b.xyz*d.y+c.xyz*d.z;
-  return Seen(frame.viewProj*vec4f(p,1.),p,n.xyz,vec2f(g.x*1.3/max(.1,length(g.xz)),g.y),vec4u(k,bitcast<u32>(bones[row+4u].w),0u,0u),bones[row+1u].w);
+  return Seen(projection()*vec4f(p,1.),p,n.xyz,vec2f(g.x*1.3/max(.1,length(g.xz)),g.y),vec4u(k,bitcast<u32>(bones[row+4u].w),0u,0u),bones[row+1u].w);
  }
  let ally=bones[row].w>0. && (cloth==2u||cloth==3u||cloth==9u);
  if(ally){
@@ -24,16 +30,9 @@ fn loose(u:u32)->vec3f{let q=vec3f(f32(u&2047u),f32((u>>11u)&2047u),f32(u>>22u))
   let side=select(1.,.58,cloth==3u);
   lit=dye*side;mid=(dye*vec3f(.72,.74,.79))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
  }
- return Seen(frame.viewProj*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
+ return Seen(projection()*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
 }
-const inkBlack=vec3f(.055,.042,.075);
 struct Tone{lit:vec3f,mid:vec3f,dark:vec3f}
-// the table lies in a buffer and is read once a corner: built inside the pixel's program it cost ten times the rest of the figure
-fn pen(p:vec2f,gap:f32,press:f32)->f32{
- let r=p/gap;let n=floor(r.x);let h=noise4(vec2f(n*7.3,floor(r.y*.05+n*.37)*3.1));
- let f=abs(fract(r.x)-.5+(noise4(vec2f(r.y*.07,n)).r-.5)*.3);let w=press*(.35+.9*h.r)*.5;let aa=fwidth(r.x)*.7;
- return (1.-smoothstep(w-aa,w+aa,f))*(1.-smoothstep(.3,.6,aa));
-}
 // The light itself: three flat blues with ragged borders that climb, bright where one looks into the middle.
 fn caged(i:Seen,v:vec3f)->vec3f{
  let t=frame.eye.w;let up=vec2f(i.uv.x,i.uv.y*2.4);
@@ -47,8 +46,8 @@ fn painted(i:Seen)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
  let a=textureSample(art,artSampler,i.uv);let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
  let v=normalize(frame.eye.xyz-i.w);
- if(m==19u){return vec4f(caged(i,v),1.);}
- if(m==22u){return vec4f(solidAir(mix(vec3f(.060,.048,.080),vec3f(.80,.78,.74),step(.5,frame.mode.z)),i.w),1.);} // a pencil line
+ if(m==19u){return vec4f(stitch(caged(i,v),PAPER,i.w),1.);}
+ if(m==22u){return vec4f(mix(PAPER,GRAPHITE,pencil(i.uv.y*95.,0.,distance(i.w,frame.eye.xyz),seed,.82)),1.);}
  let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u||m==30u||m==31u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
@@ -83,50 +82,17 @@ fn painted(i:Seen)->vec4f{
   let w=max(a.a,select(0.,.85,edge==1u));
   c=mix(c,select(mix(t.mid*1.12,t.lit*1.13+.03,mix(.35*half_,1.,sharp)),mix(vec3f(.36,.30,.31),vec3f(.80,.71,.62),mix(.35*half_,1.,sharp)),m==21u),w*select(.62,.35,m==5u||m==4u));
  }else if(edge==1u){c=mix(lit,vec3f(1.,.62,.34),.32)*(.60+.42*open)*(1.+tone*.4);if(m==12u||m==10u||m==18u){c=mid;}}
- // hatching in the shade, along the form
- let shade=(1.-sharp)*(1.-half_*.55);
- let g=i.uv*vec2f(2048.,1024.*high);
- let hatch=pen(vec2f(g.x*.86+g.y*.5,-g.x*.5+g.y*.86),7.5,.30*shade+.10*max(0.,-tone));
- if(m!=1u&&m!=3u&&m!=10u&&m!=12u&&m!=18u){c=mix(c,inkBlack,hatch*select(.17,.15,soft));}
- if(m==3u||m==12u||m==18u){ // looking into an empty garment
-  let deep=smoothstep(.35,-.6,n.y+tone*1.4);c=mix(c,vec3f(.095,.036,.052),deep*.55);
- }
- var ink=smoothstep(.5-fwidth(a.r)*.8-.01,.5+fwidth(a.r)*.8+.01,a.r)*select(1.,0.,edge==1u);
- if(m==3u||m==12u||m==18u){ink*=.55;}
- return vec4f(look(c,t,m,(i.k.x&0x80000000u)!=0u,creamy,sharp,half_,max(ink,0.),a,n,v,i.w,i.clip,g),1.);
-}
-fn grey(c:vec3f)->f32{return dot(c,vec3f(.3,.59,.11));}
-fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a:vec4f,n:vec3f,v:vec3f,w:vec3f,clip:vec4f,g:vec2f)->vec3f{
- let night=frame.mode.z;let rain=frame.mode.y;let wet=max(night,rain);
- let dusk=4.*night*(1.-night);
- var c=c0;
- c*=mix(vec3f(1.),vec3f(.80,.83,.92),rain*(1.-night));
- c=mix(c,c*vec3f(1.05,.80,.72),dusk);
- c=mix(c,c*vec3f(.50,.54,.80)+vec3f(.012,.014,.040),night);
- c+=cageLight(w,n)*(t.mid*.85+.03);
- // rim light of the lamps and the moon keeps the shape off a dark street
- let rim=smoothstep(.62,.80,1.-abs(dot(n,v)))*smoothstep(-.1,.4,dot(n,normalize(vec3f(.72,.45,-.55))));
- c+=rim*night*mix(vec3f(.30,.36,.62),vec3f(.85,.42,.18),smoothstep(-.3,.5,n.x))*.55*select(1.,0.,m==3u||m==12u);
- // The exposed edge of the steel and the crown catch the canyon light.
- if(frame.wind.w>0. && (m==0u || m==1u || m==2u || m==9u)){
-  let sunward=smoothstep(-.25,.39,dot(n,frame.sun.xyz));
-  let catchLight=smoothstep(.57,.84,1.-abs(dot(n,v)));
-  let glint=select(.47*catchLight,.78*max(a.a,catchLight),m<=1u);
-  c+=vec3f(1.,.72,.38)*sunward*glint;
- }
- c=mix(c,inkBlack,ink*.94);
- // The ink sees the brush before the hour: no colour from the light.
- let own=mix(c0,inkBlack,ink*.94);let y=grey(own);
- var print=mix(vec3f(.05,.045,.065),vec3f(.97,.95,.90),smoothstep(.10,.60,y));print=mix(print,vec3f(1.,.20,.07)*(.45+.75*y),smoothstep(.12,.32,own.r-max(own.g,own.b)*1.3)*select(1.,0.,strike[0].w==1.&&m>=10u));
- if(ally){
-  c=mix(c,own,.45*max(night,dusk));
-  print=mix(own,t.lit*(.52+.58*y),.4*(1.-ink)*(1.-creamy));
- }
- // On the practice sheet reserve dye for the mantle, not the waist or steel.
- if(frame.wind.w>0. && (m!=2u || (g.y>=320. && g.y<720.))){
-  print=vec3f(grey(print));
- }
- return solidAir(stitch(c,print,w),w);
+ // Keep the livery only on the mantle. Shading describes planes on
+ // the page, not the darkness of a dye or a baked black contour.
+ let shade=(1.-sharp)*(1.-half_*.61);
+ let q=i.uv*vec2f(6.,3.*high);
+ let hollow=m==3u||m==12u||m==18u;
+ let graphite=shade*.84+select(.0,.46,hollow)+.16*(1.-abs(dot(n,v)));
+ let pigment=gouache(c*.86+vec3f(.107,.095,.086),.64+.35*sharp,i.w)+cageLight(i.w,n)*(t.mid*.85+.03);
+ let mantle=m==2u && (i.uv.y<.3125 || i.uv.y>=.703125);
+ let sheet=select(PAPER*(1.-.25*graphite),mix(PAPER,pigment,.86),mantle && creamy<.5);
+ let hatch=scumble(q,distance(frame.eye.xyz,i.w),graphite);
+ return vec4f(mix(stitch(pigment,sheet,i.w),GRAPHITE,.73*hatch),1.);
 }
 // the sheet is a hole onto a painted place: three layers, one behind the other, in the lower half of his art. uv: 0..1 over the whole window
 // the fire: three tones, drawn anew ten times a second (T goes in steps). p: metres in the window, x from its middle, y up; T 0: it stands still
@@ -161,10 +127,13 @@ fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
 }
 struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32}
 @vertex fn pane(@location(0) p:vec3f,@location(3) uv:vec2f)->Pane{
- return Pane(frame.viewProj*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[0].z+bones[6].z,bones[1].z+bones[7].z,bones[2].z+bones[8].z)),normalize(vec3f(bones[0].x+bones[6].x,bones[1].x+bones[7].x,bones[2].x+bones[8].x)),bones[66].z);
+ return Pane(projection()*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[0].z+bones[6].z,bones[1].z+bones[7].z,bones[2].z+bones[8].z)),normalize(vec3f(bones[0].x+bones[6].x,bones[1].x+bones[7].x,bones[2].x+bones[8].x)),bones[66].z);
 }
-@fragment fn paneFire(i:Pane)->@location(0) vec4f{
- return vec4f(solidAir(through(i.uv,i.e,i.front,i.side,i.time),i.w),1.);}
+fn fire(i:Pane)->vec3f{
+ return stitch(through(i.uv,i.e,i.front,i.side,i.time),PAPER,i.w);
+}
+@fragment fn paneFire(i:Pane)->Sheet{return finishPaint(fire(i),i.w,i.front);}
+@fragment fn echoPane(i:Pane)->@location(0) vec4f{return vec4f(fire(i),1.);}
 // A single dye over the obstruction. The same coverage mask on every
 // triangle keeps the fade even where the arm lies across the chest.
 struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:vec3f}
@@ -173,83 +142,40 @@ struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:v
  let dye=select(vec3f(.92,.19,.075),unpack4x8unorm(u32(bones[241u].w)).zyx,bones[241u].w>0.);
  return Print(frame.viewProj*vec4f(p,1.),dye);
 }
-struct Imprint{@location(0) dye:vec4f,@builtin(sample_mask) mask:u32}
-@fragment fn hiddenInk(i:Print)->Imprint{
+@fragment fn hiddenInk(i:Print)->@location(0) vec4f{
  let tooth=fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))));
- let count=select(u32(frame.me.w*3.48+tooth),4u,frame.me.w>=1.);
- return Imprint(vec4f(i.dye*.86+vec3f(.055,.032,.018),1.),(1u<<count)-1u);
+ if(tooth>=frame.me.w){discard;}
+ return vec4f(i.dye*.86+vec3f(.055,.032,.018),1.);
 }
-@fragment fn figure(i:Seen)->@location(0) vec4f{
+@fragment fn figure(i:Seen)->Sheet{
  // Dry flecks remain on the paper when the ally's line is gone.
  let colour=painted(i);
  if(i.fade>0. && fract(52.982*fract(dot(floor(i.clip.xy),vec2f(.06711056,.00583715))))<i.fade){discard;}
- return colour;
+ return finishPaint(colour.rgb,i.w,normalize(i.n));
 }
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i).rgb,1.);}
-// ---- the outline: pushed out along the seams' shared normals, swelling and starving like a nib
-struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) j:f32,@location(2) lit:f32}
-fn inInk(w:vec3f)->bool{return frame.zone.z>0.&&distance(w.xz,frame.zone.xy)<frame.zone.z;}
-@vertex fn contour(@location(0) p:vec3f,@location(1) n:vec4f,@location(2) h:vec4f)->Rim{
- // What is only drawn has paper behind its lines, wider from afar and never before them.
- if(n.w<-.9){let d=distance(frame.eye.xyz,p);return Rim(frame.viewProj*vec4f(p+h.xyz*.017*clamp(d/5.,1.,2.4)+(p-frame.eye.xyz)/d*.06,1.),p,-1.,1.);}
- let P=frame.viewProj*vec4f(p,1.);let Q=frame.viewProj*vec4f(p+h.xyz*.02,1.);
- let s=(Q.xy*P.w-P.xy*Q.w)*frame.screen.xy;let d=distance(frame.eye.xyz,p);
- let j=n.w;
- let width=select(1.15,2.05,frame.edition.y>1.)*frame.screen.z*h.w*clamp(3.9/d,.34,1.35)*(.42+1.25*j);
- let out=s/max(length(s),1e-5);var wide=width;var lit=0.;
- if(inInk(p)){ // where the sun stands on the picture, or straight up when it is behind the lens or before it
-  let S=frame.viewProj*vec4f(p+frame.sun.xyz*.05,1.);var to=(S.xy*P.w-P.xy*S.w)*frame.screen.xy;to=to/max(length(to),1e-5)+vec2f(0.,.55);
-  lit=smoothstep(.05,.5,dot(out,normalize(to)));wide=mix(width,max(width*1.25,1.6*frame.screen.z),lit);
- }
- return Rim(P+vec4f(out*wide*2./frame.screen.xy*P.w,.00025*P.w,0.),p,j,lit);
-}
-@fragment fn contourInk(i:Rim)->@location(0) vec4f{
- if(i.j<-.5){return vec4f(solidAir(mix(vec3f(.95,.90,.79),vec3f(.105,.10,.17),step(.5,frame.mode.z)),i.w),1.);}
- if(frame.edition.y>1.&&i.j<.11){discard;}
- return vec4f(solidAir(mix(inkBlack,vec3f(.97,.95,.90),smoothstep(.35,.6,i.lit)),i.w),1.);
-}
-// ---- drawn edges of the solids, with overshoot
-struct Pen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) a:vec3f}
 fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u],p),dot(bones[b*3u+2u],p));}
-@vertex fn crease(@location(0) s:vec3f,@location(1) e:vec3f,@location(2) n1:vec3f,@location(3) n2:vec3f,@location(4) q:vec2f,@location(5) bb:u32,@builtin(vertex_index) ix:u32)->Pen{
- let b=bb&63u;if(bb>63u&&bones[60].y<.9){return Pen(vec4f(2.,2.,2.,1.),vec3f(0.),vec3f(0.));} // the paper arm's
+@vertex fn crease(@location(0) s:vec3f,@location(1) e:vec3f,@location(2) n1:vec3f,@location(3) n2:vec3f,@location(4) q:vec2f,@location(5) bb:u32,@builtin(vertex_index) ix:u32)->Sweep{
+ let b=bb&63u;
+ if(bb>63u&&bones[60].y<.9){return blank();}
  let A=turn(b,vec4f(s,1.));let B=turn(b,vec4f(e,1.));let L=frame.eye.xyz-(A+B)*.5;
  let f1=dot(turn(b,vec4f(n1,0.)),L)>0.;let f2=dot(turn(b,vec4f(n2,0.)),L)>0.;
- if(!f1&&!f2){return Pen(vec4f(2.,2.,2.,1.),A,vec3f(0.));}
- let len=length(B-A);let dir=(B-A)/len;let gap=noise4(vec2f(q.x*3.1,q.x*7.7)).r;
- let over=min(.012,len*.14)*(gap*2.-.55);
- let tall=len/length(L)*length(vec3f(frame.viewProj[0].y,frame.viewProj[1].y,frame.viewProj[2].y))*.5;let kept=mix(1.,smoothstep(.0059,.0095,tall),smoothstep(4.2,5.2,length(L)));
- if(kept<=0.){return Pen(vec4f(2.,2.,2.,1.),A,vec3f(0.));}
- let x=mix(-over,len+over,select(f32(ix/2u)/6.,f32(ix/2u-50u)/2.,ix>=100u));let p=A+dir*x;let D=length(frame.eye.xyz-p);
- let z=p+(frame.eye.xyz-p)/D*(.0035+.0012*D);
- var P=frame.viewProj*vec4f(z,1.);let Q=frame.viewProj*vec4f(z+dir*.02*D,1.);
- let sc=(Q.xy/Q.w-P.xy/P.w)*frame.screen.xy;let pr=vec2f(-sc.y,sc.x)/max(1e-4,length(sc));
- let r=noise4(vec2f(x*19.+q.x*17.,q.x*5.3)).r;let end=min(x+over,len+over-x)/max(.02,len*.4);
- let w=select(.85,1.45,frame.edition.y>1.)*frame.screen.z*q.y*select(.85,1.1,f1!=f2)*clamp(3.9/D,.30,1.3)*(.35+1.2*r)*mix(.2,1.,smoothstep(0.,1.,end));
- let off=(noise4(vec2f(x*11.+q.x*17.,q.x*3.3+40.)).r-.5)*1.4*frame.screen.z*clamp(3.9/D,.3,1.2);
- let side=(f32(ix%2u)*2.-1.)*(w*kept*.5+.75);
- P=vec4f(P.xy+pr*(off+side)*2./frame.screen.xy*P.w,P.zw);
- return Pen(P,p,vec3f(side,w*kept*.5,r));
-}
-@fragment fn creaseInk(i:Pen)->@location(0) vec4f{
- return vec4f(solidAir(inkBlack,i.w),clamp(i.a.y-abs(i.a.x)+.5,0.,1.)*.92);
+ if(!f1&&!f2){return blank();}
+ return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix);
 }
 // ---- the ribbons that hold it all together
-@vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,frame.viewProj);}
-@fragment fn ribbonInk(i:Band)->@location(0) vec4f{
+@vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,projection());}
+fn cloth(i:Band)->vec3f{
  let u=i.st.x;let s=i.st.y;let seed=f32(i.id&255u)*13.7;
  let dry=noise4(vec2f(u*5.+seed,s*13.+seed)).r;let nick=noise4(vec2f(u*38.+seed,sign(s)*9.+seed)).g;
  if(abs(s)>1.-.20*smoothstep(.74,.86,nick)){discard;}
  let loose=select(0.,1.,(i.id&255u)>5u);
  let away=smoothstep(mix(.955,.86,loose),1.,u);if(dry<away*1.1-.16){discard;}
  let near=1.-smoothstep(0.,.035,u);if(dry<near*.9-.2){discard;}
- let night=frame.mode.z;let nn=i.n*sign(dot(i.n,frame.eye.xyz-i.w));let facing=dot(nn,frame.sun.xyz);
- // one flat ink, one broad cooler plane where the band turns to the light, a dry lip
- let plane=smoothstep(.02,.06,facing*.5+.32*sin(u*17.+seed)-.30+.16*(dry-.5));
- var c=ribbonBlack(plane);
- if(i.id>=256u){c=unpack4x8unorm(i.id>>8u).zyx*mix(.44,1.,plane);}
- let drag=smoothstep(.66,.72,noise4(vec2f(u*3.5+seed,s*8.+seed*2.)).b)*smoothstep(.25,.7,abs(s));
- c=mix(c,vec3f(.215,.198,.258),drag*.55*plane);
- c=mix(c,vec3f(.50,.55,.80),smoothstep(.86,.94,abs(s))*step(.45,dry)*night*.55);
- return vec4f(solidAir(stitch(c,mix(c,vec3f(.03),.5),i.w),i.w),1.);
+ let face=abs(dot(i.n,frame.sun.xyz));
+ let base=select(ribbonBlack(face),unpack4x8unorm(i.id>>8u).zyx,i.id>=256u);
+ let lip=pencil(u*128.,(1.-abs(s))/max(.001,fwidth(s)),distance(i.w,frame.eye.xyz),seed,.94);
+ return drawing(gouache(base,face,i.w),i.w,vec2f(u,s*.12),.76,lip);
 }
+@fragment fn ribbonInk(i:Band)->Sheet{return finishPaint(cloth(i),i.w,i.n);}
+@fragment fn echoBand(i:Band)->@location(0) vec4f{return vec4f(cloth(i),1.);}

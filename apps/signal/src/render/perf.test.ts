@@ -19,16 +19,16 @@ function writeTimestampNs(words: Uint32Array, queryIndex: number, ns: number) {
 
 describe('hardware timestamp decoding', () => {
 	it('decodes per-pass buckets and skips unwritten passes across 64-bit timestamps', () => {
-		const queriesPerPicture = 8 * 2
+		const queriesPerPicture = 7 * 2
 		const words = new Uint32Array(2 * queriesPerPicture * 2)
 		const masks = new Uint32Array(2)
 
-		// Picture 0: SunShade (1.5 ms), Air (0.5 ms), Mirror (0.8 ms), Main (1.4 ms), scene (1.6 ms), bloom (0.2 ms)
+		// Picture 0: SunShade (1.5 ms), Skin (0.5 ms), Mirror (0.8 ms), Main (1.4 ms), scene (1.6 ms), bloom (0.2 ms)
 		// Base timestamp above 2^32 ns (~5 s) to exercise 64-bit split arithmetic.
 		const baseNs = 5_000_000_000
 		const entries: readonly (readonly [number, number, number])[] = [
 			[GpuPass.SunShade, baseNs, baseNs + 1_500_000],
-			[GpuPass.Air, baseNs + 1_600_000, baseNs + 2_100_000],
+			[GpuPass.Skin, baseNs + 1_600_000, baseNs + 2_100_000],
 			[GpuPass.Mirror, baseNs + 2_100_000, baseNs + 2_900_000],
 			[GpuPass.LagoonScene, baseNs + 3_000_000, baseNs + 4_600_000],
 			[GpuPass.LagoonBloom, baseNs + 4_600_000, baseNs + 4_800_000],
@@ -40,9 +40,9 @@ describe('hardware timestamp decoding', () => {
 			writeTimestampNs(words, passId * 2, entry[1])
 			writeTimestampNs(words, Number.increment(passId * 2), entry[2])
 		}
-		// Write garbage into an unmarked pass (Skin) to prove mask filtering ignores stale slots.
-		writeTimestampNs(words, GpuPass.Skin * 2, baseNs)
-		writeTimestampNs(words, Number.increment(GpuPass.Skin * 2), baseNs + 99_000_000)
+		// Write garbage into an unmarked pass (MovingShadow) to prove mask filtering ignores stale slots.
+		writeTimestampNs(words, GpuPass.MovingShadow * 2, baseNs)
+		writeTimestampNs(words, Number.increment(GpuPass.MovingShadow * 2), baseNs + 99_000_000)
 
 		// Picture 1: two passes in the same shadow bucket (SunShade 0.7 ms + MovingShadow 0.3 ms)
 		const p1Base = queriesPerPicture

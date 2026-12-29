@@ -4,127 +4,37 @@ import {MutableRef, Number, Predicate} from 'effect'
 import {f32, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-// Exact settled dusk palette from lab/kept/89-renderer/index.js.
-const DUSK: LightPalette = {
-	uC0: [1, 0.69, 0.478],
-	uC1: [0.425, 0.203, 0.326],
-	uDeep: [0.122, 0.087, 0.191],
-	uFog: [0.763, 0.393, 0.313],
-	uInkC: [0.079, 0.057, 0.118],
-	uS0: [0.18, 0.134, 0.32],
-	uS1: [1, 0.456, 0.228],
-	uS2: [1, 0.73, 0.318],
-	uShade: [0.353, 0.252, 0.385],
-	uSunC: [1, 0.493, 0.244]
-}
-
-// Exact 4-entry book [day, dayRain, moon, moonRain] from lab/style/assets/map.json.
-const PALETTE_BOOK: readonly [LightPalette, LightPalette, LightPalette, LightPalette] = [
-	{
-		uC0: [1, 0.9803921568627451, 0.9411764705882353],
-		uC1: [0.8470588235294118, 0.7647058823529411, 0.6588235294117647],
-		uDeep: [0.16470588235294117, 0.1411764705882353, 0.25098039215686274],
-		uFog: [0.9254901960784314, 0.8235294117647058, 0.6980392156862745],
-		uInkC: [0.09019607843137255, 0.07058823529411765, 0.12156862745098039],
-		uS0: [0.9411764705882353, 0.8941176470588236, 0.8],
-		uS1: [0.9137254901960784, 0.7254901960784313, 0.5490196078431373],
-		uS2: [1, 0.2901960784313726, 0.10980392156862745],
-		uShade: [0.4980392156862745, 0.4666666666666667, 0.5882352941176471],
-		uSunC: [1, 0.9568627450980393, 0.8627450980392157]
-	},
-	{
-		uC0: [0.6078431372549019, 0.615686274509804, 0.6705882352941176],
-		uC1: [0.3568627450980392, 0.36470588235294116, 0.4627450980392157],
-		uDeep: [0.13725490196078433, 0.12941176470588237, 0.22745098039215686],
-		uFog: [0.6274509803921569, 0.6352941176470588, 0.6901960784313725],
-		uInkC: [0.09019607843137255, 0.07058823529411765, 0.12156862745098039],
-		uS0: [0.33725490196078434, 0.35294117647058826, 0.4470588235294118],
-		uS1: [0.6039215686274509, 0.6078431372549019, 0.6588235294117647],
-		uS2: [0.8117647058823529, 0.8156862745098039, 0.8235294117647058],
-		uShade: [0.4, 0.403921568627451, 0.4980392156862745],
-		uSunC: [0.8745098039215686, 0.8823529411764706, 0.8941176470588236]
-	},
-	{
-		uC0: [0.2, 0.17647058823529413, 0.34509803921568627],
-		uC1: [0.10588235294117647, 0.09019607843137255, 0.20392156862745098],
-		uDeep: [0.050980392156862744, 0.043137254901960784, 0.11764705882352941],
-		uFog: [0.16862745098039217, 0.15294117647058825, 0.3215686274509804],
-		uInkC: [0.09019607843137255, 0.07058823529411765, 0.12156862745098039],
-		uS0: [0.050980392156862744, 0.043137254901960784, 0.12156862745098039],
-		uS1: [0.16862745098039217, 0.1411764705882353, 0.3137254901960784],
-		uS2: [0.9098039215686274, 0.8941176470588236, 0.9568627450980393],
-		uShade: [0.1411764705882353, 0.13725490196078433, 0.2980392156862745],
-		uSunC: [0.43529411764705883, 0.4980392156862745, 0.6901960784313725]
-	},
-	{
-		uC0: [0.23921568627450981, 0.22745098039215686, 0.3607843137254902],
-		uC1: [0.11372549019607843, 0.10196078431372549, 0.20392156862745098],
-		uDeep: [0.047058823529411764, 0.043137254901960784, 0.10980392156862745],
-		uFog: [0.20784313725490197, 0.2, 0.32941176470588235],
-		uInkC: [0.09019607843137255, 0.07058823529411765, 0.12156862745098039],
-		uS0: [0.06666666666666667, 0.06274509803921569, 0.12156862745098039],
-		uS1: [0.2, 0.18823529411764706, 0.30980392156862746],
-		uS2: [0.7254901960784313, 0.7215686274509804, 0.8],
-		uShade: [0.14901960784313725, 0.14901960784313725, 0.2901960784313726],
-		uSunC: [0.43137254901960786, 0.47058823529411764, 0.6588235294117647]
-	}
-]
-
-const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
-	'uSunC',
-	'uShade',
-	'uDeep',
-	'uFog',
-	'uS0',
-	'uS1',
-	'uS2',
-	'uC0',
-	'uC1',
-	'uInkC'
-]
-
 // Numbers in what all the shaders share about one picture.
 export const FRAME = 352
-
-type LightPalette = {
-	readonly uC0: Vec3
-	readonly uC1: Vec3
-	readonly uDeep: Vec3
-	readonly uFog: Vec3
-	readonly uInkC: Vec3
-	readonly uS0: Vec3
-	readonly uS1: Vec3
-	readonly uS2: Vec3
-	readonly uShade: Vec3
-	readonly uSunC: Vec3
-}
 
 export function fillLight(options: {
 	readonly fog?: number
 	readonly frame: Float32Array
 	readonly night: number
-	readonly palette: Float32Array
 	readonly rain: number
 	readonly sun: readonly [azimuth: number, height: number]
 }) {
 	const heat = Math.sin(Math.PI * options.night) ** 2
-	const [day, dayRain, moon, moonRain] = PALETTE_BOOK
-	forRange(0, PALETTE_ORDER.length, slot => {
-		const key = PALETTE_ORDER[slot]
-		if (Predicate.isUndefined(key)) return
-		const n = 64 + slot * 4
-		const weight = heat * (1 - options.rain * (n < 80 ? 0.22 : 0.15))
-		forRange(0, 3, channel => {
-			const blended = lerp(
-				lerp(day[key][channel] ?? 0, dayRain[key][channel] ?? 0, options.rain),
-				lerp(moon[key][channel] ?? 0, moonRain[key][channel] ?? 0, options.rain),
-				options.night
-			)
-			const value = lerp(blended, DUSK[key][channel] ?? 0, weight)
-			if (n < 80) options.frame.set([value], n + channel)
-			else options.palette.set([value], n + channel - 80)
-		})
-	})
+	// One set of pigments. Only the incident light, bounce and air change.
+	const night = Number.max(0, Number.decrement(options.night * 2))
+
+	options.frame.set(
+		[
+			1.06 + 0.29 * heat - 0.46 * night - 0.15 * options.rain,
+			1 - 0.1 * heat - 0.32 * night - 0.09 * options.rain,
+			0.91 - 0.27 * heat - 0.07 * night,
+			0,
+			0.55 - 0.09 * heat - 0.23 * night,
+			0.62 - 0.18 * heat - 0.26 * night,
+			0.74 - 0.18 * heat - 0.19 * night,
+			0
+		],
+		64
+	)
+	options.frame.set(
+		[0.75 + 0.11 * heat - 0.5 * night, 0.82 - 0.16 * heat - 0.53 * night, 0.86 - 0.24 * heat - 0.44 * night],
+		76
+	)
 	const [theta, height] = options.sun
 	const damp = lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)
 	options.frame.set(
