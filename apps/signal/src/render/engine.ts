@@ -719,13 +719,7 @@ function drawTerrainArea(options: {
 		const batch = {pigment: -1, start: options.ranges.start()}
 		forRange(0, layer.draws.length, drawIdx => {
 			const q = layer.draws[drawIdx]
-			if (
-				Predicate.isUndefined(q) ||
-				!(options.phase === 1 ? options.sunState.visible(q) : q.visible) ||
-				q.count <= 0
-			) {
-				return
-			}
+			if (Predicate.isUndefined(q) || q.count <= 0 || !options.sunState.visibleFor(options.phase, q)) return
 			const dist = MutableRef.make(0)
 			if (
 				!Option.match(q.c, {

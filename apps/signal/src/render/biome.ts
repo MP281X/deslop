@@ -24,7 +24,7 @@ const BIOME_STOPS: readonly [BiomeStop, BiomeStop, BiomeStop, BiomeStop] = [
 			mist: [0.89, 0.83, 0.77],
 			mistBase: 0,
 			mistDensity: 0.5,
-			reflectWeight: 0.42,
+			reflectWeight: 0.62,
 			sunWarmth: 0.28,
 			waterClarity: 1.65,
 			waterHigh: [0.22, 0.75, 0.72],
@@ -51,7 +51,7 @@ const BIOME_STOPS: readonly [BiomeStop, BiomeStop, BiomeStop, BiomeStop] = [
 			mist: [0.78, 0.86, 0.84],
 			mistBase: 2,
 			mistDensity: 0.58,
-			reflectWeight: 0.46,
+			reflectWeight: 0.68,
 			sunWarmth: 0.34,
 			waterClarity: 1.9,
 			waterHigh: [0.28, 0.8, 0.74],
@@ -78,7 +78,7 @@ const BIOME_STOPS: readonly [BiomeStop, BiomeStop, BiomeStop, BiomeStop] = [
 			mist: [0.58, 0.56, 0.78],
 			mistBase: 14,
 			mistDensity: 0.7,
-			reflectWeight: 0.52,
+			reflectWeight: 0.76,
 			sunWarmth: 0.32,
 			waterClarity: 1.35,
 			waterHigh: [0.3, 0.48, 0.64],
@@ -105,7 +105,7 @@ const BIOME_STOPS: readonly [BiomeStop, BiomeStop, BiomeStop, BiomeStop] = [
 			mist: [0.85, 0.78, 0.75],
 			mistBase: 0,
 			mistDensity: 0.74,
-			reflectWeight: 0.44,
+			reflectWeight: 0.65,
 			sunWarmth: 0.36,
 			waterClarity: 1.5,
 			waterHigh: [0.34, 0.62, 0.68],
@@ -209,12 +209,12 @@ export function fillBiome(options: {
 	)
 	const mid = lerpVec3(
 		lerpVec3(b.mid, [b.mid[0] * 0.96, b.mid[1] * 0.82, b.mid[2] * 1.04], dusk),
-		[0.34, 0.4, 0.68],
+		[0.44, 0.5, 0.78],
 		coolMoon
 	)
 	const dark = lerpVec3(
 		lerpVec3(b.dark, [b.dark[0] * 0.9, b.dark[1] * 0.78, b.dark[2] * 1.08], dusk),
-		[0.18, 0.19, 0.38],
+		[0.28, 0.3, 0.52],
 		coolMoon
 	)
 	const mist = lerpVec3(
@@ -225,7 +225,7 @@ export function fillBiome(options: {
 	const waterLow = lerpVec3(lerpVec3(b.waterLow, [0.09, 0.08, 0.19], dusk * 0.75), [0.03, 0.06, 0.14], coolMoon)
 	const waterMid = lerpVec3(lerpVec3(b.waterMid, [0.24, 0.19, 0.32], dusk * 0.75), [0.06, 0.14, 0.25], coolMoon)
 	const waterHigh = lerpVec3(lerpVec3(b.waterHigh, [0.48, 0.35, 0.42], dusk * 0.7), [0.14, 0.24, 0.38], coolMoon)
-	const foam = lerpVec3(lerpVec3(b.foam, [0.96, 0.7, 0.48], dusk * 0.7), [0.46, 0.54, 0.7], coolMoon)
+	const foam = lerpVec3(lerpVec3(b.foam, [0.96, 0.7, 0.48], dusk * 0.7), [0.24, 0.3, 0.44], coolMoon)
 	const foliage = lerpVec3(lerpVec3(b.foliage, [1, 0.58, 0.26], dusk * 0.65), [0.24, 0.46, 0.62], coolMoon)
 
 	// Blend biome ink hue subtly into slot 5 (line).
@@ -240,9 +240,9 @@ export function fillBiome(options: {
 	options.palette.set([...dark, b.aoStrength * (1 - rain * 0.15)], 32)
 	options.palette.set([...b.bounce, b.mistBase], 36)
 	options.palette.set([...mist, b.mistDensity + rain * 0.22], 40)
-	options.palette.set([...waterLow, b.waterClarity], 44)
-	options.palette.set([...waterMid, b.foamReach], 48)
-	options.palette.set([...waterHigh, clamp(b.reflectWeight + rain * 0.16)], 52)
-	options.palette.set([...foam, b.waterfallGlow], 56)
+	options.palette.set([...waterLow, clamp(b.reflectWeight + rain * 0.16)], 44)
+	options.palette.set([...waterMid, b.waterClarity], 48)
+	options.palette.set([...waterHigh, b.waterfallGlow], 52)
+	options.palette.set([...foam, b.foamReach], 56)
 	options.palette.set([...foliage, b.foliageGlow * (1 - rain * 0.45)], 60)
 }

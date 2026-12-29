@@ -52,6 +52,7 @@ function runDepthPass(options: {
 
 export class Sun {
 	private readonly lit = new WeakSet<{readonly visible: boolean}>()
+	private readonly farLit = new WeakSet<{readonly visible: boolean}>()
 	private current: Anchor = [Infinity, 0, 0, 0, 0, 0]
 	private farCurrent: Anchor = [Infinity, 0, 0, 0, 0, 0]
 	private revision = -1
@@ -211,14 +212,27 @@ export class Sun {
 		return this.farPart === ALL || this.farPart === 0
 	}
 
-	// Freeze tree LOD for all four pieces, even when a player crosses
-	// the boundary between the close tree and its travelling shape.
+	// Freeze tree/terrain LOD across all four near passes and eight far passes.
 	visible(run: {readonly visible: boolean}) {
 		if (this.refresh) {
 			if (run.visible) this.lit.add(run)
 			else this.lit.delete(run)
 		}
 		return this.lit.has(run)
+	}
+
+	farVisible(run: {readonly visible: boolean}) {
+		if (this.farRefresh) {
+			if (run.visible) this.farLit.add(run)
+			else this.farLit.delete(run)
+		}
+		return this.farLit.has(run)
+	}
+
+	visibleFor(phase: number, run: {readonly visible: boolean}) {
+		if (phase === 1) return this.visible(run)
+		if (phase === 7) return this.farVisible(run)
+		return run.visible
 	}
 
 	private turn(encoder: GPUCommandEncoder) {

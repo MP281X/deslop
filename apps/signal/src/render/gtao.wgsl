@@ -161,7 +161,7 @@ fn loadHalfZ(coord: vec2i, dims: vec2i) -> f32 {
 	if (z0 > 135.) { return vec4f(base.rgb, 1.); }
 
 	let halfDims = vec2i(textureDimensions(halfDepthTex));
-	let fCoord = (pos.xy - 0.5) * 0.5 - 0.5;
+	let fCoord = (pos.xy - 0.5) * 0.5;
 	let baseC = vec2i(floor(fCoord));
 	let frac = clamp(fCoord - vec2f(baseC), vec2f(0.), vec2f(1.));
 	let invSigma = 1. / (0.05 * z0 + 0.06);
@@ -174,12 +174,12 @@ fn loadHalfZ(coord: vec2i, dims: vec2i) -> f32 {
 			let wx = select(1. - frac.x, frac.x, dx == 1);
 			let wy = select(1. - frac.y, frac.y, dy == 1);
 			let z = textureLoad(halfDepthTex, c, 0).r;
-			let w = wx * wy * exp(-abs(z - z0) * invSigma) + 1e-5;
+			let w = wx * wy * exp(-abs(z - z0) * invSigma);
 			sum += textureLoad(aoTex, c, 0).r * w;
 			wSum += w;
 		}
 	}
-	let ao = clamp(sum / max(wSum, 1e-4), 0.24, 1.);
+	let ao = select(1., clamp(sum / wSum, 0.24, 1.), wSum > 1e-4);
 
 	// Respect ink-world critical hit mode: keep crisp dark ink creases without tinting paper grey.
 	let paintShare = clamp(frame.mode.x, 0., 1.);

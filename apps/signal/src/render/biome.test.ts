@@ -36,5 +36,12 @@ describe('biome material palettes', () => {
 		fillBiome({metres: 470, night: 0.5, palette, rain: 0})
 		assert.isAbove(f32(palette, 24), f32(palette, 26))
 		assert.isAbove(f32(palette, 34), f32(palette, 33))
+		// Water .w uniform slots match WGSL: waterLow.w=reflectWeight, waterMid.w=waterClarity, waterHigh.w=waterfallGlow, foam.w=foamReach.
+		const refBiome = biomeAt(105)
+		fillBiome({metres: 105, night: 0, palette, rain: 0})
+		assert.closeTo(f32(palette, 47), refBiome.reflectWeight, 1e-5)
+		assert.closeTo(f32(palette, 51), refBiome.waterClarity, 1e-5)
+		assert.closeTo(f32(palette, 55), refBiome.waterfallGlow, 1e-5)
+		assert.closeTo(f32(palette, 59), refBiome.foamReach, 1e-5)
 	})
 })

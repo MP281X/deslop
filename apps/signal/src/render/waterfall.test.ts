@@ -6,16 +6,16 @@ import {noFaces} from './faces.ts'
 import type {StretchRenderBody} from './streams.ts'
 import {detectWaterfalls} from './waterfall.ts'
 
-function packVertex(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+function packVertex(pos: readonly [number, number, number], normal: readonly [number, number, number], id = 0) {
 	const buf = new ArrayBuffer(32)
 	const f = new Float32Array(buf)
 	const i8 = new Int8Array(buf)
-	f[0] = x
-	f[1] = y
-	f[2] = z
-	i8[12] = Number.round(nx * 127, 0)
-	i8[13] = Number.round(ny * 127, 0)
-	i8[14] = Number.round(nz * 127, 0)
+	const u32 = new Uint32Array(buf)
+	f.set(pos, 0)
+	i8[12] = Number.round(normal[0] * 127, 0)
+	i8[13] = Number.round(normal[1] * 127, 0)
+	i8[14] = Number.round(normal[2] * 127, 0)
+	u32[7] = id
 	return new Uint8Array(buf)
 }
 
@@ -31,16 +31,19 @@ function concatBytes(chunks: readonly Uint8Array[]) {
 }
 
 describe('waterfall detection', () => {
-	it('finds steep coastal cliffs facing water and ignores flat inland terrain', () => {
+	it('finds steep coastal cliffs facing water and ignores flat inland terrain and tree crowns', () => {
 		const landVerts = concatBytes([
 			// Steep cliff facing +Z toward water at y = 10
-			packVertex(0, 10, 0, 0, 0.05, 0.99),
-			packVertex(1, 10, 0, 0, 0.05, 0.99),
+			packVertex([0, 10, 0], [0, 0.05, 0.99]),
+			packVertex([1, 10, 0], [0, 0.05, 0.99]),
+			// Tree-crown wash (4096) and backing (2048) near water must be ignored
+			packVertex([48, 12, 0], [0, 0.05, 0.99], 4096),
+			packVertex([49, 12, 0], [0, 0.05, 0.99], 2048),
 			// Flat ground should never spawn a waterfall
-			packVertex(5, 10, 0, 0, 1, 0),
-			packVertex(6, 10, 0, 0, 1, 0)
+			packVertex([5, 10, 0], [0, 1, 0]),
+			packVertex([6, 10, 0], [0, 1, 0])
 		])
-		const waterVerts = concatBytes([packVertex(0, 0, 8, 0, 1, 0), packVertex(2, 0, 10, 0, 1, 0)])
+		const waterVerts = concatBytes([packVertex([0, 0, 8], [0, 1, 0]), packVertex([2, 0, 10], [0, 1, 0])])
 		const body: StretchRenderBody = {
 			layers: [
 				{draws: [], faces: noFaces(), index: Option.none(), kind: 'land', vertex: landVerts},
@@ -60,7 +63,7 @@ describe('waterfall detection', () => {
 	})
 
 	it('returns empty when stretch has no open water', () => {
-		const landVerts = concatBytes([packVertex(0, 12, 0, 0, 0, 1)])
+		const landVerts = concatBytes([packVertex([0, 12, 0], [0, 0, 1])])
 		const body: StretchRenderBody = {
 			layers: [{draws: [], faces: noFaces(), index: Option.none(), kind: 'land', vertex: landVerts}],
 			light: Option.none(),

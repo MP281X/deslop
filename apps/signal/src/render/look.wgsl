@@ -2701,7 +2701,11 @@ fn joinRif(given:Surface)->vec4f{
  }
  c=mix(c,lum(c)*vec3f(.78,.89,1.)+.04,wet*.60);
  c=air(c,i.w);
- if(!paintOnly&&rent<.63){c=stitchAt(c,mix(vec3f(.034,.026,.057),vec3f(1.),max(foam,max(crest,glint))));}
+ if(!paintOnly&&rent<.63){
+  let inkBand=mix(vec3f(.055,.048,.075),vec3f(.36,.35,.38),trough*.82);
+  let inkWater=mix(inkBand,vec3f(.96,.95,.93),clamp(max(foam,max(crest*.85,glint)),0.,1.));
+  c=stitchAt(c,inkWater);
+ }
  return vec4f(c,1.);
 }
 
@@ -2757,6 +2761,8 @@ fn tideLine(w:vec3f,c:vec4f)->vec4f{return tideAt(w,c,0.);}
 fn tideAt(w:vec3f,c:vec4f,wall:f32)->vec4f{
  let y=w.y+frame.focal.w;
  if(y<0.||y>.54||abs(frame.focal.w)>.6){return c;}
+ let nearFade=1.-smoothstep(22.,58.,distance(frame.eye.xyz,w));
+ if(nearFade<=.001){return c;}
  let a=noise4(w.xz*.78+frame.eye.w*.092).rgb;let lap=.045*sin(frame.eye.w*.83+dot(w.xz,vec2f(.19,.31))+4.*a.y);
  let b=noise4(w.xz*5.7).rg;
  let crest=max(.012,.05+.14*a.x+.071*(b.x-.5)+lap);
@@ -2764,10 +2770,10 @@ fn tideAt(w:vec3f,c:vec4f,wall:f32)->vec4f{
  let width=.012+.067*a.z*a.z+.030*wall;
  let line=1.-smoothstep(width*.33,width+.55*fwidth(y),abs(y-crest));
  let echo=1.-smoothstep(.003,.028+.45*fwidth(y),abs(y-crest*.28));
- let torn=max(line*smoothstep(.42,.60,a.y+.36*(b.y-.5)+.17*wall),echo*smoothstep(.51,.68,a.z+.19*sin(frame.eye.w*1.25+w.x+w.z))*.83);
+ let torn=max(line*smoothstep(.42,.60,a.y+.36*(b.y-.5)+.17*wall),echo*smoothstep(.51,.68,a.z+.19*sin(frame.eye.w*1.25+w.x+w.z))*.83)*nearFade;
  var pale=pal.foam.rgb;
  pale=air(mix(pale,lum(pale)*vec3f(.78,.89,1.)+.04,select(frame.mode.y,0.,clearSky)*.66),w);
- return vec4f(mix(c.rgb*(1.-.37*wash),mix(vec3f(1.),pale,here),torn),1.);
+ return vec4f(mix(c.rgb*(1.-.37*wash*nearFade),mix(vec3f(1.),pale,here),torn),1.);
 }
 struct Twig{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) leaf:vec4f,@location(3) @interpolate(flat) kind:u32}
 struct Sprig{@location(0) root:vec4f,@location(1) form:vec4f}

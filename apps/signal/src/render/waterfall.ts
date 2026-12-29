@@ -66,11 +66,14 @@ export function detectWaterfalls(body: StretchRenderBody): readonly WaterfallShe
 		Array.flatMap(layer => {
 			const bytes = asBytes(layer.vertex)
 			const floats = new Float32Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 4))
+			const ids = new Uint32Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 4))
 			const signed = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 			return pipe(
 				Math.ceil(Math.floor(floats.length / 8) / 2),
 				Array.makeBy(step => step * 2),
 				Array.filterMap(i => {
+					// Skip tree-crown wash (4096) and dark crown backing (2048) geometry packed into land layers.
+					if (Math.floor((ids[i * 8 + 7] ?? 0) / 2048) % 4 !== 0) return Result.failVoid
 					const ny = (signed[i * 32 + 13] ?? 127) / 127
 					if (Math.abs(ny) > 0.36) return Result.failVoid
 					const nxRaw = (signed[i * 32 + 12] ?? 0) / 127

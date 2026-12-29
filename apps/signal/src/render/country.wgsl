@@ -17,13 +17,15 @@ fn postcardInk(uv:vec2f,id:u32,w:vec3f)->vec3f{
  let t=textureSampleLevel(postcard,coreRepeat,uv,0.);
  if(t.a<.42){discard;}
  let late=smoothstep(.04,.51,frame.mode.z);
+ let night=smoothstep(.55,.95,frame.mode.z);
  let lamp=t.r>.95&&t.b<.51&&t.g>.68;
- let glaze=mix(vec3f(1.),vec3f(.79,.55,.63),late);
- let haze=mix(vec3f(.98,.75,.57),vec3f(.92,.44,.28),late);
+ let glaze=mix(mix(vec3f(1.),vec3f(.79,.55,.63),late),vec3f(.24,.26,.44),night);
+ let duskHaze=mix(vec3f(.98,.75,.57),vec3f(.92,.44,.28),late);
+ let haze=mix(duskHaze,mix(frame.fog.rgb,pal.mist.rgb,.60),night);
  let foot=1.-smoothstep(0.,38.,w.y);
  let dark=t.r<.61;
  var col=t.rgb*glaze;
- if(id==11u){col=mix(t.rgb,t.rgb*vec3f(.86,.49,.5),late);col=mix(col,haze,.79*foot*foot);}
+ if(id==11u){col=mix(t.rgb,t.rgb*mix(vec3f(.86,.49,.5),vec3f(.26,.28,.48),night),late);col=mix(col,haze,.79*foot*foot);}
  if(id==6u){col=mix(col,haze,.07+.29*foot*foot);}
  if(id==13u){col*=etch(w.xz+vec2f(0.,w.y),!dark);}
  return select(col,vec3f(1.,.72,.29),lamp);
