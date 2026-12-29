@@ -1927,6 +1927,14 @@
 					warn('text-only-card', `Card "${title}" contains only text. Show a UI mockup, screenshot or chart instead.`)
 				}
 			}
+			for (const p of all('body > section > p')) {
+				if (p.textContent.trim().length > 20 && isVisibleSurface(p)) {
+					warn(
+						'text-only-card',
+						'Ad-hoc styled text box found in section. Use built-in <tile> with a chart or visual instead.'
+					)
+				}
+			}
 			for (const box of all('body > section > .box')) {
 				for (const child of [...box.children]) {
 					if (child.matches('.viz, .tiles, .rail, brief, pre, table, img, svg, canvas, style, script')) continue
@@ -1978,7 +1986,7 @@
 						const pct = Math.round((used / bodyWidth) * 100)
 						warn('underfilled-layout', `Card row uses only ${pct}% of ${Math.round(bodyWidth)} px desktop width.`)
 					} else if (cards.children.length === 1) {
-						const inner = cards.firstElementChild.querySelector(':scope > .box > *')
+						const inner = cards.firstElementChild.querySelector(':scope > .box > :not(style, script)')
 						if (inner) checkWide(inner)
 					}
 				}
