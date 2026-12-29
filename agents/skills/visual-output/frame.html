@@ -2142,18 +2142,15 @@
 			}
 
 			// 4. Static Three.js art previews (non-moving canvas[data-stage] or stage inside <choice>).
-			for (const name of window.__staticThreeStages ?? []) {
+			const warnStaticStage = name =>
 				warn(
 					'static-three-preview',
-					`Static Three.js stage "${name}" without data-moves. Use curated concept renders or headless Blender stills for 3D art direction.`
+					`Static Three.js stage "${name}" without data-moves. Use the image generation tool for concept art. Reserve Blender for real project assets.`
 				)
-			}
+			for (const name of window.__staticThreeStages ?? []) warnStaticStage(name)
 			for (const canvas of all('canvas[data-stage]')) {
 				if (!('moves' in canvas.dataset)) {
-					warn(
-						'static-three-preview',
-						`Static Three.js stage "${canvas.dataset.stage}" without data-moves. Use concept renders or Blender stills for 3D art direction.`
-					)
+					warnStaticStage(canvas.dataset.stage)
 				} else if (canvas.closest('.card')) {
 					warn(
 						'static-three-preview',

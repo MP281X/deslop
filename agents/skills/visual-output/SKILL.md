@@ -12,12 +12,16 @@ cat ~/.claude/skills/visual-output/frame.html - > <scratch>/page.html <<'HTML'
 <p>Trips still shows the booked time when the train is late.</p>
 <before><img src="/abs/before.png"></before>
 <after><img src="/abs/after.png"></after>
-<h2>13 Frame budget and trace</h2>
-<tile name="Frame p95" value="11.4 ms" delta="-38%" good>
-	<sparkline values="18.2,17.4,15.8,14.1,12.2,11.4" tone="good"></sparkline>
+<h2>13 Time to change trains</h2>
+<p>The delay leaves less time to reach the next platform.</p>
+<tile name="Time to change" value="8 min" delta="−12 min" warn>
+	<sparkline values="20,18,16,13,10,8" tone="warn"></sparkline>
 </tile>
-<tile name="Width fill" value="100%" delta="all sizes" good>
-	<bars max="100" unit="%"><bar label="Desktop" value="100" was="53" tone="good"></bar></bars>
+<tile name="Walk to the platform">
+	<bars max="10" unit=" min">
+		<bar label="Stairs" value="4"></bar>
+		<bar label="Lift" value="6"></bar>
+	</bars>
 </tile>
 <h2>14 Where the delay goes</h2>
 <choice name="Beside the time" pick>any HTML, CSS or SVG</choice>
@@ -95,7 +99,7 @@ Be the best designer you know. Read only the brief and its pictures, then write 
 
 Skip heavy renders whenever a real screenshot or interactive feel test answers the question.
 
-1. **Art style, lighting and mood (1–2 rounds):** generate curated concept renders via `image-generator` and embed them as `<img src="/abs/render.png">` inside `<choice>`. Keep only the core subject comparable across renders — vary camera angle, composition, silhouette, materials, lighting and palette dramatically, never cloning the same scene, props or palette across variants. Never hand-code primitive Blender `bpy` or Three.js geometry to fake concept art; if image generation fails, retry once or report `🔴`. Reserve headless Blender renders strictly for real project assets (`.glb` meshes and shaders).
+1. **Art style, lighting and mood (1–2 rounds):** generate curated concept renders with the available image generation tool and embed them as `<img src="/abs/render.png">` inside `<choice>`. Keep only the core subject comparable across renders — vary camera angle, composition, silhouette, materials, lighting and palette dramatically, never cloning the same scene, props or palette across variants. Never hand-code primitive Blender `bpy` or Three.js geometry to fake concept art; if image generation fails, retry once or report `🔴`. Reserve headless Blender renders strictly for real project assets (`.glb` meshes and shaders).
 2. **Camera, controls and motion feel (after art direction is picked):** use live Three.js strictly outside `<choice>` under an `<h2>` with `data-moves` and `touch-action: none`:
 
 ```html
