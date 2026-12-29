@@ -373,6 +373,16 @@ export class City implements Land {
 		)
 		return clamp(open * (sheltered ? 0.3 : 1))
 	}
+	// Enumerate once for the admin overlay, without materialising unseen solids.
+	obstacles() {
+		return pipe(
+			this.cells,
+			MutableHashMap.values,
+			Array.fromIterable,
+			Array.flatMap(cell => cell.walls),
+			Array.dedupe
+		)
+	}
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)
 		const found = this.road.near(x, z, r)

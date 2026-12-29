@@ -264,7 +264,7 @@ function over(one: Living, lens: Lens) {
 
 function lifeBar(one: Living, lens: Lens) {
 	if (one.nth === 0) {
-		return Option.some({at: {x: lens.left + 18, y: larger(lens.corner + 8, 20)}, half: 6, long: lens.life})
+		return Option.some({at: {x: lens.left + 18, y: larger(lens.corner + 20, 20)}, half: 6, long: lens.life})
 	}
 	if (!lens.holds(one.head)) return Option.none()
 	const spot = over(one, lens)

@@ -1,7 +1,7 @@
 // Hand-drawn Admin Dev tab rendered inside Sheet's parchment canvas:
 // direct clickable portraits for all 5 enemies/bosses (with live count badges) + Clear,
 // AI stance (Still / Guard / Fight), Undying / Heal, Hour / Rain / Fog sliders,
-// Shapes overlay, Dev map toggle, Teleport, Quick / Full Benchmark and full hand-drawn results table.
+// Collisions, Dev map toggle, Teleport, Quick / Full Benchmark and full hand-drawn results table.
 import {Array, Function, HashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {ARENA_PLACES} from './arena.ts'
@@ -10,7 +10,7 @@ import type {BenchMode, Result} from './bench.ts'
 import {FACES} from './faces.ts'
 import {PLACES} from './places.ts'
 
-import {makeButton, makeSlider, makeTabButton, position, sliderTrack} from '#menu/controls.ts'
+import {makeButton, makeSlider, position, sliderTrack} from '#menu/controls.ts'
 import type {Rect} from '#menu/controls.ts'
 import {textWidth} from '#menu/glyphs.ts'
 import {BONE, GREY, WHITE, icon, pairs, sign, torn} from '#menu/icons.ts'
@@ -149,9 +149,9 @@ type ToolCell = {
 function mountRow(cells: readonly ToolCell[], rect: Rect, append: (node: HTMLElement) => void) {
 	const wide = rect[2] / cells.length
 	Array.forEach(cells, (cell, i) => {
-		const btn = Option.match(cell.on, {
-			onNone: () => makeButton(cell.label, cell.act),
-			onSome: active => makeTabButton(cell.label, {active}, cell.act)
+		const btn = makeButton(cell.label, cell.act)
+		Option.map(cell.on, active => {
+			btn.ariaPressed = active ? 'true' : 'false'
 		})
 		append(position(btn, [rect[0] + i * wide, rect[1], wide, rect[3]]))
 	})
@@ -212,6 +212,7 @@ export class DevTab implements DevSheet {
 	private snapshot: AdminSnapshot
 	private readonly handlers: AdminHandlers
 	private placeIndex = 0
+	private readonly buttons = Array.empty<HTMLButtonElement>()
 	private litName = ''
 	private litUntil = 0
 
@@ -235,6 +236,12 @@ export class DevTab implements DevSheet {
 
 	benchProgress() {
 		return this.snapshot.benchProgress
+	}
+
+	dismissResults() {
+		if (Array.isReadonlyArrayEmpty(this.snapshot.results)) return false
+		this.handlers.dismissResults()
+		return true
 	}
 
 	stopBenchmark() {
@@ -306,9 +313,9 @@ export class DevTab implements DevSheet {
 				{
 					act: () => this.handlers.toggleShapes(),
 					icon: 'shapes',
-					label: 'Shapes overlay',
+					label: 'Collisions',
 					on: Option.some(s.shapes),
-					word: 'SHAPES'
+					word: 'COLLISIONS'
 				}
 			],
 			[
@@ -389,6 +396,7 @@ export class DevTab implements DevSheet {
 	}
 
 	mount(plan: Plan, append: (node: HTMLElement) => void) {
+		this.buttons.length = 0
 		const layout = SHEET_LAYOUT[plan.wide]
 		if (Array.isReadonlyArrayNonEmpty(this.snapshot.results)) {
 			mountRow(this.resultTools(), layout.resultsTools, append)
@@ -462,10 +470,15 @@ export class DevTab implements DevSheet {
 			})
 		)
 
-		// Tool rows (AI stance, Undying/Heal, Shapes, Dev map, Teleport, Quick/Full Benchmark)
+		// Tool rows (AI stance, Undying/Heal, Collisions, Dev map, Teleport, Quick/Full Benchmark)
 		Array.forEach(this.toolRows(), (cells, idx) => {
 			const rect = layout.rows[idx]
-			if (Predicate.isNotUndefined(rect)) mountRow(cells, rect, append)
+			if (Predicate.isNotUndefined(rect)) {
+				mountRow(cells, rect, node => {
+					if (node instanceof HTMLButtonElement) this.buttons[this.buttons.length] = node
+					append(node)
+				})
+			}
 		})
 	}
 
@@ -492,7 +505,14 @@ export class DevTab implements DevSheet {
 			)
 		}
 		this.drawSliders(pen, plan)
-		Array.forEach(this.toolRows(), (cells, idx) => {
+		const rows = this.toolRows()
+		Array.forEach(Array.flatten(rows), (cell, i) => {
+			const btn = this.buttons[i]
+			Option.map(cell.on, active => {
+				if (Predicate.isNotUndefined(btn)) btn.ariaPressed = active ? 'true' : 'false'
+			})
+		})
+		Array.forEach(rows, (cells, idx) => {
 			const rect = layout.rows[idx]
 			if (Predicate.isNotUndefined(rect)) this.drawRow(pen, cells, rect, layout.unit)
 		})
@@ -582,7 +602,8 @@ export class DevTab implements DevSheet {
 		Array.forEach(cells, (cell, i) => {
 			const middle = rect[0] + (i + 0.5) * wide
 			icon(pen, cell.icon, {x: middle - size / 2, y: rect[1] + 2}, {ink: INK, paper: BONE, size})
-			centred(pen, cell.word, {x: middle, y: rect[1] + size + 7}, {colour: INK, unit})
+			const fit = smaller(unit, (wide - 6) / textWidth(cell.word, 1))
+			centred(pen, cell.word, {x: middle, y: rect[1] + size + 7}, {colour: INK, unit: fit})
 			if (Option.contains(cell.on, true) || (this.litName === cell.word && now < this.litUntil)) {
 				const half = smaller(wide / 2 - 4, textWidth(cell.word, unit) / 2 + 3)
 				pen.line([middle - half, foot, middle, foot - 1.5, middle + half, foot], 3.2, RED)

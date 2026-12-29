@@ -129,7 +129,7 @@ class Feature {
 			displace(at, x, z, (clamp(across, -edge, edge) - across) / width, (clamp(along, -edge, edge) - along) / width)
 		}
 	}
-	private get solid() {
+	get solid() {
 		const rest = Option.getOrElse(this.rest, () => {
 			const common = {name: this.name, x: this.x, y0: this.low, y1: this.height, z: this.z}
 			const solid =
@@ -283,6 +283,16 @@ export class Road {
 	}
 	sync() {
 		for (const part of this.moving) part.sync()
+	}
+	obstacles() {
+		return pipe(
+			this.cells,
+			MutableHashMap.values,
+			Array.fromIterable,
+			Array.flatten,
+			Array.dedupe,
+			Array.filter(part => !part.deck)
+		)
 	}
 	near(x: number, z: number, r: number) {
 		this.query = Number.increment(this.query)
