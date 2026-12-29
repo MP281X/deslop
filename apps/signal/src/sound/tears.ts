@@ -29,7 +29,7 @@ class Voice {
 	// Whether the last fibre has just gone.
 	sound(rip: number, place: {readonly gain: number; readonly pan: number}, now: number) {
 		const dt = now - this.time
-		if (dt > 0.004) {
+		if (dt >= 0.033) {
 			this.paper.gain.gain.setTargetAtTime(clamp((rip - this.rip) / dt / 1.8) * 0.85 * place.gain, now, 0.02)
 			this.fire.gain.gain.setTargetAtTime(rip * rip * 0.6 * place.gain, now, 0.03)
 			this.pan.pan.setTargetAtTime(place.pan, now, 0.04)

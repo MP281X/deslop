@@ -1,5 +1,5 @@
 // What the air does to a colour, by how far away it is and how high it lies: written down once for all pictures of the same light, so a point of the picture only reads it.
-import {Array} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {f32} from '#rules/math.ts'
 
@@ -33,10 +33,16 @@ export class Air {
 		})
 	}
 
-	update(encoder: GPUCommandEncoder, frame: Float32Array) {
+	update(
+		encoder: GPUCommandEncoder,
+		frame: Float32Array,
+		timestampWrites: Option.Option<() => GPUComputePassTimestampWrites> = Option.none()
+	) {
 		if (Array.every(LIGHT, (at, nth) => Math.abs(f32(frame, at) - (this.light[nth] ?? Infinity)) < STEP)) return
 		this.light = Array.map(LIGHT, at => f32(frame, at))
-		const pass = encoder.beginComputePass()
+		const pass = encoder.beginComputePass(
+			Option.match(timestampWrites, {onNone: Function.constUndefined, onSome: writes => ({timestampWrites: writes()})})
+		)
 		pass.setPipeline(this.program)
 		pass.setBindGroup(0, this.bind)
 		pass.dispatchWorkgroups(SIZE[0] / 8, SIZE[1] / 8)

@@ -1458,8 +1458,9 @@ fn skyGrain(p:vec2f,az:f32,rate:f32)->f32{
  let d=normalize(r.xyz-frame.eye.xyz*r.w);
  return skyAt(d,false);
 }
+override mirrorScale:f32=.32;
 @fragment fn mirrorSky(@builtin(position) pix:vec4f)->@location(0) vec4f{
- let p=pix.xy/ceil(frame.screen.xy*.32)*vec2f(2.,-2.)+vec2f(-1.,1.);
+ let p=pix.xy/ceil(frame.screen.xy*mirrorScale)*vec2f(2.,-2.)+vec2f(-1.,1.);
  let r=frame.invVP*vec4f(p,.5,1.);
  let v=normalize(r.xyz-frame.eye.xyz*r.w);
  return skyAt(reflect(v,frame.focal.xyz),true);

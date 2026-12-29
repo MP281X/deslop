@@ -1,6 +1,6 @@
 // Build the next shadow in quarters. Never sample half an old shadow and
 // half a new one: swap the two depth maps and their projection together.
-import {Number} from 'effect'
+import {Number, Option, Record} from 'effect'
 
 import {FRAME, projectMatrix} from './palette.ts'
 
@@ -95,6 +95,9 @@ export class Sun {
 	get refresh() {
 		return this.part === ALL || this.part === 0
 	}
+	get moved() {
+		return this.swap || this.part === ALL
+	}
 	// Freeze tree LOD for all four pieces, even when a player crosses
 	// the boundary between the close tree and its travelling shape.
 	visible(run: {readonly visible: boolean}) {
@@ -112,7 +115,11 @@ export class Sun {
 		encoder: GPUCommandEncoder,
 		frame: Float32Array,
 		paint: (pass: GPURenderPassEncoder) => void,
-		height: (pass: GPURenderPassEncoder) => void
+		height: (pass: GPURenderPassEncoder) => void,
+		stamps: Option.Option<{
+			readonly height: () => GPURenderPassTimestampWrites
+			readonly shade: () => GPURenderPassTimestampWrites
+		}> = Option.none()
 	) {
 		if (this.swap) this.turn(encoder)
 		if (this.part === STILL) return
@@ -131,7 +138,8 @@ export class Sun {
 				depthLoadOp: this.refresh ? 'clear' : 'load',
 				depthStoreOp: 'store',
 				view: this.maps.nextShade.createView()
-			}
+			},
+			...Option.match(stamps, {onNone: Record.empty, onSome: one => ({timestampWrites: one.shade()})})
 		})
 		paint(pass)
 		pass.end()
@@ -143,7 +151,8 @@ export class Sun {
 					depthLoadOp: 'clear',
 					depthStoreOp: 'store',
 					view: this.maps.nextHeight.createView()
-				}
+				},
+				...Option.match(stamps, {onNone: Record.empty, onSome: one => ({timestampWrites: one.height()})})
 			})
 			height(contact)
 			contact.end()

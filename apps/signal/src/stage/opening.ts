@@ -897,9 +897,9 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		halt,
 		progress(ratio: number) {
 			if (failed.current || finished.current || MutableHashSet.size(stops) > 0) return
-			// A batch of pipelines can finish in a single turn of the event loop.
-			const goal = Number.clamp(ratio, {maximum: 0.94, minimum: 0})
-			if (Option.exists(Array.last(currentPlan.current), previous => goal - previous[1] < 0.025)) return
+			// Stream granular progress ticks continuously while capping before the final uncover.
+			const goal = Number.clamp(ratio, {maximum: 0.96, minimum: 0})
+			if (Option.exists(Array.last(currentPlan.current), previous => goal - previous[1] < 0.01)) return
 			const t = elapsedMs()
 			brushEl.setAttribute('aria-valuenow', `${Math.floor(goal * 100)}`)
 			animate(buildPlan(t, samplePlan(currentPlan.current, t), goal))

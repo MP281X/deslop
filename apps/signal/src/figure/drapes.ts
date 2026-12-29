@@ -13,7 +13,6 @@ import type {ActorPose} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
 import {clamp, f32, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-import {HZ} from '#rules/wire.ts'
 
 // Seconds of a picture that counts, at most.
 const LONGEST = 0.05
@@ -25,7 +24,9 @@ const OFF = 0.022
 const LOOSE = [0.8, 0, 0.7, 0, 1, 0.6, 0.6, 0.45, 0.45, 0, 0, 0, 0, 0.35, 0.35, 0, 0, 0, 0, 0] as const
 // Seconds into its fall at which a cage meets the ground.
 const OUT = {die: 0.9, dieback: 0.55} as const
-const STEP = 1 / HZ
+// Cloth and ribbons are purely visual: step at 60 Hz (30 Hz beyond 20 m) with at most 1 substep per frame
+// so a slow frame or thermal throttle never triggers a multi-substep Verlet spiral.
+const CLOTH_STEP = 1 / 60
 
 // The light in a cage. From the deadly blow on it sinks and comes back twice, never more: quick flashes hurt some eyes.
 function burns(body: Body) {
@@ -110,11 +111,9 @@ export class Drapes {
 	private readonly drifts: readonly Drift[] = Array.map(LOOSE, () => new Drift())
 	private readonly hasCage: boolean
 	private readonly laid = new Vec()
-	// The share of his way that belongs to one step.
-	private each = 1
 	private least = 0
 	// Seconds lived that the cloth has not: one step at once, or it would hang nowhere in its first picture.
-	private lived = STEP
+	private lived = CLOTH_STEP
 	private readonly look: Look
 	private readonly looseDrifts: readonly ActiveDrift[]
 	private readonly mantle: Option.Option<Sheet>
@@ -140,7 +139,7 @@ export class Drapes {
 		this.parts = [...this.sheetList, ...this.ribbons]
 		this.time = seed * 9
 		this.was.set(body.rig.pelvis.at)
-		this.air = {doze: 0, dt: STEP, slack: 0, time: this.time, wind: this.wind}
+		this.air = {doze: 0, dt: CLOTH_STEP, slack: 0, time: this.time, wind: this.wind}
 		const cloth = Record.map(sheets, sheet => new Float32Array(sheet.points.length))
 		const ribbons = Array.map(this.ribbons, ribbon => ({
 			name: ribbon.band.name,
@@ -175,38 +174,34 @@ export class Drapes {
 
 	wornBy(body: Body) {
 		this.body = body
-		this.lived = STEP
+		this.lived = CLOTH_STEP
 		return this
 	}
 
-	// `body` seconds went by for the body and `picture` for the eye. A knot's speed is only how far its last step went,
-	// so all steps are as long as the body's own: a longer one after a short one would throw the cloth.
-	advance(body: number, picture: number) {
+	// `body` seconds went by for the body and `picture` for the eye. Decoupled from 120 Hz combat ticks:
+	// advances at most one visual Verlet step per frame so thermal throttling cannot spiral.
+	advance(body: number, picture: number, options: {readonly far?: boolean} = {}) {
+		const step = options.far === true ? 1 / 30 : CLOTH_STEP
 		this.lived += clamp(body, 0, LONGEST)
 		// Cloth goes as fast as its body, and never quite stops.
-		this.least = larger(this.least + 0.3 * picture, this.lived - STEP)
+		this.least = larger(this.least + 0.3 * picture, this.lived - step)
 		this.lived = larger(this.lived, smaller(this.least, LONGEST))
-		const steps = Number.round(this.lived * HZ, 0)
-		if (steps <= 0) return
-		const dt = steps * STEP
-		this.lived -= dt
-		this.least -= dt
-		this.stream(steps)
+		if (this.lived < step * 0.5) return 0
+		const dt = clamp(this.lived, step * 0.5, step)
+		// Cap accumulator remainder so slow frames never queue catch-up substeps.
+		this.lived = smaller(larger(0, this.lived - dt), step * 0.5)
+		this.least = smaller(larger(0, this.least - dt), step * 0.5)
+		this.stream(dt)
 		this.lay()
 		this.puff()
 		this.rest(dt)
-		if (this.sleep < 1) {
-			const loop = {nth: 0}
-			while (loop.nth < steps) {
-				if (loop.nth > 0) this.carry(this.parts, -this.each)
-				this.blow(STEP)
-				loop.nth += 1
-			}
-		}
+		const stepped = this.sleep < 1 ? 1 : 0
+		if (stepped > 0) this.blow(dt)
 		for (const item of this.looseDrifts) {
 			const bone = this.body.rig.bones[item.index]
 			if (Predicate.isNotUndefined(bone)) item.drift.step(bone.at, item.loose, dt)
 		}
+		return stepped
 	}
 
 	private blow(dt: number) {
@@ -227,14 +222,13 @@ export class Drapes {
 	}
 
 	// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow: it is carried
-	// the rest, and so are the loose pieces. The way it goes itself is spread over the steps.
-	private stream(steps: number) {
+	// the rest, and so are the loose pieces.
+	private stream(dt: number) {
 		this.way.difference(this.body.rig.pelvis.at, this.was)
 		this.was.set(this.body.rig.pelvis.at)
-		const share = smaller(1, (PACE * STEP * steps) / larger(this.way.length(), 1e-6))
-		this.each = share / steps
+		const share = smaller(1, (PACE * dt) / larger(this.way.length(), 1e-6))
 		this.carry(this.drifts, 1 - share)
-		this.carry(this.parts, 1 - (this.sleep < 1 ? this.each : share))
+		this.carry(this.parts, 1 - share)
 	}
 
 	private carry(parts: readonly {readonly carry: (x: number, y: number, z: number) => void}[], share: number) {

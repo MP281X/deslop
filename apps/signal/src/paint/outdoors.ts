@@ -18,15 +18,24 @@ export const program = Effect.fn('Outdoors.program')(function* (
 ) {
 	const device: GPUDevice = engine.device
 	const drawn = new Shader(device, spec.vertex, common + spec.code)
+	const coverage = spec.alpha === true && engine.glass.samples > 1
+	const writeMask = coverage ? 7 : 15
+	const target: GPUColorTargetState =
+		spec.alpha === true && engine.glass.samples === 1
+			? {
+					blend: {
+						alpha: {dstFactor: 'one', srcFactor: 'zero'},
+						color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
+					},
+					format: engine.glass.format
+				}
+			: {format: engine.glass.format, writeMask}
 	return yield* Effect.promise(() =>
 		device.createRenderPipelineAsync({
 			depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: true, format: engine.glass.depthFormat},
-			fragment: {
-				...drawn.stage(spec.fragment),
-				targets: [{format: engine.glass.format, writeMask: spec.alpha === true ? 7 : 15}]
-			},
+			fragment: {...drawn.stage(spec.fragment), targets: [target]},
 			layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, ...spec.groups]}),
-			multisample: {alphaToCoverageEnabled: spec.alpha ?? false, count: engine.glass.samples},
+			multisample: {alphaToCoverageEnabled: coverage, count: engine.glass.samples},
 			primitive: {topology: spec.strip === true ? 'triangle-strip' : 'triangle-list'},
 			vertex: {...drawn.stage(spec.vertex), buffers: [...spec.buffers]}
 		})

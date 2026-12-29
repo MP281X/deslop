@@ -1,17 +1,4 @@
-import {
-	Array,
-	Effect,
-	Function,
-	Match,
-	MutableHashMap,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
@@ -33,6 +20,8 @@ import type {Vec3} from '#rules/math.ts'
 const STANDS_MS = 500
 // Longer than a first press lasts, as only its lift may start sound.
 const WAITS_MS = 700
+// Cap one-shot sound voices created in a single picture so a dense clash never stalls WebKit audio graph creation.
+const MAX_VOICES_PER_FRAME = 6
 const REMAKE_MS = 5000
 const HEAVY_RE = /heavy|slam|fallcut/u
 const IRON_RE = /iron|metal|rail|lamp|gate|bike|post|tongs|steel/iu
@@ -153,6 +142,7 @@ export class FightSound {
 	private readonly listener = {ex: 0, ey: 1.5, ez: 0, ready: false, rx: 1, ry: 0, rz: 0}
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private started = false
+	private voicesThisFrame = 0
 	private weather: Option.Option<Weather> = Option.none()
 
 	constructor(run: (effect: Effect.Effect<void>) => void) {
@@ -286,9 +276,10 @@ export class FightSound {
 				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
 			})
 			this.weather = Option.some(new Weather(audio, filter, this.bank))
-			for (const variant of Array.range(0, Number.decrement(VARIATIONS))) {
-				for (const kind of [...PRIORITY, ...SoundKind.literals]) this.bank.get(kind, variant)
-			}
+			// Pre-warm variant 0 of priority sounds first, then variant 0 of remaining kinds so first-use one-shots
+			// (including white warnings) never drop while keeping startup allocations 4x smaller than all variations.
+			for (const kind of PRIORITY) this.bank.get(kind, 0)
+			for (const kind of SoundKind.literals) this.bank.get(kind, 0)
 		}
 		this.ensureRunning()
 		this.started = true
@@ -296,11 +287,13 @@ export class FightSound {
 	}
 
 	private play(kind: SoundKind, options: PlayOptions = {}) {
+		if (this.voicesThisFrame >= MAX_VOICES_PER_FRAME) return Option.none<ActiveVoice>()
 		return Option.flatMap(this.ctx, audio => {
 			if (audio.state !== 'running') return Option.none<ActiveVoice>()
 			return Option.flatMap<AudioNode, ActiveVoice>(options.bypassInk === true ? this.comp : this.inkFilter, dest => {
 				const variant = this.pickVariant(kind)
 				return Option.map(this.bank.get(kind, variant), buffer => {
+					this.voicesThisFrame += 1
 					const src = audio.createBufferSource()
 					src.buffer = buffer
 					src.loop = options.loop ?? false
@@ -556,6 +549,7 @@ export class FightSound {
 	}
 
 	frame(listener: ListenerPoseOptions, t: number) {
+		this.voicesThisFrame = 0
 		if (this.volume !== hand.sound) {
 			this.volume = hand.sound
 			Option.map(this.master, master => {

@@ -49,6 +49,7 @@ import type {FigureAsset} from '#render/figure.ts'
 import {hourOf} from '#render/hour.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
+import {clamp} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
 import {Vec} from '#rules/vector.ts'
 import {HZ} from '#rules/wire.ts'
@@ -74,14 +75,18 @@ import {animate} from '#stretch/motion.ts'
 import rifUrl from '#stretch/rif.png?url'
 import sightUrl from '#stretch/sight.bin?url'
 import {SIGNS, standsStill} from '#stretch/signs.ts'
-import type {StretchSpec} from '#stretch/spec.ts'
+import type {StretchBuildResult, StretchSpec} from '#stretch/spec.ts'
 import {formsOf} from '#stretch/town.ts'
 import treesUrl from '#stretch/trees.bin?url'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
 const SEATS = 4000
-// Seconds the opening may show no sign of life before it is begun anew: a phone may build all its programs in one silent go. One that needs longer gets twice as long the next time.
-const STILL = 60
+// Seconds the opening may show no sign of life before it is begun anew. Doubles on retry.
+const STILL = 30
+// Mobile backing pixel budget (~1.65M px) so unfolded phones do not melt rendering 4.56M px.
+const MAX_MOBILE_PIXELS = 1_650_000
+const MIN_RENDER_SCALE = 0.7
+const SCALE_STEP = 0.05
 const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
@@ -98,6 +103,59 @@ const DEFAULT_STRETCHES: readonly StretchSpec[] = [
 	{builder: line650, from: 650, id: 'm650', recipe: {country: 1}, to: 740},
 	{builder: line740, from: 740, id: 'm740', recipe: {country: 1}, to: 880}
 ]
+
+// Pure backing-buffer size calculation: native full DPR on desktop, capped & adaptive pixel budget on mobile GPUs.
+export function stepAdaptiveScale(options: {
+	readonly coolStreak: number
+	readonly drift: number
+	readonly enabled: boolean
+	readonly gpuMs: number
+	readonly lastChangedAt: number
+	readonly lastCheckedAt: number
+	readonly now: number
+	readonly scale: number
+}) {
+	if (!options.enabled || options.now - options.lastCheckedAt < 1500) {
+		return {changed: false, coolStreak: options.coolStreak, lastCheckedAt: options.lastCheckedAt, scale: options.scale}
+	}
+	if (options.now - options.lastChangedAt < 3500) {
+		return {changed: false, coolStreak: options.coolStreak, lastCheckedAt: options.now, scale: options.scale}
+	}
+	if (options.gpuMs > 7.5 || options.drift > 1.25) {
+		const next = pipe(options.scale - SCALE_STEP, Number.max(MIN_RENDER_SCALE), Number.round(2))
+		return {changed: next !== options.scale, coolStreak: 0, lastCheckedAt: options.now, scale: next}
+	}
+	if (options.gpuMs >= 0 && options.gpuMs < 4.5 && options.drift < 1.1) {
+		const streak = Number.increment(options.coolStreak)
+		if (streak < 4) return {changed: false, coolStreak: streak, lastCheckedAt: options.now, scale: options.scale}
+		const next = pipe(options.scale + SCALE_STEP, Number.min(1), Number.round(2))
+		return {changed: next !== options.scale, coolStreak: 0, lastCheckedAt: options.now, scale: next}
+	}
+	return {changed: false, coolStreak: 0, lastCheckedAt: options.now, scale: options.scale}
+}
+
+export function computeCanvasSize(options: {
+	readonly clientHeight: number
+	readonly clientWidth: number
+	readonly dpr: number
+	readonly mobile: boolean
+	readonly scale: number
+}) {
+	const safeDpr = options.dpr > 0 ? options.dpr : 1
+	if (!options.mobile) {
+		return {
+			height: Number.max(1, Math.floor(options.clientHeight * safeDpr)),
+			width: Number.max(1, Math.floor(options.clientWidth * safeDpr))
+		}
+	}
+	const baseDpr = Number.min(safeDpr, 2)
+	const rawW = Number.max(1, options.clientWidth * baseDpr)
+	const rawH = Number.max(1, options.clientHeight * baseDpr)
+	const factor =
+		(rawW * rawH > MAX_MOBILE_PIXELS ? Math.sqrt(MAX_MOBILE_PIXELS / (rawW * rawH)) : 1) *
+		clamp(options.scale, MIN_RENDER_SCALE, 1)
+	return {height: Number.max(1, Math.floor(rawH * factor)), width: Number.max(1, Math.floor(rawW * factor))}
+}
 
 export type FriendsSession = {
 	readonly admin: () => boolean
@@ -134,6 +192,7 @@ export type FriendsSession = {
 	// Gives up his place among friends, or asks for one again.
 	readonly rest: (options: {readonly on: boolean}) => void
 	readonly standing: () => readonly Standing[]
+	readonly substeps: () => {readonly replays: number; readonly substeps: number}
 	readonly tick: (
 		nowMs: number,
 		readInput: (tick: number) => ActorInput,
@@ -146,6 +205,7 @@ export type FriendsSession = {
 		readonly z: number
 	}>
 	readonly undying: () => boolean
+	readonly waitReason: () => string
 }
 
 export type PlayOptions = {
@@ -165,7 +225,12 @@ function seated(friends: Option.Option<FriendsSession>) {
 
 // Two neighbouring stretches can ask for the same skyline at once. Upload it
 // once per device, not when entering Lisbon, and let a failed stretch retry.
-const paintedLand = Effect.fnUntraced(function* (backend: WorkerBackend, engine: Engine) {
+// Uses the pre-fetched Lisbon fiber on first entry so unpacking overlaps WebGPU shader compilation.
+const paintedLand = Effect.fnUntraced(function* (
+	backend: WorkerBackend,
+	engine: Engine,
+	lisbonPrefetch: MutableRef.MutableRef<Option.Option<Fiber.Fiber<readonly [StretchBuildResult, number], StretchError>>>
+) {
 	const skies = yield* Cache.makeWith(
 		Effect.fnUntraced(function* (url: string) {
 			const image = yield* loadImage(url)
@@ -186,7 +251,18 @@ const paintedLand = Effect.fnUntraced(function* (backend: WorkerBackend, engine:
 	)
 	return {
 		buildStretch(spec: StretchSpec) {
-			const build = backend.buildStretch(spec)
+			const build = pipe(
+				lisbonPrefetch.current,
+				Option.filter(() => spec.id === 'lisbon'),
+				Option.match({
+					onNone: () => backend.buildStretch(spec),
+					onSome: prefetched =>
+						Effect.suspend(() => {
+							MutableRef.set(lisbonPrefetch, Option.none())
+							return Fiber.join(prefetched)
+						})
+				})
+			)
 			if (spec.recipe['country'] !== 1) return build
 			const sky = spec.recipe['sky']
 			const shaders = Effect.mapError(
@@ -224,24 +300,55 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	const waiting = waitingThumbs(canvas, yield* Effect.abortSignal)
 
 	const calm = matchMedia('(prefers-reduced-motion: reduce)')
+	const isMobile = matchMedia('(pointer: coarse)').matches
+	const renderScale = MutableRef.make(1)
+	const pendingResize = MutableRef.make(
+		Option.none<{readonly at: number; readonly height: number; readonly width: number}>()
+	)
 
-	function syncSize() {
-		const dpr = devicePixelRatio > 0 ? devicePixelRatio : 1
-		const width = Number.max(1, Math.floor(options.screen.clientWidth * dpr))
-		const height = Number.max(1, Math.floor(options.screen.clientHeight * dpr))
-		if (canvas.width !== width || canvas.height !== height) {
-			canvas.width = width
-			canvas.height = height
+	function syncSize(mode: {readonly immediate: boolean}) {
+		if (document.hidden || options.screen.clientWidth <= 0 || options.screen.clientHeight <= 0) return
+		const desired = computeCanvasSize({
+			clientHeight: options.screen.clientHeight,
+			clientWidth: options.screen.clientWidth,
+			dpr: devicePixelRatio,
+			mobile: isMobile,
+			scale: renderScale.current
+		})
+		if (canvas.width === desired.width && canvas.height === desired.height) {
+			pendingResize.current = Option.none()
+			return
+		}
+		if (mode.immediate || canvas.width <= 1 || canvas.height <= 1) {
+			canvas.width = desired.width
+			canvas.height = desired.height
+			pendingResize.current = Option.none()
+			if (!mode.immediate) options.watch.happened('resized')
+			return
+		}
+		const now = nowMs()
+		const current = Option.getOrUndefined(pendingResize.current)
+		if (Predicate.isUndefined(current) || current.width !== desired.width || current.height !== desired.height) {
+			pendingResize.current = Option.some({at: now, height: desired.height, width: desired.width})
+			return
+		}
+		if (now - current.at >= 200) {
+			canvas.width = desired.width
+			canvas.height = desired.height
+			pendingResize.current = Option.none()
 			options.watch.happened('resized')
 		}
 	}
 
-	addEventListener('resize', syncSize)
-	syncSize()
+	function onWindowResize() {
+		syncSize({immediate: false})
+	}
+	addEventListener('resize', onWindowResize)
+	syncSize({immediate: true})
 
 	const bootFailures = MutableRef.make(0)
 	const everRan = MutableRef.make(false)
-	// From here on the pictures follow each other, and no longer the opening.
+	// True ONLY once the cover has actually lifted (never disabled before seat/land/wardrobe gates).
 	const begun = MutableRef.make(false)
 
 	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
@@ -261,10 +368,17 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Effect.forkScoped
 		)
 		const models = yield* Fiber.join(forms)
-		options.opening.progress(0.1)
+		options.opening.progress(0.08)
 		const compressed = yield* Deferred.make<boolean>()
 		const backend: WorkerBackend = yield* createWorkerBackend(models, Deferred.await(compressed))
 		yield* Effect.addFinalizer(() => Effect.sync(backend.destroy))
+		// Prefetch & unpack Lisbon in the worker IN PARALLEL with WebGPU pipeline compilation.
+		const firstSpec = DEFAULT_STRETCHES[0]
+		const lisbonPrefetch = MutableRef.make(
+			Predicate.isNotUndefined(firstSpec)
+				? Option.some(yield* Effect.forkScoped(backend.buildStretch(firstSpec)))
+				: Option.none<Fiber.Fiber<readonly [StretchBuildResult, number], StretchError>>()
+		)
 		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		const sight = yield* Effect.forkScoped(loadParcel(sightUrl))
 		const trees = yield* Effect.forkScoped(loadParcel(treesUrl))
@@ -280,7 +394,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			effects: pass => {
 				Option.map(paint.current, fx => fx.draw(pass))
 			},
+			mobile: isMobile,
 			models,
+			onCompile: (group, count, start, ms) => {
+				options.watch.compiled(group, count, start, ms)
+			},
 			onDeviceLost: reason => {
 				options.watch.happened(`graphics lost: ${reason}`)
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
@@ -288,14 +406,15 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			onProgram: ratio => {
 				MutableRef.increment(SIGNS)
 				options.watch.builds()
-				options.opening.progress(0.12 + 0.52 * ratio)
+				options.opening.progress(0.1 + 0.56 * ratio)
 			},
-			onTimes: times => {
+			onTimes: batch => {
 				runStretch(
 					Effect.map(
-						times,
+						batch,
 						Option.map(one => {
 							options.watch.chip(one)
+							door.chip(one)
 						})
 					)
 				)
@@ -307,25 +426,23 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		options.opening.progress(0.68)
 		const loader = new StretchLoader({
 			ahead: 1,
-			backend: yield* paintedLand(backend, engine),
+			backend: yield* paintedLand(backend, engine, lisbonPrefetch),
 			list: DEFAULT_STRETCHES,
 			onPart: (id, workMs) => {
 				options.watch.unpacked(id, workMs)
 			},
 			target: engine
 		})
-		// Finish the fighting shaders while the worker unpacks the first stretch, not during the first fight.
-		const fight = yield* Effect.forkScoped(
-			Effect.gen(function* () {
-				const program = yield* Fiber.join(brushes)
-				const location = yield* Fiber.join(map)
-				const start = performance.now()
-				const effects = yield* program.makeEffects(engine, location.located.city)
-				yield* effects.grow
-				timed('effects', start)
-				return effects
-			})
-		)
+		// Build effects & distant figures in the background so they never stall opening before first frame.
+		yield* Effect.gen(function* () {
+			const program = yield* Fiber.join(brushes)
+			const location = yield* Fiber.join(map)
+			const start = performance.now()
+			const effects = yield* program.makeEffects(engine, location.located.city)
+			paint.current = Option.some(effects)
+			timed('effects', start)
+			yield* effects.grow
+		}).pipe(Effect.ignore({log: 'Warn', message: 'Effects failed to initialize'}), Effect.forkScoped)
 		const distant = yield* pipe(
 			slim,
 			Fiber.join,
@@ -333,10 +450,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			Effect.forkScoped
 		)
 		yield* loader.first(0)
+		options.opening.progress(0.76)
 
 		engine.cast.add(yield* Fiber.join(hero))
 		options.watch.opens('player')
-		options.opening.progress(0.78)
+		options.opening.progress(0.82)
 
 		document.body.classList.add('on')
 		const spawn = yield* pipe(
@@ -354,7 +472,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			seconds: 0,
 			standing: []
 		}
-		// Prepare every program, including the chalk and weather, before revealing the first picture.
 		const world = yield* setup.motion.running({
 			...setup.located,
 			canvas,
@@ -384,19 +501,33 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			setScenery: world.setScenery
 		})
 		timed('controls', moving)
-		options.opening.progress(0.85)
-		const effects = yield* Fiber.join(fight)
-		options.opening.progress(0.91)
+		options.opening.progress(0.9)
 		const street =
 			!resumes && Math.hypot(setup.located.city.start.hero.x - spawn[0], setup.located.city.start.hero.z - spawn[2]) < 3
 		document.body.classList.toggle('returning', !street)
 		const reveal = yield* Deferred.make<void>()
 		const uncovering = MutableRef.make(false)
+		const warmed = MutableRef.make(false)
 		function uncover() {
 			if (uncovering.current) return
 			uncovering.current = true
 			options.watch.opens('uncover')
-			runStretch(Effect.andThen(options.opening.finish, Deferred.succeed(reveal, undefined)))
+			options.watch.gate('uncover')
+			runStretch(
+				Effect.andThen(
+					options.opening.finish,
+					Effect.andThen(
+						Deferred.succeed(reveal, undefined),
+						Effect.sync(() => {
+							begun.current = true
+							if (!warmed.current) {
+								warmed.current = true
+								runStretch(engine.warm)
+							}
+						})
+					)
+				)
+			)
 		}
 		// Nobody is shown before the server has given him his colour. Later than this, the running world shows him.
 		if (street) {
@@ -415,23 +546,29 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			arrival.step(1)
 		}
 
-		// Do not show the running world until the whole cast is ready.
+		// Finish loading initial foe & slim figures without blocking first street frame; effects continue in background.
 		engine.cast.add(yield* Fiber.join(foe))
 		yield* Fiber.join(distant)
-		paint.current = Option.some(effects)
+		options.opening.progress(0.94)
+
 		function readControlInput() {
 			return world.hands.ask({lock: world.camera.track.slot, yaw: world.camera.track.yaw})
 		}
 		const wardrobe = new Wardrobe(setup.located.city.encounters, look =>
-			Effect.map(loadFigure(backend, look), asset => engine.cast.add(asset))
+			Effect.map(loadFigure(backend, look), asset => {
+				MutableRef.increment(SIGNS)
+				engine.cast.add(asset)
+			})
 		)
 		const localStepOrigin = MutableRef.make(nowMs())
+		const localSubsteps = MutableRef.make(0)
 
 		const rafId = MutableRef.make(0)
 		const lastMs = MutableRef.make(nowMs())
 		const openingDone = MutableRef.make(false)
 		const uncovered = MutableRef.make(false)
 		const waited = nowMs()
+		const scaleState = {coolStreak: 0, lastChangedAt: 0, lastCheckedAt: 0}
 
 		function playerHere() {
 			return pipe(
@@ -444,11 +581,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const sheet: Sheet = world.sheet
 		const frame = {
 			begin(frameStart: number, dt: number) {
+				const mem = engine.memory()
 				sheet.picture(world.hands.edges, frameStart, dt, {
 					device: world.hands.device,
 					first: options.watch.first,
-					graphics: options.watch.graphics,
-					memory: engine.stats.bytes / 1e6,
+					graphics: options.watch.chipCost >= 0 ? options.watch.chipCost : options.watch.graphics,
+					memory: (mem.buffers + mem.textures) / 1e6,
 					shown: options.watch.shown
 				})
 				world.hands.menuBottom = sheet.low
@@ -461,7 +599,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			finish() {
 				if (!openingDone.current) {
 					openingDone.current = true
-
 					everRan.current = true
 					bootFailures.current = 0
 					uncover()
@@ -471,6 +608,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 							Effect.sync(() => {
 								world.hands.adopt(waiting)
 								uncovered.current = true
+								begun.current = true
 								options.watch.plays()
 							})
 						)
@@ -483,11 +621,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					Option.flatMap(session => session.tick(frameStart, readControlInput, picture)),
 					Option.getOrElse(() => {
 						const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
-						const until = Number.min(targetTick, world.localGame.m.tick + 12)
+						const until = Number.min(targetTick, world.localGame.m.tick + 4)
 						if (until < targetTick) localStepOrigin.current = frameStart - (until * 1000) / HZ
+						localSubsteps.current = 0
 						while (world.localGame.m.tick < until) {
 							// The lobby alone introduces attackers. No invisible local opponent while connecting.
 							world.localGame.step([readControlInput()])
+							localSubsteps.current += 1
 						}
 						const actor = world.localGame.v[0]
 						return {
@@ -512,8 +652,14 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				Array.forEach([...loader.plan(metres), ...wardrobe.asks(focus, seen.standing)], task => {
 					runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
 				})
-				if (!loader.ready(metres) || !wardrobe.ready(focus)) {
+				if (!loader.ready(metres)) {
+					options.watch.gate('land')
 					options.watch.happened('waiting for land')
+					return Option.none<number>()
+				}
+				if (!wardrobe.ready(focus)) {
+					options.watch.gate('wardrobe')
+					options.watch.happened('waiting for wardrobe')
 					return Option.none<number>()
 				}
 				world.city.tick(Number.round(focus.seconds * HZ, 0))
@@ -535,13 +681,17 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		}
 		options.watch.watches(window => {
 			const hour = hourOf(seen.seconds)
+			const mem = engine.memory()
 			return {
 				device: world.hands.device,
 				...crowdOf(seen.standing),
+				'gpu.bufferMb': Number.round(mem.buffers / 1e6, 1),
+				'gpu.stretches': mem.stretches,
+				'gpu.textureMb': Number.round(mem.textures / 1e6, 1),
 				height: canvas.height,
 				ink: seen.ink,
 				loading: loader.busy(),
-				memory: Number.round(engine.stats.bytes / 1e6, 0),
+				memory: Number.round((mem.buffers + mem.textures) / 1e6, 0),
 				metres: Number.round(seen.metres, 0),
 				mode: door.mode,
 				night: Number.round(hour.night, 2),
@@ -550,6 +700,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					onSome: session => ({connected: true, ...session.network(window)})
 				}),
 				rain: Number.round(hour.rain, 2),
+				'render.pixels': canvas.width * canvas.height,
+				'render.samples': engine.glass.samples,
+				'render.scale': Number.round(renderScale.current, 2),
 				width: canvas.width
 			}
 		})
@@ -558,14 +711,32 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		function stepFrame(picture: number) {
 			// Do not run a solo stand-in while the join stream waits for a seat.
 			if (frame.line()) {
+				options.watch.gate('full')
 				options.watch.pauses()
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
-			syncSize()
+			syncSize({immediate: false})
 			const frameStart = nowMs()
 			const dt = frameStart - lastMs.current
 			lastMs.current = frameStart
+			const adjusted = stepAdaptiveScale({
+				coolStreak: scaleState.coolStreak,
+				drift: options.watch.yardstickDrift,
+				enabled: isMobile && uncovered.current,
+				gpuMs: options.watch.chipCost >= 0 ? options.watch.chipCost : options.watch.graphics,
+				lastChangedAt: scaleState.lastChangedAt,
+				lastCheckedAt: scaleState.lastCheckedAt,
+				now: frameStart,
+				scale: renderScale.current
+			})
+			scaleState.coolStreak = adjusted.coolStreak
+			scaleState.lastCheckedAt = adjusted.lastCheckedAt
+			if (adjusted.changed) {
+				renderScale.current = adjusted.scale
+				scaleState.lastChangedAt = frameStart
+				syncSize({immediate: false})
+			}
 
 			options.watch.begin(performance.now())
 			door.watch(world.hands.edges)
@@ -583,10 +754,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 
 			options.watch.mark(Step.Input)
 			const focus = frame.focus(frameStart, picture)
+			const simCounts = Option.match(door.line, {
+				onNone: () => ({replays: 0, substeps: localSubsteps.current}),
+				onSome: session => session.substeps()
+			})
 			options.watch.mark(Step.Simulation)
 
 			// Do not aim at the temporary local player or lift the cover until the saved seat has arrived.
 			if (!openingDone.current && Option.isNone(seated(door.line))) {
+				const reason = Option.match(door.line, {
+					onNone: Function.constant('seat:connecting'),
+					onSome: session => `seat:${session.waitReason()}`
+				})
+				options.watch.gate(reason)
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
@@ -638,6 +818,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			unseen.seconds += seconds
 			// Only the picture is left out: the fight, the line, the camera and the sound went on.
 			if (options.watch.full) {
+				options.watch.substeps({cloth: 0, replays: simCounts.replays, sim: simCounts.substeps})
 				sheet.spent(nowMs() - frameStart)
 				rafId.current = requestAnimationFrame(stepFrame)
 				options.watch.end()
@@ -648,12 +829,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			unseen.events = []
 			unseen.seconds = 0
 			const eye = new Vec(cam[0], cam[1], cam[2])
-			world.actors.show(standing, eye, since, arrival, {
+			const clothSubsteps = world.actors.show(standing, eye, since, arrival, {
 				calm: calm.matches,
 				events: happened,
 				now: frameStart,
 				session: door.line
 			})
+			options.watch.substeps({cloth: clothSubsteps, replays: simCounts.replays, sim: simCounts.substeps})
 			options.watch.mark(Step.Figures)
 			const scene = {
 				at: frameStart,
@@ -741,7 +923,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			options.watch.end()
 		}
 
-		begun.current = true
+		// Keep the opening watchdog armed across seat, land, wardrobe and uncover gates until the cover actually lifts!
 		if (!uncovering.current) options.watch.opens('seat')
 		rafId.current = requestAnimationFrame(stepFrame)
 
@@ -788,7 +970,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		Effect.forever,
 		Effect.ensuring(
 			Effect.sync(() => {
-				removeEventListener('resize', syncSize)
+				removeEventListener('resize', onWindowResize)
 			})
 		)
 	)

@@ -12,9 +12,12 @@ import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 
 type Voice = {
+	at: number
 	readonly gain: GainNode
+	gainValue: number
 	readonly move: string
 	readonly pan: StereoPannerNode
+	panValue: number
 	readonly src: AudioBufferSourceNode
 	readonly till: number
 }
@@ -82,9 +85,19 @@ export class Comings {
 			this.voices,
 			MutableHashMap.get(one.body),
 			Option.map(voice => {
+				const now: number = out.audio.currentTime
+				if (now - voice.at < 0.033) return
 				const place = placed(one.at, out.ear)
-				voice.pan.pan.setTargetAtTime(place.pan, out.audio.currentTime, 0.03)
-				voice.gain.gain.setTargetAtTime(place.gain, out.audio.currentTime, 0.03)
+				const next = voice
+				next.at = now
+				if (Math.abs(place.pan - next.panValue) >= 0.01) {
+					next.panValue = place.pan
+					next.pan.pan.setTargetAtTime(place.pan, now, 0.03)
+				}
+				if (Math.abs(place.gain - next.gainValue) >= 0.01) {
+					next.gainValue = place.gain
+					next.gain.gain.setTargetAtTime(place.gain, now, 0.03)
+				}
 			})
 		)
 		told.before = act.name
@@ -119,6 +132,15 @@ export class Comings {
 		pan.connect(out.to)
 		src.start(out.audio.currentTime)
 		const till = out.audio.currentTime + long + 0.1
-		MutableHashMap.set(this.voices, one.body, {gain, move: act.name, pan, src, till})
+		MutableHashMap.set(this.voices, one.body, {
+			at: out.audio.currentTime,
+			gain,
+			gainValue: place.gain,
+			move: act.name,
+			pan,
+			panValue: place.pan,
+			src,
+			till
+		})
 	}
 }

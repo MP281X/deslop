@@ -1,4 +1,4 @@
-import {Array, Number} from 'effect'
+import {Array, Effect, Number} from 'effect'
 
 import paperHalfWgsl from './paper-half.wgsl?raw'
 import {PAPER_SEEDS, drawPage} from './paper-pages.ts'
@@ -27,6 +27,9 @@ export const STROKE_BUFFERS: GPUVertexBufferLayout[] = [
 		stepMode: 'instance'
 	}
 ]
+
+// Approximate texture memory of the painted sheet across all mip levels.
+export const PAPER_BYTES = Number.round(SIDE * SIDE * 2 * PAPER_SEEDS.length * 1.334, 0)
 
 // The noise every brush reads.
 export function grainOf(device: GPUDevice, random: GPUTexture, wrap: GPUSampler) {
@@ -60,35 +63,30 @@ class Press {
 	private readonly spent = Array.empty<GPUBuffer>()
 	private readonly wrap: GPUSampler
 
-	constructor(device: GPUDevice, random: GPUTexture, wrap: GPUSampler) {
+	constructor(
+		device: GPUDevice,
+		wrap: GPUSampler,
+		bind: GPUBindGroup,
+		pipes: {
+			readonly line: GPURenderPipeline
+			readonly load: GPURenderPipeline
+			readonly pen: GPURenderPipeline
+			readonly small: GPURenderPipeline
+		}
+	) {
 		this.device = device
 		this.wrap = wrap
+		this.bind = bind
+		this.load = pipes.load
+		this.pen = pipes.pen
+		this.line = pipes.line
+		this.small = pipes.small
 		this.out = device.createTexture({
 			format: FORMAT,
 			label: 'Painted sheet',
 			mipLevelCount: LEVELS,
 			size: [SIDE, SIDE, PAPER_SEEDS.length],
 			usage: GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
-		})
-		const drawn = new Shader(device, 'Painted sheet', paperWgsl)
-		const grain = grainOf(device, random, wrap)
-		this.bind = grain.group
-		function make(entryPoint: string, color: GPUBlendComponent) {
-			return device.createRenderPipeline({
-				fragment: {...drawn.stage(entryPoint), targets: [{blend: {alpha: OVER, color}, format: FORMAT}]},
-				layout: grain.layout,
-				primitive: {topology: 'triangle-strip'},
-				vertex: {...drawn.stage('lay'), buffers: STROKE_BUFFERS}
-			})
-		}
-		this.load = make('load', OVER)
-		this.pen = make('ink', OVER)
-		this.line = make('ink', {dstFactor: 'one', srcFactor: 'src-alpha'})
-		const half = new Shader(device, 'Painted sheet, smaller', paperHalfWgsl)
-		this.small = device.createRenderPipeline({
-			fragment: {...half.stage('f'), targets: [{format: FORMAT}]},
-			layout: 'auto',
-			vertex: half.stage('v')
 		})
 		this.encoder = device.createCommandEncoder()
 		forRange(0, PAPER_SEEDS.length, page => {
@@ -163,6 +161,45 @@ class Press {
 	}
 }
 
-export function paintPaper(device: GPUDevice, random: GPUTexture, wrap: GPUSampler) {
-	return new Press(device, random, wrap).out
-}
+export const paintPaper = Effect.fn('Paper.paintPaper')(function* (
+	device: GPUDevice,
+	random: GPUTexture,
+	wrap: GPUSampler,
+	onCompiled: () => void
+) {
+	const drawn = new Shader(device, 'Painted sheet', paperWgsl)
+	const grain = grainOf(device, random, wrap)
+	const half = new Shader(device, 'Painted sheet, smaller', paperHalfWgsl)
+	function make(entryPoint: string, color: GPUBlendComponent) {
+		return Effect.tap(
+			Effect.promise(() =>
+				device.createRenderPipelineAsync({
+					fragment: {...drawn.stage(entryPoint), targets: [{blend: {alpha: OVER, color}, format: FORMAT}]},
+					layout: grain.layout,
+					primitive: {topology: 'triangle-strip'},
+					vertex: {...drawn.stage('lay'), buffers: STROKE_BUFFERS}
+				})
+			),
+			() => Effect.sync(onCompiled)
+		)
+	}
+	const pipes = yield* Effect.all(
+		{
+			line: make('ink', {dstFactor: 'one', srcFactor: 'src-alpha'}),
+			load: make('load', OVER),
+			pen: make('ink', OVER),
+			small: Effect.tap(
+				Effect.promise(() =>
+					device.createRenderPipelineAsync({
+						fragment: {...half.stage('f'), targets: [{format: FORMAT}]},
+						layout: 'auto',
+						vertex: half.stage('v')
+					})
+				),
+				() => Effect.sync(onCompiled)
+			)
+		},
+		{concurrency: 'unbounded'}
+	)
+	return new Press(device, wrap, grain.group, pipes).out
+})

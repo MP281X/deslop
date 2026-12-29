@@ -3,6 +3,7 @@ import {assert, describe, it} from '@effect/vitest'
 import {
 	Array,
 	Effect,
+	Exit,
 	Fiber,
 	Function,
 	MutableHashMap,
@@ -172,6 +173,73 @@ describe('stretch builder and window loader', () => {
 			assert.isFalse(MutableHashSet.has(resident, 's0'))
 			assert.isTrue(Option.isNone(loader.extra('s0')))
 			assert.isAbove(uploadSteps.current, 4)
+			loader.destroy()
+		})
+	)
+
+	it.live(
+		'unloads Lisbon once the road leaves town and reloads it when returning',
+		Effect.fnUntraced(function* () {
+			const resident = MutableHashSet.empty<string>()
+			const remaining = MutableHashMap.empty<string, number>()
+
+			const target: StretchUploadTarget = {
+				drop(key) {
+					MutableHashSet.remove(resident, key)
+					MutableHashMap.remove(remaining, key)
+				},
+				init(key) {
+					MutableHashSet.add(resident, key)
+					MutableHashMap.set(remaining, key, 1)
+					return 524_288
+				},
+				next(key) {
+					const left = Number.decrement(
+						pipe(remaining, MutableHashMap.get(key), Option.getOrElse(Function.constant(1)))
+					)
+					MutableHashMap.set(remaining, key, left)
+					return left <= 0
+				}
+			}
+
+			const backend: StretchBackend = {
+				buildStretch: () =>
+					Effect.succeed(Tuple.make(decodeStretchFromWorker(structuredClone(encodeStretchForWorker(STRETCH))), 1)),
+				destroy: Function.constUndefined
+			}
+
+			const specs: readonly StretchSpec[] = [
+				{builder: 'test-land', from: 0, id: 'lisbon', recipe: {}, to: 0},
+				{builder: 'test-land', from: 0, id: 'far', recipe: {}, to: 0},
+				{builder: 'test-land', from: 0, id: 's0', recipe: {}, to: 100},
+				{builder: 'test-land', from: 100, id: 's1', recipe: {}, to: 200},
+				{builder: 'test-land', from: 200, id: 's2', recipe: {}, to: 300}
+			]
+
+			const loader = new StretchLoader({ahead: 1, backend, list: specs, target})
+			yield* loader.first(0)
+			assert.isTrue(MutableHashSet.has(resident, 'lisbon'))
+			assert.isTrue(loader.ready(0))
+
+			// Move past index 1 (s2 covers 200..300): Lisbon drops to free VRAM.
+			const forward = yield* Effect.forEach(loader.plan(250), task => Effect.forkChild(task), {concurrency: 1})
+			yield* Effect.yieldNow
+			forRange(0, 8, () => {
+				loader.stepUpload()
+			})
+			for (const fiber of forward) assert.isTrue(Exit.isSuccess(yield* Fiber.await(fiber)))
+			assert.isFalse(MutableHashSet.has(resident, 'lisbon'))
+			assert.isFalse(loader.ready(0))
+
+			// Return to Lisbon (metres 0): Lisbon reloads and ready(0) turns true once uploaded.
+			const back = yield* Effect.forEach(loader.plan(0), task => Effect.forkChild(task), {concurrency: 1})
+			yield* Effect.yieldNow
+			forRange(0, 8, () => {
+				loader.stepUpload()
+			})
+			for (const fiber of back) assert.isTrue(Exit.isSuccess(yield* Fiber.await(fiber)))
+			assert.isTrue(MutableHashSet.has(resident, 'lisbon'))
+			assert.isTrue(loader.ready(0))
 			loader.destroy()
 		})
 	)

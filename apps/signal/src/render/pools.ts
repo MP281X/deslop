@@ -1,106 +1,186 @@
-// Fixed half-metre cells around the eye. Retile only on a new stretch or after crossing 16 m.
-import {MutableHashMap, Number, Option, pipe} from 'effect'
+// Fixed half-metre cells around the eye, rasterized on the GPU. Retile only on a new stretch or after crossing 16 m.
+import {Effect, Function, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
+import {Shader} from './shader.ts'
 import type {ResidentSlot} from './streams.ts'
 
-import {f32, forRange, larger, u32} from '#rules/math.ts'
+import {f32, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const SIDE = 256
-const RADIUS = 4.6
 const STEP = 16
 const CELL = 0.5
+const MAX_LAMPS = 256
 const HALF = (SIDE * CELL) / 2
 
-function wrap(index: number) {
-	return ((index % SIDE) + SIDE) % SIDE
+// Maps a wrapped texel coordinate (0..255) back to its world cell centre around [cx, cz].
+export function poolWorldCoord(texel: number, centre: number) {
+	const base = Math.floor((centre - HALF) / CELL)
+	return (base + ((((texel - base) % SIDE) + SIDE) % SIDE) + 0.5) * CELL
 }
-
-type Lamp = {readonly power: number; readonly x: number; readonly y: number; readonly z: number}
 
 export class Pools {
 	readonly sheet: GPUTexture
-	private readonly sum = new Float32Array(SIDE * SIDE * 4)
-	private readonly blank = new Uint16Array(SIDE * SIDE * 4)
-	private readonly out = new Uint16Array(SIDE * SIDE * 4)
-	private readonly bits = new Uint32Array(this.sum.buffer)
-	private readonly queue: GPUQueue
-	private x = 0
-	private z = 0
+	readonly byteLength = SIDE * SIDE * 8
+	private readonly device: GPUDevice
+	private readonly paramsBuf: GPUBuffer
+	private readonly lampsBuf: GPUBuffer
+	private readonly params = new Float32Array(4)
+	private readonly lamps = new Float32Array(MAX_LAMPS * 4)
+	private pipeline = Option.none<GPUComputePipeline>()
+	private bind = Option.none<GPUBindGroup>()
+	private x = Infinity
+	private z = Infinity
 	private revision = -1
+	private hasLamps = false
 
 	constructor(device: GPUDevice) {
-		this.queue = device.queue
+		this.device = device
 		this.sheet = device.createTexture({
 			format: 'rgba16float',
 			label: 'Lamp pools',
 			size: [SIDE, SIDE],
-			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
+			usage: GPUTextureUsage.STORAGE_BINDING + GPUTextureUsage.TEXTURE_BINDING
+		})
+		this.paramsBuf = device.createBuffer({
+			label: 'Lamp pool params',
+			size: 16,
+			usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
+		})
+		this.lampsBuf = device.createBuffer({
+			label: 'Lamp pool list',
+			size: MAX_LAMPS * 16,
+			usage: GPUBufferUsage.STORAGE + GPUBufferUsage.COPY_DST
 		})
 	}
 
-	lay(eye: Vec3, areas: MutableHashMap.MutableHashMap<string, ResidentSlot>, revision: number) {
+	readonly warm = Effect.suspend(() => {
+		if (Option.isSome(this.pipeline)) return Effect.void
+		const shader = new Shader(
+			this.device,
+			'Lamp pools',
+			`
+struct PoolParams {
+	origin: vec4f,
+}
+@group(0) @binding(0) var<uniform> params: PoolParams;
+@group(0) @binding(1) var<storage, read> lamps: array<vec4f>;
+@group(0) @binding(2) var sheet: texture_storage_2d<rgba16float, write>;
+
+@compute @workgroup_size(8, 8, 1)
+fn lampPools(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x >= 256u || id.y >= 256u) { return; }
+	let baseU = i32(floor((params.origin.x - 64.0) * 2.0));
+	let baseV = i32(floor((params.origin.y - 64.0) * 2.0));
+	let u = baseU + ((i32(id.x) - baseU) & 255);
+	let v = baseV + ((i32(id.y) - baseV) & 255);
+	let wx = (f32(u) + 0.5) * 0.5;
+	let wz = (f32(v) + 0.5) * 0.5;
+	let count = u32(params.origin.z);
+	var best = vec4f(0.0);
+	for (var i = 0u; i < count; i++) {
+		let lamp = lamps[i];
+		let dx = wx - lamp.x;
+		let dz = wz - lamp.z;
+		let d2 = dx * dx + dz * dz;
+		if (d2 < 21.16) {
+			let d = sqrt(d2);
+			let f = 1.0 - max(0.0, d - 0.6) * 0.25;
+			let energy = lamp.w * f * f * (3.0 - 2.0 * f);
+			if (energy > best.x) {
+				best = vec4f(energy, energy * lamp.y, energy * (lamp.x - wx), energy * (lamp.z - wz));
+			}
+		}
+	}
+	textureStore(sheet, vec2i(id.xy), best);
+}
+`
+		)
+		return Effect.map(
+			Effect.promise(() =>
+				this.device.createComputePipelineAsync({
+					compute: shader.stage('lampPools'),
+					label: 'Lamp pools',
+					layout: 'auto'
+				})
+			),
+			built => {
+				this.pipeline = Option.some(built)
+				this.bind = Option.some(
+					this.device.createBindGroup({
+						entries: [
+							{binding: 0, resource: {buffer: this.paramsBuf}},
+							{binding: 1, resource: {buffer: this.lampsBuf}},
+							{binding: 2, resource: this.sheet.createView()}
+						],
+						layout: built.getBindGroupLayout(0)
+					})
+				)
+			}
+		)
+	})
+
+	lay(
+		encoder: GPUCommandEncoder,
+		eye: Vec3,
+		areas: MutableHashMap.MutableHashMap<string, ResidentSlot>,
+		revision: number,
+		night: number,
+		timestampWrites: Option.Option<() => GPUComputePassTimestampWrites> = Option.none()
+	) {
+		if (night <= 0.6) return
+		const pipeReady = Option.getOrUndefined(this.pipeline)
+		const bindReady = Option.getOrUndefined(this.bind)
+		if (Predicate.isUndefined(pipeReady) || Predicate.isUndefined(bindReady)) return
 		const cx = Number.round(eye[0] / STEP, 0) * STEP
 		const cz = Number.round(eye[2] / STEP, 0) * STEP
 		if (this.x === cx && this.z === cz && this.revision === revision) return
 		this.x = cx
 		this.z = cz
 		this.revision = revision
-		this.out.set(this.blank)
-		this.sum.set(this.blank)
+
+		const reach = HALF + 4.6
+		const state = {count: 0}
 		for (const area of MutableHashMap.values(areas)) {
 			pipe(
 				area.block,
 				Option.flatMap(block => block.body.lamps),
 				Option.map(lamps => {
 					forRange(0, lamps.length / 4, index => {
+						if (state.count >= MAX_LAMPS) return
 						const i = index * 4
-						this.place({
-							power: f32(lamps, i + 3),
-							x: f32(lamps, i) + area.origin[0],
-							y: f32(lamps, Number.increment(i)) + area.origin[1],
-							z: f32(lamps, i + 2) + area.origin[2]
-						})
+						const lx = f32(lamps, i) + area.origin[0]
+						const lz = f32(lamps, i + 2) + area.origin[2]
+						if (Math.abs(lx - cx) > reach || Math.abs(lz - cz) > reach) return
+						const out = state.count * 4
+						this.lamps[out] = lx
+						this.lamps[Number.increment(out)] = f32(lamps, Number.increment(i)) + area.origin[1]
+						this.lamps[out + 2] = lz
+						this.lamps[out + 3] = f32(lamps, i + 3)
+						state.count += 1
 					})
 				})
 			)
 		}
-		this.queue.writeTexture({texture: this.sheet}, this.out, {bytesPerRow: SIDE * 8}, [SIDE, SIDE])
+		if (state.count === 0 && !this.hasLamps) return
+		this.hasLamps = state.count > 0
+		this.params[0] = cx
+		this.params[1] = cz
+		this.params[2] = state.count
+		this.params[3] = 0
+		this.device.queue.writeBuffer(this.paramsBuf, 0, this.params)
+		if (state.count > 0) this.device.queue.writeBuffer(this.lampsBuf, 0, this.lamps, 0, state.count * 4)
+		const pass = encoder.beginComputePass(
+			Option.match(timestampWrites, {onNone: Function.constUndefined, onSome: writes => ({timestampWrites: writes()})})
+		)
+		pass.setPipeline(pipeReady)
+		pass.setBindGroup(0, bindReady)
+		pass.dispatchWorkgroups(SIDE / 8, SIDE / 8, 1)
+		pass.end()
 	}
 
-	// The painter truncates the significand and flushes subnormal halves to zero.
-	private half(i: number) {
-		const bits = u32(this.bits, i)
-		const sign = bits >= 2_147_483_648 ? 32_768 : 0
-		const exponent = (Math.floor(bits / 8_388_608) % 256) - 112
-		const mantissa = Math.floor(bits / 8192) % 1024
-		const finite = exponent <= 0 ? 0 : exponent * 1024 + mantissa
-		this.out[i] = sign + (exponent > 30 ? 31_743 : finite)
-	}
-	private place(lamp: Lamp) {
-		if (Math.abs(lamp.x - this.x) > HALF + RADIUS || Math.abs(lamp.z - this.z) > HALF + RADIUS) return
-		forRange(Math.floor((lamp.z - RADIUS) / CELL), Number.increment(Math.floor((lamp.z + RADIUS) / CELL)), v => {
-			const z = (v + 0.5) * CELL
-			if (z < this.z - HALF || z >= this.z + HALF) return
-			forRange(Math.floor((lamp.x - RADIUS) / CELL), Number.increment(Math.floor((lamp.x + RADIUS) / CELL)), u => {
-				const x = (u + 0.5) * CELL
-				if (x < this.x - HALF || x >= this.x + HALF) return
-				const d = Math.hypot(x - lamp.x, z - lamp.z)
-				if (d >= RADIUS) return
-				const f = 1 - larger(0, d - 0.6) / (RADIUS - 0.6)
-				const energy = lamp.power * f * f * (3 - 2 * f)
-				const i = (wrap(v) * SIDE + wrap(u)) * 4
-				if (energy > f32(this.sum, i)) {
-					this.sum[i] = energy
-					this.sum[Number.increment(i)] = energy * lamp.y
-					this.sum[i + 2] = energy * (lamp.x - x)
-					this.sum[i + 3] = energy * (lamp.z - z)
-					this.half(Number.increment(i))
-					this.half(i + 2)
-					this.half(i + 3)
-					this.half(i)
-				}
-			})
-		})
+	destroy() {
+		this.paramsBuf.destroy()
+		this.lampsBuf.destroy()
 	}
 }

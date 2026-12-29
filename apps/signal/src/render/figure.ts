@@ -1,5 +1,5 @@
 // The bodies on the graphics chip: what all of a kind share, and one of them as he stands.
-import {Array, MutableRef, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
+import {Array, MutableRef, Number, Option, Predicate, Record, Schema, Tuple, pipe} from 'effect'
 
 import type {ActorPose} from './cast.ts'
 import type {Mask} from './mask.ts'
@@ -51,9 +51,13 @@ export type FigureLayouts = {
 	readonly skin: GPUBindGroupLayout
 }
 
+const ResourceKind = Schema.Literals(['buffer', 'texture'])
+
 // Everything made for bodies, so that it can be given back.
 export class FigureStore {
+	readonly bufferBytes = MutableRef.make(0)
 	readonly bytes = MutableRef.make(0)
+	readonly textureBytes = MutableRef.make(0)
 	readonly device: GPUDevice
 	private readonly owned = Array.empty<GPUBuffer | GPUTexture>()
 
@@ -70,13 +74,15 @@ export class FigureStore {
 			if (words !== src) words.set(src)
 			this.device.queue.writeBuffer(buffer, 0, words)
 		}
-		this.own(buffer, size)
+		this.own(buffer, size, 'buffer')
 		return buffer
 	}
 
-	own(made: GPUBuffer | GPUTexture, bytes: number) {
+	own(made: GPUBuffer | GPUTexture, bytes: number, kind: typeof ResourceKind.Type = 'texture') {
 		this.owned[this.owned.length] = made
 		this.bytes.current += bytes
+		if (kind === 'buffer') this.bufferBytes.current += bytes
+		else this.textureBytes.current += bytes
 	}
 
 	destroy() {

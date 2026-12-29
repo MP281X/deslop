@@ -1,4 +1,4 @@
-import {Array, Number, pipe} from 'effect'
+import {Array, Effect, Number, pipe} from 'effect'
 
 import {Dice, acrossEdges} from './dice.ts'
 import {STROKE_BUFFERS, STROKE_CORNERS, grainOf} from './paper.ts'
@@ -26,7 +26,18 @@ const AIR = [
 	[150, 0.15, 0.022, 0.5]
 ] as const
 
+export const SKY_TEXTURE_BYTES = WIDE * HIGH * 2 * 4
+export const SKY_BUFFER_BYTES = BODIES * ROOM
+
 type Moment = {readonly clouds: number; readonly nth: number}
+
+type SkyPipes = {
+	readonly copy: GPURenderPipeline
+	readonly hair: GPURenderPipeline
+	readonly mass: GPURenderPipeline
+	readonly tone: GPURenderPipeline
+	readonly wipe: GPURenderPipeline
+}
 
 export class Sky {
 	readonly texture: GPUTexture
@@ -43,8 +54,12 @@ export class Sky {
 	private readonly view: GPUTextureView
 	private readonly wipe: GPURenderPipeline
 
-	constructor(device: GPUDevice, random: GPUTexture, wrap: GPUSampler) {
+	private constructor(device: GPUDevice, bind: GPUBindGroup, pipes: SkyPipes) {
 		this.device = device
+		this.bind = bind
+		this.mass = pipes.mass
+		this.tone = pipes.tone
+		this.wipe = pipes.wipe
 		this.texture = device.createTexture({
 			format: FORMAT,
 			label: 'Painted clouds',
@@ -54,45 +69,78 @@ export class Sky {
 		this.view = this.texture.createView()
 		this.room = device.createBuffer({
 			label: 'Cloud strokes',
-			size: BODIES * ROOM,
+			size: SKY_BUFFER_BYTES,
 			usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
 		})
-		const drawn = new Shader(device, 'Painted clouds', skyWgsl)
-		const grain = grainOf(device, random, wrap)
-		this.bind = grain.group
-		function make(entryPoint: string, target: GPUColorTargetState, vertex = 'lay') {
-			return device.createRenderPipeline({
-				fragment: {...drawn.stage(entryPoint), targets: [target]},
-				layout: grain.layout,
-				primitive: {topology: 'triangle-strip'},
-				vertex: {...drawn.stage(vertex), buffers: STROKE_BUFFERS}
-			})
-		}
-		const still = {dstFactor: 'one', srcFactor: 'zero'} as const
-		// The mass goes into red, its turn and light into green and blue, the air into alpha.
-		this.mass = make('mass', {
-			blend: {alpha: still, color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'one'}},
-			format: FORMAT,
-			writeMask: GPUColorWrite.RED
-		})
-		this.tone = make('tone', {
-			blend: {alpha: still, color: OVER},
-			format: FORMAT,
-			writeMask: GPUColorWrite.GREEN + GPUColorWrite.BLUE
-		})
-		this.wipe = device.createRenderPipeline({
-			fragment: {
-				...drawn.stage('bare'),
-				targets: [{format: FORMAT, writeMask: GPUColorWrite.RED + GPUColorWrite.GREEN + GPUColorWrite.BLUE}]
-			},
-			layout: 'auto',
-			vertex: drawn.stage('all')
-		})
-		this.air(make('hair', {blend: {alpha: OVER, color: OVER}, format: 'r8unorm'}, 'sweep'), drawn)
+		this.air(pipes.hair, pipes.copy)
 	}
 
+	static readonly make = Effect.fnUntraced(function* (
+		device: GPUDevice,
+		random: GPUTexture,
+		wrap: GPUSampler,
+		onCompiled: () => void
+	) {
+		const drawn = new Shader(device, 'Painted clouds', skyWgsl)
+		const grain = grainOf(device, random, wrap)
+		function make(entryPoint: string, target: GPUColorTargetState, vertex = 'lay') {
+			return Effect.tap(
+				Effect.promise(() =>
+					device.createRenderPipelineAsync({
+						fragment: {...drawn.stage(entryPoint), targets: [target]},
+						layout: grain.layout,
+						primitive: {topology: 'triangle-strip'},
+						vertex: {...drawn.stage(vertex), buffers: STROKE_BUFFERS}
+					})
+				),
+				() => Effect.sync(onCompiled)
+			)
+		}
+		const still = {dstFactor: 'one', srcFactor: 'zero'} as const
+		const pipes = yield* Effect.all(
+			{
+				copy: Effect.tap(
+					Effect.promise(() =>
+						device.createRenderPipelineAsync({
+							fragment: {...drawn.stage('keep'), targets: [{format: FORMAT, writeMask: GPUColorWrite.ALPHA}]},
+							layout: 'auto',
+							vertex: drawn.stage('all')
+						})
+					),
+					() => Effect.sync(onCompiled)
+				),
+				hair: make('hair', {blend: {alpha: OVER, color: OVER}, format: 'r8unorm'}, 'sweep'),
+				mass: make('mass', {
+					blend: {alpha: still, color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'one'}},
+					format: FORMAT,
+					writeMask: GPUColorWrite.RED
+				}),
+				tone: make('tone', {
+					blend: {alpha: still, color: OVER},
+					format: FORMAT,
+					writeMask: GPUColorWrite.GREEN + GPUColorWrite.BLUE
+				}),
+				wipe: Effect.tap(
+					Effect.promise(() =>
+						device.createRenderPipelineAsync({
+							fragment: {
+								...drawn.stage('bare'),
+								targets: [{format: FORMAT, writeMask: GPUColorWrite.RED + GPUColorWrite.GREEN + GPUColorWrite.BLUE}]
+							},
+							layout: 'auto',
+							vertex: drawn.stage('all')
+						})
+					),
+					() => Effect.sync(onCompiled)
+				)
+			},
+			{concurrency: 'unbounded'}
+		)
+		return new Sky(device, grain.group, pipes)
+	})
+
 	// The brush for the air, once.
-	private air(brush: GPURenderPipeline, drawn: Shader) {
+	private air(brush: GPURenderPipeline, copy: GPURenderPipeline) {
 		const r = new Dice(317)
 		const strokes = Float32Array.from(
 			pipe(
@@ -131,11 +179,6 @@ export class Sky {
 		sweep.setVertexBuffer(0, buffer)
 		sweep.draw(STROKE_CORNERS, strokes.length / 12)
 		sweep.end()
-		const copy = this.device.createRenderPipeline({
-			fragment: {...drawn.stage('keep'), targets: [{format: FORMAT, writeMask: GPUColorWrite.ALPHA}]},
-			layout: 'auto',
-			vertex: drawn.stage('all')
-		})
 		const pass = encoder.beginRenderPass({
 			colorAttachments: [{clearValue: [0, 0.5, 0.5, 0.5], loadOp: 'clear', storeOp: 'store', view: this.view}]
 		})

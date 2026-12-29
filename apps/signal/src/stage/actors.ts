@@ -98,6 +98,7 @@ export class Actors {
 		this.epoch = Number.increment(this.epoch)
 		const hero = {current: Option.none<Standing>()}
 		const stays = {gate: false}
+		const clothSteps = {count: 0}
 		this.cage[3] = 0
 		this.heavy.set(NOBODY)
 		this.litSq = Infinity
@@ -109,7 +110,9 @@ export class Actors {
 				if (one.body.rig.build.weapon.gate) stays.gate = true
 				const dressed = this.dress(one)
 				dressed.mark = this.epoch
-				dressed.drapes.advance(one.body.time - dressed.time, seconds)
+				clothSteps.count += dressed.drapes.advance(one.body.time - dressed.time, seconds, {
+					far: one.nth !== 0 && farSq > 400
+				})
 				dressed.time = one.body.time
 				dressed.fade = 0
 				const pose = dressed.drapes.show(shiftOf(one, this.shift), line)
@@ -125,6 +128,7 @@ export class Actors {
 		this.sweep(seconds, line)
 		this.paving.hear(line.events, line.now / 1000)
 		this.paving.show(line.now / 1000, {stays: stays.gate})
+		return clothSteps.count
 	}
 
 	// What the nearest of a kind does to the ground round him.

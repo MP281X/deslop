@@ -6,13 +6,14 @@ import {Array, Effect, Function, MutableRef, Option, Predicate} from 'effect'
 import type {FriendsSession} from './play.ts'
 
 import type {DevArena} from '#dev/arena.ts'
-import type {Result} from '#dev/bench.ts'
+import type {PictureCost, Result} from '#dev/bench.ts'
 import type {Practice} from '#dev/practice.ts'
 import type {Shapes} from '#dev/shapes.ts'
 import type {AdminStrip} from '#dev/strip.ts'
 import type {Scenery} from '#hands/city-view.ts'
 import type {Edges} from '#hands/glass.ts'
 import {AdminAction} from '#lobby/contract.ts'
+import type {ChipBatch} from '#render/chip-clock.ts'
 import type {Engine, RenderStateOptions} from '#render/engine.ts'
 import {hourOf, staged} from '#render/hour.ts'
 import type {KindName} from '#rules/body.ts'
@@ -352,7 +353,14 @@ export class Door {
 		})
 	}
 
-	spent(cost: {readonly graphics: number; readonly work: number}) {
+	// Hardware GPU timestamps resolved during a benchmark run.
+	chip(batch: ChipBatch) {
+		Option.map(this.room, room => {
+			room.practice.chip(batch)
+		})
+	}
+
+	spent(cost: PictureCost) {
 		Option.map(this.room, room => {
 			room.practice.spent(cost)
 		})
