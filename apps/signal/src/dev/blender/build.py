@@ -160,8 +160,12 @@ def section(file, data):
 
 
 def bake(mesh, folder, pixels):
-    # Bake base colour even where a metallic shader has no diffuse lobe.
-    for material in set(mesh.materials):
+    # Kit models share their original materials. Keep bake targets and
+    # metallic overrides out of the next model's glTF and lit views.
+    for i, original in enumerate(mesh.materials):
+        material = original.copy()
+        mesh.materials[i] = material
+        # A metallic shader has no diffuse lobe.
         tree = material.node_tree
         for node in tree.nodes:
             if node.type == "BSDF_PRINCIPLED":
