@@ -4,6 +4,7 @@ import {Array, Number, Option, Struct, Predicate, Record} from 'effect'
 
 import {HERO_LOOK} from './looks.ts'
 import opening from './opening.json' with {type: 'json'}
+import {Wake} from './wake.ts'
 
 import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple} from '#render/engine.ts'
@@ -68,7 +69,8 @@ export class Arrival {
 					points: new Float32Array(band.points.length),
 					width: new Float32Array(band.width)
 				})),
-				tear: Option.none()
+				tear: Option.none(),
+				wake: Option.some(new Wake())
 			})
 		}
 	}

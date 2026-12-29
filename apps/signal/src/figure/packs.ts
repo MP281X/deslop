@@ -76,11 +76,11 @@ export const HALF_PACK: FigurePack = {
 
 export const HERO_PACK: FigurePack = {
 	art: SHEET,
-	body: 86_477,
-	corners: 28_311,
+	body: 84_981,
+	corners: 27_702,
 	cuts: [14_433, 9972, 52_294, 21_700],
 	pane: 0,
-	points: 9015,
+	points: 8882,
 	steps: [24, 60, 30, 80],
 	strokes: 1902,
 	url: heroUrl

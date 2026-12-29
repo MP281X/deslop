@@ -111,6 +111,7 @@ export class Actors {
 				const dressed = this.dress(one)
 				dressed.mark = this.epoch
 				clothSteps.count += dressed.drapes.advance(one.body.time - dressed.time, seconds, {
+					calm: line.calm,
 					far: one.nth !== 0 && farSq > 400
 				})
 				dressed.time = one.body.time

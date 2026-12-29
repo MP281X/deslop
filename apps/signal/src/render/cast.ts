@@ -1,15 +1,17 @@
 import {Array, Effect, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
+import bandShader from './cast-band.wgsl?raw'
 import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
 import {Crowd} from './crowd.ts'
-import {FigureModel, FigureSlot, FigureStore, STUFFS, TONES} from './figure.ts'
+import {FigureModel, FigureSlot, FigureStore, RIBBONS, STUFFS, TONES, drawBands} from './figure.ts'
 import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
 import {Shader} from './shader.ts'
 
 import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
+import type {Wake} from '#figure/wake.ts'
 // Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
 import {f32} from '#rules/math.ts'
 
@@ -49,6 +51,7 @@ export type ActorPose = {
 	readonly ribbons: RibbonPose[]
 	// Of a sheet: how far it is torn open, a 1, and the seconds its fire has burnt.
 	tear: Option.Option<readonly [number, number, number]>
+	readonly wake: Option.Option<Wake>
 }
 
 export type CastRenderer = {
@@ -99,7 +102,7 @@ function bindSlotMesh(
 function drawSlotRibbons(pass: GPURenderPassEncoder, slot: FigureSlot, bandPipe: GPURenderPipeline) {
 	if (!slot.fading && slot.ribbons > 0) {
 		pass.setPipeline(bandPipe)
-		pass.draw(152, slot.ribbons)
+		drawBands(pass, slot.ribbons, slot.ribbons === RIBBONS ? 54 : 75)
 	}
 }
 
@@ -153,12 +156,15 @@ ${skinShader}`
 		'cast paint',
 		`${options.common}
 ${rows}
+${bandShader}
 ${paintShader}`
 	)
 	const mDepth = new Shader(
 		options.device,
 		'cast depth',
 		`${options.shadowCommon}
+${rows}
+${bandShader}
 ${shadowShader}`
 	)
 
@@ -532,7 +538,7 @@ ${shadowShader}`
 					pass.drawIndexed(slot.geometry.dim.corners)
 					if (slot.ribbons > 0) {
 						pass.setPipeline(pBandDepth)
-						pass.draw(32, slot.ribbons, 200)
+						drawBands(pass, slot.ribbons, slot.ribbons === RIBBONS ? 10 : 15)
 					}
 				}
 			}

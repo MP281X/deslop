@@ -3,13 +3,12 @@
 // read its output in that order. Never batch the player or the enemy being hit.
 import {Array, Number, Option, Schema} from 'effect'
 
-import {RIBBONS, STUFFS, TONES, bindPose} from './figure.ts'
+import {BAND_WORDS, RIBBONS, STUFFS, TONES, bindPose, drawBands} from './figure.ts'
 import type {FigureLayouts, FigureSlot, FigureStore, Geometry} from './figure.ts'
 
 import {forRange} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
-const BANDS = RIBBONS * 64
 // One row is an array of vec4s, as in cast-skin.wgsl.
 const STRIDE = (TONES + STUFFS * 3) * 4
 
@@ -36,7 +35,7 @@ const PassKind = Schema.Literals(['paint', 'mirror', 'shadow'])
 export class Crowd {
 	private readonly queue: GPUQueue
 	private readonly poses = new Float32Array(FRIENDS * STRIDE)
-	private readonly ribbons = new Float32Array(FRIENDS * BANDS)
+	private readonly ribbons = new Float32Array(FRIENDS * BAND_WORDS)
 	private readonly live: GPUBuffer
 	private readonly bands: GPUBuffer
 	private readonly flat: GPUBuffer
@@ -75,12 +74,12 @@ export class Crowd {
 			if (slot.inView) next.visible += 1
 			else next.hidden += 1
 			this.poses.set(slot.words, at * STRIDE)
-			this.ribbons.set(slot.bandWords, at * BANDS)
+			this.ribbons.set(slot.bandWords, at * BAND_WORDS)
 		}
 		// Each indexed corner can recover its pose row even in a single draw.
 		this.poses[TONES * 4 + 15] = this.points
 		this.queue.writeBuffer(this.live, 0, this.poses, 0, STRIDE * this.count)
-		this.queue.writeBuffer(this.bands, 0, this.ribbons, 0, BANDS * this.count)
+		this.queue.writeBuffer(this.bands, 0, this.ribbons, 0, BAND_WORDS * this.count)
 		pass.setBindGroup(0, this.skin)
 		pass.dispatchWorkgroups(Math.ceil(this.points / 64), this.count)
 	}
@@ -113,9 +112,7 @@ export class Crowd {
 		paint(body, n)
 		// Beyond the first row the silhouette itself is the edge, with no second coat of ink.
 		Option.map(outline, pipe => paint(pipe, near))
-		// Join all sixteen knots. The close figure has four more samples in between.
 		pass.setPipeline(band)
-		if (mode === 'paint') pass.draw(32, n * RIBBONS, 200)
-		else pass.draw(12, n * RIBBONS, 300)
+		drawBands(pass, n * RIBBONS, mode === 'paint' ? 10 : 3)
 	}
 }

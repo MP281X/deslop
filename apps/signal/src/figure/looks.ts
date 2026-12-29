@@ -227,18 +227,6 @@ export const HERO_LOOK: Look = {
 	],
 	cage: Option.none(),
 	cuts: {
-		hood: {
-			bone: 4,
-			closed: false,
-			cols: 1,
-			drag: 3,
-			flat: 0,
-			hits: [],
-			joint: [0, 1.62, 0.003],
-			rest: rest.hero.hood,
-			rows: 4,
-			stray: 0.4
-		},
 		mantle: {
 			bone: 2,
 			closed: true,
