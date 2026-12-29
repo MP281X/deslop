@@ -14,6 +14,7 @@ import {f32, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 import {WIND_UNIT} from '#rules/weather.ts'
+import {ACTORS} from '#rules/wire.ts'
 import {timed} from '#stage/watch.ts'
 import {standsStill} from '#stretch/signs.ts'
 
@@ -58,8 +59,6 @@ export type RenderStateOptions = {
 	readonly ebb?: Ebb
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
-	// Under the feet of the Doorman nearest to him, where the ground is dark: place and how wide.
-	readonly heavy?: Float32Array
 	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
 	readonly near?: number
 	readonly open?: readonly Opening[]
@@ -234,7 +233,6 @@ function writeGround(frame: Float32Array, state: RenderStateOptions) {
 	const ebb = state.ebb ?? NO_EBB
 	frame.set(state.cage ?? NO_CAGE, 296)
 	frame.set(state.brush ?? NO_BRUSH, 304)
-	frame.set(state.heavy ?? NO_CAGE, 284)
 	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
 	if (Predicate.isNotUndefined(state.foe)) frame.set(state.foe, 240)
 }
@@ -256,7 +254,6 @@ function writeFrameState(options: {
 	readonly open: readonly Opening[]
 	readonly queue: GPUQueue
 	readonly rain: number
-	readonly soles: readonly number[]
 	readonly strike: Float32Array
 	readonly targets: ScreenTargets
 	readonly time: number
@@ -287,7 +284,6 @@ function writeFrameState(options: {
 	options.frame.set([0, 1, 0, 0], 156)
 	options.frame.set(CLOSED, 208)
 	options.frame.set(Array.flatten(options.open), 208)
-	options.frame.set(options.soles, 244)
 	writeGround(options.frame, state)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = state.cut ?? Option.none()
@@ -459,7 +455,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	timed('compile.figures', compiled)
 	options.onCompile?.('figures', work.total, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
-	const frame = new Float32Array(FRAME)
+	const frame = new Float32Array(FRAME + ACTORS * 8)
+	const contacts = frame.subarray(FRAME)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
 	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
@@ -605,7 +602,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				open,
 				queue: device.queue,
 				rain: hour.rain,
-				soles: cast.soles(),
 				strike,
 				targets,
 				time: drawOptions.time,
@@ -633,6 +629,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
 			})
 			skins.end()
+			frame[244] = cast.soles(contacts)
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			if (refresh) {
 				const sun = encoder.beginRenderPass({

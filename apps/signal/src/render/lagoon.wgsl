@@ -86,9 +86,15 @@ const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-
 fn sun(w:vec3f,n:vec3f)->f32{
  return sunlight(w+frame.sun.xyz*.025,n);
 }
-fn bootContact(w:vec3f,p:vec3f)->f32{
- let d=w-p;
- return (1.-smoothstep(.009,.051,dot(d.xz,d.xz)))*(1.-smoothstep(.023,.18,abs(d.y)));
+fn bootContact(w:vec3f)->f32{
+ var contact=0.;
+ for(var j=0;j<i32(frame.footCount);j++){
+  let foot=frame.feet[j];
+  let d=(w-foot.xyz)/foot.w;
+  let gap=1.-smoothstep(.023,.18,abs(d.y));
+  contact=max(contact,gap*(1.-smoothstep(.009,.051,dot(d.xz,d.xz))));
+ }
+ return contact;
 }
 fn cavern(w:vec3f)->f32{
  let throat=w.xz-vec2f(3.35,9.);
@@ -129,7 +135,9 @@ fn mineral(i:BankVertex,n:vec3f)->vec3f{
  let bounce=smoothstep(-.32,.39,n.x+.43*n.y-.23*n.z+fleck*.42);
  let light=saturate(.09+.72*lit+.27*(i.shade-.8)-.25*cut+.18*fleck+select(.43,.11,timber)*bounce);
  let pocket=saturate(.72-.22*n.y-.69*lit+.52*(.84-i.shade)+.23*fleck-.26*bounce);
- var contact=frame.soleL.w*max(bootContact(w,frame.soleL.xyz),bootContact(w,frame.soleR.xyz));
+ var contact=0.;
+ let reach=distance(frame.eye.xyz,w);
+ if(n.y>.45 && reach<13.){contact=bootContact(w)*(1.-smoothstep(10.,13.,reach));}
  let stone=mix(vec3f(.57,.63,.69),vec3f(.84,.80,.71),.18+.59*light+fleck*.35);
  var base=select(stone,vec3f(.87,.75,.56),sand || i.fitting==FLAGSTONE);
  var accent=0.;
