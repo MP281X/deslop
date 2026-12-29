@@ -123,6 +123,10 @@ fn look(c0:vec3f,t:Tone,m:u32,ally:bool,creamy:f32,sharp:f32,half_:f32,ink:f32,a
   c=mix(c,own,.45*max(night,dusk));
   print=mix(own,t.lit*(.52+.58*y),.4*(1.-ink)*(1.-creamy));
  }
+ // On the practice sheet reserve dye for the mantle, not the waist or steel.
+ if(frame.wind.w>0. && (m!=2u || (g.y>=320. && g.y<720.))){
+  print=vec3f(grey(print));
+ }
  return solidAir(stitch(c,print,w),w);
 }
 // the sheet is a hole onto a painted place: three layers, one behind the other, in the lower half of his art. uv: 0..1 over the whole window

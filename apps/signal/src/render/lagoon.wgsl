@@ -66,7 +66,7 @@ const FLAGSTONE=-32768;
   let pressure=(i.colour.r*255.-128.)/80.;
   let over=i.colour.a*255.-128.;
   let pixel=vec2f(-axis.y,axis.x)*pressure-axis*over;
-  let taper=1.-smoothstep(5.,14.,distance(frame.eye.xyz,v.w));
+  let taper=1.-smoothstep(7.,19.,distance(frame.eye.xyz,v.w));
   v.pos=vec4f(v.pos.xy+pixel*2.*taper*v.pos.w/frame.screen.xy,v.pos.z-.00004,v.pos.w);
  }
  return v;
@@ -209,16 +209,18 @@ fn botanical(i:BankVertex)->vec3f{
  // short pencil runs are bound to its branch card, not to the view.
  let uv=fract(i.uv*4.);
  let fold=1.-smoothstep(.24,.56,select(pigment.g,pigment.r,flower));
- let hatch=orchardHatch(uv*3.,.69,.75,dpdx(uv)*3.,dpdy(uv)*3.);
- let shade=1.-smoothstep(.34,1.14,level);
+ // Shade the underside of each whole branch, not each leaf boundary.
+ let branch=vec2f(.71*(w.x-w.z),w.y)*.14;
+ let hatch=orchardHand(branch,.77,.011,4.2,vec2f(3.,7.),dpdx(branch),dpdy(branch));
+ let shade=1.-smoothstep(.26,1.34,.52*level+.52*n.y+.37*(1.-uv.y));
  let vein=abs(uv.x-.5-.025*sin(uv.y*5.));
  let rib=(1.-smoothstep(.006,.015+fwidth(uv.x),vein))*(1.-smoothstep(.46,.51,abs(uv.y-.52)));
  let throat=uv-vec2f(.5,.53);
  let petal=1.-smoothstep(.016,.039+fwidth(uv.x),abs(length(throat)-.103));
  let veinInk=select(rib*.51,petal*.74,flower);
  let foldInk=max(.43*fold,select(veinInk,0.,pad || (i.uv.y>.5 && i.uv.y<.75 && i.uv.x<.5)));
- let pressure=select(foldInk,.13*fold+.58*hatch*shade,canopy);
- let sheet=mix(PAPER,vec3f(.45,.42,.46),shade*select(.13,.3,canopy));
+ let pressure=select(foldInk,.07*fold+.46*hatch*shade,canopy);
+ let sheet=mix(PAPER,vec3f(.45,.42,.46),shade*select(.07,.22,canopy));
  return mix(stitch(colour,sheet,w),penInk(),pressure);
 }
 // A single searching stroke: dwell towards the shoulder, then lift.
@@ -254,7 +256,7 @@ fn cascade(i:BankVertex)->vec3f{
  if(!side){
   lead=max(lead,fallLine(left-.27+.16*t+peel+rake,.4+a*1.18,pixel)*(.34+.66*a));
   lead=max(lead,fallLine(right-.58+.25*t*t-peel,.26+c*1.35,pixel)*(.55+.45*c));
-  lead=max(lead,fallLine(left-1.22+.24*t-rake,1.08*b,pixel)*.82);
+  lead=max(lead,fallLine(left-1.22+.24*t-rake,1.37*b,pixel)*.91);
  }
  let paper=stitch(mix(vec3f(1.37,1.63,1.78),vec3f(.42,.83,1.04),
   (.18+.59*exp(-rim*4.)+.12*sin(7.*left+peel*3.))*fade),PAPER,i.w);
@@ -270,23 +272,32 @@ fn joinery(i:BankVertex,n:vec3f,tone:vec3f)->vec3f{
  // across every sunlit face. The paper and the paint share this plate.
  let dark=saturate(.38-.41*n.y-.35*dot(n,frame.sun.xyz)+.8*(.8-i.shade));
  let pool=noise4(q*2.7).rg;
- let shadow=smoothstep(.43,.88,dark+.42*(pool.r-.5));
- let cell=floor(q*2.);
- let patchUV=fract(q*2.)-.5;
+ let shadow=smoothstep(.19,.74,dark+.28*(pool.r-.5));
+ let cell=floor(q*.63);
+ let patchUV=fract(q*.63)-.5;
  let hand=dice2(cell);
- let hatch=orchardHand(patchUV,.63+.35*hand.g,.049,.35,cell,dpdx(q)*2.,dpdy(q)*2.);
- var accent=hatch*shadow*.39*smoothstep(.32,.68,hand.r);
+ let hatch=orchardHand(patchUV,.63+.35*hand.g,.034,.45,cell,dpdx(q)*.63,dpdy(q)*.63);
+ var accent=hatch*shadow*.35*smoothstep(.08,.57,hand.r);
  if(wood && i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.){
   let board=round(w.z/.3);
   let u=w.x+1.85;
   let gap=w.z-board*.3+.012*sin(board*2.3)*u+.009*sin(u*3.1+board);
   let join=nibCoverage(gap/max(.001,fwidth(w.z)),.57+.32*pool.g);
   let press=smoothstep(.3,.75,noise4(vec2f(u*1.6,board)).r);
-  accent=max(accent,join*(.09+.79*press));
+  accent=max(accent,join*(.37+.62*press));
  }
  takeSide(w);
+
+ let timber=wood && i.bark==0. && i.uv.x<.75;
+ // Brace ends take the weight of the arch. Keep the deck surface open.
+ if(timber && i.fitting!=0 && abs(n.x)>.65 && w.y<1.24){
+  let brace=w.zy-vec2f(3.*round(w.z/3.),.55);
+  let cut=orchardHand(brace,-.71,.074,1.34,vec2f(12.,8.),dpdx(brace),dpdy(brace));
+  accent=max(accent,.72*cut);
+ }
  let base=countryInk(w,n,tone,vec3f(.93),.65-.35*dark,accent);
- return mix(mix(base,PAPER,(1.-here)*.76),penInk(),accent);
+ let mass=select(.025,.11,timber)*shadow;
+ return mix(mix(base,PAPER,(1.-here)*.86),penInk(),max(mass,accent));
 }
 @fragment fn stone(i:BankVertex)->Sheet{
  let bank=i.uv.x>.25 && i.uv.x<.5;
@@ -318,16 +329,19 @@ fn joinery(i:BankVertex,n:vec3f,tone:vec3f)->vec3f{
  var sheet=finishPaint(tone,i.w,select(mark,vec3f(0.,.31,0.),tread));
  // Leave the far cheek open in places. The model carries the longer
  // pencil returns; a second hard outline would close the whole shape.
- if(i.uv.x>.5 && i.uv.x<.75){
+ sheet.colour.a=.28+.38*smoothstep(.17,.85,.82-i.shade+.38*(1.-n.y));
+ if(i.uv.x>.5 && i.uv.x<.75 && i.bark==0.){
   let pressure=noise4(vec2f(i.w.y*2.+i.w.x,i.w.z*1.4)).g;
-  sheet.colour.a=select(.35+.57*smoothstep(.24,.74,pressure),.05,tread);
+  sheet.colour.a=select(.41+.59*smoothstep(.15,.64,pressure),.07,tread);
  }
  return sheet;
 }
 @fragment fn leafCard(i:BankVertex)->Sheet{
  if(i.uv.y<.5 && i.uv.x<.75 && distance(i.w,frame.eye.xyz)<3.16){discard;}
  takeSide(i.w);
- return finishPaint(botanical(i),i.w,i.n*.18);
+ var leaf=finishPaint(botanical(i),i.w,i.n*.18);
+ leaf.colour.a=select(.37,.35,i.uv.y<.5);
+ return leaf;
 }
 // Swim below the surface, then project onto the water depth. This keeps
 // parallax from the submerged mesh without cutting through a passing boot.
@@ -459,7 +473,11 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let body=mix(beneath,vec3f(1.34,1.23,.89),max(bubbles,.78*contactFoam));
  let wake=max(contactFoam,max(shadow*run.motion.x,rings*(.48+g.x)));
  let streak=smoothstep(.105,.18,wave.y)*(.052+.13*(1.-key));
- let paper=mix(PAPER,vec3f(1.),foam)-vec3f(streak+.135*foot+.27*lane*(1.-key)+select(0.,.26,koi));
+ // The bridge casts broken horizontal pencil strokes across the current.
+ let shadeUV=vec2f(w.x-w.z,w.x+w.z+wave.x*.035);
+ let under=1.-smoothstep(.85,1.9,abs(w.x+1.85)+max(0.,abs(w.z)-5.));
+ let slats=orchardHand(shadeUV*.1,0.,.032,1.2,vec2f(37.,5.),dpdx(shadeUV)*.1,dpdy(shadeUV)*.1);
+ let paper=mix(PAPER,vec3f(1.),foam)-vec3f(streak+.135*foot+under*(.055+.52*slats)+select(0.,.26,koi));
  return finishPaint(mix(stitch(body,paper,w),penInk(),.51*wake),w,vec3f(0.));
 }
 struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32 }
@@ -591,7 +609,7 @@ fn shafts(dir:vec3f,d:f32)->f32{
 
  let strength=1.-smoothstep(4.,33.,d);
  let stone= smoothstep(.16,.29,length(data.xyz-.5));
- let size=.58+strength*.82*(.37+.72*stone)*clamp(frame.screen.y/942.,.71,1.42);
+ let size=.58+.38*smoothstep(.68,.92,painting.a)*stone+strength*.82*(.37+.72*stone)*clamp(frame.screen.y/942.,.71,1.42);
 
  let pen=(.87-.44*smoothstep(8.,34.,d));
  var edge=0.;

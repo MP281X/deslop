@@ -127,7 +127,8 @@ def rock(x,y,z,r,h,depth,wall=False,turn=None):
     # a continuous bedding plane across the face; only the slip is sharp.
     profile = int(abs(x*11+z*17))%3
     seam,overhang,cap = [(.37,.18,.81),(.65,-.13,.97),(.53,.11,.73)][profile]
-    bevel = detail.uniform(.02,.06)
+    # Broad, water-worn shoulders on the tall faces, small chips at the shore.
+    bevel = detail.uniform(.06,.17)*min(h*.72,r)
     lip = bevel/h
     beds = [(0,.84),(.17,1),(1-lip,cap),(1,cap-bevel/r)]
     if h>2 and x*x+z*z<400:
@@ -138,8 +139,14 @@ def rock(x,y,z,r,h,depth,wall=False,turn=None):
     for j,(t,s) in enumerate(beds):
         split = len(beds)==6 and j==2
         for i,(a,b,chip) in enumerate(rim):
-            u,v = (s*a+lean*t)*r,(s*b+.075*cos(3*x)*t)*depth
-            py = y+t*h+(chip+a*tilt+b*.08)*min(h,r*1.35)
+            # Warp whole bedding planes together. Pin the broken seam where
+            # the normals split, and carry the tilt through the weathered cap.
+            swell = sin(pi*t)
+            wear = .12*sin(3*a+4*b+x)+.085*cos(z+4*t+a)
+            taper = s*(1+wear*swell)/max(1,(a*a+b*b)**.34)
+            u = (taper*a+lean*t+.11*sin(z)*swell)*r
+            v = (taper*b+.12*cos(3*x)*t)*depth
+            py = y+t*h+(chip*1.65+a*tilt+b*.12)*min(h,r*1.35)
             px,pz = x+u*cos(turn)-v*sin(turn),z+u*sin(turn)+v*cos(turn)
             if x == -8 and z == -11.8:
                 pz = min(pz,-10.24)
@@ -156,7 +163,7 @@ def rock(x,y,z,r,h,depth,wall=False,turn=None):
         land.faces.append((m,m-i,m-i-1))
         if y>0:
             land.faces.append((start,start+i+1,start+i))
-    if -2<x<8 and 5<z<12 and r>.52:
+    if (-2<x<8 and 5<z<12 and r>.52) or (h>4 and -11<x<-5 and -10<z<0):
         for i in (0,5):
             stroke(m-7+i,m-7+(i+1)%8,start+i)
             stroke(m-15+i,m-23+i,start+i+3)
@@ -234,16 +241,16 @@ for i,y in enumerate(steps):
 for x in (-2.88,-.82):
     # Independent pencil sweeps follow the arch, passing across
     # joints rather than restarting at each post. Lift between passes.
-    for side,level in [(-1,0),(1,0),(1,1),(-1,1)]:
+    for side,level in [(-1,0),(1,0),(1,1),(-1,1),(1,.54)]:
         for j in range(49):
             z = -6+j*.25
-            a = z*2.7+x+side+level*3.7
+            a = z*1.78+x+side+level*3.7
             y = arch(z)+.732+.107*level+.037*sin(a*.63)+.022*cos(a)
-            u = x+side*(.076+.024*cos(.78*a))
-            direction = Vector((0,-1,-.0533*z+.063*cos(.63*a)-.059*sin(a))).normalized()
+            u = x+side*(.087+.031*cos(.78*a))
+            direction = Vector((0,-1,-.0533*z+.041*cos(.63*a)-.039*sin(a))).normalized()
             for edge in (-1,1):
                 m = land.dot((u,y,z),0,.5,.5)
-                nibs[m] = (direction,edge*(.88+.4*sin(a)+.22*cos(a*1.7)),0)
+                nibs[m] = (direction,edge*(1.02+.31*sin(a)+.19*cos(a*1.7)),0)
             if j and sin(.47*a)>-.68:
                 land.join(m-3,m-2,m,m-1)
     for i in range(9):
@@ -289,16 +296,16 @@ def frond(root,tip,width,a,tint,bloom):
     side = Vector((cos(a),0,sin(a)))
     if bloom:
         tip = tip+up*.092
-        width = .028
+        width = .019
     root = root+side*.096*sin(5*a)
     reach = Vector((tip.x,0,tip.z))
     if not bloom:
-        tip += reach*.38-up*tip.y*(.32+.25*sin(3*a))
+        tip += reach*.61-up*tip.y*(.22+.33*sin(3*a))
     for j,t in enumerate((0,.23,.49,.76,1)):
         bend = t*(1-t)
         arch = .14 if bloom else .33+1.55*reach.length
         centre = root+tip*t+(up*arch-reach)*bend+side*(.08*bend*sin(t*4+a))
-        half = (side+up*(.44*t*sin(a)))*width*.5
+        half = (side+up*(.44*t*sin(a)))*width*.34
         v = .74-.48*t if bloom else 1-t
         i = leaves.dot(centre-half,7,0,v,tint)
         leaves.dot(centre+half,7,1,v,tint)
@@ -359,12 +366,12 @@ def crown(centre,r):
     for i in range(15):
         a = i*2.4
         tile = 4 if i<7 else 5 if i<12 else 6
-        h = roll(-.72,.88) if tile!=6 else roll(.4,.99)
+        h = roll(-.86,.8) if tile!=6 else roll(.4,.99)
         reach = (1-h*h)**.5
         n = Vector((reach*cos(a),h,reach*sin(a)))
-        p = centre+Vector((n.x,n.y*.64,n.z))*r*(.53 if tile==4 else .8)
+        p = centre+Vector((n.x,n.y*.79,n.z))*r*(.53 if tile==4 else .8)
         angle = a+pi/2
-        width = r*(1.46 if tile==4 else 1.07)
+        width = r*(1.63 if tile==4 else 1.21)
         side = Vector((cos(angle),0,sin(angle)))*width*.5
         lift = (up*.45+n*.23)*r
         for j,offset in enumerate([-side-lift,side-lift,side+lift,-side+lift]):
@@ -789,6 +796,14 @@ for x,y,z in [(-.42,.605,6.83),(.07,.605,6.86),(.51,.75,7.36),
         spread = roll(.12,.38)
         tip = Vector((spread*cos(a),roll(.33,.68),spread*sin(a)))
         frond(root,tip,.085+.039*cos(5*a),a+1.49,roll(.58,1.06),j%4==0)
+
+# Loose pairs of reeds lean over the water rather than radiating from a tuft.
+for x,y,z in [(.42,.75,7.29),(1.54,.934,7.93),(2.47,1.204,9.19),(3.36,.37,7.48)]:
+    for j in range(6):
+        a = .71*j+x
+        root = Vector((x+.087*j,y-.046,z-.035*j))
+        tip = Vector((.24*cos(a),.38+.23*sin(2*a),-.21-.06*cos(a)))
+        frond(root,tip,.044+.021*sin(a),-.57+.43*cos(j),.87,False)
 
 # Koi share the falls draw. The first swatch in this mesh carries the
 # spine parameter and school index for the underwater pass.
