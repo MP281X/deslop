@@ -4,7 +4,7 @@ import {learnt} from './learnt.ts'
 import {smaller} from './math.ts'
 import type {Vec3} from './math.ts'
 import {motion, pose} from './motion.ts'
-import type {PoseShape, WholeKey} from './motion.ts'
+import type {Pose, PoseShape} from './motion.ts'
 
 // How it holds itself while nothing happens.
 const GUARD: PoseShape & {readonly palm: Vec3} = {
@@ -19,63 +19,22 @@ const GUARD: PoseShape & {readonly palm: Vec3} = {
 
 // From between its shoulders to the one the claw hangs from, for a body of the hero's size.
 const SHOULDER = 0.47 / 1.14
-const RAD = Math.PI / 180
 
-// A pose of the first enemy in this body: where its hand was, the arm now points.
-function pointed(key: WholeKey) {
-	const turn = key.chest[0] * RAD
-	const [x, y, z] = [
-		smaller(key.grip[0] * 1.2 - 0.3, -0.46) + SHOULDER * exactCos(turn),
-		key.grip[1] * 1.2 - 0.2,
-		key.grip[2] - SHOULDER * exactSin(turn)
-	]
+// The claw points along the forearm, measured from its own shoulder.
+function pointed(out: Pose) {
+	const dx = SHOULDER * exactCos(out.chest.x)
+	const dz = SHOULDER * exactSin(out.chest.x)
+	const x = smaller(out.grip.x * 1.2 - 0.3, -0.46) + dx
+	const y = out.grip.y * 1.2 - 0.2
+	const z = out.grip.z - dz
 	const far = exactHypot(x, y, z)
 	const share = smaller(far, 0.9) / far
 	const to = exactAtan2(x, z)
-	const grip = [x * share - SHOULDER * exactCos(turn), y * share, z * share + SHOULDER * exactSin(turn)] as const
-	return {
-		...key,
-		blade: [(to > 2 ? to - 2 * Math.PI : to) / RAD, exactAsin(y / far) / RAD, 0],
-		grip,
-		palm: [0.6, smaller(grip[1] + 0.1, -0.1), grip[2] * 0.7]
-	} satisfies WholeKey
+	out.blade.put(to > 2 ? to - 2 * Math.PI : to, exactAsin(y / far), 0)
+	out.grip.put(x * share - dx, y * share, z * share + dz)
+	out.palm.put(0.6, smaller(out.grip.y + 0.1, -0.1), out.grip.z * 0.7)
 }
 
-// The claw is lifted a little and falls, and the drawn arm points at the ground before it.
-const BECKON = motion('beckon', {
-	blend: 0.3,
-	dur: 1.7,
-	free: 0.3,
-	keys: [
-		{...GUARD, t: 0},
-		{
-			blade: [-44, -48, 0],
-			chest: [-16, 6, -6],
-			grip: [-0.805, -0.611, 0.31],
-			hips: [-10, 2, 0],
-			look: [0, -12],
-			palm: [0.5, -0.2, 0.6],
-			t: 0.4
-		},
-		{
-			blade: [-44, -72, 0],
-			chest: [-10, 16, 8],
-			grip: [-0.595, -0.894, 0.124],
-			palm: [0.4, -0.6, 0.7],
-			place: [0, -0.08, 0],
-			t: 0.62
-		},
-		{chest: [-10, 14, 4], grip: [-0.595, -0.866, 0.124], look: [0, -24], t: 1.2},
-		{...GUARD, t: 1.7}
-	],
-	loose: 0.7,
-	next: 0.3,
-	out: 0.4,
-	stiff: 0.9,
-	touch: 0.62,
-	track: 9,
-	turn: 4
-})
 // A rake round its whole red side, from far behind to a little past its front, as high as his belt. A dash goes under
 // none of it, only out of it.
 const CLAW = motion('claw', {
@@ -273,10 +232,4 @@ export const HALF_SPENT = pose({
 	palm: [0.62, -0.6, 0.14],
 	place: [-0.07, -0.12, 0]
 })
-export const HALF_MOTIONS = {
-	...learnt({guard: GUARD, takes: pointed}),
-	beckon: BECKON,
-	claw: CLAW,
-	limp: LIMP,
-	reach: REACH
-}
+export const HALF_MOTIONS = {...learnt(pointed), claw: CLAW, limp: LIMP, reach: REACH}

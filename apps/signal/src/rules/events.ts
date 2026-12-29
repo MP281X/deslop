@@ -13,13 +13,12 @@ export class SimEvent {
 	readonly along = new Vec()
 	readonly at = new Vec()
 	yaw = 0
+	full = false
 	harm = 0
 	// The move it came from.
 	m = ''
 	ms = 0
 	n = ''
-	// The part of the body it met, -1 for none.
-	part = -1
 	power = 1
 	rate = 1
 	source = -1

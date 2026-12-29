@@ -2,8 +2,8 @@
 import {Array, Function, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
-import {ENEMY_KINDS} from './body.ts'
-import type {KindName} from './body.ts'
+import {ENEMY_KINDS, enemyAt} from './body.ts'
+import type {EnemyName} from './body.ts'
 import {SimEvent} from './events.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
@@ -19,7 +19,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x18_f5_a2_43] as const
+const RULES = [0x6f_6a_76_93, 0x18_f5_a2_44] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -211,9 +211,9 @@ export class Game {
 		})
 	}
 
-	spawnAhead(sourceSlot: number, name: typeof KindName.Type) {
+	spawnAhead(sourceSlot: number, name: typeof EnemyName.Type) {
 		const kind = Array.takeWhile(ENEMY_KINDS, one => one.name !== name).length
-		const size = ENEMY_KINDS[kind]?.build.k ?? 1
+		const size = enemyAt(kind).build.k
 		pipe(
 			Array.range(FRIENDS, Number.decrement(ACTORS)),
 			Array.findFirst(slot => this.m.on[slot] !== 1),
@@ -320,6 +320,7 @@ export class Game {
 	}
 
 	leave(slot: number) {
+		this.plan[slot - FRIENDS]?.drop()
 		this.hide(slot)
 		this.changed = true
 	}
@@ -481,23 +482,18 @@ export class Game {
 		return Option.filter(Option.fromUndefinedOr(this.v[slot]), view => view.on && !view.dead)
 	}
 
-	private dismiss(slot: number) {
-		this.plan[slot - FRIENDS]?.drop()
-		this.leave(slot)
-	}
-
 	// Away goes who is lost, and who has fallen once nobody is there to see it, or somebody new comes.
 	private relieve(slot: number, fight: Encounter, arrival: {readonly fresh: boolean; readonly here: boolean}) {
 		const foe = this.v[slot]
 		if (Predicate.isUndefined(foe)) return
 		if (!foe.dead) {
-			if (this.isLost(foe, fight)) this.dismiss(slot)
+			if (this.isLost(foe, fight)) this.leave(slot)
 			return
 		}
 		const seen =
 			arrival.here || Array.some(this.v, (who, n) => n < FRIENDS && who.on && far(who, foe) < fight.radius + 2)
 		if ((arrival.fresh || !seen || !fight.stays) && Option.exists(this.m.fighter(slot), body => body.ink >= 1)) {
-			this.dismiss(slot)
+			this.leave(slot)
 		}
 	}
 
@@ -506,7 +502,7 @@ export class Game {
 			Array.findFirst(POSTS, slot => this.v[slot]?.on !== true),
 			Option.orElse(() => this.unwatched()),
 			Option.map(slot => {
-				if (this.v[slot]?.on === true) this.dismiss(slot)
+				if (this.v[slot]?.on === true) this.leave(slot)
 				const d = fight.sand ? 0 : 2.5
 				const spot = {
 					...fight.at,

@@ -38,7 +38,6 @@ export const SoundKind = Schema.Literals([
 	'land_iron',
 	'land_stone',
 	'letgo',
-	'miss',
 	'parry',
 	'red_warn',
 	'scrape',
@@ -475,31 +474,6 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 					Math.exp(-larger(0, Number.decrement(t)) / 0.25) *
 					0.55
 		)
-	},
-	miss(v) {
-		const r = prng(606 + v * 997)
-		const dur = 0.26 * jit(r, 0.07)
-		const n = Math.floor(dur * SR)
-		const out = new Float32Array(n)
-		const svAir = makeSvf(900, 1.3)
-		const svEdge = makeSvf(1650, 2.2)
-		const svRib = makeSvf(2300, 2)
-		const fStart = 580 * jit(r, 0.08)
-		const fPeak = 1480 * jit(r, 0.08)
-		const fEnd = 480 * jit(r, 0.08)
-		forRange(0, n, i => {
-			const t = i / SR
-			const u = t / dur
-			const env = Math.sin(Math.PI * u ** 0.72) ** 1.65
-			const fc = u < 0.32 ? fStart + ((fPeak - fStart) * u) / 0.32 : fPeak + ((fEnd - fPeak) * (u - 0.32)) / 0.68
-			const w = r()
-			const air = svAir.bpDyn(w, fc, 1.25) * env * 1.35
-			const edge = svEdge.bpDyn(w, fc * 1.45, 2.5) * env * 0.42
-			const ribEnv = u > 0.4 ? Math.sin((Math.PI * (u - 0.4)) / 0.6) * (0.6 + 0.4 * Math.sin(t * 95)) : 0
-			const rib = svRib.bp(r()) * ribEnv * 0.26
-			out[i] = air + edge + rib
-		})
-		return finish(out, 0.58, 1.15)
 	},
 	parry(v) {
 		const r = prng(505 + v * 997)

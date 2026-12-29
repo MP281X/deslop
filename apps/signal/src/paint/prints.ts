@@ -47,7 +47,7 @@ export class Prints {
 	begin(events: readonly WireEvent[], wall: number) {
 		this.list.length = 0
 		for (const event of events) {
-			if ((event.n === 'hit' || event.n === 'deep') && event.target >= 0) this.hits[event.target] = {at: wall, event}
+			if (event.n === 'hit' && event.target >= 0) this.hits[event.target] = {at: wall, event}
 		}
 	}
 	add(

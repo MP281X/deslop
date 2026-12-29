@@ -3,8 +3,6 @@ import {Option} from 'effect'
 
 import type {SoundKind} from './synth.ts'
 
-import type {KindName} from '#rules/body.ts'
-
 // What the edge meets of a coat.
 const CLOTH = {full: 'land_cloth_full', heavy: 'land_cloth_heavy', light: 'land_cloth'} as const
 
@@ -22,9 +20,9 @@ export type Voice = {
 	readonly says: Readonly<Record<string, SoundKind>>
 }
 
-const PLAIN: Voice = {drawn: Option.none(), land: CLOTH, leads: {}, out: Option.none(), says: {}}
+export const PLAIN: Voice = {drawn: Option.none(), land: CLOTH, leads: {}, out: Option.none(), says: {}}
 
-const HALF_VOICE: Voice = {
+export const HALF_VOICE: Voice = {
 	drawn: Option.some({
 		land: {full: 'land_paper_full', heavy: 'land_paper_heavy', light: 'land_paper'},
 		step: 'step_pencil'
@@ -39,9 +37,7 @@ const HALF_VOICE: Voice = {
 		dash: 'half_dash',
 		dashend: 'step_iron',
 		die: 'half_die',
-		down: 'step_iron',
 		grasp: 'half_grasp',
-		heavy: 'half_rake',
 		jump: 'half_dash',
 		land: 'step_iron',
 		limp: 'half_snap',
@@ -52,84 +48,76 @@ const HALF_VOICE: Voice = {
 	}
 }
 
-export const VOICES: Readonly<Record<typeof KindName.Type, Voice>> = {
-	caged: {
-		drawn: Option.none(),
-		land: {full: 'land_cage_full', heavy: 'land_cage_heavy', light: 'land_cage'},
-		leads: {
-			circle: {kind: 'caged_sink', most: 0.56},
-			die: {kind: 'caged_dim', most: 0.9},
-			dieback: {kind: 'caged_dim_back', most: 0.55},
-			pass: {kind: 'caged_pass', most: 2}
-		},
-		out: Option.some('caged_out'),
-		says: {
-			beckon: 'scrape',
-			broken: 'caged_broken',
-			cut: 'caged_swing',
-			dash: 'caged_dash',
-			dashend: 'step_claw',
-			down: 'land_cage_heavy',
-			heavy: 'caged_swing',
-			jump: 'caged_dash',
-			land: 'step_claw',
-			red: 'caged_red',
-			stagger: 'caged_broken',
-			step: 'step_claw',
-			white: 'caged_white'
-		}
+export const CAGED_VOICE: Voice = {
+	drawn: Option.none(),
+	land: {full: 'land_cage_full', heavy: 'land_cage_heavy', light: 'land_cage'},
+	leads: {
+		circle: {kind: 'caged_sink', most: 0.56},
+		die: {kind: 'caged_dim', most: 0.9},
+		dieback: {kind: 'caged_dim_back', most: 0.55},
+		pass: {kind: 'caged_pass', most: 2}
 	},
-	doorman: {
-		drawn: Option.none(),
-		land: {full: 'land_wood_full', heavy: 'land_wood_heavy', light: 'land_wood'},
-		leads: {
-			crush: {kind: 'door_lift', most: 0.95},
-			drop: {kind: 'door_lift', most: 1.05},
-			late: {kind: 'door_lift', most: 1.55},
-			slam: {kind: 'door_lift', most: 0.9}
-		},
-		out: Option.none(),
-		says: {
-			beckon: 'door_lift',
-			broken: 'door_broken',
-			crack: 'door_crack',
-			cut: 'door_swing',
-			die: 'door_die',
-			down: 'land_wood_heavy',
-			stagger: 'door_broken',
-			step: 'door_step',
-			turn: 'door_turn'
-		}
+	out: Option.some('caged_out'),
+	says: {
+		beckon: 'scrape',
+		broken: 'caged_broken',
+		cut: 'caged_swing',
+		dash: 'caged_dash',
+		dashend: 'step_claw',
+		jump: 'caged_dash',
+		land: 'step_claw',
+		red: 'caged_red',
+		stagger: 'caged_broken',
+		step: 'step_claw',
+		white: 'caged_white'
+	}
+}
+
+export const DOORMAN_VOICE: Voice = {
+	drawn: Option.none(),
+	land: {full: 'land_wood_full', heavy: 'land_wood_heavy', light: 'land_wood'},
+	leads: {
+		crush: {kind: 'door_lift', most: 0.95},
+		drop: {kind: 'door_lift', most: 1.05},
+		late: {kind: 'door_lift', most: 1.55},
+		slam: {kind: 'door_lift', most: 0.9}
 	},
-	first: PLAIN,
-	half: HALF_VOICE,
-	hero: PLAIN,
-	torn: {
-		drawn: Option.none(),
-		land: {full: 'land_torn_full', heavy: 'land_torn_heavy', light: 'land_torn'},
-		leads: {
-			line0: {kind: 'torn_turn', most: 0.42},
-			line1: {kind: 'torn_turn', most: 0.42},
-			sheet: {kind: 'torn_sheet', most: 1.3}
-		},
-		out: Option.none(),
-		says: {
-			beckon: 'torn_turn',
-			broken: 'torn_broken',
-			cut: 'torn_cut',
-			dash: 'torn_slide',
-			dashend: 'torn_slide',
-			die: 'torn_die',
-			down: 'torn_broken',
-			flop: 'torn_flop',
-			heavy: 'torn_cut',
-			jump: 'torn_slide',
-			land: 'torn_slide',
-			red: 'torn_red',
-			stagger: 'torn_broken',
-			step: 'torn_slide',
-			through: 'torn_through',
-			white: 'torn_white'
-		}
+	out: Option.none(),
+	says: {
+		beckon: 'door_lift',
+		broken: 'door_broken',
+		crack: 'door_crack',
+		cut: 'door_swing',
+		die: 'door_die',
+		stagger: 'door_broken',
+		step: 'door_step',
+		turn: 'door_turn'
+	}
+}
+
+export const TORN_VOICE: Voice = {
+	drawn: Option.none(),
+	land: {full: 'land_torn_full', heavy: 'land_torn_heavy', light: 'land_torn'},
+	leads: {
+		line0: {kind: 'torn_turn', most: 0.42},
+		line1: {kind: 'torn_turn', most: 0.42},
+		sheet: {kind: 'torn_sheet', most: 1.3}
+	},
+	out: Option.none(),
+	says: {
+		beckon: 'torn_turn',
+		broken: 'torn_broken',
+		cut: 'torn_cut',
+		dash: 'torn_slide',
+		dashend: 'torn_slide',
+		die: 'torn_die',
+		flop: 'torn_flop',
+		jump: 'torn_slide',
+		land: 'torn_slide',
+		red: 'torn_red',
+		stagger: 'torn_broken',
+		step: 'torn_slide',
+		through: 'torn_through',
+		white: 'torn_white'
 	}
 }

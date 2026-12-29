@@ -1,9 +1,7 @@
-// What hangs and drifts on a body: its cloths, its ribbons and its loose pieces. Only looks; nothing here counts.
 import {Array, Number, Option, Predicate, Record, Result} from 'effect'
 
 import {writeRotation} from './knots.ts'
 import type {Knots} from './knots.ts'
-import {LOOKS} from './looks.ts'
 import type {Look} from './looks.ts'
 import {Paper} from './paper.ts'
 import {Ribbon} from './ribbon.ts'
@@ -11,6 +9,8 @@ import {Capsule, Sheet} from './sheet.ts'
 import {Strand} from './strand.ts'
 import {Wake} from './wake.ts'
 
+// What hangs and drifts on a body: its cloths, its ribbons and its loose pieces. Only looks; nothing here counts.
+import {ROSTER} from '#figure/roster.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
 import {clamp, f32, larger, smaller} from '#rules/math.ts'
@@ -112,7 +112,7 @@ export class Drapes {
 
 	constructor(body: Body, seed: number) {
 		this.body = body
-		this.look = LOOKS[body.kind.name]
+		this.look = ROSTER[body.kind.name].look
 		this.hasCage = Option.isSome(this.look.cage)
 		const sheets = Record.map(this.look.cuts, cut => (body.kind.glides ? new Paper(cut, body) : new Sheet(cut)))
 		this.sheetList = Record.values(sheets)

@@ -5,7 +5,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcGuest} from '@deslop/runtime/shared/auth'
 
-import {KindName} from '#rules/body.ts'
+import {EnemyName} from '#rules/body.ts'
 import {Manner} from '#rules/mind.ts'
 import {SkyKind} from '#rules/weather.ts'
 import {FRIENDS} from '#rules/wire.ts'
@@ -43,7 +43,7 @@ export const AdminAction = Schema.TaggedUnion({
 	Clear: {},
 	Heal: {},
 	NoDeath: {on: Schema.Boolean},
-	Spawn: {kind: KindName},
+	Spawn: {kind: EnemyName},
 	Stance: {manner: Manner},
 	Teleport: {place: Schema.Int},
 	Weather: {field: SkyKind, value: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))}

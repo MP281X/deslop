@@ -1,13 +1,14 @@
 // The Doorman fights with the door he guarded. It carries his hands, not the other way round: the grip of a pose is the
 // middle of the door in metres from his feet, its blade the turn of the leaf, and its palm how far his left hand has
 // changed over to the top, and where along the rim the right and the left one hold.
-import {Array, Record, String, Struct, pipe} from 'effect'
+import {Record, String} from 'effect'
 
-import {clamp, larger, lerp, smaller} from './math.ts'
+import {learnt} from './learnt.ts'
+import {clamp, larger, smaller} from './math.ts'
 import type {Vec3} from './math.ts'
-import {motion, pose, wholeKeys} from './motion.ts'
-import type {Gate, Motion, PoseShape, WholeKey} from './motion.ts'
-import {FOE_MOTIONS} from './motions.ts'
+import {motion, pose} from './motion.ts'
+import type {Gate, Motion, Pose, PoseShape, WholeKey} from './motion.ts'
+import {COMMON, broken, reel} from './motions.ts'
 
 const LOW_RIM: Vec3 = [0, 0.88, -0.88]
 const ON_TOP: Vec3 = [1, 1.36, 1.36]
@@ -369,54 +370,25 @@ function strike(name: string, blow: Blow) {
 	})
 }
 
-const BOWED = leaf([-0.3, 1.12, 1.35], [0.17, -0.18, 1.49])
-const FALLEN = leaf([0, 1.15, -1.47], [-Math.PI / 2, 0, 1.6])
-const DEAD = leaf([-1.3, 0.34, 1.58], [Math.PI / 2, -0.32, 1.6])
+const HELD = pose(ACROSS)
+const BOWED = pose({...ACROSS, ...leaf([-0.3, 1.12, 1.35], [0.17, -0.18, 1.49])})
+const FALLEN = pose({...ACROSS, ...leaf([0, 1.15, -1.47], [-Math.PI / 2, 0, 1.6])})
+const DEAD = pose({...ACROSS, ...leaf([-1.3, 0.34, 1.58], [Math.PI / 2, -0.32, 1.6])})
 
-function between(from: Vec3, to: Vec3, share: number) {
-	return [lerp(from[0], to[0], share), lerp(from[1], to[1], share), lerp(from[2], to[2], share)] satisfies Vec3
+// The door sinks with him. On his back it covers him; dead, it lies beside him.
+function takes(sample: Pose, move: Motion, time: number) {
+	const fitted = sample
+	const share = move.lying
+		? smaller(1, time / 0.58) * clamp((move.dur - time) / 0.76)
+		: smaller(1, larger(0, -fitted.place.y - 0.12) * 2.2)
+	const lying = String.startsWith(move.name, 'die') ? DEAD : FALLEN
+	const to = move.lying ? lying : BOWED
+	fitted.blade.between(HELD.blade, to.blade, share)
+	fitted.grip.between(HELD.grip, to.grip, share)
+	fitted.palm.set(HELD.palm)
+	fitted.chest.x *= 0.55
+	fitted.hips.x *= 0.45
 }
-
-// What he does as the first enemy does, with the door in his hands: bent, it sinks with him; on his back it covers him;
-// dead, it lies beside him.
-function takes(of: Motion, key: WholeKey) {
-	const share = of.lying
-		? smaller(1, key.t / 0.58) * clamp((of.dur - key.t) / 0.76)
-		: smaller(1, larger(0, -key.place[1] - 0.12) * 2.2)
-	const lying = String.startsWith(of.name, 'die') ? DEAD : FALLEN
-	const to = of.lying ? lying : BOWED
-	return {
-		...key,
-		blade: between(ACROSS.blade, to.blade, share),
-		chest: [key.chest[0] * 0.55, key.chest[1], key.chest[2]],
-		grip: between(ACROSS.grip, to.grip, share),
-		hips: [key.hips[0] * 0.45, key.hips[1], key.hips[2]],
-		palm: ACROSS.palm,
-		t: key.t
-	} satisfies WholeKey
-}
-
-// After a parry he stays open long enough for a loaded blow.
-function slower(time: number) {
-	return time <= 0.2 ? time : 0.2 + ((time - 0.2) * 1.76) / 0.85
-}
-
-const LEARNT = pipe(
-	FOE_MOTIONS,
-	Struct.omit(['reap', 'slam', 'sweep']),
-	Record.map(of => {
-		const [first, ...rest] = wholeKeys(of.shape.keys)
-		const shape = Struct.omit(of.shape, ['drops'])
-		const later = Array.map(rest, key => takes(of, key))
-		return of.name === 'broken'
-			? motion(of.name, {
-					...shape,
-					dur: slower(of.dur),
-					keys: [takes(of, first), ...Array.map(later, key => ({...key, t: slower(key.t)}))]
-				})
-			: motion(of.name, {...shape, keys: [takes(of, first), ...later]})
-	})
-)
 
 export const DOORMAN_CARRY = motion('', {
 	even: true,
@@ -441,15 +413,14 @@ export const DOORMAN_SPENT = pose({
 	...leaf([-0.26, 1.1, 1.43], [0.2, -0.28, 1.46])
 })
 export const DOORMAN_MOTIONS = {
-	...LEARNT,
-	arm: strike('arm', BLOWS.arm),
-	crush: strike('crush', BLOWS.crush),
-	drop: strike('drop', BLOWS.drop),
-	jab: strike('jab', BLOWS.jab),
-	late: strike('late', BLOWS.late),
-	mow: strike('mow', BLOWS.mow),
-	shove: strike('shove', BLOWS.shove),
-	slam: strike('slam', BLOWS.slam),
-	slide: strike('slide', BLOWS.slide),
-	wheel: strike('wheel', BLOWS.wheel)
+	...learnt(takes, {
+		...COMMON,
+		// Long enough to charge after a parry, but half a second less on his knee.
+		broken: broken(1.76 / 0.85),
+		die: {...COMMON.die, drops: Infinity},
+		dieback: {...COMMON.dieback, drops: Infinity},
+		stagger0: reel('stagger0', {left: true, soon: 0.5}),
+		stagger1: reel('stagger1', {left: false, soon: 0.5})
+	}),
+	...Record.map(BLOWS, (blow, name) => strike(name, blow))
 }

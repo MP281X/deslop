@@ -133,7 +133,7 @@ export class Stains {
 			})
 		}
 		this.from.put(event.x, event.y, event.z)
-		if (event.n === 'hit' || event.n === 'die' || event.n === 'deep') this.thrown(event, frame, move)
+		if (event.n === 'hit' || event.n === 'die') this.thrown(event, frame, move)
 		else this.feet(event, frame, move)
 		return Option.some(event)
 	}

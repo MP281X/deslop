@@ -662,8 +662,7 @@ export class Fighter extends Body {
 			return blow.dir.x * exactSin(this.yaw) + blow.dir.z * exactCos(this.yaw) < 0.2 ? 'dieback' : 'die'
 		}
 		if (name !== 'stagger') return name
-		// Who carries a door comes up sooner.
-		return `${this.rig.build.weapon.gate ? 'short' : 'stagger'}${this.kneels()}`
+		return `stagger${this.kneels()}`
 	}
 
 	// What the blow makes of its strength on this one.
@@ -688,7 +687,10 @@ export class Fighter extends Body {
 		const name = this.dead ? 'die' : as
 		const power = this.felled(name, blow)
 		this.start(name, {as: this.motionOf(name, blow)})
-		this.chronicle.say(name === 'fall' ? 'down' : name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
+		// A hit already carries the impact. Only distinct reactions need another cue.
+		if (name !== 'hurt' && name !== 'fall') {
+			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
+		}
 		this.bend(name, blow, power)
 		this.thrust(blow.dir, power * ((this.kind.foe ? 0.92 : 1) * (as === 'hurt' ? 1 : 1.1)), -blow.side, blow.height)
 		if (name !== 'stagger') return

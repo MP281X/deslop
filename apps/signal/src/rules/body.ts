@@ -1,6 +1,6 @@
 // One living body: it wants, it has speed and balance, its feet hold the ground, the weapon weighs. Nothing here is a
 // timeline of the whole; moves only pull at it.
-import {Array, Number, Predicate, Record, Schema, String} from 'effect'
+import {Array, Number, Predicate, Record, Schema, String, Struct} from 'effect'
 
 import {Act} from './act.ts'
 import {Bearing} from './bearing.ts'
@@ -26,6 +26,7 @@ import {Tear} from './tear.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
+const WALKER = {glides: false, runs: false, stout: false}
 // Metres a second up, metres a second squared down: a metre high, 0.63 s long.
 export const RISE = 6.3
 // Metres a second that make a hard landing.
@@ -36,19 +37,15 @@ const PIVOT = 5
 export const MAX_JUMP_REDIRECT = (25 * Math.PI) / 180
 const NOTHING = new Act('')
 
-export const KindName = Schema.Literals(['hero', 'first', 'caged', 'half', 'torn', 'doorman'])
-
-export type Kind = {
+export type BodyTraits = {
 	readonly build: Build
 	readonly carry: Motion
-	readonly foe: boolean
 	// It takes no steps.
 	readonly glides: boolean
 	// Its life and its hidden balance against the first enemy's.
 	readonly holds: number
 	readonly lives: number
 	readonly motions: Readonly<Record<string, Motion>>
-	readonly name: typeof KindName.Type
 	// It runs by nature: it slides rather than turns round, and trails its weapon early.
 	readonly runs: boolean
 	// Hardly any balance left.
@@ -59,93 +56,88 @@ export type Kind = {
 	readonly weight: number
 }
 
-export const HERO_KIND: Kind = {
-	build: HERO,
-	carry: HERO_CARRY,
-	foe: false,
-	glides: false,
-	holds: 1,
-	lives: 1,
-	motions: HERO_MOTIONS,
-	name: 'hero',
-	runs: false,
-	spent: SPENT,
-	stout: false,
-	weight: 90
+function enemy<Name extends string>(name: Name, traits: BodyTraits) {
+	return {...traits, foe: true, name}
 }
+
 // Every kind of enemy, by the number it goes by between server and phone.
-export const ENEMY_KINDS: readonly [Kind, ...Kind[]] = [
-	{
+export const ENEMY_KINDS = [
+	enemy('first', {
+		...WALKER,
 		build: FOE,
 		carry: FOE_CARRY,
-		foe: true,
-		glides: false,
 		holds: 1,
 		lives: 1,
 		motions: FOE_MOTIONS,
-		name: 'first',
-		runs: false,
 		spent: SPENT,
-		stout: false,
 		weight: 400
-	},
-	{
+	}),
+	enemy('caged', {
+		...WALKER,
 		build: CAGED,
 		carry: CAGED_CARRY,
-		foe: true,
-		glides: false,
 		holds: 1.3,
 		lives: 1.3,
 		motions: CAGED_MOTIONS,
-		name: 'caged',
 		runs: true,
 		spent: CAGED_SPENT,
-		stout: false,
 		weight: 60
-	},
-	{
+	}),
+	enemy('half', {
+		...WALKER,
 		build: HALF,
 		carry: HALF_CARRY,
-		foe: true,
-		glides: false,
 		holds: 1.3,
 		lives: 1.4,
 		motions: HALF_MOTIONS,
-		name: 'half',
-		runs: false,
 		spent: HALF_SPENT,
 		stout: true,
 		weight: 300
-	},
-	{
+	}),
+	enemy('torn', {
+		...WALKER,
 		build: TORN,
 		carry: TORN_CARRY,
-		foe: true,
 		glides: true,
 		holds: 1.1,
 		lives: 1.4,
 		motions: TORN_MOTIONS,
-		name: 'torn',
-		runs: false,
 		spent: TORN_SPENT,
-		stout: false,
 		weight: 25
-	},
-	{
+	}),
+	enemy('doorman', {
+		...WALKER,
 		build: DOORMAN,
 		carry: DOORMAN_CARRY,
-		foe: true,
-		glides: false,
 		holds: 1.625,
 		lives: 3.97,
 		motions: DOORMAN_MOTIONS,
-		name: 'doorman',
-		runs: false,
 		spent: DOORMAN_SPENT,
-		stout: false,
 		weight: 900
-	}
-]
+	})
+] as const
+
+export const EnemyName = Schema.Literals(Array.map(ENEMY_KINDS, Struct.get('name')))
+export type KindName = typeof KindName.Type
+export const KindName = Schema.Literals(['hero', ...EnemyName.literals])
+export type Kind = BodyTraits & {readonly foe: boolean; readonly name: KindName}
+
+export const HERO_KIND: Kind = {
+	...WALKER,
+	build: HERO,
+	carry: HERO_CARRY,
+	foe: false,
+	holds: 1,
+	lives: 1,
+	motions: HERO_MOTIONS,
+	name: 'hero',
+	spent: SPENT,
+	weight: 90
+}
+
+export function enemyAt(index: number) {
+	return ENEMY_KINDS[index] ?? ENEMY_KINDS[0]
+}
 
 // Once round itself: up to its speed, and out of it.
 function roundSpeed(act: Act) {
@@ -159,7 +151,6 @@ function roundSpeed(act: Act) {
 // The names a move goes by, kept as their place here. Some stand for several moves.
 const WORDS = Array.dedupe([
 	'',
-	'short',
 	'jump',
 	'stagger',
 	...Record.keys(HERO_MOTIONS),

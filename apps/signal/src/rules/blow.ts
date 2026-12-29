@@ -158,12 +158,11 @@ export class Blow {
 	private tellCut(met: Met, hurt: Hurt) {
 		const said = {along: met.edge, at: met.where, power: hurt.power / 3.2, share: met.share}
 		const told = this.chronicle.say('hit', this.by, said)
-		told.part = met.part
+		told.full = hurt.full
 		if (hurt.crit) {
 			this.chronicle.say('crit', this.by, said)
 			this.on.struckBy = this.by.slot
 		}
-		if (hurt.kneels) this.chronicle.say('deep', this.by, said)
 		return told
 	}
 
@@ -224,12 +223,10 @@ export class Blow {
 		if (this.on.act.def.lying && this.on.act.t < 1.2 && this.on.hp > 0 && !hurt.broke) {
 			this.on.velocity.x += this.dir.x * hurt.power * 0.3
 			this.on.velocity.z += this.dir.z * hurt.power * 0.3
-			this.chronicle.say('hurt', this.on, {along: this.dir, power: hurt.power / 3.2, share: met.share})
 		} else if (hurt.hard) {
 			this.on.posture += hurt.open ? 0 : hurt.wear
 			this.on.rest = 1
 			this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
-			this.chronicle.say('hurt', this.on, {along: this.dir, power: hurt.power / 6, share: met.share})
 		} else {
 			const limp = Option.liftPredicate('limp', () => hurt.cuts)
 			const down = hurt.full || hurt.open ? Option.some('fall') : limp
