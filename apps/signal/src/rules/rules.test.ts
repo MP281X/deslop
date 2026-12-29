@@ -1076,6 +1076,28 @@ describe('a journal without changes', () => {
 		assert.isAbove(puppet.body.alt, altBefore - 0.1)
 	})
 
+	it('shows confirmed health when a stationary friend runs dry and catches up', () => {
+		const game = twoFriends()
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		const puppet = Option.getOrThrow(phone.puppet(1))
+		const remote = Option.getOrThrow(phone.closed.m.fighter(1))
+		const view = Option.getOrThrow(Array.get(phone.closed.v, 1))
+		const mark = new Mark()
+		remote.hp = 73
+		phone.closed.read()
+		puppet.record(2, remote, view, Option.none(), mark)
+		puppet.sample(HZ, 0.25, phone.closed.land)
+		assert.strictEqual(puppet.body.hp, 73)
+		remote.hp = 100
+		phone.closed.read()
+		puppet.record(HZ + 4, remote, view, Option.none(), mark)
+		puppet.sample(HZ + 2, 1 / 60, phone.closed.land)
+		assert.strictEqual(puppet.body.hp, 100)
+		assert.strictEqual(puppet.life, 1)
+	})
+
 	it('resets remote puppet playback and lateness baselines on realign after time away', () => {
 		const game = twoFriends()
 		const page = new Float64Array(game.size)

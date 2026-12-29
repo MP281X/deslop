@@ -286,7 +286,9 @@ export class Puppet {
 	private exitCoast(globalTick: number, latest: Snapshot, dt: number, land: Land) {
 		const matched = this.matchCoast(globalTick, latest.tick)
 		const nextTick = matched + dt * HZ
-		if (nextTick > latest.tick) {
+		// A stationary friend always matches the newest pose. Once coasting
+		// stops, accept it instead of waiting forever for one more tick.
+		if (nextTick > latest.tick && this.coastSec < MAX_COAST) {
 			this.coast(latest, nextTick, dt, land)
 			return Option.none<number>()
 		}
@@ -296,9 +298,9 @@ export class Puppet {
 			this.coastY + this.coastAlt - (this.body.place.y + this.body.alt + this.body.ground.ride),
 			this.coastZ - this.body.place.z
 		)
-		this.ownTick = nextTick
+		this.ownTick = smaller(nextTick, latest.tick)
 		this.coastSec = 0
-		return Option.some(nextTick)
+		return Option.some(this.ownTick)
 	}
 
 	private slotAt(index: number) {
