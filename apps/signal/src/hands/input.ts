@@ -496,7 +496,14 @@ export class Input {
 		this.toggle = false
 		this.pick = -1
 		this.wheel = 0
-		return {pick, toggle, wheel, x: this.touch.view.x + turned.x * 0.5, y: this.touch.view.y + turned.y * 0.5}
+		return {
+			held: this.touch.view.turning,
+			pick,
+			toggle,
+			wheel,
+			x: this.touch.view.x + turned.x * 0.5,
+			y: this.touch.view.y + turned.y * 0.5
+		}
 	}
 
 	// Once a picture.

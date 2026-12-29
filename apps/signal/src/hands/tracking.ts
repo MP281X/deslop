@@ -1,13 +1,14 @@
-// One deliberate turn when the player chooses a target. No tracking after that.
+// Choose before the fight step; turn towards the two poses actually shown after it.
 import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {RAD, bearing} from './framing.ts'
 import type {Framing} from './framing.ts'
 import type {Player} from './hands.ts'
 import type {Sight} from './sight.ts'
+import type {Framed} from './subject.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, ease} from '#rules/math.ts'
+import {clamp, larger, smooth} from '#rules/math.ts'
 import {ACTORS, FRIENDS} from '#rules/wire.ts'
 
 const TURN = 0.0072
@@ -34,7 +35,8 @@ export class Tracking {
 	private hid = 0
 	// Seconds remaining during which camera elasticity yields to manual camera input.
 	private manualTimer = 0
-	private arc = Option.none<{by: number; from: number; tilting: number; time: number}>()
+	private held = false
+	private following = 0
 	pitch = TILT
 	lock = Option.none<Fighter>()
 	constructor(sight: Sight, view: Framing, yaw: number) {
@@ -48,21 +50,47 @@ export class Tracking {
 	}
 
 	get manual() {
-		return this.manualTimer > 0
+		return this.held || this.manualTimer > 0
 	}
 
-	yieldManual(dt: number) {
-		if (this.manualTimer > 0) this.manualTimer = clamp(this.manualTimer - dt, 0, 2)
+	follow(hero: Framed, target: Option.Option<Framed>, dt: number) {
+		if (this.held) {
+			this.following = 0
+			return
+		}
+		this.manualTimer = larger(0, this.manualTimer - dt)
+		const foe = Option.getOrUndefined(target)
+		if (this.manual || Predicate.isUndefined(foe)) {
+			this.following = 0
+			return
+		}
+		this.following = clamp(this.following + dt / 0.1)
+		const turn = dt * smooth(this.following, 0, 1)
+		const x = foe.place.x - hero.place.x
+		const z = foe.place.z - hero.place.z
+		const distance = Math.hypot(x, z)
+		// Orbit the hero on the short arc. Limit the turn when a foe passes right through the pivot.
+		if (distance > 0.05) {
+			const gap = bearing(Math.atan2(x, z) - this.yaw)
+			const limit = 7 * turn
+			this.yaw = bearing(this.yaw + clamp(gap * (1 - Math.exp(-16 * turn)), -limit, limit))
+		}
+		// Look over the hood in close quarters, and up or down a slope without chasing every footfall.
+		const rise = foe.place.y + foe.alt + foe.ground.ride - (hero.place.y + hero.alt + hero.ground.ride)
+		const tilt = TILT + 14 * RAD * smooth(distance, 6, 1) - Math.atan2(rise, larger(4, distance))
+		this.pitch += (clamp(tilt, PITCH_UP, PITCH_DOWN) - this.pitch) * (1 - Math.exp(-9 * turn))
 	}
 
 	reset(yaw: number) {
 		this.yaw = yaw
 		this.pitch = TILT
-		this.arc = Option.none()
+		this.held = false
+		this.following = 0
 		this.lock = Option.none()
 		this.manualTimer = 0
 	}
 	turn(input: {
+		readonly held?: boolean
 		readonly pick?: number
 		readonly toggle: boolean
 		readonly wheel: number
@@ -72,24 +100,13 @@ export class Tracking {
 		this.pick = input.pick ?? -1
 		this.toggle = input.toggle
 		this.cycle = input.wheel
+		this.held = input.held === true && Option.isSome(this.lock)
 		if (input.x === 0 && input.y === 0) return
-		this.arc = Option.none()
-		this.manualTimer = 1.2
+		this.manualTimer = Option.isSome(this.lock) ? 0.24 : 1.2
 		this.yaw = bearing(this.yaw - input.x * TURN)
 		this.pitch = clamp(this.pitch + input.y * TURN * 0.6, PITCH_UP, PITCH_DOWN)
 	}
 	choose(player: Player, dt: number) {
-		this.select(player, dt)
-		if (Option.isNone(this.lock)) this.arc = Option.none()
-		const arc = Option.getOrUndefined(this.arc)
-		if (Predicate.isUndefined(arc)) return
-		arc.time += dt
-		const share = ease(arc.time / 0.28)
-		this.yaw = bearing(arc.from + arc.by * share)
-		this.pitch = arc.tilting + (TILT - arc.tilting) * share
-		if (share === 1) this.arc = Option.none()
-	}
-	private select(player: Player, dt: number) {
 		const held = Option.getOrUndefined(this.lock)
 		function angle(enemy: Fighter) {
 			return Math.atan2(enemy.place.x - player.me.place.x, enemy.place.z - player.me.place.z)
@@ -108,9 +125,7 @@ export class Tracking {
 				!this.sight.between(player.me, chosen) &&
 				!this.sight.walled(chosen)
 			) {
-				this.lock = Option.some(chosen)
-				this.arc = Option.some({by: bearing(angle(chosen) - this.yaw), from: this.yaw, tilting: this.pitch, time: 0})
-				this.hid = 0
+				this.acquire(chosen)
 				return
 			}
 		}
@@ -138,11 +153,16 @@ export class Tracking {
 				: ((angle(held) - angle(enemy)) * this.cycle + 2 * Math.PI) % (2 * Math.PI)
 			if (score >= best.score) return
 			best.score = score
-			this.lock = Option.some(enemy)
-			this.arc = Option.some({by: bearing(angle(enemy) - this.yaw), from: this.yaw, tilting: this.pitch, time: 0})
-			this.hid = 0
+			this.acquire(enemy)
 		})
 	}
+	private acquire(enemy: Fighter) {
+		this.lock = Option.some(enemy)
+		this.manualTimer = 0
+		this.following = 0
+		this.hid = 0
+	}
+
 	private stays(player: Player, held: Fighter, dt: number) {
 		this.hid = this.sight.between(player.me, held) || this.sight.wall ? this.hid + dt : 0
 		return (

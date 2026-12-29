@@ -78,14 +78,11 @@ export class Camera {
 			// and the new eye are together, never flying between the two places.
 			this.ink = larger(smooth(one.untilRise, 0.32, 0.05), smooth(this.opening, 0, 0.32))
 			this.opening = larger(0, this.opening - dt)
-			this.track.yieldManual(dt)
+			const target = Option.map(this.track.lock, body => this.foe.read(body, standing))
+			this.track.follow(hero, target, dt)
 			this.follow(hero, dt, {calm: options.calm === true, reset})
 			this.protect(hero, dt, {reset})
-			this.sight.step(
-				hero,
-				Option.map(this.track.lock, body => this.foe.read(body, standing)),
-				dt
-			)
+			this.sight.step(hero, target, dt)
 		}
 		return [
 			this.view.eye.x,
