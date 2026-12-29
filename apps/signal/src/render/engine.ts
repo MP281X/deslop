@@ -10,10 +10,11 @@ import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.t
 import {Shader} from './shader.ts'
 import shadowWgsl from './shadow.wgsl?raw'
 
-import {clamp, f32, forRange} from '#rules/math.ts'
+import {f32, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 import {WIND_UNIT} from '#rules/weather.ts'
+import {ACTORS} from '#rules/wire.ts'
 import {timed} from '#stage/watch.ts'
 import {standsStill} from '#stretch/signs.ts'
 
@@ -58,8 +59,6 @@ export type RenderStateOptions = {
 	readonly ebb?: Ebb
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
-	// Under the feet of the Doorman nearest to him, where the ground is dark: place and how wide.
-	readonly heavy?: Float32Array
 	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
 	readonly near?: number
 	readonly open?: readonly Opening[]
@@ -93,8 +92,6 @@ export type DrawOptions = {
 	// Last thing over the picture.
 	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
 	readonly landmark: Landmark
-	// Of the server's clock, which tells the hour and the weather.
-	readonly seconds: number
 	readonly sky: Readonly<Sky>
 	readonly state?: RenderStateOptions
 	// Of the pictures.
@@ -236,7 +233,6 @@ function writeGround(frame: Float32Array, state: RenderStateOptions) {
 	const ebb = state.ebb ?? NO_EBB
 	frame.set(state.cage ?? NO_CAGE, 296)
 	frame.set(state.brush ?? NO_BRUSH, 304)
-	frame.set(state.heavy ?? NO_CAGE, 284)
 	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
 	if (Predicate.isNotUndefined(state.foe)) frame.set(state.foe, 240)
 }
@@ -246,7 +242,6 @@ function fieldOfView(camFov: number, aspect: number, punch = 0) {
 }
 
 function writeFrameState(options: {
-	readonly anchor: readonly [number, number, number, number, number, number]
 	readonly angle: number
 	readonly aspect: number
 	readonly bladeBuf: GPUBuffer
@@ -259,7 +254,6 @@ function writeFrameState(options: {
 	readonly open: readonly Opening[]
 	readonly queue: GPUQueue
 	readonly rain: number
-	readonly soles: readonly number[]
 	readonly strike: Float32Array
 	readonly targets: ScreenTargets
 	readonly time: number
@@ -287,12 +281,9 @@ function writeFrameState(options: {
 		48
 	)
 	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 80)
-	options.frame.set([0, 0, options.anchor[1] - 1.66, 0], 148)
 	options.frame.set([0, 1, 0, 0], 156)
-	options.frame.set([options.anchor[0], options.anchor[1] - 1.66, options.anchor[2], options.drawOptions.seconds], 204)
 	options.frame.set(CLOSED, 208)
 	options.frame.set(Array.flatten(options.open), 208)
-	options.frame.set(options.soles, 244)
 	writeGround(options.frame, state)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = state.cut ?? Option.none()
@@ -464,7 +455,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	timed('compile.figures', compiled)
 	options.onCompile?.('figures', work.total, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
-	const frame = new Float32Array(FRAME)
+	const frame = new Float32Array(FRAME + ACTORS * 8)
+	const contacts = frame.subarray(FRAME)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
 	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
@@ -499,10 +491,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	}
 
 	const fallbackFence = MutableRef.make(0)
-	const anchorState = {wasCut: false}
-	// The lagoon is a single static mesh. Renew its shadow only when the camera
-	// moves beyond the centre of the projection or the sun changes.
-	const anchor: [number, number, number, number, number, number] = [Infinity, 0, 0, 0, 0, 0]
+	// Project the whole basin from a fixed origin. A camera orbit must not
+	// change which part of a board receives a shadow texel.
+	const drawing = {hour: -1, wasCut: false}
 	return {
 		cast,
 		destroy() {
@@ -582,34 +573,23 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			fillLight({...hour, frame})
 
 			frame.set([WIND_UNIT.x, WIND_UNIT.z, 0, 0], 292)
-			const sx = f32(frame, 60)
-			const sy = f32(frame, 61)
-			const sz = f32(frame, 62)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const encoder = device.createCommandEncoder()
-			const refresh =
-				Math.hypot(x - anchor[0], y - anchor[1], z0 - anchor[2]) > 6 ||
-				Math.hypot(sx - anchor[3], sy - anchor[4], sz - anchor[5]) > 0.028
+			const refresh = drawing.hour !== hour.night
 			if (refresh) {
-				anchor[0] = x
-				anchor[1] = y
-				anchor[2] = z0
-				anchor[3] = sx
-				anchor[4] = sy
-				anchor[5] = sz
+				drawing.hour = hour.night
 				projectMatrix({
 					aspect: 1,
-					eye: [x + sx * 110, y + sy * 110, z0 + sz * 110],
+					eye: [f32(frame, 60) * 110, f32(frame, 61) * 110, f32(frame, 62) * 110],
 					fov: 0,
 					out: sunView,
-					pitch: -Math.asin(clamp(sy, -1, 1)),
+					pitch: -hour.sun[1],
 					span: 29,
-					yaw: Math.atan2(-sx, -sz)
+					yaw: hour.sun[0] + Math.PI
 				})
 			}
 			const open = state.open ?? []
-			anchorState.wasCut = writeFrameState({
-				anchor,
+			drawing.wasCut = writeFrameState({
 				angle,
 				aspect,
 				bladeBuf,
@@ -622,12 +602,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				open,
 				queue: device.queue,
 				rain: hour.rain,
-				soles: cast.soles(),
 				strike,
 				targets,
 				time: drawOptions.time,
 				view,
-				wasCut: anchorState.wasCut
+				wasCut: drawing.wasCut
 			})
 			const skins = encoder.beginComputePass(
 				Option.match(stampOf(clock, GpuPass.Skin), {
@@ -650,6 +629,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
 			})
 			skins.end()
+			frame[244] = cast.soles(contacts)
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			if (refresh) {
 				const sun = encoder.beginRenderPass({

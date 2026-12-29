@@ -1,4 +1,4 @@
-import {Array, Effect, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
 import bandShader from './cast-band.wgsl?raw'
 import paintShader from './cast-paint.wgsl?raw'
@@ -9,21 +9,27 @@ import {FigureModel, FigureSlot, FigureStore, RIBBONS, STUFFS, TONES, drawBands}
 import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
 import {Shader} from './shader.ts'
 
-import {HERO_LOOK} from '#figure/looks.ts'
+import {HERO_LOOK, PAVING_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import type {Wake} from '#figure/wake.ts'
 // Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
 import {f32} from '#rules/math.ts'
 
-// Where each sole meets the ground, including the corrected network pose.
-export function soles(pieces: Float32Array) {
-	return Array.flatMap([15, 16], bone => [
-		...Array.map([0, 4, 8], row => {
-			const m = 12 * bone + row
-			return (bone === 15 ? 0.095 : -0.095) * f32(pieces, m) + 0.056 * f32(pieces, m + 2) + f32(pieces, m + 3)
-		}),
-		1
-	])
+// A little behind the ball of the foot. The bind pose gives each
+// fighter's stance and boot size; the skin includes network correction.
+export function soles(pieces: Float32Array, look = HERO_LOOK) {
+	return Array.flatMap([15, 16], bone => {
+		const toe = look.joints[bone + 2]
+		const across = toe?.[0] ?? 0
+		const length = toe?.[2] ?? 0
+		return [
+			...Array.map([0, 4, 8], row => {
+				const m = 12 * bone + row
+				return across * f32(pieces, m) + length * 0.43 * f32(pieces, m + 2) + f32(pieces, m + 3)
+			}),
+			length / 0.13
+		]
+	})
 }
 
 export const SKIN_BUFFERS: GPUVertexBufferLayout[] = [
@@ -74,8 +80,8 @@ export type CastRenderer = {
 	readonly reveal: (pass: GPURenderPassEncoder) => void
 	readonly shadow: (pass: GPURenderPassEncoder) => void
 	readonly slim: (look: Look, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array, far: Uint8Array) => void
-	// Both of the first one's as they stand, each with a 1 behind it, or zeroes.
-	readonly soles: () => readonly number[]
+	// Both feet of every nearby fighter, after the same cull as the shadow pass.
+	readonly soles: (out: Float32Array) => number
 	readonly textureBytes: () => number
 	readonly warm: Effect.Effect<void>
 	readonly write: (nth: number, look: Look, pose: ActorPose) => void
@@ -540,12 +546,16 @@ ${shadowShader}`
 			MutableHashMap.set(slim, look, {dim, far, full, mesh})
 			dress(look)
 		},
-		soles: () =>
-			pipe(
-				MutableHashMap.get(slots, 0),
-				Option.filter(Struct.get('on')),
-				Option.match({onNone: () => Array.replicate(0, 8), onSome: slot => soles(slot.words)})
-			),
+		soles(out) {
+			const used = {feet: 0}
+			for (const slot of list) {
+				if (slot.visible && slot.drawn && slot.inView && slot.distance < 14 && slot.model.look !== PAVING_LOOK) {
+					out.set(soles(slot.words, slot.model.look), used.feet * 4)
+					used.feet += 2
+				}
+			}
+			return used.feet
+		},
 		textureBytes: () => store.textureBytes.current,
 		warm,
 		write(nth, look, pose) {

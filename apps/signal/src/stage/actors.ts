@@ -20,7 +20,6 @@ import {FRIENDS} from '#rules/wire.ts'
 // Metres from the eye where actors begin to fade out, and beyond which nobody is drawn (130 m squared).
 const HORIZON = 120
 const SEEN_SQ = 16_900
-const NOBODY = [0, 0, 0, 0, 0, 0, 0, 0] as const
 
 function distanceSq(a: Spot, b: Spot) {
 	return (a.x - b.x) ** 2 + (a.z - b.z) ** 2
@@ -56,11 +55,8 @@ export class Actors {
 	private epoch = 0
 	// The light in the cage nearest to him: place, strength and turn.
 	readonly cage = new Float32Array(8)
-	// Under the feet of the Doorman nearest to him the ground is dark: place and width of both.
-	readonly heavy = new Float32Array(8)
 	private readonly paving: Paving
 	private litSq = Infinity
-	private pressedSq = Infinity
 
 	constructor(cast: CastRenderer) {
 		this.cast = cast
@@ -99,9 +95,7 @@ export class Actors {
 		const stays = {gate: false}
 		const clothSteps = {count: 0}
 		this.cage[3] = 0
-		this.heavy.set(NOBODY)
 		this.litSq = Infinity
-		this.pressedSq = Infinity
 		for (const one of standing) {
 			const farSq = distanceSq(one.at, eye)
 			if (farSq < SEEN_SQ) {
@@ -139,22 +133,6 @@ export class Actors {
 			this.litSq = farSq
 			this.shine(one, pose)
 		}
-		if (one.body.rig.build.weapon.gate && one.ink === 0 && farSq < this.pressedSq) {
-			this.pressedSq = farSq
-			this.press(pose)
-		}
-	}
-
-	// Where the Doorman's two feet press, seen from bones 15 and 16: across (+/-0.36) and ahead (0.12).
-	private press(pose: ActorPose) {
-		this.heavy[0] = f32(pose.pieces, 180) * 0.36 + f32(pose.pieces, 182) * 0.12 + f32(pose.pieces, 183)
-		this.heavy[1] = f32(pose.pieces, 184) * 0.36 + f32(pose.pieces, 186) * 0.12 + f32(pose.pieces, 187)
-		this.heavy[2] = f32(pose.pieces, 188) * 0.36 + f32(pose.pieces, 190) * 0.12 + f32(pose.pieces, 191)
-		this.heavy[3] = 0.9
-		this.heavy[4] = f32(pose.pieces, 192) * -0.36 + f32(pose.pieces, 194) * 0.12 + f32(pose.pieces, 195)
-		this.heavy[5] = f32(pose.pieces, 196) * -0.36 + f32(pose.pieces, 198) * 0.12 + f32(pose.pieces, 199)
-		this.heavy[6] = f32(pose.pieces, 200) * -0.36 + f32(pose.pieces, 202) * 0.12 + f32(pose.pieces, 203)
-		this.heavy[7] = 0.9
 	}
 
 	private veilAll(standing: readonly Standing[], eye: Spot, heroAt: Spot) {
