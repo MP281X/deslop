@@ -68,11 +68,6 @@ import {standsStill} from '#stretch/signs.ts'
 
 // Seconds the browser may take to hand over the graphics.
 const ANSWER = 5
-const FLASH = [
-	[0.8, 0.74, 0.98, 0.16],
-	[0.55, 0.47, 0.74, 0.1],
-	[0.93, 0.8, 0.88, 0.14]
-] as const
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
@@ -113,7 +108,6 @@ export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number
 export type Opening = readonly [number, number, number, number, number, number, number, number]
 
 export type RenderStateOptions = {
-	readonly bolt?: Float32Array
 	// The light in the nearest cage: place, strength and turn.
 	readonly cage?: Float32Array
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
@@ -164,7 +158,6 @@ export type GlassPassInfo = {
 
 // Nothing open: 32 numbers of the frame.
 const CLOSED = new Float32Array(32)
-const NO_FLASH = new Float32Array(4)
 const NO_CAGE = new Float32Array(8)
 
 export type Engine = {
@@ -1135,20 +1128,6 @@ function writeTearStrike(options: {
 	options.queue.writeBuffer(options.bladeBuf, 0, options.strike)
 }
 
-function flashSky(frame: Float32Array, drawOptions: DrawOptions) {
-	const bolt = drawOptions.state?.bolt ?? NO_FLASH
-	frame.set([0], 295)
-	if (f32(bolt, 3) === 0) return
-	frame.set(bolt, 292)
-	Array.forEach(FLASH, (colour, row) => {
-		forRange(0, 3, j => {
-			const n = 68 + 4 * row + j
-			const from = f32(frame, n)
-			frame.set([from + ((colour[j] ?? 0) - from) * colour[3] * f32(bolt, 3)], n)
-		})
-	})
-}
-
 function writeFrameState(options: {
 	readonly anchor: readonly [number, number, number, number, number, number]
 	readonly angle: number
@@ -1203,7 +1182,7 @@ function writeFrameState(options: {
 	options.frame.set(options.soles, 244)
 	const zone = state.zone ?? NO_ZONE
 	const ebb = state.ebb ?? NO_EBB
-	options.frame.set(state.cage ?? NO_CAGE, 300)
+	options.frame.set(state.cage ?? NO_CAGE, 296)
 	options.frame.set(state.heavy ?? NO_CAGE, 284)
 	options.frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
 	if (Predicate.isNotUndefined(state.foe)) options.frame.set(state.foe, 240)
@@ -2104,8 +2083,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			fillLight({...hour, frame, palette})
 			sky.step(drawOptions.seconds)
-			flashSky(frame, drawOptions)
-			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 0], 296)
+			frame.set([WIND.x, WIND.z, 0.68 * hour.wind, 0], 292)
 			if (hour.night > 0.6) pools.lay(eye, stream.areas, stream.revision())
 
 			const sx = f32(frame, 60)

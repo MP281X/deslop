@@ -19,7 +19,7 @@ const SLOTS = 2 * ACTORS
 class Tracks {
 	readonly words = new Float32Array(SLOTS * STRIDE)
 	private readonly box = new Int32Array(this.words.buffer)
-	readonly bodies = new Float32Array(60)
+	readonly bodies = new Float32Array(56)
 	private readonly trails = Array.makeBy(ACTORS, () => ({mark: -1, x: Infinity, z: Infinity}))
 	count = 0
 	private n = 0

@@ -6,7 +6,7 @@ override family:u32=0u; // what timber is given: 0 anything, 1 neither leaves no
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
- lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,bolt:vec4f,wind:vec4f,cage:array<vec4f,2>
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f,faces:array<vec4f,4>,heavy:array<vec4f,2>,wind:vec4f,cage:array<vec4f,2>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -1527,15 +1527,6 @@ fn skyAt(d:vec3f,mirror:bool)->vec4f{
    let wide=1.7;let near=1.-smoothstep(wide*.6,wide*1.3,abs(edge-soft)/run*(.7+.9*(fine+.5)));
    let here_=smoothstep(.10,.16,slow.x*1.1+b1*.45-lit*.16);
    paint=mix(paint,mix(pal.line.rgb,haze,far*.45),near*here_*.72);
-
-  if(frame.bolt.w>0.){
-    let level=1./max(.05,length(d.xz));let up=d.y*level-frame.bolt.z*.72;
-    let g=frame.bolt.w*exp(-3.6*length(vec2f(length(d.xz*level-frame.bolt.xy),up*.62)));
-    let v=g*(1.+1.3*lit+b0*1.2+b1*.8);let lip=(1.-smoothstep(.05,.09,edge+b1*.06))*(1.-.85*far);
-    paint=mix(paint,vec3f(.50,.40,.66),smoothstep(.13,.15,v)*.55);
-    paint=mix(paint,vec3f(.80,.63,.76),smoothstep(.33,.35,v)*.60);
-    paint=mix(paint,vec3f(1.,.93,.88),max(smoothstep(.62,.64,v)*.55,lip*smoothstep(.23,.26,g)*.80));
-   }
    c=mix(c,paint,cover);
  }
  c=mix(c,mix(shaded(),deepest()*1.3,.86*smoothstep(.03,.34,d.y))*(1.+brush*.3),rain*(.20+smoothstep(.02,.30,d.y)*.30+.24*(1.-arc)));

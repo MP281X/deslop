@@ -29,6 +29,7 @@ export class Tracking {
 	private readonly view: Framing
 	yaw: number
 	private toggle = false
+	private pick = -1
 	private cycle = 0
 	private hid = 0
 	private arc = Option.none<{by: number; from: number; tilting: number; time: number}>()
@@ -50,7 +51,14 @@ export class Tracking {
 		this.arc = Option.none()
 		this.lock = Option.none()
 	}
-	turn(input: {readonly toggle: boolean; readonly wheel: number; readonly x: number; readonly y: number}) {
+	turn(input: {
+		readonly pick?: number
+		readonly toggle: boolean
+		readonly wheel: number
+		readonly x: number
+		readonly y: number
+	}) {
+		this.pick = input.pick ?? -1
 		this.toggle = input.toggle
 		this.cycle = input.wheel
 		if (input.x === 0 && input.y === 0) return
@@ -71,15 +79,35 @@ export class Tracking {
 	}
 	private select(player: Player, dt: number) {
 		const held = Option.getOrUndefined(this.lock)
+		function angle(enemy: Fighter) {
+			return Math.atan2(enemy.place.x - player.me.place.x, enemy.place.z - player.me.place.z)
+		}
+		if (this.pick >= 0) {
+			if (held?.slot === this.pick) {
+				this.lock = Option.none()
+				return
+			}
+			const chosen = Option.getOrUndefined(player.foe(this.pick))
+			if (
+				Predicate.isNotUndefined(chosen) &&
+				there(player.me, chosen) &&
+				range(player.me, chosen) <= 14 &&
+				this.view.seen(chosen.rig.chest.at) &&
+				!this.sight.between(player.me, chosen) &&
+				!this.sight.walled(chosen)
+			) {
+				this.lock = Option.some(chosen)
+				this.arc = Option.some({by: bearing(angle(chosen) - this.yaw), from: this.yaw, tilting: this.pitch, time: 0})
+				this.hid = 0
+				return
+			}
+		}
 		if (Predicate.isNotUndefined(held) && (this.toggle || !this.stays(player, held, dt))) {
 			this.lock = Option.none()
 			return
 		}
 		if (!this.toggle && (Predicate.isUndefined(held) || this.cycle === 0)) return
 		const best = {score: Infinity}
-		function angle(enemy: Fighter) {
-			return Math.atan2(enemy.place.x - player.me.place.x, enemy.place.z - player.me.place.z)
-		}
 		Array.forEach(SLOTS, slot => {
 			const enemy = Option.getOrUndefined(player.foe(slot))
 			if (

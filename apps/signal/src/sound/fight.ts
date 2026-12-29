@@ -555,7 +555,7 @@ export class FightSound {
 		})
 	}
 
-	frame(listener: ListenerPoseOptions, t: number, hero: Vec3) {
+	frame(listener: ListenerPoseOptions, t: number) {
 		if (this.volume !== hand.sound) {
 			this.volume = hand.sound
 			Option.map(this.master, master => {
@@ -585,7 +585,7 @@ export class FightSound {
 			this.listener.rz = Math.sin(yaw)
 			this.listener.ready = true
 		}
-		Option.map(this.weather, weather => weather.step(t, hero, this.listener))
+		Option.map(this.weather, weather => weather.step(t, this.listener))
 		Option.map(this.ctx, audio => this.flights.follow(this.listener, audio.currentTime))
 		if (this.inkOpen) {
 			Option.map(this.ctx, audio => {

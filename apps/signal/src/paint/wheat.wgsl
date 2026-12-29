@@ -1,5 +1,5 @@
 // One moving ground. Behind it stands the renderer's common.wgsl: light, shadow, haze and noise are the same as everywhere.
-struct Field { now:vec4f, wind:vec4f, bodies:array<vec4f,12>, flash:vec4f }
+struct Field { now:vec4f, wind:vec4f, bodies:array<vec4f,12> }
 struct Cell { at:f32, how:u32 } // when it was laid; eighths: way, how far, how far it was before, bare
 @group(1) @binding(0) var<uniform> F:Field;
 @group(1) @binding(1) var<storage,read> trod:array<Cell>;
@@ -43,7 +43,7 @@ fn hazed(colour:vec3f,w:vec3f)->vec3f{
 }
 // rain light is orange already: wet straw gives up its own, so that the only strong red is his
 fn wet_(al:vec3f)->vec3f{let k=dot(al,vec3f(.35,.5,.15));return mix(al,vec3f(k)*vec3f(.96,1.01,.74),.72*frame.mode.y);}
-fn paint(own:vec3f,light:f32,w:vec3f)->vec3f{let al=wet_(own);let c=al*mix(frame.shade.rgb*1.28+vec3f(.02,.0,.03),frame.key.rgb*1.24+vec3f(.02,.05,.06),light)+al*vec3f(.62,.70,1.)*F.flash.x*.55;let k=dot(c,vec3f(.35,.5,.15));let n=smoothstep(.55,.95,frame.mode.z); // straw keeps its paleness at dusk and gives its gold away at night
+fn paint(own:vec3f,light:f32,w:vec3f)->vec3f{let al=wet_(own);let c=al*mix(frame.shade.rgb*1.28+vec3f(.02,.0,.03),frame.key.rgb*1.24+vec3f(.02,.05,.06),light);let k=dot(c,vec3f(.35,.5,.15));let n=smoothstep(.55,.95,frame.mode.z); // straw keeps its paleness at dusk and gives its gold away at night
  return hazed(mix(mix(c,vec3f(k)*vec3f(1.18,.97,.80),.16),k*vec3f(.80,.92,1.42),n*.72),w);}
 fn cloud(p:vec2f)->f32{let q=(p-F.wind.xy*F.now.x*2.2);return .42+.58*smoothstep(.40,.56,noise4(q*.021+11.).r*.72+noise4(q*.067).g*.28);}
 // A sheaf: broad ribbons of straw with a ragged top and full ears over them, each turned to the eye about its own stem. Its outline is its shape: nothing is thrown away, all of it is solid.

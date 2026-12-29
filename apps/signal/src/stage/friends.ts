@@ -118,7 +118,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	const resting = yield* SubscriptionRef.make(false)
 	const gone = MutableRef.make(false)
 	function hear(...[told, here, listener, focus, noise]: Parameters<FriendsSession['hear']>) {
-		sound.frame(listener, focus.seconds, [focus.x, focus.y, focus.z])
+		sound.frame(listener, focus.seconds)
 		sound.watch(here)
 		for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, noise, here)
 	}
@@ -194,6 +194,10 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
 		Stream.prepend([undefined]),
 		Stream.map(() => !document.hidden),
+		Stream.changes,
+		Stream.switchMap(visible =>
+			visible ? Stream.succeed(true) : Stream.fromEffect(Effect.as(Effect.sleep('2 seconds'), false))
+		),
 		Stream.zipLatestWith(SubscriptionRef.changes(resting), (seen, rests) => seen && !rests),
 		Stream.changes
 	)

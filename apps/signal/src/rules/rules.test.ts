@@ -883,9 +883,9 @@ describe('the hook', () => {
 })
 
 describe('whom a phone has', () => {
-	it('takes in the whole fight, however far it reaches, and nobody else', () => {
+	it('takes in the whole fight within the 130 m sight horizon, and nobody beyond it', () => {
 		const game = new Game(createTestLand())
-		const row = [0, 30, 35, 40, 70] as const
+		const row = [0, 128, 133, 138, 170] as const
 		Array.forEach(row, (z, slot) => {
 			game.join(slot, Option.some({x: 0, y: 0, yaw: 0, z}))
 		})
@@ -897,6 +897,25 @@ describe('whom a phone has', () => {
 		assert.isFalse(sight.look(game, 0))
 		game.leave(3)
 		assert.isTrue(sight.look(game, 0))
+	})
+
+	it('keeps an enemy alive within the 120 m draw horizon even past 40 m from its ground', () => {
+		const land = createTestLand()
+		const fight = {at: {x: 0, y: 0, yaw: Math.PI, z: 0}, kind: 0, radius: 7, sand: false, stays: true}
+		const game = new Game({...land, encounters: [fight], floor: Function.constant(0)})
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		game.encounter()
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		foe.place.z = 20
+		hero.place.z = 110
+		game.read()
+		game.encounter()
+		assert.strictEqual(game.v[FRIENDS]?.on, true)
+		hero.place.z = 160
+		game.read()
+		game.encounter()
+		assert.strictEqual(game.v[FRIENDS]?.on, false)
 	})
 })
 

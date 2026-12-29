@@ -71,6 +71,7 @@ const takeSeat = Option.liftThrowable(() => {
 	return kept
 })
 const leaveSeat = Option.liftThrowable((key: SeatKey) => sessionStorage.setItem(RETURN_SEAT, key))
+const clearSeat = Option.liftThrowable(() => sessionStorage.removeItem(RETURN_SEAT))
 
 const randomSeatKey = Effect.map(
 	Effect.all([Random.nextIntBetween(1, 1e12), Random.nextIntBetween(1, 1e12)], {concurrency: 1}),
@@ -157,12 +158,21 @@ export class LobbyLink {
 			Option.flatMap(Schema.decodeUnknownOption(SeatKey)),
 			Option.match({onNone: () => randomSeatKey, onSome: Effect.succeed})
 		)
+		const signal = yield* Effect.abortSignal
 		addEventListener(
 			'pagehide',
 			event => {
 				if (!event.persisted) leaveSeat(key)
 			},
-			{signal: yield* Effect.abortSignal}
+			{signal}
+		)
+		document.addEventListener(
+			'visibilitychange',
+			() => {
+				if (document.hidden) leaveSeat(key)
+				else clearSeat()
+			},
+			{signal}
 		)
 		const adminQueue = yield* Queue.sliding<AdminAction>(8)
 		const clockService = yield* Clock.Clock
@@ -471,14 +481,14 @@ export class LobbyLink {
 							},
 							{signal}
 						)
-						document.addEventListener(
-							'visibilitychange',
-							() => {
-								if (document.hidden) run(this.goodbye)
-							},
-							{capture: true, signal}
+						return yield* Stream.fromEventListener(document, 'visibilitychange').pipe(
+							Stream.map(() => document.hidden),
+							Stream.changes,
+							Stream.switchMap(hidden =>
+								hidden ? Stream.fromEffect(Effect.andThen(Effect.sleep('1800 millis'), this.goodbye)) : Stream.empty
+							),
+							Stream.runDrain
 						)
-						return yield* Effect.never
 					})
 				)
 				const laneZero = this.lanes[0]

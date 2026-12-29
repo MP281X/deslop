@@ -738,6 +738,46 @@ describe('one lobby', () => {
 		assert.strictEqual(lobby.clock, 0)
 	})
 
+	it('preserves a player world position across backgrounding for up to 10 minutes without teleporting to start', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-wanderer', silent)
+		lobby.hear(0, walking(1))
+		const hero = Option.getOrThrow(lobby.game.m.fighter(0))
+		hero.place.x = 1
+		hero.place.z = 55
+		hero.place.y = lobby.game.land.floor(1, 55, 10)
+		lobby.game.read()
+		lobby.disconnect(0, silent, {lost: false})
+		// Sleep 9 minutes (past the 20 s seat lease, within the 10 min return memory).
+		lobby.wake(9 * 60 * HZ)
+		assert.isTrue(lobby.seats[0]?.isFree ?? false)
+		const slot = Option.getOrThrow(lobby.connect('friend-wanderer', silent))
+		const returned = Option.getOrThrow(Array.get(lobby.game.v, slot))
+		assert.closeTo(returned.x, 1, 1)
+		assert.closeTo(returned.z, 55, 1)
+	})
+
+	it('moves a reconnecting player to nearest safe ground ~15 m away when an active enemy sits on their spot', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-fighter', silent)
+		lobby.hear(0, walking(1))
+		const hero = Option.getOrThrow(lobby.game.m.fighter(0))
+		const groundY = lobby.game.land.floor(1, 55, 10)
+		hero.place.x = 1
+		hero.place.z = 55
+		hero.place.y = groundY
+		lobby.game.join(FRIENDS, Option.some({x: 1, y: groundY, yaw: 0, z: 56}))
+		lobby.game.read()
+		lobby.disconnect(0, silent, {lost: false})
+		lobby.wake(5 * 60 * HZ)
+		const slot = Option.getOrThrow(lobby.connect('friend-fighter', silent))
+		const returned = Option.getOrThrow(Array.get(lobby.game.v, slot))
+		const fromSaved = Math.hypot(Number.decrement(returned.x), returned.z - 55)
+		const fromEnemy = Math.hypot(Number.decrement(returned.x), returned.z - 56)
+		assert.isAtLeast(fromEnemy, 14.5)
+		assert.isAtMost(fromSaved, 36)
+	})
+
 	it('resumes the fight and keeps the right seat when friends return in reverse order', () => {
 		const lobby = newLobby(1)
 		lobby.connect('friend-alpha', silent)

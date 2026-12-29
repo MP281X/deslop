@@ -3,6 +3,7 @@ import {Array, Effect, HashMap, MutableHashSet, Number, Option, Predicate, Schem
 
 import {Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
+import {GrabHit} from './grab.ts'
 import type {Grab} from './grab.ts'
 import type {Touch} from './touch.ts'
 import {capture, shortcut} from './waiting.ts'
@@ -25,6 +26,9 @@ const REFUSED = [
 	'dblclick',
 	'selectstart'
 ] as const
+
+// Milliseconds a touch hold takes to throw the hook from the button vs on a ring or enemy, and tap slop in points.
+const HOOK_HOLD = {button: 90, slop: 10, target: 180} as const
 
 export const Device = Schema.Literals(['keys', 'pad', 'touch'])
 export const Press = {Cut: 0, Dodge: 1, Hook: 2, Jump: 4, Load: 5, Lock: 6, Parry: 3, Run: 7} as const
@@ -82,6 +86,7 @@ export class Input {
 	private stood = 0
 	private hurried = 0
 	private toggle = false
+	private pick = -1
 	private clicked = 0
 	private readonly active = MutableHashSet.empty<number>()
 	private focus = true
@@ -95,11 +100,13 @@ export class Input {
 	// When the page last had no finger on it.
 	private lifted = Option.none<number>()
 	private readonly on: PressListener
+	private readonly pickEnemy: (at: {readonly x: number; readonly y: number}) => Option.Option<number>
 	private walking = false
 	private pressed: readonly boolean[] = Array.replicate(false, PAD.length)
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private readonly grab: Grab
-	private taken = Option.none<Landing>()
+	private taken = Option.none<Landing & {readonly mode: number}>()
+	private lockTap = Option.none<Landing & {readonly slot: number}>()
 	private pulls = false
 	private readonly touch: Touch
 
@@ -107,6 +114,7 @@ export class Input {
 		readonly canvas: HTMLCanvasElement
 		readonly grab: Grab
 		readonly on: PressListener
+		readonly pickEnemy: (at: {readonly x: number; readonly y: number}) => Option.Option<number>
 		readonly run: (effect: Effect.Effect<void>) => void
 		readonly signal: AbortSignal
 		readonly touch: Touch
@@ -131,6 +139,7 @@ export class Input {
 			{signal: options.signal}
 		)
 		this.on = options.on
+		this.pickEnemy = options.pickEnemy
 		this.run = options.run
 		this.grab = options.grab
 		this.touch = options.touch
@@ -265,9 +274,15 @@ export class Input {
 		this.runsOn = false
 		if (!capture(this.canvas, event.pointerId)) return
 		const at = {x: event.clientX, y: event.clientY}
-		if (Option.isNone(this.taken) && this.grab.touch(at)) {
-			this.taken = Option.some({...at, at: event.timeStamp, id: event.pointerId, still: false})
+		const hit = Option.isNone(this.taken) ? this.grab.touch(at) : GrabHit.None
+		if (hit !== GrabHit.None) {
+			this.taken = Option.some({...at, at: event.timeStamp, id: event.pointerId, mode: hit, still: false})
 			this.pulls = false
+		}
+		if (hit !== GrabHit.Button && Option.isNone(this.lockTap) && this.touch.isView(at)) {
+			Option.map(this.pickEnemy(at), slot => {
+				this.lockTap = Option.some({...at, at: event.timeStamp, id: event.pointerId, slot, still: false})
+			})
 		}
 		this.touch.down({...at, at: event.timeStamp, id: event.pointerId, still: false})
 	}
@@ -293,12 +308,24 @@ export class Input {
 		if (Predicate.isUndefined(held)) return
 		const walks = held.phase === Phase.Stick
 		for (const one of [...Array.dropRight(walks ? [] : event.getCoalescedEvents(), 1), event]) {
-			const mark = Option.getOrUndefined(this.taken)
-			if (!this.pulls && mark?.id === one.pointerId && Math.hypot(one.clientX - mark.x, one.clientY - mark.y) > 10) {
-				this.taken = Option.none()
-				this.grab.leave()
-			}
+			this.cancelMoved(one)
 			this.touch.move({at: one.timeStamp, id: event.pointerId, x: one.clientX, y: one.clientY})
+		}
+	}
+
+	private cancelMoved(one: PointerEvent) {
+		const mark = Option.getOrUndefined(this.taken)
+		if (
+			!this.pulls &&
+			mark?.id === one.pointerId &&
+			Math.hypot(one.clientX - mark.x, one.clientY - mark.y) > HOOK_HOLD.slop
+		) {
+			this.taken = Option.none()
+			this.grab.leave()
+		}
+		const tap = Option.getOrUndefined(this.lockTap)
+		if (tap?.id === one.pointerId && Math.hypot(one.clientX - tap.x, one.clientY - tap.y) > HOOK_HOLD.slop) {
+			this.lockTap = Option.none()
 		}
 	}
 
@@ -308,17 +335,36 @@ export class Input {
 			return
 		}
 		this.releaseGrip(event, options)
+		this.releaseLock(event, options)
 		this.touch.up({at: event.timeStamp, id: event.pointerId, x: event.clientX, y: event.clientY}, options)
 	}
 
 	private releaseGrip(event: PointerEvent, options: {readonly lost: boolean}) {
 		const mark = Option.getOrUndefined(this.taken)
-		if (mark?.id === event.pointerId) {
-			this.taken = Option.none()
-			const tap = !options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= 10
+		if (mark?.id !== event.pointerId) return
+		this.taken = Option.none()
+		const tap = !options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= HOOK_HOLD.slop
+		if (mark.mode === GrabHit.Button) {
 			if (!this.pulls && tap) this.on(Press.Hook, {at: event.timeStamp, down: true})
 			if (this.pulls || tap) this.on(Press.Hook, {at: event.timeStamp, down: false})
 			else this.grab.leave()
+		} else if (this.pulls) {
+			this.on(Press.Hook, {at: event.timeStamp, down: false})
+		} else {
+			this.grab.leave()
+		}
+	}
+
+	private releaseLock(event: PointerEvent, options: {readonly lost: boolean}) {
+		const lock = Option.getOrUndefined(this.lockTap)
+		if (lock?.id !== event.pointerId) return
+		this.lockTap = Option.none()
+		if (
+			!options.lost &&
+			Math.hypot(event.clientX - lock.x, event.clientY - lock.y) <= HOOK_HOLD.slop &&
+			event.timeStamp - lock.at < HOOK_HOLD.target
+		) {
+			this.pick = lock.slot
 		}
 	}
 
@@ -408,6 +454,7 @@ export class Input {
 		this.lean = {x: 0, y: 0}
 		this.pulls = false
 		this.toggle = false
+		this.pick = -1
 		this.wheel = 0
 		this.runs = false
 		this.runsOn = false
@@ -419,6 +466,7 @@ export class Input {
 		for (const name of this.active) this.on(name, {at, down: false})
 		MutableHashSet.clear(this.active)
 		this.taken = Option.none()
+		this.lockTap = Option.none()
 		this.grab.clear()
 		this.touch.clear(at)
 	}
@@ -432,10 +480,12 @@ export class Input {
 		const turned = this.turned
 		this.turned = {x: 0, y: 0}
 		const toggle = this.toggle
+		const pick = this.pick
 		const wheel = this.wheel
 		this.toggle = false
+		this.pick = -1
 		this.wheel = 0
-		return {toggle, wheel, x: this.touch.view.x + turned.x * 0.5, y: this.touch.view.y + turned.y * 0.5}
+		return {pick, toggle, wheel, x: this.touch.view.x + turned.x * 0.5, y: this.touch.view.y + turned.y * 0.5}
 	}
 
 	// Once a picture.
@@ -446,8 +496,10 @@ export class Input {
 			return false
 		})
 		const mark = Option.getOrUndefined(this.taken)
-		if (!this.pulls && Predicate.isNotUndefined(mark) && at - mark.at >= 90) {
+		const holdMs = mark?.mode === GrabHit.Target ? HOOK_HOLD.target : HOOK_HOLD.button
+		if (!this.pulls && Predicate.isNotUndefined(mark) && at - mark.at >= holdMs) {
 			this.pulls = true
+			if (Option.exists(this.lockTap, tap => tap.id === mark.id)) this.lockTap = Option.none()
 			this.on(Press.Hook, {at, down: true})
 		}
 		this.touch.tick(at)

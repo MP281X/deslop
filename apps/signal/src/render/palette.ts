@@ -85,7 +85,7 @@ const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
 ]
 
 // Numbers in what all the shaders share about one picture.
-export const FRAME = 308
+export const FRAME = 304
 
 type LightPalette = {
 	readonly uC0: Vec3

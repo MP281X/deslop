@@ -47,6 +47,11 @@ export class Touch {
 		return x < this.glass.edges.wide * 0.47 ? ZONE.Walk : ZONE.Fight
 	}
 
+	isView(at: {readonly x: number; readonly y: number}) {
+		if (this.glass.edges.low > 0 && at.y > this.glass.edges.high - this.glass.edges.low) return false
+		return this.zoneOf(at.x, at.y) === ZONE.View
+	}
+
 	find(id: number) {
 		return Array.findFirst(this.fingers, finger => finger.id === id)
 	}

@@ -1,5 +1,5 @@
 // The one world everybody is in: it has a single clock, and a step that is over is over.
-import {Array, Match, Number, Option, Predicate, Result, String, pipe} from 'effect'
+import {Array, Match, MutableHashMap, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import type {AdminAction} from './contract.ts'
 
@@ -11,6 +11,7 @@ import {isTold, writeFrame} from '#rules/frame.ts'
 import {AID} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {Journal} from '#rules/journal.ts'
+import type {SpawnPoint} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {cleanName, pickName} from '#rules/names.ts'
 import {Sight} from '#rules/sight.ts'
@@ -22,10 +23,22 @@ const CATCH_UP = 6
 const FRAMES = 15
 // How many things may happen before they are told at once.
 const CROWDED = 96
+// Most departing players remembered at once.
+const KEPT = 64
 // Lease in ticks after the last line goes away.
 const LEASE = 20 * HZ
 // Longer gone, somebody arrives anew.
 const ABSENT = 3 * HZ
+// Ticks to remember a departing player's world spot for smooth return across backgrounding (10 minutes).
+const REMEMBER = 10 * 60 * HZ
+
+type Remembered = {
+	readonly at: SpawnPoint
+	readonly calm: SpawnPoint
+	readonly colour: number
+	expiresAt: number
+	readonly name: string
+}
 
 // How one phone is reached. The state is borrowed: it has to be packed at once.
 export type Line = {
@@ -198,6 +211,7 @@ export class Lobby {
 	private nameNonce = 0
 	// What only one phone is told is cut out of this copy.
 	private readonly part: Game
+	private readonly remembered = MutableHashMap.empty<string, Remembered>()
 	private readonly state: Float64Array
 
 	constructor(game: Game, part: Game) {
@@ -217,6 +231,36 @@ export class Lobby {
 				this.dirtyNames()
 			}
 		})
+		for (const entry of this.remembered) {
+			entry[1].expiresAt -= elapsed
+			if (entry[1].expiresAt <= this.clock) MutableHashMap.remove(this.remembered, entry[0])
+		}
+	}
+
+	private remember(slot: number, key: string, name: string) {
+		if (String.isEmpty(key)) return
+		const view = this.game.v[slot]
+		if (view?.on !== true || view.dead) return
+		const at: SpawnPoint = {x: view.x, y: view.y, yaw: view.yaw, z: view.z}
+		const friend = this.game.friends[slot]
+		MutableHashMap.set(this.remembered, key, {
+			at,
+			calm: friend?.calm ?? at,
+			colour: friend?.colour ?? -1,
+			expiresAt: this.clock + REMEMBER,
+			name
+		})
+		if (MutableHashMap.size(this.remembered) <= KEPT) return
+		const oldest = Array.reduce(Array.fromIterable(this.remembered), {expiresAt: Infinity, key: ''}, (best, entry) => {
+			if (entry[1].expiresAt <= this.clock) {
+				MutableHashMap.remove(this.remembered, entry[0])
+				return best
+			}
+			return entry[1].expiresAt < best.expiresAt ? {expiresAt: entry[1].expiresAt, key: entry[0]} : best
+		})
+		if (MutableHashMap.size(this.remembered) > KEPT && String.isNonEmpty(oldest.key)) {
+			MutableHashMap.remove(this.remembered, oldest.key)
+		}
 	}
 
 	connect(key: string, line: Line, requestedName = '') {
@@ -290,14 +334,40 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat)) return false
 		if (seat.key === key) {
+			MutableHashMap.remove(this.remembered, key)
 			this.game.resume(slot, {arrives: seat.isAway(this.clock)})
 			seat.detach()
 		} else {
-			if (Option.isSome(seat.line)) seat.close(this.clock)
+			if (Option.isSome(seat.line)) {
+				if (seat.played) this.remember(slot, seat.key, seat.name)
+				seat.close(this.clock)
+			}
 			seat.key = ''
 			if (this.game.m.on[slot] === 1) this.game.leave(slot)
-			if (!this.game.join(slot)) return false
-			seat.take(key, this.clock)
+			const saved = pipe(
+				this.remembered,
+				MutableHashMap.get(key),
+				Option.filter(entry => entry.expiresAt > this.clock)
+			)
+			MutableHashMap.remove(this.remembered, key)
+			if (
+				!Option.match(saved, {
+					onNone: () => {
+						if (!this.game.join(slot)) return false
+						seat.take(key, this.clock)
+						return true
+					},
+					onSome: entry => {
+						if (!this.game.rejoin(slot, entry)) return false
+						seat.take(key, this.clock)
+						seat.played = true
+						seat.name = entry.name
+						return true
+					}
+				})
+			) {
+				return false
+			}
 		}
 		seat.open(line, this.clock, this.game.m.tick)
 		return true
@@ -306,6 +376,7 @@ export class Lobby {
 	disconnect(slot: number, line: Line, how: {readonly lost: boolean}) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
+		if (seat.played) this.remember(slot, seat.key, seat.name)
 		seat.close(this.clock)
 		if (seat.isFree) {
 			this.game.free(slot)

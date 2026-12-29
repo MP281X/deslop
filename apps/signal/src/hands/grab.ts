@@ -22,6 +22,7 @@ const WAITS = 1200
 // Points from tip to tail of the arrow, and of each half of its head.
 const LONG = 40
 const HEAD = 18
+export const GrabHit = {Button: 1, None: 0, Target: 2} as const
 function low(height: number) {
 	return smaller(340, height * 0.46)
 }
@@ -108,18 +109,19 @@ export class Grab {
 	}
 	touch(at: Dot) {
 		const mark = this.seen()
-		if (
-			distance(at, this.place) > TOUCH &&
-			(Option.isNone(mark) || !Option.exists(this.target, one => distance(one, at) <= TOUCH))
-		) {
-			return false
+		if (distance(at, this.place) <= TOUCH) {
+			this.down = mark
+			this.held = true
+			return GrabHit.Button
 		}
-		this.down = mark
-		this.held = true
-		return true
+		if (Option.isSome(mark) && Option.exists(this.target, one => distance(one, at) <= TOUCH)) {
+			this.down = mark
+			return GrabHit.Target
+		}
+		return GrabHit.None
 	}
 	press() {
-		const mark = this.held ? this.down : this.seen()
+		const mark = Option.orElse(this.down, () => this.seen())
 		this.held = true
 		this.dry = Option.isNone(mark)
 		const start = performance.now()

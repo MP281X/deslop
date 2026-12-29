@@ -1,13 +1,11 @@
 import {Effect} from 'effect'
 
-import bolt from './bolt.wgsl?raw'
 import {Gust} from './gust.ts'
 import leaf from './leaf.wgsl?raw'
-import {Lightning} from './lightning.ts'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
-// Both atmospheric draws use the scene's depth, without writing into it.
+// Atmospheric leaves draw using the scene's depth, without writing into it.
 import {Shader} from '#render/shader.ts'
 
 const program = Effect.fnUntraced(function* (
@@ -17,7 +15,7 @@ const program = Effect.fnUntraced(function* (
 		readonly corners: number
 		readonly fragment: string
 		readonly instances: number
-		readonly source: Gust | Lightning
+		readonly source: Gust
 		readonly topology: GPUPrimitiveTopology
 		readonly vertex: string
 	}
@@ -65,36 +63,19 @@ const program = Effect.fnUntraced(function* (
 
 export const makeWeather = Effect.fnUntraced(function* (engine: Engine) {
 	const gust = new Gust()
-	const lightning = new Lightning()
-	const [thread, leaves] = yield* Effect.all(
-		[
-			program(engine, {
-				code: bolt,
-				corners: 114,
-				fragment: 'boltLight',
-				instances: 15,
-				source: lightning,
-				topology: 'triangle-strip',
-				vertex: 'boltThread'
-			}),
-			program(engine, {
-				code: leaf,
-				corners: 96,
-				fragment: 'paint',
-				instances: 1,
-				source: gust,
-				topology: 'triangle-list',
-				vertex: 'blade'
-			})
-		],
-		{concurrency: 'unbounded'}
-	)
+	const leaves = yield* program(engine, {
+		code: leaf,
+		corners: 96,
+		fragment: 'paint',
+		instances: 1,
+		source: gust,
+		topology: 'triangle-list',
+		vertex: 'blade'
+	})
 	return {
 		draw(pass: GPURenderPassEncoder) {
-			thread(pass)
 			leaves(pass)
 		},
-		gust,
-		lightning
+		gust
 	}
 })

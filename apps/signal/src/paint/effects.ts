@@ -183,9 +183,8 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, land: La
 		update(frame) {
 			for (const field of fields) field.update(frame)
 			const state = fight.update(frame)
-			weather.lightning.update(frame)
 			weather.gust.update(frame, one => one.body.kind.foe && fight.blade(one.body).sign !== 0)
-			return {...state, bolt: weather.lightning.flash}
+			return state
 		}
 	} satisfies Effects
 })
