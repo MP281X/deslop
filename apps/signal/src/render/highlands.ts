@@ -43,6 +43,7 @@ const FIELD_OFFSETS = pipe(
 type Tile = {
 	readonly buffer: GPUBuffer
 	count: number
+	readonly crowns: readonly (readonly number[])[]
 	distance: number
 	first: number
 	readonly foam: readonly number[]
@@ -178,6 +179,7 @@ type PropBuckets = {
 	readonly bed: PropBucket
 	readonly birch: PropBucket
 	readonly column: PropBucket
+	readonly crowns: PropBucket
 	readonly oak: PropBucket
 	readonly orchard: PropBucket
 	readonly pine: PropBucket
@@ -395,9 +397,46 @@ function limestone(bucket: PropBucket) {
 	}
 }
 
+// Cache sparse roots with the tile. The same lattice survives all
+// three resolutions; exclude the duplicate east and south edges.
+function crownAt(values: Float32Array, k: number, i: number, j: number, world: number) {
+	if (i % ROOT !== 0 || j % ROOT !== 0 || k % 26 === CELLS || k >= GRID - 26) return Option.none<readonly number[]>()
+	const seed = scatter(i, j, world)
+	if (seed >= 0.052) return Option.none<readonly number[]>()
+	const at = k * PLOT
+	const dx = f32(values, at + 4)
+	const dz = f32(values, at + 5)
+	const bed = f32(values, Number.increment(at))
+	if (
+		f32(values, at + 15) <= -0.46 ||
+		bed <= f32(values, at + 10) + 0.48 ||
+		f32(values, at + 7) >= 0.39 ||
+		Math.hypot(dx, dz) >= 0.79
+	) {
+		return Option.none<readonly number[]>()
+	}
+	const size = scatter(j, i, 721)
+	const spire = seed < 0.009
+	const height = (spire ? 5.3 : 2.7) * (0.68 + 0.86 * size)
+	return Option.some([
+		i * PITCH,
+		bed,
+		j * PITCH,
+		spire ? 8 : 9,
+		height * (spire ? 0.124 : 0.36),
+		height,
+		height * (spire ? 0.114 : 0.32),
+		size,
+		dx,
+		dz,
+		seed * 109,
+		0
+	])
+}
+
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
 	const way = new Way()
-	const state = {foam: Array.empty<number>(), wet: false}
+	const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<number>(), wet: false}
 	// A field spans two fine tiles. Keep grass out of the arch approach.
 	const field = step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
 	const decks = step === 1 ? Array.filter(field?.features ?? [], f => f.solid.name === 'causeway') : []
@@ -463,12 +502,16 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 			],
 			k * PLOT
 		)
+		Option.map(crownAt(values, k, i, j, country.map.seed), crown => {
+			state.crowns[state.crowns.length] = crown
+		})
 	})
 	return state
 }
 
 export type HighlandsPrograms = {
 	readonly blade: GPURenderPipeline
+	readonly crown: GPURenderPipeline
 	readonly earth: GPURenderPipeline
 	readonly guide: GPURenderPipeline
 	readonly propLeaf: GPURenderPipeline
@@ -493,7 +536,14 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	// stamp; the first stamp can instead be three independent petals.
 	const terrainCount = CELLS * CELLS * 6
 	const water = new Uint16Array(terrainCount)
-	const indices = new Uint16Array(terrainCount + 72)
+	const crownStart = terrainCount + 72
+	const crownCount = 12 * 12 * 6
+	const indices = new Uint16Array(crownStart + crownCount)
+	// Share ring vertices across the seam and the neighbouring tiers.
+	forRange(0, 12 * 12, k => {
+		const next = k % 12 === 11 ? k - 11 : Number.increment(k)
+		indices.set([k, next, k + 12, next, next + 12, k + 12], crownStart + 6 * k)
+	})
 	forRange(0, 72, k => {
 		const start = k - (k % 12)
 		const corner = [0, 1, 2, 1, 4, 2, 2, 4, 8, 4, 10, 8][k % 12] ?? 0
@@ -515,6 +565,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		bed: new PropBucket(engine),
 		birch: new PropBucket(engine),
 		column: new PropBucket(engine),
+		crowns: new PropBucket(engine),
 		oak: new PropBucket(engine),
 		orchard: new PropBucket(engine),
 		pine: new PropBucket(engine),
@@ -592,7 +643,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			patch(next, down, half, visible)
 			return
 		}
-		if (cove && step === 1) return
+		if (cove) return
 		const key = `${x}:${z}:${step}`
 		const tile = pipe(
 			cache,
@@ -629,6 +680,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				const slot: Tile = {
 					buffer,
 					count: 0,
+					crowns: surface.crowns,
 					distance: d,
 					first: 0,
 					foam: surface.foam,
@@ -653,6 +705,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		if (tile.waterCount > 0) rivers[rivers.length] = tile
 		const localZ = eye.z - b
 		if (d >= MEADOW) return
+		for (const crown of tile.crowns) buckets.crowns.add(crown, {near: d < 52})
 		// Submit only rows within the farthest fan's reach. Keep the
 		// original instance index so deck exclusions and seams stay put.
 		// Subtract the tile origin first so adding the reach in world
@@ -726,6 +779,9 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total, 0)
 
 			pass.setIndexBuffer(order, 'uint16')
+			pass.setPipeline(programs.crown)
+			pass.setVertexBuffer(0, buckets.crowns.buffer)
+			pass.drawIndexed(crownCount, buckets.crowns.total, crownStart)
 			// Six fans at the boots; the persistent stamp alone on distant tiles.
 			drawTiles(pass, programs.blade, grassNear, 72)
 			drawTiles(pass, programs.blade, grassMid, 48)

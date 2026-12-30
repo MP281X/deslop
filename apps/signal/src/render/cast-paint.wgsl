@@ -158,15 +158,11 @@ fn fire(i:Pane)->vec3f{
 @fragment fn paneFire(i:Pane)->Sheet{return castSheet(i.w,i.front,vec4f(fire(i),.18),true,1.);}
 @fragment fn echoPane(i:Pane)->@location(0) vec4f{return vec4f(fire(i),1.);}
 // A single dye over the obstruction, without screen-door coverage.
-struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:vec3f}
-@vertex fn hiddenBody(@location(0) p:vec3f)->Print{
- // The undyed practice cloak is painted vermilion in its atlas.
- let dye=select(vec3f(.92,.19,.075),unpack4x8unorm(u32(bones[241u].w)).zyx,bones[241u].w>0.);
- return Print(frame.viewProj*vec4f(p,1.),dye);
+@vertex fn hiddenBody(@location(0) p:vec3f)->@builtin(position) vec4f{
+ return frame.viewProj*vec4f(p,1.);
 }
-@fragment fn hiddenInk(i:Print)->@location(0) vec4f{
- if(frame.me.w<=0.){discard;}
- return vec4f(i.dye*.86+vec3f(.055,.032,.018),1.)*frame.me.w;
+@fragment fn hiddenInk()->@location(2) vec4f{
+ return vec4f(0.,0.,0.,HIDDEN);
 }
 @fragment fn figure(i:Seen)->Sheet{
  let a=textureSample(art,artSampler,i.uv);

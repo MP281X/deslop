@@ -27,6 +27,7 @@ import {Step, timed} from './watch.ts'
 import type {Watch} from './watch.ts'
 
 import type {Atlas} from '#atlas/atlas.ts'
+import {dyesOf} from '#figure/dyes.ts'
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import type {Player} from '#hands/hands.ts'
@@ -707,6 +708,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					})
 			})
 			options.watch.mark(Step.Effects)
+			const cloak = pipe(
+				standing,
+				Array.findFirst(one => one.nth === 0),
+				Option.flatMap(one => dyesOf(one.colour)),
+				Option.getOrUndefined
+			)
 			engine.draw({
 				cam,
 				glass: (pass, view) => {
@@ -723,7 +730,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					cage: world.actors.cage,
 					calm: calm.matches,
 					...door.look,
-					hero: [focus.x, focus.y, focus.z, 1],
+					hero: [focus.x, focus.y, focus.z, cloak?.main ?? 0],
 					near: world.camera.near,
 					punch,
 					seals: Option.getOrUndefined(Option.flatMap(door.line, session => session.roster()))?.seals() ?? [],

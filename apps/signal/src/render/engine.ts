@@ -45,7 +45,7 @@ export type RenderStateOptions = {
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
-	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
+	readonly hero?: readonly [x: number, y: number, z: number, cloak: number]
 	readonly near?: number
 	readonly punch?: number
 	readonly red?: number

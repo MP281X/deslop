@@ -36,8 +36,8 @@ const PROP_INSTANCE: GPUVertexBufferLayout = {
 }
 
 function layoutsOf(vertex: string) {
-	if (vertex === 'streamer') return [PROP_INSTANCE]
-	if (vertex === 'guidingWind' || vertex === 'mist' || vertex === 'domeVertex') return []
+	if (vertex === 'streamer' || vertex === 'treeCrown') return [PROP_INSTANCE]
+	if (vertex === 'droplets' || vertex === 'guidingWind' || vertex === 'mist' || vertex === 'domeVertex') return []
 	if (vertex === 'fallsMist') {
 		return [
 			{
@@ -119,7 +119,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			vertex === 'occluder' || vertex === 'hillShade' || vertex === 'propSolidShade' || vertex === 'propLeafShade'
 		const mirror = vertex === 'reflection' || fragment === 'skyImage'
 		const edge = vertex === 'ridge'
-		const mist = vertex === 'mist' || vertex === 'fallsMist'
+		const mist = vertex === 'droplets' || vertex === 'mist' || vertex === 'fallsMist'
 		const overlay = edge || mist
 		const ridgeBuffer: GPUVertexBufferLayout = {
 			arrayStride: 32,
@@ -189,6 +189,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			Effect.all(
 				{
 					blade: pipeline('blade', 'tuft'),
+					crown: pipeline('treeCrown', 'canopy'),
 					earth: pipeline('earth', 'hillside'),
 					guide: pipeline('guidingWind', 'windStroke'),
 					propLeaf: pipeline('propLeaf', 'propFoliage'),
@@ -201,6 +202,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			loadParcel(book),
 			Effect.all(
 				{
+					droplets: pipeline('droplets', 'droplet'),
 					fallsSpray: pipeline('fallsMist', 'fallsSpray'),
 					hill: pipeline('hillShade', 'depthOnly'),
 					propLeafShade: pipeline('propLeafShade', 'crownGaps'),
@@ -425,6 +427,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				pass.draw(4, 27 + 144)
 			}
 			stream.spray(pass, wild.fallsSpray)
+			pass.setPipeline(wild.droplets)
+			pass.draw(4, 32 * environment.contacts.length)
 			pass.end()
 			page.bleed(encoder, frame, stamps.bloom)
 		},

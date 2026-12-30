@@ -31,6 +31,6 @@ it('lets only small, thin or far things throw points away', () => {
 			Array.map(stage => stage.groups?.['name'] ?? ''),
 			Array.filter(name => String.includes(text.of(name), 'discard'))
 		),
-		['hiddenInk', 'figure', 'ribbonInk', 'echoBand']
+		['figure', 'ribbonInk', 'echoBand']
 	)
 })

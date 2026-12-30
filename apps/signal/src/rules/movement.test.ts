@@ -562,7 +562,7 @@ describe('platforming forgiveness and combat fairness', () => {
 })
 
 describe('five physical surfaces and combat-neutral fade', () => {
-	it('scales shallow-water drag (0.88x -> 0.72x), stride weight and knee-deep jump height', () => {
+	it('scales shallow-water drag (ankle to knee), stride weight and knee-deep jump height', () => {
 		const dry = spawnHero(flatLand())
 		const ankle = spawnHero(flatLand({water: Function.constant(0.1)}))
 		const knee = spawnHero(flatLand({water: Function.constant(0.6)}))
@@ -574,8 +574,8 @@ describe('five physical surfaces and combat-neutral fade', () => {
 		const kneeSpeed = exactHypot(knee.me.velocity.x, knee.me.velocity.z)
 		assert.isBelow(ankleSpeed / drySpeed, 0.9)
 		assert.isAbove(ankleSpeed / drySpeed, 0.8)
-		assert.isBelow(kneeSpeed / drySpeed, 0.76)
-		assert.isAbove(kneeSpeed / drySpeed, 0.69)
+		assert.isBelow(kneeSpeed / drySpeed, 0.61)
+		assert.isAbove(kneeSpeed / drySpeed, 0.55)
 		assert.isAbove(knee.me.feet.stride, dry.me.feet.stride)
 
 		// Knee-deep jump is lower than dry jump.

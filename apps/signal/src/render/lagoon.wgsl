@@ -1,5 +1,5 @@
 struct Step { at:vec4f, push:vec4f }
-struct Run { heels:array<Step,8>, front:array<vec4f,16>, motion:vec4f }
+struct Run { heels:array<Step,8>, front:array<vec4f,16>, motion:vec4f, surface:array<vec4f,2> }
 @group(1) @binding(0) var paint:texture_2d<f32>;
 @group(1) @binding(1) var<uniform> run:Run;
 @group(1) @binding(3) var brush:sampler;
@@ -319,6 +319,7 @@ fn cascade(i:BankVertex)->vec3f{
    sheet.detail.b=max(sheet.detail.b,.82*stamp*(1.-smoothstep(.28,2.,age)));
   }
  }
+ if(!sand && i.bark==0){return wall(sheet,n);}
  return sheet;
 }
 @fragment fn leafCard(i:BankVertex)->Sheet{
@@ -463,17 +464,17 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  for(var j=0;j<8;j++){
   let step=run.heels[j].at;
   let age=t-step.w;
-  if(step.z>=0. || age>.83){continue;}
+  if(step.z>=0. || step.w<=0. || age>.98){continue;}
   let push=run.heels[j].push;
   let rel=w.xz-step.xy;
   let radius=length(rel);
   let normal=rel/max(.001,radius);
   let front=dot(normal,push.xy);
-  let lip=radius-.085-age*(.93+.26*push.z+.13*front)+.073*wave.x;
-  let fade=(1.-smoothstep(.12,.83,age))*min(1.,.34+.5*push.z);
+  let lip=radius-.085-age*(.96+.34*push.z+.28*front)+.073*wave.x;
+  let fade=(1.-smoothstep(.18,.98,age))*min(1.,.34+.5*push.z);
   let broken=smoothstep(-.52,.23,front+.46*sin(12.*normal.y)+wave.y*2.);
   let strength=fade*(.21+.79*broken);
-  let crest=1.-smoothstep(.012,.051,abs(lip));
+  let crest=max(1.-smoothstep(.018,.064,abs(lip)),.61*(1.-smoothstep(.008,.04,abs(lip+.1+.23*age))));
   froth=max(froth,crest*strength);
   if(abs(lip)<.12){
    let stroke=pencil(dot(rel,vec2f(93.,61.)),lip/pixel,reach,fract(step.w),1.37);

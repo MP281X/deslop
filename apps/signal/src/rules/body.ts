@@ -727,8 +727,9 @@ export abstract class Body {
 				(1 - exactCos(2 * Math.PI * u)) *
 				rate
 		const angle = (act.def.snap && this.faces ? this.face : this.yaw) + act.dir
-		this.goal.x += exactSin(angle) * speed
-		this.goal.z += exactCos(angle) * speed
+		const drag = act.def.dash && !this.kind.foe ? 0.32 * smooth(this.waterDepth - this.alt, 0, 0.8) * this.envBlend : 0
+		this.goal.x += exactSin(angle) * speed * (1 - drag)
+		this.goal.z += exactCos(angle) * speed * (1 - drag)
 		this.pull = 90
 		this.slowness = 0.016
 		if (act.def.snap) {
@@ -908,6 +909,11 @@ export abstract class Body {
 		}
 		this.coyote = larger(0, this.coyote - dt)
 		this.airGravity(dt, {climbing})
+		// Displaced water lifts a rising boot and brakes a descending one.
+		if (!climbing && !this.kind.foe && !this.act.def.dash && this.act.def.falls === 0 && this.alt < this.waterDepth) {
+			const immersed = smooth(this.waterDepth - this.alt, 0, 0.7) * this.envBlend
+			this.vy += (8 - 3 * smaller(0, this.vy)) * immersed * dt
+		}
 		const room = this.land.roof(this.place.x, this.place.z, this.place.y + this.alt) - this.place.y - 1.95 * this.k
 		this.alt += this.vy * dt
 		if (this.vy > 0 && this.alt > room) {

@@ -509,8 +509,8 @@ export class Contact {
 						larger(this.body.envBlend, smooth(grade, 0.42, 0.58))
 				: 1 + (0.11 + 0.05 * this.body.slickness) * smooth(-grade, 0.12, 0.5) * this.body.envBlend
 		const waterScale =
-			this.body.waterDepth > 0.04
-				? lerp(1, lerp(0.88, 0.72, smooth(this.body.waterDepth, 0.04, 0.65)), this.body.envBlend)
+			this.body.waterDepth - this.body.alt > 0.04
+				? lerp(1, lerp(0.89, 0.51, smooth(this.body.waterDepth - this.body.alt, 0.04, 0.8)), this.body.envBlend)
 				: 1
 		// Purely scalar tailwind/headwind along movement direction — zero lateral push near ledges.
 		const windScale =

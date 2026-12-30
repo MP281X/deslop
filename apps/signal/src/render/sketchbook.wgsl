@@ -185,7 +185,11 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
   else if(m==16.){basecoat=vec3f(.29,.191,.157);}
   else if(m==17.){
    let meadow=saturate(yellow*.46+.61*smoothN(pt.xz*.19+puddle)+.12);
-   basecoat=mix(vec3f(.481,.594,.246),vec3f(.965,.74,.359),meadow);density=.69;
+   let grass=mix(vec3f(.481,.594,.246),vec3f(.965,.74,.359),meadow);
+   let dirt=mix(vec3f(.71,.481,.229),vec3f(.957,.824,.526),tone);
+   let stone=mix(vec3f(.494,.51,.586),vec3f(.88,.748,.573),saturate(.23+tone*.63+.36*normal.y));
+   basecoat=mix(mix(grass,dirt,colour.g),stone,colour.r);
+   density=mix(mix(.69,.53,colour.g),.72,colour.r);
   }else if(m==18.){basecoat=mix(vec3f(.71,.481,.229),vec3f(.957,.824,.526),tone);density=.53;}
   else if(m==19.){
    let vein=noise4(pt.xz*1.93+pt.y*vec2f(.49,-1.34)).r;
@@ -269,6 +273,10 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
   }
  }
  var result=stitchAt(reclaimed,inkColour);
+ if(abs(info.a-HIDDEN)<.001){
+  let cloak=select(vec3f(.92,.19,.075),unpack4x8unorm(u32(frame.me.w)).zyx,frame.me.w>0.);
+  result=cloak*.86+vec3f(.055,.032,.018);
+ }
  result=result*(1.-overlay.a)+overlay.rgb;
  let halo=textureSampleLevel(glow,edgeSampler,p,0.).rgb*.093*here;
  var picture=result+halo;
