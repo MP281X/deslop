@@ -398,19 +398,27 @@ fn hash22(p:vec2f)->vec2f{
  let tipNorm=normalize(vec3f(i.a.x+windDir.x*g*.19,1.23,i.a.y+windDir.y*g*.19));
  // Low scrub along the persistent root lattice, then broad sprays and
  // cypresses where individual blades stop covering a pixel.
- let shrub=bladeIdx==0u&&step2&&thinning>.74&&clump>.37&&meadow>.24;
+ let shrub=step2&&thinning>.74&&clump>.37&&meadow>.24&&!isReed;
  let grove=bladeIdx==0u&&step4&&thinning>.73&&tileDist>27.&&slope<.93&&aboveWater>.48;
+ let t=array<f32,12>(0.,0.,.49,0.,.49,.49,.49,.49,1.,.49,1.,1.)[vIdx];
+ let signX=array<f32,6>(-1.,1.,-1.,1.,1.,-1.)[vIdx%6u];
  if(shrub||grove){
-  let t=array<f32,12>(0.,0.,.49,0.,.49,.49,.49,.49,1.,.49,1.,1.)[vIdx];
-  let side=array<f32,6>(-1.,1.,-1.,1.,1.,-1.)[vIdx%6u];
-  let high=select(0.,1.,grove&&!shrub);
+  // Separate low bushes into uneven masses on the supporting slope.
+  // The other five fans surround the first; no camera-facing X.
+  let tall=grove&&!shrub;
   let spire=tuftHash.y>.85;
-  let height=mix(.63+tuftHash.x*.59,select(2.7,5.3,spire)*(.61+tuftHash.x)*smoothstep(27.,67.,tileDist),high)*bandFade;
-  let span=mix(.93,select(.71,.24,spire),high);
-  let shift=bladeSide*side*span*height+windDir*(g*.06*height*t*t);
-  let at=root+vec3f(shift.x,(t-mix(.34,.06,high))*height,shift.y);
-  let tile=select(floor(3.*bladeHash.x),select(8.+floor(3.*bladeHash.x),11.,spire),high>.28);
-  return CountryVertex(frame.viewProj*vec4f(at,1.),at,hillNorm,vec4f(side,tile,0.,t),11.,1.);
+  let angle=47.91*i.p.x+i.p.z*32.44+f32(bladeIdx)*2.4;
+  let heading=sin(angle)*select(.71,1.28,tall);
+  let normal=vec3f(sin(heading),0.,cos(heading));
+  let scale=select(.73+.16*cos(angle),1.,bladeIdx==0u);
+  let height=select((.63+tuftHash.x*.59)*scale,select(2.7,5.3,spire)*(.61+tuftHash.x)*smoothstep(27.,67.,tileDist),tall)*bandFade;
+  let span=select(select(.51,.68,bladeIdx==0u),select(.71,.24,spire),tall);
+  let shift=vec2f(normal.z,-normal.x)*signX*span*height+windDir*(g*.06*height*t*t);
+  let base=select(.405,.13,tall);
+  let slopeDrop=dot(i.a.xy,shift)*(1.-t);
+  let at=root+vec3f(shift.x,(t-base)*height-slopeDrop,shift.y);
+  let tile=select(floor(4.*bladeHash.x),select(8.+floor(3.*bladeHash.x),11.,spire),tall);
+  return CountryVertex(frame.viewProj*vec4f(at,1.),at,normal,vec4f(signX,tile,0.,t),11.,1.);
  }
  if(isFlower){
   if(vIdx>=9u){return blankBlade;}
@@ -435,8 +443,6 @@ fn hash22(p:vec2f)->vec2f{
   return CountryVertex(frame.viewProj*vec4f(posW,1.),posW,mix(hillNorm,tipNorm,petalT),vec4f(i.a.z,g,bladeHash.y,petalT),kind,daylightAt(posW,hillNorm));
  }
 
- let t=array<f32,12>(0.,0.,.49,0.,.49,.49,.49,.49,1.,.49,1.,1.)[vIdx];
- let signX=array<f32,6>(-1.,1.,-1.,1.,1.,-1.)[vIdx%6u];
  let lod=smoothstep(9.,27.,tileDist);
  let side=select(.26+.21*bladeHash.x+.32*lod+.28*fern,.29,isReed);
  let spread=.69+.31*smoothstep(0.,.49,t);
@@ -456,7 +462,8 @@ fn hash22(p:vec2f)->vec2f{
  if(i.kind==11.){
   let brushstroke=cutout(i.climate.y,vec2f(.5+.5*i.climate.x,1.-t));
   if(brushstroke.a<.45){discard;}
-  return sketch(i.w,i.n,brushstroke.r,select(9.,8.,i.climate.y>=11.),brushstroke.g,.58);
+  let shade=max(brushstroke.r,shadowAt(i.w,i.n)*.43);
+  return sketch(i.w,i.n,shade,select(9.,8.,i.climate.y>=11.),brushstroke.g,.58);
  }
  if(i.kind==8.||i.kind==9.){
   return sketch(i.w,i.n,.08,select(20.,22.,t>.7),.12,.56);

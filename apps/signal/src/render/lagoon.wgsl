@@ -323,7 +323,9 @@ fn cascade(i:BankVertex)->vec3f{
 }
 @fragment fn leafCard(i:BankVertex)->Sheet{
  let canopy=i.uv.y<.5&&i.uv.x<.75;
- let grass=(i.uv.y<.5&&!canopy)||(i.uv.y<.75&&i.uv.x>.25&&i.uv.x<.5);
+ // Tile 7 is a single hanging vine leaf, frond or flower stem. Keep
+ // its original silhouette; a whole grass fan would hang upside down.
+ let grass=i.uv.y>.5&&i.uv.y<.75&&i.uv.x>.25&&i.uv.x<.5;
  let flower=i.uv.y>.75&&i.uv.x<.25;
  let n=normalize(i.n);
  if(canopy||grass){

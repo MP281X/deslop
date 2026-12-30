@@ -6,8 +6,8 @@
 
 fn planar(tex:texture_2d<f32>,p:vec3f,weights:vec3f,l:f32)->vec4f{
  return textureSampleLevel(tex,coreRepeat,p.zy,l)*weights.x+
-        textureSampleLevel(tex,coreRepeat,p.xz,l)*weights.y+
-        textureSampleLevel(tex,coreRepeat,p.xy,l)*weights.z;
+ textureSampleLevel(tex,coreRepeat,p.xz,l)*weights.y+
+ textureSampleLevel(tex,coreRepeat,p.xy,l)*weights.z;
 }
 fn octave(tex:texture_2d<f32>,p:vec3f,weights:vec3f,lod:f32,fade:f32)->vec4f{
  return mix(planar(tex,p,weights,lod),planar(tex,p*.25,weights,lod-2.),fade);
@@ -78,9 +78,9 @@ fn viewRay(uv:vec2f)->vec3f{
  var strength=.24+.76*pow(dist,.87);
  var crease=0.;
  if((m>0.&&m<17.)||m>=25.){
- let k0=material(p+u);let k1=material(p-u);let k2=material(p+b);let k3=material(p-b);
- let seam=max(max(abs(k0.g-info.g),abs(k1.g-info.g)),max(abs(k2.g-info.g),abs(k3.g-info.g)));
- crease=.48*smoothstep(.019,.079,seam)+.31*smoothstep(.25,.68,max(abs(k0.r-k1.r),abs(k2.r-k3.r)));
+  let k0=material(p+u);let k1=material(p-u);let k2=material(p+b);let k3=material(p-b);
+  let seam=max(max(abs(k0.g-info.g),abs(k1.g-info.g)),max(abs(k2.g-info.g),abs(k3.g-info.g)));
+  crease=.48*smoothstep(.019,.079,seam)+.31*smoothstep(.25,.68,max(abs(k0.r-k1.r),abs(k2.r-k3.r)));
  }
  let broken=.28+.72*smoothstep(.04,.44,press+.17*tooth);
  var line=max(e.x,.69*e.y*broken)*info.a;
@@ -99,116 +99,116 @@ fn viewRay(uv:vec2f)->vec3f{
  if(m==12.){tint=mix(paper,vec3f(.894,.184,.078),saturate(.77+.21*sh+.14*slow.b+.09*wob.r+.05*grain));}
  let drawingTint=tint;
  if(here>0.&&m!=12.){
- let farwash=select(smoothstep(8.,65.,d),0.,sky||m==19.);
- var washField=point*(select(select(1.,.073,m==19.),.075,sky));
- if(m==23.){washField=vec3f(1.36*pt.x,.32*pt.y+.18*pt.z+.41*time,pt.z);}
- let bloomdir=(planar(coreNoise,washField*3.21/512.,wts,0.).rgb-.5)*.64;
- let stained=washField+.031*bloomdir+.018*slow.rgb;
- let pool=planar(coreNoise,stained*.91/512.,wts,0.).rgb;
- let low=mix(pool.r,planar(coreNoise,washField*.24/512.,wts,0.).g,farwash);
- let mid=mix(planar(coreNoise,(stained*2.39+low*.74+bloomdir)/512.,wts,0.).r,pool.g,farwash);
- let fine=mix(planar(coreNoise,(stained*7.01+mid*1.41)/512.,wts,0.).r,planar(coreNoise,(washField*2.11+mid*.56)/512.,wts,0.).r,farwash);
- let pigment=smoothstep(.33,.68,.67*mid+.33*fine+.21*wob.y);
- let speck=planar(coreNoise,(stained*16.4+fine*4.)/512.,wts,0.).r+.18*wob.g+.146*grain;
- let puddle=.39*low+.35*mid+.26*fine+.088*wob.a+.052*tooth;
- let eddy=smoothstep(.35,.64,puddle);
+  let farwash=select(smoothstep(8.,65.,d),0.,sky||m==19.);
+  var washField=point*(select(select(1.,.073,m==19.),.075,sky));
+  if(m==23.){washField=vec3f(1.36*pt.x,.32*pt.y+.18*pt.z+.41*time,pt.z);}
+  let bloomdir=(planar(coreNoise,washField*3.21/512.,wts,0.).rgb-.5)*.64;
+  let stained=washField+.031*bloomdir+.018*slow.rgb;
+  let pool=planar(coreNoise,stained*.91/512.,wts,0.).rgb;
+  let low=mix(pool.r,planar(coreNoise,washField*.24/512.,wts,0.).g,farwash);
+  let mid=mix(planar(coreNoise,(stained*2.39+low*.74+bloomdir)/512.,wts,0.).r,pool.g,farwash);
+  let fine=mix(planar(coreNoise,(stained*7.01+mid*1.41)/512.,wts,0.).r,planar(coreNoise,(washField*2.11+mid*.56)/512.,wts,0.).r,farwash);
+  let pigment=smoothstep(.33,.68,.67*mid+.33*fine+.21*wob.y);
+  let speck=planar(coreNoise,(stained*16.4+fine*4.)/512.,wts,0.).r+.18*wob.g+.146*grain;
+  let puddle=.39*low+.35*mid+.26*fine+.088*wob.a+.052*tooth;
+  let eddy=smoothstep(.35,.64,puddle);
 
- var shade=saturate(sh*.96+.16*(mid-.5)+.09*(fine-.5));
- let wetEdge=1.-smoothstep(.0,.046,abs(puddle-.44+.009*grain));
- let dry=smoothstep(.59,.736,puddle+.16*wob.g+.045*grain);
- var basecoat=vec3f(.69,.563,.405);
- var density=.71;
- var blue=vec3f(.316,.346,.512);
- let light=saturate(.51+.54*normal.y);
- let tone=mid*.35+low*.46+pigment*.19;
- let yellow=smoothstep(.18,.84,tone+.154*sin(.34*pt.x-.2*pt.z));
- if(sky){
- let alt=smoothstep(-.05,.53,ray.y);
- basecoat=mix(vec3f(1.,.871,.661),vec3f(.462,.752,.913),alt);
- density=.51+.19*alt;
- basecoat=mix(basecoat,mix(vec3f(1.,.877,.532),vec3f(.957,.474,.298),alt),sunset);density=mix(density,.77,sunset);
- basecoat=mix(basecoat,mix(vec3f(.991,.789,.705),vec3f(.343,.65,.84),alt),dusk);density=mix(density,.72,dusk);
- if(m==21.){density=.55+.18*eddy;basecoat=mix(vec3f(1.,.992,.925),mix(vec3f(.657,.721,.802),vec3f(.849,.479,.374),sunset),saturate(sh*1.8+.37*(1.-eddy)));shade=0.;}
- }else if(m<6.){
- basecoat=mix(vec3f(.591,.513,.441),vec3f(.94,.787,.521),tone);
- if(m==2.){basecoat*=.93;}
- if(m==3.){basecoat+=.049;}
- if(m==4.||m==5.){
- basecoat=mix(vec3f(.494,.51,.586),vec3f(.88,.748,.573),saturate(.23+tone*.63+.36*normal.y));
- let moss=smoothstep(.54,.77,.24*normal.y+.34*mid+.33*low+.21*fine+.14*wob.r+.08*speck);
- basecoat=mix(basecoat,vec3f(.354,.489,.16),moss*.86);
- let damp=select(0.,1.-smoothstep(.02,.82,pt.y+.35*(mid-.5)),m==5.);
- basecoat=mix(basecoat,vec3f(.163,.291,.294),damp*.86);
- density=.72+.17*damp;
- }
- }else if(m==6.||m==7.||m==14.){
- basecoat=select(select(vec3f(.346,.21,.157),mix(vec3f(.351,.231,.176),vec3f(.762,.522,.303),tone),m==7.),vec3f(.705,.515,.26),m==14.);
- density=select(.898,.82,m==7.);
- }else if(m==8.||m==9.||m==20.){
- basecoat=select(select(mix(vec3f(.222,.379,.253),vec3f(.803,.689,.269),yellow),mix(vec3f(.324,.454,.215),vec3f(.852,.64,.246),yellow),m==20.),vec3f(.248,.377,.282),m==8.);
- density=.78;
- blue=vec3f(.169,.268,.283);
- }else if(m==13.){basecoat=mix(vec3f(.947,.915,.78),vec3f(.445,.554,.662),tone);density=.77;}
- else if(m==15.||m==22.){basecoat=vec3f(1.,.982,.873);density=.87;}
- else if(m==16.){basecoat=vec3f(.29,.191,.157);}
- else if(m==17.){
- let meadow=saturate(yellow*.46+.61*smoothN(pt.xz*.19+puddle)+.12);
- basecoat=mix(vec3f(.481,.594,.246),vec3f(.965,.74,.359),meadow);density=.69;
- }else if(m==18.){basecoat=mix(vec3f(.71,.481,.229),vec3f(.957,.824,.526),tone);density=.53;}
- else if(m==19.){
- let snow=smoothstep(29.,64.,pt.y+.72*normal.y*14.+(puddle-.5)*35.);
- basecoat=mix(vec3f(.462,.536,.622),vec3f(.996,.96,.89),snow);
- density=.56;blue=vec3f(.358,.376,.543);
- }else if(m==23.){
- basecoat=mix(vec3f(.989,.997,.951),vec3f(.218,.599,.638),(1.-sh)*saturate(.63-eddy*.37+info.b*.28+.27*sin(pt.x*10.+pt.y*.4)));density=.65;shade=0.;
- }else if(m==24.){
- let wav=paperNoise(pt.xz*vec2f(.93,3.8)+time*.35);
- basecoat=mix(vec3f(.16,.398,.401),vec3f(.416,.795,.752),saturate(.56*tone+.62*wav));
- basecoat=mix(basecoat,vec3f(.981,.98,.916),saturate(sh+smoothstep(.64,.86,wav)));
- basecoat=mix(basecoat,colour.rgb,colour.a);density=.8;shade=0.;
- }
- if(m==25.||m==26.){
-  // Live cast dyes, mask trim, lanterns and worn metal replace the
-  // landscape swatch, never the granulation or the drawing.
-  basecoat=colour.rgb;
-  density=.91;
- }
- var stain=clamp(density+.43*(.5-puddle)+.093*wetEdge-.24*dry+.063*grain+.051*tooth,.09,1.);
- let fleck=smoothstep(.75,.92,speck)*smoothstep(.52,.67,puddle+.19*slow.x);
- let lift=smoothstep(.51,.68,fine+.15*wob.g+.16*slow.b)*smoothstep(.48,.64,mid);
- // Sparse thirsty brush tips, lifted along the broken ridges.
- let straw=planar(coreNoise,(stained*vec3f(19.,69.,63.)+mid*3.)/512.,wts,0.).y;
- if(m>0.&&m<21.){stain-=.37*smoothstep(.67,.92,straw+.18*grain)*smoothstep(.44,.67,puddle+.16*wob.b)*(1.-shade)*(1.-smoothstep(8.,34.,d));}
- if(m>0.&&m!=21.){stain-=.19*fleck+.089*lift;}
- if(m!=0.&&m!=21.){
- // A pigment edge is a displaced world-space sample. Only the
- // projection, not the offset itself, changes with the camera.
- let displaced=pt+(.019+.054*smoothstep(1.,23.,d))*(slow.xyz+.43*wob.xyz);
- let uvw=frame.viewProj*vec4f(displaced,1.);
- let boundary=material(uvw.xy/uvw.w*vec2f(.5,-.5)+.5).r;
- let penumbra=mix(shade,boundary,.33);
- let bloom=.08*smoothstep(.21,.51,abs(shade-boundary));
- var cool=smoothstep(.13,.94,penumbra)*.51; if(m==4.||m==5.){cool*=1.24;}
- if(sunset>0.){
- let neutral=basecoat;
- basecoat=basecoat*vec3f(1.07,.945,.794)+vec3f(.078,.039,.018);
- blue=mix(blue,vec3f(.315,.245,.391),sunset);
- let rim=pow(1.-saturate(dot(normal,-ray)),3.)*max(0.,dot(normal,solar));
- basecoat=mix(basecoat,vec3f(1.,.811,.423),.12*light+.52*rim);
- if(m==23.||m==24.){basecoat.b+=.076;}
- basecoat=mix(neutral,basecoat,sunset);
- }
- basecoat*=mix(vec3f(1.),vec3f(.92,1.,1.09),dusk);blue=mix(blue,vec3f(.231,.356,.539),dusk);
- basecoat=mix(basecoat,blue,cool);
- if(sunset>0.){
- let edgeLight=(1.-saturate(dot(normal,-ray)))*smoothstep(.13,.77,dot(normal,solar));
- basecoat+=vec3f(.14,.095,.03)*edgeLight*sunset;
- }
- if(m!=23.&&m!=24.){stain+=bloom+.079*shade;}
- if(d>12.&&m!=19.){stain*=mix(1.,.66,smoothstep(12.,112.,d));}
- if(m==8.||m==9.){stain*=mix(1.,.81,smoothstep(7.,64.,d));}
- }
- tint=mix(paper,basecoat,saturate(stain))+.026*tooth+.029*grain+.024*wob.a;
+  var shade=saturate(sh*.96+.16*(mid-.5)+.09*(fine-.5));
+  let wetEdge=1.-smoothstep(.0,.046,abs(puddle-.44+.009*grain));
+  let dry=smoothstep(.59,.736,puddle+.16*wob.g+.045*grain);
+  var basecoat=vec3f(.69,.563,.405);
+  var density=.71;
+  var blue=vec3f(.316,.346,.512);
+  let light=saturate(.51+.54*normal.y);
+  let tone=mid*.35+low*.46+pigment*.19;
+  let yellow=smoothstep(.18,.84,tone+.154*sin(.34*pt.x-.2*pt.z));
+  if(sky){
+   let alt=smoothstep(-.05,.53,ray.y);
+   basecoat=mix(vec3f(1.,.871,.661),vec3f(.462,.752,.913),alt);
+   density=.51+.19*alt;
+   basecoat=mix(basecoat,mix(vec3f(1.,.877,.532),vec3f(.957,.474,.298),alt),sunset);density=mix(density,.77,sunset);
+   basecoat=mix(basecoat,mix(vec3f(.991,.789,.705),vec3f(.343,.65,.84),alt),dusk);density=mix(density,.72,dusk);
+   if(m==21.){density=.55+.18*eddy;basecoat=mix(vec3f(1.,.992,.925),mix(vec3f(.657,.721,.802),vec3f(.849,.479,.374),sunset),saturate(sh*1.8+.37*(1.-eddy)));shade=0.;}
+  }else if(m<6.){
+   basecoat=mix(vec3f(.591,.513,.441),vec3f(.94,.787,.521),tone);
+   if(m==2.){basecoat*=.93;}
+   if(m==3.){basecoat+=.049;}
+   if(m==4.||m==5.){
+    basecoat=mix(vec3f(.494,.51,.586),vec3f(.88,.748,.573),saturate(.23+tone*.63+.36*normal.y));
+    let moss=smoothstep(.54,.77,.24*normal.y+.34*mid+.33*low+.21*fine+.14*wob.r+.08*speck);
+    basecoat=mix(basecoat,vec3f(.354,.489,.16),moss*.86);
+    let damp=select(0.,1.-smoothstep(.02,.82,pt.y+.35*(mid-.5)),m==5.);
+    basecoat=mix(basecoat,vec3f(.163,.291,.294),damp*.86);
+    density=.72+.17*damp;
+   }
+  }else if(m==6.||m==7.||m==14.){
+   basecoat=select(select(vec3f(.346,.21,.157),mix(vec3f(.351,.231,.176),vec3f(.762,.522,.303),tone),m==7.),vec3f(.705,.515,.26),m==14.);
+   density=select(.898,.82,m==7.);
+  }else if(m==8.||m==9.||m==20.){
+   basecoat=select(select(mix(vec3f(.222,.379,.253),vec3f(.803,.689,.269),yellow),mix(vec3f(.324,.454,.215),vec3f(.852,.64,.246),yellow),m==20.),vec3f(.248,.377,.282),m==8.);
+   density=.78;
+   blue=vec3f(.169,.268,.283);
+  }else if(m==13.){basecoat=mix(vec3f(.947,.915,.78),vec3f(.445,.554,.662),tone);density=.77;}
+  else if(m==15.||m==22.){basecoat=vec3f(1.,.982,.873);density=.87;}
+  else if(m==16.){basecoat=vec3f(.29,.191,.157);}
+  else if(m==17.){
+   let meadow=saturate(yellow*.46+.61*smoothN(pt.xz*.19+puddle)+.12);
+   basecoat=mix(vec3f(.481,.594,.246),vec3f(.965,.74,.359),meadow);density=.69;
+  }else if(m==18.){basecoat=mix(vec3f(.71,.481,.229),vec3f(.957,.824,.526),tone);density=.53;}
+  else if(m==19.){
+   let snow=smoothstep(29.,64.,pt.y+.72*normal.y*14.+(puddle-.5)*35.);
+   basecoat=mix(vec3f(.462,.536,.622),vec3f(.996,.96,.89),snow);
+   density=.56;blue=vec3f(.358,.376,.543);
+  }else if(m==23.){
+   basecoat=mix(vec3f(.989,.997,.951),vec3f(.218,.599,.638),(1.-sh)*saturate(.63-eddy*.37+info.b*.28+.27*sin(pt.x*10.+pt.y*.4)));density=.65;shade=0.;
+  }else if(m==24.){
+   let wav=paperNoise(pt.xz*vec2f(.93,3.8)+time*.35);
+   basecoat=mix(vec3f(.16,.398,.401),vec3f(.416,.795,.752),saturate(.56*tone+.62*wav));
+   basecoat=mix(basecoat,vec3f(.981,.98,.916),saturate(sh+smoothstep(.64,.86,wav)));
+   basecoat=mix(basecoat,colour.rgb,colour.a);density=.8;shade=0.;
+  }
+  if(m==25.||m==26.){
+   // Live cast dyes, mask trim, lanterns and worn metal replace the
+   // landscape swatch, never the granulation or the drawing.
+   basecoat=colour.rgb;
+   density=.91;
+  }
+  var stain=clamp(density+.43*(.5-puddle)+.093*wetEdge-.24*dry+.063*grain+.051*tooth,.09,1.);
+  let fleck=smoothstep(.75,.92,speck)*smoothstep(.52,.67,puddle+.19*slow.x);
+  let lift=smoothstep(.51,.68,fine+.15*wob.g+.16*slow.b)*smoothstep(.48,.64,mid);
+  // Sparse thirsty brush tips, lifted along the broken ridges.
+  let straw=planar(coreNoise,(stained*vec3f(19.,69.,63.)+mid*3.)/512.,wts,0.).y;
+  if(m>0.&&m<21.){stain-=.37*smoothstep(.67,.92,straw+.18*grain)*smoothstep(.44,.67,puddle+.16*wob.b)*(1.-shade)*(1.-smoothstep(8.,34.,d));}
+  if(m>0.&&m!=21.){stain-=.19*fleck+.089*lift;}
+  if(m!=0.&&m!=21.){
+   // A pigment edge is a displaced world-space sample. Only the
+   // projection, not the offset itself, changes with the camera.
+   let displaced=pt+(.019+.054*smoothstep(1.,23.,d))*(slow.xyz+.43*wob.xyz);
+   let uvw=frame.viewProj*vec4f(displaced,1.);
+   let boundary=material(uvw.xy/uvw.w*vec2f(.5,-.5)+.5).r;
+   let penumbra=mix(shade,boundary,.33);
+   let bloom=.08*smoothstep(.21,.51,abs(shade-boundary));
+   var cool=smoothstep(.13,.94,penumbra)*.51; if(m==4.||m==5.){cool*=1.24;}
+   if(sunset>0.){
+    let neutral=basecoat;
+    basecoat=basecoat*vec3f(1.07,.945,.794)+vec3f(.078,.039,.018);
+    blue=mix(blue,vec3f(.315,.245,.391),sunset);
+    let rim=pow(1.-saturate(dot(normal,-ray)),3.)*max(0.,dot(normal,solar));
+    basecoat=mix(basecoat,vec3f(1.,.811,.423),.12*light+.52*rim);
+    if(m==23.||m==24.){basecoat.b+=.076;}
+    basecoat=mix(neutral,basecoat,sunset);
+   }
+   basecoat*=mix(vec3f(1.),vec3f(.92,1.,1.09),dusk);blue=mix(blue,vec3f(.231,.356,.539),dusk);
+   basecoat=mix(basecoat,blue,cool);
+   if(sunset>0.){
+    let edgeLight=(1.-saturate(dot(normal,-ray)))*smoothstep(.13,.77,dot(normal,solar));
+    basecoat+=vec3f(.14,.095,.03)*edgeLight*sunset;
+   }
+   if(m!=23.&&m!=24.){stain+=bloom+.079*shade;}
+   if(d>12.&&m!=19.){stain*=mix(1.,.66,smoothstep(12.,112.,d));}
+   if(m==8.||m==9.){stain*=mix(1.,.81,smoothstep(7.,64.,d));}
+  }
+  tint=mix(paper,basecoat,saturate(stain))+.026*tooth+.029*grain+.024*wob.a;
  }
 
  let inkColour=mix(drawingTint,vec3f(.076,.058,.068),graphite);
