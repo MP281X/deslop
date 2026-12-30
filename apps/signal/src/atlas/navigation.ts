@@ -84,10 +84,13 @@ export class View {
 			this.dy = clamp(dy * weight, -320, 320)
 			this.last = event.timeStamp
 		})
-		surface.addEventListener('lostpointercapture', event => {
-			MutableHashMap.remove(this.fingers, event.pointerId)
-			if (event.timeStamp - this.last > 65) this.stopDrift()
-		})
+		for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+			surface.addEventListener(name, event => {
+				if (!MutableHashMap.has(this.fingers, event.pointerId)) return
+				MutableHashMap.remove(this.fingers, event.pointerId)
+				if (name !== 'pointerup' || event.timeStamp - this.last > 65) this.stopDrift()
+			})
+		}
 	}
 	private stopDrift() {
 		this.dx = 0

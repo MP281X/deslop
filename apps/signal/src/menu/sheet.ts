@@ -214,6 +214,7 @@ export class Sheet {
 	}
 
 	private open() {
+		if (hand.atlas) return
 		if (this.measuring) {
 			Option.map(this.dev, dev => dev.stopBenchmark())
 			return

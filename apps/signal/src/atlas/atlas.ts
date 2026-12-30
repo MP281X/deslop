@@ -142,7 +142,8 @@ export class Atlas {
 		addEventListener(
 			'keydown',
 			event => {
-				if (this.sign.button.hidden === true || event.altKey || event.metaKey || event.ctrlKey) return
+				if (event.altKey || event.metaKey || event.ctrlKey) return
+				if (!hand.atlas && this.sign.button.hidden === true) return
 				if (event.code !== 'KeyM' && !(hand.atlas && event.code === 'Escape')) return
 				event.preventDefault()
 				event.stopImmediatePropagation()
@@ -165,6 +166,7 @@ export class Atlas {
 		this.dirty = true
 	}
 	private toggle() {
+		if (!hand.atlas && hand.open) return
 		hand.atlas = !hand.atlas
 		this.paper.hidden = !hand.atlas
 		if (!hand.atlas) {
