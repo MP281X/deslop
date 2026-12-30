@@ -546,6 +546,25 @@ describe('meeting in the square', () => {
 		assert.isFalse(game.v[FRIENDS].dead)
 	})
 
+	it.each([
+		{foes: 1, stays: false},
+		{foes: 2, stays: true}
+	])('meets a newcomer with a second guard only when it is no boss: %o', one => {
+		const at = {x: 0, y: 0, yaw: 0, z: 0}
+		const game = new Game({
+			...createTestLand(),
+			encounters: [{at, kind: 4, radius: 13, sand: false, stays: one.stays}],
+			floor: Function.constant(0)
+		})
+		game.join(0, Option.some({...at, x: 9}))
+		game.encounter()
+		Option.getOrThrow(game.m.fighter(FRIENDS)).place.x = 14.5
+		game.read()
+		game.join(1, Option.some({...at, x: -9}))
+		game.encounter()
+		assert.strictEqual(pipe(game.v, Array.drop(FRIENDS), Array.countBy(Struct.get('on'))), one.foes)
+	})
+
 	it('gives more grounds than places their guards, taking them from where nobody is', () => {
 		const land = createTestLand()
 		const encounters = Array.makeBy(Number.increment(ENEMIES), nth => ({
@@ -629,6 +648,19 @@ describe('friends help each other up', () => {
 			assert.strictEqual(one.v[0]?.hp, 100)
 			assert.strictEqual(one.v[0]?.immune, AID.immune)
 		}
+	})
+
+	it.each([0, 1])('starts over when either of the two leaves just before the end: %d', leaver => {
+		const game = twoFriends()
+		fell(game, 0)
+		wait(game, Number.decrement(AID.hold))
+		assert.strictEqual(game.friends[0]?.held, Number.decrement(AID.hold))
+		game.leave(leaver)
+		game.resume(leaver, {arrives: false})
+		wait(game, Number.decrement(AID.hold))
+		assert.isTrue(game.v[0]?.dead)
+		wait(game, 1)
+		assert.isFalse(game.v[0].dead)
 	})
 
 	it('gets up some way off when nobody comes', () => {
@@ -1119,6 +1151,36 @@ describe('a journal without changes', () => {
 		assert.strictEqual(metrics.jitter, 0)
 		const puppet = Option.getOrThrow(phone.puppet(1))
 		assert.closeTo(puppet.at.z, Option.getOrThrow(Array.get(game.v, 1)).z, 0.25)
+	})
+
+	it('plays on at once in a world that came back older, without what was asked in the one before', () => {
+		const game = twoFriends()
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		wait(game, 480)
+		const later = new Float64Array(game.size)
+		game.save(later)
+		phone.realign(later)
+		const input = new ActorInput()
+		const spoken = Array.empty<number>()
+		function speak(tick: number) {
+			spoken[spoken.length] = tick
+		}
+		phone.play({clock: 480, estimate: 492, heard: 480, woke: false}, Function.constant(input), speak)
+		assert.isAbove(phone.now, 480)
+		spoken.length = 0
+
+		phone.realign(page)
+		assert.strictEqual(phone.now, 0)
+		assert.isFalse(phone.mine.has(481))
+		input.z = 1
+		for (const clock of [0, 30, 60]) {
+			phone.play({clock, estimate: clock + 12, heard: clock, woke: false}, Function.constant(input), speak)
+			phone.closed.save(later)
+		}
+		assert.deepStrictEqual(Array.take(spoken, 4), [3, 6, 9, 12])
+		assert.isAbove(Option.getOrThrow(phone.live.m.fighter(0)).place.z, 0.05)
 	})
 
 	it('spreads replay catch-up across pictures without starving 20 fps, lagging above 120 Hz, or stalling follow()', () => {

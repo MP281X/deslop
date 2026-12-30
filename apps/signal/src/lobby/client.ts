@@ -342,6 +342,8 @@ export class LobbyLink {
 						})
 					})
 					clearDepartures(next, this)
+					// A packet left from the line before may be ahead of a world that came back older.
+					yield* Effect.forEach(this.lanes, Queue.clear, {concurrency: 1, discard: true})
 					this.phone = Option.some(next)
 					if (Option.isNone(this.roster)) {
 						this.roster = Option.some<Roster>({

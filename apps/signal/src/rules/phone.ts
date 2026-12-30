@@ -299,7 +299,7 @@ export class Phone {
 	lastReplays = 0
 	lastSubsteps = 0
 	readonly live: Game
-	readonly mine: Commands
+	mine: Commands
 	now = 0
 	// Hears when catching up with the server begins and ends.
 	onReplay: (begins: boolean) => void = Function.constVoid
@@ -307,7 +307,7 @@ export class Phone {
 	readonly shown: readonly Shown[]
 	readonly slot: number
 	private readonly ahead = makeInputs()
-	private readonly commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
+	private commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
 	private readonly held = new ActorInput()
 	private readonly missed = {gesture: 0, last: 0, step: 0}
 	private readonly neutral = new ActorInput()
@@ -522,12 +522,45 @@ export class Phone {
 	realign(seed: Float64Array) {
 		const prevTick: number = this.closed.m.tick
 		this.resume(seed)
+		if (this.closed.m.tick < prevTick) {
+			this.rewind()
+			return
+		}
 		if (Math.abs(this.closed.m.tick - prevTick) > WAIT) this.resetDisplay()
 		this.recordFriends(this.closed.m.tick)
 		this.dirty = true
 		clearTicks(this.ranTick)
 		this.renewing = false
 		this.since = -Infinity
+	}
+
+	// The server came back with an older world. Nothing asked, run or shown past its step ever happened there.
+	private rewind() {
+		this.commands = Array.makeBy(FRIENDS, () => new Commands())
+		this.mine = this.commands[this.slot] ?? new Commands()
+		this.missed.gesture = 0
+		this.told = false
+		this.towGraceUntil = -Infinity
+		for (const shown of this.shown) shown.appear()
+		this.resetDisplay()
+		this.recordFriends(this.closed.m.tick)
+		this.settle()
+	}
+
+	// What runs ahead begins again from what is over.
+	private settle() {
+		const settled: number = this.closed.m.tick
+		this.closed.save(this.page)
+		this.live.load(this.page)
+		copyInputs(this.ahead, this.truth.control)
+		this.now = settled
+		this.joined = -1
+		this.since = settled
+		this.dirty = false
+		clearTicks(this.ranTick)
+		this.renewing = false
+		this.freezeGraceUntil = settled + 2 * WAIT
+		this.paint()
 	}
 
 	// A press that came too late for its step is let in at one of the next: played again, it is asked for there too, or what it
@@ -661,19 +694,7 @@ export class Phone {
 		// After a page freeze, closed.m.tick has jumped ahead of this.now. Catch up live smoothly,
 		// grant a short grace window so the first packet after waking reaches the server on time,
 		// and never snap the hero backward.
-		if (settled > this.now) {
-			this.closed.save(this.page)
-			this.live.load(this.page)
-			copyInputs(this.ahead, this.truth.control)
-			this.now = settled
-			this.joined = -1
-			this.since = settled
-			this.dirty = false
-			clearTicks(this.ranTick)
-			this.renewing = false
-			this.freezeGraceUntil = settled + 2 * WAIT
-			this.paint()
-		}
+		if (settled > this.now) this.settle()
 		const grace = line.woke || settled <= this.freezeGraceUntil
 		// The last ping can be stale. Give each picture one open block, but
 		// never play on for seconds without the server hearing the stick.

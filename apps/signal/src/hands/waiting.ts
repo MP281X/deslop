@@ -30,6 +30,11 @@ export function capture(element: Element, id: number) {
 	return Option.isSome(captured(element, id))
 }
 
+// The points between two pictures. Older Safari and pages without a secure origin have none to give.
+export function coalesced<E>(event: {readonly getCoalescedEvents?: () => E[]}) {
+	return event.getCoalescedEvents?.() ?? []
+}
+
 export function waitingThumbs(canvas: HTMLCanvasElement, signal: AbortSignal) {
 	const cover = document.getElementById('cover')
 	const keys = MutableHashMap.empty<string, KeyboardEvent>()

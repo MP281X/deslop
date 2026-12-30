@@ -672,6 +672,36 @@ describe('one lobby', () => {
 		assert.strictEqual(lobby.game.m.on[0], 1)
 	})
 
+	it('forgets what a replaced line asked of steps to come and hears the new one from the start', () => {
+		const lobby = newLobby(0)
+		const slot = Option.getOrThrow(lobby.connect('friend-alpha', silent))
+		const seat = Option.getOrThrow(Array.get(lobby.seats, slot))
+		const input = new ActorInput()
+		const old = new Commands()
+		input.word = Word.Jump
+		old.put(20, input)
+		assert.isTrue(lobby.hear(slot, old.packet(40)))
+		assert.strictEqual(seat.commands.heard, 40)
+
+		lobby.connect('friend-alpha', silent)
+		assert.strictEqual(seat.commands.heard, 0)
+		const next = new Commands()
+		input.word = Word.None
+		input.z = 1
+		forRange(1, 13, tick => {
+			next.put(tick, input)
+		})
+		assert.isTrue(lobby.hear(slot, next.packet(12)))
+		assert.strictEqual(seat.commands.heard, 12)
+		const me = Option.getOrThrow(lobby.game.m.fighter(slot))
+		const from = {x: me.place.x, z: me.place.z}
+		forRange(0, 30, () => {
+			lobby.pulse()
+			assert.strictEqual(me.alt, 0)
+		})
+		assert.isAbove(Math.hypot(me.place.x - from.x, me.place.z - from.z), 0.05)
+	})
+
 	it('keeps two phones in the same fight, 150 ms away and with one connection stalled', () => {
 		const lobby = newLobby(1)
 		const first = new Friend(lobby, 'friend-one', FAR)

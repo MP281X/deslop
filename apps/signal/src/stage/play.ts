@@ -54,7 +54,7 @@ import type {ActorInput} from '#rules/wire.ts'
 import {EMPTY_SOUND_STATS} from '#sound/lifecycle.ts'
 import type {SoundStats} from '#sound/lifecycle.ts'
 import {createWorkerBackend} from '#stretch/loader.ts'
-import type {WorkerBackend} from '#stretch/loader.ts'
+import type {StretchError, WorkerBackend} from '#stretch/loader.ts'
 import {SIGNS, standsStill} from '#stretch/signs.ts'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
@@ -265,7 +265,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
 	return yield* Effect.gen(function* () {
 		const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
-		const lost = yield* Deferred.make<string>()
+		const lost = yield* Deferred.make<string, StretchError>()
 		const motion = yield* Effect.forkScoped(part(() => import('./running.ts')))
 		options.opening.progress(0.08)
 		const compressed = yield* Deferred.make<boolean>()
@@ -375,11 +375,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		yield* Fiber.join(distant)
 		options.opening.progress(0.94)
 
-		const wardrobe = new Wardrobe(lagoon.land.encounters, look =>
-			Effect.map(loadFigure(backend, look), asset => {
-				MutableRef.increment(SIGNS)
-				engine.cast.add(asset)
-			})
+		const wardrobe = new Wardrobe(
+			lagoon.land.encounters,
+			look =>
+				Effect.map(loadFigure(backend, look), asset => {
+					MutableRef.increment(SIGNS)
+					engine.cast.add(asset)
+				}),
+			cause => {
+				Deferred.doneUnsafe(lost, Effect.failCause(cause))
+			}
 		)
 		const rafId = MutableRef.make(0)
 		const lastMs = MutableRef.make(nowMs())

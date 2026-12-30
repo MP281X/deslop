@@ -81,11 +81,12 @@ export class Seat {
 		this.key = key
 		this.name = ''
 		this.played = false
-		this.commands = new Commands()
 	}
 
 	open(line: Line, clock: number, tick: number) {
 		this.line = Option.some(line)
+		// What the line before asked of steps still to come, and what it was told of them, went with it.
+		this.commands = new Commands()
 		this.sight.forget()
 		this.told.clear()
 		this.since = clock
