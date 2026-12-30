@@ -139,12 +139,58 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 	)
 }
 
+function slopeAt(land: Watershed, u: number, v: number) {
+	return (
+		Math.hypot(
+			land.read(u + 1.5, v, 'bed') - land.read(u - 1.5, v, 'bed'),
+			land.read(u, v + 1.5, 'bed') - land.read(u, v - 1.5, 'bed')
+		) / 3
+	)
+}
+
+function dryBank(land: Watershed, u: number, v: number) {
+	return (
+		land.read(u, v, 'bed') >= land.read(u, v, 'water') + 0.48 &&
+		Array.every(AXES, pair => {
+			const [a, b] = pair
+			const xx = u + 1.35 * a
+			const zz = v + 1.35 * b
+			return land.read(xx, zz, 'bed') >= land.read(xx, zz, 'water') + 0.18
+		})
+	)
+}
+
 function treeSpecies(grove: number, y: number, variant: number) {
 	if (y > 30 + grove * 14) return 'pine'
 	const roll = (variant * 3.7 + grove * 1.3) % 1
 	if (roll < 0.36) return 'oak'
 	if (roll < 0.68) return 'orchard'
 	return 'birch'
+}
+
+function makeRock(
+	spot: {readonly seed: number; readonly u: number; readonly v: number; readonly y: number},
+	options: {readonly shore: boolean; readonly snow: number; readonly variant: number}
+) {
+	const hx = options.shore ? 0.62 + options.variant * 0.76 : 0.72 + options.variant * 0.96
+	const hz = options.shore ? 0.54 + options.variant * 0.58 : 0.64 + spot.seed * 0.74
+	const rawH = options.shore ? 0.3 + options.variant * 0.46 : 0.42 + options.variant * (0.76 + 0.48 * options.snow)
+	// Keep broad grounded Miyazaki boulder proportions (never tall upright pointed monoliths).
+	const h = smaller(larger(hx, hz) * 0.88, rawH)
+	return {
+		pier: Option.none(),
+		seed: options.variant,
+		solid: makeBox({
+			a: options.variant * 3,
+			hx,
+			hz,
+			name: 'outcrop',
+			x: spot.u,
+			y0: spot.y - 2,
+			y1: spot.y + h,
+			z: spot.v
+		})
+	}
 }
 
 function floraOrStone(
@@ -156,24 +202,37 @@ function floraOrStone(
 	const wet = land.read(spot.u, spot.v, 'water')
 	const grove = land.read(spot.u, spot.v, 'grove')
 	const snow = land.read(spot.u, spot.v, 'snow')
-	const stone = rolls.roll < 0.072 + snow * 0.077
-	if (y < wet + 0.06 || (!stone && rolls.roll > 0.21 + grove * 0.78 - snow * 0.48)) return Option.none()
+	const slope = slopeAt(land, spot.u, spot.v)
+	// Exposed irregular shoreline & shallow-water stones (A.png / B.png).
+	if (wet > y - 0.16 && wet - y < 0.56) {
+		if (slope <= 0.4 && rolls.roll < 0.24) {
+			return Option.some(makeRock({...spot, y}, {shore: true, snow, variant: rolls.variant}))
+		}
+		return Option.none()
+	}
+	if (y < wet + 0.06) return Option.none()
+	if (rolls.roll < 0.072 + snow * 0.077) {
+		return slope <= 0.48
+			? Option.some(makeRock({...spot, y}, {shore: false, snow, variant: rolls.variant}))
+			: Option.none()
+	}
+	// Ground trees strictly on dry, non-steep banks (zero trees inside water or on sheer cliffs).
+	if (rolls.roll > 0.21 + grove * 0.78 - snow * 0.48 || slope > 0.46 || !dryBank(land, spot.u, spot.v)) {
+		return Option.none()
+	}
 	const treeHeight = y > 30 + grove * 14 ? 6 + rolls.variant * 7 : 3.3 + rolls.variant * 4
-	const h = stone ? 0.57 + rolls.variant * (2.5 + 3 * snow) : treeHeight
-	const name = stone ? 'outcrop' : treeSpecies(grove, y, rolls.variant)
-	const solid = stone
-		? makeBox({
-				a: rolls.variant * 3,
-				hx: 0.58 + rolls.variant,
-				hz: 0.52 + 0.58 * spot.seed,
-				name,
-				x: spot.u,
-				y0: y - 2,
-				y1: y + h,
-				z: spot.v
-			})
-		: makePost({name, r: 0.14 + rolls.variant * 0.26, x: spot.u, y0: Number.decrement(y), y1: y + h, z: spot.v})
-	return Option.some({pier: Option.none(), seed: rolls.variant, solid})
+	return Option.some({
+		pier: Option.none(),
+		seed: rolls.variant,
+		solid: makePost({
+			name: treeSpecies(grove, y, rolls.variant),
+			r: 0.14 + rolls.variant * 0.26,
+			x: spot.u,
+			y0: Number.decrement(y),
+			y1: y + treeHeight,
+			z: spot.v
+		})
+	})
 }
 
 function field(land: Watershed, i: number, j: number) {
@@ -256,16 +315,7 @@ function field(land: Watershed, i: number, j: number) {
 	return {
 		features: Array.filter(
 			placed,
-			(item, index) =>
-				index < bridges.length ||
-				Math.hypot(
-					land.read(item.solid.centre.x + 1.5, item.solid.centre.z, 'bed') -
-						land.read(item.solid.centre.x - 1.5, item.solid.centre.z, 'bed'),
-					land.read(item.solid.centre.x, item.solid.centre.z + 1.5, 'bed') -
-						land.read(item.solid.centre.x, item.solid.centre.z - 1.5, 'bed')
-				) /
-					3 <=
-					0.65
+			(item, index) => index < bridges.length || slopeAt(land, item.solid.centre.x, item.solid.centre.z) <= 0.48
 		),
 		fight,
 		i,

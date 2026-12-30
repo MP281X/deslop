@@ -278,6 +278,8 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 		if (point.bed <= point.water || h <= w) state.wet = true
 		const dx = (country.map.node(i - step, j).bed - country.map.node(i + step, j).bed) / (2 * step * PITCH)
 		const dz = (country.map.node(i, j - step).bed - country.map.node(i, j + step).bed) / (2 * step * PITCH)
+		const wx = (country.map.node(i - step, j).water - country.map.node(i + step, j).water) / (2 * step * PITCH)
+		const wz = (country.map.node(i, j - step).water - country.map.node(i, j + step).water) / (2 * step * PITCH)
 		values.set(
 			[
 				i * PITCH,
@@ -291,7 +293,7 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 				h,
 				w,
 				point.water,
-				scatter(i, j, country.map.seed)
+				Math.hypot(wx, wz)
 			],
 			k * STRIDE
 		)
@@ -447,9 +449,9 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total)
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
 
-			// Lower-overdraw painterly grass tiers (6 / 4 / 2 blades per 0.8m cell, smoothly faded by distance with zero tile pop).
-			drawTiles(pass, programs.blade, grassNear, 54)
-			drawTiles(pass, programs.blade, grassMid, 36)
+			// Grouped painterly brush-fan grass tiers (8 / 5 / 2 blades per 0.8m cell -> two 4-blade fans near, smooth distance fade).
+			drawTiles(pass, programs.blade, grassNear, 72)
+			drawTiles(pass, programs.blade, grassMid, 45)
 			drawTiles(pass, programs.blade, grassFar, 18)
 		},
 		shadow(

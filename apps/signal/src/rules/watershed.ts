@@ -61,12 +61,15 @@ function sample(i: number, j: number, seed: number, shore: Shore) {
 	const grit = noise(x, z, 14, seed + 8)
 	const grove = noise(a, b, 69, seed + 12) * 0.76 + knoll * 0.32 + grit * 0.17
 	const valley = Math.abs(noise(a, b, 89, seed + 10) + noise(u, v, 31, seed + 11) * 0.086) * 62
-	const width = 3.1 + grove * 1.6 + noise(u, v, 24, seed + 13) * 0.76
+	// Irregular organic shoreline width & rocky eddies (breaks up smooth constant-width ruler canals!).
+	const bankVar = noise(x, z, 11, seed + 15) * 0.92 + noise(x, z, 5, seed + 16) * 0.38
+	const width = larger(2, 3.1 + grove * 1.6 + noise(u, v, 24, seed + 13) * 0.92 + bankVar)
 	const shelf = larger(0, continent * 0.48 - 3.5)
-	const lip = shelf % 4
-	const stream = shelf - lip * 0.91 + 3.64 * smooth(lip, 2.1, 2.62)
+	const lip = shelf % 4.5
+	const stream = shelf - lip * 0.92 + 4.14 * smooth(lip, 2.52, 2.86)
 	const depth = 0.36 + smooth(grove, -0.12, 0.66) * 0.97
-	const gravel = stream - depth + smooth(valley, width * 0.26, width * 1.52) * (depth + 0.76) + 0.13 * grit
+	const shoal = 0.24 * grit + 0.15 * noise(x, z, 5.5, seed + 17)
+	const gravel = stream - depth + smooth(valley, width * 0.24, width * 1.56) * (depth + 0.82) + shoal
 	const rock = fold * (ridge * ridge * 46 + knoll * 11 + grit * 1.7)
 	const relief = continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(u, v, 6, seed + 14) * 0.21
 	const shoreward = smooth(continent, -4, 8)
