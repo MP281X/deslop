@@ -3,8 +3,13 @@ import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Schema
 import {forRange} from '#rules/math.ts'
 import {FIELD, WORLD_SEED} from '#rules/watershed.ts'
 
-export type Point = {readonly x: number; readonly z: number}
-export type Request = {readonly i: number; readonly j: number; readonly marks: readonly Point[]; readonly scale: number}
+export type Footprint = {readonly x: number; readonly z: number}
+export type Request = {
+	readonly i: number
+	readonly j: number
+	readonly marks: readonly Footprint[]
+	readonly scale: number
+}
 export const REACH = 44
 export function address(i: number, j: number) {
 	return `${i}:${j}`
@@ -17,10 +22,10 @@ function across(value: number, visit: (index: number) => void) {
 export class Trail {
 	revision = 0
 	private readonly seen = MutableHashSet.empty<string>()
-	readonly pages = MutableHashMap.empty<string, Point[]>()
-	private readonly pending = Array.empty<Point>()
+	readonly pages = MutableHashMap.empty<string, Footprint[]>()
+	private readonly pending = Array.empty<Footprint>()
 	private book = Option.none<IDBDatabase>()
-	private last: Point = {x: Infinity, z: Infinity}
+	private last: Footprint = {x: Infinity, z: Infinity}
 
 	constructor(signal: AbortSignal) {
 		Option.map(Option.liftThrowable(() => indexedDB.open(`signal-atlas-${WORLD_SEED}`, 1))(), request => {
@@ -47,7 +52,7 @@ export class Trail {
 			})
 		})
 	}
-	private save(mark: Point) {
+	private save(mark: Footprint) {
 		Option.match(this.book, {
 			onNone: () => {
 				this.pending[this.pending.length] = mark
@@ -57,14 +62,14 @@ export class Trail {
 			}
 		})
 	}
-	walk(at: Point) {
+	walk(at: Footprint) {
 		const x = Number.round(at.x / 3, 0) * 3
 		const z = Number.round(at.z / 3, 0) * 3
 		if (x === this.last.x && z === this.last.z) return
 		this.last = {x, z}
 		if (this.add(this.last)) this.save(this.last)
 	}
-	private add(mark: Point) {
+	private add(mark: Footprint) {
 		const key = address(mark.x, mark.z)
 		if (MutableHashSet.has(this.seen, key)) return false
 		this.revision += 1

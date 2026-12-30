@@ -9,7 +9,7 @@
 		"tools/create/app/template/src/server.ts",
 		"apps/*/src/web/document.ts",
 		// Vite spawns Signal's workers dynamically via new URL('worker.ts', import.meta.url).
-		"apps/signal/src/{sound,stretch}/worker.ts",
+		"apps/signal/src/{atlas,sound,stretch}/worker.ts",
 		// The HTML in document.ts links a public page's own sheet.
 		"apps/*/src/*/view.css",
 		// The gallery page draws the primitives from this module.
@@ -56,7 +56,7 @@
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**",
 					// Signal draws on a canvas instead of in views.
-					"apps/signal/src/{dev,figure,hands,menu,paint,render,sound,stage,stretch}/**",
+					"apps/signal/src/{atlas,dev,figure,hands,menu,paint,render,sound,stage,stretch}/**",
 					"apps/signal/src/lobby/client.ts"
 				]
 			},

@@ -201,7 +201,7 @@ export class Input {
 			addEventListener(
 				name,
 				event => {
-					this.key(event)
+					if (!hand.atlas || event.type === 'keyup') this.key(event)
 				},
 				quick
 			)
@@ -380,7 +380,6 @@ export class Input {
 		}
 	}
 	private key(event: KeyboardEvent) {
-		if (hand.atlas && event.type === 'keydown') return
 		if (shortcut(event)) {
 			this.release()
 			return

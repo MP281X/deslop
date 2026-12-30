@@ -1,16 +1,17 @@
-import {Array, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
 
+import {View} from './navigation.ts'
 import {Trail, address} from './trail.ts'
-import type {Request, Point} from './trail.ts'
-import {View} from './view.ts'
+import type {Request, Footprint} from './trail.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
 import type {Standing} from '#hands/subject.ts'
+import type {Roster} from '#lobby/client.ts'
 import {makeButton} from '#menu/controls.ts'
 import {BONE, INK, RED, TEAL, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
-import {forRange, smaller} from '#rules/math.ts'
+import {forRange, smaller, larger} from '#rules/math.ts'
 import {FIELD} from '#rules/watershed.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -60,12 +61,14 @@ export class Atlas {
 	private frame = 0
 	private dirty = true
 	private revision = 0
-	private here: Point = {x: 0, z: 0}
+	private here: Footprint = {x: 0, z: 0}
 	private locked = false
+	private readonly roster: () => Option.Option<Roster>
 	private readonly resume: () => void
 	private readonly sign = tool('Atlas', () => this.toggle())
 
-	constructor(resume: () => void, parcel: ArrayBuffer, signal: AbortSignal) {
+	constructor(resume: () => void, parcel: ArrayBuffer, signal: AbortSignal, roster: () => Option.Option<Roster>) {
+		this.roster = roster
 		this.resume = resume
 		this.parcel = parcel
 		this.trail = new Trail(signal)
@@ -253,46 +256,70 @@ export class Atlas {
 		if (this.revision !== this.trail.revision) this.dirty = true
 		this.revision = this.trail.revision
 		this.paint()
+		const roster = Option.getOrUndefined(this.roster())
+		const nearby = Record.fromIterableWith(standing, one => Tuple.make(one.nth.toString(), one))
+		const visits = Record.fromIterableWith(roster?.visitors ?? [], entry =>
+			Tuple.make(entry.slot.toString(), entry.visit)
+		)
+		const distant = Record.fromIterableWith(roster?.pins() ?? [], entry => Tuple.make(entry.slot.toString(), entry))
 		Array.forEach(this.pins, (pin, nth) => {
-			const hidden = !Array.some(standing, one => one.nth === nth && one.colour >= 0)
+			const slot = Number.decrement(nth)
+			const body = nearby[nth]
+			const far = distant[slot]?.visit === visits[slot] ? distant[slot] : undefined
+			const at = body?.at ?? far
+			const colour = body?.colour ?? far?.colour ?? -1
+			const hidden = Predicate.isUndefined(at) || colour < 0 || (nth !== 0 && Predicate.isUndefined(visits[slot]))
 			const node: HTMLCanvasElement = pin.g.canvas
 			if (node.hidden !== hidden) node.hidden = hidden
+			if (Predicate.isNotUndefined(at) && !hidden) this.place(nth, at, colour, body?.body.yaw ?? 0)
 		})
-		Array.forEach(standing, one => {
-			const pin = this.pins[one.nth]
-			if (Predicate.isUndefined(pin) || one.colour < 0) return
-			const g: CanvasRenderingContext2D = pin.g
-			const self = one.nth === 0
+	}
+	private place(nth: number, at: Footprint, colour: number, yaw: number) {
+		const pin = this.pins[nth]
+		if (Predicate.isUndefined(pin) || colour < 0) return
+		const g: CanvasRenderingContext2D = pin.g
+		const self = nth === 0
 
-			const left = innerWidth / 2 + (one.at.x - this.view.x) * this.view.scale - 20
-			const top = innerHeight / 2 + (one.at.z - this.view.z) * this.view.scale - 20
-			g.canvas.style.transform = `translate(${left}px,${top}px) rotate(${self ? Math.PI - one.body.yaw : 0}rad)`
-			if (g.canvas.dataset['dye'] === one.colour.toString()) return
-			g.canvas.dataset['dye'] = one.colour.toString()
-			g.clearRect(0, 0, 40, 40)
-			g.beginPath()
-			if (self) {
-				g.moveTo(20, 5)
-				g.lineTo(31, 32)
-				g.lineTo(20, 27)
-				g.lineTo(9, 33)
-			} else {
-				g.moveTo(20, 21)
-				g.bezierCurveTo(0, -2, 40, -2, 20, 21)
-			}
-			g.closePath()
-			g.lineJoin = 'round'
-			g.strokeStyle = WHITE
-			g.lineWidth = 6
-			g.stroke()
-			g.strokeStyle = INK
-			g.lineWidth = 2.5
-			g.stroke()
-			g.fillStyle = self
-				? RED
-				: Option.match(dyesOf(one.colour), {onNone: () => INK, onSome: dye => `#${dye.main.toString(16)}`})
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
-			g.fill()
-		})
+		const dx = (at.x - this.view.x) * this.view.scale
+		const dz = (at.z - this.view.z) * this.view.scale
+		const edge = self
+			? 1
+			: larger(1, larger(Math.abs(dx) / (innerWidth / 2 - 24), Math.abs(dz) / (innerHeight / 2 - 26)))
+		const left = innerWidth / 2 + dx / edge - 20
+		const top = innerHeight / 2 + dz / edge - 20
+		const angle = edge > 1 ? Math.atan2(dx, -dz) : 0
+		g.canvas.style.transform = `translate(${left}px,${top}px) rotate(${self ? Math.PI - yaw : angle}rad)`
+		const dye = `${colour}:${edge > 1}`
+		if (g.canvas.dataset['dye'] === dye) return
+		g.canvas.dataset['dye'] = dye
+		g.clearRect(0, 0, 40, 40)
+		g.beginPath()
+		if (self) {
+			g.moveTo(20, 5)
+			g.lineTo(31, 32)
+			g.lineTo(20, 27)
+			g.lineTo(9, 33)
+		} else if (edge > 1) {
+			g.moveTo(11, 23)
+			g.lineTo(20, 13)
+			g.lineTo(29, 23)
+			g.lineTo(20, 20)
+		} else {
+			g.moveTo(20, 21)
+			g.bezierCurveTo(0, -2, 40, -2, 20, 21)
+		}
+		g.closePath()
+		g.lineJoin = 'round'
+		g.strokeStyle = WHITE
+		g.lineWidth = 6
+		g.stroke()
+		g.strokeStyle = INK
+		g.lineWidth = 2.5
+		g.stroke()
+		g.fillStyle = self
+			? RED
+			: Option.match(dyesOf(colour), {onNone: () => INK, onSome: cloak => `#${cloak.main.toString(16)}`})
+		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
+		g.fill()
 	}
 }
