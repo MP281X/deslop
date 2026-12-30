@@ -3,6 +3,7 @@ import {Array, Cause, Effect, Layer, MutableRef, Option, Predicate, Stream, Stru
 
 import {PressError, openPress} from './press.ts'
 import type {Press} from './press.ts'
+import {serving} from './serving.ts'
 import {WorkerKind} from './spec.ts'
 import type {StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
 
@@ -31,15 +32,15 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 	})
 })
 
-const runWorkerEvent = Effect.fnUntraced(function* (event: MessageEvent<StretchWorkerRequest>) {
-	yield* handleWorkerMessage(event.data).pipe(
+const runWorkerEvent = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
+	yield* handleWorkerMessage(request).pipe(
 		Effect.tapCause(cause => Effect.logWarning('Figure worker job failed', cause)),
 		Effect.catchCause(cause =>
 			Effect.sync(() => {
 				const failed: StretchWorkerResponseEncoded = {
 					...NOTHING,
 					bad: Cause.pretty(cause),
-					id: event.data.id,
+					id: request.id,
 					kind: WorkerKind.Failed
 				}
 				postMessage(failed)
@@ -50,9 +51,7 @@ const runWorkerEvent = Effect.fnUntraced(function* (event: MessageEvent<StretchW
 
 // oxlint-disable-next-line repository/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
 pipe(
-	Layer.effectDiscard(
-		Stream.runForEach(Stream.fromEventListener<MessageEvent<StretchWorkerRequest>>(self, 'message'), runWorkerEvent)
-	),
+	serving(Stream.fromEventListener<MessageEvent<StretchWorkerRequest>>(self, 'message'), runWorkerEvent),
 	Layer.launch,
 	Effect.runFork
 )

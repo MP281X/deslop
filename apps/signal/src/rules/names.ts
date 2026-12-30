@@ -226,11 +226,13 @@ export function worldNameAt(index: number) {
 	return `${a} ${b}`
 }
 
-// Choose a clean, unique name among currently active seats.
-export function pickName(requested: string, taken: readonly string[], seed: number) {
+// Choose a clean, unique name among currently active seats. While the requested one is taken, a name that already stood in
+// for it stays.
+export function pickName(requested: string, taken: readonly string[], seed: number, standIn = '') {
 	const used = HashSet.fromIterable(Array.map(taken, nameKey))
 	const chosen = Option.flatMap(cleanName(requested), base => {
 		if (!HashSet.has(used, nameKey(base))) return Option.some(base)
+		if (String.isNonEmpty(standIn) && !HashSet.has(used, nameKey(standIn))) return Option.some(standIn)
 		if (isWorldName(base)) return Option.none<string>()
 		return pipe(
 			Array.range(2, 99),

@@ -38,6 +38,7 @@ type Remembered = {
 	readonly colour: number
 	expiresAt: number
 	readonly name: string
+	readonly wanted: string
 }
 
 // How one phone is reached. The state is borrowed: it has to be packed at once.
@@ -58,6 +59,8 @@ export class Seat {
 	played = false
 	sealsDirty = false
 	visit = 0
+	// The name it asked for, which another seat may have.
+	wanted = ''
 	line: Option.Option<Line> = Option.none()
 	readonly sight = new Sight()
 	// The last step it has, and the first in which it may have the state again.
@@ -223,7 +226,6 @@ export class Lobby {
 	private events: readonly SimEvent[] = []
 	private readonly few: Float64Array
 	private readonly history = new Journal()
-	private nameNonce = 0
 	private sealCount: number
 	private visits = 0
 	// What only one phone is told is cut out of this copy.
@@ -255,19 +257,20 @@ export class Lobby {
 		}
 	}
 
-	private remember(slot: number, key: string, name: string) {
-		if (String.isEmpty(key)) return
+	private remember(slot: number, seat: Seat) {
+		if (String.isEmpty(seat.key)) return
 		const view = this.game.v[slot]
 		if (view?.on !== true) return
 		const spot: SpawnPoint = {x: view.x, y: view.y, yaw: view.yaw, z: view.z}
 		const friend = this.game.friends[slot]
 		const calm = friend?.calm ?? spot
-		MutableHashMap.set(this.remembered, key, {
+		MutableHashMap.set(this.remembered, seat.key, {
 			at: view.dead ? calm : spot,
 			calm,
 			colour: friend?.colour ?? -1,
 			expiresAt: this.clock + REMEMBER,
-			name
+			name: seat.name,
+			wanted: seat.wanted
 		})
 		if (MutableHashMap.size(this.remembered) <= KEPT) return
 		const oldest = Array.reduce(Array.fromIterable(this.remembered), {expiresAt: Infinity, key: ''}, (best, entry) => {
@@ -294,9 +297,7 @@ export class Lobby {
 			if (Predicate.isUndefined(seat)) return
 			this.visits = Number.increment(this.visits)
 			seat.visit = this.visits
-			const wanted = String.isNonEmpty(requestedName) ? requestedName : seat.name
-			seat.name = pickName(wanted, this.takenNames(slot), this.nextSeed(slot))
-			this.dirtyNames()
+			this.call(slot, String.isNonEmpty(requestedName) ? requestedName : seat.name)
 		})
 		return assigned
 	}
@@ -308,14 +309,18 @@ export class Lobby {
 			if (Option.isSome(seat.line)) seat.namesDirty = true
 			return seat.name
 		}
-		seat.name = pickName(requested, this.takenNames(slot), this.nextSeed(slot))
-		this.dirtyNames()
+		this.call(slot, requested)
 		return seat.name
 	}
 
-	private nextSeed(slot: number) {
-		this.nameNonce = Number.increment(this.nameNonce)
-		return this.clock + slot * 31 + this.nameNonce * 17
+	// The same key gets the same stand-in, even after its seat was given up or the server began anew.
+	private call(slot: number, wanted: string) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat)) return
+		const standIn = seat.wanted === wanted ? seat.name : ''
+		seat.name = pickName(wanted, this.takenNames(slot), Hash.string(seat.key), standIn)
+		seat.wanted = wanted
+		this.dirtyNames()
 	}
 
 	private takenNames(except: number) {
@@ -362,7 +367,7 @@ export class Lobby {
 			seat.detach()
 		} else {
 			if (Option.isSome(seat.line)) {
-				if (seat.played) this.remember(slot, seat.key, seat.name)
+				if (seat.played) this.remember(slot, seat)
 				seat.close(this.clock, this.game.m.tick)
 			}
 			seat.key = ''
@@ -385,6 +390,7 @@ export class Lobby {
 						seat.take(key, this.clock)
 						seat.played = true
 						seat.name = entry.name
+						seat.wanted = entry.wanted
 						return true
 					}
 				})
@@ -399,7 +405,7 @@ export class Lobby {
 	disconnect(slot: number, line: Line, how: {readonly lost: boolean}) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
-		if (seat.played) this.remember(slot, seat.key, seat.name)
+		if (seat.played) this.remember(slot, seat)
 		seat.close(this.clock, this.game.m.tick)
 		this.dirtyNames()
 		if (seat.isFree) {

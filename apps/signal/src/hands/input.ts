@@ -1,7 +1,7 @@
 // Fingers, mouse, keys and a controller, as they come from the page.
 import {Array, Effect, Function, HashMap, MutableHashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
-import {Press} from './asks.ts'
+import {Press, clicks} from './asks.ts'
 import {Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import {GrabHit} from './grab.ts'
@@ -50,11 +50,6 @@ const WALK = HashMap.make(
 	['KeyS', {x: 0, y: -1}],
 	['KeyD', {x: 1, y: 0}]
 )
-const MOUSE = [
-	{mask: 1, press: Press.Cut},
-	{mask: 2, press: Press.Parry},
-	{mask: 4, press: Press.Lock}
-] as const
 // Lost: something else took the button, so what it began is called off, not let go.
 export type PressListener = (
 	press: number,
@@ -278,7 +273,7 @@ export class Input {
 			this.device = 'keys'
 			this.focus = true
 			this.modifier(event)
-			this.mouse(event.buttons, event.timeStamp)
+			this.mouse(event.buttons, event.timeStamp, {lost: false})
 			this.lockMouse()
 			return
 		}
@@ -301,17 +296,16 @@ export class Input {
 
 	// Only the first button sends pointerdown and the last sends pointerup.
 	// Holding strike and tapping parry changes the buttons during pointermove.
-	private mouse(buttons: number, at: number) {
-		for (const button of MOUSE) {
-			const down = Math.floor(buttons / button.mask) % 2 === 1
-			if (down !== (Math.floor(this.clicked / button.mask) % 2 === 1)) this.button(button.press, at, {down})
-		}
+	private mouse(buttons: number, at: number, options: {readonly lost: boolean}) {
+		for (const one of clicks(this.clicked, buttons, options)) this.button(one.press, at, one)
 		this.clicked = buttons
 	}
 	private move(event: PointerEvent) {
 		if (event.pointerType === 'mouse') {
 			this.modifier(event)
-			if (this.clicked !== 0 && this.clicked !== event.buttons) this.mouse(event.buttons, event.timeStamp)
+			if (this.clicked !== 0 && this.clicked !== event.buttons) {
+				this.mouse(event.buttons, event.timeStamp, {lost: false})
+			}
 			if (document.pointerLockElement === this.canvas && !hand.open) this.mouseTurn(event)
 			return
 		}
@@ -343,7 +337,7 @@ export class Input {
 
 	private lift(event: PointerEvent, options: {readonly lost: boolean}) {
 		if (event.pointerType === 'mouse') {
-			this.mouse(0, event.timeStamp)
+			this.mouse(0, event.timeStamp, options)
 			return
 		}
 		this.releaseGrip(event, options)

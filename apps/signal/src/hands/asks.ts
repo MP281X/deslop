@@ -1,5 +1,5 @@
 // What he asks of the next steps, one a step. It runs without a page.
-import {Array, Function, HashMap, Option, pipe} from 'effect'
+import {Array, Function, HashMap, Option, Result, pipe} from 'effect'
 
 import type {Touch} from './touch.ts'
 
@@ -13,6 +13,11 @@ const HOLDS = HashMap.fromIterable<number, {readonly down: number; readonly up: 
 	[Press.Jump, {down: Word.Jump, up: Word.Let}],
 	[Press.Parry, {down: Word.Guard, up: Word.Let}]
 ])
+const MOUSE = [
+	{mask: 1, press: Press.Cut},
+	{mask: 2, press: Press.Parry},
+	{mask: 4, press: Press.Lock}
+] as const
 // The finger a button or a key is.
 const STILL = 100
 
@@ -20,6 +25,16 @@ const STILL = 100
 type Asked = {readonly held: number; readonly way: number; readonly who: number; readonly word: number}
 
 const NOTHING: Asked = {held: 0, way: 0, who: -1, word: Word.None}
+
+// What changed between two sets of mouse buttons. Lost: the system took the mouse, nobody let go.
+export function clicks(was: number, now: number, options: {readonly lost: boolean}) {
+	return Array.filterMap(MOUSE, one => {
+		const down = Math.floor(now / one.mask) % 2 === 1
+		return down === (Math.floor(was / one.mask) % 2 === 1)
+			? Result.failVoid
+			: Result.succeed({down, lost: options.lost && !down, press: one.press})
+	})
+}
 
 export class Asks {
 	private asked: readonly Asked[] = []
@@ -49,8 +64,10 @@ export class Asks {
 		return Option.isSome(holds)
 	}
 
-	// A menu or the map leaves only the ends of what he holds. A loaded blow let go there is called off.
+	// A menu or the map leaves only the ends of what he holds, those the thumbs have just said too. A loaded blow let go
+	// there is called off.
 	leave() {
+		for (const said of this.touch.glass.hear()) this.say(said.word)
 		this.asked = pipe(
 			this.asked,
 			Array.map(one => (one.word === Word.Heavy ? {...one, word: Word.Drop} : one)),

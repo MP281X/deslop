@@ -12,6 +12,7 @@ import {
 	Number,
 	Option,
 	Predicate,
+	Stream,
 	String,
 	pipe
 } from 'effect'
@@ -22,6 +23,7 @@ import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import {part} from './renew.ts'
+import {Retries} from './retries.ts'
 import {Wardrobe} from './wardrobe.ts'
 import {Step, timed} from './watch.ts'
 import type {Watch} from './watch.ts'
@@ -55,8 +57,8 @@ import type {Sky} from '#rules/weather.ts'
 import type {ActorInput} from '#rules/wire.ts'
 import {EMPTY_SOUND_STATS} from '#sound/lifecycle.ts'
 import type {SoundStats} from '#sound/lifecycle.ts'
-import {createWorkerBackend} from '#stretch/loader.ts'
-import type {StretchError, WorkerBackend} from '#stretch/loader.ts'
+import {StretchError, createWorkerBackend} from '#stretch/loader.ts'
+import type {WorkerBackend} from '#stretch/loader.ts'
 import {SIGNS, standsStill} from '#stretch/signs.ts'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
@@ -191,6 +193,17 @@ function loadFigure(backend: WorkerBackend, look: Look) {
 	return Effect.map(backend.unpackFigure(look.pack), mesh => ({look, mesh}) satisfies FigureAsset)
 }
 
+// A page put away draws nothing, and its tries would be spent before anybody looks.
+const inSight = Effect.suspend(() =>
+	document.hidden
+		? Stream.fromEventListener(document, 'visibilitychange').pipe(
+				Stream.filter(() => !document.hidden),
+				Stream.take(1),
+				Stream.runDrain
+			)
+		: Effect.void
+)
+
 export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	const clockService = yield* Clock.Clock
 	function nowMs() {
@@ -250,13 +263,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	addEventListener('resize', onWindowResize)
 	syncSize({immediate: true})
 
-	const bootFailures = MutableRef.make(0)
+	const retries = new Retries()
 	const everRan = MutableRef.make(false)
 	// True ONLY once the cover has actually lifted (never disabled before seat/land/wardrobe gates).
 	const begun = MutableRef.make(false)
 
-	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
-	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
+	// However it ends, a lost graphics device included, it is begun anew until too many in a row brought no picture.
+	// The first opening fails at once where there is no WebGPU.
 	return yield* Effect.gen(function* () {
 		const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 		const lost = yield* Deferred.make<string, StretchError>()
@@ -439,9 +452,15 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				if (!openingDone.current) {
 					openingDone.current = true
 					everRan.current = true
-					bootFailures.current = 0
 					options.watch.opens('uncover')
 					options.watch.gate('uncover')
+					// A device can die of its first picture, and hears of it only later. The loss ends this wait.
+					run(
+						Effect.promise(() => engine.device.queue.onSubmittedWorkDone()).pipe(
+							Effect.andThen(Effect.sleep('1 second')),
+							Effect.andThen(Effect.sync(() => retries.pictured()))
+						)
+					)
 					run(
 						Effect.andThen(
 							options.opening.finish,
@@ -804,19 +823,22 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		if (!openingDone.current) options.watch.opens('seat')
 		rafId.current = requestAnimationFrame(stepFrame)
 
-		yield* Effect.ensuring(
+		return yield* pipe(
 			Deferred.await(lost),
-			Effect.sync(() => {
-				cancelAnimationFrame(rafId.current)
-				options.watch.pauses()
-			})
+			Effect.flatMap(reason => Effect.fail(new StretchError({cause: reason, message: `Graphics lost: ${reason}`}))),
+			Effect.ensuring(
+				Effect.sync(() => {
+					cancelAnimationFrame(rafId.current)
+					options.watch.pauses()
+				})
+			)
 		)
 	}).pipe(
 		Effect.raceFirst(
 			Effect.catchIf(
 				Effect.suspend(() => {
 					begun.current = false
-					return standsStill('The opening', SIGNS, STILL * 2 ** bootFailures.current)
+					return standsStill('The opening', SIGNS, STILL * 2 ** retries.failures)
 				}),
 				() => begun.current,
 				() => Effect.never
@@ -833,16 +855,15 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			if (!everRan.current && Option.isSome(String.match(message, GPU_FATAL_RE))) {
 				return Effect.failCause(cause)
 			}
-			if (!everRan.current) {
-				bootFailures.current = Number.increment(bootFailures.current)
-				if (bootFailures.current > 3) return Effect.failCause(cause)
-			}
+			const wait = Option.getOrUndefined(retries.next())
+			if (Predicate.isUndefined(wait)) return Effect.failCause(cause)
 			options.watch.happened('begun anew')
 			options.watch.counts('gate.retries')
 			if (!everRan.current) options.opening.rest(Option.some('ours'))
 			return Effect.logWarning('Signal renderer restarting', message).pipe(
 				Effect.andThen(everRan.current ? Effect.void : options.renew),
-				Effect.andThen(Effect.sleep('200 millis'))
+				Effect.andThen(Effect.sleep(Duration.millis(wait))),
+				Effect.andThen(inSight)
 			)
 		}),
 		Effect.forever,

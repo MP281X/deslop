@@ -17,6 +17,7 @@ import type {Country} from '#rules/country.ts'
 import {clamp, forRange, smaller, larger} from '#rules/math.ts'
 import {FIELD} from '#rules/watershed.ts'
 import {FRIENDS} from '#rules/wire.ts'
+import {Workshop} from '#stretch/workshop.ts'
 
 const SEPIA = '#463329'
 
@@ -100,8 +101,22 @@ export class Atlas {
 	private readonly country: Option.Option<Country>
 	private readonly parcel: ArrayBuffer
 	private readonly run: (effect: Effect.Effect<void>) => void
-	private worker = Option.none<Worker>()
-	private busy = false
+	private readonly workshop = new Workshop(fails => {
+		const worker = new Worker(new URL('worker.ts', import.meta.url), {type: 'module'})
+		worker.addEventListener('message', (event: MessageEvent<ImageBitmap>) => {
+			this.receive(event.data)
+		})
+		for (const name of ['error', 'messageerror'] as const) {
+			worker.addEventListener(name, () => {
+				fails(performance.now())
+			})
+		}
+		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated worker, not a window.
+		worker.postMessage(this.parcel)
+		return worker
+	})
+	// The one page being painted.
+	private asked = Option.none<Request>()
 	private frame = 0
 	private dirty = true
 	private revision = 0
@@ -208,7 +223,7 @@ export class Atlas {
 			hand.atlas = false
 			this.paper.remove()
 			this.sign.button.remove()
-			Option.map(this.worker, worker => worker.terminate())
+			this.workshop.close()
 			for (const tile of MutableHashMap.values(this.tiles)) tile.bitmap.close()
 		})
 	}
@@ -349,32 +364,24 @@ export class Atlas {
 		g.restore()
 	}
 	private ask(request: Request) {
-		const worker = Option.getOrElse(this.worker, () => {
-			const fresh = new Worker(new URL('worker.ts', import.meta.url), {type: 'module'})
+		this.workshop.ask(address(request.i, request.j), performance.now(), worker => {
 			// oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated worker, not a window.
-			fresh.postMessage(this.parcel)
-			this.worker = Option.some(fresh)
-			return fresh
+			worker.postMessage(request)
 		})
-		const key = address(request.i, request.j)
-		const count: number = request.marks.length
-		this.busy = true
-		worker.addEventListener(
-			'message',
-			(event: MessageEvent<ImageBitmap>) => {
-				pipe(
-					this.tiles,
-					MutableHashMap.get(key),
-					Option.map(old => old.bitmap.close())
-				)
-				MutableHashMap.set(this.tiles, key, {bitmap: event.data, count, frame: this.frame})
-				this.busy = false
-				this.dirty = true
-			},
-			{once: true}
-		)
-		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated worker, not a window.
-		worker.postMessage(request)
+	}
+	private receive(bitmap: ImageBitmap) {
+		Option.map(this.asked, request => {
+			const key = address(request.i, request.j)
+			pipe(
+				this.tiles,
+				MutableHashMap.get(key),
+				Option.map(old => old.bitmap.close())
+			)
+			MutableHashMap.set(this.tiles, key, {bitmap, count: request.marks.length, frame: this.frame})
+			this.asked = Option.none()
+			this.workshop.answers(key)
+			this.dirty = true
+		})
 	}
 	private paint() {
 		const g = this.surface
@@ -421,7 +428,7 @@ export class Atlas {
 						Number.round(b + FIELD * unit, 0) - Number.round(b, 0)
 					)
 				}
-				if (this.busy || (tile?.count === marks.length && tile.bitmap.width >= scale * FIELD)) return
+				if (Option.isSome(this.asked) || (tile?.count === marks.length && tile.bitmap.width >= scale * FIELD)) return
 				const distance = Math.hypot((i + 0.5) * FIELD - this.view.x, (j + 0.5) * FIELD - this.view.z)
 				if (distance < next.distance) {
 					next.distance = distance
@@ -429,7 +436,10 @@ export class Atlas {
 				}
 			})
 		})
-		Option.map(next.request, request => this.ask(request))
+		// He walks on while it is painted: the page must know which marks it was painted from.
+		if (Option.isSome(next.request)) {
+			this.asked = Option.map(next.request, request => ({...request, marks: Array.copy(request.marks)}))
+		}
 		this.paintSeals(ratio)
 		if (MutableHashMap.size(this.tiles) > 96) {
 			for (const pair of this.tiles) {
@@ -466,6 +476,8 @@ export class Atlas {
 			}
 		})
 		this.paint()
+		// Every picture, or a page whose worker crashed would wait for the next pan.
+		Option.map(this.asked, request => this.ask(request))
 		this.placed.length = 0
 		this.margins.length = 0
 		const nearby = Record.fromIterableWith(standing, one => Tuple.make(one.nth.toString(), one))

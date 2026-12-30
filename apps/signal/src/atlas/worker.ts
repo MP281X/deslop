@@ -1,4 +1,4 @@
-import {Array, Deferred, Effect, Layer, Stream, pipe, Number, Predicate} from 'effect'
+import {Array, Deferred, Effect, Layer, pipe, Number, Predicate, Stream} from 'effect'
 
 import {REACH} from './trail.ts'
 import type {Request} from './trail.ts'
@@ -6,6 +6,9 @@ import type {Request} from './trail.ts'
 import {readLagoon} from '#rules/lagoon.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {FIELD, scatter} from '#rules/watershed.ts'
+import {serving} from '#stretch/serving.ts'
+
+const ready = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof readLagoon>>>()
 
 function crown(g: OffscreenCanvasRenderingContext2D, kind: string) {
 	g.moveTo(-1, 0.1)
@@ -24,13 +27,13 @@ function crown(g: OffscreenCanvasRenderingContext2D, kind: string) {
 	g.quadraticCurveTo(0.2, 0.39, -1, 0.1)
 }
 
-function paint(world: Effect.Success<ReturnType<typeof readLagoon>>, request: Request) {
+const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<typeof readLagoon>>, request: Request) {
 	const size = FIELD * request.scale
 	const page = new OffscreenCanvas(size, size)
 	const wash = new OffscreenCanvas(size, size)
 	const g = page.getContext('2d')
 	const mask = wash.getContext('2d')
-	if (Predicate.isNull(g) || Predicate.isNull(mask)) return
+	if (Predicate.isNull(g) || Predicate.isNull(mask)) return yield* Effect.die('No canvas to paint the map on')
 
 	const left = request.i * FIELD
 	const top = request.j * FIELD
@@ -195,26 +198,16 @@ function paint(world: Effect.Success<ReturnType<typeof readLagoon>>, request: Re
 	g.globalCompositeOperation = 'source-over'
 	const tile = page.transferToImageBitmap()
 	postMessage(tile, {transfer: [tile]})
-}
+})
 
 // The parcel is the original GLB backing the live terrain. Decode it once;
 // only ever queue one visible page, so a pan can supersede the rest.
 // oxlint-disable-next-line repository/no-import-side-effects -- Worker entry point.
 pipe(
-	Layer.effectDiscard(
-		Effect.gen(function* () {
-			const messages = Stream.fromEventListener<MessageEvent<ArrayBuffer | Request>>(self, 'message')
-
-			const ready = yield* Deferred.make<Effect.Success<ReturnType<typeof readLagoon>>>()
-			yield* Stream.runForEach(messages, event => {
-				const packet: ArrayBuffer | Request = event.data
-				return packet instanceof ArrayBuffer
-					? Effect.flatMap(readLagoon(packet), land => Deferred.succeed(ready, land))
-					: Effect.map(Deferred.await(ready), land => {
-							paint(land, packet)
-						})
-			})
-		})
+	serving(Stream.fromEventListener<MessageEvent<ArrayBuffer | Request>>(self, 'message'), packet =>
+		packet instanceof ArrayBuffer
+			? Effect.flatMap(readLagoon(packet), land => Deferred.succeed(ready, land))
+			: Effect.flatMap(Deferred.await(ready), land => paint(land, packet))
 	),
 	Layer.launch,
 	Effect.runFork

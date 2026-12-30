@@ -1,8 +1,9 @@
-import {Array, Number, Struct} from 'effect'
+import {Array, Effect, Layer, Number, Struct, pipe, Stream} from 'effect'
 
 import {makeNoiseTextureData} from './palette.ts'
 
 import {forRange} from '#rules/math.ts'
+import {serving} from '#stretch/serving.ts'
 
 export type Levels = readonly [Uint8Array<ArrayBuffer>, ...Uint8Array<ArrayBuffer>[]]
 
@@ -36,7 +37,13 @@ function nib(parcel: ArrayBuffer) {
 	return levels
 }
 // oxlint-disable-next-line repository/no-import-side-effects -- Worker entry point.
-self.addEventListener('message', (event: MessageEvent<ArrayBuffer>) => {
-	const levels = nib(event.data)
-	postMessage(levels, {transfer: Array.map(levels, Struct.get('buffer'))})
-})
+pipe(
+	serving(Stream.fromEventListener<MessageEvent<ArrayBuffer>>(self, 'message'), parcel =>
+		Effect.sync(() => {
+			const levels = nib(parcel)
+			postMessage(levels, {transfer: Array.map(levels, Struct.get('buffer'))})
+		})
+	),
+	Layer.launch,
+	Effect.runFork
+)
