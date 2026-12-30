@@ -698,9 +698,7 @@ export class Fighter extends Body {
 		return {as, t: 0}
 	}
 
-	// Thrown out of what it did, off its feet, or dead.
-	suffer(blow: Struck) {
-		if (this.dead) return
+	private reaction(blow: Struck) {
 		if (!this.kind.foe) {
 			this.posture += blow.wear
 			this.rest = 1
@@ -711,6 +709,13 @@ export class Fighter extends Body {
 			this.taken = 0
 			if (!this.kind.foe) this.posture = 0
 		}
+		return as
+	}
+
+	// Thrown out of what it did, off its feet, or dead.
+	suffer(blow: Struck) {
+		if (this.dead) return
+		const as = this.reaction(blow)
 		const wasLying =
 			this.act.liesFlat ||
 			(this.act.def.lying && this.act.t >= 0.3 && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k)

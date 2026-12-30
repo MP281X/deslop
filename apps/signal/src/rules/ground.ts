@@ -690,11 +690,7 @@ export class Ground {
 		const sea = this.land.water(body.place.x, body.place.z)
 		if (body.alt <= 0 && body.place.y > sea + 0.08) {
 			this.adrift = 0
-			this.firm -= dt
-			if (this.firm <= 0) {
-				this.firm = 0.055
-				if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
-			}
+			this.rememberShore(dt)
 			return
 		}
 		// Shallow wadeable water (up to WADE = 0.85 m deep): keep walking/jumping without triggering deep-sea rescue.
@@ -713,6 +709,15 @@ export class Ground {
 			this.returnToLand()
 		} else if (this.adrift >= 0.69) {
 			this.returnToLand()
+		}
+	}
+
+	private rememberShore(dt: number) {
+		const body = this.body
+		this.firm -= dt
+		if (this.firm <= 0) {
+			this.firm = 0.055
+			if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
 		}
 	}
 

@@ -395,6 +395,24 @@ export class Input {
 		if (!this.runs) this.shiftPressed = false
 	}
 
+	private keyButton(event: KeyboardEvent) {
+		const press = HashMap.get(KEYS, event.code)
+		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'KeyC') return
+		event.preventDefault()
+		const down = event.type === 'keydown'
+		if (down === MutableHashSet.has(this.keys, event.code)) return
+		this.device = 'keys'
+		if (down && event.code === 'KeyC') {
+			this.walking = !this.walking
+			this.runsOn = false
+		}
+		if (down) MutableHashSet.add(this.keys, event.code)
+		else MutableHashSet.remove(this.keys, event.code)
+		Option.map(press, name => {
+			this.button(name, event.timeStamp, {down})
+		})
+	}
+
 	private key(event: KeyboardEvent) {
 		if (shortcut(event)) {
 			this.release()
@@ -419,21 +437,7 @@ export class Input {
 			}
 			return
 		}
-		const press = HashMap.get(KEYS, event.code)
-		if (Option.isNone(press) && !HashMap.has(WALK, event.code) && event.code !== 'KeyC') return
-		event.preventDefault()
-		const down = event.type === 'keydown'
-		if (down === MutableHashSet.has(this.keys, event.code)) return
-		this.device = 'keys'
-		if (down && event.code === 'KeyC') {
-			this.walking = !this.walking
-			this.runsOn = false
-		}
-		if (down) MutableHashSet.add(this.keys, event.code)
-		else MutableHashSet.remove(this.keys, event.code)
-		Option.map(press, name => {
-			this.button(name, event.timeStamp, {down})
-		})
+		this.keyButton(event)
 	}
 
 	private get moves() {

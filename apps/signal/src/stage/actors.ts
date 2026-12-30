@@ -112,7 +112,7 @@ export class Actors {
 				dressed.time = one.body.time
 				dressed.fade = 0
 				const look = ROSTER[one.body.kind.name].look
-				const support = one.body.dead && one.body.kind.foe ? this.cast.points(look) : Option.none<DataView>()
+				const support = this.support(one)
 				const pose = dressed.drapes.show(shiftOf(one, this.shift), line, support)
 				pose.colour = one.colour
 				pose.ink = one.ink
@@ -127,6 +127,12 @@ export class Actors {
 		this.paving.hear(line.events, line.now / 1000)
 		this.paving.show(line.now / 1000, {stays: stays.gate})
 		return clothSteps.count
+	}
+
+	private support(one: Standing) {
+		return one.body.dead && one.body.kind.foe
+			? this.cast.points(ROSTER[one.body.kind.name].look)
+			: Option.none<DataView>()
 	}
 
 	// What the nearest of a kind does to the ground round him.

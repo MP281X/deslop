@@ -491,6 +491,16 @@ export abstract class Body {
 		this.blade.spin.z -= dir.x * power * 0.8
 	}
 
+	private settled() {
+		return (
+			this.alt <= 0 &&
+			this.ground.along >= 0.995 &&
+			Math.abs(this.ground.ride) < 0.01 &&
+			(this.kind.glides || (this.feet.left.down && this.feet.right.down)) &&
+			exactHypot(this.velocity.x, this.velocity.z) < 0.05
+		)
+	}
+
 	step(dt: number, elapsed = dt, clock = this.clock) {
 		this.clock = clock
 		this.blade.remember()
@@ -508,13 +518,7 @@ export abstract class Body {
 			return
 		}
 		// Nothing of it moves by itself any more once settled on the ground.
-		const settled =
-			this.alt <= 0 &&
-			this.ground.along >= 0.995 &&
-			Math.abs(this.ground.ride) < 0.01 &&
-			(this.kind.glides || (this.feet.left.down && this.feet.right.down)) &&
-			exactHypot(this.velocity.x, this.velocity.z) < 0.05
-		if (this.dead && this.act.t >= this.act.def.rest && settled) {
+		if (this.dead && this.act.t >= this.act.def.rest && this.settled()) {
 			this.velocity.put(0, 0, 0)
 			this.gain.put(0, 0, 0)
 			this.act.t += dt

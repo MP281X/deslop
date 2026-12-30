@@ -435,14 +435,15 @@ export class Blade {
 	drop(dt: number) {
 		this.body.rig.chest.point(this.yoke, 0, this.body.rig.build.shoulderY, 0)
 		this.yokeBefore.set(this.yoke)
-		if (this.size.claw) {
-			if (!this.dropped) this.letGo()
-			this.gripSpeed.put(0, 0, 0)
-			this.spin.put(0, 0, 0)
-			this.body.feet.stand(dt)
-			this.openHands(dt)
-			return
-		}
+		if (!this.size.claw) this.dropWeapon(dt)
+		else if (!this.dropped) this.letGo()
+		this.gripSpeed.put(0, 0, 0)
+		this.spin.put(0, 0, 0)
+		this.body.feet.stand(dt)
+		this.openHands(dt)
+	}
+
+	private dropWeapon(dt: number) {
 		this.point()
 		if (!this.dropped) this.letGo()
 		this.a.sum(this.held, this.line, this.size.end)
@@ -459,10 +460,6 @@ export class Blade {
 		this.land(this.b, this.wasB, this.fallB, dt)
 		this.roll(dt)
 		this.held.sum(this.a, this.line, -this.size.end)
-		this.gripSpeed.put(0, 0, 0)
-		this.spin.put(0, 0, 0)
-		this.body.feet.stand(dt)
-		this.openHands(dt)
 	}
 
 	// Off the body, as long as it is, and not under the ground.

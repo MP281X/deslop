@@ -709,24 +709,28 @@ export class Foot {
 	}
 
 	// Up on its toe as far as the leg needs; out of reach it leaves the ground now.
-	private stretch(hip: Vec) {
+	private beyondReach(hip: Vec) {
 		const goes = this.gait.mode === 'go'
+		if (this.body.dead && this.body.act.def.lying && this.body.act.t > 0.45) {
+			this.dragIn(hip)
+			return
+		}
+		if (this.rests) {
+			this.wanted = this.high
+			return
+		}
+		this.launch(goes ? larger(0.1, (1 - this.stride) * this.gait.stride) : 0.22, {
+			height: (goes ? bySpeed(this.gait.pace, LIFT) : 0.07) * this.body.k,
+			trail: larger(this.tilt, 0.5)
+		})
+		this.plan.drop()
+	}
+
+	private stretch(hip: Vec) {
 		this.low = larger(this.wanted, 0)
 		this.high = this.body.act.on ? 68 * RAD : PITCH - this.slope
 		if (hip.distance(this.stand(this.place, this.high)) > this.reach) {
-			if (this.body.dead && this.body.act.def.lying && this.body.act.t > 0.45) {
-				this.dragIn(hip)
-				return
-			}
-			if (this.rests) {
-				this.wanted = this.high
-				return
-			}
-			this.launch(goes ? larger(0.1, (1 - this.stride) * this.gait.stride) : 0.22, {
-				height: (goes ? bySpeed(this.gait.pace, LIFT) : 0.07) * this.body.k,
-				trail: larger(this.tilt, 0.5)
-			})
-			this.plan.drop()
+			this.beyondReach(hip)
 			return
 		}
 		for (const _ of HALVINGS) {

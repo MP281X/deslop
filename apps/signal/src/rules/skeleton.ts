@@ -472,12 +472,18 @@ export class Arm {
 		this.shape(this.claws ? this.back.put(0, 0, 1).turn(turn) : blade, dt)
 	}
 
-	private recordOut(chest: Quat) {
+	private bendDirection() {
 		this.line.difference(this.hand.at, this.shoulder).unit()
 		const now = this.inner.difference(this.fore.at, this.shoulder)
 		now.add(this.line, -now.dot(this.line))
-		if (now.length() < 0.01) return
+		if (now.length() < 0.01) return false
 		now.unit()
+		return true
+	}
+
+	private recordOut(chest: Quat) {
+		if (!this.bendDirection()) return
+		const now = this.inner
 		this.wish.set(now)
 		this.out.unturned(chest, now)
 	}
@@ -488,11 +494,8 @@ export class Arm {
 			this.outBefore.set(this.out)
 			this.outMost = 24 * dt
 		}
-		this.line.difference(this.hand.at, this.shoulder).unit()
-		const now = this.inner.difference(this.fore.at, this.shoulder)
-		now.add(this.line, -now.dot(this.line))
-		if (now.length() < 0.01) return
-		now.unit()
+		if (!this.bendDirection()) return
+		const now = this.inner
 		const was = this.was.turned(chest, this.outBefore)
 		was.add(this.line, -was.dot(this.line))
 		if (was.length() > 0.05) {
