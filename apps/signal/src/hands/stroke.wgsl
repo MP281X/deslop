@@ -50,13 +50,19 @@ fn life(o: Pen) -> vec4f {
 	if (o.brush.x > 0.) { return life(o); }
 	let u = o.at.x; let seed = o.a.z; let rough = o.a.w; var d: f32;
 	if (rough < 0.) {
-        // One tapered silhouette. Its keyline follows the union, never the interior join.
-        let y=abs(o.at.y);
-        let back=o.a.x-u;
-        let shaft=max(max(-u,back*-1.+6.),y-(.7+.065*u));
-        let head=max((y-.68*back)*.83,(back-9.-.39*y)*.93);
-        d=min(shaft,head);
-    } else if (rough == 0) { d = length(vec2f(u - clamp(u, 0, o.a.x), o.at.y)) - o.a.y * (.93 + .1 * wave(u * .4 + 3)); }
+		// Press at the heel and lift to a fine point. The small seal sits beyond the target end.
+		let t = o.at.z;
+		let width = o.a.y * .78 * (1. - t) * (.68 + .72 * sin(t * 3.14)) + .34 * (wave(u * .65) - .5);
+		let stroke = max(abs(o.at.y) - width, max(-u + .55 * o.at.y, u - o.a.x));
+		let tip = select(-5.4, o.a.x + 5.4, u32(o.b.x) == RED);
+		let seal = length(vec2f(u - tip, o.at.y)) - 3.45;
+		let edge = min(stroke, seal);
+		let colour = select(pigment(BLACK), pigment(u32(o.b.x)), seal < stroke);
+		let fill = clamp(.5 - edge * glass.z, 0., 1.);
+		let hair = .86 * clamp(.5 - (edge - o.b.z) * glass.z, 0., 1.);
+		let light = hair * (1. - fill);
+		return vec4f(colour * fill + pigment(BONE) * light, fill + light);
+	} else if (rough == 0) { d = length(vec2f(u - clamp(u, 0, o.a.x), o.at.y)) - o.a.y * (.93 + .1 * wave(u * .4 + 3)); }
 	else {
 		// presses down, eases off, and its two sides never agree
 		let along = o.at.z * o.b.w; let press = .74 + .34 * sin(3.1 * pow(clamp(o.at.z * .94 + .05, 0, 1), .7)) - .2 * o.at.z; let side = sign(o.at.y); let w = o.a.y * (press + .5 * (wave(along * .05 + seed * 3.1 + side * 5) - .5) + .07 * (wave(along * .4 + seed + side * 9) - .5));

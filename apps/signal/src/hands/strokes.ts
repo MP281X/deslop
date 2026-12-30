@@ -25,7 +25,7 @@ export type Stroke = {
 	readonly rim: number
 	readonly seed: number
 	readonly start: number
-	// How ragged its ends are, 0 is round, -1 selects a single arrow silhouette.
+	// How ragged its ends are, 0 is round, -1 selects the hook brush and seal.
 	readonly tear: number
 	readonly to: Dot
 }
