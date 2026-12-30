@@ -17,7 +17,8 @@ Effect.gen(function* () {
 	watch.opens('start')
 	const opening = yield* startOpening()
 	addEventListener('error', event => {
-		opening.fault(event.message)
+		// One of a worker comes here without its cause. Whoever made the worker has heard it too, and makes another.
+		if (Predicate.isNotNullish(event.error)) opening.fault(event.message)
 		watch.fault(Cause.die(event.error ?? event.message))
 	})
 	addEventListener('unhandledrejection', event => {
