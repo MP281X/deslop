@@ -166,23 +166,37 @@ export class Ribbon extends Knots {
 		}
 		this.pinStart()
 		const rub = air.slack * 0.9
-		const rises = this.tied ? 0 : this.rises(body)
 		const floor = {l: 3}
 		while (floor.l <= LAST3) {
-			this.lay(floor.l)
-			this.clampGround(floor.l, body.rig.low(this.knot) + (rises * floor.l) / LAST3 + 0.02, rub)
+			this.rest(floor.l, body, rub)
 			floor.l += 3
 		}
 	}
 
-	private lay(j: number) {
-		this.knot.put(f32(this.points, j), 0, f32(this.points, j + 2))
+	// On the ground he stands on, and on the hill where it comes up over that. A link the hill would tear hangs from the
+	// knot before.
+	private rest(j: number, body: Body, rub: number) {
+		const low = this.beneath(j, body)
+		if (f32(this.points, Number.increment(j)) >= low) return
+		this.clampGround(j, low, rub)
+		if (this.tied) return
+		const link = (this.length / LAST) * 1.04
+		const up = low - f32(this.points, j - 2)
+		const x = this.knot.x - f32(this.points, j - 3)
+		const z = this.knot.z - f32(this.points, Number.decrement(j))
+		if (x * x + up * up + z * z <= link * link) return
+		this.points[j] = f32(this.points, j - 3)
+		this.points[j + 2] = f32(this.points, Number.decrement(j))
+		this.points[Number.increment(j)] = larger(f32(this.points, j - 2) - link, this.beneath(j, body))
 	}
 
-	// A loose end reaches past the slope he stands on: how far the hill there comes up over it.
-	private rises(body: Body) {
-		this.lay(LAST3)
-		return larger(0, body.ground.beneath(this.knot.x, this.knot.z) - body.rig.low(this.knot))
+	private beneath(j: number, body: Body) {
+		this.lay(j)
+		return larger(body.rig.low(this.knot), body.land.ground(this.knot.x, this.knot.z)) + 0.02
+	}
+
+	private lay(j: number) {
+		this.knot.put(f32(this.points, j), 0, f32(this.points, j + 2))
 	}
 
 	private pinStart() {

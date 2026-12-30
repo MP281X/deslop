@@ -773,7 +773,7 @@ describe('five physical surfaces and combat-neutral fade', () => {
 	})
 })
 
-it.each([-0.4, 0, 0.4])('never brakes with both feet ahead of the hips, on a grade of %s', grade => {
+it.each([-0.4, 0, 0.4])('brakes without both feet ahead of the hips or a foot that jumps, on a grade of %s', grade => {
 	function slope(_x: number, z: number) {
 		return z * grade
 	}
@@ -781,9 +781,11 @@ it.each([-0.4, 0, 0.4])('never brakes with both feet ahead of the hips, on a gra
 	const input = new ActorInput()
 	forRange(0, 6 * HZ, tick => {
 		input.z = tick % 240 < 120 ? RUN : 0.3
-		hero.game.step([input])
-		if (hero.me.velocity.z < 0.6) return
 		const [a, b] = hero.me.rig.legs
+		const was = [new Vec().set(a.foot.at), new Vec().set(b.foot.at)] as const
+		hero.game.step([input])
+		assert.isBelow(Number.max(was[0].distance(a.foot.at), was[1].distance(b.foot.at)), 0.24)
+		if (hero.me.velocity.z < 0.6) return
 		assert.isBelow(Number.min(a.foot.at.z, b.foot.at.z) - hero.me.rig.pelvis.at.z, 0.03)
 	})
 })

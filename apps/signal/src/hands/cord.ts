@@ -13,7 +13,7 @@ const PER = 8
 // Corners of all ropes together: a rope takes 372, and eight friends play.
 const MOST = 3072
 // Seconds in which the whip is out.
-const OUT = 0.1
+const OUT = 0.06
 // How much of the grip on the hold is lost each second once he has let go.
 const LOOSENS = 2.2
 // The rope of who has no colour.
