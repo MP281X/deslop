@@ -1,6 +1,6 @@
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
-import {exactAtan2, exactCos, exactSin} from './exact.ts'
+import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
@@ -141,7 +141,7 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 
 function slopeAt(land: Watershed, u: number, v: number) {
 	return (
-		Math.hypot(
+		exactHypot(
 			land.read(u + 1.5, v, 'bed') - land.read(u - 1.5, v, 'bed'),
 			land.read(u, v + 1.5, 'bed') - land.read(u, v - 1.5, 'bed')
 		) / 3
