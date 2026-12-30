@@ -170,6 +170,10 @@ function drawRow(
 			const colour = active ? WHITE : INK
 			const labelWidth = textWidth(item.word, unit)
 			const side = smaller(19, wide - labelWidth - 12)
+			if (side < 15) {
+				centred(pen, item.word, {x: middle, y: target[1] + target[3] / 2 - 2 - 3 * unit}, {colour, unit})
+				return
+			}
 			const x = middle - (side + 5 + labelWidth) / 2
 			const y = target[1] + target[3] / 2 - 2
 			icon(pen, item.icon, {x, y: y - side / 2}, {ink: colour, paper: active ? RED : WHITE, size: side})
@@ -384,13 +388,27 @@ export class DevTab implements DevSheet {
 			Array.forEach(sky, (slider, i) => slider.draw(pen, cell(plan.weather, sky.length, i, 6), plan.unit))
 
 			const [left, top, width, height] = plan.tools
-			const pitch = height / 3
+			const pitch = height / plan.lines
 			centred(pen, 'ENEMY AI', {x: left + width / 2, y: top - 13}, {colour: RED, unit: plan.unit})
 			const strip: Rect = [left, top, width, pitch]
 			torn(pen, [left, top, width, pitch - 4], INK)
 			drawRow(pen, this.stances(), modes, strip, plan.unit, {segmented: true})
-			drawRow(pen, this.tools(), buttons, [left, top + pitch, width, pitch], plan.unit, {segmented: false})
-			drawRow(pen, places, destinations, [left, top + pitch * 2, width, pitch], plan.unit, {segmented: false})
+			const columns = plan.lines === 4 ? 2 : 4
+			pipe(
+				this.tools(),
+				Array.chunksOf(columns),
+				Array.forEach((row, index) => {
+					drawRow(
+						pen,
+						row,
+						Array.drop(buttons, index * columns),
+						[left, top + Number.increment(index) * pitch, width, pitch],
+						plan.unit,
+						{segmented: false}
+					)
+				})
+			)
+			drawRow(pen, places, destinations, [left, top + height - pitch, width, pitch], plan.unit, {segmented: false})
 		}
 	}
 

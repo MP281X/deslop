@@ -3,11 +3,13 @@ import {Array, Number, Option, Predicate} from 'effect'
 
 import type {Edges} from '#hands/glass.ts'
 import {Lens} from '#hands/lens.ts'
+import type {Standing} from '#hands/subject.ts'
 import {INK, WEIGHT, WHITE} from '#menu/ink.ts'
 import type {Land} from '#rules/land.ts'
 import {BODY_RADIUS} from '#rules/land.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
+import {Vec} from '#rules/vector.ts'
 import type {FriendsSession} from '#stage/play.ts'
 
 const STONE = '#299aff'
@@ -81,6 +83,10 @@ function material(solid: Solid) {
 export class Shapes {
 	readonly canvas = document.createElement('canvas')
 	private readonly g = this.canvas.getContext('2d')
+	private readonly remote = new WeakMap<
+		Standing['body'],
+		{readonly root: Vec; readonly time: number; readonly tip: Vec}
+	>()
 	private readonly shade = this.g?.fill.bind(this.g)
 
 	constructor() {
@@ -216,6 +222,23 @@ export class Shapes {
 		})
 	}
 
+	// Remote friends play interpolated weapon bones, not simulated blades.
+	// Sweep between adjacent displayed poses without changing the fighter.
+	private edge(one: Standing) {
+		if (one.nth === 0 || one.body.kind.foe) {
+			return {before: one.body.tipBefore, grip: one.body.rootBefore, root: one.body.blade.root, tip: one.body.blade.tip}
+		}
+
+		const root = one.body.rig.weapon.point(new Vec(), 0, one.body.rig.build.weapon.from, 0)
+		const tip = one.body.rig.weapon.point(new Vec(), 0, one.body.rig.build.weapon.to, 0)
+		const prior = this.remote.get(one.body)
+		this.remote.set(one.body, {root, time: one.body.time, tip})
+		if (Predicate.isUndefined(prior) || one.body.time - prior.time > 0.1 || prior.root.distance(root) > 2) {
+			return {before: tip, grip: root, root, tip}
+		}
+		return {before: prior.tip, grip: prior.root, root, tip}
+	}
+
 	private paint(session: FriendsSession, lens: Lens) {
 		Array.forEach(session.standing(), one => {
 			if (Predicate.isNull(this.g)) return
@@ -238,12 +261,13 @@ export class Shapes {
 			this.g.lineWidth = 2
 			this.g.stroke(hull)
 			const bites = one.body.fast > 0
-			const root = lens.project(one.body.blade.root)
-			const tip = lens.project(one.body.blade.tip)
+			const edge = this.edge(one)
+			const root = lens.project(edge.root)
+			const tip = lens.project(edge.tip)
 			this.g.beginPath()
 			if (bites) {
-				const before = lens.project(one.body.tipBefore)
-				const grip = lens.project(one.body.rootBefore)
+				const before = lens.project(edge.before)
+				const grip = lens.project(edge.grip)
 				if (before.far > 0.05 && grip.far > 0.05 && root.far > 0.05 && tip.far > 0.05) {
 					this.g.moveTo(grip.x, grip.y)
 					this.g.lineTo(before.x, before.y)
