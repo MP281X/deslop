@@ -14,6 +14,8 @@ import {Quat, Vec} from './vector.ts'
 const G = 9.81
 // Lean of the trunk in degrees, height of the hips, how far they bob, and how far hips and chest turn, by speed.
 const LEAN: Curve = [1, 5, 9, 13, 17, 30, 34]
+// With the blade on the shoulder the trunk stands taller, so a walk leans in by more.
+const CARRIED: Curve = [9, 14, 17, 19, 20, 30, 34]
 const HIGH: Curve = [-0.05, -0.045, -0.05, -0.05, -0.05, -0.09, -0.1]
 const BOB: Curve = [0.006, 0.014, 0, -0.018, -0.028, -0.03, -0.03]
 const HIPS: Curve = [3, 6, 8, 11, 13, 14, 15]
@@ -442,9 +444,10 @@ export class Bearing {
 		const c = exactCos(this.body.yaw)
 		const flat = exactHypot(this.body.velocity.x, this.body.velocity.z)
 		const forward = (this.body.velocity.x * s + this.body.velocity.z * c) / (flat === 0 ? 1 : flat)
+		const curve = this.body.kind.foe ? LEAN : CARRIED
 		const runs = this.body.act.on
 			? 0
-			: bySpeed(this.body.feet.pace, LEAN) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
+			: bySpeed(this.body.feet.pace, curve) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
 		const grade =
 			flat > 0.2 && !this.body.act.on && this.body.alt <= 0 && !this.body.kind.foe
 				? (this.body.velocity.x * this.body.ground.rail.x + this.body.velocity.z * this.body.ground.rail.z) / flat
