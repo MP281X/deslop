@@ -1,6 +1,6 @@
 import {Array, Function, Number, Option, Predicate, String, Tuple, pipe} from 'effect'
 
-import {topPass} from './bench.ts'
+import {PASS_WORDS, topPass} from './bench.ts'
 import type {Result} from './bench.ts'
 
 import {ROSTER} from '#figure/roster.ts'
@@ -14,13 +14,17 @@ import type {Pen, Point} from '#menu/pen.ts'
 import {cell} from '#menu/plans.ts'
 import type {Plan} from '#menu/plans.ts'
 import type {DevSheet} from '#menu/sheet.ts'
+import {GPU_PASSES} from '#render/chip-clock.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import type {EnemyName} from '#rules/body.ts'
 import type {LandPlace} from '#rules/land.ts'
 import {forRange, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
+import {BUDGET} from '#stage/cadence.ts'
 
-const BUDGET = 1000 / 120
+const PASS_LINES = ['PASS', 'P50', 'P99', 'MEAN'] as const
+// Pixels below the places for the passes of the graphics chip.
+const PASS_ROOM = 58
 const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
 
 export type AdminSnapshot = {
@@ -438,20 +442,34 @@ export class DevTab implements DevSheet {
 
 	private drawResults(pen: Pen, plan: Plan) {
 		const [x, y, w, h] = plan.results
-		const rowPitch = (h - 18) / Number.increment(this.snapshot.results.length)
+		const rowPitch = (h - PASS_ROOM) / Number.increment(this.snapshot.results.length)
 		const unit = smaller(smaller(plan.unit, rowPitch / 9), w / 200)
 		const headUnit = unit * 0.92
 		Array.forEach(this.snapshot.results, (result, rowIdx) => {
 			drawResultRow(pen, result, plan.results, {headUnit, rowIdx, unit, x, y: y + Number.increment(rowIdx) * rowPitch})
 		})
 		Option.map(Array.last(this.snapshot.results), summary => {
-			const label = `PASSES  SHAD ${metricText(summary.passes.shadow)}  PROB ${metricText(summary.passes.probes)}  REFL ${metricText(summary.passes.reflection)}  MAIN ${metricText(summary.passes.main)}  POST ${metricText(summary.passes.post)}`
-			centred(
-				pen,
-				label,
-				{x: plan.wide / 2, y: y + h - 15},
-				{colour: TEAL, unit: smaller(headUnit, w / textWidth(label, 1))}
-			)
+			const column = w / Number.increment(GPU_PASSES.length)
+			const size = smaller(headUnit, column / textWidth('SCENE ', 1))
+			Array.forEach(PASS_LINES, (line, nth) => {
+				const at = y + h - PASS_ROOM + 4 + nth * 13
+				pen.write(line, x, at, {colour: TEAL, unit: size, width: 1.15})
+				Array.forEach(GPU_PASSES, (name, i) => {
+					const pass = summary.passes[name]
+					const words = {
+						MEAN: metricText(pass.mean),
+						P50: metricText(pass.p50),
+						P99: metricText(pass.p99),
+						PASS: PASS_WORDS[name]
+					}
+					pen.write(words[line], x + (i + 2) * column, at, {
+						colour: line === 'P99' && pass.budget > 1 ? RED : TEAL,
+						right: true,
+						unit: size,
+						width: 1.15
+					})
+				})
+			})
 		})
 	}
 }

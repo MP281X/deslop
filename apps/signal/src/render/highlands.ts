@@ -2,6 +2,7 @@ import {Array, MutableHashMap, Number, Option, Order, Predicate, Record, Struct,
 
 import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
+import {Count, Held} from './meter.ts'
 
 import type {Country, Feature} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
@@ -9,6 +10,7 @@ import {KIT} from '#rules/sites.ts'
 import {Way} from '#rules/solid.ts'
 import type {Site} from '#rules/watershed.ts'
 import {distanceToRoad, FIELD, PITCH, scatter} from '#rules/watershed.ts'
+import {Step} from '#stage/watch.ts'
 
 // Every child covers exactly one quarter of a parent's samples. Odd
 // vertices move onto the parent's diagonal before the coarser tile replaces
@@ -22,6 +24,8 @@ const ROOT = 4
 const HORIZON = 720
 const SIDE = CELLS * PITCH
 const RANGE = Math.ceil(HORIZON / (SIDE * ROOT))
+// Instances of grass on a whole tile.
+const BLADES = Number.decrement(CELLS * 26)
 
 const byDistance = Order.mapInput(Number.Order, (tile: Tile) => tile.distance)
 const byRing = Order.mapInput(
@@ -116,29 +120,38 @@ class PropBucket {
 	farCount = 0
 	near = 0
 	total = 0
+	// Wanted in this picture, but the buffer was full.
+	dropped = 0
 
 	constructor(engine: Engine) {
 		this.data = new Float32Array(2048 * STRIDE)
 		this.farData = new Float32Array(2048 * STRIDE)
 		this.buffer = engine.device.createBuffer({
+			label: Held.Prop,
 			size: this.data.byteLength,
 			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
 		})
-		engine.stats.addBuffer(this.buffer.size)
 	}
 
 	reset() {
 		this.nearCount = 0
 		this.farCount = 0
+		this.dropped = 0
 	}
 
 	add(values: readonly number[], options: {readonly near: boolean}) {
 		if (options.near) {
-			if (this.nearCount >= 2048) return
+			if (this.nearCount >= 2048) {
+				this.dropped += 1
+				return
+			}
 			this.data.set(values, this.nearCount * STRIDE)
 			this.nearCount += 1
 		} else {
-			if (this.farCount >= 2048) return
+			if (this.farCount >= 2048) {
+				this.dropped += 1
+				return
+			}
 			this.farData.set(values, this.farCount * STRIDE)
 			this.farCount += 1
 		}
@@ -149,14 +162,14 @@ class PropBucket {
 		if (keepFar > 0) {
 			this.data.set(this.farData.subarray(0, keepFar * STRIDE), this.nearCount * STRIDE)
 		}
+		this.dropped += this.farCount - keepFar
 		this.near = this.nearCount
 		this.total = this.nearCount + keepFar
 		if (this.total > 0) queue.writeBuffer(this.buffer, 0, this.data, 0, this.total * STRIDE)
 	}
 
-	destroy(engine: Engine) {
+	destroy() {
 		this.buffer.destroy()
-		engine.stats.addBuffer(-this.buffer.size)
 	}
 }
 
@@ -490,9 +503,12 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		const i = k + Math.floor(k / CELLS)
 		indices.set([i, i + 26, i + 27, i, i + 27, Number.increment(i)], k * 6)
 	})
-	const order = device.createBuffer({size: indices.byteLength, usage: GPUBufferUsage.INDEX + GPUBufferUsage.COPY_DST})
+	const order = device.createBuffer({
+		label: Held.Terrain,
+		size: indices.byteLength,
+		usage: GPUBufferUsage.INDEX + GPUBufferUsage.COPY_DST
+	})
 	device.queue.writeBuffer(order, 0, indices)
-	engine.stats.addBuffer(order.size)
 
 	const buckets: PropBuckets = {
 		arch: new PropBucket(engine),
@@ -543,10 +559,10 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	const wind = new GuidingWind()
 	const sprayData = new Float32Array(160 * 4)
 	const sprayBuf = device.createBuffer({
+		label: Held.Prop,
 		size: sprayData.byteLength,
 		usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
 	})
-	engine.stats.addBuffer(sprayBuf.size)
 	const sprayCount = {n: 0}
 
 	function distance(x: number, z: number, size: number) {
@@ -588,10 +604,12 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				const buffer =
 					spare?.buffer ??
 					device.createBuffer({
+						label: Held.Terrain,
 						size: values.byteLength + water.byteLength,
 						usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX + GPUBufferUsage.INDEX
 					})
-				if (Predicate.isUndefined(spare)) engine.stats.addBuffer(buffer.size)
+				engine.meter.add(Count.TilesGenerated, 1)
+				if (Predicate.isNotUndefined(spare)) engine.meter.add(Count.TilesReused, 1)
 				const surface = elevation(country, values, x, z, step)
 				device.queue.writeBuffer(buffer, 0, values)
 				const state = {count: 0}
@@ -623,7 +641,13 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		)
 		tile.last = eye.tick
 		if (d < 48) shade[shade.length] = tile
-		if (!visible(a + size / 2, b + size / 2, size * 0.72)) return
+		const blades = d < MEADOW ? BLADES : 0
+		if (!visible(a + size / 2, b + size / 2, size * 0.72)) {
+			engine.meter.add(Count.TilesCulled, 1)
+			engine.meter.add(Count.GrassCulled, blades)
+			return
+		}
+		engine.meter.add(Count.TilesDrawn, 1)
 		terrain[terrain.length] = tile
 		tile.distance = d
 		if (tile.waterCount > 0) rivers[rivers.length] = tile
@@ -637,6 +661,8 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		const end = smaller(CELLS, Math.ceil((localZ + MEADOW) / (PITCH * step)))
 		tile.first = start * 26
 		tile.count = Number.decrement((end - start) * 26)
+		engine.meter.add(Count.GrassDrawn, tile.count)
+		engine.meter.add(Count.GrassCulled, blades - tile.count)
 		const farBand = d < 28 ? grassMid : grassFar
 		const band = d < 16 ? grassNear : farBand
 		band[band.length] = tile
@@ -656,13 +682,10 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		destroy() {
 			for (const tile of [...bank, ...MutableHashMap.values(cache)]) {
 				tile.buffer.destroy()
-				engine.stats.addBuffer(-tile.buffer.size)
 			}
-			for (const b of allBuckets) b.destroy(engine)
+			for (const b of allBuckets) b.destroy()
 			sprayBuf.destroy()
-			engine.stats.addBuffer(-sprayBuf.size)
 			order.destroy()
-			engine.stats.addBuffer(-order.size)
 		},
 		draw(pass: GPURenderPassEncoder, programs: HighlandsPrograms) {
 			pass.setIndexBuffer(order, 'uint16')
@@ -761,15 +784,19 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			}
 			wind.step(journey, country, eye, (site, d, lit) => {
 				const near = d < 77
+				const a = Math.floor(site.x / FIELD)
+				const b = Math.floor(site.z / FIELD)
 				if (!near && !visible(site.x, site.z, 34)) return
-				const field = country.field(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
+				const field = country.field(a, b)
 				for (const item of field.features) addMasonry(item, {lit, near})
 			})
+			engine.meter.mark(Step.Props)
 			const i = Math.floor(x / (SIDE * ROOT))
 			const j = Math.floor(z / (SIDE * ROOT))
 			forRange(i - RANGE, Number.increment(i + RANGE), a =>
 				forRange(j - RANGE, Number.increment(j + RANGE), b => patch(a * CELLS * ROOT, b * CELLS * ROOT, ROOT, visible))
 			)
+			engine.meter.mark(Step.Terrain)
 
 			if (larger(Math.abs(x), Math.abs(z)) < 190) limestone(buckets.bed)
 			const u = Math.floor(x / FIELD)
@@ -780,7 +807,11 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				const d = distance(a * FIELD, b * FIELD, FIELD)
 				if (d > 280) return
 				const near = d < 52
-				if (!near && !visible(a * FIELD + 20, b * FIELD + 20, 38)) return
+				if (!near && !visible(a * FIELD + 20, b * FIELD + 20, 38)) {
+					// What stands in a field nobody has surveyed yet is not counted: that would build it.
+					engine.meter.add(Count.PropsCulled, country.surveyed(a, b)?.features.length ?? 0)
+					return
+				}
 				const field = country.field(a, b)
 				const site = country.map.gorgeAt(a * FIELD + 20, b * FIELD + 20)
 				if (Predicate.isNotUndefined(site) && Math.floor(site.x / FIELD) === a && Math.floor(site.z / FIELD) === b) {
@@ -827,15 +858,23 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				sprayCount.n += emit.length / 4
 			}
 
-			for (const b of allBuckets) b.flush(device.queue)
+			for (const b of allBuckets) {
+				b.flush(device.queue)
+				engine.meter.add(Count.PropsDrawn, b.total)
+				engine.meter.add(Count.PropsDropped, b.dropped)
+			}
 			if (sprayCount.n > 0) device.queue.writeBuffer(sprayBuf, 0, sprayData, 0, sprayCount.n * 4)
+			engine.meter.mark(Step.Props)
 
 			MutableHashMap.forEach(cache, (slot, key) => {
 				if (eye.tick - slot.last > 120) {
 					MutableHashMap.remove(cache, key)
 					bank[bank.length] = slot
+					engine.meter.add(Count.TilesEvicted, 1)
 				}
 			})
+			engine.meter.keeps({live: MutableHashMap.size(cache), spare: bank.length})
+			engine.meter.mark(Step.Terrain)
 			return larger(Math.abs(x), Math.abs(z)) < 190
 		}
 	}

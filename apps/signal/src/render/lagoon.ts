@@ -8,6 +8,7 @@ import {readGrove, uploadGrove} from './grove.ts'
 import {highlands} from './highlands.ts'
 import hills from './highlands.wgsl?raw'
 import lagoon from './lagoon.wgsl?raw'
+import {Held} from './meter.ts'
 import {ridges} from './ridges.ts'
 import sketchbook from './sketchbook.wgsl?raw'
 
@@ -236,9 +237,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		],
 		{concurrency: 'unbounded'}
 	)
-	const memory = {buffers: 0, textures: 0}
 	const grove = uploadGrove(device, groveParts)
-	memory.buffers += grove.bytes
 	const stream = highlands(engine, asset.country, grove)
 	const close = {cove: true}
 	const uploadSheet = Effect.fnUntraced(function* (image: Blob | OffscreenCanvas) {
@@ -246,18 +245,17 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const [first] = chain
 		const atlas = device.createTexture({
 			format: 'rgba8unorm',
+			label: Held.Atlas,
 			mipLevelCount: chain.length,
 			size: [first.width, first.height],
 			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
 		})
 		Array.forEach(chain, (source, mipLevel) => {
 			device.queue.copyExternalImageToTexture({source}, {mipLevel, texture: atlas}, [source.width, source.height])
-			memory.textures += source.width * source.height * 4
 		})
 		return atlas
 	})
 	const nib = brushwork(device, plates)
-	memory.textures += nib.bytes
 	const [atlas, strokes] = yield* Effect.all([uploadSheet(new Blob([asset.image])), uploadSheet(nib.atlas)], {
 		concurrency: 'unbounded'
 	})
@@ -266,7 +264,6 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		size: environment.words.byteLength,
 		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
 	})
-	memory.buffers += environment.words.byteLength
 	const bind = device.createBindGroup({
 		entries: [
 			{binding: 0, resource: atlas.createView()},
@@ -277,9 +274,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		layout
 	})
 	function upload(part: typeof asset.terrain) {
-		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX)
-		const indices = shape(device, part.indices, GPUBufferUsage.INDEX)
-		memory.buffers += vertices.size + indices.size
+		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Terrain)
+		const indices = shape(device, part.indices, GPUBufferUsage.INDEX, Held.Terrain)
 		return {
 			destroy() {
 				vertices.destroy()
@@ -293,17 +289,15 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			}
 		}
 	}
-	const edges = shape(device, ridges(asset.terrain, asset.ridges), GPUBufferUsage.VERTEX)
-	memory.buffers += edges.size
+	const edges = shape(device, ridges(asset.terrain, asset.ridges), GPUBufferUsage.VERTEX, Held.Terrain)
 	const terrain = upload(asset.terrain)
 	const cards = upload(asset.foliage)
 	const curtain = upload(asset.falls)
-	engine.stats.addBuffer(memory.buffers)
-	engine.stats.addTexture(memory.textures)
 	function sheet(width: number, height: number) {
 		function target(format: GPUTextureFormat, scale = 1) {
 			return device.createTexture({
 				format,
+				label: Held.Target,
 				size: [Math.ceil(width / scale), Math.ceil(height / scale)],
 				usage: GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 			})
@@ -324,11 +318,9 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			})),
 			layout: proof
 		})
-		const bytes = width * height * 24 + glow.width * glow.height * 4
-		engine.stats.addTexture(bytes)
 		return {
 			begin(encoder: GPUCommandEncoder, stamp: Pick<GPURenderPassDescriptor, 'timestampWrites'>) {
-				return encoder.beginRenderPass({
+				return engine.meter.pass(encoder, {
 					...stamp,
 					colorAttachments: Array.map([paper, contour, details, range, dye], texture => ({
 						loadOp: 'clear' as const,
@@ -344,7 +336,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				})
 			},
 			bleed(encoder: GPUCommandEncoder, frame: GPUBindGroup, stamp: Pick<GPURenderPassDescriptor, 'timestampWrites'>) {
-				const pass = encoder.beginRenderPass({
+				const pass = engine.meter.pass(encoder, {
 					...stamp,
 					colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: glow.createView()}]
 				})
@@ -356,7 +348,6 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			},
 			destroy() {
 				for (const texture of pages) texture.destroy()
-				engine.stats.addTexture(-bytes)
 			},
 			group,
 			height,
@@ -372,8 +363,6 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			stream.destroy()
 			grove.destroy()
 			for (const item of [terrain, cards, curtain, atlas, strokes, nib.texture, tracks, edges]) item.destroy()
-			engine.stats.addBuffer(-memory.buffers)
-			engine.stats.addTexture(-memory.textures)
 		},
 		mirror(pass) {
 			device.queue.writeBuffer(tracks, 0, environment.words)

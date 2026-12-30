@@ -1,25 +1,31 @@
 // Sweep the authored views and send cuts through the same input lane as a thumb.
-import {Array, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
-import type {ChipBatch} from '#render/chip-clock.ts'
+import {GPU_PASSES, eachPass} from '#render/chip-clock.ts'
+import type {ChipBatch, GpuPass} from '#render/chip-clock.ts'
 import type {LandPlace} from '#rules/land.ts'
 import {forRange, f64, larger, mostOf} from '#rules/math.ts'
 import {ActorInput, Word} from '#rules/wire.ts'
-import {cadence} from '#stage/cadence.ts'
+import {BUDGET, cadence} from '#stage/cadence.ts'
+import {passStats} from '#stage/watch.ts'
+import type {PassStats} from '#stage/watch.ts'
 
 const SETTLE = 1000
 const MEASURE = 2500
+export const PASS_WORDS: Readonly<Record<GpuPass, string>> = {
+	bloom: 'BLOOM',
+	impression: 'PRINT',
+	movingShadow: 'MOVE',
+	reflection: 'REFL',
+	scene: 'SCENE',
+	skin: 'SKIN',
+	staticShadow: 'SHADE'
+}
 
 export const GpuSource = Schema.Literals(['chip', 'none', 'wall'])
 const BenchPhase = Schema.Literals(['done', 'measure', 'settle'])
 
-export type PassBreakdown = {
-	readonly main: number
-	readonly post: number
-	readonly probes: number
-	readonly reflection: number
-	readonly shadow: number
-}
+export type PassBreakdown = Readonly<Record<GpuPass, PassStats>>
 
 export type SoundSummary = {
 	readonly nodes: number
@@ -29,15 +35,23 @@ export type SoundSummary = {
 }
 
 export type PictureCost = {
+	// What this picture asked of the graphics chip, and the steps of the processor.
+	readonly figures: Readonly<Record<string, number>>
 	// Wall-time GPU completion fallback in ms (< 0 when unavailable).
 	readonly graphics: number
+	// Megabytes the graphics chip holds, by what they are for.
+	readonly memory: Readonly<Record<string, number>>
 	readonly sound: {readonly nodes: number; readonly voices: number}
 	readonly work: number
 }
 
 export type Result = ReturnType<typeof cadence> & {
+	// The middle and the worst picture of each figure, and the memory held at the end.
+	readonly figures: Readonly<Record<string, number>>
 	// Pictures a second that the screen can show.
 	readonly goal: number
+	// Pictures the graphics chip needed more than 8.33 ms for.
+	readonly gpuOver: number
 	readonly gpuSource: typeof GpuSource.Type
 	// Milliseconds of the graphics chip for the middle picture (hardware timestamps when available, else -1).
 	readonly graphics: number
@@ -60,39 +74,60 @@ export type Course = {
 }
 type Row = {
 	readonly chips: number[]
+	readonly figures: Record<string, number[]>
 	readonly gaps: number[]
 	readonly graphics: number[]
-	readonly main: number[]
-	readonly post: number[]
-	readonly probes: number[]
-	readonly reflection: number[]
-	readonly shadow: number[]
+	memory: Readonly<Record<string, number>>
+	readonly passes: Readonly<Record<GpuPass, number[]>>
 	readonly soundNodes: number[]
 	readonly soundVoices: number[]
 	tail: number
 	readonly works: number[]
 }
 
+// The pass that cost a stop the most in all, by its middle picture. A shadow redrawn once does not lead.
 export function topPass(passes: PassBreakdown): Option.Option<{readonly ms: number; readonly name: string}> {
-	const best = Array.reduce(
-		[
-			['MAIN', passes.main],
-			['SHAD', passes.shadow],
-			['POST', passes.post],
-			['REFL', passes.reflection],
-			['PROB', passes.probes]
-		] as const,
-		{ms: -1, name: ''},
-		(acc, entry) => (entry[1] > acc.ms ? {ms: entry[1], name: entry[0]} : acc)
+	return pipe(
+		GPU_PASSES,
+		Array.filter(name => passes[name].count > 0),
+		Array.reduce(Option.none<GpuPass>(), (most, name) =>
+			Option.exists(most, one => passes[one].mean * passes[one].count >= passes[name].mean * passes[name].count)
+				? most
+				: Option.some(name)
+		),
+		Option.map(name => ({ms: passes[name].p50, name: PASS_WORDS[name]}))
 	)
-	return best.ms >= 0 ? Option.some(best) : Option.none()
 }
 
 // The value below which this share of them lies.
-function shareOf(values: readonly number[], share: number) {
+function shareOf(values: readonly number[], share: number, precision = 1) {
 	if (Array.isReadonlyArrayEmpty(values)) return -1
 	const sorted = Array.sort(values, Number.Order)
-	return Number.round(sorted[Number.min(Number.decrement(sorted.length), Math.floor(sorted.length * share))] ?? 0, 1)
+	return Number.round(
+		sorted[Number.min(Number.decrement(sorted.length), Math.floor(sorted.length * share))] ?? 0,
+		precision
+	)
+}
+
+function passesOf(rows: readonly Row[]) {
+	return eachPass(name => passStats(Float64Array.from(Array.flatMap(rows, row => row.passes[name]))))
+}
+
+function figuresOf(rows: readonly Row[]) {
+	return pipe(
+		Array.flatMap(rows, row => Record.keys(row.figures)),
+		Array.dedupe,
+		Array.flatMap(name => {
+			const values = Array.flatMap(rows, row => row.figures[name] ?? [])
+			return [Tuple.make(`${name}.p50`, shareOf(values, 0.5, 2)), Tuple.make(`${name}.p99`, shareOf(values, 0.99, 2))]
+		}),
+		Record.fromEntries
+	)
+}
+
+function overOf(rows: readonly Row[]) {
+	if (Array.every(rows, row => Array.isReadonlyArrayEmpty(row.chips))) return -1
+	return Number.sumAll(Array.map(rows, row => Array.countBy(row.chips, ms => ms > BUDGET)))
 }
 
 function meanOf(values: readonly number[]) {
@@ -141,13 +176,11 @@ export class Bench {
 		this.stops = course.places
 		this.rows = Array.makeBy(this.stops.length, () => ({
 			chips: [],
+			figures: {},
 			gaps: [],
 			graphics: [],
-			main: [],
-			post: [],
-			probes: [],
-			reflection: [],
-			shadow: [],
+			memory: {},
+			passes: eachPass(() => Array.empty<number>()),
 			soundNodes: [],
 			soundVoices: [],
 			tail: 0,
@@ -215,11 +248,11 @@ export class Bench {
 			const end = f64(batch.frame, Number.increment(i * 2))
 			if (begin <= 0 || end <= begin) return
 			row.chips[row.chips.length] = larger(0, end - begin)
-			row.shadow[row.shadow.length] = f64(batch.passes.shadow, i)
-			row.probes[row.probes.length] = f64(batch.passes.probes, i)
-			row.reflection[row.reflection.length] = f64(batch.passes.reflection, i)
-			row.main[row.main.length] = f64(batch.passes.main, i)
-			row.post[row.post.length] = f64(batch.passes.post, i)
+			for (const name of GPU_PASSES) {
+				const ms = f64(batch.passes[name], i)
+				const kept = row.passes[name]
+				if (ms >= 0) kept[kept.length] = ms
+			}
 		})
 	}
 
@@ -228,6 +261,12 @@ export class Bench {
 	submit(cost: PictureCost) {
 		const row = this.rows[this.nth]
 		if (this.phase !== 'measure' || Predicate.isUndefined(row)) return undefined
+		for (const entry of Record.toEntries(cost.figures)) {
+			const kept = row.figures[entry[0]] ?? []
+			kept[kept.length] = entry[1]
+			row.figures[entry[0]] = kept
+		}
+		row.memory = cost.memory
 		if (cost.graphics >= 0) row.graphics[row.graphics.length] = cost.graphics
 		row.soundNodes[row.soundNodes.length] = cost.sound.nodes
 		row.soundVoices[row.soundVoices.length] = cost.sound.voices
@@ -253,15 +292,11 @@ export class Bench {
 						goal,
 						...cadence(pair[1].gaps, [pair[1].tail]),
 						...gpuResultOf(pair[1]),
+						figures: {...figuresOf([pair[1]]), ...pair[1].memory},
+						gpuOver: overOf([pair[1]]),
 						middle: Number.max(0, shareOf(pair[1].gaps, 0.5)),
 						name: pair[0].name,
-						passes: {
-							main: shareOf(pair[1].main, 0.5),
-							post: shareOf(pair[1].post, 0.5),
-							probes: shareOf(pair[1].probes, 0.5),
-							reflection: shareOf(pair[1].reflection, 0.5),
-							shadow: shareOf(pair[1].shadow, 0.5)
-						},
+						passes: passesOf([pair[1]]),
 						pictures: pair[1].gaps.length,
 						sound: soundSummaryOf(pair[1]),
 						work: Number.max(0, shareOf(pair[1].works, 0.5)),
@@ -305,15 +340,11 @@ export class Bench {
 				goal,
 				...cadence(gaps, Array.map(this.rows, Struct.get('tail'))),
 				...summaryGpu,
+				figures: {...figuresOf(this.rows), ...Option.getOrUndefined(Array.last(this.rows))?.memory},
+				gpuOver: overOf(this.rows),
 				middle: Number.max(0, meanOf(Array.map(measured, Struct.get('middle')))),
 				name: 'ALL',
-				passes: {
-					main: meanOf(Array.map(chipStops, row => row.passes.main)),
-					post: meanOf(Array.map(chipStops, row => row.passes.post)),
-					probes: meanOf(Array.map(chipStops, row => row.passes.probes)),
-					reflection: meanOf(Array.map(chipStops, row => row.passes.reflection)),
-					shadow: meanOf(Array.map(chipStops, row => row.passes.shadow))
-				},
+				passes: passesOf(this.rows),
 				pictures: Number.sumAll(Array.map(measured, Struct.get('pictures'))),
 				sound: summarySound,
 				work: Number.max(0, meanOf(Array.map(measured, Struct.get('work')))),

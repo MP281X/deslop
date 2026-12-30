@@ -20,7 +20,7 @@ import type {HttpClient} from 'effect/http'
 
 import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
-import {crowdOf} from './player.ts'
+import {crowdOf, deedsOf} from './player.ts'
 import {part} from './renew.ts'
 import {Wardrobe} from './wardrobe.ts'
 import {Step, timed} from './watch.ts'
@@ -43,6 +43,7 @@ import type {Engine, RenderStateOptions} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
 import {hourOf} from '#render/hour.ts'
 import {openLagoon} from '#render/lagoon.ts'
+import {Count} from '#render/meter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
 import {clamp} from '#rules/math.ts'
@@ -298,7 +299,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						})
 					)
 				)
-			}
+			},
+			watch: options.watch
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(engine.destroy))
 		yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
@@ -528,37 +530,42 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				}
 			}
 		}
-		options.watch.watches(window => {
-			const hour = hourOf(Option.match(door.line, {onNone: Function.constant(CLEAR), onSome: session => session.sky()}))
-			const mem = engine.memory()
-			const audio = Option.match(door.line, {
-				onNone: Function.constant(EMPTY_SOUND_STATS),
-				onSome: session => session.soundStats(window)
-			})
-			return {
-				device: world.hands.device,
-				...crowdOf(seen.standing),
-				'gpu.bufferMb': Number.round(mem.buffers / 1e6, 1),
-				'gpu.textureMb': Number.round(mem.textures / 1e6, 1),
-				height: canvas.height,
-				ink: seen.ink,
-				memory: Number.round((mem.buffers + mem.textures) / 1e6, 0),
-				mode: door.mode,
-				night: Number.round(hour.night, 2),
-				...Option.match(door.line, {
-					onNone: () => ({connected: false}),
-					onSome: session => ({connected: true, ...session.network(window)})
-				}),
-				rain: Number.round(hour.rain, 2),
-				'render.pixels': canvas.width * canvas.height,
-				'render.samples': engine.glass.samples,
-				'render.scale': Number.round(renderScale.current, 2),
-				'sound.created': audio.created,
-				'sound.nodes': audio.nodes,
-				'sound.peakNodes': audio.peakNodes,
-				'sound.peakVoices': audio.peakVoices,
-				'sound.voices': audio.voices,
-				width: canvas.width
+		options.watch.watches({
+			counted: window => engine.meter.told(window),
+			pictured: () => engine.meter.counts,
+			scene: window => {
+				const hour = hourOf(
+					Option.match(door.line, {onNone: Function.constant(CLEAR), onSome: session => session.sky()})
+				)
+				const audio = Option.match(door.line, {
+					onNone: Function.constant(EMPTY_SOUND_STATS),
+					onSome: session => session.soundStats(window)
+				})
+				return {
+					device: world.hands.device,
+					...crowdOf(seen.standing),
+					'gpu.bufferMb': Number.round(engine.meter.buffers / 1e6, 1),
+					'gpu.textureMb': Number.round(engine.meter.textures / 1e6, 1),
+					height: canvas.height,
+					ink: seen.ink,
+					memory: Number.round((engine.meter.buffers + engine.meter.textures) / 1e6, 0),
+					mode: door.mode,
+					night: Number.round(hour.night, 2),
+					...Option.match(door.line, {
+						onNone: () => ({connected: false}),
+						onSome: session => ({connected: true, ...session.network(window)})
+					}),
+					rain: Number.round(hour.rain, 2),
+					'render.pixels': canvas.width * canvas.height,
+					'render.samples': engine.glass.samples,
+					'render.scale': Number.round(renderScale.current, 2),
+					'sound.created': audio.created,
+					'sound.nodes': audio.nodes,
+					'sound.peakNodes': audio.peakNodes,
+					'sound.peakVoices': audio.peakVoices,
+					'sound.voices': audio.voices,
+					width: canvas.width
+				}
 			}
 		})
 		function stepFrame(picture: number) {
@@ -621,6 +628,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				rafId.current = requestAnimationFrame(stepFrame)
 				return
 			}
+			if (uncovered.current) options.watch.gate('none')
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
 			options.watch.mark(Step.Land)
@@ -629,6 +637,12 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			if (world.hands.takeClick()) Option.map(door.line, session => session.dry())
 			options.watch.mark(Step.Camera)
 			const events = frame.hear(standing, cam, focus)
+			Option.map(player, one => {
+				const deeds = deedsOf(events, one.me.slot)
+				options.watch.counts('dashes', deeds.dashes)
+				options.watch.counts('grapples', deeds.grapples)
+				options.watch.counts('parries', deeds.parries)
+			})
 			unseen.events = Array.appendAll(unseen.events, events)
 			unseen.seconds += seconds
 			// Only the picture is left out: the fight, the line, the camera and the sound went on.
@@ -718,13 +732,19 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				time: environment.time
 			})
 			const handed = options.watch.hands()
-			options.watch.mark(Step.Draw)
+			const submitted = Array.countBy(standing, one => world.actors.drawn(one.nth))
+			engine.meter.add(Count.ActorsDrawn, submitted)
+			engine.meter.add(Count.ActorsCulled, standing.length - submitted)
+			engine.meter.picture()
+			options.watch.mark(Step.Encode)
 			frame.finish()
 			if (!isMobile) frame.scaleInk(frameStart, dt)
 			seen.ink = 1 - (colour.style ?? 1)
 			seen.standing = standing
 			const complete = door.benchmark?.submit({
+				figures: {...engine.meter.counts, ...options.watch.drawing},
 				graphics: options.watch.graphics,
+				memory: engine.meter.memory,
 				sound: Option.match(door.line, {
 					onNone: Function.constant(EMPTY_SOUND_STATS),
 					onSome: session => session.soundStats({ends: false})
@@ -784,6 +804,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				if (bootFailures.current > 3) return Effect.failCause(cause)
 			}
 			options.watch.happened('begun anew')
+			options.watch.counts('gate.retries')
 			if (!everRan.current) options.opening.rest(Option.some('ours'))
 			return Effect.logWarning('Signal renderer restarting', message).pipe(
 				Effect.andThen(everRan.current ? Effect.void : options.renew),

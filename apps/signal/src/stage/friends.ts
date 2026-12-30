@@ -31,8 +31,17 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	link.onState = () => {
 		watch.happened('state from the server')
 	}
-	link.onRetry = (reason, retries) => {
-		watch.lobbyRetry(reason, retries)
+	link.onReclaim = shrines => {
+		watch.counts('reclaims', shrines)
+	}
+	link.onRetry = reason => {
+		watch.lobbyRetry(reason)
+	}
+	link.onRollback = () => {
+		watch.counts('rollbacks')
+	}
+	link.onSeat = seat => {
+		watch.seated(seat)
 	}
 	link.onReplay = begins => {
 		watch.mark(begins ? Step.Simulation : Step.Replay)

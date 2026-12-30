@@ -1,7 +1,8 @@
 // The bodies on the graphics chip: what all of a kind share, and one of them as he stands.
-import {Array, MutableRef, Number, Option, Predicate, Record, Schema, Tuple, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
 
 import type {ActorPose} from './cast.ts'
+import {Held} from './meter.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
 import {HERO_LOOK} from '#figure/looks.ts'
@@ -57,13 +58,8 @@ export type FigureLayouts = {
 	readonly skin: GPUBindGroupLayout
 }
 
-const ResourceKind = Schema.Literals(['buffer', 'texture'])
-
 // Everything made for bodies, so that it can be given back.
 export class FigureStore {
-	readonly bufferBytes = MutableRef.make(0)
-	readonly bytes = MutableRef.make(0)
-	readonly textureBytes = MutableRef.make(0)
 	readonly device: GPUDevice
 	private readonly owned = Array.empty<GPUBuffer | GPUTexture>()
 
@@ -73,22 +69,19 @@ export class FigureStore {
 
 	buffer(src: Uint8Array | number, usage: number) {
 		const size = Math.ceil((Predicate.isNumber(src) ? src : src.byteLength) / 4) * 4
-		const buffer = this.device.createBuffer({size, usage: usage + GPUBufferUsage.COPY_DST})
+		const buffer = this.device.createBuffer({label: Held.Figure, size, usage: usage + GPUBufferUsage.COPY_DST})
 		if (!Predicate.isNumber(src)) {
 			// A list of triangles may end on a half word. WebGPU uploads whole words.
 			const words = src.byteLength === size ? src : new Uint8Array(size)
 			if (words !== src) words.set(src)
 			this.device.queue.writeBuffer(buffer, 0, words)
 		}
-		this.own(buffer, size, 'buffer')
+		this.own(buffer)
 		return buffer
 	}
 
-	own(made: GPUBuffer | GPUTexture, bytes: number, kind: typeof ResourceKind.Type = 'texture') {
+	own(made: GPUBuffer | GPUTexture) {
 		this.owned[this.owned.length] = made
-		this.bytes.current += bytes
-		if (kind === 'buffer') this.bufferBytes.current += bytes
-		else this.textureBytes.current += bytes
 	}
 
 	destroy() {
@@ -168,11 +161,12 @@ export class FigureModel {
 		const tile = compressed ? 4 : 1
 		this.tex = store.device.createTexture({
 			format: compressed ? 'astc-4x4-unorm' : 'rgba8unorm',
+			label: Held.Sheet,
 			mipLevelCount: asset.look.pack.art.levels,
 			size: [asset.look.pack.art.w, asset.look.pack.art.h],
 			usage: GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.COPY_DST
 		})
-		store.own(this.tex, Number.sumAll(Array.map(asset.mesh.art, blocks => blocks.byteLength)))
+		store.own(this.tex)
 		Array.forEach(asset.mesh.art, (blocks, mipLevel) => {
 			const across = Math.ceil(Math.floor(asset.look.pack.art.w / 2 ** mipLevel) / tile)
 			const down = Math.ceil(Math.floor(asset.look.pack.art.h / 2 ** mipLevel) / tile)

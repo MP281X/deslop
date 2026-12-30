@@ -2,11 +2,13 @@ import {Array, Effect, Function, MutableRef, Number, Option, Predicate, Record, 
 
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
-import {ChipClock, GpuPass} from './chip-clock.ts'
-import type {Times} from './chip-clock.ts'
+import {ChipClock} from './chip-clock.ts'
+import type {GpuPass, Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
 import {ANSWER, ownDevice} from './device.ts'
 import {hourOf} from './hour.ts'
+import {Held, Meter} from './meter.ts'
+import type {Timer} from './meter.ts'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {Shader} from './shader.ts'
 
@@ -15,24 +17,13 @@ import type {Vec3} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 import {WIND_UNIT} from '#rules/weather.ts'
 import {ACTORS} from '#rules/wire.ts'
-import {timed} from '#stage/watch.ts'
+import {Step, timed} from '#stage/watch.ts'
 import {standsStill} from '#stretch/signs.ts'
 
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 export type Zone = {readonly radius: number; readonly wash: number; readonly x: number; readonly z: number}
 export type Ebb = {readonly radius: number; readonly x: number; readonly y: number; readonly z: number}
-
-export class Memory {
-	bufferBytes = 0
-	textureBytes = 0
-	addBuffer(bytes: number) {
-		this.bufferBytes += bytes
-	}
-	addTexture(bytes: number) {
-		this.textureBytes += bytes
-	}
-}
 
 export class RenderError {
 	readonly _tag = 'RenderError'
@@ -107,6 +98,7 @@ export type EngineOptions = {
 	readonly onDeviceLost?: (reason: string) => void
 	readonly onProgram?: (ratio: number) => void
 	readonly onTimes?: Times
+	readonly watch: Timer
 }
 
 export type GlassPassInfo = {
@@ -118,8 +110,6 @@ export type GlassPassInfo = {
 const NO_BRUSH = new Float32Array(48)
 const NO_CAGE = new Float32Array(8)
 
-export type EngineMemory = {readonly buffers: number; readonly textures: number}
-
 export type Engine = {
 	// Who is to be seen is written here before each picture.
 	readonly cast: CastRenderer
@@ -129,13 +119,11 @@ export type Engine = {
 	readonly fence: () => number
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
-	readonly memory: () => EngineMemory
+	readonly meter: Meter
 	readonly shadowLayout: GPUBindGroupLayout
-	readonly stats: Memory
 }
 type ScreenTargets = {
 	readonly attachments: readonly GPUTexture[]
-	readonly byteLength: number
 	readonly glass: GPUTexture
 	readonly glassZ: GPUTexture
 	readonly h: number
@@ -157,8 +145,8 @@ function stampSpread(stamp: Option.Option<GPURenderPassTimestampWrites>) {
 	return Option.match(stamp, {onNone: Record.empty, onSome: timestampWrites => ({timestampWrites})})
 }
 
-function stampOf(clock: Option.Option<ChipClock>, id: number) {
-	return Option.map(clock, one => one.pass(id))
+function stampOf(clock: Option.Option<ChipClock>, name: GpuPass) {
+	return Option.map(clock, one => one.pass(name))
 }
 
 function writeTearStrike(options: {
@@ -294,7 +282,7 @@ function writeFrameState(options: {
 }
 export const createEngine = Effect.fn('Render.createEngine')(function* (
 	canvas: HTMLCanvasElement,
-	options: EngineOptions = {}
+	options: EngineOptions
 ) {
 	if (Predicate.isUndefined(navigator.gpu)) {
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU is unavailable in this browser'}))
@@ -321,6 +309,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			try: () => adapter.requestDevice({requiredFeatures})
 		})
 	)
+
+	const meter = new Meter(device, options.watch)
 
 	if (Predicate.isNotUndefined(options.onDeviceLost)) {
 		const notify = options.onDeviceLost
@@ -372,7 +362,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	function own(resource: GPUBuffer | GPUTexture) {
 		owned[owned.length] = resource
 	}
-	const stats = new Memory()
 
 	function makeBuffer(usage: number, source: ArrayBufferView | number) {
 		const size = Predicate.isNumber(source) ? source : source.byteLength
@@ -387,7 +376,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			buf.unmap()
 		}
 		own(buf)
-		stats.addBuffer(aligned)
 		return buf
 	}
 
@@ -396,10 +384,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		height: number,
 		fmt: GPUTextureFormat = format,
 		samples = 1,
-		flags: number = GPUTextureUsage.RENDER_ATTACHMENT
+		flags: number = GPUTextureUsage.RENDER_ATTACHMENT,
+		label: string = Held.Target
 	) {
 		const usage = flags === GPUTextureUsage.RENDER_ATTACHMENT ? flags + GPUTextureUsage.TRANSIENT_ATTACHMENT : flags
-		return device.createTexture({format: fmt, sampleCount: samples, size: [width, height], usage})
+		return device.createTexture({format: fmt, label, sampleCount: samples, size: [width, height], usage})
 	}
 
 	const wrap = device.createSampler({
@@ -416,12 +405,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const noise = makeNoiseTextureData(512)
 	const random = device.createTexture({
 		format: 'rgba8unorm',
+		label: Held.Atlas,
 		size: [512, 512],
 		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
 	})
 	device.queue.writeTexture({texture: random}, noise, {bytesPerRow: 2048}, [512, 512])
 	own(random)
-	stats.addTexture(noise.byteLength)
 
 	timed('device', asked)
 	const compiled = performance.now()
@@ -450,10 +439,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
 
 	const depthBinding: number = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
-	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST)
-	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
+	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST, Held.Shadow)
+	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding, Held.Shadow)
 	own(movingDepth)
-	stats.addTexture(2048 * 2048 * 4)
 	own(shadow)
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
@@ -503,18 +491,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				screenTargets.current,
 				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
 				Option.getOrElse(() => {
-					const prevBytes = Option.match(screenTargets.current, {
-						onNone: Function.constant(0),
-						onSome: prev => {
-							for (const tex of prev.attachments) tex.destroy()
-							return prev.byteLength
-						}
+					Option.map(screenTargets.current, prev => {
+						for (const tex of prev.attachments) tex.destroy()
 					})
 					const safeW = Number.max(1, canvas.width)
 					const safeH = Number.max(1, canvas.height)
-					const msaaSamples = mainSamples > 1 ? mainSamples : 0
 					const msaa = pipe(
-						msaaSamples,
+						mainSamples,
 						Option.liftPredicate(n => n > 1),
 						Option.map(samples => makeTexture(safeW, safeH, format, samples))
 					)
@@ -529,11 +512,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 					)
 					const glassZ = makeTexture(mw, mh, depthFormat)
-					const byteLength = safeW * safeH * (msaaSamples + mainSamples) * 4 + mw * mh * 8
-					stats.addTexture(byteLength - prevBytes)
 					const nextTargets: ScreenTargets = {
 						attachments: [...Option.toArray(msaa), zTex, glassTex, glassZ],
-						byteLength,
 						glass: glassTex,
 						glassZ,
 						h: safeH,
@@ -561,6 +541,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, drawOptions.sky.wind], 104)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const encoder = device.createCommandEncoder()
+			meter.mark(Step.Encode)
 			drawOptions.landmark.step(x, z0, view, {frame, state, time: drawOptions.time})
 			const refresh =
 				drawing.hour !== hour.night ||
@@ -601,7 +582,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				wasCut: drawing.wasCut
 			})
 			const skins = encoder.beginComputePass(
-				Option.match(stampOf(clock, GpuPass.Skin), {
+				Option.match(stampOf(clock, 'skin'), {
 					onNone: Function.constUndefined,
 					onSome: timestampWrites => ({timestampWrites})
 				})
@@ -624,26 +605,26 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			frame[80] = cast.soles(contacts)
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			if (refresh) {
-				const sun = encoder.beginRenderPass({
+				const sun = meter.pass(encoder, {
 					colorAttachments: [],
 					depthStencilAttachment: depthView(shadow, {store: true}),
-					...stampSpread(stampOf(clock, GpuPass.SunShade))
+					...stampSpread(stampOf(clock, 'staticShadow'))
 				})
 				drawOptions.landmark.shadow(sun, eyeGroup)
 				sun.end()
 			}
-			const motionPass = encoder.beginRenderPass({
+			const motionPass = meter.pass(encoder, {
 				colorAttachments: [],
 				depthStencilAttachment: depthView(movingDepth, {store: true}),
-				...stampSpread(stampOf(clock, GpuPass.MovingShadow))
+				...stampSpread(stampOf(clock, 'movingShadow'))
 			})
 			motionPass.setBindGroup(0, eyeGroup)
 			cast.shadow(motionPass)
 			motionPass.end()
-			const mirrorPass = encoder.beginRenderPass({
+			const mirrorPass = meter.pass(encoder, {
 				colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: targets.glass.createView()}],
 				depthStencilAttachment: depthView(targets.glassZ, {store: false}),
-				...stampSpread(stampOf(clock, GpuPass.Mirror))
+				...stampSpread(stampOf(clock, 'reflection'))
 			})
 			mirrorPass.setBindGroup(0, targets.mirrorGroup)
 			cast.mirror(mirrorPass)
@@ -651,18 +632,18 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			drawOptions.landmark.mirror(mirrorPass)
 			mirrorPass.end()
 			drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
-				bloom: stampSpread(stampOf(clock, GpuPass.LagoonBloom)),
-				scene: stampSpread(stampOf(clock, GpuPass.LagoonScene))
+				bloom: stampSpread(stampOf(clock, 'bloom')),
+				scene: stampSpread(stampOf(clock, 'scene'))
 			})
 			const swapView = context.getCurrentTexture().createView()
 			const mainColor: GPURenderPassColorAttachment = Option.match(targets.msaa, {
 				onNone: () => ({loadOp: 'clear', storeOp: 'store', view: swapView}),
 				onSome: msaa => ({loadOp: 'clear', resolveTarget: swapView, storeOp: 'discard', view: msaa.createView()})
 			})
-			const mainPass = encoder.beginRenderPass({
+			const mainPass = meter.pass(encoder, {
 				colorAttachments: [mainColor],
 				depthStencilAttachment: depthView(targets.z, {store: false}),
-				...stampSpread(stampOf(clock, GpuPass.Main))
+				...stampSpread(stampOf(clock, 'impression'))
 			})
 			mainPass.setBindGroup(0, targets.paperGroup)
 
@@ -684,11 +665,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			Option.match(clock, {onNone: () => MutableRef.incrementAndGet(fallbackFence), onSome: one => one.fence()}),
 		frameLayout: fullLayout,
 		glass: {depthFormat, format, samples: mainSamples},
-		memory: () => ({
-			buffers: stats.bufferBytes + cast.bufferBytes(),
-			textures: stats.textureBytes + cast.textureBytes()
-		}),
-		shadowLayout: basicLayout,
-		stats
+		meter,
+		shadowLayout: basicLayout
 	} satisfies Engine
 })

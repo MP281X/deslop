@@ -113,15 +113,20 @@ export class LobbyLink {
 	// What it costs and does, for who measures the play.
 	onReceived: (ms: number) => void = Function.constVoid
 	onReplay: (begins: boolean) => void = Function.constVoid
-	onRetry: (reason: string, retries: number) => void = Function.constVoid
+	// Shrines anybody in the lobby has just reclaimed.
+	onReclaim: (shrines: number) => void = Function.constVoid
+	onRetry: (reason: string) => void = Function.constVoid
+	// The fight here was not the server's, and has been put right.
+	onRollback: () => void = Function.constVoid
+	onSeat: (seat: {readonly kept: boolean}) => void = Function.constVoid
 	onState: () => void = Function.constVoid
 	// Tells the server that he goes, while there is a line to tell it on.
 	goodbye: Effect.Effect<void> = Effect.void
-	retries = 0
 	waitReason = 'connecting'
 	private hadSeat = false
 	private silence = 0
 	private wrong = 0
+	private doubted = false
 	pingMs = Infinity
 	private rttJitterMs = 0
 	private frameMs = 16
@@ -267,12 +272,14 @@ export class LobbyLink {
 			if (phone.faults > this.faults) {
 				this.wrong += phone.faults - this.faults
 				this.faults = phone.faults
+				this.doubted = true
 				Queue.offerUnsafe(this.doubts, undefined)
 			}
 			if (this.clock - this.heard > HZ * 0.75) {
 				if (this.unheardSinceMs === 0) this.unheardSinceMs = now
 				if (now - this.unheardSinceMs > 750) {
 					this.ready = false
+					this.waitReason = 'unheard'
 					Queue.offerUnsafe(this.reconnects, undefined)
 					return
 				}
@@ -289,6 +296,12 @@ export class LobbyLink {
 				}
 			)
 		})
+	}
+
+	// The server's state has come. Only one that was asked for takes something back.
+	righted() {
+		if (this.doubted) this.onRollback()
+		this.doubted = false
 	}
 
 	private readSeals() {
@@ -324,6 +337,7 @@ export class LobbyLink {
 					if (this.begun) {
 						if (Predicate.isNotUndefined(existing)) {
 							existing.realign(seed)
+							this.righted()
 							syncSeals(existing, checkpoint.seals)
 							clearDepartures(existing, this)
 						}
@@ -363,6 +377,8 @@ export class LobbyLink {
 					this.full = false
 					this.ready = true
 					this.waitReason = 'connected'
+					this.doubted = false
+					this.onSeat({kept: reusable})
 				})
 				// Never swallow an initial Checkpoint failure: fail the stream so runPrimary retries and checks for a newer server version.
 				return this.begun
@@ -413,6 +429,7 @@ export class LobbyLink {
 			Seals: notice =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
+						this.onReclaim(Array.countBy(notice.seals, key => !phone.closed.cleared(key)))
 						syncSeals(phone, notice.seals)
 					})
 				})
@@ -522,11 +539,19 @@ export class LobbyLink {
 								this.waitReason = 'full'
 								MutableRef.increment(SIGNS)
 							} else {
-								this.waitReason = 'join_failed'
+								this.waitReason = this.begun ? 'dropped' : 'join_failed'
 							}
 						})
 					),
-					Stream.timeout(SEATED),
+					Stream.timeoutOrElse({
+						duration: SEATED,
+						orElse: () =>
+							Stream.fromEffectDrain(
+								Effect.sync(() => {
+									this.waitReason = 'silent'
+								})
+							)
+					}),
 					Stream.runForEach(event =>
 						Effect.flatMap(this.handleEvent(event, actions), () =>
 							this.begun ? Deferred.succeed(seat, undefined) : Effect.void
@@ -632,13 +657,18 @@ export class LobbyLink {
 				Effect.suspend(() => {
 					backoff.attempt = this.hadSeat ? 0 : Number.min(4, Number.increment(backoff.attempt))
 					this.hadSeat = false
-					this.retries += 1
-					this.waitReason = this.waitReason === 'connected' ? 'reconnecting' : this.waitReason
-					this.onRetry(this.waitReason, this.retries)
+					this.waitReason = this.waitReason === 'connected' ? 'ended' : this.waitReason
+					this.onRetry(this.waitReason)
 					return Effect.sleep(Duration.millis(Number.min(4000, 350 * 2 ** backoff.attempt)))
 				})
 			),
 			Effect.andThen(renew),
+			// A try that ends before the server answers has a reason of its own.
+			Effect.andThen(
+				Effect.sync(() => {
+					this.waitReason = 'connecting'
+				})
+			),
 			Effect.forever
 		)
 		return isSeen.pipe(

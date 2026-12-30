@@ -10,6 +10,7 @@ import strokes from './strokes.wgsl?raw'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
+import {Held} from '#render/meter.ts'
 // One draw in the street's own depth buffer and lighting bind group.
 import {Shader} from '#render/shader.ts'
 
@@ -54,10 +55,12 @@ export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen
 		concurrency: 'unbounded'
 	})
 	const vertices = device.createBuffer({
+		label: Held.Effect,
 		size: pen.vertices.byteLength,
 		usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
 	})
 	const indices = device.createBuffer({
+		label: Held.Effect,
 		size: pen.indices.byteLength,
 		usage: GPUBufferUsage.INDEX + GPUBufferUsage.COPY_DST
 	})

@@ -1,12 +1,26 @@
 import type {Option} from 'effect'
-import {Array, Effect, Exit, Function, Number, Predicate, pipe} from 'effect'
+import {Array, Effect, Exit, Function, Number, Predicate, Record, Schema, pipe} from 'effect'
 
-import {f64, forRange, larger, smaller, u32} from '#rules/math.ts'
+import {forRange, larger, smaller, u32} from '#rules/math.ts'
 
-const PASS_COUNT = 7
 const STAGING_SLOTS = 2
-// Logical bucket for each hardware pass (0 shadow, 1 probes, 2 reflection, 3 main, 4 post).
-const PASS_BUCKET: readonly number[] = [0, 0, 1, 2, 3, 3, 4]
+// In the order they are encoded. The impression also carries the fight's strokes and what lies over the picture.
+export const PASS_ORDER = {
+	bloom: 5,
+	impression: 6,
+	movingShadow: 2,
+	reflection: 3,
+	scene: 4,
+	skin: 0,
+	staticShadow: 1
+} as const
+export type GpuPass = typeof GpuPass.Type
+export const GpuPass = Schema.Literals(Array.sortWith(Record.keys(PASS_ORDER), name => PASS_ORDER[name], Number.Order))
+export const GPU_PASSES = GpuPass.literals
+export function eachPass<Value>(of: (name: GpuPass) => Value) {
+	return Record.map(PASS_ORDER, (_, name) => of(name))
+}
+const PASS_COUNT = GPU_PASSES.length
 
 // The graphics chip's own times: per-pass begin and end for each picture, read back in small double-buffered batches
 // so benchmark stops and Scope windows see exact hardware pass durations without stalling or skipping batches.
@@ -15,23 +29,8 @@ const QUERIES_PER_PICTURE = PASS_COUNT * 2
 const TOTAL_QUERIES = CLOCK_PICTURES * QUERIES_PER_PICTURE
 const BYTES = TOTAL_QUERIES * 8
 
-export const GpuPass = {
-	LagoonBloom: 6,
-	LagoonScene: 5,
-	Main: 4,
-	Mirror: 3,
-	MovingShadow: 1,
-	Skin: 2,
-	SunShade: 0
-} as const
-
-export type PassTimings = {
-	readonly main: Float64Array
-	readonly post: Float64Array
-	readonly probes: Float64Array
-	readonly reflection: Float64Array
-	readonly shadow: Float64Array
-}
+// Milliseconds of each picture, under 0 where the pass did not run.
+export type PassTimings = Readonly<Record<GpuPass, Float64Array>>
 
 export type ChipBatch = {
 	readonly count: number
@@ -61,32 +60,28 @@ function setBit(mask: number, bit: number) {
 // Pure decoder for resolved GPU timestamp query words and per-frame written-pass masks.
 export function decodeChipBatch(words: Uint32Array, masks: Uint32Array, count: number, epoch = 0): ChipBatch {
 	const frame = new Float64Array(count * 2)
-	const shadow = new Float64Array(count)
-	const probes = new Float64Array(count)
-	const reflection = new Float64Array(count)
-	const main = new Float64Array(count)
-	const post = new Float64Array(count)
-	const buckets = [shadow, probes, reflection, main, post] as const
+	const passes: PassTimings = eachPass(() => Float64Array.from(Array.replicate(-1, count)))
 
 	forRange(0, count, pic => {
 		const mask = u32(masks, pic)
 		const base = pic * QUERIES_PER_PICTURE
 		const bounds = {end: -Infinity, start: Infinity}
-		forRange(0, PASS_COUNT, pass => {
-			if (!hasBit(mask, pass)) return
-			const q = base + pass * 2
-			const begin = timestampMs(words, q)
-			const end = timestampMs(words, Number.increment(q))
-			const bucket = buckets[PASS_BUCKET[pass] ?? 3]
-			if (Predicate.isNotUndefined(bucket)) bucket[pic] = f64(bucket, pic) + larger(0, end - begin)
-			bounds.start = begin > 0 ? smaller(bounds.start, begin) : bounds.start
-			bounds.end = end > 0 ? larger(bounds.end, end) : bounds.end
-		})
+		for (const name of GPU_PASSES) {
+			const pass = PASS_ORDER[name]
+			if (hasBit(mask, pass)) {
+				const q = base + pass * 2
+				const begin = timestampMs(words, q)
+				const end = timestampMs(words, Number.increment(q))
+				passes[name][pic] = larger(0, end - begin)
+				bounds.start = begin > 0 ? smaller(bounds.start, begin) : bounds.start
+				bounds.end = end > 0 ? larger(bounds.end, end) : bounds.end
+			}
+		}
 		frame[pic * 2] = bounds.start < Infinity ? bounds.start : 0
 		frame[Number.increment(pic * 2)] = bounds.end > -Infinity ? bounds.end : 0
 	})
 
-	return {count, epoch, frame, passes: {main, post, probes, reflection, shadow}}
+	return {count, epoch, frame, passes}
 }
 
 export class ChipClock {
@@ -119,7 +114,8 @@ export class ChipClock {
 	}
 
 	// Marks both ends of one hardware pass in the current picture.
-	pass(id: number) {
+	pass(name: GpuPass) {
+		const id = PASS_ORDER[name]
 		this.masks[this.nth] = setBit(u32(this.masks, this.nth), id)
 		const base = this.nth * QUERIES_PER_PICTURE + id * 2
 		return {
