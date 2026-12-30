@@ -191,19 +191,18 @@ fn meadowPalette(w:vec3f,grove:f32,snow:f32,depth:f32,windWave:f32)->vec3f{
 
  let grass=meadowPalette(w,grove,snow,depth,windWave);
 
- // Chiseled aperiodic slate cliff facets & blocky rock planes matching A.png / B.png (no periodic stripes, no camo spots!).
+ // Chiseled aperiodic slate cliff facets & broad gouache rock planes matching A.png / B.png (no stripes, no contour loops!).
  let strataWarp=noise4(w.xz*.16+vec2f(1.8,6.2)).rg*2.2;
  let blockA=noise4(vec2f(w.x*.24+w.z*.21,w.y*.19)+strataWarp*.55);
- let blockB=noise4(vec2f(w.x*.19-w.z*.26,w.y*.29)+blockA.rg*1.1);
- let ledge=smoothstep(.26,.74,blockA.r*.58+blockB.g*.42);
- let planeFace=saturate(.50+dot(normalize(vec3f(n.x,0.,n.z)+vec3f(1e-4)),normalize(vec3f(frame.sun.x,0.,frame.sun.z)))*.52+(blockB.r-.5)*.45);
- let crevice=smoothstep(.04,.16,abs(blockA.g-.5)*2.0);
+ let blockB=noise4(vec2f(w.x*.52-w.z*.48,w.y*.65)+blockA.rg*1.4);
+ let rockGrain=noise4(vec2f(w.x*1.6+w.z*1.3,w.y*1.9)+blockB.gb*1.2).r;
+ let ledge=smoothstep(.22,.78,blockA.r*.52+blockB.g*.34+rockGrain*.14);
+ let planeFace=saturate(.50+dot(normalize(vec3f(n.x,0.,n.z)+vec3f(1e-4)),normalize(vec3f(frame.sun.x,0.,frame.sun.z)))*.58+(blockB.r-.5)*.38);
 
  let rockDark=vec3f(.30,.43,.58);
  let rockMid=vec3f(.48,.58,.67);
  let rockLit=vec3f(.72,.74,.69);
- var slateRock=mix(rockDark,mix(rockMid,rockLit,smoothstep(.38,.78,planeFace)),smoothstep(.20,.78,ledge*.55+planeFace*.45));
- slateRock*=mix(.78,1.04,crevice);
+ let slateRock=mix(rockDark,mix(rockMid,rockLit,smoothstep(.36,.78,planeFace)),smoothstep(.16,.84,ledge*.48+planeFace*.52));
  let mossShelf=mix(vec3f(.24,.48,.32),vec3f(.50,.63,.29),ledge);
  let cliffPaint=mix(slateRock,mossShelf,smoothstep(.54,.80,n.y+(blockA.b-.5)*.22)*(1.-snow*.82));
 
