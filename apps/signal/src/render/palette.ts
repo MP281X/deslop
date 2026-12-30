@@ -5,7 +5,7 @@ import {f32, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Numbers in what all the shaders share about one picture.
-export const FRAME = 352
+export const FRAME = 164
 
 export function fillLight(options: {
 	readonly fog?: number
@@ -34,7 +34,7 @@ export function fillLight(options: {
 	)
 	options.frame.set(
 		[0.54 + 0.22 * heat - 0.46 * night, 0.78 - 0.15 * heat - 0.49 * night, 0.91 - 0.22 * heat - 0.42 * night],
-		76
+		72
 	)
 	const [theta, height] = options.sun
 	const damp = lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)
@@ -42,7 +42,7 @@ export function fillLight(options: {
 		[Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height), damp],
 		60
 	)
-	options.frame.set([options.fog ?? 0], 79)
+	options.frame.set([options.fog ?? 0], 75)
 }
 
 // Align the silhouette with the loading brush at every depth. Undo the

@@ -94,15 +94,15 @@ class GuidingWind {
 		this.key = local.key
 		this.cleared = cleared
 		const radius = cleared ? (journey.time - this.since) * 12 : -1
-		journey.frame.set([local.x, local.z, radius, local.key >= 0 && radius < 35 ? 1 : 0], 248)
+		journey.frame.set([local.x, local.z, radius, local.key >= 0 && radius < 35 ? 1 : 0], 84)
 		this.visible = closest.d < Infinity && closest.d > 9 && larger(Math.abs(heroX), Math.abs(heroZ)) > 29
 		if (this.visible) {
 			const dx = (closest.x - heroX) / closest.d
 			const dz = (closest.z - heroZ) / closest.d
-			journey.frame.set([dx, dz, smaller(17, closest.d), journey.state.calm === true ? 0 : 1], 252)
+			journey.frame.set([dx, dz, smaller(17, closest.d), journey.state.calm === true ? 0 : 1], 88)
 			forRange(0, 4, k => {
 				const s = Number.increment(k) * 4.25
-				journey.frame.set([country.map.read(heroX + dx * s, heroZ + dz * s, 'bed') - y], 256 + k)
+				journey.frame.set([country.map.read(heroX + dx * s, heroZ + dz * s, 'bed') - y], 92 + k)
 			})
 		}
 	}

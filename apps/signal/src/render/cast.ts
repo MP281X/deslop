@@ -1,4 +1,4 @@
-import {Array, Effect, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import bandShader from './cast-band.wgsl?raw'
 import paintShader from './cast-paint.wgsl?raw'
@@ -120,6 +120,8 @@ function drawSlotRibbons(pass: GPURenderPassEncoder, slot: FigureSlot, bandPipe:
 	}
 }
 
+const DeferredPass = Schema.Literals(['behind', 'mirror', 'mirrorBand', 'mirrorPane', 'pane'])
+
 export const createCast = Effect.fnUntraced(function* (options: {
 	readonly common: string
 	readonly depthFormat: GPUTextureFormat
@@ -127,7 +129,6 @@ export const createCast = Effect.fnUntraced(function* (options: {
 	readonly format: GPUTextureFormat
 	readonly frameLayout: GPUBindGroupLayout
 	readonly onProgram?: () => void
-	readonly shadowCommon: string
 	readonly shadowDepthFormat: GPUTextureFormat
 	readonly shadowLayout: GPUBindGroupLayout
 }) {
@@ -175,7 +176,7 @@ ${paintShader}`
 	const mDepth = new Shader(
 		options.device,
 		'cast depth',
-		`${options.shadowCommon}
+		`${options.common}
 ${rows}
 ${bandShader}
 ${shadowShader}`
@@ -210,19 +211,19 @@ ${shadowShader}`
 	const mainLayout = options.device.createPipelineLayout({bindGroupLayouts: [options.frameLayout, paintLayout]})
 	const darkLayout = options.device.createPipelineLayout({bindGroupLayouts: [options.shadowLayout, depthLayout]})
 
-	function makePipe(spec: {
+	type PipeOptions = {
 		readonly behind?: boolean
 		readonly blend?: typeof over
 		readonly buffers: GPUVertexBufferLayout[]
 		readonly cullMode?: GPUCullMode
 		readonly fs?: string
-		readonly layout: GPUPipelineLayout
 		readonly mirror?: boolean
-		readonly module: Shader
-		readonly silent?: boolean
 		readonly topology?: GPUPrimitiveTopology
 		readonly vs: string
-	}) {
+	}
+	function makePipe(
+		spec: PipeOptions & {readonly layout: GPUPipelineLayout; readonly module: Shader; readonly silent?: boolean}
+	) {
 		const blend = Predicate.isNotUndefined(spec.blend) ? {blend: spec.blend} : {}
 		const writeMask = Predicate.isNotUndefined(spec.blend) || spec.behind === true ? 0 : GPUColorWrite.ALL
 		const targets: GPUColorTargetState[] =
@@ -313,83 +314,27 @@ ${shadowShader}`
 		pane: Option.none<GPURenderPipeline>(),
 		started: false
 	}
+	function register(
+		key: typeof DeferredPass.Type,
+		spec: Omit<PipeOptions, 'buffers'> & {readonly buffers?: GPUVertexBufferLayout[]}
+	) {
+		return Effect.map(
+			makePipe({buffers: [...SKIN_BUFFERS, flatBuffer], ...spec, layout: mainLayout, module: mPaint, silent: true}),
+			built => {
+				deferred[key] = Option.some(built)
+			}
+		)
+	}
 	const warm = Effect.suspend(() => {
 		if (deferred.started) return Effect.void
 		deferred.started = true
 		return Effect.all(
 			[
-				Effect.map(
-					makePipe({
-						behind: true,
-						buffers: SKIN_BUFFERS,
-						cullMode: 'back',
-						fs: 'hiddenInk',
-						layout: mainLayout,
-						module: mPaint,
-						silent: true,
-						vs: 'hiddenBody'
-					}),
-					built => {
-						deferred.behind = Option.some(built)
-					}
-				),
-				Effect.map(
-					makePipe({
-						buffers: [...SKIN_BUFFERS, flatBuffer],
-						fs: 'echo',
-						layout: mainLayout,
-						mirror: true,
-						module: mPaint,
-						silent: true,
-						vs: 'body'
-					}),
-					built => {
-						deferred.mirror = Option.some(built)
-					}
-				),
-				Effect.map(
-					makePipe({
-						buffers: [],
-						fs: 'echoBand',
-						layout: mainLayout,
-						mirror: true,
-						module: mPaint,
-						silent: true,
-						topology: 'triangle-strip',
-						vs: 'ribbon'
-					}),
-					built => {
-						deferred.mirrorBand = Option.some(built)
-					}
-				),
-				Effect.map(
-					makePipe({
-						buffers: [...SKIN_BUFFERS, flatBuffer],
-						cullMode: 'back',
-						fs: 'paneFire',
-						layout: mainLayout,
-						module: mPaint,
-						silent: true,
-						vs: 'pane'
-					}),
-					built => {
-						deferred.pane = Option.some(built)
-					}
-				),
-				Effect.map(
-					makePipe({
-						buffers: [...SKIN_BUFFERS, flatBuffer],
-						fs: 'echoPane',
-						layout: mainLayout,
-						mirror: true,
-						module: mPaint,
-						silent: true,
-						vs: 'pane'
-					}),
-					built => {
-						deferred.mirrorPane = Option.some(built)
-					}
-				)
+				register('behind', {behind: true, buffers: SKIN_BUFFERS, cullMode: 'back', fs: 'hiddenInk', vs: 'hiddenBody'}),
+				register('mirror', {fs: 'echo', mirror: true, vs: 'body'}),
+				register('mirrorBand', {buffers: [], fs: 'echoBand', mirror: true, topology: 'triangle-strip', vs: 'ribbon'}),
+				register('pane', {cullMode: 'back', fs: 'paneFire', vs: 'pane'}),
+				register('mirrorPane', {fs: 'echoPane', mirror: true, vs: 'pane'})
 			],
 			{concurrency: 2, discard: true}
 		)

@@ -226,9 +226,9 @@ function writeTearStrike(options: {
 function writeGround(frame: Float32Array, state: RenderStateOptions) {
 	const zone = state.zone ?? NO_ZONE
 	const ebb = state.ebb ?? NO_EBB
-	frame.set(state.cage ?? NO_CAGE, 296)
-	frame.set(state.brush ?? NO_BRUSH, 304)
-	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
+	frame.set(state.cage ?? NO_CAGE, 108)
+	frame.set(state.brush ?? NO_BRUSH, 116)
+	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 96)
 }
 
 function fieldOfView(camFov: number, aspect: number, punch = 0) {
@@ -273,7 +273,7 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 80)
+	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 76)
 	writeGround(options.frame, state)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = state.cut ?? Option.none()
@@ -436,7 +436,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			work.ready += 1
 			options.onProgram?.(Number.min(1, work.ready / work.total))
 		},
-		shadowCommon: commonWgsl,
 		shadowDepthFormat: 'depth16unorm',
 		shadowLayout: basicLayout
 	})
@@ -559,7 +558,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			projectMatrix({aspect, eye, fov: angle, gate: 0, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
 			fillLight({...hour, frame})
 
-			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, drawOptions.sky.wind], 292)
+			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, drawOptions.sky.wind], 104)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const encoder = device.createCommandEncoder()
 			drawOptions.landmark.step(x, z0, view, {frame, state, time: drawOptions.time})
@@ -622,7 +621,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
 			})
 			skins.end()
-			frame[244] = cast.soles(contacts)
+			frame[80] = cast.soles(contacts)
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			if (refresh) {
 				const sun = encoder.beginRenderPass({
