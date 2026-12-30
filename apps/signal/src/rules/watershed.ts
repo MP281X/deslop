@@ -40,7 +40,7 @@ function noise(x: number, z: number, scale: number, key: number) {
 	)
 }
 
-type Shore = (x: number, z: number) => number
+export type Shore = (x: number, z: number) => number
 
 // Broad coastal shelves, crumpled above the tree line. A second field measures
 // distance to valley axes. Their floodplain is cut *into* the relief, not
@@ -92,7 +92,7 @@ export class Watershed {
 	// No location is a cache key by itself. A collision, eviction or a teleport
 	// can only cost another evaluation, never return somebody else's terrain.
 	node(i: number, j: number) {
-		const key = ((Math.imul(i, 31_337) + Math.imul(j, 1319)) % 65_536) + 65_536
+		const key = (Math.imul(i, 31_337) + Math.imul(j, 1319) + 2 ** 32) % 65_536
 		const known = this.samples[key]
 		if (Predicate.isNotUndefined(known) && known.i === i && known.j === j) return known
 		const fresh = sample(i, j, this.seed, this.shore)

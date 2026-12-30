@@ -23,6 +23,20 @@ const VERTEX: GPUVertexBufferLayout = {
 	]
 }
 
+function layoutOf(vertex: string) {
+	const patch = vertex === 'earth' || vertex === 'river' || vertex === 'hillShade'
+	const instance = vertex === 'stand' || vertex === 'blade' || vertex === 'trunkShade'
+	const fields: GPUVertexBufferLayout = {
+		arrayStride: 48,
+		attributes: Array.makeBy(3, shaderLocation => ({
+			format: 'float32x4' as const,
+			offset: 16 * shaderLocation,
+			shaderLocation
+		})),
+		stepMode: instance ? 'instance' : 'vertex'
+	}
+	return patch || instance ? fields : VERTEX
+}
 function bitmap(blob: Blob, options: ImageBitmapOptions = {}) {
 	return Effect.acquireRelease(
 		Effect.promise(() => createImageBitmap(blob, options)),
@@ -80,19 +94,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const color: GPUBlendComponent = {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
 		// Leave transmittance in alpha so the final ink fades behind spray.
 		const dstFactor = edge ? ('one' as const) : ('one-minus-src-alpha' as const)
-		const patch = vertex === 'earth' || vertex === 'river' || vertex === 'hillShade'
-		const instance = vertex === 'stand' || vertex === 'blade' || vertex === 'trunkShade'
-		const fields: GPUVertexBufferLayout = {
-			arrayStride: 48,
-			attributes: Array.makeBy(3, shaderLocation => ({
-				format: 'float32x4' as const,
-				offset: 16 * shaderLocation,
-				shaderLocation
-			})),
-			stepMode: instance ? 'instance' : 'vertex'
-		}
-		const layoutOf = patch || instance ? fields : VERTEX
-		const buffers = mist || vertex === 'domeVertex' ? [] : [layoutOf]
+		const buffers = mist || vertex === 'domeVertex' ? [] : [layoutOf(vertex)]
 		const blend = overlay ? {blend: {alpha: {dstFactor, srcFactor: 'zero' as const}, color}} : {}
 		const writeMask = fragment === 'depthOnly' || fragment === 'bankDepth' ? 0 : GPUColorWrite.ALL
 		const contourMask = overlay ? 0 : writeMask

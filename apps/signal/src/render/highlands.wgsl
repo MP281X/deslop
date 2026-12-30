@@ -108,6 +108,7 @@ fn form(i:Plot,id:u32)->vec3f{
  let v=select(-1.,1.,corner==4u||corner==5u||corner==7u||corner>=9u);
  var scale=select(1.,.84,v>.5);
  if(box){scale=1.;}
+ if(kind==2.&&i.b.w>0.){scale=select(1.47,.74+.21*cos(angle*9.),v>.5);}
  if(trunk){scale=select(1.05,.42,v>.5);}
  if(kind==4.){scale=1.-.43*(v+1.);}
  if(corner==0u||corner==9u||face>=sides){scale=0.;}
@@ -119,7 +120,8 @@ fn form(i:Plot,id:u32)->vec3f{
  let irregular=sin(angle*13.+i.a.w*19.);
  let cap=corner==0u||corner==9u;
  let rounded=select(.4*v+.27*irregular,v,cap);
- let rise=select(v,rounded,crown&&kind!=4.);
+ let crag=kind==2.&&i.b.w>0.;
+ let rise=select(select(v,rounded,crown&&kind!=4.),.64+.24*irregular,crag&&!cap&&v>0.);
  var w=i.p.xyz+vec3f(xz.x,i.a.y*rise,xz.y);
  if(kind==9.){w+=vec3f(i.b.x,0.,i.b.y)*i.b.w*v;}
  w.y-=17.*(1.-shrink);
@@ -186,12 +188,13 @@ fn form(i:Plot,id:u32)->vec3f{
 @fragment fn skyline(i:Horizon)->Sheet{
  let r=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),.5,1.);
  let direction=normalize(r.xyz-frame.eye.xyz*r.w);
- if(direction.y>.24){discard;}
+ 
  let w=frame.eye.xyz+direction*63.;
  dome=smoothstep(.02,.67,direction.y);
  let cloud=swatch(GRANITE,direction.xz/max(.13,direction.y)*.15).r-.5;
  let blue=mix(vec3f(.995,.972,.92),vec3f(.59,.79,.91),smoothstep(.12,.67,dome+cloud*2.7));
  let far=mix(vec3f(.95,.965,.96),vec3f(.65,.84,.945),smoothstep(-.05,.17,direction.y));
  let value=mix(far,blue,smoothstep(.13,.24,direction.y));
+ if(direction.y>.24){discard;}
  return finishPaint(stitch(value*frame.key.rgb+vec3f(.02,.031,.083),PAPER,w),w,vec3f(0.));
 }
