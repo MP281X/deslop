@@ -253,7 +253,10 @@ export function placeLabels<T extends LabelRequest>(
 
 // Keep each stroke attached to its head.
 function over(one: Living, lens: Lens) {
-	const spot = lens.project(one.head)
+	const head = lens.project(one.head)
+	// At point-blank range a tall foe's head can pass behind the eye.
+	// Keep the stroke above the visible body instead of mirroring it.
+	const spot = head.far >= 0.3 ? head : {...lens.project(one.place), y: lens.top}
 	return {
 		far: spot.far,
 		k: clamp(5.5 / larger(spot.far, 1), one.nth > FRIENDS ? 0.85 : 0.62, 1.15),
@@ -270,9 +273,11 @@ function lifeBar(one: Living, lens: Lens) {
 			long: lens.life
 		})
 	}
-	if (!lens.holds(one.head)) return Option.none()
-	const spot = over(one, lens)
 	const enemy = one.nth > FRIENDS
+	// Enemies have already passed the chest/frustum and occlusion tests. Their
+	// heads can be above the frame when the camera closes in or a blow lifts them.
+	if (!enemy && !lens.holds(one.head)) return Option.none()
+	const spot = over(one, lens)
 	const long = (enemy ? 88 : 50) * spot.k
 	const half = larger(2.6, (enemy ? 4.8 : 3.5) * spot.k)
 	return Option.some({at: {x: spot.x - long / 2, y: spot.y - 6}, half, long})
@@ -289,7 +294,12 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 		),
 		living: pipe(
 			standing,
-			Array.filter(one => one.nth <= FRIENDS || one.nth === foe),
+			Array.filter(
+				one =>
+					one.nth <= FRIENDS ||
+					(!one.body.dead &&
+						(one.nth === foe || one.body.sees || one.body.hook.towed || one.body.act.name === 'broken' || one.left < 1))
+			),
 			Array.sortWith(Struct.get('nth'), Number.Order),
 			Array.map(one => ({
 				down: one.down,
@@ -520,9 +530,12 @@ export class Marks {
 					? bar.at.x + bar.long / 2
 					: clamp(bar.at.x + bar.long / 2, scene.lens.left + span, scene.lens.wide - scene.lens.right - span)
 			const size = {h: pad * 2, w: span * 2}
-			const top = larger(scene.lens.top, bar.at.y - pad)
-			const below = nudge(cx, top, size, this.bars, {up: false})
-			const row = below + size.h <= scene.lens.high ? below : nudge(cx, top, size, this.bars, {up: true})
+			const bottom = scene.lens.high - scene.lens.low
+			const top = clamp(bar.at.y - pad, scene.lens.top, bottom - size.h)
+			// A crowd stacks into the space above the fight, not down over
+			// faces and the grapple prompt. Fall back only at the top edge.
+			const above = nudge(cx, top, size, this.bars, {up: true})
+			const row = above >= scene.lens.top ? above : nudge(cx, top, size, this.bars, {up: false})
 			const y = one.nth === 0 ? bar.at.y : pad + row
 			this.bars[this.bars.length] = {x0: cx - span, x1: cx + span, y0: y - pad, y1: y + pad}
 			this.strokes.life(

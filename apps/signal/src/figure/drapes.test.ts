@@ -1,15 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Option, Record} from 'effect'
+import {Array, Function, Number, Option, Record} from 'effect'
 
 import {Drapes} from './drapes.ts'
 import {HERO_LOOK} from './looks.ts'
 
 import {Game} from '#rules/game.ts'
-import {createTestLand} from '#rules/land.ts'
+import {createTestLand, ironRing} from '#rules/land.ts'
 import {f32, forRange} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-import {ActorInput, HZ, RUN, Word} from '#rules/wire.ts'
+import {ActorInput, HZ, RINGS, RUN, Word} from '#rules/wire.ts'
 
 it('pins each seam to its drawn piece even when the solver skips a picture', () => {
 	const game = new Game(createTestLand())
@@ -47,4 +47,65 @@ it('pins each seam to its drawn piece even when the solver skips a picture', () 
 	})
 	assert.isAbove(state.skipped, 0)
 	assert.isAbove(state.max - state.min, 0.02)
+})
+
+function gap(points: ArrayLike<number>, a: number, b: number) {
+	return Math.hypot(
+		(points[a] ?? 0) - (points[b] ?? 0),
+		(points[Number.increment(a)] ?? 0) - (points[Number.increment(b)] ?? 0),
+		(points[a + 2] ?? 0) - (points[b + 2] ?? 0)
+	)
+}
+
+function checkLinks(points: Float32Array, i: number) {
+	const band = HERO_LOOK.bands[i]
+	assert.isDefined(band)
+
+	const count = Number.decrement(points.length / 3)
+	const limit = Number.max(Option.isSome(band.to) ? gap(points, 0, count * 3) * 1.06 : 0, band.length * 1.04) / count
+	forRange(0, count, j => {
+		assert.isAtMost(gap(points, j * 3, j * 3 + 3), limit + 0.00001)
+	})
+}
+
+it('bounds each drawn link at sprint and hook speeds, even with skipped cloth steps', () => {
+	const game = new Game({
+		...createTestLand(),
+		floor: Function.constant(0),
+		ground: Function.constant(0),
+		near: () => [],
+		rings: [ironRing([0, 1.45, 37], [0, 0, 38])]
+	})
+	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+	const hero = Option.getOrThrow(game.m.fighter(0))
+	const drapes = new Drapes(hero)
+	const input = new ActorInput()
+	const shift = new Vec()
+	input.z = RUN
+	const peak = {speed: 0}
+	forRange(0, 240, tick => {
+		input.word = tick === 55 ? Word.Jump : Word.None
+		if (tick === 90) input.word = Word.Hook
+		input.who = RINGS
+		game.step([input])
+		peak.speed = Number.max(peak.speed, hero.velocity.length())
+		drapes.advance(1 / HZ, 1 / HZ, {far: true, pressure: 1, time: hero.time})
+		const pose = drapes.show(shift, {calm: false})
+		for (const entry of Record.toEntries(HERO_LOOK.cuts)) {
+			const [name, cut] = entry
+			const points = pose.cloth[name]
+			assert.isDefined(points)
+			forRange(cut.cols, cut.cols * cut.rows, i => {
+				const j = i * 3
+				const a = j - cut.cols * 3
+				assert.isAtMost(gap(points, a, j), gap(cut.rest, a, j) * 1.04 + 0.00001)
+				const b = i % cut.cols === Number.decrement(cut.cols) ? j - cut.cols * 3 + 3 : j + 3
+				if (cut.closed || b > j) assert.isAtMost(gap(points, j, b), gap(cut.rest, j, b) * 1.25)
+			})
+		}
+		Array.forEach(pose.ribbons, (ribbon, i) => {
+			checkLinks(ribbon.points, i)
+		})
+	})
+	assert.isAbove(peak.speed, 27)
 })

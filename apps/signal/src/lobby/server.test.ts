@@ -31,6 +31,7 @@ import {Commands} from '#rules/commands.ts'
 import {PAUSE} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
+import {HOOK_SPEED} from '#rules/hook.ts'
 import {createTestLand} from '#rules/land.ts'
 import {forRange, larger} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
@@ -497,7 +498,7 @@ function measureHookPull(rttMs: number) {
 				if (shown?.on !== true || Predicate.isUndefined(live)) return
 				const sp =
 					live.act.flies || live.hook.towed
-						? 24
+						? HOOK_SPEED
 						: Math.hypot(live.velocity.x, live.vy + live.ground.rise, live.velocity.z)
 				trackOvershoot(selfTrack, shown.path.at, sp)
 			})

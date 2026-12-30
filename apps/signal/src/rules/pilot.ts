@@ -5,8 +5,8 @@ import type {Act} from './act.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
-import {SLACK} from './hook.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {ROPE} from './passage.ts'
 import type {Tape} from './tape.ts'
 import {ActorInput, HZ, SPRINT_SPEED, Word} from './wire.ts'
 
@@ -42,6 +42,8 @@ export class Pilot {
 	charging = false
 	// Until when the next cut has to wait.
 	private cutAt = LONG_AGO
+	// Only between input and movement in the same tick; the pending press itself is on tape.
+	private hauling = false
 
 	constructor(me: Fighter, foes: () => readonly Fighter[]) {
 		this.me = me
@@ -147,12 +149,13 @@ export class Pilot {
 	}
 
 	private throw(who: number) {
-		if (!this.me.hook.available || !this.me.hook.reaches(who, SLACK)) return
+		if (!this.me.hook.available || !this.me.hook.reaches(who, ROPE.slack)) return
 		this.drop()
 		this.attack = Word.None
 		this.defend = Word.None
 		this.me.airdash = false
 		this.me.hook.fire(who)
+		if (this.me.hook.closing) this.cutAt = 0
 	}
 
 	private drop() {
@@ -211,7 +214,7 @@ export class Pilot {
 		}
 		this.me.rollBuffered = this.defend === Word.Dodge && this.me.pause === 0 && this.me.alt > 0
 		// Asked for on the rope, a cut comes when he stands.
-		if (this.me.act.flies) return
+		if (this.me.act.flies || this.hauling) return
 		if (this.attack !== Word.None) {
 			if (now - this.attackAt > (this.me.act.cuts ? 180 : KEEP + MS)) this.attack = Word.None
 			else if (this.strike(now)) return
@@ -329,11 +332,22 @@ export class Pilot {
 		else if (this.me.alt <= 0 && act.t > act.def.free - 0.03) this.me.hurry = 1
 	}
 
-	settle() {
-		if (this.me.dead) this.me.holdingJump = false
+	settle(now: number) {
+		if (this.me.dead) {
+			this.me.holdingJump = false
+			return
+		}
+		// Movement released the rope this tick. Consume the original press regardless of
+		// time in flight, but never cancel a vault, dodge or hit reaction.
+		if (this.hauling && !this.me.hook.closing && (!this.me.act.on || this.me.act.name === 'tug') && this.me.alt === 0) {
+			if (this.me.act.name === 'tug') this.me.stop()
+			if (this.attack !== Word.None) this.strike(now)
+			else if (this.charging) this.load()
+		}
 	}
 
 	step(now: number) {
+		this.hauling = this.me.hook.closing
 		if (this.me.dead) {
 			this.me.want.put(0, 0, 0)
 			this.me.sees = false

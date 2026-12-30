@@ -10,8 +10,10 @@ import {Vec} from './vector.ts'
 // How wide and how high a body is on its way.
 const WIDE = 0.345
 const TALL = 1.85
-// Metres round the thrower that are looked through: no rope is longer.
-const ROUND = 25
+// Include throw latency and the bank behind a ring in the terrain and wall search.
+export const ROPE = {least: 3, prey: 30, ring: 38, slack: 1.5} as const
+export const RING_SEARCH = ROPE.ring + ROPE.slack
+const ROUND = RING_SEARCH + 3
 // What bends the way, one after the other: at which share of it, from its lower end, how far over its upper one, and how
 // far aside for every metre of it. A low arch, a little round what stands before him, or steeply up first and over the
 // edge.
@@ -84,7 +86,8 @@ export class Passage {
 				solid.y0 <= bend.y + TALL &&
 				solid.y1 >= smaller(from.y, to.y)
 		)
-		const steps = Math.ceil((bend.distance(from) + to.distance(bend)) / 0.3)
+		// Bound spacing even at the fast end of an asymmetric curve.
+		const steps = Math.ceil((2 * larger(bend.distance(from), to.distance(bend))) / 0.16)
 		const line = Array.makeBy(steps, index => {
 			const t = Number.increment(index) / steps
 			const u = 1 - t
@@ -96,9 +99,9 @@ export class Passage {
 		})
 		if (
 			Array.some(near, solid => {
-				// The first metre leaves a wall that already touches him.
-				const skip = this.hits(solid, from) ? 3 : 0
-				return Array.some(line, (p, i) => i >= skip && this.hits(solid, p))
+				// Allow departure from contact, never a free first metre through the wall.
+				const touching = this.hits(solid, from)
+				return Array.some(line, (p, i) => this.hits(solid, p) && !(touching && i === 0))
 			}) ||
 			Array.some(line, p => this.land.floor(p.x, p.z, p.y + 0.35) > p.y + 0.3)
 		) {

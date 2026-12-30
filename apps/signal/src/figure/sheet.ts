@@ -10,6 +10,7 @@ import type {Vec} from '#rules/vector.ts'
 
 // Metres a point may go in one picture.
 const FASTEST = 0.12
+const PASSES = [0, 1, 2, 3] as const
 
 export type Cut = {
 	// The bone's number in the order the look binds them.
@@ -118,7 +119,7 @@ export class Sheet extends Knots {
 		this.maxFarSq = new Float32Array(count)
 		const lastRow = Number.decrement(cut.rows)
 		forRange(cut.cols, count, i => {
-			const len = f32(this.far, i - cut.cols) + this.between(i, i - cut.cols)
+			const len = this.between(i, i - cut.cols)
 			this.far[i] = len
 			const row = Math.floor(i / cut.cols)
 			this.rowShare[i] = row / lastRow
@@ -189,11 +190,14 @@ export class Sheet extends Knots {
 		this.pull()
 		this.lie(capsules)
 		this.land(rig, rub)
-		this.shorten()
 		// A limp body's hem hangs no more, and never into the ground.
 		if (this.cut.flat > 0 && air.slack < 1) {
 			this.hem(this.cut.flat * (1 - air.slack) - air.slack)
 			this.land(rig, 0)
+		}
+		for (const _ of PASSES) {
+			this.gather()
+			this.shorten()
 		}
 		if (air.doze > 0) this.doze(air.doze, this.start, this.points.length)
 	}
@@ -338,12 +342,36 @@ export class Sheet extends Knots {
 		}
 	}
 
-	// No point farther from where its column is held than the cloth is long.
+	// A capsule can spread neighbouring columns apart. Gather the weft
+	// before drawing the vertical links taut, leaving compressed folds alone.
+	private gather() {
+		const down = this.cut.cols * Number.decrement(this.cut.rows)
+		const end = this.from.length - this.cut.cols * (this.cut.rows - 2)
+		const loop = {l: down}
+		while (loop.l < end) {
+			const i = this.from[loop.l] ?? 0
+			const j = this.to[loop.l] ?? 0
+			const x = f32(this.points, i) - f32(this.points, j)
+			const y = f32(this.points, Number.increment(i)) - f32(this.points, Number.increment(j))
+			const z = f32(this.points, i + 2) - f32(this.points, j + 2)
+			const d = x * x + y * y + z * z
+			const most = f32(this.lengths, loop.l) * 1.04 ** 2
+			if (d > most) {
+				const k = (1 - Math.sqrt(most / d)) / 2
+				this.offsetPoint(i, x, y, z, -k)
+				this.offsetPoint(j, x, y, z, k)
+			}
+			loop.l += 1
+		}
+	}
+
+	// Starting at the fixed seam, limit each link, not just the distance
+	// to the seam: a fold above the knee cannot pay for a stretched hem.
 	private shorten() {
 		const loop = {i: this.cut.cols}
 		while (loop.i < this.far.length) {
 			const j = loop.i * 3
-			const t = this.topOf[loop.i] ?? 0
+			const t = j - this.start
 			const wx = f32(this.points, j) - f32(this.points, t)
 			const wy = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(t))
 			const wz = f32(this.points, j + 2) - f32(this.points, t + 2)

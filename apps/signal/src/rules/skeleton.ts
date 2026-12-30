@@ -326,7 +326,10 @@ class Hinge {
 		if (this.side === 0) this.side = now < 0 ? 1 : -1
 		const angle = q >= 1 ? now : now + this.side * exactAcos(clamp(q, -1, 1))
 		const turned = Math.abs(now) < 1e-6 ? 0 : angle
-		wish.scale(exactCos(turned)).add(across, exactSin(turned))
+		// Ground clearance is mandatory. A boot on a bank can ask the knee
+		// to open a little, but never reverse the bend to force a flat sole.
+		const turn = normal === UP ? turned : clamp(wrap(turned), -0.42, 0.42)
+		wish.scale(exactCos(turn)).add(across, exactSin(turn))
 		this.bend(wish)
 	}
 
@@ -671,7 +674,16 @@ export class Leg {
 	}
 
 	// The foot is given, the knee points where foot and pelvis agree.
-	stand(rig: Rig, stance: {readonly ankle: Vec; readonly knee: number; readonly toe: number; readonly turn: Quat}) {
+	stand(
+		rig: Rig,
+		stance: {
+			readonly ankle: Vec
+			readonly down: boolean
+			readonly knee: number
+			readonly toe: number
+			readonly turn: Quat
+		}
+	) {
 		const s = this.build
 		const hip = rig.pelvis.point(this.thigh.at, this.side * s.hip, s.hipY, 0)
 		this.foot.at.set(stance.ankle)
@@ -687,11 +699,13 @@ export class Leg {
 		this.cross.put(-this.second.x * this.wish.y, this.second.x * this.wish.x - vx * this.wish.z, vx * this.wish.y)
 		this.across.put(-this.second.x * this.cross.y, this.second.x * this.cross.x - vx * this.cross.z, vx * this.cross.y)
 		this.wish.add(this.cross).add(this.across, share).turn(rig.pelvis.turn)
+		// In a deep crouch on a bank, lift the knee along with the high foot.
+		if (!rig.lies) this.wish.y += 0.6 * smooth((this.foot.at.y - hip.y) / s.k, -0.42, 0)
 		this.knee.bend(this.wish)
 		this.knee.lay(this.wish, 0.055 * s.k + rig.low(this.shin.at))
-		// A steep plant may require the knee to open outward. Solve around
-		// the hip–ankle axis, preserving both segment lengths and the sole normal.
-		if (!rig.lies && this.line.turned(stance.turn, UP).y < 0.86) {
+		// Only a planted sole constrains the knee. In swing the boot follows
+		// the shin, or heel lift acts like a cliff and twists the knee sideways.
+		if (stance.down && !rig.lies && this.line.turned(stance.turn, UP).y < 0.86) {
 			const limit = this.across.turned(stance.turn, FLEX_PLANE)
 			this.knee.lay(this.wish, this.foot.at.dot(limit), limit)
 		}
@@ -701,9 +715,21 @@ export class Leg {
 		this.second.difference(this.shin.at, this.foot.at).unit()
 		this.thigh.turn.limb(this.line, this.cross)
 		this.shin.turn.limb(this.second, this.cross)
-		this.foot.turn.set(stance.turn)
+		// Allow heel lift about X without spending the same range on twist
+		// about the shin or roll across the cuff. Quaternions use half angles.
+		const ankle = this.bend.product(this.bend.inverse(this.shin.turn), stance.turn)
+		const side = ankle.y * ankle.y + ankle.z * ankle.z
+		if (!rig.lies && (side > 0.18 ** 2 || Math.abs(ankle.x) > 0.45)) {
+			const k = side > 0.18 ** 2 ? 0.18 / Math.sqrt(side) : 1
+			const x = clamp(ankle.x, -0.45, 0.45)
+			const w = Math.sqrt(1 - x * x - side * k * k)
+			ankle.put(x, ankle.y * k, ankle.z * k, ankle.w < 0 ? -w : w)
+			this.foot.turn.product(this.shin.turn, ankle)
+		} else {
+			this.foot.turn.set(stance.turn)
+		}
 		this.foot.point(this.toe.at, 0, -s.ankle, s.ball)
-		this.toe.turn.product(stance.turn, this.bend.exp(this.line.put(-stance.toe, 0, 0)))
+		this.toe.turn.product(this.foot.turn, this.bend.exp(this.line.put(-stance.toe, 0, 0)))
 	}
 
 	keep(tape: Tape) {

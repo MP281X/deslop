@@ -334,7 +334,7 @@ describe('a held stick and an upward flick', () => {
 			assert.isFalse(other.jumpHeld)
 		}
 		hero.dead = true
-		pilot.settle()
+		pilot.settle(9)
 		assert.isFalse(pilot.jumpHeld)
 	})
 

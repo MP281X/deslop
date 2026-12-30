@@ -5,10 +5,11 @@ import {Array, Function, MutableRef, Number, Option} from 'effect'
 import {exactAtan2, exactHypot} from './exact.ts'
 import {PAUSE} from './fighter.ts'
 import {Game} from './game.ts'
-import {createTestLand} from './land.ts'
+import {createTestLand, ironRing} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, wrap} from './math.ts'
 import {makeBox} from './solid.ts'
+import {Quat, UP, Vec} from './vector.ts'
 import {WIND_UNIT} from './weather.ts'
 import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
@@ -16,6 +17,14 @@ const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 
 function flatLand(overrides: Partial<Land> = {}) {
 	return {...createTestLand(), floor: Function.constant(0), ground: Function.constant(0), near: () => [], ...overrides}
+}
+
+function sidehill(x: number) {
+	return x * 0.7
+}
+
+function stairs(_x: number, z: number) {
+	return Math.floor(z / 0.5) * 0.28
 }
 
 function stepAll(game: Game, steps: number, input = new ActorInput()) {
@@ -164,6 +173,128 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		assert.closeTo(vaultSpeed.current, 8.9 * 0.92, 0.25)
 		assert.isAbove(run.me.place.z, 10)
 		assert.isAbove(run.me.hurry, 0.9)
+	})
+
+	it.each([0, 0.45, -0.45, 0.7, -0.7, 'water'] as const)(
+		'keeps the boot and shin aligned through a sprint and jump on %s',
+		grade => {
+			function floor(_x: number, z: number) {
+				return grade === 'water' ? 0 : grade * z
+			}
+			const run = spawnHero(flatLand({floor, ground: floor, water: Function.constant(grade === 'water' ? 0.38 : -1e3)}))
+			const input = new ActorInput()
+			input.z = RUN
+			const normal = new Vec()
+			forRange(0, 300, tick => {
+				input.word = tick === 185 ? Word.Jump : Word.None
+				run.game.step([input])
+				for (const leg of run.me.rig.legs) {
+					assert.isAbove(normal.turned(leg.foot.turn, UP).y, 0.28)
+					assert.isBelow(leg.shin.turn.angle(leg.foot.turn), 1.12)
+				}
+			})
+		}
+	)
+
+	it('keeps roll and twist separate from heel lift when turning on a sidehill', () => {
+		const run = spawnHero(flatLand({floor: sidehill, ground: sidehill}))
+		const input = new ActorInput()
+		const ankle = new Quat()
+		const up = new Vec()
+		forRange(0, 350, tick => {
+			const heading = Math.floor(tick / 87) * 1.78
+			input.x = RUN * Math.sin(heading)
+			input.z = RUN * Math.cos(heading)
+			input.word = tick === 60 ? Word.Jump : Word.None
+			run.game.step([input])
+			for (const leg of run.me.rig.legs) {
+				ankle.product(ankle.inverse(leg.shin.turn), leg.foot.turn)
+				assert.isBelow(Math.abs(ankle.y / ankle.w), 0.22)
+				assert.isBelow(Math.abs(up.turned(ankle, UP).x), 0.38)
+				assert.isAbove(up.turned(leg.foot.turn, UP).y, 0)
+			}
+		})
+	})
+
+	it('climbs stairs without lifting the pelvis by a whole riser in a tick', () => {
+		const run = spawnHero(flatLand({floor: stairs, ground: stairs}))
+		const input = new ActorInput()
+		input.z = RUN
+		stepAll(run.game, 2, input)
+		const pelvis = run.me.rig.pelvis.at
+		forRange(0, HZ, () => {
+			const y: number = pelvis.y
+			run.game.step([input])
+			assert.isBelow(Math.abs(pelvis.y - y), 0.08)
+		})
+		assert.isAbove(run.me.place.y, 1)
+	})
+
+	it.each(['first', 'light', 'ring'] as const)('cuts on the arrival tick after a long %s pull and replay', target => {
+		const land = flatLand({rings: [ironRing([0, 1.45, 37.9], [0, 0, 39])]})
+		const run = spawnHero(land)
+		run.game.m.manner = 'still'
+		const ring = target === 'ring'
+		if (!ring) {
+			run.game.join(FRIENDS, Option.some({...ORIGIN, yaw: Math.PI, z: 29.9}), {
+				ground: -1,
+				kind: target === 'light' ? 1 : 0
+			})
+		}
+		const input = new ActorInput()
+		input.word = Word.Hook
+		input.who = ring ? RINGS : FRIENDS
+		assert.isTrue(run.me.hook.reaches(input.who))
+		// Attack on the very next tick, before the hook has even bitten.
+		stepAll(run.game, 1, input)
+		assert.isTrue(run.me.hook.closing)
+		input.word = Word.Cut
+		stepAll(run.game, 1, input)
+		assert.isTrue(run.me.hook.closing)
+		const page = new Float64Array(run.game.size)
+		run.game.save(page)
+		const replay = new Game(land)
+		assert.isTrue(replay.load(page))
+		const moving = target === 'light' ? Option.getOrThrow(run.game.m.fighter(FRIENDS)) : run.me
+		const peak = MutableRef.make(0)
+		forRange(0, 2 * HZ, () => {
+			if (!run.me.hook.closing) return
+			assert.isFalse(run.me.act.cuts)
+			run.game.step([input])
+			replay.step([input])
+			peak.current = Number.max(peak.current, moving.velocity.length())
+		})
+		assert.closeTo(peak.current, 28, 0.01)
+		assert.strictEqual(run.me.act.name, 'cut1')
+		assert.strictEqual(run.me.alt, 0)
+		const copy = new Float64Array(replay.size)
+		run.game.save(page)
+		replay.save(copy)
+		assert.deepStrictEqual(page, copy)
+		if (!ring) {
+			const foe = Option.getOrThrow(run.game.m.fighter(FRIENDS))
+			stepAll(run.game, 60)
+			assert.isBelow(foe.hp, foe.full)
+		}
+	})
+
+	it('checks the far end of the throw and accepts an attack immediately after landing', () => {
+		const ring = ironRing([0, 1.45, 37], [0, 0, 38])
+		const wall = makeBox({hx: 15, hz: 0.02, stand: false, x: 0, y0: 0, y1: 8, z: 33})
+		const blocked = spawnHero(flatLand({near: (_x, z, r) => (z + r >= wall.z0 ? [wall] : []), rings: [ring]}))
+		assert.isFalse(blocked.me.hook.reaches(RINGS))
+		const run = spawnHero(flatLand({rings: [ring]}))
+		const input = new ActorInput()
+		input.word = Word.Hook
+		input.who = RINGS
+		stepAll(run.game, 1, input)
+		forRange(0, 2 * HZ, () => {
+			if (run.me.act.hauls) run.game.step([input])
+		})
+		assert.closeTo(run.me.place.z, 38, 0.001)
+		input.word = Word.Cut
+		run.game.step([input])
+		assert.strictEqual(run.me.act.name, 'cut1')
 	})
 
 	it('flows from a ring grapple straight into 8.9 m/s sprint', () => {

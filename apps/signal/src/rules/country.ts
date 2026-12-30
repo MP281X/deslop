@@ -4,7 +4,7 @@ import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
 import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
-import {LOW_BEND, shoulderOf} from './passage.ts'
+import {LOW_BEND, RING_SEARCH, shoulderOf} from './passage.ts'
 import type {Solid} from './solid.ts'
 import {makeBox, makePost} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -415,8 +415,8 @@ export class Country {
 	// discovery order) keep the target stable across a border and replay.
 	// Within rope range only one of each 4x4 residue can ever be seen.
 	ringsNear(x: number, z: number) {
-		return Array.flatMap(Array.range(Math.floor((x - 24) / FIELD), Math.floor((x + 24) / FIELD)), i =>
-			Array.flatMap(Array.range(Math.floor((z - 24) / FIELD), Math.floor((z + 24) / FIELD)), j => {
+		return Array.flatMap(Array.range(Math.floor((x - RING_SEARCH) / FIELD), Math.floor((x + RING_SEARCH) / FIELD)), i =>
+			Array.flatMap(Array.range(Math.floor((z - RING_SEARCH) / FIELD), Math.floor((z + RING_SEARCH) / FIELD)), j => {
 				const slot = (((i % 4) + 4) % 4) * 4 + (((j % 4) + 4) % 4)
 				return Array.map(this.field(i, j).rings, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
 			})
