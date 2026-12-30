@@ -63,7 +63,10 @@ export class Passage {
 	}
 
 	clear(from: Vec, at: Vec) {
-		return !Array.some(this.close, solid => this.cut.through(solid, from, at, 0.02))
+		return (
+			!Array.some(this.close, solid => this.cut.through(solid, from, at, 0.02)) &&
+			!Option.exists(this.land.country, country => !country.map.clears(from, at, 0))
+		)
 	}
 
 	// The first bend that gets a body there.

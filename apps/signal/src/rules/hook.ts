@@ -212,7 +212,6 @@ export class Hook {
 		return (
 			(ring.out.length() === 0 || (here.x - ring.at.x) * ring.out.x + (here.z - ring.at.z) * ring.out.z > 0.4) &&
 			this.passage.sees(here, ring.at) &&
-			(nth < FIELD_RINGS || Option.exists(this.land.country, country => country.map.clears(this.spot, ring.at, 0))) &&
 			this.passage.leads(here, ring.to)
 		)
 	}
