@@ -4,6 +4,7 @@ import {Number, Option, Predicate} from 'effect'
 import {Knots} from './knots.ts'
 import type {Air} from './sheet.ts'
 
+import type {Body} from '#rules/body.ts'
 import {clamp, f32, f64, larger} from '#rules/math.ts'
 import type {Rig} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
@@ -43,6 +44,7 @@ export class Ribbon extends Knots {
 	private first = true
 	private readonly a = new Vec()
 	private readonly b = new Vec()
+	private readonly knot = new Vec()
 	private last = 0
 	private length: number
 	private readonly shape: Float64Array
@@ -66,7 +68,8 @@ export class Ribbon extends Knots {
 		}
 	}
 
-	step(rig: Rig, air: Air) {
+	step(body: Body, air: Air) {
+		const rig: Rig = body.rig
 		placeOf(rig, this.a, this.band.from)
 		const to = Option.getOrUndefined(this.band.to)
 		if (Predicate.isNotUndefined(to)) placeOf(rig, this.b, to)
@@ -82,7 +85,7 @@ export class Ribbon extends Knots {
 			this.points[Number.increment(LAST3)] = this.b.y
 			this.points[LAST3 + 2] = this.b.z
 		}
-		this.stretch(air, rig.ground + 0.02)
+		this.stretch(air, body)
 		if (air.doze > 0) this.doze(air.doze, 3, (this.tied ? LAST : KNOTS) * 3)
 		if (this.tied) {
 			const wide = this.band.width * clamp(this.band.length / this.length, 0.35, 1.1)
@@ -152,7 +155,7 @@ export class Ribbon extends Knots {
 	}
 
 	// From end to end, every knot as far from the one before as the band is long.
-	private stretch(air: Air, low: number) {
+	private stretch(air: Air, body: Body) {
 		const piece = this.length / LAST
 		const square = piece * piece
 		const rounds = air.dt > 0.012 ? 8 : 6
@@ -163,11 +166,23 @@ export class Ribbon extends Knots {
 		}
 		this.pinStart()
 		const rub = air.slack * 0.9
+		const rises = this.tied ? 0 : this.rises(body)
 		const floor = {l: 3}
 		while (floor.l <= LAST3) {
-			this.clampGround(floor.l, low, rub)
+			this.lay(floor.l)
+			this.clampGround(floor.l, body.rig.low(this.knot) + (rises * floor.l) / LAST3 + 0.02, rub)
 			floor.l += 3
 		}
+	}
+
+	private lay(j: number) {
+		this.knot.put(f32(this.points, j), 0, f32(this.points, j + 2))
+	}
+
+	// A loose end reaches past the slope he stands on: how far the hill there comes up over it.
+	private rises(body: Body) {
+		this.lay(LAST3)
+		return larger(0, body.ground.beneath(this.knot.x, this.knot.z) - body.rig.low(this.knot))
 	}
 
 	private pinStart() {

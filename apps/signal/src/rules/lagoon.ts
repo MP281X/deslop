@@ -6,10 +6,10 @@ import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from './glb.ts'
 import {openSaddle, outside} from './saddle.ts'
 
 import type {Land} from '#rules/land.ts'
-import {ironRing, STEP_HEIGHT} from '#rules/land.ts'
+import {gripOn, STEP_HEIGHT} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
-import {pose} from '#rules/motion.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
+import {Vec} from '#rules/vector.ts'
 
 const N = Schema.Finite
 class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>('Signal/Chart')({
@@ -140,25 +140,14 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		near: (x, z, r) => Array.filter(solids, s => s.x0 < x + r && s.x1 > x - r && s.z0 < z + r && s.z1 > z - r),
 		places,
 		rain: Function.constant(0),
-		rest: Option.some(
-			pose({
-				blade: [119, 20, 4],
-				chest: [-20, 6, -4],
-				grip: [-0.33, -0.105, 0.15],
-				hips: [-28, 4, 0],
-				look: [0, 0],
-				place: [0, -0.026, 0]
-			})
-		),
 		ride: Function.constFalse,
-		// Aim just above the tall posts so the post itself cannot block the rope. Land on the deck.
-		rings: Array.flatMap(chart.posts, post => {
-			const x = post[0]
-			const z = post[1]
-			const top = post[3]
-			return Math.abs(z) <= 1.5 && Math.abs(x + 1.85) < 1.1 && top > 3
-				? [ironRing([x, top + 0.15, z], [-1.85, floor(-1.85, z, Infinity), z])]
-				: []
+		// The tall posts of the bridge, held on their outer side. Land on the deck.
+		rings: Array.flatMap(solids, post => {
+			const x: number = post.centre.x
+			const z: number = post.centre.z
+			if (post.radius === 0 || Math.abs(z) > 1.5 || Math.abs(x + 1.85) >= 1.1 || post.y1 <= 3) return []
+			const out = new Vec(x + 1.85, 0, 0).unit()
+			return [{at: gripOn(post, out), out, to: new Vec(-1.85, floor(-1.85, z, Infinity), z)}]
 		}),
 		roof: Function.constant(Infinity),
 		slick: Function.constFalse,

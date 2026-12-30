@@ -1,7 +1,7 @@
 import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
+import {FIELD_RINGS, STEP_HEIGHT, gripOn} from './land.ts'
 import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
 import {LOW_BEND, RING_SEARCH, shoulderOf} from './passage.ts'
@@ -175,23 +175,21 @@ function crossing(land: Watershed, x: number, z: number, seed: number, rim = Opt
 				const v = to.z + sign * cos * 1.35
 				const y = land.read(u, v, 'bed')
 				if (y < land.read(u, v, 'water') + 0.25 || Math.abs(y - to.y) > 0.48) return Option.none()
-				const at = new Vec(u, y + 2.32, v)
-				if (!land.clears(shoulderOf(from, new Vec()), at, 0)) return Option.none()
-				return Option.some({
-					ring: Option.some({at, out: new Vec(sign * cos, 0, sign * sin), to}),
-					seed,
-					solid: makeBox({
-						a: angle,
-						hx: 0.31,
-						hz: 0.31,
-						name: 'anchor',
-						stand: false,
-						x: u,
-						y0: y - 1.6,
-						y1: y + 1.96,
-						z: v
-					})
+				const solid = makeBox({
+					a: angle,
+					hx: 0.31,
+					hz: 0.31,
+					name: 'anchor',
+					stand: false,
+					x: u,
+					y0: y - 1.6,
+					y1: y + 1.96,
+					z: v
 				})
+				const out = new Vec(sign * cos, 0, sign * sin)
+				const at = gripOn(solid, out)
+				if (!land.clears(shoulderOf(from, new Vec()), at, 0)) return Option.none()
+				return Option.some({ring: Option.some({at, out, to}), seed, solid})
 			}
 			const pair = Array.getSomes([anchor(right, left, 1), anchor(left, right, -1)])
 			return pair.length === 2 ? Option.some<Feature[]>(pair) : Option.none()

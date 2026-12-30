@@ -39,6 +39,10 @@ class Snapshot {
 	z = 0
 	alt = 0
 	ride = 0
+	// The slope his cloth and ribbons lie on.
+	ground = 0
+	slopeX = 0
+	slopeZ = 0
 	rise = 0
 	vx = 0
 	vy = 0
@@ -85,6 +89,9 @@ class Snapshot {
 		this.z = fighter.place.z
 		this.alt = fighter.alt
 		this.ride = fighter.ground.ride
+		this.ground = fighter.rig.ground
+		this.slopeX = fighter.rig.slope.x
+		this.slopeZ = fighter.rig.slope.z
 		this.rise = fighter.ground.rise
 		this.vx = view.vx
 		this.vy = fighter.vy
@@ -433,6 +440,11 @@ export class Puppet {
 		this.body.place.put(lerp(a.x, b.x, u), lerp(a.y, b.y, u), lerp(a.z, b.z, u))
 		this.body.alt = lerp(a.alt, b.alt, u)
 		this.body.ground.ride = lerp(a.ride, b.ride, u)
+		this.body.rig.ground = lerp(a.ground, b.ground, u)
+		this.body.rig.slope.x = lerp(a.slopeX, b.slopeX, u)
+		this.body.rig.slope.z = lerp(a.slopeZ, b.slopeZ, u)
+		this.body.rig.slope.atX = this.body.place.x
+		this.body.rig.slope.atZ = this.body.place.z
 		this.body.ground.rise = lerp(a.rise, b.rise, u)
 		this.body.ground.returned = b.returned
 		this.body.velocity.put(lerp(a.vx, b.vx, u), 0, lerp(a.vz, b.vz, u))
@@ -526,6 +538,9 @@ export class Puppet {
 	private shiftBody(dx: number, dy: number, dz: number) {
 		if (dx === 0 && dy === 0 && dz === 0) return
 		this.body.place.put(this.body.place.x + dx, this.body.place.y + dy, this.body.place.z + dz)
+		this.body.rig.ground += dy
+		this.body.rig.slope.atX += dx
+		this.body.rig.slope.atZ += dz
 		forRange(0, BONES, i => {
 			const bone = this.body.rig.bones[i]
 			if (Predicate.isNotUndefined(bone)) bone.at.put(bone.at.x + dx, bone.at.y + dy, bone.at.z + dz)

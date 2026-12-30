@@ -109,3 +109,27 @@ it('bounds each drawn link at sprint and hook speeds, even with skipped cloth st
 	})
 	assert.isAbove(peak.speed, 27)
 })
+
+function hill(x: number, z: number) {
+	return Math.sin(z * 0.5) * 0.9 + Math.sin(x * 0.7 + z * 0.21) * 0.6
+}
+
+it('lays loose bands on the hills he runs over, never through them', () => {
+	const game = new Game({...createTestLand(), floor: hill, ground: hill, near: () => []})
+	game.join(0, Option.some({x: 0, y: hill(0, 0), yaw: 0, z: 0}))
+	const hero = Option.getOrThrow(game.m.fighter(0))
+	const drapes = new Drapes(hero)
+	const input = new ActorInput()
+	input.x = RUN / 2
+	forRange(0, 3 * HZ, tick => {
+		input.z = tick % 240 < 180 ? RUN : 0
+		game.step([input])
+		drapes.advance(1 / HZ, 1 / HZ, {pressure: 0.6, time: hero.time})
+		for (const ribbon of drapes.show(new Vec(), {calm: false}).ribbons) {
+			const points = ribbon.points
+			forRange(1, points.length / 3, i => {
+				assert.isAbove(f32(points, Number.increment(i * 3)), hill(f32(points, i * 3), f32(points, i * 3 + 2)) - 0.01)
+			})
+		}
+	})
+})

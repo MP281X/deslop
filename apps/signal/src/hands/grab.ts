@@ -151,7 +151,8 @@ export class Grab {
 			const way = {x: Math.cos(this.bearing), y: Math.sin(this.bearing)}
 			const metre = page.lens.metre(at.far)
 			const ring = mark.who >= RINGS
-			const offset = ring ? clamp(metre * 0.5 + LONG / 2, 31, 60) : clamp(metre * 0.7, 44, 80)
+			// On a hold the seal touches the stone he would grip. Before somebody it stays clear of the body.
+			const offset = ring ? LONG / 2 + 3 : clamp(metre * 0.7, 44, 80)
 			const head = page.lens.project(me.rig.head.at, {absolute: true})
 			const scale = page.lens.metre(head.far)
 			const clearance = smaller(134, scale * 0.42 + 36)

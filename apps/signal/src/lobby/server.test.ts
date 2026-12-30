@@ -758,7 +758,7 @@ describe('one lobby', () => {
 	])('never takes back a dash that began on a phone $ms ms away and heard $late steps late', row => {
 		const lobby = newLobby(1)
 		const friend = new Friend(lobby, 'friend-one', {
-			dashes: 13,
+			dashes: 17,
 			delay: Math.ceil((row.ms * HZ) / 1000),
 			late: row.late === 0 ? 0 : 2 * BLOCK + row.late
 		})

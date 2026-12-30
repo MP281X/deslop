@@ -767,6 +767,7 @@ export class Foot {
 		const ceiling = hip.y - lerp(0.49, 0.46, smooth(this.gait.pace, 3.5, 6)) * this.body.k
 		if (this.ankle.y > ceiling) this.ankle.y = ceiling + 0.1 * (1 - exactExp((ceiling - this.ankle.y) / 0.1))
 		this.clearHip(hip)
+		if (this.gait.mode === 'go') this.follow(hip)
 		const left = wrap(this.toYaw - this.fromYaw)
 		this.swung = !this.swings || this.share < 0.02 ? left : this.swung + wrap(this.toYaw - this.fromYaw - this.swung)
 		this.swings = true
@@ -787,6 +788,24 @@ export class Foot {
 		const over = this.body.ground.clearance(this, this.tilt, this.to.x - this.ankle.x, this.to.z - this.ankle.z)
 		this.ankle.y = larger(this.ankle.y, lerp(lowest, lowest + 0.012, exactSin(Math.PI * u)) + (over - lowest))
 		this.toe *= exactExp(-dt * 25)
+	}
+
+	// Braking or on a slope, the foot in the air stays behind the hips until they have passed the other one:
+	// with both ahead he would sit back on nothing.
+	private follow(hip: Vec) {
+		const other = this.gait.other(this)
+		const speed = exactHypot(this.gait.flow.x, this.gait.flow.z)
+		if ((!other.down && other.share <= this.share) || speed < 0.3) return
+		const x = this.gait.flow.x / speed
+		const z = this.gait.flow.z / speed
+		const stands = ((other.ankle.x - hip.x) * x + (other.ankle.z - hip.z) * z) / this.body.k
+		const most = (stands > 0 ? -0.5 : -6) * stands * this.body.k
+		const over = larger(0, (this.ankle.x - hip.x) * x + (this.ankle.z - hip.z) * z - most) * smooth(speed, 0.3, 0.9)
+		const late = smooth(this.share, 0.4, 0.85)
+		this.ankle.x -= x * over
+		this.ankle.z -= z * over
+		this.to.x -= x * over * late
+		this.to.z -= z * over * late
 	}
 
 	// Beyond the leg's reach the place it goes to comes nearer.

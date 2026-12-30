@@ -223,7 +223,7 @@ export class Drapes {
 		this.air.time = this.time
 		Option.getOrUndefined(this.pose.wake)?.step(this.body.rig.head, this.air, options)
 		for (const sheet of this.sheetList) sheet.step(this.body.rig, this.capsules, this.air)
-		for (const ribbon of this.ribbons) ribbon.step(this.body.rig, this.air)
+		for (const ribbon of this.ribbons) ribbon.step(this.body, this.air)
 	}
 
 	// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow: it is carried

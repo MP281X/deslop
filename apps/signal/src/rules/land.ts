@@ -6,7 +6,6 @@ import type {Country} from './country.ts'
 import {exactHypot, exactSin, exactTan} from './exact.ts'
 import {forRange} from './math.ts'
 import type {Vec3} from './math.ts'
-import type {Pose} from './motion.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -34,11 +33,22 @@ export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 // What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
 export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number; vx: number; vy: number; vz: number}
 
-// An iron ring that takes the hook, which way it hangs out from its wall, and where whoever throws at it lands.
+// Where a hold takes the hook, on the face of something solid, which way that looks, and where whoever throws lands.
 export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
 
 export function ironRing(at: Vec3, to: Vec3): IronRing {
 	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
+}
+
+// The rope bites the side that looks at him, just under the top, never the air above or beside it.
+export function gripOn(solid: Solid, out: Vec) {
+	const [right, , front] = solid.axes
+	const deep =
+		solid.radius > 0
+			? solid.radius
+			: Math.abs(right.x * out.x + right.z * out.z) * solid.half.x +
+				Math.abs(front.x * out.x + front.z * out.z) * solid.half.z
+	return new Vec(solid.centre.x, solid.y1 - 0.2, solid.centre.z).add(out, deep + 0.03)
 }
 
 export type SurfaceKind = typeof SurfaceKind.Type
@@ -68,7 +78,6 @@ export type Land = {
 	readonly places: readonly LandPlace[]
 	// Deterministic rain intensity (0..1) on the shared weather clock.
 	readonly rain: (seconds: number) => number
-	readonly rest: Option.Option<Pose>
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
@@ -160,7 +169,6 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
 		places: [],
 		rain: rainAt,
-		rest: Option.none(),
 		ride: Function.constFalse,
 		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
 		roof: Function.constant(Infinity),

@@ -772,3 +772,18 @@ describe('five physical surfaces and combat-neutral fade', () => {
 		assert.deepStrictEqual(page, copy)
 	})
 })
+
+it.each([-0.4, 0, 0.4])('never brakes with both feet ahead of the hips, on a grade of %s', grade => {
+	function slope(_x: number, z: number) {
+		return z * grade
+	}
+	const hero = spawnHero(flatLand({floor: slope, ground: slope, water: Function.constant(-1000)}))
+	const input = new ActorInput()
+	forRange(0, 6 * HZ, tick => {
+		input.z = tick % 240 < 120 ? RUN : 0.3
+		hero.game.step([input])
+		if (hero.me.velocity.z < 0.6) return
+		const [a, b] = hero.me.rig.legs
+		assert.isBelow(Number.min(a.foot.at.z, b.foot.at.z) - hero.me.rig.pelvis.at.z, 0.03)
+	})
+})
