@@ -568,7 +568,8 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  let dab=textureSampleLevel(strokes,brush,(vec2f(2.,0.)+brushUV)*.25,clamp(log2(distance(w,frame.eye.xyz)*.14),0.,5.));
  let pressure=leaf.g+.73*sprays.r+.39*sprays.b+.49*dab.a;
  let edge=abs(dot(n,normalize(frame.eye.xyz-w)));
- if(pressure+.92*edge<1.465){discard;}
+ let range=distance(w,frame.eye.xyz);
+ if(range<.64||pressure+.92*edge<1.465){discard;}
  let plane=normalize(mix(n,normalize(cross(dpdy(w),dpdx(w))),.24));
  let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
  let shade=saturate(.21+.71*(1.-daylightAt(w,plane))+.74*marks-.14*plane.y);
@@ -773,17 +774,12 @@ fn hash22(p:vec2f)->vec2f{
 }
 @fragment fn canopy(i:CountryVertex)->Sheet{
  let n=normalize(i.n);
- let tuft=noise4(i.w.xz*2.4+i.w.y*vec2f(.7,-1.7));
- let spray=noise4(i.w.xz*6.8+i.w.y*vec2f(-2.6,3.8));
  let trunk=select(.34,.17,i.kind==8.);
- if(i.climate.x<trunk){return sketch(i.w,n,.32+.43*tuft.r,7.,.21*spray.g,.88);}
- let edge=abs(dot(n,normalize(frame.eye.xyz-i.w)));
- let leaves=noise4(i.w.xz*12.+i.w.y*vec2f(-5.6,8.1));
- if(edge<.44*(tuft.b+.64*spray.a+.43*leaves.r-.66)){discard;}
- let tier=fract(i.climate.x*9.+1.8*tuft.g+.48*spray.b);
- let needles=max(.69*smoothstep(.57,.95,tier),smoothstep(.68,.94,leaves.g))*smoothstep(.14,.83,spray.r);
- let shade=saturate(.12+.46*(1.-daylightAt(i.w,n))+.21*tuft.g+.17*spray.g+.11*tier);
- return sketch(i.w,n,shade,i.kind,needles*.56,.76);
+ if(i.climate.x<trunk){
+  let groove=noise4(i.w.xz*12.+i.w.y*vec2f(-.54,.7));
+  return sketch(i.w,n,.32+.43*groove.r,7.,.21*groove.g,.88);
+ }
+ return foliage(i.w,n,i.kind,0.);
 }
 
 @fragment fn tuft(i:CountryVertex)->Sheet{
@@ -911,6 +907,7 @@ fn hash22(p:vec2f)->vec2f{
  return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.),vec4f(u,corner.y,0.,0.),lane,0.);
 }
 @fragment fn windStroke(i:CountryVertex)->Sheet{
+ if(distance(i.w,frame.eye.xyz)<1.9){discard;}
  let leaf=i.kind>1.;
  let n=normalize(cross(dpdy(i.w),dpdx(i.w)));
  let edge=smoothstep(.57,.98,abs(i.climate.y));

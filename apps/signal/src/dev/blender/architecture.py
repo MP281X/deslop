@@ -1811,7 +1811,7 @@ def build_abbey(PartCls):
 
     # EAST GABLE WALL (x = +2.65 m) — Pointed Gothic doorway preserving full walkable opening (|z| <= 0.72, y <= 3.12 m!)
     for sz in (-1, 1):
-        chamfer_box(part, 2.65, 2.15, sz * 1.48, 0.58, 3.35, 1.44, stone_tag(rng), bevel=0.04, rng=rng, jitter=0.012)
+        chamfer_box(part, 2.65, 2.31, sz * 1.48, 0.58, 3.67, 1.44, stone_tag(rng), bevel=0.04, rng=rng, jitter=0.012)
         _lathe_faceted(part, Vector((2.92, 0.52, sz * 0.80)), [(0.0, 0.11), (2.10, 0.095), (2.22, 0.13)], 6, 3, tint=0.95)
     add_pointed_archivolt(
         part,

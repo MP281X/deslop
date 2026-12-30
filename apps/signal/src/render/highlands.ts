@@ -129,7 +129,7 @@ class GuidingWind {
 		const [heroX, y, heroZ] = journey.state.hero ?? [eye.x, 0, eye.z]
 		const seals = journey.state.seals ?? []
 		const closest = {d: Infinity, x: heroX, z: heroZ}
-		const local = {d: Infinity, key: -1, x: heroX, z: heroZ}
+		const local = {d: Infinity, key: -1, x: heroX, y: 0, z: heroZ}
 		function survey(site: Site) {
 			const lit = site.kind !== 'shrine' || Array.contains(seals, site.key)
 			const d = Math.hypot(site.x - heroX, site.z - heroZ)
@@ -143,6 +143,7 @@ class GuidingWind {
 					local.d = d
 					local.key = site.key
 					local.x = site.x
+					local.y = site.y
 					local.z = site.z
 				}
 			}
@@ -162,6 +163,7 @@ class GuidingWind {
 		this.key = local.key
 		this.cleared = cleared
 		const radius = cleared ? (journey.time - this.since) * 12 : -1
+		journey.frame.set([local.y + 1.46], 81)
 		journey.frame.set([local.x, local.z, radius, local.key >= 0 ? 1 : 0], 84)
 		this.visible = closest.d < Infinity && closest.d > 9 && larger(Math.abs(heroX), Math.abs(heroZ)) > 29
 		if (this.visible) {

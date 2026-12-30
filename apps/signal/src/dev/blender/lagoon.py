@@ -329,7 +329,9 @@ def crown(centre,r):
         if i >= 2:
             continue
         a = i * 2.4
-        p = centre + Vector((cos(a), h, sin(a))) * r * .52
+        # Seat the inner lobe directly on the bough. Overlap the outer
+        # lobe even at the shallow underside of its furthest tier.
+        p = centre + Vector((cos(a), h, sin(a))) * r * (.36 if i else 0)
         points,normals,faces = crown_mesh(p, Vector((1,.78,1))*r*1.14, p.x+p.z, 5)
         first = len(leaves.vertices)
         for q,n in zip(points,normals):

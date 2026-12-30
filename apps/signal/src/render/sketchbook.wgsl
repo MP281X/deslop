@@ -57,8 +57,8 @@ fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
  let second=cutLine(dot(uv,vec2f(-.58,1.))*26.+drag,.098);
  return max(first*smoothstep(.42,.51,shade),second*smoothstep(.61,.69,shade));
 }
-fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f)->f32{
- let level=clamp(log2(max(1.,d*.168)),0.,5.);
+fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f,up:f32)->f32{
+ let level=log2(clamp(d*.43,.125,1.))+log2(clamp(d*.168,1.,32.));
  let uv=q*exp2(-floor(level));
  // Leave pockets of paper between the leaves, and separate the dark
  // underside of the timber bridge from the cliff behind it.
@@ -72,7 +72,8 @@ fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f)->f32{
  density=max(density,smoothstep(core-.018,core+.018,tone+.063*grit.a));
  if(m==17.||m==18.||m==19.||m==20.){
   density*=smoothstep(-.02,.16,grit.r);
-  let terrace=cutLine(point.y*1.27+.056*grit.g,.037)*step(.15,grit.g);
+  // Strata break sloped banks, never a horizontal meadow or court.
+  let terrace=cutLine(point.y*1.27+.056*grit.g,.037)*step(.15,grit.g)*(1.-smoothstep(.72,.93,abs(up)));
   density=max(density,terrace);
  }
  if(m==16.||m==12.||m==11.){density=1.;}
@@ -103,7 +104,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let normal=a.rgb*2.-1.;
  let sky=m==0.||m==21.;
  let river=m==27.;
- let water=river||m==24.;
+ let water=river||m==24.||m==29.;
  let time=frame.eye.w*frame.wind.z;
  let solar=frame.sun.xyz;
  let sunset=pow(abs(sin(frame.mode.z*3.14159265)),2.);
@@ -128,17 +129,17 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   let e=max(max(edge(a,p+u),edge(a,p-u)),max(edge(a,p+b),edge(a,p-b)));
   let plant=m==8.||m==9.||m==20.||m==22.;
   let fold=smoothstep(.44,.89,e.y)*smoothstep(.09,.34,press);
-  let outline=max(e.x,fold*.93)*info.a;
+  let outline=max(e.x,fold*(.52+.41*far))*info.a;
   var pen=max(outline,info.b*(.61+.84*press));
   if(plant){pen*=select(.87,.64,m==20.);}
   if(here<1.||reclaims){
    var amount=pen;
    if(water){
-    amount=rippleInk(pt.xz,time,d);
+    amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==29.));
    }else if(m==23.){
     amount=smoothstep(.37,.68,info.b);
    }else{
-    amount=max(amount,engraving(q,m,d,sh,dry,pt));
+    amount=max(amount,engraving(q,m,d,sh,dry,pt,normal.y));
    }
    let black=smoothstep(.22,.62,amount);
    drawing=mix(PAPER,GRAPHITE,black);
@@ -183,7 +184,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    else if(m==19.){base=mix(rock+vec3f(.13,.1,.07)*(colour.g-.4),vec3f(.96,.969,.916),colour.r);}
    else if(m==20.){base=grass+vec3f(.107,.079,.023)*tip;}
    else if(m==23.){base=mix(vec3f(.358,.628,.689),vec3f(.96,.976,.936),saturate(.54+tone+sh));shade=.09;}
-   else if(m==24.){base=colour.rgb;shade=0.;}
+   else if(m==24.||m==29.){base=colour.rgb;shade=0.;}
    else if(river){
     let pool=mix(vec3f(.267,.511,.467),vec3f(.103,.269,.347),colour.g)+.17*(colour.b-.5);
     base=mix(mix(sand,pool,colour.r),vec3f(.96,.983,.903),sh);
@@ -206,8 +207,8 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    wash*=mix(vec3f(1.),vec3f(.48,.602,.856),dusk);
    if(m==28.){wash=base;}
    if(frame.shrine.w>.5&&m!=28.){
-    let flame=frame.shrine.xy+vec2f(.925,-4.77);
-    let r=distance(pt.xz,flame);
+    let flame=vec3f(frame.shrine.x+.925,frame.flameY,frame.shrine.y-4.77);
+    let r=distance(pt,flame);
     wash+=vec3f(.64,.213,.042)*max(.21,-normal.y+.46)/(1.+1.72*r*r);
    }
    wash=mix(wash,vec3f(.042,.056,.076),saturate(pen*.61+fibre.r*.119*shade)*(.48+.52*far));

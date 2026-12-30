@@ -401,7 +401,8 @@ fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
 // Koi replace the bed pigment, never the reflection, wake or foam above it.
 fn shallows(i:BankVertex,koi:bool)->Sheet{
  let w=vec3f(i.w.x,0.,i.w.z);
- if(frame.mode.x==0.){return sketch(w,vec3f(0.,1.,0.),0.,24.,0.,.061);}
+ let material=select(24.,29.,koi);
+ if(frame.mode.x==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
  let v=normalize(frame.eye.xyz-w);
  let t=frame.eye.w;
  let flow=t*run.motion.x;
@@ -520,7 +521,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.54+1.15*mirror.a);
   reflection=slat*.86*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
  }
- var sheet=sketch(w,vec3f(0.,.6,0.),max(bubbles,wake),24.,max(reflection,wake*.53),.061);
+ var sheet=sketch(w,vec3f(0.,.6,0.),max(bubbles,wake),material,max(reflection,wake*.53),.061);
  sheet.dye=pack4x8unorm(vec4f(body,select(.36,.9,koi)));
  return sheet;
 }
