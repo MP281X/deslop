@@ -16,7 +16,7 @@ const AXES = [
 ] as const
 
 export type Feature = {
-	readonly pier: Option.Option<{readonly angle: number; readonly lantern: boolean}>
+	readonly pier: Option.Option<{readonly angle: number; readonly clearance: number; readonly lantern: boolean}>
 	readonly seed: number
 	readonly solid: Solid
 }
@@ -143,7 +143,7 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 							const here = joint(point)
 							const lampPost = midPost && side === 1
 							const post = {
-								pier: Option.some({angle: a, lantern: lampPost}),
+								pier: Option.some({angle: a, clearance: exactHypot(step * 2.5, 0.05), lantern: lampPost}),
 								seed: lampPost ? 0.92 : 0.18,
 								solid: makePost({
 									name: 'pier',
@@ -302,10 +302,13 @@ function field(land: Watershed, i: number, j: number) {
 	function freeOf(list: readonly Feature[], u: number, v: number, r: number) {
 		return (
 			larger(Math.abs(u), Math.abs(v)) > 29 &&
-			Array.every(
-				list,
-				f => Math.abs(f.solid.centre.x - u) > r + f.solid.far || Math.abs(f.solid.centre.z - v) > r + f.solid.far
-			)
+			Array.every(list, f => {
+				// Reserve half a bay at each post, including the approaches.
+				// Tilting the rail between posts must not move nearby spawns.
+				if (f.solid.name === 'rail') return true
+				const reach = r + (Option.getOrUndefined(f.pier)?.clearance ?? f.solid.far)
+				return Math.abs(f.solid.centre.x - u) > reach || Math.abs(f.solid.centre.z - v) > reach
+			})
 		)
 	}
 	const cx = x + 10 + pick(2) * 20
