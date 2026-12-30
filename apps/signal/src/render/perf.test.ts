@@ -174,13 +174,12 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 	it('measures completed pictures, fences late samples and releases combat input', () => {
 		const finished: {rows: readonly Result[]} = {rows: []}
 		const visits = Array.empty<number>()
-		const places = Array.map(['COVE', 'BRIDGE', 'SHORE', 'FALLS'], name => ({name, spot: {x: 0, y: 0, yaw: 1, z: 0}}))
+		const places = Array.map(['COVE', 'BRIDGE'], name => ({name, spot: {x: 0, y: 0, yaw: 1, z: 0}}))
 		const bench = new Bench({
 			ends: rows => {
 				finished.rows = rows
 			},
 			fence: () => visits.length,
-			mode: 'quick',
 			places,
 			visit: i => {
 				visits[visits.length] = i

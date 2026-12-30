@@ -41,7 +41,6 @@ export class LobbyInput extends Schema.Class<LobbyInput, {readonly brand: unique
 export type AdminAction = typeof AdminAction.Type
 export const AdminAction = Schema.TaggedUnion({
 	Clear: {},
-	Heal: {},
 	NoDeath: {on: Schema.Boolean},
 	Spawn: {kind: EnemyName},
 	Stance: {manner: Manner},

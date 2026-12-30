@@ -191,15 +191,6 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
  let pool=.30*smoothstep(.10,.14,e)+.55*smoothstep(.42,.50,e)+.9*smoothstep(1.25,1.45,e)+e*.22;
  return mix(vec3f(.10,.46,.95),vec3f(.38,.86,1.),smoothstep(.4,1.6,e))*pool*mix(.50,1.05,frame.mode.z);
 }
-// Optional weather veil. side: how far the place is in colour.
-fn murky(c:vec3f,d:f32,side:f32)->vec3f{
- if(frame.fog.w<=0.){return c;}
- // Ground haze lifts the valleys, not the sky or the black point of the range.
- let air=PAPER*mix(vec3f(1.),min(frame.key.rgb,vec3f(1.)),side);
- let reach=max(0.,d-6.);
- return mix(c,air,.26*saturate(frame.fog.w)*reach/(reach+110.));
-}
-
 // Keep overlays (premultiplied spray, silhouettes and crease lines) apart
 // from the underlying dye. The pen needs both even on unpainted paper.
 // Pack dye into one integer to fit the 32-byte render-target cost limit.

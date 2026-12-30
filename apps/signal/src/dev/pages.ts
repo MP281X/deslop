@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, String, Tuple, pipe} from 'effect'
 
 import {topPass} from './bench.ts'
-import type {BenchMode, Result} from './bench.ts'
+import type {Result} from './bench.ts'
 
 import {ROSTER} from '#figure/roster.ts'
 import {makeButton, makeSlider, position} from '#menu/controls.ts'
@@ -21,8 +21,6 @@ import {forRange, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
 
 const BUDGET = 1000 / 120
-// Milliseconds a tapped action stays highlighted with a red brush underline.
-const LIT_MS = 220
 const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
 
 export type AdminSnapshot = {
@@ -45,8 +43,7 @@ export type AdminSnapshot = {
 export type AdminHandlers = {
 	readonly clearEnemies: () => void
 	readonly dismissResults: () => void
-	readonly heal: () => void
-	readonly runBenchmark: (mode: BenchMode) => void
+	readonly runBenchmark: () => void
 	readonly setFog: (value: number) => void
 	readonly setHour: (value: number) => void
 	readonly setNoDeath: (on: boolean) => void
@@ -144,12 +141,55 @@ function drawResultRow(
 	}
 }
 
+function drawRow(
+	pen: Pen,
+	cells: readonly ToolCell[],
+	buttons: readonly HTMLButtonElement[],
+	rect: Rect,
+	unit: number,
+	options: {readonly segmented: boolean}
+) {
+	const size = smaller(26, rect[3] - 6 * unit - 16)
+	const start = rect[1] + (rect[3] - size - 6 * unit - 14) / 2
+	const foot = start + size + 6 * unit + 11
+
+	Array.forEach(cells, (item, i) => {
+		const button = buttons[i]
+		if (Predicate.isUndefined(button)) return
+		pen.reset(121 + i)
+		const target = cell(rect, cells.length, i)
+		position(button, target)
+		Option.map(item.on, active => {
+			button.ariaPressed = active ? 'true' : 'false'
+		})
+		const wide = target[2]
+		const middle = target[0] + wide / 2
+		if (options.segmented) {
+			const active = Option.contains(item.on, true)
+			torn(pen, [target[0] + 2, target[1] + 2, wide - 4, target[3] - 8], active ? RED : WHITE)
+			const colour = active ? WHITE : INK
+			const labelWidth = textWidth(item.word, unit)
+			const side = smaller(19, wide - labelWidth - 12)
+			const x = middle - (side + 5 + labelWidth) / 2
+			const y = target[1] + target[3] / 2 - 2
+			icon(pen, item.icon, {x, y: y - side / 2}, {ink: colour, paper: active ? RED : WHITE, size: side})
+			centred(pen, item.word, {x: middle + (side + 5) / 2, y: y - 3 * unit}, {colour, unit})
+			return
+		}
+		icon(pen, item.icon, {x: middle - size / 2, y: start}, {ink: INK, paper: BONE, size})
+		const fit = smaller(unit, (wide - 6) / textWidth(item.word, 1))
+		centred(pen, item.word, {x: middle, y: start + size + 5}, {colour: INK, unit: fit})
+		if (Option.contains(item.on, true)) {
+			const half = smaller(wide / 2 - 4, textWidth(item.word, unit) / 2 + 3)
+			pen.line([middle - half, foot, middle, foot - 1.5, middle + half, foot], WEIGHT.edge, RED)
+		}
+	})
+}
+
 export class DevTab implements DevSheet {
 	private snapshot: AdminSnapshot
 	private readonly handlers: AdminHandlers
-	private placeIndex = 0
-	private litName = ''
-	private litUntil = 0
+
 	private skyEdit = 0
 
 	constructor(initial: AdminSnapshot, handlers: AdminHandlers) {
@@ -159,14 +199,6 @@ export class DevTab implements DevSheet {
 
 	update(next: AdminSnapshot) {
 		this.snapshot = next
-	}
-
-	private get places() {
-		return this.snapshot.places
-	}
-
-	private get selectedPlace() {
-		return this.places[this.placeIndex % this.places.length] ?? this.places[0]
 	}
 
 	benchProgress() {
@@ -194,46 +226,22 @@ export class DevTab implements DevSheet {
 			Array.map(face => `${s.foeCounts[face.name] ?? 0}`),
 			Array.join(',')
 		)
-		const lit = performance.now() < this.litUntil ? this.litName : ''
-		return `${this.skyEdit}|${this.placeIndex}|${s.ink}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${s.canSpawn}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.wind}|${s.results.length}|${lit}`
+
+		return `${this.skyEdit}|${s.ink}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${s.canSpawn}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.wind}|${s.results.length}`
 	}
 
-	private flash(name: string) {
-		this.litName = name
-		this.litUntil = performance.now() + LIT_MS
+	private stances() {
+		return Array.map(['still', 'guard', 'fight'] as const, manner => ({
+			act: () => this.handlers.setStance(manner),
+			icon: manner,
+			label: `Enemy AI ${String.capitalize(manner)}`,
+			on: Option.some(this.snapshot.manner === manner),
+			word: String.toUpperCase(manner)
+		}))
 	}
-
 	private tools() {
 		const s = this.snapshot
-		const ink: ToolCell = {
-			act: () => this.handlers.toggleInk(),
-			icon: 'map',
-			label: 'Ink world',
-			on: Option.some(s.ink),
-			word: 'INK'
-		}
 		return [
-			{
-				act: () => this.handlers.setStance('still'),
-				icon: 'still',
-				label: 'Enemy AI Still',
-				on: Option.some(s.manner === 'still'),
-				word: 'STILL'
-			},
-			{
-				act: () => this.handlers.setStance('guard'),
-				icon: 'guard',
-				label: 'Enemy AI Guard',
-				on: Option.some(s.manner === 'guard'),
-				word: 'GUARD'
-			},
-			{
-				act: () => this.handlers.setStance('fight'),
-				icon: 'fight',
-				label: 'Enemy AI Fight',
-				on: Option.some(s.manner === 'fight'),
-				word: 'FIGHT'
-			},
 			{
 				act: () => this.handlers.setNoDeath(!this.snapshot.undying),
 				icon: 'undying',
@@ -242,82 +250,41 @@ export class DevTab implements DevSheet {
 				word: 'UNDYING'
 			},
 			{
-				act: () => {
-					this.flash('HEAL')
-					this.handlers.heal()
-				},
-				icon: 'heal',
-				label: 'Heal',
-				on: Option.none(),
-				word: 'HEAL'
-			},
-			{
 				act: () => this.handlers.toggleShapes(),
 				icon: 'shapes',
 				label: 'Collisions',
 				on: Option.some(s.shapes),
 				word: 'COLLISIONS'
 			},
-			ink,
-			{
-				act: () => {
-					this.placeIndex = Number.increment(this.placeIndex) % this.places.length
-					this.flash(this.selectedPlace?.name ?? '')
-				},
-				icon: 'place',
-				label: 'Teleport destination',
-				on: Option.none(),
-				word: this.selectedPlace?.name ?? ''
-			},
-			{
-				act: () => {
-					this.flash('TELEPORT')
-					this.handlers.teleport(this.placeIndex)
-				},
-				icon: 'back',
-				label: 'Teleport',
-				on: Option.none(),
-				word: 'TELEPORT'
-			},
-			{
-				act: () => {
-					this.flash('QUICK')
-					this.handlers.runBenchmark('quick')
-				},
-				icon: 'bench',
-				label: 'Quick benchmark',
-				on: Option.none(),
-				word: 'QUICK'
-			},
-			{
-				act: () => {
-					this.flash('FULL')
-					this.handlers.runBenchmark('full')
-				},
-				icon: 'bench',
-				label: 'Full benchmark',
-				on: Option.none(),
-				word: 'FULL'
-			}
+			{act: this.handlers.toggleInk, icon: 'map', label: 'Ink world', on: Option.some(s.ink), word: 'INK'},
+			this.benchmark()
 		] satisfies readonly ToolCell[]
 	}
-
+	private destinations() {
+		return Array.map(
+			this.snapshot.places,
+			(place, index) =>
+				({
+					act: () => this.handlers.teleport(index),
+					icon: 'place',
+					label: `Teleport to ${place.name}`,
+					on: Option.none(),
+					word: place.name
+				}) satisfies ToolCell
+		)
+	}
+	private benchmark() {
+		return {
+			act: this.handlers.runBenchmark,
+			icon: 'bench',
+			label: 'Benchmark',
+			on: Option.none(),
+			word: 'BENCHMARK'
+		} satisfies ToolCell
+	}
 	private resultTools() {
 		return [
-			{
-				act: () => this.handlers.runBenchmark('quick'),
-				icon: 'bench',
-				label: 'Quick benchmark',
-				on: Option.none(),
-				word: 'QUICK'
-			},
-			{
-				act: () => this.handlers.runBenchmark('full'),
-				icon: 'bench',
-				label: 'Full benchmark',
-				on: Option.none(),
-				word: 'FULL'
-			},
+			this.benchmark(),
 			{act: () => this.handlers.dismissResults(), icon: 'back', label: 'Done', on: Option.none(), word: 'DONE'}
 		] satisfies readonly ToolCell[]
 	}
@@ -328,7 +295,7 @@ export class DevTab implements DevSheet {
 			const buttons = mountRow(cells, append)
 			return (pen: Pen, plan: Plan) => {
 				this.drawResults(pen, plan)
-				this.drawRow(pen, cells, buttons, plan.resultsTools, plan.unit)
+				drawRow(pen, cells, buttons, plan.resultsTools, plan.unit, {segmented: false})
 			}
 		}
 
@@ -369,7 +336,14 @@ export class DevTab implements DevSheet {
 			append(slider.track)
 			return slider
 		})
+		const group = document.createElement('div')
+		group.role = 'group'
+		group.ariaLabel = 'Enemy AI'
+		append(group)
+		const modes = mountRow(this.stances(), node => group.append(node))
 		const buttons = mountRow(this.tools(), append)
+		const places = this.destinations()
+		const destinations = mountRow(places, append)
 
 		return (pen: Pen, plan: Plan) => {
 			const size = smaller(plan.faceHeight - 32, plan.faces[2] / plan.faceColumns - 5)
@@ -408,19 +382,15 @@ export class DevTab implements DevSheet {
 			const [x, , w] = plan.faces
 			pen.line([x, plan.rule, x + w / 2, Number.decrement(plan.rule), x + w, plan.rule], WEIGHT.rule, INK, 0.09)
 			Array.forEach(sky, (slider, i) => slider.draw(pen, cell(plan.weather, sky.length, i, 6), plan.unit))
-			const tools = this.tools()
+
 			const [left, top, width, height] = plan.tools
-			const across = Math.ceil(tools.length / plan.lines)
-			const pitch = height / plan.lines
-			centred(pen, 'ENEMY AI', {x: left + (width * 1.5) / across, y: top - 13}, {colour: RED, unit: plan.unit})
-			pipe(
-				tools,
-				Array.chunksOf(across),
-				Array.forEach((items, i) => {
-					const targets = Array.drop(buttons, i * across)
-					this.drawRow(pen, items, targets, [left, top + i * pitch, width, pitch], plan.unit)
-				})
-			)
+			const pitch = height / 3
+			centred(pen, 'ENEMY AI', {x: left + width / 2, y: top - 13}, {colour: RED, unit: plan.unit})
+			const strip: Rect = [left, top, width, pitch]
+			torn(pen, [left, top, width, pitch - 4], INK)
+			drawRow(pen, this.stances(), modes, strip, plan.unit, {segmented: true})
+			drawRow(pen, this.tools(), buttons, [left, top + pitch, width, pitch], plan.unit, {segmented: false})
+			drawRow(pen, places, destinations, [left, top + pitch * 2, width, pitch], plan.unit, {segmented: false})
 		}
 	}
 
@@ -446,38 +416,6 @@ export class DevTab implements DevSheet {
 			{x: left + size / 2, y: low + 6},
 			{colour, unit: words}
 		)
-	}
-
-	private drawRow(
-		pen: Pen,
-		cells: readonly ToolCell[],
-		buttons: readonly HTMLButtonElement[],
-		rect: Rect,
-		unit: number
-	) {
-		const size = smaller(26, rect[3] - 6 * unit - 16)
-		const start = rect[1] + (rect[3] - size - 6 * unit - 14) / 2
-		const foot = start + size + 6 * unit + 11
-		const now = performance.now()
-		Array.forEach(cells, (item, i) => {
-			const button = buttons[i]
-			if (Predicate.isUndefined(button)) return
-			pen.reset(121 + i)
-			const target = cell(rect, cells.length, i)
-			position(button, target)
-			Option.map(item.on, active => {
-				button.ariaPressed = active ? 'true' : 'false'
-			})
-			const wide = target[2]
-			const middle = target[0] + wide / 2
-			icon(pen, item.icon, {x: middle - size / 2, y: start}, {ink: INK, paper: BONE, size})
-			const fit = smaller(unit, (wide - 6) / textWidth(item.word, 1))
-			centred(pen, item.word, {x: middle, y: start + size + 5}, {colour: INK, unit: fit})
-			if (Option.contains(item.on, true) || (this.litName === item.word && now < this.litUntil)) {
-				const half = smaller(wide / 2 - 4, textWidth(item.word, unit) / 2 + 3)
-				pen.line([middle - half, foot, middle, foot - 1.5, middle + half, foot], WEIGHT.edge, RED)
-			}
-		})
 	}
 
 	private drawResults(pen: Pen, plan: Plan) {

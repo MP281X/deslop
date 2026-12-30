@@ -1,17 +1,19 @@
 // The rules made visible: what stops a body, how wide everybody is, and the blade where it bites.
-import {Array, Number, Predicate} from 'effect'
+import {Array, Number, Option, Predicate} from 'effect'
 
 import type {Edges} from '#hands/glass.ts'
 import {Lens} from '#hands/lens.ts'
-import {RED, WEIGHT, WHITE} from '#menu/ink.ts'
+import {INK, WEIGHT, WHITE} from '#menu/ink.ts'
+import type {Land} from '#rules/land.ts'
 import {BODY_RADIUS} from '#rules/land.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import type {FriendsSession} from '#stage/play.ts'
 
-const SIDES = 20
-
-const SOLID = {colour: '#5aaaffcc', width: 1.2} as const
+const STONE = '#299aff'
+const TRUNK = '#15ec99'
+const ANCHOR = '#ffb322'
+const HIT = '#ff183d'
 // The corners of a box, seen from above.
 const ROUND = [
 	[-1, -1],
@@ -67,10 +69,19 @@ function cornerOf(solid: Solid, nth: number, y: number) {
 	return {x: solid.centre.x + right.x * a + front.x * b, y, z: solid.centre.z + right.z * a + front.z * b}
 }
 
+function material(solid: Solid) {
+	// Lagoon stores its wide limestone stacks as cylinders too.
+	return solid.prop ||
+		solid.name === 'lantern' ||
+		(solid.radius > 0 && (solid.name !== 'post' || solid.y1 - solid.y0 > 7 * solid.radius))
+		? TRUNK
+		: STONE
+}
+
 export class Shapes {
 	readonly canvas = document.createElement('canvas')
 	private readonly g = this.canvas.getContext('2d')
-	private readonly near = Array.empty<Solid>()
+	private readonly shade = this.g?.fill.bind(this.g)
 
 	constructor() {
 		this.canvas.id = 'shapes'
@@ -81,7 +92,13 @@ export class Shapes {
 		this.canvas.width = 0
 	}
 
-	draw(session: FriendsSession, solids: readonly Solid[], edges: Edges, view: Float32Array<ArrayBuffer>) {
+	draw(
+		session: FriendsSession,
+		land: Land,
+		at: {readonly x: number; readonly z: number},
+		edges: Edges,
+		view: Float32Array<ArrayBuffer>
+	) {
 		const width = Math.floor(edges.wide * devicePixelRatio)
 		const height = Math.floor(edges.high * devicePixelRatio)
 		if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -93,17 +110,39 @@ export class Shapes {
 		}
 		const lens = new Lens({...edges, corner: 0}, view)
 		const clip = planes(view)
-		this.g?.beginPath()
-		this.near.length = 0
-		for (const solid of solids) {
-			if (visible(solid, clip)) {
-				if (lens.project(solid.centre).far - solid.far < 14) this.near[this.near.length] = solid
-				else this.box(lens, solid, 8)
+		const g = this.g
+		if (Predicate.isNull(g)) return
+		g.lineJoin = 'round'
+		// Paint each material once: overlapping limestone posts must not
+		// build up to a solid curtain when looking along the shore.
+		const solids = land.near(at.x, at.z, 12)
+		for (const tint of [STONE, TRUNK]) {
+			const faces = new Path2D()
+			g.beginPath()
+			for (const solid of solids) {
+				if (material(solid) === tint && visible(solid, clip)) {
+					const reach = lens.project(solid.centre).far - solid.far
+					if (reach < 12) this.box(lens, solid, reach < 7 ? 20 : 8, faces)
+				}
+			}
+			g.fillStyle = `${tint}28`
+			this.shade?.(faces)
+			this.stroke({colour: `${tint}bd`, width: 1.35})
+		}
+		const local = Option.getOrUndefined(land.country)?.ringsNear(at.x, at.z) ?? []
+		for (const ring of [...land.rings, ...Array.map(local, entry => entry.ring)]) {
+			const p = lens.project(ring.at)
+			if (Number.between(p.far, {maximum: 30, minimum: 0.1})) {
+				g.beginPath()
+				g.arc(p.x, p.y, 9, 0, Math.PI * 2)
+				g.fillStyle = `${ANCHOR}66`
+				this.shade?.()
+				g.strokeStyle = INK
+				g.lineWidth = 5
+				g.stroke()
+				this.stroke({colour: ANCHOR, width: 3})
 			}
 		}
-		this.stroke({colour: '#5aaaff88', width: WEIGHT.hair})
-		for (const solid of this.near) this.box(lens, solid, SIDES)
-		this.stroke(SOLID)
 		this.paint(session, lens)
 	}
 
@@ -131,7 +170,7 @@ export class Shapes {
 		this.g.lineTo(to.x, to.y)
 	}
 
-	private box(lens: Lens, solid: Solid, segments: number) {
+	private box(lens: Lens, solid: Solid, segments: number, faces: Path2D) {
 		const sides = solid.radius > 0 ? segments : 4
 		function at(i: number, y: number) {
 			return lens.project(
@@ -145,36 +184,74 @@ export class Shapes {
 			)
 		}
 		const last = {high: at(0, solid.y1), low: at(0, solid.y0)}
+
 		forRange(1, Number.increment(sides), i => {
 			const low = at(i, solid.y0)
 			const high = at(i, solid.y1)
 			if (i % (sides / 4) === 0) this.line(lens, low, high)
 			this.line(lens, last.low, low)
 			this.line(lens, last.high, high)
+			// Fill only front faces, never across a near-plane cut.
+			if (
+				low.far > 0.05 &&
+				high.far > 0.05 &&
+				last.low.far > 0.05 &&
+				last.high.far > 0.05 &&
+				(low.x - last.low.x) * (high.y - low.y) > (low.y - last.low.y) * (high.x - low.x)
+			) {
+				faces.moveTo(last.low.x, last.low.y)
+				faces.lineTo(low.x, low.y)
+				faces.lineTo(high.x, high.y)
+				faces.lineTo(last.high.x, last.high.y)
+				faces.closePath()
+			}
 			last.low = low
 			last.high = high
 		})
 	}
 
 	private paint(session: FriendsSession, lens: Lens) {
-		for (const one of session.standing()) {
-			for (const high of [0.05, 1.7]) {
-				const ring = Array.makeBy(Number.increment(SIDES), i => ({
-					x: one.at.x + Math.cos((i / SIDES) * 2 * Math.PI) * BODY_RADIUS,
-					y: one.at.y + high,
-					z: one.at.z + Math.sin((i / SIDES) * 2 * Math.PI) * BODY_RADIUS
-				}))
-				for (const pair of Array.zip(ring, Array.drop(ring, 1))) {
-					this.line(lens, lens.project(pair[0]), lens.project(pair[1]))
+		Array.forEach(session.standing(), one => {
+			if (Predicate.isNull(this.g)) return
+			const colour = one.body.kind.foe ? '#fa77ff' : '#ffe431'
+			const low = lens.project({x: one.at.x, y: one.at.y + BODY_RADIUS, z: one.at.z})
+			const high = lens.project({x: one.at.x, y: one.at.y + 1.75 - BODY_RADIUS, z: one.at.z})
+			if (low.far < 0.1 || high.far < 0.1) return
+			const radius = (BODY_RADIUS * lens.wide * Math.hypot(f32(lens.view, 0), f32(lens.view, 8))) / (low.far + high.far)
+			const hull = new Path2D()
+			const angle = Math.atan2(high.y - low.y, high.x - low.x) + Math.PI / 2
+			hull.arc(low.x, low.y, radius, angle, angle + Math.PI)
+			hull.arc(high.x, high.y, radius, angle + Math.PI, angle + Math.PI * 2)
+			hull.closePath()
+			this.g.fillStyle = `${colour}32`
+			this.shade?.(hull)
+			this.g.strokeStyle = INK
+			this.g.lineWidth = 4
+			this.g.stroke(hull)
+			this.g.strokeStyle = colour
+			this.g.lineWidth = 2
+			this.g.stroke(hull)
+			const bites = one.body.fast > 0
+			const root = lens.project(one.body.blade.root)
+			const tip = lens.project(one.body.blade.tip)
+			this.g.beginPath()
+			if (bites) {
+				const before = lens.project(one.body.tipBefore)
+				const grip = lens.project(one.body.rootBefore)
+				if (before.far > 0.05 && grip.far > 0.05 && root.far > 0.05 && tip.far > 0.05) {
+					this.g.moveTo(grip.x, grip.y)
+					this.g.lineTo(before.x, before.y)
+					this.g.lineTo(tip.x, tip.y)
+					this.g.lineTo(root.x, root.y)
+					this.g.closePath()
+					this.g.fillStyle = `${HIT}99`
+					this.shade?.()
+					this.stroke({colour: HIT, width: 2})
 				}
 			}
-			this.stroke({colour: one.body.kind.foe ? RED : '#f2de2a', width: WEIGHT.fine})
-			const bites =
-				one.body.act.def.power > 0 &&
-				Number.between(one.body.act.t, {maximum: one.body.act.def.bite[1], minimum: one.body.act.def.bite[0]})
-			this.line(lens, lens.project(one.body.blade.root), lens.project(one.body.blade.tip))
-			this.stroke(bites ? {colour: RED, width: 5} : {colour: `${WHITE}aa`, width: WEIGHT.fine})
-		}
+			this.line(lens, root, tip)
+			this.stroke(bites ? {colour: HIT, width: 6} : {colour: `${WHITE}aa`, width: WEIGHT.fine})
+		})
 	}
 
 	remove() {

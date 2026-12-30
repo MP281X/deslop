@@ -29,6 +29,28 @@ fn viewRay(uv:vec2f)->vec3f{
  let ndc=uv*vec2f(2.,-2.)+vec2f(-1.,1.-offset);
  return normalize(front+frame.invVP[0].xyz*ndc.x+frame.invVP[1].xyz*ndc.y);
 }
+// A falling sheet in angular coordinates. Shear the grid as well as the
+// stroke so each drop follows one continuous path across cell boundaries.
+fn drops(uv:vec2f,t:f32,lean:f32,density:f32)->f32{
+ let x=(uv.x-lean*uv.y)*53.;
+ let q=vec2f(x,uv.y*8.-t*(6.+2.*fract(floor(x)*.618)));
+ let seed=textureLoad(coreNoise,vec2i(floor(q))&vec2i(511),0);
+ let delta=abs(fract(q)-(.25+.5*seed.xy));
+ let stroke=(1.-smoothstep(.007,.057,delta.x))*(1.-smoothstep(.01,.12+.12*seed.z,delta.y));
+ return stroke*smoothstep(seed.w,seed.w+.14,density*1.14);
+}
+
+// Impacts belong to a patch of ground, not the glass. One cycle per
+// cell with a quiet interval between the fading ring and the next drop.
+fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
+ let q=xz*1.55;
+ let seed=textureLoad(coreNoise,vec2i(floor(q))&vec2i(511),0);
+ let age=fract(t*1.52+seed.x);
+ let r=length(fract(q)-(.28+seed.yz*.44));
+ return (1.-smoothstep(.008,.04,abs(r-.03-age*.38)))*
+  (1.-smoothstep(.08,.58,age))*smoothstep(seed.w,seed.w+.1,rain*1.1);
+}
+
 @fragment fn impression(i:Horizon)->Print{
  let xy=vec2i(i.pos.xy);
  let z=textureLoad(field,xy,0);
@@ -246,5 +268,31 @@ fn viewRay(uv:vec2f)->vec3f{
  var result=stitchAt(reclaimed,inkColour);
  result=result*(1.-overlay.a)+overlay.rgb;
  let halo=textureSampleLevel(glow,edgeSampler,p,0.).rgb*.093*here;
- return Print(vec4f(murky(result+halo,select(d,0.,sky),here),1.),z);
+ var picture=result+halo;
+ let fog=frame.fog.w;
+ let rain=frame.mode.y;
+ let light=mix(vec3f(1.),min(frame.key.rgb,vec3f(1.)),here);
+ if(fog>0.&&!sky){
+  // Let high ridges break through a low bank. Keep the last ink
+  // silhouette even at the far clip, and the first few metres clear.
+  let bank=noise4(pt.xz*.08).r;
+  let low=1.-smoothstep(-2.,19.,pt.y-frame.me.y+bank*5.);
+  let depth=max(0.,d-3.)*(.018+.046*low)*fog;
+  let veil=(1.-exp(-depth))*(.48+.38*fog)*(.88+.12*bank);
+  picture=mix(picture,PAPER*light,veil);
+ }
+ if(rain>0.){
+  picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
+  if(frame.wind.z>0.){
+   let lean=.13+.30*frame.wind.w*dot(frame.wind.xy,normalize(transpose(frame.viewProj)[0].xz));
+   let uv=i.pos.xy/frame.screen.y;
+   let streak=drops(uv,time,lean,rain)+.62*drops(uv*1.65+9.,time*1.27,lean,rain);
+   var splash=0.;
+   if(!sky&&d<19.&&normal.y>.54){
+    splash=impacts(pt.xz,time,rain)*(1.-smoothstep(8.,19.,d));
+   }
+   picture=mix(picture,light,saturate(.64*streak+.94*splash));
+  }
+ }
+ return Print(vec4f(picture,1.),z);
 }

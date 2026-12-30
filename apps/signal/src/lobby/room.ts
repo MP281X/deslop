@@ -452,29 +452,18 @@ export class Lobby {
 					if (this.game.m.on[foeSlot] === 1) this.game.leave(foeSlot)
 				}
 			},
-			Heal: () => {
+			NoDeath: input => {
 				Option.map(this.game.m.fighter(slot), me => {
-					if (me.dead) {
+					if (input.on && me.dead) {
 						this.game.m.raise(
 							slot,
-							100,
+							me.full,
 							Option.some({x: me.place.x, y: me.place.y, yaw: me.yaw, z: me.place.z}),
 							AID.immune
 						)
 						this.game.friends[slot]?.stand()
 					}
-					me.spend(me.hp - me.full)
-				})
-				for (const foeSlot of Array.range(FRIENDS, Number.decrement(ACTORS))) {
-					if (this.game.m.on[foeSlot] === 1) {
-						Option.map(this.game.m.fighter(foeSlot), foe => {
-							if (!foe.dead) foe.spend(foe.hp - foe.full)
-						})
-					}
-				}
-			},
-			NoDeath: input => {
-				Option.map(this.game.m.fighter(slot), me => {
+					if (input.on) me.spend(me.hp - me.full)
 					me.keepAlive(input.on ? 1 : -Infinity)
 				})
 			},

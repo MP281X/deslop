@@ -10,7 +10,7 @@ Open the link to start on dry ground in a shared, seeded world. Explore in any d
 
 **Menu → Friends** lists everyone else online, even out of sight. Choose a name and confirm Teleport to land on dry ground nearby. Cancel, a departing friend or no safe landing leaves you where you are.
 
-Gateway admins have **Menu → Dev**. Teleports, weather, spawns and combat changes affect the live lobby. Ink and collision inspection are local. Quick visits Cove and Bridge; Full also visits Shore and Falls. Both move the admin’s own player, turn the camera and swing the sword. Finish or stop to return to Dev, without undoing the fight.
+Gateway admins have **Menu → Dev**. Teleports, weather, spawns and combat changes affect the live lobby. Ink and collision inspection are local. Benchmark visits Cove, Bridge, Shore and Falls. It moves the admin’s own player, turns the camera and swings the sword. Finish or stop to return to Dev, without undoing the fight.
 
 ## Assets
 
