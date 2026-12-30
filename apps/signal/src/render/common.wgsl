@@ -13,7 +13,7 @@ struct Frame {
 @group(0) @binding(5) var corePCF:sampler_comparison;
 
 fn ribbonBlack(plane:f32)->vec3f{return mix(vec3f(.066,.056,.088),vec3f(.140,.126,.176),plane);}
-fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/256.,0.);}
+fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/512.,0.);}
 
 // The same plane in world space cuts the ink, the moving cast and the
 // reflected figures. Keep the matrix still until the torn sheet is gone.
@@ -197,14 +197,24 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
  return mix(c,mix(PAPER,frame.fog.rgb,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
 }
 
-// One sheet for the whole scene. RGB is pigment, alpha is the weight of
-// the form. The other attachment carries orientation and optical distance.
-const PAPER=vec3f(1.,.959,.887);
-const GRAPHITE=vec3f(.119,.093,.092);
-struct Sheet { @location(0) colour:vec4f, @location(1) marks:vec4f }
-fn finishPaint(c:vec3f,w:vec3f,n:vec3f)->Sheet{
- let d=distance(w,frame.eye.xyz);
- return Sheet(vec4f(c,1.-.06*here),vec4f(n*.5+.5,log2(1.+d)/10.));
+// Keep overlays (premultiplied spray, silhouettes and crease lines) apart
+// from the underlying dye. The pen needs both even on unpainted paper.
+// Pack dye into one integer to fit the 32-byte render-target cost limit.
+const PAPER=vec3f(.966,.939,.881);
+const GRAPHITE=vec3f(.076,.058,.068);
+struct Sheet {
+ @location(0) colour:vec4f, @location(1) marks:vec4f,
+ @location(2) detail:vec4f, @location(3) metres:f32, @location(4) dye:u32
+}
+fn sketch(w:vec3f,n:vec3f,shade:f32,m:f32,dark:f32,width:f32)->Sheet{
+ let delta=w-frame.eye.xyz;
+ let z=dot(delta,transpose(frame.viewProj)[3].xyz);
+ return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/32.,dark,width),length(delta),0u);
+}
+fn paperNoise(p:vec2f)->f32{return noise4(p).r;}
+fn smoothN(p:vec2f)->f32{
+ let u=fract(p);
+ return paperNoise(floor(p)+.5+u*u*(3.-2.*u));
 }
 fn scaleAt(d:f32)->f32{
  return clamp(frame.screen.y/960.,.79,1.66)*(1.12-.38*smoothstep(3.,19.,d));
@@ -233,42 +243,6 @@ fn pencil(t:f32,across:f32,d:f32,seed:f32,weight:f32)->f32{
  let echo=saturate(.89-abs(y-h.trace))*smoothstep(.48,.82,fract(seed))*min(1.,weight);
  return h.load*max(mark,.39*echo);
 }
-// Local runs, in metres. Reject under-sampled strokes rather than aliasing
-// a distant bank into a repeating screen pattern.
-fn scumble(q:vec2f,d:f32,dark:f32)->f32{
- let field=noise4(q*1.65);
- let bend=.024*(field.g-.5)+.013*sin(q.x*4.+q.y*.57);
- let p=vec2f(dot(q,vec2f(.8,.6)),dot(q,vec2f(-.6,.8))+bend);
- let lanes=p.y/.083;
- let pitch=max(.0001,length(vec2f(dpdx(lanes),dpdy(lanes))));
- let rhythm=noise4(vec2f(floor(lanes)*9.34+.5,17.5));
- let along=p.x+rhythm.r*2.;
- let run=fract(along*(1.09+.75*rhythm.a))-.5;
- // Place the point and its pressure on the surface, even on a grazing
- // board. Only the antialiasing footprint depends on the view.
- let h=hand(along*94.,rhythm.b,d);
- let across=fract(lanes)-.5+.35*(rhythm.g-.5)+run*(rhythm.b-.5)*.37;
- let scale=scaleAt(d);
- let gap=abs(across-.052*h.drift/scale)-(.09+.033*dark)*h.width/scale;
- let line=saturate(.5-gap/pitch)*(1.-smoothstep(.21,.46,pitch));
- let cluster=smoothstep(.49,.81,dark+.81*(field.r-.5));
- let lift=1.-smoothstep(.33,.51,abs(run)+.11*(rhythm.a-.5));
- // Hand off to wider, world-anchored runs before the fine nib aliases.
- let weight=strengthAt(d);
- let fine=line*mix(h.load,weight,.26*dark)*cluster*lift;
- let coarse=smoothstep(.12,.38,pitch);
- let bank=noise4(q*.062);
- let tone=smoothstep(.48,.98,dark+.36*(bank.r-.5));
- let bands=dot(q,vec2f(-.51,.86))+2.7*bank.g;
- let strokes=noise4(vec2f(dot(q,vec2f(.86,.51))*.85,floor(bands)*7.13));
- let graphite=smoothstep(.22,.74,strokes.r+.37*(bank.b-.5));
- let footprint=max(.0001,fwidth(bands));
- let broad=1.-smoothstep(.04,.10+min(.25,footprint),abs(fract(bands+.28*strokes.g)-.5));
- let ridge=1.-smoothstep(.022,.074+min(.18,footprint*.125),abs(fract(bands*.125+.19*bank.a)-.5));
- let marks=mix(broad*graphite,ridge*smoothstep(.32,.68,noise4(q*.16).b),smoothstep(.13,.41,footprint));
- let wash=mix(marks,.19,smoothstep(1.,3.,footprint));
- return fine+coarse*weight*tone*(.095+.59*wash);
-}
 fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
  // Cool luminous shadow lift + warm sunlit key, then gentle aerial blue-air perspective.
  let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.018,.044,.078)*(1.-light)+vec3f(.016,.024,.032);
@@ -276,13 +250,6 @@ fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
  let veil=.24*(1.-exp(-.0075*max(0.,d-14.)));
  return mix(value,frame.fog.rgb,veil);
 }
-fn drawing(c:vec3f,w:vec3f,q:vec2f,dark:f32,accent:f32)->vec3f{
- let d=distance(frame.eye.xyz,w);
- if(coreWipe(w)==1.){return stitchAt(c,PAPER);}
- let ink=max(accent,scumble(q,d,dark)*.87*dark);
- return stitchAt(c,mix(PAPER*(1.-.042*dark-.14*smoothstep(.68,1.,dark)),GRAPHITE,saturate(ink)));
-}
-
 // Only the endpoints differ between a posed crease and a static ridge.
 // Project once, then carry pixel distances without perspective distortion.
 struct Sweep {

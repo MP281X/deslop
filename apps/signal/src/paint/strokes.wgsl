@@ -1,3 +1,39 @@
+// Local runs, in metres. Reject under-sampled strokes rather than aliasing
+// a distant bank into a repeating screen pattern.
+fn scumble(q:vec2f,d:f32,dark:f32)->f32{
+ let field=noise4(q*1.65);
+ let bend=.024*(field.g-.5)+.013*sin(q.x*4.+q.y*.57);
+ let p=vec2f(dot(q,vec2f(.8,.6)),dot(q,vec2f(-.6,.8))+bend);
+ let lanes=p.y/.083;
+ let pitch=max(.0001,length(vec2f(dpdx(lanes),dpdy(lanes))));
+ let rhythm=noise4(vec2f(floor(lanes)*9.34+.5,17.5));
+ let along=p.x+rhythm.r*2.;
+ let run=fract(along*(1.09+.75*rhythm.a))-.5;
+ // Place the point and its pressure on the surface, even on a grazing
+ // board. Only the antialiasing footprint depends on the view.
+ let h=hand(along*94.,rhythm.b,d);
+ let across=fract(lanes)-.5+.35*(rhythm.g-.5)+run*(rhythm.b-.5)*.37;
+ let scale=scaleAt(d);
+ let gap=abs(across-.052*h.drift/scale)-(.09+.033*dark)*h.width/scale;
+ let line=saturate(.5-gap/pitch)*(1.-smoothstep(.21,.46,pitch));
+ let cluster=smoothstep(.49,.81,dark+.81*(field.r-.5));
+ let lift=1.-smoothstep(.33,.51,abs(run)+.11*(rhythm.a-.5));
+ // Hand off to wider, world-anchored runs before the fine nib aliases.
+ let weight=strengthAt(d);
+ let fine=line*mix(h.load,weight,.26*dark)*cluster*lift;
+ let coarse=smoothstep(.12,.38,pitch);
+ let bank=noise4(q*.062);
+ let tone=smoothstep(.48,.98,dark+.36*(bank.r-.5));
+ let bands=dot(q,vec2f(-.51,.86))+2.7*bank.g;
+ let strokes=noise4(vec2f(dot(q,vec2f(.86,.51))*.85,floor(bands)*7.13));
+ let graphite=smoothstep(.22,.74,strokes.r+.37*(bank.b-.5));
+ let footprint=max(.0001,fwidth(bands));
+ let broad=1.-smoothstep(.04,.10+min(.25,footprint),abs(fract(bands+.28*strokes.g)-.5));
+ let ridge=1.-smoothstep(.022,.074+min(.18,footprint*.125),abs(fract(bands*.125+.19*bank.a)-.5));
+ let marks=mix(broad*graphite,ridge*smoothstep(.32,.68,noise4(q*.16).b),smoothstep(.13,.41,footprint));
+ let wash=mix(marks,.19,smoothstep(1.,3.,footprint));
+ return fine+coarse*weight*tone*(.095+.59*wash);
+}
 fn dye(k:u32)->vec3f{
  switch k&7u{case 0u:{return vec3f(.045,.032,.072);}case 1u:{return vec3f(1.,.958,.852);}case 2u:{return vec3f(1.,.235,.066);}case 3u:{return vec3f(.56,.062,.075);}case 4u:{return vec3f(.40,.30,.50);}case 5u:{return vec3f(1.,.70,.28);}case 6u:{return vec3f(1.,1.,.985);}default:{return vec3f(.17,.10,.20);}}
 }

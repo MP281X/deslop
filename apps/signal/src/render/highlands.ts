@@ -15,7 +15,7 @@ const CELLS = 25
 const STRIDE = 12
 const PLOT = 16
 const GRID = 26 * 26
-const MEADOW = 188
+const MEADOW = 268
 const ROOT = 4
 const HORIZON = 720
 const SIDE = CELLS * PITCH
@@ -98,6 +98,8 @@ class PropBucket {
 }
 
 type PropBuckets = {
+	readonly arch: PropBucket
+	readonly bed: PropBucket
 	readonly birch: PropBucket
 	readonly column: PropBucket
 	readonly oak: PropBucket
@@ -232,6 +234,109 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 	}
 }
 
+// Stagger courses into the existing walls, not across the stream or
+// grapple landing. The shelf under each stack stays the collision mesh.
+function ledges(
+	buckets: PropBuckets,
+	site: {
+		readonly drop: number
+		readonly dx: number
+		readonly dz: number
+		readonly level: number
+		readonly x: number
+		readonly z: number
+	},
+	options: {readonly near: boolean}
+) {
+	const floor = site.level - site.drop * 0.5
+	for (const sign of [-1, 1]) {
+		forRange(0, 5, column => {
+			const key = Number.increment(column) * sign
+			const seed = scatter(Math.floor(site.x), key, Math.floor(site.z))
+			const bank = sign * (2.54 + column * 1.67 + 0.34 * seed)
+			const top = site.drop + 1.5 + seed * 1.25
+			const rows = Math.ceil(top / (0.69 + 0.38 * seed))
+			forRange(0, rows, row => {
+				const j = scatter(key, row, Math.floor(site.z))
+				const across = bank + sign * (0.73 * j + row * 0.026)
+				const along = -1.08 + row * 0.077 + 0.88 * j - 0.81 * seed
+				const height = top / rows
+				const angle = Math.atan2(site.dx, -site.dz) + 0.74 * (j - 0.5)
+				buckets.bed.add(
+					[
+						site.x + site.dx * along - site.dz * across,
+						floor + (row - 0.19) * height,
+						site.z + site.dz * along + site.dx * across,
+						2,
+						1.02 + j * 0.69,
+						height * (1.05 + 0.38 * j),
+						0.94 + j * 0.36,
+						j,
+						Math.cos(angle),
+						Math.sin(angle),
+						0,
+						0
+					],
+					options
+				)
+			})
+			// Water-worn cores break up the last course at the plunge pool.
+			const along = -1.52 - 1.42 * seed
+			const across = sign * (1.39 + 0.68 * column + 0.46 * seed)
+			const size = 0.49 + 0.46 * seed
+			buckets.rockB.add(
+				[
+					site.x + site.dx * along - site.dz * across,
+					floor - 0.13,
+					site.z + site.dz * along + site.dx * across,
+					2,
+					size,
+					0.36 + seed,
+					size * 0.89,
+					seed,
+					Math.cos(key),
+					Math.sin(key),
+					0,
+					0
+				],
+				options
+			)
+		})
+	}
+}
+
+// The recessed limestone buttresses flanking the Lagoon curtain.
+function limestone(bucket: PropBucket) {
+	for (const shelf of [
+		[-11.33, -7.72, 8.5, 1.53],
+		[-4.83, -8.86, 7.2, 1.36],
+		[-11.87, -3.11, 9.7, 1.8],
+		[-11.04, 2.52, 8.3, 1.57]
+	] as const) {
+		const [x, z, height, radius] = shelf
+		forRange(0, 10, i => {
+			const v = scatter(i, Math.floor(z), 17)
+			bucket.add(
+				[
+					x + 0.41 * v,
+					i * height * 0.1 - 0.22,
+					z + 0.53 * v,
+					2,
+					radius * (1.19 - 0.24 * v),
+					height * 0.118,
+					radius * (0.83 + 0.41 * v),
+					v,
+					Math.cos(v),
+					Math.sin(v),
+					0,
+					0
+				],
+				{near: true}
+			)
+		})
+	}
+}
+
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
 	const way = new Way()
 	const state = {foam: Array.empty<number>(), wet: false}
@@ -313,6 +418,7 @@ export type HighlandsPrograms = {
 	readonly propLeaf: GPURenderPipeline
 	readonly propSolid: GPURenderPipeline
 	readonly river: GPURenderPipeline
+	readonly streamer: GPURenderPipeline
 }
 
 export function highlands(engine: Engine, country: Country, grove: GroveKit) {
@@ -346,6 +452,8 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	engine.stats.addBuffer(order.size)
 
 	const buckets: PropBuckets = {
+		arch: new PropBucket(engine),
+		bed: new PropBucket(engine),
 		birch: new PropBucket(engine),
 		column: new PropBucket(engine),
 		oak: new PropBucket(engine),
@@ -492,21 +600,27 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			}
 
 			pass.setPipeline(programs.propSolid)
-			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.total)
-			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.total)
-			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.total)
-			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.total)
-			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.total)
-			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.total)
-			grove.column.draw(pass, buckets.column.buffer, buckets.column.total)
-			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.total)
-			grove.ring.draw(pass, buckets.ring.buffer, buckets.ring.total)
+			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
+			grove.oakFar.draw(pass, buckets.oak.buffer, buckets.oak.total - buckets.oak.near, buckets.oak.near)
+			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
+			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.total, 0)
+			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.total, 0)
+			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.total, 0)
+			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.total, 0)
+			grove.arch.draw(pass, buckets.arch.buffer, buckets.arch.total, 0)
+			grove.bed.draw(pass, buckets.bed.buffer, buckets.bed.total, 0)
+			grove.column.draw(pass, buckets.column.buffer, buckets.column.total, 0)
+			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.total, 0)
+			grove.ring.draw(pass, buckets.ring.buffer, buckets.ring.total, 0)
 
+			pass.setPipeline(programs.streamer)
+			pass.setVertexBuffer(0, buckets.ring.buffer)
+			pass.draw(28 * 5 * 6 * 2, buckets.ring.total)
 			pass.setPipeline(programs.propLeaf)
-			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total)
-			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.total)
-			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total)
-			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
+			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total, 0)
+			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
+			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total, 0)
+			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total, 0)
 
 			pass.setIndexBuffer(order, 'uint16')
 			// Six fans at the boots; the persistent stamp alone on distant tiles.
@@ -524,20 +638,22 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			drawTiles(pass, earth, shade, 0)
 
 			pass.setPipeline(propSolid)
-			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near)
-			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.near)
-			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.near)
-			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.near)
-			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.near)
-			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.near)
-			grove.column.draw(pass, buckets.column.buffer, buckets.column.near)
-			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.near)
+			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
+			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.near, 0)
+			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.near, 0)
+			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.near, 0)
+			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.near, 0)
+			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.near, 0)
+			grove.arch.draw(pass, buckets.arch.buffer, buckets.arch.near, 0)
+			grove.bed.draw(pass, buckets.bed.buffer, buckets.bed.near, 0)
+			grove.column.draw(pass, buckets.column.buffer, buckets.column.near, 0)
+			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.near, 0)
 
 			pass.setPipeline(propLeaf)
-			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.near)
-			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.near)
-			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.near)
-			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.near)
+			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
+			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.near, 0)
+			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.near, 0)
+			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.near, 0)
 		},
 		spray(pass: GPURenderPassEncoder, program: GPURenderPipeline) {
 			if (sprayCount.n <= 0) return
@@ -568,6 +684,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				forRange(j - RANGE, Number.increment(j + RANGE), b => patch(a * CELLS * ROOT, b * CELLS * ROOT, ROOT, visible))
 			)
 
+			if (larger(Math.abs(x), Math.abs(z)) < 190) limestone(buckets.bed)
 			const u = Math.floor(x / FIELD)
 			const v = Math.floor(z / FIELD)
 			Array.forEach(FIELD_OFFSETS, offset => {
@@ -577,7 +694,39 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				if (d > 280) return
 				const near = d < 52
 				if (!near && !visible(a * FIELD + 20, b * FIELD + 20, 38)) return
-				for (const item of country.field(a, b).features) {
+				const features = country.field(a, b).features
+				const site = country.map.gorgeAt(a * FIELD + 20, b * FIELD + 20)
+				if (Predicate.isNotUndefined(site) && Math.floor(site.x / FIELD) === a && Math.floor(site.z / FIELD) === b) {
+					ledges(buckets, site, {near})
+				}
+				// Gate piers come in pairs on either bank, straddling a walkable
+				// causeway. The separate arch springs from the existing capitals.
+				const piers = Array.filter(features, item => item.solid.name === 'column' && item.solid.half.x === 0.4)
+				Array.forEach(piers, (pier, index) => {
+					if (index % 2 !== 0) return
+					const other = piers[Number.increment(index)]?.solid
+					if (Predicate.isUndefined(other)) return
+					const axis = pier.solid.axes[0]
+					buckets.arch.add(
+						[
+							(pier.solid.centre.x + other.centre.x) / 2,
+							smaller(pier.solid.y1, other.y1) - 0.02,
+							(pier.solid.centre.z + other.centre.z) / 2,
+							1,
+							1,
+							1,
+							1,
+							pier.seed,
+							axis.x,
+							axis.z,
+							0,
+							0
+						],
+						{near}
+					)
+				})
+
+				for (const item of features) {
 					addSolidInstance(buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'), {near})
 				}
 			})
