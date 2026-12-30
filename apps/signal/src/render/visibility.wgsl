@@ -112,7 +112,10 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
    let coverage=(hi.x-lo.x)*(hi.y-lo.y);
    // In a deep stack, limit duplicate vertex work to the front walls.
    tier=u32(depth>8.);
-   seed=phase!=2u && !far && stamp.pos.w>=8. && coverage>select(.12,.008,phase==0u) && depth<22.;
+   // Low-poly cliffs can mask an expensive hillside even across a valley.
+   let cliff=phase==0u && draws[run.command].indices<=512u;
+   let front=coverage>select(.12,.008,phase==0u) && depth<22.;
+   seed=phase!=2u && !far && stamp.pos.w>=8. && select(front,coverage>.003,cliff);
   }
  }
  if(run.lit==0u){stamp.turn.w=0.;}

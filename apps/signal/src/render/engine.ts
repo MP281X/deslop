@@ -453,7 +453,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	// Project the whole basin from a fixed origin. A camera orbit must not
 	// change which part of a board receives a shadow texel.
 	const receivers = new Receivers()
-	const drawing = {hour: -1, wasCut: false, x: 0, y: 0, z: 0}
+	const drawing = {hour: -1, mirror: false, wasCut: false, x: 0, y: 0, z: 0}
 	return {
 		cast,
 		destroy() {
@@ -576,7 +576,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			frame[80] = cast.soles(contacts)
 			indexContacts(masks, contacts, f32(frame, 80), drawOptions.landmark.heels, drawOptions.time)
 			device.queue.writeBuffer(frameBuf, 0, frame)
-			if (refresh || !receivers.covers(eye, view, inverse, sink)) {
+			if (refresh || land.mirror !== drawing.mirror || !receivers.covers(eye, view, inverse, sink)) {
+				drawing.mirror = land.mirror
 				receivers.remember(eye, view, drawOptions.landmark.light(encoder, stampSpread(stampOf(clock, 'light'))))
 				const sun = meter.pass(encoder, {
 					colorAttachments: [],
