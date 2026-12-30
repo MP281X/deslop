@@ -1,13 +1,15 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableRef, Number, Option} from 'effect'
+import {Array, Function, MutableRef, Number, Option, pipe} from 'effect'
 
-import {exactAtan2, exactHypot} from './exact.ts'
+import {ENEMY_KINDS} from './body.ts'
+import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
 import {PAUSE} from './fighter.ts'
 import {Game} from './game.ts'
-import {createTestLand, ironRing} from './land.ts'
+import {STEP_HEIGHT, createTestLand, ironRing} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, wrap} from './math.ts'
+import {Slab} from './slab.ts'
 import {makeBox} from './solid.ts'
 import {Quat, UP, Vec} from './vector.ts'
 import {WIND_UNIT} from './weather.ts'
@@ -810,5 +812,197 @@ it.each([-0.4, 0, 0.4])('brakes without both feet ahead of the hips or a foot th
 		assert.isBelow(Number.max(was[0].distance(a.foot.at), was[1].distance(b.foot.at)), 0.24)
 		if (hero.me.velocity.z < 0.6) return
 		assert.isBelow(Number.min(a.foot.at.z, b.foot.at.z) - hero.me.rig.pelvis.at.z, 0.03)
+	})
+})
+
+describe('enemy death grounding on 25-degree slopes', () => {
+	const RAD = Math.PI / 180
+	const SLOPE_TAN = exactTan(25 * RAD)
+	const COS_SLOPE = exactCos(25 * RAD)
+
+	function slopeHeight(_x: number, z: number) {
+		return z * SLOPE_TAN
+	}
+
+	function slope25(overrides: Partial<Land> = {}) {
+		return {
+			...createTestLand(),
+			floor: (x, z, y) => {
+				const base = slopeHeight(x, z)
+				return base > y + STEP_HEIGHT ? Infinity : base
+			},
+			ground: slopeHeight,
+			near: () => [],
+			slick: Function.constFalse,
+			water: () => -Infinity,
+			...overrides
+		} satisfies Land
+	}
+
+	function perpClearance(point: Vec) {
+		return (point.y - point.z * SLOPE_TAN) * COS_SLOPE
+	}
+
+	function cageClearance(
+		rig: {
+			readonly build: {readonly cage: Option.Option<{readonly at: Vec; readonly half: Vec}>}
+			readonly chest: {readonly point: (out: Vec, x: number, y: number, z: number) => Vec; readonly turn: Quat}
+			readonly normal: Vec
+		},
+		scratch: Vec,
+		localNormal: Vec
+	) {
+		return Option.match(rig.build.cage, {
+			onNone: Function.constant(Infinity),
+			onSome: cage => {
+				rig.chest.point(scratch, cage.at.x, cage.at.y, cage.at.z)
+				localNormal.unturned(rig.chest.turn, rig.normal)
+				const reach =
+					cage.half.y * Math.abs(localNormal.y) + exactHypot(cage.half.x * localNormal.x, cage.half.z * localNormal.z)
+				return perpClearance(scratch) - reach
+			}
+		})
+	}
+
+	it('collapses every enemy kind smoothly along 25-degree slopes without clipping, floating or upright snap', () => {
+		const land = slope25()
+		const headings = [0, Math.PI, Math.PI / 2, -Math.PI / 2] as const
+		const dirs = [1, -1] as const
+		const scratch = new Vec()
+		const localNormal = new Vec()
+		for (const kindIdx of Array.range(0, Number.decrement(ENEMY_KINDS.length))) {
+			const kind = ENEMY_KINDS[kindIdx] ?? ENEMY_KINDS[0]
+			for (const frontDot of dirs) {
+				for (const yaw of headings) {
+					const game = new Game(land)
+					game.m.manner = 'still'
+					game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
+					game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw, z: 0}), {ground: 0, kind: kindIdx})
+					const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+					const input = new ActorInput()
+					stepAll(game, ticks(0.5), input)
+					foe.hp = 0
+					foe.suffer({
+						as: Option.none(),
+						dir: new Vec(exactSin(yaw) * frontDot, 0, exactCos(yaw) * frontDot),
+						height: 0.6,
+						power: 4.5,
+						share: 1,
+						side: 1,
+						up: 0,
+						wear: 30
+					})
+					const bounds = {along: 0, minBone: Infinity, minCage: Infinity, minSlab: Infinity, minSolid: Infinity}
+					forRange(0, ticks(2), () => {
+						game.step([input])
+						assert.strictEqual(foe.act.name, 'die')
+						assert.isAtLeast(foe.ground.along, bounds.along - 1e-6)
+						bounds.along = foe.ground.along
+						for (const bone of foe.rig.bones) {
+							bounds.minBone = Number.min(bounds.minBone, perpClearance(bone.at))
+						}
+						for (const part of foe.rig.solid()) {
+							bounds.minSolid = Number.min(
+								bounds.minSolid,
+								Number.min(perpClearance(part.a), perpClearance(part.b)) - part.radius
+							)
+						}
+						bounds.minCage = Number.min(bounds.minCage, cageClearance(foe.rig, scratch, localNormal))
+						if (foe.blade instanceof Slab) {
+							const blade: Slab = foe.blade
+							for (const sx of [-1, 1] as const) {
+								for (const sy of [-1, 1] as const) {
+									for (const sz of [-0.19, 0.36] as const) {
+										scratch
+											.put(sx * 1.04, sy * 1.42, sz)
+											.turn(blade.turn)
+											.add(blade.held)
+										bounds.minSlab = Number.min(bounds.minSlab, perpClearance(scratch))
+									}
+								}
+							}
+						}
+					})
+					assert.isAtLeast(bounds.minBone, -0.02, `${kind.name} bone clipped`)
+					assert.isAtLeast(bounds.minSolid, -0.02, `${kind.name} solid clipped`)
+					assert.isAtLeast(bounds.minCage, -0.02, `${kind.name} cage clipped`)
+					assert.isAtLeast(bounds.minSlab, -0.01, `${kind.name} slab clipped`)
+					assert.isAtLeast(foe.ground.along, 0.99, `${kind.name} failed to align to slope`)
+					if (!kind.glides) {
+						assert.isTrue(foe.feet.left.down && foe.feet.right.down, `${kind.name} feet did not settle`)
+					}
+					const restSurf = Number.min(
+						pipe(
+							foe.rig.solid(),
+							Array.take(4),
+							Array.reduce(Infinity, (low, part) =>
+								Number.min(low, Number.min(perpClearance(part.a), perpClearance(part.b)) - part.radius)
+							)
+						),
+						cageClearance(foe.rig, scratch, localNormal)
+					)
+					assert.isAtMost(restSurf, 0.04, `${kind.name} floated at rest`)
+				}
+			}
+		}
+	})
+
+	it('never snaps an already fallen, kneeling, airborne or water-bound dying enemy upright', () => {
+		const land = slope25()
+		const up = new Vec()
+		for (const kindIdx of Array.range(0, Number.decrement(ENEMY_KINDS.length))) {
+			const kind = ENEMY_KINDS[kindIdx] ?? ENEMY_KINDS[0]
+			const game = new Game(land)
+			game.m.manner = 'still'
+			game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
+			game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: 0, z: 0}), {ground: 0, kind: kindIdx})
+			const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+			const input = new ActorInput()
+			stepAll(game, ticks(0.25), input)
+			foe.start('fall')
+			stepAll(game, ticks(0.9), input)
+			const pelBefore = perpClearance(foe.rig.pelvis.at)
+			foe.hp = 0
+			foe.suffer({
+				as: Option.none(),
+				dir: new Vec(0, 0, 1),
+				height: 0.3,
+				power: 3.5,
+				share: 1,
+				side: 1,
+				up: 0,
+				wear: 20
+			})
+			forRange(0, ticks(1.5), () => {
+				game.step([input])
+				assert.strictEqual(foe.act.name, 'die')
+				assert.isBelow(perpClearance(foe.rig.pelvis.at), pelBefore + 0.25 * foe.k, `${kind.name} snapped upright`)
+				assert.isBelow(up.turned(foe.rig.chest.turn, UP).y, 0.85, `${kind.name} torso snapped vertical`)
+			})
+		}
+
+		// A dead enemy pushed into water never triggers returnToLand upright snap.
+		const wet = new Game(slope25({water: Function.constant(-0.2)}))
+		wet.m.manner = 'still'
+		wet.join(0, Option.some({x: 10, y: land.ground(10, 10), yaw: 0, z: 10}))
+		wet.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: Math.PI, z: 0}), {ground: 0, kind: 0})
+		const drowned = Option.getOrThrow(wet.m.fighter(FRIENDS))
+		const input = new ActorInput()
+		stepAll(wet, ticks(0.2), input)
+		drowned.hp = 0
+		drowned.suffer({
+			as: Option.none(),
+			dir: new Vec(0, 0, -1),
+			height: 0.5,
+			power: 5,
+			share: 1,
+			side: 1,
+			up: 0,
+			wear: 20
+		})
+		forRange(0, ticks(2), () => {
+			wet.step([input])
+			assert.strictEqual(drowned.act.name, 'die')
+		})
 	})
 })

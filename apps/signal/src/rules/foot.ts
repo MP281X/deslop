@@ -503,11 +503,26 @@ export class Foot {
 			const apart = this.apart(this.place, this.body.hipYaw, this.gait.other(this).there)
 			this.place.x += apart * exactCos(this.body.hipYaw) * this.side
 			this.place.z -= apart * exactSin(this.body.hipYaw) * this.side
+			if (this.body.dead && act.def.lying) this.reachIn()
 		}
 		const turn = this.plan.splays ? this.splay() : this.plan.yaw
 		const yaw = this.plan.on && act.on ? this.body.yaw + turn : this.body.base + this.splay()
 		this.aim(this.place, yaw, dt)
 		this.goal = this.plan.on ? this.plan.strike * RAD : 0
+	}
+
+	// Keep a landing target within leg reach along a slope so a dead foot plants and stays down.
+	private reachIn() {
+		const hip = this.hipOf()
+		const dx = this.place.x - hip.x
+		const dz = this.place.z - hip.z
+		const far = exactHypot(dx, dz)
+		if (far <= 1e-4) return
+		const grade = (dx * this.body.rig.slope.x + dz * this.body.rig.slope.z) / far
+		const limit = (this.reach * 0.9) / exactHypot(1, grade)
+		if (far <= limit) return
+		this.place.x = hip.x + (dx * limit) / far
+		this.place.z = hip.z + (dz * limit) / far
 	}
 
 	// As far as its hip lets it turn. In a fast turn the hips carry it round: it never swaps from one end to the other.
@@ -646,6 +661,7 @@ export class Foot {
 		if (this.body.act.def.lay[0] !== 0 && this.body.act.t > 0.62) this.slide(hip, dt)
 		// Pushed or turned, a standing foot comes up onto the next step.
 		const lies = this.body.ground.along > 0.2
+		if (this.body.dead && this.body.act.def.lying) this.body.ground.align(this, dt)
 		const sole = this.body.ground.sole(this)
 		const up = (lies ? larger(this.body.rig.low(this.ball), sole) : sole) - this.ball.y
 		if (lies || up > 0.03) this.ball.y += up * (1 - exactExp(-dt * (up > 0.03 ? 70 : 25)))
@@ -677,11 +693,19 @@ export class Foot {
 	private slide(hip: Vec, dt: number) {
 		const u = ease((this.body.act.t - 0.62) / 0.35)
 		const angle = this.body.yaw + this.side * 0.2
-		const length = this.reach * (this.index === 1 ? 0.955 : 0.985) + this.body.rig.build.ball + this.body.rig.build.heel
+		const sx = exactSin(angle)
+		const sz = exactCos(angle)
+		const grade = sx * this.body.rig.slope.x + sz * this.body.rig.slope.z
+		const length =
+			(this.reach * (this.index === 1 ? 0.96 : 0.98) +
+				this.body.rig.build.ball +
+				this.body.rig.build.heel +
+				this.body.rig.build.ankle * 0.7) /
+			exactHypot(1, grade)
 		const share = u * (1 - exactExp(-dt * 11))
 		this.wanted += this.body.act.def.lay[this.index] * RAD * u
-		this.ball.x += (hip.x + exactSin(angle) * length - this.ball.x) * share
-		this.ball.z += (hip.z + exactCos(angle) * length - this.ball.z) * share
+		this.ball.x += (hip.x + sx * length - this.ball.x) * share
+		this.ball.z += (hip.z + sz * length - this.ball.z) * share
 	}
 
 	// Up on its toe as far as the leg needs; out of reach it leaves the ground now.
@@ -690,6 +714,10 @@ export class Foot {
 		this.low = larger(this.wanted, 0)
 		this.high = this.body.act.on ? 68 * RAD : PITCH - this.slope
 		if (hip.distance(this.stand(this.place, this.high)) > this.reach) {
+			if (this.body.dead && this.body.act.def.lying && this.body.act.t > 0.45) {
+				this.dragIn(hip)
+				return
+			}
 			if (this.rests) {
 				this.wanted = this.high
 				return
@@ -709,6 +737,18 @@ export class Foot {
 		this.wanted = this.high
 	}
 
+	// Slide a dead planted foot inward along the ground rather than hopping in the air.
+	private dragIn(hip: Vec) {
+		for (const _ of SEVEN) {
+			const far = hip.distance(this.stand(this.place, this.wanted))
+			if (far <= this.reach * 0.99) break
+			const pull = clamp((far - this.reach * 0.98) / larger(far, 1e-4), 0.02, 0.25)
+			this.ball.x = lerp(this.ball.x, hip.x, pull)
+			this.ball.z = lerp(this.ball.z, hip.z, pull)
+			this.ball.y = larger(this.body.rig.low(this.ball), this.body.ground.sole(this))
+		}
+	}
+
 	private outwards(hip: Vec) {
 		const size = this.body.rig.build
 		const root = this.body.rig.pelvis.point(this.root, 0, size.hipY, 0)
@@ -716,9 +756,11 @@ export class Foot {
 	}
 
 	private stumble(hip: Vec) {
+		const hipHigh = this.body.rig.above(hip)
+		if (this.body.dead && this.body.act.def.lying && (this.body.act.t > 0.45 || hipHigh < 0.45 * this.body.k)) return
 		const distance = hip.distance(this.ankle)
 		const out = this.outwards(hip) / distance
-		const folded = this.body.act.def.lying && distance < 0.56 * this.body.k && hip.y > 0.4 * this.body.k
+		const folded = this.body.act.def.lying && distance < 0.56 * this.body.k && hipHigh > 0.4 * this.body.k
 		if (out === clamp(out, -0.42, 0.7) && !folded) return
 		this.launch(0.17, {height: 0.05 * this.body.k, trail: larger(0.5, this.wanted)})
 		this.plan.drop()
@@ -752,6 +794,11 @@ export class Foot {
 		}
 		this.tilt = this.wanted
 		this.toe = clamp(this.wanted, 0, 55 * RAD)
+		if (this.body.dead && this.body.act.def.lying) {
+			const minAnkle = larger(this.leg.build.ankle * 0.45, 0.055 * this.body.k)
+			const lift = larger(minAnkle - this.body.rig.above(this.ankle), -this.body.rig.above(this.leg.toe.at))
+			if (lift > 0) this.ankle.add(this.body.rig.normal, lift)
+		}
 	}
 
 	private fly(hip: Vec, dt: number) {

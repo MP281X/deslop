@@ -584,7 +584,9 @@ export class Bearing {
 				0.078 *
 				this.body.k *
 				larger(this.gait.goes, 0.5)
-		if (this.body.feet.mode === 'go' || this.body.kind.glides) return nominal
+		if (this.body.feet.mode === 'go' || this.body.kind.glides || (this.body.dead && this.body.act.def.lying)) {
+			return nominal
+		}
 		return Array.reduce(this.body.feet.pair, nominal, (top, foot) => {
 			if (!foot.down) return top
 			const ankle = foot.stand(this.pulled, (this.body.act.on ? 40 : 26) * RAD)

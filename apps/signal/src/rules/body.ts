@@ -507,8 +507,14 @@ export abstract class Body {
 			this.hook.drag(dt)
 			return
 		}
-		// Nothing of it moves by itself any more.
-		if (this.dead && this.act.t >= this.act.def.rest) {
+		// Nothing of it moves by itself any more once settled on the ground.
+		const settled =
+			this.alt <= 0 &&
+			this.ground.along >= 0.995 &&
+			Math.abs(this.ground.ride) < 0.01 &&
+			(this.kind.glides || (this.feet.left.down && this.feet.right.down)) &&
+			exactHypot(this.velocity.x, this.velocity.z) < 0.05
+		if (this.dead && this.act.t >= this.act.def.rest && settled) {
 			this.velocity.put(0, 0, 0)
 			this.gain.put(0, 0, 0)
 			this.act.t += dt
@@ -531,6 +537,7 @@ export abstract class Body {
 	}
 
 	pose(dt: number) {
+		this.rig.lies = this.act.def.lying
 		this.feet.walk(dt)
 		this.bearing.pose(dt)
 		if (this.dead && this.act.t > this.act.def.drops) {
@@ -687,7 +694,7 @@ export abstract class Body {
 		this.steerPull(act)
 		if (act.lunges && act.t > act.def.lunge.from) this.lunge(act, act.pace, dt)
 		if (act.kneels && !act.halt && this.alt <= 0) this.contact.inwards(dt)
-		if (act.t >= act.def.dur) this.stop()
+		if (act.t >= act.def.dur && !this.dead) this.stop()
 	}
 
 	private brake(act: Act) {
@@ -953,7 +960,8 @@ export abstract class Body {
 	// Moved out of something in the same step: planted feet stay, the legs follow.
 	shove(x: number, z: number, share: number) {
 		if (x === 0 && z === 0) return
-		const by = this.goal.put(x, 0, z)
+		const dy = this.dead ? this.ground.rail.x * x + this.ground.rail.z * z : 0
+		const by = this.goal.put(x, dy, z)
 		this.place.add(by, share)
 		for (const bone of this.rig.upperBones) bone.at.add(by)
 		for (const arm of this.rig.arms) {
