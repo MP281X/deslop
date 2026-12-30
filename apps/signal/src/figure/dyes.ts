@@ -4,8 +4,9 @@ import {Array, Option, pipe} from 'effect'
 
 import {COLOURS} from '#rules/wire.ts'
 
-// Dark vermilion, blue, yellow, violet, mint, pink, green and petrol, in the painter's RGB. Signal red and white are an enemy's.
-const DYES = [0x89_25_10, 0x5a_aa_ff, 0xf2_de_2a, 0x7d_4b_c8, 0x60_f5_a0, 0xff_8a_cb, 0x6a_a0_2a, 0x14_60_70] as const
+// Hand-painted gouache livery: terracotta vermilion, cerulean, warm ochre, plum indigo,
+// verdigris sage, rose madder, pine moss and deep petrol. Readable, never neon.
+const DYES = [0x89_25_10, 0x42_86_cf, 0xdc_ac_32, 0x6f_40_9c, 0x4c_b8_8c, 0xd2_5e_88, 0x5c_86_24, 0x14_48_5c] as const
 
 // None for who has no colour: an enemy.
 export function dyesOf(colour: number) {

@@ -3,11 +3,13 @@ import {Array, Effect, MutableRef, Option, pipe} from 'effect'
 import {worldShader} from './engine.ts'
 import type {Engine, Landmark} from './engine.ts'
 import {Environment} from './environment.ts'
+import {readGrove, uploadGrove} from './grove.ts'
 import {highlands} from './highlands.ts'
 import hills from './highlands.wgsl?raw'
 import lagoon from './lagoon.wgsl?raw'
 import {ridges} from './ridges.ts'
 
+import groveParcel from '#bin/grove.bin?url'
 import parcel from '#bin/lagoon.bin?url'
 import {shape} from '#paint/outdoors.ts'
 import {readLagoon} from '#rules/lagoon.ts'
@@ -23,19 +25,42 @@ const VERTEX: GPUVertexBufferLayout = {
 	]
 }
 
-function layoutOf(vertex: string) {
-	const patch = vertex === 'earth' || vertex === 'river' || vertex === 'hillShade'
-	const instance = vertex === 'stand' || vertex === 'blade' || vertex === 'trunkShade'
-	const fields: GPUVertexBufferLayout = {
-		arrayStride: 48,
-		attributes: Array.makeBy(3, shaderLocation => ({
-			format: 'float32x4' as const,
-			offset: 16 * shaderLocation,
-			shaderLocation
-		})),
-		stepMode: instance ? 'instance' : 'vertex'
+const PROP_INSTANCE: GPUVertexBufferLayout = {
+	arrayStride: 48,
+	attributes: Array.makeBy(3, i => ({format: 'float32x4' as const, offset: 16 * i, shaderLocation: 4 + i})),
+	stepMode: 'instance'
+}
+
+function layoutsOf(vertex: string) {
+	if (vertex === 'mist' || vertex === 'domeVertex') return []
+	if (vertex === 'fallsMist') {
+		return [
+			{
+				arrayStride: 16,
+				attributes: [{format: 'float32x4' as const, offset: 0, shaderLocation: 0}],
+				stepMode: 'instance' as const
+			} satisfies GPUVertexBufferLayout
+		]
 	}
-	return patch || instance ? fields : VERTEX
+	if (vertex === 'propSolid' || vertex === 'propLeaf' || vertex === 'propSolidShade' || vertex === 'propLeafShade') {
+		return [VERTEX, PROP_INSTANCE]
+	}
+	const patch = vertex === 'earth' || vertex === 'river' || vertex === 'hillShade'
+	const instance = vertex === 'blade'
+	if (patch || instance) {
+		return [
+			{
+				arrayStride: 48,
+				attributes: Array.makeBy(3, shaderLocation => ({
+					format: 'float32x4' as const,
+					offset: 16 * shaderLocation,
+					shaderLocation
+				})),
+				stepMode: instance ? ('instance' as const) : ('vertex' as const)
+			} satisfies GPUVertexBufferLayout
+		]
+	}
+	return [VERTEX]
 }
 function bitmap(blob: Blob, options: ImageBitmapOptions = {}) {
 	return Effect.acquireRelease(
@@ -78,10 +103,11 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	const shader = worldShader(device, 'Signal landscape', `${lagoon}\n${hills}`)
 	const pipeline = Effect.fnUntraced(function* (vertex: string, fragment: string) {
 		const finish = fragment === 'impression'
-		const shade = vertex === 'occluder' || vertex === 'hillShade' || vertex === 'trunkShade'
+		const shade =
+			vertex === 'occluder' || vertex === 'hillShade' || vertex === 'propSolidShade' || vertex === 'propLeafShade'
 		const mirror = vertex === 'reflection' || fragment === 'skyImage'
 		const edge = vertex === 'ridge'
-		const mist = vertex === 'mist'
+		const mist = vertex === 'mist' || vertex === 'fallsMist'
 		const overlay = edge || mist
 		const ridgeBuffer: GPUVertexBufferLayout = {
 			arrayStride: 32,
@@ -94,7 +120,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const color: GPUBlendComponent = {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
 		// Leave transmittance in alpha so the final ink fades behind spray.
 		const dstFactor = edge ? ('one' as const) : ('one-minus-src-alpha' as const)
-		const buffers = mist || vertex === 'domeVertex' ? [] : [layoutOf(vertex)]
+		const buffers = layoutsOf(vertex)
 		const blend = overlay ? {blend: {alpha: {dstFactor, srcFactor: 'zero' as const}, color}} : {}
 		const writeMask = fragment === 'depthOnly' || fragment === 'bankDepth' ? 0 : GPUColorWrite.ALL
 		const contourMask = overlay ? 0 : writeMask
@@ -124,6 +150,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	})
 	const [
 		asset,
+		groveParts,
 		wild,
 		prepass,
 		shade,
@@ -141,15 +168,19 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	] = yield* Effect.all(
 		[
 			Effect.flatMap(loadParcel(parcel), readLagoon),
+			Effect.flatMap(loadParcel(groveParcel), readGrove),
 			Effect.all(
 				{
 					blade: pipeline('blade', 'tuft'),
 					earth: pipeline('earth', 'hillside'),
+					fallsSpray: pipeline('fallsMist', 'fallsSpray'),
 					hill: pipeline('hillShade', 'depthOnly'),
-					object: pipeline('stand', 'fitting'),
+					propLeaf: pipeline('propLeaf', 'propFoliage'),
+					propLeafShade: pipeline('propLeafShade', 'gaps'),
+					propSolid: pipeline('propSolid', 'propPaint'),
+					propSolidShade: pipeline('propSolidShade', 'depthOnly'),
 					river: pipeline('river', 'rapids'),
-					skyline: pipeline('domeVertex', 'skyline'),
-					trunk: pipeline('trunkShade', 'depthOnly')
+					skyline: pipeline('domeVertex', 'skyline')
 				},
 				{concurrency: 'unbounded'}
 			),
@@ -183,7 +214,9 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		{concurrency: 'unbounded'}
 	)
 	const memory = {buffers: 0, textures: 0}
-	const stream = highlands(engine, asset.country)
+	const grove = uploadGrove(device, groveParts)
+	memory.buffers += grove.bytes
+	const stream = highlands(engine, asset.country, grove)
 	const close = {cove: true}
 	const chain = yield* mipChain(asset.image)
 	const [first] = chain
@@ -299,6 +332,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				page.destroy()
 			})
 			stream.destroy()
+			grove.destroy()
 			for (const item of [terrain, cards, curtain, atlas, tracks, edges]) item.destroy()
 			engine.stats.addBuffer(-memory.buffers)
 			engine.stats.addTexture(-memory.textures)
@@ -375,7 +409,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				terrain.draw(pass, shade)
 				cards.draw(pass, shade)
 			}
-			stream.shadow(pass, wild.hill, wild.trunk)
+			stream.shadow(pass, wild.hill, wild.propSolidShade, wild.propLeafShade)
 		},
 		step(x, z, view) {
 			close.cove = stream.step(x, z, view)

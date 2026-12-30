@@ -1,6 +1,7 @@
-import {Array, MutableHashMap, Number, Option, Predicate} from 'effect'
+import {Array, MutableHashMap, Number, Option, Predicate, Record, pipe} from 'effect'
 
 import type {Engine} from './engine.ts'
+import type {GroveKit} from './grove.ts'
 
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
@@ -18,7 +19,195 @@ const SIDE = CELLS * PITCH
 
 type Tile = {readonly buffer: GPUBuffer; count: number; last: number; wet: boolean}
 type View = (x: number, z: number, r: number) => boolean
-type Upload = (values: Float32Array) => void
+
+class PropBucket {
+	readonly buffer: GPUBuffer
+	readonly data: Float32Array
+	readonly farData: Float32Array
+	nearCount = 0
+	farCount = 0
+	near = 0
+	total = 0
+
+	constructor(engine: Engine) {
+		this.data = new Float32Array(2048 * STRIDE)
+		this.farData = new Float32Array(2048 * STRIDE)
+		this.buffer = engine.device.createBuffer({
+			size: this.data.byteLength,
+			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
+		})
+		engine.stats.addBuffer(this.buffer.size)
+	}
+
+	reset() {
+		this.nearCount = 0
+		this.farCount = 0
+	}
+
+	add(values: readonly number[], options: {readonly near: boolean}) {
+		if (options.near) {
+			if (this.nearCount >= 2048) return
+			this.data.set(values, this.nearCount * STRIDE)
+			this.nearCount += 1
+		} else {
+			if (this.farCount >= 2048) return
+			this.farData.set(values, this.farCount * STRIDE)
+			this.farCount += 1
+		}
+	}
+
+	flush(queue: GPUQueue) {
+		const keepFar = Number.min(this.farCount, 2048 - this.nearCount)
+		if (keepFar > 0) {
+			this.data.set(this.farData.subarray(0, keepFar * STRIDE), this.nearCount * STRIDE)
+		}
+		this.near = this.nearCount
+		this.total = this.nearCount + keepFar
+		if (this.total > 0) queue.writeBuffer(this.buffer, 0, this.data, 0, this.total * STRIDE)
+	}
+
+	destroy(engine: Engine) {
+		this.buffer.destroy()
+		engine.stats.addBuffer(-this.buffer.size)
+	}
+}
+
+type PropBuckets = {
+	readonly column: PropBucket
+	readonly lantern: PropBucket
+	readonly oak: PropBucket
+	readonly orchard: PropBucket
+	readonly pine: PropBucket
+	readonly rockA: PropBucket
+	readonly rockB: PropBucket
+	readonly ruin: PropBucket
+	readonly timber: PropBucket
+}
+
+function addSolidInstance(
+	buckets: PropBuckets,
+	s: Solid,
+	seed: number,
+	snow: number,
+	options: {readonly near: boolean}
+) {
+	const axis = s.axes[0]
+	if (s.name === 'oak' || s.name === 'orchard' || s.name === 'pine') {
+		const groundY = Number.increment(s.y0)
+		const height = Number.max(2.5, s.y1 - groundY)
+		const ang = seed * 6.283185 + s.centre.x * 0.17 + s.centre.z * 0.23
+		const spread = height * (s.name === 'pine' ? 0.84 + 0.24 * seed : 0.92 + 0.28 * seed)
+		const broadTarget = s.name === 'orchard' ? {bucket: buckets.orchard, kind: 5} : {bucket: buckets.oak, kind: 3}
+		const target = s.name === 'pine' ? {bucket: buckets.pine, kind: 4} : broadTarget
+		target.bucket.add(
+			[
+				s.centre.x,
+				groundY,
+				s.centre.z,
+				target.kind,
+				spread,
+				height,
+				spread,
+				seed,
+				Math.cos(ang),
+				Math.sin(ang),
+				snow,
+				s.half.x
+			],
+			options
+		)
+		return
+	}
+	if (s.name === 'outcrop') {
+		const groundY = s.y0 + 2
+		const height = Number.max(0.45, s.y1 - groundY)
+		;(seed < 0.5 ? buckets.rockA : buckets.rockB).add(
+			[s.centre.x, groundY, s.centre.z, 2, s.half.x * 1.12, height, s.half.z * 1.12, seed, axis.x, axis.z, snow, 1],
+			options
+		)
+		return
+	}
+	if (s.name === 'column') {
+		buckets.column.add(
+			[
+				s.centre.x,
+				s.centre.y,
+				s.centre.z,
+				2,
+				s.half.x * 1.15,
+				s.half.y,
+				s.half.z * 1.15,
+				seed,
+				axis.x,
+				axis.z,
+				snow,
+				0
+			],
+			options
+		)
+		return
+	}
+	if (s.name === 'ruin' || s.name === 'causeway') {
+		buckets.ruin.add(
+			[s.centre.x, s.centre.y, s.centre.z, 2, s.half.x, s.half.y, s.half.z, seed, axis.x, axis.z, snow, 0],
+			options
+		)
+		return
+	}
+	buckets.timber.add(
+		[
+			s.centre.x,
+			s.centre.y,
+			s.centre.z,
+			1,
+			s.half.x,
+			s.half.y,
+			s.half.z,
+			seed,
+			axis.x,
+			axis.z,
+			snow,
+			s.name === 'pier' ? 1 : 0
+		],
+		options
+	)
+	if (s.name === 'pier' && seed > 0.75) {
+		buckets.timber.add(
+			[
+				s.centre.x - axis.z * 0.22,
+				s.y1 - 0.06,
+				s.centre.z + axis.x * 0.22,
+				1,
+				0.055,
+				0.05,
+				0.34,
+				seed,
+				axis.x,
+				axis.z,
+				snow,
+				0
+			],
+			options
+		)
+		buckets.lantern.add(
+			[
+				s.centre.x - axis.z * 0.44,
+				s.y1 - 0.34,
+				s.centre.z + axis.x * 0.44,
+				6,
+				0.18,
+				0.26,
+				0.18,
+				seed,
+				axis.x,
+				axis.z,
+				0,
+				0
+			],
+			options
+		)
+	}
+}
 
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
 	const state = {wet: false}
@@ -56,96 +245,23 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 	return state.wet
 }
 
-// A timber, a broken pilaster, the trunk or one lobe of a crown. The GPU
-// expands the same dimensions and axes that the foot and blade query.
-function structure(s: Solid, seed: number, snow: number, emit: Upload) {
-	const axis = s.axes[0]
-	const tree = s.name === 'pine' || s.name === 'oak' || s.name === 'orchard'
-	const rough = s.name === 'ruin' || s.name === 'outcrop' || s.name === 'column' || s.name === 'causeway'
-	const timber = tree ? 8 : 1
-	const kind = rough ? 2 : timber
-	function piece(x: number, y: number, z: number, r: number, t: number, material: number) {
-		emit(new Float32Array([x, y, z, material, r, t, r, seed, axis.x, axis.z, snow, 0]))
-	}
-	emit(
-		new Float32Array([
-			s.centre.x,
-			s.centre.y,
-			s.centre.z,
-			kind,
-			s.half.x,
-			s.half.y,
-			s.half.z,
-			seed,
-			axis.x,
-			axis.z,
-			snow,
-			s.name === 'outcrop' ? 1 : 0
-		])
-	)
-	if (s.name === 'column') {
-		piece(s.centre.x, s.y1 - 0.17, s.centre.z, s.half.x * 1.48, 0.24, 2)
-		piece(s.centre.x, s.y1 - 0.56, s.centre.z, s.half.x * 1.22, 0.13, 2)
-	}
-	if (s.name === 'pier' && seed > 0.47) {
-		piece(s.centre.x, s.y1 + 0.16, s.centre.z, 0.12, 0.17, 6)
-		piece(s.centre.x, s.y1 + 0.36, s.centre.z, 0.17, 0.035, 1)
-	}
-	if (!tree) return
-	const pine = s.name === 'pine'
-	const count = Math.floor(8 + seed * 6)
-	forRange(0, count, k => {
-		const u = k / count
-		const turn = seed * 47 + k * 2.39
-		const size = s.half.y * (0.55 + 0.21 * seed)
-		const radius = pine ? size * (1 - u * 0.68) : size * (0.69 + 0.22 * Math.sin(turn * 3))
-		const reach = pine ? 0.13 : size * (0.58 + 0.31 * Math.cos(turn * 2))
-		const y = s.centre.y + s.half.y * (u * (pine ? 1.18 : 0.58) + (pine ? -0.04 : 0.47))
-		if (!pine && k % 2 === 0) {
-			const dx = Math.sin(turn)
-			const dz = Math.cos(turn)
-			const length = reach / 2
-			const lift = s.half.y * 0.24
-			const girth = s.half.x * 0.56
-			emit(
-				new Float32Array([
-					s.centre.x + dx * length,
-					y - lift,
-					s.centre.z + dz * length,
-					9,
-					girth,
-					lift,
-					girth,
-					seed,
-					dx,
-					dz,
-					snow,
-					length
-				])
-			)
-		}
-		const material = s.name === 'orchard' && k % 3 === 0 ? 5 : 3
-		piece(
-			s.centre.x + reach * Math.sin(turn),
-			y,
-			s.centre.z + reach * Math.cos(turn),
-			radius,
-			pine ? s.half.y * 0.31 : radius * 0.73,
-			pine ? 4 : material
-		)
-	})
+export type HighlandsPrograms = {
+	readonly blade: GPURenderPipeline
+	readonly earth: GPURenderPipeline
+	readonly fallsSpray: GPURenderPipeline
+	readonly propLeaf: GPURenderPipeline
+	readonly propSolid: GPURenderPipeline
+	readonly river: GPURenderPipeline
 }
 
-export function highlands(engine: Engine, country: Country) {
+export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	const device = engine.device
 	const cache = MutableHashMap.empty<string, Tile>()
 	const bank = Array.empty<Tile>()
 	const terrain = Array.empty<Tile>()
 	const rivers = Array.empty<Tile>()
 	const grass = Array.empty<Tile>()
-	const trees = Array.empty<Tile>()
 	const shade = Array.empty<Tile>()
-	const shadeTrees = Array.empty<Tile>()
 	const eye = {tick: 0, x: 0, z: 0}
 	const values = new Float32Array(1024 * STRIDE)
 	const indices = new Uint16Array(CELLS * CELLS * 6)
@@ -157,27 +273,31 @@ export function highlands(engine: Engine, country: Country) {
 	device.queue.writeBuffer(order, 0, indices)
 	engine.stats.addBuffer(order.size)
 
-	function obtain(key: string, fill: () => {count: number; wet: boolean}) {
-		const known = Option.getOrUndefined(MutableHashMap.get(cache, key))
-		if (Predicate.isNotUndefined(known)) {
-			known.last = eye.tick
-			return known
-		}
-		const index = Number.decrement(bank.length)
-		const spare = bank[index]
-		if (Predicate.isNotUndefined(spare)) bank.length = index
-		const buffer =
-			spare?.buffer ??
-			device.createBuffer({size: values.byteLength, usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX})
-		if (Predicate.isUndefined(spare)) engine.stats.addBuffer(buffer.size)
-		const slot = {buffer, last: eye.tick, ...fill()}
-		if (slot.count > 0) device.queue.writeBuffer(buffer, 0, values, 0, slot.count * STRIDE)
-		MutableHashMap.set(cache, key, slot)
-		return slot
+	const buckets: PropBuckets = {
+		column: new PropBucket(engine),
+		lantern: new PropBucket(engine),
+		oak: new PropBucket(engine),
+		orchard: new PropBucket(engine),
+		pine: new PropBucket(engine),
+		rockA: new PropBucket(engine),
+		rockB: new PropBucket(engine),
+		ruin: new PropBucket(engine),
+		timber: new PropBucket(engine)
 	}
+	const allBuckets = Record.values(buckets)
+
+	const sprayData = new Float32Array(192 * 4)
+	const sprayBuf = device.createBuffer({
+		size: sprayData.byteLength,
+		usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
+	})
+	engine.stats.addBuffer(sprayBuf.size)
+	const sprayCount = {n: 0}
+
 	function distance(x: number, z: number, size: number) {
 		return larger(Math.abs(x + size / 2 - eye.x), Math.abs(z + size / 2 - eye.z)) - size / 2
 	}
+
 	function patch(x: number, z: number, step: number, visible: View) {
 		const size = step * SIDE
 		const a = x * PITCH
@@ -196,14 +316,34 @@ export function highlands(engine: Engine, country: Country) {
 			return
 		}
 		if (cove && step === 1) return
-		const tile = obtain(`${x}:${z}:${step}`, () => ({count: GRID, wet: elevation(country, values, x, z, step)}))
+		const key = `${x}:${z}:${step}`
+		const tile = pipe(
+			cache,
+			MutableHashMap.get(key),
+			Option.getOrElse(() => {
+				const index = Number.decrement(bank.length)
+				const spare = bank[index]
+				if (Predicate.isNotUndefined(spare)) bank.length = index
+				const buffer =
+					spare?.buffer ??
+					device.createBuffer({size: values.byteLength, usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX})
+				if (Predicate.isUndefined(spare)) engine.stats.addBuffer(buffer.size)
+				const wet = elevation(country, values, x, z, step)
+				device.queue.writeBuffer(buffer, 0, values, 0, GRID * STRIDE)
+				const slot: Tile = {buffer, count: GRID, last: eye.tick, wet}
+				MutableHashMap.set(cache, key, slot)
+				return slot
+			})
+		)
+		tile.last = eye.tick
 		if (d < 48) shade[shade.length] = tile
 		if (!visible(a + size / 2, b + size / 2, size * 0.72)) return
 		terrain[terrain.length] = tile
 		if (tile.wet) rivers[rivers.length] = tile
-		if (d < 23) grass[grass.length] = tile
+		if (step === 1 && d < 46) grass[grass.length] = tile
 	}
-	function draw(pass: GPURenderPassEncoder, program: GPURenderPipeline, tiles: readonly Tile[], vertices: number) {
+
+	function drawTiles(pass: GPURenderPassEncoder, program: GPURenderPipeline, tiles: readonly Tile[], vertices: number) {
 		pass.setPipeline(program)
 		for (const tile of tiles) {
 			pass.setVertexBuffer(0, tile.buffer)
@@ -211,37 +351,77 @@ export function highlands(engine: Engine, country: Country) {
 			else pass.draw(vertices, tile.count)
 		}
 	}
+
 	return {
 		destroy() {
 			for (const tile of [...bank, ...MutableHashMap.values(cache)]) {
 				tile.buffer.destroy()
 				engine.stats.addBuffer(-tile.buffer.size)
 			}
+			for (const b of allBuckets) b.destroy(engine)
+			sprayBuf.destroy()
+			engine.stats.addBuffer(-sprayBuf.size)
 			order.destroy()
 			engine.stats.addBuffer(-order.size)
 		},
-		draw(
-			pass: GPURenderPassEncoder,
-			programs: {
-				readonly blade: GPURenderPipeline
-				readonly earth: GPURenderPipeline
-				readonly object: GPURenderPipeline
-				readonly river: GPURenderPipeline
+		draw(pass: GPURenderPassEncoder, programs: HighlandsPrograms) {
+			pass.setIndexBuffer(order, 'uint16')
+			drawTiles(pass, programs.earth, terrain, 0)
+			drawTiles(pass, programs.river, rivers, 0)
+
+			pass.setPipeline(programs.propSolid)
+			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.total)
+			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.total)
+			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.total)
+			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.total)
+			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.total)
+			grove.column.draw(pass, buckets.column.buffer, buckets.column.total)
+			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.total)
+			grove.timber.draw(pass, buckets.timber.buffer, buckets.timber.total)
+			grove.lantern.draw(pass, buckets.lantern.buffer, buckets.lantern.total)
+
+			pass.setPipeline(programs.propLeaf)
+			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total)
+			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.total)
+			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
+
+			pass.setIndexBuffer(order, 'uint16')
+			drawTiles(pass, programs.blade, grass, 162)
+
+			if (sprayCount.n > 0) {
+				pass.setPipeline(programs.fallsSpray)
+				pass.setVertexBuffer(0, sprayBuf)
+				pass.draw(4, sprayCount.n)
 			}
+		},
+		shadow(
+			pass: GPURenderPassEncoder,
+			earth: GPURenderPipeline,
+			propSolid: GPURenderPipeline,
+			propLeaf: GPURenderPipeline
 		) {
 			pass.setIndexBuffer(order, 'uint16')
-			draw(pass, programs.earth, terrain, 0)
-			draw(pass, programs.river, rivers, 0)
-			draw(pass, programs.object, trees, 72)
-			draw(pass, programs.blade, grass, 36)
-		},
-		shadow(pass: GPURenderPassEncoder, earth: GPURenderPipeline, object: GPURenderPipeline) {
-			pass.setIndexBuffer(order, 'uint16')
-			draw(pass, earth, shade, 0)
-			draw(pass, object, shadeTrees, 72)
+			drawTiles(pass, earth, shade, 0)
+
+			pass.setPipeline(propSolid)
+			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near)
+			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.near)
+			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.near)
+			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.near)
+			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.near)
+			grove.column.draw(pass, buckets.column.buffer, buckets.column.near)
+			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.near)
+			grove.timber.draw(pass, buckets.timber.buffer, buckets.timber.near)
+
+			pass.setPipeline(propLeaf)
+			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.near)
+			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.near)
+			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.near)
 		},
 		step(x: number, z: number, view: Float32Array) {
-			for (const batch of [terrain, rivers, grass, trees, shade, shadeTrees]) batch.length = 0
+			for (const batch of [terrain, rivers, grass, shade]) batch.length = 0
+			for (const b of allBuckets) b.reset()
+			sprayCount.n = 0
 			eye.tick += 1
 			eye.x = x
 			eye.z = z
@@ -251,39 +431,60 @@ export function highlands(engine: Engine, country: Country) {
 				const depth = f32(view, 3) * dx + f32(view, 11) * dz
 				const side = f32(view, 0) * dx + f32(view, 8) * dz
 				return (
-					Math.abs(side) <= depth + r * (1 + Math.hypot(f32(view, 0), f32(view, 8))) + 12 + Math.abs(f32(view, 7)) * 120
+					depth + r > -10 &&
+					Math.abs(side) <= depth + r * (1 + Math.hypot(f32(view, 0), f32(view, 8))) + 14 + Math.abs(f32(view, 7)) * 120
 				)
 			}
 			const i = Math.floor(x / (SIDE * ROOT))
 			const j = Math.floor(z / (SIDE * ROOT))
 			forRange(i - 3, i + 4, a => forRange(j - 3, j + 4, b => patch(a * CELLS * ROOT, b * CELLS * ROOT, ROOT, visible)))
+
 			const u = Math.floor(x / FIELD)
 			const v = Math.floor(z / FIELD)
-			forRange(0, 121, k => {
-				const a = u - 5 + (k % 11)
-				const b = v - 5 + Math.floor(k / 11)
+			forRange(0, 225, k => {
+				const a = u - 7 + (k % 15)
+				const b = v - 7 + Math.floor(k / 15)
 				const d = distance(a * FIELD, b * FIELD, FIELD)
-				if (d > 172) return
-				const tile = obtain(`g:${a}:${b}`, () => {
-					const count = {n: 0}
-
-					for (const item of country.field(a, b).features) {
-						structure(
-							item.solid,
-							item.seed,
-							country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'),
-							piece => {
-								values.set(piece, count.n * STRIDE)
-								count.n += 1
-							}
-						)
-					}
-					return {count: count.n, wet: false}
-				})
-				if (tile.count === 0) return
-				if (d < 48) shadeTrees[shadeTrees.length] = tile
-				if (visible(a * FIELD + 20, b * FIELD + 20, 36)) trees[trees.length] = tile
+				if (d > 280) return
+				const near = d < 52
+				if (!near && !visible(a * FIELD + 20, b * FIELD + 20, 38)) return
+				for (const item of country.field(a, b).features) {
+					addSolidInstance(
+						buckets,
+						item.solid,
+						item.seed,
+						country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'),
+						{near}
+					)
+				}
+				if (d < 120 && sprayCount.n < 188) {
+					forRange(0, 25, idx => {
+						if (sprayCount.n >= 192) return
+						const wx = a * FIELD + 4 + (idx % 5) * 8
+						const wz = b * FIELD + 4 + Math.floor(idx / 5) * 8
+						if (larger(Math.abs(wx), Math.abs(wz)) < 24) return
+						const w0 = country.map.read(wx, wz, 'water')
+						if (w0 <= country.map.read(wx, wz, 'bed') + 0.05) return
+						const wx1 = country.map.read(wx + 3.2, wz, 'water')
+						const wz1 = country.map.read(wx, wz + 3.2, 'water')
+						if (Math.hypot(wx1 - w0, wz1 - w0) <= 0.72) return
+						const lowY = Number.min(w0, Number.min(wx1, wz1))
+						forRange(0, 3, p => {
+							if (sprayCount.n >= 192) return
+							const sd = scatter(wx + p * 7, wz - p * 11, country.map.seed)
+							sprayData.set(
+								[wx + (sd - 0.5) * 2.4, lowY + 0.15, wz + (scatter(wz, wx + p, 19) - 0.5) * 2.4, sd],
+								sprayCount.n * 4
+							)
+							sprayCount.n += 1
+						})
+					})
+				}
 			})
+
+			for (const b of allBuckets) b.flush(device.queue)
+			if (sprayCount.n > 0) device.queue.writeBuffer(sprayBuf, 0, sprayData, 0, sprayCount.n * 4)
+
 			MutableHashMap.forEach(cache, (tile, key) => {
 				if (tile.last !== eye.tick) {
 					MutableHashMap.remove(cache, key)

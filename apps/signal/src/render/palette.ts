@@ -18,21 +18,22 @@ export function fillLight(options: {
 	// One set of pigments. Only the incident light, bounce and air change.
 	const night = Number.max(0, Number.decrement(options.night * 2))
 
+	// Warm sunlit gouache key and cool dimensional blue-teal shadows (matching A/B).
 	options.frame.set(
 		[
-			1.16 + 0.1 * heat - 0.58 * night - 0.22 * options.rain,
-			1.08 + 0.02 * heat - 0.46 * night - 0.13 * options.rain,
-			0.96 - 0.12 * heat - 0.18 * night,
+			1.22 + 0.1 * heat - 0.62 * night - 0.24 * options.rain,
+			1.13 + 0.02 * heat - 0.48 * night - 0.14 * options.rain,
+			0.95 - 0.14 * heat - 0.18 * night,
 			0,
-			0.42 - 0.02 * heat - 0.26 * night,
-			0.56 - 0.13 * heat - 0.24 * night,
-			0.67 - 0.07 * heat - 0.24 * night,
+			0.35 - 0.03 * heat - 0.22 * night,
+			0.53 - 0.12 * heat - 0.24 * night,
+			0.71 - 0.08 * heat - 0.25 * night,
 			0
 		],
 		64
 	)
 	options.frame.set(
-		[0.59 + 0.24 * heat - 0.5 * night, 0.82 - 0.16 * heat - 0.53 * night, 0.86 - 0.24 * heat - 0.44 * night],
+		[0.54 + 0.22 * heat - 0.46 * night, 0.78 - 0.15 * heat - 0.49 * night, 0.91 - 0.22 * heat - 0.42 * night],
 		76
 	)
 	const [theta, height] = options.sun

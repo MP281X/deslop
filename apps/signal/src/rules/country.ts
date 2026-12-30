@@ -86,20 +86,22 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 					}
 					const tread = {seed, solid: makeBox(deck)}
 					if (seed < 0.24 || index % 5 !== 2) return [tread]
+					const midPost = Math.abs(t - 0.36) < 0.14 || Math.abs(t - 0.64) < 0.14
 					return [
 						tread,
 						...Array.flatMap([-1, 1], side => {
 							const px = u - side * sin * (width - 0.05)
 							const pz = v + side * cos * (width - 0.05)
+							const lampPost = midPost && side === 1
 							return [
 								{
-									seed,
+									seed: lampPost ? 0.92 : 0.18,
 									solid: makePost({
 										name: 'pier',
 										r: 0.083,
 										x: px,
 										y0: land.read(px, pz, 'bed') - 0.3,
-										y1: h + 0.91,
+										y1: h + (lampPost ? 2.15 : 0.91),
 										z: pz
 									})
 								},
@@ -205,17 +207,22 @@ function field(land: Watershed, i: number, j: number) {
 		const snow = land.read(u, v, 'snow')
 		const roll = pick(k + 220)
 		const variant = pick(k + 270)
-		const stone = roll < 0.072 + snow * 0.077
-		if (y < wet + 0.06 || (!stone && roll > 0.21 + grove * 0.78 - snow * 0.48)) return
+		const inStream = y < wet + 0.06 && wet > y + 0.04 && wet - y < 0.95
+		const streamRock = inStream && roll < 0.16
+		const stone = streamRock || (!inStream && roll < 0.072 + snow * 0.077)
+		if ((y < wet + 0.06 && !streamRock) || (!stone && roll > 0.21 + grove * 0.78 - snow * 0.48)) return
 		const pine = y > 30 + grove * 14
-		const treeHeight = pine ? 6 + variant * 7 : 3.3 + variant * 4
-		const h = stone ? 0.57 + variant * (2.5 + 3 * snow) : treeHeight
-		const broad = grove > 0.38 ? 'orchard' : 'oak'
+		const treeHeight = pine ? 6.8 + variant * 6.4 : 4.4 + variant * 4
+		const stoneHeight = streamRock ? 0.45 + variant * 0.72 : 0.48 + variant * (1.15 + 1.55 * snow)
+		const stoneHx = streamRock ? 0.62 + variant * 0.75 : 0.88 + variant * 1.25
+		const stoneHz = streamRock ? 0.56 + 0.52 * seed : 0.78 + 0.8 * seed
+		const h = stone ? stoneHeight : treeHeight
+		const broad = grove > 0.32 ? 'orchard' : 'oak'
 		const tree = pine ? 'pine' : broad
 		const name = stone ? 'outcrop' : tree
 		const solid = stone
-			? makeBox({a: variant * 3, hx: 0.58 + variant, hz: 0.52 + 0.58 * seed, name, x: u, y0: y - 2, y1: y + h, z: v})
-			: makePost({name, r: 0.14 + variant * 0.26, x: u, y0: Number.decrement(y), y1: y + h, z: v})
+			? makeBox({a: variant * 3, hx: stoneHx, hz: stoneHz, name, x: u, y0: y - 2, y1: y + h, z: v})
+			: makePost({name, r: 0.16 + variant * 0.24, x: u, y0: Number.decrement(y), y1: y + h, z: v})
 		features[features.length] = {seed: variant, solid}
 	})
 	return {features, fight: site.fight, i, j}

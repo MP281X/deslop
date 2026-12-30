@@ -256,8 +256,10 @@ fn scumble(q:vec2f,d:f32,dark:f32)->f32{
  return line*mix(h.load,strengthAt(d),.26*dark)*cluster*lift;
 }
 fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
- let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.026,.046,.069);
- let veil=1.-exp(-.027*max(0.,distance(frame.eye.xyz,w)-6.));
+ // Cool luminous shadow lift + warm sunlit key, then gentle aerial blue-air perspective.
+ let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.018,.044,.078)*(1.-light)+vec3f(.016,.024,.032);
+ let d=distance(frame.eye.xyz,w);
+ let veil=.24*(1.-exp(-.0075*max(0.,d-14.)));
  return mix(value,frame.fog.rgb,veil);
 }
 fn drawing(c:vec3f,w:vec3f,q:vec2f,dark:f32,accent:f32)->vec3f{
