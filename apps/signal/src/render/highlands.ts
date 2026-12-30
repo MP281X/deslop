@@ -1,11 +1,10 @@
-import {Array, MutableHashMap, Number, Option, Order, Predicate, Record, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
 
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 
-import type {Country} from '#rules/country.ts'
+import type {Country, Feature} from '#rules/country.ts'
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
-import type {Solid} from '#rules/solid.ts'
 import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
 
 // Every child covers exactly one quarter of a parent's samples. Odd
@@ -104,44 +103,43 @@ function treeTarget(buckets: PropBuckets, name: string) {
 	return {bucket: buckets.oak, kind: 3, spreadMax: 1.32, spreadMin: 1.02}
 }
 
-function addTimberOrLantern(
-	buckets: PropBuckets,
-	s: Solid,
-	seed: number,
-	snow: number,
-	options: {readonly near: boolean}
-) {
-	const axis = s.axes[0]
+function addTimberOrLantern(buckets: PropBuckets, item: Feature, snow: number, options: {readonly near: boolean}) {
+	const ax = Option.match(item.pier, {onNone: () => item.solid.axes[0].x, onSome: pier => Math.cos(pier.angle)})
+	const az = Option.match(item.pier, {onNone: () => item.solid.axes[0].z, onSome: pier => Math.sin(pier.angle)})
+	const tallPier = Option.exists(item.pier, Struct.get('lantern'))
+	const y1 = tallPier ? item.solid.y1 + 1.24 : item.solid.y1
+	const cy = (item.solid.y0 + y1) * 0.5
+	const hy = (y1 - item.solid.y0) * 0.5
 	buckets.timber.add(
 		[
-			s.centre.x,
-			s.centre.y,
-			s.centre.z,
+			item.solid.centre.x,
+			cy,
+			item.solid.centre.z,
 			1,
-			s.half.x,
-			s.half.y,
-			s.half.z,
-			seed,
-			axis.x,
-			axis.z,
+			item.solid.half.x,
+			hy,
+			item.solid.half.z,
+			item.seed,
+			ax,
+			az,
 			snow,
-			s.name === 'pier' ? 1 : 0
+			item.solid.name === 'pier' ? 1 : 0
 		],
 		options
 	)
-	if (s.name !== 'pier' || seed <= 0.75) return
+	if (!tallPier) return
 	buckets.timber.add(
 		[
-			s.centre.x - axis.z * 0.22,
-			s.y1 - 0.06,
-			s.centre.z + axis.x * 0.22,
+			item.solid.centre.x - az * 0.22,
+			y1 - 0.06,
+			item.solid.centre.z + ax * 0.22,
 			1,
 			0.055,
 			0.05,
 			0.34,
-			seed,
-			axis.x,
-			axis.z,
+			item.seed,
+			ax,
+			az,
 			snow,
 			0
 		],
@@ -149,16 +147,16 @@ function addTimberOrLantern(
 	)
 	buckets.lantern.add(
 		[
-			s.centre.x - axis.z * 0.44,
-			s.y1 - 0.34,
-			s.centre.z + axis.x * 0.44,
+			item.solid.centre.x - az * 0.44,
+			y1 - 0.34,
+			item.solid.centre.z + ax * 0.44,
 			7,
 			0.18,
 			0.26,
 			0.18,
-			seed,
-			axis.x,
-			axis.z,
+			item.seed,
+			ax,
+			az,
 			0,
 			0
 		],
@@ -166,61 +164,73 @@ function addTimberOrLantern(
 	)
 }
 
-function addSolidInstance(
-	buckets: PropBuckets,
-	s: Solid,
-	seed: number,
-	snow: number,
-	options: {readonly near: boolean}
-) {
-	if (s.name === 'oak' || s.name === 'orchard' || s.name === 'birch' || s.name === 'pine') {
-		const groundY = Number.increment(s.y0)
-		const height = Number.max(2.6, s.y1 - groundY)
-		const ang = seed * 6.283185 + s.centre.x * 0.17 + s.centre.z * 0.23
-		const target = treeTarget(buckets, s.name)
-		const aspectHash = Math.abs(Math.sin(s.centre.x * 1.13 + s.centre.z * 0.79))
+function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, options: {readonly near: boolean}) {
+	if (
+		item.solid.name === 'oak' ||
+		item.solid.name === 'orchard' ||
+		item.solid.name === 'birch' ||
+		item.solid.name === 'pine'
+	) {
+		const groundY = Number.increment(item.solid.y0)
+		const height = Number.max(2.6, item.solid.y1 - groundY)
+		const ang = item.seed * 6.283185 + item.solid.centre.x * 0.17 + item.solid.centre.z * 0.23
+		const target = treeTarget(buckets, item.solid.name)
+		const aspectHash = Math.abs(Math.sin(item.solid.centre.x * 1.13 + item.solid.centre.z * 0.79))
 		const spread = height * (target.spreadMin + (target.spreadMax - target.spreadMin) * aspectHash)
-		const zStretch = 0.86 + 0.28 * ((seed * 7.3) % 1)
+		const zStretch = 0.86 + 0.28 * ((item.seed * 7.3) % 1)
 		target.bucket.add(
 			[
-				s.centre.x,
+				item.solid.centre.x,
 				groundY,
-				s.centre.z,
+				item.solid.centre.z,
 				target.kind,
 				spread,
 				height,
 				spread * zStretch,
-				seed,
+				item.seed,
 				Math.cos(ang),
 				Math.sin(ang),
 				snow,
-				s.half.x
+				item.solid.half.x
 			],
 			options
 		)
 		return
 	}
-	const axis = s.axes[0]
-	if (s.name === 'outcrop') {
-		const groundY = s.y0 + 2.25
-		const height = Number.max(0.42, s.y1 - groundY)
-		;(seed < 0.5 ? buckets.rockA : buckets.rockB).add(
-			[s.centre.x, groundY, s.centre.z, 2, s.half.x * 1.12, height, s.half.z * 1.12, seed, axis.x, axis.z, snow, 1],
+	const axis = item.solid.axes[0]
+	if (item.solid.name === 'outcrop') {
+		const groundY = item.solid.y0 + 2.25
+		const height = Number.max(0.42, item.solid.y1 - groundY)
+		;(item.seed < 0.5 ? buckets.rockA : buckets.rockB).add(
+			[
+				item.solid.centre.x,
+				groundY,
+				item.solid.centre.z,
+				2,
+				item.solid.half.x * 1.12,
+				height,
+				item.solid.half.z * 1.12,
+				item.seed,
+				axis.x,
+				axis.z,
+				snow,
+				1
+			],
 			options
 		)
 		return
 	}
-	if (s.name === 'column') {
+	if (item.solid.name === 'column') {
 		buckets.column.add(
 			[
-				s.centre.x,
-				s.centre.y,
-				s.centre.z,
+				item.solid.centre.x,
+				item.solid.centre.y,
+				item.solid.centre.z,
 				2,
-				s.half.x * 1.15,
-				s.half.y,
-				s.half.z * 1.15,
-				seed,
+				item.solid.half.x * 1.15,
+				item.solid.half.y,
+				item.solid.half.z * 1.15,
+				item.seed,
 				axis.x,
 				axis.z,
 				snow,
@@ -230,14 +240,27 @@ function addSolidInstance(
 		)
 		return
 	}
-	if (s.name === 'ruin' || s.name === 'causeway') {
+	if (item.solid.name === 'ruin' || item.solid.name === 'causeway') {
 		buckets.ruin.add(
-			[s.centre.x, s.centre.y, s.centre.z, 2, s.half.x, s.half.y, s.half.z, seed, axis.x, axis.z, snow, 0],
+			[
+				item.solid.centre.x,
+				item.solid.centre.y,
+				item.solid.centre.z,
+				2,
+				item.solid.half.x,
+				item.solid.half.y,
+				item.solid.half.z,
+				item.seed,
+				axis.x,
+				axis.z,
+				snow,
+				0
+			],
 			options
 		)
 		return
 	}
-	addTimberOrLantern(buckets, s, seed, snow, options)
+	addTimberOrLantern(buckets, item, snow, options)
 }
 
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
@@ -424,10 +447,10 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total)
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
 
-			// Soft grouped brush-fan grass tiers (12 / 7 / 3 blades per cell) cut overdraw & shimmer ~33%.
-			drawTiles(pass, programs.blade, grassNear, 108)
-			drawTiles(pass, programs.blade, grassMid, 63)
-			drawTiles(pass, programs.blade, grassFar, 27)
+			// Lower-overdraw painterly grass tiers (6 / 4 / 2 blades per 0.8m cell, smoothly faded by distance with zero tile pop).
+			drawTiles(pass, programs.blade, grassNear, 54)
+			drawTiles(pass, programs.blade, grassMid, 36)
+			drawTiles(pass, programs.blade, grassFar, 18)
 		},
 		shadow(
 			pass: GPURenderPassEncoder,
@@ -492,13 +515,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				const near = d < 52
 				if (!near && !visible(a * FIELD + 20, b * FIELD + 20, 38)) return
 				for (const item of country.field(a, b).features) {
-					addSolidInstance(
-						buckets,
-						item.solid,
-						item.seed,
-						country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'),
-						{near}
-					)
+					addSolidInstance(buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'), {near})
 				}
 			})
 			// Emit waterfall splash mist strictly at the impact foot (steep drop above, flat pool below) so falling water stays crisp.

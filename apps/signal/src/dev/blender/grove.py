@@ -8,6 +8,7 @@ from math import cos, sin, pi, tau
 from pathlib import Path
 
 import bpy
+import bmesh
 import numpy as np
 from mathutils import Vector
 
@@ -92,6 +93,13 @@ class Part:
     def to_object(self):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.verts, [], self.faces)
+        # Ensure all closed/solid meshes have consistent outward-facing normals before Cycles AO baking & packing!
+        if not self.alpha:
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            bm.to_mesh(mesh)
+            bm.free()
         mesh.update()
         obj = bpy.data.objects.new(self.name, mesh)
         scene.collection.objects.link(obj)
@@ -134,45 +142,40 @@ def add_leaf_cloud(part, centre, rx, ry, rz, rng, count=9, sway_base=0.52, tiles
 
 
 def build_oak():
-    """Ancient windswept pasture oak: crooked leaning bole, wide cantilevered lower arm, broken tiered crown."""
+    """Ancient pasture oak: collider-centered lower bole (y<=0.34), crooked upper lean, wide cantilevered arm & broken crown."""
     rng = random.Random(107)
     wood = Part('oak_wood')
     leaf = Part('oak_leaf', alpha=True)
 
-    # Crooked leaning ancient bole sweeping right then curving upward (like B.png framing oak!)
+    # Lower trunk stays centered within +-0.025 of (0,0) up to y=0.34 to match collision post cleanly!
     bole_pts = [
         Vector((0.0, -0.50, 0.0)),
-        Vector((0.03, -0.18, 0.02)),
-        Vector((0.11, 0.10, 0.04)),
-        Vector((0.18, 0.34, 0.03)),
-        Vector((0.20, 0.56, -0.02)),
-        Vector((0.16, 0.76, -0.06)),
-        Vector((0.10, 0.94, -0.08)),
+        Vector((0.005, -0.16, 0.005)),
+        Vector((0.012, 0.12, 0.010)),
+        Vector((0.020, 0.34, 0.008)),
+        Vector((0.10, 0.56, -0.02)),
+        Vector((0.14, 0.76, -0.05)),
+        Vector((0.09, 0.94, -0.07)),
     ]
-    wood.tube(bole_pts, [0.106, 0.088, 0.072, 0.056, 0.042, 0.026, 0.010], sides=11, tile=0, tint=0.75, sway_base=0.0, sway_tip=0.22)
+    wood.tube(bole_pts, [0.098, 0.084, 0.070, 0.056, 0.042, 0.026, 0.010], sides=11, tile=0, tint=0.75, sway_base=0.0, sway_tip=0.22)
 
     # Grounded deep root buttresses tucked below grade
     for k in range(4):
         phi = k * tau / 4.0 + rng.uniform(-0.35, 0.35)
         wood.tube(
-            [bole_pts[1], Vector((0.09 * cos(phi), -0.05, 0.09 * sin(phi))), Vector((0.17 * cos(phi), -0.46, 0.17 * sin(phi)))],
-            [0.034, 0.022, 0.010],
+            [bole_pts[1], Vector((0.085 * cos(phi), -0.05, 0.085 * sin(phi))), Vector((0.16 * cos(phi), -0.46, 0.16 * sin(phi)))],
+            [0.032, 0.021, 0.010],
             sides=6,
             tile=0,
             tint=0.65,
         )
 
-    canopy_center = Vector((0.14, 0.76, -0.04))
-    # Strongly asymmetric cantilevered boughs with real negative-space gaps between tiers!
+    canopy_center = Vector((0.09, 0.76, -0.03))
     boughs = [
-        # Long dramatic cantilevered lower arm sweeping out right (like B.png)
-        (bole_pts[3], Vector((0.46, 0.44, 0.12)), Vector((0.78, 0.58, 0.18)), 0.38, 0.23, 9),
-        # Mid-back reaching limb
-        (bole_pts[4], Vector((-0.14, 0.64, 0.26)), Vector((-0.38, 0.72, 0.44)), 0.34, 0.24, 8),
-        # Opposite lower-mid limb leaving an open skylight window between left and top
-        (bole_pts[4], Vector((-0.16, 0.60, -0.22)), Vector((-0.44, 0.66, -0.36)), 0.36, 0.22, 8),
-        # Upper-right sweeping crown limb
-        (bole_pts[5], Vector((0.36, 0.84, -0.20)), Vector((0.54, 0.90, -0.32)), 0.34, 0.24, 8),
+        (bole_pts[3], Vector((0.36, 0.48, 0.10)), Vector((0.70, 0.62, 0.16)), 0.38, 0.24, 9),
+        (bole_pts[4], Vector((-0.18, 0.64, 0.24)), Vector((-0.42, 0.74, 0.42)), 0.34, 0.24, 8),
+        (bole_pts[4], Vector((-0.20, 0.60, -0.22)), Vector((-0.46, 0.68, -0.36)), 0.36, 0.22, 8),
+        (bole_pts[5], Vector((0.32, 0.84, -0.18)), Vector((0.50, 0.90, -0.30)), 0.34, 0.24, 8),
     ]
     for p0, p1, p2, rx, ry, cnt in boughs:
         arc = [p0.lerp(p1, t).lerp(p1.lerp(p2, t), t) for t in (0.0, 0.33, 0.67, 1.0)]
@@ -224,31 +227,38 @@ def build_orchard():
 
 
 def build_birch():
-    """Graceful multi-stem birch/alder cluster: 3 slender curving trunks fanning at staggered heights with feathery plumes."""
+    """Graceful birch/alder: collider-aligned shared lower bole splitting above head height into 3 curving pale stems."""
     rng = random.Random(419)
     wood = Part('birch_wood')
     leaf = Part('birch_leaf', alpha=True)
 
-    canopy_center = Vector((0.02, 0.78, 0.0))
+    # Shared compact root/lower trunk centered at (0,0) up to y=0.34 to align with collision post cleanly!
+    base_bole = [
+        Vector((0.0, -0.50, 0.0)),
+        Vector((0.005, -0.10, 0.005)),
+        Vector((0.010, 0.22, 0.008)),
+        Vector((0.012, 0.36, 0.006)),
+    ]
+    wood.tube(base_bole, [0.068, 0.058, 0.048, 0.040], sides=9, tile=0, tint=0.92, sway_base=0.0, sway_tip=0.08)
+
+    canopy_center = Vector((0.02, 0.82, 0.0))
+    fork = base_bole[-1]
     stems = [
-        # Tall main curving stem
         (
-            [Vector((0.0, -0.50, 0.0)), Vector((0.04, 0.0, 0.02)), Vector((0.10, 0.42, 0.06)), Vector((0.18, 0.80, 0.08)), Vector((0.24, 1.04, 0.06))],
-            [0.048, 0.038, 0.028, 0.018, 0.007],
+            [fork, Vector((0.08, 0.56, 0.04)), Vector((0.18, 0.82, 0.08)), Vector((0.24, 1.04, 0.06))],
+            [0.032, 0.024, 0.016, 0.006],
             0.28,
             0.24,
         ),
-        # Mid-height leaning counter-stem
         (
-            [Vector((-0.03, -0.48, -0.02)), Vector((-0.10, -0.02, -0.06)), Vector((-0.20, 0.36, -0.10)), Vector((-0.30, 0.72, -0.12)), Vector((-0.36, 0.88, -0.10))],
-            [0.042, 0.033, 0.024, 0.015, 0.006],
+            [fork, Vector((-0.10, 0.52, -0.06)), Vector((-0.24, 0.74, -0.11)), Vector((-0.34, 0.90, -0.10))],
+            [0.028, 0.021, 0.014, 0.005],
             0.26,
             0.22,
         ),
-        # Lower graceful side sapling arching out forward-left
         (
-            [Vector((0.02, -0.46, 0.03)), Vector((-0.02, 0.02, 0.12)), Vector((-0.08, 0.34, 0.24)), Vector((-0.14, 0.62, 0.34))],
-            [0.036, 0.027, 0.018, 0.006],
+            [fork, Vector((-0.02, 0.48, 0.14)), Vector((-0.08, 0.64, 0.26)), Vector((-0.14, 0.76, 0.34))],
+            [0.025, 0.018, 0.012, 0.005],
             0.24,
             0.20,
         ),
@@ -522,6 +532,13 @@ def pack_part(part, obj, ao_values):
     for tri in mesh.loop_triangles:
         idx_list.extend((tri.vertices[0], tri.vertices[1], tri.vertices[2]))
     idx_bytes = np.asarray(idx_list, dtype='<u2').tobytes()
+    # Verify outward normals on closed solid meshes so rock/timber/ruin tops NEVER point inward (-Y)!
+    if part.name in ('rock_a', 'rock_b', 'column', 'ruin', 'timber'):
+        max_y = max(v.co.z for v in mesh.vertices)
+        top_nys = [(v_norm[i].normalized().z) for i, v in enumerate(mesh.vertices) if v.co.z >= max_y - 0.05]
+        avg_ny = sum(top_nys) / max(1, len(top_nys))
+        assert avg_ny > 0.5, f'{part.name} top normal inverted! avg_ny={avg_ny:.3f}'
+
     return bytes(verts_bytes), idx_bytes, len(mesh.vertices), len(idx_list)
 
 

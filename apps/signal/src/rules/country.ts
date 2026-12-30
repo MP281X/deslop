@@ -15,7 +15,11 @@ const AXES = [
 	[0, 1]
 ] as const
 
-type Feature = {readonly seed: number; readonly solid: Solid}
+export type Feature = {
+	readonly pier: Option.Option<{readonly angle: number; readonly lantern: boolean}>
+	readonly seed: number
+	readonly solid: Solid
+}
 type Field = {
 	readonly features: readonly Feature[]
 	readonly fight: Option.Option<Encounter>
@@ -84,7 +88,7 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 						y1: h,
 						z: v
 					}
-					const tread = {seed, solid: makeBox(deck)}
+					const tread = {pier: Option.none(), seed, solid: makeBox(deck)}
 					if (seed < 0.24 || index % 5 !== 2) return [tread]
 					const piers = Math.floor((n + 2) / 5)
 					const pierOrder = Math.floor(index / 5)
@@ -99,19 +103,19 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 							const lampPost = midPost && side === 1
 							return [
 								{
+									pier: Option.some({angle: a, lantern: lampPost}),
 									seed: lampPost ? 0.92 : 0.18,
-									solid: makeBox({
-										a,
-										hx: 0.083,
-										hz: 0.083,
+									solid: makePost({
 										name: 'pier',
+										r: 0.083,
 										x: px,
 										y0: land.read(px, pz, 'bed') - 0.3,
-										y1: h + (lampPost ? 2.15 : 0.91),
+										y1: h + 0.91,
 										z: pz
 									})
 								},
 								{
+									pier: Option.none(),
 									seed,
 									solid: makeBox({
 										...deck,
@@ -149,11 +153,12 @@ function makeStoneFeature(
 	spot: {readonly seed: number; readonly u: number; readonly v: number; readonly y: number},
 	options: {readonly snow: number; readonly stream: boolean; readonly variant: number}
 ) {
-	if (!options.stream && terrainSlope(land, spot.u, spot.v) > 0.44) return Option.none()
+	if (terrainSlope(land, spot.u, spot.v) > (options.stream ? 0.52 : 0.44)) return Option.none()
 	const h = options.stream ? 0.44 + options.variant * 0.68 : 0.46 + options.variant * (1.05 + 1.35 * options.snow)
 	const hx = options.stream ? 0.64 + options.variant * 0.72 : 0.86 + options.variant * 1.18
 	const hz = options.stream ? 0.56 + 0.5 * spot.seed : 0.76 + 0.76 * spot.seed
 	return Option.some({
+		pier: Option.none(),
 		seed: options.variant,
 		solid: makeBox({
 			a: options.variant * 3,
@@ -184,6 +189,7 @@ function makeTreeFeature(
 	if (terrainSlope(land, spot.u, spot.v) > 0.5) return Option.none()
 	const tree = treeSpecies(spot, variant)
 	return Option.some({
+		pier: Option.none(),
 		seed: variant,
 		solid: makePost({
 			name: tree.name,
@@ -276,6 +282,7 @@ function field(land: Watershed, i: number, j: number) {
 					const tall = seed > 0.43
 					return [
 						{
+							pier: Option.none(),
 							seed: pick(80 + k),
 							solid: makeBox({
 								a: angle,

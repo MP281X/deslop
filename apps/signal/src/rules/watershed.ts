@@ -60,17 +60,13 @@ function sample(i: number, j: number, seed: number, shore: Shore) {
 	const knoll = noise(a, b, 53, seed + 6)
 	const grit = noise(x, z, 14, seed + 8)
 	const grove = noise(a, b, 69, seed + 12) * 0.76 + knoll * 0.32 + grit * 0.17
-	// Natural winding meanders and organic pool widenings (never ruler-straight channels).
-	const meander = noise(a, b, 89, seed + 10) + noise(u, v, 37, seed + 11) * 0.24 + noise(x, z, 17, seed + 15) * 0.065
-	const valley = Math.abs(meander) * 62
-	const poolWiden = smooth(noise(u, v, 43, seed + 16), 0.1, 0.75) * 3.4
-	const width = 2.6 + smooth(grove, -0.4, 0.8) * 2.8 + Number.increment(noise(u, v, 24, seed + 13)) * 1.15 + poolWiden
+	const valley = Math.abs(noise(a, b, 89, seed + 10) + noise(u, v, 31, seed + 11) * 0.086) * 62
+	const width = 3.1 + grove * 1.6 + noise(u, v, 24, seed + 13) * 0.76
 	const shelf = larger(0, continent * 0.48 - 3.5)
-	const lip = shelf % 3.4
-	// Crisp rock-shelf cascades rather than wide striped ramps.
-	const stream = shelf - lip * 0.92 + 3.128 * smooth(lip, 2.55, 2.82)
-	const depth = 0.38 + smooth(grove, -0.12, 0.66) * 0.95 + poolWiden * 0.14
-	const gravel = stream - depth + smooth(valley, width * 0.22, width * 1.58) * (depth + 0.82) + 0.14 * grit
+	const lip = shelf % 4
+	const stream = shelf - lip * 0.91 + 3.64 * smooth(lip, 2.1, 2.62)
+	const depth = 0.36 + smooth(grove, -0.12, 0.66) * 0.97
+	const gravel = stream - depth + smooth(valley, width * 0.26, width * 1.52) * (depth + 0.76) + 0.13 * grit
 	const rock = fold * (ridge * ridge * 46 + knoll * 11 + grit * 1.7)
 	const relief = continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(u, v, 6, seed + 14) * 0.21
 	const shoreward = smooth(continent, -4, 8)
