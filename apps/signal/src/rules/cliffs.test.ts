@@ -5,7 +5,7 @@ import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 import {Country} from './country.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import {Game} from './game.ts'
-import {createTestLand} from './land.ts'
+import {createTestLand, gripOn} from './land.ts'
 import {forRange} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -48,12 +48,24 @@ it('matches broken rock rims, open undersides, landing heights and road clearanc
 					}
 				}
 			}
-			Option.map(field.ledge, ring => {
+			const ring = Option.getOrUndefined(field.ledge)
+			if (Predicate.isNotUndefined(ring)) {
 				assert.closeTo(land.floor(ring.to.x, ring.to.z, ring.to.y), ring.to.y, 0.001)
-				assert.closeTo(land.floor(ring.at.x, ring.at.z, ring.to.y), ring.to.y, 0.001)
+				assert.include(field.holds, ring)
+				const cap = Option.getOrThrow(
+					Array.findFirst(
+						field.cliffs,
+						p =>
+							p.solid.name === 'cantilever' &&
+							p.solid.covers(ring.to.x, ring.to.z) &&
+							gripOn(p.solid, ring.out).distance(ring.at) < 1e-6
+					)
+				)
+				assert.closeTo(cap.solid.away(ring.at.x, ring.at.z, way).d, 0.03, 1e-6)
+				assert.closeTo(ring.at.y, ring.to.y - 0.2, 1e-6)
 				assert.isBelow(land.ground(ring.at.x, ring.at.z), ring.at.y)
 				counts.caps += 1
-			})
+			}
 		})
 	}
 	assert.isAbove(counts.caps, 20)

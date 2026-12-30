@@ -368,7 +368,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			fight: Option.some({at: court.at, kind: Math.floor(court.seed * 4), radius: 24, sand: false, stays: true}),
 			i,
 			j,
-			ledge: cliffRing(land, cliffs, walls),
+			ledge: court.kind === 'shrine' ? Option.none<IronRing>() : cliffRing(land, cliffs, walls),
 			rings: Array.getSomes(Array.map(features, Struct.get('ring'))),
 			roads,
 			site: court,
@@ -452,7 +452,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 		fight,
 		i,
 		j,
-		ledge: cliffRing(land, cliffs, walls),
+		ledge: Array.isReadonlyArrayNonEmpty(rings) ? Option.none<IronRing>() : cliffRing(land, cliffs, walls),
 		rings,
 		roads,
 		site: undefined,
@@ -464,34 +464,40 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 // hardware: the sign sits on the existing crown, parapet or break of slope.
 function holds(map: Watershed, cell: Field) {
 	if (Array.isReadonlyArrayNonEmpty(cell.rings)) return cell.rings
-	const targets = Array.getSomes([
-		Array.findFirst(cell.walls, wall => {
-			if (wall.name !== 'ruin' && wall.name !== 'tower' && wall.name !== 'arcade') return Option.none()
-			const x: number = wall.centre.x
-			const z: number = wall.centre.z
-			if (
-				wall.y1 < Number.increment(map.read(x, z, 'bed')) ||
-				Array.some(cell.walls, other => other.y1 > wall.y1 && other.covers(x, z))
-			) {
-				return Option.none()
-			}
-			const out = wall.axes[2]
-			return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
-		}),
-		// A dry lip with a level landing and at least three metres of relief.
-		Array.findFirst([10, 20, 30], dx => {
-			const x = cell.i * FIELD + dx
-			const z = cell.j * FIELD + 20
-			const y = map.read(x, z, 'bed')
-			return Array.findFirst(AXES, pair => {
-				const [u, v] = pair
-				if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) return Option.none()
-				const out = new Vec(u, 0, v)
-				const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
-				return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
+	const targets = Array.take(
+		Array.getSomes([
+			Array.findFirst(cell.walls, wall => {
+				if (wall.name !== 'ruin' && wall.name !== 'tower' && wall.name !== 'arcade') return Option.none()
+				const x: number = wall.centre.x
+				const z: number = wall.centre.z
+				if (
+					wall.y1 < Number.increment(map.read(x, z, 'bed')) ||
+					Array.some(cell.walls, other => other.y1 > wall.y1 && other.covers(x, z))
+				) {
+					return Option.none()
+				}
+				const out = wall.axes[2]
+				return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
+			}),
+			cell.ledge,
+			// A dry lip with a level landing and at least three metres of relief.
+			Array.findFirst([10, 20, 30], dx => {
+				const x = cell.i * FIELD + dx
+				const z = cell.j * FIELD + 20
+				const y = map.read(x, z, 'bed')
+				return Array.findFirst(AXES, pair => {
+					const [u, v] = pair
+					if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) {
+						return Option.none()
+					}
+					const out = new Vec(u, 0, v)
+					const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
+					return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
+				})
 			})
-		})
-	])
+		]),
+		2
+	)
 	const trees = pipe(
 		cell.walls,
 		Array.filter(tree => tree.radius > 0 && tree.y1 - tree.y0 >= 7),

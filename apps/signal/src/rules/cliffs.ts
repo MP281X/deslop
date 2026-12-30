@@ -5,6 +5,7 @@ import {Array, Number, Option, Predicate, Schema} from 'effect'
 import beds from './beds.json' with {type: 'json'}
 import type {Feature} from './country.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
@@ -158,7 +159,7 @@ export function escarpment(land: Watershed, plot: Plot) {
 	return pieces
 }
 
-// A hoop sits at the outer edge, not behind the lip. Only offer a
+// The hook takes the stone face itself, below the lip. Only offer a
 // landing when there is headroom above the corresponding walkable top.
 export function cliffRing(land: Watershed, pieces: readonly Feature[], walls: readonly Solid[]) {
 	const way = new Way()
@@ -168,14 +169,13 @@ export function cliffRing(land: Watershed, pieces: readonly Feature[], walls: re
 		const out = item.solid.axes[2]
 		const to = new Vec().sum(item.solid.centre, out, 0.37 * item.solid.half.z)
 		to.y = item.solid.y1
-		const at = new Vec().sum(item.solid.centre, out, 0.88 * item.solid.half.z)
-		at.y = item.solid.y1 + 0.36
+		const at = gripOn(item.solid, out)
 		const approach = new Vec().sum(at, out, 3.8)
 		if (land.read(approach.x, approach.z, 'bed') >= at.y || !land.clears(at, approach, 0)) return Option.none()
 		if (
 			item.solid.away(to.x, to.z, way).d > -0.55 ||
 			land.read(to.x, to.z, 'bed') > to.y - 0.2 ||
-			land.read(at.x, at.z, 'bed') > to.y - 0.2 ||
+			land.read(at.x, at.z, 'bed') >= at.y ||
 			!land.clears(to, at, 0)
 		) {
 			return Option.none()

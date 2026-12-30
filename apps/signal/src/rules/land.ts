@@ -44,6 +44,15 @@ export function ironRing(at: Vec3, to: Vec3): IronRing {
 export function gripOn(solid: Solid | Vec, out: Vec) {
 	// A cliff has no box: the sampled point already lies on the terrain.
 	if (solid instanceof Vec) return new Vec(solid.x, solid.y + 0.03, solid.z)
+	// On a fractured slab the enclosing box extends beyond the stone.
+	// Intersect the outward ray with the first convex rim plane instead.
+	if (solid.polygon) {
+		const reach = Array.reduce(solid.outline, Infinity, (limit, edge) => {
+			const dot = edge.nx * out.x + edge.nz * out.z
+			return dot > 0 ? Number.min(limit, (0.03 - edge.out(solid.centre.x, solid.centre.z)) / dot) : limit
+		})
+		return new Vec(solid.centre.x, solid.y1 - 0.2, solid.centre.z).add(out, reach)
+	}
 	const [right, , front] = solid.axes
 	const deep =
 		solid.radius > 0

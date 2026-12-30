@@ -811,11 +811,6 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 							addMasonry(piece, {lit: false, near})
 						}
 					})
-					if (near) {
-						Option.map(field.ledge, ring =>
-							buckets.ring.add([ring.at.x, ring.at.y, ring.at.z, 7, 1, 1, 1, 0, ring.out.x, ring.out.z, 0, 0], {near})
-						)
-					}
 				}
 				// Gate piers come in pairs on either bank, straddling a walkable
 				// causeway. The separate arch springs from the existing capitals.
