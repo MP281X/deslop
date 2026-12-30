@@ -525,8 +525,10 @@ export class Marks {
 			const size = {h: pad * 2, w: span * 2}
 			const bottom = scene.lens.high - scene.lens.low
 			const top = clamp(bar.at.y - pad, scene.lens.top, bottom - size.h)
-			const below = nudge(cx, top, size, this.bars, {up: false})
-			const row = below + size.h <= bottom ? below : nudge(cx, top, size, this.bars, {up: true})
+			// A crowd stacks into the space above the fight, not down over
+			// faces and the grapple prompt. Fall back only at the top edge.
+			const above = nudge(cx, top, size, this.bars, {up: true})
+			const row = above >= scene.lens.top ? above : nudge(cx, top, size, this.bars, {up: false})
 			const y = one.nth === 0 ? bar.at.y : pad + row
 			this.bars[this.bars.length] = {x0: cx - span, x1: cx + span, y0: y - pad, y1: y + pad}
 			this.strokes.life(

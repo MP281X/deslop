@@ -203,10 +203,12 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		input.word = Word.Hook
 		input.who = ring ? RINGS : FRIENDS
 		assert.isTrue(run.me.hook.reaches(input.who))
-		stepAll(run.game, 12, input)
+		// Attack on the very next tick, before the hook has even bitten.
+		stepAll(run.game, 1, input)
 		assert.isTrue(run.me.hook.closing)
 		input.word = Word.Cut
 		stepAll(run.game, 1, input)
+		assert.isTrue(run.me.hook.closing)
 		const page = new Float64Array(run.game.size)
 		run.game.save(page)
 		const replay = new Game(land)
