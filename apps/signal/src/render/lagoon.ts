@@ -307,7 +307,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			engine.cast.lines(pass)
 			pass.setBindGroup(1, bind)
 			pass.setPipeline(mist)
-			pass.draw(4, 27)
+			pass.draw(4, 27 + 144)
 			pass.end()
 			page.bleed(encoder, frame, stamps.bloom)
 		},

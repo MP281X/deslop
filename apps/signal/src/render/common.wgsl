@@ -199,12 +199,12 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
 
 // One sheet for the whole scene. RGB is pigment, alpha is the weight of
 // the form. The other attachment carries orientation and optical distance.
-const PAPER=vec3f(.995,.984,.949);
-const GRAPHITE=vec3f(.065,.049,.086);
+const PAPER=vec3f(1.,.959,.887);
+const GRAPHITE=vec3f(.119,.093,.092);
 struct Sheet { @location(0) colour:vec4f, @location(1) marks:vec4f }
 fn finishPaint(c:vec3f,w:vec3f,n:vec3f)->Sheet{
  let d=distance(w,frame.eye.xyz);
- return Sheet(vec4f(c,1.),vec4f(n*.5+.5,log2(1.+d)/6.));
+ return Sheet(vec4f(c,1.-.45*here),vec4f(n*.5+.5,log2(1.+d)/6.));
 }
 fn scaleAt(d:f32)->f32{
  return clamp(frame.screen.y/960.,.79,1.66)*(1.12-.38*smoothstep(3.,19.,d));
@@ -222,7 +222,7 @@ fn hand(t:f32,seed:f32,d:f32)->Hand{
  let tooth=sin(.53*t+s);
  let bend=.93*broad+.37*turn+.18*sin(.26*t+s)+.11*tooth;
  let press=.53+.36*sin(.063*t+s+.61*turn)+.17*tooth+.12*sin(1.33*t-s);
- let dry=smoothstep(.025,.31,press+.12*broad);
+ let dry=smoothstep(.12,.42,press+.16*broad);
  let scale=scaleAt(d);
  return Hand(bend*scale,scale*(.48+.65*press),strengthAt(d)*(.11+.89*dry),scale*(1.85+.61*turn));
 }
@@ -239,7 +239,7 @@ fn scumble(q:vec2f,d:f32,dark:f32)->f32{
  let field=noise4(q*1.65);
  let bend=.024*(field.g-.5)+.013*sin(q.x*4.+q.y*.57);
  let p=vec2f(dot(q,vec2f(.8,.6)),dot(q,vec2f(-.6,.8))+bend);
- let lanes=p.y/.068;
+ let lanes=p.y/.083;
  let pitch=max(.0001,length(vec2f(dpdx(lanes),dpdy(lanes))));
  let rhythm=noise4(vec2f(floor(lanes)*9.34+.5,17.5));
  let along=p.x+rhythm.r*2.;
@@ -251,19 +251,20 @@ fn scumble(q:vec2f,d:f32,dark:f32)->f32{
  let scale=scaleAt(d);
  let gap=abs(across-.052*h.drift/scale)-(.09+.033*dark)*h.width/scale;
  let line=saturate(.5-gap/pitch)*(1.-smoothstep(.21,.46,pitch));
- let cluster=smoothstep(.38,.75,dark+.78*(field.r-.5));
+ let cluster=smoothstep(.49,.81,dark+.81*(field.r-.5));
  let lift=1.-smoothstep(.33,.51,abs(run)+.11*(rhythm.a-.5));
  return line*mix(h.load,strengthAt(d),.26*dark)*cluster*lift;
 }
 fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
- let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.034,.033,.052);
- let veil=smoothstep(5.,29.,distance(frame.eye.xyz,w))*.34;
+ let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.026,.046,.069);
+ let veil=1.-exp(-.027*max(0.,distance(frame.eye.xyz,w)-6.));
  return mix(value,frame.fog.rgb,veil);
 }
 fn drawing(c:vec3f,w:vec3f,q:vec2f,dark:f32,accent:f32)->vec3f{
  let d=distance(frame.eye.xyz,w);
- let ink=max(accent,scumble(q,d,dark)*.82*dark);
- return mix(stitch(c,PAPER*(1.-.076*dark-.116*smoothstep(.68,1.,dark)),w),GRAPHITE,saturate(ink));
+ if(coreWipe(w)==1.){return stitchAt(c,PAPER);}
+ let ink=max(accent,scumble(q,d,dark)*.87*dark);
+ return stitchAt(c,mix(PAPER*(1.-.042*dark-.14*smoothstep(.68,1.,dark)),GRAPHITE,saturate(ink)));
 }
 
 // Only the endpoints differ between a posed crease and a static ridge.
@@ -271,10 +272,10 @@ fn drawing(c:vec3f,w:vec3f,q:vec2f,dark:f32,accent:f32)->vec3f{
 struct Sweep {
  @builtin(position) clip:vec4f,
  @location(0) @interpolate(linear) xy:vec2f,
- @location(1) @interpolate(flat) info:vec4f
+ @location(1) @interpolate(flat) info:vec4f, @location(2) world:vec4f
 }
-fn blank()->Sweep{return Sweep(vec4f(0.,0.,2.,1.),vec2f(0.),vec4f(0.));}
-fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32)->Sweep{
+fn blank()->Sweep{return Sweep(vec4f(0.,0.,2.,1.),vec2f(0.),vec4f(0.),vec4f(0.));}
+fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32,day:f32)->Sweep{
  let A=frame.viewProj*vec4f(a,1.);
  let B=frame.viewProj*vec4f(b,1.);
  if(min(A.w,B.w)<.06){return blank();}
@@ -290,12 +291,12 @@ fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32)->Sweep{
  let offset=axis*(xy.x-span*end)+vec2f(-axis.y,axis.x)*xy.y;
  var p=mix(A,B,end);
  p=vec4f(p.xy+offset*2.*p.w/frame.screen.xy,p.z-.000045*p.w,p.w);
- return Sweep(p,xy,vec4f(seed,span,d,weight));
+ return Sweep(p,xy,vec4f(seed,span,d,weight),vec4f(mix(a,b,end),day));
 }
 @fragment fn graphite(i:Sweep)->@location(0) vec4f{
  let tip=min(i.xy.x,i.info.y-i.xy.x);
  let taper=mix(.26,1.,smoothstep(-5.,min(8.,i.info.y*.29),tip));
  let fade=smoothstep(3.,12.,i.info.y);
  let ink=pencil(i.xy.x,i.xy.y,i.info.z,i.info.x,taper*i.info.w);
- return vec4f(GRAPHITE,ink*fade*(.52+.48*taper)*min(1.,i.info.w));
+ return vec4f(GRAPHITE,ink*mix(1.,i.world.w,coreWipe(i.world.xyz))*fade*(.52+.48*taper)*min(1.,i.info.w));
 }

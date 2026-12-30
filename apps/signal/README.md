@@ -20,6 +20,12 @@ Regenerate the CC0 scene from the repository root:
 blender -b --factory-startup -t 12 --python-exit-code 1 -P apps/signal/src/dev/blender/lagoon.py
 ```
 
-The Blender 4.3 recipe bakes contact AO in Cycles, paints a brush and cutout atlas and writes a gzip-compressed GLB to `src/bin/lagoon.bin`. It reimports the GLB for `.scratch/signal/lagoon/cycles.png`. That material check uses a still water plane. Check the live WebGPU view for moving water, reflections, spray, light shafts and lantern bloom. The ink pass reads world normals and distance, then copies the original depth back before the fighters draw.
+The Blender 4.3 recipe bakes contact AO in Cycles, packs a WebP brush and cutout atlas and writes a gzip-compressed GLB to `src/bin/lagoon.bin`. It reimports the GLB for `.scratch/signal/lagoon/cycles.png`. That material check uses a still water plane. Check the live WebGPU view for moving water, reflections, spray, light shafts and lantern bloom. Fighters and land share the ink pass. It reads normals and distance, then restores depth for combat effects.
 
 The reader accepts the recipe's interleaved KHR_mesh_quantization layout, not arbitrary uploads. Its three primitives share one colour and cutout atlas. The submerged grid drives collision and the water surface. The walker reads the eight rim vertices of each limestone cap from the same mesh. The planks and obstacles carry their collision measurements in glTF extras. Blender marks pencil creases on the quantized terrain, one bit per directed triangle edge. Unsigned 16-bit offsets back to the first vertex at each position preserve the stroke seeds across UV seams.
+
+### Painting a stretch
+
+Use the same 20-byte vertex layout and 4×4 atlas as the Lagoon. The Blender recipe packs the supplied CC0 sheets in reading order: `art/atlas.webp` (cedar, granite, moss, pool) into slots 0–3, `art/nature.webp` (falls, crown, meadow, petals) into 14, 15, 10, 8. Slots count from the top left. Sample those colours with `swatch` in metres, not stretched over each triangle. Its inset and mirrored gradients keep adjacent tiles out of the mip footprint.
+
+Mesh UVs **select a surface**, separately from the colour projection. On solid land use row zero: 0 rock, 1 path, 2 wood, 3 lamp. Mark bark with colour alpha zero. On plants use 4–6 for crown sprays, 7 for blades, 9 for grass fans, 11 for pads, 12 for blooms, 13 for ivy. Map roots to the bottom, tips to the top. Use `card` or `frond` to pack the bend pivot; the shared wind and foot contacts move the tips. On a falling sheet use 14 with V increasing from lip to pool in **flight time**, not height. Keep the UV inset from `Brush.dot` and the AO/tint in red from `pack`. Daylight, ink and reflections all consume these same meshes.
