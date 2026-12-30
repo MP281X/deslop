@@ -2,9 +2,13 @@
 // eight body bands; three shorter curves live in the gaps in the pose row.
 @group(1) @binding(0) var<storage,read> bones:array<vec4f>;
 @group(1) @binding(1) var<storage,read> bands:array<vec4f>;
+// Shared skin output; one copy of the immutable indices and UVs for all instances.
+@group(1) @binding(4) var<storage,read> skinWords:array<u32>;
+fn pointIndex(vertex:u32,instance:u32)->u32{return (vertex+instance*u32(bones[TONES+3u].w))*5u;}
+fn positionAt(i:u32)->vec3f{return bitcast<vec3f>(vec3u(skinWords[i],skinWords[i+1u],skinWords[i+2u]));}
 struct Band{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) st:vec3f,@location(2) @interpolate(flat) id:u32,@location(3) n:vec3f}
 fn band(vi:u32,r:u32,vp:mat4x4f)->Band{
- let id=r%11u;let row=(r/11u)*ROW;let hood=id>=8u;
+ let count=u32(bones[TONES+5u].w);let id=r%count;let row=(r/count)*ROW;let hood=id>=8u;
  let side=f32(vi&1u)*2.-1.;
  let u=f32((vi&255u)/2u)/f32(vi>>8u);
  let last=select(15u,3u,hood);let k=u*f32(last);let seg=min(u32(k),last-1u);let t=k-f32(seg);
@@ -13,7 +17,7 @@ fn band(vi:u32,r:u32,vp:mat4x4f)->Band{
   let start=row+select(233u+(id-9u)*4u,60u,id==8u);
   a=bones[start+max(1u,seg)-1u];b=bones[start+seg];c=bones[start+seg+1u];d=bones[start+min(seg+2u,last)];
  }else{
-  let start=(r/11u)*128u+id*16u;
+  let start=(r/count)*128u+id*16u;
   a=bands[start+max(1u,seg)-1u];b=bands[start+seg];c=bands[start+seg+1u];d=bands[start+min(seg+2u,last)];
  }
  if(seg==0u){a=2.*b-c;}if(seg==last-1u){d=2.*c-b;}

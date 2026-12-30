@@ -1,107 +1,87 @@
-// The same approved travelling figure, with a different pose in each row.
-// One dispatch skins the whole group; paint, shadows and reflections
-// read its output in that order. Never batch the player or the enemy being hit.
-import {Array, Number, Schema} from 'effect'
+// One transient row per fighter sharing a mesh. The very same row feeds
+// paint, reflection, shadow, pen lines and the individual hit/sink draws.
+import {Array, Option, Predicate} from 'effect'
 
-import {BAND_WORDS, RIBBONS, STUFFS, TONES, bindPose, drawBands} from './figure.ts'
-import type {FigureLayouts, FigureSlot, FigureStore, Geometry} from './figure.ts'
+import {BAND_WORDS, STUFFS, TONES, bindPose} from './figure.ts'
+import type {FigureLayouts, FigureSlot, Geometry} from './figure.ts'
+import {Held} from './meter.ts'
 
-import {forRange} from '#rules/math.ts'
-import {FRIENDS} from '#rules/wire.ts'
-
-// One row is an array of vec4s, as in cast-skin.wgsl.
 const STRIDE = (TONES + STUFFS * 3) * 4
 
-function copies(store: FigureStore, points: number, bytes: Uint8Array) {
-	const order = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)
-	const many = new Uint32Array(order.length * FRIENDS)
-	forRange(0, FRIENDS, n => {
-		forRange(0, order.length, i => {
-			many[n * order.length + i] = (order[i] ?? 0) + n * points
-		})
-	})
-	return {corners: order.length, index: store.buffer(new Uint8Array(many.buffer), GPUBufferUsage.INDEX)}
+function allocate(device: GPUDevice, layouts: FigureLayouts, mesh: Geometry, texture: GPUTexture, count: number) {
+	const poses = new Float32Array(count * STRIDE)
+	const ribbons = new Float32Array(count * BAND_WORDS)
+	function buffer(size: number, usage: number) {
+		return device.createBuffer({label: Held.Figure, size, usage: GPUBufferUsage.STORAGE + usage})
+	}
+	const live = buffer(poses.byteLength, GPUBufferUsage.COPY_DST)
+	const bands = buffer(ribbons.byteLength, GPUBufferUsage.COPY_DST)
+	const out = buffer(mesh.points * 20 * count, GPUBufferUsage.VERTEX)
+	const groups = bindPose(device, layouts, live, bands, out, texture)
+	return {
+		count,
+		depth: groups.depth,
+		destroy() {
+			live.destroy()
+			bands.destroy()
+			out.destroy()
+		},
+		out,
+		paint: groups.paint,
+		skin: groups.skin(mesh),
+		write(members: readonly FigureSlot[]) {
+			Array.forEach(members, (slot, i) => {
+				poses.set(slot.words, i * STRIDE)
+				ribbons.set(slot.bandWords, i * BAND_WORDS)
+			})
+			poses[TONES * 4 + 15] = mesh.points
+			poses[TONES * 4 + 23] = members[0]?.ribbons ?? 0
+			device.queue.writeBuffer(live, 0, poses, 0, STRIDE * members.length)
+			device.queue.writeBuffer(bands, 0, ribbons, 0, BAND_WORDS * members.length)
+		}
+	}
 }
 
-export type Company = {
-	readonly dim: Uint8Array
-	readonly far: Uint8Array
-	readonly flat: Uint8Array
-	readonly geometry: Geometry
-	readonly texture: GPUTexture
-}
+export type SkinRows = ReturnType<typeof allocate>
 
-const PassKind = Schema.Literals(['paint', 'mirror', 'shadow'])
 export class Crowd {
-	private readonly queue: GPUQueue
-	private readonly poses = new Float32Array(FRIENDS * STRIDE)
-	private readonly ribbons = new Float32Array(FRIENDS * BAND_WORDS)
-	private readonly live: GPUBuffer
-	private readonly bands: GPUBuffer
-	private readonly flat: GPUBuffer
-	private readonly points: number
-	private readonly out: GPUBuffer
-	private readonly depth: GPUBindGroup
-	private readonly skin: GPUBindGroup
-	private readonly paint: GPUBindGroup
-	private readonly cut: {readonly corners: number; readonly index: GPUBuffer}
-	private readonly dim: {readonly corners: number; readonly index: GPUBuffer}
-	private count = 0
-	private seen = 0
-	constructor(store: FigureStore, layouts: FigureLayouts, source: Company) {
-		this.queue = store.device.queue
-		this.points = source.geometry.points
-		const flat = new Uint8Array(source.flat.byteLength * FRIENDS)
-		forRange(0, FRIENDS, n => flat.set(source.flat, n * source.flat.byteLength))
-		this.flat = store.buffer(flat, GPUBufferUsage.VERTEX)
-		this.cut = copies(store, this.points, source.far)
-		this.dim = copies(store, this.points, source.dim)
-		this.live = store.buffer(this.poses.byteLength, GPUBufferUsage.STORAGE)
-		this.bands = store.buffer(this.ribbons.byteLength, GPUBufferUsage.STORAGE)
-		this.out = store.buffer(this.points * 20 * FRIENDS, GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX)
-		const groups = bindPose(store.device, layouts, this.live, this.bands, this.out, source.texture)
-		this.depth = groups.depth
-		this.paint = groups.paint
-		this.skin = groups.skin(source.geometry)
+	readonly members = Array.empty<FigureSlot>()
+	private rows = Option.none<SkinRows>()
+	private readonly geometry: Geometry
+	private readonly device: GPUDevice
+	private readonly layouts: FigureLayouts
+	private readonly texture: GPUTexture
+
+	constructor(device: GPUDevice, layouts: FigureLayouts, geometry: Geometry, texture: GPUTexture) {
+		this.device = device
+		this.layouts = layouts
+		this.geometry = geometry
+		this.texture = texture
 	}
-	compute(pass: GPUComputePassEncoder, members: readonly FigureSlot[]) {
-		this.seen = Array.countBy(members, s => s.inView)
-		this.count = members.length
-		const next = {hidden: this.seen, visible: 0}
-		for (const slot of Array.sortWith(members, s => s.distance, Number.Order)) {
-			const at = slot.inView ? next.visible : next.hidden
-			slot.group(at)
-			if (slot.inView) next.visible += 1
-			else next.hidden += 1
-			this.poses.set(slot.words, at * STRIDE)
-			this.ribbons.set(slot.bandWords, at * BAND_WORDS)
-		}
-		// Each indexed corner can recover its pose row even in a single draw.
-		this.poses[TONES * 4 + 15] = this.points
-		this.queue.writeBuffer(this.live, 0, this.poses, 0, STRIDE * this.count)
-		this.queue.writeBuffer(this.bands, 0, this.ribbons, 0, BAND_WORDS * this.count)
-		pass.setBindGroup(0, this.skin)
-		pass.dispatchWorkgroups(Math.ceil(this.points / 64), this.count)
+	destroy() {
+		Option.map(this.rows, rows => rows.destroy())
+		this.rows = Option.none()
 	}
-	draw(pass: GPURenderPassEncoder, body: GPURenderPipeline, band: GPURenderPipeline, mode: typeof PassKind.Type) {
-		const n = mode === 'paint' ? this.seen : this.count
-		if (n === 0) return
-		const near = mode === 'paint' ? Number.min(n, 6) : 0
-		pass.setBindGroup(1, mode === 'shadow' ? this.depth : this.paint)
-		pass.setVertexBuffer(0, this.out)
-		if (mode !== 'shadow') pass.setVertexBuffer(1, this.flat)
-		// Keep the nearest row in full travelling paint. Beyond it use the
-		// same distant silhouette that is visible in the water.
-		pass.setPipeline(body)
-		if (near > 0) {
-			pass.setIndexBuffer(this.cut.index, 'uint32')
-			pass.drawIndexed(near * this.cut.corners)
+	private resize(count: number) {
+		this.destroy()
+		const capacity = count < 4 ? count : Math.ceil(count / 4) * 4
+		const rows = allocate(this.device, this.layouts, this.geometry, this.texture, capacity)
+		this.rows = Option.some(rows)
+		return rows
+	}
+	compute(pass: GPUComputePassEncoder) {
+		const count = this.members.length
+		const old = Option.getOrUndefined(this.rows)
+		if (count === 0) {
+			if (Predicate.isNotUndefined(old) && old.count > 3) this.destroy()
+			return
 		}
-		if (n > near) {
-			pass.setIndexBuffer(this.dim.index, 'uint32')
-			pass.drawIndexed((n - near) * this.dim.corners, 1, near * this.dim.corners)
-		}
-		pass.setPipeline(band)
-		drawBands(pass, n * RIBBONS, mode === 'paint' ? 10 : 3)
+		const rows =
+			Predicate.isNotUndefined(old) && count <= old.count && count * 2 >= old.count ? old : this.resize(count)
+		Array.forEach(this.members, (slot, i) => slot.assign(this.rows, i))
+		rows.write(this.members)
+		pass.setBindGroup(0, rows.skin)
+		pass.dispatchWorkgroups(Math.ceil(this.geometry.points / 64), count)
+		this.members.length = 0
 	}
 }

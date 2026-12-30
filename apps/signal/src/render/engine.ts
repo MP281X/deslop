@@ -6,11 +6,13 @@ import type {CastRenderer} from './cast.ts'
 import {ChipClock} from './chip-clock.ts'
 import type {GpuPass, Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
+import {indexContacts, MASK_WORDS} from './contacts.ts'
 import {ANSWER, ownDevice} from './device.ts'
 import {hourOf} from './hour.ts'
 import {Held, Meter} from './meter.ts'
 import type {Timer} from './meter.ts'
 import {FRAME, fillLight, projectMatrix} from './palette.ts'
+import {clipPool, poolBounds} from './pool.ts'
 import {Shader} from './shader.ts'
 
 import {f32, forRange} from '#rules/math.ts'
@@ -59,8 +61,9 @@ export type RenderStateOptions = {
 export type Journey = {readonly frame: Float32Array; readonly state: RenderStateOptions; readonly time: number}
 export type Landmark = {
 	readonly destroy: () => void
+	readonly heels: readonly Float32Array[]
 	readonly mirror: (pass: GPURenderPassEncoder) => void
-	readonly paint: (pass: GPURenderPassEncoder) => void
+	readonly paint: (pass: GPURenderPassEncoder, frame: Float32Array) => void
 	readonly prepare: (
 		encoder: GPUCommandEncoder,
 		frame: GPUBindGroup,
@@ -402,8 +405,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 	options.onCompile?.('figures', work.total, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
-	const frame = new Float32Array(FRAME + ACTORS * 8)
-	const contacts = frame.subarray(FRAME)
+	const frame = new Float32Array(FRAME + ACTORS * 8 + MASK_WORDS)
+	const contacts = frame.subarray(FRAME, FRAME + ACTORS * 8)
+	const masks = new Uint32Array(frame.buffer, contacts.byteOffset + contacts.byteLength)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
 	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
@@ -560,6 +564,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			skins.end()
 			frame[80] = cast.soles(contacts)
+			indexContacts(masks, contacts, f32(frame, 80), drawOptions.landmark.heels, drawOptions.time)
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			if (refresh) {
 				const sun = meter.pass(encoder, {
@@ -578,17 +583,21 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			motionPass.setBindGroup(0, eyeGroup)
 			cast.shadow(motionPass)
 			motionPass.end()
+			// picture() has just recorded this frame's incoming heel strikes.
 			if (land.mirror && (paint.style ?? 1) > 0) {
-				const mirrorPass = meter.pass(encoder, {
-					colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: targets.glass.createView()}],
-					depthStencilAttachment: depthView(targets.glassZ, {store: false}),
-					...stampSpread(stampOf(clock, 'reflection'))
+				Option.map(poolBounds(view, drawOptions.landmark.heels, drawOptions.time), pool => {
+					const mirrorPass = meter.pass(encoder, {
+						colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: targets.glass.createView()}],
+						depthStencilAttachment: depthView(targets.glassZ, {store: false}),
+						...stampSpread(stampOf(clock, 'reflection'))
+					})
+					clipPool(mirrorPass, targets.glass, pool)
+					mirrorPass.setBindGroup(0, targets.mirrorGroup)
+					cast.mirror(mirrorPass)
+					mirrorPass.setBindGroup(0, targets.mirrorGroup)
+					drawOptions.landmark.mirror(mirrorPass)
+					mirrorPass.end()
 				})
-				mirrorPass.setBindGroup(0, targets.mirrorGroup)
-				cast.mirror(mirrorPass)
-				mirrorPass.setBindGroup(0, targets.mirrorGroup)
-				drawOptions.landmark.mirror(mirrorPass)
-				mirrorPass.end()
 			}
 			const depth = drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
 				bloom: (paint.style ?? 1) > 0 ? Option.some(stampSpread(stampOf(clock, 'bloom'))) : Option.none(),
@@ -603,7 +612,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			mainPass.setBindGroup(0, targets.paperGroup)
 
-			drawOptions.landmark.paint(mainPass)
+			drawOptions.landmark.paint(mainPass, frame)
 			mainPass.setBindGroup(0, targets.paperGroup)
 			options.effects?.(mainPass)
 			picture.glass(mainPass, view)

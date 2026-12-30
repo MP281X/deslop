@@ -105,6 +105,7 @@ export class Actors {
 				dressed.mark = this.epoch
 				clothSteps.count += dressed.drapes.advance(one.body.time - dressed.time, seconds, {
 					calm: line.calm,
+					defer: one.nth !== 0 && farSq > 400 && (one.nth + this.epoch) % 2 === 1,
 					far: one.nth !== 0 && farSq > 400,
 					pressure: line.environment.wind(one.at.x, one.at.z, 0.085),
 					time: line.environment.time

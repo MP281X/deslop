@@ -448,7 +448,7 @@ export function highlands(
 	// CPU-only rotation reserve. Refresh its membership on travel, not
 	// camera turns. Visible and forward requests always win the worker lanes.
 	const rear = Array.empty<Slot>()
-	const guard = {epoch: 0, opening: true, updated: 0, x: Infinity, z: Infinity}
+	const guard = {epoch: 0, updated: 0, x: Infinity, z: Infinity}
 	const queue = {next: 0, pre: 0, rear: 0}
 	const seed: Seed = {grid, seed: country.map.seed}
 
@@ -1013,7 +1013,6 @@ export function highlands(
 				rear.length = 0
 				queue.rear = 0
 			}
-			if (eye.jump) guard.opening = true
 			wind.step(journey, country, eye, (site, d, lit) => {
 				if (travel) reserve(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD), 0, rear)
 				const near = d < 77
@@ -1031,13 +1030,9 @@ export function highlands(
 			engine.meter.mark(Step.Terrain)
 			plan.fields(x, z, visible)
 			plan.dispatch()
-			if (
-				Array.isArrayNonEmpty(needed) ||
-				(guard.opening && (queue.rear < rear.length || Array.some(lanes, lane => Array.isArrayNonEmpty(lane.jobs))))
-			) {
-				return false
-			}
-			guard.opening = false
+			// Lane replies keep draining ahead and rear even on a stationary camera.
+			// Only the current picture (including nearby shadow casters) gates presentation.
+			if (Array.isArrayNonEmpty(needed)) return false
 			previous.ready = true
 			previous.heroX = heroX
 			previous.heroZ = heroZ

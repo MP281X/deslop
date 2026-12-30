@@ -109,12 +109,14 @@ fn hewn(w:vec3f,n:vec3f,m:f32,shade:f32,width:f32)->Sheet{
   let bed=p.y+.33*rumple+.064*sin(p.x*2.7+.3*rumple);
   let seam=vec2f(.73*p.x+.38*rumple,bed*2.1);
   let a=abs(fract(seam.y+.13*smoothN(p*.62))-.5);
-  let b=abs(fract(seam.x+.31*smoothN(p*.74)+.056*sin(bed*4.))-.5);
   let dx=length(fwidth(p));
-  let groove=(1.-smoothstep(.0,.015+dx*1.42,a))*smoothstep(.38,.72,paperNoise(p*vec2f(1.7,4.)));
-  let split=(1.-smoothstep(.0,.006+dx*.53,b))*smoothstep(.37,.63,smoothN(p*1.73));
-  let chip=mix(.13+.45*smoothstep(.35,.76,smoothN(.57*p)),.82,rock);
-  detail=max(detail,max(groove,split)*chip*(1.-smoothstep(.036,.16,dx)));
+  if(dx<.16){
+   let b=abs(fract(seam.x+.31*smoothN(p*.74)+.056*sin(bed*4.))-.5);
+   let groove=(1.-smoothstep(.0,.015+dx*1.42,a))*smoothstep(.38,.72,paperNoise(p*vec2f(1.7,4.)));
+   let split=(1.-smoothstep(.0,.006+dx*.53,b))*smoothstep(.37,.63,smoothN(p*1.73));
+   let chip=mix(.13+.45*smoothstep(.35,.76,smoothN(.57*p)),.82,rock);
+   detail=max(detail,max(groove,split)*chip*(1.-smoothstep(.036,.16,dx)));
+  }
   sh=saturate(sh+rock*(.11*(rumple-.7)+.094*(1.-smoothstep(.0,.16,a))));
  }
  return sketch(w,n,sh,m,detail,width);
@@ -190,7 +192,9 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
    return sketch(w,n,1.-daylightAt(w,n),select(18.,35.,flag),select(.0,.56*gap,flag),.59);
   }
  }
- let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
+ var alpine=w.y;
+ // The two centred noises can only cross the snow line within 11.5 m.
+ if(w.y>31.5&&w.y<73.5){alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);}
  if(n.y<.85||alpine>43.||i.climate.y>.5){
   return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)));
  }
@@ -199,10 +203,14 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
  if(d<15.){sh=max(sh,bootContact(w));}
  let grain=wash-.84;
  let stone=smoothstep(-.106,.106,max(.765-n.y,i.climate.w-.36)+.11*grain);
- let wear=trackWear(p)*smoothstep(-.45,.16,-i.climate.x);
+ var wear=0.;
+ if(i.climate.x<.45&&i.climate.z<.46){wear=trackWear(p)*smoothstep(-.45,.16,-i.climate.x);}
  let path=smoothstep(-.14,.14,max(wear-.36,i.climate.z+.18)+.27*grain);
- let mark=paperNoise(p*vec2f(2.4,6.));
- let det=.47*(1.-smoothstep(.0,.034,abs(mark-.51)))*smoothstep(.52,.81,paperNoise(p*vec2f(3.2,12.)));
+ var det=0.;
+ if(path>0.){
+  let mark=paperNoise(p*vec2f(2.4,6.));
+  det=.47*(1.-smoothstep(.0,.034,abs(mark-.51)))*smoothstep(.52,.81,paperNoise(p*vec2f(3.2,12.)));
+ }
  // One material across the whole slope, including Ink's crease pass.
  var slope=sketch(w,n,sh,17.,det*path,mix(.62,.9,stone));
  if(stone>0.){
@@ -260,7 +268,8 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
     wake=max(wake,bow);
    }
   }
-  for(var k=0;k<8;k++){
+  for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
+   let k=firstTrailingBit(bits);
    let heel=run.heels[k].at;
    let age=frame.eye.w-heel.w;
    if(heel.w>0. && age>=0. && age<1.3 && heel.z<w.y+.025 && run.heels[k].push.w>0.){

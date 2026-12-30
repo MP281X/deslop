@@ -6,7 +6,7 @@ import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
 import {Crowd} from './crowd.ts'
 import {FigureModel, FigureSlot, FigureStore, RIBBONS, STUFFS, TONES, drawBands} from './figure.ts'
-import type {CastView, CutIndex, FigureAsset, SkinMesh} from './figure.ts'
+import type {CastView, CutIndex, FigureAsset, Geometry, SkinMesh} from './figure.ts'
 import {Shader} from './shader.ts'
 
 import {HERO_LOOK, PAVING_LOOK} from '#figure/looks.ts'
@@ -17,19 +17,20 @@ import {f32} from '#rules/math.ts'
 
 // A little behind the ball of the foot. The bind pose gives each
 // fighter's stance and boot size; the skin includes network correction.
-export function soles(pieces: Float32Array, look = HERO_LOOK) {
-	return Array.flatMap([15, 16], bone => {
+export function soles(pieces: Float32Array, look = HERO_LOOK, out: Float32Array = new Float32Array(8), offset = 0) {
+	const feet = out
+	for (const bone of [15, 16]) {
 		const toe = look.joints[bone + 2]
 		const across = toe?.[0] ?? 0
 		const length = toe?.[2] ?? 0
-		return [
-			...Array.map([0, 4, 8], row => {
-				const m = 12 * bone + row
-				return across * f32(pieces, m) + length * 0.43 * f32(pieces, m + 2) + f32(pieces, m + 3)
-			}),
-			length / 0.13
-		]
-	})
+		const at = offset + (bone - 15) * 4
+		for (const row of [0, 4, 8]) {
+			const m = 12 * bone + row
+			feet[at + row / 4] = across * f32(pieces, m) + length * 0.43 * f32(pieces, m + 2) + f32(pieces, m + 3)
+		}
+		feet[at + 3] = length / 0.13
+	}
+	return feet
 }
 
 export const SKIN_BUFFERS: GPUVertexBufferLayout[] = [
@@ -94,27 +95,40 @@ function bindSlotMesh(
 	fire: Option.Option<GPURenderPipeline>,
 	cut: CutIndex
 ) {
-	pass.setBindGroup(1, slot.paint)
-	pass.setVertexBuffer(0, slot.out)
-	pass.setVertexBuffer(1, slot.geometry.flat)
+	if (Predicate.isUndefined(slot.batch)) return
+	pass.setBindGroup(1, slot.batch.paint)
+	pass.setVertexBuffer(0, slot.geometry.flat)
 
 	pass.setIndexBuffer(cut.index, 'uint16')
 	const pane: number = slot.model.look.pack.pane
 	pass.setPipeline(body)
-	pass.drawIndexed(cut.corners - pane, 1, pane)
+	pass.drawIndexed(cut.corners - pane, slot.instances, pane, 0, slot.row)
 	// Close to the lens the sheet stands open: he is seen through it.
 	if (pane === 0 || slot.fading) return
 	Option.map(fire, firePipe => {
 		pass.setPipeline(firePipe)
-		pass.drawIndexed(pane)
+		pass.drawIndexed(pane, 1, 0, 0, slot.row)
 	})
 }
 
-function drawSlotRibbons(pass: GPURenderPassEncoder, slot: FigureSlot, bandPipe: GPURenderPipeline) {
+function drawSlotRibbons(
+	pass: GPURenderPassEncoder,
+	slot: FigureSlot,
+	bandPipe: GPURenderPipeline,
+	groupedSegments = 10
+) {
 	if (!slot.fading && slot.ribbons > 0) {
+		const single = slot.ribbons === RIBBONS ? 54 : 75
 		pass.setPipeline(bandPipe)
-		drawBands(pass, slot.ribbons, slot.ribbons === RIBBONS ? 54 : 75)
+		drawBands(pass, slot.ribbons * slot.instances, slot.grouped ? groupedSegments : single, slot.row * slot.ribbons)
 	}
+}
+
+function drawBandShadow(pass: GPURenderPassEncoder, slot: FigureSlot, pipeline: GPURenderPipeline) {
+	if (slot.ribbons === 0) return
+	pass.setPipeline(pipeline)
+	const single = slot.ribbons === RIBBONS ? 10 : 15
+	drawBands(pass, slot.ribbons * slot.instances, slot.grouped ? 3 : single, slot.row * slot.ribbons)
 }
 
 const DeferredPass = Schema.Literals(['behind', 'mirror', 'mirrorBand', 'mirrorPane', 'pane'])
@@ -138,16 +152,15 @@ export const createCast = Effect.fnUntraced(function* (options: {
 			{binding: 2, buffer: {type: 'storage'}, visibility: GPUShaderStage.COMPUTE}
 		]
 	})
-	const depthLayout = options.device.createBindGroupLayout({
-		entries: [
-			{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
-			{binding: 1, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX}
-		]
-	})
+	const posed = Array.map([0, 1, 4], binding => ({
+		binding,
+		buffer: {type: 'read-only-storage' as const},
+		visibility: GPUShaderStage.VERTEX
+	}))
+	const depthLayout = options.device.createBindGroupLayout({entries: posed})
 	const paintLayout = options.device.createBindGroupLayout({
 		entries: [
-			{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
-			{binding: 1, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
+			...posed,
 			{binding: 2, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 3, sampler: {}, visibility: GPUShaderStage.FRAGMENT}
 		]
@@ -277,14 +290,7 @@ ${shadowShader}`
 				),
 				() => Effect.sync(() => options.onProgram?.())
 			),
-			makePipe({
-				buffers: [...SKIN_BUFFERS, flatBuffer],
-				cullMode: 'back',
-				fs: 'figure',
-				layout: mainLayout,
-				module: mPaint,
-				vs: 'body'
-			}),
+			makePipe({buffers: [flatBuffer], cullMode: 'back', fs: 'figure', layout: mainLayout, module: mPaint, vs: 'body'}),
 			makePipe({
 				blend: over,
 				buffers: lineBuffers,
@@ -302,7 +308,7 @@ ${shadowShader}`
 				topology: 'triangle-strip',
 				vs: 'ribbon'
 			}),
-			makePipe({buffers: SKIN_BUFFERS, layout: darkLayout, module: mDepth, vs: 'castDepth'}),
+			makePipe({buffers: [], layout: darkLayout, module: mDepth, vs: 'castDepth'}),
 			makePipe({buffers: [], layout: darkLayout, module: mDepth, topology: 'triangle-strip', vs: 'bandDepth'})
 		],
 		{concurrency: 'unbounded'}
@@ -321,7 +327,7 @@ ${shadowShader}`
 		spec: Omit<PipeOptions, 'buffers'> & {readonly buffers?: GPUVertexBufferLayout[]}
 	) {
 		return Effect.map(
-			makePipe({buffers: [...SKIN_BUFFERS, flatBuffer], ...spec, layout: mainLayout, module: mPaint, silent: true}),
+			makePipe({buffers: [flatBuffer], ...spec, layout: mainLayout, module: mPaint, silent: true}),
 			built => {
 				deferred[key] = Option.some(built)
 			}
@@ -332,7 +338,7 @@ ${shadowShader}`
 		deferred.started = true
 		return Effect.all(
 			[
-				register('behind', {behind: true, buffers: SKIN_BUFFERS, cullMode: 'back', fs: 'hiddenInk', vs: 'hiddenBody'}),
+				register('behind', {behind: true, buffers: [], cullMode: 'back', fs: 'hiddenInk', vs: 'hiddenBody'}),
 				register('mirror', {fs: 'echo', mirror: true, vs: 'body'}),
 				register('mirrorBand', {buffers: [], fs: 'echoBand', mirror: true, topology: 'triangle-strip', vs: 'ribbon'}),
 				register('pane', {cullMode: 'back', fs: 'paneFire', vs: 'pane'}),
@@ -356,7 +362,40 @@ ${shadowShader}`
 		{readonly dim: Uint8Array; readonly far: Uint8Array; readonly full: Uint8Array; readonly mesh: SkinMesh}
 	>()
 	const layouts = {depth: depthLayout, paint: paintLayout, sampler, skin: skinLayout}
-	const group = {active: Option.none<Crowd>(), build: Option.none<() => Crowd>(), ready: Option.none<Crowd>()}
+	const crowds = new WeakMap<Geometry, Crowd>()
+	const batches = Array.empty<Crowd>()
+	const order = Array.empty<FigureSlot>()
+	const group = {active: false}
+	function enqueue(slot: FigureSlot) {
+		const mesh: Geometry = slot.geometry
+		const batch = crowds.get(mesh) ?? new Crowd(options.device, layouts, mesh, slot.model.tex)
+		if (!crowds.has(mesh)) {
+			crowds.set(mesh, batch)
+			batches[batches.length] = batch
+		}
+		batch.members[batch.members.length] = slot
+		// Join only adjacent, identical draws. Never move a fading body, window,
+		// hidden row or individual hit across another fighter.
+		const last = order[Number.decrement(order.length)]
+		if (
+			Predicate.isNotUndefined(last) &&
+			last.geometry === mesh &&
+			last.visible &&
+			slot.visible &&
+			!last.local &&
+			!slot.local &&
+			!last.fading &&
+			!slot.fading &&
+			last.inView === slot.inView &&
+			slot.model.look.pack.pane === 0 &&
+			last.grouped === slot.grouped &&
+			(!slot.grouped || batch.members.length !== 7)
+		) {
+			last.instances += 1
+		} else {
+			order[order.length] = slot
+		}
+	}
 	function dress(look: Look) {
 		pipe(
 			MutableHashMap.get(models, look),
@@ -365,16 +404,7 @@ ${shadowShader}`
 				const [body, source] = pair
 				const geometry = body.dress(store, source.mesh, source.full, source.dim)
 				if (look === HERO_LOOK) {
-					group.build = Option.some(
-						() =>
-							new Crowd(store, layouts, {
-								dim: source.dim,
-								far: source.far,
-								flat: source.mesh.flat,
-								geometry,
-								texture: body.tex
-							})
-					)
+					geometry.far = {corners: source.far.byteLength / 2, index: store.buffer(source.far, GPUBufferUsage.INDEX)}
 				}
 				MutableHashMap.remove(slim, look)
 			})
@@ -382,17 +412,12 @@ ${shadowShader}`
 	}
 	const slots = MutableHashMap.empty<number, FigureSlot>()
 	function drawBody(pass: GPURenderPassEncoder, slot: FigureSlot) {
-		// A crowd uses the same silhouette even when a friend crosses the lens.
-		// Its individual fade is not shared with the rest of the batch.
-		bindSlotMesh(
-			pass,
-			slot,
-			pFill,
-			deferred.pane,
-			slot.fading && slot.model.look === HERO_LOOK && Option.isSome(group.active)
-				? slot.geometry.dim
-				: slot.geometry.cut
-		)
+		const faded = slot.fading && slot.model.look === HERO_LOOK && group.active
+		const mesh: Geometry = slot.geometry
+		const travelling = slot.row < 6 ? mesh.far : mesh.dim
+		const single = faded ? mesh.dim : mesh.cut
+		const cut = slot.grouped ? travelling : single
+		bindSlotMesh(pass, slot, pFill, deferred.pane, cut)
 		drawSlotRibbons(pass, slot, pBand)
 	}
 	return {
@@ -402,35 +427,34 @@ ${shadowShader}`
 		},
 		compute(pass, view) {
 			pass.setPipeline(pSkin)
+			order.length = 0
 			for (const slot of list) if (slot.on) slot.focus(view)
-			group.active = Option.none()
 			const friends = Array.filter(
 				list,
-				slot => slot.visible && !slot.fading && !slot.local && slot.model.look === HERO_LOOK
+				slot =>
+					slot.visible && !slot.fading && !slot.local && slot.model.look === HERO_LOOK && Option.isSome(slot.model.slim)
 			)
-			if (friends.length >= 3) {
-				group.active = Option.map(group.build, build => {
-					const crowd = Option.getOrElse(group.ready, build)
-					group.ready = Option.some(crowd)
-					crowd.compute(pass, friends)
-					return crowd
-				})
+			group.active = friends.length >= 3
+			if (group.active) {
+				pipe(
+					friends,
+					Array.sortWith(slot => (slot.inView ? slot.distance : 1000 + slot.distance), Number.Order),
+					Array.forEach((slot, rank) => {
+						slot.group(rank)
+						enqueue(slot)
+					})
+				)
 			}
-
-			for (const slot of list) {
-				if (slot.inRange && !slot.grouped) {
-					pass.setBindGroup(0, slot.skin)
-					pass.dispatchWorkgroups(Math.ceil(slot.geometry.points / 64))
-				}
-			}
+			for (const slot of list) if (slot.inRange && !slot.grouped) enqueue(slot)
+			for (const batch of batches) batch.compute(pass)
 		},
 		destroy() {
+			for (const batch of batches) batch.destroy()
 			store.destroy()
 		},
 		draw(pass) {
-			Option.map(group.active, crowd => crowd.draw(pass, pFill, pBand, 'paint'))
-			for (const slot of list) {
-				if (!slot.grouped && slot.visible && slot.inView && !slot.local) {
+			for (const slot of order) {
+				if (slot.visible && slot.inView && !slot.local) {
 					drawBody(pass, slot)
 				}
 			}
@@ -446,21 +470,20 @@ ${shadowShader}`
 		},
 		lines(pass) {
 			for (const slot of list) {
-				if (slot.visible && slot.drawn && slot.count > 0) {
-					pass.setBindGroup(1, slot.paint)
+				if (slot.visible && slot.drawn && slot.count > 0 && Predicate.isNotUndefined(slot.batch)) {
+					pass.setBindGroup(1, slot.batch.paint)
 					pass.setPipeline(pLine)
 					pass.setVertexBuffer(0, slot.geometry.strokes)
-					pass.draw(4, slot.count)
+					pass.draw(4, slot.count, slot.row * 4)
 				}
 			}
 		},
 		mirror(pass) {
 			Option.zipWith(deferred.mirror, deferred.mirrorBand, (mirrorPipe, bandPipe) => {
-				Option.map(group.active, crowd => crowd.draw(pass, mirrorPipe, bandPipe, 'mirror'))
-				for (const slot of list) {
-					if (slot.visible && slot.drawn && !slot.grouped) {
+				for (const slot of order) {
+					if (slot.visible && slot.drawn) {
 						bindSlotMesh(pass, slot, mirrorPipe, deferred.mirrorPane, slot.geometry.dim)
-						drawSlotRibbons(pass, slot, bandPipe)
+						drawSlotRibbons(pass, slot, bandPipe, 3)
 					}
 				}
 			})
@@ -476,18 +499,13 @@ ${shadowShader}`
 			drawBody(pass, hero)
 		},
 		shadow(pass) {
-			Option.map(group.active, crowd => crowd.draw(pass, pDepth, pBandDepth, 'shadow'))
-			for (const slot of list) {
-				if (slot.visible && slot.drawn && !slot.grouped) {
-					pass.setBindGroup(1, slot.depth)
+			for (const slot of order) {
+				if (slot.visible && slot.drawn && Predicate.isNotUndefined(slot.batch)) {
+					pass.setBindGroup(1, slot.batch.depth)
 					pass.setPipeline(pDepth)
-					pass.setVertexBuffer(0, slot.out)
 					pass.setIndexBuffer(slot.geometry.dim.index, 'uint16')
-					pass.drawIndexed(slot.geometry.dim.corners)
-					if (slot.ribbons > 0) {
-						pass.setPipeline(pBandDepth)
-						drawBands(pass, slot.ribbons, slot.ribbons === RIBBONS ? 10 : 15)
-					}
+					pass.drawIndexed(slot.geometry.dim.corners, slot.instances, 0, 0, slot.row)
+					drawBandShadow(pass, slot, pBandDepth)
 				}
 			}
 		},
@@ -499,7 +517,7 @@ ${shadowShader}`
 			const used = {feet: 0}
 			for (const slot of list) {
 				if (slot.visible && slot.drawn && slot.inView && slot.distance < 14 && slot.model.look !== PAVING_LOOK) {
-					out.set(soles(slot.words, slot.model.look), used.feet * 4)
+					soles(slot.words, slot.model.look, out, used.feet * 4)
 					used.feet += 2
 				}
 			}
@@ -522,7 +540,7 @@ ${shadowShader}`
 						models,
 						MutableHashMap.get(look),
 						Option.map(model => {
-							const slot = new FigureSlot(store, layouts, model, nth)
+							const slot = new FigureSlot(model, nth)
 							list[list.length] = slot
 							return slot
 						})

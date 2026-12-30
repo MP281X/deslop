@@ -95,6 +95,7 @@ export class Drapes {
 	private least = 0
 	// Seconds lived that the cloth has not: one step at once, or it would hang nowhere in its first picture.
 	private lived = CLOTH_STEP
+	private pinned = false
 	private readonly look: Look
 	private readonly looseDrifts: readonly ActiveDrift[]
 	private readonly mantle: Option.Option<Sheet>
@@ -165,6 +166,7 @@ export class Drapes {
 	wornBy(body: Body) {
 		this.body = body
 		this.lived = CLOTH_STEP
+		this.pinned = false
 		return this
 	}
 
@@ -173,7 +175,13 @@ export class Drapes {
 	advance(
 		body: number,
 		picture: number,
-		options: {readonly calm?: boolean; readonly far?: boolean; readonly pressure: number; readonly time: number}
+		options: {
+			readonly calm?: boolean
+			readonly defer?: boolean
+			readonly far?: boolean
+			readonly pressure: number
+			readonly time: number
+		}
 	) {
 		// Only the visual cloth carries yesterday's weather. Melting snow wets
 		// the hem, and the extra weight settles out over seconds, not one tick.
@@ -191,6 +199,11 @@ export class Drapes {
 		this.least = larger(this.least + 0.3 * picture, this.lived - step)
 		this.lived = larger(this.lived, smaller(this.least, LONGEST))
 		if (this.lived < step * 0.5) return 0
+		// Interleave distant half steps. Never delay the first pose, a gust or
+		// a full step. All elapsed time stays in the accumulator and the rig
+		// still pins every seam in show(), including on the intervening frame.
+		if (this.pinned && options.defer === true && this.body.gust === 0 && this.lived < step) return 0
+		this.pinned = true
 		const dt = clamp(this.lived, step * 0.5, step)
 		// Cap accumulator remainder so slow frames never queue catch-up substeps.
 		this.lived = smaller(larger(0, this.lived - dt), step * 0.5)
