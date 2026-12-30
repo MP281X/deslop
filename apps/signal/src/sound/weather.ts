@@ -69,7 +69,9 @@ export class Weather {
 			this.loops,
 			MutableHashMap.get(key),
 			Option.orElse(() =>
-				level < QUIET ? Option.none<Loop>() : Option.map(this.bank.get(name), buffer => this.start(key, buffer, side))
+				level < QUIET || !this.tracker.room(1)
+					? Option.none<Loop>()
+					: Option.map(this.bank.get(name), buffer => this.start(key, buffer, side))
 			),
 			Option.getOrUndefined
 		)

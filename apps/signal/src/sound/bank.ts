@@ -1,10 +1,11 @@
 // The sounds of the fight and the weather. A worker makes them; until one is there it is not heard.
 import {Array, MutableHashMap, Option, Predicate, pipe} from 'effect'
 
+import type {Cue} from './cue.ts'
 import type {WeatherKind} from './rain.ts'
 import type {SoundKind} from './synth.ts'
 
-export type WantedSound = {readonly kind: SoundKind | WeatherKind; readonly variant: number}
+export type WantedSound = {readonly kind: SoundKind | WeatherKind | Cue; readonly variant: number}
 export type MadeSound = WantedSound & {readonly rate: number; readonly samples: Float32Array<ArrayBuffer>}
 
 export class Bank {
@@ -19,6 +20,9 @@ export class Bank {
 			this.row(sound.kind)[sound.variant] = Option.some(buffer)
 		})
 	}
+	close() {
+		this.worker.terminate()
+	}
 	private row(kind: string) {
 		return pipe(
 			this.made,
@@ -31,7 +35,7 @@ export class Bank {
 		)
 	}
 	// The first of its kind stands in for a variant still being made.
-	get(kind: SoundKind | WeatherKind, variant = 0) {
+	get(kind: SoundKind | WeatherKind | Cue, variant = 0) {
 		const row = this.row(kind)
 		const sound = row[variant]
 		if (Predicate.isUndefined(sound)) {

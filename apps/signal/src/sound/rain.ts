@@ -48,8 +48,18 @@ function drops(roll: Random, rate: number, low: number, high: number, duration: 
 }
 
 export type WeatherKind = typeof WeatherKind.Type
-export const WeatherKind = Schema.Literals(['stone', 'cloth', 'leaf'])
+export const WeatherKind = Schema.Literals(['stone', 'cloth', 'leaf', 'cascade', 'rapids', 'ridge'])
 const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
+	cascade: [
+		3.7,
+		22_050,
+		0.5,
+		(_, bp) => {
+			const roar = bp(145, 0.65)
+			const spray = bp(3200, 0.55)
+			return (t, _u, n) => roar(n()) * (2 + 0.3 * Math.sin(t * 5)) + spray(n()) * 0.32
+		}
+	],
 	cloth: [
 		2.1,
 		22_050,
@@ -82,6 +92,26 @@ const SOUNDS: Record<WeatherKind, readonly [number, number, number, Make]> = {
 				const amount = smaller(1, Math.abs(gust.current) * 22)
 				return a(n()) * 0.3 * (0.3 + amount) + flicks(t) * (0.25 + amount)
 			}
+		}
+	],
+	rapids: [
+		3.3,
+		22_050,
+		0.5,
+		(roll, bp) => {
+			const wash = bp(760, 0.65)
+			const bubble = drops(roll, 55, 480, 1800, 0.009)
+			return (t, _u, n) => wash(n()) * 0.8 + bubble(t) * 0.45
+		}
+	],
+	ridge: [
+		4.1,
+		22_050,
+		0.5,
+		(_, bp) => {
+			const air = bp(230, 0.6)
+			const whistle = bp(540, 5)
+			return (t, _u, n) => air(n()) + whistle(n()) * (0.14 + 0.12 * Math.sin(t * 3))
 		}
 	],
 	stone: [

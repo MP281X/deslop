@@ -42,22 +42,40 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		runSound(effect)
 	})
 	const hearing = new Hearing(sound)
+	const signal = yield* Effect.abortSignal
+	yield* Effect.addFinalizer(() =>
+		Effect.sync(() => {
+			sound.close()
+		})
+	)
 	const events = MutableRef.make(Array.empty<WireEvent>())
 	link.onEvent = Option.some(ev => {
 		if (events.current.length >= 64) events.current = Array.drop(events.current, 1)
 		events.current[events.current.length] = ev
 	})
 	for (const name of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
-		document.addEventListener(name, () => {
-			sound.start()
-		})
+		document.addEventListener(
+			name,
+			() => {
+				if (!document.hidden) sound.start()
+			},
+			{signal}
+		)
 	}
-	document.addEventListener('visibilitychange', () => {
-		if (document.hidden) sound.leave()
-	})
-	addEventListener('pagehide', () => {
-		sound.leave()
-	})
+	document.addEventListener(
+		'visibilitychange',
+		() => {
+			if (document.hidden) sound.leave()
+		},
+		{signal}
+	)
+	addEventListener(
+		'pagehide',
+		() => {
+			sound.leave()
+		},
+		{signal}
+	)
 
 	onReady({
 		admin: () => link.admin,

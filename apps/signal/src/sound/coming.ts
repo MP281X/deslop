@@ -122,6 +122,7 @@ export class Comings {
 	}
 
 	private begin(one: Standing, out: Out, what: {readonly most: number; readonly sample: AudioBuffer}) {
+		if (!out.tracker.room(1)) return
 		// The same blow begun anew.
 		pipe(
 			this.voices,

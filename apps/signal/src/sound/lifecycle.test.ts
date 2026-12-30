@@ -163,8 +163,9 @@ describe('webAudio parameter automation and voice lifecycle', () => {
 		const gB = new FakeNode()
 		const sharedPan = new FakeNode()
 		tracker.trackGroup([sA, sB], [sA, gA, sB, gB, sharedPan])
+		assert.strictEqual(tracker.snapshot({ends: false}).voices, 2)
 		sA.finish()
-		assert.strictEqual(tracker.snapshot({ends: false}).voices, 1)
+		assert.strictEqual(tracker.snapshot({ends: false}).voices, 2)
 		assert.strictEqual(sharedPan.disconnected, 0)
 		tracker.releaseAll()
 		assert.strictEqual(tracker.snapshot({ends: false}).voices, 0)
@@ -182,4 +183,22 @@ describe('webAudio parameter automation and voice lifecycle', () => {
 		})
 		assert.strictEqual(fallback.current, 1)
 	})
+})
+
+it('reserves four layered strikes when other sources fill the mix', () => {
+	const tracker = new VoiceTracker()
+	forRange(0, 24, () => {
+		const src = new FakeSource()
+		tracker.track(src, [src])
+	})
+	assert.isFalse(tracker.room(1))
+	forRange(0, 4, () => {
+		assert.isTrue(tracker.room(2, {contact: true}))
+		const pair = [new FakeSource(), new FakeSource()]
+		tracker.trackGroup(pair, pair)
+	})
+	assert.isFalse(tracker.room(1, {contact: true}))
+	tracker.releaseAll()
+	assert.strictEqual(tracker.snapshot({ends: true}).peakVoices, 32)
+	assert.isTrue(tracker.room(1))
 })

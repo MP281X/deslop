@@ -1,7 +1,7 @@
 // Bounded WebAudio parameter automation and voice/node lifecycle tracking.
 // Clearing from t=0 after anchoring the intrinsic value keeps AudioParam timelines O(1)
 // across multi-minute sessions in both WebKit and Chromium with zero audible clicks.
-import {Array, MutableHashMap, Number, Predicate} from 'effect'
+import {Array, MutableHashMap, Predicate} from 'effect'
 
 import {isFiniteNumber, larger} from '#rules/math.ts'
 
@@ -89,8 +89,12 @@ export class VoiceTracker {
 		this.peakNodes = larger(this.peakNodes, this.baseNodes + this.activeNodes)
 	}
 
-	private register(nodeCount: number) {
-		this.activeVoices += 1
+	// Reserve the last eight sources for four simultaneous layered contacts.
+	room(count: number, options: {readonly contact?: boolean} = {}) {
+		return this.activeVoices + count <= (options.contact === true ? 32 : 24)
+	}
+	private register(nodeCount: number, voices: number) {
+		this.activeVoices += voices
 		this.activeNodes += nodeCount
 		this.created += 1
 		this.peakVoices = larger(this.peakVoices, this.activeVoices)
@@ -99,21 +103,21 @@ export class VoiceTracker {
 		return this.nextId
 	}
 
-	private unregister(id: number, nodeCount: number) {
+	private unregister(id: number, nodeCount: number, voices: number) {
 		MutableHashMap.remove(this.releases, id)
-		this.activeVoices = larger(0, Number.decrement(this.activeVoices))
+		this.activeVoices = larger(0, this.activeVoices - voices)
 		this.activeNodes = larger(0, this.activeNodes - nodeCount)
 	}
 
-	private bindRelease(nodes: readonly DisconnectableNode[], options: {readonly onDone?: () => void}) {
+	private bindRelease(voices: number, nodes: readonly DisconnectableNode[], options: {readonly onDone?: () => void}) {
 		const count = nodes.length
-		const id = this.register(count)
+		const id = this.register(count, voices)
 		const state = {done: false}
 		const release = () => {
 			if (state.done) return
 			state.done = true
 			for (const node of nodes) disconnectNode(node)
-			this.unregister(id, count)
+			this.unregister(id, count, voices)
 			options.onDone?.()
 		}
 		MutableHashMap.set(this.releases, id, release)
@@ -121,7 +125,7 @@ export class VoiceTracker {
 	}
 
 	track(src: TrackableSource, nodes: readonly DisconnectableNode[], options: {readonly onDone?: () => void} = {}) {
-		const release = this.bindRelease(nodes, options)
+		const release = this.bindRelease(1, nodes, options)
 		src.addEventListener('ended', release, {once: true})
 		return release
 	}
@@ -131,7 +135,7 @@ export class VoiceTracker {
 		nodes: readonly DisconnectableNode[],
 		options: {readonly onDone?: () => void} = {}
 	) {
-		const release = this.bindRelease(nodes, options)
+		const release = this.bindRelease(sources.length, nodes, options)
 		if (Array.isReadonlyArrayEmpty(sources)) return release
 		const state = {remaining: sources.length}
 		for (const src of sources) {
