@@ -31,6 +31,25 @@ const Document = Schema.fromJsonString(
 	})
 )
 
+export function shoreOf(grid: Int16Array) {
+	function height(i: number, j: number) {
+		return (grid[Number.increment((i + j * 51) * 10)] ?? 0) / 512
+	}
+	return function sand(x: number, z: number) {
+		const u = clamp(x / 0.8 + 25, 0, 50)
+		const v = clamp(z / 0.8 + 25, 0, 50)
+		const i = smaller(49, Math.floor(u))
+		const j = smaller(49, Math.floor(v))
+		const a = u - i
+		const b = v - j
+		return (
+			height(i, j) * (1 - larger(a, b)) +
+			height(Number.increment(i), Number.increment(j)) * smaller(a, b) +
+			Math.abs(a - b) * (a > b ? height(Number.increment(i), j) : height(i, Number.increment(j)))
+		)
+	}
+}
+
 export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: ArrayBuffer) {
 	const glb = openGlb(bytes)
 	const doc = yield* Schema.decodeEffect(Document)(glb.json)
@@ -44,9 +63,6 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	// with 51 rows of 51 vertices, ten shorts per vertex, at intervals of 80 cm.
 
 	const grid = new Int16Array(vertices.buffer, vertices.byteOffset, vertices.length / 2)
-	function height(i: number, j: number) {
-		return (grid[Number.increment((i + j * 51) * 10)] ?? 0) / 512
-	}
 	// Each shelf starts with its eight rim vertices, wound around the flat cap.
 	const shelves = Array.map(chart.beds, start => {
 		const points = Array.makeBy(8, i => {
@@ -71,19 +87,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 			y: (grid[Number.increment(start * 10)] ?? 0) / 512
 		}
 	})
-	function sand(x: number, z: number) {
-		const u = clamp(x / 0.8 + 25, 0, 50)
-		const v = clamp(z / 0.8 + 25, 0, 50)
-		const i = smaller(49, Math.floor(u))
-		const j = smaller(49, Math.floor(v))
-		const a = u - i
-		const b = v - j
-		return (
-			height(i, j) * (1 - larger(a, b)) +
-			height(Number.increment(i), Number.increment(j)) * smaller(a, b) +
-			Math.abs(a - b) * (a > b ? height(Number.increment(i), j) : height(i, Number.increment(j)))
-		)
-	}
+	const sand = shoreOf(grid)
 	function ground(x: number, z: number) {
 		const level = MutableRef.make(sand(x, z))
 		for (const shelf of shelves) {
