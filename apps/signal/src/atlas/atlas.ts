@@ -8,12 +8,14 @@ import {dyesOf} from '#figure/dyes.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Roster} from '#lobby/client.ts'
 import {makeButton} from '#menu/controls.ts'
-import {BONE, INK, RED, TEAL, WHITE} from '#menu/ink.ts'
+import {INK, RED, TEAL, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
 import {clamp, forRange, smaller, larger} from '#rules/math.ts'
 import {FIELD} from '#rules/watershed.ts'
 import {FRIENDS} from '#rules/wire.ts'
+
+const SEPIA = '#463329'
 
 function tool(label: string, act: () => void) {
 	const button = makeButton(label, act)
@@ -27,9 +29,11 @@ function tool(label: string, act: () => void) {
 			{x: 6, y: 42},
 			{x: 43, y: 43}
 		],
-		BONE
+		WHITE
 	)
-	pen.line([5, 7, 41, 4, 43, 43, 6, 42, 5, 7], 1.6)
+	pen.line([7, 40, 41, 41, 40, 10], 5.2, '#c9945347')
+	pen.line([5, 7, 41, 4, 43, 43, 6, 42, 5, 7], 2.3, SEPIA)
+	pen.line([3, 10, 4, 44, 44, 45], 1.2, SEPIA, 0.13)
 	button.append(pen.g.canvas)
 	return {button, pen}
 }
@@ -97,12 +101,15 @@ export class Atlas {
 		this.parcel = parcel
 		this.trail = new Trail(signal)
 		const close = tool('Close atlas', () => this.toggle())
-		close.pen.line([15, 14, 34, 33], 3)
-		close.pen.line([14, 34, 33, 13], 3)
+		close.pen.line([13, 35, 34, 12], 7, '#ec684452')
+		close.pen.line([15, 14, 34, 33], 3.2, SEPIA)
+		close.pen.line([14, 34, 33, 13], 3, RED)
 		const centre = tool('Recenter', () => this.center())
-		centre.pen.line([24, 9, 38, 24, 24, 38, 10, 24, 24, 9], 2)
+		centre.pen.line([24, 9, 38, 24, 24, 38, 10, 24, 24, 9], 2, SEPIA)
+		centre.pen.line([16, 29, 24, 19, 31, 28], 5, '#d0643959')
 		centre.pen.line([18, 30, 24, 17, 30, 30, 24, 27, 18, 30], 2.6, RED)
 		centre.button.id = 'atlas-centre'
+		this.sign.pen.line([12, 28, 21, 21, 27, 25, 36, 19], 7, '#3787765c')
 		this.sign.pen.line([11, 16, 19, 12, 29, 16, 36, 12, 37, 32, 29, 36, 19, 32, 11, 36, 11, 16], 2)
 		this.sign.pen.line([19, 12, 19, 32], 1.3)
 		this.sign.pen.line([29, 16, 29, 36], 1.3)
@@ -114,9 +121,24 @@ export class Atlas {
 		this.paper.id = 'atlas'
 		this.paper.hidden = true
 		const north = canvasOf(54, 76)
-		north.write('N', 22, 4, {colour: INK, unit: 2, width: 1.2})
+		north.write('N', 22, 1, {colour: SEPIA, unit: 2, width: 1.2})
+		forRange(0, 32, tick => {
+			const angle = (tick * Math.PI) / 16
+			const x = Math.sin(angle)
+			const y = Math.cos(angle)
+			const radius = tick % 4 === 0 ? 14 : 18
+			north.line([27 + x * radius, 46 + y * radius, 27 + x * 22, 46 + y * 22], 1.1, SEPIA)
+			north.line(
+				[27 + x * 19, 46 + y * 19, 27 + Math.sin(angle + 0.2) * 19, 46 + Math.cos(angle + 0.2) * 19],
+				0.9,
+				SEPIA
+			)
+		})
+		north.line([26, 22, 28, 68], 7, '#cd653859')
 		north.line([27, 22, 32, 41, 46, 46, 32, 50, 27, 68, 22, 51, 8, 46, 22, 42, 27, 22], 1.6)
-		north.line([27, 22, 27, 67], 1.6)
+		north.line([27, 22, 27, 67], 1.6, SEPIA)
+		north.line([8, 46, 46, 46], 1.1, SEPIA)
+		north.line([23, 49, 26, 61], 3, SEPIA)
 		north.band(
 			[
 				{x: 27, y: 22},
@@ -226,7 +248,9 @@ export class Atlas {
 		const end = 6 + meters * this.view.scale
 		this.ruler.g.clearRect(0, 0, 170, 38)
 		this.ruler.reset(73)
-		this.ruler.line([6, 14, 6, 23, end, 23, end, 14], 2)
+		this.ruler.line([6, 21, end, 21], 5, '#a9774273')
+		this.ruler.line([6, 21, (end + 6) / 2, 21], 4, SEPIA)
+		this.ruler.line([6, 14, 6, 23, end, 23, end, 14], 2, SEPIA)
 		this.ruler.write(`${meters} M`, end + 7, 14, {colour: INK, unit: 1.7, width: 1.15})
 		const left = this.view.x - width / (2 * unit)
 		const top = this.view.z - height / (2 * unit)
@@ -358,13 +382,20 @@ export class Atlas {
 		g.strokeStyle = WHITE
 		g.lineWidth = 6
 		g.stroke()
-		g.strokeStyle = INK
-		g.lineWidth = 2.5
+		g.strokeStyle = SEPIA
+		g.lineWidth = 3.2
 		g.stroke()
 		g.fillStyle = self
 			? RED
 			: Option.match(dyesOf(colour), {onNone: () => INK, onSome: cloak => `#${cloak.main.toString(16)}`})
 		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
 		g.fill()
+		pin.reset(37 + nth)
+		if (self) {
+			pin.line([20, 7, 20, 26, 10, 32], 2, '#903321')
+			pin.line([20, 8, 29, 30], 2, '#ffbe82')
+		} else if (edge === 1) {
+			pin.line([17, 10, 20, 7, 23, 9], 1.8, WHITE)
+		}
 	}
 }

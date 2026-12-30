@@ -471,7 +471,7 @@ body {
 	position: fixed;
 	inset: 0;
 	overflow: hidden;
-	background: #e9dfcc;
+	background: #fbf2da;
 	z-index: 1;
 }
 #atlas > canvas:first-child {
@@ -507,7 +507,7 @@ body {
 	inset: 0;
 	background: url('./paper.webp') center / 235% 200%;
 	z-index: -1;
-	opacity: 0.42;
+	opacity: 0.31;
 	mix-blend-mode: multiply;
 	pointer-events: none;
 }

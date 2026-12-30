@@ -194,7 +194,10 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
 // Optional weather veil. side: how far the place is in colour.
 fn murky(c:vec3f,d:f32,side:f32)->vec3f{
  if(frame.fog.w<=0.){return c;}
- return mix(c,mix(PAPER,frame.fog.rgb,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
+ // Ground haze lifts the valleys, not the sky or the black point of the range.
+ let air=PAPER*mix(vec3f(1.),min(frame.key.rgb,vec3f(1.)),side);
+ let reach=max(0.,d-6.);
+ return mix(c,air,.26*saturate(frame.fog.w)*reach/(reach+110.));
 }
 
 // Keep overlays (premultiplied spray, silhouettes and crease lines) apart

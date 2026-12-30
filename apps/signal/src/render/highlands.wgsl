@@ -47,11 +47,15 @@ fn cutout(tile:f32,uv:vec2f)->vec4f{
 }
 fn clouds(direction:vec3f)->vec4f{
  let az=atan2(direction.x,-direction.z)/6.283185+.5-frame.eye.w*frame.wind.z*frame.wind.w*.00027;
- let q=vec2f(az*8.,1.-direction.y*2.7);
+ // Wrap the full turn before choosing either cloud. The atlas also holds trees.
+ let q=vec2f(fract(az)*8.,1.-direction.y*2.7);
  let cell=floor(q.x);
  let uv=vec2f(fract(q.x),q.y+.12*sin(2.4*cell));
  let warp=.03*(noise4(direction.xy*84.+direction.z*33.).rg-.5)+.012*(noise4(direction.xy*271.).rg-.5);
- return cutout(13.+cell%2.,uv+warp);
+ // The wrap seam has a discontinuous derivative. Never let a coarse
+ // mip sample the neighbouring silhouette across the gutter.
+ let tile=vec2f(1.+cell%2.,3.);
+ return textureSampleLevel(strokes,brush,(tile+clamp(uv+warp,vec2f(.006),vec2f(.994)))*.25,0.);
 }
 fn paintedSky(direction:vec3f)->vec3f{
  let sky=mix(vec3f(1.,.871,.661),vec3f(.462,.752,.913),smoothstep(-.05,.53,direction.y));
@@ -115,6 +119,51 @@ fn trackWear(p:vec2f)->f32{
  let track=abs(noise4(p*.11+vec2f(5.1,2.3)+.3*noise4(p*.25).gb).r-.5)+.12*(noise4(p*.38).g-.5);
  return 1.-smoothstep(.006,.036,track);
 }
+// Fracture the tilted beds in world metres. Each bed catches a narrow
+// highlight above a recess; the cross-joints break it into separate blocks.
+fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
+ let near=1.-smoothstep(66.,120.,d);
+ let mass=noise4(w.xz*.119+w.y*vec2f(.057,-.09));
+ let exposure=saturate(.46-dot(n,normalize(vec3f(.94,.33,-.1)))*.82);
+ var shade=mix(exposure,1.-daylightAt(w,n),near*.77);
+ if(d<15.){shade=max(shade,bootContact(w));}
+ var joint=0.;
+ var shelf=n.y;
+ var mineral=mass.r;
+ if(near>0.){
+  let p=w.xz+vec2f(.43,-.68)*w.y;
+  let splinter=noise4(p*1.72)-.5;
+  let chip=noise4(p*6.4)-.5;
+  let grain=splinter.r*.14+chip.r*.042;
+  let chips=(1.-smoothstep(.01,.064,abs(splinter.a+.17*chip.g)))*smoothstep(.13,.41,splinter.g);
+  let dip=w.y+.24*w.x-.17*w.z+mass.g*3.1+mass.r*.9;
+  let fracture=noise4(vec2f(.37*w.x+.29*w.z-.07*w.y,dip*.52)+splinter.gb*.13);
+  let stratum=dip*.48+grain+.29*fracture.b;
+  let ledge=fract(stratum)-.5;
+  // Interlock two sets of cracks. Offset the shorter one at each bed
+  // so its vertical ends do not read as a single trace down the cliff.
+  let wedge=noise4(vec2f(.71*w.z-.52*w.x+.13*w.y,dip*.91)+grain);
+  let split=fracture.g-.47+grain;
+  let jointEdge=wedge.a-.43+.19*ledge+.081*chip.b;
+  let plane=abs(ledge)+.12*abs(split);
+  let width=min(.12,.008+d*.00091);
+  let crack=1.-smoothstep(.0,width,min(abs(split),abs(jointEdge)));
+  let seam=1.-smoothstep(.012,.026+width,plane);
+  let run=smoothstep(.15,.64,fracture.r+.29*splinter.g);
+  let lip=(1.-smoothstep(.01,.17,abs(ledge-.11)))*run;
+  let under=(1.-smoothstep(.02,.23,abs(ledge+.09)))*run;
+  let block=.63*smoothstep(-.04,.04,split)+.37*smoothstep(-.02,.02,jointEdge)-.5;
+  mineral=mix(mineral,fracture.b+.46*block+.42*(wedge.r-.5),near);
+  joint=near*max(chips*.56,max(seam*run,crack*smoothstep(.16,.68,wedge.g+splinter.b*.41)));
+  shade=saturate(shade+near*(.32*under-.36*lip+.48*block+.28*splinter.a));
+  shelf+=near*(.13*lip-.16*under+.15*splinter.g);
+ }
+ // Snow collects on upward faces, never as an altitude fill.
+ let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,shelf+.49*(mass.a-.5));
+ var sheet=sketch(w,n,shade*(1.-.49*snow),19.,joint*(1.-.84*snow),1.);
+ sheet.dye=pack4x8unorm(vec4f(snow,mineral,near,0.));
+ return sheet;
+}
 @fragment fn hillside(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye.xyz;
  let d=length(i.w);
@@ -124,11 +173,9 @@ fn trackWear(p:vec2f)->f32{
   n=normalize(mix(n,flat,.51*smoothstep(90.,163.,d)));
  }
  let p=w.xz;
- // The snow line belongs to the range, never to the camera. Leave
- // distant valley floors in the same ochre as the near pasture.
- if(i.climate.y>.5||w.y>36.+19.*smoothN(p*.038)){
-  let sh=saturate(.42-dot(n,normalize(vec3f(.94,.33,-.1)))*.95);
-  return sketch(w,n,sh,19.,0.,1.);
+ let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
+ if(alpine>43.||i.climate.y>.5){
+  return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)));
  }
  let wash=smoothN(p*.72)+.46*smoothN(p*3.1)+.26*paperNoise(p*9.);
  var sh=1.-daylightAt(w,n);
@@ -161,10 +208,20 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let falls=smoothstep(.18,.84,i.climate.w)*smoothstep(.03,.14,i.climate.z);
  var froth=smoothstep(.56,.94,i.climate.x*.88+ripple.b*.39);
  if(falls>.24){return falling(w,w.x*.8+w.z*.6,froth,t);}
+ // The water and bed use the same morphed triangles. Keep their colours
+ // and normals together at the contact, then glaze over the submerged sand.
+ let depth=max(0.,i.climate.z);
  let p=w.xz;
- let wet=paperNoise(p*vec2f(2.4,5.)-vec2f(0.,t*.91));
- froth=max(froth,smoothstep(.73,.97,wet));
- // Player wakes & expanding boot ripples in streams and shallows!
+ let pool=noise4(p*.94+ripple.rg*.26);
+ let broken=noise4(mat2x2f(2.7,-1.9,1.9,2.7)*p+pool.gb*.76+t*vec2f(.19,-.37));
+ let light=ripple.g+.43*(broken.r-.5);
+ let close=1.-smoothstep(18.,68.,reach);
+ let glint=(1.-smoothstep(.012,.076,abs(light-.13)))*smoothstep(.53,.82,broken.b)*close;
+ let curl=(1.-smoothstep(.008,.045,abs(light+.08)))*smoothstep(.42,.75,pool.a)*close;
+ let margin=depth+.076*(pool.r-.5)+.043*(broken.g-.5)+.022*ripple.b;
+ let shore=(1.-smoothstep(.008,.044,abs(margin-.081)))*smoothstep(.16,.76,broken.a);
+ var wake=0.;
+ var wakeEdge=0.;
  if(reach<18. && run.motion.x>0.){
   for(var j=0;j<2;j++){
    let head=frame.brush[j];
@@ -175,26 +232,33 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
     let a=saturate(dot(w.xz-tail.xz,delta)/span);
     let rel=w.xz-tail.xz-delta*a;
     let lip=abs(length(rel)-(.24-.14*a)+ripple.r*.07);
-    let wake=(1.-smoothstep(.015,.065,lip))*smoothstep(.0015,.035,span)*(.3+.7*a);
-    froth=max(froth,wake*.82);
+    let bow=(1.-smoothstep(.015,.065,lip))*smoothstep(.0015,.035,span)*(.3+.7*a);
+    wake=max(wake,bow);
    }
   }
   for(var k=0;k<8;k++){
    let heel=run.heels[k].at;
    let age=frame.eye.w-heel.w;
-   if(heel.w>0. && age>=0. && age<1.3 && abs(heel.z-w.y)<.65){
+   if(heel.w>0. && age>=0. && age<1.3 && heel.z<w.y+.025 && run.heels[k].push.w>0.){
     let r=length(w.xz-heel.xy);
-    let ring=1.-smoothstep(.018,.085,abs(r-.09-age*.92+ripple.g*.06));
-    let ring2=(1.-smoothstep(.015,.06,abs(r-.04-age*.62+ripple.r*.04)))*.55;
-    let fade=1.-smoothstep(.15,1.3,age);
-    froth=max(froth,max(ring,ring2)*fade*.85);
+    let front=r-.09-age*.92+ripple.g*.072+(broken.g-.5)*.043;
+    let ring=1.-smoothstep(.007,.048,abs(front));
+    let ring2=(1.-smoothstep(.006,.036,abs(r-.04-age*.62+ripple.r*.06)))*.55;
+    let fade=(1.-smoothstep(.15,1.3,age))*saturate(.64+.46*run.heels[k].push.z);
+    let brokenArc=smoothstep(.04,.59,broken.b+.28*ripple.r);
+    let splash=(1.-smoothstep(.03,.31,age))*(1.-smoothstep(.06,.32,r))*broken.g;
+    wake=max(wake,max(max(ring,ring2)*brokenArc,splash)*fade);
+    wakeEdge=max(wakeEdge,(1.-smoothstep(.003,.019,abs(front+.048)))*brokenArc*fade);
    }
   }
  }
-
-
- let ink=.43*smoothstep(.68,.92,paperNoise(p*vec2f(.76,7.)+t*.36));
- return sketch(w,vec3f(0.,.6,0.),froth,24.,ink*(1.-froth),.061);
+ let wet=smoothstep(0.,.16,depth*(.72+.65*pool.g));
+ froth=max(max(froth,glint*.81),max(shore,wake))*smoothstep(.0,.034,depth);
+ let ink=max(curl*.42*wet,max(shore*.19,wakeEdge*.72))*(1.-wake);
+ let n=mix(normalize(i.n),vec3f(0.,.6,0.),wet);
+ var sheet=sketch(w,n,froth,27.,ink,.06);
+ sheet.dye=pack4x8unorm(vec4f(wet,smoothstep(.06,1.08,depth),pool.r,1.-daylightAt(w,n)));
+ return sheet;
 }
 
 fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
