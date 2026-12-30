@@ -21,13 +21,6 @@ struct PropVertex {
  @location(6) extra:vec2f
 }
 
-struct FallsHaze {
- @builtin(position) pos:vec4f,
- @location(0) uv:vec2f,
- @location(1) fade:f32,
- @location(2) w:vec3f
-}
-
 // Coherent traveling pressure wave synced at WIND.speed = 7.0 m/s with hero cloak, Lagoon foliage & water.
 fn breeze(w:vec2f,delay:f32)->f32{
  let front=gust(w-frame.wind.xy*run.motion.w,delay);
@@ -181,7 +174,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
  let d=length(i.w);
  var n=normalize(i.n);
  if(d>90.){
-  let flat=normalize(cross(dpdy(i.w),dpdx(i.w)));
+  let flat=flatFace(i.w);
   n=normalize(mix(n,flat,.51*smoothstep(90.,163.,d)));
  }
  let p=w.xz;
@@ -260,9 +253,9 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
    let delta=head.xz-tail.xz;
    let span=dot(delta,delta);
    if(head.w>0. && tail.w>0. && span>.0015 && abs(head.y-w.y)<.45){
-    let a=saturate(dot(w.xz-tail.xz,delta)/span);
-    let rel=w.xz-tail.xz-delta*a;
-    let lip=abs(length(rel)-(.24-.14*a)+ripple.r*.07);
+    let boot=bootSegment(w.xz-tail.xz,delta,span);
+    let a=boot.y;
+    let lip=abs(boot.x-(.24-.14*a)+ripple.r*.07);
     let bow=(1.-smoothstep(.015,.065,lip))*smoothstep(.0015,.035,span)*(.3+.7*a);
     wake=max(wake,bow);
    }
@@ -402,6 +395,12 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  }
  return sheet;
 }
+fn emissive(base:Sheet,dye:vec3f,glow:vec3f)->Sheet{
+ var sheet=base;
+ sheet.dye=pack4x8unorm(vec4f(dye,1.));
+ sheet.colour=vec4f(glow,0.);
+ return sheet;
+}
 fn propSurface(i:PropVertex)->Sheet{
  let w=i.w;
  let n=normalize(i.n)*sign(dot(i.n,frame.eye.xyz-w));
@@ -419,7 +418,7 @@ fn propSurface(i:PropVertex)->Sheet{
   let seed=i.extra.x;
   let ao=saturate(i.shade);
   let dusk=smoothstep(.22,.95,frame.mode.z);
-  let sunset=pow(abs(sin(frame.mode.z*3.14159265)),2.);
+  let sunset=sunsetAmount();
   let here=saturate(frame.mode.x);
   let baseShade=max(saturate(.429-.57*dot(n,frame.sun.xyz)-.16*n.y),shadowAt(w,n)*.69);
   let shade=saturate(max(baseShade,(1.-ao)*.62));
@@ -438,11 +437,8 @@ fn propSurface(i:PropVertex)->Sheet{
   if(tag==23.){
    if(lit>.05){
     let flicker=.92+.08*sin(frame.eye.w*7.3+seed*29.+w.y*5.)*run.motion.x;
-    var sheet=sketch(w,n,.02,28.,0.,.48);
-    sheet.dye=pack4x8unorm(vec4f(mix(vec3f(1.,.74,.22),vec3f(1.,.88,.44),dusk),1.));
     let glowBoost=(.72+1.25*max(dusk,sunset*.75))*lit*flicker*here;
-    sheet.colour=vec4f(vec3f(1.08,.66,.16)*glowBoost,0.);
-    return sheet;
+    return emissive(sketch(w,n,.02,28.,0.,.48),mix(vec3f(1.,.74,.22),vec3f(1.,.88,.44),dusk),vec3f(1.08,.66,.16)*glowBoost);
    }
    return sketch(w,n,max(shade,.74),16.,0.,.85);
   }
@@ -452,11 +448,8 @@ fn propSurface(i:PropVertex)->Sheet{
    if(lit>.05){
     let pulse=.52+.26*sin(frame.eye.w*2.6+w.y*1.4+seed*11.)*run.motion.x;
     let runeCol=mix(vec3f(.98,.48,.10),vec3f(1.,.84,.30),pulse);
-    var sheet=sketch(w,n,.05,28.,.18,.82);
-    sheet.dye=pack4x8unorm(vec4f(runeCol,1.));
     let glowBoost=(.58+1.05*max(dusk,sunset*.7))*lit*here;
-    sheet.colour=vec4f(vec3f(1.04,.60,.14)*glowBoost,0.);
-    return wall(sheet,n);
+    return wall(emissive(sketch(w,n,.05,28.,.18,.82),runeCol,vec3f(1.04,.60,.14)*glowBoost),n);
    }
    var sheet=sketch(w,n,max(shade,.58),25.,.52,.92);
    sheet.dye=pack4x8unorm(vec4f(.31,.29,.28,1.));
@@ -466,11 +459,8 @@ fn propSurface(i:PropVertex)->Sheet{
   // Chalet & watchtower windows (dark twilight slate unlit -> cozy glowing amber on lit).
   if(tag==22.){
    if(lit>.05){
-    var sheet=sketch(w,n,.06,25.,0.,.72);
-    sheet.dye=pack4x8unorm(vec4f(mix(vec3f(.98,.74,.28),vec3f(1.,.86,.46),dusk),1.));
     let glowBoost=(.48+.92*max(dusk,sunset*.65))*lit*here;
-    sheet.colour=vec4f(vec3f(1.02,.64,.18)*glowBoost,0.);
-    return wall(sheet,n);
+    return wall(emissive(sketch(w,n,.06,25.,0.,.72),mix(vec3f(.98,.74,.28),vec3f(1.,.86,.46),dusk),vec3f(1.02,.64,.18)*glowBoost),n);
    }
    var sheet=sketch(w,n,max(shade,.44),25.,.18,.88);
    sheet.dye=pack4x8unorm(vec4f(.19,.24,.31,1.));
@@ -542,7 +532,7 @@ fn propSurface(i:PropVertex)->Sheet{
  if(i.kind==3.){m=select(7.,9.,i.extra.y==9.);}
  if(i.kind==6.){m=13.;}
  if(i.kind==7.){m=14.;}
- let shade=max(saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y),shadowAt(w,n)*.74);
+ let shade=max(formShade(n),shadowAt(w,n)*.74);
  var sheet=hewn(w,n,m,shade,1.);
  if(m==4.){sheet.detail.r*=.91;}
  if(m==6.){sheet.detail.r=.37+.63*shade;}
@@ -570,7 +560,7 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  let edge=abs(dot(n,normalize(frame.eye.xyz-w)));
  let range=distance(w,frame.eye.xyz);
  if(range<.64||pressure+.92*edge<1.465){discard;}
- let plane=normalize(mix(n,normalize(cross(dpdy(w),dpdx(w))),.24));
+ let plane=normalize(mix(n,flatFace(w),.24));
  let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
  let shade=saturate(.21+.71*(1.-daylightAt(w,plane))+.74*marks-.14*plane.y);
  return sketch(w,plane,shade,select(species,15.,snow>.55&&plane.y>.45),.36*smoothstep(1.75,2.,pressure),.64);
@@ -796,12 +786,12 @@ fn hash22(p:vec2f)->vec2f{
 }
 
 // One short ballistic fan per wet contact, shared by rivers and the pool.
-@vertex fn droplets(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->FallsHaze{
+@vertex fn droplets(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->Haze{
  let k=index/32u;
  let hit=run.heels[k];
  let water=run.surface[k/4u][k%4u];
  let age=frame.eye.w-hit.at.w;
- let inactive=FallsHaze(vec4f(0.),vec2f(0.),0.,vec3f(0.));
+ let inactive=Haze(vec4f(0.),vec2f(0.),0.,vec3f(0.));
  if(hit.at.w<=0.||water<=hit.at.z||age<0.||age>1.||run.motion.x==0.){return inactive;}
  let seed=hash22(vec2f(f32(index%32u),fract(hit.at.w)*7.));
  let power=hit.push.z;
@@ -814,22 +804,22 @@ fn hash22(p:vec2f)->vec2f{
  let fan=dir*cos(angle)+side*sin(angle);
  let p=hit.at.xy+fan*(.08+age*(.77+power*.69))+.46*age*dir;
  let centre=vec3f(p.x,water+y,p.y);
- let uv=vec2f(f32(j%2u),f32(j/2u))*2.-1.;
- let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-centre));
+ let uv=quadUV(j);
+ let right=billboardRight(centre);
  let size=(.018+.013*power)*(.54+.83*seed.y);
  let axis=vec3f(fan.x,up-15.*age,fan.y);
  let w=centre+(right*uv.x+axis*uv.y*1.12)*size;
- return FallsHaze(frame.viewProj*vec4f(w,1.),uv,smoothstep(.0,.052,y),w);
+ return Haze(frame.viewProj*vec4f(w,1.),uv,smoothstep(.0,.052,y),w);
 }
-@fragment fn droplet(i:FallsHaze)->@location(0) vec4f{
+@fragment fn droplet(i:Haze)->@location(0) vec4f{
  let r=dot(i.uv,i.uv);
  let rim=smoothstep(.43,.88,r);
- return vec4f(mix(PAPER,vec3f(.17,.31,.34),rim*.76),i.fade*(1.-smoothstep(.72,1.,r)));
+ return vec4f(mix(PAPER,vec3f(.17,.31,.34),rim*.76),i.opacity*(1.-smoothstep(.72,1.,r)));
 }
 
 // Delicate airy splash mist strictly at the impact foot of procedural waterfalls (never obscures the falling water curtain!).
-@vertex fn fallsMist(@location(0) emitter:vec4f,@builtin(vertex_index) j:u32,@builtin(instance_index) idx:u32)->FallsHaze{
- let uv=vec2f(f32(j%2u),f32(j/2u))*2.-1.;
+@vertex fn fallsMist(@location(0) emitter:vec4f,@builtin(vertex_index) j:u32,@builtin(instance_index) idx:u32)->Haze{
+ let uv=quadUV(j);
  let seed=emitter.w;
  let t=frame.eye.w*run.motion.x;
  let age=fract(t*(.38+.14*seed)+seed*3.7+f32(idx)*.23);
@@ -837,26 +827,26 @@ fn hash22(p:vec2f)->vec2f{
  let wind=frame.wind.xy*breeze(emitter.xz,.12)*1.1;
  let centre=emitter.xyz+vec3f(spread.x*age*.73+wind.x*age*age*.4,.04+age*(1.-age)*1.8,spread.y*age*.73+wind.y*age*age*.4);
  let size=vec2f(.83,.42)*(1.+.35*age);
- let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-centre));
+ let right=billboardRight(centre);
  let w=centre+right*(uv.x*size.x)+vec3f(0.,uv.y*size.y,0.);
  let fade=smoothstep(0.,.22,age)*(1.-smoothstep(.52,1.,age))*smoothstep(2.5,7.,distance(frame.eye.xyz,centre));
- return FallsHaze(frame.viewProj*vec4f(w,1.),uv,fade,w);
+ return Haze(frame.viewProj*vec4f(w,1.),uv,fade,w);
 }
 
-@fragment fn fallsSpray(i:FallsHaze)->@location(0) vec4f{
+@fragment fn fallsSpray(i:Haze)->@location(0) vec4f{
  let r=dot(i.uv,i.uv);
  if(r>1.){discard;}
  let p=noise4(i.uv*3.2+i.w.xz*.65).rgb-.5;
  let density=smoothstep(.16,.84,1.-r+p.r*.95+p.g*.6)*(1.-smoothstep(.68,1.,r));
  let pigment=coreWipe(i.w);
  let col=stitchAt(vec3f(.93,.96,.97)+p.b*.08,PAPER*(.96+.10*p.b));
- return vec4f(col,density*i.fade*.83*mix(.50,1.,pigment));
+ return vec4f(col,density*i.opacity*.83*mix(.50,1.,pigment));
 }
 
 // Two frayed ties around the grapple plinth. Their anchor and hoop
 // share the exact same instance transform, even at the horizon.
 @vertex fn streamer(inst:PropInst,@builtin(vertex_index) vertex:u32)->CountryVertex{
- let corner=array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(1,0),vec2f(1,1),vec2f(0,1))[vertex%6u];
+ let corner=corners[vertex%6u];
  let cell=vertex/6u;
  let f=f32(cell/140u);
  let t=(f32(cell%28u)+corner.x)/28.;
@@ -873,14 +863,14 @@ fn hash22(p:vec2f)->vec2f{
  return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.),vec4f(0.),0.,0.);
 }
 @fragment fn vermilion(i:CountryVertex)->Sheet{
- let n=normalize(cross(dpdy(i.w),dpdx(i.w)));
- return sketch(i.w,n,saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y),12.,0.,1.);
+ let n=flatFace(i.w);
+ return sketch(i.w,n,formShade(n),12.,0.,1.);
 }
 
 // Two tapered nib strokes and seven turning leaves travel down the same
 // wind line. Sample the bed along it so it can climb out of a hollow.
 @vertex fn guidingWind(@builtin(vertex_index) vertex:u32,@builtin(instance_index) index:u32)->CountryVertex{
- let corner=array<vec2f,6>(vec2f(0,-1),vec2f(1,-1),vec2f(0,1),vec2f(1,-1),vec2f(1,1),vec2f(0,1))[vertex%6u];
+ let corner=corners[vertex%6u]*vec2f(1.,2.)-vec2f(0.,1.);
  let u=(f32(vertex/6u)+corner.x)/36.;
  let lane=f32(index);
  let leaf=index>=2u;
@@ -909,7 +899,7 @@ fn hash22(p:vec2f)->vec2f{
 @fragment fn windStroke(i:CountryVertex)->Sheet{
  if(distance(i.w,frame.eye.xyz)<1.9){discard;}
  let leaf=i.kind>1.;
- let n=normalize(cross(dpdy(i.w),dpdx(i.w)));
+ let n=flatFace(i.w);
  let edge=smoothstep(.57,.98,abs(i.climate.y));
  let vein=1.-smoothstep(.04,.19,abs(i.climate.y));
  return sketch(i.w,n,select(.03,.24+.25*vein,leaf),select(15.,select(9.,18.,i.kind>5.),leaf),edge*.32,select(.25,.65,leaf));

@@ -9,9 +9,9 @@ import {Touch} from './touch.ts'
 import {coalesced, shortcut} from './waiting.ts'
 
 import {Game} from '#rules/game.ts'
-import {createTestLand} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {ActorInput, FRIENDS, HZ, RUN, Word} from '#rules/wire.ts'
+import {createTestLand} from '#test/land.ts'
 
 describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', () => {
 	it('preserves touch sprint across short thumb regrips', () => {

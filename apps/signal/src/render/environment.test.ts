@@ -5,9 +5,9 @@ import {Function, Option} from 'effect'
 import {Environment} from './environment.ts'
 
 import {Game} from '#rules/game.ts'
-import {createTestLand} from '#rules/land.ts'
 import {WIND, WIND_UNIT} from '#rules/weather.ts'
 import {HZ} from '#rules/wire.ts'
+import {createTestLand} from '#test/land.ts'
 
 const NORMAL = {calm: false, resumed: false}
 const HERE = {seconds: 1, x: 0, z: 0}

@@ -28,18 +28,17 @@ export const Count = {
 	Instances: 5,
 	PropsCulled: 6,
 	PropsDrawn: 7,
-	PropsDropped: 8,
-	TilesCulled: 9,
-	TilesDrawn: 10,
-	TilesEvicted: 11,
-	TilesGenerated: 12,
-	TilesReused: 13,
-	UploadBytes: 14,
-	Vertices: 15
+	TilesCulled: 8,
+	TilesDrawn: 9,
+	TilesEvicted: 10,
+	TilesGenerated: 11,
+	TilesReused: 12,
+	UploadBytes: 13,
+	Vertices: 14
 } as const
 const COUNTS = Array.map(Record.keys(Count), name => String.toLowerCase(String.replaceAll(name, /\B(?=[A-Z])/gu, '.')))
 // Rare work: a window tells all of it, not its mean.
-const RARE: readonly number[] = [Count.PropsDropped, Count.TilesEvicted, Count.TilesGenerated, Count.TilesReused]
+const RARE: readonly number[] = [Count.TilesEvicted, Count.TilesGenerated, Count.TilesReused]
 const NOTHING = new Float64Array(COUNTS.length)
 
 export type Texels = {

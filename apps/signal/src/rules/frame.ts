@@ -190,7 +190,7 @@ function writeMark(writer: Writer, view: ActorView, friend: Option.Option<Friend
 	writer.f32(view.y)
 }
 
-function material(name: string) {
+export function material(name: string) {
 	if (IRON_RE.test(name)) return 2
 	return WOOD_RE.test(name) ? 1 : 0
 }

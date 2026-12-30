@@ -27,11 +27,13 @@ import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
 import type {KindName} from '#rules/body.ts'
+import {material} from '#rules/frame.ts'
 import {clamp, nextDice} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // A running clock that has not moved for this long will not move again.
 const STANDS_MS = 500
+const IMPACTS = ['land_stone', 'step_wood', 'land_iron'] as const
 const STOPS = ['wall', 'hit', 'block', 'parry', 'dash']
 // Longer than a first press lasts, as only its lift may start sound.
 const WAITS_MS = 700
@@ -39,8 +41,6 @@ const WAITS_MS = 700
 const MAX_VOICES_PER_FRAME = 6
 const REMAKE_MS = 5000
 const HEAVY_RE = /heavy|slam|fallcut/u
-const IRON_RE = /iron|metal|rail|lamp|gate|bike|post|tongs|steel/iu
-const WOOD_RE = /crate|bench|tree|trunk|branch|wood|board|counter|stall/iu
 const PRIORITY: readonly SoundKind[] = [
 	'land_cloth',
 	'block',
@@ -513,8 +513,7 @@ export class FightSound {
 			Match.when('wall', () => {
 				if (m === 'body') return this.play('land', {at: ev.at, p: p * 0.7, pan: ev.pan, rateMul: 0.9})
 				const thing = ev.thing ?? ''
-				const woodOrStone: SoundKind = Option.isSome(String.match(thing, WOOD_RE)) ? 'step_wood' : 'land_stone'
-				const kind: SoundKind = Option.isSome(String.match(thing, IRON_RE)) ? 'land_iron' : woodOrStone
+				const kind = IMPACTS[material(thing)]
 				return this.play(kind, {at: ev.at, gainMul: kind === 'step_wood' ? 1.35 : 0.92, p, pan: ev.pan})
 			}),
 			Match.when('step', () => {

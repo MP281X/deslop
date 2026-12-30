@@ -10,6 +10,7 @@ import {distanceToRoad, FIELD, PITCH, scatter} from '#rules/watershed.ts'
 const PLOT = 16
 const GRID = 26 * 26
 export const CELLS = 25
+export const MEADOW = 268
 export const ROOT = 4
 export const SIDE = CELLS * PITCH
 export const VERTICES = GRID * PLOT * 4
@@ -183,7 +184,7 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 		const a = request.x + (k % 26) * request.step
 		const b = request.z + Math.floor(k / 26) * request.step
 		const mid = a % 2 === 0 && b % 2 === 0 ? 114 : 54
-		const reach = a % 4 === 0 && b % 4 === 0 ? 268 : mid
+		const reach = a % 4 === 0 && b % 4 === 0 ? MEADOW : mid
 		const j: number = grass.n
 		roots[j] = f32(values, i)
 		roots[Number.increment(j)] = f32(values, Number.increment(i))

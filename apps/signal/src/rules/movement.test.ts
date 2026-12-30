@@ -6,7 +6,7 @@ import {ENEMY_KINDS} from './body.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
 import {PAUSE} from './fighter.ts'
 import {Game} from './game.ts'
-import {STEP_HEIGHT, createTestLand, ironRing} from './land.ts'
+import {STEP_HEIGHT, ironRing} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, wrap} from './math.ts'
 import {Slab} from './slab.ts'
@@ -14,6 +14,8 @@ import {makeBox} from './solid.ts'
 import {Quat, UP, Vec} from './vector.ts'
 import {WIND_UNIT} from './weather.ts'
 import {ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
+
+import {createTestLand} from '#test/land.ts'
 
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 

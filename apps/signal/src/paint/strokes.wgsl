@@ -41,15 +41,14 @@ fn dye(k:u32)->vec3f{
 fn owned(k:u32,own:f32)->vec3f{
  if(k<8u){return dye(k);}
  if(own<=0.){return dye(k-6u);}
- let c=unpack4x8unorm(u32(own)).zyx;return select(c*vec3f(.50,.44,.54)+vec3f(.02,.0,.03),c,k==8u);
+ let c=ownerColour(u32(own));return select(c*vec3f(.50,.44,.54)+vec3f(.02,.0,.03),c,k==8u);
 }
 struct Mark{@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) wear:vec2f,@location(2) @interpolate(flat) k:vec4f}
 @vertex fn mark(@location(0) p:vec4f,@location(1) uv:vec2f,@location(2) wear:vec2f,@location(3) k:vec4f)->Mark{
  if(p.w< -5.){return Mark(vec4f(p.xy,0.,1.),uv,wear,k);} // on the glass
  let e=frame.eye.xyz-p.xyz;let d=length(e);
  let q=p.xyz+e/d*min(p.w,d*.6);
- // lifted towards the eye in depth alone: it stays where it is in the picture
- var c=frame.viewProj*vec4f(p.xyz,1.);let l=frame.viewProj*vec4f(q,1.);c.z=l.z/l.w*c.w;
+ let c=depthLift(p.xyz,q);
  return Mark(c,uv,wear,k);
 }
 fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep(b-w,b+w,x));}
@@ -130,7 +129,7 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
 // The figure itself in flat ink, with a warning rim or sinking into a pool.
 struct Print{lit:vec4f,dark:vec4f,pull:vec4f,how:vec4f} // how: kind, amount, seed, width
 @group(1) @binding(0) var<uniform> o:Print;
-struct Skin{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) a:vec2f}
+struct Skin{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) a:f32}
 fn stand(p0:vec3f)->vec3f{
  var p=p0;
  if(o.how.x==3.){ // it sinks into its own pool
@@ -142,8 +141,8 @@ fn stand(p0:vec3f)->vec3f{
 }
 @vertex fn flat_(@location(0) p0:vec3f,@location(1) n:vec4f)->Skin{
  var p=stand(p0);var a=0.;
- var c=frame.viewProj*vec4f(p,1.);let e=frame.eye.xyz-p;let l=frame.viewProj*vec4f(p+normalize(e)*o.how.w,1.);c.z=l.z/l.w*c.w;
- return Skin(c,p,n.xyz,vec2f(a,p0.y));
+ let c=depthLift(p,p+normalize(frame.eye.xyz-p)*o.how.w);
+ return Skin(c,p,n.xyz,a);
 }
 @fragment fn flatInk(i:Skin)->@location(0) vec4f{
  let n=normalize(i.n);let v=normalize(frame.eye.xyz-i.w);
@@ -165,9 +164,9 @@ fn stand(p0:vec3f)->vec3f{
  // pressure as every crease, not a second animated noise pattern.
  let stroke=hand((p.y+.39*p.x+.26*p.z)*93.,o.how.z,d);
  let w=o.how.w*max(.64,stroke.width)*max(h.w,.6);
- return Skin(P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.),p,n.xyz,vec2f(stroke.load,p0.y));
+ return Skin(P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.),p,n.xyz,stroke.load);
 }
 @fragment fn rimInk(i:Skin)->@location(0) vec4f{
- if(i.a.x<o.how.y){discard;}
+ if(i.a<o.how.y){discard;}
  return vec4f(o.lit.rgb,1.);
 }

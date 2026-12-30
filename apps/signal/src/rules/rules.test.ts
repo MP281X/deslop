@@ -22,7 +22,7 @@ import type {Fighter} from './fighter.ts'
 import {Mark, writeFrame} from './frame.ts'
 import {AID, Game} from './game.ts'
 import {Journal} from './journal.ts'
-import {BODY_RADIUS, createTestLand} from './land.ts'
+import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
 import {Pilot} from './pilot.ts'
@@ -30,6 +30,8 @@ import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
+
+import {createTestLand} from '#test/land.ts'
 
 // Steps of a stair, up ahead.
 function stair(_: number, z: number) {

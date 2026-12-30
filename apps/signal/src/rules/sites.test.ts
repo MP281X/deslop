@@ -4,11 +4,12 @@ import {Array, Function, Number, Option} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
-import {createTestLand} from './land.ts'
 import {forRange} from './math.ts'
 import {KIT} from './sites.ts'
 import {distanceToRoad, FIELD} from './watershed.ts'
 import {ActorInput, FRIENDS, RINGS, Word} from './wire.ts'
+
+import {createTestLand} from '#test/land.ts'
 
 it('seats each course on a dry court, with a matching drawing and an open arch', () => {
 	for (const seed of [1655, 42_046, 777]) {

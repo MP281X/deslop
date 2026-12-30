@@ -1,4 +1,4 @@
-import {Array, Effect, Fiber, Function, MutableRef, Number, Option, Predicate, Record, pipe} from 'effect'
+import {Array, Effect, Fiber, MutableRef, Number, Option, Predicate, Record, pipe} from 'effect'
 
 import {synthesize} from './brushwork.ts'
 import {createCast} from './cast.ts'
@@ -49,7 +49,6 @@ export type RenderStateOptions = {
 	readonly hero?: readonly [x: number, y: number, z: number, cloak: number]
 	readonly near?: number
 	readonly punch?: number
-	readonly red?: number
 	readonly seals?: readonly number[]
 	readonly sink?: number
 	// 1 is paint, 0 ink.
@@ -102,7 +101,7 @@ export function worldShader(device: GPUDevice, label: string, material = '') {
 }
 
 export type EngineOptions = {
-	readonly effects?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
+	readonly effects?: (pass: GPURenderPassEncoder) => void
 	readonly mobile?: boolean
 	readonly onCompile?: (group: string, count: number, start: number, ms: number) => void
 	readonly onDeviceLost?: (reason: string) => void
@@ -111,11 +110,7 @@ export type EngineOptions = {
 	readonly watch: Timer
 }
 
-export type GlassPassInfo = {
-	readonly depthFormat: GPUTextureFormat
-	readonly format: GPUTextureFormat
-	readonly samples: number
-}
+export type GlassPassInfo = {readonly depthFormat: GPUTextureFormat; readonly format: GPUTextureFormat}
 
 const NO_BRUSH = new Float32Array(48)
 const NO_CAGE = new Float32Array(8)
@@ -164,7 +159,6 @@ function writeTearStrike(options: {
 	readonly cut: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly flip: boolean
 	readonly queue: GPUQueue
-	readonly red: number
 	readonly strike: Float32Array
 	readonly view: Float32Array
 }) {
@@ -214,7 +208,6 @@ function writeTearStrike(options: {
 			options.strike.set([cosA * sx - sinA * sy + (0.01 / 7) * sz, sinA * sx + cosA * sy + (1 / 7) * sz], j)
 		})
 	})
-	options.strike.set([options.red], 3)
 	options.strike.set([options.flip ? -1 : 1], 15)
 	options.queue.writeBuffer(options.bladeBuf, 0, options.strike)
 }
@@ -235,7 +228,6 @@ function writeFrameState(options: {
 	readonly angle: number
 	readonly aspect: number
 	readonly bladeBuf: GPUBuffer
-	readonly dpr: number
 	readonly eye: Vec3
 	readonly frame: Float32Array
 	readonly night: number
@@ -250,23 +242,8 @@ function writeFrameState(options: {
 }) {
 	const [x, y, z0] = options.eye
 	const styleValue = options.state.style ?? 1
-	options.frame.set(
-		[
-			x,
-			y,
-			z0,
-			options.time,
-			options.targets.w,
-			options.targets.h,
-			options.dpr,
-			0,
-			styleValue,
-			options.rain,
-			options.night,
-			0
-		],
-		48
-	)
+	options.frame.set([x, y, z0, options.time, options.targets.w, options.targets.h], 48)
+	options.frame.set([styleValue, options.rain, options.night], 56)
 	options.frame.set(options.state.hero ?? [...options.eye, 0], 76)
 	writeGround(options.frame, options.state)
 	const tear = styleValue > 0 && styleValue < 1
@@ -279,7 +256,6 @@ function writeFrameState(options: {
 			cut,
 			flip: options.state.flip === true,
 			queue: options.queue,
-			red: options.state.red ?? 0,
 			strike: options.strike,
 			view: options.view
 		})
@@ -370,18 +346,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		owned[owned.length] = resource
 	}
 
-	function makeBuffer(usage: number, source: ArrayBufferView | number) {
-		const size = Predicate.isNumber(source) ? source : source.byteLength
-		const aligned = Number.max(4, Math.ceil(size / 4) * 4)
-		const buf = device.createBuffer({
-			mappedAtCreation: !Predicate.isNumber(source),
-			size: aligned,
-			usage: usage + GPUBufferUsage.COPY_DST
-		})
-		if (!Predicate.isNumber(source)) {
-			new Uint8Array(buf.getMappedRange()).set(new Uint8Array(source.buffer, source.byteOffset, size))
-			buf.unmap()
-		}
+	function makeBuffer(usage: number, size: number) {
+		const buf = device.createBuffer({size, usage: usage + GPUBufferUsage.COPY_DST})
 		own(buf)
 		return buf
 	}
@@ -390,12 +356,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		width: number,
 		height: number,
 		fmt: GPUTextureFormat = format,
-		samples = 1,
 		flags: number = GPUTextureUsage.RENDER_ATTACHMENT,
 		label: string = Held.Target
 	) {
 		const usage = flags === GPUTextureUsage.RENDER_ATTACHMENT ? flags + GPUTextureUsage.TRANSIENT_ATTACHMENT : flags
-		return device.createTexture({format: fmt, label, sampleCount: samples, size: [width, height], usage})
+		return device.createTexture({format: fmt, label, size: [width, height], usage})
 	}
 
 	const wrap = device.createSampler({
@@ -435,7 +400,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		shadowDepthFormat: 'depth16unorm',
 		shadowLayout: basicLayout
 	})
-	timed('compile.figures', compiled)
 	options.onCompile?.('figures', work.total, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
 	const frame = new Float32Array(FRAME + ACTORS * 8)
@@ -446,19 +410,19 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
 
 	const depthBinding: number = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
-	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding + GPUTextureUsage.COPY_DST, Held.Shadow)
-	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding, Held.Shadow)
+	const shadow = makeTexture(2048, 2048, 'depth16unorm', depthBinding + GPUTextureUsage.COPY_DST, Held.Shadow)
+	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', depthBinding, Held.Shadow)
 	own(movingDepth)
 	own(shadow)
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
-	const inverse = frame.subarray(32, 48)
+	const inverse = frame.subarray(32, 40)
 	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
 
-	function makeFrameBind(glassTex: GPUTexture, buffer: GPUBuffer) {
+	function makeFrameBind(glassTex: GPUTexture) {
 		return device.createBindGroup({
 			entries: [
-				{binding: 0, resource: {buffer}},
+				{binding: 0, resource: {buffer: frameBuf}},
 				{binding: 1, resource: random.createView()},
 				{binding: 2, resource: wrap},
 				{binding: 3, resource: shadow.createView()},
@@ -509,7 +473,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						mw,
 						mh,
 						format,
-						1,
 						GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 					)
 					const glassZ = makeTexture(mw, mh, depthFormat)
@@ -518,8 +481,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						glass: glassTex,
 						glassZ,
 						h: safeH,
-						mirrorGroup: makeFrameBind(random, frameBuf),
-						paperGroup: makeFrameBind(glassTex, frameBuf),
+						mirrorGroup: makeFrameBind(random),
+						paperGroup: makeFrameBind(glassTex),
 						w: safeW
 					}
 					screenTargets.current = Option.some(nextTargets)
@@ -534,11 +497,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const sink = state.sink ?? 0
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
-			projectMatrix({aspect, eye, fov: angle, gate: 0, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
+			projectMatrix({aspect, eye, fov: angle, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
 			fillLight({...hour, frame})
 
 			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, drawOptions.sky.wind], 104)
-			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const land = drawOptions.landmark.step(x, z0, view, {frame, state, time: drawOptions.time})
 			if (!land.ready) return false
 			const picture = drawOptions.picture()
@@ -569,7 +531,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				angle,
 				aspect,
 				bladeBuf,
-				dpr,
 				eye,
 				frame,
 				night: hour.night,
@@ -582,12 +543,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				view,
 				wasCut: drawing.wasCut
 			})
-			const skins = encoder.beginComputePass(
-				Option.match(stampOf(clock, 'skin'), {
-					onNone: Function.constUndefined,
-					onSome: timestampWrites => ({timestampWrites})
-				})
-			)
+			const skins = encoder.beginComputePass(stampSpread(stampOf(clock, 'skin')))
 			cast.compute(skins, {
 				eye,
 				// Whether a ball, from the eye, is in the picture.
@@ -649,7 +605,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 			drawOptions.landmark.paint(mainPass)
 			mainPass.setBindGroup(0, targets.paperGroup)
-			options.effects?.(mainPass, view)
+			options.effects?.(mainPass)
 			picture.glass(mainPass, view)
 			mainPass.end()
 			Option.match(clock, {
@@ -665,7 +621,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		fence: () =>
 			Option.match(clock, {onNone: () => MutableRef.incrementAndGet(fallbackFence), onSome: one => one.fence()}),
 		frameLayout: fullLayout,
-		glass: {depthFormat, format, samples: 1},
+		glass: {depthFormat, format},
 		meter,
 		shadowLayout: basicLayout
 	} satisfies Engine

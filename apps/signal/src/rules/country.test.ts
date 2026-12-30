@@ -4,10 +4,12 @@ import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
-import {STEP_HEIGHT, createTestLand, gripOn} from './land.ts'
+import {STEP_HEIGHT, gripOn} from './land.ts'
 import {forRange} from './math.ts'
 import {Passage} from './passage.ts'
 import {ActorInput, RINGS, RUN, Word} from './wire.ts'
+
+import {createTestLand} from '#test/land.ts'
 
 it('finds distinct supported, clear starts across watersheds', () => {
 	for (const seed of [1655, 42_046, 777]) {

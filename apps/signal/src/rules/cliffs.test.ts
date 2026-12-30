@@ -5,12 +5,14 @@ import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 import {Country} from './country.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import {Game} from './game.ts'
-import {createTestLand, gripOn} from './land.ts'
+import {gripOn} from './land.ts'
 import {forRange} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import {Vec} from './vector.ts'
 import {FIELD} from './watershed.ts'
 import {ActorInput, RINGS, Word} from './wire.ts'
+
+import {createTestLand} from '#test/land.ts'
 
 it('matches broken rock rims, open undersides, landing heights and road clearance', () => {
 	const country = new Country(Function.constant(1))

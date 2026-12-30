@@ -12,6 +12,26 @@ struct Frame {
 
 @group(0) @binding(5) var corePCF:sampler_comparison;
 
+fn flatFace(w:vec3f)->vec3f{return normalize(cross(dpdy(w),dpdx(w)));}
+fn billboardRight(p:vec3f)->vec3f{return normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-p));}
+fn quadUV(j:u32)->vec2f{return vec2f(f32(j%2u),f32(j/2u))*2.-1.;}
+fn formShade(n:vec3f)->f32{return saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y);}
+fn sunsetAmount()->f32{return pow(abs(sin(frame.mode.z*3.14159265)),2.);}
+fn ownerColour(packed:u32)->vec3f{return unpack4x8unorm(packed).zyx;}
+fn luminance(c:vec3f)->f32{return dot(c,vec3f(.29,.54,.17));}
+fn paintSkew(w:vec3f)->vec2f{return w.xz+w.y*vec2f(.71,-.53);}
+struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }
+const corners=array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(1,0),vec2f(1,1),vec2f(0,1));
+// Distance to the swept sole and progress along it. Each water surface gates its own contacts.
+fn bootSegment(at:vec2f,delta:vec2f,span:f32)->vec2f{
+ let a=saturate(dot(at,delta)/span);
+ return vec2f(length(at-delta*a),a);
+}
+// Lift only in depth, keeping the mark fixed in the picture.
+fn depthLift(p:vec3f,q:vec3f)->vec4f{
+ var c=frame.viewProj*vec4f(p,1.);let l=frame.viewProj*vec4f(q,1.);c.z=l.z/l.w*c.w;
+ return c;
+}
 fn ribbonBlack(plane:f32)->vec3f{return mix(vec3f(.066,.056,.088),vec3f(.140,.126,.176),plane);}
 fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/512.,0.);}
 
@@ -34,7 +54,7 @@ fn lies(w:vec3f)->f32{
   // The noise moves the rim by 1.1 play at most, and nothing is drawn .65 beside it.
   if(g< -play*1.1-unit*.65){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
   else if(g<play*1.1+unit*.65+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
-    if(band>.02){let q=w.xz+w.y*vec2f(.71,-.53);wet=smoothstep(0.,1.,g/band+(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4);}}
+    if(band>.02){let q=paintSkew(w);wet=smoothstep(0.,1.,g/band+(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4);}}
  }
  if(dying){if(ground>.6){return kept;}kept=9.;}
  let E=frame.ebb.w;
@@ -44,7 +64,7 @@ fn lies(w:vec3f)->f32{
   if(g< -play*1.5-unit){wet=0.;kept=select(-9.,ground,dying);return kept;}
   if(g<play*1.5+band*1.5){
    // the paper lies still and the rim walks over it: what is thirsty dries last
-   let p=(w.xz+w.y*vec2f(.71,-.53))*select(.62,.15,dome>=0.);let a=noise4(p+9.);let b=noise4(p*3.9);
+   let p=(paintSkew(w))*select(.62,.15,dome>=0.);let a=noise4(p+9.);let b=noise4(p*3.9);
    g+=play*((a.r-.5)*mix(1.35,.7,near)+(b.g-.5)*mix(.7,1.25,near)+(noise4(p*13.).b-.5)*mix(.22,.6,near));
    if(g<kept*unit){wet=smoothstep(0.,1.,g/band+(b.r-.5)*.5+(a.b-.5)*.4);kept=g/unit;}
   }
@@ -144,18 +164,11 @@ fn openSky(w:vec3f,n:vec3f)->f32{
 }
 fn sunLift(n:vec3f)->f32{let base=mix(.013,.031,smoothstep(.48,.91,n.y));if(n.y>=.4){return base;}let l=abs((frame.lightVP*vec4f(n,0.)).xyz);return max(base,.821289*(l.x+l.y)-2.72*l.z+.0005);}
 fn sunlight(w:vec3f,n:vec3f)->f32{
- let shade=compareSun(w+n*sunLift(n),frame.lightVP,coreStatic,corePCF,.000066,0.);
+ let p=coreLightUV(w+n*sunLift(n));
+ if(any(abs(p.xy-.5)>vec2f(.5))||p.z<0.||p.z>1.){return openSky(w,n);}
+ let shade=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);
  if(shade==0.){return 0.;}
- return min(openSky(w,n),select(shade,1.,shade<0.));
-}
-
-
-
-fn compareSun(w:vec3f,lightVP:mat4x4f,map:texture_depth_2d,
-              pcf:sampler_comparison,bias:f32,margin:f32)->f32{
- let p=(lightVP*vec4f(w,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-bias);
- if(any(abs(p.xy-.5)>vec2f(.5-margin))||p.z<0.||p.z>1.){return -1.;}
- return textureSampleCompareLevel(map,pcf,p.xy,p.z);
+ return min(openSky(w,n),shade);
 }
 const gold=vec3f(1.,.736,.415);
 const lampA=vec3f(-3.61,3.54,0.);

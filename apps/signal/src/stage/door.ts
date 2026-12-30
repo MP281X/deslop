@@ -112,10 +112,7 @@ export class Door {
 					[Effect.promise(() => import('#dev/pages.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
 					{concurrency: 'unbounded'}
 				)
-				if (Predicate.isUndefined(this.admin)) {
-					this.loadingUi = false
-					return
-				}
+				if (Predicate.isUndefined(this.admin)) return
 				const shapes = new shapesMod.Shapes()
 				const dev = new pagesMod.DevTab(this.currentSnapshot(ctx), {
 					clearEnemies: () => this.admin?.adminAction(AdminAction.cases.Clear.make({})),
@@ -162,7 +159,6 @@ export class Door {
 				})
 				ctx.sheet.attach(dev)
 				this.ui = Option.some({dev, shapes})
-				this.loadingUi = false
 			}).pipe(
 				Effect.ignoreCause({log: 'Warn', message: 'Admin Dev tab failed to load'}),
 				Effect.ensuring(
@@ -252,7 +248,7 @@ export class Door {
 		this.benchmark?.chip(batch)
 	}
 	get look() {
-		return (this.ink ? {flip: true, red: 1, style: 0} : {}) satisfies RenderStateOptions
+		return (this.ink ? {flip: true, style: 0} : {}) satisfies RenderStateOptions
 	}
 	shapes(edges: Edges, view: Float32Array<ArrayBuffer>) {
 		if (!this.showShapes) return

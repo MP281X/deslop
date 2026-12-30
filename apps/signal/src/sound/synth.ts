@@ -53,6 +53,28 @@ export const SoundKind = Schema.Literals([
 	'white_warn'
 ])
 
+function softStep(
+	seed: number,
+	duration: number,
+	band: readonly [hz: number, q: number, gain: number],
+	low: readonly [hz: number, q: number, gain: number],
+	shape: readonly [attack: number, decay: number, level: number]
+) {
+	return (v: number) => {
+		const r = prng(seed + v * 997)
+		const dur = duration * jit(r, 0.08)
+		const sv = makeSvf(band[0] * jit(r, 0.09), band[1])
+		const bass = makeSvf(low[0], low[1])
+		const out = new Float32Array(Math.floor(dur * SR))
+		forRange(0, out.length, i => {
+			const env = Math.sin(Math.PI * (i / SR / dur) ** shape[0]) ** shape[1]
+			const w = r()
+			out[i] = (sv.bp(w) * band[2] + bass.lp(w) * low[2]) * env
+		})
+		return finish(out, shape[2], 1.05)
+	}
+}
+
 export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBuffer>> = {
 	...CAGED_SOUNDS,
 	...DOORMAN_SOUNDS,
@@ -567,20 +589,7 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 		})
 		return finish(out, 0.78, 1.38)
 	},
-	step_grass(v) {
-		const r = prng(2505 + v * 997)
-		const dur = 0.095 * jit(r, 0.08)
-		const n = Math.floor(dur * SR)
-		const out = new Float32Array(n)
-		const sv = makeSvf(1550 * jit(r, 0.09), 1.1)
-		const svLo = makeSvf(220, 1.2)
-		forRange(0, n, i => {
-			const env = Math.sin(Math.PI * (i / SR / dur) ** 0.75) ** 1.5
-			const w = r()
-			out[i] = (sv.bp(w) * 0.78 + svLo.lp(w) * 0.55) * env
-		})
-		return finish(out, 0.27, 1.05)
-	},
+	step_grass: softStep(2505, 0.095, [1550, 1.1, 0.78], [220, 1.2, 0.55], [0.75, 1.5, 0.27]),
 	step_leaves(v) {
 		const r = prng(2303 + v * 997)
 		const n = Math.floor(0.115 * jit(r, 0.08) * SR)
@@ -600,20 +609,7 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 		})
 		return finish(out, 0.3, 1.15)
 	},
-	step_sand(v) {
-		const r = prng(2404 + v * 997)
-		const dur = 0.11 * jit(r, 0.08)
-		const n = Math.floor(dur * SR)
-		const out = new Float32Array(n)
-		const sv = makeSvf(2600 * jit(r, 0.09), 1)
-		const svLo = makeSvf(680, 1.1)
-		forRange(0, n, i => {
-			const env = Math.sin(Math.PI * (i / SR / dur) ** 0.8) ** 1.4
-			const w = r()
-			out[i] = (sv.bp(w) * 0.85 + svLo.lp(w) * 0.35) * env
-		})
-		return finish(out, 0.28, 1.05)
-	},
+	step_sand: softStep(2404, 0.11, [2600, 1, 0.85], [680, 1.1, 0.35], [0.8, 1.4, 0.28]),
 	step_stone(v) {
 		const r = prng(2101 + v * 997)
 		const n = Math.floor(0.068 * jit(r, 0.09) * SR)

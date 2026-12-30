@@ -133,7 +133,7 @@ fn cavern(w:vec3f)->f32{
  return smoothstep(-2.38,1.77,along+.66*side);
 }
 fn bankFace(i:BankVertex,mirror:bool)->vec3f{
- let flat=normalize(cross(dpdy(i.w),dpdx(i.w)));
+ let flat=flatFace(i.w);
  // Hewn sides and end caps share vertices. Use the exposed face,
  // reversing the reflected winding, not the averaged bevel normals.
  if(i.fitting!=0){return select(flat,-flat,mirror);}
@@ -294,7 +294,7 @@ fn cascade(i:BankVertex)->vec3f{
  let m=select(select(5.,18.,sand),select(6.,7.,i.bark>0.),timber);
  let pool=lamplight(w,n);
  let open=sun(w,n)*dapple(w);
- var shade=max(saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y),(1.-open)*.74);
+ var shade=max(formShade(n),(1.-open)*.74);
  shade=max(shade,.68*(1.-saturate(i.shade))+.25*cavern(w));
  if(n.y>.45){shade=max(shade,bootContact(w));}
  var sheet=hewn(w,n,m,shade,select(.91,.18,tread));
@@ -332,11 +332,11 @@ fn cascade(i:BankVertex)->vec3f{
  if(canopy){return foliage(i.w,n,9.,0.);}
  if(grass){
   let uv=fract(i.uv*4.);
-  let tex=cutout(floor(i.uv.x*4.)+select(0.,4.,grass),uv);
-  if(tex.a<select(.45,.27,grass)){discard;}
-  let shade=max(tex.r*select(1.,.62,grass),shadowAt(i.w,n)*.43);
-  let root=select(1.,1.-smoothstep(.72,.975,uv.y),grass);
-  return sketch(i.w,n,shade,select(9.,20.,grass),tex.g*root,.58*root);
+  let tex=cutout(floor(i.uv.x*4.)+4.,uv);
+  if(tex.a<.27){discard;}
+  let shade=max(tex.r*.62,shadowAt(i.w,n)*.43);
+  let root=1.-smoothstep(.72,.975,uv.y);
+  return sketch(i.w,n,shade,20.,tex.g*root,.58*root);
  }
  let pigment=textureSample(paint,brush,i.uv);
  if(pigment.a<.42){discard;}
@@ -456,9 +456,9 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
    let delta=head.xz-tail.xz;
    let span=dot(delta,delta);
    if(head.w==0. || tail.w==0. || span<.0016 || head.y>.03 || tail.y>.03){continue;}
-   let a=saturate(dot(w.xz-tail.xz,delta)/span);
-   let rel=w.xz-tail.xz-delta*a;
-   let lip=abs(length(rel)-(.28-.17*a)+wave.x*.095);
+   let boot=bootSegment(w.xz-tail.xz,delta,span);
+   let a=boot.y;
+   let lip=abs(boot.x-(.28-.17*a)+wave.x*.095);
    let pull=smoothstep(.0016,.037,span)*(.24+.76*a);
    froth=max(froth,(1.-smoothstep(.012,.061,lip))*pull);
    shadow=max(shadow,(1.-smoothstep(.014,.047,lip))*pull*.68);
@@ -525,10 +525,9 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  sheet.dye=pack4x8unorm(vec4f(body,select(.36,.9,koi)));
  return sheet;
 }
-struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }
 @vertex fn mist(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->Haze{
  let k=f32(index);
- let uv=vec2f(f32(j%2u),f32(j/2u))*2.-1.;
+ let uv=quadUV(j);
  // Windborne pollen and torn leaves share the spray draw, not the
  // combat particle budget. Fade out at the ends of each short flight.
  if(index>=27u){
@@ -544,7 +543,7 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
   let centre=vec3f(xz.x,y,xz.y);
   let angle=time*(1.+seed.y)+k;
   let axis=vec2f(cos(angle),sin(angle));
-  let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-centre));
+  let right=billboardRight(centre);
   let offset=axis*uv.x*.012+vec2f(-axis.y,axis.x)*uv.y*.034;
   let w=centre+right*offset.x+vec3f(0.,offset.y,0.);
   let fade=run.motion.x*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age))*(1.-smoothstep(8.,13.,distance(root,frame.me.xz)));
@@ -572,7 +571,7 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
  let reach=distance(frame.eye.xyz,centre);
  let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.063,.134)*smoothstep(.0,11.,reach),drop);
  let size=select(extent*select((1.+.45*a)*height,1.,drop),vec2f(.92),lamp);
- let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-p));
+ let right=billboardRight(p);
  let dx=dot(outflow+wind*2.*a,right.xz);
  let dy=arc*(1.-2.*a);
  let tangent=normalize(vec2f(dx,dy)+vec2f(.01));

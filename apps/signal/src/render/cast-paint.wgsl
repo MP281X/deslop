@@ -26,7 +26,7 @@ fn projection()->mat4x4f{
  if(ally){
   // The waist runs from row 320 to 719 in the original 1024-row sheet.
   let trim=uv.y>=.3125 && uv.y<.703125;
-  let dye=unpack4x8unorm(u32(select(bones[row].w,bones[row+2u].w,trim))).zyx;
+  let dye=ownerColour(u32(select(bones[row].w,bones[row+2u].w,trim)));
   let side=select(1.,.58,cloth==3u);
   lit=dye*side;mid=(dye*vec3f(.81,.8,.82))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
  }
@@ -45,7 +45,7 @@ fn caged(i:Seen,v:vec3f)->vec3f{
 // Keep the values of the light, flames and window even when their
 // pigment is gone. Exposed paper is the highlight, not the entire pane.
 fn lantern(c:vec3f,w:vec3f,uv:vec2f)->vec3f{
- let value=dot(c,vec3f(.29,.54,.17));
+ let value=luminance(c);
  let dark=1.-smoothstep(.05,.81,value);
  let seam=length(vec2f(dpdx(value),dpdy(value)));
  let ink=pencil(uv.y*156.,0.,distance(frame.eye.xyz,w),.56,.84)*smoothstep(.088,.37,seam);
@@ -111,7 +111,7 @@ fn painted(i:Seen,a:vec4f)->vec4f{
 // Keep actual cloth dyes in both media. The coverage of the mask,
 // gauntlets and each crease still comes from the original posed mesh.
 fn castSheet(w:vec3f,n:vec3f,c:vec4f,accent:bool,weight:f32)->Sheet{
- let value=dot(c.rgb,vec3f(.29,.54,.17));
+ let value=luminance(c.rgb);
  let crease=.38*smoothstep(.15,.55,length(vec2f(dpdx(value),dpdy(value))));
  var sheet=sketch(w,n,c.a,select(25.,26.,accent),crease,1.);
  sheet.dye=pack4x8unorm(vec4f(c.rgb,saturate(weight)));
@@ -198,7 +198,7 @@ fn cloth(i:Band)->vec3f{
  let away=smoothstep(mix(.955,.86,loose),1.,u);if(dry<away*1.1-.16){discard;}
  let near=1.-smoothstep(0.,.035,u);if(dry<near*.9-.2){discard;}
  let face=abs(dot(i.n,frame.sun.xyz));
- let base=select(ribbonBlack(face),unpack4x8unorm(i.id>>8u).zyx,i.id>=256u);
+ let base=select(ribbonBlack(face),ownerColour(i.id>>8u),i.id>=256u);
  let lip=pencil(u*128.,(1.-abs(s))/max(.001,fwidth(s)),distance(i.w,frame.eye.xyz),seed,.94);
  return mix(gouache(base,face,i.w),GRAPHITE,lip);
 }

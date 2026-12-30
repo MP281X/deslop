@@ -1,7 +1,7 @@
 // Settled palette, sun/dusk lighting, camera/sun projection matrices, and deterministic noise (lab/style/walk/index.js).
 import {MutableRef, Number, Predicate} from 'effect'
 
-import {f32, forRange, lerp} from '#rules/math.ts'
+import {f32, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // Numbers in what all the shaders share about one picture.
@@ -37,27 +37,8 @@ export function fillLight(options: {
 		72
 	)
 	const [theta, height] = options.sun
-	const damp = lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)
-	options.frame.set(
-		[Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height), damp],
-		60
-	)
+	options.frame.set([Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height)], 60)
 	options.frame.set([options.fog ?? 0], 75)
-}
-
-// Align the silhouette with the loading brush at every depth. Undo the
-// displacement in the sky's inverse so the horizon moves with the street.
-function centreDrawing(share: number, aspect: number, view: Float32Array, back: Float32Array, sink: number) {
-	if (share === 0 && sink === 0) return
-	const scale =
-		((share * 2) / 2715) * (aspect >= 1 ? Math.tan((28 * Math.PI) / 180) / Math.tan((25 * Math.PI) / 180) : 1)
-	const dx = (-231.5 * scale) / aspect
-	const dy = 308.5 * scale - sink
-	forRange(0, 4, j => {
-		const w = f32(view, 4 * j + 3)
-		view.set([f32(view, 4 * j) + dx * w, f32(view, Number.increment(4 * j)) + dy * w], 4 * j)
-		back.set([f32(back, 12 + j) - dx * f32(back, j) - dy * f32(back, 4 + j)], 12 + j)
-	})
 }
 
 // X east, Y up, Z south: screen right is forward cross up (exact projection from lab/style/walk/index.js).
@@ -65,7 +46,6 @@ export function projectMatrix(options: {
 	readonly aspect: number
 	readonly eye: Vec3
 	readonly fov: number
-	readonly gate?: number
 	readonly inv?: Float32Array
 	readonly near?: number | undefined
 	readonly out: Float32Array
@@ -94,20 +74,19 @@ export function projectMatrix(options: {
 		const rj = r[j] ?? 0
 		const uj = u[j] ?? 0
 		const vj = v[j] ?? 0
-		const ej = options.eye[j] ?? 0
 		options.out.set([rj * sx, uj * sy, vj * mA, span > 0 ? 0 : vj], 4 * j)
 		if (Predicate.isNotUndefined(options.inv)) {
 			options.inv.set([rj / sx], j)
 			options.inv.set([uj / sy], 4 + j)
-			options.inv.set([ej / mB], 8 + j)
-			options.inv.set([vj - (ej * mA) / mB], 12 + j)
 		}
 	})
 	options.out.set([-dot(r) * sx, -dot(u) * sy, mB - mA * dot(v), span > 0 ? 1 : -dot(v)], 12)
-	if (Predicate.isNotUndefined(options.inv)) {
-		options.inv.set([1 / mB], 11)
-		options.inv.set([-mA / mB], 15)
-		centreDrawing(options.gate ?? 0, options.aspect, options.out, options.inv, options.sink ?? 0)
+	const sink = options.sink ?? 0
+	if (sink !== 0) {
+		forRange(0, 4, j => {
+			const y = Number.increment(4 * j)
+			options.out.set([f32(options.out, y) - sink * f32(options.out, 4 * j + 3)], y)
+		})
 	}
 }
 

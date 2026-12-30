@@ -938,9 +938,7 @@ export class Watch {
 		for (const entry of performance.getEntriesByType('measure')) {
 			if (String.startsWith(entry.name, MEASURE)) {
 				const measureName = String.replace(entry.name, MEASURE, '')
-				if (!String.startsWith(measureName, 'compile.')) {
-					this.tell(`Open.${measureName}`, {from: entry.startTime, ms: entry.duration, parent: root})
-				}
+				this.tell(`Open.${measureName}`, {from: entry.startTime, ms: entry.duration, parent: root})
 			}
 		}
 		for (const file of files) {

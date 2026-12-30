@@ -169,7 +169,6 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 						...(vertex === 'blade' ? [plotLayout] : [])
 					]
 				}),
-				multisample: {count: finish ? engine.glass.samples : 1},
 				primitive: {topology: overlay ? 'triangle-strip' : 'triangle-list'},
 				vertex: {...shader.stage(vertex), buffers: edge ? [ridgeBuffer] : buffers}
 			})
