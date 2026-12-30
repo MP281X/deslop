@@ -317,8 +317,16 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
   let wave=sin(frame.eye.w*4.2+inst.scaleSeed.w*17.+rot.y*2.4+rot.x*1.9);
   let ripple=sin(frame.eye.w*7.1+inst.scaleSeed.w*9.-rot.z*2.7)*.4;
   let lift=(.05+.15*frame.wind.w+.20*g)*(wave+ripple)*swayWeight;
-  rot.x+=frame.wind.x*(.04+.12*g)*swayWeight+frame.wind.y*lift*.42;
-  rot.z+=frame.wind.y*(.04+.12*g)*swayWeight-frame.wind.x*lift*.42;
+  var swayXZ=vec2f(
+   frame.wind.x*(.04+.12*g)*swayWeight+frame.wind.y*lift*.42,
+   frame.wind.y*(.04+.12*g)*swayWeight-frame.wind.x*lift*.42
+  );
+  // Keep architectural cloth from blowing inward into its supporting masonry wall.
+  let outLocal=select(vec2f(0.,sign(local.z)),vec2f(sign(local.x),0.),abs(local.x)>=abs(local.z));
+  let outW=vec2f(c*outLocal.x-sn*outLocal.y,sn*outLocal.x+c*outLocal.y);
+  swayXZ-=outW*min(0.,dot(swayXZ,outW));
+  rot.x+=swayXZ.x;
+  rot.z+=swayXZ.y;
   rot.y+=lift*.24;
  }
  return vec4f(inst.posKind.xyz+rot,horizonScale);

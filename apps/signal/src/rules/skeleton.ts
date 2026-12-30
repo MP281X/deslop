@@ -305,7 +305,7 @@ class Hinge {
 	}
 
 	// On the ground, never in it: the joint goes round to one side as far as it must, and keeps that side.
-	lay(wish: Vec, low: number, normal = UP) {
+	lay(wish: Vec, low: number, normal = UP, limit = Infinity) {
 		if (this.joint.dot(normal) >= low) {
 			this.side = 0
 			return
@@ -328,7 +328,7 @@ class Hinge {
 		const turned = Math.abs(now) < 1e-6 ? 0 : angle
 		// Ground clearance is mandatory. A boot on a bank can ask the knee
 		// to open a little, but never reverse the bend to force a flat sole.
-		const turn = normal === UP ? turned : clamp(wrap(turned), -0.42, 0.42)
+		const turn = limit < Infinity ? clamp(wrap(turned), -limit, limit) : turned
 		wish.scale(exactCos(turn)).add(across, exactSin(turn))
 		this.bend(wish)
 	}
@@ -457,12 +457,35 @@ export class Arm {
 			this.close(rig.chest.turn, blade, dt)
 		}
 		this.hand.at.sum(this.grip, this.lower, -s.hand)
+		if (rig.lies) {
+			const wristGap = larger(0.06 * s.k, s.radii.fore * 0.7) - rig.above(this.hand.at)
+			if (wristGap > 0) this.hand.at.add(rig.normal, wristGap)
+		}
 		this.elbow.bend(wish)
 		this.elbow.forget()
-		if (rig.lies) this.elbow.lay(wish, 0.085 * s.k + rig.low(this.fore.at))
 		if (s.weapon.one) this.comeRound(rig.chest.turn, dt)
+		if (rig.lies) {
+			this.elbow.lay(wish, rig.plane + larger(0.085 * s.k, s.radii.fore), rig.normal)
+			if (s.weapon.one) this.recordOut(rig.chest.turn)
+		}
 		this.upper.at.set(this.shoulder)
 		this.shape(this.claws ? this.back.put(0, 0, 1).turn(turn) : blade, dt)
+	}
+
+	private bendDirection() {
+		this.line.difference(this.hand.at, this.shoulder).unit()
+		const now = this.inner.difference(this.fore.at, this.shoulder)
+		now.add(this.line, -now.dot(this.line))
+		if (now.length() < 0.01) return false
+		now.unit()
+		return true
+	}
+
+	private recordOut(chest: Quat) {
+		if (!this.bendDirection()) return
+		const now = this.inner
+		this.wish.set(now)
+		this.out.unturned(chest, now)
 	}
 
 	// An elbow comes round to its other side as fast as an arm can, never from one picture to the next.
@@ -471,11 +494,8 @@ export class Arm {
 			this.outBefore.set(this.out)
 			this.outMost = 24 * dt
 		}
-		this.line.difference(this.hand.at, this.shoulder).unit()
-		const now = this.inner.difference(this.fore.at, this.shoulder)
-		now.add(this.line, -now.dot(this.line))
-		if (now.length() < 0.01) return
-		now.unit()
+		if (!this.bendDirection()) return
+		const now = this.inner
 		const was = this.was.turned(chest, this.outBefore)
 		was.add(this.line, -was.dot(this.line))
 		if (was.length() > 0.05) {
@@ -702,12 +722,12 @@ export class Leg {
 		// In a deep crouch on a bank, lift the knee along with the high foot.
 		if (!rig.lies) this.wish.y += 0.6 * smooth((this.foot.at.y - hip.y) / s.k, -0.42, 0)
 		this.knee.bend(this.wish)
-		this.knee.lay(this.wish, 0.055 * s.k + rig.low(this.shin.at))
+		this.knee.lay(this.wish, rig.plane + (rig.lies ? 0.07 : 0.055) * s.k, rig.normal)
 		// Only a planted sole constrains the knee. In swing the boot follows
 		// the shin, or heel lift acts like a cliff and twists the knee sideways.
 		if (stance.down && !rig.lies && this.line.turned(stance.turn, UP).y < 0.86) {
 			const limit = this.across.turned(stance.turn, FLEX_PLANE)
-			this.knee.lay(this.wish, this.foot.at.dot(limit), limit)
+			this.knee.lay(this.wish, this.foot.at.dot(limit), limit, 0.42)
 		}
 		this.second.difference(this.foot.at, hip)
 		this.cross.cross(this.wish, this.second).unit()
@@ -760,9 +780,11 @@ export class Rig {
 	readonly legs: readonly [Leg, Leg]
 	lies = false
 	readonly neck = new Bone()
+	readonly normal = new Vec(0, 1, 0)
 	readonly pelvis = new Bone()
 	// Where the hand is that holds nothing, and the arms that do hold the weapon.
 	readonly palm = new Vec()
+	plane = 0
 	readonly holders: readonly Arm[]
 	// How much the ground rises along x and z, from where.
 	readonly slope = {atX: 0, atZ: 0, x: 0, z: 0}
@@ -777,6 +799,7 @@ export class Rig {
 	private readonly headHurt: Part
 	private readonly headSolid: Part
 	private readonly line = new Vec()
+	private readonly localNormal = new Vec()
 	private readonly mass: number
 	private readonly trunkParts: readonly TrunkPart[]
 	readonly trunkSolids: readonly Part[]
@@ -878,21 +901,54 @@ export class Rig {
 		this.head.turn.set(head)
 	}
 
-	// How far a cage for a chest would be in the ground.
+	// How far the chest cage, or any lying trunk/head solid, penetrates the slope plane (vertical lift).
 	get buried() {
-		return Option.match(this.build.cage, {
+		const cagePen = Option.match(this.build.cage, {
 			onNone: Function.constant(0),
 			onSome: cage => {
-				const turn: Quat = this.chest.turn
 				const at = this.chest.point(this.line, cage.at.x, cage.at.y, cage.at.z)
-				const reach = exactHypot(
-					cage.half.x * 2 * (turn.x * turn.y + turn.z * turn.w),
-					cage.half.y * (1 - 2 * (turn.x * turn.x + turn.z * turn.z)),
-					cage.half.z * 2 * (turn.y * turn.z - turn.x * turn.w)
-				)
-				return larger(0, this.low(at) + reach - at.y)
+				const ln = this.localNormal.unturned(this.chest.turn, this.normal)
+				const reach = cage.half.y * Math.abs(ln.y) + exactHypot(cage.half.x * ln.x, cage.half.z * ln.z)
+				return larger(0, reach - this.above(at))
 			}
 		})
+		const pen = this.lies ? larger(cagePen, this.trunkBuried()) : cagePen
+		return pen > 0 ? pen / this.normal.y : 0
+	}
+
+	private trunkBuried() {
+		const best = {pen: 0}
+		for (const part of this.trunkParts) {
+			part.bone.point(this.line, part.girth.a.x, part.girth.a.y, part.girth.a.z)
+			best.pen = larger(best.pen, part.girth.radius - this.above(this.line))
+			part.bone.point(this.line, part.girth.b.x, part.girth.b.y, part.girth.b.z)
+			best.pen = larger(best.pen, part.girth.radius - this.above(this.line))
+		}
+		this.head.point(this.line, 0, 0.07 * this.build.k, 0.01 * this.build.k)
+		best.pen = larger(best.pen, this.headSolid.radius - this.above(this.line))
+		this.head.point(this.line, 0, 0.14 * this.build.k, 0.01 * this.build.k)
+		best.pen = larger(best.pen, this.headSolid.radius - this.above(this.line))
+		return best.pen
+	}
+
+	setGround(ground: number, sx: number, sz: number, atX: number, atZ: number) {
+		this.ground = ground
+		this.slope.x = sx
+		this.slope.z = sz
+		this.slope.atX = atX
+		this.slope.atZ = atZ
+		this.updatePlane()
+	}
+
+	private updatePlane() {
+		const inv = 1 / exactHypot(this.slope.x, 1, this.slope.z)
+		this.normal.put(-this.slope.x * inv, inv, -this.slope.z * inv)
+		this.plane = (this.ground - this.slope.x * this.slope.atX - this.slope.z * this.slope.atZ) * inv
+	}
+
+	// Exact signed perpendicular height above the ground slope plane.
+	above(place: Vec) {
+		return place.dot(this.normal) - this.plane
 	}
 
 	root() {
@@ -1013,5 +1069,6 @@ export class Rig {
 		this.slope.z = tape.num(this.slope.z)
 		this.slope.atX = tape.num(this.slope.atX)
 		this.slope.atZ = tape.num(this.slope.atZ)
+		if (tape.loads) this.updatePlane()
 	}
 }

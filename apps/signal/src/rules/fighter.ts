@@ -684,8 +684,25 @@ export class Fighter extends Body {
 		return this.kind.foe && name === 'hurt' ? blow.power * (1 + 0.3 * this.tired) : blow.power
 	}
 
-	// Thrown out of what it did, off its feet, or dead.
-	suffer(blow: Struck) {
+	private deathStart(
+		name: string,
+		blow: Struck,
+		state: {readonly wasFaceDown: boolean; readonly wasKneeling: boolean; readonly wasLying: boolean}
+	) {
+		if (!this.dead) return {as: this.motionOf(name, blow), t: 0}
+		// Match the back-fall keys while still descending, not just once flat.
+		if (this.act.name === 'fall' && this.act.t < 0.33) {
+			return {as: 'dieback', t: smaller(0.72, 0.2 + this.act.t * 2.2)}
+		}
+		if (state.wasLying) {
+			return state.wasFaceDown ? {as: 'die', t: 0.92} : {as: 'dieback', t: 0.72}
+		}
+		const as = this.motionOf(name, blow)
+		if (state.wasKneeling) return {as, t: as === 'die' ? 0.34 : 0.32}
+		return {as, t: 0}
+	}
+
+	private reaction(blow: Struck) {
 		if (!this.kind.foe) {
 			this.posture += blow.wear
 			this.rest = 1
@@ -696,16 +713,32 @@ export class Fighter extends Body {
 			this.taken = 0
 			if (!this.kind.foe) this.posture = 0
 		}
+		return as
+	}
+
+	// Thrown out of what it did, off its feet, or dead.
+	suffer(blow: Struck) {
+		if (this.dead) return
+		const as = this.reaction(blow)
+		const wasLying = this.act.liesFlat || (this.act.def.lying && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k)
+		const wasFaceDown = this.act.liesFlat
+		const wasKneeling = this.act.kneels && this.act.halt
 		this.dead = this.hp <= 0
 		const name = this.dead ? 'die' : as
 		const power = this.felled(name, blow)
-		this.start(name, {as: this.motionOf(name, blow)})
+		this.start(name, this.deathStart(name, blow, {wasFaceDown, wasKneeling, wasLying}))
 		// A hit already carries the impact. Only distinct reactions need another cue.
 		if (name !== 'hurt' && name !== 'fall') {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
 		}
-		this.bend(name, blow, power)
-		this.thrust(blow.dir, power * ((this.kind.foe ? 0.92 : 1) * (as === 'hurt' ? 1 : 1.1)), -blow.side, blow.height)
+		const damp = this.dead && wasLying ? 0.2 : 1
+		this.bend(name, blow, power * damp)
+		this.thrust(
+			blow.dir,
+			power * damp * ((this.kind.foe ? 0.92 : 1) * (as === 'hurt' ? 1 : 1.1)),
+			-blow.side,
+			blow.height
+		)
 		if (name !== 'stagger') return
 		this.bearing.leanSpeed.x += this.act.hit.z * 2.6
 		this.bearing.leanSpeed.z -= this.act.hit.x * 2.6

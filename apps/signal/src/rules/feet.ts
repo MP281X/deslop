@@ -222,6 +222,7 @@ export class Feet {
 	}
 
 	private follow(act: Act) {
+		if (this.body.dead && act.def.lying && act.t > 0.45) return
 		const left = this.left.since > 0.05 ? this.left.strain(act) : 0
 		const right = this.right.since > 0.05 ? this.right.strain(act) : 0
 		const worst = right > left ? this.right : this.left

@@ -430,10 +430,68 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 	return {features, fight, i, j, rings, roads, site: undefined, walls: Array.flatMap(features, courses)}
 }
 
+// Two stable hook addresses per field. Natural holds are not rendered as
+// hardware: the sign sits on the existing crown, parapet or break of slope.
+function holds(map: Watershed, cell: Field) {
+	if (Array.isReadonlyArrayNonEmpty(cell.rings)) return cell.rings
+	const targets = Array.getSomes([
+		Array.findFirst(cell.walls, wall => {
+			if (wall.name !== 'ruin' && wall.name !== 'tower' && wall.name !== 'arcade') return Option.none()
+			const x: number = wall.centre.x
+			const z: number = wall.centre.z
+			if (
+				wall.y1 < Number.increment(map.read(x, z, 'bed')) ||
+				Array.some(cell.walls, other => other.y1 > wall.y1 && other.covers(x, z))
+			) {
+				return Option.none()
+			}
+			const out = wall.axes[2]
+			return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
+		}),
+		// A dry lip with a level landing and at least three metres of relief.
+		Array.findFirst([10, 20, 30], dx => {
+			const x = cell.i * FIELD + dx
+			const z = cell.j * FIELD + 20
+			const y = map.read(x, z, 'bed')
+			return Array.findFirst(AXES, pair => {
+				const [u, v] = pair
+				if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) return Option.none()
+				const out = new Vec(u, 0, v)
+				const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
+				return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
+			})
+		})
+	])
+	const trees = pipe(
+		cell.walls,
+		Array.filter(tree => tree.radius > 0 && tree.y1 - tree.y0 >= 7),
+		Array.take(2 - targets.length)
+	)
+	return [
+		...targets,
+		...Array.map(trees, (tree, k) => {
+			// Stop beside the trunk under a high limb, then vault clear.
+			const out = new Vec(k === 0 ? 1 : -1, 0, 0)
+			const x = tree.centre.x + out.x * 1.35
+			const z: number = tree.centre.z
+			return {at: gripOn(tree, out), out, to: new Vec(x, tree.y1 - 3, z)}
+		})
+	]
+}
+
+function residue(i: number) {
+	return ((i % 8) + 8) % 8
+}
+
+function addressedCell(value: number, index: number) {
+	const low = Math.floor((value - RING_SEARCH) / FIELD)
+	return low + residue(index - low)
+}
+
 export class Country {
 	readonly map: Watershed
 
-	private readonly fields: Field[] = []
+	private readonly fields: (Field & {readonly holds: readonly IronRing[]})[] = []
 	constructor(shore: (x: number, z: number) => number, seed = WORLD_SEED) {
 		this.map = new Watershed(seed, shore)
 	}
@@ -441,20 +499,26 @@ export class Country {
 		const key = ((Math.imul(i, 37) + j) % 1024) + 1024
 		const found = this.fields[key]
 		if (found?.i === i && found.j === j) return found
-		const fresh = field(this.map, i, j, this.map.roads.field(i, j))
+		const cell = field(this.map, i, j, this.map.roads.field(i, j))
+		const fresh = {...cell, holds: holds(this.map, cell)}
 		this.fields[key] = fresh
 		return fresh
 	}
 	// The wire carries one byte. Absolute field residues (rather than
 	// discovery order) keep the target stable across a border and replay.
-	// Within rope range only one of each 4x4 residue can ever be seen.
+	// Within rope range only one of each 8x8 residue can ever be seen.
 	ringsNear(x: number, z: number) {
 		return Array.flatMap(Array.range(Math.floor((x - RING_SEARCH) / FIELD), Math.floor((x + RING_SEARCH) / FIELD)), i =>
 			Array.flatMap(Array.range(Math.floor((z - RING_SEARCH) / FIELD), Math.floor((z + RING_SEARCH) / FIELD)), j => {
-				const slot = (((i % 4) + 4) % 4) * 4 + (((j % 4) + 4) % 4)
-				return Array.map(this.field(i, j).rings, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
+				const slot = residue(i) * 8 + residue(j)
+				return Array.map(this.field(i, j).holds, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
 			})
 		)
+	}
+	// Resolve a wire address without enumerating every candidate again.
+	hold(x: number, z: number, nth: number) {
+		const slot = Math.floor((nth - FIELD_RINGS) / 2)
+		return this.field(addressedCell(x, Math.floor(slot / 8)), addressedCell(z, slot % 8)).holds[nth % 2]
 	}
 	// Packed country keys start at 2, above the landmark slots.
 	// The packed cell, not a resident array index, survives eviction and replay.

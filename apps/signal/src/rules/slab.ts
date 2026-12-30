@@ -98,11 +98,26 @@ export class Slab extends Blade {
 		this.held.set(this.body.bearing.now.grip).turn(this.body.bearing.heading).add(this.body.place)
 		this.held.y += this.body.alt + this.body.ground.ride
 		this.loose = this.body.dead ? smooth(this.body.act.t, 0.1, 0.39) : 0
+		if (this.body.act.def.lying && this.body.ground.along > 0.002) {
+			const tilt = this.body.ground.slopeTilt
+			const y = this.body.place.y + this.body.ground.ride
+			this.held
+				.put(this.held.x - this.body.place.x, this.held.y - y, this.held.z - this.body.place.z)
+				.turn(tilt)
+				.put(this.held.x + this.body.place.x, this.held.y + y, this.held.z + this.body.place.z)
+			this.turn.product(tilt, this.turn)
+		}
 		this.slide()
 		rig.root()
 		this.support()
 		this.reachFor()
-		if (!this.body.first) this.ease(dt)
+		this.support()
+		this.held.y = larger(this.held.y, this.floor)
+		if (!this.body.first) {
+			this.ease(dt)
+			this.support()
+			this.held.y = larger(this.held.y, this.floor)
+		}
 		if (Array.isReadonlyArrayNonEmpty(this.solids)) this.guide()
 		this.take()
 		this.openUp()
@@ -129,13 +144,18 @@ export class Slab extends Blade {
 
 	// None of its corners goes into the ground.
 	private support() {
+		const margin = 0.015 / this.body.rig.normal.y
 		this.floor = Array.reduce(SIDES, -Infinity, (most, x) =>
-			Array.reduce(SIDES, most, (high, y) => {
-				const front = this.spot.put(x * 1.04, y * 1.42, 0.36).turn(this.turn)
-				const back = this.at.put(x * 1.04, y * 1.42, -0.19).turn(this.turn)
-				const low = this.body.ground.beneath(this.held.x + front.x, this.held.z + front.z)
-				return larger(high, low - smaller(front.y, back.y) + 0.015)
-			})
+			Array.reduce(SIDES, most, (high, y) =>
+				Array.reduce([-0.19, 0.36] as const, high, (top, z) => {
+					const corner = this.spot.put(x * 1.04, y * 1.42, z).turn(this.turn)
+					const wx = this.held.x + corner.x
+					const wz = this.held.z + corner.z
+					const ground = this.body.ground.beneath(wx, wz)
+					const low = this.body.rig.lies ? larger(ground, this.body.rig.low(this.at.put(wx, 0, wz))) : ground
+					return larger(top, low - corner.y + margin)
+				})
+			)
 		)
 	}
 
@@ -235,13 +255,17 @@ export class Slab extends Blade {
 	// Dead hands fall away to the ground.
 	private openUp() {
 		if (this.loose === 0) return
+		const clearance = 0.19 / this.body.rig.normal.y
 		for (const arm of this.body.rig.arms) {
 			this.at
 				.put(arm.side === 1 ? 0.53 : -0.55, -1.28, 1.02)
 				.turn(this.body.bearing.heading)
 				.add(arm.origin)
-			this.at.y = larger(this.at.y, this.body.ground.beneath(this.at.x, this.at.z) + 0.19)
+			const targetFloor = larger(this.body.ground.beneath(this.at.x, this.at.z), this.body.rig.low(this.at))
+			this.at.y = larger(this.at.y, targetFloor + clearance)
 			arm.grip.between(arm.grip, this.at, this.loose)
+			const gripFloor = larger(this.body.ground.beneath(arm.grip.x, arm.grip.z), this.body.rig.low(arm.grip))
+			arm.grip.y = larger(arm.grip.y, gripFloor + clearance)
 		}
 	}
 

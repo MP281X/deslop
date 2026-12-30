@@ -257,11 +257,12 @@ export class Blade {
 
 	// A claw lies as the hand does, and stays above the ground with it.
 	private clawUp() {
+		const margin = 0.025 / this.body.rig.normal.y
 		for (const _ of THRICE) {
 			const tip = this.body.rig.weapon.point(this.a, 0, this.size.to, 0)
 			const low = this.body.rig.lies ? this.body.rig.low(tip) : this.body.ground.under(tip.x, tip.z)
-			if (low + 0.025 <= tip.y) return
-			this.held.y += low + 0.025 - tip.y
+			if (low + margin <= tip.y) return
+			this.held.y += low + margin - tip.y
 			this.hold(0)
 		}
 	}
@@ -427,13 +428,22 @@ export class Blade {
 	}
 
 	private low(place: Vec) {
-		return this.body.rig.low(place) + 0.035 * this.body.k
+		return this.body.rig.low(place) + (0.035 * this.body.k) / this.body.rig.normal.y
 	}
 
 	// Dead hands open: the weapon falls beside him, on its own two ends, and the arms go to the ground.
 	drop(dt: number) {
 		this.body.rig.chest.point(this.yoke, 0, this.body.rig.build.shoulderY, 0)
 		this.yokeBefore.set(this.yoke)
+		if (!this.size.claw) this.dropWeapon(dt)
+		else if (!this.dropped) this.letGo()
+		this.gripSpeed.put(0, 0, 0)
+		this.spin.put(0, 0, 0)
+		this.body.feet.stand(dt)
+		this.openHands(dt)
+	}
+
+	private dropWeapon(dt: number) {
 		this.point()
 		if (!this.dropped) this.letGo()
 		this.a.sum(this.held, this.line, this.size.end)
@@ -450,10 +460,6 @@ export class Blade {
 		this.land(this.b, this.wasB, this.fallB, dt)
 		this.roll(dt)
 		this.held.sum(this.a, this.line, -this.size.end)
-		this.gripSpeed.put(0, 0, 0)
-		this.spin.put(0, 0, 0)
-		this.body.feet.stand(dt)
-		this.openHands(dt)
 	}
 
 	// Off the body, as long as it is, and not under the ground.
@@ -499,7 +505,8 @@ export class Blade {
 		if (s > 1e-6) this.rotate(this.across.scale(exactAtan2(s, this.normal.dot(this.line)) / s))
 		if (this.a.y < 0.2 + this.body.rig.low(this.a) || this.b.y < 0.2 + this.body.rig.low(this.b)) {
 			this.normal.put(1, 0, 0).turn(this.turn)
-			this.across.put(0, this.normal.y < 0 ? -1 : 1, 0)
+			const sign = this.normal.dot(this.body.rig.normal) < 0 ? -1 : 1
+			this.across.scaled(this.body.rig.normal, sign)
 			this.across.add(this.line, -this.across.dot(this.line)).unit()
 			this.normal.cross(this.normal, this.across)
 			this.rotate(this.across.scaled(this.line, this.normal.dot(this.line) * (1 - exactExp(-dt * 9))))
@@ -512,19 +519,26 @@ export class Blade {
 		this.body.rig.lies = true
 		this.body.rig.root()
 		const far = (size.arm + size.fore) * 0.96 + size.hand * 0.7
+		const clearance = (0.13 * this.body.k) / this.body.rig.normal.y
 		for (const arm of this.body.rig.arms) {
 			const palm = this.palms[arm.side === 1 ? 0 : 1]
 			const [x, y, z] = this.body.act.def.hands[arm.side === 1 ? 0 : 1]
 			this.body.rig.chest.point(this.a, arm.side * x * this.body.k, y * this.body.k, z * this.body.k)
-			this.a.y = smaller(this.a.y, 0.13 * this.body.k + this.body.rig.low(this.a))
+			this.a.y = smaller(this.a.y, clearance + this.body.rig.low(this.a))
 			palm.between(palm, this.a, 1 - exactExp(-dt * 9))
 			const distance = palm.distance(arm.origin)
 			if (distance > far) palm.between(arm.origin, palm, far / distance)
-			palm.y = larger(palm.y, 0.13 * this.body.k + this.body.rig.low(palm))
+			palm.y = larger(palm.y, clearance + this.body.rig.low(palm))
 			arm.grip.set(palm)
 			arm.reachOut()
 		}
+		if (this.size.claw) this.held.set(this.body.rig.arms[1].grip)
 		this.grasp(dt)
+		if (this.size.claw) {
+			this.turn.set(this.body.rig.weapon.turn)
+			this.clawUp()
+			this.turn.set(this.body.rig.weapon.turn)
+		}
 		this.grip.difference(this.held, this.yokeBefore)
 		this.lay()
 		this.tipSpeed.put(0, 0, 0)

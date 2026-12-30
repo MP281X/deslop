@@ -1,5 +1,5 @@
 // The ground under a body. `place.y` is the floor under him, `alt` how far above it his feet are.
-import {Array, Tuple} from 'effect'
+import {Array, Predicate, Tuple} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin, exactTan} from './exact.ts'
@@ -147,16 +147,23 @@ export class Ground {
 		return floor < this.land.water(x, z) - WADE ? -Infinity : floor
 	}
 
+	// Expected slope height at (x, z) along the fitted plane under the body.
+	private slopeAt(x: number, z: number) {
+		return this.body.place.y + this.rail.x * (x - this.body.place.x) + this.rail.z * (z - this.body.place.z)
+	}
+
 	// The ground under a point far out, up a slope too.
 	beneath(x: number, z: number) {
-		const floor = this.height(x, z, this.body.place.y + 0.9)
-		return Math.abs(floor - this.body.place.y) < 2 ? floor : this.under(x, z)
+		const ref = larger(this.body.place.y, this.slopeAt(x, z))
+		const floor = this.height(x, z, ref + 0.9)
+		return Math.abs(floor - ref) < 2 ? floor : this.under(x, z)
 	}
 
 	// Seen from where he stands.
 	under(x: number, z: number) {
-		const floor = this.height(x, z, this.body.place.y)
-		if (floor === Infinity) return this.body.place.y
+		const ref = larger(this.body.place.y, this.slopeAt(x, z))
+		const floor = this.height(x, z, ref)
+		if (floor === Infinity) return ref
 		return floor === -Infinity ? this.body.place.y - DEEP : floor
 	}
 
@@ -496,30 +503,41 @@ export class Ground {
 		return steep
 	}
 
+	get slopeTilt() {
+		return this.tilt
+	}
+
 	// Lying, he lies along the slope and on the edges of the steps.
 	incline(dt: number, hips: Vec, turns: readonly Quat[]) {
-		const lies = this.body.act.def.lying ? 1 : 0
-		const share = 1 - exactExp(-dt * 9)
+		const y = this.body.place.y + this.ride
+		const h = (hips.y - y) / this.body.k
+		const chest = turns[1]
+		const upY = Predicate.isUndefined(chest) ? 1 : 1 - 2 * (chest.x * chest.x + chest.z * chest.z)
+		const collapse = larger(smooth(h, 0.72, 0.22), smooth(1 - Math.abs(upY), 0.15, 0.68))
+		const lies = this.lyingShare(collapse)
+		const share = 1 - exactExp(-dt * (this.body.dead ? 12 : 9))
 		this.along += (lies - this.along) * share
-		if (lies === 1) this.edge += (this.bump() - this.edge) * share
+		if (this.body.act.def.lying) this.edge += (this.bump() - this.edge) * share
 		const up = this.body.alt > 0 ? 0 : this.edge * this.along
-		this.body.rig.slope.x = this.rail.x
-		this.body.rig.slope.z = this.rail.z
-		this.body.rig.slope.atX = this.body.place.x
-		this.body.rig.slope.atZ = this.body.place.z
-		this.body.rig.ground = this.body.place.y + this.ride + up
+		this.body.rig.setGround(larger(y, this.mean) + up, this.rail.x, this.rail.z, this.body.place.x, this.body.place.z)
 		const steep = exactHypot(this.rail.x, this.rail.z)
 		const angle = (exactAtan2(steep, 1) * this.along) / 2
 		if (angle < 0.002) {
+			this.tilt.put(0, 0, 0, 1)
 			hips.put(hips.x, hips.y + up, hips.z)
 			return
 		}
 		const s = exactSin(angle) / steep
-		const y = this.body.place.y + this.ride
 		this.tilt.put(this.rail.z * -s, 0, this.rail.x * s, exactCos(angle))
 		hips.put(hips.x - this.body.place.x, hips.y - y, hips.z - this.body.place.z).turn(this.tilt)
 		hips.put(hips.x + this.body.place.x, hips.y + (y + up), hips.z + this.body.place.z)
 		for (const turn of turns) turn.product(this.tilt, turn)
+	}
+
+	private lyingShare(collapse: number) {
+		if (!this.body.act.def.lying) return 0
+		if (!this.body.dead) return 1
+		return larger(this.along, collapse)
 	}
 
 	// How far the edges of steps and stones stand out of the slope under him.
@@ -663,6 +681,7 @@ export class Ground {
 	// body. Only its feet, never that floor, can touch the surface of the sea.
 	shore(dt: number) {
 		const body: Body = this.body
+		if (body.dead && body.kind.foe) return
 
 		if (body.contact.trapped) {
 			this.returnToLand()
@@ -671,11 +690,7 @@ export class Ground {
 		const sea = this.land.water(body.place.x, body.place.z)
 		if (body.alt <= 0 && body.place.y > sea + 0.08) {
 			this.adrift = 0
-			this.firm -= dt
-			if (this.firm <= 0) {
-				this.firm = 0.055
-				if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
-			}
+			this.rememberShore(dt)
 			return
 		}
 		// Shallow wadeable water (up to WADE = 0.85 m deep): keep walking/jumping without triggering deep-sea rescue.
@@ -694,6 +709,15 @@ export class Ground {
 			this.returnToLand()
 		} else if (this.adrift >= 0.69) {
 			this.returnToLand()
+		}
+	}
+
+	private rememberShore(dt: number) {
+		const body = this.body
+		this.firm -= dt
+		if (this.firm <= 0) {
+			this.firm = 0.055
+			if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
 		}
 	}
 
@@ -795,8 +819,10 @@ export class Ground {
 		this.body.rollBuffered = false
 		this.body.velocity.put(0, 0, 0)
 		this.body.gain.put(0, 0, 0)
-		this.body.act = this.body.idle
-		this.body.feet.mode = 'stand'
+		if (!this.body.dead) {
+			this.body.act = this.body.idle
+			this.body.feet.mode = 'stand'
+		}
 		this.settle()
 		this.body.tell('back', this.body.place, 1)
 	}
@@ -821,8 +847,9 @@ export class Ground {
 	}
 
 	private near(x: number, z: number) {
-		const floor = this.height(x, z, this.body.place.y + 0.3)
-		return floor > this.body.place.y - DROP - 0.45 && floor < Infinity ? floor : -Infinity
+		const ref = this.slopeAt(x, z)
+		const floor = this.height(x, z, larger(this.body.place.y, ref) + 0.3)
+		return floor > smaller(this.body.place.y, ref) - DROP - 0.45 && floor < Infinity ? floor : -Infinity
 	}
 
 	// Where a foot will stand: flat on one tread, or turned with the slope. Past an edge it stays on this side.
@@ -874,8 +901,19 @@ export class Ground {
 
 	// The tread a standing foot is on, looked for from as high up as the aim does.
 	sole(foot: Foot) {
-		const floor = this.height(foot.ball.x, foot.ball.z, this.body.place.y + 0.3)
-		return floor < 1e6 && floor > this.body.place.y - DROP - 0.45 ? floor : foot.ball.y
+		const ref = this.slopeAt(foot.ball.x, foot.ball.z)
+		const floor = this.height(foot.ball.x, foot.ball.z, larger(this.body.place.y, ref) + 0.3)
+		return floor < 1e6 && floor > smaller(this.body.place.y, ref) - DROP - 0.45 ? floor : foot.ball.y
+	}
+
+	// Keep a sliding lying foot aligned to the ground slope.
+	align(foot: Foot, dt: number) {
+		const s = exactSin(foot.yaw)
+		const c = exactCos(foot.yaw)
+		const along = this.rail.x * s + this.rail.z * c
+		const across = this.rail.x * c - this.rail.z * s
+		const pitch = exactAtan2(-along, 1)
+		foot.level(pitch, exactAtan2(across * exactCos(pitch), 1), dt)
 	}
 
 	// How high an ankle has to be here for heel, ball and toe to be over every tread, those it is coming to as well.
@@ -912,7 +950,7 @@ export class Ground {
 	}
 
 	private rest(x: number, z: number, held: {readonly by: number; readonly up: number}) {
-		const floor = this.height(x, z, this.body.place.y + 0.4)
+		const floor = this.height(x, z, larger(this.body.place.y, this.slopeAt(x, z)) + 0.4)
 		if (floor < 1e6) this.lift = larger(this.lift, floor + held.up - held.by)
 	}
 

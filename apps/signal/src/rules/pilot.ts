@@ -368,6 +368,7 @@ export class Pilot {
 		this.hurry(long)
 		const pace = this.pace(long)
 		if (long > 0.05) this.me.want.put((this.input.x / long) * pace, 0, (this.input.z / long) * pace)
+		else if (this.me.hook.coasts) this.me.want.set(this.me.velocity)
 		else this.me.want.put(0, 0, 0)
 		this.carryOn(now, long)
 		if (!this.me.act.on) {

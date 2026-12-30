@@ -20,8 +20,8 @@ import {ACTORS, FRIENDS, RINGS, SPRINT_SPEED} from './wire.ts'
 const PATIENCE = 1.5
 // Metres a second when he stands again, and full sprint carry off an iron ring.
 const LAST = 3
-// Seconds before ring arrival in which a jump press buffers a lip point-launch vault.
-const LAUNCH_WINDOW = 0.28
+// Seconds of hands-free momentum after the vault.
+const COAST = 0.48
 // Metres a second squared until he is that fast, and in a turn: the picture follows him, thrown about less than by a dash.
 const GROWS = 120
 // Metres a second squared until he stands.
@@ -42,7 +42,10 @@ const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 // Seconds until the hook bites.
 export const OUT = 0.045
 // Metres a second at most.
-export const HOOK_SPEED = 28
+export const HOOK_SPEED = 64
+function zipSpeed(length: number) {
+	return clamp(28 + (length - 40) * 0.4, 28, HOOK_SPEED)
+}
 
 export class Hook {
 	// How far the left arm has gone to the rope, and how far the hook has flown.
@@ -58,8 +61,8 @@ export class Hook {
 	private readonly land: Land
 	// He lies there and is drawn as he lies.
 	private limp = false
-	// Seconds remaining for a buffered ring-lip point-launch vault.
-	private launchTimer = 0
+	// Arm on jump. The clock starts on release, never while braking into the lip.
+	private coastTime = 0
 	private readonly other: (slot: number) => Option.Option<Fighter>
 	// It has bitten.
 	private out = false
@@ -139,14 +142,16 @@ export class Hook {
 		return this.fighter.act.hauls && !this.out
 	}
 
-	// A flight to a ring is not left: beside its landing there may be no way back.
+	// Only a fixed hold can be vaulted off.
 	get fixed() {
 		return this.fighter.act.hauls && this.who >= RINGS
 	}
 
-	// Buffer a lip point-launch vault during a ring grapple.
+	// Jump releases a long pull early; near the lip, buffer it through landing.
 	queueLaunch() {
-		if (this.fixed) this.launchTimer = LAUNCH_WINDOW
+		if (!this.fixed) return
+		this.coastTime = COAST
+		if (this.out && this.left > 8) this.arrive()
 	}
 
 	private get left() {
@@ -165,17 +170,15 @@ export class Hook {
 	// Whether it can be thrown there now; with some slack, whether it still holds. It leaves behind the way there, or the way from there to him.
 	reaches(who: number, slack = 0) {
 		const here = this.here()
-		this.passage.gather(here)
 		if (who >= RINGS) return this.reachesRing(who - RINGS, here, slack)
 		return Option.exists(this.other(who), one => {
 			const far = exactHypot(one.place.x - here.x, one.place.y - here.y, one.place.z - here.z)
 			if (one === this.fighter || one.hook.taut || one.hook.towed || (one.dead && one.kind.foe)) return false
-			if (
-				!Number.between(far, {maximum: ROPE.prey + slack, minimum: ROPE.least}) ||
-				(slack === 0 && !this.passage.sees(here, one.rig.chest.at))
-			) {
+			if (!Number.between(far, {maximum: (one.kind.foe ? ROPE.prey : ROPE.friend) + slack, minimum: ROPE.least})) {
 				return false
 			}
+			this.passage.gather(here, one.place)
+			if (!this.passage.sees(here, one.rig.chest.at)) return false
 			if (!one.kind.foe) return this.besides(one)
 			const flat = larger(0.01, exactHypot(here.x - one.place.x, here.z - one.place.z))
 			const x = (here.x - one.place.x) / flat
@@ -195,8 +198,8 @@ export class Hook {
 
 	private ring(nth: number) {
 		if (nth < FIELD_RINGS) return this.land.rings[nth]
-		const nearby = Option.getOrUndefined(this.land.country)?.ringsNear(this.fighter.place.x, this.fighter.place.z) ?? []
-		return Option.getOrUndefined(Array.findFirst(nearby, entry => entry.nth === nth))?.ring
+		if (nth >= FIELD_RINGS + 128) return undefined
+		return Option.getOrUndefined(this.land.country)?.hold(this.fighter.place.x, this.fighter.place.z, nth)
 	}
 
 	private reachesRing(nth: number, here: Vec, slack: number) {
@@ -204,12 +207,11 @@ export class Hook {
 		if (Predicate.isUndefined(ring)) return false
 		this.goal.set(ring.to)
 		const far = shoulderOf(here, this.spot).distance(ring.at)
+		if (far <= ROPE.least || far > ROPE.ring + slack) return false
+		this.passage.gather(here, ring.to)
 		return (
-			(here.x - ring.at.x) * ring.out.x + (here.z - ring.at.z) * ring.out.z > 0.4 &&
-			far > ROPE.least &&
-			far < ROPE.ring + slack &&
+			(ring.out.length() === 0 || (here.x - ring.at.x) * ring.out.x + (here.z - ring.at.z) * ring.out.z > 0.4) &&
 			this.passage.sees(here, ring.at) &&
-			(nth < FIELD_RINGS || Option.exists(this.land.country, country => country.map.clears(this.spot, ring.at, 0))) &&
 			this.passage.leads(here, ring.to)
 		)
 	}
@@ -251,6 +253,7 @@ export class Hook {
 	}
 
 	fire(who: number) {
+		this.coastTime = 0
 		this.by = -1
 		this.who = who
 		this.since = 0
@@ -289,11 +292,17 @@ export class Hook {
 		this.who = -1
 		this.by = -1
 		this.limp = false
-		this.launchTimer = 0
+		this.coastTime = 0
+	}
+
+	// A neutral stick coasts through the vault instead of braking in mid-air.
+	get coasts() {
+		return this.coastTime > 0 && this.fighter.act.name === 'leap'
 	}
 
 	// On his feet: his arm goes with the rope while somebody comes, and what the flight did to his body fades.
 	rest(dt: number) {
+		this.coastTime = this.coasts ? larger(0, this.coastTime - dt) : 0
 		const share = exactExp(-dt * 12)
 		this.tilt.scale(share)
 		this.tiltSpeed.scale(share)
@@ -378,7 +387,6 @@ export class Hook {
 	travel(dt: number) {
 		const act: Act = this.fighter.act
 		act.t += dt
-		if (this.launchTimer > 0) this.launchTimer = larger(0, this.launchTimer - dt)
 		this.fighter.hang(dt)
 		if (act.hauls) this.arm = 1 - (1 - this.arm) * exactExp(-dt * 48)
 		else this.hold(this.by)
@@ -488,7 +496,7 @@ export class Hook {
 		this.set(this.passage, this.goal)
 		const way = this.spot.difference(this.passage.bend, this.passage.from).unit()
 		const v: Vec = this.fighter.velocity
-		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, HOOK_SPEED)
+		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, zipSpeed(this.course.all))
 		if (this.fighter.alt <= 0) {
 			this.fighter.alt = 0.001
 			this.fighter.tell('jump', this.fighter.place, 1)
@@ -498,12 +506,13 @@ export class Hook {
 
 	// One step along the curve: evenly faster, evenly slower, and no faster than its tightest turn is comfortable.
 	private advance(dt: number) {
-		const endSpeed =
-			this.fixed && (exactHypot(this.fighter.want.x, this.fighter.want.z) > 0.3 || this.launchTimer > 0)
-				? SPRINT_SPEED
-				: LAST
+		const carry = this.coastTime > 0 ? 18 : SPRINT_SPEED
+		const endSpeed = this.fixed ? carry : LAST
 		this.speed = smaller(
-			smaller(smaller(HOOK_SPEED, Math.sqrt(GROWS / larger(this.course.tight, 1e-6))), this.speed + GROWS * dt),
+			smaller(
+				smaller(zipSpeed(this.course.all), Math.sqrt(GROWS / larger(this.course.tight, 1e-6))),
+				this.speed + GROWS * dt
+			),
 			Math.sqrt(endSpeed * endSpeed + 2 * BRAKE * larger(0, this.left))
 		)
 		return this.course.move(smaller(this.left, this.speed * dt), this.spot)
@@ -530,22 +539,23 @@ export class Hook {
 	}
 
 	// Follow the rope out over the lip, with at most the same redirect as a running jump.
-	private flow(wish: number) {
+	private flow(options: {readonly launch: boolean}) {
+		const wish = exactHypot(this.fighter.want.x, this.fighter.want.z)
 		const v = this.fighter.velocity
 		const flight = this.flat > 0.2 ? exactAtan2(v.x, v.z) : this.fighter.yaw
 		const turn = wish > 0.3 ? wrap(exactAtan2(this.fighter.want.x, this.fighter.want.z) - flight) : 0
 		const heading = flight + clamp(turn, -MAX_JUMP_REDIRECT, MAX_JUMP_REDIRECT)
 		this.fighter.hurry = 1
 		this.fighter.sprint = larger(this.fighter.sprint, 0.7)
-		v.x = exactSin(heading) * SPRINT_SPEED
-		v.z = exactCos(heading) * SPRINT_SPEED
+		const carry = options.launch ? clamp(this.speed, SPRINT_SPEED, 18) : SPRINT_SPEED
+		v.x = exactSin(heading) * carry
+		v.z = exactCos(heading) * carry
 	}
 
 	private arrive() {
-		const wish = exactHypot(this.fighter.want.x, this.fighter.want.z)
-		const launch = this.fixed && this.launchTimer > 0
+		const launch = this.fixed && (this.coastTime > 0 || this.fighter.alt > 0.4)
 		const opens = this.by >= 0 && this.fighter.kind.foe
-		if (launch || (this.fixed && wish > 0.3)) this.flow(wish)
+		if (this.fixed) this.flow({launch})
 		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
 		else this.fighter.velocity.scale(LAST / larger(LAST, this.flat))
 		this.fighter.gain.put(0, 0, 0)
@@ -564,6 +574,7 @@ export class Hook {
 		}
 		this.fighter.ground.alight()
 		this.drop()
+		if (launch) this.coastTime = COAST
 		if (opens) this.fighter.start('broken')
 	}
 
@@ -628,7 +639,7 @@ export class Hook {
 	keep(tape: Tape) {
 		this.arm = tape.num(this.arm)
 		this.by = tape.num(this.by)
-		this.launchTimer = tape.num(this.launchTimer)
+		this.coastTime = tape.num(this.coastTime)
 		this.since = tape.num(this.since)
 		this.speed = tape.num(this.speed)
 		this.tip = tape.num(this.tip)

@@ -11,7 +11,7 @@ import type {FigureMesh} from '#figure/unpack.ts'
 import {f32} from '#rules/math.ts'
 
 // Rows of four numbers before the colours in a body's state.
-export const TONES = 241
+export const TONES = 242
 export const RIBBONS = 11
 export const BAND_WORDS = 8 * 64
 // Pass the segment count in the high bits of vertex_index, so all levels
@@ -342,6 +342,7 @@ export class FigureSlot {
 		this.on = pose.ink < 0.985
 		this.sinks = pose.ink >= 0.42
 		this.words.set(pose.pieces, 0)
+		this.words.set(pose.plane, Number.decrement(TONES) * 4)
 		this.words[TONES * 4 + 19] = pose.light
 		this.dye(pose)
 		this.drape(pose)

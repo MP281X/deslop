@@ -1,6 +1,7 @@
 // A free way through the air from one place to another, and whether anything stands before a rope.
 import {Array, Number, Option} from 'effect'
 
+import {exactHypot} from './exact.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
 import {Cut, Way} from './solid.ts'
@@ -11,9 +12,9 @@ import {Vec} from './vector.ts'
 const WIDE = 0.345
 const TALL = 1.85
 // Include throw latency and the bank behind a ring in the terrain and wall search.
-export const ROPE = {least: 3, prey: 30, ring: 38, slack: 1.5} as const
+export const ROPE = {friend: 30, least: 3, prey: 100, ring: 135, slack: 1.5} as const
 export const RING_SEARCH = ROPE.ring + ROPE.slack
-const ROUND = RING_SEARCH + 3
+
 // What bends the way, one after the other: at which share of it, from its lower end, how far over its upper one, and how
 // far aside for every metre of it. A low arch, a little round what stands before him, or steeply up first and over the
 // edge.
@@ -48,8 +49,11 @@ export class Passage {
 		this.land = land
 	}
 
-	gather(at: Vec) {
-		this.close = this.land.near(at.x, at.z, ROUND)
+	gather(at: Vec, to = at) {
+		// All bends lie within 0.6 lengths of the midpoint. Include the
+		// landing offset without sweeping an entire 280 m square per aim.
+		const radius = 0.6 * at.distance(to) + 6
+		this.close = this.land.near((at.x + to.x) / 2, (at.z + to.z) / 2, radius)
 	}
 
 	// Nothing stands between his shoulder and what he throws at.
@@ -59,7 +63,10 @@ export class Passage {
 	}
 
 	clear(from: Vec, at: Vec) {
-		return !Array.some(this.close, solid => this.cut.through(solid, from, at, 0.02))
+		return (
+			!Array.some(this.close, solid => this.cut.through(solid, from, at, 0.02)) &&
+			!Option.exists(this.land.country, country => !country.map.clears(from, at, 0))
+		)
 	}
 
 	// The first bend that gets a body there.
@@ -69,7 +76,11 @@ export class Passage {
 		return Array.some(BENDS, by => {
 			const x = high.x - low.x
 			const z = high.z - low.z
-			this.tried.put(low.x + x * by.share + z * by.aside, high.y + by.up, low.z + z * by.share - x * by.aside)
+			this.tried.put(
+				low.x + x * by.share + z * by.aside,
+				high.y + by.up + larger(0, exactHypot(x, z) - 40) * 0.09,
+				low.z + z * by.share - x * by.aside
+			)
 			return this.free(from, to)
 		})
 	}

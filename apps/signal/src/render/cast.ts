@@ -59,7 +59,8 @@ export type ActorPose = {
 	light: number
 	// Of an arm that is only drawn: how its line trembles, how much paper is round it, and where its bone is across and ahead.
 	line: Option.Option<readonly [number, number, number, number]>
-	readonly pieces: Float32Array<ArrayBuffer>
+	readonly pieces: Float32Array
+	readonly plane: Float32Array<ArrayBuffer>
 	readonly ribbons: RibbonPose[]
 	soaked: number
 	// Of a sheet: how far it is torn open, a 1, and the seconds its fire has burnt.

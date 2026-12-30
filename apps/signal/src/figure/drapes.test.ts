@@ -5,11 +5,13 @@ import {Array, Function, Number, Option, Record} from 'effect'
 import {Drapes} from './drapes.ts'
 import {HERO_LOOK} from './looks.ts'
 
+import {ENEMY_KINDS} from '#rules/body.ts'
+import {exactCos, exactSin, exactTan} from '#rules/exact.ts'
 import {Game} from '#rules/game.ts'
-import {createTestLand, ironRing} from '#rules/land.ts'
+import {STEP_HEIGHT, createTestLand, ironRing} from '#rules/land.ts'
 import {f32, forRange} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-import {ActorInput, HZ, RINGS, RUN, Word} from '#rules/wire.ts'
+import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word} from '#rules/wire.ts'
 
 it('pins each seam to its drawn piece even when the solver skips a picture', () => {
 	const game = new Game(createTestLand())
@@ -132,4 +134,63 @@ it('lays loose bands on the hills he runs over, never through them', () => {
 			})
 		}
 	})
+})
+
+it('keeps dying enemy cloth and paper grounded on a 25-degree slope', () => {
+	const slopeTan = exactTan((25 * Math.PI) / 180)
+	const cosSlope = exactCos((25 * Math.PI) / 180)
+	function slopeHeight(_x: number, z: number) {
+		return z * slopeTan
+	}
+	const land = {
+		...createTestLand(),
+		floor: (x: number, z: number, y: number) => {
+			const base = slopeHeight(x, z)
+			return base > y + STEP_HEIGHT ? Infinity : base
+		},
+		ground: slopeHeight,
+		near: () => [],
+		slick: Function.constFalse,
+		water: () => -Infinity
+	}
+	const shift = new Vec()
+	for (const kindIdx of Array.range(0, Number.decrement(ENEMY_KINDS.length))) {
+		const kind = ENEMY_KINDS[kindIdx] ?? ENEMY_KINDS[0]
+		const game = new Game(land)
+		game.m.manner = 'still'
+		game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
+		game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: Math.PI, z: 0}), {ground: 0, kind: kindIdx})
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+		const drapes = new Drapes(foe)
+		const input = new ActorInput()
+		forRange(0, 30, () => {
+			game.step([input])
+			drapes.advance(1 / HZ, 1 / HZ, {pressure: 0.2, time: foe.time})
+		})
+		foe.hp = 0
+		foe.suffer({
+			as: Option.none(),
+			dir: new Vec(exactSin(Math.PI), 0, exactCos(Math.PI)),
+			height: 0.6,
+			power: 4.5,
+			share: 1,
+			side: 1,
+			up: 0,
+			wear: 30
+		})
+		const lowest = {cloth: Infinity}
+		forRange(0, Number.round(1.8 * HZ, 0), () => {
+			game.step([input])
+			drapes.advance(1 / HZ, 1 / HZ, {pressure: 0.2, time: foe.time})
+			const pose = drapes.show(shift, {calm: false})
+			for (const points of Record.values(pose.cloth)) {
+				for (const idx of Array.range(0, Number.decrement(points.length / 3))) {
+					const j = idx * 3
+					const clearance = (f32(points, Number.increment(j)) - f32(points, j + 2) * slopeTan) * cosSlope
+					lowest.cloth = Number.min(lowest.cloth, clearance)
+				}
+			}
+		})
+		assert.isAtLeast(lowest.cloth, -0.02, `${kind.name} cloth clipped below 25-degree slope`)
+	}
 })

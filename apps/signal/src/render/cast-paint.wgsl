@@ -52,9 +52,9 @@ fn lantern(c:vec3f,w:vec3f,uv:vec2f)->vec3f{
  let tone=mix(PAPER,GRAPHITE,.41*dark);
  return stitch(c,mix(mix(tone,c,.43),GRAPHITE,ink),w);
 }
-fn painted(i:Seen)->vec4f{
+fn painted(i:Seen,a:vec4f)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
- let a=textureSample(art,artSampler,i.uv);let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
+ let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
  let v=normalize(frame.eye.xyz-i.w);
  if(m==19u){return vec4f(lantern(caged(i,v),i.w,i.uv),.08);}
  if(m==22u){return vec4f(mix(PAPER,GRAPHITE,pencil(i.uv.y*95.,0.,distance(i.w,frame.eye.xyz),seed,.82)),.14);}
@@ -110,11 +110,11 @@ fn painted(i:Seen)->vec4f{
 }
 // Keep actual cloth dyes in both media. The coverage of the mask,
 // gauntlets and each crease still comes from the original posed mesh.
-fn castSheet(w:vec3f,n:vec3f,c:vec4f,accent:bool)->Sheet{
+fn castSheet(w:vec3f,n:vec3f,c:vec4f,accent:bool,weight:f32)->Sheet{
  let value=dot(c.rgb,vec3f(.29,.54,.17));
  let crease=.38*smoothstep(.15,.55,length(vec2f(dpdx(value),dpdy(value))));
  var sheet=sketch(w,n,c.a,select(25.,26.,accent),crease,1.);
- sheet.dye=pack4x8unorm(vec4f(c.rgb,1.));
+ sheet.dye=pack4x8unorm(vec4f(c.rgb,saturate(weight)));
  return sheet;
 }
 // the sheet is a hole onto a painted place: three layers, one behind the other, in the lower half of his art. uv: 0..1 over the whole window
@@ -155,7 +155,7 @@ struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:v
 fn fire(i:Pane)->vec3f{
  return lantern(through(i.uv,i.e,i.front,i.side,i.time),i.w,i.uv);
 }
-@fragment fn paneFire(i:Pane)->Sheet{return castSheet(i.w,i.front,vec4f(fire(i),.18),true);}
+@fragment fn paneFire(i:Pane)->Sheet{return castSheet(i.w,i.front,vec4f(fire(i),.18),true,1.);}
 @fragment fn echoPane(i:Pane)->@location(0) vec4f{return vec4f(fire(i),1.);}
 // A single dye over the obstruction, without screen-door coverage.
 struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:vec3f}
@@ -169,16 +169,21 @@ struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:v
  return vec4f(i.dye*.86+vec3f(.055,.032,.018),1.)*frame.me.w;
 }
 @fragment fn figure(i:Seen)->Sheet{
- let colour=painted(i);
+ let a=textureSample(art,artSampler,i.uv);
+ let colour=painted(i,a);
  // Lift pigment continuously as another player crosses the sightline.
  // Only a fully hidden figure leaves the depth buffer.
  if(i.fade>=1.){discard;}
  let m=i.k.x&255u;
- let accent=m==2u||m==9u||m==19u||m==21u||m==28u||m==30u;
+ let cloak=m==2u||m==9u;
+ let accent=cloak||m==19u||m==21u||m==28u||m==30u;
+ // Only clean cloak dye stays accented in Ink; the ragged hem and stains stay monochrome.
+ let rim=((i.k.x>>8u)&255u)==1u;
+ let clean=select((1.-smoothstep(.44,.56,a.a))*(1.-smoothstep(.15,.45,a.b)),0.,rim);
  let dye=mix(colour,vec4f(PAPER,0.),i.fade);
- return castSheet(i.w,normalize(i.n),dye,accent);
+ return castSheet(i.w,normalize(i.n),dye,accent,select(1.,clean,cloak));
 }
-@fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i).rgb,1.);}
+@fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i,textureSample(art,artSampler,i.uv)).rgb,1.);}
 fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u],p),dot(bones[b*3u+2u],p));}
 @vertex fn crease(@location(0) s:vec3f,@location(1) e:vec3f,@location(2) n1:vec3f,@location(3) n2:vec3f,@location(4) q:vec2f,@location(5) bb:u32,@builtin(vertex_index) ix:u32)->Sweep{
  let b=bb&63u;
@@ -202,5 +207,5 @@ fn cloth(i:Band)->vec3f{
  let lip=pencil(u*128.,(1.-abs(s))/max(.001,fwidth(s)),distance(i.w,frame.eye.xyz),seed,.94);
  return mix(gouache(base,face,i.w),GRAPHITE,lip);
 }
-@fragment fn ribbonInk(i:Band)->Sheet{return castSheet(i.w,i.n,vec4f(cloth(i),.76),true);}
+@fragment fn ribbonInk(i:Band)->Sheet{return castSheet(i.w,i.n,vec4f(cloth(i),.76),true,1.);}
 @fragment fn echoBand(i:Band)->@location(0) vec4f{return vec4f(cloth(i),1.);}

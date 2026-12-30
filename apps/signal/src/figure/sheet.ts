@@ -196,6 +196,7 @@ export class Sheet extends Knots {
 			this.land(rig, 0)
 		}
 		for (const _ of PASSES) {
+			this.land(rig, 0)
 			this.gather()
 			this.shorten()
 		}
@@ -330,7 +331,7 @@ export class Sheet extends Knots {
 
 	// On the ground he stands on it rubs.
 	private land(rig: Rig, rub: number) {
-		const floor = 0.015 + rig.ground
+		const floor = 0.015 / rig.normal.y + rig.ground
 		const loop = {j: this.start}
 		while (loop.j < this.points.length) {
 			const low =

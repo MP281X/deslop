@@ -151,7 +151,7 @@ export class Paper extends Sheet {
 		if (falls) this.flatten(rig)
 		if (falls || this.body.dead) {
 			this.settled = true
-			this.settle()
+			this.settle(rig)
 		} else if (this.settled) {
 			this.clearLows()
 			this.settled = false
@@ -194,14 +194,17 @@ export class Paper extends Sheet {
 	}
 
 	// Lying, each of its points is on what is under it, steps too. What it has come to lie on it stays on.
-	private settle() {
+	private settle(rig: Rig) {
 		const falls = !this.body.dead && this.body.act.t < this.body.act.def.soars.lands
 		this.quarter = Number.increment(this.quarter) % 4
+		const margin = 0.02 / rig.normal.y
 		const loop = {i: 0}
 		while (loop.i < this.lows.length) {
 			const j = loop.i * 3
-			if (loop.i % 4 === this.quarter) {
-				const low = this.under(f32(this.points, j), f32(this.points, j + 2))
+			const x = f32(this.points, j)
+			const z = f32(this.points, j + 2)
+			if (this.body.dead || loop.i % 4 === this.quarter) {
+				const low = larger(this.under(x, z, margin), rig.low(this.place.put(x, 0, z)) + margin)
 				this.lows[loop.i] = falls ? low : larger(f32(this.lows, loop.i), low)
 			}
 			this.points[Number.increment(j)] = larger(f32(this.points, Number.increment(j)), f32(this.lows, loop.i))
@@ -209,9 +212,9 @@ export class Paper extends Sheet {
 		}
 	}
 
-	private under(x: number, z: number) {
+	private under(x: number, z: number, margin: number) {
 		const y: number = this.body.place.y
-		const floor = this.body.ground.height(x, z, y + 0.8)
-		return Math.abs(floor - y) < 1.6 ? floor + 0.02 : -Infinity
+		const floor = this.body.ground.beneath(x, z)
+		return Math.abs(floor - y) < 3 ? floor + margin : -Infinity
 	}
 }
