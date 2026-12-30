@@ -139,15 +139,6 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 	)
 }
 
-function terrainSlope(land: Watershed, u: number, v: number) {
-	return (
-		Math.hypot(
-			land.read(u + 1.5, v, 'bed') - land.read(u - 1.5, v, 'bed'),
-			land.read(u, v + 1.5, 'bed') - land.read(u, v - 1.5, 'bed')
-		) / 3
-	)
-}
-
 function treeSpecies(grove: number, y: number, variant: number) {
 	if (y > 30 + grove * 14) return 'pine'
 	const roll = (variant * 3.7 + grove * 1.3) % 1
@@ -167,7 +158,6 @@ function floraOrStone(
 	const snow = land.read(spot.u, spot.v, 'snow')
 	const stone = rolls.roll < 0.072 + snow * 0.077
 	if (y < wet + 0.06 || (!stone && rolls.roll > 0.21 + grove * 0.78 - snow * 0.48)) return Option.none()
-	if (terrainSlope(land, spot.u, spot.v) > 0.65) return Option.none()
 	const treeHeight = y > 30 + grove * 14 ? 6 + rolls.variant * 7 : 3.3 + rolls.variant * 4
 	const h = stone ? 0.57 + rolls.variant * (2.5 + 3 * snow) : treeHeight
 	const name = stone ? 'outcrop' : treeSpecies(grove, y, rolls.variant)
@@ -232,41 +222,55 @@ function field(land: Watershed, i: number, j: number) {
 			: Option.none<Encounter>()
 	const ruins =
 		clearSite && pick(5) < 0.44
-			? Array.flatMap(Array.range(0, Math.floor(2 + seed * 6)), k => {
+			? Array.map(Array.range(0, Math.floor(2 + seed * 6)), k => {
 					const angle = seed * 6 + k * (0.42 + 0.18 * seed)
 					const u = cx + 6 * exactCos(angle)
 					const v = cz + 6 * exactSin(angle)
-					if (terrainSlope(land, u, v) > 0.65) return Array.empty<Feature>()
 					const base = land.read(u, v, 'bed')
 					const tall = seed > 0.43
-					return [
-						{
-							pier: Option.none(),
-							seed: pick(80 + k),
-							solid: makeBox({
-								a: angle,
-								hx: 0.47,
-								hz: tall ? 0.51 : 1.04,
-								name: tall ? 'column' : 'ruin',
-								x: u,
-								y0: base - 1.6,
-								y1: base + 1.4 + pick(k + 90) * 5,
-								z: v
-							})
-						}
-					]
+					return {
+						pier: Option.none(),
+						seed: pick(80 + k),
+						solid: makeBox({
+							a: angle,
+							hx: 0.47,
+							hz: tall ? 0.51 : 1.04,
+							name: tall ? 'column' : 'ruin',
+							x: u,
+							y0: base - 1.6,
+							y1: base + 1.4 + pick(k + 90) * 5,
+							z: v
+						})
+					}
 				})
 			: Array.empty<Feature>()
-	const features = [...bridges, ...ruins]
+	const placed = [...bridges, ...ruins]
 	forRange(0, 36, k => {
 		const u = x + 2.6 + (k % 6) * 5.9 + pick(k + 120) * 4.5
 		const v = z + 2.6 + Math.floor(k / 6) * 5.9 + pick(k + 170) * 4.5
-		if (!freeOf(features, u, v, 2.1) || (Option.isSome(fight) && (u - cx) ** 2 + (v - cz) ** 2 < 31)) return
+		if (!freeOf(placed, u, v, 2.1) || (Option.isSome(fight) && (u - cx) ** 2 + (v - cz) ** 2 < 31)) return
 		Option.map(floraOrStone(land, {seed, u, v}, {roll: pick(k + 220), variant: pick(k + 270)}), item => {
-			features[features.length] = item
+			placed[placed.length] = item
 		})
 	})
-	return {features, fight, i, j}
+	return {
+		features: Array.filter(
+			placed,
+			(item, index) =>
+				index < bridges.length ||
+				Math.hypot(
+					land.read(item.solid.centre.x + 1.5, item.solid.centre.z, 'bed') -
+						land.read(item.solid.centre.x - 1.5, item.solid.centre.z, 'bed'),
+					land.read(item.solid.centre.x, item.solid.centre.z + 1.5, 'bed') -
+						land.read(item.solid.centre.x, item.solid.centre.z - 1.5, 'bed')
+				) /
+					3 <=
+					0.65
+		),
+		fight,
+		i,
+		j
+	}
 }
 
 export class Country {
