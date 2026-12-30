@@ -143,7 +143,8 @@ export function visibilityLists(engine: Engine, grove: GroveKit) {
 				tree.build(pass)
 			})
 		}
-		const image = Option.getOrUndefined(cache.depth)?.texture ?? blank
+		// A shadow pass can precede a resize that retires the old pyramid in this same encoder.
+		const image = phase === 1 || phase === 2 ? (Option.getOrUndefined(cache.depth)?.texture ?? blank) : blank
 		const mode = modes[phase]
 		if (Predicate.isNotUndefined(mode) && cache.groups > 0) {
 			pass.setPipeline(compact)

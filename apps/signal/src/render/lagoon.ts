@@ -307,20 +307,31 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		failed
 	)
 	const environment = new Environment()
-	const tracks = device.createBuffer({
-		size: environment.words.byteLength,
-		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
+	function uniformBuffer(size: number) {
+		return device.createBuffer({size, usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST})
+	}
+	const tracks = uniformBuffer(environment.words.byteLength)
+	const gusts = uniformBuffer(environment.words.byteLength)
+	const sun = uniformBuffer(engine.frameBuffer.size)
+	const sunGroup = device.createBindGroup({
+		entries: [{binding: 0, resource: {buffer: sun}}],
+		layout: engine.shadowLayout
 	})
-	const bind = device.createBindGroup({
-		entries: [
-			{binding: 0, resource: atlas.createView()},
-			{binding: 1, resource: {buffer: tracks}},
-			{binding: 2, resource: strokes.createView()},
-			{binding: 3, resource: device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'})},
-			{binding: 4, resource: clouds.createView()}
-		],
-		layout
-	})
+	const sampler = device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'})
+	function scenery(buffer: GPUBuffer) {
+		return device.createBindGroup({
+			entries: [
+				{binding: 0, resource: atlas.createView()},
+				{binding: 1, resource: {buffer}},
+				{binding: 2, resource: strokes.createView()},
+				{binding: 3, resource: sampler},
+				{binding: 4, resource: clouds.createView()}
+			],
+			layout
+		})
+	}
+	const bind = scenery(tracks)
+	const staticBind = scenery(gusts)
 	function upload(part: typeof asset.terrain) {
 		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Terrain)
 		const indices = shape(device, part.indices, GPUBufferUsage.INDEX, Held.Terrain)
@@ -427,7 +438,9 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			})
 			stream.destroy()
 			grove.destroy()
-			for (const item of [terrain, cards, curtain, atlas, strokes, clouds, nib.texture, tracks, edges]) item.destroy()
+			for (const item of [terrain, cards, curtain, atlas, strokes, clouds, nib.texture, tracks, gusts, sun, edges]) {
+				item.destroy()
+			}
 		},
 		heels: environment.contacts,
 		light(encoder, stamp) {
@@ -523,9 +536,15 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			Option.map(stamps.bloom, stamp => page.bleed(encoder, frame, stamp))
 			return page.depth
 		},
-		shadow(pass, frame) {
-			pass.setBindGroup(0, frame)
-			pass.setBindGroup(1, bind)
+		shadow(pass, snapshot) {
+			// A guard miss finds more casters for the same light map. Keep the
+			// original wind pose so turning cannot advance static leaf shadows.
+			if (snapshot.refresh) {
+				device.queue.writeBuffer(sun, 0, snapshot.frame)
+				device.queue.writeBuffer(gusts, 0, environment.words)
+			}
+			pass.setBindGroup(0, sunGroup)
+			pass.setBindGroup(1, staticBind)
 			if (close.cove) {
 				terrain.draw(pass, shade)
 				cards.draw(pass, shade)

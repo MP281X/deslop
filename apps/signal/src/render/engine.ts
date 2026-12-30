@@ -82,7 +82,10 @@ export type Landmark = {
 			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
 		}
 	) => GPUTextureView
-	readonly shadow: (pass: GPURenderPassEncoder, frame: GPUBindGroup) => void
+	readonly shadow: (
+		pass: GPURenderPassEncoder,
+		snapshot: {readonly frame: Float32Array<ArrayBuffer>; readonly refresh: boolean}
+	) => void
 	readonly step: (
 		x: number,
 		z: number,
@@ -584,7 +587,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					depthStencilAttachment: depthView(shadow, {store: true}),
 					...stampSpread(stampOf(clock, 'staticShadow'))
 				})
-				drawOptions.landmark.shadow(sun, eyeGroup)
+				drawOptions.landmark.shadow(sun, {frame, refresh})
 				sun.end()
 			}
 			const motionPass = meter.pass(encoder, {
