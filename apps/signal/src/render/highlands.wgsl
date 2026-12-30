@@ -113,7 +113,7 @@ fn airTint(value:vec3f,w:vec3f)->vec3f{
  let sky=mix(PAPER,valleyAir*mix(vec3f(1.),min(frame.key.rgb,vec3f(1.04,1.02,.96)),.38),frame.mode.x);
  let rawMist=saturate((.42*(1.-exp(-max(0.,d-26.)*.0048))+.44*smoothstep(160.,700.,d))*altitudeRelief);
  // Preserve crisp C.png graphite ridge shading & contours across distant hills instead of erasing to blank paper.
- let mist=mix(rawMist*.22,rawMist,frame.mode.x);
+ let mist=mix(rawMist*.14,rawMist,frame.mode.x);
  return mix(value,sky,mist);
 }
 
@@ -140,11 +140,11 @@ fn glaze(w:vec3f,n:vec3f,pigment:vec3f,stain:f32,glowKind:f32,ao:f32,outlineWeig
   colour*=1.-.46*bootContact(w);
  }
  if(glowKind==7.){colour=vec3f(.98,.86,.48);}
- let dark=clamp(.80-lit*.44+stain*.34+(1.-ao)*.36,0.,1.);
+ let dark=clamp(.86-lit*.32+stain*.34+(1.-ao)*.34,.18,1.);
  var value=colour;
  if(!whole()){value=drawing(colour,w,hatchCoord,dark,0.);}
  var page=finishPaint(airTint(value,w),w,n);
- page.colour.a=(1.-here)*outlineWeight*mix(.85,.22,smoothstep(10.,75.,d));
+ page.colour.a=(1.-here)*outlineWeight*mix(.85,.28,smoothstep(10.,85.,d));
  return page;
 }
 
@@ -255,8 +255,7 @@ fn meadowPalette(w:vec3f,n:vec3f,grove:f32,snow:f32,depth:f32,windWave:f32)->vec
 @fragment fn rapids(i:CountryVertex)->Sheet{
  let w=i.w;
  let depth=max(0.,i.climate.z);
- let faceN=normalize(cross(dpdy(w),dpdx(w)));
- let falls=1.-smoothstep(.66,.94,abs(faceN.y));
+ let smoothN=normalize(i.n);
  let t=frame.eye.w*run.motion.x;
  let reach=distance(w,frame.eye.xyz);
  let v=normalize(frame.eye.xyz-w);
@@ -266,6 +265,8 @@ fn meadowPalette(w:vec3f,n:vec3f,grove:f32,snow:f32,depth:f32,windWave:f32)->vec
  let nearDetail=1.-smoothstep(14.,52.,reach);
  let flow=w.xz-axis*(.28*t+.04*breeze(w.xz,.16));
  let swell=noise4(flow*.38)-.5;
+ // Smooth vertex-interpolated waterfall mask (eliminates flat-triangle sawtooth waterfall wedges!).
+ let falls=(1.-smoothstep(.60,.92,smoothN.y+swell.r*.06))*smoothstep(.04,.18,depth);
  let ripple=noise4(vec2f(flow.x*1.35+.30*t,flow.y*2.45-.40*t)+swell.rg*.45)-.5;
  let glintN=noise4(vec2f(flow.x*3.4-.5*t,flow.y*5.8+.7*t))-.5;
 
@@ -360,8 +361,8 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
 
  let isTree=kind>=3. && kind<=6.;
  if(isTree && !isLeaf && inst.rotEnv.w>.01){
-  let trunkFit=clamp(inst.rotEnv.w/(max(.05,inst.scaleSeed.x*.06)),.75,1.42);
-  let nearBase=1.-smoothstep(.15,.55,local.y);
+  let trunkFit=clamp(inst.rotEnv.w/max(.04,inst.scaleSeed.x*.095),.22,1.18);
+  let nearBase=1.-smoothstep(.32,.68,local.y);
   let boost=mix(1.,trunkFit,nearBase);
   s.x*=boost;
   s.z*=boost;
@@ -617,30 +618,31 @@ fn hash22(p:vec2f)->vec2f{
  let rawLean=windDir*(.72+g*1.12)+bladeDir*.34+bootPush*1.12;
  let leanLen=length(rawLean);
  let windLean=rawLean*min(1.56,leanLen)/max(.001,leanLen);
- let gNorm=normalize(vec3f(i.a.x+windDir.x*g*.30,1.8,i.a.y+windDir.y*g*.30));
+ let hillNorm=normalize(vec3f(i.a.x,1.,i.a.y));
+ let tipNorm=normalize(vec3f(i.a.x+windDir.x*g*.30,1.45,i.a.y+windDir.y*g*.30));
 
  if(isFlower){
   let tip=root+vec3f(windLean.x*H*.64,H*.94,windLean.y*H*.64);
-  let petalR=min(.056,max(.020,camDist*.016))*allow;
+  let petalR=min(.044,max(.016,camDist*.013))*allow;
   var posW=root;
   var petalT=0.;
   if(vIdx<3u){
    // Slender green stem triangle from root to flower head
    let st=select(0.,1.,vIdx==2u);
    let sSign=select(select(-1.,1.,vIdx==1u),0.,vIdx==2u);
-   posW=mix(root,tip,st)+vec3f(bladeSide.x*sSign*.009,0.,bladeSide.y*sSign*.009);
+   posW=mix(root,tip,st)+vec3f(bladeSide.x*sSign*.008,0.,bladeSide.y*sSign*.008);
    petalT=st*.45;
   }else{
-   // Two crossed upward-facing 3-point blossom petal rosettes perched at tip (6-point star silhouette!)
+   // Softly tilted organic blossom petals perched at tip
    let tri=select(0.,1.,vIdx>=6u);
    let corner=f32((vIdx-3u)%3u);
    let ang=corner*2.094395+tri*1.047198+tuftHash.x*6.283;
-   let lift=select(.012,.020,tri>.5);
+   let lift=select(.008,.018,tri>.5)+sin(ang*2.)*.006;
    posW=tip+vec3f(cos(ang)*petalR,lift,sin(ang)*petalR);
    petalT=1.;
   }
   let kind=select(8.,9.,tuftHash.y>.52);
-  return CountryVertex(frame.viewProj*vec4f(posW,1.),posW,gNorm,vec4f(i.a.z,g,bladeHash.y,petalT),kind);
+  return CountryVertex(frame.viewProj*vec4f(posW,1.),posW,mix(hillNorm,tipNorm,petalT),vec4f(i.a.z,g,bladeHash.y,petalT),kind);
  }
 
  let level=select(select(0.,1.,vIdx==2u||vIdx>=4u),2.,vIdx==8u);
@@ -652,10 +654,10 @@ fn hash22(p:vec2f)->vec2f{
  let archLift=H*(t-.30*t*t*saturate(length(windLean)*.64));
 
  // Soft wider painterly brush strokes tapering smoothly to a fine tip (four.jpg brush fans at zero extra verts!).
- let perspCap=max(.014,camDist*.017);
- let width=min(.048*lodBoost,perspCap)*(1.-t*.82)*allow;
+ let perspCap=max(.015,camDist*.018);
+ let width=min(.052*lodBoost,perspCap)*pow(max(0.,1.-t*.86),1.15)*allow;
  let w=root+vec3f(horiz.x+bladeSide.x*sideSign*width,archLift,horiz.y+bladeSide.y*sideSign*width);
- return CountryVertex(frame.viewProj*vec4f(w,1.),w,gNorm,vec4f(i.a.z,g,bladeHash.y,t),7.);
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w,mix(hillNorm,tipNorm,t),vec4f(i.a.z,g,bladeHash.y,t),7.);
 }
 
 @fragment fn tuft(i:CountryVertex)->Sheet{
@@ -664,16 +666,16 @@ fn hash22(p:vec2f)->vec2f{
  let seed=i.climate.z;
  let grove=i.climate.x;
 
- // Ground-matched root palette: t=0 matches meadowPalette exactly so blades melt smoothly out of the hillside (ZERO cut-off dark bases!).
+ // Ground-matched root palette & normal: t=0 matches hillside exactly so blades melt smoothly out of terrain (ZERO abrupt dark bases!).
  let groundCol=meadowPalette(i.w,i.n,grove,0.,-1.,gustAmt);
- let midCol=mix(groundCol*vec3f(.96,1.04,.94),vec3f(.42,.58,.26),.35);
- let tipCol=mix(vec3f(.66,.71,.40),vec3f(.80,.80,.48),saturate(seed*.45+gustAmt*.62));
+ let midCol=mix(groundCol*vec3f(.98,1.03,.96),vec3f(.42,.58,.26),.32);
+ let tipCol=mix(vec3f(.64,.70,.40),vec3f(.78,.79,.47),saturate(seed*.45+gustAmt*.62));
 
- var c=mix(groundCol,midCol,smoothstep(.08,.56,t));
- c=mix(c,tipCol,smoothstep(.46,.98,t));
- c=mix(c,c*vec3f(.76,.91,.96),smoothstep(.10,.78,grove));
+ var c=mix(groundCol,midCol,smoothstep(.12,.58,t));
+ c=mix(c,tipCol,smoothstep(.48,.98,t));
+ c=mix(c,c*vec3f(.78,.92,.96),smoothstep(.10,.78,grove));
  // Soft restrained warm sunlit wave across gusting tips (no fluorescent yellow-green glare!).
- c+=vec3f(.07,.06,.02)*gustAmt*t*t;
+ c+=vec3f(.06,.05,.02)*gustAmt*t*t;
 
  // Real sakura-pink, buttercup-gold & warm cream blossom rosettes at flower heads (t > 0.7)!
  if(i.kind>=8. && t>.70){
@@ -681,10 +683,10 @@ fn hash22(p:vec2f)->vec2f{
   c=petal;
  }
 
- // Gentle root AO (.88 -> 1.0) so roots blend seamlessly into ground without dark cutout seams!
- let rootAO=.88+.12*smoothstep(0.,.55,t);
+ // Match ground AO at base (0.97 -> 1.0) and lift shadow lookup slightly so roots never self-shadow dark against the slope!
+ let rootAO=.97+.03*smoothstep(0.,.50,t);
  let q=(i.w.xz+i.w.y*vec2f(.36,.84))*1.45;
- return glaze(i.w,i.n,c,.28,0.,rootAO,.05,q);
+ return glaze(i.w+vec3f(0.,.06*(1.-t),0.),i.n,c,.26,0.,rootAO,.05,q);
 }
 
 // Delicate airy splash mist strictly at the impact foot of procedural waterfalls (never obscures the falling water curtain!).
