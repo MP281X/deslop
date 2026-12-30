@@ -565,9 +565,19 @@ describe('one lobby', () => {
 			lobby.pulse()
 		})
 		assert.isFalse(copy.v[target]?.on)
+		lobby.game.spawnAhead(source, 'half')
+		const half = Option.getOrThrow(lobby.game.m.fighter(FRIENDS))
+		half.start('reach', {t: 1})
+		half.drawn.whom = source
+		half.drawn.grasp = 0.1
 		const visit = Option.getOrThrow(Array.get(lobby.seats, target)).visit
 		assert.strictEqual(lobby.meet(source, visit), 'arrived')
 		assert.isTrue(copy.v[target].on)
+		assert.isFalse(half.drawn.holds)
+		forRange(0, 30, () => {
+			lobby.game.step([])
+			copy.step([])
+		})
 		assert.isTrue(lobby.seats[target]?.sight.sees(source))
 		const arrived = Option.getOrThrow(copy.m.fighter(source))
 		assert.strictEqual(arrived.hp, 41)
