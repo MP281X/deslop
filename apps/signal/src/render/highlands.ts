@@ -199,8 +199,8 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 	}
 	const axis = item.solid.axes[0]
 	if (item.solid.name === 'outcrop') {
-		const groundY = item.solid.y0 + 2.25
-		const height = Number.max(0.42, item.solid.y1 - groundY)
+		const groundY = item.solid.y0 + 2.48
+		const height = Number.max(0.55, item.solid.y1 - groundY)
 		;(item.seed < 0.5 ? buckets.rockA : buckets.rockB).add(
 			[
 				item.solid.centre.x,

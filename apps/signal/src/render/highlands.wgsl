@@ -159,18 +159,22 @@ fn meadowPalette(w:vec3f,n:vec3f,grove:f32,snow:f32,depth:f32,windWave:f32)->vec
  let fine=noise4(aligned*vec2f(2.1,7.6)+stroke.rg*1.1);
 
  // Restrained painterly meadow harmony matching 3D brush-fan grass roots & cool blue-green shadow troughs!
- let sunMeadow=vec3f(.40,.57,.25);
- let warmStraw=vec3f(.74,.76,.44);
- let coolHollow=vec3f(.15,.36,.31);
- let groveMoss=vec3f(.15,.35,.28);
+ let sunMeadow=vec3f(.38,.56,.25);
+ let warmStraw=vec3f(.75,.77,.45);
+ let coolHollow=vec3f(.14,.35,.30);
+ let groveMoss=vec3f(.14,.34,.27);
 
- let warmth=saturate(.46+(broad.r-.5)*.74+(midNoise.g-.5)*.46-grove*.54);
+ let warmth=saturate(.46+(broad.r-.5)*.76+(midNoise.g-.5)*.48-grove*.54);
  var grass=mix(coolHollow,sunMeadow,smoothstep(.16,.84,warmth));
  grass=mix(grass,groveMoss,smoothstep(.12,.72,grove));
 
+ // Directional gouache grass-tuft grain aligned with wind (zero swirls!) so turf & 3D fans merge like four.jpg.
+ let tuftStroke=smoothstep(.34,.78,noise4(aligned*vec2f(1.35,5.8)+midNoise.rg*.95).r);
+ grass=mix(grass*vec3f(.86,.93,.94),grass*vec3f(1.10,1.08,.90),tuftStroke*.52);
+
  // Broad coherent sweeping gust bands continuous with 3D grass fans (gust.mp4 + four.jpg).
- let brushBand=smoothstep(.26,.78,stroke.r*.60+fine.g*.40);
- grass=mix(grass,warmStraw,brushBand*(.18+.38*windWave)*(1.-grove*.60));
+ let brushBand=smoothstep(.24,.76,stroke.r*.58+fine.g*.42);
+ grass=mix(grass,warmStraw,brushBand*(.20+.42*windWave)*(1.-grove*.58));
 
  // Footpaths strictly gated to gentle walkable meadow valleys (< ~22°, NEVER climbing hillside cliffs!).
  let walkable=smoothstep(.14,.04,1.-n.y);
@@ -244,8 +248,8 @@ fn meadowPalette(w:vec3f,n:vec3f,grove:f32,snow:f32,depth:f32,windWave:f32)->vec
  let nShaded=normalize(n+vec3f(windPerp.x*driftX+windDir.x*driftZ,0.,windPerp.y*driftX+windDir.y*driftZ)*snowHold*.72);
  let q=(w.xz+w.y*vec2f(.36,.84))*1.45;
  // Rich graphite slope/ridge tonal hierarchy in ink mode so hillsides & cliffs retain deliberate C.png shading & contours.
- let inkStain=mix(.38,.82,saturate(rockMix+.55*(1.-n.y)));
- return glaze(w,nShaded,base,mix(mix(.22,.78,rockMix),inkStain,1.-frame.mode.x),0.,1.-rockMix*.14,1.,q);
+ let inkStain=mix(.52,.90,saturate(rockMix+.62*(1.-n.y)+(1.-i.climate.x)*.12));
+ return glaze(w,nShaded,base,mix(mix(.22,.78,rockMix),inkStain,1.-frame.mode.x),0.,1.-rockMix*.16,1.,q);
 }
 
 @fragment fn rapids(i:CountryVertex)->Sheet{
@@ -448,10 +452,10 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  if(i.kind==7.){
   return glaze(w,n,vec3f(.98,.88,.54),0.,7.,1.,.75,hatchCoord);
  }else if(isStone){
-  let rock=swatch(GRANITE,q*.48+vec2f(seed*3.1,seed*1.7));
-  let moss=swatch(MOSS,w.xz*.38+vec2f(seed,0.));
-  let mossMask=smoothstep(.52,.82,n.y+(noise4(w.xz*.65).r-.5)*.28)*(1.-i.snow*.8);
-  pigment=mix(rock*vec3f(.99,.97,.92),moss*vec3f(.80,.94,.68),mossMask*.75);
+  let rock=swatch(GRANITE,q*.58+vec2f(seed*3.1,seed*1.7));
+  let moss=swatch(MOSS,w.xz*1.15+vec2f(seed*2.3,0.));
+  let mossMask=smoothstep(.64,.88,n.y+(noise4(w.xz*.95).r-.5)*.22)*(1.-i.snow*.85);
+  pigment=mix(rock*vec3f(.96,.95,.92),moss*vec3f(.72,.88,.62),mossMask*.44);
   pigment=mix(pigment,vec3f(.91,.94,.96),i.snow*smoothstep(.25,.76,n.y));
  }else if(i.kind==1.){
   let plankUv=select(vec2f(w.x*.42+w.z*.35,w.y*.65),vec2f(w.y*.45,(w.x+w.z)*1.15),i.extra.y>.5);
@@ -522,7 +526,8 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  let backSun=pow(max(0.,dot(normalize(w-frame.eye.xyz),frame.sun.xyz)),4.)*.20;
  let pigment=base+vec3f(.38,.44,.14)*backSun*(1.-snowCap);
  let q=(w.xz+w.y*vec2f(.36,.84))*1.45;
- return glaze(w,n,pigment,.46,0.,saturate(.46+.54*i.shade),.52,q);
+ let leafStain=mix(.74,.46,frame.mode.x);
+ return glaze(w,n,pigment,leafStain,0.,saturate(.38+.62*i.shade),.68,q);
 }
 
 // Smooth critically damped footstep recovery trail in tall grass (bends cleanly under boots, recovers once with no bounce).
@@ -597,40 +602,40 @@ fn hash22(p:vec2f)->vec2f{
  let flowerPatch=noise4(root.xz*.44+vec2f(9.2,4.1)).b;
  let isFlower=bladeIdx==0u && flowerPatch>.54 && tileDist<20. && tuftHash.x>.30;
 
- // Soft organic meadow height variation: quiet low turf (0.18m) blending into sweeping wind-combed banks (0.48m).
- let bankHeight=.18+.30*smoothstep(.18,.84,clump)+.10*bladeHash.y;
- let lodBoost=1.+.40*smoothstep(12.,30.,tileDist);
- let H=bankHeight*allow*select(1.,.90,isFlower);
+ // Soft organic meadow height variation: quiet low turf (0.18m) blending into sweeping wind-combed banks (0.58m).
+ let bankHeight=.18+.38*smoothstep(.16,.82,clump)+.11*bladeHash.y;
+ let lodBoost=1.+.42*smoothstep(12.,30.,tileDist);
+ let H=bankHeight*allow*select(1.,1.06,isFlower);
 
  let windDir=frame.wind.xy;
- let swayAng=atan2(windDir.y,windDir.x)+fanMember*.48+(tuftHash.x-.5)*1.15+(noise4(root.xz*.16).b-.5)*.80;
+ let swayAng=atan2(windDir.y,windDir.x)+fanMember*.42+(tuftHash.x-.5)*.95+(noise4(root.xz*.16).b-.5)*.72;
  let bladeDir=vec2f(cos(swayAng),sin(swayAng));
  let bladeSide=vec2f(-bladeDir.y,bladeDir.x);
 
  let g=breeze(root.xz,.035+.085*H);
  let bootPush=bend(root,H)+heelTrail(root);
- let rawLean=windDir*(.60+g*1.05)+bladeDir*.36+bootPush*1.12;
+ let rawLean=windDir*(.72+g*1.12)+bladeDir*.34+bootPush*1.12;
  let leanLen=length(rawLean);
- let windLean=rawLean*min(1.48,leanLen)/max(.001,leanLen);
- let gNorm=normalize(vec3f(i.a.x+windDir.x*g*.28,1.8,i.a.y+windDir.y*g*.28));
+ let windLean=rawLean*min(1.56,leanLen)/max(.001,leanLen);
+ let gNorm=normalize(vec3f(i.a.x+windDir.x*g*.30,1.8,i.a.y+windDir.y*g*.30));
 
  if(isFlower){
-  let tip=root+vec3f(windLean.x*H*.68,H*.82,windLean.y*H*.68);
-  let petalR=min(.052,max(.016,camDist*.014))*allow;
+  let tip=root+vec3f(windLean.x*H*.64,H*.94,windLean.y*H*.64);
+  let petalR=min(.056,max(.020,camDist*.016))*allow;
   var posW=root;
   var petalT=0.;
   if(vIdx<3u){
    // Slender green stem triangle from root to flower head
    let st=select(0.,1.,vIdx==2u);
    let sSign=select(select(-1.,1.,vIdx==1u),0.,vIdx==2u);
-   posW=mix(root,tip,st)+vec3f(bladeSide.x*sSign*.008,0.,bladeSide.y*sSign*.008);
+   posW=mix(root,tip,st)+vec3f(bladeSide.x*sSign*.009,0.,bladeSide.y*sSign*.009);
    petalT=st*.45;
   }else{
    // Two crossed upward-facing 3-point blossom petal rosettes perched at tip (6-point star silhouette!)
    let tri=select(0.,1.,vIdx>=6u);
    let corner=f32((vIdx-3u)%3u);
    let ang=corner*2.094395+tri*1.047198+tuftHash.x*6.283;
-   let lift=select(.010,.018,tri>.5);
+   let lift=select(.012,.020,tri>.5);
    posW=tip+vec3f(cos(ang)*petalR,lift,sin(ang)*petalR);
    petalT=1.;
   }
@@ -642,13 +647,13 @@ fn hash22(p:vec2f)->vec2f{
  let t=select(select(0.,.52,level==1.),1.,level==2.);
  let sideSign=select(select(-1.,1.,vIdx==1u||vIdx==3u||vIdx==4u||vIdx==7u),0.,vIdx==8u);
 
- let curve=pow(t,1.55);
- let horiz=windLean*(H*.80*curve);
- let archLift=H*(t-.28*t*t*saturate(length(windLean)*.64));
+ let curve=pow(t,1.52);
+ let horiz=windLean*(H*.86*curve);
+ let archLift=H*(t-.30*t*t*saturate(length(windLean)*.64));
 
- // Wider soft painterly brush strokes tapering cleanly to a fine tip, clamped near lens to avoid giant triangles!
- let perspCap=max(.010,camDist*.012);
- let width=min(.034*lodBoost,perspCap)*(1.-t*.88)*allow;
+ // Soft wider painterly brush strokes tapering smoothly to a fine tip (four.jpg brush fans at zero extra verts!).
+ let perspCap=max(.014,camDist*.017);
+ let width=min(.048*lodBoost,perspCap)*(1.-t*.82)*allow;
  let w=root+vec3f(horiz.x+bladeSide.x*sideSign*width,archLift,horiz.y+bladeSide.y*sideSign*width);
  return CountryVertex(frame.viewProj*vec4f(w,1.),w,gNorm,vec4f(i.a.z,g,bladeHash.y,t),7.);
 }
