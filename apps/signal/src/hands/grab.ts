@@ -10,7 +10,7 @@ import type {Dot, Strokes} from './strokes.ts'
 import {Ink} from '#menu/ink.ts'
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, larger, smaller} from '#rules/math.ts'
+import {clamp, larger, smaller, wrap} from '#rules/math.ts'
 import type {Vec} from '#rules/vector.ts'
 import {RINGS} from '#rules/wire.ts'
 
@@ -52,6 +52,9 @@ export class Grab {
 	private readonly edges: () => Edges
 	private last = Option.none<Aimed>()
 	private request = Option.none<{readonly mark: Aimed; readonly start: number}>()
+	private signed = -1
+	private bearing = 0
+	private flank = 1
 	private seenAt = -1e9
 	private target = Option.none<Dot>()
 	private down = Option.none<Aimed>()
@@ -114,6 +117,7 @@ export class Grab {
 		if (me.dead || !Option.contains(this.aim, aim)) this.clear()
 		this.aim = Option.some(aim)
 		this.aimed = aim.find(from)
+		if (Option.isNone(this.aimed)) this.signed = -1
 		if (Option.isSome(this.aimed)) {
 			this.last = this.aimed
 			this.seenAt = performance.now()
@@ -133,45 +137,55 @@ export class Grab {
 			const own = page.lens.project(me.rig.chest.at, {absolute: true})
 			const dx = at.x - own.x
 			const dy = at.y - own.y
-			// When projections coincide, aim up over the hood rather than following subpixel motion.
-			const rise = distance(own, at) < 3 ? -3 : dy
-			const span = larger(1, Math.hypot(dx, rise))
-			const way = {x: dx / span, y: rise / span}
+			// A lock crossing the centre keeps its flank. At coincident projections there is
+			// no meaningful bearing: keep the last one and limit the turn on departure.
+			const span = distance(own, at)
+			const angle = Math.atan2(dy, dx)
+			if (this.signed !== mark.who) {
+				this.signed = mark.who
+				this.flank = dx < -24 ? -1 : 1
+				this.bearing = span < 8 ? -Math.PI / 2 : angle
+			} else if (span >= 8) {
+				this.bearing += clamp(wrap(angle - this.bearing), -0.22, 0.22)
+			}
+			const way = {x: Math.cos(this.bearing), y: Math.sin(this.bearing)}
 			const metre = page.lens.metre(at.far)
-			// Sweep over the head rather than flipping sides as the camera crosses a fighter.
-			const side = clamp(dx / 72, -1, 1)
 			const ring = mark.who >= RINGS
-			const offset = ring ? clamp(metre * 0.5 + LONG / 2, 31, 60) : clamp(metre * 0.7, 36, 60)
-			const clearance = smaller(122, page.lens.metre(own.far) * 0.8 + 26)
-			// A ring normally points back along the sightline. Near the hood, slip to its outside instead.
+			const offset = ring ? clamp(metre * 0.5 + LONG / 2, 31, 60) : clamp(metre * 0.7, 44, 80)
+			const head = page.lens.project(me.rig.head.at, {absolute: true})
+			const scale = page.lens.metre(head.far)
+			const clearance = smaller(134, scale * 0.42 + 36)
+			// Pass above the actual hood, including in the close camera.
+			const top = head.y - scale * 0.31 - 32
 			const beside = ring
-				? clamp((clearance + offset - Math.abs(dx)) / offset, 0, 1) * clamp((dy + clearance + offset) / offset, 0, 1)
+				? clamp((clearance + offset - Math.abs(dx)) / offset, 0, 1) * clamp((at.y - top + offset) / offset, 0, 1)
 				: 1
+			const side = ring ? clamp(dx / 72, -1, 1) : this.flank
 			const x = clamp(
 				at.x + (side * beside - way.x * (1 - beside)) * offset,
-				page.lens.left + 24,
-				page.lens.wide - page.lens.right - 24
+				page.lens.left + 28,
+				page.lens.wide - page.lens.right - 28
 			)
-			const above = clamp((clearance - Math.abs(x - own.x)) / 36, 0, 1)
-			const y = at.y - (ring ? way.y : 1 - Math.abs(side)) * offset
-			const mid = {x, y: larger(page.lens.top + 26, y - above * larger(0, y - own.y + clearance))}
+			const above = clamp((clearance + 30 - Math.abs(x - head.x)) / 30, 0, 1)
+			const y = at.y - (ring ? way.y * offset : 0)
+			const mid = {x, y: larger(page.lens.top + 28, y - above * larger(0, y - top))}
 			const to = mark.comes ? {x: -way.x, y: -way.y} : way
 			page.strokes.add({
 				alpha: 1,
 				by: {x: mid.x - to.y * 12, y: mid.y + to.x * 12},
 				end: 1,
 				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
-				half: 4,
+				half: 5.5,
 				ink: mark.comes ? Ink.Teal : Ink.Red,
-				rim: 0.85,
+				rim: 1,
 				seed: 0,
 				start: 0,
 				tear: -1,
 				to: {x: mid.x + (to.x * LONG) / 2, y: mid.y + (to.y * LONG) / 2}
 			})
 			this.target = Option.some(at)
-			const turn = clamp((x + 50 + page.lens.right - page.lens.wide) / 26, 0, 1) * (Math.PI / 2)
-			return {x: x + 36 * Math.cos(turn), y: mid.y + 36 * Math.sin(turn)} satisfies Dot
+			const turn = clamp((x + 60 + page.lens.right - page.lens.wide) / 32, 0, 1) * (Math.PI / 2)
+			return {x: x + 46 * Math.cos(turn), y: mid.y + 46 * Math.sin(turn)} satisfies Dot
 		})
 	}
 }

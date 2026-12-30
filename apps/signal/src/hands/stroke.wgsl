@@ -52,14 +52,14 @@ fn life(o: Pen) -> vec4f {
 	if (rough < 0.) {
 		// Press at the heel and lift to a fine point. The small seal sits beyond the target end.
 		let t = o.at.z;
-		let width = o.a.y * (1. - t) * (.68 + .72 * sin(t * 3.14)) + .34 * (wave(u * .65) - .5);
+		let width = o.a.y * .78 * (1. - t) * (.68 + .72 * sin(t * 3.14)) + .34 * (wave(u * .65) - .5);
 		let stroke = max(abs(o.at.y) - width, max(-u + .55 * o.at.y, u - o.a.x));
 		let tip = select(-5.4, o.a.x + 5.4, u32(o.b.x) == RED);
 		let seal = length(vec2f(u - tip, o.at.y)) - 3.45;
 		let edge = min(stroke, seal);
 		let colour = select(pigment(BLACK), pigment(u32(o.b.x)), seal < stroke);
 		let fill = clamp(.5 - edge * glass.z, 0., 1.);
-		let hair = .76 * clamp(.5 - (edge - o.b.z) * glass.z, 0., 1.);
+		let hair = .86 * clamp(.5 - (edge - o.b.z) * glass.z, 0., 1.);
 		let light = hair * (1. - fill);
 		return vec4f(colour * fill + pigment(BONE) * light, fill + light);
 	} else if (rough == 0) { d = length(vec2f(u - clamp(u, 0, o.a.x), o.at.y)) - o.a.y * (.93 + .1 * wave(u * .4 + 3)); }
