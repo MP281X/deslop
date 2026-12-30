@@ -94,15 +94,15 @@ class GuidingWind {
 		this.key = local.key
 		this.cleared = cleared
 		const radius = cleared ? (journey.time - this.since) * 12 : -1
-		journey.frame.set([local.x, local.z, radius, local.key >= 0 && radius < 35 ? 1 : 0], 248)
+		journey.frame.set([local.x, local.z, radius, local.key >= 0 && radius < 35 ? 1 : 0], 84)
 		this.visible = closest.d < Infinity && closest.d > 9 && larger(Math.abs(heroX), Math.abs(heroZ)) > 29
 		if (this.visible) {
 			const dx = (closest.x - heroX) / closest.d
 			const dz = (closest.z - heroZ) / closest.d
-			journey.frame.set([dx, dz, smaller(17, closest.d), journey.state.calm === true ? 0 : 1], 252)
+			journey.frame.set([dx, dz, smaller(17, closest.d), journey.state.calm === true ? 0 : 1], 88)
 			forRange(0, 4, k => {
 				const s = Number.increment(k) * 4.25
-				journey.frame.set([country.map.read(heroX + dx * s, heroZ + dz * s, 'bed') - y], 256 + k)
+				journey.frame.set([country.map.read(heroX + dx * s, heroZ + dz * s, 'bed') - y], 92 + k)
 			})
 		}
 	}
@@ -237,7 +237,8 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 		)
 		return
 	}
-	if (item.solid.name === 'column' || Option.isSome(item.ring)) {
+	const column = item.solid.name === 'column' || Option.isSome(item.ring)
+	if (column || item.solid.name === 'ruin' || item.solid.name === 'causeway') {
 		// The hoop marks the pier from afar; the rope takes hold of the stone under it.
 		if (Option.isSome(item.ring)) {
 			buckets.ring.add(
@@ -258,27 +259,7 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 				options
 			)
 		}
-		buckets.column.add(
-			[
-				item.solid.centre.x,
-				item.solid.centre.y,
-				item.solid.centre.z,
-				2,
-				item.solid.half.x,
-				item.solid.half.y,
-				item.solid.half.z,
-				item.seed,
-				axis.x,
-				axis.z,
-				snow,
-				0
-			],
-			options
-		)
-		return
-	}
-	if (item.solid.name === 'ruin' || item.solid.name === 'causeway') {
-		buckets.ruin.add(
+		;(column ? buckets.column : buckets.ruin).add(
 			[
 				item.solid.centre.x,
 				item.solid.centre.y,

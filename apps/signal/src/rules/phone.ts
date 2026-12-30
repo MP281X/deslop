@@ -11,7 +11,7 @@ import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
 import {SIGNS} from './many.ts'
 import {clamp, forRange, larger, smaller} from './math.ts'
-import {Puppet} from './puppet.ts'
+import {DrawnSteps, Puppet} from './puppet.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from './wire.ts'
 
@@ -182,8 +182,7 @@ export class Shown extends ActorView {
 	life = 1
 	// The largest step it was ever put right by.
 	peak = 0
-	// Largest drawn overshoot above speed * dt in metres since last window reset.
-	jump = 0
+	readonly steps = new DrawnSteps()
 	readonly path = new Path()
 	readonly plan = new EnemyPlan()
 	private readonly gain: number
@@ -192,12 +191,6 @@ export class Shown extends ActorView {
 	// How far above the copy that runs ahead he still is.
 	private height = 0
 	private jumps = true
-	private prevX = 0
-	private prevY = 0
-	private prevZ = 0
-	private prevSpeed = 0
-	private prevReturned = -Infinity
-	private hasDrawn = false
 	private towed = false
 
 	constructor(options: {readonly own: boolean}) {
@@ -210,7 +203,7 @@ export class Shown extends ActorView {
 	// From here on he is where he is, without coming from where he was.
 	appear() {
 		this.jumps = true
-		this.hasDrawn = false
+		this.steps.reset()
 		this.towed = false
 	}
 
@@ -264,18 +257,7 @@ export class Shown extends ActorView {
 	sampleDrawn(ms: number, dt: number, vy: number) {
 		const at = this.path.read(ms)
 		const speed = exactHypot(this.vx, vy, this.vz)
-		if (this.hasDrawn && this.returned === this.prevReturned && dt > 0) {
-			const over =
-				exactHypot(at.x - this.prevX, at.y - this.prevY, at.z - this.prevZ) -
-				larger(larger(speed, this.prevSpeed), 0.5) * dt
-			if (over > this.jump) this.jump = over
-		}
-		this.prevX = at.x
-		this.prevY = at.y
-		this.prevZ = at.z
-		this.prevSpeed = speed
-		this.prevReturned = this.returned
-		this.hasDrawn = true
+		this.steps.sample(at, speed, this.returned, dt)
 		return at
 	}
 
@@ -495,16 +477,12 @@ export class Phone {
 		forRange(0, FRIENDS, slot => {
 			if (slot === this.slot) return
 			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
-				const jump = puppet.takeJump(window)
-				if (jump > peak.jump) peak.jump = jump
+				peak.jump = larger(peak.jump, puppet.steps.take(window))
 			})
 		})
 		forRange(FRIENDS, ACTORS, slot => {
 			const enemy = this.shown[slot]
-			if (Predicate.isNotUndefined(enemy)) {
-				if (enemy.jump > peak.jump) peak.jump = enemy.jump
-				if (window.ends) enemy.jump = 0
-			}
+			if (Predicate.isNotUndefined(enemy)) peak.jump = larger(peak.jump, enemy.steps.take(window))
 		})
 		const jitter = Number.round(this.windowJitterMs, 0)
 		if (window.ends) this.windowJitterMs = 0

@@ -166,6 +166,38 @@ function rulesSpeed(body: Fighter, options: {readonly towed: boolean}) {
 	return v
 }
 
+// Largest drawn displacement beyond the faster of two consecutive speeds.
+export class DrawnSteps {
+	returned = -Infinity
+	private readonly previous = new Vec()
+	private speed = 0
+	private ready = false
+	private peak = 0
+
+	reset() {
+		this.ready = false
+	}
+
+	sample(at: Vec, speed: number, returned: number, dt: number) {
+		if (this.ready && returned === this.returned && dt > 0) {
+			const over =
+				exactHypot(at.x - this.previous.x, at.y - this.previous.y, at.z - this.previous.z) -
+				larger(larger(speed, this.speed), 0.5) * dt
+			if (over > this.peak) this.peak = over
+		}
+		this.previous.set(at)
+		this.speed = speed
+		this.returned = returned
+		this.ready = true
+	}
+
+	take(window: {readonly ends: boolean}) {
+		const peak = this.peak
+		if (window.ends) this.peak = 0
+		return peak
+	}
+}
+
 export class Puppet {
 	readonly at = new Vec()
 	readonly body: Fighter
@@ -175,8 +207,7 @@ export class Puppet {
 	ink = 0
 	life = 1
 	on = false
-	// Largest drawn overshoot above rules speed * dt in metres since last reset.
-	jump = 0
+	readonly steps = new DrawnSteps()
 
 	private towed = false
 	private readonly ring: readonly Snapshot[] = Array.makeBy(RING, () => new Snapshot())
@@ -194,12 +225,6 @@ export class Puppet {
 	private coastVy = 0
 	private coastZ = 0
 	private coastTime = 0
-	private prevX = 0
-	private prevY = 0
-	private prevZ = 0
-	private prevSpeed = 0
-	private prevReturned = -Infinity
-	private hasDrawn = false
 	private ownTick = -Infinity
 
 	constructor(slot: number, land: Land) {
@@ -207,12 +232,6 @@ export class Puppet {
 			{chronicle: new Chronicle(), kind: HERO_KIND, land, other: Function.constant(Option.none()), slot},
 			{seed: slot * 3.1 + 0.1, x: 0, y: 0, yaw: 0, z: 0}
 		)
-	}
-
-	takeJump(window: {readonly ends: boolean}) {
-		const peak = this.jump
-		if (window.ends) this.jump = 0
-		return peak
 	}
 
 	hide() {
@@ -223,7 +242,7 @@ export class Puppet {
 		this.lastReturned = -Infinity
 		this.lastGust = 0
 		this.puffedTick = -Infinity
-		this.hasDrawn = false
+		this.steps.reset()
 		this.coastSec = 0
 		this.err.put(0, 0, 0)
 		this.ownTick = -Infinity
@@ -325,7 +344,7 @@ export class Puppet {
 		forRange(0, this.count, i => {
 			const snap = this.slotAt(this.head - i)
 			if (Predicate.isUndefined(snap) || snap.tick < earliest || snap.tick > toTick) return
-			if (snap.returned !== this.prevReturned) return
+			if (snap.returned !== this.steps.returned) return
 			const d = exactHypot(snap.x - this.coastX, snap.z - this.coastZ)
 			if (d < best.dist) {
 				best.dist = d
@@ -525,7 +544,7 @@ export class Puppet {
 			return
 		}
 		// Never jump on respawn or huge teleport.
-		if (this.body.ground.returned !== this.prevReturned || mag > 6) {
+		if (this.body.ground.returned !== this.steps.returned || mag > 6) {
 			this.err.put(0, 0, 0)
 			return
 		}
@@ -555,21 +574,9 @@ export class Puppet {
 
 	private finishFrame(dt: number) {
 		this.body.sampleEnv()
-		const x = this.body.place.x
 		const y = this.body.place.y + this.body.alt + this.body.ground.ride
-		const z = this.body.place.z
-		this.at.put(x, y, z)
+		this.at.put(this.body.place.x, y, this.body.place.z)
 		const speed = rulesSpeed(this.body, {towed: this.towed})
-		if (this.hasDrawn && this.body.ground.returned === this.prevReturned) {
-			const over =
-				exactHypot(x - this.prevX, y - this.prevY, z - this.prevZ) - larger(larger(speed, this.prevSpeed), 0.5) * dt
-			if (over > this.jump) this.jump = over
-		}
-		this.prevX = x
-		this.prevY = y
-		this.prevZ = z
-		this.prevSpeed = speed
-		this.prevReturned = this.body.ground.returned
-		this.hasDrawn = true
+		this.steps.sample(this.at, speed, this.body.ground.returned, dt)
 	}
 }

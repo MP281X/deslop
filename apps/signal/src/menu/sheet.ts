@@ -1,6 +1,6 @@
 // One sheet for Settings, Friends and the admin-only Dev tab.
 // Always-on compact hand-drawn FPS sparkline sits cleanly clear of the health bar at top-right.
-import {Array, Filter, Function, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {makeButton, makeSlider, makeTabButton, position} from './controls.ts'
 import type {Rect} from './controls.ts'
@@ -46,6 +46,8 @@ export type AdminSheetHost = {
 	readonly measuring: () => void
 	readonly showDev: () => void
 }
+
+const Setting = Schema.Literals(['sound', 'camera'])
 
 export class Sheet {
 	readonly admin: AdminSheetHost
@@ -325,29 +327,22 @@ export class Sheet {
 			: makeTabButton(String.capitalize(tab), {active: tab === this.currentTab()}, () => this.turn(tab))
 	}
 
+	private slider(mark: typeof Setting.Type, label: string, snaps: readonly number[]) {
+		return makeSlider({
+			label,
+			mark,
+			onChange: n => {
+				hand[mark] = n
+				save()
+				this.draw()
+			},
+			snaps,
+			value: () => hand[mark]
+		})
+	}
 	private settings() {
-		const sound = makeSlider({
-			label: 'Sound',
-			mark: 'sound',
-			onChange: n => {
-				hand.sound = n
-				save()
-				this.draw()
-			},
-			snaps: [0, 1],
-			value: () => hand.sound
-		})
-		const camera = makeSlider({
-			label: 'Camera speed',
-			mark: 'camera',
-			onChange: n => {
-				hand.camera = n
-				save()
-				this.draw()
-			},
-			snaps: [0, 0.5, 1],
-			value: () => hand.camera
-		})
+		const sound = this.slider('sound', 'Sound', [0, 1])
+		const camera = this.slider('camera', 'Camera speed', [0, 0.5, 1])
 		const left = makeButton('Left-handed', () => {
 			hand.left = !hand.left
 			save()

@@ -99,7 +99,7 @@ export class Camera {
 			this.follow(hero, dt, {calm: options.calm === true, reset})
 			this.view.fov += 20 * folded * RAD
 			this.protect(hero, dt, {reset})
-			this.sight.step(hero, target, dt)
+			this.sight.step(target, dt)
 		}
 		return [
 			this.view.eye.x,

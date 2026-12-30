@@ -123,6 +123,15 @@ export function computeCanvasSize(options: {
 	return {height: Number.max(1, Math.floor(rawH * factor)), width: Number.max(1, Math.floor(rawW * factor))}
 }
 
+export type PlayFocus = {
+	// Of the server's clock.
+	readonly seconds: number
+	readonly sky: Readonly<Sky>
+	readonly x: number
+	readonly y: number
+	readonly z: number
+}
+
 export type FriendsSession = {
 	readonly admin: () => boolean
 	readonly adminAction: (action: AdminAction) => void
@@ -137,13 +146,7 @@ export type FriendsSession = {
 		told: readonly WireEvent[],
 		standing: readonly Standing[],
 		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
-		focus: {
-			readonly seconds: number
-			readonly sky: Readonly<Sky>
-			readonly x: number
-			readonly y: number
-			readonly z: number
-		}
+		focus: PlayFocus
 	) => void
 	readonly lost: () => boolean
 	readonly manner: () => typeof Manner.Type
@@ -162,18 +165,7 @@ export type FriendsSession = {
 	readonly soundStats: (window: {readonly ends: boolean}) => SoundStats
 	readonly standing: () => readonly Standing[]
 	readonly substeps: () => {readonly replays: number; readonly substeps: number}
-	readonly tick: (
-		nowMs: number,
-		readInput: (tick: number) => ActorInput,
-		picture: number
-	) => Option.Option<{
-		// Of the server's clock.
-		readonly seconds: number
-		readonly sky: Readonly<Sky>
-		readonly x: number
-		readonly y: number
-		readonly z: number
-	}>
+	readonly tick: (nowMs: number, readInput: (tick: number) => ActorInput, picture: number) => Option.Option<PlayFocus>
 	readonly undying: () => boolean
 	readonly waitReason: () => string
 }
@@ -475,13 +467,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			hear(
 				rawStanding: readonly Standing[],
 				cam: readonly [number, number, number, number, number, number],
-				focus: {
-					readonly seconds: number
-					readonly sky: Readonly<Sky>
-					readonly x: number
-					readonly y: number
-					readonly z: number
-				}
+				focus: PlayFocus
 			) {
 				const events = Option.match(door.line, {
 					onNone: () => Array.empty<WireEvent>(),
@@ -725,7 +711,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					...door.look,
 					hero: [focus.x, focus.y, focus.z, 1],
 					near: world.camera.near,
-					open: world.camera.sight.openings(since, calm.matches ? 60 : 11),
 					punch,
 					seals: Option.getOrUndefined(Option.flatMap(door.line, session => session.roster()))?.seals() ?? [],
 					sink: sheet.sink

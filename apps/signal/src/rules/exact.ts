@@ -99,10 +99,6 @@ export function exactAtan2(y: number, x: number) {
 	return y < 0 ? -angle : angle
 }
 
-export function exactAtan(x: number) {
-	return x === 0 ? x : exactAtan2(x, 1)
-}
-
 export function exactAsin(x: number) {
 	return exactAtan2(x, Math.sqrt((1 - x) * Number.increment(x)))
 }
@@ -181,10 +177,4 @@ export function exactPow(base: number, exp: number) {
 		return exp < 0 ? 1 / acc.current : acc.current
 	}
 	return exactExp(exp * exactLog(base))
-}
-
-export function exactTanh(x: number) {
-	if (Math.abs(x) < 1e-8) return x
-	const f = exactExp(-2 * Math.abs(x))
-	return (Math.sign(x) * (1 - f)) / Number.increment(f)
 }
