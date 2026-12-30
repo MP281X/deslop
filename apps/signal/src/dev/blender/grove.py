@@ -1,4 +1,4 @@
-"""CC0 Procedural World Kit (4 distinct tree species, boulders, ruins, bridge timber & lanterns).
+"""CC0 Procedural World Kit (4 distinct tree species, boulders, ruins, wrought grapple rings).
 Authored in Blender (Z up), packed into the game's Y-up metres (1/1024 quantization)."""
 import json
 import random
@@ -409,7 +409,7 @@ def build_column():
 
 
 def build_bevel_block(name, tile=0, taper_top=0.94, chamfer=0.10):
-    """Chamfered unit block [-1..1]^3 for crafted cedar bridge timbers and hewn stone ruins."""
+    """Chamfered unit block [-1..1]^3 for hewn stone ruins."""
     part = Part(name)
     c = 1.0 - chamfer
     top_s = taper_top
@@ -424,29 +424,31 @@ def build_bevel_block(name, tile=0, taper_top=0.94, chamfer=0.10):
             part.join(ring_idx[j][k], ring_idx[j][k2], ring_idx[j + 1][k2], ring_idx[j + 1][k])
     t = ring_idx[-1]
     part.join(t[0], t[1], t[2], t[3])
+    base = ring_idx[0]
+    part.join(base[3], base[2], base[1], base[0])
     return part
 
 
-def build_lantern():
-    """Hanging wooden bridge lantern with pitched cap and warm glowing parchment panes (tag=6)."""
-    part = Part('lantern')
-    cap_top = Vector((0.0, 1.05, 0.0))
-    cap_rim = [Vector((x, 0.52, z)) for x, z in [(-1.18, -1.18), (1.18, -1.18), (1.18, 1.18), (-1.18, 1.18)]]
-    for k in range(4):
-        k2 = (k + 1) % 4
-        i0 = part.add_vert(cap_rim[k], 0, 0.0, 0.0, tint=0.70, tag=0)
-        i1 = part.add_vert(cap_rim[k2], 0, 1.0, 0.0, tint=0.70, tag=0)
-        i2 = part.add_vert(cap_top, 0, 0.5, 1.0, tint=0.88, tag=0)
-        part.faces.append((i0, i1, i2))
-    p_top = [Vector((x, 0.50, z)) for x, z in [(-0.78, -0.78), (0.78, -0.78), (0.78, 0.78), (-0.78, 0.78)]]
-    p_bot = [Vector((x, -0.75, z)) for x, z in [(-0.62, -0.62), (0.62, -0.62), (0.62, 0.62), (-0.62, 0.62)]]
-    for k in range(4):
-        k2 = (k + 1) % 4
-        part.quad(3, p_bot[k], p_bot[k2], p_top[k2], p_top[k], tint=1.0, tag=6)
-    base_b = [Vector((x, -0.95, z)) for x, z in [(-0.72, -0.72), (0.72, -0.72), (0.72, 0.72), (-0.72, 0.72)]]
-    for k in range(4):
-        k2 = (k + 1) % 4
-        part.quad(0, base_b[k], base_b[k2], p_bot[k2], p_bot[k], tint=0.62, tag=0)
+def build_ring():
+    """Hammered bronze hoop in the YZ plane; a riveted shoe sinks into the cap."""
+    part = Part('ring')
+    for radius, tube, y, sides in [(0.306, 0.057, 0, 32), (0.108, 0.035, -0.365, 16)]:
+        rows = []
+        for j in range(sides):
+            a = tau * j / sides
+            radial = Vector((0, cos(a), sin(a))) if y == 0 else Vector((cos(a), 0, sin(a)))
+            axis = Vector((1, 0, 0)) if y == 0 else UP
+            centre = radial * radius + UP * y
+            row = []
+            for k in range(8):
+                b = tau * k / 8
+                n = radial * cos(b) + axis * sin(b)
+                row.append(part.add_vert(centre + n * tube, 1, j / sides, k / 8, normal=n))
+            rows.append(row)
+        for j, row in enumerate(rows):
+            prev = rows[j - 1]
+            for k in range(8):
+                part.join(row[k - 1], row[k], prev[k], prev[k - 1])
     return part
 
 
@@ -532,8 +534,8 @@ def pack_part(part, obj, ao_values):
     for tri in mesh.loop_triangles:
         idx_list.extend((tri.vertices[0], tri.vertices[1], tri.vertices[2]))
     idx_bytes = np.asarray(idx_list, dtype='<u2').tobytes()
-    # Verify outward normals on closed solid meshes so rock/timber/ruin tops NEVER point inward (-Y)!
-    if part.name in ('rock_a', 'rock_b', 'column', 'ruin', 'timber'):
+    # Verify outward normals on closed solid meshes so rock/ruin tops NEVER point inward (-Y)!
+    if part.name in ('rock_a', 'rock_b', 'column', 'ruin'):
         max_y = max(v.co.z for v in mesh.vertices)
         top_nys = [(v_norm[i].normalized().z) for i, v in enumerate(mesh.vertices) if v.co.z >= max_y - 0.05]
         avg_ny = sum(top_nys) / max(1, len(top_nys))
@@ -549,11 +551,10 @@ pine_w, pine_l = build_pine()
 rock_a = build_rock('rock_a', 601, flat_top=True)
 rock_b = build_rock('rock_b', 607, flat_top=False)
 column = build_column()
-ruin = build_bevel_block('ruin', tile=1, taper_top=0.95, chamfer=0.09)
-timber = build_bevel_block('timber', tile=0, taper_top=0.98, chamfer=0.08)
-lantern = build_lantern()
+ruin = build_bevel_block('ruin', tile=1, taper_top=1.0, chamfer=0.06)
+ring = build_ring()
 
-all_parts = [oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l, rock_a, rock_b, column, ruin, timber, lantern]
+all_parts = [oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l, rock_a, rock_b, column, ruin, ring]
 buffer_views = []
 accessors = []
 primitives = []

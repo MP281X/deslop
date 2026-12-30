@@ -83,17 +83,16 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		destroy() {
 			for (const part of all) part.destroy()
 		},
-		lantern: get('lantern'),
 		oakLeaf: get('oak_leaf'),
 		oakWood: get('oak_wood'),
 		orchardLeaf: get('orchard_leaf'),
 		orchardWood: get('orchard_wood'),
 		pineLeaf: get('pine_leaf'),
 		pineWood: get('pine_wood'),
+		ring: get('ring'),
 		rockA: get('rock_a'),
 		rockB: get('rock_b'),
-		ruin: get('ruin'),
-		timber: get('timber')
+		ruin: get('ruin')
 	}
 }
 

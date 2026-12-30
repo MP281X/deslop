@@ -7,6 +7,7 @@ import {MAX_JUMP_REDIRECT, RISE} from './body.ts'
 import {Course} from './course.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import {FIELD_RINGS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
@@ -187,8 +188,14 @@ export class Hook {
 		})
 	}
 
+	private ring(nth: number) {
+		if (nth < FIELD_RINGS) return this.land.rings[nth]
+		const nearby = Option.getOrUndefined(this.land.country)?.ringsNear(this.fighter.place.x, this.fighter.place.z) ?? []
+		return Option.getOrUndefined(Array.findFirst(nearby, entry => entry.nth === nth))?.ring
+	}
+
 	private reachesRing(nth: number, here: Vec, slack: number) {
-		const ring = Option.getOrUndefined(Array.get(this.land.rings, nth))
+		const ring = this.ring(nth)
 		if (Predicate.isUndefined(ring)) return false
 		this.goal.set(ring.to)
 		const far = shoulderOf(here, this.spot).distance(ring.at)
@@ -197,6 +204,7 @@ export class Hook {
 			far > ROPE.least &&
 			far < ROPE.ring + slack &&
 			this.passage.sees(here, ring.at) &&
+			(nth < FIELD_RINGS || Option.exists(this.land.country, country => country.map.clears(this.spot, ring.at, 0))) &&
 			this.passage.leads(here, ring.to)
 		)
 	}
@@ -259,7 +267,7 @@ export class Hook {
 
 	// The rope goes to where the ring or somebody is.
 	private hold(who: number) {
-		const ring = Option.getOrUndefined(Array.get(this.land.rings, who - RINGS))
+		const ring = this.ring(who - RINGS)
 		const at = ring?.at ?? Option.getOrUndefined(this.other(who))?.rig.chest.at
 		if (Predicate.isNotUndefined(at)) this.at.set(at)
 	}

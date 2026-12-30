@@ -1,10 +1,12 @@
-import {Array, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {STEP_HEIGHT} from './land.ts'
-import type {Encounter, Land, SpawnPoint} from './land.ts'
+import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
+import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
-import {Solid, makeBox, makePost} from './solid.ts'
+import {LOW_BEND, shoulderOf} from './passage.ts'
+import type {Solid} from './solid.ts'
+import {makeBox, makePost} from './solid.ts'
 import {Vec} from './vector.ts'
 import {basin, FIELD, scatter, Watershed, WORLD_SEED} from './watershed.ts'
 
@@ -15,16 +17,13 @@ const AXES = [
 	[0, 1]
 ] as const
 
-export type Feature = {
-	readonly pier: Option.Option<{readonly angle: number; readonly clearance: number; readonly lantern: boolean}>
-	readonly seed: number
-	readonly solid: Solid
-}
+export type Feature = {readonly ring: Option.Option<IronRing>; readonly seed: number; readonly solid: Solid}
 type Field = {
 	readonly features: readonly Feature[]
 	readonly fight: Option.Option<Encounter>
 	readonly i: number
 	readonly j: number
+	readonly rings: readonly IronRing[]
 }
 function clear(land: Watershed, x: number, z: number, r: number) {
 	const y = land.read(x, z, 'bed')
@@ -41,19 +40,19 @@ function clear(land: Watershed, x: number, z: number, r: number) {
 }
 
 // A bank may rise across a tread even when its centre is clear.
-// Check the full plank, including its rotated ends, against both surfaces.
+// Check the full block, including its rotated ends, against both surfaces.
 function deckLevel(
 	land: Watershed,
 	x: number,
 	z: number,
 	cos: number,
 	sin: number,
-	plank: {readonly half: number; readonly width: number}
+	block: {readonly half: number; readonly width: number}
 ) {
 	const high = {y: -Infinity}
-	for (const along of [-plank.half, 0, plank.half]) {
+	for (const along of [-block.half, 0, block.half]) {
 		forRange(-5, 6, k => {
-			const side = (k * plank.width) / 5
+			const side = (k * block.width) / 5
 			const u = x + along * cos - side * sin
 			const v = z + along * sin + side * cos
 			high.y = larger(high.y, larger(land.read(u, v, 'bed'), land.read(u, v, 'water')))
@@ -62,120 +61,135 @@ function deckLevel(
 	return high.y + 0.09
 }
 
-// Look outwards from a channel until both abutments can bear weight.
-// Each timber is a real tread, including the two approach steps.
-function crossing(land: Watershed, x: number, z: number, seed: number) {
+// A single arch at the old gates. Each voussoir is a walkable solid;
+// below the deck, the intrados rises more steeply than the paving.
+function gate(land: Watershed, from: Vec, to: Vec, angle: number, seed: number) {
+	const length = from.distance(to)
+	const cos = exactCos(angle)
+	const sin = exactSin(angle)
+	const n = Math.ceil(length / 0.52)
+	const half = exactHypot(to.x - from.x, to.z - from.z) / (2 * n) + 0.003
+	const width = 1.24
+	const blocks = Array.makeBy(n, index => {
+		const t = (index + 0.5) / n
+		const point = new Vec().between(from, to, t)
+		const high = deckLevel(land, point.x, point.z, cos, sin, {half, width})
+		const arc = 4 * t * (1 - t)
+		const top = larger(high, point.y + 0.08 + arc * 0.94)
+		return {
+			ring: Option.none<IronRing>(),
+			seed,
+			solid: makeBox({
+				a: angle,
+				hx: half,
+				hz: width,
+				name: 'causeway',
+				x: point.x,
+				y0: top - 0.38 - 1.6 * (1 - arc) ** 2,
+				y1: top,
+				z: point.z
+			})
+		}
+	})
+	if (
+		!Array.every(
+			blocks,
+			(block, k) =>
+				Math.abs(block.solid.y1 - (blocks[Number.decrement(k)]?.solid.y1 ?? from.y)) <= STEP_HEIGHT &&
+				(k !== Number.decrement(n) || Math.abs(block.solid.y1 - to.y) <= STEP_HEIGHT)
+		)
+	) {
+		return []
+	}
+	const columns = Array.flatMap([from, to], bank =>
+		Array.map([-1, 1], sign => {
+			const x = bank.x - 1.69 * sign * sin
+			const z = bank.z + 1.69 * sign * cos
+			return {
+				ring: Option.none<IronRing>(),
+				seed,
+				solid: makeBox({
+					a: angle,
+					hx: 0.4,
+					hz: 0.4,
+					name: 'column',
+					x,
+					y0: Number.decrement(land.read(x, z, 'bed')),
+					y1: bank.y + 3.6 + sign * seed,
+					z
+				})
+			}
+		})
+	)
+	return [...blocks, ...columns]
+}
+
+function crossing(land: Watershed, x: number, z: number, seed: number, rim = Option.none<number>()) {
 	const bed = land.read(x, z, 'bed')
 	const water = land.read(x, z, 'water')
-	if (water <= bed + 0.21 || water - bed > 1.8) return []
+	if (water < bed + 0.18 || water - bed > 2.6 || water < 0.3) return []
 	return pipe(
 		Array.range(0, 5),
 		Array.findFirst(k => {
-			const a = ((seed + k) * Math.PI) / 6
-			const cos = exactCos(a)
-			const sin = exactSin(a)
+			const angle = (Option.getOrUndefined(rim) ?? (seed * Math.PI) / 6) + (k * Math.PI) / 6
+			const cos = exactCos(angle)
+			const sin = exactSin(angle)
 			function bank(sign: number) {
 				return Option.getOrUndefined(
 					Array.findFirst(Array.range(3, 10), r => {
 						const u = x + sign * cos * r
 						const v = z + sign * sin * r
-						return clear(land, u, v, 0.84) && Math.abs(land.read(u, v, 'bed') - water) < 1.6
+						if (
+							Math.floor((u - 2.45) / FIELD) !== Math.floor((u + 2.45) / FIELD) ||
+							Math.floor((v - 2.45) / FIELD) !== Math.floor((v + 2.45) / FIELD) ||
+							Math.floor(u / FIELD) !== Math.floor(x / FIELD) ||
+							Math.floor(v / FIELD) !== Math.floor(z / FIELD) ||
+							!clear(land, u, v, 0.86)
+						) {
+							return Option.none()
+						}
+						const y = land.read(u, v, 'bed')
+						return y > water + 0.24 && y < water + 5 ? Option.some(new Vec(u, y, v)) : Option.none()
 					})
 				)
 			}
 			const left = bank(-1)
 			const right = bank(1)
-			if (Predicate.isUndefined(left) || Predicate.isUndefined(right)) return Option.none()
-			const length = left + right
-			const n = Math.ceil(length / 0.42)
-			const step = length / n
-			const lo = land.read(x - left * cos, z - left * sin, 'bed')
-			const hi = land.read(x + right * cos, z + right * sin, 'bed')
-			const width = 0.94 + 0.54 * seed
-			// A ridge crossing the stream can leave both abutments dry but
-			// break the walkway between them. Try the next angle instead.
-			const path = Array.makeBy(n, index => {
-				const t = (index + 0.5) / n
-				const mid = t * length - left
-				const arc = lo + (hi - lo) * t + 0.09 + 4 * t * (1 - t) * (0.26 + 0.61 * seed)
-				const u = x + cos * mid
-				const v = z + sin * mid
-				return {h: larger(arc, deckLevel(land, u, v, cos, sin, {half: step * 0.5 + 0.002, width})), u, v}
-			})
-			if (
-				!Array.every(
-					path,
-					(point, index) =>
-						Math.abs(point.h - (path[Number.decrement(index)]?.h ?? lo)) <= STEP_HEIGHT &&
-						(index !== Number.decrement(n) || Math.abs(point.h - hi) <= STEP_HEIGHT) &&
-						point.h > land.read(point.u, point.v, 'water')
-				)
-			) {
+			if (Predicate.isUndefined(left) || Predicate.isUndefined(right) || Math.abs(left.y - right.y) > 2.8) {
 				return Option.none()
 			}
-			return Option.some(
-				Array.flatMap(path, (point, index) => {
-					const deck = {
-						a,
-						hx: step * 0.5 + 0.002,
-						hz: width,
-						name: seed < 0.24 ? 'causeway' : 'timber',
-						x: point.u,
-						y0: point.h - 0.19,
-						y1: point.h,
-						z: point.v
-					}
-					const tread = {pier: Option.none(), seed, solid: makeBox(deck)}
-					if (seed < 0.24 || index % 5 !== 2) return [tread]
-					const piers = Math.floor((n + 2) / 5)
-					const pierOrder = Math.floor(index / 5)
-					const lampA = Math.floor(piers * 0.34)
-					const lampB = Number.max(Number.increment(lampA), Math.floor(piers * 0.66))
-					const midPost = pierOrder === lampA || (piers >= 3 && pierOrder === lampB)
-					return [
-						tread,
-						...Array.flatMap([-1, 1], side => {
-							const across = tread.solid.axes[2]
-							const offset = side * (width - 0.05)
-							function joint(p: typeof point) {
-								return new Vec(p.u, p.h + 0.765, p.v).add(across, offset)
-							}
-							const here = joint(point)
-							const lampPost = midPost && side === 1
-							const post = {
-								pier: Option.some({angle: a, clearance: exactHypot(step * 2.5, 0.05), lantern: lampPost}),
-								seed: lampPost ? 0.92 : 0.18,
-								solid: makePost({
-									name: 'pier',
-									r: 0.083,
-									x: here.x,
-									y0: land.read(here.x, here.z, 'bed') - 0.3,
-									y1: point.h + 0.91,
-									z: here.z
-								})
-							}
-							const next = path[index + 5]
-							if (Predicate.isUndefined(next)) return [post]
-							// One oriented timber between mortises. Body, blade, camera and paint share its axes.
-							const there = joint(next)
-							const along = new Vec().difference(there, here)
-							const span = along.length()
-							along.scale(1 / span)
-							const rail = new Solid({
-								axes: [along, new Vec().cross(across, along), across],
-								centre: new Vec().between(here, there, 0.5),
-								half: new Vec(span * 0.5, 0.055, 0.05),
-								moves: false,
-								name: 'rail',
-								prop: false,
-								radius: 0,
-								stand: false
-							})
-							return [post, {pier: Option.none(), seed, solid: rail}]
-						})
-					]
+			// Leave room for the shoulders and the rope (on opposite sides
+			// of the flight line), in both directions. Reserve it before trees.
+			if (!land.clears(left, right, LOW_BEND + Math.abs(left.y - right.y) * 0.5)) return Option.none()
+			if (Option.isNone(rim) && seed < 0.045 && left.distance(right) > 9) {
+				const arch = gate(land, left, right, angle, seed)
+				if (Array.isArrayNonEmpty(arch)) return Option.some<Feature[]>(arch)
+			}
+			function anchor(from: Vec, to: Vec, sign: number) {
+				const u = to.x - sign * sin * 1.35
+				const v = to.z + sign * cos * 1.35
+				const y = land.read(u, v, 'bed')
+				if (y < land.read(u, v, 'water') + 0.25 || Math.abs(y - to.y) > 0.48) return Option.none()
+				const at = new Vec(u, y + 2.32, v)
+				if (!land.clears(shoulderOf(from, new Vec()), at, 0)) return Option.none()
+				return Option.some({
+					ring: Option.some({at, out: new Vec(sign * cos, 0, sign * sin), to}),
+					seed,
+					solid: makeBox({
+						a: angle,
+						hx: 0.31,
+						hz: 0.31,
+						name: 'anchor',
+						stand: false,
+						x: u,
+						y0: y - 1.6,
+						y1: y + 1.96,
+						z: v
+					})
 				})
-			)
+			}
+			const pair = Array.getSomes([anchor(right, left, 1), anchor(left, right, -1)])
+			return pair.length === 2 ? Option.some<Feature[]>(pair) : Option.none()
 		}),
 		Option.getOrElse(() => Array.empty<Feature>())
 	)
@@ -220,7 +234,7 @@ function makeRock(
 	// Keep broad grounded Miyazaki boulder proportions (never tall upright pointed monoliths).
 	const h = smaller(larger(hx, hz) * 0.88, rawH)
 	return {
-		pier: Option.none(),
+		ring: Option.none<IronRing>(),
 		seed: options.variant,
 		solid: makeBox({
 			a: options.variant * 3,
@@ -259,12 +273,14 @@ function floraOrStone(
 			: Option.none()
 	}
 	// Ground trees strictly on dry, non-steep banks (zero trees inside water or on sheer cliffs).
+	const site = land.gorgeAt(spot.u, spot.v)
+	if (Predicate.isNotUndefined(site) && exactHypot(site.x - spot.u, site.z - spot.v) < 10) return Option.none()
 	if (rolls.roll > 0.21 + grove * 0.78 - snow * 0.48 || slope > 0.46 || !dryBank(land, spot.u, spot.v)) {
 		return Option.none()
 	}
 	const treeHeight = y > 30 + grove * 14 ? 6 + rolls.variant * 7 : 3.3 + rolls.variant * 4
 	return Option.some({
-		pier: Option.none(),
+		ring: Option.none<IronRing>(),
 		seed: rolls.variant,
 		solid: makePost({
 			name: treeSpecies(grove, y, rolls.variant),
@@ -285,13 +301,18 @@ function field(land: Watershed, i: number, j: number) {
 	function pick(k: number) {
 		return scatter(i, j, land.seed + k)
 	}
-	const bridges =
-		seed < 0.7
+	const site = land.gorgeAt(x + 20, z + 20)
+	const rim =
+		Predicate.isNotUndefined(site) && Math.abs(site.x - x - 20) < 13 && Math.abs(site.z - z - 20) < 13
+			? crossing(land, site.x + site.dx * 4, site.z + site.dz * 4, seed, Option.some(exactAtan2(site.dx, -site.dz)))
+			: []
+	const other =
+		!Array.isArrayNonEmpty(rim) && seed < 0.78
 			? pipe(
 					Array.range(0, 21),
 					Array.findFirst(k => {
-						const u = x + 12 + 16 * pick(k + 10)
-						const v = z + 12 + 16 * pick(k + 40)
+						const u = x + 14 + 12 * pick(k + 10)
+						const v = z + 14 + 12 * pick(k + 40)
 						if (larger(Math.abs(u), Math.abs(v)) < 40) return Option.none()
 						const deck = crossing(land, u, v, seed)
 						return Array.isArrayNonEmpty(deck) ? Option.some(deck) : Option.none()
@@ -299,21 +320,28 @@ function field(land: Watershed, i: number, j: number) {
 					Option.getOrElse(() => Array.empty<Feature>())
 				)
 			: Array.empty<Feature>()
+	const span = [...rim, ...other]
+	const rings = Array.getSomes(Array.map(span, Struct.get('ring')))
+	const first = rings[0]?.to
+	const last = rings[1]?.to
 	function freeOf(list: readonly Feature[], u: number, v: number, r: number) {
 		return (
 			larger(Math.abs(u), Math.abs(v)) > 29 &&
+			(Predicate.isUndefined(first) ||
+				Predicate.isUndefined(last) ||
+				u < smaller(first.x, last.x) - r - 2 ||
+				u > larger(first.x, last.x) + r + 2 ||
+				v < smaller(first.z, last.z) - r - 2 ||
+				v > larger(first.z, last.z) + r + 2) &&
 			Array.every(list, f => {
-				// Reserve half a bay at each post, including the approaches.
-				// Tilting the rail between posts must not move nearby spawns.
-				if (f.solid.name === 'rail') return true
-				const reach = r + (Option.getOrUndefined(f.pier)?.clearance ?? f.solid.far)
+				const reach = r + f.solid.far
 				return Math.abs(f.solid.centre.x - u) > reach || Math.abs(f.solid.centre.z - v) > reach
 			})
 		)
 	}
 	const cx = x + 10 + pick(2) * 20
 	const cz = z + 10 + pick(3) * 20
-	const clearSite = freeOf(bridges, cx, cz, 5) && clear(land, cx, cz, 3.8)
+	const clearSite = freeOf(span, cx, cz, 8) && clear(land, cx, cz, 3.8)
 	const fight =
 		clearSite && pick(6) < 0.47
 			? Option.some<Encounter>({
@@ -333,7 +361,7 @@ function field(land: Watershed, i: number, j: number) {
 					const base = land.read(u, v, 'bed')
 					const tall = seed > 0.43
 					return {
-						pier: Option.none(),
+						ring: Option.none<IronRing>(),
 						seed: pick(80 + k),
 						solid: makeBox({
 							a: angle,
@@ -348,7 +376,7 @@ function field(land: Watershed, i: number, j: number) {
 					}
 				})
 			: Array.empty<Feature>()
-	const placed = [...bridges, ...ruins]
+	const placed = [...span, ...ruins]
 	forRange(0, 36, k => {
 		const u = x + 2.6 + (k % 6) * 5.9 + pick(k + 120) * 4.5
 		const v = z + 2.6 + Math.floor(k / 6) * 5.9 + pick(k + 170) * 4.5
@@ -360,11 +388,12 @@ function field(land: Watershed, i: number, j: number) {
 	return {
 		features: Array.filter(
 			placed,
-			(item, index) => index < bridges.length || slopeAt(land, item.solid.centre.x, item.solid.centre.z) <= 0.48
+			(item, index) => index < span.length || slopeAt(land, item.solid.centre.x, item.solid.centre.z) <= 0.48
 		),
 		fight,
 		i,
-		j
+		j,
+		rings
 	}
 }
 
@@ -381,6 +410,17 @@ export class Country {
 		const fresh = field(this.map, i, j)
 		this.fields[key] = fresh
 		return fresh
+	}
+	// The wire carries one byte. Absolute field residues (rather than
+	// discovery order) keep the target stable across a border and replay.
+	// Within rope range only one of each 4x4 residue can ever be seen.
+	ringsNear(x: number, z: number) {
+		return Array.flatMap(Array.range(Math.floor((x - 24) / FIELD), Math.floor((x + 24) / FIELD)), i =>
+			Array.flatMap(Array.range(Math.floor((z - 24) / FIELD), Math.floor((z + 24) / FIELD)), j => {
+				const slot = (((i % 4) + 4) % 4) * 4 + (((j % 4) + 4) % 4)
+				return Array.map(this.field(i, j).rings, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
+			})
+		)
 	}
 	// Packed country keys start at 2, above the landmark slots.
 	// The packed cell, not a resident array index, survives eviction and replay.

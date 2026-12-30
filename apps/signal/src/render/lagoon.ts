@@ -128,7 +128,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const buffers = layoutsOf(vertex)
 		const blend = overlay || vertex === 'blade' ? {blend: {alpha: {dstFactor, srcFactor: 'zero' as const}, color}} : {}
 		const writeMask = fragment === 'depthOnly' || fragment === 'bankDepth' ? 0 : GPUColorWrite.ALL
-		const contourMask = overlay ? 0 : writeMask
+		// Translucent roots fade the receiver’s ink, not its normal or range.
+		const contourMask = overlay || vertex === 'blade' ? 0 : writeMask
 		const targets: GPUColorTargetState[] =
 			mirror || finish
 				? [{format: engine.glass.format, writeMask}]
