@@ -137,6 +137,13 @@ fn form(i:Plot,id:u32)->vec3f{
 }
 @fragment fn fitting(i:CountryVertex)->Sheet{
  let w=i.w;
+ // Cut a sight line through near branches and masonry. Keep the footing
+ // and silhouette intact, even when the camera backs into a trunk.
+ let sight=frame.me.xyz+vec3f(0.,.86,0.)-frame.eye.xyz;
+ let delta=w-frame.eye.xyz;
+ let along=dot(delta,sight)/max(.001,dot(sight,sight));
+ let radius=length(delta-sight*along);
+ if(along<.96&&radius<.31+1.23*along&&w.y>frame.me.y+.06){discard;}
  let planar=normalize(cross(dpdy(w),dpdx(w)));
  let side=planar*sign(dot(planar,frame.eye.xyz-w));
  let leafy=i.kind>2.&&i.kind<6.;
@@ -159,7 +166,9 @@ fn form(i:Plot,id:u32)->vec3f{
  pigment=mix(pigment,vec3f(.86,.91,1.),i.climate.y*smoothstep(.1,.78,n.y));
  return glaze(i,n,pigment*(.81+.27*a),.47);
 }
-@vertex fn blade(i:Plot,@builtin(vertex_index) id:u32)->CountryVertex{
+@vertex fn blade(i:Plot,@builtin(vertex_index) id:u32,@builtin(instance_index) index:u32)->CountryVertex{
+ // Leave each shared edge to its neighbour.
+ if(index%26u==25u||index>=650u){return CountryVertex(vec4f(0.),vec3f(0.),vec3f(0.),vec4f(0.),7.);}
  let k=f32(id/3u);
  let a=fract(i.b.w*(3.74+k)+k*.618);
  let b=fract(i.b.w*(29.31-k)+k*.376);
