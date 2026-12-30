@@ -5,6 +5,7 @@ import type {GroveKit} from './grove.ts'
 
 import type {Country, Feature} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
+import {Way} from '#rules/solid.ts'
 import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
 
 // Every child covers exactly one quarter of a parent's samples. Odd
@@ -265,6 +266,7 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 }
 
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
+	const way = new Way()
 	const state = {foam: Array.empty<number>(), wet: false}
 	// A field spans two whole tiles. Only the finest tiles carry meadow instances.
 	const decks =
@@ -307,7 +309,11 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 			state.foam[at + 2] = v
 			state.foam[at + 3] = scatter(i, j, country.map.seed)
 		}
-		const covered = Array.some(decks, f => f.solid.beside(u + PITCH * 0.5, v + PITCH * 0.5, PITCH * 0.75))
+		const covered = Array.some(decks, f => {
+			const cx = u + PITCH * 0.5
+			const cz = v + PITCH * 0.5
+			return f.solid.beside(cx, cz, 0.43) && f.solid.away(cx, cz, way).d < 0.43
+		})
 		values.set(
 			[
 				u,
@@ -353,7 +359,15 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	const shade = Array.empty<Tile>()
 	const eye = {tick: 0, x: 0, z: 0}
 	const values = new Float32Array(GRID * PLOT)
-	const indices = new Uint16Array(CELLS * CELLS * 6)
+	// One index buffer for both meshes. Six unique corners per bent
+	// stamp; the first stamp can instead be three independent petals.
+	const terrainCount = CELLS * CELLS * 6
+	const indices = new Uint16Array(terrainCount + 72)
+	forRange(0, 72, k => {
+		const start = k - (k % 12)
+		const corner = [0, 1, 2, 1, 4, 2, 2, 4, 8, 4, 10, 8][k % 12] ?? 0
+		indices[terrainCount + k] = k < 12 ? k : start + corner
+	})
 	forRange(0, CELLS * CELLS, k => {
 		const i = k + Math.floor(k / CELLS)
 		indices.set([i, i + 26, i + 27, i, i + 27, Number.increment(i)], k * 6)
@@ -441,8 +455,8 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		pass.setPipeline(program)
 		for (const tile of tiles) {
 			pass.setVertexBuffer(0, tile.buffer)
-			if (vertices === 0) pass.drawIndexed(indices.length)
-			else pass.draw(vertices, tile.count)
+			if (vertices === 0) pass.drawIndexed(terrainCount)
+			else pass.drawIndexed(vertices, tile.count, terrainCount)
 		}
 	}
 
@@ -481,6 +495,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total)
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
 
+			pass.setIndexBuffer(order, 'uint16')
 			// Grouped painterly brush-fan grass tiers (6 / 4 / 2 stamped fans per cell, smooth distance fade).
 			drawTiles(pass, programs.blade, grassNear, 72)
 			drawTiles(pass, programs.blade, grassMid, 48)
@@ -554,10 +569,11 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			})
 			// Emit directly from the same wet vertices that paint the impact foam.
 			for (const tile of rivers) {
-				if (sprayCount.n * 4 + tile.foam.length <= sprayData.length) {
-					sprayData.set(tile.foam, sprayCount.n * 4)
-					sprayCount.n += tile.foam.length / 4
-				}
+				const available = sprayData.length - sprayCount.n * 4
+				if (available === 0) break
+				const emit = tile.foam.length > available ? Array.take(tile.foam, available) : tile.foam
+				sprayData.set(emit, sprayCount.n * 4)
+				sprayCount.n += emit.length / 4
 			}
 
 			for (const b of allBuckets) b.flush(device.queue)

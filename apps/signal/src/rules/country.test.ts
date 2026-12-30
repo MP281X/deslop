@@ -86,6 +86,10 @@ it('builds continuous dry treads across the channel in either direction', () => 
 				crossings.count += 1
 				Array.forEach(treads, (tread, k) => {
 					assert.isAbove(tread.solid.y1, land.water(tread.solid.centre.x, tread.solid.centre.z))
+					for (const corner of tread.solid.outline) {
+						assert.isAbove(tread.solid.y1, land.ground(corner.x, corner.z))
+						assert.isAbove(tread.solid.y1, land.water(corner.x, corner.z))
+					}
 					const previous = treads[Number.decrement(k)]?.solid.y1 ?? tread.solid.y1
 					assert.isAtMost(Math.abs(tread.solid.y1 - previous), STEP_HEIGHT)
 					assert.strictEqual(land.floor(tread.solid.centre.x, tread.solid.centre.z, previous), tread.solid.y1)

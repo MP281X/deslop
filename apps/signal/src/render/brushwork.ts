@@ -8,8 +8,9 @@ import {clamp, forRange} from '#rules/math.ts'
 // at load, not over the network or on the critical path of each picture.
 export function brushwork() {
 	const sheet = new OffscreenCanvas(2048, 512)
-	const c = sheet.getContext('2d')
-	if (Predicate.isNull(c)) return sheet
+	const context = sheet.getContext('2d')
+	if (Predicate.isNull(context)) return sheet
+	const c = context
 	const paint = c.fill.bind(c)
 	const dice = new Dice(971)
 	const tones = ['#9eb5d2', '#b1c5df', '#c4d2e5', '#d8dfeb', '#eaeaf0', '#fff8eb', '#fffdf4'] as const
@@ -42,13 +43,19 @@ export function brushwork() {
 				const d = r * dice.next(0.17, 0.48) * (1.32 - 0.57 * span)
 				const value = clamp(light - 0.27 * dy - 0.13 * dx + dice.next(-0.08, 0.08))
 				c.fillStyle = tones[Math.floor(6 * value)] ?? tones[0]
-				c.beginPath()
-				c.ellipse(px + r * dx, py + r * dy * 0.83, d, d * 0.88, 0, 0, Math.PI * 2)
-				paint()
+				const centre = px + r * dx
+				function dab(at: number) {
+					c.beginPath()
+					c.ellipse(at, py + r * dy * 0.83, d, d * 0.88, 0, 0, Math.PI * 2)
+					paint()
+				}
+				dab(centre)
+				if (centre < d) dab(centre + sheet.width)
+				if (centre + d > sheet.width) dab(centre - sheet.width)
 			})
 		})
 	}
-	c.clearRect(0, 376, 2048, 136)
+	c.clearRect(0, 368, 2048, 144)
 	forRange(0, 16, i => {
 		c.setTransform(1, 0, 0, 1, 128 * i + 64, 510)
 		const curl = dice.next(-15, 15)
@@ -59,10 +66,10 @@ export function brushwork() {
 			const width = dice.next(3, 14)
 			c.fillStyle = `rgb(${Math.floor(dice.next(65, 223))},255,0)`
 			c.beginPath()
-			c.moveTo(x - width, 2)
+			c.moveTo(x * 0.51 - width * 0.51, 2)
 			c.quadraticCurveTo(x - 0.3 * width + 0.7 * curl, y * 0.71, tip, y)
 			c.lineTo(tip + dice.next(1, 6), y + dice.next(0, 4))
-			c.quadraticCurveTo(x + width + 0.7 * curl, y * 0.46, x + width, 2)
+			c.quadraticCurveTo(x + width + 0.7 * curl, y * 0.46, x * 0.51 + width * 0.51, 2)
 			paint()
 		})
 	})

@@ -40,6 +40,28 @@ function clear(land: Watershed, x: number, z: number, r: number) {
 	)
 }
 
+// A bank may rise across a tread even when its centre is clear.
+// Check the full plank, including its rotated ends, against both surfaces.
+function deckLevel(
+	land: Watershed,
+	x: number,
+	z: number,
+	cos: number,
+	sin: number,
+	plank: {readonly half: number; readonly width: number}
+) {
+	const high = {y: -Infinity}
+	for (const along of [-plank.half, 0, plank.half]) {
+		forRange(-5, 6, k => {
+			const side = (k * plank.width) / 5
+			const u = x + along * cos - side * sin
+			const v = z + along * sin + side * cos
+			high.y = larger(high.y, larger(land.read(u, v, 'bed'), land.read(u, v, 'water')))
+		})
+	}
+	return high.y + 0.09
+}
+
 // Look outwards from a channel until both abutments can bear weight.
 // Each timber is a real tread, including the two approach steps.
 function crossing(land: Watershed, x: number, z: number, seed: number) {
@@ -78,7 +100,7 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 				const arc = lo + (hi - lo) * t + 0.09 + 4 * t * (1 - t) * (0.26 + 0.61 * seed)
 				const u = x + cos * mid
 				const v = z + sin * mid
-				return {h: larger(arc, land.read(u, v, 'bed') + 0.06), u, v}
+				return {h: larger(arc, deckLevel(land, u, v, cos, sin, {half: step * 0.5 + 0.002, width})), u, v}
 			})
 			if (
 				!Array.every(
