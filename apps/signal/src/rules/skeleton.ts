@@ -699,6 +699,8 @@ export class Leg {
 		this.cross.put(-this.second.x * this.wish.y, this.second.x * this.wish.x - vx * this.wish.z, vx * this.wish.y)
 		this.across.put(-this.second.x * this.cross.y, this.second.x * this.cross.x - vx * this.cross.z, vx * this.cross.y)
 		this.wish.add(this.cross).add(this.across, share).turn(rig.pelvis.turn)
+		// In a deep crouch on a bank, lift the knee along with the high foot.
+		if (!rig.lies) this.wish.y += 0.6 * smooth((this.foot.at.y - hip.y) / s.k, -0.42, 0)
 		this.knee.bend(this.wish)
 		this.knee.lay(this.wish, 0.055 * s.k + rig.low(this.shin.at))
 		// Only a planted sole constrains the knee. In swing the boot follows
@@ -713,12 +715,15 @@ export class Leg {
 		this.second.difference(this.shin.at, this.foot.at).unit()
 		this.thigh.turn.limb(this.line, this.cross)
 		this.shin.turn.limb(this.second, this.cross)
-		// A sharp turn across a bank can combine safe pitch and roll into an
-		// impossible ankle. Limit the whole rotation, including twist, in shin space.
+		// Allow heel lift about X without spending the same range on twist
+		// about the shin or roll across the cuff. Quaternions use half angles.
 		const ankle = this.bend.product(this.bend.inverse(this.shin.turn), stance.turn)
-		if (!rig.lies && Math.abs(ankle.w) < 0.875) {
-			const k = Math.sqrt((1 - 0.875 ** 2) / (1 - ankle.w * ankle.w))
-			ankle.put(ankle.x * k, ankle.y * k, ankle.z * k, ankle.w < 0 ? -0.875 : 0.875)
+		const side = ankle.y * ankle.y + ankle.z * ankle.z
+		if (!rig.lies && (side > 0.18 ** 2 || Math.abs(ankle.x) > 0.45)) {
+			const k = side > 0.18 ** 2 ? 0.18 / Math.sqrt(side) : 1
+			const x = clamp(ankle.x, -0.45, 0.45)
+			const w = Math.sqrt(1 - x * x - side * k * k)
+			ankle.put(x, ankle.y * k, ankle.z * k, ankle.w < 0 ? -w : w)
 			this.foot.turn.product(this.shin.turn, ankle)
 		} else {
 			this.foot.turn.set(stance.turn)

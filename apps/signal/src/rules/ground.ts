@@ -400,7 +400,11 @@ export class Ground {
 		const speed = clamp((dx * this.rail.x + dz * this.rail.z) / dt, -most, most)
 		const y = this.body.place.y - up + this.ride
 		this.rise += clamp((speed + (mean - y) * 7 - this.rise) * (1 - exactExp(-dt * 15)), -SOFT * dt, soft * dt)
-		this.ride = clamp(y + this.rise * dt - this.body.place.y, -0.45, 0.45)
+		// If a climb outruns the spring, catch up to the fitted plane, not
+		// the next stair. Leave the action's own crouch and bob untouched.
+		const follow = y + this.rise * dt
+		const lag = larger(0, mean - follow - 0.04)
+		this.ride = clamp(follow + lag * (1 - exactExp(-dt * 32)) - this.body.place.y, -0.45, 0.45)
 	}
 
 	private quicken(go: number, dt: number, grip: number) {

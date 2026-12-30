@@ -9,7 +9,7 @@ import {createTestLand, ironRing} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, wrap} from './math.ts'
 import {makeBox} from './solid.ts'
-import {UP, Vec} from './vector.ts'
+import {Quat, UP, Vec} from './vector.ts'
 import {WIND_UNIT} from './weather.ts'
 import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
@@ -17,6 +17,14 @@ const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 
 function flatLand(overrides: Partial<Land> = {}) {
 	return {...createTestLand(), floor: Function.constant(0), ground: Function.constant(0), near: () => [], ...overrides}
+}
+
+function sidehill(x: number) {
+	return x * 0.7
+}
+
+function stairs(_x: number, z: number) {
+	return Math.floor(z / 0.5) * 0.28
 }
 
 function stepAll(game: Game, steps: number, input = new ActorInput()) {
@@ -187,6 +195,40 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 			})
 		}
 	)
+
+	it('keeps roll and twist separate from heel lift when turning on a sidehill', () => {
+		const run = spawnHero(flatLand({floor: sidehill, ground: sidehill}))
+		const input = new ActorInput()
+		const ankle = new Quat()
+		const up = new Vec()
+		forRange(0, 350, tick => {
+			const heading = Math.floor(tick / 87) * 1.78
+			input.x = RUN * Math.sin(heading)
+			input.z = RUN * Math.cos(heading)
+			input.word = tick === 60 ? Word.Jump : Word.None
+			run.game.step([input])
+			for (const leg of run.me.rig.legs) {
+				ankle.product(ankle.inverse(leg.shin.turn), leg.foot.turn)
+				assert.isBelow(Math.abs(ankle.y / ankle.w), 0.22)
+				assert.isBelow(Math.abs(up.turned(ankle, UP).x), 0.38)
+				assert.isAbove(up.turned(leg.foot.turn, UP).y, 0)
+			}
+		})
+	})
+
+	it('climbs stairs without lifting the pelvis by a whole riser in a tick', () => {
+		const run = spawnHero(flatLand({floor: stairs, ground: stairs}))
+		const input = new ActorInput()
+		input.z = RUN
+		stepAll(run.game, 2, input)
+		const pelvis = run.me.rig.pelvis.at
+		forRange(0, HZ, () => {
+			const y: number = pelvis.y
+			run.game.step([input])
+			assert.isBelow(Math.abs(pelvis.y - y), 0.08)
+		})
+		assert.isAbove(run.me.place.y, 1)
+	})
 
 	it.each(['first', 'light', 'ring'] as const)('cuts on the arrival tick after a long %s pull and replay', target => {
 		const land = flatLand({rings: [ironRing([0, 1.45, 37.9], [0, 0, 39])]})

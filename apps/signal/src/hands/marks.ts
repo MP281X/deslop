@@ -253,7 +253,10 @@ export function placeLabels<T extends LabelRequest>(
 
 // Keep each stroke attached to its head.
 function over(one: Living, lens: Lens) {
-	const spot = lens.project(one.head)
+	const head = lens.project(one.head)
+	// At point-blank range a tall foe's head can pass behind the eye.
+	// Keep the stroke above the visible body instead of mirroring it.
+	const spot = head.far >= 0.3 ? head : {...lens.project(one.place), y: lens.top}
 	return {
 		far: spot.far,
 		k: clamp(5.5 / larger(spot.far, 1), one.nth > FRIENDS ? 0.85 : 0.62, 1.15),
@@ -275,7 +278,6 @@ function lifeBar(one: Living, lens: Lens) {
 	// heads can be above the frame when the camera closes in or a blow lifts them.
 	if (!enemy && !lens.holds(one.head)) return Option.none()
 	const spot = over(one, lens)
-	if (spot.far < 0.3) return Option.none()
 	const long = (enemy ? 88 : 50) * spot.k
 	const half = larger(2.6, (enemy ? 4.8 : 3.5) * spot.k)
 	return Option.some({at: {x: spot.x - long / 2, y: spot.y - 6}, half, long})
@@ -292,7 +294,12 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 		),
 		living: pipe(
 			standing,
-			Array.filter(one => one.nth <= FRIENDS || (!one.body.dead && (one.nth === foe || one.body.sees || one.left < 1))),
+			Array.filter(
+				one =>
+					one.nth <= FRIENDS ||
+					(!one.body.dead &&
+						(one.nth === foe || one.body.sees || one.body.hook.towed || one.body.act.name === 'broken' || one.left < 1))
+			),
 			Array.sortWith(Struct.get('nth'), Number.Order),
 			Array.map(one => ({
 				down: one.down,

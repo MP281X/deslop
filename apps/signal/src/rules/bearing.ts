@@ -533,15 +533,7 @@ export class Bearing {
 			this.body.alt +
 			this.jolts.place.at.y +
 			(this.lift + bob) * (1 - smooth(exactHypot(this.body.ground.rail.x, this.body.ground.rail.z), 0.06, 0.24))
-		// On a fast climb the smoothed ground can lag by nearly half a metre.
-		// Keep room for the bent knee above the actual tread, not the lagging one.
-		if ((!this.body.act.on && this.body.feet.mode === 'go') || this.body.act.name === 'thud') {
-			const grade = exactHypot(this.body.ground.rail.x, this.body.ground.rail.z)
-			const low = lerp(0.3, 0.78, smooth(grade, 0.18, 0.55))
-			this.place.y = larger(this.place.y, this.body.place.y + low * this.body.k)
-		} else if (!this.body.act.on && this.gait.goes === 0) {
-			this.place.y = larger(this.place.y, this.body.place.y + 0.3)
-		}
+		if (!this.body.act.on && this.gait.goes === 0) this.place.y = larger(this.place.y, this.body.place.y + 0.3)
 		this.lookOut(dt)
 		this.body.rig.ground = this.body.place.y
 		this.body.ground.incline(dt, this.place, [this.hips, this.chest, this.head])

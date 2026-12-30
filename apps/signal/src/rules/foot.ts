@@ -36,6 +36,7 @@ const GUARD_RIGHT = [
 	[-0.2, 0.34]
 ] as const
 const RAD = Math.PI / 180
+const PITCH = 60 * RAD
 
 export class Foot {
 	readonly ankle = new Vec()
@@ -143,8 +144,7 @@ export class Foot {
 
 	// On the ground: sole flat, or up on the toe.
 	private bend(tilt: number) {
-		const limit = 60 * RAD
-		this.tilt = clamp(tilt + this.slope, -limit, limit) - this.slope
+		this.tilt = clamp(tilt + this.slope, -PITCH, PITCH) - this.slope
 		this.turn.euler(this.yaw, this.tilt + this.slope, this.bank)
 		this.leg.stand(this.body.rig, this)
 	}
@@ -682,7 +682,7 @@ export class Foot {
 	private stretch(hip: Vec) {
 		const goes = this.gait.mode === 'go'
 		this.low = larger(this.wanted, 0)
-		this.high = 68 * RAD
+		this.high = this.body.act.on ? 68 * RAD : PITCH - this.slope
 		if (hip.distance(this.stand(this.place, this.high)) > this.reach) {
 			if (this.rests) {
 				this.wanted = this.high
@@ -732,8 +732,9 @@ export class Foot {
 	}
 
 	private settleOn(dt: number) {
-		this.wanted = larger(this.wanted, this.tilt - 9 * dt)
-		const most = larger(this.wanted, this.tilt + (this.body.act.def.lying ? 20 : 13) * dt)
+		const limit = PITCH - this.slope
+		this.wanted = clamp(larger(this.wanted, this.tilt - 9 * dt), -PITCH - this.slope, limit)
+		const most = smaller(limit, larger(this.wanted, this.tilt + (this.body.act.def.lying ? 20 : 13) * dt))
 		this.toe = 0
 		this.stand(this.ankle, this.wanted)
 		for (const _ of SEVEN) {

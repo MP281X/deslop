@@ -49,21 +49,22 @@ it('pins each seam to its drawn piece even when the solver skips a picture', () 
 	assert.isAbove(state.max - state.min, 0.02)
 })
 
+function gap(points: ArrayLike<number>, a: number, b: number) {
+	return Math.hypot(
+		(points[a] ?? 0) - (points[b] ?? 0),
+		(points[Number.increment(a)] ?? 0) - (points[Number.increment(b)] ?? 0),
+		(points[a + 2] ?? 0) - (points[b + 2] ?? 0)
+	)
+}
+
 function checkLinks(points: Float32Array, i: number) {
 	const band = HERO_LOOK.bands[i]
 	assert.isDefined(band)
 
-	function gap(a: number, b: number) {
-		return Math.hypot(
-			f32(points, a) - f32(points, b),
-			f32(points, Number.increment(a)) - f32(points, Number.increment(b)),
-			f32(points, a + 2) - f32(points, b + 2)
-		)
-	}
 	const count = Number.decrement(points.length / 3)
-	const limit = Number.max(Option.isSome(band.to) ? gap(0, count * 3) * 1.06 : 0, band.length * 1.04) / count
+	const limit = Number.max(Option.isSome(band.to) ? gap(points, 0, count * 3) * 1.06 : 0, band.length * 1.04) / count
 	forRange(0, count, j => {
-		assert.isAtMost(gap(j * 3, j * 3 + 3), limit + 0.00001)
+		assert.isAtMost(gap(points, j * 3, j * 3 + 3), limit + 0.00001)
 	})
 }
 
@@ -89,7 +90,20 @@ it('bounds each drawn link at sprint and hook speeds, even with skipped cloth st
 		game.step([input])
 		peak.speed = Number.max(peak.speed, hero.velocity.length())
 		drapes.advance(1 / HZ, 1 / HZ, {far: true, pressure: 1, time: hero.time})
-		Array.forEach(drapes.show(shift, {calm: false}).ribbons, (ribbon, i) => {
+		const pose = drapes.show(shift, {calm: false})
+		for (const entry of Record.toEntries(HERO_LOOK.cuts)) {
+			const [name, cut] = entry
+			const points = pose.cloth[name]
+			assert.isDefined(points)
+			forRange(cut.cols, cut.cols * cut.rows, i => {
+				const j = i * 3
+				const a = j - cut.cols * 3
+				assert.isAtMost(gap(points, a, j), gap(cut.rest, a, j) * 1.04 + 0.00001)
+				const b = i % cut.cols === Number.decrement(cut.cols) ? j - cut.cols * 3 + 3 : j + 3
+				if (cut.closed || b > j) assert.isAtMost(gap(points, j, b), gap(cut.rest, j, b) * 1.25)
+			})
+		}
+		Array.forEach(pose.ribbons, (ribbon, i) => {
 			checkLinks(ribbon.points, i)
 		})
 	})
