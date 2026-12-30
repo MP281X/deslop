@@ -1,4 +1,4 @@
-import {Array, Cause, Deferred, Effect, Layer, Stream, pipe, Number, Predicate} from 'effect'
+import {Array, Deferred, Effect, Layer, pipe, Number, Predicate, Stream} from 'effect'
 
 import {REACH} from './trail.ts'
 import type {Request} from './trail.ts'
@@ -6,6 +6,9 @@ import type {Request} from './trail.ts'
 import {readLagoon} from '#rules/lagoon.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {FIELD, scatter} from '#rules/watershed.ts'
+import {serving} from '#stretch/serving.ts'
+
+const ready = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof readLagoon>>>()
 
 function crown(g: OffscreenCanvasRenderingContext2D, kind: string) {
 	g.moveTo(-1, 0.1)
@@ -201,22 +204,10 @@ const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<type
 // only ever queue one visible page, so a pan can supersede the rest.
 // oxlint-disable-next-line repository/no-import-side-effects -- Worker entry point.
 pipe(
-	Layer.effectDiscard(
-		// The atlas hears an error, and makes another worker.
-		Effect.tapCause(
-			Effect.gen(function* () {
-				const messages = Stream.fromEventListener<MessageEvent<ArrayBuffer | Request>>(self, 'message')
-
-				const ready = yield* Deferred.make<Effect.Success<ReturnType<typeof readLagoon>>>()
-				yield* Stream.runForEach(messages, event => {
-					const packet: ArrayBuffer | Request = event.data
-					return packet instanceof ArrayBuffer
-						? Effect.flatMap(readLagoon(packet), land => Deferred.succeed(ready, land))
-						: Effect.flatMap(Deferred.await(ready), land => paint(land, packet))
-				})
-			}),
-			cause => Effect.sync(() => reportError(Cause.squash(cause)))
-		)
+	serving(Stream.fromEventListener<MessageEvent<ArrayBuffer | Request>>(self, 'message'), packet =>
+		packet instanceof ArrayBuffer
+			? Effect.flatMap(readLagoon(packet), land => Deferred.succeed(ready, land))
+			: Effect.flatMap(Deferred.await(ready), land => paint(land, packet))
 	),
 	Layer.launch,
 	Effect.runFork
