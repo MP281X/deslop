@@ -1,6 +1,7 @@
 import {Array, Function, Number, Effect, MutableHashMap, Option, Result, pipe} from 'effect'
 
 import {Aim} from './aim.ts'
+import {Asks, Press} from './asks.ts'
 import {makeBrush} from './brush.ts'
 import type {Brush} from './brush.ts'
 import {chalkSheet, Signs} from './chalk.ts'
@@ -9,7 +10,7 @@ import {company} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
 import {Grab, visible} from './grab.ts'
-import {Input, Press} from './input.ts'
+import {Input} from './input.ts'
 import {Lens} from './lens.ts'
 import {Marks, livesOf} from './marks.ts'
 import strokeCode from './stroke.wgsl?raw'
@@ -50,12 +51,6 @@ function segmentDistance(at: {readonly x: number; readonly y: number}, seg: Lock
 		lenSq > 1e-4 ? Number.clamp(((at.x - seg.ax) * dx + (at.y - seg.ay) * dy) / lenSq, {maximum: 1, minimum: 0}) : 0
 	return Math.hypot(at.x - (seg.ax + dx * t), at.y - (seg.ay + dy * t))
 }
-
-// The finger a button or a key is.
-const STILL = 100
-
-// What he asks of the next steps, one a step. Dodge headings are fixed at recognition.
-type Asked = {readonly held: number; readonly way: number; readonly who: number; readonly word: number}
 
 export type Player = {
 	readonly foe: (slot: number) => Option.Option<Fighter>
@@ -128,7 +123,7 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 
 export class Hands {
 	private aim = Option.none<Aim>()
-	private asked: readonly Asked[] = []
+	private readonly asks: Asks
 	private readonly canvas: HTMLCanvasElement
 	private readonly cords = MutableHashMap.empty<number, Cord>()
 	private readonly ears: Input
@@ -149,6 +144,7 @@ export class Hands {
 		readonly signal: AbortSignal
 	}) {
 		this.canvas = options.canvas
+		this.asks = new Asks(this.touch)
 		this.marks = new Marks(this.touch, this.strokes.marks)
 		this.grab = new Grab(() => this.touch.glass.edges)
 		this.ears = new Input({
@@ -186,7 +182,7 @@ export class Hands {
 	}
 	release() {
 		this.ears.release()
-		this.asked = Array.filter(this.asked, next => next.word === Word.Let)
+		this.asks.leave()
 	}
 	get device() {
 		return this.ears.device
@@ -198,29 +194,15 @@ export class Hands {
 	adopt(waiting: Waiting) {
 		this.ears.adopt(waiting)
 	}
-	private press(press: number, how: {readonly at: number; readonly down: boolean}) {
-		if (press === Press.Cut) {
-			const point = {at: how.at, id: STILL, x: 0, y: 0}
-			if (how.down) this.touch.down({...point, still: true})
-			else this.touch.up(point, {lost: false})
-		} else if (press === Press.Parry || press === Press.Jump || press === Press.Load) {
-			this.action(press, how)
-		} else if (press === Press.Dodge && how.down) {
+	private press(press: number, how: {readonly at: number; readonly down: boolean; readonly lost: boolean}) {
+		if (this.asks.press(press, how)) return
+		if (press === Press.Dodge && how.down) {
 			const stick: Input['stick'] = this.ears.stick
 			const relative = Math.hypot(stick.x, stick.y) > 0.1 ? Math.atan2(stick.x, stick.y) : Math.PI
-			this.say(Word.Dodge, this.viewYaw - relative)
+			this.asks.say(Word.Dodge, {way: this.viewYaw - relative})
 		} else if (press === Press.Hook) {
 			this.hook(how)
 		}
-	}
-
-	private action(press: number, how: {readonly down: boolean}) {
-		if (press === Press.Load) this.say(how.down ? Word.Charge : Word.Heavy)
-		else if (how.down) this.say(press === Press.Jump ? Word.Jump : Word.Guard)
-		else this.say(Word.Let)
-	}
-	private say(word: number, way = 0) {
-		this.asked = [...this.asked, {held: 0, way, who: -1, word}]
 	}
 
 	// Once a picture, before the steps of it. Resolve dodge headings at gesture recognition before camera turn.
@@ -230,13 +212,12 @@ export class Hands {
 		this.throw(this.grab.retry(performance.now()))
 		const heard = this.touch.glass.hear()
 		for (const said of heard) this.marks.hear(said, at)
-		this.asked = [
-			...this.asked,
-			...Array.map(heard, said => ({held: said.at - said.born, way: this.viewYaw - said.way, who: -1, word: said.word}))
-		]
+		for (const said of heard) {
+			this.asks.say(said.word, {held: said.at - said.born, way: this.viewYaw - said.way})
+		}
 		const turn = this.ears.look()
 		if (hand.atlas) {
-			this.asked = Array.filter(this.asked, one => one.word === Word.Let)
+			this.asks.leave()
 			return {held: false, pick: -1, toggle: false, wheel: 0, x: 0, y: 0}
 		}
 		const pace = 2 ** ((hand.camera - 0.5) * 2.6)
@@ -252,14 +233,7 @@ export class Hands {
 		this.input.x = hand.atlas ? 0 : s * stick.y - c * stick.x
 		this.input.z = hand.atlas ? 0 : c * stick.y + s * stick.x
 		this.input.lock = view.lock
-		this.input.word = Word.None
-		Option.map(Array.head(this.asked), next => {
-			this.input.word = next.word
-			this.input.held = next.held
-			this.input.way = next.way
-			this.input.who = next.who
-		})
-		this.asked = Array.drop(this.asked, 1)
+		this.asks.next(this.input)
 		return this.input
 	}
 
@@ -275,7 +249,7 @@ export class Hands {
 
 	private throw(at: Option.Option<number>) {
 		Option.map(at, who => {
-			this.asked = [...this.asked, {held: 0, way: 0, who, word: Word.Hook}]
+			this.asks.say(Word.Hook, {who})
 		})
 	}
 

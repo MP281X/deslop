@@ -467,10 +467,13 @@ export class Game {
 		)
 	}
 
-	// Not in this copy, but still in the world.
+	// Not in this copy, but still in the world. No help outlasts either of the two.
 	hide(slot: number) {
 		this.m.leave(slot)
 		this.v[slot]?.hide()
+		Array.forEach(this.friends, (friend, nth) => {
+			if (nth === slot || friend.helper === slot) friend.helpedBy(-1)
+		})
 	}
 
 	leave(slot: number) {
@@ -621,9 +624,10 @@ export class Game {
 			for (const slot of this.keepers(ground)) this.relieve(slot, fight, {fresh, here})
 			const keepers = this.keepers(ground)
 			// A friend may have drawn the first guard right out of the square.
-			// Never move him out of their fight to meet a newcomer.
+			// Never move him out of their fight to meet a newcomer. There is only ever one of a boss.
 			const second =
 				fresh &&
+				fight.stays &&
 				keepers.length === 1 &&
 				Array.every(keepers, slot => Option.exists(this.living(slot), guard => far(guard, fight.at) > 14))
 			const absent = !fight.stays && this.isAbsent(keepers)

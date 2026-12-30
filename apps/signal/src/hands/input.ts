@@ -1,12 +1,13 @@
 // Fingers, mouse, keys and a controller, as they come from the page.
-import {Array, Effect, HashMap, MutableHashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, HashMap, MutableHashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
+import {Press} from './asks.ts'
 import {Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import {GrabHit} from './grab.ts'
 import type {Grab} from './grab.ts'
 import type {Touch} from './touch.ts'
-import {capture, shortcut} from './waiting.ts'
+import {capture, coalesced, shortcut} from './waiting.ts'
 import type {Waiting} from './waiting.ts'
 
 import {hand} from '#menu/settings.ts'
@@ -31,7 +32,6 @@ const REFUSED = [
 const HOOK_HOLD = {button: 90, slop: 10, target: 180} as const
 
 export const Device = Schema.Literals(['keys', 'pad', 'touch'])
-export const Press = {Cut: 0, Dodge: 1, Hook: 2, Jump: 4, Load: 5, Lock: 6, Parry: 3, Run: 7} as const
 // Where each is on a controller, the last two under its sticks.
 const PAD = [
 	{at: 0, press: Press.Jump},
@@ -57,10 +57,21 @@ const MOUSE = [
 	{mask: 2, press: Press.Parry},
 	{mask: 4, press: Press.Lock}
 ] as const
-export type PressListener = (press: number, how: {readonly at: number; readonly down: boolean}) => void
+// Lost: something else took the button, so what it began is called off, not let go.
+export type PressListener = (
+	press: number,
+	how: {readonly at: number; readonly down: boolean; readonly lost: boolean}
+) => void
 
 function axisScale(distance: number) {
 	return distance > DEAD ? smaller(1, (distance - DEAD) / (1 - DEAD)) / distance : 0
+}
+
+function pressedOn(pad: Gamepad) {
+	return Array.map(PAD, one => {
+		const button = pad.buttons[one.at]
+		return button?.pressed === true || (button?.value ?? 0) > 0.35
+	})
 }
 
 class PointerLockError {
@@ -310,7 +321,7 @@ export class Input {
 		const held = Option.getOrUndefined(this.touch.find(event.pointerId))
 		if (Predicate.isUndefined(held)) return
 		const walks = held.phase === Phase.Stick
-		for (const one of [...Array.dropRight(walks ? [] : event.getCoalescedEvents(), 1), event]) {
+		for (const one of [...Array.dropRight(walks ? [] : coalesced(event), 1), event]) {
 			this.cancelMoved(one)
 			this.touch.move({at: one.timeStamp, id: event.pointerId, x: one.clientX, y: one.clientY})
 		}
@@ -349,11 +360,11 @@ export class Input {
 		const tap = !options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= HOOK_HOLD.slop
 		const heldTarget = mark.mode === GrabHit.Target && tap && event.timeStamp - mark.at >= HOOK_HOLD.target
 		if (mark.mode === GrabHit.Button || heldTarget) {
-			if (!this.pulls && tap) this.on(Press.Hook, {at: event.timeStamp, down: true})
-			if (this.pulls || tap) this.on(Press.Hook, {at: event.timeStamp, down: false})
+			if (!this.pulls && tap) this.on(Press.Hook, {at: event.timeStamp, down: true, lost: options.lost})
+			if (this.pulls || tap) this.on(Press.Hook, {at: event.timeStamp, down: false, lost: options.lost})
 			else this.grab.leave()
 		} else if (this.pulls) {
-			this.on(Press.Hook, {at: event.timeStamp, down: false})
+			this.on(Press.Hook, {at: event.timeStamp, down: false, lost: options.lost})
 		} else {
 			this.grab.leave()
 		}
@@ -374,7 +385,7 @@ export class Input {
 
 	private mouseTurn(event: PointerEvent) {
 		// Discard a cursor warp, not the other samples delivered in this picture.
-		const samples = Predicate.hasProperty(event, 'getCoalescedEvents') ? event.getCoalescedEvents() : []
+		const samples = coalesced(event)
 		for (const sample of Array.isArrayNonEmpty(samples) ? samples : [event]) {
 			if (Math.hypot(sample.movementX, sample.movementY) <= 200) this.turn(sample.movementX, sample.movementY)
 		}
@@ -440,7 +451,7 @@ export class Input {
 		this.hurried = hurry
 	}
 
-	private button(name: number, at: number, state: {readonly down: boolean}) {
+	private button(name: number, at: number, state: {readonly down: boolean; readonly lost?: boolean}) {
 		if (name === Press.Run) {
 			if (state.down) {
 				MutableHashSet.add(this.active, Press.Run)
@@ -460,7 +471,7 @@ export class Input {
 		}
 		if (state.down) MutableHashSet.add(this.active, name)
 		else MutableHashSet.remove(this.active, name)
-		this.on(name, {at, down: state.down})
+		this.on(name, {at, down: state.down, lost: state.lost === true})
 	}
 
 	release() {
@@ -478,7 +489,7 @@ export class Input {
 		MutableHashSet.clear(this.keys)
 		this.clicked = 0
 		this.pressed = Array.replicate(false, PAD.length)
-		for (const name of this.active) this.on(name, {at, down: false})
+		for (const name of this.active) this.on(name, {at, down: false, lost: true})
 		MutableHashSet.clear(this.active)
 		this.taken = Option.none()
 		this.lockTap = Option.none()
@@ -522,9 +533,11 @@ export class Input {
 		if (!this.pulls && Predicate.isNotUndefined(mark) && at - mark.at >= holdMs) {
 			this.pulls = true
 			if (Option.exists(this.lockTap, tap => tap.id === mark.id)) this.lockTap = Option.none()
-			this.on(Press.Hook, {at, down: true})
+			this.on(Press.Hook, {at, down: true, lost: false})
 		}
 		this.touch.tick(at)
+		// The map does not hear a controller let go: what it holds is called off as the map opens.
+		if (hand.atlas && Array.some(this.pressed, Function.identity)) this.releasePad(at)
 		this.lean =
 			this.focus && !hand.open && !hand.atlas && Predicate.hasProperty(navigator, 'getGamepads')
 				? this.pad(at, ms)
@@ -579,7 +592,8 @@ export class Input {
 					const y = pad.axes[3] ?? 0
 					const turn = axisScale(Math.hypot(x, y))
 					const share = axisScale(Math.hypot(pad.axes[0] ?? 0, pad.axes[1] ?? 0))
-					if (turn === 0 && share === 0) this.centered = true
+					// A button still down from before the menu must be let go first, or it would strike on its own.
+					if (turn === 0 && share === 0 && !Array.some(pressedOn(pad), Function.identity)) this.centered = true
 					if (!this.centered) return {x: 0, y: 0}
 					if (turn > 0 || share > 0) this.device = 'pad'
 					const scale = turn * smaller(ms, 50) * 1.2
@@ -597,15 +611,12 @@ export class Input {
 		this.centered = false
 		this.lean = {x: 0, y: 0}
 		Array.forEach(this.pressed, (was, i) => {
-			if (was) this.button(PAD[i]?.press ?? Press.Cut, at, {down: false})
+			if (was) this.button(PAD[i]?.press ?? Press.Cut, at, {down: false, lost: true})
 		})
 		this.pressed = Array.replicate(false, PAD.length)
 	}
 	private buttons(pad: Gamepad, at: number) {
-		const down = Array.map(PAD, one => {
-			const button = pad.buttons[one.at]
-			return button?.pressed === true || (button?.value ?? 0) > 0.35
-		})
+		const down = pressedOn(pad)
 		Array.forEach(down, (is, nth) => {
 			if (is !== this.pressed[nth]) {
 				this.device = 'pad'

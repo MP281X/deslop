@@ -2,10 +2,11 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Function, MutableRef, Option} from 'effect'
 
+import {Asks, Press} from './asks.ts'
 import {Camera} from './camera.ts'
 import {BASE_FOV, RAD} from './framing.ts'
 import {Touch} from './touch.ts'
-import {shortcut} from './waiting.ts'
+import {coalesced, shortcut} from './waiting.ts'
 
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
@@ -35,6 +36,45 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		assert.isTrue(shortcut({altKey: false, ctrlKey: true, key: 'w', metaKey: false}))
 		assert.isTrue(shortcut({altKey: false, ctrlKey: true, key: ' ', metaKey: false}))
 		assert.isFalse(shortcut({altKey: false, ctrlKey: false, key: 'Shift', metaKey: false}))
+	})
+
+	it('has no points between two pictures where the browser gives none', () => {
+		assert.deepStrictEqual(coalesced({}), [])
+		const points = [{clientX: 0}, {clientX: 1}]
+		assert.deepStrictEqual(coalesced({getCoalescedEvents: Function.constant(points)}), points)
+	})
+
+	it.each([
+		{over: 'menu', press: Press.Cut},
+		{over: 'menu', press: Press.Load},
+		{over: 'map', press: Press.Load}
+	])('calls off a blow loaded with button $press when the $over takes over', one => {
+		const touch = new Touch()
+		const asks = new Asks(touch)
+		const game = new Game(createTestLand())
+		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+		const me = Option.getOrThrow(game.m.fighter(0))
+		const input = new ActorInput()
+		const clock = MutableRef.make(1000)
+		function hold(steps: number) {
+			forRange(0, steps, () => {
+				clock.current += 1000 / HZ
+				touch.tick(clock.current)
+				for (const said of touch.glass.hear()) asks.say(said.word, {held: said.at - said.born})
+				asks.next(input)
+				game.step([input])
+			})
+		}
+		asks.press(one.press, {at: clock.current, down: true, lost: false})
+		hold(HZ)
+		assert.isTrue(me.act.winds)
+		// Over the map the button is let go as ever; the menu takes it.
+		asks.press(one.press, {at: clock.current, down: false, lost: one.over === 'menu'})
+		asks.leave()
+		hold(2)
+		assert.isFalse(me.act.on)
+		hold(HZ)
+		assert.isFalse(me.act.on)
 	})
 
 	it('applies speed-coupled FOV breath, arm pull-back, look-ahead, touchdown dip and slope pitch drift cleanly', () => {

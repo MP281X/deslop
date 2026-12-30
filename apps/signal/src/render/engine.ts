@@ -5,6 +5,7 @@ import type {CastRenderer} from './cast.ts'
 import {ChipClock, GpuPass} from './chip-clock.ts'
 import type {Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
+import {ANSWER, ownDevice} from './device.ts'
 import {hourOf} from './hour.ts'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {Shader} from './shader.ts'
@@ -18,8 +19,6 @@ import {ACTORS} from '#rules/wire.ts'
 import {timed} from '#stage/watch.ts'
 import {standsStill} from '#stretch/signs.ts'
 
-// Seconds the browser may take to hand over the graphics.
-const ANSWER = 5
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
 export type Zone = {readonly radius: number; readonly wash: number; readonly x: number; readonly z: number}
@@ -329,12 +328,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const requiredFeatures = Array.filter<GPUFeatureName>(['texture-compression-astc', 'timestamp-query'], feature =>
 		adapter.features.has(feature)
 	)
-	const device = yield* Effect.raceFirst(
+	const device = yield* ownDevice(
 		Effect.tryPromise({
 			catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
 			try: () => adapter.requestDevice({requiredFeatures})
-		}),
-		standsStill('The graphics', MutableRef.make(0), ANSWER)
+		})
 	)
 
 	if (Predicate.isNotUndefined(options.onDeviceLost)) {
@@ -349,7 +347,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	const rawContext = canvas.getContext('webgpu')
 	if (Predicate.isNull(rawContext)) {
-		device.destroy()
 		return yield* Effect.fail(new RenderError({cause: undefined, message: 'Could not acquire WebGPU canvas context'}))
 	}
 	const context: GPUCanvasContext = rawContext
@@ -510,7 +507,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				one.destroy()
 			})
 			context.unconfigure()
-			device.destroy()
 		},
 		device,
 		draw(drawOptions: DrawOptions) {

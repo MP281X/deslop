@@ -77,15 +77,16 @@ export class Seat {
 	}
 
 	take(key: string, clock: number) {
+		this.commands = new Commands()
 		this.active = clock
 		this.key = key
 		this.name = ''
 		this.played = false
-		this.commands = new Commands()
 	}
 
 	open(line: Line, clock: number, tick: number) {
 		this.line = Option.some(line)
+		this.commands.reopen(tick)
 		this.sight.forget()
 		this.told.clear()
 		this.since = clock
@@ -105,9 +106,9 @@ export class Seat {
 		Option.map(old, line => line.end())
 	}
 
-	close(clock: number) {
+	close(clock: number, tick: number) {
 		this.detach()
-		this.commands = new Commands()
+		this.commands.reopen(tick)
 		if (!this.played) {
 			this.key = ''
 			this.name = ''
@@ -362,7 +363,7 @@ export class Lobby {
 		} else {
 			if (Option.isSome(seat.line)) {
 				if (seat.played) this.remember(slot, seat.key, seat.name)
-				seat.close(this.clock)
+				seat.close(this.clock, this.game.m.tick)
 			}
 			seat.key = ''
 			if (this.game.m.on[slot] === 1) this.game.leave(slot)
@@ -399,7 +400,7 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
 		if (seat.played) this.remember(slot, seat.key, seat.name)
-		seat.close(this.clock)
+		seat.close(this.clock, this.game.m.tick)
 		this.dirtyNames()
 		if (seat.isFree) {
 			this.game.free(slot)

@@ -611,16 +611,20 @@ export class LobbyLink {
 			}),
 			Effect.scoped,
 			Effect.ensuring(
-				Effect.sync(() => {
-					this.pins = []
-					this.roster = Option.none()
-					this.begun = false
-					this.pingMs = Infinity
-					this.rttJitterMs = 0
-					this.lastTickMs = 0
-					this.unheardSinceMs = 0
-					this.ready = false
-				})
+				Effect.andThen(
+					Effect.sync(() => {
+						this.pins = []
+						this.roster = Option.none()
+						this.begun = false
+						this.pingMs = Infinity
+						this.rttJitterMs = 0
+						this.lastTickMs = 0
+						this.unheardSinceMs = 0
+						this.ready = false
+					}),
+					// A packet left for the next line may be ahead of a world that comes back older.
+					Effect.forEach(this.lanes, Queue.clear, {concurrency: 1, discard: true})
+				)
 			)
 		)
 	}
