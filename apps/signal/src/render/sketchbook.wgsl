@@ -11,6 +11,8 @@ fn planar(tex:texture_2d<f32>,p:vec3f,weights:vec3f,l:f32)->vec4f{
  textureSampleLevel(tex,coreRepeat,p.xy,l)*weights.z;
 }
 fn octave(tex:texture_2d<f32>,p:vec3f,weights:vec3f,lod:f32,fade:f32)->vec4f{
+ if(fade==0.){return planar(tex,p,weights,lod);}
+ if(fade==1.){return planar(tex,p*.25,weights,lod-2.);}
  return mix(planar(tex,p,weights,lod),planar(tex,p*.25,weights,lod-2.),fade);
 }
 fn edge(a:vec4f,uv:vec2f)->vec2f{
@@ -51,9 +53,9 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
   (1.-smoothstep(.08,.58,age))*smoothstep(seed.w,seed.w+.1,rain*1.1);
 }
 
-@fragment fn impression(i:Horizon)->Print{
+@fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
- let z=textureLoad(field,xy,0);
+
  let p=i.uv;
  let pixel=1./frame.screen.xy;
  let a=textureLoad(sheetNormals,xy,0);
@@ -114,7 +116,8 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
  var ink=max(max(line,crease*broken),info.b*broken)*strength*(.59+.62*press+.11*grain);
  let shadow=smoothstep(.22,.91,sh+.24*slow.b+.117*wob.r);
  let hat=fiber.r;
- let under=octave(nib,vec3f(-base.x,base.y,-base.z)*.236,wts,lod-.73,fade).r;
+ var under=0.;
+ if(!sky&&!river&&m!=24.&&m!=23.&&sh+.25*slow.a>.61){under=octave(nib,vec3f(-base.x,base.y,-base.z)*.236,wts,lod-.73,fade).r;}
  var value=(.077*sh+.062*shadow+.064*tooth+.97*hat)*shadow+.67*under*smoothstep(.61,.99,sh+.25*slow.a);
  if(m==19.){value*=mix(1.27,.74,colour.b);}if(m==23.){ink*=1.08;} if(river||m==24.||m==23.||m==21.){value=0.;}
  if(m==0.){value=0.;ink=0.;}
@@ -137,11 +140,15 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
   let bloomdir=(planar(coreNoise,washField*3.21/512.,wts,0.).rgb-.5)*.64;
   let stained=washField+.031*bloomdir+.018*slow.rgb;
   let pool=planar(coreNoise,stained*.91/512.,wts,0.).rgb;
-  let low=mix(pool.r,planar(coreNoise,washField*.24/512.,wts,0.).g,farwash);
-  let mid=mix(planar(coreNoise,(stained*2.39+low*.74+bloomdir)/512.,wts,0.).r,pool.g,farwash);
-  let fine=mix(planar(coreNoise,(stained*7.01+mid*1.41)/512.,wts,0.).r,planar(coreNoise,(washField*2.11+mid*.56)/512.,wts,0.).r,farwash);
+  var low=pool.r;
+  var mid=pool.g;
+  var fine=0.;
+  if(farwash>0.){low=mix(pool.r,planar(coreNoise,washField*.24/512.,wts,0.).g,farwash);}
+  if(farwash<1.){mid=mix(planar(coreNoise,(stained*2.39+low*.74+bloomdir)/512.,wts,0.).r,pool.g,farwash);}
+  if(farwash<1.){fine=planar(coreNoise,(stained*7.01+mid*1.41)/512.,wts,0.).r;}
+  if(farwash>0.){fine=mix(fine,planar(coreNoise,(washField*2.11+mid*.56)/512.,wts,0.).r,farwash);}
   let pigment=smoothstep(.33,.68,.67*mid+.33*fine+.21*wob.y);
-  let speck=planar(coreNoise,(stained*16.4+fine*4.)/512.,wts,0.).r+.18*wob.g+.146*grain;
+  var speck=0.;if(!sky){speck=planar(coreNoise,(stained*16.4+fine*4.)/512.,wts,0.).r+.18*wob.g+.146*grain;}
   let puddle=.39*low+.35*mid+.26*fine+.088*wob.a+.052*tooth;
   let eddy=smoothstep(.35,.64,puddle);
 
@@ -222,8 +229,8 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
   let fleck=smoothstep(.75,.92,speck)*smoothstep(.52,.67,puddle+.19*slow.x);
   let lift=smoothstep(.51,.68,fine+.15*wob.g+.16*slow.b)*smoothstep(.48,.64,mid);
   // Sparse thirsty brush tips, lifted along the broken ridges.
-  let straw=planar(coreNoise,(stained*vec3f(19.,69.,63.)+mid*3.)/512.,wts,0.).y;
-  if(m>0.&&m<21.){stain-=.37*smoothstep(.67,.92,straw+.18*grain)*smoothstep(.44,.67,puddle+.16*wob.b)*(1.-shade)*(1.-smoothstep(8.,34.,d));}
+  if(m>0.&&m<21.&&d<34.){let straw=planar(coreNoise,(stained*vec3f(19.,69.,63.)+mid*3.)/512.,wts,0.).y;
+   stain-=.37*smoothstep(.67,.92,straw+.18*grain)*smoothstep(.44,.67,puddle+.16*wob.b)*(1.-shade)*(1.-smoothstep(8.,34.,d));}
   if(m>0.&&m!=21.){stain-=.19*fleck+.089*lift;}
   if(m!=0.&&m!=21.){
    // A pigment edge is a displaced world-space sample. Only the
@@ -278,7 +285,7 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
   result=cloak*.86+vec3f(.055,.032,.018);
  }
  result=result*(1.-overlay.a)+overlay.rgb;
- let halo=textureSampleLevel(glow,edgeSampler,p,0.).rgb*.093*here;
+ var halo=vec3f(0.);if(here>0.){halo=textureSampleLevel(glow,edgeSampler,p,0.).rgb*.093*here;}
  var picture=result+halo;
  let fog=frame.fog.w;
  let rain=frame.mode.y;
@@ -305,5 +312,5 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
    picture=mix(picture,light,saturate(.64*streak+.94*splash));
   }
  }
- return Print(vec4f(picture,1.),z);
+ return vec4f(picture,1.);
 }

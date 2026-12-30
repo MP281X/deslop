@@ -308,7 +308,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		options.watch.opens('land')
 		options.opening.progress(0.68)
 		const started = performance.now()
-		const lagoon = yield* openLagoon(engine)
+		const lagoon = yield* openLagoon(engine, () => {
+			Deferred.doneUnsafe(lost, Effect.die('Terrain worker failed'))
+		})
 		yield* Effect.addFinalizer(() => Effect.sync(lagoon.landmark.destroy))
 		options.watch.unpacked('lagoon', performance.now() - started)
 		options.onLand(() => lagoon.land)
@@ -511,6 +513,9 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				})
 				return full
 			},
+			readClick() {
+				if (world.hands.takeClick()) Option.map(door.line, session => session.dry())
+			},
 			scaleInk(frameStart: number, dt: number) {
 				// Keep desktop native unless sustained graphite work misses the playing floor.
 				// Discard samples from loading and suspended tabs.
@@ -635,7 +640,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			options.watch.mark(Step.Land)
 			const cam = world.camera.step(seconds, player, aspect, standing, {calm: calm.matches})
 			frame.fade()
-			if (world.hands.takeClick()) Option.map(door.line, session => session.dry())
+			frame.readClick()
 			options.watch.mark(Step.Camera)
 			const events = frame.hear(standing, cam, focus)
 			Option.map(player, one => {
@@ -714,30 +719,39 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				Option.flatMap(one => dyesOf(one.colour)),
 				Option.getOrUndefined
 			)
-			engine.draw({
-				cam,
-				glass: (pass, view) => {
-					door.shapes(world.hands.edges, view)
-					world.hands.draw(pass, world.brushes, view, {
-						...scene,
-						visible: Array.filter(scene.visible, one => one.nth === 0 || world.actors.drawn(one.nth))
-					})
-				},
-				landmark: lagoon.landmark,
-				sky: focus.sky,
-				state: {
-					...colour,
-					cage: world.actors.cage,
-					calm: calm.matches,
-					...door.look,
-					hero: [focus.x, focus.y, focus.z, cloak?.main ?? 0],
-					near: world.camera.near,
-					punch,
-					seals: Option.getOrUndefined(Option.flatMap(door.line, session => session.roster()))?.seals() ?? [],
-					sink: sheet.sink
-				},
-				time: environment.time
-			})
+			if (
+				!engine.draw({
+					cam,
+					glass: (pass, view) => {
+						door.shapes(world.hands.edges, view)
+						world.hands.draw(pass, world.brushes, view, {
+							...scene,
+							visible: Array.filter(scene.visible, one => one.nth === 0 || world.actors.drawn(one.nth))
+						})
+					},
+					landmark: lagoon.landmark,
+					sky: focus.sky,
+					state: {
+						...colour,
+						cage: world.actors.cage,
+						calm: calm.matches,
+						...door.look,
+						hero: [focus.x, focus.y, focus.z, cloak?.main ?? 0],
+						near: world.camera.near,
+						punch,
+						seals: Option.getOrUndefined(Option.flatMap(door.line, session => session.roster()))?.seals() ?? [],
+						sink: sheet.sink
+					},
+					time: environment.time
+				})
+			) {
+				// Keep the cover (or last complete picture) while the new view streams.
+				// A simulation tick with no GPU submission is not a displayed frame.
+
+				rafId.current = requestAnimationFrame(stepFrame)
+				options.watch.end()
+				return
+			}
 			const handed = options.watch.hands()
 			const submitted = Array.countBy(standing, one => world.actors.drawn(one.nth))
 			engine.meter.add(Count.ActorsDrawn, submitted)

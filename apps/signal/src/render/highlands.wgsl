@@ -553,9 +553,11 @@ fn hash22(p:vec2f)->vec2f{
 
 // Each patch owns two jittered fans. Interpolate the actual two bed
 // triangles rather than extending a tangent plane across the riverbank.
-@vertex fn blade(i:Plot,@builtin(vertex_index) id:u32,@builtin(instance_index) index:u32)->CountryVertex{
+@group(2) @binding(0) var<storage, read> plots:array<Plot>;
+@vertex fn blade(@location(0) index:u32,@builtin(vertex_index) id:u32)->CountryVertex{
+ let i=plots[index];
  let blankBlade=CountryVertex(vec4f(0.),vec3f(0.),vec3f(0.),vec4f(0.),7.,0.);
- if(index%26u==25u||i.cell.w< -.46){return blankBlade;}
+
  let bladeIdx=id/12u;
  let vIdx=id%12u;
  let fanIdx=bladeIdx/3u;

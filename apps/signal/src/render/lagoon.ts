@@ -1,6 +1,6 @@
-import {Array, Effect, MutableRef, Option, pipe} from 'effect'
+import {Array, Effect, MutableRef, Number, Option, pipe} from 'effect'
 
-import {brushwork} from './brushwork.ts'
+import {brushwork, synthesize} from './brushwork.ts'
 import {worldShader} from './engine.ts'
 import type {Engine, Landmark} from './engine.ts'
 import {Environment} from './environment.ts'
@@ -51,8 +51,16 @@ function layoutsOf(vertex: string) {
 		return [VERTEX, PROP_INSTANCE]
 	}
 	const patch = vertex === 'earth' || vertex === 'river' || vertex === 'hillShade'
-	const instance = vertex === 'blade'
-	if (patch || instance) {
+	if (vertex === 'blade') {
+		return [
+			{
+				arrayStride: 4,
+				attributes: [{format: 'uint32' as const, offset: 0, shaderLocation: 0}],
+				stepMode: 'instance' as const
+			}
+		]
+	}
+	if (patch) {
 		return [
 			{
 				arrayStride: 64,
@@ -61,33 +69,47 @@ function layoutsOf(vertex: string) {
 					offset: 16 * shaderLocation,
 					shaderLocation
 				})),
-				stepMode: instance ? ('instance' as const) : ('vertex' as const)
+				stepMode: 'vertex' as const
 			} satisfies GPUVertexBufferLayout
 		]
 	}
 	return [VERTEX]
 }
-function bitmap(blob: Blob | OffscreenCanvas, options: ImageBitmapOptions = {}) {
+function bitmap(blob: Blob | ImageBitmap, options: ImageBitmapOptions = {}) {
 	return Effect.acquireRelease(
 		Effect.promise(() => createImageBitmap(blob, options)),
 		image => Effect.sync(() => image.close())
 	)
 }
 
-const mipChain = Effect.fnUntraced(function* (blob: Blob | OffscreenCanvas) {
+const mipChain = Effect.fnUntraced(function* (blob: Blob) {
 	const first = yield* bitmap(blob)
 	return [
 		first,
 		...(yield* Effect.all(
 			Array.map([2, 4, 8, 16, 32, 64], scale =>
-				bitmap(blob, {resizeQuality: 'high', resizeWidth: first.width / scale})
+				bitmap(first, {resizeQuality: 'high', resizeWidth: first.width / scale})
 			),
 			{concurrency: 'unbounded'}
 		))
 	] as const
 })
 
-export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engine) {
+// The projected shore grid spans [-20,20]² at y=0. Reject only if
+// all four corners lie outside the same homogeneous clip plane.
+function seesPool(view: Float32Array) {
+	for (const plane of [0, 1]) {
+		for (const sign of [-1, 1]) {
+			const w = (view[15] ?? 0) + sign * (view[12 + plane] ?? 0)
+			const x = (view[3] ?? 0) + sign * (view[plane] ?? 0)
+			const z = (view[11] ?? 0) + sign * (view[8 + plane] ?? 0)
+			if (w + 20 * (Math.abs(x) + Math.abs(z)) < -0.01) return false
+		}
+	}
+	return true
+}
+
+export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engine, failed: () => void) {
 	const device = engine.device
 	const layout = device.createBindGroupLayout({
 		entries: [
@@ -97,10 +119,12 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			{binding: 3, sampler: {}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
+	const plotLayout = device.createBindGroupLayout({
+		entries: [{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX}]
+	})
 	const proof = device.createBindGroupLayout({
 		entries: [
 			...Array.makeBy(2, binding => ({binding, texture: {}, visibility: GPUShaderStage.FRAGMENT})),
-			{binding: 2, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
 			...Array.makeBy(4, i => ({
 				binding: i + 3,
 				texture: i === 2 ? {sampleType: 'unfilterable-float' as const} : {},
@@ -149,13 +173,17 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		return yield* Effect.promise(() =>
 			device.createRenderPipelineAsync({
 				depthStencil: {
-					depthCompare: 'less-equal',
-					depthWriteEnabled: !overlay,
+					depthCompare: finish ? 'always' : 'less-equal',
+					depthWriteEnabled: !finish && !overlay,
 					format: shade ? 'depth16unorm' : engine.glass.depthFormat
 				},
 				fragment: {...shader.stage(fragment), targets: shade ? [] : targets},
 				layout: device.createPipelineLayout({
-					bindGroupLayouts: [shade ? engine.shadowLayout : engine.frameLayout, finish ? proof : layout]
+					bindGroupLayouts: [
+						shade ? engine.shadowLayout : engine.frameLayout,
+						finish ? proof : layout,
+						...(vertex === 'blade' ? [plotLayout] : [])
+					]
 				}),
 				multisample: {count: finish ? engine.glass.samples : 1},
 				primitive: {topology: overlay ? 'triangle-strip' : 'triangle-list'},
@@ -192,6 +220,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 					crown: pipeline('treeCrown', 'canopy'),
 					earth: pipeline('earth', 'hillside'),
 					guide: pipeline('guidingWind', 'windStroke'),
+					propDepth: pipeline('propSolid', 'depthOnly'),
 					propLeaf: pipeline('propLeaf', 'propFoliage'),
 					propSolid: pipeline('propSolid', 'propPaint'),
 					river: pipeline('river', 'rapids'),
@@ -199,7 +228,10 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				},
 				{concurrency: 'unbounded'}
 			),
-			loadParcel(book),
+			Effect.flatMap(loadParcel(book), bytes => {
+				const atlas = new Blob([new Uint8Array(bytes, 1024 * 1024)])
+				return Effect.map(synthesize(bytes), levels => ({atlas, levels}))
+			}),
 			Effect.all(
 				{
 					droplets: pipeline('droplets', 'droplet'),
@@ -240,9 +272,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		{concurrency: 'unbounded'}
 	)
 	const grove = uploadGrove(device, groveParts)
-	const stream = highlands(engine, asset.country, grove)
-	const close = {cove: true}
-	const uploadSheet = Effect.fnUntraced(function* (image: Blob | OffscreenCanvas) {
+	const close = {bloom: true, cove: true}
+	const uploadSheet = Effect.fnUntraced(function* (image: Blob) {
 		const chain = yield* mipChain(image)
 		const [first] = chain
 		const atlas = device.createTexture({
@@ -257,10 +288,18 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		})
 		return atlas
 	})
-	const nib = brushwork(device, plates)
-	const [atlas, strokes] = yield* Effect.all([uploadSheet(new Blob([asset.image])), uploadSheet(nib.atlas)], {
+	const nib = brushwork(device, plates.levels)
+	const [atlas, strokes] = yield* Effect.all([uploadSheet(new Blob([asset.image])), uploadSheet(plates.atlas)], {
 		concurrency: 'unbounded'
 	})
+	const stream = highlands(
+		engine,
+		asset.country,
+		grove,
+		Int16Array.from(new Int16Array(asset.terrain.vertices.buffer, asset.terrain.vertices.byteOffset, 51 * 51 * 10)),
+		plotLayout,
+		failed
+	)
 	const environment = new Environment()
 	const tracks = device.createBuffer({
 		size: environment.words.byteLength,
@@ -309,13 +348,18 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const details = target('rgba8unorm')
 		const range = target('r32float')
 		const dye = target('r32uint')
-		const depth = target(engine.glass.depthFormat)
+		const depth = device.createTexture({
+			format: engine.glass.depthFormat,
+			label: Held.Target,
+			size: [width, height],
+			usage: GPUTextureUsage.RENDER_ATTACHMENT
+		})
 		const glow = target('rgba8unorm', 4)
 		const source = device.createBindGroup({entries: [{binding: 0, resource: paper.createView()}], layout: bright})
 		const pages = [paper, contour, depth, glow, details, range, dye]
 		const group = device.createBindGroup({
-			entries: Array.map([paper, contour, depth, glow, details, range, nib.texture, dye], (texture, binding) => ({
-				binding,
+			entries: Array.map([paper, contour, glow, details, range, nib.texture, dye], (texture, index) => ({
+				binding: index < 2 ? index : Number.increment(index),
 				resource: texture.createView()
 			})),
 			layout: proof
@@ -348,6 +392,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				pass.draw(3)
 				pass.end()
 			},
+			depth: depth.createView(),
 			destroy() {
 				for (const texture of pages) texture.destroy()
 			},
@@ -367,7 +412,6 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			for (const item of [terrain, cards, curtain, atlas, strokes, nib.texture, tracks, edges]) item.destroy()
 		},
 		mirror(pass) {
-			device.queue.writeBuffer(tracks, 0, environment.words)
 			pass.setBindGroup(1, bind)
 			if (close.cove) {
 				terrain.draw(pass, prepass.bank)
@@ -398,6 +442,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 					return next
 				})
 			)
+			device.queue.writeBuffer(tracks, 0, environment.words)
 			const pass = page.begin(encoder, stamps.scene)
 			pass.setBindGroup(0, frame)
 			pass.setBindGroup(1, bind)
@@ -430,7 +475,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			pass.setPipeline(wild.droplets)
 			pass.draw(4, 32 * environment.contacts.length)
 			pass.end()
-			page.bleed(encoder, frame, stamps.bloom)
+			if (close.bloom) page.bleed(encoder, frame, stamps.bloom)
+			return page.depth
 		},
 		shadow(pass, frame) {
 			pass.setBindGroup(0, frame)
@@ -442,7 +488,9 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			stream.shadow(pass, wild.hill, wild.propSolidShade, wild.propLeafShade)
 		},
 		step(x, z, view, journey) {
-			close.cove = stream.step(x, z, view, journey)
+			close.cove = Number.max(Math.abs(x), Math.abs(z)) < 190
+			close.bloom = (journey.state.style ?? 1) > 0
+			return {mirror: close.cove && seesPool(view), ready: stream.step(x, z, view, journey)}
 		}
 	}
 	return {

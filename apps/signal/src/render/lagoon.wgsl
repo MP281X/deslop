@@ -643,9 +643,9 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 
 @group(1) @binding(0) var page:texture_2d<f32>;
 @group(1) @binding(1) var sheetNormals:texture_2d<f32>;
-@group(1) @binding(2) var field:texture_depth_2d;
+
 @group(1) @binding(3) var glow:texture_2d<f32>;
-struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
+
 @fragment fn bleed(i:Horizon)->@location(0) vec4f{
  var colour=vec3f(0.);
  for(var j=-1;j<=1;j++){
