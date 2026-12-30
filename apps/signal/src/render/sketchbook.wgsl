@@ -111,10 +111,10 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let solar=frame.sun.xyz;
  let sunset=sunsetAmount();
  let dusk=saturate(frame.mode.z*2.-1.);
- if(plate!=1){
-  if(plate<0&&sky){dome=smoothstep(.02,.67,ray.y);}
-  rip(pt);
- }
+ // Keep the same world-point calculation on all three plates. Let rip's
+ // whole() fast path return before the cut; folding it away moves fine grain.
+ if(plate<0&&sky){dome=smoothstep(.02,.67,ray.y);}
+ rip(pt);
  let hidden=abs(info.a-HIDDEN)<.001;
  let reclaims=id>=32.&&frame.shrine.w>.5&&frame.shrine.z<19.;
  var drawing=PAPER;

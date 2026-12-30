@@ -192,9 +192,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
    return sketch(w,n,1.-daylightAt(w,n),select(18.,35.,flag),select(.0,.56*gap,flag),.59);
   }
  }
- var alpine=w.y;
- // The two centred noises can only cross the snow line within 11.5 m.
- if(w.y>31.5&&w.y<73.5){alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);}
+ let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
  if(n.y<.85||alpine>43.||i.climate.y>.5){
   return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)));
  }
