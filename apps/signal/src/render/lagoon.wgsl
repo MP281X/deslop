@@ -674,9 +674,15 @@ struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
  }
  let h=hand(pos.x+.63*pos.y+noise4(pos*.017).r*18.,.43,d);
  let drag=(vec2f(h.drift,hand(pos.y-.57*pos.x,.15,d).drift)*.61+(paper.xy-.5)*.49+(texture.gb-.5)*.33);
- let uv=i.uv+px*drag*(1.-.94*frame.mode.x);
- let daylight=frame.mode.x;
- let size=mix(max(.62,h.width+.52*paper.g),clamp(frame.screen.y/780.,.93,1.46)*(.89+.21*data.y),daylight);
+ // Local ink can cover only part of a daylight frame (the Doorman
+ // or a critical strike). Recover the same surface used by the tear.
+ if(!whole()){
+  let surface=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),z,1.);
+  rip(surface.xyz/surface.w);
+ }
+ let uv=i.uv+px*drag*(1.-.92*here);
+ let nib=clamp(frame.screen.y/780.,.93,1.46)*(.79+.21*data.y)*(1.-.38*smoothstep(12.,165.,d));
+ let size=mix(max(.62,h.width+.52*paper.g),nib+.16*h.width,here);
  var edge=0.;
  var crease=0.;
  for(var j=0;j<4;j++){
@@ -690,7 +696,8 @@ struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
  let ink=textureSampleLevel(page,edgeSampler,mix(i.uv,uv,max(edge,crease)),0.);
  let mass=smoothstep(.05,.24,length(data.xyz-.5));
  let key=max(edge,.47*crease)*mass*pigment.a;
- let opacity=key*mix((.26+.74*h.load)*(.76+.24*texture.r),.87,daylight);
+ let pressure=(.26+.74*h.load)*(.76+.24*texture.r);
+ let opacity=key*mix(pressure,.64+.35*pressure,here);
  let colour=mix(ink.rgb+halo,GRAPHITE,opacity);
  return Print(vec4f(murky(colour+fibre,d,frame.mode.x),1.),z);
 }

@@ -67,23 +67,43 @@ function gorge(i: number, j: number, seed: number) {
 				if (larger(Math.abs(u), Math.abs(v)) < 110) return Option.none()
 				const p = survey(u, v, seed)
 				if (p.continent < 25 || Math.abs(p.axis) > 6) return Option.none()
-				const dx = (survey(u + 2, v, seed).axis - survey(u - 2, v, seed).axis) * 0.25
-				const dz = (survey(u, v + 2, seed).axis - survey(u, v - 2, seed).axis) * 0.25
-				const grade = exactHypot(dx, dz)
+				const gx = (survey(u + 2, v, seed).axis - survey(u - 2, v, seed).axis) * 0.25
+				const gz = (survey(u, v + 2, seed).axis - survey(u, v - 2, seed).axis) * 0.25
+				const grade = exactHypot(gx, gz)
 				if (grade < 0.66 || Math.abs(p.axis) > grade * 2.7) return Option.none()
-				const x = u - (dx * p.axis) / (grade * grade)
-				const z = v - (dz * p.axis) / (grade * grade)
-				const a = dz / grade
-				const b = -dx / grade
-				const head = survey(x + 20 * a, z + 20 * b, seed)
-				const foot = survey(x - 20 * a, z - 20 * b, seed)
+				const x = u - (gx * p.axis) / (grade * grade)
+				const z = v - (gz * p.axis) / (grade * grade)
+				const a = gz / grade
+				const b = -gx / grade
+				const head = survey(x + 17 * a, z + 17 * b, seed)
+				const foot = survey(x - 17 * a, z - 17 * b, seed)
 				const rise = head.continent - foot.continent
-				if (Math.abs(rise) < 7 || larger(Math.abs(head.axis), Math.abs(foot.axis)) > 9) return Option.none()
+				if (Math.abs(rise) < 6 || larger(Math.abs(head.axis), Math.abs(foot.axis)) > 9) return Option.none()
+				const dx = a * Math.sign(rise)
+				const dz = b * Math.sign(rise)
+				// Leave six metres on either side of the upstream crossing,
+				// plus the same clear margin as a dry landing.
+				if (
+					Math.abs(x + 4 * dx - i * REACH - 60) + 6 * Math.abs(dz) > 17.55 ||
+					Math.abs(z + 4 * dz - j * REACH - 60) + 6 * Math.abs(dx) > 17.55
+				) {
+					return Option.none()
+				}
+				// The falls spend only the head available between the two
+				// pool ends. Reject a bend that drains back towards the lip.
+				const source = survey(x + dx * 23, z + dz * 23, seed)
+				const mouth = survey(x - dx * 23, z - dz * 23, seed)
+				if (
+					source.continent < larger(head.continent, foot.continent) + 0.5 ||
+					mouth.continent > smaller(head.continent, foot.continent) - 0.5
+				) {
+					return Option.none()
+				}
 				return Option.some({
-					drop: smaller(8, Math.abs(rise) * 0.53),
-					dx: a * Math.sign(rise),
-					dz: b * Math.sign(rise),
-					level: p.continent * 0.39 - 3.5,
+					drop: smaller(8, Math.abs(rise) * 0.39),
+					dx,
+					dz,
+					level: (head.continent + foot.continent) * 0.195 - 3.5,
 					x,
 					z
 				})
@@ -116,8 +136,9 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	const lip = along + 0.36 * joint + 0.21 * bankVar
 	const fall = reach * (1 - smooth(Math.abs(lip), 1.2, 3.8)) * (1 - smooth(Math.abs(side), 3, 5))
 	const plunge = reach * (1 - smooth(Math.abs(along + 4), 1, 5))
+	const pools = (1 - smooth(Math.abs(along), 17, 23)) * (1 - smooth(Math.abs(side), 6, 16))
 	const stream = Predicate.isNotUndefined(site)
-		? lerp(shelf, site.level + site.drop * (smooth(lip, -0.39, 0.41) - 0.5), reach)
+		? lerp(shelf, site.level + site.drop * (smooth(lip, -0.39, 0.41) - 0.5), pools)
 		: shelf
 	const valley = lerp(Math.abs(p.axis), Math.abs(side + 0.43 * bankVar), reach)
 	const width = lerp(breadth, 2.65 + 0.37 * joint + 1.54 * plunge - 0.69 * fall, reach)

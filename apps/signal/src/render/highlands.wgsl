@@ -72,9 +72,12 @@ fn paintedSky(direction:vec3f)->vec3f{
  return min(vec3f(.99,.98,.97),(sky+vec3f(.96,.90,.74)*glow)*dayTint+vec3f(.012,.024,.058)*(1.-frame.mode.z));
 }
 
-fn highPoint(i:Plot,isWater:bool)->CountryVertex{
+fn terrainMorph(i:Plot)->f32{
  let dist=abs(i.p.xz-frame.eye.xz);
- let morph=smoothstep(2.65,3.3,max(dist.x,dist.y)/i.p.w)*smoothstep(20.,40.,max(abs(i.p.x),abs(i.p.z)));
+ return smoothstep(2.65,3.3,max(dist.x,dist.y)/i.p.w)*smoothstep(20.,40.,max(abs(i.p.x),abs(i.p.z)));
+}
+fn highPoint(i:Plot,isWater:bool)->CountryVertex{
+ let morph=terrainMorph(i);
  let bed=mix(i.p.y,i.b.x,morph);
  let water=mix(i.b.z,i.b.y,morph);
  let w=vec3f(i.p.x,select(bed,water,isWater),i.p.z);
@@ -403,6 +406,8 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
  let horizonScale=1.-smoothstep(240.,282.,d);
  let kind=inst.posKind.w;
  var s=local*inst.scaleSeed.xyz*horizonScale;
+ // The hoop and the pier recede about one common pivot.
+ if(kind==7.){s.y+=inst.rotEnv.w*horizonScale;}
 
  let isTree=kind>=3. && kind<=6.;
  if(isTree && !isLeaf && inst.rotEnv.w>.01){
@@ -639,7 +644,7 @@ fn hash22(p:vec2f)->vec2f{
  let offset=clamp(centre+(bladeHash-.5)*.49+vec2f(fanPos*.17,0.),vec2f(.01),vec2f(.99));
  let dy=dot(i.cell.xyz,vec3f(max(0.,offset.x-offset.y),max(0.,offset.y-offset.x),min(offset.x,offset.y)));
  let broad=smoothstep(30.,59.,tileDist);
- let root=i.p.xyz+vec3f(offset.x*.8,dy,offset.y*.8)*(1.-broad)-vec3f(0.,.044,0.);
+ let root=i.p.xyz+vec3f(offset.x*.8,dy,offset.y*.8)*(1.-broad)+vec3f(0.,(i.b.x-i.p.y)*terrainMorph(i)-.044,0.);
  let patchNoise=noise4(root.xz*.42+vec2f(2.1,5.7));
  let clump=patchNoise.r*.72+tuftHash.y*.28;
  let slope=length(i.a.xy);

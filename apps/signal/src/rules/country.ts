@@ -103,8 +103,8 @@ function gate(land: Watershed, from: Vec, to: Vec, angle: number, seed: number) 
 	}
 	const columns = Array.flatMap([from, to], bank =>
 		Array.map([-1, 1], sign => {
-			const x = bank.x - 1.63 * sign * sin
-			const z = bank.z + 1.63 * sign * cos
+			const x = bank.x - 1.69 * sign * sin
+			const z = bank.z + 1.69 * sign * cos
 			return {
 				ring: Option.none<IronRing>(),
 				seed,
@@ -182,7 +182,7 @@ function crossing(land: Watershed, x: number, z: number, seed: number, rim = Opt
 						name: 'anchor',
 						stand: false,
 						x: u,
-						y0: y - 0.54,
+						y0: y - 1.6,
 						y1: y + 1.96,
 						z: v
 					})

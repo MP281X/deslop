@@ -169,6 +169,12 @@ it('pins each lip between wet pools and keeps the neighbouring banks out of the 
 			const site = country.map.gorgeAt(i * 120, j * 120)
 			if (Predicate.isUndefined(site)) return
 			count.drops += 1
+			const flow = {water: -Infinity}
+			for (const r of Array.range(-23, 23)) {
+				const water = country.map.read(site.x + site.dx * r, site.z + site.dz * r, 'water')
+				assert.isAtLeast(water, flow.water - 0.01)
+				flow.water = water
+			}
 			const levels = Array.map([-2, 2], r => {
 				const x = site.x + site.dx * r
 				const z = site.z + site.dz * r

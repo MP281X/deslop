@@ -174,7 +174,23 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 	}
 	if (item.solid.name === 'column' || Option.isSome(item.ring)) {
 		Option.map(item.ring, ring => {
-			buckets.ring.add([ring.at.x, ring.at.y, ring.at.z, 7, 1, 1, 1, item.seed, axis.x, axis.z, snow, 0], options)
+			buckets.ring.add(
+				[
+					ring.at.x,
+					item.solid.centre.y,
+					ring.at.z,
+					7,
+					1,
+					1,
+					1,
+					item.seed,
+					axis.x,
+					axis.z,
+					snow,
+					ring.at.y - item.solid.centre.y
+				],
+				options
+			)
 		})
 		buckets.column.add(
 			[
@@ -182,9 +198,9 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 				item.solid.centre.y,
 				item.solid.centre.z,
 				Option.isSome(item.ring) ? 8 : 2,
-				item.solid.half.x * 1.15,
+				item.solid.half.x,
 				item.solid.half.y,
-				item.solid.half.z * 1.15,
+				item.solid.half.z,
 				item.seed,
 				axis.x,
 				axis.z,
