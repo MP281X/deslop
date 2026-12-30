@@ -3,6 +3,7 @@ import {Array, Option, Schema} from 'effect'
 
 import type {Feature} from './country.ts'
 import {exactAtan2, exactCos, exactSin} from './exact.ts'
+import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import {larger} from './math.ts'
 import {makeBox} from './solid.ts'
@@ -16,10 +17,11 @@ function hoop(site: Site, map: Watershed, sign: number) {
 	const x = site.x + sign * 3.85
 	const z = site.z - 1.15
 	const solid = makeBox({hx: 0.31, hz: 0.31, name: 'anchor', stand: false, x, y0: site.y - 1.6, y1: site.y + 2, z})
+	const out = new Vec(-sign, 0, 0)
 	return {
 		ring: Option.some<IronRing>({
-			at: new Vec(x, site.y + 2.36, z),
-			out: new Vec(-sign, 0, 0),
+			at: gripOn(solid, out),
+			out,
 			to: new Vec(site.x + sign * 1.95, map.read(site.x + sign * 1.95, z, 'bed'), z)
 		}),
 		seed: site.seed,

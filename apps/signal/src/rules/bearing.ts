@@ -14,6 +14,8 @@ import {Quat, Vec} from './vector.ts'
 const G = 9.81
 // Lean of the trunk in degrees, height of the hips, how far they bob, and how far hips and chest turn, by speed.
 const LEAN: Curve = [1, 5, 9, 13, 17, 30, 34]
+// With the blade on the shoulder the trunk stands taller, so a walk leans in by more.
+const CARRIED: Curve = [9, 14, 17, 19, 20, 30, 34]
 const HIGH: Curve = [-0.05, -0.045, -0.05, -0.05, -0.05, -0.09, -0.1]
 const BOB: Curve = [0.006, 0.014, 0, -0.018, -0.028, -0.03, -0.03]
 const HIPS: Curve = [3, 6, 8, 11, 13, 14, 15]
@@ -166,7 +168,6 @@ export class Bearing {
 	private readonly bladeTrace = new Trace()
 	private readonly body: Body
 	private carrySpeed = 0
-	private shoulder = 1
 	private readonly chest = new Quat()
 	private readonly fade = new Fade()
 	private readonly gait = {bob: 0, chest: 0, goes: 0, hips: 0, late: 0, nod: 0, sway: 0}
@@ -243,7 +244,7 @@ export class Bearing {
 	}
 
 	// Of nothing: he stands or walks, never quite still.
-	private rest(dt: number) {
+	private rest() {
 		this.body.kind.carry.keys.write(this.wish, this.carry)
 		if (this.body.guarding) {
 			this.wish.place.y -= 0.13
@@ -282,18 +283,11 @@ export class Bearing {
 		this.wish.grip.y += this.body.noise.drift(4, this.body.time * 0.6) * 0.018
 		const lead = this.body.leadShare * (1 - smaller(1, this.carry * 1.6))
 		this.wish.hips.x += 40 * RAD * lead
+		// A sword on the shoulder does not turn with the feet: it would come round into the neck.
+		if (!this.body.kind.foe) return
 		this.wish.chest.x += 22 * RAD * lead
 		this.wish.grip.x += 0.07 * lead
 		this.wish.blade.x -= 3 * RAD * lead
-		// Take the sword off the shoulder as he sets out or turns to face a foe.
-		// An attack takes over the actual grip and blade velocity in takeOver.
-		if (!this.body.kind.foe) {
-			Option.map(this.body.land.rest, rest => {
-				const ready = this.body.faces || this.body.feet.pace > 0.45
-				this.shoulder = clamp(this.shoulder + dt * (ready ? -5 : 2.5), 0, 1)
-				this.wish.towards(rest, ease(this.shoulder) * (1 - spent) * (1 - this.body.low))
-			})
-		}
 	}
 
 	// Spun faster than he can turn: from the hips up he goes along.
@@ -361,12 +355,8 @@ export class Bearing {
 	}
 
 	private source(dt: number) {
-		if (this.body.act.on) {
-			this.shoulder = 0
-			this.ask(this.body.act)
-		} else {
-			this.rest(dt)
-		}
+		if (this.body.act.on) this.ask(this.body.act)
+		else this.rest()
 		if (this.body.low > 0.001) {
 			const q = ease(this.body.low) * (this.body.act.on ? 0.4 : 1)
 			this.wish.place.y -= 0.09 * q
@@ -454,9 +444,10 @@ export class Bearing {
 		const c = exactCos(this.body.yaw)
 		const flat = exactHypot(this.body.velocity.x, this.body.velocity.z)
 		const forward = (this.body.velocity.x * s + this.body.velocity.z * c) / (flat === 0 ? 1 : flat)
+		const curve = this.body.kind.foe ? LEAN : CARRIED
 		const runs = this.body.act.on
 			? 0
-			: bySpeed(this.body.feet.pace, LEAN) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
+			: bySpeed(this.body.feet.pace, curve) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
 		const grade =
 			flat > 0.2 && !this.body.act.on && this.body.alt <= 0 && !this.body.kind.foe
 				? (this.body.velocity.x * this.body.ground.rail.x + this.body.velocity.z * this.body.ground.rail.z) / flat
@@ -704,7 +695,6 @@ export class Bearing {
 		this.bladeTrace.keep(tape)
 		this.carry = tape.num(this.carry)
 		this.carrySpeed = tape.num(this.carrySpeed)
-		this.shoulder = tape.num(this.shoulder)
 		this.coil = tape.num(this.coil)
 		this.fade.keep(tape)
 		tape.quat(this.heading)

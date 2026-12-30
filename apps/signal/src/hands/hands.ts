@@ -8,6 +8,7 @@ import {chalkSheet, Signs} from './chalk.ts'
 import chalkCode from './chalk.wgsl?raw'
 import {company} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
+import type {Held} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
 import {Grab, visible} from './grab.ts'
 import {Input} from './input.ts'
@@ -100,7 +101,7 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				corners: 1,
 				name: 'cord',
 				parts: [3, 1, 4],
-				room: 5120,
+				room: 24_576,
 				shared: 16,
 				solid: true,
 				step: 'vertex'
@@ -260,7 +261,7 @@ export class Hands {
 			view
 		)
 		const how = {at: scene.at, quiet: this.ears.quiet, still: this.motion.matches}
-		this.ropes(scene, lens)
+		this.ropes(scene, lens, how)
 		const mine = pipe(
 			scene.standing,
 			Array.findFirst(one => one.nth === 0),
@@ -348,13 +349,13 @@ export class Hands {
 
 	private readonly anchor = new Vec()
 
-	private ropes(scene: Scene, lens: Lens) {
-		this.strokes.cords.begin(lens, scene.eye.at)
+	private ropes(scene: Scene, lens: Lens, how: {readonly still: boolean}) {
+		this.strokes.cords.begin(lens, scene.eye.at, how)
 		for (const one of scene.standing) {
 			pipe(
 				this.cords,
 				MutableHashMap.get(one.nth),
-				Option.orElse(() => (one.body.hook.taut ? Option.some(new Cord()) : Option.none())),
+				Option.orElse(() => (one.body.hook.taut ? Option.some(new Cord(one.nth)) : Option.none())),
 				Option.map(rope => {
 					const who: number = one.body.hook.who
 					const target =
@@ -362,12 +363,15 @@ export class Hands {
 							? pipe(
 									scene.standing,
 									Array.findFirst(other => other.body.slot === who),
-									Option.map(other => this.anchor.set(other.body.rig.chest.at).add(shiftOf(other)))
+									Option.map(other => ({
+										at: this.anchor.set(other.body.rig.chest.at).add(shiftOf(other)),
+										deep: 0.2 * other.body.k
+									}))
 								)
-							: Option.none<Vec>()
+							: Option.none<Held>()
 					rope.step(one.body, shiftOf(one), scene.seconds, target)
 					this.strokes.cords.add(rope, one.colour)
-					if (rope.live > 0) MutableHashMap.set(this.cords, one.nth, rope)
+					if (rope.live > 0 || rope.grip > 0) MutableHashMap.set(this.cords, one.nth, rope)
 					else MutableHashMap.remove(this.cords, one.nth)
 				})
 			)

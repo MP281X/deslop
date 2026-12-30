@@ -95,6 +95,13 @@ it('throws from the entrance to either hoop, lands beside the altar and seals th
 		game.step([input])
 		const hero = Option.getOrThrow(game.m.fighter(0))
 		assert.isTrue(hero.hook.fixed)
+		// The rope bites the pier itself, not the air beside or above it.
+		assert.isTrue(
+			Array.some(
+				game.land.near(ring.at.x, ring.at.z, 1),
+				solid => solid.y1 > ring.at.y && solid.y0 < ring.at.y && solid.beside(ring.at.x, ring.at.z, 0.05)
+			)
+		)
 		forRange(0, 150, () => {
 			if (hero.hook.fixed) game.step([])
 		})

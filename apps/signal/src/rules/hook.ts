@@ -16,8 +16,6 @@ import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, FRIENDS, RINGS, SPRINT_SPEED} from './wire.ts'
 
-// Seconds until the hook bites.
-const OUT = 0.045
 // Seconds the rope waits for a friend to finish his blow.
 const PATIENCE = 1.5
 // Metres a second when he stands again, and full sprint carry off an iron ring.
@@ -41,6 +39,8 @@ const ROUND = [0, 0.5, -0.5, 1, -1] as const
 const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 
+// Seconds until the hook bites.
+export const OUT = 0.045
 // Metres a second at most.
 export const HOOK_SPEED = 28
 

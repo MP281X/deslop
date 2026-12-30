@@ -4,6 +4,7 @@ import {Number, Option, Predicate} from 'effect'
 import {Knots} from './knots.ts'
 import type {Air} from './sheet.ts'
 
+import type {Body} from '#rules/body.ts'
 import {clamp, f32, f64, larger} from '#rules/math.ts'
 import type {Rig} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
@@ -43,6 +44,7 @@ export class Ribbon extends Knots {
 	private first = true
 	private readonly a = new Vec()
 	private readonly b = new Vec()
+	private readonly knot = new Vec()
 	private last = 0
 	private length: number
 	private readonly shape: Float64Array
@@ -66,7 +68,8 @@ export class Ribbon extends Knots {
 		}
 	}
 
-	step(rig: Rig, air: Air) {
+	step(body: Body, air: Air) {
+		const rig: Rig = body.rig
 		placeOf(rig, this.a, this.band.from)
 		const to = Option.getOrUndefined(this.band.to)
 		if (Predicate.isNotUndefined(to)) placeOf(rig, this.b, to)
@@ -82,7 +85,7 @@ export class Ribbon extends Knots {
 			this.points[Number.increment(LAST3)] = this.b.y
 			this.points[LAST3 + 2] = this.b.z
 		}
-		this.stretch(air, rig.ground + 0.02)
+		this.stretch(air, body)
 		if (air.doze > 0) this.doze(air.doze, 3, (this.tied ? LAST : KNOTS) * 3)
 		if (this.tied) {
 			const wide = this.band.width * clamp(this.band.length / this.length, 0.35, 1.1)
@@ -152,7 +155,7 @@ export class Ribbon extends Knots {
 	}
 
 	// From end to end, every knot as far from the one before as the band is long.
-	private stretch(air: Air, low: number) {
+	private stretch(air: Air, body: Body) {
 		const piece = this.length / LAST
 		const square = piece * piece
 		const rounds = air.dt > 0.012 ? 8 : 6
@@ -165,9 +168,35 @@ export class Ribbon extends Knots {
 		const rub = air.slack * 0.9
 		const floor = {l: 3}
 		while (floor.l <= LAST3) {
-			this.clampGround(floor.l, low, rub)
+			this.rest(floor.l, body, rub)
 			floor.l += 3
 		}
+	}
+
+	// On the ground he stands on, and on the hill where it comes up over that. A link the hill would tear hangs from the
+	// knot before.
+	private rest(j: number, body: Body, rub: number) {
+		const low = this.beneath(j, body)
+		if (f32(this.points, Number.increment(j)) >= low) return
+		this.clampGround(j, low, rub)
+		if (this.tied) return
+		const link = (this.length / LAST) * 1.04
+		const up = low - f32(this.points, j - 2)
+		const x = this.knot.x - f32(this.points, j - 3)
+		const z = this.knot.z - f32(this.points, Number.decrement(j))
+		if (x * x + up * up + z * z <= link * link) return
+		this.points[j] = f32(this.points, j - 3)
+		this.points[j + 2] = f32(this.points, Number.decrement(j))
+		this.points[Number.increment(j)] = larger(f32(this.points, j - 2) - link, this.beneath(j, body))
+	}
+
+	private beneath(j: number, body: Body) {
+		this.lay(j)
+		return larger(body.rig.low(this.knot), body.land.ground(this.knot.x, this.knot.z)) + 0.02
+	}
+
+	private lay(j: number) {
+		this.knot.put(f32(this.points, j), 0, f32(this.points, j + 2))
 	}
 
 	private pinStart() {

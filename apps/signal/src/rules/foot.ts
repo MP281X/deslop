@@ -37,9 +37,13 @@ const GUARD_RIGHT = [
 ] as const
 const RAD = Math.PI / 180
 const PITCH = 60 * RAD
+// Metres a second a foot in the air can be drawn back.
+const DRAWN = 12
 
 export class Foot {
 	readonly ankle = new Vec()
+	// How far it is held back in the air.
+	private readonly back = new Vec()
 	readonly ball = new Vec()
 	private readonly planted = new Vec(1e9)
 	down = true
@@ -152,6 +156,7 @@ export class Foot {
 	keep(tape: Tape) {
 		for (const place of [
 			this.ankle,
+			this.back,
 			this.ball,
 			this.from,
 			this.hanging,
@@ -241,6 +246,7 @@ export class Foot {
 	}
 
 	throw(time: number) {
+		this.back.put(0, 0, 0)
 		this.wide = 1 + 0.22 * this.body.noise.drift(5, this.body.time * 0.45 + this.index * 0.6)
 		this.quick = 0.14
 		this.from.set(this.ankle)
@@ -767,6 +773,7 @@ export class Foot {
 		const ceiling = hip.y - lerp(0.49, 0.46, smooth(this.gait.pace, 3.5, 6)) * this.body.k
 		if (this.ankle.y > ceiling) this.ankle.y = ceiling + 0.1 * (1 - exactExp((ceiling - this.ankle.y) / 0.1))
 		this.clearHip(hip)
+		this.follow(hip, dt)
 		const left = wrap(this.toYaw - this.fromYaw)
 		this.swung = !this.swings || this.share < 0.02 ? left : this.swung + wrap(this.toYaw - this.fromYaw - this.swung)
 		this.swings = true
@@ -787,6 +794,27 @@ export class Foot {
 		const over = this.body.ground.clearance(this, this.tilt, this.to.x - this.ankle.x, this.to.z - this.ankle.z)
 		this.ankle.y = larger(this.ankle.y, lerp(lowest, lowest + 0.012, exactSin(Math.PI * u)) + (over - lowest))
 		this.toe *= exactExp(-dt * 25)
+	}
+
+	// Braking or on a slope, the foot in the air stays behind the hips until they have passed the other one:
+	// with both ahead he would sit back on nothing. It is drawn back and let go, never set there.
+	private follow(hip: Vec, dt: number) {
+		const other = this.gait.other(this)
+		const speed = exactHypot(this.gait.flow.x, this.gait.flow.z)
+		const wish = this.tried.put(0, 0, 0)
+		if (this.gait.mode === 'go' && speed > 0.3 && (other.down || other.share > this.share)) {
+			const x = this.gait.flow.x / speed
+			const z = this.gait.flow.z / speed
+			const stands = ((other.ankle.x - hip.x) * x + (other.ankle.z - hip.z) * z) / this.body.k
+			const most = (stands > 0 ? -0.5 : -6) * stands * this.body.k
+			const over = larger(0, (this.ankle.x - hip.x) * x + (this.ankle.z - hip.z) * z - most)
+			wish.put(x * over, 0, z * over)
+		}
+		const far = wish.distance(this.back)
+		this.back.between(this.back, wish, smaller(1, (DRAWN * dt) / larger(far, 1e-6)))
+		// Coming down, the place it goes to has taken the rest of the way back.
+		this.ankle.add(this.back, -1 + smooth(this.share, 0.75, 1))
+		this.to.add(this.back, -smooth(this.share, 0.3, 0.6) * (1 - exactExp(-dt * 30)))
 	}
 
 	// Beyond the leg's reach the place it goes to comes nearer.
