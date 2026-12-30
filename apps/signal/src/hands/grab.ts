@@ -1,14 +1,12 @@
-import {Array, Number, Option, pipe} from 'effect'
+import {Number, Option} from 'effect'
 
 import type {Aim, Aimed, Sighting} from './aim.ts'
 import type {Grip} from './chalk.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
-import type {Standing} from './subject.ts'
 
 // The sign on what the hook would take, and the grip under the thumb that throws it. Either place takes the touch.
-import {dyesOf} from '#figure/dyes.ts'
 import {Ink} from '#menu/ink.ts'
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -20,7 +18,7 @@ const TOUCH = 64
 // Milliseconds a press waits for the throw to become possible again.
 const WAITS = 1200
 // Points from tip to tail.
-const LONG = 28
+const LONG = 34
 
 export const GrabHit = {Button: 1, None: 0, Target: 2} as const
 function low(height: number) {
@@ -43,17 +41,6 @@ export function visible(lens: Lens, point: Vec, options: {readonly kept: boolean
 		at.x < lens.wide - lens.right - 44 + k &&
 		at.y > lens.top + (at.x < lens.left + lens.life + 40 ? 56 : 28) - k &&
 		at.y < lens.high - (corner ? low(lens.high) + 22 : 90) + k
-	)
-}
-
-// A friend's in the colours of his cloak, an enemy's red, a ring's like chalk.
-function inksOf(who: number, standing: readonly Standing[]) {
-	if (who >= RINGS) return {main: Ink.Bone, trim: Ink.Bone}
-	return pipe(
-		standing,
-		Array.findFirst(one => one.nth === Number.increment(who)),
-		Option.flatMap(one => dyesOf(one.colour)),
-		Option.getOrElse(() => ({main: Ink.Red, trim: Ink.Red}))
 	)
 }
 
@@ -139,51 +126,48 @@ export class Grab {
 			: Option.none<Grip>()
 	}
 
-	// Beside whom the hook would take, on the side away from him so that his own body never covers it, and under a ring: an
-	// arrow to him if it comes, away from him if he goes. Where the key belongs.
-	sign(me: Fighter, page: {readonly lens: Lens; readonly standing: readonly Standing[]; readonly strokes: Strokes}) {
+	// The brush points along the throw. Keep the seal at the target end even when the stroke reverses.
+	sign(me: Fighter, page: {readonly lens: Lens; readonly strokes: Strokes}) {
 		return Option.map(this.aimed, mark => {
 			const at = page.lens.project(mark.at)
 			const own = page.lens.project(me.rig.chest.at, {absolute: true})
-			const far = larger(1, distance(own, at))
-			const way = {x: (own.x - at.x) / far, y: (own.y - at.y) / far}
+			const dx = at.x - own.x
+			const dy = at.y - own.y
+			// When projections coincide, aim up over the hood rather than following subpixel motion.
+			const rise = distance(own, at) < 3 ? -3 : dy
+			const span = larger(1, Math.hypot(dx, rise))
+			const way = {x: dx / span, y: rise / span}
 			const metre = page.lens.metre(at.far)
-			const side = at.x < own.x ? -1 : 1
-			const mid =
-				mark.who < RINGS
-					? {
-							x: clamp(
-								own.x +
-									side *
-										larger(
-											Math.abs(at.x - own.x) + clamp(metre * 0.7, 30, 80),
-											smaller(110, page.lens.metre(own.far) * 0.7 + 14)
-										),
-								page.lens.left + 30,
-								page.lens.wide - page.lens.right - 30
-							),
-							y: at.y
-						}
-					: {
-							x: at.x + way.x * (clamp(metre * 0.5, 14, 70) + LONG / 2),
-							y: at.y + way.y * (clamp(metre * 0.5, 14, 70) + LONG / 2)
-						}
-			const to = mark.comes ? way : {x: -way.x, y: -way.y}
+			// Sweep over the head rather than flipping sides as the camera crosses a fighter.
+			const side = clamp(dx / 72, -1, 1)
+			const ring = mark.who >= RINGS
+			const offset = ring ? clamp(metre * 0.5, 14, 70) + LONG / 2 : clamp(metre * 0.7, 36, 80)
+			const x = clamp(
+				at.x + (ring ? -way.x : side) * offset,
+				page.lens.left + 24,
+				page.lens.wide - page.lens.right - 24
+			)
+			const clearance = smaller(122, page.lens.metre(own.far) * 0.8 + 26)
+			const above = clamp((clearance - Math.abs(x - own.x)) / 36, 0, 1)
+			const y = at.y - (ring ? way.y : 1 - Math.abs(side)) * offset
+			const mid = {x, y: larger(page.lens.top + 26, y - above * larger(0, y - own.y + clearance))}
+			const to = mark.comes ? {x: -way.x, y: -way.y} : way
 			page.strokes.add({
 				alpha: 1,
-				by: mid,
+				by: {x: mid.x - to.y * 12, y: mid.y + to.x * 12},
 				end: 1,
 				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
-				half: 9,
-				ink: inksOf(mark.who, page.standing).main,
-				rim: 1.15,
+				half: 4,
+				ink: mark.comes ? Ink.Teal : Ink.Red,
+				rim: 0.85,
 				seed: 0,
 				start: 0,
 				tear: -1,
 				to: {x: mid.x + (to.x * LONG) / 2, y: mid.y + (to.y * LONG) / 2}
 			})
 			this.target = Option.some(at)
-			return {x: mid.x + side * 34, y: mid.y} satisfies Dot
+			const turn = clamp((x + 50 + page.lens.right - page.lens.wide) / 26, 0, 1) * (Math.PI / 2)
+			return {x: x + 36 * Math.cos(turn), y: mid.y + 36 * Math.sin(turn)} satisfies Dot
 		})
 	}
 }

@@ -3,7 +3,7 @@ import {Array, Option, Predicate} from 'effect'
 
 import type {Dot} from './strokes.ts'
 
-import {INK, WHITE} from '#menu/ink.ts'
+import {BONE, INK, WHITE} from '#menu/ink.ts'
 
 const WIDTH = 60
 const LONG = 252
@@ -53,11 +53,16 @@ export function chalkSheet() {
 		}
 	})
 	g.setTransform(w / BOX[0], 0, 0, h / BOX[1], w / 2, h * 3.5)
-	g.fillStyle = INK
-	paint(new Path2D('M-80 -96 L76 -93 L81 92 L-83 97 Z'))
-	g.strokeStyle = WHITE
-	g.lineWidth = 18
-	g.stroke(new Path2D('M42 -58 L-33 -55 L-37 59 L44 56 M-33 0 L31 -2'))
+	const paper = new Path2D(
+		'M-87 -86L-48 -91L-36 -85L24 -92L33 -87L89 -91L84 -43L90 -31L84 26L90 39L83 84L41 82L28 89L-27 85L-41 91L-90 86L-84 34L-90 23L-84 -37Z'
+	)
+	g.strokeStyle = INK
+	g.lineWidth = 13
+	g.stroke(paper)
+	g.fillStyle = BONE
+	paint(paper)
+	g.lineWidth = 19
+	g.stroke(new Path2D('M42 -51 L-33 -49 L-34 51 L43 49 M-33 0 L28 -2'))
 	return sheet
 }
 
@@ -96,7 +101,7 @@ export class Signs {
 			})
 		})
 		Option.map(options.key, spot => {
-			this.add({angle: 0, at: spot}, {alpha: 1, drawing: 3, from: -1, size: 0.42, to: 2})
+			this.add({angle: 0, at: spot}, {alpha: 1, drawing: 3, from: -1, size: 0.54, to: 2})
 		})
 		this.torn = Array.filter(this.torn, one => at - one.since < WIPE)
 		for (const one of this.torn) this.add(one.grip, {alpha: 1, drawing: drawing(one.grip), from: 0.55, size: 1, to: 2})

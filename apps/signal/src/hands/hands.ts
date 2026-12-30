@@ -341,9 +341,7 @@ export class Hands {
 		})
 		this.marks.write(sheet)
 		company(this.strokes.marks, lens, scene.standing)
-		const key = Option.flatMap(scene.player, player =>
-			this.grab.sign(player.me, {lens, standing: scene.standing, strokes: this.strokes.marks})
-		)
+		const key = Option.flatMap(scene.player, player => this.grab.sign(player.me, {lens, strokes: this.strokes.marks}))
 		Option.map(scene.player, player => {
 			this.marks.dash(player.me, sheet)
 			this.marks.foam(player.me, lens, scene.eye.at)
