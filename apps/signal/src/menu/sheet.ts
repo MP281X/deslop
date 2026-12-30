@@ -174,14 +174,14 @@ export class Sheet {
 		document.addEventListener(
 			'pointerlockchange',
 			() => {
-				if (document.pointerLockElement instanceof Element === hand.open) this.open()
+				if (!hand.atlas && document.pointerLockElement instanceof Element === hand.open) this.open()
 			},
 			{signal}
 		)
 		document.addEventListener(
 			'keydown',
 			event => {
-				if (event.target === this.nameBox) return
+				if (hand.atlas || event.target === this.nameBox) return
 				if (
 					(event.code === 'Digit0' || event.code === 'Escape') &&
 					!event.repeat &&
@@ -214,6 +214,7 @@ export class Sheet {
 	}
 
 	private open() {
+		if (hand.atlas) return
 		if (this.measuring) {
 			Option.map(this.dev, dev => dev.stopBenchmark())
 			return

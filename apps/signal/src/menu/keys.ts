@@ -19,7 +19,8 @@ const KEYS: readonly (readonly [string, string])[] = [
 	['F', 'DASH'],
 	['E', 'HOOK'],
 	['Q  MID', 'LOCK'],
-	['WHEEL', 'SWITCH']
+	['WHEEL', 'SWITCH'],
+	['M', 'ATLAS']
 ] as const
 const PAD: readonly (readonly [string, string])[] = [
 	['L STICK', 'MOVE'],

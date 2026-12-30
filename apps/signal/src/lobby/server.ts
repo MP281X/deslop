@@ -15,6 +15,7 @@ import {
 	Option,
 	Predicate,
 	Queue,
+	Result,
 	Schedule,
 	Stream
 } from 'effect'
@@ -23,7 +24,7 @@ import type {Cause} from 'effect'
 import type {CurrentGuest} from '@deslop/runtime/shared/auth'
 
 import {openWorld} from './checkpoint.ts'
-import {ADMIN_ONLY, LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
+import {ADMIN_ONLY, AtlasPin, LobbyError, LobbyEvent, WORLD_FULL} from './contract.ts'
 import type {LobbyAdmin, LobbyInput, LobbyJoin, LobbyName, SeatKey} from './contract.ts'
 import {makePlaces} from './places.ts'
 import type {Lobby, Line} from './room.ts'
@@ -40,8 +41,24 @@ class Peer {
 	nextRename = 0
 }
 
-type Connection = {readonly peer: Peer; readonly slot: number}
+type Connection = {readonly peer: Peer; readonly queue: Queue.Queue<LobbyEvent, Cause.Done>; readonly slot: number}
 
+function chart(lobby: Lobby, online: MutableHashMap.MutableHashMap<SeatKey, Connection>) {
+	// A distant cloak needs a position, not the fight beyond the sight horizon.
+	if (MutableHashMap.size(online) < 2) return
+	const pins = Array.filterMap(MutableHashMap.values(online), link => {
+		const slot: number = link.slot
+		const at = lobby.game.v[slot]
+		const seat = lobby.seats[slot]
+		return at?.on === true && Predicate.isNotUndefined(seat)
+			? Result.succeed(
+					AtlasPin.make({colour: lobby.game.friends[slot]?.colour ?? -1, slot, visit: seat.visit, x: at.x, z: at.z})
+				)
+			: Result.failVoid
+	})
+	const notice = LobbyEvent.cases.Atlas.make({pins})
+	for (const link of MutableHashMap.values(online)) Queue.offerUnsafe(link.queue, notice)
+}
 const nowMs = Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos)))
 
 export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
@@ -64,6 +81,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		forRange(0, 12, () => {
 			if (lobby.clock >= targetClock) return
 			lobby.pulse()
+			if (lobby.clock % (HZ / 4) === 0) chart(lobby, online)
 		})
 	}).pipe(Effect.repeat(Schedule.spaced('4 millis')), Effect.forkScoped)
 
@@ -114,7 +132,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		if (Predicate.isUndefined(assigned)) return yield* LobbyError.make({message: WORLD_FULL})
 		place.slot = assigned
 		places.hold(assigned, guest)
-		MutableHashMap.set(online, payload.key, {peer, slot: assigned})
+		MutableHashMap.set(online, payload.key, {peer, queue, slot: assigned})
 		peer.connected = true
 		return {line, queue, slot: assigned}
 	})

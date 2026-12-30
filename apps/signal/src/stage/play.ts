@@ -26,6 +26,7 @@ import {Wardrobe} from './wardrobe.ts'
 import {Step, timed} from './watch.ts'
 import type {Watch} from './watch.ts'
 
+import type {Atlas} from '#atlas/atlas.ts'
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import type {Player} from '#hands/hands.ts'
@@ -340,6 +341,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			canvas,
 			engine,
 			land: lagoon.land,
+			parcel: lagoon.terrain.vertices.buffer,
 			rename: name => {
 				Option.map(options.friends.current, session => {
 					session.rename(name)
@@ -389,6 +391,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			return Option.flatMap(door.line, session => session.player())
 		}
 		const sheet: Sheet = world.sheet
+		const atlas: Atlas = world.atlas
 		// What the next picture still has to show.
 		const unseen: {events: readonly WireEvent[]; seconds: number} = {events: [], seconds: 0}
 		const environment = lagoon.environment
@@ -594,6 +597,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				onNone: () => Array.empty<Standing>(),
 				onSome: session => session.standing()
 			})
+			if (uncovered.current) atlas.picture(standing, dt)
 			Array.forEach(wardrobe.asks(standing), task => {
 				run(Effect.ignore(task, {log: 'Warn', message: 'Figure load failed'}))
 			})

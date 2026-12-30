@@ -29,7 +29,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import {LobbyAdmin, LobbyInput, LobbyJoin, LobbyName, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
-import type {AdminAction, Arrival, LobbyEvent, LobbyVisitor} from './contract.ts'
+import type {AdminAction, Arrival, AtlasPin, LobbyEvent, LobbyVisitor} from './contract.ts'
 
 import {hand, saveName} from '#menu/settings.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -90,10 +90,12 @@ function clearDepartures(phone: Phone, link: LobbyLink) {
 
 export type Roster = {
 	readonly meet: (visit: number) => Effect.Effect<Arrival>
+	readonly pins: () => readonly AtlasPin[]
 	readonly visitors: readonly LobbyVisitor[]
 }
 
 export class LobbyLink {
+	private pins: readonly AtlasPin[] = []
 	roster = Option.none<Roster>()
 	atMs = 0
 	// A clean departure vanishes promptly. A broken connection leaves a dry impression until the lease ends.
@@ -284,6 +286,10 @@ export class LobbyLink {
 
 	private handleEvent(event: LobbyEvent, meet: Roster['meet']) {
 		return Match.valueTags(event, {
+			Atlas: notice =>
+				Effect.sync(() => {
+					this.pins = notice.pins
+				}),
 			Checkpoint: checkpoint => {
 				const unpack = Effect.gen({self: this}, function* () {
 					const raw = yield* Effect.tryPromise({
@@ -361,6 +367,7 @@ export class LobbyLink {
 					Option.map(this.phone, phone => {
 						this.roster = Option.some<Roster>({
 							meet,
+							pins: () => this.pins,
 							visitors: Array.filter(notice.names, entry => entry.slot !== phone.slot)
 						})
 						const mine = this.names[phone.slot] ?? ''
@@ -567,6 +574,7 @@ export class LobbyLink {
 			Effect.scoped,
 			Effect.ensuring(
 				Effect.sync(() => {
+					this.pins = []
 					this.roster = Option.none()
 					this.begun = false
 					this.pingMs = Infinity

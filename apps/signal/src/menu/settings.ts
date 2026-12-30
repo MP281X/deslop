@@ -12,6 +12,7 @@ class Preferences extends Schema.Class<Preferences, {readonly brand: unique symb
 	sound: Level
 }) {}
 export const hand = {
+	atlas: false,
 	name: pipe(
 		Option.liftThrowable(() => localStorage.getItem(NAME_KEY))(),
 		Option.flatMap(Option.fromNullishOr),

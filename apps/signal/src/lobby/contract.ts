@@ -63,8 +63,16 @@ export class LobbyVisitor extends Schema.Class<LobbyVisitor, {readonly brand: un
 export type Arrival = typeof Arrival.Type
 export const Arrival = Schema.Literals(['arrived', 'gone', 'blocked', 'offline'])
 
+export class AtlasPin extends Schema.Class<AtlasPin, {readonly brand: unique symbol}>('signal/AtlasPin')({
+	colour: Schema.Int,
+	slot: Schema.Int,
+	visit: Schema.Int,
+	x: Schema.Finite,
+	z: Schema.Finite
+}) {}
 export type LobbyEvent = typeof LobbyEvent.Type
 export const LobbyEvent = Schema.TaggedUnion({
+	Atlas: {pins: Schema.Array(AtlasPin)},
 	Checkpoint: {
 		admin: Schema.Boolean,
 		bytes: Schema.Uint8Array,

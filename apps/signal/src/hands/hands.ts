@@ -181,6 +181,9 @@ export class Hands {
 		})
 	}
 
+	lockMouse() {
+		this.ears.lockMouse()
+	}
 	release() {
 		this.ears.release()
 		this.asked = Array.filter(this.asked, next => next.word === Word.Let)
@@ -232,6 +235,10 @@ export class Hands {
 			...Array.map(heard, said => ({held: said.at - said.born, way: this.viewYaw - said.way, who: -1, word: said.word}))
 		]
 		const turn = this.ears.look()
+		if (hand.atlas) {
+			this.asked = Array.filter(this.asked, one => one.word === Word.Let)
+			return {held: false, pick: -1, toggle: false, wheel: 0, x: 0, y: 0}
+		}
 		const pace = 2 ** ((hand.camera - 0.5) * 2.6)
 		return {...turn, x: turn.x * pace, y: turn.y * pace}
 	}
@@ -242,8 +249,8 @@ export class Hands {
 		const stick: Input['stick'] = this.ears.stick
 		const s = Math.sin(view.yaw)
 		const c = Math.cos(view.yaw)
-		this.input.x = s * stick.y - c * stick.x
-		this.input.z = c * stick.y + s * stick.x
+		this.input.x = hand.atlas ? 0 : s * stick.y - c * stick.x
+		this.input.z = hand.atlas ? 0 : c * stick.y + s * stick.x
 		this.input.lock = view.lock
 		this.input.word = Word.None
 		Option.map(Array.head(this.asked), next => {

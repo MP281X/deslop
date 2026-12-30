@@ -446,3 +446,82 @@ body {
 	touch-action: pan-y;
 	scrollbar-width: thin;
 }
+
+#atlas-sign,
+#atlas button {
+	position: fixed;
+	inset-inline-end: calc(env(safe-area-inset-right) + 4px);
+	inset-block-start: calc(env(safe-area-inset-top) + 5px);
+	background: transparent;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+	inline-size: 48px;
+	block-size: 48px;
+}
+#atlas-sign {
+	inset-block-start: calc(env(safe-area-inset-top) + 54px);
+}
+#atlas-sign canvas,
+#atlas button canvas {
+	inline-size: 100%;
+	block-size: 100%;
+}
+#atlas {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	background: #e9dfcc;
+	z-index: 1;
+}
+#atlas > canvas:first-child {
+	inline-size: 100%;
+	block-size: 100%;
+	touch-action: none;
+	cursor: grab;
+}
+#atlas > canvas:first-child:active {
+	cursor: grabbing;
+}
+#atlas > canvas:not(:first-child) {
+	position: absolute;
+	inset: 0;
+	inline-size: 40px;
+	block-size: 40px;
+	pointer-events: none;
+}
+#atlas > canvas:nth-child(2) {
+	z-index: 1;
+}
+#atlas button {
+	z-index: 2;
+}
+#atlas #atlas-centre {
+	inset-block-start: auto;
+	inset-block-end: calc(env(safe-area-inset-bottom) + 12px);
+	inset-inline-end: calc(env(safe-area-inset-right) + 12px);
+}
+#atlas::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: url('./paper.webp') center / 235% 200%;
+	z-index: -1;
+	opacity: 0.42;
+	mix-blend-mode: multiply;
+	pointer-events: none;
+}
+
+#atlas #atlas-north {
+	inset-block-start: calc(env(safe-area-inset-top) + 10px);
+	inset-inline-start: calc(env(safe-area-inset-left) + 10px);
+	inline-size: 54px;
+	block-size: 76px;
+}
+#atlas #atlas-distance {
+	inset-block-start: auto;
+	inset-block-end: calc(env(safe-area-inset-bottom) + 12px);
+	inset-inline-start: calc(env(safe-area-inset-left) + 14px);
+	inline-size: 170px;
+	block-size: 38px;
+}
