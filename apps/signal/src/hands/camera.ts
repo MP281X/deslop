@@ -84,7 +84,7 @@ export class Camera {
 
 			const reset = !Option.contains(this.returned, hero.ground.returned)
 			if (reset) {
-				if (Option.isSome(this.returned) && (one.me.immune > 0 || hero.ground.returned >= 0)) {
+				if (Option.isSome(this.returned)) {
 					this.track.reset(one.me.yaw)
 					this.opening = 0.38
 				}

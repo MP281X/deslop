@@ -1,6 +1,7 @@
 // The one world everybody is in: it has a single clock, and a step that is over is over.
 import {Array, Match, MutableHashMap, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
+import {LobbyVisitor} from './contract.ts'
 import type {AdminAction} from './contract.ts'
 
 import {Commands, writeChanges} from '#rules/commands.ts'
@@ -43,7 +44,7 @@ type Remembered = {
 export type Line = {
 	readonly departed: (slot: number, how: {readonly lost: boolean}) => void
 	readonly end: () => void
-	readonly names: (entries: readonly {readonly name: string; readonly slot: number}[]) => void
+	readonly names: (entries: readonly LobbyVisitor[]) => void
 	readonly seed: (state: Float64Array) => void
 	readonly send: (bytes: Uint8Array<ArrayBuffer>) => void
 }
@@ -54,6 +55,7 @@ export class Seat {
 	name = ''
 	namesDirty = false
 	played = false
+	visit = 0
 	line: Option.Option<Line> = Option.none()
 	readonly sight = new Sight()
 	// The last step it has, and the first in which it may have the state again.
@@ -178,6 +180,11 @@ export class Seat {
 		})
 	}
 
+	playedAt(clock: number) {
+		this.played = true
+		this.active = clock
+	}
+
 	private news(clock: number) {
 		const first = Number.increment(Number.max(this.commands.last - WAIT, this.echoed))
 		this.echoed = Number.max(this.echoed, this.commands.last)
@@ -186,8 +193,7 @@ export class Seat {
 			if (!this.commands.get(tick, input)) return Result.failVoid
 			// A stream of neutral sticks and automatic locks keeps time, not a seat.
 			if (input.word !== Word.None || input.x !== 0 || input.z !== 0) {
-				this.played = true
-				this.active = clock
+				this.playedAt(clock)
 			}
 			const strays = tick % 6 === 0 && (input.x !== this.told.x || input.z !== this.told.z)
 			if (input.word === Word.None && input.lock === this.told.lock && !strays) return Result.failVoid
@@ -208,6 +214,7 @@ export class Lobby {
 	private readonly few: Float64Array
 	private readonly history = new Journal()
 	private nameNonce = 0
+	private visits = 0
 	// What only one phone is told is cut out of this copy.
 	private readonly part: Game
 	private readonly remembered = MutableHashMap.empty<string, Remembered>()
@@ -273,6 +280,8 @@ export class Lobby {
 		Option.map(assigned, slot => {
 			const seat = this.seats[slot]
 			if (Predicate.isUndefined(seat)) return
+			this.visits = Number.increment(this.visits)
+			seat.visit = this.visits
 			const wanted = String.isNonEmpty(requestedName) ? requestedName : seat.name
 			seat.name = pickName(wanted, this.takenNames(slot), this.nextSeed(slot))
 			this.dirtyNames()
@@ -305,7 +314,9 @@ export class Lobby {
 
 	private named() {
 		return Array.filterMap(this.seats, (seat, slot) =>
-			!seat.isFree && String.isNonEmpty(seat.name) ? Result.succeed({name: seat.name, slot}) : Result.failVoid
+			Option.isSome(seat.line)
+				? Result.succeed(LobbyVisitor.make({name: seat.name, slot, visit: seat.visit}))
+				: Result.failVoid
 		)
 	}
 
@@ -378,9 +389,9 @@ export class Lobby {
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
 		if (seat.played) this.remember(slot, seat.key, seat.name)
 		seat.close(this.clock)
+		this.dirtyNames()
 		if (seat.isFree) {
 			this.game.free(slot)
-			this.dirtyNames()
 		} else {
 			this.game.leave(slot)
 		}
@@ -392,6 +403,22 @@ export class Lobby {
 	// Its copy is not what it should be.
 	again(slot: number) {
 		this.seats[slot]?.renew()
+	}
+
+	// Resolve against the live line, not the lease, name or a reused slot. No yield
+	// between looking up the destination, testing the ground and moving the caller.
+	meet(slot: number, visit: number) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat) || Option.isNone(seat.line)) return 'offline'
+		const target = Option.getOrUndefined(
+			Array.findFirstIndex(this.seats, other => other.visit === visit && Option.isSome(other.line))
+		)
+		if (Predicate.isUndefined(target) || target === slot) return 'gone'
+		if (!this.game.meet(slot, target)) return 'blocked'
+		// Travel is play even if neither stick has moved before backgrounding.
+		seat.playedAt(this.clock)
+		this.flush()
+		return 'arrived'
 	}
 
 	// Admin-only world actions in the live shared world, synced immediately to every connected seat.

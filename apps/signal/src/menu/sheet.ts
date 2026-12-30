@@ -1,10 +1,12 @@
-// Lay the original hand-drawn paper behind the live ink for both Settings and the admin-only Dev tab.
+// One sheet for Settings, Friends and the admin-only Dev tab.
 // Always-on compact hand-drawn FPS sparkline sits cleanly clear of the health bar at top-right.
 import {Array, Filter, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {makeButton, makeSlider, makeTabButton, position} from './controls.ts'
 import type {Rect} from './controls.ts'
 import cornerUrl from './corner.webp?url'
+import {Friends} from './friends.ts'
+import type {Visits} from './friends.ts'
 import {textWidth} from './glyphs.ts'
 import {icon, sign, torn} from './icons.ts'
 import {BONE, GREY, INK, RED, SHADE, SHADOW, WEIGHT} from './ink.ts'
@@ -74,6 +76,8 @@ export class Sheet {
 	}
 	private bottom = 0
 	private measuring = false
+	private readonly friends: Friends
+	private visiting = false
 
 	private readonly release: () => void
 	private readonly rename: (name: string) => void
@@ -86,8 +90,13 @@ export class Sheet {
 	constructor(
 		canvas: HTMLCanvasElement,
 		signal: AbortSignal,
-		does: {readonly release: () => void; readonly rename: (name: string) => void}
+		does: Visits & {readonly release: () => void; readonly rename: (name: string) => void}
 	) {
+		this.friends = new Friends(
+			does,
+			() => this.draw(),
+			() => this.open()
+		)
 		this.release = does.release
 		this.rename = does.rename
 		this.admin = {
@@ -200,6 +209,7 @@ export class Sheet {
 	}
 
 	private currentTab() {
+		if (this.visiting) return 'friends' as const
 		return this.isAdmin && hand.dev ? ('dev' as const) : ('settings' as const)
 	}
 
@@ -211,6 +221,7 @@ export class Sheet {
 		if (hand.open && this.currentTab() === 'dev' && Option.exists(this.dev, dev => dev.dismissResults())) return
 		this.box.querySelector<HTMLElement>(':focus')?.blur()
 		hand.open = !hand.open
+		if (!hand.open) this.friends.clear()
 		if (hand.open) this.release()
 		if (hand.open && document.pointerLockElement instanceof Element) document.exitPointerLock()
 		save()
@@ -252,7 +263,9 @@ export class Sheet {
 		if (this.typingName) this.nameBox.blur()
 		if (this.currentTab() === 'dev') Option.map(this.dev, dev => dev.dismissResults())
 		if (tab === this.currentTab()) return
-		if (tab === 'settings' || (tab === 'dev' && this.isAdmin)) {
+		if (tab === 'settings' || tab === 'friends' || (tab === 'dev' && this.isAdmin)) {
+			this.friends.clear()
+			this.visiting = tab === 'friends'
 			hand.dev = tab === 'dev'
 			save()
 			this.controls()
@@ -269,14 +282,7 @@ export class Sheet {
 			if (child !== this.nameBox && child !== this.pen.g.canvas) child.remove()
 		}
 		this.nameBox.hidden = tab !== 'settings'
-		const dev = Option.getOrUndefined(this.dev)
-		const page =
-			tab === 'dev' && Predicate.isNotUndefined(dev)
-				? dev.mount(node => {
-						if (node instanceof HTMLImageElement) this.pen.g.canvas.before(node)
-						else this.nameBox.before(node)
-					})
-				: this.settings()
+		const page = this.mount(tab)
 		const buttons = Array.map(tabRects(this.plan, {admin: this.isAdmin}), one => {
 			const button = this.hangButton(one.tab)
 			this.nameBox.before(button)
@@ -300,6 +306,16 @@ export class Sheet {
 			)
 			target?.focus({preventScroll: true})
 		}
+	}
+
+	private mount(tab: Tab) {
+		if (tab === 'friends') return this.friends.mount(this.nameBox)
+		const dev = Option.getOrUndefined(this.dev)
+		if (tab !== 'dev' || Predicate.isUndefined(dev)) return this.settings()
+		return dev.mount(node => {
+			if (node instanceof HTMLImageElement) this.pen.g.canvas.before(node)
+			else this.nameBox.before(node)
+		})
 	}
 
 	private hangButton(tab: Tab) {
@@ -386,12 +402,12 @@ export class Sheet {
 	}
 
 	private drawTabs(active: Tab, tabs: ReturnType<typeof tabRects>) {
-		const unit = smaller(this.plan.unit * 1.22, ((tabs[0]?.rect[2] ?? 100) - 8) / 50)
+		const unit = smaller(this.plan.unit * 1.22, ((tabs[0]?.rect[2] ?? 100) - 15) / 47)
 		const [others, mine] = Array.partition(
 			tabs,
 			Filter.fromPredicate((one: {readonly rect: Rect; readonly tab: Tab}) => one.tab === active)
 		)
-		for (const one of [...others, ...mine]) {
+		Array.forEach([...others, ...mine], one => {
 			const on = one.tab === active
 			const [x, y, w, h] = one.rect
 			this.pen.reset(300 + Number.round(x, 0))
@@ -407,6 +423,10 @@ export class Sheet {
 			this.pen.line([Number.increment(x), y + 9, x + 4, y + h + 2], WEIGHT.edge, INK, 0.05)
 			this.pen.line([x + 2, Number.decrement(y + h), Number.decrement(x + w), y + h - 4], 3.4, INK, 0.05)
 			this.pen.line([x + w, y + 7, x + w - 4, y + h], 2.8, INK, 0.05)
+			if (one.tab === 'close') {
+				sign(this.pen, 'close', {x: x + w / 2 - 11, y: y + h / 2 - 11}, 0.65)
+				return
+			}
 			const label = String.toUpperCase(one.tab)
 			const wide = textWidth(label, unit)
 			const middle = x + w / 2
@@ -421,7 +441,7 @@ export class Sheet {
 				const low = top + 6 * unit + 5
 				this.pen.line([from - 2, low, from + wide / 2, low - 2, from + wide + 3, low], 4, RED)
 			}
-		}
+		})
 	}
 
 	private square(rect: Rect) {
@@ -558,6 +578,7 @@ export class Sheet {
 			this.device = metrics.device
 			if (this.currentTab() === 'settings') this.draw()
 		}
+		if (hand.open && this.visiting) this.friends.sync()
 		this.syncName()
 		this.syncAdmin()
 		const last = Option.getOrUndefined(this.edges)

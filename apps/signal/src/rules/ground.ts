@@ -696,7 +696,7 @@ export class Ground {
 	private dry(x: number, y: number, z: number) {
 		return y > this.land.water(x, z) + 0.08 && Math.abs(this.land.floor(x, z, y) - y) < 0.44
 	}
-	private stable(x: number, y: number, z: number) {
+	stable(x: number, y: number, z: number) {
 		return (
 			this.dry(x, y, z) &&
 			this.dry(x - 0.48, y, z) &&

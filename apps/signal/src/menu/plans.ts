@@ -9,7 +9,7 @@ export const HUD = {gap: 6, height: 38, sign: 56, width: 118} as const
 export const CORNER = HUD.sign + HUD.width
 
 export type Tab = typeof Tab.Type
-export const Tab = Schema.Literals(['settings', 'dev', 'close'])
+export const Tab = Schema.Literals(['settings', 'friends', 'dev', 'close'])
 
 export function cell(rect: Rect, count: number, i: number, gap = 0): Rect {
 	const [x, y, w, h] = rect
@@ -84,6 +84,11 @@ export function settingsRows(plan: Plan, options: {readonly touch: boolean}) {
 }
 
 export function tabRects(plan: Plan, options: {readonly admin: boolean}) {
-	const tabs: readonly Tab[] = options.admin ? ['settings', 'dev', 'close'] : ['settings', 'close']
-	return Array.map(tabs, (tab, i) => ({rect: cell(plan.tabs, tabs.length, i, 6), tab}))
+	const [x, y, w, h] = plan.tabs
+	const tabs: readonly Tab[] = options.admin ? ['settings', 'friends', 'dev'] : ['settings', 'friends']
+	const pages: Rect = [x, y, w - h - 6, h]
+	return [
+		...Array.map(tabs, (tab, i) => ({rect: cell(pages, tabs.length, i, 6), tab})),
+		{rect: [x + w - h, y, h, h] satisfies Rect, tab: 'close' as const}
+	]
 }

@@ -22,7 +22,7 @@ import {TestClock} from 'effect/testing'
 import {CurrentGuest, GuestId} from '@deslop/runtime/shared/auth'
 
 import {archive, readLobby} from './checkpoint.ts'
-import {ADMIN_ONLY, AdminAction, LobbyAdmin, LobbyInput, LobbyJoin, SeatKey} from './contract.ts'
+import {ADMIN_ONLY, AdminAction, LobbyAdmin, LobbyInput, LobbyJoin, SeatKey, LobbyVisitor} from './contract.ts'
 import {Lobby} from './room.ts'
 import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
@@ -537,6 +537,98 @@ const silent: Line = {
 }
 
 describe('one lobby', () => {
+	it('cuts both views to an out-of-sight friend without healing or losing the landing on return', () => {
+		const far = {x: 24_000, y: 198, yaw: 0, z: -13_000}
+		const base = createTestLand()
+		const land = {
+			...base,
+			floor: (x: number, z: number, y: number) => (x > 1000 ? far.y : base.floor(x, z, y)),
+			ground: (x: number, z: number) => (x > 1000 ? far.y : base.ground(x, z))
+		}
+		const lobby = new Lobby(new Game(land), new Game(land))
+		const copy = new Game(land)
+		const source = Option.getOrThrow(
+			lobby.connect('source', {
+				...silent,
+				seed: page => {
+					assert.isTrue(copy.load(page))
+				}
+			})
+		)
+		const target = Option.getOrThrow(lobby.connect('target', silent))
+		lobby.game.m.relocate(target, far)
+		const player = Option.getOrThrow(lobby.game.m.fighter(source))
+		player.hp = 41
+		player.keepAlive(1)
+		lobby.game.read()
+		forRange(0, BLOCK, () => {
+			lobby.pulse()
+		})
+		assert.isFalse(copy.v[target]?.on)
+		const visit = Option.getOrThrow(Array.get(lobby.seats, target)).visit
+		assert.strictEqual(lobby.meet(source, visit), 'arrived')
+		assert.isTrue(copy.v[target].on)
+		assert.isTrue(lobby.seats[target]?.sight.sees(source))
+		const arrived = Option.getOrThrow(copy.m.fighter(source))
+		assert.strictEqual(arrived.hp, 41)
+		assert.strictEqual(arrived.immune, player.immune)
+		assert.strictEqual(arrived.least, 1)
+		assert.strictEqual(arrived.place.y, far.y)
+		assert.closeTo(Math.hypot(arrived.place.x - far.x, arrived.place.z - far.z), 1.5, 0.01)
+		const line = Option.getOrThrow(lobby.seats[source]?.line ?? Option.none())
+		lobby.disconnect(source, line, {lost: false})
+		const returned = Option.getOrThrow(lobby.connect('source', silent))
+		assert.deepStrictEqual(Option.getOrThrow(lobby.game.m.fighter(returned)).place, arrived.place)
+	})
+
+	it('skips a standing character and a solid post when picking the nearest landing', () => {
+		const lobby = newLobby(0)
+		const caller = Option.getOrThrow(lobby.connect('caller', silent))
+		const target = Option.getOrThrow(lobby.connect('target', silent))
+		const post = {x: 4.4, y: 0, yaw: 0, z: 2}
+		lobby.game.m.relocate(target, {...post, z: 0.5})
+		const occupied = {x: 5.41, y: 0, yaw: 0, z: -0.61}
+		lobby.game.join(FRIENDS, Option.some(occupied))
+		lobby.game.read()
+		assert.strictEqual(lobby.meet(caller, Option.getOrThrow(Array.get(lobby.seats, target)).visit), 'arrived')
+		const at = Option.getOrThrow(lobby.game.m.fighter(caller)).place
+		assert.isAtLeast(Math.hypot(at.x - post.x, at.z - post.z), 0.5)
+		assert.isAtLeast(Math.hypot(at.x - occupied.x, at.z - occupied.z), 1.1)
+	})
+
+	it('leaves the caller alone when the selected visit ends, even in a reused seat', () => {
+		const lobby = newLobby(0)
+		const caller = Option.getOrThrow(lobby.connect('caller', silent))
+		const slot = Option.getOrThrow(lobby.connect('old', silent, 'GULL'))
+		const visit = Option.getOrThrow(Array.get(lobby.seats, slot)).visit
+		const before = Option.getOrThrow(lobby.game.m.fighter(caller))
+		lobby.disconnect(slot, silent, {lost: true})
+		assert.strictEqual(lobby.meet(caller, visit), 'gone')
+		assert.deepStrictEqual(lobby.connect('new', silent, 'GULL'), Option.some(slot))
+		assert.strictEqual(lobby.meet(caller, visit), 'gone')
+		assert.strictEqual(lobby.meet(caller, Option.getOrThrow(Array.get(lobby.seats, caller)).visit), 'gone')
+		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(caller)), before)
+	})
+
+	it('does not land in water, below terrain, beneath a low roof or over a void', () => {
+		const base = createTestLand()
+		const land = {
+			...base,
+			floor: (x: number, z: number, y: number) => (z > 40 ? -Infinity : base.floor(x, z, y)),
+			ground: (x: number, z: number) => (z > 34 ? 20 : base.ground(x, z)),
+			roof: (_x: number, z: number) => (z > 30 && z <= 34 ? 6 : Infinity),
+			water: (_x: number, z: number) => (z > 20 && z <= 30 ? 10 : -Infinity)
+		}
+		const lobby = new Lobby(new Game(land), new Game(land))
+		const caller = Option.getOrThrow(lobby.connect('caller', silent))
+		const target = Option.getOrThrow(lobby.connect('target', silent))
+		const before = Option.getOrThrow(lobby.game.m.fighter(caller))
+		lobby.game.m.relocate(target, {x: 0, y: 5, yaw: 0, z: 34})
+		lobby.game.read()
+		assert.strictEqual(lobby.meet(caller, Option.getOrThrow(Array.get(lobby.seats, target)).visit), 'blocked')
+		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(caller)), before)
+	})
+
 	it('keeps the replacement line when ending the old one immediately disconnects it', () => {
 		const lobby = newLobby(0)
 		const first: Line = {
@@ -1124,8 +1216,8 @@ describe('one lobby', () => {
 		assert.strictEqual(nameB, 'ALEX')
 		assert.notStrictEqual(nameA, nameB)
 		assert.deepStrictEqual(heard.a, [
-			{name: nameA, slot: slotA},
-			{name: 'ALEX', slot: slotB}
+			LobbyVisitor.make({name: nameA, slot: slotA, visit: 1}),
+			LobbyVisitor.make({name: 'ALEX', slot: slotB, visit: 2})
 		])
 		// Duplicate custom name gets suffixed; rejected profanity keeps the player's current name.
 		assert.strictEqual(lobby.rename(slotA, 'alex'), 'ALEX2')
@@ -1134,8 +1226,8 @@ describe('one lobby', () => {
 			lobby.pulse()
 		})
 		assert.deepStrictEqual(heard.b, [
-			{name: 'ALEX2', slot: slotA},
-			{name: 'ALEX', slot: slotB}
+			LobbyVisitor.make({name: 'ALEX2', slot: slotA, visit: 1}),
+			LobbyVisitor.make({name: 'ALEX', slot: slotB, visit: 2})
 		])
 		// Archiving the world never persists guest names on the server.
 		lobby.hear(slotA, walking(Number.increment(lobby.clock)))
@@ -1179,6 +1271,10 @@ describe('one lobby', () => {
 			)
 			yield* Effect.yieldNow
 			yield* TestClock.adjust('100 millis')
+
+			const visit = Option.getOrThrow(Array.findFirst(lobby.seats, seat => seat.key === adminKey)).visit
+			assert.strictEqual(yield* service.meet(guestKey, adminSocket, visit), 'offline')
+			assert.strictEqual(yield* service.meet(guestKey, guestSocket, visit), 'arrived')
 
 			// Non-admin caller is rejected server-side with ADMIN_ONLY.
 			const denied = yield* Effect.flip(

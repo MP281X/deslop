@@ -440,3 +440,9 @@ body {
 #sheet input::-webkit-slider-thumb {
 	appearance: none;
 }
+#sheet .visitors {
+	position: absolute;
+	overflow: hidden auto;
+	touch-action: pan-y;
+	scrollbar-width: thin;
+}

@@ -5,7 +5,7 @@ import {ActorView} from './actor.ts'
 import {ENEMY_KINDS, enemyAt} from './body.ts'
 import type {EnemyName} from './body.ts'
 import {SimEvent} from './events.ts'
-import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, LEASH, Many, moveOf} from './many.ts'
@@ -265,7 +265,13 @@ export class Game {
 	place(
 		at: SpawnPoint,
 		slot: number,
-		reach: {readonly max: number; readonly min: number; readonly peaceful?: boolean; readonly safe?: boolean}
+		reach: {
+			readonly accepts?: (spot: SpawnPoint) => boolean
+			readonly max: number
+			readonly min: number
+			readonly peaceful?: boolean
+			readonly safe?: boolean
+		}
 	) {
 		return Array.findFirst(Array.range(0, 639), nth => {
 			const radius = reach.min + ((reach.max - reach.min) * Math.floor(nth / 32)) / 19
@@ -281,9 +287,34 @@ export class Game {
 				spot =>
 					(reach.peaceful !== true || this.isPeaceful(spot)) &&
 					(reach.safe !== true || !this.hasEnemyNear(spot)) &&
-					this.open(x, z, spot.y, slot)
+					this.open(x, z, spot.y, slot) &&
+					(reach.accepts?.(spot) ?? true)
 			)
 		})
+	}
+
+	meet(slot: number, target: number) {
+		const at = this.v[target]
+		if (at?.on !== true || this.m.on[slot] !== 1) return false
+		return Option.exists(this.m.fighter(slot), me =>
+			Option.exists(
+				this.place(at, slot, {
+					...NEARBY,
+					accepts: spot =>
+						Math.abs(spot.y - at.y) < 3 &&
+						spot.y >= this.land.ground(spot.x, spot.z) &&
+						this.land.roof(spot.x, spot.z, spot.y) >= spot.y + 2.05 &&
+						me.ground.height(spot.x, spot.z, spot.y) === spot.y &&
+						me.ground.stable(spot.x, spot.y, spot.z),
+					min: AID.radius
+				}),
+				spot => {
+					this.m.relocate(slot, {...spot, yaw: exactAtan2(at.x - spot.x, at.z - spot.z)})
+					this.read()
+					return true
+				}
+			)
+		)
 	}
 
 	join(slot: number, at = this.threshold(slot), post = FIRST_POST) {

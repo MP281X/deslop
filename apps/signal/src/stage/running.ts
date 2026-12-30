@@ -1,10 +1,12 @@
 // Everything the moving player needs after the first view of the lagoon.
+import type {Option} from 'effect'
 import {Effect} from 'effect'
 
 import {Actors} from './actors.ts'
 
 import {Camera} from '#hands/camera.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
+import type {Roster} from '#lobby/client.ts'
 import {Sheet} from '#menu/sheet.ts'
 import type {Engine} from '#render/engine.ts'
 import type {Land} from '#rules/land.ts'
@@ -14,6 +16,7 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	readonly engine: Engine
 	readonly land: Land
 	readonly rename: (name: string) => void
+	readonly roster: () => Option.Option<Roster>
 	readonly run: (effect: Effect.Effect<void>) => void
 	readonly screen: HTMLElement
 }) {
@@ -35,7 +38,9 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 			release: () => {
 				hands.release()
 			},
-			rename: options.rename
+			rename: options.rename,
+			roster: options.roster,
+			run: options.run
 		})
 	}
 })

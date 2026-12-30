@@ -29,7 +29,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import {LobbyAdmin, LobbyInput, LobbyJoin, LobbyName, LobbyRpcs, SeatKey, WORLD_FULL} from './contract.ts'
-import type {AdminAction, LobbyEvent} from './contract.ts'
+import type {AdminAction, Arrival, LobbyEvent, LobbyVisitor} from './contract.ts'
 
 import {hand, saveName} from '#menu/settings.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -88,7 +88,13 @@ function clearDepartures(phone: Phone, link: LobbyLink) {
 	})
 }
 
+export type Roster = {
+	readonly meet: (visit: number) => Effect.Effect<Arrival>
+	readonly visitors: readonly LobbyVisitor[]
+}
+
 export class LobbyLink {
+	roster = Option.none<Roster>()
 	atMs = 0
 	// A clean departure vanishes promptly. A broken connection leaves a dry impression until the lease ends.
 	readonly away = new Float64Array(FRIENDS)
@@ -276,7 +282,7 @@ export class LobbyLink {
 		})
 	}
 
-	private handleEvent(event: LobbyEvent) {
+	private handleEvent(event: LobbyEvent, meet: Roster['meet']) {
 		return Match.valueTags(event, {
 			Checkpoint: checkpoint => {
 				const unpack = Effect.gen({self: this}, function* () {
@@ -353,6 +359,10 @@ export class LobbyLink {
 					})
 					for (const entry of notice.names) this.names[entry.slot] = entry.name
 					Option.map(this.phone, phone => {
+						this.roster = Option.some<Roster>({
+							meet,
+							visitors: Array.filter(notice.names, entry => entry.slot !== phone.slot)
+						})
 						const mine = this.names[phone.slot] ?? ''
 						if (String.isEmpty(mine)) return
 						hand.shownName = mine
@@ -405,11 +415,21 @@ export class LobbyLink {
 		)
 	}
 
+	// One function per primary line. Selection survives renames, not a reconnect.
+	private meetOn(client: typeof LobbyClient.Service) {
+		return (visit: number) =>
+			client('lobby.meet', {key: this.key, visit}).pipe(
+				Effect.tapError(() => Effect.logDebug('Travel interrupted')),
+				Effect.orElseSucceed(Function.constant('offline' as const))
+			)
+	}
+
 	private runPrimary(line: Layer.Layer<LobbyClient>) {
 		return Layer.fresh(line).pipe(
 			Layer.build,
 			Effect.flatMap(services => {
 				const client = Context.get(services, LobbyClient)
+				const meet = this.meetOn(client)
 				const bestPing = {at: 0}
 				const clock = Effect.gen({self: this}, function* () {
 					const sent = this.nowMs()
@@ -472,7 +492,7 @@ export class LobbyLink {
 					),
 					Stream.timeout(SEATED),
 					Stream.runForEach(event =>
-						Effect.flatMap(this.handleEvent(event), () =>
+						Effect.flatMap(this.handleEvent(event, meet), () =>
 							this.begun ? Deferred.succeed(seat, undefined) : Effect.void
 						)
 					)
@@ -547,6 +567,7 @@ export class LobbyLink {
 			Effect.scoped,
 			Effect.ensuring(
 				Effect.sync(() => {
+					this.roster = Option.none()
 					this.begun = false
 					this.pingMs = Infinity
 					this.rttJitterMs = 0

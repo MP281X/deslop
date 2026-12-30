@@ -32,6 +32,7 @@ import type {Player} from '#hands/hands.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import {waitingThumbs} from '#hands/waiting.ts'
+import type {Roster} from '#lobby/client.ts'
 import type {AdminAction} from '#lobby/contract.ts'
 import type {Sheet} from '#menu/sheet.ts'
 import type {Effects} from '#paint/effects.ts'
@@ -154,6 +155,7 @@ export type FriendsSession = {
 	}
 	readonly player: () => Option.Option<Player>
 	readonly rename: (name: string) => void
+	readonly roster: () => Option.Option<Roster>
 	readonly sky: () => Readonly<Sky>
 	readonly soundStats: (window: {readonly ends: boolean}) => SoundStats
 	readonly standing: () => readonly Standing[]
@@ -343,6 +345,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					session.rename(name)
 				})
 			},
+			roster: () => Option.flatMap(options.friends.current, session => session.roster()),
 			run: effect => {
 				run(effect)
 			},

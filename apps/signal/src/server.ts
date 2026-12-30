@@ -27,6 +27,7 @@ runApp({
 						'lobby.join': (payload, options) =>
 							Stream.unwrap(Effect.map(CurrentGuest, guest => lobby.join(payload, options.client, guest))),
 						'lobby.leave': (payload, options) => lobby.leave(payload.key, options.client),
+						'lobby.meet': (payload, options) => lobby.meet(payload.key, options.client, payload.visit),
 						'lobby.name': (payload, options) => lobby.rename(payload, options.client),
 						'lobby.ping': () => lobby.ping
 					})

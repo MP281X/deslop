@@ -290,6 +290,21 @@ export class Many {
 		// Use the shared tick, not this replica’s local birth counter. Water rescues have positive times.
 		seat.fighter.ground.returned = -Number.increment(this.tick)
 		this.gather()
+		return seat.fighter
+	}
+
+	// A new pose and pilot, not a heal, resurrection or fresh immunity.
+	relocate(slot: number, at: SpawnPoint) {
+		Option.map(this.fighter(slot), previous => {
+			const next = this.spawn(slot, at)
+			next.hp = previous.hp
+			next.immune = previous.immune
+			next.keepAlive(previous.least)
+			next.posture = previous.posture
+			next.pause = previous.pause
+			next.dead = previous.dead
+			if (next.dead) next.start('fall', {t: 0.72})
+		})
 	}
 
 	resume(slot: number) {
