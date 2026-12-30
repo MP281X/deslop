@@ -1381,7 +1381,7 @@ describe('one lobby', () => {
 			assert.strictEqual(weather.message, ADMIN_ONLY)
 			assert.strictEqual(lobby.game.sky.rain, 0)
 
-			// Admin caller can spawn enemy, set stance, toggle no-death, heal and clear.
+			// Admin caller can spawn enemy, set stance, toggle no-death and clear.
 			yield* service.admin(
 				LobbyAdmin.make({action: AdminAction.cases.Spawn.make({kind: 'first'}), key: adminKey}),
 				adminSocket,
@@ -1396,13 +1396,19 @@ describe('one lobby', () => {
 			)
 			assert.strictEqual(lobby.game.m.manner, 'still')
 
+			const adminSlot = Option.getOrThrow(Array.findFirstIndex(lobby.seats, seat => seat.key === adminKey))
+			const admin = Option.getOrThrow(lobby.game.m.fighter(adminSlot))
+			const foe = Option.getOrThrow(lobby.game.m.fighter(FRIENDS))
+			admin.spend(20)
+			foe.spend(10)
 			yield* service.admin(
 				LobbyAdmin.make({action: AdminAction.cases.NoDeath.make({on: true}), key: adminKey}),
 				adminSocket,
 				adminCaller
 			)
-			const adminSlot = Option.getOrThrow(Array.findFirstIndex(lobby.seats, seat => seat.key === adminKey))
-			assert.isTrue(Option.exists(lobby.game.m.fighter(adminSlot), me => me.least > 0))
+			assert.strictEqual(admin.hp, admin.full)
+			assert.strictEqual(foe.hp, foe.full - 10)
+			assert.isAbove(admin.least, 0)
 
 			// Checkpoint save/load preserves manner and undying.
 			const saved = new Float64Array(lobby.game.size)

@@ -38,7 +38,7 @@ export function paper(free: number, room: number) {
 	const top = across ? faces[1] + 13 : end + 15
 	const toolsX = across ? inset + column + gap : inset
 	const toolWidth = wide - inset - toolsX
-	const lines = toolWidth < portraits ? 3 : 2
+	const lines = toolWidth < portraits ? 4 : 3
 	const tools: Rect = [toolsX, top, toolWidth, across ? larger(lines * 44, end - top) : lines * 48]
 	const tabs: Rect = [inset, top + tools[3] + 5, span, 48]
 	const high = tabs[1] + tabs[3] + 7

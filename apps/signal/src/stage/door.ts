@@ -7,7 +7,7 @@ import type {HttpClient} from 'effect/http'
 import type {FriendsSession} from './play.ts'
 
 import {Bench} from '#dev/bench.ts'
-import type {BenchMode, Result} from '#dev/bench.ts'
+import type {Result} from '#dev/bench.ts'
 import type {DevTab} from '#dev/pages.ts'
 import type {Shapes} from '#dev/shapes.ts'
 import type {Edges} from '#hands/glass.ts'
@@ -122,7 +122,6 @@ export class Door {
 					dismissResults: () => {
 						this.results = []
 					},
-					heal: () => this.admin?.adminAction(AdminAction.cases.Heal.make({})),
 					runBenchmark,
 					setFog: value => {
 						MutableHashMap.set(this.changes, 'fog', value)
@@ -148,7 +147,10 @@ export class Door {
 					stopBenchmark: () => {
 						this.stopBenchmark()
 					},
-					teleport: place => this.visit(ctx, place),
+					teleport: place => {
+						this.visit(ctx, place)
+						ctx.sheet.close()
+					},
 					toggleInk: () => {
 						this.ink = !this.ink
 						ctx.sheet.close()
@@ -178,7 +180,7 @@ export class Door {
 		this.admin?.adminAction(AdminAction.cases.Teleport.make({place}))
 		ctx.face(spot.yaw)
 	}
-	private readonly startBenchmark = (mode: BenchMode) => {
+	private readonly startBenchmark = () => {
 		const ctx = Option.getOrUndefined(this.context)
 		if (Predicate.isUndefined(ctx) || Predicate.isUndefined(this.admin) || Option.isSome(this.bench)) return
 		this.results = []
@@ -192,7 +194,6 @@ export class Door {
 					this.stopBenchmark()
 				},
 				fence: () => ctx.engine.fence(),
-				mode,
 				places: ctx.land.places,
 				visit: index => this.visit(ctx, index)
 			})
@@ -259,9 +260,7 @@ export class Door {
 		const session = this.admin
 		if (Predicate.isUndefined(ctx) || Predicate.isUndefined(session)) return
 		Option.map(session.player(), player => {
-			Option.map(this.ui, ui =>
-				ui.shapes.draw(session, ctx.land.near(player.me.place.x, player.me.place.z, 24), edges, view)
-			)
+			Option.map(this.ui, ui => ui.shapes.draw(session, ctx.land, player.me.place, edges, view))
 		})
 	}
 }

@@ -9,8 +9,6 @@ import {cadence} from '#stage/cadence.ts'
 
 const SETTLE = 1000
 const MEASURE = 2500
-export type BenchMode = typeof BenchMode.Type
-export const BenchMode = Schema.Literals(['quick', 'full'])
 
 export const GpuSource = Schema.Literals(['chip', 'none', 'wall'])
 const BenchPhase = Schema.Literals(['done', 'measure', 'settle'])
@@ -57,7 +55,6 @@ export type Result = ReturnType<typeof cadence> & {
 export type Course = {
 	readonly ends: (results: readonly Result[]) => void
 	readonly fence: () => number
-	readonly mode: BenchMode
 	readonly places: readonly LandPlace[]
 	readonly visit: (index: number) => void
 }
@@ -141,7 +138,7 @@ export class Bench {
 
 	constructor(course: Course) {
 		this.course = course
-		this.stops = course.mode === 'quick' ? Array.take(course.places, 2) : course.places
+		this.stops = course.places
 		this.rows = Array.makeBy(this.stops.length, () => ({
 			chips: [],
 			gaps: [],
