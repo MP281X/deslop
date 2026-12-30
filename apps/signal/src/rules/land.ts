@@ -1,7 +1,8 @@
-// Shared collision and movement contract for server, browser and camera.
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
 import {Array, Function, MutableRef, Number, Option, Predicate, Schema} from 'effect'
 
+// Shared collision and movement contract for server, browser and camera.
+import type {Country} from './country.ts'
 import {exactHypot, exactSin, exactTan} from './exact.ts'
 import {forRange} from './math.ts'
 import type {Vec3} from './math.ts'
@@ -53,6 +54,7 @@ export type Encounter = {
 export type LandPlace = {readonly name: string; readonly spot: SpawnPoint}
 export type Land = {
 	readonly back: (at: Vec) => boolean
+	readonly country: Option.Option<Country>
 	readonly encounters: readonly Encounter[]
 	// Exposed cliff/bridge wind factor from 0 (sheltered) to 1 (open ridge/bridge).
 	readonly exposure: (x: number, z: number, y: number) => number
@@ -138,6 +140,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	const solids = [...boxes, ...posts]
 	return {
 		back: Function.constFalse,
+		country: Option.none(),
 		encounters: [],
 		exposure: Function.constant(0),
 		floor(x, z, y) {

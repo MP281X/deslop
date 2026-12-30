@@ -1,6 +1,9 @@
 // The single-buffer, interleaved KHR_mesh_quantization profile written by lagoon.py.
 import {Array, Effect, Function, MutableRef, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
+import {Country} from './country.ts'
+import {openSaddle, outside} from './saddle.ts'
+
 import type {Land} from '#rules/land.ts'
 import {ironRing, STEP_HEIGHT} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
@@ -116,10 +119,14 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		return base > ceiling ? Infinity : base
 	}
 	const solids = [
-		...Array.map(chart.posts, post => {
-			const [x, z, y0, y1, r] = post
-			return makePost({r, x, y0, y1, z})
-		}),
+		...pipe(
+			chart.posts,
+			Array.filter(p => !outside(p[0], p[1])),
+			Array.map(post => {
+				const [x, z, y0, y1, r] = post
+				return makePost({r, x, y0, y1, z})
+			})
+		),
 		...Array.map(chart.rails, rail => {
 			const [x, z, y0, y1] = rail
 			return makeBox({hx: 0.066, hz: 0.76, name: 'rail', stand: false, x, y0, y1, z})
@@ -138,6 +145,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	// Wake the Doorman at the far end of the bridge; keep the cove outside his leash.
 	const land: Land = {
 		back: Function.constFalse,
+		country: Option.none(),
 		encounters: [{at: boss, kind: 4, radius: 5, sand: true, stays: false}],
 		exposure: Function.constant(0),
 		floor,
@@ -176,13 +184,17 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	}
 	const curtain = yield* part(falls)
 	const cards = yield* part(foliage)
+	openSaddle(terrain, 51 * 51)
+	openSaddle(cards, 0)
+	const country = new Country(sand)
 	const edges = yield* view(chart.ridges.edges)
 	const weld = yield* view(chart.ridges.weld)
 	return {
+		country,
 		falls: curtain,
 		foliage: cards,
 		image,
-		land: {...land, places, solids},
+		land: {...country.land(land), places, solids},
 		ridges: {count: chart.ridges.count, edges, weld},
 		sand,
 		shore: chart.shore,

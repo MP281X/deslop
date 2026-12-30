@@ -21,7 +21,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x18_f5_a2_44] as const
+const RULES = [0x6f_6a_76_93, 0x18_f5_a2_45] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -343,6 +343,20 @@ export class Game {
 		})
 	}
 
+	// Only a genuinely new seat draws a location. Replays receive the exact pose.
+	arrive(slot: number, random: number) {
+		const start = Option.getOrUndefined(this.land.country)?.start(
+			random,
+			spot =>
+				this.isPeaceful(spot) &&
+				this.open(spot.x, spot.z, spot.y, slot) &&
+				Array.isReadonlyArrayEmpty(this.land.near(spot.x, spot.z, 1.8))
+		)
+		return this.join(
+			slot,
+			Option.orElse(start ?? Option.none(), () => this.threshold(slot))
+		)
+	}
 	// Where all begin, away from an enemy who strayed there. In a land without grounds one waits there.
 	private threshold(slot: number) {
 		const start = this.land.start.hero
@@ -422,7 +436,12 @@ export class Game {
 
 	// No enemy there, nor one that would come.
 	private isPeaceful(at: {readonly x: number; readonly z: number}) {
+		const near = {fight: false}
+		Option.getOrUndefined(this.land.country)?.watch(at.x, at.z, fight => {
+			if (exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + LEASH + 2) near.fight = true
+		})
 		return (
+			!near.fight &&
 			!this.hasEnemyNear(at) &&
 			!Array.some(
 				this.land.encounters,
@@ -492,6 +511,7 @@ export class Game {
 	// may contain just one corner of the world and must not invent a second copy.
 	encounter() {
 		const players = Array.filter(this.here, one => !one.view.dead)
+		this.wild(players)
 		Array.forEach(this.land.encounters, (fight, ground) => {
 			const near = Array.filter(
 				players,
@@ -514,6 +534,27 @@ export class Game {
 		})
 	}
 
+	private wild(players: Game['here']) {
+		const country = Option.getOrUndefined(this.land.country)
+		if (Predicate.isUndefined(country) || this.m.tick % 12 !== 0) return
+		Array.forEach(POSTS, slot => {
+			if (this.v[slot]?.on !== true || (this.m.grounds[slot] ?? 0) < 2) return
+			const fight = this.m.ground(slot)
+			if (Predicate.isUndefined(fight) || !Array.some(players, one => far(one.view, fight.at) < 55)) this.leave(slot)
+			else this.relieve(slot, fight, {fresh: false, here: Array.some(players, one => far(one.view, fight.at) < 22)})
+		})
+		for (const player of players) {
+			country.watch(player.view.x, player.view.z, (fight, key) => {
+				if (
+					far(player.view, fight.at) < fight.radius + 2 &&
+					Array.isArrayEmpty(this.keepers(key)) &&
+					!Array.some(players, nearby => far(nearby.view, fight.at) < 8)
+				) {
+					this.post(fight, key)
+				}
+			})
+		}
+	}
 	private isAbsent(keepers: readonly number[]) {
 		if (Array.some(keepers, slot => this.v[slot]?.dead === true)) this.returns = this.m.tick + GONE
 		return this.m.tick < this.returns
@@ -548,7 +589,7 @@ export class Game {
 			Option.orElse(() => this.unwatched()),
 			Option.map(slot => {
 				if (this.v[slot]?.on === true) this.leave(slot)
-				const d = fight.sand ? 0 : 2.5
+				const d = fight.sand || (ground >= 2 && Option.isSome(this.land.country)) ? 0 : 2.5
 				const spot = {
 					...fight.at,
 					x: fight.at.x + exactSin(fight.at.yaw) * d,
@@ -580,7 +621,7 @@ export class Game {
 	}
 
 	private groundOf(slot: number) {
-		return slot < FRIENDS ? undefined : this.land.encounters[this.m.grounds[slot] ?? -1]
+		return slot < FRIENDS ? undefined : this.m.ground(slot)
 	}
 
 	private hear(event: SimEvent) {

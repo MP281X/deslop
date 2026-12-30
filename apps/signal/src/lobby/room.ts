@@ -1,5 +1,5 @@
 // The one world everybody is in: it has a single clock, and a step that is over is over.
-import {Array, Match, MutableHashMap, Number, Option, Predicate, Result, String, pipe} from 'effect'
+import {Array, Hash, Match, MutableHashMap, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import {LobbyVisitor} from './contract.ts'
 import type {AdminAction} from './contract.ts'
@@ -364,7 +364,7 @@ export class Lobby {
 			if (
 				!Option.match(saved, {
 					onNone: () => {
-						if (!this.game.join(slot)) return false
+						if (!this.game.arrive(slot, Hash.string(key))) return false
 						seat.take(key, this.clock)
 						return true
 					},

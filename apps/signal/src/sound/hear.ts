@@ -8,6 +8,7 @@ import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/many.ts'
+import {larger} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 const ANSWER = ['block', 'parry', 'die', 'stagger', 'limp', 'through']
@@ -80,6 +81,7 @@ export class Hearing {
 		const limit = this.limit(voice ?? `${event.n} ${kind}`)
 		if (foe && !(event.n === 'hit' && event.target === local) && !limit.allow(seconds)) return
 		if (Array.contains(CRITS, event.n) && event.source !== local && event.target !== local) return
+		const walker = Array.findFirst(standing, one => one.body.slot === tells)
 		this.sound.event({
 			at: [event.x, event.y, event.z],
 			// On his left side.
@@ -95,12 +97,15 @@ export class Hearing {
 			on: kindOf(standing, event.target),
 			other: foe && Array.contains(VARY, event.n) && limit.third,
 			p: event.power,
+			softness: Option.match(walker, {
+				onNone: Function.constant(0),
+				onSome: one => larger(one.body.snow, one.body.marsh)
+			}),
 			source: event.source,
 			surface:
 				event.n === 'step'
 					? pipe(
-							standing,
-							Array.findFirst(one => one.body.slot === tells),
+							walker,
 							Option.map(one => {
 								if (one.body.waterDepth > 0.04) return 'water' as const
 								if (one.body.surface === 'sand') return 'sand' as const

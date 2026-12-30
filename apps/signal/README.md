@@ -6,7 +6,7 @@ A multiplayer greatsword game for WebGPU browsers.
 npm install --global @deslop/signal && signal
 ```
 
-Open the link to join the shared Sunlit Lagoon. Everyone fights in the same lobby. The server and browser run movement and combat at 120 Hz, using the same geometry for the cove, bridge and falls. The server saves the fight between runs.
+Open the link to start on dry ground in a shared, seeded world. Explore in any direction. The server and browser simulate movement and combat at 120 Hz on the same terrain. Returning with the same seat keeps your place. The server saves the fight between runs. Sunlit Lagoon is still at the origin: walk through its south meadow or use the admin teleports.
 
 **Menu → Friends** lists everyone else online, even out of sight. Choose a name and confirm Teleport to land on dry ground nearby. Cancel, a departing friend or no safe landing leaves you where you are.
 

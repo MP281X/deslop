@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {Function, Option} from 'effect'
 
 import {Environment} from './environment.ts'
 
@@ -28,7 +28,7 @@ it('carries the same gust downstream, then through a slower material', () => {
 })
 
 it('remembers a wet step, not a backlog, a teleport or a hidden tab', () => {
-	const game = new Game(createTestLand())
+	const game = new Game({...createTestLand(), water: Function.constant(0)})
 	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 	const body = Option.getOrThrow(game.m.fighter(0))
 	const standing = [{at: body.place, body, colour: -1, down: false, ink: 0, left: 1, name: '', nth: 0}]

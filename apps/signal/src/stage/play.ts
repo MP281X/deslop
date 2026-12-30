@@ -565,6 +565,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const seconds = Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
 			world.camera.track.turn(turned)
 			Option.map(playerHere(), one => {
+				if (!openingDone.current) world.camera.face(one.me.yaw)
 				world.camera.track.choose(one, seconds)
 			})
 			Option.map(door.gaze, yaw => {

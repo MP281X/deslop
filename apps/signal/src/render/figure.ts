@@ -343,7 +343,7 @@ export class FigureSlot {
 		this.sinks = pose.ink >= 0.42
 		this.words.set(pose.pieces, 0)
 		this.words[TONES * 4 + 19] = pose.light
-		this.dye(pose.colour)
+		this.dye(pose)
 		this.drape(pose)
 		Option.getOrUndefined(pose.wake)?.write(this.words)
 		this.band(pose)
@@ -365,10 +365,15 @@ export class FigureSlot {
 	}
 
 	// The fourth channels travel with this pose when the crowd changes order. Without a colour it is the painter's own cloth.
-	private dye(colour: number) {
-		const dyes = Option.getOrUndefined(dyesOf(colour))
+	private dye(pose: ActorPose) {
+		const dyes = Option.getOrUndefined(dyesOf(pose.colour))
 		this.words[TONES * 4 + 3] = dyes?.main ?? 0
-		this.words[TONES * 4 + 11] = dyes?.trim ?? 0
+		const trim = dyes?.trim ?? 0
+		function thread(place: number) {
+			const channel = Math.floor(trim / place) % 256
+			return Math.floor(channel * (1 - 0.41 * pose.soaked) * (1 - 0.55 * pose.frost) + 0.55 * pose.frost * 241)
+		}
+		this.words[TONES * 4 + 11] = trim === 0 ? 0 : thread(65_536) * 65_536 + thread(256) * 256 + thread(1)
 	}
 
 	private drape(pose: ActorPose) {

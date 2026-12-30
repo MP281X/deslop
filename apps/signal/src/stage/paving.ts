@@ -21,11 +21,14 @@ export class Paving {
 	private readonly pose: ActorPose = {
 		cloth: {},
 		colour: -1,
+		frost: 0,
+
 		ink: 0,
 		light: 0,
 		line: Option.none(),
 		pieces: new Float32Array(BONES * 12),
 		ribbons: [],
+		soaked: 0,
 		tear: Option.none(),
 		wake: Option.none()
 	}

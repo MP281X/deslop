@@ -85,6 +85,7 @@ export type Landmark = {
 		}
 	) => void
 	readonly shadow: (pass: GPURenderPassEncoder, frame: GPUBindGroup) => void
+	readonly step: (x: number, z: number, view: Float32Array) => void
 }
 
 export type DrawOptions = {
@@ -493,7 +494,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const fallbackFence = MutableRef.make(0)
 	// Project the whole basin from a fixed origin. A camera orbit must not
 	// change which part of a board receives a shadow texel.
-	const drawing = {hour: -1, wasCut: false}
+	const drawing = {hour: -1, wasCut: false, x: 0, y: 0, z: 0}
 	return {
 		cast,
 		destroy() {
@@ -575,12 +576,20 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			frame.set([WIND_UNIT.x, WIND_UNIT.z, 0, 0], 292)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const encoder = device.createCommandEncoder()
-			const refresh = drawing.hour !== hour.night
+			drawOptions.landmark.step(x, z0, view)
+			const refresh =
+				drawing.hour !== hour.night ||
+				Math.abs(x - drawing.x) > 9 ||
+				Math.abs(z0 - drawing.z) > 9 ||
+				Math.abs(y - drawing.y) > 12
 			if (refresh) {
 				drawing.hour = hour.night
+				drawing.x = Math.floor(x / 8 + 0.5) * 8
+				drawing.y = Math.floor(y / 8 + 0.5) * 8
+				drawing.z = Math.floor(z0 / 8 + 0.5) * 8
 				projectMatrix({
 					aspect: 1,
-					eye: [f32(frame, 60) * 110, f32(frame, 61) * 110, f32(frame, 62) * 110],
+					eye: [drawing.x + f32(frame, 60) * 110, drawing.y + f32(frame, 61) * 110, drawing.z + f32(frame, 62) * 110],
 					fov: 0,
 					out: sunView,
 					pitch: -hour.sun[1],

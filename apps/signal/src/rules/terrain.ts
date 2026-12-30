@@ -137,13 +137,13 @@ export class Floor {
 }
 
 export type Passage = {readonly cost: number; readonly floor: Floor; readonly kind: number}
-const CACHE = new WeakMap<Land, MutableHashMap.MutableHashMap<number, readonly Floor[]>>()
+const CACHE = new WeakMap<Land, MutableHashMap.MutableHashMap<string, readonly Floor[]>>()
 
 // Do not evict floors in the middle of a search: its queue uses their identity.
 export function terrain(land: Land) {
 	const map = CACHE.get(land)
 	if (Predicate.isNotUndefined(map) && MutableHashMap.size(map) <= 40_000) return {land, map}
-	const fresh = MutableHashMap.empty<number, readonly Floor[]>()
+	const fresh = MutableHashMap.empty<string, readonly Floor[]>()
 	CACHE.set(land, fresh)
 	return {land, map: fresh}
 }
@@ -152,7 +152,7 @@ export type Terrain = ReturnType<typeof terrain>
 
 export function floors(grid: Terrain, i: number, j: number) {
 	const land: Land = grid.land
-	const key = i * 1e7 + j
+	const key = `${i}:${j}`
 	const known = Option.getOrUndefined(MutableHashMap.get(grid.map, key))
 	if (Predicate.isNotUndefined(known)) return known
 
