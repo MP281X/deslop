@@ -684,6 +684,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				state: {
 					...colour,
 					cage: world.actors.cage,
+					calm: calm.matches,
 					...door.look,
 					hero: [focus.x, focus.y, focus.z, 1],
 					near: world.camera.near,

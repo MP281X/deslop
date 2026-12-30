@@ -11,7 +11,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-out_dir = Path('.scratch/signal-100/grove')
+out_dir = Path('.scratch/signal/grove')
 out_dir.mkdir(exist_ok=True, parents=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -134,170 +134,170 @@ def add_leaf_cloud(part, centre, rx, ry, rz, rng, count=10, sway_base=0.52, tile
 
 
 def build_oak():
-    """Heroic broadleaf meadow oak: deep slope-gripping roots, sinuous curved boughs, billowing crown."""
+    """Heroic windswept broadleaf meadow oak: smooth sinuous bole, asymmetric reaching boughs, broken canopy."""
     rng = random.Random(101)
     wood = Part('oak_wood')
     leaf = Part('oak_leaf', alpha=True)
 
-    # Trunk from y=-0.46 (slope anchor) up to y=0.60
+    # Smooth continuous curving trunk tapering naturally into upper leader (no flat stub at mid-height!)
     def bole(t):
-        return Vector((0.075 * sin(t * 2.8) + 0.035 * t, -0.46 + t * 1.06, 0.055 * cos(t * 2.2) - 0.055))
+        return Vector((0.11 * sin(t * 2.4) + 0.08 * t * t, -0.48 + t * 1.44, 0.06 * cos(t * 2.1) - 0.06))
 
-    ts = (0.0, 0.16, 0.34, 0.46, 0.58, 0.72, 0.86, 1.0)
-    rs = (0.105, 0.090, 0.076, 0.062, 0.052, 0.045, 0.038, 0.025)
-    wood.tube([bole(t) for t in ts], rs, sides=10, tile=0, tint=0.76, sway_base=0.0, sway_tip=0.14)
+    ts = (0.0, 0.14, 0.28, 0.42, 0.56, 0.70, 0.84, 1.0)
+    rs = (0.098, 0.084, 0.070, 0.056, 0.044, 0.032, 0.020, 0.008)
+    wood.tube([bole(t) for t in ts], rs, sides=12, tile=0, tint=0.76, sway_base=0.0, sway_tip=0.28)
 
-    # Smooth grounded root flares
-    for k in range(5):
-        phi = k * tau / 5.0 + rng.uniform(-0.20, 0.20)
-        p0 = bole(0.42)
-        p1 = Vector((0.095 * cos(phi), 0.01, 0.095 * sin(phi)))
-        p2 = Vector((0.17 * cos(phi), -0.34, 0.17 * sin(phi)))
-        wood.tube([p0, p1, p2], [0.034, 0.024, 0.011], sides=6, tile=0, tint=0.68)
+    # Grounded organic root buttresses tucked below grade (no peg-like spikes above grass)
+    for k in range(4):
+        phi = k * tau / 4.0 + rng.uniform(-0.28, 0.28)
+        p0 = bole(0.32)
+        p1 = Vector((0.08 * cos(phi), -0.04, 0.08 * sin(phi)))
+        p2 = Vector((0.15 * cos(phi), -0.42, 0.15 * sin(phi)))
+        wood.tube([p0, p1, p2], [0.032, 0.022, 0.010], sides=6, tile=0, tint=0.66)
 
-    canopy_center = Vector((0.03, 0.78, 0.0))
-    # 5 sinuous curving boughs reaching gracefully into billowing leaf domes
+    canopy_center = Vector((0.09, 0.80, -0.02))
+    # Asymmetric sweeping boughs with natural skylight gaps (like B.png overhanging branch!)
     bough_specs = [
-        (0.0, 0.62, 0.48, 0.74, 0.38, 0.30),
-        (1.30, 0.68, 0.44, 0.84, 0.36, 0.29),
-        (2.55, 0.60, 0.50, 0.72, 0.39, 0.30),
-        (3.82, 0.72, 0.42, 0.90, 0.35, 0.28),
-        (5.05, 0.66, 0.46, 0.80, 0.37, 0.29),
+        (0.18, 0.48, 0.58, 0.72, 0.40, 0.28),
+        (1.52, 0.58, 0.46, 0.86, 0.35, 0.28),
+        (2.74, 0.45, 0.42, 0.68, 0.34, 0.26),
+        (4.10, 0.64, 0.52, 0.90, 0.38, 0.28),
+        (5.28, 0.54, 0.44, 0.78, 0.33, 0.26),
     ]
     for idx, (ang, t_start, reach, tip_y, cr_x, cr_y) in enumerate(bough_specs):
         p0 = bole(t_start)
         dx, dz = cos(ang), sin(ang)
-        p1 = p0 + Vector((dx * reach * 0.45, (tip_y - p0.y) * 0.35 - 0.03, dz * reach * 0.45))
-        p2 = p0 + Vector((dx * reach * 0.82, (tip_y - p0.y) * 0.78 + 0.02, dz * reach * 0.82))
-        p3 = Vector((dx * reach, tip_y, dz * reach))
-        # Smooth cubic Bezier curve for organic branches (never straight V-sticks!)
+        p1 = p0 + Vector((dx * reach * 0.45, (tip_y - p0.y) * 0.32 - 0.03, dz * reach * 0.45))
+        p2 = p0 + Vector((dx * reach * 0.84, (tip_y - p0.y) * 0.80 + 0.03, dz * reach * 0.84))
+        p3 = Vector((p0.x + dx * reach, tip_y, p0.z + dz * reach))
         arc = [
             (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3
             for t in (0.0, 0.25, 0.52, 0.78, 1.0)
         ]
-        wood.tube(arc, [0.030, 0.023, 0.017, 0.011, 0.006], sides=7, tile=0, tint=0.74, sway_base=0.10, sway_tip=0.45)
+        wood.tube(arc, [0.028, 0.021, 0.015, 0.010, 0.005], sides=8, tile=0, tint=0.74, sway_base=0.10, sway_tip=0.45)
 
-        ang2 = ang + (0.60 if idx % 2 == 0 else -0.60)
+        ang2 = ang + (0.66 if idx % 2 == 0 else -0.62)
         f0 = arc[2]
-        f2 = f0 + Vector((cos(ang2) * 0.22, 0.13, sin(ang2) * 0.22))
-        wood.tube([f0, f0.lerp(f2, 0.5) + UP * 0.04, f2], [0.015, 0.010, 0.005], sides=5, tile=0, tint=0.72, sway_base=0.22, sway_tip=0.52)
+        f2 = f0 + Vector((cos(ang2) * 0.24, 0.14, sin(ang2) * 0.24))
+        wood.tube([f0, f0.lerp(f2, 0.5) + UP * 0.04, f2], [0.014, 0.009, 0.004], sides=6, tile=0, tint=0.72, sway_base=0.22, sway_tip=0.52)
 
-        # Wrap lush leaf billow around outer & mid bough so silhouette is rich and rounded
         add_leaf_cloud(leaf, p3 + UP * 0.02, cr_x, cr_y, cr_x, rng, count=10, sway_base=0.48, canopy_centre=canopy_center)
-        add_leaf_cloud(leaf, f2 + UP * 0.02, cr_x * 0.68, cr_y * 0.68, cr_x * 0.68, rng, count=5, sway_base=0.58, canopy_centre=canopy_center)
+        add_leaf_cloud(leaf, f2 + UP * 0.02, cr_x * 0.66, cr_y * 0.66, cr_x * 0.66, rng, count=5, sway_base=0.58, canopy_centre=canopy_center)
 
-    apex = Vector((0.03, 1.04, -0.02))
-    wood.tube([bole(0.86), bole(0.96) + Vector((0.02, 0.12, -0.01)), apex], [0.024, 0.016, 0.007], sides=6, tile=0, tint=0.78, sway_base=0.15, sway_tip=0.48)
-    add_leaf_cloud(leaf, apex + UP * 0.02, 0.39, 0.30, 0.39, rng, count=11, sway_base=0.60, canopy_centre=canopy_center)
+    add_leaf_cloud(leaf, bole(1.0) + UP * 0.03, 0.40, 0.29, 0.40, rng, count=11, sway_base=0.60, canopy_centre=canopy_center)
     return wood, leaf
 
 
 def build_orchard():
-    """Graceful valley grove tree: leaning curved split trunk, airy sunlit rounded crown domes."""
+    """Distinct valley grove tree: graceful leaning twin-trunk silhouette with wide sunlit parasol crown."""
     rng = random.Random(202)
     wood = Part('orchard_wood')
     leaf = Part('orchard_leaf', alpha=True)
 
-    base = [
-        Vector((0.0, -0.46, 0.0)),
-        Vector((0.01, -0.14, 0.01)),
-        Vector((0.03, 0.10, 0.02)),
-        Vector((0.05, 0.30, 0.02)),
-        Vector((0.06, 0.42, 0.01)),
+    # Primary sweeping leaning trunk (distinct from oak's upright curved bole!)
+    trunk_a = [
+        Vector((0.0, -0.48, 0.0)),
+        Vector((0.04, -0.10, 0.02)),
+        Vector((0.12, 0.24, 0.05)),
+        Vector((0.22, 0.54, 0.06)),
+        Vector((0.30, 0.78, 0.04)),
     ]
-    wood.tube(base, [0.088, 0.074, 0.060, 0.048, 0.040], sides=8, tile=0, tint=0.80, sway_base=0.0, sway_tip=0.08)
+    wood.tube(trunk_a, [0.076, 0.062, 0.048, 0.032, 0.014], sides=10, tile=0, tint=0.80, sway_base=0.0, sway_tip=0.30)
 
-    canopy_center = Vector((0.03, 0.78, 0.0))
-    stems = [
-        (0.35, 0.46, 0.84, 0.36, 0.25),
-        (2.05, 0.44, 0.92, 0.35, 0.26),
-        (3.65, 0.50, 0.76, 0.38, 0.25),
-        (5.10, 0.42, 0.82, 0.33, 0.24),
+    # Companion secondary leaning stem branching low for natural twin-stem grove silhouette
+    trunk_b = [
+        Vector((0.02, -0.22, 0.0)),
+        Vector((-0.07, 0.12, -0.05)),
+        Vector((-0.18, 0.44, -0.10)),
+        Vector((-0.28, 0.68, -0.12)),
     ]
-    for idx, (ang, reach, tip_y, cr_x, cr_y) in enumerate(stems):
-        p0 = base[-1]
+    wood.tube(trunk_b, [0.050, 0.038, 0.024, 0.011], sides=8, tile=0, tint=0.78, sway_base=0.0, sway_tip=0.34)
+
+    canopy_center = Vector((0.04, 0.74, 0.0))
+    stems = [
+        (trunk_a[3], 0.15, 0.42, 0.86, 0.40, 0.22),
+        (trunk_a[2], 1.35, 0.40, 0.82, 0.36, 0.21),
+        (trunk_b[2], 3.30, 0.42, 0.76, 0.38, 0.22),
+        (trunk_b[2], 4.75, 0.36, 0.80, 0.34, 0.21),
+    ]
+    for idx, (p0, ang, reach, tip_y, cr_x, cr_y) in enumerate(stems):
         dx, dz = cos(ang), sin(ang)
-        p1 = p0 + Vector((dx * reach * 0.45, (tip_y - p0.y) * 0.65, dz * reach * 0.45))
-        p2 = Vector((dx * reach, tip_y, dz * reach))
+        p1 = p0 + Vector((dx * reach * 0.52, (tip_y - p0.y) * 0.62, dz * reach * 0.52))
+        p2 = Vector((p0.x + dx * reach, tip_y, p0.z + dz * reach))
         arc = [p0.lerp(p1, t).lerp(p1.lerp(p2, t), t) for t in (0.0, 0.33, 0.67, 1.0)]
-        wood.tube(arc, [0.028, 0.020, 0.013, 0.006], sides=6, tile=0, tint=0.80, sway_base=0.10, sway_tip=0.45)
+        wood.tube(arc, [0.024, 0.017, 0.011, 0.005], sides=7, tile=0, tint=0.80, sway_base=0.12, sway_tip=0.45)
         add_leaf_cloud(leaf, p2 + UP * 0.02, cr_x, cr_y, cr_x, rng, count=10, sway_base=0.52, tiles=(4, 5, 6), canopy_centre=canopy_center)
 
-        ang2 = ang + (0.65 if idx % 2 == 0 else -0.65)
+        ang2 = ang + (0.68 if idx % 2 == 0 else -0.68)
         f0 = arc[2]
-        f2 = f0 + Vector((cos(ang2) * 0.22, 0.09, sin(ang2) * 0.22))
-        wood.tube([f0, f2], [0.012, 0.005], sides=5, tile=0, tint=0.78, sway_base=0.24, sway_tip=0.54)
-        add_leaf_cloud(leaf, f2, cr_x * 0.64, cr_y * 0.64, cr_x * 0.64, rng, count=5, sway_base=0.62, tiles=(5, 6, 4), canopy_centre=canopy_center)
+        f2 = f0 + Vector((cos(ang2) * 0.22, 0.08, sin(ang2) * 0.22))
+        wood.tube([f0, f2], [0.011, 0.004], sides=5, tile=0, tint=0.78, sway_base=0.24, sway_tip=0.54)
+        add_leaf_cloud(leaf, f2, cr_x * 0.62, cr_y * 0.62, cr_x * 0.62, rng, count=5, sway_base=0.62, tiles=(5, 6, 4), canopy_centre=canopy_center)
 
-    add_leaf_cloud(leaf, Vector((0.03, 0.99, 0.01)), 0.36, 0.25, 0.36, rng, count=9, sway_base=0.65, tiles=(4, 5, 6), canopy_centre=canopy_center)
+    add_leaf_cloud(leaf, trunk_a[-1] + UP * 0.06, 0.38, 0.23, 0.38, rng, count=9, sway_base=0.62, tiles=(4, 5, 6), canopy_centre=canopy_center)
+    add_leaf_cloud(leaf, trunk_b[-1] + UP * 0.05, 0.32, 0.21, 0.32, rng, count=7, sway_base=0.60, tiles=(5, 6, 4), canopy_centre=canopy_center)
     return wood, leaf
 
 
 def build_pine():
-    """Majestic alpine mountain pine / cedar: full layered billowing needle boughs from EVERY angle!"""
+    """Majestic alpine mountain spruce/cedar: staggered drooping organic boughs (not flat stacked discs!)."""
     rng = random.Random(303)
     wood = Part('pine_wood')
     leaf = Part('pine_leaf', alpha=True)
 
     def bole(t):
-        return Vector((0.025 * sin(t * 3.2), -0.45 + t * 1.45, 0.020 * cos(t * 2.5) - 0.020))
+        return Vector((0.028 * sin(t * 3.0), -0.48 + t * 1.48, 0.022 * cos(t * 2.4) - 0.022))
 
     ts = (0.0, 0.16, 0.32, 0.48, 0.65, 0.82, 1.0)
-    rs = (0.068, 0.056, 0.048, 0.038, 0.028, 0.018, 0.006)
+    rs = (0.064, 0.054, 0.044, 0.034, 0.024, 0.015, 0.005)
     wood.tube([bole(t) for t in ts], rs, sides=8, tile=0, tint=0.64, sway_base=0.0, sway_tip=0.26)
-
     canopy_center = Vector((0.0, 0.62, 0.0))
-    # 7 full layered spiraling bough skirts (broad lush clusters, NEVER skinny sticks or smooth cones!)
-    tiers = [
-        (0.42, 0.34, 6, 0.26, 0.14),
-        (0.51, 0.32, 6, 0.25, 0.14),
-        (0.60, 0.28, 6, 0.23, 0.13),
-        (0.69, 0.24, 5, 0.21, 0.12),
-        (0.78, 0.19, 5, 0.18, 0.11),
-        (0.86, 0.14, 4, 0.15, 0.10),
-        (0.94, 0.08, 4, 0.12, 0.09),
-    ]
-    for tier_idx, (h_frac, reach_base, boughs, cr_x, cr_y) in enumerate(tiers):
-        for k in range(boughs):
-            ang = tier_idx * 0.92 + k * tau / boughs + rng.uniform(-0.22, 0.22)
-            reach = reach_base * rng.uniform(0.82, 1.18)
-            p0 = bole(h_frac)
-            dx, dz = cos(ang), sin(ang)
-            droop = -0.045 * (1.0 - tier_idx / 7.5)
-            p_tip = p0 + Vector((dx * reach, droop + rng.uniform(-0.02, 0.02), dz * reach))
-            if tier_idx < 3 and k % 2 == 0:
-                wood.tube([p0, p0.lerp(p_tip, 0.72)], [0.015, 0.006], sides=5, tile=0, tint=0.58, sway_base=0.05, sway_tip=0.35)
 
-            # Full 3D crossed billowing needle-cluster cards per bough!
-            mid = p0.lerp(p_tip, 0.68)
-            side = Vector((-dz, 0.0, dx)) * (cr_x * rng.uniform(0.88, 1.15))
-            up_v = UP * (cr_y * rng.uniform(0.92, 1.18))
-            rad_v = Vector((dx, 0.15, dz)).normalized() * (cr_x * 0.75)
-            n_top = Vector((dx * 0.45, 0.85, dz * 0.45)).normalized()
-            n_out = Vector((dx * 0.75, 0.48, dz * 0.75)).normalized()
-            n_low = Vector((dx * 0.55, -0.35, dz * 0.55)).normalized()
-            tint = 0.62 + 0.40 * (tier_idx / 6.0) + rng.uniform(-0.06, 0.06)
-            sway = 0.22 + 0.52 * (tier_idx / 6.0)
-            # Horizontal-ish sweeping bough skirt (catches alpine snow!)
-            leaf.quad(
-                4 if tier_idx < 4 else 5,
-                mid - side - rad_v * 0.55 + up_v * 0.25,
-                mid + side - rad_v * 0.55 + up_v * 0.25,
-                mid + side * 1.1 + rad_v * 0.85 - up_v * 0.35,
-                mid - side * 1.1 + rad_v * 0.85 - up_v * 0.35,
-                tint=tint * 1.04,
-                sway=sway,
-                tag=2,
-                normals=(n_top, n_top, n_out, n_out),
-            )
-            # Vertical-ish facing silhouette frond (gives lush depth from side views!)
-            leaf.quad(
-                4 if (tier_idx + k) % 2 == 0 else 5,
-                mid - side * 0.88 - up_v * 0.82,
-                mid + side * 0.88 - up_v * 0.82,
-                mid + side * 0.72 + up_v * 0.92,
-                mid - side * 0.72 + up_v * 0.92,
-                tint=tint * 0.94,
+    # Staggered spiral whorls with organic height jitter & downward sweeping droop (never horizontal rings!)
+    for idx in range(36):
+        frac = idx / 35.0
+        h_frac = 0.36 + frac * 0.60 + rng.uniform(-0.022, 0.022)
+        ang = idx * 2.399963 + rng.uniform(-0.28, 0.28)
+        taper = (1.0 - frac * 0.78) ** 0.85
+        reach = (0.36 * taper) * rng.uniform(0.80, 1.22)
+        cr_x = 0.24 * taper + 0.05
+        cr_y = 0.14 * taper + 0.04
+        p0 = bole(max(0.32, min(0.98, h_frac)))
+        dx, dz = cos(ang), sin(ang)
+        droop = -0.095 * taper + rng.uniform(-0.025, 0.015)
+        p_tip = p0 + Vector((dx * reach, droop, dz * reach))
+        if idx < 10 and idx % 2 == 0:
+            wood.tube([p0, p0.lerp(p_tip, 0.70)], [0.013, 0.005], sides=5, tile=0, tint=0.58, sway_base=0.05, sway_tip=0.35)
+
+        mid = p0.lerp(p_tip, 0.64)
+        side = Vector((-dz, 0.0, dx)) * (cr_x * rng.uniform(0.85, 1.15))
+        up_v = UP * (cr_y * rng.uniform(0.88, 1.18))
+        rad_v = Vector((dx, -0.34 * taper, dz)).normalized() * (cr_x * 0.88)
+        n_top = Vector((dx * 0.42, 0.86, dz * 0.42)).normalized()
+        n_out = Vector((dx * 0.78, 0.42, dz * 0.78)).normalized()
+        n_low = Vector((dx * 0.55, -0.32, dz * 0.55)).normalized()
+        tint = 0.60 + 0.42 * frac + rng.uniform(-0.07, 0.07)
+        sway = 0.20 + 0.54 * frac
+        # Drooping layered bough spray catching alpine snow
+        leaf.quad(
+            4 if frac < 0.55 else 5,
+            mid - side * 0.85 - rad_v * 0.55 + up_v * 0.45,
+            mid + side * 0.85 - rad_v * 0.55 + up_v * 0.45,
+            mid + side * 1.05 + rad_v * 0.90 - up_v * 0.45,
+            mid - side * 1.05 + rad_v * 0.90 - up_v * 0.45,
+            tint=tint * 1.04,
+            sway=sway,
+            tag=2,
+            normals=(n_top, n_top, n_out, n_out),
+        )
+        # Angled vertical frond for dense ragged conifer silhouette from every side
+        leaf.quad(
+            4 if idx % 2 == 0 else 5,
+            mid - side * 0.78 - up_v * 0.85,
+            mid + side * 0.78 - up_v * 0.85,
+            mid + side * 0.58 + up_v * 0.95,
+            mid - side * 0.58 + up_v * 0.95,
+            tint=tint * 0.92,
                 sway=sway,
                 tag=2,
                 normals=(n_low, n_low, n_top, n_top),

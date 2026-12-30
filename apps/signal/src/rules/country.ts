@@ -86,7 +86,11 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 					}
 					const tread = {seed, solid: makeBox(deck)}
 					if (seed < 0.24 || index % 5 !== 2) return [tread]
-					const midPost = Math.abs(t - 0.36) < 0.14 || Math.abs(t - 0.64) < 0.14
+					const piers = Math.floor((n + 2) / 5)
+					const pierOrder = Math.floor(index / 5)
+					const lampA = Math.floor(piers * 0.34)
+					const lampB = Number.max(Number.increment(lampA), Math.floor(piers * 0.66))
+					const midPost = pierOrder === lampA || (piers >= 3 && pierOrder === lampB)
 					return [
 						tread,
 						...Array.flatMap([-1, 1], side => {
@@ -96,9 +100,11 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 							return [
 								{
 									seed: lampPost ? 0.92 : 0.18,
-									solid: makePost({
+									solid: makeBox({
+										a,
+										hx: 0.083,
+										hz: 0.083,
 										name: 'pier',
-										r: 0.083,
 										x: px,
 										y0: land.read(px, pz, 'bed') - 0.3,
 										y1: h + (lampPost ? 2.15 : 0.91),
@@ -129,6 +135,81 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 	)
 }
 
+function makeStoneFeature(
+	spot: {readonly seed: number; readonly u: number; readonly v: number; readonly y: number},
+	options: {readonly snow: number; readonly stream: boolean; readonly variant: number}
+) {
+	const h = options.stream ? 0.45 + options.variant * 0.72 : 0.48 + options.variant * (1.15 + 1.55 * options.snow)
+	const hx = options.stream ? 0.62 + options.variant * 0.75 : 0.88 + options.variant * 1.25
+	const hz = options.stream ? 0.56 + 0.52 * spot.seed : 0.78 + 0.8 * spot.seed
+	return Option.some({
+		seed: options.variant,
+		solid: makeBox({
+			a: options.variant * 3,
+			hx,
+			hz,
+			name: 'outcrop',
+			x: spot.u,
+			y0: spot.y - 2,
+			y1: spot.y + h,
+			z: spot.v
+		})
+	})
+}
+
+function makeTreeFeature(
+	land: Watershed,
+	spot: {readonly grove: number; readonly u: number; readonly v: number; readonly y: number},
+	variant: number
+) {
+	if (
+		Math.hypot(
+			land.read(spot.u + 1.5, spot.v, 'bed') - land.read(spot.u - 1.5, spot.v, 'bed'),
+			land.read(spot.u, spot.v + 1.5, 'bed') - land.read(spot.u, spot.v - 1.5, 'bed')
+		) /
+			3 >
+		0.62
+	) {
+		return Option.none()
+	}
+	const pine = spot.y > 30 + spot.grove * 14
+	const h = pine ? 6.8 + variant * 6.4 : 4.4 + variant * 4
+	const broad = spot.grove > 0.32 ? 'orchard' : 'oak'
+	return Option.some({
+		seed: variant,
+		solid: makePost({
+			name: pine ? 'pine' : broad,
+			r: 0.16 + variant * 0.24,
+			x: spot.u,
+			y0: Number.decrement(spot.y),
+			y1: spot.y + h,
+			z: spot.v
+		})
+	})
+}
+
+function floraOrStone(
+	land: Watershed,
+	spot: {readonly seed: number; readonly u: number; readonly v: number},
+	rolls: {readonly roll: number; readonly variant: number}
+) {
+	const y = land.read(spot.u, spot.v, 'bed')
+	const wet = land.read(spot.u, spot.v, 'water')
+	const grove = land.read(spot.u, spot.v, 'grove')
+	const snow = land.read(spot.u, spot.v, 'snow')
+	if (y < wet + 0.06) {
+		if (wet > y + 0.04 && wet - y < 0.95 && rolls.roll < 0.16) {
+			return makeStoneFeature({...spot, y}, {snow, stream: true, variant: rolls.variant})
+		}
+		return Option.none()
+	}
+	if (rolls.roll < 0.072 + snow * 0.077) {
+		return makeStoneFeature({...spot, y}, {snow, stream: false, variant: rolls.variant})
+	}
+	if (rolls.roll > 0.21 + grove * 0.78 - snow * 0.48) return Option.none()
+	return makeTreeFeature(land, {grove, u: spot.u, v: spot.v, y}, rolls.variant)
+}
+
 function field(land: Watershed, i: number, j: number) {
 	const seed = scatter(i, j, land.seed)
 	const x = i * FIELD
@@ -137,8 +218,7 @@ function field(land: Watershed, i: number, j: number) {
 	function pick(k: number) {
 		return scatter(i, j, land.seed + k)
 	}
-	const site = {fight: Option.none<Encounter>()}
-	const features =
+	const bridges =
 		seed < 0.7
 			? pipe(
 					Array.range(0, 21),
@@ -152,80 +232,61 @@ function field(land: Watershed, i: number, j: number) {
 					Option.getOrElse(() => Array.empty<Feature>())
 				)
 			: Array.empty<Feature>()
-	function free(u: number, v: number, r: number) {
+	function freeOf(list: readonly Feature[], u: number, v: number, r: number) {
 		return (
 			larger(Math.abs(u), Math.abs(v)) > 29 &&
 			Array.every(
-				features,
+				list,
 				f => Math.abs(f.solid.centre.x - u) > r + f.solid.far || Math.abs(f.solid.centre.z - v) > r + f.solid.far
 			)
 		)
 	}
 	const cx = x + 10 + pick(2) * 20
 	const cz = z + 10 + pick(3) * 20
-	const level = land.read(cx, cz, 'bed')
-	if (free(cx, cz, 5) && clear(land, cx, cz, 3.8)) {
-		if (pick(6) < 0.47) {
-			site.fight = Option.some({
-				at: {x: cx, y: level, yaw: 6.28 * seed, z: cz},
-				kind: Math.floor(pick(4) * 4),
-				radius: 14,
-				sand: false,
-				stays: true
-			})
-		}
-		if (pick(5) < 0.44) {
-			const count = Math.floor(3 + seed * 6)
-			forRange(0, count, k => {
-				const angle = seed * 6 + k * (0.42 + 0.18 * seed)
-				const u = cx + 6 * exactCos(angle)
-				const v = cz + 6 * exactSin(angle)
-				const base = land.read(u, v, 'bed')
-				const top = base + 1.4 + pick(k + 90) * 5
-				const tall = seed > 0.43
-				const solid = makeBox({
-					a: angle,
-					hx: 0.47,
-					hz: tall ? 0.51 : 1.04,
-					name: tall ? 'column' : 'ruin',
-					x: u,
-					y0: base - 1.6,
-					y1: top,
-					z: v
+	const clearSite = freeOf(bridges, cx, cz, 5) && clear(land, cx, cz, 3.8)
+	const fight =
+		clearSite && pick(6) < 0.47
+			? Option.some<Encounter>({
+					at: {x: cx, y: land.read(cx, cz, 'bed'), yaw: 6.28 * seed, z: cz},
+					kind: Math.floor(pick(4) * 4),
+					radius: 14,
+					sand: false,
+					stays: true
 				})
-				features[features.length] = {seed: pick(80 + k), solid}
-			})
-		}
-	}
+			: Option.none<Encounter>()
+	const ruins =
+		clearSite && pick(5) < 0.44
+			? Array.makeBy(Math.floor(3 + seed * 6), k => {
+					const angle = seed * 6 + k * (0.42 + 0.18 * seed)
+					const u = cx + 6 * exactCos(angle)
+					const v = cz + 6 * exactSin(angle)
+					const base = land.read(u, v, 'bed')
+					const tall = seed > 0.43
+					return {
+						seed: pick(80 + k),
+						solid: makeBox({
+							a: angle,
+							hx: 0.47,
+							hz: tall ? 0.51 : 1.04,
+							name: tall ? 'column' : 'ruin',
+							x: u,
+							y0: base - 1.6,
+							y1: base + 1.4 + pick(k + 90) * 5,
+							z: v
+						})
+					}
+				})
+			: Array.empty<Feature>()
+	const features = [...bridges, ...ruins]
 	forRange(0, 36, k => {
 		const u = x + 2.6 + (k % 6) * 5.9 + pick(k + 120) * 4.5
 		const v = z + 2.6 + Math.floor(k / 6) * 5.9 + pick(k + 170) * 4.5
-		if (!free(u, v, 2.1) || (Option.isSome(site.fight) && (u - cx) ** 2 + (v - cz) ** 2 < 31)) return
-		const y = land.read(u, v, 'bed')
-		const wet = land.read(u, v, 'water')
-		const grove = land.read(u, v, 'grove')
-		const snow = land.read(u, v, 'snow')
-		const roll = pick(k + 220)
-		const variant = pick(k + 270)
-		const inStream = y < wet + 0.06 && wet > y + 0.04 && wet - y < 0.95
-		const streamRock = inStream && roll < 0.16
-		const stone = streamRock || (!inStream && roll < 0.072 + snow * 0.077)
-		if ((y < wet + 0.06 && !streamRock) || (!stone && roll > 0.21 + grove * 0.78 - snow * 0.48)) return
-		const pine = y > 30 + grove * 14
-		const treeHeight = pine ? 6.8 + variant * 6.4 : 4.4 + variant * 4
-		const stoneHeight = streamRock ? 0.45 + variant * 0.72 : 0.48 + variant * (1.15 + 1.55 * snow)
-		const stoneHx = streamRock ? 0.62 + variant * 0.75 : 0.88 + variant * 1.25
-		const stoneHz = streamRock ? 0.56 + 0.52 * seed : 0.78 + 0.8 * seed
-		const h = stone ? stoneHeight : treeHeight
-		const broad = grove > 0.32 ? 'orchard' : 'oak'
-		const tree = pine ? 'pine' : broad
-		const name = stone ? 'outcrop' : tree
-		const solid = stone
-			? makeBox({a: variant * 3, hx: stoneHx, hz: stoneHz, name, x: u, y0: y - 2, y1: y + h, z: v})
-			: makePost({name, r: 0.16 + variant * 0.24, x: u, y0: Number.decrement(y), y1: y + h, z: v})
-		features[features.length] = {seed: variant, solid}
+		if (!freeOf(features, u, v, 2.1) || (Option.isSome(fight) && (u - cx) ** 2 + (v - cz) ** 2 < 31)) return
+		Option.map(floraOrStone(land, {seed, u, v}, {roll: pick(k + 220), variant: pick(k + 270)}), item => {
+			features[features.length] = item
+		})
 	})
-	return {features, fight: site.fight, i, j}
+	return {features, fight, i, j}
 }
 
 export class Country {

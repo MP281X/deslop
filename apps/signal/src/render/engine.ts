@@ -55,6 +55,7 @@ export type RenderStateOptions = {
 	readonly brush?: Float32Array
 	// The light in the nearest cage: place, strength and turn.
 	readonly cage?: Float32Array
+	readonly calm?: boolean
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
@@ -573,7 +574,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			projectMatrix({aspect, eye, fov: angle, gate: 0, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
 			fillLight({...hour, frame})
 
-			frame.set([WIND_UNIT.x, WIND_UNIT.z, 0, 0], 292)
+			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, 0], 292)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const encoder = device.createCommandEncoder()
 			drawOptions.landmark.step(x, z0, view)

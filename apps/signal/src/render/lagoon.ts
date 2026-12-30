@@ -179,8 +179,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 					propLeafShade: pipeline('propLeafShade', 'gaps'),
 					propSolid: pipeline('propSolid', 'propPaint'),
 					propSolidShade: pipeline('propSolidShade', 'depthOnly'),
-					river: pipeline('river', 'rapids'),
-					skyline: pipeline('domeVertex', 'skyline')
+					river: pipeline('river', 'rapids')
 				},
 				{concurrency: 'unbounded'}
 			),
@@ -384,8 +383,6 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			stream.draw(pass, wild)
 			pass.setPipeline(sky)
 			pass.draw(3)
-			pass.setPipeline(wild.skyline)
-			pass.draw(3)
 			if (close.cove) {
 				pass.setPipeline(contours)
 				pass.setVertexBuffer(0, edges)
@@ -399,6 +396,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				pass.setPipeline(mist)
 				pass.draw(4, 27 + 144)
 			}
+			stream.spray(pass, wild.fallsSpray)
 			pass.end()
 			page.bleed(encoder, frame, stamps.bloom)
 		},
