@@ -355,8 +355,11 @@ fn hash22(p:vec2f)->vec2f{
  let centre=vec2f(.24+.52*f32(fanIdx),.5)+(tuftHash-.5)*vec2f(.51,.81);
  let offset=clamp(centre+(bladeHash-.5)*.49+vec2f(fanPos*.17,0.),vec2f(.01),vec2f(.99));
  let dy=dot(i.cell.xyz,vec3f(max(0.,offset.x-offset.y),max(0.,offset.y-offset.x),min(offset.x,offset.y)));
+ // Persistent grove roots are the actual shared vertices. Neither the
+ // placement nor the choice of species moves when a finer patch arrives.
+ let anchor=step4&&bladeIdx==0u;
  let broad=smoothstep(30.,59.,tileDist);
- let root=i.p.xyz+vec3f(offset.x*.8,dy,offset.y*.8)*(1.-broad)+vec3f(0.,(i.b.x-i.p.y)*terrainMorph(i)-.044,0.);
+ let root=i.p.xyz+vec3f(offset.x*.8,dy,offset.y*.8)*select(1.-broad,0.,anchor)+vec3f(0.,(i.b.x-i.p.y)*terrainMorph(i)-.044,0.);
  let patchNoise=noise4(root.xz*.42+vec2f(2.1,5.7));
  let clump=patchNoise.r*.72+tuftHash.y*.28;
  let slope=length(i.a.xy);
@@ -400,19 +403,18 @@ fn hash22(p:vec2f)->vec2f{
  // Low scrub along the persistent root lattice, then broad sprays and
  // cypresses where individual blades stop covering a pixel.
  let shrub=step2&&thinning>.74&&clump>.37&&meadow>.24&&!isReed;
- let grove=bladeIdx==0u&&step4&&thinning>.73&&tileDist>27.&&slope<.93&&aboveWater>.48;
+ let tall=anchor&&thinning>.79&&slope<.79&&i.p.y-i.b.z>.48&&onTrail<.25&&clump<=.37;
  let t=array<f32,12>(0.,0.,.49,0.,.49,.49,.49,.49,1.,.49,1.,1.)[vIdx];
  let signX=array<f32,6>(-1.,1.,-1.,1.,1.,-1.)[vIdx%6u];
- if(shrub||grove){
+ if(shrub||tall){
   // Separate low bushes into uneven masses on the supporting slope.
   // The other five fans surround the first; no camera-facing X.
-  let tall=grove&&!shrub;
   let spire=tuftHash.y>.85;
   let angle=47.91*i.p.x+i.p.z*32.44+f32(bladeIdx)*2.4;
   let heading=sin(angle)*select(.71,1.28,tall);
   let normal=vec3f(sin(heading),0.,cos(heading));
   let scale=select(.73+.16*cos(angle),1.,bladeIdx==0u);
-  let height=select((.63+tuftHash.x*.59)*scale,select(2.7,5.3,spire)*(.61+tuftHash.x)*smoothstep(27.,67.,tileDist),tall)*bandFade;
+  let height=select((.63+tuftHash.x*.59)*scale,select(2.7,5.3,spire)*(.61+tuftHash.x),tall)*bandFade;
   let span=select(select(.51,.68,bladeIdx==0u),select(.71,.24,spire),tall);
   // Bow across the crown, not along its height. Stagger each outer
   // spray and tilt it toward the light to give the clump depth side-on.
