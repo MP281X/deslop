@@ -45,6 +45,7 @@ fn viewRay(uv:vec2f)->vec3f{
  let pt=frame.eye.xyz+ray*d;
  let normal=a.rgb*2.-1.;
  let sky=m==0.||m==21.;
+ let river=m==27.;
  let point=select(pt,ray*85.,sky);
  let time=frame.eye.w*frame.wind.z;
  let solar=frame.sun.xyz;
@@ -79,7 +80,7 @@ fn viewRay(uv:vec2f)->vec3f{
  e=max(e,diagonal*.93);
  var strength=.24+.76*pow(dist,.87);
  var crease=0.;
- if((m>0.&&m<17.)||m>=25.){
+ if((m>0.&&m<17.)||m==25.||m==26.){
   let k0=material(p+u);let k1=material(p-u);let k2=material(p+b);let k3=material(p-b);
   let seam=max(max(abs(k0.g-info.g),abs(k1.g-info.g)),max(abs(k2.g-info.g),abs(k3.g-info.g)));
   crease=.48*smoothstep(.019,.079,seam)+.31*smoothstep(.25,.68,max(abs(k0.r-k1.r),abs(k2.r-k3.r)));
@@ -87,13 +88,13 @@ fn viewRay(uv:vec2f)->vec3f{
  if(m==9.||m==8.){crease*=smoothstep(.0,.42,info.a);}
  let broken=.28+.72*smoothstep(.04,.44,press+.17*tooth);
  var line=max(e.x,.69*e.y*broken)*info.a;
- if(m==19.){line=max(e.x,.64*e.y);strength=.54;}
+ if(m==19.){line=max(e.x,.64*e.y*broken);strength=mix(.54,.91,colour.b);}
  var ink=max(max(line,crease*broken),info.b*broken)*strength*(.59+.62*press+.11*grain);
  let shadow=smoothstep(.22,.91,sh+.24*slow.b+.117*wob.r);
  let hat=fiber.r;
  let under=octave(nib,vec3f(-base.x,base.y,-base.z)*.236,wts,lod-.73,fade).r;
  var value=(.077*sh+.062*shadow+.064*tooth+.97*hat)*shadow+.67*under*smoothstep(.61,.99,sh+.25*slow.a);
- if(m==19.){value*=1.27;}if(m==23.){ink*=1.08;} if(m==24.||m==23.||m==21.){value=0.;}
+ if(m==19.){value*=mix(1.27,.74,colour.b);}if(m==23.){ink*=1.08;} if(river||m==24.||m==23.||m==21.){value=0.;}
  if(m==0.){value=0.;ink=0.;}
  let graphite=saturate(ink+(1.-ink)*value*strength);
  let paper=vec3f(.966,.939,.881)+.012*tooth+.011*grain+.008*slow.b;
@@ -102,6 +103,7 @@ fn viewRay(uv:vec2f)->vec3f{
  if(m==12.){tint=mix(paper,vec3f(.894,.184,.078),saturate(.77+.21*sh+.14*slow.b+.09*wob.r+.05*grain));}
  // Koi stay legible through the unpainted surface, without coloring the pool.
  if(m==24.&&colour.a>.75){tint=mix(paper,GRAPHITE,.17+.37*(1.-colour.g));}
+ if(river){tint=mix(paper,GRAPHITE,(.04+.17*colour.g+.09*(1.-colour.b))*colour.r*(1.-sh));}
  let drawingTint=tint;
  if(here>0.&&m!=12.){
   let farwash=select(smoothstep(8.,65.,d),0.,sky||m==19.);
@@ -161,9 +163,18 @@ fn viewRay(uv:vec2f)->vec3f{
    basecoat=mix(vec3f(.481,.594,.246),vec3f(.965,.74,.359),meadow);density=.69;
   }else if(m==18.){basecoat=mix(vec3f(.71,.481,.229),vec3f(.957,.824,.526),tone);density=.53;}
   else if(m==19.){
-   let snow=smoothstep(29.,64.,pt.y+.72*normal.y*14.+(puddle-.5)*35.);
-   basecoat=mix(vec3f(.462,.536,.622),vec3f(.996,.96,.89),snow);
-   density=.56;blue=vec3f(.358,.376,.543);
+   let vein=noise4(pt.xz*1.93+pt.y*vec2f(.49,-1.34)).r;
+   let stone=mix(vec3f(.345,.395,.488),vec3f(.852,.736,.575),saturate(.79*colour.g+.41*tone+.24*vein-.19));
+   let rock=mix(vec3f(.462,.536,.622),stone,colour.b);
+   basecoat=mix(rock,vec3f(.996,.96,.89),colour.r);
+   density=.58+.24*colour.b;blue=vec3f(.358,.376,.543);
+  }else if(river){
+   let bed=mix(vec3f(.71,.481,.229),vec3f(.957,.824,.526),tone);
+   let water=mix(vec3f(.294,.702,.635),vec3f(.073,.333,.421),colour.g);
+   let poolTint=water+vec3f(.17,.14,.12)*(colour.b-.5)+.087*(eddy-.5);
+   basecoat=mix(mix(bed,poolTint,colour.r),vec3f(1.,.992,.921),sh);
+   density=mix(.53,.74+.17*colour.g,colour.r);
+   shade=colour.a*(1.-.77*colour.r)*(1.-sh);
   }else if(m==23.){
    basecoat=mix(vec3f(.989,.997,.951),vec3f(.218,.599,.638),(1.-sh)*saturate(.63-eddy*.37+info.b*.28+.27*sin(pt.x*10.+pt.y*.4)));density=.65;shade=0.;
   }else if(m==24.){
@@ -190,7 +201,7 @@ fn viewRay(uv:vec2f)->vec3f{
    // projection, not the offset itself, changes with the camera.
    let displaced=pt+(.019+.054*smoothstep(1.,23.,d))*(slow.xyz+.43*wob.xyz);
    let uvw=frame.viewProj*vec4f(displaced,1.);
-   let boundary=material(uvw.xy/uvw.w*vec2f(.5,-.5)+.5).r;
+   let boundary=select(material(uvw.xy/uvw.w*vec2f(.5,-.5)+.5).r,shade,river);
    let penumbra=mix(shade,boundary,.33);
    let bloom=.08*smoothstep(.21,.51,abs(shade-boundary));
    var cool=smoothstep(.13,.94,penumbra)*.51; if(m==4.||m==5.){cool*=1.24;}
@@ -200,7 +211,7 @@ fn viewRay(uv:vec2f)->vec3f{
     blue=mix(blue,vec3f(.315,.245,.391),sunset);
     let rim=pow(1.-saturate(dot(normal,-ray)),3.)*max(0.,dot(normal,solar));
     basecoat=mix(basecoat,vec3f(1.,.811,.423),.12*light+.52*rim);
-    if(m==23.||m==24.){basecoat.b+=.076;}
+    if(river||m==23.||m==24.){basecoat.b+=.076;}
     basecoat=mix(neutral,basecoat,sunset);
    }
    basecoat*=mix(vec3f(1.),vec3f(.92,1.,1.09),dusk);blue=mix(blue,vec3f(.231,.356,.539),dusk);
@@ -209,7 +220,7 @@ fn viewRay(uv:vec2f)->vec3f{
     let edgeLight=(1.-saturate(dot(normal,-ray)))*smoothstep(.13,.77,dot(normal,solar));
     basecoat+=vec3f(.14,.095,.03)*edgeLight*sunset;
    }
-   if(m!=23.&&m!=24.){stain+=bloom+.079*shade;}
+   if(!river&&m!=23.&&m!=24.){stain+=bloom+.079*shade;}
    if(d>12.&&m!=19.){stain*=mix(1.,.66,smoothstep(12.,112.,d));}
    if(m==8.||m==9.){stain*=mix(1.,.81,smoothstep(7.,64.,d));}
   }
@@ -221,5 +232,5 @@ fn viewRay(uv:vec2f)->vec3f{
  var result=stitchAt(wash,inkColour);
  result=result*(1.-overlay.a)+overlay.rgb;
  let halo=textureSampleLevel(glow,edgeSampler,p,0.).rgb*.093*here;
- return Print(vec4f(murky(result+halo,d,here),1.),z);
+ return Print(vec4f(murky(result+halo,select(d,0.,sky),here),1.),z);
 }
