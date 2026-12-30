@@ -11,7 +11,7 @@ import {makeButton} from '#menu/controls.ts'
 import {BONE, INK, RED, TEAL, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
-import {forRange, smaller, larger} from '#rules/math.ts'
+import {clamp, forRange, smaller, larger} from '#rules/math.ts'
 import {FIELD} from '#rules/watershed.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -43,6 +43,28 @@ function span(scale: number) {
 	if (scale < 3) return 40
 	return scale < 6 ? 20 : 10
 }
+// Keep bearings on their edge, clear of the compass, ruler and controls.
+// A group beyond the horizon fans out without changing any heading.
+function margin(x: number, z: number, used: readonly Footprint[]) {
+	const side = Math.abs(x) >= innerWidth / 2 - 25
+	const limit = side ? innerHeight / 2 : innerWidth / 2
+	const low = -limit + (side ? 100 : 80)
+	const high = limit - (side ? 76 : 78)
+	const origin = side ? z : x
+	for (const n of Array.range(0, used.length * 2)) {
+		const offset = Math.ceil(n / 2) * (n % 2 === 0 ? 22 : -22)
+		const along = clamp(origin, low, high) + offset
+		const spot = side ? {x, z: along} : {x: along, z}
+		if (
+			Number.between(along, {maximum: high, minimum: low}) &&
+			!Array.some(used, other => Math.hypot(spot.x - other.x, spot.z - other.z) < 21)
+		) {
+			return spot
+		}
+	}
+	return {x, z}
+}
+
 type Tile = {readonly bitmap: ImageBitmap; readonly count: number; frame: number}
 
 export class Atlas {
@@ -54,6 +76,8 @@ export class Atlas {
 	private readonly ruler = canvasOf(170, 38)
 	private readonly trail: Trail
 	private readonly tiles = MutableHashMap.empty<string, Tile>()
+	private readonly placed = Array.empty<Footprint>()
+	private readonly margins = Array.empty<Footprint>()
 	private readonly pins = Array.makeBy(Number.increment(FRIENDS), () => canvasOf(40, 40))
 	private readonly parcel: ArrayBuffer
 	private worker = Option.none<Worker>()
@@ -256,6 +280,8 @@ export class Atlas {
 		if (this.revision !== this.trail.revision) this.dirty = true
 		this.revision = this.trail.revision
 		this.paint()
+		this.placed.length = 0
+		this.margins.length = 0
 		const roster = Option.getOrUndefined(this.roster())
 		const nearby = Record.fromIterableWith(standing, one => Tuple.make(one.nth.toString(), one))
 		const visits = Record.fromIterableWith(roster?.visitors ?? [], entry =>
@@ -274,6 +300,21 @@ export class Atlas {
 			if (Predicate.isNotUndefined(at) && !hidden) this.place(nth, at, colour, body?.body.yaw ?? 0)
 		})
 	}
+	// Keep the pin tip anchored even at a crowded landing.
+	private bearing(point: Footprint, nth: number) {
+		if (nth === 0) {
+			this.placed[this.placed.length] = point
+			return 0
+		}
+		for (const turn of [0, 2, -2, Math.PI, 1, -1]) {
+			const head = {x: point.x + Math.sin(turn) * 12, z: point.z - Math.cos(turn) * 12}
+			if (!Array.some(this.placed, other => Math.hypot(head.x - other.x, head.z - other.z) < 20)) {
+				this.placed[this.placed.length] = head
+				return turn
+			}
+		}
+		return 0
+	}
 	private place(nth: number, at: Footprint, colour: number, yaw: number) {
 		const pin = this.pins[nth]
 		if (Predicate.isUndefined(pin) || colour < 0) return
@@ -285,9 +326,11 @@ export class Atlas {
 		const edge = self
 			? 1
 			: larger(1, larger(Math.abs(dx) / (innerWidth / 2 - 24), Math.abs(dz) / (innerHeight / 2 - 26)))
-		const left = innerWidth / 2 + dx / edge - 20
-		const top = innerHeight / 2 + dz / edge - 20
-		const angle = edge > 1 ? Math.atan2(dx, -dz) : 0
+		const point = edge > 1 ? margin(dx / edge, dz / edge, this.margins) : {x: dx, z: dz}
+		if (edge > 1) this.margins[this.margins.length] = point
+		const left = innerWidth / 2 + point.x - 20
+		const top = innerHeight / 2 + point.z - 20
+		const angle = edge > 1 ? Math.atan2(dx, -dz) : this.bearing(point, nth)
 		g.canvas.style.transform = `translate(${left}px,${top}px) rotate(${self ? Math.PI - yaw : angle}rad)`
 		const dye = `${colour}:${edge > 1}`
 		if (g.canvas.dataset['dye'] === dye) return

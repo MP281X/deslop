@@ -45,7 +45,9 @@ export class Trail {
 				const read = db.transaction('trail').objectStore('trail').getAll()
 				read.addEventListener('success', () => {
 					const marks: readonly unknown[] = read.result
-					for (const mark of marks) if (Schema.is(Schema.Struct({x: Schema.Int, z: Schema.Int}))(mark)) this.add(mark)
+					for (const mark of Array.filter(marks, Schema.is(Schema.Struct({x: Schema.Int, z: Schema.Int})))) {
+						this.add(mark)
+					}
 				})
 				for (const mark of this.pending) this.save(mark)
 				this.pending.length = 0
