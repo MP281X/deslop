@@ -2,7 +2,7 @@ diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,fog:vec4f,me:vec4f,
- @size(16) footCount:f32,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>
+ footCount:f32,flameY:f32,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -193,8 +193,8 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
 // Keep overlays (premultiplied spray, silhouettes and crease lines) apart
 // from the underlying dye. The pen needs both even on unpainted paper.
 // Pack dye into one integer to fit the 32-byte render-target cost limit.
-const PAPER=vec3f(.966,.939,.881);
-const GRAPHITE=vec3f(.076,.058,.068);
+const PAPER=vec3f(242.,233.,214.)/255.;
+const GRAPHITE=vec3f(21.,19.,17.)/255.;
 struct Sheet {
  @location(0) colour:vec4f, @location(1) marks:vec4f,
  @location(2) detail:vec4f, @location(3) metres:f32, @location(4) dye:u32
@@ -210,7 +210,7 @@ fn wall(sheet:Sheet,n:vec3f)->Sheet{
 fn sketch(w:vec3f,n:vec3f,shade:f32,m:f32,dark:f32,width:f32)->Sheet{
  let delta=w-frame.eye.xyz;
  let z=dot(delta,transpose(frame.viewProj)[3].xyz);
- return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/32.,dark,min(width,253./255.)),length(delta),0u);
+ return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/64.,dark,min(width,253./255.)),length(delta),0u);
 }
 fn paperNoise(p:vec2f)->f32{return noise4(p).r;}
 fn smoothN(p:vec2f)->f32{

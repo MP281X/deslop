@@ -10,7 +10,7 @@ import {makeBox} from './solid.ts'
 import {Vec} from './vector.ts'
 import type {Site, Watershed} from './watershed.ts'
 
-export const KIT = Schema.Literals(['tower', 'chalet', 'abbey', 'pier', 'arcade', 'altar', 'stele', 'lantern'])
+export const KIT = Schema.Literals(['tower', 'chalet', 'abbey', 'pier', 'arcade', 'altar', 'stele', 'lantern', 'vigil'])
 type Part = typeof KIT.Type
 
 function hoop(site: Site, map: Watershed, sign: number) {
@@ -47,6 +47,7 @@ export function buildings(site: Site, map: Watershed) {
 	}
 	if (site.kind === 'shrine') {
 		put('altar', 0, 0, [3, 0.9, 3])
+		put('vigil', 0, -5.8, [2.8, 4, 2.8])
 		for (const sign of [-1, 1]) {
 			put('stele', sign * 3.55, -4, [2.4, 14, 2.4])
 			put('stele', sign * (7 + site.seed * 2), 6, [1.55, 5 + site.seed * 4, 1.55])
@@ -129,6 +130,16 @@ export function courses(item: Feature) {
 			course([0.44, -0.293], 0.1, 0.305, 0.0675, 0.48),
 			course([0.44, 0.293], 0.1, 0.305, 0.0675, 0.48),
 			course([0.44, 0], 0.1, 0.28, 0.39, 0.78)
+		]
+	}
+	if (s.name === 'vigil') {
+		// Keep the walkable steps, trial landings and hoop sightlines in front clear.
+		return [
+			course([0, 0], 0.89, 0.89, 0, 0.15),
+			course([0, -0.045], 0.73, 0.65, 0.15, 0.46),
+			course([0, 0.066], 0.71, 0.56, 0.46, 0.66),
+			course([0, 0.061], 0.32, 0.34, 0.66, 0.85),
+			course([0.33, 0.368], 0.26, 0.26, 0.075, 0.29)
 		]
 	}
 	if (s.name === 'altar') {

@@ -15,6 +15,7 @@ from mathutils import Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 from gouache import atlas
+from crowns import crown_mesh
 
 folder = Path('.scratch/signal/lagoon')
 folder.mkdir(exist_ok=True, parents=True)
@@ -320,24 +321,23 @@ posts.append([-3.67,7.35,0,3.4,.09])
 
 
 def crown(centre,r):
-    # Seven opaque masses, five branches with sky holes and three sunlit tips.
+    # Keep the downstream bank and collision seeds unchanged. Fifteen old
+    # sprays consumed one elevation and one tint each.
     for i in range(15):
-        a = i*2.4
-        tile = 4 if i<7 else 5 if i<12 else 6
-        h = roll(-.86,.8) if tile!=6 else roll(.4,.99)
-        reach = (1-h*h)**.5
-        n = Vector((reach*cos(a),h,reach*sin(a)))
-        p = centre+Vector((n.x,n.y*.79,n.z))*r*(.53 if tile==4 else .8)
-        angle = a+pi/2
-        width = r*(1.63 if tile==4 else 1.21)
-        side = Vector((cos(angle),0,sin(angle)))*width*.5
-        lift = (up*.45+n*.23)*r
-        for j,offset in enumerate([-side-lift,side-lift,side+lift,-side+lift]):
-            normal = n+offset/r
-            if tile!=4:
-                normal += Vector((-.12,.79,-.60))*(.58 if j>=2 else .09)
-            crown_normals[len(leaves.vertices)+j] = normal.normalized()
-        card(tile,p-lift,lift*2,width,angle,roll(.8,1.08))
+        h = roll(-.86,.8) if i<12 else roll(.4,.99)
+        tint = roll(.8,1.08)
+        if i >= 2:
+            continue
+        a = i * 2.4
+        # Seat the inner lobe directly on the bough. Overlap the outer
+        # lobe even at the shallow underside of its furthest tier.
+        p = centre + Vector((cos(a), h, sin(a))) * r * (.36 if i else 0)
+        points,normals,faces = crown_mesh(p, Vector((1,.78,1))*r*1.14, p.x+p.z, 5)
+        first = len(leaves.vertices)
+        for q,n in zip(points,normals):
+            idx = leaves.dot(q,4,.5,.5-.47*n.y,tint)
+            crown_normals[idx] = n
+        leaves.faces.extend(tuple(first+k for k in face) for face in faces)
 
 
 def tree(x,y,z,size):

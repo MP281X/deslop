@@ -45,22 +45,34 @@ fn cutout(tile:f32,uv:vec2f)->vec4f{
  let cell=vec2f(tile%4.,floor(tile*.25));
  return textureSampleBias(strokes,brush,(cell+clamp(uv,vec2f(.006),vec2f(.994)))*.25,-.33);
 }
-fn clouds(direction:vec3f)->vec4f{
- let az=atan2(direction.x,-direction.z)/6.283185+.5-frame.eye.w*frame.wind.z*frame.wind.w*.00027;
- // Wrap the full turn before choosing either cloud. The atlas also holds trees.
- let q=vec2f(fract(az)*8.,1.-direction.y*2.7);
- let cell=floor(q.x);
- let uv=vec2f(fract(q.x),q.y+.12*sin(2.4*cell));
- let warp=.03*(noise4(direction.xy*84.+direction.z*33.).rg-.5)+.012*(noise4(direction.xy*271.).rg-.5);
- // The wrap seam has a discontinuous derivative. Never let a coarse
- // mip sample the neighbouring silhouette across the gutter.
- let tile=vec2f(1.+cell%2.,3.);
- return textureSampleLevel(strokes,brush,(tile+clamp(uv+warp,vec2f(.006),vec2f(.994)))*.25,0.);
-}
-fn paintedSky(direction:vec3f)->vec3f{
- let sky=mix(vec3f(1.,.871,.661),vec3f(.462,.752,.913),smoothstep(-.05,.53,direction.y));
- let cloud=clouds(direction);
- return mix(sky,vec3f(.99,.98,.92)-.47*cloud.r,cloud.a);
+// The same azimuthal brush plate for the sky, pool and the pen's lifted edges.
+@group(1) @binding(4) var stratus:texture_2d<f32>;
+fn skyPaint(ray:vec3f)->vec4f{
+ let h=max(0.,ray.y);
+ let wind=frame.eye.w*frame.wind.z*frame.wind.w;
+ let uv=vec2f(atan2(ray.x,-ray.z)/6.283185+.5,1.-h+.473*smoothstep(.24,.57,h)*max(0.,h-.386));
+ let p=uv-vec2f(.00036*wind,0.);
+ let pigment=textureSampleLevel(stratus,coreRepeat,p,0.).r;
+ let billow=textureSampleLevel(stratus,coreRepeat,uv*vec2f(1.,.817)+vec2f(.00019*wind,.077),0.).r;
+ let edge=textureSampleLevel(stratus,coreRepeat,p+vec2f(.000023,.0021),0.).r;
+ let line=smoothstep(.055,.105,pigment-edge)*step(.43,pigment)*smoothstep(.07,.22,h);
+ let dusk=smoothstep(.51,1.,frame.mode.z);
+ let low=sin(frame.mode.z*3.14159265);
+ let heat=low*low;
+ let storm=frame.mode.y;
+ let opening=exp(-4.8*length(ray-frame.sun.xyz));
+ let f=min(1.,mix(pigment,max(pigment,billow),.25*smoothstep(.34,.72,h))+.47*opening);
+ let zenith=mix(mix(vec3f(.072,.164,.292),vec3f(.242,.13,.255),heat),vec3f(.044,.075,.176),dusk);
+ let middle=mix(mix(vec3f(.292,.562,.684),vec3f(.663,.321,.362),heat),vec3f(.206,.282,.471),dusk);
+ let horizon=mix(mix(vec3f(.855,.916,.849),vec3f(1.,.667,.325),heat),vec3f(.433,.494,.671),dusk);
+ let cloud=mix(mix(zenith,middle,smoothstep(.01,.43,f)),horizon,smoothstep(.4,.91,f));
+ var c=mix(horizon,cloud,smoothstep(.03,.44,h));
+ c=mix(c,c*vec3f(.42,.54,.67)+.025,storm*(1.-opening));
+ c+=opening*mix(vec3f(.58,.47,.29),vec3f(.21,.17,.13),dusk);
+ let r=distance(ray,frame.sun.xyz);
+ let crescent=smoothstep(.032,.034,distance(ray,normalize(frame.sun.xyz+vec3f(.009,.013,0.))));
+ c=mix(c,vec3f(1.,.975,.818),(1.-smoothstep(.031,.033,r))*mix(1.,crescent,dusk));
+ return vec4f(c,line);
 }
 
 fn terrainMorph(i:Plot)->f32{
@@ -182,7 +194,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
    let lip=abs(fract(bond)-.5);
    let gap=smoothstep(.423,.49,max(lip.x,lip.y));
    let flag=ragged>.54 && smoothN(floor(bond)*1.57)>.38;
-   return sketch(w,n,1.-daylightAt(w,n),select(18.,3.,flag),select(.0,.56*gap,flag),.59);
+   return sketch(w,n,1.-daylightAt(w,n),select(18.,35.,flag),select(.0,.56*gap,flag),.59);
   }
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
@@ -297,7 +309,8 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
  if(isTree && !isLeaf && inst.rotEnv.w>.01){
   let trunkFit=clamp(inst.rotEnv.w/max(.04,inst.scaleSeed.x*.095),.22,1.18);
   let nearBase=1.-smoothstep(.16,.36,local.y);
-  let boost=mix(1.,trunkFit,nearBase);
+  let root=select(0.,1.-smoothstep(.01,.14,local.y),kind==3.);
+  let boost=mix(1.,trunkFit,nearBase)*(1.+root*.48);
   s.x*=boost;
   s.z*=boost;
  }
@@ -306,6 +319,12 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
  let sn=inst.rotEnv.y;
  var rot=vec3f(c*s.x-sn*s.z,s.y,sn*s.x+c*s.z);
 
+ if(kind==16.&&v.p.w>=25){
+  let tip=saturate(local.y*4.-1.1);
+  let t=frame.eye.w*run.motion.x;
+  rot.x+=tip*(.08*sin(t*6.+local.y*18.)+.11*frame.wind.w)*run.motion.x;
+  rot.y+=tip*.079*sin(t*8.+local.y*7.)*run.motion.x;
+ }
  // Subtle organic trunk lean variation per tree instance so silhouettes never look stamped!
  if(isTree){
   let leanAmt=(inst.scaleSeed.w-.5)*.10*max(0.,local.y)*inst.scaleSeed.y;
@@ -373,11 +392,21 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  return Shade(frame.lightVP*vec4f(tr.xyz,1.),v.uv);
 }
 
+// The extra bit belongs to stone, not a screen-space radius: no grass,
+// travelling leaves, cloth, heroes or water can ever catch the reclaim fire.
 @fragment fn propPaint(i:PropVertex)->Sheet{
+ var sheet=propSurface(i);
+ let tag=round(i.extra.y);
+ if(i.kind>=12.&&i.kind<=16.&&(tag<=4.||tag==24.)){
+  sheet.detail.g+=.5;
+ }
+ return sheet;
+}
+fn propSurface(i:PropVertex)->Sheet{
  let w=i.w;
  let n=normalize(i.n)*sign(dot(i.n,frame.eye.xyz-w));
  if(i.kind>=8.){
-  if(i.kind>=16.){
+  if(i.kind>=17.){
    let d=distance(frame.eye.xyz,w);
    var face=outcrop(w,n,d,saturate(i.snow-1.));
    face.detail.r=max(face.detail.r,(1.-saturate(i.shade))*.78);
@@ -392,15 +421,24 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
   let dusk=smoothstep(.22,.95,frame.mode.z);
   let sunset=pow(abs(sin(frame.mode.z*3.14159265)),2.);
   let here=saturate(frame.mode.x);
-  let baseShade=max(saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y),shadowAt(w,n)*.74);
+  let baseShade=max(saturate(.429-.57*dot(n,frame.sun.xyz)-.16*n.y),shadowAt(w,n)*.69);
   let shade=saturate(max(baseShade,(1.-ao)*.62));
   let frost=snow*smoothstep(.42,.74,n.y+.18*(paperNoise(w.xz*1.9)-.5));
 
+  if(tag==25.||tag==26.){
+   let core=tag==26.;
+   let hot=smoothstep(.19,.62,dot(n,normalize(frame.eye.xyz-w)));
+   let fire=select(mix(vec3f(.94,.104,.01),vec3f(1.,.468,.012),hot),vec3f(1.,.897,.361),core);
+   var flame=sketch(w,n,0.,28.,0.,.39);
+   flame.dye=pack4x8unorm(vec4f(fire,1.));
+   flame.colour=vec4f(fire*here*(.08+.07*lit),0.);
+   return flame;
+  }
   // Lantern brazier ember & flame core (charcoal unlit -> glowing amber + dusk bloom on lit).
   if(tag==23.){
    if(lit>.05){
     let flicker=.92+.08*sin(frame.eye.w*7.3+seed*29.+w.y*5.)*run.motion.x;
-    var sheet=sketch(w,n,.02,26.,0.,.48);
+    var sheet=sketch(w,n,.02,28.,0.,.48);
     sheet.dye=pack4x8unorm(vec4f(mix(vec3f(1.,.74,.22),vec3f(1.,.88,.44),dusk),1.));
     let glowBoost=(.72+1.25*max(dusk,sunset*.75))*lit*flicker*here;
     sheet.colour=vec4f(vec3f(1.08,.66,.16)*glowBoost,0.);
@@ -414,7 +452,7 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
    if(lit>.05){
     let pulse=.52+.26*sin(frame.eye.w*2.6+w.y*1.4+seed*11.)*run.motion.x;
     let runeCol=mix(vec3f(.98,.48,.10),vec3f(1.,.84,.30),pulse);
-    var sheet=sketch(w,n,.05,26.,.18,.82);
+    var sheet=sketch(w,n,.05,28.,.18,.82);
     sheet.dye=pack4x8unorm(vec4f(runeCol,1.));
     let glowBoost=(.58+1.05*max(dusk,sunset*.7))*lit*here;
     sheet.colour=vec4f(vec3f(1.04,.60,.14)*glowBoost,0.);
@@ -428,7 +466,7 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
   // Chalet & watchtower windows (dark twilight slate unlit -> cozy glowing amber on lit).
   if(tag==22.){
    if(lit>.05){
-    var sheet=sketch(w,n,.06,26.,0.,.72);
+    var sheet=sketch(w,n,.06,25.,0.,.72);
     sheet.dye=pack4x8unorm(vec4f(mix(vec3f(.98,.74,.28),vec3f(1.,.86,.46),dusk),1.));
     let glowBoost=(.48+.92*max(dusk,sunset*.65))*lit*here;
     sheet.colour=vec4f(vec3f(1.02,.64,.18)*glowBoost,0.);
@@ -468,7 +506,7 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
   }
 
   // Bright vermilion cloth wraps, banners & fluttering ribbons.
-  if(tag==12.){return sketch(w,n,baseShade*.85,12.,0.,.92);}
+  if(tag==12.||tag==11.){return sketch(w,n,baseShade*.85,tag,0.,.92);}
 
   // 3D folded ivy leaves.
   if(tag==9.){return sketch(w,n,shade*.82,9.,0.,.78);}
@@ -483,6 +521,10 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
   // Hammered bronze/iron fittings or deep shadow recesses.
   if(tag==14.||tag==16.){return wall(sketch(w,n,select(shade,max(shade,.68),tag==16.),tag,0.,.88),n);}
 
+  if(i.kind==16.){
+   // Carved folds and chisel ridges, not masonry bond lines across a face.
+   return wall(sketch(w,n,saturate(shade+.27*(1.-ao)),select(2.,3.,tag==1.),0.,1.),n);
+  }
   // Varied weathered limestone ashlar (tags 1, 2, 3) & mossy stone base (tag 4).
   let m=select(clamp(tag,1.,4.),15.,frost>.54);
   var sheet=hewn(w,n,m,select(shade,shade*.52,m==15.),1.);
@@ -497,14 +539,14 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
 
  let tree=i.kind>=3.&&i.kind<=6.;
  var m=select(max(1.,round(i.extra.y)),6.,tree);
- if(i.kind==3.){m=7.;}
+ if(i.kind==3.){m=select(7.,9.,i.extra.y==9.);}
  if(i.kind==6.){m=13.;}
  if(i.kind==7.){m=14.;}
  let shade=max(saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y),shadowAt(w,n)*.74);
  var sheet=hewn(w,n,m,shade,1.);
  if(m==4.){sheet.detail.r*=.91;}
  if(m==6.){sheet.detail.r=.37+.63*shade;}
- if(m==9.){sheet.detail.r*=.8;sheet.detail.a=.74;}
+ if(m==9.){sheet.detail.r*=.67;sheet.detail.a=.61;}
  if(m==7.){
   let st=i.uv*vec2f(1.,10.);
   var p=vec2f(st.x*40.+1.02*sin(st.y*2.+st.x*43.)+.35*sin(st.y*5.7+st.x*84.)+.11*sin(st.y*11.),st.y);
@@ -512,20 +554,29 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
   let mark=abs(fract(p.x)-.5);
   let width=min(.17,fwidth(p.x));
   sheet.detail.b=(1.-smoothstep(.007,.042+width,mark))*smoothstep(.28,.65,smoothN(vec2f(floor(p.x),p.y*2.7)))*.74;
-  sheet.detail.r=.15+.85*shade;
+  sheet.detail.r=.11+.77*shade+.18*sin(p.x*1.77);
  }
  if(i.kind==1.||i.kind==2.){return wall(sheet,n);}
  return sheet;
 }
-fn crown(uv:vec2f)->vec4f{return cutout(floor(uv.x*4.),fract(uv*4.));}
-@fragment fn crownGaps(i:Shade){if(crown(i.uv).a<.45){discard;}}
+fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
+ // Chip the silhouette with clusters of leaves cut into the volume.
+ let q=vec2f(w.x+.51*w.z,w.y-.36*w.x-.63*w.z);
+ let leaf=noise4(q*5.7);
+ let sprays=noise4(q*16.1+leaf.xy*.74);
+ let brushUV=fract(q*vec2f(1.05,1.56)+.18*leaf.rg);
+ let dab=textureSampleLevel(strokes,brush,(vec2f(2.,0.)+brushUV)*.25,clamp(log2(distance(w,frame.eye.xyz)*.14),0.,5.));
+ let pressure=leaf.g+.73*sprays.r+.39*sprays.b+.49*dab.a;
+ let edge=abs(dot(n,normalize(frame.eye.xyz-w)));
+ let range=distance(w,frame.eye.xyz);
+ if(range<.64||pressure+.92*edge<1.465){discard;}
+ let plane=normalize(mix(n,normalize(cross(dpdy(w),dpdx(w))),.24));
+ let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
+ let shade=saturate(.21+.71*(1.-daylightAt(w,plane))+.74*marks-.14*plane.y);
+ return sketch(w,plane,shade,select(species,15.,snow>.55&&plane.y>.45),.36*smoothstep(1.75,2.,pressure),.64);
+}
 @fragment fn propFoliage(i:PropVertex)->Sheet{
- let leaf=crown(i.uv);
- if(leaf.a<.45){discard;}
- let n=normalize(i.n);
- let shade=max(leaf.r,shadowAt(i.w,n)*.43);
- let m=select(9.,8.,i.kind==4.);
- return sketch(i.w,n,shade,select(m,15.,i.snow>.55&&n.y>.45),leaf.g,.58);
+ return foliage(i.w,normalize(i.n),select(9.,8.,i.kind==4.),i.snow);
 }
 
 fn heelTrail(root:vec3f)->vec2f{
@@ -651,6 +702,14 @@ fn hash22(p:vec2f)->vec2f{
   let tile=floor(4.*bladeHash.x);
   return CountryVertex(frame.viewProj*vec4f(at,1.),at,normal,vec4f(u*2.,tile,base,lift),11.,1.);
  }
+ if(isReed&&bladeIdx%3u==0u){
+  // The head is a russet spindle above a long reed, not a cutout.
+  let height=select(t*.81/.49,.81+.19*(t-.49)/.51,t>.49);
+  let girth=select(.009,select(.026,.01,t>.95),t>.45);
+  let offset=bladeSide*signX*girth+windLean*H*.46*height*height;
+  let tip=root+vec3f(offset.x,height*H*1.52,offset.y);
+  return CountryVertex(frame.viewProj*vec4f(tip,1.),tip,hillNorm,vec4f(0.,0.,0.,height),13.,daylightAt(tip,hillNorm));
+ }
  if(isFlower){
   if(vIdx>=9u){return blankBlade;}
   let tip=root+vec3f(windLean.x*H*.56,H*.92,windLean.y*H*.56);
@@ -715,28 +774,24 @@ fn hash22(p:vec2f)->vec2f{
 }
 @fragment fn canopy(i:CountryVertex)->Sheet{
  let n=normalize(i.n);
- let tuft=noise4(i.w.xz*2.4+i.w.y*vec2f(.7,-1.7));
- let spray=noise4(i.w.xz*6.8+i.w.y*vec2f(-2.6,3.8));
  let trunk=select(.34,.17,i.kind==8.);
- if(i.climate.x<trunk){return sketch(i.w,n,.32+.43*tuft.r,7.,.21*spray.g,.88);}
- let edge=abs(dot(n,normalize(frame.eye.xyz-i.w)));
- let leaves=noise4(i.w.xz*12.+i.w.y*vec2f(-5.6,8.1));
- if(edge<.44*(tuft.b+.64*spray.a+.43*leaves.r-.66)){discard;}
- let tier=fract(i.climate.x*9.+1.8*tuft.g+.48*spray.b);
- let needles=max(.69*smoothstep(.57,.95,tier),smoothstep(.68,.94,leaves.g))*smoothstep(.14,.83,spray.r);
- let shade=saturate(.12+.46*(1.-daylightAt(i.w,n))+.21*tuft.g+.17*spray.g+.11*tier);
- return sketch(i.w,n,shade,i.kind,needles*.56,.76);
+ if(i.climate.x<trunk){
+  let groove=noise4(i.w.xz*12.+i.w.y*vec2f(-.54,.7));
+  return sketch(i.w,n,.32+.43*groove.r,7.,.21*groove.g,.88);
+ }
+ return foliage(i.w,n,i.kind,0.);
 }
 
 @fragment fn tuft(i:CountryVertex)->Sheet{
  let t=i.climate.w;
+ if(i.kind==13.){return sketch(i.w,i.n,.24+.46*(1.-i.light),select(20.,6.,t>.81),0.,.78);}
  if(i.kind==8.||i.kind==9.){
   return sketch(i.w,i.n,.08,select(20.,22.,t>.7),.12,.56);
  }
  let tile=select(4.+i.climate.y%4.,6.,i.kind>9.5);
  let tex=cutout(tile,vec2f(.5+.5*i.climate.x,1.-t));
  if(tex.a<.27){discard;}
- let sh=max(tex.r*.62,(1.-i.light)*.43);
+ let sh=saturate(.47*tex.r+(1.-i.light)*.63+.14*(1.-t));
  return sketch(i.w,i.n,sh,select(20.,22.,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye.xyz))),.56);
 }
 
@@ -852,6 +907,7 @@ fn hash22(p:vec2f)->vec2f{
  return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.),vec4f(u,corner.y,0.,0.),lane,0.);
 }
 @fragment fn windStroke(i:CountryVertex)->Sheet{
+ if(distance(i.w,frame.eye.xyz)<1.9){discard;}
  let leaf=i.kind>1.;
  let n=normalize(cross(dpdy(i.w),dpdx(i.w)));
  let edge=smoothstep(.57,.98,abs(i.climate.y));

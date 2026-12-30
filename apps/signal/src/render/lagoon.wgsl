@@ -15,7 +15,7 @@ struct Shade { @builtin(position) pos:vec4f,@location(0) uv:vec2f }
  return Shade(frame.lightVP*vec4f(vec3f(i.p.xyz)/512.,1.),i.uv);
 }
 @fragment fn gaps(i:Shade){
- if(textureSample(paint,brush,i.uv).a<.45){discard;}
+ if(!(i.uv.y>.25&&i.uv.y<.5&&i.uv.x<.75)&&textureSample(paint,brush,i.uv).a<.45){discard;}
 }
 // Read the same pressure strip as the cloth solver. The delay is the
 // time it takes a material to give, not a phase chosen for each object.
@@ -202,7 +202,7 @@ fn mineral(i:BankVertex,n:vec3f)->vec3f{
 }
 fn botanical(i:BankVertex)->vec3f{
  let pigment=textureSampleBias(paint,brush,i.uv,select(0.,.48,i.uv.y<.5));
- if(pigment.a<.42){discard;}
+ if(pigment.a<.42&&!(i.uv.y<.5&&i.uv.x<.75)){discard;}
  let w=i.w;
  let n=normalize(i.n);
  let key=sun(w,vec3f(0.,1.,0.));
@@ -329,7 +329,8 @@ fn cascade(i:BankVertex)->vec3f{
  let grass=i.uv.y>.5&&i.uv.y<.75&&i.uv.x>.25&&i.uv.x<.5;
  let flower=i.uv.y>.75&&i.uv.x<.25;
  let n=normalize(i.n);
- if(canopy||grass){
+ if(canopy){return foliage(i.w,n,9.,0.);}
+ if(grass){
   let uv=fract(i.uv*4.);
   let tex=cutout(floor(i.uv.x*4.)+select(0.,4.,grass),uv);
   if(tex.a<select(.45,.27,grass)){discard;}
@@ -400,6 +401,8 @@ fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
 // Koi replace the bed pigment, never the reflection, wake or foam above it.
 fn shallows(i:BankVertex,koi:bool)->Sheet{
  let w=vec3f(i.w.x,0.,i.w.z);
+ let material=select(24.,29.,koi);
+ if(frame.mode.x==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
  let v=normalize(frame.eye.xyz-w);
  let t=frame.eye.w;
  let flow=t*run.motion.x;
@@ -495,7 +498,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let dye=select(poolColour,mix(vec3f(.94,.84,.59),vec3f(.76,.38,.19),i.shade),koi);
  let reflected=.19+.36*pow(1.-saturate(v.y),3.);
  let skyLight=saturate((frame.key.r-frame.key.b-.15)*1.8);
- let skyRefl=paintedSky(reflect(-v,vec3f(wave.x*.18,1.,wave.y*.18)));
+ let skyRefl=skyPaint(reflect(-v,vec3f(wave.x*.18,1.,wave.y*.18))).rgb;
  let bounce=mix(mix(skyRefl,image,.68),frame.fog.rgb*frame.key.rgb,skyLight*(.35+.35*key));
  let pool=mix(gouache(dye,.22+.78*key,w),bounce,reflected+skyLight*.28)+wave.x*.085+gold*lights*.18;
  let body=mix(pool*(1.-foot*.38-shadow*.41),vec3f(.96,.97,.91),max(bubbles,.78*contactFoam));
@@ -518,7 +521,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.54+1.15*mirror.a);
   reflection=slat*.86*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
  }
- var sheet=sketch(w,vec3f(0.,.6,0.),max(bubbles,wake),24.,max(reflection,wake*.53),.061);
+ var sheet=sketch(w,vec3f(0.,.6,0.),max(bubbles,wake),material,max(reflection,wake*.53),.061);
  sheet.dye=pack4x8unorm(vec4f(body,select(.36,.9,koi)));
  return sheet;
 }
@@ -532,17 +535,19 @@ struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) 
   let seed=fract(vec3f(k*.618034,k*.754878,k*.56984));
   let time=frame.eye.w*run.motion.x;
   let age=fract(k*.4142+time*(.064+.053*seed.z));
-  let root=(seed.xy-.5)*vec2f(19.,23.);
+  // Wrap in a moving window, but anchor each trajectory in metres.
+  let cell=vec2f(26.,29.);
+  let root=(seed.xy+round(frame.me.xz/cell-seed.xy))*cell;
   let force=gust(root,.12);
   let xz=root+frame.wind.xy*((age-.5)*4.+.39*force);
-  let y=.46+3.68*seed.z+.27*sin(k+age*8.)+.16*force;
+  let y=frame.me.y+.46+4.68*seed.z+.27*sin(k+age*8.)+.16*force;
   let centre=vec3f(xz.x,y,xz.y);
   let angle=time*(1.+seed.y)+k;
   let axis=vec2f(cos(angle),sin(angle));
   let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-centre));
   let offset=axis*uv.x*.012+vec2f(-axis.y,axis.x)*uv.y*.034;
   let w=centre+right*offset.x+vec3f(0.,offset.y,0.);
-  let fade=run.motion.x*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age));
+  let fade=run.motion.x*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age))*(1.-smoothstep(8.,13.,distance(root,frame.me.xz)));
   return Haze(frame.viewProj*vec4f(w,1.),uv,6.+fade,w);
  }
  let lamp=index>=24u;
@@ -593,7 +598,7 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
   return vec4f(.95,.48,.12,(.17*exp(-r*13.)+.044*exp(-r*4.))*pigment);
  }
  if(i.opacity>=6.){
-  let tint=mix(vec3f(.86,.95,.48),vec3f(1.,.88,.59),noise4(i.w.xz*.73).r);
+  let tint=mix(vec3f(.67,.689,.215),vec3f(1.,.831,.349),noise4(i.w.xz*.73).r);
   return vec4f(tint,(i.opacity-6.)*pigment*(1.-smoothstep(.19,.97,r)));
  }
  if(i.opacity>=4.){
@@ -630,15 +635,14 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @fragment fn daylight(i:Horizon)->Sheet{
  let direction=viewRay(i.uv);
  let w=frame.eye.xyz+direction*1023.;
- let cloud=clouds(direction);
- if(cloud.a<.45){return sketch(w,vec3f(0.),0.,0.,0.,0.);}
- let wisp=paperNoise(direction.xy*8.+direction.z*2.2)+.51*paperNoise(direction.xy*31.);
- let shade=max(0.,cloud.r+.16*(wisp-.81));
- return sketch(w,direction,shade,21.,cloud.g*smoothstep(.16,.76,wisp),.15+.46*smoothstep(.22,.94,wisp));
+ let cloud=skyPaint(direction);
+ var sky=sketch(w,direction,0.,21.,cloud.a,0.);
+ sky.dye=pack4x8unorm(cloud);
+ return sky;
 }
 @fragment fn skyImage(i:Horizon)->@location(0) vec4f{
  let direction=viewRay(i.uv);
- return vec4f(paintedSky(vec3f(direction.x,abs(direction.y),direction.z)),0.);
+ return vec4f(skyPaint(vec3f(direction.x,abs(direction.y),direction.z)).rgb,0.);
 }
 
 @group(1) @binding(0) var page:texture_2d<f32>;
@@ -654,5 +658,23 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
    colour+=c*smoothstep(.94,1.,c.r)*smoothstep(.16,.42,c.r-c.b);
   }
  }
- return vec4f(colour/9.,1.);
+ // At quarter scale, integrate the actual sky gaps through the tracery.
+ // Contour alpha is log depth; distant mountains must still occlude the sun.
+ let sun=frame.viewProj*vec4f(frame.sun.xyz,0.);
+ var shafts=0.;
+ if(sun.w>.18){
+  let source=sun.xy/sun.w*vec2f(.5,-.5)+.5;
+  let delta=source-i.uv;
+  let glow=saturate(1.-length(delta)*1.48);
+  if(glow>0.){
+   for(var k=1;k<=24;k++){
+    let q=i.uv+delta*(f32(k)*.025);
+    if(any(q<vec2f(0.))||any(q>vec2f(1.))){break;}
+    let z=textureSampleLevel(sheetNormals,edgeSampler,q,0.).w;
+    shafts+=smoothstep(.89,.94,z);
+   }
+   shafts*=glow/24.;
+  }
+ }
+ return vec4f(colour/9.,shafts);
 }
