@@ -272,7 +272,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		{concurrency: 'unbounded'}
 	)
 	const grove = uploadGrove(device, groveParts)
-	const close = {bloom: true, cove: true}
+	const close = {cove: true}
 	const uploadSheet = Effect.fnUntraced(function* (image: Blob) {
 		const chain = yield* mipChain(image)
 		const [first] = chain
@@ -475,7 +475,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			pass.setPipeline(wild.droplets)
 			pass.draw(4, 32 * environment.contacts.length)
 			pass.end()
-			if (close.bloom) page.bleed(encoder, frame, stamps.bloom)
+			Option.map(stamps.bloom, stamp => page.bleed(encoder, frame, stamp))
 			return page.depth
 		},
 		shadow(pass, frame) {
@@ -489,7 +489,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		},
 		step(x, z, view, journey) {
 			close.cove = Number.max(Math.abs(x), Math.abs(z)) < 190
-			close.bloom = (journey.state.style ?? 1) > 0
+
 			return {mirror: close.cove && seesPool(view), ready: stream.step(x, z, view, journey)}
 		}
 	}

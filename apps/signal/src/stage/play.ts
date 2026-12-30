@@ -399,7 +399,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		// What the next picture still has to show.
 		const unseen: {events: readonly WireEvent[]; seconds: number} = {events: [], seconds: 0}
 		const environment = lagoon.environment
-		const visibility = {resumed: false}
+		const visibility = {resumed: false, streaming: false}
 		document.addEventListener(
 			'visibilitychange',
 			() => {
@@ -489,17 +489,16 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			// warnings and the end of an ink cut, which change persistent state.
 			history(dt: number) {
 				const resumed = visibility.resumed || dt > 500
-				visibility.resumed = document.hidden
-				const events = resumed
-					? Array.filter(unseen.events, event => event.n === 'white' || event.n === 'red' || event.n === 'critend')
-					: unseen.events
-				const seconds = Number.min(unseen.seconds, 0.1)
-				unseen.events = []
-				unseen.seconds = 0
-				return {events, resumed, seconds}
+				return {
+					events: resumed
+						? Array.filter(unseen.events, event => event.n === 'white' || event.n === 'red' || event.n === 'critend')
+						: unseen.events,
+					resumed,
+					seconds: Number.min(unseen.seconds, 0.1)
+				}
 			},
 			hold(now: number, dt: number) {
-				return options.watch.full || accent.hold(now, dt)
+				return options.watch.full || (!visibility.streaming && accent.hold(now, dt))
 			},
 			line() {
 				const full = Option.exists(door.line, session => session.full())
@@ -534,6 +533,10 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						inkWindow.since = frameStart
 					}
 				}
+			},
+			stream() {
+				visibility.streaming = true
+				if (!openingDone.current) options.watch.gate('land')
 			}
 		}
 		options.watch.watches({
@@ -661,58 +664,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const batch = frame.history(dt)
 			const happened: readonly WireEvent[] = batch.events
 			const since: number = batch.seconds
-			environment.step(frameStart / 1000, focus, standing, happened, {
-				calm: calm.matches,
-				resumed: batch.resumed,
-				wind: focus.sky.wind
-			})
 			const slot = Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot})
 			const punch = accent.punch(happened, slot, frameStart)
-			const eye = new Vec(cam[0], cam[1], cam[2])
-			const clothSubsteps = world.actors.show(standing, eye, since, {
-				calm: calm.matches,
-				environment,
-				events: happened,
-				now: frameStart,
-				session: door.line
-			})
-			options.watch.substeps({cloth: clothSubsteps, replays: simCounts.replays, sim: simCounts.substeps})
-			options.watch.mark(Step.Figures)
-			const scene = {
-				at: frameStart,
-				eye: {at: eye, pitch: world.camera.view.pitch, yaw: world.camera.view.yaw},
-				lock: world.camera.track.slot,
-				player,
-				seconds: since,
-
-				standing,
-				visible: Array.filter(
-					standing,
-					one =>
-						one.nth === 0 ||
-						(one.ink < 1 &&
-							world.camera.view.seen(shiftOf(one).add(one.body.rig.chest.at)) &&
-							!world.camera.sight.walled(one.body))
-				)
-			}
-
-			const colour: RenderStateOptions = Option.match(paint.current, {
-				onNone: () => ({}),
-				onSome: fx =>
-					fx.update({
-						aspect,
-						calm: calm.matches,
-						cam,
-						environment,
-						events: happened,
-						pose: nth => world.actors.pose(nth),
-						seconds: since,
-						slot,
-						standing,
-						wall: environment.time
-					})
-			})
-			options.watch.mark(Step.Effects)
 			const cloak = pipe(
 				standing,
 				Array.findFirst(one => one.nth === 0),
@@ -722,18 +675,76 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			if (
 				!engine.draw({
 					cam,
-					glass: (pass, view) => {
-						door.shapes(world.hands.edges, view)
-						world.hands.draw(pass, world.brushes, view, {
-							...scene,
-							visible: Array.filter(scene.visible, one => one.nth === 0 || world.actors.drawn(one.nth))
-						})
-					},
 					landmark: lagoon.landmark,
+					picture: () => {
+						visibility.resumed = document.hidden
+						visibility.streaming = false
+						unseen.events = []
+						unseen.seconds = 0
+						environment.step(frameStart / 1000, focus, standing, happened, {
+							calm: calm.matches,
+							resumed: batch.resumed,
+							wind: focus.sky.wind
+						})
+						const eye = new Vec(cam[0], cam[1], cam[2])
+						const clothSubsteps = world.actors.show(standing, eye, since, {
+							calm: calm.matches,
+							environment,
+							events: happened,
+							now: frameStart,
+							session: door.line
+						})
+						options.watch.substeps({cloth: clothSubsteps, replays: simCounts.replays, sim: simCounts.substeps})
+						options.watch.mark(Step.Figures)
+						const scene = {
+							at: frameStart,
+							eye: {at: eye, pitch: world.camera.view.pitch, yaw: world.camera.view.yaw},
+							lock: world.camera.track.slot,
+							player,
+							seconds: since,
+
+							standing,
+							visible: Array.filter(
+								standing,
+								one =>
+									one.nth === 0 ||
+									(one.ink < 1 &&
+										world.camera.view.seen(shiftOf(one).add(one.body.rig.chest.at)) &&
+										!world.camera.sight.walled(one.body))
+							)
+						}
+
+						const colour: RenderStateOptions = Option.match(paint.current, {
+							onNone: () => ({}),
+							onSome: fx =>
+								fx.update({
+									aspect,
+									calm: calm.matches,
+									cam,
+									environment,
+									events: happened,
+									pose: nth => world.actors.pose(nth),
+									seconds: since,
+									slot,
+									standing,
+									wall: environment.time
+								})
+						})
+						options.watch.mark(Step.Effects)
+						seen.ink = 1 - (colour.style ?? 1)
+						return {
+							colour: {...colour, cage: world.actors.cage},
+							glass: (pass, view) => {
+								door.shapes(world.hands.edges, view)
+								world.hands.draw(pass, world.brushes, view, {
+									...scene,
+									visible: Array.filter(scene.visible, one => one.nth === 0 || world.actors.drawn(one.nth))
+								})
+							}
+						}
+					},
 					sky: focus.sky,
 					state: {
-						...colour,
-						cage: world.actors.cage,
 						calm: calm.matches,
 						...door.look,
 						hero: [focus.x, focus.y, focus.z, cloak?.main ?? 0],
@@ -742,11 +753,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						seals: Option.getOrUndefined(Option.flatMap(door.line, session => session.roster()))?.seals() ?? [],
 						sink: sheet.sink
 					},
-					time: environment.time
+					time: frameStart / 1000
 				})
 			) {
 				// Keep the cover (or last complete picture) while the new view streams.
-				// A simulation tick with no GPU submission is not a displayed frame.
+				// Do not consume the hit flash or advance cloth without a picture.
+				frame.stream()
+				options.watch.substeps({cloth: 0, replays: simCounts.replays, sim: simCounts.substeps})
 
 				rafId.current = requestAnimationFrame(stepFrame)
 				options.watch.end()
@@ -760,7 +773,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			options.watch.mark(Step.Encode)
 			frame.finish()
 			if (!isMobile) frame.scaleInk(frameStart, dt)
-			seen.ink = 1 - (colour.style ?? 1)
+
 			seen.standing = standing
 			const complete = door.benchmark?.submit({
 				figures: {...engine.meter.counts, ...options.watch.drawing},

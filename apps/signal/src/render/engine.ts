@@ -68,7 +68,7 @@ export type Landmark = {
 		width: number,
 		height: number,
 		stamps: {
-			readonly bloom: Pick<GPURenderPassDescriptor, 'timestampWrites'>
+			readonly bloom: Option.Option<Pick<GPURenderPassDescriptor, 'timestampWrites'>>
 			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
 		}
 	) => GPUTextureView
@@ -83,9 +83,13 @@ export type Landmark = {
 
 export type DrawOptions = {
 	readonly cam: CameraTuple
-	// Last thing over the picture.
-	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
 	readonly landmark: Landmark
+	// Only materialize the fight and HUD once the world can be shown.
+	readonly picture: () => {
+		readonly colour: RenderStateOptions
+		// Last thing over the picture.
+		readonly glass: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
+	}
 	readonly sky: Readonly<Sky>
 	readonly state?: RenderStateOptions
 	// Of the pictures.
@@ -232,13 +236,12 @@ function writeFrameState(options: {
 	readonly aspect: number
 	readonly bladeBuf: GPUBuffer
 	readonly dpr: number
-	readonly drawOptions: DrawOptions
 	readonly eye: Vec3
 	readonly frame: Float32Array
-	readonly ink: number
 	readonly night: number
 	readonly queue: GPUQueue
 	readonly rain: number
+	readonly state: RenderStateOptions
 	readonly strike: Float32Array
 	readonly targets: ScreenTargets
 	readonly time: number
@@ -246,8 +249,7 @@ function writeFrameState(options: {
 	readonly wasCut: boolean
 }) {
 	const [x, y, z0] = options.eye
-	const state: RenderStateOptions = options.drawOptions.state ?? {}
-	const styleValue = 1 - options.ink
+	const styleValue = options.state.style ?? 1
 	options.frame.set(
 		[
 			x,
@@ -265,19 +267,19 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 76)
-	writeGround(options.frame, state)
+	options.frame.set(options.state.hero ?? [...options.eye, 0], 76)
+	writeGround(options.frame, options.state)
 	const tear = styleValue > 0 && styleValue < 1
-	const cut = state.cut ?? Option.none()
+	const cut = options.state.cut ?? Option.none()
 	if (tear && (!options.wasCut || Option.isSome(cut))) {
 		writeTearStrike({
 			angle: options.angle,
 			aspect: options.aspect,
 			bladeBuf: options.bladeBuf,
 			cut,
-			flip: state.flip === true,
+			flip: options.state.flip === true,
 			queue: options.queue,
-			red: state.red ?? 0,
+			red: options.state.red ?? 0,
 			strike: options.strike,
 			view: options.view
 		})
@@ -491,7 +493,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		draw(drawOptions: DrawOptions) {
 			const hour = hourOf(drawOptions.sky)
 			const state = drawOptions.state ?? {}
-			const ink = 1 - (state.style ?? 1)
+
 			const targets = pipe(
 				screenTargets.current,
 				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
@@ -539,6 +541,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const land = drawOptions.landmark.step(x, z0, view, {frame, state, time: drawOptions.time})
 			if (!land.ready) return false
+			const picture = drawOptions.picture()
+			const paint = {...picture.colour, ...state}
 			const encoder = device.createCommandEncoder()
 			meter.mark(Step.Encode)
 			const refresh =
@@ -566,13 +570,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				aspect,
 				bladeBuf,
 				dpr,
-				drawOptions,
 				eye,
 				frame,
-				ink,
 				night: hour.night,
 				queue: device.queue,
 				rain: hour.rain,
+				state: paint,
 				strike,
 				targets,
 				time: drawOptions.time,
@@ -632,9 +635,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				mirrorPass.end()
 			}
 			const depth = drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
-				get bloom() {
-					return stampSpread(stampOf(clock, 'bloom'))
-				},
+				bloom: (paint.style ?? 1) > 0 ? Option.some(stampSpread(stampOf(clock, 'bloom'))) : Option.none(),
 				scene: stampSpread(stampOf(clock, 'scene'))
 			})
 			const swapView = context.getCurrentTexture().createView()
@@ -649,7 +650,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			drawOptions.landmark.paint(mainPass)
 			mainPass.setBindGroup(0, targets.paperGroup)
 			options.effects?.(mainPass, view)
-			drawOptions.glass?.(mainPass, view)
+			picture.glass(mainPass, view)
 			mainPass.end()
 			Option.match(clock, {
 				onNone: () => {

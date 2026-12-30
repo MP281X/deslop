@@ -49,7 +49,7 @@ const FIELDS = offsets(3)
 
 type Mesh = Extract<Baked, {readonly bytes: ArrayBuffer}>
 type Slot = {
-	busy: boolean
+	busy: Option.Option<PlotRequest>
 	guard: number
 	readonly key: number
 	last: number
@@ -57,6 +57,7 @@ type Slot = {
 	props: Option.Option<Staging>
 	step: number
 	tile: Option.Option<Tile>
+	want: number
 	x: number
 	z: number
 }
@@ -258,7 +259,7 @@ class PropBucket {
 	private allocate() {
 		return this.engine.device.createBuffer({
 			label: Held.Prop,
-			size: this.data.byteLength,
+			size: 4 * 2 ** Math.ceil(Math.log2(larger(64 * STRIDE, this.total * STRIDE))),
 			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
 		})
 	}
@@ -295,7 +296,7 @@ class PropBucket {
 		this.total = end / STRIDE
 	}
 	flush() {
-		if (this.buffer.size < this.data.byteLength) {
+		if (this.buffer.size < this.total * STRIDE * 4) {
 			this.destroy()
 			this.buffer = this.allocate()
 		}
@@ -419,7 +420,7 @@ export function highlands(
 	// Each ring is at most 20 root tiles across (the two finer rings
 	// span less). Direct addressing bounds storage even on repeated jumps.
 	const slots: Slot[] = Array.makeBy(1200 + 32 * 32, key => ({
-		busy: false,
+		busy: Option.none<PlotRequest>(),
 		guard: 0,
 		key,
 		last: 0,
@@ -427,6 +428,7 @@ export function highlands(
 		props: Option.none<Staging>(),
 		step: 0,
 		tile: Option.none<Tile>(),
+		want: 0,
 		x: 0,
 		z: 0
 	}))
@@ -453,9 +455,10 @@ export function highlands(
 				if (queue.next < needed.length) queue.next += 1
 				else if (queue.pre < ahead.length) queue.pre += 1
 				else queue.rear += 1
-				if (!slot.busy && Option.isNone(slot.mesh) && Option.isNone(slot.props)) {
-					slot.busy = true
-					this.jobs[this.jobs.length] = {key: slot.key, step: slot.step, x: slot.x, z: slot.z}
+				if (Option.isNone(slot.busy) && Option.isNone(slot.mesh) && Option.isNone(slot.props)) {
+					const job = {key: slot.key, step: slot.step, x: slot.x, z: slot.z}
+					slot.busy = Option.some(job)
+					this.jobs[this.jobs.length] = job
 				}
 			}
 			if (Array.isArrayNonEmpty(this.jobs)) this.worker.postMessage(this.jobs, {})
@@ -498,19 +501,15 @@ export function highlands(
 					const slot = slots[mesh.key]
 					const job = this.jobs[i]
 					if (Predicate.isUndefined(slot) || Predicate.isUndefined(job)) return
-					slot.busy = false
-					if (
-						(slot.last === eye.tick || slot.guard === guard.epoch) &&
-						slot.x === job.x &&
-						slot.z === job.z &&
-						slot.step === job.step
-					) {
+					if (Option.getOrUndefined(slot.busy) !== job) return
+					slot.busy = Option.none()
+					if (slot.last === eye.tick || slot.guard === guard.epoch) {
 						if (Predicate.hasProperty(mesh, 'props')) {
 							slot.props = Option.some(mesh.props)
 						} else {
 							slot.mesh = Option.some(mesh)
 							engine.meter.add(Count.TilesGenerated, 1)
-							if (slot.last === eye.tick) slot.tile = Option.some(Lane.upload(mesh))
+							if (slot.want === eye.tick) slot.tile = Option.some(Lane.upload(mesh))
 						}
 					}
 				})
@@ -546,6 +545,7 @@ export function highlands(
 			if (slot.x !== x || slot.z !== z || slot.step !== step) {
 				retire(slot)
 				slot.guard = 0
+				slot.busy = Option.none()
 				slot.last = 0
 				slot.mesh = Option.none()
 				slot.tile = Option.none()
@@ -555,19 +555,31 @@ export function highlands(
 				slot.step = step
 			}
 			return slot
+		},
+		guard(key: number) {
+			const slot = slots[key]
+			if (Predicate.isUndefined(slot)) return
+			if (slot.guard === guard.epoch) return
+			slot.guard = guard.epoch
+			if (Option.isNone(slot.mesh) && Option.isNone(slot.props)) rear[rear.length] = slot
 		}
 	}
 	function reserve(x: number, z: number, step: number, priority: readonly Slot[]) {
 		const slot = pool.address(x, z, step)
 		if (Predicate.isUndefined(slot)) return undefined
 		if (priority === rear) {
-			slot.guard = guard.epoch
-			if (Option.isNone(slot.mesh) && Option.isNone(slot.props)) rear[rear.length] = slot
+			pool.guard(slot.key)
 			return slot
 		}
 		slot.last = eye.tick
-		if (Option.isNone(slot.tile) && Option.isSome(slot.mesh)) slot.tile = Option.map(slot.mesh, Lane.upload)
-		if (Option.isNone(slot.tile) && Option.isNone(slot.props)) {
+		if (priority === needed) slot.want = eye.tick
+		// A padded-cone hit only warms CPU data. Do not write an entire
+		// extra cone to the device on a sudden reversal.
+		if (Option.isSome(slot.mesh)) {
+			if (priority === needed && Option.isNone(slot.tile)) slot.tile = Option.map(slot.mesh, Lane.upload)
+			return slot
+		}
+		if (Option.isNone(slot.props)) {
 			if (priority === needed) needed[needed.length] = slot
 			else ahead[ahead.length] = slot
 		}
@@ -653,6 +665,7 @@ export function highlands(
 					}
 					if (slot.guard !== guard.epoch) {
 						slot.guard = 0
+						slot.busy = Option.none()
 						slot.last = 0
 						slot.mesh = Option.none()
 						slot.props = Option.none()
@@ -665,7 +678,7 @@ export function highlands(
 			})
 			live.length = kept.count
 			// Reuse slots on this jump, not after a two-second grace period.
-			const keep = Number.min(bank.length, needed.length + ahead.length + 8)
+			const keep = Number.min(bank.length, needed.length + 8)
 			forRange(keep, bank.length, index => {
 				const tile = bank[index]
 				if (Predicate.isNotUndefined(tile)) tile.buffer.destroy()
@@ -812,7 +825,7 @@ export function highlands(
 			plan.cove = shore < 190
 			// The authored shore replaces four fine cells. Preheat the other
 			// subdivision of their parents on either side of the changeover.
-			if (Math.abs(shore - 190) < 10) {
+			if (guard.updated === eye.tick && Math.abs(shore - 190) < 14) {
 				for (const a of [-CELLS * ROOT, 0]) {
 					for (const b of [-CELLS * ROOT, 0]) patch(a, b, ROOT, Function.constTrue, alternate)
 				}
