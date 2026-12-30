@@ -160,9 +160,11 @@ export const createWorkerBackend = Effect.fnUntraced(function* (compressed: Effe
 					)
 				}
 			})
-			worker.addEventListener('error', () => {
-				stop('Figure worker crashed')
-			})
+			for (const name of ['error', 'messageerror'] as const) {
+				worker.addEventListener(name, () => {
+					stop('Figure worker crashed')
+				})
+			}
 			current.current = Option.some(worker)
 			return worker
 		})

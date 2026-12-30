@@ -10,7 +10,7 @@ export class Retries {
 		return this.inARow
 	}
 
-	// A complete picture ends the count.
+	// A complete picture that the graphics device outlived ends the count.
 	pictured() {
 		this.inARow = 0
 	}

@@ -196,7 +196,11 @@ function loadFigure(backend: WorkerBackend, look: Look) {
 // A page put away draws nothing, and its tries would be spent before anybody looks.
 const inSight = Effect.suspend(() =>
 	document.hidden
-		? Stream.runDrain(Stream.take(Stream.fromEventListener(document, 'visibilitychange'), 1))
+		? Stream.fromEventListener(document, 'visibilitychange').pipe(
+				Stream.filter(() => !document.hidden),
+				Stream.take(1),
+				Stream.runDrain
+			)
 		: Effect.void
 )
 
@@ -448,9 +452,15 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				if (!openingDone.current) {
 					openingDone.current = true
 					everRan.current = true
-					retries.pictured()
 					options.watch.opens('uncover')
 					options.watch.gate('uncover')
+					// A device can die of its first picture, and hears of it only later. The loss ends this wait.
+					run(
+						Effect.promise(() => engine.device.queue.onSubmittedWorkDone()).pipe(
+							Effect.andThen(Effect.sleep('1 second')),
+							Effect.andThen(Effect.sync(() => retries.pictured()))
+						)
+					)
 					run(
 						Effect.andThen(
 							options.opening.finish,

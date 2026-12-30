@@ -436,7 +436,10 @@ export class Atlas {
 				}
 			})
 		})
-		if (Option.isSome(next.request)) this.asked = next.request
+		// He walks on while it is painted: the page must know which marks it was painted from.
+		if (Option.isSome(next.request)) {
+			this.asked = Option.map(next.request, request => ({...request, marks: Array.copy(request.marks)}))
+		}
 		this.paintSeals(ratio)
 		if (MutableHashMap.size(this.tiles) > 96) {
 			for (const pair of this.tiles) {
