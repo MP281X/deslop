@@ -380,13 +380,23 @@ fn meadowPalette(w:vec3f,n:vec3f,grove:f32,snow:f32,depth:f32,windWave:f32)->vec
  return page;
 }
 
+// Pitch the beam in deck space before yaw, including its normals
+// and the shadow caster. rotEnv.w is the longitudinal axis's rise.
+const RAIL=8.;
+fn pitchRail(p:vec3f,inst:PropInst)->vec3f{
+ if(inst.posKind.w!=RAIL){return p;}
+ let rise=inst.rotEnv.w;
+ let runLength=sqrt(1.-rise*rise);
+ return vec3f(runLength*p.x-rise*p.y,rise*p.x+runLength*p.y,p.z);
+}
+
 // Transform Blender-authored prop vertex (quantized 1/1024 m) by per-instance transform & wind gust sway.
 fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
  let local=vec3f(v.p.xyz)/1024.;
  let d=distance(frame.eye.xz,inst.posKind.xz);
  let horizonScale=1.-smoothstep(240.,282.,d);
  let kind=inst.posKind.w;
- var s=local*inst.scaleSeed.xyz*horizonScale;
+ var s=pitchRail(local*inst.scaleSeed.xyz*horizonScale,inst);
 
  let isTree=kind>=3. && kind<=6.;
  if(isTree && !isLeaf && inst.rotEnv.w>.01){
@@ -424,7 +434,7 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
 fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  let c=inst.rotEnv.x;
  let sn=inst.rotEnv.y;
- let n=v.n.xyz;
+ let n=pitchRail(v.n.xyz,inst);
  return normalize(vec3f(c*n.x-sn*n.z,n.y,sn*n.x+c*n.z));
 }
 
@@ -490,8 +500,8 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
   let mossMask=smoothstep(.64,.88,n.y+(noise4(w.xz*.95).r-.5)*.22)*(1.-i.snow*.85);
   pigment=mix(rock*vec3f(.96,.95,.92),moss*vec3f(.72,.88,.62),mossMask*.44);
   pigment=mix(pigment,vec3f(.91,.94,.96),i.snow*smoothstep(.25,.76,n.y));
- }else if(i.kind==1.){
-  let plankUv=select(vec2f(w.x*.35+w.z*.21,w.z*.77-w.x*.29+w.y*.89),vec2f(w.y*.45,(w.x+w.z)*1.15),i.extra.y>.5);
+ }else if(i.kind==1. || i.kind==RAIL){
+  let plankUv=select(vec2f(w.x*.35+w.z*.21,w.z*.77-w.x*.29+w.y*.89),vec2f(w.y*.45,(w.x+w.z)*1.15),i.kind==1. && i.extra.y>.5);
   let wood=swatch(CEDAR,plankUv+vec2f(seed*2.3,0.));
   hatchCoord=vec2f(w.x*.61+w.z*.78-w.y*.43,w.x*.8-w.z*.54+w.y*.59)+.075*noise4(plankUv*4.).gb;
   pigment=mix(wood*vec3f(.81,.75,.70),vec3f(.64,.53,.42),.11);

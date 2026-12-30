@@ -115,30 +115,31 @@ function treeTarget(buckets: PropBuckets, name: string) {
 }
 
 function addTimberOrLantern(buckets: PropBuckets, item: Feature, snow: number, options: {readonly near: boolean}) {
-	const ax = Option.match(item.pier, {onNone: () => item.solid.axes[0].x, onSome: pier => Math.cos(pier.angle)})
-	const az = Option.match(item.pier, {onNone: () => item.solid.axes[0].z, onSome: pier => Math.sin(pier.angle)})
+	const ax = Option.match(item.pier, {onNone: () => item.solid.axes[2].z, onSome: pier => Math.cos(pier.angle)})
+	const az = Option.match(item.pier, {onNone: () => -item.solid.axes[2].x, onSome: pier => Math.sin(pier.angle)})
 	const tallPier = Option.exists(item.pier, Struct.get('lantern'))
-	const y1 = tallPier ? item.solid.y1 + 1.24 : item.solid.y1
-	const cy = (item.solid.y0 + y1) * 0.5
-	const hy = (y1 - item.solid.y0) * 0.5
+	const lift = tallPier ? 0.62 : 0
+	// Rails pitch about the transverse axis. Use local half-height,
+	// not the vertical extent of the tilted collision box.
 	buckets.timber.add(
 		[
 			item.solid.centre.x,
-			cy,
+			item.solid.centre.y + lift,
 			item.solid.centre.z,
-			1,
+			item.solid.name === 'rail' ? 8 : 1,
 			item.solid.half.x,
-			hy,
+			item.solid.half.y + lift,
 			item.solid.half.z,
 			item.seed,
 			ax,
 			az,
 			snow,
-			item.solid.name === 'pier' ? 1 : 0
+			item.solid.name === 'pier' ? 1 : item.solid.axes[0].y
 		],
 		options
 	)
 	if (!tallPier) return
+	const y1 = item.solid.y1 + lift * 2
 	buckets.timber.add(
 		[
 			item.solid.centre.x - az * 0.22,

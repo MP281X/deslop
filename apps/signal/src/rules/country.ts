@@ -4,8 +4,8 @@ import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
-import {makeBox, makePost} from './solid.ts'
-import type {Solid} from './solid.ts'
+import {Solid, makeBox, makePost} from './solid.ts'
+import {Vec} from './vector.ts'
 import {basin, FIELD, scatter, Watershed, WORLD_SEED} from './watershed.ts'
 
 const AXES = [
@@ -135,38 +135,43 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 					return [
 						tread,
 						...Array.flatMap([-1, 1], side => {
-							const px = point.u - side * sin * (width - 0.05)
-							const pz = point.v + side * cos * (width - 0.05)
+							const across = tread.solid.axes[2]
+							const offset = side * (width - 0.05)
+							function joint(p: typeof point) {
+								return new Vec(p.u, p.h + 0.765, p.v).add(across, offset)
+							}
+							const here = joint(point)
 							const lampPost = midPost && side === 1
-							return [
-								{
-									pier: Option.some({angle: a, lantern: lampPost}),
-									seed: lampPost ? 0.92 : 0.18,
-									solid: makePost({
-										name: 'pier',
-										r: 0.083,
-										x: px,
-										y0: land.read(px, pz, 'bed') - 0.3,
-										y1: point.h + 0.91,
-										z: pz
-									})
-								},
-								{
-									pier: Option.none(),
-									seed,
-									solid: makeBox({
-										...deck,
-										hx: step * 2.5,
-										hz: 0.05,
-										name: 'rail',
-										stand: false,
-										x: px,
-										y0: point.h + 0.71,
-										y1: point.h + 0.82,
-										z: pz
-									})
-								}
-							]
+							const post = {
+								pier: Option.some({angle: a, lantern: lampPost}),
+								seed: lampPost ? 0.92 : 0.18,
+								solid: makePost({
+									name: 'pier',
+									r: 0.083,
+									x: here.x,
+									y0: land.read(here.x, here.z, 'bed') - 0.3,
+									y1: point.h + 0.91,
+									z: here.z
+								})
+							}
+							const next = path[index + 5]
+							if (Predicate.isUndefined(next)) return [post]
+							// One oriented timber between mortises. Body, blade, camera and paint share its axes.
+							const there = joint(next)
+							const along = new Vec().difference(there, here)
+							const span = along.length()
+							along.scale(1 / span)
+							const rail = new Solid({
+								axes: [along, new Vec().cross(across, along), across],
+								centre: new Vec().between(here, there, 0.5),
+								half: new Vec(span * 0.5, 0.055, 0.05),
+								moves: false,
+								name: 'rail',
+								prop: false,
+								radius: 0,
+								stand: false
+							})
+							return [post, {pier: Option.none(), seed, solid: rail}]
 						})
 					]
 				})

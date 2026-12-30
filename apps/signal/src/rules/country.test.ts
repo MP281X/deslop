@@ -1,11 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, Number, Option, Struct} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
 import {STEP_HEIGHT, createTestLand} from './land.ts'
 import {forRange} from './math.ts'
+import {Cut} from './solid.ts'
+import {Vec} from './vector.ts'
 import {ActorInput, RUN} from './wire.ts'
 
 it('finds distinct supported, clear starts across watersheds', () => {
@@ -97,5 +99,37 @@ it('builds continuous dry treads across the channel in either direction', () => 
 			})
 		}
 		assert.isAbove(crossings.count, 0)
+	}
+})
+
+it('joins each pair of neighbouring posts above the deck with a non-walkable rail', () => {
+	const country = new Country(Function.constant(1))
+	for (const cell of [
+		[-12, -46],
+		[14, -16],
+		[15, 9]
+	] as const) {
+		const parts = Array.map(country.field(cell[0], cell[1]).features, Struct.get('solid'))
+		const posts = Array.filter(parts, part => part.name === 'pier')
+		const rails = Array.filter(parts, part => part.name === 'rail')
+		assert.isAtLeast(posts.length, 6)
+		assert.lengthOf(rails, posts.length - 2)
+		Array.forEach(rails, (beam, index) => {
+			assert.isFalse(beam.stand)
+			const [along, up, across] = beam.axes
+			assert.closeTo(along.dot(up), 0, 1e-9)
+			for (const sign of [-1, 1]) {
+				const post = posts[sign < 0 ? index : index + 2]
+				assert.isDefined(post)
+				const tip = new Vec().sum(beam.centre, along, sign * beam.half.x)
+				assert.closeTo(tip.x, post.centre.x, 1e-8)
+				assert.closeTo(tip.z, post.centre.z, 1e-8)
+				assert.closeTo(tip.y, post.y1 - 0.145, 1e-8)
+			}
+			const from = new Vec().sum(beam.centre, across, -1)
+			const to = new Vec().sum(beam.centre, across, 1)
+			assert.isTrue(new Cut().through(beam, from, to))
+			assert.isFalse(new Cut().through(beam, from.add(up, 0.1), to.add(up, 0.1)))
+		})
 	}
 })
