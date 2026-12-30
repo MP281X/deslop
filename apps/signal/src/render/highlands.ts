@@ -489,8 +489,11 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		if (step !== 1 || d >= 42) return
 		// Submit only rows within the farthest fan's reach. Keep the
 		// original instance index so deck exclusions and seams stay put.
-		const start = larger(0, Math.floor((eye.z - 42 - b) / PITCH))
-		const end = smaller(CELLS, Math.ceil((eye.z + 42 - b) / PITCH))
+		// Subtract the tile origin first so adding the reach in world
+		// coordinates can't round a just-visible row out of the range.
+		const localZ = eye.z - b
+		const start = larger(0, Math.floor((localZ - 42) / PITCH))
+		const end = smaller(CELLS, Math.ceil((localZ + 42) / PITCH))
 		tile.first = start * 26
 		tile.count = Number.decrement((end - start) * 26)
 		const farBand = d < 28 ? grassMid : grassFar
