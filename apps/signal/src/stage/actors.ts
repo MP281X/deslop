@@ -111,12 +111,14 @@ export class Actors {
 				})
 				dressed.time = one.body.time
 				dressed.fade = 0
-				const pose = dressed.drapes.show(shiftOf(one, this.shift), line)
+				const look = ROSTER[one.body.kind.name].look
+				const support = one.body.dead && one.body.kind.foe ? this.cast.points(look) : Option.none<DataView>()
+				const pose = dressed.drapes.show(shiftOf(one, this.shift), line, support)
 				pose.colour = one.colour
 				pose.ink = one.ink
 				pose.light *= 1 - one.ink
 				this.marks(one, pose, farSq)
-				this.cast.write(one.nth, ROSTER[one.body.kind.name].look, pose)
+				this.cast.write(one.nth, look, pose)
 			}
 		}
 		const heroFound = Option.getOrUndefined(hero.current)

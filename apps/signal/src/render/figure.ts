@@ -156,12 +156,14 @@ export class Geometry {
 }
 
 export class FigureModel {
+	readonly points: DataView
 	readonly look: Look
 	readonly full: Geometry
 	slim: Option.Option<Geometry> = Option.none()
 	readonly tex: GPUTexture
 
 	constructor(store: FigureStore, asset: FigureAsset) {
+		this.points = new DataView(asset.mesh.verts.buffer, asset.mesh.verts.byteOffset, asset.mesh.verts.byteLength)
 		this.look = asset.look
 		this.full = new Geometry(store, asset.mesh, asset.look.pack.corners)
 		const compressed = store.device.features.has('texture-compression-astc')

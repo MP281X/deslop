@@ -1,4 +1,4 @@
-import {Array, Effect, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import bandShader from './cast-band.wgsl?raw'
 import paintShader from './cast-paint.wgsl?raw'
@@ -78,6 +78,7 @@ export type CastRenderer = {
 	readonly hide: (nth: number) => void
 	readonly lines: (pass: GPURenderPassEncoder) => void
 	readonly mirror: (pass: GPURenderPassEncoder) => void
+	readonly points: (look: Look) => Option.Option<DataView>
 	readonly read: (nth: number) => Option.Option<FigureSlot>
 	readonly reveal: (pass: GPURenderPassEncoder) => void
 	readonly shadow: (pass: GPURenderPassEncoder) => void
@@ -519,6 +520,7 @@ ${shadowShader}`
 				}
 			})
 		},
+		points: look => pipe(models, MutableHashMap.get(look), Option.map(Struct.get('points'))),
 		read: nth => MutableHashMap.get(slots, nth),
 		// The scenery and other players have written depth, but he has not.
 		// Only fragments farther away than the wall can leave the flat print.
