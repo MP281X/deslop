@@ -11,7 +11,7 @@ import {FIELD_RINGS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
-import {Passage, shoulderOf} from './passage.ts'
+import {Passage, ROPE, shoulderOf} from './passage.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, FRIENDS, RINGS, SPRINT_SPEED} from './wire.ts'
@@ -20,18 +20,14 @@ import {ACTORS, FRIENDS, RINGS, SPRINT_SPEED} from './wire.ts'
 const OUT = 0.045
 // Seconds the rope waits for a friend to finish his blow.
 const PATIENCE = 1.5
-// Metres of rope to a ring and to somebody.
-const ROPE = {least: 3, prey: 18, ring: 22} as const
-// Metres a second at most.
-const TOP = 17
 // Metres a second when he stands again, and full sprint carry off an iron ring.
 const LAST = 3
 // Seconds before ring arrival in which a jump press buffers a lip point-launch vault.
 const LAUNCH_WINDOW = 0.28
 // Metres a second squared until he is that fast, and in a turn: the picture follows him, thrown about less than by a dash.
-const GROWS = 55
+const GROWS = 120
 // Metres a second squared until he stands.
-const BRAKE = 42
+const BRAKE = 100
 // Metres of an arm and a blade, at which he stops before an enemy.
 const ARM = 2.3
 // Metres from him at which a friend stands again.
@@ -44,8 +40,9 @@ const DANGER = 8
 const ROUND = [0, 0.5, -0.5, 1, -1] as const
 const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
-// Metres by which the rope may have become longer between the sign and the throw.
-export const SLACK = 1.5
+
+// Metres a second at most.
+export const HOOK_SPEED = 28
 
 export class Hook {
 	// How far the left arm has gone to the rope, and how far the hook has flown.
@@ -120,6 +117,14 @@ export class Hook {
 	// His rope is out.
 	get taut() {
 		return this.fighter.act.hauls || this.pulls
+	}
+
+	// A friend can take his time; only an enemy delays a queued blow.
+	get closing() {
+		return (
+			this.fighter.act.hauls ||
+			(this.pulls && this.who >= FRIENDS && (!this.out || Option.exists(this.other(this.who), prey => prey.hook.towed)))
+		)
 	}
 
 	// Whom he flies to.
@@ -317,7 +322,7 @@ export class Hook {
 	}
 
 	private draw(prey: Fighter) {
-		if (!this.reaches(this.who, SLACK)) {
+		if (!this.reaches(this.who, ROPE.slack)) {
 			this.slip()
 			return
 		}
@@ -472,7 +477,7 @@ export class Hook {
 
 	// Off the ground, if the way that was shown is still free.
 	private lift() {
-		if (!this.reaches(this.who, SLACK)) {
+		if (!this.reaches(this.who, ROPE.slack)) {
 			this.slip()
 			if (this.fighter.alt > 0) this.fighter.start('leap', {t: 0.3})
 			else this.fighter.stop()
@@ -483,7 +488,7 @@ export class Hook {
 		this.set(this.passage, this.goal)
 		const way = this.spot.difference(this.passage.bend, this.passage.from).unit()
 		const v: Vec = this.fighter.velocity
-		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, TOP)
+		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, HOOK_SPEED)
 		if (this.fighter.alt <= 0) {
 			this.fighter.alt = 0.001
 			this.fighter.tell('jump', this.fighter.place, 1)
@@ -498,7 +503,7 @@ export class Hook {
 				? SPRINT_SPEED
 				: LAST
 		this.speed = smaller(
-			smaller(smaller(TOP, Math.sqrt(GROWS / larger(this.course.tight, 1e-6))), this.speed + GROWS * dt),
+			smaller(smaller(HOOK_SPEED, Math.sqrt(GROWS / larger(this.course.tight, 1e-6))), this.speed + GROWS * dt),
 			Math.sqrt(endSpeed * endSpeed + 2 * BRAKE * larger(0, this.left))
 		)
 		return this.course.move(smaller(this.left, this.speed * dt), this.spot)
@@ -597,9 +602,9 @@ export class Hook {
 			const long = hind ? 0.66 : 0.82
 			foot.hang(dt, {
 				ahead: on * long + (hind ? 0.16 : -0.08),
-				drop: larger(0.08, -this.trail.y * long),
+				drop: larger(hind ? 0.36 : 0.24, -this.trail.y * long),
 				side: foot.side * 0.1 + side * long * 0.8,
-				tilt: lerp(20, 62, clamp(-on)) - (hind ? 14 : 0),
+				tilt: lerp(20, 52, clamp(-on)) - (hind ? 14 : 0),
 				yaw: this.fighter.yaw
 			})
 		}

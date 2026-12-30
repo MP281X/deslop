@@ -47,7 +47,7 @@ export class Course {
 	// So many metres on, and where he is then.
 	move(by: number, out: Vec) {
 		const half = this.share + by / 2 / larger(1e-6, this.slope(this.share).length())
-		this.share += by / larger(1e-6, this.slope(half).length())
+		this.share = by >= this.left ? 1 : this.share + by / larger(1e-6, this.slope(half).length())
 		this.done += by
 		const u = 1 - this.share
 		return out

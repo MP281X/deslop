@@ -9,6 +9,7 @@ import {exactExp, exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import type {Mark} from './frame.ts'
 import type {Friend} from './game.ts'
+import {HOOK_SPEED} from './hook.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, f32, forRange, isFiniteNumber, larger, lerp, smaller, wrap} from './math.ts'
@@ -29,7 +30,7 @@ const MAX_BLEED = 0.014
 // Downward acceleration while airborne (matches body.ts).
 const GRAVITY = 17
 // Known peak speeds of root-motion moves whose displacement is not in velocity.
-const MOVE_SPEED = {dash: 21, hook: 24} as const
+const MOVE_SPEED = {dash: 21, hook: HOOK_SPEED} as const
 
 class Snapshot {
 	tick = -Infinity

@@ -21,11 +21,11 @@ const HALVINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const
 const THRICE = [0, 1, 2] as const
 const SEVEN = [0, 1, 2, 3, 4, 5, 6] as const
 // By speed: how high the foot goes, how far ahead it lands, and in degrees how it rolls off, strikes and trails.
-const LIFT: Curve = [0.05, 0.08, 0.14, 0.23, 0.33, 0.46, 0.52]
+const LIFT: Curve = [0.05, 0.08, 0.14, 0.21, 0.28, 0.34, 0.38]
 const AHEAD: Curve = [0.42, 0.4, 0.38, 0.35, 0.31, 0.3, 0.3]
 const OFF: Curve = [22, 36, 42, 48, 52, 56, 58]
 const STRIKE: Curve = [-8, -15, -10, -4, 0, 4, 4]
-const TRAIL: Curve = [22, 38, 52, 66, 76, 86, 94]
+const TRAIL: Curve = [22, 32, 40, 45, 50, 53, 56]
 // Where each foot stands on guard, the left one ahead or the right one.
 const GUARD_LEFT = [
 	[0.2, 0.34],
@@ -77,7 +77,7 @@ export class Foot {
 	toe = 0
 	readonly toSpeed = new Vec()
 	toYaw = 0
-	trail = 30
+	trail = 30 * RAD
 	readonly turn = new Quat()
 	wide = 1
 	yaw = 0
@@ -143,7 +143,8 @@ export class Foot {
 
 	// On the ground: sole flat, or up on the toe.
 	private bend(tilt: number) {
-		this.tilt = clamp(tilt + this.slope, -68 * RAD, 68 * RAD) - this.slope
+		const limit = 60 * RAD
+		this.tilt = clamp(tilt + this.slope, -limit, limit) - this.slope
 		this.turn.euler(this.yaw, this.tilt + this.slope, this.bank)
 		this.leg.stand(this.body.rig, this)
 	}
@@ -228,8 +229,11 @@ export class Foot {
 	}
 
 	level(slope: number, bank: number, dt: number) {
-		this.bank += (bank - this.bank) * (1 - exactExp(-dt * 24))
-		this.slope += (slope - this.slope) * (1 - exactExp(-dt * 24))
+		// Do not bank the boot against a future tread while it is still trailing.
+		const plant = this.down ? 1 : smooth(this.share, 0.48, 0.85)
+		const follow = 1 - exactExp(-dt * 24)
+		this.bank += (bank * plant - this.bank) * follow
+		this.slope += (slope * plant - this.slope) * follow
 	}
 
 	ask() {
@@ -564,7 +568,7 @@ export class Foot {
 			ahead: hind ? lerp(-0.42, -0.2, low) : lerp(0.3, 0.2, low),
 			drop: lerp(hind ? 0.62 : 0.46, 0.84, falls),
 			side: this.side * 0.09,
-			tilt: hind ? lerp(62, 20, falls) : 8,
+			tilt: hind ? lerp(45, 20, falls) : 8,
 			yaw: this.body.yaw + this.body.twist
 		})
 	}
@@ -731,11 +735,6 @@ export class Foot {
 		this.wanted = larger(this.wanted, this.tilt - 9 * dt)
 		const most = larger(this.wanted, this.tilt + (this.body.act.def.lying ? 20 : 13) * dt)
 		this.toe = 0
-		if (!this.body.act.on && exactHypot(this.slope, this.bank) >= 0.55) {
-			this.tilt = 0
-			this.stand(this.ankle, 0)
-			return
-		}
 		this.stand(this.ankle, this.wanted)
 		for (const _ of SEVEN) {
 			this.bend(this.wanted)
@@ -764,7 +763,7 @@ export class Foot {
 				? 1 + 0.35 * smooth(this.body.waterDepth, 0.04, 0.65) * this.body.envBlend
 				: 1
 		this.ankle.y += (this.height * wadeLift + 0.7 * larger(0, this.to.y - this.ball.y)) * arc
-		const ceiling = hip.y - lerp(0.46, 0.33, smooth(this.gait.pace, 3.5, 6)) * this.body.k
+		const ceiling = hip.y - lerp(0.49, 0.46, smooth(this.gait.pace, 3.5, 6)) * this.body.k
 		if (this.ankle.y > ceiling) this.ankle.y = ceiling + 0.1 * (1 - exactExp((ceiling - this.ankle.y) / 0.1))
 		this.clearHip(hip)
 		const left = wrap(this.toYaw - this.fromYaw)
