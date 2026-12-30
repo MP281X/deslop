@@ -172,7 +172,7 @@ export class Ground {
 		this.spot.set(this.body.place)
 		this.fit.start(0.02, this.body.place.y)
 		for (const radius of RINGS) {
-			const most = 0.1 + 0.8 * radius
+			const most = 0.1 + STEEP * radius
 			for (const way of WAYS) {
 				const x = way[0] * radius
 				const z = way[1] * radius
@@ -848,12 +848,15 @@ export class Ground {
 		)
 		const heel = this.near(spot.x - s * length, spot.z - c * length)
 		const middle = this.near(spot.x - (s * length) / 2, spot.z - (c * length) / 2)
-		const flat = Math.abs(middle - (heel + spot.y) / 2) < 0.025 && Math.abs(heel - spot.y) < 0.2
-		foot.level(flat ? exactAtan2(heel - spot.y, length) : 0, dt)
+		const flat = Math.abs(middle - (heel + spot.y) / 2) < 0.025 && Math.abs(heel - spot.y) <= STEEP * length
+		const pitch = flat ? exactAtan2(heel - spot.y, length) : 0
+		// After pitching about local X, the side grade is measured in the pitched frame.
+		const cross = this.near(spot.x + c * 0.1, spot.z - s * 0.1) - this.near(spot.x - c * 0.1, spot.z + s * 0.1)
+		foot.level(pitch, flat && Math.abs(cross) <= STEEP * 0.2 ? exactAtan2(cross * exactCos(pitch), 0.2) : 0, dt)
 	}
 
 	private rises(spot: Vec, turned: Turned, along: number) {
-		return this.near(spot.x + turned.s * along, spot.z + turned.c * along) > spot.y + 0.06 + 0.8 * Math.abs(along) * 0.5
+		return this.near(spot.x + turned.s * along, spot.z + turned.c * along) > spot.y + 0.06 + STEEP * Math.abs(along)
 	}
 
 	// A riser before the toes or behind the heel: the foot moves on its tread until it is free of both, the toes first.

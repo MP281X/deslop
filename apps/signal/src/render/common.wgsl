@@ -204,13 +204,13 @@ const GRAPHITE=vec3f(.119,.093,.092);
 struct Sheet { @location(0) colour:vec4f, @location(1) marks:vec4f }
 fn finishPaint(c:vec3f,w:vec3f,n:vec3f)->Sheet{
  let d=distance(w,frame.eye.xyz);
- return Sheet(vec4f(c,1.-.45*here),vec4f(n*.5+.5,log2(1.+d)/6.));
+ return Sheet(vec4f(c,1.-.45*here),vec4f(n*.5+.5,log2(1.+d)/10.));
 }
 fn scaleAt(d:f32)->f32{
  return clamp(frame.screen.y/960.,.79,1.66)*(1.12-.38*smoothstep(3.,19.,d));
 }
 fn strengthAt(d:f32)->f32{
- return (1.-.39*smoothstep(5.,22.,d))*(1.-smoothstep(28.,67.,d));
+ return .46+.54/(1.+d*.032);
 }
 // A slow arc, a finer correction and a short return with a lifting point.
 // Phase follows the material or the length of the edge, never the clock.
@@ -253,7 +253,21 @@ fn scumble(q:vec2f,d:f32,dark:f32)->f32{
  let line=saturate(.5-gap/pitch)*(1.-smoothstep(.21,.46,pitch));
  let cluster=smoothstep(.49,.81,dark+.81*(field.r-.5));
  let lift=1.-smoothstep(.33,.51,abs(run)+.11*(rhythm.a-.5));
- return line*mix(h.load,strengthAt(d),.26*dark)*cluster*lift;
+ // Hand off to wider, world-anchored runs before the fine nib aliases.
+ let weight=strengthAt(d);
+ let fine=line*mix(h.load,weight,.26*dark)*cluster*lift;
+ let coarse=smoothstep(.12,.38,pitch);
+ let bank=noise4(q*.062);
+ let tone=smoothstep(.48,.98,dark+.36*(bank.r-.5));
+ let bands=dot(q,vec2f(-.51,.86))+2.7*bank.g;
+ let strokes=noise4(vec2f(dot(q,vec2f(.86,.51))*.85,floor(bands)*7.13));
+ let graphite=smoothstep(.22,.74,strokes.r+.37*(bank.b-.5));
+ let footprint=max(.0001,fwidth(bands));
+ let broad=1.-smoothstep(.04,.10+min(.25,footprint),abs(fract(bands+.28*strokes.g)-.5));
+ let ridge=1.-smoothstep(.022,.074+min(.18,footprint*.125),abs(fract(bands*.125+.19*bank.a)-.5));
+ let marks=mix(broad*graphite,ridge*smoothstep(.32,.68,noise4(q*.16).b),smoothstep(.13,.41,footprint));
+ let wash=mix(marks,.19,smoothstep(1.,3.,footprint));
+ return fine+coarse*weight*tone*(.095+.59*wash);
 }
 fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
  // Cool luminous shadow lift + warm sunlit key, then gentle aerial blue-air perspective.

@@ -21,7 +21,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x18_f5_a2_48] as const
+const RULES = [0x6f_6a_76_93, 0x62_7b_51_e3] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -31,6 +31,8 @@ const APART = 15
 const STEEP = 0.84
 // Metres beyond which nobody is drawn.
 const UNSEEN = 130
+// Outside both the landmark array and the packed country keys.
+const DEV = -1
 // Ticks an announced blow is believed in.
 const BELIEVED = 180
 const NEARBY = {max: 8, min: 0} as const
@@ -182,7 +184,11 @@ export class Game {
 
 	constructor(land: Land) {
 		// Replays share geometry, never mutable weather with the live simulation.
-		this.land = {...land, rain: seconds => larger(land.rain(seconds), this.sky.rain)}
+		this.land = {
+			...land,
+			exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind,
+			rain: seconds => larger(land.rain(seconds), this.sky.rain)
+		}
 		this.m = new Many({land: this.land, seed: 1655})
 		this.friends = Array.makeBy(FRIENDS, () => new Friend(land.start.hero))
 		const measure = new Tape(new Float64Array(0), {loads: false})
@@ -203,27 +209,44 @@ export class Game {
 			return this.place(
 				{
 					x: me.place.x + exactSin(way.yaw) * way.free,
-					y: me.place.y,
+					y: me.place.y + reach,
 					yaw: way.yaw + Math.PI,
 					z: me.place.z + exactCos(way.yaw) * way.free
 				},
 				slot,
-				{max: 8, min: 0}
+				{max: 18, min: 0, mountain: true}
 			)
 		})
 	}
 
+	private replaceable(slot: number) {
+		return this.m.grounds[slot] !== DEV && this.m.ground(slot)?.stays !== false
+	}
+	get canSpawn() {
+		return Array.some(POSTS, slot => this.m.on[slot] !== 1 || this.replaceable(slot))
+	}
 	spawnAhead(sourceSlot: number, name: typeof EnemyName.Type) {
 		const kind = Array.takeWhile(ENEMY_KINDS, one => one.name !== name).length
 		const size = enemyAt(kind).build.k
-		pipe(
-			Array.range(FRIENDS, Number.decrement(ACTORS)),
-			Array.findFirst(slot => this.m.on[slot] !== 1),
-			// Use an out-of-range ground index so admin-spawned foes hunt freely anywhere on the map.
-			Option.map(slot =>
-				this.join(slot, this.placeAhead(slot, sourceSlot, size), {ground: this.land.encounters.length, kind})
+		// A Dev foe has no patrol ground. Never evict another one or a landmark boss.
+		const slot = pipe(
+			POSTS,
+			Array.findFirst(n => this.m.on[n] !== 1),
+			Option.getOrElse(
+				() =>
+					Array.reduce(POSTS, {distance: -1, slot: -1}, (best, n) => {
+						const foe = this.v[n]
+						if (Predicate.isUndefined(foe) || !this.replaceable(n)) return best
+						const distance = Array.reduce(this.here, Infinity, (d, player) => smaller(d, far(player.view, foe)))
+						return distance > best.distance ? {distance, slot: n} : best
+					}).slot
 			)
 		)
+		if (slot < 0) return
+		const spot = this.placeAhead(slot, sourceSlot, size)
+		if (Option.isNone(spot)) return
+		if (this.m.on[slot] === 1) this.leave(slot)
+		this.join(slot, spot, {ground: DEV, kind})
 	}
 
 	read() {
@@ -233,8 +256,8 @@ export class Game {
 	}
 
 	// Flat enough to stand on, nothing stands in the way, and nobody.
-	private open(x: number, z: number, y: number, skip: number) {
-		if (!isFiniteNumber(y) || this.land.water(x, z) > y || this.steep(x, z, y)) return false
+	private open(x: number, z: number, y: number, skip: number, limit = STEEP) {
+		if (!isFiniteNumber(y) || this.land.water(x, z) > y || this.steep(x, z, y, limit)) return false
 		return !this.isBarred(x, z, y) && !this.isTaken(x, z, skip)
 	}
 
@@ -253,8 +276,8 @@ export class Game {
 		return Array.some(this.v, (view, slot) => slot !== skip && view.on && exactHypot(x - view.x, z - view.z) < spacing)
 	}
 
-	private steep(x: number, z: number, y: number) {
-		const most = (this.land.slick(x, z, y) ? 0.65 : STEEP) * 0.6
+	private steep(x: number, z: number, y: number, limit: number) {
+		const most = (this.land.slick(x, z, y) ? 0.65 : limit) * 0.6
 		return !(
 			exactHypot(
 				this.land.floor(x + 0.3, z, y) - this.land.floor(x - 0.3, z, y),
@@ -272,6 +295,7 @@ export class Game {
 			readonly bearing?: number
 			readonly max: number
 			readonly min: number
+			readonly mountain?: boolean
 			readonly peaceful?: boolean
 			readonly safe?: boolean
 		}
@@ -290,7 +314,7 @@ export class Game {
 				spot =>
 					(reach.peaceful !== true || this.isPeaceful(spot)) &&
 					(reach.safe !== true || !this.hasEnemyNear(spot)) &&
-					this.open(x, z, spot.y, slot) &&
+					this.open(x, z, spot.y, slot, reach.mountain === true ? 1.03 : STEEP) &&
 					(reach.accepts?.(spot) ?? true)
 			)
 		})
@@ -607,6 +631,7 @@ export class Game {
 			const foe = this.v[slot]
 			return (
 				Predicate.isNotUndefined(foe) &&
+				this.m.grounds[slot] !== DEV &&
 				!Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < UNSEEN)
 			)
 		})
@@ -768,6 +793,7 @@ export class Game {
 		this.sky.fog = tape.num(this.sky.fog)
 		this.sky.hour = tape.num(this.sky.hour)
 		this.sky.rain = tape.num(this.sky.rain)
+		this.sky.wind = tape.num(this.sky.wind)
 		const mannerIndex = tape.num(
 			pipe(
 				Manner.literals,

@@ -29,6 +29,10 @@ const BASE = {
 	waist: 0.1
 }
 
+// In boot space the shin can lean up to 40 degrees towards the toe.
+const FLEX = (40 * Math.PI) / 180
+const FLEX_PLANE = new Vec(0, exactSin(FLEX), -exactCos(FLEX))
+
 export type Weapon = {
 	readonly balance: number
 	// A hand of iron: it lies in line with the forearm.
@@ -301,8 +305,8 @@ class Hinge {
 	}
 
 	// On the ground, never in it: the joint goes round to one side as far as it must, and keeps that side.
-	lay(wish: Vec, low: number) {
-		if (this.joint.y >= low) {
+	lay(wish: Vec, low: number, normal = UP) {
+		if (this.joint.dot(normal) >= low) {
 			this.side = 0
 			return
 		}
@@ -313,9 +317,9 @@ class Hinge {
 			(this.joint.x - this.from.x) * wish.x +
 			(this.joint.y - this.from.y) * wish.y +
 			(this.joint.z - this.from.z) * wish.z
-		const y = this.joint.y - height * wish.y
-		const a = height * wish.y
-		const c = height * across.y
+		const a = height * wish.dot(normal)
+		const y = this.joint.dot(normal) - a
+		const c = height * across.dot(normal)
 		const radius = exactHypot(a, c)
 		const now = exactAtan2(c, a)
 		const q = (low - y) / (radius === 0 ? 1 : radius)
@@ -685,6 +689,12 @@ export class Leg {
 		this.wish.add(this.cross).add(this.across, share).turn(rig.pelvis.turn)
 		this.knee.bend(this.wish)
 		this.knee.lay(this.wish, 0.055 * s.k + rig.low(this.shin.at))
+		// A steep plant may require the knee to open outward. Solve around
+		// the hip–ankle axis, preserving both segment lengths and the sole normal.
+		if (!rig.lies && this.line.turned(stance.turn, UP).y < 0.86) {
+			const limit = this.across.turned(stance.turn, FLEX_PLANE)
+			this.knee.lay(this.wish, this.foot.at.dot(limit), limit)
+		}
 		this.second.difference(this.foot.at, hip)
 		this.cross.cross(this.wish, this.second).unit()
 		this.line.difference(hip, this.shin.at).unit()

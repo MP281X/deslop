@@ -332,7 +332,7 @@ export abstract class Mind {
 		return this.me.kind.motions[this.order.move]?.bite[0] ?? 0
 	}
 
-	decide() {
+	private reconsider() {
 		if (
 			this.order.active &&
 			(this.me.dead || this.me.hook.towed || !this.table.hunting(this.me.slot, this.order.target) || !this.fights)
@@ -340,7 +340,12 @@ export abstract class Mind {
 			if (!this.me.dead && this.me.act.name === this.order.move && this.me.act.t < this.bitesAt()) this.me.stop()
 			this.cancel()
 		}
-		if (this.me.dead || this.table.manner === 'still') {
+	}
+	decide() {
+		this.reconsider()
+		this.me.guarding = this.table.manner === 'guard' && !this.me.dead
+		if (this.me.guarding && this.me.foe.slot >= 0) this.me.faceTo(this.me.toward)
+		if (this.me.dead || !this.fights) {
 			this.me.want.put(0, 0, 0)
 		} else if (this.me.foe.slot < 0) {
 			this.goHome()

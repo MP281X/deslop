@@ -76,6 +76,7 @@ export class Door {
 		const sky = this.admin?.sky() ?? CLEAR
 		return {
 			benchProgress: Option.map(this.bench, bench => bench.share),
+			canSpawn: this.admin?.canSpawn() ?? false,
 			foeCount: this.admin?.foeCount() ?? 0,
 			foeCounts: pipe(
 				ENEMY_KINDS,
@@ -95,7 +96,8 @@ export class Door {
 			rain: sky.rain,
 			results: this.results,
 			shapes: this.showShapes,
-			undying: this.lastUndying
+			undying: this.lastUndying,
+			wind: sky.wind
 		}
 	}
 
@@ -138,6 +140,9 @@ export class Door {
 					setStance: manner => {
 						this.lastManner = manner
 						this.admin?.adminAction(AdminAction.cases.Stance.make({manner}))
+					},
+					setWind: value => {
+						MutableHashMap.set(this.changes, 'wind', value)
 					},
 					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
 					stopBenchmark: () => {

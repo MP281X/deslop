@@ -171,8 +171,8 @@ export class Pilot {
 	private canDefendAir(word: number) {
 		// Natural walk-off coyote window allows one takeoff jump without granting double jumps.
 		if (word === Word.Jump && this.me.coyote > 0 && this.me.act.name === 'leap') return true
-		// Near-ground plunge: hold dodge for a landing roll-out instead of halting 30 cm off the floor.
-		if (word === Word.Dodge && this.me.vy < -9 && this.me.alt < 0.75 && !this.me.act.def.dash) return false
+		// Once falling hard, buffer the dodge for touchdown instead of braking in mid-air.
+		if (word === Word.Dodge && this.me.vy < -9) return false
 		return word === Word.Dodge && !this.me.airdash
 	}
 

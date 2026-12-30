@@ -627,7 +627,7 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @fragment fn daylight(i:Horizon)->Sheet{
  let r=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),.5,1.);
  let direction=normalize(r.xyz-frame.eye.xyz*r.w);
- let w=frame.eye.xyz+direction*63.;
+ let w=frame.eye.xyz+direction*1023.;
  dome=smoothstep(.02,.67,direction.y);
  return finishPaint(stitch(paintedSky(direction),PAPER,w),w,vec3f(0.));
 }
@@ -660,7 +660,7 @@ struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
  let z=textureLoad(field,xy,0);
  let px=1./frame.screen.xy;
  let data=textureLoad(sheetNormals,xy,0);
- let d=exp2(data.w*6.)-1.;
+ let d=exp2(data.w*10.)-1.;
  let pos=i.pos.xy;
  let paper=noise4(pos*.149);
  let texture=noise4(pos*.47);

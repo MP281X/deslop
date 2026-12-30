@@ -65,7 +65,8 @@ export class Blow {
 		this.dir.put(on.place.x - by.place.x, 0, on.place.z - by.place.z).unit()
 		act.meets(on.slot)
 		by.meant(on)
-		const told = this.shut ? this.knock(met) : this.answer(act, met)
+		const guards = on.guarding && !on.act.on && Math.abs(wrap(exactAtan2(-this.dir.x, -this.dir.z) - on.yaw)) < 1.5
+		const told = this.shut || guards ? this.knock(met) : this.answer(act, met)
 		told.harm = hp - on.hp
 		this.chronicle.between(-1, -1)
 	}

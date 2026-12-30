@@ -245,6 +245,13 @@ export class Bearing {
 	// Of nothing: he stands or walks, never quite still.
 	private rest(dt: number) {
 		this.body.kind.carry.keys.write(this.wish, this.carry)
+		if (this.body.guarding) {
+			this.wish.place.y -= 0.13
+			this.wish.chest.x += 0.24
+			this.wish.grip.y += 0.34
+			this.wish.grip.z += 0.19
+			this.wish.blade.z -= 0.85
+		}
 		const turning = this.carry * smaller(1, Math.abs(this.body.yawSpeed) / 7)
 		this.wish.blade.y += 0.32 * turning
 		this.wish.blade.x += 0.22 * turning

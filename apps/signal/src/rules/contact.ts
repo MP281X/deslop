@@ -492,16 +492,21 @@ export class Contact {
 		const dx = this.way.x / flat
 		const dz = this.way.z / flat
 		const grade = dx * this.body.ground.rail.x + dz * this.body.ground.rail.z
+		// A horizontal metre costs hypot(1, grade) metres along the ascent.
+		const tangent = grade > 0 ? 1 / exactHypot(1, grade) : 1
 		if (this.body.kind.foe) {
-			const share = 1 - 0.15 * smooth(grade, 0.12, 0.5)
+			const share = tangent * (1 - 0.15 * smooth(grade, 0.12, 0.5))
 			this.way.x *= share
 			this.way.z *= share
 			return
 		}
-		if (this.body.envBlend <= 0) return
+
 		const slopeScale =
 			grade >= 0
-				? 1 - (0.15 + 0.1 * this.body.slickness) * smooth(grade, 0.12, 0.5) * this.body.envBlend
+				? 1 -
+					(0.15 + 0.1 * this.body.slickness) *
+						smooth(grade, 0.12, 0.5) *
+						larger(this.body.envBlend, smooth(grade, 0.42, 0.58))
 				: 1 + (0.11 + 0.05 * this.body.slickness) * smooth(-grade, 0.12, 0.5) * this.body.envBlend
 		const waterScale =
 			this.body.waterDepth > 0.04
@@ -515,7 +520,7 @@ export class Contact {
 				this.body.exposure *
 				(0.45 + 0.55 * this.body.windGust) *
 				this.body.envBlend
-		const share = slopeScale * waterScale * windScale
+		const share = tangent * slopeScale * waterScale * (grade > 0 ? smaller(1, windScale) : windScale)
 		this.way.x *= share
 		this.way.z *= share
 	}

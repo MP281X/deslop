@@ -127,6 +127,7 @@ export type FriendsSession = {
 	readonly admin: () => boolean
 	readonly adminAction: (action: AdminAction) => void
 	readonly away: Float64Array
+	readonly canSpawn: () => boolean
 	readonly dry: () => void
 	readonly events: () => readonly WireEvent[]
 	readonly foeCount: () => number
@@ -220,7 +221,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const desired = computeCanvasSize({
 			clientHeight: options.screen.clientHeight,
 			clientWidth: options.screen.clientWidth,
-			dpr: devicePixelRatio,
+			dpr: devicePixelRatio * (isMobile ? 1 : renderScale.current),
 			mobile: isMobile,
 			scale: renderScale.current
 		})
@@ -385,6 +386,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const openingDone = MutableRef.make(false)
 		const uncovered = MutableRef.make(false)
 		const waited = nowMs()
+		const inkWindow = {frames: 0, since: 0}
 		const scaleState = {coolStreak: 0, lastChangedAt: 0, lastCheckedAt: 0}
 
 		function playerHere() {
@@ -495,6 +497,25 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 						: Option.isNone(seated(door.line)) && nowMs() - waited > SEATS
 				})
 				return full
+			},
+			scaleInk(frameStart: number, dt: number) {
+				// Keep desktop native unless sustained graphite work misses the playing floor.
+				// Discard samples from loading and suspended tabs.
+				if (!uncovered.current || door.look.style !== 0 || dt > 250) {
+					renderScale.current = 1
+					inkWindow.frames = 0
+					inkWindow.since = frameStart
+				} else {
+					inkWindow.frames += 1
+					const elapsed = frameStart - inkWindow.since
+					if (elapsed >= 1000) {
+						const rate = (1000 * inkWindow.frames) / elapsed
+						if (rate < 30) renderScale.current = Number.max(MIN_RENDER_SCALE, renderScale.current * 0.85)
+						else if (rate > 52) renderScale.current = Number.min(1, renderScale.current + SCALE_STEP)
+						inkWindow.frames = 0
+						inkWindow.since = frameStart
+					}
+				}
 			}
 		}
 		options.watch.watches(window => {
@@ -626,7 +647,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const batch = frame.history(dt)
 			const happened: readonly WireEvent[] = batch.events
 			const since: number = batch.seconds
-			environment.step(frameStart / 1000, focus, standing, happened, {calm: calm.matches, resumed: batch.resumed})
+			environment.step(frameStart / 1000, focus, standing, happened, {
+				calm: calm.matches,
+				resumed: batch.resumed,
+				wind: focus.sky.wind
+			})
 			const slot = Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot})
 			const punch = accent.punch(happened, slot, frameStart)
 			const eye = new Vec(cam[0], cam[1], cam[2])
@@ -701,6 +726,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const handed = options.watch.hands()
 			options.watch.mark(Step.Draw)
 			frame.finish()
+			if (!isMobile) frame.scaleInk(frameStart, dt)
 			seen.ink = 1 - (colour.style ?? 1)
 			seen.standing = standing
 			const complete = door.benchmark?.submit({
