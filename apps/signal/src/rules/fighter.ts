@@ -690,6 +690,10 @@ export class Fighter extends Body {
 		state: {readonly wasFaceDown: boolean; readonly wasKneeling: boolean; readonly wasLying: boolean}
 	) {
 		if (!this.dead) return {as: this.motionOf(name, blow), t: 0}
+		// Match the back-fall keys while still descending, not just once flat.
+		if (this.act.name === 'fall' && this.act.t < 0.33) {
+			return {as: 'dieback', t: smaller(0.72, 0.2 + this.act.t * 2.2)}
+		}
 		if (state.wasLying) {
 			return state.wasFaceDown ? {as: 'die', t: 0.92} : {as: 'dieback', t: 0.72}
 		}
@@ -716,9 +720,7 @@ export class Fighter extends Body {
 	suffer(blow: Struck) {
 		if (this.dead) return
 		const as = this.reaction(blow)
-		const wasLying =
-			this.act.liesFlat ||
-			(this.act.def.lying && this.act.t >= 0.3 && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k)
+		const wasLying = this.act.liesFlat || (this.act.def.lying && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k)
 		const wasFaceDown = this.act.liesFlat
 		const wasKneeling = this.act.kneels && this.act.halt
 		this.dead = this.hp <= 0

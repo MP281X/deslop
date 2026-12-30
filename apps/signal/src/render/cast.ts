@@ -1,4 +1,4 @@
-import {Array, Effect, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
 import bandShader from './cast-band.wgsl?raw'
 import paintShader from './cast-paint.wgsl?raw'
@@ -59,7 +59,8 @@ export type ActorPose = {
 	light: number
 	// Of an arm that is only drawn: how its line trembles, how much paper is round it, and where its bone is across and ahead.
 	line: Option.Option<readonly [number, number, number, number]>
-	readonly pieces: Float32Array<ArrayBuffer>
+	readonly pieces: Float32Array
+	readonly plane: Float32Array<ArrayBuffer>
 	readonly ribbons: RibbonPose[]
 	soaked: number
 	// Of a sheet: how far it is torn open, a 1, and the seconds its fire has burnt.
@@ -78,7 +79,6 @@ export type CastRenderer = {
 	readonly hide: (nth: number) => void
 	readonly lines: (pass: GPURenderPassEncoder) => void
 	readonly mirror: (pass: GPURenderPassEncoder) => void
-	readonly points: (look: Look) => Option.Option<DataView>
 	readonly read: (nth: number) => Option.Option<FigureSlot>
 	readonly reveal: (pass: GPURenderPassEncoder) => void
 	readonly shadow: (pass: GPURenderPassEncoder) => void
@@ -520,7 +520,6 @@ ${shadowShader}`
 				}
 			})
 		},
-		points: look => pipe(models, MutableHashMap.get(look), Option.map(Struct.get('points'))),
 		read: nth => MutableHashMap.get(slots, nth),
 		// The scenery and other players have written depth, but he has not.
 		// Only fragments farther away than the wall can leave the flat print.

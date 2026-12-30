@@ -27,6 +27,7 @@ export class Paving {
 		light: 0,
 		line: Option.none(),
 		pieces: new Float32Array(BONES * 12),
+		plane: new Float32Array(4),
 		ribbons: [],
 		soaked: 0,
 		tear: Option.none(),

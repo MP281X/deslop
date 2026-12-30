@@ -952,33 +952,35 @@ describe('enemy death grounding on 25-degree slopes', () => {
 		const up = new Vec()
 		for (const kindIdx of Array.range(0, Number.decrement(ENEMY_KINDS.length))) {
 			const kind = ENEMY_KINDS[kindIdx] ?? ENEMY_KINDS[0]
-			const game = new Game(land)
-			game.m.manner = 'still'
-			game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
-			game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: 0, z: 0}), {ground: 0, kind: kindIdx})
-			const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
-			const input = new ActorInput()
-			stepAll(game, ticks(0.25), input)
-			foe.start('fall')
-			stepAll(game, ticks(0.9), input)
-			const pelBefore = perpClearance(foe.rig.pelvis.at)
-			foe.hp = 0
-			foe.suffer({
-				as: Option.none(),
-				dir: new Vec(0, 0, 1),
-				height: 0.3,
-				power: 3.5,
-				share: 1,
-				side: 1,
-				up: 0,
-				wear: 20
-			})
-			forRange(0, ticks(1.5), () => {
-				game.step([input])
-				assert.strictEqual(foe.act.name, 'die')
-				assert.isBelow(perpClearance(foe.rig.pelvis.at), pelBefore + 0.25 * foe.k, `${kind.name} snapped upright`)
-				assert.isBelow(up.turned(foe.rig.chest.turn, UP).y, 0.85, `${kind.name} torso snapped vertical`)
-			})
+			for (const elapsed of [0.15, 0.2, 0.25, 0.29, 0.9]) {
+				const game = new Game(land)
+				game.m.manner = 'still'
+				game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
+				game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: 0, z: 0}), {ground: 0, kind: kindIdx})
+				const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+				const input = new ActorInput()
+				stepAll(game, ticks(0.25), input)
+				foe.start('fall')
+				stepAll(game, ticks(elapsed), input)
+				const pelBefore = perpClearance(foe.rig.pelvis.at)
+				foe.hp = 0
+				foe.suffer({
+					as: Option.none(),
+					dir: new Vec(0, 0, 1),
+					height: 0.3,
+					power: 3.5,
+					share: 1,
+					side: 1,
+					up: 0,
+					wear: 20
+				})
+				forRange(0, ticks(1.5), () => {
+					game.step([input])
+					assert.strictEqual(foe.act.name, 'die')
+					assert.isBelow(perpClearance(foe.rig.pelvis.at), pelBefore + 0.25 * foe.k, `${kind.name} snapped upright`)
+					assert.isBelow(up.turned(foe.rig.chest.turn, UP).y, 0.85, `${kind.name} torso snapped vertical`)
+				})
+			}
 		}
 
 		// A dead enemy pushed into water never triggers returnToLand upright snap.

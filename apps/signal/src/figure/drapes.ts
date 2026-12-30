@@ -100,7 +100,6 @@ export class Drapes {
 	private readonly mantle: Option.Option<Sheet>
 	private readonly parts: readonly Knots[]
 	private readonly ribbons: readonly Ribbon[]
-	private readonly contacts = Array.map(LOOSE, () => new Vec())
 	private readonly rot = new Float32Array(9)
 	private readonly sheetList: readonly Sheet[]
 	private sleep = 0
@@ -138,6 +137,7 @@ export class Drapes {
 			light: 0,
 			line: body.rig.build.weapon.claw ? Option.some(this.drawnLine) : Option.none(),
 			pieces: new Float32Array(LOOSE.length * 12),
+			plane: new Float32Array(4),
 			ribbons,
 			soaked: 0,
 			tear: body.kind.glides ? Option.some(this.tearLine) : Option.none(),
@@ -283,13 +283,17 @@ export class Drapes {
 	}
 
 	// All of it as the look takes it, that far from where the body is.
-	show(
-		shift: {readonly x: number; readonly y: number; readonly z: number},
-		options: {readonly calm: boolean},
-		support = Option.none<DataView>()
-	) {
+	show(shift: {readonly x: number; readonly y: number; readonly z: number}, options: {readonly calm: boolean}) {
 		this.placePieces(shift)
-		Option.map(support, points => this.support(points))
+		if (this.body.dead && this.body.kind.foe) {
+			const normal: Vec = this.body.rig.normal
+			this.pose.plane[0] = normal.x
+			this.pose.plane[1] = normal.y
+			this.pose.plane[2] = normal.z
+			this.pose.plane[3] = this.body.rig.plane + normal.x * shift.x + normal.y * shift.y + normal.z * shift.z
+		} else {
+			this.pose.plane[1] = 0
+		}
 		for (const copy of this.copies) copy.copy(this.pose.pieces, shift)
 		this.pose.light = this.hasCage ? burns(this.body) : 0
 		// The hand that draws starts anew five times a second.
@@ -302,48 +306,6 @@ export class Drapes {
 			this.tearLine[2] = options.calm ? 0 : this.time
 		}
 		return this.pose
-	}
-
-	// Collision capsules miss projecting toes, cuffs and the Door. Test the
-	// same rigid points as the skin pass and move each piece as a whole,
-	// before copying its seams. Never feed a visual correction back to play.
-	private support(points: DataView) {
-		const pieces = this.pose.pieces
-		Array.forEach(this.contacts, contact => {
-			contact.put(0, Infinity, 0)
-		})
-		const point = new Vec()
-		function at(j: number, x: number, y: number, z: number) {
-			return f32(pieces, j) * x + f32(pieces, Number.increment(j)) * y + f32(pieces, j + 2) * z + f32(pieces, j + 3)
-		}
-		const cursor = {i: 0}
-		while (cursor.i < points.byteLength) {
-			const i = cursor.i
-			cursor.i += 24
-			const kind = points.getUint8(i + 21)
-			if (kind >= 2) {
-				const bone = points.getUint8(i + 20)
-				const x = points.getFloat32(i, true)
-				const y = points.getFloat32(i + 4, true)
-				const z = points.getFloat32(i + 8, true)
-				const row = bone * 12
-				point.put(at(row, x, y, z), at(row + 4, x, y, z), at(row + 8, x, y, z))
-				const contact = this.contacts[bone]
-				point.y -= kind === 3 ? 0.033 : 0.005
-				if (
-					Predicate.isNotUndefined(contact) &&
-					point.y - this.body.rig.low(point) < contact.y - this.body.rig.low(contact)
-				) {
-					contact.set(point)
-				}
-			}
-		}
-		Array.forEach(this.contacts, (contact, bone) => {
-			if (contact.y === Infinity) return
-			const y = bone * 12 + 7
-			const floor = this.body.ground.beneath(contact.x, contact.z)
-			pieces[y] = f32(pieces, y) + larger(0, floor - contact.y)
-		})
 	}
 
 	private placePieces(shift: {readonly x: number; readonly y: number; readonly z: number}) {
