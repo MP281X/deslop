@@ -41,7 +41,9 @@ export function ironRing(at: Vec3, to: Vec3): IronRing {
 }
 
 // The rope bites the side that looks at him, just under the top, never the air above or beside it.
-export function gripOn(solid: Solid, out: Vec) {
+export function gripOn(solid: Solid | Vec, out: Vec) {
+	// A cliff has no box: the sampled point already lies on the terrain.
+	if (solid instanceof Vec) return new Vec(solid.x, solid.y + 0.03, solid.z)
 	const [right, , front] = solid.axes
 	const deep =
 		solid.radius > 0

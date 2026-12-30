@@ -433,7 +433,7 @@ export class Input {
 			this.device = 'keys'
 			if (!this.shiftPressed && event.type === 'keydown') {
 				this.shiftPressed = true
-				this.on(Press.Dodge, {at: event.timeStamp, down: true})
+				this.on(Press.Dodge, {at: event.timeStamp, down: true, lost: false})
 			}
 			return
 		}

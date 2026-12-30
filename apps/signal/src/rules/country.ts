@@ -445,7 +445,8 @@ function holds(map: Watershed, cell: Field) {
 			) {
 				return Option.none()
 			}
-			return Option.some({at: new Vec(x, wall.y1 + 0.45, z), out: new Vec(), to: new Vec(x, wall.y1, z)})
+			const out = wall.axes[2]
+			return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
 		}),
 		// A dry lip with a level landing and at least three metres of relief.
 		Array.findFirst([10, 20, 30], dx => {
@@ -455,7 +456,9 @@ function holds(map: Watershed, cell: Field) {
 			return Array.findFirst(AXES, pair => {
 				const [u, v] = pair
 				if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) return Option.none()
-				return Option.some({at: new Vec(x + u, y + 0.45, z + v), out: new Vec(u, 0, v), to: new Vec(x, y, z)})
+				const out = new Vec(u, 0, v)
+				const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
+				return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
 			})
 		})
 	])
@@ -468,9 +471,10 @@ function holds(map: Watershed, cell: Field) {
 		...targets,
 		...Array.map(trees, (tree, k) => {
 			// Stop beside the trunk under a high limb, then vault clear.
-			const x = tree.centre.x + (k === 0 ? 1.35 : -1.35)
+			const out = new Vec(k === 0 ? 1 : -1, 0, 0)
+			const x = tree.centre.x + out.x * 1.35
 			const z: number = tree.centre.z
-			return {at: new Vec(x, tree.y1 - 1.6, z), out: new Vec(), to: new Vec(x, tree.y1 - 3, z)}
+			return {at: gripOn(tree, out), out, to: new Vec(x, tree.y1 - 3, z)}
 		})
 	]
 }

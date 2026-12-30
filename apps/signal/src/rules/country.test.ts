@@ -4,7 +4,7 @@ import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
-import {STEP_HEIGHT, createTestLand} from './land.ts'
+import {STEP_HEIGHT, createTestLand, gripOn} from './land.ts'
 import {forRange} from './math.ts'
 import {Passage} from './passage.ts'
 import {ActorInput, RINGS, RUN, Word} from './wire.ts'
@@ -192,7 +192,7 @@ it('pins each lip between wet pools and keeps the neighbouring banks out of the 
 it.each([
 	{kind: 'cliff', nth: 48, start: 7},
 	{kind: 'birch', nth: 49, start: 14},
-	{kind: 'ruin', nth: 46, start: 23}
+	{kind: 'ruin', nth: 80, start: 1}
 ])('crosses fields on a distant $kind hold without placing iron', example => {
 	const country = new Country(Function.constant(1))
 	const game = new Game(country.land(createTestLand()))
@@ -203,6 +203,14 @@ it.each([
 	assert.lengthOf(Array.dedupe(Array.map(local, Struct.get('nth'))), local.length)
 	const hold = Option.getOrThrow(Array.findFirst(local, item => item.nth === example.nth)).ring
 	assert.isAbove(hero.place.distance(hold.at), 75)
+	if (example.kind === 'cliff') {
+		assert.closeTo(hold.at.y - country.map.read(hold.at.x, hold.at.z, 'bed'), 0.03, 1e-6)
+	} else {
+		const walls = hero.land.near(hold.at.x, hold.at.z, 1)
+		assert.isTrue(
+			Array.some(walls, wall => wall.name === example.kind && gripOn(wall, hold.out).distance(hold.at) < 1e-6)
+		)
+	}
 	const input = new ActorInput()
 	input.word = Word.Hook
 	input.who = RINGS + example.nth
