@@ -60,12 +60,15 @@ fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
 fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f)->f32{
  let level=clamp(log2(max(1.,d*.168)),0.,5.);
  let uv=q*exp2(-floor(level));
- let tone=shade+.13*grit.b+.08*grit.r;
+ // Leave pockets of paper between the leaves, and separate the dark
+ // underside of the timber bridge from the cliff behind it.
+ let leaf=m==8.||m==9.;
+ let lift=select(select(0.,.109,m==5.||m==6.),.19,leaf);
+ let tone=shade+.13*grit.b+.08*grit.r-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
  var density=hatch(uv,tone,grit.g);
  if(fract(level)>.56){density=mix(density,hatch(uv*.5,tone,grit.g),smoothstep(.56,1.,fract(level)));}
- let leaf=m==8.||m==9.;
- let core=select(.919,.847,leaf);
+ let core=select(.919,.784,leaf);
  density=max(density,smoothstep(core-.018,core+.018,tone+.063*grit.a));
  if(m==17.||m==18.||m==19.||m==20.){
   density*=smoothstep(-.02,.16,grit.r);
