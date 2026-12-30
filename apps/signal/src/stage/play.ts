@@ -406,6 +406,25 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			{signal: yield* Effect.abortSignal}
 		)
 		const frame = {
+			adaptScale(frameStart: number) {
+				const adjusted = stepAdaptiveScale({
+					coolStreak: scaleState.coolStreak,
+					drift: options.watch.yardstickDrift,
+					enabled: isMobile && uncovered.current,
+					gpuMs: options.watch.chipCost >= 0 ? options.watch.chipCost : options.watch.graphics,
+					lastChangedAt: scaleState.lastChangedAt,
+					lastCheckedAt: scaleState.lastCheckedAt,
+					now: frameStart,
+					scale: renderScale.current
+				})
+				scaleState.coolStreak = adjusted.coolStreak
+				scaleState.lastCheckedAt = adjusted.lastCheckedAt
+				if (adjusted.changed) {
+					renderScale.current = adjusted.scale
+					scaleState.lastChangedAt = frameStart
+					syncSize({immediate: false})
+				}
+			},
 			begin(frameStart: number, dt: number) {
 				sheet.picture(world.hands.edges, frameStart, dt, {device: world.hands.device, shown: options.watch.shown})
 				world.hands.menuBottom = sheet.low
@@ -563,23 +582,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const frameStart = nowMs()
 			const dt = frameStart - lastMs.current
 			lastMs.current = frameStart
-			const adjusted = stepAdaptiveScale({
-				coolStreak: scaleState.coolStreak,
-				drift: options.watch.yardstickDrift,
-				enabled: isMobile && uncovered.current,
-				gpuMs: options.watch.chipCost >= 0 ? options.watch.chipCost : options.watch.graphics,
-				lastChangedAt: scaleState.lastChangedAt,
-				lastCheckedAt: scaleState.lastCheckedAt,
-				now: frameStart,
-				scale: renderScale.current
-			})
-			scaleState.coolStreak = adjusted.coolStreak
-			scaleState.lastCheckedAt = adjusted.lastCheckedAt
-			if (adjusted.changed) {
-				renderScale.current = adjusted.scale
-				scaleState.lastChangedAt = frameStart
-				syncSize({immediate: false})
-			}
+			frame.adaptScale(frameStart)
 
 			options.watch.begin(performance.now())
 			door.watch(frameStart)

@@ -143,7 +143,12 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	const crag = fold * spine
 	const rock = fold * (spine * (53 + rib * rib * 24 - gully * 8) + knoll * 12 + grit * 2.1)
 	const ledge = crag > 0.03 ? noise(p.a, p.b * 0.47, 4.8, seed + 25) * smooth(crag, 0.03, 0.55) * 1.12 : 0
-	const relief = p.continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(p.u, p.v, 6, seed + 14) * 0.21 + ledge
+	// Resistant beds crop out along the tilted spine. The tilt and
+	// fractured ribs keep terraces local to a face, never a global contour.
+	const summit = p.continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(p.u, p.v, 6, seed + 14) * 0.21 + ledge
+	const bedding = (summit + p.a * 0.12 + rib * 7 + knoll * 14) / 9
+	const layer = bedding - Math.floor(bedding)
+	const relief = summit + smooth(crag, 0.09, 0.64) * (5.4 * (smooth(layer, 0.34, 0.61) - layer) - 6 * gully * gully)
 	const shoreward = smooth(p.continent, -4, 8)
 	const low = lerp(relief, floor, shoreward)
 	const wall = smooth(valley, width + 1.55 + 2.42 * larger(rimRock, gorgeWall), width + 27 + knoll * 7 - 10 * reach)

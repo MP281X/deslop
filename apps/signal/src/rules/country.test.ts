@@ -160,3 +160,25 @@ it('lands on the same bank after decoding a throw and regenerating the field', (
 	assert.isFalse(me.hook.fixed)
 	assert.isBelow(me.place.distance(right.to), 0.04)
 })
+
+it('pins each lip between wet pools and keeps the neighbouring banks out of the fall', () => {
+	const country = new Country(Function.constant(1))
+	const count = {drops: 0}
+	for (const i of Array.range(-16, 15)) {
+		forRange(-16, 16, j => {
+			const site = country.map.gorgeAt(i * 120, j * 120)
+			if (Predicate.isUndefined(site)) return
+			count.drops += 1
+			const levels = Array.map([-2, 2], r => {
+				const x = site.x + site.dx * r
+				const z = site.z + site.dz * r
+				const water = country.map.read(x, z, 'water')
+				assert.isAbove(water, country.map.read(x, z, 'bed'))
+				assert.strictEqual(country.map.read(x - site.dz * 7, z + site.dx * 7, 'fall'), 0)
+				return water
+			})
+			assert.closeTo((levels[1] ?? 0) - (levels[0] ?? 0), site.drop, 1e-6)
+		})
+	}
+	assert.isAbove(count.drops, 10)
+})
