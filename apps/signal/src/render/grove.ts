@@ -82,6 +82,8 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		bed: get('bed'),
 		birchLeaf: get('birch_leaf'),
 		birchWood: get('birch_wood'),
+		buttress: get('buttress'),
+		cantilever: get('cantilever'),
 		chalet: get('chalet'),
 		column: get('column'),
 		destroy() {
@@ -101,6 +103,8 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		rockB: get('rock_b'),
 		ruin: get('ruin'),
 		stele: get('stele'),
+		strata: get('strata'),
+		talus: get('talus'),
 		tower: get('tower')
 	}
 }

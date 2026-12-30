@@ -9,7 +9,7 @@ const BYTE = 256
 const SHORT = 65_536
 export const HZ = 120
 export const FRIENDS = 32
-export const ENEMIES = 4
+export const ENEMIES = 10
 // Cloaks that are told apart at a glance.
 export const COLOURS = 8
 // Steps between two packets, and steps a packet repeats: a lost one is made up for by the next.

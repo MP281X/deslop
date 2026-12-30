@@ -28,7 +28,7 @@ it('seats each course on a dry court, with a matching drawing and an open arch',
 			for (const wall of field.walls) {
 				assert.isTrue(
 					Array.some(
-						field.features,
+						[...field.features, ...field.cliffs],
 						item => item.solid.name === wall.name && item.solid.covers(wall.centre.x, wall.centre.z)
 					)
 				)

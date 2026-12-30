@@ -59,17 +59,21 @@ export function buildings(site: Site, map: Watershed) {
 		return [...features, hoop(site, map, -1), hoop(site, map, 1)]
 	}
 	if (site.kind === 'aqueduct') {
+		put('tower', -8, 7, [6, 21 + site.seed * 8, 6])
 		for (const x of [-12, -4, 4, 12]) put('pier', x, -4, [1.8, 9, 2])
 		for (const x of [-8, 0, 8]) put('arcade', x, -4, [8, 13, 2], yaw, 9)
 		put('pier', 10, 7, [2, 4.4, 2])
 		lights(4, 2.4)
 	} else if (site.kind === 'tower') {
-		put('tower', -7, -7, [6.6, 18 + site.seed * 9, 6.6])
+		put('tower', -7, -7, [6.6, 21 + site.seed * 9, 6.6])
 		put('abbey', 7, -7, [5.6, 7.5, 5])
+		put('pier', -8, 6, [2.1, 8, 2])
+		put('pier', 8, 6, [2.1, 8, 2])
+		put('stele', -11, 9, [1.6, 13, 1.6])
 		lights(4, 3)
 	} else {
 		const house = site.kind === 'town' ? 'abbey' : 'chalet'
-		put('tower', -8, -7, [5.6, 12 + site.seed * 6, 5.6])
+		put('tower', -8, -7, [5.6, 20 + site.seed * 9, 5.6])
 		put(house, 7, -7, [6, 8 + site.seed * 2, 5.8], yaw - 0.15)
 		put(house, 8, 5, [6.6, 6.5, 6], yaw + 0.13)
 		put(house, -9, 6, [5, 5.8, 5.5], yaw - 0.24)

@@ -13,7 +13,7 @@ import {Slab} from './slab.ts'
 import {makeBox} from './solid.ts'
 import {Quat, UP, Vec} from './vector.ts'
 import {WIND_UNIT} from './weather.ts'
-import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
+import {ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 
@@ -635,15 +635,15 @@ describe('five physical surfaces and combat-neutral fade', () => {
 		assert.strictEqual(dropFrom(18, {undying: true}).hp, 1)
 	})
 
-	it('keeps a Dev foe after replacing the farthest of four wild foes on a steep slope', () => {
+	it('keeps a Dev foe after replacing the farthest of full wild foes on a steep slope', () => {
 		const game = spawnHero(flatLand({floor: (_x, z) => 0.95 * z, ground: (_x, z) => 0.95 * z})).game
-		forRange(0, 4, i => {
+		forRange(0, ENEMIES, i => {
 			game.join(FRIENDS + i, Option.some({...ORIGIN, x: 140 + i * 10}), {ground: 2 + i, kind: 0})
 		})
 		game.spawnAhead(0, 'first')
-		assert.strictEqual(game.m.grounds[FRIENDS + 3], -1)
-		assert.strictEqual(game.m.grounds[FRIENDS + 2], 4)
-		const foe = Option.getOrThrow(game.m.fighter(FRIENDS + 3))
+		assert.strictEqual(game.m.grounds[FRIENDS + Number.decrement(ENEMIES)], -1)
+		assert.strictEqual(game.m.grounds[FRIENDS + ENEMIES - 2], ENEMIES)
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS + Number.decrement(ENEMIES)))
 		assert.isBelow(exactHypot(foe.place.x, foe.place.z), 10)
 		game.m.manner = 'guard'
 		stepAll(game, HZ)

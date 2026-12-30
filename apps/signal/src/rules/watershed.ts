@@ -169,13 +169,22 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	// Resistant beds crop out along the tilted spine. The tilt and
 	// fractured ribs keep terraces local to a face, never a global contour.
 	const summit = p.continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(p.u, p.v, 6, seed + 14) * 0.21 + ledge
-	const bedding = (summit + p.a * 0.12 + rib * 7 + knoll * 14) / 9
-	const layer = bedding - Math.floor(bedding)
-	const relief = summit + smooth(crag, 0.09, 0.64) * (5.4 * (smooth(layer, 0.34, 0.61) - layer) - 6 * gully * gully)
+	// Cut tributaries before exposing the beds. Soft rock washes out in
+	// the gullies and accumulates in a broad ramp at the foot of the wall.
+	const channel = 1 - smooth(gully, 0.015, 0.28)
+	const relief = summit - channel * (3 + 8 * rib) * smooth(crag, 0.02, 0.48)
 	const shoreward = smooth(p.continent, -4, 8)
 	const low = lerp(relief, floor, shoreward)
 	const wall = smooth(valley, width + 1.55 + 2.42 * larger(rimRock, gorgeWall), width + 27 + knoll * 7 - 10 * reach)
-	const height = lerp(low, lerp(relief, larger(relief, stream + 1.6), reach), wall)
+	const flank = lerp(low, lerp(relief, larger(relief, stream + 1.6), reach), wall)
+	// Apply the bedding *after* cutting the valley. Otherwise the river
+	// interpolation stretches every flat cap back into a single smooth ramp.
+	const bedrock = (flank + p.a * 0.044 - p.b * 0.032 + knoll * 2) / 7.6
+	const fraction = bedrock - Math.floor(bedrock)
+	const step = smooth(fraction, 0.39, 0.61) - fraction
+	const apron = smooth(flank - stream, 2.4, 8.5)
+	const exposed = larger(smooth(crag, 0.045, 0.36), smooth(relief - low, 9, 36) * (1 - smooth(wall, 0.78, 1)))
+	const height = flank + 7.6 * step * apron * exposed * (1 - reach) * (0.97 - 0.31 * channel)
 	const join = smooth(rim, 24, 78)
 	const meadow = 1.1 + 0.055 * (rim - 20) + knoll * 0.7 + grit * 0.28
 	const bank = rim >= 28 ? meadow : lerp(shore(x, z), meadow, smooth(rim, 20, 28))
@@ -397,6 +406,66 @@ export class Watershed {
 		return sample(i, j, this.seed, this.shore, this.gorgeAt(i * PITCH, j * PITCH))
 	}
 
+	// A staggered watch line: diagonally adjacent fields are 56.6 m
+	// apart. Pick a dry shelf before grading it; never dam a channel.
+	private readonly stations: {readonly at: Option.Option<Waypoint>; readonly i: number; readonly j: number}[] = []
+	// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- Break the mutual inference cycle with station (TS7023).
+	private gap(i: number, j: number): boolean {
+		// Only the intervening fields consult neighbours, so the survey
+		// terminates even across cache eviction and negative coordinates.
+		if ((i + j) % 2 === 0) return true
+		return (
+			Array.countBy(
+				[
+					[1, 0],
+					[-1, 0],
+					[0, 1],
+					[0, -1]
+				] as const,
+				shift => {
+					const a = i + shift[0]
+					const b = j + shift[1]
+					return (
+						this.district(Math.floor(a / 4), Math.floor(b / 4))?.key !== fieldKey(a, b) &&
+						Predicate.isUndefined(this.station(a, b))
+					)
+				}
+			) >= 2
+		)
+	}
+	station(i: number, j: number) {
+		const key = ((i * 43 + j) % 2048) + 2048
+		const known = this.stations[key]
+		if (known?.i === i && known.j === j) return Option.getOrUndefined(known.at)
+		const x = i * FIELD + 20
+		const z = j * FIELD + 20
+		const site = this.district(Math.floor(i / 4), Math.floor(j / 4))
+		const at =
+			site?.key === fieldKey(i, j) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)
+				? Option.none<Waypoint>()
+				: Array.findFirst(Array.range(0, 20), k => {
+						const radius = k < 5 ? 4 : 10
+						const u = x + radius * Number.decrement(2 * scatter(i, j, this.seed + 1200 + k))
+						const v = z + radius * Number.decrement(2 * scatter(i, j, this.seed + 1300 + k))
+						const fall = this.gorgeAt(u, v)
+						if (Predicate.isNotUndefined(fall) && exactHypot(u - fall.x, v - fall.z) < 19) return Option.none()
+						const a = Math.floor(u / PITCH)
+						const b = Math.floor(v / PITCH)
+						const p = this.raw(a, b)
+						if (p.bed < p.water + 0.55) return Option.none()
+						return Array.every([-5, 5], dx =>
+							Array.every([-5, 5], dz => {
+								const q = this.raw(a + dx, b + dz)
+								return Math.abs(p.bed - q.bed) < (k < 4 ? 3 : 8) && q.bed > q.water + 0.18 && p.bed > q.water + 0.42
+							})
+						)
+							? Option.some({x: u, y: p.bed, z: v})
+							: Option.none()
+					})
+		this.stations[key] = {at, i, j}
+		return Option.getOrUndefined(at)
+	}
+
 	readonly seed: number
 	private readonly shore: Shore
 	private readonly reaches: ReturnType<typeof gorge>[] = []
@@ -414,6 +483,14 @@ export class Watershed {
 		this.reaches[slot] = reach
 		return reach.site
 	}
+	private gradeStation(x: number, z: number, node: ReturnType<typeof sample>) {
+		const station = this.station(Math.floor(x / FIELD), Math.floor(z / FIELD))
+		if (Predicate.isNotUndefined(station) && node.bed > node.water + 0.12) {
+			const r = exactHypot(x - station.x, z - station.z)
+			if (r < 9) return lerp(station.y, node.bed, smooth(r, 5.6, 9))
+		}
+		return node.bed
+	}
 	// No location is a cache key by itself. A collision, eviction or a teleport
 	// can only cost another evaluation, never return somebody else's terrain.
 	node(i: number, j: number) {
@@ -428,6 +505,7 @@ export class Watershed {
 		// Grade the actual bed through the pass, leaving the plunge and
 		// Lagoon shore alone. Shallow stone fords, never elevated decks.
 		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0) {
+			fresh.bed = this.gradeStation(x, z, fresh)
 			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
 			if (road.d < 25) {
 				const height = larger(fresh.water - 0.06, road.y)

@@ -4,6 +4,7 @@ import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
 
+import {BEDS} from '#rules/cliffs.ts'
 import type {Country, Feature} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {KIT} from '#rules/sites.ts'
@@ -294,77 +295,6 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 	}
 }
 
-// Stagger courses into the existing walls, not across the stream or
-// grapple landing. The shelf under each stack stays the collision mesh.
-function ledges(
-	buckets: PropBuckets,
-	site: {
-		readonly drop: number
-		readonly dx: number
-		readonly dz: number
-		readonly level: number
-		readonly x: number
-		readonly z: number
-	},
-	options: {readonly near: boolean}
-) {
-	const floor = site.level - site.drop * 0.5
-	for (const sign of [-1, 1]) {
-		forRange(0, 5, column => {
-			const key = Number.increment(column) * sign
-			const seed = scatter(Math.floor(site.x), key, Math.floor(site.z))
-			const bank = sign * (2.54 + column * 1.67 + 0.34 * seed)
-			const top = site.drop + 1.5 + seed * 1.25
-			const rows = Math.ceil(top / (0.69 + 0.38 * seed))
-			forRange(0, rows, row => {
-				const j = scatter(key, row, Math.floor(site.z))
-				const across = bank + sign * (0.73 * j + row * 0.026)
-				const along = -1.08 + row * 0.077 + 0.88 * j - 0.81 * seed
-				const height = top / rows
-				const angle = Math.atan2(site.dx, -site.dz) + 0.74 * (j - 0.5)
-				buckets.bed.add(
-					[
-						site.x + site.dx * along - site.dz * across,
-						floor + (row - 0.19) * height,
-						site.z + site.dz * along + site.dx * across,
-						2,
-						1.02 + j * 0.69,
-						height * (1.05 + 0.38 * j),
-						0.94 + j * 0.36,
-						j,
-						Math.cos(angle),
-						Math.sin(angle),
-						0,
-						0
-					],
-					options
-				)
-			})
-			// Water-worn cores break up the last course at the plunge pool.
-			const along = -1.52 - 1.42 * seed
-			const across = sign * (1.39 + 0.68 * column + 0.46 * seed)
-			const size = 0.49 + 0.46 * seed
-			buckets.rockB.add(
-				[
-					site.x + site.dx * along - site.dz * across,
-					floor - 0.13,
-					site.z + site.dz * along + site.dx * across,
-					2,
-					size,
-					0.36 + seed,
-					size * 0.89,
-					seed,
-					Math.cos(key),
-					Math.sin(key),
-					0,
-					0
-				],
-				options
-			)
-		})
-	}
-}
-
 // The recessed limestone buttresses flanking the Lagoon curtain.
 function limestone(bucket: PropBucket) {
 	for (const shelf of [
@@ -574,37 +504,37 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		rockB: new PropBucket(engine),
 		ruin: new PropBucket(engine)
 	}
-	const masonry = Array.map(KIT.literals, (name, k) => ({
+	const masonry = Array.map([...KIT.literals, ...BEDS.literals], (name, k) => ({
 		bucket: new PropBucket(engine),
 		kind: 8 + k,
 		mesh: grove[name],
 		name
 	}))
 	const allBuckets = [...Record.values(buckets), ...Array.map(masonry, Struct.get('bucket'))]
+	// One fixed bucket and at most one draw per quarry cut, independent
+	// of how many panels of a gorge are visible. No per-piece kit scan.
+	const parts = Record.fromIterableBy(masonry, Struct.get('name'))
 	function addMasonry(item: Feature, options: {readonly lit: boolean; readonly near: boolean}) {
-		const s = item.solid
-		pipe(
-			masonry,
-			Array.findFirst(p => p.name === s.name),
-			Option.map(p =>
-				p.bucket.add(
-					[
-						s.centre.x,
-						s.y0,
-						s.centre.z,
-						p.kind,
-						2 * s.half.x,
-						2 * s.half.y,
-						2 * s.half.z,
-						item.seed,
-						s.axes[0].x,
-						s.axes[0].z,
-						country.map.read(s.centre.x, s.centre.z, 'snow'),
-						options.lit ? 1 : 0
-					],
-					options
-				)
-			)
+		const part = Option.getOrUndefined(Record.get(parts, item.solid.name))
+		if (Predicate.isUndefined(part)) return
+		part.bucket.add(
+			[
+				item.solid.centre.x,
+				item.solid.y0,
+				item.solid.centre.z,
+				part.kind,
+				2 * item.solid.half.x,
+				2 * item.solid.half.y,
+				2 * item.solid.half.z,
+				item.seed,
+				item.solid.axes[0].x,
+				item.solid.axes[0].z,
+				item.solid.polygon
+					? smooth(item.solid.y1, 53, 67)
+					: country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'),
+				options.lit ? 1 : 0
+			],
+			options
 		)
 	}
 	const wind = new GuidingWind()
@@ -869,9 +799,23 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 					return
 				}
 				const field = country.field(a, b)
-				const site = country.map.gorgeAt(a * FIELD + 20, b * FIELD + 20)
-				if (Predicate.isNotUndefined(site) && Math.floor(site.x / FIELD) === a && Math.floor(site.z / FIELD) === b) {
-					ledges(buckets, site, {near})
+				if (d < 156) {
+					// Beyond the shadow band retain the silhouette, not the
+					// small fractures and scree hidden against the parent wall.
+					Array.forEach(field.cliffs, piece => {
+						if (
+							near ||
+							((piece.solid.name === 'buttress' || piece.solid.name === 'cantilever') &&
+								visible(piece.solid.centre.x, piece.solid.centre.z, piece.solid.far))
+						) {
+							addMasonry(piece, {lit: false, near})
+						}
+					})
+					if (near) {
+						Option.map(field.ledge, ring =>
+							buckets.ring.add([ring.at.x, ring.at.y, ring.at.z, 7, 1, 1, 1, 0, ring.out.z, -ring.out.x, 0, 0], {near})
+						)
+					}
 				}
 				// Gate piers come in pairs on either bank, straddling a walkable
 				// causeway. The separate arch springs from the existing capitals.
@@ -901,8 +845,11 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				})
 
 				for (const item of field.features) {
-					if (Predicate.isUndefined(field.site) && item.solid.name === 'lantern') addMasonry(item, {lit: true, near})
-					addSolidInstance(buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'), {near})
+					if (Predicate.isUndefined(field.site) && item.solid.name === 'stele') {
+						if (d < 145) addMasonry(item, {lit: true, near})
+					} else {
+						addSolidInstance(buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'), {near})
+					}
 				}
 			})
 			// Emit directly from the same wet vertices that paint the impact foam.

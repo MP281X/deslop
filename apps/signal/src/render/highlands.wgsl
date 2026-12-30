@@ -186,7 +186,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
   }
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
- if(alpine>43.||i.climate.y>.5){
+ if(n.y<.85||alpine>43.||i.climate.y>.5){
   return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)));
  }
  let wash=smoothN(p*.72)+.46*smoothN(p*3.1)+.26*paperNoise(p*9.);
@@ -377,6 +377,12 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  let w=i.w;
  let n=normalize(i.n)*sign(dot(i.n,frame.eye.xyz-w));
  if(i.kind>=8.){
+  if(i.kind>=16.){
+   let d=distance(frame.eye.xyz,w);
+   var face=outcrop(w,n,d,saturate(i.snow-1.));
+   face.detail.r=max(face.detail.r,(1.-saturate(i.shade))*.78);
+   return face;
+  }
   let tag=round(i.extra.y);
   let litBucket=floor(i.snow*.25);
   let lit=litBucket/255.;

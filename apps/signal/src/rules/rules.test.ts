@@ -581,7 +581,7 @@ describe('meeting in the square', () => {
 			game.encounter()
 		}
 		const kept = pipe(game.m.grounds, Array.fromIterable, Array.drop(FRIENDS), Array.sort(Number.Order))
-		assert.deepStrictEqual(kept, [1, 2, 3, 4])
+		assert.deepStrictEqual(kept, Array.range(1, ENEMIES))
 	})
 })
 

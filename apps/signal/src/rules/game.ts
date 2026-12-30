@@ -15,13 +15,18 @@ import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {visible} from './terrain.ts'
 import {Vec} from './vector.ts'
+import type {Site} from './watershed.ts'
 import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x62_7b_51_ea] as const
+const RULES = [0x6f_6a_76_93, 0x62_7b_51_e8] as const
+
+// Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace) and minimum major-district garrison.
+const COURT = 12.6
+const DISTRICT_MIN = 8
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -447,10 +452,9 @@ export class Game {
 				this.open(spot.x, spot.z, spot.y, slot) &&
 				Array.isReadonlyArrayEmpty(this.land.near(spot.x, spot.z, 1.8))
 		)
-		return this.join(
-			slot,
-			Option.orElse(start ?? Option.none(), () => this.threshold(slot))
-		)
+		// Only the Lagoon has a fixed threshold. Never silently relocate a
+		// Highland arrival to the cove when its surveyed approach is busy.
+		return this.join(slot, start ?? this.threshold(slot))
 	}
 	// Where all begin, away from an enemy who strayed there. In a land without grounds one waits there.
 	private threshold(slot: number) {
@@ -648,10 +652,14 @@ export class Game {
 		})
 		for (const player of players) {
 			country.watch(player.view.x, player.view.z, (fight, key) => {
-				if (
-					!this.cleared(key) &&
+				if (this.cleared(key) || !Array.isArrayEmpty(this.keepers(key))) return
+				const site = country.site(key)
+				if (Predicate.isNotUndefined(site) && site.kind !== 'shrine') {
+					// Muster before the approach comes into aggro range. Even a
+					// direct landing inside the court has open sentry positions.
+					if (far(player.view, fight.at) < fight.radius + 8) this.postDistrict(fight, site, players)
+				} else if (
 					far(player.view, fight.at) < fight.radius + 2 &&
-					Array.isArrayEmpty(this.keepers(key)) &&
 					!Array.some(players, nearby => far(nearby.view, fight.at) < 8)
 				) {
 					this.post(fight, key)
@@ -691,22 +699,94 @@ export class Game {
 		}
 	}
 
-	private post(fight: Encounter, ground: number) {
+	private claimSlot(fill: (slot: number) => void) {
 		pipe(
 			Array.findFirst(POSTS, slot => this.v[slot]?.on !== true),
 			Option.orElse(() => this.unwatched()),
 			Option.map(slot => {
 				if (this.v[slot]?.on === true) this.leave(slot)
-				const d = fight.sand || (ground >= 2 && Option.isSome(this.land.country)) ? 0 : 2.5
-				const spot = {
-					...fight.at,
-					x: fight.at.x + exactSin(fight.at.yaw) * d,
-					z: fight.at.z + exactCos(fight.at.yaw) * d
-				}
-				const at = this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot)
-				this.join(slot, at, {ground, kind: fight.kind})
+				fill(slot)
 			})
 		)
+	}
+
+	// Deterministic open placements across a major district's flat +/-13 m court, avoiding buildings and crowding.
+	private districtSpots(site: Site, home: SpawnPoint, count: number, players: Game['here'], skip = ACTORS) {
+		const walls = Array.filter(
+			this.land.near(site.x, site.z, COURT + 3),
+			solid => solid.y1 > site.y && solid.y0 <= site.y + 2.2
+		)
+		const way = this.way
+		function freeOfWalls(x: number, z: number, y: number, clearance: number) {
+			return !Array.some(
+				walls,
+				solid =>
+					solid.beside(x, z, clearance) &&
+					(solid.away(x, z, way).d < clearance || solid.gap(x, Number.increment(y), z, way).d < clearance)
+			)
+		}
+		const homeY = this.land.floor(home.x, home.z, site.y)
+		const initial: readonly SpawnPoint[] =
+			isFiniteNumber(homeY) &&
+			Math.abs(homeY - site.y) <= 0.08 &&
+			this.land.water(home.x, home.z) <= homeY &&
+			freeOfWalls(home.x, home.z, homeY, BODY_RADIUS) &&
+			!this.isTaken(home.x, home.z, skip) &&
+			!Array.some(players, one => exactHypot(home.x - one.view.x, home.z - one.view.z) < 8)
+				? [{...home, y: homeY}]
+				: []
+		const u0 = (site.seed * 13.7) % 1
+		const v0 = (site.seed * 29.3) % 1
+		// R2 low-discrepancy sequence across the flat square, relaxing clearances only if a crowded court needs fallback.
+		const candidates = Array.range(1, 96)
+		const spots = Array.fromIterable(initial)
+		for (const pass of [
+			{clearance: 1, gap: 3, playerGap: 8},
+			{clearance: 0.65, gap: 2, playerGap: 4.5},
+			{clearance: 0.45, gap: 1.4, playerGap: 2.5}
+		] as const) {
+			if (spots.length >= count) break
+			for (const nth of candidates) {
+				if (spots.length >= count) break
+				const u = (u0 + nth * 0.7548776662466927) % 1
+				const v = (v0 + nth * 0.5698402909980532) % 1
+				const x = site.x + Number.decrement(u * 2) * COURT
+				const z = site.z + Number.decrement(v * 2) * COURT
+				const y = this.land.floor(x, z, site.y)
+				if (
+					isFiniteNumber(y) &&
+					Math.abs(y - site.y) <= 0.08 &&
+					this.land.water(x, z) <= y &&
+					!this.steep(x, z, y, STEEP) &&
+					freeOfWalls(x, z, y, pass.clearance) &&
+					!this.isTaken(x, z, skip) &&
+					!Array.some(spots, placed => exactHypot(x - placed.x, z - placed.z) < pass.gap) &&
+					!Array.some(players, one => exactHypot(x - one.view.x, z - one.view.z) < pass.playerGap)
+				) {
+					spots[spots.length] = {x, y, yaw: exactAtan2(x - site.x, z - site.z), z}
+				}
+			}
+		}
+		return spots
+	}
+
+	private postDistrict(fight: Encounter, site: Site, players: Game['here']) {
+		const count = clamp(DISTRICT_MIN + Math.floor(site.seed * 3), DISTRICT_MIN, ENEMIES)
+		const step = site.seed < 0.5 ? 1 : 3
+		Array.forEach(this.districtSpots(site, fight.at, count, players), (spot, index) => {
+			this.claimSlot(slot => {
+				this.join(slot, Option.some(spot), {ground: site.key, kind: (fight.kind + index * step) % 4})
+			})
+		})
+	}
+
+	private post(fight: Encounter, ground: number) {
+		this.claimSlot(slot => {
+			const d = fight.sand || (ground >= 2 && Option.isSome(this.land.country)) ? 0 : 2.5
+			const spot = {...fight.at, x: fight.at.x + exactSin(fight.at.yaw) * d, z: fight.at.z + exactCos(fight.at.yaw) * d}
+			const at = this.isTaken(spot.x, spot.z, slot) ? this.place(spot, slot, NEARBY) : Option.some(spot)
+			this.join(slot, at, {ground, kind: fight.kind})
+		})
 	}
 
 	// One whom nobody can see any more gives up his place: there are more grounds than places.
@@ -838,15 +918,22 @@ export class Game {
 		this.allDown = 0
 		const fallen = Array.map(here, one => ({x: one.view.x, y: one.view.y, z: one.view.z}))
 		for (const one of here) this.rise(one.slot, one.view)
+		const country = Option.getOrUndefined(this.land.country)
 		forRange(FRIENDS, ACTORS, slot => {
 			const foe = this.v[slot]
 			if (foe?.on !== true || !Array.some(fallen, spot => far(spot, foe) < 12)) return
 			// On its own ground: where it is raised is where it keeps to.
 			const ground = this.groundOf(slot)
+			const key = this.m.grounds[slot] ?? -1
 			// A wipe does not bring back the boss or shrine guardian they had beaten.
-			if (foe.dead && (ground?.stays === false || this.cleared(this.m.grounds[slot] ?? -1))) return
+			if (foe.dead && (ground?.stays === false || this.cleared(key))) return
+			const site = key >= 2 ? country?.site(key) : undefined
 			const spot = Predicate.isUndefined(ground) ? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z} : ground.at
-			this.raise(slot, this.place(spot, slot, NEARBY))
+			const at =
+				Predicate.isNotUndefined(site) && site.kind !== 'shrine'
+					? Option.orElse(Array.head(this.districtSpots(site, spot, 1, [], slot)), () => this.place(spot, slot, NEARBY))
+					: this.place(spot, slot, NEARBY)
+			this.raise(slot, at)
 		})
 	}
 
