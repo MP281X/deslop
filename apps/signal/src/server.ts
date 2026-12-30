@@ -29,7 +29,8 @@ runApp({
 						'lobby.leave': (payload, options) => lobby.leave(payload.key, options.client),
 						'lobby.meet': (payload, options) => lobby.meet(payload.key, options.client, payload.visit),
 						'lobby.name': (payload, options) => lobby.rename(payload, options.client),
-						'lobby.ping': () => lobby.ping
+						'lobby.ping': () => lobby.ping,
+						'lobby.travel': (payload, options) => lobby.travel(payload.key, options.client, payload.shrine)
 					})
 				)
 			)

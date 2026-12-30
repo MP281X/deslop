@@ -1,12 +1,14 @@
-import {Array, MutableHashMap, Number, Option, Order, Predicate, Record, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
 
-import type {Engine} from './engine.ts'
+import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 
 import type {Country, Feature} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
+import {KIT} from '#rules/sites.ts'
 import {Way} from '#rules/solid.ts'
-import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
+import type {Site} from '#rules/watershed.ts'
+import {distanceToRoad, FIELD, PITCH, scatter} from '#rules/watershed.ts'
 
 // Every child covers exactly one quarter of a parent's samples. Odd
 // vertices move onto the parent's diagonal before the coarser tile replaces
@@ -44,6 +46,59 @@ type Tile = {
 	readonly waterCount: number
 }
 type View = (x: number, z: number, r: number) => boolean
+
+class GuidingWind {
+	visible = false
+	private key = -1
+	private cleared = false
+	private since = 0
+	step(
+		journey: Journey,
+		country: Country,
+		eye: {readonly x: number; readonly z: number},
+		visit: (site: Site, d: number, lit: boolean) => void
+	) {
+		const [heroX, y, heroZ] = journey.state.hero ?? [eye.x, 0, eye.z]
+		const seals = journey.state.seals ?? []
+		const closest = {d: Infinity, x: heroX, z: heroZ}
+		const local = {d: Infinity, key: -1, x: heroX, z: heroZ}
+		country.nearby(heroX, heroZ, 520, site => {
+			const lit = site.kind !== 'shrine' || Array.contains(seals, site.key)
+			const d = Math.hypot(site.x - heroX, site.z - heroZ)
+			if (site.kind === 'shrine') {
+				if (!lit && d < closest.d) {
+					closest.x = site.x
+					closest.z = site.z
+					closest.d = d
+				}
+				if (d < 80 && d < local.d) {
+					local.d = d
+					local.key = site.key
+					local.x = site.x
+					local.z = site.z
+				}
+			}
+			if (d < 470) visit(site, d, lit)
+		})
+		const cleared = Array.contains(seals, local.key)
+		if (local.key !== this.key) this.since = -100
+		else if (cleared && !this.cleared) this.since = journey.time
+		this.key = local.key
+		this.cleared = cleared
+		const radius = cleared ? (journey.time - this.since) * 12 : -1
+		journey.frame.set([local.x, local.z, radius, local.key >= 0 && radius < 35 ? 1 : 0], 248)
+		this.visible = closest.d < Infinity && closest.d > 9 && larger(Math.abs(heroX), Math.abs(heroZ)) > 29
+		if (this.visible) {
+			const dx = (closest.x - heroX) / closest.d
+			const dz = (closest.z - heroZ) / closest.d
+			journey.frame.set([dx, dz, smaller(17, closest.d), journey.state.calm === true ? 0 : 1], 252)
+			forRange(0, 4, k => {
+				const s = Number.increment(k) * 4.25
+				journey.frame.set([country.map.read(heroX + dx * s, heroZ + dz * s, 'bed') - y], 256 + k)
+			})
+		}
+	}
+}
 
 class PropBucket {
 	readonly buffer: GPUBuffer
@@ -199,7 +254,7 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 				item.solid.centre.x,
 				item.solid.centre.y,
 				item.solid.centre.z,
-				Option.isSome(item.ring) ? 8 : 2,
+				2,
 				item.solid.half.x,
 				item.solid.half.y,
 				item.solid.half.z,
@@ -341,13 +396,8 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 	const way = new Way()
 	const state = {foam: Array.empty<number>(), wet: false}
 	// A field spans two fine tiles. Keep grass out of the arch approach.
-	const decks =
-		step === 1
-			? Array.filter(
-					country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)).features,
-					f => f.solid.name === 'causeway'
-				)
-			: []
+	const field = step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
+	const decks = step === 1 ? Array.filter(field?.features ?? [], f => f.solid.name === 'causeway') : []
 	forRange(0, GRID, k => {
 		const i = x + (k % 26) * step
 		const j = z + Math.floor(k / 26) * step
@@ -382,6 +432,8 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 			state.foam[at + 2] = v
 			state.foam[at + 3] = scatter(i, j, country.map.seed)
 		}
+		const trail = Predicate.isUndefined(field) ? 0 : larger(0, 1 - distanceToRoad(field.roads, u, v) / 2.8)
+		const verge = trail > 0 && point.bed > point.water ? -trail * 2 : impact
 		const covered = Array.some(decks, f => {
 			const cx = u + PITCH * 0.5
 			const cz = v + PITCH * 0.5
@@ -404,7 +456,7 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 				east.bed - point.bed,
 				south.bed - point.bed,
 				country.map.node(i + step, j + step).bed - point.bed,
-				covered ? -1 : impact
+				covered ? -1 : verge
 			],
 			k * PLOT
 		)
@@ -415,6 +467,7 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 export type HighlandsPrograms = {
 	readonly blade: GPURenderPipeline
 	readonly earth: GPURenderPipeline
+	readonly guide: GPURenderPipeline
 	readonly propLeaf: GPURenderPipeline
 	readonly propSolid: GPURenderPipeline
 	readonly river: GPURenderPipeline
@@ -464,8 +517,40 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		rockB: new PropBucket(engine),
 		ruin: new PropBucket(engine)
 	}
-	const allBuckets = Record.values(buckets)
-
+	const masonry = Array.map(KIT.literals, (name, k) => ({
+		bucket: new PropBucket(engine),
+		kind: 8 + k,
+		mesh: grove[name],
+		name
+	}))
+	const allBuckets = [...Record.values(buckets), ...Array.map(masonry, Struct.get('bucket'))]
+	function addMasonry(item: Feature, options: {readonly lit: boolean; readonly near: boolean}) {
+		const s = item.solid
+		pipe(
+			masonry,
+			Array.findFirst(p => p.name === s.name),
+			Option.map(p =>
+				p.bucket.add(
+					[
+						s.centre.x,
+						s.y0,
+						s.centre.z,
+						p.kind,
+						2 * s.half.x,
+						2 * s.half.y,
+						2 * s.half.z,
+						item.seed,
+						s.axes[0].x,
+						s.axes[0].z,
+						country.map.read(s.centre.x, s.centre.z, 'snow'),
+						options.lit ? 1 : 0
+					],
+					options
+				)
+			)
+		)
+	}
+	const wind = new GuidingWind()
 	const sprayData = new Float32Array(160 * 4)
 	const sprayBuf = device.createBuffer({
 		size: sprayData.byteLength,
@@ -600,6 +685,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			}
 
 			pass.setPipeline(programs.propSolid)
+			for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.total, 0)
 			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
 			grove.oakFar.draw(pass, buckets.oak.buffer, buckets.oak.total - buckets.oak.near, buckets.oak.near)
 			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
@@ -613,6 +699,10 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.total, 0)
 			grove.ring.draw(pass, buckets.ring.buffer, buckets.ring.total, 0)
 
+			if (wind.visible) {
+				pass.setPipeline(programs.guide)
+				pass.draw(6 * 36, 9)
+			}
 			pass.setPipeline(programs.streamer)
 			pass.setVertexBuffer(0, buckets.ring.buffer)
 			pass.draw(28 * 5 * 6 * 2, buckets.ring.total)
@@ -638,6 +728,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			drawTiles(pass, earth, shade, 0)
 
 			pass.setPipeline(propSolid)
+			for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.near, 0)
 			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
 			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.near, 0)
 			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.near, 0)
@@ -661,7 +752,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			pass.setVertexBuffer(0, sprayBuf)
 			pass.draw(4, sprayCount.n)
 		},
-		step(x: number, z: number, view: Float32Array) {
+		step(x: number, z: number, view: Float32Array, journey: Journey) {
 			for (const batch of [terrain, rivers, grassNear, grassMid, grassFar, shade]) batch.length = 0
 			for (const b of allBuckets) b.reset()
 			sprayCount.n = 0
@@ -678,6 +769,12 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 					Math.abs(side) <= depth + r * (1 + Math.hypot(f32(view, 0), f32(view, 8))) + 14 + Math.abs(f32(view, 7)) * 120
 				)
 			}
+			wind.step(journey, country, eye, (site, d, lit) => {
+				const near = d < 77
+				if (!near && !visible(site.x, site.z, 34)) return
+				const field = country.field(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
+				for (const item of field.features) addMasonry(item, {lit, near})
+			})
 			const i = Math.floor(x / (SIDE * ROOT))
 			const j = Math.floor(z / (SIDE * ROOT))
 			forRange(i - RANGE, Number.increment(i + RANGE), a =>
@@ -694,14 +791,14 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				if (d > 280) return
 				const near = d < 52
 				if (!near && !visible(a * FIELD + 20, b * FIELD + 20, 38)) return
-				const features = country.field(a, b).features
+				const field = country.field(a, b)
 				const site = country.map.gorgeAt(a * FIELD + 20, b * FIELD + 20)
 				if (Predicate.isNotUndefined(site) && Math.floor(site.x / FIELD) === a && Math.floor(site.z / FIELD) === b) {
 					ledges(buckets, site, {near})
 				}
 				// Gate piers come in pairs on either bank, straddling a walkable
 				// causeway. The separate arch springs from the existing capitals.
-				const piers = Array.filter(features, item => item.solid.name === 'column' && item.solid.half.x === 0.4)
+				const piers = Array.filter(field.features, item => item.solid.name === 'column' && item.solid.half.x === 0.4)
 				Array.forEach(piers, (pier, index) => {
 					if (index % 2 !== 0) return
 					const other = piers[Number.increment(index)]?.solid
@@ -726,7 +823,8 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 					)
 				})
 
-				for (const item of features) {
+				for (const item of field.features) {
+					if (Predicate.isUndefined(field.site) && item.solid.name === 'lantern') addMasonry(item, {lit: true, near})
 					addSolidInstance(buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'), {near})
 				}
 			})

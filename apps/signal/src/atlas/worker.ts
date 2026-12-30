@@ -162,7 +162,12 @@ function paint(world: Effect.Success<ReturnType<typeof readLagoon>>, request: Re
 			return
 		}
 		const bridge = solid.name === 'causeway'
-		if (!bridge && solid.name !== 'ruin' && solid.name !== 'column' && solid.name !== 'rail') return
+		if (
+			!bridge &&
+			!Array.contains(['ruin', 'column', 'rail', 'stele', 'tower', 'chalet', 'abbey', 'pier', 'arcade'], solid.name)
+		) {
+			return
+		}
 		g.save()
 		g.translate(solid.centre.x, solid.centre.z)
 		g.rotate(Math.atan2(solid.axes[0].z, solid.axes[0].x))

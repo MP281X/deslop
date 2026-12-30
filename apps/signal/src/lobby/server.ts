@@ -113,6 +113,9 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			names(entries) {
 				Queue.offerUnsafe(queue, LobbyEvent.cases.Names.make({names: Array.fromIterable(entries)}))
 			},
+			seals(keys) {
+				Queue.offerUnsafe(queue, LobbyEvent.cases.Seals.make({seals: Array.fromIterable(keys)}))
+			},
 			seed(state) {
 				const bytes = Uint8Array.from(gzipSync(new Uint8Array(state.buffer, state.byteOffset, state.byteLength)))
 				Queue.offerUnsafe(
@@ -185,7 +188,12 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			if (active?.peer !== peer || now < peer.nextRename) return
 			peer.nextRename = now + 500
 			lobby.rename(active.slot, payload.name)
-		})
+		}),
+		travel: (key: SeatKey, socket: Socket, shrine: number) =>
+			Effect.sync(() => {
+				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
+				return active?.peer === peerOf(socket) ? lobby.travel(active.slot, shrine) : 'offline'
+			})
 	}
 })
 

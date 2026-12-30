@@ -36,7 +36,7 @@ const PROP_INSTANCE: GPUVertexBufferLayout = {
 
 function layoutsOf(vertex: string) {
 	if (vertex === 'streamer') return [PROP_INSTANCE]
-	if (vertex === 'mist' || vertex === 'domeVertex') return []
+	if (vertex === 'guidingWind' || vertex === 'mist' || vertex === 'domeVertex') return []
 	if (vertex === 'fallsMist') {
 		return [
 			{
@@ -189,6 +189,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				{
 					blade: pipeline('blade', 'tuft'),
 					earth: pipeline('earth', 'hillside'),
+					guide: pipeline('guidingWind', 'windStroke'),
 					propLeaf: pipeline('propLeaf', 'propFoliage'),
 					propSolid: pipeline('propSolid', 'propPaint'),
 					river: pipeline('river', 'rapids'),
@@ -447,8 +448,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			}
 			stream.shadow(pass, wild.hill, wild.propSolidShade, wild.propLeafShade)
 		},
-		step(x, z, view) {
-			close.cove = stream.step(x, z, view)
+		step(x, z, view, journey) {
+			close.cove = stream.step(x, z, view, journey)
 		}
 	}
 	return {

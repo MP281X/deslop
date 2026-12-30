@@ -722,6 +722,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					near: world.camera.near,
 					open: world.camera.sight.openings(since, calm.matches ? 60 : 11),
 					punch,
+					seals: Option.getOrUndefined(Option.flatMap(door.line, session => session.roster()))?.seals() ?? [],
 					sink: sheet.sink
 				},
 				time: environment.time

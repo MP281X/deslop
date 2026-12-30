@@ -137,7 +137,7 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 it('lands on the same bank after decoding a throw and regenerating the field', () => {
 	const country = new Country(Function.constant(1))
 	const game = new Game(country.land(createTestLand()))
-	const [left, right] = country.field(14, -30).rings
+	const [left, right] = country.field(16, -32).rings
 	assert.isDefined(left)
 	assert.isDefined(right)
 	assert.isTrue(game.join(0, Option.some({x: left.to.x, y: left.to.y, yaw: 0, z: left.to.z})))
@@ -149,7 +149,7 @@ it('lands on the same bank after decoding a throw and regenerating the field', (
 	throwAt.who = RINGS + found.nth
 	const decoded = new ActorInput()
 	decoded.ask(throwAt.gesture)
-	country.field(1038, -30)
+	country.field(1040, -32)
 	game.step([decoded])
 	const me = Option.getOrThrow(game.m.fighter(0))
 	assert.isTrue(me.hook.fixed)

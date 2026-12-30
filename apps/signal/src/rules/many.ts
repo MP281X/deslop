@@ -196,8 +196,25 @@ export class Many {
 		return key >= 2 && Predicate.isNotUndefined(country) ? country.fight(key) : this.land.encounters[key]
 	}
 	// A land without grounds is one ground.
+	private patrol(slot: number) {
+		const key = this.grounds[slot] ?? -1
+		return key < 2 ? -1 : (Option.getOrUndefined(this.land.country)?.site(key)?.seed ?? -1)
+	}
 	private isWithin(foe: number, friend: Fighter) {
 		const ground = this.ground(foe)
+		// Sentries walk their beat before noticing somebody. Once engaged
+		// they keep the same leash and fighting rules as the other enemies.
+		if (this.patrol(foe) >= 0) {
+			const guard = Option.getOrUndefined(this.fighter(foe))
+			if (
+				Predicate.isNotUndefined(guard) &&
+				guard.foe.slot < 0 &&
+				guard.hp === guard.full &&
+				floorDistance(guard, friend) > 14 * 14
+			) {
+				return false
+			}
+		}
 		return (
 			Predicate.isUndefined(ground) ||
 			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) < ground.radius + LEASH
@@ -391,7 +408,7 @@ export class Many {
 			const near = Array.countBy(this.friends, friend => !friend.dead && floorDistance(me, friend) <= COUNTS * COUNTS)
 			me.share(Number.max(1, near))
 		}
-		mind.decide()
+		mind.decide(this.patrol(me.slot))
 	}
 
 	// Reset the whole seat, including its joints and pilot. Never solve a pair

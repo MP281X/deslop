@@ -32,7 +32,10 @@ const KEY_BYTES = 64
 const LAST_CLOCK = 0xff_ff_ff_ff - 120 * 86_400
 
 export function archive(lobby: Lobby) {
-	const page = new Float64Array(lobby.game.size)
+	// Only the disk archive needs the Atlas. Keep its variable-length list
+	// behind the fixed simulation page, outside every rollback frame.
+	const seals = lobby.game.seals()
+	const page = new Float64Array(lobby.game.size + seals.length)
 	lobby.game.save(
 		page,
 		Array.filter(
@@ -40,6 +43,7 @@ export function archive(lobby: Lobby) {
 			slot => lobby.seats[slot]?.played === true && lobby.game.m.on[slot] === 0
 		)
 	)
+	page.set(seals, lobby.game.size)
 	const bytes = Buffer.alloc(page.byteLength + KEY_BYTES * FRIENDS)
 	bytes.set(new Uint8Array(page.buffer))
 	Array.forEach(lobby.seats, (seat, slot) => {
@@ -53,17 +57,23 @@ const Failure = Schema.Literals(['previous', 'damaged'])
 export function readLobby(land: () => Land, bytes: Uint8Array): Result.Result<Lobby, typeof Failure.Type> {
 	const game = new Game(land())
 	const length = game.size * Float64Array.BYTES_PER_ELEMENT + KEY_BYTES * FRIENDS
-	const unpacked = Option.getOrUndefined(Option.liftThrowable(() => gunzipSync(bytes, {maxOutputLength: 2 * length}))())
+	const unpacked = Option.getOrUndefined(
+		Option.liftThrowable(() => gunzipSync(bytes, {maxOutputLength: length + 8 * 1024 * 1024}))()
+	)
 	if (Predicate.isUndefined(unpacked)) return Result.fail('damaged')
 	const size = (unpacked.byteLength - KEY_BYTES * FRIENDS) / Float64Array.BYTES_PER_ELEMENT
 	if (size < 3 || size !== Math.floor(size)) return Result.fail('damaged')
 	const page = new Float64Array(size)
 	new Uint8Array(page.buffer).set(unpacked.subarray(0, page.byteLength))
+	const state = page.subarray(0, game.size)
 	const tick = page[0] ?? -1
-	if (tick !== Math.floor(tick) || tick < 0 || tick >= LAST_CLOCK || !gamePage(page)) return Result.fail('damaged')
-	if (!currentRules(page)) return Result.fail('previous')
-	if (!game.load(page)) return Result.fail('damaged')
-	game.m.recover(page)
+	if (tick !== Math.floor(tick) || tick < 0 || tick >= LAST_CLOCK || !(gamePage(state) || gamePage(page))) {
+		return Result.fail('damaged')
+	}
+	if (!currentRules(state)) return Result.fail('previous')
+	if (!game.load(state)) return Result.fail('damaged')
+	game.syncSeals(Array.fromIterable(page.subarray(game.size)))
+	game.m.recover(state)
 	game.read()
 	const lobby = new Lobby(game, new Game(land()))
 	Array.forEach(lobby.seats, (seat, slot) => {

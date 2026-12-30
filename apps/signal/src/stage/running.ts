@@ -34,7 +34,14 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	const signal = yield* Effect.abortSignal
 	return {
 		actors: new Actors(options.engine.cast),
-		atlas: new Atlas(() => hands.lockMouse(), options.parcel, signal, options.roster),
+		atlas: new Atlas(
+			() => hands.lockMouse(),
+			options.parcel,
+			signal,
+			options.roster,
+			options.land.country,
+			options.run
+		),
 		brushes,
 		camera,
 		hands,
