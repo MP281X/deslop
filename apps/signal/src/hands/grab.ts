@@ -141,13 +141,17 @@ export class Grab {
 			// Sweep over the head rather than flipping sides as the camera crosses a fighter.
 			const side = clamp(dx / 72, -1, 1)
 			const ring = mark.who >= RINGS
-			const offset = ring ? clamp(metre * 0.5, 14, 70) + LONG / 2 : clamp(metre * 0.7, 36, 80)
+			const offset = ring ? clamp(metre * 0.5 + LONG / 2, 31, 60) : clamp(metre * 0.7, 36, 60)
+			const clearance = smaller(122, page.lens.metre(own.far) * 0.8 + 26)
+			// A ring normally points back along the sightline. Near the hood, slip to its outside instead.
+			const beside = ring
+				? clamp((clearance + offset - Math.abs(dx)) / offset, 0, 1) * clamp((dy + clearance + offset) / offset, 0, 1)
+				: 1
 			const x = clamp(
-				at.x + (ring ? -way.x : side) * offset,
+				at.x + (side * beside - way.x * (1 - beside)) * offset,
 				page.lens.left + 24,
 				page.lens.wide - page.lens.right - 24
 			)
-			const clearance = smaller(122, page.lens.metre(own.far) * 0.8 + 26)
 			const above = clamp((clearance - Math.abs(x - own.x)) / 36, 0, 1)
 			const y = at.y - (ring ? way.y : 1 - Math.abs(side)) * offset
 			const mid = {x, y: larger(page.lens.top + 26, y - above * larger(0, y - own.y + clearance))}
