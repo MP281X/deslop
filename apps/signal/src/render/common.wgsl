@@ -199,10 +199,18 @@ struct Sheet {
  @location(0) colour:vec4f, @location(1) marks:vec4f,
  @location(2) detail:vec4f, @location(3) metres:f32, @location(4) dye:u32
 }
+// Reserve the last two unorm width codes for solid faces. The hidden
+// pass takes min(width,254): only 255 (wall) changes, even on overdraw.
+const HIDDEN=254./255.;
+fn wall(sheet:Sheet,n:vec3f)->Sheet{
+ var s=sheet;
+ if(abs(n.y)<.48){s.detail.a=1.;}
+ return s;
+}
 fn sketch(w:vec3f,n:vec3f,shade:f32,m:f32,dark:f32,width:f32)->Sheet{
  let delta=w-frame.eye.xyz;
  let z=dot(delta,transpose(frame.viewProj)[3].xyz);
- return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/32.,dark,width),length(delta),0u);
+ return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/32.,dark,min(width,253./255.)),length(delta),0u);
 }
 fn paperNoise(p:vec2f)->f32{return noise4(p).r;}
 fn smoothN(p:vec2f)->f32{

@@ -59,6 +59,10 @@ it('remembers a wet step, not a backlog, a teleport or a hidden tab', () => {
 	assert.strictEqual(air.words[3], 1)
 	assert.strictEqual(air.words[0], 1)
 	assert.isBelow(air.words[2] ?? 0, 0)
+	const cut = {...step, dx: -1, n: 'cut', tick: HZ + 12}
+	air.step(1.12, {...HERE, seconds: 1.12}, standing, [cut], NORMAL)
+	assert.strictEqual(air.words[4], -1)
+	assert.isAbove(air.words[6] ?? 0, air.words[14] ?? 0)
 	air.step(1.2, {...HERE, seconds: 1.2}, standing, [{...step, tick: HZ + 22, y: 0.2}], NORMAL)
 	assert.strictEqual(air.words[7], 1)
 	air.step(1.3, {...HERE, seconds: 1.3}, standing, [step], {...NORMAL, resumed: true})
@@ -70,4 +74,6 @@ it('remembers a wet step, not a backlog, a teleport or a hidden tab', () => {
 	assert.strictEqual(air.words[7], 0)
 	air.step(1.6, {...HERE, seconds: 1.6, x: 5}, standing, [step], NORMAL)
 	assert.strictEqual(air.words[3], 0)
+	air.step(1.7, {...HERE, seconds: 1.7}, standing, [cut], {...NORMAL, calm: true})
+	assert.isTrue(air.words[3] === 0)
 })

@@ -12,7 +12,8 @@ const RATE = 6
 const COUNT = 8
 const STRIP = COUNT * 8
 
-const EMPTY = new Float32Array(STRIP + 64 + 4)
+const SURFACE = STRIP + 64 + 4
+const EMPTY = new Float32Array(SURFACE + COUNT)
 export type Focus = {readonly seconds: number; readonly x: number; readonly z: number}
 
 export class Environment {
@@ -20,6 +21,7 @@ export class Environment {
 	// impulse and whether the sole is still wet. No independent spray queue.
 	readonly words = new Float32Array(EMPTY)
 	readonly contacts = Array.makeBy(COUNT, i => this.words.subarray(i * 8, i * 8 + 8))
+	private lastSweep = new WeakMap<Standing['body'], number>()
 	private wet = new WeakMap<Standing['body'], number>()
 	private since = -Infinity
 	private calm = false
@@ -55,6 +57,7 @@ export class Environment {
 			this.calm = options.calm
 			this.words.set(EMPTY)
 			this.wet = new WeakMap()
+			this.lastSweep = new WeakMap()
 		}
 		if (this.calm) return
 		forRange(0, 64, i => {
@@ -66,25 +69,82 @@ export class Environment {
 		this.words.set([1, RATE, RATE / WIND.speed, focus.x * WIND_UNIT.x + focus.z * WIND_UNIT.z], STRIP + 64)
 		if (this.reset) return
 		for (const event of events) this.contact(event, focus, standing)
+		for (const one of standing) this.sweep(one.body, focus)
+	}
+
+	private sweep(body: Standing['body'], focus: Focus) {
+		if (body.kind.glides || this.time - (this.lastSweep.get(body) ?? -Infinity) < 0.075) return
+		if (Math.hypot(body.place.x - focus.x, body.place.z - focus.z) > 10) return
+		// The cut announcement can precede the tip reaching the water.
+		if (body.fast > 0) {
+			const tip: Standing['body']['blade']['tip'] = body.blade.tip
+			if (tip.y < body.land.water(tip.x, tip.z)) {
+				this.lastSweep.set(body, this.time)
+				this.plant(body, tip, this.time, 1.3 + body.fast, body.blade.tipSpeed)
+				return
+			}
+		}
+		if (!body.act.def.dash || body.alt >= body.waterDepth) return
+		this.lastSweep.set(body, this.time)
+		this.plant(body, {x: body.place.x, y: body.place.y + body.alt, z: body.place.z}, this.time, 1.45, body.velocity)
 	}
 
 	private contact(event: WireEvent, focus: Focus, standing: readonly Standing[]) {
-		// Dash events carry pelvis height, not a plant. Their moving soles
-		// already push the water through the displayed pose.
-		if (event.n !== 'step' && event.n !== 'land' && event.n !== 'jump') return
+		const slash = event.n === 'cut' || event.n === 'heavy'
+		if (!slash && event.n !== 'step' && event.n !== 'land' && event.n !== 'jump') return
 		const struck = event.tick / HZ
 		const age = focus.seconds - struck
 		if (struck <= this.since || age > 0.25 || Math.hypot(event.x - focus.x, event.z - focus.z) > 10) return
 		const time = this.time - clamp(age)
 		const one = Option.getOrUndefined(Array.findFirst(standing, item => item.body.slot === event.source))
 		if (Predicate.isUndefined(one) || one.body.kind.glides) return
-		if (event.y < one.body.land.water(event.x, event.z)) this.wet.set(one.body, time)
-		const wet = time - (this.wet.get(one.body) ?? -Infinity) < 2
-		const speed = Math.hypot(one.body.velocity.x, one.body.velocity.z)
-		const dx = speed > 0.3 ? one.body.velocity.x / speed : Math.sin(one.body.yaw)
-		const dz = speed > 0.3 ? one.body.velocity.z / speed : Math.cos(one.body.yaw)
-		const power = clamp(event.power, event.n === 'step' ? 0.25 : 1, 1.8)
+		const body: Standing['body'] = one.body
+		if (slash) {
+			// A low tip throws water directly. A high cut while wading kicks a
+			// fan off the leading foot, not out of the air at the sword tip.
+			const low = event.y < body.land.water(event.x, event.z)
+			const x = low ? event.x : body.place.x + 0.36 * Math.sin(body.yaw)
+			const z = low ? event.z : body.place.z + 0.36 * Math.cos(body.yaw)
+			const y = low ? event.y : body.place.y + body.alt
+			if (y >= body.land.water(x, z)) return
+			this.lastSweep.set(body, time)
+			this.plant(body, {x, y, z}, time, event.n === 'heavy' ? 2.4 : 1.75, {x: event.dx, z: event.dz})
+			return
+		}
+		const speed = Math.hypot(body.velocity.x, body.velocity.z)
+		const impact = event.n === 'jump' ? 1.5 : clamp(1.25 + event.power, 1.55, 2.7)
+		const power = event.n === 'step' ? clamp(0.42 + speed * 0.115, 0.42, 1.36) : impact
+		const dry = clamp(event.power, event.n === 'step' ? 0.25 : 1, 1.8)
+		const impulse = event.y < body.land.water(event.x, event.z) ? power : dry
+		this.plant(body, event, time, impulse, body.velocity)
+	}
+
+	private plant(
+		body: Standing['body'],
+		at: {readonly x: number; readonly y: number; readonly z: number},
+		time: number,
+		power: number,
+		velocity: {readonly x: number; readonly z: number}
+	) {
+		const water = body.land.water(at.x, at.z)
+		const depth = water - at.y
+		if (depth > 0) this.wet.set(body, time)
+		const wet = time - (this.wet.get(body) ?? -Infinity) < 2
+		const speed = Math.hypot(velocity.x, velocity.z)
+		const dx = speed > 0.3 ? velocity.x / speed : Math.sin(body.yaw)
+		const dz = speed > 0.3 ? velocity.z / speed : Math.cos(body.yaw)
 		this.words.copyWithin(8, 0, STRIP - 8)
-		this.words.set([event.x, event.z, event.y, time, dx, dz, power, wet ? 1 : 0])
+		this.words.copyWithin(Number.increment(SURFACE), SURFACE)
+		this.words[SURFACE] = water
+		this.words.set([
+			at.x,
+			at.z,
+			at.y,
+			time,
+			dx,
+			dz,
+			depth > 0 ? power * (0.72 + 0.65 * clamp(depth / 0.65)) : power,
+			wet ? 1 : 0
+		])
 	}
 }

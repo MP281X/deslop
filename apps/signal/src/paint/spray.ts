@@ -1,5 +1,5 @@
-// The same eight contacts that push the pool. A heel can loosen one leaf,
-// scrape dry sand or throw a fan of water. Standing in water emits nothing.
+// The same eight contacts that push the pool. Wet contacts go to the instanced
+// droplet fan, leaving the pen budget for loose leaves, dry sand and snow.
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import {DYE, MARK, grain, ink} from './pen.ts'
@@ -54,8 +54,7 @@ export class Spray {
 			const z = f32(hit, 1)
 			const y = f32(hit, 2)
 			const power = f32(hit, 6)
-			const water = this.land.water(x, z)
-			const wet = y < water
+			if (y < this.land.water(x, z)) return
 			const snow = Option.getOrUndefined(this.land.country)?.map.read(x, z, 'snow') ?? 0
 			const wind = environment.wind(x, z, age * 0.5)
 			if (power > 0.72 && Math.abs(x) < 20 && Math.abs(z) < 20) {
@@ -66,39 +65,27 @@ export class Spray {
 				)
 			}
 			const bed = larger(Math.abs(x), Math.abs(z)) > 20 ? this.land.ground(x, z) : this.sand(x, z)
-			if (!wet && (power < 0.83 - 0.44 * snow || Math.abs(bed - y) > 0.09)) return
+			if (power < 0.83 - 0.44 * snow || Math.abs(bed - y) > 0.09) return
 			const dx = f32(hit, 4)
 			const dz = f32(hit, 5)
-			forRange(0, wet ? Math.ceil(2.6 * power) : 2, i => {
+			forRange(0, 2, i => {
 				const seed = grain(born, i)
 				const side = (i % 2 === 0 ? 1 : -1) * (0.53 + seed) * power
 				const back = 0.24 + grain(seed, 1) * 0.64
-				const up = wet ? 1.15 + 0.77 * seed * power : 0.35 + 0.28 * seed
-				const gravity = wet ? 9.81 : 1.8
-				const life = wet ? (2 * up) / gravity : 0.41
+				const up = 0.35 + 0.28 * seed
+				const gravity = 1.8
+				const life = 0.41
 				if (age >= life) return
 				const u = age / life
-				const drift = wind * age * (wet ? 0.28 : 1.7)
+				const drift = wind * age * 1.7
 				this.way.put(side * dz - dx * back, 0, -side * dx - dz * back)
-				this.at.put(x, wet ? water + 0.025 : y + 0.03, z).add(this.way, age * (1 - 0.3 * u))
+				this.at.put(x, y + 0.03, z).add(this.way, age * (1 - 0.3 * u))
 				this.at.y += up * age - 0.5 * gravity * age * age
 				this.at.add(DOWNWIND, drift * age)
 				this.way.scale(1 - 0.6 * u).add(DOWNWIND, 2 * drift)
 				this.way.y = up - gravity * age
-				this.pen.choose(
-					wet || seed < snow ? ink(MARK.line, DYE.white) : ink(MARK.brush, DYE.shade, DYE.paper),
-					seed,
-					1,
-					0.02
-				)
-				this.pen.dart(
-					this.at,
-					this.way.unit(),
-					(wet ? 0.092 : 0.16) * (1 - 0.45 * u),
-					wet ? 0.012 : 0.038,
-					0.38,
-					0.1 + 0.85 * u
-				)
+				this.pen.choose(seed < snow ? ink(MARK.line, DYE.white) : ink(MARK.brush, DYE.shade, DYE.paper), seed, 1, 0.02)
+				this.pen.dart(this.at, this.way.unit(), 0.16 * (1 - 0.45 * u), 0.038, 0.38, 0.1 + 0.85 * u)
 			})
 		})
 	}

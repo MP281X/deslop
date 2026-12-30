@@ -223,41 +223,46 @@ ${shadowShader}`
 	) {
 		const blend = Predicate.isNotUndefined(spec.blend) ? {blend: spec.blend} : {}
 		const writeMask = Predicate.isNotUndefined(spec.blend) || spec.behind === true ? 0 : GPUColorWrite.ALL
+		const colourMask = spec.behind === true ? 0 : GPUColorWrite.ALL
+		const detail: GPUColorTargetState =
+			spec.behind === true
+				? {
+						blend: {alpha: {dstFactor: 'one', operation: 'min', srcFactor: 'one'}, color: {}},
+						format: 'rgba8unorm',
+						writeMask: GPUColorWrite.ALPHA
+					}
+				: {format: 'rgba8unorm', writeMask}
 		const targets: GPUColorTargetState[] =
 			spec.mirror === true
 				? [{format: options.format}]
 				: [
-						{format: 'rgba8unorm', ...blend},
+						{format: 'rgba8unorm', writeMask: colourMask, ...blend},
 						{format: 'rgba8unorm', writeMask},
-						{format: 'rgba8unorm', writeMask},
+						detail,
 						{format: 'r32float', writeMask},
 						{format: 'r32uint', writeMask}
 					]
-		return Effect.tap(
-			Effect.promise(() =>
-				options.device.createRenderPipelineAsync({
-					depthStencil: {
-						depthCompare: spec.behind === true ? 'greater' : 'less-equal',
-						depthWriteEnabled: spec.behind !== true && Predicate.isUndefined(spec.blend),
-						format: Predicate.isNotUndefined(spec.fs) ? options.depthFormat : options.shadowDepthFormat
-					},
-					...(Predicate.isNotUndefined(spec.fs) ? {fragment: {...spec.module.stage(spec.fs), targets}} : {}),
-					label: `cast ${spec.vs}`,
-					layout: spec.layout,
-					primitive: {cullMode: spec.cullMode ?? 'none', topology: spec.topology ?? 'triangle-list'},
-					vertex: {
-						...spec.module.stage(spec.vs),
-						buffers: spec.buffers,
-						...(spec.mirror === true ? {constants: {reflected: 1}} : {})
-					}
-				})
-			),
-			() =>
-				Effect.sync(() => {
-					if (spec.silent !== true) options.onProgram?.()
-				})
+		const pipeline = yield* Effect.promise(() =>
+			options.device.createRenderPipelineAsync({
+				depthStencil: {
+					depthCompare: spec.behind === true ? 'greater' : 'less-equal',
+					depthWriteEnabled: spec.behind !== true && Predicate.isUndefined(spec.blend),
+					format: Predicate.isNotUndefined(spec.fs) ? options.depthFormat : options.shadowDepthFormat
+				},
+				...(Predicate.isNotUndefined(spec.fs) ? {fragment: {...spec.module.stage(spec.fs), targets}} : {}),
+				label: `cast ${spec.vs}`,
+				layout: spec.layout,
+				primitive: {cullMode: spec.cullMode ?? 'none', topology: spec.topology ?? 'triangle-list'},
+				vertex: {
+					...spec.module.stage(spec.vs),
+					buffers: spec.buffers,
+					...(spec.mirror === true ? {constants: {reflected: 1}} : {})
+				}
+			})
 		)
-	}
+		if (spec.silent !== true) options.onProgram?.()
+		return pipeline
+	})
 
 	// Only compile the 6 first-frame figure pipelines before the cover lifts.
 	// Reflection, behind-wall silhouette and torn-pane fire pipelines compile in background right after.
@@ -461,9 +466,7 @@ ${shadowShader}`
 			})
 		},
 		read: nth => MutableHashMap.get(slots, nth),
-		// The scenery and other players have written depth, but he has not.
-		// Only fragments farther away than the wall can leave the flat print.
-		// His normal front faces then cover it wherever he is actually visible.
+		// Mark wall pixels behind which he stands. Visible front faces replace the mark.
 		reveal(pass) {
 			const hero = Option.getOrUndefined(MutableHashMap.get(slots, 0))
 			if (Predicate.isUndefined(hero) || !hero.visible || !hero.inView) return
