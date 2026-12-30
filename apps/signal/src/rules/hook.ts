@@ -61,9 +61,8 @@ export class Hook {
 	private readonly land: Land
 	// He lies there and is drawn as he lies.
 	private limp = false
-	// Seconds remaining for a buffered ring-lip point-launch vault.
+	// Seconds left to launch while hauling, then to coast during the leap.
 	private launchTimer = 0
-	private vaulting = false
 	private readonly other: (slot: number) => Option.Option<Fighter>
 	// It has bitten.
 	private out = false
@@ -255,6 +254,7 @@ export class Hook {
 	}
 
 	fire(who: number) {
+		this.launchTimer = 0
 		this.by = -1
 		this.who = who
 		this.since = 0
@@ -294,17 +294,16 @@ export class Hook {
 		this.by = -1
 		this.limp = false
 		this.launchTimer = 0
-		this.vaulting = false
 	}
 
 	// A neutral stick coasts through the vault instead of braking in mid-air.
 	get coasts() {
-		return this.vaulting && this.fighter.act.name === 'leap'
+		return this.launchTimer > 0 && this.fighter.act.name === 'leap'
 	}
 
 	// On his feet: his arm goes with the rope while somebody comes, and what the flight did to his body fades.
 	rest(dt: number) {
-		if (this.fighter.act.name !== 'leap' || this.fighter.act.t >= 0.48) this.vaulting = false
+		this.launchTimer = this.coasts ? larger(0, this.launchTimer - dt) : 0
 		const share = exactExp(-dt * 12)
 		this.tilt.scale(share)
 		this.tiltSpeed.scale(share)
@@ -577,7 +576,7 @@ export class Hook {
 		}
 		this.fighter.ground.alight()
 		this.drop()
-		this.vaulting = launch
+		if (launch) this.launchTimer = 0.48
 		if (opens) this.fighter.start('broken')
 	}
 
@@ -643,7 +642,6 @@ export class Hook {
 		this.arm = tape.num(this.arm)
 		this.by = tape.num(this.by)
 		this.launchTimer = tape.num(this.launchTimer)
-		this.vaulting = tape.flag({on: this.vaulting})
 		this.since = tape.num(this.since)
 		this.speed = tape.num(this.speed)
 		this.tip = tape.num(this.tip)
