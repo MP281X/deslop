@@ -2,7 +2,7 @@
 import {Array, Number, Option, pipe} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
-import {u32} from './math.ts'
+import {forRange, u32} from './math.ts'
 import {HZ, WAIT, Word, gestureOfLock, isGesture, lockOfGesture, wordOfGesture} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
@@ -71,6 +71,21 @@ export class Commands {
 	private guess(tick: number, stick: number) {
 		this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick})
 		this.guessed[tick % KEPT] = tick
+	}
+
+	// Another line speaks for him from here on. What the line before asked of steps to come went with it,
+	// but the steps that are over stay known: the new line says them again, and nothing may happen twice.
+	reopen(settled: number) {
+		forRange(0, KEPT, at => {
+			if ((this.tags[at] ?? 0) > settled) this.tags[at] = 0
+		})
+		this.last = Number.min(this.last, settled)
+		this.heard = 0
+		this.until = 0
+		this.lateStick = 0
+		this.latestStick = 0
+		this.latestLock = 0
+		this.latestTick = 0
 	}
 
 	private putCarried(tick: number, asked: Asked) {

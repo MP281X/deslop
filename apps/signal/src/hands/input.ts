@@ -536,6 +536,8 @@ export class Input {
 			this.on(Press.Hook, {at, down: true, lost: false})
 		}
 		this.touch.tick(at)
+		// The map does not hear a controller let go: what it holds is called off as the map opens.
+		if (hand.atlas && Array.some(this.pressed, Function.identity)) this.releasePad(at)
 		this.lean =
 			this.focus && !hand.open && !hand.atlas && Predicate.hasProperty(navigator, 'getGamepads')
 				? this.pad(at, ms)

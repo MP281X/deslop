@@ -540,6 +540,7 @@ export class Phone {
 		this.mine = this.commands[this.slot] ?? new Commands()
 		this.missed.gesture = 0
 		this.told = false
+		for (const mark of this.marks) mark.hide()
 		this.towGraceUntil = -Infinity
 		for (const shown of this.shown) shown.appear()
 		this.resetDisplay()

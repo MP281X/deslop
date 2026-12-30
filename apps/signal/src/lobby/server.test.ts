@@ -702,6 +702,31 @@ describe('one lobby', () => {
 		assert.isAbove(Math.hypot(me.place.x - from.x, me.place.z - from.z), 0.05)
 	})
 
+	it.each([
+		{how: 'replaced', lost: false},
+		{how: 'lost and opened again', lost: true}
+	])('does not do a press again that a line $how says again', line => {
+		const lobby = newLobby(0)
+		const slot = Option.getOrThrow(lobby.connect('friend-alpha', silent))
+		const seat = Option.getOrThrow(Array.get(lobby.seats, slot))
+		const input = new ActorInput()
+		const mine = new Commands()
+		forRange(1, 40, tick => {
+			input.word = tick === 10 ? Word.Jump : Word.None
+			mine.put(tick, input)
+		})
+		lobby.hear(slot, mine.packet(12))
+		while (lobby.game.m.tick < 12) lobby.pulse()
+		if (line.lost) lobby.disconnect(slot, silent, {lost: true})
+		lobby.connect('friend-alpha', silent)
+		const settled: number = lobby.game.m.tick
+		assert.isTrue(lobby.hear(slot, mine.packet(settled + 6)))
+		forRange(1, 7, by => {
+			seat.commands.get(settled + by, input)
+			assert.strictEqual(input.word, Word.None)
+		})
+	})
+
 	it('keeps two phones in the same fight, 150 ms away and with one connection stalled', () => {
 		const lobby = newLobby(1)
 		const first = new Friend(lobby, 'friend-one', FAR)

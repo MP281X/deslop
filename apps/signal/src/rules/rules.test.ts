@@ -21,7 +21,7 @@ import {
 } from './exact.ts'
 import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
-import {Mark} from './frame.ts'
+import {Mark, writeFrame} from './frame.ts'
 import {AID, Game} from './game.ts'
 import {Journal} from './journal.ts'
 import {BODY_RADIUS, createTestLand} from './land.ts'
@@ -1170,8 +1170,18 @@ describe('a journal without changes', () => {
 		phone.play({clock: 480, estimate: 492, heard: 480, woke: false}, Function.constant(input), speak)
 		assert.isAbove(phone.now, 480)
 		spoken.length = 0
+		Option.getOrThrow(game.m.fighter(0)).hp = 25
+		game.read()
+		const sight = new Sight()
+		sight.look(game, 0)
+		sight.take()
+		phone.receive(writeFrame(game, [], Option.some(sight)))
+		phone.play({clock: 483, estimate: 495, heard: 480, woke: false}, Function.constant(input), speak)
+		spoken.length = 0
+		assert.closeTo(Option.getOrThrow(Array.head(phone.shown)).life, 0.25, 0.01)
 
 		phone.realign(page)
+		assert.strictEqual(Option.getOrThrow(Array.head(phone.shown)).life, 1)
 		assert.strictEqual(phone.now, 0)
 		assert.isFalse(phone.mine.has(481))
 		input.z = 1
