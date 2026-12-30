@@ -43,9 +43,7 @@ const PAD = [
 	{at: 11, press: Press.Lock},
 	{at: 10, press: Press.Run}
 ] as const
-// Milliseconds within which Shift let go again was tapped to toggle sprint.
-const TAP = 250
-const KEYS = HashMap.make(['KeyQ', Press.Lock], ['KeyF', Press.Dodge], ['Space', Press.Jump], ['KeyE', Press.Hook])
+const KEYS = HashMap.make(['KeyQ', Press.Lock], ['Space', Press.Jump], ['KeyE', Press.Hook])
 const WALK = HashMap.make(
 	['KeyW', {x: 0, y: 1}],
 	['KeyA', {x: -1, y: 0}],
@@ -93,7 +91,6 @@ export class Input {
 	private runs = false
 	// Tapped, he runs on with nothing held: until he stands, strikes, is hit or it is tapped again.
 	private runsOn = false
-	private tapped = -Infinity
 	private stood = 0
 	private hurried = 0
 	private toggle = false
@@ -254,7 +251,8 @@ export class Input {
 	adopt(waiting: Waiting) {
 		const pending = waiting()
 		for (const key of pending.keys) if (HashMap.has(WALK, key.code) || key.code === 'Space') this.key(key)
-		this.runs = Array.some(pending.keys, key => key.key === 'Shift')
+		this.runs = false
+		for (const key of pending.keys) if (key.key === 'Shift') this.key(key)
 		for (const finger of pending.fingers) {
 			if (Option.isNone(this.touch.find(finger.down.pointerId))) this.land(finger.down)
 			if (finger.latest !== finger.down) this.move(finger.latest)
@@ -409,7 +407,9 @@ export class Input {
 		if (event.key === 'Shift') {
 			event.preventDefault()
 			this.device = 'keys'
-			this.shiftKey(event, {held})
+			// A single down edge, even with both Shift keys. The modifier itself
+			// carries sprint, so a lost keyup cannot leave Dodge held.
+			if (!held && event.type === 'keydown') this.on(Press.Dodge, {at: event.timeStamp, down: true})
 			return
 		}
 		const press = HashMap.get(KEYS, event.code)
@@ -427,17 +427,6 @@ export class Input {
 		Option.map(press, name => {
 			this.button(name, event.timeStamp, {down})
 		})
-	}
-
-	private shiftKey(event: KeyboardEvent, options: {readonly held: boolean}) {
-		// The other Shift changes nothing.
-		if (event.type === 'keydown' ? options.held : event.shiftKey) return
-		if (event.type === 'keyup') {
-			this.runsOn = event.timeStamp - this.tapped < TAP && this.moves
-			return
-		}
-		this.tapped = this.runsOn ? -Infinity : event.timeStamp
-		this.runsOn = false
 	}
 
 	private get moves() {
@@ -462,7 +451,6 @@ export class Input {
 			return
 		}
 		if (state.down && (name === Press.Cut || name === Press.Load || name === Press.Parry)) {
-			this.tapped = -Infinity
 			this.runsOn = false
 		}
 		if (name === Press.Lock) {
@@ -484,7 +472,6 @@ export class Input {
 		this.wheel = 0
 		this.runs = false
 		this.runsOn = false
-		this.tapped = -Infinity
 		this.turned = {x: 0, y: 0}
 		MutableHashSet.clear(this.keys)
 		this.clicked = 0

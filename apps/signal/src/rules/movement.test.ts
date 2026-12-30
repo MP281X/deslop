@@ -231,12 +231,12 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 	})
 
 	it.each(['first', 'light', 'ring'] as const)('cuts on the arrival tick after a long %s pull and replay', target => {
-		const land = flatLand({rings: [ironRing([0, 1.45, 37.9], [0, 0, 39])]})
+		const land = flatLand({rings: [ironRing([0, 1.45, 119], [0, 0, 120])]})
 		const run = spawnHero(land)
 		run.game.m.manner = 'still'
 		const ring = target === 'ring'
 		if (!ring) {
-			run.game.join(FRIENDS, Option.some({...ORIGIN, yaw: Math.PI, z: 29.9}), {
+			run.game.join(FRIENDS, Option.some({...ORIGIN, yaw: Math.PI, z: 99.9}), {
 				ground: -1,
 				kind: target === 'light' ? 1 : 0
 			})
@@ -257,14 +257,17 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		assert.isTrue(replay.load(page))
 		const moving = target === 'light' ? Option.getOrThrow(run.game.m.fighter(FRIENDS)) : run.me
 		const peak = MutableRef.make(0)
-		forRange(0, 2 * HZ, () => {
+		const duration = MutableRef.make(0)
+		forRange(0, 3 * HZ, () => {
 			if (!run.me.hook.closing) return
+			duration.current += 1
 			assert.isFalse(run.me.act.cuts)
 			run.game.step([input])
 			replay.step([input])
 			peak.current = Number.max(peak.current, moving.velocity.length())
 		})
-		assert.closeTo(peak.current, 28, 0.01)
+		assert.isAbove(peak.current, 48)
+		if (ring) assert.closeTo(duration.current / HZ, 2.5, 0.15)
 		assert.strictEqual(run.me.act.name, 'cut1')
 		assert.strictEqual(run.me.alt, 0)
 		const copy = new Float64Array(replay.size)
@@ -317,6 +320,21 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		})
 		assert.isAbove(arrivedSpeed.current, 8.4)
 		assert.strictEqual(arrivedHurry.current, 1)
+	})
+
+	it('releases a long grapple into a forward vault before the lip', () => {
+		const run = spawnHero(flatLand({rings: [ironRing([0, 1.45, 119], [0, 0, 120])]}))
+		const input = new ActorInput()
+		input.word = Word.Hook
+		input.who = RINGS
+		stepAll(run.game, HZ, input)
+		assert.isTrue(run.me.hook.fixed)
+		input.word = Word.Jump
+		stepAll(run.game, 1, input)
+		assert.strictEqual(run.me.act.name, 'leap')
+		assert.isAbove(run.me.velocity.z, 16)
+		assert.isAbove(run.me.vy, 6)
+		assert.isBelow(run.me.place.z, 60)
 	})
 
 	it('launches off the ring lip on one buffered jump, including after a rewind', () => {

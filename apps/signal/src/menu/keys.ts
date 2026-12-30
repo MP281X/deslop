@@ -11,12 +11,11 @@ const KEYS: readonly (readonly [string, string])[] = [
 	['WASD', 'MOVE'],
 	['MOUSE', 'LOOK'],
 	['C', 'WALK'],
-	['SHIFT', 'RUN'],
+	['SHIFT', 'DASH RUN'],
 	['LEFT', 'STRIKE'],
 	['HOLD', 'LOAD'],
 	['SPACE', 'JUMP'],
 	['RIGHT', 'PARRY'],
-	['F', 'DASH'],
 	['E', 'HOOK'],
 	['Q  MID', 'LOCK'],
 	['WHEEL', 'SWITCH'],
@@ -40,7 +39,7 @@ export function bindings(pen: Pen, rect: Rect, options: {readonly pad: boolean})
 	const [x, y, w, h] = rect
 	const columns = w >= 420 ? 3 : 2
 	const step = h / Math.ceil(list.length / columns)
-	const unit = smaller(step / 10, w / columns / 70)
+	const unit = smaller(step / 10, w / columns / 82)
 	Array.forEach(list, (line, i) => {
 		const left = x + 7 + (w / columns) * (i % columns)
 		const top = y + step * (Math.floor(i / columns) + 0.5) - 3 * unit
