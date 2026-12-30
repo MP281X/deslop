@@ -137,7 +137,6 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Sh
 				fragment: {...drawn.stage(fragment), targets: [{format: engine.glass.format}]},
 				label: fragment,
 				layout,
-				multisample: {count: engine.glass.samples},
 				primitive: {cullMode},
 				vertex: {...drawn.stage(entryPoint), buffers: SKIN_BUFFERS}
 			})

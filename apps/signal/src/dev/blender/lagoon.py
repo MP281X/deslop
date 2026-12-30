@@ -1,5 +1,4 @@
 """CC0 Sunlit Lagoon. Blender Z up, authored below in the game's Y-up metres."""
-import json
 import random
 import struct
 import sys
@@ -15,6 +14,7 @@ from mathutils import Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 from gouache import atlas
+from glb import container
 from crowns import crown_mesh
 
 folder = Path('.scratch/signal/lagoon')
@@ -919,10 +919,7 @@ model = dict(asset=dict(version='2.0',copyright='CC0'),extensionsUsed=extension,
              materials=materials,textures=[dict(extensions=dict(EXT_texture_webp=dict(source=0)))],meshes=[dict(primitives=primitives)],
              scene=0,scenes=[dict(nodes=[0])],nodes=[dict(mesh=0,scale=[1/512]*3)],
              extras=dict(beds=beds,posts=posts,rails=rails,steps=steps,shore=shore,ridges=creases))
-header = json.dumps(model,separators=(',',':')).encode()
-header += b' '*(-len(header)%4)
-glb = struct.pack('<4sIII4s',b'glTF',2,28+len(header)+len(binary),len(header),b'JSON')+header
-glb += struct.pack('<I4s',len(binary),b'BIN\0')+binary
+glb = container(model, binary)
 (folder/'lagoon.glb').write_bytes(glb)
 compressor = zlib.compressobj(level=9,wbits=31,memLevel=6)
 parcel = compressor.compress(glb)+compressor.flush()

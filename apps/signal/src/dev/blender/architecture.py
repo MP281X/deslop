@@ -39,8 +39,8 @@ def _rot_y(v, yaw):
     return Vector((c * v.x + s * v.z, v.y, -s * v.x + c * v.z))
 
 
-def _poly(part, pts, tag, normal=None, tint=1.0, sway=0.0, uv_scale=0.5):
-    """Add a convex polygon with explicit outward normal and clean world-like UVs."""
+def _poly(part, pts, tag, normal=None, tint=1.0, sway=0.0):
+    """Add a convex polygon with explicit outward normal."""
     if len(pts) < 3:
         return
     p0, p1, p2 = pts[0], pts[1], pts[2]
@@ -56,20 +56,10 @@ def _poly(part, pts, tag, normal=None, tint=1.0, sway=0.0, uv_scale=0.5):
                 sway = list(reversed(sway))
     else:
         n = calc
-    # Planar projection UVs along dominant face axes
-    ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
     idxs = []
     for idx_p, p in enumerate(pts):
-        if ay >= ax and ay >= az:
-            u, v = p.x * uv_scale, p.z * uv_scale
-        elif ax >= az:
-            u, v = p.z * uv_scale, p.y * uv_scale
-        else:
-            u, v = p.x * uv_scale, p.y * uv_scale
-        u = u % 1.0
-        v = v % 1.0
         sw = sway[idx_p] if isinstance(sway, (list, tuple)) else sway
-        idxs.append(part.add_vert(p, 1, u, v, tint=tint, sway=sw, tag=tag, normal=n))
+        idxs.append(part.add_vert(p, 1, 0, 0, tint=tint, sway=sw, tag=tag, normal=n))
     for k in range(1, len(idxs) - 1):
         part.faces.append((idxs[0], idxs[k], idxs[k + 1]))
 
@@ -299,7 +289,6 @@ def ashlar_strip(
     bevel=0.032,
     protrusion=0.03,
     gap=0.015,
-    skip_back=True,
 ):
     """Lay one horizontal course of individual beveled limestone relief blocks along p0->p1."""
     import math
@@ -997,7 +986,6 @@ def add_wrought_chain(part, p0, p1, sag, link_rad=0.056, wire_rad=0.017, count=1
         for j in range(oval_n):
             qa = ring_pts[j]
             qb = ring_pts[(j + 1) % oval_n]
-            seg_d = (qb - qa).normalized()
             rad_out = ((qa + qb) * 0.5 - ctr).normalized()
             # 3-prism wire cross section
             p_o = rad_out * wire_rad
@@ -1056,7 +1044,7 @@ def add_tattered_tapestry(part, top_center, out_normal, width, drop, tag_main=12
         _poly(part, d_pts, tag_trim, normal=n * sgn_n, tint=1.0 if sgn_n > 0 else 0.88, sway=em_sw)
 
     # Wind-torn triple tattered swallowtail tongues at the bottom hem
-    end_f_l, end_f_r, end_c, end_hw, sw_end = rows_f[-1]
+    end_c, end_hw, sw_end = rows_f[-1][2:]
     tongues = (
         (-1.0, -0.32, 0.55, tag_main),
         (-0.24, 0.24, 0.88, tag_trim),

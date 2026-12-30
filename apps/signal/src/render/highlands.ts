@@ -1,17 +1,16 @@
-import {Array, Function, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
 
 import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
+import {propBuckets} from './props.ts'
 import type {Staging} from './props.ts'
 import type {Seed} from './terrain-worker.ts'
-import {CELLS, ROOT, SIDE, TERRAIN_COUNT, TILE_BYTES, VERTICES, triangleOrder} from './terrain.ts'
+import {CELLS, MEADOW, ROOT, SIDE, TERRAIN_COUNT, TILE_BYTES, VERTICES, triangleOrder} from './terrain.ts'
 import type {Baked, PlotRequest} from './terrain.ts'
 
-import {BEDS} from '#rules/cliffs.ts'
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
-import {KIT} from '#rules/sites.ts'
 import type {Site} from '#rules/watershed.ts'
 import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
 import {Step} from '#stage/watch.ts'
@@ -21,7 +20,6 @@ import {Step} from '#stage/watch.ts'
 // them. Both sides of a boundary use global lattice coordinates, even at -1.
 const STRIDE = 12
 // Last persistent roots fade at this radius.
-const MEADOW = 268
 const HORIZON = 720
 // Reserve angular headroom even at the far edge. Fixed metre padding
 // alone is exhausted within a few degrees on the outermost ring.
@@ -378,24 +376,34 @@ export function highlands(
 	})
 	device.queue.writeBuffer(order, 0, indices)
 
-	const buckets = {
-		arch: new PropBucket(engine),
-		bed: new PropBucket(engine),
-		birch: new PropBucket(engine),
-		column: new PropBucket(engine),
-		oak: new PropBucket(engine),
-		orchard: new PropBucket(engine),
-		pine: new PropBucket(engine),
-		ring: new PropBucket(engine),
-		rockA: new PropBucket(engine),
-		rockB: new PropBucket(engine),
-		ruin: new PropBucket(engine)
-	}
-	const masonry = Array.map([...KIT.literals, ...BEDS.literals], name => ({
-		bucket: new PropBucket(engine),
-		mesh: grove[name]
+	const kit = propBuckets(() => new PropBucket(engine))
+	const allBuckets = Array.map(kit.all, Struct.get('bucket'))
+	const solids = Array.map(kit.all, p => ({
+		...p,
+		far: String.isEmpty(p.far) ? undefined : grove.get(p.far),
+		mesh: grove.get(p.mesh)
 	}))
-	const allBuckets = [...Record.values(buckets), ...Array.map(masonry, Struct.get('bucket'))]
+	const masonry = Array.filter(solids, p => p.kind > 0)
+	const leaves = Array.flatMap(kit.all, p =>
+		String.isEmpty(p.leaf) ? [] : [{bucket: p.bucket, mesh: grove.get(p.leaf)}]
+	)
+	const casters = Array.filter(solids, Struct.get('casts'))
+	function drawSolid(pass: GPURenderPassEncoder, options: {readonly shadow: boolean}) {
+		for (const part of options.shadow ? casters : solids) {
+			const split = Predicate.isNotUndefined(part.far)
+			const total = options.shadow || split ? part.bucket.near : part.bucket.total
+			part.mesh.draw(pass, part.bucket.buffer, total, 0, part.kind > 0 ? part.bucket.near : total)
+			if (!options.shadow) {
+				part.far?.draw(pass, part.bucket.buffer, part.bucket.total - part.bucket.near, part.bucket.near)
+			}
+		}
+	}
+	function drawLeaves(pass: GPURenderPassEncoder, options: {readonly shadow: boolean}) {
+		for (const part of leaves) {
+			const total = options.shadow ? part.bucket.near : part.bucket.total
+			part.mesh.draw(pass, part.bucket.buffer, total, 0, part.bucket.near)
+		}
+	}
 	const crowns = new PropBucket(engine)
 	const canopy = {tiles: Array.empty<Tile>()}
 	const trees = Array.empty<Tile>()
@@ -728,7 +736,7 @@ export function highlands(
 				bucket.culled = 0
 			}
 			for (const tier of [1, 0]) {
-				if (cove && tier === 1) limestone(buckets.bed)
+				if (cove && tier === 1) limestone(kit.buckets.bed)
 				forRange(0, selection.count, k => {
 					const item = fields[k]
 					if (Predicate.isUndefined(item) || item.near !== tier) return
@@ -910,35 +918,18 @@ export function highlands(
 			}
 
 			pass.setPipeline(programs.propSolid)
-			for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.total, 0, part.bucket.near)
-			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
-			grove.oakFar.draw(pass, buckets.oak.buffer, buckets.oak.total - buckets.oak.near, buckets.oak.near)
-			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
-			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.total, 0)
-			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.total, 0)
-			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.total, 0)
-			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.total, 0)
-			grove.arch.draw(pass, buckets.arch.buffer, buckets.arch.total, 0)
-			grove.bed.draw(pass, buckets.bed.buffer, buckets.bed.total, 0)
-			grove.column.draw(pass, buckets.column.buffer, buckets.column.total, 0)
-			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.total, 0)
-			grove.ring.draw(pass, buckets.ring.buffer, buckets.ring.total, 0)
-
+			drawSolid(pass, {shadow: false})
 			if (wind.visible) {
 				pass.setPipeline(programs.guide)
 				pass.draw(6 * 36, 9)
 			}
-			if (buckets.ring.total > 0) {
+			if (kit.buckets.ring.total > 0) {
 				pass.setPipeline(programs.streamer)
-				pass.setVertexBuffer(0, buckets.ring.buffer)
-				pass.draw(28 * 5 * 6 * 2, buckets.ring.total)
+				pass.setVertexBuffer(0, kit.buckets.ring.buffer)
+				pass.draw(28 * 5 * 6 * 2, kit.buckets.ring.total)
 			}
 			pass.setPipeline(programs.propLeaf)
-			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total, 0, buckets.oak.near)
-			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
-			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total, 0)
-			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total, 0, buckets.pine.near)
-
+			drawLeaves(pass, {shadow: false})
 			pass.setIndexBuffer(order, 'uint16')
 			pass.setPipeline(programs.crown)
 			pass.setVertexBuffer(0, crowns.buffer)
@@ -959,23 +950,9 @@ export function highlands(
 			drawTiles(pass, earth, shade, 0)
 
 			pass.setPipeline(propSolid)
-			for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.near, 0)
-			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
-			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.near, 0)
-			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.near, 0)
-			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.near, 0)
-			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.near, 0)
-			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.near, 0)
-			grove.arch.draw(pass, buckets.arch.buffer, buckets.arch.near, 0)
-			grove.bed.draw(pass, buckets.bed.buffer, buckets.bed.near, 0)
-			grove.column.draw(pass, buckets.column.buffer, buckets.column.near, 0)
-			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.near, 0)
-
+			drawSolid(pass, {shadow: true})
 			pass.setPipeline(propLeaf)
-			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
-			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.near, 0)
-			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.near, 0)
-			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.near, 0)
+			drawLeaves(pass, {shadow: true})
 		},
 		spray(pass: GPURenderPassEncoder, program: GPURenderPipeline) {
 			if (sprayCount.n <= 0) return

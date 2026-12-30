@@ -3,7 +3,7 @@ struct Slot{how:vec4f,size:vec4f} // kind, age 0 to 1, seed, how far it has grow
 struct Decal{@builtin(position) clip:vec4f,@location(0) q:vec2f,@location(1) w:vec3f,@location(2) @interpolate(flat) how:vec4f,@location(3) @interpolate(flat) size:vec4f}
 @vertex fn decal(@builtin(vertex_index) i:u32,@location(0) p:vec3f,@location(1) q:vec2f)->Decal{
  let s=slots[i/720u];if(s.how.y>=1.){return Decal(vec4f(2.,2.,2.,1.),q,p,s.how,s.size);}
- let e=frame.eye.xyz-p;let d=length(e);var c=frame.viewProj*vec4f(p,1.);let l=frame.viewProj*vec4f(p+e/d*(.008+.0014*d+min(.06,.006*d/max(.2,e.y))),1.);c.z=l.z/l.w*c.w;
+ let e=frame.eye.xyz-p;let d=length(e);let c=depthLift(p,p+e/d*(.008+.0014*d+min(.06,.006*d/max(.2,e.y))));
  return Decal(c,q,p,s.how,s.size);
 }
 fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
@@ -11,7 +11,7 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
 @fragment fn pressed(i:Decal)->@location(0) vec4f{
  let m=i.q*i.size.xy;let kind=u32(i.how.x);let seed=i.how.z;let grow=i.how.w;let age=i.how.y; // metres in the mark's own plane
  let px=max(length(fwidth(m)),1e-4);
- let grain=noise4((i.w.xz+i.w.yy*vec2f(1.,.7))*3.1).r;let fine=noise4((i.w.xz+i.w.yy*vec2f(1.,.7))*13.+seed*7.);
+ let skew=i.w.xz+i.w.yy*vec2f(1.,.7);let grain=noise4(skew*3.1).r;let fine=noise4(skew*13.+seed*7.);
  let worn=smoothstep(.55,1.,age);let reach=distance(i.w,frame.eye.xyz);
  var a=0.;var lip=0.; // ink, and the pale torn rim
  if(kind==7u){ // where the point of his sword is dragged: a hair of his light that cools to a scratch
@@ -60,7 +60,7 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
   lip=pencil(r*91.,(y+.009)/px,reach,seed+c,.76)*step(r,len)*(1.-a);
   let core=smoothstep(-px,px,.055*(.6+.9*fine.r)-r);a=max(a,core*.85);
  }else if(kind==2u){ // a sole dragged over stone
-  let v=i.q.y*2.;let hairs=noise4(vec2f(m.x*1.6+seed*7.,m.y*70.)).g*.6+grain*.5;let ends=abs(i.q.x);
+  let hairs=noise4(vec2f(m.x*1.6+seed*7.,m.y*70.)).g*.6+grain*.5;let ends=abs(i.q.x);
   a=smoothstep(.50,.56,hairs-.45*ends*ends-.25*smoothstep(.6,1.,abs(i.q.y)))*.8;
  }else if(kind==3u){ // the edge has scraped: one gouge with a pale torn flank, a hair beside it
   let along=i.q.x;

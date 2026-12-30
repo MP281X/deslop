@@ -152,6 +152,13 @@ class Snapshot {
 	}
 }
 
+function blendPoint(out: Vec, a: Float32Array, b: Float32Array, base: number, u: number) {
+	function component(i: number) {
+		return lerp(f32(a, i), f32(b, i), u)
+	}
+	out.put(component(base), component(Number.increment(base)), component(base + 2))
+}
+
 const qa = new Quat()
 const qb = new Quat()
 const probe = new Way()
@@ -499,11 +506,7 @@ export class Puppet {
 			const bone = this.body.rig.bones[i]
 			if (Predicate.isUndefined(bone)) return
 			const base = i * 7
-			bone.at.put(
-				lerp(f32(a.bones, base), f32(b.bones, base), u),
-				lerp(f32(a.bones, Number.increment(base)), f32(b.bones, Number.increment(base)), u),
-				lerp(f32(a.bones, base + 2), f32(b.bones, base + 2), u)
-			)
+			blendPoint(bone.at, a.bones, b.bones, base, u)
 			qa.put(f32(a.bones, base + 3), f32(a.bones, base + 4), f32(a.bones, base + 5), f32(a.bones, base + 6))
 			qb.put(f32(b.bones, base + 3), f32(b.bones, base + 4), f32(b.bones, base + 5), f32(b.bones, base + 6))
 			bone.turn.blend(qa, qb, u)
@@ -512,16 +515,8 @@ export class Puppet {
 			const solid = this.body.rig.solids[i]
 			if (Predicate.isUndefined(solid)) return
 			const base = i * 7
-			solid.a.put(
-				lerp(f32(a.solids, base), f32(b.solids, base), u),
-				lerp(f32(a.solids, Number.increment(base)), f32(b.solids, Number.increment(base)), u),
-				lerp(f32(a.solids, base + 2), f32(b.solids, base + 2), u)
-			)
-			solid.b.put(
-				lerp(f32(a.solids, base + 3), f32(b.solids, base + 3), u),
-				lerp(f32(a.solids, base + 4), f32(b.solids, base + 4), u),
-				lerp(f32(a.solids, base + 5), f32(b.solids, base + 5), u)
-			)
+			blendPoint(solid.a, a.solids, b.solids, base, u)
+			blendPoint(solid.b, a.solids, b.solids, base + 3, u)
 		})
 	}
 

@@ -7,7 +7,7 @@ import {Country} from './country.ts'
 import {exactHypot} from './exact.ts'
 import {AID, Game} from './game.ts'
 import {Journal, Replica} from './journal.ts'
-import {BODY_RADIUS, createTestLand} from './land.ts'
+import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {forRange} from './math.ts'
 import {Sight} from './sight.ts'
@@ -15,6 +15,8 @@ import {Way} from './solid.ts'
 import {FIELD, fieldKey} from './watershed.ts'
 import type {Site} from './watershed.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, RINGS, Word, gestureOfLock, isGesture, makeInputs} from './wire.ts'
+
+import {createTestLand} from '#test/land.ts'
 
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 const CELLS = Array.flatMap(Array.range(-10, 10), i => Array.map(Array.range(-10, 10), j => ({i, j})))

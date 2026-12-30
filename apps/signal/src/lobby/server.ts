@@ -146,16 +146,20 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 		return {line, queue, slot: assigned}
 	})
 
+	function connection(key: SeatKey, socket: Socket) {
+		const active = Option.getOrUndefined(MutableHashMap.get(online, key))
+		return active?.peer === peerOf(socket) ? active : undefined
+	}
 	return {
 		admin: Effect.fnUntraced(function* (payload: LobbyAdmin, socket: Socket, guest: CurrentGuest['Service']) {
 			if (!guest.isAdmin) return yield* LobbyError.make({message: ADMIN_ONLY})
-			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
-			if (active?.peer === peerOf(socket)) lobby.admin(active.slot, payload.action)
+			const active = connection(payload.key, socket)
+			if (Predicate.isNotUndefined(active)) lobby.admin(active.slot, payload.action)
 		}),
 		again: (key: SeatKey, socket: Socket) =>
 			Effect.sync(() => {
-				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
-				if (active?.peer === peerOf(socket)) lobby.again(active.slot)
+				const active = connection(key, socket)
+				if (Predicate.isNotUndefined(active)) lobby.again(active.slot)
 			}),
 		input: Effect.fn('WorldLobby.input', {sampled: false})(function* (payload: LobbyInput) {
 			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
@@ -174,8 +178,8 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			),
 		leave: (key: SeatKey, socket: Socket) =>
 			Effect.sync(() => {
-				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
-				if (active?.peer === peerOf(socket)) {
+				const active = connection(key, socket)
+				if (Predicate.isNotUndefined(active)) {
 					Option.map(lobby.seats[active.slot]?.line ?? Option.none(), line =>
 						lobby.disconnect(active.slot, line, {lost: false})
 					)
@@ -183,22 +187,22 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			}),
 		meet: (key: SeatKey, socket: Socket, visit: number) =>
 			Effect.sync(() => {
-				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
-				return active?.peer === peerOf(socket) ? lobby.meet(active.slot, visit) : 'offline'
+				const active = connection(key, socket)
+				return Predicate.isNotUndefined(active) ? lobby.meet(active.slot, visit) : 'offline'
 			}),
 		ping: Effect.sync(() => lobby.clock),
 		rename: Effect.fnUntraced(function* (payload: LobbyName, socket: Socket) {
-			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))
-			const peer = peerOf(socket)
+			const active = connection(payload.key, socket)
+
 			const now = yield* nowMs
-			if (active?.peer !== peer || now < peer.nextRename) return
-			peer.nextRename = now + 500
+			if (Predicate.isUndefined(active) || now < active.peer.nextRename) return
+			active.peer.nextRename = now + 500
 			lobby.rename(active.slot, payload.name)
 		}),
 		travel: (key: SeatKey, socket: Socket, shrine: number) =>
 			Effect.sync(() => {
-				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
-				return active?.peer === peerOf(socket) ? lobby.travel(active.slot, shrine) : 'offline'
+				const active = connection(key, socket)
+				return Predicate.isNotUndefined(active) ? lobby.travel(active.slot, shrine) : 'offline'
 			})
 	}
 })

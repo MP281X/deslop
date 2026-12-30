@@ -585,7 +585,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					}),
 					rain: Number.round(hour.rain, 2),
 					'render.pixels': canvas.width * canvas.height,
-					'render.samples': engine.glass.samples,
 					'render.scale': Number.round(renderScale.current, 2),
 					'sound.created': audio.created,
 					'sound.nodes': audio.nodes,

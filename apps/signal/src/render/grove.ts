@@ -16,7 +16,6 @@ const GroveDocument = Schema.fromJsonString(
 )
 
 type GrovePart = {
-	readonly count: number
 	readonly destroy: () => void
 	readonly draw: (
 		pass: GPURenderPassEncoder,
@@ -27,7 +26,7 @@ type GrovePart = {
 	) => void
 }
 
-const EMPTY_PART: GrovePart = {count: 0, destroy: Function.constVoid, draw: Function.constVoid}
+const EMPTY_PART: GrovePart = {destroy: Function.constVoid, draw: Function.constVoid}
 
 export type GroveMeshData = {
 	readonly count: number
@@ -57,7 +56,6 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Prop)
 		const indices = shape(device, part.indices, GPUBufferUsage.INDEX, Held.Prop)
 		const built: GrovePart = {
-			count: part.count,
 			destroy() {
 				vertices.destroy()
 				indices.destroy()
@@ -78,46 +76,18 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		MutableHashMap.set(uploaded, part.name, built)
 		return built
 	})
-	function get(name: string) {
-		return pipe(
-			uploaded,
-			MutableHashMap.get(name),
-			Option.getOrElse(() => EMPTY_PART)
-		)
-	}
+
 	return {
-		abbey: get('abbey'),
-		altar: get('altar'),
-		arcade: get('arcade'),
-		arch: get('arch'),
-		bed: get('bed'),
-		birchLeaf: get('birch_leaf'),
-		birchWood: get('birch_wood'),
-		buttress: get('buttress'),
-		cantilever: get('cantilever'),
-		chalet: get('chalet'),
-		column: get('column'),
 		destroy() {
 			for (const part of all) part.destroy()
 		},
-		lantern: get('lantern'),
-		oakFar: get('oak_far'),
-		oakLeaf: get('oak_leaf'),
-		oakWood: get('oak_wood'),
-		orchardLeaf: get('orchard_leaf'),
-		orchardWood: get('orchard_wood'),
-		pier: get('pier'),
-		pineLeaf: get('pine_leaf'),
-		pineWood: get('pine_wood'),
-		ring: get('ring'),
-		rockA: get('rock_a'),
-		rockB: get('rock_b'),
-		ruin: get('ruin'),
-		stele: get('stele'),
-		strata: get('strata'),
-		talus: get('talus'),
-		tower: get('tower'),
-		vigil: get('vigil')
+		get(name: string) {
+			return pipe(
+				uploaded,
+				MutableHashMap.get(name),
+				Option.getOrElse(() => EMPTY_PART)
+			)
+		}
 	}
 }
 

@@ -1,0 +1,109 @@
+import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
+
+import {exactHypot, exactSin, exactTan} from '#rules/exact.ts'
+import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
+import type {Land} from '#rules/land.ts'
+import {forRange} from '#rules/math.ts'
+import {makeBox, makePost} from '#rules/solid.ts'
+import type {Solid} from '#rules/solid.ts'
+import {gustAt, rainAt} from '#rules/weather.ts'
+
+const TEST_WIDE = 6
+const RAD = Math.PI / 180
+const RAMP_TOP = 8 * exactTan(20 * RAD)
+const TERRACE_TOP = RAMP_TOP + 0.17 * 12
+const DROP_LOW = TERRACE_TOP - 3
+const PROFILE: readonly (readonly [number, number])[] = [
+	[-20, 0],
+	[8, 0],
+	[16, RAMP_TOP],
+	[20, RAMP_TOP]
+]
+function profileHeight(z: number) {
+	const clamped = Number.max(z, -20)
+	const found = MutableRef.make(PROFILE[Number.decrement(PROFILE.length)]?.[1] ?? 0)
+	const done = MutableRef.make(false)
+	forRange(1, PROFILE.length, index => {
+		if (done.current) return
+		const prev = PROFILE[Number.decrement(index)]
+		const curr = PROFILE[index]
+		if (Predicate.isNotUndefined(prev) && Predicate.isNotUndefined(curr) && clamped < curr[0]) {
+			found.current = prev[1] + ((curr[1] - prev[1]) * (clamped - prev[0])) / (curr[0] - prev[0])
+			done.current = true
+		}
+	})
+	return found.current
+}
+
+function testGroundHeight(x: number, z: number) {
+	if (z < 20) return profileHeight(z)
+	if (z < 20 + 12 * 0.3) return RAMP_TOP + 0.17 * Number.increment(Math.floor((z - 20) / 0.3))
+	if (z < 36) return TERRACE_TOP
+	if (z < 60) {
+		const blend = Number.min(1, (z - 36) / 4)
+		return DROP_LOW + 0.5 * exactSin((z - 36) * 0.5) * blend + 0.35 * exactSin(x * 0.6 + z * 0.2) * blend
+	}
+	const base = DROP_LOW + 0.5 * exactSin(12) + 0.35 * exactSin(x * 0.6 + 12)
+	return z < 68 ? base + (z - 60) * exactTan(38 * RAD) : base + 8 * exactTan(38 * RAD)
+}
+
+export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
+	const ledges: readonly Solid[] = [
+		makeBox({hx: 1.6, hz: 1.6, x: 2.5, y0: TERRACE_TOP, y1: Number.increment(TERRACE_TOP), z: 29}),
+		makeBox({a: 0.4, hx: 1.2, hz: 1.2, x: -2.8, y0: TERRACE_TOP, y1: TERRACE_TOP + 0.6, z: 31}),
+		makeBox({a: 0.3, hx: 0.8, hz: 0.5, x: -2, y0: 0, y1: 0.3, z: 4}),
+		makeBox({a: 0.7, hx: 1, hz: 1, x: 3, y0: DROP_LOW - 2, y1: DROP_LOW + 1.3, z: 46}),
+		makeBox({hx: TEST_WIDE, hz: 1, x: 0, y0: Number.decrement(DROP_LOW), y1: TERRACE_TOP - 0.001, z: 35})
+	]
+	const sideWalls = Array.flatMap([-1, 1] as const, side =>
+		Array.makeBy(25, index => {
+			const z = -18 + index * 4
+			const h = testGroundHeight(side * TEST_WIDE, z)
+			return makeBox({hx: 0.3, hz: 2, stand: false, x: side * (TEST_WIDE + 0.3), y0: h - 4, y1: h + 3.4, z})
+		})
+	)
+	const endWalls: readonly Solid[] = [
+		makeBox({hx: TEST_WIDE + 0.6, hz: 0.3, stand: false, x: 0, y0: -2, y1: 3, z: -20.3}),
+		makeBox({hx: TEST_WIDE + 0.6, hz: 0.3, stand: false, x: 0, y0: TERRACE_TOP - 8, y1: TERRACE_TOP + 12, z: 80.3})
+	]
+	const posts = Array.flatMap([2, 12, 25, 40, 52, 64] as const, z =>
+		Array.map([-4.4, 4.4] as const, x => {
+			const h = testGroundHeight(x, z)
+			return makePost({r: 0.16, x, y0: Number.decrement(h), y1: h + 2.4, z})
+		})
+	)
+	const boxes = [...ledges, ...sideWalls, ...endWalls]
+	const solids = [...boxes, ...posts]
+	return {
+		back: Function.constFalse,
+		country: Option.none(),
+		encounters: [],
+		exposure: Function.constant(0),
+		floor(x, z, y) {
+			const ground = testGroundHeight(x, z)
+			const ceiling = y + STEP_HEIGHT
+			const inside = Math.abs(x) < TEST_WIDE + 0.6 && z > -20.6 && z < 80.6
+			const best = MutableRef.make(inside && ground <= ceiling ? ground : -Infinity)
+			for (const box of boxes) {
+				if (box.stand && box.y1 <= ceiling && box.y1 > best.current && box.covers(x, z)) best.current = box.y1
+			}
+			return best.current === -Infinity && inside ? Infinity : best.current
+		},
+		ground: testGroundHeight,
+		near: (x, z, radius) =>
+			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
+		places: [],
+		rain: rainAt,
+		ride: Function.constFalse,
+		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
+		roof: Function.constant(Infinity),
+		slick: Function.constFalse,
+		solids,
+		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
+		surface: Function.constant('stone'),
+		sweep: Function.constVoid,
+		tick: Function.constVoid,
+		water: () => -Infinity,
+		wind: gustAt
+	}
+}

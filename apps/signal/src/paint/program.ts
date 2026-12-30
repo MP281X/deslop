@@ -34,7 +34,6 @@ export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen
 			},
 			label: 'Fight strokes',
 			layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout]}),
-			multisample: {count: engine.glass.samples},
 			vertex: {
 				...drawn.stage('mark'),
 				buffers: [

@@ -33,10 +33,10 @@ import {PAUSE} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import {HOOK_SPEED} from '#rules/hook.ts'
-import {createTestLand} from '#rules/land.ts'
 import {forRange, larger} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
+import {createTestLand} from '#test/land.ts'
 
 // The connection nothing gets through on.
 const STALLED = 2

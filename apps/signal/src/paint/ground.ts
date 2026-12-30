@@ -139,7 +139,6 @@ export const makeGround = Effect.fnUntraced(function* (engine: Engine, marks: Gr
 			},
 			label: 'Street marks',
 			layout,
-			multisample: {count: engine.glass.samples},
 			vertex: {
 				...drawn.stage('decal'),
 				buffers: [

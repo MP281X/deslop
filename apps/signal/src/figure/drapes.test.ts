@@ -8,10 +8,11 @@ import {HERO_LOOK} from './looks.ts'
 import {ENEMY_KINDS} from '#rules/body.ts'
 import {exactCos, exactSin, exactTan} from '#rules/exact.ts'
 import {Game} from '#rules/game.ts'
-import {STEP_HEIGHT, createTestLand, ironRing} from '#rules/land.ts'
+import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
 import {f32, forRange} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word} from '#rules/wire.ts'
+import {createTestLand} from '#test/land.ts'
 
 it('pins each seam to its drawn piece even when the solver skips a picture', () => {
 	const game = new Game(createTestLand())

@@ -91,7 +91,6 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 			fragment: {...drawn.stage('ink'), targets: [{blend: {alpha: OVER, color: OVER}, format: options.glass.format}]},
 			label: options.name,
 			layout: options.device.createPipelineLayout({bindGroupLayouts: [layout]}),
-			multisample: {count: options.glass.samples},
 			primitive: {topology: 'triangle-strip'},
 			vertex: {
 				...drawn.stage('line'),

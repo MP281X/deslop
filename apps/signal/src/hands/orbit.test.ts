@@ -7,9 +7,9 @@ import {RAD, bearing} from './framing.ts'
 import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'
-import {createTestLand} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {FRIENDS, HZ} from '#rules/wire.ts'
+import {createTestLand} from '#test/land.ts'
 
 it('takes direction from the landing point, not the changing reach of the thumb', () => {
 	for (const x of [140, 38]) {

@@ -365,7 +365,7 @@ export class Phone {
 	resetDisplay() {
 		forRange(0, FRIENDS, slot => {
 			if (slot === this.slot) return
-			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+			Option.map(this.puppet(slot), puppet => {
 				puppet.hide()
 			})
 		})
@@ -419,7 +419,7 @@ export class Phone {
 		const bounds = {maxSpeed: 0, oldest: head}
 		forRange(0, FRIENDS, slot => {
 			if (slot === this.slot) return
-			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+			Option.map(this.puppet(slot), puppet => {
 				if (!puppet.on && puppet.newestTick < 0) return
 				if (puppet.speed > bounds.maxSpeed) bounds.maxSpeed = puppet.speed
 				if (puppet.oldestTick > -Infinity && puppet.oldestTick < bounds.oldest) {
@@ -449,7 +449,7 @@ export class Phone {
 
 		forRange(0, FRIENDS, slot => {
 			if (slot === this.slot) return
-			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+			Option.map(this.puppet(slot), puppet => {
 				const closedView = this.closed.v[slot]
 				const mark = this.marks[slot]
 				if (closedView?.on === true && (!this.told || mark?.on === true)) {
@@ -476,7 +476,7 @@ export class Phone {
 		const peak = {jump: 0}
 		forRange(0, FRIENDS, slot => {
 			if (slot === this.slot) return
-			Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+			Option.map(this.puppet(slot), puppet => {
 				peak.jump = larger(peak.jump, puppet.steps.take(window))
 			})
 		})
@@ -591,7 +591,7 @@ export class Phone {
 			if (slot === this.slot) return
 			const view = this.closed.v[slot]
 			if (view?.on !== true) {
-				Option.map(this.puppets[slot] ?? Option.none(), puppet => {
+				Option.map(this.puppet(slot), puppet => {
 					puppet.hide()
 				})
 				return
@@ -599,7 +599,7 @@ export class Phone {
 			const fighter = Option.getOrUndefined(this.closed.m.fighter(slot))
 			const mark = this.marks[slot]
 			if (Predicate.isUndefined(fighter) || Predicate.isUndefined(mark)) return
-			const existing = Option.getOrUndefined(this.puppets[slot] ?? Option.none())
+			const existing = Option.getOrUndefined(this.puppet(slot))
 			const puppet = Predicate.isNotUndefined(existing) ? existing : new Puppet(slot, this.closed.land)
 			if (Predicate.isUndefined(existing)) this.puppets[slot] = Option.some(puppet)
 			puppet.record(tick, fighter, view, Array.get(this.closed.friends, slot), mark)

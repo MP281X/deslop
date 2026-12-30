@@ -1,6 +1,5 @@
 """CC0 Procedural World Kit (4 distinct tree species, boulders, ruins, wrought grapple rings).
 Authored in Blender (Z up), packed into the game's Y-up metres (1/1024 quantization)."""
-import json
 import random
 import struct
 import sys
@@ -12,13 +11,14 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from architecture import build_architecture
 from geology import quarry
+from glb import container
 from crowns import crown_mesh
 from vigil import flutes, vigil
 
 import bpy
 import bmesh
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, noise
 from mathutils.bvhtree import BVHTree
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -290,13 +290,13 @@ def build_orchard():
 
     # Tall airy staggered vertical crown plumes (varied height & negative space!)
     plumes = [
-        (trunk[3], Vector((-0.26, 0.72, 0.14)), 0.24, 0.22, 7),
-        (trunk[4], Vector((0.26, 0.88, 0.18)), 0.26, 0.24, 7),
-        (trunk[4], Vector((-0.18, 0.94, -0.22)), 0.25, 0.24, 7),
-        (trunk[5], Vector((0.18, 1.08, -0.12)), 0.28, 0.26, 8),
-        (trunk[5], Vector((-0.06, 1.14, 0.08)), 0.24, 0.24, 7),
+        (trunk[3], Vector((-0.26, 0.72, 0.14)), 0.24, 0.22),
+        (trunk[4], Vector((0.26, 0.88, 0.18)), 0.26, 0.24),
+        (trunk[4], Vector((-0.18, 0.94, -0.22)), 0.25, 0.24),
+        (trunk[5], Vector((0.18, 1.08, -0.12)), 0.28, 0.26),
+        (trunk[5], Vector((-0.06, 1.14, 0.08)), 0.24, 0.24),
     ]
-    for p0, p2, rx, ry, cnt in plumes:
+    for p0, p2, rx, ry in plumes:
         p1 = p0.lerp(p2, 0.5) + UP * 0.04
         wood.tube([p0, p1, p2], [0.019, 0.012, 0.004], sides=6, tile=0, tint=0.78, sway_base=0.16, sway_tip=0.52)
         add_leaf_cloud(leaf, p2 + UP * 0.02, (rx, ry, rx), rng.uniform(0, tau), 0.56)
@@ -725,6 +725,8 @@ block(ruin, -1, 1, 1, 1, .06, random.Random(961))
 ring = build_ring()
 
 arch_parts = build_architecture(Part)
+# Match the shipped sanctuary relief; Blender otherwise seeds vector noise from the clock.
+noise.seed_set(1798663407)
 flutes(next(part for part in arch_parts if part.name == "stele"))
 
 all_parts = [
@@ -790,19 +792,7 @@ def pack(name, parts):
         'extras': {'names': names},
     }
 
-    json_bytes = json.dumps(gltf, separators=(',', ':')).encode('utf-8')
-    while len(json_bytes) % 4 != 0:
-        json_bytes += b' '
-
-    total = 12 + 8 + len(json_bytes) + 8 + len(blob)
-    glb = (
-        struct.pack('<III', 0x46546C67, 2, total)
-        + struct.pack('<II', len(json_bytes), 0x4E4F534A)
-        + json_bytes
-        + struct.pack('<II', len(blob), 0x004E4942)
-        + bytes(blob)
-    )
-
+    glb = container(gltf, blob)
     gz = zlib.compress(glb, level=9, wbits=31)
     dest = Path('apps/signal/src/bin') / (name + '.bin')
     dest.write_bytes(gz)

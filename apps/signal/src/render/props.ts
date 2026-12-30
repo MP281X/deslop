@@ -1,9 +1,29 @@
-import {Array, Number, Option, Predicate, Record, Struct} from 'effect'
+import {Array, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
 
 import {BEDS} from '#rules/cliffs.ts'
 import type {Country, Feature} from '#rules/country.ts'
 import {smaller, smooth} from '#rules/math.ts'
 import {KIT} from '#rules/sites.ts'
+
+function scenery(order: number, mesh: string, leaf = '') {
+	return {casts: true, far: '', leaf, mesh, order}
+}
+// Packet indices follow solid draw order. Only masonry has a shader kind per mesh.
+const SCENERY = {
+	arch: scenery(6, 'arch'),
+	bed: scenery(7, 'bed'),
+	birch: scenery(2, 'birch_wood', 'birch_leaf'),
+	column: scenery(8, 'column'),
+	oak: {...scenery(0, 'oak_wood', 'oak_leaf'), far: 'oak_far'},
+	orchard: scenery(1, 'orchard_wood', 'orchard_leaf'),
+	pine: scenery(3, 'pine_wood', 'pine_leaf'),
+	ring: {...scenery(10, 'ring'), casts: false},
+	rockA: scenery(4, 'rock_a'),
+	rockB: scenery(5, 'rock_b'),
+	ruin: scenery(9, 'ruin')
+}
+const ORDERED = pipe(Record.keys(SCENERY), Array.sortBy(Order.mapInput(Order.Number, key => SCENERY[key].order)))
+const MASONRY = Array.map([...KIT.literals, ...BEDS.literals], (mesh, k) => ({kind: 8 + k, mesh}))
 
 // One contiguous run per material per field, in the same order as the draw buckets.
 class Stamp {
@@ -12,28 +32,21 @@ class Stamp {
 		for (const word of values) this.words[this.words.length] = word
 	}
 }
-type Stamps = {
-	readonly arch: Stamp
-	readonly bed: Stamp
-	readonly birch: Stamp
-	readonly column: Stamp
-	readonly oak: Stamp
-	readonly orchard: Stamp
-	readonly pine: Stamp
-	readonly ring: Stamp
-	readonly rockA: Stamp
-	readonly rockB: Stamp
-	readonly ruin: Stamp
+export function propBuckets<A>(make: () => A) {
+	const buckets = Record.map(SCENERY, make)
+	const masonry = Array.map(MASONRY, p => ({...p, bucket: make(), casts: true, far: '', leaf: ''}))
+	const rest = Array.map(ORDERED, key => ({...SCENERY[key], bucket: buckets[key], kind: 0}))
+	return {all: [...masonry, ...rest], buckets, masonry}
 }
 
-function treeTarget(buckets: Stamps, name: string) {
+function treeTarget(buckets: ReturnType<typeof propBuckets<Stamp>>['buckets'], name: string) {
 	if (name === 'pine') return {bucket: buckets.pine, kind: 4, spreadMax: 0.9, spreadMin: 0.68}
 	if (name === 'orchard') return {bucket: buckets.orchard, kind: 5, spreadMax: 0.84, spreadMin: 0.62}
 	if (name === 'birch') return {bucket: buckets.birch, kind: 6, spreadMax: 1.04, spreadMin: 0.78}
 	return {bucket: buckets.oak, kind: 3, spreadMax: 1.32, spreadMin: 1.02}
 }
 
-function addSolidInstance(buckets: Stamps, item: Feature, snow: number) {
+function addSolidInstance(buckets: ReturnType<typeof propBuckets<Stamp>>['buckets'], item: Feature, snow: number) {
 	if (
 		item.solid.name === 'oak' ||
 		item.solid.name === 'orchard' ||
@@ -120,27 +133,8 @@ function addSolidInstance(buckets: Stamps, item: Feature, snow: number) {
 }
 
 export function stageField(country: Country, a: number, b: number) {
-	const buckets: Stamps = {
-		arch: new Stamp(),
-		bed: new Stamp(),
-		birch: new Stamp(),
-		column: new Stamp(),
-		oak: new Stamp(),
-		orchard: new Stamp(),
-		pine: new Stamp(),
-		ring: new Stamp(),
-		rockA: new Stamp(),
-		rockB: new Stamp(),
-		ruin: new Stamp()
-	}
-	const masonry = Array.map([...KIT.literals, ...BEDS.literals], (name, k) => ({
-		bucket: new Stamp(),
-		kind: 8 + k,
-
-		name
-	}))
-	const parts = Record.fromIterableBy(masonry, Struct.get('name'))
-	const allBuckets = [...Record.values(buckets), ...Array.map(masonry, Struct.get('bucket'))]
+	const props = propBuckets(() => new Stamp())
+	const parts = Record.fromIterableBy(props.masonry, Struct.get('mesh'))
 	const field = country.field(a, b)
 	// Gate piers come in pairs on either bank, straddling a walkable
 	// causeway. The separate arch springs from the existing capitals.
@@ -150,7 +144,7 @@ export function stageField(country: Country, a: number, b: number) {
 		const other = piers[Number.increment(index)]?.solid
 		if (Predicate.isUndefined(other)) return
 		const axis = pier.solid.axes[0]
-		buckets.arch.add([
+		props.buckets.arch.add([
 			(pier.solid.centre.x + other.centre.x) / 2,
 			smaller(pier.solid.y1, other.y1) - 0.02,
 			(pier.solid.centre.z + other.centre.z) / 2,
@@ -190,22 +184,20 @@ export function stageField(country: Country, a: number, b: number) {
 	for (const piece of field.cliffs) masonryOf(piece, 0)
 	for (const item of field.features) {
 		if (Predicate.isNotUndefined(field.site) || item.solid.name === 'stele') masonryOf(item, 1)
-		addSolidInstance(buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'))
+		addSolidInstance(props.buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'))
 	}
 	const site = Predicate.isNotUndefined(field.site)
 	return {
-		packets: Array.flatMap(allBuckets, (stamp, index) => {
-			if (Array.isArrayEmpty(stamp.words)) return []
-			const name = masonry[index - Record.keys(buckets).length]?.name
-			const cliff = index >= Record.keys(buckets).length + KIT.literals.length
-			const district = !site && name === 'stele' ? 145 : Infinity
-			const ground = name === 'strata' || name === 'talus' ? 52 : district
+		packets: Array.flatMap(props.all, (part, index) => {
+			if (Array.isArrayEmpty(part.bucket.words)) return []
+			const district = !site && part.mesh === 'stele' ? 145 : Infinity
+			const ground = part.mesh === 'strata' || part.mesh === 'talus' ? 52 : district
 			return [
 				{
 					index,
-					limit: name === 'buttress' || name === 'cantilever' ? 156 : ground,
-					site: site && !cliff && Predicate.isNotUndefined(name),
-					words: Float32Array.from(stamp.words)
+					limit: part.mesh === 'buttress' || part.mesh === 'cantilever' ? 156 : ground,
+					site: site && part.kind >= 8 && part.kind < 8 + KIT.literals.length,
+					words: Float32Array.from(part.bucket.words)
 				}
 			]
 		})

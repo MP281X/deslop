@@ -4,12 +4,13 @@ import {Array, Function, MutableRef, Option, Struct} from 'effect'
 
 import {Mark, readFrame, writeFrame} from './frame.ts'
 import {Game} from './game.ts'
-import {createTestLand} from './land.ts'
 import {Many} from './many.ts'
 import {forRange} from './math.ts'
 import {Sight} from './sight.ts'
 import {makeBox} from './solid.ts'
 import {ACTORS, ActorInput, FRIENDS, HZ, Word} from './wire.ts'
+
+import {createTestLand} from '#test/land.ts'
 
 function chase(height: number) {
 	const land = createTestLand()

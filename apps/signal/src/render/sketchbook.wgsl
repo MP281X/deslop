@@ -107,7 +107,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let water=river||m==24.||m==29.;
  let time=frame.eye.w*frame.wind.z;
  let solar=frame.sun.xyz;
- let sunset=pow(abs(sin(frame.mode.z*3.14159265)),2.);
+ let sunset=sunsetAmount();
  let dusk=saturate(frame.mode.z*2.-1.);
  if(sky){dome=smoothstep(.02,.67,ray.y);}
  rip(pt);
@@ -224,7 +224,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   }
  }
  if(hidden){
-  let cloak=select(vec3f(.92,.19,.075),unpack4x8unorm(u32(frame.me.w)).zyx,frame.me.w>0.);
+  let cloak=select(vec3f(.92,.19,.075),ownerColour(u32(frame.me.w)),frame.me.w>0.);
   wash=cloak*.86+vec3f(.055,.032,.018);
   drawing=wash;
  }

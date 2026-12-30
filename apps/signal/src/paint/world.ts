@@ -55,9 +55,9 @@ export class World {
 		if (Predicate.isNotUndefined(open)) {
 			const cut = this.cut
 			this.cut = Option.none()
-			return {cut, flip: true, red: this.red, style: 1 - open}
+			return {cut, flip: true, style: 1 - open}
 		}
-		if (wall < this.end) return {flip: true, red: this.red, style: 0}
+		if (wall < this.end) return {flip: true, style: 0}
 		const u = (wall - this.end) / 0.7
 		if (u >= 1) {
 			this.target = -1
@@ -74,7 +74,7 @@ export class World {
 		return {
 			ebb: {radius: (4 * s) / (1 - s) + 0.02, x: this.wound.x, y: this.wound.y, z: this.wound.z},
 			flip: true,
-			red: this.red,
+
 			style: 1
 		}
 	}
