@@ -371,7 +371,7 @@ export class Hands {
 							: Option.none<Held>()
 					rope.step(one.body, shiftOf(one), scene.seconds, target)
 					this.strokes.cords.add(rope, one.colour)
-					if (rope.live > 0) MutableHashMap.set(this.cords, one.nth, rope)
+					if (rope.live > 0 || rope.grip > 0) MutableHashMap.set(this.cords, one.nth, rope)
 					else MutableHashMap.remove(this.cords, one.nth)
 				})
 			)

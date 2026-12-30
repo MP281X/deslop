@@ -10,10 +10,12 @@ import {clamp, ease, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {UP, Vec} from '#rules/vector.ts'
 
 const PER = 8
-// Corners of all ropes together: a rope takes 340, and eight friends play.
+// Corners of all ropes together: a rope takes 372, and eight friends play.
 const MOST = 3072
 // Seconds in which the whip is out.
 const OUT = 0.1
+// How much of the grip on the hold is lost each second once he has let go.
+const LOOSENS = 2.2
 // The rope of who has no colour.
 const BONE = [0.96, 0.9, 0.8] as const
 const KNOTS = 26
@@ -25,7 +27,7 @@ const STRANDS: readonly Strand[] = [
 ]
 // Splinters that stand off a rope, and strands that close round its hold.
 const SPARKS = Array.range(0, 4)
-const CLAWS = Array.range(0, 7)
+const CLAWS = Array.range(0, 9)
 
 type Strand = {readonly far: number; readonly half: number; readonly start: number; readonly turns: number}
 
@@ -41,6 +43,10 @@ function chance(seed: number) {
 export class Cord {
 	readonly end = new Vec()
 	readonly hand = new Vec()
+	// Where it bit and which way it went in: that stays on the stone a while after he has let go.
+	readonly bite = new Vec()
+	readonly into = new Vec()
+	grip = 0
 	// Seconds since it was thrown, and since it came to its hold, below 0 until then.
 	age = 0
 	held = -1
@@ -61,6 +67,7 @@ export class Cord {
 			if (this.live < 1) {
 				this.age = 0
 				this.held = -1
+				this.grip = 0
 				this.live = 1
 			}
 			this.age += dt
@@ -70,8 +77,18 @@ export class Cord {
 			const deep = Option.match(prey, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
 			this.end.scale(deep / larger(far, 1e-6)).add(at)
 			this.end.between(this.hand, this.end, larger(ease(this.age / OUT), 0.2))
-			if (this.age >= OUT) this.held = larger(0, this.held) + dt
-		} else if (this.live > 0) {
+			if (this.age < OUT) return
+			if (this.held < 0) this.into.difference(this.end, this.hand).unit()
+			this.held = larger(0, this.held) + dt
+			this.bite.set(this.end)
+			this.grip = 1
+			return
+		}
+		if (this.grip > 0) {
+			this.held += dt
+			this.grip = larger(0, this.grip - dt * LOOSENS)
+		}
+		if (this.live > 0) {
 			this.age += dt
 			this.live = larger(0, this.live - dt * 5)
 			this.end.between(this.end, this.hand, smaller(1, dt * 14))
@@ -104,27 +121,34 @@ export class CordStrokes {
 	}
 
 	add(cord: Cord, colour: number) {
-		if (cord.live === 0) return
+		if (cord.live === 0 && cord.grip === 0) return
 		this.lit = Option.match(dyesOf(colour), {onNone: Function.constant(BONE), onSome: dyes => channels(dyes.main)})
+		if (cord.grip > 0) {
+			this.frame(this.way.set(cord.into))
+			for (const nth of CLAWS) this.claw(cord, nth)
+		}
 		const far = this.way.difference(cord.end, cord.hand).length()
-		if (far < 0.05) return
-		this.way.scale(1 / far)
-		this.side.cross(this.way, UP)
-		// Straight up nothing lies across: any side will do.
-		if (this.side.length() < 0.05) this.side.put(1, 0, 0)
-		this.side.unit()
-		this.over.cross(this.side, this.way)
+		if (cord.live === 0 || far < 0.05) return
+		this.frame(this.way.scale(1 / far))
 		this.whip(cord, far)
 		for (const strand of STRANDS) this.strand(cord, strand, far)
 		if (!this.still) for (const nth of SPARKS) this.spark(cord, nth)
-		if (cord.held >= 0) for (const nth of CLAWS) this.claw(cord, nth)
+	}
+
+	// What lies across a line of ink.
+	private frame(way: Vec) {
+		this.side.cross(way, UP)
+		// Straight up nothing lies across: any side will do.
+		if (this.side.length() < 0.05) this.side.put(1, 0, 0)
+		this.side.unit()
+		this.over.cross(this.side, way)
 	}
 
 	// The middle of the rope. A wide swing runs down it and dies away, then small waves go back to the hand, always moving.
 	private whip(cord: Cord, far: number) {
 		const time = this.still ? 0 : cord.age
-		const loose = this.still ? 0 : (1 - smooth(cord.age, 0, 0.32)) * smaller(1.1, far * 0.12) + (1 - cord.live) * 0.5
-		const writhe = smaller(0.16, 0.05 + far * 0.008)
+		const loose = this.still ? 0 : (1 - smooth(cord.age, 0, 0.45)) * smaller(1.2, far * 0.13) + (1 - cord.live) * 0.5
+		const writhe = smaller(0.26, 0.09 + far * 0.014)
 		const hand = cord.seed % 2 === 0 ? 1 : -1
 		Array.forEach(this.spine, (knot, nth) => {
 			const share = nth / Number.decrement(KNOTS)
@@ -180,21 +204,26 @@ export class CordStrokes {
 	private claw(cord: Cord, nth: number) {
 		const seed = cord.seed + nth * 5.3
 		const opens = this.still ? 1 : ease(cord.held / 0.07)
-		const shuts = this.still ? 1 : smooth(cord.held, 0.06, 0.2)
+		const shuts = this.still ? 1 : smooth(cord.held, 0.1, 0.3)
 		const angle = ((nth + 0.6 * chance(seed)) / CLAWS.length) * 2 * Math.PI
-		const wide = (0.3 + 0.12 * chance(seed + 1.7)) * opens * (1 + 0.9 * (1 - shuts))
-		const deep = (0.34 + 0.3 * chance(seed + 2)) * shuts - 0.22 * (1 - shuts) * opens
-		const curl = (this.still ? 0 : Math.sin(cord.held * 9 + seed) * 0.12) + 0.9 * shuts
+		const wide = (0.34 + 0.16 * chance(seed + 1.7)) * opens * (1 + 1.7 * (1 - shuts))
+		const deep = (0.4 + 0.35 * chance(seed + 2)) * shuts - 0.5 * (1 - shuts) * opens
+		const curl = (this.still ? 0 : Math.sin(cord.held * 9 + seed) * 0.16) + 1.3 * shuts
 		const line = Array.makeBy(7, step => {
 			const share = step / 6
 			const turn = angle + curl * share
-			const out = wide * Math.sin(smaller(1, share * 1.7) * Math.PI * 0.5) * cord.live
+			const out = wide * Math.sin(smaller(1, share * 1.7) * Math.PI * 0.5)
 			return new Vec()
-				.sum(cord.end, this.way, deep * share * share * cord.live - 0.02)
+				.sum(cord.bite, cord.into, deep * share * share - 0.02)
 				.add(this.side, Math.cos(turn) * out)
 				.add(this.over, Math.sin(turn) * out)
 		})
-		this.band(line, {half: share => 0.034 * (1 - share * 0.82), heat: share => (1 - shuts) * share})
+		// Its ink dries up as the grip loosens.
+		const thick = 0.052 * ease(cord.grip)
+		this.band(line, {
+			half: share => thick * (1 - share * 0.82),
+			heat: share => (1 - shuts) * share + 0.5 * shuts * share
+		})
 	}
 
 	private band(

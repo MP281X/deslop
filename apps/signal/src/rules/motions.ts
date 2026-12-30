@@ -16,9 +16,9 @@ const GUARD = {
 } as const
 // The blade lies back over the right shoulder, the elbows hang and the face is free.
 const SHOULDER = {
-	blade: [-150, 30, 0],
+	blade: [-150, 24, 0],
 	chest: [-8, 5, 0],
-	grip: [-0.34, -0.46, 0.05],
+	grip: [-0.31, -0.44, 0.05],
 	hips: [-14, 3, 0],
 	look: [0, 0],
 	place: [0, -0.03, 0.02],
@@ -1582,7 +1582,7 @@ export const HERO_CARRY = motion('', {
 	even: true,
 	keys: [
 		SHOULDER,
-		{blade: [-150, 24, 20], chest: [-22, 7, -2], grip: [-0.27, -0.3, 0.25], hips: [-10, 6, 0], t: 0.4},
+		{blade: [-150, 20, 20], chest: [-22, 7, -2], grip: [-0.27, -0.3, 0.25], hips: [-10, 6, 0], t: 0.4},
 		{
 			blade: [-143, -9, 30],
 			chest: [-28, 5, -2],
