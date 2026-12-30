@@ -7,7 +7,7 @@ import {forRange, larger, smaller, smooth} from './math.ts'
 import {LOW_BEND, RING_SEARCH, shoulderOf} from './passage.ts'
 import {buildings, courses} from './sites.ts'
 import type {Solid} from './solid.ts'
-import {makeBox, makePost} from './solid.ts'
+import {Cut, makeBox, makePost} from './solid.ts'
 import {Vec} from './vector.ts'
 import type {Site} from './watershed.ts'
 import {basin, distanceToRoad, DISTRICT, FIELD, fieldKey, scatter, Watershed, WORLD_SEED} from './watershed.ts'
@@ -340,13 +340,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 		const features = buildings(court, land)
 		return {
 			features,
-			fight: Option.some({
-				at: court.at,
-				kind: court.kind === 'shrine' ? 0 : Math.floor(court.seed * 4),
-				radius: 24,
-				sand: false,
-				stays: true
-			}),
+			fight: Option.some({at: court.at, kind: Math.floor(court.seed * 4), radius: 24, sand: false, stays: true}),
 			i,
 			j,
 			rings: Array.getSomes(Array.map(features, Struct.get('ring'))),
@@ -495,6 +489,17 @@ export class Country {
 		const i = Math.floor((key - 2) / 67_108_864)
 		return Option.getOrUndefined(this.field(i - 33_554_432, key - 2 - i * 67_108_864 - 33_554_432).fight)
 	}
+	private foreground(from: Vec, to: Vec, distance: number) {
+		const cut = new Cut()
+		const end = new Vec().between(from, to, 35 / distance)
+		const mx = (from.x + end.x) / 2
+		const mz = (from.z + end.z) / 2
+		return Array.some(Array.range(Math.floor((mx - 20) / FIELD), Math.floor((mx + 20) / FIELD)), i =>
+			Array.some(Array.range(Math.floor((mz - 20) / FIELD), Math.floor((mz + 20) / FIELD)), j =>
+				Array.some(this.field(i, j).walls, wall => cut.through(wall, from, end, 0.35))
+			)
+		)
+	}
 	start(random: number, accept: (at: SpawnPoint) => boolean) {
 		return Array.findFirst(Array.range(0, 127), k => {
 			const x = (scatter(random, k, 17) - 0.5) * 4096
@@ -510,7 +515,8 @@ export class Country {
 				const score = d + (site.kind === 'shrine' ? 0 : 90)
 				if (d < 48 || score >= view.score || Math.abs(site.y - y) > d * 0.25) return
 				const top = new Vec(site.x, site.y + 9, site.z)
-				if (!this.map.clears(new Vec(x, y + 1.9, z), top, 0)) return
+				const from = new Vec(x, y + 1.9, z)
+				if (!this.map.clears(from, top, 0) || this.foreground(from, top, d)) return
 				view.score = score
 				spot.yaw = exactAtan2(site.x - x, site.z - z)
 			})

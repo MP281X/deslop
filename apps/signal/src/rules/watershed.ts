@@ -273,6 +273,65 @@ export function distanceToRoad(legs: readonly Leg[], x: number, z: number) {
 	return Math.sqrt(roadProfile(legs, x, z).d)
 }
 
+const OPEN_PASS = {east: true, high: Infinity, low: -Infinity}
+function linkPass(map: Watershed, site: Site, other: Site) {
+	const legs = Array.empty<Leg>()
+	function split(a: Waypoint, b: Waypoint, gates = OPEN_PASS) {
+		const dx = b.x - a.x
+		const dz = b.z - a.z
+		const length = exactHypot(dx, dz)
+		if (length <= 19.2) {
+			legs[legs.length] = {dx, dy: b.y - a.y, dz, length2: length * length, x: a.x, y: a.y, z: a.z}
+			return
+		}
+		const h = (a.y + b.y) * 0.5
+		const shoulder = larger(0, length * 0.155 - Math.abs(a.y - b.y) * 0.5)
+		const best = {cost: Infinity, x: 0, y: h, z: 0}
+		const wander = scatter(Math.floor(a.x), Math.floor(b.z), map.seed) - 0.5
+		forRange(-2, 3, k => {
+			const turn = k * smaller(0.083, 9 / length)
+			const xx = a.x + dx * 0.5 - dz * turn
+			const x = gates.east ? clamp(xx, gates.low, gates.high) : xx
+			const zz = a.z + dz * 0.5 + dx * turn
+			const z = gates.east ? zz : clamp(zz, gates.low, gates.high)
+			const point = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
+			const y: number = point.bed
+			const fall = map.gorgeAt(x, z)
+			const cost =
+				12 * (Predicate.isUndefined(fall) ? 0 : larger(0, 20 - exactHypot(x - fall.x, z - fall.z))) +
+				Math.abs(y - h) +
+				12 * larger(0, point.water + 0.25 - y) +
+				Math.abs(k - wander * 1.45) * 0.55
+			if (cost < best.cost) {
+				best.cost = cost
+				best.x = x
+				best.y = clamp(larger(y, point.water + 0.08), h - shoulder, h + shoulder)
+				best.z = z
+			}
+		})
+		split(a, best, gates)
+		split(best, b, gates)
+	}
+
+	// Exit by the nearest gate, not necessarily the district border:
+	// a diagonal pass must not double back through its own terrace.
+	const dx = other.x - site.x
+	const dz = other.z - site.z
+	const east = Math.abs(dx) >= Math.abs(dz)
+	const run = exactHypot(dx, dz) === 40 ? 14 : 19.2
+	const u = east ? Math.sign(dx) * run : 0
+	const v = east ? 0 : Math.sign(dz) * run
+	const start = {x: site.x + u, y: site.y, z: site.z + v}
+	const end = {x: other.x - u, y: other.y, z: other.z - v}
+	if (Math.abs(site.y - other.y) > exactHypot(end.x - start.x, end.z - start.z) * 0.48) return legs
+	split(site, start)
+	const a = east ? start.x : start.z
+	const b = east ? end.x : end.z
+	split(start, end, {east, high: larger(a, b), low: smaller(a, b)})
+	split(end, other)
+	return legs
+}
+
 // Each pass belongs to its western or northern end. Bend around steep
 // ribs, favouring dry saddles and the shallowest ford in a river valley.
 class Roads {
@@ -287,53 +346,18 @@ class Roads {
 		const known = this.links[key]
 		if (known?.i === i && known.j === j) return known.legs
 		const site = this.map.district(i, j)
-		const legs = Array.empty<Leg>()
-		const map: Watershed = this.map
-		function split(a: Waypoint, b: Waypoint) {
-			const dx = b.x - a.x
-			const dz = b.z - a.z
-			const length = exactHypot(dx, dz)
-			if (length <= 16) {
-				legs[legs.length] = {dx, dy: b.y - a.y, dz, length2: length * length, x: a.x, y: a.y, z: a.z}
-				return
-			}
-			const h = (a.y + b.y) * 0.5
-			const shoulder = larger(0, length * 0.206 - Math.abs(a.y - b.y) * 0.5)
-			const best = {cost: Infinity, x: 0, y: h, z: 0}
-			const wander = scatter(Math.floor(a.x), Math.floor(b.z), map.seed) - 0.5
-			forRange(-2, 3, k => {
-				const turn = k * smaller(0.083, 9 / length)
-				const x = a.x + dx * 0.5 - dz * turn
-				const z = a.z + dz * 0.5 + dx * turn
-				const point = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
-				const y: number = point.bed
-				const cost = Math.abs(y - h) + 12 * larger(0, point.water + 0.25 - y) + Math.abs(k - wander * 1.45) * 0.55
-				if (cost < best.cost) {
-					best.cost = cost
-					best.x = x
-					best.y = clamp(larger(y, point.water + 0.08), h - shoulder, h + shoulder)
-					best.z = z
-				}
-			})
-			split(a, best)
-			split(best, b)
-		}
-
-		if (Predicate.isNotUndefined(site)) {
-			for (const dir of [
-				[1, 0],
-				[0, 1]
-			] as const) {
-				const other = this.map.district(i + dir[0], j + dir[1])
-				if (Predicate.isNotUndefined(other)) {
-					const start = {x: site.x + dir[0] * 15, y: site.y, z: site.z + dir[1] * 15}
-					const end = {x: other.x - dir[0] * 15, y: other.y, z: other.z - dir[1] * 15}
-					split(site, start)
-					split(start, end)
-					split(end, other)
-				}
-			}
-		}
+		const legs = Predicate.isUndefined(site)
+			? []
+			: Array.flatMap(
+					[
+						[1, 0],
+						[0, 1]
+					] as const,
+					dir => {
+						const other = this.map.district(i + dir[0], j + dir[1])
+						return Predicate.isUndefined(other) ? [] : linkPass(this.map, site, other)
+					}
+				)
 		this.links[key] = {i, j, legs}
 		return legs
 	}
@@ -348,7 +372,7 @@ class Roads {
 				Array.filter(
 					this.from(u, v),
 					leg =>
-						Math.abs(leg.x + leg.dx * 0.5 - i * FIELD - 20) < 34 && Math.abs(leg.z + leg.dz * 0.5 - j * FIELD - 20) < 34
+						Math.abs(leg.x + leg.dx * 0.5 - i * FIELD - 20) < 36 && Math.abs(leg.z + leg.dz * 0.5 - j * FIELD - 20) < 36
 				)
 			)
 		)

@@ -1312,6 +1312,10 @@ describe('shrine seals', () => {
 		assert.isAtMost(dist, 16)
 		assert.closeTo(arrived.place.y, shrine.y, 1.5)
 
+		fell(game, 0)
+		game.read()
+		assert.isFalse(game.travel(0, shrine.key))
+
 		// Flooded shrine courtyard refuses travel rather than landing in water.
 		const flooded = new Game({...land, water: Function.constant(shrine.y + 10)})
 		assert.isTrue(flooded.join(0, Option.some({x: 0, y: shrine.y + 20, yaw: 0, z: 0})))

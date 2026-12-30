@@ -81,6 +81,11 @@ const randomSeatKey = Effect.map(
 )
 
 // Do not carry a previous departure into the next use of the same slot.
+function syncSeals(phone: Phone, keys: readonly number[]) {
+	phone.closed.syncSeals(keys)
+	phone.live.syncSeals(keys)
+}
+
 function clearDepartures(phone: Phone, link: LobbyLink) {
 	const away: Float64Array = link.away
 	forRange(0, FRIENDS, slot => {
@@ -316,6 +321,7 @@ export class LobbyLink {
 					if (this.begun) {
 						if (Predicate.isNotUndefined(existing)) {
 							existing.realign(seed)
+							syncSeals(existing, checkpoint.seals)
 							clearDepartures(existing, this)
 						}
 						return
@@ -326,6 +332,7 @@ export class LobbyLink {
 						next.resetDisplay()
 						next.realign(seed)
 					}
+					syncSeals(next, checkpoint.seals)
 					next.onReplay = begins => {
 						this.onReplay(begins)
 					}
@@ -415,8 +422,7 @@ export class LobbyLink {
 			Seals: notice =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
-						phone.closed.syncSeals(notice.seals)
-						phone.live.syncSeals(notice.seals)
+						syncSeals(phone, notice.seals)
 					})
 				})
 		})

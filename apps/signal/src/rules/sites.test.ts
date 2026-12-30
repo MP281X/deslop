@@ -8,7 +8,7 @@ import {createTestLand} from './land.ts'
 import {forRange} from './math.ts'
 import {KIT} from './sites.ts'
 import {distanceToRoad, FIELD} from './watershed.ts'
-import {FRIENDS} from './wire.ts'
+import {ActorInput, FRIENDS, RINGS, Word} from './wire.ts'
 
 it('seats each course on a dry court, with a matching drawing and an open arch', () => {
 	for (const seed of [1655, 42_046, 777]) {
@@ -73,4 +73,34 @@ it('wakes a sentry before aggro range and walks a beat while watching the approa
 		walk.distance = Number.max(walk.distance, Math.abs(guard.z - start))
 	})
 	assert.isAbove(walk.distance, 0.6)
+})
+
+it('throws from the entrance to either hoop, lands beside the altar and seals the shrine', () => {
+	const country = new Country(Function.constant(1))
+	const shrine = country.map.district(-1, -7)
+	assert.isDefined(shrine)
+	assert.strictEqual(shrine.kind, 'shrine')
+	const field = country.field(Math.floor(shrine.x / FIELD), Math.floor(shrine.z / FIELD))
+	assert.lengthOf(field.rings, 2)
+	for (const ring of field.rings) {
+		const game = new Game(country.land(createTestLand()))
+		const approach = {x: shrine.x, y: shrine.y, yaw: Math.PI, z: shrine.z + 11}
+		assert.isTrue(game.join(0, Option.some(approach)))
+		const target = Option.getOrThrow(
+			Array.findFirst(country.ringsNear(approach.x, approach.z), one => one.ring === ring)
+		)
+		const input = new ActorInput()
+		input.word = Word.Hook
+		input.who = RINGS + target.nth
+		game.step([input])
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		assert.isTrue(hero.hook.fixed)
+		forRange(0, 150, () => {
+			if (hero.hook.fixed) game.step([])
+		})
+		assert.isBelow(hero.place.distance(ring.to), 0.05)
+		game.encounter()
+		assert.isTrue(game.cleared(shrine.key))
+		assert.isFalse(game.v[FRIENDS]?.on)
+	}
 })

@@ -77,6 +77,7 @@ export const LobbyEvent = Schema.TaggedUnion({
 		admin: Schema.Boolean,
 		bytes: Schema.Uint8Array,
 		clock: Schema.Int,
+		seals: Schema.Array(Schema.Int),
 		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 	},
 	Departure: {lost: Schema.Boolean, slot: Schema.Int},

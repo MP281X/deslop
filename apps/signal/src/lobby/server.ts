@@ -120,7 +120,13 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				const bytes = Uint8Array.from(gzipSync(new Uint8Array(state.buffer, state.byteOffset, state.byteLength)))
 				Queue.offerUnsafe(
 					queue,
-					LobbyEvent.cases.Checkpoint.make({admin: guest.isAdmin, bytes, clock: lobby.clock, slot: place.slot})
+					LobbyEvent.cases.Checkpoint.make({
+						admin: guest.isAdmin,
+						bytes,
+						clock: lobby.clock,
+						seals: Array.fromIterable(lobby.game.seals()),
+						slot: place.slot
+					})
 				)
 			},
 			send(bytes) {

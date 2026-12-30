@@ -95,7 +95,7 @@ export class Seat {
 		this.notBefore = 0
 		this.again = true
 		this.namesDirty = true
-		this.sealsDirty = true
+		this.sealsDirty = false
 	}
 
 	// Ending the stream can synchronously call disconnect with this same line.

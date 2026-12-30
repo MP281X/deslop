@@ -372,7 +372,7 @@ export class Game {
 	}
 
 	travel(slot: number, key: number) {
-		if (!this.cleared(key)) return false
+		if (!this.cleared(key) || this.v[slot]?.dead === true) return false
 		const site = Option.getOrUndefined(this.land.country)?.site(key)
 		if (site?.kind !== 'shrine') return false
 		return this.arriveFacing(slot, {...site, yaw: exactAtan2(site.at.x - site.x, site.at.z - site.z)}, {shrine: true})
