@@ -16,7 +16,7 @@ const GroveDocument = Schema.fromJsonString(
 type GrovePart = {
 	readonly count: number
 	readonly destroy: () => void
-	readonly draw: (pass: GPURenderPassEncoder, instances: GPUBuffer, instanceCount: number) => void
+	readonly draw: (pass: GPURenderPassEncoder, instances: GPUBuffer, instanceCount: number, first: number) => void
 	readonly size: number
 }
 
@@ -55,12 +55,12 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 				vertices.destroy()
 				indices.destroy()
 			},
-			draw(pass, instances, instanceCount) {
+			draw(pass, instances, instanceCount, first) {
 				if (instanceCount <= 0) return
 				pass.setVertexBuffer(0, vertices)
 				pass.setVertexBuffer(1, instances)
 				pass.setIndexBuffer(indices, 'uint16')
-				pass.drawIndexed(part.count, instanceCount)
+				pass.drawIndexed(part.count, instanceCount, 0, 0, first)
 			},
 			size: vertices.size + indices.size
 		}
@@ -76,6 +76,8 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		)
 	}
 	return {
+		arch: get('arch'),
+		bed: get('bed'),
 		birchLeaf: get('birch_leaf'),
 		birchWood: get('birch_wood'),
 		bytes,
@@ -83,6 +85,7 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		destroy() {
 			for (const part of all) part.destroy()
 		},
+		oakFar: get('oak_far'),
 		oakLeaf: get('oak_leaf'),
 		oakWood: get('oak_wood'),
 		orchardLeaf: get('orchard_leaf'),

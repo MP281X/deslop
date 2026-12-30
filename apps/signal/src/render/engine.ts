@@ -82,7 +82,6 @@ export type Landmark = {
 		height: number,
 		stamps: {
 			readonly bloom: Pick<GPURenderPassDescriptor, 'timestampWrites'>
-			readonly hasInk: boolean
 			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
 		}
 	) => void
@@ -428,15 +427,15 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const compare = device.createSampler({compare: 'less-equal', magFilter: 'linear', minFilter: 'linear'})
 	const clampEdge = device.createSampler({magFilter: 'linear', minFilter: 'linear'})
 
-	const noise = makeNoiseTextureData()
+	const noise = makeNoiseTextureData(512)
 	const random = device.createTexture({
 		format: 'rgba8unorm',
-		size: [256, 256],
+		size: [512, 512],
 		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
 	})
-	device.queue.writeTexture({texture: random}, noise, {bytesPerRow: 1024}, [256, 256])
+	device.queue.writeTexture({texture: random}, noise, {bytesPerRow: 2048}, [512, 512])
 	own(random)
-	stats.addTexture(256 * 256 * 4)
+	stats.addTexture(noise.byteLength)
 
 	timed('device', asked)
 	const compiled = performance.now()
@@ -671,8 +670,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			mirrorPass.end()
 			drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
 				bloom: stampSpread(stampOf(clock, GpuPass.LagoonBloom)),
-				// Exact complement of whole() in common.wgsl, after float32 rounding.
-				hasInk: f32(frame, 56) < 1 || f32(frame, 262) > 0 || f32(frame, 267) > 0,
 				scene: stampSpread(stampOf(clock, GpuPass.LagoonScene))
 			})
 			const swapView = context.getCurrentTexture().createView()

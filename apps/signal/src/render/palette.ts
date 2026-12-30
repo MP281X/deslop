@@ -111,9 +111,9 @@ export function projectMatrix(options: {
 	}
 }
 
-// Deterministic 256x256 RGBA8 noise matching lab/light/src/work.js (0 bytes on wire).
-export function makeNoiseTextureData(): Uint8Array<ArrayBuffer> {
-	const bytes = new Uint8Array(256 * 256 * 4)
+// Deterministic RGBA8 noise matching lab/light/src/work.js (0 bytes on wire).
+export function makeNoiseTextureData(side: number): Uint8Array<ArrayBuffer> {
+	const bytes = new Uint8Array(side * side * 4)
 	const state = MutableRef.make(7)
 	forRange(0, bytes.length, index => {
 		const next = Math.trunc(state.current + 0x6d_2b_79_f5)

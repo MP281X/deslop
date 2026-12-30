@@ -203,7 +203,7 @@ ${shadowShader}`
 	]
 
 	const over = {
-		alpha: {dstFactor: 'one' as const, srcFactor: 'zero' as const},
+		alpha: {dstFactor: 'one-minus-src-alpha' as const, srcFactor: 'one' as const},
 		color: {dstFactor: 'one-minus-src-alpha' as const, srcFactor: 'src-alpha' as const}
 	}
 	const mainLayout = options.device.createPipelineLayout({bindGroupLayouts: [options.frameLayout, paintLayout]})
@@ -229,7 +229,9 @@ ${shadowShader}`
 				? [{format: options.format}]
 				: [
 						{format: 'rgba8unorm', ...blend},
-						{format: 'rgba8unorm', writeMask}
+						{format: 'rgba8unorm', writeMask},
+						{format: 'rgba8unorm', writeMask},
+						{format: 'r32float', writeMask}
 					]
 		return Effect.tap(
 			Effect.promise(() =>

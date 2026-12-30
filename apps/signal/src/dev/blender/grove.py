@@ -4,16 +4,13 @@ import json
 import random
 import struct
 import zlib
-from math import cos, sin, pi, tau
+from math import atan2, copysign, cos, sin, pi, tau
 from pathlib import Path
 
 import bpy
 import bmesh
 import numpy as np
 from mathutils import Vector
-
-out_dir = Path('.scratch/signal/grove')
-out_dir.mkdir(exist_ok=True, parents=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -93,8 +90,8 @@ class Part:
     def to_object(self):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.verts, [], self.faces)
-        # Ensure all closed/solid meshes have consistent outward-facing normals before Cycles AO baking & packing!
-        if not self.alpha:
+        # Bevelled courses are already wound and have split normal seams.
+        if not self.alpha and self.name not in ('arch', 'column', 'ruin'):
             bm = bmesh.new()
             bm.from_mesh(mesh)
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -142,54 +139,132 @@ def add_leaf_cloud(part, centre, rx, ry, rz, rng, count=9, sway_base=0.52, tiles
 
 
 def build_oak():
-    """Ancient pasture oak: collider-centered lower bole (y<=0.34), crooked upper lean, wide cantilevered arm & broken crown."""
-    rng = random.Random(107)
-    wood = Part('oak_wood')
+    """Sketchbook gate oak; the two wood LODs share crown tips and bark coordinates."""
+    rng = random.Random(43)
+    arms = []
+    crowns = []
+
+    def bough(points, degree=2):
+        arms.append((points, degree, rng.uniform(0, 6.28)))
+
+    def crown(p, r):
+        crowns.append((Vector(p[:3]), r))
+
+    bough([
+        (0, -.52, 0, 1.05), (-.08, .12, .02, .78), (-.15, .62, .03, .626),
+        (-.07, 1.37, .1, .497), (.095, 2.1, 0, .50), (.055, 2.6, -.05, .555),
+        (-.28, 3.38, -.14, .42), (-.65, 4.14, -.27, .342), (-.59, 4.9, -.35, .245),
+        (-.26, 5.51, -.14, .182), (-.37, 6.46, .03, .098), (-.09, 7.19, .1, .027),
+    ], 0)
+    for j in range(8):
+        a = j * 2.399
+        length = rng.uniform(1.7, 2.9)
+        bough([(-.09 + d * length * cos(a + off), h, .06 + d * length * sin(a + off), w)
+               for d, off, h, w in [(.09, .11, 1.22, .205), (.234, .08, .54, .29), (.45, 0, .13, .257),
+                                     (.76, -.147, .01, .136), (1, .043, -.27, .025)]], 1)
+    for pts in [
+        [(0.015, 2.21, 0, 0.405), (0.56, 2.86, 0.075, 0.36), (1.24, 3.21, 0.02, 0.265),
+         (2.12, 3.29, -0.19, 0.193), (2.64, 3.6, -0.37, 0.151), (3.8, 3.97, -0.45, 0.086), (4.5, 4.42, -0.19, 0.021)],
+        [(-0.21, 3.08, -0.05, 0.32), (-1.12, 3.61, 0.21, 0.25), (-1.83, 3.78, 0.59, 0.19),
+         (-2.39, 4.15, 0.85, 0.155), (-3.31, 4.27, 1.09, 0.102), (-4.54, 4.95, 1.17, 0.012)],
+        [(-0.51, 3.81, -0.29, 0.274), (-0.23, 4.51, -0.96, 0.205), (0.83, 4.96, -1.47, 0.16),
+         (1.74, 5.38, -1.79, 0.124), (2.32, 6.18, -2.62, 0.02)],
+        [(-0.08, 2.45, -0.08, 0.29), (-0.71, 2.96, -0.75, 0.227), (-0.79, 3.43, -1.79, 0.152),
+         (-1.32, 3.6, -2.48, 0.105), (-1.51, 4.34, -3.84, 0.022)],
+        [(-0.64, 4.62, -0.28, 0.234), (-1.34, 5.04, -0.67, 0.17), (-2.01, 5.83, -0.68, 0.125),
+         (-2.89, 6.11, -0.84, 0.074), (-3.86, 6.44, -0.92, 0.025)],
+        [(-0.37, 5.25, -0.17, 0.17), (0.57, 5.69, 0.21, 0.132), (1.09, 6.24, 0.381, 0.094),
+         (1.97, 6.69, 0.26, 0.048), (2.93, 6.83, 0.07, 0.009)],
+        [(-0.44, 3.73, -0.17, 0.232), (-0.46, 4.55, 0.56, 0.165), (-0.1, 5.09, 1.28, 0.138),
+         (-0.31, 5.32, 2.39, 0.086), (0.11, 6.15, 3.11, 0.013)],
+        [(1.18, 3.18, 0.01, 0.204), (1.56, 3.77, 0.68, 0.141), (2.28, 4.25, 1.41, 0.096),
+         (2.9, 4.42, 2.48, 0.051), (3.15, 4.98, 2.98, 0.01)],
+        [(-1.57, 3.7, 0.52, 0.157), (-1.65, 4.15, 1.04, 0.123), (-1.33, 4.48, 1.89, 0.092),
+         (-1.74, 4.94, 2.81, 0.06), (-2.56, 5.25, 3.67, 0.014)],
+    ]:
+        bough(pts, 1)
+        crown(pts[-1], rng.uniform(1.13, 1.52))
+        for j in [2, len(pts) - 2]:
+            start = Vector(pts[j][:3])
+            a = atan2(start.z, start.x) + (1 if j == 2 else -1) * rng.uniform(.68, 1.57)
+            dx, dz = cos(a), sin(a)
+            scale = rng.uniform(1.36, 2.13)
+            twig = [(*(start + Vector((dx * d * scale - dz * off, h * scale, dz * d * scale + dx * off))), pts[j][3] * r)
+                    for d, h, off, r in [(0, 0, 0, .65), (.27, .29, .17, .48), (.46, .51, .025, .36),
+                                         (.82, .61, -.085, .19), (1, .79, .016, .046)]]
+            bough(twig)
+            crown(twig[-1], rng.uniform(1.11, 1.58))
+            end = Vector(twig[2][:3])
+            side = Vector((-dz, .48, dx)) * rng.uniform(.71, 1.17)
+            bough([(*end, .049), (*(end + .46 * side + Vector((0, .24, 0))), .032), (*(end + side), .006)], 3)
+    crown((-.29, 7.18, .16), 1.93)
+    crown((.12, 6.44, -.61), 1.95)
+
+    # Reference oak1 at arm's length and oak2 over the hills. Carry the
+    # distance along the curve in the second UV component, in tens of metres.
+    height = 7.5
+    near = Part('oak_wood')
+    far = Part('oak_far')
+    for wood, sides_by_degree, steps in [(near, [17, 9, 5], [2, 1, 1]), (far, [8, 5], [1, 1])]:
+        for pts, degree, phase in arms:
+            if degree >= len(steps) or (wood is far and degree and pts[0][1] < 1.5):
+                continue
+            sides = sides_by_degree[degree]
+            sub = steps[degree]
+            curve = [Vector(p) for p in pts]
+
+            def interp(q):
+                q = min(len(pts) - 1.00001, max(0, q))
+                k = int(q)
+                u = q - k
+                aa, a, b, bb = curve[max(0, k - 1)], curve[k], curve[k + 1], curve[min(k + 2, len(pts) - 1)]
+                return a + .5 * u * ((b - aa) + u * (2 * aa - 5 * a + 4 * b - bb + u * (3 * (a - b) + bb - aa)))
+
+            cross = Vector((.79, .12, .62))
+            arc = 0
+            last = None
+            for j in range((len(pts) - 1) * sub + 1):
+                t = j / sub
+                pos = interp(t)
+                ctr = pos.xyz
+                axis = (interp(t + .005).xyz - interp(t - .005).xyz).normalized()
+                bi = axis.cross(cross).normalized()
+                cross = bi.cross(axis).normalized()
+                if last is not None:
+                    arc += (ctr - last).length
+                last = ctr
+                for i in range(sides + 1):
+                    a = tau * i / sides
+                    ang = a + .082 * sin(.82 * t + phase)
+                    ridge = .069 * cos(7 * a + .26 * t + phase) + .055 * sin(3 * a - .45 * t) + .024 * cos(a * 13 + t * .62)
+                    # Keep even a twig end wider than a quantization step.
+                    rad = max(.013, pos.w * (1 + ridge * (1.46 if degree == 0 else .92)))
+                    p = (ctr + rad * (cross * cos(ang) + bi * sin(ang))) / height
+                    n = wood.add_vert(p, 0, 0, 0, tint=.83, sway=max(0, p.y - .28) * .70)
+                    wood.uvs[n] = (i / sides, arc / 10)
+                    if i and j:
+                        wood.join(n - sides - 2, n - sides - 1, n, n - 1)
+
     leaf = Part('oak_leaf', alpha=True)
+    for centre, r in crowns:
+        # Fixed, bowed sprays (not camera-facing), with smaller hanging
+        # clumps below the branch ends. Both flex around the same limb.
+        for offset, width, tall in [(Vector(), 3.13, 2.4), (Vector((r * .42, -r * .58, .32)), 1.84, 1.34)]:
+            p = (centre + offset) / height
+            yaw = sin(47.91 * centre.x + centre.z * 32.44) * .71 + (pi / 2 if offset.length else 0)
+            across = Vector((cos(yaw), 0, -sin(yaw)))
+            normal = Vector((sin(yaw), 0, cos(yaw)))
+            tile = rng.choice([4, 5, 6])
+            for i in range(3):
+                u = i * .5 - .5
+                q = p + (across * u + normal * (.092 - .45 * abs(u) ** 1.75)) * (r * width / height)
+                for j in range(2):
+                    point = q + UP * ((j - .5) * r * tall / height)
+                    n = leaf.add_vert(point, tile, u + .5, 1 - j, sway=max(0, point.y - .28) * .70, normal=normal)
+                if i:
+                    leaf.join(n - 3, n - 1, n, n - 2)
 
-    # Lower trunk stays centered within +-0.025 of (0,0) up to y=0.34 to match collision post cleanly!
-    bole_pts = [
-        Vector((0.0, -0.50, 0.0)),
-        Vector((0.005, -0.16, 0.005)),
-        Vector((0.012, 0.12, 0.010)),
-        Vector((0.020, 0.34, 0.008)),
-        Vector((0.10, 0.56, -0.02)),
-        Vector((0.14, 0.76, -0.05)),
-        Vector((0.09, 0.94, -0.07)),
-    ]
-    wood.tube(bole_pts, [0.098, 0.084, 0.070, 0.056, 0.042, 0.026, 0.010], sides=11, tile=0, tint=0.75, sway_base=0.0, sway_tip=0.22)
-
-    # Grounded deep root buttresses tucked below grade
-    for k in range(4):
-        phi = k * tau / 4.0 + rng.uniform(-0.35, 0.35)
-        wood.tube(
-            [bole_pts[1], Vector((0.085 * cos(phi), -0.05, 0.085 * sin(phi))), Vector((0.16 * cos(phi), -0.46, 0.16 * sin(phi)))],
-            [0.032, 0.021, 0.010],
-            sides=6,
-            tile=0,
-            tint=0.65,
-        )
-
-    canopy_center = Vector((0.09, 0.76, -0.03))
-    boughs = [
-        (bole_pts[3], Vector((0.36, 0.48, 0.10)), Vector((0.70, 0.62, 0.16)), 0.38, 0.24, 9),
-        (bole_pts[4], Vector((-0.18, 0.64, 0.24)), Vector((-0.42, 0.74, 0.42)), 0.34, 0.24, 8),
-        (bole_pts[4], Vector((-0.20, 0.60, -0.22)), Vector((-0.46, 0.68, -0.36)), 0.36, 0.22, 8),
-        (bole_pts[5], Vector((0.32, 0.84, -0.18)), Vector((0.50, 0.90, -0.30)), 0.34, 0.24, 8),
-    ]
-    for p0, p1, p2, rx, ry, cnt in boughs:
-        arc = [p0.lerp(p1, t).lerp(p1.lerp(p2, t), t) for t in (0.0, 0.33, 0.67, 1.0)]
-        wood.tube(arc, [0.032, 0.022, 0.013, 0.005], sides=7, tile=0, tint=0.73, sway_base=0.10, sway_tip=0.46)
-        add_leaf_cloud(leaf, p2 + UP * 0.04, rx, ry, rx * 0.92, rng, count=cnt, sway_base=0.48, canopy_centre=canopy_center)
-        # Secondary side twig breaking silhouette cleanly
-        side = (p2 - p0).cross(UP).normalized() * 0.22
-        twig_end = arc[2] + side + UP * 0.12
-        wood.tube([arc[2], twig_end], [0.013, 0.004], sides=5, tile=0, tint=0.71, sway_base=0.22, sway_tip=0.54)
-        add_leaf_cloud(leaf, twig_end + UP * 0.02, rx * 0.62, ry * 0.68, rx * 0.62, rng, count=5, sway_base=0.58, canopy_centre=canopy_center)
-
-    # Distinct upper offset crown cap (leaving skylight gap over the lower cantilevered arm!)
-    add_leaf_cloud(leaf, bole_pts[-1] + Vector((-0.04, 0.06, -0.02)), 0.36, 0.26, 0.34, rng, count=10, sway_base=0.62, canopy_centre=canopy_center)
-    return wood, leaf
+    return near, far, leaf
 
 
 def build_orchard():
@@ -346,86 +421,137 @@ def build_pine():
     return wood, leaf
 
 
-def build_rock(name, seed, flat_top=False):
-    """Chiseled faceted Miyazaki boulder with broad flat grounded base (matches A/B foreground rocks)."""
-    rng = random.Random(seed)
+def stack(part, rings, tag, bevel=0):
+    """Join profile rings, retaining a hard break in the normals at each dressed edge."""
+    count = len(rings[0])
+    faces = [tuple(range(count)), tuple(reversed(range((len(rings) - 1) * count, len(rings) * count)))]
+    for j in range(len(rings) - 1):
+        for i in range(count):
+            a = j * count + i
+            c = j * count + (i + 1) % count
+            faces.append((a, a + count, c + count, c))
+    vertices = [p for row in rings for p in row]
+    if not bevel:
+        base = len(part.verts)
+        for p in vertices:
+            part.add_vert(p, 1, 0, 0, tag=tag)
+        part.faces.extend(tuple(base + i for i in face) for face in faces)
+        return
+
+    mesh = bpy.data.meshes.new('cut')
+    mesh.from_pydata(vertices, [], faces)
+    obj = bpy.data.objects.new('chisel', mesh)
+    scene.collection.objects.link(obj)
+    wear = obj.modifiers.new('edge wear', 'BEVEL')
+    wear.width = bevel
+    wear.segments = 1
+    wear.angle_limit = .44
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    cut = evaluated.to_mesh()
+    for poly in cut.polygons:
+        part.faces.append(tuple(part.add_vert(cut.vertices[i].co, 1, 0, 0, tag=tag, normal=poly.normal)
+                                for i in poly.vertices))
+    evaluated.to_mesh_clear()
+    bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.meshes.remove(mesh)
+
+
+def build_rock(name, seed, bed=False):
+    """Rounded river cores and split, sheared bedding with narrowing fissures."""
     part = Part(name)
-    rings = [
-        (-0.55, 1.05, 0.45),
-        (-0.14, 1.20, 0.60),
-        (0.24, 1.06, 0.78),
-        (0.64, 0.78 if flat_top else 0.72, 0.94),
-        (0.90 if flat_top else 0.96, 0.40 if flat_top else 0.28, 1.00),
-    ]
-    sides = 8
-    ring_verts = []
-    for r_idx, (y, rad, tint) in enumerate(rings):
+    uniform = random.Random(seed).uniform
+    exponent = uniform(.38, .60) if bed else uniform(.56, .92)
+    tilt, incline = uniform(-.12, .12), uniform(-.12, .12)
+    phase, bias = uniform(0, tau), uniform(-.14, .14)
+    sides = 20 if bed else 16
+    angles = [(tau * (j + uniform(.06, .68)) / sides, 0) for j in range(sides)]
+    if bed:
+        for i in range(5):
+            a = tau * (i + uniform(.18, .84)) / 5
+            width, depth = uniform(.047, .128), uniform(.13, .36)
+            angles = [(b, r) for b, r in angles if abs(b - a) > width * 1.12 or r]
+            angles.extend([(a - width, 0), (a, depth), (a + width * .62, 0)])
+        angles.sort()
+    profile = ([(-.35, .76), (-.21, .96), (.04, 1), (.26, .97), (.42, 1.01), (.49, .99), (.535, .90),
+                (.588, .97), (.72, .975), (.873, .944), (.962, .84), (1, .64), (.998, .28)] if bed else
+               [(-.45, .64), (-.27, .91), (-.015, .996), (.31, .98), (.59, .89), (.802, .71), (.927, .51), (1, .28)])
+    outline = [uniform(.95, 1.05) for _ in angles]
+
+    def shape(t):
+        return copysign(abs(t) ** exponent, t)
+
+    rows = []
+    for y, r in profile:
         row = []
-        for s in range(sides):
-            ang = tau * s / sides + (0.28 if r_idx % 2 == 1 else 0.0)
-            wob = 0.82 + 0.34 * rng.random()
-            px = cos(ang) * rad * wob
-            pz = sin(ang) * rad * wob * (0.86 + 0.24 * rng.random())
-            py = y + rng.uniform(-0.04, 0.04) * (1.0 if r_idx > 0 else 0.15)
-            row.append(part.add_vert(Vector((px, py, pz)), 1, s / sides, r_idx / 4.0, tint=tint))
-        ring_verts.append(row)
-
-    for r_idx in range(len(ring_verts) - 1):
-        r0, r1 = ring_verts[r_idx], ring_verts[r_idx + 1]
-        for s in range(sides):
-            s2 = (s + 1) % sides
-            part.join(r0[s], r0[s2], r1[s2], r1[s])
-
-    top = part.add_vert(Vector((0.0, 0.98 if flat_top else 1.06, 0.0)), 1, 0.5, 1.0, tint=1.0)
-    last = ring_verts[-1]
-    for s in range(sides):
-        part.faces.append((last[s], last[(s + 1) % sides], top))
+        for i, (a, cut) in enumerate(angles):
+            u = a + .042 * sin(4 * y + phase + 2 * a) + .074 * y
+            x, z = shape(cos(u)), shape(sin(u))
+            scale = r * (outline[i] + .063 * sin(3 * a + phase) + .039 * sin(6 * a + phase + y * 2)
+                         + .034 * sin(y * 5 + a * 3) + uniform(-.023, .024) - cut * (.7 + .3 * sin(5 * y + a)))
+            h = y + r * (incline * x + tilt * z + .04 * sin(3 * a + phase + y) + .018 * cos(7 * a + phase)
+                         + uniform(-.017, .017))
+            row.append((scale * x + bias * y, y if not rows else h, scale * z + tilt * y))
+        rows.append(row)
+    # The outcrop's highest point coincides with the existing standable top.
+    high = max(y for row in rows for x, y, z in row)
+    stack(part, [[(x, y / high, z) for x, y, z in row] for row in rows], 4)
     return part
+
+
+def block(part, bottom, top, radius, tag, bevel, rng):
+    rings = []
+    for y in [bottom, top]:
+        rings.append([(x * radius + rng.uniform(-.015, .015), y, z * radius + rng.uniform(-.015, .015))
+                      for x, z in [(-1, -1), (1, -1), (1, 1), (-1, 1)]])
+    stack(part, rings, tag, bevel)
 
 
 def build_column():
-    """Weathered fluted stone ruin pillar with carved stepped capital and chipped top."""
+    """Settled courses between a slightly projecting plinth and capital."""
     rng = random.Random(505)
     part = Part('column')
-    profile = [(-1.0, 1.02), (-0.86, 0.94), (-0.78, 0.82), (0.68, 0.78), (0.78, 0.96), (0.94, 0.98), (1.0, 0.84)]
-    sides = 8
-    rows = []
-    for j, (y, rad) in enumerate(profile):
-        row = []
-        for s in range(sides):
-            ang = tau * s / sides
-            flute = 1.0 - (0.06 if (2 <= j <= 3 and s % 2 == 1) else 0.0)
-            chip = rng.uniform(-0.05, 0.04) if j >= 5 else rng.uniform(-0.02, 0.02)
-            row.append(part.add_vert(Vector((cos(ang) * rad * flute, y + chip, sin(ang) * rad * flute)), 1, s / sides, (y + 1.0) * 0.5, tint=0.72 + 0.24 * (y + 1.0) * 0.5))
-        rows.append(row)
-    for j in range(len(rows) - 1):
-        for s in range(sides):
-            s2 = (s + 1) % sides
-            part.join(rows[j][s], rows[j][s2], rows[j + 1][s2], rows[j + 1][s])
-    top = part.add_vert(Vector((0.0, 1.0, 0.0)), 1, 0.5, 1.0, tint=0.98)
-    for s in range(sides):
-        part.faces.append((rows[-1][s], rows[-1][(s + 1) % sides], top))
+    block(part, -1, -.80, 1, 2, .043, rng)
+    for j in range(8):
+        block(part, -.80 + j * .21, -.80 + (j + 1) * .21, rng.uniform(.84, .93), rng.choice([1, 1, 2]), .027, rng)
+    block(part, .88, 1, 1, 3, .035, rng)
     return part
 
 
-def build_bevel_block(name, tile=0, taper_top=0.94, chamfer=0.10):
-    """Chamfered unit block [-1..1]^3 for hewn stone ruins."""
-    part = Part(name)
-    c = 1.0 - chamfer
-    top_s = taper_top
-    levels = [(-1.0, c, c, 0.68), (-c, 1.0, 1.0, 0.82), (c, top_s, top_s, 0.94), (1.0, c * top_s, c * top_s, 1.0)]
-    ring_idx = []
-    for lv_i, (y, sx, sz, tint) in enumerate(levels):
-        pts = [(-sx, y, -sz), (sx, y, -sz), (sx, y, sz), (-sx, y, sz)]
-        ring_idx.append([part.add_vert(Vector(p), tile, k / 4.0, lv_i / 3.0, tint=tint) for k, p in enumerate(pts)])
-    for j in range(len(ring_idx) - 1):
-        for k in range(4):
-            k2 = (k + 1) % 4
-            part.join(ring_idx[j][k], ring_idx[j][k2], ring_idx[j + 1][k2], ring_idx[j + 1][k])
-    t = ring_idx[-1]
-    part.join(t[0], t[1], t[2], t[3])
-    base = ring_idx[0]
-    part.join(base[3], base[2], base[1], base[0])
+def build_arch():
+    """The spring line follows the two existing column tops, across local Z."""
+    rng = random.Random(339)
+    part = Part('arch')
+    count, radius, thickness = 11, 1.38, .62
+    for i in range(count):
+        key = i == count // 2
+        a, c = pi * i / count + .001, pi * (i + 1) / count - .001
+        rings = []
+        for r in [radius - (.14 * thickness if key else 0), radius + thickness * (1.19 if key else rng.uniform(.955, 1.04))]:
+            rings.append([(side * .40 * (1.16 if key else rng.uniform(1, 1.05)), r * sin(ang), -r * cos(ang))
+                          for ang, side in [(c, -1), (a, -1), (a, 1), (c, 1)]])
+        stack(part, rings, 3 if key else rng.choice([1, 1, 2]), .05)
+    # Ivy hangs from both faces; every leaf is folded about its midrib.
+    leaf = [(0, 0, 0), (.28, .29, .2), (1.21, .35, .3), (1.03, -.21, .41), (1.81, -1.34, .32),
+            (.65, -.84, .46), (.15, -1.12, .28), (-.12, -.28, .19), (.69, -.32, .7)]
+    for side in (-1, 1):
+        for start, y, length, direction in [(-1.58, 1.17, 2.15, 1), (-1.33, 1.46, 1, 1), (.41, 1.93, 1.2, -1),
+                                            (1.54, 1.24, 2.61, 1), (-.58, 1.77, .68, -1)]:
+            points = []
+            radii = []
+            for j in range(int(length * 10) + 1):
+                u = j * .1
+                z = start + direction * (.14 * sin(u * 3.1) + .09 * u)
+                p = Vector((side * (.38 + .092 * min(1, u * 4) + .049 * sin(u * 4)), y - u, side * z))
+                points.append(p)
+                radii.append(.016 * (1 - u / length) + .005)
+                w = rng.uniform(.097, .154) * (1 - .43 * u / length)
+                first = len(part.verts)
+                for dx, dy, dz in leaf:
+                    pos = p + Vector((side * dz, dy, (-1) ** j * dx)) * w
+                    part.add_vert(pos, 1, 0, 0, tag=9)
+                for k in range(8):
+                    part.faces.append((first + k, first + (k + 1) % 8, first + 8))
+            part.tube(points, radii, sides=4, tag=6, sway_tip=0)
     return part
 
 
@@ -490,13 +616,6 @@ def pack_part(part, obj, ao_values):
     mesh = obj.data
     mesh.calc_loop_triangles()
 
-    n_verts = len(mesh.vertices)
-    v_norm = [Vector((0.0, 0.0, 0.0)) for _ in range(n_verts)]
-    for poly in mesh.polygons:
-        fn = Vector(poly.normal)
-        for vi in poly.vertices:
-            v_norm[vi] += fn
-
     verts_bytes = bytearray()
     for i, v in enumerate(mesh.vertices):
         gx, gy, gz = v.co.x, v.co.z, -v.co.y
@@ -509,8 +628,7 @@ def pack_part(part, obj, ao_values):
             n = part.normals[i]
             nx, ny, nz = n.x, n.y, n.z
         else:
-            bn = v_norm[i]
-            bn = Vector((0.0, 0.0, 1.0)) if bn.length < 1e-6 else bn.normalized()
+            bn = v.normal
             nx, ny, nz = bn.x, bn.z, -bn.y
         sway = part.sways.get(i, 0.0)
         snx = max(-127, min(127, int(round(nx * 127.0))))
@@ -534,27 +652,31 @@ def pack_part(part, obj, ao_values):
     for tri in mesh.loop_triangles:
         idx_list.extend((tri.vertices[0], tri.vertices[1], tri.vertices[2]))
     idx_bytes = np.asarray(idx_list, dtype='<u2').tobytes()
-    # Verify outward normals on closed solid meshes so rock/ruin tops NEVER point inward (-Y)!
-    if part.name in ('rock_a', 'rock_b', 'column', 'ruin'):
-        max_y = max(v.co.z for v in mesh.vertices)
-        top_nys = [(v_norm[i].normalized().z) for i, v in enumerate(mesh.vertices) if v.co.z >= max_y - 0.05]
-        avg_ny = sum(top_nys) / max(1, len(top_nys))
-        assert avg_ny > 0.5, f'{part.name} top normal inverted! avg_ny={avg_ny:.3f}'
+    # On a dressed block the bevel and top share positions, not normals.
+    # Check the packed normals on the cap itself, excluding vertical seams.
+    if part.name in ('rock_a', 'rock_b', 'bed', 'column', 'ruin'):
+        high = max(v.co.z for v in mesh.vertices)
+        top = [struct.unpack_from('<b', verts_bytes, 20 * v.index + 9)[0] / 127
+               for v in mesh.vertices if v.co.z >= high - .005]
+        assert sum(top) / len(top) > .5, f'{part.name} top normal inverted!'
 
     return bytes(verts_bytes), idx_bytes, len(mesh.vertices), len(idx_list)
 
 
-oak_w, oak_l = build_oak()
+oak_w, oak_far, oak_l = build_oak()
 orchard_w, orchard_l = build_orchard()
 birch_w, birch_l = build_birch()
 pine_w, pine_l = build_pine()
-rock_a = build_rock('rock_a', 601, flat_top=True)
-rock_b = build_rock('rock_b', 607, flat_top=False)
+rock_a = build_rock('rock_a', 601)
+rock_b = build_rock('rock_b', 607)
+bed = build_rock('bed', 339, bed=True)
+arch = build_arch()
 column = build_column()
-ruin = build_bevel_block('ruin', tile=1, taper_top=1.0, chamfer=0.06)
+ruin = Part('ruin')
+block(ruin, -1, 1, 1, 1, .06, random.Random(961))
 ring = build_ring()
 
-all_parts = [oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l, rock_a, rock_b, column, ruin, ring]
+all_parts = [oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l, rock_a, rock_b, column, ruin, ring, oak_far, bed, arch]
 buffer_views = []
 accessors = []
 primitives = []
@@ -571,6 +693,7 @@ for part in all_parts:
     obj = part.to_object()
     ao_vals = None if part.alpha else bake_ao_for_object(obj)
     vb, ib, v_count, i_count = pack_part(part, obj, ao_vals)
+    obj.hide_render = True  # Do not let other kit pieces darken a later AO bake.
     print(f'{part.name:14s} verts={v_count:4d} tris={i_count // 3:4d}')
 
     pad4()
