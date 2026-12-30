@@ -237,7 +237,8 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 		)
 		return
 	}
-	if (item.solid.name === 'column' || Option.isSome(item.ring)) {
+	const column = item.solid.name === 'column' || Option.isSome(item.ring)
+	if (column || item.solid.name === 'ruin' || item.solid.name === 'causeway') {
 		// The hoop marks the pier from afar; the rope takes hold of the stone under it.
 		if (Option.isSome(item.ring)) {
 			buckets.ring.add(
@@ -258,27 +259,7 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 				options
 			)
 		}
-		buckets.column.add(
-			[
-				item.solid.centre.x,
-				item.solid.centre.y,
-				item.solid.centre.z,
-				2,
-				item.solid.half.x,
-				item.solid.half.y,
-				item.solid.half.z,
-				item.seed,
-				axis.x,
-				axis.z,
-				snow,
-				0
-			],
-			options
-		)
-		return
-	}
-	if (item.solid.name === 'ruin' || item.solid.name === 'causeway') {
-		buckets.ruin.add(
+		;(column ? buckets.column : buckets.ruin).add(
 			[
 				item.solid.centre.x,
 				item.solid.centre.y,

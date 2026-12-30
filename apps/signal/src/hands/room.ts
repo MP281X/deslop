@@ -1,4 +1,4 @@
-// Test only along the line chosen by the player. Small things open instead.
+// Test only along the line chosen by the player.
 import {Array, Number} from 'effect'
 
 import type {Land} from '#rules/land.ts'
@@ -24,24 +24,8 @@ export function large(wall: Solid) {
 	)
 }
 
-export function slim(wall: Solid) {
-	if (wall.half.y <= 0.45) return false
-	if (wall.radius > 0) return wall.radius <= 0.2
-	return (
-		wall.x1 - wall.x0 < 0.6 &&
-		wall.z1 - wall.z0 < 0.6 &&
-		(Math.abs(wall.axes[0].y) > 0.9 || wall.half.x <= 0.2) &&
-		Math.abs(wall.axes[1].y) > 0.9 &&
-		(Math.abs(wall.axes[2].y) > 0.9 || wall.half.z <= 0.2)
-	)
-}
-
-export function apart(wall: Solid, at: Vec) {
+function apart(wall: Solid, at: Vec) {
 	return wall.gap(at.x, at.y, at.z, WAY).d
-}
-
-export function cuts(wall: Solid, a: Vec, b: Vec, r = 0) {
-	return CUT.through(wall, a, b, r) && (CUT.from > 0 || r === 0 || CUT.through(wall, a, b))
 }
 
 // Temporary groups used during one camera step. Keep their backing stores for the next picture.

@@ -9,7 +9,6 @@ import {ANSWER, ownDevice} from './device.ts'
 import {hourOf} from './hour.ts'
 import {FRAME, fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import {Shader} from './shader.ts'
-import shadowWgsl from './shadow.wgsl?raw'
 
 import {f32, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -47,9 +46,6 @@ export class RenderError {
 
 export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number, pitch: number, fov: number]
 
-// What opens so that he is seen: middle east and south, half sizes, turn, from which height to which, and how far.
-export type Opening = readonly [number, number, number, number, number, number, number, number]
-
 export type RenderStateOptions = {
 	readonly brush?: Float32Array
 	// The light in the nearest cage: place, strength and turn.
@@ -58,10 +54,8 @@ export type RenderStateOptions = {
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
-	readonly foe?: readonly [number, number, number, number]
 	readonly hero?: readonly [x: number, y: number, z: number, behind: number]
 	readonly near?: number
-	readonly open?: readonly Opening[]
 	readonly punch?: number
 	readonly red?: number
 	readonly seals?: readonly number[]
@@ -121,8 +115,6 @@ export type GlassPassInfo = {
 	readonly samples: number
 }
 
-// Nothing open: 32 numbers of the frame.
-const CLOSED = new Float32Array(32)
 const NO_BRUSH = new Float32Array(48)
 const NO_CAGE = new Float32Array(8)
 
@@ -237,7 +229,6 @@ function writeGround(frame: Float32Array, state: RenderStateOptions) {
 	frame.set(state.cage ?? NO_CAGE, 296)
 	frame.set(state.brush ?? NO_BRUSH, 304)
 	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
-	if (Predicate.isNotUndefined(state.foe)) frame.set(state.foe, 240)
 }
 
 function fieldOfView(camFov: number, aspect: number, punch = 0) {
@@ -254,7 +245,6 @@ function writeFrameState(options: {
 	readonly frame: Float32Array
 	readonly ink: number
 	readonly night: number
-	readonly open: readonly Opening[]
 	readonly queue: GPUQueue
 	readonly rain: number
 	readonly strike: Float32Array
@@ -275,7 +265,7 @@ function writeFrameState(options: {
 			options.targets.w,
 			options.targets.h,
 			options.dpr,
-			options.open.length,
+			0,
 			styleValue,
 			options.rain,
 			options.night,
@@ -284,9 +274,6 @@ function writeFrameState(options: {
 		48
 	)
 	options.frame.set(options.drawOptions.state?.hero ?? [...options.eye, 0], 80)
-	options.frame.set([0, 1, 0, 0], 156)
-	options.frame.set(CLOSED, 208)
-	options.frame.set(Array.flatten(options.open), 208)
 	writeGround(options.frame, state)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = state.cut ?? Option.none()
@@ -449,7 +436,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			work.ready += 1
 			options.onProgram?.(Number.min(1, work.ready / work.total))
 		},
-		shadowCommon: shadowWgsl,
+		shadowCommon: commonWgsl,
 		shadowDepthFormat: 'depth16unorm',
 		shadowLayout: basicLayout
 	})
@@ -596,7 +583,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					yaw: hour.sun[0] + Math.PI
 				})
 			}
-			const open = state.open ?? []
 			drawing.wasCut = writeFrameState({
 				angle,
 				aspect,
@@ -607,7 +593,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				frame,
 				ink,
 				night: hour.night,
-				open,
 				queue: device.queue,
 				rain: hour.rain,
 				strike,

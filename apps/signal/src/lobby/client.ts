@@ -296,6 +296,9 @@ export class LobbyLink {
 	}
 
 	private handleEvent(event: LobbyEvent, actions: {readonly meet: Roster['meet']; readonly travel: Roster['travel']}) {
+		const setRoster = (visitors: Roster['visitors']) => {
+			this.roster = Option.some<Roster>({...actions, pins: () => this.pins, seals: () => this.readSeals(), visitors})
+		}
 		return Match.valueTags(event, {
 			Atlas: notice =>
 				Effect.sync(() => {
@@ -344,13 +347,7 @@ export class LobbyLink {
 					clearDepartures(next, this)
 					this.phone = Option.some(next)
 					if (Option.isNone(this.roster)) {
-						this.roster = Option.some<Roster>({
-							meet: actions.meet,
-							pins: () => this.pins,
-							seals: () => this.readSeals(),
-							travel: actions.travel,
-							visitors: []
-						})
+						setRoster([])
 					}
 					this.begun = true
 					this.hadSeat = true
@@ -387,13 +384,7 @@ export class LobbyLink {
 					})
 					for (const entry of notice.names) this.names[entry.slot] = entry.name
 					Option.map(this.phone, phone => {
-						this.roster = Option.some<Roster>({
-							meet: actions.meet,
-							pins: () => this.pins,
-							seals: () => this.readSeals(),
-							travel: actions.travel,
-							visitors: Array.filter(notice.names, entry => entry.slot !== phone.slot)
-						})
+						setRoster(Array.filter(notice.names, entry => entry.slot !== phone.slot))
 						const mine = this.names[phone.slot] ?? ''
 						if (String.isEmpty(mine)) return
 						hand.shownName = mine

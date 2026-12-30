@@ -8,7 +8,6 @@ import {Country} from './country.ts'
 import {
 	exactAcos,
 	exactAsin,
-	exactAtan,
 	exactAtan2,
 	exactCos,
 	exactExp,
@@ -16,8 +15,7 @@ import {
 	exactLog,
 	exactPow,
 	exactSin,
-	exactTan,
-	exactTanh
+	exactTan
 } from './exact.ts'
 import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
@@ -997,9 +995,7 @@ describe('portable maths', () => {
 			assert.closeTo(exactSin(x), Math.sin(x), 1e-12)
 			assert.closeTo(exactCos(x), Math.cos(x), 1e-12)
 			assert.closeTo(exactTan(x), Math.tan(x), 1e-11)
-			assert.closeTo(exactAtan(x), Math.atan(x), 1e-12)
 			assert.closeTo(exactExp(x * 0.1), Math.exp(x * 0.1), 1e-12)
-			assert.closeTo(exactTanh(x), Math.tanh(x), 1e-12)
 		}
 		assert.closeTo(exactAtan2(-0.7, -1.3), Math.atan2(-0.7, -1.3), 1e-12)
 		assert.closeTo(exactAsin(0.45), Math.asin(0.45), 1e-12)

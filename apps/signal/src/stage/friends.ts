@@ -3,7 +3,7 @@ import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, S
 
 import type {HttpClient} from 'effect/http'
 
-import type {FriendsSession} from './play.ts'
+import type {FriendsSession, PlayFocus} from './play.ts'
 import {playerOf} from './player.ts'
 import {Step} from './watch.ts'
 import type {Watch} from './watch.ts'
@@ -184,13 +184,16 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 					phone.shown,
 					Array.get(phone.slot),
 					Option.filter(Struct.get('on')),
-					Option.map(actor => ({
-						seconds: phone.now / HZ,
-						sky: phone.live.sky,
-						x: actor.path.at.x,
-						y: actor.path.at.y,
-						z: actor.path.at.z
-					}))
+					Option.map(
+						actor =>
+							({
+								seconds: phone.now / HZ,
+								sky: phone.live.sky,
+								x: actor.path.at.x,
+								y: actor.path.at.y,
+								z: actor.path.at.z
+							}) satisfies PlayFocus
+					)
 				)
 			})
 		},

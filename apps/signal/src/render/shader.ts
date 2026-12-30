@@ -102,14 +102,20 @@ export class Shader {
 	}
 
 	stage(entryPoint: string) {
-		const module = pipe(
-			this.made,
-			MutableHashMap.get(entryPoint),
-			Option.getOrElse(() =>
-				this.device.createShaderModule({code: this.text.of(entryPoint), label: `${this.label}: ${entryPoint}`})
+		return {
+			entryPoint,
+			module: pipe(
+				this.made,
+				MutableHashMap.get(entryPoint),
+				Option.getOrElse(() => {
+					const made = this.device.createShaderModule({
+						code: this.text.of(entryPoint),
+						label: `${this.label}: ${entryPoint}`
+					})
+					MutableHashMap.set(this.made, entryPoint, made)
+					return made
+				})
 			)
-		)
-		MutableHashMap.set(this.made, entryPoint, module)
-		return {entryPoint, module}
+		}
 	}
 }
