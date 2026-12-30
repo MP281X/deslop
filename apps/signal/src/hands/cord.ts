@@ -6,14 +6,13 @@ import type {Lens} from './lens.ts'
 
 import {channels, dyesOf} from '#figure/dyes.ts'
 import type {Fighter} from '#rules/fighter.ts'
+import {OUT} from '#rules/hook.ts'
 import {clamp, ease, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {UP, Vec} from '#rules/vector.ts'
 
 const PER = 8
 // Corners of all ropes together: a rope takes 372, and eight friends play.
 const MOST = 3072
-// Seconds in which the whip is out.
-const OUT = 0.06
 // How much of the grip on the hold is lost each second once he has let go.
 const LOOSENS = 2.2
 // The rope of who has no colour.
