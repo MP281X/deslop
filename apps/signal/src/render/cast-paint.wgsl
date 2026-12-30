@@ -28,7 +28,7 @@ fn projection()->mat4x4f{
   let trim=uv.y>=.3125 && uv.y<.703125;
   let dye=unpack4x8unorm(u32(select(bones[row].w,bones[row+2u].w,trim))).zyx;
   let side=select(1.,.58,cloth==3u);
-  lit=dye*side;mid=(dye*vec3f(.72,.74,.79))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
+  lit=dye*side;mid=(dye*vec3f(.81,.8,.82))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
  }
  return Seen(projection()*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
 }
@@ -49,8 +49,8 @@ fn lantern(c:vec3f,w:vec3f,uv:vec2f)->vec3f{
  let dark=1.-smoothstep(.05,.81,value);
  let seam=length(vec2f(dpdx(value),dpdy(value)));
  let ink=pencil(uv.y*156.,0.,distance(frame.eye.xyz,w),.56,.84)*smoothstep(.088,.37,seam);
- let tone=stitch(c,mix(PAPER,GRAPHITE,.41*dark),w);
- return mix(tone,GRAPHITE,max(ink,.71*scumble(uv*1.72,distance(frame.eye.xyz,w),dark)));
+ let tone=mix(PAPER,GRAPHITE,.41*dark);
+ return stitch(c,mix(mix(tone,c,.43),GRAPHITE,max(ink,.71*scumble(uv*1.72,distance(frame.eye.xyz,w),dark))),w);
 }
 fn painted(i:Seen)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
@@ -66,9 +66,9 @@ fn painted(i:Seen)->vec4f{
  let grit=noise4(i.uv*vec2f(1900.,950.*high)+seed).rg-.5;
  let tone=(a.g-.5)*select(1.,.5,m==27u);
  let open=sunlight(i.w,n);
- let sharp=smoothstep(-.035,.035,nl-.10+tone*select(.30,.40,soft)+grit.r*.08)*smoothstep(.30,.62,open+tone*select(.15,.35,soft));
+ let sharp=smoothstep(-.105,.105,nl-.10+tone*select(.30,.40,soft)+grit.r*.08)*smoothstep(.30,.62,open+tone*select(.15,.35,soft));
  let sky=.55*n.y+.32*dot(n,normalize(vec3f(-sun.z,.25,sun.x)))+.30*nl;
- let half_=smoothstep(-.06,.06,sky+select(.20,.12,soft)+tone*select(.35,.50,soft));
+ let half_=smoothstep(-.125,.125,sky+select(.20,.12,soft)+tone*select(.35,.50,soft));
  let t=Tone(loose(i.k.y),loose(i.k.z),loose(i.k.w));
  var lit=t.lit;var mid=t.mid;var dark=t.dark;
  let creamy=select(0.,smoothstep(.44,.56,a.a),(m==2u||m==9u)&&edge!=1u);
@@ -92,7 +92,7 @@ fn painted(i:Seen)->vec4f{
   let w=max(a.a,select(0.,.85,edge==1u));
   c=mix(c,select(mix(t.mid*1.12,t.lit*1.13+.03,mix(.35*half_,1.,sharp)),mix(vec3f(.36,.30,.31),vec3f(.80,.71,.62),mix(.35*half_,1.,sharp)),m==21u),w*select(.62,.35,m==5u||m==4u));
  }else if(edge==1u){c=mix(lit,vec3f(1.,.62,.34),.32)*(.60+.42*open)*(1.+tone*.4);if(m==12u||m==10u||m==18u){c=mid;}}
- // Keep the livery only on the mantle. Shading describes planes on
+ // Keep the livery on the torn cloth and the Doorman’s hot accents. Shading describes planes on
  // the page, not the darkness of a dye or a baked black contour.
  let shade=(1.-sharp)*(1.-half_*.61);
  let q=i.uv*vec2f(6.,3.*high);
@@ -100,11 +100,12 @@ fn painted(i:Seen)->vec4f{
  let shadow=1.-smoothstep(.11,.58,dot(c,vec3f(.24,.62,.14)));
  let pool=lamplight(i.w,n);
  let graphite=(1.-saturate(pool))*saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
- let pigment=gouache(c*.86+vec3f(.107,.095,.086),.64+.35*sharp,i.w)+(cageLight(i.w,n)+gold*pool)*(t.mid*.85+.03);
- let mantle=m==2u && (i.uv.y<.3125 || i.uv.y>=.703125);
- let sheet=select(PAPER*(1.-.34*graphite),mix(PAPER,pigment,.86),mantle && creamy<.5);
+ let pigment=gouache(c*.96+vec3f(.044,.018,.009),.66+.34*sharp,i.w)+(cageLight(i.w,n)+gold*pool)*(t.mid*.85+.03);
+ let mantle=m==2u || m==9u;
+ let accent=select(0.,.55,m==21u || m==28u || m==30u);
+ let sheet=mix(PAPER*(1.-.41*graphite),pigment,select(accent,.95,mantle && creamy<.5));
  let hatch=scumble(q,distance(frame.eye.xyz,i.w),graphite);
- return vec4f(mix(stitch(pigment,sheet,i.w),GRAPHITE,.73*hatch),1.);
+ return vec4f(stitch(pigment,mix(sheet,GRAPHITE,.73*hatch),i.w),1.);
 }
 // the sheet is a hole onto a painted place: three layers, one behind the other, in the lower half of his art. uv: 0..1 over the whole window
 // the fire: three tones, drawn anew ten times a second (T goes in steps). p: metres in the window, x from its middle, y up; T 0: it stands still
@@ -173,7 +174,7 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u]
  let A=turn(b,vec4f(s,1.));let B=turn(b,vec4f(e,1.));let L=frame.eye.xyz-(A+B)*.5;
  let f1=dot(turn(b,vec4f(n1,0.)),L)>0.;let f2=dot(turn(b,vec4f(n2,0.)),L)>0.;
  if(!f1&&!f2){return blank();}
- return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix);
+ return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix,.41);
 }
 // ---- the ribbons that hold it all together
 @vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,projection());}

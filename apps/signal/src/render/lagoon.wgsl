@@ -66,6 +66,16 @@ fn vertex(i:Vertex,inverted:bool)->BankVertex {
    p+=vec3f(frame.wind.x,.17*i.n.y,frame.wind.y)*pull;
   }
  }
+ // Unbroken where the lip meets the rock; the free sheet billows
+ // between uneven tongues, including in the reflected pass.
+ if(i.uv.y>.75 && i.uv.x>.5){
+  let t=(i.uv.y-.753)/.244;
+  let flight=t-frame.eye.w*run.motion.x*.67;
+  let curl=sin(p.x*11.+flight*13.)+.46*sin(p.x*23.-flight*21.);
+  let lift=smoothstep(.0,.08,t)*(1.-smoothstep(.15,.43,t));
+  p.y+=.135*lift*curl;
+  p.z+=.076*curl*smoothstep(.0,.13,t);
+ }
  let w=select(p,p*vec3f(1.,-1.,1.),inverted);
  return BankVertex(frame.viewProj*vec4f(w,1.),p,i.n.xyz,i.uv,i.colour.r*1.25,i.p.w,1.-i.colour.a);
 }
@@ -73,15 +83,35 @@ const FLAGSTONE=-32768;
 @vertex fn scene(i:Vertex)->BankVertex{return vertex(i,false);}
 @fragment fn depthOnly(){}
 @vertex fn ridge(@location(0) a:vec4f,@location(1) b:vec4f,@builtin(vertex_index) ix:u32)->Sweep{
- return sweep(a.xyz,b.xyz,a.w,b.w,ix);
+ if(whole()){return blank();}
+ return sweep(a.xyz,b.xyz,a.w,b.w,ix,0.);
 }
 @vertex fn reflection(i:Vertex)->BankVertex{return vertex(i,true);}
 @vertex fn poolVertex(i:Vertex)->BankVertex{
  let p=vec3f(i.p.xyz)/512.;
  return BankVertex(frame.viewProj*vec4f(p.x,0.,p.z,1.),p,i.n.xyz,i.uv,1.,0,0.);
 }
-fn wash(p:vec2f)->vec3f{
- return textureSampleLevel(paint,brush,.751+fract(p)*.248,0.).rgb-.5;
+// Tile numbers are the Blender atlas slots, not mesh material IDs. Mirror
+// inside the gutter and take derivatives before folding the coordinates.
+const CEDAR=vec2f(0,0);
+const GRANITE=vec2f(1,0);
+const MOSS=vec2f(2,0);
+const LAGOON=vec2f(3,0);
+const PETALS=vec2f(0,2);
+const MEADOW=vec2f(2,2);
+const FALL=vec2f(2,3);
+const CROWN=vec2f(3,3);
+fn swatch(tile:vec2f,p:vec2f)->vec3f{
+ let uv=1.-abs(fract(.5*p)*2.-1.);
+ return textureSampleGrad(paint,brush,.25*tile+.0065+.237*uv,.237*dpdx(p),.237*dpdy(p)).rgb;
+}
+// A canopy gap casts a broad patch with a finer broken fringe. Anchor
+// the mask on the light ray so it runs from rail to tread to water.
+fn dapple(w:vec3f)->f32{
+ let q=w.xz-w.y*frame.sun.xz/frame.sun.y;
+ let wind=frame.wind.xy*gust(q,.31);
+ let gap=noise4(q*1.14-wind*.19).g+.38*noise4(q*4.6-wind*.83).b+.12*noise4(q*13.).r;
+ return .14+.86*smoothstep(.64,.74,gap);
 }
 const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-7.05));
 fn sun(w:vec3f,n:vec3f)->f32{
@@ -116,63 +146,67 @@ fn bankFace(i:BankVertex,mirror:bool)->vec3f{
 }
 fn mineral(i:BankVertex,n:vec3f)->vec3f{
  let w=i.w;
- if(i.uv.x>.75){return stitch(vec3f(1.,.88,.56),PAPER,w);}
+ if(i.uv.x>.75){return stitch(vec3f(1.,.91,.61),PAPER,w);}
  let timber=i.uv.x>.5;
- let sand=i.uv.x>.25 && !timber;
+ let sand=(i.uv.x>.25 && !timber) || i.fitting==FLAGSTONE;
  let top=abs(n.y)>.56;
  let q=select(select(w.xy,w.zy,abs(n.x)>abs(n.z)),w.xz,top);
- let fleck=wash(q*.23).r;
- let cut=cavern(w)*(1.-smoothstep(4.,8.,w.y));
- // Fibres divert the edge of the real shadow, not the sunlit grain.
- // Keep the displacement in the receiving plane so it cannot cut into it.
- let pull=noise4(q*vec2f(4.,28.)).r-.5;
- let tooth=noise4(q*vec2f(17.,62.)).g-.5;
- let drag=vec3f(.044*pull+.022*tooth,.023*tooth,.025*pull);
- let sky=smoothstep(.13,.87,sun(w+drag-n*dot(drag,n),n));
- let facing=smoothstep(-.095,.35,dot(n,frame.sun.xyz)+fleck*.24);
- let lit=sky*facing;
- let rain=frame.mode.y;
+ let d=distance(frame.eye.xyz,w);
  let pool=lamplight(w,n);
- let bounce=smoothstep(-.32,.39,n.x+.43*n.y-.23*n.z+fleck*.42);
- let light=saturate(.09+.72*lit+.27*(i.shade-.8)-.25*cut+.18*fleck+select(.43,.11,timber)*bounce);
- let pocket=saturate(.72-.22*n.y-.69*lit+.52*(.84-i.shade)+.23*fleck-.26*bounce);
- var contact=0.;
- let reach=distance(frame.eye.xyz,w);
- if(n.y>.45 && reach<13.){contact=bootContact(w)*(1.-smoothstep(10.,13.,reach));}
- let stone=mix(vec3f(.57,.63,.69),vec3f(.84,.80,.71),.18+.59*light+fleck*.35);
- var base=select(stone,vec3f(.87,.75,.56),sand || i.fitting==FLAGSTONE);
+ let sunlight=sun(w,n)*dapple(w);
+ let facing=smoothstep(-.08,.38,dot(n,frame.sun.xyz));
+ let lit=sunlight*facing;
+ var base=vec3f(0.);
  var accent=0.;
+ var contact=0.;
+ if(n.y>.45 && d<13.){contact=bootContact(w)*(1.-smoothstep(10.,13.,d));}
  if(timber){
-  let vertical=abs(n.y)<.62 && i.fitting!=0;
-  let grain=select(vec2f(w.x,w.z),vec2f(w.y,w.z+w.x),vertical);
-  let split=wash(grain*vec2f(.19,1.31));
-  base=mix(vec3f(.66,.411,.246),vec3f(.86,.59,.34),saturate(.42+split.r+.61*(i.shade-.8)));
-  base+=vec3f(.045,.062,.047)+(.068*pull+.032*tooth);
-  if(i.bark>0.){base=vec3f(.46,.376,.33)+split.g*.16;}
-  let dry=noise4(grain*vec2f(2.,11.));
-  let fibre=fract(grain.y*9.+.47*split.r)-.5;
-  let d=distance(frame.eye.xyz,w);
-  accent=.23*pencil(grain.x*93.,fibre/max(.01,fwidth(grain.y)*9.),d,.72,.54)*smoothstep(.48,.79,dry.g);
-  if(i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.){
-   let board=round(w.z/.3);
-   let u=w.x+1.85;
-   // The cedar sockets sit at every fifth join in the arch.
+  let deck=i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.;
+  let board=floor(w.z/.3);
+  let u=w.x+1.85;
+  let height=w.y+.02667*w.z*w.z;
+  let post=i.bark>0. || (!top && i.fitting!=0 && abs(height-2.28)>.115);
+  var grain=select(vec2f(w.z*.36,(height+w.x*.24)*.88),vec2f(w.y*.38,(w.x+w.z)*1.3),post);
+  if(deck){
+   let seed=noise4(vec2f(board+.5,4.5));
+   grain=w.xz*vec2f(.34,.81)+seed.rg;
    let socket=vec2f(abs(u)-1.03,w.z-1.5*round(w.z/1.5));
-   contact=max(contact,1.-smoothstep(.082,.178,length(socket)+.015*tooth));
-   let gap=w.z-board*.3+.009*sin(board*2.3)*u+.006*sin(u*3.1+board);
-   let join=pencil(u*113.,gap/max(.001,fwidth(w.z)),d,fract(board*.613),1.19);
-   accent=max(accent,join);
+   contact=max(contact,1.-smoothstep(.082,.178,length(socket)));
+   let gap=w.z-round(w.z/.3)*.3+.005*sin(3.1*u+board);
+   accent=pencil(u*113.,gap/max(.001,fwidth(w.z)),d,seed.b,1.19);
+   base=swatch(CEDAR,grain)*(.91+.15*seed.b)*(.75+.25*smoothstep(.0,.032,abs(gap)));
+   base=mix(base,vec3f(1.,.88,.69),.19);
+  }else{
+   base=swatch(CEDAR,grain)*select(vec3f(.79,.76,.73),vec3f(.49,.54,.6),i.bark>0.);
+   let fibre=fract(grain.y*9.+.47*base.r)-.5;
+   accent=.42*pencil(grain.x*93.,fibre/max(.01,fwidth(grain.y)*9.),d,.72,.54);
+  }
+ }else{
+  let axes=pow(abs(n),vec3f(5.));
+  let weight=axes/max(.001,dot(axes,vec3f(1.)));
+  let rock=weight.x*swatch(GRANITE,vec2f(w.z,-w.y)*.21)+weight.y*swatch(GRANITE,w.xz*.26)+
+           weight.z*swatch(GRANITE,vec2f(w.x,-w.y)*.21);
+  let p=vec2f(.76*w.x-.63*w.z,-w.y+.34*w.x+.44*w.z);
+  let mass=noise4(w.xz*.84+w.y*.37).r+.18*noise4(p*4.).b;
+  if(sand){
+   let blades=swatch(MEADOW,w.xz*.51);
+   let path=1.-smoothstep(1.18,1.77,abs(w.x+1.85));
+   let verge=smoothstep(.61,.77,mass+.53*(blades.g-.6)-.48*path-.51*cavern(w));
+   base=mix(vec3f(.83,.719,.567)+.74*(rock-.54),blades,verge);
+  }else{
+   let moss=swatch(MOSS,p*.36);
+   let cover=mass+.33*(moss.g-.5)+.37*n.y;
+   base=mix(rock*vec3f(.93,1.,1.04),moss,smoothstep(.69,.82,cover));
   }
  }
- let blocked=(1.-sky)*facing;
+ let cut=cavern(w)*(1.-smoothstep(4.,8.,w.y));
  let occlusion=max(contact,1.-smoothstep(.18,.46,i.shade));
- let dark=max(occlusion,select(max(pocket,.73*blocked),1.-lit,timber)*(1.-.28*rain)*(1.-saturate(pool)));
- let violet=mix(vec3f(1.),vec3f(.86,.87,1.04),select(0.,1.-lit,timber));
- let paintLight=select(light,.08+.92*lit,timber && top);
- let paint=gouache(base+fleck*.076,paintLight,w)*violet*(.78+.22*i.shade);
- let c=(paint+gold*pool)*(1.-.45*occlusion);
- let scale=select(1.,select(2.62,1.98,top),timber);
- return drawing(c,w,q*scale,dark,max(accent,.48*occlusion));
+ let bounce=.14+.12*n.y-.19*cut;
+ let light=saturate(bounce+(.98-bounce)*lit);
+ let shade=saturate(1.-light+.44*(.78-i.shade)+.38*(.45-base.g));
+ let dark=max(occlusion,shade*(1.-.28*frame.mode.y)*(1.-saturate(pool)));
+ let c=(gouache(base,light,w)*(.53+.54*i.shade)+gold*pool)*(1.-.49*occlusion);
+ return drawing(c,w,q*select(1.,2.,timber),dark,max(accent,.48*occlusion));
 }
 fn botanical(i:BankVertex)->vec3f{
  let pigment=textureSampleBias(paint,brush,i.uv,select(0.,.48,i.uv.y<.5));
@@ -182,14 +216,22 @@ fn botanical(i:BankVertex)->vec3f{
  let key=sun(w,vec3f(0.,1.,0.));
  let canopy=i.uv.y<.5 && i.uv.x<.75;
  let pad=i.uv.y>.5 && i.uv.y<.75 && i.uv.x>.75;
- let flower=(i.uv.y>.75 && i.uv.x<.25) || (i.uv.y>.5 && i.uv.y<.75 && i.uv.x>.5 && i.uv.x<.75);
+ let flower=i.uv.y>.75 && i.uv.x<.25;
+ let grass=i.uv.y>.5 && i.uv.y<.75 && i.uv.x>.25 && i.uv.x<.5;
  let uv=fract(i.uv*4.);
  let blot=noise4(w.xy*1.6+w.z*.6);
- let light=saturate(.05+.34*n.y+.46*key+.52*(pigment.g-.4)+.52*(blot.r-.5));
- let base=mix(vec3f(.207,.352,.35),vec3f(.59,.696,.43),saturate(1.22*pigment.g-.36+.33*blot.g+.24*light));
- let colour=gouache(select(base,pigment.rgb,flower||pad)*(.76+.26*i.shade),light,w);
+ let light=smoothstep(.24,.94,.31*i.shade+.34*key+.14*n.y+.28*blot.r+.27*(pigment.g-.4));
+ let p=vec2f(.76*w.x-.63*w.z,-w.y+.34*w.x+.44*w.z);
+ let tile=select(select(MOSS,CROWN,canopy),MEADOW,grass);
+ var base=swatch(tile,uv*.91+p*.16)*(.82+.29*pigment.g);
+ if(flower){
+  base=swatch(PETALS,uv);
+  if(length(uv-.5)<.104){base=vec3f(1.,.78,.28);}
+ }
+ let colour=gouache(base*mix(vec3f(.63,.77,.83),vec3f(1.03,1.,.85),light),light,w);
+ if(whole()){return colour;}
  let d=distance(w,frame.eye.xyz);
- let dark=saturate(.95-light+.37*(uv.y-.45)+select(0.,.26*(1.-light),canopy)+.49*(blot.b-.5));
+ let dark=saturate(.89-light+.37*(uv.y-.45)+select(0.,.26*(1.-light),canopy)+.49*(blot.b-.5));
  let axis=uv.x-.5-.019*sin(uv.y*5.);
  let vein=pencil(uv.y*97.,axis/max(.001,fwidth(axis)),d,.67,.91);
  let rib=uv.y+.42*abs(axis)+.037*sin(uv.x*16.);
@@ -226,7 +268,9 @@ fn cascade(i:BankVertex)->vec3f{
  let twist=.038*sin(t*7.-.4)+.036*fold.r+.021*strand.g;
  let sheet=select(right-.84+.26*t-.071*sin(3.*t)-twist,1.,side);
  let cleft=abs(sheet)-.142*smoothstep(.22,.96,t+.135*fold.g);
- let rim=min(min(left,right)-(.019+twist*.56+.061*t*t+.052*t*strand.r),cleft);
+ let split=abs(left-.49+.17*t+twist)-.063*smoothstep(.06,.27,t+.09*fold.r);
+ let fringe=.019+twist*.56+.061*t*t+.052*t*strand.r;
+ let rim=min(min(min(left,right)-fringe,cleft),select(split,1.,side));
  if(rim<0.){discard;}
  let fade=1.-smoothstep(.81,1.,t);
  let track=t*637.;
@@ -257,9 +301,13 @@ fn cascade(i:BankVertex)->vec3f{
  let cool=saturate(.77*exp(-rim*9.)+.46*exp(-abs(ridge-.053)*16.)+
     .29*skip*smoothstep(.32,.68,seed)+.16*fold.g+.11*strand.r+.18*pulse);
 
- let ice=mix(vec3f(.99,.99,.943),vec3f(.48,.771,.837),cool);
- let body=mix(ice,gouache(ice,.93,i.w),.43);
- return mix(stitch(body,PAPER*(1.-.078*cool),i.w),GRAPHITE,saturate(lead*fade*1.41));
+ let u=uv.x+.024*sin(15.*flight+uv.x*9.);
+ let stream=swatch(FALL,vec2f(u,.32+flight));
+ let fast=swatch(FALL,vec2f(u*1.71+.1,1.58+2.*flight));
+ let foam=smoothstep(.87,1.,t+.093*(fast.r-.62))+.37*pulse;
+ let water=mix(stream,fast,.42)*mix(vec3f(.91,1.,1.05),vec3f(.44,.81,.96),cool)+.092*strand.r;
+ let body=mix(water,vec3f(.97,.99,.95),saturate(foam))*mix(frame.key.rgb,vec3f(1.),.44);
+ return stitch(body,mix(PAPER*(1.-.078*cool),GRAPHITE,saturate(lead*fade*1.41)),i.w);
 }
 @fragment fn stone(i:BankVertex)->Sheet{
  let deck=i.uv.x>.5 && abs(i.w.x+1.85)<1.24 && abs(i.w.z)<6.02 && i.w.y<1.6;
@@ -283,13 +331,13 @@ fn cascade(i:BankVertex)->vec3f{
   }
  }
  var sheet=finishPaint(tone,i.w,n);
- sheet.colour.a=select(select(.66,.89,i.uv.x>.5),.09,tread);
+ sheet.colour.a=(1.-here)*select(select(.66,.89,i.uv.x>.5),.09,tread);
  return sheet;
 }
 @fragment fn leafCard(i:BankVertex)->Sheet{
  if(i.uv.y<.5 && i.uv.x<.75 && distance(i.w,frame.eye.xyz)<3.16){discard;}
  var leaf=finishPaint(botanical(i),i.w,i.n);
- leaf.colour.a=.57;
+ leaf.colour.a=.54*(1.-here);
  return leaf;
 }
 // Swim below the surface, then project onto the water depth. This keeps
@@ -364,11 +412,18 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let hair=noise4(vec2f(q.x*3.9+.43*flow,drift*21.7-flow*3.4))-.5;
  let f=swell.rgb*.28;
  let g=ripple.rgb*.24+hair.rgb*.14;
- let wave=(f.rg+.89*g.gb+.096*hair.rb)*(.91+.42*gust(w.xz,.22));
+ // Cross two slowly drifting, world-locked washes. Neither rotates
+ // with a quick camera turn; only the fine glints follow the viewer.
+ let m=vec2f(w.x-.59*w.z,w.z+.7*w.x);
+ let washA=swatch(LAGOON,m*vec2f(.149,.126)+vec2f(.031,-.018)*flow);
+ let washB=swatch(LAGOON,m*vec2f(.231,.202)-vec2f(.045,.018)*flow);
+ let paintWave=mix(washA,washB,smoothstep(.26,.65,noise4(w.xz*.53).r));
+ let swellColour=paintWave.rg-vec2f(.22,.55);
+ let wave=(.62*swellColour+f.rg+.61*g.gb+.074*hair.rb)*(.81+.42*gust(w.xz,.22));
  let uv=i.pos.xy/frame.screen.xy;
  let depth=smoothstep(.0,1.52,-i.w.y);
- let key=sun(w,vec3f(0.,1.,0.));
- let poolColour=mix(vec3f(.45,.716,.68),vec3f(.23,.553,.596),depth);
+ let key=sun(w,vec3f(0.,1.,0.))*mix(.69,1.,dapple(w));
+ let poolColour=min(paintWave,vec3f(.63,.78,.73))*mix(vec3f(.91,1.17,1.09),vec3f(.72,1.03,1.02),depth);
  let shore=select(1.-smoothstep(.0,.13,-i.w.y+f.y*.22),0.,koi);
  let d=min(distance(w.xz,landings[1])*.81,min(distance(w.xz,landings[0]),distance(w.xz,landings[2])));
  let foam=1.-smoothstep(.51,1.68,d+wave.x*1.26+g.y*.9);
@@ -434,10 +489,10 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let arc=1.-smoothstep(.012,.036,abs(radius-.28-wave.y*.61));
  let contactFoam=arc*smoothstep(.014,.11,f.x+g.y);
  let dye=select(poolColour,mix(vec3f(.94,.84,.59),vec3f(.76,.38,.19),i.shade),koi);
- let reflected=.22+.33*pow(1.-saturate(v.y),3.);
+ let reflected=.19+.36*pow(1.-saturate(v.y),3.);
  let skyLight=saturate((frame.key.r-frame.key.b-.15)*1.8);
  let bounce=mix(image,frame.fog.rgb*frame.key.rgb,skyLight*(.43+.4*key));
- let pool=mix(gouache(dye,.56+.42*key,w),bounce,reflected+skyLight*.36)+wave.x*.085+gold*lights*.15;
+ let pool=mix(gouache(dye,.18+.78*key,w),bounce,reflected+skyLight*.36)+wave.x*.085+gold*lights*.15;
  let body=mix(pool*(1.-foot*.38-shadow*.41),vec3f(.96,.97,.91),max(bubbles,.78*contactFoam));
  let wake=max(contactFoam,max(shadow*run.motion.x,rings*(.48+g.x)));
 
@@ -458,14 +513,33 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   reflection=slat*.84*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
  }
  let paper=PAPER*(1.-.065*foot-.065*weight-.018*mirror.a-.19*select(0.,1.,koi));
- let glint=smoothstep(.085,.225,wave.y);
- let washout=stitch(body+.16*glint,paper,w);
- return finishPaint(mix(washout,GRAPHITE,max(reflection,wake*.53)),w,vec3f(0.));
+ let glint=smoothstep(.39,.57,swellColour.x+.48*swellColour.y+.52*wave.y)*smoothstep(-.23,.12,ripple.r);
+ let washout=stitch(body+vec3f(.32,.27,.15)*glint,mix(paper,GRAPHITE,max(reflection,wake*.53)),w);
+ return finishPaint(washout,w,vec3f(0.));
 }
 struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }
 @vertex fn mist(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->Haze{
  let k=f32(index);
  let uv=vec2f(f32(j%2u),f32(j/2u))*2.-1.;
+ // Windborne pollen and torn leaves share the spray draw, not the
+ // combat particle budget. Fade out at the ends of each short flight.
+ if(index>=27u){
+  let seed=fract(vec3f(k*.618034,k*.754878,k*.56984));
+  let time=frame.eye.w*run.motion.x;
+  let age=fract(k*.4142+time*(.064+.053*seed.z));
+  let root=(seed.xy-.5)*vec2f(19.,23.);
+  let force=gust(root,.12);
+  let xz=root+frame.wind.xy*((age-.5)*4.+.39*force);
+  let y=.46+3.68*seed.z+.27*sin(k+age*8.)+.16*force;
+  let centre=vec3f(xz.x,y,xz.y);
+  let angle=time*(1.+seed.y)+k;
+  let axis=vec2f(cos(angle),sin(angle));
+  let right=normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-centre));
+  let offset=axis*uv.x*.012+vec2f(-axis.y,axis.x)*uv.y*.034;
+  let w=centre+right*offset.x+vec3f(0.,offset.y,0.);
+  let fade=run.motion.x*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age));
+  return Haze(frame.viewProj*vec4f(w,1.),uv,6.+fade,w);
+ }
  let lamp=index>=24u;
  let source=select(select(lampA,lampB,index==25u),lampC,index==26u);
  // Six impact fans, six drifting wisps and twelve ballistic drops.
@@ -513,6 +587,10 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
  if(i.opacity<0.){
   return vec4f(.95,.48,.12,(.17*exp(-r*13.)+.044*exp(-r*4.))*pigment);
  }
+ if(i.opacity>=6.){
+  let tint=mix(vec3f(.86,.95,.48),vec3f(1.,.88,.59),noise4(i.w.xz*.73).r);
+  return vec4f(tint,(i.opacity-6.)*pigment*(1.-smoothstep(.19,.97,r)));
+ }
  if(i.opacity>=4.){
   // The crest of each fan lifts in an open, tapering arc.
   let x=i.uv.x;
@@ -522,13 +600,13 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
   // A soft graphite underside separates white spray from white water.
   let shade=.31*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
   let froth=stitchAt(vec3f(1.02,1.06,1.11),PAPER*(1.-shade));
-  return sprayEdge(froth,body,crest,(i.opacity-4.)*smoothstep(0.,.11,i.w.y));
+  return sprayEdge(froth,body,crest*(1.-pigment),(i.opacity-4.)*smoothstep(0.,.11,i.w.y));
  }
  if(i.opacity>=2.){
   // A hard, tapered white flick follows the arc, not a blurred mist sprite.
   let edge=abs(i.uv.x)+.54*abs(i.uv.y)+.27*i.uv.y;
   let coverage=1.-smoothstep(.63,.98,edge);
-  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42),vec3f(1.)),GRAPHITE,smoothstep(.14,.55,edge));
+  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42),vec3f(1.)),GRAPHITE,(1.-pigment)*smoothstep(.14,.55,edge));
   return vec4f(tip,(i.opacity-2.)*coverage);
  }
  let plume=(noise4(i.uv*3.7+i.w.xz*.87).rgb-.5)*.49+(noise4(i.uv*10.4).rgb-.5)*.19;
@@ -537,7 +615,7 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
 
  let curl=pencil(i.uv.x*72.,(r-.54-plume.r*.66)/max(.005,fwidth(r)),8.,.27,1.1);
  let edge=saturate(1.48*curl*smoothstep(-.09,.49,i.uv.y)*smoothstep(-.12,.15,plume.g));
- return sprayEdge(foam,density*.8,edge,i.opacity*smoothstep(.0,.21,i.w.y));
+ return sprayEdge(foam,density*.8,edge*(1.-pigment),i.opacity*smoothstep(.0,.21,i.w.y));
 }
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn domeVertex(@builtin(vertex_index) j:u32)->Horizon{
@@ -547,7 +625,7 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @fragment fn daylight(i:Horizon)->Sheet{let r=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),.5,1.);
  let direction=normalize(r.xyz-frame.eye.xyz*r.w);
  let zenith=smoothstep(.02,.67,direction.y);
- let cloud=wash(direction.xz/max(.13,direction.y)*.083).r;
+ let cloud=swatch(GRANITE,direction.xz/max(.13,direction.y)*.15).r-.5;
  let sky=mix(vec3f(.995,.972,.92),vec3f(.59,.79,.91),smoothstep(.12,.67,zenith+cloud*2.7));
  let w=frame.eye.xyz+direction*63.;
  dome=zenith;
@@ -581,6 +659,14 @@ struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
  let pos=i.pos.xy;
  let paper=noise4(pos*.149);
  let texture=noise4(pos*.47);
+ let fibre=(texture.r-.5)*.031+(paper.b-.5)*.016;
+ let pigment=textureLoad(page,xy,0);
+ let halo=textureSampleLevel(glow,edgeSampler,i.uv,0.).rgb*.093;
+ // The centre sample owns the contour. A displaced sample must never
+ // borrow the weight of an actor to outline the daylight bank.
+ if(pigment.a==0.){
+  return Print(vec4f(murky(pigment.rgb+halo+fibre,d,frame.mode.x),1.),z);
+ }
  let h=hand(pos.x+.63*pos.y+noise4(pos*.017).r*18.,.43,d);
  let drag=(vec2f(h.drift,hand(pos.y-.57*pos.x,.15,d).drift)*.61+(paper.xy-.5)*.49+(texture.gb-.5)*.33);
  let uv=i.uv+px*drag;
@@ -597,10 +683,8 @@ struct Print { @location(0) colour:vec4f, @builtin(frag_depth) z:f32 }
  // Drag the silhouette only. Never slide hatching over a flat receiver.
  let ink=textureSampleLevel(page,edgeSampler,mix(i.uv,uv,max(edge,crease)),0.);
  let mass=smoothstep(.05,.24,length(data.xyz-.5));
- let key=max(edge,.39*crease)*mass*ink.a;
+ let key=max(edge,.39*crease)*mass*pigment.a;
  let opacity=key*(.26+.74*h.load)*(.76+.24*texture.r);
- let halo=textureSampleLevel(glow,edgeSampler,uv,0.).rgb;
- let colour=mix(ink.rgb+halo*.093,GRAPHITE,opacity);
- let fibre=(texture.r-.5)*.031+(paper.b-.5)*.016;
+ let colour=mix(ink.rgb+halo,GRAPHITE,opacity);
  return Print(vec4f(murky(colour+fibre,d,frame.mode.x),1.),z);
 }

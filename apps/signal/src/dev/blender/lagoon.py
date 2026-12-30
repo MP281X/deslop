@@ -243,7 +243,7 @@ def card(k,root,axis,width,angle,tint=1,stem=None):
     tip = p+Vector(axis)
     side = Vector((cos(angle),0,sin(angle)))*width*.5
     leaves.quad(k,p-side,p+side,tip+side,tip-side,tint)
-    if k in (7,9,10,12) and p.y<2.8 and axis[1]>0:
+    if k in (7,9,12) and p.y<2.8 and axis[1]>0:
         for i in range(len(leaves.vertices)-4,len(leaves.vertices)):
             roots[i] = p if stem is None else stem
 
@@ -489,7 +489,7 @@ for i in range(7):
     p = Vector((x,ground(x,z)-.02,z))
     stem = Vector((.035*cos(i),roll(.12,.26),.035*sin(i)))
     card(7,p,stem,.024,i)
-    card(10,p+stem-up*.04,(0,.09,0),.09,i,stem=p)
+    card(12,p+stem-up*.04,(0,.09,0),.09,i,stem=p)
 for i in range(18):
     x,z = 1.85,-1.7
     x,z = x+roll(-1.18,1.18),z+roll(-1.26,1.26)
@@ -775,6 +775,23 @@ for school,(x,z) in enumerate([(1.25,4.42),(2.63,4.27),(3.1,1.2),(-5.4,1.3)]):
         fish_centres[i] = round(z*512)
 
 
+# Plant little fans in the shoulders of the same stone caps the walker
+# stands on. Never change the collision mesh, or reseed the banks.
+for start in beds:
+    for j in range(3):
+        a,b = [Vector(land.vertices[start+(2*j+k)%8]) for k in (1,2)]
+        anchor = a.lerp(b,roll(.15,.85))
+        x,z,y = anchor
+        z = -z
+        if abs(x+1.85)<1.32 or y<.09:
+            continue
+        for k in range(3):
+            angle = j*1.6+k*2.4
+            height = roll(.16,.42)
+            card(9,(x+.07*cos(angle),y-.045,z+.07*sin(angle)),
+                 (.13,height,-.064),height*1.5,angle,roll(.8,1.08))
+
+
 def occlusion():
     obj = land.mesh('Cove')
     bpy.context.view_layer.objects.active = obj
@@ -891,15 +908,15 @@ obj, ao = occlusion()
 terrain = pack(land,obj,0,ao)
 pack(leaves,leaves.mesh('Fronds'),1)
 pack(stream,stream.mesh('Cataract'),2)
-images = [dict(bufferView=view(colour),mimeType='image/png')]
+images = [dict(bufferView=view(colour),mimeType='image/webp')]
 creases = ridges(terrain,land.faces)
 materials = [dict(name=name,doubleSided=True,alphaMode=alpha,
                   pbrMetallicRoughness=dict(baseColorTexture=dict(index=0)))
              for name,alpha in [('Stone and cedar','OPAQUE'),('Botanical','MASK'),('Falls','OPAQUE')]]
-extension = ['KHR_mesh_quantization']
+extension = ['KHR_mesh_quantization','EXT_texture_webp']
 model = dict(asset=dict(version='2.0',copyright='CC0'),extensionsUsed=extension,extensionsRequired=extension,
              buffers=[dict(byteLength=len(binary))],bufferViews=views,accessors=accessors,images=images,
-             materials=materials,textures=[dict(source=0)],meshes=[dict(primitives=primitives)],
+             materials=materials,textures=[dict(extensions=dict(EXT_texture_webp=dict(source=0)))],meshes=[dict(primitives=primitives)],
              scene=0,scenes=[dict(nodes=[0])],nodes=[dict(mesh=0,scale=[1/512]*3)],
              extras=dict(beds=beds,posts=posts,rails=rails,steps=steps,shore=shore,ridges=creases))
 header = json.dumps(model,separators=(',',':')).encode()

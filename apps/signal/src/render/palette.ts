@@ -20,19 +20,19 @@ export function fillLight(options: {
 
 	options.frame.set(
 		[
-			1.07 + 0.19 * heat - 0.58 * night - 0.22 * options.rain,
-			1.04 + 0.04 * heat - 0.46 * night - 0.13 * options.rain,
+			1.16 + 0.1 * heat - 0.58 * night - 0.22 * options.rain,
+			1.08 + 0.02 * heat - 0.46 * night - 0.13 * options.rain,
 			0.96 - 0.12 * heat - 0.18 * night,
 			0,
-			0.51 - 0.04 * heat - 0.26 * night,
-			0.54 - 0.13 * heat - 0.24 * night,
-			0.76 - 0.08 * heat - 0.24 * night,
+			0.42 - 0.02 * heat - 0.26 * night,
+			0.56 - 0.13 * heat - 0.24 * night,
+			0.67 - 0.07 * heat - 0.24 * night,
 			0
 		],
 		64
 	)
 	options.frame.set(
-		[0.75 + 0.11 * heat - 0.5 * night, 0.82 - 0.16 * heat - 0.53 * night, 0.86 - 0.24 * heat - 0.44 * night],
+		[0.59 + 0.24 * heat - 0.5 * night, 0.82 - 0.16 * heat - 0.53 * night, 0.86 - 0.24 * heat - 0.44 * night],
 		76
 	)
 	const [theta, height] = options.sun
