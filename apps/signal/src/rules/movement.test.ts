@@ -335,6 +335,8 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		assert.isAbove(run.me.velocity.z, 16)
 		assert.isAbove(run.me.vy, 6)
 		assert.isBelow(run.me.place.z, 60)
+		stepAll(run.game, ticks(0.35))
+		assert.isAbove(run.me.velocity.z, 15)
 	})
 
 	it('launches off the ring lip on one buffered jump, including after a rewind', () => {
