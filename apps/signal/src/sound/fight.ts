@@ -15,6 +15,7 @@ import {
 
 import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
+import {Landscape} from './landscape.ts'
 import {VoiceTracker, disconnectNode, rampExpParam, setParam, slewParam, stopSource} from './lifecycle.ts'
 import {SoundKind, VARIATIONS} from './synth.ts'
 import {Tears} from './tears.ts'
@@ -108,6 +109,7 @@ type PlayOptions = {
 	readonly at?: Vec3 | undefined
 	readonly bypassInk?: boolean | undefined
 	readonly gainMul?: number | undefined
+	readonly impact?: boolean
 	readonly loop?: boolean | undefined
 	readonly p?: number | undefined
 	readonly pan?: number | undefined
@@ -148,6 +150,7 @@ export class FightSound {
 	private started = false
 	private readonly tracker = new VoiceTracker()
 	private voicesThisFrame = 0
+	private landscape = Option.none<Landscape>()
 	private weather: Option.Option<Weather> = Option.none()
 
 	constructor(run: (effect: Effect.Effect<void>) => void) {
@@ -208,6 +211,7 @@ export class FightSound {
 			this.tracker.releaseAll()
 			this.tracker.reset()
 			this.weather = Option.none()
+			this.landscape = Option.none()
 			this.ctx = Option.none()
 			this.inkFilter = Option.none()
 			this.comp = Option.none()
@@ -278,18 +282,28 @@ export class FightSound {
 			master.gain.value = 0.92 * this.volume ** 2
 
 			filter.connect(compressor)
-			compressor.connect(master)
+			// Bound even the first transient before the compressor attack catches up.
+			const ceiling = audio.createWaveShaper()
+			ceiling.curve = Float32Array.from(Array.makeBy(2049, i => Math.tanh(Number.decrement(i / 1024) * 3)))
+			const pad = audio.createGain()
+			pad.gain.value = 1 / 3
+			compressor.connect(pad)
+			pad.connect(ceiling)
+			ceiling.connect(master)
 			master.connect(audio.destination)
 
 			this.ctx = Option.some(audio)
 			this.inkFilter = Option.some(filter)
 			this.comp = Option.some(compressor)
-			this.tracker.setBaseNodes(3)
+			this.tracker.setBaseNodes(5)
 
 			audio.addEventListener('statechange', () => {
 				if (!Option.contains(this.ctx, audio)) return
 				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
 			})
+			this.landscape = Option.some(new Landscape(this.bank))
+			this.bank.get('openAir')
+			this.bank.get('masonry')
 			this.weather = Option.some(new Weather(audio, filter, this.bank, this.tracker))
 			// Pre-warm variant 0 of priority sounds first, then variant 0 of remaining kinds so first-use one-shots
 			// (including white warnings) never drop while keeping startup allocations 4x smaller than all variations.
@@ -302,7 +316,13 @@ export class FightSound {
 	}
 
 	private play(kind: SoundKind, options: PlayOptions = {}) {
-		if (this.voicesThisFrame >= MAX_VOICES_PER_FRAME) return Option.none<ActiveVoice>()
+		const impact = options.impact === true
+		if (
+			!this.tracker.room(impact ? 2 : 1, {contact: impact}) ||
+			(this.voicesThisFrame >= MAX_VOICES_PER_FRAME && !impact)
+		) {
+			return Option.none<ActiveVoice>()
+		}
 		return Option.flatMap(this.ctx, audio => {
 			if (audio.state !== 'running') return Option.none<ActiveVoice>()
 			return Option.flatMap<AudioNode, ActiveVoice>(options.bypassInk === true ? this.comp : this.inkFilter, dest => {
@@ -336,14 +356,30 @@ export class FightSound {
 						gain.connect(dest)
 					}
 
-					const release = this.tracker.track(src, nodes, {
+					const now: number = audio.currentTime
+					// Keep the initial metal ring, not its long sustain over the next answer.
+					if (kind === 'parry') gain.gain.setTargetAtTime(0, now + 0.085, 0.036)
+					const sources = [src]
+					if (impact) {
+						const space = Option.getOrUndefined(this.landscape)?.stone === true ? 'masonry' : 'openAir'
+						const sample = Option.getOrUndefined(this.bank.get(space))
+						if (Predicate.isNotUndefined(sample)) {
+							const body = audio.createBufferSource()
+							body.buffer = sample
+							body.playbackRate.value = rate
+							body.connect(gain)
+							nodes[nodes.length] = body
+							sources[sources.length] = body
+						}
+					}
+					const release = this.tracker.trackGroup(sources, nodes, {
 						onDone: () => {
 							for (const entry of this.swings) {
 								if (entry[1].src === src) MutableHashMap.remove(this.swings, entry[0])
 							}
 						}
 					})
-					src.start(audio.currentTime)
+					for (const layer of sources) layer.start(now)
 					return {gain, kind, release, src, t: audio.currentTime, v: variant} satisfies ActiveVoice
 				})
 			})
@@ -400,6 +436,7 @@ export class FightSound {
 		Option.zipWith(this.ctx, this.comp, (audio, to) => {
 			if (audio.state !== 'running') return
 			const out = {audio, ear: this.listener, to, tracker: this.tracker}
+			Option.map(this.landscape, world => world.step(out, standing))
 			const buffer = (kind: SoundKind) => this.bank.get(kind, this.pickVariant(kind))
 			for (const one of this.tears.follow(standing, out, buffer)) {
 				this.play('torn_open', {at: [one.at.x, one.at.y, one.at.z]})
@@ -450,7 +487,7 @@ export class FightSound {
 			Match.when('charge', () => this.play('charge', {at: ev.at, gainMul: 0.9, p: 1, pan: ev.pan})),
 			Match.when('hit', () => {
 				if (ev.on === 'hero') {
-					return this.play('being_hit', {at: ev.at, p, pan: ev.pan})
+					return this.play('being_hit', {at: ev.at, impact: true, p, pan: ev.pan})
 				}
 				const full = ev.full === true
 				const heavy = !full && (p >= 1.5 || Option.isSome(String.match(m, HEAVY_RE)))
@@ -462,10 +499,12 @@ export class FightSound {
 				)
 				const kind = heavy ? land.heavy : land.light
 				const clothForce = heavy ? 1.08 : p
-				return this.play(full ? land.full : kind, {at: ev.at, p: full ? 1.15 : clothForce, pan: ev.pan})
+				return this.play(full ? land.full : kind, {at: ev.at, impact: true, p: full ? 1.15 : clothForce, pan: ev.pan})
 			}),
-			Match.when('block', () => this.play('block', {at: ev.at, p, pan: ev.pan})),
-			Match.when('parry', () => this.play('parry', {at: ev.at, bypassInk: true, p: Number.max(1, p), pan: ev.pan})),
+			Match.when('block', () => this.play('block', {at: ev.at, impact: true, p, pan: ev.pan})),
+			Match.when('parry', () =>
+				this.play('parry', {at: ev.at, bypassInk: true, impact: true, p: Number.max(1, p), pan: ev.pan})
+			),
 			Match.when('die', () => this.play('die', {at: ev.at, p: Number.max(1.1, p), pan: ev.pan})),
 			Match.when('dash', () => this.play('dash', {at: ev.at, p, pan: ev.pan})),
 			Match.when('slam', () => this.play('slam', {at: ev.at, p: Number.max(1.3, p), pan: ev.pan})),
@@ -546,6 +585,10 @@ export class FightSound {
 	}
 
 	// WebKit lets go of the phone's sound only once the type is 'auto' again and then no context is left.
+	close() {
+		this.leave()
+		this.bank.close()
+	}
 	leave() {
 		setAudioSession('auto')
 		this.drop()

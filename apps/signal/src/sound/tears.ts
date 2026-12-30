@@ -118,19 +118,21 @@ export class Tears {
 			this.voices,
 			MutableHashMap.get(body),
 			Option.orElse(() =>
-				Option.zipWith(buffer('torn_tear'), buffer('torn_fire'), (paper, fire) => {
-					const pan = out.audio.createStereoPanner()
-					pan.connect(out.to)
-					const paperPart = loop(paper, pan, out)
-					const firePart = loop(fire, pan, out)
-					const release = out.tracker.trackGroup(
-						[paperPart.src, firePart.src],
-						[paperPart.src, paperPart.gain, firePart.src, firePart.gain, pan]
-					)
-					const voice = new Voice(paperPart, firePart, pan, out.audio.currentTime, release)
-					MutableHashMap.set(this.voices, body, voice)
-					return voice
-				})
+				out.tracker.room(2)
+					? Option.zipWith(buffer('torn_tear'), buffer('torn_fire'), (paper, fire) => {
+							const pan = out.audio.createStereoPanner()
+							pan.connect(out.to)
+							const paperPart = loop(paper, pan, out)
+							const firePart = loop(fire, pan, out)
+							const release = out.tracker.trackGroup(
+								[paperPart.src, firePart.src],
+								[paperPart.src, paperPart.gain, firePart.src, firePart.gain, pan]
+							)
+							const voice = new Voice(paperPart, firePart, pan, out.audio.currentTime, release)
+							MutableHashMap.set(this.voices, body, voice)
+							return voice
+						})
+					: Option.none<Voice>()
 			)
 		)
 	}
