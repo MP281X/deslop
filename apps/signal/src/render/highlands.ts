@@ -491,7 +491,6 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		// original instance index so deck exclusions and seams stay put.
 		const start = larger(0, Math.floor((eye.z - 42 - b) / PITCH))
 		const end = smaller(CELLS, Math.ceil((eye.z + 42 - b) / PITCH))
-		if (end <= start) return
 		tile.first = start * 26
 		tile.count = Number.decrement((end - start) * 26)
 		const farBand = d < 28 ? grassMid : grassFar
