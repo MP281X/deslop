@@ -13,6 +13,8 @@ import {clamp, forRange, isFiniteNumber, larger, smaller} from './math.ts'
 import {Manner} from './mind.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
+import {visible} from './terrain.ts'
+import {Vec} from './vector.ts'
 import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
@@ -267,6 +269,7 @@ export class Game {
 		slot: number,
 		reach: {
 			readonly accepts?: (spot: SpawnPoint) => boolean
+			readonly bearing?: number
 			readonly max: number
 			readonly min: number
 			readonly peaceful?: boolean
@@ -279,7 +282,7 @@ export class Game {
 			const angle =
 				slot < FRIENDS && this.m.on[slot] !== 1 && nth % 32 === 0
 					? at.yaw + Math.PI / 2
-					: nth * 2.39996323 + slot * 1.272
+					: nth * 2.39996323 + (reach.bearing ?? slot * 1.272)
 			const x = at.x + radius * exactSin(angle)
 			const z = at.z + radius * exactCos(angle)
 			return Option.liftPredicate(
@@ -296,6 +299,11 @@ export class Game {
 	meet(slot: number, target: number) {
 		const at = this.v[target]
 		if (at?.on !== true || this.m.on[slot] !== 1) return false
+		// Prefer a face-to-face arrival. Leave room behind the traveller for
+		// the view, and don't put a wall between the two players.
+		const friend = new Vec(at.x, at.y, at.z)
+		const eye = new Vec()
+		const back = new Vec()
 		return Option.exists(this.m.fighter(slot), me =>
 			Option.exists(
 				this.place(at, slot, {
@@ -305,7 +313,13 @@ export class Game {
 						spot.y >= this.land.ground(spot.x, spot.z) &&
 						this.land.roof(spot.x, spot.z, spot.y) >= spot.y + 2.05 &&
 						me.ground.height(spot.x, spot.z, spot.y) === spot.y &&
-						me.ground.stable(spot.x, spot.y, spot.z),
+						me.ground.stable(spot.x, spot.y, spot.z) &&
+						visible(
+							this.land,
+							friend,
+							eye.put(spot.x, spot.y, spot.z).add(back.put(spot.x - at.x, 0, spot.z - at.z).unit(), 4)
+						),
+					bearing: at.yaw,
 					min: AID.radius
 				}),
 				spot => {
