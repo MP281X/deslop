@@ -51,12 +51,14 @@ def _poly(part, pts, tag, normal=None, tint=1.0, sway=0.0, uv_scale=0.5):
         n = Vector(normal).normalized()
         if calc.dot(n) < 0.0:
             pts = list(reversed(pts))
+            if isinstance(sway, (list, tuple)):
+                sway = list(reversed(sway))
     else:
         n = calc
     # Planar projection UVs along dominant face axes
     ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
     idxs = []
-    for p in pts:
+    for idx_p, p in enumerate(pts):
         if ay >= ax and ay >= az:
             u, v = p.x * uv_scale, p.z * uv_scale
         elif ax >= az:
@@ -65,7 +67,8 @@ def _poly(part, pts, tag, normal=None, tint=1.0, sway=0.0, uv_scale=0.5):
             u, v = p.x * uv_scale, p.y * uv_scale
         u = u % 1.0
         v = v % 1.0
-        idxs.append(part.add_vert(p, 1, u, v, tint=tint, sway=sway, tag=tag, normal=n))
+        sw = sway[idx_p] if isinstance(sway, (list, tuple)) else sway
+        idxs.append(part.add_vert(p, 1, u, v, tint=tint, sway=sw, tag=tag, normal=n))
     for k in range(1, len(idxs) - 1):
         part.faces.append((idxs[0], idxs[k], idxs[k + 1]))
 
@@ -562,21 +565,25 @@ def add_vermilion_banner(part, top_center, out_normal, width, drop, seed=0.0):
     for j in range(segs + 1):
         t = j / segs
         hw = width * 0.5 * (1.0 - 0.16 * t)
-        billow = 0.055 * sin(t * pi * 1.4 + seed) + 0.04 * (t ** 1.6)
+        # Keep billow strictly outward (>= 0) so cloth never bows back toward masonry.
+        billow = 0.032 * (1.0 - cos(t * pi * 1.8)) * (0.75 + 0.25 * sin(seed)) + 0.04 * (t ** 1.6)
         sway = min(1.0, (t ** 1.4) * 0.85)
         y = top_center.y - t * drop
         c = Vector((top_center.x, y, top_center.z)) + n * billow
         rows_f.append((c - r * hw + n * (thick * 0.5), c + r * hw + n * (thick * 0.5), sway))
         rows_b.append((c - r * hw - n * (thick * 0.5), c + r * hw - n * (thick * 0.5), sway))
     for j in range(segs):
-        sw = 0.5 * (rows_f[j][2] + rows_f[j + 1][2])
-        _poly(part, [rows_f[j][0], rows_f[j][1], rows_f[j + 1][1], rows_f[j + 1][0]], 12, normal=n, tint=0.98, sway=sw)
-        _poly(part, [rows_b[j][1], rows_b[j][0], rows_b[j + 1][0], rows_b[j + 1][1]], 12, normal=-n, tint=0.86, sway=sw)
-        _poly(part, [rows_f[j][1], rows_b[j][1], rows_b[j + 1][1], rows_f[j + 1][1]], 12, normal=r, tint=0.92, sway=sw)
-        _poly(part, [rows_b[j][0], rows_f[j][0], rows_f[j + 1][0], rows_b[j + 1][0]], 12, normal=-r, tint=0.92, sway=sw)
+        sw0 = rows_f[j][2]
+        sw1 = rows_f[j + 1][2]
+        sw_q = (sw0, sw0, sw1, sw1)
+        _poly(part, [rows_f[j][0], rows_f[j][1], rows_f[j + 1][1], rows_f[j + 1][0]], 12, normal=n, tint=0.98, sway=sw_q)
+        _poly(part, [rows_b[j][1], rows_b[j][0], rows_b[j + 1][0], rows_b[j + 1][1]], 12, normal=-n, tint=0.86, sway=sw_q)
+        _poly(part, [rows_f[j][1], rows_b[j][1], rows_b[j + 1][1], rows_f[j + 1][1]], 12, normal=r, tint=0.92, sway=sw_q)
+        _poly(part, [rows_b[j][0], rows_f[j][0], rows_f[j + 1][0], rows_b[j + 1][0]], 12, normal=-r, tint=0.92, sway=sw_q)
     # Swallowtail pointed tip at bottom
     tip = Vector((top_center.x, top_center.y - drop - width * 0.35, top_center.z)) + n * 0.08
-    sw_tip = 0.92
+    sw_end = rows_f[-1][2]
+    sw_tip = (sw_end, sw_end, 0.92)
     _poly(part, [rows_f[-1][0], rows_f[-1][1], tip + n * (thick * 0.5)], 12, normal=n, tint=0.96, sway=sw_tip)
     _poly(part, [rows_b[-1][1], rows_b[-1][0], tip - n * (thick * 0.5)], 12, normal=-n, tint=0.86, sway=sw_tip)
 
@@ -839,8 +846,8 @@ def build_tower(PartCls):
             chamfer_box(part, cx, (mid_y + top_y - 0.16) * 0.5, cz, sx * 0.96, top_y - 0.16 - mid_y, sz * 0.96, stone_tag(rng), bevel=0.038, rng=rng, jitter=0.015)
             chamfer_box(part, cx, top_y - 0.08, cz, sx * 1.05, 0.16, sz * 1.05, 3, bevel=0.03, rng=rng, jitter=0.008)
 
-    # Vermilion cloth banner draped over the front parapet (+Z)
-    add_vermilion_banner(part, Vector((-1.15, 15.48, 2.54)), Vector((0, 0, 1)), 0.78, 2.95, seed=1.3)
+    # Vermilion cloth banner draped proud of the front parapet & corbels (+Z)
+    add_vermilion_banner(part, Vector((-1.15, 15.48, 2.76)), Vector((0, 0, 1)), 0.78, 2.95, seed=1.3)
 
     # Cascading 3D ivy vines & moss cushions
     add_ivy_strand(part, Vector((-2.35, 14.9, 1.4)), Vector((0.08, -1, 0.05)), Vector((-1, 0, 0.2)), 6.2, rng, leaf_scale=0.22, step=0.34)
@@ -1070,7 +1077,7 @@ def build_chalet(PartCls):
     chamfer_box(part, -1.35, 6.86, -1.15, 1.04, 0.24, 1.04, 3, bevel=0.035, rng=rng, jitter=0.008)
 
     # Vermilion alpine cloth pennant hanging cleanly on right side under eaves + climbing ivy & grounded moss
-    add_vermilion_banner(part, Vector((1.78, 4.18, 2.52)), Vector((0, 0, 1)), 0.38, 1.18, seed=2.4)
+    add_vermilion_banner(part, Vector((1.78, 4.18, 2.66)), Vector((0, 0, 1)), 0.38, 1.18, seed=2.4)
     add_ivy_strand(part, Vector((-2.42, 3.65, 2.05)), Vector((0.04, -1, 0.03)), Vector((-1, 0, 0.3)), 3.3, rng, leaf_scale=0.18, step=0.26)
     add_ivy_strand(part, Vector((2.42, 3.15, -1.80)), Vector((0, -1, 0.05)), Vector((1, 0, -0.2)), 2.9, rng, leaf_scale=0.17, step=0.26)
     add_moss_tuft(part, Vector((-2.28, 0.02, 2.26)), 0.28, 0.14, 0.24, rng)
@@ -1207,8 +1214,8 @@ def build_abbey(PartCls):
     ):
         chamfer_box(part, rx, 0.50 + rh * 0.42, rz, rw, rh, rd, stone_tag(rng, mossy=True), bevel=0.035, rng=rng, jitter=0.012, yaw=ryaw, skip=('-y',))
 
-    # Tattered vermilion cloth tapestry draped beside the east portal
-    add_vermilion_banner(part, Vector((2.95, 3.65, -1.18)), Vector((1, 0, 0)), 0.56, 2.25, seed=3.1)
+    # Tattered vermilion cloth tapestry draped proud of the east portal masonry
+    add_vermilion_banner(part, Vector((3.14, 3.65, -1.24)), Vector((1, 0, 0)), 0.56, 2.25, seed=3.1)
 
     # Lush 3D ivy curtains & mossy wall caps
     add_ivy_strand(part, Vector((-2.95, 5.4, 0.85)), Vector((0, -1, 0.14)), Vector((-1, 0, 0)), 4.6, rng, leaf_scale=0.20, step=0.30)

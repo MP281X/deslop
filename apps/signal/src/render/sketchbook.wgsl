@@ -121,7 +121,10 @@ fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
  let graphite=saturate(ink+(1.-ink)*value*strength);
  let paper=vec3f(.966,.939,.881)+.012*tooth+.011*grain+.008*slow.b;
  var tint=paper;
- if(m==26.){tint=mix(paper,colour.rgb,.92);}
+ if(m==26.){
+  let mono=mix(GRAPHITE,paper,smoothstep(.18,.72,dot(colour.rgb,vec3f(.29,.54,.17))));
+  tint=mix(mono,mix(paper,colour.rgb,.92),colour.a);
+ }
  if(m==12.){tint=mix(paper,vec3f(.894,.184,.078),saturate(.77+.21*sh+.14*slow.b+.09*wob.r+.05*grain));}
  // Koi stay legible through the unpainted surface, without coloring the pool.
  if(m==24.&&colour.a>.75){tint=mix(paper,GRAPHITE,.17+.37*(1.-colour.g));}
