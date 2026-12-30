@@ -218,7 +218,7 @@ ${shadowShader}`
 		readonly topology?: GPUPrimitiveTopology
 		readonly vs: string
 	}
-	function makePipe(
+	const makePipe = Effect.fnUntraced(function* (
 		spec: PipeOptions & {readonly layout: GPUPipelineLayout; readonly module: Shader; readonly silent?: boolean}
 	) {
 		const blend = Predicate.isNotUndefined(spec.blend) ? {blend: spec.blend} : {}

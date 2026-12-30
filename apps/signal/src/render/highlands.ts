@@ -643,7 +643,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			patch(next, down, half, visible)
 			return
 		}
-		if (cove && step === 1) return
+		if (cove) return
 		const key = `${x}:${z}:${step}`
 		const tile = pipe(
 			cache,
