@@ -513,7 +513,9 @@ export class Country {
 			this.nearby(x, z, 190, site => {
 				const d = exactHypot(site.x - x, site.z - z)
 				const score = d + (site.kind === 'shrine' ? 0 : 90)
-				if (d < 48 || score >= view.score || Math.abs(site.y - y) > d * 0.25) return
+				if (d < 48 || score >= view.score || Math.abs(site.y - y) > d * 0.16) return
+				// An arcade seen end-on reads as a single post.
+				if ((site.kind === 'shrine' || site.kind === 'aqueduct') && Math.abs(site.z - z) < d * 0.33) return
 				const top = new Vec(site.x, site.y + 9, site.z)
 				const from = new Vec(x, y + 1.9, z)
 				if (!this.map.clears(from, top, 0) || this.foreground(from, top, d)) return

@@ -62,7 +62,7 @@ class GuidingWind {
 		const seals = journey.state.seals ?? []
 		const closest = {d: Infinity, x: heroX, z: heroZ}
 		const local = {d: Infinity, key: -1, x: heroX, z: heroZ}
-		country.nearby(heroX, heroZ, 520, site => {
+		function survey(site: Site) {
 			const lit = site.kind !== 'shrine' || Array.contains(seals, site.key)
 			const d = Math.hypot(site.x - heroX, site.z - heroZ)
 			if (site.kind === 'shrine') {
@@ -79,7 +79,15 @@ class GuidingWind {
 				}
 			}
 			if (d < 470) visit(site, d, lit)
-		})
+		}
+		country.nearby(heroX, heroZ, 520, survey)
+		// Once the whole valley is restored, keep drawing the way over
+		// the next ridge. Don't submit the local masonry a second time.
+		if (closest.d === Infinity) {
+			country.nearby(heroX, heroZ, 1040, site => {
+				if (Math.hypot(site.x - heroX, site.z - heroZ) > 520) survey(site)
+			})
+		}
 		const cleared = Array.contains(seals, local.key)
 		if (local.key !== this.key) this.since = -100
 		else if (cleared && !this.cleared) this.since = journey.time

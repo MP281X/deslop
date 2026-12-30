@@ -104,3 +104,32 @@ it('throws from the entrance to either hoop, lands beside the altar and seals th
 		assert.isFalse(game.v[FRIENDS]?.on)
 	}
 })
+
+it('keeps passes below the sliding grade and fords shallow through the watershed', () => {
+	for (const seed of [1655, 42_046, 777]) {
+		const country = new Country(Function.constant(1), seed)
+		const worst = {depth: 0, grade: 0, walked: 0}
+		for (const i of Array.range(-16, 15)) {
+			for (const j of Array.range(-16, 15)) {
+				for (const leg of Array.filter(
+					country.map.roads.field(i, j),
+					section => Math.floor(section.x / FIELD) === i && Math.floor(section.z / FIELD) === j
+				)) {
+					const stride = Math.sqrt(leg.length2) / 20
+					forRange(0, 20, k => {
+						const x = leg.x + (leg.dx * k) / 20
+						const z = leg.z + (leg.dz * k) / 20
+						const y = country.map.read(x, z, 'bed')
+						const next = country.map.read(x + leg.dx / 20, z + leg.dz / 20, 'bed')
+						worst.depth = Number.max(worst.depth, country.map.read(x, z, 'water') - y)
+						worst.grade = Number.max(worst.grade, Math.abs(y - next) / stride)
+						worst.walked += stride
+					})
+				}
+			}
+		}
+		assert.isAbove(worst.walked, 10_000)
+		assert.isAtMost(worst.grade, 0.67)
+		assert.isAtMost(worst.depth, 0.1)
+	}
+})
