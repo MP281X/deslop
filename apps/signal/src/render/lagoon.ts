@@ -104,7 +104,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				binding: i + 3,
 				texture: i === 2 ? {sampleType: 'unfilterable-float' as const} : {},
 				visibility: GPUShaderStage.FRAGMENT
-			}))
+			})),
+			{binding: 7, texture: {sampleType: 'uint'}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
 	const bright = device.createBindGroupLayout({
@@ -141,7 +142,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 						{format: 'rgba8unorm', writeMask, ...blend},
 						{format: 'rgba8unorm', writeMask: contourMask},
 						{format: 'rgba8unorm', writeMask: contourMask},
-						{format: 'r32float', writeMask: contourMask}
+						{format: 'r32float', writeMask: contourMask},
+						{format: 'r32uint', writeMask: contourMask}
 					]
 		return yield* Effect.promise(() =>
 			device.createRenderPipelineAsync({
@@ -309,21 +311,25 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		const contour = target('rgba8unorm')
 		const details = target('rgba8unorm')
 		const range = target('r32float')
+		const dye = target('r32uint')
 		const depth = target(engine.glass.depthFormat)
 		const glow = target('rgba8unorm', 4)
 		const source = device.createBindGroup({entries: [{binding: 0, resource: paper.createView()}], layout: bright})
-		const pages = [paper, contour, depth, glow, details, range]
+		const pages = [paper, contour, depth, glow, details, range, dye]
 		const group = device.createBindGroup({
-			entries: Array.map([...pages, nib.texture], (texture, binding) => ({binding, resource: texture.createView()})),
+			entries: Array.map([paper, contour, depth, glow, details, range, nib.texture, dye], (texture, binding) => ({
+				binding,
+				resource: texture.createView()
+			})),
 			layout: proof
 		})
-		const bytes = width * height * 20 + glow.width * glow.height * 4
+		const bytes = width * height * 24 + glow.width * glow.height * 4
 		engine.stats.addTexture(bytes)
 		return {
 			begin(encoder: GPUCommandEncoder, stamp: Pick<GPURenderPassDescriptor, 'timestampWrites'>) {
 				return encoder.beginRenderPass({
 					...stamp,
-					colorAttachments: Array.map([paper, contour, details, range], texture => ({
+					colorAttachments: Array.map([paper, contour, details, range, dye], texture => ({
 						loadOp: 'clear' as const,
 						storeOp: 'store' as const,
 						view: texture.createView()

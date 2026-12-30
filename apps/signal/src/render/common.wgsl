@@ -197,19 +197,19 @@ fn murky(c:vec3f,d:f32,side:f32)->vec3f{
  return mix(c,mix(PAPER,frame.fog.rgb,side),frame.fog.w*(1.-exp(-.05*max(0.,d-3.))));
 }
 
-// Three independent plates: premultiplied extra paint (cast dyes, spray,
-// reflections and accents); the normal and optical depth used for edges;
-// and the Sketchbook values: shade, material, drawn mark, line weight.
+// Keep overlays (premultiplied spray, silhouettes and crease lines) apart
+// from the underlying dye. The pen needs both even on unpainted paper.
+// Pack dye into one integer to fit the 32-byte render-target cost limit.
 const PAPER=vec3f(.966,.939,.881);
 const GRAPHITE=vec3f(.076,.058,.068);
 struct Sheet {
  @location(0) colour:vec4f, @location(1) marks:vec4f,
- @location(2) detail:vec4f, @location(3) metres:f32
+ @location(2) detail:vec4f, @location(3) metres:f32, @location(4) dye:u32
 }
 fn sketch(w:vec3f,n:vec3f,shade:f32,m:f32,dark:f32,width:f32)->Sheet{
  let delta=w-frame.eye.xyz;
  let z=dot(delta,transpose(frame.viewProj)[3].xyz);
- return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/32.,dark,width),length(delta));
+ return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/32.,dark,width),length(delta),0u);
 }
 fn paperNoise(p:vec2f)->f32{return noise4(p).r;}
 fn smoothN(p:vec2f)->f32{

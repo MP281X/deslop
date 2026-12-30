@@ -258,18 +258,18 @@ function ledges(
 			const rows = Math.ceil(top / (0.69 + 0.38 * seed))
 			forRange(0, rows, row => {
 				const j = scatter(key, row, Math.floor(site.z))
-				const across = bank + sign * (0.39 * j + row * 0.046)
-				const along = -0.88 + row * 0.087 + 0.51 * j - 0.56 * seed
+				const across = bank + sign * (0.73 * j + row * 0.026)
+				const along = -1.08 + row * 0.077 + 0.88 * j - 0.81 * seed
 				const height = top / rows
-				const angle = Math.atan2(site.dx, -site.dz) + 0.42 * (j - 0.5)
+				const angle = Math.atan2(site.dx, -site.dz) + 0.74 * (j - 0.5)
 				buckets.bed.add(
 					[
 						site.x + site.dx * along - site.dz * across,
 						floor + (row - 0.19) * height,
 						site.z + site.dz * along + site.dx * across,
 						2,
-						1.04 + j * 0.48,
-						height * (1.04 + 0.16 * j),
+						1.02 + j * 0.69,
+						height * (1.05 + 0.38 * j),
 						0.94 + j * 0.36,
 						j,
 						Math.cos(angle),

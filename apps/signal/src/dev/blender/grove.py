@@ -255,11 +255,12 @@ def build_oak():
             across = Vector((cos(yaw), 0, -sin(yaw)))
             normal = Vector((sin(yaw), 0, cos(yaw)))
             tile = rng.choice([4, 5, 6])
+            tilt = .32 * sin(centre.y * 3.1 + centre.x + offset.y)
             for i in range(3):
                 u = i * .5 - .5
                 q = p + (across * u + normal * (.092 - .45 * abs(u) ** 1.75)) * (r * width / height)
                 for j in range(2):
-                    point = q + UP * ((j - .5) * r * tall / height)
+                    point = q + (UP + normal * tilt) * ((j - .5) * r * tall / height)
                     n = leaf.add_vert(point, tile, u + .5, 1 - j, sway=max(0, point.y - .28) * .70, normal=normal)
                 if i:
                     leaf.join(n - 3, n - 1, n, n - 2)

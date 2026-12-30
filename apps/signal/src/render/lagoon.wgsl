@@ -518,7 +518,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   reflection=slat*.86*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
  }
  var sheet=sketch(w,vec3f(0.,.6,0.),max(bubbles,wake),24.,max(reflection,wake*.53),.061);
- sheet.colour=vec4f(body,select(.36,.9,koi));
+ sheet.dye=pack4x8unorm(vec4f(body,select(.36,.9,koi)));
  return sheet;
 }
 struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }

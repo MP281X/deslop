@@ -231,7 +231,8 @@ ${shadowShader}`
 						{format: 'rgba8unorm', ...blend},
 						{format: 'rgba8unorm', writeMask},
 						{format: 'rgba8unorm', writeMask},
-						{format: 'r32float', writeMask}
+						{format: 'r32float', writeMask},
+						{format: 'r32uint', writeMask}
 					]
 		return Effect.tap(
 			Effect.promise(() =>

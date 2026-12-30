@@ -3,6 +3,7 @@
 @group(1) @binding(4) var details:texture_2d<f32>;
 @group(1) @binding(5) var ranges:texture_2d<f32>;
 @group(1) @binding(6) var nib:texture_2d<f32>;
+@group(1) @binding(7) var dyes:texture_2d<u32>;
 
 fn planar(tex:texture_2d<f32>,p:vec3f,weights:vec3f,l:f32)->vec4f{
  return textureSampleLevel(tex,coreRepeat,p.zy,l)*weights.x+
@@ -35,7 +36,8 @@ fn viewRay(uv:vec2f)->vec3f{
  let pixel=1./frame.screen.xy;
  let a=textureLoad(sheetNormals,xy,0);
  let info=textureLoad(details,xy,0);
- let colour=textureLoad(page,xy,0);
+ let overlay=textureLoad(page,xy,0);
+ let colour=unpack4x8unorm(textureLoad(dyes,xy,0).x);
  let m=round(info.g*32.);
  let sh=info.r;
  let ray=viewRay(p);
@@ -82,6 +84,7 @@ fn viewRay(uv:vec2f)->vec3f{
   let seam=max(max(abs(k0.g-info.g),abs(k1.g-info.g)),max(abs(k2.g-info.g),abs(k3.g-info.g)));
   crease=.48*smoothstep(.019,.079,seam)+.31*smoothstep(.25,.68,max(abs(k0.r-k1.r),abs(k2.r-k3.r)));
  }
+ if(m==9.||m==8.){crease*=smoothstep(.0,.42,info.a);}
  let broken=.28+.72*smoothstep(.04,.44,press+.17*tooth);
  var line=max(e.x,.69*e.y*broken)*info.a;
  if(m==19.){line=max(e.x,.64*e.y);strength=.54;}
@@ -97,6 +100,8 @@ fn viewRay(uv:vec2f)->vec3f{
  var tint=paper;
  if(m==26.){tint=mix(paper,colour.rgb,.92);}
  if(m==12.){tint=mix(paper,vec3f(.894,.184,.078),saturate(.77+.21*sh+.14*slow.b+.09*wob.r+.05*grain));}
+ // Koi stay legible through the unpainted surface, without coloring the pool.
+ if(m==24.&&colour.a>.75){tint=mix(paper,GRAPHITE,.17+.37*(1.-colour.g));}
  let drawingTint=tint;
  if(here>0.&&m!=12.){
   let farwash=select(smoothstep(8.,65.,d),0.,sky||m==19.);
@@ -212,11 +217,9 @@ fn viewRay(uv:vec2f)->vec3f{
  }
 
  let inkColour=mix(drawingTint,vec3f(.076,.058,.068),graphite);
- let wash=mix(tint,vec3f(.153,.108,.086),graphite*.817);
+ let wash=mix(tint*mix(vec3f(1.),frame.key.rgb,dusk),vec3f(.153,.108,.086),graphite*.817);
  var result=stitchAt(wash,inkColour);
- // Premultiplied spray and the hidden-hero silhouette share the dye
- // attachment. Preserve the true depth for warnings and blade effects.
- if(m<24.){result=result*(1.-colour.a)+colour.rgb;}
+ result=result*(1.-overlay.a)+overlay.rgb;
  let halo=textureSampleLevel(glow,edgeSampler,p,0.).rgb*.093*here;
  return Print(vec4f(murky(result+halo,d,here),1.),z);
 }

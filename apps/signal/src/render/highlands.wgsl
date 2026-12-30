@@ -123,18 +123,19 @@ fn trackWear(p:vec2f)->f32{
   let flat=normalize(cross(dpdy(i.w),dpdx(i.w)));
   n=normalize(mix(n,flat,.51*smoothstep(90.,163.,d)));
  }
- if(d>145.){
+ let p=w.xz;
+ // The snow line belongs to the range, never to the camera. Leave
+ // distant valley floors in the same ochre as the near pasture.
+ if(i.climate.y>.5||w.y>36.+19.*smoothN(p*.038)){
   let sh=saturate(.42-dot(n,normalize(vec3f(.94,.33,-.1)))*.95);
   return sketch(w,n,sh,19.,0.,1.);
  }
- let p=w.xz;
  let wash=smoothN(p*.72)+.46*smoothN(p*3.1)+.26*paperNoise(p*9.);
  var sh=1.-daylightAt(w,n);
  if(d<15.){sh=max(sh,bootContact(w));}
- if(1.-n.y>.36+.12*(wash-.84)||i.climate.w>.36){
+ if(1.-n.y>.235+.16*(wash-.84)||i.climate.w>.36){
   return hewn(w,n,4.,sh,.9);
  }
- if(i.climate.y>.5){return sketch(w,n,sh,19.,0.,.62);}
  let wear=trackWear(p)*smoothstep(-.45,.16,-i.climate.x);
  let path=wear>.36-.36*(wash-.83)||i.climate.z>-.18-.27*(wash-.84);
  let mark=paperNoise(p*vec2f(2.4,6.));
@@ -364,7 +365,7 @@ fn hash22(p:vec2f)->vec2f{
  let camDist=distance(root,frame.eye.xyz);
 
  let onTrail=trackWear(root.xz)*smoothstep(-.45,.16,-i.a.z)*(1.-smoothstep(.19,.42,slope));
- let meadow=smoothstep(.10,.38,aboveWater)*(1.-smoothstep(.45,.87,slope))*(1.-onTrail*.84);
+ let meadow=smoothstep(.10,.38,aboveWater)*(1.-smoothstep(.56,1.01,slope))*(1.-onTrail*.84);
  // Short, broad ferns in the rock joints beside fast water. Use the
  // actual supporting triangle, not just the averaged bank gradient.
  let riseAlong=select(vec2f(i.cell.z-i.cell.y,i.cell.y),vec2f(i.cell.x,i.cell.z-i.cell.x),offset.x>offset.y);
@@ -413,12 +414,18 @@ fn hash22(p:vec2f)->vec2f{
   let scale=select(.73+.16*cos(angle),1.,bladeIdx==0u);
   let height=select((.63+tuftHash.x*.59)*scale,select(2.7,5.3,spire)*(.61+tuftHash.x)*smoothstep(27.,67.,tileDist),tall)*bandFade;
   let span=select(select(.51,.68,bladeIdx==0u),select(.71,.24,spire),tall);
-  let shift=vec2f(normal.z,-normal.x)*signX*span*height+windDir*(g*.06*height*t*t);
+  // Bow across the crown, not along its height. Stagger each outer
+  // spray and tilt it toward the light to give the clump depth side-on.
+  let u=t-.5;
+  let lift=signX*.5+.5;
+  let arc=2.*span*(.092-.45*pow(abs(u),1.75));
+  let shrug=select(.32*sin(angle*1.7),.0,tall);
+  let shift=(vec2f(normal.z,-normal.x)*2.*u*span+normal.xz*(arc+shrug*lift)+windDir*g*.06*lift)*height;
   let base=select(.405,.13,tall);
-  let slopeDrop=dot(i.a.xy,shift)*(1.-t);
-  let at=root+vec3f(shift.x,(t-base)*height-slopeDrop,shift.y);
+  let slopeDrop=dot(i.a.xy,shift)*(1.-lift);
+  let at=root+vec3f(shift.x,(lift-base)*height-slopeDrop,shift.y);
   let tile=select(floor(4.*bladeHash.x),select(8.+floor(3.*bladeHash.x),11.,spire),tall);
-  return CountryVertex(frame.viewProj*vec4f(at,1.),at,normal,vec4f(signX,tile,0.,t),11.,1.);
+  return CountryVertex(frame.viewProj*vec4f(at,1.),at,normal,vec4f(u*2.,tile,base,lift),11.,1.);
  }
  if(isFlower){
   if(vIdx>=9u){return blankBlade;}
@@ -463,7 +470,9 @@ fn hash22(p:vec2f)->vec2f{
   let brushstroke=cutout(i.climate.y,vec2f(.5+.5*i.climate.x,1.-t));
   if(brushstroke.a<.45){discard;}
   let shade=max(brushstroke.r,shadowAt(i.w,i.n)*.43);
-  return sketch(i.w,i.n,shade,select(9.,8.,i.climate.y>=11.),brushstroke.g,.58);
+  let base=i.climate.z;
+  let dry=smoothstep(base-.05,base+.14,t+.12*(paperNoise(i.w.xz*15.)-.5));
+  return sketch(i.w,i.n,shade,select(9.,8.,i.climate.y>=11.),brushstroke.g,.58*dry);
  }
  if(i.kind==8.||i.kind==9.){
   return sketch(i.w,i.n,.08,select(20.,22.,t>.7),.12,.56);

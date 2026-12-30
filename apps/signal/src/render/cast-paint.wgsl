@@ -56,8 +56,8 @@ fn painted(i:Seen)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
  let a=textureSample(art,artSampler,i.uv);let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
  let v=normalize(frame.eye.xyz-i.w);
- if(m==19u){return vec4f(lantern(caged(i,v),i.w,i.uv),1.);}
- if(m==22u){return vec4f(mix(PAPER,GRAPHITE,pencil(i.uv.y*95.,0.,distance(i.w,frame.eye.xyz),seed,.82)),1.);}
+ if(m==19u){return vec4f(lantern(caged(i,v),i.w,i.uv),.08);}
+ if(m==22u){return vec4f(mix(PAPER,GRAPHITE,pencil(i.uv.y*95.,0.,distance(i.w,frame.eye.xyz),seed,.82)),.14);}
  let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u||m==30u||m==31u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
@@ -114,7 +114,7 @@ fn castSheet(w:vec3f,n:vec3f,c:vec4f,accent:bool)->Sheet{
  let value=dot(c.rgb,vec3f(.29,.54,.17));
  let crease=.38*smoothstep(.15,.55,length(vec2f(dpdx(value),dpdy(value))));
  var sheet=sketch(w,n,c.a,select(25.,26.,accent),crease,1.);
- sheet.colour=vec4f(c.rgb,1.);
+ sheet.dye=pack4x8unorm(vec4f(c.rgb,1.));
  return sheet;
 }
 // the sheet is a hole onto a painted place: three layers, one behind the other, in the lower half of his art. uv: 0..1 over the whole window
@@ -166,7 +166,7 @@ struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:v
 }
 @fragment fn hiddenInk(i:Print)->@location(0) vec4f{
  if(frame.me.w<=0.){discard;}
- return vec4f(i.dye*.86+vec3f(.055,.032,.018),1.);
+ return vec4f(i.dye*.86+vec3f(.055,.032,.018),1.)*frame.me.w;
 }
 @fragment fn figure(i:Seen)->Sheet{
  let colour=painted(i);
