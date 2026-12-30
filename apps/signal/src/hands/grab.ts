@@ -184,7 +184,7 @@ export class Grab {
 				to: {x: mid.x + (to.x * LONG) / 2, y: mid.y + (to.y * LONG) / 2}
 			})
 			this.target = Option.some(at)
-			const turn = clamp((x + 60 + page.lens.right - page.lens.wide) / 32, 0, 1) * (Math.PI / 2)
+			const turn = clamp((x + 70 + page.lens.right - page.lens.wide) / 42, 0, 1) * (Math.PI / 2)
 			return {x: x + 46 * Math.cos(turn), y: mid.y + 46 * Math.sin(turn)} satisfies Dot
 		})
 	}
