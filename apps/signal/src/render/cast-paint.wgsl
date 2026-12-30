@@ -178,7 +178,8 @@ struct Print{@builtin(position) clip:vec4f,@location(0) @interpolate(flat) dye:v
  let cloak=m==2u||m==9u;
  let accent=cloak||m==19u||m==21u||m==28u||m==30u;
  // Only clean cloak dye stays accented in Ink; the ragged hem and stains stay monochrome.
- let clean=(1.-smoothstep(.44,.56,a.a))*(1.-smoothstep(.15,.45,a.b));
+ let rim=((i.k.x>>8u)&255u)==1u;
+ let clean=select((1.-smoothstep(.44,.56,a.a))*(1.-smoothstep(.15,.45,a.b)),0.,rim);
  let dye=mix(colour,vec4f(PAPER,0.),i.fade);
  return castSheet(i.w,normalize(i.n),dye,accent,select(1.,clean,cloak));
 }
