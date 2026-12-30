@@ -20,6 +20,7 @@ import book from '#bin/sketchbook.bin?url'
 import stratus from '#bin/stratus.bin?url'
 import {shape} from '#paint/outdoors.ts'
 import {readLagoon} from '#rules/lagoon.ts'
+import {f32} from '#rules/math.ts'
 import {loadParcel} from '#stretch/loader.ts'
 
 const VERTEX: GPUVertexBufferLayout = {
@@ -78,20 +79,6 @@ function layoutsOf(vertex: string) {
 	}
 	return [VERTEX]
 }
-// The projected shore grid spans [-20,20]² at y=0. Reject only if
-// all four corners lie outside the same homogeneous clip plane.
-function seesPool(view: Float32Array) {
-	for (const plane of [0, 1]) {
-		for (const sign of [-1, 1]) {
-			const w = (view[15] ?? 0) + sign * (view[12 + plane] ?? 0)
-			const x = (view[3] ?? 0) + sign * (view[plane] ?? 0)
-			const z = (view[11] ?? 0) + sign * (view[8 + plane] ?? 0)
-			if (w + 20 * (Math.abs(x) + Math.abs(z)) < -0.01) return false
-		}
-	}
-	return true
-}
-
 export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engine, failed: () => void) {
 	const device = engine.device
 	const layout = device.createBindGroupLayout({
@@ -121,11 +108,17 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		entries: Array.makeBy(2, binding => ({binding, texture: {}, visibility: GPUShaderStage.FRAGMENT}))
 	})
 	const shader = worldShader(device, 'Signal landscape', `${lagoon}\n${hills}\n${sketchbook}`)
-	const pipeline = Effect.fnUntraced(function* (vertex: string, fragment: string) {
+	const pipeline = Effect.fnUntraced(function* (
+		vertex: string,
+		fragment: string,
+		options: {readonly plate?: number} = {}
+	) {
 		const finish = fragment === 'impression'
 		const shade =
 			vertex === 'occluder' || vertex === 'hillShade' || vertex === 'propSolidShade' || vertex === 'propLeafShade'
 		const mirror = vertex === 'reflection' || fragment === 'skyImage'
+		const seeded = fragment === 'stone' || fragment === 'poolPaint'
+		const depthCompare = seeded ? 'equal' : 'less-equal'
 		const edge = vertex === 'ridge'
 		const mist = vertex === 'droplets' || vertex === 'mist' || vertex === 'fallsMist'
 		const overlay = edge || mist
@@ -157,11 +150,15 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		return yield* Effect.promise(() =>
 			device.createRenderPipelineAsync({
 				depthStencil: {
-					depthCompare: finish ? 'always' : 'less-equal',
-					depthWriteEnabled: !finish && !overlay,
+					depthCompare: finish ? 'always' : depthCompare,
+					depthWriteEnabled: !finish && !overlay && !seeded,
 					format: shade ? 'depth16unorm' : engine.glass.depthFormat
 				},
-				fragment: {...shader.stage(fragment), targets: shade ? [] : targets},
+				fragment: {
+					...shader.stage(fragment),
+					...(finish ? {constants: {plate: options.plate ?? -1}} : {}),
+					targets: shade ? [] : targets
+				},
 				layout: device.createPipelineLayout({
 					bindGroupLayouts: [
 						shade ? engine.shadowLayout : engine.frameLayout,
@@ -248,7 +245,14 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			pipeline('domeVertex', 'skyImage'),
 			pipeline('mist', 'spray'),
 			pipeline('ridge', 'graphite'),
-			pipeline('domeVertex', 'impression'),
+			Effect.all(
+				{
+					ink: pipeline('domeVertex', 'impression', {plate: 0}),
+					normal: pipeline('domeVertex', 'impression', {plate: 1}),
+					transition: pipeline('domeVertex', 'impression')
+				},
+				{concurrency: 'unbounded'}
+			),
 			Effect.promise(() =>
 				device.createRenderPipelineAsync({
 					fragment: {...shader.stage('bleed'), targets: [{format: 'rgba8unorm'}]},
@@ -414,6 +418,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			grove.destroy()
 			for (const item of [terrain, cards, curtain, atlas, strokes, clouds, nib.texture, tracks, edges]) item.destroy()
 		},
+		heels: environment.contacts,
 		mirror(pass) {
 			pass.setBindGroup(1, bind)
 			if (close.cove) {
@@ -425,10 +430,19 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			pass.setPipeline(skyImage)
 			pass.draw(3)
 		},
-		paint(pass) {
+		paint(pass, frame) {
 			Option.map(current.current, page => {
 				pass.setBindGroup(1, page.group)
-				pass.setPipeline(print)
+				// Read the final frame, not the pre-cull state: the fight can supply a tear in picture().
+				const style = f32(frame, 56)
+				const changing =
+					(f32(frame, 87) > 0.5 && f32(frame, 86) < 19) ||
+					f32(frame, 57) > 0 ||
+					f32(frame, 75) > 0 ||
+					f32(frame, 98) > 0 ||
+					f32(frame, 103) > 0
+				const uniform = style === 0 ? print.ink : print.normal
+				pass.setPipeline(changing || (style > 0 && style < 1) ? print.transition : uniform)
 				pass.draw(3)
 			})
 		},
@@ -493,7 +507,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		step(x, z, view, journey) {
 			close.cove = Number.max(Math.abs(x), Math.abs(z)) < 190
 
-			return {mirror: close.cove && seesPool(view), ready: stream.step(x, z, view, journey)}
+			return {mirror: close.cove, ready: stream.step(x, z, view, journey)}
 		}
 	}
 	return {

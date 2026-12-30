@@ -86,6 +86,8 @@ fn rippleInk(p:vec2f,t:f32,d:f32)->f32{
  return dash*smoothstep(.51,.62,drop.g)*(1.-smoothstep(32.,63.,d));
 }
 
+// -1 keeps both plates for torn paper, local reclaim and weather.
+override plate:i32=-1;
 const EMBER=vec3f(201.,56.,34.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
@@ -109,7 +111,9 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let solar=frame.sun.xyz;
  let sunset=sunsetAmount();
  let dusk=saturate(frame.mode.z*2.-1.);
- if(sky){dome=smoothstep(.02,.67,ray.y);}
+ // Keep the same world-point calculation on all three plates. Let rip's
+ // whole() fast path return before the cut; folding it away moves fine grain.
+ if(plate<0&&sky){dome=smoothstep(.02,.67,ray.y);}
  rip(pt);
  let hidden=abs(info.a-HIDDEN)<.001;
  let reclaims=id>=32.&&frame.shrine.w>.5&&frame.shrine.z<19.;
@@ -132,7 +136,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   let outline=max(e.x,fold*(.52+.41*far))*info.a;
   var pen=max(outline,info.b*(.61+.84*press));
   if(plant){pen*=select(.87,.64,m==20.);}
-  if(here<1.||reclaims){
+  if(plate!=1&&(here<1.||reclaims)){
    var amount=pen;
    if(water){
     amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==29.));
@@ -148,6 +152,8 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    // Overlaid graphite is premultiplied; keep spray and light off the ink plate.
    drawing=mix(drawing,GRAPHITE,overlay.a*step(overlay.r,.12*overlay.a));
   }
+  // Keep the same quad control flow through the derivative-based engraving.
+  // In uniform Ink, rip sets here to zero and the whole wash is skipped.
   if(here>0.){
    let brushUV=vec2f(q.x+.34*q.y,q.y-.24*q.x);
    let plaster=noise4(brushUV*vec2f(2.4,8.2)+broad.gb*.78)-.5;
@@ -159,7 +165,8 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    let moss=smoothstep(.21,.41,.26*normal.y+tone+.14*plaster.b);
    let slate=mix(vec3f(.295,.356,.41),vec3f(.65,.687,.666),saturate(.49+tone+.28*normal.y));
    let rock=mix(slate,vec3f(.414,.475,.264),moss*.69);
-   let field=noise4(pt.xz*.119).r;
+   var field=0.;
+   if(m==8.||m==9.||m==17.||m==20.){field=noise4(pt.xz*.119).r;}
    let yellow=smoothstep(.25,.78,field+.54*tone+.14*sin(.37*pt.x-.23*pt.z));
    let grass=mix(vec3f(.245,.353,.234),vec3f(.739,.601,.309),.87*yellow);
    let sand=mix(vec3f(.456,.325,.215),vec3f(.866,.735,.477),saturate(.63+tone));
@@ -201,12 +208,12 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    let cool=mix(vec3f(.042,.111,.167),vec3f(.115,.087,.211),sunset);
    let shadow=base*mix(vec3f(.303,.357,.453),vec3f(.277,.222,.382),sunset)+cool*.51+bounce;
    let rim=pow(1.-saturate(dot(normal,-ray)),3.)*smoothstep(-.22,.64,dot(normal,solar));
-   let grain=.107*tone+.046*plaster.g+.039*(fibre.a-.5)+.043*tip;
+   let grain=.107*tone+.046*plaster.g+.039*(fibre.g-.5)+.043*tip;
    wash=mix(base*light,shadow,plane)+grain+rim*vec3f(.34,.273,.168);
    if(m==25.||m==26.){wash=mix(wash,base,.48);}
    wash*=mix(vec3f(1.),vec3f(.48,.602,.856),dusk);
    if(m==28.){wash=base;}
-   if(frame.shrine.w>.5&&m!=28.){
+   if(plate!=0&&frame.shrine.w>.5&&m!=28.){
     let flame=vec3f(frame.shrine.x+.925,frame.flameY,frame.shrine.y-4.77);
     let r=distance(pt,flame);
     wash+=vec3f(.64,.213,.042)*max(.21,-normal.y+.46)/(1.+1.72*r*r);
@@ -245,7 +252,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   picture+=warmth*bloom.a*(.41+.34*sunset+.22*rain)*smoothstep(1.,14.,d)*(1.-.81*dusk);
  }
  picture+=bloom.rgb*.17;
- if(rain>0.){
+ if(plate!=1&&rain>0.){
   picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
   if(frame.wind.z>0.){
    let lean=.13+.30*frame.wind.w*dot(frame.wind.xy,normalize(transpose(frame.viewProj)[0].xz));
@@ -258,5 +265,6 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    picture=mix(picture,light,saturate(.64*streak+.94*splash));
   }
  }
+ if(plate==1){return vec4f(picture,1.);}
  return vec4f(stitchAt(picture,drawing),1.);
 }

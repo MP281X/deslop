@@ -10,10 +10,11 @@ fn projection()->mat4x4f{
  if(reflected){vp[1]=-vp[1];}
  return vp;
 }
-@vertex fn body(@builtin(vertex_index) vertex:u32,@location(0) p:vec3f,@location(1) n:vec4f,@location(3) uv:vec2f,@location(4) k:u32)->Seen{
- // Crowds share a draw, not a dye. The first pose records the number of vertices per mesh; single bodies leave it zero.
- let rowSize=u32(bones[TONES+3u].w);
- let row=TONES+ROW*(vertex/select(0xffffffffu,rowSize,rowSize>0u));
+@vertex fn body(@builtin(vertex_index) vertex:u32,@builtin(instance_index) instance:u32,@location(3) uv:vec2f,@location(4) k:u32)->Seen{
+ let at=pointIndex(vertex,instance);
+ let p=positionAt(at);
+ let n=unpack4x8snorm(skinWords[at+3u]);
+ let row=TONES+ROW*instance;
  let cloth=k&255u;let q=row+min(cloth,LAST)*3u;
  var lit=bones[q].rgb;var mid=bones[q+1u].rgb;var dark=bones[q+2u].rgb;
  if(cloth==19u){ // the light: where on it, seen from the cage, and how strong
@@ -149,8 +150,9 @@ fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
  c=mix(c,glows(near.rgb,beat),smoothstep(.5-w,.5+w,near.a));return embers((uv+t*.10)*P+O,time,1.9,11.,c);
 }
 struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32}
-@vertex fn pane(@location(0) p:vec3f,@location(3) uv:vec2f)->Pane{
- return Pane(projection()*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[0].z+bones[6].z,bones[1].z+bones[7].z,bones[2].z+bones[8].z)),normalize(vec3f(bones[0].x+bones[6].x,bones[1].x+bones[7].x,bones[2].x+bones[8].x)),bones[66].z);
+@vertex fn pane(@builtin(vertex_index) vertex:u32,@builtin(instance_index) instance:u32,@location(3) uv:vec2f)->Pane{
+ let p=positionAt(pointIndex(vertex,instance));let base=instance*ROW;
+ return Pane(projection()*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[base+0u].z+bones[base+6u].z,bones[base+1u].z+bones[base+7u].z,bones[base+2u].z+bones[base+8u].z)),normalize(vec3f(bones[base+0u].x+bones[base+6u].x,bones[base+1u].x+bones[base+7u].x,bones[base+2u].x+bones[base+8u].x)),bones[base+66u].z);
 }
 fn fire(i:Pane)->vec3f{
  return lantern(through(i.uv,i.e,i.front,i.side,i.time),i.w,i.uv);
@@ -158,7 +160,8 @@ fn fire(i:Pane)->vec3f{
 @fragment fn paneFire(i:Pane)->Sheet{return castSheet(i.w,i.front,vec4f(fire(i),.18),false,1.);}
 @fragment fn echoPane(i:Pane)->@location(0) vec4f{return vec4f(fire(i),1.);}
 // A single dye over the obstruction, without screen-door coverage.
-@vertex fn hiddenBody(@location(0) p:vec3f)->@builtin(position) vec4f{
+@vertex fn hiddenBody(@builtin(vertex_index) vertex:u32,@builtin(instance_index) instance:u32)->@builtin(position) vec4f{
+ let p=positionAt(pointIndex(vertex,instance));
  return frame.viewProj*vec4f(p,1.);
 }
 @fragment fn hiddenInk()->@location(2) vec4f{
@@ -179,14 +182,16 @@ fn fire(i:Pane)->vec3f{
  return castSheet(i.w,normalize(i.n),dye,cloak,clean);
 }
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i,textureSample(art,artSampler,i.uv)).rgb,1.);}
-fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u],p),dot(bones[b*3u+2u],p));}
+var<private> creaseRow:u32;
+fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[creaseRow+b*3u],p),dot(bones[creaseRow+b*3u+1u],p),dot(bones[creaseRow+b*3u+2u],p));}
 @vertex fn crease(@location(0) s:vec3f,@location(1) e:vec3f,@location(2) n1:vec3f,@location(3) n2:vec3f,@location(4) q:vec2f,@location(5) bb:u32,@builtin(vertex_index) ix:u32)->Sweep{
+ creaseRow=(ix/4u)*ROW;
  let b=bb&63u;
- if(bb>63u&&bones[60].y<.9){return blank();}
+ if(bb>63u&&bones[creaseRow+60u].y<.9){return blank();}
  let A=turn(b,vec4f(s,1.));let B=turn(b,vec4f(e,1.));let L=frame.eye.xyz-(A+B)*.5;
  let f1=dot(turn(b,vec4f(n1,0.)),L)>0.;let f2=dot(turn(b,vec4f(n2,0.)),L)>0.;
  if(!f1&&!f2){return blank();}
- return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix,.41);
+ return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix%4u,.41);
 }
 // ---- the ribbons that hold it all together
 @vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,projection());}

@@ -25,7 +25,7 @@ export const synthesize = Effect.fn('Brushwork.synthesize')(function* (plate: Ar
 
 export function brushwork(device: GPUDevice, levels: Levels) {
 	const texture = device.createTexture({
-		format: 'rgba8unorm',
+		format: 'rg8unorm',
 		label: Held.Atlas,
 		mipLevelCount: levels.length,
 		size: [1024, 1024],
@@ -33,7 +33,7 @@ export function brushwork(device: GPUDevice, levels: Levels) {
 	})
 	Array.forEach(levels, (pixels, mipLevel) => {
 		const width = 1024 / 2 ** mipLevel
-		device.queue.writeTexture({mipLevel, texture}, pixels, {bytesPerRow: width * 4}, [width, width])
+		device.queue.writeTexture({mipLevel, texture}, pixels, {bytesPerRow: width * 2}, [width, width])
 	})
 	return {texture}
 }

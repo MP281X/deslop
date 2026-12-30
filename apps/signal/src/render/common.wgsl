@@ -2,7 +2,7 @@ diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,fog:vec4f,me:vec4f,
- footCount:f32,flameY:f32,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>
+ footCount:f32,flameY:f32,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>,contacts:array<vec4u,256>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 

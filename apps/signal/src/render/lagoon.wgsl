@@ -116,13 +116,23 @@ const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-
 fn sun(w:vec3f,n:vec3f)->f32{
  return sunlight(w+frame.sun.xyz*.025,n);
 }
+fn contactTile(p:vec2f)->vec4u{
+ let tile=vec2u(vec2i(floor(p*.5))&vec2i(15));
+ return frame.contacts[tile.y*16u+tile.x];
+}
+fn heelsAt(p:vec2f)->u32{return contactTile(p).w>>16u;}
 fn bootContact(w:vec3f)->f32{
  var contact=0.;
- for(var j=0;j<i32(frame.footCount);j++){
-  let foot=frame.feet[j];
-  let d=(w-foot.xyz)/foot.w;
-  let gap=1.-smoothstep(.023,.18,abs(d.y));
-  contact=max(contact,gap*(1.-smoothstep(.009,.051,dot(d.xz,d.xz))));
+ let mask=contactTile(w.xz)&vec4u(0xffffffffu,0xffffffffu,0xffffffffu,0xffffu);
+ if(!any(mask!=vec4u(0))){return 0.;}
+ for(var i=0u;i*32u<u32(frame.footCount);i++){
+  for(var bits=mask[i];bits!=0u;bits&=bits-1u){
+   let j=i*32u+firstTrailingBit(bits);
+   let foot=frame.feet[j];
+   let d=(w-foot.xyz)/foot.w;
+   let gap=1.-smoothstep(.023,.18,abs(d.y));
+   contact=max(contact,gap*(1.-smoothstep(.009,.051,dot(d.xz,d.xz))));
+  }
  }
  return contact;
 }
@@ -292,7 +302,7 @@ fn cascade(i:BankVertex)->vec3f{
  let sand=(i.uv.x>.25 && i.uv.x<.5)||i.fitting==FLAGSTONE;
  let timber=i.uv.x>.5;
  let m=select(select(5.,18.,sand),select(6.,7.,i.bark>0.),timber);
- let pool=lamplight(w,n);
+ if(i.uv.x>.75){return sketch(w,n,0.,15.,0.,.71);}
  let open=sun(w,n)*dapple(w);
  var shade=max(formShade(n),(1.-open)*.74);
  shade=max(shade,.68*(1.-saturate(i.shade))+.25*cavern(w));
@@ -302,11 +312,13 @@ fn cascade(i:BankVertex)->vec3f{
   let gap=w.z-round(w.z/.3)*.3+.005*sin(3.1*(w.x+1.85)+floor(w.z/.3));
   sheet.detail.b=pencil((w.x+1.85)*113.,gap/max(.001,fwidth(w.z)),distance(w,frame.eye.xyz),.37,1.19);
  }
- if(i.uv.x>.75){return sketch(w,n,0.,15.,0.,.71);}
- let light=gold*pool+cageLight(w,n);
- sheet.colour=vec4f(light*saturate(frame.mode.x),0.);
+ if(frame.mode.x>0.){
+  let light=gold*lamplight(w,n)+cageLight(w,n);
+  sheet.colour=vec4f(light*saturate(frame.mode.x),0.);
+ }
  if(n.y>.5 && distance(frame.me.xz,i.w.xz)<14.){
-  for(var j=0;j<8;j++){
+  for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
+   let j=firstTrailingBit(bits);
    let step=run.heels[j].at;
    let age=frame.eye.w-step.w;
    if(run.heels[j].push.w==0. || step.z<0. || age>2. || abs(step.z-i.w.y)>.13){continue;}
@@ -464,7 +476,8 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
    shadow=max(shadow,(1.-smoothstep(.014,.047,lip))*pull*.68);
   }
  }
- for(var j=0;j<8;j++){
+ for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
+  let j=firstTrailingBit(bits);
   let step=run.heels[j].at;
   let age=t-step.w;
   if(step.z>=0. || step.w<=0. || age>.98){continue;}

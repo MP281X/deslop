@@ -78,6 +78,19 @@ export class Capsule {
 
 type Link = {readonly from: number; readonly hold: number; readonly length: number; readonly to: number}
 
+// Every coat cut from one pattern has the same constraints. Only Torn
+// paper changes rest lengths in flight; its working copy stays local.
+const patterns = new WeakMap<
+	Cut,
+	{
+		readonly from: Int32Array
+		readonly holds: Float32Array
+		readonly lengths: Float32Array
+		readonly shares: Float32Array
+		readonly to: Int32Array
+	}
+>()
+
 export class Sheet extends Knots {
 	protected readonly cut: Cut
 	// Metres along the cloth to the row that is held.
@@ -89,7 +102,7 @@ export class Sheet extends Knots {
 	// The links as five rows of numbers: both ends, length squared, hold, and the first end's share of the way.
 	protected readonly from: Int32Array
 	private readonly holds: Float32Array
-	protected readonly lengths: Float32Array
+	protected lengths: Float32Array
 	private readonly shares: Float32Array
 	protected readonly to: Int32Array
 	protected readonly rest: Float32Array
@@ -129,15 +142,28 @@ export class Sheet extends Knots {
 			this.maxFar[i] = most
 			this.maxFarSq[i] = most * most
 		})
+		const pattern = patterns.get(cut) ?? this.pattern(cut)
+		this.from = pattern.from
+		this.to = pattern.to
+		this.holds = pattern.holds
+		this.shares = pattern.shares
+		this.lengths = pattern.lengths
+	}
+
+	private pattern(cut: Cut) {
 		const links = this.links()
-		this.from = Int32Array.from(links, link => link.from * 3)
-		this.to = Int32Array.from(links, link => link.to * 3)
-		this.lengths = Float32Array.from(links, link => link.length * link.length)
-		this.holds = Float32Array.from(links, link => link.hold)
-		this.shares = Float32Array.from(links, link => {
-			if (link.from < cut.cols) return 0
-			return link.to < cut.cols ? 1 : 0.5
-		})
+		const pattern = {
+			from: Int32Array.from(links, link => link.from * 3),
+			holds: Float32Array.from(links, link => link.hold),
+			lengths: Float32Array.from(links, link => link.length * link.length),
+			shares: Float32Array.from(links, link => {
+				if (link.from < cut.cols) return 0
+				return link.to < cut.cols ? 1 : 0.5
+			}),
+			to: Int32Array.from(links, link => link.to * 3)
+		}
+		patterns.set(cut, pattern)
+		return pattern
 	}
 
 	private between(i: number, j: number) {

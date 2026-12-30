@@ -2,6 +2,7 @@
 import {Array, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
 
 import type {ActorPose} from './cast.ts'
+import type {SkinRows} from './crowd.ts'
 import {Held} from './meter.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
@@ -17,8 +18,8 @@ export const RIBBONS = 11
 export const BAND_WORDS = 8 * 64
 // Pass the segment count in the high bits of vertex_index, so all levels
 // sample the whole ribbon without a uniform change or a separate pipeline.
-export function drawBands(pass: GPURenderPassEncoder, count: number, segments: number) {
-	pass.draw(Number.increment(segments) * 2, count, segments * 256)
+export function drawBands(pass: GPURenderPassEncoder, count: number, segments: number, first = 0) {
+	pass.draw(Number.increment(segments) * 2, count, segments * 256, first)
 }
 
 // What bodies are made of, three colours each.
@@ -104,6 +105,7 @@ export class Geometry {
 	readonly points: number
 	readonly cut: CutIndex
 	dim: CutIndex
+	far: CutIndex
 	private readonly lengths: Float32Array
 	constructor(store: FigureStore, mesh: SkinMesh, corners: number) {
 		this.points = mesh.verts.byteLength / 24
@@ -111,6 +113,7 @@ export class Geometry {
 		this.verts = store.buffer(mesh.verts, GPUBufferUsage.STORAGE)
 		this.cut = {corners, index: store.buffer(mesh.index, GPUBufferUsage.INDEX)}
 		this.dim = this.cut
+		this.far = this.cut
 		// Sort the creases just once. Shorter than a pixel, they need neither a stroke nor a vertex.
 		const bytes: Uint8Array<ArrayBuffer> = mesh.strokes
 		const rows = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
@@ -197,7 +200,8 @@ export function bindPose(
 ) {
 	const pose = [
 		{binding: 0, resource: {buffer: state}},
-		{binding: 1, resource: {buffer: bands}}
+		{binding: 1, resource: {buffer: bands}},
+		{binding: 4, resource: {buffer: out}}
 	]
 	return {
 		depth: device.createBindGroup({entries: pose, layout: layouts.depth}),
@@ -218,19 +222,14 @@ export function bindPose(
 }
 
 export class FigureSlot {
-	readonly depth: GPUBindGroup
 	readonly model: FigureModel
 	on = false
 	private sinks = false
-	readonly out: GPUBuffer
-	readonly paint: GPUBindGroup
 	ribbons = 0
-	private readonly fullSkin: GPUBindGroup
-	private slimSkin: Option.Option<GPUBindGroup> = Option.none()
-	private readonly bindSkin: (geometry: Geometry) => GPUBindGroup
 	readonly local: boolean
 	readonly nth: number
 	grouped = false
+	instances = 1
 	distance = 0
 	private low = false
 	private seen = true
@@ -238,16 +237,12 @@ export class FigureSlot {
 	count = 0
 	readonly words = new Float32Array((TONES + STUFFS * 3) * 4)
 	readonly bandWords = new Float32Array(BAND_WORDS)
-	private readonly bands: GPUBuffer
 	private readonly grids: readonly Grid[]
-	private readonly queue: GPUQueue
-	private readonly state: GPUBuffer
 
-	constructor(store: FigureStore, layouts: FigureLayouts, model: FigureModel, identity: number) {
+	constructor(model: FigureModel, identity: number) {
 		this.nth = identity
 		this.local = identity === 0
 		this.model = model
-		this.queue = store.device.queue
 		this.words.set(CAST_TONES, TONES * 4)
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([67, 16, 7, 0], 65 * 4)
@@ -261,25 +256,21 @@ export class FigureSlot {
 		Array.forEach(this.grids, (grid, nth) => {
 			this.words.set([grid.at, grid.cut.cols, grid.cut.rows, grid.cut.closed ? 1 : 0], (64 + nth) * 4)
 		})
-		this.state = store.buffer(this.words.byteLength, GPUBufferUsage.STORAGE)
-		this.bands = store.buffer(this.bandWords.byteLength, GPUBufferUsage.STORAGE)
-		this.out = store.buffer(model.look.pack.points * 20, GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX)
-		const groups = bindPose(store.device, layouts, this.state, this.bands, this.out, model.tex)
-		this.depth = groups.depth
-		this.paint = groups.paint
-		this.bindSkin = groups.skin
-		this.fullSkin = this.bindSkin(model.full)
+	}
+	row = 0
+	private rows = Option.none<SkinRows>()
+	get batch() {
+		return Option.getOrUndefined(this.rows)
+	}
+	assign(batch: Option.Option<SkinRows>, row: number) {
+		this.rows = batch
+		this.row = row
+	}
+	get offset() {
+		return this.row * this.geometry.points * 20
 	}
 	get geometry() {
 		return this.low ? Option.getOrElse(this.model.slim, () => this.model.full) : this.model.full
-	}
-	get skin() {
-		if (!this.low) return this.fullSkin
-		return Option.getOrElse(this.slimSkin, () => {
-			const group = this.bindSkin(this.geometry)
-			this.slimSkin = Option.some(group)
-			return group
-		})
 	}
 	get inRange() {
 		return this.on && !this.away
@@ -300,7 +291,9 @@ export class FigureSlot {
 		this.away = !this.seen && !view.sees(dx, dy, dz, 12)
 		const least = d > 6.2 ? ((0.0059 * 2) / view.zoom) * Number.decrement(d) : 0
 		this.count = this.seen ? this.geometry.count(least) : 0
+		this.rows = Option.none()
 		this.grouped = false
+		this.instances = 1
 	}
 
 	group(rank: number) {
@@ -313,6 +306,7 @@ export class FigureSlot {
 	}
 	hide() {
 		this.on = false
+		this.rows = Option.none()
 	}
 
 	// A friend steps aside whole; an enemy keeps his pen lines and his shadow.
@@ -327,7 +321,6 @@ export class FigureSlot {
 		this.fading = this.model.look === HERO_LOOK || amount > 0.5
 		const slot = TONES * 4 + 7
 		this.words[slot] = amount
-		this.queue.writeBuffer(this.state, slot * 4, this.words, slot, 1)
 	}
 
 	show(pose: ActorPose) {
@@ -355,8 +348,6 @@ export class FigureSlot {
 			this.words[265] = tear[1]
 			this.words[266] = tear[2]
 		}
-		this.queue.writeBuffer(this.state, 0, this.words)
-		this.queue.writeBuffer(this.bands, 0, this.bandWords)
 	}
 
 	// The fourth channels travel with this pose when the crowd changes order. Without a colour it is the painter's own cloth.

@@ -9,27 +9,29 @@ export type Levels = readonly [Uint8Array<ArrayBuffer>, ...Uint8Array<ArrayBuffe
 
 // The first MiB is the seamless 1024² nib plate: 460 groups of bowed,
 // interrupted strokes. Keep pressure in R, separate from the paper teeth.
-// Averaging the four raw channels avoids premultiplying by random alpha.
+// The impression reads pressure and the original alpha only, at LOD 0–6.
 // Keep its temporary allocations local to the job.
 function nib(parcel: ArrayBuffer) {
 	if (parcel.byteLength === 0) return [makeNoiseTextureData(512)] as const
 	const side = 1024
 	const cells = side * side
 	const plate = new Uint8Array(parcel, 0, cells)
-	const pixels = makeNoiseTextureData(side)
+	const noise = makeNoiseTextureData(side)
+	const pixels = new Uint8Array(cells * 2)
 	forRange(0, cells, i => {
-		pixels[i * 4] = plate[i] ?? 0
+		pixels[i * 2] = plate[i] ?? 0
+		pixels[Number.increment(i * 2)] = noise[i * 4 + 3] ?? 0
 	})
 	const levels: [Uint8Array<ArrayBuffer>, ...Uint8Array<ArrayBuffer>[]] = [pixels]
-	forRange(1, 11, mipLevel => {
+	forRange(1, 7, mipLevel => {
 		const width = side / 2 ** mipLevel
 		const prev = levels[Number.decrement(mipLevel)] ?? pixels
-		const next = new Uint8Array(width * width * 4)
-		const stride = width * 8
-		forRange(0, width * width * 4, i => {
-			const at = Math.floor(i / (width * 4)) * stride + Math.floor(i / 4) * 8 + (i % 4)
+		const next = new Uint8Array(width * width * 2)
+		const stride = width * 4
+		forRange(0, width * width * 2, i => {
+			const at = Math.floor(i / (width * 2)) * stride + Math.floor(i / 2) * 4 + (i % 2)
 			next[i] = Math.floor(
-				0.5 + ((prev[at] ?? 0) + (prev[at + 4] ?? 0) + (prev[at + stride] ?? 0) + (prev[at + stride + 4] ?? 0)) * 0.25
+				0.5 + ((prev[at] ?? 0) + (prev[at + 2] ?? 0) + (prev[at + stride] ?? 0) + (prev[at + stride + 2] ?? 0)) * 0.25
 			)
 		})
 		levels[mipLevel] = next

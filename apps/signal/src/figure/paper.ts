@@ -41,7 +41,8 @@ export class Paper extends Sheet {
 		this.lows = new Float32Array(count)
 		this.clearLows()
 		this.farFlat = Float32Array.from(this.far)
-		this.lengthsFlat = Float32Array.from(this.lengths)
+		this.lengthsFlat = this.lengths
+		this.lengths = Float32Array.from(this.lengthsFlat)
 		this.rowOf = new Uint8Array(count)
 		this.alongOf = new Float32Array(count)
 		this.asideOf = new Float32Array(count)

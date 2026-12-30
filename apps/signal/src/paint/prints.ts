@@ -165,10 +165,10 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Sh
 		Array.forEach(jobs, (job, i) => {
 			Option.map(engine.cast.read(job.nth), slot => {
 				// The solid warning paint must not put a veiled body back across the lens.
-				if (!slot.inView || slot.fading) return
+				if (!slot.inView || slot.fading || Predicate.isUndefined(slot.batch)) return
 				pass.setPipeline(job.rim ? rim : flat)
 				pass.setBindGroup(1, uniforms, [i * 256])
-				pass.setVertexBuffer(0, slot.out)
+				pass.setVertexBuffer(0, slot.batch.out, slot.offset)
 				pass.setIndexBuffer(slot.geometry.cut.index, 'uint16')
 				pass.drawIndexed(slot.geometry.cut.corners)
 			})
