@@ -622,7 +622,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			motionPass.setBindGroup(0, eyeGroup)
 			cast.shadow(motionPass)
 			motionPass.end()
-			if (land.mirror) {
+			if (land.mirror && (paint.style ?? 1) > 0) {
 				const mirrorPass = meter.pass(encoder, {
 					colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: targets.glass.createView()}],
 					depthStencilAttachment: depthView(targets.glassZ, {store: false}),

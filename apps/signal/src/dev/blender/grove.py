@@ -8,9 +8,12 @@ import zlib
 from math import atan2, copysign, cos, sin, pi, tau
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from architecture import build_architecture
 from geology import quarry
+from crowns import crown_mesh
+from vigil import flutes, vigil
 
 import bpy
 import bmesh
@@ -114,35 +117,12 @@ class Part:
         return obj
 
 
-def add_leaf_cloud(part, centre, rx, ry, rz, rng, count=9, sway_base=0.52, tiles=(4, 5, 6), canopy_centre=None):
-    """Billowing Miyazaki-style painterly foliage dome around a bough tip."""
-    cc = canopy_centre if canopy_centre is not None else centre
-    for i in range(count):
-        a = i * 2.399963 + rng.uniform(-0.36, 0.36)
-        tile = tiles[0] if i < (count * 5) // 9 else (tiles[1] if i < (count * 7) // 9 else tiles[2])
-        elev = rng.uniform(-0.55, 0.88) if tile != tiles[-1] else rng.uniform(0.30, 0.96)
-        horiz = max(0.14, (1.0 - elev * elev) ** 0.5)
-        dir_v = Vector((horiz * cos(a), elev, horiz * sin(a))).normalized()
-        radial = 0.42 if tile == tiles[0] else 0.74
-        p = centre + Vector((dir_v.x * rx * radial, dir_v.y * ry * radial, dir_v.z * rz * radial))
-
-        width = rx * rng.uniform(1.18, 1.56) * (1.08 if tile == tiles[0] else 0.92)
-        height = ry * rng.uniform(1.12, 1.48)
-        yaw = a + pi * 0.5 + rng.uniform(-0.42, 0.42)
-        right = Vector((cos(yaw), rng.uniform(-0.18, 0.18), sin(yaw))).normalized() * (width * 0.5)
-        tilt = (UP * 0.74 + dir_v * 0.48).normalized() * (height * 0.5)
-
-        corners = [p - right - tilt, p + right - tilt, p + right + tilt, p - right + tilt]
-        normals = []
-        for c_pt in corners:
-            out = c_pt - cc
-            out = UP if out.length < 1e-4 else out.normalized()
-            n = (out * 0.64 + UP * 0.46).normalized()
-            normals.append(n)
-        tint = max(0.42, min(1.18, 0.72 + 0.38 * elev + rng.uniform(-0.08, 0.08)))
-        sway = min(1.0, sway_base + 0.30 * max(0.0, elev) + rng.uniform(0.0, 0.14))
-        tag = 1 if (tile == tiles[-1] and elev > 0.28) else 0
-        part.quad(tile, corners[0], corners[1], corners[2], corners[3], tint=tint, sway=sway, tag=tag, normals=normals)
+def add_leaf_cloud(part, centre, radii, seed, sway, sides=6):
+    points, normals, faces = crown_mesh(centre, Vector(radii), seed, sides)
+    first = len(part.verts)
+    for p, n in zip(points, normals):
+        part.add_vert(p, 4, .5, .5, normal=n, sway=sway, tint=.71+.21*n.y)
+    part.faces.extend(tuple(first+k for k in face) for face in faces)
 
 
 def build_oak():
@@ -167,8 +147,8 @@ def build_oak():
         a = j * 2.399
         length = rng.uniform(1.7, 2.9)
         bough([(-.09 + d * length * cos(a + off), h, .06 + d * length * sin(a + off), w)
-               for d, off, h, w in [(.09, .11, 1.22, .205), (.234, .08, .54, .29), (.45, 0, .13, .257),
-                                     (.76, -.147, .01, .136), (1, .043, -.27, .025)]], 1)
+               for d, off, h, w in [(.09, .11, 1.22, .205), (.234, .08, .54, .29), (.45, 0, .32, .257),
+                                     (.76, -.147, .09, .136), (1, .043, -.27, .025)]], 1)
     for pts in [
         [(0.015, 2.21, 0, 0.405), (0.56, 2.86, 0.075, 0.36), (1.24, 3.21, 0.02, 0.265),
          (2.12, 3.29, -0.19, 0.193), (2.64, 3.6, -0.37, 0.151), (3.8, 3.97, -0.45, 0.086), (4.5, 4.42, -0.19, 0.021)],
@@ -245,7 +225,7 @@ def build_oak():
                     ang = a + .082 * sin(.82 * t + phase)
                     ridge = .069 * cos(7 * a + .26 * t + phase) + .055 * sin(3 * a - .45 * t) + .024 * cos(a * 13 + t * .62)
                     # Keep even a twig end wider than a quantization step.
-                    rad = max(.013, pos.w * (1 + ridge * (1.46 if degree == 0 else .92)))
+                    rad = max(.013, pos.w * (1 + ridge * (1.78 if degree == 0 else 1.08)))
                     p = (ctr + rad * (cross * cos(ang) + bi * sin(ang))) / height
                     n = wood.add_vert(p, 0, 0, 0, tint=.83, sway=max(0, p.y - .28) * .70)
                     wood.uvs[n] = (i / sides, arc / 10)
@@ -254,23 +234,38 @@ def build_oak():
 
     leaf = Part('oak_leaf', alpha=True)
     for centre, r in crowns:
-        # Fixed, bowed sprays (not camera-facing), with smaller hanging
-        # clumps below the branch ends. Both flex around the same limb.
-        for offset, width, tall in [(Vector(), 3.13, 2.4), (Vector((r * .42, -r * .58, .32)), 1.84, 1.34)]:
-            p = (centre + offset) / height
-            yaw = sin(47.91 * centre.x + centre.z * 32.44) * .71 + (pi / 2 if offset.length else 0)
-            across = Vector((cos(yaw), 0, -sin(yaw)))
-            normal = Vector((sin(yaw), 0, cos(yaw)))
-            tile = rng.choice([4, 5, 6])
-            tilt = .32 * sin(centre.y * 3.1 + centre.x + offset.y)
-            for i in range(3):
-                u = i * .5 - .5
-                q = p + (across * u + normal * (.092 - .45 * abs(u) ** 1.75)) * (r * width / height)
-                for j in range(2):
-                    point = q + (UP + normal * tilt) * ((j - .5) * r * tall / height)
-                    n = leaf.add_vert(point, tile, u + .5, 1 - j, sway=max(0, point.y - .28) * .70, normal=normal)
-                if i:
-                    leaf.join(n - 3, n - 1, n, n - 2)
+        p = centre / height
+        size = r / height
+        sway = max(0, p.y - .28) * .70
+        add_leaf_cloud(leaf, p, (size*1.29, size*.67, size*1.12), centre.x, sway, 7)
+        # Folded, pointed terminal sprays break the sun-facing contour.
+        # They share the bough's wind weight and drop with the near wood.
+        for j in range(14):
+            a = j * 2.4 + centre.z
+            ray = Vector((cos(a), .28 + .36 * sin(j * 7), sin(a)))
+            across = Vector((-sin(a), 0, cos(a)))
+            start = p + size * (.84 * ray + Vector((0, .08, 0)))
+            for side in (-1, 1):
+                reach = size * (.49 * ray + .21 * side * across)
+                ridge = start + reach * .56 + Vector((0, .013, 0))
+                width = size * .118 * across
+                first = len(near.verts)
+                for q in (start, ridge - width, ridge + Vector((0, .012, 0)), ridge + width, start + reach):
+                    near.add_vert(q, 0, 0, 0, normal=ray+Vector((0,.41,0)), tag=9, sway=sway)
+                for face in [(0,1,2), (1,4,2), (0,2,3), (2,4,3)]:
+                    near.faces.append(tuple(first+k for k in face))
+
+        if p.y > .81:
+            continue
+        # The moss hangs from the wood. Folded pendants follow its sway.
+        for j in range(3):
+            start = p + Vector((.018*j, 0, -.012*j))
+            length = rng.uniform(.11,.29)
+            points = [start + Vector((.006*sin(k+j),-length*k/5,.004*cos(k))) for k in range(6)]
+            near.tube(points, [.003,.004,.004,.003,.003,.001], sides=4, tag=9, sway_base=sway, sway_tip=sway)
+            for k in [2,3,4]:
+                end = points[k] + Vector((.016*cos(k),-.036,.018*sin(k)))
+                near.tube([points[k],points[k].lerp(end,.46),end],[.002,.01,.001],sides=3,tag=9,sway_base=sway,sway_tip=sway)
 
     return near, far, leaf
 
@@ -292,7 +287,6 @@ def build_orchard():
     ]
     wood.tube(trunk, [0.068, 0.056, 0.046, 0.034, 0.022, 0.008], sides=9, tile=0, tint=0.80, sway_base=0.0, sway_tip=0.34)
 
-    canopy_center = Vector((0.04, 0.90, 0.02))
     # Tall airy staggered vertical crown plumes (varied height & negative space!)
     plumes = [
         (trunk[3], Vector((-0.26, 0.72, 0.14)), 0.24, 0.22, 7),
@@ -304,7 +298,7 @@ def build_orchard():
     for p0, p2, rx, ry, cnt in plumes:
         p1 = p0.lerp(p2, 0.5) + UP * 0.04
         wood.tube([p0, p1, p2], [0.019, 0.012, 0.004], sides=6, tile=0, tint=0.78, sway_base=0.16, sway_tip=0.52)
-        add_leaf_cloud(leaf, p2 + UP * 0.02, rx, ry, rx, rng, count=cnt, sway_base=0.56, tiles=(5, 6, 4), canopy_centre=canopy_center)
+        add_leaf_cloud(leaf, p2 + UP * 0.02, (rx, ry, rx), rng.uniform(0, tau), 0.56)
 
     return wood, leaf
 
@@ -324,7 +318,6 @@ def build_birch():
     ]
     wood.tube(base_bole, [0.068, 0.058, 0.048, 0.040], sides=9, tile=0, tint=0.92, sway_base=0.0, sway_tip=0.08)
 
-    canopy_center = Vector((0.02, 0.82, 0.0))
     fork = base_bole[-1]
     stems = [
         (
@@ -349,13 +342,13 @@ def build_birch():
     for pts, rads, rx, ry in stems:
         wood.tube(pts, rads, sides=8, tile=0, tint=0.92, sway_base=0.0, sway_tip=0.40)
         # Feathery side sprays along upper half of each slender stem
-        add_leaf_cloud(leaf, pts[-1] + UP * 0.03, rx, ry, rx, rng, count=8, sway_base=0.58, tiles=(5, 6, 4), canopy_centre=canopy_center)
+        add_leaf_cloud(leaf, pts[-1] + UP * 0.03, (rx, ry, rx), rng.uniform(0, tau), 0.58)
         mid = pts[-2]
         out = Vector((mid.x, 0.0, mid.z))
         out = Vector((1.0, 0.0, 0.0)) if out.length < 1e-3 else out.normalized()
         twig = mid + out * 0.22 + UP * 0.06
         wood.tube([mid, twig], [0.012, 0.004], sides=5, tile=0, tint=0.88, sway_base=0.22, sway_tip=0.54)
-        add_leaf_cloud(leaf, twig, rx * 0.72, ry * 0.74, rx * 0.72, rng, count=5, sway_base=0.64, tiles=(6, 5, 4), canopy_centre=canopy_center)
+        add_leaf_cloud(leaf, twig, (rx * 0.72, ry * 0.74, rx * 0.72), rng.uniform(0, tau), 0.64)
 
     return wood, leaf
 
@@ -372,7 +365,6 @@ def build_pine():
     ts = (0.0, 0.16, 0.32, 0.48, 0.65, 0.82, 1.0)
     rs = (0.064, 0.054, 0.044, 0.034, 0.024, 0.015, 0.005)
     wood.tube([bole(t) for t in ts], rs, sides=8, tile=0, tint=0.64, sway_base=0.0, sway_tip=0.26)
-    canopy_center = Vector((0.0, 0.62, 0.0))
 
     # Irregular windswept spiral boughs (skip occasional bough for organic negative-space gaps!)
     for idx in range(38):
@@ -393,39 +385,10 @@ def build_pine():
             wood.tube([p0, p0.lerp(p_tip, 0.72)], [0.013, 0.005], sides=5, tile=0, tint=0.58, sway_base=0.05, sway_tip=0.35)
 
         mid = p0.lerp(p_tip, 0.64)
-        side = Vector((-dz, 0.0, dx)) * (cr_x * rng.uniform(0.84, 1.18))
-        up_v = UP * (cr_y * rng.uniform(0.86, 1.18))
-        rad_v = Vector((dx, -0.34 * taper, dz)).normalized() * (cr_x * 0.88)
-        n_top = Vector((dx * 0.42, 0.86, dz * 0.42)).normalized()
-        n_out = Vector((dx * 0.78, 0.42, dz * 0.78)).normalized()
-        n_low = Vector((dx * 0.55, -0.32, dz * 0.55)).normalized()
-        tint = 0.60 + 0.42 * frac + rng.uniform(-0.07, 0.07)
-        sway = 0.20 + 0.54 * frac
-        leaf.quad(
-            4 if frac < 0.55 else 5,
-            mid - side * 0.85 - rad_v * 0.55 + up_v * 0.45,
-            mid + side * 0.85 - rad_v * 0.55 + up_v * 0.45,
-            mid + side * 1.05 + rad_v * 0.90 - up_v * 0.45,
-            mid - side * 1.05 + rad_v * 0.90 - up_v * 0.45,
-            tint=tint * 1.04,
-            sway=sway,
-            tag=2,
-            normals=(n_top, n_top, n_out, n_out),
-        )
-        leaf.quad(
-            4 if idx % 2 == 0 else 5,
-            mid - side * 0.78 - up_v * 0.85,
-            mid + side * 0.78 - up_v * 0.85,
-            mid + side * 0.58 + up_v * 0.95,
-            mid - side * 0.58 + up_v * 0.95,
-            tint=tint * 0.92,
-            sway=sway,
-            tag=2,
-            normals=(n_low, n_low, n_top, n_top),
-        )
+        add_leaf_cloud(leaf, mid, (cr_x, cr_y, cr_x), ang, .20 + .54 * frac, 4)
 
     spire = bole(0.98)
-    add_leaf_cloud(leaf, spire + UP * 0.04, 0.14, 0.16, 0.14, rng, count=6, sway_base=0.72, tiles=(4, 5, 6), canopy_centre=canopy_center)
+    add_leaf_cloud(leaf, spire + UP * 0.04, (0.14, 0.16, 0.14), rng.uniform(0, tau), 0.72)
     return wood, leaf
 
 
@@ -468,10 +431,10 @@ def build_rock(name, seed, bed=False):
     """Rounded river cores and split, sheared bedding with narrowing fissures."""
     part = Part(name)
     uniform = random.Random(seed).uniform
-    exponent = uniform(.38, .60) if bed else uniform(.56, .92)
+    exponent = uniform(.38, .60) if bed else uniform(.43, .73)
     tilt, incline = uniform(-.12, .12), uniform(-.12, .12)
     phase, bias = uniform(0, tau), uniform(-.14, .14)
-    sides = 20 if bed else 16
+    sides = 20 if bed else 9
     angles = [(tau * (j + uniform(.06, .68)) / sides, 0) for j in range(sides)]
     if bed:
         for i in range(5):
@@ -482,7 +445,7 @@ def build_rock(name, seed, bed=False):
         angles.sort()
     profile = ([(-.35, .76), (-.21, .96), (.04, 1), (.26, .97), (.42, 1.01), (.49, .99), (.535, .90),
                 (.588, .97), (.72, .975), (.873, .944), (.962, .84), (1, .64), (.998, .28)] if bed else
-               [(-.45, .64), (-.27, .91), (-.015, .996), (.31, .98), (.59, .89), (.802, .71), (.927, .51), (1, .28)])
+               [(-.45, .64), (-.27, .91), (.12, 1), (.6, .95), (.68, .84), (.73, .93), (.93, .86), (1, .62)])
     outline = [uniform(.95, 1.05) for _ in angles]
 
     def shape(t):
@@ -503,6 +466,15 @@ def build_rock(name, seed, bed=False):
     # The outcrop's highest point coincides with the existing standable top.
     high = max(y for row in rows for x, y, z in row)
     stack(part, [[(x, y / high, z) for x, y, z in row] for row in rows], 4)
+    if not bed:
+        # Keep the split basalt shelf, rather than a smooth pebble normal.
+        flat = Part(name)
+        for face in part.faces:
+            points = [Vector(part.verts[i]) for i in face]
+            n = (points[1]-points[0]).cross(points[2]-points[0]).normalized()
+            flat.faces.append(tuple(flat.add_vert((x,z,-y), 1, 0, 0, tag=4, normal=(n.x,n.z,-n.y))
+                                    for x,y,z in points))
+        return flat
     return part
 
 
@@ -655,7 +627,7 @@ def pack_part(part, obj, ao_values):
         snz = max(-127, min(127, int(round(nz * 127.0))))
         snw = max(0, min(127, int(round(sway * 127.0))))
 
-        u, tv = part.uvs[i]
+        u, tv = part.uvs[i] if part.name in ("oak_wood", "oak_far") else (0, 0)
         u16 = max(0, min(65535, int(round(u * 65535.0))))
         v16 = max(0, min(65535, int(round(tv * 65535.0))))
 
@@ -671,7 +643,25 @@ def pack_part(part, obj, ao_values):
     for tri in mesh.loop_triangles:
         idx_list.extend((tri.vertices[0], tri.vertices[1], tri.vertices[2]))
     assert len(mesh.vertices) < 65535, f'{part.name} exceeds uint16 vertex limit ({len(mesh.vertices)})!'
-    idx_bytes = np.asarray(idx_list, dtype='<u2').tobytes()
+    # Keep one vertex stream. The optional second index run welds subpixel
+    # detail in metres, never across material or moving banner seams.
+    distant = []
+    step = {'oak_leaf': .18, 'pine_leaf': .16, 'vigil': .139, 'stele': .184,
+            'tower': .265, 'abbey': .225, 'arcade': .215, 'chalet': .25, 'pier': .235}.get(part.name)
+    if step:
+        cells = {}
+        remap = []
+        for v in mesh.vertices:
+            key = (part.tags.get(v.index, 0), *(round(t / step) for t in v.co))
+            remap.append(cells.setdefault(key, v.index))
+        seen = set()
+        for tri in mesh.loop_triangles:
+            face = tuple(remap[j] for j in tri.vertices)
+            if len(set(face)) == 3 and face not in seen:
+                seen.add(face)
+                distant.extend(face)
+        print(part.name, "distant", len(distant)//3)
+    idx_bytes = np.asarray(idx_list + distant, dtype='<u2').tobytes()
     # On a dressed block the bevel and top share positions, not normals.
     # Check the packed normals on the cap itself, excluding vertical seams.
     if part.name in ('rock_a', 'rock_b', 'bed', 'column', 'ruin', 'pier', 'arcade', 'altar'):
@@ -704,83 +694,89 @@ block(ruin, -1, 1, 1, 1, .06, random.Random(961))
 ring = build_ring()
 
 arch_parts = build_architecture(Part)
+flutes(next(part for part in arch_parts if part.name == "stele"))
 
 all_parts = [
     oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l,
     rock_a, rock_b, column, ruin, ring, oak_far, bed, arch,
-    *arch_parts,
+    *arch_parts, vigil(Part),
     *quarry(Part),
 ]
-buffer_views = []
-accessors = []
-primitives = []
-names = []
-blob = bytearray()
+def pack(name, parts):
+    buffer_views = []
+    accessors = []
+    primitives = []
+    names = []
+    blob = bytearray()
 
 
-def pad4():
-    while len(blob) % 4 != 0:
-        blob.append(0)
+    def pad4():
+        while len(blob) % 4 != 0:
+            blob.append(0)
 
 
-for part in all_parts:
-    obj = part.to_object()
-    ao_vals = None if part.alpha else bake_ao_for_object(obj, part.ao_distance)
-    vb, ib, v_count, i_count = pack_part(part, obj, ao_vals)
-    obj.hide_render = True  # Do not let other kit pieces darken a later AO bake.
-    if part.norm_scale is not None:
-        xs = [v.co.x / part.norm_scale[0] for v in obj.data.vertices]
-        ys = [v.co.z / part.norm_scale[1] for v in obj.data.vertices]
-        zs = [-v.co.y / part.norm_scale[2] for v in obj.data.vertices]
-        print(f'{part.name:14s} verts={v_count:5d} tris={i_count // 3:5d}  norm=x[{min(xs):+.2f},{max(xs):+.2f}] y[{min(ys):+.2f},{max(ys):+.2f}] z[{min(zs):+.2f},{max(zs):+.2f}]')
-    else:
-        print(f'{part.name:14s} verts={v_count:5d} tris={i_count // 3:5d}')
+    for part in parts:
+        obj = part.to_object()
+        ao_vals = None if part.alpha else bake_ao_for_object(obj, part.ao_distance)
+        vb, ib, v_count, i_count = pack_part(part, obj, ao_vals)
+        obj.hide_render = True  # Do not let other kit pieces darken a later AO bake.
+        if part.norm_scale is not None:
+            xs = [v.co.x / part.norm_scale[0] for v in obj.data.vertices]
+            ys = [v.co.z / part.norm_scale[1] for v in obj.data.vertices]
+            zs = [-v.co.y / part.norm_scale[2] for v in obj.data.vertices]
+            print(f'{part.name:14s} verts={v_count:5d} tris={i_count // 3:5d}  norm=x[{min(xs):+.2f},{max(xs):+.2f}] y[{min(ys):+.2f},{max(ys):+.2f}] z[{min(zs):+.2f},{max(zs):+.2f}]')
+        else:
+            print(f'{part.name:14s} verts={v_count:5d} tris={i_count // 3:5d}')
+
+        pad4()
+        v_off = len(blob)
+        blob += vb
+        v_bv = len(buffer_views)
+        buffer_views.append({'buffer': 0, 'byteOffset': v_off, 'byteLength': len(vb), 'byteStride': 20})
+
+        pad4()
+        i_off = len(blob)
+        blob += ib
+        i_bv = len(buffer_views)
+        buffer_views.append({'buffer': 0, 'byteOffset': i_off, 'byteLength': len(ib)})
+
+        pos_acc = len(accessors)
+        accessors.append({'bufferView': v_bv, 'componentType': 5122, 'count': v_count, 'type': 'VEC4'})
+        idx_acc = len(accessors)
+        accessors.append({'bufferView': i_bv, 'componentType': 5123, 'count': i_count, 'type': 'SCALAR'})
+
+        primitives.append({'attributes': {'POSITION': pos_acc}, 'indices': idx_acc})
+        names.append(part.name)
 
     pad4()
-    v_off = len(blob)
-    blob += vb
-    v_bv = len(buffer_views)
-    buffer_views.append({'buffer': 0, 'byteOffset': v_off, 'byteLength': len(vb), 'byteStride': 20})
+    gltf = {
+        'asset': {'version': '2.0', 'generator': 'signal-grove.py'},
+        'extensionsUsed': ['KHR_mesh_quantization'],
+        'buffers': [{'byteLength': len(blob)}],
+        'bufferViews': buffer_views,
+        'accessors': accessors,
+        'meshes': [{'primitives': primitives}],
+        'extras': {'names': names},
+    }
 
-    pad4()
-    i_off = len(blob)
-    blob += ib
-    i_bv = len(buffer_views)
-    buffer_views.append({'buffer': 0, 'byteOffset': i_off, 'byteLength': len(ib)})
+    json_bytes = json.dumps(gltf, separators=(',', ':')).encode('utf-8')
+    while len(json_bytes) % 4 != 0:
+        json_bytes += b' '
 
-    pos_acc = len(accessors)
-    accessors.append({'bufferView': v_bv, 'componentType': 5122, 'count': v_count, 'type': 'VEC4'})
-    idx_acc = len(accessors)
-    accessors.append({'bufferView': i_bv, 'componentType': 5123, 'count': i_count, 'type': 'SCALAR'})
+    total = 12 + 8 + len(json_bytes) + 8 + len(blob)
+    glb = (
+        struct.pack('<III', 0x46546C67, 2, total)
+        + struct.pack('<II', len(json_bytes), 0x4E4F534A)
+        + json_bytes
+        + struct.pack('<II', len(blob), 0x004E4942)
+        + bytes(blob)
+    )
 
-    primitives.append({'attributes': {'POSITION': pos_acc}, 'indices': idx_acc})
-    names.append(part.name)
+    gz = zlib.compress(glb, level=9, wbits=31)
+    dest = Path('apps/signal/src/bin') / (name + '.bin')
+    dest.write_bytes(gz)
+    print(f'{name} parcel bytes: {len(gz)}')
 
-pad4()
-gltf = {
-    'asset': {'version': '2.0', 'generator': 'signal-grove.py'},
-    'extensionsUsed': ['KHR_mesh_quantization'],
-    'buffers': [{'byteLength': len(blob)}],
-    'bufferViews': buffer_views,
-    'accessors': accessors,
-    'meshes': [{'primitives': primitives}],
-    'extras': {'names': names},
-}
-
-json_bytes = json.dumps(gltf, separators=(',', ':')).encode('utf-8')
-while len(json_bytes) % 4 != 0:
-    json_bytes += b' '
-
-total = 12 + 8 + len(json_bytes) + 8 + len(blob)
-glb = (
-    struct.pack('<III', 0x46546C67, 2, total)
-    + struct.pack('<II', len(json_bytes), 0x4E4F534A)
-    + json_bytes
-    + struct.pack('<II', len(blob), 0x004E4942)
-    + bytes(blob)
-)
-
-gz = zlib.compress(glb, level=9, wbits=31)
-dest = Path('apps/signal/src/bin/grove.bin')
-dest.write_bytes(gz)
-print(f'Grove parcel bytes: {len(gz)}')
+shrine = {'altar','stele','lantern','vigil','tower'}
+pack('grove', [p for p in all_parts if p.name not in shrine])
+pack('sanctuary', [p for p in all_parts if p.name in shrine])

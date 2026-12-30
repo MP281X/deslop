@@ -1,4 +1,4 @@
-// Decodes the Blender-authored procedural world kit (grove.bin) into GPU buffers.
+// Decodes the Blender-authored procedural world kit into GPU buffers.
 import {Array, Effect, Function, MutableHashMap, Option, Schema, pipe} from 'effect'
 
 import {Held} from './meter.ts'
@@ -18,7 +18,13 @@ const GroveDocument = Schema.fromJsonString(
 type GrovePart = {
 	readonly count: number
 	readonly destroy: () => void
-	readonly draw: (pass: GPURenderPassEncoder, instances: GPUBuffer, instanceCount: number, first: number) => void
+	readonly draw: (
+		pass: GPURenderPassEncoder,
+		instances: GPUBuffer,
+		instanceCount: number,
+		first: number,
+		...band: [] | [near: number]
+	) => void
 }
 
 const EMPTY_PART: GrovePart = {count: 0, destroy: Function.constVoid, draw: Function.constVoid}
@@ -56,12 +62,17 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 				vertices.destroy()
 				indices.destroy()
 			},
-			draw(pass, instances, instanceCount, first) {
+			draw(pass, instances, instanceCount, first, near = instanceCount) {
 				if (instanceCount <= 0) return
 				pass.setVertexBuffer(0, vertices)
 				pass.setVertexBuffer(1, instances)
 				pass.setIndexBuffer(indices, 'uint16')
-				pass.drawIndexed(part.count, instanceCount, 0, 0, first)
+				// KHR index accessor covers the full mesh. A second run in its
+				// view shares those vertices for the outer prop band.
+				const far = part.indices.byteLength / 2 - part.count
+				const full = far > 0 ? near : instanceCount
+				if (full > 0) pass.drawIndexed(part.count, full, 0, 0, first)
+				if (full < instanceCount) pass.drawIndexed(far, instanceCount - full, part.count, 0, first + full)
 			}
 		}
 		MutableHashMap.set(uploaded, part.name, built)
@@ -105,7 +116,8 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		stele: get('stele'),
 		strata: get('strata'),
 		talus: get('talus'),
-		tower: get('tower')
+		tower: get('tower'),
+		vigil: get('vigil')
 	}
 }
 

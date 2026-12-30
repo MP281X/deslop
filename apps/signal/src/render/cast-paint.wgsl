@@ -155,7 +155,7 @@ struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:v
 fn fire(i:Pane)->vec3f{
  return lantern(through(i.uv,i.e,i.front,i.side,i.time),i.w,i.uv);
 }
-@fragment fn paneFire(i:Pane)->Sheet{return castSheet(i.w,i.front,vec4f(fire(i),.18),true,1.);}
+@fragment fn paneFire(i:Pane)->Sheet{return castSheet(i.w,i.front,vec4f(fire(i),.18),false,1.);}
 @fragment fn echoPane(i:Pane)->@location(0) vec4f{return vec4f(fire(i),1.);}
 // A single dye over the obstruction, without screen-door coverage.
 @vertex fn hiddenBody(@location(0) p:vec3f)->@builtin(position) vec4f{
@@ -172,12 +172,11 @@ fn fire(i:Pane)->vec3f{
  if(i.fade>=1.){discard;}
  let m=i.k.x&255u;
  let cloak=m==2u||m==9u;
- let accent=cloak||m==19u||m==21u||m==28u||m==30u;
  // Only clean cloak dye stays accented in Ink; the ragged hem and stains stay monochrome.
  let rim=((i.k.x>>8u)&255u)==1u;
  let clean=select((1.-smoothstep(.44,.56,a.a))*(1.-smoothstep(.15,.45,a.b)),0.,rim);
  let dye=mix(colour,vec4f(PAPER,0.),i.fade);
- return castSheet(i.w,normalize(i.n),dye,accent,select(1.,clean,cloak));
+ return castSheet(i.w,normalize(i.n),dye,cloak,clean);
 }
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i,textureSample(art,artSampler,i.uv)).rgb,1.);}
 fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u],p),dot(bones[b*3u+2u],p));}
@@ -203,5 +202,5 @@ fn cloth(i:Band)->vec3f{
  let lip=pencil(u*128.,(1.-abs(s))/max(.001,fwidth(s)),distance(i.w,frame.eye.xyz),seed,.94);
  return mix(gouache(base,face,i.w),GRAPHITE,lip);
 }
-@fragment fn ribbonInk(i:Band)->Sheet{return castSheet(i.w,i.n,vec4f(cloth(i),.76),true,1.);}
+@fragment fn ribbonInk(i:Band)->Sheet{return castSheet(i.w,i.n,vec4f(cloth(i),.76),false,1.);}
 @fragment fn echoBand(i:Band)->@location(0) vec4f{return vec4f(cloth(i),1.);}

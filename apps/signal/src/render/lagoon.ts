@@ -14,7 +14,9 @@ import sketchbook from './sketchbook.wgsl?raw'
 
 import groveParcel from '#bin/grove.bin?url'
 import parcel from '#bin/lagoon.bin?url'
+import sanctuary from '#bin/sanctuary.bin?url'
 import book from '#bin/sketchbook.bin?url'
+import stratus from '#bin/stratus.bin?url'
 import {shape} from '#paint/outdoors.ts'
 import {readLagoon} from '#rules/lagoon.ts'
 import {loadParcel} from '#stretch/loader.ts'
@@ -116,7 +118,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			{binding: 0, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 1, buffer: {}, visibility: GPUShaderStage.FRAGMENT + GPUShaderStage.VERTEX},
 			{binding: 2, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 3, sampler: {}, visibility: GPUShaderStage.FRAGMENT}
+			{binding: 3, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 4, texture: {}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
 	const plotLayout = device.createBindGroupLayout({
@@ -134,7 +137,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		]
 	})
 	const bright = device.createBindGroupLayout({
-		entries: [{binding: 0, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
+		entries: Array.makeBy(2, binding => ({binding, texture: {}, visibility: GPUShaderStage.FRAGMENT}))
 	})
 	const shader = worldShader(device, 'Signal landscape', `${lagoon}\n${hills}\n${sketchbook}`)
 	const pipeline = Effect.fnUntraced(function* (vertex: string, fragment: string) {
@@ -194,6 +197,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	const [
 		asset,
 		groveParts,
+		skyPlate,
 		land,
 		plates,
 		wild,
@@ -213,7 +217,11 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	] = yield* Effect.all(
 		[
 			Effect.flatMap(loadParcel(parcel), readLagoon),
-			Effect.flatMap(loadParcel(groveParcel), readGrove),
+			Effect.all(
+				Array.map([groveParcel, sanctuary], url => Effect.flatMap(loadParcel(url), readGrove)),
+				{concurrency: 'unbounded'}
+			),
+			loadParcel(stratus),
 			Effect.all(
 				{
 					blade: pipeline('blade', 'tuft'),
@@ -237,7 +245,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 					droplets: pipeline('droplets', 'droplet'),
 					fallsSpray: pipeline('fallsMist', 'fallsSpray'),
 					hill: pipeline('hillShade', 'depthOnly'),
-					propLeafShade: pipeline('propLeafShade', 'crownGaps'),
+					propLeafShade: pipeline('propLeafShade', 'depthOnly'),
 					propSolidShade: pipeline('propSolidShade', 'depthOnly')
 				},
 				{concurrency: 'unbounded'}
@@ -271,7 +279,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		],
 		{concurrency: 'unbounded'}
 	)
-	const grove = uploadGrove(device, groveParts)
+	const grove = uploadGrove(device, Array.flatten(groveParts))
 	const close = {cove: true}
 	const uploadSheet = Effect.fnUntraced(function* (image: Blob) {
 		const chain = yield* mipChain(image)
@@ -288,6 +296,13 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		})
 		return atlas
 	})
+	const clouds = device.createTexture({
+		format: 'r8unorm',
+		label: Held.Atlas,
+		size: [4096, 652],
+		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
+	})
+	device.queue.writeTexture({texture: clouds}, skyPlate, {bytesPerRow: 4096}, [4096, 652])
 	const nib = brushwork(device, plates.levels)
 	const [atlas, strokes] = yield* Effect.all([uploadSheet(new Blob([asset.image])), uploadSheet(plates.atlas)], {
 		concurrency: 'unbounded'
@@ -310,7 +325,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			{binding: 0, resource: atlas.createView()},
 			{binding: 1, resource: {buffer: tracks}},
 			{binding: 2, resource: strokes.createView()},
-			{binding: 3, resource: device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'})}
+			{binding: 3, resource: device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'})},
+			{binding: 4, resource: clouds.createView()}
 		],
 		layout
 	})
@@ -355,7 +371,13 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			usage: GPUTextureUsage.RENDER_ATTACHMENT
 		})
 		const glow = target('rgba8unorm', 4)
-		const source = device.createBindGroup({entries: [{binding: 0, resource: paper.createView()}], layout: bright})
+		const source = device.createBindGroup({
+			entries: [
+				{binding: 0, resource: paper.createView()},
+				{binding: 1, resource: contour.createView()}
+			],
+			layout: bright
+		})
 		const pages = [paper, contour, depth, glow, details, range, dye]
 		const group = device.createBindGroup({
 			entries: Array.map([paper, contour, glow, details, range, nib.texture, dye], (texture, index) => ({
@@ -409,7 +431,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			})
 			stream.destroy()
 			grove.destroy()
-			for (const item of [terrain, cards, curtain, atlas, strokes, nib.texture, tracks, edges]) item.destroy()
+			for (const item of [terrain, cards, curtain, atlas, strokes, clouds, nib.texture, tracks, edges]) item.destroy()
 		},
 		mirror(pass) {
 			pass.setBindGroup(1, bind)
@@ -467,10 +489,8 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			engine.cast.reveal(pass)
 			engine.cast.lines(pass)
 			pass.setBindGroup(1, bind)
-			if (close.cove) {
-				pass.setPipeline(mist)
-				pass.draw(4, 27 + 144)
-			}
+			pass.setPipeline(mist)
+			pass.draw(4, close.cove ? 171 : 144, 0, close.cove ? 0 : 27)
 			stream.spray(pass, wild.fallsSpray)
 			pass.setPipeline(wild.droplets)
 			pass.draw(4, 32 * environment.contacts.length)

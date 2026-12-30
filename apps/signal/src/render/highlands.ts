@@ -162,7 +162,7 @@ class GuidingWind {
 		this.key = local.key
 		this.cleared = cleared
 		const radius = cleared ? (journey.time - this.since) * 12 : -1
-		journey.frame.set([local.x, local.z, radius, local.key >= 0 && radius < 35 ? 1 : 0], 84)
+		journey.frame.set([local.x, local.z, radius, local.key >= 0 ? 1 : 0], 84)
 		this.visible = closest.d < Infinity && closest.d > 9 && larger(Math.abs(heroX), Math.abs(heroZ)) > 29
 		if (this.visible) {
 			const dx = (closest.x - heroX) / closest.d
@@ -896,7 +896,7 @@ export function highlands(
 			// hidden fragments before terrain or building paint runs.
 			if (Array.some(masonry, part => part.bucket.total >= 256)) {
 				pass.setPipeline(programs.propDepth)
-				for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.total, 0)
+				for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.total, 0, part.bucket.near)
 			}
 			pass.setIndexBuffer(order, 'uint16')
 			drawTiles(pass, programs.earth, Array.sort(terrain, byDistance), 0)
@@ -908,7 +908,7 @@ export function highlands(
 			}
 
 			pass.setPipeline(programs.propSolid)
-			for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.total, 0)
+			for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.total, 0, part.bucket.near)
 			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near, 0)
 			grove.oakFar.draw(pass, buckets.oak.buffer, buckets.oak.total - buckets.oak.near, buckets.oak.near)
 			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
@@ -930,10 +930,10 @@ export function highlands(
 			pass.setVertexBuffer(0, buckets.ring.buffer)
 			pass.draw(28 * 5 * 6 * 2, buckets.ring.total)
 			pass.setPipeline(programs.propLeaf)
-			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total, 0)
+			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total, 0, buckets.oak.near)
 			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
 			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total, 0)
-			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total, 0)
+			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total, 0, buckets.pine.near)
 
 			pass.setIndexBuffer(order, 'uint16')
 			pass.setPipeline(programs.crown)
