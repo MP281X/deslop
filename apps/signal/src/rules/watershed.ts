@@ -456,7 +456,7 @@ export class Watershed {
 						return Array.every([-5, 5], dx =>
 							Array.every([-5, 5], dz => {
 								const q = this.raw(a + dx, b + dz)
-								return Math.abs(p.bed - q.bed) < (k < 4 ? 3 : 8) && q.bed > q.water + 0.18 && p.bed > q.water + 0.42
+								return Math.abs(p.bed - q.bed) < (k < 13 ? 3 : 8) && q.bed > q.water + 0.18 && p.bed > q.water + 0.42
 							})
 						)
 							? Option.some({x: u, y: p.bed, z: v})
@@ -485,9 +485,15 @@ export class Watershed {
 	}
 	private gradeStation(x: number, z: number, node: ReturnType<typeof sample>) {
 		const station = this.station(Math.floor(x / FIELD), Math.floor(z / FIELD))
-		if (Predicate.isNotUndefined(station) && node.bed > node.water + 0.12) {
+		if (Predicate.isNotUndefined(station)) {
 			const r = exactHypot(x - station.x, z - station.z)
-			if (r < 9) return lerp(station.y, node.bed, smooth(r, 5.6, 9))
+			if (r < 9) {
+				// Fade fill on the bank, not at a binary wet/dry boundary.
+				// Cap the cut too: a lookout must not shear a mountain in half.
+				const freeboard = larger(0, node.bed - node.water - 0.12)
+				const lift = clamp(station.y - node.bed, -smaller(freeboard, 4), smaller(freeboard, 4))
+				return node.bed + lift * (1 - smooth(r, 4.9, 9))
+			}
 		}
 		return node.bed
 	}

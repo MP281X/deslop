@@ -162,13 +162,16 @@ export function escarpment(land: Watershed, plot: Plot) {
 // landing when there is headroom above the corresponding walkable top.
 export function cliffRing(land: Watershed, pieces: readonly Feature[], walls: readonly Solid[]) {
 	const way = new Way()
+	const cut = new Cut()
 	return Array.findFirst(pieces, item => {
 		if (item.solid.name !== 'cantilever' || item.solid.half.z < 1.6) return Option.none<IronRing>()
 		const out = item.solid.axes[2]
 		const to = new Vec().sum(item.solid.centre, out, 0.37 * item.solid.half.z)
 		to.y = item.solid.y1
-		const at = new Vec().sum(item.solid.centre, out, 0.93 * item.solid.half.z)
-		at.y = item.solid.y1 + 0.26
+		const at = new Vec().sum(item.solid.centre, out, 0.88 * item.solid.half.z)
+		at.y = item.solid.y1 + 0.36
+		const approach = new Vec().sum(at, out, 3.8)
+		if (land.read(approach.x, approach.z, 'bed') >= at.y || !land.clears(at, approach, 0)) return Option.none()
 		if (
 			item.solid.away(to.x, to.z, way).d > -0.55 ||
 			land.read(to.x, to.z, 'bed') > to.y - 0.2 ||
@@ -183,7 +186,7 @@ export function cliffRing(land: Watershed, pieces: readonly Feature[], walls: re
 				wall =>
 					wall.y1 > to.y + 0.01 &&
 					wall.y0 < to.y + 2.2 &&
-					(wall.beside(to.x, to.z, 0.55) || wall.beside(at.x, at.z, 0.45))
+					(wall.beside(to.x, to.z, 0.55) || wall.beside(at.x, at.z, 0.45) || cut.through(wall, at, approach, 0.22))
 			)
 		) {
 			return Option.none()

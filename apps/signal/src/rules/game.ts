@@ -22,10 +22,11 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x62_7b_51_e8] as const
+const RULES = [0x6f_6a_76_93, 0x62_7b_51_eb] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace) and minimum major-district garrison.
 const COURT = 12.6
+// The minimum garrison belongs to one court, not to the world pool.
 const DISTRICT_MIN = 8
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
@@ -572,7 +573,19 @@ export class Game {
 		return pipe(
 			this.place(view, slot, {...AID, peaceful: true}),
 			Option.orElse(() => this.place(calm, slot, {...NEARBY, peaceful: true})),
-			Option.orElse(() => this.place(this.land.start.hero, slot, NEARBY))
+			// Tiled patrols can cover both the old 25 m refuge ring and
+			// the last calm point. Search beyond the leash before leaving
+			// the district; never send a highland wipe back to the Lagoon.
+			Option.orElse(() =>
+				Option.isSome(this.land.country)
+					? this.place(view, slot, {max: 65, min: AID.max, peaceful: true})
+					: Option.none()
+			),
+			Option.orElse(() =>
+				Option.isSome(this.land.country)
+					? this.safeSpot(slot, view, calm)
+					: this.place(this.land.start.hero, slot, NEARBY)
+			)
 		)
 	}
 
@@ -771,7 +784,7 @@ export class Game {
 	}
 
 	private postDistrict(fight: Encounter, site: Site, players: Game['here']) {
-		const count = clamp(DISTRICT_MIN + Math.floor(site.seed * 3), DISTRICT_MIN, ENEMIES)
+		const count = DISTRICT_MIN + Math.floor(site.seed * 3)
 		const step = site.seed < 0.5 ? 1 : 3
 		Array.forEach(this.districtSpots(site, fight.at, count, players), (spot, index) => {
 			this.claimSlot(slot => {

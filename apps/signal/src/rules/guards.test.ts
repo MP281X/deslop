@@ -64,9 +64,9 @@ function assertClearOfBuildingsAndOverlap(
 }
 
 describe('major district garrisons and wire capacity', () => {
-	it('raises ENEMIES to 10 and round-trips wire locks and hooks across every enemy slot', () => {
-		assert.strictEqual(ENEMIES, 10)
-		assert.strictEqual(ACTORS, FRIENDS + 10)
+	it('keeps capacity for overlapping garrisons and round-trips wire locks and hooks across every enemy slot', () => {
+		assert.isAtLeast(ENEMIES, 20)
+		assert.strictEqual(ACTORS, FRIENDS + ENEMIES)
 		assert.isBelow(ACTORS, RINGS)
 
 		const sent = new ActorInput()
@@ -106,7 +106,7 @@ describe('major district garrisons and wire capacity', () => {
 		sent.who = ACTORS
 		assert.isFalse(isGesture(sent.gesture))
 
-		// Journal + Replica replay lock changes on the highest enemy slot (FRIENDS + 9).
+		// Journal + Replica replay lock changes on the highest enemy slot.
 		const land = createTestLand()
 		const game = new Game(land)
 		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
@@ -183,6 +183,32 @@ describe('major district garrisons and wire capacity', () => {
 				}
 			}
 		}
+	})
+
+	it('musters both neighbouring districts and still keeps a distant shrine defended', () => {
+		const country = new Country(Function.constant(1), 42_046)
+		const land = country.land(createTestLand())
+		const a = country.map.district(1, 2)
+		const b = country.map.district(1, 3)
+		assert.isDefined(a)
+		assert.isDefined(b)
+		const [shrine] = findSitesByKind(country, ['shrine'])
+		assert.isDefined(shrine)
+		const game = new Game(land)
+		assert.isTrue(game.join(0, Option.some({...b.at, z: b.z - 13})))
+		assert.isTrue(game.join(1, Option.some(approachFor(land, shrine))))
+		game.encounter()
+		const slots = activeFoes(game)
+		for (const site of [a, b]) {
+			assert.isAtLeast(
+				Array.countBy(slots, slot => game.m.grounds[slot] === site.key),
+				8
+			)
+		}
+		assert.strictEqual(
+			Array.countBy(slots, slot => game.m.grounds[slot] === shrine.key),
+			1
+		)
 	})
 
 	it('keeps shrines as solo trials and non-site wild camps as single enemies', () => {
@@ -330,6 +356,7 @@ describe('major district garrisons and wire capacity', () => {
 		forRange(0, AID.wipe, () => {
 			wipe.step(asked)
 		})
+		assert.isAtMost(exactHypot(wipeHero.place.x - town.x, wipeHero.place.z - town.z), 72)
 		const raised = activeFoes(wipe)
 		for (const slot of raised) assert.isFalse(wipe.v[slot]?.dead)
 		assertClearOfBuildingsAndOverlap(land, wipe, raised, {minGap: 1.05})

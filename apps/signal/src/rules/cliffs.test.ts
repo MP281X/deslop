@@ -50,6 +50,7 @@ it('matches broken rock rims, open undersides, landing heights and road clearanc
 			}
 			Option.map(field.ledge, ring => {
 				assert.closeTo(land.floor(ring.to.x, ring.to.z, ring.to.y), ring.to.y, 0.001)
+				assert.closeTo(land.floor(ring.at.x, ring.at.z, ring.to.y), ring.to.y, 0.001)
 				assert.isBelow(land.ground(ring.at.x, ring.at.z), ring.at.y)
 				counts.caps += 1
 			})

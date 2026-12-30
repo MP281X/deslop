@@ -6,10 +6,13 @@ import {clamp} from './math.ts'
 import type {Tape} from './tape.ts'
 
 const BYTE = 256
-const SHORT = 65_536
+// A 32-bit gesture: five lock bits, four verb bits, fifteen direction
+// bits and eight hold/target bits. A full-turn error stays below 0.006°.
+const TURN = 32_768
 export const HZ = 120
 export const FRIENDS = 32
-export const ENEMIES = 10
+// Two overlapping garrisons plus four nearby solo trials/watchposts.
+export const ENEMIES = 24
 // Cloaks that are told apart at a glance.
 export const COLOURS = 8
 // Steps between two packets, and steps a packet repeats: a lost one is made up for by the next.
@@ -21,7 +24,7 @@ export const ACTORS = FRIENDS + ENEMIES
 // From here on the last byte of a hook is an iron ring, below it somebody's slot.
 export const RINGS = 64
 // A gesture is the lock, the word, the way and how long it was held, from the highest bits to the lowest.
-const FLAGS = SHORT * BYTE
+const FLAGS = TURN * BYTE
 const LOCK = FLAGS * 16
 
 // How far the stick leans when he is to run: past its edge.
@@ -155,7 +158,10 @@ export class ActorInput {
 	}
 
 	private get press() {
-		return unsigned(Number.round(shortAngle(this.way), 0), SHORT) * BYTE + clamp(Number.round(this.held / 4, 0), 0, 255)
+		return (
+			unsigned(Number.round(shortAngle(this.way) * (16_383 / 32_767), 0), TURN) * BYTE +
+			clamp(Number.round(this.held / 4, 0), 0, 255)
+		)
 	}
 
 	steer(stick: number) {
@@ -174,7 +180,7 @@ export class ActorInput {
 		this.lock = lock > 0 ? Number.decrement(FRIENDS) + lock : -1
 		this.word = word <= Word.Guard ? word : 0
 		this.who = word === Word.Hook ? targetOf(gesture) : -1
-		this.way = fromShortAngle(signed(Math.floor(gesture / BYTE) % SHORT, SHORT))
+		this.way = (signed(Math.floor(gesture / BYTE) % TURN, TURN) * Math.PI) / 16_383
 		this.held = (gesture % BYTE) * 4
 	}
 }

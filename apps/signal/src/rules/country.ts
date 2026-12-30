@@ -304,32 +304,46 @@ function watchpost(
 	seed: number,
 	free: (u: number, v: number, r: number) => boolean
 ) {
-	const post = land.station(i, j)
-	if (Predicate.isUndefined(post) || !free(post.x, post.z, 3) || !clear(land, post.x, post.z, 1.4)) return Option.none()
-	return Array.findFirst(Array.range(0, 11), k => {
-		const angle = seed * 6.28 + (k * Math.PI) / 6
-		const x = post.x + 4.15 * exactCos(angle)
-		const z = post.z + 4.15 * exactSin(angle)
-		if (distanceToRoad(roads, x, z) < 3.15 || !free(x, z, 1.6) || !clear(land, x, z, 1.3)) return Option.none()
-		const y = land.read(x, z, 'bed')
-		const solid = makeBox({a: angle, hx: 1.04, hz: 1.04, name: 'stele', x, y0: y - 0.38, y1: y + 6.6 + seed * 4.4, z})
-		if (
-			!Array.every(
-				solid.outline,
-				p => land.read(p.x, p.z, 'bed') >= solid.y0 && land.read(p.x, p.z, 'bed') > land.read(p.x, p.z, 'water') + 0.15
-			)
-		) {
-			return Option.none()
-		}
-		return Option.some({
-			feature: {ring: Option.none<IronRing>(), seed, solid},
-			fight: {
-				at: {x: post.x, y: land.read(post.x, post.z, 'bed'), yaw: angle, z: post.z},
-				kind: Math.floor(scatter(i, j, land.seed + 4) * 4),
-				radius: 14,
-				sand: false,
-				stays: true
+	const shelf = land.station(i, j)
+	if (Predicate.isUndefined(shelf)) return Option.none()
+	// A later pass may have cut through the chosen shelf. Try its
+	// shoulders on the final bed before abandoning this stretch.
+	return Array.findFirst(Array.range(0, 20), nth => {
+		const post =
+			nth === 0
+				? shelf
+				: {
+						x: i * FIELD + 10 + scatter(i, j, land.seed + 370 + nth) * 20,
+						z: j * FIELD + 10 + scatter(i, j, land.seed + 410 + nth) * 20
+					}
+		if (!free(post.x, post.z, 3) || !clear(land, post.x, post.z, 1.4)) return Option.none()
+		return Array.findFirst(Array.range(0, 23), k => {
+			const angle = seed * 6.28 + (k * Math.PI) / 6
+			const radius = k < 12 ? 3.7 : 2.9
+			const x = post.x + radius * exactCos(angle)
+			const z = post.z + radius * exactSin(angle)
+			if (distanceToRoad(roads, x, z) < 3.15 || !free(x, z, 1.6) || !clear(land, x, z, 1.3)) return Option.none()
+			const y = land.read(x, z, 'bed')
+			const solid = makeBox({a: angle, hx: 1.04, hz: 1.04, name: 'stele', x, y0: y - 0.38, y1: y + 6.6 + seed * 4.4, z})
+			if (
+				!Array.every(
+					solid.outline,
+					p =>
+						land.read(p.x, p.z, 'bed') >= solid.y0 && land.read(p.x, p.z, 'bed') > land.read(p.x, p.z, 'water') + 0.15
+				)
+			) {
+				return Option.none()
 			}
+			return Option.some({
+				feature: {ring: Option.none<IronRing>(), seed, solid},
+				fight: {
+					at: {x: post.x, y: land.read(post.x, post.z, 'bed'), yaw: angle, z: post.z},
+					kind: Math.floor(scatter(i, j, land.seed + 4) * 4),
+					radius: 14,
+					sand: false,
+					stays: true
+				}
+			})
 		})
 	})
 }
@@ -589,9 +603,12 @@ export class Country {
 	start(random: number, accept: (at: SpawnPoint) => boolean) {
 		// Pick a landmark first, then survey its approach. Sampling the
 		// whole world first biases the opening towards empty, flat ground.
-		return Array.findFirst(Array.range(0, 63), k => {
-			const i = Math.floor(scatter(random, k, 17) * 26) - 13
-			const j = Math.floor(scatter(random, k, 23) * 26) - 13
+		// Expand beyond the opening region if the nearest approaches
+		// are occupied. The second survey still requires a visible site.
+		return Array.findFirst(Array.range(0, 255), k => {
+			const span = k < 64 ? 13 : 64
+			const i = Math.floor(scatter(random, k, 17) * 2 * span) - span
+			const j = Math.floor(scatter(random, k, 23) * 2 * span) - span
 			const site = this.map.district(i, j)
 			if (Predicate.isUndefined(site)) return Option.none()
 			return Array.findFirst(Array.range(0, 31), n => {

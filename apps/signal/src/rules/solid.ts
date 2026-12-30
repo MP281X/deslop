@@ -457,8 +457,33 @@ export class Sunk {
 				if (Math.abs(start - end) < 1e-3) this.share = 0.5
 			}
 		}
-		if (this.depth > 0 && !this.cut.through(solid, a, b)) this.depth = 0
+		// The remaining separating axes are perpendicular to the segment
+		// and to a vertical seam or a rim edge. A diagonal can miss a
+		// clipped corner even when every face projection overlaps.
+		if (this.depth < 0) return this
+		this.bedRib(solid, solid.axes[1], a, b)
+		for (const edge of solid.outline) {
+			if (this.depth < 0) break
+			this.bedRib(solid, this.end.put(-edge.nz, 0, edge.nx), a, b)
+		}
 		return this
+	}
+
+	private bedRib(solid: Solid, edge: Vec, a: Vec, b: Vec) {
+		this.axis.cross(edge, this.run)
+		if (this.axis.length() < 1e-8) return
+		this.axis.unit()
+		const extent = solid.half.y * Math.abs(this.axis.y)
+		const bounds = {high: -Infinity, low: Infinity}
+		for (const corner of solid.outline) {
+			const d = (corner.x - a.x) * this.axis.x + (corner.z - a.z) * this.axis.z - this.start.y * this.axis.y
+			bounds.high = larger(bounds.high, d + extent)
+			bounds.low = smaller(bounds.low, d - extent)
+		}
+		if (smaller(bounds.high, -bounds.low) >= this.depth) return
+		this.depth = smaller(bounds.high, -bounds.low)
+		this.normal.scaled(this.axis, bounds.high < -bounds.low ? 1 : -1)
+		this.share = this.cut.through(solid, a, b) ? (this.cut.from + this.cut.to) / 2 : 0.5
 	}
 
 	private face(axis: Vec, half: number) {

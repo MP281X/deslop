@@ -813,7 +813,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 					})
 					if (near) {
 						Option.map(field.ledge, ring =>
-							buckets.ring.add([ring.at.x, ring.at.y, ring.at.z, 7, 1, 1, 1, 0, ring.out.z, -ring.out.x, 0, 0], {near})
+							buckets.ring.add([ring.at.x, ring.at.y, ring.at.z, 7, 1, 1, 1, 0, ring.out.x, ring.out.z, 0, 0], {near})
 						)
 					}
 				}
