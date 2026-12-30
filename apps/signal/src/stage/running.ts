@@ -4,6 +4,7 @@ import {Effect} from 'effect'
 
 import {Actors} from './actors.ts'
 
+import {Atlas} from '#atlas/atlas.ts'
 import {Camera} from '#hands/camera.ts'
 import {Hands, makeBrushes} from '#hands/hands.ts'
 import type {Roster} from '#lobby/client.ts'
@@ -15,6 +16,7 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	readonly canvas: HTMLCanvasElement
 	readonly engine: Engine
 	readonly land: Land
+	readonly parcel: ArrayBuffer
 	readonly rename: (name: string) => void
 	readonly roster: () => Option.Option<Roster>
 	readonly run: (effect: Effect.Effect<void>) => void
@@ -29,12 +31,14 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	const camera = new Camera(options.land)
 	camera.reset(options.land.start.hero, {shoulder: true})
 	const brushes = yield* makeBrushes(options.engine.device, options.engine.glass)
+	const signal = yield* Effect.abortSignal
 	return {
 		actors: new Actors(options.engine.cast),
+		atlas: new Atlas(() => hands.lockMouse(), options.parcel, signal),
 		brushes,
 		camera,
 		hands,
-		sheet: new Sheet(options.canvas, yield* Effect.abortSignal, {
+		sheet: new Sheet(options.canvas, signal, {
 			release: () => {
 				hands.release()
 			},

@@ -227,7 +227,7 @@ export class Input {
 		document.addEventListener(
 			'pointerlockchange',
 			() => {
-				if (document.pointerLockElement !== this.canvas) this.release()
+				if (!hand.atlas && document.pointerLockElement !== this.canvas) this.release()
 			},
 			quick
 		)
@@ -249,25 +249,28 @@ export class Input {
 			if (finger.latest !== finger.down) this.move(finger.latest)
 		}
 	}
+	lockMouse() {
+		if (document.pointerLockElement !== this.canvas && Predicate.hasProperty(this.canvas, 'requestPointerLock')) {
+			this.run(
+				Effect.ignore(
+					Effect.tryPromise({
+						catch: cause => new PointerLockError({cause}),
+						try: () => this.canvas.requestPointerLock()
+					}),
+					{log: 'Debug', message: 'The mouse stays free'}
+				)
+			)
+		}
+	}
 	private land(event: PointerEvent) {
 		event.preventDefault()
-		if (hand.open) return
+		if (hand.open || hand.atlas) return
 		if (event.pointerType === 'mouse') {
 			this.device = 'keys'
 			this.focus = true
 			this.runs = event.shiftKey
 			this.mouse(event.buttons, event.timeStamp)
-			if (document.pointerLockElement !== this.canvas && Predicate.hasProperty(this.canvas, 'requestPointerLock')) {
-				this.run(
-					Effect.ignore(
-						Effect.tryPromise({
-							catch: cause => new PointerLockError({cause}),
-							try: () => this.canvas.requestPointerLock()
-						}),
-						{log: 'Debug', message: 'The mouse stays free'}
-					)
-				)
-			}
+			this.lockMouse()
 			return
 		}
 		this.device = 'touch'
@@ -377,6 +380,7 @@ export class Input {
 		}
 	}
 	private key(event: KeyboardEvent) {
+		if (hand.atlas && event.type === 'keydown') return
 		if (shortcut(event)) {
 			this.release()
 			return
@@ -523,7 +527,9 @@ export class Input {
 		}
 		this.touch.tick(at)
 		this.lean =
-			this.focus && !hand.open && Predicate.hasProperty(navigator, 'getGamepads') ? this.pad(at, ms) : {x: 0, y: 0}
+			this.focus && !hand.open && !hand.atlas && Predicate.hasProperty(navigator, 'getGamepads')
+				? this.pad(at, ms)
+				: {x: 0, y: 0}
 		this.stood = this.moves ? 0 : this.stood + ms
 		// From one key to the next he stands for a moment.
 		if (this.stood > 150) this.runsOn = false

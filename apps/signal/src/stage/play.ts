@@ -340,6 +340,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			canvas,
 			engine,
 			land: lagoon.land,
+			parcel: lagoon.terrain.vertices.buffer,
 			rename: name => {
 				Option.map(options.friends.current, session => {
 					session.rename(name)
@@ -594,6 +595,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				onNone: () => Array.empty<Standing>(),
 				onSome: session => session.standing()
 			})
+			if (uncovered.current) world.atlas.picture(standing, dt)
 			Array.forEach(wardrobe.asks(standing), task => {
 				run(Effect.ignore(task, {log: 'Warn', message: 'Figure load failed'}))
 			})
