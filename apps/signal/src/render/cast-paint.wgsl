@@ -65,7 +65,13 @@ fn painted(i:Seen)->vec4f{
  let sun=frame.sun.xyz;let nl=dot(n,sun);
  let grit=noise4(i.uv*vec2f(1900.,950.*high)+seed).rg-.5;
  let tone=(a.g-.5)*select(1.,.5,m==27u);
- let open=sunlight(i.w,n);
+ let rawOpen=sunlight(i.w,n);
+ // Moving dappled pools of light & shade across the hero under/near canopy shadows (stops under reduced motion via frame.wind.z).
+ let driftT=frame.eye.w*frame.wind.z;
+ let ray=i.w.xz-i.w.y*sun.xz/max(.15,sun.y)-frame.wind.xy*driftT*.38;
+ let poolWave=smoothstep(.36,.68,noise4(ray*.95).g+.32*noise4(ray*3.1+frame.wind.xy*driftT*.55).b);
+ let canopyBreak=smoothstep(.04,.45,nl)*(1.-rawOpen)*poolWave*.42;
+ let open=saturate(mix(rawOpen,rawOpen*(.52+.48*poolWave),smoothstep(.96,.30,rawOpen))+canopyBreak);
  let sharp=smoothstep(-.105,.105,nl-.10+tone*select(.30,.40,soft)+grit.r*.08)*smoothstep(.30,.62,open+tone*select(.15,.35,soft));
  let sky=.55*n.y+.32*dot(n,normalize(vec3f(-sun.z,.25,sun.x)))+.30*nl;
  let half_=smoothstep(-.125,.125,sky+select(.20,.12,soft)+tone*select(.35,.50,soft));

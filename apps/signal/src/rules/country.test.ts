@@ -1,11 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, Number, Option, Struct} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
-import {createTestLand} from './land.ts'
+import {STEP_HEIGHT, createTestLand} from './land.ts'
 import {forRange} from './math.ts'
+import {Cut} from './solid.ts'
+import {Vec} from './vector.ts'
 import {ActorInput, RUN} from './wire.ts'
 
 it('finds distinct supported, clear starts across watersheds', () => {
@@ -69,4 +71,65 @@ it('runs over the meadow seam in both directions', () => {
 	go.z = RUN
 	forRange(0, 160, () => game.step([go]))
 	assert.isAbove(me.z, 21)
+})
+
+it('builds continuous dry treads across the channel in either direction', () => {
+	for (const seed of [1655, 42_046, 777]) {
+		const country = new Country(Function.constant(1), seed)
+		const land = country.land(createTestLand())
+		const crossings = {count: 0}
+		for (const i of Array.range(-6, 5)) {
+			forRange(-6, 6, j => {
+				const treads = Array.filter(
+					country.field(i, j).features,
+					f => f.solid.name === 'timber' || f.solid.name === 'causeway'
+				)
+				if (Array.isArrayEmpty(treads)) return
+				crossings.count += 1
+				Array.forEach(treads, (tread, k) => {
+					assert.isAbove(tread.solid.y1, land.water(tread.solid.centre.x, tread.solid.centre.z))
+					for (const corner of tread.solid.outline) {
+						assert.isAbove(tread.solid.y1, land.ground(corner.x, corner.z))
+						assert.isAbove(tread.solid.y1, land.water(corner.x, corner.z))
+					}
+					const previous = treads[Number.decrement(k)]?.solid.y1 ?? tread.solid.y1
+					assert.isAtMost(Math.abs(tread.solid.y1 - previous), STEP_HEIGHT)
+					assert.strictEqual(land.floor(tread.solid.centre.x, tread.solid.centre.z, previous), tread.solid.y1)
+				})
+			})
+		}
+		assert.isAbove(crossings.count, 0)
+	}
+})
+
+it('joins each pair of neighbouring posts above the deck with a non-walkable rail', () => {
+	const country = new Country(Function.constant(1))
+	for (const cell of [
+		[-12, -46],
+		[14, -16],
+		[15, 9]
+	] as const) {
+		const parts = Array.map(country.field(cell[0], cell[1]).features, Struct.get('solid'))
+		const posts = Array.filter(parts, part => part.name === 'pier')
+		const rails = Array.filter(parts, part => part.name === 'rail')
+		assert.isAtLeast(posts.length, 6)
+		assert.lengthOf(rails, posts.length - 2)
+		Array.forEach(rails, (beam, index) => {
+			assert.isFalse(beam.stand)
+			const [along, up, across] = beam.axes
+			assert.closeTo(along.dot(up), 0, 1e-9)
+			for (const sign of [-1, 1]) {
+				const post = posts[sign < 0 ? index : index + 2]
+				assert.isDefined(post)
+				const tip = new Vec().sum(beam.centre, along, sign * beam.half.x)
+				assert.closeTo(tip.x, post.centre.x, 1e-8)
+				assert.closeTo(tip.z, post.centre.z, 1e-8)
+				assert.closeTo(tip.y, post.y1 - 0.145, 1e-8)
+			}
+			const from = new Vec().sum(beam.centre, across, -1)
+			const to = new Vec().sum(beam.centre, across, 1)
+			assert.isTrue(new Cut().through(beam, from, to))
+			assert.isFalse(new Cut().through(beam, from.add(up, 0.1), to.add(up, 0.1)))
+		})
+	}
 })

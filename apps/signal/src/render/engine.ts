@@ -55,6 +55,7 @@ export type RenderStateOptions = {
 	readonly brush?: Float32Array
 	// The light in the nearest cage: place, strength and turn.
 	readonly cage?: Float32Array
+	readonly calm?: boolean
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
@@ -81,6 +82,7 @@ export type Landmark = {
 		height: number,
 		stamps: {
 			readonly bloom: Pick<GPURenderPassDescriptor, 'timestampWrites'>
+			readonly hasInk: boolean
 			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
 		}
 	) => void
@@ -368,12 +370,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 0, buffer: {type: 'uniform'}, visibility: VF},
 			{binding: 1, texture: {}, visibility: VF},
 			{binding: 2, sampler: {}, visibility: VF},
-			{binding: 3, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 5, sampler: {type: 'comparison'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 3, texture: {sampleType: 'depth'}, visibility: VF},
+			{binding: 5, sampler: {type: 'comparison'}, visibility: VF},
 			{binding: 8, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT}
+			{binding: 16, texture: {sampleType: 'depth'}, visibility: VF}
 		]
 	})
 
@@ -573,7 +575,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			projectMatrix({aspect, eye, fov: angle, gate: 0, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
 			fillLight({...hour, frame})
 
-			frame.set([WIND_UNIT.x, WIND_UNIT.z, 0, 0], 292)
+			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, 0], 292)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const encoder = device.createCommandEncoder()
 			drawOptions.landmark.step(x, z0, view)
@@ -669,6 +671,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			mirrorPass.end()
 			drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
 				bloom: stampSpread(stampOf(clock, GpuPass.LagoonBloom)),
+				// Exact complement of whole() in common.wgsl, after float32 rounding.
+				hasInk: f32(frame, 56) < 1 || f32(frame, 262) > 0 || f32(frame, 267) > 0,
 				scene: stampSpread(stampOf(clock, GpuPass.LagoonScene))
 			})
 			const swapView = context.getCurrentTexture().createView()

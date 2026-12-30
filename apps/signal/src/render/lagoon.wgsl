@@ -491,8 +491,9 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let dye=select(poolColour,mix(vec3f(.94,.84,.59),vec3f(.76,.38,.19),i.shade),koi);
  let reflected=.19+.36*pow(1.-saturate(v.y),3.);
  let skyLight=saturate((frame.key.r-frame.key.b-.15)*1.8);
- let bounce=mix(image,frame.fog.rgb*frame.key.rgb,skyLight*(.43+.4*key));
- let pool=mix(gouache(dye,.18+.78*key,w),bounce,reflected+skyLight*.36)+wave.x*.085+gold*lights*.15;
+ let skyRefl=paintedSky(reflect(-v,vec3f(wave.x*.18,1.,wave.y*.18)));
+ let bounce=mix(mix(skyRefl,image,.68),frame.fog.rgb*frame.key.rgb,skyLight*(.35+.35*key));
+ let pool=mix(gouache(dye,.22+.78*key,w),bounce,reflected+skyLight*.28)+wave.x*.085+gold*lights*.18;
  let body=mix(pool*(1.-foot*.38-shadow*.41),vec3f(.96,.97,.91),max(bubbles,.78*contactFoam));
  let wake=max(contactFoam,max(shadow*run.motion.x,rings*(.48+g.x)));
 
@@ -501,18 +502,19 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let band=drift*4.68+.37*ripple.g+.27*swell.b+.64*flow;
  let spacing=max(.01,length(vec2f(dpdx(band),dpdy(band))));
  let bridge=1.-smoothstep(.21,1.04,radius+.31*swell.r);
- let weight=bridge*mix(.68,1.,mirror.a);
+ let shoreTone=.24*(1.-smoothstep(0.,1.5,-i.w.y));
+ let weight=max(bridge*mix(.72,1.,mirror.a),max(mirror.a*.64,shoreTone));
  var reflection=0.;
  if(weight>0. && spacing<.96){
   let seed=fract(floor(band)*.618);
   let dry=smoothstep(-.29,.21,ripple.r+.67*hair.b);
   let patches=noise4(vec2f(q.x*3.1+flow*.18,floor(band)*17.));
-  let short=smoothstep(.36,.79,patches.g+.12*dry+.22*hair.g);
+  let short=smoothstep(.30,.76,patches.g+.14*dry+.22*hair.g);
   let lifted=fract(band)-.5+.25*(seed-.5)+.095*hair.r;
-  let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.51+1.17*mirror.a);
-  reflection=slat*.84*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
+  let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.54+1.15*mirror.a);
+  reflection=slat*.86*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
  }
- let paper=PAPER*(1.-.065*foot-.065*weight-.018*mirror.a-.19*select(0.,1.,koi));
+ let paper=PAPER*(1.-.08*foot-.075*weight-.035*mirror.a-.19*select(0.,1.,koi));
  let glint=smoothstep(.39,.57,swellColour.x+.48*swellColour.y+.52*wave.y)*smoothstep(-.23,.12,ripple.r);
  let washout=stitch(body+vec3f(.32,.27,.15)*glint,mix(paper,GRAPHITE,max(reflection,wake*.53)),w);
  return finishPaint(washout,w,vec3f(0.));
@@ -622,15 +624,18 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
  let xy=vec2f(select(-1.,3.,j==1u),select(-1.,3.,j==2u));
  return Horizon(vec4f(xy,.999999,1.),xy*vec2f(.5,-.5)+.5);
 }
-@fragment fn daylight(i:Horizon)->Sheet{let r=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),.5,1.);
+@fragment fn daylight(i:Horizon)->Sheet{
+ let r=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),.5,1.);
  let direction=normalize(r.xyz-frame.eye.xyz*r.w);
- let zenith=smoothstep(.02,.67,direction.y);
- let cloud=swatch(GRANITE,direction.xz/max(.13,direction.y)*.15).r-.5;
- let sky=mix(vec3f(.995,.972,.92),vec3f(.59,.79,.91),smoothstep(.12,.67,zenith+cloud*2.7));
  let w=frame.eye.xyz+direction*63.;
- dome=zenith;
- return finishPaint(stitch(sky*frame.key.rgb+vec3f(.02,.031,.083),PAPER,w),w,vec3f(0.));}
-@fragment fn skyImage(i:Horizon)->@location(0) vec4f{return vec4f(.79,.865,.91,0.);}
+ dome=smoothstep(.02,.67,direction.y);
+ return finishPaint(stitch(paintedSky(direction),PAPER,w),w,vec3f(0.));
+}
+@fragment fn skyImage(i:Horizon)->@location(0) vec4f{
+ let r=frame.invVP*vec4f(i.uv*vec2f(2.,-2.)+vec2f(-1.,1.),.5,1.);
+ let direction=normalize(r.xyz-frame.eye.xyz*r.w);
+ return vec4f(paintedSky(vec3f(direction.x,abs(direction.y),direction.z)),0.);
+}
 
 @group(1) @binding(0) var page:texture_2d<f32>;
 @group(1) @binding(1) var sheetNormals:texture_2d<f32>;

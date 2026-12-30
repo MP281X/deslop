@@ -42,6 +42,50 @@ function noise(x: number, z: number, scale: number, key: number) {
 
 export type Shore = (x: number, z: number) => number
 
+// Resistant seams split even a flooded valley into separate chutes.
+// Their toes project farther into the plunge pool than their crowns.
+// This is bed geometry, shared by feet, water and the shadow pass.
+function outcrop(
+	gravel: number,
+	reach: {
+		readonly a: number
+		readonly axis: number
+		readonly b: number
+		readonly base: number
+		readonly fault: number
+		readonly seed: number
+		readonly valley: number
+		readonly width: number
+		readonly x: number
+		readonly z: number
+	}
+) {
+	if (Math.abs(reach.fault) >= 0.88 || reach.valley >= reach.width + 15) return gravel
+	const seam = noise(reach.x, reach.z, 4.8, reach.seed + 18)
+	const joint = noise(reach.x, reach.z, 1.9, reach.seed + 19)
+	const strength = seam + 0.52 * joint + smooth(reach.valley, reach.width * 0.52, reach.width * 1.16) * 0.6
+	const toe = smooth(reach.fault, -0.81 + joint * 0.07, -0.23 + joint * 0.15) * (1 - smooth(reach.fault, 0.17, 0.88))
+	// In a narrow channel keep at least one lattice interval in the
+	// thalweg. In broad pools let stone divide the full width.
+	const change =
+		62 *
+		larger(
+			Math.abs(noise(Number.increment(reach.a), reach.b, 89, reach.seed + 10) - reach.axis),
+			Math.abs(noise(reach.a, Number.increment(reach.b), 89, reach.seed + 10) - reach.axis)
+		)
+	const core = larger(reach.width * 0.073, change * 1.08)
+	const channel = smooth(reach.valley, core, core + reach.width * 0.16)
+	const rib =
+		smooth(strength, -0.41, 0.06) * channel * toe * (1 - smooth(reach.valley, reach.width + 5, reach.width + 15))
+	const cap = reach.base + 5.18 + seam * 2.45 + joint * 1.19
+	// Lower blocks wedged against the foot split a broad curtain even
+	// where softer stone above has been cut back to the upper pool.
+	const spur =
+		channel * smooth(-joint, 0.34, 0.57) * smooth(reach.fault, -0.61, -0.27) * (1 - smooth(reach.fault, -0.09, 0.18))
+	const ledge = lerp(gravel, larger(gravel, reach.base + 2.67 - joint * 0.44), spur)
+	return lerp(ledge, larger(ledge, cap), rib)
+}
+
 // Broad coastal shelves, crumpled above the tree line. A second field measures
 // distance to valley axes. Their floodplain is cut *into* the relief, not
 // painted on it. The long profile loses height in steps at outcrops.
@@ -60,17 +104,31 @@ function sample(i: number, j: number, seed: number, shore: Shore) {
 	const knoll = noise(a, b, 53, seed + 6)
 	const grit = noise(x, z, 14, seed + 8)
 	const grove = noise(a, b, 69, seed + 12) * 0.76 + knoll * 0.32 + grit * 0.17
-	const valley = Math.abs(noise(a, b, 89, seed + 10) + noise(u, v, 31, seed + 11) * 0.086) * 62
-	const width = 3.1 + grove * 1.6 + noise(u, v, 24, seed + 13) * 0.76
+	const axis = noise(a, b, 89, seed + 10)
+	const valley = Math.abs(axis + noise(u, v, 31, seed + 11) * 0.086) * 62
+	// Irregular organic shoreline width & rocky eddies (breaks up smooth constant-width ruler canals!).
+	const bankVar = noise(x, z, 11, seed + 15) * 0.92 + noise(x, z, 5, seed + 16) * 0.38
+	const width = larger(2, 3.1 + grove * 1.6 + noise(u, v, 24, seed + 13) * 0.92 + bankVar)
 	const shelf = larger(0, continent * 0.48 - 3.5)
-	const lip = shelf % 4
-	const stream = shelf - lip * 0.91 + 3.64 * smooth(lip, 2.1, 2.62)
+	const lip = shelf % 4.5
+	// Fractures push the brink back into the shelf. Keep the two pools
+	// level: only the short reach between them follows those fractures.
+	const fault = lip - 2.69 + grit * 0.21 + bankVar * 0.11 + noise(x, z, 3.8, seed + 20) * 0.13
+	const brink = smooth(fault, -0.12, 0.14)
+	const crest = brink * (1 - smooth(fault, 0.15, 0.46)) * noise(x, z, 2.1, seed + 21)
+	const stream = shelf - lip * 0.92 + 4.14 * brink + 0.37 * crest
 	const depth = 0.36 + smooth(grove, -0.12, 0.66) * 0.97
-	const gravel = stream - depth + smooth(valley, width * 0.26, width * 1.52) * (depth + 0.76) + 0.13 * grit
+	const shoal = 0.24 * grit + 0.15 * noise(x, z, 5.5, seed + 17)
+	const shoreDepth = depth - smooth(valley, width * 0.24, width * 1.56) * (depth + 0.82) - shoal
+	// Scour the shallows around groups of harder stones. Keep the bed
+	// continuous under the water and above it, including at a fall.
+	const margin = 1 - smooth(Math.abs(shoreDepth), 0.02, 0.32)
+	const gravel = margin > 0 ? noise(x, z, 1.67, seed + 22) : 0
+	const floor = stream - shoreDepth + margin * (0.21 * gravel + 0.14 * smooth(gravel, 0.36, 0.72))
 	const rock = fold * (ridge * ridge * 46 + knoll * 11 + grit * 1.7)
 	const relief = continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(u, v, 6, seed + 14) * 0.21
 	const shoreward = smooth(continent, -4, 8)
-	const low = lerp(relief, gravel, shoreward)
+	const low = lerp(relief, outcrop(floor, {a, axis, b, base: shelf - lip, fault, seed, valley, width, x, z}), shoreward)
 	const wall = smooth(valley, Number.increment(width), width + 27 + knoll * 7)
 	const height = lerp(low, relief, wall)
 	const join = smooth(rim, 24, 78)

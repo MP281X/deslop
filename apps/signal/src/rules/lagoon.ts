@@ -2,6 +2,7 @@
 import {Array, Effect, Function, MutableRef, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {Country} from './country.ts'
+import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from './glb.ts'
 import {openSaddle, outside} from './saddle.ts'
 
 import type {Land} from '#rules/land.ts'
@@ -19,38 +20,24 @@ class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>('Signal
 	shore: N,
 	steps: Schema.Array(N)
 }) {}
-class Primitive extends Schema.Class<Primitive, {readonly brand: unique symbol}>('Signal/Primitive')({
-	attributes: Schema.Struct({POSITION: N}),
-	indices: N
-}) {}
 class Image extends Schema.Class<Image, {readonly brand: unique symbol}>('Signal/Image')({bufferView: N}) {}
 const Document = Schema.fromJsonString(
 	Schema.Struct({
-		accessors: Schema.Array(Schema.Struct({bufferView: N, count: N})),
-		bufferViews: Schema.Array(Schema.Struct({byteLength: N, byteOffset: N})),
+		accessors: Schema.Array(GlbAccessor),
+		bufferViews: Schema.Array(GlbBufferView),
 		extras: Chart,
 		images: Schema.Tuple([Image]),
-		meshes: Schema.Tuple([Schema.Struct({primitives: Schema.Tuple([Primitive, Primitive, Primitive])})])
+		meshes: Schema.Tuple([Schema.Struct({primitives: Schema.Tuple([GlbPrimitive, GlbPrimitive, GlbPrimitive])})])
 	})
 )
 
 export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: ArrayBuffer) {
-	const length = new DataView(bytes).getUint32(12, true)
-	const doc = yield* Schema.decodeEffect(Document)(new TextDecoder().decode(new Uint8Array(bytes, 20, length)))
-	const view = Effect.fnUntraced(function* (index: number) {
-		const v = yield* pipe(doc.bufferViews, Array.get(index), Effect.fromOption)
-		return new Uint8Array(bytes, 28 + length + v.byteOffset, v.byteLength)
-	})
-	const part = Effect.fnUntraced(function* (p: Primitive) {
-		const indices = yield* pipe(doc.accessors, Array.get(p.indices), Effect.fromOption)
-		const positions = yield* pipe(doc.accessors, Array.get(p.attributes.POSITION), Effect.fromOption)
-		const order = yield* view(indices.bufferView)
-		const vertices = yield* view(positions.bufferView)
-		return {count: indices.count, indices: order, vertices}
-	})
+	const glb = openGlb(bytes)
+	const doc = yield* Schema.decodeEffect(Document)(glb.json)
+	const reader = glb.reader(doc)
 	const [stone, foliage, falls] = doc.meshes[0].primitives
-	const terrain = yield* part(stone)
-	const image = yield* view(doc.images[0].bufferView)
+	const terrain = yield* reader.part(stone)
+	const image = yield* reader.view(doc.images[0].bufferView)
 	const vertices: Uint8Array<ArrayBuffer> = terrain.vertices
 	const chart = doc.extras
 	// Interpolate the actual two triangles, not a smoothed height field. The mesh begins
@@ -182,13 +169,13 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		water: Function.constant(0),
 		wind: Function.constant(0.35)
 	}
-	const curtain = yield* part(falls)
-	const cards = yield* part(foliage)
+	const curtain = yield* reader.part(falls)
+	const cards = yield* reader.part(foliage)
 	openSaddle(terrain, 51 * 51)
 	openSaddle(cards, 0)
 	const country = new Country(sand)
-	const edges = yield* view(chart.ridges.edges)
-	const weld = yield* view(chart.ridges.weld)
+	const edges = yield* reader.view(chart.ridges.edges)
+	const weld = yield* reader.view(chart.ridges.weld)
 	return {
 		country,
 		falls: curtain,
