@@ -1921,8 +1921,8 @@ def build_abbey(PartCls):
     add_wrought_chain(part, Vector((0.24, 4.02, 2.44)), Vector((2.08, 3.58, 2.44)), sag=0.58, link_rad=0.048, wire_rad=0.014, count=11)
 
     # Tattered vermilion + ochre Gothic banners (>= 15 cm clearance from all masonry!)
-    # 1) Draped vertical tapestry proud of East portal (+X: x=3.16 vs wall 2.94 -> 21cm clearance)
-    add_tattered_tapestry(part, Vector((3.16, 3.65, -1.24)), Vector((1, 0, 0)), 0.56, 2.22, tag_main=12, tag_trim=11, mount_depth=0.26, seed=3.1)
+    # Allow for the narrow district variant (5 m across, instead of 6 m).
+    add_tattered_tapestry(part, Vector((3.29, 3.65, -1.24)), Vector((1, 0, 0)), 0.56, 2.22, tag_main=12, tag_trim=11, mount_depth=0.39, seed=3.1)
     # 2) Windswept ochre tattered pennant flying high from NW rose-gable pinnacle (-Z, >=45cm clear of outer flyer pinnacle!)
     add_tattered_standard(
         part,
@@ -2160,10 +2160,10 @@ def build_arcade(PartCls):
     add_wrought_chain(part, Vector((-3.72, 3.45, 1.05)), Vector((3.72, 3.45, 1.05)), sag=1.24, link_rad=0.056, wire_rad=0.016, count=22)
     add_wrought_chain(part, Vector((-3.72, 3.45, -1.05)), Vector((-2.72, 1.72, -1.05)), sag=0.22, link_rad=0.050, wire_rad=0.015, count=9)
 
-    # 8. Tattered ochre-and-vermilion viaduct pennant on +Z outrigger spear (>= 15 cm clearance, strictly below y=4.0!)
+    # Leave room for the narrowest shrine span (1.36 m deep vs 2 m).
     add_tattered_standard(
         part,
-        Vector((-3.20, 3.38, 1.24)),
+        Vector((-3.20, 3.38, 1.39)),
         Vector((0.98, -0.05, 0.14)),
         width=0.44,
         length=1.65,

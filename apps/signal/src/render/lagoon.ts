@@ -492,8 +492,10 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			pass.setPipeline(mist)
 			pass.draw(4, close.cove ? 171 : 144, 0, close.cove ? 0 : 27)
 			stream.spray(pass, wild.fallsSpray)
-			pass.setPipeline(wild.droplets)
-			pass.draw(4, 32 * environment.contacts.length)
+			if (Array.isReadonlyArrayNonEmpty(environment.contacts)) {
+				pass.setPipeline(wild.droplets)
+				pass.draw(4, 32 * environment.contacts.length)
+			}
 			pass.end()
 			Option.map(stamps.bloom, stamp => page.bleed(encoder, frame, stamp))
 			return page.depth

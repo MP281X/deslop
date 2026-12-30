@@ -19,6 +19,7 @@ import bpy
 import bmesh
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -591,6 +592,28 @@ def bake_ao_for_object(obj, ao_distance=0.85):
     return [vert_ao[i] / max(1, vert_cnt[i]) for i in range(len(mesh.vertices))]
 
 
+def check_banners(name, data, triangles):
+    # Smallest site dimensions on each axis, including the shallow shrine
+    # arcade. Check after quantization, before outward-only wind displacement.
+    extent = {'tower': (5.6, 20, 5.6), 'abbey': (5, 5.8, 5),
+              'chalet': (5, 5.8, 5.5), 'arcade': (8, 4, 1.36)}.get(name)
+    if extent is None:
+        return
+    vertices = list(struct.iter_unpack('<hhhhbbbbHHBBBB', data))
+    positions = [Vector([v[k] * extent[k] / 1024 for k in range(3)]) for v in vertices]
+    solid = [face for face in triangles if vertices[face[0]][3] in (1, 2, 3, 4, 6, 20)]
+    masonry = BVHTree.FromPolygons(positions, solid, all_triangles=True)
+    for face in triangles:
+        if vertices[face[0]][3] not in (11, 12):
+            continue
+        a, b, c = [positions[k] for k in face]
+        for j in range(5):
+            for k in range(5-j):
+                sample = (a * j + b * k + c * (4-j-k)) / 4
+                gap = masonry.find_nearest(sample)[3]
+                assert gap >= .13, f'{name}: banner only {gap:.3f} m from masonry at {sample}'
+
+
 def pack_part(part, obj, ao_values):
     """Pack a Part into Signal's 20-byte interleaved KHR_mesh_quantization VERTEX format."""
     mesh = obj.data
@@ -652,7 +675,11 @@ def pack_part(part, obj, ao_values):
         cells = {}
         remap = []
         for v in mesh.vertices:
-            key = (part.tags.get(v.index, 0), *(round(t / step) for t in v.co))
+            tag = part.tags.get(v.index, 0)
+            if tag in (11, 12):
+                remap.append(v.index)
+                continue
+            key = (tag, *(round(t / step) for t in v.co))
             remap.append(cells.setdefault(key, v.index))
         seen = set()
         for tri in mesh.loop_triangles:
@@ -661,6 +688,10 @@ def pack_part(part, obj, ao_values):
                 seen.add(face)
                 distant.extend(face)
         print(part.name, "distant", len(distant)//3)
+    if part.norm_scale is not None:
+        for indices in (idx_list, distant):
+            if indices:
+                check_banners(part.name, verts_bytes, list(zip(*[iter(indices)] * 3)))
     idx_bytes = np.asarray(idx_list + distant, dtype='<u2').tobytes()
     # On a dressed block the bevel and top share positions, not normals.
     # Check the packed normals on the cap itself, excluding vertical seams.

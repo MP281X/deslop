@@ -926,9 +926,11 @@ export function highlands(
 				pass.setPipeline(programs.guide)
 				pass.draw(6 * 36, 9)
 			}
-			pass.setPipeline(programs.streamer)
-			pass.setVertexBuffer(0, buckets.ring.buffer)
-			pass.draw(28 * 5 * 6 * 2, buckets.ring.total)
+			if (buckets.ring.total > 0) {
+				pass.setPipeline(programs.streamer)
+				pass.setVertexBuffer(0, buckets.ring.buffer)
+				pass.draw(28 * 5 * 6 * 2, buckets.ring.total)
+			}
 			pass.setPipeline(programs.propLeaf)
 			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total, 0, buckets.oak.near)
 			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.total, 0)
