@@ -285,15 +285,8 @@ export class Drapes {
 	// All of it as the look takes it, that far from where the body is.
 	show(shift: {readonly x: number; readonly y: number; readonly z: number}, options: {readonly calm: boolean}) {
 		this.placePieces(shift)
-		if (this.body.dead && this.body.kind.foe) {
-			const normal: Vec = this.body.rig.normal
-			this.pose.plane[0] = normal.x
-			this.pose.plane[1] = normal.y
-			this.pose.plane[2] = normal.z
-			this.pose.plane[3] = this.body.rig.plane + normal.x * shift.x + normal.y * shift.y + normal.z * shift.z
-		} else {
-			this.pose.plane[1] = 0
-		}
+		if (this.body.dead && this.body.kind.foe) this.contactPlane(shift)
+		else this.pose.plane[1] = 0
 		for (const copy of this.copies) copy.copy(this.pose.pieces, shift)
 		this.pose.light = this.hasCage ? burns(this.body) : 0
 		// The hand that draws starts anew five times a second.
@@ -306,6 +299,26 @@ export class Drapes {
 			this.tearLine[2] = options.calm ? 0 : this.time
 		}
 		return this.pose
+	}
+
+	// The gait smooths the gradient for walking. Recover the actual grade on
+	// continuous slopes; keep the fitted slope across a step or ledge.
+	private contactPlane(shift: {readonly x: number; readonly y: number; readonly z: number}) {
+		const x = this.body.place.x
+		const z = this.body.place.z
+		const floor = this.body.ground.beneath(x, z)
+		const grade = (dx: number, dz: number, fitted: number) => {
+			const a = this.body.ground.beneath(x + dx, z + dz)
+			const b = this.body.ground.beneath(x - dx, z - dz)
+			return Math.abs(a + b - 2 * floor) < 0.02 && Math.abs(a - b - fitted) < 0.04 ? a - b : fitted
+		}
+		const sx = grade(0.5, 0, this.body.rig.slope.x)
+		const sz = grade(0, 0.5, this.body.rig.slope.z)
+		const inv = 1 / Math.hypot(sx, 1, sz)
+		this.pose.plane[0] = -sx * inv
+		this.pose.plane[1] = inv
+		this.pose.plane[2] = -sz * inv
+		this.pose.plane[3] = (this.body.rig.ground + shift.y - sx * (x + shift.x) - sz * (z + shift.z)) * inv
 	}
 
 	private placePieces(shift: {readonly x: number; readonly y: number; readonly z: number}) {
