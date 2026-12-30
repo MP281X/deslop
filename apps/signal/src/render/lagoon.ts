@@ -102,7 +102,11 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		entries: [{binding: 0, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
 	})
 	const shader = worldShader(device, 'Signal landscape', `${lagoon}\n${hills}`)
-	const pipeline = Effect.fnUntraced(function* (vertex: string, fragment: string) {
+	const pipeline = Effect.fnUntraced(function* (
+		vertex: string,
+		fragment: string,
+		constants: Record<string, number> = {}
+	) {
 		const finish = fragment === 'impression'
 		const shade =
 			vertex === 'occluder' || vertex === 'hillShade' || vertex === 'propSolidShade' || vertex === 'propLeafShade'
@@ -122,7 +126,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		// Leave transmittance in alpha so the final ink fades behind spray.
 		const dstFactor = edge ? ('one' as const) : ('one-minus-src-alpha' as const)
 		const buffers = layoutsOf(vertex)
-		const blend = overlay ? {blend: {alpha: {dstFactor, srcFactor: 'zero' as const}, color}} : {}
+		const blend = overlay || vertex === 'blade' ? {blend: {alpha: {dstFactor, srcFactor: 'zero' as const}, color}} : {}
 		const writeMask = fragment === 'depthOnly' || fragment === 'bankDepth' ? 0 : GPUColorWrite.ALL
 		const contourMask = overlay ? 0 : writeMask
 		const targets: GPUColorTargetState[] =
@@ -139,7 +143,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 					depthWriteEnabled: !overlay,
 					format: shade ? 'depth16unorm' : engine.glass.depthFormat
 				},
-				fragment: {...shader.stage(fragment), targets: shade ? [] : targets},
+				fragment: {...shader.stage(fragment), constants, targets: shade ? [] : targets},
 				layout: device.createPipelineLayout({
 					bindGroupLayouts: [shade ? engine.shadowLayout : engine.frameLayout, finish ? proof : layout]
 				}),
@@ -149,9 +153,23 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			})
 		)
 	})
+	function landscape(hasInk: number) {
+		return Effect.all(
+			{
+				blade: pipeline('blade', 'tuft', {hasInk}),
+				earth: pipeline('earth', 'hillside', {hasInk}),
+				propLeaf: pipeline('propLeaf', 'propFoliage', {hasInk}),
+				propSolid: pipeline('propSolid', 'propPaint', {hasInk}),
+				river: pipeline('river', 'rapids', {hasInk})
+			},
+			{concurrency: 'unbounded'}
+		)
+	}
 	const [
 		asset,
 		groveParts,
+		painted,
+		drawn,
 		wild,
 		prepass,
 		shade,
@@ -170,17 +188,14 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		[
 			Effect.flatMap(loadParcel(parcel), readLagoon),
 			Effect.flatMap(loadParcel(groveParcel), readGrove),
+			landscape(0),
+			landscape(1),
 			Effect.all(
 				{
-					blade: pipeline('blade', 'tuft'),
-					earth: pipeline('earth', 'hillside'),
 					fallsSpray: pipeline('fallsMist', 'fallsSpray'),
 					hill: pipeline('hillShade', 'depthOnly'),
-					propLeaf: pipeline('propLeaf', 'propFoliage'),
 					propLeafShade: pipeline('propLeafShade', 'gaps'),
-					propSolid: pipeline('propSolid', 'propPaint'),
-					propSolidShade: pipeline('propSolidShade', 'depthOnly'),
-					river: pipeline('river', 'rapids')
+					propSolidShade: pipeline('propSolidShade', 'depthOnly')
 				},
 				{concurrency: 'unbounded'}
 			),
@@ -388,7 +403,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				curtain.draw(pass, falls)
 				cards.draw(pass, foliage)
 			}
-			stream.draw(pass, wild)
+			stream.draw(pass, stamps.hasInk ? drawn : painted)
 			pass.setPipeline(sky)
 			pass.draw(3)
 			if (close.cove) {

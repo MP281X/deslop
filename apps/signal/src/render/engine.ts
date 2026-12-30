@@ -82,6 +82,7 @@ export type Landmark = {
 		height: number,
 		stamps: {
 			readonly bloom: Pick<GPURenderPassDescriptor, 'timestampWrites'>
+			readonly hasInk: boolean
 			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
 		}
 	) => void
@@ -369,12 +370,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 0, buffer: {type: 'uniform'}, visibility: VF},
 			{binding: 1, texture: {}, visibility: VF},
 			{binding: 2, sampler: {}, visibility: VF},
-			{binding: 3, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 5, sampler: {type: 'comparison'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 3, texture: {sampleType: 'depth'}, visibility: VF},
+			{binding: 5, sampler: {type: 'comparison'}, visibility: VF},
 			{binding: 8, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT}
+			{binding: 16, texture: {sampleType: 'depth'}, visibility: VF}
 		]
 	})
 
@@ -670,6 +671,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			mirrorPass.end()
 			drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
 				bloom: stampSpread(stampOf(clock, GpuPass.LagoonBloom)),
+				// Exact complement of whole() in common.wgsl, after float32 rounding.
+				hasInk: f32(frame, 56) < 1 || f32(frame, 262) > 0 || f32(frame, 267) > 0,
 				scene: stampSpread(stampOf(clock, GpuPass.LagoonScene))
 			})
 			const swapView = context.getCurrentTexture().createView()

@@ -18,6 +18,7 @@ const GRID = 26 * 26
 const ROOT = 16
 const SIDE = CELLS * PITCH
 
+const byDistance = Order.mapInput(Number.Order, (tile: Tile) => tile.distance)
 const byRing = Order.mapInput(
 	Number.Order,
 	(offset: {readonly da: number; readonly db: number}) => offset.da * offset.da + offset.db * offset.db
@@ -30,7 +31,15 @@ const FIELD_OFFSETS = pipe(
 	Array.sort(byRing)
 )
 
-type Tile = {readonly buffer: GPUBuffer; count: number; readonly foam: readonly number[]; last: number; wet: boolean}
+type Tile = {
+	readonly buffer: GPUBuffer
+	count: number
+	distance: number
+	first: number
+	readonly foam: readonly number[]
+	last: number
+	readonly waterCount: number
+}
 type View = (x: number, z: number, r: number) => boolean
 
 class PropBucket {
@@ -362,6 +371,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	// One index buffer for both meshes. Six unique corners per bent
 	// stamp; the first stamp can instead be three independent petals.
 	const terrainCount = CELLS * CELLS * 6
+	const water = new Uint16Array(terrainCount)
 	const indices = new Uint16Array(terrainCount + 72)
 	forRange(0, 72, k => {
 		const start = k - (k % 12)
@@ -402,6 +412,12 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		return larger(Math.abs(x + size / 2 - eye.x), Math.abs(z + size / 2 - eye.z)) - size / 2
 	}
 
+	// Both sheet and bed move toward their parent meshes. A triangle
+	// stays dry only if all three corners stay dry at both resolutions.
+	function wet(k: number) {
+		const at = (indices[k] ?? 0) * PLOT
+		return f32(values, at + 10) >= f32(values, Number.increment(at)) || f32(values, at + 9) >= f32(values, at + 8)
+	}
 	function patch(x: number, z: number, step: number, visible: View) {
 		const size = step * SIDE
 		const a = x * PITCH
@@ -430,11 +446,36 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 				if (Predicate.isNotUndefined(spare)) bank.length = index
 				const buffer =
 					spare?.buffer ??
-					device.createBuffer({size: values.byteLength, usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX})
+					device.createBuffer({
+						size: values.byteLength + water.byteLength,
+						usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX + GPUBufferUsage.INDEX
+					})
 				if (Predicate.isUndefined(spare)) engine.stats.addBuffer(buffer.size)
 				const surface = elevation(country, values, x, z, step)
 				device.queue.writeBuffer(buffer, 0, values)
-				const slot: Tile = {buffer, count: GRID, last: eye.tick, ...surface}
+				const state = {count: 0}
+				if (surface.wet) {
+					forRange(0, terrainCount / 3, triangle => {
+						const i = triangle * 3
+						if (!wet(i) && !wet(Number.increment(i)) && !wet(i + 2)) return
+						water[state.count] = indices[i] ?? 0
+						water[Number.increment(state.count)] = indices[Number.increment(i)] ?? 0
+						water[state.count + 2] = indices[i + 2] ?? 0
+						state.count += 3
+					})
+				}
+				if (state.count > 0) {
+					device.queue.writeBuffer(buffer, values.byteLength, water, 0, state.count + (state.count % 2))
+				}
+				const slot: Tile = {
+					buffer,
+					count: 0,
+					distance: d,
+					first: 0,
+					foam: surface.foam,
+					last: eye.tick,
+					waterCount: state.count
+				}
 				MutableHashMap.set(cache, key, slot)
 				return slot
 			})
@@ -443,8 +484,16 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		if (d < 48) shade[shade.length] = tile
 		if (!visible(a + size / 2, b + size / 2, size * 0.72)) return
 		terrain[terrain.length] = tile
-		if (tile.wet) rivers[rivers.length] = tile
+		tile.distance = d
+		if (tile.waterCount > 0) rivers[rivers.length] = tile
 		if (step !== 1 || d >= 42) return
+		// Submit only rows within the farthest fan's reach. Keep the
+		// original instance index so deck exclusions and seams stay put.
+		const start = larger(0, Math.floor((eye.z - 42 - b) / PITCH))
+		const end = smaller(CELLS, Math.ceil((eye.z + 42 - b) / PITCH))
+		if (end <= start) return
+		tile.first = start * 26
+		tile.count = Number.decrement((end - start) * 26)
 		const farBand = d < 28 ? grassMid : grassFar
 		const band = d < 16 ? grassNear : farBand
 		band[band.length] = tile
@@ -454,9 +503,9 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		if (Array.isReadonlyArrayEmpty(tiles)) return
 		pass.setPipeline(program)
 		for (const tile of tiles) {
-			pass.setVertexBuffer(0, tile.buffer)
+			pass.setVertexBuffer(0, tile.buffer, 0, values.byteLength)
 			if (vertices === 0) pass.drawIndexed(terrainCount)
-			else pass.drawIndexed(vertices, tile.count, terrainCount)
+			else pass.drawIndexed(vertices, tile.count, terrainCount, 0, tile.first)
 		}
 	}
 
@@ -474,8 +523,13 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		},
 		draw(pass: GPURenderPassEncoder, programs: HighlandsPrograms) {
 			pass.setIndexBuffer(order, 'uint16')
-			drawTiles(pass, programs.earth, terrain, 0)
-			drawTiles(pass, programs.river, rivers, 0)
+			drawTiles(pass, programs.earth, Array.sort(terrain, byDistance), 0)
+			pass.setPipeline(programs.river)
+			for (const tile of rivers) {
+				pass.setVertexBuffer(0, tile.buffer, 0, values.byteLength)
+				pass.setIndexBuffer(tile.buffer, 'uint16', values.byteLength)
+				pass.drawIndexed(tile.waterCount)
+			}
 
 			pass.setPipeline(programs.propSolid)
 			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.total)
