@@ -6,13 +6,14 @@ import {DYE, MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 
 import type {Environment} from '#render/environment.ts'
-import {f32, forRange} from '#rules/math.ts'
+import type {Land} from '#rules/land.ts'
+import {f32, forRange, larger} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {WIND_UNIT} from '#rules/weather.ts'
 
 const DOWNWIND = new Vec(WIND_UNIT.x, 0, WIND_UNIT.z)
 
-export type Bank = {readonly foliage: Uint8Array; readonly sand: (x: number, z: number) => number}
+export type Bank = {readonly foliage: Uint8Array; readonly land: Land; readonly sand: (x: number, z: number) => number}
 
 export class Spray {
 	private readonly at = new Vec()
@@ -20,6 +21,7 @@ export class Spray {
 	private readonly pen: Pen
 	private readonly roots: readonly Vec[]
 	private readonly sand: Bank['sand']
+	private readonly land: Land
 
 	constructor(pen: Pen, bank: Bank) {
 		this.pen = pen
@@ -40,6 +42,7 @@ export class Spray {
 		})
 		this.roots = roots
 		this.sand = bank.sand
+		this.land = bank.land
 	}
 
 	draw(environment: Environment) {
@@ -51,16 +54,19 @@ export class Spray {
 			const z = f32(hit, 1)
 			const y = f32(hit, 2)
 			const power = f32(hit, 6)
-			const wet = y < 0
+			const water = this.land.water(x, z)
+			const wet = y < water
+			const snow = Option.getOrUndefined(this.land.country)?.map.read(x, z, 'snow') ?? 0
 			const wind = environment.wind(x, z, age * 0.5)
-			if (power > 0.72) {
+			if (power > 0.72 && Math.abs(x) < 20 && Math.abs(z) < 20) {
 				pipe(
 					this.roots,
 					Array.findFirst(p => Math.abs(p.y - y) < 0.38 && (p.x - x) ** 2 + (p.z - z) ** 2 < 0.17),
 					Option.map(tuft => this.leaf(tuft, age, wind, born))
 				)
 			}
-			if (!wet && (power < 0.83 || Math.abs(this.sand(x, z) - y) > 0.035)) return
+			const bed = larger(Math.abs(x), Math.abs(z)) > 20 ? this.land.ground(x, z) : this.sand(x, z)
+			if (!wet && (power < 0.83 - 0.44 * snow || Math.abs(bed - y) > 0.09)) return
 			const dx = f32(hit, 4)
 			const dz = f32(hit, 5)
 			forRange(0, wet ? Math.ceil(2.6 * power) : 2, i => {
@@ -74,12 +80,17 @@ export class Spray {
 				const u = age / life
 				const drift = wind * age * (wet ? 0.28 : 1.7)
 				this.way.put(side * dz - dx * back, 0, -side * dx - dz * back)
-				this.at.put(x, wet ? 0.025 : y + 0.03, z).add(this.way, age * (1 - 0.3 * u))
+				this.at.put(x, wet ? water + 0.025 : y + 0.03, z).add(this.way, age * (1 - 0.3 * u))
 				this.at.y += up * age - 0.5 * gravity * age * age
 				this.at.add(DOWNWIND, drift * age)
 				this.way.scale(1 - 0.6 * u).add(DOWNWIND, 2 * drift)
 				this.way.y = up - gravity * age
-				this.pen.choose(wet ? ink(MARK.line, DYE.white) : ink(MARK.brush, DYE.shade, DYE.paper), seed, 1, 0.02)
+				this.pen.choose(
+					wet || seed < snow ? ink(MARK.line, DYE.white) : ink(MARK.brush, DYE.shade, DYE.paper),
+					seed,
+					1,
+					0.02
+				)
 				this.pen.dart(
 					this.at,
 					this.way.unit(),

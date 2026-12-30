@@ -53,6 +53,7 @@ export type ActorPose = {
 	readonly cloth: Record<string, Float32Array<ArrayBuffer>>
 	// His cloak, -1 for an enemy.
 	colour: number
+	frost: number
 	ink: number
 	// Of the light in his chest, 0 to 1.
 	light: number
@@ -60,6 +61,7 @@ export type ActorPose = {
 	line: Option.Option<readonly [number, number, number, number]>
 	readonly pieces: Float32Array<ArrayBuffer>
 	readonly ribbons: RibbonPose[]
+	soaked: number
 	// Of a sheet: how far it is torn open, a 1, and the seconds its fire has burnt.
 	tear: Option.Option<readonly [number, number, number]>
 	readonly wake: Option.Option<Wake>

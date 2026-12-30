@@ -1,6 +1,6 @@
 // One living body: it wants, it has speed and balance, its feet hold the ground, the weapon weighs. Nothing here is a
 // timeline of the whole; moves only pull at it.
-import {Array, Number, Predicate, Record, Schema, String, Struct} from 'effect'
+import {Array, Number, Option, Predicate, Record, Schema, String, Struct} from 'effect'
 
 import {Act} from './act.ts'
 import {Bearing} from './bearing.ts'
@@ -271,6 +271,8 @@ export abstract class Body {
 	sight = new Vec()
 	slack = 0
 	slickness = 0
+	snow = 0
+	marsh = 0
 	surface: SurfaceKind = 'stone'
 	swayX = 0
 	swayZ = 0
@@ -341,6 +343,9 @@ export abstract class Body {
 		const z = this.place.z
 		this.waterDepth = clamp(this.land.water(x, z) - y, 0, 0.85)
 		this.surface = this.land.surface(x, z, y)
+		const country = Option.getOrUndefined(this.land.country)
+		this.snow = country?.map.read(x, z, 'snow') ?? 0
+		this.marsh = Predicate.isUndefined(country) ? 0 : smooth(this.land.water(x, z) - y, -0.94, 0.37)
 		const sheltered = this.land.roof(x, z, y) < Infinity
 		this.wetness = sheltered ? 0 : this.land.rain(this.clock)
 		this.slickness = this.surface === 'stone' ? this.wetness : 0
@@ -580,6 +585,7 @@ export abstract class Body {
 
 	private surfacePull(velLen: number, wayLen: number, state: {readonly against: boolean}) {
 		if (this.kind.foe || this.act.on || this.alt > 0 || this.envBlend <= 0) return
+		this.pull *= 1 - this.envBlend * (0.13 * this.snow + 0.08 * this.marsh)
 		const stopping = velLen > 1.2 && wayLen < 0.3
 		if (this.slickness > 0 && (state.against || stopping)) {
 			this.pull *= 1 - 0.15 * this.slickness * this.envBlend

@@ -19,7 +19,6 @@ import {ENEMY_KINDS} from '#rules/body.ts'
 import type {EnemyName} from '#rules/body.ts'
 import type {Land} from '#rules/land.ts'
 import type {Manner} from '#rules/mind.ts'
-import type {Solid} from '#rules/solid.ts'
 import {CLEAR} from '#rules/weather.ts'
 import type {SkyKind} from '#rules/weather.ts'
 
@@ -27,7 +26,7 @@ type AdminUi = {readonly dev: DevTab; readonly shapes: Shapes}
 export type DoorContext = {
 	readonly engine: Engine
 	readonly face: (yaw: number) => void
-	readonly land: Land & {readonly solids: readonly Solid[]}
+	readonly land: Land
 	readonly measured: (results: readonly Result[]) => void
 	readonly release: () => void
 	readonly run: (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void
@@ -254,6 +253,10 @@ export class Door {
 		const ctx = Option.getOrUndefined(this.context)
 		const session = this.admin
 		if (Predicate.isUndefined(ctx) || Predicate.isUndefined(session)) return
-		Option.map(this.ui, ui => ui.shapes.draw(session, ctx.land.solids, edges, view))
+		Option.map(session.player(), player => {
+			Option.map(this.ui, ui =>
+				ui.shapes.draw(session, ctx.land.near(player.me.place.x, player.me.place.z, 24), edges, view)
+			)
+		})
 	}
 }

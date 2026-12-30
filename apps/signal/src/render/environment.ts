@@ -29,7 +29,11 @@ export class Environment {
 	reset = false
 
 	wind(x: number, z: number, delay = 0) {
-		const at = clamp(32 - RATE * (delay + (x * WIND_UNIT.x + z * WIND_UNIT.z) / WIND.speed), 0, 62.999)
+		const at = clamp(
+			32 - RATE * (delay + (x * WIND_UNIT.x + z * WIND_UNIT.z - f32(this.words, STRIP + 67)) / WIND.speed),
+			0,
+			62.999
+		)
 		const i = Math.floor(at)
 		return lerp(f32(this.words, STRIP + i), f32(this.words, STRIP + Number.increment(i)), at - i)
 	}
@@ -58,7 +62,7 @@ export class Environment {
 			const front = 0.5 + 0.5 * Math.sin(t * 2.37 + 0.87 * Math.sin(t * 1.31))
 			this.words[STRIP + i] = (0.18 + 0.82 * gustAt(t)) * (0.12 + front * front) + 0.08 * Math.sin(t * 6.7)
 		})
-		this.words.set([1, RATE, RATE / WIND.speed, 0], STRIP + 64)
+		this.words.set([1, RATE, RATE / WIND.speed, focus.x * WIND_UNIT.x + focus.z * WIND_UNIT.z], STRIP + 64)
 		if (this.reset) return
 		for (const event of events) this.contact(event, focus, standing)
 	}
@@ -73,7 +77,7 @@ export class Environment {
 		const time = this.time - clamp(age)
 		const one = Option.getOrUndefined(Array.findFirst(standing, item => item.body.slot === event.source))
 		if (Predicate.isUndefined(one) || one.body.kind.glides) return
-		if (event.y < 0) this.wet.set(one.body, time)
+		if (event.y < one.body.land.water(event.x, event.z)) this.wet.set(one.body, time)
 		const wet = time - (this.wet.get(one.body) ?? -Infinity) < 2
 		const speed = Math.hypot(one.body.velocity.x, one.body.velocity.z)
 		const dx = speed > 0.3 ? one.body.velocity.x / speed : Math.sin(one.body.yaw)

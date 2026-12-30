@@ -25,7 +25,6 @@ import type {Environment} from '#render/environment.ts'
 import type {Terrain} from '#render/faces.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import type {Land} from '#rules/land.ts'
 
 export type Picture = {
 	readonly aspect: number
@@ -44,7 +43,7 @@ export type Effects = {
 	readonly update: (frame: Picture) => RenderStateOptions
 }
 
-export type Landscape = Bank & {readonly land: Pick<Land, 'floor'>; readonly terrain: Terrain}
+export type Landscape = Bank & {readonly terrain: Terrain}
 
 class Fight {
 	private readonly brush = new Brush()

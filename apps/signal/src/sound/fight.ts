@@ -85,6 +85,7 @@ export type SoundEventOptions = {
 	readonly other?: boolean | undefined
 	readonly p?: number | undefined
 	readonly pan?: number | undefined
+	readonly softness?: number
 	readonly source?: number
 	readonly surface?: SoundSurface | undefined
 	readonly target?: number
@@ -478,7 +479,14 @@ export class FightSound {
 			Match.when('step', () => {
 				const candidate = `step_${ev.surface ?? 'stone'}`
 				const kind: SoundKind = Schema.is(SoundKind)(candidate) ? candidate : 'step_stone'
-				return this.play(kind, {at: ev.at, p: clamp(p, 0.45, 1.35), pan: ev.pan})
+				const soft = ev.softness ?? 0
+				return this.play(kind, {
+					at: ev.at,
+					gainMul: 1 - soft * 0.28,
+					p: clamp(p, 0.45, 1.35),
+					pan: ev.pan,
+					rateMul: 1 - soft * 0.26
+				})
 			}),
 			Match.when('crit', () => {
 				this.openInkWorld()

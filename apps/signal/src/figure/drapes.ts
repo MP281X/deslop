@@ -131,11 +131,14 @@ export class Drapes {
 		this.pose = {
 			cloth,
 			colour: -1,
+			frost: 0,
+
 			ink: 0,
 			light: 0,
 			line: body.rig.build.weapon.claw ? Option.some(this.drawnLine) : Option.none(),
 			pieces: new Float32Array(LOOSE.length * 12),
 			ribbons,
+			soaked: 0,
 			tear: body.kind.glides ? Option.some(this.tearLine) : Option.none(),
 			wake: body.kind.name === 'hero' ? Option.some(new Wake()) : Option.none()
 		}
@@ -171,6 +174,14 @@ export class Drapes {
 		picture: number,
 		options: {readonly calm?: boolean; readonly far?: boolean; readonly pressure: number; readonly time: number}
 	) {
+		// Only the visual cloth carries yesterday's weather. Melting snow wets
+		// the hem, and the extra weight settles out over seconds, not one tick.
+		const dtCloth = clamp(picture, 0, 0.25)
+		const melt = smaller(this.pose.frost, dtCloth * 0.23 * (1 - this.body.snow))
+		this.pose.frost = clamp(this.pose.frost - melt + dtCloth * 0.44 * this.body.snow)
+		this.pose.soaked = clamp(
+			larger(this.body.waterDepth * 1.6, this.pose.soaked + dtCloth * (this.body.wetness * 0.14 - 0.066) + melt * 0.77)
+		)
 		const step = options.far === true ? 1 / 30 : CLOTH_STEP
 		// The hood, belt and shoulders ride the rig, not the slower cloth clock.
 		if (body > 0) this.drift(smaller(body, step))
@@ -204,7 +215,7 @@ export class Drapes {
 		this.time = options.calm === true ? 0 : options.time
 		// The mantle carries momentum in the Verlet solver. The hood tip
 		// follows a second time in Wake, rather than inventing another gust.
-		const push = options.pressure * (1 - this.body.slack) * 6.3
+		const push = options.pressure * (1 - this.body.slack) * 6.3 * (1 - 0.45 * this.pose.soaked - 0.3 * this.pose.frost)
 		this.wind.put(WIND_UNIT.x * push, 0.18 * push, WIND_UNIT.z * push)
 		this.air.doze = this.sleep
 		this.air.dt = dt

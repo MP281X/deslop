@@ -123,7 +123,7 @@ export class Many {
 	// Which of the kinds stands in each enemy's place.
 	readonly kinds = new Uint32Array(ACTORS)
 	// Which of the land's grounds it keeps.
-	readonly grounds = new Uint32Array(ACTORS)
+	readonly grounds = new Float64Array(ACTORS)
 	readonly size: number
 
 	readonly chronicle = new Chronicle()
@@ -190,9 +190,14 @@ export class Many {
 		return this.fighting(friend) && Option.exists(this.fighter(friend), one => this.isWithin(foe, one))
 	}
 
+	ground(slot: number) {
+		const key = this.grounds[slot] ?? -1
+		const country = Option.getOrUndefined(this.land.country)
+		return key >= 2 && Predicate.isNotUndefined(country) ? country.fight(key) : this.land.encounters[key]
+	}
 	// A land without grounds is one ground.
 	private isWithin(foe: number, friend: Fighter) {
-		const ground = this.land.encounters[u32(this.grounds, foe)]
+		const ground = this.ground(foe)
 		return (
 			Predicate.isUndefined(ground) ||
 			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) < ground.radius + LEASH
