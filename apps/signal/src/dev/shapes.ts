@@ -109,26 +109,10 @@ export class Shapes {
 			this.g?.clearRect(0, 0, edges.wide, edges.high)
 		}
 		const lens = new Lens({...edges, corner: 0}, view)
-		const clip = planes(view)
+		this.solids(lens, land.near(at.x, at.z, 12))
 		const g = this.g
 		if (Predicate.isNull(g)) return
-		g.lineJoin = 'round'
-		// Paint each material once: overlapping limestone posts must not
-		// build up to a solid curtain when looking along the shore.
-		const solids = land.near(at.x, at.z, 12)
-		for (const tint of [STONE, TRUNK]) {
-			const faces = new Path2D()
-			g.beginPath()
-			for (const solid of solids) {
-				if (material(solid) === tint && visible(solid, clip)) {
-					const reach = lens.project(solid.centre).far - solid.far
-					if (reach < 12) this.box(lens, solid, reach < 7 ? 20 : 8, faces)
-				}
-			}
-			g.fillStyle = `${tint}28`
-			this.shade?.(faces)
-			this.stroke({colour: `${tint}bd`, width: 1.35})
-		}
+
 		const local = Option.getOrUndefined(land.country)?.ringsNear(at.x, at.z) ?? []
 		for (const ring of [...land.rings, ...Array.map(local, entry => entry.ring)]) {
 			const p = lens.project(ring.at)
@@ -146,6 +130,25 @@ export class Shapes {
 		this.paint(session, lens)
 	}
 
+	private solids(lens: Lens, solids: readonly Solid[]) {
+		if (Predicate.isNull(this.g)) return
+		this.g.lineJoin = 'round'
+		// Paint each material once: overlapping limestone posts must not
+		// build up to a solid curtain when looking along the shore.
+		const clip = planes(lens.view)
+		for (const tint of [STONE, TRUNK]) {
+			const faces = new Path2D()
+			this.g.beginPath()
+			for (const solid of solids) {
+				if (material(solid) === tint && visible(solid, clip)) {
+					this.box(lens, solid, faces)
+				}
+			}
+			this.g.fillStyle = `${tint}28`
+			this.shade?.(faces)
+			this.stroke({colour: `${tint}bd`, width: 1.35})
+		}
+	}
 	private stroke(look: {readonly colour: string; readonly width: number}) {
 		if (Predicate.isNull(this.g)) return
 		this.g.strokeStyle = look.colour
@@ -170,7 +173,10 @@ export class Shapes {
 		this.g.lineTo(to.x, to.y)
 	}
 
-	private box(lens: Lens, solid: Solid, segments: number, faces: Path2D) {
+	private box(lens: Lens, solid: Solid, faces: Path2D) {
+		const reach = lens.project(solid.centre).far - solid.far
+		if (reach >= 12) return
+		const segments = reach < 7 ? 20 : 8
 		const sides = solid.radius > 0 ? segments : 4
 		function at(i: number, y: number) {
 			return lens.project(
