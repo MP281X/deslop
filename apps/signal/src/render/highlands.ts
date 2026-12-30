@@ -397,6 +397,43 @@ function limestone(bucket: PropBucket) {
 	}
 }
 
+// Cache sparse roots with the tile. The same lattice survives all
+// three resolutions; exclude the duplicate east and south edges.
+function crownAt(values: Float32Array, k: number, i: number, j: number, world: number) {
+	if (i % ROOT !== 0 || j % ROOT !== 0 || k % 26 === CELLS || k >= GRID - 26) return Option.none<readonly number[]>()
+	const seed = scatter(i, j, world)
+	if (seed >= 0.052) return Option.none<readonly number[]>()
+	const at = k * PLOT
+	const dx = f32(values, at + 4)
+	const dz = f32(values, at + 5)
+	const bed = f32(values, Number.increment(at))
+	if (
+		f32(values, at + 15) <= -0.46 ||
+		bed <= f32(values, at + 10) + 0.48 ||
+		f32(values, at + 7) >= 0.39 ||
+		Math.hypot(dx, dz) >= 0.79
+	) {
+		return Option.none<readonly number[]>()
+	}
+	const size = scatter(j, i, 721)
+	const spire = seed < 0.009
+	const height = (spire ? 5.3 : 2.7) * (0.68 + 0.86 * size)
+	return Option.some([
+		i * PITCH,
+		bed,
+		j * PITCH,
+		spire ? 8 : 9,
+		height * (spire ? 0.124 : 0.36),
+		height,
+		height * (spire ? 0.114 : 0.32),
+		size,
+		dx,
+		dz,
+		seed * 109,
+		0
+	])
+}
+
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
 	const way = new Way()
 	const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<number>(), wet: false}
@@ -444,40 +481,6 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 			const cz = v + PITCH * 0.5
 			return f.solid.beside(cx, cz, 0.43) && f.solid.away(cx, cz, way).d < 0.43
 		})
-		// Cache sparse roots with the tile. The same lattice survives all
-		// three resolutions; exclude the duplicate east and south edges.
-		if (
-			i % ROOT === 0 &&
-			j % ROOT === 0 &&
-			k % 26 < CELLS &&
-			k < GRID - 26 &&
-			!covered &&
-			trail < 0.23 &&
-			point.bed > point.water + 0.48 &&
-			point.snow < 0.39 &&
-			Math.hypot(dx, dz) < 0.79
-		) {
-			const seed = scatter(i, j, country.map.seed)
-			if (seed < 0.052) {
-				const size = scatter(j, i, 721)
-				const spire = seed < 0.009
-				const height = (spire ? 5.3 : 2.7) * (0.68 + 0.86 * size)
-				state.crowns[state.crowns.length] = [
-					u,
-					point.bed,
-					v,
-					spire ? 8 : 9,
-					height * (spire ? 0.124 : 0.36),
-					height,
-					height * (spire ? 0.114 : 0.32),
-					size,
-					dx,
-					dz,
-					seed * 109,
-					0
-				]
-			}
-		}
 		values.set(
 			[
 				u,
@@ -499,6 +502,9 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 			],
 			k * PLOT
 		)
+		Option.map(crownAt(values, k, i, j, country.map.seed), crown => {
+			state.crowns[state.crowns.length] = crown
+		})
 	})
 	return state
 }

@@ -89,6 +89,18 @@ export class Environment {
 		this.plant(body, {x: body.place.x, y: body.place.y + body.alt, z: body.place.z}, this.time, 1.45, body.velocity)
 	}
 
+	private cut(body: Standing['body'], event: WireEvent, time: number) {
+		// A low tip throws water directly. A high cut while wading kicks a
+		// fan off the leading foot, not out of the air at the sword tip.
+		const low = event.y < body.land.water(event.x, event.z)
+		const x = low ? event.x : body.place.x + 0.36 * Math.sin(body.yaw)
+		const z = low ? event.z : body.place.z + 0.36 * Math.cos(body.yaw)
+		const y = low ? event.y : body.place.y + body.alt
+		if (y >= body.land.water(x, z)) return
+		this.lastSweep.set(body, time)
+		this.plant(body, {x, y, z}, time, event.n === 'heavy' ? 2.4 : 1.75, {x: event.dx, z: event.dz})
+	}
+
 	private contact(event: WireEvent, focus: Focus, standing: readonly Standing[]) {
 		const slash = event.n === 'cut' || event.n === 'heavy'
 		if (!slash && event.n !== 'step' && event.n !== 'land' && event.n !== 'jump') return
@@ -100,15 +112,7 @@ export class Environment {
 		if (Predicate.isUndefined(one) || one.body.kind.glides) return
 		const body: Standing['body'] = one.body
 		if (slash) {
-			// A low tip throws water directly. A high cut while wading kicks a
-			// fan off the leading foot, not out of the air at the sword tip.
-			const low = event.y < body.land.water(event.x, event.z)
-			const x = low ? event.x : body.place.x + 0.36 * Math.sin(body.yaw)
-			const z = low ? event.z : body.place.z + 0.36 * Math.cos(body.yaw)
-			const y = low ? event.y : body.place.y + body.alt
-			if (y >= body.land.water(x, z)) return
-			this.lastSweep.set(body, time)
-			this.plant(body, {x, y, z}, time, event.n === 'heavy' ? 2.4 : 1.75, {x: event.dx, z: event.dz})
+			this.cut(body, event, time)
 			return
 		}
 		const speed = Math.hypot(body.velocity.x, body.velocity.z)
