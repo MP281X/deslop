@@ -6,18 +6,25 @@ import {direction, distance, survey} from './country.ts'
 import type {Cue} from './cue.ts'
 import {slewParam, stopSource} from './lifecycle.ts'
 import type {WeatherKind} from './rain.ts'
-import {Score, Phrase} from './score.ts'
+import type {Score} from './score.ts'
+import {Phrase} from './score.ts'
 import {prng} from './tone.ts'
 
 import type {Standing} from '#hands/subject.ts'
 
 type Part = Cue | WeatherKind
-type Voice = {readonly gain: GainNode; readonly pan: StereoPannerNode; readonly src: AudioBufferSourceNode}
+type Voice = {
+	readonly gain: GainNode
+	readonly pan: StereoPannerNode
+	quiet: number
+	readonly src: AudioBufferSourceNode
+}
 
 export class Landscape {
 	stone = false
 	private readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
-	private readonly score = new Score()
+	private readonly score: Score
+	private variant = 0
 	private readonly active = MutableHashMap.empty<Part, Voice>()
 	private readonly random = prng(8723)
 	private readonly bank: Bank
@@ -28,12 +35,13 @@ export class Landscape {
 	private boss = false
 	private scene = Option.none<ReturnType<typeof survey>>()
 
-	constructor(bank: Bank) {
+	constructor(bank: Bank, score: Score) {
+		this.score = score
 		this.bank = bank
 	}
 	private begin(out: Out, part: Part) {
 		if (!out.tracker.room(1)) return Option.none<Voice>()
-		const variant = Schema.is(Phrase)(part) ? Math.floor(Number.increment(this.random()) * 1.5) : 0
+		const variant = Schema.is(Phrase)(part) ? this.variant : 0
 		return Option.map(this.bank.get(part, variant), buffer => {
 			const src = out.audio.createBufferSource()
 			const gain = out.audio.createGain()
@@ -59,7 +67,7 @@ export class Landscape {
 				}
 			})
 			src.start()
-			const voice = {gain, pan, src}
+			const voice = {gain, pan, quiet: Infinity, src}
 			MutableHashMap.set(this.active, part, voice)
 			return voice
 		})
@@ -79,7 +87,18 @@ export class Landscape {
 		const now: number = out.audio.currentTime
 		const swell = part === 'ring'
 		if (level < 0.001) {
-			this.hush(part, now, swell ? 0.48 : 0.11)
+			// Keep phase while fading. A quick step back into the ring
+			// turns the same beat up again, not a second copy of it.
+			const voice = pipe(this.active, MutableHashMap.get(part), Option.getOrUndefined)
+			if (Predicate.isUndefined(voice)) return
+			if (voice.quiet === Infinity) {
+				const fade = swell ? 0.48 : 0.11
+				slewParam(voice.gain.gain, 0, now, fade)
+				voice.quiet = now + fade * 6
+			} else if (now >= voice.quiet) {
+				MutableHashMap.remove(this.active, part)
+				stopSource(voice.src)
+			}
 			return
 		}
 		pipe(
@@ -87,6 +106,8 @@ export class Landscape {
 			MutableHashMap.get(part),
 			Option.orElse(() => this.begin(out, part)),
 			Option.map(voice => {
+				const current = voice
+				current.quiet = Infinity
 				slewParam(voice.gain.gain, level, now, swell ? 0.75 : 0.09)
 				slewParam(voice.pan.pan, side, now, 0.07)
 			})
@@ -109,17 +130,18 @@ export class Landscape {
 			}
 		}
 	}
-	private music(out: Out, now: number) {
+	private music(out: Out, now: number, clock: number) {
 		const scale = this.calm.matches ? 0.35 : 1
 		this.hold(out, 'ring', this.boss ? 0.46 * scale : 0)
 		if (now < this.battleUntil || this.boss) {
 			for (const part of Phrase.literals) this.hush(part, now, 0.16)
 			return
 		}
-		Option.map(this.score.due(now), part => {
+		Option.map(this.score.due(clock), part => {
 			Option.map(this.begin(out, part), voice => {
 				slewParam(voice.gain.gain, 0.28 * scale, now, 0.01)
-				this.score.played(now)
+				this.score.played(clock)
+				this.variant = Math.floor(Number.increment(this.random()) * 1.5)
 			})
 		})
 	}
@@ -148,7 +170,9 @@ export class Landscape {
 			this.battleUntil = now + 3
 		}
 		const fight = now < this.battleUntil
-		this.score.step(now, {...scene, boss: this.boss, fight})
-		this.music(out, now)
+		// Score time survives autoplay re-unlock; AudioContext time starts at zero.
+		const clock = performance.now() / 1000
+		this.score.step(clock, {...scene, boss: this.boss, fight})
+		this.music(out, now, clock)
 	}
 }

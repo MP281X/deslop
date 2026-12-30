@@ -17,6 +17,7 @@ import {Bank} from './bank.ts'
 import {Comings} from './coming.ts'
 import {Landscape} from './landscape.ts'
 import {VoiceTracker, disconnectNode, rampExpParam, setParam, slewParam, stopSource} from './lifecycle.ts'
+import {Score} from './score.ts'
 import {SoundKind, VARIATIONS} from './synth.ts'
 import {Tears} from './tears.ts'
 import {Weather} from './weather.ts'
@@ -150,6 +151,7 @@ export class FightSound {
 	private started = false
 	private readonly tracker = new VoiceTracker()
 	private voicesThisFrame = 0
+	private readonly score = new Score()
 	private landscape = Option.none<Landscape>()
 	private weather: Option.Option<Weather> = Option.none()
 
@@ -301,7 +303,7 @@ export class FightSound {
 				if (!Option.contains(this.ctx, audio)) return
 				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
 			})
-			this.landscape = Option.some(new Landscape(this.bank))
+			this.landscape = Option.some(new Landscape(this.bank, this.score))
 			this.bank.get('openAir')
 			this.bank.get('masonry')
 			this.weather = Option.some(new Weather(audio, filter, this.bank, this.tracker))
