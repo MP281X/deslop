@@ -4,7 +4,7 @@ import {Array, Function, Number, Option} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
-import {createTestLand} from './land.ts'
+import {STEP_HEIGHT, createTestLand} from './land.ts'
 import {forRange} from './math.ts'
 import {ActorInput, RUN} from './wire.ts'
 
@@ -69,4 +69,29 @@ it('runs over the meadow seam in both directions', () => {
 	go.z = RUN
 	forRange(0, 160, () => game.step([go]))
 	assert.isAbove(me.z, 21)
+})
+
+it('builds continuous dry treads across the channel in either direction', () => {
+	for (const seed of [1655, 42_046, 777]) {
+		const country = new Country(Function.constant(1), seed)
+		const land = country.land(createTestLand())
+		const crossings = {count: 0}
+		for (const i of Array.range(-6, 5)) {
+			forRange(-6, 6, j => {
+				const treads = Array.filter(
+					country.field(i, j).features,
+					f => f.solid.name === 'timber' || f.solid.name === 'causeway'
+				)
+				if (Array.isArrayEmpty(treads)) return
+				crossings.count += 1
+				Array.forEach(treads, (tread, k) => {
+					assert.isAbove(tread.solid.y1, land.water(tread.solid.centre.x, tread.solid.centre.z))
+					const previous = treads[Number.decrement(k)]?.solid.y1 ?? tread.solid.y1
+					assert.isAtMost(Math.abs(tread.solid.y1 - previous), STEP_HEIGHT)
+					assert.strictEqual(land.floor(tread.solid.centre.x, tread.solid.centre.z, previous), tread.solid.y1)
+				})
+			})
+		}
+		assert.isAbove(crossings.count, 0)
+	}
 })

@@ -70,23 +70,38 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 			const lo = land.read(x - left * cos, z - left * sin, 'bed')
 			const hi = land.read(x + right * cos, z + right * sin, 'bed')
 			const width = 0.94 + 0.54 * seed
+			// A ridge crossing the stream can leave both abutments dry but
+			// break the walkway between them. Try the next angle instead.
+			const path = Array.makeBy(n, index => {
+				const t = (index + 0.5) / n
+				const mid = t * length - left
+				const arc = lo + (hi - lo) * t + 0.09 + 4 * t * (1 - t) * (0.26 + 0.61 * seed)
+				const u = x + cos * mid
+				const v = z + sin * mid
+				return {h: larger(arc, land.read(u, v, 'bed') + 0.06), u, v}
+			})
+			if (
+				!Array.every(
+					path,
+					(point, index) =>
+						Math.abs(point.h - (path[Number.decrement(index)]?.h ?? lo)) <= STEP_HEIGHT &&
+						(index !== Number.decrement(n) || Math.abs(point.h - hi) <= STEP_HEIGHT) &&
+						point.h > land.read(point.u, point.v, 'water')
+				)
+			) {
+				return Option.none()
+			}
 			return Option.some(
-				Array.flatMap(Array.range(0, Number.decrement(n)), index => {
-					const t = (index + 0.5) / n
-					const mid = t * length - left
-					const arc = lo + (hi - lo) * t + 0.09 + 4 * t * (1 - t) * (0.26 + 0.61 * seed)
-					const u = x + cos * mid
-					const v = z + sin * mid
-					const h = larger(arc, land.read(u, v, 'bed') + 0.06)
+				Array.flatMap(path, (point, index) => {
 					const deck = {
 						a,
 						hx: step * 0.5 + 0.002,
 						hz: width,
 						name: seed < 0.24 ? 'causeway' : 'timber',
-						x: u,
-						y0: h - 0.19,
-						y1: h,
-						z: v
+						x: point.u,
+						y0: point.h - 0.19,
+						y1: point.h,
+						z: point.v
 					}
 					const tread = {pier: Option.none(), seed, solid: makeBox(deck)}
 					if (seed < 0.24 || index % 5 !== 2) return [tread]
@@ -98,8 +113,8 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 					return [
 						tread,
 						...Array.flatMap([-1, 1], side => {
-							const px = u - side * sin * (width - 0.05)
-							const pz = v + side * cos * (width - 0.05)
+							const px = point.u - side * sin * (width - 0.05)
+							const pz = point.v + side * cos * (width - 0.05)
 							const lampPost = midPost && side === 1
 							return [
 								{
@@ -110,7 +125,7 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 										r: 0.083,
 										x: px,
 										y0: land.read(px, pz, 'bed') - 0.3,
-										y1: h + 0.91,
+										y1: point.h + 0.91,
 										z: pz
 									})
 								},
@@ -124,8 +139,8 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 										name: 'rail',
 										stand: false,
 										x: px,
-										y0: h + 0.71,
-										y1: h + 0.82,
+										y0: point.h + 0.71,
+										y1: point.h + 0.82,
 										z: pz
 									})
 								}

@@ -4,7 +4,7 @@ import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 
 import type {Country, Feature} from '#rules/country.ts'
-import {f32, forRange, larger, smaller} from '#rules/math.ts'
+import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
 
 // Every child covers exactly one quarter of a parent's samples. Odd
@@ -12,6 +12,7 @@ import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
 // them. Both sides of a boundary use global lattice coordinates, even at -1.
 const CELLS = 25
 const STRIDE = 12
+const PLOT = 16
 const GRID = 26 * 26
 const ROOT = 16
 const SIDE = CELLS * PITCH
@@ -28,7 +29,7 @@ const FIELD_OFFSETS = pipe(
 	Array.sort(byRing)
 )
 
-type Tile = {readonly buffer: GPUBuffer; count: number; last: number; wet: boolean}
+type Tile = {readonly buffer: GPUBuffer; count: number; readonly foam: readonly number[]; last: number; wet: boolean}
 type View = (x: number, z: number, r: number) => boolean
 
 class PropBucket {
@@ -150,7 +151,7 @@ function addTimberOrLantern(buckets: PropBuckets, item: Feature, snow: number, o
 			item.solid.centre.x - az * 0.44,
 			y1 - 0.34,
 			item.solid.centre.z + ax * 0.44,
-			7,
+			1,
 			0.18,
 			0.26,
 			0.18,
@@ -264,7 +265,15 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 }
 
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
-	const state = {wet: false}
+	const state = {foam: Array.empty<number>(), wet: false}
+	// A field spans two whole tiles. Only the finest tiles carry meadow instances.
+	const decks =
+		step === 1
+			? Array.filter(
+					country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)).features,
+					f => f.solid.name === 'timber' || f.solid.name === 'causeway'
+				)
+			: []
 	forRange(0, GRID, k => {
 		const i = x + (k % 26) * step
 		const j = z + Math.floor(k / 26) * step
@@ -276,15 +285,34 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 		const h = (lo.bed + hi.bed) * 0.5
 		const w = (lo.water + hi.water) * 0.5
 		if (point.bed <= point.water || h <= w) state.wet = true
-		const dx = (country.map.node(i - step, j).bed - country.map.node(i + step, j).bed) / (2 * step * PITCH)
-		const dz = (country.map.node(i, j - step).bed - country.map.node(i, j + step).bed) / (2 * step * PITCH)
-		const wx = (country.map.node(i - step, j).water - country.map.node(i + step, j).water) / (2 * step * PITCH)
-		const wz = (country.map.node(i, j - step).water - country.map.node(i, j + step).water) / (2 * step * PITCH)
+		const west = country.map.node(i - step, j)
+		const east = country.map.node(i + step, j)
+		const north = country.map.node(i, j - step)
+		const south = country.map.node(i, j + step)
+		const span = 2 * step * PITCH
+		const dx = (west.bed - east.bed) / span
+		const dz = (north.bed - south.bed) / span
+		const wx = (west.water - east.water) / span
+		const wz = (north.water - south.water) / span
+		// A concave break in the water profile marks the foot, not the crest.
+		const plunge = larger(larger(west.water, east.water), larger(north.water, south.water)) - point.water
+		const ahead = point.water - smaller(smaller(west.water, east.water), smaller(north.water, south.water))
+		const impact = smooth(plunge / (span * 0.5), 0.13, 1.12) * (1 - smooth(ahead / (span * 0.5), 0.05, 0.72))
+		const u = i * PITCH
+		const v = j * PITCH
+		if (impact > 0.58 && point.water > point.bed + 0.08 && step <= 2 && k % 26 < CELLS && k < GRID - 26) {
+			const at = state.foam.length
+			state.foam[at] = u
+			state.foam[Number.increment(at)] = point.water
+			state.foam[at + 2] = v
+			state.foam[at + 3] = scatter(i, j, country.map.seed)
+		}
+		const covered = Array.some(decks, f => f.solid.beside(u + PITCH * 0.5, v + PITCH * 0.5, PITCH * 0.75))
 		values.set(
 			[
-				i * PITCH,
+				u,
 				point.bed,
-				j * PITCH,
+				v,
 				step * SIDE,
 				dx,
 				dz,
@@ -293,12 +321,16 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 				h,
 				w,
 				point.water,
-				Math.hypot(wx, wz)
+				Math.hypot(wx, wz),
+				east.bed - point.bed,
+				south.bed - point.bed,
+				country.map.node(i + step, j + step).bed - point.bed,
+				covered ? -1 : impact
 			],
-			k * STRIDE
+			k * PLOT
 		)
 	})
-	return state.wet
+	return state
 }
 
 export type HighlandsPrograms = {
@@ -320,7 +352,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	const grassFar = Array.empty<Tile>()
 	const shade = Array.empty<Tile>()
 	const eye = {tick: 0, x: 0, z: 0}
-	const values = new Float32Array(1024 * STRIDE)
+	const values = new Float32Array(GRID * PLOT)
 	const indices = new Uint16Array(CELLS * CELLS * 6)
 	forRange(0, CELLS * CELLS, k => {
 		const i = k + Math.floor(k / CELLS)
@@ -386,9 +418,9 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 					spare?.buffer ??
 					device.createBuffer({size: values.byteLength, usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX})
 				if (Predicate.isUndefined(spare)) engine.stats.addBuffer(buffer.size)
-				const wet = elevation(country, values, x, z, step)
-				device.queue.writeBuffer(buffer, 0, values, 0, GRID * STRIDE)
-				const slot: Tile = {buffer, count: GRID, last: eye.tick, wet}
+				const surface = elevation(country, values, x, z, step)
+				device.queue.writeBuffer(buffer, 0, values)
+				const slot: Tile = {buffer, count: GRID, last: eye.tick, ...surface}
 				MutableHashMap.set(cache, key, slot)
 				return slot
 			})
@@ -449,10 +481,10 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total)
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
 
-			// Grouped painterly brush-fan grass tiers (8 / 5 / 2 blades per 0.8m cell -> two 4-blade fans near, smooth distance fade).
+			// Grouped painterly brush-fan grass tiers (6 / 4 / 2 stamped fans per cell, smooth distance fade).
 			drawTiles(pass, programs.blade, grassNear, 72)
-			drawTiles(pass, programs.blade, grassMid, 45)
-			drawTiles(pass, programs.blade, grassFar, 18)
+			drawTiles(pass, programs.blade, grassMid, 48)
+			drawTiles(pass, programs.blade, grassFar, 24)
 		},
 		shadow(
 			pass: GPURenderPassEncoder,
@@ -520,37 +552,13 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 					addSolidInstance(buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'), {near})
 				}
 			})
-			// Emit waterfall splash mist strictly at the impact foot (steep drop above, flat pool below) so falling water stays crisp.
-			Array.forEach(FIELD_OFFSETS, offset => {
-				if (sprayCount.n >= 156) return
-				const a = u + offset.da
-				const b = v + offset.db
-				if (distance(a * FIELD, b * FIELD, FIELD) >= 120 || !visible(a * FIELD + 20, b * FIELD + 20, 38)) return
-				forRange(0, 100, idx => {
-					if (sprayCount.n >= 160) return
-					const wx = a * FIELD + 2 + (idx % 10) * 4
-					const wz = b * FIELD + 2 + Math.floor(idx / 10) * 4
-					if (larger(Math.abs(wx), Math.abs(wz)) < 24) return
-					const w0 = country.map.read(wx, wz, 'water')
-					if (w0 <= country.map.read(wx, wz, 'bed') + 0.05) return
-					const wpx = country.map.read(wx + 2.6, wz, 'water')
-					const wnx = country.map.read(wx - 2.6, wz, 'water')
-					const wpz = country.map.read(wx, wz + 2.6, 'water')
-					const wnz = country.map.read(wx, wz - 2.6, 'water')
-					const maxUp = larger(larger(wpx, wnx), larger(wpz, wnz))
-					const minDown = smaller(smaller(wpx, wnx), smaller(wpz, wnz))
-					if (maxUp - w0 <= 0.42 || w0 - minDown >= 0.38) return
-					forRange(0, 3, p => {
-						if (sprayCount.n >= 160) return
-						const sd = scatter(wx + p * 7, wz - p * 11, country.map.seed)
-						sprayData.set(
-							[wx + (sd - 0.5) * 1.8, w0 + 0.08, wz + (scatter(wz, wx + p, 19) - 0.5) * 1.8, sd],
-							sprayCount.n * 4
-						)
-						sprayCount.n += 1
-					})
-				})
-			})
+			// Emit directly from the same wet vertices that paint the impact foam.
+			for (const tile of rivers) {
+				if (sprayCount.n * 4 + tile.foam.length <= sprayData.length) {
+					sprayData.set(tile.foam, sprayCount.n * 4)
+					sprayCount.n += tile.foam.length / 4
+				}
+			}
 
 			for (const b of allBuckets) b.flush(device.queue)
 			if (sprayCount.n > 0) device.queue.writeBuffer(sprayBuf, 0, sprayData, 0, sprayCount.n * 4)

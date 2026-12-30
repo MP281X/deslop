@@ -1,5 +1,6 @@
 import {Array, Effect, MutableRef, Option, pipe} from 'effect'
 
+import {brushwork} from './brushwork.ts'
 import {worldShader} from './engine.ts'
 import type {Engine, Landmark} from './engine.ts'
 import {Environment} from './environment.ts'
@@ -50,8 +51,8 @@ function layoutsOf(vertex: string) {
 	if (patch || instance) {
 		return [
 			{
-				arrayStride: 48,
-				attributes: Array.makeBy(3, shaderLocation => ({
+				arrayStride: 64,
+				attributes: Array.makeBy(4, shaderLocation => ({
 					format: 'float32x4' as const,
 					offset: 16 * shaderLocation,
 					shaderLocation
@@ -62,15 +63,14 @@ function layoutsOf(vertex: string) {
 	}
 	return [VERTEX]
 }
-function bitmap(blob: Blob, options: ImageBitmapOptions = {}) {
+function bitmap(blob: Blob | OffscreenCanvas, options: ImageBitmapOptions = {}) {
 	return Effect.acquireRelease(
 		Effect.promise(() => createImageBitmap(blob, options)),
 		image => Effect.sync(() => image.close())
 	)
 }
 
-const mipChain = Effect.fnUntraced(function* (image: Uint8Array<ArrayBuffer>) {
-	const blob = new Blob([image])
+const mipChain = Effect.fnUntraced(function* (blob: Blob | OffscreenCanvas) {
 	const first = yield* bitmap(blob)
 	return [
 		first,
@@ -87,6 +87,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		entries: [
 			{binding: 0, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 1, buffer: {}, visibility: GPUShaderStage.FRAGMENT + GPUShaderStage.VERTEX},
+			{binding: 2, texture: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 3, sampler: {}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
@@ -217,17 +218,23 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	memory.buffers += grove.bytes
 	const stream = highlands(engine, asset.country, grove)
 	const close = {cove: true}
-	const chain = yield* mipChain(asset.image)
-	const [first] = chain
-	const atlas = device.createTexture({
-		format: 'rgba8unorm',
-		mipLevelCount: chain.length,
-		size: [first.width, first.height],
-		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
+	const uploadSheet = Effect.fnUntraced(function* (image: Blob | OffscreenCanvas) {
+		const chain = yield* mipChain(image)
+		const [first] = chain
+		const atlas = device.createTexture({
+			format: 'rgba8unorm',
+			mipLevelCount: chain.length,
+			size: [first.width, first.height],
+			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
+		})
+		Array.forEach(chain, (source, mipLevel) => {
+			device.queue.copyExternalImageToTexture({source}, {mipLevel, texture: atlas}, [source.width, source.height])
+			memory.textures += source.width * source.height * 4
+		})
+		return atlas
 	})
-	Array.forEach(chain, (source, mipLevel) => {
-		device.queue.copyExternalImageToTexture({source}, {mipLevel, texture: atlas}, [source.width, source.height])
-		memory.textures += source.width * source.height * 4
+	const [atlas, strokes] = yield* Effect.all([uploadSheet(new Blob([asset.image])), uploadSheet(brushwork())], {
+		concurrency: 'unbounded'
 	})
 	const environment = new Environment()
 	const tracks = device.createBuffer({
@@ -239,6 +246,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		entries: [
 			{binding: 0, resource: atlas.createView()},
 			{binding: 1, resource: {buffer: tracks}},
+			{binding: 2, resource: strokes.createView()},
 			{binding: 3, resource: device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'})}
 		],
 		layout
@@ -332,7 +340,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			})
 			stream.destroy()
 			grove.destroy()
-			for (const item of [terrain, cards, curtain, atlas, tracks, edges]) item.destroy()
+			for (const item of [terrain, cards, curtain, atlas, strokes, tracks, edges]) item.destroy()
 			engine.stats.addBuffer(-memory.buffers)
 			engine.stats.addTexture(-memory.textures)
 		},
