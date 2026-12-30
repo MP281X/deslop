@@ -322,19 +322,22 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		assert.strictEqual(arrivedHurry.current, 1)
 	})
 
-	it('releases a long grapple into a forward vault before the lip', () => {
+	it.each([120, 250, 270])('keeps a vault requested at tick %i through cruise or braking', at => {
 		const run = spawnHero(flatLand({rings: [ironRing([0, 1.45, 119], [0, 0, 120])]}))
 		const input = new ActorInput()
 		input.word = Word.Hook
 		input.who = RINGS
-		stepAll(run.game, HZ, input)
+		stepAll(run.game, at, input)
 		assert.isTrue(run.me.hook.fixed)
 		input.word = Word.Jump
 		stepAll(run.game, 1, input)
+		forRange(0, HZ, () => {
+			if (run.me.hook.fixed) run.game.step([input])
+		})
 		assert.strictEqual(run.me.act.name, 'leap')
 		assert.isAbove(run.me.velocity.z, 16)
 		assert.isAbove(run.me.vy, 6)
-		assert.isBelow(run.me.place.z, 60)
+		if (at === 120) assert.isBelow(run.me.place.z, 60)
 		stepAll(run.game, ticks(0.35))
 		assert.isAbove(run.me.velocity.z, 15)
 	})

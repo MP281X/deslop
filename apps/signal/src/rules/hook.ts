@@ -20,8 +20,8 @@ import {ACTORS, FRIENDS, RINGS, SPRINT_SPEED} from './wire.ts'
 const PATIENCE = 1.5
 // Metres a second when he stands again, and full sprint carry off an iron ring.
 const LAST = 3
-// Seconds before ring arrival in which a jump press buffers a lip point-launch vault.
-const LAUNCH_WINDOW = 0.28
+// Seconds of hands-free momentum after the vault.
+const COAST = 0.48
 // Metres a second squared until he is that fast, and in a turn: the picture follows him, thrown about less than by a dash.
 const GROWS = 120
 // Metres a second squared until he stands.
@@ -61,8 +61,8 @@ export class Hook {
 	private readonly land: Land
 	// He lies there and is drawn as he lies.
 	private limp = false
-	// Seconds left to launch while hauling, then to coast during the leap.
-	private launchTimer = 0
+	// Arm on jump. The clock starts on release, never while braking into the lip.
+	private coastTime = 0
 	private readonly other: (slot: number) => Option.Option<Fighter>
 	// It has bitten.
 	private out = false
@@ -150,8 +150,8 @@ export class Hook {
 	// Jump releases a long pull early; near the lip, buffer it through landing.
 	queueLaunch() {
 		if (!this.fixed) return
-		this.launchTimer = LAUNCH_WINDOW
-		if (this.out && this.left > larger(5, this.speed * LAUNCH_WINDOW)) this.arrive()
+		this.coastTime = COAST
+		if (this.out && this.left > 8) this.arrive()
 	}
 
 	private get left() {
@@ -254,7 +254,7 @@ export class Hook {
 	}
 
 	fire(who: number) {
-		this.launchTimer = 0
+		this.coastTime = 0
 		this.by = -1
 		this.who = who
 		this.since = 0
@@ -293,17 +293,17 @@ export class Hook {
 		this.who = -1
 		this.by = -1
 		this.limp = false
-		this.launchTimer = 0
+		this.coastTime = 0
 	}
 
 	// A neutral stick coasts through the vault instead of braking in mid-air.
 	get coasts() {
-		return this.launchTimer > 0 && this.fighter.act.name === 'leap'
+		return this.coastTime > 0 && this.fighter.act.name === 'leap'
 	}
 
 	// On his feet: his arm goes with the rope while somebody comes, and what the flight did to his body fades.
 	rest(dt: number) {
-		this.launchTimer = this.coasts ? larger(0, this.launchTimer - dt) : 0
+		this.coastTime = this.coasts ? larger(0, this.coastTime - dt) : 0
 		const share = exactExp(-dt * 12)
 		this.tilt.scale(share)
 		this.tiltSpeed.scale(share)
@@ -388,7 +388,6 @@ export class Hook {
 	travel(dt: number) {
 		const act: Act = this.fighter.act
 		act.t += dt
-		if (this.launchTimer > 0) this.launchTimer = larger(0, this.launchTimer - dt)
 		this.fighter.hang(dt)
 		if (act.hauls) this.arm = 1 - (1 - this.arm) * exactExp(-dt * 48)
 		else this.hold(this.by)
@@ -508,7 +507,7 @@ export class Hook {
 
 	// One step along the curve: evenly faster, evenly slower, and no faster than its tightest turn is comfortable.
 	private advance(dt: number) {
-		const carry = this.launchTimer > 0 ? 18 : SPRINT_SPEED
+		const carry = this.coastTime > 0 ? 18 : SPRINT_SPEED
 		const endSpeed = this.fixed ? carry : LAST
 		this.speed = smaller(
 			smaller(
@@ -555,7 +554,7 @@ export class Hook {
 	}
 
 	private arrive() {
-		const launch = this.fixed && (this.launchTimer > 0 || this.fighter.alt > 0.4)
+		const launch = this.fixed && (this.coastTime > 0 || this.fighter.alt > 0.4)
 		const opens = this.by >= 0 && this.fighter.kind.foe
 		if (this.fixed) this.flow({launch})
 		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
@@ -576,7 +575,7 @@ export class Hook {
 		}
 		this.fighter.ground.alight()
 		this.drop()
-		if (launch) this.launchTimer = 0.48
+		if (launch) this.coastTime = COAST
 		if (opens) this.fighter.start('broken')
 	}
 
@@ -641,7 +640,7 @@ export class Hook {
 	keep(tape: Tape) {
 		this.arm = tape.num(this.arm)
 		this.by = tape.num(this.by)
-		this.launchTimer = tape.num(this.launchTimer)
+		this.coastTime = tape.num(this.coastTime)
 		this.since = tape.num(this.since)
 		this.speed = tape.num(this.speed)
 		this.tip = tape.num(this.tip)

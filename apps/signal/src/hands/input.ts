@@ -89,6 +89,7 @@ export class Input {
 	private wheel = 0
 	// Shift, which every key and every move of the mouse tells anew: its release may be lost.
 	private runs = false
+	private shiftPressed = false
 	// Tapped, he runs on with nothing held: until he stands, strikes, is hit or it is tapped again.
 	private runsOn = false
 	private stood = 0
@@ -251,7 +252,6 @@ export class Input {
 	adopt(waiting: Waiting) {
 		const pending = waiting()
 		for (const key of pending.keys) if (HashMap.has(WALK, key.code) || key.code === 'Space') this.key(key)
-		this.runs = false
 		for (const key of pending.keys) if (key.key === 'Shift') this.key(key)
 		for (const finger of pending.fingers) {
 			if (Option.isNone(this.touch.find(finger.down.pointerId))) this.land(finger.down)
@@ -277,7 +277,7 @@ export class Input {
 		if (event.pointerType === 'mouse') {
 			this.device = 'keys'
 			this.focus = true
-			this.runs = event.shiftKey
+			this.modifier(event)
 			this.mouse(event.buttons, event.timeStamp)
 			this.lockMouse()
 			return
@@ -310,7 +310,7 @@ export class Input {
 	}
 	private move(event: PointerEvent) {
 		if (event.pointerType === 'mouse') {
-			this.runs = event.shiftKey
+			this.modifier(event)
 			if (this.clicked !== 0 && this.clicked !== event.buttons) this.mouse(event.buttons, event.timeStamp)
 			if (document.pointerLockElement === this.canvas && !hand.open) this.mouseTurn(event)
 			return
@@ -388,6 +388,13 @@ export class Input {
 			if (Math.hypot(sample.movementX, sample.movementY) <= 200) this.turn(sample.movementX, sample.movementY)
 		}
 	}
+	// A mouse move can report the modifier before keydown. Only a
+	// keydown consumes the dash; any observed release rearms it.
+	private modifier(event: KeyboardEvent | PointerEvent) {
+		this.runs = event.shiftKey
+		if (!this.runs) this.shiftPressed = false
+	}
+
 	private key(event: KeyboardEvent) {
 		if (shortcut(event)) {
 			this.release()
@@ -401,15 +408,15 @@ export class Input {
 		) {
 			return
 		}
-		const held = this.runs
-		this.runs = event.shiftKey
+		this.modifier(event)
 		if (event.type === 'keydown' && event.repeat) return
 		if (event.key === 'Shift') {
 			event.preventDefault()
 			this.device = 'keys'
-			// A single down edge, even with both Shift keys. The modifier itself
-			// carries sprint, so a lost keyup cannot leave Dodge held.
-			if (!held && event.type === 'keydown') this.on(Press.Dodge, {at: event.timeStamp, down: true})
+			if (!this.shiftPressed && event.type === 'keydown') {
+				this.shiftPressed = true
+				this.on(Press.Dodge, {at: event.timeStamp, down: true})
+			}
 			return
 		}
 		const press = HashMap.get(KEYS, event.code)
@@ -471,6 +478,7 @@ export class Input {
 		this.pick = -1
 		this.wheel = 0
 		this.runs = false
+		this.shiftPressed = false
 		this.runsOn = false
 		this.turned = {x: 0, y: 0}
 		MutableHashSet.clear(this.keys)
