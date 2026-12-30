@@ -6,13 +6,17 @@ import {forRange, larger, smaller, u32} from '#rules/math.ts'
 const STAGING_SLOTS = 2
 // In the order they are encoded. The impression also carries the fight's strokes and what lies over the picture.
 export const PASS_ORDER = {
-	bloom: 5,
-	impression: 6,
-	movingShadow: 2,
-	reflection: 3,
-	scene: 4,
+	bloom: 9,
+	cull: 5,
+	impression: 10,
+	late: 8,
+	light: 1,
+	movingShadow: 3,
+	pyramid: 7,
+	reflection: 4,
+	scene: 6,
 	skin: 0,
-	staticShadow: 1
+	staticShadow: 2
 } as const
 export type GpuPass = typeof GpuPass.Type
 export const GpuPass = Schema.Literals(Array.sortWith(Record.keys(PASS_ORDER), name => PASS_ORDER[name], Number.Order))

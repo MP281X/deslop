@@ -1,5 +1,6 @@
 import {Array, Effect, Layer, MutableRef, Option, Predicate, pipe, Stream} from 'effect'
 
+import type {Extent} from './bounds.ts'
 import {bake, triangleOrder} from './terrain.ts'
 import type {PlotRequest} from './terrain.ts'
 
@@ -7,19 +8,19 @@ import {Country} from '#rules/country.ts'
 import {shoreOf} from '#rules/lagoon.ts'
 import {serving} from '#stretch/serving.ts'
 
-export type Seed = {readonly grid: Int16Array; readonly seed: number}
+export type Seed = {readonly bounds: readonly Extent[]; readonly grid: Int16Array; readonly seed: number}
 
-const land = MutableRef.make(Option.none<Country>())
+const land = MutableRef.make(Option.none<{readonly bounds: readonly Extent[]; readonly country: Country}>())
 const indices = triangleOrder()
 
 function work(job: Seed | readonly PlotRequest[]) {
 	if (Predicate.hasProperty(job, 'grid')) {
-		land.current = Option.some(new Country(shoreOf(job.grid), job.seed))
+		land.current = Option.some({bounds: job.bounds, country: new Country(shoreOf(job.grid), job.seed)})
 		return
 	}
-	const country = Option.getOrUndefined(land.current)
-	if (Predicate.isUndefined(country)) return
-	const batch = Array.map(job, request => bake(country, indices, request))
+	const world = Option.getOrUndefined(land.current)
+	if (Predicate.isUndefined(world)) return
+	const batch = Array.map(job, request => bake(world.country, indices, request, world.bounds))
 	postMessage(batch, {
 		transfer: Array.flatMap(batch, tile =>
 			Predicate.hasProperty(tile, 'props')

@@ -14,8 +14,12 @@ const SETTLE = 1000
 const MEASURE = 2500
 export const PASS_WORDS: Readonly<Record<GpuPass, string>> = {
 	bloom: 'BLOOM',
+	cull: 'CULL',
 	impression: 'PRINT',
+	late: 'LATE',
+	light: 'LIGHT',
 	movingShadow: 'MOVE',
+	pyramid: 'HI-Z',
 	reflection: 'REFL',
 	scene: 'SCENE',
 	skin: 'SKIN',

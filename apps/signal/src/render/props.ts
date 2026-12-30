@@ -1,5 +1,8 @@
 import {Array, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
 
+import type {Extent} from './bounds.ts'
+import {boundStamps} from './bounds.ts'
+
 import {BEDS} from '#rules/cliffs.ts'
 import type {Country, Feature} from '#rules/country.ts'
 import {smaller, smooth} from '#rules/math.ts'
@@ -132,7 +135,7 @@ function addSolidInstance(buckets: ReturnType<typeof propBuckets<Stamp>>['bucket
 	}
 }
 
-export function stageField(country: Country, a: number, b: number) {
+export function stageField(country: Country, a: number, b: number, bounds: readonly Extent[]) {
 	const props = propBuckets(() => new Stamp())
 	const parts = Record.fromIterableBy(props.masonry, Struct.get('mesh'))
 	const field = country.field(a, b)
@@ -189,7 +192,8 @@ export function stageField(country: Country, a: number, b: number) {
 	const site = Predicate.isNotUndefined(field.site)
 	return {
 		packets: Array.flatMap(props.all, (part, index) => {
-			if (Array.isArrayEmpty(part.bucket.words)) return []
+			const box = bounds[index]
+			if (Predicate.isUndefined(box) || Array.isArrayEmpty(part.bucket.words)) return []
 			const district = !site && part.mesh === 'stele' ? 145 : Infinity
 			const ground = part.mesh === 'strata' || part.mesh === 'talus' ? 52 : district
 			return [
@@ -197,7 +201,7 @@ export function stageField(country: Country, a: number, b: number) {
 					index,
 					limit: part.mesh === 'buttress' || part.mesh === 'cantilever' ? 156 : ground,
 					site: site && part.kind >= 8 && part.kind < 8 + KIT.literals.length,
-					words: Float32Array.from(part.bucket.words)
+					words: boundStamps(Float32Array.from(part.bucket.words), box)
 				}
 			]
 		})

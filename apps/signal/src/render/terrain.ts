@@ -1,5 +1,6 @@
 import {Array, Number, Option, Predicate} from 'effect'
 
+import type {Extent} from './bounds.ts'
 import {stageField} from './props.ts'
 
 import type {Country} from '#rules/country.ts'
@@ -153,8 +154,8 @@ function elevation(country: Country, values: Float32Array, x: number, z: number,
 }
 
 // A triangle stays dry only when every corner stays dry at both resolutions.
-export function bake(country: Country, indices: Uint16Array, request: PlotRequest) {
-	if (request.step === 0) return {key: request.key, props: stageField(country, request.x, request.z)}
+export function bake(country: Country, indices: Uint16Array, request: PlotRequest, bounds: readonly Extent[]) {
+	if (request.step === 0) return {key: request.key, props: stageField(country, request.x, request.z, bounds)}
 	const bytes = new ArrayBuffer(TILE_BYTES)
 	const values = new Float32Array(bytes, 0, GRID * PLOT)
 	const surface = elevation(country, values, request.x, request.z, request.step)
