@@ -1,12 +1,15 @@
 // One lattice, in metres. The renderer decimates it only beyond reach of the actors.
 // Integer mixing and polynomial interpolation keep hosts and WebKit in agreement.
-import {Number, Predicate} from 'effect'
+import {Array, Number, Option, Predicate} from 'effect'
 
+import {exactHypot} from './exact.ts'
 import {ease, larger, lerp, smaller, smooth} from './math.ts'
+import {Vec} from './vector.ts'
 
 export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
+const REACH = 3 * FIELD
 export function basin(x: number, z: number) {
 	return larger(Math.abs(x), Math.abs(z)) <= 20
 }
@@ -42,110 +45,134 @@ function noise(x: number, z: number, scale: number, key: number) {
 
 export type Shore = (x: number, z: number) => number
 
-// Resistant seams split even a flooded valley into separate chutes.
-// Their toes project farther into the plunge pool than their crowns.
-// This is bed geometry, shared by feet, water and the shadow pass.
-function outcrop(
-	gravel: number,
-	reach: {
-		readonly a: number
-		readonly axis: number
-		readonly b: number
-		readonly base: number
-		readonly fault: number
-		readonly seed: number
-		readonly valley: number
-		readonly width: number
-		readonly x: number
-		readonly z: number
-	}
-) {
-	if (Math.abs(reach.fault) >= 0.88 || reach.valley >= reach.width + 15) return gravel
-	const seam = noise(reach.x, reach.z, 4.8, reach.seed + 18)
-	const joint = noise(reach.x, reach.z, 1.9, reach.seed + 19)
-	const strength = seam + 0.52 * joint + smooth(reach.valley, reach.width * 0.52, reach.width * 1.16) * 0.6
-	const toe = smooth(reach.fault, -0.81 + joint * 0.07, -0.23 + joint * 0.15) * (1 - smooth(reach.fault, 0.17, 0.88))
-	// In a narrow channel keep at least one lattice interval in the
-	// thalweg. In broad pools let stone divide the full width.
-	const change =
-		62 *
-		larger(
-			Math.abs(noise(Number.increment(reach.a), reach.b, 89, reach.seed + 10) - reach.axis),
-			Math.abs(noise(reach.a, Number.increment(reach.b), 89, reach.seed + 10) - reach.axis)
-		)
-	const core = larger(reach.width * 0.073, change * 1.08)
-	const channel = smooth(reach.valley, core, core + reach.width * 0.16)
-	const rib =
-		smooth(strength, -0.41, 0.06) * channel * toe * (1 - smooth(reach.valley, reach.width + 5, reach.width + 15))
-	const cap = reach.base + 5.18 + seam * 2.45 + joint * 1.19
-	// Lower blocks wedged against the foot split a broad curtain even
-	// where softer stone above has been cut back to the upper pool.
-	const spur =
-		channel * smooth(-joint, 0.34, 0.57) * smooth(reach.fault, -0.61, -0.27) * (1 - smooth(reach.fault, -0.09, 0.18))
-	const ledge = lerp(gravel, larger(gravel, reach.base + 2.67 - joint * 0.44), spur)
-	return lerp(ledge, larger(ledge, cap), rib)
-}
-
-// Broad coastal shelves, crumpled above the tree line. A second field measures
-// distance to valley axes. Their floodplain is cut *into* the relief, not
-// painted on it. The long profile loses height in steps at outcrops.
-function sample(i: number, j: number, seed: number, shore: Shore) {
-	const x = i * PITCH
-	const z = j * PITCH
-	const rim = larger(Math.abs(x), Math.abs(z))
-	if (rim <= 20) return {bed: shore(x, z), grove: 0, i, j, snow: 0, water: 0}
+// Keep the coarse drainage survey separate from the rock detail. A fall
+// needs a real channel, high ground on both banks and a downhill run.
+function survey(x: number, z: number, seed: number) {
 	const u = x + noise(x, z, 107, seed) * 24 + noise(x, z, 35, seed + 7) * 4
 	const v = z + noise(z, x, 94, seed + 2) * 19
 	const a = u * 0.8 - v * 0.6
 	const b = v * 0.8 + u * 0.6
 	const continent = noise(a, b, 313, seed + 3) * 47 + noise(u, v, 137, seed + 4) * 13 + 23
-	const fold = smooth(continent, 17, 63)
-	const ridge = 1 - Math.abs(noise(u, v, 104, seed + 5))
-	const knoll = noise(a, b, 53, seed + 6)
+	return {a, axis: (noise(a, b, 89, seed + 10) + noise(u, v, 31, seed + 11) * 0.086) * 62, b, continent, u, v}
+}
+
+function gorge(i: number, j: number, seed: number) {
+	return {
+		i,
+		j,
+		site: Option.getOrUndefined(
+			Array.findFirst(Array.range(0, 24), k => {
+				const u = i * REACH + 50 + (k % 5) * 5
+				const v = j * REACH + 50 + Math.floor(k / 5) * 5
+				if (larger(Math.abs(u), Math.abs(v)) < 110) return Option.none()
+				const p = survey(u, v, seed)
+				if (p.continent < 25 || Math.abs(p.axis) > 6) return Option.none()
+				const dx = (survey(u + 2, v, seed).axis - survey(u - 2, v, seed).axis) * 0.25
+				const dz = (survey(u, v + 2, seed).axis - survey(u, v - 2, seed).axis) * 0.25
+				const grade = exactHypot(dx, dz)
+				if (grade < 0.66 || Math.abs(p.axis) > grade * 2.7) return Option.none()
+				const x = u - (dx * p.axis) / (grade * grade)
+				const z = v - (dz * p.axis) / (grade * grade)
+				const a = dz / grade
+				const b = -dx / grade
+				const head = survey(x + 20 * a, z + 20 * b, seed)
+				const foot = survey(x - 20 * a, z - 20 * b, seed)
+				const rise = head.continent - foot.continent
+				if (Math.abs(rise) < 7 || larger(Math.abs(head.axis), Math.abs(foot.axis)) > 9) return Option.none()
+				return Option.some({
+					drop: smaller(8, Math.abs(rise) * 0.53),
+					dx: a * Math.sign(rise),
+					dz: b * Math.sign(rise),
+					level: p.continent * 0.39 - 3.5,
+					x,
+					z
+				})
+			})
+		)
+	}
+}
+
+// All changes are zero before the survey cell boundary. Collapse the
+// gradient of this short reach into a single lip; pinch the channel there
+// and erode a wider bowl at its foot. No height contours outside the gorge.
+function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnType<typeof gorge>['site']) {
+	const x = i * PITCH
+	const z = j * PITCH
+	const rim = larger(Math.abs(x), Math.abs(z))
+	if (rim <= 20) return {bed: shore(x, z), fall: 0, grove: 0, i, j, snow: 0, water: 0}
+	const p = survey(x, z, seed)
+	const fold = smooth(p.continent, 17, 63)
+	const ridge = 1 - Math.abs(noise(p.u, p.v, 104, seed + 5))
+	const knoll = noise(p.a, p.b, 53, seed + 6)
 	const grit = noise(x, z, 14, seed + 8)
-	const grove = noise(a, b, 69, seed + 12) * 0.76 + knoll * 0.32 + grit * 0.17
-	const axis = noise(a, b, 89, seed + 10)
-	const valley = Math.abs(axis + noise(u, v, 31, seed + 11) * 0.086) * 62
-	// Irregular organic shoreline width & rocky eddies (breaks up smooth constant-width ruler canals!).
+	const grove = noise(p.a, p.b, 69, seed + 12) * 0.76 + knoll * 0.32 + grit * 0.17
 	const bankVar = noise(x, z, 11, seed + 15) * 0.92 + noise(x, z, 5, seed + 16) * 0.38
-	const width = larger(2, 3.1 + grove * 1.6 + noise(u, v, 24, seed + 13) * 0.92 + bankVar)
-	const shelf = larger(0, continent * 0.48 - 3.5)
-	const lip = shelf % 4.5
-	// Fractures push the brink back into the shelf. Keep the two pools
-	// level: only the short reach between them follows those fractures.
-	const fault = lip - 2.69 + grit * 0.21 + bankVar * 0.11 + noise(x, z, 3.8, seed + 20) * 0.13
-	const brink = smooth(fault, -0.12, 0.14)
-	const crest = brink * (1 - smooth(fault, 0.15, 0.46)) * noise(x, z, 2.1, seed + 21)
-	const stream = shelf - lip * 0.92 + 4.14 * brink + 0.37 * crest
-	const depth = 0.36 + smooth(grove, -0.12, 0.66) * 0.97
+	const breadth = larger(2, 3.1 + grove * 1.6 + noise(p.u, p.v, 24, seed + 13) * 0.92 + bankVar)
+	const shelf = larger(0, p.continent * 0.39 - 3.5)
+	const along = Predicate.isNotUndefined(site) ? (x - site.x) * site.dx + (z - site.z) * site.dz : 0
+	const side = Predicate.isNotUndefined(site) ? (z - site.z) * site.dx - (x - site.x) * site.dz : 0
+	const reach = Predicate.isNotUndefined(site) ? 1 - smooth(exactHypot(along, side), 9, 23) : 0
+	const joint = reach > 0 ? noise(x, z, 2.4, seed + 21) : 0
+	const lip = along + 0.36 * joint + 0.21 * bankVar
+	const fall = reach * (1 - smooth(Math.abs(lip), 1.2, 3.8)) * (1 - smooth(Math.abs(side), 3, 5))
+	const plunge = reach * (1 - smooth(Math.abs(along + 4), 1, 5))
+	const stream = Predicate.isNotUndefined(site)
+		? lerp(shelf, site.level + site.drop * (smooth(lip, -0.39, 0.41) - 0.5), reach)
+		: shelf
+	const valley = lerp(Math.abs(p.axis), Math.abs(side + 0.43 * bankVar), reach)
+	const width = lerp(breadth, 2.65 + 0.37 * joint + 1.54 * plunge - 0.69 * fall, reach)
+	const depth = 0.36 + smooth(grove, -0.12, 0.66) * 0.97 + 0.41 * reach + 0.72 * plunge
 	const shoal = 0.24 * grit + 0.15 * noise(x, z, 5.5, seed + 17)
 	const shoreDepth = depth - smooth(valley, width * 0.24, width * 1.56) * (depth + 0.82) - shoal
-	// Scour the shallows around groups of harder stones. Keep the bed
-	// continuous under the water and above it, including at a fall.
 	const margin = 1 - smooth(Math.abs(shoreDepth), 0.02, 0.32)
 	const gravel = margin > 0 ? noise(x, z, 1.67, seed + 22) : 0
-	const floor = stream - shoreDepth + margin * (0.21 * gravel + 0.14 * smooth(gravel, 0.36, 0.72))
-	const rock = fold * (ridge * ridge * 46 + knoll * 11 + grit * 1.7)
-	const relief = continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(u, v, 6, seed + 14) * 0.21
-	const shoreward = smooth(continent, -4, 8)
-	const low = lerp(relief, outcrop(floor, {a, axis, b, base: shelf - lip, fault, seed, valley, width, x, z}), shoreward)
-	const wall = smooth(valley, Number.increment(width), width + 27 + knoll * 7)
-	const height = lerp(low, relief, wall)
+	const spur = reach * smooth(valley, 1.15, 3.5) * smooth(joint, -0.18, 0.71) * (1 - smooth(Math.abs(lip), 0.6, 3.2))
+	// Resistant shelves flank both the head of the plunge and narrow
+	// alpine gorges. Flat caps give the hook a dry landing above the cut.
+	const rimRock = reach * smooth(along, -3, 1)
+	const gorgeWall = smooth(fold, 0.5, 0.96) * smooth(ridge * ridge, 0.3, 0.83)
+	const ledges = larger(rimRock, gorgeWall * (1 - reach)) * smooth(valley, width * 0.84, width + 1.32)
+	const floor =
+		stream - shoreDepth + margin * (0.21 * gravel + 0.14 * smooth(gravel, 0.36, 0.72)) + spur * 2.7 + ledges * 2.15
+
+	// Long folded spines split into tributary ribs and then gullies.
+	// Keep the small displacements on exposed rock, out of the meadows.
+	const spine = ridge * ridge
+	const rib = 1 - Math.abs(noise(p.a + knoll * 9, p.b * 0.58, 32, seed + 23))
+	const gully = Math.abs(noise(p.u + grit * 2, p.v * 0.72, 12, seed + 24))
+	const crag = fold * spine
+	const rock = fold * (spine * (53 + rib * rib * 24 - gully * 8) + knoll * 12 + grit * 2.1)
+	const ledge = crag > 0.03 ? noise(p.a, p.b * 0.47, 4.8, seed + 25) * smooth(crag, 0.03, 0.55) * 1.12 : 0
+	const relief = p.continent * 0.67 + rock + knoll * 5 + grit * 0.92 + noise(p.u, p.v, 6, seed + 14) * 0.21 + ledge
+	const shoreward = smooth(p.continent, -4, 8)
+	const low = lerp(relief, floor, shoreward)
+	const wall = smooth(valley, width + 1.55 + 2.42 * larger(rimRock, gorgeWall), width + 27 + knoll * 7 - 10 * reach)
+	const height = lerp(low, lerp(relief, larger(relief, stream + 1.6), reach), wall)
 	const join = smooth(rim, 24, 78)
 	const meadow = 1.1 + 0.055 * (rim - 20) + knoll * 0.7 + grit * 0.28
 	const bank = rim >= 28 ? meadow : lerp(shore(x, z), meadow, smooth(rim, 20, 28))
 	const bed = lerp(bank, height, join)
-	const water = stream * (1 - wall) * join
-	return {bed, grove, i, j, snow: smooth(bed + grove * 6 + grit * 2, 53, 67), water}
+	const water = stream * join
+	return {bed, fall, grove, i, j, snow: smooth(bed + grove * 6 + grit * 2, 53, 67), water}
 }
 
 export class Watershed {
 	readonly seed: number
 	private readonly shore: Shore
+	private readonly reaches: ReturnType<typeof gorge>[] = []
 	private readonly samples: ReturnType<typeof sample>[] = []
 	constructor(seed: number, shore: Shore) {
 		this.seed = seed
 		this.shore = shore
+	}
+	gorgeAt(x: number, z: number) {
+		const a = Math.floor(x / REACH)
+		const b = Math.floor(z / REACH)
+		const slot = ((Math.imul(a, 37) + b) % 1024) + 1024
+		const saved = this.reaches[slot]
+		const reach = saved?.i === a && saved.j === b ? saved : gorge(a, b, this.seed)
+		this.reaches[slot] = reach
+		return reach.site
 	}
 	// No location is a cache key by itself. A collision, eviction or a teleport
 	// can only cost another evaluation, never return somebody else's terrain.
@@ -153,9 +180,36 @@ export class Watershed {
 		const key = (Math.imul(i, 31_337) + Math.imul(j, 1319) + 2 ** 32) % 65_536
 		const known = this.samples[key]
 		if (Predicate.isNotUndefined(known) && known.i === i && known.j === j) return known
-		const fresh = sample(i, j, this.seed, this.shore)
+		const fresh = sample(i, j, this.seed, this.shore, this.gorgeAt(i * PITCH, j * PITCH))
 		this.samples[key] = fresh
 		return fresh
+	}
+	// Between lattice edges the bed and water are linear. A rope is
+	// straight and a flight with a midpoint bend is concave, so checking
+	// each crossing (including the diagonal) covers the whole interval.
+	clears(from: Vec, to: Vec, lift: number) {
+		const point = new Vec()
+		return Array.every(
+			[
+				[from.x, to.x],
+				[from.z, to.z],
+				[from.x - from.z, to.x - to.z]
+			] as const,
+			edge => {
+				const [a, b] = edge
+				const start = Number.increment(Math.floor(smaller(a, b) / PITCH))
+				const end = Number.decrement(Math.ceil(larger(a, b) / PITCH))
+				if (start > end) return true
+				return Array.every(Array.range(start, end), k => {
+					const t = (k * PITCH - a) / (b - a)
+					point.between(from, to, t)
+					return (
+						larger(this.read(point.x, point.z, 'bed'), this.read(point.x, point.z, 'water')) <=
+						point.y + 2 * t * (1 - t) * lift + 1e-7
+					)
+				})
+			}
+		)
 	}
 	read(x: number, z: number, field: keyof ReturnType<typeof sample>) {
 		const u = x / PITCH

@@ -64,7 +64,7 @@ function paint(world: Effect.Success<ReturnType<typeof readLagoon>>, request: Re
 				const drop =
 					Math.abs(world.land.water(x + 0.5, z) - world.land.water(x - 0.5, z)) +
 					Math.abs(world.land.water(x, z + 0.5) - world.land.water(x, z - 0.5))
-				const spray = smooth(drop, 0.42, 1.3) * (0.86 + grit * 0.28)
+				const spray = world.country.map.read(x, z, 'fall') * smooth(drop, 0.42, 1.3) * (0.86 + grit * 0.28)
 				const bank = smooth(depth, 0, 0.65)
 				const ripple = stain + 6 * Math.sin(13 * z + tide + x * 0.76)
 				pixels.data[index] = lerp(151 - 88 * bank, 249, spray) + ripple
@@ -108,14 +108,26 @@ function paint(world: Effect.Success<ReturnType<typeof readLagoon>>, request: Re
 			g.strokeStyle = '#49372a'
 			return
 		}
-		const bridge = solid.name === 'timber' || solid.name === 'causeway'
+		if (solid.name === 'anchor') {
+			g.save()
+			g.beginPath()
+			g.arc(solid.centre.x, solid.centre.z, 0.72, 0, Math.PI * 2)
+			g.lineWidth = 0.49
+			g.stroke()
+			g.strokeStyle = '#ffcf6e'
+			g.lineWidth = 0.24
+			g.stroke()
+			g.restore()
+			return
+		}
+		const bridge = solid.name === 'causeway'
 		if (!bridge && solid.name !== 'ruin' && solid.name !== 'column' && solid.name !== 'rail') return
 		g.save()
 		g.translate(solid.centre.x, solid.centre.z)
 		g.rotate(Math.atan2(solid.axes[0].z, solid.axes[0].x))
 		const a = larger(bridge ? 0.13 : 0.36, solid.half.x)
 		const b = larger(0.4, solid.half.z)
-		g.fillStyle = bridge ? '#dca366' : '#765848'
+		g.fillStyle = bridge ? '#c1b499' : '#765848'
 		g.fillRect(-a, -b, a * 2, b * 2)
 		g.lineWidth = bridge ? 0.087 : 0.23
 		g.strokeRect(-a, -b, a * 2, b * 2)

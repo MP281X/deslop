@@ -21,7 +21,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x62_7b_51_e3] as const
+const RULES = [0x6f_6a_76_93, 0x62_7b_51_e4] as const
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9

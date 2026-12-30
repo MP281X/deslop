@@ -57,9 +57,10 @@ export class Aim {
 				onSome: one => (one === this.me || one.ink >= 0.3 ? [] : [this.score(from, slot, one.rig.chest.at)])
 			})
 		)
+		const local = Option.getOrUndefined(this.land.country)?.ringsNear(this.me.place.x, this.me.place.z) ?? []
 		const rings = Array.map(this.land.rings, (ring, nth) => this.score(from, RINGS + nth, ring.at))
 		return pipe(
-			[...some, ...rings],
+			[...some, ...rings, ...Array.map(local, entry => this.score(from, RINGS + entry.nth, entry.ring.at))],
 			Array.filter(one => one.off < (one.who < RINGS ? WIDE.one : WIDE.ring)),
 			Array.sortWith(one => one.off, Number.Order),
 			Array.findFirst(

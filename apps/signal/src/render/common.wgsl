@@ -204,7 +204,7 @@ const GRAPHITE=vec3f(.119,.093,.092);
 struct Sheet { @location(0) colour:vec4f, @location(1) marks:vec4f }
 fn finishPaint(c:vec3f,w:vec3f,n:vec3f)->Sheet{
  let d=distance(w,frame.eye.xyz);
- return Sheet(vec4f(c,1.-.45*here),vec4f(n*.5+.5,log2(1.+d)/10.));
+ return Sheet(vec4f(c,1.-.06*here),vec4f(n*.5+.5,log2(1.+d)/10.));
 }
 fn scaleAt(d:f32)->f32{
  return clamp(frame.screen.y/960.,.79,1.66)*(1.12-.38*smoothstep(3.,19.,d));

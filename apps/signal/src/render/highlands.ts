@@ -1,4 +1,4 @@
-import {Array, MutableHashMap, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Order, Predicate, Record, pipe} from 'effect'
 
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
@@ -15,8 +15,11 @@ const CELLS = 25
 const STRIDE = 12
 const PLOT = 16
 const GRID = 26 * 26
-const ROOT = 16
+const MEADOW = 188
+const ROOT = 4
+const HORIZON = 720
 const SIDE = CELLS * PITCH
+const RANGE = Math.ceil(HORIZON / (SIDE * ROOT))
 
 const byDistance = Order.mapInput(Number.Order, (tile: Tile) => tile.distance)
 const byRing = Order.mapInput(
@@ -97,14 +100,13 @@ class PropBucket {
 type PropBuckets = {
 	readonly birch: PropBucket
 	readonly column: PropBucket
-	readonly lantern: PropBucket
 	readonly oak: PropBucket
 	readonly orchard: PropBucket
 	readonly pine: PropBucket
+	readonly ring: PropBucket
 	readonly rockA: PropBucket
 	readonly rockB: PropBucket
 	readonly ruin: PropBucket
-	readonly timber: PropBucket
 }
 
 function treeTarget(buckets: PropBuckets, name: string) {
@@ -112,68 +114,6 @@ function treeTarget(buckets: PropBuckets, name: string) {
 	if (name === 'orchard') return {bucket: buckets.orchard, kind: 5, spreadMax: 0.84, spreadMin: 0.62}
 	if (name === 'birch') return {bucket: buckets.birch, kind: 6, spreadMax: 1.04, spreadMin: 0.78}
 	return {bucket: buckets.oak, kind: 3, spreadMax: 1.32, spreadMin: 1.02}
-}
-
-function addTimberOrLantern(buckets: PropBuckets, item: Feature, snow: number, options: {readonly near: boolean}) {
-	const ax = Option.match(item.pier, {onNone: () => item.solid.axes[2].z, onSome: pier => Math.cos(pier.angle)})
-	const az = Option.match(item.pier, {onNone: () => -item.solid.axes[2].x, onSome: pier => Math.sin(pier.angle)})
-	const tallPier = Option.exists(item.pier, Struct.get('lantern'))
-	const lift = tallPier ? 0.62 : 0
-	// Rails pitch about the transverse axis. Use local half-height,
-	// not the vertical extent of the tilted collision box.
-	buckets.timber.add(
-		[
-			item.solid.centre.x,
-			item.solid.centre.y + lift,
-			item.solid.centre.z,
-			item.solid.name === 'rail' ? 8 : 1,
-			item.solid.half.x,
-			item.solid.half.y + lift,
-			item.solid.half.z,
-			item.seed,
-			ax,
-			az,
-			snow,
-			item.solid.name === 'pier' ? 1 : item.solid.axes[0].y
-		],
-		options
-	)
-	if (!tallPier) return
-	const y1 = item.solid.y1 + lift * 2
-	buckets.timber.add(
-		[
-			item.solid.centre.x - az * 0.22,
-			y1 - 0.06,
-			item.solid.centre.z + ax * 0.22,
-			1,
-			0.055,
-			0.05,
-			0.34,
-			item.seed,
-			ax,
-			az,
-			snow,
-			0
-		],
-		options
-	)
-	buckets.lantern.add(
-		[
-			item.solid.centre.x - az * 0.44,
-			y1 - 0.34,
-			item.solid.centre.z + ax * 0.44,
-			1,
-			0.18,
-			0.26,
-			0.18,
-			item.seed,
-			ax,
-			az,
-			0,
-			0
-		],
-		options
-	)
 }
 
 function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, options: {readonly near: boolean}) {
@@ -232,13 +172,16 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 		)
 		return
 	}
-	if (item.solid.name === 'column') {
+	if (item.solid.name === 'column' || Option.isSome(item.ring)) {
+		Option.map(item.ring, ring => {
+			buckets.ring.add([ring.at.x, ring.at.y, ring.at.z, 7, 1, 1, 1, item.seed, axis.x, axis.z, snow, 0], options)
+		})
 		buckets.column.add(
 			[
 				item.solid.centre.x,
 				item.solid.centre.y,
 				item.solid.centre.z,
-				2,
+				Option.isSome(item.ring) ? 8 : 2,
 				item.solid.half.x * 1.15,
 				item.solid.half.y,
 				item.solid.half.z * 1.15,
@@ -270,27 +213,25 @@ function addSolidInstance(buckets: PropBuckets, item: Feature, snow: number, opt
 			],
 			options
 		)
-		return
 	}
-	addTimberOrLantern(buckets, item, snow, options)
 }
 
 export function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
 	const way = new Way()
 	const state = {foam: Array.empty<number>(), wet: false}
-	// A field spans two whole tiles. Only the finest tiles carry meadow instances.
+	// A field spans two fine tiles. Keep grass out of the arch approach.
 	const decks =
 		step === 1
 			? Array.filter(
 					country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)).features,
-					f => f.solid.name === 'timber' || f.solid.name === 'causeway'
+					f => f.solid.name === 'causeway'
 				)
 			: []
 	forRange(0, GRID, k => {
 		const i = x + (k % 26) * step
 		const j = z + Math.floor(k / 26) * step
-		const a = i - step * 2 * Math.floor(i / (step * 2))
-		const b = j - step * 2 * Math.floor(j / (step * 2))
+		const a = step === ROOT ? 0 : i - step * 2 * Math.floor(i / (step * 2))
+		const b = step === ROOT ? 0 : j - step * 2 * Math.floor(j / (step * 2))
 		const point = country.map.node(i, j)
 		const lo = country.map.node(i - a, j - b)
 		const hi = country.map.node(i + a, j + b)
@@ -309,7 +250,8 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 		// A concave break in the water profile marks the foot, not the crest.
 		const plunge = larger(larger(west.water, east.water), larger(north.water, south.water)) - point.water
 		const ahead = point.water - smaller(smaller(west.water, east.water), smaller(north.water, south.water))
-		const impact = smooth(plunge / (span * 0.5), 0.13, 1.12) * (1 - smooth(ahead / (span * 0.5), 0.05, 0.72))
+		const impact =
+			point.fall * smooth(plunge / (span * 0.5), 0.13, 1.12) * (1 - smooth(ahead / (span * 0.5), 0.05, 0.72))
 		const u = i * PITCH
 		const v = j * PITCH
 		if (impact > 0.58 && point.water > point.bed + 0.08 && step <= 2 && k % 26 < CELLS && k < GRID - 26) {
@@ -337,7 +279,7 @@ export function elevation(country: Country, values: Float32Array, x: number, z: 
 				h,
 				w,
 				point.water,
-				Math.hypot(wx, wz),
+				point.fall * Math.hypot(wx, wz),
 				east.bed - point.bed,
 				south.bed - point.bed,
 				country.map.node(i + step, j + step).bed - point.bed,
@@ -390,14 +332,13 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	const buckets: PropBuckets = {
 		birch: new PropBucket(engine),
 		column: new PropBucket(engine),
-		lantern: new PropBucket(engine),
 		oak: new PropBucket(engine),
 		orchard: new PropBucket(engine),
 		pine: new PropBucket(engine),
+		ring: new PropBucket(engine),
 		rockA: new PropBucket(engine),
 		rockB: new PropBucket(engine),
-		ruin: new PropBucket(engine),
-		timber: new PropBucket(engine)
+		ruin: new PropBucket(engine)
 	}
 	const allBuckets = Record.values(buckets)
 
@@ -424,7 +365,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		const a = x * PITCH
 		const b = z * PITCH
 		const d = distance(a, b, size)
-		if (d > 720) return
+		if (d > HORIZON) return
 		const cove = larger(Math.abs(eye.x), Math.abs(eye.z)) < 190 && a <= 0 && b <= 0 && a >= -size && b >= -size
 		if (step > 1 && (d < size * 1.65 || cove)) {
 			const half = step * 0.5
@@ -487,14 +428,14 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		terrain[terrain.length] = tile
 		tile.distance = d
 		if (tile.waterCount > 0) rivers[rivers.length] = tile
-		if (step !== 1 || d >= 42) return
+		const localZ = eye.z - b
+		if (d >= MEADOW) return
 		// Submit only rows within the farthest fan's reach. Keep the
 		// original instance index so deck exclusions and seams stay put.
 		// Subtract the tile origin first so adding the reach in world
 		// coordinates can't round a just-visible row out of the range.
-		const localZ = eye.z - b
-		const start = larger(0, Math.floor((localZ - 42) / PITCH))
-		const end = smaller(CELLS, Math.ceil((localZ + 42) / PITCH))
+		const start = larger(0, Math.floor((localZ - MEADOW) / (PITCH * step)))
+		const end = smaller(CELLS, Math.ceil((localZ + MEADOW) / (PITCH * step)))
 		tile.first = start * 26
 		tile.count = Number.decrement((end - start) * 26)
 		const farBand = d < 28 ? grassMid : grassFar
@@ -508,7 +449,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		for (const tile of tiles) {
 			pass.setVertexBuffer(0, tile.buffer, 0, values.byteLength)
 			if (vertices === 0) pass.drawIndexed(terrainCount)
-			else pass.drawIndexed(vertices, tile.count, terrainCount, 0, tile.first)
+			else pass.drawIndexed(tile.distance >= 52 ? 12 : vertices, tile.count, terrainCount, 0, tile.first)
 		}
 	}
 
@@ -543,8 +484,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.total)
 			grove.column.draw(pass, buckets.column.buffer, buckets.column.total)
 			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.total)
-			grove.timber.draw(pass, buckets.timber.buffer, buckets.timber.total)
-			grove.lantern.draw(pass, buckets.lantern.buffer, buckets.lantern.total)
+			grove.ring.draw(pass, buckets.ring.buffer, buckets.ring.total)
 
 			pass.setPipeline(programs.propLeaf)
 			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total)
@@ -553,7 +493,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
 
 			pass.setIndexBuffer(order, 'uint16')
-			// Grouped painterly brush-fan grass tiers (6 / 4 / 2 stamped fans per cell, smooth distance fade).
+			// Six fans at the boots; the persistent stamp alone on distant tiles.
 			drawTiles(pass, programs.blade, grassNear, 72)
 			drawTiles(pass, programs.blade, grassMid, 48)
 			drawTiles(pass, programs.blade, grassFar, 24)
@@ -576,7 +516,6 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.near)
 			grove.column.draw(pass, buckets.column.buffer, buckets.column.near)
 			grove.ruin.draw(pass, buckets.ruin.buffer, buckets.ruin.near)
-			grove.timber.draw(pass, buckets.timber.buffer, buckets.timber.near)
 
 			pass.setPipeline(propLeaf)
 			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.near)
@@ -609,7 +548,9 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			}
 			const i = Math.floor(x / (SIDE * ROOT))
 			const j = Math.floor(z / (SIDE * ROOT))
-			forRange(i - 3, i + 4, a => forRange(j - 3, j + 4, b => patch(a * CELLS * ROOT, b * CELLS * ROOT, ROOT, visible)))
+			forRange(i - RANGE, Number.increment(i + RANGE), a =>
+				forRange(j - RANGE, Number.increment(j + RANGE), b => patch(a * CELLS * ROOT, b * CELLS * ROOT, ROOT, visible))
+			)
 
 			const u = Math.floor(x / FIELD)
 			const v = Math.floor(z / FIELD)

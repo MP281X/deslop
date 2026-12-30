@@ -23,6 +23,8 @@ const PROFILE: readonly (readonly [number, number])[] = [
 	[16, RAMP_TOP],
 	[20, RAMP_TOP]
 ]
+// First ring index after the fixed landmark slots.
+export const FIELD_RINGS = 32
 export const BODY_RADIUS = 0.34
 export const STEP_HEIGHT = 0.35
 

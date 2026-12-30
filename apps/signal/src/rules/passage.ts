@@ -15,8 +15,9 @@ const ROUND = 25
 // What bends the way, one after the other: at which share of it, from its lower end, how far over its upper one, and how
 // far aside for every metre of it. A low arch, a little round what stands before him, or steeply up first and over the
 // edge.
+export const LOW_BEND = 0.3
 const BENDS = [
-	{aside: 0, share: 0.5, up: 0.3},
+	{aside: 0, share: 0.5, up: LOW_BEND},
 	{aside: 0.18, share: 0.5, up: 0.3},
 	{aside: -0.18, share: 0.5, up: 0.3},
 	{aside: 0.42, share: 0.5, up: 0.3},
