@@ -229,7 +229,21 @@ fn viewRay(uv:vec2f)->vec3f{
 
  let inkColour=mix(drawingTint,vec3f(.076,.058,.068),graphite);
  let wash=mix(tint*mix(vec3f(1.),frame.key.rgb,dusk),vec3f(.153,.108,.086),graphite*.817);
- var result=stitchAt(wash,inkColour);
+ // The quiet court is drawn but not washed. A ragged capillary front
+ // releases the original colour, never overriding combat or inspection ink.
+ var reclaimed=wash;
+ if(!sky&&frame.shrine.w>.5){
+  let r=distance(pt.xz,frame.shrine.xy)+.87*slow.x+.27*wob.y+.09*grain;
+  let front=r-frame.shrine.z;
+  let outside=smoothstep(19.,29.,r);
+  let unpainted=(1.-outside)*smoothstep(-.86,.45,front);
+  reclaimed=mix(wash,inkColour,.89*unpainted);
+  if(frame.shrine.z>=0.){
+   let rim=(1.-smoothstep(.04,.43,abs(front)))*(1.-outside);
+   reclaimed=mix(reclaimed,vec3f(1.,.79,.32),rim*.82);
+  }
+ }
+ var result=stitchAt(reclaimed,inkColour);
  result=result*(1.-overlay.a)+overlay.rgb;
  let halo=textureSampleLevel(glow,edgeSampler,p,0.).rgb*.093*here;
  return Print(vec4f(murky(result+halo,select(d,0.,sky),here),1.),z);

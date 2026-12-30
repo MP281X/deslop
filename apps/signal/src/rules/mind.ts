@@ -341,14 +341,14 @@ export abstract class Mind {
 			this.cancel()
 		}
 	}
-	decide() {
+	decide(patrol = -1) {
 		this.reconsider()
 		this.me.guarding = this.table.manner === 'guard' && !this.me.dead
 		if (this.me.guarding && this.me.foe.slot >= 0) this.me.faceTo(this.me.toward)
 		if (this.me.dead || !this.fights) {
 			this.me.want.put(0, 0, 0)
 		} else if (this.me.foe.slot < 0) {
-			this.goHome()
+			this.goHome(patrol)
 		} else if (this.order.active && this.order.start >= this.table.chronicle.tick) {
 			this.me.want.put(0, 0, 0)
 			if (this.order.start === this.table.chronicle.tick) this.carryOut(this.order)
@@ -358,11 +358,12 @@ export abstract class Mind {
 	}
 
 	// With nobody to fight it walks back to its post, and is whole again before long.
-	private goHome() {
+	private goHome(patrol: number) {
 		this.me.want.put(0, 0, 0)
 		this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
 		const x = this.post.x - this.me.place.x
-		const z = this.post.z - this.me.place.z
+		const stride = patrol < 0 ? 0 : 3.2 * exactSin(this.table.chronicle.tick * DT * 0.52 + patrol * 6.28)
+		const z = this.post.z + stride - this.me.place.z
 		const far = exactHypot(x, z)
 		if (far < 0.6 || this.me.act.on || this.me.alt > 0) return
 		this.me.want.put((x / far) * STROLL, 0, (z / far) * STROLL)

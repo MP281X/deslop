@@ -3,9 +3,13 @@ Authored in Blender (Z up), packed into the game's Y-up metres (1/1024 quantizat
 import json
 import random
 import struct
+import sys
 import zlib
 from math import atan2, copysign, cos, sin, pi, tau
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from architecture import build_architecture
 
 import bpy
 import bmesh
@@ -34,6 +38,8 @@ class Part:
         self.normals = {}
         self.sways = {}
         self.tags = {}
+        self.norm_scale = None
+        self.ao_distance = 0.85
 
     def add_vert(self, p, tile, u, v, tint=1.0, sway=0.0, tag=0, normal=None):
         idx = len(self.verts)
@@ -90,8 +96,8 @@ class Part:
     def to_object(self):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.verts, [], self.faces)
-        # Bevelled courses are already wound and have split normal seams.
-        if not self.alpha and self.name not in ('arch', 'column', 'ruin'):
+        # Bevelled courses and architectural parts are already wound with split normal seams.
+        if not self.alpha and self.norm_scale is None and self.name not in ('arch', 'column', 'ruin'):
             bm = bmesh.new()
             bm.from_mesh(mesh)
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -579,7 +585,7 @@ def build_ring():
     return part
 
 
-def bake_ao_for_object(obj):
+def bake_ao_for_object(obj, ao_distance=0.85):
     """Bake Cycles ambient occlusion into a vertex color attribute on solid meshes."""
     mesh = obj.data
     col_attr = mesh.color_attributes.new(name='AO', type='FLOAT_COLOR', domain='CORNER')
@@ -590,7 +596,7 @@ def bake_ao_for_object(obj):
     nt.nodes.clear()
     ao_node = nt.nodes.new('ShaderNodeAmbientOcclusion')
     ao_node.samples = 8
-    ao_node.inputs['Distance'].default_value = 0.85
+    ao_node.inputs['Distance'].default_value = ao_distance
     emit = nt.nodes.new('ShaderNodeEmission')
     out = nt.nodes.new('ShaderNodeOutputMaterial')
     nt.links.new(ao_node.outputs['AO'], emit.inputs['Color'])
@@ -618,8 +624,13 @@ def pack_part(part, obj, ao_values):
     mesh.calc_loop_triangles()
 
     verts_bytes = bytearray()
+    ns = part.norm_scale
     for i, v in enumerate(mesh.vertices):
         gx, gy, gz = v.co.x, v.co.z, -v.co.y
+        if ns is not None:
+            gx /= ns[0]
+            gy /= ns[1]
+            gz /= ns[2]
         tag = part.tags.get(i, 0)
         px = max(-32767, min(32767, int(round(gx * 1024.0))))
         py = max(-32767, min(32767, int(round(gy * 1024.0))))
@@ -631,6 +642,12 @@ def pack_part(part, obj, ao_values):
         else:
             bn = v.normal
             nx, ny, nz = bn.x, bn.z, -bn.y
+        if ns is not None:
+            # Pre-scale normal so propNormal's normalize(v.n.xyz / scaleSeed.xyz) recovers metric world normal!
+            nn = Vector((nx * ns[0], ny * ns[1], nz * ns[2]))
+            if nn.length > 1e-6:
+                nn.normalize()
+                nx, ny, nz = nn.x, nn.y, nn.z
         sway = part.sways.get(i, 0.0)
         snx = max(-127, min(127, int(round(nx * 127.0))))
         sny = max(-127, min(127, int(round(ny * 127.0))))
@@ -652,14 +669,22 @@ def pack_part(part, obj, ao_values):
     idx_list = []
     for tri in mesh.loop_triangles:
         idx_list.extend((tri.vertices[0], tri.vertices[1], tri.vertices[2]))
+    assert len(mesh.vertices) < 65535, f'{part.name} exceeds uint16 vertex limit ({len(mesh.vertices)})!'
     idx_bytes = np.asarray(idx_list, dtype='<u2').tobytes()
     # On a dressed block the bevel and top share positions, not normals.
     # Check the packed normals on the cap itself, excluding vertical seams.
-    if part.name in ('rock_a', 'rock_b', 'bed', 'column', 'ruin'):
+    if part.name in ('rock_a', 'rock_b', 'bed', 'column', 'ruin', 'pier', 'arcade', 'altar'):
         high = max(v.co.z for v in mesh.vertices)
-        top = [struct.unpack_from('<b', verts_bytes, 20 * v.index + 9)[0] / 127
-               for v in mesh.vertices if v.co.z >= high - .005]
-        assert sum(top) / len(top) > .5, f'{part.name} top normal inverted!'
+        top = []
+        for v in mesh.vertices:
+            if v.co.z >= high - .005:
+                bx, by, bz = struct.unpack_from('<bbb', verts_bytes, 20 * v.index + 8)
+                if ns is not None:
+                    wn = Vector((bx / ns[0], by / ns[1], bz / ns[2]))
+                    top.append(wn.normalized().y if wn.length > 1e-6 else 0.0)
+                else:
+                    top.append(by / 127.0)
+        assert sum(top) / len(top) > .5, f'{part.name} top normal inverted ({sum(top) / len(top):.2f})!'
 
     return bytes(verts_bytes), idx_bytes, len(mesh.vertices), len(idx_list)
 
@@ -677,7 +702,13 @@ ruin = Part('ruin')
 block(ruin, -1, 1, 1, 1, .06, random.Random(961))
 ring = build_ring()
 
-all_parts = [oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l, rock_a, rock_b, column, ruin, ring, oak_far, bed, arch]
+arch_parts = build_architecture(Part)
+
+all_parts = [
+    oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l,
+    rock_a, rock_b, column, ruin, ring, oak_far, bed, arch,
+    *arch_parts,
+]
 buffer_views = []
 accessors = []
 primitives = []
@@ -692,10 +723,16 @@ def pad4():
 
 for part in all_parts:
     obj = part.to_object()
-    ao_vals = None if part.alpha else bake_ao_for_object(obj)
+    ao_vals = None if part.alpha else bake_ao_for_object(obj, part.ao_distance)
     vb, ib, v_count, i_count = pack_part(part, obj, ao_vals)
     obj.hide_render = True  # Do not let other kit pieces darken a later AO bake.
-    print(f'{part.name:14s} verts={v_count:4d} tris={i_count // 3:4d}')
+    if part.norm_scale is not None:
+        xs = [v.co.x / part.norm_scale[0] for v in obj.data.vertices]
+        ys = [v.co.z / part.norm_scale[1] for v in obj.data.vertices]
+        zs = [-v.co.y / part.norm_scale[2] for v in obj.data.vertices]
+        print(f'{part.name:14s} verts={v_count:5d} tris={i_count // 3:5d}  norm=x[{min(xs):+.2f},{max(xs):+.2f}] y[{min(ys):+.2f},{max(ys):+.2f}] z[{min(zs):+.2f},{max(zs):+.2f}]')
+    else:
+        print(f'{part.name:14s} verts={v_count:5d} tris={i_count // 3:5d}')
 
     pad4()
     v_off = len(blob)

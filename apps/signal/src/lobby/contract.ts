@@ -77,11 +77,13 @@ export const LobbyEvent = Schema.TaggedUnion({
 		admin: Schema.Boolean,
 		bytes: Schema.Uint8Array,
 		clock: Schema.Int,
+		seals: Schema.Array(Schema.Int),
 		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 	},
 	Departure: {lost: Schema.Boolean, slot: Schema.Int},
 	Names: {names: Schema.Array(LobbyVisitor)},
-	Packet: {bytes: Schema.Uint8Array, clock: Schema.Int, heard: Schema.Int}
+	Packet: {bytes: Schema.Uint8Array, clock: Schema.Int, heard: Schema.Int},
+	Seals: {seals: Schema.Array(Schema.Int)}
 })
 
 export const WORLD_FULL = 'World is full'
@@ -101,5 +103,6 @@ export const LobbyRpcs = RpcGroup.make(
 	Rpc.make('lobby.leave', {payload: {key: SeatKey}}).middleware(RpcGuest),
 	Rpc.make('lobby.meet', {payload: {key: SeatKey, visit: Schema.Int}, success: Arrival}).middleware(RpcGuest),
 	Rpc.make('lobby.name', {payload: LobbyName}).middleware(RpcGuest),
-	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcGuest)
+	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcGuest),
+	Rpc.make('lobby.travel', {payload: {key: SeatKey, shrine: Schema.Int}, success: Arrival}).middleware(RpcGuest)
 )

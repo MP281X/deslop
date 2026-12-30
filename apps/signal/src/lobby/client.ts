@@ -81,6 +81,11 @@ const randomSeatKey = Effect.map(
 )
 
 // Do not carry a previous departure into the next use of the same slot.
+function syncSeals(phone: Phone, keys: readonly number[]) {
+	phone.closed.syncSeals(keys)
+	phone.live.syncSeals(keys)
+}
+
 function clearDepartures(phone: Phone, link: LobbyLink) {
 	const away: Float64Array = link.away
 	forRange(0, FRIENDS, slot => {
@@ -91,6 +96,8 @@ function clearDepartures(phone: Phone, link: LobbyLink) {
 export type Roster = {
 	readonly meet: (visit: number) => Effect.Effect<Arrival>
 	readonly pins: () => readonly AtlasPin[]
+	readonly seals: () => readonly number[]
+	readonly travel: (shrine: number) => Effect.Effect<Arrival>
 	readonly visitors: readonly LobbyVisitor[]
 }
 
@@ -284,7 +291,11 @@ export class LobbyLink {
 		})
 	}
 
-	private handleEvent(event: LobbyEvent, meet: Roster['meet']) {
+	private readSeals() {
+		return Option.match(this.phone, {onNone: () => Array.empty<number>(), onSome: phone => phone.live.seals()})
+	}
+
+	private handleEvent(event: LobbyEvent, actions: {readonly meet: Roster['meet']; readonly travel: Roster['travel']}) {
 		return Match.valueTags(event, {
 			Atlas: notice =>
 				Effect.sync(() => {
@@ -310,6 +321,7 @@ export class LobbyLink {
 					if (this.begun) {
 						if (Predicate.isNotUndefined(existing)) {
 							existing.realign(seed)
+							syncSeals(existing, checkpoint.seals)
 							clearDepartures(existing, this)
 						}
 						return
@@ -320,6 +332,7 @@ export class LobbyLink {
 						next.resetDisplay()
 						next.realign(seed)
 					}
+					syncSeals(next, checkpoint.seals)
 					next.onReplay = begins => {
 						this.onReplay(begins)
 					}
@@ -330,6 +343,15 @@ export class LobbyLink {
 					})
 					clearDepartures(next, this)
 					this.phone = Option.some(next)
+					if (Option.isNone(this.roster)) {
+						this.roster = Option.some<Roster>({
+							meet: actions.meet,
+							pins: () => this.pins,
+							seals: () => this.readSeals(),
+							travel: actions.travel,
+							visitors: []
+						})
+					}
 					this.begun = true
 					this.hadSeat = true
 					this.faults = 0
@@ -366,8 +388,10 @@ export class LobbyLink {
 					for (const entry of notice.names) this.names[entry.slot] = entry.name
 					Option.map(this.phone, phone => {
 						this.roster = Option.some<Roster>({
-							meet,
+							meet: actions.meet,
 							pins: () => this.pins,
+							seals: () => this.readSeals(),
+							travel: actions.travel,
 							visitors: Array.filter(notice.names, entry => entry.slot !== phone.slot)
 						})
 						const mine = this.names[phone.slot] ?? ''
@@ -393,6 +417,12 @@ export class LobbyLink {
 						phone.receive(packet.bytes)
 						if (phone.closed.m.tick > before) phone.newsArrived(now)
 						this.onReceived(this.nowMs() - now)
+					})
+				}),
+			Seals: notice =>
+				Effect.sync(() => {
+					Option.map(this.phone, phone => {
+						syncSeals(phone, notice.seals)
 					})
 				})
 		})
@@ -431,12 +461,20 @@ export class LobbyLink {
 			)
 	}
 
+	private travelOn(client: typeof LobbyClient.Service) {
+		return (shrine: number) =>
+			client('lobby.travel', {key: this.key, shrine}).pipe(
+				Effect.tapError(() => Effect.logDebug('Shrine travel interrupted')),
+				Effect.orElseSucceed(Function.constant('offline' as const))
+			)
+	}
+
 	private runPrimary(line: Layer.Layer<LobbyClient>) {
 		return Layer.fresh(line).pipe(
 			Layer.build,
 			Effect.flatMap(services => {
 				const client = Context.get(services, LobbyClient)
-				const meet = this.meetOn(client)
+				const actions = {meet: this.meetOn(client), travel: this.travelOn(client)}
 				const bestPing = {at: 0}
 				const clock = Effect.gen({self: this}, function* () {
 					const sent = this.nowMs()
@@ -499,7 +537,7 @@ export class LobbyLink {
 					),
 					Stream.timeout(SEATED),
 					Stream.runForEach(event =>
-						Effect.flatMap(this.handleEvent(event, meet), () =>
+						Effect.flatMap(this.handleEvent(event, actions), () =>
 							this.begun ? Deferred.succeed(seat, undefined) : Effect.void
 						)
 					)

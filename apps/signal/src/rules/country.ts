@@ -5,10 +5,12 @@ import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
 import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
 import {LOW_BEND, RING_SEARCH, shoulderOf} from './passage.ts'
+import {buildings, courses} from './sites.ts'
 import type {Solid} from './solid.ts'
-import {makeBox, makePost} from './solid.ts'
+import {Cut, makeBox, makePost} from './solid.ts'
 import {Vec} from './vector.ts'
-import {basin, FIELD, scatter, Watershed, WORLD_SEED} from './watershed.ts'
+import type {Site} from './watershed.ts'
+import {basin, distanceToRoad, DISTRICT, FIELD, fieldKey, scatter, Watershed, WORLD_SEED} from './watershed.ts'
 
 const AXES = [
 	[-1, 0],
@@ -24,6 +26,9 @@ type Field = {
 	readonly i: number
 	readonly j: number
 	readonly rings: readonly IronRing[]
+	readonly roads: ReturnType<Watershed['roads']['field']>
+	readonly site: ReturnType<Watershed['district']>
+	readonly walls: readonly Solid[]
 }
 function clear(land: Watershed, x: number, z: number, r: number) {
 	const y = land.read(x, z, 'bed')
@@ -293,7 +298,57 @@ function floraOrStone(
 	})
 }
 
-function field(land: Watershed, i: number, j: number) {
+function encampment(
+	land: Watershed,
+	roads: Field['roads'],
+	spot: {readonly camp: boolean; readonly cx: number; readonly cz: number; readonly seed: number},
+	pick: (k: number) => number
+) {
+	const placed = Array.empty<Feature>()
+	forRange(0, spot.camp ? 4 : 3, k => {
+		const angle = spot.seed * 6 + k * 0.62
+		const u = spot.cx + 5.2 * exactCos(angle)
+		const v = spot.cz + 5.2 * exactSin(angle)
+		if (distanceToRoad(roads, u, v) < 3.4 || !clear(land, u, v, 1.3)) return
+		const base = land.read(u, v, 'bed')
+		const lamp = spot.camp && Array.isArrayEmpty(placed)
+		const solid = makeBox({
+			a: angle,
+			hx: 0.43,
+			hz: lamp ? 0.43 : 1.04,
+			name: lamp ? 'lantern' : 'ruin',
+			x: u,
+			y0: base - (lamp ? 0.18 : 0.75),
+			y1: base + (lamp ? 2.1 : 0.66 + pick(k + 90) * 1.25),
+			z: v
+		})
+		if (
+			Array.every(solid.outline, corner => {
+				const h = land.read(corner.x, corner.z, 'bed')
+				return h >= solid.y0 && h < solid.y1 && h > land.read(corner.x, corner.z, 'water') + 0.1
+			})
+		) {
+			placed[placed.length] = {ring: Option.none(), seed: pick(80 + k), solid}
+		}
+	})
+	return placed
+}
+
+function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
+	const court = land.district(Math.floor(i / 4), Math.floor(j / 4))
+	if (court?.key === fieldKey(i, j)) {
+		const features = buildings(court, land)
+		return {
+			features,
+			fight: Option.some({at: court.at, kind: Math.floor(court.seed * 4), radius: 24, sand: false, stays: true}),
+			i,
+			j,
+			rings: Array.getSomes(Array.map(features, Struct.get('ring'))),
+			roads,
+			site: court,
+			walls: Array.flatMap(features, courses)
+		}
+	}
 	const seed = scatter(i, j, land.seed)
 	const x = i * FIELD
 	const z = j * FIELD
@@ -352,53 +407,34 @@ function field(land: Watershed, i: number, j: number) {
 					stays: true
 				})
 			: Option.none<Encounter>()
+	const camp = Option.isSome(fight) && distanceToRoad(roads, cx, cz) < 10
 	const ruins =
-		clearSite && pick(5) < 0.44
-			? Array.map(Array.range(0, Math.floor(2 + seed * 6)), k => {
-					const angle = seed * 6 + k * (0.42 + 0.18 * seed)
-					const u = cx + 6 * exactCos(angle)
-					const v = cz + 6 * exactSin(angle)
-					const base = land.read(u, v, 'bed')
-					const tall = seed > 0.43
-					return {
-						ring: Option.none<IronRing>(),
-						seed: pick(80 + k),
-						solid: makeBox({
-							a: angle,
-							hx: 0.47,
-							hz: tall ? 0.51 : 1.04,
-							name: tall ? 'column' : 'ruin',
-							x: u,
-							y0: base - 1.6,
-							y1: base + 1.4 + pick(k + 90) * 5,
-							z: v
-						})
-					}
-				})
-			: Array.empty<Feature>()
+		clearSite && (Option.isSome(fight) || pick(5) < 0.16) ? encampment(land, roads, {camp, cx, cz, seed}, pick) : []
 	const placed = [...span, ...ruins]
 	forRange(0, 36, k => {
 		const u = x + 2.6 + (k % 6) * 5.9 + pick(k + 120) * 4.5
 		const v = z + 2.6 + Math.floor(k / 6) * 5.9 + pick(k + 170) * 4.5
-		if (!freeOf(placed, u, v, 2.1) || (Option.isSome(fight) && (u - cx) ** 2 + (v - cz) ** 2 < 31)) return
+		if (
+			distanceToRoad(roads, u, v) < 3.6 ||
+			!freeOf(placed, u, v, 2.1) ||
+			(Option.isSome(fight) && (u - cx) ** 2 + (v - cz) ** 2 < 31)
+		) {
+			return
+		}
 		Option.map(floraOrStone(land, {seed, u, v}, {roll: pick(k + 220), variant: pick(k + 270)}), item => {
 			placed[placed.length] = item
 		})
 	})
-	return {
-		features: Array.filter(
-			placed,
-			(item, index) => index < span.length || slopeAt(land, item.solid.centre.x, item.solid.centre.z) <= 0.48
-		),
-		fight,
-		i,
-		j,
-		rings
-	}
+	const features = Array.filter(
+		placed,
+		(item, index) => index < span.length || slopeAt(land, item.solid.centre.x, item.solid.centre.z) <= 0.48
+	)
+	return {features, fight, i, j, rings, roads, site: undefined, walls: Array.flatMap(features, courses)}
 }
 
 export class Country {
 	readonly map: Watershed
+
 	private readonly fields: Field[] = []
 	constructor(shore: (x: number, z: number) => number, seed = WORLD_SEED) {
 		this.map = new Watershed(seed, shore)
@@ -407,7 +443,7 @@ export class Country {
 		const key = ((Math.imul(i, 37) + j) % 1024) + 1024
 		const found = this.fields[key]
 		if (found?.i === i && found.j === j) return found
-		const fresh = field(this.map, i, j)
+		const fresh = field(this.map, i, j, this.map.roads.field(i, j))
 		this.fields[key] = fresh
 		return fresh
 	}
@@ -429,7 +465,23 @@ export class Country {
 		const j = Math.floor((z - 30) / FIELD)
 		forRange(i, Number.increment(Math.floor((x + 30) / FIELD)), a => {
 			forRange(j, Number.increment(Math.floor((z + 30) / FIELD)), b => {
-				Option.map(this.field(a, b).fight, fight => see(fight, (a + 33_554_432) * 67_108_864 + b + 33_554_432 + 2))
+				Option.map(this.field(a, b).fight, fight => see(fight, fieldKey(a, b)))
+			})
+		})
+	}
+	site(key: number) {
+		const i = Math.floor((key - 2) / 67_108_864)
+		const site = this.map.district(
+			Math.floor((i - 33_554_432) / 4),
+			Math.floor((key - 2 - i * 67_108_864 - 33_554_432) / 4)
+		)
+		return site?.key === key ? site : undefined
+	}
+	nearby(x: number, z: number, r: number, visit: (site: Site) => void) {
+		forRange(Math.floor((x - r) / DISTRICT), Number.increment(Math.floor((x + r) / DISTRICT)), i => {
+			forRange(Math.floor((z - r) / DISTRICT), Number.increment(Math.floor((z + r) / DISTRICT)), j => {
+				const site = this.map.district(i, j)
+				if (Predicate.isNotUndefined(site) && exactHypot(site.x - x, site.z - z) <= r) visit(site)
 			})
 		})
 	}
@@ -437,21 +489,40 @@ export class Country {
 		const i = Math.floor((key - 2) / 67_108_864)
 		return Option.getOrUndefined(this.field(i - 33_554_432, key - 2 - i * 67_108_864 - 33_554_432).fight)
 	}
+	private foreground(from: Vec, to: Vec, distance: number) {
+		const cut = new Cut()
+		const end = new Vec().between(from, to, 35 / distance)
+		const mx = (from.x + end.x) / 2
+		const mz = (from.z + end.z) / 2
+		return Array.some(Array.range(Math.floor((mx - 20) / FIELD), Math.floor((mx + 20) / FIELD)), i =>
+			Array.some(Array.range(Math.floor((mz - 20) / FIELD), Math.floor((mz + 20) / FIELD)), j =>
+				Array.some(this.field(i, j).walls, wall => cut.through(wall, from, end, 0.35))
+			)
+		)
+	}
 	start(random: number, accept: (at: SpawnPoint) => boolean) {
 		return Array.findFirst(Array.range(0, 127), k => {
 			const x = (scatter(random, k, 17) - 0.5) * 4096
 			const z = (scatter(random, k, 23) - 0.5) * 4096
 			if (basin(x, z) || !clear(this.map, x, z, 2)) return Option.none()
-			const spot = {
-				x,
-				y: this.map.read(x, z, 'bed'),
-				yaw: exactAtan2(
-					this.map.read(x - 2, z, 'bed') - this.map.read(x + 2, z, 'bed'),
-					this.map.read(x, z - 2, 'bed') - this.map.read(x, z + 2, 'bed')
-				),
-				z
-			}
-			return accept(spot) ? Option.some(spot) : Option.none()
+			const y = this.map.read(x, z, 'bed')
+			const spot = {x, y, yaw: 0, z}
+			if (!accept(spot)) return Option.none()
+			// Look out over a real approach, not the blind side of a ridge.
+			const view = {score: Infinity}
+			this.nearby(x, z, 190, site => {
+				const d = exactHypot(site.x - x, site.z - z)
+				const score = d + (site.kind === 'shrine' ? 0 : 90)
+				if (d < 48 || score >= view.score || Math.abs(site.y - y) > d * 0.16) return
+				// An arcade seen end-on reads as a single post.
+				if ((site.kind === 'shrine' || site.kind === 'aqueduct') && Math.abs(site.z - z) < d * 0.33) return
+				const top = new Vec(site.x, site.y + 9, site.z)
+				const from = new Vec(x, y + 1.9, z)
+				if (!this.map.clears(from, top, 0) || this.foreground(from, top, d)) return
+				view.score = score
+				spot.yaw = exactAtan2(site.x - x, site.z - z)
+			})
+			return view.score < Infinity ? Option.some(spot) : Option.none()
 		})
 	}
 	land(lagoon: Land) {
@@ -467,9 +538,9 @@ export class Country {
 				const ceiling = y + STEP_HEIGHT
 				if (base > ceiling) return Infinity
 				const best = {height: base}
-				for (const item of this.field(Math.floor(x / FIELD), Math.floor(z / FIELD)).features) {
-					if (item.solid.stand && item.solid.y1 <= ceiling && item.solid.y1 > best.height && item.solid.covers(x, z)) {
-						best.height = item.solid.y1
+				for (const solid of this.field(Math.floor(x / FIELD), Math.floor(z / FIELD)).walls) {
+					if (solid.stand && solid.y1 <= ceiling && solid.y1 > best.height && solid.covers(x, z)) {
+						best.height = solid.y1
 					}
 				}
 				return best.height
@@ -479,9 +550,9 @@ export class Country {
 				const walls = larger(Math.abs(x), Math.abs(z)) < r + 26 ? [...lagoon.near(x, z, r)] : Array.empty<Solid>()
 				forRange(Math.floor((x - r) / FIELD), Number.increment(Math.floor((x + r) / FIELD)), i => {
 					forRange(Math.floor((z - r) / FIELD), Number.increment(Math.floor((z + r) / FIELD)), j => {
-						for (const item of this.field(i, j).features) {
-							if (item.solid.x0 < x + r && item.solid.x1 > x - r && item.solid.z0 < z + r && item.solid.z1 > z - r) {
-								walls[walls.length] = item.solid
+						for (const solid of this.field(i, j).walls) {
+							if (solid.x0 < x + r && solid.x1 > x - r && solid.z0 < z + r && solid.z1 > z - r) {
+								walls[walls.length] = solid
 							}
 						}
 					})
@@ -490,6 +561,7 @@ export class Country {
 			},
 			surface: (x, z, y) => {
 				if (basin(x, z) || y > ground(x, z) + 0.07) return 'stone'
+				if (distanceToRoad(this.field(Math.floor(x / FIELD), Math.floor(z / FIELD)).roads, x, z) < 1.25) return 'stone'
 				return y - this.map.read(x, z, 'water') < 0.7 ? 'sand' : 'earth'
 			},
 			water: (x, z) => (basin(x, z) ? 0 : this.map.read(x, z, 'water'))

@@ -76,26 +76,34 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		)
 	}
 	return {
+		abbey: get('abbey'),
+		altar: get('altar'),
+		arcade: get('arcade'),
 		arch: get('arch'),
 		bed: get('bed'),
 		birchLeaf: get('birch_leaf'),
 		birchWood: get('birch_wood'),
 		bytes,
+		chalet: get('chalet'),
 		column: get('column'),
 		destroy() {
 			for (const part of all) part.destroy()
 		},
+		lantern: get('lantern'),
 		oakFar: get('oak_far'),
 		oakLeaf: get('oak_leaf'),
 		oakWood: get('oak_wood'),
 		orchardLeaf: get('orchard_leaf'),
 		orchardWood: get('orchard_wood'),
+		pier: get('pier'),
 		pineLeaf: get('pine_leaf'),
 		pineWood: get('pine_wood'),
 		ring: get('ring'),
 		rockA: get('rock_a'),
 		rockB: get('rock_b'),
-		ruin: get('ruin')
+		ruin: get('ruin'),
+		stele: get('stele'),
+		tower: get('tower')
 	}
 }
 

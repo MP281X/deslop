@@ -1,8 +1,12 @@
-import {Array, MutableHashMap, Number, Predicate} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Predicate} from 'effect'
 
 import {clamp} from '#rules/math.ts'
 
+// Maximum pointer travel in pixels that still counts as a tap rather than a pan.
+const TAP_SLOP = 10
+
 type Finger = {readonly x: number; readonly y: number}
+type TapStart = {readonly id: number; readonly time: number; readonly x: number; readonly y: number}
 export class View {
 	x = 0
 	z = 0
@@ -14,6 +18,7 @@ export class View {
 	private readonly fingers = MutableHashMap.empty<number, Finger>()
 	private readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
 	private last = 0
+	private tapStart: Option.Option<TapStart> = Option.none()
 	private grip() {
 		const [a, b] = Array.fromIterable(MutableHashMap.values(this.fingers))
 		if (Predicate.isUndefined(a)) return {span: 0, x: 0, y: 0}
@@ -30,6 +35,7 @@ export class View {
 		this.dx = 0
 		this.dy = 0
 		this.zoom = 0
+		this.tapStart = Option.none()
 		MutableHashMap.clear(this.fingers)
 	}
 	step(ms: number) {
@@ -49,7 +55,12 @@ export class View {
 		this.changed()
 	}
 	private readonly changed: () => void
-	constructor(surface: HTMLCanvasElement, changed: () => void) {
+	constructor(
+		surface: HTMLCanvasElement,
+		changed: () => void,
+		tap: (x: number, y: number) => void = Function.constVoid,
+		hover: (x: number, y: number) => void = Function.constVoid
+	) {
 		this.changed = changed
 		surface.addEventListener(
 			'wheel',
@@ -66,10 +77,22 @@ export class View {
 			this.dx = 0
 			this.dy = 0
 			this.last = event.timeStamp
+			this.tapStart =
+				MutableHashMap.size(this.fingers) === 0
+					? Option.some({id: event.pointerId, time: event.timeStamp, x: event.clientX, y: event.clientY})
+					: Option.none()
 			MutableHashMap.set(this.fingers, event.pointerId, {x: event.clientX, y: event.clientY})
 		})
 		surface.addEventListener('pointermove', event => {
-			if (!MutableHashMap.has(this.fingers, event.pointerId)) return
+			if (!MutableHashMap.has(this.fingers, event.pointerId)) {
+				hover(event.clientX, event.clientY)
+				return
+			}
+			Option.map(this.tapStart, start => {
+				if (start.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > TAP_SLOP) {
+					this.tapStart = Option.none()
+				}
+			})
 			this.changed()
 			const before = this.grip()
 			MutableHashMap.set(this.fingers, event.pointerId, {x: event.clientX, y: event.clientY})
@@ -88,6 +111,21 @@ export class View {
 			surface.addEventListener(name, event => {
 				if (!MutableHashMap.has(this.fingers, event.pointerId)) return
 				MutableHashMap.remove(this.fingers, event.pointerId)
+				const tapped =
+					name === 'pointerup' &&
+					Option.exists(
+						this.tapStart,
+						start =>
+							start.id === event.pointerId &&
+							event.timeStamp - start.time <= 500 &&
+							Math.hypot(event.clientX - start.x, event.clientY - start.y) <= TAP_SLOP
+					)
+				this.tapStart = Option.none()
+				if (tapped) {
+					this.stopDrift()
+					tap(event.clientX, event.clientY)
+					return
+				}
 				if (name !== 'pointerup' || event.timeStamp - this.last > 65) this.stopDrift()
 			})
 		}

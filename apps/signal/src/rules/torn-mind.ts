@@ -145,9 +145,9 @@ export class TornMind extends Mind {
 	}
 
 	// On its way round something, dead or left alone, it is no line.
-	override decide() {
+	override decide(patrol = -1) {
 		this.frees({now: false})
-		super.decide()
+		super.decide(patrol)
 		if (!this.free && !String.startsWith(this.me.act.name, 'line')) this.me.turnThin(0)
 	}
 

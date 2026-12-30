@@ -1,6 +1,8 @@
-import {Array, MutableHashMap, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
 
 import {View} from './navigation.ts'
+import {SEAL_HALF, SEAL_SIZE, exploredSeals, layoutSeals, makeSealStamps, pickClearedSeal} from './seals.ts'
+import type {PlacedSeal, SealStamps} from './seals.ts'
 import {Trail, address} from './trail.ts'
 import type {Request, Footprint} from './trail.ts'
 
@@ -11,6 +13,7 @@ import {makeButton} from '#menu/controls.ts'
 import {INK, RED, TEAL, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
+import type {Country} from '#rules/country.ts'
 import {clamp, forRange, smaller, larger} from '#rules/math.ts'
 import {FIELD} from '#rules/watershed.ts'
 import {FRIENDS} from '#rules/wire.ts'
@@ -74,31 +77,59 @@ type Tile = {readonly bitmap: ImageBitmap; readonly count: number; frame: number
 export class Atlas {
 	private readonly paper = document.createElement('div')
 	private readonly surface = canvasOf(1, 1).g
-	private readonly view = new View(this.surface.canvas, () => {
-		this.dirty = true
-	})
+	private readonly view = new View(
+		this.surface.canvas,
+		() => {
+			this.dirty = true
+		},
+		(x, y) => {
+			this.tap(x, y)
+		},
+		(x, y) => {
+			this.hover(x, y)
+		}
+	)
 	private readonly ruler = canvasOf(170, 38)
 	private readonly trail: Trail
 	private readonly tiles = MutableHashMap.empty<string, Tile>()
 	private readonly placed = Array.empty<Footprint>()
 	private readonly margins = Array.empty<Footprint>()
 	private readonly pins = Array.makeBy(Number.increment(FRIENDS), () => canvasOf(40, 40))
+	private readonly stamps: SealStamps = makeSealStamps()
+	private readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
+	private readonly country: Option.Option<Country>
 	private readonly parcel: ArrayBuffer
+	private readonly run: (effect: Effect.Effect<void>) => void
 	private worker = Option.none<Worker>()
 	private busy = false
 	private frame = 0
 	private dirty = true
 	private revision = 0
+	private sealCount = 0
+	private shownSeals: readonly PlacedSeal[] = []
+	private hoveredKey = Option.none<number>()
+	private travelling = Option.none<{readonly key: number; readonly started: number}>()
+	private rejected = Option.none<{readonly key: number; readonly until: number}>()
 	private here: Footprint = {x: 0, z: 0}
+	private paintedHere: Footprint = {x: Infinity, z: Infinity}
 	private locked = false
 	private readonly roster: () => Option.Option<Roster>
 	private readonly resume: () => void
 	private readonly sign = tool('Atlas', () => this.toggle())
 
-	constructor(resume: () => void, parcel: ArrayBuffer, signal: AbortSignal, roster: () => Option.Option<Roster>) {
+	constructor(
+		resume: () => void,
+		parcel: ArrayBuffer,
+		signal: AbortSignal,
+		roster: () => Option.Option<Roster>,
+		country: Option.Option<Country> = Option.none(),
+		run: (effect: Effect.Effect<void>) => void = Function.constVoid
+	) {
+		this.country = country
 		this.roster = roster
 		this.resume = resume
 		this.parcel = parcel
+		this.run = run
 		this.trail = new Trail(signal)
 		const close = tool('Close atlas', () => this.toggle())
 		close.pen.line([13, 35, 34, 12], 7, '#ec684452')
@@ -192,6 +223,10 @@ export class Atlas {
 		hand.atlas = !hand.atlas
 		this.paper.hidden = !hand.atlas
 		if (!hand.atlas) {
+			this.hoveredKey = Option.none()
+			this.travelling = Option.none()
+			this.rejected = Option.none()
+			this.surface.canvas.style.cursor = ''
 			if (this.locked) this.resume()
 			return
 		}
@@ -199,6 +234,119 @@ export class Atlas {
 		if (this.locked) document.exitPointerLock()
 		this.center()
 		this.view.scale = smaller(8, smaller(innerWidth, innerHeight) / 92)
+		this.dirty = true
+	}
+	private hover(clientX: number, clientY: number) {
+		if (!hand.atlas || Option.isSome(this.travelling)) return
+		const hit = Option.map(
+			pickClearedSeal(this.shownSeals, clientX - innerWidth / 2, clientY - innerHeight / 2),
+			seal => seal.key
+		)
+		if (Option.getOrUndefined(hit) === Option.getOrUndefined(this.hoveredKey)) return
+		this.hoveredKey = hit
+		this.surface.canvas.style.cursor = Option.isSome(hit) ? 'pointer' : ''
+		this.dirty = true
+	}
+	private tap(clientX: number, clientY: number) {
+		if (!hand.atlas || Option.isSome(this.travelling)) return
+		const picked = Option.getOrUndefined(
+			pickClearedSeal(this.shownSeals, clientX - innerWidth / 2, clientY - innerHeight / 2)
+		)
+		const roster = Option.getOrUndefined(this.roster())
+		if (Predicate.isUndefined(picked) || Predicate.isUndefined(roster)) return
+		const key: number = picked.key
+		this.hoveredKey = Option.none()
+		this.rejected = Option.none()
+		this.travelling = Option.some({key, started: performance.now()})
+		this.surface.canvas.style.cursor = ''
+		this.dirty = true
+		this.run(
+			Effect.map(roster.travel(key), result => {
+				if (!Option.exists(this.travelling, active => active.key === key)) return
+				this.travelling = Option.none()
+				if (result === 'arrived') {
+					if (hand.atlas) this.toggle()
+					return
+				}
+				this.rejected = Option.some({key, until: performance.now() + 850})
+				this.dirty = true
+			})
+		)
+	}
+	private leader(seal: PlacedSeal, cx: number, cy: number) {
+		const g: CanvasRenderingContext2D = this.surface
+		// Anchor dot & delicate leader stroke so overlapping player arrows never hide the true site.
+		g.save()
+		g.beginPath()
+		g.setLineDash([3, 3])
+		g.moveTo(cx + seal.ax, cy + seal.ay)
+		g.lineTo(cx + seal.vx, cy + seal.vy)
+		g.strokeStyle = WHITE
+		g.lineWidth = 3.2
+		g.stroke()
+		g.strokeStyle = SEPIA
+		g.lineWidth = 1.4
+		g.stroke()
+		g.setLineDash([])
+		g.beginPath()
+		g.arc(cx + seal.ax, cy + seal.ay, 4.2, 0, Math.PI * 2)
+		g.fillStyle = WHITE
+		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
+		g.fill()
+		g.beginPath()
+		g.arc(cx + seal.ax, cy + seal.ay, 2.5, 0, Math.PI * 2)
+		g.fillStyle = seal.cleared ? RED : SEPIA
+		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
+		g.fill()
+		g.restore()
+	}
+	private travelMark(seal: PlacedSeal, left: number, top: number, now: number) {
+		const g: CanvasRenderingContext2D = this.surface
+		const travelling = Option.getOrUndefined(this.travelling)
+		const isTravelling = travelling?.key === seal.key
+		if (seal.cleared && (isTravelling || Option.contains(this.hoveredKey, seal.key))) {
+			g.drawImage(this.stamps.active, left, top, SEAL_SIZE, SEAL_SIZE)
+		}
+		if (travelling?.key === seal.key && !this.calm.matches) {
+			const phase = ((now - travelling.started) % 700) / 700
+			g.save()
+			g.beginPath()
+			g.arc(left + SEAL_HALF, top + SEAL_HALF, 16 + phase * 14, 0, Math.PI * 2)
+			g.strokeStyle = RED
+			g.globalAlpha = (1 - phase) * 0.72
+			g.lineWidth = 2.2
+			g.stroke()
+			g.restore()
+		}
+		if (Option.exists(this.rejected, fail => fail.key === seal.key && now < fail.until)) {
+			g.drawImage(this.stamps.rejected, left, top, SEAL_SIZE, SEAL_SIZE)
+		}
+	}
+	private paintSeals(ratio: number) {
+		const country = Option.getOrUndefined(this.country)
+		if (Predicate.isUndefined(country)) {
+			this.shownSeals = []
+			return
+		}
+		const g = this.surface
+		const cleared = Option.getOrUndefined(this.roster())?.seals() ?? []
+		const viewport = {height: innerHeight, width: innerWidth}
+		const found = exploredSeals(country, this.trail, this.view, viewport, cleared)
+		this.shownSeals = layoutSeals(found, this.view, viewport, this.here)
+		this.paintedHere = this.here
+		const cx = innerWidth / 2
+		const cy = innerHeight / 2
+		const now = performance.now()
+		g.save()
+		g.scale(ratio, ratio)
+		for (const seal of this.shownSeals) {
+			if (seal.offset) this.leader(seal, cx, cy)
+			const left = cx + seal.vx - SEAL_HALF
+			const top = cy + seal.vy - SEAL_HALF
+			g.drawImage(seal.cleared ? this.stamps.cleared : this.stamps.sealed, left, top, SEAL_SIZE, SEAL_SIZE)
+			this.travelMark(seal, left, top, now)
+		}
+		g.restore()
 	}
 	private ask(request: Request) {
 		const worker = Option.getOrElse(this.worker, () => {
@@ -282,6 +430,7 @@ export class Atlas {
 			})
 		})
 		Option.map(next.request, request => this.ask(request))
+		this.paintSeals(ratio)
 		if (MutableHashMap.size(this.tiles) > 96) {
 			for (const pair of this.tiles) {
 				if (pair[1].frame !== this.frame) {
@@ -303,18 +452,31 @@ export class Atlas {
 		)
 		if (!hand.atlas) return
 		this.view.step(ms)
-		if (this.revision !== this.trail.revision) this.dirty = true
+		const roster = Option.getOrUndefined(this.roster())
+		const sealsNow = roster?.seals().length ?? 0
+		if (this.revision !== this.trail.revision || this.sealCount !== sealsNow) this.dirty = true
 		this.revision = this.trail.revision
+		this.sealCount = sealsNow
+		if ((this.here.x - this.paintedHere.x) ** 2 + (this.here.z - this.paintedHere.z) ** 2 > 0.04) this.dirty = true
+		if (Option.isSome(this.travelling)) this.dirty = true
+		Option.map(this.rejected, fail => {
+			if (performance.now() >= fail.until) {
+				this.rejected = Option.none()
+				this.dirty = true
+			}
+		})
 		this.paint()
 		this.placed.length = 0
 		this.margins.length = 0
-		const roster = Option.getOrUndefined(this.roster())
 		const nearby = Record.fromIterableWith(standing, one => Tuple.make(one.nth.toString(), one))
 		const visits = Record.fromIterableWith(roster?.visitors ?? [], entry =>
 			Tuple.make(entry.slot.toString(), entry.visit)
 		)
 		const distant = Record.fromIterableWith(roster?.pins() ?? [], entry => Tuple.make(entry.slot.toString(), entry))
 		Array.forEach(this.pins, (pin, nth) => {
+			if (nth === 1) {
+				for (const seal of this.shownSeals) this.placed[this.placed.length] = {x: seal.vx, z: seal.vy}
+			}
 			const slot = Number.decrement(nth)
 			const body = nearby[nth]
 			const far = distant[slot]?.visit === visits[slot] ? distant[slot] : undefined

@@ -45,6 +45,7 @@ export type Line = {
 	readonly departed: (slot: number, how: {readonly lost: boolean}) => void
 	readonly end: () => void
 	readonly names: (entries: readonly LobbyVisitor[]) => void
+	readonly seals: (keys: readonly number[]) => void
 	readonly seed: (state: Float64Array) => void
 	readonly send: (bytes: Uint8Array<ArrayBuffer>) => void
 }
@@ -55,6 +56,7 @@ export class Seat {
 	name = ''
 	namesDirty = false
 	played = false
+	sealsDirty = false
 	visit = 0
 	line: Option.Option<Line> = Option.none()
 	readonly sight = new Sight()
@@ -93,6 +95,7 @@ export class Seat {
 		this.notBefore = 0
 		this.again = true
 		this.namesDirty = true
+		this.sealsDirty = false
 	}
 
 	// Ending the stream can synchronously call disconnect with this same line.
@@ -136,6 +139,12 @@ export class Seat {
 	takeNamesDirty() {
 		if (!this.namesDirty) return false
 		this.namesDirty = false
+		return true
+	}
+
+	takeSealsDirty() {
+		if (!this.sealsDirty) return false
+		this.sealsDirty = false
 		return true
 	}
 
@@ -214,6 +223,7 @@ export class Lobby {
 	private readonly few: Float64Array
 	private readonly history = new Journal()
 	private nameNonce = 0
+	private sealCount: number
 	private visits = 0
 	// What only one phone is told is cut out of this copy.
 	private readonly part: Game
@@ -223,6 +233,7 @@ export class Lobby {
 	constructor(game: Game, part: Game) {
 		this.game = game
 		this.part = part
+		this.sealCount = game.seals().length
 		this.state = new Float64Array(game.size)
 		this.few = new Float64Array(game.size)
 		this.clock = game.m.tick
@@ -421,6 +432,17 @@ export class Lobby {
 		return 'arrived'
 	}
 
+	travel(slot: number, shrine: number) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat) || Option.isNone(seat.line)) return 'offline'
+		const site = Option.getOrUndefined(this.game.land.country)?.site(shrine)
+		if (site?.kind !== 'shrine' || !this.game.cleared(shrine)) return 'gone'
+		if (!this.game.travel(slot, shrine)) return 'blocked'
+		seat.playedAt(this.clock)
+		this.flush()
+		return 'arrived'
+	}
+
 	// Admin-only world actions in the live shared world, synced immediately to every connected seat.
 	admin(slot: number, action: AdminAction) {
 		Match.valueTags(action, {
@@ -522,6 +544,7 @@ export class Lobby {
 			line.seed(this.cut(seat.sight))
 		}
 		if (seat.takeNamesDirty()) line.names(this.named())
+		if (seat.takeSealsDirty()) line.seals(this.game.seals())
 		const marks = news || this.clock % FRAMES === 0
 		if (marks || Array.isArrayNonEmpty(events)) {
 			line.send(writeFrame(this.game, events, marks ? Option.some(seat.sight) : Option.none()))
@@ -559,9 +582,19 @@ export class Lobby {
 		if (this.clock % BLOCK === 0) this.flush()
 	}
 
+	private syncSeals() {
+		const count = this.game.seals().length
+		if (count === this.sealCount) return false
+		this.sealCount = count
+		for (const seat of this.seats) {
+			if (Option.isSome(seat.line)) seat.sealsDirty = true
+		}
+		return true
+	}
+
 	private step(step: number) {
 		this.game.encounter()
-		if (this.game.changed) this.flush()
+		if (this.syncSeals() || this.game.changed) this.flush()
 		this.history.begin(step)
 		Array.forEach(this.seats, (seat, slot) => {
 			if (this.game.m.on[slot] !== 1) return

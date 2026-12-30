@@ -65,12 +65,14 @@ export type RenderStateOptions = {
 	readonly open?: readonly Opening[]
 	readonly punch?: number
 	readonly red?: number
+	readonly seals?: readonly number[]
 	readonly sink?: number
 	// 1 is paint, 0 ink.
 	readonly style?: number
 	readonly zone?: Zone
 }
 
+export type Journey = {readonly frame: Float32Array; readonly state: RenderStateOptions; readonly time: number}
 export type Landmark = {
 	readonly destroy: () => void
 	readonly mirror: (pass: GPURenderPassEncoder) => void
@@ -86,7 +88,7 @@ export type Landmark = {
 		}
 	) => void
 	readonly shadow: (pass: GPURenderPassEncoder, frame: GPUBindGroup) => void
-	readonly step: (x: number, z: number, view: Float32Array) => void
+	readonly step: (x: number, z: number, view: Float32Array, journey: Journey) => void
 }
 
 export type DrawOptions = {
@@ -577,7 +579,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, drawOptions.sky.wind], 292)
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const encoder = device.createCommandEncoder()
-			drawOptions.landmark.step(x, z0, view)
+			drawOptions.landmark.step(x, z0, view, {frame, state, time: drawOptions.time})
 			const refresh =
 				drawing.hour !== hour.night ||
 				Math.abs(x - drawing.x) > 9 ||

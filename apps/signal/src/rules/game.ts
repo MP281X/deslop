@@ -1,5 +1,5 @@
 // The world a server and its phones share: the fight on its land, and how friends help each other up.
-import {Array, Function, Number, Option, Predicate, Result, String, pipe} from 'effect'
+import {Array, Function, MutableHashSet, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
 import {ENEMY_KINDS, enemyAt} from './body.ts'
@@ -21,7 +21,12 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x62_7b_51_e5] as const
+const RULES = [0x6f_6a_76_93, 0x62_7b_51_e7] as const
+
+// Horizontal metres from a shrine altar centre at which a living hero clears it.
+const ALTAR_REACH = 2.3
+// Vertical tolerance in metres around the shrine bed for standing on or beside the plinth.
+const ALTAR_HEIGHT = 1.8
 
 // Metres from an enemy at which it is news to a friend.
 const CALM = 9
@@ -180,6 +185,8 @@ export class Game {
 	// The tick at which the boss comes back.
 	private returns = 0
 	private emit: Option.Option<(event: SimEvent) => void> = Option.none()
+	private readonly sealList = Array.empty<number>()
+	private readonly sealSet = MutableHashSet.empty<number>()
 	private readonly way = new Way()
 
 	constructor(land: Land) {
@@ -320,39 +327,103 @@ export class Game {
 		})
 	}
 
+	cleared(key: number) {
+		return MutableHashSet.has(this.sealSet, key)
+	}
+
+	seals() {
+		return this.sealList
+	}
+
+	// Shared progression is authoritative, never rolled back with predicted inputs.
+	syncSeals(keys: readonly number[]) {
+		this.sealList.length = 0
+		MutableHashSet.clear(this.sealSet)
+		for (const key of keys) this.clearSeal(key)
+	}
+
+	private clearSeal(key: number) {
+		if (key < 2 || MutableHashSet.has(this.sealSet, key)) return false
+		MutableHashSet.add(this.sealSet, key)
+		this.sealList[this.sealList.length] = key
+		return true
+	}
+
+	private checkShrines() {
+		const country = Option.getOrUndefined(this.land.country)
+		if (Predicate.isUndefined(country)) return
+		for (const slot of POSTS) {
+			const foe = this.v[slot]
+			if (foe?.on === true && foe.dead) {
+				const key = this.m.grounds[slot] ?? -1
+				if (key >= 2 && !this.cleared(key) && country.site(key)?.kind === 'shrine') this.clearSeal(key)
+			}
+		}
+		for (const one of this.here) {
+			if (!one.view.dead) {
+				country.nearby(one.view.x, one.view.z, ALTAR_REACH, site => {
+					if (site.kind === 'shrine' && !this.cleared(site.key) && Math.abs(one.view.y - site.y) <= ALTAR_HEIGHT) {
+						this.clearSeal(site.key)
+						for (const slot of this.keepers(site.key)) this.leave(slot)
+					}
+				})
+			}
+		}
+	}
+
+	travel(slot: number, key: number) {
+		if (!this.cleared(key) || this.v[slot]?.dead === true) return false
+		const site = Option.getOrUndefined(this.land.country)?.site(key)
+		if (site?.kind !== 'shrine') return false
+		return this.arriveFacing(slot, {...site, yaw: exactAtan2(site.at.x - site.x, site.at.z - site.z)}, {shrine: true})
+	}
+
 	meet(slot: number, target: number) {
 		const at = this.v[target]
-		if (at?.on !== true || this.m.on[slot] !== 1) return false
-		// Prefer a face-to-face arrival. Leave room behind the traveller for
-		// the view, and don't put a wall between the two players.
-		const friend = new Vec(at.x, at.y, at.z)
+		return at?.on === true && this.arriveFacing(slot, at, {shrine: false})
+	}
+
+	// Prefer a face-to-face arrival. Leave room behind the traveller for
+	// the view, and don't put a wall between the two players.
+	private arriveFacing(slot: number, at: SpawnPoint, options: {readonly shrine: boolean}) {
+		if (this.m.on[slot] !== 1) return false
+		const height = options.shrine ? 1.2 : 0
+		const focus = new Vec(at.x, at.y + height, at.z)
 		const eye = new Vec()
 		const back = new Vec()
-		return Option.exists(this.m.fighter(slot), me =>
-			Option.exists(
+		return Option.exists(this.m.fighter(slot), me => {
+			const firm = (spot: SpawnPoint) =>
+				Math.abs(spot.y - at.y) < 3 &&
+				spot.y >= this.land.ground(spot.x, spot.z) &&
+				this.land.roof(spot.x, spot.z, spot.y) >= spot.y + 2.05 &&
+				me.ground.height(spot.x, spot.z, spot.y) === spot.y &&
+				me.ground.stable(spot.x, spot.y, spot.z)
+			return pipe(
 				this.place(at, slot, {
-					...NEARBY,
 					accepts: spot =>
-						Math.abs(spot.y - at.y) < 3 &&
-						spot.y >= this.land.ground(spot.x, spot.z) &&
-						this.land.roof(spot.x, spot.z, spot.y) >= spot.y + 2.05 &&
-						me.ground.height(spot.x, spot.z, spot.y) === spot.y &&
-						me.ground.stable(spot.x, spot.y, spot.z) &&
+						firm(spot) &&
 						visible(
 							this.land,
-							friend,
-							eye.put(spot.x, spot.y, spot.z).add(back.put(spot.x - at.x, 0, spot.z - at.z).unit(), 4)
+							focus,
+							eye.put(spot.x, spot.y + height, spot.z).add(back.put(spot.x - at.x, 0, spot.z - at.z).unit(), 4)
 						),
 					bearing: at.yaw,
-					min: AID.radius
+					max: options.shrine ? 11 : NEARBY.max,
+					min: options.shrine ? 2.8 : AID.radius,
+					safe: options.shrine
 				}),
-				spot => {
+				Option.orElse(() =>
+					options.shrine
+						? this.place(at, slot, {accepts: firm, bearing: at.yaw, max: 16, min: 2.8, safe: true})
+						: Option.none()
+				),
+				Option.exists(spot => {
 					this.m.relocate(slot, {...spot, yaw: exactAtan2(at.x - spot.x, at.z - spot.z)})
 					this.read()
 					return true
-				}
+				})
 			)
-		)
+		})
 	}
 
 	join(slot: number, at = this.threshold(slot), post = FIRST_POST) {
@@ -461,8 +532,10 @@ export class Game {
 	// No enemy there, nor one that would come.
 	private isPeaceful(at: {readonly x: number; readonly z: number}) {
 		const near = {fight: false}
-		Option.getOrUndefined(this.land.country)?.watch(at.x, at.z, fight => {
-			if (exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + LEASH + 2) near.fight = true
+		Option.getOrUndefined(this.land.country)?.watch(at.x, at.z, (fight, key) => {
+			if (!this.cleared(key) && exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + LEASH + 2) {
+				near.fight = true
+			}
 		})
 		return (
 			!near.fight &&
@@ -560,7 +633,9 @@ export class Game {
 
 	private wild(players: Game['here']) {
 		const country = Option.getOrUndefined(this.land.country)
-		if (Predicate.isUndefined(country) || this.m.tick % 12 !== 0) return
+		if (Predicate.isUndefined(country)) return
+		this.checkShrines()
+		if (this.m.tick % 12 !== 0) return
 		Array.forEach(POSTS, slot => {
 			if (this.v[slot]?.on !== true || (this.m.grounds[slot] ?? 0) < 2) return
 			const fight = this.m.ground(slot)
@@ -570,6 +645,7 @@ export class Game {
 		for (const player of players) {
 			country.watch(player.view.x, player.view.z, (fight, key) => {
 				if (
+					!this.cleared(key) &&
 					far(player.view, fight.at) < fight.radius + 2 &&
 					Array.isArrayEmpty(this.keepers(key)) &&
 					!Array.some(players, nearby => far(nearby.view, fight.at) < 8)
@@ -602,7 +678,11 @@ export class Game {
 		}
 		const seen =
 			arrival.here || Array.some(this.v, (who, n) => n < FRIENDS && who.on && far(who, foe) < fight.radius + 2)
-		if ((arrival.fresh || !seen || !fight.stays) && Option.exists(this.m.fighter(slot), body => body.ink >= 1)) {
+		const cleared = this.cleared(this.m.grounds[slot] ?? -1)
+		if (
+			(arrival.fresh || !seen || !fight.stays || cleared) &&
+			Option.exists(this.m.fighter(slot), body => body.ink >= 1)
+		) {
 			this.leave(slot)
 		}
 	}
@@ -759,8 +839,8 @@ export class Game {
 			if (foe?.on !== true || !Array.some(fallen, spot => far(spot, foe) < 12)) return
 			// On its own ground: where it is raised is where it keeps to.
 			const ground = this.groundOf(slot)
-			// A wipe does not bring back the boss they had beaten.
-			if (foe.dead && ground?.stays === false) return
+			// A wipe does not bring back the boss or shrine guardian they had beaten.
+			if (foe.dead && (ground?.stays === false || this.cleared(this.m.grounds[slot] ?? -1))) return
 			const spot = Predicate.isUndefined(ground) ? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z} : ground.at
 			this.raise(slot, this.place(spot, slot, NEARBY))
 		})

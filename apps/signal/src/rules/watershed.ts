@@ -1,14 +1,16 @@
 // One lattice, in metres. The renderer decimates it only beyond reach of the actors.
 // Integer mixing and polynomial interpolation keep hosts and WebKit in agreement.
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
 import {exactHypot} from './exact.ts'
-import {ease, larger, lerp, smaller, smooth} from './math.ts'
+import type {SpawnPoint} from './land.ts'
+import {clamp, ease, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {Vec} from './vector.ts'
 
 export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
+export const DISTRICT = 4 * FIELD
 const REACH = 3 * FIELD
 export function basin(x: number, z: number) {
 	return larger(Math.abs(x), Math.abs(z)) <= 20
@@ -182,7 +184,219 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	return {bed, fall, grove, i, j, snow: smooth(bed + grove * 6 + grit * 2, 53, 67), water}
 }
 
+const Kind = Schema.Literals(['shrine', 'town', 'hamlet', 'aqueduct', 'tower'])
+export type Site = {
+	readonly at: SpawnPoint
+	readonly key: number
+	readonly kind: typeof Kind.Type
+	readonly seed: number
+	readonly x: number
+	readonly y: number
+	readonly z: number
+}
+
+export function fieldKey(i: number, j: number) {
+	return (i + 33_554_432) * 67_108_864 + j + 33_554_432 + 2
+}
+
+type Ground = (x: number, z: number) => {readonly bed: number; readonly water: number}
+const byMerit = Order.mapInput(Number.Order, (p: {readonly merit: number}) => -p.merit)
+function surveySite(i: number, j: number, seed: number, read: Ground) {
+	const roll = scatter(i, j, seed + 43)
+	return pipe(
+		Array.makeBy(16, k => {
+			const a = i * 4 + (k % 4)
+			const b = j * 4 + Math.floor(k / 4)
+			const x = a * FIELD + 20
+			const z = b * FIELD + 20
+			const y = read(x, z).bed
+			return {
+				a,
+				b,
+				merit:
+					y * 0.39 +
+					scatter(a, b, seed + 44) * 7 -
+					(Math.abs(x - i * DISTRICT - 80) + Math.abs(z - j * DISTRICT - 80)) * 0.12,
+				x,
+				y,
+				z
+			}
+		}),
+		Array.sort(byMerit),
+		Array.findFirst(p => {
+			if (larger(Math.abs(p.x), Math.abs(p.z)) < 70) return Option.none()
+			if (
+				!Array.every([-14, 0, 14], dx =>
+					Array.every([-14, 0, 14], dz => {
+						const here = read(p.x + dx, p.z + dz)
+						return here.bed > here.water + 0.28 && p.y > here.water + 0.55 && Math.abs(here.bed - p.y) < 7
+					})
+				)
+			) {
+				return Option.none()
+			}
+			const village = p.y > 29 ? 'hamlet' : 'town'
+			const ruin = roll < 0.28 ? 'tower' : 'aqueduct'
+			const ordinary = roll < 0.54 ? ruin : village
+			const kind = (i + j + seed) % 3 === 0 ? 'shrine' : ordinary
+			return Option.some<Site>({
+				at: {x: p.x, y: p.y, yaw: 0, z: p.z + 6},
+				key: fieldKey(p.a, p.b),
+				kind,
+				seed: roll,
+				x: p.x,
+				y: p.y,
+				z: p.z
+			})
+		}),
+		Option.getOrUndefined
+	)
+}
+
+export type Waypoint = {readonly x: number; readonly y: number; readonly z: number}
+export type Leg = Waypoint & {readonly dx: number; readonly dy: number; readonly dz: number; readonly length2: number}
+function roadProfile(legs: readonly Leg[], x: number, z: number) {
+	const best = {d: 100, y: 0}
+	for (const leg of legs) {
+		const a = x - leg.x
+		const b = z - leg.z
+		const t = clamp((a * leg.dx + b * leg.dz) / leg.length2)
+		const d = (a - leg.dx * t) ** 2 + (b - leg.dz * t) ** 2
+		if (d < best.d) {
+			best.d = d
+			best.y = leg.y + leg.dy * t
+		}
+	}
+	return best
+}
+export function distanceToRoad(legs: readonly Leg[], x: number, z: number) {
+	return Math.sqrt(roadProfile(legs, x, z).d)
+}
+
+const OPEN_PASS = {east: true, high: Infinity, low: -Infinity}
+function linkPass(map: Watershed, site: Site, other: Site) {
+	const legs = Array.empty<Leg>()
+	function split(a: Waypoint, b: Waypoint, gates = OPEN_PASS) {
+		const dx = b.x - a.x
+		const dz = b.z - a.z
+		const length = exactHypot(dx, dz)
+		if (length <= 19.2) {
+			legs[legs.length] = {dx, dy: b.y - a.y, dz, length2: length * length, x: a.x, y: a.y, z: a.z}
+			return
+		}
+		const h = (a.y + b.y) * 0.5
+		const shoulder = larger(0, length * 0.155 - Math.abs(a.y - b.y) * 0.5)
+		const best = {cost: Infinity, x: 0, y: h, z: 0}
+		const wander = scatter(Math.floor(a.x), Math.floor(b.z), map.seed) - 0.5
+		forRange(-2, 3, k => {
+			const turn = k * smaller(0.083, 9 / length)
+			const xx = a.x + dx * 0.5 - dz * turn
+			const x = gates.east ? clamp(xx, gates.low, gates.high) : xx
+			const zz = a.z + dz * 0.5 + dx * turn
+			const z = gates.east ? zz : clamp(zz, gates.low, gates.high)
+			const point = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
+			const y: number = point.bed
+			const fall = map.gorgeAt(x, z)
+			const cost =
+				12 * (Predicate.isUndefined(fall) ? 0 : larger(0, 20 - exactHypot(x - fall.x, z - fall.z))) +
+				Math.abs(y - h) +
+				12 * larger(0, point.water + 0.25 - y) +
+				Math.abs(k - wander * 1.45) * 0.55
+			if (cost < best.cost) {
+				best.cost = cost
+				best.x = x
+				best.y = clamp(larger(y, point.water + 0.08), h - shoulder, h + shoulder)
+				best.z = z
+			}
+		})
+		split(a, best, gates)
+		split(best, b, gates)
+	}
+
+	// Exit by the nearest gate, not necessarily the district border:
+	// a diagonal pass must not double back through its own terrace.
+	const dx = other.x - site.x
+	const dz = other.z - site.z
+	const east = Math.abs(dx) >= Math.abs(dz)
+	const run = exactHypot(dx, dz) === 40 ? 14 : 19.2
+	const u = east ? Math.sign(dx) * run : 0
+	const v = east ? 0 : Math.sign(dz) * run
+	const start = {x: site.x + u, y: site.y, z: site.z + v}
+	const end = {x: other.x - u, y: other.y, z: other.z - v}
+	if (Math.abs(site.y - other.y) > exactHypot(end.x - start.x, end.z - start.z) * 0.48) return legs
+	split(site, start)
+	const a = east ? start.x : start.z
+	const b = east ? end.x : end.z
+	split(start, end, {east, high: larger(a, b), low: smaller(a, b)})
+	split(end, other)
+	return legs
+}
+
+// Each pass belongs to its western or northern end. Bend around steep
+// ribs, favouring dry saddles and the shallowest ford in a river valley.
+class Roads {
+	private readonly sections: {readonly i: number; readonly j: number; readonly legs: readonly Leg[]}[] = []
+	private readonly map: Watershed
+	private readonly links: {readonly i: number; readonly j: number; readonly legs: readonly Leg[]}[] = []
+	constructor(map: Watershed) {
+		this.map = map
+	}
+	private from(i: number, j: number) {
+		const key = ((i * 37 + j) % 512) + 512
+		const known = this.links[key]
+		if (known?.i === i && known.j === j) return known.legs
+		const site = this.map.district(i, j)
+		const legs = Predicate.isUndefined(site)
+			? []
+			: Array.flatMap(
+					[
+						[1, 0],
+						[0, 1]
+					] as const,
+					dir => {
+						const other = this.map.district(i + dir[0], j + dir[1])
+						return Predicate.isUndefined(other) ? [] : linkPass(this.map, site, other)
+					}
+				)
+		this.links[key] = {i, j, legs}
+		return legs
+	}
+	field(i: number, j: number) {
+		const key = ((i * 43 + j) % 2048) + 2048
+		const section = this.sections[key]
+		if (section?.i === i && section.j === j) return section.legs
+		const a = Math.floor(i / 4)
+		const b = Math.floor(j / 4)
+		const legs = Array.flatMap(Array.range(Number.decrement(a), Number.increment(a)), u =>
+			Array.flatMap(Array.range(Number.decrement(b), Number.increment(b)), v =>
+				Array.filter(
+					this.from(u, v),
+					leg =>
+						Math.abs(leg.x + leg.dx * 0.5 - i * FIELD - 20) < 36 && Math.abs(leg.z + leg.dz * 0.5 - j * FIELD - 20) < 36
+				)
+			)
+		)
+		this.sections[key] = {i, j, legs}
+		return legs
+	}
+}
+
 export class Watershed {
+	readonly roads = new Roads(this)
+	private readonly districts: {readonly i: number; readonly j: number; readonly site: ReturnType<typeof surveySite>}[] =
+		[]
+	district(i: number, j: number) {
+		const key = ((i * 37 + j) % 512) + 512
+		const known = this.districts[key]
+		if (known?.i === i && known.j === j) return known.site
+		const site = surveySite(i, j, this.seed, (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)))
+		this.districts[key] = {i, j, site}
+		return site
+	}
+	raw(i: number, j: number) {
+		return sample(i, j, this.seed, this.shore, this.gorgeAt(i * PITCH, j * PITCH))
+	}
+
 	readonly seed: number
 	private readonly shore: Shore
 	private readonly reaches: ReturnType<typeof gorge>[] = []
@@ -206,7 +420,25 @@ export class Watershed {
 		const key = (Math.imul(i, 31_337) + Math.imul(j, 1319) + 2 ** 32) % 65_536
 		const known = this.samples[key]
 		if (Predicate.isNotUndefined(known) && known.i === i && known.j === j) return known
-		const fresh = sample(i, j, this.seed, this.shore, this.gorgeAt(i * PITCH, j * PITCH))
+		const fresh = this.raw(i, j)
+		// Cut and fill the court on the shared lattice, never a floating
+		// floor above the heightfield. Feather into the hill before the seam.
+		const x = i * PITCH
+		const z = j * PITCH
+		// Grade the actual bed through the pass, leaving the plunge and
+		// Lagoon shore alone. Shallow stone fords, never elevated decks.
+		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0) {
+			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
+			if (road.d < 25) {
+				const height = larger(fresh.water - 0.06, road.y)
+				fresh.bed = lerp(height, fresh.bed, smooth(Math.sqrt(road.d), 1.85, 5))
+			}
+		}
+		const site = this.district(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
+		if (Predicate.isNotUndefined(site)) {
+			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
+			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))
+		}
 		this.samples[key] = fresh
 		return fresh
 	}

@@ -1,9 +1,10 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
+import {Country} from './country.ts'
 import {
 	exactAcos,
 	exactAsin,
@@ -1171,5 +1172,154 @@ describe('a journal without changes', () => {
 			direct.follow(15 + step, read)
 		})
 		assert.closeTo(Option.getOrThrow(Array.get(direct.live.v, 0)).x, directTruthX, 0.05)
+	})
+})
+
+function findSite(country: Country, options: {readonly shrine: boolean}) {
+	const found: {site: ReturnType<Country['site']>} = {site: undefined}
+	forRange(-12, 13, i => {
+		forRange(-12, 13, j => {
+			if (Predicate.isNotUndefined(found.site)) return
+			const candidate = country.map.district(i, j)
+			if (Predicate.isUndefined(candidate)) return
+			if (options.shrine ? candidate.kind === 'shrine' : candidate.kind !== 'shrine') found.site = candidate
+		})
+	})
+	return Option.getOrThrow(Option.fromUndefinedOr(found.site))
+}
+
+describe('shrine seals', () => {
+	it('clears a shrine when a living hero reaches its altar, never for a dead hero, wrong height or non-shrine', () => {
+		const country = new Country(Function.constant(1))
+		const shrine = findSite(country, {shrine: true})
+		const other = findSite(country, {shrine: false})
+		const land = country.land(createTestLand())
+		const game = new Game(land)
+
+		// Non-shrine site center never clears a seal.
+		assert.isTrue(
+			game.join(0, Option.some({x: other.x, y: land.floor(other.x, other.z, other.y + 4), yaw: 0, z: other.z}))
+		)
+		wait(game, 2)
+		game.encounter()
+		assert.isFalse(game.cleared(other.key))
+		assert.deepStrictEqual(game.seals(), [])
+
+		// Farther than 2.3 m horizontal does not clear.
+		const me = Option.getOrThrow(game.m.fighter(0))
+		me.place.put(shrine.x, shrine.y, shrine.z + 3)
+		wait(game, 2)
+		game.encounter()
+		assert.isFalse(game.cleared(shrine.key))
+
+		// Dead hero right on the altar does not clear.
+		me.place.put(shrine.x, shrine.y + 0.83, shrine.z)
+		fell(game, 0)
+		wait(game, 2)
+		game.encounter()
+		assert.isFalse(game.cleared(shrine.key))
+
+		// Living hero more than 1.8 m above the altar bed does not clear.
+		const high = new Game({
+			...land,
+			floor: (x: number, z: number, y: number) =>
+				Math.hypot(x - shrine.x, z - shrine.z) < 4 ? shrine.y + 2.4 : land.floor(x, z, y)
+		})
+		assert.isTrue(high.join(0, Option.some({x: shrine.x, y: shrine.y + 2.4, yaw: 0, z: shrine.z})))
+		wait(high, 2)
+		high.encounter()
+		assert.isFalse(high.cleared(shrine.key))
+
+		// Living hero within 2.3 m horizontal and 1.8 m vertical clears the shrine.
+		const live = new Game(land)
+		assert.isTrue(live.join(0, Option.some({x: shrine.x, y: shrine.y + 0.83, yaw: 0, z: shrine.z})))
+		wait(live, 1)
+		live.encounter()
+		assert.isTrue(live.cleared(shrine.key))
+		assert.deepStrictEqual(live.seals(), [shrine.key])
+	})
+
+	it('clears a shrine when its guardian falls, never respawns it, and keeps seals through prediction rollback', () => {
+		const country = new Country(Function.constant(1))
+		const shrine = findSite(country, {shrine: true})
+		const land = country.land(createTestLand())
+		const game = new Game(land)
+
+		// Approach within encounter radius (24 m) and outside the 8 m no-spawn circle.
+		const approach = {
+			x: shrine.at.x,
+			y: land.floor(shrine.at.x, shrine.at.z + 14, shrine.y + 5),
+			yaw: Math.PI,
+			z: shrine.at.z + 14
+		}
+		assert.isTrue(game.join(0, Option.some(approach)))
+		game.encounter()
+		assert.strictEqual(game.m.on[FRIENDS], 1)
+		assert.strictEqual(game.m.grounds[FRIENDS], shrine.key)
+		assert.isFalse(game.cleared(shrine.key))
+
+		// The host seals the court. Replaying a simulation page cannot undo the seal.
+		fell(game, FRIENDS)
+		wait(game, 1)
+		game.encounter()
+		assert.isTrue(game.cleared(shrine.key))
+		assert.deepStrictEqual(game.seals(), [shrine.key])
+
+		const page = new Float64Array(game.size)
+		game.save(page)
+		assert.isTrue(game.load(page))
+		assert.isTrue(game.cleared(shrine.key))
+		assert.deepStrictEqual(game.seals(), [shrine.key])
+
+		// Even a wipe does not raise a cleared shrine guardian, and once dissolved it never respawns.
+		fell(game, 0)
+		wait(game, AID.wipe)
+		assert.isTrue(game.v[FRIENDS]?.dead)
+		wait(game, HZ * 4)
+		forRange(0, 24, () => {
+			game.step(makeInputs())
+			game.encounter()
+		})
+		assert.strictEqual(game.m.on[FRIENDS], 0)
+		Option.getOrThrow(game.m.fighter(0)).place.put(approach.x, approach.y, approach.z)
+		forRange(0, 24, () => {
+			game.step(makeInputs())
+			game.encounter()
+		})
+		assert.strictEqual(game.m.on[FRIENDS], 0)
+	})
+
+	it('validates safe shrine travel without healing or landing in hazards', () => {
+		const country = new Country(Function.constant(1))
+		const shrine = findSite(country, {shrine: true})
+		const other = findSite(country, {shrine: false})
+		const land = country.land(createTestLand())
+		const game = new Game(land)
+
+		assert.isTrue(game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0})))
+		// Uncleared shrine and non-shrine are refused.
+		assert.isFalse(game.travel(0, shrine.key))
+		assert.isFalse(game.travel(0, other.key))
+
+		game.syncSeals([shrine.key])
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		hero.hp = 52
+		assert.isTrue(game.travel(0, shrine.key))
+		const arrived = Option.getOrThrow(game.m.fighter(0))
+		assert.strictEqual(arrived.hp, 52)
+		const dist = Math.hypot(arrived.place.x - shrine.x, arrived.place.z - shrine.z)
+		assert.isAtLeast(dist, 2.5)
+		assert.isAtMost(dist, 16)
+		assert.closeTo(arrived.place.y, shrine.y, 1.5)
+
+		fell(game, 0)
+		game.read()
+		assert.isFalse(game.travel(0, shrine.key))
+
+		// Flooded shrine courtyard refuses travel rather than landing in water.
+		const flooded = new Game({...land, water: Function.constant(shrine.y + 10)})
+		assert.isTrue(flooded.join(0, Option.some({x: 0, y: shrine.y + 20, yaw: 0, z: 0})))
+		flooded.syncSeals([shrine.key])
+		assert.isFalse(flooded.travel(0, shrine.key))
 	})
 })

@@ -28,6 +28,7 @@ import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
 
 import {Commands} from '#rules/commands.ts'
+import {Country} from '#rules/country.ts'
 import {PAUSE} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
@@ -96,6 +97,7 @@ class Friend {
 				departed: Function.constUndefined,
 				end: Function.constUndefined,
 				names: Function.constUndefined,
+				seals: Function.constUndefined,
 				seed: state => {
 					const copy = Float64Array.from(state)
 					this.later(() => {
@@ -244,6 +246,7 @@ class JitterPeer {
 				departed: Function.constUndefined,
 				end: Function.constUndefined,
 				names: Function.constUndefined,
+				seals: Function.constUndefined,
 				seed: state => {
 					const copy = Float64Array.from(state)
 					this.schedule(() => this.takeSeed(copy), {down: true, gapEnd: -1, gapStart: -1})
@@ -381,6 +384,7 @@ function measureFreeze(rttMs: number, seconds = 1.5) {
 				state.disconnected = true
 			},
 			names: Function.constUndefined,
+			seals: Function.constUndefined,
 			seed: snap => {
 				const copy = Float64Array.from(snap)
 				state.queue = Array.append(state.queue, {
@@ -529,10 +533,24 @@ function walking(tick: number) {
 	return commands.packet(tick)
 }
 
+function findDistrictSite(country: Country, options: {readonly shrine: boolean}) {
+	const found: {site: ReturnType<Country['site']>} = {site: undefined}
+	forRange(-12, 13, i => {
+		forRange(-12, 13, j => {
+			if (Predicate.isNotUndefined(found.site)) return
+			const candidate = country.map.district(i, j)
+			if (Predicate.isUndefined(candidate)) return
+			if (options.shrine ? candidate.kind === 'shrine' : candidate.kind !== 'shrine') found.site = candidate
+		})
+	})
+	return Option.getOrThrow(Option.fromUndefinedOr(found.site))
+}
+
 const silent: Line = {
 	departed: Function.constUndefined,
 	end: Function.constUndefined,
 	names: Function.constUndefined,
+	seals: Function.constUndefined,
 	seed: Function.constUndefined,
 	send: Function.constUndefined
 }
@@ -1118,6 +1136,7 @@ describe('one lobby', () => {
 				departed: Function.constUndefined,
 				end: Function.constUndefined,
 				names: Function.constUndefined,
+				seals: Function.constUndefined,
 				seed: bytes => {
 					state.seeds += 1
 					const copy = Float64Array.from(bytes)
@@ -1347,6 +1366,121 @@ describe('one lobby', () => {
 
 			yield* Fiber.interrupt(guestFiber)
 			yield* Fiber.interrupt(adminFiber)
+		})
+	)
+
+	it('syncs shrine clears to distant friends, persists them in world archives, and validates shrine travel', () => {
+		const country = new Country(Function.constant(1))
+		const shrine = findDistrictSite(country, {shrine: true})
+		const town = findDistrictSite(country, {shrine: false})
+		function makeLand() {
+			return country.land(createTestLand())
+		}
+		const lobby = new Lobby(new Game(makeLand()), new Game(makeLand()))
+
+		const explorer = Option.getOrThrow(lobby.connect('explorer', silent))
+		const remote = {phone: Option.none<Phone>(), seals: Array.empty<number>()}
+		const friend = Option.getOrThrow(
+			lobby.connect('distant-friend', {
+				...silent,
+				seals: keys => {
+					remote.seals = Array.fromIterable(keys)
+					Option.map(remote.phone, phone => {
+						phone.closed.syncSeals(keys)
+						phone.live.syncSeals(keys)
+					})
+				},
+				seed: page => {
+					const copy = Float64Array.from(page)
+					if (Option.isNone(remote.phone)) {
+						remote.phone = Option.some(new Phone(() => new Game(makeLand()), friend, copy))
+					} else {
+						Option.getOrThrow(remote.phone).realign(copy)
+					}
+				},
+				send: bytes => {
+					Option.map(remote.phone, phone => {
+						phone.receive(bytes)
+					})
+				}
+			})
+		)
+
+		// Put the two friends far beyond the 130 m sight horizon and deliver initial checkpoints first.
+		lobby.game.m.relocate(friend, {
+			x: shrine.x + 600,
+			y: lobby.game.land.floor(shrine.x + 600, shrine.z, 99),
+			yaw: 0,
+			z: shrine.z
+		})
+		lobby.game.m.relocate(explorer, {
+			x: shrine.x,
+			y: lobby.game.land.floor(shrine.x, shrine.z + 8, shrine.y + 4),
+			yaw: 0,
+			z: shrine.z + 8
+		})
+		lobby.game.read()
+		forRange(0, BLOCK, () => {
+			lobby.pulse()
+		})
+		const remotePhone = Option.getOrThrow(remote.phone)
+		assert.isFalse(remotePhone.closed.cleared(shrine.key))
+		assert.isFalse(remotePhone.closed.v[explorer]?.on)
+
+		// Uncleared shrine and non-shrine travel are rejected before clear.
+		assert.strictEqual(lobby.travel(friend, shrine.key), 'gone')
+		assert.strictEqual(lobby.travel(friend, town.key), 'gone')
+
+		// Explorer reaches the altar: clears authoritatively and broadcasts seals to the distant friend.
+		lobby.game.m.relocate(explorer, {x: shrine.x, y: shrine.y + 0.83, yaw: 0, z: shrine.z})
+		lobby.game.read()
+		forRange(0, BLOCK, () => {
+			lobby.pulse()
+		})
+		assert.isTrue(lobby.game.cleared(shrine.key))
+		assert.deepStrictEqual(remote.seals, [shrine.key])
+		assert.isTrue(remotePhone.closed.cleared(shrine.key))
+		assert.isTrue(remotePhone.live.cleared(shrine.key))
+		assert.strictEqual(remotePhone.faults, 0)
+
+		// Travel succeeds for the cleared shrine without healing and syncs both views.
+		Option.getOrThrow(lobby.game.m.fighter(friend)).hp = 61
+		assert.strictEqual(lobby.travel(friend, shrine.key), 'arrived')
+		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(friend)).hp, 61)
+		const landed = Option.getOrThrow(Array.get(lobby.game.v, friend))
+		assert.isAtMost(Math.hypot(landed.x - shrine.x, landed.z - shrine.z), 16)
+		assert.isTrue(Option.getOrThrow(Array.get(remotePhone.closed.v, explorer)).on)
+
+		// Server checkpoint archive preserves cleared shrines across restarts.
+		const restored = Result.getOrThrow(readLobby(makeLand, archive(lobby)))
+		assert.isTrue(restored.game.cleared(shrine.key))
+		assert.deepStrictEqual(restored.game.seals(), [shrine.key])
+	})
+
+	it.effect(
+		'gates lobby.travel by socket ownership and cleared shrine state',
+		Effect.fnUntraced(function* () {
+			const country = new Country(Function.constant(1))
+			const shrine = findDistrictSite(country, {shrine: true})
+			function makeLand() {
+				return country.land(createTestLand())
+			}
+			const lobby = new Lobby(new Game(makeLand()), new Game(makeLand()))
+			const service = yield* makeWorldLobby(lobby)
+			const key = SeatKey.make('traveller-00001')
+			const socket = {id: 21}
+			const wrongSocket = {id: 22}
+			const fiber = yield* Effect.forkChild(
+				Stream.runDrain(service.join(LobbyJoin.make({key, name: ''}), socket, ALONE))
+			)
+			yield* Effect.yieldNow
+			yield* TestClock.adjust('100 millis')
+
+			assert.strictEqual(yield* service.travel(key, wrongSocket, shrine.key), 'offline')
+			assert.strictEqual(yield* service.travel(key, socket, shrine.key), 'gone')
+			lobby.game.syncSeals([shrine.key])
+			assert.strictEqual(yield* service.travel(key, socket, shrine.key), 'arrived')
+			yield* Fiber.interrupt(fiber)
 		})
 	)
 })
