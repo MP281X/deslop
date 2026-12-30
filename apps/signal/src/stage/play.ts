@@ -126,6 +126,7 @@ export type FriendsSession = {
 	readonly admin: () => boolean
 	readonly adminAction: (action: AdminAction) => void
 	readonly away: Float64Array
+	readonly canSpawn: () => boolean
 	readonly dry: () => void
 	readonly events: () => readonly WireEvent[]
 	readonly foeCount: () => number
@@ -622,7 +623,11 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const batch = frame.history(dt)
 			const happened: readonly WireEvent[] = batch.events
 			const since: number = batch.seconds
-			environment.step(frameStart / 1000, focus, standing, happened, {calm: calm.matches, resumed: batch.resumed})
+			environment.step(frameStart / 1000, focus, standing, happened, {
+				calm: calm.matches,
+				resumed: batch.resumed,
+				wind: focus.sky.wind
+			})
 			const slot = Option.match(player, {onNone: Function.constant(0), onSome: one => one.me.slot})
 			const punch = accent.punch(happened, slot, frameStart)
 			const eye = new Vec(cam[0], cam[1], cam[2])

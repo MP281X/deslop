@@ -19,7 +19,6 @@ import type {EnemyName} from '#rules/body.ts'
 import type {LandPlace} from '#rules/land.ts'
 import {forRange, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
-import {ENEMIES} from '#rules/wire.ts'
 
 const BUDGET = 1000 / 120
 // Milliseconds a tapped action stays highlighted with a red brush underline.
@@ -28,6 +27,7 @@ const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.n
 
 export type AdminSnapshot = {
 	readonly benchProgress: Option.Option<number>
+	readonly canSpawn: boolean
 	readonly foeCount: number
 	readonly foeCounts: Readonly<Record<string, number>>
 	readonly fog: number
@@ -39,6 +39,7 @@ export type AdminSnapshot = {
 	readonly results: readonly Result[]
 	readonly shapes: boolean
 	readonly undying: boolean
+	readonly wind: number
 }
 
 export type AdminHandlers = {
@@ -51,6 +52,7 @@ export type AdminHandlers = {
 	readonly setNoDeath: (on: boolean) => void
 	readonly setRain: (value: number) => void
 	readonly setStance: (manner: typeof Manner.Type) => void
+	readonly setWind: (value: number) => void
 	readonly spawnEnemy: (kind: typeof EnemyName.Type) => void
 	readonly stopBenchmark: () => void
 	readonly teleport: (place: number) => void
@@ -193,7 +195,7 @@ export class DevTab implements DevSheet {
 			Array.join(',')
 		)
 		const lit = performance.now() < this.litUntil ? this.litName : ''
-		return `${this.skyEdit}|${this.placeIndex}|${s.ink}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.results.length}|${lit}`
+		return `${this.skyEdit}|${this.placeIndex}|${s.ink}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${s.canSpawn}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.wind}|${s.results.length}|${lit}`
 	}
 
 	private flash(name: string) {
@@ -214,21 +216,21 @@ export class DevTab implements DevSheet {
 			{
 				act: () => this.handlers.setStance('still'),
 				icon: 'still',
-				label: 'AI Still',
+				label: 'Enemy AI Still',
 				on: Option.some(s.manner === 'still'),
 				word: 'STILL'
 			},
 			{
 				act: () => this.handlers.setStance('guard'),
 				icon: 'guard',
-				label: 'AI Guard',
+				label: 'Enemy AI Guard',
 				on: Option.some(s.manner === 'guard'),
 				word: 'GUARD'
 			},
 			{
 				act: () => this.handlers.setStance('fight'),
 				icon: 'fight',
-				label: 'AI Fight',
+				label: 'Enemy AI Fight',
 				on: Option.some(s.manner === 'fight'),
 				word: 'FIGHT'
 			},
@@ -346,8 +348,13 @@ export class DevTab implements DevSheet {
 			this.handlers.clearEnemies()
 		})
 		append(clear)
-		const changes = {fog: this.handlers.setFog, hour: this.handlers.setHour, rain: this.handlers.setRain}
-		const sky = Array.map(['hour', 'rain', 'fog'] as const, mark => {
+		const changes = {
+			fog: this.handlers.setFog,
+			hour: this.handlers.setHour,
+			rain: this.handlers.setRain,
+			wind: this.handlers.setWind
+		}
+		const sky = Array.map(['hour', 'rain', 'fog', 'wind'] as const, mark => {
 			const slider = makeSlider({
 				label: String.capitalize(mark),
 				mark,
@@ -383,7 +390,8 @@ export class DevTab implements DevSheet {
 				const right = left + size
 				titled(pen, face.one.words, {x: left + size / 2, y: by + 6}, {colour: INK, unit: plan.unit})
 				const badgeY = by - 11
-				if (s.foeCount < ENEMIES) {
+				face.button.toggleAttribute('disabled', !s.canSpawn)
+				if (s.canSpawn) {
 					torn(pen, [right - 12, badgeY, 17, 17], WHITE)
 					pen.line([right - 3.5, badgeY + 2.5, right - 3.5, badgeY + 14.5], 2.6, RED)
 					pen.line([right - 9.5, badgeY + 8.5, right + 2.5, badgeY + 8], 2.6, RED)
@@ -404,6 +412,7 @@ export class DevTab implements DevSheet {
 			const [left, top, width, height] = plan.tools
 			const across = Math.ceil(tools.length / plan.lines)
 			const pitch = height / plan.lines
+			centred(pen, 'ENEMY AI', {x: left + (width * 1.5) / across, y: top - 13}, {colour: RED, unit: plan.unit})
 			pipe(
 				tools,
 				Array.chunksOf(across),

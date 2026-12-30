@@ -35,7 +35,7 @@ export function paper(free: number, room: number) {
 	const rule = faces[1] + faces[3] + 2
 	const weather: Rect = [inset, rule + 2, column, 46]
 	const end = weather[1] + weather[3]
-	const top = across ? faces[1] : end + 2
+	const top = across ? faces[1] + 13 : end + 15
 	const toolsX = across ? inset + column + gap : inset
 	const toolWidth = wide - inset - toolsX
 	const lines = toolWidth < portraits ? 3 : 2

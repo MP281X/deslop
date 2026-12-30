@@ -382,7 +382,7 @@ export class Country {
 		this.fields[key] = fresh
 		return fresh
 	}
-	// Reserve 0 for the Doorman and 1 for an admin's free-roaming enemy.
+	// Packed country keys start at 2, above the landmark slots.
 	// The packed cell, not a resident array index, survives eviction and replay.
 	watch(x: number, z: number, see: (fight: Encounter, key: number) => void) {
 		const i = Math.floor((x - 30) / FIELD)

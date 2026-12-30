@@ -65,6 +65,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			link.sendAdmin(action)
 		},
 		away: link.away,
+		canSpawn: () => Option.exists(link.phone, phone => phone.live.canSpawn),
 		dry() {
 			sound.event({n: 'dry'})
 		},
@@ -79,7 +80,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			}),
 		full: () => link.full,
 		hear(told, here, listener, focus) {
-			sound.frame(listener, focus.seconds, focus.sky.rain)
+			sound.frame(listener, focus.seconds, focus.sky.rain, focus.sky.wind)
 			sound.watch(here)
 			for (const ev of Array.takeRight(told, 32)) hearing.hear(ev, focus.seconds, here)
 		},

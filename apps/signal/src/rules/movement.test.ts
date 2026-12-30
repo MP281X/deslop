@@ -31,6 +31,26 @@ function spawnHero(land: Land, start: SpawnPoint = ORIGIN) {
 	return {game, me: Option.getOrThrow(game.m.fighter(0))}
 }
 
+function dropFrom(
+	height: number,
+	options: {readonly cut?: boolean; readonly roll?: boolean; readonly undying?: boolean} = {}
+) {
+	const hero = spawnHero(flatLand())
+	if (options.undying === true) hero.me.keepAlive(1)
+	hero.me.alt = height
+	hero.me.start('leap', {t: 0.3})
+	const input = new ActorInput()
+	forRange(0, 2 * HZ, () => {
+		if (hero.me.alt <= 0) return
+		if (hero.me.alt < 2.5 && hero.me.alt - hero.me.vy / HZ >= 2.5) {
+			if (options.roll === true) input.word = Word.Dodge
+			if (options.cut === true) input.word = Word.Cut
+		}
+		stepAll(hero.game, 1, input)
+	})
+	return hero.me
+}
+
 function ticks(seconds: number) {
 	return Number.round(seconds * HZ, 0)
 }
@@ -426,6 +446,58 @@ describe('five physical surfaces and combat-neutral fade', () => {
 		assert.isAbove(wet.me.velocity.z, dry.me.velocity.z + 0.1)
 	})
 
+	it('keeps 3D sprint travel below flat speed on 30 to 45 degree climbs', () => {
+		const input = new ActorInput()
+		input.z = RUN
+		function run(grade: number) {
+			function floor(_x: number, z: number) {
+				return grade * z
+			}
+			const hero = spawnHero(flatLand({floor, ground: floor}))
+			stepAll(hero.game, HZ, input)
+			const y: number = hero.me.place.y
+			const z: number = hero.me.place.z
+			stepAll(hero.game, HZ, input)
+			return exactHypot(hero.me.place.y - y, hero.me.place.z - z)
+		}
+		const flat = run(0)
+		for (const grade of [0.58, 0.84, 1]) {
+			const speed = run(grade)
+			assert.isAbove(speed, flat * 0.65)
+			assert.isBelow(speed, flat * 0.95)
+		}
+	})
+
+	it('scales drop damage, allowing a last-moment roll but not a cliff escape', () => {
+		assert.strictEqual(dropFrom(4.8).hp, 100)
+		const hard = dropFrom(9)
+		assert.isBelow(hard.hp, dropFrom(7).hp)
+		assert.isAbove(dropFrom(9, {roll: true}).hp, hard.hp)
+		assert.strictEqual(dropFrom(18).act.name, 'die')
+		assert.isTrue(dropFrom(18, {cut: true}).dead)
+		assert.isTrue(dropFrom(18, {roll: true}).dead)
+		assert.strictEqual(dropFrom(18, {undying: true}).hp, 1)
+	})
+
+	it('keeps a Dev foe after replacing the farthest of four wild foes on a steep slope', () => {
+		const game = spawnHero(flatLand({floor: (_x, z) => 0.95 * z, ground: (_x, z) => 0.95 * z})).game
+		forRange(0, 4, i => {
+			game.join(FRIENDS + i, Option.some({...ORIGIN, x: 140 + i * 10}), {ground: 2 + i, kind: 0})
+		})
+		game.spawnAhead(0, 'first')
+		assert.strictEqual(game.m.grounds[FRIENDS + 3], -1)
+		assert.strictEqual(game.m.grounds[FRIENDS + 2], 4)
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS + 3))
+		assert.isBelow(exactHypot(foe.place.x, foe.place.z), 10)
+		game.m.manner = 'guard'
+		stepAll(game, HZ)
+		assert.isTrue(foe.guarding)
+		assert.strictEqual(foe.want.length(), 0)
+		game.m.manner = 'fight'
+		stepAll(game, 1)
+		assert.isFalse(foe.guarding)
+	})
+
 	it('slows uphill climbs (-15%) and boosts downhill surf (+10-12%) with crest-jump carry', () => {
 		const slope = flatLand({floor: (_x, z) => z * 0.45, ground: (_x, z) => z * 0.45})
 		const up = spawnHero(slope, {x: 0, y: 0, yaw: 0, z: 0})
@@ -441,7 +513,7 @@ describe('five physical surfaces and combat-neutral fade', () => {
 		const flatSpeed = exactHypot(flat.me.velocity.x, flat.me.velocity.z)
 		const upSpeed = exactHypot(up.me.velocity.x, up.me.velocity.z)
 		const downSpeed = exactHypot(down.me.velocity.x, down.me.velocity.z)
-		assert.closeTo(upSpeed / flatSpeed, 0.85, 0.04)
+		assert.closeTo((upSpeed * exactHypot(1, 0.45)) / flatSpeed, 0.85, 0.04)
 		assert.isAtLeast(downSpeed / flatSpeed, 1.09)
 		assert.isAtMost(downSpeed / flatSpeed, 1.13)
 
@@ -530,7 +602,7 @@ describe('five physical surfaces and combat-neutral fade', () => {
 		neutral.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 8}))
 		stepAll(neutral.game, HZ, input)
 		assert.closeTo(
-			exactHypot(run.me.velocity.x, run.me.velocity.z),
+			exactHypot(run.me.velocity.x, run.me.velocity.z) * exactHypot(1, 0.4),
 			exactHypot(neutral.me.velocity.x, neutral.me.velocity.z),
 			0.15
 		)

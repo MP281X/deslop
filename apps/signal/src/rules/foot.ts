@@ -4,7 +4,7 @@ import {Number, Option} from 'effect'
 import {Plan} from './act.ts'
 import type {Act, Step} from './act.ts'
 import type {Body} from './body.ts'
-import {exactAsin, exactAtan2, exactCos, exactExp, exactHypot, exactPow, exactSin} from './exact.ts'
+import {exactAtan2, exactCos, exactExp, exactHypot, exactPow, exactSin} from './exact.ts'
 import type {Feet} from './feet.ts'
 import {bySpeed} from './gait.ts'
 import type {Curve} from './gait.ts'
@@ -12,7 +12,7 @@ import {clamp, ease, easeLong, larger, lerp, smaller, smooth, wrap} from './math
 import {leftOf} from './motion.ts'
 import type {Leg} from './skeleton.ts'
 import type {Tape} from './tape.ts'
-import {FRONT, Quat, UP, Vec} from './vector.ts'
+import {Quat, UP, Vec} from './vector.ts'
 
 // How far a planted foot may point inwards and outwards of its hip.
 const IN = 0.45
@@ -66,6 +66,7 @@ export class Foot {
 	readonly side: number
 	since = 1
 	slope = 0
+	private bank = 0
 	soon = false
 	strike = 0
 	stride = 0
@@ -122,28 +123,28 @@ export class Foot {
 	private sole(out: Vec, ball: Vec, yaw: number, tilt: number) {
 		const c = exactCos(tilt)
 		const n = exactSin(tilt)
-		const y =
-			tilt >= 0
-				? this.leg.build.ankle * c + this.leg.build.ball * n
-				: this.leg.build.ankle * c - this.leg.build.heel * n
+		const height = this.leg.build.ankle * exactCos(this.bank)
+		const across = -this.leg.build.ankle * exactSin(this.bank)
+		const y = tilt >= 0 ? height * c + this.leg.build.ball * n : height * c - this.leg.build.heel * n
 		const z =
 			tilt >= 0
-				? this.leg.build.ankle * n - this.leg.build.ball * c
-				: this.leg.build.ankle * n + this.leg.build.heel * c - this.leg.build.ball - this.leg.build.heel
+				? height * n - this.leg.build.ball * c
+				: height * n + this.leg.build.heel * c - this.leg.build.ball - this.leg.build.heel
 		const flat = this.slope === 0
 		const sc = flat ? 1 : exactCos(this.slope)
 		const sn = flat ? 0 : exactSin(this.slope)
 		const along = flat ? z : z * sc + y * sn
 		return out.put(
-			ball.x + exactSin(yaw) * along,
+			ball.x + exactSin(yaw) * along + exactCos(yaw) * across,
 			(flat ? y : y * sc - z * sn) + ball.y,
-			ball.z + exactCos(yaw) * along
+			ball.z + exactCos(yaw) * along - exactSin(yaw) * across
 		)
 	}
 
 	// On the ground: sole flat, or up on the toe.
 	private bend(tilt: number) {
-		this.turn.euler(this.yaw, tilt + this.slope, 0)
+		this.tilt = clamp(tilt + this.slope, -68 * RAD, 68 * RAD) - this.slope
+		this.turn.euler(this.yaw, this.tilt + this.slope, this.bank)
 		this.leg.stand(this.body.rig, this)
 	}
 
@@ -177,6 +178,7 @@ export class Foot {
 		this.share = tape.num(this.share)
 		this.since = tape.num(this.since)
 		this.slope = tape.num(this.slope)
+		this.bank = tape.num(this.bank)
 		this.soon = tape.flag({on: this.soon})
 		this.strike = tape.num(this.strike)
 		this.stride = tape.num(this.stride)
@@ -225,7 +227,8 @@ export class Foot {
 		return this.index === 1 ? lerp(-0.85, -0.25, this.body.leadShare) : lerp(0.25, 0.8, this.body.leadShare)
 	}
 
-	level(slope: number, dt: number) {
+	level(slope: number, bank: number, dt: number) {
+		this.bank += (bank - this.bank) * (1 - exactExp(-dt * 24))
 		this.slope += (slope - this.slope) * (1 - exactExp(-dt * 24))
 	}
 
@@ -258,7 +261,8 @@ export class Foot {
 
 	// Toes towards the shin.
 	private flex() {
-		return exactAsin(clamp(this.line.turned(this.turn, FRONT).dot(this.tried.turned(this.leg.shin.turn, UP)), -1, 1))
+		const shin = this.line.unturned(this.turn, this.tried.turned(this.leg.shin.turn, UP))
+		return exactAtan2(shin.z, shin.y)
 	}
 
 	// In the air a foot goes with the body: held under or behind the hip.
@@ -294,6 +298,7 @@ export class Foot {
 		this.yaw += wrap(this.body.yaw + this.body.twist - this.yaw) * (1 - exactExp(-dt * 20))
 		this.ankle.y = larger(this.ankle.y, this.body.ground.clearance(this, this.tilt, 0, 0))
 		this.slope *= exactExp(-dt * 20)
+		this.bank *= exactExp(-dt * 20)
 		this.toe *= exactExp(-dt * 25)
 		this.knee += (0.16 * this.side - this.knee) * (1 - exactExp(-dt * 24))
 		this.bend(this.tilt)
@@ -726,6 +731,11 @@ export class Foot {
 		this.wanted = larger(this.wanted, this.tilt - 9 * dt)
 		const most = larger(this.wanted, this.tilt + (this.body.act.def.lying ? 20 : 13) * dt)
 		this.toe = 0
+		if (!this.body.act.on && exactHypot(this.slope, this.bank) >= 0.55) {
+			this.tilt = 0
+			this.stand(this.ankle, 0)
+			return
+		}
 		this.stand(this.ankle, this.wanted)
 		for (const _ of SEVEN) {
 			this.bend(this.wanted)
@@ -828,7 +838,7 @@ export class Foot {
 			const over = now - clamp(now, -60 * RAD, 40 * RAD)
 			if (Math.abs(over) < 0.004) break
 			this.tilt += over * 1.15
-			this.give += over * 1.15
+			this.give = clamp(this.give + over * 1.15, -45 * RAD, 45 * RAD)
 			this.bend(this.tilt)
 		}
 		// What the ankle gave in must not push toe or heel into an edge.

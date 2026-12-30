@@ -49,7 +49,14 @@ fn life(o: Pen) -> vec4f {
 @fragment fn ink(o: Pen) -> @location(0) vec4f {
 	if (o.brush.x > 0.) { return life(o); }
 	let u = o.at.x; let seed = o.a.z; let rough = o.a.w; var d: f32;
-	if (rough == 0) { d = length(vec2f(u - clamp(u, 0, o.a.x), o.at.y)) - o.a.y * (.93 + .1 * wave(u * .4 + 3)); }
+	if (rough < 0.) {
+        // One tapered silhouette. Its keyline follows the union, never the interior join.
+        let y=abs(o.at.y);
+        let back=o.a.x-u;
+        let shaft=max(max(-u,back*-1.+6.),y-(.7+.065*u));
+        let head=max((y-.68*back)*.83,(back-9.-.39*y)*.93);
+        d=min(shaft,head);
+    } else if (rough == 0) { d = length(vec2f(u - clamp(u, 0, o.a.x), o.at.y)) - o.a.y * (.93 + .1 * wave(u * .4 + 3)); }
 	else {
 		// presses down, eases off, and its two sides never agree
 		let along = o.at.z * o.b.w; let press = .74 + .34 * sin(3.1 * pow(clamp(o.at.z * .94 + .05, 0, 1), .7)) - .2 * o.at.z; let side = sign(o.at.y); let w = o.a.y * (press + .5 * (wave(along * .05 + seed * 3.1 + side * 5) - .5) + .07 * (wave(along * .4 + seed + side * 9) - .5));

@@ -87,7 +87,7 @@ export class Weather {
 		}
 	}
 
-	step(t: number, ear: Ear, rain: number) {
+	step(t: number, ear: Ear, rain: number, strength: number) {
 		if (this.audio.state !== 'running') {
 			this.lastWindAt = -Infinity
 			return
@@ -95,10 +95,10 @@ export class Weather {
 		const audioNow: number = this.audio.currentTime
 		if (audioNow - this.lastWindAt >= 0.05) {
 			this.lastWindAt = audioNow
-			this.wind(t, ear, rain)
+			this.wind(t, ear, rain, strength)
 		}
 	}
-	private wind(t: number, ear: Ear, rain: number) {
+	private wind(t: number, ear: Ear, rain: number, strength: number) {
 		const wet = smooth(rain, 0.02, 0.9)
 		const puff = gustAt(t)
 		for (const side of SIDES) {
@@ -107,7 +107,7 @@ export class Weather {
 			this.hold(
 				'leaf',
 				side,
-				0.3 * puff * (0.6 + 0.4 * rain) * (side * (WIND.x * ear.rx + WIND.z * ear.rz) < 0 ? 1 : 0.7)
+				strength * 0.3 * puff * (0.6 + 0.4 * rain) * (side * (WIND.x * ear.rx + WIND.z * ear.rz) < 0 ? 1 : 0.7)
 			)
 		}
 	}

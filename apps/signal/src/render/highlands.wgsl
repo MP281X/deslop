@@ -39,7 +39,7 @@ fn breeze(w:vec2f,delay:f32)->f32{
  let cross=dot(w,vec2f(-frame.wind.y,frame.wind.x))*.055;
  let wave=.5+.5*sin(phase+sin(cross+frame.eye.w*run.motion.x*.34)*1.3);
  let rolling=wave*wave*(.62+.38*sin(phase*.45-cross*1.1));
- return saturate(front*.58+rolling*.84)*run.motion.x;
+ return saturate(front*.58+rolling*.84*frame.wind.w)*run.motion.x;
 }
 
 // 4x4 ordered Bayer threshold for smooth non-popping sightline dither fade on foreground trunks & leaves.
@@ -133,7 +133,7 @@ fn litPaint(w:vec3f,n:vec3f,pigment:vec3f,stain:f32,glowKind:f32,ao:f32,outlineW
  var value=colour;
  if(hasInk){value=drawing(colour,w,hatchCoord,dark,0.);}
  var page=finishPaint(airTint(value,w),w,n);
- page.colour.a=(1.-here)*outlineWeight*mix(.85,.28,smoothstep(10.,85.,d));
+ page.colour.a=(1.-here)*outlineWeight*mix(.85,.62,smoothstep(10.,180.,d));
  return page;
 }
 
@@ -422,8 +422,8 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
  let swayWeight=max(0.,v.n.w);
  if(isTree && swayWeight>.001 && run.motion.x>0.){
   let g=breeze(inst.posKind.xz+rot.xz*.35,.18+.16*swayWeight);
-  let flutter=sin(frame.eye.w*3.1+inst.scaleSeed.w*19.+rot.x*1.7+rot.z*1.3)*.035;
-  let bendAmt=(.055+g*.16+flutter)*swayWeight*inst.scaleSeed.y*.22;
+  let flutter=sin(frame.eye.w*3.1+inst.scaleSeed.w*19.+rot.x*1.7+rot.z*1.3)*.035*frame.wind.w;
+  let bendAmt=(.055*frame.wind.w+g*.16+flutter)*swayWeight*inst.scaleSeed.y*.22;
   rot.x+=frame.wind.x*bendAmt;
   rot.z+=frame.wind.y*bendAmt;
   rot.y+=abs(flutter)*swayWeight*.12;
@@ -659,7 +659,7 @@ fn hash22(p:vec2f)->vec2f{
  // when the approaching wave bends straight into the lens.
  let across=bladeSide*dot(bladeSide,windDir);
  let gustLean=across+(windDir-across)*.53;
- let windLean=gustLean*(.29+g*.98)*select(1.-.43*fern,.51,isReed)+bladeSide*(fan+.86*(patchNoise.b-.41))+bootPush;
+ let windLean=gustLean*(.29*frame.wind.w+g*.98)*select(1.-.43*fern,.51,isReed)+bladeSide*(fan+.86*(patchNoise.b-.41))+bootPush;
  let hillNorm=normalize(vec3f(i.a.x,1.,i.a.y));
  let tipNorm=normalize(vec3f(i.a.x+windDir.x*g*.19,1.23,i.a.y+windDir.y*g*.19));
  if(isFlower){

@@ -229,6 +229,8 @@ export abstract class Body {
 	course = 0
 	dash = 0
 	dead = false
+	guarding = false
+	abstract impact(speed: number): boolean
 	eager = 0
 	// Smooth combat-neutral fade for environmental modifiers (1 = free traversal, 0 = locked/combat).
 	envBlend = 1
@@ -831,7 +833,9 @@ export abstract class Body {
 
 	// The cut out of a jump: held in the air, then straight down with it.
 	private plunge(dt: number) {
-		if (this.act.t < this.act.def.falls) this.vy += (1.2 - this.vy) * (1 - exactExp(-dt * 30))
+		// A cut can launch a dive but cannot brake a fall or hold it at 15 m/s.
+		if (this.vy < -15 || (this.vy < -9 && this.alt > 5)) this.vy -= this.gravity() * dt
+		else if (this.vy >= -9 && this.act.t < this.act.def.falls) this.vy += (1.2 - this.vy) * (1 - exactExp(-dt * 30))
 		else this.vy = -15
 		if (this.act.let || this.act.t <= this.act.def.falls) return
 		this.act.t = this.act.def.falls
@@ -847,6 +851,10 @@ export abstract class Body {
 		return ((this.act.reach * rise) / duration) * (t < 0.4 ? 1.6 * (1 - u) + 0.2 : 6 * u * (1 - u))
 	}
 
+	private gravity() {
+		return 20 + 90 * smooth(-this.vy, 10, 14)
+	}
+
 	private airGravity(dt: number, options: {readonly climbing: boolean}) {
 		if (options.climbing && this.act.t < 0.98) {
 			this.vy = this.climbSpeed()
@@ -856,7 +864,7 @@ export abstract class Body {
 			this.vy = 0.02
 			return
 		}
-		if (this.act.def.dash && this.act.t < this.act.def.lunge.to) {
+		if (this.act.def.dash && this.act.t < this.act.def.lunge.to && this.vy > -9) {
 			this.vy = 0
 			return
 		}
@@ -873,7 +881,7 @@ export abstract class Body {
 		}
 		// Keep the ordinary arc through a hard landing. In a long drop, catch up
 		// with receding ground instead of floating just above a steep slope.
-		this.vy -= (20 + 90 * smooth(-this.vy, 10, 14)) * dt
+		this.vy -= this.gravity() * dt
 	}
 
 	private fly(dt: number) {
@@ -934,6 +942,10 @@ export abstract class Body {
 		this.bearing.liftSpeed -= smaller(2.4, speed * 0.2)
 		this.feet.land()
 		if (!this.kind.foe || (speed > 3 && !this.kind.glides)) this.tell('land', this.place, speed / RISE)
+		if (!this.kind.foe && !this.dead && this.impact(speed)) {
+			this.rollBuffered = false
+			return
+		}
 		this.finishTouchdown(act, speed)
 		if (this.act.flies) this.stop()
 	}
@@ -1050,6 +1062,7 @@ export abstract class Body {
 		this.yaw = tape.num(this.yaw)
 		this.yawSpeed = tape.num(this.yawSpeed)
 		this.backs = tape.flag({on: this.backs})
+		this.guarding = tape.flag({on: this.guarding})
 		this.dead = tape.flag({on: this.dead})
 		this.faces = tape.flag({on: this.faces})
 		this.first = tape.flag({on: this.first})

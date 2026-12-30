@@ -19,9 +19,9 @@ import {RINGS} from '#rules/wire.ts'
 const TOUCH = 64
 // Milliseconds a press waits for the throw to become possible again.
 const WAITS = 1200
-// Points from tip to tail of the arrow, and of each half of its head.
+// Points from tip to tail.
 const LONG = 28
-const HEAD = 13
+
 export const GrabHit = {Button: 1, None: 0, Target: 2} as const
 function low(height: number) {
 	return smaller(340, height * 0.46)
@@ -55,32 +55,6 @@ function inksOf(who: number, standing: readonly Standing[]) {
 		Option.flatMap(one => dyesOf(one.colour)),
 		Option.getOrElse(() => ({main: Ink.Red, trim: Ink.Red}))
 	)
-}
-
-function arrow(strokes: Strokes, tip: Dot, way: Dot, ink: {readonly main: number; readonly trim: number}) {
-	function line(from: Dot, half: number, seed: number) {
-		strokes.add({
-			alpha: 0.96,
-			by: {x: (from.x + tip.x) * 0.5, y: (from.y + tip.y) * 0.5},
-			end: 1,
-			from,
-			half,
-			ink: seed === 1 ? ink.trim : ink.main,
-			rim: 2.2,
-			seed,
-			start: 0,
-			tear: 0.6,
-			to: tip
-		})
-	}
-	line({x: tip.x - way.x * LONG, y: tip.y - way.y * LONG}, 2.6, 1)
-	for (const side of [-1, 1]) {
-		line(
-			{x: tip.x - (way.x + side * way.y * 0.75) * HEAD, y: tip.y - (way.y - side * way.x * 0.75) * HEAD},
-			3.2,
-			side + 3
-		)
-	}
 }
 
 export class Grab {
@@ -195,12 +169,19 @@ export class Grab {
 							y: at.y + way.y * (clamp(metre * 0.5, 14, 70) + LONG / 2)
 						}
 			const to = mark.comes ? way : {x: -way.x, y: -way.y}
-			arrow(
-				page.strokes,
-				{x: mid.x + (to.x * LONG) / 2, y: mid.y + (to.y * LONG) / 2},
-				to,
-				inksOf(mark.who, page.standing)
-			)
+			page.strokes.add({
+				alpha: 1,
+				by: mid,
+				end: 1,
+				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
+				half: 9,
+				ink: inksOf(mark.who, page.standing).main,
+				rim: 1.15,
+				seed: 0,
+				start: 0,
+				tear: -1,
+				to: {x: mid.x + (to.x * LONG) / 2, y: mid.y + (to.y * LONG) / 2}
+			})
 			this.target = Option.some(at)
 			return {x: mid.x + side * 34, y: mid.y} satisfies Dot
 		})

@@ -30,6 +30,8 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 	})
 
 	it('treats Ctrl+W and Ctrl+Space as browser/OS shortcuts while leaving Shift free for sprint', () => {
+		assert.isFalse(shortcut({altKey: false, ctrlKey: true, key: 'Control', metaKey: false}))
+		assert.isFalse(shortcut({altKey: false, ctrlKey: true, key: 'w', metaKey: false, repeat: true}))
 		assert.isTrue(shortcut({altKey: false, ctrlKey: true, key: 'w', metaKey: false}))
 		assert.isTrue(shortcut({altKey: false, ctrlKey: true, key: ' ', metaKey: false}))
 		assert.isFalse(shortcut({altKey: false, ctrlKey: false, key: 'Shift', metaKey: false}))

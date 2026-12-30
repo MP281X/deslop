@@ -502,7 +502,7 @@ export class FightSound {
 		)
 	}
 
-	frame(listener: ListenerPoseOptions, t: number, rain: number) {
+	frame(listener: ListenerPoseOptions, t: number, rain: number, wind: number) {
 		this.voicesThisFrame = 0
 		if (this.volume !== hand.sound) {
 			this.volume = hand.sound
@@ -533,7 +533,7 @@ export class FightSound {
 			this.listener.rz = Math.sin(yaw)
 			this.listener.ready = true
 		}
-		Option.map(this.weather, weather => weather.step(t, this.listener, rain))
+		Option.map(this.weather, weather => weather.step(t, this.listener, rain, wind))
 		if (this.inkOpen) {
 			Option.map(this.ctx, audio => {
 				if (audio.currentTime >= this.inkUntil) this.closeInkWorld()

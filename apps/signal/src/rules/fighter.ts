@@ -8,7 +8,7 @@ import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {Hook} from './hook.ts'
 import type {Land} from './land.ts'
-import {clamp, isFiniteNumber, larger, lerp, smaller, wrap} from './math.ts'
+import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Part} from './skeleton.ts'
 import {Slots} from './slots.ts'
@@ -193,6 +193,18 @@ export class Fighter extends Body {
 	// Less than nothing gives some back.
 	spend(life: number) {
 		this.hp -= life
+	}
+	// With the long-drop gravity curve, 5 m lands at 22 m/s and 15 m at 52.
+	impact(speed: number) {
+		if (speed <= 22) return false
+		const fraction = clamp((speed - 22) / 30)
+		const roll = this.rollBuffered ? 0.45 + 0.55 * smooth(speed, 40, 52) : 1
+		this.spend(this.full * fraction * roll)
+		if (this.hp > 0) return false
+		this.dead = true
+		this.start('die')
+		this.chronicle.say('die', this, {power: 1})
+		return true
 	}
 	keepAlive(least: number) {
 		this.least = least
