@@ -1,4 +1,4 @@
-import {Array, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, MutableRef, Number, Option, Schema, String, pipe} from 'effect'
 
 import {textWidth} from './glyphs.ts'
 import {pairs, sign} from './icons.ts'
@@ -24,6 +24,21 @@ export function makeButton(label: string, act: () => void) {
 	node.type = 'button'
 	node.ariaLabel = label
 	node.addEventListener('click', act)
+	// Browsers make no click of a second finger. Its touchend is refused, or one that does would press twice.
+	const second = MutableRef.make(false)
+	node.addEventListener('pointerup', event => {
+		if (event.isPrimary || event.pointerType !== 'touch') return
+		if (!node.contains(document.elementFromPoint(event.clientX, event.clientY))) return
+		second.current = true
+		act()
+	})
+	node.addEventListener(
+		'touchend',
+		event => {
+			if (MutableRef.getAndSet(second, false)) event.preventDefault()
+		},
+		{passive: false}
+	)
 	return node
 }
 

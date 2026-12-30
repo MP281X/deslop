@@ -9,6 +9,7 @@ import {highlands} from './highlands.ts'
 import hills from './highlands.wgsl?raw'
 import lagoon from './lagoon.wgsl?raw'
 import {Held} from './meter.ts'
+import {withMips} from './mips.ts'
 import {ridges} from './ridges.ts'
 import sketchbook from './sketchbook.wgsl?raw'
 
@@ -77,26 +78,6 @@ function layoutsOf(vertex: string) {
 	}
 	return [VERTEX]
 }
-function bitmap(blob: Blob | ImageBitmap, options: ImageBitmapOptions = {}) {
-	return Effect.acquireRelease(
-		Effect.promise(() => createImageBitmap(blob, options)),
-		image => Effect.sync(() => image.close())
-	)
-}
-
-const mipChain = Effect.fnUntraced(function* (blob: Blob) {
-	const first = yield* bitmap(blob)
-	return [
-		first,
-		...(yield* Effect.all(
-			Array.map([2, 4, 8, 16, 32, 64], scale =>
-				bitmap(first, {resizeQuality: 'high', resizeWidth: first.width / scale})
-			),
-			{concurrency: 'unbounded'}
-		))
-	] as const
-})
-
 // The projected shore grid spans [-20,20]² at y=0. Reject only if
 // all four corners lie outside the same homogeneous clip plane.
 function seesPool(view: Float32Array) {
@@ -281,21 +262,22 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	)
 	const grove = uploadGrove(device, Array.flatten(groveParts))
 	const close = {cove: true}
-	const uploadSheet = Effect.fnUntraced(function* (image: Blob) {
-		const chain = yield* mipChain(image)
-		const [first] = chain
-		const atlas = device.createTexture({
-			format: 'rgba8unorm',
-			label: Held.Atlas,
-			mipLevelCount: chain.length,
-			size: [first.width, first.height],
-			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
+	function uploadSheet(image: Blob) {
+		return withMips(image, chain => {
+			const [first] = chain
+			const texture = device.createTexture({
+				format: 'rgba8unorm',
+				label: Held.Atlas,
+				mipLevelCount: chain.length,
+				size: [first.width, first.height],
+				usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
+			})
+			Array.forEach(chain, (source, mipLevel) => {
+				device.queue.copyExternalImageToTexture({source}, {mipLevel, texture}, [source.width, source.height])
+			})
+			return texture
 		})
-		Array.forEach(chain, (source, mipLevel) => {
-			device.queue.copyExternalImageToTexture({source}, {mipLevel, texture: atlas}, [source.width, source.height])
-		})
-		return atlas
-	})
+	}
 	const clouds = device.createTexture({
 		format: 'r8unorm',
 		label: Held.Atlas,

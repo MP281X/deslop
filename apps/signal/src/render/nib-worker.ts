@@ -1,4 +1,4 @@
-import {Array, Number, Struct} from 'effect'
+import {Array, Cause, Effect, Layer, Number, Stream, Struct, pipe} from 'effect'
 
 import {makeNoiseTextureData} from './palette.ts'
 
@@ -36,7 +36,19 @@ function nib(parcel: ArrayBuffer) {
 	return levels
 }
 // oxlint-disable-next-line repository/no-import-side-effects -- Worker entry point.
-self.addEventListener('message', (event: MessageEvent<ArrayBuffer>) => {
-	const levels = nib(event.data)
-	postMessage(levels, {transfer: Array.map(levels, Struct.get('buffer'))})
-})
+pipe(
+	Layer.effectDiscard(
+		Stream.fromEventListener<MessageEvent<ArrayBuffer>>(self, 'message').pipe(
+			Stream.runForEach(event =>
+				Effect.sync(() => {
+					const levels = nib(event.data)
+					postMessage(levels, {transfer: Array.map(levels, Struct.get('buffer'))})
+				})
+			),
+			// The page hears an error, and the opening begins anew.
+			Effect.tapCause(cause => Effect.sync(() => reportError(Cause.squash(cause))))
+		)
+	),
+	Layer.launch,
+	Effect.runFork
+)

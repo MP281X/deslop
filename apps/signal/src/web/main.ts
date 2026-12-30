@@ -79,7 +79,7 @@ Effect.gen(function* () {
 		}),
 		cause =>
 			Effect.sync(() => {
-				opening.fault(Cause.pretty(cause))
+				opening.ends(Cause.pretty(cause))
 				watch.fails(cause)
 			})
 	)

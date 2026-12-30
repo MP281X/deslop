@@ -1,4 +1,4 @@
-// The one worker that makes the sounds. One that does not load or crashes gives way to another.
+// One worker and what it still owes. One that does not load or crashes gives way to another.
 import {MutableHashMap, Number, Option, Predicate} from 'effect'
 
 import {smaller} from '#rules/math.ts'

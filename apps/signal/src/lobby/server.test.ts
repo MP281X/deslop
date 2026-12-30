@@ -1325,6 +1325,39 @@ describe('one lobby', () => {
 		assert.strictEqual(restored.seats[slotB]?.name, '')
 	})
 
+	it.each(['ASH REED', 'ALEX'])('keeps the name that stands in for %s across reconnects', wanted => {
+		const lobby = newLobby(0)
+		const owner = Option.getOrThrow(lobby.connect('friend-alpha', silent, wanted))
+		assert.strictEqual(lobby.seats[owner]?.name, wanted)
+		const slot = Option.getOrThrow(lobby.connect('friend-bravo', silent, wanted))
+		const standIn = lobby.seats[slot]?.name ?? ''
+		assert.notStrictEqual(standIn, wanted)
+		function returns() {
+			lobby.disconnect(slot, silent, {lost: true})
+			forRange(0, BLOCK * 3, () => {
+				lobby.pulse()
+			})
+			assert.deepStrictEqual(lobby.connect('friend-bravo', silent, wanted), Option.some(slot))
+			return lobby.seats[slot]?.name
+		}
+		// Before it has played its seat is given up in between, and after that it is kept.
+		assert.strictEqual(returns(), standIn)
+		assert.strictEqual(returns(), standIn)
+		lobby.seats[slot]?.playedAt(lobby.clock)
+		assert.strictEqual(returns(), standIn)
+		// The lease ends, somebody else has the seat, and only what it was is remembered.
+		lobby.disconnect(slot, silent, {lost: true})
+		lobby.wake(21 * HZ)
+		assert.deepStrictEqual(lobby.connect('friend-charlie', silent, 'GULL'), Option.some(slot))
+		const back = Option.getOrThrow(lobby.connect('friend-bravo', silent, wanted))
+		assert.strictEqual(lobby.seats[back]?.name, standIn)
+		// Free again, the name it asked for is its own.
+		lobby.rename(owner, 'HERON')
+		lobby.disconnect(back, silent, {lost: true})
+		lobby.connect('friend-bravo', silent, wanted)
+		assert.strictEqual(lobby.seats[back]?.name, wanted)
+	})
+
 	it.effect(
 		'propagates admin flag in Checkpoint and gates lobby.admin server-side',
 		Effect.fnUntraced(function* () {

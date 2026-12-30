@@ -67,12 +67,23 @@ export function textureBytes(texture: Texels) {
 // Who times the steps of a picture.
 export type Timer = {readonly mark: (step: number) => void; readonly spent: (step: number, ms: number) => void}
 
+// The calls of a device that make or fill something.
+export type Metered = {
+	createBuffer: GPUDevice['createBuffer']
+	createTexture: GPUDevice['createTexture']
+	readonly queue: {
+		copyExternalImageToTexture: GPUQueue['copyExternalImageToTexture']
+		writeBuffer: GPUQueue['writeBuffer']
+		writeTexture: GPUQueue['writeTexture']
+	}
+}
+
 export class Meter {
 	readonly held: Record<string, number> = {...Record.fromIterableWith(Record.values(Held), name => [name, 0]), other: 0}
 	private tiles = {live: 0, spare: 0}
 	buffers = 0
 	textures = 0
-	private readonly device: GPUDevice
+	private readonly device: Metered
 	private readonly watch: Timer
 	private readonly now = new Float64Array(COUNTS.length)
 	private readonly last = new Float64Array(COUNTS.length)
@@ -80,7 +91,7 @@ export class Meter {
 	private readonly peaks = new Float64Array(COUNTS.length)
 	private pictures = 0
 
-	constructor(device: GPUDevice, watch: Timer) {
+	constructor(device: Metered, watch: Timer) {
 		this.device = device
 		this.watch = watch
 		this.countResources()
@@ -127,6 +138,16 @@ export class Meter {
 			this.uploads(source.byteLength, () => {
 				writeTexture(destination, source, layout, Predicate.isIterable(size) ? Array.fromIterable(size) : size)
 			})
+		}
+		const copyImage = this.device.queue.copyExternalImageToTexture.bind(this.device.queue)
+		this.device.queue.copyExternalImageToTexture = (source, destination, size) => {
+			const [width = 1, height = 1] = Predicate.isIterable(size) ? size : [size.width, size.height]
+			this.uploads(
+				textureBytes({format: destination.texture.format, height, mipLevelCount: 1, sampleCount: 1, width}),
+				() => {
+					copyImage(source, destination, [width, height])
+				}
+			)
 		}
 	}
 

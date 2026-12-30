@@ -233,6 +233,8 @@ type CurveTrack = {
 }
 
 export type OpeningScreen = {
+	// Nothing goes on by itself any more, in play neither: only a fresh page does.
+	readonly ends: (reason: string) => void
 	readonly fault: (reason: string) => void
 	readonly finish: Effect.Effect<void>
 	readonly halt: (options: {readonly on: boolean; readonly why: string}) => void
@@ -456,6 +458,9 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		Predicate.isNull(blade)
 	) {
 		return {
+			ends() {
+				document.body.classList.add('failed')
+			},
 			fault() {
 				document.body.classList.add('failed')
 			},
@@ -863,15 +868,22 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		if (!finished.current && !Option.contains(restState.current, 'full')) dispatchEvent(new Event('again'))
 	})
 
+	function ends(reason: string) {
+		if (failed.current) return
+		failed.current = true
+		cancelFiber(outage)
+		// A browser that has played once can.
+		if (!finished.current && Option.isSome(String.match(reason, GPU_RE))) {
+			rest(Option.some('none'))
+			return
+		}
+		document.body.classList.add('failed')
+	}
+
 	return {
+		ends,
 		fault(reason: string) {
-			if (failed.current || finished.current) return
-			failed.current = true
-			if (Option.isSome(String.match(reason, GPU_RE))) {
-				rest(Option.some('none'))
-				return
-			}
-			document.body.classList.add('failed')
+			if (!finished.current) ends(reason)
 		},
 		finish: Effect.gen(function* () {
 			if (failed.current || finished.current) return

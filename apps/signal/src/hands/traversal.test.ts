@@ -1,8 +1,8 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Function, MutableRef, Option} from 'effect'
+import {Array, Function, MutableRef, Option, Struct} from 'effect'
 
-import {Asks, Press} from './asks.ts'
+import {Asks, Press, clicks} from './asks.ts'
 import {Camera} from './camera.ts'
 import {BASE_FOV, RAD} from './framing.ts'
 import {Touch} from './touch.ts'
@@ -75,6 +75,46 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		assert.isFalse(me.act.on)
 		hold(HZ)
 		assert.isFalse(me.act.on)
+	})
+
+	it('calls off a charged thumb let go in the same picture as the menu opens', () => {
+		const touch = new Touch()
+		touch.resize({high: 678, left: 0, low: 0, right: 0, top: 0, wide: 466})
+		const asks = new Asks(touch)
+		const input = new ActorInput()
+		function words() {
+			return Array.makeBy(6, () => {
+				asks.next(input)
+				return input.word
+			})
+		}
+		touch.down({at: 1000, id: 1, still: false, x: 400, y: 600})
+		for (const at of [1100, 1250, 1400, 1550]) touch.tick(at)
+		touch.up({at: 1560, id: 1, x: 400, y: 600}, {lost: false})
+		// Nothing was heard yet when the second finger opens the menu.
+		asks.leave()
+		assert.deepStrictEqual(touch.glass.hear(), [])
+		assert.deepStrictEqual(words(), [Word.Drop, 0, 0, 0, 0, 0])
+
+		// The one still down when the menu opens is called off as well.
+		touch.down({at: 3000, id: 2, still: false, x: 400, y: 600})
+		for (const at of [3100, 3250, 3400]) touch.tick(at)
+		touch.clear(3410)
+		asks.leave()
+		assert.deepStrictEqual(words(), [Word.Drop, 0, 0, 0, 0, 0])
+	})
+
+	it.each([
+		{end: Word.Drop, lost: true},
+		{end: Word.Heavy, lost: false}
+	])('ends a held left button with word $end when the mouse is lost: $lost', one => {
+		const touch = new Touch()
+		const asks = new Asks(touch)
+		for (const press of clicks(0, 1, {lost: false})) asks.press(press.press, {...press, at: 1000})
+		for (const at of [1100, 1250, 1400, 1550]) touch.tick(at)
+		for (const press of clicks(1, 0, {lost: one.lost})) asks.press(press.press, {...press, at: 1600})
+		const words = Array.map(touch.glass.hear(), Struct.get('word'))
+		assert.deepStrictEqual(words, [Word.Touch, Word.Charge, one.end])
 	})
 
 	it('applies speed-coupled FOV breath, arm pull-back, look-ahead, touchdown dip and slope pitch drift cleanly', () => {

@@ -4,7 +4,8 @@ import {MutableHashMap, Option} from 'effect'
 import type {Cue} from './cue.ts'
 import type {WeatherKind} from './rain.ts'
 import type {SoundKind} from './synth.ts'
-import {Workshop} from './workshop.ts'
+
+import {Workshop} from '#stretch/workshop.ts'
 
 export type WantedSound = {readonly kind: SoundKind | WeatherKind | Cue; readonly variant: number}
 export type MadeSound = WantedSound & {readonly rate: number; readonly samples: Float32Array<ArrayBuffer>}
@@ -24,9 +25,11 @@ export class Bank {
 			MutableHashMap.set(this.made, keyOf(sound), buffer)
 			this.workshop.answers(keyOf(sound))
 		})
-		worker.addEventListener('error', () => {
-			fails(performance.now())
-		})
+		for (const name of ['error', 'messageerror'] as const) {
+			worker.addEventListener(name, () => {
+				fails(performance.now())
+			})
+		}
 		return worker
 	})
 
