@@ -54,6 +54,15 @@ export class LobbyAdmin extends Schema.Class<LobbyAdmin, {readonly brand: unique
 	key: SeatKey
 }) {}
 
+// Public identity of this stay only, never the private key that reclaims a seat.
+export class LobbyVisitor extends Schema.Class<LobbyVisitor, {readonly brand: unique symbol}>('signal/LobbyVisitor')({
+	name: NameText,
+	slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0})),
+	visit: Schema.Int
+}) {}
+export type Arrival = typeof Arrival.Type
+export const Arrival = Schema.Literals(['arrived', 'gone', 'blocked', 'offline'])
+
 export type LobbyEvent = typeof LobbyEvent.Type
 export const LobbyEvent = Schema.TaggedUnion({
 	Checkpoint: {
@@ -63,14 +72,7 @@ export const LobbyEvent = Schema.TaggedUnion({
 		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 	},
 	Departure: {lost: Schema.Boolean, slot: Schema.Int},
-	Names: {
-		names: Schema.Array(
-			Schema.Struct({
-				name: NameText,
-				slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
-			})
-		)
-	},
+	Names: {names: Schema.Array(LobbyVisitor)},
 	Packet: {bytes: Schema.Uint8Array, clock: Schema.Int, heard: Schema.Int}
 })
 
@@ -89,6 +91,7 @@ export const LobbyRpcs = RpcGroup.make(
 		RpcGuest
 	),
 	Rpc.make('lobby.leave', {payload: {key: SeatKey}}).middleware(RpcGuest),
+	Rpc.make('lobby.meet', {payload: {key: SeatKey, visit: Schema.Int}, success: Arrival}).middleware(RpcGuest),
 	Rpc.make('lobby.name', {payload: LobbyName}).middleware(RpcGuest),
 	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcGuest)
 )

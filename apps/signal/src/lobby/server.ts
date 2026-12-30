@@ -154,6 +154,11 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 					)
 				}
 			}),
+		meet: (key: SeatKey, socket: Socket, visit: number) =>
+			Effect.sync(() => {
+				const active = Option.getOrUndefined(MutableHashMap.get(online, key))
+				return active?.peer === peerOf(socket) ? lobby.meet(active.slot, visit) : 'offline'
+			}),
 		ping: Effect.sync(() => lobby.clock),
 		rename: Effect.fnUntraced(function* (payload: LobbyName, socket: Socket) {
 			const active = Option.getOrUndefined(MutableHashMap.get(online, payload.key))

@@ -5,7 +5,7 @@ import {ActorView} from './actor.ts'
 import {ENEMY_KINDS, enemyAt} from './body.ts'
 import type {EnemyName} from './body.ts'
 import {SimEvent} from './events.ts'
-import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, LEASH, Many, moveOf} from './many.ts'
@@ -13,6 +13,8 @@ import {clamp, forRange, isFiniteNumber, larger, smaller} from './math.ts'
 import {Manner} from './mind.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
+import {visible} from './terrain.ts'
+import {Vec} from './vector.ts'
 import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
@@ -265,7 +267,14 @@ export class Game {
 	place(
 		at: SpawnPoint,
 		slot: number,
-		reach: {readonly max: number; readonly min: number; readonly peaceful?: boolean; readonly safe?: boolean}
+		reach: {
+			readonly accepts?: (spot: SpawnPoint) => boolean
+			readonly bearing?: number
+			readonly max: number
+			readonly min: number
+			readonly peaceful?: boolean
+			readonly safe?: boolean
+		}
 	) {
 		return Array.findFirst(Array.range(0, 639), nth => {
 			const radius = reach.min + ((reach.max - reach.min) * Math.floor(nth / 32)) / 19
@@ -273,7 +282,7 @@ export class Game {
 			const angle =
 				slot < FRIENDS && this.m.on[slot] !== 1 && nth % 32 === 0
 					? at.yaw + Math.PI / 2
-					: nth * 2.39996323 + slot * 1.272
+					: nth * 2.39996323 + (reach.bearing ?? slot * 1.272)
 			const x = at.x + radius * exactSin(angle)
 			const z = at.z + radius * exactCos(angle)
 			return Option.liftPredicate(
@@ -281,9 +290,45 @@ export class Game {
 				spot =>
 					(reach.peaceful !== true || this.isPeaceful(spot)) &&
 					(reach.safe !== true || !this.hasEnemyNear(spot)) &&
-					this.open(x, z, spot.y, slot)
+					this.open(x, z, spot.y, slot) &&
+					(reach.accepts?.(spot) ?? true)
 			)
 		})
+	}
+
+	meet(slot: number, target: number) {
+		const at = this.v[target]
+		if (at?.on !== true || this.m.on[slot] !== 1) return false
+		// Prefer a face-to-face arrival. Leave room behind the traveller for
+		// the view, and don't put a wall between the two players.
+		const friend = new Vec(at.x, at.y, at.z)
+		const eye = new Vec()
+		const back = new Vec()
+		return Option.exists(this.m.fighter(slot), me =>
+			Option.exists(
+				this.place(at, slot, {
+					...NEARBY,
+					accepts: spot =>
+						Math.abs(spot.y - at.y) < 3 &&
+						spot.y >= this.land.ground(spot.x, spot.z) &&
+						this.land.roof(spot.x, spot.z, spot.y) >= spot.y + 2.05 &&
+						me.ground.height(spot.x, spot.z, spot.y) === spot.y &&
+						me.ground.stable(spot.x, spot.y, spot.z) &&
+						visible(
+							this.land,
+							friend,
+							eye.put(spot.x, spot.y, spot.z).add(back.put(spot.x - at.x, 0, spot.z - at.z).unit(), 4)
+						),
+					bearing: at.yaw,
+					min: AID.radius
+				}),
+				spot => {
+					this.m.relocate(slot, {...spot, yaw: exactAtan2(at.x - spot.x, at.z - spot.z)})
+					this.read()
+					return true
+				}
+			)
+		)
 	}
 
 	join(slot: number, at = this.threshold(slot), post = FIRST_POST) {

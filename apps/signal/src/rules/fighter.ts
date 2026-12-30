@@ -575,6 +575,7 @@ export class Fighter extends Body {
 		if (this.struckBy === slot) this.struckBy = -1
 		this.evaded.drop(slot)
 		this.hook.leaves(slot)
+		if (this.drawn.whom === slot) this.drawn.letGo()
 	}
 
 	free() {

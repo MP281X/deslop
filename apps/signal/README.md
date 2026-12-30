@@ -8,6 +8,8 @@ npm install --global @deslop/signal && signal
 
 Open the link to join the shared Sunlit Lagoon. Everyone fights in the same lobby. The server and browser run movement and combat at 120 Hz, using the same geometry for the cove, bridge and falls. The server saves the fight between runs.
 
+**Menu → Friends** lists everyone else online, even out of sight. Choose a name and confirm Teleport to land on dry ground nearby. Cancel, a departing friend or no safe landing leaves you where you are.
+
 Gateway admins have **Menu → Dev**. Teleports, weather, spawns and combat changes affect the live lobby. Ink and collision inspection are local. Quick visits Cove and Bridge; Full also visits Shore and Falls. Both move the admin’s own player, turn the camera and swing the sword. Finish or stop to return to Dev, without undoing the fight.
 
 ## Assets

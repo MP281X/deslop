@@ -102,6 +102,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		rename(name) {
 			link.rename(name)
 		},
+		roster: () => link.roster,
 		sky: () => Option.match(link.phone, {onNone: Function.constant(CLEAR), onSome: phone => phone.live.sky}),
 		soundStats: window => sound.stats(window),
 		standing() {
