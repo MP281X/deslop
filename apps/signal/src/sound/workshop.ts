@@ -1,11 +1,11 @@
 // The one worker that makes the sounds. One that does not load or crashes gives way to another.
-import {MutableHashSet, Number, Option} from 'effect'
+import {MutableHashMap, Number, Option, Predicate} from 'effect'
 
 import {smaller} from '#rules/math.ts'
 
 export class Workshop<W extends {readonly terminate: () => void}> {
-	// What the worker was asked for and may still owe.
-	private readonly asked = MutableHashSet.empty<string>()
+	// What is asked for and not made yet, and how to ask for it.
+	private readonly owed = MutableHashMap.empty<string, (worker: W) => void>()
 	private readonly make: (fails: (now: number) => void) => W
 	private worker = Option.none<{readonly at: W}>()
 	private failures = 0
@@ -16,25 +16,29 @@ export class Workshop<W extends {readonly terminate: () => void}> {
 		this.make = make
 	}
 
-	// Asks once for each piece of work, and again of the next worker if this one fails.
+	// Asks once for each piece of work. The next worker is asked for all that a failed one still owed.
 	ask(work: string, now: number, send: (worker: W) => void) {
-		if (MutableHashSet.has(this.asked, work) || now < this.notBefore) return
-		const worker = Option.getOrElse(this.worker, () => {
-			const made = {at: this.make(at => this.fail(made, at))}
-			this.worker = Option.some(made)
-			return made
-		})
-		MutableHashSet.add(this.asked, work)
-		send(worker.at)
+		const standing = Option.getOrUndefined(this.worker)
+		if (Predicate.isNotUndefined(standing) && MutableHashMap.has(this.owed, work)) return
+		MutableHashMap.set(this.owed, work, send)
+		if (Predicate.isNotUndefined(standing)) send(standing.at)
+		else if (now >= this.notBefore) this.open()
 	}
 
-	answers() {
+	answers(work: string) {
 		this.failures = 0
+		MutableHashMap.remove(this.owed, work)
 	}
 
 	close() {
 		this.stop()
 		this.notBefore = Infinity
+	}
+
+	private open() {
+		const made = {at: this.make(at => this.fail(made, at))}
+		this.worker = Option.some(made)
+		for (const send of MutableHashMap.values(this.owed)) send(made.at)
 	}
 
 	// Each time after twice the wait.
@@ -50,6 +54,5 @@ export class Workshop<W extends {readonly terminate: () => void}> {
 			worker.at.terminate()
 		})
 		this.worker = Option.none()
-		MutableHashSet.clear(this.asked)
 	}
 }

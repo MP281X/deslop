@@ -22,7 +22,7 @@ export class Bank {
 			const buffer = new AudioBuffer({length: sound.samples.length, numberOfChannels: 1, sampleRate: sound.rate})
 			buffer.copyToChannel(sound.samples, 0)
 			MutableHashMap.set(this.made, keyOf(sound), buffer)
-			this.workshop.answers()
+			this.workshop.answers(keyOf(sound))
 		})
 		worker.addEventListener('error', () => {
 			fails(performance.now())

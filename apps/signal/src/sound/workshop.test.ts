@@ -52,9 +52,13 @@ it('asks the next worker for all a failed one still owed, after a wait that doub
 	assert.deepStrictEqual(ask(1499), [2, 2])
 	assert.deepStrictEqual(ask(1500), [2, 2, 2])
 
-	workshop.answers()
+	// An answer ends the waits. What is made is not asked for again, and what was asked for only once is not forgotten.
+	workshop.answers('cut')
 	made[2]?.fails(1500)
-	assert.deepStrictEqual(ask(2000), [2, 2, 2, 2])
+	workshop.ask('wind', 2000, maker => {
+		maker.hear('wind')
+	})
+	assert.deepStrictEqual(made[3]?.asked, ['rain', 'wind'])
 	workshop.close()
 	assert.deepStrictEqual(ask(9e9), [2, 2, 2, 2])
 })
