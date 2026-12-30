@@ -50,8 +50,12 @@ describe('hardware timestamp decoding', () => {
 		const batch = decodeChipBatch(words, masks, 2)
 		const first = {
 			bloom: 0.2,
+			cull: -1,
 			impression: 1.4,
+			late: -1,
+			light: -1,
 			movingShadow: -1,
+			pyramid: -1,
 			reflection: 0.8,
 			scene: 1.6,
 			skin: 0.5,

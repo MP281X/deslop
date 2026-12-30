@@ -368,6 +368,10 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  return normalize(vec3f(c*n.x-sn*n.z,n.y,sn*n.x+c*n.z));
 }
 
+@vertex fn propDepth(v:Vertex,inst:PropInst)->@invariant @builtin(position) vec4f{
+ return frame.viewProj*vec4f(propTransform(v,inst,false).xyz,1.);
+}
+
 @vertex fn propSolid(v:Vertex,inst:PropInst)->PropVertex{
  let tr=propTransform(v,inst,false);
  let w=tr.xyz;

@@ -1,13 +1,14 @@
-import {Array, Function, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
+import {boundStamps, extent} from './bounds.ts'
 import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
-import {propBuckets} from './props.ts'
 import type {Staging} from './props.ts'
 import type {Seed} from './terrain-worker.ts'
 import {CELLS, MEADOW, ROOT, SIDE, TERRAIN_COUNT, TILE_BYTES, VERTICES, triangleOrder} from './terrain.ts'
 import type {Baked, PlotRequest} from './terrain.ts'
+import {visibilityLists} from './visibility.ts'
 
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
@@ -176,81 +177,10 @@ class GuidingWind {
 	}
 }
 
-// A packet may straddle a field edge or contain many storeys. Clip
-// individual distant stamps before upload, not the nearby shadow casters.
-// Reuse the compacted runs until a plane moves beyond its safety margin.
-class PropClip {
-	private x = Infinity
-	private z = Infinity
-	private planes = Array.makeBy(4, () => ({w: 0, x: 0, y: 0, z: 0}))
-	private next = Array.makeBy(4, () => ({w: 0, x: 0, y: 0, z: 0}))
-	changed(view: Float32Array, x: number, z: number) {
-		forRange(0, 4, i => {
-			const p = this.next[i]
-			if (Predicate.isUndefined(p)) return
-			const row = i % 2
-			const sign = i < 2 ? 1 : -1
-			const a = f32(view, 3) + sign * f32(view, row)
-			const b = f32(view, 7) + sign * f32(view, row + 4)
-			const c = f32(view, 11) + sign * f32(view, row + 8)
-			const scale = 1 / Math.hypot(a, b, c)
-			p.x = a * scale
-			p.y = b * scale
-			p.z = c * scale
-			p.w = (f32(view, 15) + sign * f32(view, row + 12)) * scale
-		})
-		const moved =
-			Math.abs(x - this.x) + Math.abs(z - this.z) > 2 ||
-			Array.some(this.next, (p, i) => {
-				const old = this.planes[i]
-				if (Predicate.isUndefined(old)) return true
-				const dx = p.x - old.x
-				const dz = p.z - old.z
-				return (
-					Math.abs(dx) > 0.02 ||
-					Math.abs(dz) > 0.02 ||
-					Math.abs(p.y - old.y) > 0.02 ||
-					Math.abs(dx * this.x + dz * this.z + p.w - old.w) > 2
-				)
-			})
-		if (moved) {
-			this.x = x
-			this.z = z
-			const old = this.planes
-			this.planes = this.next
-			this.next = old
-		}
-		return moved
-	}
-	sees(words: Float32Array, i: number) {
-		const x = f32(words, i)
-		const y = f32(words, Number.increment(i))
-		const z = f32(words, i + 2)
-		const kind = f32(words, i + 3)
-		const dx = x - this.x
-		const dz = z - this.z
-		// Non-masonry has zero scale beyond 282m in propTransform.
-		if (kind < 8 && dx * dx + dz * dz > 285 * 285) return false
-		// All kit parts except the spanning arch and suspended hoop fit
-		// within 1.8 local units, including trunk fit. Allow for gusts too.
-		if (kind === 1 || kind === 7) return true
-		const radius =
-			4 +
-			2 * larger(f32(words, i + 4), larger(f32(words, i + 5), f32(words, i + 6))) +
-			0.02 * (Math.abs(dx) + Math.abs(y) + Math.abs(dz))
-		for (const p of this.planes) {
-			if (p.x * x + p.y * y + p.z * z + p.w < -radius) return false
-		}
-		return true
-	}
-}
-
-class PropBucket {
+class Crowns {
 	buffer: GPUBuffer
 	private data = new Float32Array(64 * STRIDE)
 	private readonly engine: Engine
-	culled = 0
-	near = 0
 	total = 0
 	constructor(engine: Engine) {
 		this.engine = engine
@@ -263,7 +193,7 @@ class PropBucket {
 			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
 		})
 	}
-	add(words: Float32Array | readonly number[], lit = 1, clip: Option.Option<PropClip> = Option.none()) {
+	add(words: Float32Array) {
 		const at = this.total * STRIDE
 		const end = at + words.length
 		if (end > this.data.length) {
@@ -272,27 +202,6 @@ class PropBucket {
 			this.data = next
 		}
 		this.data.set(words, at)
-		const bounds = Option.getOrUndefined(clip)
-		if (Predicate.isNotUndefined(bounds) && words instanceof Float32Array) {
-			forRange(0, words.length / STRIDE, index => {
-				const start = index * STRIDE
-				if (!bounds.sees(words, start)) {
-					this.culled += 1
-					return
-				}
-				const base = this.total * STRIDE
-				const source = at + start
-				if (base !== source) this.data.copyWithin(base, source, source + STRIDE)
-				if (lit === 0) this.data[base + 11] = 0
-				this.total += 1
-			})
-			return
-		}
-		if (lit === 0) {
-			forRange(this.total, end / STRIDE, i => {
-				this.data[i * STRIDE + 11] = 0
-			})
-		}
 		this.total = end / STRIDE
 	}
 	flush() {
@@ -307,33 +216,38 @@ class PropBucket {
 	}
 }
 // The recessed limestone buttresses flanking the Lagoon curtain.
-function limestone(bucket: PropBucket) {
-	for (const shelf of [
-		[-11.33, -7.72, 8.5, 1.53],
-		[-4.83, -8.86, 7.2, 1.36],
-		[-11.87, -3.11, 9.7, 1.8],
-		[-11.04, 2.52, 8.3, 1.57]
-	] as const) {
-		const [x, z, height, radius] = shelf
-		forRange(0, 10, i => {
-			const v = scatter(i, Math.floor(z), 17)
-			bucket.add([
-				x + 0.41 * v,
-				i * height * 0.1 - 0.22,
-				z + 0.53 * v,
-				2,
-				radius * (1.19 - 0.24 * v),
-				height * 0.118,
-				radius * (0.83 + 0.41 * v),
-				v,
-				Math.cos(v),
-				Math.sin(v),
-				0,
-				0
-			])
-		})
-	}
-}
+const LIMESTONE = Float32Array.from(
+	Array.flatMap(
+		[
+			[-11.33, -7.72, 8.5, 1.53],
+			[-4.83, -8.86, 7.2, 1.36],
+			[-11.87, -3.11, 9.7, 1.8],
+			[-11.04, 2.52, 8.3, 1.57]
+		] as const,
+		shelf => {
+			const [x, z, height, radius] = shelf
+			return Array.flatten(
+				Array.makeBy(10, i => {
+					const v = scatter(i, Math.floor(z), 17)
+					return [
+						x + 0.41 * v,
+						i * height * 0.1 - 0.22,
+						z + 0.53 * v,
+						2,
+						radius * (1.19 - 0.24 * v),
+						height * 0.118,
+						radius * (0.83 + 0.41 * v),
+						v,
+						Math.cos(v),
+						Math.sin(v),
+						0,
+						0
+					]
+				})
+			)
+		}
+	)
+)
 
 export type HighlandsPrograms = {
 	readonly blade: GPURenderPipeline
@@ -376,35 +290,9 @@ export function highlands(
 	})
 	device.queue.writeBuffer(order, 0, indices)
 
-	const kit = propBuckets(() => new PropBucket(engine))
-	const allBuckets = Array.map(kit.all, Struct.get('bucket'))
-	const solids = Array.map(kit.all, p => ({
-		...p,
-		far: String.isEmpty(p.far) ? undefined : grove.get(p.far),
-		mesh: grove.get(p.mesh)
-	}))
-	const masonry = Array.filter(solids, p => p.kind > 0)
-	const leaves = Array.flatMap(kit.all, p =>
-		String.isEmpty(p.leaf) ? [] : [{bucket: p.bucket, mesh: grove.get(p.leaf)}]
-	)
-	const casters = Array.filter(solids, Struct.get('casts'))
-	function drawSolid(pass: GPURenderPassEncoder, options: {readonly shadow: boolean}) {
-		for (const part of options.shadow ? casters : solids) {
-			const split = Predicate.isNotUndefined(part.far)
-			const total = options.shadow || split ? part.bucket.near : part.bucket.total
-			part.mesh.draw(pass, part.bucket.buffer, total, 0, part.kind > 0 ? part.bucket.near : total)
-			if (!options.shadow) {
-				part.far?.draw(pass, part.bucket.buffer, part.bucket.total - part.bucket.near, part.bucket.near)
-			}
-		}
-	}
-	function drawLeaves(pass: GPURenderPassEncoder, options: {readonly shadow: boolean}) {
-		for (const part of leaves) {
-			const total = options.shadow ? part.bucket.near : part.bucket.total
-			part.mesh.draw(pass, part.bucket.buffer, total, 0, part.bucket.near)
-		}
-	}
-	const crowns = new PropBucket(engine)
+	const props = visibilityLists(engine, grove)
+	const shelves = boundStamps(LIMESTONE, props.bedBox ?? extent())
+	const crowns = new Crowns(engine)
 	const canopy = {tiles: Array.empty<Tile>()}
 	const trees = Array.empty<Tile>()
 	const wind = new GuidingWind()
@@ -450,7 +338,7 @@ export function highlands(
 	const rear = Array.empty<Slot>()
 	const guard = {epoch: 0, updated: 0, x: Infinity, z: Infinity}
 	const queue = {next: 0, pre: 0, rear: 0}
-	const seed: Seed = {grid, seed: country.map.seed}
+	const seed: Seed = {bounds: grove.bounds, grid, seed: country.map.seed}
 
 	// Only current results allocate a GPU slot.
 	class Lane {
@@ -605,24 +493,22 @@ export function highlands(
 		usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
 	})
 
-	const clip = new PropClip()
-	const far = Option.some(clip)
 	const selection = {changed: false, count: 0, cove: false, last: 0}
 	const fields = Array.empty<{band: number; lit: number; near: number; props: Staging; site: number}>()
 	function choose(a: number, b: number, near: number, lit: number, priority: readonly Slot[], band = -1) {
 		const slot = reserve(a, b, 0, priority)
 		if (priority === ahead || Predicate.isUndefined(slot)) return
-		const props = Option.getOrUndefined(slot.props)
-		if (Predicate.isUndefined(props)) return
+		const staging = Option.getOrUndefined(slot.props)
+		if (Predicate.isUndefined(staging)) return
 		const at: number = selection.count
 		selection.count += 1
 		const site = band < 0 ? 1 : 0
 		const prev = fields[at]
-		if (prev?.props === props && prev.band === band && prev.near === near && prev.lit === lit && prev.site === site) {
+		if (prev?.props === staging && prev.band === band && prev.near === near && prev.lit === lit && prev.site === site) {
 			return
 		}
 		selection.changed = true
-		fields[at] = {band, lit, near, props, site}
+		fields[at] = {band, lit, near, props: staging, site}
 	}
 	// Keep the last complete picture until every visible tile and shadow
 	// caster of the replacement is resident. The game loop never waits.
@@ -721,34 +607,20 @@ export function highlands(
 			const seen = preload !== rear && d <= HORIZON && visible(x * PITCH + size / 2, z * PITCH + size / 2, size * 0.72)
 			this.submit(x, z, step, d, seen ? needed : preload)
 		},
-		props(view: Float32Array) {
+		props() {
 			const cove: boolean = this.cove
-			if (
-				!clip.changed(view, eye.x, eye.z) &&
-				!selection.changed &&
-				selection.count === selection.last &&
-				cove === selection.cove
-			) {
-				return
-			}
-			for (const bucket of allBuckets) {
-				bucket.total = 0
-				bucket.culled = 0
-			}
-			for (const tier of [1, 0]) {
-				if (cove && tier === 1) limestone(kit.buckets.bed)
-				forRange(0, selection.count, k => {
-					const item = fields[k]
-					if (Predicate.isUndefined(item) || item.near !== tier) return
-					for (const packet of item.props.packets) {
-						if (packet.site === (item.site === 1) && item.band < packet.limit) {
-							allBuckets[packet.index]?.add(packet.words, item.lit, tier === 0 ? far : Option.none())
-						}
+			if (!selection.changed && selection.count === selection.last && cove === selection.cove) return
+			if (cove) props.add(props.bed, {lit: 1, near: 1, words: shelves})
+			forRange(0, selection.count, k => {
+				const item = fields[k]
+				if (Predicate.isUndefined(item)) return
+				for (const packet of item.props.packets) {
+					if (packet.site === (item.site === 1) && item.band < packet.limit) {
+						props.add(packet.index, {lit: item.lit, near: item.near, words: packet.words})
 					}
-				})
-				if (tier === 1) for (const bucket of allBuckets) bucket.near = bucket.total
-			}
-			for (const bucket of allBuckets) bucket.flush()
+				}
+			})
+			props.update()
 			selection.last = selection.count
 			selection.changed = false
 			selection.cove = cove
@@ -885,7 +757,7 @@ export function highlands(
 			for (const tile of bank) tile.buffer.destroy()
 			crowns.destroy()
 			blades.destroy()
-			for (const b of allBuckets) b.destroy()
+			props.destroy()
 			sprayBuf.destroy()
 			order.destroy()
 		},
@@ -897,17 +769,9 @@ export function highlands(
 				Count.GrassCulled,
 				(grassNear.length + grassMid.length + grassFar.length) * CELLS * CELLS - grass.n
 			)
-			for (const bucket of allBuckets) {
-				engine.meter.add(Count.PropsDrawn, bucket.total)
-				engine.meter.add(Count.PropsCulled, bucket.culled)
-			}
-			engine.meter.add(Count.PropsDrawn, crowns.total)
-			// In layered settlements, let the nearest opaque walls reject
-			// hidden fragments before terrain or building paint runs.
-			if (Array.some(masonry, part => part.bucket.total >= 256)) {
-				pass.setPipeline(programs.propDepth)
-				for (const part of masonry) part.mesh.draw(pass, part.bucket.buffer, part.bucket.total, 0, part.bucket.near)
-			}
+			engine.meter.add(Count.CrownsDrawn, crowns.total)
+			pass.setPipeline(programs.propDepth)
+			props.seed(pass)
 			pass.setIndexBuffer(order, 'uint16')
 			drawTiles(pass, programs.earth, Array.sort(terrain, byDistance), 0)
 			pass.setPipeline(programs.river)
@@ -918,18 +782,17 @@ export function highlands(
 			}
 
 			pass.setPipeline(programs.propSolid)
-			drawSolid(pass, {shadow: false})
+			props.draw(pass, 'solid')
+		},
+		foliage(pass: GPURenderPassEncoder, programs: HighlandsPrograms) {
 			if (wind.visible) {
 				pass.setPipeline(programs.guide)
 				pass.draw(6 * 36, 9)
 			}
-			if (kit.buckets.ring.total > 0) {
-				pass.setPipeline(programs.streamer)
-				pass.setVertexBuffer(0, kit.buckets.ring.buffer)
-				pass.draw(28 * 5 * 6 * 2, kit.buckets.ring.total)
-			}
+			pass.setPipeline(programs.streamer)
+			props.ribbons(pass)
 			pass.setPipeline(programs.propLeaf)
-			drawLeaves(pass, {shadow: false})
+			props.draw(pass, 'leaf')
 			pass.setIndexBuffer(order, 'uint16')
 			pass.setPipeline(programs.crown)
 			pass.setVertexBuffer(0, crowns.buffer)
@@ -940,6 +803,7 @@ export function highlands(
 			drawTiles(pass, programs.blade, grassMid, 48)
 			drawTiles(pass, programs.blade, grassFar, 24)
 		},
+		props,
 		shadow(
 			pass: GPURenderPassEncoder,
 			earth: GPURenderPipeline,
@@ -950,9 +814,9 @@ export function highlands(
 			drawTiles(pass, earth, shade, 0)
 
 			pass.setPipeline(propSolid)
-			drawSolid(pass, {shadow: true})
+			props.draw(pass, 'shadow')
 			pass.setPipeline(propLeaf)
-			drawLeaves(pass, {shadow: true})
+			props.draw(pass, 'shadeLeaf')
 		},
 		spray(pass: GPURenderPassEncoder, program: GPURenderPipeline) {
 			if (sprayCount.n <= 0) return
@@ -960,7 +824,6 @@ export function highlands(
 			pass.setVertexBuffer(0, sprayBuf)
 			pass.draw(4, sprayCount.n)
 		},
-
 		stationary(heroX: number, heroZ: number, x: number, z: number, seals: readonly number[], view: Float32Array) {
 			return (
 				previous.ready &&
@@ -1043,7 +906,7 @@ export function highlands(
 			previous.view.set(view)
 			plan.blades(view)
 			engine.meter.mark(Step.Terrain)
-			plan.props(view)
+			plan.props()
 			plan.spray()
 			engine.meter.mark(Step.Props)
 			return true

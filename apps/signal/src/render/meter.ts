@@ -22,12 +22,12 @@ export const Held = {
 export const Count = {
 	ActorsCulled: 0,
 	ActorsDrawn: 1,
-	Draws: 2,
-	GrassCulled: 3,
-	GrassDrawn: 4,
-	Instances: 5,
-	PropsCulled: 6,
-	PropsDrawn: 7,
+	CrownsDrawn: 2,
+	Draws: 3,
+	GrassCulled: 4,
+	GrassDrawn: 5,
+	Instances: 6,
+	PropCandidates: 7,
 	TilesCulled: 8,
 	TilesDrawn: 9,
 	TilesEvicted: 10,
@@ -183,6 +183,18 @@ export class Meter {
 		pass.drawIndexed = (corners, instances = 1, corner = 0, base = 0, first = 0) => {
 			this.draws(corners, instances)
 			drawIndexed(corners, instances, corner, base, first)
+		}
+		// Indirect counts stay on the GPU. Report their draws and input candidates,
+		// not a guessed vertex or survivor count.
+		const indexed = pass.drawIndexedIndirect.bind(pass)
+		pass.drawIndexedIndirect = (args, offset) => {
+			this.add(Count.Draws, 1)
+			indexed(args, offset)
+		}
+		const indirect = pass.drawIndirect.bind(pass)
+		pass.drawIndirect = (args, offset) => {
+			this.add(Count.Draws, 1)
+			indirect(args, offset)
 		}
 		return pass
 	}

@@ -51,7 +51,13 @@ function layoutsOf(vertex: string) {
 			} satisfies GPUVertexBufferLayout
 		]
 	}
-	if (vertex === 'propSolid' || vertex === 'propLeaf' || vertex === 'propSolidShade' || vertex === 'propLeafShade') {
+	if (
+		vertex === 'propDepth' ||
+		vertex === 'propSolid' ||
+		vertex === 'propLeaf' ||
+		vertex === 'propSolidShade' ||
+		vertex === 'propLeafShade'
+	) {
 		return [VERTEX, PROP_INSTANCE]
 	}
 	const patch = vertex === 'earth' || vertex === 'river' || vertex === 'hillShade'
@@ -205,7 +211,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 					crown: pipeline('treeCrown', 'canopy'),
 					earth: pipeline('earth', 'hillside'),
 					guide: pipeline('guidingWind', 'windStroke'),
-					propDepth: pipeline('propSolid', 'depthOnly'),
+					propDepth: pipeline('propDepth', 'depthOnly'),
 					propLeaf: pipeline('propLeaf', 'propFoliage'),
 					propSolid: pipeline('propSolid', 'propPaint'),
 					river: pipeline('river', 'rapids'),
@@ -353,7 +359,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			format: engine.glass.depthFormat,
 			label: Held.Target,
 			size: [width, height],
-			usage: GPUTextureUsage.RENDER_ATTACHMENT
+			usage: GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 		})
 		const glow = target('rgba8unorm', 4)
 		const source = device.createBindGroup({
@@ -372,17 +378,21 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			layout: proof
 		})
 		return {
-			begin(encoder: GPUCommandEncoder, stamp: Pick<GPURenderPassDescriptor, 'timestampWrites'>) {
+			begin(
+				encoder: GPUCommandEncoder,
+				stamp: Pick<GPURenderPassDescriptor, 'timestampWrites'>,
+				loadOp: GPULoadOp = 'clear'
+			) {
 				return engine.meter.pass(encoder, {
 					...stamp,
 					colorAttachments: Array.map([paper, contour, details, range, dye], texture => ({
-						loadOp: 'clear' as const,
+						loadOp,
 						storeOp: 'store' as const,
 						view: texture.createView()
 					})),
 					depthStencilAttachment: {
 						depthClearValue: 1,
-						depthLoadOp: 'clear',
+						depthLoadOp: loadOp,
 						depthStoreOp: 'store',
 						view: depth.createView()
 					}
@@ -405,6 +415,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			},
 			group,
 			height,
+			opaque: depth,
 			width
 		}
 	}
@@ -419,6 +430,9 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			for (const item of [terrain, cards, curtain, atlas, strokes, clouds, nib.texture, tracks, edges]) item.destroy()
 		},
 		heels: environment.contacts,
+		light(encoder, stamp) {
+			return stream.props.shadow(encoder, stamp, close)
+		},
 		mirror(pass) {
 			pass.setBindGroup(1, bind)
 			if (close.cove) {
@@ -460,19 +474,33 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 				})
 			)
 			device.queue.writeBuffer(tracks, 0, environment.words)
-			const pass = page.begin(encoder, stamps.scene)
-			pass.setBindGroup(0, frame)
-			pass.setBindGroup(1, bind)
+			const split = stream.props.begin(encoder, page.opaque, stamps.cull)
+			const first = page.begin(encoder, stamps.scene)
+			first.setBindGroup(0, frame)
+			first.setBindGroup(1, bind)
 			// Seed only opaque surfaces. Moving cutouts still decide coverage in their paint draw.
 			if (close.cove) {
-				terrain.draw(pass, prepass.stone)
-				terrain.draw(pass, prepass.pool, asset.shore)
-				terrain.draw(pass, stone)
-				terrain.draw(pass, water, asset.shore)
-				curtain.draw(pass, falls)
-				cards.draw(pass, foliage)
+				terrain.draw(first, prepass.stone)
+				terrain.draw(first, prepass.pool, asset.shore)
+				terrain.draw(first, stone)
+				terrain.draw(first, water, asset.shore)
+				curtain.draw(first, falls)
+				if (!split) cards.draw(first, foliage)
 			}
-			stream.draw(pass, land)
+			stream.draw(first, land)
+			const scene = {pass: first}
+			if (split) {
+				first.end()
+				stream.props.retest(encoder, stamps.pyramid())
+				scene.pass = page.begin(encoder, stamps.late(), 'load')
+				scene.pass.setBindGroup(0, frame)
+				scene.pass.setBindGroup(1, bind)
+				scene.pass.setPipeline(land.propSolid)
+				stream.props.finish(scene.pass)
+				if (close.cove) cards.draw(scene.pass, foliage)
+			}
+			const pass: GPURenderPassEncoder = scene.pass
+			stream.foliage(pass, land)
 			pass.setPipeline(sky)
 			pass.draw(3)
 			if (close.cove) {

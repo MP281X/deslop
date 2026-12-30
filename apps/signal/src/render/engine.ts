@@ -13,6 +13,7 @@ import {Held, Meter} from './meter.ts'
 import type {Timer} from './meter.ts'
 import {FRAME, fillLight, projectMatrix} from './palette.ts'
 import {clipPool, poolBounds} from './pool.ts'
+import {Receivers} from './receivers.ts'
 import {Shader} from './shader.ts'
 
 import {f32, forRange} from '#rules/math.ts'
@@ -62,6 +63,10 @@ export type Journey = {readonly frame: Float32Array; readonly state: RenderState
 export type Landmark = {
 	readonly destroy: () => void
 	readonly heels: readonly Float32Array[]
+	readonly light: (
+		encoder: GPUCommandEncoder,
+		stamp: Pick<GPUComputePassDescriptor, 'timestampWrites'>
+	) => {readonly whole: boolean}
 	readonly mirror: (pass: GPURenderPassEncoder) => void
 	readonly paint: (pass: GPURenderPassEncoder, frame: Float32Array) => void
 	readonly prepare: (
@@ -71,6 +76,9 @@ export type Landmark = {
 		height: number,
 		stamps: {
 			readonly bloom: Option.Option<Pick<GPURenderPassDescriptor, 'timestampWrites'>>
+			readonly cull: Pick<GPUComputePassDescriptor, 'timestampWrites'>
+			readonly late: () => Pick<GPURenderPassDescriptor, 'timestampWrites'>
+			readonly pyramid: () => Pick<GPUComputePassDescriptor, 'timestampWrites'>
 			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
 		}
 	) => GPUTextureView
@@ -125,6 +133,7 @@ export type Engine = {
 	readonly device: GPUDevice
 	readonly draw: (options: DrawOptions) => boolean
 	readonly fence: () => number
+	readonly frameBuffer: GPUBuffer
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
 	readonly meter: Meter
@@ -443,6 +452,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const fallbackFence = MutableRef.make(0)
 	// Project the whole basin from a fixed origin. A camera orbit must not
 	// change which part of a board receives a shadow texel.
+	const receivers = new Receivers()
 	const drawing = {hour: -1, wasCut: false, x: 0, y: 0, z: 0}
 	return {
 		cast,
@@ -566,7 +576,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			frame[80] = cast.soles(contacts)
 			indexContacts(masks, contacts, f32(frame, 80), drawOptions.landmark.heels, drawOptions.time)
 			device.queue.writeBuffer(frameBuf, 0, frame)
-			if (refresh) {
+			if (refresh || !receivers.covers(eye, view, inverse, sink)) {
+				receivers.remember(eye, view, drawOptions.landmark.light(encoder, stampSpread(stampOf(clock, 'light'))))
 				const sun = meter.pass(encoder, {
 					colorAttachments: [],
 					depthStencilAttachment: depthView(shadow, {store: true}),
@@ -601,6 +612,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			}
 			const depth = drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
 				bloom: (paint.style ?? 1) > 0 ? Option.some(stampSpread(stampOf(clock, 'bloom'))) : Option.none(),
+				cull: stampSpread(stampOf(clock, 'cull')),
+				late: () => stampSpread(stampOf(clock, 'late')),
+				pyramid: () => stampSpread(stampOf(clock, 'pyramid')),
 				scene: stampSpread(stampOf(clock, 'scene'))
 			})
 			const swapView = context.getCurrentTexture().createView()
@@ -629,6 +643,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		},
 		fence: () =>
 			Option.match(clock, {onNone: () => MutableRef.incrementAndGet(fallbackFence), onSome: one => one.fence()}),
+		frameBuffer: frameBuf,
 		frameLayout: fullLayout,
 		glass: {depthFormat, format},
 		meter,
