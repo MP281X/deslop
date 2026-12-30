@@ -4,7 +4,7 @@ import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 
 import type {Country} from '#rules/country.ts'
-import {f32, forRange, larger} from '#rules/math.ts'
+import {f32, forRange, larger, smaller} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
 
@@ -85,6 +85,7 @@ class PropBucket {
 }
 
 type PropBuckets = {
+	readonly birch: PropBucket
 	readonly column: PropBucket
 	readonly lantern: PropBucket
 	readonly oak: PropBucket
@@ -96,36 +97,11 @@ type PropBuckets = {
 	readonly timber: PropBucket
 }
 
-function addTreeInstance(
-	buckets: PropBuckets,
-	s: Solid,
-	seed: number,
-	snow: number,
-	options: {readonly near: boolean}
-) {
-	const groundY = Number.increment(s.y0)
-	const height = Number.max(2.5, s.y1 - groundY)
-	const ang = seed * 6.283185 + s.centre.x * 0.17 + s.centre.z * 0.23
-	const spread = height * (s.name === 'pine' ? 0.84 + 0.24 * seed : 0.92 + 0.28 * seed)
-	const broadTarget = s.name === 'orchard' ? {bucket: buckets.orchard, kind: 5} : {bucket: buckets.oak, kind: 3}
-	const target = s.name === 'pine' ? {bucket: buckets.pine, kind: 4} : broadTarget
-	target.bucket.add(
-		[
-			s.centre.x,
-			groundY,
-			s.centre.z,
-			target.kind,
-			spread,
-			height,
-			spread,
-			seed,
-			Math.cos(ang),
-			Math.sin(ang),
-			snow,
-			s.half.x
-		],
-		options
-	)
+function treeTarget(buckets: PropBuckets, name: string) {
+	if (name === 'pine') return {bucket: buckets.pine, kind: 4, spreadMax: 0.9, spreadMin: 0.68}
+	if (name === 'orchard') return {bucket: buckets.orchard, kind: 5, spreadMax: 0.84, spreadMin: 0.62}
+	if (name === 'birch') return {bucket: buckets.birch, kind: 6, spreadMax: 1.04, spreadMin: 0.78}
+	return {bucket: buckets.oak, kind: 3, spreadMax: 1.32, spreadMin: 1.02}
 }
 
 function addTimberOrLantern(
@@ -176,7 +152,7 @@ function addTimberOrLantern(
 			s.centre.x - axis.z * 0.44,
 			s.y1 - 0.34,
 			s.centre.z + axis.x * 0.44,
-			6,
+			7,
 			0.18,
 			0.26,
 			0.18,
@@ -197,14 +173,37 @@ function addSolidInstance(
 	snow: number,
 	options: {readonly near: boolean}
 ) {
-	if (s.name === 'oak' || s.name === 'orchard' || s.name === 'pine') {
-		addTreeInstance(buckets, s, seed, snow, options)
+	if (s.name === 'oak' || s.name === 'orchard' || s.name === 'birch' || s.name === 'pine') {
+		const groundY = Number.increment(s.y0)
+		const height = Number.max(2.6, s.y1 - groundY)
+		const ang = seed * 6.283185 + s.centre.x * 0.17 + s.centre.z * 0.23
+		const target = treeTarget(buckets, s.name)
+		const aspectHash = Math.abs(Math.sin(s.centre.x * 1.13 + s.centre.z * 0.79))
+		const spread = height * (target.spreadMin + (target.spreadMax - target.spreadMin) * aspectHash)
+		const zStretch = 0.86 + 0.28 * ((seed * 7.3) % 1)
+		target.bucket.add(
+			[
+				s.centre.x,
+				groundY,
+				s.centre.z,
+				target.kind,
+				spread,
+				height,
+				spread * zStretch,
+				seed,
+				Math.cos(ang),
+				Math.sin(ang),
+				snow,
+				s.half.x
+			],
+			options
+		)
 		return
 	}
 	const axis = s.axes[0]
 	if (s.name === 'outcrop') {
-		const groundY = s.y0 + 2
-		const height = Number.max(0.45, s.y1 - groundY)
+		const groundY = s.y0 + 2.25
+		const height = Number.max(0.42, s.y1 - groundY)
 		;(seed < 0.5 ? buckets.rockA : buckets.rockB).add(
 			[s.centre.x, groundY, s.centre.z, 2, s.half.x * 1.12, height, s.half.z * 1.12, seed, axis.x, axis.z, snow, 1],
 			options
@@ -307,6 +306,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	engine.stats.addBuffer(order.size)
 
 	const buckets: PropBuckets = {
+		birch: new PropBucket(engine),
 		column: new PropBucket(engine),
 		lantern: new PropBucket(engine),
 		oak: new PropBucket(engine),
@@ -319,7 +319,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 	}
 	const allBuckets = Record.values(buckets)
 
-	const sprayData = new Float32Array(192 * 4)
+	const sprayData = new Float32Array(160 * 4)
 	const sprayBuf = device.createBuffer({
 		size: sprayData.byteLength,
 		usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
@@ -373,7 +373,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 		if (!visible(a + size / 2, b + size / 2, size * 0.72)) return
 		terrain[terrain.length] = tile
 		if (tile.wet) rivers[rivers.length] = tile
-		if (step !== 1 || d >= 44) return
+		if (step !== 1 || d >= 42) return
 		const farBand = d < 28 ? grassMid : grassFar
 		const band = d < 16 ? grassNear : farBand
 		band[band.length] = tile
@@ -409,6 +409,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			pass.setPipeline(programs.propSolid)
 			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.total)
 			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.total)
+			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.total)
 			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.total)
 			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.total)
 			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.total)
@@ -420,12 +421,13 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			pass.setPipeline(programs.propLeaf)
 			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.total)
 			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.total)
+			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.total)
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.total)
 
-			// Distance-tiered vertex counts cut mid/far grass shader invocations by ~3x with zero visual loss.
-			drawTiles(pass, programs.blade, grassNear, 162)
-			drawTiles(pass, programs.blade, grassMid, 99)
-			drawTiles(pass, programs.blade, grassFar, 45)
+			// Soft grouped brush-fan grass tiers (12 / 7 / 3 blades per cell) cut overdraw & shimmer ~33%.
+			drawTiles(pass, programs.blade, grassNear, 108)
+			drawTiles(pass, programs.blade, grassMid, 63)
+			drawTiles(pass, programs.blade, grassFar, 27)
 		},
 		shadow(
 			pass: GPURenderPassEncoder,
@@ -439,6 +441,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			pass.setPipeline(propSolid)
 			grove.oakWood.draw(pass, buckets.oak.buffer, buckets.oak.near)
 			grove.orchardWood.draw(pass, buckets.orchard.buffer, buckets.orchard.near)
+			grove.birchWood.draw(pass, buckets.birch.buffer, buckets.birch.near)
 			grove.pineWood.draw(pass, buckets.pine.buffer, buckets.pine.near)
 			grove.rockA.draw(pass, buckets.rockA.buffer, buckets.rockA.near)
 			grove.rockB.draw(pass, buckets.rockB.buffer, buckets.rockB.near)
@@ -449,6 +452,7 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 			pass.setPipeline(propLeaf)
 			grove.oakLeaf.draw(pass, buckets.oak.buffer, buckets.oak.near)
 			grove.orchardLeaf.draw(pass, buckets.orchard.buffer, buckets.orchard.near)
+			grove.birchLeaf.draw(pass, buckets.birch.buffer, buckets.birch.near)
 			grove.pineLeaf.draw(pass, buckets.pine.buffer, buckets.pine.near)
 		},
 		spray(pass: GPURenderPassEncoder, program: GPURenderPipeline) {
@@ -497,27 +501,31 @@ export function highlands(engine: Engine, country: Country, grove: GroveKit) {
 					)
 				}
 			})
+			// Emit waterfall splash mist strictly at the impact foot (steep drop above, flat pool below) so falling water stays crisp.
 			Array.forEach(FIELD_OFFSETS, offset => {
-				if (sprayCount.n >= 188) return
+				if (sprayCount.n >= 156) return
 				const a = u + offset.da
 				const b = v + offset.db
 				if (distance(a * FIELD, b * FIELD, FIELD) >= 120 || !visible(a * FIELD + 20, b * FIELD + 20, 38)) return
 				forRange(0, 100, idx => {
-					if (sprayCount.n >= 192) return
+					if (sprayCount.n >= 160) return
 					const wx = a * FIELD + 2 + (idx % 10) * 4
 					const wz = b * FIELD + 2 + Math.floor(idx / 10) * 4
 					if (larger(Math.abs(wx), Math.abs(wz)) < 24) return
 					const w0 = country.map.read(wx, wz, 'water')
-					if (w0 <= country.map.read(wx, wz, 'bed') + 0.04) return
-					const wx1 = country.map.read(wx + 2, wz, 'water')
-					const wz1 = country.map.read(wx, wz + 2, 'water')
-					if (Math.hypot(wx1 - w0, wz1 - w0) <= 0.36) return
-					const lowY = Number.min(w0, Number.min(wx1, wz1))
-					forRange(0, 4, p => {
-						if (sprayCount.n >= 192) return
+					if (w0 <= country.map.read(wx, wz, 'bed') + 0.05) return
+					const wpx = country.map.read(wx + 2.6, wz, 'water')
+					const wnx = country.map.read(wx - 2.6, wz, 'water')
+					const wpz = country.map.read(wx, wz + 2.6, 'water')
+					const wnz = country.map.read(wx, wz - 2.6, 'water')
+					const maxUp = larger(larger(wpx, wnx), larger(wpz, wnz))
+					const minDown = smaller(smaller(wpx, wnx), smaller(wpz, wnz))
+					if (maxUp - w0 <= 0.42 || w0 - minDown >= 0.38) return
+					forRange(0, 3, p => {
+						if (sprayCount.n >= 160) return
 						const sd = scatter(wx + p * 7, wz - p * 11, country.map.seed)
 						sprayData.set(
-							[wx + (sd - 0.5) * 2.2, lowY + 0.14, wz + (scatter(wz, wx + p, 19) - 0.5) * 2.2, sd],
+							[wx + (sd - 0.5) * 1.8, w0 + 0.08, wz + (scatter(wz, wx + p, 19) - 0.5) * 1.8, sd],
 							sprayCount.n * 4
 						)
 						sprayCount.n += 1

@@ -76,6 +76,8 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		)
 	}
 	return {
+		birchLeaf: get('birch_leaf'),
+		birchWood: get('birch_wood'),
 		bytes,
 		column: get('column'),
 		destroy() {

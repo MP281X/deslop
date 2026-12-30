@@ -502,18 +502,19 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let band=drift*4.68+.37*ripple.g+.27*swell.b+.64*flow;
  let spacing=max(.01,length(vec2f(dpdx(band),dpdy(band))));
  let bridge=1.-smoothstep(.21,1.04,radius+.31*swell.r);
- let weight=bridge*mix(.68,1.,mirror.a);
+ let shoreTone=.24*(1.-smoothstep(0.,1.5,-i.w.y));
+ let weight=max(bridge*mix(.72,1.,mirror.a),max(mirror.a*.64,shoreTone));
  var reflection=0.;
  if(weight>0. && spacing<.96){
   let seed=fract(floor(band)*.618);
   let dry=smoothstep(-.29,.21,ripple.r+.67*hair.b);
   let patches=noise4(vec2f(q.x*3.1+flow*.18,floor(band)*17.));
-  let short=smoothstep(.36,.79,patches.g+.12*dry+.22*hair.g);
+  let short=smoothstep(.30,.76,patches.g+.14*dry+.22*hair.g);
   let lifted=fract(band)-.5+.25*(seed-.5)+.095*hair.r;
-  let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.51+1.17*mirror.a);
-  reflection=slat*.84*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
+  let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.54+1.15*mirror.a);
+  reflection=slat*.86*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
  }
- let paper=PAPER*(1.-.065*foot-.065*weight-.018*mirror.a-.19*select(0.,1.,koi));
+ let paper=PAPER*(1.-.08*foot-.075*weight-.035*mirror.a-.19*select(0.,1.,koi));
  let glint=smoothstep(.39,.57,swellColour.x+.48*swellColour.y+.52*wave.y)*smoothstep(-.23,.12,ripple.r);
  let washout=stitch(body+vec3f(.32,.27,.15)*glint,mix(paper,GRAPHITE,max(reflection,wake*.53)),w);
  return finishPaint(washout,w,vec3f(0.));

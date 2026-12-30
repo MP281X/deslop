@@ -135,13 +135,24 @@ function crossing(land: Watershed, x: number, z: number, seed: number) {
 	)
 }
 
+function terrainSlope(land: Watershed, u: number, v: number) {
+	return (
+		Math.hypot(
+			land.read(u + 1.5, v, 'bed') - land.read(u - 1.5, v, 'bed'),
+			land.read(u, v + 1.5, 'bed') - land.read(u, v - 1.5, 'bed')
+		) / 3
+	)
+}
+
 function makeStoneFeature(
+	land: Watershed,
 	spot: {readonly seed: number; readonly u: number; readonly v: number; readonly y: number},
 	options: {readonly snow: number; readonly stream: boolean; readonly variant: number}
 ) {
-	const h = options.stream ? 0.45 + options.variant * 0.72 : 0.48 + options.variant * (1.15 + 1.55 * options.snow)
-	const hx = options.stream ? 0.62 + options.variant * 0.75 : 0.88 + options.variant * 1.25
-	const hz = options.stream ? 0.56 + 0.52 * spot.seed : 0.78 + 0.8 * spot.seed
+	if (!options.stream && terrainSlope(land, spot.u, spot.v) > 0.44) return Option.none()
+	const h = options.stream ? 0.44 + options.variant * 0.68 : 0.46 + options.variant * (1.05 + 1.35 * options.snow)
+	const hx = options.stream ? 0.64 + options.variant * 0.72 : 0.86 + options.variant * 1.18
+	const hz = options.stream ? 0.56 + 0.5 * spot.seed : 0.76 + 0.76 * spot.seed
 	return Option.some({
 		seed: options.variant,
 		solid: makeBox({
@@ -150,11 +161,19 @@ function makeStoneFeature(
 			hz,
 			name: 'outcrop',
 			x: spot.u,
-			y0: spot.y - 2,
+			y0: spot.y - 2.6,
 			y1: spot.y + h,
 			z: spot.v
 		})
 	})
+}
+
+function treeSpecies(spot: {readonly grove: number; readonly y: number}, variant: number) {
+	if (spot.y > 30 + spot.grove * 14) return {h: 6.8 + variant * 6.8, name: 'pine', r: 0.18 + variant * 0.22}
+	const roll = (variant * 3.7 + spot.grove * 1.3) % 1
+	if (roll < 0.36) return {h: 5.2 + variant * 4.6, name: 'oak', r: 0.18 + variant * 0.22}
+	if (roll < 0.68) return {h: 5.8 + variant * 4.8, name: 'orchard', r: 0.18 + variant * 0.22}
+	return {h: 3.8 + variant * 3.8, name: 'birch', r: 0.14 + variant * 0.2}
 }
 
 function makeTreeFeature(
@@ -162,27 +181,16 @@ function makeTreeFeature(
 	spot: {readonly grove: number; readonly u: number; readonly v: number; readonly y: number},
 	variant: number
 ) {
-	if (
-		Math.hypot(
-			land.read(spot.u + 1.5, spot.v, 'bed') - land.read(spot.u - 1.5, spot.v, 'bed'),
-			land.read(spot.u, spot.v + 1.5, 'bed') - land.read(spot.u, spot.v - 1.5, 'bed')
-		) /
-			3 >
-		0.62
-	) {
-		return Option.none()
-	}
-	const pine = spot.y > 30 + spot.grove * 14
-	const h = pine ? 6.8 + variant * 6.4 : 4.4 + variant * 4
-	const broad = spot.grove > 0.32 ? 'orchard' : 'oak'
+	if (terrainSlope(land, spot.u, spot.v) > 0.5) return Option.none()
+	const tree = treeSpecies(spot, variant)
 	return Option.some({
 		seed: variant,
 		solid: makePost({
-			name: pine ? 'pine' : broad,
-			r: 0.16 + variant * 0.24,
+			name: tree.name,
+			r: tree.r,
 			x: spot.u,
 			y0: Number.decrement(spot.y),
-			y1: spot.y + h,
+			y1: spot.y + tree.h,
 			z: spot.v
 		})
 	})
@@ -198,15 +206,18 @@ function floraOrStone(
 	const grove = land.read(spot.u, spot.v, 'grove')
 	const snow = land.read(spot.u, spot.v, 'snow')
 	if (y < wet + 0.06) {
-		if (wet > y + 0.04 && wet - y < 0.95 && rolls.roll < 0.16) {
-			return makeStoneFeature({...spot, y}, {snow, stream: true, variant: rolls.variant})
+		if (wet > y + 0.04 && wet - y < 0.78 && rolls.roll < 0.16) {
+			return makeStoneFeature(land, {...spot, y}, {snow, stream: true, variant: rolls.variant})
 		}
 		return Option.none()
 	}
-	if (rolls.roll < 0.072 + snow * 0.077) {
-		return makeStoneFeature({...spot, y}, {snow, stream: false, variant: rolls.variant})
+	if (rolls.roll < 0.064 + snow * 0.062) {
+		return makeStoneFeature(land, {...spot, y}, {snow, stream: false, variant: rolls.variant})
 	}
-	if (rolls.roll > 0.21 + grove * 0.78 - snow * 0.48) return Option.none()
+	// Cluster trees into organic groves with open sunlit glades and negative space between copses.
+	const clump = 0.5 + 0.5 * exactSin(spot.u * 0.047 + spot.v * 0.019) * exactCos(spot.v * 0.043 - spot.u * 0.017)
+	const density = 0.08 + grove * 0.82 * (0.42 + 0.85 * clump) - snow * 0.52
+	if (rolls.roll > density) return Option.none()
 	return makeTreeFeature(land, {grove, u: spot.u, v: spot.v, y}, rolls.variant)
 }
 
@@ -255,26 +266,29 @@ function field(land: Watershed, i: number, j: number) {
 				})
 			: Option.none<Encounter>()
 	const ruins =
-		clearSite && pick(5) < 0.44
-			? Array.makeBy(Math.floor(3 + seed * 6), k => {
+		clearSite && pick(5) < 0.44 && terrainSlope(land, cx, cz) <= 0.42
+			? Array.flatMap(Array.range(0, Math.floor(2 + seed * 6)), k => {
 					const angle = seed * 6 + k * (0.42 + 0.18 * seed)
 					const u = cx + 6 * exactCos(angle)
 					const v = cz + 6 * exactSin(angle)
+					if (terrainSlope(land, u, v) > 0.44) return Array.empty<Feature>()
 					const base = land.read(u, v, 'bed')
 					const tall = seed > 0.43
-					return {
-						seed: pick(80 + k),
-						solid: makeBox({
-							a: angle,
-							hx: 0.47,
-							hz: tall ? 0.51 : 1.04,
-							name: tall ? 'column' : 'ruin',
-							x: u,
-							y0: base - 1.6,
-							y1: base + 1.4 + pick(k + 90) * 5,
-							z: v
-						})
-					}
+					return [
+						{
+							seed: pick(80 + k),
+							solid: makeBox({
+								a: angle,
+								hx: 0.47,
+								hz: tall ? 0.51 : 1.04,
+								name: tall ? 'column' : 'ruin',
+								x: u,
+								y0: base - 2.2,
+								y1: base + 1.4 + pick(k + 90) * 5,
+								z: v
+							})
+						}
+					]
 				})
 			: Array.empty<Feature>()
 	const features = [...bridges, ...ruins]
