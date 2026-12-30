@@ -1,5 +1,7 @@
 // Decodes the Blender-authored procedural world kit (grove.bin) into GPU buffers.
-import {Array, Effect, Function, MutableHashMap, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, Option, Schema, pipe} from 'effect'
+
+import {Held} from './meter.ts'
 
 import {shape} from '#paint/outdoors.ts'
 import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from '#rules/glb.ts'
@@ -17,10 +19,9 @@ type GrovePart = {
 	readonly count: number
 	readonly destroy: () => void
 	readonly draw: (pass: GPURenderPassEncoder, instances: GPUBuffer, instanceCount: number, first: number) => void
-	readonly size: number
 }
 
-const EMPTY_PART: GrovePart = {count: 0, destroy: Function.constVoid, draw: Function.constVoid, size: 0}
+const EMPTY_PART: GrovePart = {count: 0, destroy: Function.constVoid, draw: Function.constVoid}
 
 export type GroveMeshData = {
 	readonly count: number
@@ -47,8 +48,8 @@ export const readGrove = Effect.fn('Grove.readGrove')(function* (bytes: ArrayBuf
 export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) {
 	const uploaded = MutableHashMap.empty<string, GrovePart>()
 	const all = Array.map(parts, part => {
-		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX)
-		const indices = shape(device, part.indices, GPUBufferUsage.INDEX)
+		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Prop)
+		const indices = shape(device, part.indices, GPUBufferUsage.INDEX, Held.Prop)
 		const built: GrovePart = {
 			count: part.count,
 			destroy() {
@@ -61,13 +62,11 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 				pass.setVertexBuffer(1, instances)
 				pass.setIndexBuffer(indices, 'uint16')
 				pass.drawIndexed(part.count, instanceCount, 0, 0, first)
-			},
-			size: vertices.size + indices.size
+			}
 		}
 		MutableHashMap.set(uploaded, part.name, built)
 		return built
 	})
-	const bytes = Number.sumAll(Array.map(all, Struct.get('size')))
 	function get(name: string) {
 		return pipe(
 			uploaded,
@@ -83,7 +82,6 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		bed: get('bed'),
 		birchLeaf: get('birch_leaf'),
 		birchWood: get('birch_wood'),
-		bytes,
 		chalet: get('chalet'),
 		column: get('column'),
 		destroy() {

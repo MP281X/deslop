@@ -6,6 +6,7 @@ import type {Pen} from './pen.ts'
 import type {Standing} from '#hands/subject.ts'
 import {SKIN_BUFFERS} from '#render/cast.ts'
 import type {Engine} from '#render/engine.ts'
+import {Held} from '#render/meter.ts'
 // Reuse the figure already skinned in this picture. The liquid silhouette
 // still needs its skin when it has left the painted and shadow passes.
 import type {Shader} from '#render/shader.ts'
@@ -146,7 +147,11 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Sh
 		concurrency: 'unbounded'
 	})
 	const words = new Float32Array(PRINTS * 64)
-	const buffer = device.createBuffer({size: words.byteLength, usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST})
+	const buffer = device.createBuffer({
+		label: Held.Effect,
+		size: words.byteLength,
+		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
+	})
 	const uniforms = device.createBindGroup({entries: [{binding: 0, resource: {buffer, size: 64}}], layout: group})
 	return (pass: GPURenderPassEncoder) => {
 		if (Array.isArrayEmpty(prints.list)) return

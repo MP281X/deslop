@@ -2,7 +2,9 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Number, Option} from 'effect'
 
-import {GpuPass, decodeChipBatch} from './chip-clock.ts'
+import {GPU_PASSES, PASS_ORDER, decodeChipBatch, eachPass} from './chip-clock.ts'
+import type {GpuPass} from './chip-clock.ts'
+import {textureBytes} from './meter.ts'
 
 import {Bench, topPass} from '#dev/bench.ts'
 import type {Result} from '#dev/bench.ts'
@@ -10,6 +12,8 @@ import {forRange} from '#rules/math.ts'
 import {Word} from '#rules/wire.ts'
 import {cadence} from '#stage/cadence.ts'
 import {computeCanvasSize, stepAdaptiveScale} from '#stage/play.ts'
+import {deedsOf} from '#stage/player.ts'
+import {passStats} from '#stage/watch.ts'
 
 function writeTimestampNs(words: Uint32Array, queryIndex: number, ns: number) {
 	const hi = Math.floor(ns / 2 ** 32)
@@ -19,50 +23,74 @@ function writeTimestampNs(words: Uint32Array, queryIndex: number, ns: number) {
 
 describe('hardware timestamp decoding', () => {
 	it('decodes per-pass buckets and skips unwritten passes across 64-bit timestamps', () => {
-		const queriesPerPicture = 7 * 2
+		const queriesPerPicture = GPU_PASSES.length * 2
 		const words = new Uint32Array(2 * queriesPerPicture * 2)
 		const masks = new Uint32Array(2)
-
-		// Picture 0: SunShade (1.5 ms), Skin (0.5 ms), Mirror (0.8 ms), Main (1.4 ms), scene (1.6 ms), bloom (0.2 ms)
-		// Base timestamp above 2^32 ns (~5 s) to exercise 64-bit split arithmetic.
+		// Above 2^32 ns (~4.3 s) to exercise 64-bit split arithmetic.
 		const baseNs = 5_000_000_000
-		const entries: readonly (readonly [number, number, number])[] = [
-			[GpuPass.SunShade, baseNs, baseNs + 1_500_000],
-			[GpuPass.Skin, baseNs + 1_600_000, baseNs + 2_100_000],
-			[GpuPass.Mirror, baseNs + 2_100_000, baseNs + 2_900_000],
-			[GpuPass.LagoonScene, baseNs + 3_000_000, baseNs + 4_600_000],
-			[GpuPass.LagoonBloom, baseNs + 4_600_000, baseNs + 4_800_000],
-			[GpuPass.Main, baseNs + 4_800_000, baseNs + 6_200_000]
-		]
-		for (const entry of entries) {
-			const passId = entry[0]
-			masks[0] = (masks[0] ?? 0) + 2 ** passId
-			writeTimestampNs(words, passId * 2, entry[1])
-			writeTimestampNs(words, Number.increment(passId * 2), entry[2])
+		function write(picture: number, name: GpuPass, from: number, to: number) {
+			const pass = PASS_ORDER[name]
+			const at = picture * queriesPerPicture + pass * 2
+			writeTimestampNs(words, at, baseNs + from * 1e6)
+			writeTimestampNs(words, Number.increment(at), baseNs + to * 1e6)
+			return 2 ** pass
 		}
-		// Write garbage into an unmarked pass (MovingShadow) to prove mask filtering ignores stale slots.
-		writeTimestampNs(words, GpuPass.MovingShadow * 2, baseNs)
-		writeTimestampNs(words, Number.increment(GpuPass.MovingShadow * 2), baseNs + 99_000_000)
-
-		// Picture 1: two passes in the same shadow bucket (SunShade 0.7 ms + MovingShadow 0.3 ms)
-		const p1Base = queriesPerPicture
-		masks[1] = 2 ** GpuPass.SunShade + 2 ** GpuPass.MovingShadow
-		writeTimestampNs(words, p1Base + GpuPass.SunShade * 2, baseNs + 20_000_000)
-		writeTimestampNs(words, Number.increment(p1Base + GpuPass.SunShade * 2), baseNs + 20_700_000)
-		writeTimestampNs(words, p1Base + GpuPass.MovingShadow * 2, baseNs + 20_700_000)
-		writeTimestampNs(words, Number.increment(p1Base + GpuPass.MovingShadow * 2), baseNs + 21_000_000)
+		masks[0] = Number.sumAll([
+			write(0, 'staticShadow', 0, 1.5),
+			write(0, 'skin', 1.6, 2.1),
+			write(0, 'reflection', 2.1, 2.9),
+			write(0, 'scene', 3, 4.6),
+			write(0, 'bloom', 4.6, 4.8),
+			write(0, 'impression', 4.8, 6.2)
+		])
+		// Left over from an earlier picture: not in this one's mask.
+		write(0, 'movingShadow', 0, 99)
+		masks[1] = write(1, 'staticShadow', 20, 20.7) + write(1, 'movingShadow', 20.7, 21)
 
 		const batch = decodeChipBatch(words, masks, 2)
-		assert.closeTo(batch.passes.shadow[0] ?? 0, 1.5, 0.001)
-		assert.closeTo(batch.passes.probes[0] ?? 0, 0.5, 0.001)
-		assert.closeTo(batch.passes.reflection[0] ?? 0, 0.8, 0.001)
-		assert.closeTo(batch.passes.main[0] ?? 0, 3, 0.001)
-		assert.closeTo(batch.passes.post[0] ?? 0, 0.2, 0.001)
+		const first = {
+			bloom: 0.2,
+			impression: 1.4,
+			movingShadow: -1,
+			reflection: 0.8,
+			scene: 1.6,
+			skin: 0.5,
+			staticShadow: 1.5
+		}
+		for (const name of GPU_PASSES) assert.closeTo(batch.passes[name][0] ?? 0, first[name], 0.001)
 		assert.closeTo((batch.frame[1] ?? 0) - (batch.frame[0] ?? 0), 6.2, 0.001)
 
-		assert.closeTo(batch.passes.shadow[1] ?? 0, 1, 0.001)
-		assert.strictEqual(batch.passes.main[1], 0)
+		assert.closeTo(batch.passes.staticShadow[1] ?? 0, 0.7, 0.001)
+		assert.closeTo(batch.passes.movingShadow[1] ?? 0, 0.3, 0.001)
+		assert.strictEqual(batch.passes.scene[1], -1)
 		assert.closeTo((batch.frame[3] ?? 0) - (batch.frame[2] ?? 0), 1, 0.001)
+	})
+
+	it('measures a pass over the pictures that ran it, against a 120 Hz picture', () => {
+		assert.deepStrictEqual(passStats(Float64Array.of(10, 2, 4)), {budget: 1.2, count: 3, mean: 5.33, p50: 4, p99: 10})
+		assert.deepStrictEqual(passStats(new Float64Array()), {budget: -1, count: 0, mean: -1, p50: -1, p99: -1})
+	})
+})
+
+describe('what a picture asks of the graphics chip', () => {
+	it('sizes textures by their format, levels and samples', () => {
+		const flat = {height: 8, mipLevelCount: 1, sampleCount: 1, width: 8}
+		assert.strictEqual(textureBytes({...flat, format: 'rgba8unorm', mipLevelCount: 2}), 8 * 8 * 4 + 4 * 4 * 4)
+		assert.strictEqual(textureBytes({...flat, format: 'depth24plus', sampleCount: 4}), 8 * 8 * 4 * 4)
+		assert.strictEqual(textureBytes({...flat, format: 'depth16unorm'}), 128)
+		// Never less than one block of 4 × 4 texels.
+		assert.strictEqual(textureBytes({...flat, format: 'astc-4x4-unorm', mipLevelCount: 3}), 64 + 16 + 16)
+	})
+
+	it('counts only what the player himself did', () => {
+		const events = [
+			{n: 'dash', source: 2, target: 4},
+			{n: 'dash', source: 1, target: 4},
+			{n: 'hook', source: 2, target: -1},
+			{n: 'parry', source: 40, target: 2},
+			{n: 'parry', source: 2, target: 40}
+		]
+		assert.deepStrictEqual(deedsOf(events, 2), {dashes: 1, grapples: 1, parries: 1})
 	})
 })
 
@@ -185,7 +213,13 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 				visits[visits.length] = i
 			}
 		})
-		const cost = {graphics: 2, sound: {nodes: 2, voices: 1}, work: 1}
+		const cost = {
+			figures: {draws: 7},
+			graphics: 2,
+			memory: {'memory.terrain': 3},
+			sound: {nodes: 2, voices: 1},
+			work: 1
+		}
 		bench.step(0)
 		assert.isUndefined(bench.submit(cost))
 		bench.step(1000)
@@ -206,13 +240,7 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 				count: 1,
 				epoch,
 				frame: Float64Array.of(10, epoch === 1 ? 90 : 14),
-				passes: {
-					main: Float64Array.of(3),
-					post: Float64Array.of(1),
-					probes: Float64Array.of(0),
-					reflection: Float64Array.of(0),
-					shadow: Float64Array.of(0)
-				}
+				passes: eachPass(name => Float64Array.of(name === 'scene' ? 3 : -1))
 			})
 		}
 		bench.submit(cost)?.(4620)
@@ -229,6 +257,8 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.strictEqual(second.graphics, 4)
 		assert.strictEqual(second.pictures, 1)
 		assert.strictEqual(all.slowest, 2480)
-		assert.isTrue(Option.exists(topPass(second.passes), best => best.name === 'MAIN'))
+		assert.isTrue(Option.exists(topPass(second.passes), best => best.name === 'SCENE'))
+		assert.strictEqual(second.figures['draws.p50'], 7)
+		assert.strictEqual(second.figures['memory.terrain'], 3)
 	})
 })

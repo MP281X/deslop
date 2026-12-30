@@ -1,6 +1,7 @@
 import {Array, Effect, Number, Option} from 'effect'
 
 import type {GlassPassInfo} from '#render/engine.ts'
+import {Held} from '#render/meter.ts'
 // What lies over the picture is drawn by brushes: one program, one buffer of its strokes, and a few numbers they share.
 import {Shader} from '#render/shader.ts'
 
@@ -38,6 +39,7 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 		const size = [source.width, source.height]
 		const texture = options.device.createTexture({
 			format: 'rgba8unorm',
+			label: Held.Effect,
 			size,
 			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
 		})
@@ -57,10 +59,12 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 		]
 	})
 	const shared = options.device.createBuffer({
+		label: Held.Effect,
 		size: options.shared * 4,
 		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
 	})
 	const strip = options.device.createBuffer({
+		label: Held.Effect,
 		size: options.room * 4,
 		usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
 	})

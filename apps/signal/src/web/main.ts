@@ -55,7 +55,7 @@ Effect.gen(function* () {
 						Effect.catchCause(cause => {
 							attempts.current = Number.increment(attempts.current)
 							friends.current = Option.none()
-							watch.lobbyRetry('transport_failed', attempts.current)
+							watch.lobbyRetry('transport_failed')
 							opening.recovering({full: false, line: true, lost: true})
 							const delayMs = Number.min(4000, 500 * 2 ** Number.min(3, Number.decrement(attempts.current)))
 							return Effect.logWarning('Friends transport failed, retrying', Cause.pretty(cause)).pipe(

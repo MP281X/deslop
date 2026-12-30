@@ -5,7 +5,7 @@ import {Number} from 'effect'
 
 import {larger} from '#rules/math.ts'
 
-const BUDGET = 1000 / 120
+export const BUDGET = 1000 / 120
 
 export function cadence(gaps: readonly number[] | Float64Array, tails: readonly number[] = []) {
 	const total = {missed120: 0, ms: 0, overBudget120: 0, slowest: 0}

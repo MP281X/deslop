@@ -488,6 +488,10 @@ function addressedCell(value: number, index: number) {
 	return low + residue(index - low)
 }
 
+function fieldPlace(i: number, j: number) {
+	return ((Math.imul(i, 37) + j) % 1024) + 1024
+}
+
 export class Country {
 	readonly map: Watershed
 
@@ -496,13 +500,17 @@ export class Country {
 		this.map = new Watershed(seed, shore)
 	}
 	field(i: number, j: number) {
-		const key = ((Math.imul(i, 37) + j) % 1024) + 1024
-		const found = this.fields[key]
-		if (found?.i === i && found.j === j) return found
+		const found = this.surveyed(i, j)
+		if (Predicate.isNotUndefined(found)) return found
 		const cell = field(this.map, i, j, this.map.roads.field(i, j))
 		const fresh = {...cell, holds: holds(this.map, cell)}
-		this.fields[key] = fresh
+		this.fields[fieldPlace(i, j)] = fresh
 		return fresh
+	}
+	// Only what somebody has already been near. Asking surveys nothing.
+	surveyed(i: number, j: number) {
+		const found = this.fields[fieldPlace(i, j)]
+		return found?.i === i && found.j === j ? found : undefined
 	}
 	// The wire carries one byte. Absolute field residues (rather than
 	// discovery order) keep the target stable across a border and replay.

@@ -1,3 +1,4 @@
+import {Held} from './meter.ts'
 import {makeNoiseTextureData} from './palette.ts'
 
 import {forRange} from '#rules/math.ts'
@@ -15,11 +16,11 @@ export function brushwork(device: GPUDevice, parcel: ArrayBuffer) {
 	})
 	const texture = device.createTexture({
 		format: 'rgba8unorm',
+		label: Held.Atlas,
 		mipLevelCount: 11,
 		size: [side, side],
 		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
 	})
-	const memory = {bytes: 0}
 	forRange(0, texture.mipLevelCount, mipLevel => {
 		const width = side / 2 ** mipLevel
 		if (mipLevel > 0) {
@@ -34,8 +35,7 @@ export function brushwork(device: GPUDevice, parcel: ArrayBuffer) {
 			})
 		}
 		device.queue.writeTexture({mipLevel, texture}, pixels, {bytesPerRow: width * 4}, [width, width])
-		memory.bytes += width * width * 4
 	})
 	// The remaining WebP holds sixteen cutouts: shade, pen, petals, coverage.
-	return {atlas: new Blob([new Uint8Array(parcel, cells)]), bytes: memory.bytes, texture}
+	return {atlas: new Blob([new Uint8Array(parcel, cells)]), texture}
 }

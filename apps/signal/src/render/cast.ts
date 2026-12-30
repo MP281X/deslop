@@ -71,8 +71,6 @@ export type ActorPose = {
 export type CastRenderer = {
 	// From now on bodies of this kind can be shown.
 	readonly add: (asset: FigureAsset) => void
-	readonly bufferBytes: () => number
-	readonly bytes: () => number
 	readonly compute: (pass: GPUComputePassEncoder, view: CastView) => void
 	readonly destroy: () => void
 	readonly draw: (pass: GPURenderPassEncoder) => void
@@ -85,7 +83,6 @@ export type CastRenderer = {
 	readonly slim: (look: Look, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array, far: Uint8Array) => void
 	// Both feet of every nearby fighter, after the same cull as the shadow pass.
 	readonly soles: (out: Float32Array) => number
-	readonly textureBytes: () => number
 	readonly warm: Effect.Effect<void>
 	readonly write: (nth: number, look: Look, pose: ActorPose) => void
 }
@@ -398,8 +395,6 @@ ${shadowShader}`
 			MutableHashMap.set(models, asset.look, new FigureModel(store, asset))
 			dress(asset.look)
 		},
-		bufferBytes: () => store.bufferBytes.current,
-		bytes: () => store.bytes.current,
 		compute(pass, view) {
 			pass.setPipeline(pSkin)
 			for (const slot of list) if (slot.on) slot.focus(view)
@@ -507,7 +502,6 @@ ${shadowShader}`
 			}
 			return used.feet
 		},
-		textureBytes: () => store.textureBytes.current,
 		warm,
 		write(nth, look, pose) {
 			pipe(

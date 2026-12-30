@@ -7,6 +7,7 @@ import {Surface} from './surface.ts'
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
 import type {Terrain} from '#render/faces.ts'
+import {Held} from '#render/meter.ts'
 // Fixed slots for street marks. Only a change to the live set rebuilds
 // the index stream; the whole street takes one draw, even with 24 marks.
 import {Shader} from '#render/shader.ts'
@@ -154,14 +155,17 @@ export const makeGround = Effect.fnUntraced(function* (engine: Engine, marks: Gr
 		})
 	)
 	const vertices = device.createBuffer({
+		label: Held.Effect,
 		size: marks.press.vertices.byteLength,
 		usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
 	})
 	const indices = device.createBuffer({
+		label: Held.Effect,
 		size: marks.indices.byteLength,
 		usage: GPUBufferUsage.INDEX + GPUBufferUsage.COPY_DST
 	})
 	const buffer = device.createBuffer({
+		label: Held.Effect,
 		size: marks.words.byteLength,
 		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
 	})
