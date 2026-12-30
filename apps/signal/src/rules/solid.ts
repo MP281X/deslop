@@ -78,7 +78,7 @@ function halfHull(points: readonly Vec[]) {
 	)
 }
 
-export type Placed = {
+export type PlacedOptions = {
 	readonly axes: readonly [Vec, Vec, Vec]
 	readonly centre: Vec
 	readonly half: Vec
@@ -86,6 +86,7 @@ export type Placed = {
 	readonly name: string
 	readonly prop: boolean
 	readonly radius: number
+	readonly rim?: readonly Vec[]
 	readonly stand: boolean
 }
 
@@ -106,6 +107,7 @@ export class Solid {
 	readonly moves: boolean
 	readonly name: string
 	readonly outline: readonly Edge[]
+	readonly polygon: boolean
 	readonly prop: boolean
 	readonly radius: number
 	readonly stand: boolean
@@ -116,9 +118,10 @@ export class Solid {
 	z0: number
 	z1: number
 
-	constructor(placed: Placed, bounds = Option.none<Bounds>()) {
+	constructor(placed: PlacedOptions, bounds = Option.none<Bounds>()) {
 		const [right, up, front] = placed.axes
 		this.axes = placed.axes
+		this.polygon = Predicate.isNotUndefined(placed.rim)
 		this.centre = placed.centre
 		this.half = placed.half
 		this.moves = placed.moves
@@ -141,6 +144,23 @@ export class Solid {
 			this.z0 = box.z0
 			this.z1 = box.z1
 			this.outline = []
+			return
+		}
+		if (Predicate.isNotUndefined(placed.rim)) {
+			const rim = placed.rim
+			this.x0 = Infinity
+			this.z0 = Infinity
+			this.x1 = -Infinity
+			this.z1 = -Infinity
+			this.y0 = this.centre.y - this.half.y
+			this.y1 = this.centre.y + this.half.y
+			this.outline = Array.map(rim, (point, k) => {
+				this.x0 = smaller(this.x0, point.x)
+				this.x1 = larger(this.x1, point.x)
+				this.z0 = smaller(this.z0, point.z)
+				this.z1 = larger(this.z1, point.z)
+				return new Edge(point, rim[Number.increment(k) % rim.length] ?? point)
+			})
 			return
 		}
 		const corners = Array.flatMap(SIDES, x =>
@@ -195,6 +215,7 @@ export class Solid {
 	}
 
 	covers(x: number, z: number) {
+		if (this.polygon) return Array.every(this.outline, edge => edge.out(x, z) <= 1e-8)
 		const [right, , front] = this.axes
 		const dx = x - this.centre.x
 		const dz = z - this.centre.z
@@ -250,6 +271,7 @@ export class Solid {
 		const py = y - this.centre.y
 		const pz = z - this.centre.z
 		if (this.radius > 0) return this.gapToPost(px, py, pz, way)
+		if (this.polygon) return this.gapToBed(x, py, z, way)
 		const right = this.axes[0]
 		const up = this.axes[1]
 		const front = this.axes[2]
@@ -279,6 +301,15 @@ export class Solid {
 			p * right.y + q * up.y + r * front.y,
 			p * right.z + q * up.z + r * front.z
 		)
+	}
+
+	private gapToBed(x: number, py: number, z: number, way: Way) {
+		this.away(x, z, way)
+		const vertical = Math.abs(py) - this.half.y
+		const sign = py < 0 ? -1 : 1
+		if (vertical <= 0 || way.d <= 0) return way.d >= vertical ? way : way.put(vertical, 0, sign, 0)
+		const d = exactHypot(way.d, vertical)
+		return way.put(d, (way.x * way.d) / d, (sign * vertical) / d, (way.z * way.d) / d)
 	}
 
 	private gapToPost(x: number, y: number, z: number, way: Way) {
@@ -312,12 +343,33 @@ export class Cut {
 		const right = solid.axes[0]
 		const up = solid.axes[1]
 		const front = solid.axes[2]
+		if (solid.polygon) return this.throughBed(solid, a, b, grow)
 		if (solid.radius > 0) return this.round(solid.radius + grow) && this.slab(up, solid.half.y + grow)
 		return (
 			this.slab(right, solid.half.x + grow) &&
 			this.slab(up, solid.half.y + grow) &&
 			this.slab(front, solid.half.z + grow)
 		)
+	}
+
+	private throughBed(solid: Solid, a: Vec, b: Vec, grow: number) {
+		if (!this.slab(solid.axes[1], solid.half.y + grow)) return false
+		for (const edge of solid.outline) {
+			const start = edge.out(a.x, a.z) - grow
+			const end = edge.out(b.x, b.z) - grow
+			if (start >= 0 && end >= 0) return false
+			if (larger(start, end) >= 0) {
+				const t = start / (start - end)
+				if (end >= 0) {
+					this.to = smaller(t, this.to)
+				} else if (t > this.from) {
+					this.normal.put(edge.nx, 0, edge.nz)
+					this.from = t
+				}
+				if (this.from >= this.to) return false
+			}
+		}
+		return true
 	}
 
 	private round(radius: number) {
@@ -382,6 +434,7 @@ export class Sunk {
 			this.round(solid.radius)
 			return this
 		}
+		if (solid.polygon) return this.bed(solid, a, b)
 		this.face(right, solid.half.x)
 		this.face(up, solid.half.y)
 		this.face(front, solid.half.z)
@@ -389,6 +442,48 @@ export class Sunk {
 		this.rib(solid, up, a, b)
 		this.rib(solid, front, a, b)
 		return this
+	}
+
+	private bed(solid: Solid, a: Vec, b: Vec) {
+		this.face(solid.axes[1], solid.half.y)
+		for (const edge of solid.outline) {
+			const start = edge.out(a.x, a.z)
+			const end = edge.out(b.x, b.z)
+			const depth = -smaller(start, end)
+			if (depth < this.depth) {
+				this.depth = depth
+				this.normal.put(edge.nx, 0, edge.nz)
+				this.share = start < end ? 0 : 1
+				if (Math.abs(start - end) < 1e-3) this.share = 0.5
+			}
+		}
+		// The remaining separating axes are perpendicular to the segment
+		// and to a vertical seam or a rim edge. A diagonal can miss a
+		// clipped corner even when every face projection overlaps.
+		if (this.depth < 0) return this
+		this.bedRib(solid, solid.axes[1], a, b)
+		for (const edge of solid.outline) {
+			if (this.depth < 0) break
+			this.bedRib(solid, this.end.put(-edge.nz, 0, edge.nx), a, b)
+		}
+		return this
+	}
+
+	private bedRib(solid: Solid, edge: Vec, a: Vec, b: Vec) {
+		this.axis.cross(edge, this.run)
+		if (this.axis.length() < 1e-8) return
+		this.axis.unit()
+		const extent = solid.half.y * Math.abs(this.axis.y)
+		const bounds = {high: -Infinity, low: Infinity}
+		for (const corner of solid.outline) {
+			const d = (corner.x - a.x) * this.axis.x + (corner.z - a.z) * this.axis.z - this.start.y * this.axis.y
+			bounds.high = larger(bounds.high, d + extent)
+			bounds.low = smaller(bounds.low, d - extent)
+		}
+		if (smaller(bounds.high, -bounds.low) >= this.depth) return
+		this.depth = smaller(bounds.high, -bounds.low)
+		this.normal.scaled(this.axis, bounds.high < -bounds.low ? 1 : -1)
+		this.share = this.cut.through(solid, a, b) ? (this.cut.from + this.cut.to) / 2 : 0.5
 	}
 
 	private face(axis: Vec, half: number) {

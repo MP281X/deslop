@@ -198,7 +198,9 @@ export class Many {
 	// A land without grounds is one ground.
 	private patrol(slot: number) {
 		const key = this.grounds[slot] ?? -1
-		return key < 2 ? -1 : (Option.getOrUndefined(this.land.country)?.site(key)?.seed ?? -1)
+		if (key < 2) return -1
+		const seed = Option.getOrUndefined(this.land.country)?.site(key)?.seed
+		return Predicate.isUndefined(seed) ? -1 : (seed + (slot - FRIENDS) * 0.17) % 1
 	}
 	private isWithin(foe: number, friend: Fighter) {
 		const ground = this.ground(foe)

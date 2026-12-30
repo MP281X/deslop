@@ -190,9 +190,10 @@ it('pins each lip between wet pools and keeps the neighbouring banks out of the 
 })
 
 it.each([
-	{kind: 'cliff', nth: 48, start: 7},
-	{kind: 'birch', nth: 49, start: 14},
-	{kind: 'ruin', nth: 80, start: 1}
+	{kind: 'cliff', nth: 147, start: 11},
+	{kind: 'cantilever', nth: 90, start: 0},
+	{kind: 'birch', nth: 67, start: 1},
+	{kind: 'tower', nth: 52, start: 9}
 ])('crosses fields on a distant $kind hold without placing iron', example => {
 	const country = new Country(Function.constant(1))
 	const game = new Game(country.land(createTestLand()))

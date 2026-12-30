@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from architecture import build_architecture
+from geology import quarry
 
 import bpy
 import bmesh
@@ -708,6 +709,7 @@ all_parts = [
     oak_w, oak_l, orchard_w, orchard_l, birch_w, birch_l, pine_w, pine_l,
     rock_a, rock_b, column, ruin, ring, oak_far, bed, arch,
     *arch_parts,
+    *quarry(Part),
 ]
 buffer_views = []
 accessors = []

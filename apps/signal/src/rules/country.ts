@@ -1,5 +1,6 @@
 import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
+import {cliffRing, escarpment} from './cliffs.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {FIELD_RINGS, STEP_HEIGHT, gripOn} from './land.ts'
 import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
@@ -21,10 +22,12 @@ const AXES = [
 
 export type Feature = {readonly ring: Option.Option<IronRing>; readonly seed: number; readonly solid: Solid}
 type Field = {
+	readonly cliffs: readonly Feature[]
 	readonly features: readonly Feature[]
 	readonly fight: Option.Option<Encounter>
 	readonly i: number
 	readonly j: number
+	readonly ledge: Option.Option<IronRing>
 	readonly rings: readonly IronRing[]
 	readonly roads: ReturnType<Watershed['roads']['field']>
 	readonly site: ReturnType<Watershed['district']>
@@ -198,15 +201,6 @@ function crossing(land: Watershed, x: number, z: number, seed: number, rim = Opt
 	)
 }
 
-function slopeAt(land: Watershed, u: number, v: number) {
-	return (
-		exactHypot(
-			land.read(u + 1.5, v, 'bed') - land.read(u - 1.5, v, 'bed'),
-			land.read(u, v + 1.5, 'bed') - land.read(u, v - 1.5, 'bed')
-		) / 3
-	)
-}
-
 function dryBank(land: Watershed, u: number, v: number) {
 	return (
 		land.read(u, v, 'bed') >= land.read(u, v, 'water') + 0.48 &&
@@ -261,7 +255,11 @@ function floraOrStone(
 	const wet = land.read(spot.u, spot.v, 'water')
 	const grove = land.read(spot.u, spot.v, 'grove')
 	const snow = land.read(spot.u, spot.v, 'snow')
-	const slope = slopeAt(land, spot.u, spot.v)
+	const slope =
+		exactHypot(
+			land.read(spot.u + 1.5, spot.v, 'bed') - land.read(spot.u - 1.5, spot.v, 'bed'),
+			land.read(spot.u, spot.v + 1.5, 'bed') - land.read(spot.u, spot.v - 1.5, 'bed')
+		) / 3
 	// Exposed irregular shoreline & shallow-water stones (A.png / B.png).
 	if (wet > y - 0.16 && wet - y < 0.56) {
 		if (slope <= 0.4 && rolls.roll < 0.24) {
@@ -296,55 +294,85 @@ function floraOrStone(
 	})
 }
 
-function encampment(
+// A sentry and its marker are one encounter. Try the other shoulder
+// if the first would land in the road or hang over a bank.
+function watchpost(
 	land: Watershed,
 	roads: Field['roads'],
-	spot: {readonly camp: boolean; readonly cx: number; readonly cz: number; readonly seed: number},
-	pick: (k: number) => number
+	i: number,
+	j: number,
+	seed: number,
+	free: (u: number, v: number, r: number) => boolean
 ) {
-	const placed = Array.empty<Feature>()
-	forRange(0, spot.camp ? 4 : 3, k => {
-		const angle = spot.seed * 6 + k * 0.62
-		const u = spot.cx + 5.2 * exactCos(angle)
-		const v = spot.cz + 5.2 * exactSin(angle)
-		if (distanceToRoad(roads, u, v) < 3.4 || !clear(land, u, v, 1.3)) return
-		const base = land.read(u, v, 'bed')
-		const lamp = spot.camp && Array.isArrayEmpty(placed)
-		const solid = makeBox({
-			a: angle,
-			hx: 0.43,
-			hz: lamp ? 0.43 : 1.04,
-			name: lamp ? 'lantern' : 'ruin',
-			x: u,
-			y0: base - (lamp ? 0.18 : 0.75),
-			y1: base + (lamp ? 2.1 : 0.66 + pick(k + 90) * 1.25),
-			z: v
-		})
-		if (
-			Array.every(solid.outline, corner => {
-				const h = land.read(corner.x, corner.z, 'bed')
-				return h >= solid.y0 && h < solid.y1 && h > land.read(corner.x, corner.z, 'water') + 0.1
+	const shelf = land.station(i, j)
+	if (Predicate.isUndefined(shelf)) return Option.none()
+	// A later pass may have cut through the chosen shelf. Try its
+	// shoulders on the final bed before abandoning this stretch.
+	return Array.findFirst(Array.range(0, 20), nth => {
+		const post =
+			nth === 0
+				? shelf
+				: {
+						x: i * FIELD + 10 + scatter(i, j, land.seed + 370 + nth) * 20,
+						z: j * FIELD + 10 + scatter(i, j, land.seed + 410 + nth) * 20
+					}
+		if (!free(post.x, post.z, 3) || !clear(land, post.x, post.z, 1.4)) return Option.none()
+		return Array.findFirst(Array.range(0, 23), k => {
+			const angle = seed * 6.28 + (k * Math.PI) / 6
+			const radius = k < 12 ? 3.7 : 2.9
+			const x = post.x + radius * exactCos(angle)
+			const z = post.z + radius * exactSin(angle)
+			if (distanceToRoad(roads, x, z) < 3.15 || !free(x, z, 1.6) || !clear(land, x, z, 1.3)) return Option.none()
+			const y = land.read(x, z, 'bed')
+			const solid = makeBox({a: angle, hx: 1.04, hz: 1.04, name: 'stele', x, y0: y - 0.38, y1: y + 6.6 + seed * 4.4, z})
+			if (
+				!Array.every(
+					solid.outline,
+					p =>
+						land.read(p.x, p.z, 'bed') >= solid.y0 && land.read(p.x, p.z, 'bed') > land.read(p.x, p.z, 'water') + 0.15
+				)
+			) {
+				return Option.none()
+			}
+			return Option.some({
+				feature: {ring: Option.none<IronRing>(), seed, solid},
+				fight: {
+					at: {x: post.x, y: land.read(post.x, post.z, 'bed'), yaw: angle, z: post.z},
+					kind: Math.floor(scatter(i, j, land.seed + 4) * 4),
+					radius: 14,
+					sand: false,
+					stays: true
+				}
 			})
-		) {
-			placed[placed.length] = {ring: Option.none(), seed: pick(80 + k), solid}
-		}
+		})
 	})
-	return placed
 }
 
 function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 	const court = land.district(Math.floor(i / 4), Math.floor(j / 4))
 	if (court?.key === fieldKey(i, j)) {
 		const features = buildings(court, land)
+		// Dress only the outer six metres of the embankment. The whole
+		// court, both processional approaches and every road stay clear.
+		const cliffs = escarpment(land, {
+			i,
+			j,
+			reserved: (x, z, r) =>
+				larger(Math.abs(x - court.x), Math.abs(z - court.z)) < 14 + r || Math.abs(x - court.x) < 2.5 + r,
+			roads
+		})
+		const walls = [...Array.flatMap(features, courses), ...Array.map(cliffs, Struct.get('solid'))]
 		return {
+			cliffs,
 			features,
 			fight: Option.some({at: court.at, kind: Math.floor(court.seed * 4), radius: 24, sand: false, stays: true}),
 			i,
 			j,
+			ledge: court.kind === 'shrine' ? Option.none<IronRing>() : cliffRing(land, cliffs, walls),
 			rings: Array.getSomes(Array.map(features, Struct.get('ring'))),
 			roads,
 			site: court,
-			walls: Array.flatMap(features, courses)
+			walls
 		}
 	}
 	const seed = scatter(i, j, land.seed)
@@ -392,30 +420,24 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			})
 		)
 	}
-	const cx = x + 10 + pick(2) * 20
-	const cz = z + 10 + pick(3) * 20
-	const clearSite = freeOf(span, cx, cz, 8) && clear(land, cx, cz, 3.8)
-	const fight =
-		clearSite && pick(6) < 0.47
-			? Option.some<Encounter>({
-					at: {x: cx, y: land.read(cx, cz, 'bed'), yaw: 6.28 * seed, z: cz},
-					kind: Math.floor(pick(4) * 4),
-					radius: 14,
-					sand: false,
-					stays: true
-				})
-			: Option.none<Encounter>()
-	const camp = Option.isSome(fight) && distanceToRoad(roads, cx, cz) < 10
-	const ruins =
-		clearSite && (Option.isSome(fight) || pick(5) < 0.16) ? encampment(land, roads, {camp, cx, cz, seed}, pick) : []
-	const placed = [...span, ...ruins]
+	const post = watchpost(land, roads, i, j, seed, (u, v, r) => freeOf(span, u, v, r))
+	const fight = Option.map(post, Struct.get('fight'))
+	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
+	const cliffs = escarpment(land, {
+		i,
+		j,
+		reserved: (u, v, r) =>
+			!freeOf(placed, u, v, r) || Option.exists(fight, f => exactHypot(f.at.x - u, f.at.z - v) < r + 3.2),
+		roads
+	})
 	forRange(0, 36, k => {
 		const u = x + 2.6 + (k % 6) * 5.9 + pick(k + 120) * 4.5
 		const v = z + 2.6 + Math.floor(k / 6) * 5.9 + pick(k + 170) * 4.5
 		if (
 			distanceToRoad(roads, u, v) < 3.6 ||
 			!freeOf(placed, u, v, 2.1) ||
-			(Option.isSome(fight) && (u - cx) ** 2 + (v - cz) ** 2 < 31)
+			!freeOf(cliffs, u, v, 1.4) ||
+			Option.exists(fight, f => (u - f.at.x) ** 2 + (v - f.at.z) ** 2 < 27)
 		) {
 			return
 		}
@@ -423,45 +445,59 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			placed[placed.length] = item
 		})
 	})
-	const features = Array.filter(
-		placed,
-		(item, index) => index < span.length || slopeAt(land, item.solid.centre.x, item.solid.centre.z) <= 0.48
-	)
-	return {features, fight, i, j, rings, roads, site: undefined, walls: Array.flatMap(features, courses)}
+	const walls = [...Array.flatMap(placed, courses), ...Array.map(cliffs, Struct.get('solid'))]
+	return {
+		cliffs,
+		features: placed,
+		fight,
+		i,
+		j,
+		ledge: Array.isReadonlyArrayNonEmpty(rings) ? Option.none<IronRing>() : cliffRing(land, cliffs, walls),
+		rings,
+		roads,
+		site: undefined,
+		walls
+	}
 }
 
 // Two stable hook addresses per field. Natural holds are not rendered as
 // hardware: the sign sits on the existing crown, parapet or break of slope.
 function holds(map: Watershed, cell: Field) {
 	if (Array.isReadonlyArrayNonEmpty(cell.rings)) return cell.rings
-	const targets = Array.getSomes([
-		Array.findFirst(cell.walls, wall => {
-			if (wall.name !== 'ruin' && wall.name !== 'tower' && wall.name !== 'arcade') return Option.none()
-			const x: number = wall.centre.x
-			const z: number = wall.centre.z
-			if (
-				wall.y1 < Number.increment(map.read(x, z, 'bed')) ||
-				Array.some(cell.walls, other => other.y1 > wall.y1 && other.covers(x, z))
-			) {
-				return Option.none()
-			}
-			const out = wall.axes[2]
-			return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
-		}),
-		// A dry lip with a level landing and at least three metres of relief.
-		Array.findFirst([10, 20, 30], dx => {
-			const x = cell.i * FIELD + dx
-			const z = cell.j * FIELD + 20
-			const y = map.read(x, z, 'bed')
-			return Array.findFirst(AXES, pair => {
-				const [u, v] = pair
-				if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) return Option.none()
-				const out = new Vec(u, 0, v)
-				const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
-				return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
+	const targets = Array.take(
+		Array.getSomes([
+			Array.findFirst(cell.walls, wall => {
+				if (wall.name !== 'ruin' && wall.name !== 'tower' && wall.name !== 'arcade') return Option.none()
+				const x: number = wall.centre.x
+				const z: number = wall.centre.z
+				if (
+					wall.y1 < Number.increment(map.read(x, z, 'bed')) ||
+					Array.some(cell.walls, other => other.y1 > wall.y1 && other.covers(x, z))
+				) {
+					return Option.none()
+				}
+				const out = wall.axes[2]
+				return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
+			}),
+			cell.ledge,
+			// A dry lip with a level landing and at least three metres of relief.
+			Array.findFirst([10, 20, 30], dx => {
+				const x = cell.i * FIELD + dx
+				const z = cell.j * FIELD + 20
+				const y = map.read(x, z, 'bed')
+				return Array.findFirst(AXES, pair => {
+					const [u, v] = pair
+					if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) {
+						return Option.none()
+					}
+					const out = new Vec(u, 0, v)
+					const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
+					return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
+				})
 			})
-		})
-	])
+		]),
+		2
+	)
 	const trees = pipe(
 		cell.walls,
 		Array.filter(tree => tree.radius > 0 && tree.y1 - tree.y0 >= 7),
@@ -531,10 +567,10 @@ export class Country {
 	// Packed country keys start at 2, above the landmark slots.
 	// The packed cell, not a resident array index, survives eviction and replay.
 	watch(x: number, z: number, see: (fight: Encounter, key: number) => void) {
-		const i = Math.floor((x - 30) / FIELD)
-		const j = Math.floor((z - 30) / FIELD)
-		forRange(i, Number.increment(Math.floor((x + 30) / FIELD)), a => {
-			forRange(j, Number.increment(Math.floor((z + 30) / FIELD)), b => {
+		const i = Math.floor((x - 32) / FIELD)
+		const j = Math.floor((z - 32) / FIELD)
+		forRange(i, Number.increment(Math.floor((x + 32) / FIELD)), a => {
+			forRange(j, Number.increment(Math.floor((z + 32) / FIELD)), b => {
 				Option.map(this.field(a, b).fight, fight => see(fight, fieldKey(a, b)))
 			})
 		})
@@ -561,38 +597,40 @@ export class Country {
 	}
 	private foreground(from: Vec, to: Vec, distance: number) {
 		const cut = new Cut()
-		const end = new Vec().between(from, to, 35 / distance)
+		const end = new Vec().between(from, to, (distance - 12) / distance)
 		const mx = (from.x + end.x) / 2
 		const mz = (from.z + end.z) / 2
-		return Array.some(Array.range(Math.floor((mx - 20) / FIELD), Math.floor((mx + 20) / FIELD)), i =>
-			Array.some(Array.range(Math.floor((mz - 20) / FIELD), Math.floor((mz + 20) / FIELD)), j =>
+		return Array.some(Array.range(Math.floor((mx - 28) / FIELD), Math.floor((mx + 28) / FIELD)), i =>
+			Array.some(Array.range(Math.floor((mz - 28) / FIELD), Math.floor((mz + 28) / FIELD)), j =>
 				Array.some(this.field(i, j).walls, wall => cut.through(wall, from, end, 0.35))
 			)
 		)
 	}
 	start(random: number, accept: (at: SpawnPoint) => boolean) {
-		return Array.findFirst(Array.range(0, 127), k => {
-			const x = (scatter(random, k, 17) - 0.5) * 4096
-			const z = (scatter(random, k, 23) - 0.5) * 4096
-			if (basin(x, z) || !clear(this.map, x, z, 2)) return Option.none()
-			const y = this.map.read(x, z, 'bed')
-			const spot = {x, y, yaw: 0, z}
-			if (!accept(spot)) return Option.none()
-			// Look out over a real approach, not the blind side of a ridge.
-			const view = {score: Infinity}
-			this.nearby(x, z, 190, site => {
-				const d = exactHypot(site.x - x, site.z - z)
-				const score = d + (site.kind === 'shrine' ? 0 : 90)
-				if (d < 48 || score >= view.score || Math.abs(site.y - y) > d * 0.16) return
-				// An arcade seen end-on reads as a single post.
-				if ((site.kind === 'shrine' || site.kind === 'aqueduct') && Math.abs(site.z - z) < d * 0.33) return
-				const top = new Vec(site.x, site.y + 9, site.z)
+		// Pick a landmark first, then survey its approach. Sampling the
+		// whole world first biases the opening towards empty, flat ground.
+		// Expand beyond the opening region if the nearest approaches
+		// are occupied. The second survey still requires a visible site.
+		return Array.findFirst(Array.range(0, 255), k => {
+			const span = k < 64 ? 13 : 64
+			const i = Math.floor(scatter(random, k, 17) * 2 * span) - span
+			const j = Math.floor(scatter(random, k, 23) * 2 * span) - span
+			const site = this.map.district(i, j)
+			if (Predicate.isUndefined(site)) return Option.none()
+			return Array.findFirst(Array.range(0, 31), n => {
+				const angle = n * 2.39996323 + site.seed * 6
+				const d = 45 + scatter(random, n, k + 31) * 19
+				const x = site.x + exactSin(angle) * d
+				const z = site.z + exactCos(angle) * d
+				if (basin(x, z) || Math.abs(z - site.z) < d * 0.34 || !clear(this.map, x, z, 2)) return Option.none()
+				const y = this.map.read(x, z, 'bed')
+				if (Math.abs(y - site.y) > d * 0.2) return Option.none()
 				const from = new Vec(x, y + 1.9, z)
-				if (!this.map.clears(from, top, 0) || this.foreground(from, top, d)) return
-				view.score = score
-				spot.yaw = exactAtan2(site.x - x, site.z - z)
+				const top = new Vec(site.x, site.y + 9, site.z)
+				if (!this.map.clears(from, top, 0) || this.foreground(from, top, d)) return Option.none()
+				const spot = {x, y, yaw: exactAtan2(site.x - x, site.z - z), z}
+				return accept(spot) ? Option.some(spot) : Option.none()
 			})
-			return view.score < Infinity ? Option.some(spot) : Option.none()
 		})
 	}
 	land(lagoon: Land) {
@@ -609,7 +647,13 @@ export class Country {
 				if (base > ceiling) return Infinity
 				const best = {height: base}
 				for (const solid of this.field(Math.floor(x / FIELD), Math.floor(z / FIELD)).walls) {
-					if (solid.stand && solid.y1 <= ceiling && solid.y1 > best.height && solid.covers(x, z)) {
+					if (
+						solid.stand &&
+						solid.beside(x, z, 0) &&
+						solid.y1 <= ceiling &&
+						solid.y1 > best.height &&
+						solid.covers(x, z)
+					) {
 						best.height = solid.y1
 					}
 				}
@@ -628,6 +672,14 @@ export class Country {
 					})
 				})
 				return walls
+			},
+			roof: (x, z, y) => {
+				if (basin(x, z)) return lagoon.roof(x, z, y)
+				const roof = {height: Infinity}
+				for (const s of this.field(Math.floor(x / FIELD), Math.floor(z / FIELD)).walls) {
+					if (s.y0 > y && s.y0 < roof.height && s.beside(x, z, 0) && s.covers(x, z)) roof.height = s.y0
+				}
+				return roof.height
 			},
 			surface: (x, z, y) => {
 				if (basin(x, z) || y > ground(x, z) + 0.07) return 'stone'

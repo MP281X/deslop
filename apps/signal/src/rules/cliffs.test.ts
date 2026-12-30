@@ -1,0 +1,134 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
+
+import {Country} from './country.ts'
+import {exactAtan2, exactHypot} from './exact.ts'
+import {Game} from './game.ts'
+import {createTestLand, gripOn} from './land.ts'
+import {forRange} from './math.ts'
+import {Cut, Way} from './solid.ts'
+import {Vec} from './vector.ts'
+import {FIELD} from './watershed.ts'
+import {ActorInput, RINGS, Word} from './wire.ts'
+
+it('matches broken rock rims, open undersides, landing heights and road clearance', () => {
+	const country = new Country(Function.constant(1))
+	const land = country.land(createTestLand())
+	const way = new Way()
+	const cut = new Cut()
+	const counts = {caps: 0, overhangs: 0}
+	for (const i of Array.range(-5, 4)) {
+		forRange(-5, 5, j => {
+			const field = country.field(i, j)
+			for (const piece of field.cliffs) {
+				assert.isTrue(piece.solid.covers(piece.solid.centre.x, piece.solid.centre.z))
+				assert.isAtLeast(piece.solid.x0, i * FIELD - 0.001)
+				assert.isAtMost(piece.solid.x1, Number.increment(i) * FIELD + 0.001)
+				assert.isAtLeast(piece.solid.z0, j * FIELD - 0.001)
+				assert.isAtMost(piece.solid.z1, Number.increment(j) * FIELD + 0.001)
+				for (const leg of field.roads) {
+					assert.isFalse(
+						cut.through(
+							piece.solid,
+							new Vec(leg.x, piece.solid.centre.y, leg.z),
+							new Vec(leg.x + leg.dx, piece.solid.centre.y, leg.z + leg.dz),
+							1.4
+						)
+					)
+				}
+				for (const edge of piece.solid.outline) {
+					assert.closeTo(piece.solid.gap(edge.x, piece.solid.centre.y, edge.z, way).d, 0, 0.001)
+					if (
+						piece.solid.name === 'cantilever' &&
+						land.ground(edge.x, edge.z) + 2 < piece.solid.y0 &&
+						land.roof(edge.x, edge.z, piece.solid.y0 - 2) === piece.solid.y0
+					) {
+						counts.overhangs += 1
+					}
+				}
+			}
+			const ring = Option.getOrUndefined(field.ledge)
+			if (Predicate.isNotUndefined(ring)) {
+				assert.closeTo(land.floor(ring.to.x, ring.to.z, ring.to.y), ring.to.y, 0.001)
+				assert.include(field.holds, ring)
+				const cap = Option.getOrThrow(
+					Array.findFirst(
+						field.cliffs,
+						p =>
+							p.solid.name === 'cantilever' &&
+							p.solid.covers(ring.to.x, ring.to.z) &&
+							gripOn(p.solid, ring.out).distance(ring.at) < 1e-6
+					)
+				)
+				assert.closeTo(cap.solid.away(ring.at.x, ring.at.z, way).d, 0.03, 1e-6)
+				assert.closeTo(ring.at.y, ring.to.y - 0.2, 1e-6)
+				assert.isBelow(land.ground(ring.at.x, ring.at.z), ring.at.y)
+				counts.caps += 1
+			}
+		})
+	}
+	assert.isAbove(counts.caps, 20)
+	assert.isAbove(counts.overhangs, 50)
+})
+
+it('lands a networked throw on the lip of a highland overhang', () => {
+	const country = new Country(Function.constant(1))
+	const land = country.land(createTestLand())
+	const ring = Option.getOrThrow(country.field(-6, -6).ledge)
+	const start = new Vec().sum(ring.to, ring.out, 5)
+	const game = new Game(land)
+	assert.isTrue(game.join(0, Option.some({x: start.x, y: land.floor(start.x, start.z, Infinity), yaw: 0, z: start.z})))
+	const target = Option.getOrThrow(Array.findFirst(country.ringsNear(start.x, start.z), entry => entry.ring === ring))
+	const ask = new ActorInput()
+	ask.who = RINGS + target.nth
+	ask.word = Word.Hook
+	const decoded = new ActorInput()
+	decoded.ask(ask.gesture)
+	game.step([decoded])
+	const hero = Option.getOrThrow(game.m.fighter(0))
+	assert.isTrue(hero.hook.fixed)
+	forRange(0, 180, () => {
+		if (hero.hook.fixed) game.step([])
+	})
+	assert.isFalse(hero.hook.fixed)
+	assert.isBelow(hero.place.distance(ring.to), 0.05)
+})
+
+it('faces a district within 65 m and gives every watch marker a guard', () => {
+	for (const seed of [1655, 42_046, 777]) {
+		const country = new Country(Function.constant(1), seed)
+		const land = country.land(createTestLand())
+		forRange(0, 8, k => {
+			const game = new Game(land)
+			assert.isTrue(game.arrive(0, seed + k))
+			const who = game.v[0]
+			assert.isDefined(who)
+			const focus = {seen: false}
+			country.nearby(who.x, who.z, 65, site => {
+				if (Math.abs(who.yaw - exactAtan2(site.x - who.x, site.z - who.z)) < 0.001) focus.seen = true
+			})
+			assert.isTrue(focus.seen)
+		})
+		const homes = Array.flatMap(Array.range(0, 224), k => {
+			const field = country.field((k % 15) - 7, Math.floor(k / 15) - 7)
+			if (Predicate.isUndefined(field.site)) {
+				assert.strictEqual(
+					Array.some(field.features, p => p.solid.name === 'stele'),
+					Option.isSome(field.fight)
+				)
+			}
+			return Option.toArray(Option.map(field.fight, Struct.get('at')))
+		})
+		const distances = pipe(
+			homes,
+			Array.map(a =>
+				Array.reduce(homes, Infinity, (d, b) => (a === b ? d : Number.min(d, exactHypot(a.x - b.x, a.z - b.z))))
+			),
+			Array.sort(Number.Order)
+		)
+		assert.isAbove(distances.length, 60)
+		assert.isTrue(Number.between(distances[Math.floor(distances.length * 0.5)] ?? 0, {maximum: 65, minimum: 45}))
+		assert.isAtMost(distances[Math.floor(distances.length * 0.95)] ?? Infinity, 65)
+	}
+})

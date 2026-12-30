@@ -8,8 +8,9 @@ import type {ActorInput} from './wire.ts'
 
 // What a packet of a phone begins with.
 const KIND = 1
-// Marks in the lock's place that a whole gesture follows.
-const WHOLE = 5
+// Five bits for the tick leave three for a lock. Escape to the full
+// gesture for larger locks, even with no button pressed.
+const WHOLE = 7
 // Steps that are remembered: twenty seconds.
 const KEPT = 2400
 // Bytes of a gesture.
@@ -141,9 +142,10 @@ export class Commands {
 			const lock = lockOfGesture(asked.gesture)
 			const asks = wordOfGesture(asked.gesture) !== Word.None
 			if (asks || asked.stick !== before.stick || lock !== before.lock) {
-				writer.u8(nth + (asks ? WHOLE : lock) * 32)
+				const whole = asks || lock >= WHOLE
+				writer.u8(nth + (whole ? WHOLE : lock) * 32)
 				writer.u16(asked.stick)
-				if (asks) writer.u32(asked.gesture)
+				if (whole) writer.u32(asked.gesture)
 				before.lock = lock
 				before.stick = asked.stick
 			}
