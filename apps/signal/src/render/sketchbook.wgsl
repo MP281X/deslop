@@ -86,8 +86,6 @@ fn rippleInk(p:vec2f,t:f32,d:f32)->f32{
  return dash*smoothstep(.51,.62,drop.g)*(1.-smoothstep(32.,63.,d));
 }
 
-// -1 keeps both plates for torn paper, local reclaim and weather.
-override plate:i32=-1;
 const EMBER=vec3f(201.,56.,34.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
@@ -111,9 +109,8 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let solar=frame.sun;
  let sunset=sunsetAmount();
  let dusk=saturate(frame.night*2.-1.);
- // Keep the same world-point calculation on all three plates. Let rip's
- // whole() fast path return before the cut; folding it away moves fine grain.
- if(plate<0&&sky){dome=smoothstep(.02,.67,ray.y);}
+ // Let rip's whole() fast path return before the cut; folding it away moves fine grain.
+ if(sky){dome=smoothstep(.02,.67,ray.y);}
  rip(pt);
  let hidden=abs(info.a-HIDDEN)<.001;
  let reclaims=id>=KEPT&&frame.shrine.w>.5&&frame.shrine.z<19.;
@@ -136,7 +133,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   let outline=max(e.x,fold*(.52+.41*far))*info.a;
   var pen=max(outline,info.b*(.61+.84*press));
   if(plant){pen*=select(.87,.64,m==GRASS);}
-  if(plate!=1&&(here<1.||reclaims)){
+  if(here<1.||reclaims){
    var amount=pen;
    if(water){
     amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==KOI));
@@ -205,7 +202,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    if(m==DYED||m==ACCENT){wash=mix(wash,base,.48);}
    wash*=mix(vec3f(1.),vec3f(.48,.602,.856),dusk);
    if(m==FLAME){wash=base;}
-   if(plate!=0&&frame.shrine.w>.5&&m!=FLAME){
+   if(frame.shrine.w>.5&&m!=FLAME){
     let flame=vec3f(frame.shrine.x+.925,frame.flameY,frame.shrine.y-4.77);
     let r=distance(pt,flame);
     wash+=vec3f(.64,.213,.042)*max(.21,-normal.y+.46)/(1.+1.72*r*r);
@@ -244,7 +241,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   picture+=warmth*bloom.a*(.41+.34*sunset+.22*rain)*smoothstep(1.,14.,d)*(1.-.81*dusk);
  }
  picture+=bloom.rgb*.17;
- if(plate!=1&&rain>0.){
+ if(rain>0.){
   picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
   if(frame.moves>0.){
    let lean=.13+.30*frame.gale*dot(frame.wind,normalize(transpose(frame.viewProj)[0].xz));
@@ -257,6 +254,5 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    picture=mix(picture,light,saturate(.64*streak+.94*splash));
   }
  }
- if(plate==1){return vec4f(picture,1.);}
  return vec4f(stitchAt(picture,drawing),1.);
 }

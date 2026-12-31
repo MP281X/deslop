@@ -798,64 +798,6 @@ fn hash22(p:vec2f)->vec2f{
  return sketch(i.w,i.n,sh,select(GRASS,PETAL,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye))),.56);
 }
 
-// One short ballistic fan per wet contact, shared by rivers and the pool.
-@vertex fn droplets(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->Haze{
- let k=index/32u;
- let hit=run.heels[k];
- let water=run.surface[k/4u][k%4u];
- let age=frame.time-hit.at.w;
- let inactive=Haze(vec4f(0.),vec2f(0.),0.,vec3f(0.));
- if(hit.at.w<=0.||water<=hit.at.z||age<0.||age>1.||run.moves==0.){return inactive;}
- let seed=hash22(vec2f(f32(index%32u),fract(hit.at.w)*7.));
- let power=hit.push.z;
- let up=(1.5+power*1.5)*(.48+.52*seed.x);
- let y=age*(up-7.5*age);
- if(y<=0.){return inactive;}
- let angle=(seed.y-.5)*4.8;
- let dir=hit.push.xy;
- let side=vec2f(dir.y,-dir.x);
- let fan=dir*cos(angle)+side*sin(angle);
- let p=hit.at.xy+fan*(.08+age*(.77+power*.69))+.46*age*dir;
- let centre=vec3f(p.x,water+y,p.y);
- let uv=quadUV(j);
- let right=billboardRight(centre);
- let size=(.018+.013*power)*(.54+.83*seed.y);
- let axis=vec3f(fan.x,up-15.*age,fan.y);
- let w=centre+(right*uv.x+axis*uv.y*1.12)*size;
- return Haze(frame.viewProj*vec4f(w,1.),uv,smoothstep(.0,.052,y),w);
-}
-@fragment fn droplet(i:Haze)->@location(0) vec4f{
- let r=dot(i.uv,i.uv);
- let rim=smoothstep(.43,.88,r);
- return vec4f(mix(PAPER,vec3f(.17,.31,.34),rim*.76),i.opacity*(1.-smoothstep(.72,1.,r)));
-}
-
-// Delicate airy splash mist strictly at the impact foot of procedural waterfalls (never obscures the falling water curtain!).
-@vertex fn fallsMist(@location(0) emitter:vec4f,@builtin(vertex_index) j:u32,@builtin(instance_index) idx:u32)->Haze{
- let uv=quadUV(j);
- let seed=emitter.w;
- let t=frame.time*run.moves;
- let age=fract(t*(.38+.14*seed)+seed*3.7+f32(idx)*.23);
- let spread=vec2f(sin(seed*41.+f32(idx)*2.1),cos(seed*29.-f32(idx)*1.7));
- let wind=frame.wind*breeze(emitter.xz,.12)*1.1;
- let centre=emitter.xyz+vec3f(spread.x*age*.73+wind.x*age*age*.4,.04+age*(1.-age)*1.8,spread.y*age*.73+wind.y*age*age*.4);
- let size=vec2f(.83,.42)*(1.+.35*age);
- let right=billboardRight(centre);
- let w=centre+right*(uv.x*size.x)+vec3f(0.,uv.y*size.y,0.);
- let fade=smoothstep(0.,.22,age)*(1.-smoothstep(.52,1.,age))*smoothstep(2.5,7.,distance(frame.eye,centre));
- return Haze(frame.viewProj*vec4f(w,1.),uv,fade,w);
-}
-
-@fragment fn fallsSpray(i:Haze)->@location(0) vec4f{
- let r=dot(i.uv,i.uv);
- if(r>1.){discard;}
- let p=noise4(i.uv*3.2+i.w.xz*.65).rgb-.5;
- let density=smoothstep(.16,.84,1.-r+p.r*.95+p.g*.6)*(1.-smoothstep(.68,1.,r));
- let pigment=coreWipe(i.w);
- let col=stitchAt(vec3f(.93,.96,.97)+p.b*.08,PAPER*(.96+.10*p.b));
- return vec4f(col,density*i.opacity*.83*mix(.50,1.,pigment));
-}
-
 // Two frayed ties around the grapple plinth. Their anchor and hoop
 // share the exact same instance transform, even at the horizon.
 @vertex fn streamer(inst:PropInst,@builtin(vertex_index) vertex:u32)->CountryVertex{

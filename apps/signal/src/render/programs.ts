@@ -98,17 +98,16 @@ const PROGRAMS = {
 	card: {buffers: [MESH], fragment: 'leafCard', onto: 'paint', vertex: 'scene'},
 	cardShade: {buffers: [MESH], fragment: 'gaps', onto: 'shade', vertex: 'occluder'},
 	crown: {buffers: [STAMP], fragment: 'canopy', onto: 'paint', vertex: 'treeCrown'},
-	droplets: {buffers: [], fragment: 'droplet', onto: 'over', vertex: 'droplets'},
 	earth: {buffers: [PLOT], fragment: 'hillside', onto: 'paint', vertex: 'earth'},
 	echo: {buffers: [MESH], fragment: 'inverted', onto: 'mirror', vertex: 'reflection'},
 	echoSeed: {buffers: [MESH], fragment: 'bankDepth', onto: 'mirrorSeed', vertex: 'reflection'},
 	echoSky: {buffers: [], fragment: 'skyImage', onto: 'mirror', vertex: 'domeVertex'},
 	falls: {buffers: [MESH], fragment: 'torrent', onto: 'paint', vertex: 'current'},
 	guide: {buffers: [], fragment: 'windStroke', onto: 'paint', vertex: 'guidingWind'},
+	haze: {buffers: [EMITTER], fragment: 'vapour', onto: 'over', vertex: 'haze'},
 	hillShade: {buffers: [PLOT], fragment: '', onto: 'shade', vertex: 'hillShade'},
 	leaf: {buffers: [MESH, STAMP], fragment: 'propFoliage', onto: 'paint', vertex: 'propLeaf'},
 	leafShade: {buffers: [MESH, STAMP], fragment: '', onto: 'shade', vertex: 'propLeafShade'},
-	mist: {buffers: [], fragment: 'spray', onto: 'over', vertex: 'mist'},
 	pool: {buffers: [MESH], fragment: 'poolPaint', onto: 'seeded', vertex: 'poolVertex'},
 	poolSeed: {buffers: [MESH], fragment: 'depthOnly', onto: 'seed', vertex: 'poolVertex'},
 	ridge: {buffers: [EDGE], fragment: 'graphite', onto: 'over', vertex: 'ridge'},
@@ -119,7 +118,6 @@ const PROGRAMS = {
 	sky: {buffers: [], fragment: 'daylight', onto: 'paint', vertex: 'domeVertex'},
 	solid: {buffers: [MESH, STAMP], fragment: 'propPaint', onto: 'paint', vertex: 'propSolid'},
 	solidShade: {buffers: [MESH, STAMP], fragment: '', onto: 'shade', vertex: 'propSolidShade'},
-	spray: {buffers: [EMITTER], fragment: 'fallsSpray', onto: 'over', vertex: 'fallsMist'},
 	streamer: {buffers: [STAMP], fragment: 'vermilion', onto: 'paint', vertex: 'streamer'}
 } as const satisfies Record<string, Program>
 

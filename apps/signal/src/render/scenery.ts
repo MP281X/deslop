@@ -9,6 +9,8 @@ import {Cove} from './cove.ts'
 import type {Engine, Journey} from './engine.ts'
 import {AIR, Environment, STEP} from './environment.ts'
 import {readGrove, uploadGrove} from './grove.ts'
+import {HAZE_WGSL} from './haze.ts'
+import haze from './haze.wgsl?raw'
 import hills from './highlands.wgsl?raw'
 import lagoon from './lagoon.wgsl?raw'
 import {Land} from './land.ts'
@@ -29,9 +31,6 @@ import stratus from '#bin/stratus.bin?url'
 import {readLagoon} from '#rules/lagoon.ts'
 import {KIND} from '#rules/structures.ts'
 import {loadParcel} from '#stretch/loader.ts'
-
-// Clouds of spray at the falls of the cove and around its lamps, then the pollen that is everywhere.
-const MIST = {cove: 27, land: 144}
 
 export type SceneryParts = {
 	readonly cove: Cove
@@ -157,17 +156,7 @@ export class Scenery {
 		cast.reveal(pass)
 		cast.lines(pass)
 		pass.setBindGroup(1, this.live.group)
-		this.haze(pass)
-	}
-
-	private haze(pass: GPURenderPassEncoder) {
-		const cove = this.cove ? MIST.cove : 0
-		pass.setPipeline(this.programs.mist)
-		pass.draw(4, cove + MIST.land, 0, MIST.cove - cove)
-		this.land.spray(pass, this.programs)
-		pass.setPipeline(this.programs.droplets)
-		// Of each wet step.
-		pass.draw(4, 32 * this.heels.length)
+		this.land.air(pass, programs)
 	}
 
 	stop() {
@@ -180,7 +169,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 	const shader = new Shader(
 		device,
 		'Signal landscape',
-		Array.join([commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), lagoon, hills, sketchbook], '\n')
+		Array.join([commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), HAZE_WGSL, lagoon, hills, haze, sketchbook], '\n')
 	)
 	const loaded = yield* Effect.all(
 		{
@@ -207,7 +196,8 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 			failed,
 			// Its first rows are the ground.
 			grid: Int16Array.from(new Int16Array(vertices.buffer, vertices.byteOffset, 51 * 51 * 10)),
-			grove: uploadGrove(device, Array.flatten(loaded.groves))
+			grove: uploadGrove(device, Array.flatten(loaded.groves)),
+			steps: environment.contacts.length
 		}),
 		paper: new Paper(engine, loaded.print, loaded.book.nib),
 		plates: {

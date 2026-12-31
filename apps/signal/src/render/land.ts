@@ -6,6 +6,7 @@ import type {Engine, Journey} from './engine.ts'
 import {Crowns, Grass} from './grass.ts'
 import type {GroveKit} from './grove.ts'
 import {Guide} from './guide.ts'
+import {Haze} from './haze.ts'
 import {lookOf} from './materials.ts'
 import {Count, Held} from './meter.ts'
 import type {Meter} from './meter.ts'
@@ -20,9 +21,6 @@ import type {Country} from '#rules/country.ts'
 import {KIND} from '#rules/structures.ts'
 import {FIELD, scatter} from '#rules/watershed.ts'
 import {Step} from '#stage/watch.ts'
-
-// Clouds over the feet of the falls.
-const SPRAYS = 160
 
 // The recessed limestone buttresses flanking the Lagoon curtain.
 const LIMESTONE = Float32Array.from(
@@ -85,10 +83,7 @@ class Last {
 
 export class Land {
 	readonly props: Props
-	// Where the falls strike: x y z and a seed for each cloud of spray.
-	private readonly foam = new Float32Array(SPRAYS * 4)
-	private readonly sprays: GPUBuffer
-	private spraying = 0
+	private readonly haze: Haze
 	private readonly engine: Engine
 	private readonly pieces: Pieces
 	private readonly survey: Survey
@@ -112,6 +107,8 @@ export class Land {
 			readonly failed: () => void
 			readonly grid: Int16Array
 			readonly grove: GroveKit
+			// Of whom drops are kept in the air.
+			readonly steps: number
 		}
 	) {
 		const device: GPUDevice = engine.device
@@ -130,11 +127,7 @@ export class Land {
 		this.look = lookOf(options.country.map.biome.look)
 		this.props = new Props(engine, options.grove, programs.culling)
 		this.shelves = boundStamps(LIMESTONE, options.grove.bounds[this.props.bed] ?? extent())
-		this.sprays = device.createBuffer({
-			label: Held.Prop,
-			size: this.foam.byteLength,
-			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
-		})
+		this.haze = new Haze(device, options.steps)
 		const indices = triangleOrder()
 		this.order = device.createBuffer({
 			label: Held.Terrain,
@@ -191,7 +184,7 @@ export class Land {
 		this.crowns.stand(this.survey.meadow)
 		this.engine.meter.mark(Step.Terrain)
 		this.place()
-		this.gather()
+		this.haze.gather(this.survey.rivers)
 		this.engine.meter.mark(Step.Props)
 		return true
 	}
@@ -216,18 +209,6 @@ export class Land {
 			}
 		}
 		this.props.update()
-	}
-
-	// The same wet corners that paint the foam at the foot of the falls throw the spray over it.
-	private gather() {
-		const at = {n: 0}
-		for (const tile of this.survey.rivers) {
-			const room = Array.take(tile.foam, this.foam.length - at.n)
-			this.foam.set(room, at.n)
-			at.n += room.length
-		}
-		this.spraying = at.n / 4
-		if (at.n > 0) this.engine.device.queue.writeBuffer(this.sprays, 0, this.foam, 0, at.n)
 	}
 
 	private tiles(pass: GPURenderPassEncoder, tiles: readonly Tile[]) {
@@ -287,11 +268,8 @@ export class Land {
 		}
 	}
 
-	spray(pass: GPURenderPassEncoder, programs: Programs) {
-		if (this.spraying === 0) return
-		pass.setPipeline(programs.spray)
-		pass.setVertexBuffer(0, this.sprays)
-		pass.draw(4, this.spraying)
+	air(pass: GPURenderPassEncoder, programs: Programs) {
+		this.haze.draw(pass, programs, {cove: this.cove})
 	}
 
 	shade(pass: GPURenderPassEncoder, programs: Programs) {

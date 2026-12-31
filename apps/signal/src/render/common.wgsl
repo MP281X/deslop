@@ -14,7 +14,6 @@ fn sunsetAmount()->f32{return pow(abs(sin(frame.night*3.14159265)),2.);}
 fn ownerColour(packed:u32)->vec3f{return unpack4x8unorm(packed).zyx;}
 fn luminance(c:vec3f)->f32{return dot(c,vec3f(.29,.54,.17));}
 fn paintSkew(w:vec3f)->vec2f{return w.xz+w.y*vec2f(.71,-.53);}
-struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }
 const corners=array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(1,0),vec2f(1,1),vec2f(0,1));
 // Distance to the swept sole and progress along it. Each water surface gates its own contacts.
 fn bootSegment(at:vec2f,delta:vec2f,span:f32)->vec2f{
