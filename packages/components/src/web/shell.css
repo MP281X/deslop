@@ -173,11 +173,6 @@
 	overscroll-behavior-x: contain;
 }
 
-/* With no search after it, it stands at the end, a warning before it. */
-.ui-bar:not(:has(.ui-search)) :not(.ui-bar-notice) + .ui-bar-filters {
-	margin-inline-start: auto;
-}
-
 /* While filters are left past the edge, a chevron stands over the one it cuts and says so; where nothing scrolls it never shows. */
 .ui-bar-filters::after {
 	content: '›' / '';

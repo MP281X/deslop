@@ -159,13 +159,14 @@ function appBar<M>(
 		.children(
 			BarStart(h).children(
 				...crumbs(h, options),
-				// A refresh that failed since the page drew: a warning that opens the whole of why, its words beside it where they fit.
-				Option.getOrUndefined(
-					Option.map(options.notice, notice =>
-						h.span
-							.key('notice')
-							.class('ui-bar-notice')
-							.children(
+				// Keep the warning's place so a lost connection never moves a filter under a finger.
+				h.span
+					.key('notice')
+					.class('ui-bar-notice')
+					.children(
+						...Option.match(options.notice, {
+							onNone: Function.constant([]),
+							onSome: notice => [
 								h.button
 									.attrs({'aria-label': notice, popovertarget: NOTICE, title: notice, type: 'button'})
 									.children(
@@ -175,9 +176,9 @@ function appBar<M>(
 								h.span
 									.attrs({id: NOTICE, popover: 'auto', role: 'status'})
 									.children(notice, options.retry(Button(h), 'click').children('Retry'))
-							)
-					)
-				),
+							]
+						})
+					),
 				Predicate.isNotUndefined(options.filters) &&
 					h.div.key('filters').class('ui-bar-filters').children(options.filters)
 			),
