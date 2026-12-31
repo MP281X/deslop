@@ -209,7 +209,7 @@ export class Engine {
 		const paint = {...picture.colour, ...state}
 		const painted = (paint.style ?? 1) > 0
 		const passes = new Passes(this.device, this.meter, this.clock)
-		this.meter.mark(Step.Encode)
+		this.meter.watch.mark(Step.Encode)
 		this.sunlight.aim(this.frame, look.eye, {cove: scenery.cove, hour: hourOf(options.sky)})
 		this.tell(paint, look, {page, time})
 		this.pose(passes, look)

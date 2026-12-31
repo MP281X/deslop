@@ -9,7 +9,8 @@ import type {OpeningScreen} from './opening.ts'
 import type {FriendsSession, PlayFocus} from './play.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import type {World} from './running.ts'
-import {Step} from './steps.ts'
+import {under} from './spans.ts'
+import {Step, stepAttributes} from './steps.ts'
 import type {Wardrobe} from './wardrobe.ts'
 import type {Watch} from './watch.ts'
 
@@ -26,7 +27,6 @@ import type {openScenery} from '#render/scenery.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Vec} from '#rules/vector.ts'
 import {CLEAR} from '#rules/weather.ts'
-import {EMPTY_SOUND_STATS} from '#sound/lifecycle.ts'
 import type {StretchError} from '#stretch/loader.ts'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
@@ -141,9 +141,9 @@ export class Pictures {
 			})
 			this.on.world.hands.menuBottom = this.on.world.sheet.low
 		}
-		this.on.watch.mark(Step.Menu)
+		this.on.watch.picture.mark(Step.Menu)
 		this.turn(now, dt)
-		this.on.watch.mark(Step.Input)
+		this.on.watch.picture.mark(Step.Input)
 		const moment = Option.getOrUndefined(this.fight(now, dt, picture))
 		if (Predicate.isUndefined(moment)) return
 		const cam = this.follow(moment)
@@ -186,7 +186,7 @@ export class Pictures {
 	// The fight at this moment. None while the lobby has no seat for him or a body is on its way: the last picture stays.
 	private fight(now: number, dt: number, picture: number) {
 		const focus = Option.flatMap(this.on.door.line, line => line.tick(now, () => this.controls(), picture))
-		this.on.watch.mark(Step.Simulation)
+		this.on.watch.picture.mark(Step.Simulation)
 		const moment = pipe(
 			Option.all({focus, session: this.on.door.line}),
 			Option.map(one => ({...one, dt, now, player: one.session.player(), standing: one.session.standing()})),
@@ -213,7 +213,7 @@ export class Pictures {
 		const isReady = this.on.wardrobe.ready()
 		if (!isReady) this.on.watch.gate('wardrobe')
 		else if (this.playing) this.on.watch.gate('none')
-		if (isReady) this.on.watch.mark(Step.Land)
+		if (isReady) this.on.watch.picture.mark(Step.Land)
 		return isReady
 	}
 
@@ -227,11 +227,11 @@ export class Pictures {
 			this.on.canvas.element.style.opacity = this.on.world.camera.ink > 0 ? `${1 - this.on.world.camera.ink}` : ''
 		}
 		if (this.on.world.hands.takeClick()) moment.session.dry()
-		this.on.watch.mark(Step.Camera)
+		this.on.watch.picture.mark(Step.Camera)
 		const events = moment.session.events()
-		this.on.watch.mark(Step.Events)
+		this.on.watch.picture.mark(Step.Events)
 		moment.session.hear(events, moment.standing, {x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, moment.focus)
-		this.on.watch.mark(Step.Sound)
+		this.on.watch.picture.mark(Step.Sound)
 		Option.map(moment.player, one => {
 			const deeds = deedsOf(events, one.me.slot)
 			this.on.watch.counts('dashes', deeds.dashes)
@@ -304,7 +304,7 @@ export class Pictures {
 			now: moment.now,
 			session: this.on.door.line
 		})
-		this.on.watch.mark(Step.Figures)
+		this.on.watch.picture.mark(Step.Figures)
 		const colour: RenderStateOptions = Option.match(this.on.paint.current, {
 			onNone: () => ({}),
 			onSome: fx =>
@@ -320,7 +320,7 @@ export class Pictures {
 					wall: environment.time
 				})
 		})
-		this.on.watch.mark(Step.Effects)
+		this.on.watch.picture.mark(Step.Effects)
 		this.shown = {ink: 1 - (colour.style ?? 1), standing}
 		return {
 			colour: {...colour, cage: this.on.world.actors.cage},
@@ -354,12 +354,15 @@ export class Pictures {
 		this.on.engine.meter.add(Count.ActorsDrawn, drawn)
 		this.on.engine.meter.add(Count.ActorsCulled, moment.standing.length - drawn)
 		this.on.engine.meter.picture()
-		this.on.watch.mark(Step.Encode)
+		this.on.watch.picture.mark(Step.Encode)
 		const complete = this.on.door.benchmark?.submit({
-			figures: {...this.on.engine.meter.counts, ...this.on.watch.drawing},
+			figures: {
+				...this.on.engine.meter.counts,
+				...stepAttributes(this.on.watch.picture.steps),
+				...under('sound', moment.session.soundStats({ends: false}))
+			},
 			graphics: this.on.watch.load.graphics,
 			memory: this.on.engine.meter.memory,
-			sound: moment.session.soundStats({ends: false}),
 			work: performance.now() - moment.now
 		})
 		this.on.run(
@@ -377,27 +380,18 @@ export class Pictures {
 	private scene(window: {readonly ends: boolean}) {
 		const session = Option.getOrUndefined(this.on.door.line)
 		const hour = hourOf(session?.sky() ?? CLEAR)
-		const audio = session?.soundStats(window) ?? EMPTY_SOUND_STATS
 		return {
 			connected: Predicate.isNotUndefined(session),
 			...session?.network(window),
 			device: this.on.world.hands.device,
 			...crowdOf(this.shown.standing),
-			'gpu.bufferMb': Number.round(this.on.engine.meter.buffers / 1e6, 1),
-			'gpu.textureMb': Number.round(this.on.engine.meter.textures / 1e6, 1),
 			height: this.on.canvas.element.height,
 			ink: this.shown.ink,
-			memory: Number.round((this.on.engine.meter.buffers + this.on.engine.meter.textures) / 1e6, 0),
 			mode: this.on.door.mode,
 			night: Number.round(hour.night, 2),
 			rain: Number.round(hour.rain, 2),
-			'render.pixels': this.on.canvas.element.width * this.on.canvas.element.height,
 			'render.scale': this.on.canvas.sharpness.scale,
-			'sound.created': audio.created,
-			'sound.nodes': audio.nodes,
-			'sound.peakNodes': audio.peakNodes,
-			'sound.peakVoices': audio.peakVoices,
-			'sound.voices': audio.voices,
+			...under('sound', session?.soundStats(window) ?? {}),
 			width: this.on.canvas.element.width
 		}
 	}

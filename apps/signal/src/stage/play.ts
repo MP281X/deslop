@@ -182,7 +182,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 				)
 			)
 		},
-		watch
+		watch: watch.picture
 	})
 	yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
 

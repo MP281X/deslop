@@ -132,10 +132,10 @@ export class Land {
 				this.survey.show(a, b, {band: -1, lit: options.lit ? 1 : 0, near: near ? 1 : 0})
 			}
 		})
-		this.engine.meter.mark(Step.Props)
+		this.engine.meter.watch.mark(Step.Props)
 		this.survey.tiles(sees)
 		if (travels) this.survey.reserve()
-		this.engine.meter.mark(Step.Terrain)
+		this.engine.meter.watch.mark(Step.Terrain)
 		this.survey.props(sees)
 		this.survey.end()
 		this.pieces.settle()
@@ -143,7 +143,7 @@ export class Land {
 		if (this.pieces.waits) return false
 		this.place()
 		this.haze.gather(this.survey.rivers)
-		this.engine.meter.mark(Step.Props)
+		this.engine.meter.watch.mark(Step.Props)
 		return true
 	}
 

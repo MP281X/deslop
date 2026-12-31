@@ -45,7 +45,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		watch.seated(seat)
 	}
 	link.onReplay = begins => {
-		watch.mark(begins ? Step.Simulation : Step.Replay)
+		watch.picture.mark(begins ? Step.Simulation : Step.Replay)
 	}
 	const runSound = yield* FiberSet.makeRuntime()
 	const sound = new FightSound(effect => {
