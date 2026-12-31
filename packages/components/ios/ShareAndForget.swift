@@ -1,50 +1,75 @@
-import Foundation
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
-// A share extension with no view: iOS closes the share menu at once while this copies the share out of the host app and hands its upload to a background session. Only a failure speaks up, in a notification.
-@MainActor class ShareAndForget: NSObject, NSExtensionRequestHandling {
-  // ExtensionKit constructs the principal class on its request queue.
-  nonisolated override init() { super.init() }
+// A share sheet with nothing on it: it copies the share out of the host app, hands its upload to a background session and closes by itself. Only a failure speaks up, in a notification.
+// It closes once the share is settled and iOS has finished presenting it, whichever comes last: closed any earlier, the host app stays under a sheet nobody sees, which takes its taps.
+// It keeps iOS's own filled background: iOS shows that one as every share ends, so a clear one flashes.
+class ShareAndForget: UIViewController {
+  private var ended = false
+  private var settled = false
+  private var appeared = false
+  private var closed = false
 
   var failure: String { "Not shared" }
   func queue(_ context: NSExtensionContext) async throws {}
 
-  nonisolated func beginRequest(with context: NSExtensionContext) {
-    // NSExtensionRequestHandling cannot take a sending context. Hand it once to the main actor.
-    nonisolated(unsafe) let context = context
-    Task { @MainActor in
-      var ended = false
-      var timeout: Task<Void, Never>?
-      @MainActor func finish(_ error: Error?) async {
-        guard !ended else { return }
-        ended = true
-        timeout?.cancel()
-        if let error {
-          let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
-          await ShareFailure.post(UUID().uuidString.lowercased(), title: self.failure, cause: body)
-        }
-        // Always complete rather than cancel: on iOS 27, cancelRequest from a headless share extension leaves a blank full-height sheet stuck on screen.
-        context.completeRequest(returningItems: nil)
-      }
-      let queueing = Task { @MainActor in
-        do {
-          try await self.queue(context)
-          await finish(nil)
-        } catch {
-          await finish(error)
-        }
-      }
-      timeout = Task { @MainActor in
-        // One the other app never hands over does not hold the share menu for good.
-        try? await Task.sleep(for: .seconds(30))
-        guard !Task.isCancelled else { return }
-        queueing.cancel()
-        await finish(NotHandedOver())
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    guard let context = extensionContext else { return }
+    let queueing = Task {
+      do {
+        try await queue(context)
+        await settle(nil, in: context)
+      } catch {
+        await settle(error, in: context)
       }
     }
+    Task {
+      // A copy that takes this long, such as a photo still in iCloud, holds the sheet open, which has to show for it.
+      try? await Task.sleep(for: .seconds(1))
+      if !ended { spin() }
+      // One the other app never hands over does not hold the sheet for good, nor does a sheet that never came up.
+      try? await Task.sleep(for: .seconds(29))
+      queueing.cancel()
+      await settle(NotHandedOver(), in: context)
+      close(context)
+    }
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    appeared = true
+    if settled, let context = extensionContext { close(context) }
+  }
+
+  private func settle(_ error: Error?, in context: NSExtensionContext) async {
+    guard !ended else { return }
+    ended = true
+    if let error {
+      let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
+      await ShareFailure.post(UUID().uuidString.lowercased(), title: failure, cause: body)
+    }
+    settled = true
+    if appeared { close(context) }
+  }
+
+  private func close(_ context: NSExtensionContext) {
+    guard !closed else { return }
+    closed = true
+    // A failed share completes too: a cancelled one goes back to the share menu, or leaves a blank sheet standing.
+    context.completeRequest(returningItems: nil)
+  }
+
+  private func spin() {
+    let spinner = UIActivityIndicatorView(style: .large)
+    spinner.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(spinner)
+    NSLayoutConstraint.activate([
+      spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+    ])
+    spinner.startAnimating()
   }
 }
 
