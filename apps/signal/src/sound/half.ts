@@ -1,7 +1,7 @@
 // What Half drawn sounds like: red iron on one side, a pencil on rough paper on the other (lab/hook/yard/cast/sound.js).
 import {Array, MutableRef, Number, Option, Schema, Tuple, pipe} from 'effect'
 
-import {BARS, SR, TAU, fragments, hum, jit, longer, makeSvf, ringing, thump, wave} from './tone.ts'
+import {BARS, SR, TAU, fragments, hum, jit, longer, makeSvf, ringing, scratch, thump, wave} from './tone.ts'
 import type {Bars} from './tone.ts'
 
 import {clamp, smaller} from '#rules/math.ts'
@@ -54,18 +54,6 @@ export const HalfSound = Schema.Literals([
 
 function arch(u: number) {
 	return Number.max(0, Math.sin(Math.PI * u))
-}
-
-// A pencil on rough paper, as hard as it is pressed.
-function scratch(r: () => number, f: number) {
-	const low = makeSvf(f, 2)
-	const high = makeSvf(f * 2.1, 1.6)
-	const grain = MutableRef.make(0)
-	return (press: number, speed = 1) => {
-		grain.current += (r() - grain.current) * 0.16
-		const noise = r() * (0.35 + 2.2 * Math.abs(grain.current))
-		return (low.bpDyn(noise, f * speed, 2) + high.bpDyn(noise, f * 2.1 * speed, 1.6) * 0.6) * press
-	}
 }
 
 // Weight 0 is light, 1 heavy, 2 fully loaded.

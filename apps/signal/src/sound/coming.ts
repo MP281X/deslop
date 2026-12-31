@@ -122,7 +122,8 @@ export class Comings {
 	}
 
 	private begin(one: Standing, out: Out, what: {readonly most: number; readonly sample: AudioBuffer}) {
-		if (!out.tracker.room(1)) return
+		const warns = ROSTER[one.body.kind.name].voice.warns
+		if (!out.tracker.room(1, {contact: warns})) return
 		// The same blow begun anew.
 		pipe(
 			this.voices,
@@ -134,6 +135,8 @@ export class Comings {
 		const act: Act = one.body.act
 		const left = act.def.touch > 0 ? (act.def.touch - act.t) / larger(0.1, act.rate) : what.most
 		const long = larger(0.25, smaller(what.most, left))
+		// A warning waits out a longer windup, so that it ends as the blow arrives.
+		const starts = out.audio.currentTime + (warns ? larger(0, left - long) : 0)
 		const src = out.audio.createBufferSource()
 		const gain = out.audio.createGain()
 		const pan = out.audio.createStereoPanner()
@@ -145,7 +148,7 @@ export class Comings {
 		src.connect(gain)
 		gain.connect(pan)
 		pan.connect(out.to)
-		const till = out.audio.currentTime + long + 0.1
+		const till = starts + long + 0.1
 		const release = out.tracker.track(src, [src, gain, pan], {
 			onDone: () => {
 				if (
@@ -159,7 +162,7 @@ export class Comings {
 				}
 			}
 		})
-		src.start(out.audio.currentTime)
+		src.start(starts)
 		MutableHashMap.set(this.voices, one.body, {
 			at: out.audio.currentTime,
 			gain,

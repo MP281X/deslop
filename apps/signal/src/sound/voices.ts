@@ -18,9 +18,11 @@ export type Voice = {
 	// What is heard as he meets the ground, after the sound of his fall.
 	readonly out: Option.Option<SoundKind>
 	readonly says: Readonly<Record<string, SoundKind>>
+	// Its leads are themselves the white or red warning: they end as the blow arrives, and no other warning is heard.
+	readonly warns: boolean
 }
 
-export const PLAIN: Voice = {drawn: Option.none(), land: CLOTH, leads: {}, out: Option.none(), says: {}}
+export const PLAIN: Voice = {drawn: Option.none(), land: CLOTH, leads: {}, out: Option.none(), says: {}, warns: false}
 
 export const HALF_VOICE: Voice = {
 	drawn: Option.some({
@@ -45,7 +47,8 @@ export const HALF_VOICE: Voice = {
 		stagger: 'half_broken',
 		step: 'step_iron',
 		white: 'half_red'
-	}
+	},
+	warns: false
 }
 
 export const CAGED_VOICE: Voice = {
@@ -70,7 +73,8 @@ export const CAGED_VOICE: Voice = {
 		stagger: 'caged_broken',
 		step: 'step_claw',
 		white: 'caged_white'
-	}
+	},
+	warns: false
 }
 
 export const DOORMAN_VOICE: Voice = {
@@ -92,7 +96,8 @@ export const DOORMAN_VOICE: Voice = {
 		stagger: 'door_broken',
 		step: 'door_step',
 		turn: 'door_turn'
-	}
+	},
+	warns: false
 }
 
 export const TORN_VOICE: Voice = {
@@ -119,5 +124,56 @@ export const TORN_VOICE: Voice = {
 		step: 'torn_slide',
 		through: 'torn_through',
 		white: 'torn_white'
-	}
+	},
+	warns: false
+}
+
+export const SENTINEL_VOICE: Voice = {
+	drawn: Option.none(),
+	land: {full: 'land_limestone_full', heavy: 'land_limestone_heavy', light: 'land_limestone'},
+	leads: {
+		breakwater: {kind: 'sentinel_breakwater', most: 0.9},
+		rip: {kind: 'sentinel_rip', most: 0.75},
+		rivet: {kind: 'sentinel_rivet', most: 0.6},
+		sluice: {kind: 'sentinel_sluice', most: 0.675},
+		weight: {kind: 'sentinel_weight', most: 0.825}
+	},
+	out: Option.none(),
+	says: {
+		broken: 'sentinel_broken',
+		cut: 'sentinel_swing',
+		die: 'sentinel_die',
+		land: 'sentinel_step',
+		slam: 'sentinel_slam',
+		stagger: 'sentinel_broken',
+		step: 'sentinel_step'
+	},
+	warns: true
+}
+
+export const STALKER_VOICE: Voice = {
+	drawn: Option.none(),
+	land: {full: 'land_fur_full', heavy: 'land_fur_heavy', light: 'land_fur'},
+	leads: {
+		bound: {kind: 'stalker_bound', most: 0.675},
+		broadside: {kind: 'stalker_broadside', most: 0.65},
+		close: {kind: 'stalker_close', most: 0.95},
+		crossing: {kind: 'stalker_crossing', most: 0.725},
+		nail: {kind: 'stalker_nail', most: 0.55}
+	},
+	out: Option.none(),
+	says: {
+		beckon: 'stalker_step',
+		broken: 'stalker_broken',
+		cut: 'stalker_swing',
+		dash: 'stalker_spring',
+		dashend: 'stalker_step',
+		die: 'stalker_die',
+		jump: 'stalker_spring',
+		land: 'stalker_land',
+		slam: 'stalker_land',
+		stagger: 'stalker_broken',
+		step: 'stalker_step'
+	},
+	warns: true
 }

@@ -1,4 +1,4 @@
-import {Array, Function, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {FightSound} from './fight.ts'
 
@@ -14,6 +14,7 @@ import {FRIENDS} from '#rules/wire.ts'
 const ANSWER = ['block', 'parry', 'die', 'stagger', 'limp', 'through']
 // Only who strikes or is struck hears the ink world open and close.
 const CRITS = ['crit', 'critend']
+const CALLS = ['white', 'red']
 const VARY = ['cut', 'white', 'red']
 
 function kindOf(standing: readonly Standing[], slot: number) {
@@ -73,6 +74,8 @@ export class Hearing {
 		const kind = kindOf(standing, tells)
 		const voices = ROSTER[kind].voice
 		if (event.n === 'die' && Option.isSome(voices.out)) return
+		const move = NAMES[event.move] ?? ''
+		if (voices.warns && Array.contains(CALLS, event.n) && Predicate.isNotUndefined(voices.leads[move])) return
 		const voice = pipe(
 			voices.drawn,
 			Option.filter(() => event.n === 'step' && event.power < 0.7),
@@ -92,7 +95,7 @@ export class Hearing {
 					(event.x - one.body.place.x) * Math.cos(one.body.yaw) > (event.z - one.body.place.z) * Math.sin(one.body.yaw)
 			),
 			full: event.full,
-			m: NAMES[event.move],
+			m: move,
 			n: event.n,
 			on: kindOf(standing, event.target),
 			other: foe && Array.contains(VARY, event.n) && limit.third,

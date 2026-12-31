@@ -5,6 +5,8 @@ import {Array, MutableRef, Number, Schema} from 'effect'
 import {CAGED_SOUNDS, CagedSound} from './caged.ts'
 import {DOORMAN_SOUNDS, DoormanSound} from './doorman.ts'
 import {HALF_SOUNDS, HalfSound} from './half.ts'
+import {SENTINEL_SOUNDS, SentinelSound} from './sentinel.ts'
+import {STALKER_SOUNDS, StalkerSound} from './stalker.ts'
 import {finish, hump, jit, makeDualPhase, makeSvf, prng, sampled, SR, sumModes, TAU} from './tone.ts'
 import {TORN_SOUNDS, TornSound} from './torn.ts'
 
@@ -17,6 +19,8 @@ export const SoundKind = Schema.Literals([
 	...CagedSound.literals,
 	...DoormanSound.literals,
 	...HalfSound.literals,
+	...SentinelSound.literals,
+	...StalkerSound.literals,
 	...TornSound.literals,
 	'being_hit',
 	'bite',
@@ -79,6 +83,8 @@ export const SOUNDS: Record<SoundKind, (variant: number) => Float32Array<ArrayBu
 	...CAGED_SOUNDS,
 	...DOORMAN_SOUNDS,
 	...HALF_SOUNDS,
+	...SENTINEL_SOUNDS,
+	...STALKER_SOUNDS,
 	...TORN_SOUNDS,
 	being_hit(v) {
 		const r = prng(707 + v * 997)
