@@ -108,8 +108,13 @@ export class KeeperMind extends Mind<KeeperWays> {
 		if (this.me.kind.build !== STALKER) return false
 		const hero = this.me.foe
 		const head: Vec = hero.rig.head.at
-		this.ray.put(head.x + 3.4 * exactSin(this.to), head.y + 1.3, head.z + 3.4 * exactCos(this.to))
-		return !hero.contact.clear(head, this.ray)
+		const dx = exactSin(this.to)
+		const dz = exactCos(this.to)
+		for (const side of [-1.4, 0, 1.4]) {
+			this.ray.put(head.x + 3.4 * dx + side * dz, head.y + 1.3, head.z + 3.4 * dz - side * dx)
+			if (!hero.contact.clear(head, this.ray)) return true
+		}
+		return false
 	}
 
 	// Both sides of the chest must clear the stone before the warning starts.
