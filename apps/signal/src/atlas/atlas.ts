@@ -291,7 +291,7 @@ export class Atlas {
 		const g = this.surface
 		const cleared = Option.getOrUndefined(this.host.roster())?.seals() ?? []
 		const viewport = {height: innerHeight, width: innerWidth}
-		const found = exploredSeals(country, this.trail, this.view, viewport, cleared)
+		const found = exploredSeals({cleared, country}, this.trail, this.view, viewport)
 		this.shownSeals = layoutSeals(found, this.view, viewport, this.here)
 		this.paintedHere = this.here
 		const cx = innerWidth / 2
