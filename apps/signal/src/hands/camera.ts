@@ -7,7 +7,7 @@ import {Room} from './room.ts'
 import {Sight} from './sight.ts'
 import {SubjectPose} from './subject.ts'
 import type {Framed, Standing} from './subject.ts'
-import {Swing} from './swing.ts'
+import {Swing, share} from './swing.ts'
 import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
@@ -22,7 +22,6 @@ export class Camera {
 	// 0 to 1: the page fades to ink, and he is drawn through what hides him.
 	ink = 0
 	behind = 0
-	readonly near = 0.18
 
 	private readonly room: Room
 	private readonly start: SpawnPoint
@@ -127,14 +126,14 @@ export class Camera {
 
 	// Beside his shoulder and back from who is tall, as long as he fights him.
 	private beside(target: Option.Option<Framed>, dt: number, state: {readonly reset: boolean}) {
-		const share = state.reset ? 1 : 1 - Math.exp(-dt * feel.lock.shoulder.rate)
+		const part = state.reset ? 1 : share(dt, feel.lock.shoulder.rate)
 		const tall = Option.match(target, {
 			onNone: Function.constant(0),
 			onSome: foe => clamp((foe.top - feel.lock.tall.from) * feel.lock.tall.back, 0, feel.lock.tall.most)
 		})
 		this.since = Option.isSome(target) ? 0 : this.since + dt
-		this.shoulder += ((this.since < feel.lock.shoulder.lasts ? 1 : 0) - this.shoulder) * share
-		this.tall += (tall - this.tall) * share
+		this.shoulder += ((this.since < feel.lock.shoulder.lasts ? 1 : 0) - this.shoulder) * part
+		this.tall += (tall - this.tall) * part
 	}
 
 	// Between walls and under roofs the eye may come right behind him.
@@ -225,13 +224,13 @@ export class Camera {
 			this.arm = reach
 		} else if (reach <= this.arm) {
 			this.clear = 0
-			const brake = (this.arm - reach) * (1 - Math.exp(-dt * feel.camera.clear.in))
+			const brake = (this.arm - reach) * share(dt, feel.camera.clear.in)
 			const contact = this.arm - larger(shortest, this.room.stop * this.whole)
 			this.arm -= smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
 			if (this.clear > feel.camera.clear.wait) {
-				this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * feel.camera.clear.out)))
+				this.arm += smaller(limit, (reach - this.arm) * share(dt, feel.camera.clear.out))
 			}
 		}
 	}

@@ -2,11 +2,10 @@
 // lie, and dust along the ground. The broken paving itself is a drawn body.
 import {Array, Number} from 'effect'
 
-import {Recent} from './effect.ts'
-import type {FightEffect, Kit, Picture} from './effect.ts'
-import type {Floor, Lies} from './floor.ts'
+import {WithKit, Recent} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
+import type {Lies} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
-import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 import type {Range} from './values.ts'
 
@@ -48,16 +47,9 @@ function rimAt(share: number) {
 	}
 }
 
-export class Cracks implements FightEffect {
+export class Cracks extends WithKit implements FightEffect {
 	private readonly breaks = new Recent(3, () => new Break())
-	private readonly floor: Floor
-	private readonly pen: Pen
 	private readonly at = new Vec()
-	constructor(kit: Kit) {
-		this.floor = kit.floor
-		this.pen = kit.pen
-	}
-
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'crack') return
 		// The ground breaks in one place at a time.
@@ -100,17 +92,17 @@ export class Cracks implements FightEffect {
 		const all = within(CRACKS.long, grain(Number.increment(one.seed), i))
 		const go = smaller(1, t / CRACKS.out)
 		const turn = grain(one.seed + 9, i) < 0.5 ? -line.turns : line.turns
-		this.pen.choose(ink(MARK.line, DYE.ink), grain(one.seed + line.seed, i), CRACKS.lift)
-		this.pen.fade(one.mended)
-		this.pen.lie()
-		this.pen.strip(7, (point, share, nth) => {
+		this.kit.pen.choose(ink(MARK.line, DYE.ink), grain(one.seed + line.seed, i), CRACKS.lift)
+		this.kit.pen.fade(one.mended)
+		this.kit.pen.lie()
+		this.kit.pen.strip(7, (point, share, nth) => {
 			const u = share * go
 			const far = CRACKS.starts + (0.2 + all) * within(line.along, u)
 			const off = (nth === 0 ? 0 : (grain(one.seed + 2, i * 7 + nth) - 0.5) * CRACKS.wanders) + turn * all * u
 			const ahead = rim.ahead + rim.outAhead * far - rim.outAside * off
-			point.set(this.floor.lay(one, ahead, rim.aside + rim.outAside * far + rim.outAhead * off, 0.02))
+			point.set(this.kit.floor.lay(one, ahead, rim.aside + rim.outAside * far + rim.outAhead * off, 0.02))
 			const wide = line.width * (1 - 0.9 * share) * (nth === 0 ? 0.3 : 1)
-			point.setTip(larger(wide, this.pen.wide(CRACKS.pixels, point)))
+			point.setTip(larger(wide, this.kit.pen.wide(CRACKS.pixels, point)))
 		})
 	}
 
@@ -119,13 +111,13 @@ export class Cracks implements FightEffect {
 		const rim = rimAt((i + grain(one.seed + 3, i)) / STONES.count)
 		const rises = within(STONES.up, grain(one.seed + 5, i))
 		const t = smaller(now, rises / STONES.falls)
-		this.at.set(this.floor.out(one, rim, within(STONES.speed, grain(one.seed + 4, i)) * t, 0))
+		this.at.set(this.kit.floor.out(one, rim, within(STONES.speed, grain(one.seed + 4, i)) * t, 0))
 		const ground = this.at.y + 0.015
 		this.at.y += 0.03 + larger(0, rises * t - STONES.falls * t * t)
 		const paint = ink(MARK.piece, STONES.dyes[i % STONES.dyes.length] ?? DYE.paper, DYE.ink)
-		this.pen.choose(paint, grain(one.seed + 8, i), STONES.lift, STONES.outline)
-		this.pen.fade(one.mended)
-		this.floor.scrap(this.at, {
+		this.kit.pen.choose(paint, grain(one.seed + 8, i), STONES.lift, STONES.outline)
+		this.kit.pen.fade(one.mended)
+		this.kit.floor.scrap(this.at, {
 			ground,
 			long: within(STONES.long, grain(one.seed + 6, i)),
 			turned: t * within(STONES.turns, grain(one.seed + 7, i)) + i,
@@ -136,7 +128,7 @@ export class Cracks implements FightEffect {
 
 	// Short dry pulls low over the ground, away from the door.
 	private puff(one: Break, i: number, t: number) {
-		this.floor.puff(one, rimAt((i + grain(one.seed + 10, i)) / CRACKS.dust.count), CRACKS.dust, {
+		this.kit.floor.puff(one, rimAt((i + grain(one.seed + 10, i)) / CRACKS.dust.count), CRACKS.dust, {
 			bends: 2,
 			far: grain(one.seed + 11, i),
 			paint: ink(MARK.brush, CRACKS.dust.dyes[i % CRACKS.dust.dyes.length] ?? DYE.ink),

@@ -3,15 +3,16 @@ import {Array, Effect, Number, Option, Predicate} from 'effect'
 import type {FightEffect, Kit, Picture} from './effect.ts'
 // The figure itself in flat ink: struck, warning, or going into its pool. It reuses the skin of this picture; the pool
 // still needs it when he has left the painted and shadow passes.
-import {hold} from './layer.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES} from './values.ts'
 import type {Warnings} from './warnings.ts'
 import type {World} from './world.ts'
 
 import type {Standing} from '#hands/subject.ts'
+import {bufferOf} from '#render/buffers.ts'
 import type {Engine} from '#render/engine.ts'
 import {SKINNED} from '#render/figure-programs.ts'
+import {Held} from '#render/meter.ts'
 import {makeProgram} from '#render/programs.ts'
 import type {Shader} from '#render/shader.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -146,7 +147,7 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Sh
 		{concurrency: 'unbounded'}
 	)
 	const words = new Float32Array(PRINTS * 64)
-	const buffer = hold(device, words.byteLength, GPUBufferUsage.UNIFORM)
+	const buffer = bufferOf(device, Held.Effect, GPUBufferUsage.UNIFORM, words.byteLength)
 	const uniforms = device.createBindGroup({entries: [{binding: 0, resource: {buffer, size: 64}}], layout: group})
 	return (pass: GPURenderPassEncoder) => {
 		if (Array.isArrayEmpty(prints.list)) return

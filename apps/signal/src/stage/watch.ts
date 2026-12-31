@@ -1,13 +1,13 @@
 // What a play costs its phone, told to Scope while it lasts: how it opened, then every ten seconds the middle and the
 // worst pictures, their CPU steps, per-pass GPU durations, substep/replay counts, memory, thermal drift and stall causes.
-import {Array, Effect, Exit, Number, Option, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, Exit, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 import type {Cause} from 'effect'
 
 import {ChipLoad, Yardstick} from './load.ts'
 import type {Handed} from './load.ts'
 import {Phases, timed} from './phases.ts'
-import {Spans} from './spans.ts'
-import type {Attributes} from './spans.ts'
+import {makeSpans} from './spans.ts'
+import type {Attributes, Spans} from './spans.ts'
 import {Picture, stepAttributes} from './steps.ts'
 import {LATE, TOLD, Window, passAttributes} from './window.ts'
 import type {Deed} from './window.ts'
@@ -33,7 +33,7 @@ export class Watch {
 	readonly load = new ChipLoad()
 	readonly yardstick = new Yardstick()
 	private readonly window = new Window(this.load, this.yardstick)
-	private readonly picture = new Picture()
+	readonly picture = new Picture()
 	// Under way until the play begins; an opening that failed or was left has been told and may still end well.
 	private stage: {readonly at: number; readonly name: typeof Stage.Type} = {at: 0, name: 'opening'}
 	private scene: Reads = Record.empty
@@ -54,7 +54,7 @@ export class Watch {
 	}
 
 	static readonly make = Effect.gen(function* () {
-		const watch = new Watch(yield* Spans.make)
+		const watch = new Watch(yield* makeSpans)
 		const signal = yield* Effect.abortSignal
 		for (const name of ['pointerdown', 'pointermove', 'keydown']) {
 			addEventListener(
@@ -87,11 +87,6 @@ export class Watch {
 
 	private get isPlaying() {
 		return this.stage.name === 'play'
-	}
-
-	// The steps of the picture being made, so far.
-	get drawing() {
-		return stepAttributes(this.picture.steps)
 	}
 
 	opens(name: string) {
@@ -127,7 +122,7 @@ export class Watch {
 		const ms = performance.now() - from
 		if (ms < 2 * LATE || this.window.totals.waitsTold >= TOLD) return
 		this.window.totals.waitsTold += 1
-		this.spans.tell(name, {attributes: {...attributes, play: this.spans.play}, from, ms})
+		this.spans.tell(name, {attributes, from, ms})
 	}
 
 	// Once more of what a player did or the line went through, never who or where.
@@ -138,7 +133,7 @@ export class Watch {
 	// A shader group was built, `ms` after it was begun.
 	compiled(group: string, count: number, start: number, ms: number) {
 		if (this.isPlaying) {
-			this.spans.tell('Play.compile', {attributes: {count, play: this.spans.play, target: group}, from: start, ms})
+			this.spans.tell('Play.compile', {attributes: {count, target: group}, from: start, ms})
 			this.happened(`compiled ${group}`)
 		} else {
 			this.phases.compiled({at: start, count, group, ms: Number.round(ms, 2)})
@@ -202,7 +197,6 @@ export class Watch {
 			attributes: {
 				...this.scene({ends: false}),
 				during: this.during(performance.now() - 1000),
-				play: this.spans.play,
 				'wait.reason': this.wait.reason
 			},
 			exit: Exit.failCause(cause),
@@ -243,14 +237,6 @@ export class Watch {
 		this.picture.begin(now)
 	}
 
-	mark(step: number) {
-		this.picture.mark(step)
-	}
-
-	spent(step: number, ms: number) {
-		this.picture.spent(step, ms)
-	}
-
 	// The refresh is over, with a picture made or none.
 	end() {
 		if (!this.isPlaying) return
@@ -276,15 +262,21 @@ export class Watch {
 		this.load.weigh()
 		this.window.finishes(picture)
 		if (!this.window.isSlow) return
-		const from = this.load.finished - this.load.gap
+		const at = this.load.finished - this.load.gap
+		const work = Number.sumAll(this.picture.last)
 		this.window.keeps({
-			at: from,
-			during: this.during(from),
-			gap: this.load.gap,
-			graphics: this.load.cost,
-			pictured: this.pictured(),
-			steps: Float64Array.from(this.picture.last),
-			waiting
+			at,
+			attributes: {
+				...this.pictured(),
+				...stepAttributes(this.picture.last),
+				// Whether the processor or the graphics chip held it up. The longest step alone would blame an innocent one.
+				bound: 2 * work > this.load.gap ? 'work' : 'graphics',
+				during: this.during(at),
+				graphics: Number.round(this.load.cost, 2),
+				waiting,
+				work: Number.round(work, 2)
+			},
+			gap: this.load.gap
 		})
 	}
 
@@ -302,35 +294,19 @@ export class Watch {
 
 	// What the benchmark of Dev mode found, place by place.
 	measured(results: readonly Result[]) {
-		const scene = {...this.scene({ends: false}), mode: 'benchmark', play: this.spans.play}
-		for (const one of results) {
-			const place = String.toLowerCase(one.name)
+		const scene = {...this.scene({ends: false}), mode: 'benchmark', 'yardstick.drift': this.yardstick.drift}
+		for (const result of results) {
+			const place = String.toLowerCase(result.name)
 			const attributes = {
 				...scene,
-				...one.figures,
-				...passAttributes(one.passes),
-				'gpu.overBudget120': one.gpuOver,
-				'gpu.source': one.gpuSource,
-				'picture.middle': one.middle,
-				'picture.missed120': one.missed120,
-				'picture.overBudget120': one.overBudget120,
-				'picture.slowest': one.slowest,
-				'picture.worst1': one.worst,
-				pictures: one.pictures,
-				place,
-				rate: one.rate,
-				'screen.rate': one.goal,
-				'sound.nodes': one.sound.nodes,
-				'sound.peakNodes': one.sound.peakNodes,
-				'sound.peakVoices': one.sound.peakVoices,
-				'sound.voices': one.sound.voices,
-				'work.graphics': one.graphics,
-				'work.middle': one.work,
-				'yardstick.drift': this.yardstick.drift
+				...result.figures,
+				...passAttributes(result.passes),
+				...Struct.omit(result, ['figures', 'name', 'passes']),
+				place
 			}
 			this.spans.say(
-				this.spans.tell('Play.benchmark', {attributes, from: performance.now(), ms: one.middle}),
-				`Benchmark ${this.spans.play}: ${place}, ${one.rate} pictures a second`
+				this.spans.tell('Play.benchmark', {attributes, from: performance.now(), ms: result.middle}),
+				`Benchmark ${this.spans.play}: ${place}, ${result.rate} pictures a second`
 			)
 		}
 	}
@@ -367,9 +343,8 @@ export class Watch {
 		this.phases.tell(this.spans, outcome, exit, {
 			...this.scene(window),
 			...this.counted(window),
+			...this.window.deeds,
 			during: this.during(0),
-			'gate.retries': this.window.deeds['gate.retries'],
-			'gate.waits': this.window.deeds['gate.waits'],
 			'lobby.retries': this.lobbyRetries,
 			'wait.reason': this.wait.reason
 		})

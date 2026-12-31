@@ -65,6 +65,14 @@ export type Kit = {
 	readonly world: World
 }
 
+// An effect with the kit at hand.
+export class WithKit {
+	protected readonly kit: Kit
+	constructor(kit: Kit) {
+		this.kit = kit
+	}
+}
+
 export function standingAt(frame: Picture, slot: number) {
 	return Array.findFirst(frame.standing, one => one.body.slot === slot)
 }

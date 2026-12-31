@@ -7,7 +7,7 @@ import {clamp, larger, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // How much of the way to its target something goes in this time.
-function share(dt: number, rate: number) {
+export function share(dt: number, rate: number) {
 	return 1 - Math.exp(-dt * rate)
 }
 

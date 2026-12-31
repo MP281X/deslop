@@ -28,14 +28,11 @@ function point(strokes: Strokes, at: Dot, direction: Dot, one: Standing) {
 		}
 		strokes.add({
 			alpha: 0.96,
-			by: {x: (from.x + at.x) * 0.5, y: (from.y + at.y) * 0.5},
-			end: 1,
 			from,
 			half: side === 1 ? 2 : 1.55,
 			ink: side === 1 ? dyes.main : dyes.trim,
 			rim: 1,
 			seed: one.nth + side,
-			start: 0,
 			tear: 0.8,
 			to: at
 		})

@@ -53,23 +53,15 @@ export class Bow {
 		const gone = (options.at - this.whole) / WHOLE
 		if (gone < 1) {
 			const wide = look.long * (options.still ? 1 : 1 + 0.5 * drawn(gone))
-			strokes.add({
-				...bowLine(look.at, wide),
-				alpha: 1 - gone ** 2,
-				end: 1,
-				half: 3.4,
-				ink: look.ink,
-				start: 0,
-				tear: 1.6
-			})
+			strokes.add({...bowLine(look.at, wide), alpha: 1 - gone ** 2, half: 3.4, ink: look.ink, tear: 1.6})
 		}
 		if (this.left === 0) return
 		const share = 1 - this.left / (me.feel.dash.pause * HZ)
 		const shakes = clamp(1 - (me.time - me.denied) / SHAKES)
 		const aside = options.still ? 0 : 9 * shakes * Math.sin(shakes * 16)
 		const line = bowLine({x: look.at.x + aside, y: look.at.y}, look.long)
-		strokes.add({...line, alpha: 0.75, end: 1, half: 1.3 + 2 * shakes, ink: Ink.Black, start: share, tear: 1})
+		strokes.add({...line, alpha: 0.75, half: 1.3 + 2 * shakes, ink: Ink.Black, start: share, tear: 1})
 		const ink = shakes > 0.4 ? Ink.Bone : look.ink
-		strokes.add({...line, alpha: 1, end: share, half: 3.2 + 1.4 * shakes, ink, start: 0, tear: 1.6})
+		strokes.add({...line, end: share, half: 3.2 + 1.4 * shakes, ink, tear: 1.6})
 	}
 }

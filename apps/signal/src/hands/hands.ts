@@ -20,7 +20,7 @@ import type {Change} from './presses.ts'
 import strokeCode from './stroke.wgsl?raw'
 import {STROKE_ROOM, Strokes} from './strokes.ts'
 import type {Dot} from './strokes.ts'
-import {shiftOf} from './subject.ts'
+import {heroOf, shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
 import {Touch} from './touch.ts'
 import type {Waiting} from './waiting.ts'
@@ -257,17 +257,16 @@ export class Hands {
 		)
 		const how = {at: scene.at, quiet: this.device !== 'touch', still: this.motion.matches}
 		this.ropes(scene, lens, how)
-		const mine = pipe(
-			scene.standing,
-			Array.findFirst(one => one.nth === 0),
-			Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
-		)
 		const scale = this.canvas.clientWidth > 0 ? this.canvas.width / this.canvas.clientWidth : devicePixelRatio
 		this.glass.set([
 			lens.wide,
 			lens.high,
 			scale > 0 ? scale : 1,
-			Option.match(dyesOf(mine), {onNone: Function.constant(0), onSome: dyes => dyes.main})
+			pipe(
+				heroOf(scene.standing),
+				Option.flatMap(one => dyesOf(one.colour)),
+				Option.match({onNone: Function.constant(0), onSome: dyes => dyes.main})
+			)
 		])
 		this.lockTargets = Option.match(scene.player, {
 			onNone: () => [],
@@ -304,20 +303,17 @@ export class Hands {
 				yaw: scene.eye.yaw
 			})
 			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
-		})
-		const sheet = {...how, ...livesOf(scene.visible, scene.lock), lens}
-		Option.map(scene.player, player => {
 			this.marks.see(player.me, scene.at)
 		})
+		const sheet = {...how, ...livesOf(scene.visible, scene.lock), lens}
 		this.marks.write(sheet)
 		company(this.strokes.marks, lens, scene.standing)
-		Option.map(scene.player, player => {
+		const key = Option.flatMap(scene.player, player => {
 			dangers(this.strokes.marks, lens, {me: player.me, standing: scene.standing})
-		})
-		const key = Option.flatMap(scene.player, player => this.grab.sign(player.me, {lens, strokes: this.strokes.marks}))
-		Option.map(scene.player, player => {
+			const sign = this.grab.sign(player.me, {lens, strokes: this.strokes.marks})
 			this.marks.dash(player.me, sheet)
 			this.marks.foam(player.me, lens, scene.eye.at)
+			return sign
 		})
 		this.marks.labels(sheet)
 		this.strokes.chalk.write(scene.at, {key: Option.filter(key, () => this.device === 'keys'), still: how.still})

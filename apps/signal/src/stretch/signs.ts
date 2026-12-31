@@ -1,5 +1,5 @@
 // Signs of life of the opening: bytes that came, a program built, a job done. What shows none for too long is begun anew.
-import {Effect, Function, MutableRef, Number, Option} from 'effect'
+import {Effect, MutableRef, Number, Option} from 'effect'
 
 // The browser's next request for a picture. A covered window or a sleeping screen makes none, whatever `document.hidden` says.
 export const pictured = Effect.callback<void>((resume, signal) => {
@@ -40,15 +40,9 @@ export function onLeave(act: () => void) {
 	})
 }
 
-// Runs `gone` each time nobody has looked at the page for a while, hidden or not, and `back` with its next picture.
-export function whileUnseen(gone: () => void, back: () => void = Function.constVoid) {
-	return unseen.pipe(
-		Effect.andThen(Effect.sync(gone)),
-		Effect.andThen(pictured),
-		Effect.andThen(Effect.sync(back)),
-		Effect.forever,
-		Effect.forkScoped
-	)
+// Runs `gone` each time nobody has looked at the page for a while, hidden or not.
+export function whileUnseen(gone: () => void) {
+	return unseen.pipe(Effect.andThen(Effect.sync(gone)), Effect.andThen(pictured), Effect.forever, Effect.forkScoped)
 }
 
 // Everything the opening waits for counts here.

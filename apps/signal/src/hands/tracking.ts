@@ -7,6 +7,7 @@ import type {Framing} from './framing.ts'
 import type {Player} from './hands.ts'
 import type {Sight} from './sight.ts'
 import type {Framed} from './subject.ts'
+import {share} from './swing.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller, smooth} from '#rules/math.ts'
@@ -83,7 +84,7 @@ export class Tracking {
 		)
 		this.pitch +=
 			(clamp(tilt, feel.camera.pitch.up * RAD, feel.camera.pitch.down * RAD) - this.pitch) *
-			(1 - Math.exp(-feel.lock.tilt.rate * turn))
+			share(turn, feel.lock.tilt.rate)
 	}
 
 	// Exact solution of a critically damped spring: it sets out and arrives softly, however far round he is.

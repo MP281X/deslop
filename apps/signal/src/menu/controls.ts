@@ -1,7 +1,7 @@
 import {Array, MutableRef, Number, Option, Schema, String, pipe} from 'effect'
 
 import {textWidth} from './glyphs.ts'
-import {pairs, sign} from './icons.ts'
+import {sign} from './icons.ts'
 import {GREY, INK, RED, WEIGHT, WHITE} from './ink.ts'
 import type {Pen} from './pen.ts'
 
@@ -39,12 +39,6 @@ export function makeButton(label: string, act: () => void) {
 		},
 		{passive: false}
 	)
-	return node
-}
-
-export function makeTabButton(label: string, state: {readonly active: boolean}, act: () => void) {
-	const node = makeButton(label, act)
-	node.ariaCurrent = state.active ? 'true' : 'false'
 	return node
 }
 
@@ -100,9 +94,8 @@ function paintSlider(
 			[5, RED]
 		] as const) {
 			const [r, colour] = tint
-			pen.band(
-				pairs([end, mid - r - 2, end + r, mid, Number.increment(end), mid + r + 2, end - r, Number.increment(mid)]),
-				[],
+			pen.shape(
+				[end, mid - r - 2, end + r, mid, Number.increment(end), mid + r + 2, end - r, Number.increment(mid)],
 				colour
 			)
 		}
