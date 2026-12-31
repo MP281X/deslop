@@ -294,8 +294,9 @@ export const update = {
 			? backTo(next, home)
 			: next.run(navigateTo($.model.route, dayRoute(message.id)))
 	},
-	Place: ($, place) =>
-		changed(
+	// The browser's Forward can lead to a ride deleted since.
+	Place: ($, place) => {
+		const next = changed(
 			$,
 			$.props.now,
 			{
@@ -304,7 +305,13 @@ export const update = {
 					!Equal.equals(targetOf($.model.route), targetOf(place.route))) && {document: Option.none()})
 			},
 			{anew: !Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(place.route))}
-		),
+		)
+		return isLive($.model.board) &&
+			Option.isNone(ticketLinkOf(place.route)) &&
+			Option.exists(targetOf(place.route), id => Option.isNone(rideOf(next.model, id)))
+			? backTo(next.evolve({failure: Option.some(Failure.make({cause: NOWHERE}))}), home)
+			: next
+	},
 	Returned: $ => {
 		const now = DateTime.nowUnsafe()
 		const step = $.evolve({woke: Option.some(now)})

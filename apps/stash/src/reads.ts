@@ -32,7 +32,8 @@ import {NoteId, NotePage, NoteTile, NotesError, NotesRpcs, TagMark} from '#notes
 const OFFLINE_NOTES = 1000
 // How many characters of what they say, a third of what a device saves.
 const OFFLINE_PAGES = 500_000
-// How many of the newest notes are kept before they are opened; the rest of the room goes to those opened last.
+// How many of the notes opened last keep their words first, then how many of the newest get them before they are opened.
+const OFFLINE_OPENED = 20
 const OFFLINE_NEWEST = 100
 
 // A save the share extension queued, named by the file it waits in.
@@ -77,6 +78,8 @@ function sizeOf(page: NotePage) {
 // What a device keeps: the list, and what the open note, the newest ones and those opened last say.
 export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Copy')({
 	list: List,
+	// The notes opened last, latest first.
+	opened: Schema.Array(NoteId),
 	pages: Schema.Record(NoteId, NotePage)
 }) {
 	static next(previous: Option.Option<Copy>, list: List, read: Wanted) {
@@ -101,10 +104,17 @@ export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('s
 			)
 		}
 		const newest = pipe(notes, Array.take(OFFLINE_NEWEST), Array.map(Struct.get('id')))
+		const opened = pipe(
+			Option.match(previous, {onNone: Array.empty<NoteId>, onSome: Struct.get('opened')}),
+			Array.prependAll(Option.toArray(read.opened)),
+			Array.dedupe,
+			Array.take(OFFLINE_OPENED)
+		)
 		return Copy.make({
 			list: List.make({...Struct.pick(list, ['revision', 'tags']), notes}),
+			opened,
 			pages: pipe(
-				[...Option.toArray(read.opened), ...newest, ...Record.keys(pages)],
+				[...opened, ...newest, ...Record.keys(pages)],
 				Array.dedupe,
 				Array.map(id => Option.all([Option.some(id), Record.get(pages, id)])),
 				Array.getSomes,
@@ -119,11 +129,14 @@ export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('s
 		})
 	}
 
-	// The open note and the newest ones whose words this copy lacks, while those before them leave room. What was got and did not fit is not asked for again.
-	static missing(this: void, copy: Copy, read: Wanted) {
+	// The notes opened last and the newest ones whose words this copy lacks, while those before them leave room. What was got and did not fit is not asked for again.
+	static missing(this: void, copy: Copy, read: Pick<Wanted, 'gathered'>) {
 		const got = HashSet.fromIterable(Array.map(read.gathered, Struct.get('tile')))
+		const tiles = Record.fromIterableBy(copy.list.notes, Struct.get('id'))
 		return pipe(
-			Array.filter(copy.list.notes, tile => Option.contains(read.opened, tile.id)),
+			copy.opened,
+			Array.map(id => Record.get(tiles, id)),
+			Array.getSomes,
 			Array.appendAll(Array.take(copy.list.notes, OFFLINE_NEWEST)),
 			Array.dedupe,
 			Array.mapAccum(0, (before, tile) => {

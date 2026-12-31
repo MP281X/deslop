@@ -33,8 +33,10 @@ const RIM = 44
 
 // Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
 const TURNED = MutableRef.make(false)
+// The rides looked at, one a side, and how far down each stands.
+type Looked = readonly {readonly id: string; readonly top: number}[]
 // How far down each side last stood, by all that stood there then, to go back to.
-const LEFT = MutableRef.make(Array.empty<{shape: string; tops: readonly number[]}>())
+const LEFT = MutableRef.make(Array.empty<{looked: Looked; shape: string; tops: readonly number[]; width: number}>())
 // Back across a dozen recent selections, not every board revision since launch.
 const HISTORY = 12
 
@@ -79,9 +81,9 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		return Option.fromNullishOr(page.querySelector<HTMLElement>(`[data-ride="${id}"]`))
 	}
 	const shown = MutableRef.make(opened())
-	// How wide the window is, and the rides looked at, one a side, and how far down each stands: a fold brings them to the top.
+	// How wide the window is, and the rides looked at: a fold brings them to the top.
 	const width = MutableRef.make(innerWidth)
-	const looked = MutableRef.make<readonly {readonly id: string; readonly top: number}[]>([])
+	const looked = MutableRef.make<Looked>([])
 	// Which page this was: a ride that opens at the same address opens by itself.
 	const address = MutableRef.make(location.pathname)
 	const focused = MutableRef.make(Option.none<HTMLElement>())
@@ -91,16 +93,17 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function sides() {
 		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
 	}
-	// The window's width, the ride open, and every ride with the side it stands on: with any other, a place kept says nothing.
+	// The ride open, and every ride with the side it stands on: with any other, a place kept says nothing.
 	function shapeOf() {
 		const rides = Array.map(Array.fromIterable(page.querySelectorAll<HTMLElement>('[data-ride]')), ride =>
 			lines.contains(ride) ? `${ride.dataset['ride']}` : `beside ${ride.dataset['ride']}`
 		)
-		return Array.join([`${innerWidth}`, idOf(opened()), ...rides], ' ')
+		return Array.join([idOf(opened()), ...rides], ' ')
 	}
 	function keep() {
 		const shape = shapeOf()
-		const entry = {shape, tops: Array.map(sides(), Struct.get('scrollTop'))}
+		const tops = Array.map(sides(), Struct.get('scrollTop'))
+		const entry = {looked: MutableRef.get(looked), shape, tops, width: innerWidth}
 		MutableRef.update(LEFT, left =>
 			pipe(
 				left,
@@ -152,18 +155,36 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		start?.scrollIntoView({behavior: 'instant', block: 'start'})
 		look()
 	}
-	// Where it stood before with all it shows now, if ever.
+	function bring(rides: Looked) {
+		Array.forEach(rides, side => {
+			Option.map(rideOf(side.id), show)
+		})
+	}
+	// Leaves the rides where they were looked at.
+	function stay(rides: Looked) {
+		Array.forEach(rides, side => {
+			Option.map(rideOf(side.id), ride => scrollerOf(ride).scrollBy({behavior: 'instant', top: topOf(ride) - side.top}))
+		})
+	}
+	// Where it stood before with all it shows now, if ever; as a fold does where the window was another width then.
 	function goBack() {
 		const shape = shapeOf()
 		const left = Array.findFirst(MutableRef.get(LEFT), item => item.shape === shape)
-		Option.map(left, entry => Array.forEach(sides(), (side, at) => side.scrollTo({top: entry.tops[at] ?? 0})))
+		Option.map(left, entry => {
+			if (entry.width === innerWidth) {
+				Array.forEach(sides(), (side, at) => side.scrollTo({top: entry.tops[at] ?? 0}))
+				stay(entry.looked)
+			} else {
+				bring(entry.looked)
+			}
+		})
 		look()
 		return Option.isSome(left)
 	}
 	function scrolled() {
 		if (MutableRef.get(width) !== innerWidth) return
-		keep()
 		look()
+		keep()
 	}
 	const changes = new MutationObserver(() => {
 		const found = opened()
@@ -171,9 +192,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		const isHere = MutableRef.getAndSet(address, location.pathname) === location.pathname
 		const kept = Array.filter(MutableRef.get(looked), side => isHere && Option.isSome(rideOf(side.id)))
 		// Rows that go or come above what is looked at leave it where it stood.
-		Array.forEach(kept, side => {
-			Option.map(rideOf(side.id), ride => scrollerOf(ride).scrollBy({behavior: 'instant', top: topOf(ride) - side.top}))
-		})
+		stay(kept)
 		look()
 		// The same ride may be drawn anew as others of its day come and go, and the list stays where it is read.
 		const same = idOf(before) === idOf(found)
@@ -200,13 +219,10 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	})
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
-		MutableRef.set(LEFT, [])
 		const kept = MutableRef.get(looked)
 		// The one looked at may stand beside it, on the side that scrolls by itself.
 		Option.map(opened(), show)
-		Array.forEach(kept, side => {
-			Option.map(rideOf(side.id), show)
-		})
+		bring(kept)
 		// What a fold hides keeps the focus until the frame is drawn.
 		cancelAnimationFrame(MutableRef.get(frame))
 		MutableRef.set(

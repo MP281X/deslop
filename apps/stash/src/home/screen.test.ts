@@ -244,7 +244,11 @@ it('reserves offline words for tiles kept, without charging pages that do not fi
 	const tooLarge = NotePage.make({note: String.repeat('x', 500_001), shapes: {}})
 	const saved = Copy.next(
 		Option.some(
-			Copy.make({list, pages: {[ID]: tooLarge, [NoteId.make('00000000-0000-4000-8000-000000000999')]: page}})
+			Copy.make({
+				list,
+				opened: [],
+				pages: {[ID]: tooLarge, [NoteId.make('00000000-0000-4000-8000-000000000999')]: page}
+			})
 		),
 		list,
 		{
@@ -287,7 +291,7 @@ it('asks for the open note and the newest ones it lacks, and again for one that 
 	})
 	const first = Copy.next(Option.none(), list, {...NOTHING_READ, gathered: [{page, tile: note({})}]})
 	assert.deepStrictEqual(missing(first), [other])
-	assert.deepStrictEqual(missing(Copy.next(Option.none(), list, NOTHING_READ), {opened: Option.some(other)}), [
+	assert.deepStrictEqual(missing(Copy.next(Option.none(), list, {...NOTHING_READ, opened: Option.some(other)})), [
 		other,
 		ID
 	])
@@ -300,7 +304,7 @@ it('asks for the open note and the newest ones it lacks, and again for one that 
 	assert.deepStrictEqual(missing(next), [ID])
 })
 
-it('keeps the newest words first whichever came first, and asks once for what does not fit', () => {
+it('keeps the newest words first whichever came first, asks once for what does not fit, and lets one that was opened stay', () => {
 	const older = NoteId.make('00000000-0000-4000-8000-000000000002')
 	const list = List.make({notes: [note({}), note({id: older})], revision: 'all', tags: []})
 	const page = NotePage.make({note: String.repeat('x', 300_000), shapes: {}})
@@ -312,8 +316,7 @@ it('keeps the newest words first whichever came first, and asks once for what do
 	const after = Copy.next(Option.some(before), list, both)
 	assert.deepStrictEqual(Record.keys(after.pages), [ID])
 	assert.deepStrictEqual(missing(after, both), [])
-	assert.deepStrictEqual(
-		Record.keys(Copy.next(Option.some(after), list, {...both, opened: Option.some(older)}).pages),
-		[older]
-	)
+	const opened = Copy.next(Option.some(after), list, {...both, opened: Option.some(older)})
+	assert.deepStrictEqual(Record.keys(opened.pages), [older])
+	assert.deepStrictEqual(Record.keys(Copy.next(Option.some(opened), list, both).pages), [older])
 })
