@@ -3,7 +3,7 @@
 import {Array, MutableRef, Number, Predicate, Record, String, Tuple} from 'effect'
 
 import {f64, forRange, larger} from '#rules/math.ts'
-import {Step} from '#stage/watch.ts'
+import {Step} from '#stage/steps.ts'
 
 // Of one texel. Everything else here has four bytes.
 const TEXEL: Readonly<Record<string, number>> = {'astc-4x4-unorm': 1, depth16unorm: 2, r8unorm: 1, rg8unorm: 2}

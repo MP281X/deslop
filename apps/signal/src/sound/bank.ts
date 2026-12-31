@@ -5,10 +5,13 @@ import type {Cue} from './cue.ts'
 import type {WeatherKind} from './rain.ts'
 import type {SoundKind} from './synth.ts'
 
+import {hire} from '#stretch/workers.ts'
+import type {Work} from '#stretch/workers.ts'
 import {Workshop} from '#stretch/workshop.ts'
 
 export type WantedSound = {readonly kind: SoundKind | WeatherKind | Cue; readonly variant: number}
 export type MadeSound = WantedSound & {readonly rate: number; readonly samples: Float32Array<ArrayBuffer>}
+export type SoundWork = Work<WantedSound, MadeSound>
 
 function keyOf(sound: WantedSound) {
 	return `${sound.kind} ${sound.variant}`
@@ -16,22 +19,19 @@ function keyOf(sound: WantedSound) {
 
 export class Bank {
 	private readonly made = MutableHashMap.empty<string, AudioBuffer>()
-	private readonly workshop = new Workshop(fails => {
-		const worker = new Worker(new URL('worker.ts', import.meta.url), {type: 'module'})
-		worker.addEventListener('message', (event: MessageEvent<MadeSound>) => {
-			const sound: MadeSound = event.data
-			const buffer = new AudioBuffer({length: sound.samples.length, numberOfChannels: 1, sampleRate: sound.rate})
-			buffer.copyToChannel(sound.samples, 0)
-			MutableHashMap.set(this.made, keyOf(sound), buffer)
-			this.workshop.answers(keyOf(sound))
-		})
-		for (const name of ['error', 'messageerror'] as const) {
-			worker.addEventListener(name, () => {
+	private readonly workshop = new Workshop<SoundWork>(fails =>
+		hire(new Worker(new URL('worker.ts', import.meta.url), {type: 'module'}), {
+			answers: sound => {
+				const buffer = new AudioBuffer({length: sound.samples.length, numberOfChannels: 1, sampleRate: sound.rate})
+				buffer.copyToChannel(sound.samples, 0)
+				MutableHashMap.set(this.made, keyOf(sound), buffer)
+				this.workshop.answers(keyOf(sound))
+			},
+			fails: () => {
 				fails(performance.now())
-			})
-		}
-		return worker
-	})
+			}
+		})
+	)
 
 	close() {
 		this.workshop.close()
@@ -43,9 +43,7 @@ export class Bank {
 		const key = keyOf(wanted)
 		const sound = MutableHashMap.get(this.made, key)
 		if (Option.isSome(sound)) return sound
-		this.workshop.ask(key, performance.now(), worker => {
-			worker.postMessage(wanted, {transfer: []})
-		})
+		this.workshop.ask(key, performance.now(), wanted)
 		return MutableHashMap.get(this.made, keyOf({kind, variant: 0}))
 	}
 }
