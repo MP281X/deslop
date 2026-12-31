@@ -2,7 +2,7 @@
 import {Array, Number, Struct} from 'effect'
 
 import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
-import {clamp, larger, lerp, smaller, smooth} from './math.ts'
+import {clamp, EIGHTHS, larger, lerp, smaller, smooth} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {Walls} from './walls.ts'
@@ -10,7 +10,6 @@ import {WIND_UNIT} from './weather.ts'
 
 const TOUCHES = 12
 const STRIDES = [0.35, 0.7, 1.0499999999999998, 1.4, 1.75, 2.1] as const
-const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 // The ways round a corner, the side he slides to first, ever further back.
 const TURNS = Array.makeBy(14, index => ({nth: 2 + Math.floor(index / 2), side: index % 2 === 0 ? 1 : -1}))
 

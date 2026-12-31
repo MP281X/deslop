@@ -3,6 +3,7 @@ import {Array, Number, pipe} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactCos, exactSin} from './exact.ts'
+import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
 import type {Flat} from './math.ts'
@@ -15,9 +16,6 @@ import {Vec} from './vector.ts'
 const OVERHEAD = [-0.4, 0.1, 0.6, 1.1, 1.6] as const
 const DASHES = Array.scan(Array.range(1, 59), 0.1, sum => sum + 0.1)
 
-export const STEP = 0.45
-// How far every body's middle stays from a wall, whatever its size.
-export const WIDE = 0.34
 // Sums of a tenth, as a walk along them adds them up.
 export const TENTHS = Array.scan(Array.range(1, 21), 0.1, sum => sum + 0.1)
 
@@ -57,12 +55,12 @@ export class Walls {
 	over(solid: Solid, alt: number) {
 		const y = this.body.place.y + alt
 		// A foot in the air cannot step the last half metre up onto a thin rail.
-		const step = alt > 0 && solid.name === 'rail' ? 0 : STEP
+		const step = alt > 0 && solid.name === 'rail' ? 0 : this.body.feel.ground.step
 		if (y > solid.y1 - step - 0.01 || y + 1.75 < solid.y0) return true
 		if (alt > 0 || solid.y1 > y + 1.4) return false
 		const way = solid.away(this.body.place.x, this.body.place.z, this.spare)
 		const up = -(way.x * this.body.ground.rail.x + way.z * this.body.ground.rail.z) * smaller(larger(0, way.d), 0.7)
-		return this.body.place.y + this.body.ground.ride + up > solid.y1 - STEP
+		return this.body.place.y + this.body.ground.ride + up > solid.y1 - this.body.feel.ground.step
 	}
 
 	private gather(x: number, z: number) {
@@ -113,7 +111,7 @@ export class Walls {
 		for (const by of DASHES) {
 			if (by >= far) return far
 			this.place.put(this.body.place.x + x * by, 0, this.body.place.z + z * by)
-			if (Array.some(walls, solid => solid.away(this.place.x, this.place.z, this.out).d < WIDE)) return by - 0.1
+			if (Array.some(walls, solid => solid.away(this.place.x, this.place.z, this.out).d < BODY_RADIUS)) return by - 0.1
 		}
 		return far
 	}
@@ -152,7 +150,8 @@ export class Walls {
 			const into = -(way.x * x + way.z * z)
 			if (into < 0.6) return lip
 			// Start far enough ahead to clear the vertical face before it can cancel momentum.
-			const lead = (Math.sqrt(2 * gravity * (up + 0.06)) - Math.sqrt(2 * gravity * (STEP + 0.06))) / gravity
+			const lead =
+				(Math.sqrt(2 * gravity * (up + 0.06)) - Math.sqrt(2 * gravity * (this.body.feel.ground.step + 0.06))) / gravity
 			const distance = way.d / into
 			if (distance >= lip.distance || way.d > 0.46 + height.speed * lead * into) return lip
 			const at: Vec = this.body.place
@@ -173,7 +172,7 @@ export class Walls {
 
 	// Wide enough to stand in, at a height: nothing nearer than a body, nor two things nearly that near on opposite sides.
 	roomy(x: number, z: number, alt: number, tight = 0) {
-		const radius = WIDE - tight
+		const radius = BODY_RADIUS - tight
 		const margin = radius + 0.07
 		this.tight = []
 		return Array.every(this.beside, solid => {
@@ -193,7 +192,7 @@ export class Walls {
 		const tight = Array.reduce(this.beside, 0, (most, solid) =>
 			this.apartFrom(solid, 0.4) || this.over(solid, 0)
 				? most
-				: larger(most, WIDE - 0.02 - solid.away(from.x, from.z, this.out).d)
+				: larger(most, BODY_RADIUS - 0.02 - solid.away(from.x, from.z, this.out).d)
 		)
 		this.level = this.body.place.y
 		for (const d of TENTHS) {

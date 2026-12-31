@@ -4,6 +4,7 @@ import {Array, Option, pipe} from 'effect'
 import {Bounds, MARGIN} from './bounds.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
+import {BODY_RADIUS} from './land.ts'
 import {clamp, larger, smaller, THRICE} from './math.ts'
 import type {Flat} from './math.ts'
 import {Part} from './skeleton.ts'
@@ -11,7 +12,7 @@ import type {Solid} from './solid.ts'
 import {Lean, MOST, Steering} from './steering.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {STEP, TENTHS, WIDE} from './walls.ts'
+import {TENTHS} from './walls.ts'
 
 // Metres a step the body gives way to what its limbs touch.
 const GIVE = 0.01
@@ -76,10 +77,10 @@ export class Contact extends Steering {
 	private stop(solid: Solid, nth: number) {
 		if (this.apartFrom(solid, 0.4) || this.over(solid, this.body.alt)) return
 		const way = solid.away(this.body.place.x, this.body.place.z, this.out)
-		if (way.d >= WIDE + 0.015) return
-		if (way.d < WIDE) {
-			this.body.place.x += way.x * (WIDE - way.d)
-			this.body.place.z += way.z * (WIDE - way.d)
+		if (way.d >= BODY_RADIUS + 0.015) return
+		if (way.d < BODY_RADIUS) {
+			this.body.place.x += way.x * (BODY_RADIUS - way.d)
+			this.body.place.z += way.z * (BODY_RADIUS - way.d)
 		}
 		if (!solid.prop) this.bang(way.x, way.z)
 		this.halt(way.x, way.z)
@@ -90,14 +91,14 @@ export class Contact extends Steering {
 		const speed = this.body.velocity.x * x + this.body.velocity.z * z
 		if (speed >= -5) return
 		if (this.body.time - this.bumped > 0.3) {
-			this.span.put(this.body.place.x - x * WIDE, 1.1 * this.body.k, this.body.place.z - z * WIDE)
+			this.span.put(this.body.place.x - x * BODY_RADIUS, 1.1 * this.body.k, this.body.place.z - z * BODY_RADIUS)
 			this.body.bump(this.span, this.place.put(x, 0, z), -speed / 8)
 		}
 		this.bumped = this.body.time
 	}
 
 	// He loses the speed at which he goes into it.
-	private halt(x: number, z: number) {
+	halt(x: number, z: number) {
 		const speed = this.body.velocity.x * x + this.body.velocity.z * z
 		if (speed >= 0) return
 		this.body.velocity.x -= x * speed
@@ -153,8 +154,8 @@ export class Contact extends Steering {
 	private clearsDrop() {
 		const at: Vec = this.body.place
 		const speed = exactHypot(this.body.velocity.x, this.body.velocity.z)
-		if (this.goodAt.y <= at.y + STEP || speed <= 0.5) return false
-		const ahead = WIDE / speed
+		if (this.goodAt.y <= at.y + this.body.feel.ground.step || speed <= 0.5) return false
+		const ahead = BODY_RADIUS / speed
 		return this.roomy(at.x + this.body.velocity.x * ahead, at.z + this.body.velocity.z * ahead, 0)
 	}
 

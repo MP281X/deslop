@@ -20,10 +20,6 @@ function over(way: Vec, dt: number) {
 	return way.put(way.x / dt, way.y / dt, way.z / dt)
 }
 
-function approach(value: Vec, to: Vec, share: number) {
-	value.put(value.x + (to.x - value.x) * share, value.y + (to.y - value.y) * share, value.z + (to.z - value.z) * share)
-}
-
 // How a weight on a spring speeds up: so far to go, so much slower than what it follows.
 function spring(far: number, lag: number, stiff: number, damp: number) {
 	return stiff * stiff * far + 2 * damp * stiff * lag
@@ -183,7 +179,7 @@ export class Blade {
 		const late = 1 - exactExp(-dt * 83)
 		const om = 27 * this.stiffness
 		const ow = 24 * this.stiffness
-		approach(this.wishSpeed, over(this.a.difference(this.wish, this.wishBefore), dt), late)
+		this.wishSpeed.between(this.wishSpeed, over(this.a.difference(this.wish, this.wishBefore), dt), late)
 		const speed: Vec = this.gripSpeed
 		const lag = this.a.scaled(this.wishSpeed, 0.9).add(speed, -1)
 		speed.put(
@@ -195,7 +191,7 @@ export class Blade {
 		this.wishBefore.set(this.wish)
 		this.a.log(this.step.product(this.wishTurn, this.turnedBack.inverse(this.wishTurnBefore)))
 		this.wishTurnBefore.set(this.wishTurn)
-		approach(this.wishSpin, over(this.a, dt), late)
+		this.wishSpin.between(this.wishSpin, over(this.a, dt), late)
 		this.a.log(this.step.product(this.wishTurn, this.turnedBack.inverse(this.turn)))
 		this.point()
 		this.spin.put(
@@ -359,8 +355,7 @@ export class Blade {
 		this.back(share)
 		const side: number = this.spin.y
 		const power = smaller(1, this.spin.length() / 45)
-		const ahead =
-			(this.body.velocity.x * exactSin(this.body.yaw) + this.body.velocity.z * exactCos(this.body.yaw)) * 0.1
+		const ahead = this.body.seen(this.a, this.body.velocity.x, this.body.velocity.z).z * 0.1
 		this.spin.scale(-0.05)
 		this.gripSpeed.scale(0)
 		this.tipSpeed.put(0, 0, 0)
@@ -636,12 +631,7 @@ export class Blade {
 		const deep = this.deep === 0 ? 0.003 : this.deep
 		const far = Math.abs(this.arm)
 		const share = round < 8 ? clamp(0.95 - far / 1.1, 0.1, 1) : 0.6
-		const held: Vec = this.held
-		held.put(
-			held.x + this.normal.x * deep * share,
-			held.y + this.normal.y * deep * share,
-			held.z + this.normal.z * deep * share
-		)
+		this.held.add(this.other.scaled(this.normal, deep), share)
 		if (far > 0.2 && round < 12) this.swingOut(deep, share)
 	}
 
@@ -655,12 +645,8 @@ export class Blade {
 		this.normal.put(0, 0, 0)
 		for (const nth of FIVE) {
 			const share = this.cut.from + ((this.cut.to - this.cut.from) * nth) / 4
-			solid.exit(
-				this.a.x + (this.b.x - this.a.x) * share,
-				this.a.z + (this.b.z - this.a.z) * share,
-				this.body.place,
-				this.out
-			)
+			const at = this.other.between(this.a, this.b, share)
+			solid.exit(at.x, at.z, this.body.place, this.out)
 			if (0.012 - this.out.d > this.deep) {
 				this.deepen(0.012 - this.out.d, this.size.end + share * length)
 				this.normal.put(this.out.x, this.out.y, this.out.z)
@@ -799,10 +785,9 @@ export class Blade {
 		const met = {any: false}
 		for (const part of this.body.rig.solids) if (this.partOff(part, dt)) met.any = true
 		this.point()
-		const x = this.held.x + this.line.x * this.size.to
-		const z = this.held.z + this.line.z * this.size.to
-		const low = this.body.act.def.skim.high > 0 ? this.body.ground.beneath(x, z) : this.body.ground.under(x, z)
-		const y = this.held.y + this.line.y * this.size.to - low
+		const tip = this.other.sum(this.held, this.line, this.size.to)
+		const skims = this.body.act.def.skim.high > 0
+		const y = tip.y - (skims ? this.body.ground.beneath(tip.x, tip.z) : this.body.ground.under(tip.x, tip.z))
 		if (y >= 0.035) return met.any
 		const need = (0.035 - y) / this.size.to
 		this.across.cross(this.line, UP)

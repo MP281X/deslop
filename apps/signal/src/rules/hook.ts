@@ -9,7 +9,7 @@ import type {Fighter} from './fighter.ts'
 import type {Handling} from './handling.ts'
 import {FIELD_RINGS} from './land.ts'
 import type {Land} from './land.ts'
-import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, EIGHTHS, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
 import {Passage, ROPE, shoulderOf} from './passage.ts'
 import type {Tape} from './tape.ts'
@@ -20,7 +20,6 @@ import {ACTORS, FRIENDS, RINGS} from './wire.ts'
 const DANGER = 8
 // Where he may stand before an enemy, from his own side of it round to its flanks.
 const ROUND = [0, 0.5, -0.5, 1, -1] as const
-const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 export class Hook {

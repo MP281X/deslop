@@ -144,7 +144,7 @@ export class Gate {
 		if (!other.dashes || act.t < act.contact - 0.025 || act.t >= act.contact + 0.09) return false
 		const x = other.place.x - this.me.place.x
 		const z = other.place.z - this.me.place.z
-		return x * x + z * z < 22 && x * exactSin(this.me.yaw) + z * exactCos(this.me.yaw) > -0.55
+		return x * x + z * z < 22 && this.me.seen(this.a, x, z).z > -0.55
 	}
 
 	private finds(other: Fighter, share: number) {
@@ -202,21 +202,14 @@ export class Gate {
 
 	// Whoever it fell on is thrown clear of it, where there is room: by the near edge, else on past the front one.
 	private hurl(other: Fighter) {
-		const s = exactSin(this.me.yaw)
-		const c = exactCos(this.me.yaw)
-		const x = other.place.x - this.me.place.x
-		const z = other.place.z - this.me.place.z
-		const side = x * c - z * s
-		const fore = x * s + z * c
-		const near = side < 0 ? -1 : 1
-		const best = Array.reduce(THROWS, {score: -Infinity, x: s, z: c}, (most, angle) => {
+		const from = this.me.seen(this.a, other.place.x - this.me.place.x, other.place.z - this.me.place.z)
+		const near = from.x < 0 ? -1 : 1
+		const best = Array.reduce(THROWS, {score: -Infinity, x: 0, z: 0}, (most, angle) => {
 			const to = {x: exactSin(this.me.yaw + angle * near), z: exactCos(this.me.yaw + angle * near)}
 			const far = this.runs(other, to)
 			const run = smaller(far, 1.95)
-			const outside = larger(
-				Math.abs(side + run * (to.x * c - to.z * s)) - 1.02,
-				fore + run * (to.x * s + to.z * c) - 4.5
-			)
+			const way = this.me.seen(this.b, to.x, to.z)
+			const outside = larger(Math.abs(from.x + run * way.x) - 1.02, from.z + run * way.z - 4.5)
 			const score = far + smaller(0.75, outside) * 3 + 0.14 * exactCos(angle)
 			return score > most.score ? {...to, score} : most
 		})

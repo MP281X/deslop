@@ -222,29 +222,23 @@ export class Ground {
 
 	private clearBack(by: number) {
 		const place: Vec = this.body.place
-		const velocity: Vec = this.body.velocity
 		const x = place.x + this.face.x * by
 		const z = place.z + this.face.z * by
 		if (Math.abs(this.height(x, z, place.y) - place.y) > 0.3 || !this.body.contact.roomy(x, z, 0, 0.03)) return
 		place.x = x
 		place.z = z
-		const into = smaller(0, velocity.x * this.face.x + velocity.z * this.face.z)
-		velocity.x -= this.face.x * into
-		velocity.z -= this.face.z * into
+		this.body.contact.halt(this.face.x, this.face.z)
 	}
 
 	// Nothing of his way since the step began goes on into a face.
 	private slide(x: number, z: number) {
 		const place: Vec = this.body.place
-		const velocity: Vec = this.body.velocity
 		const dx = place.x - this.was.x
 		const dz = place.z - this.was.z
 		const into = smaller(0, dx * x + dz * z)
-		const speed = smaller(0, velocity.x * x + velocity.z * z)
 		place.x = this.was.x + dx - x * into
 		place.z = this.was.z + dz - z * into
-		velocity.x -= x * speed
-		velocity.z -= z * speed
+		this.body.contact.halt(x, z)
 		this.body.contact.lean(x, z)
 		this.floor = this.height(place.x, place.z, place.y + this.body.alt)
 	}

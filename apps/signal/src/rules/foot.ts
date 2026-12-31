@@ -236,6 +236,7 @@ export class Foot {
 
 	launch(time: number, options: {readonly height: number; readonly trail: number}) {
 		this.throw(time)
+		this.plan.drop()
 		this.height = options.height
 		this.trail = options.trail
 	}
@@ -425,38 +426,27 @@ export class Foot {
 	private aimAhead(act: Act, speed: number) {
 		const angle = this.body.yaw + act.dir
 		const go = leftOf(act.def, act.reach, act.t)
-		this.body.local(this.place, this.plan.x * this.body.k, this.plan.z * this.body.k)
 		// Who goes down on his knee is met where the body will have come to rest.
 		const slide = act.kneels ? speed / (2 * act.def.grip) : 0
-		this.place.put(
-			this.body.place.x + this.place.x + exactSin(angle) * go * this.plan.part + this.body.velocity.x * slide,
-			0,
-			this.body.place.z + this.place.z + exactCos(angle) * go * this.plan.part + this.body.velocity.z * slide
-		)
+		this.body
+			.local(this.place, this.plan.x * this.body.k, this.plan.z * this.body.k)
+			.add(this.body.place)
+			.add(this.body.local(this.line, 0, go, angle), this.plan.part)
+			.add(this.body.velocity, slide)
 	}
 
 	// Under the body, where that will be.
 	private aimUnder(speed: number) {
 		this.stance(this.place)
-		const time = smaller(this.rem + 0.1, 0.32)
-		const brakes = speed > 1.2 ? 0.6 : 0
-		this.place.put(
-			this.place.x + this.body.velocity.x * time + this.gait.brake.x * brakes,
-			0,
-			this.place.z + this.body.velocity.z * time + this.gait.brake.z * brakes
-		)
+			.add(this.body.velocity, smaller(this.rem + 0.1, 0.32))
+			.add(this.gait.brake, speed > 1.2 ? 0.6 : 0)
 	}
 
 	private aimAlong(act: Act) {
-		const angle = this.body.yaw + act.dir
-		this.stance(this.place)
 		const go = leftOf(act.def, act.reach, act.t)
-		const time = go > 0.02 ? 0 : smaller(this.rem, 0.1)
-		this.place.put(
-			this.place.x + exactSin(angle) * go + this.body.velocity.x * time,
-			0,
-			this.place.z + exactCos(angle) * go + this.body.velocity.z * time
-		)
+		this.stance(this.place)
+			.add(this.body.local(this.line, 0, go, this.body.yaw + act.dir))
+			.add(this.body.velocity, go > 0.02 ? 0 : smaller(this.rem, 0.1))
 	}
 
 	// Through the air: to where the lunge will end, or back under the body.
@@ -579,15 +569,8 @@ export class Foot {
 	// A foot turns with its hip: past what the leg allows it pivots on the ball.
 	private pivot(dt: number) {
 		const size = this.body.rig.build
-		this.body.hipYaw = exactAtan2(
-			2 *
-				(this.body.rig.pelvis.turn.x * this.body.rig.pelvis.turn.z +
-					this.body.rig.pelvis.turn.w * this.body.rig.pelvis.turn.y),
-			1 -
-				2 *
-					(this.body.rig.pelvis.turn.x * this.body.rig.pelvis.turn.x +
-						this.body.rig.pelvis.turn.y * this.body.rig.pelvis.turn.y)
-		)
+		const hips: Quat = this.body.rig.pelvis.turn
+		this.body.hipYaw = exactAtan2(2 * (hips.x * hips.z + hips.w * hips.y), 1 - 2 * (hips.x * hips.x + hips.y * hips.y))
 		const from = wrap(this.yaw - this.body.hipYaw) * this.side
 		const to = clamp(from, -IN, OUT)
 		if (from !== to) {
@@ -647,7 +630,6 @@ export class Foot {
 			if (this.gait.pace > 1.7 || this.gait.other(this).down) this.lag(hip)
 		} else if (this.gait.mode === 'stand' && !this.rests && this.flex() < -60 * RAD) {
 			this.launch(0.2, {height: 0.06 * this.body.k, trail: larger(0.4, this.wanted)})
-			this.plan.drop()
 		} else if (act.on && this.since > 0.1 && !act.sinks) {
 			this.stumble(hip)
 		}
@@ -687,7 +669,6 @@ export class Foot {
 			height: (goes ? bySpeed(this.gait.pace, this.body.feel.gait.lift) : 0.07) * this.body.k,
 			trail: larger(this.tilt, 0.5)
 		})
-		this.plan.drop()
 	}
 
 	private stretch(hip: Vec) {
@@ -731,7 +712,6 @@ export class Foot {
 		const folded = this.body.act.def.lying && distance < 0.56 * this.body.k && hipHigh > 0.4 * this.body.k
 		if (out === clamp(out, -0.42, 0.7) && !folded) return
 		this.launch(0.17, {height: 0.05 * this.body.k, trail: larger(0.5, this.wanted)})
-		this.plan.drop()
 	}
 
 	private lag(hip: Vec) {
