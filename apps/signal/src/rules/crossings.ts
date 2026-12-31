@@ -101,8 +101,9 @@ function gate(land: Watershed, line: Line, from: Vec, to: Vec) {
 	return [...blocks, ...columns]
 }
 
-function isWithin(value: number, field: number, margin: number) {
-	return Math.floor((value - margin) / FIELD) === field && Math.floor((value + margin) / FIELD) === field
+// With the room a landing takes on either side.
+function isWithin(value: number, field: number) {
+	return Math.floor((value - 2.45) / FIELD) === field && Math.floor((value + 2.45) / FIELD) === field
 }
 
 // The nearest dry landing on one side. Both stay inside the field of the water: its neighbours grow their trees without
@@ -113,8 +114,8 @@ function bank(land: Watershed, line: Line, sign: number) {
 			const u = line.x + sign * line.cos * r
 			const v = line.z + sign * line.sin * r
 			if (
-				!isWithin(u, Math.floor(line.x / FIELD), 2.45) ||
-				!isWithin(v, Math.floor(line.z / FIELD), 2.45) ||
+				!isWithin(u, Math.floor(line.x / FIELD)) ||
+				!isWithin(v, Math.floor(line.z / FIELD)) ||
 				!land.clear(u, v, 0.86)
 			) {
 				return Option.none()
