@@ -72,15 +72,25 @@ function linkAt(address: URL, kind = ROW) {
 	)
 }
 
+// During Back, a key can arrive after focus fell to the body but before it returns to the row.
+const returning = MutableRef.make(Option.none<URL>())
+
 // The page moves a frame or more after Back; the row whose address it left is looked for once it has.
-function settleBack(left: URL, frames: number, origin = document.activeElement) {
-	requestAnimationFrame(() => {
+function settleBack() {
+	const left = new URL(document.URL)
+	const origin = document.activeElement
+	MutableRef.set(returning, Option.some(left))
+	function settle(frames: number) {
+		if (!Option.exists(MutableRef.get(returning), current => current === left)) return
 		if (document.URL === left.href) {
-			if (frames > 0) settleBack(left, Number.decrement(frames), origin)
+			if (frames > 0) requestAnimationFrame(() => settle(Number.decrement(frames)))
+			else MutableRef.set(returning, Option.none())
 			return
 		}
 		const destination = document.URL
 		requestAnimationFrame(() => {
+			if (!Option.exists(MutableRef.get(returning), current => current === left)) return
+			MutableRef.set(returning, Option.none())
 			if (
 				document.URL !== destination ||
 				(document.activeElement !== document.body && document.activeElement !== origin)
@@ -94,12 +104,20 @@ function settleBack(left: URL, frames: number, origin = document.activeElement) 
 				else focusRow(row)
 			})
 		})
-	})
+	}
+	requestAnimationFrame(() => settle(30))
 }
 
 // The arrows, j and k walk the list's rows, also from what stands on one; from outside them they start at the open row. On a wall, whose tiles or boxes stand beside each other, an arrow goes where it points.
 function stepRow(event: KeyboardEvent) {
 	const step = Record.get(STEPS, event.key)
+	if (document.activeElement === document.body) {
+		pipe(
+			MutableRef.get(returning),
+			Option.flatMap(left => linkAt(left)),
+			Option.map(focusRow)
+		)
+	}
 	return pipe(
 		first(document, LIST),
 		Option.flatMap(list => {
@@ -148,7 +166,7 @@ function onBack(event: MouseEvent) {
 	) {
 		return
 	}
-	settleBack(new URL(document.URL), 30)
+	settleBack()
 }
 
 // The list's search, while its page is in sight.
@@ -248,7 +266,7 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 			),
 			Option.orElse(() =>
 				Option.map(first(document, '[data-leaves]'), page => {
-					settleBack(new URL(document.URL), 30)
+					settleBack()
 					page.dispatchEvent(new CustomEvent(LEAVE))
 				})
 			)

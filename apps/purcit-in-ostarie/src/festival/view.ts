@@ -1,5 +1,7 @@
 import {Array, Option, Struct} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import type {WebHost} from '@deslop/components/web/page'
 
 const NAMED_SECTIONS = [
@@ -54,6 +56,11 @@ const MENU = [
 	{art: '50% 0', name: 'Specialità norcine friulane e degustazioni'}
 ] as const
 
+// The AVIF exports for a landscape frame and each portrait crop, in pixels.
+const WIDE = {height: '360', large: '1200', shape: 'wide', width: '640'}
+const TALL = {height: '852', large: '860', shape: 'tall', width: '480'}
+const PORTRAIT = {height: '720', large: '960', shape: 'tall', width: '540'}
+
 // Past festival photos: each ships a phone and a large-screen AVIF, with focal points that keep faces and vehicles whole.
 const PHOTOS = [
 	{
@@ -65,78 +72,24 @@ const PHOTOS = [
 		shape: 'lead',
 		width: '640'
 	},
-	{
-		alt: 'Motocicletta d’epoca rossa e nera al raduno storico',
-		file: 'moto-storica',
-		focus: '50% 56%',
-		height: '852',
-		large: '860',
-		shape: 'tall',
-		width: '480'
-	},
-	{
-		alt: 'Due volontari sorridenti dietro il bancone della cucina',
-		file: 'volontari-cucina',
-		focus: '50% 26%',
-		height: '852',
-		large: '860',
-		shape: 'tall',
-		width: '480'
-	},
-	{
-		alt: 'Auto d’epoca rosse e verdi parcheggiate in fila al sole',
-		file: 'auto-rossa-verde',
-		focus: '50% 52%',
-		height: '852',
-		large: '860',
-		shape: 'tall',
-		width: '480'
-	},
+	{alt: 'Motocicletta d’epoca rossa e nera al raduno storico', file: 'moto-storica', focus: '50% 56%', ...TALL},
+	{alt: 'Due volontari sorridenti dietro il bancone della cucina', file: 'volontari-cucina', focus: '50% 26%', ...TALL},
+	{alt: 'Auto d’epoca rosse e verdi parcheggiate in fila al sole', file: 'auto-rossa-verde', focus: '50% 52%', ...TALL},
 	{
 		alt: 'Piazza davanti alla chiesa di Martignacco con visitatori e auto storiche',
 		file: 'piazza-chiesa',
 		focus: '50% 58%',
-		height: '360',
-		large: '1200',
-		shape: 'wide',
-		width: '640'
+		...WIDE
 	},
-	{
-		alt: 'Tre berline nere d’epoca affiancate in piazza',
-		file: 'tre-auto-nere',
-		focus: '50% 62%',
-		height: '360',
-		large: '1200',
-		shape: 'wide',
-		width: '640'
-	},
+	{alt: 'Tre berline nere d’epoca affiancate in piazza', file: 'tre-auto-nere', focus: '50% 62%', ...WIDE},
 	{
 		alt: 'Famiglie e visitatori seduti ai tavoli arancioni sotto il tendone',
 		file: 'tavoli-tendone',
 		focus: '55% 42%',
-		height: '720',
-		large: '960',
-		shape: 'tall',
-		width: '540'
+		...PORTRAIT
 	},
-	{
-		alt: 'Volontario sorridente nella cucina allestita per la festa',
-		file: 'cucina',
-		focus: '48% 26%',
-		height: '720',
-		large: '960',
-		shape: 'tall',
-		width: '540'
-	},
-	{
-		alt: 'Auto d’epoca blu e bianca parcheggiate sotto i cipressi',
-		file: 'auto-blu-bianca',
-		focus: '55% 56%',
-		height: '852',
-		large: '860',
-		shape: 'tall',
-		width: '480'
-	},
+	{alt: 'Volontario sorridente nella cucina allestita per la festa', file: 'cucina', focus: '48% 26%', ...PORTRAIT},
+	{alt: 'Auto d’epoca blu e bianca parcheggiate sotto i cipressi', file: 'auto-blu-bianca', focus: '55% 56%', ...TALL},
 	{
 		alt: 'Gruppo di amici sorridenti sotto il tendone della festa',
 		file: 'amici-festa',
@@ -211,6 +164,10 @@ function picture(
 		style: `object-position: ${photo.focus ?? 'center'}`,
 		width: photo.width
 	})
+}
+
+function dishRow(h: WebHost, name: string, image: View.Input<never>) {
+	return h.li.class('dish').children(image, h.h4.children(name))
 }
 
 // The festival's public page: hero and programme on home, or one section at a time under a sticky header, even without script.
@@ -333,26 +290,24 @@ export function FestivalPage(h: WebHost) {
 					h.h2.attr('id', 'menu-title').children('Menù'),
 					h.ul.children(
 						...Array.map(DISHES, dish =>
-							h.li
-								.class('dish')
-								.children(
-									picture(h, {
-										...dish,
-										height: '360',
-										large: '800',
-										sizes: '(min-width: 80rem) 24rem, (min-width: 40rem) 31vw, 22vw',
-										width: '360'
-									}),
-									h.h4.children(dish.name)
-								)
+							dishRow(
+								h,
+								dish.name,
+								picture(h, {
+									...dish,
+									height: '360',
+									large: '800',
+									sizes: '(min-width: 80rem) 24rem, (min-width: 40rem) 31vw, 22vw',
+									width: '360'
+								})
+							)
 						),
 						...Array.map(MENU, dish =>
-							h.li
-								.class('dish')
-								.children(
-									h.span.class('dish-art').attrs({'aria-hidden': 'true', style: `--art: ${dish.art}`}),
-									h.h4.children(dish.name)
-								)
+							dishRow(
+								h,
+								dish.name,
+								h.span.class('dish-art').attrs({'aria-hidden': 'true', style: `--art: ${dish.art}`})
+							)
 						)
 					)
 				),

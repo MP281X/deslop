@@ -17,7 +17,7 @@ if (document.activeElement === document.body) main?.focus({focusVisible: false, 
 function remember() {
 	if (history.state !== main?.scrollTop) history.replaceState(main?.scrollTop, '')
 }
-if (main?.id === 'portfolio-page') keepReading(main)
+if (Predicate.isNotNull(main)) keepReading(main)
 main?.addEventListener('scrollend', remember)
 main?.addEventListener('click', remember)
 if (Predicate.isNumber(history.state)) main?.scrollTo(0, history.state)

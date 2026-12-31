@@ -38,11 +38,14 @@
 /* Let the first line set the centre of the mark; further lines grow downwards. */
 .ui-row:has(> .ui-mark + .ui-row-name):not([data-beside]) {
 	align-content: center;
+	align-items: start;
 	padding-block: 8px;
 
 	> .ui-mark {
-		align-self: start;
 		margin-block: calc((1lh - 32px) / 2);
+	}
+	> .ui-graph {
+		margin-block: calc((1lh - 16px) / 2);
 	}
 }
 
