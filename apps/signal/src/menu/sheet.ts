@@ -11,6 +11,7 @@ import {textWidth} from './glyphs.ts'
 import {icon, sign, torn} from './icons.ts'
 import {BONE, GREY, INK, RED, SHADE, SHADOW, WEIGHT} from './ink.ts'
 import {bindings} from './keys.ts'
+import {NameBox} from './name.ts'
 import {canvasOf} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {CORNER, HUD, paper, settingsRows, tabRects} from './plans.ts'
@@ -22,7 +23,9 @@ import {Speed} from './speed.ts'
 import type {Device} from '#hands/controls.ts'
 import type {Edges} from '#hands/glass.ts'
 import {larger, smaller} from '#rules/math.ts'
-import {NAME_MAX, NAME_MIN, cleanName, scrubTypedName} from '#rules/names.ts'
+
+// They open and close the menu.
+const KEYS = ['Digit0', 'Escape']
 
 export type Draw = (pen: Pen, plan: Plan) => void
 
@@ -33,10 +36,6 @@ export type DevSheet = {
 	readonly stateKey: () => string
 	readonly stopBenchmark: () => void
 	readonly viewKey: () => string
-}
-
-function currentName() {
-	return String.isNonEmpty(hand.shownName) ? hand.shownName : hand.name
 }
 
 export type AdminSheetHost = {
@@ -64,10 +63,9 @@ export class Sheet {
 	})
 	private readonly speed = new Speed()
 	private dev = Option.none<DevSheet>()
-	private lastDevState = ''
-	private lastDevView = ''
-	private lastBenchShare = ''
-	private edges = Option.none<Edges>()
+	// What the Dev page and the benchmark's slip showed when they were last drawn.
+	private seen = {bench: '', state: '', view: ''}
+	private shape = ''
 	private down = 0
 
 	get sink() {
@@ -82,12 +80,7 @@ export class Sheet {
 	private visiting = false
 
 	private readonly release: () => void
-	private readonly rename: (name: string) => void
-	private readonly nameBox = document.createElement('input')
-	private draftName = currentName()
-	private editedName = false
-	private seenName = currentName()
-	private typingName = false
+	private readonly name: NameBox
 
 	constructor(
 		canvas: HTMLCanvasElement,
@@ -100,12 +93,11 @@ export class Sheet {
 			() => this.open()
 		)
 		this.release = does.release
-		this.rename = does.rename
+		this.name = new NameBox(() => this.draw(), does.rename)
 		this.admin = {
 			attach: dev => {
 				this.dev = Option.some(dev)
-				this.lastDevView = dev.viewKey()
-				this.lastDevState = dev.stateKey()
+				this.seen = {bench: '', state: dev.stateKey(), view: dev.viewKey()}
 				this.controls()
 			},
 			close: () => {
@@ -115,9 +107,7 @@ export class Sheet {
 				if (Option.isNone(this.dev)) return
 				this.measuring = false
 				this.dev = Option.none()
-				this.lastDevView = ''
-				this.lastDevState = ''
-				this.lastBenchShare = ''
+				this.seen = {bench: '', state: '', view: ''}
 				this.benchBtn.hidden = true
 				this.controls()
 			},
@@ -132,11 +122,10 @@ export class Sheet {
 				if (!this.isAdmin) return
 				this.measuring = false
 				this.benchBtn.hidden = true
-				this.lastBenchShare = ''
+				this.seen.bench = ''
 				this.controls()
 			}
 		}
-		this.setupNameBox()
 		canvas.addEventListener(
 			'pointerdown',
 			event => {
@@ -151,7 +140,7 @@ export class Sheet {
 		this.box.role = 'group'
 		this.box.ariaLabel = 'Menu'
 		this.box.hidden = true
-		this.box.append(this.pen.g.canvas, this.nameBox)
+		this.box.append(this.pen.g.canvas, this.name.node)
 		const mini = this.mini.g.canvas
 		mini.id = 'sheet-corner'
 		mini.style.backgroundImage = `url("${cornerUrl}")`
@@ -168,9 +157,7 @@ export class Sheet {
 		this.controls()
 		for (const node of [this.box, this.sign, this.benchBtn]) {
 			node.addEventListener('keydown', event => {
-				if (event instanceof KeyboardEvent && event.code !== 'Digit0' && event.code !== 'Escape') {
-					event.stopPropagation()
-				}
+				if (event instanceof KeyboardEvent && !Array.contains(KEYS, event.code)) event.stopPropagation()
 			})
 		}
 		document.addEventListener(
@@ -183,18 +170,11 @@ export class Sheet {
 		document.addEventListener(
 			'keydown',
 			event => {
-				if (hand.atlas || event.target === this.nameBox) return
-				if (
-					(event.code === 'Digit0' || event.code === 'Escape') &&
-					!event.repeat &&
-					!event.metaKey &&
-					!event.ctrlKey &&
-					!event.altKey &&
-					!event.shiftKey
-				) {
-					event.preventDefault()
-					this.open()
-				}
+				if (hand.atlas || event.target === this.name.node) return
+				if (!Array.contains(KEYS, event.code)) return
+				if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+				event.preventDefault()
+				this.open()
 			},
 			{signal}
 		)
@@ -215,17 +195,23 @@ export class Sheet {
 		return this.isAdmin && hand.dev ? ('dev' as const) : ('settings' as const)
 	}
 
-	private open() {
-		if (hand.atlas) return
+	// A benchmark or its results are out: the key that would close the menu ends them.
+	private ends() {
+		const dev = Option.getOrUndefined(this.dev)
+		if (Predicate.isUndefined(dev)) return false
 		if (this.measuring) {
-			Option.map(this.dev, dev => dev.stopBenchmark())
-			return
+			dev.stopBenchmark()
+			return true
 		}
-		if (hand.open && this.currentTab() === 'dev' && Option.exists(this.dev, dev => dev.dismissResults())) return
+		return hand.open && this.currentTab() === 'dev' && dev.dismissResults()
+	}
+
+	private open() {
+		if (hand.atlas || this.ends()) return
 		this.box.querySelector<HTMLElement>(':focus')?.blur()
 		hand.open = !hand.open
-		if (!hand.open) this.friends.clear()
 		if (hand.open) this.release()
+		else this.friends.clear()
 		if (hand.open && document.pointerLockElement instanceof Element) document.exitPointerLock()
 		save()
 		this.show()
@@ -239,7 +225,6 @@ export class Sheet {
 	}
 
 	private layout(edges: Edges) {
-		this.edges = Option.some({...edges})
 		const free = edges.wide - edges.left - edges.right
 		const topBar = larger(edges.top + 6, 8)
 		const from = topBar + HUD.height + 2
@@ -263,16 +248,14 @@ export class Sheet {
 	}
 
 	private turn(tab: Tab) {
-		if (this.typingName) this.nameBox.blur()
+		if (this.name.typing) this.name.node.blur()
 		if (this.currentTab() === 'dev') Option.map(this.dev, dev => dev.dismissResults())
 		if (tab === this.currentTab()) return
-		if (tab === 'settings' || tab === 'friends' || (tab === 'dev' && this.isAdmin)) {
-			this.friends.clear()
-			this.visiting = tab === 'friends'
-			hand.dev = tab === 'dev'
-			save()
-			this.controls()
-		}
+		this.friends.clear()
+		this.visiting = tab === 'friends'
+		hand.dev = tab === 'dev'
+		save()
+		this.controls()
 	}
 
 	private controls() {
@@ -282,13 +265,13 @@ export class Sheet {
 		// Only a change of page replaces controls. On a fold we paint again
 		// and reposition the same targets, including the captured pointer.
 		for (const child of Array.fromIterable(this.box.children)) {
-			if (child !== this.nameBox && child !== this.pen.g.canvas) child.remove()
+			if (child !== this.name.node && child !== this.pen.g.canvas) child.remove()
 		}
-		this.nameBox.hidden = tab !== 'settings'
+		this.name.node.hidden = tab !== 'settings'
 		const page = this.mount(tab)
 		const buttons = Array.map(tabRects(this.plan, {admin: this.isAdmin}), one => {
 			const button = this.hangButton(one.tab)
-			this.nameBox.before(button)
+			this.name.node.before(button)
 			return button
 		})
 		this.page = (pen, plan) => {
@@ -301,7 +284,7 @@ export class Sheet {
 			this.drawTabs(tab, tabs)
 		}
 		this.show()
-		if (hand.open && !this.measuring && !this.typingName) {
+		if (hand.open && !this.measuring && !this.name.typing) {
 			const target = pipe(
 				this.box.querySelectorAll<HTMLElement>('[aria-label]'),
 				Array.findFirst(node => node.ariaLabel === restore),
@@ -312,12 +295,12 @@ export class Sheet {
 	}
 
 	private mount(tab: Tab) {
-		if (tab === 'friends') return this.friends.mount(this.nameBox)
+		if (tab === 'friends') return this.friends.mount(this.name.node)
 		const dev = Option.getOrUndefined(this.dev)
 		if (tab !== 'dev' || Predicate.isUndefined(dev)) return this.settings()
 		return dev.mount(node => {
 			if (node instanceof HTMLImageElement) this.pen.g.canvas.before(node)
-			else this.nameBox.before(node)
+			else this.name.node.before(node)
 		})
 	}
 
@@ -348,7 +331,7 @@ export class Sheet {
 			save()
 			this.draw()
 		})
-		this.nameBox.before(sound.track, camera.track, left)
+		this.name.node.before(sound.track, camera.track, left)
 		return (pen: Pen, plan: Plan) => {
 			const touch = this.device === 'touch'
 			const unit = plan.unit * 1.16
@@ -364,9 +347,8 @@ export class Sheet {
 			} else {
 				bindings(pen, plan.tools, {pad: this.device === 'pad'})
 			}
-			position(this.nameBox, rows.name)
-			pen.reset(83)
-			this.nameField(rows.name)
+			position(this.name.node, rows.name)
+			this.name.write(pen, rows.name, plan.unit)
 			pen.line(rows.rule, WEIGHT.rule, INK, 0.09)
 		}
 	}
@@ -453,115 +435,27 @@ export class Sheet {
 		this.pen.write('HANDED', x + 48, y + 9 * unit, {colour: INK, unit, width: WEIGHT.letter})
 	}
 
-	private setupNameBox() {
-		this.nameBox.type = 'text'
-		this.nameBox.ariaLabel = 'Name'
-		this.nameBox.maxLength = NAME_MAX
-		this.nameBox.autocomplete = 'off'
-		this.nameBox.autocapitalize = 'characters'
-		this.nameBox.spellcheck = false
-		this.nameBox.enterKeyHint = 'done'
-		this.nameBox.value = currentName()
-		this.nameBox.addEventListener('focus', () => {
-			this.typingName = true
-			this.editedName = false
-			this.draftName = currentName()
-			this.nameBox.value = currentName()
-			this.draw()
-		})
-		this.nameBox.addEventListener('input', () => {
-			const scrubbed = scrubTypedName(this.nameBox.value)
-			if (this.nameBox.value !== scrubbed) this.nameBox.value = scrubbed
-			this.editedName = true
-			this.draftName = scrubbed
-			this.draw()
-		})
-		this.nameBox.addEventListener('blur', () => {
-			this.typingName = false
-			this.commitName()
-			this.draw()
-		})
-		this.nameBox.addEventListener('keydown', event => {
-			event.stopPropagation()
-			if (event.key === 'Escape') {
-				event.preventDefault()
-				this.editedName = false
-				this.draftName = currentName()
-				this.nameBox.value = currentName()
-				this.nameBox.blur()
-			} else if (event.key === 'Enter' && !event.isComposing) {
-				event.preventDefault()
-				this.nameBox.blur()
-			}
-		})
-	}
-
-	private commitName() {
-		const active = currentName()
-		if (!this.editedName) {
-			this.draftName = active
-			this.nameBox.value = active
-			return
-		}
-		this.editedName = false
-		const cleaned = scrubTypedName(this.draftName)
-		if (cleaned.length >= NAME_MIN && Option.isSome(cleanName(cleaned)) && cleaned !== active) {
-			this.rename(cleaned)
-			this.seenName = currentName()
-		}
-		const after = currentName()
-		this.draftName = after
-		this.nameBox.value = after
-	}
-
-	private nameField(rect: Rect) {
-		const [x, y, w] = rect
-		const text = this.typingName ? this.draftName : currentName()
-		const lineColour = this.typingName ? RED : INK
-		const lineWidth = this.typingName ? WEIGHT.edge : WEIGHT.rule
-		this.pen.write('NAME', x + 4, y + 4, {colour: INK, unit: this.plan.unit, width: 1.1})
-		const unit = smaller(this.plan.unit * 1.36, (w - 14) / 55)
-		this.pen.line([x + 4, y + 46, x + w - 4, y + 45], lineWidth, lineColour)
-		this.pen.write(text, x + 6, y + 25, {colour: INK, unit, width: 1.25})
-		if (this.typingName) this.caret(text, x + 6, y + 24, unit)
-	}
-
-	private caret(text: string, startX: number, y: number, unit: number) {
-		const cx = startX + textWidth(text, unit) + 1.45 * unit + 2
-		this.pen.line([cx, y, cx, y + 7 * unit], 2.4, RED)
-	}
-
-	private syncName() {
-		const current = currentName()
-		if (this.seenName === current) return
-		this.seenName = current
-		if (this.typingName) return
-		this.draftName = current
-		this.nameBox.value = current
-		if (hand.open && this.currentTab() === 'settings') this.draw()
-	}
-
 	private syncAdmin() {
 		const dev = Option.getOrUndefined(this.dev)
 		if (Predicate.isUndefined(dev)) return
 		const progress = this.measuring ? dev.benchProgress() : Option.none<number>()
-		const benchKey = Option.match(progress, {onNone: Function.constant(''), onSome: p => p.toFixed(2)})
-		if (benchKey !== this.lastBenchShare) {
-			this.lastBenchShare = benchKey
-			this.drawBenchSlip(progress)
+		const last = this.seen
+		this.seen = {
+			bench: Option.match(progress, {onNone: Function.constant(''), onSome: share => share.toFixed(2)}),
+			state: dev.stateKey(),
+			view: dev.viewKey()
 		}
-		const viewKey = dev.viewKey()
-		if (viewKey !== this.lastDevView) {
-			this.lastDevView = viewKey
-			this.lastDevState = dev.stateKey()
-			if (this.currentTab() === 'dev') this.controls()
-			return
-		}
-		const stateKey = dev.stateKey()
-		if (stateKey !== this.lastDevState) {
-			this.lastDevState = stateKey
-			if (hand.open && this.currentTab() === 'dev') this.draw()
-		}
+		if (last.bench !== this.seen.bench) this.drawBenchSlip(progress)
+		if (this.currentTab() !== 'dev') return
+		if (last.view !== this.seen.view) this.controls()
+		else if (last.state !== this.seen.state) this.draw()
+	}
+
+	// The view goes down a little under the open sheet.
+	private sinks(high: number, dt: number) {
+		const shift = high < 600 ? 0.25 : 0.14
+		const gap = (this.box.hidden === true ? 0 : shift) - this.down
+		this.down += Math.abs(gap) < 0.004 ? gap : gap * (1 - Math.exp(-smaller(dt, 50) * 0.006))
 	}
 
 	picture(
@@ -575,23 +469,14 @@ export class Sheet {
 			if (this.currentTab() === 'settings') this.draw()
 		}
 		if (hand.open && this.visiting) this.friends.sync()
-		this.syncName()
+		if (this.name.renamed() && this.currentTab() === 'settings') this.draw()
 		this.syncAdmin()
-		const last = Option.getOrUndefined(this.edges)
-		if (
-			edges.wide > 0 &&
-			(last?.wide !== edges.wide ||
-				last.high !== edges.high ||
-				last.top !== edges.top ||
-				last.left !== edges.left ||
-				last.right !== edges.right ||
-				last.low !== edges.low)
-		) {
+		const shape = `${edges.wide} ${edges.high} ${edges.top} ${edges.left} ${edges.right} ${edges.low}`
+		if (edges.wide > 0 && this.shape !== shape) {
+			this.shape = shape
 			this.layout(edges)
 		}
-		const shift = edges.high < 600 ? 0.25 : 0.14
-		const gap = (this.box.hidden === true ? 0 : shift) - this.down
-		this.down += Math.abs(gap) < 0.004 ? gap : gap * (1 - Math.exp(-smaller(dt, 50) * 0.006))
+		this.sinks(edges.high, dt)
 		if (this.speed.picture(at, metrics)) this.drawFps()
 	}
 }
