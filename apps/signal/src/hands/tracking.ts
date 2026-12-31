@@ -216,9 +216,18 @@ export class Tracking {
 		return (
 			there(player.me, enemy) &&
 			range(player.me, enemy) <= feel.lock.range &&
-			this.view.seen(enemy.rig.chest.at) &&
+			(this.view.seen(enemy.rig.chest.at) || this.isFaced(player.me, enemy)) &&
 			!this.sight.between(player.me, enemy) &&
 			!this.sight.walled(enemy)
+		)
+	}
+
+	// With a rock right behind him the eye looks down past him, over the head of who stands before him.
+	private isFaced(hero: Fighter, enemy: Fighter) {
+		const to = Math.atan2(enemy.place.x - hero.place.x, enemy.place.z - hero.place.z)
+		return (
+			this.view.eye.distance(hero.rig.chest.at) < feel.camera.arm.shortest &&
+			Math.abs(bearing(to - this.view.yaw)) < feel.lock.faced
 		)
 	}
 

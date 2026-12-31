@@ -13,7 +13,7 @@ export const feel = {
 		calm: 0.2,
 		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, and from
 		// behind something that hides him.
-		clear: {hidden: 60, in: 12, most: 7, out: 2.7, wait: 0.3},
+		clear: {hidden: 480, in: 12, most: 7, out: 2.7, wait: 0.3},
 		// He lands: how hard a fall pushes the eye down, and how far it goes.
 		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
 		// How fast a fall gets faster, as far as the eye looks ahead.
@@ -91,6 +91,8 @@ export const feel = {
 		both: {rate: 9, share: 0.7},
 		// From how near a blow from outside the picture is told on its margin.
 		danger: 7,
+		// Radians off his look within which somebody can be locked to, wherever he is in the picture, with no room for the eye.
+		faced: 0.7,
 		// Somebody further off, or not after him, is let go once he was behind a wall for this many seconds.
 		hidden: 0.5,
 		// Metres within which who is after him keeps the lock behind a trunk, and gets it when the one before has fallen: so
@@ -114,7 +116,7 @@ export const feel = {
 			out: 8,
 			rate: 9,
 			shy: 0.12,
-			turns: [0, -30, 30, -58, 58, -82, 82]
+			turns: [0, -30, 30, -58, 58, -82, 82, -105, 105, -130, 130]
 		},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
 		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
@@ -127,7 +129,7 @@ export const feel = {
 		tall: {back: 0.55, edge: 4, from: 2.6, most: 1.5},
 		// Degrees it looks down on somebody close, and metres from there to where it no longer does. So many more on who goes
 		// low. `keeps` is the share of the picture over its middle he does not leave, however close the eye is to the hero.
-		tilt: {close: 12, far: 9, keeps: 0.26, low: 12, near: 1, rate: 6},
+		tilt: {close: 12, far: 9, keeps: 0.38, low: 12, near: 1, rate: 6},
 		// Points from an enemy's chest-to-head segment within which a tap locks on.
 		touch: 64,
 		turn: 4.4

@@ -27,6 +27,8 @@ export class Camera {
 	// 0 to 1: the page fades to ink, and he is drawn through what hides him.
 	ink = 0
 	behind = 0
+	// 0 to 1: he is locked on.
+	shoulder = 0
 
 	private readonly room: Room
 	private readonly start: SpawnPoint
@@ -50,8 +52,7 @@ export class Camera {
 	private shortest = feel.camera.arm.shortest
 	// Seconds since anything last pushed the eye in.
 	private clear = 0
-	// 0 to 1: he is locked on, and there is no room round him.
-	private shoulder = 0
+	// 0 to 1: there is no room round him.
 	private tight = 0
 	// Metres of air over his head.
 	private headroom = feel.camera.roof.room
@@ -382,7 +383,8 @@ export class Camera {
 		const shortest = smaller(this.room.shortest, lerp(this.shortest, wall, smooth(this.tight, 0.6, 1)))
 		const reach = larger(shortest, room)
 		// What already hides him is passed at once, what only comes near him is not worth a jolt.
-		const limit = dt * (this.sight.covered(hero) ? feel.camera.clear.hidden : feel.camera.clear.most)
+		const eye = this.nearest.sum(this.room.at, this.delta, this.arm / this.whole)
+		const limit = dt * (this.sight.covered(hero, eye) ? feel.camera.clear.hidden : feel.camera.clear.most)
 		if (state.reset) {
 			this.clear = 0
 			this.arm = reach

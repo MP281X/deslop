@@ -135,15 +135,32 @@ it('keeps the lock behind a trunk on who fights him close by, and lets go of who
 	assert.strictEqual(seen.pictures(3 * HZ), -1)
 })
 
-it('keeps both of them in the picture with a wall right behind him', () => {
-	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -1.2})
+it('locks on to who stands before him with a wall right behind him, and to nobody beside him', () => {
+	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -1})
+	for (const row of [
+		{slot: FRIENDS, x: 0, z: 2.6},
+		{slot: -1, x: 2.6, z: 0}
+	]) {
+		const seen = watching(() => [wall], {x: row.x, y: 0, z: row.z})
+		seen.pictures(HZ)
+		assert.strictEqual(seen.pictures(5, {toggle: true}), row.slot)
+	}
+})
+
+it('keeps both of them in the picture, from a few metres, with his back to a wall or in a corner', () => {
+	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -0.9})
+	const side = makeBox({hx: 0.5, hz: 6, stand: false, x: 0.9, y0: 0, y1: 6, z: 0})
 	const stands = MutableRef.make(Array.empty<Solid>())
-	const seen = watching(() => stands.current, {x: 0, y: 0, z: 2.6})
-	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
-	MutableRef.set(stands, [wall])
-	seen.pictures(2 * HZ)
-	assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
-	assert.isTrue(Array.every(seen.enemies, enemy => seen.camera.view.seen(enemy.rig.chest.at)))
+	for (const solids of [[wall], [wall, side]]) {
+		MutableRef.set(stands, [])
+		const seen = watching(() => stands.current, {x: 0, y: 0, z: 2.6})
+		assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
+		MutableRef.set(stands, solids)
+		seen.pictures(2 * HZ)
+		assert.isAbove(seen.camera.view.eye.distance(seen.me.rig.chest.at), 3)
+		assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
+		assert.isTrue(Array.every(seen.enemies, enemy => seen.camera.view.seen(enemy.rig.chest.at)))
+	}
 })
 
 it('keeps the stop and reverse reachable after a sprint regrip near the glass edge', () => {

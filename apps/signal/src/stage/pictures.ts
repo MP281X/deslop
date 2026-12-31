@@ -325,6 +325,7 @@ export class Pictures {
 			calm: this.on.calm.matches,
 			environment,
 			events: told.events,
+			fights: this.on.world.camera.shoulder,
 			now: moment.now,
 			session: this.on.friends.current
 		})

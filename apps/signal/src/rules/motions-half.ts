@@ -119,7 +119,6 @@ const CLAW: MoveOptions = {
 		{...GUARD, t: 1.98}
 	],
 	loose: 9,
-	low: true,
 	lunge: {far: 1, flat: false, from: 0.5, to: 0.9},
 	next: 1.68,
 	out: 0.45,

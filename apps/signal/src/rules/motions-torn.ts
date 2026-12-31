@@ -163,7 +163,6 @@ const SHEET: MoveOptions = {
 		{...GUARD, t: 2.58}
 	],
 	loose: 9,
-	low: true,
 	next: 2.45,
 	out: 0.4,
 	power: 5.4,
