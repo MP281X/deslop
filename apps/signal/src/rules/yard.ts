@@ -15,6 +15,7 @@ const ImageName = Schema.Literals(['altar_niche', 'basin', 'statue'])
 export const IMAGES: readonly [ImageName, ...ImageName[]] = ['statue', 'altar_niche', 'basin', 'statue']
 
 export class Yard extends Mason {
+	override readonly outdoors = true
 	// By its half sizes round a middle.
 	box(at: Mark, half: readonly [u: number, v: number], level: readonly [low: number, high: number], name = 'wall') {
 		this.solid(

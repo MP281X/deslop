@@ -21,6 +21,7 @@ import {drawPool} from './paper.ts'
 import type {Page, Paper} from './paper.ts'
 import {Passes} from './passes.ts'
 import type {Scenery} from './scenery.ts'
+import {aimSoil} from './soil.ts'
 import {Sunlight} from './sunlight.ts'
 import type {Look} from './sunlight.ts'
 import {Tear} from './tear.ts'
@@ -213,11 +214,13 @@ export class Engine {
 		this.meter.watch.mark(Step.Encode)
 		this.sunlight.aim(this.frame, look.eye, {cove: scenery.land.cove, hour: hourOf(options.sky)})
 		this.tell(options, picture.colour, look, page)
+		aimSoil(this.frame, look.eye)
 		this.pose(passes, look)
 		this.tread(scenery.environment.contacts, time)
 		this.device.queue.writeBuffer(this.frameBuffer, 0, this.words)
 		scenery.begin(page)
 		this.sunlight.shade(passes, this.eyeGroup, {cast: this.cast, scenery})
+		scenery.ground(passes, this.eyeGroup)
 		if (scenery.land.pool && painted) {
 			drawPool(passes, page, pass => {
 				pass.setBindGroup(0, this.poolGroup)

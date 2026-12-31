@@ -195,11 +195,12 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 	const built = Array.map(field.stamps, one => {
 		const tree = one.part === 'bent_pine_wood'
 		const mesh = wardMesh(one.part)
-		// Over 0 how much snow lies on it, under 0 how much moss.
-		const weather = HashSet.has(COVERED, mesh)
-			? 0
-			: country.map.read(one.at[0], one.at[2], 'snow') -
-				smooth(climateAt(one.at[0], one.at[2], country.map.seed).root, 0, 0.6)
+		// Over 0 how much snow lies on it, under 0 how much moss. 0 is under a roof, and nothing in the open comes near it.
+		const raw =
+			country.map.read(one.at[0], one.at[2], 'snow') -
+			smooth(climateAt(one.at[0], one.at[2], country.map.seed).root, 0, 0.6)
+		const outside = raw < 0 ? smaller(raw, -0.02) : larger(raw, 0.02)
+		const weather = HashSet.has(COVERED, mesh) && !one.outdoors ? 0 : outside
 		return {
 			mesh,
 			words: [...one.at, tree ? KIND.pine : KIND.built, ...one.size, one.seed, ...one.turn, weather, tree ? 0 : 1]

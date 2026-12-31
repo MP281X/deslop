@@ -55,6 +55,8 @@ export const FRAME = shared('Frame', {
 	shade: 'vec3f',
 	// The nearest shrine: x z, how far its fire has come, and whether there is one.
 	shrine: 'vec4f',
+	// The land from above: x of its middle, the height it is measured from, z of its middle, metres to each side.
+	soil: 'vec4f',
 	// 1 is paint, 0 ink.
 	style: 'f32',
 	sun: 'vec3f',
