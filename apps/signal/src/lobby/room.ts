@@ -32,7 +32,7 @@ const ABSENT = 3 * HZ
 // Ticks to remember a departing player's world spot for smooth return across backgrounding (10 minutes).
 const REMEMBER = 10 * 60 * HZ
 
-type Remembered = {
+export type Remembered = {
 	readonly at: SpawnPoint
 	readonly calm: SpawnPoint
 	readonly colour: number

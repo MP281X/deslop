@@ -55,7 +55,7 @@ export const LATE = 12.5
 export type Deed = typeof Deed.Type
 const Deed = Schema.Literals(Record.keys(DEEDS))
 
-type Slow = {
+export type Slow = {
 	readonly at: number
 	readonly during: string
 	readonly gap: number

@@ -27,7 +27,7 @@ const TOLD_STEPS = 4
 
 export type Attributes = Readonly<Record<string, boolean | number | string>>
 
-type SpanOptions = {
+export type SpanOptions = {
 	readonly attributes?: Attributes
 	readonly exit?: Exit.Exit<void, unknown>
 	// Both by the page's own clock, in milliseconds.

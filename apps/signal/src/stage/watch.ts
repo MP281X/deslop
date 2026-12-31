@@ -24,8 +24,8 @@ const WAITED = 15
 
 const Stage = Schema.Literals(['opening', 'over', 'play'])
 
-// What the play looks like, for a window that ends or for a word in between. One that ends takes its counts with it.
-type Told = (window: {readonly ends: boolean}) => Attributes
+// Reads what the play looks like, for a window that ends or for a word in between. One that ends takes its counts with it.
+export type Reads = (window: {readonly ends: boolean}) => Attributes
 
 export class Watch {
 	private readonly spans: Spans
@@ -36,8 +36,8 @@ export class Watch {
 	private readonly picture = new Picture()
 	// Under way until the play begins; an opening that failed or was left has been told and may still end well.
 	private stage: {readonly at: number; readonly name: typeof Stage.Type} = {at: 0, name: 'opening'}
-	private scene: Told = Record.empty
-	private counted: Told = Record.empty
+	private scene: Reads = Record.empty
+	private counted: Reads = Record.empty
 	private pictured: () => Attributes = Record.empty
 	// What the play waits for before its next picture, and since when.
 	private wait = {at: 0, reason: 'none'}
@@ -188,7 +188,7 @@ export class Watch {
 		})
 	}
 
-	watches(told: {readonly counted: Told; readonly pictured: () => Attributes; readonly scene: Told}) {
+	watches(told: {readonly counted: Reads; readonly pictured: () => Attributes; readonly scene: Reads}) {
 		this.counted = told.counted
 		this.pictured = told.pictured
 		this.scene = told.scene

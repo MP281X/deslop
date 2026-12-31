@@ -852,7 +852,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			if (Predicate.isUndefined(wait)) return Effect.failCause(cause)
 			options.watch.happened('begun anew')
 			options.watch.counts('gate.retries')
-			if (!everRan.current) options.opening.rest(Option.some('ours'))
+			if (!everRan.current) options.opening.rest('ours')
 			return Effect.logWarning('Signal renderer restarting', message).pipe(
 				Effect.andThen(everRan.current ? Effect.void : options.renew),
 				Effect.andThen(Effect.sleep(Duration.millis(wait))),

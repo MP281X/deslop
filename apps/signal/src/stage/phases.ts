@@ -11,7 +11,7 @@ const FIRST_BYTES = 200_000
 const MEASURE = 'signal:'
 
 type Phase = {readonly at: number; readonly end: number; readonly name: string}
-type Compile = {readonly at: number; readonly count: number; readonly group: string; readonly ms: number}
+export type Compile = {readonly at: number; readonly count: number; readonly group: string; readonly ms: number}
 
 // Times one part of the opening, in the browser's own timeline too.
 export function timed(name: string, start: number) {

@@ -202,6 +202,14 @@ export class Door {
 			ctx.sheet.showDev()
 		})
 	}
+	private sendsWeather(admin: FriendsSession, now: number) {
+		if (now - this.sent < 100 || MutableHashMap.size(this.changes) === 0) return
+		for (const entry of this.changes) {
+			admin.adminAction(AdminAction.cases.Weather.make({field: entry[0], value: entry[1]}))
+		}
+		MutableHashMap.clear(this.changes)
+		this.sent = now
+	}
 	watch(now: number) {
 		const ctx = Option.getOrUndefined(this.context)
 		if (Predicate.isUndefined(ctx)) return
@@ -211,13 +219,7 @@ export class Door {
 			return
 		}
 		if (Option.isNone(this.ui)) this.mountAdminUi()
-		if (now - this.sent >= 100 && MutableHashMap.size(this.changes) > 0) {
-			for (const entry of this.changes) {
-				admin.adminAction(AdminAction.cases.Weather.make({field: entry[0], value: entry[1]}))
-			}
-			MutableHashMap.clear(this.changes)
-			this.sent = now
-		}
+		this.sendsWeather(admin, now)
 		if (Option.isSome(this.bench) && admin.waitReason() !== 'connected') this.stopBenchmark()
 		this.benchmark?.step(now)
 		Option.map(this.ui, ui => ui.dev.update(this.currentSnapshot(ctx)))
