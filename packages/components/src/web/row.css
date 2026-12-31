@@ -2,9 +2,9 @@
 /* A list's marks, graphs and figures stand in columns, whichever rows have one, and large text leaves a name room for its words. */
 .ui-rows {
 	display: grid;
-	grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), auto) [graph] minmax(
+	grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), 1fr) [graph] minmax(
 			32px,
-			var(--graph)
+			min(var(--graph), 100% - 18rem)
 		) [end] fit-content(50%);
 	/* A row that holds more than its least height keeps all of it, however short the page. */
 	grid-auto-rows: max-content;
