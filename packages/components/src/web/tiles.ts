@@ -562,7 +562,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}))
 		}
 		const drawn = observeByFrame(() => {
-			state.positions = measureTiles()
+			// Later batches need the same column offsets as the first screen restored on Back.
+			fitSlides()
 			settle()
 		})
 		drawn.observe(node, {childList: true, subtree: true})
