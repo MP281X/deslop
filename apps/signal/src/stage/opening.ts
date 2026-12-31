@@ -1,17 +1,15 @@
 // The cover of the opening: its figure comes together with the work, and sits down whenever the work or the line stands still.
-import {Effect, FiberHandle, MutableRef, Number, Option, Schema, String} from 'effect'
+import {Effect, FiberHandle, MutableRef, Number, Option, String} from 'effect'
 
+import {makeCover} from './cover.ts'
 import {cutFigure, find} from './cutout.ts'
 import {Score} from './score.ts'
 import type {Wait} from './sitting.ts'
 import {makeSitting} from './sitting.ts'
 
-import {pictured} from '#stretch/signs.ts'
+import {StoodStill, pictured} from '#stretch/signs.ts'
 
 const GPU_RE = /WebGPU (?:is unavailable|adapter unavailable|shader-f16 feature unavailable)/iu
-
-// The cover goes up once, after the opening. Once it is over, only a fresh page helps.
-const Phase = Schema.Literals(['opening', 'over', 'play'])
 
 export type Recovering = {readonly full: boolean; readonly line: boolean; readonly lost: boolean}
 export type OpeningScreen = {
@@ -29,96 +27,91 @@ export type OpeningScreen = {
 export const startOpening = Effect.fnUntraced(function* () {
 	const amount = yield* find('amount')
 	const brush = yield* find('brush')
-	const cover = yield* find('cover')
+	const element = yield* find('cover')
 	const scene = yield* find('actor')
 	const still = matchMedia('(prefers-reduced-motion: reduce)').matches
 	const parts = yield* cutFigure(scene)
 	const sitting = yield* makeSitting({still})
 	scene.append(brush, yield* find('torn'), yield* find('rest'))
 	const score = new Score({bar: amount, parts, still})
-	// The whole state of the cover: how far the page is, and what the figure sits and waits for.
-	const state = MutableRef.make<{readonly phase: typeof Phase.Type; readonly wait: Option.Option<typeof Wait.Type>}>({
-		phase: 'opening',
-		wait: Option.none()
+	const cover = yield* makeCover({
+		clears: still ? Effect.void : Effect.sleep('300 millis'),
+		// A bar the browser holds still never ends.
+		fills: Effect.tryPromise({
+			catch: () => new StoodStill('The opening bar'),
+			try: () => score.goesTo(1).finished
+		}).pipe(
+			Effect.timeout('2 seconds'),
+			Effect.ignore({log: 'Debug', message: 'Opening bar animation cancelled'}),
+			Effect.andThen(Effect.sync(() => brush.setAttribute('aria-valuenow', '100')))
+		),
+		shows: look => {
+			element.className = look
+		}
 	})
 	// A line that broke for a moment is back before anybody needs to know of it.
 	const grace = yield* FiberHandle.makeRuntime<never>()
 	const lost = MutableRef.make(false)
 
-	function is(phase: typeof Phase.Type) {
-		return state.current.phase === phase
-	}
-
-	function sits(phase: typeof Phase.Type, wait: typeof Wait.Type) {
-		const already = Option.isSome(state.current.wait)
-		state.current = {phase, wait: Option.some(wait)}
+	function sits(wait: typeof Wait.Type) {
 		score.hold()
-		cover.className = phase === 'play' ? 'paused' : 'opening'
-		cover.dataset['rest'] = wait
+		element.dataset['rest'] = wait
 		document.body.classList.add('on')
-		sitting.sits(wait, {already, share: score.share})
+		sitting.sits(wait, {already: Option.isSome(cover.wait), share: score.share})
 	}
 	function rest(wait: typeof Wait.Type) {
-		if (is('over') || Option.contains(state.current.wait, wait)) return
-		sits(state.current.phase, wait)
+		if (cover.is('over') || Option.contains(cover.wait, wait)) return
+		sits(wait)
+		cover.sits(wait)
 	}
 	function rises() {
-		if (is('over') || Option.isNone(state.current.wait)) return
-		state.current = {phase: state.current.phase, wait: Option.none()}
-		delete cover.dataset['rest']
-		cover.className = is('play') ? 'done' : ''
+		if (cover.is('over') || Option.isNone(cover.wait)) return
+		cover.rises()
+		delete element.dataset['rest']
 		sitting.rises()
 		score.goesOn()
 	}
 
 	addEventListener('trouble', event => {
-		if (!is('opening') || !(event instanceof CustomEvent)) return
+		if (!cover.is('opening') || !(event instanceof CustomEvent)) return
 		if (event.detail === 'back') rises()
 		else rest(event.detail === 'server' ? 'ours' : 'line')
 	})
-	cover.addEventListener('pointerdown', () => {
-		if (is('over') || Option.isNone(state.current.wait)) return
+	element.addEventListener('pointerdown', () => {
+		if (cover.is('over') || Option.isNone(cover.wait)) return
 		sitting.looksUp()
 		// In play the line comes back by itself, and a full world gives its place to whoever stays.
-		if (is('opening') && !Option.contains(state.current.wait, 'full')) dispatchEvent(new Event('again'))
+		if (cover.is('opening') && !Option.contains(cover.wait, 'full')) dispatchEvent(new Event('again'))
 	})
 
 	function ends(reason: string) {
-		if (is('over')) return
+		if (cover.is('over')) return
 		grace(Effect.void)
 		// A browser that has played once can.
-		if (is('opening') && Option.isSome(String.match(reason, GPU_RE))) {
-			sits('over', 'none')
+		if (cover.is('opening') && Option.isSome(String.match(reason, GPU_RE))) {
+			sits('none')
+			cover.ends(Option.some('none'))
 			return
 		}
-		state.current = {phase: 'over', wait: Option.none()}
+		cover.ends(Option.none())
 		document.body.classList.add('failed')
 	}
 
 	return {
 		ends,
 		fault(reason: string) {
-			if (is('opening')) ends(reason)
+			if (cover.is('opening')) ends(reason)
 		},
-		finish: Effect.gen(function* () {
-			if (!is('opening')) return
-			rises()
-			state.current = {phase: 'play', wait: Option.none()}
-			// A bar the browser holds still never ends.
-			yield* Effect.promise(() => score.goesTo(1).finished).pipe(
-				Effect.timeout('2 seconds'),
-				Effect.ignore({log: 'Debug', message: 'Opening bar animation cancelled'})
-			)
-			if (is('over') || Option.isSome(state.current.wait)) return
-			brush.setAttribute('aria-valuenow', '100')
-			cover.className = 'clear'
-			if (!still) yield* Effect.sleep('300 millis')
-			if (cover.className === 'clear') cover.className = 'done'
-		}),
+		finish: Effect.andThen(
+			Effect.sync(() => {
+				if (cover.is('opening')) rises()
+			}),
+			cover.lifts
+		),
 		progress(ratio: number) {
 			// Stream granular progress ticks continuously while capping before the final uncover.
 			const goal = Number.clamp(ratio, {maximum: 0.96, minimum: 0})
-			if (!is('opening') || Option.isSome(state.current.wait) || goal - score.goal < 0.01) return
+			if (!cover.is('opening') || Option.isSome(cover.wait) || goal - score.goal < 0.01) return
 			brush.setAttribute('aria-valuenow', `${Math.floor(goal * 100)}`)
 			score.goesTo(goal)
 		},
@@ -129,7 +122,7 @@ export const startOpening = Effect.fnUntraced(function* () {
 				rest('full')
 				return
 			}
-			if (Option.contains(state.current.wait, 'full')) rises()
+			if (Option.contains(cover.wait, 'full')) rises()
 			if (now.lost === lost.current) return
 			lost.current = now.lost
 			if (now.lost) {
@@ -150,6 +143,6 @@ export const startOpening = Effect.fnUntraced(function* () {
 			}
 		},
 		rest,
-		rests: () => Option.isSome(state.current.wait)
+		rests: () => Option.isSome(cover.wait)
 	} satisfies OpeningScreen
 })
