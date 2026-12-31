@@ -156,7 +156,7 @@ export class Swing {
 	}
 
 	private isWalled(from: Vec, to: Vec) {
-		return Array.some(this.me.contact.close, solid => !solid.prop && this.cut.through(solid, from, to))
+		return Array.some(this.me.contact.close, solid => this.cut.through(solid, from, to))
 	}
 
 	// A dash saved somebody if the real sweep would have landed on him first, in the dash or where he stood before it, with
@@ -203,7 +203,7 @@ export class Swing {
 		this.end = 2
 		this.walled = false
 		this.best = 0
-		for (const solid of this.me.contact.close) if (!solid.prop) this.touch(solid)
+		for (const solid of this.me.contact.close) this.touch(solid)
 		for (const foe of foes) this.meet(foe, share)
 	}
 
