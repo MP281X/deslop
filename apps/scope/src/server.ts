@@ -20,7 +20,7 @@ import {Ingestion} from '#ingestion/server.ts'
 import {searchToolHandlers, searchTools} from '#search/mcp.ts'
 import {Search} from '#search/server.ts'
 import {scopeNotices} from '#telemetry/notifications.ts'
-import {Telemetry} from '#telemetry/server.ts'
+import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {traceAppHandlers, traceAppTools} from '#traces/mcp.ts'
 
 const toolkit = Toolkit.merge(healthTools, searchTools, traceAppTools)
@@ -45,12 +45,13 @@ runApp({
 	routes: Layer.provide(
 		Layer.mergeAll(
 			Layer.unwrap(
-				Effect.map(Health, health =>
+				Effect.zipWith(Health, Telemetry, (health, telemetry) =>
 					layerNotifications({
 						access: 'admin',
 						cooldown: '30 minutes',
 						every: '1 minute',
-						read: Effect.zipWith(health.incidents, DateTime.now, scopeNotices),
+						// An alert waits for no count of the runs the screen draws.
+						read: Effect.zipWith(asTelemetryError(telemetry.incidents), DateTime.now, scopeNotices),
 						when: health.turned
 					})
 				)

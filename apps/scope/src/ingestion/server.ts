@@ -28,6 +28,8 @@ import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest traces go first.
 const RETAINED_BYTES = 4 * 1024 ** 3
+// The longest time frame a tool can ask about.
+const KEPT = Duration.days(30)
 // Between two batches of a clean-up, which leaves most of the time to everyone else.
 const PAUSE = Duration.millis(20)
 
@@ -57,7 +59,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// One step of a clean-up, and whether there was anything to do. The spans the last step left go before it chooses more, in one transaction: a trace that arrived in between could otherwise take the number of one whose spans are still there.
 		const pruneBatch = Effect.fnUntraced(function* (now: DateTime.Utc) {
 			if (yield* store.dropSpans()) return true
-			return yield* store.deleteTraces(Option.some(DateTime.subtractDuration(now, Duration.days(30))))
+			return yield* store.deleteTraces(Option.some(DateTime.subtractDuration(now, KEPT)))
 		}, sql.withTransaction)
 		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each. Never while the app starts, when the screen waits for its first read.
 		yield* everySoOften(
@@ -66,6 +68,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
 				while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
+				yield* telemetry.forget(DateTime.subtractDuration(now, KEPT))
 				const page = {last: yield* store.sweep(0)}
 				while (Option.isSome(page.last)) {
 					yield* Effect.sleep(PAUSE)

@@ -1,4 +1,4 @@
-import {Array, DateTime, Deferred, Effect, Option, Ref, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Deferred, Duration, Effect, HashSet, Option, Ref, Stream, String, pipe} from 'effect'
 
 import {ChildProcess} from 'effect/process'
 import type {ChildProcessSpawner} from 'effect/process'
@@ -20,7 +20,13 @@ const MAX_LINES = 6000
 const MANAGER = ['--quiet', '--no-pager', '--user', '--output=json', '_SYSTEMD_USER_UNIT=init.scope']
 const FIELDS = '--output-fields=MESSAGE_ID,USER_INVOCATION_ID,USER_UNIT,UNIT_RESULT,EXIT_STATUS,MEMORY_PEAK'
 
-const APP_UNITS = Array.map(APP_NAMES, app => `USER_UNIT=deslop-${app}.service`)
+const UNITS = Array.map(APP_NAMES, app => `deslop-${app}.service`)
+const OURS = HashSet.fromIterable(UNITS)
+const APP_UNITS = Array.map(UNITS, unit => `USER_UNIT=${unit}`)
+
+// A journal that says nothing for so long may have stopped telling, so it is read again.
+const SILENCE = Duration.minutes(10)
+const silent = DeployError.make({message: 'The journal has been silent'})
 
 type Held = {
 	readonly entries: readonly AppLifecycleEvent[]
@@ -85,7 +91,7 @@ export const followJournal = Effect.fnUntraced(function* (
 
 	// Adds what these lines say, and answers how many are about a service: agents run in scopes, which come and go all day.
 	const add = Effect.fnUntraced(function* (lines: readonly string[]) {
-		const added = lifecycleOf(Array.join(lines, '\n'))
+		const added = Array.filter(lifecycleOf(Array.join(lines, '\n')), entry => HashSet.has(OURS, entry.USER_UNIT))
 		if (Array.isReadonlyArrayNonEmpty(added)) {
 			yield* Ref.update(held, before => ({entries: [...before.entries, ...added], runs: Option.none()}))
 		}
@@ -94,17 +100,23 @@ export const followJournal = Effect.fnUntraced(function* (
 
 	const written = yield* listenedTo(
 		'The journal',
-		Effect.fnUntraced(function* (tell) {
-			const place = yield* readWeek.pipe(Effect.tap(tell(1)), Effect.ensuring(Deferred.succeed(opened, undefined)))
-			yield* Stream.runForEachArray(
-				spawner.streamLines(
-					ChildProcess.make('journalctl', [...MANAGER, FIELDS, `_UID=${uid}`, '--follow', ...place], {
-						forceKillAfter: '5 seconds'
-					})
-				),
-				lines => Effect.flatMap(add(lines), tell)
-			)
-		})
+		Effect.fnUntraced(
+			function* (tell) {
+				const place = yield* readWeek.pipe(Effect.tap(tell(1)), Effect.ensuring(Deferred.succeed(opened, undefined)))
+				yield* spawner
+					.streamLines(
+						ChildProcess.make('journalctl', [...MANAGER, FIELDS, `_UID=${uid}`, '--follow', ...place], {
+							forceKillAfter: '5 seconds'
+						})
+					)
+					.pipe(
+						Stream.timeoutOrElse({duration: SILENCE, orElse: () => Stream.fail(silent)}),
+						Stream.runForEachArray(lines => Effect.flatMap(add(lines), tell))
+					)
+			},
+			// oxlint-disable-next-line @deslop/lint/retry-policy -- Silence is no failure, and each time it lasts ten minutes.
+			Effect.retry({while: cause => cause === silent})
+		)
 	)
 
 	return {

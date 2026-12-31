@@ -247,8 +247,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			// Something failed, for whoever shows how the apps stand; the ones who save exports say so.
 			failed,
 			failing: Effect.andThen(forgetWatched, PubSub.publish(failed, undefined)),
-			incidents: incidents.incidents,
-			judge: incidents.judge,
+			...Struct.pick(incidents, ['forget', 'incidents', 'judge']),
 			readOperations,
 			watched,
 			week: quarters.week

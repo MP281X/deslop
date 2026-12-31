@@ -27,7 +27,10 @@ const stands = Effect.fnUntraced(function* (
 	}
 	const port = `${pipe(app.port.toString(16), String.padStart(4, '0'), String.toUpperCase)} `
 	const [before, now] = Array.map([known.last.listeners, known.now], Array.filter(String.startsWith(port)))
-	if (!Array.makeEquivalence(String.Equivalence)(before ?? [], now ?? [])) return false
+	// A table that names fewer listeners than `ss` did says nothing of the rest.
+	if ((before ?? []).length < held.length || !Array.makeEquivalence(String.Equivalence)(before ?? [], now ?? [])) {
+		return false
+	}
 	const cgroup = pipe(yield* fs.readFileString(`/proc/${main}/cgroup`), String.trim, String.replace(/^0::/u, ''))
 	if (!String.endsWith(cgroup, `/${unitOf(app)}`)) return false
 	return String.trim(yield* fs.readFileString(`/sys/fs/cgroup${cgroup}/cgroup.procs`)) === `${main}`

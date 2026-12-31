@@ -16,7 +16,7 @@ import {Search} from '#search/server.ts'
 import {SpanId, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
-// Receipt is the test clock's first hour; a day ahead is a clock far past the ten minutes allowed.
+// Receipt is the test clock's first hour; a day ahead is a clock far past the minute allowed.
 const FAST_NS = 86_400_000_000_000n
 const OWN_ID = '0000000000000001'
 
@@ -357,7 +357,7 @@ function ns(value: bigint) {
 
 it.layer(layer)(test =>
 	test.effect(
-		'dates nothing of a fast clock more than ten minutes past its receipt, and keeps its length',
+		'dates nothing of a fast clock past its receipt, and keeps its length',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
@@ -371,7 +371,7 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			const tree = yield* telemetry.readTimeline(id)
-			assert.strictEqual(DateTime.toEpochMillis(tree.start), 4_200_000)
+			assert.strictEqual(DateTime.toEpochMillis(tree.start), 3_600_000)
 			assert.deepStrictEqual(Array.map(tree.spans, Struct.get('duration')), [Duration.seconds(4)])
 		})
 	)

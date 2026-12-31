@@ -38,7 +38,7 @@ export const dataDirectory = Effect.gen(function* () {
 	return directory
 })
 
-// What the planner knows of the indexes, renewed where SQLite says it is out of date, one index at a time. One known to be large stays known as that: SQLite would walk every index of its table in one go, which held an app up for fourteen seconds and more, to learn that it is still large.
+// What the planner knows of the indexes, renewed where SQLite says it is out of date, one index at a time. One known to be large stays known as that: SQLite would walk every index of its table in one go, which held an app up for fourteen seconds and more, to learn that it is still large. Nor is one that nothing is known of walked in a table known to be large: the migration that adds it analyzes it, before anyone waits.
 export const renewStatistics = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	// Only makes the table the statistics are in.
@@ -53,7 +53,8 @@ export const renewStatistics = Effect.gen(function* () {
 		Request: Schema.Void,
 		Result: Schema.Struct({name: Schema.String, table: Schema.String}),
 		execute: () => sql`SELECT name, tbl_name AS "table" FROM sqlite_schema WHERE type = 'index'
-			AND name NOT IN (SELECT idx FROM sqlite_stat1 WHERE idx IS NOT NULL AND CAST(stat AS INTEGER) >= 100000)`
+			AND NOT EXISTS (SELECT 1 FROM sqlite_stat1 WHERE tbl = tbl_name AND CAST(stat AS INTEGER) >= 100000
+				AND (idx = name OR name NOT IN (SELECT idx FROM sqlite_stat1 WHERE idx IS NOT NULL)))`
 	})()
 	yield* pipe(
 		small,

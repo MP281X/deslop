@@ -13,9 +13,7 @@ import {
 	Span,
 	SpanLink,
 	StaleQuarter,
-	StoredFailure,
 	StoredLog,
-	StoredPass,
 	StoredResource,
 	StoredSpan,
 	StoredSpanLink,
@@ -316,8 +314,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
 			yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`
 			yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
-			yield* sql`DELETE FROM ${sql(StoredFailure.table)} WHERE trace IN ${victims}`
-			yield* sql`DELETE FROM ${sql(StoredPass.table)} WHERE trace IN ${victims}`
 			const logs = yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims} RETURNING resource`
 			const traces = yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims} RETURNING resource`
 			yield* dropSpans()

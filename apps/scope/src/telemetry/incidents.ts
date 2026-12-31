@@ -29,7 +29,7 @@ export class StepFailures extends Schema.Class<StepFailures, {readonly brand: un
 	chain: Schema.Int,
 	chainEnd: Schema.DateTimeUtcFromMillis,
 	chainStart: Schema.DateTimeUtcFromMillis,
-	// Those that passed in a release newer than any it failed in.
+	// Of those, the ones of a release newer than any it failed in.
 	clean: Schema.Int,
 	// Those that passed between its first failure and its last.
 	during: Schema.Int,
@@ -39,6 +39,8 @@ export class StepFailures extends Schema.Class<StepFailures, {readonly brand: un
 	failingSpan: Schema.String,
 	failures: Schema.Int,
 	newest: Schema.BooleanFromBit,
+	// When the first failure Scope heard of was.
+	opened: Schema.DateTimeUtcFromMillis,
 	step: Schema.Int,
 	trace: Schema.OptionFromNullOr(TraceId),
 	// Whether a newer release has run since it last failed.
@@ -80,7 +82,7 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 		'updated',
 		'version'
 	]),
-	// What its notice is known by: its first failure, or zero past a week, as that failure is not kept for ever.
+	// What its notice is known by: the first failure Scope heard of, as one that began earlier can end later, or zero past a week, as that failure is not kept for ever.
 	chainId: Schema.Finite,
 	// Of the runs that started within the last hour, counted while it is open.
 	hourFailures: Schema.Int,
@@ -123,7 +125,7 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 				...Struct.pick(least, ['clean', 'updated']),
 				chainId: DateTime.isGreaterThan(newest.chainEnd, DateTime.add(newest.chainStart, {weeks: 1}))
 					? 0
-					: DateTime.toEpochMillis(newest.chainStart),
+					: DateTime.toEpochMillis(newest.opened),
 				failures: pipe(worst, Array.map(Struct.get('failures')), Number.sumAll),
 				hourFailures: 0,
 				hourRuns: 0,
@@ -161,16 +163,17 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 					) AS chain FROM spaced
 				), met AS MATERIALIZED (
 					SELECT *, count(*) OVER within >= ${RULES.failures}
-						AND start - min(start) OVER within >= ${Duration.toMillis(RULES.apart)} AS meets
+						AND start - min(start) OVER within >= ${Duration.toMillis(RULES.apart)} AS meets,
+						first_value(start) OVER (PARTITION BY ${route}, chain ORDER BY trace) AS opened
 					FROM chained WINDOW within AS (
 						PARTITION BY ${route}, chain ORDER BY start RANGE BETWEEN ${quiet} PRECEDING AND CURRENT ROW
 					)
 				), chains AS MATERIALIZED (
-					SELECT ${route}, chain, min(start) AS chainStart, max(start) AS chainEnd,
+					SELECT ${route}, chain, opened, min(start) AS chainStart, max(start) AS chainEnd,
 						row_number() OVER (PARTITION BY ${route} ORDER BY chain DESC) = 1 AS newest
 					FROM met GROUP BY ${route}, chain HAVING max(meets) AND max(start) >= ${week}
 				), failed AS MATERIALIZED (
-					SELECT ${route}, chain, chainStart, chainEnd, newest, step, count(*) AS failures,
+					SELECT ${route}, chain, chains.opened, chainStart, chainEnd, newest, step, count(*) AS failures,
 						min(start) AS since, max(start) AS failedAt, max(build) AS build
 					FROM chains JOIN met USING (${route}, chain) GROUP BY ${route}, chain, step
 				), counted AS MATERIALIZED (
@@ -179,12 +182,12 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 						SELECT json_array(
 							count(*) FILTER (WHERE start > failed.failedAt),
 							count(*) FILTER (WHERE start <= failed.failedAt AND build <= failed.build),
-							count(*) FILTER (WHERE build > failed.build)
+							count(*) FILTER (WHERE start > failed.failedAt AND build > failed.build)
 						) FROM ${passes} WHERE step = failed.step AND start >= failed.since
 					) AS passed FROM failed
 				)
 				SELECT counted.service, counted.runtime, counted.name, counted.chain, counted.newest, counted.step, counted.failures,
-					CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
+					CAST(counted.opened AS INTEGER) AS opened, CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
 					CAST(counted.failedAt AS INTEGER) AS failedAt, steps.step AS failingSpan, last.error, last.version,
 					(SELECT lower(hex(traceId)) FROM traces WHERE id = last.trace) AS trace,
 					passed ->> 0 AS again, passed ->> 1 AS during, passed ->> 2 AS clean,
@@ -212,7 +215,15 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 				SELECT count(*) FROM traces INDEXED BY traces_by_operation_start JOIN resources ON resources.id = traces.resource
 				WHERE NOT traces.waits AND traces.name = ${asked.name} AND traces.start >= ${asked.from} AND traces.broken IS NULL
 				AND resources.service = ${asked.service} AND resources.runtime = ${asked.runtime}
+				AND EXISTS (SELECT 1 FROM spans WHERE spans.trace = traces.id AND spans.span = traces.root AND spans.identified)
 			) AS passed`
+	})
+	const listRunsSince = SqlSchema.findAll({
+		Request: Schema.Struct(Struct.pick(StoredFailure.fields, ['start', 'step'])),
+		Result: Schema.Struct({id: Schema.Int}),
+		execute: asked => sql`SELECT traces.id FROM ${steps} AS steps
+			CROSS JOIN traces INDEXED BY traces_by_operation_start ON traces.name = steps.name AND traces.start >= ${asked.start} AND NOT traces.waits
+			WHERE steps.id = ${asked.step}`
 	})
 	const listWatched = SqlSchema.findAll({
 		Request: Schema.Struct({from: Schema.Int, unsolved: RowIds}),
@@ -234,7 +245,26 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 	`
 	}
 	const build = sql`ifnull(${buildOf(sql, sql`actor.version`)}, 0)`
+	// Notes which of these runs went through these steps again.
+	const notePasses = Effect.fnUntraced(function* (ids: string, picked: readonly number[]) {
+		if (Array.isReadonlyArrayEmpty(picked)) return
+		yield* sql`
+			INSERT INTO ${passes} (step, trace, start, build)
+			SELECT steps.id, traces.id, traces.start, max(${build}) FROM json_each(${ids}) AS changed ${rooted}
+			JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
+				AND steps.name = traces.name AND steps.id IN (SELECT value FROM json_each(${yield* Schema.encodeEffect(RowIds)(picked)}))
+			JOIN spans AS span ON span.trace = traces.id AND span.name = steps.step AND span.identified AND span.duration IS NOT NULL
+			JOIN resources AS actor ON actor.id = span.resource AND actor.service = steps.sender AND actor.runtime = steps.side
+			GROUP BY steps.id, traces.id HAVING max(span.status = 0) AND NOT max(span.status = 1)
+			ON CONFLICT DO NOTHING
+		`
+	})
 	return {
+		// Forgets what no incident goes back to any more. It outlives its traces, which a full disk can take earlier.
+		forget: Effect.fnUntraced(function* (before: DateTime.Utc) {
+			yield* sql`DELETE FROM ${failures} WHERE start < ${DateTime.toEpochMillis(before)}`
+			yield* sql`DELETE FROM ${passes} WHERE start < ${DateTime.toEpochMillis(before)}`
+		}),
 		// The last week's incidents, up to now.
 		incidents: Effect.gen(function* () {
 			const now = yield* DateTime.now
@@ -258,24 +288,37 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 				SELECT DISTINCT resources.service, resources.runtime, traces.name, span.name, actor.service, actor.runtime ${broken(ids)}
 				WHERE true ON CONFLICT DO NOTHING
 			`
-			const failed = yield* sql`
+			const failed = yield* Schema.decodeUnknownEffect(
+				Schema.Array(Schema.Struct(Struct.pick(StoredFailure.fields, ['start', 'step'])))
+			)(
+				yield* sql`
 				INSERT INTO ${failures} (trace, step, start, build, version, error)
 				SELECT traces.id, steps.id, traces.start, ${build}, actor.version, coalesce(span.error, span.exception) ${broken(ids)}
 				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
 					AND steps.name = traces.name AND steps.step = span.name AND steps.sender = actor.service AND steps.side = actor.runtime
-				RETURNING trace
+				RETURNING step, start
 			`
-			if (Array.isReadonlyArrayEmpty(watched)) return Array.isReadonlyArrayNonEmpty(failed)
-			yield* sql`DELETE FROM ${passes} WHERE trace IN (SELECT value FROM json_each(${ids}))`
-			yield* sql`
-				INSERT INTO ${passes} (step, trace, start, build)
-				SELECT steps.id, traces.id, traces.start, max(${build}) FROM json_each(${ids}) AS changed ${rooted}
-				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
-					AND steps.name = traces.name AND steps.id IN (SELECT value FROM json_each(${yield* Schema.encodeEffect(RowIds)(watched)}))
-				JOIN spans AS span ON span.trace = traces.id AND span.name = steps.step AND span.identified AND span.duration IS NOT NULL
-				JOIN resources AS actor ON actor.id = span.resource AND actor.service = steps.sender AND actor.runtime = steps.side
-				GROUP BY steps.id, traces.id HAVING max(span.status = 0) AND NOT max(span.status = 1)
-			`
+			)
+			// One that counted before counts again, though its step may be solved by now.
+			const before = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({step: Schema.Int})))(
+				yield* sql`DELETE FROM ${passes} WHERE trace IN (SELECT value FROM json_each(${ids})) RETURNING step`
+			)
+			yield* notePasses(ids, Array.dedupe([...watched, ...Array.map(before, Struct.get('step'))]))
+			// Nobody noted the runs of a step before its first failure was heard of, and some began after it.
+			yield* pipe(
+				failed,
+				Array.sortWith(Struct.get('start'), DateTime.Order),
+				Array.dedupeWith((a, b) => a.step === b.step),
+				Effect.forEach(
+					first =>
+						pipe(
+							listRunsSince(first),
+							Effect.flatMap(runs => Schema.encodeEffect(RowIds)(Array.map(runs, Struct.get('id')))),
+							Effect.flatMap(runs => notePasses(runs, [first.step]))
+						),
+					{concurrency: 1, discard: true}
+				)
+			)
 			return Array.isReadonlyArrayNonEmpty(failed)
 		}),
 		// The steps whose clean runs count: those of a failure not shown solved, and any that failed a moment ago. Their routes are kept even where a quiet success otherwise is not, or nothing could ever show them solved.
@@ -296,8 +339,3 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 
 // The steps whose clean runs count, and their routes.
 export type Watched = {readonly routes: HashSet.HashSet<string>; readonly steps: readonly number[]}
-
-// Whether a run that starts with this span is of a route whose clean runs count.
-export function isWatched(routes: Watched['routes'], root: Parameters<typeof routeId>[0]) {
-	return HashSet.has(routes, routeId(root))
-}

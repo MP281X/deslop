@@ -1,4 +1,18 @@
-import {Array, Equal, Function, Number, Option, Record, Result, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {
+	Array,
+	Equal,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Record,
+	Result,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {STATED_PORT_HEADER} from '@deslop/runtime/shared/auth'
 import {RUNTIME_PATH} from '@deslop/runtime/shared/schema'
@@ -257,6 +271,26 @@ export function trouble(
 export function unread(rows: readonly Exposure[]): Record<ExposureName, Trouble> {
 	return Record.fromIterableWith(rows, row =>
 		Tuple.make(row.name, {passes: true, reason: `Cannot tell who holds port ${row.port}`})
+	)
+}
+
+// The sites to keep closed: those something else is behind, and those closed before until their own app is seen there again, not merely nothing.
+export function closedSites(
+	rows: readonly Exposure[],
+	found: Readonly<Record<ExposureName, Trouble>>,
+	before: HashSet.HashSet<string>
+) {
+	return pipe(
+		rows,
+		Array.filter(row =>
+			pipe(
+				found,
+				Record.get(row.name),
+				Option.exists(one => !one.passes || HashSet.has(before, siteOf(row)))
+			)
+		),
+		Array.map(siteOf),
+		HashSet.fromIterable
 	)
 }
 

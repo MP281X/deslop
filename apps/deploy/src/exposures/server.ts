@@ -42,7 +42,7 @@ import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
 import {portHolders} from './holders.ts'
 import {migrations} from './migrations.ts'
-import {admit, sameConfig, seenOf, siteOf, sitesIn, trouble, unread} from './policy.ts'
+import {admit, closedSites, sameConfig, seenOf, siteOf, sitesIn, trouble, unread} from './policy.ts'
 
 import {HttpsExposure, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
@@ -247,7 +247,8 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 						ask(
 							HttpClientRequest.get(`http://127.0.0.1:${app.port}${RUNTIME_PATH}`),
 							okJson(RuntimeConfig),
-							'2 seconds'
+							// An app that is only slow, as each is on a busy machine, still serves its site.
+							'10 seconds'
 						),
 						{
 							onFailure: cause => ({connects: !Schema.is(Untaken)(cause), runtime: Option.none<RuntimeConfig>()}),
@@ -288,14 +289,8 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			const rows = yield* saved
 			const judged = yield* Effect.result(judge(rows))
 			if (Result.isSuccess(judged)) {
-				const open = Record.filter(judged.success, Struct.get('passes'))
-				yield* pipe(
-					rows,
-					Array.filter(row => Record.has(judged.success, row.name) && !Record.has(open, row.name)),
-					Array.map(siteOf),
-					HashSet.fromIterable,
-					sites => Ref.set(closed, sites)
-				)
+				const found = judged.success
+				yield* Ref.update(closed, before => closedSites(rows, found, before))
 			}
 			// Unread, a port says nothing new: what was open stays open and what was closed stays closed.
 			const found = Result.getOrElse(judged, () => unread(rows))

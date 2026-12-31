@@ -433,6 +433,23 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
+		'counts the clean runs of a newer release though they came first, and only those since the step last failed',
+		Effect.fnUntraced(function* () {
+			yield* TestClock.setTime(600 * MINUTE)
+			yield* stepsRun('0.1.10', [13 * MINUTE, 14 * MINUTE, 15 * MINUTE], {failed: false, name: 'Pages.read'})
+			yield* stepsRun('0.1.2', [10 * MINUTE, 11 * MINUTE, 12 * MINUTE], {failed: true, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 3, needed: 3, state: 'solved'}])
+			// The older release still runs somewhere.
+			yield* stepsRun('0.1.2', [16 * MINUTE], {failed: true, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 3, state: 'failing'}])
+			yield* stepsRun('0.1.10', [17 * MINUTE, 18 * MINUTE, 19 * MINUTE], {failed: false, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 3, needed: 3, state: 'solved'}])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
 		'tells of the steps that stand worst alone, by the newest of their failures',
 		Effect.fnUntraced(function* () {
 			const told = Effect.map(incidents, Array.map(Struct.pick(['failedAt', 'failures', 'failingSpan'])))

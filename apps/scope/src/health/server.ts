@@ -91,7 +91,6 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 		})
 		return {
 			apps: asTelemetryError(Effect.map(latest, Struct.get('apps'))),
-			incidents: asTelemetryError(Effect.map(latest, Struct.get('incidents'))),
 			newest: asTelemetryError(
 				Effect.gen(function* () {
 					const snapshot = yield* read

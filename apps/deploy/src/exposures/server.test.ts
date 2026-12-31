@@ -339,6 +339,10 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('35 seconds')
 			assert.deepStrictEqual([host.serves(STASH), host.serves(OPM)], [false, true])
 			MutableRef.set(host.readable, true)
+			// That program is gone, but nothing says the port is the app's again.
+			MutableRef.set(host.sockets, [held(OPM, 42)])
+			yield* TestClock.adjust('35 seconds')
+			assert.isFalse(host.serves(STASH))
 			MutableRef.set(host.sockets, [held(STASH, 41), held(OPM, 42)])
 			yield* TestClock.adjust('35 seconds')
 			assert.isTrue(host.serves(STASH))

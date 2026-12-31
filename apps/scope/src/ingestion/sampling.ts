@@ -7,7 +7,7 @@ import type {Origin} from './contract.ts'
 import type {spansOf} from './otlp.ts'
 
 import type {Span, SpanLink, TraceId} from '#telemetry/contract.ts'
-import {isWatched} from '#telemetry/incidents.ts'
+import {routeId} from '#telemetry/incidents.ts'
 import type {Watched} from '#telemetry/incidents.ts'
 
 const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `GET ${CHANGES_PATH}`, `POST ${MCP_PATH}`]
@@ -84,7 +84,7 @@ function keep(steps: readonly Step[], watched: Watched['routes']) {
 	const root = Option.getOrUndefined(Array.findFirst(steps, rootOf))
 	// An agent can send a traceparent without ever exporting the caller.
 	if (Predicate.isUndefined(root)) return Array.some(steps, step => handshake(step) && slow(step.span))
-	return isWatched(watched, root.span) || keepQuiet(root, steps)
+	return HashSet.has(watched, routeId(root.span)) || keepQuiet(root, steps)
 }
 
 // Separate budgets keep anonymous exports from evicting identified work. Count payload too:
@@ -116,7 +116,7 @@ export function sample(
 	const groups = Array.groupBy(records, record => record.span.traceId)
 	const prior = Record.fromIterableBy(previous, Struct.get('id'))
 
-	const current = Array.map(Record.values(groups), group => {
+	const arrived = Array.map(Record.values(groups), group => {
 		const id = group[0].span.traceId
 		const split = pipe(
 			group,
@@ -125,20 +125,32 @@ export function sample(
 				step.span.runtime === 'server' || String.endsWith(step.span.service, '-server') ? 'server' : 'client'
 			)
 		)
-		const clients = split.client ?? []
 		const steps = Record.values(
 			Record.fromIterableBy(
 				[...(prior[id]?.steps ?? []), ...(split.server ?? [])],
 				step => `${step.origin}:${step.span.spanId}`
 			)
 		)
-		if (HashSet.has(known.stored, id) || keep(steps, known.watched)) {
-			return {saved: [...clients, ...steps], trace: {id, size: 0, steps: []}}
+		return {clients: split.client ?? [], id, steps}
+	})
+	// One export can bring the first failure of a route and the quiet runs beside it.
+	const watched = pipe(
+		arrived,
+		Array.filter(trace => Array.some(trace.steps, step => step.span.status === 'failed')),
+		Array.map(trace => Array.findFirst(trace.steps, rootOf)),
+		Array.getSomes,
+		Array.map(root => routeId(root.span)),
+		HashSet.fromIterable,
+		HashSet.union(known.watched)
+	)
+	const current = Array.map(arrived, trace => {
+		if (HashSet.has(known.stored, trace.id) || keep(trace.steps, watched)) {
+			return {saved: [...trace.clients, ...trace.steps], trace: {id: trace.id, size: 0, steps: []}}
 		}
-		const held = Array.takeRight(steps, 1000)
+		const held = Array.takeRight(trace.steps, 1000)
 		// oxlint-disable-next-line effecttsgo/schema-sync -- Measure the serialized size of decoded OTLP records.
 		const size = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(held).length
-		return {saved: clients, trace: {id, size, steps: held}}
+		return {saved: trace.clients, trace: {id: trace.id, size, steps: held}}
 	})
 	const recent = Array.groupBy(
 		[

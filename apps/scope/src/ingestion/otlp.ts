@@ -53,13 +53,17 @@ function textOf(attributes: Attributes, key: string) {
 	return pipe(attributes, Record.get(key), Option.filter(Predicate.isString))
 }
 
-// The stored encoding truncates epoch nanoseconds to microseconds, then represents them as fractional milliseconds. A clock that runs fast dates nothing more than ten minutes past its receipt.
-function instantOf(nanos: Duration.Duration, receivedAt: DateTime.Utc) {
-	return pipe(
-		DateTime.makeUnsafe(0),
-		DateTime.mapEpochMillis(() => Duration.toMillis(Duration.micros(Duration.toNanosUnsafe(nanos) / 1000n))),
-		DateTime.min(DateTime.addDuration(receivedAt, Duration.minutes(10)))
-	)
+// The stored encoding truncates epoch nanoseconds to microseconds, then represents them as fractional milliseconds.
+function millisOf(nanos: Duration.Duration) {
+	return Duration.toMillis(Duration.micros(Duration.toNanosUnsafe(nanos) / 1000n))
+}
+
+// Dates what one sender exported together. Nothing can have happened after it arrived, so a clock that runs more than a minute fast is set back by as much, and all it dated stays as far apart.
+function instantsOf(dated: readonly Duration.Duration[], receivedAt: DateTime.Utc) {
+	const ahead =
+		Array.reduce(dated, 0, (latest, nanos) => Number.max(latest, millisOf(nanos))) - DateTime.toEpochMillis(receivedAt)
+	const back = ahead > Duration.toMillis('1 minute') ? ahead : 0
+	return (nanos: Duration.Duration) => DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () => millisOf(nanos) - back)
 }
 
 // Who sent a record: its service, the side it runs on and the release it built.
@@ -109,86 +113,84 @@ export function spansOf(payload: TracesWire, receivedAt: DateTime.Utc) {
 		Array.flatMap(group => {
 			// All spans in the group share one sender, regardless of instrumentation scope.
 			const sender = senderOf(group.resource)
-			return pipe(
-				group.scopeSpans,
-				Array.flatMap(scope => Array.getSomes(scope.spans)),
-				Array.map(span => {
-					// Which session asked is no one's to read later.
-					const attributes = Record.remove(attributesOf(span.attributes), 'mcp.session.id')
-					const exceptions = pipe(
-						span.events,
-						Array.filter(event => event.name === 'exception'),
-						Array.map(event => attributesOf(event.attributes))
+			const spans = Array.flatMap(group.scopeSpans, scope => Array.getSomes(scope.spans))
+			const instantOf = instantsOf(Array.map(spans, Struct.get('startTimeUnixNano')), receivedAt)
+			return Array.map(spans, span => {
+				// Which session asked is no one's to read later.
+				const attributes = Record.remove(attributesOf(span.attributes), 'mcp.session.id')
+				const exceptions = pipe(
+					span.events,
+					Array.filter(event => event.name === 'exception'),
+					Array.map(event => attributesOf(event.attributes))
+				)
+				// A subscription whose connection dropped ended, as every one does; its error still says how.
+				const dropped =
+					attributes['rpc.stream'] === true &&
+					Array.isReadonlyArrayNonEmpty(exceptions) &&
+					Array.every(exceptions, exception =>
+						Option.isSome(Option.flatMap(textOf(exception, 'exception.message'), String.match(DROPPED)))
 					)
-					// A subscription whose connection dropped ended, as every one does; its error still says how.
-					const dropped =
-						attributes['rpc.stream'] === true &&
-						Array.isReadonlyArrayNonEmpty(exceptions) &&
-						Array.every(exceptions, exception =>
-							Option.isSome(Option.flatMap(textOf(exception, 'exception.message'), String.match(DROPPED)))
+				const failed = !dropped && Option.exists(span.status, status => Option.contains(status.code, 2))
+				// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
+				const failure =
+					attributes['http.response.status_code'] === 401 ||
+					attributes['http.response.status_code'] === 403 ||
+					(Array.isReadonlyArrayNonEmpty(exceptions) &&
+						Array.every(exceptions, exception => Option.contains(textOf(exception, 'exception.type'), 'AuthError')))
+						? ('denied' as const)
+						: ('failed' as const)
+				return {
+					links: pipe(
+						span.links,
+						Array.filter(link => link.traceId !== span.traceId),
+						Array.map(link =>
+							SpanLink.make({
+								...Struct.pick(span, ['spanId', 'traceId']),
+								linkedSpanId: link.spanId,
+								linkedTraceId: link.traceId
+							})
 						)
-					const failed = !dropped && Option.exists(span.status, status => Option.contains(status.code, 2))
-					// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
-					const failure =
-						attributes['http.response.status_code'] === 401 ||
-						attributes['http.response.status_code'] === 403 ||
-						(Array.isReadonlyArrayNonEmpty(exceptions) &&
-							Array.every(exceptions, exception => Option.contains(textOf(exception, 'exception.type'), 'AuthError')))
-							? ('denied' as const)
-							: ('failed' as const)
-					return {
-						links: pipe(
-							span.links,
-							Array.filter(link => link.traceId !== span.traceId),
-							Array.map(link =>
-								SpanLink.make({
-									...Struct.pick(span, ['spanId', 'traceId']),
-									linkedSpanId: link.spanId,
-									linkedTraceId: link.traceId
-								})
-							)
+					),
+					server: Option.contains(span.kind, 2),
+					// Every field comes from the decoded export, so the constructor skips checking it again.
+					span: Span.make({
+						...sender,
+						attributes,
+						// Subtract before rounding the start so short spans at modern epochs retain their duration.
+						duration: pipe(
+							Duration.subtract(span.endTimeUnixNano, span.startTimeUnixNano),
+							Duration.max(Duration.zero),
+							Duration.toMillis,
+							Duration.millis
 						),
-						server: Option.contains(span.kind, 2),
-						// Every field comes from the decoded export, so the constructor skips checking it again.
-						span: Span.make({
-							...sender,
-							attributes,
-							// Subtract before rounding the start so short spans at modern epochs retain their duration.
-							duration: pipe(
-								Duration.subtract(span.endTimeUnixNano, span.startTimeUnixNano),
-								Duration.max(Duration.zero),
-								Duration.toMillis,
-								Duration.millis
-							),
-							error: pipe(
-								span.status,
-								Option.flatMap(Struct.get('message')),
-								Option.filter(Predicate.isString),
-								Option.filter(message => (failed || dropped) && String.isNonEmpty(message))
-							),
-							exception: pipe(
-								Array.head(exceptions),
-								Option.flatMap(exception => textOf(exception, 'exception.message')),
-								Option.filter(String.isNonEmpty)
-							),
-							// Nor does a name keep what an address or a private key in it carries.
-							name: publicText(requestName(span.name, span.kind, attributes)),
-							...Struct.pick(span, ['parentSpanId', 'spanId', 'traceId']),
-							start: instantOf(span.startTimeUnixNano, receivedAt),
-							status: failed ? failure : ('ok' as const)
-						}),
-						warned: pipe(
-							span.events,
-							Array.flatMap(Struct.get('attributes')),
-							Array.some(
-								attribute =>
-									attribute.key === 'effect.logLevel' &&
-									Array.contains(['WARN', 'ERROR', 'FATAL'], attribute.value['stringValue'])
-							)
+						error: pipe(
+							span.status,
+							Option.flatMap(Struct.get('message')),
+							Option.filter(Predicate.isString),
+							Option.filter(message => (failed || dropped) && String.isNonEmpty(message))
+						),
+						exception: pipe(
+							Array.head(exceptions),
+							Option.flatMap(exception => textOf(exception, 'exception.message')),
+							Option.filter(String.isNonEmpty)
+						),
+						// Nor does a name keep what an address or a private key in it carries.
+						name: publicText(requestName(span.name, span.kind, attributes)),
+						...Struct.pick(span, ['parentSpanId', 'spanId', 'traceId']),
+						start: instantOf(span.startTimeUnixNano),
+						status: failed ? failure : ('ok' as const)
+					}),
+					warned: pipe(
+						span.events,
+						Array.flatMap(Struct.get('attributes')),
+						Array.some(
+							attribute =>
+								attribute.key === 'effect.logLevel' &&
+								Array.contains(['WARN', 'ERROR', 'FATAL'], attribute.value['stringValue'])
 						)
-					}
-				})
-			)
+					)
+				}
+			})
 		}),
 		items => Record.values(Record.fromIterableBy(items, item => SpanLocator.key(item.span)))
 	)
@@ -198,20 +200,18 @@ export function spansOf(payload: TracesWire, receivedAt: DateTime.Utc) {
 export function logsOf(payload: LogsWire, receivedAt: DateTime.Utc) {
 	return Array.flatMap(payload.resourceLogs, group => {
 		const sender = senderOf(group.resource)
-		return pipe(
-			group.scopeLogs,
-			Array.flatMap(scope => Array.getSomes(scope.logRecords)),
-			Array.map(log =>
-				// Every field comes from the decoded record, so the constructor skips checking it again.
-				ArrivingLog.make({
-					...sender,
-					attributes: attributesOf(log.attributes),
-					message: Option.match(log.body, {onNone: Function.constant(''), onSome: wordsIn}),
-					severity: log.severityNumber,
-					...Struct.pick(log, ['spanId', 'traceId']),
-					time: instantOf(log.timeUnixNano, receivedAt)
-				})
-			)
+		const logs = Array.flatMap(group.scopeLogs, scope => Array.getSomes(scope.logRecords))
+		const instantOf = instantsOf(Array.map(logs, Struct.get('timeUnixNano')), receivedAt)
+		return Array.map(logs, log =>
+			// Every field comes from the decoded record, so the constructor skips checking it again.
+			ArrivingLog.make({
+				...sender,
+				attributes: attributesOf(log.attributes),
+				message: Option.match(log.body, {onNone: Function.constant(''), onSome: wordsIn}),
+				severity: log.severityNumber,
+				...Struct.pick(log, ['spanId', 'traceId']),
+				time: instantOf(log.timeUnixNano)
+			})
 		)
 	})
 }

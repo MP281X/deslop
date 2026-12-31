@@ -199,8 +199,9 @@ it('filters idle server work without treating streams as slow or handled client 
 			String.slice(step.span.traceId, -1)
 		)
 	}
-	assert.deepStrictEqual(kept('stash-server'), ['1', '2', '4', '5', '7', '8', '9', 'a'])
-	assert.deepStrictEqual(kept('scope-server'), ['1', '2', '7', '8', '9'])
+	// The quiet start beside a failed one says how often it fails.
+	assert.deepStrictEqual(kept('stash-server'), ['1', '2', '4', '5', '6', '7', '8', '9', 'a'])
+	assert.deepStrictEqual(kept('scope-server'), ['1', '2', '6', '7', '8', '9'])
 })
 
 it('separates server decisions from the screen and follows a round across services in either order', () => {
