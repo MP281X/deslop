@@ -1,6 +1,6 @@
 // A finger on what the hook would take, on its button or on an enemy. Held there it throws the hook, tapped on an enemy it
 // locks on: one finger may still do either until it is lifted, moves away or was held for long enough.
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import {feel} from './feel.ts'
 import type {Landing, Point} from './finger.ts'
@@ -66,14 +66,17 @@ export class Taps {
 		this.on({at: to.at, hold: ending, press: Press.Hook})
 	}
 
-	// Once a picture.
-	tick(at: number) {
-		this.grip = Option.map(this.grip, grip => {
-			const held = grip.on === GrabHit.Target ? feel.hook.held.target : feel.hook.held.button
-			if (grip.throws || at - grip.at < held) return grip
-			this.enemy = Option.filter(this.enemy, enemy => enemy.id !== grip.id)
+	// Once a picture. `down` tells whether a finger is still on the glass: one whose end was lost throws nothing.
+	tick(at: number, down: (id: number) => boolean) {
+		const grip = Option.getOrUndefined(this.grip)
+		if (Predicate.isNotUndefined(grip) && !down(grip.id)) this.letGo(grip, {...grip, at}, 'taken')
+		this.enemy = Option.filter(this.enemy, enemy => down(enemy.id))
+		this.grip = Option.map(this.grip, one => {
+			const held = one.on === GrabHit.Target ? feel.hook.held.target : feel.hook.held.button
+			if (one.throws || at - one.at < held) return one
+			this.enemy = Option.filter(this.enemy, enemy => enemy.id !== one.id)
 			this.throw(at)
-			return {...grip, throws: true}
+			return {...one, throws: true}
 		})
 	}
 

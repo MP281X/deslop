@@ -223,8 +223,8 @@ export class Input {
 
 	// Once a picture.
 	tick(at: number, ms: number) {
-		this.taps.tick(at)
 		this.touch.tick(at)
+		this.taps.tick(at, id => Option.isSome(this.touch.find(id)))
 		// The map does not hear a controller let go: what it holds is called off as the map opens.
 		if (hand.atlas && this.pad.holds) this.pad.drop(at)
 		if (this.focus && !hand.open && !hand.atlas) this.pad.tick(at, ms)
