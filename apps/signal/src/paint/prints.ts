@@ -76,9 +76,10 @@ export class Prints implements FightEffect {
 			this.pen.forward.dot(this.point.put(hit.event.x, hit.event.y, hit.event.z).add(this.pen.eye, -1)) < FLASH.near
 		this.list[this.list.length] = {
 			amount: 0,
-			dark: DYE.ink,
+			// Cut out in black: white is a parry's.
+			dark: DYE.paper,
 			kind: PRINT.flash,
-			light: DYE.paper,
+			light: DYE.ink,
 			nth: one.nth,
 			pull: [hit.event.x, hit.event.y, hit.event.z, isNear || frame.calm ? FLASH.veil : 0],
 			rim: false,
