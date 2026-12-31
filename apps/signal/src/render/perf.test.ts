@@ -56,6 +56,7 @@ describe('hardware timestamp decoding', () => {
 			reflection: 0.8,
 			scene: 1.6,
 			skin: 0.5,
+			soil: -1,
 			staticShadow: 1.5
 		}
 		for (const name of GPU_PASSES) assert.closeTo(batch.passes[name][0] ?? 0, first[name], 0.001)

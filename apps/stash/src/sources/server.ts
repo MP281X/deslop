@@ -46,7 +46,7 @@ import {sourceProxy} from '#media/proxy.ts'
 import type {Media} from '#media/server.ts'
 import {webUrl} from '#notes/content.ts'
 import {Extraction, Image, ImageType, NotesError} from '#notes/contract.ts'
-import {canonical, plainText, sourceOf} from '#notes/shared.ts'
+import {canonical, isShortLink, plainText, sourceOf} from '#notes/shared.ts'
 
 const CHALLENGE =
 	/Just a moment\.\.\.|Verify you are human|Attention Required! \| Cloudflare|Enable JavaScript and cookies to continue|Performing security verification/u
@@ -78,8 +78,15 @@ const resolve = Effect.fnUntraced(function* (
 	url: URL,
 	hops: number
 ): Effect.fn.Return<URL, NotesError, Dns.Dns | Origins> {
-	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
-	const answer = yield* ask(url, () => Effect.void, {service: false})
+	if (!isShortLink(url)) return url
+	const asked = ask(url, () => Effect.void, {service: false})
+	if (sourceOf(url.href) === 'Website') {
+		// One that answers with a page of its own, or not at all, is read as any page.
+		const location = Option.flatMap(yield* Effect.option(asked), Struct.get('location'))
+		if (Option.isNone(location) || hops === 5) return url
+		return yield* resolve(yield* webUrl(location.value, {base: url}), Number.increment(hops))
+	}
+	const answer = yield* asked
 	if (Option.isNone(answer.location) || hops === 5) {
 		return yield* refusal('The short link leads to no post.', Option.none(), {service: false, status: answer.status})
 	}

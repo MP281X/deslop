@@ -1,6 +1,9 @@
-import {Effect} from 'effect'
+import {Effect, Option, Schema, String, pipe} from 'effect'
 
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {NoteId} from './contract.ts'
+import {captureKey, captureUrl, isShortLink, targetKey} from './shared.ts'
 
 // The wide tags every note is filed under, in the order the wall's bar shows them.
 const WIDE = [
@@ -137,5 +140,54 @@ export const migrations = {
 		yield* sql`CREATE TRIGGER notes_delete AFTER DELETE ON notes BEGIN
 			DELETE FROM note_search WHERE rowid = old.rowid;
 		END`
+	}),
+	// Every link that leads to a note finds it, in place of the one it was saved by.
+	'0039_identities': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`CREATE TABLE note_identities (
+			identity TEXT NOT NULL,
+			noteId TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+			PRIMARY KEY (identity, noteId)
+		) STRICT, WITHOUT ROWID`
+		yield* sql`CREATE INDEX note_identities_by_note ON note_identities (noteId)`
+		const saved = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({
+				document: Schema.OptionFromNullOr(Schema.String),
+				id: NoteId,
+				identity: Schema.OptionFromNullOr(Schema.String),
+				text: Schema.String,
+				url: Schema.OptionFromNullOr(Schema.String)
+			}),
+			execute: () => sql`SELECT id, identity, text, url, document FROM notes`
+		})
+		for (const note of yield* saved()) {
+			const identities = Option.match(note.url, {
+				// Words and photos keep the key they have.
+				onNone: () => Option.toArray(note.identity),
+				onSome: url => [
+					captureKey(note.text),
+					// The post its link led to, on some, and on others its link without the dot that ended its query, which is another page.
+					...(captureUrl(note.text) === `${url}.` ? [] : [captureKey(url)]),
+					// The post its short link led to stands under the title.
+					...pipe(
+						note.document,
+						Option.filter(() => isShortLink(new URL(url))),
+						Option.flatMap(String.match(/^# .*\n\n(?:.* · )?(?<link>https?:\/\/\S+)$/mu)),
+						Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['link'])),
+						Option.flatMap(targetKey),
+						Option.toArray
+					)
+				]
+			})
+			for (const identity of identities) {
+				yield* sql`INSERT OR IGNORE INTO note_identities ${sql.insert({identity, noteId: note.id})}`
+			}
+		}
+		// A note saved before this never joins another, not even one still to be read.
+		yield* sql`ALTER TABLE notes ADD COLUMN standsAlone INTEGER NOT NULL DEFAULT 0`
+		yield* sql`UPDATE notes SET standsAlone = 1`
+		yield* sql`DROP INDEX notes_by_identity`
+		yield* sql`ALTER TABLE notes DROP COLUMN identity`
 	})
 }

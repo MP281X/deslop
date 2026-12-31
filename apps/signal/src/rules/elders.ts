@@ -125,7 +125,9 @@ export function elderOf(land: Watershed, cell: Plot, isFree: (x: number, z: numb
 					z: at.z + (bole[0] * s + bole[1] * c) * size
 				})
 			),
-			stamps: [{at: [at.x, y, at.z], part, seed, size: [16 * size, 34 * size, 16 * size], turn: [c, s]}],
+			stamps: [
+				{at: [at.x, y, at.z], outdoors: true, part, seed, size: [16 * size, 34 * size, 16 * size], turn: [c, s]}
+			],
 			x: at.x,
 			z: at.z
 		})

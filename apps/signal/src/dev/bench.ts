@@ -22,6 +22,7 @@ export const PASS_WORDS: Readonly<Record<GpuPass, string>> = {
 	reflection: 'REFL',
 	scene: 'SCENE',
 	skin: 'SKIN',
+	soil: 'SOIL',
 	staticShadow: 'SHADE'
 }
 

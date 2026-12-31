@@ -8,16 +8,17 @@ import {forRange, larger, u32} from '#rules/math.ts'
 
 // In the order they are encoded. The impression also carries the fight's strokes and what lies over the picture.
 export const PASS_ORDER = {
-	bloom: 9,
-	cull: 5,
-	impression: 10,
-	late: 8,
+	bloom: 10,
+	cull: 6,
+	impression: 11,
+	late: 9,
 	light: 1,
 	movingShadow: 3,
-	pyramid: 7,
-	reflection: 4,
-	scene: 6,
+	pyramid: 8,
+	reflection: 5,
+	scene: 7,
 	skin: 0,
+	soil: 4,
 	staticShadow: 2
 } as const
 export type GpuPass = typeof GpuPass.Type

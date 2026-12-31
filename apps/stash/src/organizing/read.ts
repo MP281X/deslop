@@ -10,8 +10,10 @@ import {
 	HashSet,
 	Option,
 	Predicate,
+	RcMap,
 	Result,
 	Schema,
+	Scope,
 	Semaphore,
 	String,
 	Struct,
@@ -32,7 +34,7 @@ import {commentsOf, fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#not
 import {Extraction, NoteAnswer, NotesError, Organization, Picture} from '#notes/contract.ts'
 import type {Image, Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
-import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
+import {canonical, captureTarget, captureUrl, sourceOf} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Linked, PictureSource, appended, canonicalOf, linksOf, renumberPictures, section} from '#sources/document.ts'
 import type {Draft, Found} from '#sources/document.ts'
@@ -55,8 +57,14 @@ type Step = <A, I>(
 	effect: Effect.Effect<NoInfer<A>, NotesError>
 ) => Effect.Effect<A, NotesError>
 
-// How a link's video is watched: the step its words are heard by, and where its stills come from.
-type Watching = {readonly step: Step; readonly stills: Media['Service']['frames']}
+// How a link's video is watched: the step its words are heard by, and how long its stills are waited for.
+type Watching = {
+	readonly step: Step
+	readonly stills: (stills: Effect.Effect<readonly Still[], MediaError>) => Effect.Effect<readonly Still[], MediaError>
+}
+
+// A link as it was given, and the address it is read at.
+type Asked = {readonly captured: string; readonly link: string}
 
 class Heard extends Schema.Class<Heard, {readonly brand: unique symbol}>('stash/Heard')({
 	info: Schema.String,
@@ -83,6 +91,18 @@ function unheard(cause: MediaError, message = 'Stash could not hear the video.')
 // Whether an address alone says that it is a video.
 function namesVideo(url: string) {
 	return hasVideo(url) && sourceOf(url) !== 'X'
+}
+
+// The link itself is opened as it was given, and named by its address without what says who shared it.
+function askedAs(captured: string) {
+	return {captured, link: captureUrl(captured) ?? captured} satisfies Asked
+}
+
+function askedBy(note: Note) {
+	return Option.map(note.url, link => ({
+		captured: Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
+		link
+	}))
 }
 
 function unreadablePhoto(cause = Option.none<unknown>()) {
@@ -118,101 +138,104 @@ export function* makeReader() {
 		Request: NoteAnswer.insert,
 		execute: row => sql`INSERT OR REPLACE INTO ${sql(NoteAnswer.table)} ${sql.insert(row)}`
 	})
-	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
+	// A link opened once for everyone reading it at that moment, such as an agent and the note its read saves: where it leads, its page, and what its video says and shows, each had once and only when asked for.
+	const openings = yield* RcMap.make({
+		lookup: Effect.fnUntraced(function* (asked: Asked) {
+			const scope = yield* Effect.scope
+			// Its files stay until the last reader leaves, whoever asked first.
+			function once<A, E>(effect: Effect.Effect<A, E, Scope.Scope>) {
+				return Effect.cached(Effect.provideService(effect, Scope.Scope, scope))
+			}
+			const link = yield* sources.resolve(asked.link)
+			const isTikTok = sourceOf(link.href) === 'TikTok'
+			// A TikTok or YouTube address says itself that it is a video, which is watched while its page is read; whether an X post has one, only the post says.
+			const named = namesVideo(link.href)
+			const inspecting = yield* once(media.inspect(link.href, Option.none()))
+			const page = yield* once(
+				isTikTok && named
+					? Effect.mapBoth(inspecting, {
+							onFailure: cause => unheard(cause, 'Stash could not open the video.'),
+							onSuccess: found => tikTokVideo(found.media, link)
+						})
+					: sources.extract(link, asked.captured)
+			)
+			const clipOf = Effect.fnUntraced(function* (
+				url: string,
+				file: string,
+				inspected: Effect.Effect<Inspected, MediaError>
+			) {
+				// What it says, with timestamps. One Stash cannot hear fails the read, so a note read again keeps the transcript it had.
+				const heard = yield* once(
+					Effect.mapBoth(transcripts.read(url, file, inspected), {
+						onFailure: cause => unheard(cause),
+						onSuccess: found =>
+							Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
+					})
+				)
+				// Stills to see it by. A post's own file is fetched at once; one its page names waits for the page.
+				const stills = yield* once(
+					Effect.flatMap(
+						url === file ? Effect.asSome(Effect.map(inspected, Struct.get('opened'))) : Effect.succeedNone,
+						opened => media.frames(file, opened)
+					)
+				)
+				return {file, heard, stills, url}
+			})
+			const clip = yield* once(
+				Effect.gen(function* () {
+					if (named) return Option.some(yield* clipOf(link.href, link.href, inspecting))
+					const read = yield* Effect.option(page)
+					const url = Option.match(read, {onNone: () => link.href, onSome: Struct.get('url')})
+					const file = Option.match(read, {
+						onNone: () => Option.liftPredicate(url, hasVideo),
+						onSome: found => Option.orElse(found.video, () => Option.liftPredicate(url, namesVideo))
+					})
+					if (Option.isNone(file)) return Option.none()
+					return Option.some(yield* clipOf(url, file.value, yield* once(media.inspect(url, file))))
+				})
+			)
+			return {clip, link, page}
+		})
+	})
+
+	// What a link's video says and shows, or none where it has no video. Missing stills leave the rest.
 	const watch = Effect.fnUntraced(function* (
-		url: string,
-		video: string,
-		watching: Watching,
-		inspecting: Fiber.Fiber<Inspected, MediaError>
+		opening: Effect.Success<ReturnType<typeof openings.lookup>>,
+		watching: Watching
 	) {
-		// A post's own file is fetched at once; one its page names waits for the page.
-		const opened =
-			url === video ? Effect.asSome(Effect.map(Fiber.join(inspecting), Struct.get('opened'))) : Effect.succeedNone
+		const clip = Option.getOrUndefined(yield* opening.clip)
+		if (Predicate.isUndefined(clip)) return Option.none()
 		const [details, stills] = yield* Effect.all(
 			[
-				transcripts
-					.read(url, video, Fiber.join(inspecting))
-					.pipe(
-						Effect.mapBoth({
-							onFailure: cause => unheard(cause),
-							onSuccess: found =>
-								Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
-						}),
-						effect => watching.step('watch', [url, video], Heard, effect)
-					),
-				Effect.flatMap(opened, page => watching.stills(video, page)).pipe(
+				watching.step('watch', [clip.url, clip.file], Heard, clip.heard),
+				watching.stills(clip.stills).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
 					Effect.orElseSucceed(Array.empty<Still>)
 				)
 			],
 			{concurrency: 2}
 		)
-		return {info: details.info, stills, transcript: details.transcript}
+		return Option.some({info: details.info, stills, transcript: details.transcript})
 	})
 
-	// One link through its extractor, which `opened` is told of before its video is watched; a video is watched only for the note's own link, which is worth its time.
+	// One link through its extractor, which `opened` is told of; a video is watched only for the note's own link, which is worth its time.
 	const readLink = Effect.fnUntraced(function* (
-		link: string,
-		captured: string,
+		asked: Asked,
 		options: {readonly opened: (page: Extraction) => Effect.Effect<void>; readonly watching: Option.Option<Watching>}
 	) {
-		const parsed = yield* sources.resolve(link)
-		const isTikTok = sourceOf(parsed.href) === 'TikTok'
-		// A TikTok or YouTube address says itself that it is a video, which is watched while its page is read; whether an X post has one, only the post says.
-		const inspecting = yield* pipe(
-			Option.liftPredicate(parsed.href, url => namesVideo(url) && (isTikTok || Option.isSome(options.watching))),
-			Option.map(url => Effect.forkScoped(media.inspect(url, Option.none()))),
-			Effect.transposeOption
+		const opening = yield* RcMap.get(openings, asked)
+		const watched = yield* pipe(
+			options.watching,
+			Option.match({onNone: () => Effect.succeedNone, onSome: watching => watch(opening, watching)}),
+			Effect.forkScoped
 		)
-		const early = yield* pipe(
-			Option.all({inspecting, watching: options.watching}),
-			Option.map(use => Effect.forkScoped(watch(parsed.href, parsed.href, use.watching, use.inspecting))),
-			Effect.transposeOption
-		)
-		const extraction = yield* pipe(
-			inspecting,
-			Option.filter(() => isTikTok),
-			Option.match({
-				onNone: () => sources.extract(parsed, captured),
-				onSome: page =>
-					Effect.mapBoth(Fiber.join(page), {
-						onFailure: cause => unheard(cause, 'Stash could not open the video.'),
-						onSuccess: found => tikTokVideo(found.media, parsed)
-					})
-			}),
-			Effect.tap(options.opened),
-			Effect.result
-		)
+		const extraction = yield* pipe(opening.page, Effect.tap(options.opened), Effect.result)
 		// Nothing of a TikTok can be had without its page.
-		if (isTikTok && Result.isFailure(extraction)) return yield* extraction.failure
-		const watched = yield* Option.match(early, {
-			onNone: () =>
-				Option.match(options.watching, {
-					onNone: () => Effect.succeedNone,
-					onSome: watching => {
-						const url = Result.match(extraction, {onFailure: () => parsed.href, onSuccess: page => page.url})
-						return pipe(
-							extraction,
-							Result.match({
-								onFailure: () => Option.liftPredicate(url, hasVideo),
-								onSuccess: page => Option.orElse(page.video, () => Option.liftPredicate(url, namesVideo))
-							}),
-							Option.map(found =>
-								pipe(
-									media.inspect(url, Option.some(found)),
-									Effect.forkScoped,
-									Effect.flatMap(page => watch(url, found, watching, page))
-								)
-							),
-							Effect.transposeOption
-						)
-					}
-				}),
-			onSome: watching => Effect.asSome(Fiber.join(watching))
-		})
+		if (sourceOf(opening.link.href) === 'TikTok' && Result.isFailure(extraction)) return yield* extraction.failure
+		const video = yield* Fiber.join(watched)
 		return yield* Result.match(extraction, {
 			onFailure: error =>
-				Option.match(watched, {
+				Option.match(video, {
 					onNone: () => Effect.fail(error),
 					onSome: seen =>
 						Effect.succeed<Found>({
@@ -220,14 +243,14 @@ export function* makeReader() {
 								author: Option.none(),
 								image: Option.none(),
 								text: '',
-								title: link,
-								url: canonical(parsed),
+								title: asked.link,
+								url: canonical(opening.link),
 								video: Option.none()
 							}),
 							video: Option.some(seen)
 						})
 				}),
-			onSuccess: page => Effect.succeed<Found>({extraction: page, video: watched})
+			onSuccess: page => Effect.succeed<Found>({extraction: page, video})
 		})
 	}, Effect.scoped)
 
@@ -253,7 +276,7 @@ export function* makeReader() {
 				asked,
 				(link: Linked) =>
 					pipe(
-						readLink(link.url, link.url, {opened: () => Effect.void, watching: Option.none()}),
+						readLink({captured: link.url, link: link.url}, {opened: () => Effect.void, watching: Option.none()}),
 						timeLimit('1 minute', 'The linked page took too long.', Option.none()),
 						Effect.tapError(error => Effect.logWarning('A linked page was not read', error)),
 						Effect.option
@@ -356,24 +379,20 @@ export function* makeReader() {
 				sources: [PictureSource.cases.Made.make({bytes: photo.image.bytes, type: 'image/jpeg'})]
 			}
 		}
-		const link = Option.getOrUndefined(note.url)
-		if (Predicate.isUndefined(link)) {
+		const asked = Option.getOrUndefined(askedBy(note))
+		if (Predicate.isUndefined(asked)) {
 			return {author: Option.none<string>(), isPhoto: false, ...appended({markdown: '', sources: []}, comment)}
 		}
 		// The quote is text, never an input to picture extraction or link selection.
 		const shared = {markdown: quoteOf(commentsOf(comment)), sources: []}
-		const main = yield* readLink(
-			link,
-			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
-			{
-				opened: page =>
-					Effect.andThen(
-						show.page(page),
-						show.draft(section(shared, {extraction: page, video: Option.none()}, {top: true}))
-					),
-				watching: Option.some({step, stills: media.frames})
-			}
-		)
+		const main = yield* readLink(asked, {
+			opened: page =>
+				Effect.andThen(
+					show.page(page),
+					show.draft(section(shared, {extraction: page, video: Option.none()}, {top: true}))
+				),
+			watching: Option.some({step, stills: Function.identity})
+		})
 		const start = section(shared, main, {top: true})
 		yield* show.draft(start)
 		// Two rounds: the links of the post, then the links of the pages it led to.
@@ -383,7 +402,7 @@ export function* makeReader() {
 				draft: start,
 				last: String.slice(start.markdown, shared.markdown.length),
 				reads: 1,
-				seen: HashSet.fromIterable([canonicalOf(link), canonicalOf(main.extraction.url)])
+				seen: HashSet.fromIterable([canonicalOf(asked.link), canonicalOf(main.extraction.url)])
 			},
 			{name: 'choose links', step}
 		)
@@ -393,16 +412,17 @@ export function* makeReader() {
 	})
 
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
-	const readFor = Effect.fnUntraced(function* (link: URL, asked: number, options: {textOnly: boolean}) {
-		const found = yield* readLink(link.href, link.href, {
+	const readFor = Effect.fnUntraced(function* (url: string, since: number, options: {textOnly: boolean}) {
+		yield* webUrl(url)
+		const found = yield* readLink(askedAs(url), {
 			opened: () => Effect.void,
 			watching: Option.some({
 				step: (_name, _asked, _success, effect) => effect,
 				stills: options.textOnly
 					? () => Effect.succeed([])
-					: Effect.fnUntraced(function* (video, opened) {
-							return yield* Effect.timeoutOrElse(media.frames(video, opened), {
-								duration: Duration.millis(asked + 35_000 - (yield* Clock.currentTimeMillis)),
+					: Effect.fnUntraced(function* (stills) {
+							return yield* Effect.timeoutOrElse(stills, {
+								duration: Duration.millis(since + 35_000 - (yield* Clock.currentTimeMillis)),
 								orElse: () => Effect.fail(MediaError.make({message: 'The stills took too long for an answer.'}))
 							})
 						})
@@ -419,7 +439,7 @@ export function* makeReader() {
 	function answersFor(options: {textOnly: boolean}) {
 		return Cache.makeWith(
 			Effect.fnUntraced(function* (link: string) {
-				return yield* readFor(yield* webUrl(link), yield* Clock.currentTimeMillis, options)
+				return yield* readFor(link, yield* Clock.currentTimeMillis, options)
 			}),
 			{capacity: 4, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero)}
 		)
@@ -436,6 +456,12 @@ export function* makeReader() {
 		}),
 		// Reads a note whole and files it, unless its words changed meanwhile; what an earlier read made of it stands until every part has succeeded.
 		readWhole: Effect.fn('NoteReader.readWhole')(function* (note: Note) {
+			const link = askedBy(note)
+			if (Option.isSome(link)) {
+				// Where its link leads may be saved already. The link stays open for the read that follows.
+				const opening = yield* RcMap.get(openings, link.value)
+				if (!(yield* notes.settle(note.id, opening.link.href))) return
+			}
 			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
 				const AnswerJson = Schema.fromJsonString(success)
 				const question = yield* questionOf(asked)
@@ -483,6 +509,6 @@ export function* makeReader() {
 				text: note.text
 			})
 			yield* Effect.annotateCurrentSpan({pictures: document.pictures.length})
-		})
+		}, Effect.scoped)
 	}
 }

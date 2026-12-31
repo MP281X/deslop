@@ -9,8 +9,7 @@ it('uses a shared comment as the title', () => {
 	const link = newNote(
 		{id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01'), text: '  Read this https://example.com/article  '},
 		Option.some('https://example.com/article'),
-		Option.none(),
-		'link:https://example.com/article'
+		Option.none()
 	)
 	assert.deepStrictEqual([link.title, link.text], ['Read this', 'Read this https://example.com/article'])
 })
@@ -29,8 +28,7 @@ it('takes the title from the first address and keeps distinct addresses as words
 	const link = newNote(
 		{id: NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01'), text},
 		Option.some(first),
-		Option.none(),
-		'post:x:1'
+		Option.none()
 	)
 	assert.strictEqual(link.title, first)
 	assert.deepStrictEqual(wordsWith(first, text), Option.some(`${first}\n${second}`))
