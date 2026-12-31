@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Order, Predicate, Record, Struct, Tuple, pipe} from 'effect'
+import {Array, Equal, Function, Number, Option, Order, Predicate, Record, Struct, Tuple, pipe} from 'effect'
 
 // The newest tiles of a column share what it is too long or too short by, a few percent each, so that every older one stands still.
 const SHARED_BY = 10
@@ -16,6 +16,9 @@ const SLACK = 0.35
 
 // Where a tile stands, in columns across and column widths down, so it holds at any width.
 export type MasonryBox = {readonly column: number; readonly height: number; readonly span: number; readonly top: number}
+
+// A picture keeps its column by identity, but its height only while its shape is unchanged.
+export type PriorTile = MasonryBox & {readonly index: number; readonly shape: Option.Option<number>}
 
 // How far a column is filled, with the gap after its last tile.
 type Column = {readonly at: number; readonly top: number}
@@ -50,7 +53,7 @@ export function masonry(
 		readonly columns: number
 		readonly gap: number
 		readonly pinned?: (index: number) => boolean
-		readonly prior?: readonly Option.Option<MasonryBox>[]
+		readonly prior?: readonly Option.Option<PriorTile>[]
 	}
 ): readonly MasonryBox[] {
 	return Array.match(shapes, {
@@ -90,12 +93,16 @@ export function masonry(
 						Option.flatMap(box => Array.get(columns, box.column)),
 						Option.filter(
 							column =>
-								wall.pinned?.(at) === true || Option.exists(least, low => column.top - low.top <= 2 / SHAPES.minimum)
+								(Predicate.isNotUndefined(old) && wall.pinned?.(old.index) === true) ||
+								Option.exists(least, low => column.top - low.top <= 2 / SHAPES.minimum)
 						)
 					)
 					return put(columns, {
 						gap: wall.gap,
-						height: Predicate.isNotUndefined(old) && Option.isSome(kept) ? old.height : height,
+						height:
+							Predicate.isNotUndefined(old) && Option.isSome(kept) && Equal.equals(old.shape, all[at])
+								? old.height
+								: height,
 						on: Option.orElse(kept, () => least)
 					})
 				}

@@ -5,7 +5,6 @@ import {
 	Array,
 	Function,
 	HashMap,
-	HashSet,
 	MutableHashMap,
 	MutableRef,
 	Number,
@@ -16,6 +15,7 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -30,7 +30,7 @@ import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
 import {MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
-import type {MasonryBox} from '#src/shared/masonry.ts'
+import type {PriorTile} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
@@ -77,8 +77,8 @@ export type TileOptions<M> = {
 const drawings = new WeakMap<
 	Drawn,
 	{
-		pinned: () => HashSet.HashSet<string>
-		places: MutableHashMap.MutableHashMap<number, HashMap.HashMap<string, MasonryBox>>
+		pinned: () => (index: number) => boolean
+		places: MutableHashMap.MutableHashMap<number, HashMap.HashMap<string, PriorTile>>
 	}
 >()
 
@@ -231,13 +231,18 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		)
 	}
 	const wall = {
+		// In an uneven wall an offscreen tile can sit between two visible ones in source order.
+		// Moving it across would push part of a visible column down.
 		pinned: () =>
-			pipe(
-				inView(),
-				Array.map(position => position.tile.dataset['id'] ?? ''),
-				HashSet.fromIterable
-			),
-		places: MutableHashMap.empty<number, HashMap.HashMap<string, MasonryBox>>()
+			Array.match(inView(), {
+				onEmpty: () => Function.constFalse,
+				onNonEmpty: visible =>
+					Number.between({
+						maximum: tileAt(Array.lastNonEmpty(visible).tile),
+						minimum: tileAt(Array.headNonEmpty(visible).tile)
+					})
+			}),
+		places: MutableHashMap.empty<number, HashMap.HashMap<string, PriorTile>>()
 	}
 	return watch<Drawn>(out => {
 		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
@@ -601,17 +606,23 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 	const placed = byColumns((drawn, rows) => {
 		const wall = drawings.get(drawn)
 		const before = Predicate.isUndefined(wall)
-			? Option.none<HashMap.HashMap<string, MasonryBox>>()
+			? Option.none<HashMap.HashMap<string, PriorTile>>()
 			: MutableHashMap.get(wall.places, drawn.columns)
-		const keys = Array.zipWith(rows, shapes, (row, shape) => `${row.id}:${Option.getOrUndefined(shape)}`)
-		const pinned = wall?.pinned() ?? HashSet.empty<string>()
 		const boxes = masonry(shapes, {
 			columns: drawn.columns,
 			gap: MASONRY_GAP.square,
-			pinned: index => HashSet.has(pinned, rows[index]?.id ?? ''),
-			prior: Array.map(keys, key => Option.flatMap(before, HashMap.get(key)))
+			pinned: wall?.pinned() ?? Function.constFalse,
+			prior: Array.map(rows, row => Option.flatMap(before, HashMap.get(row.id)))
 		})
-		return {boxes, foot: masonryFoot(boxes), positions: HashMap.fromIterable(Array.zip(keys, boxes))}
+		return {
+			boxes,
+			foot: masonryFoot(boxes),
+			positions: HashMap.fromIterable(
+				Array.map(boxes, (box, index) =>
+					Tuple.make(rows[index]?.id ?? '', {...box, index, shape: shapes[index] ?? Option.none<number>()})
+				)
+			)
+		}
 	})
 	return (drawn, rows) => {
 		const page = drawn.tiles === 0 ? {boxes: [], foot: shapes.length, positions: undefined} : placed(drawn, rows)
