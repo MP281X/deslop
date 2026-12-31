@@ -1,5 +1,5 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
-import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, FiberSet, Function, MutableRef, Number, Option, Struct, pipe} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 
@@ -211,14 +211,5 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		waitReason: () => link.waitReason
 	})
 
-	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
-		Stream.prepend([undefined]),
-		Stream.map(() => !document.hidden),
-		Stream.changes,
-		Stream.switchMap(visible =>
-			visible ? Stream.succeed(true) : Stream.fromEffect(Effect.as(Effect.sleep('2 seconds'), false))
-		),
-		Stream.changes
-	)
-	yield* link.play(LobbyClient.layer, isSeen, renew)
+	return yield* link.play(LobbyClient.layer, renew)
 })

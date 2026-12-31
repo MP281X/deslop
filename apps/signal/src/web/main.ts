@@ -45,7 +45,7 @@ Effect.gen(function* () {
 				const attempts = MutableRef.make(0)
 				runAsync(
 					Effect.gen(function* () {
-						yield* (yield* part(() => import('#stage/friends.ts'))).startFriends(land, watch, renew, session => {
+						return yield* (yield* part(() => import('#stage/friends.ts'))).startFriends(land, watch, renew, session => {
 							attempts.current = 0
 							MutableRef.increment(SIGNS)
 							friends.current = Option.some(session)

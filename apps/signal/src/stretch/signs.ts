@@ -1,5 +1,30 @@
 // Signs of life of the opening: bytes that came, a program built, a job done. What shows none for too long is begun anew.
-import {Effect, MutableRef} from 'effect'
+import {Effect, MutableRef, Number, Option} from 'effect'
+
+// The browser's next request for a picture. A covered window or a sleeping screen makes none, whatever `document.hidden` says.
+export const pictured = Effect.callback<void>((resume, signal) => {
+	const id = requestAnimationFrame(() => {
+		resume(Effect.void)
+	})
+	signal.addEventListener('abort', () => {
+		cancelAnimationFrame(id)
+	})
+})
+
+// One second of being looked at.
+export const watched = Effect.andThen(Effect.sleep('1 second'), pictured)
+
+// Ends after four looks in a row, two seconds, that found no picture. A page that only froze misses one.
+export const unseen = Effect.suspend(() => {
+	const missed = MutableRef.make(0)
+	return Effect.timeoutOption(pictured, '500 millis').pipe(
+		Effect.tap(drawn => {
+			missed.current = Option.isSome(drawn) ? 0 : Number.increment(missed.current)
+			return Option.isSome(drawn) ? Effect.sleep('500 millis') : Effect.void
+		}),
+		Effect.repeat({until: () => missed.current === 4})
+	)
+})
 
 // Everything the opening waits for counts here.
 export const SIGNS = MutableRef.make(0)
@@ -17,7 +42,7 @@ export class StoodStill {
 	}
 }
 
-// Fails once nothing was counted for so many seconds. A page put away waits for nothing.
+// Fails once nothing was counted for so many seconds of being looked at.
 export const standsStill = Effect.fn('Signs.standsStill')(function* (
 	what: string,
 	signs: MutableRef.MutableRef<number>,
@@ -25,13 +50,9 @@ export const standsStill = Effect.fn('Signs.standsStill')(function* (
 ) {
 	const seen = {count: signs.current, still: 0}
 	while (seen.still < seconds) {
-		yield* Effect.sleep('1 second')
-		if (signs.current !== seen.count) {
-			seen.count = signs.current
-			seen.still = 0
-		} else if (!document.hidden) {
-			seen.still += 1
-		}
+		yield* watched
+		seen.still = signs.current === seen.count ? Number.increment(seen.still) : 0
+		seen.count = signs.current
 	}
 	return yield* Effect.fail(new StoodStill(what))
 })

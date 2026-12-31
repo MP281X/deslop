@@ -12,7 +12,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Stream,
 	String,
 	pipe
 } from 'effect'
@@ -59,7 +58,7 @@ import {EMPTY_SOUND_STATS} from '#sound/lifecycle.ts'
 import type {SoundStats} from '#sound/lifecycle.ts'
 import {StretchError, createWorkerBackend} from '#stretch/loader.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
-import {SIGNS, standsStill} from '#stretch/signs.ts'
+import {SIGNS, pictured, standsStill} from '#stretch/signs.ts'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
 const SEATS = 4000
@@ -192,17 +191,6 @@ function seated(friends: Option.Option<FriendsSession>) {
 function loadFigure(backend: WorkerBackend, look: Look) {
 	return Effect.map(backend.unpackFigure(look.pack), mesh => ({look, mesh}) satisfies FigureAsset)
 }
-
-// A page put away draws nothing, and its tries would be spent before anybody looks.
-const inSight = Effect.suspend(() =>
-	document.hidden
-		? Stream.fromEventListener(document, 'visibilitychange').pipe(
-				Stream.filter(() => !document.hidden),
-				Stream.take(1),
-				Stream.runDrain
-			)
-		: Effect.void
-)
 
 export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	const clockService = yield* Clock.Clock
@@ -400,7 +388,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		const lastMs = MutableRef.make(nowMs())
 		const openingDone = MutableRef.make(false)
 		const uncovered = MutableRef.make(false)
-		const waited = nowMs()
+		const seat = {since: 0}
 		const inkWindow = {frames: 0, since: 0}
 		const scaleState = {coolStreak: 0, lastChangedAt: 0, lastCheckedAt: 0}
 
@@ -527,7 +515,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					// The line broke in play, or the server has had no seat for him for too long.
 					lost: uncovered.current
 						? Option.exists(door.line, session => session.lost())
-						: Option.isNone(seated(door.line)) && nowMs() - waited > SEATS
+						: Option.isNone(seated(door.line)) && nowMs() - seat.since > SEATS
 				})
 				return full
 			},
@@ -819,8 +807,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 		}
 
 		// Keep the opening watchdog armed across seat, land, wardrobe and uncover gates until the cover actually lifts!
-		if (!openingDone.current) options.watch.opens('seat')
-		rafId.current = requestAnimationFrame(stepFrame)
+		// A page nobody looks at is not drawn: the wait for a seat begins with its first picture.
+		options.watch.opens('unseen')
+		rafId.current = requestAnimationFrame(picture => {
+			options.watch.opens('seat')
+			seat.since = nowMs()
+			stepFrame(picture)
+		})
 
 		return yield* pipe(
 			Deferred.await(lost),
@@ -862,7 +855,8 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			return Effect.logWarning('Signal renderer restarting', message).pipe(
 				Effect.andThen(everRan.current ? Effect.void : options.renew),
 				Effect.andThen(Effect.sleep(Duration.millis(wait))),
-				Effect.andThen(inSight)
+				// Nobody looks at a page that is not drawn, and its tries would be spent before anybody does.
+				Effect.andThen(pictured)
 			)
 		}),
 		Effect.forever,

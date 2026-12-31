@@ -41,7 +41,7 @@ import {Phone} from '#rules/phone.ts'
 import {BLOCK, FRIENDS, HZ, LANES, WAIT} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
 import {RETURN_SEAT} from '#stage/return.ts'
-import {SIGNS} from '#stretch/signs.ts'
+import {SIGNS, pictured, unseen} from '#stretch/signs.ts'
 
 // Tenths of a second the server may say nothing in play before the line is opened anew, as long as the server waits for him.
 const SILENT = 30
@@ -588,14 +588,7 @@ export class LobbyLink {
 							},
 							{signal}
 						)
-						return yield* Stream.fromEventListener(document, 'visibilitychange').pipe(
-							Stream.map(() => document.hidden),
-							Stream.changes,
-							Stream.switchMap(hidden =>
-								hidden ? Stream.fromEffect(Effect.andThen(Effect.sleep('1800 millis'), this.goodbye)) : Stream.empty
-							),
-							Stream.runDrain
-						)
+						return yield* Effect.never
 					})
 				)
 				const laneZero = this.lanes[0]
@@ -645,11 +638,8 @@ export class LobbyLink {
 		)
 	}
 
-	play<Needs>(
-		line: Layer.Layer<LobbyClient>,
-		isSeen: Stream.Stream<boolean>,
-		renew: Effect.Effect<void, never, Needs>
-	) {
+	// Plays while somebody looks at the page, and gives up the seat once nobody does.
+	play<Needs>(line: Layer.Layer<LobbyClient>, renew: Effect.Effect<void, never, Needs>) {
 		const backoff = {attempt: 0}
 		const connected = this.runPrimary(line).pipe(
 			Effect.ignoreCause({log: 'Warn', message: 'Lobby reconnecting'}),
@@ -671,9 +661,17 @@ export class LobbyLink {
 			),
 			Effect.forever
 		)
-		return isSeen.pipe(
-			Stream.switchMap(seen => Stream.fromEffect(seen ? connected : Effect.void)),
-			Stream.runDrain
+		return pictured.pipe(
+			Effect.andThen(
+				Effect.raceFirst(
+					connected,
+					Effect.andThen(
+						unseen,
+						Effect.suspend(() => this.goodbye)
+					)
+				)
+			),
+			Effect.forever
 		)
 	}
 }

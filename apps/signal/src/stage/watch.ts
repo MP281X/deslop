@@ -30,6 +30,7 @@ import type {Result} from '#dev/bench.ts'
 import {GPU_PASSES, eachPass} from '#render/chip-clock.ts'
 import type {ChipBatch, GpuPass} from '#render/chip-clock.ts'
 import {f64, forRange, larger} from '#rules/math.ts'
+import {watched} from '#stretch/signs.ts'
 
 // Short enough to see a stretch of road or one fight, and long enough for its worst 1 % to be a dozen pictures.
 const WINDOW = 10_000
@@ -63,8 +64,8 @@ const NO_DEEDS = {
 	rollbacks: 0
 }
 const MEASURE = 'signal:'
-// An opening still under way by now is told too: one that never ends would otherwise say nothing until the page is left.
-const WAITED = Duration.seconds(15)
+// An opening still under way after so many seconds of being looked at is told too: one that never ends would otherwise say nothing until the page is left.
+const WAITED = 15
 // The same small sum once a second, about 0.3 ms: when it takes longer, the machine got slower and not the game.
 const SUM = 200_000
 
@@ -293,9 +294,11 @@ export class Watch {
 			},
 			{signal}
 		)
-		yield* Effect.sync(() => {
-			watch.waits()
-		}).pipe(Effect.delay(WAITED), Effect.forkScoped)
+		yield* watched.pipe(
+			Effect.repeat({times: WAITED}),
+			Effect.andThen(Effect.sync(() => watch.waits())),
+			Effect.forkScoped
+		)
 		return watch
 	})
 
