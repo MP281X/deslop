@@ -1,9 +1,9 @@
-import {Array, Function, HashMap, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, HashMap, Number, Option, Order, Struct, Tuple, pipe} from 'effect'
 
 // The newest tiles of a column share what it is too long or too short by, a few percent each, so that every older one stands still.
 const SHARED_BY = 10
-// How much of itself one may give where fewer come over those that stay.
-const GIVEN = {maximum: 2, minimum: 0.5}
+// The most of its own height that any of them gives.
+const GIVEN = 0.15
 
 // The widest and the tallest a picture stands, width over height: a phone's whole screen fits, a banner or a long page is cut.
 const SHAPES = {maximum: 2, minimum: 9 / 16}
@@ -17,6 +17,8 @@ export const MASONRY_GAP = {round: 0.053, square: 0.022}
 const SLACK = 0.35
 // How far apart two columns may end, about two tall ones, before all are dealt anew.
 const UNEVEN = 2 / SHAPES.minimum
+// Where one dealt anew was: in no column.
+const NEW = {at: 0, column: Infinity, over: 0, stretch: 1}
 
 // Where a tile stands, in columns across and column widths down, so it holds at any width.
 export type MasonryBox = {readonly column: number; readonly height: number; readonly span: number; readonly top: number}
@@ -55,6 +57,19 @@ function put(
 	})
 }
 
+// How far down a column ends, and how much height in it may give.
+type Reach = {readonly end: number; readonly given: number}
+
+// How much each column gives, so that all meet halfway between the least and the most they can reach.
+function levelled(columns: readonly Reach[]) {
+	const least = Array.map(columns, column => column.end - column.given * GIVEN)
+	const most = Array.map(columns, column => column.end + column.given * GIVEN)
+	const end = (Array.reduce(least, -Infinity, Number.max) + Array.reduce(most, Infinity, Number.min)) / 2
+	return Array.map(columns, column =>
+		Number.increment(Number.clamp((end - column.end) / column.given, {maximum: GIVEN, minimum: -GIVEN}))
+	)
+}
+
 // Each picture in its own shape, the newest two columns wide with the next ones beside it, in at least three columns. The rest are dealt from the oldest up and stand from the foot up, so a new one leaves every older one where it is.
 export function masonry(
 	shapes: readonly Option.Option<number>[],
@@ -82,22 +97,17 @@ export function masonry(
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
 			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
-			const columns = Array.zipWith(heads, feet, (head, foot) => ({
-				end: head.top + foot.top,
-				newest: pipe(
-					byColumn,
-					Record.get(`${head.at}`),
-					Option.getOrElse(Array.empty<MasonryBox>),
-					Array.take(SHARED_BY)
-				)
-			}))
-			const end = Number.sumAll(Array.map(columns, Struct.get('end'))) / wall.columns
+			const columns = Array.zipWith(heads, feet, (head, foot) => {
+				const newest = Array.take(byColumn[`${head.at}`] ?? [], SHARED_BY)
+				return {end: head.top + foot.top, given: Number.sumAll(Array.map(newest, Struct.get('height'))), newest}
+			})
+			const scales = levelled(columns)
 			// A short wall ends as it does.
 			const isShort = Array.some(columns, column => column.newest.length < SHARED_BY)
-			const shares = Array.map(columns, column => ({
+			const shares = Array.zipWith(columns, scales, (column, scale) => ({
 				// Dealt from the foot up, the newest stand highest.
 				above: pipe(column.newest, Array.last, Option.match({onNone: Function.constant(0), onSome: Struct.get('top')})),
-				scale: isShort ? 1 : 1 + (end - column.end) / Number.sumAll(Array.map(column.newest, Struct.get('height')))
+				scale: isShort ? 1 : scale
 			}))
 			const [, rest] = Array.mapAccum(dealt, heads, (filled, box) =>
 				put(filled, {
@@ -133,11 +143,9 @@ export type Placed = {
 	readonly shapes: readonly Option.Option<number>[]
 }
 
-// One of those above, by its place among all.
-type Dealt = {readonly height: number; readonly index: number}
-
 // How far down a column ends with what it holds so far.
-const byEnd = Order.mapInput(Order.Number, (column: {readonly end: number}) => column.end)
+const byEnd = Order.mapInput(Order.Number, (column: Reach) => column.end)
+const byHeight = Order.mapInput(Order.Number, (tile: {readonly height: number}) => tile.height)
 const byIndex = Order.mapInput(Order.Number, (tile: {readonly index: number}) => tile.index)
 
 // The wall once pictures came or went. Those from the one being read down stay in their column, where a gap closes from below. The newer ones are dealt anew over them, and give what it takes to meet them.
@@ -161,61 +169,50 @@ export function masonryAfter(
 		Number.max(1)
 	)
 	const [, ...tiles] = Array.map(now.shapes, (shape, index) => {
-		const stood = pipe(
+		const was = pipe(
 			places,
 			HashMap.get(now.ids[index] ?? ''),
-			Option.filter(was => was.at >= line)
+			Option.filter(place => place.at >= line),
+			Option.getOrElse(Function.constant(NEW))
 		)
-		const stretch = Option.match(stood, {onNone: Function.constant(1), onSome: Struct.get('stretch')})
-		return {height: heightOf(shape) * stretch, index, stood}
+		return {...was, height: heightOf(shape) * was.stretch, index}
 	})
 	const lead = {column: 0, height: leadHeightOf(Option.flatten(Array.head(now.shapes))), index: 0, span: 2, top: 0}
 	const stays = Array.makeBy(wall.columns, at => {
-		const older = Array.filter(tiles, tile => Option.exists(tile.stood, was => was.column === at))
+		const older = Array.filter(tiles, tile => tile.column === at)
 		const top = at < 2 ? lead.height + wall.gap : 0
-		return {
-			at,
-			end: pipe(
-				Array.head(older),
-				Option.flatMap(Struct.get('stood')),
-				Option.match({onNone: Function.constant(top), onSome: was => top + was.over})
-			),
-			newer: Array.empty<Dealt>(),
-			older,
-			top
-		}
+		return {at, end: top + (older[0]?.over ?? 0), given: 0, tiles: older, top}
 	})
-	const columns = pipe(
+	// The tallest of the newest first, so that the short ones level the columns.
+	const [newest, others] = pipe(
 		tiles,
-		Array.filter(tile => Option.isNone(tile.stood)),
-		Array.reduceRight(stays, (all, tile) => {
-			const lowest = Array.min(all, byEnd)
-			return Array.map(all, column =>
-				column.at === lowest.at
-					? {...column, end: column.end + tile.height + wall.gap, newer: [tile, ...column.newer]}
-					: column
-			)
-		})
+		Array.filter(tile => tile.column === NEW.column),
+		Array.splitAt(SHARED_BY * wall.columns)
 	)
-	// All meet where the column being read does, or another with nothing to give, else halfway.
-	const fixed = Array.filter(columns, column => Array.isReadonlyArrayEmpty(column.newer))
-	const end = pipe(
-		fixed,
-		Array.findFirst(column => column.at === last.boxes[line]?.column),
-		Option.orElse(() => Array.last(fixed)),
-		Option.match({
-			onNone: () => Number.sumAll(Array.map(columns, Struct.get('end'))) / wall.columns,
-			onSome: Struct.get('end')
-		})
-	)
-	const filled = Array.map(columns, column => {
-		const given = Number.sumAll(Array.map(column.newer, Struct.get('height')))
-		const scale = Number.clamp(1 + (end - column.end) / given, GIVEN)
-		return Array.mapAccum([...column.newer, ...column.older], column.top, (top, tile, at) => {
-			const height = at < column.newer.length ? tile.height * scale : tile.height
-			return Tuple.make(top + height + wall.gap, {column: column.at, height, index: tile.index, span: 1, top})
-		})
+	const columns = Array.reduceRight([...Array.sort(newest, byHeight), ...others], stays, (all, tile) => {
+		const lowest = Array.min(all, byEnd)
+		return Array.map(all, column =>
+			column.at === lowest.at
+				? {
+						...column,
+						end: column.end + tile.height + wall.gap,
+						given: column.given + tile.height,
+						tiles: [...column.tiles, tile]
+					}
+				: column
+		)
 	})
+	const scales = levelled(columns)
+	const filled = Array.map(columns, (column, at) =>
+		pipe(
+			column.tiles,
+			Array.sort(byIndex),
+			Array.mapAccum(column.top, (top, tile) => {
+				const height = tile.height * (tile.column === NEW.column ? (scales[at] ?? 1) : 1)
+				return Tuple.make(top + height + wall.gap, {column: at, height, index: tile.index, span: 1, top})
+			})
+		)
+	)
 	const ends = Array.map(filled, Tuple.get(0))
 	const apart = Array.max(ends, Order.Number) - Array.min(ends, Order.Number)
 	// Nobody reads further down than the top.

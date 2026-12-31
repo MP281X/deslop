@@ -139,7 +139,7 @@ export function keepReading(
 			},
 			onSome: item => {
 				// In a fold, one shorter now than what was cut from it still shows.
-				const least = isFold ? 8 - item.at.getBoundingClientRect().height : -Infinity
+				const least = isFold ? 2 - item.at.getBoundingClientRect().height : -Infinity
 				const off = under(item.at) - Number.max(item.under - moved, least)
 				if (Math.abs(off) >= 1) node.scrollBy(0, off)
 			}

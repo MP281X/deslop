@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Number, Option, Record, Struct, pipe} from 'effect'
 
 import {MASONRY_GAP, masonry, masonryAfter, masonryFoot} from './masonry.ts'
-import type {MasonryBox} from './masonry.ts'
+import type {MasonryBox, Placed} from './masonry.ts'
 
 // Past these in every column a tile is an older one.
 const OLDER = 13
@@ -53,6 +53,28 @@ it.each([3, 4, 5, 6, 7])('leaves what is being read in %s columns where it was w
 	assert.strictEqual(after.length, SHAPES.length)
 	assert.deepStrictEqual(read(after, Number.increment(line)), read(boxes, line))
 })
+
+it.each([3, 4, 5, 6, 7])(
+	'never stretches or cuts one of %s columns by more than 15 %% as others come and go',
+	count => {
+		const wall = {columns: count, gap: GAP}
+		const ids = Array.map(SHAPES, (_, at) => `${at}`)
+		const states = Array.makeBy(6, turn => ({
+			ids: [...Array.makeBy(turn, at => `new ${at}`), ...Array.drop(ids, turn)],
+			shapes: [...Array.makeBy(turn, () => Option.some(0.6)), ...Array.drop(SHAPES, turn)]
+		}))
+		const reading = `${2 * count}`
+		const [, walls] = Array.mapAccum(
+			states,
+			{boxes: masonry(SHAPES, wall), ids, shapes: SHAPES},
+			(last: Placed, now) => {
+				const boxes = masonryAfter(last, now, {...wall, reading})
+				return [{...now, boxes}, Array.zipWith(boxes, Array.getSomes(now.shapes), (box, shape) => box.height * shape)]
+			}
+		)
+		for (const share of Array.flatMap(walls, Array.drop(1))) assert.approximately(share, 1, 0.150001)
+	}
+)
 
 it('stands the first tile over two columns and fills each one down from its top', () => {
 	const boxes = masonry(SHAPES, {columns: 6, gap: GAP})
