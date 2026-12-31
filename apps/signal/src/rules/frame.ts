@@ -45,6 +45,7 @@ const KINDS = [
 	'stagger',
 	'critend',
 	'beckon',
+	'horn',
 	'broken',
 	'step',
 	'scrape',
@@ -56,7 +57,7 @@ const KINDS = [
 	'turn'
 ] as const
 // These carry a clock of their own, independent of when the message arrives.
-const TIMED = ['beckon', 'white', 'red', 'sheet'] as const
+const TIMED = ['beckon', 'horn', 'white', 'red', 'sheet'] as const
 // All others open the ink or leave a trace where they are: told with their height and their way.
 const PLAIN = ['dodge', 'plan', 'raise', 'turn', 'unplan']
 

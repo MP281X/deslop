@@ -2,6 +2,7 @@
 import {Array, Function, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
+import {HEARD} from './alarm.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Encounter} from './encounter.ts'
 import {SimEvent} from './events.ts'
@@ -27,7 +28,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x71_4d_0a_c3, 0x58_0e_d2_6d] as const
+const RULES = [0x71_4d_0a_c4, 0x58_0e_d2_6d] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -145,8 +146,9 @@ export class EnemyPlan {
 	}
 }
 
-function isAlone(fight: Encounter, players: readonly ActorView[]) {
-	return !isBoss(fight) && !Array.some(players, one => far(one, fight.at) < 55)
+// Neither on its ground nor, once it has left that, where it is now.
+function isAlone(foe: ActorView, fight: Encounter, players: readonly ActorView[]) {
+	return !isBoss(fight) && !Array.some(players, one => far(one, fight.at) < 55 || far(one, foe) < 55)
 }
 
 // Nearest safe ground ~15 m away when reconnecting into an active fight, without resetting to world origin.
@@ -597,9 +599,19 @@ export class Game {
 		for (const slot of POSTS) this.dismiss(slot, players)
 		for (const player of players) {
 			this.fightsNear(player, fight => {
-				if (this.isWaking(fight, player, players)) this.muster(fight, players)
+				if (this.isWaking(fight, player) && this.isHome(fight, players)) this.muster(fight, players)
 			})
 		}
+		for (const fight of this.m.tick % 12 === 0 ? this.alarmed() : []) {
+			if (this.isHome(fight, players)) this.muster(fight, players)
+		}
+	}
+
+	// Those who hear a horn, however far off the friends are.
+	private alarmed() {
+		return Array.flatMap(Option.toArray(this.land.country), country =>
+			Array.flatMap(this.m.alarms.ringing(this.m.tick), at => country.patrols(at, HEARD))
+		)
 	}
 
 	private fightsNear(at: {readonly x: number; readonly z: number}, see: (fight: Encounter) => void) {
@@ -618,7 +630,10 @@ export class Game {
 		const fight = this.m.ground(slot)
 		const foe = this.v[slot]
 		if (foe?.on !== true || Predicate.isUndefined(fight) || !this.isDue(fight)) return
-		if (isAlone(fight, players) || (foe.dead ? this.isGone(slot, foe, fight, players) : this.isLost(foe, fight))) {
+		if (
+			(!this.m.isRoused(slot) && isAlone(foe, fight, players)) ||
+			(foe.dead ? this.isGone(slot, foe, fight, players) : this.isLost(foe, fight))
+		) {
 			this.leave(slot)
 		} else if (isBoss(fight) && foe.dead) {
 			this.absences.put(fight.key, this.m.tick + leaderOf(fight).away * HZ)
@@ -635,12 +650,13 @@ export class Game {
 		)
 	}
 
-	// Whether they are at home, and somebody is near enough to wake them but nobody so near as to see them appear.
-	private isWaking(fight: Encounter, player: ActorView, players: readonly ActorView[]) {
+	private isWaking(fight: Encounter, player: ActorView) {
+		return far(player, fight.at) < fight.wakes && Math.abs(player.y - fight.at.y) < fight.height && this.isDue(fight)
+	}
+
+	// Whether they are where they live and nobody is so near as to see them appear.
+	private isHome(fight: Encounter, players: readonly ActorView[]) {
 		return (
-			far(player, fight.at) < fight.wakes &&
-			Math.abs(player.y - fight.at.y) < fight.height &&
-			this.isDue(fight) &&
 			!this.cleared(fight.key) &&
 			!this.absences.has(fight.key, this.m.tick) &&
 			!Array.some(POSTS, slot => this.v[slot]?.on === true && this.m.grounds[slot] === fight.key) &&

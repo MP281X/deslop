@@ -1,5 +1,5 @@
 // What every enemy's mind has: it sees late, guesses, says what it is about to do and waits for its turn.
-import {Array, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Approach} from './approach.ts'
 import type {Chronicle} from './events.ts'
@@ -18,7 +18,9 @@ const SPENDS = ['heavy', 'cut2', 'cut3']
 const FALLS = {later: 1, stays: 0}
 const FLIES = {later: 0.6, stays: 0.3}
 // Metres a second on its way back to its post.
-const STROLL = 1.9
+// Nearer than this he leaves a lookout no time for his horn, further off the lookout waits.
+const SIGNALS = {maximum: 18, minimum: 3.5}
+export const STROLL = 1.9
 // What it does while it does not strike.
 export const MOOD = {back: 2, come: 0, ring: 1, still: 3} as const
 
@@ -115,7 +117,7 @@ export class Order {
 }
 
 // Where somebody is to be while he has nobody to fight.
-export type Errand = {readonly x: number; readonly z: number}
+export type Errand = {readonly pace: number; readonly x: number; readonly z: number}
 
 // At least the first, and by chance up to the second more: seconds mostly.
 export type Roll = readonly [least: number, more: number]
@@ -140,8 +142,12 @@ export type Third = {readonly chance: number; readonly steel: number}
 export const Manner = Schema.Literals(['still', 'guard', 'fight'])
 
 export type Table = {
+	// The horn of a lookout has sounded.
+	readonly alert: (by: Fighter) => void
 	readonly chronicle: Chronicle
 	readonly hunting: (foe: number, friend: number) => boolean
+	// Whether somebody would come if this one blew his horn.
+	readonly isHeard: (by: Fighter) => boolean
 	readonly manner: typeof Manner.Type
 	readonly minds: readonly Mind[]
 	// Steps between an announcement and its blow.
@@ -178,6 +184,8 @@ export abstract class Mind<Own extends Ways = Ways> {
 	heat = 0
 	// Another blow follows the one before.
 	again = false
+	// Whether it has tried to call the others since it saw somebody: once, however that went.
+	called = false
 	// The others who are after the same one in this step, and how many there were when it last ranked them.
 	protected allies: readonly Mind[] = []
 	crowd = 0
@@ -436,7 +444,8 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.me.want.put(0, 0, 0)
 		if (this.me.dead || !this.fights) return
 		if (this.me.foe.slot < 0) {
-			this.goHome(Option.getOrElse(errand, () => this.post))
+			this.called = false
+			this.goHome(Option.getOrElse(errand, () => ({pace: STROLL, x: this.post.x, z: this.post.z})))
 			return
 		}
 		this.range = this.me.range
@@ -455,7 +464,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 		const far = exactHypot(x, z)
 		if (far < 0.6 || this.me.act.on || this.me.alt > 0) return
 		// Unhurried behind a mark that moves on, so that he never stops and starts.
-		const speed = smaller(STROLL, far * 1.6)
+		const speed = smaller(to.pace, far * 1.6)
 		this.me.want.put((x / far) * speed, 0, (z / far) * speed)
 		this.detour.bend(this.me, DT)
 		this.me.faceTo(exactAtan2(this.me.want.x, this.me.want.z))
@@ -472,6 +481,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 	protected think() {
 		this.habit *= exactExp(-DT / 7)
 		this.t += DT
+		if (this.signals()) return
 		if (
 			!this.approach.watch(
 				() => Array.map(this.allies, mind => mind.approach),
@@ -482,6 +492,25 @@ export abstract class Mind<Own extends Ways = Ways> {
 		} else if (this.approach.can && this.approach.following) {
 			this.goesRound()
 		}
+	}
+
+	// Of one who watches alone: arm up, and then the horn. A blow that throws him out of it keeps the others where they are.
+	private signals() {
+		const act: Fighter['act'] = this.me.act
+		if (act.name === 'horn') {
+			this.me.faceTo(this.to)
+			if (act.t >= act.def.touch && !act.told) {
+				act.told = true
+				this.table.chronicle.say('horn', this.me, {at: this.me.rig.head.at})
+				this.table.alert(this.me)
+			}
+			return true
+		}
+		if (this.called || act.on || this.me.alt > 0 || !Number.between(this.range, SIGNALS)) return false
+		this.called = true
+		if (Predicate.isUndefined(this.me.kind.motions['horn']) || !this.table.isHeard(this.me)) return false
+		this.me.start('horn')
+		return true
 	}
 
 	// What the other just began is noticed a little later, never at once.
@@ -554,7 +583,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'detour', 'approach', 'heard', 'openingIn', 'hops', 'hopped')
+		tape.keep(this, 'detour', 'approach', 'heard', 'openingIn', 'hops', 'hopped', 'called')
 		this.order.keep(tape, this.me)
 		tape.keep(this, 'post', 'mood')
 		this.was = this.me.word(tape, this.was)

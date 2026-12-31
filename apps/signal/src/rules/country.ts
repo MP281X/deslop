@@ -9,6 +9,7 @@ import type {Field} from './field.ts'
 import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
+import type {Flat} from './math.ts'
 import {CLOSE, Page} from './page.ts'
 import {RING_SEARCH} from './passage.ts'
 import {arenaIn} from './posts.ts'
@@ -33,6 +34,14 @@ const AROUND = [
 	[1, 0],
 	[1, 1]
 ] as const
+
+function fieldsWithin(x: number, z: number, r: number) {
+	return Array.cartesianWith(
+		Array.range(Math.floor((x - r) / FIELD), Math.floor((x + r) / FIELD)),
+		Array.range(Math.floor((z - r) / FIELD), Math.floor((z + r) / FIELD)),
+		(i, j) => ({i, j})
+	)
+}
 
 function residue(i: number) {
 	return ((i % 8) + 8) % 8
@@ -191,17 +200,25 @@ export class Country {
 			})
 		})
 	}
+	// Who walks the roads within `r` metres.
+	patrols(at: Flat, r: number) {
+		return pipe(
+			fieldsWithin(at.x, at.z, r),
+			Array.map(cell => this.field(cell.i, cell.j).fight),
+			Array.getSomes,
+			Array.filter(
+				fight => Array.isReadonlyArrayNonEmpty(fight.beat) && exactHypot(fight.at.x - at.x, fight.at.z - at.z) < r
+			)
+		)
+	}
 	// Who lives within `r` metres, as far as the land there has been surveyed: nobody waits for it.
 	inhabited(x: number, z: number, r: number) {
 		return pipe(
-			Array.cartesianWith(
-				Array.range(Math.floor((x - r) / FIELD), Math.floor((x + r) / FIELD)),
-				Array.range(Math.floor((z - r) / FIELD), Math.floor((z + r) / FIELD)),
-				(i, j) => {
-					const known = this.fields[shelf(i, j)]
-					return known?.i === i && known.j === j ? known.fight : Option.none<Encounter>()
-				}
-			),
+			fieldsWithin(x, z, r),
+			Array.map(cell => {
+				const known = this.fields[shelf(cell.i, cell.j)]
+				return known?.i === cell.i && known.j === cell.j ? known.fight : Option.none<Encounter>()
+			}),
 			Array.getSomes,
 			Array.filter(fight => exactHypot(fight.at.x - x, fight.at.z - z) < r)
 		)

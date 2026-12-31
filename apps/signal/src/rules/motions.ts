@@ -527,6 +527,51 @@ const BECKON: MoveOptions = {
 	track: 9,
 	turn: 5
 }
+// The blade goes straight up where everybody sees it, and stays there while he draws breath.
+export const HORN: MoveOptions = {
+	blend: 0.2,
+	dur: 2.3,
+	free: 2.1,
+	keys: [
+		FOE_GUARD,
+		{
+			blade: [36, 30, 0],
+			chest: [-4, 24, -2],
+			grip: [-0.2, -0.1, 0.42],
+			hips: [-6, 14, 0],
+			look: [0, -6],
+			place: [0, -0.1, 0.02],
+			t: 0.35
+		},
+		{
+			blade: [44, 10, 0],
+			chest: [8, 6, -2],
+			grip: [-0.3, 0.2, 0.34],
+			hips: [2, 4, 0],
+			look: [0, -20],
+			place: [0, 0, 0],
+			t: 0.8
+		},
+		{
+			blade: [42, 6, 0],
+			chest: [12, 0, -2],
+			grip: [-0.34, 0.3, 0.3],
+			hips: [4, 0, 0],
+			look: [0, -28],
+			place: [0, 0, 0],
+			t: 1.4
+		},
+		{blade: [42, 6, 0], chest: [10, 2, -2], grip: [-0.34, 0.28, 0.3], look: [0, -26], t: 1.95},
+		{...FOE_GUARD, t: 2.3}
+	],
+	loose: 0.7,
+	next: 2.1,
+	out: 0.3,
+	stiff: 0.9,
+	touch: 1.4,
+	track: 9,
+	turn: 5
+}
 const HOP: MoveOptions = {
 	...DODGING,
 	blend: 0.12,
@@ -1447,6 +1492,7 @@ export const COMMON = {
 } satisfies Record<string, MoveOptions>
 export const FOE_MOTIONS = moves({
 	...COMMON,
+	horn: HORN,
 	reap: {
 		armour: [0.4, 0.9],
 		bite: [0.73, 0.92],

@@ -184,7 +184,7 @@ export function sentry(land: Watershed, plot: {readonly i: number; readonly j: n
 		population: [folk[Math.floor(scatter(plot.i, plot.j, land.seed + 4) * folk.length)] ?? folk[0]],
 		radius: 14,
 		site: Option.none(),
-		wakes: 16
+		wakes: 26
 	}
 }
 

@@ -5,6 +5,7 @@ import {smaller} from './math.ts'
 import type {Vec3} from './math.ts'
 import {Keys, moves, pose} from './motion.ts'
 import type {MoveOptions, Pose, PoseShape} from './motion.ts'
+import {HORN} from './motions.ts'
 
 // How it holds itself while nothing happens.
 const GUARD: PoseShape & {readonly palm: Vec3} = {
@@ -232,4 +233,4 @@ export const HALF_SPENT = pose({
 	palm: [0.62, -0.6, 0.14],
 	place: [-0.07, -0.12, 0]
 })
-export const HALF_MOTIONS = moves({...learnt(pointed), claw: CLAW, limp: LIMP, reach: REACH})
+export const HALF_MOTIONS = moves({...learnt(pointed), claw: CLAW, horn: HORN, limp: LIMP, reach: REACH})

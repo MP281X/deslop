@@ -2,11 +2,13 @@
 import {Array, Filter, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {ActorView} from './actor.ts'
+import {ALARMED, Alarms, HEARD} from './alarm.ts'
 import {walkerAt} from './beat.ts'
 import type {Blade} from './blade.ts'
 import {Blow} from './blow.ts'
+import type {Encounter} from './encounter.ts'
 import {Chronicle} from './events.ts'
-import {exactHypot, exactSin} from './exact.ts'
+import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {Gate} from './gate.ts'
 import {ENEMY_KINDS, HERO_KIND, enemyAt, moveOf} from './kinds.ts'
@@ -14,8 +16,8 @@ import type {Kind} from './kinds.ts'
 import {encounterAt} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {f64, forRange, isFiniteNumber, larger, u32} from './math.ts'
-import {Dice, Mind} from './mind.ts'
-import type {Manner} from './mind.ts'
+import {Dice, Mind, STROLL} from './mind.ts'
+import type {Errand, Manner} from './mind.ts'
 import {Pair, footing, meets} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Slab} from './slab.ts'
@@ -31,7 +33,9 @@ const COUNTS = 20
 const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 export const FIRST_POST: Post = {ground: 0, kind: 0, nth: 0}
-const TARGETS = 1 + ACTORS * 4 + ENEMIES
+// Metres a second of those who answer a horn.
+const RUNS = 5.5
+const TARGETS = 1 + ALARMED + ACTORS * 4 + ENEMIES
 const SEATS = TARGETS + ACTORS
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
@@ -83,6 +87,7 @@ export class Many {
 	readonly ranks = new Float64Array(ACTORS)
 	readonly size: number
 
+	readonly alarms = new Alarms()
 	readonly chronicle = new Chronicle()
 	minds: readonly Mind[] = []
 	// Only Dev mode holds them back.
@@ -162,14 +167,42 @@ export class Many {
 	// Where somebody is to be at this moment while nobody disturbs him, from where he was put. None if he stands still.
 	private errand(slot: number, home: Vec) {
 		const ground = this.ground(slot)
-		if (Predicate.isUndefined(ground)) return Option.none<{readonly x: number; readonly z: number}>()
+		if (Predicate.isUndefined(ground)) return Option.none<Errand>()
 		const nth = f64(this.ranks, slot)
 		const seconds = this.tick / HZ
-		if (Array.isReadonlyArrayNonEmpty(ground.beat)) return walkerAt(ground.beat, nth, seconds)
+		if (Array.isReadonlyArrayNonEmpty(ground.beat)) {
+			return pipe(
+				this.alarm(ground),
+				// Each to a side of his own.
+				Option.map(at => ({pace: RUNS, x: at.x + 2 * exactSin(nth * 2.1), z: at.z + 2 * exactCos(nth * 2.1)})),
+				Option.orElse(() => Option.map(walkerAt(ground.beat, nth, seconds), at => ({pace: STROLL, x: at.x, z: at.z})))
+			)
+		}
 		return Option.map(ground.site, site => ({
+			pace: STROLL,
 			x: home.x,
 			z: home.z + 3.2 * exactSin(seconds * 0.52 + ((site.seed + nth * 0.17) % 1) * 6.28)
 		}))
+	}
+	// What calls those away who walk a road.
+	private alarm(ground: Encounter) {
+		return Array.isReadonlyArrayNonEmpty(ground.beat) ? this.alarms.near(ground.at, this.tick) : Option.none()
+	}
+	isRoused(slot: number) {
+		return Option.exists(Option.fromUndefinedOr(this.ground(slot)), ground => Option.isSome(this.alarm(ground)))
+	}
+	alert(by: Fighter) {
+		this.alarms.sound(by.place, this.tick)
+	}
+	// Only one who watches alone calls, and only where a patrol hears it.
+	isHeard(by: Fighter) {
+		const ground = this.ground(by.slot)
+		return (
+			Predicate.isNotUndefined(ground) &&
+			ground.population.length === 1 &&
+			Option.isNone(ground.site) &&
+			Option.exists(this.land.country, country => Array.isReadonlyArrayNonEmpty(country.patrols(by.place, HEARD)))
+		)
 	}
 	// Whoever walks a beat, and has seen nobody yet.
 	private strolls(slot: number) {
@@ -178,26 +211,22 @@ export class Many {
 			Predicate.isNotUndefined(ground) && (Option.isSome(ground.site) || Array.isReadonlyArrayNonEmpty(ground.beat))
 		)
 	}
+	private isUnaware(foe: number, friend: Fighter, sight: number) {
+		return Option.exists(
+			this.fighter(foe),
+			guard => guard.foe.slot < 0 && guard.hp === guard.full && floorDistance(guard, friend) > sight * sight
+		)
+	}
 	private isWithin(foe: number, friend: Fighter) {
 		const ground = this.ground(foe)
-		// Sentries walk their beat before noticing somebody. Once engaged
-		// they keep the same leash and fighting rules as the other enemies.
-		if (this.strolls(foe)) {
-			const guard = Option.getOrUndefined(this.fighter(foe))
-			if (
-				Predicate.isNotUndefined(guard) &&
-				guard.foe.slot < 0 &&
-				guard.hp === guard.full &&
-				floorDistance(guard, friend) > 14 * 14
-			) {
-				return false
-			}
-		}
-		return (
-			Predicate.isUndefined(ground) ||
-			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) <
-				ground.radius + enemyAt(f64(this.kinds, foe)).leash
-		)
+		if (Predicate.isUndefined(ground)) return true
+		const leash = ground.radius + enemyAt(f64(this.kinds, foe)).leash
+		const alarm = this.alarm(ground)
+		// Whoever walks sees somebody only from near by, unless he has been called to look for him. Once engaged he keeps the
+		// same leash and fighting rules as the other enemies.
+		if (this.strolls(foe) && this.isUnaware(foe, friend, Option.isSome(alarm) ? 24 : 14)) return false
+		if (Option.exists(alarm, at => exactHypot(friend.place.x - at.x, friend.place.z - at.z) < leash)) return true
+		return exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) < leash
 	}
 
 	// Whom somebody has in mind, -1 for nobody.
@@ -509,7 +538,7 @@ export class Many {
 	// Each in his own place on the page, so a phone that lacks somebody has the others where the server has them.
 	private keep(page: Float64Array, options: {readonly loads: boolean}, sleeping: readonly number[] = []) {
 		const tape = new Tape(page, options)
-		tape.keep(this, 'chronicle')
+		tape.keep(this, 'chronicle', 'alarms')
 		tape.nums(this.on)
 		tape.nums(this.kinds)
 		tape.nums(this.grounds)
