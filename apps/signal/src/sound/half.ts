@@ -55,7 +55,7 @@ function paper(weight: number) {
 	return wave(0.17 + weight * 0.07, 0.68 + weight * 0.06, 4301 + weight * 40, (r, v) => {
 		const tear = makeSvf((2500 - weight * 300) * jit(r, 0.07), 1)
 		const low = makeSvf(900 - weight * 110, 1.2)
-		const crack = fragments(r, 9 + weight * 6, 0, 0.06 + weight * 0.05, [1500, 3600], 0.0028)
+		const crack = fragments(r, 9 + weight * 6, [0, 0.06 + weight * 0.05, 0.0028], [1500, 3600])
 		return t => {
 			const noise = r()
 			const jag = 0.45 + 0.55 * Math.abs(Math.sin(t * 410 + v) * Math.sin(t * 173))
@@ -154,7 +154,7 @@ export const HALF_SOUNDS = {
 		const low = makeSvf(600, 1.1)
 		const high = makeSvf(1200, 3)
 		const by = jit(r, 0.05)
-		const plates = fragments(r, 14, 0.02, 0.26, [480, 1300], 0.016)
+		const plates = fragments(r, 14, [0.02, 0.26, 0.016], [480, 1300])
 		return (t, u) => {
 			const swell = arch(u ** 0.66) ** 1.4
 			const noise = r()
@@ -189,7 +189,7 @@ export const HALF_SOUNDS = {
 	half_snap: wave(0.2, 0.7, 4181, r => {
 		const knock = makeSvf(2300, 1.5)
 		const tear = makeSvf(1500, 1.1)
-		const crack = fragments(r, 8, 0.01, 0.12, [1700, 3800], 0.003)
+		const crack = fragments(r, 8, [0.01, 0.12, 0.003], [1700, 3800])
 		const f = 1150 * jit(r, 0.05)
 		return t =>
 			ringing(t, f, SNAP) +

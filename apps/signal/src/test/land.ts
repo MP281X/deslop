@@ -1,10 +1,10 @@
-import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Encounter} from '#rules/encounter.ts'
 import {exactHypot, exactSin, exactTan} from '#rules/exact.ts'
 import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
 import type {Land, SpawnPoint} from '#rules/land.ts'
-import {forRange} from '#rules/math.ts'
+import {forRange, larger} from '#rules/math.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
 import {gustAt, rainAt} from '#rules/weather.ts'
@@ -83,11 +83,12 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			const ground = testGroundHeight(x, z)
 			const ceiling = y + STEP_HEIGHT
 			const inside = Math.abs(x) < TEST_WIDE + 0.6 && z > -20.6 && z < 80.6
-			const best = MutableRef.make(inside && ground <= ceiling ? ground : -Infinity)
-			for (const box of boxes) {
-				if (box.stand && box.y1 <= ceiling && box.y1 > best.current && box.covers(x, z)) best.current = box.y1
-			}
-			return best.current === -Infinity && inside ? Infinity : best.current
+			const best = pipe(
+				boxes,
+				Array.filter(box => box.stand && box.y1 <= ceiling && box.covers(x, z)),
+				Array.reduce(inside && ground <= ceiling ? ground : -Infinity, (top, box) => larger(top, box.y1))
+			)
+			return best === -Infinity && inside ? Infinity : best
 		},
 		ground: testGroundHeight,
 		near: (x, z, radius) =>

@@ -278,20 +278,20 @@ export class Sheet extends Knots {
 			const y = f32(this.points, Number.increment(j)) - f32(this.goal, Number.increment(j))
 			const z = f32(this.points, j + 2) - f32(this.goal, j + 2)
 			const far = x * x + y * y + z * z
-			if (far > most * most) this.nudge(j, x, y, z, Number.decrement(most / Math.sqrt(far)))
+			if (far > most * most) {
+				const share = Number.decrement(most / Math.sqrt(far))
+				this.nudge(j, x * share, y * share, z * share)
+			}
 		}
 	}
 
 	private pull() {
 		for (const l of this.nths) {
-			this.pullLink(
-				this.from[l] ?? 0,
-				this.to[l] ?? 0,
-				f32(this.lengths, l),
-				f32(this.holds, l),
-				f32(this.shares, l),
-				1
-			)
+			const i = this.from[l] ?? 0
+			const j = this.to[l] ?? 0
+			const strain = this.strain(i, j, f32(this.lengths, l)) * f32(this.holds, l)
+			const first = strain * f32(this.shares, l)
+			this.close(i, j, first, first - strain)
 		}
 	}
 
@@ -299,23 +299,25 @@ export class Sheet extends Knots {
 	private press(s: Capsule) {
 		for (const i of this.loose) {
 			const j = i * 3
-			const a = f32(this.points, j)
-			const b = f32(this.points, Number.increment(j))
-			const c = f32(this.points, j + 2)
-			const mx = a - s.middleX
-			const my = b - s.middleY
-			const mz = c - s.middleZ
-			if (mx * mx + my * my + mz * mz <= s.outer) this.leave(s, j, a - s.x, b - s.y, c - s.z)
+			const x = f32(this.points, j) - s.middleX
+			const y = f32(this.points, Number.increment(j)) - s.middleY
+			const z = f32(this.points, j + 2) - s.middleZ
+			if (x * x + y * y + z * z <= s.outer) this.leave(s, j)
 		}
 	}
 
-	private leave(s: Capsule, j: number, a: number, b: number, c: number) {
+	private leave(s: Capsule, j: number) {
+		const a = f32(this.points, j) - s.x
+		const b = f32(this.points, Number.increment(j)) - s.y
+		const c = f32(this.points, j + 2) - s.z
 		const u = clamp((a * s.dx + b * s.dy + c * s.dz) * s.share)
 		const x = a - s.dx * u
 		const y = b - s.dy * u
 		const z = c - s.dz * u
 		const near = x * x + y * y + z * z
-		if (near < s.radiusSq && near > 1e-10) this.nudge(j, x, y, z, Number.decrement(s.radius / Math.sqrt(near)))
+		if (near >= s.radiusSq || near <= 1e-10) return
+		const share = Number.decrement(s.radius / Math.sqrt(near))
+		this.nudge(j, x * share, y * share, z * share)
 	}
 
 	// On the ground he stands on it rubs.

@@ -219,16 +219,17 @@ export class Window {
 				const ms = end - larger(start, this.left)
 				this.chips.add(ms)
 				this.steady.add(gap)
-				for (const name of GPU_PASSES) {
-					const pass = f64(batch.passes[name], nth)
-					if (pass >= 0) this.passes[name].add(pass)
-				}
+				for (const name of GPU_PASSES) this.told(name, f64(batch.passes[name], nth))
 				total.count += 1
 				total.ms += ms
 			}
 			if (end > 0) this.left = end
 		})
 		return total.count > 0 ? Number.round(total.ms / total.count, 2) : -1
+	}
+
+	private told(name: GpuPass, ms: number) {
+		if (ms >= 0) this.passes[name].add(ms)
 	}
 
 	// `played` is when the play began; `more` is what the play knows of itself.

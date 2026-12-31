@@ -16,8 +16,15 @@ import {clamp, larger, smaller} from '#rules/math.ts'
 
 type Part = readonly [hz: number, q: number, gain: number]
 
-function softStep(seed: number, seconds: number, band: Part, low: Part, shape: readonly [number, number, number]) {
+function softStep(
+	seed: number,
+	seconds: number,
+	parts: readonly [band: Part, low: Part],
+	shape: readonly [number, number, number]
+) {
 	return shot(seed, [seconds, 0.08], [shape[2], 1.05], r => {
+		const band = parts[0]
+		const low = parts[1]
 		const high = makeSvf(band[0] * jit(r, 0.09), band[1])
 		const bass = makeSvf(low[0], low[1])
 		return (_, u) => {
@@ -336,7 +343,15 @@ const SHARED = {
 			noise([2850, 0, 1.35, [0.01, 0.105], 0.92])
 		)
 	),
-	step_grass: softStep(2505, 0.095, [1550, 1.1, 0.78], [220, 1.2, 0.55], [0.75, 1.5, 0.27]),
+	step_grass: softStep(
+		2505,
+		0.095,
+		[
+			[1550, 1.1, 0.78],
+			[220, 1.2, 0.55]
+		],
+		[0.75, 1.5, 0.27]
+	),
 	step_leaves: shot(2303, [0.115, 0.08], [0.3, 1.15], r => {
 		const low = makeSvf(2800 * jit(r, 0.1), 1.5)
 		const high = makeSvf(5400 * jit(r, 0.1), 1.8)
@@ -349,7 +364,15 @@ const SHARED = {
 			)
 		}
 	}),
-	step_sand: softStep(2404, 0.11, [2600, 1, 0.85], [680, 1.1, 0.35], [0.8, 1.4, 0.28]),
+	step_sand: softStep(
+		2404,
+		0.11,
+		[
+			[2600, 1, 0.85],
+			[680, 1.1, 0.35]
+		],
+		[0.8, 1.4, 0.28]
+	),
 	step_stone: shot(
 		2101,
 		[0.068, 0.09],

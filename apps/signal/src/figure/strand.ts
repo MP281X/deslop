@@ -2,6 +2,7 @@
 // Never feed a display correction back into the solver as velocity.
 import {Array, Number, Option, Predicate} from 'effect'
 
+import {axis} from './knots.ts'
 import type {Band, Tie} from './ribbon.ts'
 import type {Cut} from './sheet.ts'
 
@@ -15,10 +16,6 @@ const AXES = [0, 1, 2] as const
 function restOf(tie: Tie, joints: readonly (readonly number[])[]) {
 	const joint = joints[tie.bone]
 	return {bone: tie.bone, x: tie.x + (joint?.[0] ?? 0), y: tie.y + (joint?.[1] ?? 0), z: tie.z + (joint?.[2] ?? 0)}
-}
-
-function axis(m: Float32Array, j: number, tie: Tie) {
-	return f32(m, j) * tie.x + f32(m, Number.increment(j)) * tie.y + f32(m, j + 2) * tie.z + f32(m, j + 3)
 }
 
 export class Strand {
@@ -98,27 +95,34 @@ export class Strand {
 		)
 	}
 
-	// After both ties move, even a single skipped solve can leave one huge
-	// link. Carry a loose end along; never pull a tied end off its bone.
+	// After both ties move, even a single skipped solve can leave one huge link.
 	private trim(limit: number) {
-		const longest = {gap: 0}
-		for (const i of this.nths) {
-			const before = Number.decrement(i)
-			const far = i === 0 ? 0 : this.gap(before, i)
-			if (Option.isSome(this.to)) longest.gap = larger(longest.gap, far)
-			else if (far > limit) for (const k of AXES) this.draw(i * 4 + k, f32(this.out, before * 4 + k), 1 - limit / far)
+		if (Option.isNone(this.to)) {
+			this.shorten(limit)
+			return
 		}
-		if (longest.gap <= limit) return
+		const longest = Array.reduce(this.nths, 0, (most, i) =>
+			i === 0 ? most : larger(most, this.gap(i, Number.decrement(i)))
+		)
 		// Blend toward the straight line just enough to bound every link by
 		// the larger of its rest length and the distance the joints require.
 		const chord = this.gap(0, this.last) / this.last
 		const most = larger(limit, chord * 1.06)
-		if (longest.gap <= most) return
+		if (longest <= most) return
+		const share = (longest - most) / (longest - chord)
 		forRange(1, this.last, i => {
 			for (const k of AXES) {
-				const straight = lerp(f32(this.out, k), f32(this.out, this.last * 4 + k), i / this.last)
-				this.draw(i * 4 + k, straight, (longest.gap - most) / (longest.gap - chord))
+				this.draw(i * 4 + k, lerp(f32(this.out, k), f32(this.out, this.last * 4 + k), i / this.last), share)
 			}
+		})
+	}
+
+	// A loose end is carried along; a tied one is never pulled off its bone.
+	private shorten(limit: number) {
+		forRange(1, this.nths.length, i => {
+			const far = this.gap(i, Number.decrement(i))
+			if (far <= limit) return
+			for (const k of AXES) this.draw(i * 4 + k, f32(this.out, i * 4 - 4 + k), 1 - limit / far)
 		})
 	}
 

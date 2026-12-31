@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Effect, Function, Option, Predicate, Struct} from 'effect'
+import {Array, Effect, Function, Option, Struct, pipe} from 'effect'
 
 import {SEAL_REVEAL, exploredSeals, layoutSeals, pickClearedSeal} from './seals.ts'
 import type {AtlasView} from './seals.ts'
@@ -20,16 +20,14 @@ describe('atlas shrine seals', () => {
 		'reveals uncleared and cleared shrines only inside explored footprints',
 		Effect.fnUntraced(function* () {
 			const country = new Country(Function.constant(1))
-			const found: {shrine: ReturnType<Country['site']>} = {shrine: undefined}
-			for (const i of Array.range(-12, 12)) {
-				for (const j of Array.range(-12, 12)) {
-					if (Predicate.isUndefined(found.shrine)) {
-						const site = country.map.district(i, j)
-						if (site?.kind === 'shrine') found.shrine = site
-					}
-				}
-			}
-			const shrine = Option.getOrThrow(Option.fromUndefinedOr(found.shrine))
+			const shrine = pipe(
+				Array.range(-12, 12),
+				near => Array.cartesian(near, near),
+				Array.map(at => country.map.district(at[0], at[1])),
+				Array.findFirst(site => site?.kind === 'shrine'),
+				Option.flatMap(Option.fromUndefinedOr),
+				Option.getOrThrow
+			)
 			const land = country.land(createTestLand())
 			const trail = new Trail(yield* Effect.abortSignal)
 			const view = {scale: 4, x: shrine.x, z: shrine.z}

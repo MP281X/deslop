@@ -58,7 +58,7 @@ function fur(weight: number) {
 		const coat = makeSvf((780 - weight * 90) * jit(r, 0.07), 1)
 		const hair = makeSvf(1900, 0.9)
 		const f = (820 - weight * 110) * jit(r, 0.06)
-		const cracks = fragments(r, 3 + weight * 6, 0.008, 0.06 + weight * 0.07, [1200, 2900], 0.005)
+		const cracks = fragments(r, 3 + weight * 6, [0.008, 0.06 + weight * 0.07, 0.005], [1200, 2900])
 		const low = thump(56, 100, 0.02)
 		return t =>
 			coat.bp(r()) * Math.exp(-t / (0.034 + weight * 0.024)) * 1.9 +
@@ -78,7 +78,7 @@ export const STALKER_SOUNDS = {
 		const snow = makeSvf(1500, 2.2)
 		const pack = makeSvf(520, 1.4)
 		const by = jit(r, 0.05)
-		const grains = fragments(r, 34, 0.03, 0.56, [900, 2300], 0.004)
+		const grains = fragments(r, 34, [0.03, 0.56, 0.004], [900, 2300])
 		return t => {
 			const press = rise(t, 0, 0.56)
 			const holds = 1 - rise(t, 0.54, 0.6)
@@ -176,7 +176,7 @@ export const STALKER_SOUNDS = {
 	stalker_land: wave(0.3, 0.66, 9541, r => {
 		const low = thump(46, 85, 0.024)
 		const snow = makeSvf(1300 * jit(r, 0.08), 1)
-		const claws = fragments(r, 6, 0, 0.05, [1000, 2300], 0.008)
+		const claws = fragments(r, 6, [0, 0.05, 0.008], [1000, 2300])
 		return t =>
 			low(t) * Math.exp(-t / 0.075) * 1.1 +
 			snow.bp(r()) * (Math.exp(-t / 0.03) + hum(t - 0.02, 0.01, 0.06) * 0.6) * 1.4 +
@@ -191,7 +191,7 @@ export const STALKER_SOUNDS = {
 		}
 	}),
 	stalker_spring: wave(0.24, 0.52, 9621, r => {
-		const claws = fragments(r, 5, 0, 0.04, [900, 2100], 0.009)
+		const claws = fragments(r, 5, [0, 0.04, 0.009], [900, 2100])
 		const kick = makeSvf(1500, 1)
 		const coat = makeSvf(700, 1.1)
 		return (t, u) =>

@@ -157,13 +157,12 @@ export function hump(t: number, until: number, fades: number) {
 export function fragments(
 	r: Random,
 	count: number,
-	from: number,
-	to: number,
-	band: readonly [number, number],
-	decay: number
+	when: readonly [from: number, to: number, decay: number],
+	band: readonly [low: number, high: number]
 ) {
+	const decay = when[2]
 	const pieces = Array.makeBy(count, () => ({
-		at: from + (to - from) * Math.abs(r()) ** 1.5,
+		at: when[0] + (when[1] - when[0]) * Math.abs(r()) ** 1.5,
 		frequency: band[0] * (band[1] / band[0]) ** Math.abs(r()),
 		gain: 0.4 + 0.6 * Math.abs(r())
 	}))

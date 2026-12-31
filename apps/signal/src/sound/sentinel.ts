@@ -52,7 +52,7 @@ function limestone(weight: number) {
 		const f = (410 - weight * 60) * jit(r, 0.07)
 		const crack = makeSvf(1500 - weight * 220, 1.2)
 		const dust = makeSvf(2500, 0.9)
-		const chips = fragments(r, 6 + weight * 9, 0.012, 0.09 + weight * 0.09, [1100, 3200], 0.005)
+		const chips = fragments(r, 6 + weight * 9, [0.012, 0.09 + weight * 0.09, 0.005], [1100, 3200])
 		const low = thump(48, 95, 0.022)
 		return t =>
 			ringing(t, f, LIMESTONE) +
@@ -89,7 +89,7 @@ export const SENTINEL_SOUNDS = {
 	sentinel_broken: wave(0.62, 0.8, 8341, r => {
 		const f = 330 * jit(r, 0.05)
 		const split = makeSvf(1150, 1.1)
-		const stones = fragments(r, 22, 0.06, 0.5, [500, 2400], 0.008)
+		const stones = fragments(r, 22, [0.06, 0.5, 0.008], [500, 2400])
 		const low = thump(40, 90, 0.03)
 		return t =>
 			ringing(t, f, LIMESTONE) +
@@ -105,7 +105,7 @@ export const SENTINEL_SOUNDS = {
 		const f = 300 * jit(r, 0.05)
 		const crash = makeSvf(900, 1)
 		const water = makeSvf(1500, 0.9)
-		const stones = fragments(r, 30, 0.45, 1.3, [420, 2300], 0.008)
+		const stones = fragments(r, 30, [0.45, 1.3, 0.008], [420, 2300])
 		const low = thump(33, 14, 0.3)
 		return t => {
 			const sum = {knock: 0, rings: 0}
@@ -130,7 +130,7 @@ export const SENTINEL_SOUNDS = {
 		const iron = strain()
 		const body = makeSvf(900, 3)
 		const by = jit(r, 0.03)
-		const jumps = fragments(r, 7, 0.42, 0.74, [1900, 3400], 0.012)
+		const jumps = fragments(r, 7, [0.42, 0.74, 0.012], [1900, 3400])
 		return (t, u) => {
 			const catches = 0.5 + 0.5 * Math.sin(TAU * (9 + 16 * u) * t)
 			return (
@@ -161,7 +161,7 @@ export const SENTINEL_SOUNDS = {
 		const f = 190 * jit(r, 0.05)
 		const split = makeSvf(880, 1.1)
 		const splash = makeSvf(2300, 0.8)
-		const stones = fragments(r, 24, 0.06, 0.6, [450, 2400], 0.007)
+		const stones = fragments(r, 24, [0.06, 0.6, 0.007], [450, 2400])
 		return (t, u) =>
 			deep(t) * Math.exp(-t / 0.17) * 1.4 +
 			ringing(t, f, LIMESTONE) * 1.1 +
@@ -173,7 +173,7 @@ export const SENTINEL_SOUNDS = {
 	sentinel_sluice: wave(0.675, 0.66, 8541, r => {
 		const drag = scratch(r, 560 * jit(r, 0.05))
 		const iron = strain()
-		const grit = fragments(r, 16, 0.04, 0.66, [700, 1900], 0.009)
+		const grit = fragments(r, 16, [0.04, 0.66, 0.009], [700, 1900])
 		return (t, u) =>
 			flare(t) * 0.8 +
 			(drag(0.9, 1.25 - 0.5 * u) * (0.75 + 0.25 * Math.sin(TAU * 21 * t)) + iron(128 - 46 * u) * 0.3) *
@@ -185,7 +185,7 @@ export const SENTINEL_SOUNDS = {
 		const low = thump(36, 80, 0.026)
 		const f = 235 * jit(r, 0.08)
 		const sole = makeSvf(760 * jit(r, 0.08), 1)
-		const grit = fragments(r, 8, 0.03, 0.2, [900, 2600], 0.005)
+		const grit = fragments(r, 8, [0.03, 0.2, 0.005], [900, 2600])
 		return t =>
 			low(t) * Math.exp(-t / 0.085) * 1.3 +
 			ringing(t, f, LIMESTONE) * 0.6 +
