@@ -75,7 +75,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		const clear = this.visible()
 		this.seenFor = clear ? this.seenFor + DT : 0
 		if (
-			this.seenFor > 0.15 &&
+			this.seenFor > (next === 'crossing' ? 0.32 : 0.15) &&
 			range <= far &&
 			this.t >= this.wait &&
 			exactHypot(this.me.velocity.x, this.me.velocity.z) < 1.9 &&
@@ -99,10 +99,13 @@ export class KeeperMind extends Mind<KeeperWays> {
 		if (!this.me.clear()) return false
 		const axis: number = this.me.toward
 		const chest: Vec = this.me.rig.chest.at
+		// A nose peeking out is not an exit. Leave room on both sides for the fan.
+		const width = this.stride > 0 ? 1.12 : 0.52
 		for (const sign of [-1, 1]) {
-			this.ray.put(chest.x + sign * 0.52 * exactCos(axis), chest.y, chest.z - sign * 0.52 * exactSin(axis))
+			this.ray.put(chest.x + sign * width * exactCos(axis), chest.y, chest.z - sign * width * exactSin(axis))
 			if (
 				!this.me.contact.clear(hero.rig.chest.at, this.ray) ||
+				!hero.contact.clear(hero.rig.head.at, this.ray) ||
 				Option.exists(this.me.land.country, c => !c.map.clears(hero.rig.chest.at, this.ray, 0))
 			) {
 				return false
