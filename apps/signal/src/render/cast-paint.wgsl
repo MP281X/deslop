@@ -1,5 +1,5 @@
-@group(1) @binding(2) var art:texture_2d<f32>;
-@group(1) @binding(3) var artSampler:sampler;
+@group(1) @binding(3) var art:texture_2d<f32>;
+@group(1) @binding(4) var artSampler:sampler;
 struct Seen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) @interpolate(flat) k:vec4u,@location(4) @interpolate(flat) fade:f32}
 // a phone keeps every corner of the picture until the last is known: three colours in twelve bytes, by their roots, so the darks stay fine
 fn tight(c:vec3f)->u32{let q=vec3u(sqrt(clamp(c,vec3f(0.),vec3f(1.)))*vec3f(2047.,2047.,1023.)+.5);return q.x|(q.y<<11u)|(q.z<<22u);}

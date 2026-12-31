@@ -6,8 +6,9 @@ export const feel = {
 		// Metres he is led by when he moves: a share of his speed, at most this far.
 		ahead: {most: 0.38, rate: 4.2, share: 0.045},
 		// Behind him with nothing in the way, and how near a wall may push the eye.
-		// Between walls that leave less, or under a roof, it may come this near, and goes that much higher.
-		arm: {length: 5.5, over: 0.42, shortest: 2.45, tight: 1.25},
+		// Between walls that leave less, or under a roof, it may come this near, and at a wall right behind him nearer still.
+		// There it is metres higher and looks degrees further down.
+		arm: {least: 0.25, length: 5.5, over: 1, shortest: 2.45, tight: 1.25, tilt: 32},
 		// How much of the springs reduced motion leaves.
 		calm: 0.2,
 		// The eye comes in at once and goes out again only after a while in the clear.

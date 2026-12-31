@@ -1,15 +1,14 @@
 import {Array, Effect, Function, Number, Option, Predicate} from 'effect'
 
-import type {FightEffect, Kit, Picture} from './effect.ts'
+import {WithKit} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
 // The figure itself in flat ink: struck, warning, or going into its pool. It reuses the skin of this picture; the pool
 // still needs it when he has left the painted and shadow passes.
-import type {Pen} from './pen.ts'
 import {DYE, VALUES} from './values.ts'
-import type {Warnings} from './warnings.ts'
-import type {World} from './world.ts'
 
 import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
+import {groupOf, layoutOf} from '#render/bindings.ts'
 import {bufferOf} from '#render/buffers.ts'
 import type {Engine} from '#render/engine.ts'
 import {SKINNED} from '#render/figure-programs.ts'
@@ -43,18 +42,10 @@ export type Print = {
 }
 type Flash = {readonly at: number; readonly event: WireEvent}
 
-export class Prints implements FightEffect {
+export class Prints extends WithKit implements FightEffect {
 	readonly list = Array.empty<Print>()
 	private readonly hits = Array.empty<Flash>()
-	private readonly pen: Pen
 	private readonly point = new Vec()
-	private readonly warnings: Warnings
-	private readonly world: World
-	constructor(kit: Kit) {
-		this.pen = kit.pen
-		this.warnings = kit.warnings
-		this.world = kit.world
-	}
 
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n === 'hit' && event.target >= 0) this.hits[event.target] = {at: frame.wall, event}
@@ -73,10 +64,11 @@ export class Prints implements FightEffect {
 	}
 	private flash(one: Standing, frame: Picture) {
 		const hit = this.hits[one.body.slot]
-		if (this.world.active || Predicate.isUndefined(hit)) return
+		if (this.kit.world.active || Predicate.isUndefined(hit)) return
 		if (hit.at !== frame.wall && frame.wall - hit.at + frame.seconds / 2 >= FLASH.lasts) return
 		const isNear =
-			this.pen.forward.dot(this.point.put(hit.event.x, hit.event.y, hit.event.z).add(this.pen.eye, -1)) < FLASH.near
+			this.kit.pen.forward.dot(this.point.put(hit.event.x, hit.event.y, hit.event.z).add(this.kit.pen.eye, -1)) <
+			FLASH.near
 		this.list[this.list.length] = {
 			amount: 0,
 			// Cut out in black: white is a parry's.
@@ -104,8 +96,8 @@ export class Prints implements FightEffect {
 		}
 	}
 	private rim(one: Standing) {
-		const dye: number = this.warnings.of(one.body).dye
-		if (dye === 0 && !this.world.redFor(one.body.slot)) return
+		const dye: number = this.kit.warnings.of(one.body).dye
+		if (dye === 0 && !this.kit.world.redFor(one.body.slot)) return
 		const warns = dye === DYE.red ? RIM.red : RIM.white
 		const light = dye === 0 ? DYE.red : dye
 		this.list[this.list.length] = {
@@ -139,31 +131,27 @@ export class Prints implements FightEffect {
 
 export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Shader, prints: Prints) {
 	const device: GPUDevice = engine.device
-	const group = device.createBindGroupLayout({
-		entries: [
-			{binding: 0, buffer: {hasDynamicOffset: true}, visibility: GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT}
-		]
-	})
-	const layout = device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, group]})
+	const group = layoutOf(device, ['slice'])
+	const layouts = [engine.frameLayout, group]
 	const bench = {device, glass: engine.glass, shader: drawn}
 	const [flat, rim] = yield* Effect.all(
 		[
 			makeProgram(
 				bench,
 				{buffers: [SKINNED], cullMode: 'back', fragment: 'flatInk', onto: 'glass', vertex: 'flat_'},
-				layout
+				layouts
 			),
 			makeProgram(
 				bench,
 				{buffers: [SKINNED], cullMode: 'front', fragment: 'rimInk', onto: 'glass', vertex: 'rim'},
-				layout
+				layouts
 			)
 		],
 		{concurrency: 'unbounded'}
 	)
 	const words = new Float32Array(PRINTS * 64)
 	const buffer = bufferOf(device, Held.Effect, GPUBufferUsage.UNIFORM, words.byteLength)
-	const uniforms = device.createBindGroup({entries: [{binding: 0, resource: {buffer, size: 64}}], layout: group})
+	const uniforms = groupOf(device, group, [{buffer, size: 64}])
 	return (pass: GPURenderPassEncoder) => {
 		if (Array.isArrayEmpty(prints.list)) return
 		const jobs = Array.take(prints.list, PRINTS)

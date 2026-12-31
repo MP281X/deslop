@@ -2,6 +2,7 @@
 // paint, reflection, shadow, pen lines and the individual hit/sink draws.
 import {Array, Number, Option, pipe} from 'effect'
 
+import {groupOf} from './bindings.ts'
 import {bufferOf} from './buffers.ts'
 import type {FigureSlot, Geometry} from './figure.ts'
 import {Held} from './meter.ts'
@@ -40,28 +41,10 @@ export class SkinRows {
 			GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX,
 			crowd.geometry.points * 20 * count
 		)
-		const pose = [
-			{binding: 0, resource: {buffer: this.live}},
-			{binding: 1, resource: {buffer: this.bands}},
-			{binding: 4, resource: {buffer: this.out}}
-		]
-		this.depth = this.device.createBindGroup({entries: pose, layout: crowd.layouts.depth})
-		this.paint = this.device.createBindGroup({
-			entries: [
-				...pose,
-				{binding: 2, resource: crowd.texture.createView()},
-				{binding: 3, resource: crowd.layouts.sampler}
-			],
-			layout: crowd.layouts.paint
-		})
-		this.skin = this.device.createBindGroup({
-			entries: [
-				{binding: 0, resource: {buffer: crowd.geometry.verts}},
-				{binding: 1, resource: {buffer: this.live}},
-				{binding: 2, resource: {buffer: this.out}}
-			],
-			layout: crowd.layouts.skin
-		})
+		const pose = [this.live, this.bands, this.out]
+		this.depth = groupOf(this.device, crowd.layouts.depth, pose)
+		this.paint = groupOf(this.device, crowd.layouts.paint, [...pose, crowd.texture, crowd.layouts.sampler])
+		this.skin = groupOf(this.device, crowd.layouts.skin, [crowd.geometry.verts, this.live, this.out])
 	}
 
 	destroy() {

@@ -3,7 +3,7 @@
 import {Number, Option, pipe} from 'effect'
 
 import {bone} from './bone.ts'
-import {Contact} from './contact.ts'
+import {Cut} from './cut.ts'
 import {sideOf, standingAt} from './effect.ts'
 import type {Picture} from './effect.ts'
 import {MARK, Point, grain, ink} from './pen.ts'
@@ -32,7 +32,7 @@ const HIPS = new Vec(0, 1.4, 0)
 export class Blow {
 	readonly at = new Vec()
 	readonly way = new Vec()
-	readonly track = new Contact()
+	readonly track = new Cut()
 	n = ''
 	colour = -1
 	power = 0

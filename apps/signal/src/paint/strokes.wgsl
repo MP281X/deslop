@@ -175,6 +175,6 @@ struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f}
 @fragment fn rimInk(i:Rim)->@location(0) vec4f{
  if(tornAway(i.w,o.how.y)){discard;}
  // Bare paper round him keeps his lines off the other's, only where the page is ink.
- if(o.how.x>6.&&!whole()&&lies(i.w)>=0.){discard;}
+ if(o.how.x>6.&&frame.style>.5&&(whole()||lies(i.w)>=0.)){discard;}
  return vec4f(o.lit.rgb,1.);
 }

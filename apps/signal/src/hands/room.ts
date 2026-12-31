@@ -135,6 +135,8 @@ export class Room {
 	private groundLimit = 1
 	// Metres the ground lifts the lens, and the seconds of this picture.
 	private lifted = 0
+	// How high it was.
+	private high = 0
 	private passed = 0
 	shortest = 0
 
@@ -182,6 +184,7 @@ export class Room {
 	// A low orbit can outrun the spring on a hill, and over a lip he falls out from under the arm: the lens rides on the
 	// ground without turning, and sinks back. Only where that takes it too high is the last safe point nearer to him.
 	settle(out: Vec, delta: Vec, arm: number, length: number) {
+		this.high = out.y
 		const eye = out.sum(this.at, delta, arm / length)
 		const gap = larger(cushion(this.over(eye)), this.lifted - feel.camera.lens.sinks * this.passed)
 		if (gap <= feel.camera.lens.high) {
@@ -200,9 +203,19 @@ export class Room {
 		return span.lo
 	}
 
-	// How far the ground, and a little room over it, comes up over the lens.
+	// How far the ground, and a little room over it, comes up over the lens. So does a rock it was above.
 	private over(eye: Vec) {
-		return this.land.ground(eye.x, eye.z) + CLEARANCE - eye.y
+		return (
+			CLEARANCE -
+			eye.y +
+			Array.reduce(this.close, this.land.ground(eye.x, eye.z), (top, wall) =>
+				this.tops(wall, eye) ? larger(top, wall.y1) : top
+			)
+		)
+	}
+
+	private tops(wall: Solid, eye: Vec) {
+		return wall.y1 < this.high && large(wall) && wall.beside(eye.x, eye.z, 0) && wall.covers(eye.x, eye.z)
 	}
 
 	// How much of the arm fits, from 0 to 1, here and where he will be in a moment: over a lip the ground would cut it off
@@ -215,8 +228,9 @@ export class Room {
 		const later = this.groundLimit
 		const now = this.fits(this.at, delta)
 		// High on a lip it goes on to the edge and sinks behind him.
-		const least = lerp(1.65, 0.8, smooth(this.lifted, 0.2, 0.7))
-		this.shortest = larger(least, delta.length() * smaller(later, this.groundLimit))
+		const least = lerp(1.65, 0.4, smooth(this.lifted, 0.2, 0.7))
+		const earth = smaller(later, this.groundLimit)
+		this.shortest = larger(least, delta.length() * (this.lifted > 0.2 ? smaller(earth, now) : earth))
 		return smaller(soon, now)
 	}
 

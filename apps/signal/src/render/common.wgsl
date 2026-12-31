@@ -4,7 +4,7 @@
 @group(0) @binding(2) var coreRepeat:sampler;
 @group(0) @binding(3) var coreStatic:texture_depth_2d;
 
-@group(0) @binding(5) var corePCF:sampler_comparison;
+@group(0) @binding(4) var corePCF:sampler_comparison;
 
 fn flatFace(w:vec3f)->vec3f{return normalize(cross(dpdy(w),dpdx(w)));}
 // 0 in the open to 1 on the lines from the eye to him and to who he fights, short of them: leaves make way there.
@@ -56,7 +56,7 @@ fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/512.,
 // The same plane in world space cuts the ink, the moving cast and the
 // reflected figures. Keep the matrix still until the torn sheet is gone.
  // the cut on the glass; ink that lies on the ground: middle x z, radius, how far torn (metres); ink that draws back to a wound: x y z, radius
-@group(0) @binding(8) var<uniform> strike:mat4x4f;
+@group(0) @binding(5) var<uniform> strike:mat4x4f;
 var<private> seen:bool=false;
 var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of the cut (7 to a tangent), so its lips look the same from everywhere
 var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
@@ -151,12 +151,12 @@ fn stitchAt(colour:vec3f,ink:vec3f)->vec3f{
 fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{rip(world);return stitchAt(colour,ink);}
 fn coreWipe(w:vec3f)->f32{rip(w);return here;}
 
-@group(0) @binding(9) var glass:texture_2d<f32>;
-@group(0) @binding(13) var edgeSampler:sampler;
+@group(0) @binding(8) var glass:texture_2d<f32>;
+@group(0) @binding(6) var edgeSampler:sampler;
 fn coreLightUV(p:vec3f)->vec3f{
  return (frame.lightVP*vec4f(p,1.)).xyz*vec3f(.5,-.5,1.)+vec3f(.5,.5,-.000066);
 }
-@group(0) @binding(16) var mobile:texture_depth_2d;
+@group(0) @binding(7) var mobile:texture_depth_2d;
 fn openSky(w:vec3f,n:vec3f)->f32{
  let p=coreLightUV(w+n*.019);
  if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
@@ -251,6 +251,11 @@ fn sketch(w:vec3f,n:vec3f,shade:f32,m:f32,dark:f32,width:f32)->Sheet{
  let delta=w-frame.eye;
  let z=dot(delta,transpose(frame.viewProj)[3].xyz);
  return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/64.,dark,min(width,253./255.)),length(delta),0u);
+}
+// With the colour of its own that this surface brings.
+fn dyed(base:Sheet,dye:vec4f)->Sheet{
+ var sheet=base;sheet.dye=pack4x8unorm(dye);
+ return sheet;
 }
 fn paperNoise(p:vec2f)->f32{return noise4(p).r;}
 fn smoothN(p:vec2f)->f32{

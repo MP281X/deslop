@@ -121,7 +121,8 @@ export class Camera {
 		this.reach(dt, {reset})
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.whole)
 		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
-		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -pitch)
+		const down = pitch + this.close * feel.camera.arm.tilt * RAD
+		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -down)
 		this.protect(hero, dt, {reset})
 		this.sight.step(target, dt)
 	}
@@ -159,7 +160,12 @@ export class Camera {
 		const wading = this.wading(hero, level, dt, state)
 		this.room.at.put(
 			hero.place.x + this.swing.ahead.x,
-			this.height + feel.camera.height.above + this.swing.dip - wading * 0.29 + this.swing.lift + this.over(),
+			this.height +
+				feel.camera.height.above +
+				this.swing.dip -
+				wading * 0.29 +
+				this.swing.lift +
+				this.close * feel.camera.arm.over,
 			hero.place.z + this.swing.ahead.z
 		)
 		this.length = feel.camera.arm.length - close * feel.camera.opening.closer * (1 - wading)
@@ -186,9 +192,9 @@ export class Camera {
 		return pitch
 	}
 
-	// Close behind him it looks over his shoulder, or his back is all there is to see.
-	private over() {
-		return feel.camera.arm.over * smooth(this.arm, feel.camera.arm.shortest, feel.camera.arm.tight)
+	// 0 to 1: so close behind him his back is all there is to see, unless it goes up and looks down past him.
+	private get close() {
+		return clamp((feel.camera.arm.shortest - this.arm) / (feel.camera.arm.shortest - feel.camera.arm.least)) ** 2
 	}
 
 	// Exact solution of a critically damped spring, vertical only.
@@ -232,7 +238,9 @@ export class Camera {
 	// it at the same speed, before the lens reaches the ground.
 	private reach(dt: number, state: {readonly reset: boolean}) {
 		const room = this.whole * this.room.reach(this.delta, this.next, dt)
-		const shortest = smaller(this.room.shortest, this.shortest)
+		// With a wall right behind him nothing keeps it from going in, or it would stay in the wall.
+		const wall = clamp(this.room.stop * this.whole, feel.camera.arm.least, this.shortest)
+		const shortest = smaller(this.room.shortest, lerp(this.shortest, wall, smooth(this.tight, 0.6, 1)))
 		const reach = larger(shortest, room)
 		const limit = smaller(0.12, dt * 7)
 		if (state.reset) {
