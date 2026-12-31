@@ -3,6 +3,7 @@ import {Number, Option} from 'effect'
 import type {Aim, Aimed, Sighting} from './aim.ts'
 import type {Grip} from './chalk.ts'
 import {feel} from './feel.ts'
+import {lowOf} from './glass.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
@@ -19,9 +20,6 @@ import {RINGS} from '#rules/wire.ts'
 const LONG = 34
 
 export const GrabHit = {Button: 1, None: 0, Target: 2} as const
-function low(height: number) {
-	return smaller(feel.glass.low.far, height * feel.glass.low.share)
-}
 
 function distance(a: Dot, b: Dot) {
 	return Math.hypot(a.x - b.x, a.y - b.y)
@@ -38,7 +36,7 @@ export function visible(lens: Lens, point: Vec, options: {readonly kept: boolean
 		at.x > lens.left + 44 - k &&
 		at.x < lens.wide - lens.right - 44 + k &&
 		at.y > lens.top + (at.x < lens.left + lens.life + 40 ? 56 : 28) - k &&
-		at.y < lens.high - (corner ? low(lens.high) + 22 : 90) + k
+		at.y < lens.high - (corner ? lowOf(lens.high) + 22 : 90) + k
 	)
 }
 
@@ -63,7 +61,7 @@ export class Grab {
 
 	get place() {
 		const edges = this.edges()
-		return {x: hand.left ? edges.left + 74 : edges.wide - edges.right - 74, y: edges.high - low(edges.high) - 64}
+		return {x: hand.left ? edges.left + 74 : edges.wide - edges.right - 74, y: edges.high - lowOf(edges.high) - 64}
 	}
 
 	private seen() {

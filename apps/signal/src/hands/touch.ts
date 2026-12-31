@@ -4,7 +4,7 @@ import {feel} from './feel.ts'
 import {FightFinger} from './fight-finger.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
-import {Glass} from './glass.ts'
+import {Glass, lowOf} from './glass.ts'
 import type {Edges} from './glass.ts'
 import {LookFinger, View} from './look-finger.ts'
 import type {Ending} from './presses.ts'
@@ -38,7 +38,7 @@ export class Touch {
 		const x = hand.left ? this.glass.edges.wide - screenX : screenX
 		const left = smaller(feel.glass.left.far, this.glass.edges.wide * feel.glass.left.share)
 		const right = smaller(feel.glass.right.far, this.glass.edges.wide * feel.glass.right.share)
-		if (y < this.glass.edges.high - smaller(feel.glass.low.far, this.glass.edges.high * feel.glass.low.share)) {
+		if (y < this.glass.edges.high - lowOf(this.glass.edges.high)) {
 			return ZONE.View
 		}
 		if (x < left) return ZONE.Walk
