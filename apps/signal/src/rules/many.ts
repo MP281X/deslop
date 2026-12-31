@@ -20,6 +20,7 @@ import {Pilot} from './pilot.ts'
 import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
+import type {Vec} from './vector.ts'
 import {ACTORS, ENEMIES, FRIENDS, HZ} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
@@ -420,6 +421,10 @@ export class Many {
 		for (const seat of this.present) {
 			if (!seat.fighter.sound) this.replace(seat.fighter)
 		}
+		Option.map(Option.all([this.land.country, Array.get(this.present, this.tick % this.present.length)]), pair => {
+			const at: Vec = pair[1].fighter.place
+			pair[0].scout(at.x, at.z)
+		})
 		this.pairUp()
 		const now = this.tick * MS
 		for (const seat of this.present) {
