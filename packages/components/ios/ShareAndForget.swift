@@ -90,13 +90,12 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in if !waits() { settled(id) } }
   }
 
-  // iOS takes an alert in within milliseconds, or never answers at all; waiting for that would leave the sheet standing for good.
-  static func post(_ id: String, title: String, cause: String) async {
+  // iOS takes an alert in within milliseconds, or holds the call itself for good, so it is made aside and the sheet waits 2 seconds at most.
+  @MainActor static func post(_ id: String, title: String, cause: String) async {
     let answered = AsyncStream<Void> { answer in
-      UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in answer.finish() }
-      Task {
-        try? await Task.sleep(for: .seconds(2))
-        answer.finish()
+      DispatchQueue.global().asyncAfter(deadline: .now() + 2) { answer.finish() }
+      DispatchQueue.global().async {
+        UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in answer.finish() }
       }
     }
     for await _ in answered {}
