@@ -298,6 +298,7 @@ export class Hands {
 			this.input.controls.ran(player.me.hurry)
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
+				lock: scene.lock,
 				pitch: scene.eye.pitch,
 				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
 				yaw: scene.eye.yaw

@@ -13,9 +13,22 @@ fn between(w:vec3f)->f32{
  for(var j=0;j<2;j++){
   let d=me+vec3f(frame.fight.x,.25,frame.fight.y)*f32(j)-frame.eye;let far=length(d);
   let t=dot(w-frame.eye,d)/far;
-  on=max(on,(1.-smoothstep(.7,1.35,length(w-frame.eye-d*t/far)))*(1.-smoothstep(far-1.1,far-.4,t)));
+  on=max(on,(1.-smoothstep(.7,1.35,length(w-frame.eye-d*t/far)))*(1.-smoothstep(far-.5,far-.1,t)));
  }
  return on;
+}
+// How far whoever stands between the eye and him is torn open there: no bigger than he is in the picture.
+fn cutOpen(w:vec3f)->f32{
+ let d=frame.hero+vec3f(0.,1.,0.)-frame.eye;let far=length(d);let ray=w-frame.eye;let t=dot(ray,d)/far;
+ let off=(ray-d*t/far)*far/max(t,.35)*vec3f(1.,.58,1.);
+ return max(1.-smoothstep(.5,1.3,length(ray)),(1.-smoothstep(.42,.95,length(off)))*(1.-smoothstep(far-.8,far-.3,t)));
+}
+// Its rough edge keeps still beside him, however the other one moves.
+fn tornAway(w:vec3f,most:f32)->bool{
+ let way=cutOpen(w)*most;if(way<.02){return false;}
+ let p=w-frame.eye;let d=frame.hero-frame.eye;let q=p*length(d)/max(.35,length(p))-d;
+ let f=normalize(d.xz+vec2f(1e-4));let s=vec2f(q.x*f.y-q.z*f.x+.4*q.y,q.y);
+ return .7*noise4(s*vec2f(17.,41.)).r+.3*noise4(s*97.).g<1.3*way-.14;
 }
 fn billboardRight(p:vec3f)->vec3f{return normalize(cross(vec3f(0.,1.,0.),frame.eye-p));}
 fn quadUV(j:u32)->vec2f{return vec2f(f32(j%2u),f32(j/2u))*2.-1.;}

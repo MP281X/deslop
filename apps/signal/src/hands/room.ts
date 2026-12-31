@@ -115,6 +115,7 @@ export class Room {
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()
+	private readonly from = new Vec()
 	constructor(land: Land) {
 		this.land = land
 		this.around = new Around(land)
@@ -128,16 +129,18 @@ export class Room {
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
 	private brush(wall: Solid, delta: Vec, ceiling: number) {
-		const away = apart(wall, this.at)
+		const away = apart(wall, this.from)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
-		if (CUT.through(wall, this.at, this.end)) this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
+		if (!isTrunk(wall) && CUT.through(wall, this.from, this.end)) {
+			this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
+		}
 		const limit = {value: smaller(this.stop, ceiling)}
 		const radius = smaller(away, 1.8)
 		for (const i of SAMPLES) {
 			const t = i / 14
 			if (t > limit.value + 0.08) break
-			const point = this.sample.sum(this.at, delta, t)
+			const point = this.sample.sum(this.from, delta, t)
 			// A horizontal street under the arm cannot push it in sideways.
 			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
 			limit.value = smaller(limit.value, t + (1 - t) * clamp((d - pad) / (radius - pad)))
@@ -187,15 +190,48 @@ export class Room {
 		eye.y = larger(eye.y, this.land.ground(eye.x, eye.z) + CLEARANCE)
 		return span.lo
 	}
-	// How much of the arm fits, from 0 to 1.
-	reach(delta: Vec, dt: number, length: number) {
+	// How much of the arm fits, from 0 to 1, here and where he will be in a moment: over a lip the ground would cut it off
+	// from one picture to the next.
+	reach(delta: Vec, next: Vec, dt: number) {
 		this.close = this.around.take(this.at, 10, dt)
-		const end = this.end.sum(this.at, delta)
-		this.ray.set(this.at, end, 1.8)
+		this.fits(this.before(next), delta)
+		const soon = this.stop
+		const later = this.groundLimit
+		const now = this.fits(this.at, delta)
+		this.shortest = larger(1.65, delta.length() * smaller(later, this.groundLimit))
+		return smaller(soon, now)
+	}
 
-		const limit = {value: this.dips(this.at, end)}
+	// A crown over him is no roof.
+	roofed(head: Vec, high: number) {
+		return Array.some(
+			this.close,
+			wall =>
+				large(wall) &&
+				structureOf(wall).sort !== 'tree' &&
+				wall.y0 > head.y &&
+				wall.y0 < head.y + high &&
+				wall.beside(head.x, head.z, 0) &&
+				wall.covers(head.x, head.z)
+		)
+	}
+
+	// He gets no further than the next wall.
+	private before(next: Vec) {
+		const free = {value: 1}
+		for (const wall of this.close) {
+			if (large(wall) && CUT.through(wall, this.at, next)) free.value = smaller(free.value, CUT.from)
+		}
+		return next.between(this.at, next, larger(0, free.value - 0.1))
+	}
+
+	private fits(from: Vec, delta: Vec) {
+		this.from.set(from)
+		const end = this.end.sum(from, delta)
+		this.ray.set(from, end, 1.8)
+
+		const limit = {value: this.dips(from, end)}
 		this.groundLimit = this.stop
-		this.shortest = larger(1.65, length * this.groundLimit)
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && (large(wall) || isTrunk(wall))) {
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))

@@ -310,8 +310,12 @@ export class FoeMind extends Mind<FoeWays> {
 		const reach = this.ways.near + 0.8 + (nth > 0 ? 1.4 : 0)
 		if (!this.turn || this.range >= reach || this.heat <= this.draw(this.ways.heat.strikes)) return false
 		const picks = this.ways.picks
-		if (this.range > picks.from && this.dice.roll() < picks.high) this.attack(this.ways.blows.high)
-		else this.attack(this.dice.roll() < picks.wide ? this.ways.blows.wide : this.ways.blows.quick)
+		// Whoever hops about is met from above.
+		if (this.me.foe.alt > 0.3 || (this.range > picks.from && this.dice.roll() < picks.high)) {
+			this.attack(this.ways.blows.high)
+		} else {
+			this.attack(this.dice.roll() < picks.wide ? this.ways.blows.wide : this.ways.blows.quick)
+		}
 		return true
 	}
 

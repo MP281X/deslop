@@ -207,15 +207,24 @@ export class FigureSlot {
 
 	fading = false
 	fade(amount: number) {
-		// Do not leave an opaque outline or ribbon across the lens when
-		// the figure itself has faded. The warning still draws in the HUD.
 		this.fading = this.model.look === HERO_LOOK || amount > 0.5
 		this.pose.fade(amount)
+	}
+
+	// Between the eye and who plays here he is torn open, and keeps his colours and his warning.
+	open = 0
+	tear(share: number) {
+		this.open = share
+		this.pose.fade(-share)
+	}
+	get bare() {
+		return this.fading || this.open > 0.5
 	}
 
 	show(pose: Pose) {
 		this.pose = pose
 		this.fading = false
+		this.open = 0
 		pose.fade(0)
 		this.on = pose.ink < 0.985
 		this.sinks = pose.ink >= 0.42

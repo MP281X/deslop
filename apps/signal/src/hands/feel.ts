@@ -16,6 +16,10 @@ export const feel = {
 		clear: {in: 12, out: 2.7, wait: 0.3},
 		// He lands: how hard a fall pushes the eye down, and how far it goes.
 		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
+		// How fast a fall gets faster, as far as the eye looks ahead.
+		falls: 24,
+		// Seconds ahead of him it makes room.
+		foresees: 0.45,
 		// Standing, and how much wider it gets when he runs, dashes and flies.
 		fov: {dash: 5, flies: 9, in: 11, out: 6.5, rest: 56, runs: 3.5},
 		// Above his feet, and how fast that follows him up and down.

@@ -13,6 +13,8 @@ const SLOTS = Array.range(0, Number.decrement(ACTORS))
 
 export type Sighting = {
 	readonly eye: Vec
+	// Whom he fights: if the rope reaches him it takes nothing else.
+	readonly lock: number
 	readonly pitch: number
 	readonly shows: (at: Vec, options: {readonly kept: boolean}) => boolean
 	readonly yaw: number
@@ -71,7 +73,8 @@ export class Aim {
 
 	private score(from: Sighting, who: number, at: Vec) {
 		const way = this.way.difference(at, from.eye)
-		const kept = who === this.was ? feel.hook.keep : 0
+		const liked = who === this.was ? feel.hook.keep : 0
+		const kept = who === from.lock ? Math.PI : liked
 		return {at, off: Math.acos(clamp(way.dot(this.look) / larger(way.length(), 1e-6), -1, 1)) - kept, who}
 	}
 }

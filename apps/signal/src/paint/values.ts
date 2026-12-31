@@ -418,6 +418,8 @@ export const VALUES = {
 	},
 	// Hood, mantle and boots of a hero who dashes or flies.
 	trail: {
+		// How dry the brush is from the start: it splits into hairs.
+		dry: 0.36,
 		eats: [0.3, 0.62, 0.86],
 		flies: 4,
 		gap: {each: 0.05, first: 0.34},
@@ -432,7 +434,7 @@ export const VALUES = {
 		pixels: {edge: 3.5, paint: 17},
 		// Metres a second at which it has its own size, and by how much it differs from that at most.
 		speed: 9,
-		stretch: {from: 0.6, to: 3.4},
+		stretch: {from: 0.6, to: 1.5},
 		wear: {edge: 0.08, paint: 0.13}
 	},
 	// White closes round the jaws, red opens into teeth.

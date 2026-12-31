@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Predicate} from 'effect'
+import {Array, Effect, Function, Number, Option, Predicate} from 'effect'
 
 import type {FightEffect, Kit, Picture} from './effect.ts'
 // The figure itself in flat ink: struck, warning, or going into its pool. It reuses the skin of this picture; the pool
@@ -156,12 +156,15 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Sh
 			words.set(VALUES.dyes[job.light] ?? [], i * 64)
 			words.set(VALUES.dyes[job.dark] ?? [], i * 64 + 4)
 			words.set(job.pull, i * 64 + 8)
-			words.set([job.kind, job.amount, job.seed, job.width], i * 64 + 12)
+			const open = Option.match(engine.cast.read(job.nth), {onNone: Function.constant(0), onSome: slot => slot.open})
+			words.set(
+				[job.kind, job.kind === PRINT.creeps || job.kind === PRINT.melts ? job.amount : open, job.seed, job.width],
+				i * 64 + 12
+			)
 		})
 		device.queue.writeBuffer(buffer, 0, words, 0, Number.decrement(jobs.length) * 64 + 16)
 		Array.forEach(jobs, (job, i) => {
 			Option.map(engine.cast.read(job.nth), slot => {
-				// The solid warning paint must not put a veiled body back across the lens.
 				if (!slot.inView || slot.fading || Predicate.isUndefined(slot.batch)) return
 				pass.setPipeline(job.rim ? rim : flat)
 				pass.setBindGroup(1, uniforms, [i * 256])

@@ -63,12 +63,13 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
   let t=i.wear.y;
   let y=v+hand(u*158.,seed,reach).drift*g;
   let aa=min(.24,g*.75);
-  let black=ribbonBlack(smoothstep(.65,.72,wob.b));
+  // On the paper it is only black, and his own colour at its heel.
+  let black=mix(GRAPHITE,ribbonBlack(smoothstep(.65,.72,wob.b)),frame.style);
   let seam=.12-.32*t;
   let bone=cut(seam-.31,seam+.36,y,aa);
   let heel=cut(seam-.78,seam-.31,y,aa)*smoothstep(.05,.4,t);
   let lip=select(c2,c1,kind==2u);
-  let core=select(c1,black,kind==2u);
+  let core=select(mix(GRAPHITE,c1,frame.style),black,kind==2u);
   var colour=mix(black,core,bone);
   colour=mix(colour,lip,heel);
   // Loaded at the head, dry and split into hairs towards its tail; what is left dries all at once.
@@ -114,7 +115,7 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
   let head=.40*sqrt(max(0.,1.-pow((u-len+tip)/tip,2.)))*step(len-tip,u);let neck=.36*pow(clamp((u-root)/max(.01,len-tip-root),0.,1.),1.4)*step(root,u)*step(u,len-tip);
   let far=len+.05+.13*q;let r=tip*.5;let drop=.20*sqrt(max(0.,1.-pow((u-far)/(r*1.7),2.)));
   let d=(max(max(head,neck),drop)-abs(f))+(fine.r-.5)*.10;let aa=max(fwidth(t),.001);
-  let a=smoothstep(-.5*aa,.5*aa,d)*step(abs(v),.97);if(a<.02){discard;}
+  let a=smoothstep(-.5*aa,.5*aa,d)*step(abs(v),.97)*step(abs(t),n*.5);if(a<.02){discard;}
   return vec4f(select(c1,c2,q>.60),a);
  }
  // a piece with an edge: two flat tones, hatching where they meet, the outline of the street
@@ -155,20 +156,23 @@ fn stand(p0:vec3f)->vec3f{
  }
  if(o.how.x==3.){let r=smoothstep(.55,.62,noise4(i.w.xz*9.).r+.2*n.y);return vec4f(mix(o.lit.rgb,o.dark.rgb,r),1.);}
  // struck
+ if(tornAway(i.w,o.how.y)){discard;}
  if(o.pull.w>0.&&distance(i.w,o.pull.xyz)>o.pull.w*(.62+.75*noise4(i.w.xy*11.+i.w.z*7.+o.how.z*31.).r)){discard;}
  let k=dot(n,normalize(frame.sun.xyz+v*.9))+.30*(noise4(i.w.xy*17.+i.w.z*9.).r-.5);
  let stroke=pencil(i.w.y*129.,(k+.11)/max(.001,fwidth(k)),distance(frame.eye.xyz,i.w),o.how.z,1.);
  return vec4f(mix(o.dark.rgb,o.lit.rgb,smoothstep(-.12,-.09,k)*(1.-stroke)),1.);
 }
-@vertex fn rim(@location(0) p0:vec3f,@location(2) h:vec4f)->@builtin(position) vec4f{
+struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f}
+@vertex fn rim(@location(0) p0:vec3f,@location(2) h:vec4f)->Rim{
  let p=stand(p0);let P=frame.viewProj*vec4f(p,1.);let Q=frame.viewProj*vec4f(p+h.xyz*.02,1.);
  let s=(Q.xy*P.w-P.xy*Q.w)*frame.screen.xy;let d=distance(frame.eye.xyz,p);
  // Keep an unbroken warning core. The outer lip takes the same
  // pressure as every crease, not a second animated noise pattern.
  let stroke=hand((p.y+.39*p.x+.26*p.z)*93.,o.how.z,d);
  let w=o.how.w*max(.64,stroke.width)*max(h.w,.6);
- return P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.);
+ return Rim(P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.),p);
 }
-@fragment fn rimInk()->@location(0) vec4f{
+@fragment fn rimInk(i:Rim)->@location(0) vec4f{
+ if(tornAway(i.w,o.how.y)){discard;}
  return vec4f(o.lit.rgb,1.);
 }

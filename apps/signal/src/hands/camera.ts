@@ -53,6 +53,7 @@ export class Camera {
 	// Metres the eye is further off for who is tall.
 	private tall = 0
 	private readonly nearest = new Vec()
+	private readonly next = new Vec()
 
 	constructor(land: Land) {
 		this.room = new Room(land)
@@ -116,6 +117,7 @@ export class Camera {
 		this.view.fov = feel.camera.fov.rest * RAD + this.swing.fov + 20 * clamp((1.22 - this.view.aspect) * 1.9) * RAD
 
 		const pitch = this.aim(hero, dt, {reset})
+		this.foresee(hero)
 		this.reach(dt, {reset})
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.whole)
 		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
@@ -138,8 +140,7 @@ export class Camera {
 
 	// Between walls and under roofs the eye may come right behind him.
 	private squeeze(hero: Framed, dt: number, state: {readonly reset: boolean}) {
-		const roofed =
-			this.room.land.roof(hero.place.x, hero.place.z, hero.rig.head.at.y) < hero.rig.head.at.y + feel.camera.roof.room
+		const roofed = this.room.roofed(hero.rig.head.at, feel.camera.roof.room)
 		const walled = this.whole * this.room.stop < feel.camera.arm.shortest
 		const by = roofed || walled ? feel.camera.roof.in : -feel.camera.roof.out
 		this.tight = clamp(this.tight + by * (state.reset ? 1 : dt))
@@ -202,23 +203,33 @@ export class Camera {
 	// over its lip until the player walks or turns the camera away.
 	private wading(hero: Framed, level: number, dt: number, state: {readonly reset: boolean}) {
 		const over = level - this.room.land.water(hero.place.x, hero.place.z)
-		if (over < 0 || (state.reset && hero.ground.returned >= 0)) {
+		if (state.reset && hero.ground.returned >= 0) {
 			this.shore = 1.75
 		} else if (state.reset) {
 			this.shore = 0
 		} else if (this.track.manual || Math.hypot(hero.velocity.x, hero.velocity.z) > 0.1) {
 			this.shore = larger(0, this.shore - dt)
 		}
-		return larger(smooth(this.height - level + over, 0.15, -0.7), smooth(this.shore, 0, 1.4) * 0.83)
+		return larger(smooth(this.height - level + over, 0.15, -0.7) * 0.3, smooth(this.shore, 0, 1.4) * 0.83)
+	}
+
+	// Where he is held in a moment, on his way or in his fall.
+	private foresee(hero: Framed) {
+		const t: number = feel.camera.foresees
+		const falls = hero.alt > 0 ? hero.vy * t - 0.5 * feel.camera.falls * t * t : 0
+		const x = this.room.at.x + hero.velocity.x * t
+		const z = this.room.at.z + hero.velocity.z * t
+		const floor = this.room.land.ground(x, z) + feel.camera.height.above
+		this.next.put(x, larger(floor, this.room.at.y + falls), z)
 	}
 
 	// A hillside can force us closer than a wall. Start braking for
 	// it at the same speed, before the lens reaches the ground.
 	private reach(dt: number, state: {readonly reset: boolean}) {
-		const room = this.whole * this.room.reach(this.delta, dt, this.whole)
+		const room = this.whole * this.room.reach(this.delta, this.next, dt)
 		const shortest = smaller(this.room.shortest, this.shortest)
 		const reach = larger(shortest, room)
-		const limit = smaller(0.1, dt * 5)
+		const limit = smaller(0.12, dt * 7)
 		if (state.reset) {
 			this.clear = 0
 			this.arm = reach

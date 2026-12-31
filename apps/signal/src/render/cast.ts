@@ -64,7 +64,7 @@ function body(pass: GPURenderPassEncoder, slot: FigureSlot, paints: Paints, cut:
 	pass.setPipeline(paints.body)
 	pass.drawIndexed(cut.corners - pane, slot.instances, pane, 0, slot.row)
 	// Close to the lens the sheet stands open: he is seen through it.
-	if (pane === 0 || slot.fading) return
+	if (pane === 0 || slot.bare) return
 	Option.map(paints.pane, fire => {
 		pass.setPipeline(fire)
 		pass.drawIndexed(pane, 1, 0, 0, slot.row)
@@ -211,7 +211,7 @@ export class Cast {
 			{body: this.programs.body, pane: Option.map(this.later, later => later.pane)},
 			slot.grouped ? grouped : single
 		)
-		if (!slot.fading) ribbons(pass, slot, this.programs.band, PIECES.paint)
+		if (!slot.bare) ribbons(pass, slot, this.programs.band, PIECES.paint)
 	}
 	// Who plays here, last: a wall in front of him is marked where he stands behind it.
 	reveal(pass: GPURenderPassEncoder) {
@@ -239,7 +239,7 @@ export class Cast {
 			const paints = {body: later.mirror, pane: Option.some(later.mirrorPane)}
 			for (const slot of Array.filter(this.order, one => one.visible && one.drawn)) {
 				body(pass, slot, paints, slot.geometry.dim)
-				if (!slot.fading) ribbons(pass, slot, later.mirrorBand, PIECES.mirror)
+				if (!slot.bare) ribbons(pass, slot, later.mirrorBand, PIECES.mirror)
 			}
 		})
 	}

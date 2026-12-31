@@ -131,10 +131,12 @@ export class Actors {
 
 	private veilAll(near: readonly Standing[], eye: Spot, heroAt: Spot) {
 		for (const one of near) {
-			const lensFade = Number.min(across(eye, heroAt, one), one.body.kind.foe ? 0.6 : 1)
-			const horizonFade = clamp((Math.sqrt(distanceSq(one.at, eye)) - HORIZON) / 10)
-			const share = one.nth === 0 ? 0 : Number.max(lensFade, horizonFade)
-			if (share > 0) Option.map(this.cast.read(one.nth), slot => slot.fade(share))
+			const open = across(eye, heroAt, one)
+			const far = clamp((Math.sqrt(distanceSq(one.at, eye)) - HORIZON) / 10)
+			Option.map(this.cast.read(one.nth), slot => {
+				if (far > 0) slot.fade(far)
+				else if (open > 0) slot.tear(open)
+			})
 		}
 	}
 
