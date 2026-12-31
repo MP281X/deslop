@@ -109,7 +109,13 @@ def ivy(x, y, z, length):
 def lining(a, b, height=3.4):
     # Return the dark chair rail into each reveal, never across an opening.
     rail = min(0.9, height)
-    face(6, (a, 0, -0.25), (a, rail, -0.25), (b, rail, -0.25), (b, 0, -0.25))
+    count = max(1, round((b - a) / 0.37))
+    for i in range(count):
+        x, u = (a + (b - a) * j / count for j in (i, i + 1))
+        z = -0.25 - (i % 3) * 0.004
+        face(6 if i % 3 else 7, (x, 0, -0.25), (x, rail, -0.25), (u, rail, z), (u, 0, z))
+        if z < -0.25:
+            face(6, (u, 0, z), (u, rail, z), (u, rail, -0.25), (u, 0, -0.25))
     if height > rail:
         face(21, (a, rail, -0.25), (a, height, -0.25), (b, height, -0.25), (b, rail, -0.25))
     box(7, (a + b) / 2, rail - 0.045, -0.27, b - a, 0.09, 0.04, skip=("+z",))
@@ -162,7 +168,14 @@ def opening(
             lining(a, b)
         x = centre + s * r
         u, v = (back, depth) if s == 1 else (depth, back)
-        face(21 if inside and sill else 2, (x, sill, u), (x, sill, v), (x, spring, v), (x, spring, u))
+        if inside and sill:
+            # Leave the outer stone return intact; limewash only the room side.
+            z = -0.04
+            for tag, start, end in [(21, back, z), (2, z, depth)]:
+                u, v = (start, end) if s == 1 else (end, start)
+                face(tag, (x, sill, u), (x, sill, v), (x, spring, v), (x, spring, u))
+        else:
+            face(2, (x, sill, u), (x, sill, v), (x, spring, v), (x, spring, u))
         dress(centre + s * (r + rim / 2), spring - 0.075, depth, rim, 0.15, 0.12, 3)
     if sill:
         panel(
@@ -398,18 +411,33 @@ for x in (-0.85, 0.85):
     for sign in (-1, 1):
         strip(14, (x, 0.3, 0), (x + 0.14 * sign, 0.56, 0), 0.046)
         strip(14, (x + 0.14 * sign, 0.56, 0), (x, 0.82, 0), 0.046)
-begin('boards', 2.8, 0.34, 2.8)
-for x in (-1.12, 0, 1.12):
-    box(6, x, 0.085, 0, 0.22, 0.17, 2.8)
+def deck(name):
+    begin(name, 2.8, 0.34, 2.8)
+    for x in (-1.12, 0, 1.12):
+        box(6, x, 0.085, 0, 0.22, 0.17, 2.8)
+
+
+deck('boards')
 for i, joint in enumerate((None, -0.56, None, 0.73, None, -0.07, None)):
     edges = [-1.4, 1.4] if joint is None else [-1.4, joint, 1.4]
     for a, b in zip(edges, edges[1:]):
-        chamfer_box(p, (a+b)/2, 0.255, (i-3)*0.4, b-a, 0.17, 0.4, 6 if i in (1, 5) else 7,
-                    bevel=0.014, tint=0.97 - (i % 3)*0.076)
+        z = (i - 3) * 0.4
+        tag = 6 if i in (1, 5) else 7
+        hidden = ["+y"]
+        if i > 0:
+            hidden.append("-z")
+        if i < 6:
+            hidden.append("+z")
+        box(tag, (a + b) / 2, 0.246, z, b - a, 0.152, 0.4, skip=hidden)
+        # Uneven adze bevel around a flat walking plane; full width below the seam.
+        rim = [(a, z - 0.2), (a, z + 0.2), (b, z + 0.2), (b, z - 0.2)]
+        top = [(x + (0.012 if x == a else -0.018), 0.34, t + (0.01 if t < z else -0.016)) for x, t in rim]
+        face(tag, *top, tint=0.97 - (i % 3) * 0.076)
+        for j, (x, t) in enumerate(rim):
+            u, v = rim[j - 1]
+            face(tag, (u, 0.322, v), (x, 0.322, t), top[j], top[j - 1])
 
-begin('slab', 2.8, 0.34, 2.8)
-for x in (-1.12, 0, 1.12):
-    box(6, x, 0.085, 0, 0.22, 0.17, 2.8)
+deck('slab')
 for i in range(3):
     key = rng.uniform(-0.63, 0.63)
     for a, b in [(-1.4, key), (key, 1.4)]:
@@ -785,11 +813,16 @@ box(3, 0, 1.77, 0.47, 0.65, 0.1, 0.14)
 for part in parts:
     w, h, d = part.norm_scale
     assert len(part.verts) <= 1500, part.name
+    trim = 0
+    if part.name.startswith("loft_"):
+        trim = 0.07
+    elif part.name.startswith(("wall_", "window_", "door", "arcade")):
+        trim = 0.04
     for x, back, y in part.verts:
         assert (
             abs(x) <= w / 2 + 0.0001
             and -0.0001 <= y <= h + 0.0001
-            and -d / 2 - (0.071 if part.name.startswith(("wall_", "window_", "loft_", "door", "arcade")) else 0.0001) <= -back <= d / 2 + 0.18
+            and -d / 2 - trim - 0.0001 <= -back <= d / 2 + 0.18
         ), (part.name, x, y, -back)
 
 pack('quarter', parts)
