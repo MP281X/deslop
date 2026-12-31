@@ -160,15 +160,15 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			...line,
 			rides: Array.map(line.rides, ride => drawn(ride, screen.opened))
 		})),
-		loading: PaneRead.is('Loading')(screen.listRead),
+		loading: PaneRead.is('Loading')(screen.read),
 		// The page already says it in full.
-		notice: Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.listRead))),
+		notice: Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.read))),
 		past: Struct.pick(screen.past, ['any', 'shown']),
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {
 			const scanned = pipe(
 				screen.opened,
-				Option.filter(() => screen.bright && doc.id === screen.previewIds[0]),
+				Option.filter(() => screen.bright && doc.id === screen.reading.ids[0]),
 				Option.flatMap(id => screen.codes(id, screen.preview.codes, activityCodes))
 			)
 			const shown = {
@@ -179,12 +179,12 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				linked: screen.bright,
 				uri: Option.none<string>()
 			}
-			if (screen.local && !doc.saved) return {...shown, error: Option.some<string>(TRIPS_WORDS.reconnect)}
+			if (screen.reading.local && !doc.saved) return {...shown, error: Option.some<string>(TRIPS_WORDS.reconnect)}
 			return Preview.match(screen.preview.result(doc.id), {
 				Failed: failure => ({...shown, error: Option.some(failure.message)}),
 				Loading: () => ({...shown, label: OPENING_TICKET}),
 				Ready: ready =>
-					screen.bright && Option.isNone(scanned) && screen.previewIds.length === 1
+					screen.bright && Option.isNone(scanned) && screen.reading.ids.length === 1
 						? {...shown, label: OPENING_TICKET}
 						: {...shown, uri: Option.some(ready.uri)}
 			})
@@ -205,7 +205,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 	)
 	const looking = screen.past.look(opening, 'look')
 	const signing = screen.accountSignOut.signIn(
-		screen.reload(screen.closeTicket(looking, 'closeTicket'), 'reload'),
+		screen.retry(screen.closeTicket(looking, 'closeTicket'), 'reload'),
 		'signIn'
 	)
 	const view = screen.accountSignOut.press(signing, 'signOut')
@@ -213,8 +213,8 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 	return view.children(
 		partView<never>(system, {
 			content: () => unavailable<never>(system, {...noLines(screen.past), symbol: TRIPS_SYMBOL}),
-			read: screen.listRead,
-			retry: screen.reload,
+			read: screen.read,
+			retry: screen.retry,
 			waiting: () => {
 				const stops = system.Column<never>().prop('alignment', 'leading').prop('spacing', 20)
 				return system

@@ -292,11 +292,19 @@ function Line<M>(h: WebHost<M>, options: {readonly changes: number; readonly dat
 		.children(...Option.toArray(Option.map(options.date, date => Heading(h, 'section').children(date))))
 }
 
-// The line before the first answer.
+// The line before the first answer, on the side where it will stand: the time left, the station, the number and where to sit.
 export function LineBones<M>(h: WebHost<M>) {
-	return Skeleton(h)
-		.class('app-line-bones')
-		.children(h.i, h.span.children(...Array.makeBy(4, at => h.i.key(`${at}`))))
+	return Split(h, {
+		key: Option.none(),
+		label: 'Trips',
+		leave: Option.none(),
+		opened: undefined,
+		rows: [
+			Skeleton(h)
+				.class('app-line-bones')
+				.children(h.i, h.span.children(...Array.makeBy(4, at => h.i.key(`${at}`))))
+		]
+	})
 }
 
 // The lane a ride runs in: one further at every change, over to the third and back again, so any number of changes fits.

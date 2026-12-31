@@ -1,64 +1,214 @@
-import {Cause, Effect, Layer, Option, Predicate, Schema, Struct} from 'effect'
+import type {Scope} from 'effect'
+import {
+	Array,
+	Context,
+	Effect,
+	Equivalence,
+	Filter,
+	Function,
+	Layer,
+	Option,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 
-import {AtomRegistry} from 'effect/reactivity'
-import {RpcClientError} from 'effect/rpc'
-import {Command} from 'effect/ui'
+import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Command, Query, UiRpc} from 'effect/ui'
 
-import {WriteError} from '@deslop/runtime/client/protocol'
+import {Failure} from '@deslop/runtime/client/actions'
+import {isLive} from '@deslop/runtime/client/live-stream'
+import {WriteError, unsent} from '@deslop/runtime/client/protocol'
+import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
+import {RpcStream} from '@deslop/runtime/shared/rpc'
 
-import {Handset, TripsReads, Rides} from './board/screen.ts'
+import {RpcContracts} from '#contracts.ts'
 
-import {DocumentId, RideId, RidesError} from '#rides/contract.ts'
+import type {ActivitySnapshot} from '#activities/contract.ts'
+import {TripsRoute} from '#itinerary/contract.ts'
+import type {PushBundle} from '#push/contract.ts'
+import {restoreActivities} from '#push/screen.ts'
+import {Board, DocumentId, RideId, RidesError} from '#rides/contract.ts'
+import type {BookingDocument, TicketPage} from '#rides/contract.ts'
+import {resumeTicketRead} from '#tickets/screen.ts'
+import type {TicketCode} from '#tickets/shared.ts'
 
-export const RidesReadFailure = Rides.error
-export const WriteFailure = Schema.Union([
-	WriteError,
-	AuthError,
-	RidesError,
-	RpcClientError.RpcClientError,
-	Schema.declare(Cause.isNoSuchElementError)
-])
+// What each host does on its own: keeping tickets offline, opening tickets and Live Activities.
+export class Handset extends Context.Service<
+	Handset,
+	{
+		readonly activation: Stream.Stream<void>
+		// Keeps the board's tickets on the device, and lets go of the ones that left it.
+		readonly keepDocuments: <E>(
+			ids: readonly DocumentId[],
+			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>
+		) => Effect.Effect<void>
+		// Each time the person leaves the app or its tab.
+		readonly leaving: Stream.Stream<void>
+		// Wallet opens in the system presenter.
+		readonly openDocument: <E>(
+			id: DocumentId,
+			read: Effect.Effect<BookingDocument, E>
+		) => Effect.Effect<void, E | RidesError>
+		// Scoped local URL for an inline PDF or image.
+		readonly previewDocument: <E>(
+			id: DocumentId,
+			read: Effect.Effect<BookingDocument, E>,
+			rendered: Effect.Effect<readonly TicketPage[], E>
+		) => Effect.Effect<{pages: readonly TicketCode[]; uri: string}, E | RidesError, Scope.Scope>
+		// Refreshes the Live Activities of this app's bundle and restarts any iOS dropped.
+		readonly restoreActivities: Option.Option<{
+			readonly bundle: PushBundle
+			readonly show: (running: typeof ActivitySnapshot.Encoded) => Effect.Effect<void, RidesError>
+		}>
+		// The tickets kept on this device, at once and after each change.
+		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
+		// Every code on a ticket in reading order, with the text of the page it is on; none when it holds none or cannot be read.
+		readonly ticketCodes: (ticket: {pages: readonly TicketCode[]; uri: string}) => Effect.Effect<readonly TicketCode[]>
+	}
+>()('@deslop/trips/reads/Handset') {}
 
-export type WriteCause = typeof WriteCause.Type
-export const WriteCause = Schema.Cause(WriteFailure, Schema.Defect())
+export class Rides extends Query.StreamService<Rides>()(
+	'Trips/Rides',
+	UiRpc.schemas({group: RpcContracts, tag: 'rides.watch'})
+) {}
 
-export function writeProblem(cause: WriteCause) {
-	return Option.match(Cause.findErrorOption(cause), {
-		onNone: () => {
-			const defect = Cause.squash(cause)
-			if (Predicate.isError(defect)) return defect.message
-			return Cause.pretty(cause)
-		},
-		onSome: Struct.get('message')
-	})
-}
+export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/reads/TripsReads', {
+	make: Effect.gen(function* () {
+		const shell = yield* Shell
+		const device = yield* Handset
 
-// Deletes a train, only while someone is signed in.
-export class Delete extends Command.Service<Delete>()('Trips/Delete', {args: {id: RideId}, error: WriteFailure}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* TripsReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return request =>
-				Option.match(registry.get(reads.owner), {
-					onNone: () => Effect.fail(RidesError.make({message: 'Sign in to delete a train.'})),
-					onSome: () => reads.remove(request.id)
-				})
+		class Client extends AtomRpc.Service<Client>()('Trips/Rpc', {
+			group: RpcContracts.middleware(RpcStream),
+			protocol: shell.protocol
+		}) {}
+
+		const live = (yield* shell.stream(Client, Rides, call => call('rides.watch', undefined)))({})
+		yield* shell.connect(Client)
+		// The whole board, tickets included, so a pass opens with no connection.
+		const saved = yield* deviceView(shell, Board, TripsRoute, read => read(live))
+
+		// The sign-in in use, while the server lets its account in.
+		const signedInAtom = Atom.readable(get =>
+			Option.liftPredicate(
+				get(shell.credentials),
+				() => !get(shell.blocked) && !get(shell.outside) && AsyncResult.isSuccess(get(shell.account))
+			)
+		)
+
+		// A foreground asks Gateway again, where an outage retains the old account, not a new approval; or the board's socket came back after a drop.
+		const recovered = Stream.merge(
+			Atom.toStream(shell.account).pipe(
+				Stream.filter(AsyncResult.isSuccess),
+				Stream.changesWith((previous, current) => previous.value === current.value),
+				Stream.drop(1),
+				Stream.as(undefined)
+			),
+			Atom.toStream(live).pipe(
+				Stream.map(isLive),
+				Stream.changes,
+				Stream.filter(Function.identity),
+				Stream.drop(1),
+				Stream.as(undefined)
+			)
+		)
+		const restore = Option.match(device.restoreActivities, {
+			onNone: () => Stream.empty,
+			onSome: activities =>
+				restoreActivities(
+					Atom.toStream(signedInAtom),
+					Stream.merge(device.activation, recovered),
+					shell.ask(Client, call => call('activities.running', {bundle: activities.bundle})),
+					activities.show
+				)
 		})
-	)
+		const sessions = yield* AtomRegistry.AtomRegistry
+		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
+		const rendered = Effect.fn('TripsReads.rendered')((id: DocumentId) =>
+			shell.ask(Client, call => call('rides.pages', {id}))
+		)
+		const document = Effect.fn('TripsReads.document')(function* (id: DocumentId) {
+			const generation = sessions.get(shell.credentials)
+			const resume = resumeTicketRead(
+				() =>
+					generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked) && !sessions.get(shell.outside)
+			)
+			return yield* shell.ask(Client, call => resume(call('rides.document', {id})))
+		})
+
+		// The board's tickets stay on the device; an interrupted download is tried again when the app returns or reconnects.
+		const downloads = Atom.toStream(signedInAtom).pipe(
+			Stream.changes,
+			// Signing out also ends a download still being tried again.
+			Stream.switchMap(
+				Option.match({
+					onNone: () => Stream.empty,
+					onSome: () =>
+						Atom.toStream(live).pipe(
+							Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
+							Stream.map(board => Array.dedupe(Array.map(board.documents, Struct.get('id')))),
+							Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
+							Stream.switchMap(ids =>
+								pipe(
+									Stream.merge(device.activation, recovered),
+									Stream.prepend([undefined]),
+									Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
+								)
+							)
+						)
+				})
+			),
+			Stream.drain
+		)
+
+		return {
+			board: saved.read(live, Option.some),
+			document,
+			register: Stream.merge(restore, downloads),
+			remove: Effect.fn('TripsReads.remove')((id: RideId) =>
+				// Offline it is refused at once, never held to run later unseen.
+				sessions.get(shell.reachable) ? shell.write(Client, call => call('rides.remove', {id})) : unsent('offline')
+			),
+			rendered
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
-// Opens a Wallet pass on the iPhone or downloads it on the web.
+export const savedDocuments = Stream.unwrap(Effect.map(Handset, Struct.get('savedDocuments')))
+
+export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
+
+export const activated = Stream.unwrap(Effect.map(Handset, Struct.get('activation')))
+
+export const left = Stream.unwrap(Effect.map(Handset, Struct.get('leaving')))
+
+// Deletes a ride.
+export class Delete extends Command.Service<Delete>()('Trips/Delete', {
+	args: {id: RideId},
+	error: Schema.Union([AuthError, RidesError, WriteError])
+}) {
+	static readonly layer = this.toLayer(TripsReads.useSync(reads => request => reads.remove(request.id)))
+}
+
+// Opens a Wallet pass on the iPhone or downloads it on the web, and answers why it could not.
 export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDocument', {
 	args: {id: DocumentId},
-	error: WriteFailure
+	success: Schema.Option(Failure)
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
 			const handset = yield* Handset
-			return request => handset.openDocument(request.id, reads.document(request.id))
+			return request =>
+				Effect.match(handset.openDocument(request.id, reads.document(request.id)), {
+					onFailure: error => Failure.of(error, {app: 'Trips', title: 'Couldn’t open the ticket'}),
+					onSuccess: Option.none
+				})
 		})
 	)
 }

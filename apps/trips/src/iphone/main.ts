@@ -9,10 +9,9 @@ import {turned} from '@deslop/runtime/iphone/notifications'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {TripsApp} from '#app.ts'
-import {layerTrips} from '#reads.ts'
+import {Handset, layerTrips} from '#reads.ts'
 
 import type {ActivitySnapshot} from '#activities/contract.ts'
-import {Handset} from '#board/screen.ts'
 import {nativeCall} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'

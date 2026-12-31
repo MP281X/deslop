@@ -1,21 +1,21 @@
-import {Array, Cause, DateTime, Duration, Equal, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, HashSet, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
+import {Failure, actionFields, actionMessages, answered, begun, caughtUp} from '@deslop/runtime/client/actions'
 import {screenProps} from '@deslop/runtime/client/app-shell'
 import {isLive} from '@deslop/runtime/client/live-stream'
-import {AccountRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import {NOWHERE, leadsNowhere} from '@deslop/runtime/client/workspace'
+import {NOWHERE, goBack, leadsNowhere, placeFields} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Delete, RidesReadFailure, OpenDocument, WriteCause, writeProblem} from '#reads.ts'
+import {Delete, OpenDocument, Rides} from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {activityRide, itinerary, travelled} from '#itinerary/screen.ts'
-import {DocumentId, RideId, Board} from '#rides/contract.ts'
-import {shownBoard} from '#rides/screen.ts'
+import {DocumentId, RideId} from '#rides/contract.ts'
+import {boardOf} from '#rides/screen.ts'
 import {placeAndDay} from '#rides/shared.ts'
 
 // Away for longer than this, the next ride is wanted again, not the one last looked at.
@@ -24,97 +24,52 @@ const GLANCED = Duration.minutes(10)
 // How long after coming back the board's answer may still choose the ride that stands open.
 const RETURNING = Duration.seconds(5)
 
-type BoardRead = typeof BoardRead.Type
-export const BoardRead = AsyncResult.Schema({error: RidesReadFailure, success: Board})
-
-// What failed, such as “Couldn’t delete Rome, Sun 3 Jan”, and why.
-export class Failure extends Schema.Class<Failure, {readonly brand: unique symbol}>('trips/Failure')({
-	cause: Schema.String,
-	title: Schema.OptionFromOptionalKey(Schema.String)
-}) {}
-
-// How many writes have finished, a delete that went or failed, and how the last one ended: the iPhone plays one haptic for each.
-export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}>('trips/Writes')({
-	count: Schema.Finite,
-	feedback: Schema.Literals(['error', 'success'])
-}) {
-	static readonly none = Writes.make({count: 0, feedback: 'success'})
-
-	static after(writes: Writes, feedback: Writes['feedback']) {
-		return Writes.make({count: Number.increment(writes.count), feedback})
-	}
-}
+const BoardRead = AsyncResult.Schema(Rides)
 
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
-	account: AccountRead,
+	// The rides deleted, by their id.
+	...actionFields(RideId),
+	...placeFields(TripsRoute),
 	// The rides that came in since the board last shown, until one is opened or let go; the iPhone's tray tells its own shares.
 	arrived: Schema.Array(RideId),
-	// The train asked about before it goes.
-	asking: Schema.OptionFromUndefinedOr(RideId),
-	// The pages behind this one, oldest first.
-	behind: Schema.Array(TripsRoute),
-	// Nothing is shown until the server names the account again.
-	blocked: Schema.Boolean,
 	board: BoardRead,
-	document: Schema.OptionFromUndefinedOr(DocumentId),
-	failure: Schema.OptionFromUndefinedOr(Failure),
+	document: Schema.Option(DocumentId),
 	// The clock can still show the empty upcoming list until the next visit or booking.
 	forceAhead: Schema.Boolean,
-	// The page before was asked for and is not here yet.
-	goingBack: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
-	held: Schema.OptionFromUndefinedOr(RideId),
-	// Where the page stands in the history.
-	index: Schema.Finite,
+	held: Schema.Option(RideId),
 	// When the person left the screen, until they are back.
-	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
-	// Whether the latest attempt to reach the server got an answer.
-	reachable: Schema.Boolean,
+	left: Schema.Option(DateTimeUtcFromFiniteMillis),
 	// When the person came back, until the board answers.
-	returned: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
-	route: TripsRoute,
+	returned: Schema.Option(DateTimeUtcFromFiniteMillis),
 	// The tickets this device holds, so trips show which open with no connection.
-	savedDocuments: Schema.OptionFromUndefinedOr(Schema.HashSet(DocumentId)),
+	savedDocuments: Schema.Option(Schema.HashSet(DocumentId)),
 	// A foreground wake; the shell clock catches up within a minute.
-	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
-	writes: Writes
+	woke: Schema.Option(DateTimeUtcFromFiniteMillis)
 })
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
-	Account: {result: AccountRead},
+	...actionMessages(RideId),
 	ArrivedSeen: {},
 	Back: {},
-	Blocked: {blocked: Schema.Boolean},
 	Board: {result: BoardRead},
-	ClosedFailure: {},
 	// The iPhone's way back from a ticket to its leg's page.
 	ClosedTicket: {},
-	// Deletes the train asked about.
-	Confirm: {},
-	// Asks before a train goes.
-	DeleteLeg: {id: RideId},
-	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), name: Schema.String},
-	DismissQuestion: {},
 	Left: {},
 	// Shows the trips travelled, or the ones to come again.
 	Looked: {onlyPast: Schema.Boolean, past: Schema.Boolean},
 	OpenDocument: {id: DocumentId},
 	// Opens a ride where it stands.
 	OpenedRide: {id: RideId},
-	Reachable: {reachable: Schema.Boolean},
-	Reported: {error: WriteCause},
-	Reread: {foreground: Schema.Boolean},
-	Route: {index: Schema.Finite, route: TripsRoute},
+	Place: placeFields(TripsRoute),
+	Returned: {},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
 	// Opens a ticket over the trip, as it was sent.
-	Select: {id: DocumentId}
+	Select: {id: DocumentId},
+	WalletAnswered: {failure: Schema.Option(Failure)}
 })
-
-export function ownerOf(account: Model['account']) {
-	return Option.map(AsyncResult.value(account), Struct.get('id'))
-}
 
 export const definition = Component.define({
 	message: Message,
@@ -125,7 +80,7 @@ export const definition = Component.define({
 	restore: false
 })
 
-type Step = Component.Step<Model, Message, never> & {readonly props: {readonly now: DateTime.Utc}}
+type Step = Component.Step<Model, Message, never, Delete | OpenDocument | Router.Push | Router.Replace | Router.Retry>
 
 // The time as the page knows it: the shell's clock, or a wake it has not caught up with.
 export function clockOf(model: Pick<Model, 'woke'>, now: DateTime.Utc) {
@@ -135,54 +90,41 @@ export function clockOf(model: Pick<Model, 'woke'>, now: DateTime.Utc) {
 	)
 }
 
-function shownRides(model: Model) {
-	return Option.map(shownBoard(model).snapshot, Struct.get('rides'))
+function itineraryOf(model: Model, now: DateTime.Utc) {
+	return Option.map(boardOf(model), board => itinerary(board.rides, clockOf(model, now)))
 }
 
-// The ride that stands large by itself is chosen anew when rides came or went, when the person comes back and when the Live Activity's link comes or goes; never by the clock.
-function heldRide(model: Model, props: Step['props']) {
-	const now = clockOf(model, props.now)
-	const board = Option.map(shownRides(model), rides => itinerary(rides, now))
-	const link = ticketLinkOf(model.route)
-	return Option.flatMap(board, found =>
-		Option.match(link, {onNone: () => Option.map(found.next, Struct.get('id')), onSome: id => activityRide(found, id)})
-	)
+export function rideOf(model: Model, id: RideId) {
+	return Option.flatMap(boardOf(model), board => Array.findFirst(board.rides, ride => ride.id === id))
 }
 
-function itineraryOf($: Step) {
-	return Option.map(shownRides($.model), rides => itinerary(rides, clockOf($.model, $.props.now)))
+function idsOf(model: Model) {
+	return Option.map(boardOf(model), board => Array.map(board.rides, Struct.get('id')))
+}
+
+// To a page, through the history where it is behind this one.
+function backTo($: Step, page: TripsRoute) {
+	if (Equal.equals($.model.route, page)) return $
+	return $.evolve({behind: []}).run(goBack($.model.behind, route => Equal.equals(route, page), page))
 }
 
 // What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.
-function listOf($: Step) {
+function listOf(model: Model, now: DateTime.Utc) {
 	return Option.exists(
-		Option.all({board: itineraryOf($), id: targetOf($.model.route)}),
+		Option.all({board: itineraryOf(model, now), id: targetOf(model.route)}),
 		found => Array.isReadonlyArrayNonEmpty(found.board.ahead) && travelled(found.board, found.id)
 	)
 		? past
 		: home
 }
 
-// To a page, through the history's own Back where it is the one before.
-function backTo($: Component.Step<Model, Message, never>, page: TripsRoute) {
-	if ($.model.goingBack) return $
-	return Option.exists(Array.last($.model.behind), before => Equal.equals(before, page))
-		? $.evolve({goingBack: true}).run(Command.asNoop(Router.Back.make({})))
-		: $.run(Command.asNoop(Router.replace(TripsRoute, page)))
-}
-
-// When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.
-function answeredAt(board: Model['board']) {
-	return pipe(
-		board,
-		Option.liftPredicate(AsyncResult.isSuccess),
-		Option.filter(isLive),
-		Option.map(Struct.get('timestamp'))
+// Whether a live board answered anew: it waits for its next change all the time, so only a new moment tells a new answer.
+function answeredAnew(before: Model['board'], after: Model['board']) {
+	return (
+		AsyncResult.isSuccess(after) &&
+		isLive(after) &&
+		!(AsyncResult.isSuccess(before) && isLive(before) && before.timestamp === after.timestamp)
 	)
-}
-
-function newlyAnswered(before: Model, after: Model) {
-	return Option.exists(answeredAt(after.board), at => !Option.contains(answeredAt(before.board), at))
 }
 
 // Pin one file when the activity opens. A download finishing beneath it must
@@ -190,7 +132,7 @@ function newlyAnswered(before: Model, after: Model) {
 function linkedTicket(model: Model, held: Model['held']) {
 	if (Option.isNone(ticketLinkOf(model.route))) return model.document
 	if (Equal.equals(held, model.held) && Option.isSome(model.document)) return model.document
-	return Option.flatMap(Option.all({board: shownBoard(model).snapshot, held, saved: model.savedDocuments}), found => {
+	return Option.flatMap(Option.all({board: boardOf(model), held, saved: model.savedDocuments}), found => {
 		const files = Array.filter(
 			found.board.documents,
 			doc => doc.rideId === found.held && doc.mime !== 'application/vnd.apple.pkpass'
@@ -204,55 +146,57 @@ function linkedTicket(model: Model, held: Model['held']) {
 	})
 }
 
-// The ride that stands large by itself; on its own page, one that just came in is told by that.
-function holding(model: Model, held: Model['held']) {
-	return {
-		arrived: Equal.equals(model.route, home)
-			? Array.filter(model.arrived, id => !Option.contains(held, id))
-			: model.arrived,
-		document: linkedTicket(model, held),
+// The ride that stands large by itself is chosen anew when rides came or went, when the person comes back and when the Live Activity's link comes or goes; never by the clock.
+function changed($: Step, now: DateTime.Utc, model: Partial<Model>, options: {readonly anew: boolean}) {
+	const next = {...$.model, ...model}
+	const held = options.anew
+		? Option.flatMap(itineraryOf(next, now), board =>
+				Option.match(ticketLinkOf(next.route), {
+					onNone: () => Option.map(board.next, Struct.get('id')),
+					onSome: id => activityRide(board, id)
+				})
+			)
+		: next.held
+	return $.set({
+		...next,
+		// On its own page, one that just came in is told by that.
+		arrived: Equal.equals(next.route, home)
+			? Array.filter(next.arrived, id => !Option.contains(held, id))
+			: next.arrived,
+		document: linkedTicket(next, held),
+		forceAhead: next.forceAhead && !options.anew,
 		held
-	}
+	})
 }
 
-// A board read, and the ride held with it where rides came or went, the first live answer replaced a saved copy, or the person is back.
-function withBoard($: Step, board: BoardRead) {
-	const next = $.evolve({
-		arrived: pipe(
-			Option.all({
-				after: Option.filter(AsyncResult.value(board), () => !isSavedRead(board)),
-				before: shownRides($.model)
-			}),
-			Option.map(found =>
-				pipe(
-					found.after.rides,
-					Array.map(Struct.get('id')),
-					Array.filter(id => !hasRide(found.before, id)),
-					Array.union($.model.arrived)
-				)
-			),
-			Option.getOrElse(() => $.model.arrived)
-		),
-		board
-	})
+// A board read, with the rides that came in and the ones deleted here that it no longer has. The ride that stands large is chosen anew where rides came or went, the first live answer replaced a saved copy, or the person is back.
+function withBoard($: Step, now: DateTime.Utc, board: Model['board']) {
+	const shown = caughtUp($.model, id => Option.exists(AsyncResult.value(board), found => hasRide(found.rides, id)))
+	const both = Option.all({after: idsOf({...$.model, board, shown}), before: idsOf($.model)})
+	const came = Array.flatMap(Option.toArray(both), rides => Array.difference(rides.after, rides.before))
+	const isSame =
+		Array.isReadonlyArrayEmpty(came) && Option.exists(both, rides => rides.after.length === rides.before.length)
 	// A connection that lived on has no answer to give, and what changes later moves nothing under the finger.
-	const answered =
-		newlyAnswered($.model, next.model) &&
-		Option.exists(next.model.returned, at =>
+	const isBack =
+		answeredAnew($.model.board, board) &&
+		Option.exists($.model.returned, at =>
 			pipe(at, DateTime.addDuration(RETURNING), DateTime.isGreaterThan(DateTime.nowUnsafe()))
 		)
-	const same = Option.exists(
-		Option.all({after: shownRides(next.model), before: shownRides($.model)}),
-		found =>
-			found.before.length === found.after.length && Array.every(found.before, ride => hasRide(found.after, ride.id))
+	const isLost = leadsNowhere(targetOf($.model.route), {after: board, before: $.model.board}, (found, id) =>
+		hasRide(found.rides, id)
 	)
-	const live = isSavedRead($.model.board) === isSavedRead(board)
-	if (same && live && !answered) return next
-	return next.evolve({
-		...holding(next.model, heldRide(next.model, $.props)),
-		forceAhead: false,
-		returned: Option.filter(next.model.returned, () => !answered)
-	})
+	return changed(
+		$,
+		now,
+		{
+			arrived: isSavedRead(board) ? $.model.arrived : Array.union(came, $.model.arrived),
+			board,
+			...(isLost && {failure: Option.some(Failure.make({cause: NOWHERE}))}),
+			...(isBack && {returned: Option.none()}),
+			shown
+		},
+		{anew: !isSame || isBack || isSavedRead($.model.board) !== isSavedRead(board)}
+	)
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -266,129 +210,93 @@ function showTicket($: Step, document: Model['document']) {
 	})
 }
 
-// The train a question is about, while the board has it.
-export function askedOf(model: Model) {
-	return Option.flatMap(Option.all({id: model.asking, rides: shownRides(model)}), asked =>
-		Array.findFirst(asked.rides, ride => ride.id === asked.id)
-	)
+// A ride goes at once, and the page it stood open on with it.
+function remove($: Step, now: DateTime.Utc, id: RideId) {
+	return Option.match(rideOf($.model, id), {
+		onNone: () => $,
+		onSome: ride => {
+			const list = listOf($.model, now)
+			const isOpen = Option.contains(targetOf($.model.route), id)
+			return changed(
+				isOpen ? backTo($, list) : $,
+				now,
+				{...begun($.model, id), ...(isOpen && {route: list})},
+				{anew: true}
+			).run(
+				Command.match(Delete.make({id}), {
+					onFailure: error =>
+						Message.Answered({
+							action: id,
+							failure: Failure.of(error, {app: 'Trips', title: `Couldn’t delete ${placeAndDay(ride)}`})
+						}),
+					onSuccess: () => Message.Answered({action: id, failure: Option.none()})
+				})
+			)
+		}
+	})
 }
 
 export const update = {
-	Account: ($, message) => {
-		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
-			return $.evolve({account: message.result})
-		}
-		return $.evolve({
-			account: message.result,
-			arrived: [],
-			asking: Option.none(),
-			document: Option.filter($.model.document, () => Option.isSome(ticketLinkOf($.model.route))),
-			// The board can answer before the account does, and may have found nothing at the link.
-			failure: Option.filter($.model.failure, () => Option.isNone(ownerOf($.model.account)))
-		})
-	},
+	Act: ($, message) => remove($, $.props.now, message.action),
+	// One that failed stands again, as any ride that comes.
+	Answered: ($, message) => changed($, $.props.now, answered($.model, message), {anew: Option.isSome(message.failure)}),
 	ArrivedSeen: $ => $.evolve({arrived: []}),
-	// Asked twice, as by a double press, it still goes back once.
-	Back: $ => backTo($, listOf($)),
-	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
+	Ask: ($, message) => $.evolve({asking: Option.some(message.action), failure: Option.none()}),
+	Back: $ => backTo($, listOf($.model, $.props.now)),
 	// A missing activity link must not fall through to the next ride on Home.
 	// An ordinary ride page goes back once a new answer lacks the ride.
 	Board: ($, message) => {
-		const next = withBoard($, message.result)
-		const board = message.result
-		const target = targetOf($.model.route)
-		const shown = leadsNowhere(target, {after: board, before: $.model.board}, (found, id) => hasRide(found.rides, id))
-			? next.evolve({failure: Option.some(Failure.make({cause: NOWHERE, title: Option.none()}))})
+		const next = withBoard($, $.props.now, message.result)
+		return answeredAnew($.model.board, message.result) &&
+			Option.isNone(ticketLinkOf($.model.route)) &&
+			Option.exists(targetOf($.model.route), id => Option.isNone(rideOf(next.model, id)))
+			? backTo(next, listOf($.model, $.props.now))
 			: next
-		return Option.isNone(ticketLinkOf($.model.route)) &&
-			AsyncResult.isSuccess(board) &&
-			newlyAnswered($.model, next.model) &&
-			Option.exists(target, id => !hasRide(board.value.rides, id))
-			? backTo(shown, listOf($))
-			: shown
 	},
-	ClosedFailure: $ => $.evolve({failure: Option.none()}),
 	// Back from the document to its leg.
 	ClosedTicket: $ => showTicket($, Option.none()),
-	Confirm: $ => {
-		const answered = $.evolve({asking: Option.none()})
-		return Option.match(askedOf($.model), {
-			onNone: () => answered,
-			onSome: ride => {
-				const name = placeAndDay(ride)
-				return answered.run(
-					Command.match(Delete.make({id: ride.id}), {
-						onFailure: error => Message.Deleted({error: Option.some(Cause.fail(error)), name}),
-						onSuccess: () => Message.Deleted({error: Option.none(), name})
-					})
-				)
-			}
-		})
-	},
-	DeleteLeg: ($, message) => $.evolve({asking: Option.some(message.id), failure: Option.none()}),
-	// The train stays until the board drops it, so one that failed is still there.
-	Deleted: ($, message) =>
-		Option.match(message.error, {
-			onNone: () => $.evolve({writes: Writes.after($.model.writes, 'success')}),
-			onSome: error =>
-				$.evolve({
-					failure: Option.some(
-						Failure.make({cause: writeProblem(error), title: Option.some(`Couldn’t delete ${message.name}`)})
-					),
-					writes: Writes.after($.model.writes, 'error')
-				})
-		}),
+	Confirm: $ => Option.match($.model.asking, {onNone: () => $, onSome: id => remove($, $.props.now, id)}),
+	DismissFailure: $ => $.evolve({failure: Option.none()}),
 	DismissQuestion: $ => $.evolve({asking: Option.none()}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
 	// Back to the trips to come as they were left, with the ride that stood open.
 	Looked: ($, message) => {
-		if (message.onlyPast) {
-			const next = $.evolve({forceAhead: !message.past})
-			return Equal.equals($.model.route, home) ? next : backTo(next, home)
-		}
+		if (message.onlyPast) return backTo($.evolve({forceAhead: !message.past}), home)
 		return message.past
 			? $.run(Command.asNoop(Router.push(TripsRoute, past)))
-			: backTo(
-					$,
-					pipe(
-						$.model.behind,
-						Array.findLast(page => !Equal.equals(page, past)),
-						Option.getOrElse(() => home)
-					)
-				)
+			: $.evolve({behind: []}).run(goBack($.model.behind, page => !Equal.equals(page, past), home))
 	},
 	OpenDocument: ($, message) =>
 		$.evolve({failure: Option.none()}).run(
-			Command.match(OpenDocument.make({id: message.id}), {
-				onFailure: error => Message.Reported({error: Cause.fail(error)}),
-				onSuccess: () => Component.noop
-			})
+			Command.map(OpenDocument.make({id: message.id}), failure => Message.WalletAnswered({failure}))
 		),
 	OpenedRide: ($, message) => {
 		const next = $.evolve({arrived: [], document: Option.none()})
 		// The next ride is home's own.
 		return Option.contains($.model.held, message.id) &&
-			!Option.exists(itineraryOf($), board => travelled(board, message.id))
+			!Option.exists(itineraryOf($.model, $.props.now), board => travelled(board, message.id))
 			? backTo(next, home)
 			: next.run(navigateTo($.model.route, dayRoute(message.id)))
 	},
-	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
-	Reported: ($, message) =>
-		$.evolve({failure: Option.some(Failure.make({cause: writeProblem(message.error), title: Option.none()}))}),
-	Reread: ($, message) => {
+	Place: ($, place) =>
+		changed(
+			$,
+			$.props.now,
+			{
+				...place,
+				...((Option.isSome(ticketLinkOf(place.route)) ||
+					!Equal.equals(targetOf($.model.route), targetOf(place.route))) && {document: Option.none()})
+			},
+			{anew: !Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(place.route))}
+		),
+	Returned: $ => {
 		const now = DateTime.nowUnsafe()
 		const step = $.evolve({woke: Option.some(now)})
-		if (!message.foreground) return step
 		return Option.match($.model.left, {
 			// Control Centre or a call came over the screen: nobody left it.
 			onNone: () => step,
 			onSome: left => {
-				const back = step.evolve({
-					...holding(step.model, heldRide(step.model, $.props)),
-					forceAhead: false,
-					left: Option.none(),
-					returned: Option.some(now)
-				})
+				const back = changed(step, now, {left: Option.none(), returned: Option.some(now)}, {anew: true})
 				// The Live Activity's link may be what brought them back.
 				return Option.isNone(ticketLinkOf($.model.route)) &&
 					pipe(left, DateTime.addDuration(GLANCED), DateTime.isLessThan(now))
@@ -397,28 +305,8 @@ export const update = {
 			}
 		})
 	},
-	Route: ($, message) => {
-		const next = $.evolve({
-			behind:
-				message.index > $.model.index
-					? Array.append($.model.behind, $.model.route)
-					: Array.dropRight($.model.behind, $.model.index - message.index),
-			// A link to nothing says so on the page it goes back to.
-			failure: Option.filter($.model.failure, failed => failed.cause === NOWHERE),
-			...((Option.isSome(ticketLinkOf(message.route)) ||
-				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
-			goingBack: false,
-			index: message.index,
-			route: message.route
-		})
-		const held = Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
-			? next.model.held
-			: heldRide(next.model, $.props)
-		return next.evolve(holding(next.model, held))
-	},
-	SavedDocuments: ($, message) => {
-		const next = $.evolve({savedDocuments: Option.some(HashSet.fromIterable(message.ids))})
-		return next.evolve({document: linkedTicket(next.model, next.model.held)})
-	},
-	Select: ($, message) => showTicket($, Option.some(message.id))
+	SavedDocuments: ($, message) =>
+		changed($, $.props.now, {savedDocuments: Option.some(HashSet.fromIterable(message.ids))}, {anew: false}),
+	Select: ($, message) => showTicket($, Option.some(message.id)),
+	WalletAnswered: ($, message) => $.evolve({failure: message.failure})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

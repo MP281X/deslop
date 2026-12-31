@@ -6,9 +6,8 @@ import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app.ts'
-import {layerTrips} from '#reads.ts'
+import {Handset, layerTrips} from '#reads.ts'
 
-import {Handset} from '#board/screen.ts'
 import {ticketCodes} from '#code/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
