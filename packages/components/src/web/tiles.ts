@@ -85,13 +85,6 @@ function stopAtOne(links: readonly HTMLElement[]) {
 	}
 }
 
-// What stands for a picture on its way goes once it draws.
-function drew(event: Event) {
-	if (event.target instanceof HTMLImageElement && event.target.nextElementSibling?.className === 'ui-tile-wait') {
-		event.target.setAttribute('data-drawn', '')
-	}
-}
-
 // The arrows, Home and End move through every tile, with one Tab stop. Sends the layout whenever the pane fits another number of columns, and until every tile is drawn.
 const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLElement) => {
 	// The tile that had focus last, whose neighbour takes it should it go.
@@ -314,7 +307,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		measure()
 		const resized = new ResizeObserver(measure)
 		resized.observe(node)
-		node.addEventListener('load', drew, {capture: true, passive: true})
 		node.addEventListener('keydown', onKeyDown)
 		document.addEventListener('focusin', focusIn)
 		node.addEventListener('focusout', unfocused)
@@ -324,7 +316,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			drawn.disconnect()
 			changed.disconnect()
 			resized.disconnect()
-			node.removeEventListener('load', drew, {capture: true})
 			node.removeEventListener('keydown', onKeyDown)
 			document.removeEventListener('focusin', focusIn)
 			node.removeEventListener('focusout', unfocused)

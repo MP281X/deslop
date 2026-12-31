@@ -186,11 +186,6 @@
 		object-position: 50% 25%;
 	}
 
-	/* Nothing of it before all of it, as the spinner stands there. */
-	.ui-tile-cover > img:not([data-drawn]) {
-		opacity: 0;
-	}
-
 	/* In the middle of what the slants leave of it. */
 	.ui-tile-cover > :is(.ui-tile-wait, .ui-tile-words) {
 		position: absolute;

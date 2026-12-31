@@ -40,6 +40,11 @@ html[data-design='house'] #root {
 	height: 100dvh;
 }
 
+/* Until `layerPictures` finds a picture whole it is not seen, so the browser never shows its broken mark. */
+html[data-design='house'] #root img:not([data-drawn]) {
+	opacity: 0;
+}
+
 /* One focus ring for every control: a half-clear grey, inside its box so neighbours never cover it. */
 :where(.ui-shell, .ui-lone, .ui-cinema, .ui-dialog, .ui-menu, .ui-toast, .ui-gallery, .ui-mcp) :focus-visible {
 	outline: 2px solid var(--focus);
