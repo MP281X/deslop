@@ -47,9 +47,9 @@
 			column-gap: 12px;
 
 			&:not([data-wide]) {
-				--head: 57px;
+				--head: 61px;
 
-				padding-top: 8px;
+				padding-top: 12px;
 				> .ui-mark {
 					align-self: start;
 					margin-top: -8px;

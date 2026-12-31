@@ -289,7 +289,7 @@ const FIELD_KEYS: typeof KEYS = {
 		)
 }
 
-const lastRow = MutableRef.make({at: -Infinity, blocked: false, href: '', side: '', width: 0, x: 0, y: 0})
+const lastRow = MutableRef.make({at: -Infinity, blocked: false, href: '', side: '', x: 0, y: 0})
 
 function sameSpot(event: MouseEvent, point: {readonly x: number; readonly y: number}) {
 	return Math.hypot(event.clientX - point.x, event.clientY - point.y) < 12
@@ -330,20 +330,19 @@ function onAnyPress(event: PointerEvent) {
 		blocked: outsideMenu(target),
 		href: rowHref(event),
 		side,
-		width: innerWidth,
 		x: event.clientX,
 		y: event.clientY
 	})
 }
 
-// A fold can move another row under a held finger. Touch browsers hit-test the synthetic click again, even with pointer capture.
+// A fold or live sort can move another row under a held finger. Touch browsers hit-test the synthetic click again, even with pointer capture.
 function finishPress(event: MouseEvent) {
 	const press = MutableRef.get(lastRow)
 	if (press.blocked && event.button === 0) {
 		swallow(event)
 		return
 	}
-	if (event.detail === 0 || !isPlainClick(event) || press.width === innerWidth || String.isEmpty(press.href)) return
+	if (event.detail === 0 || !isPlainClick(event) || String.isEmpty(press.href)) return
 	if (rowHref(event) === press.href) return
 	swallow(event)
 	if (event.type === 'click' && sameSpot(event, press)) Option.map(linkAt(new URL(press.href)), row => row.click())

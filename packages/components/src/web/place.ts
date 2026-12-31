@@ -53,14 +53,13 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			}
 			return node
 		})
-		const seat = {opened: top === 0 ? undefined : node.querySelector(OPENED)}
+		const seat = {follow: false, opened: top === 0 ? undefined : node.querySelector(OPENED)}
 		function showRow() {
 			// A direct address or newly opened box brings its row into sight.
 			const opened = node.querySelector(OPENED)
 			if (!node.checkVisibility({visibilityProperty: true})) return
-			if (opened !== seat.opened && !(Predicate.isUndefined(seat.opened) && opening.touched)) {
-				opened?.scrollIntoView({block: 'nearest'})
-			}
+			if (opened !== seat.opened) seat.follow = !(Predicate.isUndefined(seat.opened) && opening.touched)
+			if (seat.follow) opened?.scrollIntoView({block: 'nearest'})
 			seat.opened = opened
 		}
 		const resized = new ResizeObserver(() => {
@@ -82,6 +81,12 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			if (opening.touched && node.scrollTop !== opening.left) opening.on = false
 			// As far as a list still too short went is not where it was left.
 			if (node.checkVisibility() && !opening.on) {
+				// Rotation follows a selection still in sight, never one scrolled away from.
+				const row = seat.opened?.getBoundingClientRect()
+				if (Predicate.isNotUndefined(row) && node.checkVisibility({visibilityProperty: true})) {
+					const box = node.getBoundingClientRect()
+					seat.follow = row.bottom > box.top && row.top < box.bottom
+				}
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
 		}

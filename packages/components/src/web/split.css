@@ -169,7 +169,6 @@
 	flex-wrap: wrap;
 	justify-content: space-between;
 	gap: 0 12px;
-	margin-top: 8px;
 	color: var(--muted);
 	font: 400 0.75rem/1rem var(--font);
 
@@ -177,10 +176,8 @@
 		margin-inline-start: auto;
 	}
 
-	/* What happened stands on a line of its own right under the graph, within its ends however early or late it was. */
-	&:has(> [style]) {
-		padding-top: 1rem;
-	}
+	/* A release can fall in just one range. Keep its line across switches. */
+	padding-top: 1rem;
 	> [style] {
 		position: absolute;
 		top: 0;
