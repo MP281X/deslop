@@ -9,13 +9,15 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from architecture import build_architecture
 from geology import quarry
+from crowns import crown_mesh
+from vigil import flutes, vigil
 from parcel import Part, pack, scene
+
 import bpy
 from mathutils import Vector, noise
 
 UP = Vector((0.0, 1.0, 0.0))
-from crowns import crown_mesh
-from vigil import flutes, vigil
+
 
 def add_leaf_cloud(part, centre, radii, seed, sway, sides=6):
     points, normals, faces = crown_mesh(centre, Vector(radii), seed, sides)

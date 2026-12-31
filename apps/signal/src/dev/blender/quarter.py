@@ -14,7 +14,16 @@ x 2.8; awning 2.8 x 1 x 2.2. hearth 1.8 x 2.6 x .8; millstone 1.9 x
 1.3 x 1.9; table 2.2 x .85 x 1; shelf 2 x 2.1 x .45; barrels 1.5 x
 1.2 x 1.2; loom 1.8 x 2 x 1.2; bed 2.1 x .9 x 1.1; anvil 1.4 x 1.1
 x .9; sacks 1.3 x .9 x 1; basin 2.4 x 1.1 x 2.4; statue 1.2 x 3.1 x 1.2.
+
+Measured packed bounds, in 1/1024 of each nominal dimension:
+X and Z [-512,512], Y [0,1024] except as follows. Front Z maxima:
+wall_a 760, wall_b 847, door 840, arcade 792, window_a 868,
+window_b 813, loft_a and loft_b 875, ruin_a 820, ruin_b 850,
+span 565, rampart_b 623, rampart 658, parapet 917, gable 832, hearth 712.
+dormer X [-510,510] Y [0,1022]; hoist X [-410,410] Y [1,1024];
+barrels X [-512,498] Z [-478,455]; sacks Z [-471,481].
 """
+
 import sys
 from math import cos, sin, pi, tau
 from pathlib import Path
@@ -23,21 +32,21 @@ from random import Random
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mathutils import Vector
-from architecture import _poly, plain_box, relief_block, stone_tag
+from architecture import _poly, add_ivy_strand, chamfer_box, plain_box, relief_block, stone_tag
 from parcel import Part, pack
 
 parts = []
 rng = Random(534)
 
 
-def begin(name, w=2.8, h=3.4, d=.5, step=.17):
+def begin(name, w=2.8, h=3.4, d=0.5, step=0.17):
     global p
     p = Part(name, step=step)
     p.norm_scale = (w, h, d)
     parts.append(p)
 
 
-def face(tag, *points, tint=.93):
+def face(tag, *points, tint=0.93):
     _poly(p, list(map(Vector, points)), tag, tint=tint)
 
 
@@ -47,13 +56,13 @@ def box(tag, x, y, z, w, h, d, **kw):
 
 def strip(tag, a, b, width, depth=None):
     a, b = Vector(a), Vector(b)
-    axis = (b-a).normalized()
+    axis = (b - a).normalized()
     side = axis.cross(Vector((0, 0, 1)))
-    if side.length < .01:
+    if side.length < 0.01:
         side = Vector((1, 0, 0))
-    u = side.normalized() * (width/2)
-    v = axis.cross(u).normalized() * ((depth or width)/2)
-    sweep(tag, [a-u-v, a+u-v, a+u+v, a-u+v], b-a)
+    u = side.normalized() * (width / 2)
+    v = axis.cross(u).normalized() * ((depth or width) / 2)
+    sweep(tag, [a - u - v, a + u - v, a + u + v, a - u + v], b - a)
 
 
 def sweep(tag, points, delta, skip=()):
@@ -66,316 +75,688 @@ def sweep(tag, points, delta, skip=()):
         face(tag, *b)
     for i in range(len(a)):
         if i not in skip:
-            j = (i+1) % len(a)
+            j = (i + 1) % len(a)
             face(tag, a[i], a[j], b[j], b[i])
 
 
 def panel(tag, path, back, front, skip=()):
-    sweep(tag, [(x, y, back) for x, y in path], (0, 0, front-back), skip)
+    sweep(tag, [(x, y, back) for x, y in path], (0, 0, front - back), skip)
 
 
-def turn(tag, x, z, profile, n=8, phase=0):
+def turn(tag, x, z, profile, n=8, phase=0, cap=True):
     """Ring profile in (height, radius), bottom to top, then inward."""
+
     def ring(y, r):
-        return [(x+r*cos(tau*i/n+phase), y, z-r*sin(tau*i/n+phase)) for i in range(n)]
+        return [(x + r * cos(tau * i / n + phase), y, z - r * sin(tau * i / n + phase)) for i in range(n)]
+
     rows = [ring(*point) for point in profile]
     for a, b in zip(rows, rows[1:]):
         for i in range(n):
-            face(tag, a[i-1], a[i], b[i], b[i-1])
-    face(tag, *rows[-1])
+            face(tag, a[i - 1], a[i], b[i], b[i - 1])
+    if cap:
+        face(tag, *rows[-1])
 
 
 def dress(x, y, z, w, h, depth, tag=None):
-    relief_block(p, x, y, z, w, h, depth, tag or stone_tag(rng), .045, rng, .018)
+    relief_block(p, x, y, z, w, h, depth, tag or stone_tag(rng), 0.045, rng, 0.018)
 
 
-def opening(width, spring, rise, sill=0, half=1.4, height=3.4, depth=.25,
-            centre=0, stops=None, pointed=False, rim=.18, n=8):
+def ivy(x, y, z, length):
+    add_ivy_strand(p, Vector((x, y, z)), (0, -1, 0), (0, 0, 1), length, rng, 0.133, 0.16)
+
+
+def opening(
+    width,
+    spring,
+    rise,
+    sill=0,
+    half=1.4,
+    height=3.4,
+    depth=0.25,
+    centre=0,
+    stops=None,
+    pointed=False,
+    rim=0.18,
+    n=8,
+    cap=False,
+    ends=False,
+):
     """Arch cut through the entire bay. Spandrel strips meet at radial joints."""
-    r = width/2
+    r = width / 2
     back = -depth if stops is None else stops
     if stops is not None:
-        box(3, centre, height/2, (back-depth)/2, half*2, height, depth+back)
+        box(
+            3,
+            centre,
+            height / 2,
+            (back - depth) / 2,
+            half * 2,
+            height,
+            depth + back,
+            skip=("-y",) if ends else ("+x", "-x", "-y"),
+        )
     for s in (-1, 1):
-        a, b = sorted((centre+s*r, centre+s*half))
-        panel(2, [(a, 0), (b, 0), (b, height), (a, height)], back, depth,
-              (0, 2, 1 if s == 1 else 3))
-        dress(centre+s*(r+rim/2), spring-.075, depth, rim, .15, .12, 3)
+        a, b = sorted((centre + s * r, centre + s * half))
+        panel(
+            2,
+            [(a, 0), (b, 0), (b, height), (a, height)],
+            back,
+            depth,
+            (0, 3 if s == 1 else 1) + (() if ends else (1 if s == 1 else 3,)) + (() if cap else (2,)),
+        )
+        x = centre + s * r
+        u, v = (back, depth) if s == 1 else (depth, back)
+        face(2, (x, sill, u), (x, sill, v), (x, spring, v), (x, spring, u))
+        dress(centre + s * (r + rim / 2), spring - 0.075, depth, rim, 0.15, 0.12, 3)
     if sill:
-        panel(2, [(centre-r, 0), (centre+r, 0), (centre+r, sill), (centre-r, sill)], back, depth, (0, 1, 3))
+        panel(
+            2,
+            [(centre - r, 0), (centre + r, 0), (centre + r, sill), (centre - r, sill)],
+            back,
+            depth,
+            (0, 1, 3),
+        )
+
     def point(i, offset):
-        a = i*pi/n
-        return centre-(r+offset)*cos(a), spring+(rise+offset)*sin(a)**(1.7 if pointed else 1)
+        a = i * pi / n
+        return centre - (r + offset) * cos(a), spring + (rise + offset) * sin(a) ** (1.7 if pointed else 1)
+
     for i in range(n):
-        a, b = point(i, 0), point(i+1, 0)
-        panel(1, [a, b, (b[0], height), (a[0], height)], back, depth, (1, 2, 3))
-        t = rim * (1.23 if i == n//2 else rng.uniform(.86, 1))
-        panel(stone_tag(rng), [a, b, point(i+1, t), point(i, t)], depth,
-              depth+rng.uniform(.065, .135), ('back',))
+        a, b = point(i, 0), point(i + 1, 0)
+        panel(1, [a, b, (b[0], height), (a[0], height)], back, depth, (1, 3) if cap else (1, 2, 3))
+        t = rim * (1.23 if i == n // 2 else rng.uniform(0.86, 1))
+        panel(
+            stone_tag(rng),
+            [a, b, point(i + 1, t), point(i, t)],
+            depth,
+            depth + rng.uniform(0.065, 0.135),
+            ('back',),
+        )
+
+
+def jambs(radius, spring, band):
+    for sign in (-1, 1):
+        for y, h, w, d in [
+            (0.2, 0.4, band + 0.06, 0.13),
+            (0.46, 0.12, band + 0.04, 0.105),
+            ((spring + 0.37) / 2, spring - 0.67, band - 0.04, 0.075),
+            (spring - 0.23, 0.16, band, 0.11),
+        ]:
+            dress(sign * (radius + w / 2), y, 0.25, w, h, d, 3)
 
 
 def wall():
     begin('wall_a')
-    box(2, 0, 1.7, 0, 2.8, 3.4, .5)
-    for y, h, cuts in [(.21, .42, [-1.4, -.59, .66, 1.4]), (.57, .3, [-1.4, .16, 1.4]),
-                       (2.93, .26, [-1.4, -.85, .57, 1.4])]:
+    box(2, 0, 1.7, 0, 2.8, 3.4, 0.5, skip=("+x", "-x", "-y", "+y"))
+    for y, h, cuts in [
+        (0.21, 0.42, [-1.4, -0.59, 0.66, 1.4]),
+        (0.57, 0.3, [-1.4, 0.16, 1.4]),
+        (2.93, 0.26, [-1.4, -0.85, 0.57, 1.4]),
+    ]:
         for a, b in zip(cuts, cuts[1:]):
-            dress((a+b)/2, y, .25, b-a, h, rng.uniform(.05, .115))
+            dress((a + b) / 2, y, 0.25, b - a, h, rng.uniform(0.05, 0.115))
+    ivy(-0.63, 3.33, 0.212, 1.96)
+    ivy(-0.94, 3.28, 0.224, 0.98)
     begin('wall_b')
-    opening(1.46, 1.89, .78, .43, stops=-.12)
-    dress(0, .34, .25, 1.96, .18, .16)
+    opening(1.46, 1.89, 0.78, 0.43, stops=-0.12)
+    dress(0, 0.34, 0.25, 1.96, 0.18, 0.16)
+    for sign in (-1, 1):
+        dress(sign * 0.826, 1.12, 0.25, 0.19, 1.38, 0.094)
+        strip(3, (sign * 0.69, 0.51, -0.04), (sign * 0.22, 1.26, -0.04), 0.115, 0.15)
+    dress(0, 1.59, -0.12, 0.18, 1.87, 0.14, 3)
+    dress(0, 1.31, -0.12, 1.45, 0.17, 0.13, 3)
     begin('door')
-    opening(1.704, 2.604, .55, n=9)
+    opening(1.704, 2.604, 0.55, n=9)
+    jambs(0.852, 2.604, 0.29)
+    panel(3, [(-0.095, 3.159), (0.095, 3.159), (0.166, 3.4), (-0.166, 3.4)], 0.25, 0.41, ('back',))
+    ivy(-1.07, 3.34, 0.235, 1.05)
     begin('arcade')
-    opening(2.204, 2.904, .31, rim=.14, n=9)
+    opening(2.204, 2.904, 0.31, rim=0.14, n=9)
+    jambs(1.102, 2.904, 0.212)
     begin('window_a')
-    opening(.9, 2.05, .45, 1)
-    box(3, 0, 1.75, .1, .105, 1.5, .26)
-    dress(0, .91, .25, 1.41, .18, .17)
-    panel(7, [(.55, 1.06), (1.03, .97), (1.18, 2.27), (.7, 2.33)], .26, .344)
+    opening(0.9, 2.05, 0.45, 1)
+    box(3, 0, 1.75, 0.1, 0.105, 1.5, 0.26)
+    dress(0, 0.91, 0.25, 1.41, 0.18, 0.17)
+    panel(7, [(0.55, 1.06), (1.03, 0.97), (1.18, 2.27), (0.7, 2.33)], 0.26, 0.344)
     for y in (1.19, 2.06):
-        strip(14, (.48, y, .36), (1.05, y-.07, .36), .07, .04)
+        strip(14, (0.48, y, 0.36), (1.05, y - 0.07, 0.36), 0.07, 0.04)
+    strip(7, (0.62, 1.19, 0.35), (1.08, 2.06, 0.35), 0.094, 0.04)
+    dress(0, 2.55, 0.25, 0.28, 0.16, 0.152, 3)
     begin('window_b')
     for s in (-1, 1):
-        opening(.49, 2.03, .77, .87, .7, centre=.7*s, pointed=True, n=6, rim=.14)
-        dress(.7*s, .79, .25, .92, .16, .14)
+        opening(0.49, 2.03, 0.77, 0.87, 0.7, centre=0.7 * s, pointed=True, n=6, rim=0.14)
+        dress(0.7 * s, 0.79, 0.25, 0.92, 0.16, 0.14)
     for glazed in (True, False):
         begin('loft_a' if glazed else 'loft_b')
         if glazed:
             for s in (-1, 1):
-                box(21, s*.995, 1.7, 0, .81, 3.4, .5)
-            for y, h in ((.52, 1.04), (3, .8)):
-                box(21, 0, y, 0, 1.18, h, .5)
-            box(22, 0, 1.82, -.07, 1.18, 1.56, .04)
-            for x in (-.59, -.19, .19, .59):
-                box(7, x, 1.82, .13, .08, 1.56, .36)
-            box(6, 0, 2.09, .12, 1.18, .085, .33)
+                box(21, s * 0.995, 1.7, 0, 0.81, 3.4, 0.5, skip=("-y", "+y", "+x" if s == 1 else "-x"))
+            for y, h in ((0.52, 1.04), (3, 0.8)):
+                box(21, 0, y, 0, 1.18, h, 0.5, skip=("+x", "-x", "-y" if y < 1 else "+y"))
+            box(22, 0, 1.82, -0.07, 1.18, 1.56, 0.04)
+            for x in (-0.59, -0.19, 0.19, 0.59):
+                box(7, x, 1.82, 0.13, 0.08, 1.56, 0.36)
+            box(6, 0, 2.09, 0.12, 1.18, 0.085, 0.33)
         else:
-            box(21, 0, 1.7, 0, 2.8, 3.4, .5)
-        for y in (.16, 1.01, 2.65, 3.29):
-            box(6, 0, y, .3, 2.8, .2, .12)
+            box(21, 0, 1.7, 0, 2.8, 3.4, 0.5, skip=("+x", "-x", "-y", "+y"))
+            for x in (-0.32, 0, 0.32):
+                panel(
+                    6,
+                    [(x - 0.082, 0.42), (x + 0.082, 0.42), (x + 0.082, 0.68), (x, 0.79), (x - 0.082, 0.68)],
+                    0.25,
+                    0.285,
+                    ('back',),
+                )
+            strip(6, (-1.19, 2.59, 0.292), (0.97, 1.12, 0.292), 0.11, 0.105)
+            # A furled red guild mark on the blind bays; clear of the diagonal brace.
+            box(14, -0.738, 2.673, 0.383, 0.714, 0.055, 0.084)
+            pleats = [
+                (-1.01, 1.42, 0.383),
+                (-0.873, 1.57, 0.412),
+                (-0.69, 1.31, 0.381),
+                (-0.574, 1.48, 0.411),
+                (-0.50, 1.18, 0.39),
+            ]
+            for (a, y, z), (b, h, v) in zip(pleats, pleats[1:]):
+                face(12, (a, y, z), (b, h, v), (b, 2.657, v), (a, 2.657, z))
+                face(
+                    11,
+                    (a, 2.36, z + 0.004),
+                    (b, 2.36, v + 0.004),
+                    (b, 2.445, v + 0.004),
+                    (a, 2.445, z + 0.004),
+                )
+            face(11, (-0.78, 1.75, 0.419), (-0.64, 1.99, 0.419), (-0.78, 2.24, 0.419), (-0.91, 1.99, 0.419))
+        for y in (0.16, 1.01, 2.65, 3.29):
+            box(6, 0, y, 0.3, 2.8, 0.2, 0.12, skip=("+x", "-x", "-z"))
         for s in (-1, 1):
-            box(6, 1.28*s, 1.7, .31, .19, 3.4, .14)
-            dress(s*1.22, .29, .25, .36, .58, .17)
-            strip(7, (s*1.22, 1.09, .29), (s*(.65 if glazed else .06), 2.61, .29), .14, .09)
-    for name, tops in [('ruin_a', [3.4, 3.4, 2.61, 2.47, 1.52, 1.73, 1.2]),
-                       ('ruin_b', [1.32, 1.2, 1.87, 2.5, 2.32, 3.4, 3.26])]:
+            box(6, 1.28 * s, 1.7, 0.31, 0.19, 3.4, 0.14)
+            dress(s * 1.22, 0.25, 0.25, 0.36, 0.5, 0.17)
+            panel(
+                7,
+                [(s * 1.1, 0.48), (s * 1.31, 0.48), (s * 1.31, 0.96), (s * 0.68, 0.96)],
+                0.25,
+                0.397,
+                ('back',),
+            )
+            strip(7, (s * 1.22, 1.09, 0.29), (s * (0.65 if glazed else 0.06), 2.61, 0.29), 0.14, 0.09)
+    for name, tops in [
+        ('ruin_a', [3.4, 3.4, 2.61, 2.47, 1.52, 1.73, 1.2]),
+        ('ruin_b', [1.32, 1.2, 1.87, 2.5, 2.32, 3.4, 3.26]),
+    ]:
         begin(name)
+        ivy(-0.925 if name == 'ruin_a' else 0.94, 2.28, 0.241, 1.65)
         for i, (a, b) in enumerate(zip(tops, tops[1:])):
-            x = -1.4+i*2.8/6
-            panel(stone_tag(rng), [(x, 0), (x+2.8/6, 0), (x+2.8/6, b), (x, a)], -.25, .25, (0, 1, 3))
-            dress(x+.23, min(a,b)-.2, .25, .46, .38, rng.uniform(.06, .16))
+            x = -1.4 + i * 2.8 / 6
+            cap = [
+                (x, a),
+                (x + 0.16, a * 0.67 + b * 0.33 - 0.081),
+                (x + 0.31, a * 0.33 + b * 0.67 - 0.102),
+                (x + 2.8 / 6, b),
+            ]
+            for (u, m), (v, n) in zip(cap, cap[1:]):
+                panel(stone_tag(rng), [(u, 0), (v, 0), (v, n), (u, m)], -0.25, 0.25, (0, 1, 3))
+            dress(x + 0.23, min(a, b) - 0.2, 0.25, 0.46, 0.38, rng.uniform(0.06, 0.16))
 
 
 def pier(name, w, h, d, count):
     begin(name, w, h, d)
     for i in range(count):
-        y = h*i/count
-        r = w/2
-        z = d/2
-        b = rng.uniform(.04, .11)
-        sweep(stone_tag(rng), [(x, y, v) for x,v in [(-r+b,z),(r-b,z),(r,z-b),(r,-z+b),
-              (r-b,-z),(-r+b,-z),(-r,-z+b),(-r,z-b)]], (0,h/count,0),
-              ('back',) if i == count-1 else ('front','back'))
+        y = h * i / count
+        r, z = w / 2, d / 2
+        b = rng.uniform(0.035, 0.116)
+
+        # The same small chamfer at every bed; projecting corners vary by course.
+        def ring(level, cut):
+            return [
+                (x, level, v)
+                for x, v in [
+                    (-r + cut, z),
+                    (r - cut, z),
+                    (r, z - cut),
+                    (r, -z + cut),
+                    (r - cut, -z),
+                    (-r + cut, -z),
+                    (-r, -z + cut),
+                    (-r, z - cut),
+                ]
+            ]
+
+        a = ring(y, 0.076)
+        mid = ring(y + h / count * 0.77, b)
+        c = ring(y + h / count, 0.076)
+        tag = stone_tag(rng, i == 0)
+        for k in range(8):
+            face(tag, a[k - 1], a[k], mid[k], mid[k - 1])
+            face(tag, mid[k - 1], mid[k], c[k], c[k - 1], tint=0.82)
+        if i == count - 1:
+            face(tag, *c)
 
 
 wall()
-pier('quoin', .62, 3.4, .62, 8)
+pier('quoin', 0.62, 3.4, 0.62, 8)
 pier('pier', 1.7, 4.2, 3.2, 7)
-begin('span', 8.4, 4.2, 3.2, .28)
-opening(7.2, .61, 2.87, half=4.2, height=4.2, depth=1.6, rim=.45, n=15)
-box(3, 0, 4.08, 0, 8.4, .24, 3.2)
+begin('span', 8.4, 4.2, 3.2, 0.28)
+opening(7.2, 0.61, 2.87, half=4.2, height=3.96, depth=1.6, rim=0.38, n=15)
+box(3, 0, 4.08, 0, 8.4, 0.24, 3.2, skip=("-x", "+x", "-y"))
+for x in (-3.81, -2.16, -0.33, 1.48, 3.5):
+    dress(x, 3.82, 1.6, 0.4, 0.28, 0.16)
+for x in (-3.38, -3.02, 2.11):
+    ivy(x, 4.14, 1.59, rng.uniform(1, 1.65))
 begin('rampart_b', 2.8, 3.4, 1.2)
-opening(1.95, 1.94, .94, .22, depth=.6, stops=-.4)
-box(4, 0, 1.69, .1, .38, .31, 1)
-box(16, 0, 1.69, .61, .21, .18, .03)
-for name, h, d, count in [('rampart', 3.4, 1.2, 5), ('parapet', 1, .42, 2)]:
+opening(1.95, 1.94, 0.94, 0.22, depth=0.6, stops=-0.4, cap=True)
+box(4, 0, 1.69, 0.1, 0.38, 0.31, 1)
+box(16, 0, 1.69, 0.61, 0.21, 0.18, 0.03)
+for name, h, d, count in [('rampart', 3.4, 1.2, 5), ('parapet', 1, 0.42, 2)]:
     begin(name, 2.8, h, d)
-    box(2, 0, h/2, 0, 2.8, h, d)
+    box(2, 0, h / 2, 0, 2.8, h, d, skip=("-x", "+x", "-y"))
     for i in range(count):
-        k = rng.uniform(-.75, .75)
-        for a,b in [(-1.4,k), (k,1.4)]:
-            dress((a+b)/2, (i+.5)*(h-.22)/count, d/2, b-a, (h-.22)/count, .13-.016*i)
-    dress(0, h-.11, d/2, 2.8, .22, .17)
-begin('rail', 2.8, 1.05, .14, .09)
-for y in (.19,.99):
-    box(14, 0, y, 0, 2.8, .12, .14)
+        k = rng.uniform(-0.75, 0.75)
+        for a, b in [(-1.4, k), (k, 1.4)]:
+            dress(
+                (a + b) / 2,
+                (i + 0.5) * (h - 0.22) / count,
+                d / 2,
+                b - a,
+                (h - 0.22) / count,
+                0.13 - 0.016 * i,
+            )
+    for a, b in [(-1.4, -0.54), (-0.54, 0.87), (0.87, 1.4)]:
+        dress((a + b) / 2, h - 0.11, d / 2, b - a, 0.22, rng.uniform(0.134, 0.168))
+    if name == 'rampart':
+        ivy(0.88, 3.39, 0.616, 1.43)
+begin('rail', 2.8, 1.05, 0.14, 0.09)
+for y in (0.19, 0.99):
+    box(14, 0, y, 0, 2.8, 0.12, 0.14)
 for i in range(9):
-    box(14, (i-4)*.337, .48, 0, .08 if i%4==0 else .045, .96, .08)
-begin('slab', 2.8, .34, 2.8)
-for x in (-1.12,0,1.12):
-    box(6, x, .085, 0, .22, .17, 2.8)
+    box(14, (i - 4) * 0.337, 0.48, 0, 0.08 if i % 4 == 0 else 0.045, 0.96, 0.08)
+for x in (-0.85, 0.85):
+    for sign in (-1, 1):
+        strip(14, (x, 0.3, 0), (x + 0.14 * sign, 0.56, 0), 0.046)
+        strip(14, (x + 0.14 * sign, 0.56, 0), (x, 0.82, 0), 0.046)
+begin('slab', 2.8, 0.34, 2.8)
+for x in (-1.12, 0, 1.12):
+    box(6, x, 0.085, 0, 0.22, 0.17, 2.8)
 for i in range(3):
-    key = rng.uniform(-.63, .63)
-    for a,b in [(-1.4,key), (key,1.4)]:
-        box(stone_tag(rng), (a+b)/2, .255, (i-1)*2.8/3, b-a, .17, 2.8/3)
-for name,w,d in [('flight',2.4,3.2), ('steps',1.3,2.8)]:
-    begin(name,w,1.7,d,.12)
+    key = rng.uniform(-0.63, 0.63)
+    for a, b in [(-1.4, key), (key, 1.4)]:
+        z = (i - 1) * 2.8 / 3
+        tag = stone_tag(rng)
+        face(
+            tag,
+            (a, 0.17, z - 2.8 / 6),
+            (b, 0.17, z - 2.8 / 6),
+            (b, 0.17, z + 2.8 / 6),
+            (a, 0.17, z + 2.8 / 6),
+        )
+        # Eroded corners around a level walking face.
+        half = 2.8 / 6
+        base = [(a, 0.17, z + half), (b, 0.17, z + half), (b, 0.17, z - half), (a, 0.17, z - half)]
+        high = [
+            (x + rng.uniform(0.016, 0.052) * sx, 0.34, v + rng.uniform(0.014, 0.037) * sz)
+            for (x, y, v), (sx, sz) in zip(base, [(1, -1), (-1, -1), (-1, 1), (1, 1)])
+        ]
+        face(tag, *high)
+        for j in range(4):
+            face(tag, base[j - 1], base[j], high[j], high[j - 1], tint=0.74)
+for name, w, d in [('flight', 2.4, 3.2), ('steps', 1.3, 2.8)]:
+    begin(name, w, 1.7, d, 0.12)
     for i in range(10):
-        y = (i+1)*.17
-        z = d*(.5-i/10)
-        sweep(2 if name=='flight' else 7, [(-w/2,a,b) for a,b in
-              [(0,z),(0,z-d/10),(y,z-d/10),(y,z-.039),(y-.026,z)]], (w,0,0), (0,))
+        y = (i + 1) * 0.17
+        z = d * (0.5 - i / 10)
+        tag = stone_tag(rng) if name == 'flight' else 7
+        bevel = rng.uniform(0.021, 0.048)
+        sweep(
+            tag,
+            [
+                (-w / 2, a, b)
+                for a, b in [(0, z), (0, z - d / 10), (y, z - d / 10), (y, z - bevel), (y - 0.026, z)]
+            ],
+            (w, 0, 0),
+            (0, 4) if i == 9 else (0, 1, 4),
+        )
+        face(tag, (-w / 2, y - 0.17, z), (w / 2, y - 0.17, z), (w / 2, y - 0.026, z), (-w / 2, y - 0.026, z))
 
-begin('gable', 8.4, 4.2, .5)
+begin('gable', 8.4, 4.2, 0.5)
 for s in (-1, 1):
-    a,b = sorted((s*.78, s*4.2))
-    panel(21, [(a,0), (b,0), (s*.78,3.42)], -.25,.25, (0,))
-    strip(6, (s*4, .075, .31), (0,4.04,.31), .19, .12)
-    strip(7, (s*2.35,.04,.3), (s*2.35,1.71,.3), .16, .1)
-panel(21, [(-.78,0), (.78,0), (.78,1.04), (-.78,1.04)], -.25,.25,(0,1,2,3))
-panel(21, [(-.78,2.6), (.78,2.6), (.78,3.42), (0,4.2), (-.78,3.42)], -.25,.25,(0,1,4))
+    a, b = sorted((s * 0.78, s * 4.2))
+    panel(21, [(a, 0), (b, 0), (s * 0.78, 3.42)], -0.25, 0.25, (0,))
+    strip(6, (s * 4, 0.075, 0.31), (0, 4.04, 0.31), 0.19, 0.12)
+    strip(7, (s * 2.35, 0.04, 0.3), (s * 2.35, 1.71, 0.3), 0.16, 0.1)
+panel(21, [(-0.78, 0), (0.78, 0), (0.78, 1.04), (-0.78, 1.04)], -0.25, 0.25, (0, 1, 2, 3))
+panel(21, [(-0.78, 2.6), (0.78, 2.6), (0.78, 3.42), (0, 4.2), (-0.78, 3.42)], -0.25, 0.25, (0, 1, 4))
 for i in range(12):
+
     def eye(k, r):
-        a = (k+.5)*tau/12
-        scale = r or .78/max(abs(cos(a)),abs(sin(a)))
-        return scale*cos(a), 1.82+scale*sin(a)
-    for r,t,z,tag in [(.42,None,.25,21),(.42,.61,.38,3)]:
-        panel(tag, [eye(i,r),eye(i,t),eye(i+1,t),eye(i+1,r)], -.25 if not t else .25,z,
-              (0,1,2) if not t else (0,2,'back'))
+        a = (k + 0.5) * tau / 12
+        scale = r or 0.78 / max(abs(cos(a)), abs(sin(a)))
+        return scale * cos(a), 1.82 + scale * sin(a)
+
+    for r, t, z, tag in [(0.42, None, 0.25, 21), (0.42, 0.61, 0.38, 3)]:
+        panel(
+            tag,
+            [eye(i, r), eye(i, t), eye(i + 1, t), eye(i + 1, r)],
+            -0.25 if not t else 0.25,
+            z,
+            (0, 1, 2) if not t else (0, 2, 'back'),
+        )
+box(6, 0, 0.142, 0.314, 8.4, 0.284, 0.128, skip=("-x", "+x", "-z"))
+for sign in (-1, 1):
+    for a, b, w in [
+        ((0.23, 0.25), (1.82, 2.15), 0.17),
+        ((1.22, 0.19), (1.22, 2.78), 0.16),
+        ((2.29, 0.2), (3.19, 0.91), 0.125),
+        ((0.08, 2.52), (0.91, 3.1), 0.124),
+    ]:
+        strip(6, (a[0] * sign, a[1], 0.316), (b[0] * sign, b[1], 0.316), w, 0.125)
+    for i in range(3):
+        dress(sign * (0.85 + 0.22 * i), 0.32, 0.256, 0.2, 0.44, 0.144, 7)
+strip(6, (0, 2.37, 0.317), (0, 4.04, 0.317), 0.19, 0.14)
+strip(7, (0, 0.22, 0.316), (0, 1.26, 0.316), 0.15, 0.121)
+for angle in (0, pi / 3, 2 * pi / 3):
+    dx, dy = 0.43 * cos(angle), 0.43 * sin(angle)
+    strip(14, (-dx, 1.82 - dy, 0.04), (dx, 1.82 + dy, 0.04), 0.049, 0.069)
+ivy(-2.51, 1.41, 0.23, 1.14)
 for name in ('roof', 'roof_broken'):
-    begin(name, 2.8, 4.2, 4.7, .23)
-    def slope(a,b,u,v,tag,low,high):
-        def pt(t,h):
-            return a, t*3.86-.12*sin(pi*t)+h, 2.35-4.7*t
-        sweep(tag, [pt(u,low),pt(u,high),pt(v,high),pt(v,low)], (b-a,0,0))
+    begin(name, 2.8, 4.2, 4.7, 0.23)
+
+    def slope(a, b, u, v, tag, low, high):
+        def pt(t, h):
+            return a, t * 3.86 - 0.12 * sin(pi * t) + h, 2.35 - 4.7 * t
+
+        skip = []
+        if u > 0 and (tag == 6 or name == 'roof' or u not in (2 / 6, 3 / 6, 4 / 6, 5 / 6)):
+            skip.append(0)
+        if v < 1 and (tag == 6 or name == 'roof' or v not in (2 / 6, 3 / 6, 4 / 6, 5 / 6)):
+            skip.append(2)
+        if tag == 6 and (name == 'roof' or not 2 / 6 <= u < 5 / 6):
+            skip.append(1)
+        sweep(tag, [pt(u, low), pt(u, high), pt(v, high), pt(v, low)], (b - a, 0, 0), skip)
+
     for i in range(6):
-        u,v = i/6,(i+1)/6
-        if name=='roof_broken' and i in (2,3,4):
-            slope(-1.4,-.66+.09*i,u,v,20,.12,.34)
-            slope(1.09-.12*i,1.4,u,v,20,.12,.34)
+        u, v = i / 6, (i + 1) / 6
+        if name == 'roof_broken' and i in (2, 3, 4):
+            slope(-1.4, -0.66 + 0.09 * i, u, v, 20, 0.12, 0.34)
+            slope(1.09 - 0.12 * i, 1.4, u, v, 20, 0.12, 0.34)
         else:
-            slope(-1.4,1.4,u,v,20,.12,.34)
-        for x in (-1.13,-.25,.67):
-            slope(x-.08,x+.08,u,v,6,0,.12)
-    box(7, 0, .1, 2.28, 2.8,.2,.14)
+            slope(-1.4, 1.4, u, v, 20, 0.12, 0.34)
+        for x in (-1.13, -0.25, 0.67):
+            slope(x - 0.08, x + 0.08, u, v, 6, 0, 0.12)
+    box(7, 0, 0.1, 2.28, 2.8, 0.2, 0.14, skip=("-x", "+x"))
+    for i in range(7):
+        a = -1.4 + i * 0.4
+        panel(
+            20,
+            [(a, 0.3), (a + 0.36, 0.3), (a + 0.4, 0.329), (a + 0.4, 0.39), (a, 0.4)],
+            2.185,
+            2.35,
+            ('back',),
+        )
 
 
 def spire(width, base, height):
-    r = width/2
+    r = width / 2
     rings = []
-    for h,k,dx in [(0,1,0),(.07,.82,0),(.58,.34,.1),(.89,.042,.28)]:
-        rings.append([(x*r*k+dx,base+h*height,z*r*k) for x,z in [(-1,1),(1,1),(1,-1),(-1,-1)]])
-    for a,b in zip(rings,rings[1:]):
+    for h, k, dx in [(0, 1, 0), (0.07, 0.82, 0), (0.58, 0.34, 0.1), (0.89, 0.042, 0.28)]:
+        rings.append(
+            [(x * r * k + dx, base + h * height, z * r * k) for x, z in [(-1, 1), (1, 1), (1, -1), (-1, -1)]]
+        )
+    for a, b in zip(rings, rings[1:]):
         for i in range(4):
-            face(20,a[i-1],a[i],b[i],b[i-1])
-    face(6,*reversed(rings[0]))
-    turn(14,.28,0,[(base+height*h,k) for h,k in [(.88,.16),(.92,.09),(.94,.15),(1,.013)]])
+            face(20, a[i - 1], a[i], b[i], b[i - 1])
+            if a != rings[0]:
+                strip(14, a[i], b[i], 0.076)
+    for i in range(4):
+        # Slashed edge to the low, flared skirt.
+        a, b = map(Vector, (rings[0][i - 1], rings[0][i]))
+        for j in range(5):
+            u, v = a.lerp(b, j / 5), a.lerp(b, (j + 1) / 5)
+            tip = u.lerp(v, rng.uniform(0.18, 0.69))
+            tip.y += rng.uniform(0.06, 0.17)
+            face(6, u, v, tip)
+    face(6, *reversed(rings[0]))
+    face(20, *rings[-1])
+    turn(
+        14,
+        0.28,
+        0,
+        [(base + height * h, k) for h, k in [(0.88, 0.16), (0.92, 0.09), (0.94, 0.15), (1, 0.013)]],
+    )
 
 
-begin('hip',6,5.5,6)
-spire(6,0,5.5)
-begin('crown',5.6,7.5,5.6,.24)
-box(3,0,.2,0,5.6,.4,5.6)
-for s in (-1,1):
-    for t in (-1,1):
-        for y,h,w in [(.56,.32,1.95),(1.96,2.48,1.57),(3.36,.32,1.95)]:
-            box(2,s*1.825,y,t*1.825,w,h,w)
-box(6,0,3.62,0,5.4,.2,5.4)
-spire(5.6,3.72,3.78)
-begin('dormer',1.8,2,1.8)
-box(21,0,.56,-.1,1.56,1.12,1.6)
-panel(21,[(-.78,1.12),(.78,1.12),(0,1.88)],-.9,.7)
-for s in (-1,1):
-    strip(20,(s*.84,1.09,0),(0,1.94,0),.16,1.8)
-    box(6,s*.56,.6,.77,.13,1.2,.14)
-box(22,0,.62,.72,1,.95,.04)
-box(7,0,.62,.8,.08,1,.14)
-begin('chimney',.9,2.6,.9)
-for y,h,w in [(1.08,2.16,.69),(2.21,.1,.84),(2.34,.16,.74),(2.51,.18,.9)]:
-    box(2,0,y,0,w,h,w)
-begin('wheel',1.1,5.2,5.2,.19)
+begin('hip', 6, 5.5, 6)
+spire(6, 0, 5.5)
+begin('crown', 5.6, 7.5, 5.6, 0.24)
+box(3, 0, 0.2, 0, 5.6, 0.4, 5.6)
+for s in (-1, 1):
+    for t in (-1, 1):
+        for y, h, w in [(0.56, 0.32, 1.94), (1.965, 2.49, 1.27), (3.365, 0.31, 1.94)]:
+            box(
+                2,
+                s * 1.825,
+                y,
+                t * 1.825,
+                w,
+                h,
+                w,
+                skip=("-y",) if y < 1 else (("+y",) if y > 3 else ("-y", "+y")),
+            )
+        for x, z in [(s * 2.52, t * 1.21), (s * 1.21, t * 2.52)]:
+            turn(3, x, z, [(0.72, 0.21), (2.93, 0.155), (3.21, 0.26)], 6, cap=False)
+        box(4, s * 2.16, 1.965, t * 2.16, 1.04, 2.49, 1.04, skip=("-y", "+y"))
+# Bronze bell lip above the crossing.
+turn(14, 0, 0, [(3.24, 0.68), (3.33, 0.49), (3.52, 0.41)], 10, cap=False)
+box(6, 0, 3.62, 0, 5.4, 0.2, 5.4)
+spire(5.6, 3.72, 3.78)
+begin('dormer', 1.8, 2, 1.8)
+box(21, 0, 0.56, -0.1, 1.56, 1.12, 1.6)
+panel(21, [(-0.78, 1.12), (0.78, 1.12), (0, 1.88)], -0.9, 0.7)
+for s in (-1, 1):
+    strip(20, (s * 0.84, 1.09, 0), (0, 1.94, 0), 0.16, 1.8)
+    box(6, s * 0.56, 0.6, 0.77, 0.13, 1.2, 0.14)
+box(22, 0, 0.62, 0.72, 1, 0.95, 0.04)
+box(7, 0, 0.62, 0.8, 0.08, 1, 0.14)
+box(7, 0, 1.21, 0.785, 1.55, 0.12, 0.15)
+box(6, 0, 0.108, 0.8, 1.58, 0.216, 0.2)
+box(7, 0, 0.864, 0.815, 1, 0.07, 0.095)
+for sign in (-1, 1):
+    strip(6, (sign * 0.61, 1.16, 0.802), (0, 1.8, 0.802), 0.086, 0.164)
+begin('chimney', 0.9, 2.6, 0.9)
+for y, h, w in [(1.08, 2.16, 0.69), (2.21, 0.1, 0.84), (2.34, 0.16, 0.74)]:
+    box(2, 0, y, 0, w, h, w, skip=("-y",))
+for j in range(4):
+    dress((-1) ** j * 0.142, 1.87 - j * 0.25, 0.345, 0.317, 0.188, 0.07)
+
+for sign in (-1, 1):
+    box(3, sign * 0.358, 2.51, 0, 0.184, 0.18, 0.9)
+    box(3, 0, 2.51, sign * 0.358, 0.532, 0.18, 0.184, skip=("-x", "+x"))
+box(16, 0, 2.432, 0, 0.532, 0.024, 0.532)
+begin('wheel', 1.1, 5.2, 5.2, 0.19)
 for i in range(16):
-    def radial(r,angle):
-        return 2.6+r*sin(angle),r*cos(angle)
-    a = tau*i/16
-    for x,w,r,R,b in [(-.55,1.1,2.04,2.6,.023),(-.42,.14,1.91,2.23,pi/16),(.28,.14,1.91,2.23,pi/16)]:
-        sweep(7 if w>1 else 6,[(x,*radial(k,t)) for k,t in [(r,a-b),(r,a+b),(R,a+b),(R,a-b)]],(w,0,0))
-    if i%2==0:
-        sweep(6,[(-.32,*radial(k,a+s*b)) for k,b,s in [(.12,.32,-1),(.12,.32,1),(2,.04,1),(2,.04,-1)]],(.64,0,0))
-box(14,0,2.6,0,1.1,.48,.48)
-begin('hoist',.5,1.7,2.8)
-box(6,0,1.55,0,.32,.3,2.8)
-strip(7,(0,.57,-1.3),(0,1.49,.47),.24)
-for z in (-1.18,.44,1.17):
-    box(14,0,1.5,z,.4,.4,.12)
-for a,b in zip([(1.17,1.42),(1.17,.29),(1,.05),(.78,.16)],[(1.17,.29),(1,.05),(.78,.16),(.77,.33)]):
-    strip(14,(0,a[1],a[0]),(0,b[1],b[0]),.084)
-begin('awning',2.8,1,2.2)
-for i in range(12):
-    x = -1.4+i*2.8/12
-    a = [(x,y,z) for y,z in [(1,-1.1),(.58,-.16),(.41,1.04),(rng.uniform(0,.29),1.1)]]
-    for u,v in zip(a,a[1:]):
-        face(11 if i%4==0 else 12,u,v,(x+2.8/12,*v[1:]),(x+2.8/12,*u[1:]))
-for x in (-1.31,1.31):
-    strip(6,(x,.87,-1.03),(x,.33,1.02),.09)
-box(6,0,.34,1,2.8,.11,.11)
-begin('hearth',1.8,2.6,.8)
-opening(1.14,.86,.46,half=.9,height=1.6,depth=.4,stops=-.24,n=7)
-box(16,0,.45,-.22,1.14,.9,.04)
-box(3,0,1.66,0,1.8,.12,.8)
-box(2,0,2.16,-.1,1,.88,.6,taper_top=.68)
-for x in (-.29,0,.29):
-    turn(23,x,0,[(0,.16),(.15,.12),(.25,.03)],5)
-begin('millstone',1.9,1.3,1.9)
-for y in (0,.48):
-    turn(2,0,0,[(y,.89),(y+.04,.95),(y+.38,.95),(y+.43,.9)],12)
-turn(6,0,0,[(.43,.16),(1.3,.16)])
-box(14,.36,1.15,0,1,.1,.12)
-begin('table',2.2,.85,1)
-for x in (-.83,.83):
-    for z in (-.34,.34):
-        box(6,x,.37,z,.15,.74,.15)
-    box(7,x,.29,0,.13,.14,.93)
-box(6,0,.29,0,1.7,.1,.14)
+
+    def radial(r, angle):
+        return 2.6 + r * sin(angle), r * cos(angle)
+
+    a = tau * i / 16
+    for x, w, r, R, b in [
+        (-0.55, 1.1, 2.04, 2.6, 0.023),
+        (-0.42, 0.14, 1.91, 2.23, pi / 16),
+        (0.28, 0.14, 1.91, 2.23, pi / 16),
+    ]:
+        sweep(
+            7 if w > 1 else 6,
+            [(x, *radial(k, t)) for k, t in [(r, a - b), (r, a + b), (R, a + b), (R, a - b)]],
+            (w, 0, 0),
+            () if w > 1 else (1, 3),
+        )
+    if i % 2 == 0:
+        sweep(
+            6,
+            [
+                (-0.32, *radial(k, a + s * b))
+                for k, b, s in [(0.12, 0.32, -1), (0.12, 0.32, 1), (2, 0.04, 1), (2, 0.04, -1)]
+            ],
+            (0.64, 0, 0),
+        )
+for x, w, r in [(-0.55, 1.1, 0.29), (-0.39, 0.78, 0.62)]:
+    sweep(14 if w > 1 else 7, [(x, *radial(r, -i * tau / 10)) for i in range(10)], (w, 0, 0))
+begin('hoist', 0.5, 1.7, 2.8)
+box(6, 0, 1.55, 0, 0.32, 0.3, 2.8)
+strip(7, (0, 0.57, -1.3), (0, 1.49, 0.47), 0.24)
+for z in (-1.18, 0.44, 1.17):
+    box(14, 0, 1.5, z, 0.4, 0.4, 0.12)
+# Irons alternate face-on and edge-on down the drop.
+for i in range(6):
+    y = 1.325 - i * 0.186
+    for side in (-1, 1):
+        a, b = (0.066 * side, 0) if i % 2 else (0, 0.066 * side)
+        strip(14, (a, y - 0.095, 1.17 + b), (a, y + 0.095, 1.17 + b), 0.036)
+    strip(14, (-abs(a), y - 0.094, 1.17 - abs(b)), (abs(a), y - 0.094, 1.17 + abs(b)), 0.042)
+hook = [(1.17, 0.302), (1.13, 0.124), (0.978, 0.034), (0.835, 0.091), (0.783, 0.259)]
+for a, b in zip(hook, hook[1:]):
+    strip(14, (0, a[1], a[0]), (0, b[1], b[0]), 0.071)
+begin('awning', 2.8, 1, 2.2)
+
+
+def fold(i):
+    x = -1.4 + i * 2.8 / 18
+    lift = 0.045 * cos(i * 2.7)
+    return [
+        (x, 1, -1.1),
+        (x, 0.692 + lift, -0.47),
+        (x, 0.478 + lift, 0.36),
+        (x, 0.415 + lift, 1.04),
+        (x, 0 if i == 14 else rng.uniform(0.055, 0.302), 1.1),
+    ]
+
+
+a = fold(0)
+for i in range(18):
+    b = fold(i + 1)
+    for j in range(4):
+        if j == 3 and i in (4, 15):
+            continue
+        face(11 if i % 6 == 0 else 12, a[j], a[j + 1], b[j + 1], b[j])
+    a = b
+for x in (-1.31, 1.31):
+    strip(6, (x, 0.87, -1.03), (x, 0.33, 1.02), 0.09)
+box(6, 0, 0.34, 1, 2.8, 0.11, 0.11)
+begin('hearth', 1.8, 2.6, 0.8)
+opening(1.14, 0.86, 0.46, half=0.9, height=1.6, depth=0.4, stops=-0.24, n=7, ends=True)
+box(16, 0, 0.45, -0.22, 1.14, 0.9, 0.04)
+box(3, 0, 1.66, 0, 1.8, 0.12, 0.8)
+box(2, 0, 2.16, 0, 1.48, 0.88, 0.78, taper_top=0.47)
+for x in (-0.68, 0.68):
+    dress(x, 1.38, 0.4, 0.24, 0.31, 0.149, 3)
+for sign in (-1, 1):
+    strip(6, (-0.47, 0.085, sign * 0.146), (0.47, 0.153, -sign * 0.146), 0.144)
+box(14, 0, 0.22, 0.337, 1.14, 0.083, 0.086)
+# Short coals behind a grate, with a split tongue drawn up into the hood.
+for x in (-0.43, -0.19, 0.07, 0.29, 0.45):
+    strip(14, (x, 0.051, 0.348), (x, 0.345, 0.33), 0.045)
+for i in range(7):
+    x = -0.42 + i * 0.14
+    y = rng.uniform(0.15, 0.31)
+    strip(23, (x, y, 0.193), (x + 0.11, y + 0.039, 0.175), 0.068)
+for x, height in [(-0.31, 0.448), (-0.157, 0.62), (-0.02, 0.52), (0.145, 0.735), (0.238, 0.392)]:
+    z = rng.uniform(-0.04, 0.127)
+    face(23, (x - 0.113, 0.17, z), (x + 0.082, 0.189, z), (x + 0.133, 0.329, z), (x - 0.075, 0.392, z))
+    face(
+        23,
+        (x - 0.075, 0.392, z),
+        (x + 0.133, 0.329, z),
+        (x + 0.039, height - 0.062, z),
+        (x - 0.084, height, z),
+    )
+begin('millstone', 1.9, 1.3, 1.9)
+for y in (0, 0.48):
+    turn(2, 0, 0, [(y, 0.89), (y + 0.04, 0.95), (y + 0.38, 0.95), (y + 0.43, 0.9)], 12)
+turn(6, 0, 0, [(0.43, 0.16), (1.3, 0.16)])
+box(14, 0.36, 1.15, 0, 1, 0.1, 0.12)
+begin('table', 2.2, 0.85, 1)
+for x in (-0.83, 0.83):
+    for z in (-0.34, 0.34):
+        box(6, x, 0.37, z, 0.15, 0.74, 0.15)
+    box(7, x, 0.29, 0, 0.13, 0.14, 0.93)
+box(6, 0, 0.29, 0, 1.7, 0.1, 0.14)
 for i in range(3):
-    box(7,0,.795,(i-1)/3,2.2,.11,.33)
-begin('shelf',2,2.1,.45)
-for s in (-1,1):
-    box(6,s*.94,1.05,0,.12,2.1,.45)
+    chamfer_box(p, 0, 0.795, (i - 1) / 3, 2.2, 0.11, 1 / 3, 7, bevel=0.014, skip=("-y",))
+begin('shelf', 2, 2.1, 0.45)
+for s in (-1, 1):
+    box(6, s * 0.94, 1.05, 0, 0.12, 2.1, 0.45)
 for i in range(5):
-    box(7,0,.06+.5*i,0,1.76,.08,.44)
-for x,y in [(-.62,.1),(-.24,.1),(.52,1.1),(.21,1.1),(-.63,1.6)]:
-    turn(3,x,0,[(y,.1),(y+.21,.16),(y+.3,.07),(y+.36,.08)],6)
-begin('barrels',1.5,1.2,1.2)
-for x,z,h,r in [(-.35,-.18,1.2,.4),(.38,.2,.92,.35)]:
-    turn(7,x,z,[(0,r*.8),(h*.5,r),(h,r*.8)],10)
-    for a in (.16,.8):
-        turn(14,x,z,[(h*a,r*.93),(h*a+.06,r*.93)],10)
-begin('loom',1.8,2,1.2)
-for s in (-1,1):
-    box(6,s*.79,1,0,.15,2,.17)
-    box(6,s*.79,.09,0,.22,.18,1.2)
-for y in (.39,1.9):
-    box(7,0,y,0,1.8,.15,.19)
+    box(7, 0, 0.06 + 0.5 * i, 0, 1.76, 0.08, 0.44)
+for x, y in [(-0.62, 0.1), (-0.24, 0.1), (0.52, 1.1), (0.21, 1.1), (-0.63, 1.6)]:
+    turn(3 if y < 1 else 7, x, 0, [(y, 0.1), (y + 0.21, 0.16), (y + 0.3, 0.07), (y + 0.36, 0.08)], 5)
+for i in range(5):
+    box(6 if i % 2 else 12, 0.21 + i * 0.108, 0.735, 0, 0.1, 0.266, 0.246)
+begin('barrels', 1.5, 1.2, 1.2)
+for x, z, h, r in [(-0.35, -0.18, 1.2, 0.4), (0.38, 0.2, 0.92, 0.35)]:
+    turn(7, x, z, [(0, r * 0.8), (h * 0.5, r), (h, r * 0.8)], 10)
+    for a in (0.16, 0.8):
+        turn(14, x, z, [(h * a, r * 0.93), (h * a + 0.06, r * 0.93)], 10, cap=False)
+begin('loom', 1.8, 2, 1.2)
+for s in (-1, 1):
+    box(6, s * 0.79, 1, 0, 0.15, 2, 0.17)
+    box(6, s * 0.79, 0.09, 0, 0.22, 0.18, 1.2)
+for y in (0.39, 1.9):
+    box(7, 0, y, 0, 1.8, 0.15, 0.19)
 for i in range(10):
-    box(11,(i-4.5)*.13,1.48,0,.018,.82,.02)
-box(12,0,.73,0,1.3,.75,.06)
-box(7,0,1.08,.06,1.54,.08,.1)
-begin('bed',2.1,.9,1.1)
-for s in (-1,1):
-    box(6,s*.98,.3,0,.14,.6,1.1)
-box(6,0,.34,0,1.82,.16,1.03)
-box(11,0,.51,0,1.82,.18,1)
-box(12,.3,.6,0,1.2,.13,1.08)
-box(21,-.64,.75,0,.47,.3,.8,taper_top=.74)
-begin('anvil',1.4,1.1,.9)
-turn(6,0,0,[(0,.45),(.61,.39)],9)
-box(14,0,.74,0,.76,.26,.45,taper_top=.52)
-panel(14,[(-.67,.88),(-.25,.86),(.25,.86),(.7,1.06),(.7,1.1),(-.7,1.1)],-.21,.21)
-begin('sacks',1.3,.9,1)
-for x,z,h in [(-.32,-.13,.9),(.32,.14,.68)]:
-    turn(11,x,z,[(0,.22),(.19,.33),(h*.64,.31),(h*.86,.068),(h,.13)],8)
-begin('basin',2.4,1.1,2.4)
-turn(3,0,0,[(0,.81),(.16,.86),(.31,.58),(.52,.58),(.91,1.2),(1.1,1.2),(1.1,1),(.7,.57)],12)
-begin('statue',1.2,3.1,1.2)
-turn(4,0,0,[(0,.6),(.37,.6),(.48,.51)],8)
-turn(2,0,0,[(.48,.5),(1.65,.31),(2.22,.47),(2.47,.22)],9)
-turn(3,0,0,[(2.4,.25),(2.91,.32),(3.1,.13)],7)
-for s in (-1,1):
-    strip(2,(s*.41,2.27,0),(s*.39,1.83,.22),.29)
-    strip(3,(s*.39,1.83,.22),(s*.07,1.94,.44),.23)
-box(3,0,1.28,.47,.14,1.6,.14)
-box(3,0,1.77,.47,.65,.1,.14)
+    box(11, (i - 4.5) * 0.13, 1.48, 0, 0.018, 0.82, 0.02)
+box(12, 0, 0.73, 0, 1.3, 0.75, 0.06)
+box(7, 0, 1.08, 0.06, 1.54, 0.08, 0.1)
+begin('bed', 2.1, 0.9, 1.1)
+for s in (-1, 1):
+    box(6, s * 0.98, 0.3, 0, 0.14, 0.6, 1.1)
+box(6, 0, 0.34, 0, 1.82, 0.16, 1.03)
+box(11, 0, 0.51, 0, 1.82, 0.18, 1)
+box(12, 0.3, 0.6, 0, 1.2, 0.13, 1.08)
+chamfer_box(p, -0.64, 0.75, 0, 0.47, 0.3, 0.8, 21, bevel=0.097, taper_top=0.74)
+for z in (-0.5, 0.5):
+    box(12, 0.3, 0.479, z, 1.2, 0.25, 0.08)
+    box(11, -0.19, 0.556, z, 0.068, 0.236, 0.093)
+box(11, -0.19, 0.67, 0, 0.068, 0.016, 1.08)
+begin('anvil', 1.4, 1.1, 0.9)
+turn(6, 0, 0, [(0, 0.45), (0.61, 0.39)], 12)
+turn(14, 0, 0, [(0.44, 0.419), (0.52, 0.419)], 12, cap=False)
+box(14, 0, 0.74, 0, 0.76, 0.26, 0.45, taper_top=0.52)
+panel(14, [(-0.67, 0.88), (-0.25, 0.86), (0.25, 0.86), (0.7, 1.06), (0.7, 1.1), (-0.7, 1.1)], -0.21, 0.21)
+begin('sacks', 1.3, 0.9, 1)
+for x, z, h in [(-0.32, -0.13, 0.9), (0.32, 0.14, 0.68)]:
+    turn(11, x, z, [(0, 0.22), (0.19, 0.33), (h * 0.64, 0.31), (h * 0.86, 0.068), (h, 0.13)], 8)
+    turn(6, x, z, [(h * 0.83, 0.115), (h * 0.89, 0.093)], 8, cap=False)
+begin('basin', 2.4, 1.1, 2.4)
+turn(
+    3,
+    0,
+    0,
+    [(0, 0.81), (0.16, 0.86), (0.31, 0.58), (0.52, 0.58), (0.91, 1.2), (1.1, 1.2), (1.1, 1), (0.7, 0.57)],
+    12,
+)
+turn(2, 0, 0, [(0.256, 0.72), (0.32, 0.68), (0.42, 0.695)], 12, cap=False)
+begin('statue', 1.2, 3.1, 1.2)
+turn(4, 0, 0, [(0, 0.6), (0.37, 0.6), (0.48, 0.51)], 8)
+turn(2, 0, 0, [(0.48, 0.5), (1.65, 0.31), (2.22, 0.47), (2.47, 0.22)], 9)
+turn(3, 0, 0, [(2.4, 0.25), (2.91, 0.32), (3.1, 0.13)], 7)
+panel(4, [(-0.19, 2.84), (-0.126, 2.56), (0.048, 2.45), (0.19, 2.84)], 0.18, 0.311)
+panel(2, [(-0.295, 2.78), (0, 2.916), (0.295, 2.78), (0, 3.062)], 0.13, 0.359)
+for side in (-1, 1):
+    panel(3, [(side * 0.08, 0.5), (side * 0.46, 0.5), (side * 0.29, 1.31), (side * 0.11, 1.71)], 0.09, 0.361)
+    strip(4, (side * 0.38, 2.31, 0.11), (side * 0.104, 2.01, 0.31), 0.142)
+for s in (-1, 1):
+    strip(2, (s * 0.41, 2.27, 0), (s * 0.39, 1.83, 0.22), 0.29)
+    strip(3, (s * 0.39, 1.83, 0.22), (s * 0.07, 1.94, 0.44), 0.23)
+box(3, 0, 1.28, 0.47, 0.14, 1.6, 0.14)
+box(3, 0, 1.77, 0.47, 0.65, 0.1, 0.14)
+
+for part in parts:
+    w, h, d = part.norm_scale
+    assert len(part.verts) <= 1500, part.name
+    for x, back, y in part.verts:
+        assert (
+            abs(x) <= w / 2 + 0.0001
+            and -0.0001 <= y <= h + 0.0001
+            and -d / 2 - 0.0001 <= -back <= d / 2 + 0.18
+        ), (part.name, x, y, -back)
 
 pack('quarter', parts)
