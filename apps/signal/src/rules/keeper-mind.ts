@@ -2,7 +2,7 @@
 import {Array, Number, Option, Predicate} from 'effect'
 
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {keeperContact, keeperStep} from './keeper-strikes.ts'
+import {isFront, keeperContact, keeperStep} from './keeper-strikes.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, wrap} from './math.ts'
 import {Mind} from './mind.ts'
@@ -48,7 +48,8 @@ export class KeeperMind extends Mind<KeeperWays> {
 			this.engage()
 			return
 		}
-		if (act.def.power <= 0 || act.t >= act.def.track || act.name === 'breakwater' || act.name === 'close') return
+		if (isFront(act.def)) act.contact = keeperContact(act.def, this.me.range)
+		if (act.def.power <= 0 || act.t >= act.def.track || isFront(act.def)) return
 		this.me.faceTo(this.me.toward)
 		if (act.t < act.def.lunge.from) this.me.act.reach = keeperStep(act.def, this.me.range)
 	}

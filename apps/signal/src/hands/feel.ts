@@ -11,8 +11,9 @@ export const feel = {
 		arm: {least: 0.25, length: 5.5, over: 1, shortest: 2.45, tight: 1.25, tilt: 32},
 		// How much of the springs reduced motion leaves.
 		calm: 0.2,
-		// The eye comes in at once and goes out again only after a while in the clear.
-		clear: {in: 12, out: 2.7, wait: 0.3},
+		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, and from
+		// behind something that hides him.
+		clear: {hidden: 30, in: 12, most: 7, out: 2.7, wait: 0.3},
 		// He lands: how hard a fall pushes the eye down, and how far it goes.
 		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
 		// How fast a fall gets faster, as far as the eye looks ahead.
@@ -30,7 +31,9 @@ export const feel = {
 		// The first picture stands nearer to him and beside his shoulder until he has walked away from the start.
 		// Its pitch is in radians.
 		opening: {aside: 0.235, closer: 1.56, from: 0.4, pitch: -0.027, to: 5.5},
-		pitch: {down: 40, rest: 11, up: -14},
+		// `keeps` is the share of the picture under its middle he does not sink below. If he would, it looks `after` him so
+		// fast, and `most` so far down.
+		pitch: {after: 18, down: 40, keeps: 0.36, most: 62, rest: 11, up: -14},
 		// Metres it falls back when he runs and flies.
 		pull: {flies: 0.55, rate: 5, runs: 0.35},
 		// How fast all of that wears off once he is locked on.
@@ -100,8 +103,9 @@ export const feel = {
 		// Somebody tall: degrees his life stroke stays off the edge of the picture, metres the eye goes back for each he is
 		// taller, from which height on, and at most.
 		tall: {back: 0.55, edge: 4, from: 2.6, most: 1.5},
-		// Degrees it looks down on somebody close, and metres from there to where it no longer does.
-		tilt: {close: 12, far: 9, near: 1, rate: 6},
+		// Degrees it looks down on somebody close, and metres from there to where it no longer does. So many more on who goes
+		// low.
+		tilt: {close: 12, far: 9, low: 12, near: 1, rate: 6},
 		// Points from an enemy's chest-to-head segment within which a tap locks on.
 		touch: 64,
 		turn: 4.4

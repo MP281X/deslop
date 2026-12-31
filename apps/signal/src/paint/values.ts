@@ -67,7 +67,7 @@ const BODIES: Record<KindName, BodyEffects> = {
 	doorman: {...PLAIN, burns: true, shatters: true, span: blade(-1.4, 1.4)},
 	first: {...PLAIN, span: blade(0.55, 1.5)},
 	half: {...PLAIN, span: blade(-0.5, 0.46)},
-	hero: {...PLAIN, span: blade(0.25, 1.42)},
+	hero: {...PLAIN, span: blade(0.25, 1.42), track: Option.some({claws: 0, long: 0.13, wide: 0.05})},
 	sentinel: {
 		...PLAIN,
 		drips: true,
@@ -545,8 +545,9 @@ export const VALUES = {
 		beats: BEATS,
 		claw: {apart: 0.055, long: 0.11, width: 0.014},
 		far: 24,
-		lasts: 3.4,
+		lasts: 9,
 		lift: 0.08,
+		many: 64,
 		// Dragged, a print is so much longer and its claws are too.
 		rake: {fore: 4.2, hind: 3.2},
 		up: 0.02,

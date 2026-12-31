@@ -25,7 +25,7 @@ import {Sunlight} from './sunlight.ts'
 import type {Look} from './sunlight.ts'
 import {Tear} from './tear.ts'
 
-import {f32} from '#rules/math.ts'
+import {f32, smooth} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 import {timed} from '#stage/phases.ts'
 import {Step} from '#stage/steps.ts'
@@ -61,6 +61,8 @@ export type RenderStateOptions = {
 
 // Who plays here, and how his picture is held.
 export type Hold = {
+	// Metres over the ground.
+	readonly alt: number
 	readonly calm: boolean
 	readonly hero: readonly [x: number, y: number, z: number, cloak: number]
 	readonly punch: number
@@ -254,6 +256,7 @@ export class Engine {
 		frame.screen.set([page.width, page.height])
 		frame.style.set([paint.style ?? 1])
 		frame.hero.set([x, y, z])
+		frame.aloft.set([smooth(options.state.alt, 1.6, 3)])
 		frame.cloak.set([cloak])
 		frame.fight.set(paint.fight ?? [0, 0])
 		frame.cage.set(paint.cage ?? NO_CAGE)

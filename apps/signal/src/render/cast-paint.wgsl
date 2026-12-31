@@ -31,7 +31,7 @@ fn projection()->mat4x4f{
   let side=select(1.,.58,cloth==3u);
   lit=dye*side;mid=(dye*vec3f(.81,.8,.82))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
  }
- return Seen(projection()*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
+ return Seen(projection()*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally)|select(0u,0x40000000u,bones[row+6u].w>0.),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
 }
 struct Tone{lit:vec3f,mid:vec3f,dark:vec3f}
 // The light itself: three flat blues with ragged borders that climb, bright where one looks into the middle.
@@ -105,7 +105,9 @@ fn painted(i:Seen,a:vec4f)->vec4f{
  let hollow=m==3u||m==12u||m==18u;
  let shadow=1.-smoothstep(.11,.58,dot(c,vec3f(.24,.62,.14)));
  let pool=lamplight(i.w,n);
- let graphite=(1.-saturate(pool))*saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
+ let full=saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
+ // A dark animal is cut in lines, not filled: it never becomes one black shape behind who fights it.
+ let graphite=(1.-saturate(pool))*select(full,.27+.58*shade,(i.k.x&0x40000000u)!=0u);
  let pigment=c*.96+vec3f(.044,.018,.009)+(cageLight(i.w,n)+gold*pool)*(t.mid*.85+.03);
  // By night the sky draws a broken pale edge along whoever would melt into the grass.
  let moon=smoothstep(.35,.8,frame.night)*(1.-saturate(pool))*smoothstep(.52,.70,1.-abs(dot(n,v))+.22*n.y+grit.r*.30+tone*.3);

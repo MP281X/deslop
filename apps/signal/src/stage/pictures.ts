@@ -247,8 +247,9 @@ export class Pictures {
 			? Array.filter(this.unseen.events, event => Array.contains(LASTING, event.n))
 			: this.unseen.events
 		const slot = Option.match(moment.player, {onNone: Function.constant(0), onSome: one => one.me.slot})
+		const hero = heroOf(moment.standing)
 		const cloak = pipe(
-			heroOf(moment.standing),
+			hero,
 			Option.flatMap(one => dyesOf(one.colour)),
 			Option.getOrUndefined
 		)
@@ -257,6 +258,7 @@ export class Pictures {
 			picture: () => this.figures(moment, cam, {events, slot}),
 			sky: moment.focus.sky,
 			state: {
+				alt: Option.match(hero, {onNone: Function.constant(0), onSome: one => one.body.alt}),
 				calm: this.on.calm.matches,
 				hero: [moment.focus.x, moment.focus.y, moment.focus.z, cloak?.main ?? 0],
 				punch: this.accent.punch(events, slot, moment.now),

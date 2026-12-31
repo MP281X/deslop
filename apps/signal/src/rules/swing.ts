@@ -7,7 +7,7 @@ import {SENTINEL} from './builds.ts'
 import type {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {atFront} from './keeper-strikes.ts'
+import {atFront, isFront} from './keeper-strikes.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
 import {Cut, Way} from './solid.ts'
@@ -66,7 +66,7 @@ export class Swing {
 
 	step(others: readonly Fighter[]) {
 		const act: Act = this.me.act
-		if (this.me.carved && (act.name === 'breakwater' || act.name === 'close')) {
+		if (isFront(act.def)) {
 			this.me.fast = 0
 			this.front(act, others)
 			return

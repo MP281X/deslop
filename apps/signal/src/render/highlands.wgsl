@@ -85,7 +85,8 @@ fn highPoint(i:Plot,isWater:bool)->CountryVertex{
 
 fn shadowAt(w:vec3f,n:vec3f)->f32{
  if(distance(w,frame.eye)>52.){return 0.;}
- return 1.-sunlight(w,n);
+ // A wall the light only grazes lies in its own shade, instead of in rows of teeth where the shadow map gives out.
+ return 1.-sunlight(w,n)*select(1.,smoothstep(.01,.13,dot(n,frame.sun)),abs(n.y)<.4);
 }
 fn daylightAt(w:vec3f,n:vec3f)->f32{
  return 1.-max(saturate(.49-dot(n,frame.sun)*.72),shadowAt(w,n)*.72);
@@ -111,8 +112,8 @@ fn hewn(w:vec3f,n:vec3f,m:f32,shade:f32,width:f32)->Sheet{
   let dx=length(fwidth(p));
   if(dx<.16){
    let b=abs(fract(seam.x+.31*smoothN(p*.74)+.056*sin(bed*4.))-.5);
-   let groove=(1.-smoothstep(.0,.015+dx*1.42,a))*smoothstep(.38,.72,paperNoise(p*vec2f(1.7,4.)));
-   let split=(1.-smoothstep(.0,.006+dx*.53,b))*smoothstep(.37,.63,smoothN(p*1.73));
+   let groove=(1.-smoothstep(.007,.017+dx*1.42,a))*smoothstep(.38,.62,paperNoise(p*vec2f(.7,2.3)));
+   let split=(1.-smoothstep(.002,.006+dx*.53,b))*smoothstep(.37,.63,smoothN(p*1.73));
    let chip=mix(.13+.45*smoothstep(.35,.76,smoothN(.57*p)),.82,rock);
    detail=max(detail,max(groove,split)*chip*(1.-smoothstep(.036,.16,dx)));
   }
@@ -153,7 +154,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
   let jointEdge=wedge.a-.43+.19*ledge+.081*chip.b;
   let plane=abs(ledge)+.12*abs(split);
   let width=min(.12,.008+d*.00091);
-  let crack=1.-smoothstep(.0,width,min(abs(split),abs(jointEdge)));
+  let crack=1.-smoothstep(width*.35,width*.85,min(abs(split),abs(jointEdge)));
   let seam=1.-smoothstep(.012,.026+width,plane);
   let run=smoothstep(.15,.64,fracture.r+.29*splinter.g);
   let lip=(1.-smoothstep(.01,.17,abs(ledge-.11)))*run;
@@ -166,7 +167,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
  }
  // Snow collects on upward faces, never as an altitude fill.
  let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,shelf+.49*(mass.a-.5));
- return dyed(sketch(w,n,shade*(1.-.49*snow),CRAG,joint*(1.-.84*snow),1.),vec4f(snow,mineral,near,0.));
+ return dyed(sketch(w,n,shade*(1.-.49*snow),CRAG,joint*(1.-snow),1.),vec4f(snow,mineral,near,0.));
 }
 @fragment fn hillside(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;

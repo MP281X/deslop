@@ -50,6 +50,8 @@ export class Camera {
 	private tight = 0
 	// Seconds since he fought somebody.
 	private since = 9
+	// Radians it looks further down after him.
+	private after = 0
 	// Metres the eye is further off for who is tall.
 	private tall = 0
 	private readonly nearest = new Vec()
@@ -117,12 +119,14 @@ export class Camera {
 		this.view.fov = feel.camera.fov.rest * RAD + this.swing.fov + 20 * clamp((1.22 - this.view.aspect) * 1.9) * RAD
 
 		const pitch = this.aim(hero, dt, {reset})
+		const state = {dt, reset}
 		this.foresee(hero)
-		this.reach(dt, {reset})
+		this.reach(hero, dt, {reset})
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.whole)
 		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
 		const down = pitch + this.close * feel.camera.arm.tilt * RAD
-		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -down)
+		this.under(hero, down, state)
+		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -down - this.after)
 		this.protect(hero, dt, {reset})
 		this.sight.step(target, dt)
 	}
@@ -197,6 +201,15 @@ export class Camera {
 		return clamp((feel.camera.arm.shortest - this.arm) / (feel.camera.arm.shortest - feel.camera.arm.least)) ** 2
 	}
 
+	// Over a ledge he falls out of the picture at once: it looks after him as far down as it has to.
+	private under(hero: Framed, down: number, state: {readonly dt: number; readonly reset: boolean}) {
+		const eye: Vec = this.view.eye
+		const chest: Vec = hero.rig.chest.at
+		const angle = Math.atan2(eye.y - chest.y, Math.hypot(chest.x - eye.x, chest.z - eye.z))
+		const by = smaller(angle - feel.camera.pitch.keeps * this.view.fov, feel.camera.pitch.most * RAD) - down
+		this.after += (larger(0, by) - this.after) * (state.reset ? 1 : share(state.dt, feel.camera.pitch.after))
+	}
+
 	// Exact solution of a critically damped spring, vertical only.
 	private lift(level: number, dt: number, state: {readonly reset: boolean}) {
 		if (state.reset) {
@@ -236,13 +249,14 @@ export class Camera {
 
 	// A hillside can force us closer than a wall. Start braking for
 	// it at the same speed, before the lens reaches the ground.
-	private reach(dt: number, state: {readonly reset: boolean}) {
+	private reach(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const room = this.whole * this.room.reach(this.delta, this.next, dt)
 		// With a wall right behind him nothing keeps it from going in, or it would stay in the wall.
 		const wall = clamp(this.room.stop * this.whole, feel.camera.arm.least, this.shortest)
 		const shortest = smaller(this.room.shortest, lerp(this.shortest, wall, smooth(this.tight, 0.6, 1)))
 		const reach = larger(shortest, room)
-		const limit = smaller(0.12, dt * 7)
+		// What already hides him is passed at once, what only comes near him is not worth a jolt.
+		const limit = dt * (this.sight.covered(hero) ? feel.camera.clear.hidden : feel.camera.clear.most)
 		if (state.reset) {
 			this.clear = 0
 			this.arm = reach

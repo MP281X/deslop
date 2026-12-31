@@ -7,13 +7,14 @@
 @group(0) @binding(4) var corePCF:sampler_comparison;
 
 fn flatFace(w:vec3f)->vec3f{return normalize(cross(dpdy(w),dpdx(w)));}
-// 0 in the open to 1 on the lines from the eye to him and to who he fights, short of them: leaves make way there.
+// 0 in the open to 1 on the lines from the eye to him and to who he fights, short of them: leaves make way there. Up in a
+// crown so does all of it that is round him on this side, or it would be all there is to see.
 fn between(w:vec3f)->f32{
  let me=frame.hero+vec3f(0.,1.05,0.);var on=0.;
  for(var j=0;j<2;j++){
   let d=me+vec3f(frame.fight.x,.25,frame.fight.y)*f32(j)-frame.eye;let far=length(d);
-  let t=dot(w-frame.eye,d)/far;
-  on=max(on,(1.-smoothstep(.7,1.35,length(w-frame.eye-d*t/far)))*(1.-smoothstep(far-.5,far-.1,t)));
+  let t=dot(w-frame.eye,d)/far;let wide=select(0.,frame.aloft*far*.62,j==0);
+  on=max(on,(1.-smoothstep(.7+wide*.7,1.35+wide,length(w-frame.eye-d*t/far)))*(1.-smoothstep(far-.5,far-.1,t)));
  }
  return on;
 }

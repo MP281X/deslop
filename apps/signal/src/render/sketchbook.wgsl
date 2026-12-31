@@ -70,21 +70,34 @@ fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
  let second=cutLine(again,.06+.09*sway.b);
  return max(first*lifts*smoothstep(.42,.51,shade),second*halts*smoothstep(.61,.69,shade));
 }
-fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f,up:f32)->f32{
+// What the wind draws on snow: long strokes that lift off and start again, close together in the lee of a drift. They lie
+// still in the world, so that a distance can be judged on an empty field.
+fn windInk(p:vec2f)->f32{
+ let along=dot(p,vec2f(.84,.54));let across=dot(p,vec2f(-.54,.84));
+ let bend=noise4(p*.19)-.5;
+ let row=across*.83+1.7*bend.r;let lee=across*2.9+3.1*bend.r;
+ let long=noise4(vec2f(along*.57,floor(row)*7.91)).g;
+ let short=noise4(vec2f(along*.74,floor(lee)*5.37)).r;
+ let drift=smoothstep(.55,.67,noise4(p*.16+31.).b);
+ return max(cutLine(row,.017*smoothstep(.55,.78,long))*smoothstep(.57,.61,long),cutLine(lee,.036*smoothstep(.45,.75,short))*smoothstep(.47,.54,short)*drift);
+}
+fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up:f32)->f32{
  let level=log2(clamp(d*.43,.125,1.))+log2(clamp(d*.168,1.,32.));
  let uv=q*exp2(-floor(level));
  // Leave pockets of paper between the leaves, and separate the dark
  // underside of the timber bridge from the cliff behind it.
  let leaf=m==NEEDLE||m==LEAF;
  let lift=select(select(0.,.109,m==WETROCK||m==TIMBER),.19,leaf);
- let tone=shade+.13*grit.b+.08*grit.r-lift;
+ // Stone is a few rough lines and whole shapes of shade: its tone changes by the hand, never by the grain.
+ let rock=(m>=ASHLAR&&m<=WETROCK)||m==CRAG;
+ let tone=select(shade+.13*grit.b+.08*grit.r,shade+.19*broad.b+.03*grit.r,rock)-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
  var density=hatch(uv,tone,grit.g);
  if(fract(level)>.56){density=mix(density,hatch(uv*.5,tone,grit.g),smoothstep(.56,1.,fract(level)));}
  let core=select(.919,.784,leaf);
- density=max(density,smoothstep(core-.018,core+.018,tone+.063*grit.a));
+ density=max(density,select(smoothstep(core-.018,core+.018,tone+.063*grit.a),smoothstep(.99,1.03,tone+.34*broad.a+.035*grit.a),rock));
  if(m>=TURF&&m<=GRASS){
-  density*=smoothstep(-.02,.16,grit.r);
+  density*=select(smoothstep(-.02,.16,grit.r),1.,rock);
   // Strata break sloped banks, never a horizontal meadow or court.
   let terrace=cutLine(point.y*1.27+.056*grit.g,.037)*step(.15,grit.g)*(1.-smoothstep(.72,.93,abs(up)));
   density=max(density,terrace);
@@ -142,7 +155,8 @@ fn glance(sheet:Sheet,w:vec3f)->vec3f{
  let paint=pigmentOf(Dab(m,sheet.detail.r,n.y,.8*grain.r,grain),unpack4x8unorm(sheet.dye),w);
  return gouache(paint.rgb,1.-paint.a,w)+sheet.colour.rgb;
 }
-const EMBER=vec3f(201.,56.,34.)/255.;
+// No red: that is only ever a blow to get out of.
+const EMBER=vec3f(217.,154.,58.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
  let p=i.uv;
@@ -196,7 +210,8 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    }else if(m==FALLS){
     amount=smoothstep(.37,.68,info.b);
    }else{
-    amount=max(amount,engraving(q,m,d,sh,dry,pt,normal.y));
+    amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y));
+    if(m==CRAG){amount=max(amount,windInk(pt.xz)*smoothstep(.5,.8,colour.r));}
    }
    let black=smoothstep(.22,.62,amount);
    drawing=mix(PAPER,GRAPHITE,black);

@@ -76,8 +76,10 @@ export class Tracking {
 		this.turnBy(gap * smooth(Math.abs(gap), feel.lock.still.from * RAD, feel.lock.still.to * RAD), dt)
 		// Look over the hood in close quarters, and up or down a slope without chasing every footfall.
 		const rise = foe.place.y + foe.alt + foe.ground.ride - (hero.place.y + hero.alt + hero.ground.ride)
+		// Down on an animal too, or it goes on behind his back.
+		const crouch = smooth(foe.rig.chest.at.y - foe.place.y - foe.alt - foe.ground.ride, 1.25, 0.95)
 		const tilt = smaller(
-			feel.camera.pitch.rest * RAD +
+			(feel.camera.pitch.rest + feel.lock.tilt.low * crouch) * RAD +
 				feel.lock.tilt.close * RAD * smooth(distance, feel.lock.tilt.far, feel.lock.tilt.near) -
 				Math.atan2(rise, larger(4, distance)),
 			this.under(rise + foe.top - feel.camera.height.above, distance)

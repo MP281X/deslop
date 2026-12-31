@@ -53,6 +53,7 @@ const TRIM = TONES * 4 + 11
 export const POINTS = TONES * 4 + 15
 const LIGHT = TONES * 4 + 19
 export const RIBBONS = TONES * 4 + 23
+const LINED = TONES * 4 + 27
 
 export class Pose {
 	readonly words = new Float32Array(POSE_WORDS)
@@ -78,6 +79,7 @@ export class Pose {
 	constructor(look: Look, options: {readonly stroked: boolean}) {
 		this.words.set(CAST_TONES, TONES * 4)
 		if (look === SENTINEL_LOOK || look === STALKER_LOOK) stoneDyes(this.words, TONES * 4)
+		if (look === STALKER_LOOK) this.words[LINED] = 1
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([CLOTH, 16, 7, 0], 65 * 4)
 		const cursor = {at: CLOTH, nth: 64}
