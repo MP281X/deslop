@@ -26,7 +26,6 @@ function first(scope: ParentNode, selector: string) {
 // A key in a text field or an IME composition belongs to the field.
 function typing(event: KeyboardEvent) {
 	return (
-		event.isComposing ||
 		event.key === 'Process' ||
 		Option.exists(
 			Array.head(event.composedPath()),
@@ -67,52 +66,9 @@ function linkAt(address: URL, kind = ROW) {
 	)
 }
 
-// During Back, a key can arrive after focus fell to the body but before it returns to the row.
-const returning = MutableRef.make(Option.none<URL>())
-
-// The page moves a frame or more after Back; the row whose address it left is looked for once it has.
-function settleBack() {
-	const left = new URL(document.URL)
-	const origin = document.activeElement
-	MutableRef.set(returning, Option.some(left))
-	function settle(frames: number) {
-		if (!Option.exists(MutableRef.get(returning), current => current === left)) return
-		if (document.URL === left.href) {
-			if (frames > 0) requestAnimationFrame(() => settle(Number.decrement(frames)))
-			else MutableRef.set(returning, Option.none())
-			return
-		}
-		const destination = document.URL
-		requestAnimationFrame(() => {
-			if (!Option.exists(MutableRef.get(returning), current => current === left)) return
-			MutableRef.set(returning, Option.none())
-			if (
-				document.URL !== destination ||
-				(document.activeElement !== document.body && document.activeElement !== origin)
-			) {
-				return
-			}
-			Option.map(linkAt(left), row => {
-				const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
-				// Still in sight, even cut by an edge, it leaves the page where it stands.
-				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
-				else focusStop(row)
-			})
-		})
-	}
-	requestAnimationFrame(() => settle(30))
-}
-
 // The arrows, j and k walk the list's rows, also from what stands on one; from outside them they start at the open row. On a wall, whose tiles or boxes stand beside each other, an arrow goes where it points.
 function stepRow(event: KeyboardEvent) {
 	const step = Record.get(STEPS, event.key)
-	if (document.activeElement === document.body) {
-		pipe(
-			MutableRef.get(returning),
-			Option.flatMap(left => linkAt(left)),
-			Option.map(focusStop)
-		)
-	}
 	return pipe(
 		first(document, LIST),
 		Option.flatMap(list => {
@@ -133,6 +89,45 @@ function stepRow(event: KeyboardEvent) {
 		}),
 		Option.map(focusStop)
 	)
+}
+
+// A quick walk can start while Back still covers the list. Keep only navigation, never an action on the old page.
+const returning = MutableRef.make(Option.none<(event: KeyboardEvent, key: Option.Option<typeof stepRow>) => boolean>())
+
+function settleBack() {
+	const left = new URL(document.URL)
+	const origin = document.activeElement
+	const action = {open: false, steps: Array.empty<KeyboardEvent>()}
+	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
+		if (Option.contains(key, stepRow)) {
+			action.steps = Array.append(action.steps, event)
+		} else if (Array.isArrayNonEmpty(action.steps) && (event.key === 'Enter' || event.key === 'Escape')) {
+			action.open = event.key === 'Enter'
+		} else {
+			return false
+		}
+		return true
+	}
+	MutableRef.set(returning, Option.some(hold))
+	function settle(frames: number, destination = left.href) {
+		if (!Option.contains(MutableRef.get(returning), hold)) return
+		if (destination === left.href && frames > 0) {
+			const next = document.URL
+			requestAnimationFrame(() => settle(Number.decrement(frames), next))
+			return
+		}
+		MutableRef.set(returning, Option.none())
+		if (destination === left.href || document.URL !== destination || isCovered()) return
+		Option.map(linkAt(left), row => {
+			if (!Array.contains([document.body, origin, row], document.activeElement)) return
+			const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
+			if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
+			else focusStop(row)
+			for (const event of action.steps) if (Option.isNone(stepRow(event))) return
+			if (action.open) document.querySelector<HTMLElement>(`a${ROW}:focus`)?.click()
+		})
+	}
+	requestAnimationFrame(() => settle(30))
 }
 
 function firstRow() {
@@ -183,6 +178,7 @@ function rowInView() {
 const origin = MutableRef.make(Option.none<HTMLElement>())
 
 function onFocusIn(event: FocusEvent) {
+	if (event.target instanceof HTMLInputElement) MutableRef.set(returning, Option.none())
 	// A search that already narrows the list keeps where it came from.
 	if (!Option.exists(field(), input => input === event.target && String.isEmpty(input.value))) return
 	MutableRef.set(
@@ -312,6 +308,7 @@ function outsideMenu(target: Element) {
 
 // A press outside an open menu only closes it. A double press must not go through to the other pane.
 function onAnyPress(event: PointerEvent) {
+	MutableRef.set(returning, Option.none())
 	const target = event.target instanceof Element ? event.target : document.body
 	const side = target.closest('nav[aria-label], [data-opened]')?.tagName ?? ''
 	const last = MutableRef.get(lastRow)
@@ -353,12 +350,10 @@ function onKeyDown(event: KeyboardEvent) {
 	if (event.isComposing || event.defaultPrevented || hasModifier(event) || isCovered()) return
 	const inField = Option.exists(field(), input => input === event.target)
 	if (typing(event) && !inField) return
+	const key = Record.get(inField ? FIELD_KEYS : KEYS, event.key)
 	if (
-		pipe(
-			Record.get(inField ? FIELD_KEYS : KEYS, event.key),
-			Option.flatMap(press => press(event)),
-			Option.isSome
-		)
+		Option.exists(MutableRef.get(returning), hold => hold(event, key)) ||
+		Option.exists(key, press => Option.isSome(press(event)))
 	) {
 		event.preventDefault()
 	}

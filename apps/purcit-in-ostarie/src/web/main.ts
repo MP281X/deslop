@@ -9,11 +9,12 @@ addEventListener('click', event => {
 	const link = event.target.closest<HTMLAnchorElement>('header a')
 	if (!(link instanceof HTMLAnchorElement)) return
 	const reading = String.replace(location.hash, '#nav-', '#read-')
+	const menu = String.startsWith(location.hash, '#nav-')
 	const same = reading === `#read-${String.slice(link.hash, 1)}`
 	if (link.hasAttribute('aria-expanded') || same) {
 		event.preventDefault()
-		location.replace(same ? reading : link.href)
-	} else if (String.startsWith(location.hash, '#nav-')) {
+		location.replace(same && menu ? reading : link.hash)
+	} else if (menu) {
 		history.replaceState(history.state, '', reading)
 	}
 })

@@ -81,11 +81,11 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			if (opening.touched && node.scrollTop !== opening.left) opening.on = false
 			// As far as a list still too short went is not where it was left.
 			if (node.checkVisibility() && !opening.on) {
-				// Rotation follows a selection still in sight, never one scrolled away from.
+				// Rotation follows a selection still fully in sight, not one scrolled past even partway.
 				const row = seat.opened?.getBoundingClientRect()
 				if (Predicate.isNotUndefined(row) && node.checkVisibility({visibilityProperty: true})) {
 					const box = node.getBoundingClientRect()
-					seat.follow = row.bottom > box.top && row.top < box.bottom
+					seat.follow = row.top >= box.top && row.bottom <= box.bottom
 				}
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
