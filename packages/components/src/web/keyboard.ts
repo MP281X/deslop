@@ -314,7 +314,7 @@ function outsideMenu(target: Element) {
 function onAnyPress(event: PointerEvent) {
 	MutableRef.set(returning, Option.none())
 	const target = event.target instanceof Element ? event.target : document.body
-	const side = target.closest('nav[aria-label], [data-opened]')?.tagName ?? ''
+	const side = target.closest('nav[aria-label], [data-opened], [data-tiles], dialog')?.tagName ?? ''
 	const last = MutableRef.get(lastRow)
 	if (
 		String.isNonEmpty(side) &&
