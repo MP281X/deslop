@@ -1,5 +1,5 @@
 // What is heard, from the first touch on. One browser context at a time; everything that sounds belongs to it.
-import {Array, Effect, MutableHashMap, Number, Option, Predicate, Record, Schema, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, Record, Result, Schema, pipe} from 'effect'
 
 import {Bank} from './bank.ts'
 import {Bodies} from './coming.ts'
@@ -222,6 +222,7 @@ export class FightSound {
 	private isAllowed = false
 	private readonly bank = new Bank()
 	private clock = -1
+	private failedAt = -REMAKE_MS
 	private readonly ear: Ear = {ex: 0, ey: 1.5, ez: 0, rx: 1, rz: 0}
 	private isStanding = false
 	private mix = Option.none<Mix>()
@@ -287,7 +288,15 @@ export class FightSound {
 			this.remadeAt = now
 			this.drop()
 		}
-		if (Option.isNone(this.mix)) this.make(now)
+		if (Option.isNone(this.mix)) {
+			const made = Result.try(() => {
+				this.make(now)
+			})
+			if (Result.isFailure(made)) {
+				this.failedAt = now
+				this.run(Effect.logWarning('The browser gave no sound', made.failure))
+			}
+		}
 		Option.map(this.mix, mix => {
 			const audio: AudioContext = mix.audio
 			if (audio.state === 'running' || audio.state === 'closed') return
@@ -315,7 +324,7 @@ export class FightSound {
 		this.ear.rx = -Math.cos(at.yaw)
 		this.ear.rz = Math.sin(at.yaw)
 		// Back at a page that let go of its sound.
-		if (this.isAllowed && Option.isNone(this.mix)) this.start()
+		if (this.isAllowed && Option.isNone(this.mix) && performance.now() - this.failedAt > REMAKE_MS) this.start()
 		Option.map(this.mix, mix => {
 			this.watchClock(mix.audio)
 			mix.frame(t, rain, wind)

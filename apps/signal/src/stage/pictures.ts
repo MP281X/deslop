@@ -108,8 +108,9 @@ export class Pictures {
 
 	private next() {
 		this.asked = requestAnimationFrame(picture => {
-			this.step(picture)
+			// One that fails is not the last.
 			this.next()
+			this.step(picture)
 		})
 	}
 

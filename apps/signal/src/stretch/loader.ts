@@ -1,5 +1,5 @@
 // Fetch the lagoon and unpack figure textures off the main thread.
-import {Array, Deferred, Effect, MutableRef, Option, Schedule, Semaphore, Stream} from 'effect'
+import {Array, Deferred, Effect, MutableRef, Number, Option, Schedule, Semaphore, Stream} from 'effect'
 
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
@@ -163,9 +163,9 @@ export const createWorkerBackend = Effect.fnUntraced(function* (compressed: Effe
 		const worker = yield* pressed
 		job.current = Option.some(owed)
 		worker.send(figure, [figure.bytes])
-		// A phone that needs longer gets twice as long the next time.
+		// A phone that needs longer gets twice as long the next time, up to eight times.
 		const overdue = Effect.mapError(
-			standsStill('Figure worker', MutableRef.make(0), JOB * 2 ** failures.current),
+			standsStill('Figure worker', MutableRef.make(0), JOB * 2 ** Number.min(failures.current, 3)),
 			cause => {
 				worker.terminate()
 				fails(cause.message)
