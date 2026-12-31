@@ -1,7 +1,9 @@
 import {Effect, Option} from 'effect'
 
-import {Component, Mount} from 'effect/ui'
+import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
+
+import {isPlainClick} from './layout.ts'
 
 export const ROW_OPEN = 'design-open'
 // What Escape tells a page marked `data-leaves`, which holds one opened in place: go back to where it opens by itself.
@@ -20,24 +22,19 @@ export function swallow(event: MouseEvent) {
 
 // A link row opens in place on a plain click, through its select; a modified or middle click and the browser's own menu keep the link's.
 const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
-	Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				function open(event: MouseEvent) {
-					if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-					event.preventDefault()
-					// The second click of a double one was meant for what the first closed over it, or opened from it.
-					if (event.detail > 1) return
-					link.dispatchEvent(new CustomEvent(ROW_OPEN))
-				}
-				link.addEventListener('click', open)
-				return () => link.removeEventListener('click', open)
-			}),
-			() => Effect.never,
-			cleanup => Effect.sync(cleanup)
-		),
-		Component.noop
-	)
+	Effect.callback<never>((_resume, signal) => {
+		link.addEventListener(
+			'click',
+			event => {
+				if (!isPlainClick(event)) return
+				event.preventDefault()
+				// The second click of a double one was meant for what the first closed over it, or opened from it.
+				if (event.detail > 1) return
+				link.dispatchEvent(new CustomEvent(ROW_OPEN))
+			},
+			{signal}
+		)
+	})
 )
 
 // A link that opens its place through a select on a plain click.

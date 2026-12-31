@@ -148,6 +148,19 @@ it('replaces an open alert quietly unless the update raises its level', () => {
 	])
 })
 
+it('keeps replacing the word a phone still shows, until it is withdrawn', () => {
+	const unsure = Notice.make(Struct.assign(RECOVERED, {title: 'rpc syncBoard may be fixed'}))
+	const told = Array.scan([FAILING, unsure, RECOVERED], phone(), (device, notice) =>
+		phone(Array.map(Registered.plan(device, [notice], NOW, OPTIONS).steps, Struct.get('receipt')))
+	)
+	assert.deepStrictEqual(
+		Array.map(told, device => Array.map(device.receipts, Struct.get('print'))),
+		[[], [Notice.print(FAILING)], [Notice.print(unsure)], [Notice.print(RECOVERED)]]
+	)
+	const withdrawn = Registered.plan(phone([sentReceipt(FAILING)]), [], NOW, OPTIONS).steps
+	assert.deepStrictEqual(stepsOf(phone(Array.map(withdrawn, Struct.get('receipt'))), [RECOVERED]), [])
+})
+
 it('sends a recovery, and holds a reopening for the cooldown after it', () => {
 	const recovered = Registered.plan(
 		phone([sentReceipt(FAILING)]),

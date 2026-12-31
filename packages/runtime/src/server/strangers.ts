@@ -1,4 +1,5 @@
 import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema} from 'effect'
+import type {Tracer} from 'effect'
 
 import {Headers, HttpServerError, UrlParams} from 'effect/http'
 
@@ -28,6 +29,28 @@ function hideAddress<Failure>(reason: Cause.Reason<Failure>, route: string) {
 	return Cause.makeFailReason(RequestError.make({message: `${failure.reason._tag} (${status}${route})`}))
 }
 
+// Keep only the attributes and failure details this audience may see. The route may arrive just before the span ends.
+export function layerRedacted(
+	scope: {readonly serverOnly: boolean},
+	keep: Predicate.Predicate<string>,
+	hide: (reason: Cause.Reason<unknown>, span: Tracer.Span) => Cause.Reason<unknown>
+) {
+	return layerSpans(make => options => {
+		const span = make(options)
+		if (scope.serverOnly && options.kind !== 'server') return span
+		const record = span.attribute.bind(span)
+		span.attribute = (key, value) => {
+			if (keep(key)) record(key, value)
+		}
+		const end = span.end.bind(span)
+		span.end = (endTime, exit) => {
+			if (Exit.isSuccess(exit)) return end(endTime, exit)
+			end(endTime, Exit.failCause(Cause.fromReasons(Array.map(exit.cause.reasons, reason => hide(reason, span)))))
+		}
+		return span
+	})
+}
+
 // Spans leave the caller out, and a request printed in a log line or an error hides the headers that name them and every value in its query, one this server passes on to Gateway included.
 export const layerWithoutCallers = Layer.mergeAll(
 	Layer.effect(
@@ -44,30 +67,13 @@ export const layerWithoutCallers = Layer.mergeAll(
 		])
 	),
 	Layer.succeed(UrlParams.CurrentRedactedNames, [/^/u]),
-	layerSpans(make => options => {
-		const span = make(options)
-		// What the app itself asks of another service names no visitor.
-		if (options.kind !== 'server') return span
-		const record = span.attribute.bind(span)
-		span.attribute = (key, value) => {
-			if (!Array.contains(CALLER, key)) record(key, value)
-		}
-		const end = span.end.bind(span)
-		span.end = (endTime, exit) => {
+	// What the app itself asks of another service names no visitor.
+	layerRedacted(
+		{serverOnly: true},
+		key => !Array.contains(CALLER, key),
+		(reason, span) => {
 			const route = span.attributes.get('http.route')
-			end(
-				endTime,
-				Exit.isSuccess(exit)
-					? exit
-					: Exit.failCause(
-							Cause.fromReasons(
-								Array.map(exit.cause.reasons, reason =>
-									hideAddress(reason, Predicate.isString(route) ? route : options.name)
-								)
-							)
-						)
-			)
+			return hideAddress(reason, Predicate.isString(route) ? route : span.name)
 		}
-		return span
-	})
+	)
 )

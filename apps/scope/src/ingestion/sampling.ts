@@ -1,4 +1,20 @@
-import {Array, Duration, HashSet, MutableRef, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Filter,
+	HashSet,
+	MutableRef,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {CHANGES_PATH, IDENTIFY_PATH} from '@deslop/runtime/shared/auth'
 import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
@@ -8,6 +24,8 @@ import type {spansOf} from './otlp.ts'
 
 import {Span} from '#telemetry/contract.ts'
 import type {SpanLink, TraceId} from '#telemetry/contract.ts'
+import {routeId} from '#telemetry/incidents.ts'
+import type {Watched} from '#telemetry/incidents.ts'
 
 const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `GET ${CHANGES_PATH}`, `POST ${MCP_PATH}`]
 
@@ -21,6 +39,10 @@ export type Step = {
 
 // Still waiting for an end or a late step.
 export type Trace = {readonly id: TraceId; readonly size: number; readonly steps: readonly Step[]}
+
+function byStep(steps: readonly Step[]) {
+	return Record.fromIterableBy(steps, step => `${step.origin}:${step.span.spanId}`)
+}
 
 function handshake(step: Step) {
 	return step.server && Array.contains(HANDSHAKES, step.span.name)
@@ -52,6 +74,7 @@ function filtersSuccess(span: Span) {
 	return (
 		span.attributes['server.round'] === true ||
 		span.name === 'Server.start' ||
+		span.name === 'HeldOpen.line' ||
 		span.service === '@deslop/scope-server' ||
 		span.service === 'scope-server'
 	)
@@ -65,11 +88,34 @@ function active(step: Step) {
 	)
 }
 
-function keep(steps: readonly Step[]) {
-	if (Array.some(steps, news) || Array.some(steps, active)) return true
-	const root = Option.getOrUndefined(Array.findFirst(steps, rootOf))
-	// An agent can send a traceparent without ever exporting the caller.
-	if (Predicate.isUndefined(root)) return Array.some(steps, step => handshake(step) && slow(step.span))
+// One without a parent, then the earliest.
+const FIRST = Order.mapInput(Order.Tuple([Order.Boolean, DateTime.Order, Order.String]), (step: Step) =>
+	Tuple.make(Option.isSome(step.span.parentSpanId), step.span.start, step.span.spanId)
+)
+
+// Whether a run counts for a route that failed, told by the step the failures are: its root, or its first known step where that is a stranger's or never came.
+function runsWatched(steps: readonly Step[], watched: Watched['routes']) {
+	const known = Array.filter(steps, step => step.origin === 'identified')
+	const ids = pipe(
+		known,
+		Array.map(step => step.span.spanId),
+		HashSet.fromIterable
+	)
+	return pipe(
+		known,
+		Array.filter(step => !Option.exists(step.span.parentSpanId, id => HashSet.has(ids, id))),
+		Option.liftPredicate(tops => Array.isReadonlyArrayNonEmpty(tops)),
+		Option.map(Array.min(FIRST)),
+		Option.exists(step => {
+			const until = Record.get(watched, routeId(step.span))
+			const ended = DateTime.addDuration(step.span.start, step.span.duration)
+			return Option.exists(until, last => DateTime.toEpochMillis(ended) <= last)
+		})
+	)
+}
+
+// Whether a run with nothing to say for itself is kept all the same.
+function keepQuiet(root: Step, steps: readonly Step[]) {
 	if (!filtersSuccess(root.span) && !handshake(root)) return true
 	if (slow(root.span)) return true
 	if (root.span.attributes['server.round'] === true) return false
@@ -81,14 +127,13 @@ function keep(steps: readonly Step[]) {
 	)
 }
 
-// Incident recovery cannot rely on a recorded success where successes are dropped.
-function marked(step: Step) {
-	return rootOf(step) && filtersSuccess(step.span)
-		? {
-				...step,
-				span: Span.make(Struct.assign(step.span, {attributes: {...step.span.attributes, 'quiet.dropped': true}}))
-			}
-		: step
+function keep(steps: readonly Step[], watched: Watched['routes']) {
+	if (Array.some(steps, step => news(step) || active(step))) return true
+	if (runsWatched(steps, watched)) return true
+	const root = Option.getOrUndefined(Array.findFirst(steps, rootOf))
+	// An agent can send a traceparent without ever exporting the caller.
+	if (Predicate.isUndefined(root)) return Array.some(steps, step => handshake(step) && slow(step.span))
+	return keepQuiet(root, steps)
 }
 
 // Separate budgets keep anonymous exports from evicting identified work. Count payload too:
@@ -110,7 +155,12 @@ export function sample(
 	previous: readonly Trace[],
 	records: ReturnType<typeof spansOf>,
 	origin: Origin,
-	stored: HashSet.HashSet<TraceId> = HashSet.empty()
+	known: {
+		// Those some of whose server work is kept already.
+		readonly stored: HashSet.HashSet<TraceId>
+		// The routes that failed, kept when they succeed too, however quiet, until that shows them solved.
+		readonly watched: Watched['routes']
+	}
 ) {
 	const groups = Array.groupBy(records, record => record.span.traceId)
 	const prior = Record.fromIterableBy(previous, Struct.get('id'))
@@ -126,13 +176,14 @@ export function sample(
 		)
 		const clients = split.client ?? []
 		const steps = Record.values(
-			Record.fromIterableBy(
-				[...(prior[id]?.steps ?? []), ...(split.server ?? [])],
-				step => `${step.origin}:${step.span.spanId}`
-			)
+			Record.union(byStep(prior[id]?.steps ?? []), byStep(split.server ?? []), (first, last) => ({
+				...last,
+				// As it was first dated, whatever else it says now.
+				span: Span.make({...Struct.pick(last.span, Struct.keys(Span.fields)), start: first.span.start})
+			}))
 		)
-		if (HashSet.has(stored, id) || keep(steps)) {
-			return {saved: [...clients, ...Array.map(steps, marked)], trace: {id, size: 0, steps: []}}
+		if (HashSet.has(known.stored, id) || keep(steps, known.watched)) {
+			return {saved: [...clients, ...steps], trace: {id, size: 0, steps: []}}
 		}
 		const held = Array.takeRight(steps, 1000)
 		// oxlint-disable-next-line effecttsgo/schema-sync -- Measure the serialized size of decoded OTLP records.
@@ -154,4 +205,13 @@ export function sample(
 		next: [...bounded(recent.identified ?? []), ...bounded(recent.anonymous ?? [])],
 		saved: Array.flatMap(current, Struct.get('saved'))
 	}
+}
+
+// The quiet runs still held that count since more was noted: they may have come before it.
+export function rescue(held: readonly Trace[], watched: Watched['routes']) {
+	const [wanted, next] = Array.partition(
+		held,
+		Filter.fromPredicate(trace => runsWatched(trace.steps, watched))
+	)
+	return {next, saved: Array.flatMap(wanted, Struct.get('steps'))}
 }

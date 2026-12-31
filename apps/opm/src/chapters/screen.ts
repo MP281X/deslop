@@ -1,18 +1,31 @@
-import {Effect, Predicate, Struct, Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {
+	Effect,
+	Function,
+	Predicate,
+	Struct,
+	Array,
+	Equal,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Record,
+	Schema,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {isLive} from '@deslop/runtime/client/live-stream'
-import {AccountRead} from '@deslop/runtime/client/shell'
+import {placeFields} from '@deslop/runtime/client/workspace'
 
 import {CatalogueRead, ManifestRead, ProgressRead} from '#reads.ts'
 
-import type {ChapterKey} from './contract.ts'
-import {ChapterIdentity, ChapterNumber, Manifest, ReadingChapter, keyOf} from './contract.ts'
+import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, keyOf} from './contract.ts'
 import {PlannedTurn, savedPage} from './shared.ts'
 
+import {Lost, askAgain} from '#downloads/screen.ts'
 import {Library, OpmRoute, emptyLibrary, indexLibrary, targetOf} from '#library/screen.ts'
-import {denied} from '#offline/screen.ts'
 
 export class ReadingState extends Schema.Class<ReadingState, {readonly brand: unique symbol}>('opm/ReadingState')({
 	// The strip ends with a chapter that arrived ahead and was not turned to yet.
@@ -38,64 +51,72 @@ export class ReaderSize extends Schema.Class<ReaderSize, {readonly brand: unique
 	width: Schema.Finite.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
 }) {}
 
-// The screen's model. The shell owns the clock and the sign-in.
+// The screen's model. The shell owns the clock and the session.
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
-	account: AccountRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	// How often each page's file failed to decode, so its next download waits longer.
-	attempts: Schema.HashMap(Schema.Natural, Schema.Natural).pipe(
-		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
-	),
-	catalogue: CatalogueRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	// How often each cover failed, so it is asked for again later each time.
-	coverRetries: Schema.HashMap(Schema.String, Schema.Finite).pipe(
-		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
-	),
-	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
-	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-	// The pictures whose host said it does not have them, which are not asked for again.
-	gone: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
-	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	library: Library.pipe(Schema.withConstructorDefault(Effect.succeed(emptyLibrary))),
-	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
-	manifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	native: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	nativeFiles: Schema.HashMap(
-		Schema.Natural,
-		Schema.Struct({src: Schema.String, uri: Schema.OptionFromUndefinedOr(Schema.String)})
-	).pipe(Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))),
-	nextManifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	offline: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	progress: ProgressRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
+	...placeFields(OpmRoute),
+	catalogue: CatalogueRead,
+	library: Library,
+	loaded: Schema.HashSet(Schema.Natural),
+	// The pictures that did not come, by their address.
+	lost: Schema.Record(Schema.String, Lost),
+	// What the server said of the chapters the reader holds and of the next one.
+	manifests: Schema.HashMap(ChapterKey, ManifestRead),
+	// Whether this device keeps each page as a file.
+	native: Schema.Boolean,
+	// Where the pages read so far were downloaded to, by their address, so a chapter opened again stands at once.
+	nativeFiles: Schema.Record(Schema.String, Schema.String),
+	progress: ProgressRead,
 	// What the search looks for among both series' chapters, by number, name or series.
-	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
-	reader: Schema.OptionFromUndefinedOr(ReadingState),
+	query: Schema.String,
+	reader: Schema.Option(ReadingState),
 	// The reader's own size, measured on both hosts; landscape and wide enough, it pairs pages into spreads.
-	readerSize: ReaderSize.pipe(Schema.withConstructorDefault(Effect.succeed(ReaderSize.make({})))),
-	renderer: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
-	route: OpmRoute,
-	shapes: Schema.HashMap(Schema.String, Schema.Finite).pipe(
-		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
-	),
-	widePages: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty())))
+	readerSize: ReaderSize,
+	renderer: Schema.Natural,
+	shapes: Schema.HashMap(Schema.String, Schema.Finite),
+	widePages: Schema.HashSet(Schema.String)
 })
+
+export function readerFor(route: OpmRoute) {
+	return Option.map(Option.fromUndefinedOr(targetOf(route)), chapter => ReadingState.make({opened: chapter}))
+}
+
+export function initialModel(route: OpmRoute): Model {
+	return {
+		behind: [],
+		catalogue: AsyncResult.initial(),
+		library: emptyLibrary,
+		loaded: HashSet.empty(),
+		lost: {},
+		manifests: HashMap.empty(),
+		native: false,
+		nativeFiles: {},
+		progress: AsyncResult.initial(),
+		query: '',
+		reader: readerFor(route),
+		readerSize: ReaderSize.make({}),
+		renderer: 0,
+		route,
+		shapes: HashMap.empty(),
+		widePages: HashSet.empty()
+	}
+}
 
 export function withReader(model: Model, reader: Schema.Struct.Type<typeof ReadingState.fields>): Model {
 	return {...model, reader: Option.some(ReadingState.make(reader))}
 }
 
-// The chapter the reader was opened on, which `model.manifest` belongs to.
-export function openedOf(model: Pick<Model, 'reader'>) {
-	return Option.getOrUndefined(Option.map(model.reader, Struct.get('opened')))
+// What the server said of a chapter so far.
+export function manifestOf(model: Model, key: ChapterKey): ManifestRead {
+	return pipe(
+		model.manifests,
+		HashMap.get(key),
+		Option.getOrElse(() => AsyncResult.initial())
+	)
 }
 
-// Whether the server has no pages for the chapter opened, such as a number that does not exist. It keeps answering, so one that arrives opens by itself.
-export function isUnknown(model: Model) {
-	return (
-		Option.exists(model.reader, reader => Option.isNone(reader.page)) &&
-		Option.exists(AsyncResult.value(model.manifest), Manifest.isAnyOf(['Missing']))
-	)
+export function isMissing(read: ManifestRead) {
+	return Option.exists(AsyncResult.value(read), Manifest.isAnyOf(['Missing']))
 }
 
 // The chapter being read: the one in view, else the one opened.
@@ -114,10 +135,13 @@ export function nextTargetOf(model: Model) {
 	return Option.getOrUndefined(Array.findLast(model.library[last.series], chapter => chapter.number > last.number))
 }
 
-function selected(read: Model['manifest'], key: ChapterKey) {
-	const manifest = Option.getOrUndefined(AsyncResult.value(read))
-	if (Predicate.isUndefined(manifest) || !Manifest.isAnyOf(['Selected'])(manifest)) return undefined
-	return Equal.equals(manifest.key, key) ? manifest.chapter : undefined
+function selected(model: Model, key: ChapterKey) {
+	return pipe(
+		AsyncResult.value(manifestOf(model, key)),
+		Option.filter(Manifest.isAnyOf(['Selected'])),
+		Option.map(Struct.get('chapter')),
+		Option.getOrUndefined
+	)
 }
 
 // Opening another chapter only extends the strip. Repairs replace artwork separately.
@@ -126,13 +150,13 @@ export function opened(model: Model): Model {
 	if (Predicate.isUndefined(reader)) return model
 	if (Option.isSome(reader.page)) {
 		const next = nextTargetOf(model)
-		const chapter = Predicate.isUndefined(next) ? undefined : selected(model.nextManifest, keyOf(next))
+		const chapter = Predicate.isUndefined(next) ? undefined : selected(model, keyOf(next))
 		if (Predicate.isUndefined(chapter)) return model
 		return withReader(model, Struct.assign(reader, {ahead: true, strip: [...reader.strip, chapter]}))
 	}
 	// Open as soon as both the chapter and the local ledger are available.
 	const places = Option.getOrUndefined(AsyncResult.value(model.progress))
-	const chapter = selected(model.manifest, reader.opened)
+	const chapter = selected(model, reader.opened)
 	if (Predicate.isUndefined(chapter) || Predicate.isUndefined(places)) return model
 	// Opening saves nothing: a chapter counts as begun once a page of it is turned.
 	return withReader(model, Struct.assign(reader, {page: Option.some(savedPage(chapter, places)), strip: [chapter]}))
@@ -140,10 +164,6 @@ export function opened(model: Model): Model {
 
 export function isChapter(route: OpmRoute) {
 	return Predicate.isNotUndefined(targetOf(route))
-}
-
-export function readerFor(route: OpmRoute) {
-	return Option.map(Option.fromUndefinedOr(targetOf(route)), chapter => ReadingState.make({opened: chapter}))
 }
 
 // The address names the chapter being read, so a reload opens it. Undefined while it already does, or a move to it is on its way.
@@ -173,46 +193,21 @@ export function followed(model: Model, route: OpmRoute) {
 
 // A pager built afresh, for other pages.
 export function newRenderer(model: Model): Model {
-	return {
-		...model,
-		attempts: HashMap.empty(),
-		loaded: HashSet.empty(),
-		nativeFiles: HashMap.empty(),
-		renderer: Number.increment(model.renderer)
-	}
-}
-
-// The chapter being read, opened again on its own, where the address already stands.
-export function forgetChapters(model: Model): Model {
-	return {
-		...newRenderer(model),
-		failed: HashSet.empty(),
-		reader: Option.map(model.reader, reader =>
-			ReadingState.make({following: reader.following, opened: readingOf(reader)})
-		),
-		shapes: HashMap.empty(),
-		widePages: HashSet.empty()
-	}
-}
-
-// Whether the catalogue streams, or its first answer is still on its way.
-export function live(read: Model['catalogue']) {
-	return AsyncResult.isInitial(read) || isLive(read)
+	return {...model, loaded: HashSet.empty(), renderer: Number.increment(model.renderer)}
 }
 
 export function catalogued(model: Model, catalogue: Model['catalogue']): Model {
-	if (denied(catalogue)) return forgetChapters({...model, catalogue, library: emptyLibrary})
-	const entries = Option.getOrUndefined(AsyncResult.value(catalogue))
 	// Out of reach every picture not kept fails, and none of them is broken: back in reach, each is asked for again.
-	const failed = !live(model.catalogue) && live(catalogue) ? HashSet.empty<string>() : model.failed
+	const next = !isLive(model.catalogue) && isLive(catalogue) ? askAgain(model, Function.constTrue) : model
+	const entries = Option.getOrUndefined(AsyncResult.value(catalogue))
 	if (Predicate.isUndefined(entries) || entries === Option.getOrUndefined(AsyncResult.value(model.catalogue))) {
-		return {...model, catalogue, failed}
+		return {...next, catalogue}
 	}
-	return opened({...model, catalogue, failed, library: indexLibrary(entries)})
+	return opened({...next, catalogue, library: indexLibrary(entries)})
 }
 
 // A chapter whose pages were repaired starts the strip again at the chapter being read, on the page it was on.
-export function repaired(model: Model, result: Model['manifest']): Model {
+export function repaired(model: Model, result: ManifestRead): Model {
 	const reader = Option.getOrUndefined(model.reader)
 	const revision = Option.getOrUndefined(AsyncResult.value(result))
 	if (Predicate.isUndefined(reader) || Predicate.isUndefined(revision)) return model
@@ -229,7 +224,12 @@ export function repaired(model: Model, result: Model['manifest']): Model {
 	)
 	const last = Number.decrement(strip[0]?.pages.length ?? 1)
 	return withReader(
-		forgetChapters(model),
+		{
+			...newRenderer(model),
+			lost: Record.filter(model.lost, lost => lost.state === 'gone'),
+			shapes: HashMap.empty(),
+			widePages: HashSet.empty()
+		},
 		Struct.assign(reader, {
 			page: Option.map(reader.page, page => Number.min(page - start, last)),
 			// The turn that waits for its art waits for the new one.
@@ -245,16 +245,6 @@ export function repaired(model: Model, result: Model['manifest']): Model {
 	)
 }
 
-export function manifested(model: Model, key: ChapterKey, result: Model['manifest']): Model {
-	const next = nextTargetOf(model)
-	const follows = Predicate.isNotUndefined(next) && Equal.equals(key, keyOf(next))
-	const opens = Equal.equals(key, openedOf(model))
-	// Another chapter of the strip only waits for a repair.
-	if (!opens && !follows && !denied(result)) return model
-	const read = {
-		...model,
-		manifest: opens ? result : model.manifest,
-		nextManifest: follows ? result : model.nextManifest
-	}
-	return denied(result) ? forgetChapters(read) : opened(read)
+export function manifested(model: Model, key: ChapterKey, result: ManifestRead) {
+	return opened({...model, manifests: HashMap.set(model.manifests, key, result)})
 }

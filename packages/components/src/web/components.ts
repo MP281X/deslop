@@ -2,12 +2,14 @@ import './system.css'
 
 import {Option, Predicate} from 'effect'
 
+import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {Button, IconButton} from './controls.ts'
 import {Empty} from './feedback.ts'
 import {Icon} from './icon.ts'
+import {watch} from './layout.ts'
 import {Page} from './shell.ts'
 
 import {MESSAGE_SYMBOLS, SIGN_IN, appMarkOf, failureAlert} from '#src/shared/components.ts'
@@ -65,10 +67,24 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 	}
 }
 
+// A long alert wraps. Leave enough scroll for the last row or chart to clear it.
+const NoticeRoom = Mount.makeStream('NoticeRoom', {args: {}}, (node: HTMLElement) =>
+	watch<never>(() => {
+		const screen = node.parentElement
+		const size = new ResizeObserver(() => screen?.style.setProperty('--notice', `${node.offsetHeight}px`))
+		size.observe(node)
+		return () => {
+			size.disconnect()
+			screen?.style.removeProperty('--notice')
+		}
+	})
+)
+
 // A failed write, the one way every app's web says so: the iPhone's `failureAlert` as a toast at the page's foot, its title and cause in one line, and OK to close it. It interrupts, as the alert does.
 export function failureToast<M>(h: Html.H<M>, alert: FailureAlertOptions) {
 	return h.div
 		.class('ui-toast')
+		.onMount(NoticeRoom({}))
 		.children(
 			Icon(h, 'exclamationmark.triangle', 14),
 			h.p
@@ -85,6 +101,7 @@ export function arrivedToast<M>(
 ) {
 	return h.div
 		.class('ui-toast')
+		.onMount(NoticeRoom({}))
 		.attr('data-tone', 'healthy')
 		.children(
 			Icon(h, 'checkmark.circle', 14),

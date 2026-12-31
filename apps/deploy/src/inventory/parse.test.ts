@@ -10,8 +10,9 @@ import {
 	loopbackSockets,
 	momentOf,
 	restartTimes,
+	runsByApp,
 	serviceOf,
-	startsByApp,
+	startsWithin,
 	unitProperties
 } from './parse.ts'
 import {FAILED, STARTED, lifecycleOf, stopsOf} from './runs.ts'
@@ -87,7 +88,7 @@ it('splits one journal read into each app’s starts, leaving out apps without a
 		],
 		'\n'
 	)
-	assert.deepStrictEqual(startsByApp(lifecycleOf(journal), SPAN), [
+	assert.deepStrictEqual(startsWithin(runsByApp(lifecycleOf(journal)), SPAN), [
 		{app: 'scope', at: [DateTime.makeUnsafe(432)], crashes: [], stops: []}
 	])
 })
@@ -104,7 +105,7 @@ it('tells the crashes of the week from the stops of the hour', () => {
 		Array.join('\n')
 	)
 	assert.deepStrictEqual(
-		Array.map(startsByApp(lifecycleOf(journal), span), app => [
+		Array.map(startsWithin(runsByApp(lifecycleOf(journal)), span), app => [
 			Array.map(app.crashes, crash => DateTime.toEpochMillis(crash.at) / hours),
 			Array.map(app.stops, stop => DateTime.toEpochMillis(stop.at) / hours)
 		]),
@@ -126,7 +127,11 @@ it('counts only what happened since the machine last started, but every crash of
 		'\n'
 	)
 	assert.deepStrictEqual(
-		Array.map(startsByApp(lifecycleOf(journal), span), app => [app.at.length, app.stops.length, app.crashes.length]),
+		Array.map(startsWithin(runsByApp(lifecycleOf(journal)), span), app => [
+			app.at.length,
+			app.stops.length,
+			app.crashes.length
+		]),
 		[[1, 1, 2]]
 	)
 })
@@ -233,9 +238,9 @@ it('keeps embedded equals in failure results and skips empty required values', (
 it('reads what 127.0.0.1 reaches and the processes behind it, a forged name hiding none, or nothing when a line is no socket', () => {
 	const lines = Array.map(
 		['*:1', '[::ffff:127.0.0.1]:2', '127.0.0.1%lo:3', '[::]:4', '[::1]:5'],
-		address => `tcp LISTEN 0 5 ${address} *:* users:(("x",pid=9",pid=111,fd=5),("",pid=112,fd=5))`
+		address => `0 5 ${address} *:* users:(("x",pid=9",pid=111,fd=5),("",pid=112,fd=5))`
 	)
-	const read = loopbackSockets(Array.join([...lines, 'udp UNCONN 0 0 0.0.0.0:6 0.0.0.0:*', ''], '\n'))
+	const read = loopbackSockets(Array.join([...lines, ''], '\n'))
 	assert.deepStrictEqual(
 		Array.map(Option.getOrThrow(read), socket => [socket.port, ...socket.processes]),
 		[
@@ -244,12 +249,10 @@ it('reads what 127.0.0.1 reaches and the processes behind it, a forged name hidi
 			[3, 9, 111, 112]
 		]
 	)
-	assert.isTrue(Option.isNone(loopbackSockets(`${lines[0]}\ntcp LISTEN`)))
+	assert.isTrue(Option.isNone(loopbackSockets(`${lines[0]}\n0 5`)))
 	// A process named with a line break, which would leave the first line with one holder.
 	assert.isTrue(
-		Option.isNone(
-			loopbackSockets('tcp LISTEN 0 5 *:1 *:* users:(("x",pid=111,fd=5),("\ntcp L 0 0 *:2 ",pid=112,fd=5))')
-		)
+		Option.isNone(loopbackSockets('0 5 *:1 *:* users:(("x",pid=111,fd=5),("\n0 0 *:2 *:* ",pid=112,fd=5))'))
 	)
 })
 

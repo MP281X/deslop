@@ -107,7 +107,7 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 function asStorageRidesError(cause: SqlError.SqlError | Schema.SchemaError) {
-	return RidesError.make({cause: Option.some(cause), message: 'The trips storage failed.'})
+	return RidesError.make({cause: Option.some(cause), message: 'Trips could not reach its rides. Try again.'})
 }
 
 const asRidesError = Effect.mapError(asStorageRidesError)

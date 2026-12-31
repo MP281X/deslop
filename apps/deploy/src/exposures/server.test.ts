@@ -22,6 +22,7 @@ import {
 	Stream,
 	String,
 	Struct,
+	Tracer,
 	pipe
 } from 'effect'
 
@@ -39,15 +40,26 @@ import {Exposures} from './server.ts'
 import {ExposureName} from '#inventory/contract.ts'
 
 const NAMES: Record<string, string> = {'5104': 'opm', '5108': 'stash'}
+// The service each main process runs in.
+const UNITS: Record<string, string> = {
+	'/proc/41/cgroup': 'deslop-stash.service',
+	'/proc/42/cgroup': 'deslop-opm.service',
+	'/proc/43/cgroup': 'deslop-stash.service'
+}
 
 const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
 const STASH = ExposeInput.make({name: ExposureName.make('stash'), port: 5108})
 const OPM = ExposeInput.make({name: ExposureName.make('opm'), port: 5104})
 
-// The line `ss` prints when this process holds this port.
-function held(app: ExposeInput, pid: number) {
-	return `tcp LISTEN 0 511 127.0.0.1:${app.port} 0.0.0.0:* users:(("node",pid=${pid},fd=1))`
+// This process holds this port through a socket of its own: the line `ss` prints for it and the row in the kernel's own table.
+function held(app: ExposeInput, pid: number, socket = pid) {
+	return {
+		line: `0 511 127.0.0.1:${app.port} 0.0.0.0:* users:(("node",pid=${pid},fd=1))`,
+		pid,
+		port: app.port,
+		row: `   0: 0100007F:${String.toUpperCase(app.port.toString(16))} 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 ${socket} 1 0 100 0 0 10 0`
+	}
 }
 
 // Caddy's own configuration for a file, as far as Deploy reads it.
@@ -74,6 +86,11 @@ const machine = Effect.fnUntraced(function* () {
 	const sockets = MutableRef.make([held(STASH, 41), held(OPM, 42)])
 	const hosts = MutableRef.make<Readonly<Record<string, string>>>({})
 	const readable = MutableRef.make(true)
+	const silent = MutableRef.make(Array.empty<number>())
+	const commands = MutableRef.make(Array.empty<readonly string[]>())
+	// What runs in Stash's service: its main process and anything else.
+	const children = MutableRef.make('')
+	const main = MutableRef.make(41)
 	const layer = Exposures.layer(directory).pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -82,7 +99,9 @@ const machine = Effect.fnUntraced(function* () {
 					HttpClient.make((request, url) =>
 						pipe(
 							MutableRef.get(sockets),
-							Array.findFirst(String.includes(`:${url.port} `)),
+							Array.findFirst(
+								entry => `${entry.port}` === url.port && !Array.contains(MutableRef.get(silent), entry.pid)
+							),
 							Option.map(() => {
 								const custom = MutableRef.get(hosts)[url.port]
 								return `{"gateway":"https://gateway.example.com",${Predicate.isUndefined(custom) ? '' : `"hostname":"${custom}",`}"name":"${NAMES[url.port] ?? ''}","version":"0.1.1"}`
@@ -96,7 +115,17 @@ const machine = Effect.fnUntraced(function* () {
 							Effect.mapBoth({
 								onFailure: () =>
 									new HttpClientError.HttpClientError({
-										reason: new HttpClientError.TransportError({cause: {cause: {code: 'ECONNREFUSED'}}, request})
+										reason: new HttpClientError.TransportError({
+											// Something that holds the port and says nothing is not the same as nothing there.
+											cause: {
+												cause: {
+													code: Array.some(MutableRef.get(sockets), entry => `${entry.port}` === url.port)
+														? 'ECONNRESET'
+														: 'ECONNREFUSED'
+												}
+											},
+											request
+										})
 									}),
 								onSuccess: body =>
 									HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.text(body)))
@@ -108,9 +137,12 @@ const machine = Effect.fnUntraced(function* () {
 					ChildProcessSpawner.ChildProcessSpawner,
 					ChildProcessSpawner.make(command =>
 						Effect.sync(() => {
-							const args = Predicate.isTagged(command, 'StandardCommand') ? command.args : []
+							const args = Predicate.isTagged(command, 'StandardCommand')
+								? Array.filter(command.args, Predicate.isString)
+								: []
+							MutableRef.update(commands, Array.append(args))
 							const reloads = Array.contains(args, 'reload')
-							const lists = Array.contains(args, '-lntup')
+							const lists = Array.contains(args, 'listening')
 							const fails = (reloads && !MutableRef.get(caddy).well) || (lists && !MutableRef.get(readable))
 							const code = ChildProcessSpawner.ExitCode(fails ? 1 : 0)
 							const file = pipe(
@@ -126,8 +158,14 @@ const machine = Effect.fnUntraced(function* () {
 								})
 							}
 							const printed = lists
-								? MutableRef.get(sockets)
-								: ['MainPID=41', 'Id=deslop-stash.service', '', 'MainPID=42', 'Id=deslop-opm.service']
+								? Array.map(MutableRef.get(sockets), Struct.get('line'))
+								: [
+										`MainPID=${MutableRef.get(main)}`,
+										'Id=deslop-stash.service',
+										'',
+										'MainPID=42',
+										'Id=deslop-opm.service'
+									]
 							const adapted = Array.contains(args, 'adapt') ? [configOf(file)] : printed
 							return ChildProcessSpawner.makeHandle({
 								all: Stream.empty,
@@ -152,11 +190,26 @@ const machine = Effect.fnUntraced(function* () {
 						exists: file => Effect.succeed(MutableHashMap.has(files, file)),
 						makeDirectory: () => Effect.void,
 						readFileString: file =>
-							Effect.succeed(pipe(files, MutableHashMap.get(file), Option.getOrElse(Function.constant('')))),
+							Effect.sync(() => {
+								if (String.endsWith(file, '/cgroup')) return `0::/deslop.slice/${UNITS[file] ?? 'other.scope'}\n`
+								if (String.endsWith(file, 'stash.service/cgroup.procs')) {
+									return `${MutableRef.get(main)}\n${MutableRef.get(children)}`
+								}
+								if (String.endsWith(file, 'opm.service/cgroup.procs')) return '42\n'
+								return pipe(files, MutableHashMap.get(file), Option.getOrElse(Function.constant('')))
+							}),
 						rename: (from, to) =>
 							Effect.sync(() => {
 								MutableHashMap.set(files, to, Option.getOrThrow(MutableHashMap.get(files, from)))
 							}),
+						stream: file =>
+							Stream.encodeText(
+								Stream.make(
+									'  sl  local_address rem_address\n',
+									...Array.map(String.endsWith(file, 'tcp') ? MutableRef.get(sockets) : [], entry => `${entry.row}\n`),
+									'   9: 0100007F:13F4 0100007F:9C40 01 0\n'
+								)
+							),
 						writeFileString: (file, text) => Effect.sync(() => MutableHashMap.set(files, file, text))
 					})
 				),
@@ -169,13 +222,37 @@ const machine = Effect.fnUntraced(function* () {
 	)
 	return {
 		caddy,
+		children,
+		commands,
 		hosts,
+		main,
 		readable,
 		serves: (app: ExposeInput, host = `${app.name}.example.com`) =>
 			String.includes(MutableRef.get(caddy).config, `"${host}"`),
+		silent,
 		sockets,
 		start: Effect.map(Layer.build(layer), context => Context.get(context, Exposures))
 	}
+})
+
+// The spans of this name that ended while `effect` ran, each as whether it passed.
+const passesOf = Effect.fnUntraced(function* <A, E, R>(name: string, effect: Effect.Effect<A, E, R>) {
+	const ended = MutableRef.make(Array.empty<boolean>())
+	yield* Effect.withTracer(
+		effect,
+		Tracer.make({
+			span(options) {
+				const span = new Tracer.NativeSpan(options)
+				const end = span.end.bind(span)
+				span.end = (time, exit) => {
+					if (options.name === name) MutableRef.update(ended, Array.append(Exit.isSuccess(exit)))
+					end(time, exit)
+				}
+				return span
+			}
+		})
+	)
+	return MutableRef.get(ended)
 })
 
 // A change that Caddy refuses keeps asking for two seconds.
@@ -262,9 +339,81 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('35 seconds')
 			assert.deepStrictEqual([host.serves(STASH), host.serves(OPM)], [false, true])
 			MutableRef.set(host.readable, true)
+			// That program is gone, but nothing says the port is the app's again.
+			MutableRef.set(host.sockets, [held(OPM, 42)])
+			yield* TestClock.adjust('35 seconds')
+			assert.isFalse(host.serves(STASH))
 			MutableRef.set(host.sockets, [held(STASH, 41), held(OPM, 42)])
 			yield* TestClock.adjust('35 seconds')
 			assert.isTrue(host.serves(STASH))
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'an app that restarts for a release or hangs for a moment is never told, one that hangs on is, and its end is seen',
+		Effect.fnUntraced(function* () {
+			const host = yield* machine()
+			const passes = yield* passesOf(
+				'Exposures.lasting',
+				Effect.scoped(
+					Effect.gen(function* () {
+						const exposures = yield* host.start
+						yield* settled(exposures.expose(STASH))
+						MutableRef.set(host.sockets, [held(OPM, 42)])
+						yield* TestClock.adjust('30 seconds')
+						// The release put another process behind the port.
+						MutableRef.set(host.sockets, [held(STASH, 43), held(OPM, 42)])
+						MutableRef.set(host.main, 43)
+						yield* TestClock.adjust('2 minutes')
+						assert.deepStrictEqual(yield* shown(exposures), ['stash quiet'])
+						MutableRef.set(host.silent, [43])
+						yield* TestClock.adjust('90 seconds')
+						assert.deepStrictEqual(yield* shown(exposures), ['stash warns'])
+						assert.isTrue(host.serves(STASH))
+						MutableRef.set(host.silent, [])
+						yield* TestClock.adjust('30 seconds')
+						assert.deepStrictEqual(yield* shown(exposures), ['stash quiet'])
+					})
+				)
+			)
+			// One a round, and only the lasting silence fails it.
+			assert.deepStrictEqual(Array.dedupeAdjacent(passes), [true, false, true])
+			assert.isAtLeast(passes.length, 9)
+		})
+	)
+
+	test.effect(
+		'who holds the ports is asked again only when a socket, a main process or what runs beside it changed, or five minutes passed',
+		Effect.fnUntraced(function* () {
+			const host = yield* machine()
+			yield* settled((yield* host.start).expose(STASH))
+			yield* TestClock.adjust('30 seconds')
+			// How often it is asked for in the next two rounds.
+			const asks = Effect.gen(function* () {
+				MutableRef.set(host.commands, [])
+				yield* TestClock.adjust('1 minute')
+				return Array.countBy(MutableRef.get(host.commands), Array.contains('listening'))
+			})
+			assert.strictEqual(yield* asks, 0)
+			// The same port through a new socket.
+			MutableRef.set(host.sockets, [held(STASH, 41, 77), held(OPM, 42)])
+			assert.strictEqual(yield* asks, 1)
+			// A second process of the service could take the socket over unseen.
+			MutableRef.set(host.children, '44\n')
+			assert.strictEqual(yield* asks, 2)
+			MutableRef.set(host.children, '')
+			assert.strictEqual(yield* asks, 0)
+			// The very socket, handed to a process outside the service, shows once the answer is five minutes old.
+			MutableRef.set(host.sockets, [held(STASH, 66, 77), held(OPM, 42)])
+			yield* TestClock.adjust('6 minutes')
+			assert.isFalse(host.serves(STASH))
+			MutableRef.set(host.sockets, [held(STASH, 41, 77), held(OPM, 42)])
+			yield* TestClock.adjust('1 minute')
+			assert.isTrue(host.serves(STASH))
+			// Another program takes the port and answers as the app does.
+			MutableRef.set(host.sockets, [held(STASH, 66), held(OPM, 42)])
+			assert.isAtLeast(yield* asks, 2)
+			assert.isFalse(host.serves(STASH))
 		}, Effect.scoped)
 	)
 

@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {workspaceFiles} from '#workspace-files.ts'
+import {report, workspaceFiles} from '#workspace-files.ts'
 
 const AGENT_TEXT_PATHS = [':(glob)agents/**/*.md', 'AGENTS.md', ':(glob)**/AGENTS.md'] as const
 
@@ -181,6 +181,5 @@ export const agentTextFindings = Effect.fn('AgentText.agentTextFindings')(functi
 
 export const checkAgentText = Effect.gen(function* () {
 	const files = yield* workspaceFiles(['--cached', '--others', '--exclude-standard', '--', ...AGENT_TEXT_PATHS])
-	const findings = yield* agentTextFindings(files)
-	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+	yield* report(yield* agentTextFindings(files))
 })

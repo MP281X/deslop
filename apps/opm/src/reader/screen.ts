@@ -1,17 +1,17 @@
 import type {DateTime} from 'effect'
-import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
+import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, Record, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {readingOf as loadingOf} from '@deslop/components/format'
 
 import type {ChapterKey} from '#chapters/contract.ts'
-import {ChapterIdentity, Manifest, chapterTitle, keyOf} from '#chapters/contract.ts'
+import {ChapterIdentity, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {Model, ReadingState} from '#chapters/screen.ts'
-import {nextTargetOf, opened, readingOf, withReader} from '#chapters/screen.ts'
+import {isMissing, manifestOf, nextTargetOf, opened, readingOf, withReader} from '#chapters/screen.ts'
 import {PlannedTurn, bookOf, savedPage, turnsOf} from '#chapters/shared.ts'
 import type {Places} from '#chapters/shared.ts'
-import {nativeFile} from '#downloads/screen.ts'
+import {pictureLost} from '#downloads/screen.ts'
 import {libraryRows, sectionOf, shelfOf} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; index: number; page: number; src: string}[]
@@ -111,7 +111,7 @@ export function windowPages(model: Model, ahead = model.native ? 5 : 2) {
 // Whether its host no longer has it, as it told this device or the server.
 export function pageGone(model: Model, page: {chapter: ChapterKey; src: string}) {
 	return (
-		HashSet.has(model.gone, page.src) ||
+		model.lost[page.src]?.state === 'gone' ||
 		Array.some(
 			model.library[page.chapter.series],
 			entry => entry.number === page.chapter.number && Array.contains(entry.gone, page.src)
@@ -124,8 +124,9 @@ function pageStands(model: Model, page: ReadingPages[number]) {
 	return HashSet.has(model.loaded, page.index) || pageGone(model, page)
 }
 
-function pageFailed(model: Model, index: number, src: string) {
-	return HashSet.has(model.failed, src) || Option.exists(nativeFile(model, index, src), file => Option.isNone(file.uri))
+// Whether it is to be fetched now: not while it waits to be asked for again, nor once it is given up or gone.
+export function isAsked(model: Model, page: {chapter: ChapterKey; src: string}) {
+	return (model.lost[page.src]?.state ?? 'asked') === 'asked' && !pageGone(model, page)
 }
 
 // Whether the turn the reader opened on can still change: a double page in it or before it, unknown until it loads, pairs the pages after it anew. Until each has loaded or failed, or is late, that turn waits, so no page is drawn where it won't stay.
@@ -135,7 +136,8 @@ function unsettled(model: Model) {
 	if (Option.exists(model.reader, Struct.get('settled'))) return false
 	return Array.some(
 		windowPages(model, 0),
-		page => !HashMap.has(model.shapes, page.src) && !pageFailed(model, page.index, page.src) && !pageGone(model, page)
+		page =>
+			!HashMap.has(model.shapes, page.src) && Predicate.isUndefined(model.lost[page.src]) && !pageGone(model, page)
 	)
 }
 
@@ -232,8 +234,7 @@ function turnTo(model: Model, reading: NonNullable<ReturnType<typeof chapterView
 			})
 		})
 	)
-	// A chapter that leaves the strip again is asked for afresh, as its art or place may have changed since.
-	return opened(Option.isSome(left) ? {...turned, nextManifest: AsyncResult.initial()} : turned)
+	return opened(turned)
 }
 
 // The pager is told to come back to the turn shown, where a reflow or a stray rest moved it.
@@ -326,37 +327,26 @@ export function visibleSave(model: Model): {model: Model; turn: Option.Option<Pl
 	return {model: withReader(kept, Struct.assign(reading.reader, {pending: Option.none()})), turn: Option.some(turn)}
 }
 
-// Whether a page is still in the window the strip keeps; the window is read once, however many pages are asked about.
-export function mountedPages(model: Model) {
-	const pages = windowPages(model)
-	return (index: number, src: string) => Array.some(pages, page => page.index === index && page.src === src)
-}
-
-export function imageOf(model: Model, image: {aspect: number; index: number; src: string}): Model {
-	if (!mountedPages(model)(image.index, image.src)) return model
+export function imageOf(model: Model, image: {aspect: number; gone?: boolean; index: number; src: string}): Model {
+	const page = Option.getOrUndefined(
+		Array.findFirst(windowPages(model), at => at.index === image.index && at.src === image.src)
+	)
+	if (Predicate.isUndefined(page)) return model
 	if (image.aspect <= 0) {
-		return {...model, failed: HashSet.add(model.failed, image.src), loaded: HashSet.remove(model.loaded, image.index)}
+		const picture = {chapter: page.chapter, gone: image.gone === true, src: image.src}
+		return {...pictureLost(model, picture), loaded: HashSet.remove(model.loaded, image.index)}
 	}
 	return {
 		...model,
-		failed: HashSet.remove(model.failed, image.src),
 		loaded: HashSet.add(model.loaded, image.index),
+		lost: Record.remove(model.lost, image.src),
 		shapes: HashMap.set(model.shapes, image.src, image.aspect),
 		widePages: image.aspect > 1 ? HashSet.add(model.widePages, image.src) : HashSet.remove(model.widePages, image.src)
 	}
 }
 
-function waitingForList(model: Model) {
-	// The list waits for the reading places too: they decide what is pinned and what is new, so rows never regroup once drawn.
-	return (
-		Option.isNone(AsyncResult.value(model.catalogue)) ||
-		(Option.isNone(AsyncResult.value(model.progress)) && !AsyncResult.isFailure(model.progress))
-	)
-}
-
 export function chaptersScreen(model: Model, now: DateTime.Utc) {
-	const viewer = model.offline || Option.isSome(AsyncResult.value(model.account))
-	const reading = (viewer ? chapterView(model) : undefined) ?? {current: [], pages: [], shown: [], turn: -1, turns: []}
+	const reading = chapterView(model) ?? {current: [], pages: [], shown: [], turn: -1, turns: []}
 	const places = placesIn(model)
 	const shelves = {
 		manga: libraryRows(model.library.manga, now, places),
@@ -369,12 +359,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 	// The chapter after the last one in the strip, while its pages have not come into it.
 	const edge = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(nextTargetOf(model)), chapter => ({
-			failed:
-				AsyncResult.isFailure(model.nextManifest) ||
-				Option.exists(
-					AsyncResult.value(model.nextManifest),
-					result => Equal.equals(result.key, keyOf(chapter)) && Manifest.isAnyOf(['Missing'])(result)
-				),
+			failed: AsyncResult.isFailure(manifestOf(model, keyOf(chapter))) || isMissing(manifestOf(model, keyOf(chapter))),
 			key: `${reading.pages.length}`,
 			number: chapter.number,
 			selected: Option.exists(model.reader, Struct.get('edge'))
@@ -404,7 +389,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 		),
 		section,
 		// The section's list, or what a search found.
-		shelf: shelfOf(shelves, section, model.query, model),
+		shelf: shelfOf(shelves, section, model.query, model.lost),
 		// Every series' chapters, for the sections' counts of what is new.
 		shelves,
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
@@ -421,23 +406,23 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 				key: `${indexes[0]}`,
 				pages: Array.map(pages, (page, place) => {
 					const pairSide = place === 1 ? ('left' as const) : ('right' as const)
-					const file = nativeFile(model, page.index, page.src)
 					return {
 						...page,
+						asked: isAsked(model, page),
 						aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(guess))),
 						drawn: HashSet.has(model.loaded, page.index),
-						failed: pageFailed(model, page.index, page.src),
 						// Where it was downloaded to.
-						file: Option.flatMap(file, Struct.get('uri')),
+						file: Option.fromUndefinedOr(model.nativeFiles[page.src]),
 						gone: !HashSet.has(model.loaded, page.index) && pageGone(model, page),
+						// Asked for often enough, it stands aside until somebody asks again.
+						missing: !HashSet.has(model.loaded, page.index) && model.lost[page.src]?.state === 'missing',
 						// Where it lies in a spread.
 						side: pages.length < 2 ? ('single' as const) : pairSide,
 						visible: at === turn
 					}
 				})
 			}
-		}),
-		waiting: !viewer || waitingForList(model)
+		})
 	}
 }
 
@@ -447,5 +432,6 @@ export const LOADING_PAGE = loadingOf('page')
 // A page as VoiceOver and the web's picture name it, there or gone.
 export const PAGE_WORDS = {
 	gone: (index: number) => `Page ${Number.increment(index)}, missing`,
+	lost: (index: number) => `page ${Number.increment(index)}`,
 	page: (index: number) => `Page ${Number.increment(index)}`
 } as const

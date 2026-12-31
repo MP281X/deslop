@@ -43,6 +43,12 @@ export const RESTRICTED_PROPERTIES = [
 		Array.filter(property => property !== 'runFork'),
 		Array.map(property => ({message: RUN_MESSAGE, object: 'Effect', property}))
 	),
+	{
+		message:
+			'Leave an answer open with heldOpen from @deslop/runtime/server/held-open, which marks its span as a wait, not as slow work, and ends it as the server stops.',
+		object: 'HttpServerResponse',
+		property: 'stream'
+	},
 	{message: RUN_MESSAGE, object: 'ManagedRuntime', property: 'make'},
 	{message: 'Use Number.max.', object: 'Math', property: 'max'},
 	{

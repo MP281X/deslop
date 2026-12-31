@@ -32,7 +32,7 @@ import {Apns, layerApnsClient} from '#server/apns.ts'
 import {Auth, route, sessionIdOf} from '#server/auth.ts'
 import {identifyRequestOf} from '#server/callers.ts'
 import {layerHttp} from '#server/http.ts'
-import {asMachine} from '#server/machine.ts'
+import {machineClient} from '#server/machine.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
 import {Owner, Phones} from '#server/owner.ts'
@@ -116,7 +116,12 @@ export class Receipt extends Schema.Class<Receipt, {readonly brand: unique symbo
 	id: NoticeId,
 	level: NoticeLevel,
 	open: Schema.Boolean,
-	print: Schema.String
+	print: Schema.String,
+	// Closed by a word in its place, which the phone still shows and a later one may replace.
+	replaced: Schema.Boolean.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(false)),
+		Schema.withConstructorDefault(Effect.succeed(false))
+	)
 }) {
 	// News that was told: there is no incident to close.
 	static told(notice: Notice, now: DateTime.Utc) {
@@ -176,15 +181,15 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 				Array.flatMap(notice => {
 					const print = Notice.print(notice)
 					const previous = Option.fromUndefinedOr(receipts[notice.id])
-					const open = Option.filter(previous, Struct.get('open'))
+					const shown = Option.filter(previous, receipt => receipt.open || (notice.replaces && receipt.replaced))
 					if (notice.lasting) {
 						return Option.exists(previous, receipt => receipt.print === print)
 							? Array.empty<Step>()
 							: Array.of<Step>(Step.cases.Send.make({notice, receipt: Receipt.told(notice, now)}))
 					}
-					if (notice.replaces || Option.isSome(open)) {
+					if (notice.replaces || Option.isSome(shown)) {
 						return pipe(
-							open,
+							shown,
 							Option.filter(receipt => receipt.print !== print),
 							// An update that does not raise the level replaces the alert quietly; a recovery closes it, and any reopening waits from then.
 							Option.map(receipt =>
@@ -195,10 +200,11 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 											: Notice.make(Struct.assign(notice, {level: 'passive' as const})),
 									receipt: Receipt.make(
 										Struct.assign(receipt, {
-											at: notice.replaces ? millis : receipt.at,
+											at: notice.replaces && receipt.open ? millis : receipt.at,
 											level: notice.level,
 											open: !notice.replaces,
-											print
+											print,
+											replaced: notice.replaces
 										})
 									)
 								})
@@ -237,9 +243,7 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 			const sql = yield* SqlClient.SqlClient
 			const apns = yield* Apns
 			const domain = (yield* Origins).domain
-			const http = (yield* asMachine)(
-				Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-			)
+			const http = yield* machineClient
 			// A phone keeps what it was told when it registers again; an app's new push-to-start token takes over from its last.
 			const register = SqlSchema.void({
 				Request: Registered,

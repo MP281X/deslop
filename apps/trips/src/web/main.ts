@@ -6,9 +6,8 @@ import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app.ts'
-import {layerTrips} from '#reads.ts'
+import {Handset, layerTrips} from '#reads.ts'
 
-import {Handset} from '#board/screen.ts'
 import {ticketCodes} from '#code/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
@@ -31,7 +30,7 @@ const previewDocument = Effect.fnUntraced(function* <E>(
 	read: Effect.Effect<BookingDocument, E>,
 	rendered: Effect.Effect<readonly TicketPage[], E>
 ) {
-	const pages = yield* rendered.pipe(Effect.option, Effect.map(Option.getOrElse(Array.empty<TicketPage>)))
+	const pages = yield* rendered
 	const photo = Array.findFirst(pages, Struct.get('photo'))
 	if (Option.isSome(photo)) {
 		return {pages: [], uri: yield* leasedUrl(new Blob([new Uint8Array(photo.value.image)], {type: 'image/webp'}))}

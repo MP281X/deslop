@@ -1,0 +1,17 @@
+// file: apps/stash/src/reads.ts
+declare const shell: any
+declare const Client: any
+declare const NotesClient: any
+declare const hero: any
+export const removed = shell.ask(Client, call => call('notes.remove', {id: 'a'})) // reported
+export const acted = shell.ask(NotesClient, call => { return call('ai-proxy.setKey', {}) }) // reported
+export const either = (on: boolean) => shell.ask(Client, call => on ? call('notes.write', {}) : call('notes.read', {})) // reported
+export const sure = shell.write(Client, call => call('notes.remove', {id: 'a'}))
+export const read = shell.ask(Client, call => call('notes.read', {id: 'a'}))
+export const running = shell.ask(Client, call => call('activities.running', {}))
+export const settings = shell.ask(Client, call => call('account.settings', {}))
+export const pressed = hero.ask('notes.remove')
+export const searched = shell.ask(Client, call => call('notes.read', {text: 'notes.remove'}))
+export const moved = shell.ask(Client, call => call('notes.move', {})) // reported
+export const count = shell.ask(Client, call => call('notes.recordCount', {}))
+export const history = shell.ask(Client, call => call('jobs.runHistory', {}))

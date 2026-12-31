@@ -77,7 +77,7 @@ export function readable<Row extends Schema.ConstraintDecoder<{readonly number: 
 }
 
 function storageError(cause: SqlError.SqlError | Schema.SchemaError) {
-	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
+	return ChaptersError.make({cause: Option.some(cause), message: 'OPM could not reach its chapters. Try again.'})
 }
 
 export const makeCatalogue = Effect.gen(function* () {
@@ -196,7 +196,7 @@ export const makeCatalogue = Effect.gen(function* () {
 				taken => reactivity.mutation(['reading'], taken),
 				Effect.asVoid,
 				Effect.mapError(cause =>
-					ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
+					ReadingError.make({cause: Option.some(cause), message: 'Your reading place could not be saved. Try again.'})
 				)
 			)
 		})

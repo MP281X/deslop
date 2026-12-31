@@ -4,7 +4,7 @@ import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
-import {Command, Query, UiRpc} from 'effect/ui'
+import {Command, Query, Subscription, UiRpc} from 'effect/ui'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
@@ -151,6 +151,8 @@ function makeShell(
 			const services = yield* Layer.build(query.toLayer(args => Stream.unwrap(fetch(args))))
 			return (args: Args['Type']) => {
 				const againAtom = Atom.make(0)
+				// How often somebody asked for it: by its Retry, or the app's.
+				const asksAtom = Atom.readable(get => get(looksAtom) + get(againAtom))
 				const watchedAtom = queryRuntime.atom(get => {
 					const generation = get(lifecycle.credentials)
 					const invalidate = query.invalidate(args)
@@ -166,7 +168,14 @@ function makeShell(
 					const retry = Stream.runForEach(get.stream(looksAtom, {withoutInitialValue: true}), () => retryFailed)
 					return watchQuery(query.changes(args), invalidate, () => registry.get(lifecycle.outside)).pipe(
 						Stream.provideContext(services),
-						Stream.map(read => ({generation, read})),
+						// The asks counted when it last answered or failed: a failure being asked about with no more of them asks by itself.
+						Stream.mapAccum(
+							() => get.once(asksAtom),
+							(before, read) => {
+								const asks = AsyncResult.isFailure(read) && read.waiting ? before : registry.get(asksAtom)
+								return [asks, [{asks, generation, read}]]
+							}
+						),
 						Stream.drainFork(Stream.fromEffectDrain(restart)),
 						Stream.drainFork(Stream.fromEffectDrain(retry))
 					)
@@ -179,10 +188,12 @@ function makeShell(
 							return AsyncResult.initial(true)
 						}
 						const read: AsyncResult.AsyncResult<Success['Type'], Failure['Type']> = result.value.read
-						if (AsyncResult.isFailure(read) && isDeniedCause(read.cause)) {
-							return AsyncResult.failure<Success['Type'], Failure['Type']>(read.cause, {waiting: read.waiting})
-						}
-						return read
+						if (!AsyncResult.isFailure(read)) return read
+						// What asks by itself, each few seconds, says what it said: only somebody's own ask shows that it asks.
+						return AsyncResult.failure<Success['Type'], Failure['Type']>(read.cause, {
+							previousSuccess: isDeniedCause(read.cause) ? Option.none() : read.previousSuccess,
+							waiting: read.waiting && get(asksAtom) !== result.value.asks
+						})
 					},
 					() => registry.update(againAtom, Number.increment)
 				)
@@ -282,5 +293,18 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 				Stream.map(toMessage)
 			)
 		})
+	)
+}
+
+// Follows one read of an app for as long as its screen asks for it.
+export function watchRead<Id, Reads, A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
+	name: string,
+	reads: Pick<Context.Service<Id, Reads>, 'useSync'>,
+	read: (reads: Reads) => Atom.Atom<A>,
+	message: (value: {readonly result: A}) => M
+) {
+	return Subscription.make(
+		name,
+		observeRead(reads.useSync(read), result => message({result}))
 	)
 }

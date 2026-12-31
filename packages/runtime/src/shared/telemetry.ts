@@ -108,6 +108,12 @@ const flushOnLeave = Effect.fnUntraced(function* (
 	})
 })
 
+function keepEarly<A>(buffer: MutableRef.MutableRef<Option.Option<readonly A[]>>, value: A) {
+	const entries = Option.getOrUndefined(MutableRef.get(buffer))
+	if (Predicate.isUndefined(entries) || entries.length >= 64) return
+	MutableRef.set(buffer, Option.some(Array.append(entries, value)))
+}
+
 // What a page or an iPhone app tells Scope: spans, logs and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads and log lines wait for that.
 export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	readonly config: string
@@ -192,9 +198,7 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 			[
 				Logger.make(entry => {
 					for (const logger of MutableRef.get(exportLoggers)) logger.log(entry)
-					const entries = Option.getOrUndefined(MutableRef.get(early))
-					if (Predicate.isUndefined(entries) || entries.length >= 64) return
-					MutableRef.set(early, Option.some(Array.append(entries, entry)))
+					keepEarly(early, entry)
 				})
 			],
 			{mergeWithExisting: true}
@@ -206,9 +210,7 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 					emitFirstValue(tracer, value)
 					return
 				}
-				const values = Option.getOrUndefined(MutableRef.get(waiting))
-				if (Predicate.isUndefined(values) || values.length >= 64) return
-				MutableRef.set(waiting, Option.some(Array.append(values, value)))
+				keepEarly(waiting, value)
 			})
 		)
 	)

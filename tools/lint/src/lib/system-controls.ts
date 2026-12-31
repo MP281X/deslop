@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, HashSet, Number, Option, Predicate, String, pipe} from 'effect'
 
 const OWN_CURVE =
 	/\.(?:bouncy|easeIn|easeInOut|easeOut|interactiveSpring|interpolatingSpring|linear|numericText|smooth|snappy|spring|timingCurve)\(|\bwithAnimation\b|\bUIView\.animate\b|\.animation\((?!Motion\.)/u
@@ -43,19 +43,11 @@ type Call = {
 type Control = {readonly alone: boolean; readonly system: boolean}
 
 function textAt(source: Source, index: number) {
-	return pipe(
-		source.tokens,
-		Array.get(index),
-		Option.match({onNone: Function.constant(''), onSome: token => token.text})
-	)
+	return source.tokens[index]?.text ?? ''
 }
 
 function depthAt(source: Source, index: number) {
-	return pipe(
-		source.tokens,
-		Array.get(index),
-		Option.match({onNone: Function.constant(-1), onSome: token => token.depth})
-	)
+	return source.tokens[index]?.depth ?? -1
 }
 
 // The closer that ends the opener at `index`.
@@ -121,11 +113,15 @@ function callAt(source: Source, index: number) {
 	})
 }
 
+function inside(range: Range) {
+	return Array.range(Number.increment(range.start), Number.decrement(range.end))
+}
+
 // The argument a call labels `label`, such as `systemImage: "xmark"`, as the range of its value.
 function argument(source: Source, call: Call, label: string) {
 	return Option.flatMap(call.args, range => {
 		const commas = Array.filter(
-			Array.range(Number.increment(range.start), Number.decrement(range.end)),
+			inside(range),
 			at => textAt(source, at) === ',' && depthAt(source, at) === Number.increment(depthAt(source, range.start))
 		)
 		return pipe(
@@ -150,7 +146,7 @@ function styledIconOnly(source: Source, chain: readonly Modifier[]) {
 
 // The calls named `name` in a range's closure bodies, such as each `Label` in a button's label, but not a `Text` an `accessibilityLabel` reads.
 function callsIn(source: Source, range: Range, name: string) {
-	return Array.flatMap(Array.range(Number.increment(range.start), Number.decrement(range.end)), at =>
+	return Array.flatMap(inside(range), at =>
 		textAt(source, at) === name &&
 		textAt(source, Number.decrement(at)) !== '.' &&
 		pipe(
@@ -215,11 +211,7 @@ function controlOf(source: Source, call: Call) {
 }
 
 function lineOf(source: Source, index: number) {
-	const at = pipe(
-		source.tokens,
-		Array.get(index),
-		Option.match({onNone: Function.constant(0), onSome: token => token.at})
-	)
+	const at = source.tokens[index]?.at ?? 0
 	return pipe(source.text, String.slice(0, at), String.split('\n')).length
 }
 
@@ -271,44 +263,31 @@ export function swiftSymbolOnly(file: string, text: string) {
 	]
 }
 
-// A finding on each line of a Swift source that `faulty` holds for, its comment left out.
-function faultyLines(file: string, text: string, faulty: Predicate.Predicate<string>, message: string) {
+// Read each line once, leaving its comment out. The system definitions themselves own the corners and curves.
+export function swiftFindings(file: string, text: string) {
+	const shapes = String.endsWith(file, '/Shape.swift')
+	const motion = String.endsWith(file, '/Motion.swift')
 	return pipe(
-		String.split(text, '\n'),
-		Array.map((line, at) => ({at: Number.increment(at), line: String.replace(line, /\/\/.*/u, '')})),
-		Array.filter(found => faulty(found.line)),
-		Array.map(found => `${file}:${found.at}: ${message}`)
-	)
-}
-
-// Expo hosts every view, and there SwiftUI's scene phase stays "background" while the app is open.
-export function swiftScenePhase(file: string, text: string) {
-	return faultyLines(
-		file,
 		text,
-		String.includes('\\.scenePhase'),
-		"Hear UIApplication's didBecomeActiveNotification and willResignActiveNotification: in a view Expo hosts, scenePhase never says active."
-	)
-}
-
-// Every corner on the iPhone is one of `Shape.swift`'s, so a tile is as round in each app.
-export function swiftCorner(file: string, text: string) {
-	if (String.endsWith(file, '/Shape.swift')) return []
-	return faultyLines(
-		file,
-		text,
-		line => OWN_CORNER.test(line),
-		'Round with a shape from `Shape.swift`, such as `.tile` or `.icon(side)`, never a number of its own.'
-	)
-}
-
-// Every movement on the iPhone is one of `Motion`'s, so none is a curve of its own or runs for whoever asked for less.
-export function swiftMotion(file: string, text: string) {
-	if (String.endsWith(file, '/Motion.swift')) return []
-	return faultyLines(
-		file,
-		text,
-		line => OWN_CURVE.test(line),
-		'Move with `Motion.change`, `Motion.swap` or `Motion.press`, never a curve of its own: what a tap changed moves, and data that arrived stands there at once.'
+		String.split('\n'),
+		Array.flatMap((source, index) => {
+			const line = String.replace(source, /\/\/.*/u, '')
+			const at = `${file}:${Number.increment(index)}`
+			return [
+				...(String.includes(line, '\\.scenePhase')
+					? [
+							`${at}: Hear UIApplication's didBecomeActiveNotification and willResignActiveNotification: in a view Expo hosts, scenePhase never says active.`
+						]
+					: []),
+				...(!shapes && OWN_CORNER.test(line)
+					? [`${at}: Round with a shape from Shape.swift, such as .tile or .icon(side), never a number of its own.`]
+					: []),
+				...(!motion && OWN_CURVE.test(line)
+					? [
+							`${at}: Move with Motion.change, Motion.swap or Motion.press, never a curve of its own: what a tap changed moves, and data that arrived stands there at once.`
+						]
+					: [])
+			]
+		})
 	)
 }

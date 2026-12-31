@@ -5,7 +5,7 @@ import type {Headers} from 'effect/http'
 
 import {hearing, listenToGateway, unheard} from '#server/changes.ts'
 import type {HearEnded} from '#server/changes.ts'
-import {asMachine, isMachine} from '#server/machine.ts'
+import {machineClient, isMachine} from '#server/machine.ts'
 import {Origins} from '#server/origins.ts'
 import {
 	APPROVED_PATH,
@@ -56,9 +56,7 @@ export const LOCAL = Caller.make({
 // Gateway's word on who calls, the only one there is. Verification may reuse an answer; each use of a browser session is recorded.
 export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/callers', {
 	make: Effect.fnUntraced(function* (app: string, issuer: URL) {
-		const client = (yield* asMachine)(
-			Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-		)
+		const client = yield* machineClient
 		const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 			if (response.status === 401 || response.status === 403) {
 				const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
