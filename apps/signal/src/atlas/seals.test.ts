@@ -57,7 +57,7 @@ describe('atlas shrine seals', () => {
 			const country = new Country(Function.constant(1))
 			const hand = testEncounter({x: 300, y: 0, yaw: 0, z: 10}, {population: ['doorman']})
 			const land = {...country.land(createTestLand()), encounters: [hand]}
-			const fight = Option.getOrThrow(country.arenaOf('sentinel'))
+			const fight = Option.getOrThrow(Option.fromUndefinedOr(country.arena('sentinel', 0, 0)))
 			const trail = new Trail(yield* Effect.abortSignal)
 			for (const one of [hand, fight]) {
 				const view = {scale: 4, x: one.at.x, z: one.at.z}

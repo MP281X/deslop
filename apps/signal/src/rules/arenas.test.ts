@@ -2,11 +2,11 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option} from 'effect'
 
+import type {ArenaName} from './arenas.ts'
 import {Country} from './country.ts'
 import {exactHypot} from './exact.ts'
 import {AID, Game} from './game.ts'
 import {enemyAt, numberOfEnemy} from './kinds.ts'
-import type {EnemyName} from './kinds.ts'
 import {forRange} from './math.ts'
 import {Way} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -21,13 +21,13 @@ function openCountry() {
 	return {country, land: country.land(createTestLand())}
 }
 
-function lairOf(country: Country, boss: typeof EnemyName.Type) {
-	const fight = Option.getOrThrow(country.arenaOf(boss))
+function lairOf(country: Country, boss: ArenaName) {
+	const fight = Option.getOrThrow(Option.fromUndefinedOr(country.arena(boss, 0, 0)))
 	return {arena: Option.getOrThrow(fight.arena), fight}
 }
 
 // One friend at the spring, taken by Dev to that boss.
-function met(boss: typeof EnemyName.Type) {
+function met(boss: ArenaName) {
 	const world = openCountry()
 	const game = new Game(world.land)
 	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))

@@ -1468,7 +1468,7 @@ describe('one lobby', () => {
 		function makeLand() {
 			return country.land(createTestLand())
 		}
-		const fight = Option.getOrThrow(country.arenaOf('stalker'))
+		const fight = Option.getOrThrow(Option.fromUndefinedOr(country.arena('stalker', 0, 0)))
 		const lobby = new Lobby(new Game(makeLand()), new Game(makeLand()))
 		const told = {seals: Array.empty<number>()}
 		const admin = Option.getOrThrow(

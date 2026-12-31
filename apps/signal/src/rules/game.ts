@@ -254,7 +254,7 @@ export class Game {
 		)
 	}
 	spawnAhead(sourceSlot: number, name: typeof EnemyName.Type) {
-		const lair = this.lairOf(name)
+		const lair = this.lairOf(name, sourceSlot)
 		if (Option.isSome(lair)) Option.map(lair, fight => this.visit(sourceSlot, fight))
 		else this.bringAhead(sourceSlot, name)
 	}
@@ -269,11 +269,15 @@ export class Game {
 		this.join(slot, spot, {ground: DEV, kind})
 	}
 
-	private lairOf(name: typeof EnemyName.Type) {
+	private lairOf(name: typeof EnemyName.Type, sourceSlot: number) {
+		const from = this.v[sourceSlot]
+		if (Predicate.isUndefined(from) || (name !== 'sentinel' && name !== 'stalker')) return Option.none<Encounter>()
 		return pipe(
 			this.land.encounters,
 			Array.findFirst(fight => Option.isSome(fight.arena) && fight.population[0] === name),
-			Option.orElse(() => Option.flatMap(this.land.country, country => country.arenaOf(name)))
+			Option.orElse(() =>
+				Option.flatMap(this.land.country, country => Option.fromUndefinedOr(country.arena(name, from.x, from.z)))
+			)
 		)
 	}
 

@@ -1,11 +1,10 @@
 // The two fights only Dev opens, on ground the country already has: dry, nearly level, and far beyond where anybody
 // arrives. They stand in for the arenas the country will lay out itself.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, Schema, pipe} from 'effect'
 
 import {stone} from './cliffs.ts'
 import type {Encounter} from './encounter.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import type {EnemyName} from './kinds.ts'
 import {gripOn} from './land.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, smaller} from './math.ts'
@@ -21,10 +20,13 @@ const AWAY = 28
 // Half the width of the way in.
 const LANE = 4
 
+export type ArenaName = typeof ArenaName.Type
+const ArenaName = Schema.Literals(['sentinel', 'stalker'])
+
 // Where something stands: radians on from the way in, metres from the middle, then half its width, depth and height.
 type Standing = readonly [number, number, number, number, number]
 type Ground = {
-	readonly boss: typeof EnemyName.Type
+	readonly boss: ArenaName
 	// Cliff rock to pass behind.
 	readonly fins: readonly Standing[]
 	readonly i: number
@@ -163,7 +165,7 @@ export function besideArena(land: Watershed, plot: {readonly i: number; readonly
 	)
 }
 
-export function arenaKey(boss: typeof EnemyName.Type) {
+export function arenaKey(boss: ArenaName) {
 	return pipe(
 		GROUNDS,
 		Array.findFirst(one => one.boss === boss),
