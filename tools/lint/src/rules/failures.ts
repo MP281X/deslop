@@ -2,7 +2,7 @@ import {Array, Predicate} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {lastOf, called, globalOf, readsOf, matches, propertyName, textOf, variableOf, within} from '#lib/node.ts'
+import {called, globalOf, matches, propertyName, readsOf, textOf, variableOf, within} from '#lib/node.ts'
 import {rule} from '#lib/rule.ts'
 
 // What lets go of something: a scope, a kept entry, a key of a collection or a file.
@@ -33,11 +33,10 @@ export const cleanupOnExit = rule([
 	{
 		message:
 			'Release with Effect.onError, or with Effect.onExit when success releases too: tapError skips an interrupt and a defect, so what it would let go of stays held.',
-		selector: 'CallExpression[callee.object.name="Effect"][callee.property.name=/^tapError(?:Tag)?$/]',
-		when: (node, context) => {
-			const handler = node.type === 'CallExpression' ? lastOf(node.arguments) : undefined
-			return Predicate.isNotUndefined(handler) && Array.some(within(context, handler), part => RELEASE(called(part)))
-		}
+		// Invalidating a session on a particular refusal is not cleanup owed after every exit.
+		selector:
+			'CallExpression[callee.object.name="Effect"][callee.property.name="tapError"] > :function.arguments[params.length=0]:last-child',
+		when: (handler, context) => Array.some(within(context, handler), part => RELEASE(called(part)))
 	}
 ])
 

@@ -12,7 +12,8 @@ export const closed = work.pipe(Effect.tapError(() => Scope.close(scope, Exit.vo
 export const invalidated = work.pipe(Effect.tapError(() => RcMap.invalidate(sessions, 'a'))) // reported
 export const forgotten = Effect.tapError(work, () => Ref.update(inbounds, Record.remove('a'))) // reported
 export const erased = work.pipe(Effect.tapError(() => { return fs.remove('/part') })) // reported
-export const tagged = work.pipe(Effect.tapErrorTag('Gone', () => Cache.invalidate(pages, 'a'))) // reported
+export const tagged = work.pipe(Effect.tapErrorTag('Gone', () => Cache.invalidate(pages, 'a')))
+export const expired = work.pipe(Effect.tapError(reason => reason === 'Gone' ? Cache.invalidate(pages, 'a') : Effect.void))
 export const failed = work.pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
 export const always = work.pipe(Effect.onExit(() => RcMap.invalidate(sessions, 'a')))
 export const logged = work.pipe(Effect.tapError(error => Effect.logWarning('Failed', error)))
