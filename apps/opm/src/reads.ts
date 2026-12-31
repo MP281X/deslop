@@ -98,7 +98,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const pagesFor = yield* shell.stream(Client, Pages, (call, chapter) => call('chapters.manifest', chapter))
 	const liveAtoms = Atom.family((chapter: ChapterIdentity) => pagesFor(chapter))
 	const loadedAtom = Atom.map(outbox.ledgerAtom, AsyncResult.map(Function.constTrue))
-	const saved = yield* deviceView(shell, SavedChapters, OpmRoute, (read, route, previous) => {
+	const saved = yield* deviceView(shell, {routes: OpmRoute, schema: SavedChapters}, (read, route, previous) => {
 		const catalogue = read(catalogueAtom)
 		const chapter = targetOf(route)
 		const manifest = Predicate.isUndefined(chapter) ? Option.none() : read(liveAtoms(chapter))

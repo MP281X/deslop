@@ -4,6 +4,7 @@ import {
 	DateTime,
 	Effect,
 	Equal,
+	Function,
 	MutableRef,
 	Option,
 	Predicate,
@@ -39,6 +40,11 @@ export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>
 	readonly remove: (entry: SnapshotEntry) => Effect.Effect<void, SnapshotError>
 	readonly write: (entry: SnapshotEntry, text: string) => Effect.Effect<void, SnapshotError>
+}
+
+export type SnapshotOptions<A> = {
+	// What is left of a view once at least that many characters are taken out of it. Without it one too large is not kept.
+	readonly smaller?: (value: A, excess: number) => A
 }
 
 export type SnapshotHostOptions = {
@@ -84,7 +90,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	return {
 		clear,
 		recover,
-		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
+		snapshot: <A>(schema: Schema.Codec<A, unknown>, options: SnapshotOptions<NoInfer<A>> = {}) => {
 			const Text = Schema.fromJsonString(
 				Schema.Struct({
 					key: Schema.Struct({
@@ -114,7 +120,12 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 				}),
 				save: Effect.fnUntraced(function* (session: {signOut: boolean}, value: A) {
 					const key = {app: host.app, origin: host.origin, savedAt: yield* DateTime.now, signOut: session.signOut}
-					const text = yield* Schema.encodeEffect(Text)({key, value})
+					const whole = yield* Schema.encodeEffect(Text)({key, value})
+					const excess = String.length(whole) - LIMIT
+					const smaller = options.smaller ?? Function.identity
+					const text = yield* excess > 0
+						? Schema.encodeEffect(Text)({key, value: smaller(value, excess)})
+						: Effect.succeed(whole)
 					// Never evict the last usable copy or the outbox to make space.
 					if (String.length(text) > LIMIT) return yield* SnapshotError.make({cause: 'The offline view is too large'})
 					yield* storage.write('copy', text)
@@ -167,8 +178,10 @@ export function liveCause(read: AsyncResult.Failure<unknown, unknown>) {
 // One typed, presentation-only copy per app, shown while refreshing. The live queries are authoritative and only their successful values earn a write.
 export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
-	schema: Schema.Codec<A, unknown>,
-	routes: {readonly parse: (path: string) => Option.Option<R>},
+	kept: SnapshotOptions<NoInfer<A>> & {
+		readonly routes: {readonly parse: (path: string) => Option.Option<R>}
+		readonly schema: Schema.Codec<A, unknown>
+	},
 	select: (
 		read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => Option.Option<B>,
 		route: R,
@@ -177,7 +190,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 ) {
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
-	const snapshot = shell.snapshot(schema)
+	const snapshot = shell.snapshot(kept.schema, kept)
 	const loaded = yield* snapshot.load
 	const copyAtom = Atom.keepAlive(
 		Atom.make(Option.map(loaded, copy => ({generation: 0, savedAt: copy.savedAt, value: copy.value})))
@@ -195,7 +208,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 	const viewAtom = Atom.readable(get => {
 		const route = pipe(
 			AsyncResult.value(get(locationAtom)),
-			Option.flatMap(location => routes.parse(location.url)),
+			Option.flatMap(location => kept.routes.parse(location.url)),
 			Option.getOrUndefined
 		)
 		if (Predicate.isUndefined(route)) return Option.none()

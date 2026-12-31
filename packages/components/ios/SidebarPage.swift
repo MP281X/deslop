@@ -89,8 +89,6 @@ public struct SidebarPage<Content: View>: View {
     self.content = content
   }
 
-  private var hasAccount: Bool { account.map { $0.name != nil || $0.signsIn || $0.signsOut } ?? false }
-
   public var body: some View {
     GeometryReader { bounds in
       let pose = PagePose(bounds, open: width == .regular, tabletop: Crease.horizontal(in: bounds, open: width == .regular) != nil)
@@ -108,10 +106,6 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               if !apart { profile(pose.window) }
-              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well, and on one ground with the button after it, which moves otherwise.
-              if !hasAccount, !apart {
-                if tool == nil { space.sharedBackgroundVisibility(.hidden) } else { space }
-              }
               if !apart { button(pose.window) }
               if !apart { warning(pose) }
             }
@@ -122,20 +116,20 @@ public struct SidebarPage<Content: View>: View {
             Color.clear.onChange(
               of: TopRail.Shown(items: items, selected: wanted ?? selected, accent: accent, window: pose.window), initial: true
             ) { [top] in
-              top.rail = AnyView(rail(pose) { [weak top] in top?.choose($0) })
+              top.rail = AnyView(rail(pose, room: pose.barRoom) { [weak top] in top?.choose($0) })
             }
           } else {
             // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
             GeometryReader { screen in
-              let strip = pose.strip(screen, account: hasAccount || apart)
+              let strip = pose.strip(screen)
               if items.count > 1 {
-                rail(pose, open: choose)
+                rail(pose, room: strip.height, open: choose)
                   .frame(width: strip.width, height: strip.height, alignment: .bottom)
                   .position(x: strip.midX, y: strip.midY)
               }
-              if apart, hasAccount, let account {
+              if apart {
                 menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
-                  .position(x: strip.midX, y: strip.minY - 40)
+                  .position(x: strip.midX, y: strip.minY - 104)
               }
               if apart, let tool {
                 Button(action: tool.act) {
@@ -149,11 +143,11 @@ public struct SidebarPage<Content: View>: View {
                 // Lit as iOS lights the switch in its bar.
                 .buttonStyle(.plain).glassEffect(.regular.tint(tool.on ? accent : nil).interactive(), in: .circle)
                 .accessibilityAddTraits(tool.on ? .isSelected : [])
-                .position(x: strip.midX, y: strip.minY + 24)
+                .position(x: strip.midX, y: strip.minY - 40)
               }
               if apart, let warned {
                 told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle)
-                  .position(x: strip.midX, y: strip.minY + (tool == nil ? 16 : 88))
+                  .position(x: strip.midX, y: strip.minY + (tool == nil ? -48 : 24))
               }
             }
             .ignoresSafeArea()
@@ -177,9 +171,9 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  private func rail(_ pose: PagePose, open: @escaping (String) -> Void) -> some View {
+  private func rail(_ pose: PagePose, room: CGFloat, open: @escaping (String) -> Void) -> some View {
     SidebarRail(
-      now: items, selected: wanted ?? selected ?? "", window: pose.window, across: pose.across, accent: accent, open: open)
+      now: items, selected: wanted ?? selected ?? "", window: pose.window, across: pose.across, room: room, accent: accent, open: open)
   }
 
   // Along the top the items are the bar's own, since a bar lies over the page and takes the touches of all it covers.
@@ -225,14 +219,9 @@ public struct SidebarPage<Content: View>: View {
 
   private var warned: Warning? { notice.map { Warning(notice: $0, signsIn: account?.signsIn == true) } }
 
-  private var space: some ToolbarContent {
-    ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 32, height: 32).accessibilityHidden(true) }
-      .axisBehavior(.verticalPreferred)
-  }
-
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
   private func profile(_ window: String) -> some ToolbarContent {
-    ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: accent, window: window) }, id: \.self) { drawn in
+    ForEach([Drawn(shown: account, ink: accent, window: window)], id: \.self) { drawn in
       ToolbarItem(placement: .topBarTrailing) { menu(drawn.shown) }
     }
   }
@@ -272,24 +261,26 @@ public struct SidebarPage<Content: View>: View {
   // Its words are the menu's title, as on the web's bar.
   private var warningSign: some View { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.odd) }
 
-  // All of `size` takes the tap; in a bar iOS sees to that.
-  private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
-    Menu {
-      if account.signsIn {
-        Section(account.name.map { "@\($0)" } ?? "") { signInButton }
-      } else if account.signsOut {
-        Section(account.name.map { "@\($0)" } ?? "") {
+  // A person until the server says who it is, as on the web's bar. All of `size` takes the tap; in a bar iOS sees to that.
+  private func menu(_ account: SidebarAccount?, size: CGFloat? = nil) -> some View {
+    let name = account?.name.map { "@\($0)" }
+    return Menu {
+      if account?.signsIn == true {
+        Section(name ?? "") { signInButton }
+      } else if account?.signsOut == true {
+        Section(name ?? "") {
           Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
-            .disabled(account.signingOut)
+            .disabled(account?.signingOut == true)
         }
       } else {
         // Known by its device, it has no session to end; a menu with no row would never open.
-        Text(account.name.map { "@\($0)" } ?? "")
+        Text(name ?? "")
       }
     } label: {
-      AccountPicture(face: face, initial: account.initial).frame(width: size, height: size).contentShape(.rect)
+      AccountPicture(face: face, initial: account?.initial).frame(width: size, height: size).contentShape(.rect)
     }
-    .accessibilityLabel(account.name.map { "Account, @\($0)" } ?? "Account")
+    .disabled(name == nil && account?.signsIn != true && account?.signsOut != true)
+    .accessibilityLabel(name.map { "Account, \($0)" } ?? "Account")
   }
 }
 
@@ -336,17 +327,19 @@ public struct PagePose {
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
   }
 
-  // Where the items lie at the side, on the whole screen: what the system and the account leave of the strip.
-  func strip(_ screen: GeometryProxy, account: Bool) -> CGRect {
-    let gap: CGFloat = 12
+  // What the clock, the account and the warning leave of a bar along the top.
+  var barRoom: CGFloat { width - 330 }
+
+  // Where the items lie at the side, on the whole screen: what the system, the account and the warning leave of the strip. The warning has its room before it comes, so nothing moves for it.
+  func strip(_ screen: GeometryProxy) -> CGRect {
     // What the system draws there: its clock, the camera and a Live Activity, which pushes the controls along. Only a view that reaches under them is told.
     let taken = screen.reservedRegions(kind: .occlusion).map(\.frame)
-    // The account takes 52 from under the clock, or from the top with the clock and the camera at the foot.
+    // Each control takes 52 from under the clock, or from the top with the clock and the camera at the foot.
     let middle = size.height / 2
     let beside = taken.filter { leading ? $0.minX < insets.leading : $0.maxX > size.width - insets.trailing }
     let top = beside.filter { $0.midY < middle }.map(\.maxY).max() ?? 24
     let foot = beside.filter { $0.midY >= middle }.map(\.minY).min() ?? size.height - 20
-    let start = top + (account ? 52 : 0) + gap
+    let start = top + 52 * 2 + 24
     let center = max(insets.leading, insets.trailing) - 36
     return CGRect(
       x: (leading ? center : size.width - center) - SidebarRail.breadth / 2, y: start, width: SidebarRail.breadth,
@@ -386,7 +379,6 @@ private struct TopRailView: View {
 // The items under the thumb. A tap opens one, and a slide opens each it comes to, at once, with a tick.
 private struct SidebarRail: View {
   nonisolated static let breadth: CGFloat = 60
-  private static let step: CGFloat = 43
   // How far beside the list the thumb still holds an item.
   private static let reach: CGFloat = 60
   private static let margin: CGFloat = 4
@@ -394,6 +386,8 @@ private struct SidebarRail: View {
   let now: [SidebarItem]
   let selected, window: String
   let across: Bool
+  // How long it may be: with many items each takes less of it.
+  let room: CGFloat
   let accent: Color
   let open: (String) -> Void
   // The list as a slide began on it, kept until the thumb lifts: the pages it opens may bring other controls or items.
@@ -404,22 +398,24 @@ private struct SidebarRail: View {
   @State private var slid: String?
   @GestureState private var sliding = false
 
-  private static func length(_ count: Int) -> CGFloat { CGFloat(count) * step + margin * 2 }
-
   private var items: [SidebarItem] { held ?? now }
-  private var length: CGFloat { Self.length(items.count) }
+  private var step: CGFloat { min(43, (room - Self.margin * 2) / CGFloat(max(items.count, 1))) }
+  private var length: CGFloat { CGFloat(items.count) * step + Self.margin * 2 }
+
+  // How much of the list the light behind an item takes.
+  private var light: CGFloat { step - 1 }
 
   private func index(of id: String) -> Int? { items.firstIndex { $0.id == id } }
 
   // The item under a point along the list.
-  private func at(_ point: CGFloat) -> Int { min(max(Int(point / Self.step), 0), items.count - 1) }
+  private func at(_ point: CGFloat) -> Int { min(max(Int(point / step), 0), items.count - 1) }
 
   // The item in the light: the one under the thumb, else the one on show.
   private var lit: String { thumb.map { items[at($0)].id } ?? selected }
 
   private func closeness(_ id: String) -> CGFloat {
     guard let thumb, !Motion.still, let found = index(of: id) else { return 0 }
-    return max(0, 1 - abs(thumb / Self.step - CGFloat(found) - 0.5) / 2.2)
+    return max(0, 1 - abs(thumb / step - CGFloat(found) - 0.5) / 2.2)
   }
 
   var body: some View {
@@ -472,8 +468,8 @@ private struct SidebarRail: View {
     return stack { ForEach(items) { stop($0) } }
     .background(alignment: across ? .leading : .top) {
       if let at = index(of: lit) {
-        let start = min(max((thumb ?? (CGFloat(at) + 0.5) * Self.step) - 21, 0), CGFloat(items.count) * Self.step - 42)
-        Capsule().fill(.fill).frame(width: 42, height: 42)
+        let start = min(max((thumb ?? (CGFloat(at) + 0.5) * step) - light / 2, 0), CGFloat(items.count) * step - light)
+        Capsule().fill(.fill).frame(width: across ? light : 42, height: across ? 42 : light)
           .offset(x: across ? start : 0, y: across ? 0 : start)
       }
     }
@@ -483,8 +479,8 @@ private struct SidebarRail: View {
 
   private func stop(_ item: SidebarItem) -> some View {
     face(item)
-      .scaleEffect(1 + closeness(item.id) * 0.3)
-      .frame(width: across ? Self.step : 48, height: across ? 48 : Self.step)
+      .scaleEffect(min(1, step / 30) * (1 + closeness(item.id) * 0.3))
+      .frame(width: across ? step : 48, height: across ? 48 : step)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(item.title)
       .accessibilityValue(item.count > 0 ? "\(item.count)" : "")

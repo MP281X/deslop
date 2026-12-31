@@ -99,7 +99,9 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 	))({})
 	yield* shell.connect(Client)
 	const settled = Effect.sync(() => Option.map(AsyncResult.value(registry.get(live)), wall => Wall.resting(wall)))
-	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
+	const saved = yield* deviceView(shell, {routes: WallRoute, schema: Wall}, read =>
+		Option.map(read(live), wall => Wall.kept(wall))
+	)
 	return {
 		act: (input: Schema.Struct.Type<typeof PRESS>) =>
 			shell.write(Client, call =>

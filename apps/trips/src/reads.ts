@@ -89,7 +89,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/rea
 		const live = (yield* shell.stream(Client, Rides, call => call('rides.watch', undefined)))({})
 		yield* shell.connect(Client)
 		// The whole board, tickets included, so a pass opens with no connection.
-		const saved = yield* deviceView(shell, Board, TripsRoute, read => read(live))
+		const saved = yield* deviceView(shell, {routes: TripsRoute, schema: Board}, read => read(live))
 
 		// The sign-in in use, while the server lets its account in.
 		const signedInAtom = Atom.readable(get =>

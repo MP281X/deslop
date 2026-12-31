@@ -143,8 +143,9 @@ export function isAwaited(from: Model, item: Model['shown'][number]) {
 	})
 }
 
-function isDeleted(model: Model, id: TileId) {
-	return isShownDone(model, action => Action.isAnyOf(['Delete', 'Discard'])(action) && actedTile(action) === id)
+// A share keeps its id as a note, so it goes as both.
+function isDeleted(model: Model, id: string) {
+	return isShownDone(model, action => Action.isAnyOf(['Delete', 'Discard'])(action) && action.id === id)
 }
 
 // How long a save has been stuck, in its largest whole unit: short on its badge, in words where it is spoken.
@@ -296,7 +297,7 @@ function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 export function savesOf(model: Model, now: DateTime.Utc) {
 	const notes = pipe(
 		notesOf(model.notes),
-		Array.filter(note => !isDeleted(model, TileId.make(note.id))),
+		Array.filter(note => !isDeleted(model, note.id)),
 		Array.map(note =>
 			isShownDone(model, action => Action.isAnyOf(['Retry'])(action) && action.id === note.id)
 				? NoteTile.make(Struct.assign(note, {reason: Option.none(), status: 'organizing' as const}))
@@ -304,7 +305,9 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 		)
 	)
 	const shares = pipe(
-		Array.map(model.shown, Struct.get('action')),
+		// One the list has shown is a note, or was one deleted since.
+		Array.filter(model.shown, item => !item.seen),
+		Array.map(Struct.get('action')),
 		Array.filter(Action.isAnyOf(['Capture'])),
 		Array.map(action =>
 			Refused.make({
@@ -315,7 +318,7 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 				text: action.link
 			})
 		),
-		Array.appendAll(Array.filter(model.refused, share => !isDeleted(model, shareTile(share))))
+		Array.appendAll(Array.filter(model.refused, share => !isDeleted(model, share.id)))
 	)
 	// No title stays behind once its save is gone, or all are after a sign-out.
 	const listed = HashSet.fromIterable<string>(Array.map([...shares, ...notes], Struct.get('id')))

@@ -25,7 +25,7 @@ import {isOutOfReach, isRefusal} from '#client/live-stream.ts'
 import {trackOutage} from '#client/outage.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
-import type {SnapshotHostOptions} from '#client/snapshot.ts'
+import type {SnapshotHostOptions, SnapshotOptions} from '#client/snapshot.ts'
 import {Account, AuthError, isDenied, isWaiting, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {ACCOUNT_PATH} from '#shared/schema.ts'
@@ -360,8 +360,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		signOut: Effect.uninterruptible(
 			Effect.suspend(() => (registry.get(changingAtom) ? Effect.void : leave(host.endSession, {signIn: false})))
 		),
-		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
-			const cache = snapshots.snapshot(schema)
+		snapshot: <A>(schema: Schema.Codec<A, unknown>, options: SnapshotOptions<NoInfer<A>> = {}) => {
+			const cache = snapshots.snapshot(schema, options)
 			return {
 				load: Effect.gen(function* () {
 					const start = yield* Clock.currentTimeNanos

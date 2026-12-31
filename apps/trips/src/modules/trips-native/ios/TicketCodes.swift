@@ -3,10 +3,11 @@ import PDFKit
 import UIKit
 import Vision
 
-// The codes on a ticket, each cut out as printed with the text of its page, which tells whose train it is.
+// The codes on a ticket, each drawn anew with the text of its page, which tells whose train it is.
 struct TicketCodes {
   struct Found: Codable {
-    let png: Data
+    // Under another name than the cut-outs kept before, so those are read again.
+    let symbol: Data
     let text: String
   }
 
@@ -57,16 +58,18 @@ struct TicketCodes {
           ? one.bounds.midY > other.bounds.midY : one.bounds.minX < other.bounds.minX
       }
       .compactMap { code in
-        // Keep the original symbol, including binary payloads. Straighten its four corners, then add a white quiet zone.
-        let upright = source.applyingFilter("CIPerspectiveCorrection", parameters: [
+        // The same symbol drawn anew, a pixel to a square, whatever its payload: a page may leave pale seams between its squares. One without its description is cut out as printed, its four corners straightened.
+        let upright = code.symbolDescriptor.flatMap {
+          CIFilter(name: "CIBarcodeGenerator", parameters: ["inputBarcodeDescriptor": $0])?.outputImage
+        } ?? source.applyingFilter("CIPerspectiveCorrection", parameters: [
           "inputTopLeft": CIVector(cgPoint: code.topLeft), "inputTopRight": CIVector(cgPoint: code.topRight),
           "inputBottomLeft": CIVector(cgPoint: code.bottomLeft), "inputBottomRight": CIVector(cgPoint: code.bottomRight),
         ])
-        let margin = max(upright.extent.width, upright.extent.height) / 24
+        let margin = (max(upright.extent.width, upright.extent.height) / 24).rounded(.up)
         let white = CIImage(color: .white).cropped(to: upright.extent.insetBy(dx: -margin, dy: -margin))
         return context.pngRepresentation(
           of: upright.composited(over: white), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()
-        ).map { Found(png: $0, text: text) }
+        ).map { Found(symbol: $0, text: text) }
       }
   }
 
