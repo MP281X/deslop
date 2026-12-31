@@ -206,13 +206,54 @@ const close = strike(
 	{...COIL, t: 2.87}
 )
 
+// First the support goes, then the weight it was carrying. Neither of these bodies
+// can drop its "weapon": the iron and the claws stay attached in the final pose.
+const CRUMBLE = motion('die', {
+	dur: 99,
+	even: true,
+	free: 99,
+	grip: 14,
+	keys: [
+		BRACE,
+		{chest: [-13, -15, 6], grip: [-1.6, 2.1, 1.05], t: 0.16},
+		{...PLANT, palm: [1.28, 0.36, 1.75], t: 0.45},
+		{
+			blade: [-12, -39, 31],
+			chest: [23, 51, -17],
+			grip: [-0.45, 0.39, 2.15],
+			hips: [0, 0, -12],
+			place: [0.18, 0.66, 0.25],
+			t: 0.65
+		},
+		{chest: [26, 62, -29], palm: [1.5, 0.35, 1.73], place: [0.19, 0.74, 0.33], t: 0.72},
+		{chest: [28, 73, -34], hips: [0, 5, -21], place: [0.3, 0.57, 0.39], t: 0.96},
+		{t: 99}
+	],
+	lying: true
+})
+const FOLD = motion('die', {
+	dur: 99,
+	even: true,
+	free: 99,
+	grip: 12,
+	keys: [
+		PROWL,
+		{blade: [0, 22, 0], chest: [8, -17, 0], grip: [-0.59, 0.47, 1.36], t: 0.14},
+		{chest: [14, 8, 35], grip: [-0.37, 0.13, 1.71], palm: [0.63, 0.18, 1.27], place: [0, 0.55, -0.97], t: 0.31},
+		{blade: [0, -22, -48], chest: [7, 7, 67], hips: [0, 0, 45], look: [-12, 9], place: [0, 0.44, -0.92], t: 0.44},
+		{blade: [0, -31, -54], chest: [4, 3, 78], hips: [0, 0, 56], look: [-18, 16], place: [0, 0.39, -0.9], t: 0.63},
+		{t: 99}
+	],
+	lying: true
+})
+
 export const SENTINEL_MOVES = {
 	carry: motion('carry', {keys: [BRACE]}),
-	motions: {...COMMON, breakwater, rip, rivet, sluice, weight},
+	motions: {...COMMON, breakwater, die: CRUMBLE, dieback: {...CRUMBLE, name: 'dieback'}, rip, rivet, sluice, weight},
 	spent: pose({...BRACE, ...PLANT})
 }
 export const STALKER_MOVES = {
 	carry: motion('carry', {keys: [PROWL]}),
-	motions: {...COMMON, bound, broadside, close, crossing, nail},
+	motions: {...COMMON, bound, broadside, close, crossing, die: FOLD, dieback: {...FOLD, name: 'dieback'}, nail},
 	spent: pose({...PROWL, ...COIL})
 }

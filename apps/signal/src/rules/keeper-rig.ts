@@ -182,20 +182,13 @@ export class KeeperRig {
 		if (this.walk > 0.45 && Math.floor(before * 2) !== Math.floor(f.feet.phase * 2)) {
 			f.tell('step', rig.legs[f.feet.phase < 0.5 ? 0 : 1].toe.at, 1)
 		}
-		if (act.def.power > 0) {
+		if (act.def.power > 0 || f.dead) {
 			act.def.keys.write(p, act.t)
 		} else {
 			f.kind.carry.keys.write(p, 0)
 			if (act.on) {
-				const down =
-					smooth(act.t, 0, f.dead ? 0.65 : 0.16) * (f.dead ? 1 : 1 - smooth(act.t, act.def.dur * 0.65, act.def.dur))
+				const down = smooth(act.t, 0, 0.16) * (1 - smooth(act.t, act.def.dur * 0.65, act.def.dur))
 				p.towards(f.kind.spent, down)
-				if (f.dead) {
-					p.place.y -= down * (stone ? 0.8 : 0.36)
-					p.chest.z += down * (stone ? -0.64 : 1.43)
-					p.hips.z += down * (stone ? -0.38 : 1.12)
-					p.blade.y -= down * 0.53
-				}
 			}
 		}
 		// A parry can stop a paw in full extension. Settle from the last local
@@ -206,7 +199,7 @@ export class KeeperRig {
 		f.bearing.now.towards(p, 1)
 		const beat = TURN * f.feet.phase
 		const settle = this.walk * exactCos(2 * beat)
-		p.place.y += 0.035 * exactSin(f.breath) - settle * (stone ? 0.095 : 0.12)
+		p.place.y += (f.dead ? 0 : 0.035 * exactSin(f.breath)) - settle * (stone ? 0.095 : 0.12)
 		p.chest.z += this.walk * (stone ? 0.12 : 0.08) * exactSin(beat - 0.4)
 		p.hips.x += 0.12 * this.walk * exactSin(beat)
 		this.point(rig.pelvis, p.place.x, p.place.y, p.place.z)
@@ -285,7 +278,7 @@ export class KeeperRig {
 		r.chest.point(r.head.at, 0, -0.04, 0.56)
 		r.head.turn.product(r.chest.turn, this.angle.euler(p.look.x, p.look.y, 0))
 		r.chest.point(r.neck.at, 0, 0.28, -0.09)
-		const fan = p.blade.y + (f.hp < f.full * 0.5 ? 0.19 : 0) + 0.042 * exactSin(f.breath * 2)
+		const fan = p.blade.y + (f.hp < f.full * 0.5 ? 0.19 : 0) + (f.dead ? 0 : 0.042 * exactSin(f.breath * 2))
 		r.neck.turn.product(r.chest.turn, this.angle.euler(p.blade.x, fan, p.blade.z))
 		const leap = f.act.name === 'bound' || f.act.name === 'crossing'
 		for (const leg of r.legs) {
