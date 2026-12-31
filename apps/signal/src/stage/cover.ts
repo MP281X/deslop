@@ -47,7 +47,7 @@ export const makeCover = Effect.fnUntraced(function* (options: CoverOptions) {
 	})
 
 	return {
-		ends(wait: State['wait']) {
+		ends(wait: Option.Option<typeof Wait.Type>) {
 			becomes({phase: 'over', wait})
 		},
 		is,
