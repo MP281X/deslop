@@ -271,12 +271,19 @@ export function resumeRow(rows: readonly HTMLElement[], at: number) {
 	const top = pane === document.scrollingElement ? 0 : pane.getBoundingClientRect().top
 	const bottom = top + pane.clientHeight
 	const focus = row.getBoundingClientRect()
-	if (focus.bottom > top && focus.top < bottom) return Option.none<number>()
+	// A strip of the old row may still show after Page Down. Returning to it would undo the page key.
+	const half = Number.min(focus.height, pane.clientHeight) / 2
+	if (focus.bottom >= top + half && focus.top <= bottom - half) return Option.none<number>()
+	const above = focus.bottom < top + half
 	function visible(item: HTMLElement) {
 		const box = item.getBoundingClientRect()
-		return box.top < bottom && (box.top >= top || box.bottom > bottom) && scrollerOf(item) === pane
+		return (
+			((above ? box.top >= top && box.top < bottom : box.bottom > top && box.bottom <= bottom) ||
+				(box.top < top && box.bottom > bottom)) &&
+			scrollerOf(item) === pane
+		)
 	}
-	return focus.bottom <= top ? Array.findFirstIndex(rows, visible) : Array.findLastIndex(rows, visible)
+	return above ? Array.findFirstIndex(rows, visible) : Array.findLastIndex(rows, visible)
 }
 
 // The same among what is drawn, by the middle of each, which no slanted neighbour's box reaches into.
