@@ -7,6 +7,7 @@ import {FoeMind} from './foe-mind.ts'
 import {GateMind} from './gate-mind.ts'
 import {HalfMind} from './half-mind.ts'
 import type {BodyTraits, EnemyTraits, Role} from './kind.ts'
+import {MOOD} from './mind.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
 import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.ts'
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
@@ -35,7 +36,27 @@ export const ENEMY_KINDS = [
 		build: FOE,
 		carry: FOE_CARRY,
 		life: 1,
-		mind: (me, table, dice) => new FoeMind(me, table, dice),
+		mind: (me, table, dice) =>
+			new FoeMind(me, table, dice, {
+				again: 0.35,
+				blows: {high: 'slam', quick: 'sweep', wide: 'reap'},
+				comes: {eager: 20, heat: 0.3, often: 1.5, range: [3.1, 4.7]},
+				fedUp: {hops: 0.3, quick: 0.8, waits: [0.15, 0.3], wide: 0.9},
+				getsUp: {off: 0.45, range: 3.4, waits: [0.1, 0.2]},
+				heat: {crowd: 0.9, far: 0.44, near: 0.6, strikes: [0.55, 6]},
+				known: 2.1,
+				loading: {after: 0.7, aside: [1.5, 1.3], breaks: 0.3, dodges: 0.75, notes: 0.45},
+				near: 2.5,
+				pace: 3.1,
+				pairs: true,
+				picks: {from: 2.2, high: 0.45, wide: 0.25},
+				replies: {often: 0.4, quick: 0.55, range: 3.4, wasted: {often: 0.75, range: 4.2}, wide: 0.6},
+				shies: {chance: 0.3, range: 2.7, weak: 0.3},
+				shifts: {aside: [1.3, 1.2], often: 0.4, waits: [0.2, 0.4]},
+				starts: {mood: MOOD.come, wait: 0.4},
+				swings: [0.86, 0.3],
+				walks: {turns: 0.3, waits: [0.5, 1.3]}
+			}),
 		motions: FOE_MOTIONS,
 		spent: SPENT,
 		weight: 400
@@ -47,7 +68,25 @@ export const ENEMY_KINDS = [
 		build: CAGED,
 		carry: CAGED_CARRY,
 		life: 1.3,
-		mind: (me, table, dice) => new CagedMind(me, table, dice),
+		mind: (me, table, dice) =>
+			new CagedMind(me, table, dice, {
+				again: 0.3,
+				answers: {chance: 0.3, circle: 3.2, run: [2.9, 6.5]},
+				backs: {waits: [0.5, 0.5], wide: 1.8},
+				fedUp: {chance: 0.5, steel: 0.6, waits: [0.6, 0.5], wide: 1.6},
+				heat: {comes: 0.9, lasts: 3.4, near: 2.6, range: 2.6, strikes: [0.3, 3]},
+				level: 2.2,
+				looks: {chance: 0.85, range: [3.3, 6.2], waits: [0.33, 0.5]},
+				pace: 4.7,
+				pairs: false,
+				release: {aside: [1.5, 1.3], chance: 0.7, range: 4},
+				ring: {again: [0.4, 0.7], at: 4.9, turns: 0.45, waits: [0.7, 0.6]},
+				run: {beside: 1.15, chosen: 0.82, fastest: 9.5, from: 2.9, trails: 0.955},
+				seizes: 0.5,
+				shies: {chance: 0.35, range: 2.7, weak: 0},
+				starts: {mood: MOOD.ring, wait: 0.8},
+				swings: [0.94, 0.16]
+			}),
 		motions: CAGED_MOTIONS,
 		runs: true,
 		spent: CAGED_SPENT,
@@ -60,7 +99,25 @@ export const ENEMY_KINDS = [
 		build: HALF,
 		carry: HALF_CARRY,
 		life: 1.4,
-		mind: (me, table, dice) => new HalfMind(me, table, dice),
+		mind: (me, table, dice) =>
+			new HalfMind(me, table, dice, {
+				again: {chance: 0.35, claw: 0.8, far: 3.4, reach: [2, 4]},
+				fedUp: {range: 3.6, steel: 0.7},
+				getsUp: {range: 3.6, steel: 0.5},
+				gropes: {from: 0.6, pace: 0.9, range: 1.9, turns: 1.2},
+				heat: {crowd: 1.15, far: 0.2, mid: 1.1, near: 1.3, strikes: [0.5, 0.99]},
+				level: 1.6,
+				loading: {after: [0.05, 0.4], chance: 0.8, range: 3.8},
+				pace: 2.6,
+				pairs: false,
+				picks: {claw: 3.1, far: 0.5, near: 0.7, reach: 3.8},
+				seizes: {chance: 0.5, range: 3.9},
+				stamp: 1.3,
+				starts: {mood: MOOD.come, wait: 0.4},
+				third: {chance: 0.6, steel: 0.8},
+				turns: 1.7,
+				walk: {far: 5, pace: 1.35, second: 1.85, stops: 1.75}
+			}),
 		motions: HALF_MOTIONS,
 		spent: HALF_SPENT,
 		stout: true,
@@ -74,7 +131,29 @@ export const ENEMY_KINDS = [
 		carry: TORN_CARRY,
 		glides: true,
 		life: 1.4,
-		mind: (me, table, dice) => new TornMind(me, table, dice),
+		mind: (me, table, dice) =>
+			new TornMind(me, table, dice, {
+				again: {chance: 0.38, range: 5},
+				drifts: 6.4,
+				fedUp: {chance: 0.5, steel: 0.3},
+				heat: {far: 0.8, kin: 0.75, near: 1.6, others: 2.2, strikes: [0.5, 1.33]},
+				level: 1.6,
+				line: {crowd: 0.85, opens: 1.8, waits: [0.4, 0.6]},
+				lingers: 0.6,
+				loading: {after: [0.1, 0.5], chance: 0.92, range: 5, strikes: 0.6},
+				opens: [0.7, 0.9],
+				outer: 3.7,
+				pace: 3.6,
+				pairs: false,
+				release: {chance: 0.85, range: 4},
+				seizes: 5,
+				sheet: {alone: 0.42, crowd: 0.25, from: 1.7},
+				shies: {chance: 0.35, range: 2.7, weak: 0},
+				slides: [0.34, 0.34],
+				starts: {mood: MOOD.still, wait: 0.5},
+				strikes: 6.4,
+				third: {chance: 0.75, steel: 0.3}
+			}),
 		motions: TORN_MOTIONS,
 		spent: TORN_SPENT,
 		weight: 25
@@ -86,7 +165,25 @@ export const ENEMY_KINDS = [
 		build: DOORMAN,
 		carry: DOORMAN_CARRY,
 		life: 3.97,
-		mind: (me, table, dice) => new GateMind(me, table, dice),
+		mind: (me, table, dice) =>
+			new GateMind(me, table, dice, {
+				across: {after: 0.6, arrives: {from: 0.615, least: 0.82, metre: 0.102, most: 1.22}, blow: 'slide'},
+				close: ['jab', 'shove'],
+				faces: 0.32,
+				pace: 2.4,
+				pairs: false,
+				phrases: [
+					{below: 1, blows: ['slam', 'mow', 'shove', 'late', 'slide', 'drop', 'shove', 'slam', 'mow', 'late']},
+					{
+						below: 0.5,
+						blows: ['jab', 'arm', 'crush', 'wheel', 'slide', 'drop', 'jab', 'arm', 'crush', 'wheel', 'arm', 'jab']
+					}
+				],
+				reach: {blows: {jab: 3.6, shove: 2.65, slide: 5.8}, usual: 3.27},
+				starts: {mood: MOOD.come, wait: 0.82},
+				taller: 1.6,
+				waits: {blow: [0.18, 0.26], phrase: 1.4}
+			}),
 		motions: DOORMAN_MOTIONS,
 		spent: DOORMAN_SPENT,
 		weight: 900
