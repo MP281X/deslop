@@ -38,6 +38,8 @@ const ALTAR_REACH = 2.3
 // Vertical tolerance in metres around the shrine bed for standing on or beside the plinth.
 const ALTAR_HEIGHT = 1.8
 
+// Pieces of the search for a newcomer's place in each step: ready some twenty seconds after the last one came.
+const PIECES = 4
 // Metres nobody comes back within of an enemy.
 const APART = 15
 // Outside both the landmark array and the packed country keys.
@@ -495,7 +497,6 @@ export class Game {
 	arrive(slot: number, random: number) {
 		const ahead = pipe(
 			this.arrival,
-			Option.filter(errand => !errand.step()),
 			Option.flatMap(errand => errand.value),
 			Option.filter(spot => this.welcomes(spot))
 		)
@@ -519,7 +520,11 @@ export class Game {
 	// Finds a place for the next newcomer, a piece at a time: all at once would hold up those who play.
 	private expect() {
 		if (Option.isNone(this.arrival)) this.arrival = this.search(this.m.tick)
-		Option.map(this.arrival, errand => errand.step())
+		Option.map(this.arrival, errand => {
+			forRange(0, PIECES, () => {
+				errand.step()
+			})
+		})
 	}
 	// Where all begin, away from an enemy who strayed there. In a land without grounds one waits there.
 	private threshold(slot: number) {

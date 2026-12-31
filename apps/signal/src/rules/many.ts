@@ -165,8 +165,9 @@ export class Many {
 		return this.ground(slot)?.arena ?? Option.none()
 	}
 
+	// None of an empty place: to ask for that of nobody would survey land at the end of the world.
 	ground(slot: number) {
-		return encounterAt(this.land, this.grounds[slot] ?? -1)
+		return this.on[slot] === 1 ? encounterAt(this.land, this.grounds[slot] ?? -1) : undefined
 	}
 	// Where somebody is to be at this moment while nobody disturbs him, from where he was put. None if he stands still.
 	private errand(slot: number, home: Vec) {

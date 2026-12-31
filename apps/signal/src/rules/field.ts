@@ -23,6 +23,7 @@ import {AXES, basin, DISTRICT, FIELD, fieldKey, scatter} from './survey.ts'
 import {holding} from './town.ts'
 import {Vec} from './vector.ts'
 import {viaducts} from './viaducts.ts'
+import {distanceToRoad} from './watershed.ts'
 import type {Leg, Site, Watershed} from './watershed.ts'
 import {waysideAt} from './waysides.ts'
 import {growth, isClearOf, patrol, sentry, watchpost} from './wilds.ts'
@@ -117,7 +118,7 @@ function roadside(land: Watershed, plot: Plot) {
 	)
 }
 
-function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
+function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	const site = Option.getOrUndefined(court)
 	if (Predicate.isNotUndefined(site)) {
 		return {
@@ -140,14 +141,20 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	function isFree(list: readonly Feature[], x: number, z: number, r: number) {
 		return larger(Math.abs(x), Math.abs(z)) > 29 && isAside(rings, x, z, r) && isClearOf(list, x, z, r)
 	}
+	yield
 	const place = pipe(
 		land.stations.of(plot.i, plot.j),
 		Option.filter(at => isFree(span, at.x, at.z, ROOM)),
 		Option.flatMap(at => placeAt(land, plot, at))
 	)
-	// A lone stone and its guard where nothing larger fits.
-	const post = Option.isSome(place) ? Option.none() : watchpost(land, plot, (x, z, r) => isFree(span, x, z, r))
+	yield
+	const bridges = Array.filter(plot.roads, leg => Option.isSome(leg.spans))
+	// A lone stone and its guard, not under a bridge, where nothing larger fits.
+	const post = Option.isSome(place)
+		? Option.none()
+		: watchpost(land, plot, (x, z, r) => isFree(span, x, z, r) && distanceToRoad(bridges, x, z) > Number.increment(r))
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
+	yield
 	const wayside = waysideAt(
 		land,
 		plot,
@@ -156,6 +163,7 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 			!land.reserved(x, z, r) &&
 			!Option.exists(place, one => exactHypot(one.x - x, one.z - z) < 20)
 	)
+	yield
 	const fight = pipe(
 		place,
 		Option.map(one => sentry(land, plot, one.guard)),
@@ -171,6 +179,7 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 		Option.orElse(() => roadside(land, plot))
 	)
 	const kept = [...Option.toArray(place), ...Option.toArray(wayside)]
+	yield
 	const elder = elderOf(
 		land,
 		plot,
@@ -188,7 +197,9 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 			Option.exists(fight, one => exactHypot(one.at.x - x, one.at.z - z) < r + 3.2)
 		)
 	}
+	yield
 	const cliffs = escarpment(land, plot, (x, z, r) => isFree(placed, x, z, r) && isOpen(x, z, r, 0.6))
+	yield
 	const grown = growth(
 		land,
 		plot,
@@ -237,16 +248,18 @@ function limb(tree: Solid, nth: number) {
 	} satisfies IronRing
 }
 
-export function planField(land: Watershed, i: number, j: number) {
+// Pauses between any two pieces of the work.
+export function* layOut(land: Watershed, i: number, j: number) {
 	const site = pipe(
 		land.districts.of(Math.floor((i * FIELD) / DISTRICT), Math.floor((j * FIELD) / DISTRICT)),
 		Option.fromUndefinedOr,
 		Option.filter(near => near.key === fieldKey(i, j))
 	)
 	const plot = {i, j, roads: land.roads.of(i, j), seed: scatter(i, j, land.seed)}
-	const all = scene(land, plot, site)
+	const all = yield* scene(land, plot, site)
 	const town = Option.fromUndefinedOr(land.townAt(i * FIELD + 20, j * FIELD + 20))
 	const held = Option.map(town, one => holding(one, i, j))
+	yield
 	const built = [
 		...Option.toArray(held),
 		...Option.toArray(all.elder),
@@ -255,6 +268,7 @@ export function planField(land: Watershed, i: number, j: number) {
 		...Array.map(Option.toArray(site), one => worksOf(one, land.seed, land.biomeAt(one.x, one.z).style)),
 		...viaducts(land, plot)
 	]
+	yield
 	const walls = [
 		...Array.flatMap(built, Struct.get('solids')),
 		...Array.flatMap(all.features, item => coursesOf(item.solid)),
@@ -269,6 +283,7 @@ export function planField(land: Watershed, i: number, j: number) {
 		Option.toArray,
 		Array.flatMap(falls => mooringsOf(falls, walls, land))
 	)
+	yield
 	const others = Array.filter(
 		walls,
 		wall => !Array.some(moored, one => wall.covers(one.at.x - one.out.x, one.at.z - one.out.z))
@@ -289,6 +304,7 @@ export function planField(land: Watershed, i: number, j: number) {
 				],
 				2
 			)
+	yield
 	const trees = pipe(
 		walls,
 		Array.filter(tree => structureOf(tree).hook === 'limb' && tree.y1 - tree.y0 >= 7),

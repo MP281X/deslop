@@ -4,7 +4,7 @@ import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
 import type {Encounter} from './encounter.ts'
 import {Errand, finish} from './errand.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {planField} from './field.ts'
+import {layOut} from './field.ts'
 import type {Field} from './field.ts'
 import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
@@ -62,7 +62,7 @@ const CELLS = Number.round(FIELD / PITCH, 0)
 
 export class Country {
 	readonly map: Watershed
-	private readonly fields = new Shelf<Field>((i, j) => planField(this.map, i, j), HELD)
+	private readonly fields = new Shelf<Field>((i, j) => new Errand(layOut(this.map, i, j)).value, HELD)
 	// Nothing reaches further than into the next field.
 	private readonly pages = new Shelf<Page>(
 		(i, j) =>
@@ -145,7 +145,7 @@ export class Country {
 			})
 			yield
 		}
-		this.field(i, j)
+		this.fields.put(i, j, yield* layOut(this.map, i, j))
 	}
 
 	// The nearest great fight of that name, some three kilometres round.
@@ -158,8 +158,10 @@ export class Country {
 	// The wire carries one byte. Absolute field residues (rather than
 	// discovery order) keep the target stable across a border and replay.
 	// Within rope range only one of each 8x8 residue can ever be seen.
+	// Nobody who only looks for them waits for a survey.
 	ringsNear(x: number, z: number) {
 		return Array.flatMap(squares({x, z}, RING_SEARCH, FIELD), at => {
+			if (!this.fields.has(at[0], at[1])) return []
 			const slot = residue(at[0]) * 8 + residue(at[1])
 			return Array.map(this.field(at[0], at[1]).holds, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
 		})

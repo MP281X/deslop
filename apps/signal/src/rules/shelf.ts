@@ -29,6 +29,10 @@ export class Shelf<Found> {
 		this.last = Option.some({found, key})
 		return found
 	}
+	// For what somebody worked out a piece at a time.
+	put(i: number, j: number, found: Found) {
+		if (!this.has(i, j)) this.add(fieldKey(i, j), found)
+	}
 	private add(key: number, found: Found) {
 		if (MutableHashMap.size(this.kept) >= this.size) {
 			pipe(

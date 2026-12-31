@@ -65,7 +65,15 @@ export class Folk {
 		else forRange(0, late, () => this.many.step())
 		for (const slot of this.here) if (this.isOver(slot, view)) this.many.leave(slot)
 		this.round = Number.increment(this.round) % 12
-		if (this.round === 0) this.settle(view)
+		if (this.round === 0) {
+			this.forget(view.tick)
+			this.settle(view)
+		}
+	}
+
+	// Ground where somebody may stand again.
+	private forget(tick: number) {
+		for (const one of Array.fromIterable(this.empty)) if (one[1] <= tick) MutableHashMap.remove(this.empty, one[0])
 	}
 
 	// Steps until somebody may stand again where they fell.
@@ -98,11 +106,7 @@ export class Folk {
 			country.inhabited(view.x, view.z, 128),
 			Array.filter(
 				fight =>
-					!pipe(
-						this.empty,
-						MutableHashMap.get(fight.key),
-						Option.exists(until => until > view.tick)
-					) &&
+					!MutableHashMap.has(this.empty, fight.key) &&
 					exactHypot(fight.at.x - view.x, fight.at.z - view.z) >= TOUCH &&
 					!isGone(fight.key, view)
 			),

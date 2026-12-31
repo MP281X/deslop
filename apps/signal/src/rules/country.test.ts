@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {Country} from './country.ts'
 import {Errand} from './errand.ts'
@@ -8,8 +8,10 @@ import type {Field} from './field.ts'
 import {Game} from './game.ts'
 import {STEP_HEIGHT} from './land.ts'
 import {forRange} from './math.ts'
-import {Passage} from './passage.ts'
-import {Shelf} from './shelf.ts'
+import {Passage, RING_SEARCH} from './passage.ts'
+import {Shelf, squares} from './shelf.ts'
+import {Way} from './solid.ts'
+import {FIELD} from './survey.ts'
 import {ActorInput, RINGS, RUN, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
@@ -226,6 +228,7 @@ it.each(['cliff', 'cantilever', 'birch', 'roof'])('crosses fields on a distant %
 	const flight = Option.getOrThrow(
 		Array.findFirst(Array.range(0, 24), start => {
 			const at = Option.getOrThrow(new Errand(country.start(start, Function.constTrue)).value)
+			for (const near of squares(at, RING_SEARCH, FIELD)) country.field(near[0], near[1])
 			const local = country.ringsNear(at.x, at.z)
 			assert.lengthOf(Array.dedupe(Array.map(local, Struct.get('nth'))), local.length)
 			return Array.findFirst(local, item => {
@@ -256,4 +259,47 @@ it.each(['cliff', 'cantilever', 'birch', 'roof'])('crosses fields on a distant %
 	assert.isBelow(Math.hypot(flight.hero.place.x - flight.hold.to.x, flight.hero.place.z - flight.hold.to.z), 0.05)
 	if (kind === 'birch') assert.strictEqual(flight.hero.act.name, 'leap')
 	else assert.closeTo(flight.hero.place.y, flight.hold.to.y, 0.05)
+})
+
+it('stops a body at a rail however much of the land round it is asked for, even one wholly in the next field', () => {
+	const country = new Country(Function.constant(1), 1655)
+	const land = country.land(createTestLand())
+	const rails = Array.filter(country.field(-154, 215).walls, solid => solid.z0 > 216 * FIELD)
+	assert.isNotEmpty(rails)
+	for (const asked of Array.cartesian(rails, [1, 9, 16])) {
+		const rail = asked[0]
+		assert.lengthOf(
+			Array.filter(land.near(rail.centre.x, rail.centre.z, asked[1]), solid => solid === rail),
+			1
+		)
+	}
+})
+
+it('posts nobody inside the pier of a bridge', () => {
+	const country = new Country(Function.constant(1), 8137)
+	const land = country.land(createTestLand())
+	const way = new Way()
+	const posts = pipe(
+		Array.cartesian(Array.range(-122, -118), Array.range(220, 224)),
+		Array.map(at => country.field(at[0], at[1]).fight),
+		Array.getSomes
+	)
+	assert.isNotEmpty(posts)
+	for (const at of Array.map(posts, Struct.get('at'))) {
+		assert.isEmpty(
+			Array.filter(
+				land.near(at.x, at.z, 1),
+				solid => solid.y1 > at.y + STEP_HEIGHT && solid.y0 < at.y + 1.7 && solid.away(at.x, at.z, way).d < 0
+			)
+		)
+	}
+})
+
+it('surveys nothing for whoever only looks for holds', () => {
+	const country = new Country(Function.constant(1), 1655)
+	assert.isEmpty(country.ringsNear(-4776, 8897))
+	forRange(-122, -116, i => {
+		country.field(i, 222)
+	})
+	assert.isNotEmpty(country.ringsNear(-4776, 8897))
 })
