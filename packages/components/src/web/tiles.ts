@@ -432,10 +432,10 @@ function drawTile<M>(
 }
 
 // Where each tile stands in so many columns, by the styles that place it, and the class that reads them.
-type Rows = readonly {readonly id: string}[]
+export type TileRows = readonly {readonly id: string}[]
 export type TileLayout = (
 	drawn: Drawn,
-	rows: Rows
+	rows: TileRows
 ) => {
 	readonly count: number
 	// How far down the page goes where its tiles stand from there up, in column widths; else 0.
@@ -447,9 +447,9 @@ export type TileLayout = (
 }
 
 // The first screens and the batches that follow all take their tiles from one layout.
-function byColumns<A>(build: (drawn: Drawn, rows: Rows) => A) {
+function byColumns<A>(build: (drawn: Drawn, rows: TileRows) => A) {
 	const cached = MutableRef.make(Option.none<{readonly columns: number; readonly page: A}>())
-	return (drawn: Drawn, rows: Rows) => {
+	return (drawn: Drawn, rows: TileRows) => {
 		const last = Option.getOrUndefined(MutableRef.get(cached))
 		if (last?.columns === drawn.columns) return last.page
 		const page = build(drawn, rows)
@@ -551,7 +551,7 @@ export function panelLayout(count: number): TileLayout {
 	}
 }
 
-function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout, rows: Rows) {
+function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout, rows: TileRows) {
 	const page = layout(drawn, rows)
 	return {
 		count: `${page.count}`,
