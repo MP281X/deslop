@@ -58,6 +58,11 @@ export class List extends Schema.Class<List, {readonly brand: unique symbol}>('s
 // How many of the newest notes are kept before they are opened; the rest of the room goes to those opened last.
 const OFFLINE_NEWEST = 100
 
+// What a page takes of them.
+function sizeOf(page: NotePage) {
+	return page.note.length + Record.size(page.shapes) * 32
+}
+
 // What a device keeps: the list, and what the newest notes and those opened last say.
 export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Copy')({
 	list: List,
@@ -92,7 +97,7 @@ export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('s
 				Record.toEntries,
 				Array.filter(entry => HashSet.has(listed, entry[0])),
 				Array.mapAccum(0, (used, entry) => {
-					const size = used + entry[1].note.length + Record.size(entry[1].shapes) * 32
+					const size = used + sizeOf(entry[1])
 					return size <= OFFLINE_PAGES ? [size, Option.some(entry)] : [used, Option.none<typeof entry>()]
 				}),
 				Tuple.get(1),
@@ -102,12 +107,18 @@ export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('s
 		})
 	}
 
-	// The newest notes whose words this copy lacks.
+	// The newest notes whose words this copy lacks, while those before them leave room: one that did not fit is not asked for again.
 	static missing(this: void, copy: Copy) {
 		return pipe(
 			Array.take(copy.list.notes, OFFLINE_NEWEST),
-			Array.filter(tile => tile.status === 'ready' && !Record.has(copy.pages, tile.id)),
-			Array.map(Struct.get('id'))
+			Array.mapAccum(0, (before, tile) => {
+				const page = Record.get(copy.pages, tile.id)
+				const used = before + Option.match(page, {onNone: Function.constant(0), onSome: sizeOf})
+				const isMissing = Option.isNone(page) && tile.status === 'ready' && before < OFFLINE_PAGES * 0.9
+				return [used, Option.liftPredicate(tile.id, () => isMissing)]
+			}),
+			Tuple.get(1),
+			Array.getSomes
 		)
 	}
 }

@@ -261,6 +261,8 @@ it('asks for the newest notes it lacks, and again for one that changed', () => {
 	assert.deepStrictEqual(Copy.missing(first), [other])
 	const whole = Copy.next(Option.some(first), list, {gathered: {[other]: page}, opened: {}})
 	assert.deepStrictEqual(Copy.missing(whole), [])
+	const full = {[ID]: NotePage.make({note: String.repeat('x', 460_000), shapes: {}})}
+	assert.deepStrictEqual(Copy.missing(Copy.next(Option.none(), list, {gathered: full, opened: {}})), [])
 	const changed = List.make({notes: [note({title: 'Another'})], revision: 'next', tags: []})
 	assert.deepStrictEqual(Copy.missing(Copy.next(Option.some(whole), changed, {gathered: {}, opened: {}})), [ID])
 })
