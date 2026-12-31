@@ -163,7 +163,7 @@ export class Contact extends Steering {
 		const want: Vec = this.body.want
 		const gone = exactHypot(at.x - this.triedAt.x, at.z - this.triedAt.z)
 		// The floor of a hole is nowhere yet, however wide it is.
-		if (gone > 8 || (gone > 2 && at.y > this.left.y - 2)) {
+		if (gone > 12 || (gone > 2 && at.y > this.left.y - 2)) {
 			this.triedAt.set(at)
 			this.left.set(this.body.ground.safe)
 			this.tried = 0

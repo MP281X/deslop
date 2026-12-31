@@ -74,16 +74,17 @@ export class Commands {
 		this.write(tick, {gesture: gestureOfLock(this.latest.lock), stick})
 	}
 
-	// Another line speaks for him from here on. What the line before asked of steps to come went with it, also the presses
-	// that were moved there. What happened stays known: the new line says it again, and nothing may happen twice.
+	// Another line speaks for him from here on. What the line before asked of steps to come went with it,
+	// but the steps that are over stay known, and so does a late press of theirs that still has to happen: the new line says
+	// them again, and nothing may happen twice.
 	reopen(settled: number) {
 		this.known = Number.min(this.known, settled)
+		this.placed = 0
 		forRange(0, KEPT, at => {
-			if ((this.tags[at] ?? 0) <= settled) return
-			this.tags[at] = 0
-			this.known = Number.min(this.known, Number.decrement(this.from[at] ?? 0))
+			const tick = this.tags[at] ?? 0
+			if (tick > settled && (this.from[at] ?? 0) > settled) this.tags[at] = 0
+			else if (tick > settled) this.placed = Number.max(this.placed, tick)
 		})
-		this.placed = Number.min(this.placed, settled)
 		this.last = Number.min(this.last, settled)
 		this.heard = 0
 		this.until = 0
@@ -107,8 +108,8 @@ export class Commands {
 		return {gesture: u32(this.gestures, tick % KEPT), stick: this.sticks[tick % KEPT] ?? 0}
 	}
 
-	put(tick: number, asked: Asked, from = tick) {
-		this.write(tick, asked, from)
+	put(tick: number, asked: Asked) {
+		this.write(tick, asked)
 		this.last = Number.max(this.last, tick)
 		if (tick >= this.latest.tick) this.latest = {lock: lockOfGesture(asked.gesture), stick: asked.stick, tick}
 	}
@@ -190,9 +191,12 @@ export class Commands {
 	}
 
 	private settle(tick: number, asked: Asked, settled: number) {
-		if (tick > this.placed && tick > settled) this.put(tick, asked)
-		// The press that was moved into this step stays there.
-		else if (tick > settled) this.put(tick, {...this.asked(tick), stick: asked.stick}, this.from[tick % KEPT])
+		if (tick > settled) {
+			const moved = {asked: this.asked(tick), from: this.from[tick % KEPT]}
+			this.put(tick, asked)
+			// The press that was moved into this step stays there.
+			if (tick <= this.placed) this.write(tick, {...moved.asked, stick: asked.stick}, moved.from)
+		}
 		if (wordOfGesture(asked.gesture) === Word.None) return
 		if (tick > settled || this.isLetIn(asked.gesture, settled - tick)) this.place(tick, asked, settled)
 	}

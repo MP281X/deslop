@@ -778,7 +778,24 @@ describe('one lobby', () => {
 		assert.deepStrictEqual(words, Array.take([...row.words, Word.None, Word.None, Word.None], 4))
 	})
 
-	it('hears what is pressed on a new line in a step that a press of the old one had been moved to', () => {
+	it('goes on with the lock he asked for last when an earlier press was late', () => {
+		const input = new ActorInput()
+		const mine = new Commands()
+		const heard = new Commands()
+		function press(tick: number, word: number, lock: number) {
+			input.word = word
+			input.lock = lock
+			mine.put(tick, input)
+			heard.hear(mine.packet(tick), tick, 300)
+		}
+		press(300, Word.Let, FRIENDS)
+		press(301, Word.None, Number.increment(FRIENDS))
+		heard.carry(302)
+		heard.get(302, input)
+		assert.strictEqual(input.lock, Number.increment(FRIENDS))
+	})
+
+	it('keeps a late press when the line changes, and does what the new one asks after it', () => {
 		const input = new ActorInput()
 		const heard = new Commands()
 		function says(word: number, tick: number) {
@@ -791,7 +808,8 @@ describe('one lobby', () => {
 		says(Word.Heavy, 301)
 		heard.reopen(300)
 		says(Word.Jump, 301)
-		assert.strictEqual(wordOfGesture(heard.asked(301).gesture), Word.Jump)
+		const words = Array.map([301, 302, 303], tick => wordOfGesture(heard.asked(tick).gesture))
+		assert.deepStrictEqual(words, [Word.Charge, Word.Jump, Word.None])
 	})
 
 	it('sends a press with the picture it was made in', () => {

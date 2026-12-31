@@ -426,7 +426,7 @@ describe('platforming forgiveness and combat fairness', () => {
 		assert.isBelow(run.me.vy, vyBefore)
 	})
 
-	it.each([0.8, 2.5])(
+	it.each([0.8, 2.5, 3.6])(
 		'lets who has pushed every way in vain out of a pit of %d m, but nobody who leans on its wall',
 		wide => {
 			const hero = spawnHero(
@@ -434,7 +434,7 @@ describe('platforming forgiveness and combat fairness', () => {
 					floor: (x, z, y) => (pit(x, z, wide) > y ? Infinity : pit(x, z, wide)),
 					ground: (x, z) => pit(x, z, wide)
 				}),
-				Struct.assign(ORIGIN, {x: 4})
+				Struct.assign(ORIGIN, {x: 5})
 			)
 			stepAll(hero.game, HZ)
 			hero.me.place.put(0, -6, 0)
@@ -442,7 +442,7 @@ describe('platforming forgiveness and combat fairness', () => {
 			function push(eighth: number) {
 				input.x = RUN * exactSin((eighth * Math.PI) / 4)
 				input.z = RUN * exactCos((eighth * Math.PI) / 4)
-				stepAll(hero.game, HZ, input)
+				stepAll(hero.game, 2 * HZ, input)
 			}
 			forRange(0, 8, () => {
 				push(0)
