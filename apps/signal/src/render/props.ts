@@ -64,6 +64,8 @@ const INDOORS = HashSet.fromIterable(
 )
 // No snow falls and no moss grows on what has a roof over it.
 const COVERED = HashSet.union(INDOORS, HashSet.fromIterable(Array.map(['boards', 'slab'], wardMesh)))
+// What people walk in by.
+const ENTRANCES = HashSet.fromIterable(Array.map(['arcade', 'comb_door', 'door'], wardMesh))
 // In draw order. Only what stands on its foot has a shader kind for the whole mesh.
 export const PARTS = pipe(
 	Record.values<string, Structure>(STRUCTURES),
@@ -199,12 +201,12 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 		const raw =
 			country.map.read(one.at[0], one.at[2], 'snow') -
 			smooth(climateAt(one.at[0], one.at[2], country.map.seed).root, 0, 0.6)
+		// A door gives a little less light than the rest: by that the shader knows where feet go in and out.
+		const glow = HashSet.has(ENTRANCES, mesh) ? 0.9 : 1
+		const lit = tree ? 0 : glow
 		const outside = raw < 0 ? smaller(raw, -0.02) : larger(raw, 0.02)
 		const weather = HashSet.has(COVERED, mesh) && !one.outdoors ? 0 : outside
-		return {
-			mesh,
-			words: [...one.at, tree ? KIND.pine : KIND.built, ...one.size, one.seed, ...one.turn, weather, tree ? 0 : 1]
-		}
+		return {mesh, words: [...one.at, tree ? KIND.pine : KIND.built, ...one.size, one.seed, ...one.turn, weather, lit]}
 	})
 	const runs = Array.groupBy([...stamps, ...arches, ...built], Struct.get('mesh'))
 	return {

@@ -18,7 +18,9 @@ struct PropVertex {
  @location(3) shade:f32,
  @location(4) snow:f32,
  @location(5) @interpolate(flat) kind:f32,
- @location(6) extra:vec2f
+ @location(6) extra:vec2f,
+ // Metres aside of the middle of a door, and how tall the piece is.
+ @location(7) build:vec2f
 }
 
 // Coherent traveling pressure wave synced at WIND.speed = 7.0 m/s with hero cloak, Lagoon foliage & water.
@@ -509,7 +511,7 @@ fn parted(w:vec3f)->vec3f{
 fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
  var w=propTransform(v,inst,isLeaf);
  if(isLeaf){w=parted(w);}
- return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)));
+ return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)),vec2f(9.));
 }
 
 @vertex fn trunk(v:Vertex,inst:PropInst)->PropVertex{return standing(v,inst);}
@@ -520,8 +522,8 @@ fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
 }
 fn standing(v:Vertex,inst:PropInst)->PropVertex{
  let kind=inst.posKind.w;
- // The back of a wall is a room. Walls alone are one storey high and this thin.
- let inside=kind==BUILT&&v.n.z<-.5&&abs(inst.scaleSeed.y-3.4)<.01&&inst.scaleSeed.z<.65;
+ // The back of a wall is a room. Walls alone are one storey high and this thin, and wider than a post.
+ let inside=kind==BUILT&&v.n.z<-.5&&abs(inst.scaleSeed.y-3.4)<.01&&inst.scaleSeed.z<.65&&inst.scaleSeed.x>1.;
  let weather=select(clamp(inst.rotEnv.z,-1.,1.),0.,inside);
  let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+2.+weather,kind>RING);
  var uv=v.uv;
@@ -533,6 +535,7 @@ fn standing(v:Vertex,inst:PropInst)->PropVertex{
  }
  var vertex=propVertex(v,inst,false,env,select(kind,0.,kind==BLOCK&&inst.rotEnv.w==1.));
  if(kind==BUILT){
+  vertex.build=vec2f(select(9.,f32(v.p.x)/1024.*inst.scaleSeed.x,inst.rotEnv.w<.95),inst.scaleSeed.y);
   // Along and across the street, whichever way round the tile was laid.
   let way=inst.rotEnv.xy*select(-1.,1.,inst.rotEnv.x+.01*inst.rotEnv.y>0.);
   uv=vec2f(way.x*vertex.w.x+way.y*vertex.w.z,way.x*vertex.w.z-way.y*vertex.w.x);
@@ -607,12 +610,13 @@ fn rooted(base:Sheet,i:PropVertex)->Sheet{
  // Along a wall by its height, whichever way it runs, and over a top by the ground plan.
  let face=select(vec2f(p.x+select(p.y,-p.y,n.x*n.z>.2),i.w.y),p,n.y>.6);
  let fine=noise4(face*vec2f(2.9,3.8)+broad.rg);
- let trodden=smoothstep(.72,.95,cover.w);
+ let trodden=max(smoothstep(.72,.95,cover.w),1.-smoothstep(1.,1.7,abs(i.build.x)));
  var reach=.17+min(.24+1.3*broad.g*broad.g+.42*(1.-smoothstep(.3,.66,i.shade)),.72)*(1.-.7*trodden)*(1.-.8*level);
- reach*=1.-smoothstep(66.,94.,d);
+ // A kerb is not all moss.
+ reach=min(reach,.42*i.build.y)*(1.-smoothstep(66.,94.,d));
  let grit=noise4(face*vec2f(9.,5.)+fine.rg);
  let flake=noise4(face*vec2f(31.,19.));
- let up=h+.3*(fine.r-.5)+.34*(grit.r-.5)+.16*(flake.g-.5);
+ let up=h+min(1.,2.4*reach)*(.3*(fine.r-.5)+.28*(grit.r-.5)+.16*(flake.g-.5));
  let soft=.012+.0012*d;
  let low=1.-smoothstep(-soft,soft,up-reach*.52);
  let high=1.-smoothstep(-soft,soft,up-reach);
