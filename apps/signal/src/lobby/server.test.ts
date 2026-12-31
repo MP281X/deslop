@@ -1482,6 +1482,14 @@ describe('one lobby', () => {
 		lobby.admin(admin, AdminAction.cases.Spawn.make({kind: 'stalker'}))
 		const foe = Option.getOrThrow(lobby.game.m.fighter(FRIENDS))
 		assert.strictEqual(lobby.game.m.grounds[FRIENDS], fight.key)
+		// A visitor who hasn't touched a stick yet is already playing.
+		const visitor = Option.getOrThrow(lobby.connect('visitor', silent))
+		lobby.admin(visitor, AdminAction.cases.Spawn.make({kind: 'stalker'}))
+		const before = Option.getOrThrow(lobby.game.m.fighter(visitor)).place.x
+		lobby.disconnect(visitor, silent, {lost: true})
+		const back = Option.getOrThrow(lobby.connect('visitor', silent))
+		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(back)).place.x, before)
+		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(FRIENDS)), foe)
 		lobby.admin(admin, AdminAction.cases.Turn.make({half: 'second', kind: 'stalker'}))
 		assert.isBelow(foe.hp, foe.full / 2)
 		lobby.admin(admin, AdminAction.cases.Turn.make({half: 'first', kind: 'stalker'}))

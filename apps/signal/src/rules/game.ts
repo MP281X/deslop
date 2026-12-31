@@ -253,10 +253,16 @@ export class Game {
 			)
 		)
 	}
+
+	// True if it also took the caller to the fight.
 	spawnAhead(sourceSlot: number, name: typeof EnemyName.Type) {
-		const lair = this.lairOf(name, sourceSlot)
-		if (Option.isSome(lair)) Option.map(lair, fight => this.visit(sourceSlot, fight))
-		else this.bringAhead(sourceSlot, name)
+		return Option.match(this.lairOf(name, sourceSlot), {
+			onNone: () => {
+				this.bringAhead(sourceSlot, name)
+				return false
+			},
+			onSome: fight => this.visit(sourceSlot, fight)
+		})
 	}
 	private bringAhead(sourceSlot: number, name: typeof EnemyName.Type) {
 		const kind = numberOfEnemy(name)
@@ -286,11 +292,11 @@ export class Game {
 		const seated = Array.findFirst(POSTS, slot => this.v[slot]?.on === true && this.m.grounds[slot] === fight.key)
 		const lives = Option.exists(seated, slot => this.v[slot]?.dead === false)
 		const slot = Option.getOrElse(seated, () => this.vacancy())
-		if (slot < 0 || this.m.on[sourceSlot] !== 1) return
-		pipe(
+		if (slot < 0 || this.m.on[sourceSlot] !== 1) return false
+		return pipe(
 			fight.arena,
 			Option.flatMap(arena => this.place(arena.approach, sourceSlot, NEARBY)),
-			Option.map(spot => {
+			Option.exists(spot => {
 				if (!lives) {
 					if (this.m.on[slot] === 1) this.leave(slot)
 					this.settle(slot, fight)
@@ -300,6 +306,7 @@ export class Game {
 				if (this.v[sourceSlot]?.dead === true) this.raise(sourceSlot, Option.some(at))
 				else this.m.relocate(sourceSlot, at)
 				this.read()
+				return true
 			})
 		)
 	}
