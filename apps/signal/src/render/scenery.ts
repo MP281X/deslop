@@ -151,6 +151,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 		},
 		{concurrency: 'unbounded'}
 	)
+	const grove = yield* uploadGrove(device, Array.flatten(loaded.groves))
 	const environment = new Environment()
 	const vertices: Uint8Array = loaded.asset.terrain.vertices
 	const scenery = new Scenery({
@@ -162,7 +163,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 			failed,
 			// Its first rows are the ground.
 			grid: Int16Array.from(new Int16Array(vertices.buffer, vertices.byteOffset, 51 * 51 * 10)),
-			grove: uploadGrove(device, Array.flatten(loaded.groves)),
+			grove,
 			steps: environment.contacts.length
 		}),
 		paper: new Paper(engine, loaded.print, loaded.book.nib),
