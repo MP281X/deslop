@@ -9,6 +9,8 @@ import {Facing, Frame, Mason} from './mason.ts'
 import type {Style} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Trade} from './rooms.ts'
+import {occupySquare} from './squares.ts'
+import {Yard} from './yard.ts'
 
 const DEPTH = 10
 // The wall that holds the next street up; its top is that street's edge and hides the step in the ground.
@@ -140,7 +142,7 @@ function isUnlike(one: House, other: House) {
 	return one.top !== other.top && (!beside || one.storeys !== other.storeys)
 }
 
-// An open square between houses: water in the middle of one, a guardian or a market in another.
+// An open square between houses.
 function court(m: Mason, options: WardOptions, lot: Lot, row: number) {
 	const y = options.y + row * options.rise * STOREY
 	const v0 = rowAt(row) + STREET
@@ -156,14 +158,18 @@ function court(m: Mason, options: WardOptions, lot: Lot, row: number) {
 			m.put('parapet', {u: lot.u + (k + 0.5) * span, v: v1 + 0.21, y: top}, Facing.Down, [span, 1, 0.42])
 		)
 	}
-	const u = lot.u + lot.width / 2
-	const v = v1 - 2
-	m.put('statue', {u, v, y}, Facing.Down, [1.2, 3.1, 1.2])
-	m.solid({u0: u - 0.6, u1: u + 0.6, v0: v - 0.6, v1: v + 0.6, y0: y, y1: y + 3.1}, 'statue')
-	const w = lot.u + 2.3
-	m.put('basin', {u: w, v: v1 - 2.2, y}, Facing.Down, [2.4, 1.1, 2.4])
-	m.solid({u0: w - 1.2, u1: w + 1.2, v0: v1 - 3.4, v1: Number.decrement(v1), y0: y, y1: y + 1.1}, 'basin')
-	m.put('awning', {u: lot.u + lot.width - 1.5, v: v1 - 1.4, y: y + 2.1}, Facing.Down, [2.8, 1, 2.2])
+	const half = lot.width / 2
+	const middle = {u: lot.u + half, v: (v0 + v1) / 2}
+	const square = new Yard(
+		new Frame(
+			{x: m.frame.east(middle.u, middle.v), z: m.frame.south(middle.u, middle.v)},
+			{x: m.frame.vx, z: m.frame.vz}
+		),
+		options.key,
+		m.style
+	)
+	occupySquare(square, y, half, options.key[0] + options.key[1] + Math.floor(options.key[2] / 100))
+	m.take(square)
 }
 
 // What lies between houses: a court, or an alley that climbs to the next street.

@@ -108,15 +108,9 @@ const BUILDERS = {
 		return {u: -0.4, v: -0.6}
 	},
 	market(m: Yard, y: number) {
-		for (const stall of [
-			[-4, 1.4, Facing.Back],
-			[0, 4.4, Facing.Down],
-			[4.1, 1, Facing.On]
-		] as const) {
-			m.put('stall', {u: stall[0], v: stall[1], y}, stall[2], [2.8, 2.6, 2])
-			const half = stall[2] === Facing.Down ? ([1.35, 0.95] as const) : ([0.95, 1.35] as const)
-			m.box({u: stall[0], v: stall[1]}, half, [y - 0.4, Number.increment(y)], 'counter')
-		}
+		m.stall({u: -4, v: 1.4}, Facing.Back, y)
+		m.stall({u: 0, v: 4.4}, Facing.Down, y)
+		m.stall({u: 4.1, v: 1}, Facing.On, y)
 		m.thing('basin', {u: 0, v: 0.4, y}, Facing.Down, [2.4, 1.1, 2.4])
 		m.thing('crates', {u: 3.4, v: -3, y}, Facing.Down, [1.7, 1.5, 1.2])
 		return {u: -1.4, v: -3}
@@ -206,6 +200,11 @@ export function placeAt(
 	// Stepping one field aside or two along changes the kind.
 	const nth = (cell.i + 2 * cell.j + land.seed) % kinds.length
 	const guard = BUILDERS[kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]](m, y)
+	if (wide && land.biomeAt(x, z).style === 'comb') {
+		// Snow hides what is low: a flag stands over the drifts to walk to.
+		m.put('mast', {u: -5.6, v: -5.2, y: y - 0.9}, Facing.Down, [1.4, 11, 1.4])
+		m.box({u: -5.6, v: -5.2}, [0.5, 0.5], [y - 1.4, y + 2], 'column')
+	}
 	return Option.some<Place>({
 		guard: {x: m.frame.east(guard.u, guard.v), y, yaw: turn + Math.PI, z: m.frame.south(guard.u, guard.v)},
 		solids: m.solids,

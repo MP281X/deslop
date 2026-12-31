@@ -127,7 +127,7 @@ class Ground {
 		const x = u + PITCH * 0.5
 		const z = v + PITCH * 0.5
 		if (Array.some(this.decks, f => f.solid.beside(x, z, 0.43) && f.solid.away(x, z, this.way).d < 0.43)) return -1
-		if (this.country.map.settled(u, v, 0.6)) return -1
+		if (this.country.map.settled(u, v, 0.6)) return -1.3
 		return options.dry ? -2 * larger(0, 1 - distanceToTrail(this.roads, u, v) / 2.8) : 0
 	}
 

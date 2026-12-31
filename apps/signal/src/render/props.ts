@@ -4,6 +4,7 @@ import {Array, HashSet, Number, Option, Predicate, Record, Result, Struct, pipe}
 import type {Extent} from './bounds.ts'
 import {boundStamps} from './bounds.ts'
 
+import {climateAt} from '#rules/climate.ts'
 import type {Country} from '#rules/country.ts'
 import {PartName} from '#rules/mason.ts'
 import {larger, lerp, smaller, smooth} from '#rules/math.ts'
@@ -61,6 +62,8 @@ const INDOORS = HashSet.fromIterable(
 		wardMesh
 	)
 )
+// No snow falls and no moss grows on what has a roof over it.
+const COVERED = HashSet.union(INDOORS, HashSet.fromIterable(Array.map(['boards', 'slab'], wardMesh)))
 // In draw order. Only what stands on its foot has a shader kind for the whole mesh.
 export const PARTS = pipe(
 	Record.values<string, Structure>(STRUCTURES),
@@ -94,7 +97,7 @@ export const PARTS = pipe(
 		Array.map(PartName.literals, part => ({
 			casts: true,
 			far: '',
-			kind: part === 'bent_pine_wood' ? 0 : 9,
+			kind: part === 'bent_pine_wood' ? 0 : KIND.built,
 			leaf: LEAVES[part] ?? '',
 			name: wardMesh(part),
 			reach: HashSet.has(INDOORS, wardMesh(part)) ? 44 : Infinity,
@@ -191,9 +194,15 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 	)
 	const built = Array.map(field.stamps, one => {
 		const tree = one.part === 'bent_pine_wood'
+		const mesh = wardMesh(one.part)
+		// Over 0 how much snow lies on it, under 0 how much moss.
+		const weather = HashSet.has(COVERED, mesh)
+			? 0
+			: country.map.read(one.at[0], one.at[2], 'snow') -
+				smooth(climateAt(one.at[0], one.at[2], country.map.seed).root, 0, 0.6)
 		return {
-			mesh: wardMesh(one.part),
-			words: [...one.at, tree ? 4 : 9, ...one.size, one.seed, ...one.turn, 0, tree ? 0 : 1]
+			mesh,
+			words: [...one.at, tree ? KIND.pine : KIND.built, ...one.size, one.seed, ...one.turn, weather, tree ? 0 : 1]
 		}
 	})
 	const runs = Array.groupBy([...stamps, ...arches, ...built], Struct.get('mesh'))

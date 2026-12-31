@@ -50,6 +50,7 @@ export const PartName = Schema.Literals([
 	'chimney',
 	'parapet',
 	'rail',
+	'flags',
 	'slab',
 	'flight',
 	'steps',
@@ -131,7 +132,7 @@ export type Facing = typeof Heading.Type
 // The country a ward stands in decides what its builders have at hand.
 export type Style = typeof Style.Type
 export const Style = Schema.Literals(['comb', 'root', 'split'])
-const Paving = Schema.Literals(['boards', 'slab'])
+const Paving = Schema.Literals(['boards', 'flags', 'slab'])
 
 export type Stamp = {
 	readonly at: readonly [x: number, y: number, z: number]
@@ -228,8 +229,13 @@ export class Mason {
 			z: this.frame.south(u, v)
 		})
 	}
+	// What another built in a frame of its own becomes part of this.
+	take(other: Mason) {
+		for (const one of other.solids) this.solids[this.solids.length] = one
+		for (const one of other.stamps) this.stamps[this.stamps.length] = one
+	}
 	// A deck is one solid under as many flagstones as it takes.
-	deck(block: Block, part: typeof Paving.Type = 'slab') {
+	deck(block: Block, part: typeof Paving.Type = 'flags') {
 		this.solid(block, 'slab')
 		const n = Math.ceil((block.u1 - block.u0) / 3.2)
 		const m = Math.ceil((block.v1 - block.v0) / 3.2)

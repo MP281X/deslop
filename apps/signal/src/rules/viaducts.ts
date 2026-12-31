@@ -37,7 +37,7 @@ function build(land: Watershed, leg: Leg, cell: {readonly i: number; readonly j:
 	forRange(0, n, k => {
 		const u0 = k * step
 		const under = crown(smaller(Number.decrement(bays), Math.floor((u0 + step / 2) / bay)))
-		m.put('slab', {u: u0 + step / 2, v: 0, y: top(k) - PAVING}, Facing.Up, [step, PAVING, HALF * 2])
+		m.put('flags', {u: u0 + step / 2, v: 0, y: top(k) - PAVING}, Facing.Up, [step, PAVING, HALF * 2])
 		if (top(k) - PAVING > under) {
 			m.put('pier', {u: u0 + step / 2, v: 0, y: under}, Facing.Down, [step, top(k) - PAVING - under, HALF * 2 - 0.1])
 		}
@@ -71,7 +71,7 @@ function build(land: Watershed, leg: Leg, cell: {readonly i: number; readonly j:
 	// Where it rests on the bank, or two of them meet in a bend.
 	for (const end of [0, 1]) {
 		const y = leg.y + leg.dy * end + 0.05
-		m.put('slab', {u: end * length, v: 0, y: y - 0.6}, Facing.Up, [1.2, 0.6, HALF * 2 + 0.3])
+		m.put('flags', {u: end * length, v: 0, y: y - 0.6}, Facing.Up, [1.2, 0.6, HALF * 2 + 0.3])
 		m.solid(
 			{u0: end * length - 0.6, u1: end * length + 0.6, v0: -HALF - 0.15, v1: HALF + 0.15, y0: y - 0.6, y1: y},
 			'span'

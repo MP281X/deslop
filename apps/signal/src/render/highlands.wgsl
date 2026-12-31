@@ -125,6 +125,19 @@ fn trackWear(p:vec2f)->f32{
  let track=abs(noise4(p*.11+vec2f(5.1,2.3)+.3*noise4(p*.25).gb).r-.5)+.12*(noise4(p*.38).g-.5);
  return 1.-smoothstep(.006,.036,track);
 }
+struct Flagstone{joint:f32,tone:f32,worn:f32}
+// Paving in broken rows. The pen thins out along the joints with distance, before they could turn into dots.
+fn flagstones(p:vec2f,d:f32)->Flagstone{
+ let row=floor(p.y/.86);
+ let across=fract(p.y/.86);
+ let dice=hash22(vec2f(row,3.1));
+ let long=mix(.55,.88,dice.x);
+ let x=p.x*long+9.*dice.y;
+ let own=hash22(vec2f(floor(x),row));
+ let rim=min(min(fract(x),1.-fract(x))/long,min(across,1.-across)*.86);
+ let width=.016+.0011*d;
+ return Flagstone(.62*(1.-smoothstep(width*.5,width*1.3,rim))*(1.-smoothstep(14.,46.,d)),own.x-.5,own.y);
+}
 struct Course{n:vec3f,shade:f32,ink:f32}
 // Uncut banks break into courses of two thicknesses and along two upright sets of joints. Each block leans its own way,
 // so light and pen find it without any extra triangle.
@@ -144,12 +157,14 @@ fn coursed(w:vec3f,n:vec3f,d:f32)->Course{
  let lean=hash22(vec2f(floor(u)+17.*floor(v),bed))-.5;
  let across=min(min(fract(u),1.-fract(u))/(.28*length(a-n*dot(a,n))+.02),min(fract(v),1.-fract(v))/(.3*length(b-n*dot(b,n))+.02));
  let along=min(h,1.-h)*tall;
- let steep=1.-smoothstep(.72,.92,n.y);
+ // Faint on a bank a foot can climb, deep where none can.
+ let steep=.3*(1.-smoothstep(.78,.92,n.y))+.7*(1.-smoothstep(.69,.76,n.y));
+ let sheer=1.-smoothstep(.66,.74,n.y);
  let width=.02+.0011*d;
  let cut=max(1.-smoothstep(width*.4,width,along),(1.-smoothstep(width*.3,width*.8,across))*step(.31,shift.x+.4*lean.x));
- let under=1.-smoothstep(.0,.34,(1.-h)*tall);
+ let under=1.-smoothstep(.0,.34+.3*sheer,(1.-h)*tall);
  let lip=1.-smoothstep(.0,.26,h*tall);
- let tone=.34*lean.y+.3*under-.2*lip+.16*(shift.y-.5);
+ let tone=.34*lean.y+(.3+.3*sheer)*under-.2*lip+.16*(shift.y-.5);
  let turned=normalize(n+steep*.42*vec3f(lean.x,.5*lean.y+.1,-lean.y));
  return Course(turned,steep*tone,steep*cut*(1.-smoothstep(45.,130.,d)));
 }
@@ -205,7 +220,9 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   let width=.007+.00048*d;
   ink=(1.-smoothstep(9.,40.,d))*select(1.,(1.-smoothstep(.62,.84,n.y))*(1.-climate),ground)*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b)));
  }
- let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,n.y+.49*(mass.a-.5));
+ // Snow lies where a foot can stand and slides off what is steeper: its torn edge is where the climbing ends.
+ let torn=.1*(mass.a-.5)+.05*(paperNoise(w.xz*1.3+w.y)-.5);
+ let snow=climate*smoothstep(.705,.735,select(n.y,face.y,family==0.||ground)+torn);
  let blown=select(vec2f(0.),drifts(w.xz,d)*snow*smoothstep(.8,.93,face.y),snow>.05&&d<240.);
  let detail=max(ink*(1.-.84*snow),.5*blown.y);
  let dark=smoothstep(.28,.81,shade);
@@ -233,12 +250,16 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  if(i.light>.18&&i.climate.z< -.035&&n.y>.75){
   let ragged=i.light+.18*(paperNoise(p*2.1)-.5)+.22*(smoothN(p*.73)-.5);
   if(ragged>.39){
-   let joint=p*vec2f(1.19,1.54)+.13*noise4(p*1.73).gb;
-   let bond=vec2f(joint.x+.5*floor(joint.y),joint.y);
-   let lip=abs(fract(bond)-.5);
-   let gap=smoothstep(.423,.49,max(lip.x,lip.y));
-   let flag=ragged>.54 && smoothN(floor(bond)*1.57)>.38;
-   return sketch(w,n,1.-daylightAt(w,n),select(SAND,TRIM+KEPT,flag),select(.0,.56*gap,flag),.59);
+   let stone=flagstones(p+.09*noise4(p*1.73).gb,d);
+   let flag=ragged>.54 && stone.worn>.3;
+   let shade=1.-daylightAt(w,n);
+   // Trodden snow between the stones, not summer's dust.
+   let cold=i.climate.y+.3*(smoothN(p*.23)-.5)>.2;
+   if(cold||i.climate.x< -1.2){
+    let bare=select(vec3f(.44,.47,.5),vec3f(.8,.84,.88),cold);
+    return dyed(sketch(w,n,shade,DYED,select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.));
+   }
+   return sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59);
   }
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
@@ -247,8 +268,10 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   let edge=.62*(smoothN(p*.23+w.y*.11)-.5)+.34*(smoothN(p*1.1)-.5)+.12*(paperNoise(p*5.)-.5);
   return outcrop(w,n,d,smoothstep(.4,.6,i.climate.y+edge),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),5.5,1.);
  }
- if(n.y<frame.look.crest.z||alpine>frame.look.crest.x||i.climate.y>.5){
-  return outcrop(w,n,d,max(i.climate.y,smoothstep(frame.look.crest.x,frame.look.crest.y,alpine)),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),0.,1.);
+ // Snow ends in a torn edge on grass, and so does grass on rock.
+ let snowed=step(.5,i.climate.y+.42*(smoothN(p*.19)-.5)+.16*(smoothN(p*.9)-.5)+.07*(paperNoise(p*4.)-.5));
+ if(n.y+.07*(smoothN(p*.7)-.5)<frame.look.crest.z||alpine>frame.look.crest.x||snowed>.5){
+  return outcrop(w,n,d,max(snowed,smoothstep(frame.look.crest.x,frame.look.crest.y,alpine)),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),0.,1.);
  }
  let wash=smoothN(p*.72)+.46*smoothN(p*3.1)+.26*paperNoise(p*9.);
  var sh=1.-daylightAt(w,n);
@@ -440,7 +463,7 @@ fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
 
 @vertex fn propSolid(v:Vertex,inst:PropInst)->PropVertex{
  let kind=inst.posKind.w;
- let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+1.+saturate(inst.rotEnv.z),kind>RING);
+ let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+2.+clamp(inst.rotEnv.z,-1.,1.),kind>RING);
  var uv=v.uv;
  if(kind>=BUTTRESS){
   // The quarry packs the dip in UV. Undo the tilt before scaling to metres.
@@ -449,6 +472,11 @@ fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
   uv=vec2f(s.x-.72*s.z,(p.y-dot(p.xz,v.uv-.5))*inst.scaleSeed.y)+inst.scaleSeed.w*7.;
  }
  var vertex=propVertex(v,inst,false,env,select(kind,0.,kind==BLOCK&&inst.rotEnv.w==1.));
+ if(kind==BUILT){
+  // Along and across the street, whichever way round the tile was laid.
+  let way=inst.rotEnv.xy*select(-1.,1.,inst.rotEnv.x+.01*inst.rotEnv.y>0.);
+  uv=vec2f(way.x*vertex.w.x+way.y*vertex.w.z,way.x*vertex.w.z-way.y*vertex.w.x);
+ }
  vertex.uv=uv;
  return vertex;
 }
@@ -468,7 +496,7 @@ fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
 // The extra bit belongs to stone, not a screen-space radius: no grass,
 // travelling leaves, cloth, heroes or water can ever catch the reclaim fire.
 // What the kit's masks ask for that is no plain material.
-const SHINGLE=20.;const PLASTER=21.;const WINDOW=22.;const BRAZIER=23.;const RUNE=24.;const FIRE=25.;const CORE=26.;
+const SHINGLE=20.;const PLASTER=21.;const WINDOW=22.;const BRAZIER=23.;const RUNE=24.;const FIRE=25.;const CORE=26.;const FLAGS=27.;
 @fragment fn propPaint(i:PropVertex)->Sheet{
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
@@ -488,12 +516,14 @@ fn propSurface(i:PropVertex)->Sheet{
  if(i.kind>RING){
   if(i.kind>=BUTTRESS){
    let d=distance(frame.eye,w);
-   return outcrop(w,n,d,saturate(i.snow-1.),i.uv,round(i.extra.y),saturate(i.shade));
+   return outcrop(w,n,d,saturate(i.snow-2.),i.uv,round(i.extra.y),saturate(i.shade));
   }
   let tag=round(i.extra.y);
   let litBucket=floor(i.snow*.25);
   let lit=litBucket/255.;
-  let snow=saturate(i.snow-litBucket*4.-1.);
+  // Over 0 the snow on it, under 0 the moss.
+  let weather=i.snow-litBucket*4.-2.;
+  let snow=saturate(weather);
   let seed=i.extra.x;
   let ao=saturate(i.shade);
   let dusk=smoothstep(.22,.95,frame.night);
@@ -541,11 +571,14 @@ fn propSurface(i:PropVertex)->Sheet{
 
   // Steep muted alpine shingled roofs (per-instance tone + world-registered shingle ink + snow).
   if(tag==SHINGLE){
-   if(frost>.48){return sketch(w,n,shade*.52,WHITE,0.,.74);}
+   // A steep roof sheds its snow; on the others it lies whole but for where a warm chimney or the wind has bared it.
+   let laid=n.y+.34*(smoothN(vec2f(w.x-w.z,w.y*.6)*.31)-.5)+.1*(smoothN(w.xz*1.7)-.5);
+   if(snow>.3&&laid>.57){return sketch(w,n,shade*.52,WHITE,0.,.74);}
    let v=fract(seed*3.71);
    var roofCol=mix(vec3f(.34,.39,.46),vec3f(.48,.36,.28),smoothstep(.15,.55,v));
    roofCol=mix(roofCol,vec3f(.41,.35,.38),smoothstep(.55,.80,v));
    roofCol=mix(roofCol,vec3f(.52,.35,.28),smoothstep(.80,1.,v));
+   roofCol=mix(roofCol,vec3f(.23,.31,.13),smoothstep(.38,.52,smoothN(w.xz*.9+w.y*.4)+.2*paperNoise(w.xz*3.)-.2+.3*saturate(-weather))*saturate(-weather));
    let rp=vec2f(w.x+w.z,w.y*2.4);
    let dx=length(fwidth(rp));
    let row=fract(rp.y+.06*paperNoise(rp*1.4));
@@ -565,6 +598,17 @@ fn propSurface(i:PropVertex)->Sheet{
 
   // Bright vermilion cloth wraps, banners & fluttering ribbons.
   if(tag==VERMILION||tag==AMBER){return sketch(w,n,baseShade*.85,tag,0.,.92);}
+
+  if(tag==FLAGS){
+   let stone=flagstones(i.uv,distance(frame.eye,w));
+   let drift=smoothN(w.xz*.37)+.16*paperNoise(w.xz*1.7);
+   if(snow>.3&&drift>.66){return sketch(w,n,shade*.52,WHITE,0.,.74);}
+   let moss=saturate(-weather)*smoothstep(.55,.62,drift);
+   let wear=saturate(shade+.24*stone.tone+.1*(drift-.5));
+   if(moss>.5){return sketch(w,n,wear,MOSSY,stone.joint,1.);}
+   if(snow>.3){return dyed(sketch(w,n,wear,DYED,stone.joint,1.),vec4f(vec3f(.6,.62,.61)+.12*stone.tone,1.));}
+   return sketch(w,n,wear,select(ASHLAR,TRIM,stone.worn>.6),stone.joint,1.);
+  }
 
   // 3D folded ivy leaves.
   if(tag==LEAF){return sketch(w,n,shade*.82,LEAF,0.,.78);}

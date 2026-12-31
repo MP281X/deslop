@@ -1,4 +1,6 @@
 // A mason who sets single things down on open ground, each with the box a body meets there.
+import {Number} from 'effect'
+
 import {Facing, Mason} from './mason.ts'
 import type {Mark, PartName, Stamp} from './mason.ts'
 
@@ -34,6 +36,10 @@ export class Yard extends Mason {
 			}
 			this.box(at, way.beam, [y + 3.1, y + 4.1], 'perch')
 		}
+	}
+	stall(at: Mark, facing: Facing, y: number) {
+		this.put('stall', {...at, y}, facing, [2.8, 2.6, 2])
+		this.box(at, facing === Facing.Down ? [1.35, 0.95] : [0.95, 1.35], [y - 0.4, Number.increment(y)], 'counter')
 	}
 	horn(at: Mark, y: number) {
 		this.put('horn_post', {...at, y}, Facing.Down, [1.6, 5.2, 1.6])

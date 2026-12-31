@@ -30,7 +30,7 @@ export const PAINT: Look = {
 		tip: [[0.107, 0.079, 0.023]]
 	},
 	growth: {bush: 0.74, crown: 0.052, fern: 1, flower: 0.61, meadow: 1, reed: 0.49, spire: 0.009},
-	rock: {from: 43, level: 0.85, white: 62}
+	rock: {from: 43, level: 0.77, white: 62}
 }
 
 export const HIGHLANDS: Biome = {

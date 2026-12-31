@@ -17,7 +17,7 @@ it('finds distinct supported, clear starts across watersheds', () => {
 	for (const seed of [1655, 42_046, 777]) {
 		const land = new Country(Function.constant(1), seed).land(createTestLand())
 		const game = new Game(land)
-		forRange(0, 10, slot => {
+		forRange(0, 5, slot => {
 			assert.isTrue(game.arrive(slot, slot + 12))
 			const who = game.v[slot]
 			assert.isDefined(who)

@@ -89,12 +89,7 @@ type Dice = {readonly other: number; readonly roll: number; readonly third: numb
 // What sticks out of the wall itself, or lies at its foot.
 function litter(stand: Stand, at: Heading, height: number, dice: Dice & {readonly thick: number}) {
 	if (height > 0.45 && dice.thick + 0.9 * dice.third > 0.2) {
-		stand(
-			dice.third < 0.5 ? 'comb' : 'shard',
-			at,
-			{x: 0.5 + 0.6 * dice.roll, z: 1.8 + 2.6 * dice.other},
-			0.4 + 2.6 * dice.third * dice.roll
-		)
+		stand('shard', at, {x: 0.5 + 0.6 * dice.roll, z: 1 + 1.6 * dice.other}, 1.2 + 2.6 * dice.third * dice.roll)
 	} else if (height > 0.12 && dice.third > 0.72) {
 		stand(
 			'scree',
@@ -123,8 +118,8 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 			y,
 			(least, corner) => smaller(least, land.read(corner.x, corner.z, 'bed'))
 		)
-		// On a wall too steep for it a rib would hang in the air like a wedge.
-		if (name === 'comb' && y - low > 2.4) return
+		// On a steep wall a blade would hang in the air like a wedge.
+		if (y - low > 1.5) return
 		// Rooted below its lowest corner.
 		const foot = low - 1.2
 		const size = new Vec(half.x, (y + over - foot) / 2, half.z)

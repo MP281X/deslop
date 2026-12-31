@@ -19,6 +19,7 @@ export const KIND = {
 	arch: 1,
 	birch: 6,
 	block: 2,
+	built: 9,
 	buttress: 17,
 	cantilever: 19,
 	comb: 22,

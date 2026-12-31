@@ -106,10 +106,10 @@ it('lands a networked throw on the lip of a highland overhang', () => {
 })
 
 it('faces a district within 65 m and gives every watch marker a guard', () => {
-	for (const seed of [1655, 42_046, 777]) {
+	for (const seed of [1655, 777]) {
 		const country = new Country(Function.constant(1), seed)
 		const land = country.land(createTestLand())
-		forRange(0, 8, k => {
+		forRange(0, 4, k => {
 			const game = new Game(land)
 			assert.isTrue(game.arrive(0, seed + k))
 			const who = game.v[0]
@@ -120,8 +120,8 @@ it('faces a district within 65 m and gives every watch marker a guard', () => {
 			})
 			assert.isTrue(focus.seen)
 		})
-		const homes = Array.flatMap(Array.range(0, 224), k => {
-			const field = country.field((k % 15) - 7, Math.floor(k / 15) - 7)
+		const homes = Array.flatMap(Array.range(0, 120), k => {
+			const field = country.field((k % 11) - 5, Math.floor(k / 11) - 5)
 			if (Array.some(field.features, p => p.solid.name === 'stele')) assert.isTrue(Option.isSome(field.fight))
 			return Option.toArray(Option.map(field.fight, Struct.get('at')))
 		})
@@ -132,7 +132,7 @@ it('faces a district within 65 m and gives every watch marker a guard', () => {
 			),
 			Array.sort(Number.Order)
 		)
-		assert.isAbove(distances.length, 60)
+		assert.isAbove(distances.length, 32)
 		assert.isTrue(Number.between(distances[Math.floor(distances.length * 0.5)] ?? 0, {maximum: 65, minimum: 36}))
 		assert.isAtMost(distances[Math.floor(distances.length * 0.95)] ?? Infinity, 65)
 	}

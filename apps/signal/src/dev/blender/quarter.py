@@ -6,7 +6,7 @@ arcade (2.2 x 2.9 clear), loft_a (glazed), loft_b, ruin_a/b (1.2–3.4).
 quoin .62 x 3.4 x .62; gable 8.4 x 4.2 x .5; roof, roof_broken
 2.8 x 4.2 x 4.7 (+Z eave); hip 6 x 5.5 x 6; dormer 1.8 x 2 x 1.8;
 chimney .9 x 2.6 x .9; parapet 2.8 x 1 x .42; rail 2.8 x 1.05 x .14.
-slab, boards 2.8 x .34 x 2.8; flight 2.4 x 1.7 x 3.2 and steps 1.3 x 1.7 x 2.8
+slab, boards, flags 2.8 x .34 x 2.8; flight 2.4 x 1.7 x 3.2 and steps 1.3 x 1.7 x 2.8
 rise to -Z in ten; rampart, rampart_b 2.8 x 3.4 x 1.2; span 8.4 x 4.2
 x 3.2 (7.2 wide arch); pier 1.7 x 4.2 x 3.2; crown 5.6 x 7.5 x 5.6
 (floor .4, 1.7 x 2.8 clear); wheel 1.1 x 5.2 x 5.2; hoist .5 x 1.7
@@ -810,6 +810,12 @@ for s in (-1, 1):
 box(3, 0, 1.28, 0.47, 0.14, 1.6, 0.14)
 box(3, 0, 1.77, 0.47, 0.65, 0.1, 0.14)
 
+# Paving under the sky: one level face. Its stones are painted, so that their joints can thin out with distance. It laps
+# over its neighbour, where a hairline would show between the two.
+begin('flags', 2.8, 0.34, 2.8)
+box(27, 0, 0.17, 0, 2.816, 0.34, 2.816, skip=('-x', '+x', '-y', '-z', '+z'))
+box(3, 0, 0.165, 0, 2.78, 0.33, 2.78, skip=('+y',))
+
 for part in parts:
     w, h, d = part.norm_scale
     assert len(part.verts) <= 1500, part.name
@@ -820,9 +826,9 @@ for part in parts:
         trim = 0.04
     for x, back, y in part.verts:
         assert (
-            abs(x) <= w / 2 + 0.0001
+            abs(x) <= w / 2 + 0.0081
             and -0.0001 <= y <= h + 0.0001
-            and -d / 2 - trim - 0.0001 <= -back <= d / 2 + 0.18
+            and -d / 2 - trim - 0.0081 <= -back <= d / 2 + 0.18
         ), (part.name, x, y, -back)
 
 pack('quarter', parts)
