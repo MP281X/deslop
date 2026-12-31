@@ -4,7 +4,7 @@
 - **The code.** One thumb-tap away, full screen, one at a time; on the wide web it stands beside the line, and on the iPhone open sideways it sits under the ride right of the fold.
 - **The past.** Behind an icon (never text): same line in grey, newest first.
 - **Adding.** Share a booking in; no add button. Its row stays at the page's foot, by name, until it was seen or let go.
-- **Updates.** Refresh platforms and delays from Trenitalia and Italo. Keep FlixBus and flights supported; track flights via FlightAware.
+- **Updates.** Refresh platforms and delays from Trenitalia and Italo; near departure the station's own RFI board names the platform first, and the timetable's planned one is never shown as it. Keep FlixBus and flights supported; track flights via FlightAware.
 - **Live Activity.** Compact island: icon and minutes in ring only; expanded and Lock Screen: line between the two stations; same colour rule, updated by local clock without push. Never show a code. Start, update and end automatically.
 - **Still.** Clock ticks never shift layout; reselect next ride only when rides change or on returning to the app.
 - **Travel facts.** Owner preferences (airports, luggage, dates) live in Trips tools, never in code, tests or commits.
