@@ -102,14 +102,24 @@ export class Knots {
 
 	// Pulls two points toward their rest distance squared. `secondScale` is 1 when the second end moves, 0 when pinned.
 	protected pullLink(i: number, j: number, restSq: number, hold: number, firstShare: number, secondScale: number) {
-		const x = f32(this.points, j) - f32(this.points, i)
-		const y = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(i))
-		const z = f32(this.points, j + 2) - f32(this.points, i + 2)
+		const i1 = Number.increment(i)
+		const j1 = Number.increment(j)
+		const px = f32(this.points, i)
+		const py = f32(this.points, i1)
+		const pz = f32(this.points, i + 2)
+		const x = f32(this.points, j) - px
+		const y = f32(this.points, j1) - py
+		const z = f32(this.points, j + 2) - pz
 		const far = x * x + y * y + z * z + 1e-9
 		const f = ((far - restSq) / (far + restSq)) * hold
 		const near = f * firstShare
-		if (near !== 0) this.nudge(i, x, y, z, near)
-		if (secondScale !== 0) this.nudge(j, x, y, z, (near - f) * secondScale)
+		this.points[i] = px + x * near
+		this.points[i1] = py + y * near
+		this.points[i + 2] = pz + z * near
+		const back = 1 + (near - f) * secondScale
+		this.points[j] = px + x * back
+		this.points[j1] = py + y * back
+		this.points[j + 2] = pz + z * back
 	}
 
 	// On the ground a point is held at that height and rubs along it.

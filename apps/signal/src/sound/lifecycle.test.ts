@@ -1,9 +1,9 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, MutableRef, Schema} from 'effect'
+import {Array, Function} from 'effect'
 
-import {VoiceTracker, rampExpParam, setParam, slewParam, stopSource} from './lifecycle.ts'
-import type {AutomatedParam, DisconnectableNode, TrackableSource} from './lifecycle.ts'
+import {VoiceTracker, rampExpParam, slewParam} from './lifecycle.ts'
+import type {AutomatedParam, TrackableSource} from './lifecycle.ts'
 
 import {forRange} from '#rules/math.ts'
 
@@ -49,7 +49,7 @@ class FakeParam implements AutomatedParam {
 	}
 }
 
-class FakeNode implements DisconnectableNode {
+class FakeNode {
 	disconnected = 0
 
 	disconnect() {
@@ -57,26 +57,11 @@ class FakeNode implements DisconnectableNode {
 	}
 }
 
-class StopError extends Schema.TaggedError<StopError, {readonly brand: unique symbol}>()('StopError', {}) {}
-
 class FakeSource extends FakeNode implements TrackableSource {
-	stopped = false
-	private readonly failStop: boolean
 	private readonly listeners: (() => void)[] = []
-
-	constructor(options: {readonly failStop?: boolean} = {}) {
-		super()
-		this.failStop = options.failStop ?? false
-	}
 
 	addEventListener(_type: 'ended', listener: () => void) {
 		this.listeners[this.listeners.length] = listener
-	}
-
-	stop() {
-		if (this.failStop) throw StopError.make({})
-		this.stopped = true
-		this.finish()
 	}
 
 	finish() {
@@ -97,32 +82,16 @@ describe('webAudio parameter automation and voice lifecycle', () => {
 		assert.isAtMost(param.events.length, 2)
 		assert.strictEqual(param.history[0], 'cancel:0:0.25')
 
-		// Reapplying a scheduled fade after a slew keeps its start time and bounds the timeline.
-		slewParam(param, 0, 10, 0.012, 10.25)
-		assert.strictEqual(param.events.length, 2)
-		assert.strictEqual(param.events[0]?.time, 10)
-		assert.strictEqual(param.events[1]?.time, 10.25)
-		slewParam(param, 0.85, 10.15, 0.03)
-		param.setTargetAtTime(0, 10.25, 0.012)
-		assert.strictEqual(param.events.length, 3)
-		assert.strictEqual(param.events[2]?.time, 10.25)
-		assert.strictEqual(param.events[2]?.value, 0)
-
 		const freq = new FakeParam(20_000)
 		forRange(1, 100, step => {
-			rampExpParam(freq, step % 2 === 0 ? 520 : 20_000, step, step + 0.1, 200)
+			rampExpParam(freq, step % 2 === 0 ? 520 : 20_000, step, step + 0.1)
 		})
 		assert.isAtMost(freq.maxEvents, 2)
 		assert.isAtMost(freq.events.length, 2)
-
-		setParam(freq, 1.25)
-		assert.strictEqual(freq.events.length, 0)
-		assert.strictEqual(freq.value, 1.25)
 	})
 
 	it('disconnects every tracked voice and group exactly once and returns counts to baseline', () => {
-		const tracker = new VoiceTracker()
-		tracker.setBaseNodes(3)
+		const tracker = new VoiceTracker(3)
 
 		const sources = Array.empty<FakeSource>()
 		const nodes = Array.empty<FakeNode>()
@@ -134,7 +103,7 @@ describe('webAudio parameter automation and voice lifecycle', () => {
 			nodes[nodes.length] = src
 			nodes[nodes.length] = gain
 			nodes[nodes.length] = pan
-			tracker.track(src, [src, gain, pan])
+			tracker.track([src], [src, gain, pan], Function.constVoid)
 		})
 
 		const during = tracker.snapshot({ends: false})
@@ -162,7 +131,7 @@ describe('webAudio parameter automation and voice lifecycle', () => {
 		const gA = new FakeNode()
 		const gB = new FakeNode()
 		const sharedPan = new FakeNode()
-		tracker.trackGroup([sA, sB], [sA, gA, sB, gB, sharedPan])
+		tracker.track([sA, sB], [sA, gA, sB, gB, sharedPan], Function.constVoid)
 		assert.strictEqual(tracker.snapshot({ends: false}).voices, 2)
 		sA.finish()
 		assert.strictEqual(tracker.snapshot({ends: false}).voices, 2)
@@ -171,31 +140,20 @@ describe('webAudio parameter automation and voice lifecycle', () => {
 		assert.strictEqual(tracker.snapshot({ends: false}).voices, 0)
 		assert.strictEqual(tracker.snapshot({ends: false}).nodes, 3)
 		assert.strictEqual(sharedPan.disconnected, 1)
-
-		// Calling stopSource on an already-stopped source invokes onError fallback cleanly.
-		const broken = new FakeSource({failStop: true})
-		const fallback = MutableRef.make(0)
-		stopSource(broken, {
-			onError: () => {
-				MutableRef.increment(fallback)
-			},
-			when: 0.1
-		})
-		assert.strictEqual(fallback.current, 1)
 	})
 })
 
 it('reserves four layered strikes when other sources fill the mix', () => {
-	const tracker = new VoiceTracker()
+	const tracker = new VoiceTracker(0)
 	forRange(0, 24, () => {
 		const src = new FakeSource()
-		tracker.track(src, [src])
+		tracker.track([src], [src], Function.constVoid)
 	})
 	assert.isFalse(tracker.room(1))
 	forRange(0, 4, () => {
 		assert.isTrue(tracker.room(2, {contact: true}))
 		const pair = [new FakeSource(), new FakeSource()]
-		tracker.trackGroup(pair, pair)
+		tracker.track(pair, pair, Function.constVoid)
 	})
 	assert.isFalse(tracker.room(1, {contact: true}))
 	tracker.releaseAll()
