@@ -3,11 +3,11 @@
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Act} from './act.ts'
+import {SENTINEL} from './builds.ts'
 import {Course} from './course.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import type {Handling} from './handling.ts'
-import {SENTINEL} from './keeper-rig.ts'
 import {FIELD_RINGS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'

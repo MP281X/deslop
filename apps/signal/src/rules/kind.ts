@@ -1,11 +1,11 @@
 // What there is to say of a kind of body: what it is made of, how it moves, what it can take and how it thinks.
 import {Schema} from 'effect'
 
+import type {Build} from './builds.ts'
 import type {Fighter} from './fighter.ts'
 import type {Handling} from './handling.ts'
 import type {Dice, Mind, Table} from './mind.ts'
 import type {Keys, Motion, Pose} from './motion.ts'
-import type {Build} from './skeleton.ts'
 
 export type BodyTraits = {
 	// Its bones, how thick it is, and the weapon in its hands.

@@ -2,6 +2,7 @@
 // how it moves and strikes, what it can take and how it thinks. Nothing else asks for a kind by its name.
 import {Array, Record, Schema, Struct} from 'effect'
 
+import {CAGED, DOORMAN, FOE, HALF, HERO, SENTINEL, STALKER, TORN} from './builds.ts'
 import {CagedMind} from './caged-mind.ts'
 import {FoeMind} from './foe-mind.ts'
 import type {Curve} from './gait.ts'
@@ -9,7 +10,6 @@ import {GateMind} from './gate-mind.ts'
 import {HalfMind} from './half-mind.ts'
 import {handlingOf} from './handling.ts'
 import {KeeperMind} from './keeper-mind.ts'
-import {SENTINEL, STALKER} from './keeper-rig.ts'
 import type {BodyTraits, EnemyTraits, Role} from './kind.ts'
 import {MOOD} from './mind.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
@@ -18,7 +18,6 @@ import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
 import {SENTINEL_MOVES, STALKER_MOVES} from './motions-keepers.ts'
 import {TORN_CARRY, TORN_MOTIONS, TORN_SPENT} from './motions-torn.ts'
 import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
-import {CAGED, DOORMAN, FOE, HALF, HERO, TORN} from './skeleton.ts'
 import type {Tape} from './tape.ts'
 import {TornMind} from './torn-mind.ts'
 
