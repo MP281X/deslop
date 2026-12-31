@@ -159,6 +159,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		drawnAt: 0,
 		end: false,
 		held: Option.none<ReturnType<typeof holdPlace>>(),
+		// Focused while a fold still draws its columns.
+		landing: Option.none<HTMLElement>(),
 		last: Option.none<Known>(),
 		own: Option.none<Known & {readonly guess: number; readonly part: number}>(),
 		positions: Array.empty<ReturnType<typeof measureTiles>[number]>(),
@@ -503,6 +505,9 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			if (drawing()) draw()
 			else if (state.end) toEnd()
 		}
+		function currentColumns() {
+			return node.clientWidth === state.drawnAt && node.dataset['columns'] === `${state.columns}`
+		}
 		const changed = new MutationObserver(changes => {
 			// The first tiles drawn: the page may be on its way to where it was left.
 			if (
@@ -530,6 +535,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					align()
 					if (!hold.place()) align()
 				})
+				Option.map(state.landing, tile => tile.scrollIntoView({block: 'nearest'}))
+				state.landing = Option.none()
 				state.stood = scrollerOf(node).scrollTop
 				settle()
 				return
@@ -545,11 +552,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				clearSlides()
 				MutableHashMap.remove(layout.shifts, state.columns)
 				scrollerOf(node).scrollTop = 0
-			} else if (
-				node.dataset['foot'] !== '0' &&
-				node.dataset['columns'] === `${state.columns}` &&
-				node.clientWidth === state.drawnAt
-			) {
+			} else if (node.dataset['foot'] !== '0' && currentColumns()) {
 				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
 				// Compare the new unshifted columns with what was visible, so their shared movement goes into scroll rather than accumulating in each offset.
 				preserve(inView(), {live: true})
@@ -575,6 +578,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const tile = Option.fromNullishOr(event.target.closest<HTMLElement>('[data-tile]'))
 			// A direct link can close onto a tile that never had focus or a place on screen.
 			const first = Option.isNone(state.last) && Predicate.isNull(event.relatedTarget)
+			if (!currentColumns()) state.landing = tile
 			state.positions = measureTiles()
 			settle()
 			// Focus that comes back while the page takes its new shape, such as with Back, shows its tile whole.
@@ -604,6 +608,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			if (state.columns !== fits && state.columns > 0) MutableHashMap.set(folds, state.columns, snapshot())
 			state.drawnAt = node.clientWidth
 			if (state.columns === fits) {
+				state.landing = Option.none()
 				fitSlides()
 			} else {
 				clearSlides()
@@ -631,6 +636,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		// Someone who scrolls before the observer runs scrolls on from the tile held.
 		const release = onTake(() => {
 			state.end = false
+			state.landing = Option.none()
 			if (node.clientWidth === state.drawnAt) return
 			measure()
 			Option.getOrUndefined(state.held)?.stop()
