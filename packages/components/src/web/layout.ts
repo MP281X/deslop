@@ -266,6 +266,12 @@ export function edgesToward(key: string, at: number, tiles: readonly Edges[]) {
 	)
 }
 
+// Only the middle of a panel counts: a slanted neighbour's box can reach past its edge.
+function middle(box: DOMRect) {
+	const [x, y] = [box.width / 6, box.height / 6]
+	return {bottom: box.bottom - y, left: box.left + x, right: box.right - x, top: box.top + y}
+}
+
 // A page key or wheel can leave focus off screen. Resume at the visible edge it went past.
 export function resumeRow(rows: readonly HTMLElement[], at: number) {
 	const row = rows[at]
@@ -288,13 +294,14 @@ export function resumeRow(rows: readonly HTMLElement[], at: number) {
 		)
 	}
 	// Even after a page key, an arrow carries on in the column it came from.
+	const column = middle(focus)
 	const find = above ? Array.findFirstIndex : Array.findLastIndex
 	return pipe(
 		rows,
 		find(item => {
 			if (!visible(item)) return false
-			const box = item.getBoundingClientRect()
-			return box.left < focus.right && box.right > focus.left
+			const box = middle(item.getBoundingClientRect())
+			return box.left < column.right && box.right > column.left
 		}),
 		Option.orElse(() => find(rows, visible))
 	)
@@ -305,11 +312,7 @@ export function tileToward(key: string, at: number, tiles: readonly HTMLElement[
 	return edgesToward(
 		key,
 		at,
-		Array.map(tiles, tile => {
-			const box = tile.getBoundingClientRect()
-			const [x, y] = [box.width / 6, box.height / 6]
-			return {bottom: box.bottom - y, left: box.left + x, right: box.right - x, top: box.top + y}
-		})
+		Array.map(tiles, tile => middle(tile.getBoundingClientRect()))
 	)
 }
 

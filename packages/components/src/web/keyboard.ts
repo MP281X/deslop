@@ -365,6 +365,13 @@ function onKeyDown(event: KeyboardEvent) {
 	}
 }
 
+function answer(event: KeyboardEvent, target: Element) {
+	return {
+		at: event.key === 'Enter' && target.matches('dialog button') ? event.timeStamp : -Infinity,
+		question: target.matches('dialog[closedby="closerequest"] button')
+	}
+}
+
 // One installation per page, however many views it mounts.
 const installed = MutableRef.make(false)
 
@@ -379,20 +386,19 @@ export function layerKeyboard(root: HTMLElement) {
 			})
 			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
 			for (const type of PRESSES) addEventListener(type, finishPress, {capture: true, signal})
-			const answered = MutableRef.make(-Infinity)
-			// A second Enter answering a dialog must not open the link its first press uncovers.
+			const answered = MutableRef.make({at: -Infinity, question: false})
+			// A second Enter answering a dialog must not open the control its first press uncovers.
 			addEventListener(
 				'keydown',
 				event => {
 					if (!(event.target instanceof Element) || hasModifier(event) || event.isComposing) return
-					const last = MutableRef.getAndSet(
-						answered,
-						event.key === 'Enter' && Predicate.isNotNull(event.target.closest('dialog button'))
-							? event.timeStamp
-							: -Infinity
-					)
-					if (event.key === 'Enter' && (event.repeat || event.timeStamp - last < 300) && event.target.matches(ROW)) {
-						MutableRef.set(answered, event.timeStamp)
+					const last = MutableRef.getAndSet(answered, answer(event, event.target))
+					if (
+						event.key === 'Enter' &&
+						(event.repeat || event.timeStamp - last.at < 300) &&
+						(event.target.matches(ROW) || (last.question && event.target.matches('button')))
+					) {
+						MutableRef.set(answered, {...last, at: event.timeStamp})
 						event.preventDefault()
 						event.stopPropagation()
 					}
