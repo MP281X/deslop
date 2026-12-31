@@ -121,7 +121,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 			this.choose(arena.fins)
 		}
 		if (this.stride > 5 || this.t > 6.5) return false
-		const angle = (this.stride - 3) * Math.PI * 0.31
+		const angle = this.side * (this.stride - 3) * Math.PI * 0.31
 		const sin = exactSin(angle)
 		const cos = exactCos(angle)
 		const dx = this.rock.x + cos * this.rim.x + sin * this.rim.z - this.me.place.x
@@ -145,7 +145,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		this.rock.put(fin.x, fin.y, fin.z)
 		this.rim.difference(this.rock, this.me.foe.place)
 		this.rim.y = 0
-		this.rim.unit().scale(3.55)
+		this.rim.unit().scale(5.1)
 		this.stride = 1
 	}
 
