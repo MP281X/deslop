@@ -2,7 +2,7 @@
 import {Array, Number, pipe} from 'effect'
 
 import type {Body} from './body.ts'
-import {exactCos, exactSin} from './exact.ts'
+import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
@@ -14,10 +14,11 @@ import {Vec} from './vector.ts'
 
 // Along the step of a blow.
 const OVERHEAD = [-0.4, 0.1, 0.6, 1.1, 1.6] as const
-const DASHES = Array.scan(Array.range(1, 59), 0.1, sum => sum + 0.1)
+// How far from him the things next to him are all there is.
+const CLOSE = 2.2
 
-// Sums of a tenth, as a walk along them adds them up.
-export const TENTHS = Array.scan(Array.range(1, 21), 0.1, sum => sum + 0.1)
+// Sums of a tenth, as a walk along them adds them up: as far as his walls are known.
+export const TENTHS = Array.scan(Array.range(1, 89), 0.1, sum => sum + 0.1)
 
 export type Rise = {readonly highest: number; readonly lowest: number}
 
@@ -108,7 +109,7 @@ export class Walls {
 		const x = exactSin(angle)
 		const z = exactCos(angle)
 		const walls = Array.filter(this.walls, solid => !this.over(solid, this.body.alt))
-		for (const by of DASHES) {
+		for (const by of TENTHS) {
 			if (by >= far) return far
 			this.place.put(this.body.place.x + x * by, 0, this.body.place.z + z * by)
 			if (Array.some(walls, solid => solid.away(this.place.x, this.place.z, this.out).d < BODY_RADIUS)) return by - 0.1
@@ -175,7 +176,8 @@ export class Walls {
 		const radius = BODY_RADIUS - tight
 		const margin = radius + 0.07
 		this.tight = []
-		return Array.every(this.beside, solid => {
+		const at: Vec = this.body.place
+		return Array.every(exactHypot(x - at.x, z - at.z) > CLOSE ? this.walls : this.beside, solid => {
 			if (!solid.beside(x, z, margin) || solid.y0 > this.body.place.y + alt + 1.2 || this.over(solid, alt)) return true
 			const way = solid.away(x, z, this.out)
 			if (way.d < radius - 0.03) return false
@@ -199,7 +201,8 @@ export class Walls {
 			if (d > far + 0.01) return far
 			const ax = from.x + x * d
 			const az = from.z + z * d
-			if (!this.roomy(ax, az, 0, d < 0.5 ? smaller(tight, 0.2) : 0)) return d - 0.1
+			const alt = d > CLOSE ? this.level - this.body.place.y : 0
+			if (!this.roomy(ax, az, alt, d < 0.5 ? smaller(tight, 0.2) : 0)) return d - 0.1
 			const floor = this.body.ground.height(ax, az, this.level)
 			if (!(Math.abs(floor - this.level) < 0.5)) return d - 0.1
 			this.level = floor

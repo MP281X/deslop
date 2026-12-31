@@ -18,11 +18,15 @@ import {TENTHS} from './walls.ts'
 const GIVE = 0.01
 const HALVES = [0, 0.5, 1] as const
 // Where he looks for a place to stand: ever further off, all round.
-const AROUND = Array.flatMap(TENTHS, d =>
-	Array.makeBy(16, index => {
-		const ahead = {x: exactSin((index * Math.PI) / 8), z: exactCos((index * Math.PI) / 8)}
-		return {ahead, d, x: ahead.x * d, z: ahead.z * d} satisfies Step
-	})
+const AROUND = pipe(
+	TENTHS,
+	Array.take(22),
+	Array.flatMap(d =>
+		Array.makeBy(16, index => {
+			const ahead = {x: exactSin((index * Math.PI) / 8), z: exactCos((index * Math.PI) / 8)}
+			return {ahead, d, x: ahead.x * d, z: ahead.z * d} satisfies Step
+		})
+	)
 )
 
 type Step = Flat & {readonly ahead: Flat; readonly d: number}
