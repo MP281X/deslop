@@ -8,6 +8,7 @@ import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
+import {structureOf} from './structures.ts'
 import type {Tape} from './tape.ts'
 import {Faces} from './terrain.ts'
 import {Vec} from './vector.ts'
@@ -57,7 +58,7 @@ export class Walls {
 	over(solid: Solid, alt: number) {
 		const y = this.body.place.y + alt
 		// A foot in the air cannot step the last half metre up onto a thin rail.
-		const step = alt > 0 && solid.name === 'rail' ? 0 : this.body.feel.ground.step
+		const step = alt > 0 && structureOf(solid).thin ? 0 : this.body.feel.ground.step
 		if (y > solid.y1 - step - 0.01 || y + 1.75 < solid.y0) return true
 		if (alt > 0 || solid.y1 > y + 1.4) return false
 		const way = solid.away(this.body.place.x, this.body.place.z, this.spare)
@@ -102,7 +103,7 @@ export class Walls {
 	// Nothing higher than his chest stands between two places.
 	clear(from: Vec, to: Vec, taller = 0) {
 		const chest = this.body.place.y + 0.9 + taller
-		return !Array.some(this.walls, solid => !solid.prop && solid.y1 > chest && this.cut.through(solid, from, to))
+		return !Array.some(this.walls, solid => solid.y1 > chest && this.cut.through(solid, from, to))
 	}
 
 	// How far he gets that way before a wall.

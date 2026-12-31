@@ -1,6 +1,6 @@
 // Every kind of body there is. One enemy, or one boss, is one entry here and one in the page's roster: what it is made of,
 // how it moves and strikes, what it can take and how it thinks. Nothing else asks for a kind by its name.
-import {Array, Record, Schema, Struct} from 'effect'
+import {Array, Hash, Record, Schema, Struct, pipe} from 'effect'
 
 import {CAGED, DOORMAN, FOE, HALF, HERO, SENTINEL, STALKER, TORN} from './builds.ts'
 import {CagedMind} from './caged-mind.ts'
@@ -12,6 +12,8 @@ import {handlingOf} from './handling.ts'
 import {KeeperMind} from './keeper-mind.ts'
 import type {BodyTraits, EnemyTraits, Role} from './kind.ts'
 import {MOOD} from './mind.ts'
+import {NOTHING} from './motion.ts'
+import type {Motion} from './motion.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
 import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.ts'
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
@@ -34,7 +36,7 @@ const GUARD = {away: 0, leash: 12, role: 'guard'} as const
 // There is only ever one of it, and it stays away a while once it is beaten.
 const BOSS = {...GUARD, away: 180, role: 'boss'} as const
 
-function enemy<Name extends string>(name: Name, traits: EnemyTraits) {
+function enemy<Name extends string, Move extends string>(name: Name, traits: EnemyTraits<Move>) {
 	return {...traits, foe: true, name} as const
 }
 
@@ -271,6 +273,11 @@ export const HERO_KIND = {
 	weight: 90
 } as const satisfies Kind
 
+const KINDS = [HERO_KIND, ...ENEMY_KINDS] as const
+// Every move of one of them.
+export type MoveOf<Name extends KindName> = string &
+	keyof Extract<Array.ReadonlyArray.Infer<typeof KINDS>, {readonly name: Name}>['motions']
+
 export function enemyAt(number: number) {
 	return ENEMY_KINDS[number] ?? ENEMY_KINDS[0]
 }
@@ -282,21 +289,27 @@ export function numberOfEnemy(name: typeof EnemyName.Type) {
 // Moves go by their number between server and phone, and in a kept game. Some names stand for several moves.
 export const NAMES = Array.dedupe([
 	'',
-	...Record.keys(HERO_MOTIONS),
-	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions)),
+	...Array.flatMap(KINDS, kind => Struct.keys(kind.motions)),
 	'stagger',
 	'body',
 	'jump'
 ])
+// Who there is and what each can do, in the order of their numbers.
+export const CONTENT = pipe(
+	KINDS,
+	Array.flatMap(kind => [kind.name, ...Struct.keys(kind.motions)]),
+	Array.join(' '),
+	Hash.string
+)
 const NUMBERS: Readonly<Record<string, number>> = Record.fromEntries(Array.map(NAMES, (name, number) => [name, number]))
 
 export function moveOf(name: string) {
 	return NUMBERS[name] ?? 0
 }
 
-// The colour a blow of this kind is announced in, by its number. Whatever else it does has none.
-export function signOf(kind: Kind, move: number) {
-	return kind.motions[NAMES[move] ?? '']?.warn ?? ''
+// What a kind does in a move, by its number.
+export function motionOf(kind: Kind, move: number): Motion {
+	return kind.motions[NAMES[move] ?? ''] ?? NOTHING
 }
 
 export function wordOf(tape: Tape, word: string) {

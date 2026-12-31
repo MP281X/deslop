@@ -1,5 +1,5 @@
 // What each kind of body wears: heavy cloth that streams and swings, and bands of ink between pieces that never touch.
-import {Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import {SENTINEL_JOINTS, STALKER_JOINTS} from './keeper-bind.ts'
 import {
@@ -31,6 +31,24 @@ export type Look = {
 	readonly pack: FigurePack
 	// How thick the shoulders are under the cloth.
 	readonly shoulders: number
+	// Where the middle of each sole is from its bone, and how long it is.
+	readonly soles: readonly {
+		readonly across: number
+		readonly bone: number
+		readonly forward: number
+		readonly long: number
+	}[]
+}
+
+// The bones of a body in boots. The middle of a sole is a little behind the ball of the foot.
+function booted(joints: Look['joints']) {
+	return {
+		joints,
+		soles: Array.map([15, 16], bone => {
+			const [across = 0, , long = 0] = joints[bone + 2] ?? []
+			return {across, bone, forward: long * 0.43, long}
+		})
+	}
 }
 
 const FOE_COAT: Cut = {
@@ -82,6 +100,7 @@ function ribbons(neck: Band, leg: {readonly from: number; readonly to: number; r
 }
 
 export const FOE_LOOK: Look = {
+	...booted(rest.foe.joints),
 	bands: ribbons(
 		{
 			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
@@ -96,12 +115,12 @@ export const FOE_LOOK: Look = {
 	),
 	cage: Option.none(),
 	cuts: {coat: FOE_COAT},
-	joints: rest.foe.joints,
 	pack: FOE_PACK,
 	shoulders: 0.085
 }
 
 export const CAGED_LOOK: Look = {
+	...booted(rest.caged.joints),
 	bands: ribbons(
 		{
 			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
@@ -125,7 +144,6 @@ export const CAGED_LOOK: Look = {
 			stray: 0.6
 		}
 	},
-	joints: rest.caged.joints,
 	pack: CAGED_PACK,
 	shoulders: 0.0965
 }
@@ -133,12 +151,13 @@ export const CAGED_LOOK: Look = {
 // The first enemy's coat and ribbons on a taller body, half of which is only drawn.
 export const HALF_LOOK: Look = {
 	...FOE_LOOK,
+	...booted(rest.half.joints),
 	cuts: {coat: {...FOE_COAT, joint: [0, 1.657, -0.01368], rest: rest.half.coat}},
-	joints: rest.half.joints,
 	pack: HALF_PACK
 }
 
 export const HERO_LOOK: Look = {
+	...booted(rest.hero.joints),
 	bands: [
 		{
 			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
@@ -232,41 +251,40 @@ export const HERO_LOOK: Look = {
 			stray: 0.3
 		}
 	},
-	joints: rest.hero.joints,
 	pack: HERO_PACK,
 	shoulders: 0.085
 }
 
 // One sheet of paper with a burning street in it. Nothing else hangs on it.
 export const TORN_LOOK: Look = {
+	...booted(rest.torn.joints),
 	bands: [],
 	cage: Option.none(),
 	cuts: {
 		coat: {...FOE_COAT, drag: 2.6, flat: 0, hits: [], joint: [0, 1.457, -0.01368], rest: rest.torn.coat, stray: 0.75}
 	},
-	joints: rest.torn.joints,
 	pack: TORN_PACK,
 	shoulders: 0.085
 }
 
 // Everything he has is wood, iron and the door in his hands.
 export const DOORMAN_LOOK: Look = {
+	...booted(rest.doorman.joints),
 	bands: [],
 	cage: Option.none(),
 	cuts: {},
-	joints: rest.doorman.joints,
 	pack: DOORMAN_PACK,
 	shoulders: 0.2
 }
 
 // The ground his door has broken. It stands nowhere and wears nothing.
-export const PAVING_LOOK: Look = {...DOORMAN_LOOK, joints: [], pack: PAVING_PACK}
+export const PAVING_LOOK: Look = {...DOORMAN_LOOK, joints: [], pack: PAVING_PACK, soles: []}
 
 export const SENTINEL_LOOK: Look = {
 	bands: [],
 	cage: Option.none(),
 	cuts: {},
-	joints: SENTINEL_JOINTS,
+	...booted(SENTINEL_JOINTS),
 	pack: SENTINEL_PACK,
 	shoulders: 0.34
 }
@@ -276,5 +294,9 @@ export const STALKER_LOOK: Look = {
 	cuts: {},
 	joints: STALKER_JOINTS,
 	pack: STALKER_PACK,
-	shoulders: 0.21
+	shoulders: 0.21,
+	soles: Array.map([17, 18], bone => {
+		const [across = 0, , forward = 0] = STALKER_JOINTS[bone] ?? []
+		return {across, bone, forward: forward + 0.06, long: 0.27}
+	})
 }

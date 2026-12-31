@@ -12,8 +12,8 @@ export type Policy = {
 
 // A lost graphics device is back within seconds. What fails longer needs a fresh page.
 export const GRAPHICS: Policy = {first: 200, longest: 3200, times: 3, timesLonger: 4}
-// The body of an enemy, asked for again in the next picture.
-export const FIGURE: Policy = {first: 0, longest: 0, times: 2, timesLonger: 1}
+// What the play goes on without: the body of an enemy who came later, the pages of an admin.
+export const LATER: Policy = {first: 1000, longest: 30_000, times: Infinity, timesLonger: 2}
 // The next worker for what a failed one still owed.
 export const WORKER: Policy = {first: 500, longest: 30_000, times: Infinity, timesLonger: 2}
 // The line to the lobby, for as long as somebody looks at the page.

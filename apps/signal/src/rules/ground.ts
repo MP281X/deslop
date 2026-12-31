@@ -640,6 +640,7 @@ export class Ground {
 
 	private returnToLand() {
 		this.body.hook.drop()
+		if (this.body.contact.penned) this.safe.set(this.body.contact.left)
 		this.surer()
 		if (!this.body.contact.trapped) this.retreat()
 		this.returned = this.body.time
@@ -657,7 +658,6 @@ export class Ground {
 			this.body.feet.mode = 'stand'
 		}
 		this.settle()
-		this.body.tell('back', this.body.place, 1)
 	}
 
 	// Put somewhere: on his feet, on the floor there.

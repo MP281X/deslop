@@ -72,7 +72,7 @@ export class Gate {
 
 	// It met a wall and is thrown back.
 	private rebound() {
-		this.chronicle.say('wall', this.me, {along: UP, at: this.door.held}).thing = 'door'
+		this.chronicle.say('wall', this.me, {along: UP, at: this.door.held})
 		this.me.start('rebound', {from: this.me.act.name})
 		this.me.slow = this.me.feel.hitPause.rebounds
 	}

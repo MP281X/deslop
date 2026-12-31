@@ -7,24 +7,22 @@ import type {Stamp} from './ground.ts'
 import {VALUES} from './values.ts'
 
 import type {Standing} from '#hands/subject.ts'
+import type {EventName} from '#rules/events.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/kinds.ts'
+import {motionOf} from '#rules/kinds.ts'
 import {Vec} from '#rules/vector.ts'
-import {FRIENDS} from '#rules/wire.ts'
-
-const SIZE = VALUES.marks.size
 
 const ALONG = new Vec(1, 0, 0)
 
-function sizeOf(event: WireEvent) {
-	if (NAMES[event.move] === 'heavy') return SIZE.heavy
-	return NAMES[event.move] === 'fallcut' || event.source >= FRIENDS ? SIZE.fall : SIZE.other
+// He struck as he came down from high.
+function falls(event: WireEvent, one: Standing) {
+	return motionOf(one.body.kind, event.move).falls > 0
 }
 
 export class Footmarks extends WithKit implements FightEffect {
 	private readonly from = new Vec()
 	private readonly way = new Vec()
-	private readonly heard: Readonly<Record<string, (event: WireEvent, one: Standing, frame: Picture) => void>> = {
+	private readonly heard: Partial<Record<EventName, (event: WireEvent, one: Standing, frame: Picture) => void>> = {
 		broken: (_event, one, frame) => {
 			this.broken(one, frame)
 		},
@@ -39,12 +37,12 @@ export class Footmarks extends WithKit implements FightEffect {
 			if (event.y >= 0) this.mark(event, event.y + 0.4, VALUES.marks.ring.jump)
 		},
 		land: (event, one) => {
-			if (event.y < 0 || NAMES[event.move] === 'fallcut') return
+			if (event.y < 0 || falls(event, one)) return
 			this.mark(event, event.y + 0.4, VALUES.marks.ring.land)
 			if (event.power > VALUES.marks.hard) this.mark(event, one.at.y + 0.5, VALUES.marks.crack.hard)
 		},
-		slam: event => {
-			const size = sizeOf(event)
+		slam: (event, one) => {
+			const size = VALUES.marks.size[one.body.kind.foe || falls(event, one) ? 'great' : 'small']
 			for (const stamp of [VALUES.marks.crack.slam, VALUES.marks.ring.slam]) {
 				this.mark(event, event.y + 0.5, {...stamp, long: stamp.long * size, wide: stamp.wide * size})
 			}

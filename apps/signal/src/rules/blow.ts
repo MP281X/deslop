@@ -3,15 +3,12 @@ import {Array, Option, String, Struct, pipe} from 'effect'
 
 import type {Act} from './act.ts'
 import {SENTINEL} from './builds.ts'
-import type {Chronicle, SayOptions} from './events.ts'
+import type {Chronicle, TellOptions} from './events.ts'
 import {exactAtan2} from './exact.ts'
-import type {Fighter} from './fighter.ts'
+import type {Fighter, Reaction} from './fighter.ts'
 import {clamp, larger, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Nearest, Vec} from './vector.ts'
-
-// The cuts that follow on a first one.
-const ROW = ['cut2', 'cut3']
 
 export type Met = {readonly edge: Vec; readonly part: number; readonly where: Vec}
 
@@ -35,7 +32,7 @@ type Weighed = {
 type Hurt = Weighed & {readonly broke: boolean; readonly crit: boolean; readonly height: number; readonly wear: number}
 
 // What a cut makes of him that nothing holds: the first that is true.
-const REACTIONS: readonly {readonly as: string; readonly when: (hurt: Hurt) => boolean}[] = [
+const REACTIONS: readonly {readonly as: typeof Reaction.Type; readonly when: (hurt: Hurt) => boolean}[] = [
 	{as: 'stagger', when: hurt => hurt.broke},
 	{as: 'fall', when: hurt => hurt.full || hurt.open},
 	{as: 'limp', when: hurt => hurt.cuts}
@@ -81,7 +78,7 @@ export class Blow {
 
 	private armoured(act: Act) {
 		const on: Fighter = this.on
-		const iron = on.kind.build === SENTINEL && on.act.early && act.cuts && act.name !== 'fallcut'
+		const iron = on.kind.build === SENTINEL && on.act.early && act.def.chain > 0
 		return (on.rig.build.weapon.gate || iron) && !on.open && !on.dead
 	}
 
@@ -135,7 +132,7 @@ export class Blow {
 		const on: Fighter = this.on
 		const light = !this.by.kind.foe && act.level <= 0.97
 		const drawn = on.rig.build.weapon.claw && on.drawn.bare
-		const cuts = drawn && !Array.contains(ROW, act.name)
+		const cuts = drawn && act.def.chain <= 1
 		const spent = on.act.t > on.act.def.bite[1]
 		const bears = light && !drawn && this.isHardened({spent})
 		return {
@@ -213,7 +210,7 @@ export class Blow {
 	// He is hurt, and goes on loading.
 	private loadsOn(def: Motion, wear: number) {
 		const on: Fighter = this.on
-		if (on.kind.foe || on.act.name !== 'heavy' || !on.act.early || def.warn === 'red') return false
+		if (on.kind.foe || !on.act.def.heavy || !on.act.early || def.warn === 'red') return false
 		return on.act.held >= on.feel.load.bears && this.balances(wear)
 	}
 
@@ -235,7 +232,7 @@ export class Blow {
 		const armoured = on.act.t > from && on.act.t < to && (on.kind.foe || this.balances(hurt.wear))
 		// A blow already on its way with all that weight goes on through a fully loaded one.
 		if (hurt.full) return on.act.def.iron && armoured
-		return armoured || hurt.bears || on.steel > 0 || (hurt.open && act.name !== 'heavy')
+		return armoured || hurt.bears || on.steel > 0 || (hurt.open && !act.def.heavy)
 	}
 
 	private throwBack(def: Motion, hurt: Hurt & {readonly hard: boolean}) {
@@ -291,7 +288,7 @@ export class Blow {
 		return told
 	}
 
-	private parry(def: Motion, said: SayOptions) {
+	private parry(def: Motion, said: TellOptions) {
 		const told = this.chronicle.say('parry', this.on, said)
 		if (this.by.act.runs) this.by.velocity.scale(0.25)
 		const broke = this.by.tire(this.by.feel.stagger.parry)
@@ -301,7 +298,7 @@ export class Blow {
 			this.chronicle.say('crit', this.on, said)
 			this.by.struckBy = this.on.slot
 		}
-		const as = Option.some(broke ? 'stagger' : 'broken')
+		const as = Option.some<typeof Reaction.Type>(broke ? 'stagger' : 'broken')
 		const dir = this.other.scaled(this.dir, -1)
 		this.by.suffer({as, dir, height: 0.8, power: 2.1, side: -def.side, up: 1, wear: 0})
 		this.on.start('ward')

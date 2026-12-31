@@ -1,12 +1,12 @@
 // A body in a fight: whom it fights, what it can take, and what a blow does to it.
-import {Array, Equal, Function, Number, Option, Predicate, String} from 'effect'
+import {Array, Equal, Function, Number, Option, Predicate, Schema, String} from 'effect'
 
 import type {Hit} from './act.ts'
 import {Body} from './body.ts'
 import type {Start} from './body.ts'
 import {SENTINEL} from './builds.ts'
 import {Drawn} from './drawn.ts'
-import type {Chronicle} from './events.ts'
+import type {Chronicle, EventName} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Handling} from './handling.ts'
 import {Hook} from './hook.ts'
@@ -23,8 +23,6 @@ import {DT, HZ} from './wire.ts'
 
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 2.5
-// What others hear or see just as it is told.
-const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo', 'jump', 'land'] as const
 
 function partOf(part: number) {
 	if (part === 3) return 'head'
@@ -45,9 +43,11 @@ class Jab {
 	}
 }
 
+// What else than a flinch a blow makes of a body.
+export const Reaction = Schema.Literals(['broken', 'fall', 'limp', 'stagger'])
 export type Struck = {
 	// What it does to him, if the blow knows.
-	readonly as: Option.Option<string>
+	readonly as: Option.Option<typeof Reaction.Type>
 	readonly dir: Vec
 	readonly height: number
 	readonly power: number
@@ -207,8 +207,7 @@ export class Fighter extends Body {
 
 	get inCombat() {
 		if (this.locked || !this.act.on) return this.locked
-		if (this.act.name === 'leap' || this.act.name === 'thud') return false
-		return !(this.act.hauls && this.hook.fixed)
+		return !(this.act.def.travels || this.hook.fixed)
 	}
 
 	get range() {
@@ -271,9 +270,7 @@ export class Fighter extends Body {
 	get open() {
 		return (
 			(this.carved && this.act.def.power > 0 && this.act.t > this.act.def.bite[1]) ||
-			this.act.name === 'stagger' ||
-			this.act.name === 'broken' ||
-			this.act.name === 'limp' ||
+			String.isNonEmpty(this.act.def.open) ||
 			this.act.liesFlat ||
 			this.act.bare
 		)
@@ -324,18 +321,19 @@ export class Fighter extends Body {
 		this.chronicle.say('wall', this, {along, at, move: 'body', power})
 	}
 
-	tell(name: string, at: Vec, power: number) {
-		const plain = Option.getOrUndefined(Array.findFirst(PLAIN, one => one === name))
-		if (Predicate.isNotUndefined(plain)) {
-			this.chronicle.say(plain, this, {at, power})
-		} else if (name === 'heavy') {
+	tell(name: EventName, at: Vec, power: number) {
+		this.chronicle.say(name, this, {at, power})
+	}
+
+	// How the move he has just begun is heard and seen, if its beginning is.
+	tellStart() {
+		const def: Motion = this.act.def
+		if (def.heavy) {
 			this.chronicle.say('charge', this, {at: this.blade.tip, power: 0})
-		} else if (name === 'dodge' || name === 'hop') {
+		} else if (def.dash) {
 			this.tellDash()
-		} else if (name === 'dashend') {
-			this.tellDashEnd()
-		} else if (name === 'fallcut') {
-			this.chronicle.say(name, this, {at: this.spot.put(this.place.x, this.place.y + this.alt, this.place.z), power})
+		} else if (def.falls > 0) {
+			this.chronicle.say('fallcut', this, {at: this.spot.put(this.place.x, this.place.y + this.alt, this.place.z)})
 		}
 	}
 
@@ -345,7 +343,7 @@ export class Fighter extends Body {
 		this.chronicle.say('dash', this, {along, at: this.rig.pelvis.at})
 	}
 
-	private tellDashEnd() {
+	tellDashEnd() {
 		const at: Vec = this.rig.pelvis.at
 		if (this.velocity.length() > 0.1) {
 			const along = this.spot.put(this.velocity.x, 0, this.velocity.z).unit()
@@ -365,16 +363,17 @@ export class Fighter extends Body {
 	// A blow goes where its owner faces. A cut's step is as long as the gap needs. A far turn first takes a little more.
 	strike(name: string, at = 0) {
 		this.start(name)
-		this.course = name === 'heavy' || this.locked ? this.yaw : this.wish
+		const heavy: boolean = this.act.def.heavy
+		this.course = heavy || this.locked ? this.yaw : this.wish
 		const near = this.aim()
 		if (this.kind.foe) return
 		const cut: Handling['cut'] = this.feel.cut
 		if (name === 'fallcut') {
 			this.act.launch = this.alt
-		} else if (this.act.cuts) {
+		} else if (this.act.def.chain > 0) {
 			this.act.reach = near ? clamp(this.ahead - cut.meets, cut.least, cut.most) : cut.free
 		}
-		const far = name === 'heavy' ? 0 : Math.abs(wrap(this.face - this.yaw))
+		const far = heavy ? 0 : Math.abs(wrap(this.face - this.yaw))
 		if (far > cut.waitsFrom) this.act.t = -smaller(cut.waits, (far - cut.waitsFrom) / this.feel.turn.most)
 		else if (at !== 0) this.act.t = at
 	}
@@ -382,7 +381,7 @@ export class Fighter extends Body {
 	// Whether the blow goes to its foe: a loaded one belongs to one enemy, any other turns to whom it is meant for.
 	aim() {
 		const aim: Handling['aim'] = this.feel.aim
-		if (this.act.name === 'heavy') {
+		if (this.act.def.heavy) {
 			if (this.aimed && !this.foe.dead) this.course = this.toward
 			this.faceTo(this.course)
 			return true
@@ -506,11 +505,12 @@ export class Fighter extends Body {
 
 	// The sign before a blow, as long before it as a thumb needs.
 	warn() {
-		if (String.isEmpty(this.act.def.warn) || this.act.sign || this.dead) return
+		const sign: Motion['warn'] = this.act.def.warn
+		if (String.isEmpty(sign) || this.act.sign || this.dead) return
 		const left = this.act.until(this.act.contact)
 		if (smaller(left, this.act.until(this.act.def.touch)) > this.act.def.tells) return
 		this.act.sign = true
-		const event = this.chronicle.say(this.act.def.warn, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
+		const event = this.chronicle.say(sign, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
 		event.ms = larger(0, left * 1000)
 	}
 
@@ -674,7 +674,7 @@ export class Fighter extends Body {
 			return blow.dir.x * exactSin(this.yaw) + blow.dir.z * exactCos(this.yaw) < 0.2 ? 'dieback' : 'die'
 		}
 		if (name !== 'stagger') return name
-		return `stagger${this.kneels()}`
+		return this.kneels() === 0 ? 'stagger0' : 'stagger1'
 	}
 
 	// What the blow makes of its strength on this one.
@@ -705,7 +705,7 @@ export class Fighter extends Body {
 
 	private reaction(blow: Struck) {
 		if (this.kind.foe) {
-			const as = Option.getOrElse(blow.as, Function.constant('hurt'))
+			const as = Option.getOrElse(blow.as, Function.constant('hurt' as const))
 			if (as !== 'hurt') this.taken = 0
 			return as
 		}
@@ -713,7 +713,7 @@ export class Fighter extends Body {
 		this.posture += blow.wear
 		this.rest = stagger.calmBorne
 		const gone = this.posture >= stagger.balance || (blow.power >= stagger.throws && this.steel <= 0)
-		const as = Option.getOrElse(blow.as, () => (gone ? 'fall' : 'hurt'))
+		const as = Option.getOrElse(blow.as, () => (gone ? ('fall' as const) : ('hurt' as const)))
 		if (as !== 'hurt') this.posture = 0
 		return as
 	}
@@ -748,8 +748,8 @@ export class Fighter extends Body {
 		hit.z = way.z
 		hit.side = -blow.side
 		hit.up = blow.up
-		const falls = name === 'fall' || name === 'die'
-		hit.power = clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.hitPose.hurt : 1) * (falls ? 0.4 : 1)
+		hit.power =
+			clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.hitPose.hurt : 1) * (this.act.def.lying ? 0.4 : 1)
 	}
 	override keep(tape: Tape) {
 		super.keep(tape)

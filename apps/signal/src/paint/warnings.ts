@@ -1,5 +1,3 @@
-// White closes round the jaws, red opens into teeth. Both belong to what strikes, also while it turns: a weapon, or a
-// boss's own fist, claw or fan.
 import {Option} from 'effect'
 
 import type {Edges, Sweep} from './edges.ts'
@@ -12,6 +10,9 @@ import type {Pen} from './pen.ts'
 import {DYE, VALUES, tick, within} from './values.ts'
 import type {Limb} from './values.ts'
 
+// White closes round the jaws, red opens into teeth. Both belong to what strikes, also while it turns: a weapon, or a
+// boss's own fist, claw or fan.
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -95,7 +96,7 @@ export class Warnings implements FightEffect {
 	}
 
 	private drawSign(one: Standing, sign: Sign, shake: number) {
-		const size = VALUES.bodies[one.body.kind.name].size
+		const size = ROSTER[one.body.kind.name].size
 		const sweep = this.edges.of(one.body)
 		this.warn(sign, sweep, {shake, size})
 		for (const limb of WARNING.also[one.body.act.name] ?? []) this.warn(sign, this.limbOf(one, limb), {shake, size})

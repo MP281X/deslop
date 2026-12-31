@@ -3,14 +3,14 @@ import {Array, Number, Option} from 'effect'
 
 import {bone} from './bone.ts'
 import {Cut} from './cut.ts'
-import {PerBody, sideOf, weightOf} from './effect.ts'
+import {PerBody, sideOf} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
 import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
-import type {Weight} from './values.ts'
 
 import type {Pose} from '#figure/pose.ts'
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -46,7 +46,7 @@ export class Sweep {
 	private hush = -1
 	private end = 9
 	// Of the move it began in, which may be over before it has faded.
-	private weight: Weight = 'light'
+	private weight: Fighter['act']['def']['weight'] = 'light'
 	private red = false
 	constructor(owner: Fighter) {
 		this.owner = owner
@@ -107,7 +107,7 @@ export class Sweep {
 
 	watch(one: Standing, pose: Pose, frame: Picture) {
 		this.last.set(this.tip)
-		Option.match(VALUES.bodies[this.owner.kind.name].span, {
+		Option.match(ROSTER[this.owner.kind.name].span, {
 			// What strikes changes with the move: a fist, a claw, the fan or the whole beast.
 			onNone: () => {
 				shiftOf(one, this.local)
@@ -150,7 +150,7 @@ export class Sweep {
 		this.live = true
 		this.start = larger(0, this.count - 2)
 		this.seed = grain(this.owner.mark, 7)
-		this.weight = weightOf(this.owner.act.name, this.owner.slot)
+		this.weight = this.owner.act.def.weight
 		this.red = this.owner.act.def.warn === 'red'
 	}
 	// It met something: until the next stroke it paints no more.
@@ -166,7 +166,7 @@ export class Sweep {
 		const step = this.live ? 0 : beat(this.end + 0.02)
 		if (this.finish - this.start < 2 || step >= VALUES.sweep.fade.length) return
 		const side = VALUES.sweep[sideOf(this.owner.slot)]
-		const size = VALUES.bodies[this.owner.kind.name].size
+		const size = ROSTER[this.owner.kind.name].size
 		const end = Number.decrement(this.finish)
 		this.cut.reset(this.edge(end).tip)
 		this.backwards(

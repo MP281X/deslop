@@ -9,6 +9,7 @@ import {MARK, grain, ink} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
 import type {Pose} from '#figure/pose.ts'
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -72,7 +73,7 @@ export class Keyhole extends WithKit implements FightEffect {
 
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
-			if (VALUES.bodies[one.body.kind.name].burns && !one.body.dead && one.ink === 0) {
+			if (ROSTER[one.body.kind.name].burns && !one.body.dead && one.ink === 0) {
 				Option.map(frame.pose(one.nth), pose => {
 					this.burn(one, pose, frame)
 				})

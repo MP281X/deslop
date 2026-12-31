@@ -7,7 +7,7 @@ import type {AdminAction} from './contract.ts'
 import {Commands, writeChanges} from '#rules/commands.ts'
 import type {Change} from '#rules/commands.ts'
 import type {SimEvent} from '#rules/events.ts'
-import {isTold, writeFrame} from '#rules/frame.ts'
+import {writeFrame} from '#rules/frame.ts'
 import {AID} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {Journal} from '#rules/journal.ts'
@@ -266,6 +266,15 @@ export class Lobby {
 			}
 		})
 		this.remembered = Array.map(this.remembered, one => ({...one, expiresAt: one.expiresAt - elapsed}))
+	}
+
+	// Whoever had a place as the server went comes back to it, or later to where he stood.
+	keepFor(slot: number, key: string) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat)) return
+		seat.keepFor(key, this.clock)
+		this.remember(slot, seat)
+		this.game.hide(slot)
 	}
 
 	private remember(slot: number, seat: Seat) {
@@ -607,7 +616,7 @@ export class Lobby {
 		this.game.step(
 			this.control,
 			Option.some(event => {
-				if (isTold(event)) this.events = Array.append(this.events, event)
+				this.events = Array.append(this.events, event)
 			})
 		)
 		if (this.events.length > CROWDED) this.flush()

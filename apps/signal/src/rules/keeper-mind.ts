@@ -11,15 +11,15 @@ import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {DT} from './wire.ts'
 
-export type KeeperWays = Ways & {
-	readonly first: Array.NonEmptyReadonlyArray<string>
+export type KeeperWays<Move extends string> = Ways & {
+	readonly first: Array.NonEmptyReadonlyArray<Move>
 	readonly hunt: number
-	readonly reach: Readonly<Record<string, number>>
-	readonly second: Array.NonEmptyReadonlyArray<string>
+	readonly reach: Readonly<Record<Move, number>>
+	readonly second: Array.NonEmptyReadonlyArray<Move>
 	readonly waits: number
 }
 
-export class KeeperMind extends Mind<KeeperWays> {
+export class KeeperMind<Move extends string> extends Mind<KeeperWays<Move>, Move> {
 	private beat = 0
 	private readonly rim = new Vec()
 	private readonly rock = new Vec()
@@ -27,12 +27,12 @@ export class KeeperMind extends Mind<KeeperWays> {
 	private seenFor = 0
 	private split = false
 
-	private attack(move: string) {
+	private attack(move: Move) {
 		this.beat = Number.increment(this.beat)
 		this.me.finStep = 0
 		this.seenFor = 0
 		this.side *= -1
-		this.me.strike(move)
+		this.strike(move)
 		this.me.faceTo(this.me.toward)
 		this.me.act.reach = keeperStep(this.me.act.def, this.me.range)
 		this.me.act.contact = keeperContact(this.me.act.def, this.me.range)
@@ -57,7 +57,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		this.me.faceTo(this.to)
 		this.t += DT
 		const next = this.nextMove()
-		const far = this.ways.reach[next] ?? 3
+		const far = this.ways.reach[next]
 		if (next === 'crossing' && this.roundFin()) return
 		const clear = this.visible()
 		if (this.reposition({clear})) return

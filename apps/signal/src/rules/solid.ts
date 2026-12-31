@@ -84,7 +84,6 @@ export type PlacedOptions = {
 	readonly centre: Vec
 	readonly half: Vec
 	readonly name: string
-	readonly prop: boolean
 	readonly radius: number
 	readonly rim?: readonly Vec[]
 	readonly stand: boolean
@@ -102,7 +101,6 @@ export class Solid {
 	readonly name: string
 	readonly outline: readonly Edge[]
 	readonly polygon: boolean
-	readonly prop: boolean
 	readonly radius: number
 	readonly stand: boolean
 	readonly x0: number
@@ -119,7 +117,6 @@ export class Solid {
 		this.centre = placed.centre
 		this.half = placed.half
 		this.name = placed.name
-		this.prop = placed.prop
 		this.radius = placed.radius
 		this.stand = placed.stand
 		this.far = exactHypot(
@@ -473,12 +470,7 @@ export class Sunk {
 	}
 }
 
-export type UprightOptions = Flat & {
-	readonly name?: string
-	readonly prop?: boolean
-	readonly y0: number
-	readonly y1: number
-}
+export type UprightOptions = Flat & {readonly name?: string; readonly y0: number; readonly y1: number}
 export type BoxOptions = UprightOptions & {
 	readonly a?: number
 	readonly hx: number
@@ -488,11 +480,7 @@ export type BoxOptions = UprightOptions & {
 export type PostOptions = UprightOptions & {readonly r: number}
 
 function raise(at: UprightOptions, x: number, z: number) {
-	return {
-		centre: new Vec(at.x, (at.y0 + at.y1) / 2, at.z),
-		half: new Vec(x, (at.y1 - at.y0) / 2, z),
-		prop: at.prop ?? false
-	}
+	return {centre: new Vec(at.x, (at.y0 + at.y1) / 2, at.z), half: new Vec(x, (at.y1 - at.y0) / 2, z)}
 }
 
 export function makeBox(options: BoxOptions) {

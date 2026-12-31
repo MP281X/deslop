@@ -21,7 +21,7 @@ import {Mark, writeFrame} from './frame.ts'
 import {AID, Game} from './game.ts'
 import type {Handling} from './handling.ts'
 import {Journal} from './journal.ts'
-import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
+import {ENEMY_KINDS, HERO_KIND, moveOf} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
@@ -538,6 +538,23 @@ describe('meeting in the square', () => {
 		assert.strictEqual(friend.foe.slot, -1)
 	})
 
+	it.each([
+		{ask: Word.Charge, does: 'lets go of a blow he loads', left: ''},
+		{ask: Word.Cut, does: 'goes on with a cut', left: 'cut1'}
+	])('a friend who leaves $does', row => {
+		const game = twoFriends()
+		const asked = makeInputs()
+		Option.getOrThrow(Array.get(asked, 0)).word = row.ask
+		wait(game, 12, asked)
+		assert.isAbove(game.v[0]?.move ?? 0, 0)
+		game.leave(0)
+		game.resume(0, {arrives: false})
+		wait(game, 1)
+		assert.strictEqual(game.v[0]?.move, moveOf(row.left))
+		wait(game, 2 * HZ)
+		assert.strictEqual(game.v[0]?.move, 0)
+	})
+
 	it('leaves room for friends', () => {
 		const game = new Game(createTestLand())
 		game.start(2, 0)
@@ -1024,6 +1041,19 @@ describe('a journal without changes', () => {
 		fell(game, 0)
 		wait(game, 2, asked)
 		assert.isFalse(hero.sees)
+	})
+
+	it('finds no fault with the same fight far out, where a mark is told in coarse steps', () => {
+		const game = new Game(createTestLand())
+		game.join(0, Option.some({x: 524_288.03, y: 0, yaw: 0, z: 0}))
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		const sight = new Sight()
+		sight.look(game, 0)
+		sight.take()
+		phone.receive(writeFrame(game, [], Option.some(sight)))
+		assert.strictEqual(phone.faults, 0)
 	})
 
 	it('interpolates the slope under each pose but never crosses a respawn', () => {

@@ -1,10 +1,11 @@
 // One pressure front moving through the Lagoon. Sample it along the wind,
 // not once per plant or per fighter. The land's shaders read the same strip.
-import {Array, Function, Number, Option, Predicate, Record, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {shared} from './words.ts'
 
 import type {Standing} from '#hands/subject.ts'
+import type {EventName} from '#rules/events.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, f32, forRange, lerp} from '#rules/math.ts'
 import {WIND, WIND_UNIT, gustAt} from '#rules/weather.ts'
@@ -14,12 +15,12 @@ const RATE = 6
 const COUNT = 8
 
 // How hard each way to tread presses dry ground at least, and how far it throws water.
-const TREADS: Readonly<Record<string, Tread>> = {
+const TREADS: Partial<Record<EventName, Tread>> = {
 	jump: {least: 1, splash: Function.constant(1.5)},
 	land: {least: 1, splash: power => clamp(1.25 + power, 1.55, 2.7)},
 	step: {least: 0.25, splash: (_, speed) => clamp(0.42 + speed * 0.115, 0.42, 1.36)}
 }
-const HEARD = ['cut', 'heavy', ...Record.keys(TREADS)]
+const HEARD: readonly EventName[] = ['cut', 'heavy', ...Struct.keys(TREADS)]
 type Tread = {readonly least: number; readonly splash: (power: number, speed: number) => number}
 
 // Where a foot or a blade met the ground: x z y and when, then which way, how hard and whether it is wet.
@@ -140,22 +141,16 @@ export class Environment {
 		const one = Option.getOrUndefined(Array.findFirst(standing, item => item.body.slot === event.source))
 		if (Predicate.isUndefined(one) || one.body.kind.glides) return
 		const body: Standing['body'] = one.body
-		pipe(
-			TREADS,
-			Record.get(event.n),
-			Option.match({
-				onNone: () => {
-					this.cut(body, event, time)
-				},
-				onSome: tread => {
-					const power =
-						event.y < body.land.water(event.x, event.z)
-							? tread.splash(event.power, Math.hypot(body.velocity.x, body.velocity.z))
-							: clamp(event.power, tread.least, 1.8)
-					this.plant(body, event, {power, time, velocity: body.velocity})
-				}
-			})
-		)
+		const tread = TREADS[event.n]
+		if (Predicate.isUndefined(tread)) {
+			this.cut(body, event, time)
+			return
+		}
+		const power =
+			event.y < body.land.water(event.x, event.z)
+				? tread.splash(event.power, Math.hypot(body.velocity.x, body.velocity.z))
+				: clamp(event.power, tread.least, 1.8)
+		this.plant(body, event, {power, time, velocity: body.velocity})
 	}
 
 	private plant(

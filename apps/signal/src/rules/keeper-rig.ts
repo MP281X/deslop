@@ -123,7 +123,7 @@ export class KeeperRig {
 		const p: Pose = this.pose
 		const act: Fighter['act'] = f.act
 		if (act.name === 'fall') {
-			f.kind.motions['die']?.keys.write(p, smaller(0.94, 0.2 + act.t * 2.2))
+			f.kind.motions.die.keys.write(p, smaller(0.94, 0.2 + act.t * 2.2))
 			p.towards(f.kind.spent, smooth(act.t, act.def.dur * 0.68, act.def.dur))
 		} else if (act.def.power > 0 || f.dead) {
 			act.def.keys.write(p, act.t)

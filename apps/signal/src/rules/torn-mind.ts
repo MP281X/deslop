@@ -1,6 +1,6 @@
 // Torn paper stands open and sways, slides off as a line and opens again elsewhere. Two questions: whether he can hold
 // his blow until it opens, and whether he runs forward, under what falls on him.
-import {Array, String} from 'effect'
+import {Array, Schema} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
@@ -16,6 +16,7 @@ import {DT} from './wire.ts'
 const BEHIND = [0.4, 0.8, 1.2, 1.6]
 const QUARTER = Math.PI / 2
 
+const Blow = Schema.Literals(['line0', 'line1', 'sheet'])
 export type TornWays = Ways & {
 	// How often another blow follows the one before, and from how near.
 	readonly again: {readonly chance: number; readonly range: number}
@@ -53,14 +54,19 @@ export type TornWays = Ways & {
 	readonly third: Third
 }
 
-export class TornMind extends Mind<TornWays> {
+// It turns its edge to him, and waits so.
+function isLine(act: Act) {
+	return act.def.stretch[0] < Infinity
+}
+
+export class TornMind extends Mind<TornWays, typeof Blow.Type> {
 	// Whether it was free to do anything of its own in this step.
 	private free = false
 	private readonly out = new Way()
 
 	// Which side it will open to, seen from it: 1 its right, -1 its left.
 	private line(side = this.flip()) {
-		this.me.strike(side > 0 ? 'line0' : 'line1')
+		this.strike(side > 0 ? 'line0' : 'line1')
 		// Seconds it waits as a line.
 		this.me.act.reach = this.draw(this.ways.line.waits) * (this.crowd > 0 ? this.ways.line.crowd : 1)
 		this.me.turnThin(side)
@@ -68,7 +74,7 @@ export class TornMind extends Mind<TornWays> {
 	}
 
 	private sheet() {
-		this.me.strike('sheet')
+		this.strike('sheet')
 		this.me.tear.lies = this.to
 		this.me.tear.fall.set(this.me.place)
 		this.settleOver(this.me.act, 1)
@@ -154,7 +160,7 @@ export class TornMind extends Mind<TornWays> {
 	override decide(patrol = -1) {
 		this.frees({now: false})
 		super.decide(patrol)
-		if (!this.free && !String.startsWith(this.me.act.name, 'line')) this.me.turnThin(0)
+		if (!this.free && !isLine(this.me.act)) this.me.turnThin(0)
 	}
 
 	protected engage() {
@@ -205,7 +211,7 @@ export class TornMind extends Mind<TornWays> {
 	}
 
 	private during(act: Act) {
-		if (String.startsWith(act.name, 'line')) {
+		if (isLine(act)) {
 			this.unfold(act)
 		} else if (act.name === 'sheet') {
 			this.glide(act)
@@ -241,7 +247,7 @@ export class TornMind extends Mind<TornWays> {
 	private lingers() {
 		this.again = this.dice.roll() < this.ways.again.chance
 		// Wide open for a second, but not for a loaded blow that it sees coming.
-		if (this.me.foe.act.name !== 'heavy' || this.dice.roll() >= this.ways.lingers) return
+		if (!this.me.foe.act.def.heavy || this.dice.roll() >= this.ways.lingers) return
 		this.me.stop()
 		this.slides()
 	}
@@ -308,7 +314,7 @@ export class TornMind extends Mind<TornWays> {
 	private turnsOver() {
 		if (this.t <= this.wait) return false
 		const blow: Act = this.me.foe.act
-		const loads = blow.name === 'heavy' && !blow.let && this.range < 4.5
+		const loads = blow.winds && this.range < 4.5
 		if (this.mood !== MOOD.ring) this.slides()
 		else if (!loads) this.opens()
 		else if (this.may) this.line()

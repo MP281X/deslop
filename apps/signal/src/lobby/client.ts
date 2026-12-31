@@ -630,7 +630,8 @@ export class LobbyLink {
 		)
 	}
 
-	// Plays while somebody looks at the page, and gives up the seat once nobody does.
+	// Plays while somebody looks at the page, and gives up the seat once nobody does. Whoever comes back is let in at once,
+	// unless the server has another version by then.
 	play<Needs>(layer: Layer.Layer<LobbyClient>, renew: Effect.Effect<void, never, Needs>) {
 		const connected = Effect.suspend(() => {
 			this.why = 'connecting'
@@ -643,17 +644,14 @@ export class LobbyLink {
 				})
 			)
 		}).pipe(Effect.andThen(Effect.suspend(() => takeTurn(this.retries, renew))), Effect.forever)
+		const leaves = Effect.andThen(
+			unseen,
+			Effect.suspend(() => this.goodbye)
+		)
+		const returns = Effect.all([connected, renew], {concurrency: 'unbounded', discard: true})
 		return pictured.pipe(
-			Effect.andThen(
-				Effect.raceFirst(
-					connected,
-					Effect.andThen(
-						unseen,
-						Effect.suspend(() => this.goodbye)
-					)
-				)
-			),
-			Effect.forever
+			Effect.andThen(Effect.raceFirst(connected, leaves)),
+			Effect.andThen(pictured.pipe(Effect.andThen(Effect.raceFirst(returns, leaves)), Effect.forever))
 		)
 	}
 }

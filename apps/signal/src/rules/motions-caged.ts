@@ -91,8 +91,8 @@ const CIRCLE: MoveOptions = {
 		[-0.26, -0.34]
 	],
 	steps: [
-		{at: 0.8, foot: 0, high: 0.08, strike: 0, till: 1.06, trail: 28, x: 0.24, yaw: 0.3, z: 0.3},
-		{at: 1.08, foot: 1, high: 0.08, strike: 0, till: 1.34, trail: 28, x: -0.26, yaw: -0.4, z: -0.34}
+		{at: 0.8, foot: 0, high: 0.08, till: 1.06, x: 0.24, yaw: 0.3, z: 0.3},
+		{at: 1.08, foot: 1, high: 0.08, till: 1.34, x: -0.26, yaw: -0.4, z: -0.34}
 	],
 	stiff: 1.6,
 	stop: 0.1,

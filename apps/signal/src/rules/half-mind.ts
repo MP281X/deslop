@@ -1,5 +1,7 @@
 // Half drawn walks up to him and never back, its red side first, no faster round than he walks. Two questions: which way
 // out of the claw, and whether he dares to strike the arm that comes for him.
+import {Schema} from 'effect'
+
 import type {Act} from './act.ts'
 import {clamp, larger, smaller, wrap} from './math.ts'
 import {Mind} from './mind.ts'
@@ -7,6 +9,7 @@ import type {Roll, Third, Ways} from './mind.ts'
 import {leftOf} from './motion.ts'
 import {DT} from './wire.ts'
 
+const Blow = Schema.Literals(['claw', 'reach'])
 export type HalfWays = Ways & {
 	// Another blow follows the one before: how often, from how near the same one, and from where its hand.
 	readonly again: {
@@ -43,21 +46,21 @@ export type HalfWays = Ways & {
 	readonly walk: {readonly far: number; readonly pace: number; readonly second: number; readonly stops: number}
 }
 
-export class HalfMind extends Mind<HalfWays> {
+export class HalfMind extends Mind<HalfWays, typeof Blow.Type> {
 	private turnBy(more = 0, speed = this.ways.turns) {
 		const most = speed * 0.07
 		this.me.faceTo(this.me.yaw + clamp(wrap(this.to + more - this.me.yaw), -most, most))
 	}
 
 	private claw(at = 0) {
-		this.me.strike('claw')
+		this.strike('claw')
 		this.me.act.t = at
 		this.me.act.rate = 0.95 + this.dice.roll() * 0.1
 		this.commit()
 	}
 
 	private reach() {
-		this.me.start('reach')
+		this.start('reach')
 		this.heat = 0
 	}
 
@@ -67,7 +70,7 @@ export class HalfMind extends Mind<HalfWays> {
 	}
 
 	protected engage() {
-		if (this.me.foe.act.name !== 'heavy') this.load = 0
+		if (!this.me.foe.act.def.heavy) this.load = 0
 		if (this.answersThird()) return
 		if (this.me.act.on) this.during(this.me.act)
 		else if (this.range < this.ways.seizes.range && this.seizes(this.ways.seizes.chance)) this.claw()
@@ -162,7 +165,7 @@ export class HalfMind extends Mind<HalfWays> {
 		if (this.heat <= this.draw(this.ways.heat.strikes)) return false
 		const picks = this.ways.picks
 		if (this.range < picks.claw && this.dice.roll() < (this.range < 2.2 ? picks.near : picks.far)) this.claw()
-		else if (this.range < picks.reach && this.me.foe.act.name !== 'heavy') this.reach()
+		else if (this.range < picks.reach && !this.me.foe.act.def.heavy) this.reach()
 		return this.me.act.on
 	}
 
