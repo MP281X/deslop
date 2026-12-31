@@ -238,6 +238,7 @@ export class Feet {
 			height: (0.045 + smaller(0.1, bad * 0.1)) * this.body.k * drags,
 			trail: (14 + 30 * smaller(1, bad)) * RAD
 		})
+		foot.plan.drop()
 	}
 
 	// The ankles, once the hips are known.

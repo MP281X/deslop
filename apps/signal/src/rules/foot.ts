@@ -235,7 +235,6 @@ export class Foot {
 
 	launch(time: number, options: {readonly height: number; readonly trail: number}) {
 		this.throw(time)
-		this.plan.drop()
 		this.height = options.height
 		this.trail = options.trail
 	}
@@ -629,6 +628,7 @@ export class Foot {
 			if (this.gait.pace > 1.7 || this.gait.other(this).down) this.lag(hip)
 		} else if (this.gait.mode === 'stand' && !this.rests && this.flex() < -60 * RAD) {
 			this.launch(0.2, {height: 0.06 * this.body.k, trail: larger(0.4, this.wanted)})
+			this.plan.drop()
 		} else if (act.on && this.since > 0.1 && !act.sinks) {
 			this.stumble(hip)
 		}
@@ -668,6 +668,7 @@ export class Foot {
 			height: (goes ? bySpeed(this.gait.pace, this.body.feel.gait.lift) : 0.07) * this.body.k,
 			trail: larger(this.tilt, 0.5)
 		})
+		this.plan.drop()
 	}
 
 	private stretch(hip: Vec) {
@@ -711,6 +712,7 @@ export class Foot {
 		const folded = this.body.act.def.lying && distance < 0.56 * this.body.k && hipHigh > 0.4 * this.body.k
 		if (out === clamp(out, -0.42, 0.7) && !folded) return
 		this.launch(0.17, {height: 0.05 * this.body.k, trail: larger(0.5, this.wanted)})
+		this.plan.drop()
 	}
 
 	private lag(hip: Vec) {
