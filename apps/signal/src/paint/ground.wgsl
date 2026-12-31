@@ -1,8 +1,9 @@
-struct Slot{how:vec4f,size:vec4f} // kind, age 0 to 1, seed, how far it has grown; half length, half width, strength
-@group(1) @binding(0) var<uniform> slots:array<Slot,24>;
+struct Slot{how:vec4f,size:vec4f} // kind, age 0 to 1, seed, how far it has grown; half length, half width, strength, how it is bent or where on its way it begins
+struct Marks{paper:vec3f,rim:vec3f,ink:vec3f,blood:vec3f,metal:vec3f,spark:vec3f,lane:vec3f,hot:vec3f,cool:vec3f,stance:vec3f,slots:array<Slot,24>}
+@group(1) @binding(0) var<uniform> marks:Marks;
 struct Decal{@builtin(position) clip:vec4f,@location(0) q:vec2f,@location(1) w:vec3f,@location(2) @interpolate(flat) how:vec4f,@location(3) @interpolate(flat) size:vec4f}
 @vertex fn decal(@builtin(vertex_index) i:u32,@location(0) p:vec3f,@location(1) q:vec2f)->Decal{
- let s=slots[i/720u];if(s.how.y>=1.){return Decal(vec4f(2.,2.,2.,1.),q,p,s.how,s.size);}
+ let s=marks.slots[i/720u];if(s.how.y>=1.){return Decal(vec4f(2.,2.,2.,1.),q,p,s.how,s.size);}
  let e=frame.eye.xyz-p;let d=length(e);let c=depthLift(p,p+e/d*(.008+.0014*d+min(.06,.006*d/max(.2,e.y))));
  return Decal(c,q,p,s.how,s.size);
 }
@@ -20,7 +21,7 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
   let rim=pencil(t,(m.y+.016)/px,reach,seed,.73)*(1.-on);
   if(on+rim<.01){discard;}
   let hot=1.-smoothstep(.10,.55,age);let hold=1.-smoothstep(.7,1.,age);let paint=coreWipe(i.w);
-  let glow=mix(vec3f(1.,.958,.852),mix(vec3f(.12,.50,.95),vec3f(.80,.97,1.),smoothstep(.5,1.,hot)),paint);
+  let glow=mix(marks.paper,mix(marks.cool,marks.hot,smoothstep(.5,1.,hot)),paint);
   return vec4f(glow*on*hot,1.-(on*max(hot,.8)+rim*.5)*hold);
  }
  if(kind==6u){ // a light runs over the ground ahead of him: how.w is how far it has come, size.w where this piece of its way begins, both in metres; age: his run
@@ -33,11 +34,20 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
   let e=max(head-.34,trail);let soft=max(px*1.4,.012);
   let on=smoothstep(-soft,soft,e);let rim=smoothstep(-soft,soft,e+.055)*(1.-on);if(on+rim<.01){discard;}
   let gone=1.-smoothstep(.86,1.,age);let hot=smoothstep(.10,.30,head-.34);
-  let day=1.-frame.mode.z;let paint=coreWipe(i.w);
-  let blue=mix(vec3f(.16,.56,.98),vec3f(.80,.97,1.),max(hot,.35*smoothstep(.05,.2,e)))*(.86+.28*grain);
-  let c=mix(vec3f(1.,.958,.852),blue,paint);
+  let day=1.-frame.night;let paint=coreWipe(i.w);
+  let blue=mix(marks.lane,marks.hot,max(hot,.35*smoothstep(.05,.2,e)))*(.86+.28*grain);
+  let c=mix(marks.paper,blue,paint);
   let cover=on*mix(.78,.96,hot)*gone;let dark=rim*mix(.30,.62,day)*gone;
   return vec4f(c*cover,1.-cover-dark);
+ }
+ if(kind==8u){ // a guard that breaks: two torn passes under the feet, not a radial burst
+  let x=i.q.x/grow;let y=m.y+.09*x+.045*(grain-.5);
+  let nib=.105*max(0.,1.-x*x);
+  let split=abs(y-.035+.028*x)-.014;
+  let edge=min(nib-abs(y),split)+.018*(fine.g-.5);
+  let ink=smoothstep(-px,px,edge)*step(abs(x),.98)*(1.-smoothstep(.70,1.,age));
+  let hot=smoothstep(.0,.035,edge)*.87;
+  return vec4f(mix(marks.stance,marks.paper,hot)*ink,1.-ink);
  }
  if(kind==0u){ // ink thrown: tongues the way of the edge, drops before them
   let u=i.q.x*.5+.5;let open=.16+.84*u;let t=i.q.y/open*4.+(fine.r-.5)*.5;let c=floor(t);let f=fract(t)-.5;let h=h1(c+seed*91.);let g=h1(c*3.7+seed*17.);
@@ -45,15 +55,6 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
   let far=len+.10+.16*g;let drop=.20*sqrt(max(0.,1.-pow((x-far)/(.03+.03*h),2.)));
   let cell=2.*i.size.y*open/8.;a=smoothstep(-px,px,(max(max(head,neck),drop)-abs(f))*cell)*step(abs(i.q.y),.96);
  }else if(kind==1u){ // a few thin cracks, thickest where the blow fell
-  if(i.size.w>0.){ // Broken stance: two torn passes under the feet, not a radial burst.
-   let x=i.q.x/grow;let y=m.y+.09*x+.045*(grain-.5);
-   let nib=.105*max(0.,1.-x*x);
-   let split=abs(y-.035+.028*x)-.014;
-   let edge=min(nib-abs(y),split)+.018*(fine.g-.5);
-   let ink=smoothstep(-px,px,edge)*step(abs(x),.98)*(1.-smoothstep(.70,1.,age));
-   let hot=smoothstep(.0,.035,edge)*.87;
-   return vec4f(mix(vec3f(.03,.02,.05),vec3f(1.,.958,.852),hot)*ink,1.-ink);
-  }
   let r=length(m);let L=i.size.x;let th=atan2(m.y,m.x)+(noise4(vec2f(r*3.+seed*9.,seed*5.)).r-.5)*1.1;let n=5.;let t=(th/6.2831853+.5)*n+seed;let c=floor(t);let f=fract(t)-.5+(h1(c+seed*31.)-.5)*.5+(noise4(vec2f(r*8.,c*3.+seed)).g-.5)*.34;
   let len=L*(.45+.5*h1(c*5.+seed*13.))*grow;let y=f*r*6.2831853/n;
   a=pencil(r*91.,y/px,reach,seed+c,saturate(1.-r/len));
@@ -79,8 +80,8 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
  let hold=smoothstep(worn*1.1-.12,worn*1.1,grain*.6+fine.g*.4);a*=hold*i.size.z;lip*=hold*i.size.z;
  a*=.86+.14*smoothstep(.35,.5,grain);
  if(a+lip<.01){discard;}
- let light=(frame.shade.rgb*.7+frame.key.rgb*.35)*(1.-.55*frame.mode.z)*(.72+.56*grain);
- if(kind==3u){let hot=1.-smoothstep(.05,.09,age);return vec4f(mix(max(light,vec3f(.21))*vec3f(1.,.95,.88)*(.7+.5*fine.r),vec3f(1.,.93,.78),hot)*lip,1.-.95*lip-.8*a);} // bare metal, bright while it is fresh
- let wet=select(vec3f(.045,.036,.06),vec3f(.20,.028,.036),kind==0u);
- return vec4f(light*(wet*a+vec3f(.62,.56,.50)*lip*1.15),1.-.90*a-.35*lip);
+ let light=(frame.shade.rgb*.7+frame.key.rgb*.35)*(1.-.55*frame.night)*(.72+.56*grain);
+ if(kind==3u){let hot=1.-smoothstep(.05,.09,age);return vec4f(mix(max(light,vec3f(.21))*marks.metal*(.7+.5*fine.r),marks.spark,hot)*lip,1.-.95*lip-.8*a);} // bare metal, bright while it is fresh
+ let wet=select(marks.ink,marks.blood,kind==0u);
+ return vec4f(light*(wet*a+marks.rim*lip*1.15),1.-.90*a-.35*lip);
 }

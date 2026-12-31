@@ -25,6 +25,18 @@ export class Speed {
 		this.last = at
 	}
 
+	// Most screens show 60 or 120 pictures a second: the middle gap says which this one does.
+	private aims() {
+		if (this.gaps.length < 31) return
+		const sorted = pipe(
+			this.gaps,
+			Array.takeRight(60),
+			Array.sortWith(one => one.gap, Number.Order)
+		)
+		const mid = sorted[Math.floor(sorted.length / 2)]
+		if (Predicate.isNotUndefined(mid)) this.budget = SECOND / (mid.gap < 11 ? 120 : 60)
+	}
+
 	// Counts what the graphics chip has finished, not what the browser asked for.
 	picture(at: number, chip: {readonly shown: boolean}) {
 		if (chip.shown) this.shows(at)
@@ -33,15 +45,7 @@ export class Speed {
 		this.gaps = Array.filter(this.gaps, p => at - p.at <= SECOND)
 		const oldest = this.gaps[0]
 		if (this.n === 0 && Predicate.isUndefined(oldest)) return false
-		if (this.n % 8 === 0 && this.gaps.length >= 31) {
-			const sorted = pipe(
-				this.gaps,
-				Array.takeRight(60),
-				Array.sortWith(one => one.gap, Number.Order)
-			)
-			const mid = sorted[Math.floor(sorted.length / 2)]
-			if (Predicate.isNotUndefined(mid)) this.budget = SECOND / (mid.gap < 11 ? 120 : 60)
-		}
+		if (this.n % 8 === 0) this.aims()
 		const i = this.n % SPAN
 		this.fps[i] = Predicate.isUndefined(oldest) ? 0 : (SECOND * this.gaps.length) / (at - oldest.at + oldest.gap)
 		this.slow[i] = Array.reduce(this.gaps, 0, (worst, p) =>

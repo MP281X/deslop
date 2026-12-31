@@ -1,5 +1,5 @@
 // What one friend asked, step by step, and how it travels.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
 import {forRange, u32} from './math.ts'
@@ -39,15 +39,16 @@ export class Commands {
 	refused = 0
 	private readonly gestures = new Uint32Array(KEPT)
 	heard = 0
-	private past = 0
+	// All he asked for until this step has been taken in.
+	private known = 0
+	// The last step a press was given.
+	private placed = 0
 	private lateStick = 0
 	private until = 0
-	private latestStick = 0
-	private latestLock = 0
-	private latestTick = 0
+	private latest = {lock: 0, stick: 0, tick: 0}
 
-	// Steps played with what he held before, for want of news.
-	private readonly guessed = new Uint32Array(KEPT)
+	// The step each was asked for, where a press may have been moved from.
+	private readonly from = new Uint32Array(KEPT)
 	private readonly sticks = new Uint16Array(KEPT)
 	private readonly tags = new Uint32Array(KEPT)
 
@@ -60,39 +61,42 @@ export class Commands {
 			return
 		}
 		if (
-			this.latestTick > 0 &&
-			tick > this.latestTick &&
-			tick - this.latestTick <= WAIT &&
-			(this.latestStick !== 0 || this.latestLock !== 0)
+			this.latest.tick > 0 &&
+			tick > this.latest.tick &&
+			tick - this.latest.tick <= WAIT &&
+			(this.latest.stick !== 0 || this.latest.lock !== 0)
 		) {
-			this.guess(tick, this.latestStick)
+			this.guess(tick, this.latest.stick)
 		}
 	}
 
 	private guess(tick: number, stick: number) {
-		this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick})
-		this.guessed[tick % KEPT] = tick
+		this.write(tick, {gesture: gestureOfLock(this.latest.lock), stick})
 	}
 
 	// Another line speaks for him from here on. What the line before asked of steps to come went with it,
-	// but the steps that are over stay known: the new line says them again, and nothing may happen twice.
+	// but the steps that are over stay known, and so does a late press of theirs that still has to happen: the new line says
+	// them again, and nothing may happen twice.
 	reopen(settled: number) {
+		this.known = Number.min(this.known, settled)
+		this.placed = 0
 		forRange(0, KEPT, at => {
-			if ((this.tags[at] ?? 0) > settled) this.tags[at] = 0
+			const tick = this.tags[at] ?? 0
+			if (tick > settled && (this.from[at] ?? 0) > settled) this.tags[at] = 0
+			else if (tick > settled) this.placed = Number.max(this.placed, tick)
 		})
 		this.last = Number.min(this.last, settled)
 		this.heard = 0
 		this.until = 0
 		this.lateStick = 0
-		this.latestStick = 0
-		this.latestLock = 0
-		this.latestTick = 0
+		this.latest = {lock: 0, stick: 0, tick: 0}
 	}
 
-	private putCarried(tick: number, asked: Asked) {
+	private write(tick: number, asked: Asked, from = tick) {
 		this.gestures[tick % KEPT] = asked.gesture
 		this.sticks[tick % KEPT] = asked.stick
 		this.tags[tick % KEPT] = tick
+		this.from[tick % KEPT] = from
 	}
 
 	has(tick: number) {
@@ -105,15 +109,9 @@ export class Commands {
 	}
 
 	put(tick: number, asked: Asked) {
-		this.gestures[tick % KEPT] = asked.gesture
-		this.sticks[tick % KEPT] = asked.stick
-		this.tags[tick % KEPT] = tick
+		this.write(tick, asked)
 		this.last = Number.max(this.last, tick)
-		if (tick >= this.latestTick) {
-			this.latestTick = tick
-			this.latestStick = asked.stick
-			this.latestLock = lockOfGesture(asked.gesture)
-		}
+		if (tick >= this.latest.tick) this.latest = {lock: lockOfGesture(asked.gesture), stick: asked.stick, tick}
 	}
 
 	get(tick: number, out: ActorInput) {
@@ -125,31 +123,28 @@ export class Commands {
 
 	// What he held last, without a press.
 	hold(out: ActorInput) {
-		out.steer(this.latestStick)
-		out.ask(gestureOfLock(this.latestLock))
+		out.steer(this.latest.stick)
+		out.ask(gestureOfLock(this.latest.lock))
 		return out
 	}
 
 	// The last quarter of a second, only where something changed: a gap on one connection cannot swallow a cut.
 	packet(end: number) {
 		const writer = new Writer(LONGEST)
-		const before = {lock: 0, stick: -1}
 		writer.u8(KIND)
 		writer.u32(end)
 		const count = Number.min(WAIT, end)
-		for (const nth of Array.range(0, Number.decrement(count))) {
-			const asked = this.asked(Number.increment(end - count + nth))
+		const steps = Array.makeBy(count, nth => this.asked(Number.increment(end - count + nth)))
+		Array.forEach(steps, (asked, nth) => {
+			const before = steps[Number.decrement(nth)]
 			const lock = lockOfGesture(asked.gesture)
 			const asks = wordOfGesture(asked.gesture) !== Word.None
-			if (asks || asked.stick !== before.stick || lock !== before.lock) {
-				const whole = asks || lock >= WHOLE
-				writer.u8(nth + (whole ? WHOLE : lock) * 32)
-				writer.u16(asked.stick)
-				if (whole) writer.u32(asked.gesture)
-				before.lock = lock
-				before.stick = asked.stick
-			}
-		}
+			if (!asks && asked.stick === before?.stick && lock === lockOfGesture(before.gesture)) return
+			const whole = asks || lock >= WHOLE
+			writer.u8(nth + (whole ? WHOLE : lock) * 32)
+			writer.u16(asked.stick)
+			if (whole) writer.u32(asked.gesture)
+		})
 		return writer.bytes
 	}
 
@@ -185,40 +180,39 @@ export class Commands {
 		} else {
 			this.until = 0
 		}
-		if (end >= this.latestTick) {
-			this.latestTick = end
-			this.latestStick = now.stick
-			this.latestLock = now.lock
-		}
+		if (end >= this.latest.tick) this.latest = {...now, tick: end}
 		this.heard = end
-		const late = Array.filter(steps, (asked, nth) => this.settle(Number.increment(end - count + nth), asked, settled))
-		for (const asked of late) this.rescue(settled, asked)
+		Array.forEach(steps, (asked, nth) => {
+			const tick = Number.increment(end - count + nth)
+			if (tick > this.known) this.settle(tick, asked, settled)
+		})
+		this.known = Number.max(this.known, end)
 		return Option.some(true)
 	}
 
 	private settle(tick: number, asked: Asked, settled: number) {
-		// What he asked for in a step that was guessed is late, not known.
-		if (tick <= this.past || (this.has(tick) && this.guessed[tick % KEPT] !== tick)) return false
 		if (tick > settled) {
+			const moved = {asked: this.asked(tick), from: this.from[tick % KEPT]}
 			this.put(tick, asked)
-			return false
+			// The press that was moved into this step stays there.
+			if (tick <= this.placed) this.write(tick, {...moved.asked, stick: asked.stick}, moved.from)
 		}
-		const word = wordOfGesture(asked.gesture)
-		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
-		this.past = tick
-		return letsIn(asked.gesture) && settled - tick <= LET_IN
+		if (wordOfGesture(asked.gesture) === Word.None) return
+		if (tick > settled || this.isLetIn(asked.gesture, settled - tick)) this.place(tick, asked, settled)
 	}
 
-	// Move a slightly late action press onto the next open step so brief jitter never swallows a gesture.
-	private rescue(settled: number, asked: Asked) {
-		pipe(
-			Array.range(Number.increment(settled), settled + 6),
-			Array.findFirst(next => wordOfGesture(this.asked(next).gesture) === Word.None),
-			Option.map(next => {
-				const stick = this.has(next) ? this.asked(next).stick : asked.stick
-				this.putCarried(next, {gesture: asked.gesture, stick})
-			})
-		)
+	private isLetIn(gesture: number, late: number) {
+		const word = wordOfGesture(gesture)
+		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
+		return letsIn(gesture) && late <= LET_IN
+	}
+
+	// One press a step, in the order they were made: one that is a little late takes the next step that is open, and the
+	// ones after it make room.
+	private place(tick: number, asked: Asked, settled: number) {
+		const at = Number.max(tick, Number.increment(Number.max(this.placed, settled)))
+		this.placed = at
+		if (at > tick) this.write(at, asked, tick)
 	}
 }
 

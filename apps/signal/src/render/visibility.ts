@@ -1,349 +1,337 @@
-import {Array, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+// Which props a picture draws. The graphics chip sorts every stamp into near, far or hidden and writes the draws itself:
+// no list on the page, and nothing read back.
+import {Array, Effect, Function, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
+import {groupOf} from './bindings.ts'
 import {STAMP} from './bounds.ts'
+import {bufferOf} from './buffers.ts'
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
-import {propBuckets} from './props.ts'
+import type {Passes} from './passes.ts'
+import {PARTS} from './props.ts'
+import {Pyramid} from './pyramid.ts'
 import reduction from './pyramid.wgsl?raw'
-import {TRAVEL_PAD, TURN_PAD} from './receivers.ts'
+import {Shader} from './shader.ts'
 import visibility from './visibility.wgsl?raw'
+import {numbers} from './words.ts'
 
 import {forRange, larger, smaller} from '#rules/math.ts'
+import {KIND} from '#rules/structures.ts'
 
+// Bytes of one stamp as it is drawn.
 const INSTANCE = 48
-const COMMAND = 20
-const RUN = 6
-const LEVELS = 6
+// Draws of one part, five words each: near and far, the leaves of both, and the two bands that only lay down depth.
+const DRAW = {far: 1, farLeaf: 3, leaf: 2, mesh: 0, seed: 4} as const
+// Stamps one group of the chip sorts.
 const GROUP = 64
-export type Cluster = {readonly lit: number; readonly near: number; readonly words: Float32Array}
-export type Stamp = Pick<GPUComputePassDescriptor, 'timestampWrites'>
+// What the shader does, by its number there.
+const PHASE = {early: 0, late: 1, light: 2} as const
+// Which of its meshes, and whether the far ones are drawn apart: the sun sees all of them near.
+const MODES = {
+	leaf: {far: 'farLeaf', near: 'leaf', split: true},
+	shadeLeaf: {far: 'farLeaf', near: 'leaf', split: false},
+	shadow: {far: 'far', near: 'mesh', split: false},
+	solid: {far: 'far', near: 'mesh', split: true}
+} as const
+export type Mode = typeof Mode.Type
+export const Mode = Schema.Literals(Record.keys(MODES))
 
-function hierarchy(device: GPUDevice, depth: GPUTexture) {
-	const module = device.createShaderModule({code: reduction, label: 'Opaque depth'})
-	const width = Math.ceil(depth.width / 128) * 32
-	const height = Math.ceil(depth.height / 128) * 32
-	const texture = device.createTexture({
-		format: 'r32float',
-		label: Held.Target,
-		mipLevelCount: LEVELS,
-		size: [width, height],
-		usage: GPUTextureUsage.STORAGE_BINDING + GPUTextureUsage.TEXTURE_BINDING
-	})
-	function program(entryPoint: string) {
-		return device.createComputePipeline({compute: {entryPoint, module}, layout: 'auto'})
+// The draws of one pass and their stamps, both written by the chip.
+type Drawn = {readonly args: GPUBuffer; stamps: GPUBuffer}
+export type Cluster = {readonly lit: number; readonly near: number; readonly words: Float32Array}
+
+export const buildCulling = Effect.fn('World.buildCulling')(function* (device: GPUDevice) {
+	const depth = device.createShaderModule({code: reduction, label: 'Opaque depth'})
+	function program(compute: GPUProgrammableStage) {
+		return Effect.promise(() => device.createComputePipelineAsync({compute, layout: 'auto'}))
 	}
-	const first = program('first')
-	const reduce = program('reduce')
-	function mip(baseMipLevel: number) {
-		return texture.createView({baseMipLevel, mipLevelCount: 1})
-	}
-	const steps = Array.makeBy(LEVELS, i => {
-		const pipeline = i === 0 ? first : reduce
-		return {
-			group: device.createBindGroup({
-				entries: [
-					{binding: i === 0 ? 0 : 1, resource: i === 0 ? depth.createView() : mip(Number.decrement(i))},
-					{binding: 2, resource: mip(i)}
-				],
-				layout: pipeline.getBindGroupLayout(0)
-			}),
-			pipeline,
-			x: Math.ceil(width / 2 ** i / 8),
-			y: Math.ceil(height / 2 ** i / 8)
-		}
-	})
-	return {
-		build(pass: GPUComputePassEncoder) {
-			for (const step of steps) {
-				pass.setPipeline(step.pipeline)
-				pass.setBindGroup(0, step.group)
-				pass.dispatchWorkgroups(step.x, step.y)
-			}
+	return yield* Effect.all(
+		{
+			compact: program(new Shader(device, 'Prop visibility', numbers(KIND) + visibility).stage('compact')),
+			first: program({entryPoint: 'first', module: depth}),
+			reduce: program({entryPoint: 'reduce', module: depth})
 		},
-		depth,
-		texture
-	}
+		{concurrency: 'unbounded'}
+	)
+})
+export type Culling = Effect.Success<ReturnType<typeof buildCulling>>
+
+// Of one part, in the order of `DRAW`. Every first instance stays zero, as WebGPU asks everywhere: the bound slice of
+// stamps picks the run. The leaves share the stamps of their wood; the ribbons of a hoop take their place.
+function drawsOf(part: Part, options: {readonly ribbons: boolean}) {
+	const near = [part.mesh.count, 0, 0]
+	return [
+		near,
+		part.mesh.far > 0 ? [part.mesh.far, 0, part.mesh.count] : [part.far.count, 0, 0],
+		// Two frayed ties, 28 by 5 squares each.
+		[options.ribbons ? 28 * 5 * 6 * 2 : part.leaf.count, 0, 0],
+		part.leaf.far > 0 ? [part.leaf.far, 0, part.leaf.count] : [part.leaf.count, 0, 0],
+		near,
+		near
+	]
 }
 
-// Each immutable worker packet occupies one span. Append on first use;
-// reclaim the entire inactive tail together rather than moving the visible
-// city whenever one field changes. No CPU visibility list or GPU readback.
-export function visibilityLists(engine: Engine, grove: GroveKit) {
-	const device = engine.device
-	function buffer(size: number, usage: number = GPUBufferUsage.STORAGE) {
-		return device.createBuffer({label: Held.Prop, size, usage: usage + GPUBufferUsage.COPY_DST})
+type Part = {
+	// The first of its stamps; behind `count` near ones lie as many far, and those of both seeds.
+	base: number
+	readonly bucket: {readonly chunks: Cluster[]; count: number}
+	readonly casts: boolean
+	readonly command: number
+	readonly far: ReturnType<GroveKit['get']>
+	readonly farLeaf: ReturnType<GroveKit['get']>
+	readonly kind: number
+	readonly leaf: ReturnType<GroveKit['get']>
+	readonly mesh: ReturnType<GroveKit['get']>
+	readonly name: string
+	readonly split: boolean
+}
+
+function submit(
+	pass: GPURenderPassEncoder,
+	list: Drawn,
+	part: Part,
+	options: {readonly draw: number; readonly run: number}
+) {
+	pass.setVertexBuffer(1, list.stamps, (part.base + options.run * part.bucket.count) * INSTANCE)
+	pass.drawIndexedIndirect(list.args, (part.command + options.draw) * 20)
+}
+
+// Near it, and far from it where that has a mesh of its own.
+function both(pass: GPURenderPassEncoder, list: Drawn, part: Part, mode: Mode) {
+	const shows = MODES[mode]
+	const mesh = part[shows.near]
+	if (part.bucket.count === 0 || mesh.count === 0 || !(part.casts || shows.split)) return
+	mesh.bind(pass)
+	submit(pass, list, part, {draw: DRAW[shows.near], run: 0})
+	if (!shows.split || !part.split) return
+	part[shows.far].bind(pass)
+	submit(pass, list, part, {draw: DRAW[shows.far], run: 1})
+}
+
+export class Props {
+	readonly bed: number
+	private readonly device: GPUDevice
+	private readonly engine: Engine
+	private readonly compact: GPUComputePipeline
+	readonly pyramid: Pyramid
+	private readonly parts: readonly Part[]
+	private readonly hoop: Option.Option<Part>
+	private readonly template: GPUBuffer
+	private readonly phases: readonly GPUBuffer[]
+	private readonly early: Drawn
+	private readonly late: Drawn
+	private clusters: GPUBuffer
+	private pending: GPUBuffer
+	private source: GPUBuffer
+	// Where the stamps of a baked field lie. Fields are added behind each other; once full, all start over together.
+	private spans = new WeakMap<Float32Array, number>()
+	private end = 0
+	private groups = 0
+	private total = 0
+
+	constructor(engine: Engine, grove: GroveKit, culling: Culling) {
+		const device: GPUDevice = engine.device
+		this.parts = Array.map(PARTS, (part, i) => {
+			const bucket = {chunks: Array.empty<Cluster>(), count: 0}
+			const mesh = grove.get(part.name)
+			const leaf = grove.get(part.leaf)
+			const far = String.isEmpty(part.far) ? mesh : grove.get(part.far)
+			const split = mesh !== far || mesh.far > 0 || leaf.far > 0
+			return {...part, base: 0, bucket, command: i * 6, far, farLeaf: leaf, leaf, mesh, split} satisfies Part
+		})
+		this.device = device
+		this.engine = engine
+		this.compact = culling.compact
+		this.pyramid = new Pyramid(device, culling)
+		this.bed = pipe(
+			this.parts,
+			Array.findFirstIndex(part => part.name === 'bed'),
+			Option.getOrElse(Function.constant(-1))
+		)
+		this.hoop = Array.findFirst(this.parts, part => part.name === 'ring')
+		const commands = Uint32Array.from(
+			Array.flatMap(this.parts, part =>
+				Array.flatMap(drawsOf(part, {ribbons: part.name === 'ring'}), draw => [...draw, 0, 0])
+			)
+		)
+		this.template = this.buffer(commands, GPUBufferUsage.COPY_SRC)
+		this.phases = Array.makeBy(3, i => this.buffer(Uint32Array.of(i, 0, 0, 0), GPUBufferUsage.UNIFORM))
+		this.early = this.drawn()
+		this.late = this.drawn()
+		this.clusters = this.buffer(32)
+		this.pending = this.buffer(4)
+		this.source = this.buffer(STAMP * 4)
 	}
-	const kit = propBuckets(() => ({chunks: Array.empty<Cluster>(), count: 0}))
-	const parts = Array.map(kit.all, (part, i) => {
-		const mesh = grove.get(part.mesh)
-		const leaf = grove.get(part.leaf)
-		const far = String.isEmpty(part.far) ? mesh : grove.get(part.far)
-		const split = mesh !== far || mesh.far > 0 || leaf.far > 0
-		return {...part, base: 0, command: i * RUN, far, leaf, mesh, split}
-	})
-	const commands = new Uint32Array(parts.length * RUN * 5)
-	const template = buffer(commands.byteLength, GPUBufferUsage.COPY_SRC)
-	const modes = Array.makeBy(5, i => {
-		const mode = buffer(16, GPUBufferUsage.UNIFORM)
-		device.queue.writeBuffer(mode, 0, Uint32Array.of(i))
-		return mode
-	})
-	const compact = device.createComputePipeline({
-		compute: {
-			constants: {pad: TURN_PAD, travel: TRAVEL_PAD},
-			entryPoint: 'compact',
-			module: device.createShaderModule({code: visibility, label: 'Prop visibility'})
-		},
-		layout: 'auto'
-	})
-	const blank = device.createTexture({
-		format: 'r32float',
-		label: Held.Target,
-		size: [1, 1],
-		usage: GPUTextureUsage.TEXTURE_BINDING
-	})
-	const store = {clusters: buffer(32), pending: buffer(4), source: buffer(80)}
-	const cache = {
-		dense: false,
-		depth: Option.none<ReturnType<typeof hierarchy>>(),
-		end: 0,
-		groups: 0,
-		resident(words: Float32Array) {
-			const existing = this.spans.get(words)
-			if (Predicate.isNotUndefined(existing)) return existing
-			const start: number = this.end
-			device.queue.writeBuffer(store.source, start * STAMP * 4, words)
-			this.spans.set(words, start)
-			this.end += words.length / STAMP
-			return start
-		},
-		spans: new WeakMap<Float32Array, number>(),
-		total: 0
+
+	private buffer(from: Uint32Array | number, usage: number = GPUBufferUsage.STORAGE) {
+		return bufferOf(this.device, Held.Prop, usage, from)
 	}
-	function output() {
+
+	private drawn() {
 		return {
-			args: buffer(commands.byteLength, GPUBufferUsage.STORAGE + GPUBufferUsage.INDIRECT),
-			stamps: buffer(INSTANCE, GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX)
-		}
+			args: this.buffer(this.template.size, GPUBufferUsage.STORAGE + GPUBufferUsage.INDIRECT),
+			stamps: this.buffer(INSTANCE, GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX)
+		} satisfies Drawn
 	}
-	const early = output()
-	const late = output()
-	function resize(old: GPUBuffer, bytes: number) {
+
+	private grown(old: GPUBuffer, bytes: number) {
 		if (old.size >= bytes) return old
 		old.destroy()
-		return device.createBuffer({label: Held.Prop, size: 2 ** Math.ceil(Math.log2(bytes)), usage: old.usage})
+		return this.device.createBuffer({label: Held.Prop, size: 2 ** Math.ceil(Math.log2(bytes)), usage: old.usage})
 	}
-	function encode(encoder: GPUCommandEncoder, phase: number, stamp: Stamp) {
-		const list = phase === 2 ? late : early
-		encoder.copyBufferToBuffer(template, 0, list.args, 0, template.size)
-		const pass = encoder.beginComputePass(stamp)
-		if (phase === 2) {
-			Option.map(cache.depth, tree => {
-				tree.build(pass)
-			})
+
+	add(index: number, chunk: Cluster) {
+		const bucket = this.parts[index]?.bucket
+		if (Predicate.isNotUndefined(bucket)) bucket.chunks[bucket.chunks.length] = chunk
+	}
+
+	// All that was added since the last time stands there now, and nothing else.
+	update() {
+		const size = this.measure()
+		this.groups = size.groups
+		this.total = size.count
+		if ((this.end + size.fresh) * STAMP * 4 > this.source.size) {
+			this.spans = new WeakMap()
+			this.end = 0
+			this.source = this.grown(this.source, larger(4096, 2 * size.count) * STAMP * 4)
+			this.pending = this.grown(this.pending, this.source.size / STAMP)
 		}
-		// A shadow pass can precede a resize that retires the old pyramid in this same encoder.
-		const image = phase === 1 || phase === 2 ? (Option.getOrUndefined(cache.depth)?.texture ?? blank) : blank
-		const mode = modes[phase]
-		if (Predicate.isNotUndefined(mode) && cache.groups > 0) {
-			pass.setPipeline(compact)
-			pass.setBindGroup(
-				0,
-				device.createBindGroup({
-					entries: [
-						...Array.map(
-							[engine.frameBuffer, store.source, store.clusters, list.args, list.stamps, store.pending],
-							(item, binding) => ({binding, resource: {buffer: item}})
-						),
-						{binding: 6, resource: image.createView()},
-						{binding: 7, resource: {buffer: mode}}
-					],
-					layout: compact.getBindGroupLayout(0)
-				})
+		const runs = this.runs()
+		this.clusters = this.grown(this.clusters, runs.byteLength)
+		this.device.queue.writeBuffer(this.clusters, 0, runs)
+		const bytes = size.count * 4 * INSTANCE
+		this.early.stamps = this.grown(this.early.stamps, bytes)
+		this.late.stamps = this.grown(this.late.stamps, bytes)
+	}
+
+	private measure() {
+		const size = {count: 0, fresh: 0, groups: 0}
+		for (const part of this.parts) {
+			const counts = Array.map(part.bucket.chunks, chunk => chunk.words.length / STAMP)
+			const count = Number.sumAll(counts)
+			part.bucket.count = count
+			part.base = size.count * 4
+			size.count += count
+			size.groups += Number.sumAll(Array.map(counts, one => Math.ceil(one / GROUP)))
+			size.fresh += Number.sumAll(
+				Array.map(part.bucket.chunks, chunk => (this.spans.has(chunk.words) ? 0 : chunk.words.length / STAMP))
 			)
-			pass.dispatchWorkgroups(cache.groups)
 		}
-		pass.end()
+		return size
 	}
-	function command(index: number, count: number, first = 0) {
-		commands.set([count, 0, first, 0, 0], index * 5)
+
+	private resident(words: Float32Array) {
+		const kept = this.spans.get(words)
+		if (Predicate.isNotUndefined(kept)) return kept
+		const start = this.end
+		this.device.queue.writeBuffer(this.source, start * STAMP * 4, words)
+		this.spans.set(words, start)
+		this.end += words.length / STAMP
+		return start
 	}
-	// All indirect firstInstance fields remain zero (portable WebGPU).
-	// The bound vertex slice selects the run. The two leaf commands share
-	// solid survivors; for rings the first leaf command draws the ribbons.
-	for (const part of parts) {
-		const index: number = part.command
-		command(index, part.mesh.count)
-		command(
-			Number.increment(index),
-			part.mesh.far > 0 ? part.mesh.far : part.far.count,
-			part.mesh.far > 0 ? part.mesh.count : 0
+
+	private runs() {
+		const runs = new Uint32Array(this.groups * 8)
+		const cursor = {at: 0}
+		for (const part of this.parts) {
+			for (const chunk of part.bucket.chunks) {
+				const count = chunk.words.length / STAMP
+				const start = this.resident(chunk.words)
+				const rest = [part.command, chunk.lit, part.base, part.bucket.count, chunk.near, part.split ? 1 : 0]
+				forRange(0, Math.ceil(count / GROUP), i => {
+					runs.set([start + i * GROUP, smaller(GROUP, count - i * GROUP), ...rest], cursor.at)
+					cursor.at += 8
+				})
+			}
+			part.bucket.chunks.length = 0
+		}
+		return runs
+	}
+
+	private sift(pass: GPUComputePassEncoder, list: Drawn, phase: number) {
+		const mode = this.phases[phase]
+		if (Predicate.isUndefined(mode) || this.groups === 0) return
+		const layout = this.compact.getBindGroupLayout(0)
+		pass.setPipeline(this.compact)
+		pass.setBindGroup(
+			0,
+			groupOf(this.device, layout, [
+				this.engine.frameBuffer,
+				this.source,
+				this.clusters,
+				list.args,
+				list.stamps,
+				this.pending,
+				this.pyramid.texture,
+				mode
+			])
 		)
-		command(index + 2, part.bucket === kit.buckets.ring ? 28 * 5 * 6 * 2 : part.leaf.count)
-		command(index + 3, part.leaf.far > 0 ? part.leaf.far : part.leaf.count, part.leaf.far > 0 ? part.leaf.count : 0)
-		command(index + 4, part.mesh.count)
-		command(index + 5, part.mesh.count)
+		pass.dispatchWorkgroups(this.groups)
 	}
-	device.queue.writeBuffer(template, 0, commands)
-	const Mode = Schema.Literals(['shadow', 'solid', 'leaf', 'shadeLeaf'])
-	function draw(pass: GPURenderPassEncoder, list: typeof early, mode: typeof Mode.Type) {
-		const shadow = mode === 'shadow' || mode === 'shadeLeaf'
-		const leaf = mode === 'leaf' || mode === 'shadeLeaf'
-		Array.forEach(parts, part => {
-			const capacity: number = part.bucket.count
-			if (capacity === 0 || (shadow && !part.casts) || (leaf && part.leaf.count === 0)) {
-				return
-			}
-			const mesh = leaf ? part.leaf : part.mesh
-			mesh.bind(pass)
-			const index = part.command + (leaf ? 2 : 0)
-			pass.setVertexBuffer(1, list.stamps, part.base * INSTANCE)
-			pass.drawIndexedIndirect(list.args, index * COMMAND)
-			if (!shadow && part.split) {
-				if (!leaf && part.far !== mesh) part.far.bind(pass)
-				pass.setVertexBuffer(1, list.stamps, (part.base + capacity) * INSTANCE)
-				pass.drawIndexedIndirect(list.args, Number.increment(index) * COMMAND)
-			}
+
+	private empty(passes: Passes, list: Drawn) {
+		passes.encoder.copyBufferToBuffer(this.template, 0, list.args, 0, this.template.size)
+	}
+
+	// What throws a shadow into the sun's map.
+	light(passes: Passes) {
+		this.empty(passes, this.early)
+		passes.compute('light', pass => {
+			this.sift(pass, this.early, PHASE.light)
 		})
 	}
-	const bed = pipe(
-		parts,
-		Array.findFirstIndex(p => p.bucket === kit.buckets.bed),
-		Option.getOrElse(Function.constant(-1))
-	)
-	return {
-		add(index: number, chunk: Cluster) {
-			const bucket = parts[index]?.bucket
-			if (Predicate.isNotUndefined(bucket)) bucket.chunks[bucket.chunks.length] = chunk
-		},
-		bed,
-		bedBox: grove.bounds[bed],
-		begin(encoder: GPUCommandEncoder, depth: GPUTexture, stamp: Stamp) {
-			engine.meter.add(Count.PropCandidates, cache.total)
-			const current = Option.getOrUndefined(cache.depth)
-			if (current?.depth !== depth) {
-				current?.texture.destroy()
-				cache.depth = Option.none()
-			}
-			if (cache.dense && Option.isNone(cache.depth)) cache.depth = Option.some(hierarchy(device, depth))
-			encode(encoder, cache.dense ? 1 : 0, stamp)
-			return cache.dense
-		},
-		destroy() {
-			for (const item of [
-				store.source,
-				store.clusters,
-				store.pending,
-				early.args,
-				late.args,
-				early.stamps,
-				late.stamps,
-				template,
-				blank,
-				...modes
-			]) {
-				item.destroy()
-			}
-			Option.map(cache.depth, tree => {
-				tree.texture.destroy()
-			})
-		},
-		draw(pass: GPURenderPassEncoder, mode: Parameters<typeof draw>[2]) {
-			draw(pass, early, mode)
-			if (cache.dense && mode === 'leaf') draw(pass, late, mode)
-		},
-		finish(pass: GPURenderPassEncoder) {
-			draw(pass, late, 'solid')
-		},
-		retest(encoder: GPUCommandEncoder, stamp: Stamp) {
-			encode(encoder, 2, stamp)
-		},
-		ribbons(pass: GPURenderPassEncoder) {
-			Array.forEach(parts, part => {
-				if (part.bucket !== kit.buckets.ring || part.bucket.count === 0) return
-				for (const list of cache.dense ? [early, late] : [early]) {
-					pass.setVertexBuffer(0, list.stamps, part.base * INSTANCE)
-					pass.drawIndirect(list.args, (part.command + 2) * COMMAND)
-				}
-			})
-		},
-		seed(pass: GPURenderPassEncoder) {
-			// Only the two projected-coverage bands have a second draw. Submit
-			// the foreground band across materials before any middle-distance wall.
-			for (const band of [0, 1]) {
-				for (const part of parts) {
-					if (part.kind > 0 && part.bucket.count > 0) {
-						part.mesh.bind(pass)
-						pass.setVertexBuffer(1, early.stamps, (part.base + (2 + band) * part.bucket.count) * INSTANCE)
-						pass.drawIndexedIndirect(early.args, (part.command + 4 + band) * COMMAND)
-					}
-				}
-			}
-		},
-		shadow(encoder: GPUCommandEncoder, stamp: Stamp, close: {readonly cove: boolean}) {
-			const whole = !cache.dense || close.cove
-			encode(encoder, whole ? 4 : 3, stamp)
-			return {whole}
-		},
-		update() {
-			const sizes = {count: 0, extra: 0, groups: 0, vertices: 0}
-			for (const part of parts) {
-				part.bucket.count = 0
-				for (const chunk of part.bucket.chunks) {
-					const count = chunk.words.length / STAMP
-					if (!cache.spans.has(chunk.words)) sizes.extra += count
-					sizes.groups += Math.ceil(count / GROUP)
-					part.bucket.count += count
-				}
-				const count: number = part.bucket.count
-				part.base = sizes.count * 4
-				sizes.count += count
-				sizes.vertices += count * part.mesh.count
-			}
-			cache.groups = sizes.groups
-			cache.total = sizes.count
-			// Don't split the five-target paint pass for a sparse, geometry-light view.
-			cache.dense = sizes.vertices > 6_000_000
-			if ((cache.end + sizes.extra) * STAMP * 4 > store.source.size) {
-				cache.spans = new WeakMap()
-				cache.end = 0
-				store.source = resize(store.source, larger(4096, 2 * sizes.count) * STAMP * 4)
-				store.pending = resize(store.pending, store.source.size / STAMP)
-			}
-			const runs = new Uint32Array(cache.groups * 8)
-			const cursor = {at: 0}
-			for (const part of parts) {
-				for (const chunk of part.bucket.chunks) {
-					const words: Float32Array = chunk.words
-					const count = words.length / STAMP
-					const start = cache.resident(words)
-					forRange(0, Math.ceil(count / GROUP), i => {
-						const offset = i * GROUP
-						runs.set(
-							[
-								start + offset,
-								smaller(GROUP, count - offset),
-								part.command,
-								chunk.lit,
-								part.base,
-								part.bucket.count,
-								chunk.near,
-								part.split ? 1 : 0
-							],
-							cursor.at
-						)
-						cursor.at += 8
-					})
-				}
-				part.bucket.chunks.length = 0
-			}
-			store.clusters = resize(store.clusters, runs.byteLength)
-			device.queue.writeBuffer(store.clusters, 0, runs)
 
-			const bytes = sizes.count * 4 * INSTANCE
-			early.stamps = resize(early.stamps, bytes)
-			if (cache.dense) late.stamps = resize(late.stamps, bytes)
+	// First what the last picture suggests, then in `recall` what it wrongly left out.
+	cull(passes: Passes) {
+		this.engine.meter.add(Count.PropCandidates, this.total)
+		this.empty(passes, this.early)
+		passes.compute('cull', pass => {
+			this.sift(pass, this.early, PHASE.early)
+		})
+	}
+
+	// Once the first solids stand: what the last picture hid and this one does not.
+	recall(passes: Passes) {
+		this.empty(passes, this.late)
+		passes.compute('pyramid', pass => {
+			this.pyramid.build(pass)
+			this.sift(pass, this.late, PHASE.late)
+		})
+	}
+
+	// Only the two projected-coverage bands have a second draw. Submit
+	// the foreground band across materials before any middle-distance wall.
+	seed(pass: GPURenderPassEncoder) {
+		for (const band of [0, 1]) {
+			for (const part of this.parts) this.front(pass, part, band)
+		}
+	}
+
+	private front(pass: GPURenderPassEncoder, part: Part, band: number) {
+		if (part.kind === 0 || part.bucket.count === 0) return
+		part.mesh.bind(pass)
+		submit(pass, this.early, part, {draw: DRAW.seed + band, run: 2 + band})
+	}
+
+	draw(pass: GPURenderPassEncoder, mode: Mode) {
+		this.list(pass, this.early, mode)
+	}
+
+	recalled(pass: GPURenderPassEncoder, mode: Mode) {
+		this.list(pass, this.late, mode)
+	}
+
+	private list(pass: GPURenderPassEncoder, list: Drawn, mode: Mode) {
+		for (const part of this.parts) both(pass, list, part, mode)
+	}
+
+	ribbons(pass: GPURenderPassEncoder) {
+		const hoop = Option.getOrUndefined(this.hoop)
+		if (Predicate.isUndefined(hoop) || hoop.bucket.count === 0) return
+		for (const list of [this.early, this.late]) {
+			pass.setVertexBuffer(0, list.stamps, hoop.base * INSTANCE)
+			pass.drawIndirect(list.args, (hoop.command + DRAW.leaf) * 20)
 		}
 	}
 }

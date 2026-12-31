@@ -3,7 +3,7 @@
 @group(1) @binding(0) var<storage,read> bones:array<vec4f>;
 @group(1) @binding(1) var<storage,read> bands:array<vec4f>;
 // Shared skin output; one copy of the immutable indices and UVs for all instances.
-@group(1) @binding(4) var<storage,read> skinWords:array<u32>;
+@group(1) @binding(2) var<storage,read> skinWords:array<u32>;
 fn pointIndex(vertex:u32,instance:u32)->u32{return (vertex+instance*u32(bones[TONES+3u].w))*5u;}
 fn positionAt(i:u32)->vec3f{return bitcast<vec3f>(vec3u(skinWords[i],skinWords[i+1u],skinWords[i+2u]));}
 struct Band{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) st:vec3f,@location(2) @interpolate(flat) id:u32,@location(3) n:vec3f}
@@ -23,7 +23,7 @@ fn band(vi:u32,r:u32,vp:mat4x4f)->Band{
  if(seg==0u){a=2.*b-c;}if(seg==last-1u){d=2.*c-b;}
  let p=.5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t);
  let g=.5*((c-a)+2.*(2.*a-5.*b+4.*c-d)*t+3.*(3.*b-a-3.*c+d)*t*t);
- let T=normalize(g.xyz+vec3f(1e-6,0.,0.));let V=normalize(frame.eye.xyz-p.xyz);
+ let T=normalize(g.xyz+vec3f(1e-6,0.,0.));let V=normalize(frame.eye-p.xyz);
  var S=cross(T,V);let l=length(S);S/=max(l,.05);
  let turn=u*3.6+f32(id)*1.7;
  let X=normalize(cross(T,vec3f(.31,.9,.29)));let Y=cross(T,X);let face=X*cos(turn)+Y*sin(turn);

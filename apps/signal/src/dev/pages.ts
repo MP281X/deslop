@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Predicate, String, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, String, Tuple, pipe} from 'effect'
 
 import {PASS_WORDS, topPass} from './bench.ts'
 import type {Result} from './bench.ts'
@@ -15,54 +15,21 @@ import {cell} from '#menu/plans.ts'
 import type {Plan} from '#menu/plans.ts'
 import type {DevSheet} from '#menu/sheet.ts'
 import {GPU_PASSES} from '#render/chip-clock.ts'
-import {ENEMY_KINDS} from '#rules/body.ts'
-import type {EnemyName} from '#rules/body.ts'
-import type {LandPlace} from '#rules/land.ts'
+import {ENEMY_KINDS} from '#rules/kinds.ts'
 import {forRange, smaller} from '#rules/math.ts'
-import type {Manner} from '#rules/mind.ts'
 import {BUDGET} from '#stage/cadence.ts'
+import type {Door} from '#stage/door.ts'
 
+// Where each number of a result ends, as shares of the row.
+const COLUMNS = [0, 0.34, 0.48, 0.62, 0.76, 1] as const
+const HEADS = ['PLACE', 'FPS', 'P99', 'CPU', 'GPU', 'TOP'] as const
 const PASS_LINES = ['PASS', 'P50', 'P99', 'MEAN'] as const
 // Pixels below the places for the passes of the graphics chip.
 const PASS_ROOM = 58
 const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
 
-export type AdminSnapshot = {
-	readonly benchProgress: Option.Option<number>
-	readonly canSpawn: boolean
-	readonly foeCount: number
-	readonly foeCounts: Readonly<Record<string, number>>
-	readonly fog: number
-	readonly hour: number
-	readonly ink: boolean
-	readonly manner: typeof Manner.Type
-	readonly places: readonly LandPlace[]
-	readonly rain: number
-	readonly results: readonly Result[]
-	readonly shapes: boolean
-	readonly undying: boolean
-	readonly wind: number
-}
-
-export type AdminHandlers = {
-	readonly clearEnemies: () => void
-	readonly dismissResults: () => void
-	readonly runBenchmark: () => void
-	readonly setFog: (value: number) => void
-	readonly setHour: (value: number) => void
-	readonly setNoDeath: (on: boolean) => void
-	readonly setRain: (value: number) => void
-	readonly setStance: (manner: typeof Manner.Type) => void
-	readonly setWind: (value: number) => void
-	readonly spawnEnemy: (kind: typeof EnemyName.Type) => void
-	readonly stopBenchmark: () => void
-	readonly teleport: (place: number) => void
-	readonly toggleInk: () => void
-	readonly toggleShapes: () => void
-}
-
 function centred(pen: Pen, word: string, at: Point, look: {readonly colour: string; readonly unit: number}) {
-	pen.write(word, at.x - textWidth(word, look.unit) / 2, at.y, {...look, width: WEIGHT.letter})
+	pen.write(word, at.x, at.y, {...look, along: 0.5, width: WEIGHT.letter})
 }
 
 function titled(pen: Pen, words: readonly string[], at: Point, look: {readonly colour: string; readonly unit: number}) {
@@ -77,203 +44,203 @@ type ToolCell = {
 	readonly act: () => void
 	readonly icon: typeof Icon.Type
 	readonly label: string
-	readonly on: Option.Option<boolean>
+	// Whether it is on now, for what can be.
+	readonly on: Option.Option<() => boolean>
 	readonly word: string
 }
+
+type Row = readonly {readonly button: HTMLButtonElement; readonly item: ToolCell}[]
 
 function mountRow(cells: readonly ToolCell[], append: (node: HTMLElement) => void) {
 	return Array.map(cells, item => {
 		const button = makeButton(item.label, item.act)
 		append(button)
-		return button
+		return {button, item} satisfies Row[number]
 	})
 }
 
-function drawResultRow(
+// One line of the results, each number under its head.
+function drawFigures(
 	pen: Pen,
-	result: Result,
-	layout: Rect,
-	at: {
-		readonly headUnit: number
-		readonly rowIdx: number
-		readonly unit: number
-		readonly x: number
-		readonly y: number
-	}
+	words: readonly {readonly colour: string; readonly word: string}[],
+	at: Rect,
+	look: {readonly unit: number; readonly width: number}
 ) {
+	Array.forEach(words, (one, i) => {
+		const end = COLUMNS[i] ?? 0
+		pen.write(one.word, at[0] + end * at[2], at[1], {...look, along: end > 0 ? 1 : 0, colour: one.colour})
+	})
+}
+
+function drawResult(pen: Pen, result: Result, at: Rect, unit: number) {
 	const isAll = result.name === 'ALL'
-	const fps = result.rate > 0 ? result.rate.toFixed(0) : '-'
-	const slowGpu = result.graphics > BUDGET
-	const width = isAll ? 1.3 : 1.18
-	const passLabel = Option.match(topPass(result.passes), {
+	const plain = isAll ? RED : INK
+	const slow = result.graphics > BUDGET
+	const top = Option.match(topPass(result.passes), {
 		onNone: Function.constant('-'),
 		onSome: best => `${best.name} ${best.ms.toFixed(1)}`
 	})
-	if (at.rowIdx === 0) {
-		pen.write('PLACE', at.x, layout[1], {colour: INK, unit: at.headUnit, width: 1.15})
-		for (const head of [
-			['FPS', 0.34],
-			['P99', 0.48],
-			['CPU', 0.62],
-			['GPU', 0.76],
-			['TOP', 1]
-		] as const) {
-			pen.write(head[0], at.x + head[1] * layout[2], layout[1], {
-				colour: INK,
-				right: true,
-				unit: at.headUnit,
-				width: 1.15
-			})
-		}
-	}
-	if (isAll) pen.line([at.x, at.y - 2.5, at.x + layout[2], at.y - 2.5], 1.4, GREY, 0.08)
-	pen.write(result.name, at.x, at.y, {colour: isAll ? RED : INK, unit: at.unit, width})
-	const cells: readonly {readonly colour: string; readonly end: number; readonly word: string}[] = [
-		{colour: isAll ? RED : INK, end: 0.34, word: fps},
-		{colour: result.worst > BUDGET * 1.5 ? RED : INK, end: 0.48, word: metricText(result.worst)},
-		{colour: result.work > BUDGET ? RED : OCHRE, end: 0.62, word: metricText(result.work)},
-		{colour: slowGpu ? RED : TEAL, end: 0.76, word: metricText(result.graphics)},
-		{colour: slowGpu ? RED : INK, end: 1, word: passLabel}
-	]
-	for (const metric of cells) {
-		pen.write(metric.word, at.x + metric.end * layout[2], at.y, {
-			colour: metric.colour,
-			right: true,
-			unit: at.unit,
-			width
-		})
-	}
+	if (isAll) pen.line([at[0], at[1] - 2.5, at[0] + at[2], at[1] - 2.5], 1.4, GREY, 0.08)
+	drawFigures(
+		pen,
+		[
+			{colour: plain, word: result.name},
+			{colour: plain, word: result.rate > 0 ? result.rate.toFixed(0) : '-'},
+			{colour: result.worst > BUDGET * 1.5 ? RED : INK, word: metricText(result.worst)},
+			{colour: result.work > BUDGET ? RED : OCHRE, word: metricText(result.work)},
+			{colour: slow ? RED : TEAL, word: metricText(result.graphics)},
+			{colour: slow ? RED : INK, word: top}
+		],
+		at,
+		{unit, width: isAll ? 1.3 : 1.18}
+	)
 }
 
-function drawRow(
-	pen: Pen,
-	cells: readonly ToolCell[],
-	buttons: readonly HTMLButtonElement[],
-	rect: Rect,
-	unit: number,
-	options: {readonly segmented: boolean}
-) {
-	const size = smaller(26, rect[3] - 6 * unit - 16)
-	const start = rect[1] + (rect[3] - size - 6 * unit - 14) / 2
+// A picture over its word, a red stroke under it while it is on.
+function drawTool(pen: Pen, item: ToolCell, target: Rect, unit: number) {
+	const size = smaller(26, target[3] - 6 * unit - 16)
+	const start = target[1] + (target[3] - size - 6 * unit - 14) / 2
 	const foot = start + size + 6 * unit + 11
+	const middle = target[0] + target[2] / 2
+	icon(pen, item.icon, {x: middle - size / 2, y: start}, {ink: INK, paper: BONE, size})
+	const fit = smaller(unit, (target[2] - 6) / textWidth(item.word, 1))
+	centred(pen, item.word, {x: middle, y: start + size + 5}, {colour: INK, unit: fit})
+	if (!Option.exists(item.on, on => on())) return
+	const half = smaller(target[2] / 2 - 4, textWidth(item.word, unit) / 2 + 3)
+	pen.line([middle - half, foot, middle, foot - 1.5, middle + half, foot], WEIGHT.edge, RED)
+}
 
-	Array.forEach(cells, (item, i) => {
-		const button = buttons[i]
-		if (Predicate.isUndefined(button)) return
+// One of these at a time, so the one that is on is filled.
+function drawChoice(pen: Pen, item: ToolCell, target: Rect, unit: number) {
+	const active = Option.exists(item.on, on => on())
+	const look = {colour: active ? WHITE : INK, unit}
+	const middle = target[0] + target[2] / 2
+	const y = target[1] + target[3] / 2 - 2
+	torn(pen, [target[0] + 2, target[1] + 2, target[2] - 4, target[3] - 8], active ? RED : WHITE)
+	const wide = textWidth(item.word, unit)
+	const side = smaller(19, target[2] - wide - 12)
+	if (side < 15) {
+		centred(pen, item.word, {x: middle, y: y - 3 * unit}, look)
+		return
+	}
+	const at = {x: middle - (side + 5 + wide) / 2, y: y - side / 2}
+	icon(pen, item.icon, at, {ink: look.colour, paper: active ? RED : WHITE, size: side})
+	centred(pen, item.word, {x: middle + (side + 5) / 2, y: y - 3 * unit}, look)
+}
+
+function drawRow(pen: Pen, row: Row, at: {readonly rect: Rect; readonly unit: number}, draw = drawTool) {
+	Array.forEach(row, (one, i) => {
 		pen.reset(121 + i)
-		const target = cell(rect, cells.length, i)
-		position(button, target)
-		Option.map(item.on, active => {
-			button.ariaPressed = active ? 'true' : 'false'
+		const target = cell(at.rect, row.length, i)
+		const button = position(one.button, target)
+		Option.map(one.item.on, on => {
+			button.ariaPressed = on() ? 'true' : 'false'
 		})
-		const wide = target[2]
-		const middle = target[0] + wide / 2
-		if (options.segmented) {
-			const active = Option.contains(item.on, true)
-			torn(pen, [target[0] + 2, target[1] + 2, wide - 4, target[3] - 8], active ? RED : WHITE)
-			const colour = active ? WHITE : INK
-			const labelWidth = textWidth(item.word, unit)
-			const side = smaller(19, wide - labelWidth - 12)
-			if (side < 15) {
-				centred(pen, item.word, {x: middle, y: target[1] + target[3] / 2 - 2 - 3 * unit}, {colour, unit})
-				return
-			}
-			const x = middle - (side + 5 + labelWidth) / 2
-			const y = target[1] + target[3] / 2 - 2
-			icon(pen, item.icon, {x, y: y - side / 2}, {ink: colour, paper: active ? RED : WHITE, size: side})
-			centred(pen, item.word, {x: middle + (side + 5) / 2, y: y - 3 * unit}, {colour, unit})
-			return
-		}
-		icon(pen, item.icon, {x: middle - size / 2, y: start}, {ink: INK, paper: BONE, size})
-		const fit = smaller(unit, (wide - 6) / textWidth(item.word, 1))
-		centred(pen, item.word, {x: middle, y: start + size + 5}, {colour: INK, unit: fit})
-		if (Option.contains(item.on, true)) {
-			const half = smaller(wide / 2 - 4, textWidth(item.word, unit) / 2 + 3)
-			pen.line([middle - half, foot, middle, foot - 1.5, middle + half, foot], WEIGHT.edge, RED)
-		}
+		draw(pen, one.item, target, at.unit)
 	})
 }
 
-export class DevTab implements DevSheet {
-	private snapshot: AdminSnapshot
-	private readonly handlers: AdminHandlers
+function drawClear(pen: Pen, rect: Rect, look: {readonly foes: number; readonly unit: number}) {
+	const [left, fy, size, high] = rect
+	const right = left + size
+	const low = fy + high
+	const hasFoes = look.foes > 0
+	const colour = hasFoes ? INK : GREY
+	const arrow = hasFoes ? RED : GREY
+	const [tip, middle] = [left + size * 0.68, fy + high * 0.49]
+	torn(pen, [left, fy, size, high], WHITE)
+	pen.line([left, fy, right, Number.increment(fy)], WEIGHT.rule, colour, 0.12)
+	pen.line([right, fy, Number.decrement(right), low], WEIGHT.rule, colour, 0.12)
+	pen.line([right, low, left, Number.decrement(low)], WEIGHT.rule, colour, 0.12)
+	pen.line([Number.increment(left), low, left, fy], WEIGHT.rule, colour, 0.12)
+	pen.line([left + size * 0.17, fy + high * 0.5, tip, middle], 4.2, arrow)
+	pen.line([tip - 9, middle - high * 0.24, tip, middle, tip - 8, middle + high * 0.26], 4.2, arrow)
+	pen.line([right - 7, fy + high * 0.16, right - 7, fy + high * 0.84], 2.4, colour)
+	titled(
+		pen,
+		hasFoes ? ['CLEAR', `${look.foes}`] : ['CLEAR'],
+		{x: left + size / 2, y: low + 6},
+		{colour, unit: look.unit}
+	)
+}
 
+export class DevTab implements DevSheet {
+	// One more to clear them all.
+	readonly faces = Number.increment(FACES.length)
+	private readonly door: Door
 	private skyEdit = 0
 
-	constructor(initial: AdminSnapshot, handlers: AdminHandlers) {
-		this.snapshot = initial
-		this.handlers = handlers
-	}
-
-	update(next: AdminSnapshot) {
-		this.snapshot = next
+	constructor(door: Door) {
+		this.door = door
 	}
 
 	benchProgress() {
-		return this.snapshot.benchProgress
+		return this.door.share
 	}
-
-	dismissResults() {
-		if (Array.isReadonlyArrayEmpty(this.snapshot.results)) return false
-		this.handlers.dismissResults()
-		return true
-	}
-
 	stopBenchmark() {
-		this.handlers.stopBenchmark()
+		this.door.stopBenchmark()
+	}
+
+	private get hasResults() {
+		return Array.isReadonlyArrayNonEmpty(this.door.results)
+	}
+	dismissResults() {
+		const had = this.hasResults
+		this.door.results = []
+		return had
 	}
 
 	viewKey() {
-		return Array.isReadonlyArrayNonEmpty(this.snapshot.results) ? `results:${this.snapshot.results.length}` : 'controls'
+		return this.hasResults ? `results:${this.door.results.length}` : 'controls'
 	}
-
 	stateKey() {
-		const s = this.snapshot
-		const counts = pipe(
-			FACES,
-			Array.map(face => `${s.foeCounts[face.name] ?? 0}`),
-			Array.join(',')
-		)
-
-		return `${this.skyEdit}|${s.ink}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${s.canSpawn}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.wind}|${s.results.length}`
+		const door: Door = this.door
+		const foes = Array.map(door.foes, one => one.body.kind.name)
+		const sky = Array.map([door.sky.hour, door.sky.rain, door.sky.fog], share => `${Number.round(share * 100, 0)}`)
+		return `${this.skyEdit}|${door.ink}|${door.bared}|${door.manner}|${door.undying}|${door.canSpawn}|${Array.join(foes, ',')}|${Array.join(sky, ',')}|${door.sky.wind}`
 	}
 
 	private stances() {
 		return Array.map(['still', 'guard', 'fight'] as const, manner => ({
-			act: () => this.handlers.setStance(manner),
+			act: () => this.door.stance(manner),
 			icon: manner,
 			label: `Enemy AI ${String.capitalize(manner)}`,
-			on: Option.some(this.snapshot.manner === manner),
+			on: Option.some(() => this.door.manner === manner),
 			word: String.toUpperCase(manner)
 		}))
 	}
 	private tools() {
-		const s = this.snapshot
 		return [
 			{
-				act: () => this.handlers.setNoDeath(!this.snapshot.undying),
+				act: () => this.door.spare(),
 				icon: 'undying',
 				label: 'Undying',
-				on: Option.some(s.undying),
+				on: Option.some(() => this.door.undying),
 				word: 'UNDYING'
 			},
 			{
-				act: () => this.handlers.toggleShapes(),
+				act: () => this.door.toggleShapes(),
 				icon: 'shapes',
 				label: 'Collisions',
-				on: Option.some(s.shapes),
+				on: Option.some(() => this.door.bared),
 				word: 'COLLISIONS'
 			},
-			{act: this.handlers.toggleInk, icon: 'map', label: 'Ink world', on: Option.some(s.ink), word: 'INK'},
+			{
+				act: () => this.door.toggleInk(),
+				icon: 'map',
+				label: 'Ink world',
+				on: Option.some(() => this.door.ink),
+				word: 'INK'
+			},
 			this.benchmark()
 		] satisfies readonly ToolCell[]
 	}
 	private destinations() {
 		return Array.map(
-			this.snapshot.places,
+			this.door.places,
 			(place, index) =>
 				({
-					act: () => this.handlers.teleport(index),
+					act: () => this.door.teleport(index),
 					icon: 'place',
 					label: `Teleport to ${place.name}`,
 					on: Option.none(),
@@ -283,7 +250,7 @@ export class DevTab implements DevSheet {
 	}
 	private benchmark() {
 		return {
-			act: this.handlers.runBenchmark,
+			act: () => this.door.startBenchmark(),
 			icon: 'bench',
 			label: 'Benchmark',
 			on: Option.none(),
@@ -293,17 +260,24 @@ export class DevTab implements DevSheet {
 	private resultTools() {
 		return [
 			this.benchmark(),
-			{act: () => this.handlers.dismissResults(), icon: 'back', label: 'Done', on: Option.none(), word: 'DONE'}
+			{
+				act: () => {
+					this.dismissResults()
+				},
+				icon: 'back',
+				label: 'Done',
+				on: Option.none(),
+				word: 'DONE'
+			}
 		] satisfies readonly ToolCell[]
 	}
 
 	mount(append: (node: HTMLElement) => void) {
-		if (Array.isReadonlyArrayNonEmpty(this.snapshot.results)) {
-			const cells = this.resultTools()
-			const buttons = mountRow(cells, append)
+		if (this.hasResults) {
+			const row = mountRow(this.resultTools(), append)
 			return (pen: Pen, plan: Plan) => {
 				this.drawResults(pen, plan)
-				drawRow(pen, cells, buttons, plan.resultsTools, plan.unit, {segmented: false})
+				drawRow(pen, row, {rect: plan.resultsTools, unit: plan.unit})
 			}
 		}
 
@@ -313,22 +287,16 @@ export class DevTab implements DevSheet {
 			img.src = one.url
 			img.className = 'face'
 			const button = makeButton(`Spawn ${Array.join(one.words, ' ')}`, () => {
-				this.handlers.spawnEnemy(one.name)
+				this.door.spawn(one.name)
 			})
 			append(img)
 			append(button)
 			return {button, img, one}
 		})
 		const clear = makeButton('Clear enemies', () => {
-			this.handlers.clearEnemies()
+			this.door.clear()
 		})
 		append(clear)
-		const changes = {
-			fog: this.handlers.setFog,
-			hour: this.handlers.setHour,
-			rain: this.handlers.setRain,
-			wind: this.handlers.setWind
-		}
 		const sky = Array.map(['hour', 'rain', 'fog', 'wind'] as const, mark => {
 			const slider = makeSlider({
 				label: String.capitalize(mark),
@@ -336,10 +304,10 @@ export class DevTab implements DevSheet {
 				onChange: value => {
 					// Paint on the next frame, without waiting for the shared weather checkpoint.
 					this.skyEdit = Number.increment(this.skyEdit)
-					changes[mark](value)
+					this.door.weather(mark, value)
 				},
 				snaps: mark === 'hour' ? [0, 0.5, 1] : [0, 1],
-				value: () => this.snapshot[mark]
+				value: () => this.door.sky[mark]
 			})
 			append(slider.track)
 			return slider
@@ -349,11 +317,11 @@ export class DevTab implements DevSheet {
 		group.ariaLabel = 'Enemy AI'
 		append(group)
 		const modes = mountRow(this.stances(), node => group.append(node))
-		const buttons = mountRow(this.tools(), append)
-		const places = this.destinations()
-		const destinations = mountRow(places, append)
+		const tools = mountRow(this.tools(), append)
+		const destinations = mountRow(this.destinations(), append)
 
 		return (pen: Pen, plan: Plan) => {
+			const foes = this.door.foes
 			const size = smaller(plan.faceHeight - 32, plan.faces[2] / plan.faceColumns - 5)
 			const high = (88 * size) / 94
 			function spot(node: HTMLButtonElement, index: number) {
@@ -362,93 +330,74 @@ export class DevTab implements DevSheet {
 				position(node, [x, top, w, plan.faceHeight])
 				return Tuple.make(x + (w - size) / 2, Number.increment(top), size, high)
 			}
-			const s = this.snapshot
 			Array.forEach(faces, (face, i) => {
 				pen.reset(81 + i)
-				const [left, fy] = spot(face.button, i)
-				const by = fy + high
+				const [left, top] = spot(face.button, i)
 				const z = size / 94
-				position(face.img, [left - 7 * z, fy - 7 * z, 108 * z, 102 * z])
-				const right = left + size
-				titled(pen, face.one.words, {x: left + size / 2, y: by + 6}, {colour: INK, unit: plan.unit})
-				const badgeY = by - 11
-				face.button.toggleAttribute('disabled', !s.canSpawn)
-				if (s.canSpawn) {
-					torn(pen, [right - 12, badgeY, 17, 17], WHITE)
-					pen.line([right - 3.5, badgeY + 2.5, right - 3.5, badgeY + 14.5], 2.6, RED)
-					pen.line([right - 9.5, badgeY + 8.5, right + 2.5, badgeY + 8], 2.6, RED)
-				}
-				const count = s.foeCounts[face.one.name] ?? 0
-				if (count > 0) {
-					torn(pen, [left - 4, badgeY, 9 + count * 5.5, 17], RED)
-					forRange(0, count, n => {
-						pen.line([left + 2 + n * 5.5, badgeY + 3, left + 0.5 + n * 5.5, badgeY + 14], 2.5, WHITE)
-					})
-				}
+				position(face.img, [left - 7 * z, top - 7 * z, 108 * z, 102 * z])
+				face.button.toggleAttribute('disabled', !this.door.canSpawn)
+				titled(pen, face.one.words, {x: left + size / 2, y: top + high + 6}, {colour: INK, unit: plan.unit})
+				this.drawBadges(
+					pen,
+					Array.countBy(foes, one => one.body.kind.name === face.one.name),
+					[left, top + high - 11, size, 17]
+				)
 			})
-			this.drawClear(pen, spot(clear, faces.length), plan.unit)
+			drawClear(pen, spot(clear, faces.length), {foes: foes.length, unit: plan.unit})
 			const [x, , w] = plan.faces
 			pen.line([x, plan.rule, x + w / 2, Number.decrement(plan.rule), x + w, plan.rule], WEIGHT.rule, INK, 0.09)
 			Array.forEach(sky, (slider, i) => slider.draw(pen, cell(plan.weather, sky.length, i, 6), plan.unit))
 
 			const [left, top, width, height] = plan.tools
 			const pitch = height / plan.lines
+			function line(nth: number) {
+				return {rect: [left, top + nth * pitch, width, pitch] satisfies Rect, unit: plan.unit}
+			}
 			centred(pen, 'ENEMY AI', {x: left + width / 2, y: top - 13}, {colour: RED, unit: plan.unit})
-			const strip: Rect = [left, top, width, pitch]
 			torn(pen, [left, top, width, pitch - 4], INK)
-			drawRow(pen, this.stances(), modes, strip, plan.unit, {segmented: true})
-			const columns = plan.lines === 4 ? 2 : 4
+			drawRow(pen, modes, line(0), drawChoice)
 			pipe(
-				this.tools(),
-				Array.chunksOf(columns),
-				Array.forEach((row, index) => {
-					drawRow(
-						pen,
-						row,
-						Array.drop(buttons, index * columns),
-						[left, top + Number.increment(index) * pitch, width, pitch],
-						plan.unit,
-						{segmented: false}
-					)
+				tools,
+				Array.chunksOf(plan.lines === 4 ? 2 : 4),
+				Array.forEach((row, i) => {
+					drawRow(pen, row, line(Number.increment(i)))
 				})
 			)
-			drawRow(pen, places, destinations, [left, top + height - pitch, width, pitch], plan.unit, {segmented: false})
+			drawRow(pen, destinations, line(Number.decrement(plan.lines)))
 		}
 	}
 
-	private drawClear(pen: Pen, rect: Rect, words: number) {
-		const [left, fy, size, high] = rect
-		const right = left + size
-		const low = fy + high
-		const hasFoes = this.snapshot.foeCount > 0
-		const colour = hasFoes ? INK : GREY
-		const arrow = hasFoes ? RED : GREY
-		const [tip, middle] = [left + size * 0.68, fy + high * 0.49]
-		torn(pen, [left, fy, size, high], WHITE)
-		pen.line([left, fy, right, Number.increment(fy)], WEIGHT.rule, colour, 0.12)
-		pen.line([right, fy, Number.decrement(right), low], WEIGHT.rule, colour, 0.12)
-		pen.line([right, low, left, Number.decrement(low)], WEIGHT.rule, colour, 0.12)
-		pen.line([Number.increment(left), low, left, fy], WEIGHT.rule, colour, 0.12)
-		pen.line([left + size * 0.17, fy + high * 0.5, tip, middle], 4.2, arrow)
-		pen.line([tip - 9, middle - high * 0.24, tip, middle, tip - 8, middle + high * 0.26], 4.2, arrow)
-		pen.line([right - 7, fy + high * 0.16, right - 7, fy + high * 0.84], 2.4, colour)
-		titled(
-			pen,
-			hasFoes ? ['CLEAR', `${this.snapshot.foeCount}`] : ['CLEAR'],
-			{x: left + size / 2, y: low + 6},
-			{colour, unit: words}
-		)
+	// On the lower corners of a face: one more can come, and how many there are.
+	private drawBadges(pen: Pen, count: number, foot: Rect) {
+		const [left, y, wide, high] = foot
+		const right = left + wide
+		if (this.door.canSpawn) {
+			torn(pen, [right - 12, y, high, high], WHITE)
+			pen.line([right - 3.5, y + 2.5, right - 3.5, y + 14.5], 2.6, RED)
+			pen.line([right - 9.5, y + 8.5, right + 2.5, y + 8], 2.6, RED)
+		}
+		if (count === 0) return
+		torn(pen, [left - 4, y, 9 + count * 5.5, high], RED)
+		forRange(0, count, n => {
+			pen.line([left + 2 + n * 5.5, y + 3, left + 0.5 + n * 5.5, y + 14], 2.5, WHITE)
+		})
 	}
 
 	private drawResults(pen: Pen, plan: Plan) {
 		const [x, y, w, h] = plan.results
-		const rowPitch = (h - PASS_ROOM) / Number.increment(this.snapshot.results.length)
+		const rowPitch = (h - PASS_ROOM) / Number.increment(this.door.results.length)
 		const unit = smaller(smaller(plan.unit, rowPitch / 9), w / 200)
 		const headUnit = unit * 0.92
-		Array.forEach(this.snapshot.results, (result, rowIdx) => {
-			drawResultRow(pen, result, plan.results, {headUnit, rowIdx, unit, x, y: y + Number.increment(rowIdx) * rowPitch})
+		drawFigures(
+			pen,
+			Array.map(HEADS, word => ({colour: INK, word})),
+			plan.results,
+			{unit: headUnit, width: 1.15}
+		)
+		Array.forEach(this.door.results, (result, i) => {
+			drawResult(pen, result, [x, y + Number.increment(i) * rowPitch, w, rowPitch], unit)
 		})
-		Option.map(Array.last(this.snapshot.results), summary => {
+		Option.map(Array.last(this.door.results), summary => {
 			const column = w / Number.increment(GPU_PASSES.length)
 			const size = smaller(headUnit, column / textWidth('SCENE ', 1))
 			Array.forEach(PASS_LINES, (line, nth) => {
@@ -463,8 +412,8 @@ export class DevTab implements DevSheet {
 						PASS: PASS_WORDS[name]
 					}
 					pen.write(words[line], x + (i + 2) * column, at, {
-						colour: line === 'P99' && pass.budget > 1 ? RED : TEAL,
-						right: true,
+						along: 1,
+						colour: line === 'P99' && pass.p99 > BUDGET ? RED : TEAL,
 						unit: size,
 						width: 1.15
 					})

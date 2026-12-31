@@ -1,121 +1,121 @@
-// The Doorman has one phrase of ten blows, and another once half his life is gone. He never hops and never climbs: he
-// walks up behind his door, takes his time after each blow, and is open only to who got out of its way.
+// He strikes in phrases, blow after blow always in the same order, and turns to the next phrase as his life goes. He never
+// hops and never climbs: he walks up, takes his time after each blow, and is open only to who got out of its way.
 import {Array, Function, Number, Option} from 'effect'
 
-import {exactCos, exactHypot, exactSin} from './exact.ts'
-import type {Fighter} from './fighter.ts'
+import {exactHypot} from './exact.ts'
 import {clamp, smaller, wrap} from './math.ts'
-import {DT, Mind} from './mind.ts'
-import type {Dice, Table} from './mind.ts'
-import type {Slab} from './slab.ts'
+import {Mind} from './mind.ts'
+import type {Roll, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
+import {DT} from './wire.ts'
 
-const PACE = 2.4
-const FIRST = ['slam', 'mow', 'shove', 'late', 'slide', 'drop', 'shove', 'slam', 'mow', 'late'] as const
-const SECOND = ['jab', 'arm', 'crush', 'wheel', 'slide', 'drop', 'jab', 'arm', 'crush', 'wheel', 'arm', 'jab'] as const
-// How near he comes for a blow, in metres, and how near for every other one.
-const REACHES: Record<string, number> = {jab: 3.6, shove: 2.65, slide: 5.8}
-// Metres he looks and strikes higher than the others.
-const TALLER = 1.6
-// Radians he may be off from who he strikes at.
-const FACES = 0.32
-
-export class GateMind extends Mind {
-	protected readonly pairs = false
-	private readonly door: Slab
-	// The blow of the phrase that comes next.
-	private beat = 0
-	private second = false
-
-	constructor(me: Fighter, door: Slab, table: Table, dice: Dice) {
-		super(me, table, dice, PACE)
-		this.door = door
-		this.wait = 0.82
+export type GateWays<Move extends string> = Ways & {
+	// The long push that goes across to him: how soon after its time he uses it instead of a step he cannot take, and when
+	// it arrives, by how far it has to go. It starts just as early from close by, but gets there sooner.
+	readonly across: {
+		readonly after: number
+		readonly arrives: {readonly from: number; readonly least: number; readonly metre: number; readonly most: number}
+		readonly blow: Move
 	}
+	// What he strikes with where the next blow has no room, the first that has some; the last one always goes.
+	readonly close: readonly [Move, Move]
+	// Radians he may be off from who he strikes at.
+	readonly faces: number
+	// His phrases, and below which share of his life each begins.
+	readonly phrases: Array.NonEmptyReadonlyArray<{readonly below: number; readonly blows: readonly Move[]}>
+	// How near he comes for a blow, in metres, and how near for every other one.
+	readonly reach: {readonly blows: Partial<Readonly<Record<Move, number>>>; readonly usual: number}
+	// Metres he looks and strikes higher than the others.
+	readonly taller: number
+	// Seconds he takes after a blow, and before a new phrase.
+	readonly waits: {readonly blow: Roll; readonly phrase: number}
+}
+
+export class GateMind<Move extends string> extends Mind<GateWays<Move>, Move> {
+	// The blow of the phrase that comes next.
+	beat = 0
+	phrase = 0
 
 	private get next() {
-		const phrase = this.second ? SECOND : FIRST
-		return phrase[this.beat % phrase.length] ?? 'slam'
+		const phrase = this.ways.phrases[this.phrase] ?? this.ways.phrases[0]
+		return phrase.blows[this.beat % phrase.blows.length] ?? this.ways.close[1]
 	}
 
-	protected carryOut() {
-		this.attack(this.next)
-	}
-
-	private attack(move: string) {
+	private attack(move: Move) {
 		this.beat = Number.increment(this.beat)
-		this.me.strike(move)
-		// The long push starts just as early from close by, but gets there sooner.
-		if (move === 'slide') this.me.act.arrivesAt(clamp(0.615 + 0.102 * this.me.range, 0.82, 1.22))
-		this.me.faceTo(this.me.toward)
+		this.strike(move)
+		if (move === this.ways.across.blow) {
+			const how: GateWays<Move>['across']['arrives'] = this.ways.across.arrives
+			this.me.act.contact = clamp(how.from + how.metre * this.range, how.least, how.most)
+		}
+		this.me.faceTo(this.to)
 		this.t = 0
-		this.wait = 0.18 + this.dice.roll() * 0.26
-		this.commit(move, this.table.chronicle.tick, this.me.act.rate)
+		this.wait = this.draw(this.ways.waits.blow)
+		this.commit()
 	}
 
 	protected override think() {
-		this.me.want.put(0, 0, 0)
-		if (this.me.foe.dead) return
-		this.engage(this.me.range, this.me.toward)
+		if (!this.me.foe.dead) this.engage()
 	}
 
-	protected engage(range: number, to: number) {
-		this.me.faceTo(to)
+	private far(blow: Move) {
+		return this.ways.reach.blows[blow] ?? this.ways.reach.usual
+	}
+
+	protected engage() {
+		this.me.faceTo(this.to)
 		if (this.me.act.on) return
-		if (!this.second && this.me.hp <= this.me.full * 0.5) this.turnsRound()
+		this.turnsRound()
 		this.t += DT
-		const far = REACHES[this.next] ?? 3.27
-		const off = wrap(to - this.me.yaw)
-		if (Math.abs(off) < FACES) {
-			if (this.strikes(range, far, to)) return
-		} else if (this.t > this.wait + FACES && range < far + 0.5) {
-			// A foot planted beside a step can prevent the last of the turn: he moves the other one out.
-			this.goes(to, {aside: off > 0 ? 1.6 : -1.6, on: -1})
-			return
-		}
-		this.goes(to, {aside: 0, on: this.step(range, far)})
+		const far = this.far(this.next)
+		const off = wrap(this.to - this.me.yaw)
+		const faces = Math.abs(off) < this.ways.faces
+		if (faces && this.strikes(far)) return
+		// A foot planted beside a step can prevent the last of the turn: he moves the other one out.
+		if (!faces && this.t > this.wait + 0.32 && this.range < far + 0.5) this.walks(-1, off > 0 ? 1.6 : -1.6)
+		else this.walks(this.step(far))
 	}
 
-	private strikes(range: number, far: number, to: number) {
-		// Where he cannot take another step he reaches across with the longer push.
-		const stands = exactHypot(this.me.velocity.x, this.me.velocity.z) < 0.8
-		const across = range > far && range <= 5.8 && this.t > this.wait + 0.6 && stands
-		if (this.t <= this.wait || (range > far && !across) || !this.isFree()) return false
-		const free = Array.findFirst([across ? 'slide' : this.next, 'jab', 'shove'], name => this.door.hasRoomFor(name))
-		if (Option.isNone(free) && this.t < this.wait + 0.86) this.goes(to, {aside: this.side, on: -1.6})
-		else this.attack(Option.getOrElse(free, Function.constant('shove')))
+	private strikes(far: number) {
+		const across = this.range > far
+		if (this.t <= this.wait || (across && !this.reachesAcross) || !this.isFree) return false
+		const free = Array.findFirst([across ? this.ways.across.blow : this.next, ...this.ways.close], name =>
+			this.me.blade.hasRoomFor(name)
+		)
+		if (Option.isNone(free) && this.t < this.wait + 0.86) this.walks(-1.6, this.side)
+		else this.attack(Option.getOrElse(free, Function.constant(this.ways.close[1])))
 		return true
 	}
 
-	// Half his life is gone: he turns to the other phrase.
+	// Where he cannot take another step he reaches across with the longer push.
+	private get reachesAcross() {
+		const push = this.ways.across
+		if (this.range > this.far(push.blow) || this.t <= this.wait + push.after) return false
+		return exactHypot(this.me.velocity.x, this.me.velocity.z) < 0.8
+	}
+
+	// So much of his life is gone: he turns to the next phrase.
 	private turnsRound() {
-		this.second = true
+		if (this.me.hp > this.me.full * (this.ways.phrases[1 + this.phrase]?.below ?? -1)) return
+		this.phrase = Number.increment(this.phrase)
 		this.beat = 0
-		this.wait = 1.4
+		this.wait = this.ways.waits.phrase
 		this.t = 0
 		this.table.chronicle.say('turn', this.me)
 	}
 
-	private isFree() {
-		return this.turn() && this.me.clear(TALLER) && !this.me.foe.act.def.lying
+	private get isFree() {
+		return this.turn && this.me.clear(this.ways.taller) && !this.me.foe.act.def.lying
 	}
 
-	private step(range: number, far: number) {
-		if (!this.me.clear(TALLER)) return PACE
-		if (range > far - 0.3) return smaller(3.2, 1.3 + (range - far) * 0.75)
-		return range < 1.9 ? -1.4 : 0
-	}
-
-	private goes(to: number, way: {readonly aside: number; readonly on: number}) {
-		const s = exactSin(to)
-		const c = exactCos(to)
-		this.me.want.put(s * way.on + c * way.aside, 0, c * way.on - s * way.aside)
-		this.detour.bend(this.me, DT)
+	private step(far: number) {
+		if (!this.me.clear(this.ways.taller)) return this.ways.pace
+		if (this.range > far - 0.3) return smaller(3.2, 1.3 + (this.range - far) * 0.75)
+		return this.range < 1.9 ? -1.4 : 0
 	}
 
 	override keep(tape: Tape) {
 		super.keep(tape)
-		this.beat = tape.num(this.beat)
-		this.second = tape.flag({on: this.second})
+		tape.keep(this, 'beat', 'phrase')
 	}
 }

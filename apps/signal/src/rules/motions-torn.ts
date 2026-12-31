@@ -1,8 +1,8 @@
 // Torn paper: one sheet, taller than he and as thin as nothing. Seen from its edge it is a line, and no cut meets it.
 import {learnt, single} from './learnt.ts'
 import type {Vec3} from './math.ts'
-import {motion, pose} from './motion.ts'
-import type {PoseShape} from './motion.ts'
+import {Keys, moves, pose} from './motion.ts'
+import type {MoveOptions, PoseShape} from './motion.ts'
 
 const GUARD: PoseShape & {readonly palm: Vec3} = {
 	blade: [-78, -58, 0],
@@ -21,7 +21,7 @@ function line(side: number) {
 	function arc(right: Vec3, left: Vec3) {
 		return side > 0 ? right : left
 	}
-	return motion(side > 0 ? 'line0' : 'line1', {
+	return {
 		bite: [0.76, 0.97],
 		blend: 0.16,
 		brake: 16,
@@ -114,10 +114,10 @@ function line(side: number) {
 		turn: 22,
 		warn: 'white',
 		wear: 42
-	})
+	} satisfies MoveOptions
 }
 // The wind lifts it, draws it out, and it drops flat. Nothing of the sword cuts in it.
-const SHEET = motion('sheet', {
+const SHEET: MoveOptions = {
 	bite: [1.29, 1.32],
 	blend: 0.2,
 	brake: 40,
@@ -169,26 +169,24 @@ const SHEET = motion('sheet', {
 	power: 5.4,
 	rips: [0.1, 1.1, 1.3, 1.8],
 	roams: [0.3, 1.24],
-	side: 0,
 	soars: {lands: 1.3, over: 1.1, up: 2.2},
 	spreads: {by: 1.6, when: [0.3, 1, 2.2, 2.45]},
 	stiff: 1.4,
 	stop: 0.1,
 	touch: 1.3,
 	track: 0.8,
-	turn: 9,
 	up: -1,
 	warn: 'red',
 	wear: 60
-})
+}
 
-export const TORN_CARRY = motion('', {
-	even: true,
-	keys: [
+export const TORN_CARRY = new Keys(
+	[
 		{...GUARD, t: 0},
 		{blade: [-110, -56, 0], chest: [0, 12, 0], grip: [-0.645, -0.547, -0.126], hips: [0, 6, 0], t: 1}
-	]
-})
+	],
+	{even: true}
+)
 // No balance left: the paper goes limp, the hood hangs over.
 export const TORN_SPENT = pose({
 	blade: [-40, -70, 0],
@@ -199,7 +197,7 @@ export const TORN_SPENT = pose({
 	palm: [0.3, -0.7, 0.2],
 	place: [0, -0.16, 0]
 })
-export const TORN_MOTIONS = {
+export const TORN_MOTIONS = moves({
 	...learnt(sample => {
 		const out = sample
 		single(out)
@@ -210,4 +208,4 @@ export const TORN_MOTIONS = {
 	line0: line(1),
 	line1: line(-1),
 	sheet: SHEET
-}
+})

@@ -7,6 +7,7 @@ import {Game} from './game.ts'
 import {STEP_HEIGHT, gripOn} from './land.ts'
 import {forRange} from './math.ts'
 import {Passage} from './passage.ts'
+import {Shelf} from './watershed.ts'
 import {ActorInput, RINGS, RUN, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
@@ -28,27 +29,36 @@ it('finds distinct supported, clear starts across watersheds', () => {
 	}
 })
 
-it('regenerates the same terrain, encounter homes and solid bounds after eviction', () => {
+it('surveys a square of the country anew only when so many others were asked for since', () => {
+	const shelf = new Shelf((i, j) => ({i, j}), 3)
+	const known = [shelf.of(0, 0), shelf.of(1024, 0), shelf.of(-1, 37)]
+	assert.deepEqual(known[1], {i: 1024, j: 0})
+	assert.strictEqual(shelf.of(0, 0), known[0])
+	assert.strictEqual(shelf.of(1024, 0), known[1])
+	shelf.of(5, 5)
+	assert.isFalse(shelf.has(0, 0))
+	assert.strictEqual(shelf.of(-1, 37), known[2])
+	assert.deepEqual(shelf.of(0, 0), {i: 0, j: 0})
+})
+
+it('regenerates the same terrain, encounter homes and solid bounds in another copy', () => {
 	const a = new Country(Function.constant(1))
 	const b = new Country(Function.constant(1))
 	const i = 47_093
 	const j = -28_712
 	const sample = a.map.node(i, j)
-	const field = a.field(i, j)
 	a.map.node(i + 65_536, j)
-	a.field(i + 1024, j)
 	assert.notStrictEqual(a.map.node(i, j), sample)
 	assert.deepEqual(a.map.node(i, j), b.map.node(i, j))
-	assert.notStrictEqual(a.field(i, j), field)
 	function shape(c: Country) {
 		return Array.map(c.field(i, j).features, f => [f.solid.name, f.solid.centre, f.solid.y1])
 	}
 	assert.deepEqual(shape(a), shape(b))
 	const count = {n: 0}
 	forRange(i, i + 24, k => {
-		a.watch(k * 40, j * 40, (fight, key) => {
+		a.watch(k * 40, j * 40, fight => {
 			count.n = Number.increment(count.n)
-			assert.deepEqual(b.fight(key), fight)
+			assert.deepEqual(b.fight(fight.key), fight)
 		})
 	})
 	assert.isAbove(count.n, 0)
@@ -110,10 +120,10 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 			forRange(-12, 13, j => {
 				const field = country.field(i, j)
 				assert.isFalse(Array.some(field.features, f => f.solid.name === 'timber'))
-				if (Array.isReadonlyArrayEmpty(field.rings)) return
-				assert.lengthOf(field.rings, 2)
-				Array.forEach(field.rings, (target, k) => {
-					const start = field.rings[1 - k]
+				if (!Array.some(field.features, one => Option.isSome(one.ring))) return
+				assert.lengthOf(field.holds, 2)
+				Array.forEach(field.holds, (target, k) => {
+					const start = field.holds[1 - k]
 					assert.isDefined(start)
 					passage.gather(start.to, target.to)
 					assert.isTrue(passage.sees(start.to, target.at))
@@ -139,7 +149,7 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 it('lands on the same bank after decoding a throw and regenerating the field', () => {
 	const country = new Country(Function.constant(1))
 	const game = new Game(country.land(createTestLand()))
-	const [left, right] = country.field(14, -30).rings
+	const [left, right] = country.field(14, -30).holds
 	assert.isDefined(left)
 	assert.isDefined(right)
 	assert.isTrue(game.join(0, Option.some({x: left.to.x, y: left.to.y, yaw: 0, z: left.to.z})))

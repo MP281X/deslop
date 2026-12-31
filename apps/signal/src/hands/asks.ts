@@ -1,23 +1,19 @@
 // What he asks of the next steps, one a step. It runs without a page.
-import {Array, Function, HashMap, Option, Result, pipe} from 'effect'
+import {Array, Function, HashMap, Option, pipe} from 'effect'
 
+import {Press} from './presses.ts'
+import type {Change} from './presses.ts'
 import type {Touch} from './touch.ts'
 
 import {Word} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
 
-export const Press = {Cut: 0, Dodge: 1, Hook: 2, Jump: 4, Load: 5, Lock: 6, Parry: 3, Run: 7} as const
-// What a button says when it goes down and when it is let go.
-const HOLDS = HashMap.fromIterable<number, {readonly down: number; readonly up: number}>([
-	[Press.Load, {down: Word.Charge, up: Word.Heavy}],
-	[Press.Jump, {down: Word.Jump, up: Word.Let}],
-	[Press.Parry, {down: Word.Guard, up: Word.Let}]
+// What a button says when it goes down, when it is let go and when something else takes it.
+const HOLDS = HashMap.fromIterable<number, Readonly<Record<Change['hold'], number>>>([
+	[Press.Load, {pressed: Word.Charge, released: Word.Heavy, taken: Word.Drop}],
+	[Press.Jump, {pressed: Word.Jump, released: Word.Let, taken: Word.Let}],
+	[Press.Parry, {pressed: Word.Guard, released: Word.Let, taken: Word.Let}]
 ])
-const MOUSE = [
-	{mask: 1, press: Press.Cut},
-	{mask: 2, press: Press.Parry},
-	{mask: 4, press: Press.Lock}
-] as const
 // The finger a button or a key is.
 const STILL = 100
 
@@ -25,16 +21,6 @@ const STILL = 100
 type Asked = {readonly held: number; readonly way: number; readonly who: number; readonly word: number}
 
 const NOTHING: Asked = {held: 0, way: 0, who: -1, word: Word.None}
-
-// What changed between two sets of mouse buttons. Lost: the system took the mouse, nobody let go.
-export function clicks(was: number, now: number, options: {readonly lost: boolean}) {
-	return Array.filterMap(MOUSE, one => {
-		const down = Math.floor(now / one.mask) % 2 === 1
-		return down === (Math.floor(was / one.mask) % 2 === 1)
-			? Result.failVoid
-			: Result.succeed({down, lost: options.lost && !down, press: one.press})
-	})
-}
 
 export class Asks {
 	private asked: readonly Asked[] = []
@@ -48,20 +34,19 @@ export class Asks {
 		this.asked = Array.append(this.asked, {held: 0, way: 0, who: -1, ...options, word})
 	}
 
-	// Whether that is all the button does. Lost: something else took it, so what it began is called off, not let go.
-	press(press: number, how: {readonly at: number; readonly down: boolean; readonly lost: boolean}) {
-		if (press === Press.Cut) {
-			const point = {at: how.at, id: STILL, x: 0, y: 0}
-			if (how.down) this.touch.down({...point, still: true})
-			else this.touch.up(point, {lost: how.lost})
+	// Whether that is all the button does.
+	press(change: Change) {
+		if (change.press === Press.Cut) {
+			const point = {at: change.at, id: STILL, x: 0, y: 0}
+			if (change.hold === 'pressed') this.touch.down({...point, still: true})
+			else this.touch.up(point, change.hold)
 			return true
 		}
-		const holds = HashMap.get(HOLDS, press)
-		Option.map(holds, words => {
-			if (how.down) this.say(words.down)
-			else this.say(how.lost && words.up === Word.Heavy ? Word.Drop : words.up)
+		const says = HashMap.get(HOLDS, change.press)
+		Option.map(says, words => {
+			this.say(words[change.hold])
 		})
-		return Option.isSome(holds)
+		return Option.isSome(says)
 	}
 
 	// A menu or the map leaves only the ends of what he holds, those the thumbs have just said too. A loaded blow let go
@@ -71,7 +56,8 @@ export class Asks {
 		this.asked = pipe(
 			this.asked,
 			Array.map(one => (one.word === Word.Heavy ? {...one, word: Word.Drop} : one)),
-			Array.filter(one => one.word === Word.Let || one.word === Word.Drop)
+			Array.filter(one => one.word === Word.Let || one.word === Word.Drop),
+			Array.dedupeWith((one, other) => one.word === other.word)
 		)
 	}
 

@@ -1,0 +1,43 @@
+// Triangles over the picture, behind whatever stands before them: the strokes, and the marks on the ground.
+import {Effect} from 'effect'
+
+import {groupOf, layoutOf} from '#render/bindings.ts'
+import {bufferOf} from '#render/buffers.ts'
+import type {Engine} from '#render/engine.ts'
+import {Held} from '#render/meter.ts'
+import {makeProgram} from '#render/programs.ts'
+import type {ProgramOptions} from '#render/programs.ts'
+import type {Shader} from '#render/shader.ts'
+
+export type Layer = {
+	readonly drawn: Shader
+	readonly indices: Uint16Array
+	readonly program: ProgramOptions
+	readonly vertices: Float32Array
+	readonly words: Float32Array<ArrayBuffer>
+}
+
+export const makeLayer = Effect.fnUntraced(function* (engine: Engine, layer: Layer) {
+	const device: GPUDevice = engine.device
+	const group = layoutOf(device, ['numbers'])
+	const program = yield* makeProgram({device, glass: engine.glass, shader: layer.drawn}, layer.program, [
+		engine.frameLayout,
+		group
+	])
+	const vertices = bufferOf(device, Held.Effect, GPUBufferUsage.VERTEX, layer.vertices.byteLength)
+	const indices = bufferOf(device, Held.Effect, GPUBufferUsage.INDEX, layer.indices.byteLength)
+	const buffer = bufferOf(device, Held.Effect, GPUBufferUsage.UNIFORM, layer.words.byteLength)
+	const uniforms = groupOf(device, group, [buffer])
+	return {
+		draw: (pass: GPURenderPassEncoder, size: number) => {
+			device.queue.writeBuffer(buffer, 0, layer.words)
+			pass.setPipeline(program)
+			pass.setBindGroup(1, uniforms)
+			pass.setVertexBuffer(0, vertices)
+			pass.setIndexBuffer(indices, 'uint16')
+			pass.drawIndexed(size)
+		},
+		indices,
+		vertices
+	}
+})

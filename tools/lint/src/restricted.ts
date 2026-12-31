@@ -182,6 +182,14 @@ export const SYNTAX = {
 				'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
 		}
 	]),
+	'heard-worker': rule([
+		{
+			message:
+				"Hand a new worker straight to hire, which listens for 'error' and 'messageerror' and tells the maker, as apps/signal/src/stretch/workers.ts does: one that does not load, crashes or answers what cannot be read says nothing else, and whoever waits for it waits forever.",
+			selector:
+				'NewExpression[callee.name="Worker"][arguments.0.callee.name="URL"]:not(CallExpression[callee.name="hire"] > NewExpression)'
+		}
+	]),
 	'launch-layer': rule([
 		{
 			message: RUN_MESSAGE,

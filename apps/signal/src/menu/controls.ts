@@ -1,7 +1,7 @@
 import {Array, MutableRef, Number, Option, Schema, String, pipe} from 'effect'
 
 import {textWidth} from './glyphs.ts'
-import {pairs, sign} from './icons.ts'
+import {sign} from './icons.ts'
 import {GREY, INK, RED, WEIGHT, WHITE} from './ink.ts'
 import type {Pen} from './pen.ts'
 
@@ -42,12 +42,6 @@ export function makeButton(label: string, act: () => void) {
 	return node
 }
 
-export function makeTabButton(label: string, state: {readonly active: boolean}, act: () => void) {
-	const node = makeButton(label, act)
-	node.ariaCurrent = state.active ? 'true' : 'false'
-	return node
-}
-
 // Every slider lives at its painted size. Read the current bounds on each
 // pointer event: the same track keeps capture while the paper reflows.
 function sliderTrack(width: number) {
@@ -63,39 +57,51 @@ function hourSign(value: number) {
 	return value < 0.75 ? ('dusk' as const) : ('moon' as const)
 }
 
-function paintSlider(pen: Pen, rect: Rect, label: string, mark: typeof SliderMark.Type, value: number, unit: number) {
+export type SliderOptions = {
+	readonly label: string
+	readonly mark: typeof SliderMark.Type
+	readonly onChange: (value: number) => void
+	readonly snaps: readonly number[]
+	readonly value: () => number
+}
+
+function paintSlider(
+	pen: Pen,
+	rect: Rect,
+	options: SliderOptions,
+	now: {readonly unit: number; readonly value: number}
+) {
 	const [x, y, w, h] = rect
 	const track = sliderTrack(w)
 	const a = x + track.from
 	const b = x + track.to
 	const mid = y + h / 2 + 10
-	const end = a + track.span * value
+	const end = a + track.span * now.value
 	const scale = (track.from - 7) / 34
 	pen.reset(40 + Number.round(x + y * 7, 0))
-	sign(pen, mark === 'hour' ? hourSign(value) : mark, {x: x + 2, y: y + h / 2 - 17 * scale}, scale)
-	const word = String.toUpperCase(label)
+	sign(pen, options.mark === 'hour' ? hourSign(now.value) : options.mark, {x: x + 2, y: y + h / 2 - 17 * scale}, scale)
+	const word = String.toUpperCase(options.label)
 	pen.write(word, a, mid - 24, {
 		colour: INK,
-		unit: smaller(unit, track.span / textWidth(word, 1)),
+		unit: smaller(now.unit, track.span / textWidth(word, 1)),
 		width: WEIGHT.letter
 	})
 	pen.line([a, mid, (a + b) / 2, mid + 1.2, b, Number.decrement(mid)], WEIGHT.rule, GREY, 0.12)
-	if (mark === 'hour') {
+	if (options.mark === 'hour') {
 		for (const stop of [a, (a + b) / 2, b]) pen.line([stop, mid - 4, stop, mid + 5], WEIGHT.rule)
 		for (const tint of [
 			[8, INK],
 			[5, RED]
 		] as const) {
 			const [r, colour] = tint
-			pen.band(
-				pairs([end, mid - r - 2, end + r, mid, Number.increment(end), mid + r + 2, end - r, Number.increment(mid)]),
-				[],
+			pen.shape(
+				[end, mid - r - 2, end + r, mid, Number.increment(end), mid + r + 2, end - r, Number.increment(mid)],
 				colour
 			)
 		}
 		return
 	}
-	if (value > 0) {
+	if (now.value > 0) {
 		pen.g.save()
 		pen.g.beginPath()
 		pen.g.rect(a - 6, mid - 10, end - a + 6, 20)
@@ -111,13 +117,7 @@ function paintSlider(pen: Pen, rect: Rect, label: string, mark: typeof SliderMar
 	pen.line([end, mid - 9, Number.increment(end), mid + 9], WEIGHT.edge)
 }
 
-export function makeSlider(options: {
-	readonly label: string
-	readonly mark: typeof SliderMark.Type
-	readonly onChange: (value: number) => void
-	readonly snaps: readonly number[]
-	readonly value: () => number
-}) {
+export function makeSlider(options: SliderOptions) {
 	const node = document.createElement('input')
 	node.type = 'range'
 	node.ariaLabel = options.label
@@ -175,7 +175,7 @@ export function makeSlider(options: {
 			position(track, rect)
 			const value = finger.id < 0 ? options.value() : node.valueAsNumber / 100
 			if (finger.id < 0) node.valueAsNumber = Number.round(value * 100, 0)
-			paintSlider(pen, rect, options.label, options.mark, value, unit)
+			paintSlider(pen, rect, options, {unit, value})
 		},
 		track
 	}

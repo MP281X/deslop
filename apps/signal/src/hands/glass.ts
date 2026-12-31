@@ -1,9 +1,10 @@
 // What all thumbs on the glass share: its size, the clock, how this hand's flicks lean, and the words they say.
 import {Array, Number} from 'effect'
 
+import {feel} from './feel.ts'
 import type {Finger} from './finger.ts'
 
-import {clamp, larger, wrap} from '#rules/math.ts'
+import {clamp, larger, smaller, wrap} from '#rules/math.ts'
 
 export type Said = {
 	readonly at: number
@@ -22,6 +23,11 @@ export type Edges = {
 	readonly right: number
 	readonly top: number
 	readonly wide: number
+}
+
+// Points from the bottom below which the thumbs walk and fight; above it all of the glass turns the view.
+export function lowOf(high: number) {
+	return smaller(feel.glass.low.far, high * feel.glass.low.share)
 }
 
 export class Glass {

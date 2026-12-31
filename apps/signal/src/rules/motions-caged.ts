@@ -1,15 +1,14 @@
 // Caged light: it runs, stops dead and runs on. The sword trails from its right hand, the left is free.
 import {learnt, single} from './learnt.ts'
 import type {Vec3} from './math.ts'
-import {motion, pose} from './motion.ts'
-import type {PoseShape} from './motion.ts'
+import {Keys, moves, pose} from './motion.ts'
+import type {MoveOptions, PoseShape} from './motion.ts'
 
 const GUARD = {
 	blade: [-52, -33, 0],
 	chest: [10, 38, 2],
 	grip: [-0.47, -0.58, 0.02],
 	hips: [8, 20, 0],
-	look: [0, 0],
 	palm: [0.46, -0.54, 0.13],
 	place: [0, -0.1, -0.05]
 } as const satisfies PoseShape & {readonly palm: Vec3}
@@ -23,7 +22,7 @@ const RUNS = {
 } as const satisfies Partial<PoseShape & {readonly palm: Vec3}>
 
 // It sinks down, and the sword goes once right round, a hand over the ground.
-const CIRCLE = motion('circle', {
+const CIRCLE: MoveOptions = {
 	bite: [0.82, 1.4],
 	blend: 0.26,
 	brake: 20,
@@ -92,8 +91,8 @@ const CIRCLE = motion('circle', {
 		[-0.26, -0.34]
 	],
 	steps: [
-		{at: 0.8, foot: 0, high: 0.08, strike: 0, till: 1.06, trail: 28, x: 0.24, yaw: 0.3, z: 0.3},
-		{at: 1.08, foot: 1, high: 0.08, strike: 0, till: 1.34, trail: 28, x: -0.26, yaw: -0.4, z: -0.34}
+		{at: 0.8, foot: 0, high: 0.08, till: 1.06, x: 0.24, yaw: 0.3, z: 0.3},
+		{at: 1.08, foot: 1, high: 0.08, till: 1.34, x: -0.26, yaw: -0.4, z: -0.34}
 	],
 	stiff: 1.6,
 	stop: 0.1,
@@ -101,13 +100,12 @@ const CIRCLE = motion('circle', {
 	tells: 0.55,
 	touch: 0.95,
 	track: 0.78,
-	turn: 9,
 	up: 0.4,
 	warn: 'red',
 	wear: 60
-})
+}
 // One long run past him: it crouches, goes, and as it comes by the sword is swung up off the ground on that side.
-const PASS = motion('pass', {
+const PASS: MoveOptions = {
 	bite: [0.97, 1.2],
 	blend: 0.2,
 	brake: 17,
@@ -196,16 +194,16 @@ const PASS = motion('pass', {
 	up: 1,
 	warn: 'white',
 	wear: 40
-})
+}
 
-export const CAGED_CARRY = motion('', {
-	even: true,
-	keys: [
+export const CAGED_CARRY = new Keys(
+	[
 		{...GUARD, t: 0},
 		{blade: [-104, -30, 0], chest: [10, 44, 2], grip: [-0.52, -0.5, -0.1], hips: [8, 26, 0], t: 0.4},
 		{...RUNS, t: 1}
-	]
-})
+	],
+	{even: true}
+)
 // No balance left: it props itself on the sword, the free hand at its ribs.
 export const CAGED_SPENT = pose({
 	blade: [-14, -66, 0],
@@ -216,4 +214,4 @@ export const CAGED_SPENT = pose({
 	palm: [0.2, -0.3, 0.36],
 	place: [-0.03, -0.18, 0.03]
 })
-export const CAGED_MOTIONS = {...learnt(single), circle: CIRCLE, pass: PASS}
+export const CAGED_MOTIONS = moves({...learnt(single), circle: CIRCLE, pass: PASS})

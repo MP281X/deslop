@@ -12,6 +12,15 @@ import {Sheet} from '#menu/sheet.ts'
 import type {Engine} from '#render/engine.ts'
 import type {Land} from '#rules/land.ts'
 
+export type World = {
+	readonly actors: Actors
+	readonly atlas: Atlas
+	readonly brushes: Effect.Success<ReturnType<typeof makeBrushes>>
+	readonly camera: Camera
+	readonly hands: Hands
+	readonly sheet: Sheet
+}
+
 export const running = Effect.fn('Stage.running')(function* (options: {
 	readonly canvas: HTMLCanvasElement
 	readonly engine: Engine
@@ -29,19 +38,18 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 		signal: yield* Effect.abortSignal
 	})
 	const camera = new Camera(options.land)
-	camera.reset(options.land.start.hero, {shoulder: true})
 	const brushes = yield* makeBrushes(options.engine.device, options.engine.glass)
 	const signal = yield* Effect.abortSignal
 	return {
 		actors: new Actors(options.engine.cast),
-		atlas: new Atlas(
-			() => hands.lockMouse(),
-			options.parcel,
-			signal,
-			options.roster,
-			options.land.country,
-			options.run
-		),
+		atlas: new Atlas({
+			country: options.land.country,
+			parcel: options.parcel,
+			resume: () => hands.lockMouse(),
+			roster: options.roster,
+			run: options.run,
+			signal
+		}),
 		brushes,
 		camera,
 		hands,
@@ -53,5 +61,5 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 			roster: options.roster,
 			run: options.run
 		})
-	}
+	} satisfies World
 })

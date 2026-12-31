@@ -3,6 +3,7 @@
 import {Array, Function, Option, pipe} from 'effect'
 
 import type {Glass} from './glass.ts'
+import type {Ending} from './presses.ts'
 
 import {larger, smaller} from '#rules/math.ts'
 
@@ -36,7 +37,7 @@ export class Finger {
 	protected takes: (point: Point, how: {readonly goesOn: boolean}) => boolean = Function.constFalse
 	// After every point, by how much, and when the one before was.
 	protected goes: (dx: number, dy: number, before: number) => void = Function.constVoid
-	protected left: (at: number, options: {readonly lost: boolean}) => void = Function.constVoid
+	protected left: (at: number, ending: typeof Ending.Type) => void = Function.constVoid
 	// Once a picture.
 	tick: (at: number) => void = Function.constVoid
 
@@ -167,11 +168,16 @@ export class Finger {
 		this.fromY = y
 	}
 
-	// Lost: the system took it, so nothing half done is said.
-	lift(x: number, y: number, at: number, options: {readonly lost: boolean}) {
-		if (!options.lost && !this.still && (x !== this.x || y !== this.y)) this.move(x, y, at)
-		// An end with an old time came just now.
-		const heard = at < this.glass.now - 30 ? this.glass.now : at
-		this.left(this.still ? at : larger(heard, this.at), options)
+	// The end of a press that is only late, as after a hold-up, tells the truth. One with the time it landed at, or of a
+	// point it was seen to rest at long after, came just now.
+	private isTold(at: number) {
+		return at > this.raw || (at === this.raw && at > this.born && this.phase !== Phase.Charge)
+	}
+
+	// Taken by the system, it says nothing half done.
+	lift(to: Point, ending: typeof Ending.Type) {
+		const heard = this.isTold(to.at) ? to.at : this.glass.now
+		if (ending === 'released' && !this.still && (to.x !== this.x || to.y !== this.y)) this.move(to.x, to.y, to.at)
+		this.left(this.still ? to.at : larger(heard, this.at), ending)
 	}
 }

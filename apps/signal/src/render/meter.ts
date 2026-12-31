@@ -3,15 +3,16 @@
 import {Array, MutableRef, Number, Predicate, Record, String, Tuple} from 'effect'
 
 import {f64, forRange, larger} from '#rules/math.ts'
-import {Step} from '#stage/watch.ts'
+import {Step} from '#stage/steps.ts'
 
 // Of one texel. Everything else here has four bytes.
 const TEXEL: Readonly<Record<string, number>> = {'astc-4x4-unorm': 1, depth16unorm: 2, r8unorm: 1, rg8unorm: 2}
-// Labels of resources. One without any is a uniform or a clock.
+// Labels of resources.
 export const Held = {
 	Atlas: 'atlases',
 	Effect: 'effects',
 	Figure: 'figures',
+	Other: 'other',
 	Prop: 'props',
 	Shadow: 'shadows',
 	Sheet: 'sheets',
@@ -32,34 +33,36 @@ export const Count = {
 	TilesDrawn: 9,
 	TilesEvicted: 10,
 	TilesGenerated: 11,
-	TilesReused: 12,
-	UploadBytes: 13,
-	Vertices: 14
+	UploadBytes: 12,
+	Vertices: 13
 } as const
 const COUNTS = Array.map(Record.keys(Count), name => String.toLowerCase(String.replaceAll(name, /\B(?=[A-Z])/gu, '.')))
 // Rare work: a window tells all of it, not its mean.
-const RARE: readonly number[] = [Count.TilesEvicted, Count.TilesGenerated, Count.TilesReused]
+const RARE: readonly number[] = [Count.TilesEvicted, Count.TilesGenerated]
 const NOTHING = new Float64Array(COUNTS.length)
 
-export type Texels = {
-	readonly format: GPUTextureFormat
-	readonly height: number
-	readonly mipLevelCount: number
-	readonly sampleCount: number
-	readonly width: number
+export type Texels = {readonly format: GPUTextureFormat; readonly height: number; readonly width: number}
+
+// Texels in one row of a block of its format.
+export function blockOf(format: GPUTextureFormat) {
+	return String.startsWith(format, 'astc') ? 4 : 1
 }
 
-export function textureBytes(texture: Texels) {
-	const block = String.startsWith(texture.format, 'astc') ? 4 : 1
-	function side(size: number, level: number) {
+// How wide and high a smaller level is: whole blocks.
+export function levelOf(texture: Texels, level: number) {
+	const block = blockOf(texture.format)
+	function side(size: number) {
 		return Math.ceil(larger(1, Math.floor(size / 2 ** level)) / block) * block
 	}
+	return Tuple.make(side(texture.width), side(texture.height))
+}
+
+export function textureBytes(texture: Texels & {readonly mipLevelCount: number; readonly sampleCount: number}) {
 	return Number.sumAll(
-		Array.makeBy(
-			texture.mipLevelCount,
-			level =>
-				side(texture.width, level) * side(texture.height, level) * texture.sampleCount * (TEXEL[texture.format] ?? 4)
-		)
+		Array.makeBy(texture.mipLevelCount, level => {
+			const [width, height] = levelOf(texture, level)
+			return width * height * texture.sampleCount * (TEXEL[texture.format] ?? 4)
+		})
 	)
 }
 
@@ -78,12 +81,9 @@ export type Metered = {
 }
 
 export class Meter {
-	readonly held: Record<string, number> = {...Record.fromIterableWith(Record.values(Held), name => [name, 0]), other: 0}
-	private tiles = {live: 0, spare: 0}
-	buffers = 0
-	textures = 0
+	readonly held: Record<string, number> = Record.fromIterableWith(Record.values(Held), name => [name, 0])
 	private readonly device: Metered
-	private readonly watch: Timer
+	readonly watch: Timer
 	private readonly now = new Float64Array(COUNTS.length)
 	private readonly last = new Float64Array(COUNTS.length)
 	private readonly sums = new Float64Array(COUNTS.length)
@@ -102,20 +102,12 @@ export class Meter {
 		const makeTexture = this.device.createTexture.bind(this.device)
 		this.device.createBuffer = descriptor => {
 			const made = makeBuffer(descriptor)
-			this.buffers += made.size
-			if (descriptor.mappedAtCreation === true) this.add(Count.UploadBytes, made.size)
-			made.destroy = this.hold(made, made.size, () => {
-				this.buffers -= made.size
-			})
+			made.destroy = this.hold(made, made.size)
 			return made
 		}
 		this.device.createTexture = descriptor => {
 			const made = makeTexture(descriptor)
-			const bytes = textureBytes(made)
-			this.textures += bytes
-			made.destroy = this.hold(made, bytes, () => {
-				this.textures -= bytes
-			})
+			made.destroy = this.hold(made, textureBytes(made))
 			return made
 		}
 	}
@@ -123,14 +115,16 @@ export class Meter {
 	private countUploads() {
 		const writeBuffer = this.device.queue.writeBuffer.bind(this.device.queue)
 		const writeTexture = this.device.queue.writeTexture.bind(this.device.queue)
-		this.device.queue.writeBuffer = (buffer, offset, source, from, size) => {
+		this.device.queue.writeBuffer = (buffer, offset, source, ...span) => {
+			const from = span[0] ?? 0
+			const size = span[1]
 			// Both are in elements of the array.
 			const unit =
 				Predicate.hasProperty(source, 'BYTES_PER_ELEMENT') && Predicate.isNumber(source.BYTES_PER_ELEMENT)
 					? source.BYTES_PER_ELEMENT
 					: 1
-			this.uploads(Predicate.isUndefined(size) ? source.byteLength - (from ?? 0) * unit : size * unit, () => {
-				writeBuffer(buffer, offset, source, from, size)
+			this.uploads(Predicate.isUndefined(size) ? source.byteLength - from * unit : size * unit, () => {
+				writeBuffer(buffer, offset, source, ...span)
 			})
 		}
 		this.device.queue.writeTexture = (destination, source, layout, size) => {
@@ -151,15 +145,17 @@ export class Meter {
 	}
 
 	// Its bytes are given back once, however often it is destroyed.
-	private hold(made: GPUBuffer | GPUTexture, bytes: number, gone: () => void) {
-		const name = Record.has(this.held, made.label) ? made.label : 'other'
-		this.held[name] = (this.held[name] ?? 0) + bytes
+	private hold(made: GPUBuffer | GPUTexture, bytes: number) {
+		const name = Record.has(this.held, made.label) ? made.label : Held.Other
+		const count = (by: number) => {
+			this.held[name] = (this.held[name] ?? 0) + by
+		}
+		count(bytes)
 		const destroy = made.destroy.bind(made)
 		const kept = MutableRef.make(true)
 		return () => {
 			if (!MutableRef.getAndSet(kept, false)) return
-			this.held[name] = (this.held[name] ?? 0) - bytes
-			gone()
+			count(-bytes)
 			destroy()
 		}
 	}
@@ -175,14 +171,14 @@ export class Meter {
 	pass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor) {
 		const pass = encoder.beginRenderPass(descriptor)
 		const draw = pass.draw.bind(pass)
-		pass.draw = (corners, instances = 1, corner = 0, first = 0) => {
+		pass.draw = (corners, instances = 1, ...from) => {
 			this.draws(corners, instances)
-			draw(corners, instances, corner, first)
+			draw(corners, instances, ...from)
 		}
 		const drawIndexed = pass.drawIndexed.bind(pass)
-		pass.drawIndexed = (corners, instances = 1, corner = 0, base = 0, first = 0) => {
+		pass.drawIndexed = (corners, instances = 1, ...from) => {
 			this.draws(corners, instances)
-			drawIndexed(corners, instances, corner, base, first)
+			drawIndexed(corners, instances, ...from)
 		}
 		// Indirect counts stay on the GPU. Report their draws and input candidates,
 		// not a guessed vertex or survivor count.
@@ -207,16 +203,6 @@ export class Meter {
 
 	add(count: number, by: number) {
 		this.now[count] = f64(this.now, count) + by
-	}
-
-	// Tiles of land that are in reach, and buffers waiting for the next one.
-	keeps(tiles: {readonly live: number; readonly spare: number}) {
-		this.tiles = tiles
-	}
-
-	// What passed since the last mark was this step.
-	mark(step: number) {
-		this.watch.mark(step)
 	}
 
 	// The picture is drawn. What is counted from now on belongs to the next one.
@@ -256,6 +242,6 @@ export class Meter {
 			this.sums.set(NOTHING)
 			this.peaks.set(NOTHING)
 		}
-		return {...told, ...this.memory, 'tiles.live': this.tiles.live, 'tiles.spare': this.tiles.spare}
+		return {...told, ...this.memory}
 	}
 }

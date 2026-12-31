@@ -1,175 +1,190 @@
-import {Array, HashSet, MutableHashMap, Option, pipe} from 'effect'
+// What a body does that goes on sounding: a blow on its way, and paper that tears and burns. It moves with the body and
+// stays loud from afar. Stopped, it is silent.
+import {Array, Function, HashSet, MutableHashMap, Option, Predicate} from 'effect'
 
-import type {Ear} from './fight.ts'
-import {slewParam, stopSource} from './lifecycle.ts'
-import type {VoiceTracker} from './lifecycle.ts'
-import type {SoundKind} from './synth.ts'
+import type {Bank} from './bank.ts'
+import {coming} from './ear.ts'
+import {Voice} from './lifecycle.ts'
+import type {Out} from './lifecycle.ts'
+import type {Voice as BodyVoice, Rips, SayOptions} from './voices.ts'
 
-// A blow that is on its way: it moves with him and stays loud from afar.
-// From outside the picture it is plainly on one side. Stopped, it is silent.
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Act} from '#rules/act.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 
-type Voice = {
+// Seconds between two looks at where somebody is.
+const BEAT = 0.033
+
+type Heard = {readonly at: Standing['at']; readonly say: SayOptions}
+
+class Blow {
 	at: number
-	readonly gain: GainNode
-	gainValue: number
 	readonly move: string
-	readonly pan: StereoPannerNode
-	panValue: number
-	readonly release: () => void
-	readonly src: AudioBufferSourceNode
+	over = false
 	readonly till: number
-}
-export type Out = {
-	readonly audio: AudioContext
-	readonly ear: Ear
-	readonly to: AudioNode
-	readonly tracker: VoiceTracker
-}
+	readonly voice: Voice
 
-// What it was doing in the last picture, and whether its fall has been heard.
-class Told {
-	after = 0
-	before = ''
-	out = true
-}
-
-export function placed(at: Standing['at'], ear: Ear) {
-	const dx = at.x - ear.ex
-	const dz = at.z - ear.ez
-	const distance = Math.hypot(dx, at.y - ear.ey, dz)
-	const side = dx * ear.rx + dz * ear.rz
-	const pan = clamp(side / larger(1.8, distance * 0.72), -0.85, 0.85)
-	const sign = side < 0 ? -1 : 1
-	return {
-		gain: larger(0.8, 1 / (1 + larger(0, distance - 2.4) * 0.13)),
-		pan: dx * ear.rz - dz * ear.rx < Math.abs(side) * 1.1 ? sign * larger(Math.abs(pan), 0.7) : pan
-	}
-}
-
-export class Comings {
-	private readonly voices = MutableHashMap.empty<Fighter, Voice>()
-	private readonly told = new WeakMap<Fighter, Told>()
-
-	clear() {
-		MutableHashMap.forEach(this.voices, voice => {
-			stopSource(voice.src)
-			voice.release()
-		})
-		MutableHashMap.clear(this.voices)
-	}
-
-	private hush(body: Fighter, voice: Voice, now: number) {
-		MutableHashMap.remove(this.voices, body)
-		slewParam(voice.gain.gain, 0, now, 0.014)
-		stopSource(voice.src, {onError: voice.release, when: now + 0.08})
-	}
-
-	// Once a picture. Gives the bodies that met the ground since the last one.
-	follow(standing: readonly Standing[], out: Out, buffer: (kind: SoundKind) => Option.Option<AudioBuffer>) {
-		const foes = Array.filter(standing, one => one.body.kind.foe)
-		if (Array.isReadonlyArrayEmpty(foes) && MutableHashMap.isEmpty(this.voices)) return Array.empty<Standing>()
-		if (!MutableHashMap.isEmpty(this.voices)) {
-			const here = HashSet.fromIterable(Array.map(foes, one => one.body))
-			const now: number = out.audio.currentTime
-			MutableHashMap.forEach(this.voices, (voice, body) => {
-				if (!HashSet.has(here, body) || voice.move !== body.act.name || now > voice.till) this.hush(body, voice, now)
-			})
-		}
-		return Array.filter(foes, one => this.listen(one, out, buffer))
-	}
-
-	private listen(one: Standing, out: Out, buffer: (kind: SoundKind) => Option.Option<AudioBuffer>) {
+	constructor(one: Standing, out: Out, sample: AudioBuffer, most: number) {
 		const act: Act = one.body.act
-		const lead = Option.fromUndefinedOr(act.on ? ROSTER[one.body.kind.name].voice.leads[act.name] : undefined)
-		const told = this.told.get(one.body) ?? new Told()
-		this.told.set(one.body, told)
-		if (act.t < 0.3 && (act.name !== told.before || act.t < told.after - 0.3)) {
+		const left = act.def.touch > 0 ? (act.def.touch - act.t) / larger(0.1, act.rate) : most
+		const long = larger(0.25, smaller(most, left))
+		const place = coming(out.ear, one.at)
+		this.at = out.audio.currentTime
+		this.move = act.name
+		this.till = this.at + long + 0.1
+		this.voice = new Voice(
+			out,
+			[sample],
+			{gain: place.gain, pan: Option.some(place.pan), rate: clamp(sample.duration / long, 0.7, 1.4)},
+			() => {
+				this.over = true
+			}
+		)
+	}
+
+	follow(at: Standing['at'], out: Out, now: number) {
+		if (now - this.at < BEAT) return
+		this.at = now
+		const place = coming(out.ear, at)
+		this.voice.turn(place.pan, now, 0.03, 0.01)
+		this.voice.loud(place.gain, now, 0.03, 0.01)
+	}
+}
+
+// The paper gives way as fast as the tear grows, and the fire is as loud as it is wide.
+class Tear {
+	private at: number
+	private readonly fire: Voice
+	private open = false
+	private readonly paper: Voice
+	private rip = 0
+
+	constructor(paper: AudioBuffer, fire: AudioBuffer, out: Out) {
+		const silent = {gain: 0, loop: true, pan: Option.some(0), rate: 1}
+		this.at = out.audio.currentTime
+		this.paper = new Voice(out, [paper], silent, Function.constVoid)
+		this.fire = new Voice(out, [fire], silent, Function.constVoid)
+	}
+
+	// Whether the last fibre has just gone.
+	follow(one: Standing, out: Out, now: number) {
+		const rip: number = one.body.tear.rip
+		const since = now - this.at
+		if (since >= BEAT) {
+			const place = coming(out.ear, one.at)
+			this.paper.loud(clamp((rip - this.rip) / since / 1.8) * 0.85 * place.gain, now, 0.02, 0.004)
+			this.fire.loud(rip * rip * 0.6 * place.gain, now, 0.03, 0.004)
+			for (const voice of [this.paper, this.fire]) voice.turn(place.pan, now, 0.04, 0.01)
+			this.rip = rip
+			this.at = now
+		}
+		const opened = rip > 0.97 && !this.open
+		this.open = rip >= 0.5 && (this.open || opened)
+		return opened
+	}
+
+	stop(now: number) {
+		for (const voice of [this.paper, this.fire]) voice.hush(now, 0.03, 0.3)
+	}
+}
+
+// One body: what it was doing in the last picture, and whether its fall has been heard.
+class Sounding {
+	private after = 0
+	private before = ''
+	private blow = Option.none<Blow>()
+	private out = true
+	private tear = Option.none<Tear>()
+
+	quiet(now: number, keeps: (blow: Blow) => boolean = Function.constFalse) {
+		this.blow = Option.filter(this.blow, blow => {
+			if (blow.over) return false
+			if (keeps(blow)) return true
+			blow.voice.hush(now, 0.014, 0.08)
+			return false
+		})
+	}
+
+	// Whether the last fibre of its paper has just gone.
+	rips(one: Standing, how: Rips, out: Out, bank: Bank) {
+		const now: number = out.audio.currentTime
+		if (one.body.tear.rip < 0.02) {
+			this.mends(now)
+			return false
+		}
+		if (Option.isNone(this.tear) && out.tracker.room(2)) {
+			this.tear = Option.zipWith(bank.next(how.paper), bank.next(how.fire), (paper, fire) => new Tear(paper, fire, out))
+		}
+		return Option.exists(this.tear, tear => tear.follow(one, out, now))
+	}
+
+	mends(now: number) {
+		Option.map(this.tear, tear => {
+			tear.stop(now)
+		})
+		this.tear = Option.none()
+	}
+
+	acts(one: Standing, leads: BodyVoice['leads'], out: Out, bank: Bank) {
+		const act: Act = one.body.act
+		const now: number = out.audio.currentTime
+		const lead = Option.fromUndefinedOr(act.on ? leads[act.name] : undefined)
+		this.quiet(now, blow => blow.move === act.name && now <= blow.till)
+		if (act.t < 0.3 && (act.name !== this.before || act.t < this.after - 0.3)) {
 			Option.map(lead, item => {
-				Option.map(buffer(item.kind), sample => {
-					this.begin(one, out, {most: item.most, sample})
-				})
+				const sample = Option.getOrUndefined(bank.next(item.kind))
+				if (Predicate.isUndefined(sample) || !out.tracker.room(1)) return
+				// The same blow begun anew.
+				this.quiet(now)
+				this.blow = Option.some(new Blow(one, out, sample, item.most))
 			})
 		}
-		pipe(
-			this.voices,
-			MutableHashMap.get(one.body),
-			Option.map(voice => {
-				const now: number = out.audio.currentTime
-				if (now - voice.at < 0.033) return
-				const place = placed(one.at, out.ear)
-				const next = voice
-				next.at = now
-				if (Math.abs(place.pan - next.panValue) >= 0.01) {
-					next.panValue = place.pan
-					slewParam(next.pan.pan, place.pan, now, 0.03)
-				}
-				if (Math.abs(place.gain - next.gainValue) >= 0.01) {
-					next.gainValue = place.gain
-					slewParam(next.gain.gain, place.gain, now, 0.03)
-				}
-			})
-		)
-		told.before = act.name
-		told.after = act.t
-		const met = one.body.dead && !told.out && Option.exists(lead, item => act.t >= item.most)
-		told.out = one.body.dead && (told.out || met)
+		Option.map(this.blow, blow => {
+			blow.follow(one.at, out, now)
+		})
+		this.before = act.name
+		this.after = act.t
+		const met = one.body.dead && !this.out && act.t >= act.def.ends
+		this.out = one.body.dead && (this.out || met)
 		return met
 	}
+}
 
-	private begin(one: Standing, out: Out, what: {readonly most: number; readonly sample: AudioBuffer}) {
-		if (!out.tracker.room(1)) return
-		// The same blow begun anew.
-		pipe(
-			this.voices,
-			MutableHashMap.get(one.body),
-			Option.map(voice => {
-				this.hush(one.body, voice, out.audio.currentTime)
+export class Bodies {
+	private readonly all = MutableHashMap.empty<Fighter, Sounding>()
+
+	// Once a picture. Gives what is heard at once: a sheet that has just torn open, a light that met the ground.
+	follow(standing: readonly Standing[], out: Out, bank: Bank) {
+		const foes = Array.filter(standing, one => one.body.kind.foe)
+		const now: number = out.audio.currentTime
+		const here = HashSet.fromIterable(Array.map(foes, one => one.body))
+		MutableHashMap.forEach(this.all, (sounding, body) => {
+			if (HashSet.has(here, body)) return
+			sounding.quiet(now)
+			sounding.mends(now)
+			MutableHashMap.remove(this.all, body)
+		})
+		const opened = Array.flatMap(foes, one =>
+			Option.match(ROSTER[one.body.kind.name].voice.rips, {
+				onNone: () => Array.empty<Heard>(),
+				onSome: how => (this.of(one.body).rips(one, how, out, bank) ? [{at: one.at, say: {kind: how.opens}}] : [])
 			})
 		)
-		const act: Act = one.body.act
-		const left = act.def.touch > 0 ? (act.def.touch - act.t) / larger(0.1, act.rate) : what.most
-		const long = larger(0.25, smaller(what.most, left))
-		const src = out.audio.createBufferSource()
-		const gain = out.audio.createGain()
-		const pan = out.audio.createStereoPanner()
-		const place = placed(one.at, out.ear)
-		src.buffer = what.sample
-		src.playbackRate.value = clamp(what.sample.duration / long, 0.7, 1.4)
-		gain.gain.value = place.gain
-		pan.pan.value = place.pan
-		src.connect(gain)
-		gain.connect(pan)
-		pan.connect(out.to)
-		const till = out.audio.currentTime + long + 0.1
-		const release = out.tracker.track(src, [src, gain, pan], {
-			onDone: () => {
-				if (
-					pipe(
-						this.voices,
-						MutableHashMap.get(one.body),
-						Option.exists(active => active.src === src)
-					)
-				) {
-					MutableHashMap.remove(this.voices, one.body)
-				}
-			}
+		const met = Array.flatMap(foes, one => {
+			const voice: BodyVoice = ROSTER[one.body.kind.name].voice
+			if (!this.of(one.body).acts(one, voice.leads, out, bank)) return Array.empty<Heard>()
+			return Array.map(Option.toArray(voice.out), kind => ({at: one.at, say: {kind, over: true, power: 1.1}}))
 		})
-		src.start(out.audio.currentTime)
-		MutableHashMap.set(this.voices, one.body, {
-			at: out.audio.currentTime,
-			gain,
-			gainValue: place.gain,
-			move: act.name,
-			pan,
-			panValue: place.pan,
-			release,
-			src,
-			till
-		})
+		return [...opened, ...met]
+	}
+
+	private of(body: Fighter) {
+		const known = Option.getOrUndefined(MutableHashMap.get(this.all, body))
+		if (Predicate.isNotUndefined(known)) return known
+		const sounding = new Sounding()
+		MutableHashMap.set(this.all, body, sounding)
+		return sounding
 	}
 }

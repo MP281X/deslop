@@ -20,33 +20,13 @@ function circle(raw: number, offset: number) {
 	const q = turned - 4 * Math.floor(turned / 4)
 	const a = x - n * 1.5707963267341256 - n * 6.077100506506192e-11
 	const t = a * a
-	const v =
-		q % 2 === 0
-			? a *
-				(1 +
-					t *
-						(-1 / 6 +
-							t *
-								(1 / 120 +
-									t *
-										(-1 / 5040 +
-											t *
-												(1 / 362_880 +
-													t *
-														(-1 / 39_916_800 +
-															t * (1 / 6_227_020_800 + t * (-1 / 1_307_674_368_000 + t / 355_687_428_096_000))))))))
-			: 1 +
-				t *
-					(-1 / 2 +
-						t *
-							(1 / 24 +
-								t *
-									(-1 / 720 +
-										t *
-											(1 / 40_320 +
-												t *
-													(-1 / 3_628_800 +
-														t * (1 / 479_001_600 + t * (-1 / 87_178_291_200 + t / 20_922_789_888_000)))))))
+	if (q % 2 === 0) {
+		const far = -1 / 39_916_800 + t * (1 / 6_227_020_800 + t * (-1 / 1_307_674_368_000 + t / 355_687_428_096_000))
+		const v = a * (1 + t * (-1 / 6 + t * (1 / 120 + t * (-1 / 5040 + t * (1 / 362_880 + t * far)))))
+		return q < 2 ? v : -v
+	}
+	const far = -1 / 3_628_800 + t * (1 / 479_001_600 + t * (-1 / 87_178_291_200 + t / 20_922_789_888_000))
+	const v = 1 + t * (-1 / 2 + t * (1 / 24 + t * (-1 / 720 + t * (1 / 40_320 + t * far))))
 	return q < 2 ? v : -v
 }
 
@@ -63,12 +43,8 @@ export function exactTan(x: number) {
 }
 
 function oddSeries19(t: number) {
-	return (
-		1 +
-		t *
-			(1 / 3 +
-				t * (1 / 5 + t * (1 / 7 + t * (1 / 9 + t * (1 / 11 + t * (1 / 13 + t * (1 / 15 + t * (1 / 17 + t / 19))))))))
-	)
+	const far = 1 / 11 + t * (1 / 13 + t * (1 / 15 + t * (1 / 17 + t / 19)))
+	return 1 + t * (1 / 3 + t * (1 / 5 + t * (1 / 7 + t * (1 / 9 + t * far))))
 }
 
 function atanFold(r: number) {
@@ -76,21 +52,21 @@ function atanFold(r: number) {
 	const u = fold ? Number.decrement(r) / Number.increment(r) : r
 	const t = -u * u
 	const lo = oddSeries19(t)
-	const hi =
-		1 / 21 +
-		t *
-			(1 / 23 +
-				t * (1 / 25 + t * (1 / 27 + t * (1 / 29 + t * (1 / 31 + t * (1 / 33 + t * (1 / 35 + t * (1 / 37 + t / 39))))))))
+	const far = 1 / 31 + t * (1 / 33 + t * (1 / 35 + t * (1 / 37 + t / 39)))
+	const hi = 1 / 21 + t * (1 / 23 + t * (1 / 25 + t * (1 / 27 + t * (1 / 29 + t * far))))
 	const t2 = t * t
 	const t4 = t2 * t2
 	return (fold ? QUARTER : 0) + u * (lo + t4 * t4 * t2 * hi)
 }
 
+// On the axis the signs of the zeros count.
+function alongAxis(y: number, x: number) {
+	if (x < 0 || 1 / x === -Infinity) return 1 / y < 0 ? -Math.PI : Math.PI
+	return x <= Infinity ? y : 0 / 0
+}
+
 export function exactAtan2(y: number, x: number) {
-	if (y === 0) {
-		if (x < 0 || 1 / x === -Infinity) return 1 / y < 0 ? -Math.PI : Math.PI
-		return x <= Infinity ? y : 0 / 0
-	}
+	if (y === 0) return alongAxis(y, x)
 	const a = Math.abs(x)
 	const b = Math.abs(y)
 	const acute = b > a ? HALF - atanFold(a / b) : atanFold(b / a)
@@ -118,29 +94,11 @@ export function exactExp(x: number) {
 	if (x < -745.1332191019411) return 0
 	const k = Number.round(x * Math.LOG2E, 0)
 	const r = x - k * 0.6931471803691238 - k * 1.9082149292705877e-10
-	const v =
-		1 +
-		r *
-			(1 +
-				r *
-					(1 / 2 +
-						r *
-							(1 / 6 +
-								r *
-									(1 / 24 +
-										r *
-											(1 / 120 +
-												r *
-													(1 / 720 +
-														r *
-															(1 / 5040 +
-																r *
-																	(1 / 40_320 +
-																		r *
-																			(1 / 362_880 +
-																				r *
-																					(1 / 3_628_800 +
-																						r * (1 / 39_916_800 + r * (1 / 479_001_600 + r / 6_227_020_800))))))))))))
+	const far =
+		1 / 40_320 +
+		r * (1 / 362_880 + r * (1 / 3_628_800 + r * (1 / 39_916_800 + r * (1 / 479_001_600 + r / 6_227_020_800))))
+	const near = 1 / 6 + r * (1 / 24 + r * (1 / 120 + r * (1 / 720 + r * (1 / 5040 + r * far))))
+	const v = 1 + r * (1 + r * (1 / 2 + r * near))
 	if (k < -1022) return v * scalePow2(k + 54) * scalePow2(-54)
 	return k > 1023 ? v * 2 * scalePow2(1023) : v * scalePow2(k)
 }
@@ -165,16 +123,14 @@ export function exactLog(raw: number) {
 
 export function exactPow(base: number, exp: number) {
 	if (exp === 0) return 1
-	if (Math.floor(exp) === exp && Math.abs(exp) < 2_147_483_648) {
-		const acc = MutableRef.make(1)
-		const factor = MutableRef.make(base)
-		const n = MutableRef.make(Math.abs(exp))
-		while (n.current > 0) {
-			if (n.current % 2 === 1) acc.current *= factor.current
-			factor.current *= factor.current
-			n.current = Math.floor(n.current / 2)
-		}
-		return exp < 0 ? 1 / acc.current : acc.current
+	if (Math.floor(exp) !== exp || Math.abs(exp) >= 2_147_483_648) return exactExp(exp * exactLog(base))
+	const acc = MutableRef.make(1)
+	const factor = MutableRef.make(base)
+	const n = MutableRef.make(Math.abs(exp))
+	while (n.current > 0) {
+		if (n.current % 2 === 1) acc.current *= factor.current
+		factor.current *= factor.current
+		n.current = Math.floor(n.current / 2)
 	}
-	return exactExp(exp * exactLog(base))
+	return exp < 0 ? 1 / acc.current : acc.current
 }

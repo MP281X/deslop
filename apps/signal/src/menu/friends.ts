@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Predicate, String} from 'effect'
+import {Array, Effect, Number, Option, Predicate, String, Struct} from 'effect'
 
 import {makeButton, position} from './controls.ts'
 import type {Rect} from './controls.ts'
@@ -18,10 +18,10 @@ const ROW = 52
 
 export type Visits = {readonly roster: () => Option.Option<Roster>; readonly run: (effect: Effect.Effect<void>) => void}
 
-function caption(pen: Pen, text: string, rect: Rect, colour = INK, scale = 2.2) {
+function caption(pen: Pen, text: string, rect: Rect, look: {readonly colour?: string; readonly scale?: number} = {}) {
 	const [x, y, w, h] = rect
-	const unit = smaller(scale, (w - 14) / textWidth(text, 1))
-	pen.write(text, x + (w - textWidth(text, unit)) / 2, y + h / 2 - 3 * unit, {colour, unit, width: WEIGHT.letter})
+	const unit = smaller(look.scale ?? 2.2, (w - 14) / textWidth(text, 1))
+	pen.write(text, x + w / 2, y + h / 2 - 3 * unit, {along: 0.5, colour: look.colour ?? INK, unit, width: WEIGHT.letter})
 }
 
 export class Friends {
@@ -62,10 +62,24 @@ export class Friends {
 		}
 	}
 
+	// The row he picked may have left, or all may have while the line was cut.
+	private keep(meets: {readonly same: boolean}) {
+		Option.map(this.selected, selected => {
+			if (!meets.same) {
+				this.message = 'DISCONNECTED'
+				this.pending = false
+			}
+			if (!meets.same || this.pending) return
+			const row = Array.findFirst(this.rows, one => one.visitor.visit === selected.visit)
+			if (Option.isNone(row)) this.message = 'FRIEND LEFT'
+			else this.selected = Option.map(row, Struct.get('visitor'))
+		})
+	}
+
 	sync() {
 		const roster = this.link.roster()
 		if (roster === this.roster) return
-		const reconnected = Option.getOrUndefined(roster)?.meet !== Option.getOrUndefined(this.roster)?.meet
+		const meet = Option.map(this.roster, Struct.get('meet'))
 		this.roster = roster
 		// A pressed row must never turn into the next arrival under the thumb.
 		for (const row of this.rows) row.button.remove()
@@ -78,15 +92,7 @@ export class Friends {
 			this.list.append(button)
 			return {button, visitor}
 		})
-		const selected = Option.getOrUndefined(this.selected)
-		if (Predicate.isNotUndefined(selected) && reconnected) {
-			this.message = 'DISCONNECTED'
-			this.pending = false
-		} else if (Predicate.isNotUndefined(selected) && !this.pending) {
-			const current = Option.getOrUndefined(Array.findFirst(this.rows, row => row.visitor.visit === selected.visit))
-			if (Predicate.isNotUndefined(current)) this.selected = Option.some(current.visitor)
-			else this.message = 'FRIEND LEFT'
-		}
+		this.keep({same: Option.getOrUndefined(roster)?.meet === Option.getOrUndefined(meet)})
 		this.draw()
 	}
 
@@ -121,24 +127,26 @@ export class Friends {
 		)
 	}
 
+	private title() {
+		if (this.pending) return 'TRAVELLING'
+		return String.isNonEmpty(this.message) ? this.message : 'TELEPORT TO'
+	}
+
 	private confirm(pen: Pen, visitor: LobbyVisitor, area: Rect) {
 		const [x, y, w, h] = area
-		const warning = String.isNonEmpty(this.message)
-		const verb = this.pending ? 'TRAVELLING' : 'TELEPORT TO'
-		caption(pen, warning ? this.message : verb, [x, y, w, (h - ROW) / 2], warning ? RED : INK, 1.9)
-		caption(pen, visitor.name, [x, y + (h - ROW) / 2, w, (h - ROW) / 2], INK, 2.8)
+		const half = (h - ROW) / 2
 		const actions: Rect = [x, y + h - ROW, w, ROW]
-		if (!this.pending) {
-			const back = warning ? actions : cell(actions, 2, 0)
-			position(this.cancel, back)
-			this.cancel.ariaLabel = warning ? 'Back' : 'Cancel'
-			caption(pen, warning ? 'BACK' : 'CANCEL', back)
-		}
-		if (!warning && !this.pending) {
-			const go = cell(actions, 2, 1)
-			position(this.travel, go)
-			caption(pen, 'TELEPORT', go, RED)
-		}
+		const warning = String.isNonEmpty(this.message)
+		caption(pen, this.title(), [x, y, w, half], {colour: warning ? RED : INK, scale: 1.9})
+		caption(pen, visitor.name, [x, y + half, w, half], {scale: 2.8})
+		if (this.pending) return
+		const back = warning ? actions : cell(actions, 2, 0)
+		position(this.cancel, back)
+		this.cancel.ariaLabel = warning ? 'Back' : 'Cancel'
+		caption(pen, warning ? 'BACK' : 'CANCEL', back)
+		if (warning) return
+		position(this.travel, cell(actions, 2, 1))
+		caption(pen, 'TELEPORT', cell(actions, 2, 1), {colour: RED})
 	}
 
 	private page(pen: Pen, plan: Plan) {
@@ -159,7 +167,7 @@ export class Friends {
 			return
 		}
 		const heading = smaller(44, h - ROW)
-		caption(pen, 'TELEPORT TO', [x, y, w, heading], INK, 1.9)
+		caption(pen, 'TELEPORT TO', [x, y, w, heading], {scale: 1.9})
 		position(this.list, [x, y + heading, w, h - heading])
 		const columns = this.rows.length > 4 ? 2 : 1
 		const height = Math.ceil(this.rows.length / columns) * ROW

@@ -1,243 +1,210 @@
 // The Gateway-admin tab drives the same lobby as the other players.
-import {Array, Effect, MutableHashMap, Option, Predicate, Record, Tuple, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, Option, Predicate} from 'effect'
 import type {MutableRef} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 
-import type {FriendsSession} from './play.ts'
+import type {Friends} from './friends.ts'
+import {LATER, Retries, takeTurn} from './retries.ts'
+import type {World} from './running.ts'
+import type {Watch} from './watch.ts'
 
 import {Bench} from '#dev/bench.ts'
 import type {Result} from '#dev/bench.ts'
-import type {DevTab} from '#dev/pages.ts'
 import type {Shapes} from '#dev/shapes.ts'
 import type {Edges} from '#hands/glass.ts'
+import {Lens} from '#hands/lens.ts'
 import {AdminAction} from '#lobby/contract.ts'
-import type {AdminSheetHost} from '#menu/sheet.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
 import type {Engine, RenderStateOptions} from '#render/engine.ts'
-import {ENEMY_KINDS} from '#rules/body.ts'
-import type {EnemyName} from '#rules/body.ts'
+import type {EnemyName} from '#rules/kinds.ts'
 import type {Land} from '#rules/land.ts'
 import type {Manner} from '#rules/mind.ts'
 import {CLEAR} from '#rules/weather.ts'
 import type {SkyKind} from '#rules/weather.ts'
 
-type AdminUi = {readonly dev: DevTab; readonly shapes: Shapes}
-export type DoorContext = {
+export type DoorOptions = {
 	readonly engine: Engine
-	readonly face: (yaw: number) => void
+	readonly friends: MutableRef.MutableRef<Option.Option<Friends>>
 	readonly land: Land
-	readonly measured: (results: readonly Result[]) => void
-	readonly release: () => void
+	// Loads the page anew if the server has another version by now.
+	readonly renew: Effect.Effect<void, never, HttpClient.HttpClient>
 	readonly run: (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void
-	readonly sheet: AdminSheetHost
+	readonly watch: Watch
+	readonly world: World
 }
 
 export class Door {
-	private readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
-	private ui = Option.none<AdminUi>()
-	private loadingUi = false
+	private readonly on: DoorOptions
+	// While he may, and once it has come.
+	private drawn = Option.none<Shapes>()
+	private asked = false
+	private readonly retries = new Retries(LATER)
 	// A drag may deliver hundreds of samples. Every accepted change renews every seat's checkpoint.
 	private readonly changes = MutableHashMap.empty<typeof SkyKind.Type, number>()
 	private sent = -Infinity
-	private ink = false
 	private bench = Option.none<Bench>()
-	private showShapes = false
-	private results: readonly Result[] = []
-	private lastManner: typeof Manner.Type = 'fight'
-	private lastUndying = false
-	private context = Option.none<DoorContext>()
+	// What the tab shows and changes. The last two are the server's, as he last heard them or asked for them.
+	ink = false
+	bared = false
+	results: readonly Result[] = []
+	manner: typeof Manner.Type = 'fight'
+	undying = false
 
-	constructor(friends: MutableRef.MutableRef<Option.Option<FriendsSession>>) {
-		this.friends = friends
-	}
-
-	bind(context: DoorContext) {
-		this.context = Option.some(context)
+	constructor(options: DoorOptions) {
+		this.on = options
 	}
 
 	get line() {
-		return this.friends.current
+		return this.on.friends.current
 	}
 	get benchmark() {
 		return Option.getOrUndefined(this.bench)
 	}
 	get admin() {
-		if (Option.isNone(this.context)) return
-		return Option.getOrUndefined(Option.filter(this.friends.current, session => session.admin()))
+		return Option.getOrUndefined(Option.filter(this.line, session => session.link.admin))
+	}
+	private get phone() {
+		return this.admin?.link.phone ?? Option.none()
+	}
+	get places() {
+		return this.on.land.places
+	}
+	get foes() {
+		return Array.filter(this.admin?.standing() ?? [], one => one.body.kind.foe)
+	}
+	get canSpawn() {
+		return Option.exists(this.phone, at => at.live.canSpawn)
+	}
+	get sky() {
+		return Option.match(this.phone, {onNone: Function.constant(CLEAR), onSome: at => at.live.sky})
+	}
+	get share() {
+		return Option.map(this.bench, bench => bench.share)
 	}
 
-	private currentSnapshot(ctx: DoorContext) {
-		if (Predicate.isNotUndefined(this.admin)) {
-			this.lastManner = this.admin.manner()
-			this.lastUndying = this.admin.undying()
-		}
-		const standing = this.admin?.standing() ?? []
-		const sky = this.admin?.sky() ?? CLEAR
-		return {
-			benchProgress: Option.map(this.bench, bench => bench.share),
-			canSpawn: this.admin?.canSpawn() ?? false,
-			foeCount: this.admin?.foeCount() ?? 0,
-			foeCounts: pipe(
-				ENEMY_KINDS,
-				Array.map(kind =>
-					Tuple.make(
-						kind.name,
-						Array.countBy(standing, one => one.body.kind.foe && one.body.kind.name === kind.name)
+	private mount() {
+		if (this.asked) return
+		this.asked = true
+		this.on.run(
+			Effect.all(
+				{pages: Effect.promise(() => import('#dev/pages.ts')), shapes: Effect.promise(() => import('#dev/shapes.ts'))},
+				{concurrency: 'unbounded'}
+			).pipe(
+				Effect.map(loaded => {
+					this.retries.works()
+					if (Predicate.isUndefined(this.admin) || Option.isSome(this.drawn)) return
+					const shapes = new loaded.shapes.Shapes()
+					this.on.world.sheet.attach(new loaded.pages.DevTab(this))
+					this.drawn = Option.some(shapes)
+				}),
+				Effect.catchCause(cause =>
+					Effect.logWarning('Admin Dev tab failed to load', cause).pipe(
+						Effect.andThen(takeTurn(this.retries, this.on.renew)),
+						Effect.andThen(
+							Effect.sync(() => {
+								this.asked = false
+							})
+						)
 					)
-				),
-				Record.fromEntries
-			),
-			fog: sky.fog,
-			hour: sky.hour,
-			ink: this.ink,
-			manner: this.lastManner,
-			places: ctx.land.places,
-			rain: sky.rain,
-			results: this.results,
-			shapes: this.showShapes,
-			undying: this.lastUndying,
-			wind: sky.wind
-		}
-	}
-
-	private mountAdminUi() {
-		const ctx = Option.getOrUndefined(this.context)
-		if (Option.isSome(this.ui) || this.loadingUi || Predicate.isUndefined(ctx)) return
-		this.loadingUi = true
-		const runBenchmark = this.startBenchmark
-		ctx.run(
-			Effect.gen({self: this}, function* () {
-				const [pagesMod, shapesMod] = yield* Effect.all(
-					[Effect.promise(() => import('#dev/pages.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
-					{concurrency: 'unbounded'}
-				)
-				if (Predicate.isUndefined(this.admin)) return
-				const shapes = new shapesMod.Shapes()
-				const dev = new pagesMod.DevTab(this.currentSnapshot(ctx), {
-					clearEnemies: () => this.admin?.adminAction(AdminAction.cases.Clear.make({})),
-					dismissResults: () => {
-						this.results = []
-					},
-					runBenchmark,
-					setFog: value => {
-						MutableHashMap.set(this.changes, 'fog', value)
-					},
-					setHour: value => {
-						MutableHashMap.set(this.changes, 'hour', value)
-					},
-					setNoDeath: on => {
-						this.lastUndying = on
-						this.admin?.adminAction(AdminAction.cases.NoDeath.make({on}))
-					},
-					setRain: value => {
-						MutableHashMap.set(this.changes, 'rain', value)
-					},
-					setStance: manner => {
-						this.lastManner = manner
-						this.admin?.adminAction(AdminAction.cases.Stance.make({manner}))
-					},
-					setWind: value => {
-						MutableHashMap.set(this.changes, 'wind', value)
-					},
-					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
-					stopBenchmark: () => {
-						this.stopBenchmark()
-					},
-					teleport: place => {
-						this.visit(ctx, place)
-						ctx.sheet.close()
-					},
-					toggleInk: () => {
-						this.ink = !this.ink
-						ctx.sheet.close()
-					},
-					toggleShapes: () => {
-						this.showShapes = !this.showShapes
-						if (!this.showShapes) shapes.clear()
-					}
-				})
-				ctx.sheet.attach(dev)
-				this.ui = Option.some({dev, shapes})
-			}).pipe(
-				Effect.ignoreCause({log: 'Warn', message: 'Admin Dev tab failed to load'}),
-				Effect.ensuring(
-					Effect.sync(() => {
-						this.loadingUi = false
-					})
 				)
 			)
 		)
 	}
 
-	private visit(ctx: DoorContext, place: number) {
-		const spot = ctx.land.places[place]?.spot
-		if (Predicate.isUndefined(spot)) return
-		this.admin?.adminAction(AdminAction.cases.Teleport.make({place}))
-		ctx.face(spot.yaw)
+	clear() {
+		this.admin?.link.sendAdmin(AdminAction.cases.Clear.make({}))
 	}
-	private readonly startBenchmark = () => {
-		const ctx = Option.getOrUndefined(this.context)
-		if (Predicate.isUndefined(ctx) || Predicate.isUndefined(this.admin) || Option.isSome(this.bench)) return
+	spawn(kind: typeof EnemyName.Type) {
+		this.admin?.link.sendAdmin(AdminAction.cases.Spawn.make({kind}))
+	}
+	spare() {
+		this.undying = !this.undying
+		this.admin?.link.sendAdmin(AdminAction.cases.NoDeath.make({on: this.undying}))
+	}
+	stance(manner: typeof Manner.Type) {
+		this.manner = manner
+		this.admin?.link.sendAdmin(AdminAction.cases.Stance.make({manner}))
+	}
+	weather(kind: typeof SkyKind.Type, value: number) {
+		MutableHashMap.set(this.changes, kind, value)
+	}
+	teleport(place: number) {
+		this.visit(place)
+		this.on.world.sheet.close()
+	}
+	toggleInk() {
+		this.ink = !this.ink
+		this.on.world.sheet.close()
+	}
+	toggleShapes() {
+		this.bared = !this.bared
+		if (!this.bared) Option.map(this.drawn, shapes => shapes.clear())
+	}
+
+	private visit(place: number) {
+		const spot = this.places[place]?.spot
+		if (Predicate.isUndefined(spot)) return
+		this.admin?.link.sendAdmin(AdminAction.cases.Teleport.make({place}))
+		this.on.world.camera.face(spot.yaw)
+	}
+	startBenchmark() {
+		if (Predicate.isUndefined(this.admin) || Option.isSome(this.bench)) return
 		this.results = []
-		ctx.release()
-		ctx.sheet.measuring()
+		this.on.world.hands.release()
+		this.on.world.sheet.measures()
 		this.bench = Option.some(
 			new Bench({
 				ends: results => {
 					this.results = results
-					ctx.measured(results)
+					this.on.watch.measured(results)
 					this.stopBenchmark()
 				},
-				fence: () => ctx.engine.fence(),
-				places: ctx.land.places,
-				visit: index => this.visit(ctx, index)
+				fence: () => this.on.engine.fence(),
+				places: this.places,
+				visit: index => this.visit(index)
 			})
 		)
 	}
-	private stopBenchmark() {
+	stopBenchmark() {
 		this.bench = Option.none()
-		Option.map(this.context, ctx => {
-			ctx.release()
-			ctx.sheet.showDev()
-		})
+		this.on.world.hands.release()
+		this.on.world.sheet.showDev()
+	}
+	private sendsWeather(admin: Friends, now: number) {
+		if (now - this.sent < 100 || MutableHashMap.size(this.changes) === 0) return
+		for (const entry of this.changes) {
+			admin.link.sendAdmin(AdminAction.cases.Weather.make({field: entry[0], value: entry[1]}))
+		}
+		MutableHashMap.clear(this.changes)
+		this.sent = now
 	}
 	watch(now: number) {
-		const ctx = Option.getOrUndefined(this.context)
-		if (Predicate.isUndefined(ctx)) return
 		const admin = this.admin
 		if (Predicate.isUndefined(admin)) {
-			if (Option.isSome(this.ui)) this.teardownUi()
+			this.asked = false
+			if (Option.isSome(this.drawn)) this.close()
 			return
 		}
-		if (Option.isNone(this.ui)) this.mountAdminUi()
-		if (now - this.sent >= 100 && MutableHashMap.size(this.changes) > 0) {
-			for (const entry of this.changes) {
-				admin.adminAction(AdminAction.cases.Weather.make({field: entry[0], value: entry[1]}))
-			}
-			MutableHashMap.clear(this.changes)
-			this.sent = now
-		}
-		if (Option.isSome(this.bench) && admin.waitReason() !== 'connected') this.stopBenchmark()
+		this.mount()
+		this.sendsWeather(admin, now)
+		if (Option.isSome(this.bench) && admin.link.waitReason !== 'connected') this.stopBenchmark()
 		this.benchmark?.step(now)
-		Option.map(this.ui, ui => ui.dev.update(this.currentSnapshot(ctx)))
-	}
-	private teardownUi() {
-		this.bench = Option.none()
-		Option.map(this.context, ctx => {
-			ctx.release()
-			ctx.sheet.detach()
+		Option.map(this.phone, at => {
+			this.manner = at.live.m.manner
+			this.undying = Option.exists(at.live.m.fighter(at.slot), me => me.least > 0)
 		})
-		Option.map(this.ui, ui => ui.shapes.remove())
-		this.ui = Option.none()
+	}
+	close() {
+		this.bench = Option.none()
+		this.on.world.hands.release()
+		this.on.world.sheet.detach()
+		Option.map(this.drawn, shapes => shapes.remove())
+		this.drawn = Option.none()
 		MutableHashMap.clear(this.changes)
-		this.showShapes = false
+		this.bared = false
 		this.ink = false
 	}
-	readonly closed = Effect.sync(() => {
-		this.teardownUi()
-		this.context = Option.none()
-	})
 	get gaze() {
 		return Option.map(this.bench, bench => bench.sway)
 	}
@@ -251,12 +218,11 @@ export class Door {
 		return (this.ink ? {flip: true, style: 0} : {}) satisfies RenderStateOptions
 	}
 	shapes(edges: Edges, view: Float32Array<ArrayBuffer>) {
-		if (!this.showShapes) return
-		const ctx = Option.getOrUndefined(this.context)
 		const session = this.admin
-		if (Predicate.isUndefined(ctx) || Predicate.isUndefined(session)) return
-		Option.map(session.player(), player => {
-			Option.map(this.ui, ui => ui.shapes.draw(session, ctx.land, player.me.place, edges, view))
+		if (!this.bared || Predicate.isUndefined(session)) return
+		const lens = new Lens({...edges, corner: 0}, view)
+		Option.map(Option.all({player: session.player(), shapes: this.drawn}), one => {
+			one.shapes.draw(session, this.on.land, one.player.me.place, lens)
 		})
 	}
 }

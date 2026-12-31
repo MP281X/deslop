@@ -1,30 +1,23 @@
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
-import {Array, Number, Schema} from 'effect'
-import type {Option} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 // Shared collision and movement contract for server, browser and camera.
 import type {Country} from './country.ts'
-import type {Vec3} from './math.ts'
+import type {Encounter} from './encounter.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
 
 // First ring index after the fixed landmark slots.
 export const FIELD_RINGS = 32
+// How far every body's middle stays from a wall, whatever its size.
 export const BODY_RADIUS = 0.34
 export const STEP_HEIGHT = 0.35
 
 export type SpawnPoint = {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}
 export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 
-// What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
-export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number; vx: number; vy: number; vz: number}
-
 // Where a hold takes the hook, on the face of something solid, which way that looks, and where whoever throws lands.
 export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
-
-export function ironRing(at: Vec3, to: Vec3): IronRing {
-	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
-}
 
 // The rope bites the side that looks at him, just under the top, never the air above or beside it.
 export function gripOn(solid: Solid | Vec, out: Vec) {
@@ -51,19 +44,10 @@ export function gripOn(solid: Solid | Vec, out: Vec) {
 export type SurfaceKind = typeof SurfaceKind.Type
 export const SurfaceKind = Schema.Literals(['earth', 'sand', 'stone'])
 
-// A place for a fight, and which kind of enemy stands there.
-export type Encounter = {
-	readonly at: SpawnPoint
-	readonly kind: number
-	readonly radius: number
-	readonly sand: boolean
-	// Another stands there as soon as nobody sees the fallen one. Who does not stay leaves it empty for a while.
-	readonly stays: boolean
-}
 export type LandPlace = {readonly name: string; readonly spot: SpawnPoint}
 export type Land = {
-	readonly back: (at: Vec) => boolean
 	readonly country: Option.Option<Country>
+	// The ones placed by hand, each at the index of its key. The country has its own.
 	readonly encounters: readonly Encounter[]
 	// Exposed cliff/bridge wind factor from 0 (sheltered) to 1 (open ridge/bridge).
 	readonly exposure: (x: number, z: number, y: number) => number
@@ -73,20 +57,20 @@ export type Land = {
 	readonly ground: (x: number, z: number) => number
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly places: readonly LandPlace[]
-	// Deterministic rain intensity (0..1) on the shared weather clock.
-	readonly rain: (seconds: number) => number
-	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
+	// How hard it rains (0..1).
+	readonly rain: () => number
 	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
-	// Too smooth to stand on where it is steep.
-	readonly slick: (x: number, z: number, y: number) => boolean
 	readonly start: LandStart
 	// Physical ground material underfoot.
 	readonly surface: (x: number, z: number, y: number) => SurfaceKind
-	readonly sweep: (at: Vec, alt: number) => void
-	readonly tick: (tick: number) => void
 	// The height of the water there, minus infinity where there is none.
 	readonly water: (x: number, z: number) => number
 	// Deterministic wind gust intensity (0..1) on the shared weather clock.
 	readonly wind: (seconds: number) => number
+}
+
+// Whoever keeps the encounter with that key, wherever it was placed.
+export function encounterAt(land: Land, key: number) {
+	return key < land.encounters.length ? land.encounters[key] : Option.getOrUndefined(land.country)?.fight(key)
 }

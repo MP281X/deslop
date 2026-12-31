@@ -1,7 +1,8 @@
 // The door against what stands there: box against box, on the axes of both and across each pair of them. An upright post
 // counts as the box round it. Things that break are no walls to it.
-import {Array} from 'effect'
+import {Array, Tuple} from 'effect'
 
+import {larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
 import type {Quat} from './vector.ts'
 import {Vec} from './vector.ts'
@@ -17,6 +18,23 @@ export type Stand = {
 	readonly above: number
 	readonly place: Vec
 	readonly turn: Quat
+}
+
+// From how far to how far along a line there is a place no further than `wide` from the middle: nowhere if the first is
+// beyond the second.
+function between(at: number, along: number, wide: number) {
+	if (Math.abs(along) < 1e-8) return Math.abs(at) > wide ? Tuple.make(1, 0) : Tuple.make(-Infinity, Infinity)
+	const from = (at - wide) / along
+	const to = (at + wide) / along
+	return Tuple.make(smaller(from, to), larger(from, to))
+}
+
+// The same for a ball and the leaves, on all their axes.
+export function within(at: Vec, along: Vec, radius: number) {
+	const x = between(at.x, along.x, LEAF.x + radius)
+	const y = between(at.y, along.y, LEAF.y + radius)
+	const z = between(at.z, along.z, LEAF.z + radius)
+	return {from: larger(larger(x[0], y[0]), z[0]), to: smaller(smaller(x[1], y[1]), z[1])}
 }
 
 function spread(axes: readonly [Vec, Vec, Vec], half: Vec, along: Vec) {
@@ -48,7 +66,6 @@ export class Barrier {
 		return Array.findFirst(
 			solids,
 			solid =>
-				!solid.prop &&
 				solid.y1 > stand.above &&
 				solid.y1 > this.bottom &&
 				solid.y0 < this.centre.y + high &&

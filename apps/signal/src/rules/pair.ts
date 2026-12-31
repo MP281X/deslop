@@ -1,4 +1,8 @@
 // Two that stand near each other: they keep an arm's length, and never share a place.
+import {Array} from 'effect'
+
+import {MARGIN} from './bounds.ts'
+import type {Bounds} from './bounds.ts'
 import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {larger, smaller} from './math.ts'
@@ -7,21 +11,18 @@ import {Tread} from './tread.ts'
 import {Nearest, Vec} from './vector.ts'
 import {FRIENDS} from './wire.ts'
 
-// Metres between two that fight, when one of them dashes or lies, and between friends.
-const ROOM = 1.15
+// Metres between friends.
 const FRIENDLY = 1
-// Metres the Doorman keeps.
-const WIDE = 1.35
 // Metres within which their bodies may touch.
 const NEAR = 3.3
 
 // A standing friend does not go along for the ride. If both have
 // stopped in the same place, let them find their footing together.
-function yieldTo(body: Fighter, other: Fighter, x: number, z: number, by: number) {
+function yieldTo(body: Fighter, other: Fighter, x: number, z: number) {
 	if (body.alt > 0) return
 	if (body.want.x * x + body.want.z * z < 0) return
 	if (body.rests && !other.rests) return
-	body.apart.put(body.apart.x + x * by, 0, body.apart.z + z * by)
+	body.apart.put(body.apart.x + x, 0, body.apart.z + z)
 }
 
 // Check the combined shove, not the directions of individual friends.
@@ -38,10 +39,21 @@ export function footing(body: Fighter) {
 	}
 }
 
+// Near enough to touch. Friends walk through one of them who is down, to help.
+export function meets(p: Fighter, q: Fighter) {
+	const x = p.place.x - q.place.x
+	const z = p.place.z - q.place.z
+	if (x * x + z * z >= NEAR * NEAR) return false
+	return !((p.dead && p.slot < FRIENDS) || (q.dead && q.slot < FRIENDS))
+}
+
+// Used again for other two in the next step.
 export class Pair {
-	near = false
-	private readonly p: Fighter
-	private readonly q: Fighter
+	private p: Fighter
+	private q: Fighter
+	// How often each had been moved when neither was found in the other.
+	private calmP = -1
+	private calmQ = -1
 
 	private readonly a = new Vec()
 	private readonly b = new Vec()
@@ -66,12 +78,11 @@ export class Pair {
 		return this.p.place.y + this.p.alt - this.q.place.y - this.q.alt
 	}
 
-	// Friends walk through one of them who is down, to help.
-	look() {
-		const x = this.p.place.x - this.q.place.x
-		const z = this.p.place.z - this.q.place.z
-		const lies = (this.p.dead && this.p.slot < FRIENDS) || (this.q.dead && this.q.slot < FRIENDS)
-		this.near = x * x + z * z < NEAR * NEAR && !lies
+	join(p: Fighter, q: Fighter) {
+		this.p = p
+		this.q = q
+		this.calmP = -1
+		this.calmQ = -1
 	}
 
 	// Whoever comes nearer stops there of its own, and what is too near gives way.
@@ -85,10 +96,10 @@ export class Pair {
 			this.keepRoom(x, z, safe)
 		} else if (far < FRIENDLY) {
 			const by = smaller(2.2, (FRIENDLY - far) * 5)
-			const dx = far === 0 ? 1 : x / safe
-			const dz = z / safe
-			yieldTo(this.p, this.q, -dx, -dz, by)
-			yieldTo(this.q, this.p, dx, dz, by)
+			const x1 = (far === 0 ? 1 : x / safe) * by
+			const z1 = (z / safe) * by
+			yieldTo(this.p, this.q, -x1, -z1)
+			yieldTo(this.q, this.p, x1, z1)
 		}
 	}
 
@@ -97,24 +108,13 @@ export class Pair {
 		return this.p.act.soars || this.q.act.soars
 	}
 
-	private get towers() {
-		return this.p.rig.build.weapon.gate || this.q.rig.build.weapon.gate
-	}
-
 	private get tumbles() {
-		return (
-			this.p.act.def.dash ||
-			this.q.act.def.dash ||
-			this.p.dead ||
-			this.q.dead ||
-			this.p.act.def.lying ||
-			this.q.act.def.lying
-		)
+		return Array.some([this.p, this.q], one => one.act.def.dash || one.dead || one.act.def.lying)
 	}
 
 	private keepRoom(x: number, z: number, far: number) {
-		const near = this.tumbles ? 0.8 : ROOM
-		const least = this.towers ? WIDE : near
+		const kept = this.tumbles ? 'tumbles' : 'stands'
+		const least = larger(this.p.rig.build.room[kept], this.q.rig.build.room[kept])
 		if (far >= least || !this.q.firm) return
 		const by = ((least - far) * (this.tumbles ? 14 : 20)) / far
 		const stop = this.tumbles ? 0 : smaller(1, (least - far) / 0.15) / far
@@ -126,14 +126,21 @@ export class Pair {
 
 	// Whoever is in the other is moved out sideways, in the same step.
 	solve(nth: number) {
-		if (!this.rivals || this.covers || !this.p.firm || !this.q.firm) return false
-		const x = this.p.place.x - this.q.place.x
-		const z = this.p.place.z - this.q.place.z
-		if (exactHypot(x, z) > 3) return false
-		if (this.towers && this.treads(nth)) return true
-		this.deep = 0.001
-		this.q.rig.solid()
-		for (const part of this.p.rig.solid()) for (const other of this.q.rig.solids) this.press(part, other)
+		if (this.calmP === this.p.contact.moves && this.calmQ === this.q.contact.moves) return false
+		if (this.parts(nth)) {
+			this.p.contact.stir()
+			this.q.contact.stir()
+			return true
+		}
+		this.calmP = this.p.contact.moves
+		this.calmQ = this.q.contact.moves
+		return false
+	}
+
+	private parts(nth: number) {
+		if (!this.isClose) return false
+		if (this.treads(nth)) return true
+		this.deepest()
 		if (this.deep <= 0.001) return false
 		const share = this.share(nth)
 		this.p.shove(this.x * share, this.z * share, 1)
@@ -141,8 +148,27 @@ export class Pair {
 		return true
 	}
 
+	private get isClose() {
+		if (!this.rivals || this.covers || !this.p.firm || !this.q.firm) return false
+		return exactHypot(this.p.place.x - this.q.place.x, this.p.place.z - this.q.place.z) <= 3
+	}
+
+	private deepest() {
+		this.deep = 0.001
+		const box: Bounds = this.q.contact.outline
+		if (box.apart(this.p.contact.outline, 2 * MARGIN)) return
+		for (const part of this.p.rig.solids) {
+			if (box.holds(part)) this.presses(part)
+		}
+	}
+
+	private presses(part: Part) {
+		for (const other of this.q.rig.solids) this.press(part, other)
+	}
+
 	private treads(nth: number) {
-		return this.q.rig.build.weapon.gate ? this.tread.clear(this.p, this.q, nth) : this.tread.clear(this.q, this.p, nth)
+		if (this.q.rig.build.treads) return this.tread.clear(this.p, this.q, nth)
+		return this.p.rig.build.treads && this.tread.clear(this.q, this.p, nth)
 	}
 
 	// How much of the way out the first of them goes: whoever stands against a wall cannot.
@@ -172,13 +198,14 @@ export class Pair {
 		const safe = length === 0 ? 1 : length
 		const high = Math.sqrt(larger(0, reach * reach - y * y))
 		if (far < 0.03 || x * ox + z * oz < -0.2 * far * safe) {
-			const by = larger(smaller(0.3, high), deep)
-			this.x = (ox / safe) * by
-			this.z = (oz / safe) * by
+			this.lead(ox / safe, oz / safe, larger(smaller(0.3, high), deep))
 		} else {
-			const by = larger(smaller(0.3, high - far), deep)
-			this.x = (x / far) * by
-			this.z = (z / far) * by
+			this.lead(x / far, z / far, larger(smaller(0.3, high - far), deep))
 		}
+	}
+
+	private lead(x: number, z: number, by: number) {
+		this.x = x * by
+		this.z = z * by
 	}
 }

@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Effect, Function, Option, Predicate} from 'effect'
+import {Array, Effect, Function, Option, pipe} from 'effect'
 
 import {SEAL_REVEAL, exploredSeals, layoutSeals, pickClearedSeal} from './seals.ts'
 import {Trail} from './trail.ts'
@@ -12,32 +12,30 @@ describe('atlas shrine seals', () => {
 		'reveals uncleared and cleared shrines only inside explored footprints',
 		Effect.fnUntraced(function* () {
 			const country = new Country(Function.constant(1))
-			const found: {shrine: ReturnType<Country['site']>} = {shrine: undefined}
-			for (const i of Array.range(-12, 12)) {
-				for (const j of Array.range(-12, 12)) {
-					if (Predicate.isUndefined(found.shrine)) {
-						const site = country.map.district(i, j)
-						if (site?.kind === 'shrine') found.shrine = site
-					}
-				}
-			}
-			const shrine = Option.getOrThrow(Option.fromUndefinedOr(found.shrine))
+			const shrine = pipe(
+				Array.range(-12, 12),
+				near => Array.cartesian(near, near),
+				Array.map(at => country.map.districts.of(at[0], at[1])),
+				Array.findFirst(site => site?.kind === 'shrine'),
+				Option.flatMap(Option.fromUndefinedOr),
+				Option.getOrThrow
+			)
 			const trail = new Trail(yield* Effect.abortSignal)
 			const view = {scale: 4, x: shrine.x, z: shrine.z}
 			const viewport = {height: 800, width: 1000}
 
 			// Unexplored shrine stays hidden even if cleared by a friend.
-			assert.deepStrictEqual(exploredSeals(country, trail, view, viewport, [shrine.key]), [])
+			assert.deepStrictEqual(exploredSeals({cleared: [shrine.key], country}, trail, view, viewport), [])
 
 			// Footprint just outside reveal edge keeps the seal hidden.
 			trail.walk({x: shrine.x + SEAL_REVEAL + 6, z: shrine.z})
-			assert.deepStrictEqual(exploredSeals(country, trail, view, viewport, []), [])
+			assert.deepStrictEqual(exploredSeals({cleared: [], country}, trail, view, viewport), [])
 
 			// Footprint within reveal distance shows uncleared, then cleared when its key is present.
 			trail.walk({x: shrine.x + 12, z: shrine.z})
-			const uncleared = exploredSeals(country, trail, view, viewport, [])
+			const uncleared = exploredSeals({cleared: [], country}, trail, view, viewport)
 			assert.isTrue(Array.some(uncleared, seal => seal.key === shrine.key && !seal.cleared))
-			const cleared = exploredSeals(country, trail, view, viewport, [shrine.key])
+			const cleared = exploredSeals({cleared: [shrine.key], country}, trail, view, viewport)
 			assert.isTrue(Array.some(cleared, seal => seal.key === shrine.key && seal.cleared))
 		})
 	)

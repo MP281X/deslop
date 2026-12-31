@@ -1,11 +1,29 @@
-import {Array, Effect, Layer, Number, Struct, pipe, Stream} from 'effect'
-
-import {makeNoiseTextureData} from './palette.ts'
+import {Array, Effect, MutableRef, Number, Struct} from 'effect'
 
 import {forRange} from '#rules/math.ts'
-import {serving} from '#stretch/serving.ts'
+import {serve} from '#stretch/workers.ts'
+import type {Work} from '#stretch/workers.ts'
+
+// Deterministic RGBA8 noise.
+function makeNoiseTextureData(side: number) {
+	const bytes = new Uint8Array(side * side * 4)
+	const state = MutableRef.make(7)
+	forRange(0, bytes.length, index => {
+		const next = Math.trunc(state.current + 0x6d_2b_79_f5)
+		state.current = next
+		// oxlint-disable-next-line eslint/no-bitwise -- Exact Mulberry32 mix.
+		const t0 = Math.imul(next ^ (next >>> 15), 1 | next)
+		// oxlint-disable-next-line eslint/no-bitwise -- Exact Mulberry32 mix.
+		const t1 = (t0 + Math.imul(t0 ^ (t0 >>> 7), 61 | t0)) ^ t0
+		// oxlint-disable-next-line eslint/no-bitwise -- Unsigned byte output.
+		bytes[index] = ((t1 ^ (t1 >>> 14)) >>> 0) % 256
+	})
+	return bytes
+}
 
 export type Levels = readonly [Uint8Array<ArrayBuffer>, ...Uint8Array<ArrayBuffer>[]]
+// A plate, or nothing for the plain grain.
+export type NibWork = Work<ArrayBuffer, Levels>
 
 // The first MiB is the seamless 1024² nib plate: 460 groups of bowed,
 // interrupted strokes. Keep pressure in R, separate from the paper teeth.
@@ -38,14 +56,10 @@ function nib(parcel: ArrayBuffer) {
 	})
 	return levels
 }
-// oxlint-disable-next-line repository/no-import-side-effects -- Worker entry point.
-pipe(
-	serving(Stream.fromEventListener<MessageEvent<ArrayBuffer>>(self, 'message'), parcel =>
-		Effect.sync(() => {
-			const levels = nib(parcel)
-			postMessage(levels, {transfer: Array.map(levels, Struct.get('buffer'))})
-		})
-	),
-	Layer.launch,
-	Effect.runFork
+// oxlint-disable-next-line repository/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
+serve<NibWork>((parcel, answer) =>
+	Effect.sync(() => {
+		const levels = nib(parcel)
+		answer(levels, Array.map(levels, Struct.get('buffer')))
+	})
 )

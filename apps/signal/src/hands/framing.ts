@@ -1,7 +1,7 @@
-import {Vec} from '#rules/vector.ts'
+import {feel} from './feel.ts'
 
-export const RAD = Math.PI / 180
-export const BASE_FOV = 56 * RAD
+import {RAD} from '#rules/math.ts'
+import {Vec} from '#rules/vector.ts'
 
 export function bearing(angle: number) {
 	return Math.atan2(Math.sin(angle), Math.cos(angle))
@@ -17,7 +17,7 @@ export class Framing {
 	yaw = 0
 	pitch = 0
 
-	fov = BASE_FOV
+	fov = feel.camera.fov.rest * RAD
 
 	seen(point: Vec) {
 		const direction = this.direction.difference(this.at, this.eye).unit()

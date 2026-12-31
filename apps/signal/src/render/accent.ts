@@ -1,13 +1,17 @@
 // Hold the displayed contact, never the input, audio or simulation clock.
-import {String} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
-import {NAMES} from '#rules/many.ts'
+import {HERO_KIND, motionOf} from '#rules/kinds.ts'
 import {clamp} from '#rules/math.ts'
+import {FRIENDS} from '#rules/wire.ts'
+
+const HEAVY = {pictures: 3, strength: 0.032} as const
+const PARRY = {pictures: 2, strength: 0.021} as const
 
 export type Contact = {readonly move: number; readonly n: string; readonly source: number; readonly target: number}
 
-export function heavyContact(event: Contact) {
-	return event.n === 'hit' && String.includes(NAMES[event.move] ?? '', 'heavy')
+function heavyContact(event: Contact) {
+	return event.n === 'hit' && event.source < FRIENDS && motionOf(HERO_KIND, event.move).heavy
 }
 
 export class Accent {
@@ -17,7 +21,7 @@ export class Accent {
 	}
 	private at = -Infinity
 	private pictures = 0
-	private strength = 0
+	private held: typeof HEAVY | typeof PARRY = HEAVY
 
 	hold(now: number, interval = 0) {
 		if (this.motion.matches) this.at = -Infinity
@@ -28,14 +32,17 @@ export class Accent {
 
 	punch(events: readonly Contact[], slot: number, now: number) {
 		if (this.motion.matches) return 0
-		for (const event of events) {
-			const parry = event.n === 'parry'
-			if ((event.source === slot || event.target === slot) && (parry || heavyContact(event))) {
+		pipe(
+			events,
+			Array.findLast(
+				event => (event.source === slot || event.target === slot) && (event.n === 'parry' || heavyContact(event))
+			),
+			Option.map(event => {
 				this.at = now
-				this.pictures = parry ? 2 : 3
-				this.strength = parry ? 0.021 : 0.032
-			}
-		}
-		return this.strength * clamp(1 - (now - this.at) / 145) ** 2
+				this.held = event.n === 'parry' ? PARRY : HEAVY
+				this.pictures = this.held.pictures
+			})
+		)
+		return this.held.strength * clamp(1 - (now - this.at) / 145) ** 2
 	}
 }

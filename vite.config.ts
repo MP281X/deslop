@@ -56,11 +56,7 @@ export default defineConfig({
 	lint: {
 		env: {browser: true, builtin: true, node: true},
 		extends: [lint, repository],
-		ignorePatterns: ['**/*.gen.ts', 'agents/**'],
-		overrides: [
-			// Signal still uses the previous limits.
-			{files: ['apps/signal/**'], rules: {'eslint/max-depth': 'error', 'eslint/max-params': ['error', {max: 6}]}}
-		]
+		ignorePatterns: ['**/*.gen.ts', 'agents/**']
 	},
 	run: {
 		tasks: {

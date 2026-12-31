@@ -10,7 +10,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Result,
 	Stream,
 	String,
 	Struct,
@@ -29,13 +28,15 @@ import {makeWorldLobby} from './server.ts'
 
 import {Commands} from '#rules/commands.ts'
 import {Country} from '#rules/country.ts'
-import {PAUSE} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
-import {HOOK_SPEED} from '#rules/hook.ts'
+import {HERO_KIND} from '#rules/kinds.ts'
 import {forRange, larger} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
-import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
+import type {Puppet} from '#rules/puppet.ts'
+import type {Vec} from '#rules/vector.ts'
+import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word, wordOfGesture} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
 // The connection nothing gets through on.
@@ -44,6 +45,8 @@ const STALLED = 2
 const LEAD = 2
 // 150 ms in each direction.
 const DELAY = 18
+// Steps from the start of a dash to the next one's.
+const PAUSE = HERO_KIND.handling.dash.pause * HZ
 const FAR = {dashes: 0, delay: DELAY, late: 0}
 
 type Connection = {
@@ -219,6 +222,15 @@ const ALONE = guest('a', 'home')
 type PeerAsk = {readonly who: number; readonly word: number; readonly x: number; readonly z: number}
 const STILL_ASK: PeerAsk = {who: -1, word: Word.None, x: 0, z: 0}
 
+// One second each: there and back, aside, dashing, jumping, and standing.
+const ROUTE: readonly ((t: number) => PeerAsk)[] = [
+	() => ({...STILL_ASK, z: RUN}),
+	() => ({...STILL_ASK, z: -RUN}),
+	() => ({...STILL_ASK, x: RUN}),
+	t => ({...STILL_ASK, word: t % 45 === 0 ? Word.Dodge : Word.None, z: 1}),
+	t => ({...STILL_ASK, word: t % 50 === 0 ? Word.Jump : Word.None, x: -1})
+]
+
 class JitterPeer {
 	phone: Option.Option<Phone> = Option.none()
 	readonly slot: number
@@ -304,14 +316,8 @@ class JitterPeer {
 
 	step(tick: number) {
 		this.stepWith(tick, t => {
-			if (!this.move) return STILL_ASK
-			const phase = Math.floor(t / HZ) % 6
-			if (phase === 0) return {...STILL_ASK, z: RUN}
-			if (phase === 1) return {...STILL_ASK, z: -RUN}
-			if (phase === 2) return {...STILL_ASK, x: RUN}
-			if (phase === 3) return {...STILL_ASK, word: t % 45 === 0 ? Word.Dodge : Word.None, z: 1}
-			if (phase === 4) return {...STILL_ASK, word: t % 50 === 0 ? Word.Jump : Word.None, x: -1}
-			return STILL_ASK
+			const leg = this.move ? ROUTE[Math.floor(t / HZ) % 6] : undefined
+			return Predicate.isUndefined(leg) ? STILL_ASK : leg(t)
 		})
 	}
 
@@ -334,27 +340,59 @@ class JitterPeer {
 				this.input.steer(this.input.stick)
 				return this.input
 			})
-			if (nextTick % BLOCK === 0) {
-				const pkt = phone.mine.packet(nextTick)
-				this.schedule(
-					() => {
-						this.lobby.hear(this.slot, pkt)
-					},
-					{down: false, gapEnd: this.move ? 2 * HZ + 30 : -1, gapStart: this.move ? 2 * HZ : -1}
-				)
-			}
+			if (nextTick % BLOCK === 0) this.tell(phone.mine.packet(nextTick))
 		}
 		if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
+	}
+
+	private tell(packet: Uint8Array) {
+		this.schedule(
+			() => {
+				this.lobby.hear(this.slot, packet)
+			},
+			{down: false, gapEnd: this.move ? 2 * HZ + 30 : -1, gapStart: this.move ? 2 * HZ : -1}
+		)
+	}
+}
+
+// How evenly somebody else's body goes on a screen, from picture to picture.
+class Smooth {
+	backward = 0
+	freezes = 0
+	maxOvershoot = 0
+	private last = {returned: -Infinity, speed: 0, x: 0, y: 0, z: 0}
+
+	see(viewer: JitterPeer, slot: number) {
+		const puppet = Option.getOrUndefined(Option.flatMap(viewer.phone, phone => phone.puppet(slot)))
+		if (Predicate.isUndefined(puppet) || !puppet.on) return
+		const now = {
+			returned: puppet.body.ground.returned,
+			speed: puppet.speed,
+			x: puppet.at.x,
+			y: puppet.at.y,
+			z: puppet.at.z
+		}
+		if (now.returned === this.last.returned) {
+			this.measure(puppet, now.x - this.last.x, now.y - this.last.y, now.z - this.last.z)
+		}
+		this.last = now
+	}
+
+	private measure(puppet: Puppet, dx: number, dy: number, dz: number) {
+		const dist = Math.hypot(dx, dy, dz)
+		const fastest = larger(larger(puppet.speed, this.last.speed), 0.5)
+		this.maxOvershoot = Number.max(this.maxOvershoot, dist - (fastest * 2) / HZ)
+		if (puppet.speed > 1.5 && dist < 0.001) this.freezes += 1
+		const way: Vec = puppet.body.velocity
+		const flat = Math.hypot(dx, dz)
+		const speed = Math.hypot(way.x, way.z)
+		if (speed > 1.5 && flat > 0.01 && dx * way.x + dz * way.z < -0.6 * flat * speed) this.backward += 1
 	}
 }
 
 type StepTracker = {has: boolean; max: number; prevSpeed: number; prevX: number; prevY: number; prevZ: number}
 
-function trackOvershoot(
-	tracker: StepTracker,
-	pos: {readonly x: number; readonly y: number; readonly z: number},
-	sp: number
-) {
+function trackOvershoot(tracker: StepTracker, pos: Spot, sp: number) {
 	const out = tracker
 	if (out.has) {
 		const d = Math.hypot(pos.x - out.prevX, pos.y - out.prevY, pos.z - out.prevZ)
@@ -365,6 +403,41 @@ function trackOvershoot(
 	out.prevZ = pos.z
 	out.prevSpeed = sp
 	out.has = true
+}
+
+// A page that stands still in the middle of a run, and is asked for a dash as it wakes.
+class Freeze {
+	answeredTick = -1
+	beforeZ = 0
+	minAfterZ = Infinity
+	private rightAfterZ = 0
+	private pressed = false
+	private readonly input = new ActorInput()
+	private readonly start: number
+	private readonly end: number
+	constructor(start: number, end: number) {
+		this.start = start
+		this.end = end
+	}
+
+	steer(tick: number) {
+		this.input.clear()
+		this.input.z = 1
+		if (tick >= this.end && !this.pressed) {
+			this.input.word = Word.Dodge
+			this.pressed = true
+		}
+		this.input.steer(this.input.stick)
+		return this.input
+	}
+
+	see(tick: number, z: number) {
+		if (tick === Number.decrement(this.start)) this.beforeZ = z
+		if (tick === this.end) this.rightAfterZ = z
+		if (tick < this.end || tick >= this.end + HZ) return
+		this.minAfterZ = Number.min(this.minAfterZ, z)
+		if (this.answeredTick < 0 && z > this.rightAfterZ + 0.08) this.answeredTick = tick - this.end
+	}
 }
 
 function measureFreeze(rttMs: number, seconds = 1.5) {
@@ -410,66 +483,49 @@ function measureFreeze(rttMs: number, seconds = 1.5) {
 			}
 		})
 	)
-	const input = new ActorInput()
 	const freezeStart = 2 * HZ
 	const freezeEnd = freezeStart + Number.round(seconds * HZ, 0)
-	const check = {answeredTick: -1, beforeZ: 0, minAfterZ: Infinity, rightAfterZ: 0}
+	const check = new Freeze(freezeStart, freezeEnd)
 	const here = new Dashes()
 	const there = new Dashes()
-	const pressed = {done: false}
-	for (const tick of Array.range(0, Number.decrement(5 * HZ))) {
+	forRange(0, 5 * HZ, tick => {
 		lobby.pulse()
 		there.see(lobby.game, slot)
-		if (tick >= freezeStart && tick < freezeEnd) {
-			// Browser main thread frozen.
-		} else {
-			// The first picture comes before the news that waited.
-			const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
-			state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
-			for (const item of ready) item.run()
-			Option.map(state.phone, phone => {
-				if (tick === Number.decrement(freezeStart)) check.beforeZ = phone.shown[slot]?.path.at.z ?? 0
-				phone.play(
-					{
-						clock: state.lastClock,
-						estimate: tick + oneWay + BLOCK + LEAD,
-						heard: state.heard,
-						woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
-					},
-					() => {
-						input.clear()
-						input.z = 1
-						if (tick >= freezeEnd && !pressed.done) {
-							input.word = Word.Dodge
-							pressed.done = true
+		// Between the two the page's main thread is frozen.
+		if (tick >= freezeStart && tick < freezeEnd) return
+		// The first picture comes before the news that waited.
+		const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
+		state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
+		for (const item of ready) item.run()
+		Option.map(state.phone, phone => {
+			phone.play(
+				{
+					clock: state.lastClock,
+					estimate: tick + oneWay + BLOCK + LEAD,
+					heard: state.heard,
+					woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
+				},
+				() => check.steer(tick),
+				(_step, bytes) => {
+					state.queue = Array.append(state.queue, {
+						at: lobby.clock + oneWay,
+						run: () => {
+							lobby.hear(slot, bytes)
 						}
-						input.steer(input.stick)
-						return input
-					},
-					(_step, bytes) => {
-						state.queue = Array.append(state.queue, {
-							at: lobby.clock + oneWay,
-							run: () => {
-								lobby.hear(slot, bytes)
-							}
-						})
-					}
-				)
-				here.see(phone.live, slot)
-				if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
-				const z = phone.shown[slot]?.path.at.z ?? 0
-				if (tick === freezeEnd) check.rightAfterZ = z
-				if (tick >= freezeEnd && tick < freezeEnd + HZ) {
-					check.minAfterZ = Number.min(check.minAfterZ, z)
-					if (check.answeredTick < 0 && z > check.rightAfterZ + 0.08) check.answeredTick = tick - freezeEnd
+					})
 				}
-			})
-		}
-	}
+			)
+			here.see(phone.live, slot)
+			if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
+			check.see(tick, phone.shown[slot]?.path.at.z ?? 0)
+		})
+	})
 	return {
-		...check,
+		answeredTick: check.answeredTick,
+		beforeZ: check.beforeZ,
 		disconnected: state.disconnected,
 		here: here.steps,
+		minAfterZ: check.minAfterZ,
 		refused: lobby.seats[slot]?.commands.refused ?? -1,
 		there: there.steps
 	}
@@ -502,7 +558,7 @@ function measureHookPull(rttMs: number) {
 				if (shown?.on !== true || Predicate.isUndefined(live)) return
 				const sp =
 					live.act.flies || live.hook.towed
-						? HOOK_SPEED
+						? HERO_KIND.handling.hook.speedMost
 						: Math.hypot(live.velocity.x, live.vy + live.ground.rise, live.velocity.z)
 				trackOvershoot(selfTrack, shown.path.at, sp)
 			})
@@ -538,7 +594,7 @@ function findDistrictSite(country: Country, options: {readonly shrine: boolean})
 	forRange(-12, 13, i => {
 		forRange(-12, 13, j => {
 			if (Predicate.isNotUndefined(found.site)) return
-			const candidate = country.map.district(i, j)
+			const candidate = country.map.districts.of(i, j)
 			if (Predicate.isUndefined(candidate)) return
 			if (options.shrine ? candidate.kind === 'shrine' : candidate.kind !== 'shrine') found.site = candidate
 		})
@@ -703,6 +759,80 @@ describe('one lobby', () => {
 	})
 
 	it.each([
+		{ends: [300, 301, 302], name: 'each heard by itself', words: [Word.Charge, Word.Heavy]},
+		{ends: [299, 302], name: 'heard at once', words: [Word.Charge, Word.Heavy]},
+		{ends: [299, 300, 303], name: 'beside a parry in time', words: [Word.Touch, Word.Parry]},
+		{ends: [300, 303], name: 'of the same kind', words: [Word.Cut, Word.Cut]},
+		{ends: [298, 300, 303], name: 'of three, two of them late', words: [Word.Touch, Word.Charge, Word.Heavy]}
+	])('does what was pressed in the order it was pressed when the first came late: $name', row => {
+		const input = new ActorInput()
+		const mine = new Commands()
+		const heard = new Commands()
+		const first = 302 - row.words.length
+		forRange(270, 304, tick => {
+			input.word = row.words[tick - first] ?? Word.None
+			mine.put(tick, input)
+		})
+		for (const end of row.ends) heard.hear(mine.packet(end), end, 300)
+		const words = Array.map([301, 302, 303, 304], tick => wordOfGesture(heard.asked(tick).gesture))
+		assert.deepStrictEqual(words, Array.take([...row.words, Word.None, Word.None, Word.None], 4))
+	})
+
+	it('goes on with the lock he asked for last when an earlier press was late', () => {
+		const input = new ActorInput()
+		const mine = new Commands()
+		const heard = new Commands()
+		function press(tick: number, word: number, lock: number) {
+			input.word = word
+			input.lock = lock
+			mine.put(tick, input)
+			heard.hear(mine.packet(tick), tick, 300)
+		}
+		press(300, Word.Let, FRIENDS)
+		press(301, Word.None, Number.increment(FRIENDS))
+		heard.carry(302)
+		heard.get(302, input)
+		assert.strictEqual(input.lock, Number.increment(FRIENDS))
+	})
+
+	it('keeps a late press when the line changes, and does what the new one asks after it', () => {
+		const input = new ActorInput()
+		const heard = new Commands()
+		function says(word: number, tick: number) {
+			const mine = new Commands()
+			input.word = word
+			mine.put(tick, input)
+			heard.hear(mine.packet(tick), tick, 300)
+		}
+		says(Word.Charge, 300)
+		says(Word.Heavy, 301)
+		heard.reopen(300)
+		says(Word.Jump, 301)
+		const words = Array.map([301, 302, 303], tick => wordOfGesture(heard.asked(tick).gesture))
+		assert.deepStrictEqual(words, [Word.Charge, Word.Jump, Word.None])
+	})
+
+	it('sends a press with the picture it was made in', () => {
+		const game = new Game(createTestLand())
+		game.start(1)
+		const state = new Float64Array(game.size)
+		game.save(state)
+		const phone = new Phone(() => new Game(createTestLand()), 0, state)
+		const input = new ActorInput()
+		const sent = new Commands()
+		const now = game.m.tick + 4
+		input.word = Word.Cut
+		phone.play(
+			{clock: game.m.tick, estimate: now, heard: game.m.tick, woke: false},
+			() => input,
+			(_, bytes) => {
+				sent.hear(bytes, now, game.m.tick)
+			}
+		)
+		assert.strictEqual(wordOfGesture(sent.asked(now).gesture), Word.Cut)
+	})
+
+	it.each([
 		{how: 'replaced', lost: false},
 		{how: 'lost and opened again', lost: true}
 	])('does not do a press again that a line $how says again', line => {
@@ -862,7 +992,7 @@ describe('one lobby', () => {
 		})
 		assert.isFalse(lobby.game.m.fighting(0))
 		assert.isFalse(lobby.game.v[0]?.on ?? true)
-		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		assert.isFalse(next.game.m.fighting(0))
 		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
 		assert.strictEqual(next.game.v[0]?.hp, 73)
@@ -880,7 +1010,7 @@ describe('one lobby', () => {
 		lobby.hear(0, walking(1))
 		lobby.disconnect(0, silent, {lost: true})
 		assert.isTrue(Option.isNone(lobby.connect('new-player', silent)))
-		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		assert.deepStrictEqual(next.connect('new-player', silent), Option.some(1))
 		assert.deepStrictEqual(next.connect('friend-number-0', silent), Option.some(0))
 		lobby.clock = 20 * HZ
@@ -987,12 +1117,35 @@ describe('one lobby', () => {
 		const body = Option.getOrThrow(lobby.game.m.fighter(1))
 		body.hp = 71
 		const saved = archive(lobby)
-		const next = Result.getOrThrow(readLobby(createTestLand, saved))
+		const next = Option.getOrThrow(readLobby(createTestLand, saved))
 		assert.strictEqual(next.clock, lobby.game.m.tick)
 		assert.deepStrictEqual(next.connect('friend-bravo', silent), Option.some(1))
 		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
 		assert.strictEqual(next.game.v[1]?.hp, 71)
-		assert.isTrue(Result.isFailure(readLobby(createTestLand, saved.subarray(0, 30))))
+		assert.isTrue(Option.isNone(readLobby(createTestLand, saved.subarray(0, 30))))
+	})
+
+	it('puts who comes back long after a restart where they stood', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-wanderer', silent)
+		lobby.hear(0, walking(1))
+		const hero = Option.getOrThrow(lobby.game.m.fighter(0))
+		hero.place.x = 1
+		hero.place.z = 55
+		hero.place.y = lobby.game.land.floor(1, 55, 10)
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		// Longer than the seat is kept.
+		next.wake(120 * HZ)
+		const slot = Option.getOrThrow(next.connect('friend-wanderer', silent))
+		assert.closeTo(next.game.v[slot]?.z ?? 0, 55, 1)
+	})
+
+	it('reads no world whose clock is none', () => {
+		for (const tick of [-1, 0.5]) {
+			const lobby = newLobby(0)
+			lobby.game.m.chronicle.tick = tick
+			assert.isTrue(Option.isNone(readLobby(createTestLand, archive(lobby))))
+		}
 	})
 
 	it('keeps the rest of the world when one body needs a fresh pose', () => {
@@ -1005,7 +1158,7 @@ describe('one lobby', () => {
 		const b = Option.getOrThrow(lobby.game.m.fighter(1))
 		b.hp = 77
 		a.place.y = Infinity
-		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		next.connect('friend-alpha', silent)
 		next.connect('friend-bravo', silent)
 		for (const world of [lobby, next]) {
@@ -1096,49 +1249,13 @@ describe('one lobby', () => {
 			const lobby = newLobby(1)
 			const viewer = new JitterPeer({key: `viewer-${rttMs}`, lobby, move: false, oneWay, seed: 1234 + rttMs})
 			const runner = new JitterPeer({key: `runner-${rttMs}`, lobby, move: true, oneWay, seed: 2345 + rttMs})
-			const stats = {
-				backward: 0,
-				freezes: 0,
-				hasPrev: false,
-				maxOvershoot: 0,
-				prevRet: -Infinity,
-				prevSpeed: 0,
-				prevX: 0,
-				prevY: 0,
-				prevZ: 0
-			}
+			const stats = new Smooth()
 			forRange(0, 5 * HZ, tick => {
 				lobby.pulse()
 				viewer.step(tick)
 				runner.step(tick)
 				if (tick < HZ || tick % 2 !== 0) return
-				const phone = Option.getOrUndefined(viewer.phone)
-				const puppet = Predicate.isNotUndefined(phone) ? Option.getOrUndefined(phone.puppet(runner.slot)) : undefined
-				if (Predicate.isUndefined(puppet) || !puppet.on) return
-				const dt = 2 / HZ
-				const speed: number = puppet.speed
-				if (stats.hasPrev && puppet.body.ground.returned === stats.prevRet) {
-					const dx = puppet.at.x - stats.prevX
-					const dy = puppet.at.y - stats.prevY
-					const dz = puppet.at.z - stats.prevZ
-					const dist = Math.hypot(dx, dy, dz)
-					stats.maxOvershoot = Number.max(stats.maxOvershoot, dist - larger(larger(speed, stats.prevSpeed), 0.5) * dt)
-					if (speed > 1.5 && dist < 0.001) stats.freezes += 1
-					const hv = Math.hypot(puppet.body.velocity.x, puppet.body.velocity.z)
-					if (
-						hv > 1.5 &&
-						Math.hypot(dx, dz) > 0.01 &&
-						(dx * puppet.body.velocity.x + dz * puppet.body.velocity.z) / (Math.hypot(dx, dz) * hv) < -0.6
-					) {
-						stats.backward += 1
-					}
-				}
-				stats.prevX = puppet.at.x
-				stats.prevY = puppet.at.y
-				stats.prevZ = puppet.at.z
-				stats.prevSpeed = speed
-				stats.prevRet = puppet.body.ground.returned
-				stats.hasPrev = true
+				stats.see(viewer, runner.slot)
 			})
 			assert.isBelow(stats.maxOvershoot, 0.03)
 			assert.strictEqual(stats.backward, 0)
@@ -1269,7 +1386,7 @@ describe('one lobby', () => {
 		lobby.pulse()
 		assert.strictEqual(Option.getOrThrow(copy.m.fighter(other)).wetness, 0.8)
 		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(other)).wetness, 0.8)
-		const restored = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const restored = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		assert.deepStrictEqual(restored.game.sky, copy.sky)
 	})
 
@@ -1320,7 +1437,7 @@ describe('one lobby', () => {
 		lobby.hear(slotB, walking(Number.increment(lobby.clock)))
 		const raw = archive(lobby)
 		assert.isFalse(String.includes(Buffer.from(raw).toString('latin1'), 'ALEX'))
-		const restored = Result.getOrThrow(readLobby(createTestLand, raw))
+		const restored = Option.getOrThrow(readLobby(createTestLand, raw))
 		assert.strictEqual(restored.seats[slotA]?.name, '')
 		assert.strictEqual(restored.seats[slotB]?.name, '')
 	})
@@ -1546,7 +1663,7 @@ describe('one lobby', () => {
 		assert.isTrue(Option.getOrThrow(Array.get(remotePhone.closed.v, explorer)).on)
 
 		// Server checkpoint archive preserves cleared shrines across restarts.
-		const restored = Result.getOrThrow(readLobby(makeLand, archive(lobby)))
+		const restored = Option.getOrThrow(readLobby(makeLand, archive(lobby)))
 		assert.isTrue(restored.game.cleared(shrine.key))
 		assert.deepStrictEqual(restored.game.seals(), [shrine.key])
 	})

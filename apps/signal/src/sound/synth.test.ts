@@ -1,17 +1,16 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {MutableRef, Number} from 'effect'
+import {MutableRef, Number, Record} from 'effect'
 
-import {weatherSound} from './rain.ts'
-import {SoundKind, renderSound} from './synth.ts'
+import {FIGHT_SOUNDS, SOUNDS} from './synth.ts'
 import {SR} from './tone.ts'
 
 import {f32, forRange, isFiniteNumber} from '#rules/math.ts'
 
 describe('frozen fight sound synthesiser', () => {
-	it.each(SoundKind.literals)('renders %s deterministically with finite calibrated peaks', kind => {
-		const pcmA = renderSound(kind, 0)
-		const pcmB = renderSound(kind, 0)
+	it.each(Record.keys(FIGHT_SOUNDS))('renders %s deterministically with finite calibrated peaks', kind => {
+		const pcmA = FIGHT_SOUNDS[kind](0).samples
+		const pcmB = FIGHT_SOUNDS[kind](0).samples
 		assert.isAbove(pcmA.length, Math.floor(SR * 0.04))
 		assert.strictEqual(pcmA.length, pcmB.length)
 		const peak = MutableRef.make(0)
@@ -27,14 +26,14 @@ describe('frozen fight sound synthesiser', () => {
 	})
 
 	it('keeps parry longer than choked block', () => {
-		const parry = renderSound('parry', 0)
-		const block = renderSound('block', 0)
+		const parry = FIGHT_SOUNDS.parry(0).samples
+		const block = FIGHT_SOUNDS.block(0).samples
 		assert.isAbove(parry.length, block.length * 3)
 	})
 })
 
 it.each(['leaf', 'stone', 'cloth'] as const)('keeps the %s bed within loop headroom', kind => {
-	const pcm = weatherSound(kind)
+	const pcm = SOUNDS[kind]()
 	const peak = MutableRef.make(0)
 	forRange(0, pcm.samples.length, i => {
 		peak.current = Number.max(peak.current, Math.abs(f32(pcm.samples, i)))

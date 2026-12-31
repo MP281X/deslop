@@ -1,7 +1,7 @@
 import {Array, Function, Number, Effect, MutableHashMap, Option, Result, pipe} from 'effect'
 
 import {Aim} from './aim.ts'
-import {Asks, Press} from './asks.ts'
+import {Asks} from './asks.ts'
 import {makeBrush} from './brush.ts'
 import type {Brush} from './brush.ts'
 import {chalkSheet, Signs} from './chalk.ts'
@@ -10,13 +10,17 @@ import {company} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
 import type {Held} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
+import {feel} from './feel.ts'
 import {Grab, visible} from './grab.ts'
 import {Input} from './input.ts'
 import {Lens} from './lens.ts'
 import {Marks, livesOf} from './marks.ts'
+import {Press} from './presses.ts'
+import type {Change} from './presses.ts'
 import strokeCode from './stroke.wgsl?raw'
 import {STROKE_ROOM, Strokes} from './strokes.ts'
-import {shiftOf} from './subject.ts'
+import type {Dot} from './strokes.ts'
+import {heroOf, shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
 import {Touch} from './touch.ts'
 import type {Waiting} from './waiting.ts'
@@ -30,11 +34,6 @@ import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
 import {ACTORS, ActorInput, FRIENDS, Word} from '#rules/wire.ts'
-
-// Points from an enemy's chest-to-head segment within which a touch tap locks on.
-const LOCK_TOUCH = 64
-// Metres within which an enemy can be locked on.
-const LOCK_RANGE = 14
 
 type LockTarget = {
 	readonly ax: number
@@ -89,10 +88,10 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				code: chalkCode,
 				corners: 4,
 				name: 'chalk',
+				onto: 'label',
 				parts: [4, 4],
 				room: 96,
 				shared: 4,
-				solid: false,
 				step: 'instance'
 			}),
 			cord: makeBrush({
@@ -100,10 +99,10 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				code: ink + cordCode,
 				corners: 1,
 				name: 'cord',
+				onto: 'rope',
 				parts: [3, 1, 4],
 				room: 24_576,
 				shared: 16,
-				solid: true,
 				step: 'vertex'
 			}),
 			stroke: makeBrush({
@@ -111,10 +110,10 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				code: ink + strokeCode,
 				corners: 26,
 				name: 'stroke',
+				onto: 'label',
 				parts: [4, 4, 4, 4],
 				room: STROKE_ROOM,
 				shared: 4,
-				solid: false,
 				step: 'instance'
 			})
 		},
@@ -127,10 +126,10 @@ export class Hands {
 	private readonly asks: Asks
 	private readonly canvas: HTMLCanvasElement
 	private readonly cords = MutableHashMap.empty<number, Cord>()
-	private readonly ears: Input
+	private readonly input: Input
 	private readonly glass = new Float32Array(4)
 	private readonly grab: Grab
-	private readonly input = new ActorInput()
+	private readonly asked = new ActorInput()
 	private lockTargets: readonly LockTarget[] = []
 	private readonly marks: Marks
 	private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -148,11 +147,11 @@ export class Hands {
 		this.asks = new Asks(this.touch)
 		this.marks = new Marks(this.touch, this.strokes.marks)
 		this.grab = new Grab(() => this.touch.glass.edges)
-		this.ears = new Input({
+		this.input = new Input({
 			canvas: options.canvas,
 			grab: this.grab,
-			on: (press, how) => {
-				this.press(press, how)
+			on: change => {
+				this.press(change)
 			},
 			pickEnemy: at => this.pickEnemy(at),
 			run: options.run,
@@ -179,46 +178,51 @@ export class Hands {
 	}
 
 	lockMouse() {
-		this.ears.lockMouse()
+		this.input.mouse.lock()
 	}
 	release() {
-		this.ears.release()
+		this.input.release()
+		this.leave()
+	}
+	// Only the ends of what he holds are still said.
+	leave() {
 		this.asks.leave()
 	}
 	get device() {
-		return this.ears.device
+		return this.input.controls.device
 	}
 	get edges() {
 		return this.touch.glass.edges
 	}
 	menuBottom = 0
 	adopt(waiting: Waiting) {
-		this.ears.adopt(waiting)
+		this.input.adopt(waiting)
 	}
-	private press(press: number, how: {readonly at: number; readonly down: boolean; readonly lost: boolean}) {
-		if (this.asks.press(press, how)) return
-		if (press === Press.Dodge && how.down) {
-			const stick: Input['stick'] = this.ears.stick
+	private press(change: Change) {
+		if (this.asks.press(change)) return
+		if (change.press === Press.Hook) {
+			if (change.hold === 'pressed') this.throw(this.grab.press())
+			else this.grab.leave()
+		} else if (change.press === Press.Dodge && change.hold === 'pressed') {
+			const stick: Dot = this.input.controls.stick
 			const relative = Math.hypot(stick.x, stick.y) > 0.1 ? Math.atan2(stick.x, stick.y) : Math.PI
 			this.asks.say(Word.Dodge, {way: this.viewYaw - relative})
-		} else if (press === Press.Hook) {
-			this.hook(how)
 		}
 	}
 
 	// Once a picture, before the steps of it. Resolve dodge headings at gesture recognition before camera turn.
 	tick(at: number, ms: number, yaw: number) {
 		this.viewYaw = yaw
-		this.ears.tick(at, ms)
+		this.input.tick(at, ms)
 		this.throw(this.grab.retry(performance.now()))
 		const heard = this.touch.glass.hear()
 		for (const said of heard) this.marks.hear(said, at)
 		for (const said of heard) {
 			this.asks.say(said.word, {held: said.at - said.born, way: this.viewYaw - said.way})
 		}
-		const turn = this.ears.look()
+		const turn = this.input.controls.look()
 		if (hand.atlas) {
-			this.asks.leave()
+			this.leave()
 			return {held: false, pick: -1, toggle: false, wheel: 0, x: 0, y: 0}
 		}
 		const pace = 2 ** ((hand.camera - 0.5) * 2.6)
@@ -228,14 +232,14 @@ export class Hands {
 	// What he asks of one step, seen from the view.
 	ask(view: {readonly lock: number; readonly yaw: number}) {
 		this.viewYaw = view.yaw
-		const stick: Input['stick'] = this.ears.stick
+		const stick: Dot = hand.atlas ? {x: 0, y: 0} : this.input.controls.stick
 		const s = Math.sin(view.yaw)
 		const c = Math.cos(view.yaw)
-		this.input.x = hand.atlas ? 0 : s * stick.y - c * stick.x
-		this.input.z = hand.atlas ? 0 : c * stick.y + s * stick.x
-		this.input.lock = view.lock
-		this.asks.next(this.input)
-		return this.input
+		this.asked.x = s * stick.y - c * stick.x
+		this.asked.z = c * stick.y + s * stick.x
+		this.asked.lock = view.lock
+		this.asks.next(this.asked)
+		return this.asked
 	}
 
 	takeClick() {
@@ -243,11 +247,6 @@ export class Hands {
 		this.grab.dry = false
 		return dry
 	}
-	private hook(options: {readonly down: boolean}) {
-		if (options.down) this.throw(this.grab.press())
-		else this.grab.leave()
-	}
-
 	private throw(at: Option.Option<number>) {
 		Option.map(at, who => {
 			this.asks.say(Word.Hook, {who})
@@ -260,19 +259,18 @@ export class Hands {
 			{...this.edges, corner: this.edges.top, top: Number.max(this.menuBottom, this.edges.top)},
 			view
 		)
-		const how = {at: scene.at, quiet: this.ears.quiet, still: this.motion.matches}
+		const how = {at: scene.at, quiet: this.device !== 'touch', still: this.motion.matches}
 		this.ropes(scene, lens, how)
-		const mine = pipe(
-			scene.standing,
-			Array.findFirst(one => one.nth === 0),
-			Option.match({onNone: Function.constant(-1), onSome: one => one.colour})
-		)
 		const scale = this.canvas.clientWidth > 0 ? this.canvas.width / this.canvas.clientWidth : devicePixelRatio
 		this.glass.set([
 			lens.wide,
 			lens.high,
 			scale > 0 ? scale : 1,
-			Option.match(dyesOf(mine), {onNone: Function.constant(0), onSome: dyes => dyes.main})
+			pipe(
+				heroOf(scene.standing),
+				Option.flatMap(one => dyesOf(one.colour)),
+				Option.match({onNone: Function.constant(0), onSome: dyes => dyes.main})
+			)
 		])
 		this.lockTargets = Option.match(scene.player, {
 			onNone: () => [],
@@ -283,7 +281,7 @@ export class Hands {
 						one.body.dead ||
 						one.ink >= 0.6 ||
 						player.me.dead ||
-						Math.hypot(one.body.place.x - player.me.place.x, one.body.place.z - player.me.place.z) > LOCK_RANGE
+						Math.hypot(one.body.place.x - player.me.place.x, one.body.place.z - player.me.place.z) > feel.lock.range
 					) {
 						return Result.failVoid
 					}
@@ -301,7 +299,7 @@ export class Hands {
 				})
 		})
 		Option.map(scene.player, player => {
-			this.ears.ran(player.me.hurry)
+			this.input.controls.ran(player.me.hurry)
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
 				pitch: scene.eye.pitch,
@@ -309,17 +307,16 @@ export class Hands {
 				yaw: scene.eye.yaw
 			})
 			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
-		})
-		const sheet = {...how, ...livesOf(scene.visible, scene.lock), lens}
-		Option.map(scene.player, player => {
 			this.marks.see(player.me, scene.at)
 		})
+		const sheet = {...how, ...livesOf(scene.visible, scene.lock), lens}
 		this.marks.write(sheet)
 		company(this.strokes.marks, lens, scene.standing)
-		const key = Option.flatMap(scene.player, player => this.grab.sign(player.me, {lens, strokes: this.strokes.marks}))
-		Option.map(scene.player, player => {
+		const key = Option.flatMap(scene.player, player => {
+			const sign = this.grab.sign(player.me, {lens, strokes: this.strokes.marks})
 			this.marks.dash(player.me, sheet)
 			this.marks.foam(player.me, lens, scene.eye.at)
+			return sign
 		})
 		this.marks.labels(sheet)
 		this.strokes.chalk.write(scene.at, {key: Option.filter(key, () => this.device === 'keys'), still: how.still})
@@ -330,7 +327,7 @@ export class Hands {
 	}
 
 	private pickEnemy(at: {readonly x: number; readonly y: number}) {
-		const best = Array.reduce(this.lockTargets, {distance: LOCK_TOUCH, slot: -1}, (chosen, target) => {
+		const best = Array.reduce(this.lockTargets, {distance: feel.lock.touch, slot: -1}, (chosen, target) => {
 			const d = segmentDistance(at, target)
 			return d <= chosen.distance ? {distance: d, slot: target.slot} : chosen
 		})

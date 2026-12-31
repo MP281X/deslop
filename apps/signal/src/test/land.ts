@@ -1,12 +1,14 @@
-import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
+import type {Encounter} from '#rules/encounter.ts'
 import {exactHypot, exactSin, exactTan} from '#rules/exact.ts'
-import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
-import type {Land} from '#rules/land.ts'
-import {forRange} from '#rules/math.ts'
+import {STEP_HEIGHT} from '#rules/land.ts'
+import type {IronRing, Land, SpawnPoint} from '#rules/land.ts'
+import {forRange, larger} from '#rules/math.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
-import {gustAt, rainAt} from '#rules/weather.ts'
+import {Vec} from '#rules/vector.ts'
+import {gustAt} from '#rules/weather.ts'
 
 const TEST_WIDE = 6
 const RAD = Math.PI / 180
@@ -19,6 +21,10 @@ const PROFILE: readonly (readonly [number, number])[] = [
 	[16, RAMP_TOP],
 	[20, RAMP_TOP]
 ]
+export function ironRing(at: readonly [number, number, number], to: readonly [number, number, number]): IronRing {
+	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
+}
+
 function profileHeight(z: number) {
 	const clamped = Number.max(z, -20)
 	const found = MutableRef.make(PROFILE[Number.decrement(PROFILE.length)]?.[1] ?? 0)
@@ -75,7 +81,6 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	const boxes = [...ledges, ...sideWalls, ...endWalls]
 	const solids = [...boxes, ...posts]
 	return {
-		back: Function.constFalse,
 		country: Option.none(),
 		encounters: [],
 		exposure: Function.constant(0),
@@ -83,27 +88,38 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			const ground = testGroundHeight(x, z)
 			const ceiling = y + STEP_HEIGHT
 			const inside = Math.abs(x) < TEST_WIDE + 0.6 && z > -20.6 && z < 80.6
-			const best = MutableRef.make(inside && ground <= ceiling ? ground : -Infinity)
-			for (const box of boxes) {
-				if (box.stand && box.y1 <= ceiling && box.y1 > best.current && box.covers(x, z)) best.current = box.y1
-			}
-			return best.current === -Infinity && inside ? Infinity : best.current
+			const best = pipe(
+				boxes,
+				Array.filter(box => box.stand && box.y1 <= ceiling && box.covers(x, z)),
+				Array.reduce(inside && ground <= ceiling ? ground : -Infinity, (top, box) => larger(top, box.y1))
+			)
+			return best === -Infinity && inside ? Infinity : best
 		},
 		ground: testGroundHeight,
 		near: (x, z, radius) =>
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
 		places: [],
-		rain: rainAt,
-		ride: Function.constFalse,
+		rain: Function.constant(0),
 		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
 		roof: Function.constant(Infinity),
-		slick: Function.constFalse,
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
 		surface: Function.constant('stone'),
-		sweep: Function.constVoid,
-		tick: Function.constVoid,
 		water: () => -Infinity,
 		wind: gustAt
+	}
+}
+
+export function testEncounter(at: SpawnPoint, more: Partial<Encounter> = {}): Encounter {
+	return {
+		at,
+		clear: 0,
+		height: Infinity,
+		key: 0,
+		population: ['first'],
+		radius: 7,
+		site: Option.none(),
+		wakes: 9,
+		...more
 	}
 }

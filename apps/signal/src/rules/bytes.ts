@@ -26,25 +26,12 @@ export class Writer {
 		return at
 	}
 
-	// A count that is only known once what it counts is written.
-	count(at: number, value: number) {
-		this.view.setUint8(at, value)
-	}
-
-	f64(value: number) {
-		this.view.setFloat64(this.next(8), value)
-	}
-
 	f32(value: number) {
 		this.view.setFloat32(this.next(4), value)
 	}
 
 	i8(value: number) {
 		this.view.setInt8(this.next(1), whole(value, -127, 127))
-	}
-
-	i16(value: number) {
-		this.view.setInt16(this.next(2), whole(value, -32_767, 32_767))
 	}
 
 	u8(value: number) {
@@ -95,20 +82,12 @@ export class Reader {
 		return read(at)
 	}
 
-	f64() {
-		return this.next(8, at => this.view.getFloat64(at))
-	}
-
 	f32() {
 		return this.next(4, at => this.view.getFloat32(at))
 	}
 
 	i8() {
 		return this.next(1, at => this.view.getInt8(at))
-	}
-
-	i16() {
-		return this.next(2, at => this.view.getInt16(at))
 	}
 
 	u8() {

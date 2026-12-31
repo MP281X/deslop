@@ -1,0 +1,112 @@
+// How the controls and the camera feel: every threshold, delay and spring of them, in one place. Each is read where it is
+// used and nowhere copied, so that Dev can change one while somebody plays.
+export const feel = {
+	// Metres, seconds and degrees; a rate is how much of the way is made up for each second.
+	camera: {
+		// Metres he is led by when he moves: a share of his speed, at most this far.
+		ahead: {most: 0.38, rate: 4.2, share: 0.045},
+		// Behind him with nothing in the way, and how near a wall may push the eye.
+		arm: {length: 5.5, shortest: 2.45},
+		// How much of the springs reduced motion leaves.
+		calm: 0.2,
+		// The eye comes in at once and goes out again only after a while in the clear.
+		clear: {in: 12, out: 2.7, wait: 0.3},
+		// He lands: how hard a fall pushes the eye down, and how far it goes.
+		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
+		// Standing, and how much wider it gets when he runs, dashes and flies.
+		fov: {dash: 5, flies: 9, in: 11, out: 6.5, rest: 56, runs: 3.5},
+		// Above his feet, and how fast that follows him up and down.
+		height: {above: 1.28, most: 0.55, rate: 14},
+		// The first picture stands nearer to him and beside his shoulder until he has walked away from the start.
+		// Its pitch is in radians.
+		opening: {aside: 0.235, closer: 1.56, from: 0.4, pitch: -0.027, to: 5.5},
+		pitch: {down: 40, rest: 11, up: -14},
+		// Metres it falls back when he runs and flies.
+		pull: {flies: 0.55, rate: 5, runs: 0.35},
+		slope: {down: 6.5, rate: 3.5, up: 5.5},
+		// Speeds between which he counts as running.
+		speed: {from: 4.8, to: 8.9},
+		// Radians a point turns the view, and how much of that up and down.
+		turn: {tilt: 0.6, way: 0.0072},
+		// Seconds the camera leaves the view alone after a hand has turned it.
+		yields: {free: 1.2, locked: 0.24}
+	},
+	// Points and milliseconds, for a thumb that cuts, dodges and jumps.
+	fight: {
+		// Until the arms begin to load.
+		charge: 200,
+		// Between up and the sides a flick has to be this much longer.
+		doubt: {far: 26, wide: 0.42},
+		// What a stroke needs to be a flick, from landing and out of a rest: points away, those if it runs over the edge of the
+		// glass, and points a millisecond. From landing a gentle one counts as well, for nothing else moves down here.
+		flick: {fresh: {far: 10, fast: 0.5, over: 4}, rested: {far: 17, fast: 0.7, over: 8}},
+		// After which a press that is let go was no cut any more.
+		heavy: 260,
+		// After setting out in which a stroke may still turn out to be a flick, and the same once it is over.
+		late: 260,
+		open: 170,
+		// Half of what counts as up, in radians.
+		up: 0.95,
+		// A thumb that goes this far without a flick only wanders.
+		wander: 30
+	},
+	// Which part of the glass does what: points from its bottom and sides, and at most this share of it.
+	glass: {left: {far: 200, share: 0.45}, low: {far: 340, share: 0.46}, right: {far: 200, share: 0.5}},
+	hook: {
+		// Milliseconds a touch is held to throw it from its button, and on a ring or an enemy.
+		held: {button: 90, target: 180},
+		// How many radians nearer to the middle another one has to be.
+		keep: 0.05,
+		// Radians his look goes over his head: he stands in the lower half of the picture.
+		over: 0.14,
+		// Points a tap may move, and from its middle within which a sign is touched.
+		slop: 10,
+		touch: 64,
+		// Milliseconds a press waits for the throw to become possible again.
+		waits: 1200,
+		// Radians beside the middle of the picture at most, and for a ring, which nobody should see without its sign.
+		wide: {one: 0.42, ring: 0.75}
+	},
+	lock: {
+		// He is let go once he was behind a wall for this many seconds.
+		hidden: 0.5,
+		// Seconds until the view follows at full speed.
+		ramp: 0.1,
+		// Metres.
+		range: 14,
+		// How fast it does, and at most, in radians a second.
+		rate: 16,
+		// Degrees it looks down on somebody close, and metres from there to where it no longer does.
+		tilt: {close: 16, far: 9, near: 1, rate: 9},
+		// Points from an enemy's chest-to-head segment within which a tap locks on.
+		touch: 64,
+		turn: 7
+	},
+	mouse: {
+		// Points of the view for each of the mouse, and past which a move is the system's own jump.
+		turn: 0.5,
+		warp: 200
+	},
+	pad: {
+		// Do not let a resting controller take over from a keyboard or a thumb.
+		dead: 0.28,
+		// How far a trigger is pulled to count.
+		pull: 0.35,
+		// Points a millisecond.
+		turn: 1.2
+	},
+	walk: {
+		// Points: nothing until the first, walking until the second, running until the third.
+		dead: 3,
+		edge: 54,
+		// Milliseconds and points within which a thumb that comes back goes on where it was.
+		regrip: {lost: {far: 90, ms: 450}, runs: {far: 56, ms: 240}, walks: {far: 32, ms: 120}},
+		// Points past which he runs, back to which he goes on running, and the reach used beside the glass edge.
+		runs: {least: 66, long: 92, most: 84},
+		// How far a key leans the stick when he walks.
+		slow: 0.4,
+		// Milliseconds he may stand between two keys and still run on.
+		stands: 150,
+		walk: 27
+	}
+}

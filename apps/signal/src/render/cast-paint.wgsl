@@ -1,5 +1,5 @@
-@group(1) @binding(2) var art:texture_2d<f32>;
-@group(1) @binding(3) var artSampler:sampler;
+@group(1) @binding(3) var art:texture_2d<f32>;
+@group(1) @binding(4) var artSampler:sampler;
 struct Seen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) @interpolate(flat) k:vec4u,@location(4) @interpolate(flat) fade:f32}
 // a phone keeps every corner of the picture until the last is known: three colours in twelve bytes, by their roots, so the darks stay fine
 fn tight(c:vec3f)->u32{let q=vec3u(sqrt(clamp(c,vec3f(0.),vec3f(1.)))*vec3f(2047.,2047.,1023.)+.5);return q.x|(q.y<<11u)|(q.z<<22u);}
@@ -36,10 +36,10 @@ fn projection()->mat4x4f{
 struct Tone{lit:vec3f,mid:vec3f,dark:vec3f}
 // The light itself: three flat blues with ragged borders that climb, bright where one looks into the middle.
 fn caged(i:Seen,v:vec3f)->vec3f{
- let t=frame.eye.w;let up=vec2f(i.uv.x,i.uv.y*2.4);
+ let t=frame.time;let up=vec2f(i.uv.x,i.uv.y*2.4);
  let a=noise4(vec2f(up.x*5.,(up.y-t*.55)*5.)+7.).r;let b=noise4(vec2f(up.x*13.,(up.y-t*.8)*11.)).g;
  // Far off, bars and ink cover most of it: more of it is bright.
- let k=abs(dot(normalize(i.n),v))*.95+(a-.5)*.95+(b-.5)*.35-.10*i.uv.y+.30*smoothstep(6.,14.,distance(frame.eye.xyz,i.w));
+ let k=abs(dot(normalize(i.n),v))*.95+(a-.5)*.95+(b-.5)*.35-.10*i.uv.y+.30*smoothstep(6.,14.,distance(frame.eye,i.w));
  var c=mix(vec3f(.045,.20,.42),vec3f(.12,.52,.82),smoothstep(.24,.29,k));c=mix(c,vec3f(.42,.86,.98),smoothstep(.56,.61,k));c=mix(c,vec3f(.90,1.,.98),smoothstep(.86,.92,k));
  return mix(vec3f(.030,.050,.085),c,saturate(bitcast<f32>(i.k.y)*1.1)); // out: dark glass
 }
@@ -49,28 +49,28 @@ fn lantern(c:vec3f,w:vec3f,uv:vec2f)->vec3f{
  let value=luminance(c);
  let dark=1.-smoothstep(.05,.81,value);
  let seam=length(vec2f(dpdx(value),dpdy(value)));
- let ink=pencil(uv.y*156.,0.,distance(frame.eye.xyz,w),.56,.84)*smoothstep(.088,.37,seam);
+ let ink=pencil(uv.y*156.,0.,distance(frame.eye,w),.56,.84)*smoothstep(.088,.37,seam);
  let tone=mix(PAPER,GRAPHITE,.41*dark);
  return stitch(c,mix(mix(tone,c,.43),GRAPHITE,ink),w);
 }
 fn painted(i:Seen,a:vec4f)->vec4f{
  let m=i.k.x&255u;let edge=(i.k.x>>8u)&255u;let seed=f32((i.k.x>>16u)&255u);
  let ts=vec2f(textureDimensions(art));let high=2.*ts.y/ts.x;
- let v=normalize(frame.eye.xyz-i.w);
+ let v=normalize(frame.eye-i.w);
  if(m==19u){return vec4f(lantern(caged(i,v),i.w,i.uv),.08);}
- if(m==22u){return vec4f(mix(PAPER,GRAPHITE,pencil(i.uv.y*95.,0.,distance(i.w,frame.eye.xyz),seed,.82)),.14);}
+ if(m==22u){return vec4f(mix(PAPER,GRAPHITE,pencil(i.uv.y*95.,0.,distance(i.w,frame.eye),seed,.82)),.14);}
  let soft=m==2u||m==3u||m==9u||m==11u||m==12u||m==13u||m==17u||m==18u||m==24u||m==25u||m==27u||m==30u||m==31u;
  var n=normalize(i.n);
  let f=cross(dpdx(i.w),dpdy(i.w));let fl=length(f);
  if((!soft||m==27u)&&fl>1e-12){n=f/fl;n*=select(-1.,1.,dot(n,v)>0.);}
- let sun=frame.sun.xyz;let nl=dot(n,sun);
+ let sun=frame.sun;let nl=dot(n,sun);
  let grit=noise4(i.uv*vec2f(1900.,950.*high)+seed).rg-.5;
  let tone=(a.g-.5)*select(1.,.5,m==27u);
  let rawOpen=sunlight(i.w,n);
- // Moving dappled pools of light & shade across the hero under/near canopy shadows (stops under reduced motion via frame.wind.z).
- let driftT=frame.eye.w*frame.wind.z;
- let ray=i.w.xz-i.w.y*sun.xz/max(.15,sun.y)-frame.wind.xy*driftT*.38;
- let poolWave=smoothstep(.36,.68,noise4(ray*.95).g+.32*noise4(ray*3.1+frame.wind.xy*driftT*.55).b);
+ // Moving dappled pools of light & shade across the hero under/near canopy shadows (stops under reduced motion via frame.moves).
+ let driftT=frame.time*frame.moves;
+ let ray=i.w.xz-i.w.y*sun.xz/max(.15,sun.y)-frame.wind*driftT*.38;
+ let poolWave=smoothstep(.36,.68,noise4(ray*.95).g+.32*noise4(ray*3.1+frame.wind*driftT*.55).b);
  let canopyBreak=smoothstep(.04,.45,nl)*(1.-rawOpen)*poolWave*.42;
  let open=saturate(mix(rawOpen,rawOpen*(.52+.48*poolWave),smoothstep(.96,.30,rawOpen))+canopyBreak);
  let sharp=smoothstep(-.105,.105,nl-.10+tone*select(.30,.40,soft)+grit.r*.08)*smoothstep(.30,.62,open+tone*select(.15,.35,soft));
@@ -152,7 +152,7 @@ fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
 struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32}
 @vertex fn pane(@builtin(vertex_index) vertex:u32,@builtin(instance_index) instance:u32,@location(3) uv:vec2f)->Pane{
  let p=positionAt(pointIndex(vertex,instance));let base=instance*ROW;
- return Pane(projection()*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye.xyz,normalize(vec3f(bones[base+0u].z+bones[base+6u].z,bones[base+1u].z+bones[base+7u].z,bones[base+2u].z+bones[base+8u].z)),normalize(vec3f(bones[base+0u].x+bones[base+6u].x,bones[base+1u].x+bones[base+7u].x,bones[base+2u].x+bones[base+8u].x)),bones[base+66u].z);
+ return Pane(projection()*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye,normalize(vec3f(bones[base+0u].z+bones[base+6u].z,bones[base+1u].z+bones[base+7u].z,bones[base+2u].z+bones[base+8u].z)),normalize(vec3f(bones[base+0u].x+bones[base+6u].x,bones[base+1u].x+bones[base+7u].x,bones[base+2u].x+bones[base+8u].x)),bones[base+66u].z);
 }
 fn fire(i:Pane)->vec3f{
  return lantern(through(i.uv,i.e,i.front,i.side,i.time),i.w,i.uv);
@@ -188,7 +188,7 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[creaseRow+b*3u],p),dot(bone
  creaseRow=(ix/4u)*ROW;
  let b=bb&63u;
  if(bb>63u&&bones[creaseRow+60u].y<.9){return blank();}
- let A=turn(b,vec4f(s,1.));let B=turn(b,vec4f(e,1.));let L=frame.eye.xyz-(A+B)*.5;
+ let A=turn(b,vec4f(s,1.));let B=turn(b,vec4f(e,1.));let L=frame.eye-(A+B)*.5;
  let f1=dot(turn(b,vec4f(n1,0.)),L)>0.;let f2=dot(turn(b,vec4f(n2,0.)),L)>0.;
  if(!f1&&!f2){return blank();}
  return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix%4u,.41);
@@ -202,9 +202,9 @@ fn cloth(i:Band)->vec3f{
  let loose=select(0.,1.,(i.id&255u)>5u);
  let away=smoothstep(mix(.955,.86,loose),1.,u);if(dry<away*1.1-.16){discard;}
  let near=1.-smoothstep(0.,.035,u);if(dry<near*.9-.2){discard;}
- let face=abs(dot(i.n,frame.sun.xyz));
+ let face=abs(dot(i.n,frame.sun));
  let base=select(ribbonBlack(face),ownerColour(i.id>>8u),i.id>=256u);
- let lip=pencil(u*128.,(1.-abs(s))/max(.001,fwidth(s)),distance(i.w,frame.eye.xyz),seed,.94);
+ let lip=pencil(u*128.,(1.-abs(s))/max(.001,fwidth(s)),distance(i.w,frame.eye),seed,.94);
  return mix(gouache(base,face,i.w),GRAPHITE,lip);
 }
 @fragment fn ribbonInk(i:Band)->Sheet{return castSheet(i.w,i.n,vec4f(cloth(i),.76),false,1.);}

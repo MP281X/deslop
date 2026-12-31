@@ -1,43 +1,24 @@
 // The light in the Doorman's head. At half his life it is a hard torn burst for a moment, which throws his shadow long
 // over the ground with the keyhole in it; from then on it burns until he dies.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option} from 'effect'
 
-import type {Picture} from './effects.ts'
-import {OnGround} from './on-ground.ts'
-import {DYE, MARK, grain, ink} from './pen.ts'
+import {bone} from './bone.ts'
+import {WithKit, PerBody, standingAt} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
+import {MARK, grain, ink} from './pen.ts'
+import {DYE, VALUES, within} from './values.ts'
 
+import type {Pose} from '#figure/pose.ts'
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
-import type {ActorPose} from '#render/cast.ts'
-import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {clamp, f32, forRange, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
-// Seconds of the burst.
-const BURST = 0.4
 // The middle of his lock plate in the drawn body, in metres.
 const MIDDLE = 4.16
-// Height over it and half width, from the top: of the hole, and of the plate's rim.
-const HOLE = [
-	[0.385, 0.01],
-	[0.354, 0.129],
-	[0.248, 0.212],
-	[0.11, 0.21],
-	[0.011, 0.123],
-	[-0.024, 0.086],
-	[-0.18, 0.135],
-	[-0.342, 0.186]
-] as const
-const PLATE = [
-	[0.657, 0.05],
-	[0.587, 0.27],
-	[0.435, 0.466],
-	[0.198, 0.549],
-	[-0.046, 0.512],
-	[-0.202, 0.367],
-	[-0.494, 0.453]
-] as const
+const HEAD = 4
 // What of him throws a shadow, from joint to joint, and how wide it is at either.
 const LIMBS = [
 	{from: 11, to: 13, wide: [0.34, 0.24]},
@@ -52,7 +33,9 @@ const LIMBS = [
 	{from: 5, to: 6, wide: [0.28, 0.28]},
 	{from: 3, to: 4, wide: [0.5, 0.4]}
 ] as const
-const HEAD = 4
+
+const KEYHOLE = VALUES.keyhole
+const SHADOW = VALUES.keyhole.shadow
 // Points along each part of the shadow.
 const PULLS = 26
 
@@ -70,41 +53,27 @@ function widthAt(row: readonly Wide[], nth: number, u: number) {
 	return clamp(from + 0.5 * u * (to - before + bent), smaller(from, to) * 0.97, larger(from, to) * 1.06)
 }
 
-// A place of the drawn body, in the world.
-function placeOf(pose: ActorPose, bone: number, x: number, y: number, z: number) {
-	const [a = 0, b = 0, c = 0] = Array.map([0, 4, 8], row => {
-		const m = bone * 12 + row
-		return (
-			f32(pose.pieces, m) * x +
-			f32(pose.pieces, Number.increment(m)) * y +
-			f32(pose.pieces, m + 2) * z +
-			f32(pose.pieces, m + 3)
-		)
-	})
-	return new Vec(a, b, c)
-}
-
-export class Keyhole extends OnGround {
+export class Keyhole extends WithKit implements FightEffect {
 	private readonly across = new Vec()
 	private readonly along = new Vec()
+	private readonly eye = new Vec()
+	private readonly local = new Vec()
 	private readonly middle = new Vec()
 	private readonly right = new Vec()
-	// Since when it burns.
-	private readonly turned = new WeakMap<Fighter, number>()
+	private readonly spot = new Vec()
 	private readonly up = new Vec()
-
+	// Since when it burns.
+	private readonly turned = new PerBody(() => ({since: Infinity}))
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'turn') return
-		pipe(
-			frame.standing,
-			Array.findFirst(one => one.body.slot === event.source),
-			Option.map(one => this.turned.set(one.body, frame.wall))
-		)
+		Option.map(standingAt(frame, event.source), one => {
+			this.turned.of(one.body).since = frame.wall
+		})
 	}
 
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
-			if (one.body.rig.build.weapon.gate && !one.body.dead && one.ink === 0) {
+			if (ROSTER[one.body.kind.name].burns && !one.body.dead && one.ink === 0) {
 				Option.map(frame.pose(one.nth), pose => {
 					this.burn(one, pose, frame)
 				})
@@ -112,50 +81,56 @@ export class Keyhole extends OnGround {
 		}
 	}
 
-	private burn(one: Standing, pose: ActorPose, frame: Picture) {
+	private burn(one: Standing, pose: Pose, frame: Picture) {
+		const kept = this.turned.of(one.body)
 		// Raised, he is dark again. Who comes later finds it burning.
-		if (one.left > 0.6) this.turned.delete(one.body)
-		else if (one.left <= 0.5 && !this.turned.has(one.body)) this.turned.set(one.body, frame.wall - BURST)
-		const since = this.turned.get(one.body) ?? Infinity
-		if (since > frame.wall) return
-		const t = frame.wall - since
+		if (one.left > KEYHOLE.dark) kept.since = Infinity
+		else if (one.left <= KEYHOLE.burns && kept.since === Infinity) kept.since = frame.wall - KEYHOLE.burst.lasts
+		const t = frame.wall - kept.since
+		if (t < 0) return
 		const deep = this.look(pose)
-		if (t < BURST) {
+		if (t < KEYHOLE.burst.lasts) {
 			this.shadow(one, pose, t)
-			this.burst(t, frame.calm ? 0 : Math.floor(t / 0.06))
-			this.hole(pose, DYE.white, {deep, size: 1.12})
+			this.burst(t, frame.calm ? 0 : Math.floor(t / KEYHOLE.burst.each))
+			this.hole(pose, DYE.white, deep, KEYHOLE.burst.size)
 			return
 		}
-		const tick = frame.calm ? 0 : Math.floor(frame.wall * 12)
-		this.hole(pose, DYE.amber, {deep, size: 0.72})
-		this.hole(pose, DYE.white, {deep, size: 0.42})
-		forRange(0, 5, i => {
-			this.pen.choose(ink(MARK.line, DYE.amber), grain((i + tick) % 50, 3), 1, 0.35)
+		const tick = frame.calm ? 0 : Math.floor(frame.wall * KEYHOLE.glow.beat)
+		this.hole(pose, DYE.amber, deep, KEYHOLE.glow.amber)
+		this.hole(pose, DYE.white, deep, KEYHOLE.glow.white)
+		forRange(0, KEYHOLE.glow.count, i => {
+			this.kit.pen.choose(ink(MARK.line, DYE.amber), grain((i + tick) % 50, 3), KEYHOLE.lift)
 			this.ray(
 				Math.PI * (0.12 + 0.19 * i) + 0.2 * (grain(tick, i) - 0.5),
-				{from: 0.2, to: 0.33 + 0.1 * grain(Number.increment(tick), i), width: 0.024},
+				{
+					from: KEYHOLE.glow.starts,
+					to: within(KEYHOLE.glow.long, grain(Number.increment(tick), i)),
+					width: KEYHOLE.glow.width
+				},
 				(i + tick) % 50
 			)
 		})
 	}
 
 	// Where it is and how the eye looks at it. How deep in his head it is seen: from behind it shines out at the back.
-	private look(pose: ActorPose) {
-		this.middle.set(placeOf(pose, HEAD, 0, MIDDLE, 0.02))
-		const eye = this.spot.difference(this.pen.eye, this.middle)
-		const deep = placeOf(pose, HEAD, 0, MIDDLE, 1.02).add(this.middle, -1).dot(eye) < 0 ? -0.19 : 0.24
-		const flat = larger(1e-6, Math.hypot(eye.x, eye.z))
-		this.right.put(eye.z / flat, 0, -eye.x / flat)
-		this.up.cross(eye.unit(), this.right)
-		return deep
+	private look(pose: Pose) {
+		bone(pose.pieces, HEAD, this.local.put(0, MIDDLE, 0.02), this.middle)
+		bone(pose.pieces, HEAD, this.local.put(0, MIDDLE, 1.02), this.spot).add(this.middle, -1)
+		this.eye.difference(this.kit.pen.eye, this.middle)
+		const isBehind = this.spot.dot(this.eye) < 0
+		const flat = larger(1e-6, Math.hypot(this.eye.x, this.eye.z))
+		this.right.put(this.eye.z / flat, 0, -this.eye.x / flat)
+		this.up.cross(this.eye.unit(), this.right)
+		return isBehind ? KEYHOLE.deep.behind : KEYHOLE.deep.before
 	}
 
-	private hole(pose: ActorPose, dye: number, shape: {readonly deep: number; readonly size: number}) {
-		const last = Number.decrement(HOLE.length)
-		this.pen.choose(ink(MARK.line, dye), 0.4, 1, 0.05)
-		this.pen.sheet(last, 0, (u, v) => {
-			const [y, wide] = HOLE[Number.round((Number.increment(u) / 2) * last, 0)] ?? HOLE[0]
-			return placeOf(pose, HEAD, v * wide * shape.size, MIDDLE + 0.02 + (y - 0.02) * shape.size, shape.deep)
+	private hole(pose: Pose, dye: number, deep: number, size: number) {
+		const last = Number.decrement(KEYHOLE.hole.length)
+		this.kit.pen.choose(ink(MARK.line, dye), 0.4, 0.05)
+		this.kit.pen.sheet(last, (u, v) => {
+			const [y = 0, wide = 0] = KEYHOLE.hole[Number.round((Number.increment(u) / 2) * last, 0)] ?? []
+			this.local.put(v * wide * size, MIDDLE + 0.02 + (y - 0.02) * size, deep)
+			return bone(pose.pieces, HEAD, this.local, this.spot)
 		})
 	}
 
@@ -163,7 +138,7 @@ export class Keyhole extends OnGround {
 	private ray(angle: number, shape: Ray, seed: number) {
 		this.along.scaled(this.right, Math.cos(angle)).add(this.up, Math.sin(angle))
 		this.across.scaled(this.right, -Math.sin(angle)).add(this.up, Math.cos(angle))
-		this.pen.strip(5, {flat: false}, 0, (point, u, nth) => {
+		this.kit.pen.strip(5, (point, u, nth) => {
 			const off = nth === 0 ? 0 : (grain(seed, nth) - 0.5) * shape.width * 0.9
 			point.sum(this.middle, this.along, lerp(shape.from, shape.to, u)).add(this.across, off)
 			point.setTip(shape.width * (1 - u) ** 0.8 + 0.002)
@@ -171,27 +146,30 @@ export class Keyhole extends OnGround {
 	}
 
 	// Black behind, white before; short at the end, never soft.
-	private burst(t: number, beat: number) {
-		const size = t < 0.26 ? 1 : 1 - (0.8 * (t - 0.26)) / (BURST - 0.26)
-		for (const behind of [true, false]) {
-			forRange(0, 13, i => {
-				const angle = ((i + 0.75 * grain(beat + 5, i)) / 13) * 2 * Math.PI
-				const long = (0.55 + 1.05 * grain(beat + 6, i) ** 2) * size
-				const wide = 0.7 + 0.6 * grain(beat + 7, i)
-				this.pen.choose(ink(MARK.line, behind ? DYE.ink : DYE.white), grain(i + beat * 13, 3), 1, 0.35)
+	private burst(t: number, tick: number) {
+		const size =
+			t < KEYHOLE.burst.holds ? 1 : 1 - (0.8 * (t - KEYHOLE.burst.holds)) / (KEYHOLE.burst.lasts - KEYHOLE.burst.holds)
+		for (const ray of KEYHOLE.rays) {
+			forRange(0, KEYHOLE.burst.count, i => {
+				const angle = ((i + 0.75 * grain(tick + 5, i)) / KEYHOLE.burst.count) * 2 * Math.PI
+				const long = within(KEYHOLE.burst.long, grain(tick + 6, i) ** 2) * size
+				this.kit.pen.choose(ink(MARK.line, ray.dye), grain(i + tick * 13, 3), KEYHOLE.lift)
 				this.ray(
 					angle,
-					{from: 0.06, to: 0.2 + long * (behind ? 1.09 : 1), width: wide * (behind ? 0.125 : 0.085)},
-					i + beat * 13
+					{from: 0.06, to: 0.2 + long * ray.long, width: within(KEYHOLE.burst.wide, grain(tick + 7, i)) * ray.width},
+					i + tick * 13
 				)
 			})
 		}
 	}
 
 	// Thrown by a light that stands behind him: it shoots out, holds, and tears away.
-	private shadow(one: Standing, pose: ActorPose, t: number) {
+	private shadow(one: Standing, pose: Pose, t: number) {
 		const by = shiftOf(one)
-		const door = Array.makeBy(6, nth => ({at: placeOf(pose, 19, 0.56, lerp(-1.42, 1.42, nth / 5), 0.42), width: 1}))
+		const door = Array.makeBy(6, nth => ({
+			at: bone(pose.pieces, 19, this.local.put(0.56, lerp(-1.42, 1.42, nth / 5), 0.42), new Vec()),
+			width: 1
+		}))
 		const limbs = Array.map(LIMBS, limb => {
 			const from = one.body.rig.bones[limb.from]?.at ?? by
 			const to = one.body.rig.bones[limb.to]?.at ?? by
@@ -200,33 +178,37 @@ export class Keyhole extends OnGround {
 				width: lerp(limb.wide[0], limb.wide[1], nth / 3)
 			}))
 		})
-		const head = Array.map([PLATE, HOLE], rows =>
-			Array.map(rows, row => ({at: placeOf(pose, HEAD, 0, MIDDLE + row[0], 0), width: row[1]}))
+		const head = Array.map([KEYHOLE.plate, KEYHOLE.hole], rows =>
+			Array.map(rows, row => ({
+				at: bone(pose.pieces, HEAD, this.local.put(0, MIDDLE + (row[0] ?? 0), 0), new Vec()),
+				width: row[1] ?? 0
+			}))
 		)
 		Array.forEach([door, ...limbs, ...head], (row, nth) => {
-			this.pen.choose(ink(MARK.line, nth === LIMBS.length + 2 ? DYE.paper : DYE.ink), 0.21, 1, 0.03)
-			this.cast(one, row, {nth, t})
+			// Only the hole is light.
+			this.kit.pen.choose(ink(MARK.line, nth === LIMBS.length + 2 ? DYE.paper : DYE.ink), 0.21, 0.03)
+			this.kit.pen.fade(0.95 * clamp((t - KEYHOLE.burst.holds) / (KEYHOLE.burst.lasts - KEYHOLE.burst.holds)))
+			this.kit.pen.lie()
+			this.cast(one, row, nth, t)
 		})
 	}
 
 	// One pull with an uneven hand.
-	private cast(one: Standing, row: readonly Wide[], pull: {readonly nth: number; readonly t: number}) {
-		const x = one.at.x - Math.sin(one.body.yaw) * 1.9
-		const z = one.at.z - Math.cos(one.body.yaw) * 1.9
-		const go = smaller(1, 0.35 + pull.t / 0.06)
+	private cast(one: Standing, row: readonly Wide[], seed: number, t: number) {
+		const x = one.at.x - Math.sin(one.body.yaw) * SHADOW.behind
+		const z = one.at.z - Math.cos(one.body.yaw) * SHADOW.behind
+		const go = smaller(1, SHADOW.starts + t / SHADOW.out)
 		const last = Number.decrement(row.length)
-		this.pen.strip(PULLS, {flat: true}, 0.95 * clamp((pull.t - 0.26) / (BURST - 0.26)), (point, u, i) => {
+		this.kit.pen.strip(PULLS, (point, u, i) => {
 			const nth = smaller(Number.decrement(last), Math.floor(u * last))
 			const share = u * last - nth
 			const from = row[nth]?.at ?? this.middle
 			const at = this.spot.between(from, row[Number.increment(nth)]?.at ?? from, share)
-			const far = Number.increment(Number.decrement(6 / larger(1.1, one.at.y + 6 - at.y)) * go)
-			point.put(
-				x + (at.x - x) * far,
-				this.heightAt(x + (at.x - x) * far, z + (at.z - z) * far, one.at.y) + 0.022,
-				z + (at.z - z) * far
-			)
-			point.setTip(widthAt(row, nth, share) * far * (1 - 0.13 * grain(pull.nth + 3, i) ** 2))
+			const far = Number.increment(Number.decrement(SHADOW.up / larger(1.1, one.at.y + SHADOW.up - at.y)) * go)
+			const toX = x + (at.x - x) * far
+			const toZ = z + (at.z - z) * far
+			point.put(toX, this.kit.floor.height(toX, toZ, one.at.y) + 0.022, toZ)
+			point.setTip(widthAt(row, nth, share) * far * (1 - 0.13 * grain(seed + 3, i) ** 2))
 		})
 	}
 }

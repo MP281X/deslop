@@ -16,9 +16,9 @@ export class Drawn {
 	// The slot of whom it holds.
 	whom = -1
 	// How far from the shoulder the hand is, 0 while it is an arm like any other; which way, and how high over the ground.
-	private far = 0
-	private high = 0
-	private way = 0
+	far = 0
+	high = 0
+	way = 0
 	private readonly me: Fighter
 	private readonly spot = new Vec()
 
@@ -108,7 +108,7 @@ export class Drawn {
 		}
 		this.grasp = 0.001
 		this.whom = him.slot
-		this.me.act.goesAt(0)
+		this.me.act.rate = 0
 		this.me.tell('grasp', hand, 1)
 	}
 
@@ -130,11 +130,6 @@ export class Drawn {
 	}
 
 	keep(tape: Tape) {
-		this.far = tape.num(this.far)
-		this.grasp = tape.num(this.grasp)
-		this.high = tape.num(this.high)
-		this.paper = tape.num(this.paper)
-		this.way = tape.num(this.way)
-		this.whom = tape.num(this.whom)
+		tape.keep(this, 'far', 'grasp', 'high', 'paper', 'way', 'whom')
 	}
 }

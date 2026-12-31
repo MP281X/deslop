@@ -1,5 +1,5 @@
 // Large walls obstruct the camera and break the lock.
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {Framing} from './framing.ts'
 import type {Room} from './room.ts'
@@ -9,7 +9,6 @@ import type {Framed} from './subject.ts'
 import type {Land} from '#rules/land.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {Cut} from '#rules/solid.ts'
-import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 
 const CUT = new Cut()
@@ -21,9 +20,6 @@ export class Sight {
 	private readonly room: Room
 	private readonly view: Framing
 	private readonly small = new Panels()
-	private readonly last = new WeakMap<Solid, number>()
-	private readonly both = Array.empty<Solid>()
-	private picture = 0
 	private readonly low = new Vec()
 	private readonly high = new Vec()
 	wall = false
@@ -35,16 +31,13 @@ export class Sight {
 	}
 
 	between(hero: Torso, foe: Torso) {
-		return Array.some(
-			this.room.close,
-			wall => wall.name !== 'end' && CUT.through(wall, hero.rig.head.at, foe.rig.chest.at)
-		)
+		return Array.some(this.room.close, wall => CUT.through(wall, hero.rig.head.at, foe.rig.chest.at))
 	}
 
 	walled(foe: Torso, all = this.room.close) {
 		const eye: Vec = this.view.eye
 		function blocked(point: Vec) {
-			return Array.some(all, wall => wall.name !== 'end' && large(wall) && CUT.through(wall, point, eye))
+			return Array.some(all, wall => large(wall) && CUT.through(wall, point, eye))
 		}
 		return blocked(foe.rig.head.at) && blocked(foe.rig.chest.at)
 	}
@@ -65,7 +58,6 @@ export class Sight {
 				wall.y1 >= low.y - 0.13 &&
 				wall.z0 <= high.z + 0.13 &&
 				wall.z1 >= low.z - 0.13 &&
-				wall.name !== 'end' &&
 				large(wall)
 		)
 	}
@@ -85,29 +77,10 @@ export class Sight {
 		return Array.countBy(joints, point => Array.some(walls, wall => CUT.through(wall, point, eye))) > 3
 	}
 
-	private together(other: readonly Solid[]) {
-		this.picture = Number.increment(this.picture)
-		const cursor = {n: 0}
-		for (const walls of [this.room.close, other]) {
-			for (const wall of walls) {
-				if (this.last.get(wall) !== this.picture) {
-					this.last.set(wall, this.picture)
-					this.both[cursor.n] = wall
-					cursor.n += 1
-				}
-			}
-		}
-		this.both.length = cursor.n
-		return this.both
-	}
-
 	step(lock: Option.Option<Framed>, dt: number) {
 		this.wall = false
 		const other = Option.getOrUndefined(lock)
-		if (Predicate.isNotUndefined(other)) {
-			// Both searches borrow the same panels. Compare their identity, not every plane and vertex.
-			const both = this.together(this.around.take(other.place, 4, dt))
-			this.wall = this.walled(other, both)
-		}
+		if (Predicate.isUndefined(other)) return
+		this.wall = this.walled(other, [...this.room.close, ...this.around.take(other.place, 4, dt)])
 	}
 }

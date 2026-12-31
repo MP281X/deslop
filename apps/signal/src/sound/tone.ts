@@ -1,10 +1,18 @@
 // What the fight's sounds are made of: noise, filters, bars that ring and pieces that fly.
-import {Array, MutableRef, Number, Tuple} from 'effect'
+import {Array, MutableRef, Number, Predicate, Tuple} from 'effect'
 
 import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'
 
 export const SR = 44_100
 export const TAU = Math.PI * 2
+
+export type Random = () => number
+// What is heard at a moment, in seconds and as a share of the whole.
+export type Sample = (t: number, u: number) => number
+export type Make = (r: Random, v: number) => Sample
+export type Modes = readonly (readonly [ratio: number, fades: number, gain: number])[]
+export type Rendered = {readonly rate: number; readonly samples: Float32Array<ArrayBuffer>}
+export type Sounds = Readonly<Record<string, (variant: number) => Rendered>>
 
 export const BARS = [
 	[1, 0.5, 0.05],
@@ -30,8 +38,12 @@ export function prng(seed: number) {
 	}
 }
 
-export function jit(rng: () => number, amount = 0.08) {
+export function jit(rng: Random, amount = 0.08) {
 	return 1 + rng() * amount
+}
+
+function strays(r: Random, spread: number) {
+	return spread > 0 ? jit(r, spread) : 1
 }
 
 export function makeSvf(fc: number, q = 1, sr = SR) {
@@ -72,15 +84,19 @@ export function makeSvf(fc: number, q = 1, sr = SR) {
 	}
 }
 
-export function sumModes(modes: readonly (readonly [number, number, number])[], t: number) {
-	const sum = MutableRef.make(0)
-	for (const mode of modes) sum.current += Math.sin(TAU * mode[0] * t) * Math.exp(-t / mode[1]) * mode[2]
-	return sum.current
+// How far a tone of a changing pitch has turned.
+export function turning() {
+	const phase = MutableRef.make(0)
+	return (hz: number) => {
+		phase.current += (TAU * hz) / SR
+		return phase.current
+	}
 }
 
-export function makeDualPhase(dur: number) {
-	const n = Math.floor(dur * SR)
-	return {n, out: new Float32Array(n), p1: MutableRef.make(0), p2: MutableRef.make(0)}
+function sumModes(modes: Modes, base: number, t: number) {
+	const sum = MutableRef.make(0)
+	for (const mode of modes) sum.current += Math.sin(TAU * base * mode[0] * t) * Math.exp(-t / mode[1]) * mode[2]
+	return sum.current
 }
 
 export function finish(buf: Float32Array<ArrayBuffer>, targetPeak = 0.72, drive = 1.15) {
@@ -107,14 +123,31 @@ export function finish(buf: Float32Array<ArrayBuffer>, targetPeak = 0.72, drive 
 }
 
 // A sound of the hook, told moment by moment.
-export function sampled(seconds: number, peak: number, at: (t: number) => number) {
-	const count = Math.floor(seconds * SR)
-	const out = new Float32Array(count)
-	forRange(0, count, i => {
-		out[i] = Math.tanh(at(i / SR) * Number.min(1, (count - i) / 400))
+export function sampled(seed: number, seconds: number, peak: number, make: Make) {
+	return (v: number) => {
+		const at = make(prng(seed + v * 977), v)
+		const count = Math.floor(seconds * SR)
+		const out = Float32Array.from({length: count}, (_, i) =>
+			Math.tanh(at(i / SR, i / count) * Number.min(1, (count - i) / 400))
+		)
+		const most = Array.reduce(out, 1e-6, (loudest, value) => larger(loudest, Math.abs(value)))
+		return {rate: SR, samples: Float32Array.from(out, value => (value * peak) / most)}
+	}
+}
+
+// The end of what goes on and on runs into its beginning: as long as before, without the seam.
+export function looped(all: Float32Array, seam: number) {
+	const count = all.length - seam
+	const out = Float32Array.from(all.subarray(0, count))
+	forRange(0, seam, i => {
+		out[i] = f32(all, i) * Math.sqrt(i / seam) + f32(all, count + i) * Math.sqrt(1 - i / seam)
 	})
-	const most = Array.reduce(out, 1e-6, (loudest, value) => larger(loudest, Math.abs(value)))
-	return Float32Array.from(out, value => (value * peak) / most)
+	return out
+}
+
+// Swells once and is gone again.
+export function arch(u: number) {
+	return larger(0, Math.sin(Math.PI * u))
 }
 
 export function hump(t: number, until: number, fades: number) {
@@ -122,15 +155,14 @@ export function hump(t: number, until: number, fades: number) {
 }
 
 export function fragments(
-	r: () => number,
+	r: Random,
 	count: number,
-	from: number,
-	to: number,
-	band: readonly [number, number],
-	decay: number
+	when: readonly [from: number, to: number, decay: number],
+	band: readonly [low: number, high: number]
 ) {
+	const decay = when[2]
 	const pieces = Array.makeBy(count, () => ({
-		at: from + (to - from) * Math.abs(r()) ** 1.5,
+		at: when[0] + (when[1] - when[0]) * Math.abs(r()) ** 1.5,
 		frequency: band[0] * (band[1] / band[0]) ** Math.abs(r()),
 		gain: 0.4 + 0.6 * Math.abs(r())
 	}))
@@ -157,23 +189,117 @@ export function ringing(t: number, f: number, bars: Bars = BARS) {
 	}
 	return sum.current
 }
-export function wave(
-	seconds: number,
-	peak: number,
+
+function render(seconds: number, sample: Sample) {
+	return Float32Array.from({length: Math.floor(seconds * SR)}, (_, i) => sample(i / SR, i / SR / seconds))
+}
+
+// One sound of the hero and of what all bodies share: its seed, how long it is and how far that strays, how loud and how
+// hard it is driven, and what it is made of.
+export function shot(
 	seed: number,
-	make: (r: () => number) => (t: number, u: number) => number
+	long: readonly [seconds: number, spread: number],
+	loud: readonly [peak: number, drive: number],
+	make: Make
 ) {
-	const r = prng(seed)
-	forRange(0, 9, () => {
-		r()
-	})
-	const n = Math.floor(seconds * SR)
-	const sample = make(r)
-	const out = new Float32Array(n)
-	forRange(0, n, i => {
-		out[i] = sample(i / SR, i / n)
-	})
-	return finish(out, peak, 1.25)
+	return (v: number) => {
+		const r = prng(seed + v * 997)
+		return {rate: SR, samples: finish(render(long[0] * strays(r, long[1]), make(r, v)), loud[0], loud[1])}
+	}
+}
+
+// One sound of a body of its own.
+export function wave(seconds: number, peak: number, seed: number, make: Make) {
+	return (v: number) => {
+		const r = prng(seed + v * 997)
+		forRange(0, 9, () => {
+			r()
+		})
+		return {rate: SR, samples: finish(render(seconds, make(r, v)), peak, 1.25)}
+	}
+}
+
+// How loud a part of a sound is: seconds in which it fades, or in which it rises and fades and after which it begins.
+export type Fade =
+	| Sample
+	| number
+	| readonly [rises: number, fades: number]
+	| readonly [rises: number, fades: number, after: number]
+export type Band = readonly [hz: number, spread: number, q: number, fade: Fade, gain: number]
+
+function fading(fade: Fade) {
+	if (Predicate.isFunction(fade)) return {after: -1, level: fade}
+	if (Predicate.isNumber(fade)) return {after: -1, level: (t: number) => Math.exp(-t / fade)}
+	return {
+		after: fade.length === 3 ? fade[2] : -1,
+		level: (t: number) => (fade[0] > 0 ? 1 - Math.exp(-t / fade[0]) : 1) * Math.exp(-t / fade[1])
+	}
+}
+
+export function layers(...makes: readonly Make[]): Make {
+	return (r, v) => {
+		const parts = Array.map(makes, make => make(r, v))
+		return (t, u) => {
+			const sum = MutableRef.make(0)
+			for (const part of parts) sum.current += part(t, u)
+			return sum.current
+		}
+	}
+}
+
+export function tone(hz: number, spread: number, fade: Fade, gain: number): Make {
+	return r => {
+		const f = hz * strays(r, spread)
+		const loud = fading(fade)
+		const from = larger(0, loud.after)
+		return (t, u) => (t > loud.after ? Math.sin(TAU * f * (t - from)) * loud.level(t - from, u) * gain : 0)
+	}
+}
+
+export function bell(hz: number, spread: number, modes: Modes): Make {
+	return r => {
+		const base = hz * strays(r, spread)
+		return t => sumModes(modes, base, t)
+	}
+}
+
+// One noise through as many filters.
+export function noise(...bands: readonly [Band, ...Band[]]): Make {
+	return r => {
+		const parts = Array.map(bands, band => ({
+			...fading(band[3]),
+			filter: makeSvf(band[0] * strays(r, band[1]), band[2]),
+			gain: band[4]
+		}))
+		const first = parts[0]
+		const from = larger(0, first.after)
+		return (t, u) => {
+			if (t <= first.after) return 0
+			const w = r()
+			const sum = MutableRef.make(0)
+			for (const part of parts) sum.current += part.filter.bp(w) * part.level(t - from, u) * part.gain
+			return sum.current
+		}
+	}
+}
+
+// A blow on something hollow: its tone falls from one pitch to another, with as much of the octave above.
+export function drum(
+	pitch: readonly [from: number, strays: number, to: number, strays: number],
+	fall: readonly [seconds: number, fade: Fade],
+	gain: number,
+	octave = 0
+): Make {
+	return r => {
+		const high = pitch[0] * strays(r, pitch[1])
+		const low = pitch[2] * strays(r, pitch[3])
+		const turn = turning()
+		const loud = fading(fall[1])
+		return (t, u) => {
+			const phase = turn(low + (high - low) * Math.exp(-t / fall[0]))
+			return (Math.sin(phase) * gain + Math.sin(phase * 2) * octave) * loud.level(t, u)
+		}
+	}
 }
 
 // Rises and fades from the moment it begins.
@@ -187,9 +313,14 @@ export function longer(bars: Bars, by: number): Bars {
 
 // A thump that falls from `high` above `low`.
 export function thump(low: number, high: number, falls: number) {
-	const phase = MutableRef.make(0)
-	return (t: number) => {
-		phase.current += (TAU * (low + high * Math.exp(-t / falls))) / SR
-		return Math.sin(phase.current)
-	}
+	const phase = turning()
+	return (t: number) => Math.sin(phase(low + high * Math.exp(-t / falls)))
+}
+
+// From one pitch up to a second until its moment, and down to a third.
+export function sweep(r: Random, top: number, pitches: readonly [number, number, number], spread: number) {
+	const from = pitches[0] * jit(r, spread)
+	const most = pitches[1] * jit(r, spread)
+	const to = pitches[2] * jit(r, spread)
+	return (u: number) => (u < top ? from + ((most - from) * u) / top : most + ((to - most) * (u - top)) / (1 - top))
 }

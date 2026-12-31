@@ -10,6 +10,14 @@ import {clamp, larger, forRange} from '#rules/math.ts'
 
 export type Point = {readonly x: number; readonly y: number}
 
+export function moved(path: readonly number[], to: Point, scale = 1) {
+	return Array.map(path, (n, i) => (i % 2 === 0 ? to.x : to.y) + n * scale)
+}
+
+export function pairs(path: readonly number[]) {
+	return Array.makeBy(path.length / 2, i => ({x: path[i * 2] ?? 0, y: path[Number.increment(i * 2)] ?? 0}))
+}
+
 export class Pen {
 	readonly g: CanvasRenderingContext2D
 	private dice = new Dice(1)
@@ -29,13 +37,21 @@ export class Pen {
 	jitter(scale: number) {
 		return this.dice.next(-scale, scale)
 	}
-	band(above: readonly Point[], below: readonly Point[], colour: string) {
-		if (above.length < 2) return
+	// The shape within these corners.
+	shape(path: readonly number[], colour: string) {
+		this.outline(pairs(path), colour)
+	}
+	private outline(points: readonly Point[], colour: string) {
 		this.g.beginPath()
 		this.g.fillStyle = colour
-		for (const point of above) this.g.lineTo(point.x, point.y)
-		for (const point of Array.reverse(below)) this.g.lineTo(point.x, point.y)
+		for (const point of points) this.g.lineTo(point.x, point.y)
 		this.g.closePath()
+		this.paint()
+	}
+	disc(at: Point, radius: number, colour: string) {
+		this.g.beginPath()
+		this.g.arc(at.x, at.y, radius, 0, Math.PI * 2)
+		this.g.fillStyle = colour
 		this.paint()
 	}
 	line(path: readonly number[], width: number, colour = INK, gaps = 0) {
@@ -68,20 +84,21 @@ export class Pen {
 			left[left.length] = {x: point.x + x * (move + half), y: point.y + y * (move + half)}
 			right[right.length] = {x: point.x + x * (move - half), y: point.y + y * (move - half)}
 			if (this.dice.next() < gaps) {
-				this.band(left, right, colour)
+				this.outline([...left, ...Array.reverse(right)], colour)
 				left.length = 0
 				right.length = 0
 			}
 		})
-		this.band(left, right, colour)
+		this.outline([...left, ...Array.reverse(right)], colour)
 	}
 	write(
 		text: string,
 		x: number,
 		y: number,
-		style: {readonly colour: string; readonly right?: boolean; readonly unit: number; readonly width: number}
+		// `x` is its start, half way along its middle, all the way its end.
+		style: {readonly along?: number; readonly colour: string; readonly unit: number; readonly width: number}
 	) {
-		const at = style.right === true ? x - textWidth(text, style.unit) : x
+		const at = x - textWidth(text, style.unit) * (style.along ?? 0)
 		const letter = {by: 0, previous: -1}
 		letters(text, style.unit, (path, left, index) => {
 			if (letter.previous !== index) {
@@ -99,28 +116,7 @@ export class Pen {
 		})
 	}
 	tick(x: number, y: number) {
-		this.line(
-			[
-				x + 5,
-				y + 30,
-				x + 15,
-				y + 7,
-				x + 12,
-				y + 34,
-				x + 24,
-				y + 5,
-				x + 20,
-				y + 35,
-				x + 32,
-				y + 9,
-				x + 29,
-				y + 33,
-				x + 35,
-				y + 20
-			],
-			5,
-			RED
-		)
+		this.line(moved([5, 30, 15, 7, 12, 34, 24, 5, 20, 35, 32, 9, 29, 33, 35, 20], {x, y}), 5, RED)
 		this.line([x + 6, y + 17, x + 17, y + 31, x + 42, y - 7], 6.4)
 	}
 }

@@ -4,6 +4,7 @@ import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
 
 import {Commands} from './commands.ts'
 import {Country} from './country.ts'
+import type {Encounter} from './encounter.ts'
 import {exactHypot} from './exact.ts'
 import {AID, Game} from './game.ts'
 import {Journal, Replica} from './journal.ts'
@@ -12,7 +13,7 @@ import type {Land} from './land.ts'
 import {forRange} from './math.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
-import {FIELD, fieldKey} from './watershed.ts'
+import {FIELD} from './watershed.ts'
 import type {Site} from './watershed.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, RINGS, Word, gestureOfLock, isGesture, makeInputs} from './wire.ts'
 
@@ -34,7 +35,7 @@ function findSitesByKind(country: Country, kinds: readonly Site['kind'][]) {
 	const found: Partial<Record<Site['kind'], Site>> = {}
 	forRange(-10, 11, i => {
 		forRange(-10, 11, j => {
-			const site = country.map.district(i, j)
+			const site = country.map.districts.of(i, j)
 			if (Predicate.isUndefined(site)) return
 			if (Array.contains(kinds, site.kind) && Predicate.isUndefined(found[site.kind])) found[site.kind] = site
 		})
@@ -52,11 +53,8 @@ function assertClearOfBuildingsAndOverlap(
 	for (const slot of slots) {
 		const foe = game.v[slot]
 		assert.isDefined(foe)
-		for (const solid of land.near(foe.x, foe.z, 2)) {
-			if (solid.y1 > foe.y && solid.y0 <= foe.y + 2.05) {
-				assert.isAtLeast(solid.away(foe.x, foe.z, way).d, BODY_RADIUS)
-			}
-		}
+		const beside = Array.filter(land.near(foe.x, foe.z, 2), solid => solid.y1 > foe.y && solid.y0 <= foe.y + 2.05)
+		for (const solid of beside) assert.isAtLeast(solid.away(foe.x, foe.z, way).d, BODY_RADIUS)
 		for (const otherSlot of Array.filter(slots, other => other > slot)) {
 			const other = game.v[otherSlot]
 			assert.isDefined(other)
@@ -132,12 +130,13 @@ describe('major district garrisons and wire capacity', () => {
 		journal.add(0, 1, commands)
 		game.step([lockOnly])
 		replica.apply(journal.packet(1, sight, 0))
-		assert.strictEqual(replica.control[0]?.lock, lastSlot)
+		assert.strictEqual(replica.inputs[0]?.lock, lastSlot)
 		assert.strictEqual(copy.m.target(0), lastSlot)
 	})
 
-	it('spawns 8 to 10 deterministic, building-free, non-overlapping wild enemies in every non-shrine major district', () => {
-		for (const seed of [1655, 42_046]) {
+	it.each([1655, 42_046])(
+		'spawns 8 to 10 deterministic, building-free, non-overlapping wild enemies in every non-shrine major district: %d',
+		seed => {
 			const country = new Country(Function.constant(1), seed)
 			const land = country.land(createTestLand())
 			for (const site of findSitesByKind(country, ['town', 'hamlet', 'aqueduct', 'tower'])) {
@@ -185,13 +184,13 @@ describe('major district garrisons and wire capacity', () => {
 				}
 			}
 		}
-	})
+	)
 
 	it('musters both neighbouring districts and still keeps a distant shrine defended', () => {
 		const country = new Country(Function.constant(1), 42_046)
 		const land = country.land(createTestLand())
-		const a = country.map.district(1, 2)
-		const b = country.map.district(1, 3)
+		const a = country.map.districts.of(1, 2)
+		const b = country.map.districts.of(1, 3)
 		assert.isDefined(a)
 		assert.isDefined(b)
 		const [shrine] = findSitesByKind(country, ['shrine'])
@@ -225,25 +224,17 @@ describe('major district garrisons and wire capacity', () => {
 		assert.strictEqual(activeFoes(shrineGame).length, 1)
 		assert.strictEqual(shrineGame.m.grounds[FRIENDS], shrine.key)
 
-		const foundCamp = MutableRef.make(
-			Option.none<{
-				readonly at: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}
-				readonly key: number
-			}>()
-		)
+		const found = MutableRef.make(Option.none<Encounter>())
 		for (const cell of CELLS) {
-			if (Option.isSome(foundCamp.current)) break
+			if (Option.isSome(found.current)) break
 			const field = country.field(cell.i, cell.j)
-			const fight = Option.getOrUndefined(field.fight)
-			if (Predicate.isUndefined(field.site) && Predicate.isNotUndefined(fight)) {
-				const nearSite = MutableRef.make(false)
-				country.nearby(cell.i * FIELD + 20, cell.j * FIELD + 20, 70, () => {
-					nearSite.current = true
-				})
-				if (!nearSite.current) foundCamp.current = Option.some({at: fight.at, key: fieldKey(cell.i, cell.j)})
-			}
+			const near = MutableRef.make(Option.isSome(field.site))
+			country.nearby(cell.i * FIELD + 20, cell.j * FIELD + 20, 70, () => {
+				near.current = true
+			})
+			if (!near.current) found.current = field.fight
 		}
-		const camp = Option.getOrThrow(foundCamp.current)
+		const camp = Option.getOrThrow(found.current)
 		const campGame = new Game(land)
 		const campApproach = {
 			x: camp.at.x + 11,

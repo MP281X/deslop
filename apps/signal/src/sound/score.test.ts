@@ -2,8 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Option} from 'effect'
 
-import {direction} from './country.ts'
-import {renderCue} from './cue.ts'
+import {CUE_SOUNDS} from './cue.ts'
+import {direction} from './ear.ts'
 import {Score} from './score.ts'
 
 import {f32, forRange, larger} from '#rules/math.ts'
@@ -37,7 +37,7 @@ it('plays once per discovery, leaves space on busy walks and waits for the last 
 
 it('keeps over sixty percent of a continuous sequence of discoveries quiet', () => {
 	const score = new Score()
-	const cue = renderCue('discovery', 0)
+	const cue = CUE_SOUNDS.discovery(0)
 	const total = {seconds: 0}
 	forRange(0, 300, now => {
 		score.step(now, {...STILL, site: `gate-${now}`})
@@ -50,7 +50,7 @@ it('keeps over sixty percent of a continuous sequence of discoveries quiet', () 
 })
 
 it('turns the pool across the stereo field and falls silent beyond earshot', () => {
-	const ear = {ex: 0, ey: 1, ez: 0, ready: true, rx: 1, ry: 0, rz: 0}
+	const ear = {ex: 0, ey: 1, ez: 0, rx: 1, rz: 0}
 	const pool = {x: 7, y: 1, z: 0}
 	forRange(0, 5, i => {
 		const angle = (i * Math.PI) / 2
@@ -61,8 +61,8 @@ it('turns the pool across the stereo field and falls silent beyond earshot', () 
 })
 
 it('keeps the body under the first contact and clears the stone reflection before the next pair', () => {
-	const stone = renderCue('masonry', 0)
-	const air = renderCue('openAir', 0)
+	const stone = CUE_SOUNDS.masonry(0)
+	const air = CUE_SOUNDS.openAir(0)
 	const peak = {early: 0, late: 0}
 	forRange(0, stone.samples.length, i => {
 		const value = Math.abs(f32(stone.samples, i))

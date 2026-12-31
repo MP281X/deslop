@@ -1,20 +1,19 @@
 // Hand-drawn Sketchbook Atlas shrine seals, explored visibility, overlap layout and tap hit-testing.
-import {Array, Filter, MutableHashMap, MutableHashSet, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
+import {Array, Filter, MutableHashMap, MutableHashSet, Number, Option, Order, Struct, pipe} from 'effect'
 
 import {REACH, address} from './trail.ts'
 import type {Footprint, Trail} from './trail.ts'
 
-import {INK, RED, WHITE} from '#menu/ink.ts'
+import {INK, RED, SEPIA, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
-import type {Pen} from '#menu/pen.ts'
 import type {Country} from '#rules/country.ts'
 import {forRange} from '#rules/math.ts'
+import {SETTLEMENTS} from '#rules/settlements.ts'
 import {FIELD} from '#rules/watershed.ts'
-
-const SEPIA = '#463329'
 
 export const SEAL_SIZE = 56
 export const SEAL_HALF = SEAL_SIZE / 2
+const CENTRE = {x: SEAL_HALF, y: SEAL_HALF}
 // Inside the watercolor reveal edge (REACH - 3) so seals appear on painted ground, never bare fog.
 export const SEAL_REVEAL = REACH - 5
 // Comfortable touch hit radius around a drawn seal badge, and smaller fallback around its offset anchor.
@@ -61,17 +60,16 @@ export function isRevealed(marks: Option.Option<readonly Footprint[]>, x: number
 }
 
 export function exploredSeals(
-	country: Country,
+	world: {readonly cleared: readonly number[]; readonly country: Country},
 	trail: Trail,
 	view: AtlasView,
-	viewport: Viewport,
-	clearedKeys: readonly number[]
+	viewport: Viewport
 ): readonly Seal[] {
-	const clearedSet = MutableHashSet.fromIterable(clearedKeys)
+	const clearedSet = MutableHashSet.fromIterable(world.cleared)
 	const radius = Math.hypot(viewport.width, viewport.height) / (2 * view.scale) + FIELD
 	const found = Array.empty<Seal>()
-	country.nearby(view.x, view.z, radius, site => {
-		if (site.kind !== 'shrine') return
+	world.country.nearby(view.x, view.z, radius, site => {
+		if (!SETTLEMENTS[site.kind].trial) return
 		const page = address(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
 		if (!isRevealed(MutableHashMap.get(trail.pages, page), site.x, site.z)) return
 		found[found.length] = {cleared: MutableHashSet.has(clearedSet, site.key), key: site.key, x: site.x, z: site.z}
@@ -161,36 +159,14 @@ export function pickClearedSeal(placed: readonly PlacedSeal[], x: number, y: num
 	}).seal
 }
 
-function arcPath(cx: number, cy: number, radius: number, from: number, to: number, steps: number) {
+function arcPath(radius: number, from: number, to: number, steps: number) {
 	const path = Array.empty<number>()
 	forRange(0, Number.increment(steps), index => {
 		const angle = from + ((to - from) * index) / steps
-		path[path.length] = cx + Math.cos(angle) * radius
-		path[path.length] = cy + Math.sin(angle) * radius
+		path[path.length] = SEAL_HALF + Math.cos(angle) * radius
+		path[path.length] = SEAL_HALF + Math.sin(angle) * radius
 	})
 	return path
-}
-
-function fillCircle(pen: Pen, x: number, y: number, r: number, style: string) {
-	const ctx: CanvasRenderingContext2D = pen.g
-	ctx.beginPath()
-	ctx.arc(x, y, r, 0, Math.PI * 2)
-	ctx.fillStyle = style
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
-	ctx.fill()
-}
-
-function fillPoly(pen: Pen, points: readonly (readonly [number, number])[], style: string) {
-	const first = points[0]
-	if (Predicate.isUndefined(first)) return
-	const ctx: CanvasRenderingContext2D = pen.g
-	ctx.beginPath()
-	ctx.moveTo(first[0], first[1])
-	for (const point of Array.drop(points, 1)) ctx.lineTo(point[0], point[1])
-	ctx.closePath()
-	ctx.fillStyle = style
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
-	ctx.fill()
 }
 
 export function makeSealStamps(): SealStamps {
@@ -199,11 +175,11 @@ export function makeSealStamps(): SealStamps {
 	// Uncleared shrine seal: weathered sepia stone archway & hollow unlit diamond in a broken ink ring.
 	const sealed = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	sealed.reset(109)
-	fillCircle(sealed, c, c, 15.8, '#fbf6eae8')
-	fillCircle(sealed, c, c, 13.6, '#8f725030')
-	fillCircle(sealed, c + 1.6, c + 1.8, 10.2, '#62483124')
-	sealed.line(arcPath(c, c, 13.4, -0.35, Math.PI - 0.52, 14), 2, SEPIA, 0.06)
-	sealed.line(arcPath(c, c, 13.4, Math.PI - 0.14, Math.PI * 2 - 0.72, 14), 2, SEPIA, 0.06)
+	sealed.disc(CENTRE, 15.8, '#fbf6eae8')
+	sealed.disc(CENTRE, 13.6, '#8f725030')
+	sealed.disc({x: 29.6, y: 29.8}, 10.2, '#62483124')
+	sealed.line(arcPath(13.4, -0.35, Math.PI - 0.52, 14), 2, SEPIA, 0.06)
+	sealed.line(arcPath(13.4, Math.PI - 0.14, Math.PI * 2 - 0.72, 14), 2, SEPIA, 0.06)
 	// Stepped altar plinth, tapered steles and curved stone lintel.
 	sealed.line([18.4, 34.4, 37.6, 34.4], 2.1, SEPIA)
 	sealed.line([20.2, 31.8, 35.8, 31.8], 1.7, SEPIA)
@@ -211,16 +187,7 @@ export function makeSealStamps(): SealStamps {
 	sealed.line([33.6, 31.8, 32.9, 22.3], 2.1, INK)
 	sealed.line([18.8, 22.7, 28, 20.6, 37.2, 22.7], 2.3, INK)
 	// Unlit hollow diamond inside the gate.
-	fillPoly(
-		sealed,
-		[
-			[28, 24.4],
-			[31.1, 27.6],
-			[28, 30.8],
-			[24.9, 27.6]
-		],
-		'#fbf2da'
-	)
+	sealed.shape([28, 24.4, 31.1, 27.6, 28, 30.8, 24.9, 27.6], '#fbf2da')
 	sealed.line([28, 24.4, 31.1, 27.6, 28, 30.8, 24.9, 27.6, 28, 24.4], 1.5, SEPIA)
 	// Fine sketchbook hatching ticks on the shaded rim.
 	sealed.line([34.5, 34.8, 37.4, 32], 1.1, SEPIA)
@@ -229,84 +196,34 @@ export function makeSealStamps(): SealStamps {
 	// Cleared shrine seal: radiant vermilion & ochre compass-ring wax seal with lit spark core.
 	const cleared = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	cleared.reset(211)
-	fillCircle(cleared, c, c, 19.2, '#fbf6eaf2')
-	fillPoly(
-		cleared,
-		[
-			[c, c - 22.4],
-			[c + 3.8, c - 16],
-			[c - 3.8, c - 16]
-		],
-		WHITE
-	)
-	fillPoly(
-		cleared,
-		[
-			[c, c + 22.4],
-			[c + 3.8, c + 16],
-			[c - 3.8, c + 16]
-		],
-		WHITE
-	)
-	fillPoly(
-		cleared,
-		[
-			[c - 22.4, c],
-			[c - 16, c - 3.8],
-			[c - 16, c + 3.8]
-		],
-		WHITE
-	)
-	fillPoly(
-		cleared,
-		[
-			[c + 22.4, c],
-			[c + 16, c - 3.8],
-			[c + 16, c + 3.8]
-		],
-		WHITE
-	)
-	fillCircle(cleared, c, c, 16.4, '#e2431e34')
-	fillCircle(cleared, c, c, 11.8, '#e39a3b4f')
+	cleared.disc(CENTRE, 19.2, '#fbf6eaf2')
+	cleared.shape([c, c - 22.4, c + 3.8, c - 16, c - 3.8, c - 16], WHITE)
+	cleared.shape([c, c + 22.4, c + 3.8, c + 16, c - 3.8, c + 16], WHITE)
+	cleared.shape([c - 22.4, c, c - 16, c - 3.8, c - 16, c + 3.8], WHITE)
+	cleared.shape([c + 22.4, c, c + 16, c - 3.8, c + 16, c + 3.8], WHITE)
+	cleared.disc(CENTRE, 16.4, '#e2431e34')
+	cleared.disc(CENTRE, 11.8, '#e39a3b4f')
 	// Hand-inked outer compass ring & warm inner hairline.
-	cleared.line(arcPath(c, c, 15.4, 0, Math.PI * 2, 28), 2.3, SEPIA)
-	cleared.line(arcPath(c, c, 11.4, 0, Math.PI * 2, 22), 1.1, '#90332199', 0.08)
+	cleared.line(arcPath(15.4, 0, Math.PI * 2, 28), 2.3, SEPIA)
+	cleared.line(arcPath(11.4, 0, Math.PI * 2, 22), 1.1, '#90332199', 0.08)
 	// Four cardinal waypoint notches.
 	cleared.line([c, c - 14, c, c - 20.6], 2.2, SEPIA)
 	cleared.line([c, c + 14, c, c + 20.6], 2.2, SEPIA)
 	cleared.line([c - 14, c, c - 20.6, c], 2.2, SEPIA)
 	cleared.line([c + 14, c, c + 20.6, c], 2.2, SEPIA)
 	// Lit vermilion diamond seal with shaded & sunlit facets matching the hero arrow palette.
-	fillPoly(
-		cleared,
-		[
-			[c, c - 10.6],
-			[c + 8.6, c],
-			[c, c + 10.6],
-			[c - 8.6, c]
-		],
-		RED
-	)
+	cleared.shape([c, c - 10.6, c + 8.6, c, c, c + 10.6, c - 8.6, c], RED)
 	cleared.line([c, c - 9.4, c - 7.3, c, c, c + 9.4], 1.8, '#903321')
 	cleared.line([c + 0.6, c - 9.2, c + 7.2, c - 0.5], 1.8, '#ffbe82')
 	cleared.line([c, c - 10.6, c + 8.6, c, c, c + 10.6, c - 8.6, c, c, c - 10.6], 2.1, SEPIA)
 	// Bright four-point bone spark at the heart of the cleared seal.
-	fillPoly(
-		cleared,
-		[
-			[c, c - 4.8],
-			[c + 2.3, c],
-			[c, c + 4.8],
-			[c - 2.3, c]
-		],
-		WHITE
-	)
+	cleared.shape([c, c - 4.8, c + 2.3, c, c, c + 4.8, c - 2.3, c], WHITE)
 	cleared.line([c - 3.6, c, c + 3.6, c], 1.4, WHITE)
 
 	// Active/hover ring stamped around a hovered or travelling cleared seal.
 	const active = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	active.reset(313)
-	active.line(arcPath(c, c, 21.4, 0, Math.PI * 2, 32), 2.1, RED, 0.1)
+	active.line(arcPath(21.4, 0, Math.PI * 2, 32), 2.1, RED, 0.1)
 	active.line([c - 17, c - 17, c - 14.2, c - 14.2], 1.5, RED)
 	active.line([c + 17, c - 17, c + 14.2, c - 14.2], 1.5, RED)
 	active.line([c - 17, c + 17, c - 14.2, c + 14.2], 1.5, RED)

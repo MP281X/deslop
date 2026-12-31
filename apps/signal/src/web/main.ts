@@ -1,14 +1,15 @@
-import {Cause, Duration, Effect, FiberSet, Layer, MutableRef, Number, Option, Predicate} from 'effect'
+import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import type {HttpClient} from 'effect/http'
 
 import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 
+import type {Friends} from '#stage/friends.ts'
 import {startOpening} from '#stage/opening.ts'
 import {playGame} from '#stage/play.ts'
-import type {FriendsSession} from '#stage/play.ts'
 import {again, part, renewed} from '#stage/renew.ts'
+import {LINE, Retries, takeTurn} from '#stage/retries.ts'
 import {Watch} from '#stage/watch.ts'
 import {SIGNS} from '#stretch/signs.ts'
 
@@ -28,48 +29,41 @@ Effect.gen(function* () {
 	const screen = document.getElementById('screen')
 	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
 
-	const friends = MutableRef.make(Option.none<FriendsSession>())
-	const friendsActive = MutableRef.make(false)
+	const friends = MutableRef.make(Option.none<Friends>())
 	const runAsync = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 	const renew = renewed(new URL(import.meta.url).pathname)
 	addEventListener('again', () => {
 		runAsync(again)
 	})
 
+	const joined = MutableRef.make(false)
+	// The line itself is opened anew by the lobby. This is for a page that could not load what opens it.
+	const retries = new Retries(LINE)
+
 	return yield* Effect.tapCause(
 		playGame({
 			friends,
 			onLand: land => {
-				if (friendsActive.current) return
-				friendsActive.current = true
-				const attempts = MutableRef.make(0)
+				if (joined.current) return
+				joined.current = true
 				runAsync(
-					Effect.gen(function* () {
-						yield* (yield* part(() => import('#stage/friends.ts'))).startFriends(land, watch, renew, session => {
-							attempts.current = 0
-							MutableRef.increment(SIGNS)
-							friends.current = Option.some(session)
-							opening.recovering({full: false, line: true, lost: false})
-						})
-					}).pipe(
+					part(() => import('#stage/friends.ts')).pipe(
+						Effect.flatMap(program =>
+							program.startFriends(land, watch, renew, session => {
+								MutableRef.increment(SIGNS)
+								friends.current = Option.some(session)
+								opening.recovering({full: false, line: true, lost: false})
+							})
+						),
 						Effect.scoped,
 						Effect.catchCause(cause => {
-							attempts.current = Number.increment(attempts.current)
 							friends.current = Option.none()
 							watch.lobbyRetry('transport_failed')
 							opening.recovering({full: false, line: true, lost: true})
-							const delayMs = Number.min(4000, 500 * 2 ** Number.min(3, Number.decrement(attempts.current)))
-							return Effect.logWarning('Friends transport failed, retrying', Cause.pretty(cause)).pipe(
-								Effect.andThen(renew),
-								Effect.andThen(Effect.sleep(Duration.millis(delayMs)))
-							)
+							return Effect.logWarning('Friends transport failed, retrying', Cause.pretty(cause))
 						}),
-						Effect.forever,
-						Effect.ensuring(
-							Effect.sync(() => {
-								friendsActive.current = false
-							})
-						)
+						Effect.andThen(Effect.suspend(() => takeTurn(retries, renew))),
+						Effect.forever
 					)
 				)
 			},

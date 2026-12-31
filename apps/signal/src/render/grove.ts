@@ -1,11 +1,11 @@
 // Decodes the Blender-authored procedural world kit into GPU buffers.
-import {Array, Effect, Function, MutableHashMap, Option, Schema, pipe} from 'effect'
+import {Array, Effect, Function, Record, Schema, pipe} from 'effect'
 
 import {extent} from './bounds.ts'
+import {bufferOf} from './buffers.ts'
 import {Held} from './meter.ts'
-import {propBuckets} from './props.ts'
+import {PARTS} from './props.ts'
 
-import {shape} from '#paint/outdoors.ts'
 import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from '#rules/glb.ts'
 
 const GroveDocument = Schema.fromJsonString(
@@ -17,13 +17,8 @@ const GroveDocument = Schema.fromJsonString(
 	})
 )
 
-type GrovePart = {
-	readonly bind: (pass: GPURenderPassEncoder) => void
-	readonly count: number
-	readonly destroy: () => void
-	readonly far: number
-}
-const EMPTY_PART: GrovePart = {bind: Function.constVoid, count: 0, destroy: Function.constVoid, far: 0}
+type GrovePart = {readonly bind: (pass: GPURenderPassEncoder) => void; readonly count: number; readonly far: number}
+const EMPTY_PART: GrovePart = {bind: Function.constVoid, count: 0, far: 0}
 
 export type GroveMeshData = {
 	readonly count: number
@@ -47,46 +42,37 @@ export const readGrove = Effect.fn('Grove.readGrove')(function* (bytes: ArrayBuf
 	)
 })
 
-export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) {
-	const uploaded = MutableHashMap.empty<string, GrovePart>()
-	const all = Array.map(parts, part => {
-		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Prop)
-		const indices = shape(device, part.indices, GPUBufferUsage.INDEX, Held.Prop)
-		const built: GrovePart = {
+export const uploadGrove = Effect.fnUntraced(function* (device: GPUDevice, parts: readonly GroveMeshData[]) {
+	const uploaded = Record.fromIterableWith(parts, part => {
+		const vertices = bufferOf(device, Held.Prop, GPUBufferUsage.VERTEX, part.vertices)
+		const indices = bufferOf(device, Held.Prop, GPUBufferUsage.INDEX, part.indices)
+		const built = {
 			bind(pass) {
 				pass.setVertexBuffer(0, vertices)
 				pass.setIndexBuffer(indices, 'uint16')
 			},
 			count: part.count,
-			destroy() {
-				vertices.destroy()
-				indices.destroy()
-			},
 			far: part.indices.byteLength / 2 - part.count
-		}
-		MutableHashMap.set(uploaded, part.name, built)
-		return built
+		} satisfies GrovePart
+		return [part.name, built]
 	})
+	const lost = pipe(
+		PARTS,
+		Array.flatMap(p => [p.name, p.leaf, p.far]),
+		Array.difference(['', ...Record.keys(uploaded)])
+	)
+	if (Array.isReadonlyArrayNonEmpty(lost)) return yield* Effect.die(`The kit has no mesh called ${lost[0]}`)
 
 	return {
-		bounds: Array.map(propBuckets(Function.constVoid).all, p =>
+		bounds: Array.map(PARTS, p =>
 			extent(
 				...Array.flatMap(parts, part =>
-					part.name === p.mesh || part.name === p.leaf || part.name === p.far ? [part.vertices] : []
+					part.name === p.name || part.name === p.leaf || part.name === p.far ? [part.vertices] : []
 				)
 			)
 		),
-		destroy() {
-			for (const part of all) part.destroy()
-		},
-		get(name: string) {
-			return pipe(
-				uploaded,
-				MutableHashMap.get(name),
-				Option.getOrElse(() => EMPTY_PART)
-			)
-		}
+		get: (name: string) => uploaded[name] ?? EMPTY_PART
 	}
-}
+})
 
-export type GroveKit = ReturnType<typeof uploadGrove>
+export type GroveKit = Effect.Success<ReturnType<typeof uploadGrove>>

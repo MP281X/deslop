@@ -2,11 +2,15 @@
 // Never feed a display correction back into the solver as velocity.
 import {Array, Number, Option, Predicate} from 'effect'
 
+import {axis} from './knots.ts'
 import type {Band, Tie} from './ribbon.ts'
 import type {Cut} from './sheet.ts'
 
-import {f32, larger, lerp} from '#rules/math.ts'
+import {exactHypot} from '#rules/exact.ts'
+import {f32, forRange, larger, lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
+
+const AXES = [0, 1, 2] as const
 
 // Ribbon ties are joint-relative. Piece matrices take coordinates in the rest model.
 function restOf(tie: Tie, joints: readonly (readonly number[])[]) {
@@ -14,127 +18,122 @@ function restOf(tie: Tie, joints: readonly (readonly number[])[]) {
 	return {bone: tie.bone, x: tie.x + (joint?.[0] ?? 0), y: tie.y + (joint?.[1] ?? 0), z: tie.z + (joint?.[2] ?? 0)}
 }
 
-function axis(m: Float32Array, j: number, tie: Tie) {
-	return f32(m, j) * tie.x + f32(m, Number.increment(j)) * tie.y + f32(m, j + 2) * tie.z + f32(m, j + 3)
-}
-
 export class Strand {
 	private readonly src: Float32Array
 	private readonly out: Float32Array
-	private readonly start: number
-	private readonly stride: number
+	private readonly nths: readonly number[]
+	private readonly last: number
 	private readonly rest: number
 	private readonly from: Option.Option<Tie>
 	private readonly to: Option.Option<Tie>
-	private readonly delta = new Vec()
+	private readonly start = new Vec()
+	private readonly end = new Vec()
 
+	// Every point of `src`, three numbers each, drawn in `out`, four each.
 	private constructor(
 		src: Float32Array,
 		out: Float32Array,
-		start: number,
-		stride: number,
-		ties: {readonly end?: Option.Option<Tie>; readonly from?: Tie; readonly rest?: number}
+		nths: readonly number[],
+		ties: {readonly from?: Tie; readonly rest?: number; readonly to?: Option.Option<Tie>}
 	) {
 		this.src = src
 		this.out = out
-		this.start = start
-		this.stride = stride
+		this.nths = nths
+		this.last = Number.decrement(src.length / 3)
 		this.rest = ties.rest ?? 0
 		this.from = Option.fromUndefinedOr(ties.from)
-		this.to = ties.end ?? Option.none()
+		this.to = ties.to ?? Option.none()
 	}
 
 	static sheet(src: Float32Array, out: Float32Array, cut: Cut, options: {readonly paper: boolean}) {
 		// Torn paper flattens onto the floor, including its first row. It has no fixed seam.
-		if (options.paper) return [new Strand(src, out, 0, 3, {})]
+		if (options.paper) return [new Strand(src, out, Array.range(0, Number.decrement(cut.cols * cut.rows)), {})]
 		return Array.makeBy(cut.cols, column => {
 			const j = column * 3
-			const tie = {bone: cut.bone, x: cut.rest[j] ?? 0, y: cut.rest[Number.increment(j)] ?? 0, z: cut.rest[j + 2] ?? 0}
-			return new Strand(src, out, j, cut.cols * 3, {from: tie})
+			const from = {bone: cut.bone, x: cut.rest[j] ?? 0, y: cut.rest[Number.increment(j)] ?? 0, z: cut.rest[j + 2] ?? 0}
+			const nths = Array.makeBy(cut.rows, row => row * cut.cols + column)
+			return new Strand(src, out, nths, {from})
 		})
 	}
 
 	static ribbon(src: Float32Array, out: Float32Array, band: Band, joints: readonly (readonly number[])[]) {
-		const end = Option.map(band.to, tie => restOf(tie, joints))
-		return new Strand(src, out, 0, 3, {end, from: restOf(band.from, joints), rest: band.length})
+		return new Strand(src, out, Array.range(0, Number.decrement(src.length / 3)), {
+			from: restOf(band.from, joints),
+			rest: band.length,
+			to: Option.map(band.to, tie => restOf(tie, joints))
+		})
 	}
 
-	private offset(pieces: Float32Array, tie: Tie, j: number) {
+	copy(pieces: Float32Array, shift: Vec) {
+		this.reach(this.start.set(shift), pieces, this.from, this.nths[0] ?? 0)
+		// Translate the solved shape intact. Only a band tied at both ends needs a varying correction.
+		this.reach(this.end.set(this.start), pieces, this.to, this.last)
+		this.end.add(this.start, -1).scale(1 / this.last)
+		const x: number = this.start.x
+		const y: number = this.start.y
+		const z: number = this.start.z
+		const dx: number = this.end.x
+		const dy: number = this.end.y
+		const dz: number = this.end.z
+		for (const i of this.nths) {
+			this.out[i * 4] = f32(this.src, i * 3) + x + dx * i
+			this.out[Number.increment(i * 4)] = f32(this.src, Number.increment(i * 3)) + y + dy * i
+			this.out[i * 4 + 2] = f32(this.src, i * 3 + 2) + z + dz * i
+		}
+		if (this.rest > 0) this.trim((this.rest / this.last) * 1.04)
+	}
+
+	// From where the solver has a point to its tie as drawn.
+	private reach(out: Vec, pieces: Float32Array, to: Option.Option<Tie>, nth: number) {
+		const tie = Option.getOrUndefined(to)
+		if (Predicate.isUndefined(tie)) return
 		const row = tie.bone * 12
-		return this.delta.put(
-			axis(pieces, row, tie) - f32(this.src, j),
-			axis(pieces, row + 4, tie) - f32(this.src, Number.increment(j)),
-			axis(pieces, row + 8, tie) - f32(this.src, j + 2)
+		out.put(
+			axis(pieces, row, tie) - f32(this.src, nth * 3),
+			axis(pieces, row + 4, tie) - f32(this.src, Number.increment(nth * 3)),
+			axis(pieces, row + 8, tie) - f32(this.src, nth * 3 + 2)
 		)
 	}
 
-	copy(pieces: Float32Array, shift: {readonly x: number; readonly y: number; readonly z: number}) {
-		const from = Option.getOrUndefined(this.from)
-		const start = Predicate.isUndefined(from) ? shift : this.offset(pieces, from, this.start)
-		const x: number = start.x
-		const y: number = start.y
-		const z: number = start.z
-		// Translate the solved shape intact. Only a band tied at both ends needs a varying correction.
-		const last = this.src.length - 3
-		const to = Option.getOrUndefined(this.to)
-		const end = Predicate.isUndefined(to) ? start : this.offset(pieces, to, last)
-		const dx = (end.x - x) / last
-		const dy = (end.y - y) / last
-		const dz = (end.z - z) / last
-		const loop = {j: this.start}
-		while (loop.j < this.src.length) {
-			const j: number = loop.j
-			this.out[j] = f32(this.src, j) + x + dx * j
-			this.out[Number.increment(j)] = f32(this.src, Number.increment(j)) + y + dy * j
-			this.out[j + 2] = f32(this.src, j + 2) + z + dz * j
-			loop.j += this.stride
+	// After both ties move, even a single skipped solve can leave one huge link.
+	private trim(limit: number) {
+		if (Option.isNone(this.to)) {
+			this.shorten(limit)
+			return
 		}
-		if (this.rest > 0) this.trim(last)
-	}
-
-	// After both ties move, even a single skipped solve can leave one huge
-	// link. Carry a loose end along; never pull a tied end off its bone.
-	private trim(last: number) {
-		const tied = Option.isSome(this.to)
-		const stride = 3 / last
-		const limit = this.rest * stride * 1.04
-		const loop = {j: 3, longest: 0}
-		while (loop.j <= last) {
-			const j: number = loop.j
-			const dx = f32(this.out, j) - f32(this.out, j - 3)
-			const dy = f32(this.out, Number.increment(j)) - f32(this.out, j - 2)
-			const dz = f32(this.out, j + 2) - f32(this.out, Number.decrement(j))
-			const square = dx * dx + dy * dy + dz * dz
-			if (tied) {
-				loop.longest = larger(loop.longest, square)
-			} else if (square > limit * limit) {
-				const excess = 1 - limit / Math.sqrt(square)
-				this.out[j] = f32(this.out, j) - excess * dx
-				this.out[Number.increment(j)] = f32(this.out, Number.increment(j)) - excess * dy
-				this.out[j + 2] = f32(this.out, j + 2) - excess * dz
-			}
-			loop.j += 3
-		}
-		if (loop.longest <= limit * limit) return
+		const longest = Array.reduce(this.nths, 0, (most, i) =>
+			i === 0 ? most : larger(most, this.gap(i, Number.decrement(i)))
+		)
 		// Blend toward the straight line just enough to bound every link by
 		// the larger of its rest length and the distance the joints require.
-		const chord =
-			Math.hypot(
-				f32(this.out, last) - f32(this.out, 0),
-				f32(this.out, Number.increment(last)) - f32(this.out, 1),
-				f32(this.out, last + 2) - f32(this.out, 2)
-			) * stride
+		const chord = this.gap(0, this.last) / this.last
 		const most = larger(limit, chord * 1.06)
-		const longest = Math.sqrt(loop.longest)
 		if (longest <= most) return
 		const share = (longest - most) / (longest - chord)
-		loop.j = 3
-		while (loop.j < last) {
-			const j: number = loop.j
-			const component = j % 3
-			const straight = lerp(f32(this.out, component), f32(this.out, last + component), (j - component) / last)
-			this.out[j] = lerp(f32(this.out, j), straight, share)
-			loop.j += 1
-		}
+		forRange(1, this.last, i => {
+			for (const k of AXES) {
+				this.draw(i * 4 + k, lerp(f32(this.out, k), f32(this.out, this.last * 4 + k), i / this.last), share)
+			}
+		})
+	}
+
+	// A loose end is carried along; a tied one is never pulled off its bone.
+	private shorten(limit: number) {
+		forRange(1, this.nths.length, i => {
+			const far = this.gap(i, Number.decrement(i))
+			if (far <= limit) return
+			for (const k of AXES) this.draw(i * 4 + k, f32(this.out, i * 4 - 4 + k), 1 - limit / far)
+		})
+	}
+
+	private draw(at: number, to: number, share: number) {
+		this.out[at] = lerp(f32(this.out, at), to, share)
+	}
+
+	private gap(i: number, j: number) {
+		const x = f32(this.out, i * 4) - f32(this.out, j * 4)
+		const y = f32(this.out, Number.increment(i * 4)) - f32(this.out, Number.increment(j * 4))
+		const z = f32(this.out, i * 4 + 2) - f32(this.out, j * 4 + 2)
+		return exactHypot(x, y, z)
 	}
 }

@@ -1,5 +1,5 @@
 // The one world everybody is in: it has a single clock, and a step that is over is over.
-import {Array, Hash, Match, MutableHashMap, Number, Option, Predicate, Result, String, pipe} from 'effect'
+import {Array, Hash, Match, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import {LobbyVisitor} from './contract.ts'
 import type {AdminAction} from './contract.ts'
@@ -7,7 +7,7 @@ import type {AdminAction} from './contract.ts'
 import {Commands, writeChanges} from '#rules/commands.ts'
 import type {Change} from '#rules/commands.ts'
 import type {SimEvent} from '#rules/events.ts'
-import {isTold, writeFrame} from '#rules/frame.ts'
+import {writeFrame} from '#rules/frame.ts'
 import {AID} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {Journal} from '#rules/journal.ts'
@@ -32,11 +32,12 @@ const ABSENT = 3 * HZ
 // Ticks to remember a departing player's world spot for smooth return across backgrounding (10 minutes).
 const REMEMBER = 10 * 60 * HZ
 
-type Remembered = {
+export type Remembered = {
 	readonly at: SpawnPoint
 	readonly calm: SpawnPoint
 	readonly colour: number
-	expiresAt: number
+	readonly expiresAt: number
+	readonly key: string
 	readonly name: string
 	readonly wanted: string
 }
@@ -109,14 +110,24 @@ export class Seat {
 		Option.map(old, line => line.end())
 	}
 
+	// Nobody's place any more.
+	leave() {
+		this.key = ''
+		this.name = ''
+	}
+
 	close(clock: number, tick: number) {
 		this.detach()
 		this.commands.reopen(tick)
-		if (!this.played) {
-			this.key = ''
-			this.name = ''
-		}
+		if (!this.played) this.leave()
 		this.since = clock
+	}
+
+	// Somebody who was here before his place was given away.
+	returns(remembered: Remembered) {
+		this.played = true
+		this.name = remembered.name
+		this.wanted = remembered.wanted
 	}
 
 	keepFor(key: string, clock: number) {
@@ -131,25 +142,18 @@ export class Seat {
 		return Option.isNone(this.line) && clock - this.since > ABSENT
 	}
 
-	renew() {
+	// It gets the state anew, at once where all have to see what an admin did.
+	renew(options: {readonly now: boolean}) {
 		this.again = true
+		if (options.now) this.notBefore = 0
 	}
 
-	forceRenew() {
-		this.again = true
-		this.notBefore = 0
-	}
-
-	takeNamesDirty() {
-		if (!this.namesDirty) return false
+	// Who is here and what is reclaimed, each if it changed since this was last told of it.
+	refresh(line: Line, now: {readonly names: () => readonly LobbyVisitor[]; readonly seals: () => readonly number[]}) {
+		if (this.namesDirty) line.names(now.names())
+		if (this.sealsDirty) line.seals(now.seals())
 		this.namesDirty = false
-		return true
-	}
-
-	takeSealsDirty() {
-		if (!this.sealsDirty) return false
 		this.sealsDirty = false
-		return true
 	}
 
 	// Whether it wants the state, and may have it.
@@ -174,13 +178,17 @@ export class Seat {
 		return Option.isSome(this.line) && clock - this.last > 3 * HZ
 	}
 
+	// The latest it came, played or went.
+	get touched() {
+		return Number.max(this.active, this.since)
+	}
+
 	// Free again when nobody came back in time.
 	expires(clock: number, elapsed = 0) {
 		this.since -= elapsed
 		this.active -= elapsed
 		if (String.isEmpty(this.key) || Option.isSome(this.line) || clock - this.since <= LEASE) return false
-		this.key = ''
-		this.name = ''
+		this.leave()
 		return true
 	}
 
@@ -230,7 +238,8 @@ export class Lobby {
 	private visits = 0
 	// What only one phone is told is cut out of this copy.
 	private readonly part: Game
-	private readonly remembered = MutableHashMap.empty<string, Remembered>()
+	// The latest who left, the last of them at the end.
+	private remembered: readonly Remembered[] = []
 	private readonly state: Float64Array
 
 	constructor(game: Game, part: Game) {
@@ -243,6 +252,11 @@ export class Lobby {
 		this.closed = game.m.tick
 	}
 
+	// When anybody last came, played or went. Between two of these the world only breathes.
+	get touched() {
+		return Array.reduce(this.seats, 0, (latest, seat) => Number.max(latest, seat.touched))
+	}
+
 	// With nobody connected the fight sleeps, but absent friends' leases still run.
 	wake(elapsed: number) {
 		Array.forEach(this.seats, (seat, slot) => {
@@ -251,38 +265,45 @@ export class Lobby {
 				this.dirtyNames()
 			}
 		})
-		for (const entry of this.remembered) {
-			entry[1].expiresAt -= elapsed
-			if (entry[1].expiresAt <= this.clock) MutableHashMap.remove(this.remembered, entry[0])
-		}
+		this.remembered = Array.map(this.remembered, one => ({...one, expiresAt: one.expiresAt - elapsed}))
+	}
+
+	// Whoever had a place as the server went comes back to it, or later to where he stood.
+	keepFor(slot: number, key: string) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat)) return
+		seat.keepFor(key, this.clock)
+		this.remember(slot, seat)
+		this.game.hide(slot)
 	}
 
 	private remember(slot: number, seat: Seat) {
-		if (String.isEmpty(seat.key)) return
 		const view = this.game.v[slot]
 		if (view?.on !== true) return
 		const spot: SpawnPoint = {x: view.x, y: view.y, yaw: view.yaw, z: view.z}
 		const friend = this.game.friends[slot]
 		const calm = friend?.calm ?? spot
-		MutableHashMap.set(this.remembered, seat.key, {
-			at: view.dead ? calm : spot,
-			calm,
-			colour: friend?.colour ?? -1,
-			expiresAt: this.clock + REMEMBER,
-			name: seat.name,
-			wanted: seat.wanted
-		})
-		if (MutableHashMap.size(this.remembered) <= KEPT) return
-		const oldest = Array.reduce(Array.fromIterable(this.remembered), {expiresAt: Infinity, key: ''}, (best, entry) => {
-			if (entry[1].expiresAt <= this.clock) {
-				MutableHashMap.remove(this.remembered, entry[0])
-				return best
-			}
-			return entry[1].expiresAt < best.expiresAt ? {expiresAt: entry[1].expiresAt, key: entry[0]} : best
-		})
-		if (MutableHashMap.size(this.remembered) > KEPT && String.isNonEmpty(oldest.key)) {
-			MutableHashMap.remove(this.remembered, oldest.key)
-		}
+		this.remembered = pipe(
+			this.remembered,
+			Array.filter(one => one.key !== seat.key),
+			Array.append({
+				at: view.dead ? calm : spot,
+				calm,
+				colour: friend?.colour ?? -1,
+				expiresAt: this.clock + REMEMBER,
+				key: seat.key,
+				name: seat.name,
+				wanted: seat.wanted
+			}),
+			Array.takeRight(KEPT)
+		)
+	}
+
+	// Who is back is remembered no more.
+	private recall(key: string) {
+		const known = Array.findFirst(this.remembered, one => one.key === key && one.expiresAt > this.clock)
+		this.remembered = Array.filter(this.remembered, one => one.key !== key)
+		return known
 	}
 
 	connect(key: string, line: Line, requestedName = '') {
@@ -306,7 +327,7 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || seat.isFree) return ''
 		if (Option.isNone(cleanName(requested))) {
-			if (Option.isSome(seat.line)) seat.namesDirty = true
+			seat.namesDirty = true
 			return seat.name
 		}
 		this.call(slot, requested)
@@ -338,9 +359,7 @@ export class Lobby {
 	}
 
 	private dirtyNames() {
-		for (const seat of this.seats) {
-			if (Option.isSome(seat.line)) seat.namesDirty = true
-		}
+		for (const seat of this.seats) seat.namesDirty = true
 	}
 
 	// Whether a place is held, by a line or for somebody who may come back.
@@ -352,8 +371,7 @@ export class Lobby {
 	release(slot: number) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || Option.isSome(seat.line)) return
-		seat.key = ''
-		seat.name = ''
+		seat.leave()
 		if (this.game.m.on[slot] === 1) this.game.leave(slot)
 		this.dirtyNames()
 	}
@@ -362,43 +380,36 @@ export class Lobby {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat)) return false
 		if (seat.key === key) {
-			MutableHashMap.remove(this.remembered, key)
 			this.game.resume(slot, {arrives: seat.isAway(this.clock)})
 			seat.detach()
-		} else {
-			if (Option.isSome(seat.line)) {
-				if (seat.played) this.remember(slot, seat)
-				seat.close(this.clock, this.game.m.tick)
-			}
-			seat.key = ''
-			if (this.game.m.on[slot] === 1) this.game.leave(slot)
-			const saved = pipe(
-				this.remembered,
-				MutableHashMap.get(key),
-				Option.filter(entry => entry.expiresAt > this.clock)
-			)
-			MutableHashMap.remove(this.remembered, key)
-			if (
-				!Option.match(saved, {
-					onNone: () => {
-						if (!this.game.arrive(slot, Hash.string(key))) return false
-						seat.take(key, this.clock)
-						return true
-					},
-					onSome: entry => {
-						if (!this.game.rejoin(slot, entry)) return false
-						seat.take(key, this.clock)
-						seat.played = true
-						seat.name = entry.name
-						seat.wanted = entry.wanted
-						return true
-					}
-				})
-			) {
-				return false
-			}
+		} else if (!this.arrive(slot, seat, key)) {
+			return false
 		}
 		seat.open(line, this.clock, this.game.m.tick)
+		return true
+	}
+
+	// In a place that is free, or whose player only holds the line and gives way.
+	private arrive(slot: number, seat: Seat, key: string) {
+		if (Option.isSome(seat.line)) {
+			if (seat.played) this.remember(slot, seat)
+			seat.detach()
+		}
+		if (this.game.m.on[slot] === 1) this.game.leave(slot)
+		seat.leave()
+		const known = this.recall(key)
+		if (
+			!Option.match(known, {
+				onNone: () => this.game.arrive(slot, Hash.string(key)),
+				onSome: one => this.game.rejoin(slot, one)
+			})
+		) {
+			return false
+		}
+		seat.take(key, this.clock)
+		Option.map(known, one => {
+			seat.returns(one)
+		})
 		return true
 	}
 
@@ -420,7 +431,7 @@ export class Lobby {
 
 	// Its copy is not what it should be.
 	again(slot: number) {
-		this.seats[slot]?.renew()
+		this.seats[slot]?.renew({now: false})
 	}
 
 	// Resolve against the live line, not the lease, name or a reused slot. No yield
@@ -442,8 +453,7 @@ export class Lobby {
 	travel(slot: number, shrine: number) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || Option.isNone(seat.line)) return 'offline'
-		const site = Option.getOrUndefined(this.game.land.country)?.site(shrine)
-		if (site?.kind !== 'shrine' || !this.game.cleared(shrine)) return 'gone'
+		if (!this.game.cleared(shrine)) return 'gone'
 		if (!this.game.travel(slot, shrine)) return 'blocked'
 		seat.playedAt(this.clock)
 		this.flush()
@@ -496,9 +506,7 @@ export class Lobby {
 			}
 		})
 		this.game.read()
-		for (const seat of this.seats) {
-			if (Option.isSome(seat.line)) seat.forceRenew()
-		}
+		for (const seat of this.seats) seat.renew({now: true})
 		this.flush()
 	}
 
@@ -527,24 +535,28 @@ export class Lobby {
 
 	private tell(seat: Seat, slot: number, line: Line) {
 		const news = seat.sight.look(this.game, slot)
-		if (seat.sight.sees(slot)) {
-			const changes = Array.filter(this.changes, change => change.slot !== slot && seat.sight.sees(change.slot))
-			if (Array.isReadonlyArrayNonEmpty(changes)) line.send(writeChanges(changes))
-			if (this.game.m.tick > Number.max(this.closed, seat.from)) {
-				line.send(this.history.packet(this.game.m.tick, seat.sight, seat.from))
-			}
-		}
-		const events = Array.filter(this.events, event => seat.sight.sees(event.source) || seat.sight.sees(event.target))
+		if (seat.sight.sees(slot)) this.tellSteps(seat, slot, line)
 		if (news || seat.wants(this.clock)) {
 			seat.begins(this.clock, this.game.m.tick)
 			line.seed(this.cut(seat.sight))
 		}
-		if (seat.takeNamesDirty()) line.names(this.named())
-		if (seat.takeSealsDirty()) line.seals(this.game.seals())
-		const marks = news || this.clock % FRAMES === 0
-		if (marks || Array.isArrayNonEmpty(events)) {
-			line.send(writeFrame(this.game, events, marks ? Option.some(seat.sight) : Option.none()))
+		seat.refresh(line, {names: () => this.named(), seals: () => this.game.seals()})
+		this.tellEvents(seat, line, {marks: news || this.clock % FRAMES === 0})
+	}
+
+	// What the others ask of steps to come, and the steps that are over.
+	private tellSteps(seat: Seat, slot: number, line: Line) {
+		const changes = Array.filter(this.changes, change => change.slot !== slot && seat.sight.sees(change.slot))
+		if (Array.isReadonlyArrayNonEmpty(changes)) line.send(writeChanges(changes))
+		if (this.game.m.tick > Number.max(this.closed, seat.from)) {
+			line.send(this.history.packet(this.game.m.tick, seat.sight, seat.from))
 		}
+	}
+
+	private tellEvents(seat: Seat, line: Line, options: {readonly marks: boolean}) {
+		const events = Array.filter(this.events, event => seat.sight.sees(event.source) || seat.sight.sees(event.target))
+		if (!options.marks && Array.isArrayEmpty(events)) return
+		line.send(writeFrame(this.game, events, options.marks ? Option.some(seat.sight) : Option.none()))
 	}
 
 	// The game as it stands, with only those one phone replays.
@@ -582,9 +594,7 @@ export class Lobby {
 		const count = this.game.seals().length
 		if (count === this.sealCount) return false
 		this.sealCount = count
-		for (const seat of this.seats) {
-			if (Option.isSome(seat.line)) seat.sealsDirty = true
-		}
+		for (const seat of this.seats) seat.sealsDirty = true
 		return true
 	}
 
@@ -602,7 +612,7 @@ export class Lobby {
 		this.game.step(
 			this.control,
 			Option.some(event => {
-				if (isTold(event)) this.events = Array.append(this.events, event)
+				this.events = Array.append(this.events, event)
 			})
 		)
 		if (this.events.length > CROWDED) this.flush()

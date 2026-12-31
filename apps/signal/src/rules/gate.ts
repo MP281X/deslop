@@ -1,31 +1,23 @@
 // What a swung door meets: the whole slab, everywhere it was between two steps, never the reach of a sword.
-import {Array, Option, String, Tuple, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import type {Act} from './act.ts'
-import {FORE, LEAF} from './barrier.ts'
+import {FORE, LEAF, within} from './barrier.ts'
 import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {clamp, larger, lerp, smaller} from './math.ts'
+import {clamp, larger, lerp, SEVEN, smaller} from './math.ts'
+import type {Flat, Spot} from './math.ts'
 import type {Slab} from './slab.ts'
 import type {Solid} from './solid.ts'
 import {Way} from './solid.ts'
 import {UP, Vec} from './vector.ts'
 
-const HALVINGS = [0, 1, 2, 3, 4, 5, 6] as const
 // How far round from where he faces somebody he fell on is thrown, the best way first.
 const THROWS = [1.32, -1.32, 1.57, -1.57, 0.96, -0.96, 0.55, -0.55, 0] as const
 // Metres a second at which he leaves from under it.
 const HURLS = 12.5
-
-function core(from: number, to: number, wide: number) {
-	const by = to - from
-	if (Math.abs(by) < 1e-8) return Math.abs(from) > wide ? Tuple.make(1, 0) : Tuple.make(0, 1)
-	const near = (-wide - from) / by
-	const far = (wide - from) / by
-	return Tuple.make(smaller(near, far), larger(near, far))
-}
 
 export class Gate {
 	private readonly blow: Blow
@@ -80,9 +72,9 @@ export class Gate {
 
 	// It met a wall and is thrown back.
 	private rebound() {
-		this.chronicle.say('wall', this.me, {along: UP, at: this.door.held}).thing = 'door'
+		this.chronicle.say('wall', this.me, {along: UP, at: this.door.held})
 		this.me.start('rebound', {from: this.me.act.name})
-		this.me.slow = 0.065
+		this.me.slow = this.me.feel.hitPause.rebounds
 	}
 
 	private swing(act: Act, others: readonly Fighter[]) {
@@ -91,7 +83,7 @@ export class Gate {
 		const parts = clamp(Math.ceil(this.door.gone / 0.06), 1, 24)
 		for (const other of others) {
 			if (this.me.act !== act) return
-			if (!other.dead && other.firm && !act.hasMet(other.slot) && this.door.held.distance(other.place) <= 5) {
+			if (!other.dead && other.firm && !act.met.has(other.slot) && this.door.held.distance(other.place) <= 5) {
 				this.meet(act, other, parts)
 			}
 		}
@@ -99,7 +91,7 @@ export class Gate {
 
 	private meet(act: Act, other: Fighter, parts: number) {
 		const away = other.awayFrom(act.def)
-		if (this.isAnswered(act, other)) act.misses(other.slot)
+		if (this.isAnswered(act, other)) act.answered.add(other.slot)
 		other.rig.hurt()
 		if (other.slipped) this.dodges(other, parts)
 		if (away && !other.act.def.dash) return
@@ -107,7 +99,7 @@ export class Gate {
 			Array.range(1, parts),
 			Array.findFirst(nth => this.finds(other, nth / parts)),
 			Option.map(nth => {
-				act.passes(other.slot)
+				act.met.add(other.slot)
 				if (away) this.pass(act, other)
 				else this.hit(act, other, nth / parts)
 			})
@@ -116,25 +108,21 @@ export class Gate {
 
 	// Where he stood before his dash it would have met him.
 	private dodges(other: Fighter, parts: number) {
-		this.shift.put(
-			other.stood.x - other.place.x,
-			other.stood.y - other.place.y - other.alt,
-			other.stood.z - other.place.z
-		)
+		other.dashed(this.shift)
 		if (Array.some(Array.range(1, parts), nth => this.finds(other, nth / parts))) this.me.missed(other)
 		this.shift.put(0, 0, 0)
 	}
 
 	private pass(act: Act, other: Fighter) {
 		if (other.act.t >= 0.2) return
-		act.misses(other.slot)
+		act.answered.add(other.slot)
 		this.me.missed(other)
 	}
 
 	private hit(act: Act, other: Fighter, share: number) {
-		act.catches(other.slot)
+		act.answered.drop(other.slot)
 		this.spot.z += FORE
-		this.blow.land(this.me, other, {...this.door.met(this.spot, share), part: this.part, share})
+		this.blow.land(this.me, other, {...this.door.met(this.spot, share), part: this.part})
 		if (act.def.gate === 'down' && other.act.def.lying) this.hurl(other)
 	}
 
@@ -143,14 +131,12 @@ export class Gate {
 		if (!other.dashes || act.t < act.contact - 0.025 || act.t >= act.contact + 0.09) return false
 		const x = other.place.x - this.me.place.x
 		const z = other.place.z - this.me.place.z
-		return x * x + z * z < 22 && x * exactSin(this.me.yaw) + z * exactCos(this.me.yaw) > -0.55
+		return x * x + z * z < 22 && this.me.seen(this.a, x, z).z > -0.55
 	}
 
 	private finds(other: Fighter, share: number) {
-		const high = other.alt > 0 && other.act.on && other.act.t > 0.05
 		return Array.some(other.rig.hurts, (part, nth) => {
-			// In the air the legs are drawn up.
-			if (high && nth === clamp(nth, 4, 7)) return false
+			if (other.tucks(nth)) return false
 			const before = other.partsBefore[nth] ?? part
 			this.door.seen(this.from, this.a.between(before.a, part.a, share).add(this.shift), share)
 			this.door.seen(this.to, this.b.between(before.b, part.b, share).add(this.shift), share)
@@ -164,12 +150,11 @@ export class Gate {
 
 	// How far a limb's axis is from the slab: only the piece of it near by counts, and along that it has one nearest point.
 	private touches(radius: number) {
-		const x = core(this.from.x, this.to.x, LEAF.x + radius)
-		const y = core(this.from.y, this.to.y, LEAF.y + radius)
-		const z = core(this.from.z, this.to.z, LEAF.z + radius)
-		const span = {from: larger(larger(0, x[0]), larger(y[0], z[0])), to: smaller(smaller(1, x[1]), smaller(y[1], z[1]))}
+		this.b.difference(this.to, this.from)
+		const near = within(this.a.scaled(this.from, -1), this.b, radius)
+		const span = {from: larger(0, near.from), to: smaller(1, near.to)}
 		if (span.from > span.to) return false
-		for (const _ of HALVINGS) {
+		for (const _ of SEVEN) {
 			const share = (span.from + span.to) * 0.5
 			this.a.between(this.from, this.to, share)
 			this.spot.put(
@@ -179,7 +164,7 @@ export class Gate {
 			)
 			this.a.add(this.spot, -1)
 			if (this.a.dot(this.a) <= radius * radius) return true
-			if (this.a.dot(this.b.difference(this.to, this.from)) > 0) span.to = share
+			if (this.a.dot(this.b) > 0) span.to = share
 			else span.from = share
 		}
 		return false
@@ -195,27 +180,20 @@ export class Gate {
 		const at = this.a.set(this.door.held)
 		at.y = this.me.ground.beneath(at.x, at.z) + 0.01
 		const yaw = exactAtan2(this.door.lies.x, this.door.lies.z)
-		this.chronicle.say('crack', this.me, {along: this.b.put(exactSin(yaw), 0, exactCos(yaw)), at}).yaw = yaw
+		this.chronicle.say('crack', this.me, {along: this.b.put(exactSin(yaw), 0, exactCos(yaw)), at})
 		this.me.bearing.liftSpeed -= 0.9
 	}
 
 	// Whoever it fell on is thrown clear of it, where there is room: by the near edge, else on past the front one.
 	private hurl(other: Fighter) {
-		const s = exactSin(this.me.yaw)
-		const c = exactCos(this.me.yaw)
-		const x = other.place.x - this.me.place.x
-		const z = other.place.z - this.me.place.z
-		const side = x * c - z * s
-		const fore = x * s + z * c
-		const near = side < 0 ? -1 : 1
-		const best = Array.reduce(THROWS, {score: -Infinity, x: s, z: c}, (most, angle) => {
+		const from = this.me.seen(this.a, other.place.x - this.me.place.x, other.place.z - this.me.place.z)
+		const near = from.x < 0 ? -1 : 1
+		const best = Array.reduce(THROWS, {score: -Infinity, x: 0, z: 0}, (most, angle) => {
 			const to = {x: exactSin(this.me.yaw + angle * near), z: exactCos(this.me.yaw + angle * near)}
 			const far = this.runs(other, to)
 			const run = smaller(far, 1.95)
-			const outside = larger(
-				Math.abs(side + run * (to.x * c - to.z * s)) - 1.02,
-				fore + run * (to.x * s + to.z * c) - 4.5
-			)
+			const way = this.me.seen(this.b, to.x, to.z)
+			const outside = larger(Math.abs(from.x + run * way.x) - 1.02, from.z + run * way.z - 4.5)
 			const score = far + smaller(0.75, outside) * 3 + 0.14 * exactCos(angle)
 			return score > most.score ? {...to, score} : most
 		})
@@ -223,7 +201,7 @@ export class Gate {
 	}
 
 	// How far he slides that way over even ground before something stops him.
-	private runs(other: Fighter, to: {readonly x: number; readonly z: number}) {
+	private runs(other: Fighter, to: Flat) {
 		const solids = other.contact.close
 		const from = {far: 0, open: true, y: other.place.y}
 		return Array.reduce(Array.range(1, 17), from, (way, nth) => {
@@ -237,7 +215,7 @@ export class Gate {
 		}).far
 	}
 
-	private isNear(solid: Solid, at: {readonly far: number; readonly x: number; readonly y: number; readonly z: number}) {
+	private isNear(solid: Solid, at: Spot & {readonly far: number}) {
 		return (
 			solid.y1 > at.y + 0.18 &&
 			solid.y0 < at.y + 1.6 &&

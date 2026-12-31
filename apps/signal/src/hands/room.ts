@@ -5,16 +5,17 @@ import type {Land} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
+import {structureOf} from '#rules/structures.ts'
 import {Vec} from '#rules/vector.ts'
 
-const THIN = /rail|awning|lantern|crown|tree top|cable|rope/u
 const CLEARANCE = 0.22
 const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
 
+// A handrail or a lamp hides nobody.
 export function large(wall: Solid) {
-	if (THIN.test(wall.name)) return false
+	if (!structureOf(wall).hides) return false
 	if (wall.radius > 0) return wall.radius > 0.3
 
 	return (
@@ -99,14 +100,7 @@ class Ray {
 	}
 }
 
-function tread(wall: Solid) {
-	return wall.name === 'stair' || wall.name === 'step'
-}
-
 export class Room {
-	private lift = 0
-	private rise = 0
-	stairs = false
 	private readonly end = new Vec()
 	private readonly ray = new Ray()
 	private readonly around: Around
@@ -124,76 +118,22 @@ export class Room {
 	private groundLimit = 1
 	shortest = 0
 
-	// Let the eye clear a flight without changing either angle. Move both
-	// ends of the arm together, gently releasing the lift over the landing.
-	private climb(delta: Vec, dt: number, state: {readonly reset: boolean}) {
-		const end = this.end.sum(this.at, delta)
-		this.stairs = false
-		const target = {lift: 0}
-		for (const wall of this.close) {
-			if (tread(wall) && CUT.through(wall, this.at, end, 1.65)) {
-				this.stairs = true
-				if (CUT.through(wall, this.at, end, 0.6)) {
-					const under = delta.y > 0 ? CUT.from : CUT.to
-					target.lift = larger(target.lift, wall.y1 + 0.55 - this.at.y - delta.y * under)
-				}
-			}
-		}
-		const aim = smaller(0.78, target.lift)
-		const gap = this.lift - aim
-		const rate = gap < 0 ? 14 : 7
-		const decay = state.reset ? 0 : Math.exp(-dt * rate)
-		const slope = this.rise + rate * gap
-		this.lift = aim + (gap + slope * dt) * decay
-		this.rise = (this.rise - rate * slope * dt) * decay
-		this.at.y += this.lift
-	}
-	private overhead(wall: Solid) {
-		// Stalls and sloping roofs also come through as floors. Exclude tall
-		// terrace blocks and stair landings so open street stairs keep their distance.
-		if (wall.y1 <= this.at.y) return false
-		if (wall.name === 'roof' || wall.name === 'stall') return true
-		return wall.name === 'floor' && wall.y1 > this.at.y + 1.2 && wall.y1 - wall.y0 <= 3.5
-	}
-	private clearance(wall: Solid, length: number) {
-		return this.overhead(wall) ? 1.35 : length
-	}
-	private allow(minimum: number, distance: number) {
-		if (minimum < this.shortest) this.shortest = smaller(this.shortest, larger(minimum, distance))
-	}
-	private skip(wall: Solid) {
-		return (
-			this.stairs &&
-			(tread(wall) || (wall.name === 'floor' && !this.overhead(wall))) &&
-			!CUT.through(wall, this.at, this.end, 0.06)
-		)
-	}
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
-	private brush(wall: Solid, delta: Vec, ceiling: number, length: number) {
-		// Do not treat clear space above a stair or its landing as a wall.
-		if (this.skip(wall)) return ceiling
+	private brush(wall: Solid, delta: Vec, ceiling: number) {
 		const away = apart(wall, this.at)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
-		const minimum = this.clearance(wall, length)
-		if (CUT.through(wall, this.at, this.end)) {
-			const hit = larger(0, CUT.from - 0.045)
-			this.stop = smaller(this.stop, hit)
-			this.allow(minimum, length * hit)
-		}
+		if (CUT.through(wall, this.at, this.end)) this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
 		const limit = {value: smaller(this.stop, ceiling)}
 		const radius = smaller(away, 1.8)
 		for (const i of SAMPLES) {
 			const t = i / 14
-			if (t > (minimum < this.shortest ? larger(limit.value, this.shortest / length) : limit.value) + 0.08) break
+			if (t > limit.value + 0.08) break
 			const point = this.sample.sum(this.at, delta, t)
 			// A horizontal street under the arm cannot push it in sideways.
 			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
-			const room = clamp((d - pad) / (radius - pad))
-			const reach = t + (1 - t) * room
-			this.allow(minimum, length * reach)
-			limit.value = smaller(limit.value, reach)
+			limit.value = smaller(limit.value, t + (1 - t) * clamp((d - pad) / (radius - pad)))
 		}
 		return limit.value
 	}
@@ -240,9 +180,9 @@ export class Room {
 		eye.y = larger(eye.y, this.land.ground(eye.x, eye.z) + CLEARANCE)
 		return span.lo
 	}
-	reach(delta: Vec, dt: number, state: {readonly reset: boolean}, length: number) {
+	// How much of the arm fits, from 0 to 1.
+	reach(delta: Vec, dt: number, length: number) {
 		this.close = this.around.take(this.at, 10, dt)
-		this.climb(delta, dt, state)
 		const end = this.end.sum(this.at, delta)
 		this.ray.set(this.at, end, 1.8)
 
@@ -251,7 +191,7 @@ export class Room {
 		this.shortest = larger(1.65, length * this.groundLimit)
 		for (const wall of this.close) {
 			if (this.ray.touches(wall) && large(wall)) {
-				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value, length))
+				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
 			}
 		}
 		return limit.value

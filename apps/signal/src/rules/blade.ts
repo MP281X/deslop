@@ -1,27 +1,28 @@
 // The weapon: a weight on two arms. It is led, comes late, runs on, and pulls the body.
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactSin} from './exact.ts'
-import {clamp, larger, lerp, smaller} from './math.ts'
-import type {Part} from './skeleton.ts'
+import {clamp, FIVE, FOUR, G, larger, lerp, smaller, THRICE} from './math.ts'
+import type {Arm, Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Cut, Sunk, Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Nearest, Quat, UP, Vec} from './vector.ts'
 
-const G = 9.81
 const TWICE = [0, 1] as const
-const THRICE = [0, 1, 2] as const
-const FOUR = [0, 1, 2, 3] as const
-const FIFTHS = [0, 1, 2, 3, 4] as const
 // How thick the edge and the hands are for what stands there.
 const THIN = 0.008
 const HANDS = 0.045
 const ROUNDS = Array.range(0, 13)
 
-function approach(value: Vec, to: Vec, share: number) {
-	value.put(value.x + (to.x - value.x) * share, value.y + (to.y - value.y) * share, value.z + (to.z - value.z) * share)
+function over(way: Vec, dt: number) {
+	return way.put(way.x / dt, way.y / dt, way.z / dt)
+}
+
+// How a weight on a spring speeds up: so far to go, so much slower than what it follows.
+function spring(far: number, lag: number, stiff: number, damp: number) {
+	return stiff * stiff * far + 2 * damp * stiff * lag
 }
 
 // How struck metal swings out.
@@ -37,7 +38,7 @@ export class Blade {
 	dropped = false
 	// Where the hands have it, and where they had it before the step.
 	readonly held = new Vec()
-	protected readonly heldBefore = new Vec()
+	readonly heldBefore = new Vec()
 	// Seen from between the shoulders.
 	readonly grip = new Vec()
 	readonly gripSpeed = new Vec()
@@ -46,7 +47,7 @@ export class Blade {
 	readonly tip = new Vec()
 	readonly tipSpeed = new Vec()
 	readonly turn = new Quat()
-	protected readonly turnBefore = new Quat()
+	readonly turnBefore = new Quat()
 	// Taken over by another move from where it really is.
 	led = false
 
@@ -58,11 +59,11 @@ export class Blade {
 	private readonly cut = new Cut()
 	private deep = 0
 	private readonly elbow = new Vec()
-	private readonly fallA = new Vec()
-	private readonly fallB = new Vec()
+	readonly fallA = new Vec()
+	readonly fallB = new Vec()
 	// The hand that holds nothing, from between the shoulders, and how fast it goes.
-	private readonly freeAt = new Vec()
-	private readonly freeSpeed = new Vec()
+	readonly freeAt = new Vec()
+	readonly freeSpeed = new Vec()
 	private readonly front = new Vec()
 	private left = 0
 	private readonly line = new Vec()
@@ -76,22 +77,27 @@ export class Blade {
 	private readonly sunk = new Sunk()
 	private readonly turnedBack = new Quat()
 	private readonly wish = new Vec()
-	private readonly wishBefore = new Vec()
-	private readonly wishSpeed = new Vec()
-	private readonly wishSpin = new Vec()
+	readonly wishBefore = new Vec()
+	readonly wishSpeed = new Vec()
+	readonly wishSpin = new Vec()
 	private readonly wishTurn = new Quat()
-	private readonly wishTurnBefore = new Quat()
+	readonly wishTurnBefore = new Quat()
 	private readonly wasA = new Vec()
 	private readonly wasB = new Vec()
 	private readonly wrist = new Vec()
 	private readonly yoke = new Vec()
-	private readonly yokeBefore = new Vec()
+	readonly yokeBefore = new Vec()
 	private readonly yokeGain = new Vec()
 	private readonly yokeSpeed = new Vec()
-	private readonly yokeSpeedBefore = new Vec()
+	readonly yokeSpeedBefore = new Vec()
 
 	constructor(body: Body) {
 		this.body = body
+	}
+
+	// Whether it knows this blow, and nothing stands in its way.
+	hasRoomFor(name: string) {
+		return Predicate.isNotUndefined(this.body.kind.motions[name])
 	}
 
 	remember() {
@@ -111,7 +117,6 @@ export class Blade {
 	private measure() {
 		this.tip.sum(this.held, this.line, this.size.to)
 		this.root.sum(this.held, this.line, this.size.from)
-		this.grip.difference(this.held, this.yokeBefore)
 	}
 
 	// On the hook's rope the left hand leaves the grip.
@@ -144,11 +149,7 @@ export class Blade {
 
 	private wishFor() {
 		this.wish
-			.put(
-				this.body.bearing.now.grip.x * this.body.k,
-				this.body.bearing.now.grip.y * this.body.k,
-				this.body.bearing.now.grip.z * this.body.k
-			)
+			.scaled(this.body.bearing.now.grip, this.body.k)
 			.turn(this.body.bearing.sway)
 			.turn(this.body.bearing.heading)
 		this.wishTurn.product(this.body.bearing.sway, this.body.bearing.bladeTurn)
@@ -178,41 +179,25 @@ export class Blade {
 		const late = 1 - exactExp(-dt * 83)
 		const om = 27 * this.stiffness
 		const ow = 24 * this.stiffness
-		this.a.put(
-			(this.wish.x - this.wishBefore.x) / dt,
-			(this.wish.y - this.wishBefore.y) / dt,
-			(this.wish.z - this.wishBefore.z) / dt
-		)
-		approach(this.wishSpeed, this.a, late)
-		this.gripSpeed.put(
-			this.gripSpeed.x +
-				(om * om * (this.wish.x - this.grip.x) +
-					2 * 0.85 * om * (this.wishSpeed.x * 0.9 - this.gripSpeed.x) -
-					this.yokeGain.x * 0.42 * loose) *
-					dt,
-			this.gripSpeed.y +
-				(om * om * (this.wish.y - this.grip.y) +
-					2 * 0.85 * om * (this.wishSpeed.y * 0.9 - this.gripSpeed.y) -
-					this.yokeGain.y * 0.42 * loose) *
-					dt,
-			this.gripSpeed.z +
-				(om * om * (this.wish.z - this.grip.z) +
-					2 * 0.85 * om * (this.wishSpeed.z * 0.9 - this.gripSpeed.z) -
-					this.yokeGain.z * 0.42 * loose) *
-					dt
+		this.wishSpeed.between(this.wishSpeed, over(this.a.difference(this.wish, this.wishBefore), dt), late)
+		const speed: Vec = this.gripSpeed
+		const lag = this.a.scaled(this.wishSpeed, 0.9).add(speed, -1)
+		speed.put(
+			speed.x + (spring(this.wish.x - this.grip.x, lag.x, om, 0.85) - this.yokeGain.x * 0.42 * loose) * dt,
+			speed.y + (spring(this.wish.y - this.grip.y, lag.y, om, 0.85) - this.yokeGain.y * 0.42 * loose) * dt,
+			speed.z + (spring(this.wish.z - this.grip.z, lag.z, om, 0.85) - this.yokeGain.z * 0.42 * loose) * dt
 		)
 		this.grip.add(this.gripSpeed, dt)
 		this.wishBefore.set(this.wish)
 		this.a.log(this.step.product(this.wishTurn, this.turnedBack.inverse(this.wishTurnBefore)))
 		this.wishTurnBefore.set(this.wishTurn)
-		this.a.put(this.a.x / dt, this.a.y / dt, this.a.z / dt)
-		approach(this.wishSpin, this.a, late)
+		this.wishSpin.between(this.wishSpin, over(this.a, dt), late)
 		this.a.log(this.step.product(this.wishTurn, this.turnedBack.inverse(this.turn)))
 		this.point()
 		this.spin.put(
-			this.spin.x + (ow * ow * this.a.x + 2 * 0.74 * ow * (this.wishSpin.x * 0.9 - this.spin.x)) * dt,
-			this.spin.y + (ow * ow * this.a.y + 2 * 0.74 * ow * (this.wishSpin.y * 0.9 - this.spin.y)) * dt,
-			this.spin.z + (ow * ow * this.a.z + 2 * 0.74 * ow * (this.wishSpin.z * 0.9 - this.spin.z)) * dt
+			this.spin.x + spring(this.a.x, this.wishSpin.x * 0.9 - this.spin.x, ow, 0.74) * dt,
+			this.spin.y + spring(this.a.y, this.wishSpin.y * 0.9 - this.spin.y, ow, 0.74) * dt,
+			this.spin.z + spring(this.a.z, this.wishSpin.z * 0.9 - this.spin.z, ow, 0.74) * dt
 		)
 		this.a.scaled(this.spin, dt)
 		if (this.body.act.ring !== 0) {
@@ -235,6 +220,7 @@ export class Blade {
 		this.held.sum(this.yoke, this.grip)
 		this.body.feet.stand(dt)
 		this.body.rig.lies = this.body.act.def.lying
+		this.body.rig.solid()
 		if (this.size.one) this.balanceHand(dt)
 		this.lift()
 		this.clear(dt)
@@ -244,12 +230,7 @@ export class Blade {
 		}
 		this.point()
 		this.hold(dt)
-		if (!this.body.first) {
-			for (const _ of THRICE) {
-				if (!this.inside(dt)) break
-				this.hold(0)
-			}
-		}
+		if (!this.body.first) this.comeOut(dt)
 		if (this.size.claw) this.clawUp()
 		this.grip.difference(this.held, this.yokeBefore)
 		this.pull(dt)
@@ -278,13 +259,11 @@ export class Blade {
 			this.freeSpeed.put(0, 0, 0)
 		}
 		const stiff = this.body.act.on ? 20 : 13
-		this.freeSpeed.put(
-			this.freeSpeed.x +
-				(stiff * stiff * (palm.x - this.freeAt.x) - 1.5 * stiff * this.freeSpeed.x - this.yokeSpeed.x * 1.2) * dt,
-			this.freeSpeed.y +
-				(stiff * stiff * (palm.y - this.freeAt.y) - 1.5 * stiff * this.freeSpeed.y - this.yokeSpeed.y * 1.2) * dt,
-			this.freeSpeed.z +
-				(stiff * stiff * (palm.z - this.freeAt.z) - 1.5 * stiff * this.freeSpeed.z - this.yokeSpeed.z * 1.2) * dt
+		const speed: Vec = this.freeSpeed
+		speed.put(
+			speed.x + (spring(palm.x - this.freeAt.x, -speed.x, stiff, 0.75) - this.yokeSpeed.x * 1.2) * dt,
+			speed.y + (spring(palm.y - this.freeAt.y, -speed.y, stiff, 0.75) - this.yokeSpeed.y * 1.2) * dt,
+			speed.z + (spring(palm.z - this.freeAt.z, -speed.z, stiff, 0.75) - this.yokeSpeed.z * 1.2) * dt
 		)
 		this.freeAt.add(this.freeSpeed, dt)
 		palm.sum(this.yoke, this.freeAt)
@@ -293,7 +272,6 @@ export class Blade {
 		const distance = palm.distance(this.a)
 		if (distance > far) palm.between(this.a, palm, far / distance)
 		this.body.leadHand(palm, this.a, dt)
-		rig.solid()
 		for (const part of rig.upper) if (part !== rig.core[3]) this.palmOff(palm, part)
 		const low = rig.lies
 			? rig.low(palm) + 0.09 * this.body.k
@@ -303,10 +281,10 @@ export class Blade {
 		left.stretch(larger(1, palm.distance(this.a) / far))
 		this.b.difference(palm, this.yoke)
 		if (this.body.leads) {
-			this.freeSpeed.put(
-				clamp((this.b.x - this.freeAt.x) / dt + this.freeSpeed.x, -4, 4),
-				clamp((this.b.y - this.freeAt.y) / dt + this.freeSpeed.y, -4, 4),
-				clamp((this.b.z - this.freeAt.z) / dt + this.freeSpeed.z, -4, 4)
+			speed.put(
+				clamp((this.b.x - this.freeAt.x) / dt + speed.x, -4, 4),
+				clamp((this.b.y - this.freeAt.y) / dt + speed.y, -4, 4),
+				clamp((this.b.z - this.freeAt.z) / dt + speed.z, -4, 4)
 			)
 		}
 		this.freeAt.set(this.b)
@@ -339,19 +317,16 @@ export class Blade {
 		this.tip.set(this.a)
 		this.root.sum(this.held, this.line, this.size.from)
 		const share = -this.size.mass / this.body.rig.build.weight
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
-		const x = (gain.x * c - gain.z * s) * share
-		const z = (gain.x * s + gain.z * c) * share
-		this.body.bearing.kicks.place.x += x * dt
-		this.body.bearing.kicks.place.z += z * dt
-		this.body.bearing.kicks.place.y += gain.y * share * dt * 0.6
+		const by = this.body.seen(this.across, gain.x, gain.z).scale(share)
+		this.body.bearing.jolts.place.speed.x += by.x * dt
+		this.body.bearing.jolts.place.speed.z += by.z * dt
+		this.body.bearing.jolts.place.speed.y += gain.y * share * dt * 0.6
 		this.b.difference(this.held, this.yokeBefore)
 		const twist = (this.b.z * gain.x - this.b.x * gain.z) * share
-		this.body.bearing.kicks.chest.x += twist * dt * 2.2
-		this.body.bearing.kicks.hips.x += twist * dt * 0.7
-		this.body.bearing.kicks.chest.y += z * dt * 1.2
-		this.body.bearing.kicks.chest.z -= x * dt * 1.2
+		this.body.bearing.jolts.chest.speed.x += twist * dt * 2.2
+		this.body.bearing.jolts.hips.speed.x += twist * dt * 0.7
+		this.body.bearing.jolts.chest.speed.y += by.z * dt * 1.2
+		this.body.bearing.jolts.chest.speed.z -= by.x * dt * 1.2
 		this.body.bearing.balance(this.body.rig.centre())
 	}
 
@@ -366,6 +341,7 @@ export class Blade {
 		this.point()
 		this.hold(0)
 		this.measure()
+		this.grip.difference(this.held, this.yokeBefore)
 	}
 
 	bite(share: number, dt: number) {
@@ -379,8 +355,7 @@ export class Blade {
 		this.back(share)
 		const side: number = this.spin.y
 		const power = smaller(1, this.spin.length() / 45)
-		const ahead =
-			(this.body.velocity.x * exactSin(this.body.yaw) + this.body.velocity.z * exactCos(this.body.yaw)) * 0.1
+		const ahead = this.body.seen(this.a, this.body.velocity.x, this.body.velocity.z).z * 0.1
 		this.spin.scale(-0.05)
 		this.gripSpeed.scale(0)
 		this.tipSpeed.put(0, 0, 0)
@@ -388,10 +363,10 @@ export class Blade {
 		this.body.start(name, {from: this.body.act.name})
 		this.body.act.ring = power
 		// Blade and hands stand; the weight behind them still comes on, into the arms.
-		this.body.bearing.kicks.chest.y += 1.5 * power
-		this.body.bearing.kicks.place.z += clamp(ahead, 0, 0.5)
-		this.body.bearing.kicks.chest.x += clamp(side * 0.03, -1.2, 1.2)
-		this.body.bearing.kicks.head.y += 1.4 * power
+		this.body.bearing.jolts.chest.speed.y += 1.5 * power
+		this.body.bearing.jolts.place.speed.z += clamp(ahead, 0, 0.5)
+		this.body.bearing.jolts.chest.speed.x += clamp(side * 0.03, -1.2, 1.2)
+		this.body.bearing.jolts.head.speed.y += 1.4 * power
 		this.body.velocity.scale(0.06)
 		this.body.gain.put(0, 0, 0)
 	}
@@ -400,30 +375,26 @@ export class Blade {
 		this.point()
 		this.body.rig.weapon.at.set(this.held)
 		this.body.rig.weapon.turn.set(this.turn)
-		this.tip.sum(this.held, this.line, this.size.to)
-		this.root.sum(this.held, this.line, this.size.from)
+		this.measure()
 	}
 
 	private letGo() {
 		this.dropped = true
 		this.body.rig.arms[0].stretch(1)
 		for (const arm of this.body.rig.arms) this.palms[arm.side === 1 ? 0 : 1].set(arm.grip)
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
+		const [endX, endZ, tipX, tipZ] = this.body.act.def.lob
 		this.normal.cross(this.spin, this.line)
-		this.fallA.put(
-			clamp(this.body.velocity.x + this.normal.x * this.size.end, -2, 2) +
-				(this.body.act.def.lob[0] * c + this.body.act.def.lob[1] * s),
-			clamp(this.body.velocity.y + this.normal.y * this.size.end, -2, 2),
-			clamp(this.body.velocity.z + this.normal.z * this.size.end, -2, 2) +
-				(this.body.act.def.lob[1] * c - this.body.act.def.lob[0] * s)
-		)
-		this.fallB.put(
-			clamp(this.body.velocity.x + this.normal.x * this.size.to, -3, 3) +
-				(this.body.act.def.lob[2] * c + this.body.act.def.lob[3] * s),
-			clamp(this.body.velocity.y + this.normal.y * this.size.to, -3, 3),
-			clamp(this.body.velocity.z + this.normal.z * this.size.to, -3, 3) +
-				(this.body.act.def.lob[3] * c - this.body.act.def.lob[2] * s)
+		this.throwEnd(this.fallA, this.size.end, 2, [endX, endZ])
+		this.throwEnd(this.fallB, this.size.to, 3, [tipX, tipZ])
+	}
+
+	// One end of it, so far from the hands, goes no faster than that by itself, and is lobbed besides.
+	private throwEnd(speed: Vec, at: number, most: number, lob: readonly [number, number]) {
+		const thrown = this.body.local(this.other, ...lob)
+		speed.put(
+			clamp(this.body.velocity.x + this.normal.x * at, -most, most) + thrown.x,
+			clamp(this.body.velocity.y + this.normal.y * at, -most, most),
+			clamp(this.body.velocity.z + this.normal.z * at, -most, most) + thrown.z
 		)
 	}
 
@@ -479,9 +450,7 @@ export class Blade {
 	}
 
 	private pushOff(part: Part, deep: number) {
-		this.normal.between(this.a, this.b, this.near.along)
-		this.other.between(part.a, part.b, this.near.other)
-		this.normal.difference(this.normal, this.other)
+		this.lead(this.a, this.b, part)
 		this.normal.y *= 0.3
 		this.normal.unit()
 		this.a.add(this.normal, deep * (1.2 - this.near.along))
@@ -490,7 +459,7 @@ export class Blade {
 
 	private land(end: Vec, was: Vec, speed: Vec, dt: number) {
 		const before: number = speed.y
-		speed.put((end.x - was.x) / dt, (end.y - was.y) / dt, (end.z - was.z) / dt)
+		over(speed.difference(end, was), dt)
 		if (end.y > this.low(end) + 1e-4) return
 		const share = exactExp(-dt * 13)
 		speed.put(speed.x * share, before < -1.2 ? -before * 0.16 : speed.y, speed.z * share)
@@ -545,23 +514,28 @@ export class Blade {
 	}
 
 	// An arm still in the trunk takes the grip out with it, in the same picture.
-	private inside(dt: number) {
-		return Array.reduce(this.body.rig.holders, false, (any, arm) =>
-			Array.reduce(this.body.rig.core, any, (some, part) => {
-				const trunk = part !== this.body.rig.core[3]
-				const inCage = part === this.body.rig.core[2] && Option.isSome(this.body.rig.build.cage) && !this.size.claw
-				const fore = this.outOf(part, arm.fore.at, arm.hand.at, {
-					dt,
-					margin: part.radius * 0.95 + 0.035 * this.body.k,
-					trunk
-				})
-				const upper =
-					trunk &&
-					!inCage &&
-					this.outOf(part, arm.upper.at, arm.fore.at, {dt, margin: part.radius * 0.95 + 0.04 * this.body.k, trunk})
-				return some || fore || upper
-			})
-		)
+	private comeOut(dt: number) {
+		for (const _ of THRICE) {
+			const met = {parts: 0}
+			for (const arm of this.body.rig.holders) met.parts += this.partsOut(arm, dt)
+			if (met.parts === 0) return
+			this.hold(0)
+		}
+	}
+
+	private partsOut(arm: Arm, dt: number) {
+		const met = {parts: 0}
+		for (const part of this.body.rig.core) if (this.armOut(arm, part, dt)) met.parts += 1
+		return met.parts
+	}
+
+	private armOut(arm: Arm, part: Part, dt: number) {
+		const trunk = part !== this.body.rig.core[3]
+		const inCage = part === this.body.rig.core[2] && Option.isSome(this.body.rig.build.cage) && !this.size.claw
+		const wide = part.radius * 0.95
+		const fore = this.outOf(part, arm.fore.at, arm.hand.at, {dt, margin: wide + 0.035 * this.body.k, trunk})
+		if (!trunk || inCage) return fore
+		return this.outOf(part, arm.upper.at, arm.fore.at, {dt, margin: wide + 0.04 * this.body.k, trunk}) || fore
 	}
 
 	private outOf(
@@ -572,9 +546,7 @@ export class Blade {
 	) {
 		const distance = this.near.between(from, to, part.a, part.b)
 		if (distance >= how.margin) return false
-		this.normal.between(from, to, this.near.along)
-		this.other.between(part.a, part.b, this.near.other)
-		this.normal.difference(this.normal, this.other)
+		this.lead(from, to, part)
 		if (how.trunk) {
 			this.normal.y *= 0.4
 			const front = this.ahead()
@@ -594,12 +566,17 @@ export class Blade {
 	// Neither hands nor blade go into what stands there: they are led round it, like the ground leads the point.
 	fence() {
 		if (Array.isReadonlyArrayEmpty(this.body.contact.close)) return false
-		for (const round of ROUNDS) {
-			if (!Array.reduce(this.body.contact.close, false, (some, solid) => this.leadRound(solid, round) || some)) {
-				return round > 0
-			}
-		}
+		this.point()
+		for (const round of ROUNDS) if (!this.leadOut(round)) return round > 0
 		return true
+	}
+
+	private leadOut(round: number) {
+		const led = {any: false}
+		for (const solid of this.body.contact.close) {
+			if (this.reaches(solid) && this.leadRound(solid, round)) led.any = true
+		}
+		return led.any
 	}
 
 	private reaches(solid: Solid) {
@@ -612,9 +589,7 @@ export class Blade {
 	}
 
 	private leadRound(solid: Solid, round: number) {
-		this.point()
-		if (solid.prop || !this.reaches(solid)) return false
-		const hands = Array.reduce(THRICE, false, (some, nth) => this.handOut(solid, nth, round) || some)
+		const hands = this.handsOut(solid, round)
 		this.a.sum(this.held, this.line, this.size.end)
 		this.b.sum(this.held, this.line, this.size.to + 0.015)
 		if (!this.cut.through(solid, this.a, this.b, THIN)) return hands
@@ -623,6 +598,12 @@ export class Blade {
 		if (round > 8 && this.cut.from > 0.3) this.held.add(this.line, -smaller(0.08, (1 - this.cut.from) * length + 0.01))
 		else this.edgeOut(solid, round, length)
 		return true
+	}
+
+	private handsOut(solid: Solid, round: number) {
+		const led = {any: false}
+		for (const nth of THRICE) if (this.handOut(solid, nth, round)) led.any = true
+		return led.any
 	}
 
 	private handOut(solid: Solid, nth: number, round: number) {
@@ -650,9 +631,7 @@ export class Blade {
 		const deep = this.deep === 0 ? 0.003 : this.deep
 		const far = Math.abs(this.arm)
 		const share = round < 8 ? clamp(0.95 - far / 1.1, 0.1, 1) : 0.6
-		this.held.x += this.normal.x * deep * share
-		this.held.y += this.normal.y * deep * share
-		this.held.z += this.normal.z * deep * share
+		this.held.add(this.other.scaled(this.normal, deep), share)
 		if (far > 0.2 && round < 12) this.swingOut(deep, share)
 	}
 
@@ -664,14 +643,10 @@ export class Blade {
 	private probe(solid: Solid, length: number) {
 		this.deepen(0, 0)
 		this.normal.put(0, 0, 0)
-		for (const nth of FIFTHS) {
+		for (const nth of FIVE) {
 			const share = this.cut.from + ((this.cut.to - this.cut.from) * nth) / 4
-			solid.exit(
-				this.a.x + (this.b.x - this.a.x) * share,
-				this.a.z + (this.b.z - this.a.z) * share,
-				this.body.place,
-				this.out
-			)
+			const at = this.other.between(this.a, this.b, share)
+			solid.exit(at.x, at.z, this.body.place, this.out)
 			if (0.012 - this.out.d > this.deep) {
 				this.deepen(0.012 - this.out.d, this.size.end + share * length)
 				this.normal.put(this.out.x, this.out.y, this.out.z)
@@ -706,6 +681,7 @@ export class Blade {
 		this.body.rig.grasp(this.held, this.line)
 		this.grasp(0)
 		this.measure()
+		this.grip.difference(this.held, this.yokeBefore)
 	}
 
 	// Where along it the weapon begins that must not go through its own body.
@@ -715,7 +691,6 @@ export class Blade {
 
 	// Kept off the own body: a push that grows with nearness, then a wall.
 	private clear(dt: number) {
-		this.body.rig.solid()
 		this.point()
 		this.a.sum(this.held, this.line, this.sharp)
 		this.b.sum(this.held, this.line, this.size.to)
@@ -750,9 +725,14 @@ export class Blade {
 	// How far the line between `a` and `b` is from a part; `normal` leads from the part to it.
 	private from(part: Part) {
 		const distance = this.near.between(this.a, this.b, part.a, part.b)
-		this.normal.between(this.a, this.b, this.near.along)
-		this.normal.difference(this.normal, this.other.between(part.a, part.b, this.near.other))
+		this.lead(this.a, this.b, part)
 		return distance
+	}
+
+	// From the nearest place of a part to that of the line.
+	private lead(from: Vec, to: Vec, part: Part) {
+		this.normal.between(from, to, this.near.along)
+		this.normal.difference(this.normal, this.other.between(part.a, part.b, this.near.other))
 	}
 
 	// The fists stay clear of the trunk.
@@ -768,23 +748,22 @@ export class Blade {
 	// Nor do the forearms pass through it, seen where they will be.
 	private foresOff(dt: number) {
 		this.pushed.put(0, 0, 0)
-		for (const _ of TWICE) {
-			for (const arm of this.body.rig.holders) {
-				for (const part of this.body.rig.core) {
-					this.elbow.sum(arm.fore.at, this.yokeSpeedBefore, dt).add(this.pushed, 0.5)
-					this.wrist.sum(arm.hand.at, this.yokeSpeedBefore, dt).add(this.pushed)
-					this.foreOff(part, dt)
-				}
-			}
+		for (const _ of TWICE) for (const arm of this.body.rig.holders) this.foreOff(arm, dt)
+	}
+
+	private foreOff(arm: Arm, dt: number) {
+		for (const part of this.body.rig.core) {
+			this.elbow.sum(arm.fore.at, this.yokeSpeedBefore, dt).add(this.pushed, 0.5)
+			this.wrist.sum(arm.hand.at, this.yokeSpeedBefore, dt).add(this.pushed)
+			this.elbowOff(part, dt)
 		}
 	}
 
-	private foreOff(part: Part, dt: number) {
+	private elbowOff(part: Part, dt: number) {
 		const margin = part.radius + 0.055 * this.body.k
 		const distance = this.near.between(this.elbow, this.wrist, part.a, part.b)
 		if (distance >= margin) return
-		this.normal.between(this.elbow, this.wrist, this.near.along)
-		this.normal.difference(this.normal, this.other.between(part.a, part.b, this.near.other))
+		this.lead(this.elbow, this.wrist, part)
 		if (part !== this.body.rig.core[3]) {
 			this.normal.y *= 0.4
 			const front = this.ahead()
@@ -803,13 +782,13 @@ export class Blade {
 		this.point()
 		this.a.sum(this.held, this.line, this.sharp)
 		this.b.sum(this.held, this.line, this.size.to)
-		const any = Array.reduce(this.body.rig.solids, false, (some, part) => this.partOff(part, dt) || some)
+		const met = {any: false}
+		for (const part of this.body.rig.solids) if (this.partOff(part, dt)) met.any = true
 		this.point()
-		const x = this.held.x + this.line.x * this.size.to
-		const z = this.held.z + this.line.z * this.size.to
-		const low = this.body.act.def.skim.high > 0 ? this.body.ground.beneath(x, z) : this.body.ground.under(x, z)
-		const y = this.held.y + this.line.y * this.size.to - low
-		if (y >= 0.035) return any
+		const tip = this.other.sum(this.held, this.line, this.size.to)
+		const skims = this.body.act.def.skim.high > 0
+		const y = tip.y - (skims ? this.body.ground.beneath(tip.x, tip.z) : this.body.ground.under(tip.x, tip.z))
+		if (y >= 0.035) return met.any
 		const need = (0.035 - y) / this.size.to
 		this.across.cross(this.line, UP)
 		const length = larger(0.2, this.across.dot(this.across))
@@ -846,32 +825,9 @@ export class Blade {
 	}
 
 	keep(tape: Tape) {
-		this.dropped = tape.flag({on: this.dropped})
-		this.led = tape.flag({on: this.led})
-		for (const place of [
-			this.held,
-			this.heldBefore,
-			this.freeAt,
-			this.freeSpeed,
-			this.grip,
-			this.gripSpeed,
-			this.root,
-			this.spin,
-			this.tip,
-			this.tipSpeed,
-			this.fallA,
-			this.fallB,
-			this.wishBefore,
-			this.wishSpeed,
-			this.wishSpin,
-			this.yokeBefore,
-			this.yokeSpeedBefore,
-			...this.palms
-		]) {
-			tape.vec(place)
-		}
-		tape.quat(this.turn)
-		tape.quat(this.turnBefore)
-		tape.quat(this.wishTurnBefore)
+		tape.keep(this, 'dropped', 'led', 'held', 'heldBefore', 'freeAt', 'freeSpeed', 'grip', 'gripSpeed', 'root', 'spin')
+		tape.keep(this, 'tip', 'tipSpeed', 'fallA', 'fallB', 'wishBefore', 'wishSpeed', 'wishSpin', 'yokeBefore')
+		tape.keep(this, 'yokeSpeedBefore', 'turn', 'turnBefore', 'wishTurnBefore')
+		for (const palm of this.palms) palm.keep(tape)
 	}
 }

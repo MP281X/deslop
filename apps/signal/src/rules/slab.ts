@@ -3,18 +3,17 @@
 import {Array, Number, Option, Predicate, String, Tuple} from 'effect'
 
 import type {Act} from './act.ts'
-import {Barrier, FORE, LEAF} from './barrier.ts'
+import {Barrier, FORE, LEAF, within} from './barrier.ts'
 import {Blade} from './blade.ts'
+import type {Build} from './builds.ts'
 import {exactSin} from './exact.ts'
-import {clamp, larger, lerp, smaller, smooth} from './math.ts'
-import type {Arm, Build} from './skeleton.ts'
+import {clamp, FIVE, FOUR, larger, lerp, smaller, smooth} from './math.ts'
+import type {Arm} from './skeleton.ts'
+import {SIDES} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {FRONT, Quat, Vec} from './vector.ts'
 
-const SIDES = [-1, 1] as const
 // How often at most what holds it up or back is looked for again.
-const FOUR = [0, 1, 2, 3] as const
-const FIVE = [0, 1, 2, 3, 4] as const
 const SIX = [0, 1, 2, 3, 4, 5] as const
 const HALVINGS = [0, 1, 2, 3, 4, 5, 6, 7] as const
 // Metres above his feet up to which a wall holds the near edge up.
@@ -43,14 +42,6 @@ const WAYS = Array.map(
 	],
 	way => way.unit()
 )
-
-// The part of a line through the door's own axis on which a joint is inside it.
-function inside(at: number, along: number, wide: number) {
-	if (Math.abs(along) < 1e-8) return Math.abs(at) > wide ? Tuple.make(1, 0) : Tuple.make(-Infinity, Infinity)
-	const from = (at - wide) / along
-	const to = (at + wide) / along
-	return Tuple.make(smaller(from, to), larger(from, to))
-}
 
 export class Slab extends Blade {
 	// It met a wall in this step, which throws it back.
@@ -99,7 +90,7 @@ export class Slab extends Blade {
 		this.held.y += this.body.alt + this.body.ground.ride
 		this.loose = this.body.dead ? smooth(this.body.act.t, 0.1, 0.39) : 0
 		if (this.body.act.def.lying && this.body.ground.along > 0.002) {
-			const tilt = this.body.ground.slopeTilt
+			const tilt = this.body.ground.tilt
 			const y = this.body.place.y + this.body.ground.ride
 			this.held
 				.put(this.held.x - this.body.place.x, this.held.y - y, this.held.z - this.body.place.z)
@@ -163,13 +154,15 @@ export class Slab extends Blade {
 		const s: Build = this.body.rig.build
 		const far = s.arm + s.fore + s.hand - (String.isEmpty(this.body.act.def.gate) ? 0.105 : 0.035) + 0.055 * s.k
 		for (const _ of FIVE) {
-			for (const one of this.arms) {
-				const away = this.spot.sum(this.held, one.hand).add(one.arm.origin, -1)
-				const length = away.length()
-				if (length > far) this.held.add(away, ((1 - this.loose) * (far - length)) / length)
-			}
+			for (const one of this.arms) this.drawIn(one, far)
 			this.held.y = larger(this.held.y, this.floor)
 		}
+	}
+
+	private drawIn(one: Slab['arms'][number], far: number) {
+		const away = this.spot.sum(this.held, one.hand).add(one.arm.origin, -1)
+		const length = away.length()
+		if (length > far) this.held.add(away, ((1 - this.loose) * (far - length)) / length)
 	}
 
 	// It comes off a body at the speed of its free swing and never snaps back. Bracing can move the chest without the feet:
@@ -186,13 +179,12 @@ export class Slab extends Blade {
 	// At rest a kerb, step or low wall holds up the near edge, and it slides along what is high. Only a swing rebounds.
 	private guide() {
 		if (!this.swings || this.body.act.def.gate !== 'down') {
-			for (const _ of SIX) if (!this.giveWay()) break
+			Array.every(SIX, () => this.giveWay())
 		}
 		if (this.body.first) return
 		// Both the way of its middle and its turn are swept: it never jumps a narrow post when it would be clear beyond.
-		const far = this.held.distance(this.heldBefore) + this.turn.angle(this.turnBefore) * 1.8
-		const parts = clamp(Math.ceil(far / 0.14), 1, 40)
-		for (const nth of Array.range(1, parts)) if (this.stops(nth, parts)) return
+		const parts = clamp(Math.ceil(this.gone / 0.14), 1, 40)
+		Array.some(Array.range(1, parts), nth => this.stops(nth, parts))
 	}
 
 	private giveWay() {
@@ -255,18 +247,20 @@ export class Slab extends Blade {
 	// Dead hands fall away to the ground.
 	private openUp() {
 		if (this.loose === 0) return
-		const clearance = 0.19 / this.body.rig.normal.y
 		for (const arm of this.body.rig.arms) {
 			this.at
 				.put(arm.side === 1 ? 0.53 : -0.55, -1.28, 1.02)
 				.turn(this.body.bearing.heading)
 				.add(arm.origin)
-			const targetFloor = larger(this.body.ground.beneath(this.at.x, this.at.z), this.body.rig.low(this.at))
-			this.at.y = larger(this.at.y, targetFloor + clearance)
-			arm.grip.between(arm.grip, this.at, this.loose)
-			const gripFloor = larger(this.body.ground.beneath(arm.grip.x, arm.grip.z), this.body.rig.low(arm.grip))
-			arm.grip.y = larger(arm.grip.y, gripFloor + clearance)
+			arm.grip.between(arm.grip, this.lifted(this.at), this.loose)
+			this.lifted(arm.grip)
 		}
+	}
+
+	// A hand's breadth over what is under it.
+	private lifted(at: Vec) {
+		const floor = larger(this.body.ground.beneath(at.x, at.z), this.body.rig.low(at))
+		return at.put(at.x, larger(at.y, floor + 0.19 / this.body.rig.normal.y), at.z)
 	}
 
 	private hang(dt: number) {
@@ -324,10 +318,10 @@ export class Slab extends Blade {
 	unpin() {
 		if (Option.isNone(this.barred(this.held, this.turn))) return
 		this.spot.set(this.held)
-		for (const _ of DOZEN) {
+		Array.some(DOZEN, () => {
 			this.held.add(this.barrier.push, this.barrier.depth + 0.003)
-			if (Option.isNone(this.barred(this.held, this.turn))) break
-		}
+			return Option.isNone(this.barred(this.held, this.turn))
+		})
 		// Wedged between two faces it goes back to where it was last clear.
 		if (this.wedged && Option.isNone(this.barred(this.heldBefore, this.turnBefore))) {
 			for (const arm of this.body.rig.arms) {
@@ -415,12 +409,8 @@ export class Slab extends Blade {
 		return (
 			Array.reduce(this.joints, 0, far =>
 				Array.reduce(this.joints, far, (most, joint) => {
-					const x = inside(joint.at.x, this.way.x, LEAF.x + joint.radius)
-					const y = inside(joint.at.y, this.way.y, LEAF.y + joint.radius)
-					const z = inside(joint.at.z, this.way.z, LEAF.z + joint.radius)
-					const from = larger(larger(x[0], y[0]), z[0])
-					const to = smaller(smaller(x[1], y[1]), z[1])
-					return from <= most + 0.003 && to > most && from <= to ? to : most
+					const met = within(joint.at, this.way, joint.radius)
+					return met.from <= most + 0.003 && met.to > most && met.from <= met.to ? met.to : most
 				})
 			) + 0.003
 		)
@@ -489,7 +479,7 @@ export class Slab extends Blade {
 
 	// Whether the way of a blow is free before he commits to it. A thrust fits under a balcony or beside a wall where a lift
 	// or a sweep would hit it on the way up.
-	hasRoomFor(name: string) {
+	override hasRoomFor(name: string) {
 		const def = this.body.kind.motions[name]
 		if (Predicate.isUndefined(def)) return false
 		if (Array.isReadonlyArrayEmpty(this.solids)) return true

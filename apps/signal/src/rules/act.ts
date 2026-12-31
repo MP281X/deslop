@@ -1,22 +1,20 @@
 // One move of one body while it lasts.
 import {Array, Predicate, String} from 'effect'
 
-import {larger, smaller} from './math.ts'
-import {motion} from './motion.ts'
+import {FOUR, larger, smaller} from './math.ts'
+import {NOTHING} from './motion.ts'
 import type {Motion, StepOptions} from './motion.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 
-// No move has more steps than these.
-const STEPS = [0, 1, 2, 3] as const
-const NOTHING = motion('', {
-	even: true,
-	keys: [
-		{blade: [0, 0, 0], chest: [0, 0, 0], grip: [0, 0, 0], hips: [0, 0, 0], look: [0, 0], place: [0, 0, 0], t: 0},
-		{t: 1}
-	]
-})
-
+// Which motion it is, where in it he begins, which way and how far it goes, and what it came out of.
+export type StartOptions = {
+	readonly as?: string
+	readonly dir?: number
+	readonly from?: string
+	readonly reach?: number
+	readonly t?: number
+}
 export class Step {
 	done = false
 	readonly plan: StepOptions
@@ -33,19 +31,15 @@ export class Step {
 
 	take() {
 		this.done = true
-	}
-
-	further(by: number) {
-		this.z += by
+		return this.plan
 	}
 
 	keep(tape: Tape) {
-		this.done = tape.flag({on: this.done})
-		this.z = tape.num(this.z)
+		tape.keep(this, 'done', 'z')
 	}
 }
 
-const NO_STEP = new Step({at: 0, foot: 0, high: 0, strike: 0, till: 0, trail: 0, x: 0, z: 0})
+const NO_STEP = new Step({at: 0, foot: 0, high: 0, till: 0, x: 0, z: 0})
 
 // Where a move sends a foot, kept by the foot: the move may be over before it lands.
 export class Plan {
@@ -61,7 +55,7 @@ export class Plan {
 		this.on = true
 		this.part = step.plan.part ?? 1
 		this.splays = Predicate.isUndefined(step.plan.yaw)
-		this.strike = step.plan.strike
+		this.strike = step.plan.strike ?? 0
 		this.x = step.plan.x
 		this.yaw = step.plan.yaw ?? 0
 		this.z = step.z
@@ -72,13 +66,7 @@ export class Plan {
 	}
 
 	keep(tape: Tape) {
-		this.on = tape.flag({on: this.on})
-		this.part = tape.num(this.part)
-		this.splays = tape.flag({on: this.splays})
-		this.strike = tape.num(this.strike)
-		this.x = tape.num(this.x)
-		this.yaw = tape.num(this.yaw)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'on', 'part', 'splays', 'strike', 'x', 'yaw', 'z')
 	}
 }
 
@@ -91,24 +79,22 @@ export class Hit {
 	z = 0
 
 	keep(tape: Tape) {
-		this.power = tape.num(this.power)
-		this.side = tape.num(this.side)
-		this.up = tape.num(this.up)
-		this.x = tape.num(this.x)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'power', 'side', 'up', 'x', 'z')
 	}
 }
 
 export class Act {
 	// Who got out of it in time, a bit for each: that leaves its owner open.
-	private readonly answered = new Slots()
+	readonly answered = new Slots()
+	// Where in it he was before this step.
+	before: number
 	boom = false
 	// When it arrives, for the sign before it.
 	contact: number
 	readonly def: Motion
-	dir = 0
+	dir: number
 	first = -1
-	from = ''
+	from: string
 	halt = false
 	// Thrown out from under a door: nothing slows him before he is clear of it.
 	hurled = false
@@ -117,34 +103,34 @@ export class Act {
 	let = false
 	level = 0
 	// Whom it has struck, a bit for each: nobody twice.
-	private readonly met = new Slots()
+	readonly met = new Slots()
 	readonly name: string
 	readonly on: boolean
 	rate = 1
-	reach = 1
+	reach: number
 	ring = 0
 	sign = false
 	// It went through one who stood as a line.
 	slipped = false
 	readonly steps: readonly Step[]
 	struck = false
-	t = 0
+	t: number
 	told = false
 	wait = false
 	// Seconds its beat waited for the other.
 	waited = 0
 
-	constructor(name: string, def: Motion = NOTHING) {
+	constructor(name: string, def: Motion = NOTHING, options: StartOptions = {}) {
 		this.contact = def.touch
 		this.def = def
 		this.name = name
 		this.on = String.isNonEmpty(name)
 		this.steps = Array.map(def.steps, plan => new Step(plan))
-	}
-
-	// A cut of the hero's chain, or the one out of a jump.
-	get cuts() {
-		return String.includes(this.name, 'cut')
+		this.dir = options.dir ?? 0
+		this.from = options.from ?? ''
+		this.reach = options.reach ?? 1
+		this.t = options.t ?? 0
+		this.before = this.t
 	}
 
 	// Its edge has not yet come to where it cuts.
@@ -154,11 +140,11 @@ export class Act {
 
 	// Thrown out of balance: on its way down to the knee, and there.
 	get reels() {
-		return this.name === 'stagger' && !this.halt
+		return this.kneels && !this.halt
 	}
 
 	get knelt() {
-		return this.name === 'stagger' && this.halt
+		return this.kneels && this.halt
 	}
 
 	// On the hook's rope: his own, or another's.
@@ -167,7 +153,7 @@ export class Act {
 	}
 
 	get flies() {
-		return this.hauls || this.name === 'tow'
+		return this.def.hangs
 	}
 
 	// Held back, waiting to be let go.
@@ -176,7 +162,7 @@ export class Act {
 	}
 
 	get winds() {
-		return this.loads && this.def.power > 0
+		return this.def.heavy && !this.let
 	}
 
 	// Its legs run by themselves.
@@ -189,12 +175,13 @@ export class Act {
 		return this.def.roams[1] < Infinity
 	}
 
-	get kneels() {
-		return this.def.kneel >= 0
+	// Its knee has begun to give.
+	get sinks() {
+		return this.kneels && this.t > this.def.gives - 0.04
 	}
 
-	hasMet(slot: number) {
-		return this.met.has(slot)
+	get kneels() {
+		return this.def.kneel >= 0
 	}
 
 	meets(slot: number) {
@@ -202,52 +189,15 @@ export class Act {
 		this.struck = true
 	}
 
-	// Nobody it has gone past is caught by its trailing edge.
-	passes(slot: number) {
-		this.met.add(slot)
-	}
-
-	misses(slot: number) {
-		this.answered.add(slot)
-	}
-
-	catches(slot: number) {
-		this.answered.drop(slot)
-	}
-
-	missed(slot: number) {
-		return this.answered.has(slot)
-	}
-
 	// A door swung past somebody lays its owner open once it has gone through.
 	get bare() {
 		return this.answered.any && this.t > this.def.bite[1]
-	}
-
-	hurl() {
-		this.hurled = true
-	}
-
-	arrivesAt(time: number) {
-		this.contact = time
 	}
 
 	// It waits for the other, going no further than a moment.
 	lingers(dt: number, till = Infinity) {
 		this.waited += dt
 		this.t = smaller(this.t, till)
-	}
-
-	goesAt(rate: number) {
-		this.rate = rate
-	}
-
-	reaches(far: number) {
-		this.reach = far
-	}
-
-	heads(dir: number) {
-		this.dir = dir
 	}
 
 	quakes() {
@@ -261,11 +211,6 @@ export class Act {
 	// Back to where the blow is wound up.
 	wound() {
 		this.t = this.def.hold
-	}
-
-	// A blow that is wound up, and its last moments before it leaves.
-	get heavy() {
-		return this.def.hold > 0 && this.def.power > 0
 	}
 
 	// Seconds until a moment of it, also through a wait drawn out.
@@ -284,18 +229,9 @@ export class Act {
 		return this.t > this.def.soars.lands && this.t < this.def.soars.up
 	}
 
-	slips() {
-		this.slipped = true
-	}
-
-	// How fast it lets him turn. Loading, one sees him turn.
-	get swiftest() {
-		if (this.heavy) return this.let ? 11 : 7.5
-		return this.def.turn > 20 ? 17 : 11
-	}
-
+	// The last moments before a blow that was wound up leaves.
 	get leaves() {
-		return this.heavy && this.let && this.t > this.def.hold && this.t < this.def.hold + 0.03
+		return this.def.heavy && this.let && this.t > this.def.hold && this.t < this.def.hold + 0.03
 	}
 
 	// On its way forward.
@@ -310,38 +246,25 @@ export class Act {
 		return this.rate * smaller(1, (22 * (this.def.lunge.to - this.def.lunge.from)) / far)
 	}
 
-	pass(by: number, dt: number) {
+	// Once for every moment, however fast or slowly it goes.
+	passed(moment: number) {
+		return this.t > moment && this.before <= moment
+	}
+
+	pass(by: number, dt: number, longest: number) {
+		this.before = this.t
 		this.t += by
 		if (!this.loads || this.t <= this.def.hold) return
 		this.wound()
 		this.held += dt
-		if (this.held > 3) this.let = true
+		if (this.held > longest) this.let = true
 	}
 
 	keep(tape: Tape) {
-		this.answered.keep(tape)
-		this.boom = tape.flag({on: this.boom})
-		this.contact = tape.num(this.contact)
-		this.dir = tape.num(this.dir)
-		this.first = tape.num(this.first)
-		this.halt = tape.flag({on: this.halt})
-		this.held = tape.num(this.held)
-		this.hurled = tape.flag({on: this.hurled})
-		this.hit.keep(tape)
-		this.let = tape.flag({on: this.let})
-		this.level = tape.num(this.level)
-		this.met.keep(tape)
-		this.rate = tape.num(this.rate)
-		this.reach = tape.num(this.reach)
-		this.ring = tape.num(this.ring)
-		this.sign = tape.flag({on: this.sign})
-		this.slipped = tape.flag({on: this.slipped})
+		tape.keep(this, 'answered', 'boom', 'contact', 'dir', 'first', 'halt', 'held', 'hurled', 'hit', 'let', 'level')
+		tape.keep(this, 'before', 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
 		// The same length for every move: whatever is kept after it has its place.
-		for (const nth of STEPS) (this.steps[nth] ?? NO_STEP).keep(tape)
-		this.struck = tape.flag({on: this.struck})
-		this.t = tape.num(this.t)
-		this.told = tape.flag({on: this.told})
-		this.wait = tape.flag({on: this.wait})
-		this.waited = tape.num(this.waited)
+		for (const nth of FOUR) (this.steps[nth] ?? NO_STEP).keep(tape)
+		tape.keep(this, 'struck', 't', 'told', 'wait', 'waited')
 	}
 }

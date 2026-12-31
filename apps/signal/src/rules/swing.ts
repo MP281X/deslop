@@ -1,15 +1,17 @@
 // The whole edge, everywhere it was between two steps, against all that is solid on its way.
-import {Array, Number, String} from 'effect'
+import {Array, Number} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
-import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
+import {structureOf} from './structures.ts'
+import type {Material} from './structures.ts'
 import {Nearest, UP, Vec} from './vector.ts'
 
 // Metres a second from which an edge cuts, and half its thickness.
@@ -34,7 +36,8 @@ export class Swing {
 
 	// What it met first at that moment: how far along the edge, and what.
 	private end = 2
-	private wall = ''
+	private walled = false
+	private material: typeof Material.Type = 'stone'
 	private readonly wallNormal = new Vec()
 	private best = 0
 	private bestAt = 0
@@ -68,47 +71,43 @@ export class Swing {
 		this.gone = this.way.length()
 		const speed = this.gone / larger(this.me.last, 1e-5)
 		const was = this.me.fast
-		// Nothing of a sword cuts in a sheet that falls.
-		const falls = act.def.soars.over < Infinity
-		const cuts = !falls && act.def.power > 0 && !act.loads && (!act.early || act.def.falls > 0) && this.me.alt >= 0
 		const least = act.def.iron && was > 0 ? 3 : FAST
-		this.me.fast = cuts ? clamp((speed - least) / 8) : 0
+		this.me.fast = this.cuts(act) ? clamp((speed - least) / 8) : 0
 		this.along.set(this.way)
 		if (this.gone > 1e-6) this.along.unit()
 		if (this.me.fast > 0) this.dodges(act, others)
 		this.announce()
-		this.passes(act, others, was)
-		this.quake(act, speed)
-		if (falls) this.flop(act, others)
-	}
-
-	private announce() {
-		const act: Act = this.me.act
-		// The tip can cross the speed threshold several times in one stroke.
-		// A charged swing is already announced on release.
-		if (!act.told && (act.name === 'heavy' ? act.let : this.me.fast > 0)) {
-			act.told = true
-			if (act.name === 'heavy') this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
-			else this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power, share: 0})
-		}
-	}
-
-	private passes(act: Act, others: readonly Fighter[], was: number) {
 		if (this.me.fast > 0) this.through(act, others)
 		if (was > 0 && this.me.fast <= 0) this.me.spares(others)
+		this.quake(act, speed)
+		if (act.def.soars.over < Infinity) this.flop(act, others)
 	}
 
-	private get lies() {
-		return this.me.blade.tip.y - this.me.place.y < 0.12
+	// Nothing of a sword cuts in a sheet that falls.
+	private cuts(act: Act) {
+		if (act.def.soars.over < Infinity || act.def.power <= 0 || act.loads) return false
+		return (!act.early || act.def.falls > 0) && this.me.alt >= 0
+	}
+
+	// The tip can cross the speed threshold several times in one stroke.
+	// A charged swing is already announced on release.
+	private announce() {
+		const act: Act = this.me.act
+		const heavy = act.def.heavy
+		if (act.told || !(heavy ? act.let : this.me.fast > 0)) return
+		act.told = true
+		if (heavy) this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
+		else this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power})
 	}
 
 	// A great blow shakes the ground where it comes down.
 	private quake(act: Act, speed: number) {
 		if (!act.def.quake || act.boom || (act.def.falls > 0 && !act.let)) return
-		if (act.t <= act.def.bite[1] && !(speed > 4 && act.t > act.def.lock[0] && this.lies)) return
+		const lies = this.me.blade.tip.y - this.me.place.y < 0.12
+		if (act.t <= act.def.bite[1] && !(speed > 4 && act.t > act.def.lock[0] && lies)) return
 		act.quakes()
 		this.a.put(this.me.blade.tip.x, this.me.place.y + 0.02, this.me.blade.tip.z)
-		this.chronicle.say('slam', this.me, {along: UP, at: this.a, power: act.def.power / 3.2})
+		this.chronicle.say('slam', this.me, {along: UP, at: this.a, power: this.power})
 		this.me.bearing.liftSpeed -= 0.5
 	}
 
@@ -116,28 +115,29 @@ export class Swing {
 	private flop(act: Act, others: readonly Fighter[]) {
 		if (act.boom || act.t < act.def.soars.lands) return
 		act.quakes()
-		const s = exactSin(this.me.tear.lies)
-		const c = exactCos(this.me.tear.lies)
 		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
 		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
-		for (const foe of others) {
-			this.b.put(foe.place.x, foe.place.y + foe.alt, foe.place.z)
-			if (this.isUnder(foe, this.b, {c, s})) {
-				if (!foe.awayFrom(act.def) && this.isInTheOpen(foe.place)) {
-					const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
-					this.blow.land(this.me, foe, {edge: new Vec(s * 0.3, -0.95, c * 0.3), part: 2, share: 1, where})
-				}
-			} else if (foe.slipped && this.isUnder(foe, foe.stood, {c, s}) && this.isInTheOpen(foe.stood)) {
-				this.me.missed(foe)
-			}
-		}
+		for (const foe of others) this.fallsOn(act, foe)
 		this.me.spares(others)
 	}
 
-	private isUnder(foe: Fighter, at: Vec, lies: {readonly c: number; readonly s: number}) {
-		const x = at.x - this.me.tear.fall.x
-		const z = at.z - this.me.tear.fall.z
-		const along = (x * lies.s + z * lies.c - FLAT.behind) / (FLAT.before - FLAT.behind)
+	private fallsOn(act: Act, foe: Fighter) {
+		this.b.put(foe.place.x, foe.place.y + foe.alt, foe.place.z)
+		if (this.isUnder(foe, this.b)) {
+			if (foe.awayFrom(act.def) || !this.isInTheOpen(foe.place)) return
+			const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
+			const edge = this.me.local(new Vec(), 0, 0.3, this.me.tear.lies)
+			edge.y = -0.95
+			this.blow.land(this.me, foe, {edge, part: 2, where})
+		} else if (foe.slipped && this.isUnder(foe, foe.stood) && this.isInTheOpen(foe.stood)) {
+			this.me.missed(foe)
+		}
+	}
+
+	private isUnder(foe: Fighter, at: Vec) {
+		const fall: Vec = this.me.tear.fall
+		const from = this.me.seen(this.a, at.x - fall.x, at.z - fall.z, this.me.tear.lies)
+		const along = (from.z - FLAT.behind) / (FLAT.before - FLAT.behind)
 		return (
 			!foe.dead &&
 			foe.firm &&
@@ -145,14 +145,18 @@ export class Swing {
 			Math.abs(at.y - this.me.place.y) <= 1.7 &&
 			along >= 0 &&
 			along <= 1 &&
-			Math.abs(x * lies.c - z * lies.s) <= lerp(FLAT.wide, FLAT.narrow, along)
+			Math.abs(from.x) <= lerp(FLAT.wide, FLAT.narrow, along)
 		)
 	}
 
 	private isInTheOpen(at: Vec) {
 		this.a.put(this.me.place.x, this.me.place.y + 0.6, this.me.place.z)
 		this.b.put(at.x, at.y + 0.6, at.z)
-		return !Array.some(this.me.contact.close, solid => !solid.prop && this.cut.through(solid, this.a, this.b))
+		return !this.isWalled(this.a, this.b)
+	}
+
+	private isWalled(from: Vec, to: Vec) {
+		return Array.some(this.me.contact.close, solid => this.cut.through(solid, from, to))
 	}
 
 	// A dash saved somebody if the real sweep would have landed on him first, in the dash or where he stood before it, with
@@ -161,7 +165,7 @@ export class Swing {
 		for (const foe of others) {
 			if (foe.dashes && foe.awayFrom(act.def)) this.dodge(act, others, foe)
 			if (foe.slipped) {
-				this.shift.put(foe.stood.x - foe.place.x, foe.stood.y - foe.place.y - foe.alt, foe.stood.z - foe.place.z)
+				foe.dashed(this.shift)
 				this.dodge(act, others, foe)
 				this.shift.put(0, 0, 0)
 			}
@@ -170,14 +174,15 @@ export class Swing {
 
 	private dodge(act: Act, others: readonly Fighter[], foe: Fighter) {
 		this.probe = foe.slot
-		if (!this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) this.through(act, others)
+		if (!this.me.evaded.has(foe.slot) && !act.met.has(foe.slot) && this.reaches(foe)) this.through(act, others)
 		this.probe = -1
 	}
 
 	private through(act: Act, others: readonly Fighter[]) {
 		const foes = Array.filter(
 			others,
-			other => (this.probe === other.slot || !other.awayFrom(act.def)) && !act.hasMet(other.slot) && this.reaches(other)
+			other =>
+				(this.probe === other.slot || !other.awayFrom(act.def)) && !act.met.has(other.slot) && this.reaches(other)
 		)
 		for (const foe of foes) foe.rig.hurt()
 		const root = this.me.blade.root.distance(this.me.rootBefore)
@@ -196,30 +201,23 @@ export class Swing {
 		this.root.between(this.me.rootBefore, this.me.blade.root, share)
 		this.tip.between(this.me.tipBefore, this.me.blade.tip, share)
 		this.end = 2
-		this.wall = ''
+		this.walled = false
 		this.best = 0
-		for (const solid of this.me.contact.close) if (!solid.prop) this.touch(solid, share)
+		for (const solid of this.me.contact.close) this.touch(solid)
 		for (const foe of foes) this.meet(foe, share)
 	}
+
 	// One of up to sixteen parts of the step: whether the blow ends in it.
 	private cutAt(act: Act, foes: readonly Fighter[], nth: number, parts: number) {
 		const share = nth / parts
 		this.trace(foes, share)
 		if (this.probe >= 0) {
 			if (this.best < 0 && this.victim.slot === this.probe) this.me.missed(this.victim)
-			return this.best < 0 || String.isNonEmpty(this.wall)
+			return this.best < 0 || this.walled
 		}
-		if (this.best < 0) {
-			this.strike(share)
-			if (this.me.act !== act) return true
-			if (String.isEmpty(this.wall)) {
-				this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
-				return true
-			}
-		}
-		if (String.isEmpty(this.wall)) return false
-		this.crash(Number.decrement(nth) / parts, share)
-		return true
+		if (this.best < 0) this.strike(share)
+		if (this.walled && this.me.act === act) this.crash(Number.decrement(nth) / parts)
+		return this.best < 0 || this.walled
 	}
 
 	private strike(share: number) {
@@ -228,21 +226,24 @@ export class Swing {
 		this.b.between(this.me.rootBefore, this.me.tipBefore, this.bestAt)
 		const edge = new Vec().difference(this.a, this.b)
 		if (edge.length() > 1e-6) edge.unit()
-		this.blow.land(this.me, this.victim, {edge, part: this.part, share, where})
+		const act: Act = this.me.act
+		this.blow.land(this.me, this.victim, {edge, part: this.part, where})
+		if (this.me.act !== act || this.walled) return
+		this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
 	}
 
-	private crash(before: number, share: number) {
+	private crash(before: number) {
 		const power: number = this.me.act.def.power
 		this.a.between(this.root, this.tip, this.end)
-		const event = this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power, share})
-		event.thing = this.wall
+		this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power}).material =
+			this.material
 		this.me.blade.halt(before, 'rebound')
-		this.me.slow = larger(this.me.slow, power > 5 ? 0.07 : 0.045)
+		this.me.slow = larger(this.me.slow, power > 5 ? this.me.feel.hitPause.walls : this.me.feel.hitPause.knocks)
 		this.me.fast = 0
 	}
 
 	// It stops where it runs into something, and scrapes along the rest.
-	private touch(solid: Solid, share: number) {
+	private touch(solid: Solid) {
 		if (!this.cut.through(solid, this.root, this.tip) || this.cut.from >= this.end) return
 		this.normal.set(this.cut.normal)
 		if (-this.way.dot(this.normal) < 0.25 * this.gone || this.normal.length() === 0) {
@@ -255,21 +256,20 @@ export class Swing {
 			(this.cut.to - this.cut.from) * this.root.distance(this.tip) > 0.15 ||
 			-this.way.dot(this.normal) > 0.34 * this.gone
 		) {
-			this.wall = solid.name
+			this.walled = true
+			this.material = structureOf(solid).material
 			this.wallNormal.set(this.normal)
 		} else if (this.probe < 0 && this.chronicle.clock - this.me.scraped > 40) {
 			this.me.scraped = this.chronicle.clock
 			this.a.between(this.root, this.tip, this.cut.from)
-			const event = this.chronicle.say('scrape', this.me, {along: this.normal, at: this.a, power: this.power, share})
-			event.thing = solid.name
+			const said = {along: this.normal, at: this.a, power: this.power}
+			this.chronicle.say('scrape', this.me, said).material = structureOf(solid).material
 		}
 	}
 
 	private meet(foe: Fighter, share: number) {
-		const high = !this.me.act.def.iron && foe.alt > 0 && foe.act.on && foe.act.t > 0.05
 		Array.forEach(foe.rig.hurts, (part, index) => {
-			// In the air the legs are drawn up.
-			if (!high || index !== clamp(index, 4, 7)) this.meetPart(foe, index, part, share)
+			if (this.me.act.def.iron || !foe.tucks(index)) this.meetPart(foe, index, part, share)
 		})
 	}
 
@@ -286,11 +286,9 @@ export class Swing {
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick
 		if (gap >= 0 || this.near.along >= this.end) return
 		// A lunge can put even the hilt beyond a thin wall. The sweep starts at the hilt.
-		for (const solid of this.me.contact.close) {
-			if (!solid.prop && this.cut.through(solid, this.me.rig.chest.at, this.root)) return
-		}
+		if (this.isWalled(this.me.rig.chest.at, this.root)) return
 		if (foe.isEdgeTo(this.me)) {
-			this.slip(foe, share)
+			this.slip(foe)
 			return
 		}
 		if (gap < this.best) {
@@ -302,12 +300,11 @@ export class Swing {
 	}
 
 	// Turned to a line a cut meets nothing of it. That is told once.
-	private slip(foe: Fighter, share: number) {
+	private slip(foe: Fighter) {
 		if (this.me.act.slipped || this.probe >= 0) return
-		this.me.act.slips()
+		this.me.act.slipped = true
 		foe.pierce()
 		this.a.between(this.root, this.tip, this.near.along)
-		const event = this.chronicle.say('through', this.me, {at: this.a, share})
-		event.target = foe.slot
+		this.chronicle.say('through', this.me, {at: this.a}).target = foe.slot
 	}
 }

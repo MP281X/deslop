@@ -1,9 +1,10 @@
-import {Array, Number, Option, Predicate, Record, Result} from 'effect'
+import {Array, Number, Option, Predicate, Record} from 'effect'
 
 import {writeRotation} from './knots.ts'
 import type {Knots} from './knots.ts'
 import type {Look} from './looks.ts'
 import {Paper} from './paper.ts'
+import {Pose} from './pose.ts'
 import {Ribbon} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
 import {Strand} from './strand.ts'
@@ -11,7 +12,6 @@ import {Wake} from './wake.ts'
 
 // What hangs and drifts on a body: its cloths, its ribbons and its loose pieces. Only looks; nothing here counts.
 import {ROSTER} from '#figure/roster.ts'
-import type {ActorPose} from '#render/cast.ts'
 import type {Body} from '#rules/body.ts'
 import {clamp, f32, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -25,71 +25,65 @@ const PACE = 9
 const OFF = 0.022
 // How far each piece drifts on its own; nothing holds them to each other.
 const LOOSE = [0.8, 0, 0.7, 0, 1, 0.6, 0.6, 0.45, 0.45, 0, 0, 0, 0, 0.35, 0.35, 0, 0, 0, 0, 0] as const
-// Seconds into its fall at which a cage meets the ground.
-const OUT = {die: 0.9, dieback: 0.55} as const
 // Cloth and ribbons are purely visual: step at 60 Hz (30 Hz beyond 20 m) with at most 1 substep per frame
 // so a slow frame or thermal throttle never triggers a multi-substep Verlet spiral.
 const CLOTH_STEP = 1 / 60
 
 // The light in a cage. From the deadly blow on it sinks and comes back twice, never more: quick flashes hurt some eyes.
 function burns(body: Body) {
-	const end = body.act.name === 'die' || body.act.name === 'dieback' ? OUT[body.act.name] : 0
-	if (end === 0) return body.dead ? 0 : 1
-	const share = body.act.t / end
+	if (body.act.def.ends === Infinity) return body.dead ? 0 : 1
+	const share = body.act.t / body.act.def.ends
 	return share >= 1 ? 0 : (1 - 0.5 * share) * (0.55 + 0.45 * Math.cos(share * 4 * Math.PI))
 }
 
-class Drift {
+function held(at: Vec, most: number) {
+	at.put(clamp(at.x, -most, most), clamp(at.y, -most, most), clamp(at.z, -most, most))
+}
+
+// One piece of the body, drawn round its own joint and a little off its bone.
+class Piece {
+	readonly index: number
+	readonly loose: number
+	readonly joint: Vec
 	readonly off = new Vec()
 	private readonly before = new Vec()
 	private first = true
+	private readonly push = new Vec()
 	private readonly speed = new Vec()
 	private readonly was = new Vec()
+
+	constructor(index: number, loose: number, joint: Vec) {
+		this.index = index
+		this.loose = loose
+		this.joint = joint
+	}
 
 	carry(x: number, y: number, z: number) {
 		this.before.put(this.before.x + x, this.before.y + y, this.before.z + z)
 	}
 
-	step(at: Vec, loose: number, dt: number) {
-		const invDt = 1 / dt
-		const drag = 0.3 * loose
-		if (this.first) {
-			this.was.put(0, 0, 0)
-			this.speed.x += (-this.off.x * 420 - this.speed.x * 14) * dt
-			this.speed.y += (-this.off.y * 420 - this.speed.y * 14) * dt
-			this.speed.z += (-this.off.z * 420 - this.speed.z * 14) * dt
-		} else {
-			const vx = (at.x - this.before.x) * invDt
-			const vy = (at.y - this.before.y) * invDt
-			const vz = (at.z - this.before.z) * invDt
-			const px = clamp((vx - this.was.x) * invDt, -140, 140)
-			const py = clamp((vy - this.was.y) * invDt, -140, 140)
-			const pz = clamp((vz - this.was.z) * invDt, -140, 140)
-			this.was.put(vx, vy, vz)
-			this.speed.x += (-this.off.x * 420 - this.speed.x * 14 - px * drag) * dt
-			this.speed.y += (-this.off.y * 420 - this.speed.y * 14 - py * drag) * dt
-			this.speed.z += (-this.off.z * 420 - this.speed.z * 14 - pz * drag) * dt
-		}
-		this.off.put(
-			clamp(this.off.x + this.speed.x * dt, -0.1, 0.1),
-			clamp(this.off.y + this.speed.y * dt, -0.1, 0.1),
-			clamp(this.off.z + this.speed.z * dt, -0.1, 0.1)
-		)
-		this.before.set(at)
+	step(at: Vec, dt: number) {
+		if (this.first) this.before.set(at)
 		this.first = false
+		this.push.set(this.was)
+		this.was.difference(at, this.before).scale(1 / dt)
+		this.before.set(at)
+		this.push.difference(this.was, this.push).scale(1 / dt)
+		held(this.push, 140)
+		this.speed
+			.scale(1 - 14 * dt)
+			.add(this.off, -420 * dt)
+			.add(this.push, -0.3 * this.loose * dt)
+		held(this.off.add(this.speed, dt), 0.1)
 	}
 }
 
-type ActiveDrift = {readonly drift: Drift; readonly index: number; readonly loose: number}
-
 export class Drapes {
-	readonly pose: ActorPose
+	readonly pose: Pose
 	private readonly air: {doze: number; dt: number; slack: number; time: number; readonly wind: Vec}
 	private body: Body
 	private readonly capsules: readonly Capsule[] = Array.makeBy(11, () => new Capsule())
 	private readonly copies: readonly Strand[]
-	private readonly drawnLine: [number, number, number, number] = [0, 0, 0.47, -0.025]
-	private readonly drifts: readonly Drift[] = Array.map(LOOSE, () => new Drift())
 	private readonly hasCage: boolean
 	private readonly laid = new Vec()
 	private least = 0
@@ -97,17 +91,16 @@ export class Drapes {
 	private lived = CLOTH_STEP
 	private pinned = false
 	private readonly look: Look
-	private readonly looseDrifts: readonly ActiveDrift[]
+	private readonly pieces: readonly Piece[]
 	private readonly mantle: Option.Option<Sheet>
 	private readonly parts: readonly Knots[]
 	private readonly ribbons: readonly Ribbon[]
-	private readonly rot = new Float32Array(9)
 	private readonly sheetList: readonly Sheet[]
 	private sleep = 0
-	private readonly tearLine: [number, number, number] = [0, 1, 0]
 	private time = 0
 	private readonly was = new Vec()
 	private readonly lastPose = new Vec()
+	private readonly wake: Option.Option<Wake>
 	private readonly way = new Vec()
 	private readonly wind = new Vec()
 
@@ -118,49 +111,28 @@ export class Drapes {
 		const sheets = Record.map(this.look.cuts, cut => (body.kind.glides ? new Paper(cut, body) : new Sheet(cut)))
 		this.sheetList = Record.values(sheets)
 		this.mantle = Option.fromUndefinedOr(sheets['mantle'])
-		this.ribbons = Array.map(this.look.bands, band => new Ribbon(band))
+		this.pose = new Pose(this.look, {stroked: !body.kind.foe})
+		this.wake = body.kind.foe ? Option.none() : Option.some(new Wake())
+		this.ribbons = Array.zipWith(this.look.bands, this.pose.bands, (band, out) => new Ribbon(band, out))
 		this.parts = [...this.sheetList, ...this.ribbons]
 		this.was.set(body.rig.pelvis.at)
 		this.lastPose.set(this.was)
 		this.air = {doze: 0, dt: CLOTH_STEP, slack: 0, time: this.time, wind: this.wind}
-		const cloth = Record.map(sheets, sheet => new Float32Array(sheet.points.length))
-		const ribbons = Array.map(this.ribbons, ribbon => ({
-			name: ribbon.band.name,
-			points: new Float32Array(ribbon.points.length),
-			width: ribbon.width
-		}))
-		this.pose = {
-			cloth,
-			colour: -1,
-			frost: 0,
-
-			ink: 0,
-			light: 0,
-			line: body.rig.build.weapon.claw ? Option.some(this.drawnLine) : Option.none(),
-			pieces: new Float32Array(LOOSE.length * 12),
-			plane: new Float32Array(4),
-			ribbons,
-			soaked: 0,
-			tear: body.kind.glides ? Option.some(this.tearLine) : Option.none(),
-			wake: body.kind.name === 'hero' ? Option.some(new Wake()) : Option.none()
-		}
+		if (body.rig.build.weapon.claw) this.pose.line.set([0, 0, 0.47, -0.025])
+		if (body.kind.glides) this.pose.tear[1] = 1
 		this.copies = [
-			...Array.flatMap(Record.toEntries(sheets), entry => {
-				const [name, sheet] = entry
-				const out = cloth[name]
-				const cut = this.look.cuts[name]
-				return Predicate.isUndefined(out) || Predicate.isUndefined(cut)
-					? []
-					: Strand.sheet(sheet.points, out, cut, {paper: body.kind.glides})
-			}),
-			...Array.map(this.ribbons, (ribbon, nth) =>
-				Strand.ribbon(ribbon.points, ribbons[nth]?.points ?? new Float32Array(0), ribbon.band, this.look.joints)
+			...Array.flatten(
+				Array.zipWith(
+					this.sheetList,
+					Array.zip(Record.values(this.pose.cloth), Record.values(this.look.cuts)),
+					(sheet, to) => Strand.sheet(sheet.points, to[0], to[1], {paper: body.kind.glides})
+				)
+			),
+			...Array.zipWith(this.ribbons, this.pose.bands, (ribbon, out) =>
+				Strand.ribbon(ribbon.points, out, ribbon.band, this.look.joints)
 			)
 		]
-		this.looseDrifts = Array.filterMap(LOOSE, (loose, index) => {
-			const drift = this.drifts[index]
-			return loose > 0 && Predicate.isNotUndefined(drift) ? Result.succeed({drift, index, loose}) : Result.failVoid
-		})
+		this.pieces = Array.map(this.look.joints, (joint, index) => new Piece(index, LOOSE[index] ?? 0, new Vec(...joint)))
 	}
 
 	wornBy(body: Body) {
@@ -218,10 +190,10 @@ export class Drapes {
 	}
 
 	private drift(dt: number) {
-		this.stream(dt, this.lastPose, this.drifts)
-		for (const item of this.looseDrifts) {
-			const bone = this.body.rig.bones[item.index]
-			if (Predicate.isNotUndefined(bone)) item.drift.step(bone.at, item.loose, dt)
+		this.stream(dt, this.lastPose, this.pieces)
+		for (const piece of this.pieces) {
+			const bone = this.body.rig.bones[piece.index]
+			if (piece.loose > 0 && Predicate.isNotUndefined(bone)) piece.step(bone.at, dt)
 		}
 	}
 
@@ -235,14 +207,14 @@ export class Drapes {
 		this.air.dt = dt
 		this.air.slack = this.body.slack
 		this.air.time = this.time
-		Option.getOrUndefined(this.pose.wake)?.step(this.body.rig.head, this.air, options)
+		Option.getOrUndefined(this.wake)?.step(this.body.rig.head, this.air, options)
 		for (const sheet of this.sheetList) sheet.step(this.body.rig, this.capsules, this.air)
 		for (const ribbon of this.ribbons) ribbon.step(this.body, this.air)
 	}
 
 	// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow: it is carried
 	// the rest, and so are the loose pieces.
-	private stream(dt: number, before: Vec, parts: readonly (Knots | Drift)[]) {
+	private stream(dt: number, before: Vec, parts: readonly (Knots | Piece)[]) {
 		this.way.difference(this.body.rig.pelvis.at, before)
 		before.set(this.body.rig.pelvis.at)
 		const share = 1 - smaller(1, (PACE * dt) / larger(this.way.length(), 1e-6))
@@ -254,15 +226,7 @@ export class Drapes {
 	}
 
 	private lay() {
-		const loop = {index: 0}
-		while (loop.index < this.body.rig.solids.length) {
-			const part = this.body.rig.solids[loop.index]
-			const capsule = this.capsules[loop.index]
-			if (Predicate.isNotUndefined(part) && Predicate.isNotUndefined(capsule)) {
-				capsule.lay(part.a, part.b, part.radius + OFF)
-			}
-			loop.index += 1
-		}
+		Array.forEach(this.body.rig.solids, (part, nth) => this.capsules[nth]?.lay(part.a, part.b, part.radius + OFF))
 		this.limb(8, 5, 7, 0.07)
 		this.limb(9, 6, 8, 0.07)
 		this.limb(10, 5, 6, this.look.shoulders)
@@ -296,27 +260,32 @@ export class Drapes {
 	}
 
 	// All of it as the look takes it, that far from where the body is.
-	show(shift: {readonly x: number; readonly y: number; readonly z: number}, options: {readonly calm: boolean}) {
+	show(shift: Vec, options: {readonly calm: boolean}) {
 		this.placePieces(shift)
 		if (this.body.dead && this.body.kind.foe) this.contactPlane(shift)
 		else this.pose.plane[1] = 0
 		for (const copy of this.copies) copy.copy(this.pose.pieces, shift)
-		this.pose.light = this.hasCage ? burns(this.body) : 0
+		Option.getOrUndefined(this.wake)?.write(this.pose.words)
+		this.pose.shine(this.hasCage ? burns(this.body) : 0)
+		this.trace(options)
+		return this.pose
+	}
+
+	private trace(options: {readonly calm: boolean}) {
 		// The hand that draws starts anew five times a second.
 		if (this.body.rig.build.weapon.claw) {
-			this.drawnLine[0] = options.calm ? 0 : Math.floor(this.time * 5) % 997
-			this.drawnLine[1] = this.body.drawn.paper
+			this.pose.line[0] = options.calm ? 0 : Math.floor(this.time * 5) % 997
+			this.pose.line[1] = this.body.drawn.paper
 		}
 		if (this.body.kind.glides) {
-			this.tearLine[0] = this.body.tear.rip
-			this.tearLine[2] = options.calm ? 0 : this.time
+			this.pose.tear[0] = this.body.tear.rip
+			this.pose.tear[2] = options.calm ? 0 : this.time
 		}
-		return this.pose
 	}
 
 	// The gait smooths the gradient for walking. Recover the actual grade on
 	// continuous slopes; keep the fitted slope across a step or ledge.
-	private contactPlane(shift: {readonly x: number; readonly y: number; readonly z: number}) {
+	private contactPlane(shift: Vec) {
 		const x = this.body.place.x
 		const z = this.body.place.z
 		const floor = this.body.ground.beneath(x, z)
@@ -334,35 +303,22 @@ export class Drapes {
 		this.pose.plane[3] = (this.body.rig.ground + shift.y - sx * (x + shift.x) - sz * (z + shift.z)) * inv
 	}
 
-	private placePieces(shift: {readonly x: number; readonly y: number; readonly z: number}) {
-		const loop = {index: 0}
-		while (loop.index < LOOSE.length) {
-			const bone = this.body.rig.bones[loop.index]
-			const joint = this.look.joints[loop.index]
-			const off = this.drifts[loop.index]?.off
-			if (Predicate.isNotUndefined(bone) && Predicate.isNotUndefined(joint) && Predicate.isNotUndefined(off)) {
-				writeRotation(bone.turn, this.rot)
-				const j0 = joint[0] ?? 0
-				const j1 = joint[1] ?? 0
-				const j2 = joint[2] ?? 0
-				const base = loop.index * 12
-				this.pose.pieces[base] = f32(this.rot, 0)
-				this.pose.pieces[Number.increment(base)] = f32(this.rot, 1)
-				this.pose.pieces[base + 2] = f32(this.rot, 2)
-				this.pose.pieces[base + 3] =
-					bone.at.x + off.x + shift.x - f32(this.rot, 0) * j0 - f32(this.rot, 1) * j1 - f32(this.rot, 2) * j2
-				this.pose.pieces[base + 4] = f32(this.rot, 3)
-				this.pose.pieces[base + 5] = f32(this.rot, 4)
-				this.pose.pieces[base + 6] = f32(this.rot, 5)
-				this.pose.pieces[base + 7] =
-					bone.at.y + off.y + shift.y - f32(this.rot, 3) * j0 - f32(this.rot, 4) * j1 - f32(this.rot, 5) * j2
-				this.pose.pieces[base + 8] = f32(this.rot, 6)
-				this.pose.pieces[base + 9] = f32(this.rot, 7)
-				this.pose.pieces[base + 10] = f32(this.rot, 8)
-				this.pose.pieces[base + 11] =
-					bone.at.z + off.z + shift.z - f32(this.rot, 6) * j0 - f32(this.rot, 7) * j1 - f32(this.rot, 8) * j2
-			}
-			loop.index += 1
+	private placePieces(shift: Vec) {
+		for (const piece of this.pieces) {
+			const bone = this.body.rig.bones[piece.index]
+			if (Predicate.isUndefined(bone)) return
+			const at = piece.index * 12
+			const out: Float32Array = this.pose.pieces
+			const x: number = piece.joint.x
+			const y: number = piece.joint.y
+			const z: number = piece.joint.z
+			writeRotation(bone.turn, out, at)
+			out[at + 3] =
+				bone.at.x + piece.off.x + shift.x - f32(out, at) * x - f32(out, Number.increment(at)) * y - f32(out, at + 2) * z
+			out[at + 7] =
+				bone.at.y + piece.off.y + shift.y - f32(out, at + 4) * x - f32(out, at + 5) * y - f32(out, at + 6) * z
+			out[at + 11] =
+				bone.at.z + piece.off.z + shift.z - f32(out, at + 8) * x - f32(out, at + 9) * y - f32(out, at + 10) * z
 		}
 	}
 }
