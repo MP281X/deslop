@@ -2,7 +2,7 @@ diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,fog:vec4f,me:vec4f,
- footCount:f32,flameY:f32,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>,contacts:array<vec4u,256>
+ footCount:f32,flameY:f32,rim:vec2f,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>,contacts:array<vec4u,256>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -42,19 +42,43 @@ fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/512.,
 var<private> seen:bool=false;
 var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of the cut (7 to a tangent), so its lips look the same from everywhere
 var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
+var<private> pale:f32=0.;   // the line where colour comes back after a blow
 var<private> dome:f32=-1.;  // the sky: how high
 fn whole()->bool{return frame.mode.x>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
 fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye.xyz,w)/7.,.35,14.);}
+// How far the edge of a boss's ground is torn at a place, 1.1 at most: as paper, in courses of stone with water running
+// off them, or raked by claws. All of it lies still in the world.
+fn rimPlay(w:vec3f)->f32{
+ let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;let grit=(noise4(p*13.).b-.5)*.18;
+ if(frame.rim.x==1.){
+  let q=vec2f(dot(w.xz,vec2f(.93,.37)),dot(w.xz,vec2f(-.37,.93)));
+  let c=q*vec2f(.62,1.05)+w.y*vec2f(.12,.7);
+  let stone=noise4(floor(c)+.5+smoothstep(vec2f(.34),vec2f(.66),fract(c))).r;
+  let runs=noise4(vec2f(q.x*3.1,q.y*.21+w.y*.3)).g;
+  return (stone-.5)*1.24+.10-.42*smoothstep(.54,.76,runs)+grit;
+ }
+ if(frame.rim.x==2.){
+  let q=vec2f(dot(w.xz,vec2f(.64,-.77)),dot(w.xz,vec2f(.77,.64)));let s=q.x+.42*sin(q.y*.43)+w.y*.5;
+  let paw=noise4(vec2f(s*.27,q.y*.15)+40.).r;let rakes=noise4(vec2f(s*2.2,q.y*.16)).g;
+  return (paw-.5)*.72+.30-.78*smoothstep(.50,.82,rakes)+grit;
+ }
+ return (noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+grit;
+}
 fn lies(w:vec3f)->f32{
  if(seen){return kept;}
  seen=true;let unit=unitAt(w);
  let R=frame.zone.z;let dying=frame.zone.w<0.;var ground=9.; // he is dead: ink only where both still lie
  if(R>0.&&dome<0.){
-  let v=w.xz-frame.zone.xy;let r=length(v);let play=min(1.4,.05+.28*R);let band=max(0.,frame.zone.w);var g=r-R;
+  let v=w.xz-frame.zone.xy;let r=length(v);let play=min(1.4,.05+.28*R);let band=max(0.,frame.zone.w);let hole=frame.rim.y;
+  var g=r-R;if(hole>0.){g=max(g,hole-r);} // beaten: colour spreads again from where he lies
+  let soak=select(band,max(band,1.5),hole>0.);
   // The noise moves the rim by 1.1 play at most, and nothing is drawn .65 beside it.
   if(g< -play*1.1-unit*.65){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
-  else if(g<play*1.1+unit*.65+band*1.5){let p=w.xz*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.62+(noise4(p*13.).b-.5)*.18);kept=g/unit;ground=kept;
-    if(band>.02){let q=paintSkew(w);wet=smoothstep(0.,1.,g/band+(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4);}}
+  else if(g<play*1.1+unit*.65+soak*1.5){let torn=play*rimPlay(w);g+=torn;kept=g/unit;ground=kept;
+    if(soak>.02){let q=paintSkew(w);let dries=(noise4(q*2.4).r-.5)*.5+(noise4(q*.62+9.).b-.5)*.4;
+     wet=smoothstep(0.,1.,(r-R+torn)/max(band,.02)+dries);
+     if(hole>0.){wet=max(wet,smoothstep(0.,1.,(hole-r+torn)/1.5+dries));}
+     else{pale=.9*smoothstep(.62,.70,wet)*(1.-smoothstep(.80,.88,wet));}}}
  }
  if(dying){if(ground>.6){return kept;}kept=9.;}
  let E=frame.ebb.w;
@@ -66,7 +90,7 @@ fn lies(w:vec3f)->f32{
    // the paper lies still and the rim walks over it: what is thirsty dries last
    let p=(paintSkew(w))*select(.62,.15,dome>=0.);let a=noise4(p+9.);let b=noise4(p*3.9);
    g+=play*((a.r-.5)*mix(1.35,.7,near)+(b.g-.5)*mix(.7,1.25,near)+(noise4(p*13.).b-.5)*mix(.22,.6,near));
-   if(g<kept*unit){wet=smoothstep(0.,1.,g/band+(b.r-.5)*.5+(a.b-.5)*.4);kept=g/unit;}
+   if(g<kept*unit){pale=0.;wet=smoothstep(0.,1.,g/band+(b.r-.5)*.5+(a.b-.5)*.4);kept=g/unit;}
   }
  }
  if(dying&&ground>kept){kept=ground;if(ground>0.){wet=1.;}}
@@ -105,7 +129,7 @@ var<private> tear:vec4f=vec4f(0.,1.,1.,0.); // black lip, paint side, past the w
 fn rip(w:vec3f){
  if(ripped){return;}ripped=true;
  if(whole()){return;}
- let there=lies(w);let dry=(frame.ebb.w>0.||frame.zone.w>0.)&&wet<1.;let style=frame.mode.x;
+ let there=lies(w);let dry=(frame.ebb.w>0.||frame.zone.w>0.||frame.rim.y>0.)&&wet<1.;let style=frame.mode.x;
  var cut=9.;var q=vec2f(0.);
  if(style<=0.){cut=-9.;}else if(style<1.&&there>-.6){q=cutCoords(w);cut=cutField(q)*strike[3].w;}
  let g=min(there,cut);let slope=fwidth(g)*.61;
@@ -127,7 +151,7 @@ fn rip(w:vec3f){
  }
 }
 fn stitchAt(colour:vec3f,ink:vec3f)->vec3f{
- let paint=mix(vec3f(1.,.959,.86),mix(mix(ink,colour,back),vec3f(1.,.945,.84),tear.w),tear.z);
+ let paint=mix(vec3f(1.,.959,.86),mix(mix(mix(ink,colour,back),vec3f(.90,.85,.73),pale),vec3f(1.,.945,.84),tear.w),tear.z);
  return mix(mix(ink,GRAPHITE,tear.x*.88),paint,tear.y);
 }
 fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{rip(world);return stitchAt(colour,ink);}

@@ -10,6 +10,8 @@ import type {Pen} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
 import type {Weight} from './values.ts'
 
+import {shiftOf} from '#hands/subject.ts'
+import type {Standing} from '#hands/subject.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger} from '#rules/math.ts'
@@ -82,11 +84,20 @@ export class Sweep {
 		)
 	}
 
-	watch(pose: ActorPose, frame: Picture) {
-		const span = VALUES.bodies[this.owner.kind.name].span
+	watch(one: Standing, pose: ActorPose, frame: Picture) {
 		this.last.set(this.tip)
-		bone(pose.pieces, WEAPON, this.local.put(0, span.from, 0), this.base)
-		bone(pose.pieces, WEAPON, this.local.put(0, span.to, 0), this.tip)
+		Option.match(VALUES.bodies[this.owner.kind.name].span, {
+			// What strikes changes with the move: a fist, a claw, the fan or the whole beast.
+			onNone: () => {
+				shiftOf(one, this.local)
+				this.base.sum(this.owner.blade.root, this.local)
+				this.tip.sum(this.owner.blade.tip, this.local)
+			},
+			onSome: span => {
+				bone(pose.pieces, WEAPON, this.local.put(0, span.from, 0), this.base)
+				bone(pose.pieces, WEAPON, this.local.put(0, span.to, 0), this.tip)
+			}
+		})
 		if (!this.fresh) {
 			this.last.difference(this.tip, this.last).scale(1 / frame.seconds)
 			this.speed.between(this.speed, this.last, 1 - Math.exp(-frame.seconds / 0.0091))
@@ -134,6 +145,7 @@ export class Sweep {
 		const step = this.live ? 0 : beat(this.end + 0.02)
 		if (this.finish - this.start < 2 || step >= VALUES.sweep.fade.length) return
 		const side = VALUES.sweep[sideOf(this.owner.slot)]
+		const size = VALUES.bodies[this.owner.kind.name].size
 		const end = Number.decrement(this.finish)
 		this.cut.reset(this.edge(end).tip)
 		this.backwards(
@@ -146,9 +158,9 @@ export class Sweep {
 			this.edge(end).at - side.lasts
 		)
 		const foe = ink(MARK.enemy, this.red ? DYE.red : DYE.white, DYE.ink)
-		pen.choose(this.owner.kind.foe ? foe : ink(MARK.blade, DYE.paper, DYE.own), this.seed, side.lift)
+		pen.choose(this.owner.kind.foe ? foe : ink(MARK.blade, DYE.paper, DYE.own), this.seed, side.lift * size)
 		pen.fade(VALUES.sweep.fade[step] ?? 1)
-		this.cut.draw(pen, VALUES.sweep.width[this.weight])
+		this.cut.draw(pen, VALUES.sweep.width[this.weight] * size)
 	}
 }
 
@@ -160,7 +172,7 @@ export class Edges implements FightEffect {
 	step(frame: Picture) {
 		for (const one of frame.standing) {
 			Option.map(frame.pose(one.nth), pose => {
-				this.of(one.body).watch(pose, frame)
+				this.of(one.body).watch(one, pose, frame)
 			})
 		}
 	}

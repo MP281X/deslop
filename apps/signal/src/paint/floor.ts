@@ -1,13 +1,17 @@
 // Strokes that lie on what is there: where they lie, and what is thrown over it.
-import {Number} from 'effect'
+import {Array, Function, Number} from 'effect'
 
 import type {Landscape} from './effect.ts'
 import type {Pen} from './pen.ts'
 import {within} from './values.ts'
 import type {Range} from './values.ts'
 
-import {clamp, isFiniteNumber, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, f32, forRange, isFiniteNumber, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
+
+// Lines out of the middle of a relief, and its rows, a metre apart.
+const LINES = 72
+const ROWS = 10
 
 // A place on the ground and which way is ahead there.
 export type Lies = {ahead: Vec; at: Vec}
@@ -98,6 +102,53 @@ export class Floor {
 				at.z + flat * by * Math.sin(one.way)
 			)
 			point.setTip(one.long * (one.widths[nth] ?? 0))
+		})
+	}
+}
+
+// The ground round a place that stays where it is: each row is looked up once, when something first reaches it.
+export class Relief {
+	readonly at = new Vec()
+	private readonly floor: Floor
+	private readonly heights = new Float32Array(LINES * ROWS)
+	private readonly known = Array.makeBy(ROWS, Function.constFalse)
+	constructor(floor: Floor) {
+		this.floor = floor
+	}
+
+	settle(at: Vec) {
+		if (this.at.distance(at) < 0.05) return
+		this.at.set(at)
+		forRange(0, ROWS, row => {
+			this.known[row] = false
+		})
+	}
+
+	// So far out of the middle that way, over the ground.
+	lay(angle: number, far: number, up: number, out: Vec) {
+		const row = clamp(far, 0, Number.decrement(ROWS))
+		const low = Math.floor(row)
+		const near = this.height(low, angle)
+		const y = row > low ? lerp(near, this.height(Number.increment(low), angle), row - low) : near
+		return out.put(this.at.x + Math.sin(angle) * far, y + up, this.at.z + Math.cos(angle) * far)
+	}
+
+	private height(row: number, angle: number) {
+		if (this.known[row] !== true) this.look(row)
+		const line = (angle / (2 * Math.PI)) * LINES
+		const before = Math.floor(line)
+		const nth = ((before % LINES) + LINES) % LINES
+		const next = Number.increment(nth) % LINES
+		return lerp(f32(this.heights, row * LINES + nth), f32(this.heights, row * LINES + next), line - before)
+	}
+
+	private look(row: number) {
+		this.known[row] = true
+		forRange(0, LINES, nth => {
+			const angle = (nth / LINES) * 2 * Math.PI
+			const x = this.at.x + Math.sin(angle) * row
+			const z = this.at.z + Math.cos(angle) * row
+			this.heights[row * LINES + nth] = this.floor.height(x, z, this.at.y)
 		})
 	}
 }

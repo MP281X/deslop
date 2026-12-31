@@ -1,16 +1,22 @@
 // The ground of a boss is his health, seen: ink round him that draws in as he loses it. Colour soaks back in behind the
-// edge, and he is always in its middle. A blow throws the whole of it the way it went; dead, it closes over him.
+// edge, and he is always in its middle. A blow throws the whole of it the way it went; dead, colour spreads from him over
+// all of it. Who tries again sees for a moment how small it was the last time.
 import {Array, Function, Option, Order, pipe} from 'effect'
 
-import type {FightEffect, Picture} from './effect.ts'
-import {VALUES} from './values.ts'
+import type {FightEffect, Kit, Picture} from './effect.ts'
+import {Relief} from './floor.ts'
+import {MARK, grain, ink} from './pen.ts'
+import type {Pen} from './pen.ts'
+import {DYE, VALUES} from './values.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, larger, smaller, smooth} from '#rules/math.ts'
+import type {KindName} from '#rules/kinds.ts'
+import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const RING = VALUES.ring
+const MISSED = VALUES.ring.missed
 
 function sizeAt(share: number) {
 	return RING.least + (RING.whole - RING.least) * share ** RING.bend
@@ -22,12 +28,11 @@ function pull() {
 
 class Tide {
 	readonly body: Fighter
-	readonly shape = {radius: 0, wash: 0, x: 0, z: 0}
+	readonly shape: {hole: number; radius: number; readonly rim: number; wash: number; x: number; z: number}
 	private dead = 0
 	private from: number
-	private had = {radius: 0, wash: 0}
 	private jolt = 0
-	private low: number
+	low: number
 	private opened = 0
 	private radius: number
 	private since = 9
@@ -42,23 +47,23 @@ class Tide {
 		this.radius = sizeAt(one.left)
 		this.from = this.radius
 		this.wet = this.radius
-		this.shape.x = one.at.x
-		this.shape.z = one.at.z
+		this.shape = {hole: 0, radius: 0, rim: VALUES.bodies[one.body.kind.name].rim, wash: 0, x: one.at.x, z: one.at.z}
 	}
 
 	// False once all of it is colour again.
 	step(one: Standing, blow: Vec, dt: number) {
-		if (!one.body.dead) this.shrink(one, blow, dt)
-		else if (this.body.act.t > RING.falls || this.dead > 0) this.close(dt)
+		this.shrink(one, blow, dt)
+		if (!one.body.dead) this.dead = 0
+		else if (this.body.act.t > RING.falls || this.dead > 0) this.dead += dt
 		this.follow(one, dt)
 		this.opened = smaller(1, this.opened + dt / RING.opens)
 		this.shape.radius = this.radius * (1 - (1 - this.opened) ** 2) + 0.01
 		this.shape.wash = this.opened < 1 && !one.body.dead ? 0 : this.wash
-		return this.dead < RING.closes + RING.soaks
+		this.shape.hole = (this.radius + RING.clears) * clamp(this.dead / RING.restores) ** 1.5
+		return this.dead < RING.restores
 	}
 
 	private shrink(one: Standing, blow: Vec, dt: number) {
-		this.dead = 0
 		if (one.left > this.low + 0.05) this.heal(one.left)
 		if (one.left < this.low - 1e-6) this.lose(this.low - one.left, blow)
 		this.since += dt
@@ -94,15 +99,6 @@ class Tide {
 		this.low -= lost
 	}
 
-	// The edge walks in to him, slow, then quicker, and colour soaks in behind it.
-	private close(dt: number) {
-		if (this.dead === 0) this.had = {radius: this.radius, wash: this.wash}
-		this.dead += dt
-		const dries = 1 - smooth(this.dead, RING.closes, RING.closes + RING.soaks)
-		this.radius = this.had.radius * (1 - clamp(this.dead / RING.closes) ** 1.9) + 0.01
-		this.wash = (this.had.wash + (RING.wash - this.had.wash) * smooth(this.dead, 0, 0.4)) * dries + 0.03
-	}
-
 	// Critically damped and solved exactly: the same path at 30 pictures a second as at 120.
 	private follow(one: Standing, dt: number) {
 		const rate = 2 / VALUES.ring.lag
@@ -123,9 +119,54 @@ class Tide {
 	}
 }
 
+// Broken strokes on the ground, where they were first seen.
+class Missed {
+	private readonly pen: Pen
+	private readonly relief: Relief
+	private readonly at = new Vec()
+	private left = 0
+	private radius = 0
+	constructor(kit: Kit) {
+		this.pen = kit.pen
+		this.relief = new Relief(kit.floor)
+	}
+	begin(one: Standing, low: number) {
+		if (low >= MISSED.under || one.left < MISSED.full) return
+		this.relief.settle(this.at.put(one.at.x, one.at.y, one.at.z))
+		this.left = MISSED.lasts
+		this.radius = sizeAt(low)
+	}
+	draw(dt: number) {
+		if (this.left <= 0) return
+		this.left -= dt
+		const gone = 1 - clamp(this.left / MISSED.fades)
+		forRange(0, MISSED.dashes, nth => {
+			this.pen.choose(ink(MARK.brush, DYE.ink, DYE.shade), grain(3, nth), MISSED.lift)
+			this.pen.fade(gone)
+			this.pen.lie()
+			this.pen.strip(MISSED.points, (point, u, i) => {
+				const angle = ((nth + u * MISSED.share) / MISSED.dashes) * 2 * Math.PI
+				const strays = (grain(nth, i) - 0.5) * MISSED.wanders
+				this.relief.lay(angle, this.radius + strays, 0.03, point)
+				point.setTip(MISSED.width * Math.sin(Math.PI * lerp(0.08, 0.86, u)) + 0.001)
+			})
+		})
+	}
+}
+
 export class Health implements FightEffect {
 	private readonly blow = new Vec()
+	private readonly missed: Missed
+	// The boss last fought, and what he had left then.
+	private last = Option.none<{readonly kind: KindName; readonly low: number}>()
 	private tide = Option.none<Tide>()
+	constructor(kit: Kit) {
+		this.missed = new Missed(kit)
+	}
+
+	draw(frame: Picture) {
+		this.missed.draw(frame.seconds)
+	}
 
 	state(frame: Picture) {
 		const self = Array.findFirst(frame.standing, one => one.nth === 0)
@@ -169,7 +210,24 @@ export class Health implements FightEffect {
 					Option.map(standing => new Tide(standing))
 				)
 			),
-			Option.filter(tide => tide.step(one, this.blow, frame.seconds))
+			Option.filter(tide => {
+				const goes = tide.step(one, this.blow, frame.seconds)
+				this.remember(one, tide.low)
+				return goes
+			})
 		)
+	}
+
+	// He has all of it again, as another body or as the same: how little it was is shown once.
+	private remember(one: Standing, low: number) {
+		const kind: KindName = one.body.kind.name
+		pipe(
+			this.last,
+			Option.filter(last => last.kind === kind && low > last.low + 0.05),
+			Option.map(last => {
+				this.missed.begin(one, last.low)
+			})
+		)
+		this.last = one.body.dead ? Option.none() : Option.some({kind, low})
 	}
 }

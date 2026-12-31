@@ -25,9 +25,18 @@ import {timed} from '#stage/phases.ts'
 import {Step} from '#stage/steps.ts'
 import {standsStill} from '#stretch/signs.ts'
 
-const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
+const NO_ZONE: Zone = {hole: 0, radius: 0, rim: 0, wash: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
-export type Zone = {readonly radius: number; readonly wash: number; readonly x: number; readonly z: number}
+export type Zone = {
+	// Metres round its middle that are colour again.
+	readonly hole: number
+	readonly radius: number
+	// How its edge is torn.
+	readonly rim: number
+	readonly wash: number
+	readonly x: number
+	readonly z: number
+}
 export type Ebb = {readonly radius: number; readonly x: number; readonly y: number; readonly z: number}
 
 export class RenderError {
@@ -233,6 +242,7 @@ function writeGround(frame: Float32Array, state: RenderStateOptions) {
 	const ebb = state.ebb ?? NO_EBB
 	frame.set(state.cage ?? NO_CAGE, 108)
 	frame.set(state.brush ?? NO_BRUSH, 116)
+	frame.set([zone.rim, zone.hole], 82)
 	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 96)
 }
 

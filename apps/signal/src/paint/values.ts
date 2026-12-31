@@ -4,12 +4,40 @@
 import {Option, Schema} from 'effect'
 
 import type {KindName} from '#rules/kinds.ts'
+import type {Vec3} from '#rules/math.ts'
+
+// How the edge of a boss's ground is torn: common.wgsl names them.
+const RIM = {claws: 2, courses: 1, torn: 0} as const
 
 // Half its length and width; how deep it reaches; until it has grown; how long before it is seen.
 const FLAT = {bend: 0, deep: 0.09, grows: 0, strength: 0.92, wait: 0}
 
 // Of each drawing of a blow.
 const LIVES: Record<string, number> = {block: 0.17, die: 0.25, fallcut: 0.25, hit: 0.21, parry: 0.21, wall: 0.17}
+// When in a move a boss's feet dig into the ground, where the Falls sentinel drips, and what of him strikes besides the
+// edge itself.
+const BEATS: Record<string, readonly Beat[]> = {
+	bound: [{at: 0.55, limb: 'hind'}],
+	crossing: [
+		{at: 0.22, limb: 'fore'},
+		{at: 0.49, limb: 'fore'},
+		{at: 0.725, limb: 'hind'}
+	],
+	nail: [{at: 0.8, limb: 'fore'}]
+}
+const LIPS: readonly Lip[] = [
+	{at: [0, 1.2, 0.42], bone: 0},
+	{at: [0.07, 2.55, -0.56], bone: 2},
+	{at: [-1.25, 2.95, 0.76], bone: 2},
+	{at: [1.11, 0.85, 0.27], bone: 7}
+]
+const ALSO: Record<string, readonly Limb[]> = {
+	breakwater: ['fist'],
+	close: ['fan'],
+	crossing: ['fan'],
+	rip: ['ring'],
+	weight: ['fist']
+}
 const WEIGHTS: Record<string, Weight> = {cut3: 'strong', fallcut: 'strong', heavy: 'heavy'}
 // Bone white, wherever it is.
 const PAPER = [1, 0.958, 0.852]
@@ -20,16 +48,42 @@ export const DYE = {amber: 5, ink: 0, night: 7, own: 8, ownDark: 9, paper: 1, re
 // What ground.wgsl can draw.
 export const STAIN = {crack: 1, lane: 6, pool: 5, ring: 4, scratch: 3, skid: 2, splat: 0, stance: 8, trail: 7} as const
 
-const PLAIN = {burns: false, embers: false, lane: Option.none(), shadow: false, shatters: false}
+const PLAIN = {
+	burns: false,
+	drips: false,
+	embers: false,
+	lane: Option.none(),
+	rim: RIM.torn,
+	shadow: false,
+	shatters: false,
+	size: 1,
+	track: Option.none()
+}
+function blade(from: number, to: number) {
+	return Option.some({from, to})
+}
 const BODIES: Record<KindName, BodyEffects> = {
-	caged: {...PLAIN, lane: Option.some('pass'), span: {from: 0.12, to: 1.45}},
-	doorman: {...PLAIN, burns: true, shatters: true, span: {from: -1.4, to: 1.4}},
-	first: {...PLAIN, span: {from: 0.55, to: 1.5}},
-	half: {...PLAIN, span: {from: -0.5, to: 0.46}},
-	hero: {...PLAIN, span: {from: 0.25, to: 1.42}},
-	sentinel: {...PLAIN, span: {from: 0, to: 1}},
-	stalker: {...PLAIN, span: {from: 0, to: 1}},
-	torn: {...PLAIN, embers: true, shadow: true, span: {from: 0.12, to: 1.45}}
+	caged: {...PLAIN, lane: Option.some('pass'), span: blade(0.12, 1.45)},
+	doorman: {...PLAIN, burns: true, shatters: true, span: blade(-1.4, 1.4)},
+	first: {...PLAIN, span: blade(0.55, 1.5)},
+	half: {...PLAIN, span: blade(-0.5, 0.46)},
+	hero: {...PLAIN, span: blade(0.25, 1.42)},
+	sentinel: {
+		...PLAIN,
+		drips: true,
+		rim: RIM.courses,
+		size: 2.3,
+		span: Option.none(),
+		track: Option.some({claws: 0, long: 0.3, wide: 0.17})
+	},
+	stalker: {
+		...PLAIN,
+		rim: RIM.claws,
+		size: 1.5,
+		span: Option.none(),
+		track: Option.some({claws: 3, long: 0.12, wide: 0.075})
+	},
+	torn: {...PLAIN, embers: true, shadow: true, span: blade(0.12, 1.45)}
 }
 
 const CRACK = {...FLAT, deep: 0.32, grows: 0.07, kind: STAIN.crack, life: 2.4}
@@ -106,6 +160,25 @@ export const VALUES = {
 		},
 		wanders: 0.16
 	},
+	// Water that runs through the stones of the Falls sentinel. It holds back before a stamp and swells before the ground
+	// breaks.
+	drips: {
+		each: 0.17,
+		fades: 0.17,
+		falls: 4.9,
+		far: 26,
+		fills: {each: 0.045, move: 'breakwater'},
+		lift: 0.12,
+		// Where it leaves him: the bone, and the place on him as he was made.
+		lips: LIPS,
+		long: {from: 0.08, to: 0.24},
+		// Of what it held back, the most it lets go at once.
+		pent: 0.9,
+		scatter: 0.12,
+		splash: {long: {from: 0.05, to: 0.2}, width: 0.012},
+		stops: 'weight',
+		width: 0.014
+	},
 	// Red, green and blue of each dye but the two of the owner.
 	dyes: [
 		[0.045, 0.032, 0.072],
@@ -134,6 +207,41 @@ export const VALUES = {
 		slows: 0.35,
 		up: {from: 0.5, to: 1.6},
 		width: 0.42
+	},
+	// Blows that run over the ground. How far and how fast is in the rules.
+	front: {
+		crest: 0.27,
+		// Beyond this from the eye none is drawn.
+		far: 45,
+		// The ground on either side of the way out of a closing one, scratched open.
+		gap: {hook: 0.3, inside: 0.8, lift: 0.14, long: 2.6, pixels: 9, points: 9, width: 0.13},
+		// How far its crest leans back, against the way it runs.
+		leans: 0.1,
+		lift: 0.3,
+		// Before whoever plays here it rises, so many seconds before it is there, over so many metres.
+		rises: {by: 0.17, over: 1.3, within: 0.42},
+		// Water that runs in under him before it breaks out.
+		runnels: {
+			count: 11,
+			far: {from: 2.3, to: 4.3},
+			lift: 0.1,
+			near: 0.75,
+			pixels: 8,
+			points: 8,
+			wanders: 0.2,
+			width: 0.07
+		},
+		// The claw goes round before it closes: three lines, of which the red one is where it will strike.
+		scratch: {
+			lift: 0.14,
+			lines: [
+				{dye: DYE.red, out: 0, width: 0.045},
+				{dye: DYE.ink, out: 0.13, width: 0.03},
+				{dye: DYE.ink, out: 0.29, width: 0.018}
+			],
+			pixels: 3,
+			round: 0.9
+		}
 	},
 	// What the ground is painted in, by number: ground.wgsl names them.
 	ground: {
@@ -321,7 +429,8 @@ export const VALUES = {
 	ring: {
 		// The first blows take the most.
 		bend: 1.3,
-		closes: 1.5,
+		// Metres beyond its edge until the last of it is colour.
+		clears: 5.2,
 		// Dead, he has to lie first.
 		falls: 1.05,
 		flinch: 0.6,
@@ -333,14 +442,26 @@ export const VALUES = {
 		kept: 0.6,
 		lag: 0.3,
 		least: 5,
+		// How far down he was the last time, for a moment, if it was not more than `under`.
+		missed: {
+			dashes: 26,
+			fades: 0.7,
+			full: 0.95,
+			lasts: 2.6,
+			lift: 0.14,
+			points: 5,
+			share: 0.62,
+			under: 0.6,
+			wanders: 0.1,
+			width: 0.05
+		},
 		opens: 1.1,
+		restores: 1.7,
 		settles: 0.15,
-		soaks: 0.5,
 		// By several blows, at most.
 		thrown: 1.8,
 		// Until the edge is there after a blow, and after one of `over` this much of his life; the colour comes later.
 		time: {big: 0.5, over: 0.2, small: 0.4, wet: 0.55},
-		wash: 1.5,
 		whole: 11
 	},
 	// Torn paper drops as a sheet.
@@ -418,6 +539,19 @@ export const VALUES = {
 		reads: 0.115,
 		width: {heavy: 0.21, light: 0.135, strong: 0.135}
 	},
+	// Prints of a boss's feet, and what a claw or a leap leaves behind it.
+	tracks: {
+		// By the move: when, and which feet.
+		beats: BEATS,
+		claw: {apart: 0.055, long: 0.11, width: 0.014},
+		far: 24,
+		lasts: 3.4,
+		lift: 0.08,
+		// Dragged, a print is so much longer and its claws are too.
+		rake: {fore: 4.2, hind: 3.2},
+		up: 0.02,
+		wear: {from: 0.12, to: 0.95}
+	},
 	// Hood, mantle and boots of a hero who dashes or flies.
 	trail: {
 		eats: [0.3, 0.62, 0.86],
@@ -439,7 +573,13 @@ export const VALUES = {
 	},
 	// White closes round the jaws, red opens into teeth.
 	warning: {
+		// Whatever strikes besides the edge itself, by the move.
+		also: ALSO,
+		// Shade where a weight comes down: ahead of him and beside him, and half its width.
+		falls: {ahead: 2.25, aside: -0.18, lift: 0.1, move: 'weight', size: 0.85, starts: 0.12, wear: 0.8},
 		from: 0.55,
+		// What comes low shows on the ground under it.
+		ground: {lift: 0.12, move: 'sluice', points: 9, width: 0.07},
 		lift: 1.6,
 		outline: 2.4,
 		over: 0.05,
@@ -456,22 +596,38 @@ export const VALUES = {
 	world: {ebbs: 0.7, holds: 1.2, least: 0.3, opens: [0.1, 0.34, 0.74]}
 }
 
+// A part of a boss that strikes too: the other fist, the fan on its back, the ring on its shoulder.
+export type Limb = typeof Limb.Type
+const Limb = Schema.Literals(['fan', 'fist', 'ring'])
+// Which of its feet, and when.
+export type Beat = {readonly at: number; readonly limb: typeof Feet.Type}
+const Feet = Schema.Literals(['fore', 'hind'])
+type Lip = {readonly at: Vec3; readonly bone: number}
+
 export type Range = {from: number; to: number}
 
 // Which effects a body has, besides those that everybody has.
 export type BodyEffects = {
 	// The light in its head, from half its life on.
 	burns: boolean
+	// Water runs out of it.
+	drips: boolean
 	// Embers fly out of its tear.
 	embers: boolean
 	// The move on whose way its light runs ahead of it, and its point drags behind.
 	lane: Option.Option<string>
+	// How the edge of its ground is torn.
+	rim: number
 	// Its shadow is where it will drop.
 	shadow: boolean
 	// The ground it broke mends once nobody like it is there.
 	shatters: boolean
-	// Along its weapon, between which it paints.
-	span: Range
+	// How much bigger its strokes and warnings are.
+	size: number
+	// Along its weapon, between which it paints. Without one it strikes with its own body.
+	span: Option.Option<Range>
+	// Its prints: how many claws, and half the length and width of the sole.
+	track: Option.Option<{claws: number; long: number; wide: number}>
 }
 export type Weight = typeof Weight.Type
 const Weight = Schema.Literals(['heavy', 'light', 'strong'])
