@@ -138,7 +138,11 @@ const makeReads = Effect.fnUntraced(function* () {
 		}
 		const places = placesOf(ledger.value.places)
 		if (AsyncResult.isSuccess(progress)) return AsyncResult.success(places)
-		return savedRead(places, DateTime.makeUnsafe(ledger.timestamp), {live: progress, waiting: false})
+		// Nothing is said of the ones kept here while the first answer is on its way.
+		return savedRead(places, DateTime.makeUnsafe(ledger.timestamp), {
+			live: progress,
+			waiting: AsyncResult.isInitial(progress) && get(shell.reachable)
+		})
 	})
 
 	const save = Effect.fnUntraced(function* (request: {generation: number; turn: PlannedTurn}) {
