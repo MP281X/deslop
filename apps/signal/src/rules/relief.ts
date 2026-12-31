@@ -47,7 +47,9 @@ export function fallsAt(i: number, j: number, seed: number) {
 		const mouth = survey(x - dx * 23, z - dz * 23, seed)
 		if (
 			source.continent < larger(head.continent, foot.continent) + 0.5 ||
-			mouth.continent > smaller(head.continent, foot.continent) - 0.5
+			mouth.continent > smaller(head.continent, foot.continent) - 0.5 ||
+			// Limestone near either pool sets its own water level.
+			Array.some([-23, 23], r => climateAt(x + dx * r, z + dz * r, seed).split > 0)
 		) {
 			return Option.none()
 		}

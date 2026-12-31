@@ -57,7 +57,7 @@
 					"packages/*/src/{client,web}/**",
 					// Signal draws on a canvas instead of in views.
 					"apps/signal/src/{atlas,dev,figure,hands,menu,paint,render,sound,stage,stretch}/**",
-					"apps/signal/src/lobby/client.ts"
+					"apps/signal/src/lobby/{client,clock}.ts"
 				]
 			},
 			// Server layers point one way: the entry composes transports, transports call services, services build on shared code.

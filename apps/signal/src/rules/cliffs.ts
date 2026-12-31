@@ -34,7 +34,6 @@ function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
 		axes: [right, NORMAL, front],
 		centre,
 		half,
-		moves: false,
 		name,
 		prop: false,
 		radius: 0,

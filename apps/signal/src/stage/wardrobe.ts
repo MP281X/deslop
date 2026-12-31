@@ -1,5 +1,7 @@
-import {Array, Effect, Function, MutableHashMap, Number, Option, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Option, pipe} from 'effect'
 import type {Cause} from 'effect'
+
+import {FIGURE, Retries} from './retries.ts'
 
 import {FOE_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
@@ -19,7 +21,7 @@ export class Wardrobe<E> {
 	private readonly load: (look: Look) => Effect.Effect<unknown, E>
 	// Hears that a body the opening waits for will not come.
 	private readonly onGone: (cause: Cause.Cause<E>) => void
-	private readonly failures = MutableHashMap.empty<Look, number>()
+	private readonly retries = MutableHashMap.empty<Look, Retries>()
 	// The ones sent for, and whether they are here. The first enemy's comes with the page.
 	private readonly bodies = MutableHashMap.fromIterable<Look, boolean>([[FOE_LOOK, true]])
 
@@ -33,7 +35,7 @@ export class Wardrobe<E> {
 		this.local = Array.flatMap(encounters, fight => Array.flatMap(fight.population, looksOf))
 	}
 
-	// What nobody has sent for yet, once. What did not come is asked for again in the next picture, three times in all.
+	// What nobody has sent for yet, once. What did not come is asked for again in the next picture until its tries are spent.
 	asks(standing: readonly Standing[]) {
 		const looks = pipe(
 			this.local,
@@ -57,13 +59,13 @@ export class Wardrobe<E> {
 	}
 
 	private fail(look: Look, cause: Cause.Cause<E>) {
-		const failures = pipe(
-			this.failures,
+		const retries = pipe(
+			this.retries,
 			MutableHashMap.get(look),
-			Option.match({onNone: Function.constant(1), onSome: Number.increment})
+			Option.getOrElse(() => new Retries(FIGURE))
 		)
-		MutableHashMap.set(this.failures, look, failures)
-		if (failures < 3) MutableHashMap.remove(this.bodies, look)
+		MutableHashMap.set(this.retries, look, retries)
+		if (Option.isSome(retries.next())) MutableHashMap.remove(this.bodies, look)
 		else if (Array.contains(this.local, look)) this.onGone(cause)
 	}
 

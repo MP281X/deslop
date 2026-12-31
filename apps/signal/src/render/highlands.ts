@@ -5,7 +5,7 @@ import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
 import type {Staging} from './props.ts'
-import type {Seed} from './terrain-worker.ts'
+import type {Seed, TerrainWork} from './terrain-worker.ts'
 import {CELLS, MEADOW, ROOT, SIDE, TERRAIN_COUNT, TILE_BYTES, VERTICES, triangleOrder} from './terrain.ts'
 import type {Baked, PlotRequest} from './terrain.ts'
 import {visibilityLists} from './visibility.ts'
@@ -15,7 +15,8 @@ import {f32, forRange, larger, smaller} from '#rules/math.ts'
 import {SETTLEMENTS} from '#rules/settlements.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
 import type {Site} from '#rules/watershed.ts'
-import {Step} from '#stage/watch.ts'
+import {Step} from '#stage/steps.ts'
+import {hire} from '#stretch/workers.ts'
 
 // Every child covers exactly one quarter of a parent's samples. Odd
 // vertices move onto the parent's diagonal before the coarser tile replaces
@@ -360,7 +361,7 @@ export function highlands(
 					this.jobs[this.jobs.length] = job
 				}
 			}
-			if (Array.isArrayNonEmpty(this.jobs)) this.worker.postMessage(this.jobs, {})
+			if (Array.isArrayNonEmpty(this.jobs)) this.worker.send(this.jobs, [])
 		}
 		static upload(this: void, mesh: Mesh) {
 			const index = Number.decrement(bank.length)
@@ -393,32 +394,32 @@ export function highlands(
 			}
 		}
 		private open() {
-			const worker = new Worker(new URL('terrain-worker.ts', import.meta.url), {type: 'module'})
-			worker.postMessage(seed, {})
-			worker.addEventListener('message', (event: MessageEvent<readonly Baked[]>) => {
-				Array.forEach(event.data, (mesh, i) => {
-					const slot = slots[mesh.key]
-					const job = this.jobs[i]
-					if (Predicate.isUndefined(slot) || Predicate.isUndefined(job)) return
-					if (Option.getOrUndefined(slot.busy) !== job) return
-					slot.busy = Option.none()
-					if (slot.last === eye.tick || slot.guard === guard.epoch) {
-						if (Predicate.hasProperty(mesh, 'props')) {
-							slot.props = Option.some(mesh.props)
-						} else {
-							slot.mesh = Option.some(mesh)
-							engine.meter.add(Count.TilesGenerated, 1)
-							if (slot.want === eye.tick) slot.tile = Option.some(Lane.upload(mesh))
-						}
-					}
-				})
-				this.jobs.length = 0
-				this.send()
-			})
 			// The same scoped recovery as device loss tears down this whole pool.
 			// Never spin up replacement workers against a missing module.
-			worker.addEventListener('error', failed)
-			worker.addEventListener('messageerror', failed)
+			const worker = hire<TerrainWork>(new Worker(new URL('terrain-worker.ts', import.meta.url), {type: 'module'}), {
+				answers: tiles => {
+					Array.forEach(tiles, (mesh, i) => {
+						const slot = slots[mesh.key]
+						const job = this.jobs[i]
+						if (Predicate.isUndefined(slot) || Predicate.isUndefined(job)) return
+						if (Option.getOrUndefined(slot.busy) !== job) return
+						slot.busy = Option.none()
+						if (slot.last === eye.tick || slot.guard === guard.epoch) {
+							if (Predicate.hasProperty(mesh, 'props')) {
+								slot.props = Option.some(mesh.props)
+							} else {
+								slot.mesh = Option.some(mesh)
+								engine.meter.add(Count.TilesGenerated, 1)
+								if (slot.want === eye.tick) slot.tile = Option.some(Lane.upload(mesh))
+							}
+						}
+					})
+					this.jobs.length = 0
+					this.send()
+				},
+				fails: failed
+			})
+			worker.send(seed, [])
 			return worker
 		}
 	}

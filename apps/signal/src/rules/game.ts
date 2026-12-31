@@ -54,12 +54,9 @@ const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth /
 // a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
 export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 240} as const
 
-export function gamePage(page: Float64Array) {
-	return page.subarray(-2)[0] === RULES[0]
-}
-
 export function currentRules(page: Float64Array) {
-	return gamePage(page) && page[Number.decrement(page.length)] === RULES[1]
+	const [layout, rules] = page.subarray(-2)
+	return layout === RULES[0] && rules === RULES[1]
 }
 
 type Spot = {readonly x: number; readonly y: number; readonly z: number}

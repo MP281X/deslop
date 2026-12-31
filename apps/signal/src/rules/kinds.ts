@@ -2,8 +2,10 @@
 // how it moves and strikes, what it can take and how it thinks. Nothing else asks for a kind by its name.
 import {Array, Record, Schema, Struct} from 'effect'
 
+import {CAGED, DOORMAN, FOE, HALF, HERO, TORN} from './builds.ts'
 import {CagedMind} from './caged-mind.ts'
 import {FoeMind} from './foe-mind.ts'
+import type {Curve} from './gait.ts'
 import {GateMind} from './gate-mind.ts'
 import {HalfMind} from './half-mind.ts'
 import {handlingOf} from './handling.ts'
@@ -14,12 +16,16 @@ import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.t
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
 import {TORN_CARRY, TORN_MOTIONS, TORN_SPENT} from './motions-torn.ts'
 import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
-import {CAGED, DOORMAN, FOE, HALF, HERO, TORN} from './skeleton.ts'
 import type {Tape} from './tape.ts'
 import {TornMind} from './torn-mind.ts'
 
-// An enemy gives way more than the hero to a light blow, and is pushed a little less far.
-const FOE_GIVES = {bends: {hurt: 1.4}, jab: {gives: 1.35}, thrust: {gives: 0.92}}
+// An enemy gives way more than the hero to a light blow, and is pushed a little less far. It leans in by less as it walks.
+const FOE_GIVES = {
+	hitJolt: {gives: 1.35},
+	hitPose: {hurt: 1.4},
+	hitPush: {gives: 0.92},
+	lean: {runs: [1, 5, 9, 13, 17, 30, 34] satisfies Curve}
+}
 const WALKER = {glides: false, runs: false, stout: false}
 // One of many: another takes its place as soon as somebody new comes.
 const GUARD = {away: 0, leash: 12, role: 'guard'} as const
@@ -211,7 +217,7 @@ export const HERO_KIND = {
 	build: HERO,
 	carry: HERO_CARRY,
 	foe: false,
-	handling: handlingOf({stagger: {recovers: 14}}),
+	handling: handlingOf({stagger: {balance: 100, recovers: 14}}),
 	motions: HERO_MOTIONS,
 	name: 'hero',
 	role: 'hero',
