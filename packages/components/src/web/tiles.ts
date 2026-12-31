@@ -208,8 +208,9 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			Option.flatMapNullishOr(target => target.closest<HTMLElement>('[data-tile]')),
 			Option.map(tileAt),
 			Option.flatMap(at =>
-				Option.orElse(String.startsWith(event.key, 'Arrow') ? resumeRow(tiles, at) : Option.none<number>(), () =>
-					tileToward(event.key, at, tiles)
+				Option.orElse(
+					String.startsWith(event.key, 'Arrow') ? resumeRow(tiles, at, event.key) : Option.none<number>(),
+					() => tileToward(event.key, at, tiles)
 				)
 			),
 			Option.flatMapNullishOr(at => tiles[at]?.querySelector<HTMLElement>('[data-row-link]')),
@@ -256,10 +257,21 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			number,
 			readonly {applied: number; column: string; distance: number; end: number; spare: number}[]
 		>()
+		// A custom property on the wall would invalidate every picture on each scroll frame.
+		function moveColumn(slide: {applied: number; column: string}, offset: number) {
+			if (offset === slide.applied) return offset
+			for (const position of state.positions) {
+				if (position.column === slide.column) {
+					position.tile.style.transform = offset === 0 ? '' : `translateY(${offset}px)`
+					position.bottom += offset - slide.applied
+					position.top += offset - slide.applied
+				}
+			}
+			return offset
+		}
 		function clearSlides() {
 			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
-				slide.applied = 0
-				node.style.removeProperty(`--column-${slide.column}`)
+				slide.applied = moveColumn(slide, 0)
 			}
 		}
 		function align() {
@@ -272,24 +284,13 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					Number.min(room - scroller.scrollTop + (slide.distance > 0 ? slide.spare : 0)),
 					Number.max(0)
 				)
-				const offset = Number.clamp(slide.distance, {maximum: limit, minimum: -limit})
-				if (offset !== slide.applied) {
-					node.style.setProperty(`--column-${slide.column}`, `${offset}px`)
-					state.positions = Array.map(state.positions, position =>
-						position.column === slide.column
-							? {
-									...position,
-									bottom: position.bottom + offset - slide.applied,
-									top: position.top + offset - slide.applied
-								}
-							: position
-					)
-					slide.applied = offset
-				}
+				slide.applied = moveColumn(slide, Number.clamp(slide.distance, {maximum: limit, minimum: -limit}))
 			}
 		}
 		// Recheck both ends after a fold or live update, never on every scroll.
 		function fitSlides() {
+			clearSlides()
+			state.positions = measureTiles()
 			const slides = pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))
 			if (Array.isReadonlyArrayEmpty(slides)) return
 			const lead = pipe(
@@ -324,7 +325,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			remember({moved: false})
 		}
 		function settle() {
-			state.positions = measureTiles()
 			remember({moved: false})
 			const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
 			const on = Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]'))
@@ -346,19 +346,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			if (state.columns > 0 && drawnIn(node) < count) draw()
 		}
 		const changed = new MutationObserver(changes => {
-			// A picture can get its shape without changing the height of the tallest column.
-			if (
-				!Array.some(
-					changes,
-					change =>
-						change.attributeName !== 'style' ||
-						(change.target instanceof HTMLElement &&
-							change.target.hasAttribute('data-tile') &&
-							Predicate.isNotNull(change.oldValue))
-				)
-			) {
-				return
-			}
 			// The first tiles drawn: the page may be on its way to where it was left.
 			if (
 				Array.some(
@@ -367,6 +354,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 						change.attributeName === 'data-foot' && Option.exists(Option.fromNullOr(change.oldValue), String.isEmpty)
 				)
 			) {
+				state.positions = measureTiles()
 				settle()
 				return
 			}
@@ -378,6 +366,12 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				settle()
 				return
 			}
+			// A wheel or page key can have moved the wall before its scroll event arrives.
+			const scroller = scrollerOf(node)
+			state.stood =
+				scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight
+					? scroller.scrollTop
+					: Number.max(state.stood, scroller.scrollTop)
 			// At the top, show the newest arrival instead of following the former first tile.
 			if (state.stood <= 0) {
 				clearSlides()
@@ -385,7 +379,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				scrollerOf(node).scrollTop = 0
 			} else if (node.dataset['foot'] !== '0' && !holding() && node.clientWidth === state.drawnAt) {
 				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
-				const scroller = scrollerOf(node)
 				// Compare the new unshifted columns with what was visible, so their shared movement goes into scroll rather than accumulating in each offset.
 				const visible = inView()
 				const moves = pipe(
@@ -427,7 +420,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			settle()
 		})
 		changed.observe(node, {
-			attributeFilter: ['data-columns', 'data-count', 'data-foot', 'style'],
+			// A picture can get its shape without changing the tallest column. Ignore our own transforms.
+			attributeFilter: ['data-columns', 'data-count', 'data-foot', 'data-height', 'data-tile'],
 			attributeOldValue: true,
 			subtree: true
 		})
@@ -440,6 +434,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const tile = Option.fromNullishOr(event.target.closest<HTMLElement>('[data-tile]'))
 			// A direct link can close onto a tile that never had focus or a place on screen.
 			const first = Option.isNone(state.last) && Predicate.isNull(event.relatedTarget)
+			state.positions = measureTiles()
 			settle()
 			// Focus that comes back while the page takes its new shape, such as with Back, shows its tile whole.
 			if (!holding() && node.clientWidth === state.drawnAt) {
@@ -452,7 +447,10 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				part: 1
 			}))
 		}
-		const drawn = observeByFrame(settle)
+		const drawn = observeByFrame(() => {
+			state.positions = measureTiles()
+			settle()
+		})
 		drawn.observe(node, {childList: true, subtree: true})
 		function measure() {
 			// Hidden, such as under an open chapter, it fits nothing and keeps the tiles it had.
@@ -462,7 +460,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const fits = String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length
 			if (state.drawnAt === node.clientWidth) return
 			state.drawnAt = node.clientWidth
-			state.positions = measureTiles()
 			if (state.columns === fits) {
 				fitSlides()
 			} else {
@@ -499,6 +496,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		document.addEventListener('focusin', focusIn)
 		node.addEventListener('focusout', rememberPlace)
 		document.addEventListener('scroll', scrolled, {capture: true, passive: true})
+		state.positions = measureTiles()
 		settle()
 		return () => {
 			drawn.disconnect()
@@ -679,8 +677,7 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 						'--column': `${box.column}`,
 						'--height': `${box.height}`,
 						'--span': `${box.span}`,
-						'--top': `${box.top}`,
-						transform: box.span === 1 ? `translateY(var(--column-${box.column}, 0px))` : 'none'
+						'--top': `${box.top}`
 					},
 					wide: box.span / drawn.columns
 				}))
@@ -770,6 +767,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 					page.grid.children(
 						Array.zipWith(options.rows, page.tiles, (row, tile) =>
 							drawTile(h, options.tile(row), {...tile, id: row.id})
+								.attr('data-height', tile.style['--height'])
 								.style(tile.style)
 								.key(row.id)
 						)

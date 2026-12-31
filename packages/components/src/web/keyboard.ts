@@ -54,7 +54,7 @@ function rowsInSight() {
 }
 
 // Start at the open row or the first one, resuming in view after a scroll.
-function homeRow(rows = rowsInSight()) {
+function homeRow(rows = rowsInSight(), key = '') {
 	return pipe(
 		rows,
 		Array.findFirstIndex(row => row.matches('[aria-current="true"]')),
@@ -62,7 +62,7 @@ function homeRow(rows = rowsInSight()) {
 		index =>
 			Array.get(
 				rows,
-				Option.getOrElse(resumeRow(rows, index), () => index)
+				Option.getOrElse(resumeRow(rows, index, key), () => index)
 			)
 	)
 }
@@ -89,10 +89,10 @@ function stepRow(event: KeyboardEvent) {
 		rows,
 		Array.findFirstIndex(row => row.contains(document.activeElement)),
 		Option.match({
-			onNone: () => Option.flatMap(step, () => homeRow(rows)),
+			onNone: () => Option.flatMap(step, () => homeRow(rows, event.key)),
 			onSome: index =>
 				pipe(
-					resumeRow(rows, index),
+					resumeRow(rows, index, event.key),
 					Option.orElse(() =>
 						String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
 							? tileToward(event.key, index, rows)
@@ -138,7 +138,9 @@ function settleBack() {
 			MutableRef.set(returning, Option.none())
 			if (destination === left.href || document.URL !== destination || isCovered()) return
 			const back = linkAt(left)
-			if (!Array.contains([document.body, origin, ...Option.toArray(back)], document.activeElement)) return
+			// Ignore a stale row restored by the previous pane during a rapid open/back sequence.
+			const restored = covered ? document.querySelector(`${ROW}:focus`) : origin
+			if (!Array.contains([document.body, origin, restored, ...Option.toArray(back)], document.activeElement)) return
 			Option.map(back, row => {
 				const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
 				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
@@ -323,7 +325,7 @@ function onAnyPress(event: PointerEvent) {
 		event.timeStamp - last.at < 300 &&
 		sameSpot(event, last)
 	) {
-		MutableRef.set(lastRow, {...last, blocked: true})
+		MutableRef.set(lastRow, {...last, at: event.timeStamp, blocked: true})
 		return
 	}
 	MutableRef.set(lastRow, {
@@ -377,6 +379,25 @@ export function layerKeyboard(root: HTMLElement) {
 			})
 			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
 			for (const type of PRESSES) addEventListener(type, finishPress, {capture: true, signal})
+			const answered = MutableRef.make(-Infinity)
+			// A second Enter answering a dialog must not open the link its first press uncovers.
+			addEventListener(
+				'keydown',
+				event => {
+					if (!(event.target instanceof Element) || hasModifier(event) || event.isComposing) return
+					const last = MutableRef.getAndSet(
+						answered,
+						event.key === 'Enter' && Predicate.isNotNull(event.target.closest('dialog button'))
+							? event.timeStamp
+							: -Infinity
+					)
+					if (event.key === 'Enter' && event.timeStamp - last < 300 && event.target.matches(ROW)) {
+						event.preventDefault()
+						event.stopPropagation()
+					}
+				},
+				{capture: true, signal}
+			)
 			// A viewer can still hold the next arrow while its cancel is taking the page back.
 			root.addEventListener(
 				'cancel',
@@ -389,7 +410,8 @@ export function layerKeyboard(root: HTMLElement) {
 				'keydown',
 				event => {
 					if (hasModifier(event) || event.shiftKey || event.isComposing || event.defaultPrevented) return
-					if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('dialog[data-opened]'))) {
+					if (!(event.target instanceof Element)) return
+					if (Predicate.isNull(event.target.closest('dialog[data-opened]'))) {
 						return
 					}
 					const key = Record.get(KEYS, event.key)

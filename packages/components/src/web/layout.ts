@@ -96,8 +96,11 @@ export function keepReading(
 		return true
 	}
 	// Tab can reveal a link and the reader can fold before the scroll event arrives.
-	function focused() {
-		place.follow = viewport !== document
+	function focused(event: FocusEvent) {
+		// A split can hand focus back without scrolling to a row the reader left behind.
+		place.follow =
+			node.matches('main') ||
+			(viewport !== document && event.target instanceof Element && fullyShown(node, event.target))
 	}
 	function scrolled() {
 		if (Math.abs(node.scrollTop - place.left) < 1 || !remember() || viewport === document) return
@@ -264,7 +267,7 @@ export function edgesToward(key: string, at: number, tiles: readonly Edges[]) {
 }
 
 // A page key or wheel can leave focus off screen. Resume at the visible edge it went past.
-export function resumeRow(rows: readonly HTMLElement[], at: number) {
+export function resumeRow(rows: readonly HTMLElement[], at: number, key = '') {
 	const row = rows[at]
 	if (Predicate.isUndefined(row)) return Option.none<number>()
 	const pane = scrollerOf(row)
@@ -273,8 +276,8 @@ export function resumeRow(rows: readonly HTMLElement[], at: number) {
 	const focus = row.getBoundingClientRect()
 	// A strip of the old row may still show after Page Down. Returning to it would undo the page key.
 	const half = Number.min(focus.height, pane.clientHeight) / 2
-	if (focus.bottom >= top + half && focus.top <= bottom - half) return Option.none<number>()
-	const above = focus.bottom < top + half
+	const above = focus.bottom <= top + (key === 'ArrowDown' || key === 'j' ? half : 0)
+	if (!above && focus.top < bottom - (key === 'ArrowUp' || key === 'k' ? half : 0)) return Option.none<number>()
 	function visible(item: HTMLElement) {
 		const box = item.getBoundingClientRect()
 		return (

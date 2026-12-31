@@ -571,7 +571,7 @@ section section,
 		white-space: nowrap;
 	}
 	/* On home, Programma sits directly below the hero rule under its own title. */
-	.page:not(:has(:target:not(.in-festa))) .programme {
+	.page:not(:has(:is(section, .mark):target:not(.in-festa))) .programme {
 		padding-top: 0;
 	}
 	.page:has(.in-programma:target) .programme > section:first-of-type h3,
@@ -596,8 +596,8 @@ section section,
 		}
 	}
 	/* Home shows hero + programme; a header entry shows its section alone. The phone header's word and buttons follow the same address. */
-	.page:has(:target:not(.in-festa)) .in-festa,
-	.page:has(:target:not(.in-festa, .in-programma)) .programme,
+	.page:has(:is(section, .mark):target:not(.in-festa)) .in-festa,
+	.page:has(:is(section, .mark):target:not(.in-festa, .in-programma)) .programme,
 	.page:not(:has(.in-programma:target)) .in-programma:not(.programme),
 	.page:not(:has(.in-menu:target)) .in-menu,
 	.page:not(:has(.in-storia:target)) .in-storia,
@@ -605,7 +605,7 @@ section section,
 		display: none;
 	}
 	/* Any solo section shorter than the screen sits centred between the header and the bottom; taller ones start under the header and scroll. */
-	.page:has(:target:not(.in-festa)) main > section {
+	.page:has(:is(section, .mark):target:not(.in-festa)) main > section {
 		margin-block: auto;
 	}
 	.page:has(.in-programma:target) .nav-programma,
