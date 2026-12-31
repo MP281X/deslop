@@ -14,8 +14,7 @@ export const RULES = {apart: Duration.seconds(30), failures: 3, quiet: Duration.
 const PROOF = 3
 
 // How a failure stands: nothing says it is over, a newer release or a clean run says it may be, or enough clean runs of a newer release show it.
-export type FailureState = typeof FailureState.Type
-export const FailureState = Schema.Literals(['failing', 'unproven', 'solved'])
+const FailureState = Schema.Literals(['failing', 'unproven', 'solved'])
 
 // A route as one text, to key records and sets.
 export function routeId(route: {readonly name: string; readonly runtime: Runtime; readonly service: ServiceName}) {

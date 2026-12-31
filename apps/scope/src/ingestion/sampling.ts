@@ -66,12 +66,8 @@ function active(step: Step) {
 	)
 }
 
-function keep(steps: readonly Step[], watched: Watched['routes']) {
-	if (Array.some(steps, news) || Array.some(steps, active)) return true
-	const root = Option.getOrUndefined(Array.findFirst(steps, rootOf))
-	if (Predicate.isNotUndefined(root) && isWatched(watched, root.span)) return true
-	// An agent can send a traceparent without ever exporting the caller.
-	if (Predicate.isUndefined(root)) return Array.some(steps, step => handshake(step) && slow(step.span))
+// Whether a run with nothing to say for itself is kept all the same.
+function keepQuiet(root: Step, steps: readonly Step[]) {
 	if (!filtersSuccess(root.span) && !handshake(root)) return true
 	if (slow(root.span)) return true
 	if (root.span.attributes['server.round'] === true) return false
@@ -81,6 +77,14 @@ function keep(steps: readonly Step[], watched: Watched['routes']) {
 		root.span.attributes['rpc.stream'] !== true &&
 		Array.some(steps, step => Record.has(step.span.attributes, 'rpc.status_code'))
 	)
+}
+
+function keep(steps: readonly Step[], watched: Watched['routes']) {
+	if (Array.some(steps, step => news(step) || active(step))) return true
+	const root = Option.getOrUndefined(Array.findFirst(steps, rootOf))
+	// An agent can send a traceparent without ever exporting the caller.
+	if (Predicate.isUndefined(root)) return Array.some(steps, step => handshake(step) && slow(step.span))
+	return isWatched(watched, root.span) || keepQuiet(root, steps)
 }
 
 // Separate budgets keep anonymous exports from evicting identified work. Count payload too:
