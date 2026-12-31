@@ -7,6 +7,7 @@ import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
+import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
 import {larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -44,7 +45,7 @@ export class Embers implements FightEffect {
 
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
-			if (VALUES.bodies[one.body.kind.name].embers && !frame.calm) this.shed(one, frame)
+			if (ROSTER[one.body.kind.name].embers && !frame.calm) this.shed(one, frame)
 		}
 		for (const ember of this.embers.all) {
 			const t = frame.wall - ember.born

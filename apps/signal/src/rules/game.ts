@@ -5,6 +5,7 @@ import {ActorView} from './actor.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Encounter} from './encounter.ts'
 import {SimEvent} from './events.ts'
+import type {EventName} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
@@ -28,7 +29,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x2f_a8_15_d3, 0x74_0b_e6_9c] as const
+const RULES = [0x2f_a8_15_d3, 0x3d_c2_58_1f] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
 const COURT = 12.6
@@ -46,7 +47,7 @@ const STEEP = 0.84
 const DEV = -1
 const NEARBY = {max: 8, min: 0} as const
 // What is told as a blow begins, even one that ends in the same step.
-const SWINGS = ['cut', 'charge', 'heavy']
+const SWINGS: readonly EventName[] = ['cut', 'charge', 'heavy']
 // Ever less room for those who appear in a crowded court: metres to walls, to each other and to whoever looks on.
 const COURTS = [
 	{gap: 3, players: 8, walls: 1},
@@ -718,7 +719,8 @@ export class Game {
 		})
 		this.m.step()
 		forRange(before, this.m.events.head, nth => {
-			this.hear(this.m.events.list[nth % this.m.events.list.length] ?? new SimEvent())
+			const event = this.m.events.list[nth % this.m.events.list.length]
+			if (Predicate.isNotUndefined(event)) this.hear(event)
 		})
 		this.read()
 		this.assist()
@@ -730,8 +732,7 @@ export class Game {
 		this.m.raise(slot, view.full, at, slot < FRIENDS ? AID.immune : 0)
 		this.read()
 		this.friends[slot]?.stand()
-		const event = new SimEvent()
-		event.n = 'raise'
+		const event = new SimEvent('raise')
 		event.tick = this.m.tick
 		event.source = by
 		event.target = slot

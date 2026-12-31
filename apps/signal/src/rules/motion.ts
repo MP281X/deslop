@@ -208,6 +208,8 @@ export type StepOptions = {
 export const Gate = Schema.Literals(['', 'down', 'out', 'round'])
 // Why it is open to every blow from its first moment on: its line was cut, or it was thrown back.
 const Open = Schema.Literals(['', 'cut', 'thrown'])
+// The sign before it: a parry answers white, only getting away answers red.
+const Warn = Schema.Literals(['', 'red', 'white'])
 // How heavy a blow lands.
 export type Weight = typeof Weight.Type
 const Weight = Schema.Literals(['heavy', 'light', 'strong'])
@@ -297,7 +299,6 @@ const STILL = {
 	turn: 9,
 	up: 0,
 	ward: NEVER,
-	warn: '',
 	wear: 0
 }
 export type Traits = Readonly<typeof STILL> & {
@@ -305,6 +306,7 @@ export type Traits = Readonly<typeof STILL> & {
 	readonly busy: boolean
 	readonly gate: typeof Gate.Type
 	readonly open: typeof Open.Type
+	readonly warn: typeof Warn.Type
 	// If nothing is said a loaded blow is heavy, and one that is announced or shakes the ground is strong.
 	readonly weight: Weight
 }
@@ -333,7 +335,7 @@ export type MoveOptions = Partial<Traits> & {
 }
 
 function motion(name: string, options: MoveOptions) {
-	const move = {...STILL, gate: '', open: '', ...options} as const
+	const move = {...STILL, gate: '', open: '', warn: '', ...options} as const
 	const heavy = move.hold > 0 && move.power > 0
 	const unheld = move.quake || String.isNonEmpty(move.warn) ? 'strong' : 'light'
 	return {

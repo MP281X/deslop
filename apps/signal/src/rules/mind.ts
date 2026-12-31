@@ -140,7 +140,8 @@ export type Table = {
 	readonly minds: readonly Mind[]
 }
 
-export abstract class Mind<Own extends Ways = Ways> {
+// `Move` is every move it asks of its body. A kind whose body has not learnt one of them does not compile.
+export abstract class Mind<Own extends Ways = Ways, Move extends string = string> {
 	protected readonly dice: Dice
 	readonly me: Fighter
 	protected readonly table: Table
@@ -386,6 +387,14 @@ export abstract class Mind<Own extends Ways = Ways> {
 
 	private get isBeside() {
 		return this.turn && this.me.alt <= 0 && this.range <= 5.5 && this.me.clear()
+	}
+
+	protected start(move: Move) {
+		return this.me.start(move)
+	}
+
+	protected strike(move: Move) {
+		this.me.strike(move)
 	}
 
 	// What it has just begun is told at once, and its impatience is spent.

@@ -8,13 +8,14 @@ import type {FightEffect, Picture} from './effect.ts'
 import {Scratch} from './scratch.ts'
 import {VALUES, beat} from './values.ts'
 
+import type {EventName} from '#rules/events.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES, motionOf} from '#rules/kinds.ts'
 import {clamp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
-const STOPS = ['block', 'hit', 'parry', 'wall']
+const STOPS: readonly EventName[] = ['block', 'hit', 'parry', 'wall']
 
 export class Impacts extends WithKit implements FightEffect {
 	private readonly blows = new Recent(28, () => new Blow())

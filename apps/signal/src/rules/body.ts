@@ -7,6 +7,7 @@ import type {StartOptions} from './act.ts'
 import {Bearing} from './bearing.ts'
 import {Blade} from './blade.ts'
 import {Contact} from './contact.ts'
+import type {EventName} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {Feet} from './feet.ts'
 import type {Foot} from './foot.ts'
@@ -250,7 +251,7 @@ export abstract class Body {
 	}
 
 	// What it does that others hear or see.
-	abstract tell(name: string, at: Vec, power: number): void
+	abstract tell(name: EventName, at: Vec, power: number): void
 	abstract tellStart(): void
 	abstract tellDashEnd(): void
 	abstract readonly hook: Hook

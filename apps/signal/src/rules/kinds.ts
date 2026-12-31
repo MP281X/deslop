@@ -34,7 +34,7 @@ const GUARD = {away: 0, leash: 12, role: 'guard'} as const
 // There is only ever one of it, and it stays away a while once it is beaten.
 const BOSS = {...GUARD, away: 180, role: 'boss'} as const
 
-function enemy<Name extends string>(name: Name, traits: EnemyTraits) {
+function enemy<Name extends string, Move extends string>(name: Name, traits: EnemyTraits<Move>) {
 	return {...traits, foe: true, name} as const
 }
 
@@ -227,6 +227,11 @@ export const HERO_KIND = {
 	weight: 90
 } as const satisfies Kind
 
+const KINDS = [HERO_KIND, ...ENEMY_KINDS] as const
+// Every move of one of them.
+export type MoveOf<Name extends KindName> = string &
+	keyof Extract<Array.ReadonlyArray.Infer<typeof KINDS>, {readonly name: Name}>['motions']
+
 export function enemyAt(number: number) {
 	return ENEMY_KINDS[number] ?? ENEMY_KINDS[0]
 }
@@ -238,8 +243,7 @@ export function numberOfEnemy(name: typeof EnemyName.Type) {
 // Moves go by their number between server and phone, and in a kept game. Some names stand for several moves.
 export const NAMES = Array.dedupe([
 	'',
-	...Record.keys(HERO_MOTIONS),
-	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions)),
+	...Array.flatMap(KINDS, kind => Struct.keys(kind.motions)),
 	'stagger',
 	'body',
 	'jump'

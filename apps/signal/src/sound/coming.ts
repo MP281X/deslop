@@ -6,7 +6,7 @@ import type {Bank} from './bank.ts'
 import {coming} from './ear.ts'
 import {Voice} from './lifecycle.ts'
 import type {Out} from './lifecycle.ts'
-import type {Voice as BodyVoice, Lead, Rips, SayOptions} from './voices.ts'
+import type {Voice as BodyVoice, Rips, SayOptions} from './voices.ts'
 
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
@@ -127,7 +127,7 @@ class Sounding {
 		this.tear = Option.none()
 	}
 
-	acts(one: Standing, leads: Readonly<Record<string, Lead>>, out: Out, bank: Bank) {
+	acts(one: Standing, leads: BodyVoice['leads'], out: Out, bank: Bank) {
 		const act: Act = one.body.act
 		const now: number = out.audio.currentTime
 		const lead = Option.fromUndefinedOr(act.on ? leads[act.name] : undefined)

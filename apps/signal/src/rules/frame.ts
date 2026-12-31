@@ -1,8 +1,9 @@
 // How everybody in sight stands and what happened, told a few times a second. It never enters the fight.
-import {Array, Function, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate} from 'effect'
 
 import type {ActorView} from './actor.ts'
 import {Reader, Writer} from './bytes.ts'
+import {EVENTS, EventName} from './events.ts'
 import type {SimEvent} from './events.ts'
 import type {Game} from './game.ts'
 import {moveOf} from './kinds.ts'
@@ -12,67 +13,11 @@ import {Material} from './structures.ts'
 
 // One, as it travels in a byte.
 const ONE = 127
-const MATERIALS = {iron: 2, stone: 0, wood: 1} as const satisfies Record<typeof Material.Type, number>
-const KINDS = [
-	'hit',
-	'parry',
-	'block',
-	'dodge',
-	'dash',
-	'white',
-	'red',
-	'plan',
-	'unplan',
-	'raise',
-	'die',
-	'limp',
-	'crit',
-	'wall',
-	'jump',
-	'cut',
-	'heavy',
-	'charge',
-	'land',
-	'slam',
-	'dashend',
-	'fallcut',
-	'hook',
-	'bite',
-	'letgo',
-	'stagger',
-	'critend',
-	'beckon',
-	'broken',
-	'step',
-	'scrape',
-	'grasp',
-	'through',
-	'flop',
-	'sheet',
-	'crack',
-	'turn'
-] as const
-// The sign before a blow is told with the milliseconds left until it.
-const WARNS = ['white', 'red']
-// All others open the ink or leave a trace where they are: told with their height and their way.
-const PLAIN = ['dodge', 'plan', 'raise', 'turn', 'unplan']
 
 export const FRAME = 2
 
 // Of an announced blow `z` is no place, but how fast it goes.
 export type WireEvent = Readonly<ReturnType<typeof readEvent>>
-
-function kindOf(name: string) {
-	return Array.findFirstIndex(KINDS, kind => kind === name)
-}
-
-export function isTold(event: SimEvent) {
-	return Option.isSome(kindOf(event.n))
-}
-
-function strikes(kind: string) {
-	return !Array.contains(PLAIN, kind)
-}
 
 // How somebody was when the server last said so. The record is reused.
 export class Mark {
@@ -108,19 +53,20 @@ function writeMark(writer: Writer, view: ActorView) {
 	writer.f32(view.y)
 }
 
-function wall(n: string) {
-	return n === 'wall' || n === 'scrape'
+function indexIn<Name extends string>(names: readonly Name[], name: Name) {
+	return Array.takeWhile(names, one => one !== name).length
 }
+
 function writeContact(writer: Writer, event: SimEvent) {
 	writer.i8(event.along.x * ONE)
 	writer.i8(event.along.y * ONE)
 	writer.i8(event.along.z * ONE)
 	writer.f32(event.at.y)
-	if (wall(event.n)) writer.u8(MATERIALS[event.material])
+	if (EVENTS[event.n] === 'wall') writer.u8(indexIn(Material.literals, event.material))
 }
 
 function writeEvent(writer: Writer, event: SimEvent) {
-	writer.u8(Option.getOrElse(kindOf(event.n), Function.constant(0)))
+	writer.u8(indexIn(EventName.literals, event.n))
 	writer.i8(event.source)
 	writer.i8(event.target)
 	writer.u32(event.tick)
@@ -129,8 +75,8 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	if (event.n === 'hit') writer.u8(event.full ? 1 : 0)
 	writer.f32(event.at.x)
 	writer.f32(event.n === 'plan' ? event.rate : event.at.z)
-	if (Array.contains(WARNS, event.n)) writer.f32(event.ms)
-	if (strikes(event.n)) writeContact(writer, event)
+	if (EVENTS[event.n] === 'warning') writer.f32(event.ms)
+	if (EVENTS[event.n] !== 'trace') writeContact(writer, event)
 }
 
 // Filter the events against the fight just replayed. A new member
@@ -157,16 +103,16 @@ export function writeFrame(game: Game, events: readonly SimEvent[], marks: Optio
 }
 
 // Read in the order it was written.
-function readContact(reader: Reader, n: string) {
-	const strike = strikes(n)
+function readContact(reader: Reader, n: EventName) {
+	const strike = EVENTS[n] !== 'trace'
 	const dx = strike ? reader.i8() / ONE : 0
 	const dy = strike ? reader.i8() / ONE : 0
 	const dz = strike ? reader.i8() / ONE : 0
 	const y = strike ? reader.f32() : 0
-	return {dx, dy, dz, material: Material.literals[wall(n) ? reader.u8() : 0] ?? 'stone', y}
+	return {dx, dy, dz, material: Material.literals[EVENTS[n] === 'wall' ? reader.u8() : 0] ?? 'stone', y}
 }
 function readEvent(reader: Reader) {
-	const n = KINDS[reader.u8()] ?? ''
+	const n = EventName.literals[reader.u8()] ?? 'hit'
 	const source = reader.i8()
 	const target = reader.i8()
 	const tick = reader.u32()
@@ -175,7 +121,7 @@ function readEvent(reader: Reader) {
 	const full = n === 'hit' && reader.u8() === 1
 	const x = reader.f32()
 	const z = reader.f32()
-	const ms = Array.contains(WARNS, n) ? reader.f32() : 0
+	const ms = EVENTS[n] === 'warning' ? reader.f32() : 0
 	return {...readContact(reader, n), full, move, ms, n, power, source, target, tick, x, z}
 }
 

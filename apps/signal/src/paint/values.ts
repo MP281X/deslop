@@ -1,15 +1,20 @@
 // Every value that decides how the fight's effects look and how long they last. The effects hold on to its sections and
 // read each value at use: set one in place, and the next picture shows it. Metres, seconds and radians unless it says
 // otherwise; a list has one entry for each drawing.
-import {Option} from 'effect'
-
-import type {KindName} from '#rules/kinds.ts'
+import type {EventName} from '#rules/events.ts'
 
 // Half its length and width; how deep it reaches; until it has grown; how long before it is seen.
 const FLAT = {bend: 0, deep: 0.09, grows: 0, strength: 0.92, wait: 0}
 
 // Of each drawing of a blow.
-const LIVES: Record<string, number> = {block: 0.17, die: 0.25, fallcut: 0.25, hit: 0.21, parry: 0.21, wall: 0.17}
+const LIVES: Partial<Record<EventName, number>> = {
+	block: 0.17,
+	die: 0.25,
+	fallcut: 0.25,
+	hit: 0.21,
+	parry: 0.21,
+	wall: 0.17
+}
 // Bone white, wherever it is.
 const PAPER = [1, 0.958, 0.852]
 
@@ -19,16 +24,6 @@ export const DYE = {amber: 5, ink: 0, night: 7, own: 8, ownDark: 9, paper: 1, re
 // What ground.wgsl can draw.
 export const STAIN = {crack: 1, lane: 6, pool: 5, ring: 4, scratch: 3, skid: 2, splat: 0, stance: 8, trail: 7} as const
 
-const PLAIN = {burns: false, embers: false, lane: Option.none(), shadow: false, shatters: false}
-const BODIES: Record<KindName, BodyEffects> = {
-	caged: {...PLAIN, lane: Option.some('pass'), span: {from: 0.12, to: 1.45}},
-	doorman: {...PLAIN, burns: true, shatters: true, span: {from: -1.4, to: 1.4}},
-	first: {...PLAIN, span: {from: 0.55, to: 1.5}},
-	half: {...PLAIN, span: {from: -0.5, to: 0.46}},
-	hero: {...PLAIN, span: {from: 0.25, to: 1.42}},
-	torn: {...PLAIN, embers: true, shadow: true, span: {from: 0.12, to: 1.45}}
-}
-
 const CRACK = {...FLAT, deep: 0.32, grows: 0.07, kind: STAIN.crack, life: 2.4}
 const RING = {...FLAT, deep: 0.32, grows: 0.16, kind: STAIN.ring}
 const SKID = {...FLAT, kind: STAIN.skid}
@@ -37,7 +32,6 @@ const SPLAT = {...FLAT, grows: 0.05, kind: STAIN.splat, life: 1.9}
 export const VALUES = {
 	// Drawings a second.
 	beat: 24,
-	bodies: BODIES,
 	// The last places of the soles and the point, which push plants and water.
 	brush: {each: 0.075, lasts: 0.25, swings: 15},
 	// A heavy gathers strokes from the air, and flashes once it is full.
@@ -452,22 +446,6 @@ export const VALUES = {
 }
 
 export type Range = {from: number; to: number}
-
-// Which effects a body has, besides those that everybody has.
-export type BodyEffects = {
-	// The light in its head, from half its life on.
-	burns: boolean
-	// Embers fly out of its tear.
-	embers: boolean
-	// The move on whose way its light runs ahead of it, and its point drags behind.
-	lane: Option.Option<string>
-	// Its shadow is where it will drop.
-	shadow: boolean
-	// The ground it broke mends once nobody like it is there.
-	shatters: boolean
-	// Along its weapon, between which it paints.
-	span: Range
-}
 
 export function within(range: Readonly<Range>, share: number) {
 	return range.from + (range.to - range.from) * share

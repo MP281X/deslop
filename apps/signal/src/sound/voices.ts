@@ -1,8 +1,10 @@
 // What each body sounds like instead of the first enemy.
-import {Option} from 'effect'
+import {Option, Schema} from 'effect'
 
 import type {SoundKind} from './synth.ts'
 
+import {EventName} from '#rules/events.ts'
+import type {MoveOf} from '#rules/kinds.ts'
 import type {Material} from '#rules/structures.ts'
 
 // What the edge meets, light, heavy and fully loaded.
@@ -25,21 +27,21 @@ export type SayOptions = {
 	readonly rate?: number
 }
 
-export type Voice = {
+export type Voice<Move extends string = string> = {
 	// Of the half of him that is only drawn: what the edge meets there, and how he steps on it.
 	readonly drawn: Option.Option<{readonly land: Meets; readonly step: SoundKind}>
 	readonly land: Meets
-	readonly leads: Readonly<Record<string, Lead>>
+	readonly leads: Partial<Readonly<Record<Move, Lead>>>
 	// What is heard as he meets the ground, after the sound of his fall.
 	readonly out: Option.Option<SoundKind>
 	readonly rips: Option.Option<Rips>
 	// By event, instead of what everybody sounds like.
-	readonly says: Readonly<Record<string, SoundKind>>
+	readonly says: Partial<Readonly<Record<EventName, SoundKind>>>
 	// A blow that strikes it, however hard, instead of what the edge meets.
 	readonly struck: Option.Option<SoundKind>
 }
 
-export const PLAIN: Voice = {
+export const PLAIN: Voice<never> = {
 	drawn: Option.none(),
 	land: {full: 'land_cloth_full', heavy: 'land_cloth_heavy', light: 'land_cloth'},
 	leads: {},
@@ -48,9 +50,9 @@ export const PLAIN: Voice = {
 	says: {},
 	struck: Option.none()
 }
-export const HERO_VOICE: Voice = {...PLAIN, struck: Option.some('being_hit')}
+export const HERO_VOICE: Voice<MoveOf<'hero'>> = {...PLAIN, struck: Option.some('being_hit')}
 
-export const HALF_VOICE: Voice = {
+export const HALF_VOICE: Voice<MoveOf<'half'>> = {
 	...PLAIN,
 	drawn: Option.some({
 		land: {full: 'land_paper_full', heavy: 'land_paper_heavy', light: 'land_paper'},
@@ -76,7 +78,7 @@ export const HALF_VOICE: Voice = {
 	}
 }
 
-export const CAGED_VOICE: Voice = {
+export const CAGED_VOICE: Voice<MoveOf<'caged'>> = {
 	...PLAIN,
 	land: {full: 'land_cage_full', heavy: 'land_cage_heavy', light: 'land_cage'},
 	leads: {
@@ -101,7 +103,7 @@ export const CAGED_VOICE: Voice = {
 	}
 }
 
-export const DOORMAN_VOICE: Voice = {
+export const DOORMAN_VOICE: Voice<MoveOf<'doorman'>> = {
 	...PLAIN,
 	land: {full: 'land_wood_full', heavy: 'land_wood_heavy', light: 'land_wood'},
 	leads: {
@@ -122,7 +124,7 @@ export const DOORMAN_VOICE: Voice = {
 	}
 }
 
-export const TORN_VOICE: Voice = {
+export const TORN_VOICE: Voice<MoveOf<'torn'>> = {
 	...PLAIN,
 	land: {full: 'land_torn_full', heavy: 'land_torn_heavy', light: 'land_torn'},
 	leads: {
@@ -149,8 +151,11 @@ export const TORN_VOICE: Voice = {
 	}
 }
 
+// A hook that finds nothing is heard by whoever threw it, and is no event of the fight.
+export type Cue = typeof Cue.Type
+const Cue = Schema.Union([EventName, Schema.Literal('dry')])
 // What everybody sounds like who has nothing of his own for an event.
-export const SAYS: Readonly<Record<string, SayOptions>> = {
+export const SAYS: Partial<Readonly<Record<Cue, SayOptions>>> = {
 	beckon: {gain: 0.6, kind: 'land_iron', power: 0.8},
 	bite: {kind: 'bite'},
 	block: {impact: true, kind: 'block'},

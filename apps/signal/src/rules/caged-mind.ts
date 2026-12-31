@@ -1,5 +1,5 @@
 // Caged light runs round him, stops dead to look, and runs past him; near him it strikes once right round.
-import {Array} from 'effect'
+import {Array, Schema} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactAsin, exactCos, exactSin} from './exact.ts'
@@ -12,6 +12,7 @@ import {DT} from './wire.ts'
 
 const SIDES = [-1, 0, 1] as const
 
+const Blow = Schema.Literals(['circle', 'pass'])
 export type CagedWays = Ways & {
 	// How often another run follows the one before.
 	readonly again: number
@@ -52,7 +53,7 @@ export type CagedWays = Ways & {
 	readonly swings: Roll
 }
 
-export class CagedMind extends Mind<CagedWays> {
+export class CagedMind extends Mind<CagedWays, typeof Blow.Type> {
 	// It runs in and out by nature: were the ways round forgotten each time, it would do so for ever between things.
 	protected override goesRound() {
 		this.heat += DT * this.ways.heat.comes
@@ -114,7 +115,7 @@ export class CagedMind extends Mind<CagedWays> {
 	}
 
 	private pass() {
-		const act = this.me.start('pass')
+		const act = this.start('pass')
 		this.lead(act)
 		// From behind his back its sign lasts longer.
 		if (Math.abs(wrap(this.to + Math.PI - this.me.foe.yaw)) > 1.2) act.rate = 0.72
@@ -122,7 +123,7 @@ export class CagedMind extends Mind<CagedWays> {
 	}
 
 	private circle() {
-		this.me.strike('circle')
+		this.strike('circle')
 		this.me.faceTo(this.to)
 		this.me.act.rate = this.draw(this.ways.swings)
 		this.commit()

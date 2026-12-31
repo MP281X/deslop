@@ -11,11 +11,12 @@ import type {Out} from './lifecycle.ts'
 import {Score} from './score.ts'
 import {FIGHT_SOUNDS} from './synth.ts'
 import {SAYS} from './voices.ts'
-import type {SayOptions} from './voices.ts'
+import type {Cue, SayOptions} from './voices.ts'
 import {Weather} from './weather.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
+import type {EventName} from '#rules/events.ts'
 import {clamp, larger} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 
@@ -27,9 +28,9 @@ const REMAKE_MS = 5000
 // Cap one-shot sound voices created in a single picture so a dense clash never stalls WebKit audio graph creation.
 const MAX_VOICES_PER_FRAME = 6
 // These begin a swing, these end one's own, and these that of whoever they happen to.
-const WINDS = ['charge', 'cut', 'heavy']
-const ENDS = ['die', 'parry']
-const STOPS = ['wall', 'hit', 'block', 'parry', 'dash', 'charge', 'cut', 'heavy']
+const WINDS: readonly EventName[] = ['charge', 'cut', 'heavy']
+const ENDS: readonly EventName[] = ['die', 'parry']
+const STOPS: readonly EventName[] = ['wall', 'hit', 'block', 'parry', 'dash', 'charge', 'cut', 'heavy']
 // Made first, so that a warning is never missing.
 const FIRST = [
 	'land_cloth',
@@ -48,7 +49,7 @@ const INKED = {hz: 520, q: 1.25, seconds: 0.09}
 
 export type HeardOptions = {
 	readonly at?: Spot
-	readonly n: string
+	readonly n: Cue
 	readonly power?: number
 	readonly say?: Option.Option<SayOptions>
 	readonly source?: number
@@ -181,7 +182,7 @@ class Mix {
 
 	event(heard: HeardOptions) {
 		if (!this.runs) return
-		const n: string = heard.n
+		const n: Cue = heard.n
 		const source = heard.source ?? -1
 		if (Array.contains(STOPS, n)) this.duck(source)
 		if (Array.contains(ENDS, n)) this.duck(heard.target ?? -1)
