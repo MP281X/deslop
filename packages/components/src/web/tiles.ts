@@ -41,6 +41,7 @@ import {
 } from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
+import {rowOf} from './split.ts'
 
 import {MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
 import type {PriorTile} from '#src/shared/masonry.ts'
@@ -569,6 +570,9 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			attributeOldValue: true,
 			subtree: true
 		})
+		function whole(item: HTMLElement) {
+			return {...knownOf(item), guess: standingOf(item, {edge: edge(), within: node}).guess, part: 1}
+		}
 		function focusIn(event: FocusEvent) {
 			// Focus that left stays where it went, also once that is gone.
 			if (!(event.target instanceof HTMLElement && node.contains(event.target))) {
@@ -586,11 +590,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				if (first && Option.isSome(tile) && Option.isNone(state.own)) event.target.scrollIntoView({block: 'nearest'})
 				return
 			}
-			state.own = Option.map(tile, item => ({
-				...knownOf(item),
-				guess: standingOf(item, {edge: edge(), within: node}).guess,
-				part: 1
-			}))
+			state.own = Option.map(tile, whole)
 		}
 		const drawn = observeByFrame(() => {
 			// Later batches need the same column offsets as the first screen restored on Back.
@@ -616,6 +616,13 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				draw()
 			}
 			Option.getOrUndefined(state.held)?.stop()
+			// A viewer holds focus until it closes. Keep its return tile in view beneath it.
+			const returning = pipe(
+				Option.fromNullOr(document.querySelector<HTMLElement>('dialog[open][data-opened]')),
+				Option.flatMapNullishOr(opened => node.querySelector(rowOf(opened))?.closest<HTMLElement>('[data-tile]')),
+				Option.map(whole)
+			)
+			if (Option.isSome(returning)) state.own = returning
 			state.held = Option.map(state.top, tile =>
 				holdPlace({
 					edge,
