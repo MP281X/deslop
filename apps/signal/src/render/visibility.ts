@@ -5,17 +5,18 @@ import {Array, Effect, Function, Number, Option, Predicate, Record, Schema, Stri
 import {STAMP} from './bounds.ts'
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
-import {KIND_WGSL} from './kinds.ts'
 import {Count, Held} from './meter.ts'
 import type {Passes} from './passes.ts'
-import {propBuckets} from './props.ts'
+import {PARTS} from './props.ts'
 import {Pyramid} from './pyramid.ts'
 import reduction from './pyramid.wgsl?raw'
 import {TRAVEL_PAD, TURN_PAD} from './receivers.ts'
 import {Shader} from './shader.ts'
 import visibility from './visibility.wgsl?raw'
+import {numbers} from './words.ts'
 
 import {forRange, larger, smaller} from '#rules/math.ts'
+import {KIND} from '#rules/structures.ts'
 
 // Bytes of one stamp as it is drawn.
 const INSTANCE = 48
@@ -49,7 +50,7 @@ export const buildCulling = Effect.fn('World.buildCulling')(function* (device: G
 	return yield* Effect.all(
 		{
 			compact: program({
-				...new Shader(device, 'Prop visibility', KIND_WGSL + visibility).stage('compact'),
+				...new Shader(device, 'Prop visibility', numbers(KIND) + visibility).stage('compact'),
 				constants: {pad: TURN_PAD, travel: TRAVEL_PAD}
 			}),
 			first: program({entryPoint: 'first', module: depth}),
@@ -86,6 +87,7 @@ type Part = {
 	readonly kind: number
 	readonly leaf: ReturnType<GroveKit['get']>
 	readonly mesh: ReturnType<GroveKit['get']>
+	readonly name: string
 	readonly split: boolean
 }
 
@@ -124,13 +126,13 @@ export class Props {
 
 	constructor(engine: Engine, grove: GroveKit, culling: Culling) {
 		const device: GPUDevice = engine.device
-		const kit = propBuckets(() => ({chunks: Array.empty<Cluster>(), count: 0}))
-		this.parts = Array.map(kit.all, (part, i) => {
-			const mesh = grove.get(part.mesh)
+		this.parts = Array.map(PARTS, (part, i) => {
+			const bucket = {chunks: Array.empty<Cluster>(), count: 0}
+			const mesh = grove.get(part.name)
 			const leaf = grove.get(part.leaf)
 			const far = String.isEmpty(part.far) ? mesh : grove.get(part.far)
 			const split = mesh !== far || mesh.far > 0 || leaf.far > 0
-			return {...part, base: 0, command: i * 6, far, farLeaf: leaf, leaf, mesh, split} satisfies Part
+			return {...part, base: 0, bucket, command: i * 6, far, farLeaf: leaf, leaf, mesh, split} satisfies Part
 		})
 		this.device = device
 		this.engine = engine
@@ -138,13 +140,13 @@ export class Props {
 		this.pyramid = new Pyramid(device, culling)
 		this.bed = pipe(
 			this.parts,
-			Array.findFirstIndex(part => part.bucket === kit.buckets.bed),
+			Array.findFirstIndex(part => part.name === 'bed'),
 			Option.getOrElse(Function.constant(-1))
 		)
-		this.hoop = Array.findFirst(this.parts, part => part.bucket === kit.buckets.ring)
+		this.hoop = Array.findFirst(this.parts, part => part.name === 'ring')
 		const commands = Uint32Array.from(
 			Array.flatMap(this.parts, part =>
-				Array.flatMap(drawsOf(part, {ribbons: part.bucket === kit.buckets.ring}), draw => [...draw, 0, 0])
+				Array.flatMap(drawsOf(part, {ribbons: part.name === 'ring'}), draw => [...draw, 0, 0])
 			)
 		)
 		this.template = this.buffer(commands.byteLength, GPUBufferUsage.COPY_SRC)

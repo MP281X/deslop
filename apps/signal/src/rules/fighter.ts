@@ -2,11 +2,13 @@
 import {Array, Equal, Number, Option, String} from 'effect'
 
 import {Body} from './body.ts'
-import type {Kind, Start} from './body.ts'
+import type {Start} from './body.ts'
 import {Drawn} from './drawn.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import type {Handling} from './handling.ts'
 import {Hook} from './hook.ts'
+import type {Kind} from './kinds.ts'
 import type {Land} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
@@ -16,30 +18,8 @@ import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
-// Metres between two bodies at which the outer half of the hero's blade meets.
-const MEETS = 1.75
-// The furthest a loaded blow carries him.
-const MOST = 1.8
-// An enemy's life and its hidden balance, against one friend. What blows took of the balance counts up in `posture`;
-// once all of it is gone it falls on a knee. Below nothing it counts the seconds in which nothing takes from it.
-const LIFE = 68
-// Of balance the first enemy, alone against one.
-const BALANCE = 80
-// Seconds without a blow until it fills up again.
-const CALM = 4
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 2.5
-// How far an enemy may turn while it winds up, how far a hero may to the one he is locked on, and how far to one near
-// the way his thumb points.
-const HELP = (12 * Math.PI) / 180
-const TURN = (45 * Math.PI) / 180
-const CONE = (60 * Math.PI) / 180
-// Steps from the start of a dash to the next one's. Two blows, whoever strikes them, are at least a second apart: no pair
-// needs a dash given back.
-export const PAUSE = 0.9 * HZ
-// Steps in which a blow through the place he dashed from was meant for him: longer, and he only walked away in time.
-const MEANT = 0.3 * HZ
-
 // How far each part gives where a blow met it: along the blow, across it and round.
 type Give = {
 	readonly chest: Vec
@@ -180,7 +160,7 @@ export class Fighter extends Body {
 		this.hook = new Hook(this, ring.land, ring.other)
 		this.weight = this.kind.weight
 		this.locked = this.kind.foe
-		if (this.kind.foe) this.share(1)
+		this.share(1)
 		this.hp = this.full
 	}
 
@@ -196,8 +176,8 @@ export class Fighter extends Body {
 	}
 	// With the long-drop gravity curve, 5 m lands at 22 m/s and 15 m at 52.
 	impact(speed: number) {
-		if (speed <= 22) return false
-		const fraction = clamp((speed - 22) / 30)
+		if (speed <= this.feel.fall.hurts) return false
+		const fraction = clamp((speed - this.feel.fall.hurts) / this.feel.fall.kills)
 		const roll = this.rollBuffered ? 0.45 + 0.55 * smooth(speed, 40, 52) : 1
 		this.spend(this.full * fraction * roll)
 		if (this.hp > 0) return false
@@ -234,12 +214,12 @@ export class Fighter extends Body {
 
 	// The first fifth of a second of a dash goes through everything.
 	get dashes() {
-		return this.act.def.dash && this.act.t < 0.2
+		return this.act.def.dash && this.act.t < this.feel.dash.through
 	}
 
 	// He has only just dashed: a blow that goes through where he stood would have met him.
 	get slipped() {
-		return this.pause > PAUSE - MEANT
+		return this.pause > this.feel.dash.pause * HZ - this.feel.dash.meant * HZ
 	}
 
 	// Nothing touches it, nor on the ground until it is up again.
@@ -297,7 +277,7 @@ export class Fighter extends Body {
 
 	// Thrown off its feet along the ground. The door hangs for the hit; the struck body leaves it first.
 	flies(x: number, z: number) {
-		this.slow = 0.04
+		this.slow = this.feel.stop.hurled
 		this.act.hurl()
 		this.velocity.x = x
 		this.velocity.z = z
@@ -372,19 +352,19 @@ export class Fighter extends Body {
 		}
 		const off = wrap(this.toward - this.course)
 		if (this.kind.foe) {
-			const helped = !this.foe.dead && this.range <= 5.5 && Math.abs(off) < 1
-			this.faceTo(this.course + (helped ? clamp(off, -HELP, HELP) : 0))
+			const helped = !this.foe.dead && this.range <= this.feel.aim.reach && Math.abs(off) < 1
+			this.faceTo(this.course + (helped ? clamp(off, -this.feel.aim.helps, this.feel.aim.helps) : 0))
 			return true
 		}
 		const near = !this.foe.dead && this.foe.firm && this.reaches(off)
-		const by = this.locked ? clamp(off, -TURN, TURN) : off
+		const by = this.locked ? clamp(off, -this.feel.aim.turns, this.feel.aim.turns) : off
 		this.faceTo(this.course + (near ? by : 0))
 		return near
 	}
 
 	private reaches(off: number) {
-		if (this.locked) return this.range < 5.5
-		return this.range < 3 && Math.abs(off) < (this.rests ? 4 : CONE)
+		if (this.locked) return this.range < this.feel.aim.reach
+		return this.range < this.feel.aim.near && Math.abs(off) < (this.rests ? 4 : this.feel.aim.cone)
 	}
 
 	// Let go of: the longer it was held, the further the whole body goes. A foe who has stepped inside the blade's length
@@ -395,24 +375,27 @@ export class Fighter extends Body {
 		const [first] = this.act.steps
 		first?.further(0.12 * level)
 		this.aim()
-		const far = this.aimed && !this.foe.dead ? clamp(this.range + this.closing * 0.12 - MEETS, -0.5, MOST) : MOST
+		const far =
+			this.aimed && !this.foe.dead
+				? clamp(this.range + this.closing * 0.12 - this.feel.aim.meets, -0.5, this.feel.aim.most)
+				: this.feel.aim.most
 		this.act.reach = far / this.act.def.lunge.far
 	}
 
 	// So many fight it: neither eight nor one find it the wrong size. What share of life and balance it had, it keeps.
 	share(friends: number) {
-		if (friends === this.friends) return
+		if (!this.kind.foe || friends === this.friends) return
 		this.friends = friends
 		const size = 0.75 + 0.25 * friends
-		const full = LIFE * size * this.kind.lives
-		const balance = BALANCE * size * this.kind.holds
+		const full = this.feel.stagger.life * size * this.kind.life
+		const balance = this.feel.stagger.balance * size * this.kind.balance
 		this.hp *= full / this.full
 		this.full = full
 		if (this.posture > 0) this.posture *= balance / this.balance
 		this.balance = balance
 	}
 
-	private feel(dt: number) {
+	private giveIn(dt: number) {
 		if (this.jab.left <= 0) return
 		const share = smaller(1, dt / this.jab.left)
 		for (const name of ['place', 'hips', 'chest', 'head'] as const) {
@@ -430,7 +413,7 @@ export class Fighter extends Body {
 			return
 		}
 		this.rest -= dt
-		const back = this.kind.foe ? dt * 0.08 * this.balance : dt * 14
+		const back = this.kind.foe ? dt * this.feel.stagger.recovers * this.balance : dt * this.feel.stagger.recovers
 		if (this.rest < 0) this.posture = larger(0, this.posture - back)
 	}
 
@@ -451,10 +434,11 @@ export class Fighter extends Body {
 	advance(dt: number, clock = this.clock) {
 		this.last = dt
 		if (this.slow > 0) {
-			this.last *= this.slow > 0.016 ? 0.02 : lerp(1, 0.02, this.slow / 0.016)
+			const stop: Handling['stop'] = this.feel.stop
+			this.last *= this.slow > stop.ends ? stop.share : lerp(1, stop.share, this.slow / stop.ends)
 			this.slow -= dt
 		}
-		this.feel(dt)
+		this.giveIn(dt)
 		this.step(this.last, dt, clock)
 		this.steel -= this.last
 		this.steady(this.last)
@@ -527,10 +511,10 @@ export class Fighter extends Body {
 	// Takes from its balance: was it the blow that used it up?
 	tire(by: number) {
 		if (this.posture < 0 || this.dead) return false
-		this.rest = CALM
+		this.rest = this.feel.stagger.calm
 		this.posture += by
 		if (this.posture < this.balance) return false
-		this.posture = -CALM
+		this.posture = -this.feel.stagger.calm
 		this.steel = 0
 		this.flinch = 0
 		this.taken = 0
@@ -707,7 +691,9 @@ export class Fighter extends Body {
 			this.posture += blow.wear
 			this.rest = 1
 		}
-		const gone = !this.kind.foe && (this.posture >= 100 || (blow.power >= 5.2 && this.steel <= 0))
+		const gone =
+			!this.kind.foe &&
+			(this.posture >= this.feel.stagger.balanceOwn || (blow.power >= this.feel.stagger.throws && this.steel <= 0))
 		const as = Option.getOrElse(blow.as, () => (gone ? 'fall' : 'hurt'))
 		if (as !== 'hurt') {
 			this.taken = 0

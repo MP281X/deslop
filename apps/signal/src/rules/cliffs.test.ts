@@ -114,7 +114,7 @@ it('faces a district within 65 m and gives every watch marker a guard', () => {
 		})
 		const homes = Array.flatMap(Array.range(0, 224), k => {
 			const field = country.field((k % 15) - 7, Math.floor(k / 15) - 7)
-			if (Predicate.isUndefined(field.site)) {
+			if (Option.isNone(field.site)) {
 				assert.strictEqual(
 					Array.some(field.features, p => p.solid.name === 'stele'),
 					Option.isSome(field.fight)

@@ -1,9 +1,8 @@
 // The union of the authored solid, foliage and alternate LOD, before placement.
 import {Number} from 'effect'
 
-import {KIND} from './kinds.ts'
-
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
+import {KIND} from '#rules/structures.ts'
 
 export type Extent = {
 	readonly bottom: number

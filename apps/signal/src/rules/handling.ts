@@ -1,0 +1,269 @@
+// How a body feels in the hand: every value of it, in metres, seconds and radians unless it says otherwise. Each kind has
+// a record of its own, read at the moment it is used, so that a changed value counts from the next step on.
+const USUAL = {
+	// How a blow finds whom it is meant for.
+	aim: {
+		// Round the way of his thumb, in which somebody is meant who is not locked on.
+		cone: (60 * Math.PI) / 180,
+		// How far an enemy may turn while it winds up.
+		helps: (12 * Math.PI) / 180,
+		// Between two bodies, at which the outer half of his blade meets.
+		meets: 1.75,
+		// The furthest a loaded blow carries him.
+		most: 1.8,
+		// How near somebody has to be to be meant: not locked on, and locked on.
+		near: 3,
+		reach: 5.5,
+		// How far he may turn to whom he is locked on.
+		turns: (45 * Math.PI) / 180
+	},
+	climb: {
+		// A lip that a jump just misses: how far above his feet, his speed up at most, and on at least.
+		catch: 0.48,
+		catchRise: 5.35,
+		catchSpeed: 3.2,
+		// The highest ledge taken at a run.
+		highest: 1.27,
+		// The share of his speed he keeps over a low one, and over the highest.
+		keeps: 0.92,
+		keepsLeast: 0.72,
+		// The least speed he takes one at, and the least he comes up with.
+		least: 2.5,
+		vault: 3.4
+	},
+	dash: {
+		// In which a blow through the place he dashed from was meant for him: longer, and he only walked away in time.
+		meant: 0.3,
+		// From the start of one to the next. Two blows, whoever strikes them, are at least a second apart: no pair needs a
+		// dash given back.
+		pause: 0.9,
+		// In which it goes through everything.
+		through: 0.2,
+		// The share of it that deep water takes.
+		wade: 0.32
+	},
+	fall: {
+		// The speed from which gravity grows.
+		from: 10,
+		// Metres a second squared.
+		gravity: 20,
+		// The speed that makes a hard landing.
+		hard: 9.5,
+		// The speed from which a fall costs life, and how much more costs all of it.
+		hurts: 22,
+		// The share of his speed a hard landing leaves.
+		keeps: 0.25,
+		kills: 30,
+		// How much gravity grows.
+		more: 90,
+		// The cut out of the air: straight down that fast, after it was held at that speed up.
+		plunge: 15,
+		poise: 1.2,
+		// The share of his speed left with a dash asked for just before.
+		rolls: 0.85,
+		// How much harder he may land on sand and earth.
+		soft: 1.5,
+		// The speed at which gravity has grown.
+		to: 14
+	},
+	hook: {
+		// An arm and a blade, at which he stops before an enemy.
+		arm: 2.3,
+		// Metres a second squared until he stands.
+		brakes: 100,
+		// Hands-free momentum after the vault off a ring.
+		coast: 0.48,
+		// Before him, where a light enemy stands again.
+		front: 1.8,
+		// Metres a second squared until he is as fast as he gets.
+		grows: 120,
+		// His speed as he stands again.
+		last: 3,
+		// The most speed he takes along off a ring.
+		launch: 18,
+		// Before a ring, from where a jump lets go early.
+		lets: 8,
+		// What each metre of a rope longer than the short one adds to his speed.
+		metre: 0.4,
+		// Until the hook bites.
+		out: 0.045,
+		// That the rope waits for a friend to finish his blow.
+		patience: 1.5,
+		short: 40,
+		// From him, where a friend stands again.
+		side: 1.2,
+		speed: 28,
+		speedMost: 64,
+		// How much higher than a jump the vault goes.
+		vault: 1.15
+	},
+	jump: {
+		// After an edge, in which he can still jump.
+		coyote: 0.09,
+		// The share of gravity at the top while the thumb is held.
+		hangs: 0.58,
+		// His speed on at least.
+		least: 4.4,
+		// The most it turns him.
+		redirect: (25 * Math.PI) / 180,
+		// His speed up: a metre high, 0.63 s long.
+		rise: 6.3,
+		// What gravity grows to on the way up once the thumb is lifted.
+		shortens: 1.85
+	},
+	// How his weight answers: metres a second squared, and seconds late.
+	move: {
+		// Turned round while he is on his way.
+		against: 60,
+		// In the air, and at the top of a jump held long.
+		air: 26,
+		apex: 32,
+		// At the end of a move.
+		brakes: 9,
+		// After its step.
+		ends: 30,
+		endsLate: 0.05,
+		// How much all of this changes in a second, free and in a move.
+		jolt: 6000,
+		joltActing: 2600,
+		late: 0.018,
+		// In the step of a move.
+		lunges: 90,
+		lungesLate: 0.016,
+		pull: 90,
+		// While its legs run by themselves in a move.
+		roams: 60,
+		// Turned round with hardly any balance left.
+		tired: 60,
+		// While a blow is loaded.
+		winds: 22
+	},
+	// What a thumb asks for too early or too late: milliseconds, those of `late`, `parries`, `throws` and `wards` seconds.
+	press: {
+		// From one cut to the next in a row of three.
+		chain: 520,
+		// That a press is kept: into a cut, longer to defend, any, and to jump just before the ground.
+		cut: 180,
+		defends: 60,
+		keeps: 150,
+		landing: 100,
+		// What he pays for a cut that met nothing, for a dash when nobody struck, and for a loaded blow.
+		lateCut: 0.1,
+		lateDash: 0.15,
+		lateHeavy: 0.3,
+		// Until he can parry again.
+		parries: 0.145,
+		// After a cut, in which a dash slips.
+		slips: 150,
+		// In which a parry throws a blow back, and in which it bears one.
+		throws: 0.3,
+		wards: 3
+	},
+	run: {
+		// From the nearest enemy, from where on he runs freely.
+		alone: 4.5,
+		// Locked on somebody, sideways and back.
+		aside: 3.9,
+		back: 3.2,
+		// At the least of the thumb's way, and what half of it adds.
+		creep: 0.5,
+		creepMore: 2.4,
+		// What a while of running adds.
+		long: 1.8,
+		// At half of the thumb's way, and what all of it would add.
+		pace: 1.7,
+		paceMore: 6.2,
+		// That a lifted thumb does not end a sprint.
+		regrips: 0.24,
+		// Out of a sprint, and into it.
+		slows: 0.18,
+		speeds: 0.32,
+		sprint: 8.9,
+		// While he loads.
+		winds: 1.5
+	},
+	stagger: {
+		// Of an enemy, against one friend. What blows took of it counts up in `posture`; once all of it is gone it falls on a
+		// knee.
+		balance: 80,
+		// His own.
+		balanceOwn: 100,
+		// The share a blow still counts on one who bears it.
+		borne: 0.2,
+		// Without a blow, until the balance fills up again.
+		calm: 4,
+		// What a cut at a drawn arm takes of it.
+		cut: 14,
+		// The least life one loses who is down on its knee.
+		kneels: 27,
+		// Of an enemy, against one friend.
+		life: 68,
+		// Held so long, a light blow hurts him but does not throw him out of loading.
+		loads: 0.45,
+		// What a parry takes of the balance.
+		parry: 40,
+		// What fills up in a second: the share of an enemy's, and so much of his own.
+		recovers: 0.08,
+		// The strength of a blow that throws him off his feet.
+		throws: 5.2
+	},
+	// How long the picture stands for him when something meets.
+	stop: {
+		// A blow borne.
+		bears: 0.05,
+		crit: 0.12,
+		// The last moments, in which it ends.
+		ends: 0.016,
+		// Thrown off his feet by a door.
+		hurled: 0.04,
+		// His blade on what does not give.
+		knocks: 0.045,
+		// A blow he throws back.
+		parries: 0.1,
+		// His door on a wall.
+		rebounds: 0.065,
+		// How slowly it goes on meanwhile.
+		share: 0.02,
+		// His blade turned aside.
+		turned: 0.06,
+		// A great blow of his on a wall.
+		walls: 0.07
+	},
+	// A second.
+	turn: {
+		// In a move at most.
+		acting: 17,
+		// While he loads.
+		loading: 7.5,
+		most: 17,
+		// On the spot, in steps.
+		pivot: 5,
+		// A second more, and in a slow move.
+		push: 420,
+		pushSlow: 170,
+		// In a slow move, or a loaded blow on its way.
+		slow: 11,
+		// How soon he answers.
+		stiff: 26
+	}
+}
+
+export type Handling = typeof USUAL
+
+// The usual one but for what is its own: a new record for each kind, never shared.
+export function handlingOf(own: Partial<{readonly [Group in keyof Handling]: Partial<Handling[Group]>}> = {}) {
+	return {
+		aim: {...USUAL.aim, ...own.aim},
+		climb: {...USUAL.climb, ...own.climb},
+		dash: {...USUAL.dash, ...own.dash},
+		fall: {...USUAL.fall, ...own.fall},
+		hook: {...USUAL.hook, ...own.hook},
+		jump: {...USUAL.jump, ...own.jump},
+		move: {...USUAL.move, ...own.move},
+		press: {...USUAL.press, ...own.press},
+		run: {...USUAL.run, ...own.run},
+		stagger: {...USUAL.stagger, ...own.stagger},
+		stop: {...USUAL.stop, ...own.stop},
+		turn: {...USUAL.turn, ...own.turn}
+	} satisfies Handling
+}

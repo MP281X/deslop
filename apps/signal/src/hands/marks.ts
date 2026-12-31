@@ -18,11 +18,10 @@ import {letters, textWidth} from '#menu/glyphs.ts'
 import {Ink, WEIGHT} from '#menu/ink.ts'
 import {CORNER} from '#menu/plans.ts'
 import {hand} from '#menu/settings.ts'
-import {PAUSE} from '#rules/fighter.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-import {FRIENDS, Word} from '#rules/wire.ts'
+import {FRIENDS, HZ, Word} from '#rules/wire.ts'
 
 // Milliseconds a life is drawn on in.
 const DRAW = 100
@@ -367,7 +366,7 @@ class Bow {
 			})
 		}
 		if (this.left === 0) return
-		const share = 1 - this.left / PAUSE
+		const share = 1 - this.left / (me.feel.dash.pause * HZ)
 		const shakes = clamp(1 - (me.time - me.denied) / SHAKES)
 		const aside = scene.still ? 0 : 9 * shakes * Math.sin(shakes * 16)
 		const line = bowLine({x: look.at.x + aside, y: look.at.y}, look.long)

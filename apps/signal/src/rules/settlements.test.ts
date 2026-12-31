@@ -5,7 +5,7 @@ import {Array, Function, Number, Option} from 'effect'
 import {Country} from './country.ts'
 import {Game} from './game.ts'
 import {forRange} from './math.ts'
-import {KIT} from './sites.ts'
+import {structureOf} from './structures.ts'
 import {distanceToRoad, FIELD} from './watershed.ts'
 import {ActorInput, FRIENDS, RINGS, Word} from './wire.ts'
 
@@ -36,7 +36,7 @@ it('seats each course on a dry court, with a matching drawing and an open arch',
 			}
 			for (const item of field.features) {
 				const s = item.solid
-				assert.isTrue(s.name === 'anchor' || Array.some(KIT.literals, name => name === s.name))
+				assert.isTrue(Option.isSome(structureOf(s).drawn))
 				if (s.name === 'arcade') {
 					const mid = land.near(s.centre.x, s.centre.z, 0.05)
 					assert.isTrue(Array.every(mid, wall => wall.y0 >= s.y0 + 2.9))

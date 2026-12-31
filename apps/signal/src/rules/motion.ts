@@ -1,5 +1,5 @@
 // What a move wants of the body: a few poses at a few moments. How it gets there is the body's own affair.
-import {Array, Function, Number, Option, Predicate, Schema} from 'effect'
+import {Array, Function, Number, Option, Predicate, Record, Schema} from 'effect'
 
 import {exactSin} from './exact.ts'
 import type {Vec3} from './math.ts'
@@ -383,9 +383,11 @@ const STILL: Traits = {
 	wear: 0
 }
 
+// Fits a pose to a body that has learnt another's move, without duplicating its curves.
+export type Fit = (out: Pose, move: Motion, time: number) => void
+
 export type Motion = Traits & {
-	// Fit a shared track to this grip after sampling, without duplicating its curves.
-	readonly fit: (out: Pose, move: Motion, time: number) => void
+	readonly fit: Fit
 	readonly keys: Keys
 	readonly name: string
 	// Where the feet stand once the first of them has gone.
@@ -393,19 +395,38 @@ export type Motion = Traits & {
 	readonly stands: number
 }
 
-export type MotionOptions = Partial<Traits> & {readonly keys: KeyShapes; readonly stand?: readonly [Pair, Pair]}
+// A move as it is written: its poses, and whatever of it is unlike a move of which nothing is said.
+export type MoveOptions = Partial<Traits> & {
+	readonly fit?: Fit
+	readonly keys: KeyShapes
+	readonly stand?: readonly [Pair, Pair]
+}
 
-export function motion(name: string, shape: MotionOptions): Motion {
+function motion(name: string, move: MoveOptions) {
 	return {
 		...STILL,
-		...shape,
-		fit: Function.constVoid,
-		keys: new Keys(shape.keys, {even: shape.even ?? false}),
+		...move,
+		fit: move.fit ?? Function.constVoid,
+		keys: new Keys(move.keys, {even: move.even ?? false}),
 		name,
-		stand: Option.fromUndefinedOr(shape.stand),
-		stands: shape.steps?.[0]?.at ?? -Infinity
-	}
+		stand: Option.fromUndefinedOr(move.stand),
+		stands: move.steps?.[0]?.at ?? -Infinity
+	} satisfies Motion
 }
+
+// All a body can do. A move goes by the name it has here, and there is no other way to make one.
+export function moves<Name extends string>(written: Readonly<Record<Name, MoveOptions>>) {
+	return Record.map(written, (move, name) => motion(name, move))
+}
+
+// Of a body that does nothing.
+export const NOTHING = motion('', {
+	even: true,
+	keys: [
+		{blade: [0, 0, 0], chest: [0, 0, 0], grip: [0, 0, 0], hips: [0, 0, 0], look: [0, 0], place: [0, 0, 0], t: 0},
+		{t: 1}
+	]
+})
 
 // How much of a lunge is still to come.
 export function leftOf(motionNow: Motion, reach: number, time: number) {

@@ -82,7 +82,7 @@ export class Gate {
 	private rebound() {
 		this.chronicle.say('wall', this.me, {along: UP, at: this.door.held}).thing = 'door'
 		this.me.start('rebound', {from: this.me.act.name})
-		this.me.slow = 0.065
+		this.me.slow = this.me.feel.stop.rebounds
 	}
 
 	private swing(act: Act, others: readonly Fighter[]) {

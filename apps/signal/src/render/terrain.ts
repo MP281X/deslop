@@ -3,9 +3,11 @@ import {Array, Number} from 'effect'
 import type {Extent} from './bounds.ts'
 import {stageField} from './props.ts'
 
-import type {Country, Feature} from '#rules/country.ts'
+import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
+import {structureOf} from '#rules/structures.ts'
+import type {Feature} from '#rules/structures.ts'
 import {distanceToRoad, FIELD, PITCH, scatter} from '#rules/watershed.ts'
 
 // The words of one corner of a tile, in the order of `Plot` in the shader: where it is, its slope and what covers it, the
@@ -101,7 +103,7 @@ class Ground {
 		const field =
 			step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
 		this.country = country
-		this.decks = step === 1 ? Array.filter(field?.features ?? [], f => f.solid.name === 'causeway') : []
+		this.decks = step === 1 ? Array.filter(field?.features ?? [], f => structureOf(f.solid).tread === 'deck') : []
 		this.roads = field?.roads ?? []
 		this.step = step
 		this.x = x

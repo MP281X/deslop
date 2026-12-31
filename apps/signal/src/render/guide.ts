@@ -5,6 +5,7 @@ import type {Journey} from './engine.ts'
 
 import type {Country} from '#rules/country.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
+import {SETTLEMENTS} from '#rules/settlements.ts'
 import type {Site} from '#rules/watershed.ts'
 
 const NOWHERE = {key: -1, x: 0, y: 0, z: 0}
@@ -44,10 +45,10 @@ export class Guide {
 		this.dark.clear()
 		this.shrine.clear()
 		const survey = (site: Site) => {
-			const lit = site.kind !== 'shrine' || Array.contains(seals, site.key)
+			const lit = !SETTLEMENTS[site.kind].trial || Array.contains(seals, site.key)
 			const d = Math.hypot(site.x - x, site.z - z)
 			if (!lit) this.dark.offer(site, d)
-			if (site.kind === 'shrine' && d < 80) this.shrine.offer(site, d)
+			if (SETTLEMENTS[site.kind].trial && d < 80) this.shrine.offer(site, d)
 			if (d < 480) visit(site, d, {lit})
 		}
 		this.country.nearby(x, z, 520, survey)

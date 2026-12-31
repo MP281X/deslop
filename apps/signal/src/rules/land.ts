@@ -1,9 +1,9 @@
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
-import {Array, Number, Schema} from 'effect'
-import type {Option} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 // Shared collision and movement contract for server, browser and camera.
 import type {Country} from './country.ts'
+import type {Encounter} from './encounter.ts'
 import type {Vec3} from './math.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -51,19 +51,11 @@ export function gripOn(solid: Solid | Vec, out: Vec) {
 export type SurfaceKind = typeof SurfaceKind.Type
 export const SurfaceKind = Schema.Literals(['earth', 'sand', 'stone'])
 
-// A place for a fight, and which kind of enemy stands there.
-export type Encounter = {
-	readonly at: SpawnPoint
-	readonly kind: number
-	readonly radius: number
-	readonly sand: boolean
-	// Another stands there as soon as nobody sees the fallen one. Who does not stay leaves it empty for a while.
-	readonly stays: boolean
-}
 export type LandPlace = {readonly name: string; readonly spot: SpawnPoint}
 export type Land = {
 	readonly back: (at: Vec) => boolean
 	readonly country: Option.Option<Country>
+	// The ones placed by hand, each at the index of its key. The country has its own.
 	readonly encounters: readonly Encounter[]
 	// Exposed cliff/bridge wind factor from 0 (sheltered) to 1 (open ridge/bridge).
 	readonly exposure: (x: number, z: number, y: number) => number
@@ -89,4 +81,9 @@ export type Land = {
 	readonly water: (x: number, z: number) => number
 	// Deterministic wind gust intensity (0..1) on the shared weather clock.
 	readonly wind: (seconds: number) => number
+}
+
+// Whoever keeps the encounter with that key, wherever it was placed.
+export function encounterAt(land: Land, key: number) {
+	return key < land.encounters.length ? land.encounters[key] : Option.getOrUndefined(land.country)?.fight(key)
 }

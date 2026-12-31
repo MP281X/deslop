@@ -3,13 +3,12 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {Act} from './act.ts'
 import type {ActorView} from './actor.ts'
-import {HERO_KIND} from './body.ts'
 import {Chronicle} from './events.ts'
 import {exactExp, exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import type {Mark} from './frame.ts'
 import type {Friend} from './game.ts'
-import {HOOK_SPEED} from './hook.ts'
+import {HERO_KIND} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, f32, forRange, isFiniteNumber, larger, lerp, smaller, wrap} from './math.ts'
@@ -30,7 +29,7 @@ const MAX_BLEED = 0.014
 // Downward acceleration while airborne (matches body.ts).
 const GRAVITY = 17
 // Known peak speeds of root-motion moves whose displacement is not in velocity.
-const MOVE_SPEED = {dash: 21, hook: HOOK_SPEED} as const
+const DASH_SPEED = 21
 
 class Snapshot {
 	tick = -Infinity
@@ -168,8 +167,8 @@ function rulesSpeed(body: Fighter, options: {readonly towed: boolean}) {
 	const climb = body.alt <= 0 && Math.abs(body.ground.ride) >= 0.44 ? 0.4 + 1.3 * horiz : 0
 	const vy = larger(Math.abs(body.vy + body.ground.rise), climb)
 	const v = exactHypot(body.velocity.x, vy, body.velocity.z)
-	if (body.act.flies || options.towed) return larger(v, MOVE_SPEED.hook)
-	if (body.act.def.dash) return larger(v, MOVE_SPEED.dash)
+	if (body.act.flies || options.towed) return larger(v, body.feel.hook.speedMost)
+	if (body.act.def.dash) return larger(v, DASH_SPEED)
 	return v
 }
 

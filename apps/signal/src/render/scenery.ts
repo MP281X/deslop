@@ -10,7 +10,6 @@ import type {Engine, Journey} from './engine.ts'
 import {AIR, Environment, STEP} from './environment.ts'
 import {readGrove, uploadGrove} from './grove.ts'
 import hills from './highlands.wgsl?raw'
-import {KIND_WGSL} from './kinds.ts'
 import lagoon from './lagoon.wgsl?raw'
 import {Land} from './land.ts'
 import {Paper, buildPrint, drawSheet} from './paper.ts'
@@ -20,6 +19,7 @@ import {buildPrograms} from './programs.ts'
 import type {Programs} from './programs.ts'
 import {Shader} from './shader.ts'
 import sketchbook from './sketchbook.wgsl?raw'
+import {numbers} from './words.ts'
 
 import groveParcel from '#bin/grove.bin?url'
 import parcel from '#bin/lagoon.bin?url'
@@ -27,6 +27,7 @@ import sanctuary from '#bin/sanctuary.bin?url'
 import book from '#bin/sketchbook.bin?url'
 import stratus from '#bin/stratus.bin?url'
 import {readLagoon} from '#rules/lagoon.ts'
+import {KIND} from '#rules/structures.ts'
 import {loadParcel} from '#stretch/loader.ts'
 
 // Clouds of spray at the falls of the cove and around its lamps, then the pollen that is everywhere.
@@ -179,7 +180,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 	const shader = new Shader(
 		device,
 		'Signal landscape',
-		Array.join([commonWgsl, STEP.wgsl, AIR.wgsl, KIND_WGSL, lagoon, hills, sketchbook], '\n')
+		Array.join([commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), lagoon, hills, sketchbook], '\n')
 	)
 	const loaded = yield* Effect.all(
 		{

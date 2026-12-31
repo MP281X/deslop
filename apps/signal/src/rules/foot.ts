@@ -581,7 +581,7 @@ export class Foot {
 	}
 
 	private floatOn(dt: number) {
-		const up = clamp(this.body.vy / 6.3, -1, 1)
+		const up = clamp(this.body.vy / this.body.feel.jump.rise, -1, 1)
 		const low = 1 - smooth(this.body.alt, 0.1, 0.5) * (up > 0 ? 1 : 0.8)
 		const falls = up < 0 ? low : 0
 		const hind = this.body.lead === 1 ? this.index === 0 : this.index === 1
