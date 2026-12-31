@@ -86,6 +86,8 @@ export class Hit {
 export class Act {
 	// Who got out of it in time, a bit for each: that leaves its owner open.
 	readonly answered = new Slots()
+	// Where in it he was before this step.
+	before: number
 	boom = false
 	// When it arrives, for the sign before it.
 	contact: number
@@ -128,6 +130,7 @@ export class Act {
 		this.from = options.from ?? ''
 		this.reach = options.reach ?? 1
 		this.t = options.t ?? 0
+		this.before = this.t
 	}
 
 	// A cut of the hero's chain, or the one out of a jump.
@@ -252,7 +255,13 @@ export class Act {
 		return this.rate * smaller(1, (22 * (this.def.lunge.to - this.def.lunge.from)) / far)
 	}
 
+	// Once for every moment, however fast or slowly it goes.
+	passed(moment: number) {
+		return this.t > moment && this.before <= moment
+	}
+
 	pass(by: number, dt: number, longest: number) {
+		this.before = this.t
 		this.t += by
 		if (!this.loads || this.t <= this.def.hold) return
 		this.wound()
@@ -262,7 +271,7 @@ export class Act {
 
 	keep(tape: Tape) {
 		tape.keep(this, 'answered', 'boom', 'contact', 'dir', 'first', 'halt', 'held', 'hurled', 'hit', 'let', 'level')
-		tape.keep(this, 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
+		tape.keep(this, 'before', 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
 		// The same length for every move: whatever is kept after it has its place.
 		for (const nth of FOUR) (this.steps[nth] ?? NO_STEP).keep(tape)
 		tape.keep(this, 'struck', 't', 'told', 'wait', 'waited')

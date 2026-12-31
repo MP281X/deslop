@@ -190,7 +190,7 @@ export class CagedMind extends Mind<CagedWays> {
 		if (act.t >= act.def.roams[0]) this.me.act.rate = 1
 		if (act.t < this.ways.run.chosen) this.lead(act)
 		else if (!act.struck && act.t < this.ways.run.trails && act.waited < 0.5) this.runAfter(act)
-		if (act.t > 2 && act.t <= 2 + DT) this.again = this.dice.roll() < this.ways.again
+		if (act.passed(2)) this.again = this.dice.roll() < this.ways.again
 		if (!act.roams) return
 		this.me.want.put(exactSin(this.me.course) * act.reach, 0, exactCos(this.me.course) * act.reach)
 	}
@@ -239,8 +239,7 @@ export class CagedMind extends Mind<CagedWays> {
 	// His blow has met nothing, and is spent in this step.
 	private get missed() {
 		const blow: Act = this.me.foe.act
-		const after = blow.t - blow.def.bite[1]
-		return blow.def.power !== 0 && !blow.struck && after > 0 && after <= DT && this.me.foe.slow <= 0
+		return blow.def.power !== 0 && !blow.struck && blow.passed(blow.def.bite[1]) && this.me.foe.slow <= 0
 	}
 
 	private answers() {

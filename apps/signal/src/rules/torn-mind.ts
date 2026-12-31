@@ -237,7 +237,7 @@ export class TornMind extends Mind<TornWays> {
 		const off = this.range - this.ways.line.opens
 		if (act.t < till) this.heads(clamp((off - 0.5) * 5, -1.5, this.ways.drifts))
 		else if (act.t < act.def.touch) this.heads(clamp(off * 8, -2, 5.5))
-		if (act.t > 1.6 && act.t <= 1.6 + DT) this.lingers()
+		if (act.passed(1.6)) this.lingers()
 	}
 
 	// As a line it waits as long as it chose to, but not once a blade went through beside it.

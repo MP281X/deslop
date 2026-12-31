@@ -122,7 +122,7 @@ export class HalfMind extends Mind<HalfWays> {
 			this.me.act.reach = larger(act.reach, smaller(2.6, (act.reach * (this.range - this.ways.stamp)) / left))
 			this.me.act.dir = clamp(off, -1.1, 0.1)
 		}
-		if (act.t > 1.2 && act.t <= 1.2 + DT) this.again = this.dice.roll() < this.ways.again.chance
+		if (act.passed(1.2)) this.again = this.dice.roll() < this.ways.again.chance
 	}
 
 	// Its arm is out: it walks after him, and rakes whoever it holds, or who loads before it.
