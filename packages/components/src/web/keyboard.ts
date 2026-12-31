@@ -89,9 +89,12 @@ const returning = MutableRef.make(Option.none<(event: KeyboardEvent, key: Option
 function settleBack() {
 	const left = new URL(document.URL)
 	const origin = document.activeElement
+	const covered = document.querySelector('[data-open] > nav')?.checkVisibility({visibilityProperty: true}) === false
 	const action = {steps: Array.empty<KeyboardEvent>()}
 	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
 		if (Option.contains(key, stepRow) || event.key === 'Enter') {
+			// When detail covers the list, no later key belongs to a row until Escape.
+			if (covered && Option.exists(Array.last(action.steps), step => step.key === 'Enter')) return true
 			action.steps = Array.append(action.steps, event)
 		} else if (event.key === 'Escape') {
 			action.steps = Array.filter(action.steps, step => step.key !== 'Enter')

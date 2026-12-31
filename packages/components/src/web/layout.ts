@@ -54,7 +54,7 @@ export function scrollerOf(node: Element): Element {
 }
 
 export function sizeOf(node: HTMLElement) {
-	return `${node.clientWidth} ${node === document.documentElement ? 0 : node.clientHeight}`
+	return `${node.clientWidth} ${node.clientHeight}`
 }
 
 // Keep the same line across folds. A narrower page can run out of scroll: only a new scroll changes the remembered line.
@@ -81,7 +81,7 @@ export function keepReading(
 		if (Math.abs(node.scrollTop - place.left) >= 1) remember()
 	}
 	remember()
-	const resize = new ResizeObserver(() => {
+	function restore() {
 		if (node.clientWidth === 0 || sizeOf(node) === place.size) return
 		place.size = sizeOf(node)
 		// The browser repositions the document and rows itself. In a reader, let a wheel still moving finish.
@@ -93,14 +93,18 @@ export function keepReading(
 			node.scrollBy(0, offset() - place.under)
 		}
 		place.left = node.scrollTop
-	})
-	resize.observe(node)
+	}
+	const resize = new ResizeObserver(restore)
+	// The root's content can keep its height when the viewport gets taller and clamps scroll.
+	if (viewport === document) addEventListener('resize', restore)
+	else resize.observe(node)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
 	return {
 		remember,
 		settled: () => sizeOf(node) === place.size,
 		stop: () => {
 			resize.disconnect()
+			removeEventListener('resize', restore)
 			viewport.removeEventListener('scroll', scrolled)
 		}
 	}

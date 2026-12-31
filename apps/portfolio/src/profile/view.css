@@ -67,6 +67,7 @@ body,
 }
 .portfolio-shell main {
 	flex: 1;
+	overflow-anchor: none;
 	overflow-y: auto;
 	@media screen {
 		&.portfolio-page {
