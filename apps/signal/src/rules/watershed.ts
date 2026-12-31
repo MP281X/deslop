@@ -12,6 +12,7 @@ import {Vec} from './vector.ts'
 // Fields in a row of the country, so that a field's address is one number, exact in a double. 0 and 1 are left to the
 // encounters of a land made by hand.
 const ROWS = 67_108_864
+const NOWHERE: Knot = {bed: 0, fall: 0, grove: 0, i: 0, j: 0, snow: 0, water: 0}
 export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
@@ -345,6 +346,16 @@ export class Watershed {
 	private readonly shore: Shore
 	private readonly reaches: {readonly i: number; readonly j: number; readonly site: Option.Option<Falls>}[] = []
 	private readonly samples = Array.allocate<Knot>(131_072)
+	private readonly asked = {
+		beside: NOWHERE,
+		far: NOWHERE,
+		near: NOWHERE,
+		toBeside: 0.5,
+		toFar: 0.5,
+		toNear: 0.5,
+		x: Infinity,
+		z: Infinity
+	}
 	readonly biome: Biome
 	constructor(seed: number, shore: Shore, biome: Biome) {
 		this.biome = biome
@@ -447,7 +458,8 @@ export class Watershed {
 			}
 		)
 	}
-	read(x: number, z: number, field: keyof Knot) {
+	// Who asks for the bed of a place asks for its water next: the three corners round it are looked for once.
+	private find(x: number, z: number) {
 		const u = x / PITCH
 		const v = z / PITCH
 		const i = Math.floor(u)
@@ -456,10 +468,21 @@ export class Watershed {
 		const b = v - j
 		const r = Number.increment(i)
 		const t = Number.increment(j)
+		this.asked.x = x
+		this.asked.z = z
+		this.asked.near = this.node(i, j)
+		this.asked.far = this.node(r, t)
+		this.asked.beside = this.node(a > b ? r : i, a > b ? j : t)
+		this.asked.toNear = 1 - larger(a, b)
+		this.asked.toFar = smaller(a, b)
+		this.asked.toBeside = Math.abs(a - b)
+	}
+	read(x: number, z: number, field: keyof Knot) {
+		if (x !== this.asked.x || z !== this.asked.z) this.find(x, z)
 		return (
-			this.node(i, j)[field] * (1 - larger(a, b)) +
-			this.node(r, t)[field] * smaller(a, b) +
-			this.node(a > b ? r : i, a > b ? j : t)[field] * Math.abs(a - b)
+			this.asked.near[field] * this.asked.toNear +
+			this.asked.far[field] * this.asked.toFar +
+			this.asked.beside[field] * this.asked.toBeside
 		)
 	}
 }

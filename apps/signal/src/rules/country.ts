@@ -1,5 +1,5 @@
 // The infinite country: plans each field the first time somebody asks for it, and answers what is where.
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Encounter} from './encounter.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -73,6 +73,28 @@ export class Country {
 		const fresh = new Page({i, j}, around)
 		this.pages[at] = fresh
 		return fresh
+	}
+
+	private missing(shelves: typeof this.fields | typeof this.pages, i: number, j: number) {
+		return pipe(
+			AROUND,
+			Array.map(to => ({i: i + to[0], j: j + to[1]})),
+			Array.findFirst(at => {
+				const one = shelves[shelf(at.i, at.j)]
+				return one?.i !== at.i || one.j !== at.j
+			})
+		)
+	}
+
+	// One more piece of the country round somebody, long before he can touch it: a page and its nine fields at once cost
+	// more than a whole step has.
+	scout(x: number, z: number) {
+		Option.map(this.missing(this.pages, Math.floor(x / FIELD), Math.floor(z / FIELD)), at =>
+			Option.match(this.missing(this.fields, at.i, at.j), {
+				onNone: () => this.page(at.i, at.j),
+				onSome: next => this.field(next.i, next.j)
+			})
+		)
 	}
 
 	// The wire carries one byte. Absolute field residues (rather than
