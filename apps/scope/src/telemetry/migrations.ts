@@ -160,5 +160,119 @@ export const migrations = {
 		`
 		// The quarters Scope was there to hear in, including quiet ones.
 		yield* sql`CREATE TABLE heard (quarter INTEGER PRIMARY KEY NOT NULL) STRICT`
+	}),
+	'0024_failures_and_quarters': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		// What fails is kept beside the traces, small and in order, so no look at how the apps stand reads the traces themselves.
+		yield* sql`
+			CREATE TABLE steps (
+				id INTEGER PRIMARY KEY NOT NULL,
+				service TEXT NOT NULL,
+				runtime TEXT NOT NULL,
+				name TEXT NOT NULL,
+				step TEXT NOT NULL,
+				sender TEXT NOT NULL,
+				side TEXT NOT NULL,
+				UNIQUE (service, runtime, name, step, sender, side)
+			) STRICT
+		`
+		yield* sql`
+			CREATE TABLE failures (
+				trace INTEGER PRIMARY KEY NOT NULL,
+				step INTEGER NOT NULL,
+				start REAL NOT NULL,
+				build INTEGER NOT NULL,
+				version TEXT,
+				error TEXT
+			) STRICT
+		`
+		yield* sql`CREATE INDEX failures_by_step ON failures (step, start)`
+		yield* sql`CREATE INDEX failures_by_start ON failures (start, step)`
+		yield* sql`
+			CREATE TABLE passes (
+				step INTEGER NOT NULL,
+				trace INTEGER NOT NULL,
+				start REAL NOT NULL,
+				build INTEGER NOT NULL,
+				PRIMARY KEY (step, trace)
+			) STRICT, WITHOUT ROWID
+		`
+		yield* sql`CREATE INDEX passes_by_trace ON passes (trace)`
+		// Each operation's runs by quarter of an hour, and the quarters to count again.
+		yield* sql`
+			CREATE TABLE quarters (
+				quarter INTEGER NOT NULL,
+				app TEXT NOT NULL,
+				runtime TEXT NOT NULL,
+				name TEXT NOT NULL,
+				runs INTEGER NOT NULL,
+				passes INTEGER NOT NULL,
+				passed TEXT NOT NULL,
+				failed TEXT NOT NULL,
+				PRIMARY KEY (quarter, app, runtime, name)
+			) STRICT, WITHOUT ROWID
+		`
+		// How often each ran, read a week at a time, without how long each run took.
+		yield* sql`CREATE INDEX quarters_by_runs ON quarters (quarter, app, runs, passes)`
+		yield* sql`CREATE TABLE stale_quarters (quarter INTEGER PRIMARY KEY NOT NULL) STRICT`
+
+		// What was held open before its span said so: a listener at an app's tools, and the apps' line to Gateway.
+		yield* sql`
+			UPDATE traces SET waits = 1 WHERE NOT waits AND broken IS NULL AND (
+				name = 'GET /api/identify/changes'
+				OR id IN (SELECT trace FROM spans INDEXED BY spans_by_name WHERE name = 'subscriptions/listen')
+			)
+		`
+		yield* sql`
+			UPDATE spans SET kind = 1 WHERE kind = 0 AND (trace, span) IN (
+				SELECT id, root FROM traces WHERE waits AND name IN ('GET /api/identify/changes', 'POST /mcp')
+			)
+		`
+
+		// What the last week shows is carried over: its failures, and what passed since at the steps of a route that failed often enough to be told of.
+		const build = sql`CAST(iif(actor.version LIKE '0.1.%', substr(actor.version, 5), ifnull(actor.version, 0)) AS INTEGER)`
+		yield* sql`
+			CREATE TEMP TABLE carried AS
+			SELECT t.id AS trace, t.start, r.service, r.runtime, t.name, f.name AS step, actor.service AS sender,
+				actor.runtime AS side, ${build} AS build, actor.version, coalesce(f.error, f.exception) AS error
+			FROM traces t CROSS JOIN resources r ON r.id = t.resource
+			CROSS JOIN spans root ON root.trace = t.id AND root.span = t.root
+			CROSS JOIN spans f ON f.trace = t.id AND f.span = t.broken
+			CROSS JOIN resources actor ON actor.id = f.resource
+			WHERE t.broken IS NOT NULL AND t.start >= (unixepoch() - 8 * 86400) * 1000 AND t.rooted
+			AND root.identified AND root.duration IS NOT NULL AND f.identified AND t.name NOT LIKE '% (no route)'
+		`
+		yield* sql`
+			INSERT INTO steps (service, runtime, name, step, sender, side)
+			SELECT DISTINCT service, runtime, name, step, sender, side FROM carried
+		`
+		yield* sql`
+			INSERT INTO failures (trace, step, start, build, version, error)
+			SELECT trace, steps.id, start, build, version, error
+			FROM carried JOIN steps USING (service, runtime, name, step, sender, side)
+		`
+		yield* sql`DROP TABLE carried`
+		yield* sql`
+			INSERT INTO passes (step, trace, start, build)
+			SELECT failed.id, t.id, t.start, max(${build})
+			FROM (
+				SELECT * FROM (
+					SELECT steps.*, min(failures.start) AS since,
+						sum(count(*)) OVER (PARTITION BY service, runtime, name) AS times
+					FROM steps JOIN failures ON failures.step = steps.id GROUP BY steps.id
+				) WHERE times >= 3
+			) AS failed
+			CROSS JOIN spans p INDEXED BY spans_by_name ON p.name = failed.step AND p.start >= failed.since
+			CROSS JOIN traces t ON t.id = p.trace AND t.name = failed.name
+			CROSS JOIN resources r ON r.id = t.resource AND r.service = failed.service AND r.runtime = failed.runtime
+			CROSS JOIN resources actor ON actor.id = p.resource AND actor.service = failed.sender AND actor.runtime = failed.side
+			WHERE t.rooted AND p.identified AND p.duration IS NOT NULL
+			GROUP BY failed.id, t.id HAVING max(p.status = 0) AND NOT max(p.status = 1)
+		`
+		yield* sql`
+			INSERT INTO stale_quarters (quarter)
+			SELECT DISTINCT CAST(start / 900000 AS INTEGER) FROM traces
+			WHERE NOT waits AND start >= (unixepoch() - 9 * 86400) * 1000
+		`
 	})
 }

@@ -1,15 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Record, Schema, Struct, pipe} from 'effect'
-
-import {Wall} from '@deslop/components/wall'
+import {Array, DateTime, Duration, Option, Record, Struct, pipe} from 'effect'
 
 import {appsOf} from './apps.ts'
 
-import {AppName, CountedOperation, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
-import {Incident, RouteIncident} from '#telemetry/notifications.ts'
-import type {RangeFrame} from '#telemetry/range.ts'
-import type {HourUse} from '#telemetry/runs.ts'
+import {AppName, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
+import {Incident} from '#telemetry/incidents.ts'
+import type {Day, HourUse} from '#telemetry/quarters.ts'
 
 const SLOT = 20 * 60_000
 const NOW = DateTime.makeUnsafe(72 * SLOT)
@@ -25,19 +22,14 @@ function use(name: string, at: number, runs: number, times: number) {
 }
 
 // Stash after these runs.
-function stash(
-	uses: readonly HourUse[],
-	told: Partial<Parameters<typeof appsOf>[1]> = {},
-	runs: RangeFrame['counted'] = []
-) {
-	const frame = {
-		counted: runs,
-		cutoff: DateTime.makeUnsafe(0),
+function stash(uses: readonly HourUse[], incidents: readonly Incident[] = []) {
+	const day = {
+		from: DateTime.makeUnsafe(0),
 		uses,
 		usual: Record.fromIterableWith(uses, found => [OperationKey.id(found.key), Duration.millis(100)])
-	} satisfies RangeFrame
+	} satisfies Day
 	return pipe(
-		appsOf(frame, {incidents: [], routes: [], ...told}, NOW),
+		appsOf(day, incidents, NOW),
 		Array.findFirst(found => found.app === 'stash'),
 		Option.getOrThrow
 	)
@@ -49,23 +41,26 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 		chainEnd: DateTime.makeUnsafe(until * SLOT),
 		chainId: 0,
 		chainStart: DateTime.makeUnsafe(from * SLOT),
+		clean: 0,
 		error: Option.some('SQLITE_FULL: database or disk is full'),
 		failedAt: DateTime.makeUnsafe(until * SLOT),
-		failingSpan: Option.some('INSERT notes'),
+		failingSpan: 'INSERT notes',
 		failures: 3,
+		hourFailures: 0,
+		hourRuns: 0,
 		name: 'notes.capture',
+		needed: 3,
 		newest: true,
 		open: false,
 		runtime: 'server',
 		service: ServiceName.make('@deslop/stash-server'),
-		solved: false,
+		state: 'failing',
 		trace: Option.some(TraceId.make('00000000000000000000000000000001')),
+		updated: false,
 		version: Option.none(),
 		...more
 	})
 }
-
-const route = RouteIncident.make(Struct.assign(incident(69, 70, {open: true}), {hourFailures: 7, hourRuns: 9}))
 
 it('calls an app odd only when most of enough runs this last hour took far over their usual', () => {
 	const slow = stash([use('read', 12, 50, 1), use('read', 70, 30, 3)]).tile
@@ -82,7 +77,7 @@ it('calls an app odd only when most of enough runs this last hour took far over 
 })
 
 it('calls an app broken while a route keeps failing, with its cause and the hours since it began', () => {
-	const broken = stash([use('read', 70, 30, 1)], {incidents: [incident(69, 70, {open: true})], routes: [route]})
+	const broken = stash([use('read', 70, 30, 1)], [incident(69, 70, {hourFailures: 7, hourRuns: 9, open: true})])
 	assert.deepStrictEqual(Struct.pick(broken.tile, ['cause', 'figure', 'health', 'words']), {
 		cause: Option.some('Disk is full'),
 		figure: '7',
@@ -92,44 +87,28 @@ it('calls an app broken while a route keeps failing, with its cause and the hour
 	assert.deepStrictEqual([broken.tile.hours[22]?.health, broken.tile.hours[23]?.health], ['fine', 'broken'])
 })
 
-// What an app ran of one route over the whole day.
-function counted(app: string, name: string, count: number, runtime: OperationKey['runtime'] = 'server') {
-	return {
-		key: OperationKey.make({app: AppName.make(app), name, runtime}),
-		newestFailure: Option.none(),
-		operation: CountedOperation.make({
-			app: AppName.make(app),
-			count,
-			failures: 0,
-			name,
-			p50Ms: Duration.millis(100),
-			p95Ms: Duration.millis(100),
-			runtime,
-			totalMs: Duration.millis(100 * count),
-			usualMs: Option.none()
-		}),
-		slowest: {duration: 100, id: 1, start: 0}
-	}
-}
-
 it('draws the runs of each hour, names the busiest first and leaves out what every app runs', () => {
-	const tile = stash([use('read', 12, 20, 1), use('read', 36, 20, 1), use('read', 60, 40, 1)], {}, [
-		counted('stash', 'read', 80),
-		counted('trips', 'read', 5),
+	const tile = stash([
+		use('read', 12, 20, 1),
+		use('save', 36, 15, 1),
 		// Its page's and its server's are one route.
-		counted('stash', 'save', 15),
-		counted('stash', 'save', 5, 'web'),
-		...Array.map(['stash', 'trips', 'opm'], app => counted(app, 'GET /api/runtime', 900))
+		{...use('save', 36, 5, 1), key: OperationKey.make({app: AppName.make('stash'), name: 'save', runtime: 'web'})},
+		use('read', 60, 60, 1),
+		...Array.map(['stash', 'trips', 'opm'], app => ({
+			...use('GET /api/runtime', 48, 900, 1),
+			key: OperationKey.make({app: AppName.make(app), name: 'GET /api/runtime', runtime: 'server'})
+		}))
 	]).tile
 	assert.deepStrictEqual(
 		Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [[at, hour.much]] : [])),
 		[
-			[4, 1],
-			[12, 1],
-			[20, 2]
+			[4, 0.33],
+			[12, 0.33],
+			[16, 15],
+			[20, 1]
 		]
 	)
-	assert.deepStrictEqual(tile.counted, Option.some({label: 'Runs', peak: Option.some('40 an hour')}))
+	assert.deepStrictEqual(tile.counted, Option.some({label: 'Runs', peak: Option.some('900 an hour')}))
 	assert.deepStrictEqual(tile.figure, '1,000')
 	assert.deepStrictEqual(
 		Array.map(tile.parts, part => [part.name, part.share, part.value]),
@@ -166,11 +145,9 @@ it('draws few runs apart from none, and a slow hour as high as it was slow', () 
 	)
 })
 
-it('stays broken once a failure is over, with its cause, until a newer release solves it', () => {
-	const over = incident(60, 61, {failures: 5, solved: true})
-	const standing = stash([use('read', 70, 30, 1)], {
-		incidents: [incident(24, 25), incident(40, 41, {failures: 40}), over]
-	})
+it('stays broken once a failure is over, with its cause, while nothing says it is', () => {
+	const over = incident(60, 61, {failures: 5, state: 'solved'})
+	const standing = stash([use('read', 70, 30, 1)], [incident(24, 25), incident(40, 41, {failures: 40}), over])
 	assert.deepStrictEqual(Struct.pick(standing.tile, ['cause', 'figure', 'health', 'past', 'words']), {
 		cause: Option.some('Disk is full'),
 		figure: '43',
@@ -179,57 +156,33 @@ it('stays broken once a failure is over, with its cause, until a newer release s
 		words: 'failed 1 Jan'
 	})
 	assert.strictEqual(standing.tile.hours[23]?.health, 'fine')
-	assert.strictEqual(stash([use('read', 70, 30, 1)], {incidents: [over]}).tile.health, 'fine')
+	assert.strictEqual(stash([use('read', 70, 30, 1)], [over]).tile.health, 'fine')
+})
+
+it('counts what still has to pass once an update may have fixed it, under anything that still fails', () => {
+	const maybe = incident(60, 61, {clean: 1, state: 'unproven', updated: true})
+	const tile = stash([use('read', 70, 30, 3)], [maybe]).tile
+	assert.deepStrictEqual(Struct.pick(tile, ['brief', 'cause', 'figure', 'health', 'past', 'words']), {
+		brief: Option.some('Maybe fixed'),
+		cause: Option.some('Disk is full'),
+		figure: '1/3',
+		health: 'odd',
+		past: Option.some(DateTime.makeUnsafe(61 * SLOT)),
+		words: 'clean runs since the update'
+	})
+	assert.deepStrictEqual(stash([], [incident(60, 61, {state: 'unproven'})]).tile.brief, Option.some('Works again'))
+	assert.strictEqual(stash([], [maybe, incident(24, 25)]).tile.health, 'broken')
 })
 
 it('keeps the hours of a failure red once it is solved', () => {
-	const tile = stash([use('read', 70, 30, 1)], {
+	const tile = stash(
+		[use('read', 70, 30, 1)],
 		// Across the turn of an hour, with one failure on either side, then a later one within its own.
-		incidents: [incident(14.9, 15.1, {newest: false, solved: true}), incident(24.3, 24.5, {solved: true})]
-	}).tile
+		[incident(14.9, 15.1, {newest: false, state: 'solved'}), incident(24.3, 24.5, {state: 'solved'})]
+	).tile
 	assert.strictEqual(tile.health, 'fine')
 	assert.deepStrictEqual(
 		Array.flatMap(tile.hours, (hour, at) => (hour.health === 'broken' ? [at] : [])),
 		[4, 5, 8]
 	)
-})
-
-it('keeps idle walls equal across ticks within the same displayed minute', () => {
-	const frame = {
-		counted: [],
-		cutoff: DateTime.makeUnsafe(0),
-		uses: [use('read', 12, 20, 1)],
-		usual: {}
-	} satisfies RangeFrame
-	const sameWall = Schema.toEquivalence(Wall)
-	assert.isTrue(
-		sameWall(
-			Wall.make({tiles: Array.map(appsOf(frame, {incidents: [], routes: []}, NOW), Struct.get('tile'))}),
-			Wall.make({
-				tiles: Array.map(
-					appsOf(
-						{...frame, cutoff: DateTime.add(frame.cutoff, {seconds: 24})},
-						{incidents: [], routes: []},
-						DateTime.add(NOW, {seconds: 24})
-					),
-					Struct.get('tile')
-				)
-			})
-		)
-	)
-})
-
-it('labels the first and last slots from the same cutoff as their runs', () => {
-	const cutoff = DateTime.makeUnsafe(47 * 60_000)
-	const hours = pipe(
-		appsOf(
-			{counted: [], cutoff, uses: [use('read', 12, 20, 1)], usual: {}},
-			{incidents: [], routes: []},
-			DateTime.add(cutoff, {hours: 24})
-		),
-		Array.findFirst(found => found.app === 'stash'),
-		Option.getOrThrow
-	).tile.hours
-	assert.deepStrictEqual(hours[0]?.at, Option.some(cutoff))
-	assert.deepStrictEqual(hours[23]?.at, Option.some(DateTime.add(cutoff, {hours: 23})))
 })

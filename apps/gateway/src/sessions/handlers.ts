@@ -3,7 +3,7 @@ import {Effect, Stream} from 'effect'
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
-import {untilStop} from '@deslop/runtime/server/held-open'
+import {heldOpen} from '@deslop/runtime/server/held-open'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {ACTIVE_SESSIONS_PATH, CHANGES_PATH, SessionIds} from '@deslop/runtime/shared/auth'
 
@@ -40,13 +40,10 @@ export const sessionsHttp = layerHttp(
 							(yield* HttpServerRequest.HttpServerRequest).headers,
 							'Only this machine may follow access'
 						)
-						// A wait, not work: Scope leaves it out of speeds and alerts.
-						yield* Effect.annotateCurrentSpan('rpc.stream', true)
-						return HttpServerResponse.stream(
+						return yield* heldOpen(
 							sessions.changes(app).pipe(
 								Stream.map(line => `${line}\n`),
-								Stream.encodeText,
-								untilStop
+								Stream.encodeText
 							)
 						)
 					})

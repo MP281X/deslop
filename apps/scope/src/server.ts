@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Layer, Number, Struct} from 'effect'
+import {Array, DateTime, Effect, Function, Layer, Number, Struct} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 
@@ -50,7 +50,8 @@ runApp({
 						access: 'admin',
 						cooldown: '30 minutes',
 						every: '1 minute',
-						read: Effect.map(health.routes, scopeNotices)
+						read: Effect.zipWith(health.incidents, DateTime.now, scopeNotices),
+						when: health.turned
 					})
 				)
 			),
@@ -80,7 +81,7 @@ runApp({
 				},
 				handlers: Layer.mergeAll(healthToolHandlers, searchToolHandlers, traceAppHandlers),
 				instructions:
-					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does; list_operations has every route and show_trace opens one run by its trace id. measure_latency counts one step and how it ended, search_traces finds single requests and search_logs log lines, also those outside a trace. Counts are of what is kept: a round an app runs for itself and a handshake between apps are sent only when they changed something, warned, failed, or were slow or large, as is everything Scope’s server does.',
+					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does; list_operations has every route and show_trace opens one run by its trace id. measure_latency counts one step and how it ended, search_traces finds single requests and search_logs log lines, also those outside a trace. Counts are of what is kept: a round an app runs for itself and a handshake between apps are sent only when they changed something, warned, failed, or were slow or large, as is everything Scope’s server does; a route that failed keeps every run until it is shown solved.',
 				toolkit
 			})
 		),

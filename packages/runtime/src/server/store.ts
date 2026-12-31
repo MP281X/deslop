@@ -1,9 +1,9 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Array, Config, Effect, FileSystem, Layer, Option, Path, Tuple} from 'effect'
+import {Array, Config, Effect, FileSystem, Layer, Option, Path, Schema, Tuple, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
@@ -38,7 +38,34 @@ export const dataDirectory = Effect.gen(function* () {
 	return directory
 })
 
-// WAL commits need no sync of their own to survive a crash of the app. The file keeps its freed pages and fills them again, so what is deleted, such as a key or a ticket, is overwritten there at the next checkpoint, but not in a search index: `FAST` leaves most of it readable. The planner's statistics stay current every hour.
+// What the planner knows of the indexes, renewed where SQLite says it is out of date, one index at a time. One known to be large stays known as that: SQLite would walk every index of its table in one go, which held an app up for fourteen seconds and more, to learn that it is still large.
+export const renewStatistics = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient
+	// Only makes the table the statistics are in.
+	yield* sql`ANALYZE sqlite_schema`
+	const due = yield* SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({optimize: Schema.String}),
+		// The usual checks, but it says what it would run.
+		execute: () => sql`PRAGMA optimize(65535)`
+	})()
+	const small = yield* SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({name: Schema.String, table: Schema.String}),
+		execute: () => sql`SELECT name, tbl_name AS "table" FROM sqlite_schema WHERE type = 'index'
+			AND name NOT IN (SELECT idx FROM sqlite_stat1 WHERE idx IS NOT NULL AND CAST(stat AS INTEGER) >= 100000)`
+	})()
+	yield* pipe(
+		small,
+		Array.filter(index => Array.some(due, step => step.optimize === `ANALYZE "main"."${index.table}"`)),
+		Effect.forEach(index => Effect.andThen(Effect.yieldNow, sql`ANALYZE ${sql(index.name)}`), {
+			concurrency: 1,
+			discard: true
+		})
+	)
+})
+
+// WAL commits need no sync of their own to survive a crash of the app. The file keeps its freed pages and fills them again, so what is deleted, such as a key or a ticket, is overwritten there at the next checkpoint, but not in a search index: `FAST` leaves most of it readable. The planner’s statistics stay current every hour.
 const tuned = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -48,7 +75,7 @@ const tuned = Layer.effectDiscard(
 		yield* everySoOften(
 			'Store.maintain',
 			{every: '1 hour', failed: 'The database’s statistics could not be renewed'},
-			Effect.as(sql`PRAGMA optimize`, false)
+			Effect.as(renewStatistics, false)
 		).pipe(Effect.delay('1 hour'), Effect.forkScoped)
 	})
 )

@@ -1,13 +1,22 @@
 import {Context, Deferred, Effect, Function, Layer, Stream} from 'effect'
 
+import {HttpServerResponse} from 'effect/http'
+
 // Resolves as the server begins to stop, before it waits for the answers still being written.
 const Stopping = Context.Reference<Effect.Effect<void>>('@deslop/runtime/server/held-open/Stopping', {
 	defaultValue: Function.constant(Effect.never)
 })
 
-// Ends an answer left open for whatever happens next as the server stops, which otherwise waits for a listener that never leaves.
-export function untilStop<A, E, R>(answer: Stream.Stream<A, E, R>) {
-	return Stream.interruptWhen(answer, Effect.flatten(Stopping))
+// The one way a request is answered with a line left open for whatever happens next. Its span says it waits rather than works, or Scope reads the hours it stays open as one slow run; and it ends as the server stops, which otherwise waits for a listener that never leaves.
+export function heldOpen<E>(
+	answer: Stream.Stream<Uint8Array, E>,
+	options: {readonly contentType?: string | undefined} = {}
+) {
+	return Effect.as(
+		Effect.annotateCurrentSpan('rpc.stream', true),
+		// oxlint-disable-next-line no-restricted-properties -- This is heldOpen.
+		HttpServerResponse.stream(Stream.interruptWhen(answer, Effect.flatten(Stopping)), options)
+	)
 }
 
 // Built after the server, so it is the first to close.

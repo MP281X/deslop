@@ -4,6 +4,7 @@ import type {SqlClient, SqlConnection, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {APP_NAMES} from '@deslop/components/apps'
+import {QUARTER_MS} from '@deslop/components/squares'
 
 import {
 	ArrivingLog,
@@ -11,7 +12,10 @@ import {
 	RowIds,
 	Span,
 	SpanLink,
+	StaleQuarter,
+	StoredFailure,
 	StoredLog,
+	StoredPass,
 	StoredResource,
 	StoredSpan,
 	StoredSpanLink,
@@ -27,7 +31,7 @@ export const REMOVED_SPANS = 512
 
 const TraceChange = Schema.Struct({trace: Schema.Int})
 
-function encodeIds(rows: readonly number[]) {
+export function encodeIds(rows: readonly number[]) {
 	return Schema.encodeEffect(RowIds)(rows)
 }
 
@@ -53,8 +57,15 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			ELSE 0
 		END`
 	}
-	// Batch upsert the export, then refresh only its traces through indexed boundary, root and failure lookups.
-	const saveExport = SqlSchema.void({
+	// The quarters of an hour the runs among these traces are in are counted again.
+	function markQuarters(ids: string) {
+		return sql`
+			INSERT INTO ${sql(StaleQuarter.table)} (quarter) SELECT DISTINCT CAST(start / ${QUARTER_MS} AS INTEGER) FROM traces
+			WHERE id IN (SELECT value FROM json_each(${ids})) AND NOT waits ON CONFLICT DO NOTHING
+		`
+	}
+	// Batch upsert the export, then refresh only its traces through indexed boundary, root and failure lookups; answers them.
+	const saveExport = SqlSchema.findAll({
 		Request: Schema.fromJsonString(
 			Schema.Struct({
 				identified: Schema.Boolean,
@@ -63,6 +74,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				spans: Schema.Array(Span)
 			})
 		),
+		Result: TraceChange,
 		execute: Effect.fnUntraced(function* (batch) {
 			yield* saveResources(batch, '$.spans')
 			yield* sql`
@@ -133,6 +145,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			)
 			if (Array.isReadonlyArrayNonEmpty(changed)) {
 				const ids = yield* encodeIds(pipe(changed, Array.map(Struct.get('trace')), Array.dedupe))
+				// Those they were in, and below those they are in now.
+				yield* markQuarters(ids)
 				// A waiting trace's root counts as a stream; until it is judged again below, each span is its own kind.
 				yield* sql`
 						UPDATE spans SET kind = ${kindOf(sql`attributes`, sql`name`)}
@@ -188,6 +202,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						UPDATE spans SET kind = 1 WHERE kind = 0
 						AND (trace, span) IN (SELECT id, root FROM traces WHERE waits AND id IN (SELECT value FROM json_each(${ids})))
 					`
+				yield* markQuarters(ids)
 			}
 			// An accepted span's links replace those it had.
 			yield* sql`
@@ -209,6 +224,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					WHERE (${batch} ->> 'identified' OR NOT spans.identified)
 					ON CONFLICT DO NOTHING
 				`
+			return changed
 		})
 	})
 	const saveLogs = SqlSchema.void({
@@ -300,6 +316,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
 			yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`
 			yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
+			yield* sql`DELETE FROM ${sql(StoredFailure.table)} WHERE trace IN ${victims}`
+			yield* sql`DELETE FROM ${sql(StoredPass.table)} WHERE trace IN ${victims}`
 			const logs = yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims} RETURNING resource`
 			const traces = yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims} RETURNING resource`
 			yield* dropSpans()

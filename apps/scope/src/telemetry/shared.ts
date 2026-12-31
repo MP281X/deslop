@@ -12,9 +12,13 @@ const CAUSES = [
 		/certificate[_ ]verify[_ ]failed|ssl certificate (?:problem|error)|unable to get local issuer|self.signed certificate|curl:?\s*\(60\)/iu,
 		'SSL certificate verification failed'
 	],
-	[/timed out|Timeout(?:Exception|Error)|ETIMEDOUT|deadline exceeded|curl:?\s*\(28\)/iu, 'Connection timed out'],
+	[
+		/timed out|Timeout(?:Exception|Error)|ETIMEDOUT|deadline exceeded|timeout waiting|curl:?\s*\(28\)/iu,
+		'Connection timed out'
+	],
 	[/ECONNREFUSED|connection refused/iu, 'Connection refused'],
 	[/ECONNRESET|connection reset/iu, 'Connection reset'],
+	[/Socket(?:Read|Close|Write)Error/u, 'Connection closed'],
 	[/ENOTFOUND|EAI_AGAIN|could not resolve host|curl:?\s*\(6\)/iu, 'Host not found'],
 	[/SQLITE_(?:BUSY|LOCKED)|database is locked/iu, 'Database is locked'],
 	[/SQLITE_CONSTRAINT|constraint failed/iu, 'Database constraint failed'],
@@ -22,7 +26,10 @@ const CAUSES = [
 	[/SQLITE_CANTOPEN/iu, 'Cannot open database'],
 	[/SQLITE_FULL|ENOSPC/iu, 'Disk is full'],
 	[/ENOENT/iu, 'File not found'],
-	[/EACCES|EPERM/iu, 'Permission denied']
+	[/EACCES|EPERM/iu, 'Permission denied'],
+	[/^Missing key$|^Expected .+, (?:actual|got) /u, 'Data in an unexpected shape'],
+	[/^Tool call returned an error result/u, 'Tool call failed'],
+	[/^Unknown: ChildProcess\./u, 'A program could not run']
 ] as const
 
 // Minimum passing baseline samples required to establish a reliable usual duration.
@@ -183,7 +190,7 @@ export function failureSummary(raw: string) {
 	const status = Option.getOrUndefined(
 		String.match(
 			message,
-			/(?:\bHTTP(?:\/\d(?:\.\d)?| Error)?\s+|StatusCode error \(|returned error: |^(?=[45]\d\d$))(?<code>[45]\d\d)\b/iu
+			/(?:\bHTTP(?:\/\d(?:\.\d)?| Error)?\s+|(?:StatusCode error|ResponseError) \(|returned error: |^(?=[45]\d\d$))(?<code>[45]\d\d)\b/iu
 		)
 	)?.groups?.['code']
 	return pipe(

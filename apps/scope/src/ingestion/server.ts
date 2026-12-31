@@ -21,8 +21,9 @@ import type {LogsWire, TracesWire} from './contract.ts'
 import {logsOf, spansOf} from './otlp.ts'
 import {sample} from './sampling.ts'
 import type {Step, Trace} from './sampling.ts'
-import {ingestionStore} from './storage.ts'
+import {encodeIds, ingestionStore} from './storage.ts'
 
+import type {Watched} from '#telemetry/incidents.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest traces go first.
@@ -34,6 +35,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const store = ingestionStore(sql)
+		const telemetry = yield* Telemetry
 		const window = yield* SynchronizedRef.make<readonly Trace[]>([])
 
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
@@ -72,20 +74,25 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			}).pipe(Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
 		).pipe(Effect.delay('30 seconds'), Effect.forkScoped)
 
-		const save = Effect.fnUntraced(function* (saved: readonly Step[], receivedAt: DateTime.Utc) {
+		// Whether anything of it failed.
+		const save = Effect.fnUntraced(function* (saved: readonly Step[], watched: Watched, receivedAt: DateTime.Utc) {
 			const groups = Array.groupBy(saved, Struct.get('origin'))
+			const seen = {failed: false}
 			for (const origin of Origin.literals) {
 				const group = groups[origin]
 				if (Predicate.isNotUndefined(group)) {
-					yield* store.saveExport({
+					const changed = yield* store.saveExport({
 						identified: origin !== 'anonymous',
 						links: Array.flatMap(group, Struct.get('links')),
 						receivedAt,
 						spans: Array.map(group, Struct.get('span'))
 					})
+					const ids = yield* encodeIds(Array.dedupe(Array.map(changed, Struct.get('trace'))))
+					seen.failed = (yield* telemetry.judge(ids, watched.steps)) || seen.failed
 				}
 			}
 			yield* boundSize
+			return seen.failed
 		}, sql.withTransaction)
 
 		const accept = Effect.fnUntraced(function* (
@@ -95,8 +102,14 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			receivedAt: DateTime.Utc
 		) {
 			const stored = yield* store.kept(Array.dedupe(Array.map(records, record => record.span.traceId)))
-			const result = sample(previous, records, origin, HashSet.fromIterable(Array.map(stored, Struct.get('id'))))
-			if (Array.isReadonlyArrayNonEmpty(result.saved)) yield* save(result.saved, receivedAt)
+			const watched = yield* telemetry.watched
+			const result = sample(previous, records, origin, {
+				stored: HashSet.fromIterable(Array.map(stored, Struct.get('id'))),
+				watched: watched.routes
+			})
+			if (Array.isReadonlyArrayNonEmpty(result.saved) && (yield* save(result.saved, watched, receivedAt))) {
+				yield* telemetry.failing
+			}
 			return result.next
 		})
 
@@ -118,5 +131,5 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		}
 	})
 }) {
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), Telemetry.migrations)
+	static readonly layer = Layer.effect(this, this.make)
 }

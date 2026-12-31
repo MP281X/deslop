@@ -1,12 +1,22 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
+import {Array, DateTime, HashSet, Option, Schema, String, Struct} from 'effect'
 
 import {LogsWire, TracesWire} from './contract.ts'
+import type {Origin} from './contract.ts'
 import {logsOf, spansOf as recordsOf} from './otlp.ts'
-import {sample} from './sampling.ts'
+import {sample as sampled} from './sampling.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
+
+function sample(
+	previous: Parameters<typeof sampled>[0],
+	records: Parameters<typeof sampled>[1],
+	origin: Origin,
+	watched = HashSet.empty<string>()
+) {
+	return sampled(previous, records, origin, {stored: HashSet.empty(), watched})
+}
 
 function spansOf(...args: Parameters<typeof recordsOf>) {
 	return Array.map(recordsOf(...args), Struct.get('span'))
@@ -212,5 +222,21 @@ it('separates server decisions from the screen and follows a round across servic
 	assert.deepStrictEqual(
 		Array.map(sample([], [...server, ...screen], 'identified').saved, step => step.span.service),
 		['scope-client']
+	)
+})
+
+it('keeps every run of a route that failed, however quiet, and no other', () => {
+	const round = {attributes: [{key: 'server.round', value: {boolValue: true}}]}
+	const records = recordsOf(
+		exported('stash-server', [
+			span({...round, name: 'Notes.sync'}),
+			span({...round, name: 'Notes.clean', traceId: 'abcdef1234567890abcdef1234567890'})
+		]),
+		RECEIVED
+	)
+	const watched = HashSet.make('stash-server:unknown:Notes.sync')
+	assert.deepStrictEqual(
+		Array.map(sample([], records, 'identified', watched).saved, step => step.span.name),
+		['Notes.sync']
 	)
 })

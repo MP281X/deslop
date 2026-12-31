@@ -5,7 +5,7 @@ import type {Tool, Toolkit} from 'effect/ai'
 import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {httpAuth} from '#server/auth.ts'
-import {untilStop} from '#server/held-open.ts'
+import {heldOpen} from '#server/held-open.ts'
 import {McpFragment, VIEW_META, ViewOf, ViewTitle, viewPage} from '#server/mcp-app.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
@@ -33,12 +33,11 @@ const McpStream = HttpRouter.middleware()(app =>
 			? Effect.option(HttpServerRequest.schemaBodyJson(Schema.Struct({method: Schema.String})))
 			: Effect.succeedNone
 		if (Option.exists(asked, call => call.method === 'subscriptions/listen')) {
-			yield* Effect.annotateCurrentSpan('rpc.stream', true)
 			const response = yield* app
 			if (!(response.body instanceof HttpBody.Stream)) return response
 			return HttpServerResponse.setBody(
 				response,
-				HttpBody.stream(untilStop(response.body.stream), response.body.contentType)
+				(yield* heldOpen(response.body.stream, {contentType: response.body.contentType})).body
 			)
 		}
 		return yield* app

@@ -1,7 +1,7 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Layer, Number, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Layer, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -9,11 +9,13 @@ import {TestClock} from 'effect/testing'
 import type {Range} from '@deslop/components/range'
 
 import {SpanId, SpanLocator, TraceId} from './contract.ts'
-import {readIncidents, scopeNotices} from './notifications.ts'
+import {scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
 
 import {LogsWire, TracesWire} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
+
+const MINUTE = 60_000
 
 // Each test builds its own database, so no case sees another's rows or clock.
 const database = Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)
@@ -242,16 +244,19 @@ function slowFailures(minute: number, offset: number) {
 	return Schema.decodeUnknownEffect(TracesWire)({resourceSpans: [exported(spans)]})
 }
 
+const incidents = Telemetry.use(Struct.get('incidents'))
+
+const notices = Effect.zipWith(incidents, DateTime.now, scopeNotices)
+
 // What each route's notices say, by id, level and title.
-const noticesNow = pipe(
-	readIncidents,
-	Effect.map(found => scopeNotices(found.routes)),
-	Effect.map(notices => Array.map(notices, notice => [notice.id, notice.level, notice.title, notice.replaces]))
+const noticesNow = Effect.map(
+	notices,
+	Array.map(notice => [notice.id, notice.level, notice.title, notice.replaces])
 )
 
 it.layer(layer)(test =>
 	test.effect(
-		'opens a failing route on three failures across two minutes, keeps it open while the chain does, recovers it after ten quiet minutes and lets a later lone minute start afresh',
+		'opens a failing route on three failures half a minute apart, keeps it open while the chain does, recovers it after ten quiet minutes and lets a later lone minute start afresh',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const failing = 'failing:@deslop/stash-server:unknown:Read:0'
@@ -263,8 +268,7 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', false]])
 			yield* ingestion.ingestTraces(yield* slowFailures(2, 30), 'identified')
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', false]])
-			const [route] = (yield* readIncidents).routes
-			const [notice] = scopeNotices(Predicate.isUndefined(route) ? [] : [route])
+			const [notice] = yield* notices
 			// It opens the tile of its app.
 			assert.strictEqual(notice?.body, '9 of 9 runs of Read failed this hour')
 			assert.deepStrictEqual(notice?.path, Option.some('/?tile=stash'))
@@ -323,10 +327,8 @@ it.layer(layer)(test =>
 				Array.flatMap([2, 10, 20], at => [at * hour - 60_000, at * hour - 30_000, at * hour + 30_000])
 			)
 			yield* failuresAt('Burst', [20 * hour, 20 * hour + 10_000, 20 * hour + 20_000])
-			const read = yield* readIncidents
-			assert.deepStrictEqual(read.routes, [])
 			assert.deepStrictEqual(
-				Array.map(read.incidents, found => [
+				Array.map(yield* incidents, found => [
 					found.name,
 					DateTime.toEpochMillis(found.chainStart),
 					DateTime.toEpochMillis(found.chainEnd),
@@ -349,13 +351,10 @@ const stepsRun = Effect.fnUntraced(function* (
 	starts: readonly number[],
 	step: {
 		readonly denied?: boolean
-		readonly dropped?: boolean
 		readonly failed: boolean
 		readonly name: string
 		readonly root?: string
 		readonly runtime?: string
-		// Another step beside it, which ends the same and comes first.
-		readonly sibling?: string
 		readonly unknown?: boolean
 	}
 ) {
@@ -365,24 +364,14 @@ const stepsRun = Effect.fnUntraced(function* (
 		status: {code: step.failed ? 2 : 0},
 		traceId: String.padStart(`${start}`, 32, '0')
 	}))
-	const roots = Array.map(runs, run => ({
+	const roots = Array.map(runs, run => ({...run, name: 'GET /*', spanId: '1111111111111111'}))
+	const children = Array.map(runs, run => ({
 		...run,
-		attributes: step.dropped === true ? [{key: 'quiet.dropped', value: {boolValue: true}}] : [],
-		name: 'GET /*',
-		spanId: '1111111111111111'
+		attributes: step.denied === true ? [{key: 'http.response.status_code', value: {intValue: 401}}] : [],
+		name: step.name,
+		parentSpanId: '1111111111111111',
+		spanId: '2222222222222222'
 	}))
-	const children = Array.flatMap(runs, run => {
-		const child = {...run, parentSpanId: '1111111111111111'}
-		return [
-			...Array.map(Array.fromNullishOr(step.sibling), name => ({...child, name, spanId: '3333333333333333'})),
-			{
-				...child,
-				attributes: step.denied === true ? [{key: 'http.response.status_code', value: {intValue: 401}}] : [],
-				name: step.name,
-				spanId: '2222222222222222'
-			}
-		]
-	})
 	yield* (yield* Ingestion).ingestTraces(
 		yield* Schema.decodeUnknownEffect(TracesWire)({
 			resourceSpans: [
@@ -394,79 +383,69 @@ const stepsRun = Effect.fnUntraced(function* (
 	)
 })
 
+const states = Effect.map(incidents, Array.map(Struct.pick(['clean', 'needed', 'state'])))
+
 it.layer(layer)(test =>
 	test.effect(
-		'solves an incident only by a release newer than the one it failed in, which ran the same step without failing',
+		'solves an incident only by enough clean runs of the same step in a newer release than any it failed in',
 		Effect.fnUntraced(function* () {
-			const minute = 60_000
-			const solved = Effect.map(readIncidents, read =>
-				Array.map(read.incidents, Struct.pick(['failures', 'failingSpan', 'solved']))
-			)
-			yield* TestClock.setTime(600 * minute)
-			yield* stepsRun('0.1.1', [minute], {failed: false, name: 'Pages.read'})
-			yield* stepsRun('0.1.2', [10 * minute, 11 * minute, 12 * minute], {failed: true, name: 'Pages.read'})
-			const standing = {failingSpan: Option.some('Pages.read'), failures: 3, solved: false}
-			assert.deepStrictEqual(yield* solved, [standing])
-			assert.deepStrictEqual((yield* readIncidents).incidents[0]?.version, Option.some('0.1.2'))
-			yield* stepsRun('0.1.10', [50 * minute], {failed: false, name: 'Pages.read', root: '@deslop/trips-server'})
-			yield* stepsRun('0.1.10', [55 * minute], {failed: false, name: 'Pages.read', runtime: 'web'})
-			// The same release again, an older one first heard of now, another step, a refusal, somebody nobody knows, and a failure.
-			yield* stepsRun('0.1.2', [60 * minute], {failed: false, name: 'Pages.read'})
-			yield* stepsRun('0.1.0', [70 * minute], {failed: false, name: 'Pages.read'})
-			yield* stepsRun('0.1.10', [80 * minute], {failed: false, name: 'Pages.list'})
-			yield* stepsRun('0.1.10', [85 * minute], {denied: true, failed: true, name: 'Pages.read'})
-			yield* stepsRun('0.1.10', [90 * minute], {failed: false, name: 'Pages.read', unknown: true})
-			yield* stepsRun('0.1.10', [100 * minute], {failed: true, name: 'Pages.read'})
-			assert.deepStrictEqual(yield* solved, [standing])
-			yield* stepsRun('0.1.10', [110 * minute], {failed: false, name: 'Pages.read'})
-			assert.deepStrictEqual(yield* solved, [{...standing, solved: true}])
+			yield* TestClock.setTime(600 * MINUTE)
+			yield* stepsRun('0.1.1', [MINUTE], {failed: false, name: 'Pages.read'})
+			yield* stepsRun('0.1.2', [10 * MINUTE, 11 * MINUTE, 12 * MINUTE], {failed: true, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 3, state: 'failing'}])
+			assert.deepStrictEqual((yield* incidents)[0]?.version, Option.some('0.1.2'))
+			// An older release first heard of now, another step, another app’s route, and the same from its page.
+			yield* stepsRun('0.1.0', [50 * MINUTE], {failed: false, name: 'Pages.list'})
+			yield* stepsRun('0.1.0', [55 * MINUTE], {failed: false, name: 'Pages.read', root: '@deslop/trips-server'})
+			yield* stepsRun('0.1.0', [60 * MINUTE], {failed: false, name: 'Pages.read', runtime: 'web'})
+			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 3, state: 'failing'}])
+			// The release it failed in runs clean: it works again, which proves nothing.
+			yield* stepsRun('0.1.2', [70 * MINUTE, 71 * MINUTE, 72 * MINUTE], {failed: false, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 3, state: 'unproven'}])
+			// A newer one counts, but not what it refused, failed or nobody knows who sent.
+			yield* stepsRun('0.1.10', [80 * MINUTE, 81 * MINUTE], {failed: false, name: 'Pages.read'})
+			yield* stepsRun('0.1.10', [85 * MINUTE], {denied: true, failed: true, name: 'Pages.read'})
+			yield* stepsRun('0.1.10', [90 * MINUTE], {failed: false, name: 'Pages.read', unknown: true})
+			assert.deepStrictEqual(yield* states, [{clean: 2, needed: 3, state: 'unproven'}])
+			yield* stepsRun('0.1.10', [110 * MINUTE], {failed: false, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 3, needed: 3, state: 'solved'}])
 		})
 	)
 )
 
 it.layer(layer)(test =>
 	test.effect(
-		'solves an incident where successes are dropped once a newer release ran for a day without failing there, and no other',
+		'may be fixed as soon as a newer release runs, and fails again as soon as that one does',
 		Effect.fnUntraced(function* () {
-			const hour = 60 * 60_000
-			const minute = 60_000
-			const solved = Effect.map(readIncidents, read => Array.map(read.incidents, Struct.get('solved')))
-			yield* TestClock.setTime(100 * hour)
-			yield* stepsRun('0.1.2', [hour, hour + minute, hour + 2 * minute], {failed: true, name: 'Pages.read'})
-			yield* stepsRun('0.1.10', [2 * hour, 27 * hour], {failed: false, name: 'Pages.list'})
-			assert.deepStrictEqual(yield* solved, [false])
-			// The day starts over at a failure there, also one another step failed before.
-			yield* stepsRun('0.1.10', [28 * hour], {dropped: true, failed: true, name: 'Pages.read', sibling: 'Pages.list'})
-			yield* stepsRun('0.1.10', [29 * hour, 52 * hour], {failed: false, name: 'Pages.list'})
-			// Neither the release it failed in nor somebody nobody knows makes the day whole.
-			yield* stepsRun('0.1.2', [54 * hour], {failed: false, name: 'Pages.list'})
-			yield* stepsRun('0.1.10', [55 * hour], {failed: false, name: 'Pages.list', unknown: true})
-			assert.deepStrictEqual(yield* solved, [false])
-			// Another step failing there does not hold it back.
-			yield* stepsRun('0.1.10', [53 * hour], {failed: true, name: 'Pages.list'})
-			assert.deepStrictEqual(yield* solved, [true])
+			yield* TestClock.setTime(20 * MINUTE)
+			yield* stepsRun('0.1.2', [16 * MINUTE, 17 * MINUTE], {failed: true, name: 'Pages.read'})
+			// Three of these five runs fail, so it takes three times five by three clean ones.
+			yield* stepsRun('0.1.2', [16.5 * MINUTE, 17.5 * MINUTE], {failed: false, name: 'Pages.read'})
+			yield* stepsRun('0.1.2', [18 * MINUTE], {failed: true, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 5, state: 'failing'}])
+			yield* stepsRun('0.1.3', [19 * MINUTE], {failed: false, name: 'Pages.list'})
+			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 5, state: 'unproven'}])
+			yield* stepsRun('0.1.3', [19.5 * MINUTE], {failed: true, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 5, state: 'failing'}])
 		})
 	)
 )
 
 it.layer(layer)(test =>
 	test.effect(
-		'tells once it is quiet of the steps nothing has solved, and of the newest failure before that',
+		'tells of the steps that stand worst alone, by the newest of their failures',
 		Effect.fnUntraced(function* () {
-			const minute = 60_000
-			const told = Effect.map(readIncidents, read =>
-				Array.map(read.incidents, Struct.pick(['failedAt', 'failures', 'failingSpan']))
-			)
-			yield* TestClock.setTime(13 * minute)
-			yield* stepsRun('0.1.1', [10 * minute, 11 * minute], {failed: true, name: 'Pages.read'})
-			yield* stepsRun('0.1.1', [12 * minute], {failed: true, name: 'Pages.list'})
+			const told = Effect.map(incidents, Array.map(Struct.pick(['failedAt', 'failures', 'failingSpan'])))
+			yield* TestClock.setTime(13 * MINUTE)
+			yield* stepsRun('0.1.1', [10 * MINUTE, 11 * MINUTE], {failed: true, name: 'Pages.read'})
+			yield* stepsRun('0.1.1', [12 * MINUTE], {failed: true, name: 'Pages.list'})
 			assert.deepStrictEqual(yield* told, [
-				{failedAt: DateTime.makeUnsafe(12 * minute), failingSpan: Option.some('Pages.list'), failures: 3}
+				{failedAt: DateTime.makeUnsafe(12 * MINUTE), failingSpan: 'Pages.list', failures: 3}
 			])
-			yield* TestClock.setTime(60 * minute)
-			yield* stepsRun('0.1.2', [30 * minute], {failed: false, name: 'Pages.list'})
+			yield* TestClock.setTime(60 * MINUTE)
+			yield* stepsRun('0.1.2', [30 * MINUTE, 31 * MINUTE, 32 * MINUTE], {failed: false, name: 'Pages.list'})
 			assert.deepStrictEqual(yield* told, [
-				{failedAt: DateTime.makeUnsafe(11 * minute), failingSpan: Option.some('Pages.read'), failures: 2}
+				{failedAt: DateTime.makeUnsafe(11 * MINUTE), failingSpan: 'Pages.read', failures: 2}
 			])
 		})
 	)

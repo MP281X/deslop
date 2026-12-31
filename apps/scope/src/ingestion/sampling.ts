@@ -6,8 +6,9 @@ import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 import type {Origin} from './contract.ts'
 import type {spansOf} from './otlp.ts'
 
-import {Span} from '#telemetry/contract.ts'
-import type {SpanLink, TraceId} from '#telemetry/contract.ts'
+import type {Span, SpanLink, TraceId} from '#telemetry/contract.ts'
+import {isWatched} from '#telemetry/incidents.ts'
+import type {Watched} from '#telemetry/incidents.ts'
 
 const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `GET ${CHANGES_PATH}`, `POST ${MCP_PATH}`]
 
@@ -65,9 +66,10 @@ function active(step: Step) {
 	)
 }
 
-function keep(steps: readonly Step[]) {
+function keep(steps: readonly Step[], watched: Watched['routes']) {
 	if (Array.some(steps, news) || Array.some(steps, active)) return true
 	const root = Option.getOrUndefined(Array.findFirst(steps, rootOf))
+	if (Predicate.isNotUndefined(root) && isWatched(watched, root.span)) return true
 	// An agent can send a traceparent without ever exporting the caller.
 	if (Predicate.isUndefined(root)) return Array.some(steps, step => handshake(step) && slow(step.span))
 	if (!filtersSuccess(root.span) && !handshake(root)) return true
@@ -79,16 +81,6 @@ function keep(steps: readonly Step[]) {
 		root.span.attributes['rpc.stream'] !== true &&
 		Array.some(steps, step => Record.has(step.span.attributes, 'rpc.status_code'))
 	)
-}
-
-// Incident recovery cannot rely on a recorded success where successes are dropped.
-function marked(step: Step) {
-	return rootOf(step) && filtersSuccess(step.span)
-		? {
-				...step,
-				span: Span.make(Struct.assign(step.span, {attributes: {...step.span.attributes, 'quiet.dropped': true}}))
-			}
-		: step
 }
 
 // Separate budgets keep anonymous exports from evicting identified work. Count payload too:
@@ -110,7 +102,12 @@ export function sample(
 	previous: readonly Trace[],
 	records: ReturnType<typeof spansOf>,
 	origin: Origin,
-	stored: HashSet.HashSet<TraceId> = HashSet.empty()
+	known: {
+		// Those some of whose server work is kept already.
+		readonly stored: HashSet.HashSet<TraceId>
+		// The routes that failed, kept when they succeed too, however quiet, until that shows them solved.
+		readonly watched: Watched['routes']
+	}
 ) {
 	const groups = Array.groupBy(records, record => record.span.traceId)
 	const prior = Record.fromIterableBy(previous, Struct.get('id'))
@@ -131,8 +128,8 @@ export function sample(
 				step => `${step.origin}:${step.span.spanId}`
 			)
 		)
-		if (HashSet.has(stored, id) || keep(steps)) {
-			return {saved: [...clients, ...Array.map(steps, marked)], trace: {id, size: 0, steps: []}}
+		if (HashSet.has(known.stored, id) || keep(steps, known.watched)) {
+			return {saved: [...clients, ...steps], trace: {id, size: 0, steps: []}}
 		}
 		const held = Array.takeRight(steps, 1000)
 		// oxlint-disable-next-line effecttsgo/schema-sync -- Measure the serialized size of decoded OTLP records.
