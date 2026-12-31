@@ -1,6 +1,5 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, Schema, Struct} from 'effect'
 
-import {LOADING, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, webComponents} from '@deslop/components/web/components'
@@ -46,7 +45,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 							)
 						),
 					// What the chapters' read stands at: failed and why, waiting or ready.
-					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
+					read: screen.read,
 					title: screen.shelf.searched ? 'Results' : CHAPTERS.label,
 					waiting: () => TileBones(h, panelLayout(180), {pictures: true})
 				},
@@ -54,9 +53,13 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				listKey: screen.shelf.searched ? undefined : screen.section,
 				name: 'OPM',
 				// Said only while the chapters are not current: why, or since when.
-				notice: screen.notice,
+				notice: Option.getOrUndefined(screen.notice),
 				retry: screen.retry,
-				search: screen.searchInput(SearchInput(h, SEARCH_CHAPTERS), 'input').value(screen.query)
+				search: screen
+					.searchInput(SearchInput(h, SEARCH_CHAPTERS), 'input', payload =>
+						Option.map(Schema.decodeUnknownOption(Schema.Struct({value: Schema.String}))(payload), Struct.get('value'))
+					)
+					.value(screen.query)
 			}).key('library'),
 			Predicate.isNotUndefined(screen.reader) && ChapterReader(h, screen, screen.reader),
 			...Option.toArray(accountNotice(h, screen.accountSignOut))

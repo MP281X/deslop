@@ -1,4 +1,4 @@
-import type {HashSet} from 'effect'
+import type {Record} from 'effect'
 import {
 	DateTime,
 	Equal,
@@ -10,7 +10,6 @@ import {
 	Option,
 	Order,
 	Predicate,
-	Record,
 	Schema,
 	String,
 	Struct,
@@ -33,9 +32,10 @@ import {
 	SERIES_NAMES,
 	chapterTitle
 } from '#chapters/contract.ts'
-import type {ChapterKey, ChapterNumber, ProgressPoint} from '#chapters/contract.ts'
+import type {ChapterNumber, ProgressPoint} from '#chapters/contract.ts'
 import {CHAPTER_STATES, pageLine} from '#chapters/shared.ts'
 import type {Places} from '#chapters/shared.ts'
+import type {Lost} from '#downloads/screen.ts'
 
 // Each series' chapters, newest first.
 export class Library extends Schema.Class<Library, {readonly brand: unique symbol}>('opm/Library')({
@@ -44,14 +44,6 @@ export class Library extends Schema.Class<Library, {readonly brand: unique symbo
 }) {}
 
 export const emptyLibrary = Library.make({manga: [], webcomic: []})
-
-export function coverOf(library: Library, id: ChapterKey) {
-	return pipe(
-		library[id.series],
-		Array.findFirst(chapter => chapter.number === id.number),
-		Option.flatMap(Struct.get('cover'))
-	)
-}
 
 // Each a step of a half wider than the one before, and past them the whole page. A browser goes on to the next only halfway there, so each says it is half a step narrower than it is, and none is ever drawn larger than it is.
 export function coverSizes(cover: string) {
@@ -145,7 +137,7 @@ function rowOf(
 		spoken: Array.join([title, word, ...facts], ', '),
 		state,
 		title,
-		// Its cover did not come and is not asked for yet.
+		// Its cover did not come and is not asked for again yet.
 		waits: false,
 		// Whether it is new or read, or the page it is at.
 		word
@@ -218,31 +210,28 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 
 const cachedShelves = new WeakMap<Shelves['manga'], {readonly asked: readonly unknown[]; readonly shelf: Shelf}>()
 
-// A section's covers: the part read chapter read last leads, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead. A cover that is gone is left out. The same rows, search and pictures are the same shelf, so a page turned over the list does not draw it again.
+// A section's covers: the part read chapter read last leads, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead. A cover that is gone, or did not come however often it was asked for, is left out. The same rows, search and pictures are the same shelf, so a page turned over the list does not draw it again.
 export function shelfOf(
 	shelves: Shelves,
 	section: SectionId,
 	search: string,
-	pictures: {readonly failed: HashSet.HashSet<string>; readonly gone: HashSet.HashSet<string>}
+	lost: Record.ReadonlyRecord<string, Lost>
 ) {
 	const query = String.trim(search)
 	const both = section === 'chapters' || String.isNonEmpty(query)
 	const listed = both ? shelves.manga : shelves[section]
-	const asked = [both && shelves.webcomic, section, query, pictures.failed, pictures.gone]
+	const asked = [both && shelves.webcomic, section, query, lost]
 	const cached = cachedShelves.get(listed)
 	if (Predicate.isNotUndefined(cached) && Array.every(asked, (part, at) => part === cached.asked[at])) {
 		return cached.shelf
 	}
 	const found = shelve(shelves, section, query)
-	// By name in a record, as hashing the address of every cover is slow on a phone.
-	const failed = Record.fromIterableBy(pictures.failed, Function.identity)
-	const gone = Record.fromIterableBy(pictures.gone, Function.identity)
 	const shelf = {
 		...found,
 		rows: Array.map(found.rows, row => {
-			if (Predicate.isUndefined(row.cover)) return row
-			if (Record.has(gone, row.cover)) return {...row, cover: undefined}
-			return Record.has(failed, row.cover) ? {...row, waits: true} : row
+			const state = lost[row.cover ?? '']?.state ?? 'asked'
+			if (state === 'asked') return row
+			return state === 'waits' ? {...row, waits: true} : {...row, cover: undefined}
 		})
 	}
 	cachedShelves.set(listed, {asked, shelf})
