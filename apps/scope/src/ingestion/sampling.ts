@@ -2,6 +2,7 @@ import {
 	Array,
 	DateTime,
 	Duration,
+	Function,
 	HashSet,
 	MutableRef,
 	Option,
@@ -68,6 +69,7 @@ function filtersSuccess(span: Span) {
 	return (
 		span.attributes['server.round'] === true ||
 		span.name === 'Server.start' ||
+		span.name === 'HeldOpen.line' ||
 		span.service === '@deslop/scope-server' ||
 		span.service === 'scope-server'
 	)
@@ -124,6 +126,11 @@ function keep(steps: readonly Step[], watched: Watched['routes']) {
 	return keepQuiet(root, steps)
 }
 
+// The release a step ran in.
+export function releaseOf(step: Step) {
+	return `${step.span.service}:${Option.getOrElse(step.span.version, Function.constant(''))}`
+}
+
 // Separate budgets keep anonymous exports from evicting identified work. Count payload too:
 // one attribute alone could fill an export. Evict least recently updated traces first.
 function bounded(recent: readonly Trace[]) {
@@ -144,6 +151,8 @@ export function sample(
 	records: ReturnType<typeof spansOf>,
 	origin: Origin,
 	known: {
+		// The releases heard from already: a newer one says what failed before may be fixed, however quietly it starts.
+		readonly releases: HashSet.HashSet<string>
 		// Those some of whose server work is kept already.
 		readonly stored: HashSet.HashSet<TraceId>
 		// The routes that failed, kept when they succeed too, however quiet, until that shows them solved.
@@ -181,7 +190,11 @@ export function sample(
 		HashSet.union(known.watched)
 	)
 	const current = Array.map(arrived, trace => {
-		if (HashSet.has(known.stored, trace.id) || keep(trace.steps, watched)) {
+		if (
+			HashSet.has(known.stored, trace.id) ||
+			Array.some(trace.steps, step => step.origin === 'identified' && !HashSet.has(known.releases, releaseOf(step))) ||
+			keep(trace.steps, watched)
+		) {
 			return {saved: [...trace.clients, ...trace.steps], trace: {id: trace.id, size: 0, steps: []}}
 		}
 		const held = Array.takeRight(trace.steps, 1000)

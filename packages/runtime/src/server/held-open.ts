@@ -2,6 +2,8 @@ import {Cause, Clock, Context, Deferred, Effect, Exit, Function, Layer, Stream} 
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
+import {detached} from '#shared/spans.ts'
+
 // Resolves as the server begins to stop, before it waits for the answers still being written.
 const Stopping = Context.Reference<Effect.Effect<void>>('@deslop/runtime/server/held-open/Stopping', {
 	defaultValue: Function.constant(Effect.never)
@@ -21,16 +23,16 @@ const opened = HttpServerRequest.HttpServerRequest.pipe(
 	Effect.option
 )
 
-// The one way a request is answered with a line left open for whatever happens next. How it ended is a step of its own, so one that broke is heard of; and it ends as the server stops, which otherwise waits for a listener that never leaves.
+// The one way a request is answered with a line left open for whatever happens next. How it ended is a run of its own, hours after it opened, so one that broke is heard of; and it ends as the server stops, which otherwise waits for a listener that never leaves.
 export function heldOpen<E>(
 	answer: Stream.Stream<Uint8Array, E>,
 	options: {readonly contentType?: string | undefined} = {}
 ) {
 	const line = Stream.onExit(answer, exit =>
 		Effect.exit(
-			Effect.withSpan(
-				Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause) ? Effect.failCause(exit.cause) : Effect.void,
-				'HeldOpen.line'
+			detached(
+				'HeldOpen.line',
+				Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause) ? Effect.failCause(exit.cause) : Effect.void
 			)
 		)
 	)

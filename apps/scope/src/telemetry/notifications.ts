@@ -1,4 +1,4 @@
-import {Array, DateTime, Option, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Tuple, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {countOf, momentOf} from '@deslop/components/format'
@@ -6,6 +6,7 @@ import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
 import {appName} from './contract.ts'
+import {routeId} from './incidents.ts'
 import type {Incident} from './incidents.ts'
 import {causeOf} from './shared.ts'
 
@@ -17,7 +18,7 @@ function over(incident: Incident) {
 		: Tuple.make('works again', 'passed since it last failed')
 }
 
-// Each route's latest incident is one alert under its own id, from its first failure: active until something says it may be over and ten minutes passed without one, so what fails again meanwhile is still the same alert, then for a day a passive word in its place. Quiet time alone takes nothing back.
+// Each route has one alert, of its latest incident: active until something says it may be over and ten minutes passed without one, so what fails again meanwhile is still the same alert, then for a day a passive word in its place. Quiet time alone takes nothing back.
 export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) {
 	const day = DateTime.subtract(now, {days: 1})
 	return pipe(
@@ -29,11 +30,13 @@ export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) 
 		Array.map(incident => {
 			const title = appTitle(appName(incident.service))
 			const shared = {
-				id: NoticeId.make(`failing:${incident.chainId}`),
+				id: NoticeId.make(`failing:${routeId(incident)}`),
 				// Every alert opens the tile of its app.
 				path: Option.some(Tile.address(appName(incident.service))),
-				// One already quiet only takes the place of its own alert.
-				replaces: !incident.open,
+				// It closed on a word that it may be over, so what fails after that is news again.
+				reopen: Option.some(Duration.zero),
+				// One already quiet or solved only takes the place of its own alert.
+				replaces: !incident.open || incident.state === 'solved',
 				thread: 'failures'
 			}
 			if (incident.open || incident.state === 'failing') {

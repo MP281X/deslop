@@ -5,7 +5,7 @@ import {Array, DateTime, HashSet, Option, Schema, String, Struct} from 'effect'
 import {LogsWire, TracesWire} from './contract.ts'
 import type {Origin} from './contract.ts'
 import {logsOf, spansOf as recordsOf} from './otlp.ts'
-import {sample as sampled} from './sampling.ts'
+import {releaseOf, sample as sampled} from './sampling.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
 
@@ -15,7 +15,9 @@ function sample(
 	origin: Origin,
 	watched = HashSet.empty<string>()
 ) {
-	return sampled(previous, records, origin, {stored: HashSet.empty(), watched})
+	// Every release here has been heard from before.
+	const releases = HashSet.fromIterable(Array.map(records, record => releaseOf({...record, origin})))
+	return sampled(previous, records, origin, {releases, stored: HashSet.empty(), watched})
 }
 
 function spansOf(...args: Parameters<typeof recordsOf>) {
@@ -239,5 +241,16 @@ it('keeps every run of a route that failed, however quiet, and no other', () => 
 	assert.deepStrictEqual(
 		Array.map(sample([], records, 'identified', watched).saved, step => step.span.name),
 		['Notes.sync']
+	)
+})
+
+it('keeps the first run of a release nobody heard from, however quiet, unless a stranger sent it', () => {
+	const records = recordsOf(exported('stash-server', [span({name: 'Server.start'})]), RECEIVED)
+	const known = {releases: HashSet.empty<string>(), stored: HashSet.empty(), watched: HashSet.empty<string>()}
+	assert.lengthOf(sampled([], records, 'identified', known).saved, 1)
+	assert.isEmpty(sampled([], records, 'anonymous', known).saved)
+	assert.isEmpty(sample([], records, 'identified').saved)
+	assert.isEmpty(
+		sample([], recordsOf(exported('stash-server', [span({name: 'HeldOpen.line'})]), RECEIVED), 'identified').saved
 	)
 })

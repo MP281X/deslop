@@ -243,7 +243,7 @@ export const migrations = {
 		)`
 		yield* sql`
 			CREATE TEMP TABLE carried AS
-			SELECT t.id AS trace, root.start, r.service, r.runtime, root.name, f.name AS step, actor.service AS sender,
+			SELECT t.id AS trace, f.start + f.duration AS start, r.service, r.runtime, root.name, f.name AS step, actor.service AS sender,
 				actor.runtime AS side, ${build} AS build, actor.version, coalesce(f.error, f.exception) AS error
 			FROM traces t CROSS JOIN spans root ON ${root}
 			CROSS JOIN resources r ON r.id = root.resource

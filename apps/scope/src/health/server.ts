@@ -26,6 +26,7 @@ import {watchWall} from '@deslop/runtime/shared/wall'
 import {appsOf, squaresOf} from './apps.ts'
 import {AppChoice} from './contract.ts'
 
+import {routeId} from '#telemetry/incidents.ts'
 import {appOf} from '#telemetry/senders.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
@@ -107,7 +108,7 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					pipe(
 						last.value.incidents,
 						Array.filter(Struct.get('newest')),
-						Array.map(incident => `${incident.chainId}:${incident.open}:${incident.state}`)
+						Array.map(incident => `${routeId(incident)}:${incident.open}:${incident.state}`)
 					)
 				),
 				Stream.changesWith(Array.makeEquivalence(String.Equivalence))

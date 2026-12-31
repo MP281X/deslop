@@ -39,8 +39,6 @@ export class StepFailures extends Schema.Class<StepFailures, {readonly brand: un
 	failingSpan: Schema.String,
 	failures: Schema.Int,
 	newest: Schema.BooleanFromBit,
-	// The row of the first failure Scope heard of, a number no other trace gets.
-	opened: Schema.Int,
 	step: Schema.Int,
 	trace: Schema.OptionFromNullOr(TraceId),
 	// Whether a newer release has run since it last failed.
@@ -65,8 +63,6 @@ function stateOf(step: StepFailures, quiet: DateTime.Utc) {
 	)
 }
 
-export const ChainId = Schema.String.pipe(Schema.brand('ChainId'))
-
 // One time a route kept failing: what its alert opens and closes on, and the hours a tile shows red. It stands as the worst of its steps, and tells of those alone.
 export class Incident extends Schema.Class<Incident, {readonly brand: unique symbol}>('scope/Incident')({
 	...Struct.pick(StepFailures.fields, [
@@ -84,8 +80,6 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 		'updated',
 		'version'
 	]),
-	// What its notice is known by: the first failure Scope heard of, whichever route it is told under once a late root names that, or its route past a week, as that failure is not kept for ever.
-	chainId: ChainId,
 	needed: Schema.Int,
 	// The route's latest, the one its notice tells of.
 	newest: Schema.Boolean,
@@ -122,9 +116,6 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 					'version'
 				]),
 				...Struct.pick(least, ['clean', 'updated']),
-				chainId: DateTime.isGreaterThan(newest.chainEnd, DateTime.add(newest.chainStart, {weeks: 1}))
-					? ChainId.make(routeId(newest))
-					: ChainId.make(`${newest.opened}`),
 				failures: pipe(worst, Array.map(Struct.get('failures')), Number.sumAll),
 				needed: neededOf(least),
 				open: DateTime.isGreaterThan(newest.chainEnd, quiet),
@@ -145,7 +136,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 	const listSteps = SqlSchema.findAll({
 		Request: Schema.Int,
 		Result: StepFailures,
-		// Chains are read as far back as any failure is kept, so a long one keeps its first failure and the id it opened with.
+		// Chains are read as far back as any failure is kept, so a long one keeps its first failure.
 		execute: now => {
 			const quiet = Duration.toMillis(RULES.quiet)
 			const week = now - Duration.toMillis(Duration.weeks(1))
@@ -162,17 +153,16 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 					) AS chain FROM spaced
 				), met AS MATERIALIZED (
 					SELECT *, count(*) OVER within >= ${RULES.failures}
-						AND start - min(start) OVER within >= ${Duration.toMillis(RULES.apart)} AS meets,
-						min(trace) OVER (PARTITION BY ${route}, chain) AS opened
+						AND start - min(start) OVER within >= ${Duration.toMillis(RULES.apart)} AS meets
 					FROM chained WINDOW within AS (
 						PARTITION BY ${route}, chain ORDER BY start RANGE BETWEEN ${quiet} PRECEDING AND CURRENT ROW
 					)
 				), chains AS MATERIALIZED (
-					SELECT ${route}, chain, opened, min(start) AS chainStart, max(start) AS chainEnd,
+					SELECT ${route}, chain, min(start) AS chainStart, max(start) AS chainEnd,
 						row_number() OVER (PARTITION BY ${route} ORDER BY chain DESC) = 1 AS newest
 					FROM met GROUP BY ${route}, chain HAVING max(meets) AND max(start) >= ${week}
 				), failed AS MATERIALIZED (
-					SELECT ${route}, chain, chains.opened, chainStart, chainEnd, newest, step, count(*) AS failures,
+					SELECT ${route}, chain, chainStart, chainEnd, newest, step, count(*) AS failures,
 						min(start) AS since, max(start) AS failedAt, max(build) AS build
 					FROM chains JOIN met USING (${route}, chain) GROUP BY ${route}, chain, step
 				), counted AS MATERIALIZED (
@@ -186,7 +176,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 					) AS passed FROM failed
 				)
 				SELECT counted.service, counted.runtime, counted.name, counted.chain, counted.newest, counted.step, counted.failures,
-					counted.opened, CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
+					CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
 					CAST(counted.failedAt AS INTEGER) AS failedAt, steps.step AS failingSpan, last.error, last.version,
 					(SELECT lower(hex(traceId)) FROM traces WHERE id = last.trace) AS trace,
 					passed ->> 0 AS again, passed ->> 1 AS during, passed ->> 2 AS clean,
@@ -207,10 +197,10 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 	const listRunsSince = SqlSchema.findAll({
 		Request: Schema.Struct(Struct.pick(StoredFailure.fields, ['start', 'step'])),
 		Result: Schema.Struct({id: Schema.Int}),
-		// The newest alone, or one old failure of a busy route would hold the server up for seconds.
 		execute: asked => sql`SELECT DISTINCT spans.trace AS id FROM ${steps} AS steps
 			CROSS JOIN spans INDEXED BY spans_by_name ON spans.name = steps.name AND spans.start >= ${asked.start}
-			WHERE steps.id = ${asked.step} ORDER BY spans.start DESC LIMIT 5000`
+			JOIN resources ON resources.id = spans.resource AND resources.service = steps.service AND resources.runtime = steps.runtime
+			WHERE steps.id = ${asked.step} AND spans.identified`
 	})
 	const listWatched = SqlSchema.findAll({
 		Request: Schema.Struct({from: Schema.Int, unsolved: RowIds}),
@@ -257,6 +247,12 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 		`
 		)
 	})
+	// Notes the runs of a step after this failure. An old one of a busy route has many, and the rest of the server its turn between them.
+	const noteRunsSince = Effect.fnUntraced(function* (failure: (typeof Failed.Type)[number]) {
+		for (const runs of Array.chunksOf(yield* listRunsSince(failure), 1000)) {
+			yield* notePasses(yield* Schema.encodeEffect(RowIds)(Array.map(runs, Struct.get('id'))), [failure.step])
+		}
+	})
 	return {
 		// Forgets what no incident goes back to any more. It outlives its traces, which a full disk can take earlier.
 		forget: Effect.fnUntraced(function* (before: DateTime.Utc) {
@@ -281,7 +277,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 			const failed = yield* Schema.decodeUnknownEffect(Failed)(
 				yield* sql`
 				INSERT INTO ${failures} (trace, step, start, build, version, error)
-				SELECT traces.id, steps.id, root.start, ${build}, actor.version, coalesce(span.error, span.exception) ${broken(ids)}
+				SELECT traces.id, steps.id, span.start + span.duration, ${build}, actor.version, coalesce(span.error, span.exception) ${broken(ids)}
 				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
 					AND steps.name = root.name AND steps.step = span.name AND steps.sender = actor.service AND steps.side = actor.runtime
 				RETURNING trace, step, start
@@ -298,15 +294,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 				Array.filter(one => !Array.some(known, had => had.trace === one.trace && had.step === one.step)),
 				Array.sortWith(Struct.get('start'), DateTime.Order),
 				Array.dedupeWith((a, b) => a.step === b.step),
-				Effect.forEach(
-					first =>
-						pipe(
-							listRunsSince(first),
-							Effect.flatMap(runs => Schema.encodeEffect(RowIds)(Array.map(runs, Struct.get('id')))),
-							Effect.flatMap(runs => notePasses(runs, [first.step]))
-						),
-					{concurrency: 1, discard: true}
-				)
+				Effect.forEach(noteRunsSince, {concurrency: 1, discard: true})
 			)
 			return {failed: Array.isReadonlyArrayNonEmpty(failed), passed}
 		}),

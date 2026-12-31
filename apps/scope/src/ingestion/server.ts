@@ -4,7 +4,6 @@ import {
 	DateTime,
 	Duration,
 	Effect,
-	Function,
 	HashSet,
 	Layer,
 	Option,
@@ -22,7 +21,7 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 import {Origin} from './contract.ts'
 import type {LogsWire, TracesWire} from './contract.ts'
 import {logsOf, spansOf} from './otlp.ts'
-import {sample} from './sampling.ts'
+import {releaseOf, sample} from './sampling.ts'
 import type {Step, Trace} from './sampling.ts'
 import {encodeIds, ingestionStore} from './storage.ts'
 
@@ -43,7 +42,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const store = ingestionStore(sql)
 		const telemetry = yield* Telemetry
 		const window = yield* SynchronizedRef.make<readonly Trace[]>([])
-		// The releases heard from since Scope started: the first step of a newer one says what failed before it may be fixed.
+		// The releases heard from since Scope started.
 		const releases = yield* Ref.make(HashSet.empty<string>())
 
 		// Whether anything could go. What strangers send only takes room from strangers.
@@ -131,6 +130,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			const stored = yield* store.kept(Array.dedupe(Array.map(records, record => record.span.traceId)))
 			const watched = yield* telemetry.watched
 			const result = sample(previous, records, origin, {
+				releases: yield* Ref.get(releases),
 				stored: HashSet.fromIterable(Array.map(stored, Struct.get('id'))),
 				watched: watched.routes
 			})
@@ -139,7 +139,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				const running = pipe(
 					result.saved,
 					Array.filter(step => step.origin === 'identified'),
-					Array.map(step => `${step.span.service}:${Option.getOrElse(step.span.version, Function.constant(''))}`),
+					Array.map(releaseOf),
 					HashSet.fromIterable
 				)
 				const released = yield* Ref.modify(releases, known => [
