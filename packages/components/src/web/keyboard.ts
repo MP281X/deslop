@@ -468,7 +468,10 @@ export function layerKeyboard(root: HTMLElement) {
 						return
 					}
 					const key = Record.get(KEYS, event.key)
-					if (walkKey(event, key) && Option.exists(MutableRef.get(returning), hold => hold(event, key))) {
+					if (
+						(event.key === 'Escape' || walkKey(event, key)) &&
+						Option.exists(MutableRef.get(returning), hold => hold(event, key))
+					) {
 						event.preventDefault()
 						event.stopPropagation()
 					}
