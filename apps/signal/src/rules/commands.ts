@@ -180,9 +180,9 @@ export class Commands {
 	}
 
 	private settle(tick: number, asked: Asked, settled: number) {
-		// What he asked for in a step that was guessed is late, not known.
-		if (tick <= this.past || (this.has(tick) && this.guessed[tick % KEPT] !== tick)) return false
-		if (tick > settled) {
+		const isKnown = this.knows(tick)
+		if (tick <= this.past || (isKnown && !this.isTaken(tick, asked))) return false
+		if (tick > settled && !isKnown) {
 			this.put(tick, asked)
 			return false
 		}
@@ -190,6 +190,16 @@ export class Commands {
 		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
 		this.past = tick
 		return letsIn(asked.gesture) && settled - tick <= LET_IN
+	}
+
+	// What he asked for in a step that was guessed is late, not known.
+	private knows(tick: number) {
+		return this.has(tick) && this.guessed[tick % KEPT] !== tick
+	}
+
+	// A late press was moved into the very step of this one.
+	private isTaken(tick: number, asked: Asked) {
+		return wordOfGesture(asked.gesture) !== Word.None && this.asked(tick).gesture !== asked.gesture
 	}
 
 	// Move a slightly late action press onto the next open step so brief jitter never swallows a gesture.
