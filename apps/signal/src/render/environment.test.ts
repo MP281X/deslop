@@ -37,20 +37,17 @@ it('remembers a wet step, not a backlog, a teleport or a hidden tab', () => {
 		dy: 0,
 		dz: 0,
 		full: false,
-		harm: 0,
 		move: 0,
 		ms: 0,
 		n: 'step',
 		power: 1,
 		soft: false,
 		source: 0,
-		t: 0,
 		target: 0,
 		thing: '',
 		tick: HZ,
 		x: 1,
 		y: -0.15,
-		yaw: 0,
 		z: 2
 	}
 	const air = new Environment()

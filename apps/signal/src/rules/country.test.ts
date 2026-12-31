@@ -4,6 +4,7 @@ import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {Country} from './country.ts'
 import {Errand} from './errand.ts'
+import type {Field} from './field.ts'
 import {Game} from './game.ts'
 import {STEP_HEIGHT} from './land.ts'
 import {forRange} from './math.ts'
@@ -101,6 +102,14 @@ it('builds continuous dry treads across the channel in either direction', () => 
 	}
 })
 
+// Two hoops over a gap. Those of a tower lead up, not from one to the other.
+function isGap(field: Field) {
+	return (
+		Array.some(field.features, one => Option.isSome(one.ring)) &&
+		!Option.exists(field.site, one => one.kind === 'ascent')
+	)
+}
+
 it('reserves both flights and dry landings, including the lip above a plunge', () => {
 	const counts = {flights: 0, rims: 0}
 	for (const seed of [1655, 42_046, 777]) {
@@ -112,10 +121,10 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 				const field = country.field(i, j)
 				assert.isFalse(Array.some(field.features, f => f.solid.name === 'timber'))
 				// The hoops of a tower lead up, not from one to the other.
-				if (Array.isReadonlyArrayEmpty(field.rings) || Option.exists(field.site, one => one.kind === 'ascent')) return
-				assert.lengthOf(field.rings, 2)
-				Array.forEach(field.rings, (target, k) => {
-					const start = field.rings[1 - k]
+				if (!isGap(field)) return
+				assert.lengthOf(field.holds, 2)
+				Array.forEach(field.holds, (target, k) => {
+					const start = field.holds[1 - k]
 					assert.isDefined(start)
 					passage.gather(start.to, target.to)
 					assert.isTrue(passage.sees(start.to, target.at))
@@ -145,8 +154,9 @@ it('lands on the same bank after decoding a throw and regenerating the field', (
 		Array.findFirst(Array.range(0, 624), k => {
 			const a = (k % 25) - 12
 			const b = Math.floor(k / 25) - 12
-			const [near, far] = country.field(a, b).rings
-			return Predicate.isNotUndefined(near) && Predicate.isNotUndefined(far)
+			const field = country.field(a, b)
+			const [near, far] = field.holds
+			return isGap(field) && Predicate.isNotUndefined(near) && Predicate.isNotUndefined(far)
 				? Option.some({i: a, j: b, left: near, right: far})
 				: Option.none()
 		})

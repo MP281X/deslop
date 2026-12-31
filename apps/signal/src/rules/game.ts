@@ -9,12 +9,12 @@ import {Errand} from './errand.ts'
 import {SimEvent} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {homesOf, steep, STEEP} from './homes.ts'
-import {NAMES, enemyAt, moveOf, numberOfEnemy} from './kinds.ts'
+import {NAMES, enemyAt, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, Many} from './many.ts'
-import {clamp, f64, forRange, isFiniteNumber, larger, smaller} from './math.ts'
+import {clamp, f64, forRange, isFiniteNumber, smaller} from './math.ts'
 import type {Flat, Spot} from './math.ts'
 import {Manner} from './mind.ts'
 import {SETTLEMENTS} from './settlements.ts'
@@ -25,12 +25,12 @@ import {Tape} from './tape.ts'
 import {visible} from './terrain.ts'
 import {Vec} from './vector.ts'
 import {CLEAR} from './weather.ts'
-import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
+import {ACTORS, COLOURS, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x71_4d_0a_c4, 0x58_0e_d2_6d] as const
+const RULES = [0x2e_53_b8_0f, 0x74_c6_19_d3] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -41,8 +41,6 @@ const ALTAR_HEIGHT = 1.8
 const APART = 15
 // Outside both the landmark array and the packed country keys.
 const DEV = -1
-// Ticks an announced blow is believed in.
-const BELIEVED = 180
 const NEARBY = {max: 8, min: 0} as const
 const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken'] as const
 const SWINGS = ['cut', 'charge', 'heavy']
@@ -113,36 +111,6 @@ export class Friend {
 	}
 }
 
-// A blow an enemy has announced: which, how fast, from when, at whom, and until when to believe it.
-export class EnemyPlan {
-	move = 0
-	rate = 1
-	start = -1
-	target = -1
-	until = -1
-
-	set(plan: {readonly move: number; readonly rate: number; readonly start: number; readonly target: number}) {
-		this.move = plan.move
-		this.rate = plan.rate
-		this.start = plan.start
-		this.target = plan.target
-		this.until = plan.start + BELIEVED
-	}
-
-	copy(from: EnemyPlan) {
-		this.set(from)
-		this.until = from.until
-	}
-
-	drop() {
-		this.until = -1
-	}
-
-	keep(tape: Tape) {
-		tape.keep(this, 'move', 'rate', 'start', 'target', 'until')
-	}
-}
-
 // Neither on its ground nor, once it has left that, where it is now.
 function isAlone(foe: ActorView, fight: Encounter, players: readonly ActorView[]) {
 	return !isBoss(fight) && !Array.some(players, one => far(one, fight.at) < 55 || far(one, foe) < 55)
@@ -164,7 +132,6 @@ export class Game {
 	readonly friends: readonly Friend[]
 	readonly land: Land
 	readonly m: Many
-	readonly plan: readonly EnemyPlan[] = Array.makeBy(ENEMIES, () => new EnemyPlan())
 	readonly size: number
 	readonly sky = {...CLEAR}
 	readonly v: readonly ActorView[] = Array.makeBy(ACTORS, () => new ActorView())
@@ -179,11 +146,7 @@ export class Game {
 
 	constructor(land: Land) {
 		// Replays share geometry, never mutable weather with the live simulation.
-		this.land = {
-			...land,
-			exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind,
-			rain: seconds => larger(land.rain(seconds), this.sky.rain)
-		}
+		this.land = {...land, exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind, rain: () => this.sky.rain}
 		this.m = new Many({land: this.land, seed: 1655})
 		this.friends = Array.makeBy(FRIENDS, () => new Friend(land.start.hero))
 		const measure = new Tape(new Float64Array(0), {loads: false})
@@ -490,7 +453,6 @@ export class Game {
 	}
 
 	leave(slot: number) {
-		this.plan[slot - FRIENDS]?.drop()
 		this.hide(slot)
 		this.changed = true
 	}
@@ -724,17 +686,9 @@ export class Game {
 	}
 
 	private hear(event: SimEvent) {
-		this.announce(event)
 		if (event.n === 'hit' || (event.n === 'block' && event.harm > 0)) this.friends[event.target]?.hinder()
 		if (Array.contains(SWINGS, event.n)) this.friends[event.source]?.hinder()
 		this.tell(event)
-	}
-
-	private announce(event: SimEvent) {
-		const plan = this.plan[event.source - FRIENDS]
-		if (event.n === 'unplan') plan?.drop()
-		if (event.n !== 'plan') return
-		plan?.set({move: moveOf(event.m), rate: event.rate, start: event.start, target: event.target})
 	}
 
 	private tell(event: SimEvent) {
@@ -861,7 +815,6 @@ export class Game {
 		const manner = Array.takeWhile(Manner.literals, one => one !== this.m.manner).length
 		this.m.manner = Manner.literals[tape.num(manner)] ?? 'fight'
 		for (const friend of this.friends) friend.keep(tape)
-		for (const plan of this.plan) plan.keep(tape)
 		for (const half of RULES) tape.num(half)
 	}
 

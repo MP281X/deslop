@@ -6,10 +6,11 @@ import type {Act} from './act.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, smaller} from './math.ts'
-import {DT, MOOD, Mind} from './mind.ts'
+import {MOOD, Mind} from './mind.ts'
 import type {Errand, Roll, Shies, Third, Ways} from './mind.ts'
 import {Way} from './solid.ts'
 import {Vec} from './vector.ts'
+import {DT} from './wire.ts'
 
 // Metres behind him where the ground has to be even too.
 const BEHIND = [0.4, 0.8, 1.2, 1.6]
@@ -63,12 +64,7 @@ export class TornMind extends Mind<TornWays> {
 		// Seconds it waits as a line.
 		this.me.act.reach = this.draw(this.ways.line.waits) * (this.crowd > 0 ? this.ways.line.crowd : 1)
 		this.me.turnThin(side)
-		this.announce()
-	}
-
-	private announce() {
-		this.heat = 0
-		this.commit(this.me.act.name, this.table.chronicle.tick, this.me.act.rate)
+		this.commit()
 	}
 
 	private sheet() {
@@ -77,13 +73,11 @@ export class TornMind extends Mind<TornWays> {
 		this.me.tear.fall.set(this.me.place)
 		this.settleOver(this.me.act, 1)
 		this.me.turnThin(0)
-		this.announce()
-		const event = this.table.chronicle.say('sheet', this.me, {
+		this.commit()
+		this.table.chronicle.say('sheet', this.me, {
 			along: new Vec(exactSin(this.to), 0, exactCos(this.to)),
 			at: this.me.tear.fall
 		})
-		event.yaw = this.to
-		event.ms = this.me.act.def.touch * 1000
 	}
 
 	// Where it will come down: its hind edge just before him. That edge does not come back to him any more once he runs
@@ -150,10 +144,6 @@ export class TornMind extends Mind<TornWays> {
 	private opens() {
 		this.me.turnThin(0)
 		this.set(MOOD.still, this.draw(this.ways.opens) / (1 - 0.35 * this.me.tired))
-	}
-
-	protected carryOut() {
-		this.line()
 	}
 
 	private frees(state: {readonly now: boolean}) {

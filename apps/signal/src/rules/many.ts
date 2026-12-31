@@ -24,7 +24,7 @@ import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
 import type {Vec} from './vector.ts'
-import {ACTORS, ENEMIES, FRIENDS, HZ, MS} from './wire.ts'
+import {ACTORS, DT, ENEMIES, FRIENDS, HZ, MS} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Metres within which a friend counts for how much life an enemy has.
@@ -76,7 +76,6 @@ function holds(me: Fighter) {
 }
 
 export class Many {
-	notice = 0
 	readonly on = new Float64Array(ACTORS)
 	// How many have been in each place, so that another one there is news.
 	readonly born = new Uint32Array(ACTORS)
@@ -320,7 +319,7 @@ export class Many {
 		if (this.on[slot] === 1) this.forget(slot)
 		// A raised body can be seen before the next tick. Its bones must already be here.
 		const seat = this.seatAt(slot, at, kindOf(slot, f64(this.kinds, slot)))
-		seat.fighter.pose(1 / HZ)
+		seat.fighter.pose(DT)
 		this.seats[slot] = Option.some(seat)
 		this.on[slot] = 1
 		this.born[slot] = Number.increment(u32(this.born, slot))
@@ -479,7 +478,7 @@ export class Many {
 	private move() {
 		this.chronicle.run()
 		const clock = this.tick / HZ
-		for (const seat of this.present) seat.fighter.advance(1 / HZ, clock)
+		for (const seat of this.present) seat.fighter.advance(DT, clock)
 		for (const seat of this.present) seat.fighter.free()
 		this.separate(Array.take(this.pairs, this.near))
 		this.strike()

@@ -1,9 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {Country} from './country.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
+import type {Field} from './field.ts'
 import {Game} from './game.ts'
 import {gripOn} from './land.ts'
 import {forRange} from './math.ts'
@@ -13,6 +14,22 @@ import {Vec} from './vector.ts'
 import {ActorInput, RINGS, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
+
+// The hold on the lip of an overhang, and the stone it is on.
+function overhang(field: Field) {
+	return Array.findFirst(field.holds, ring =>
+		pipe(
+			field.cliffs,
+			Array.findFirst(
+				rock =>
+					rock.solid.name === 'cantilever' &&
+					rock.solid.covers(ring.to.x, ring.to.z) &&
+					gripOn(rock.solid, ring.out).distance(ring.at) < 1e-6
+			),
+			Option.map(cap => ({cap, ring}))
+		)
+	)
+}
 
 it('matches broken rock rims, open undersides, landing heights and road clearance', () => {
 	const country = new Country(Function.constant(1))
@@ -50,24 +67,13 @@ it('matches broken rock rims, open undersides, landing heights and road clearanc
 						land.roof(edge.x, edge.z, piece.solid.y0 - 2) === piece.solid.y0
 				)
 			}
-			const ring = Option.getOrUndefined(field.ledge)
-			if (Predicate.isNotUndefined(ring)) {
-				assert.closeTo(land.floor(ring.to.x, ring.to.z, ring.to.y), ring.to.y, 0.001)
-				assert.include(field.holds, ring)
-				const cap = Option.getOrThrow(
-					Array.findFirst(
-						field.cliffs,
-						p =>
-							p.solid.name === 'cantilever' &&
-							p.solid.covers(ring.to.x, ring.to.z) &&
-							gripOn(p.solid, ring.out).distance(ring.at) < 1e-6
-					)
-				)
-				assert.closeTo(cap.solid.away(ring.at.x, ring.at.z, way).d, 0.03, 1e-6)
-				assert.closeTo(ring.at.y, ring.to.y - 0.2, 1e-6)
-				assert.isBelow(land.ground(ring.at.x, ring.at.z), ring.at.y)
+			Option.map(overhang(field), lip => {
+				assert.closeTo(land.floor(lip.ring.to.x, lip.ring.to.z, lip.ring.to.y), lip.ring.to.y, 0.001)
+				assert.closeTo(lip.cap.solid.away(lip.ring.at.x, lip.ring.at.z, way).d, 0.03, 1e-6)
+				assert.closeTo(lip.ring.at.y, lip.ring.to.y - 0.2, 1e-6)
+				assert.isBelow(land.ground(lip.ring.at.x, lip.ring.at.z), lip.ring.at.y)
 				counts.caps += 1
-			}
+			})
 		})
 	}
 	assert.isAbove(counts.caps, 20)
@@ -78,8 +84,8 @@ it('lands a networked throw on the lip of a highland overhang', () => {
 	const country = new Country(Function.constant(1))
 	const land = country.land(createTestLand())
 	const ring = Option.getOrThrow(
-		Array.findFirst(Array.range(0, 255), k => country.field((k % 16) - 12, Math.floor(k / 16) - 12).ledge)
-	)
+		Array.findFirst(Array.range(0, 255), k => overhang(country.field((k % 16) - 12, Math.floor(k / 16) - 12)))
+	).ring
 	const start = new Vec().sum(ring.to, ring.out, 5)
 	const game = new Game(land)
 	assert.isTrue(game.join(0, Option.some({x: start.x, y: land.floor(start.x, start.z, Infinity), yaw: 0, z: start.z})))

@@ -9,7 +9,7 @@ import {clamp, isFiniteNumber, larger, smaller, wrap} from './math.ts'
 import type {Flat} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {HZ} from './wire.ts'
+import {DT, HZ} from './wire.ts'
 
 // Seconds a second swordsman leaves after the first blade passes.
 const DELAY = 0.24
@@ -24,8 +24,6 @@ const SIGNALS = {maximum: 18, minimum: 3.5}
 export const STROLL = 1.9
 // What it does while it does not strike.
 export const MOOD = {back: 2, come: 0, ring: 1, still: 3} as const
-
-export const DT = 1 / HZ
 
 // Everybody rolls its own dice: a phone that is not sent a distant enemy rolls the same for the ones it has.
 export class Dice {
@@ -92,12 +90,11 @@ class Detour {
 	}
 }
 
-// What it has announced: which blow, at whom, from which step on, how fast and how far.
+// The blow it is in: which, at whom, from which step on and how fast.
 export class Order {
 	active = false
 	move = 'sweep'
 	rate = 1
-	reach = 0
 	start = -1
 	target = -1
 
@@ -105,7 +102,6 @@ export class Order {
 		this.active = true
 		this.move = move
 		this.rate = rate
-		this.reach = 0
 		this.start = start
 		this.target = target
 	}
@@ -113,7 +109,7 @@ export class Order {
 	keep(tape: Tape, me: Fighter) {
 		tape.keep(this, 'active')
 		this.move = me.word(tape, this.move)
-		tape.keep(this, 'rate', 'reach', 'start', 'target')
+		tape.keep(this, 'rate', 'start', 'target')
 	}
 }
 
@@ -151,8 +147,6 @@ export type Table = {
 	readonly isHeard: (by: Fighter) => boolean
 	readonly manner: typeof Manner.Type
 	readonly minds: readonly Mind[]
-	// Steps between an announcement and its blow.
-	readonly notice: number
 }
 
 export abstract class Mind<Own extends Ways = Ways> {
@@ -166,7 +160,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 	hops = 0
 	hopped = -9
 	readonly detour = new Detour()
-	protected readonly order = new Order()
+	readonly order = new Order()
 	// Where it stands while nobody is on its ground.
 	readonly post = new Vec()
 
@@ -212,7 +206,6 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.wait = ways.starts.wait
 	}
 
-	protected abstract carryOut(): void
 	protected abstract engage(): void
 
 	// On a way round it does not grow impatient.
@@ -405,16 +398,15 @@ export abstract class Mind<Own extends Ways = Ways> {
 		return this.turn && this.me.alt <= 0 && this.range <= 5.5 && this.me.clear()
 	}
 
-	protected commit(move: string, start: number, rate: number) {
-		this.order.set(move, this.me.foe.slot, start, rate)
-		const event = this.table.chronicle.say('plan', this.me, {move})
-		event.start = start
-		event.rate = rate
+	// What it has just begun is told at once, and its impatience is spent.
+	protected commit() {
+		this.heat = 0
+		this.order.set(this.me.act.name, this.me.foe.slot, this.table.chronicle.tick, this.me.act.rate)
+		this.table.chronicle.say('plan', this.me).rate = this.me.act.rate
 		this.me.evaded.clear()
 	}
 
-	protected cancel() {
-		if (!this.order.active) return
+	private cancel() {
 		const event = this.table.chronicle.say('unplan', this.me, {move: this.order.move})
 		event.target = this.order.target
 		this.order.active = false
@@ -425,7 +417,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 		if (this.order.target === slot) this.order.target = -1
 	}
 
-	protected bitesAt() {
+	private bitesAt() {
 		return this.me.kind.motions[this.order.move]?.bite[0] ?? 0
 	}
 
@@ -451,8 +443,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.to = this.me.toward
 		this.allies = Array.filter(this.table.minds, mind => mind !== this && !mind.me.dead && mind.me.foe === this.me.foe)
 		this.turn = !Array.some(this.allies, mind => mind.busyFor(this))
-		if (!this.order.active || this.order.start < this.table.chronicle.tick) this.think()
-		else if (this.order.start === this.table.chronicle.tick) this.carryOut()
+		this.think()
 	}
 
 	// With nobody to fight it walks back to its post, and is whole again before long.
@@ -469,10 +460,10 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.me.faceTo(exactAtan2(this.me.want.x, this.me.want.z))
 	}
 
-	// After the step: is what it announced over, or was it thrown out of it?
+	// After the step: is its blow over, or was it thrown out of it?
 	settle() {
 		const gone = this.table.chronicle.tick - this.order.start
-		if (!this.order.active || gone < 0 || this.me.act.name === this.order.move) return
+		if (!this.order.active || this.me.act.name === this.order.move) return
 		if (gone < this.bitesAt() * HZ) this.cancel()
 		else this.order.active = false
 	}

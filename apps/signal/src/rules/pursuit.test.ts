@@ -127,26 +127,24 @@ describe('a fully charged blade', () => {
 	})
 })
 
-describe('timed events', () => {
-	it('carries the original time with or without a new view', () => {
+describe('frames', () => {
+	it('carries the time until a blow with or without a new view', () => {
 		const game = new Game(createTestLand())
 		game.start(0)
 		game.join(0)
-		const sheet = game.m.chronicle.say('sheet', Option.getOrThrow(game.m.fighter(0)), {share: 0.5})
-		sheet.ms = 500
-		sheet.yaw = 1.5
+		const sign = game.m.chronicle.say('red', Option.getOrThrow(game.m.fighter(0)), {power: 1.5})
+		sign.ms = 500
 		const sight = new Sight()
 		sight.look(game, 0)
 		sight.take()
 		const marks = Array.makeBy(ACTORS, () => new Mark())
 		for (const view of [Option.some(sight), Option.none<Sight>()]) {
-			const packet = writeFrame(game, [sheet], view)
+			const packet = writeFrame(game, [sign], view)
 			const seen = MutableRef.make(false)
 			const tick = readFrame(packet, marks, event => {
-				assert.strictEqual(event.n, 'sheet')
-				assert.strictEqual(event.ms, sheet.ms)
-				assert.strictEqual(event.yaw, sheet.yaw)
-				assert.strictEqual(event.t, sheet.t)
+				assert.strictEqual(event.n, 'red')
+				assert.strictEqual(event.ms, sign.ms)
+				assert.strictEqual(event.power, sign.power)
 				seen.current = true
 			})
 			assert.deepStrictEqual(

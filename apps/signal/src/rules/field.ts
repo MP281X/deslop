@@ -38,8 +38,6 @@ export type Field = {
 	readonly holds: readonly IronRing[]
 	readonly i: number
 	readonly j: number
-	readonly ledge: Option.Option<IronRing>
-	readonly rings: readonly IronRing[]
 	readonly roads: readonly Leg[]
 	readonly site: Option.Option<Site>
 	// The drawn parts of what was built or grown there in many pieces: towns, small places, great trees.
@@ -253,7 +251,6 @@ export function planField(land: Watershed, i: number, j: number) {
 	const near = [...walls, ...Array.flatMap(Option.toArray(held), Struct.get('near'))]
 	const rings = ringsOf(all.features)
 	const isIron = Array.isReadonlyArrayNonEmpty(rings)
-	const ledge = isIron ? Option.none<IronRing>() : cliffRing(land, all.cliffs, near)
 	// Natural holds are not drawn as iron: the sign sits on the crown, parapet or break of slope that is there anyway.
 	const targets = isIron
 		? rings
@@ -262,7 +259,7 @@ export function planField(land: Watershed, i: number, j: number) {
 					...perches(walls, near),
 					...Array.getSomes([
 						Array.findFirst(walls, wall => crown(land, near, wall)),
-						ledge,
+						cliffRing(land, all.cliffs, near),
 						Array.findFirst([10, 20, 30], dx => brink(land, i * FIELD + dx, j * FIELD + 20))
 					])
 				],
@@ -284,8 +281,6 @@ export function planField(land: Watershed, i: number, j: number) {
 		holds: [...targets, ...Array.map(trees, limb)],
 		i,
 		j,
-		ledge,
-		rings,
 		roads: plot.roads,
 		site,
 		stamps: Array.flatMap(built, Struct.get('stamps')),
