@@ -228,10 +228,9 @@ it.effect(
 		const fixture = providers({
 			[WEBCOMIC]: () =>
 				response(`
-				<article><a class="line-clamp-2 block" id="161" href="/read/161">Chapter 161</a></article>
-				<article><a class="line-clamp-2 block" id="158" href="/read/158">Chapter 158</a></h2>
-				<div><span>Updated:</span><time dateTime="2026-04-14T08:00:00Z">April 14, 2026</time></div>
-				<a aria-label="Read Chapter 158" href="/read/158">READ NOW 👊</a></article>
+				<article class="opm-card"><a id="161" href="/read/161"><h2><span class="sr-only">Chapter </span>161</h2></a></article>
+				<article class="opm-card"><a id="158" href="/read/158"><h2 class="opm-card__num number" style="--n:3"><span class="sr-only">Chapter </span>158</h2>
+				<div class="opm-card__foot caption"><time dateTime="2026-04-14T08:00:00Z">Apr 14, 2026</time></div></a></article>
 			`),
 			'https://opmwc.anwinsharon.com/read/158': () =>
 				response(`

@@ -77,3 +77,14 @@ export function paneNotice(reads: readonly Read[], app: string) {
 		})
 	})
 }
+
+// How a screen stands on the reads it cannot do without: what it says of them, and what the shell asks of every screen.
+export function screenReads(reads: readonly Read[], part: {readonly app: string; readonly noun: string}) {
+	const read = paneRead(reads, part)
+	return {
+		notice: paneNotice(reads, part.app),
+		read,
+		reads,
+		shown: Option.liftPredicate(reads, () => PaneRead.is('Ready')(read))
+	}
+}

@@ -1,10 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, HashSet, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, HashMap, Option, Record, Struct, pipe} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
 import {placesOf} from '#chapters/shared.ts'
+import {Lost} from '#downloads/screen.ts'
 import {indexLibrary, libraryRows, newIn, shelfOf} from '#library/screen.ts'
 
 const DAY = 86_400_000
@@ -96,15 +97,12 @@ it('keeps every row a mark does not touch, and the whole list while nothing chan
 		[true, false, true, true]
 	)
 	const shelves = {manga: rows, webcomic: []}
-	const pictures = {failed: HashSet.empty<string>(), gone: HashSet.empty<string>()}
-	assert.strictEqual(shelfOf(shelves, 'chapters', '', pictures), shelfOf(shelves, 'chapters', ' ', pictures))
+	const lost = {}
+	assert.strictEqual(shelfOf(shelves, 'chapters', '', lost), shelfOf(shelves, 'chapters', ' ', lost))
+	assert.strictEqual(shelfOf(shelves, 'manga', '', lost), shelfOf({...shelves, webcomic: [...rows]}, 'manga', '', lost))
 	assert.strictEqual(
-		shelfOf(shelves, 'manga', '', pictures),
-		shelfOf({...shelves, webcomic: [...rows]}, 'manga', '', pictures)
-	)
-	assert.strictEqual(
-		shelfOf(shelves, 'webcomic', '', pictures),
-		shelfOf({...shelves, manga: [...rows]}, 'webcomic', '', pictures)
+		shelfOf(shelves, 'webcomic', '', lost),
+		shelfOf({...shelves, manga: [...rows]}, 'webcomic', '', lost)
 	)
 })
 
@@ -136,7 +134,7 @@ function idsOf(rows: readonly {readonly id: string}[]) {
 }
 
 function shelfIn(shelves: Parameters<typeof shelfOf>[0], section: Parameters<typeof shelfOf>[1], query = '') {
-	return shelfOf(shelves, section, query, {failed: HashSet.empty(), gone: HashSet.empty()})
+	return shelfOf(shelves, section, query, {})
 }
 
 it('lists both series on the home, newest first by the day each came out, and one series alone in its section', () => {
@@ -162,8 +160,10 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	assert.isFalse(shelf.searched)
 	assert.deepStrictEqual(idsOf(shelf.rows), ['manga:244', 'manga:245', 'webcomic:160', 'webcomic:159', 'manga:243'])
 	// A cover that is gone is left out, and one that failed waits to be asked for again.
-	const pictures = {failed: HashSet.make('cover:245'), gone: HashSet.make('cover:244')}
-	const drawn = shelfOf(shelves, 'chapters', '', pictures).rows
+	const lost = Record.map({'cover:244': 'gone', 'cover:245': 'waits'} as const, state =>
+		Lost.make({chapter: keyOf({number: ChapterNumber.make(244), series: 'manga'}), state, times: 1, told: true})
+	)
+	const drawn = shelfOf(shelves, 'chapters', '', lost).rows
 	assert.deepStrictEqual(Array.map(drawn, Struct.get('cover')), [
 		undefined,
 		'cover:245',

@@ -8,11 +8,11 @@ import {PLACE_WORDS} from '#rides/shared.ts'
 import {Message} from '#workspace/screen.ts'
 
 // Names one action of one leg, `<leg>:ticket:<document>`, in every menu that offers it.
-export type LegActionId = typeof LegActionId.Type
+type LegActionId = typeof LegActionId.Type
 export const LegActionId = Schema.NonEmptyString.pipe(Schema.brand('LegActionId'))
 
 // One thing to do with a leg, in its touch menu on the iPhone and its More menu on the web: a message, or a link the menu opens itself.
-export type LegAction = {
+type LegAction = {
 	readonly destructive: boolean
 	readonly href: Option.Option<string>
 	readonly id: LegActionId
@@ -79,7 +79,7 @@ export function legActions(
 						href: Option.none(),
 						id: idOf('delete'),
 						label: `Delete ${leg.number}`,
-						message: Option.some(Message.DeleteLeg({id: leg.id})),
+						message: Option.some(Message.Ask({action: leg.id})),
 						symbol: 'trash'
 					} satisfies LegAction
 				]

@@ -96,7 +96,7 @@ struct SavePager: View {
   private var again: some View {
     if let save, save.retries {
       Button { act("retry", save.id) } label: { Self.round("arrow.clockwise").foregroundStyle(.black) }
-        .buttonStyle(.glassProminent).buttonBorderShape(.circle).disabled(save.waits).accessibilityLabel("Try again")
+        .buttonStyle(.glassProminent).buttonBorderShape(.circle).disabled(save.waits).accessibilityLabel("Retry \(save.title)")
     }
   }
 

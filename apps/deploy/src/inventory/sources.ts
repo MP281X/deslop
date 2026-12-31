@@ -174,6 +174,10 @@ export const units = Effect.fn('Sources.units')(function* (
 				state: row.active === 'active' || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`
 			})
 		}),
+		// Nothing is failing, which can be forgiven without a word, or on its way to another state.
+		settled:
+			read.listed.unreadable === 0 &&
+			Array.every(read.listed.rows, row => row.active === 'active' || row.active === 'inactive'),
 		unreadable: read.listed.unreadable
 	} satisfies Read<InventoryItem>
 })

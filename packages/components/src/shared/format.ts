@@ -206,6 +206,11 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 	return inZone(at, 'dayWithYear')
 }
 
+// A moment as short as it can be told: the time within its last 24 hours, the day before that.
+export function momentOf(at: DateTime.DateTime, now: DateTime.DateTime) {
+	return DateTime.isGreaterThan(at, DateTime.subtract(now, {days: 1})) ? inZone(at, 'minute') : dayOf(at, now)
+}
+
 // The word each state takes on every surface, so a state never reads two ways. An app's own states, such as a span that passed, stay in its screen model.
 export const STATUS = {
 	cancelled: 'Cancelled',

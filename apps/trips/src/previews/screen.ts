@@ -1,12 +1,13 @@
-import {Array, Effect, Equal, Filter, Function, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Equal, Option, Record, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
 import {readingOf} from '@deslop/components/format'
+import {readCause} from '@deslop/runtime/client/pane'
+import {press, pressOn} from '@deslop/runtime/client/parts'
 
-import {writeProblem} from '#reads.ts'
+import {Handset, TripsReads} from '#reads.ts'
 
-import {Handset, TripsReads} from '#board/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
 import {TicketCode} from '#tickets/shared.ts'
 
@@ -20,64 +21,66 @@ export const Preview = UiSchema.TaggedEnum({
 	Ready: {pages: Schema.Array(TicketCode), uri: Schema.String}
 })
 
-export const PreviewMessage = UiSchema.TaggedEnum({
+const PreviewMessage = UiSchema.TaggedEnum({
 	Read: {id: DocumentId, result: Preview},
 	Reset: {},
 	Scanned: {codes: Schema.Array(TicketCode), id: DocumentId},
 	Zoom: {code: Schema.Option(TicketCode)}
 })
 
-// Keep the local file or object URL for exactly the time its document is in view.
-const preview = Effect.fnUntraced(
-	function* (id: DocumentId) {
-		const device = yield* Handset
-		const reads = yield* TripsReads
-		return yield* device.previewDocument(id, reads.document(id), reads.rendered(id))
-	},
-	Effect.matchCause({
-		onFailure: cause => Preview.Failed({message: writeProblem(cause)}),
-		onSuccess: result => Preview.Ready(result)
-	}),
-	(effect, id) => Effect.map(effect, result => PreviewMessage.Read({id, result})),
-	Stream.fromEffect,
-	Stream.concat(Stream.never),
-	Stream.scoped
-)
+// A ticket's file, for as long as its scope, then the codes read off it unless they are known.
+function readTicket(id: DocumentId, options: {readonly known: boolean}) {
+	return pipe(
+		Effect.gen(function* () {
+			const device = yield* Handset
+			const reads = yield* TripsReads
+			const file = yield* device.previewDocument(id, reads.document(id), reads.rendered(id))
+			const codes = Effect.map(device.ticketCodes(file), found => PreviewMessage.Scanned({codes: found, id}))
+			return Stream.concat(
+				Stream.make(PreviewMessage.Read({id, result: Preview.Ready(file)})),
+				options.known ? Stream.empty : Stream.fromEffect(codes)
+			)
+		}),
+		Stream.fromEffect,
+		Stream.flatten(),
+		Stream.catchCause(cause =>
+			Stream.make(PreviewMessage.Read({id, result: Preview.Failed({message: readCause(cause, 'Trips')})}))
+		)
+	)
+}
 
-const scan = Effect.fnUntraced(function* (id: DocumentId, ticket: {pages: readonly TicketCode[]; uri: string}) {
-	const device = yield* Handset
-	return PreviewMessage.Scanned({codes: yield* device.ticketCodes(ticket), id})
+const Model = Schema.Struct({
+	codes: Schema.Record(Schema.String, Schema.Array(TicketCode)),
+	results: Schema.Record(Schema.String, Preview),
+	// The ride that stood open when a code was opened over the page.
+	ride: Schema.Option(RideId),
+	zoomed: Schema.Option(TicketCode)
 })
 
-// One after another, so the phone stays quick. One that cannot be read now is read once its ride is opened.
-const scanAhead = Effect.fnUntraced(
-	function* (id: DocumentId) {
-		const device = yield* Handset
-		const reads = yield* TripsReads
-		return yield* scan(id, yield* device.previewDocument(id, reads.document(id), reads.rendered(id)))
-	},
-	Effect.scoped,
-	Effect.option
-)
+function resultOf(model: typeof Model.Type, id: DocumentId) {
+	return model.results[id] ?? Preview.Loading()
+}
+
+// The codes on a ticket: none until it has been read, an empty list when it holds none or never opened.
+function codesOf(model: typeof Model.Type, id: DocumentId) {
+	return Option.orElse(Option.fromUndefinedOr(model.codes[id]), () =>
+		Option.liftPredicate(Array.empty<TicketCode>(), () => Preview.is('Failed')(resultOf(model, id)))
+	)
+}
 
 // The tickets of the trip on show: their pages, and the codes read off them once each and kept, so a trip looked at again shows its codes at once.
 export const TicketPreview = Component.define({
 	message: PreviewMessage,
-	model: Schema.Struct({
-		codes: Schema.Record(Schema.String, Schema.Array(TicketCode)),
-		results: Schema.Record(Schema.String, Preview),
-		// The ride that stood open when a code was opened over the page.
-		ride: Schema.Option(RideId),
-		zoomed: Schema.Option(TicketCode)
-	}),
+	model: Model,
 	name: 'TripsTicketPreview',
 	props: Schema.Struct({
+		// Whether the board is the server's own now: what failed before is read again once it is.
+		current: Schema.Boolean,
 		ids: Schema.Array(DocumentId),
 		// The tickets read ahead.
 		likely: Schema.Array(DocumentId),
 		// All there are: codes are kept as long.
 		listed: Schema.Array(DocumentId),
-		local: Schema.Boolean,
 		ride: Schema.Option(RideId),
 		// Whether the tickets not read yet are to be.
 		wanted: Schema.Boolean
@@ -86,63 +89,40 @@ export const TicketPreview = Component.define({
 }).make({
 	init: () => ({codes: {}, results: {}, ride: Option.none(), zoomed: Option.none()}),
 	onPropsChange: () => PreviewMessage.Reset(),
-	parts: (p, model) => {
-		function result(id: DocumentId) {
-			return model.results[id] ?? Preview.Loading()
-		}
-		return {
-			close: p.part((el, event: string) => el.on(event, PreviewMessage.Zoom({code: Option.none()}))),
-			// The codes on a ticket: none until it has been read, an empty list when it holds none or never opened.
-			codes: (id: DocumentId) =>
-				Option.orElse(Option.fromUndefinedOr(model.codes[id]), () =>
-					Option.liftPredicate(Array.empty<TicketCode>(), () => Preview.is('Failed')(result(id)))
-				),
-			result,
-			zoom: p.part((el, event: string, code: TicketCode) =>
-				el.on(event, PreviewMessage.Zoom({code: Option.some(code)}))
-			),
-			zoomed: model.zoomed
-		}
-	},
+	parts: (p, model) => ({
+		close: press(p, PreviewMessage.Zoom({code: Option.none()})),
+		codes: (id: DocumentId) => codesOf(model, id),
+		result: (id: DocumentId) => resultOf(model, id),
+		zoom: pressOn(p, (code: TicketCode) => PreviewMessage.Zoom({code: Option.some(code)})),
+		zoomed: model.zoomed
+	}),
 	subscriptions: $ => [
 		...pipe(
 			$.props.ids,
-			Array.filter(id => {
-				const found = $.model.results[id]
-				return Predicate.isUndefined(found) ? $.props.wanted : !Preview.is('Failed')(found)
-			}),
-			Array.map(id => Subscription.make(`preview:${id}`, preview(id)))
-		),
-		...Array.map($.props.ids, id => {
-			const found = $.model.results[id]
-			// One read ahead without a code may only have failed, so its ride looks again.
-			return Predicate.isNotUndefined(found) &&
-				Preview.is('Ready')(found) &&
-				Array.isReadonlyArrayEmpty($.model.codes[id] ?? [])
-				? Subscription.make(`code:${id}`, Stream.fromEffect(scan(id, found)))
-				: undefined
-		}),
-		// Once the open ride's own are.
-		Array.isReadonlyArrayNonEmpty($.props.likely) &&
-		Array.every($.props.ids, id => {
-			const found = $.model.results[id]
-			return (
-				!$.props.wanted ||
-				Predicate.isNotUndefined($.model.codes[id]) ||
-				(Predicate.isNotUndefined(found) && Preview.is('Failed')(found))
-			)
-		})
-			? Subscription.make(
-					`likely:${Array.join($.props.likely, ',')}`,
-					pipe(
-						$.props.likely,
-						Array.filter(id => Predicate.isUndefined($.model.codes[id])),
-						Stream.fromIterable,
-						Stream.mapEffect(scanAhead),
-						Stream.filterMap(Filter.fromPredicateOption(Function.identity))
-					)
+			Array.filter(id =>
+				Record.has($.model.results, id) ? !Preview.is('Failed')(resultOf($.model, id)) : $.props.wanted
+			),
+			Array.map(id => {
+				// One read ahead without a code may only have failed, so its ride looks again.
+				const known = Option.exists(codesOf($.model, id), Array.isReadonlyArrayNonEmpty)
+				return Subscription.make(
+					`preview:${id}`,
+					pipe(readTicket(id, {known}), Stream.concat(Stream.never), Stream.scoped)
 				)
-			: undefined
+			})
+		),
+		// Once the open ride's own are, one after another, so the phone stays quick. One that cannot be read now is read once its ride is opened.
+		Array.every($.props.ids, id => !$.props.wanted || Option.isSome(codesOf($.model, id))) &&
+			Subscription.make(
+				`likely:${Array.join($.props.likely, ',')}`,
+				pipe(
+					$.props.likely,
+					Array.filter(id => !Record.has($.model.codes, id)),
+					Stream.fromIterable,
+					Stream.flatMap(id => Stream.scoped(readTicket(id, {known: false}))),
+					Stream.filter(PreviewMessage.is('Scanned'))
+				)
+			)
 	],
 	update: {
 		Read: ($, message) =>
@@ -152,10 +132,10 @@ export const TicketPreview = Component.define({
 		Reset: $ =>
 			$.evolve({
 				// Nobody's codes outlive the board that listed them, such as after a sign-out.
-				codes: Record.filter($.model.codes, (_, id) => Array.some($.props.listed, key => key === id)),
+				codes: Record.filter($.model.codes, (_, id) => Array.contains($.props.listed, id)),
 				results: Record.filter(
 					$.model.results,
-					(result, id) => Array.some($.props.ids, key => key === id) && ($.props.local || !Preview.is('Failed')(result))
+					(result, id) => Array.contains($.props.ids, id) && (!$.props.current || !Preview.is('Failed')(result))
 				),
 				// A code closes with its ride, and with the ticket it was read off.
 				zoomed: Option.filter(
