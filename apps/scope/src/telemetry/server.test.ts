@@ -627,10 +627,10 @@ it.layer(layer)(test =>
 				...Array.makeBy(170, index => Number.increment(index) * 9 * minute)
 			])
 			assert.deepStrictEqual(yield* noticesNow, [['failing:1', 'active', 'Stash: Thin', false]])
-			// One failure of its own, a day ago, is no incident.
+			// Days without a run are no sign it works, and one failure of its own, a day ago, is no incident.
 			yield* TestClock.setTime(3 * 24 * 60 * minute)
 			yield* failuresAt('Lone', [2 * 24 * 60 * minute + 5 * minute])
-			assert.deepStrictEqual(yield* noticesNow, [])
+			assert.deepStrictEqual(yield* noticesNow, [['failing:1', 'active', 'Stash: Thin', true]])
 		})
 	)
 )

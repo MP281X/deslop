@@ -4,12 +4,15 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Function,
 	HashSet,
 	Layer,
 	Option,
 	Predicate,
+	Ref,
 	Struct,
-	SynchronizedRef
+	SynchronizedRef,
+	pipe
 } from 'effect'
 
 import {SqlClient} from 'effect/sql'
@@ -40,6 +43,8 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const store = ingestionStore(sql)
 		const telemetry = yield* Telemetry
 		const window = yield* SynchronizedRef.make<readonly Trace[]>([])
+		// The releases heard from since Scope started: the first step of a newer one says what failed before it may be fixed.
+		const releases = yield* Ref.make(HashSet.empty<string>())
 
 		// Whether anything could go. What strangers send only takes room from strangers.
 		const makeRoom = Effect.fnUntraced(function* (origin: Origin) {
@@ -131,8 +136,18 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			})
 			if (Array.isReadonlyArrayNonEmpty(result.saved)) {
 				const seen = yield* save(result.saved, watched, {at: receivedAt, origin})
+				const running = pipe(
+					result.saved,
+					Array.filter(step => step.origin === 'identified'),
+					Array.map(step => `${step.span.service}:${Option.getOrElse(step.span.version, Function.constant(''))}`),
+					HashSet.fromIterable
+				)
+				const released = yield* Ref.modify(releases, known => [
+					!HashSet.isSubset(running, known),
+					HashSet.union(known, running)
+				])
 				if (seen.failed) yield* telemetry.failing
-				else if (seen.passed) yield* telemetry.passing
+				else if (seen.passed || released) yield* telemetry.passing
 			}
 			return result.next
 		})

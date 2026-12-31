@@ -22,7 +22,10 @@ export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) 
 	const day = DateTime.subtract(now, {days: 1})
 	return pipe(
 		incidents,
-		Array.filter(incident => incident.newest && DateTime.isGreaterThanOrEqualTo(incident.chainEnd, day)),
+		Array.filter(
+			incident =>
+				incident.newest && (incident.state === 'failing' || DateTime.isGreaterThanOrEqualTo(incident.chainEnd, day))
+		),
 		Array.map(incident => {
 			const title = appTitle(appName(incident.service))
 			const shared = {

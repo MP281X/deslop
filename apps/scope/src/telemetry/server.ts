@@ -250,7 +250,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			...Struct.pick(incidents, ['forget', 'incidents', 'judge']),
 			// What the last exports brought, for whoever shows how the apps stand; the ones who save exports say so.
 			news,
-			// Something watched passed.
+			// Something watched passed, or a release was heard from for the first time.
 			passing: tell,
 			readOperations,
 			watched,
