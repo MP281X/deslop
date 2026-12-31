@@ -2,17 +2,21 @@
 // following its path back until it was clear. Keep the bend at the middle.
 import {Option} from 'effect'
 
-import {STAIN} from './ground.ts'
+import type {Sweep} from './edges.ts'
 import type {Ground} from './ground.ts'
-import type {Sweep} from './sweep.ts'
+import {VALUES} from './values.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
+const SCRATCH = VALUES.marks.scratch
+
 export class Scratch {
+	// Where it throws sparks, and which way.
 	readonly spark = new Vec()
 	readonly out = new Vec()
+	private readonly ground: Ground
 	private readonly at = new Vec()
 	private readonly normal = new Vec()
 	private readonly point = new Vec()
@@ -24,6 +28,10 @@ export class Scratch {
 	private readonly offset = new Vec()
 	private length = 0
 	private started = false
+
+	constructor(ground: Ground) {
+		this.ground = ground
+	}
 
 	private follow(normal: Vec, most: number) {
 		const d = this.offset.difference(this.point, this.at).dot(normal)
@@ -44,12 +52,10 @@ export class Scratch {
 	private trace(sweep: Sweep, most: number) {
 		this.length = 0
 		this.started = false
-		this.way.difference(sweep.tip, sweep.base)
-		const size = this.way.dot(this.way)
-		const s = lerp(clamp(this.offset.difference(this.at, sweep.base).dot(this.way) / (size === 0 ? 1 : size)), 1, 0.4)
+		const s = lerp(sweep.shareAt(this.at), 1, 0.4)
 		this.point.between(sweep.base, sweep.tip, s)
 		if (this.follow(this.normal, most)) {
-			sweep.backwards((base, tip) => {
+			sweep.stroke((base, tip) => {
 				this.point.between(base, tip, s)
 				return this.follow(this.normal, most)
 			})
@@ -67,29 +73,34 @@ export class Scratch {
 		}
 		return true
 	}
-	mark(ground: Ground, event: WireEvent, sweep: Sweep) {
-		const wall = event.n === 'wall'
+	mark(event: WireEvent, sweep: Sweep) {
+		const isWall = event.n === 'wall'
 		this.at.put(event.x, event.y, event.z)
 		this.normal.put(event.dx, event.dy, event.dz)
 		if (this.normal.length() < 0.5) return false
 		this.normal.unit()
-		if (!this.trace(sweep, wall ? clamp(event.power, 0.7, 1.6) * 0.95 : 0.35)) return false
+		if (
+			!this.trace(
+				sweep,
+				isWall ? clamp(event.power, SCRATCH.wall.from, SCRATCH.wall.to) * SCRATCH.wall.long : SCRATCH.scrape
+			)
+		) {
+			return false
+		}
 		this.centre.between(this.first, this.last, 0.5)
 		this.point.sum(this.centre, this.normal, 0.3)
-		if (!ground.surface.ray(this.point, this.offset.scaled(this.normal, -1), 0.7)) return false
-		this.offset.cross(ground.surface.normal, this.way)
+		if (!this.ground.surface.ray(this.point, this.offset.scaled(this.normal, -1), 0.7)) return false
+		this.offset.cross(this.ground.surface.normal, this.way)
 		const bend = clamp(this.point.difference(this.middle, this.centre).dot(this.offset), -0.3, 0.3)
 		this.spark.sum(this.first, this.normal, 0.02)
-		this.out.sum(this.way, ground.surface.normal, 0.5)
+		this.out.sum(this.way, this.ground.surface.normal, 0.5)
 		return Option.isSome(
-			ground.lay(this.way, {
+			this.ground.lay(this.way, {
+				...SCRATCH.stamp,
 				bend,
-				kind: STAIN.scratch,
-				life: wall ? 2.4 : 1.6,
+				life: isWall ? SCRATCH.wall.life : SCRATCH.stamp.life,
 				long: this.length / 2 + 0.06,
-				strength: 0.92,
-				wait: 0,
-				wide: Math.abs(bend) + 0.09
+				wide: Math.abs(bend) + SCRATCH.stamp.wide
 			})
 		)
 	}

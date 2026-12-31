@@ -2,6 +2,7 @@
 // impact, then return it to the street with local coordinates for the ink.
 import {Array, Number} from 'effect'
 
+import type {Stamp} from './ground.ts'
 import type {Surface} from './surface.ts'
 
 import type {Face} from '#render/faces.ts'
@@ -53,7 +54,7 @@ export class Press {
 	constructor(slots: number) {
 		this.vertices = new Float32Array(slots * EACH * 5)
 	}
-	clip(slot: number, surface: Surface, way: Vec, long: number, wide: number, depth: number) {
+	clip(slot: number, surface: Surface, way: Vec, stamp: Stamp) {
 		this.origin.set(surface.point)
 		this.normal.set(surface.normal)
 		this.along.sum(way, this.normal, -way.dot(this.normal))
@@ -63,10 +64,10 @@ export class Press {
 		}
 		this.along.unit()
 		this.across.cross(this.normal, this.along)
-		this.size.put(long, wide, depth)
+		this.size.put(stamp.long, stamp.wide, stamp.deep)
 		this.count = 0
 		this.base = slot * EACH
-		surface.around(long + wide + depth, face => this.add(face))
+		surface.around(stamp.long + stamp.wide + stamp.deep, face => this.add(face))
 		return this.count
 	}
 	private local(world: Vec) {

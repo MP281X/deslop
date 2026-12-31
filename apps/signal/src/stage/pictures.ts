@@ -336,7 +336,6 @@ export class Pictures {
 			onNone: () => ({}),
 			onSome: fx =>
 				fx.update({
-					aspect: this.canvas.element.width / this.canvas.element.height,
 					calm: this.calm.matches,
 					cam,
 					environment,
