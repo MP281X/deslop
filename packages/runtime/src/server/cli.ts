@@ -26,7 +26,7 @@ import {
 } from 'effect'
 
 import {Command, Flag} from 'effect/cli'
-import {HttpRouter, HttpServer, HttpServerRequest} from 'effect/http'
+import {HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
@@ -235,7 +235,19 @@ function server<A, E, S, E2>(app: AppOptions<A, E, S, E2>) {
 			Scope.provide(scope),
 			Effect.forkScoped
 		)
-		yield* ready.pipe(Fiber.join, Effect.interruptible, Effect.flatten, HttpServer.serveEffect(serverMiddleware))
+		// Only a startup that actually failed gets the retryable status. The server itself still fails below.
+		yield* ready.pipe(
+			Fiber.join,
+			Effect.interruptible,
+			Effect.matchCauseEffect({
+				onFailure: () =>
+					Effect.succeed(
+						HttpServerResponse.empty({headers: {'cache-control': 'no-store', 'retry-after': '1'}, status: 503})
+					),
+				onSuccess: Function.identity
+			}),
+			HttpServer.serveEffect(serverMiddleware)
+		)
 		yield* ready.pipe(Fiber.join, Effect.asVoid)
 		yield* HttpServer.logAddress
 	}).pipe(starting, Layer.effectDiscard, layerHeldOpen, Layer.provide(base))
