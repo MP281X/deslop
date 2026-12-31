@@ -28,9 +28,9 @@ import {FRIENDS, Word} from '#rules/wire.ts'
 
 // Milliseconds a life is drawn on in.
 const DRAW = 100
-// Milliseconds what was lost stays before it shrinks, and shrinks.
-const HOLD = 170
-const SHRINK = 230
+// Milliseconds what was lost stays before it shrinks, longer than from one cut to the next, and shrinks.
+const HOLD = 560
+const SHRINK = 260
 // Milliseconds after which a flick's mark is gone.
 const GONE = 200
 // Points a flick's mark keeps from the edge.

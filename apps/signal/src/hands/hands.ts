@@ -6,7 +6,7 @@ import {makeBrush} from './brush.ts'
 import type {Brush} from './brush.ts'
 import {chalkSheet, Signs} from './chalk.ts'
 import chalkCode from './chalk.wgsl?raw'
-import {company} from './company.ts'
+import {company, dangers} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
 import type {Held} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
@@ -311,6 +311,9 @@ export class Hands {
 		})
 		this.marks.write(sheet)
 		company(this.strokes.marks, lens, scene.standing)
+		Option.map(scene.player, player => {
+			dangers(this.strokes.marks, lens, {me: player.me, standing: scene.standing})
+		})
 		const key = Option.flatMap(scene.player, player => this.grab.sign(player.me, {lens, strokes: this.strokes.marks}))
 		Option.map(scene.player, player => {
 			this.marks.dash(player.me, sheet)

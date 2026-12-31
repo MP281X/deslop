@@ -76,6 +76,8 @@ export const feel = {
 		wide: {one: 0.42, ring: 0.75}
 	},
 	lock: {
+		// From how near a blow from outside the picture is told on its margin.
+		danger: 7,
 		// He is let go once he was behind a wall for this many seconds.
 		hidden: 0.5,
 		// Seconds until the view follows at full speed.

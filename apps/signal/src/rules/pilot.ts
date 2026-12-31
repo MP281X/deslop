@@ -373,9 +373,18 @@ export class Pilot {
 		// time in flight, but never cancel a vault, dodge or hit reaction.
 		if (this.hauling && !this.me.hook.closing && (!this.me.act.on || this.me.act.name === 'tug') && this.me.alt === 0) {
 			if (this.me.act.name === 'tug') this.me.stop()
-			if (this.attack !== Word.None) this.strike(now)
+			if (this.attack !== Word.None) this.cleave(now)
 			else if (this.charging) this.load()
 		}
+	}
+
+	// Before an enemy the pull goes into the blow: it is the last of a row.
+	private cleave(now: number) {
+		if (this.attack === Word.Cut && this.me.range < this.me.feel.cut.meets + this.me.feel.cut.most) {
+			this.me.chain = 2
+			this.me.chainAt = now
+		}
+		this.strike(now)
 	}
 
 	step(now: number) {

@@ -273,7 +273,7 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		})
 		assert.isAbove(peak.current, 48)
 		if (ring) assert.closeTo(duration.current / HZ, 2.5, 0.15)
-		assert.strictEqual(run.me.act.name, 'cut1')
+		assert.strictEqual(run.me.act.name, ring ? 'cut1' : 'cut3')
 		assert.strictEqual(run.me.alt, 0)
 		const copy = new Float64Array(replay.size)
 		run.game.save(page)

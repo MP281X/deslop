@@ -50,7 +50,7 @@ const USUAL = {
 		// From one to the next in a row of three.
 		chain: 520,
 		// So far above the ground it is the one straight down.
-		falls: 0.25,
+		falls: 0.6,
 		// The step it takes with nobody there.
 		free: 0.6,
 		// That a press is kept until the next.
@@ -402,7 +402,7 @@ const USUAL = {
 		// The furthest it looks for a blow.
 		reach: 4.4,
 		// In which it throws a blow back, and in which it bears one.
-		throws: 0.3,
+		throws: 0.22,
 		wards: 3
 	},
 	// What a thumb asks for too early: milliseconds that a press is kept. For a cut they are in `cut`.
