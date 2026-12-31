@@ -17,17 +17,7 @@ import {Vec} from './vector.ts'
 import type {Site} from './watershed.ts'
 import {basin, distanceToRoad, DISTRICT, FIELD, fieldAt, scatter, Watershed, WORLD_SEED} from './watershed.ts'
 
-const AROUND = [
-	[-1, -1],
-	[-1, 0],
-	[-1, 1],
-	[0, -1],
-	[0, 0],
-	[0, 1],
-	[1, -1],
-	[1, 0],
-	[1, 1]
-] as const
+const AROUND = Array.cartesian([-1, 0, 1], [-1, 0, 1])
 
 function residue(i: number) {
 	return ((i % 8) + 8) % 8

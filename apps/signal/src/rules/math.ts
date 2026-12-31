@@ -1,9 +1,18 @@
 import {Array} from 'effect'
 
+export type Two = readonly [number, number]
 export type Vec3 = readonly [number, number, number]
 // A place on the ground, and one in the world.
 export type Flat = {readonly x: number; readonly z: number}
 export type Spot = {readonly x: number; readonly y: number; readonly z: number}
+
+// One degree.
+export const RAD = Math.PI / 180
+// Metres a second squared at which all that hangs or falls gains speed.
+export const G = 9.81
+export const THRICE = [0, 1, 2] as const
+export const FOUR = [0, 1, 2, 3] as const
+export const FIVE = [0, 1, 2, 3, 4] as const
 
 export function clamp(value: number, low = 0, high = 1) {
 	if (value < low) return low

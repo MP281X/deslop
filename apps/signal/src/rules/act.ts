@@ -1,14 +1,13 @@
 // One move of one body while it lasts.
 import {Array, Predicate, String} from 'effect'
 
-import {larger, smaller} from './math.ts'
+import {FOUR, larger, smaller} from './math.ts'
 import {NOTHING} from './motion.ts'
 import type {Motion, StepOptions} from './motion.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 
 // No move has more steps than these.
-const STEPS = [0, 1, 2, 3] as const
 
 // Which motion it is, where in it he begins, which way and how far it goes, and what it came out of.
 export type StartOptions = {
@@ -267,7 +266,7 @@ export class Act {
 		tape.keep(this, 'answered', 'boom', 'contact', 'dir', 'first', 'halt', 'held', 'hurled', 'hit', 'let', 'level')
 		tape.keep(this, 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
 		// The same length for every move: whatever is kept after it has its place.
-		for (const nth of STEPS) (this.steps[nth] ?? NO_STEP).keep(tape)
+		for (const nth of FOUR) (this.steps[nth] ?? NO_STEP).keep(tape)
 		tape.keep(this, 'struck', 't', 'told', 'wait', 'waited')
 	}
 }

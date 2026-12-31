@@ -12,7 +12,7 @@ import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, Many} from './many.ts'
 import {clamp, f64, forRange, isFiniteNumber, larger, smaller} from './math.ts'
-import type {Spot} from './math.ts'
+import type {Flat, Spot} from './math.ts'
 import {Manner} from './mind.ts'
 import {SETTLEMENTS} from './settlements.ts'
 import {Way} from './solid.ts'
@@ -75,11 +75,7 @@ function far(a: Spot, b: Spot) {
 	return exactHypot(a.x - b.x, a.y - b.y, a.z - b.z)
 }
 
-function isNear(
-	all: readonly {readonly x: number; readonly z: number}[],
-	at: {readonly x: number; readonly z: number},
-	by: number
-) {
+function isNear(all: readonly Flat[], at: Flat, by: number) {
 	return Array.some(all, one => exactHypot(at.x - one.x, at.z - one.z) < by)
 }
 
@@ -126,12 +122,9 @@ export class Friend {
 
 	keep(tape: Tape) {
 		tape.keep(this, 'colour', 'helper', 'held', 'down')
-		this.calm = {
-			x: tape.num(this.calm.x),
-			y: tape.num(this.calm.y),
-			yaw: tape.num(this.calm.yaw),
-			z: tape.num(this.calm.z)
-		}
+		const calm = {...this.calm}
+		tape.keep(calm, 'x', 'y', 'yaw', 'z')
+		this.calm = calm
 	}
 }
 
@@ -542,7 +535,7 @@ export class Game {
 		])
 	}
 
-	private hasEnemyNear(at: {readonly x: number; readonly z: number}) {
+	private hasEnemyNear(at: Flat) {
 		return Array.some(
 			this.v,
 			(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < APART
@@ -550,7 +543,7 @@ export class Game {
 	}
 
 	// No enemy there, nor one that would come.
-	private isPeaceful(at: {readonly x: number; readonly z: number}) {
+	private isPeaceful(at: Flat) {
 		const near = {fight: false}
 		this.fightsNear(at, fight => {
 			const reach = fight.radius + leaderOf(fight).leash + 2
@@ -616,7 +609,7 @@ export class Game {
 		}
 	}
 
-	private fightsNear(at: {readonly x: number; readonly z: number}, see: (fight: Encounter) => void) {
+	private fightsNear(at: Flat, see: (fight: Encounter) => void) {
 		Array.forEach(this.land.encounters, see)
 		Option.getOrUndefined(this.land.country)?.watch(at.x, at.z, see)
 	}

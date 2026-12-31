@@ -7,15 +7,13 @@ import {Barrier, FORE, LEAF} from './barrier.ts'
 import {Blade} from './blade.ts'
 import type {Build} from './builds.ts'
 import {exactSin} from './exact.ts'
-import {clamp, larger, lerp, smaller, smooth} from './math.ts'
+import {clamp, FIVE, FOUR, larger, lerp, smaller, smooth} from './math.ts'
 import type {Arm} from './skeleton.ts'
+import {SIDES} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {FRONT, Quat, Vec} from './vector.ts'
 
-const SIDES = [-1, 1] as const
 // How often at most what holds it up or back is looked for again.
-const FOUR = [0, 1, 2, 3] as const
-const FIVE = [0, 1, 2, 3, 4] as const
 const SIX = [0, 1, 2, 3, 4, 5] as const
 const HALVINGS = [0, 1, 2, 3, 4, 5, 6, 7] as const
 // Metres above his feet up to which a wall holds the near edge up.

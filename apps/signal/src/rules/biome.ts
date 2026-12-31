@@ -2,19 +2,13 @@
 import type {Option} from 'effect'
 
 import type {EnemyName} from './kinds.ts'
+import type {Flat} from './math.ts'
 import type {SettlementName} from './settlements.ts'
 import type {StructureName} from './structures.ts'
 
 export type Shore = (x: number, z: number) => number
 // Where a river drops: the lip, which way is upstream, how far it falls and the mean height of its water there.
-export type Falls = {
-	readonly drop: number
-	readonly dx: number
-	readonly dz: number
-	readonly level: number
-	readonly x: number
-	readonly z: number
-}
+export type Falls = Flat & {readonly drop: number; readonly dx: number; readonly dz: number; readonly level: number}
 // What a knot is drawn round: the shore made by hand, and falls nearby.
 export type Round = {readonly falls: Option.Option<Falls>; readonly shore: Shore}
 // One knot of the lattice.

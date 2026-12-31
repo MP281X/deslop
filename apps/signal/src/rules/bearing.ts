@@ -6,13 +6,11 @@ import type {Body} from './body.ts'
 import {exactAsin, exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {bySpeed} from './gait.ts'
 import type {Handling} from './handling.ts'
-import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, ease, G, larger, lerp, RAD, smaller, smooth, wrap} from './math.ts'
 import {Pose} from './motion.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
-const G = 9.81
-const RAD = Math.PI / 180
 // The blade level ahead, its edge to the ground.
 const DOWN = new Quat().put(Math.SQRT1_2, 0, 0, Math.SQRT1_2)
 

@@ -4,7 +4,7 @@ import {Array, Option, pipe} from 'effect'
 import {Bounds, MARGIN} from './bounds.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
-import {clamp, larger, smaller} from './math.ts'
+import {clamp, larger, smaller, THRICE} from './math.ts'
 import type {Flat} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
@@ -15,17 +15,16 @@ import {STEP, TENTHS, WIDE} from './walls.ts'
 
 // Metres a step the body gives way to what its limbs touch.
 const GIVE = 0.01
-const THRICE = [0, 1, 2] as const
 const HALVES = [0, 0.5, 1] as const
 // Where he looks for a place to stand: ever further off, all round.
 const AROUND = Array.flatMap(TENTHS, d =>
 	Array.makeBy(16, index => {
 		const ahead = {x: exactSin((index * Math.PI) / 8), z: exactCos((index * Math.PI) / 8)}
-		return {ahead, d, x: ahead.x * d, z: ahead.z * d} satisfies Spot
+		return {ahead, d, x: ahead.x * d, z: ahead.z * d} satisfies Step
 	})
 )
 
-type Spot = {readonly ahead: Flat; readonly d: number} & Flat
+type Step = Flat & {readonly ahead: Flat; readonly d: number}
 
 // Which limbs a round of coming out looks at: ever more of them.
 function stageOf(nth: number) {
@@ -209,7 +208,7 @@ export class Contact extends Steering {
 		return true
 	}
 
-	private landsOn(spot: Spot, up: number) {
+	private landsOn(spot: Step, up: number) {
 		const at: Vec = this.body.place
 		const x = at.x + spot.x
 		const z = at.z + spot.z

@@ -7,14 +7,12 @@ import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
 import type {Handling} from './handling.ts'
 import type {Land} from './land.ts'
-import {clamp, isFiniteNumber, larger, lerp, smaller, smooth} from './math.ts'
+import {clamp, FOUR, isFiniteNumber, larger, lerp, smaller, smooth, THRICE} from './math.ts'
 import {Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
 const DEEP = 40
-const THRICE = [0, 1, 2] as const
-const TRIES = [0, 1, 2, 3] as const
 const AHEAD = [1, 2, 3, 4] as const
 const BACK = [1, 2, 3, 4, 5] as const
 const NUDGES = [0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.21, 0.24] as const
@@ -693,7 +691,7 @@ export class Ground {
 	private spotFor(foot: Foot, length: number) {
 		const place: Vec = this.body.place
 		const spot = this.face.put(foot.to.x, this.near(foot.to.x, foot.to.z), foot.to.z)
-		for (const _ of TRIES) {
+		for (const _ of FOUR) {
 			if (spot.y > -Infinity) break
 			spot.x = lerp(spot.x, place.x, 0.3)
 			spot.z = lerp(spot.z, place.z, 0.3)

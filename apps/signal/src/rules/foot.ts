@@ -8,7 +8,7 @@ import {exactAtan2, exactCos, exactExp, exactHypot, exactPow, exactSin} from './
 import type {Feet} from './feet.ts'
 import {bySpeed} from './gait.ts'
 import type {Handling} from './handling.ts'
-import {clamp, ease, easeLong, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, ease, easeLong, larger, lerp, RAD, smaller, smooth, THRICE, wrap} from './math.ts'
 import {leftOf} from './motion.ts'
 import type {Leg} from './skeleton.ts'
 import type {Tape} from './tape.ts'
@@ -18,7 +18,6 @@ import {Quat, UP, Vec} from './vector.ts'
 const IN = 0.45
 const OUT = 0.92
 const HALVINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const
-const THRICE = [0, 1, 2] as const
 const SEVEN = [0, 1, 2, 3, 4, 5, 6] as const
 // Where each foot stands on guard, the left one ahead or the right one.
 const GUARD_LEFT = [
@@ -29,7 +28,6 @@ const GUARD_RIGHT = [
 	[0.24, -0.36],
 	[-0.2, 0.34]
 ] as const
-const RAD = Math.PI / 180
 const PITCH = 60 * RAD
 // Metres a second a foot in the air can be drawn back.
 const DRAWN = 12

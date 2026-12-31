@@ -4,11 +4,10 @@ import {Array, Function, Number, Option} from 'effect'
 
 import type {Build, Girth} from './builds.ts'
 import {exactAcos, exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {clamp, larger, smaller, smooth, wrap} from './math.ts'
+import {clamp, FIVE, larger, smaller, smooth, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {FRONT, Nearest, Quat, UP, Vec} from './vector.ts'
 
-const FOLLOWS = [0, 1, 2, 3, 4] as const
 const REACHES = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 1, 1] as const
 const ARM_WEIGHTS = [
 	{bone: 'upper', share: 0.028, y: -0.13, z: 0},
@@ -342,7 +341,7 @@ export class Arm {
 			this.was.turned(chest, this.fist)
 			this.was.add(blade, -this.was.dot(blade)).unit()
 		}
-		for (const _ of FOLLOWS) {
+		for (const _ of FIVE) {
 			this.lower.difference(this.grip, this.fore.at)
 			const along = this.lower.dot(blade)
 			this.lower.add(blade, -along)

@@ -3,11 +3,9 @@ import {Array, Function, Number, Option, Predicate, Record, Schema} from 'effect
 
 import {exactSin} from './exact.ts'
 import type {Vec3} from './math.ts'
-import {clamp, larger, smaller} from './math.ts'
+import {clamp, larger, RAD, smaller} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-
-const RAD = Math.PI / 180
 
 // Who says nothing of it looks straight ahead. The palm is the hand that holds nothing, from between the shoulders: who
 // holds with both never moves it.

@@ -8,6 +8,7 @@ import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
+import type {Flat, Spot} from './math.ts'
 import type {Slab} from './slab.ts'
 import type {Solid} from './solid.ts'
 import {Way} from './solid.ts'
@@ -223,7 +224,7 @@ export class Gate {
 	}
 
 	// How far he slides that way over even ground before something stops him.
-	private runs(other: Fighter, to: {readonly x: number; readonly z: number}) {
+	private runs(other: Fighter, to: Flat) {
 		const solids = other.contact.close
 		const from = {far: 0, open: true, y: other.place.y}
 		return Array.reduce(Array.range(1, 17), from, (way, nth) => {
@@ -237,7 +238,7 @@ export class Gate {
 		}).far
 	}
 
-	private isNear(solid: Solid, at: {readonly far: number; readonly x: number; readonly y: number; readonly z: number}) {
+	private isNear(solid: Solid, at: Spot & {readonly far: number}) {
 		return (
 			solid.y1 > at.y + 0.18 &&
 			solid.y0 < at.y + 1.6 &&

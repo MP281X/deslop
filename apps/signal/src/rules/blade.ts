@@ -3,18 +3,14 @@ import {Array, Option, Predicate} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactSin} from './exact.ts'
-import {clamp, larger, lerp, smaller} from './math.ts'
+import {clamp, FIVE, FOUR, G, larger, lerp, smaller, THRICE} from './math.ts'
 import type {Arm, Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Cut, Sunk, Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Nearest, Quat, UP, Vec} from './vector.ts'
 
-const G = 9.81
 const TWICE = [0, 1] as const
-const THRICE = [0, 1, 2] as const
-const FOUR = [0, 1, 2, 3] as const
-const FIFTHS = [0, 1, 2, 3, 4] as const
 // How thick the edge and the hands are for what stands there.
 const THIN = 0.008
 const HANDS = 0.045
@@ -657,7 +653,7 @@ export class Blade {
 	private probe(solid: Solid, length: number) {
 		this.deepen(0, 0)
 		this.normal.put(0, 0, 0)
-		for (const nth of FIFTHS) {
+		for (const nth of FIVE) {
 			const share = this.cut.from + ((this.cut.to - this.cut.from) * nth) / 4
 			solid.exit(
 				this.a.x + (this.b.x - this.a.x) * share,

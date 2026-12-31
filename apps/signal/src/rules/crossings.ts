@@ -4,6 +4,7 @@ import {Array, Number, Option, Predicate, pipe} from 'effect'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT, gripOn} from './land.ts'
 import {forRange, larger} from './math.ts'
+import type {Flat} from './math.ts'
 import {LOW_BEND, shoulderOf} from './passage.ts'
 import {makeBox} from './solid.ts'
 import type {Feature} from './structures.ts'
@@ -29,15 +30,13 @@ function deckLevel(land: Watershed, at: Vec, angle: number, block: {readonly hal
 }
 
 // A straight way over the water: through where, and in which direction.
-type Line = {
+type Line = Flat & {
 	readonly angle: number
 	readonly cos: number
 	// Of what is built there.
 	readonly seed: number
 	readonly sin: number
 	readonly water: number
-	readonly x: number
-	readonly z: number
 }
 
 // A single arch at the old gates. Each voussoir is a walkable solid;

@@ -15,7 +15,7 @@ import type {Handling} from './handling.ts'
 import type {Hook} from './hook.ts'
 import {wordOf} from './kinds.ts'
 import type {Kind} from './kinds.ts'
-import type {Land, SurfaceKind} from './land.ts'
+import type {Land, SpawnPoint, SurfaceKind} from './land.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Rig} from './skeleton.ts'
@@ -58,13 +58,7 @@ export class Noise {
 	}
 }
 
-export type Start = {
-	readonly seed: number
-	readonly x: number
-	readonly y: number
-	readonly yaw: number
-	readonly z: number
-}
+export type Start = SpawnPoint & {readonly seed: number}
 
 export abstract class Body {
 	// How far its feet are above the floor, and how fast that grows.

@@ -4,12 +4,11 @@ import {Array} from 'effect'
 import type {Act} from './act.ts'
 import {exactAsin, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {clamp, larger, smaller, wrap} from './math.ts'
+import {clamp, FOUR, larger, smaller, wrap} from './math.ts'
 import {DT, MOOD, Mind} from './mind.ts'
 import type {Roll, Shies, Ways} from './mind.ts'
 import type {Vec} from './vector.ts'
 
-const QUARTERS = [0, 1, 2, 3] as const
 const SIDES = [-1, 0, 1] as const
 
 export type CagedWays = Ways & {
@@ -71,7 +70,7 @@ export class CagedMind extends Mind<CagedWays> {
 
 	// Even enough for a blade that goes round a hand over the ground: a slope is followed; a step, an edge or a wall is not.
 	private get level() {
-		return Array.every(QUARTERS, nth => {
+		return Array.every(FOUR, nth => {
 			const angle = (nth * Math.PI) / 4
 			const ahead = this.rise(angle, 3)
 			const behind = this.rise(angle + Math.PI, 3)

@@ -5,6 +5,7 @@ import type {Body} from './body.ts'
 import {exactCos, exactSin} from './exact.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import type {Tape} from './tape.ts'
@@ -33,7 +34,7 @@ export class Walls {
 	private readonly land: Land
 	private level = 0
 	private readonly spare = new Way()
-	private tight: readonly {readonly x: number; readonly z: number}[] = []
+	private tight: readonly Flat[] = []
 	private walls: readonly Solid[] = []
 	// Where the land was asked for its walls, where `close` was taken from them, and which they were then: on a rope that
 	// is a while ago.
@@ -209,18 +210,13 @@ export class Walls {
 
 	// What he remembers of where he last looked round is kept as places: the same lists are found there again.
 	keep(tape: Tape) {
-		const [seenX, seenZ, askedX, askedZ, listedX, listedZ] = [
-			tape.num(this.seen.x),
-			tape.num(this.seen.z),
-			tape.num(this.asked.x),
-			tape.num(this.asked.z),
-			tape.num(this.listed.x),
-			tape.num(this.listed.z)
-		]
-		const stale = tape.flag({on: this.stale})
+		const was = {askedX: this.asked.x, askedZ: this.asked.z, listedX: this.listed.x, listedZ: this.listed.z}
+		const now = {seenX: this.seen.x, seenZ: this.seen.z, stale: this.stale}
+		tape.keep(now, 'seenX', 'seenZ', 'stale')
+		tape.keep(was, 'askedX', 'askedZ', 'listedX', 'listedZ')
 		if (!tape.loads) return
-		this.gather(listedX, listedZ)
-		this.near(askedX, askedZ)
-		if (stale) this.gather(seenX, seenZ)
+		this.gather(was.listedX, was.listedZ)
+		this.near(was.askedX, was.askedZ)
+		if (now.stale) this.gather(now.seenX, now.seenZ)
 	}
 }

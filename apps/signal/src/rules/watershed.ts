@@ -53,14 +53,11 @@ export function noise(x: number, z: number, scale: number, key: number) {
 	)
 }
 
-export type Site = {
+export type Site = Spot & {
 	readonly at: SpawnPoint
 	readonly key: number
 	readonly kind: typeof SettlementName.Type
 	readonly seed: number
-	readonly x: number
-	readonly y: number
-	readonly z: number
 }
 
 export function fieldKey(i: number, j: number) {
@@ -291,22 +288,14 @@ export class Watershed {
 		// terminates even across cache eviction and negative coordinates.
 		if ((i + j) % 2 === 0) return true
 		return (
-			Array.countBy(
-				[
-					[1, 0],
-					[-1, 0],
-					[0, 1],
-					[0, -1]
-				] as const,
-				shift => {
-					const a = i + shift[0]
-					const b = j + shift[1]
-					return (
-						this.district(Math.floor(a / 4), Math.floor(b / 4))?.key !== fieldKey(a, b) &&
-						Predicate.isUndefined(this.station(a, b))
-					)
-				}
-			) >= 2
+			Array.countBy(AXES, shift => {
+				const a = i + shift[0]
+				const b = j + shift[1]
+				return (
+					this.district(Math.floor(a / 4), Math.floor(b / 4))?.key !== fieldKey(a, b) &&
+					Predicate.isUndefined(this.station(a, b))
+				)
+			}) >= 2
 		)
 	}
 	station(i: number, j: number) {

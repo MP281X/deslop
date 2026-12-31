@@ -5,6 +5,7 @@ import type {Biome, Stone} from './biome.ts'
 import type {Encounter} from './encounter.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {forRange, larger, smaller} from './math.ts'
+import type {Flat, Spot} from './math.ts'
 import {makeBox, makePost} from './solid.ts'
 import type {Feature} from './structures.ts'
 import type {Leg, Watershed} from './watershed.ts'
@@ -34,19 +35,16 @@ function dryBank(land: Watershed, u: number, v: number) {
 }
 
 // One spot of ground and the dice thrown for it.
-type Spot = {
+type Patch = Spot & {
 	readonly grove: number
 	readonly own: number
 	readonly roll: number
 	readonly seed: number
 	readonly slope: number
 	readonly snow: number
-	readonly x: number
-	readonly y: number
-	readonly z: number
 }
 
-function stone(kind: Stone, spot: Spot) {
+function stone(kind: Stone, spot: Patch) {
 	const hx = kind.half.x[0] + spot.own * kind.half.x[1]
 	const hz = kind.half.z[0] + (kind.matched ? spot.seed : spot.own) * kind.half.z[1]
 	const rise = kind.rise[0] + spot.own * (kind.rise[1] + kind.snowRise * spot.snow)
@@ -66,7 +64,7 @@ function stone(kind: Stone, spot: Spot) {
 	} satisfies Feature
 }
 
-function tree(trees: Biome['trees'], spot: Spot) {
+function tree(trees: Biome['trees'], spot: Patch) {
 	const wood = spot.y > trees.line[0] + spot.grove * trees.line[1] ? trees.high : trees.low
 	const roll = (spot.own * 3.7 + spot.grove * 1.3) % 1
 	return pipe(
@@ -91,7 +89,7 @@ function tree(trees: Biome['trees'], spot: Spot) {
 }
 
 // Trees only on dry banks: none in the water, on a sheer cliff or beside a fall.
-function takesTree(land: Watershed, spot: Spot) {
+function takesTree(land: Watershed, spot: Patch) {
 	const chance: Biome['trees']['chance'] = land.biome.trees.chance
 	const fall = land.gorgeAt(spot.x, spot.z)
 	return (
@@ -102,7 +100,7 @@ function takesTree(land: Watershed, spot: Spot) {
 	)
 }
 
-function grown(land: Watershed, spot: Spot) {
+function grown(land: Watershed, spot: Patch) {
 	const deep = land.read(spot.x, spot.z, 'water') - spot.y
 	if (deep >= 0.56) return Option.none<Feature>()
 	const wet = deep > -0.16
@@ -147,9 +145,8 @@ export function growth(land: Watershed, plot: Plot, isFree: Free) {
 	return found
 }
 
-type Post = {readonly x: number; readonly z: number}
 // The marker beside a sentry: the `k`th place for it, unless in the road or over a bank.
-function marker(land: Watershed, plot: Plot, post: Post, k: number) {
+function marker(land: Watershed, plot: Plot, post: Flat, k: number) {
 	const yaw = plot.seed * 6.28 + (k * Math.PI) / 6
 	const radius = k < 12 ? 3.7 : 2.9
 	const x = post.x + radius * exactCos(yaw)
