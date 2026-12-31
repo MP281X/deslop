@@ -75,11 +75,11 @@ fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
 fn windInk(p:vec2f)->f32{
  let along=dot(p,vec2f(.84,.54));let across=dot(p,vec2f(-.54,.84));
  let bend=noise4(p*.19)-.5;
- let row=across*.83+1.7*bend.r;let lee=across*2.9+3.1*bend.r;
- let long=noise4(vec2f(along*.57,floor(row)*7.91)).g;
+ let row=across*.83+1.7*bend.r+.34*(noise4(p*.83).b-.5);let lee=across*2.9+3.1*bend.r;
+ let long=noise4(vec2f(along*.94,floor(row)*7.91)).g;
  let short=noise4(vec2f(along*.74,floor(lee)*5.37)).r;
  let drift=smoothstep(.55,.67,noise4(p*.16+31.).b);
- return max(cutLine(row,.017*smoothstep(.55,.78,long))*smoothstep(.57,.61,long),cutLine(lee,.036*smoothstep(.45,.75,short))*smoothstep(.47,.54,short)*drift);
+ return max(cutLine(row,.012*smoothstep(.56,.76,long))*smoothstep(.58,.62,long),cutLine(lee,.036*smoothstep(.45,.75,short))*smoothstep(.47,.54,short)*drift);
 }
 fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up:f32)->f32{
  let level=log2(clamp(d*.43,.125,1.))+log2(clamp(d*.168,1.,32.));

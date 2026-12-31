@@ -201,12 +201,15 @@ export class Camera {
 		return clamp((feel.camera.arm.shortest - this.arm) / (feel.camera.arm.shortest - feel.camera.arm.least)) ** 2
 	}
 
-	// Over a ledge he falls out of the picture at once: it looks after him as far down as it has to.
+	// Over a ledge he falls out of the picture at once: it looks after him as far down as it has to. In a fight between walls
+	// it does not, or he would be all there is to see.
 	private under(hero: Framed, down: number, state: {readonly dt: number; readonly reset: boolean}) {
 		const eye: Vec = this.view.eye
 		const chest: Vec = hero.rig.chest.at
 		const angle = Math.atan2(eye.y - chest.y, Math.hypot(chest.x - eye.x, chest.z - eye.z))
-		const by = smaller(angle - feel.camera.pitch.keeps * this.view.fov, feel.camera.pitch.most * RAD) - down
+		const by =
+			(1 - this.tight * this.shoulder) *
+			(smaller(angle - feel.camera.pitch.keeps * this.view.fov, feel.camera.pitch.most * RAD) - down)
 		this.after += (larger(0, by) - this.after) * (state.reset ? 1 : share(state.dt, feel.camera.pitch.after))
 	}
 
