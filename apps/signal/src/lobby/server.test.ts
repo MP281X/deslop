@@ -774,6 +774,26 @@ describe('one lobby', () => {
 		assert.deepStrictEqual(words, [Word.Charge, Word.Heavy])
 	})
 
+	it('sends a press with the picture it was made in', () => {
+		const game = new Game(createTestLand())
+		game.start(1)
+		const state = new Float64Array(game.size)
+		game.save(state)
+		const phone = new Phone(() => new Game(createTestLand()), 0, state)
+		const input = new ActorInput()
+		const sent = new Commands()
+		const now = game.m.tick + 4
+		input.word = Word.Cut
+		phone.play(
+			{clock: game.m.tick, estimate: now, heard: game.m.tick, woke: false},
+			() => input,
+			(_, bytes) => {
+				sent.hear(bytes, now, game.m.tick)
+			}
+		)
+		assert.strictEqual(wordOfGesture(sent.asked(now).gesture), Word.Cut)
+	})
+
 	it.each([
 		{how: 'replaced', lost: false},
 		{how: 'lost and opened again', lost: true}

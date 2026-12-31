@@ -284,6 +284,8 @@ export class Phone {
 	private since = 0
 	private stranded = false
 	private told = false
+	// He pressed something since the last packet.
+	private unsaid = false
 	private readonly truth: Replica
 
 	// Where the other friends are shown.
@@ -564,10 +566,18 @@ export class Phone {
 		while (this.now < target) {
 			this.lastSubsteps += 1
 			this.follow(target, read)
-			if (this.now % BLOCK === 0) send(this.now, this.mine.packet(this.now))
+			if (this.isDue(target)) {
+				send(this.now, this.mine.packet(this.now))
+				this.unsaid = false
+			}
 		}
 		this.inPlay = false
 		this.replayLeft = 3
+	}
+
+	// A press never waits for the next picture: that one may come too late for it.
+	private isDue(target: number) {
+		return this.now % BLOCK === 0 || (this.unsaid && this.now === target)
 	}
 
 	// Do not drain a live gesture into the steps before the welcome, or the news after a freeze, reached us.
@@ -583,6 +593,7 @@ export class Phone {
 	advance(tick: number, input: ActorInput) {
 		this.now = tick
 		this.mine.put(tick, input)
+		this.unsaid ||= input.word !== Word.None
 		if (!this.inPlay) this.replayLeft = 3
 		this.maybeRenew(tick)
 		if (this.live.m.tick < tick) this.run(this.ahead)
