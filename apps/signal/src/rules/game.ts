@@ -12,6 +12,7 @@ import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, Many} from './many.ts'
 import {clamp, f64, forRange, isFiniteNumber, larger, smaller} from './math.ts'
+import type {Spot} from './math.ts'
 import {Manner} from './mind.ts'
 import {SETTLEMENTS} from './settlements.ts'
 import {Way} from './solid.ts'
@@ -67,7 +68,6 @@ export function currentRules(page: Float64Array) {
 	return layout === RULES[0] && rules === RULES[1]
 }
 
-type Spot = {readonly x: number; readonly y: number; readonly z: number}
 type Room = {readonly gap: number; readonly players: number; readonly walls: number}
 type Try = readonly [at: SpawnPoint, reach: Parameters<Game['place']>[2]]
 
