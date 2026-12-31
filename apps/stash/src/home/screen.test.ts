@@ -243,7 +243,8 @@ it('shows the saves of the tag in the address with the one open over them, and e
 })
 
 const MANY = Array.makeBy(1200, index => NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`))
-const WORDS = NotePage.make({note: String.repeat('w', 5000), shapes: {}})
+// Each quote is stored as two characters.
+const WORDS = NotePage.make({note: String.repeat('"', 5000), shapes: {}})
 
 function missing(copy: Copy) {
 	return Array.map(Copy.missing(copy), Struct.get('id'))
@@ -259,6 +260,10 @@ it('keeps the newest thousand offline and one opened beyond them, and asks for t
 	assert.deepStrictEqual(Record.keys(Copy.next(Option.some(copy), list, read).pages), [old])
 	// What a device holds a part of is sent whole.
 	assert.strictEqual(copy.list.revision, '')
+	// A link to one that is gone takes the place of none.
+	const gone = NoteId.make('00000000-0000-4000-8000-999999999999')
+	const kept = Copy.next(Option.some(copy), list, {...NOTHING_READ, opened: Option.some(gone)})
+	assert.deepStrictEqual(kept.opened, [old])
 })
 
 it('lets go of the oldest words until a copy fits, those opened last after all others, then of the oldest notes', () => {
@@ -269,10 +274,11 @@ it('lets go of the oldest words until a copy fits, those opened last after all o
 		opened: Option.fromUndefinedOr(last)
 	})
 	assert.deepStrictEqual(Record.keys(copy.pages), [last, first, second, third])
-	const less = Copy.smaller(copy, 5001)
+	assert.deepStrictEqual(Record.keys(Copy.smaller(copy, 9000).pages), [last, first, second])
+	const less = Copy.smaller(copy, 11_000)
 	assert.deepStrictEqual(Record.keys(less.pages), [last, first])
 	assert.strictEqual(less.list.revision, 'all')
-	const least = Copy.smaller(copy, 20_001)
+	const least = Copy.smaller(copy, 40_200)
 	assert.deepStrictEqual(
 		[Record.keys(least.pages), Array.map(least.list.notes, Struct.get('id'))],
 		[[], [first, second, third]]

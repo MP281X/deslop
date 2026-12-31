@@ -1,6 +1,6 @@
 import './layout.css'
 
-import {Array, Effect, Function, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Effect, Equal, Function, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -33,16 +33,14 @@ const RIM = 44
 
 // Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
 const TURNED = MutableRef.make(false)
-// The rides looked at, one a side, and how far down each stands.
-type Looked = readonly {readonly id: string; readonly top: number}[]
-// Where each address was left, to go back to: the ride open there, those looked at and how far down each side stood.
-type Left = {
-	readonly address: string
-	readonly looked: Looked
-	readonly open: string
+// Where someone reads: the rides looked at, one a side, how far down each stands and its side is scrolled, and how wide the window is.
+type Place = {
+	readonly looked: readonly {readonly id: string; readonly top: number}[]
 	readonly tops: readonly number[]
 	readonly width: number
 }
+// Where each address was left, to go back to, and the ride open there.
+type Left = {readonly address: string; readonly open: string; readonly place: Place}
 const LEFT = MutableRef.make(Array.empty<Left>())
 // Back across a dozen recent selections, not every board revision since launch.
 const HISTORY = 12
@@ -88,9 +86,11 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		return Option.fromNullishOr(page.querySelector<HTMLElement>(`[data-ride="${id}"]`))
 	}
 	const shown = MutableRef.make(opened())
-	// How wide the window is, and the rides looked at: a fold brings them to the top.
+	// How wide the window is.
 	const width = MutableRef.make(innerWidth)
-	const looked = MutableRef.make<Looked>([])
+	// How the page stands, and where whoever reads it last put it: a fold keeps to that, so folding back finds it.
+	const stands = MutableRef.make<Place>({looked: [], tops: [], width: innerWidth})
+	const reads = MutableRef.make(MutableRef.get(stands))
 	// Which page this was: a ride that opens at the same address opens by itself.
 	const address = MutableRef.make(location.pathname)
 	const focused = MutableRef.make(Option.none<HTMLElement>())
@@ -100,14 +100,20 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function sides() {
 		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
 	}
+	function topsOf() {
+		return Array.map(sides(), Struct.get('scrollTop'))
+	}
+	// Once a ride read is gone, what stands there now.
+	function readAt() {
+		const place = MutableRef.get(reads)
+		return Array.every(place.looked, side => Option.isSome(rideOf(side.id))) ? place : MutableRef.get(stands)
+	}
 	function keep() {
 		const entry = {
 			// As drawn: the address changes before the page does.
 			address: MutableRef.get(address),
-			looked: MutableRef.get(looked),
 			open: idOf(opened()),
-			tops: Array.map(sides(), Struct.get('scrollTop')),
-			width: innerWidth
+			place: readAt()
 		}
 		MutableRef.update(LEFT, left =>
 			pipe(
@@ -125,9 +131,8 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function look() {
 		const box = scrollerOf(lines).getBoundingClientRect()
 		// Looking up every off-screen row would force layout of the whole board on a dialog close.
-		MutableRef.set(
-			looked,
-			pipe(
+		MutableRef.set(stands, {
+			looked: pipe(
 				Array.getSomes([
 					pipe(
 						opened(),
@@ -151,8 +156,15 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				]),
 				Array.dedupeWith((one, other) => scrollerOf(one) === scrollerOf(other)),
 				Array.map(ride => ({id: idOf(Option.some(ride)), top: topOf(ride)}))
-			)
-		)
+			),
+			tops: topsOf(),
+			width: innerWidth
+		})
+	}
+	// Whoever reads is where the page stands.
+	function settle() {
+		look()
+		MutableRef.set(reads, MutableRef.get(stands))
 	}
 	// The first of its day under the day's date.
 	function show(ride: HTMLElement) {
@@ -160,46 +172,56 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		start?.scrollIntoView({behavior: 'instant', block: 'start'})
 		look()
 	}
-	function bring(rides: Looked) {
-		Array.forEach(rides, side => {
-			Option.map(rideOf(side.id), show)
-		})
+	function turn(ride: HTMLElement) {
+		show(ride)
+		settle()
 	}
 	// Leaves the rides where they were looked at.
-	function stay(rides: Looked) {
+	function stay(rides: Place['looked']) {
 		Array.forEach(rides, side => {
 			Option.map(rideOf(side.id), ride => scrollerOf(ride).scrollBy({behavior: 'instant', top: topOf(ride) - side.top}))
 		})
 	}
-	// Where the rides looked at stood when the page was left, whatever came or went since; as a fold does where the window was another width then.
+	// Puts the rides looked at where they stood then, whatever came or went since, and in a window of another width at the top.
+	function restore(place: Place) {
+		if (place.width === innerWidth) {
+			Array.forEach(sides(), (side, at) => side.scrollTo({top: place.tops[at] ?? 0}))
+			stay(place.looked)
+		} else {
+			// The one looked at may stand beside the open one, on the side that scrolls by itself.
+			Option.map(opened(), show)
+			Array.forEach(place.looked, side => {
+				Option.map(rideOf(side.id), show)
+			})
+		}
+		look()
+		MutableRef.set(reads, place)
+	}
 	function goBack() {
 		const left = pipe(
 			MutableRef.get(LEFT),
 			Array.findFirst(item => item.address === location.pathname),
 			// The ride open then, where another one is now, is no place.
-			Option.filter(item => item.open === idOf(opened()) || !Array.some(item.looked, side => side.id === item.open))
+			Option.filter(
+				item => item.open === idOf(opened()) || !Array.some(item.place.looked, side => side.id === item.open)
+			)
 		)
 		Option.map(left, entry => {
-			if (entry.width === innerWidth) {
-				Array.forEach(sides(), (side, at) => side.scrollTo({top: entry.tops[at] ?? 0}))
-				stay(entry.looked)
-			} else {
-				bring(entry.looked)
-			}
+			restore(entry.place)
 		})
-		look()
 		return Option.isSome(left)
 	}
 	function scrolled() {
-		if (MutableRef.get(width) !== innerWidth) return
-		look()
+		// A fold, or what the page did by itself, is nobody's scroll.
+		if (MutableRef.get(width) !== innerWidth || Equal.equals(MutableRef.get(stands).tops, topsOf())) return
+		settle()
 		keep()
 	}
 	const changes = new MutationObserver(() => {
 		const found = opened()
 		const before = MutableRef.getAndSet(shown, found)
 		const isHere = MutableRef.getAndSet(address, location.pathname) === location.pathname
-		const kept = Array.filter(MutableRef.get(looked), side => isHere && Option.isSome(rideOf(side.id)))
+		const kept = Array.filter(MutableRef.get(stands).looked, side => isHere && Option.isSome(rideOf(side.id)))
 		// Rows that go or come above what is looked at leave it where it stood.
 		stay(kept)
 		look()
@@ -213,7 +235,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		const isLeft = !same && MutableRef.getAndSet(returned, false) && goBack()
 		if (!same && !isLeft) {
 			// Whoever reads another one is left there when the next ride opens by itself.
-			if (!Option.exists(Array.head(kept), side => side.id !== idOf(before))) Option.map(found, show)
+			if (!Option.exists(Array.head(kept), side => side.id !== idOf(before))) Option.map(found, turn)
 			// Back restores the link we left. Don't focus the ride that opens by default before it can.
 			if (!isHere && location.pathname === TripsRoute.print(home)) return
 		}
@@ -228,10 +250,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	})
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
-		const kept = MutableRef.get(looked)
-		// The one looked at may stand beside it, on the side that scrolls by itself.
-		Option.map(opened(), show)
-		bring(kept)
+		restore(readAt())
 		// What a fold hides keeps the focus until the frame is drawn.
 		cancelAnimationFrame(MutableRef.get(frame))
 		MutableRef.set(
@@ -257,14 +276,13 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
 				if (!goBack()) {
-					Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+					Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: turn})
 				}
 				if (MutableRef.getAndSet(TURNED, false)) {
 					hold(
 						Option.firstSomeOf([
 							pipe(
-								looked,
-								MutableRef.get,
+								MutableRef.get(stands).looked,
 								Array.head,
 								Option.flatMap(side => rideOf(side.id))
 							),

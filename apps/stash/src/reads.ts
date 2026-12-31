@@ -6,11 +6,11 @@ import {
 	HashSet,
 	Layer,
 	MutableRef,
+	Number,
 	Option,
 	Record,
 	Schema,
 	Stream,
-	String,
 	Struct,
 	Tuple,
 	pipe
@@ -74,13 +74,13 @@ function listOf(list: List, notes: readonly NoteTile[]) {
 	return List.make({notes, revision: notes.length === list.notes.length ? list.revision : '', tags: list.tags})
 }
 
-// Lets go of the last items until they take that much less, and says how much is still too much.
-function shed<A>(excess: number, items: readonly A[], sizeOf: (item: A) => number) {
-	const [left, stays] = Array.mapAccum(Array.reverse(items), excess, (over, item) => [
-		over - (over > 0 ? sizeOf(item) : 0),
-		Option.liftPredicate(item, () => over <= 0)
-	])
-	return Tuple.make(left, Array.reverse(Array.getSomes(stays)))
+// How many of them stay once the last ones have made the stored text that much shorter, and how much is still too much.
+function shed<A>(excess: number, items: readonly A[], schema: Schema.Codec<A, unknown>) {
+	// oxlint-disable-next-line effecttsgo/schema-sync -- Measure what is stored, escapes included, of values already decoded.
+	const textOf = Schema.encodeSync(Schema.fromJsonString(schema))
+	return Array.reduceRight(items, {excess, stay: items.length}, (left, item) =>
+		left.excess > 0 ? {excess: left.excess - textOf(item).length, stay: Number.decrement(left.stay)} : left
+	)
 }
 
 // What a device keeps: the newest notes, and what the open one, those opened last and the newest of all say.
@@ -92,10 +92,13 @@ export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('s
 	pages: Schema.Record(NoteId, NotePage)
 }) {
 	static next(previous: Option.Option<Copy>, list: List, read: Wanted) {
+		const listed = HashSet.fromIterable(Array.map(list.notes, Struct.get('id')))
 		const opened = pipe(
 			Option.match(previous, {onNone: Array.empty<NoteId>, onSome: Struct.get('opened')}),
 			Array.prependAll(Option.toArray(read.opened)),
 			Array.dedupe,
+			// A link to a note that is gone takes no other's place.
+			Array.filter(id => HashSet.has(listed, id)),
 			Array.take(OFFLINE_OPENED)
 		)
 		const reopens = HashSet.fromIterable(opened)
@@ -134,16 +137,13 @@ export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('s
 
 	// The oldest words go first, and the oldest notes only once none are left.
 	static smaller(this: void, copy: Copy, excess: number) {
-		const [left, pages] = shed(excess, Record.toEntries(copy.pages), entry => entry[1].note.length)
-		const [, notes] = shed(
-			left,
-			copy.list.notes,
-			tile =>
-				tile.title.length +
-				tile.summary.length +
-				Option.match(tile.link, {onNone: Function.constant(0), onSome: String.length})
-		)
-		return Copy.make({list: listOf(copy.list, notes), opened: copy.opened, pages: Record.fromEntries(pages)})
+		const pages = shed(excess, Record.values(copy.pages), NotePage)
+		const notes = shed(pages.excess, copy.list.notes, NoteTile)
+		return Copy.make({
+			list: listOf(copy.list, Array.take(copy.list.notes, notes.stay)),
+			opened: copy.opened,
+			pages: pipe(copy.pages, Record.toEntries, Array.take(pages.stay), Record.fromEntries)
+		})
 	}
 
 	// The notes opened last and the newest ones whose words this copy lacks.
@@ -222,8 +222,21 @@ const makeReads = Effect.fnUntraced(function* () {
 	const saved = yield* deviceView(
 		shell,
 		{routes: WallRoute, schema: Copy, smaller: Copy.smaller},
-		(read, _, previous) =>
-			Option.zipWith(read(list), read(aheadAtom), (whole, wanted) => Copy.next(previous, whole, wanted))
+		(read, _, previous) => {
+			const whole = read(list)
+			const wanted = read(aheadAtom)
+			const opened = Option.flatMap(wanted, Struct.get('opened'))
+			const tile = pipe(
+				Option.toArray(whole),
+				Array.flatMap(Struct.get('notes')),
+				Array.findFirst(note => note.status === 'ready' && Option.contains(opened, note.id))
+			)
+			// What is being read is kept as it comes, whoever leaves the next moment.
+			const reading = Option.toArray(Option.all({page: Option.flatMap(tile, note => read(pageAtoms(note.id))), tile}))
+			return Option.zipWith(whole, wanted, (found, looked) =>
+				Copy.next(previous, found, {...looked, gathered: [...looked.gathered, ...reading]})
+			)
+		}
 	)
 	MutableRef.set(reopened, Option.map(saved.reopened, Struct.get('list')))
 	const ahead = Effect.fnUntraced(function* (tile: NoteTile, generation: number) {
