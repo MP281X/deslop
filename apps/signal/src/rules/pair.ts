@@ -1,4 +1,8 @@
 // Two that stand near each other: they keep an arm's length, and never share a place.
+import {Array} from 'effect'
+
+import {MARGIN} from './bounds.ts'
+import type {Bounds} from './bounds.ts'
 import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {larger, smaller} from './math.ts'
@@ -105,14 +109,7 @@ export class Pair {
 	}
 
 	private get tumbles() {
-		return (
-			this.p.act.def.dash ||
-			this.q.act.def.dash ||
-			this.p.dead ||
-			this.q.dead ||
-			this.p.act.def.lying ||
-			this.q.act.def.lying
-		)
+		return Array.some([this.p, this.q], one => one.act.def.dash || one.dead || one.act.def.lying)
 	}
 
 	private keepRoom(x: number, z: number, far: number) {
@@ -141,22 +138,28 @@ export class Pair {
 	}
 
 	private parts(nth: number) {
-		if (!this.rivals || this.covers || !this.p.firm || !this.q.firm) return false
-		const x = this.p.place.x - this.q.place.x
-		const z = this.p.place.z - this.q.place.z
-		if (exactHypot(x, z) > 3) return false
+		if (!this.isClose) return false
 		if (this.treads(nth)) return true
-		const box = this.q.contact.outline
-		if (box.apart(this.p.contact.outline)) return false
-		this.deep = 0.001
-		for (const part of this.p.rig.solids) {
-			if (box.holds(part)) for (const other of this.q.rig.solids) this.press(part, other)
-		}
+		this.deepest()
 		if (this.deep <= 0.001) return false
 		const share = this.share(nth)
 		this.p.shove(this.x * share, this.z * share, 1)
 		this.q.shove(-this.x * (1 - share), -this.z * (1 - share), 1)
 		return true
+	}
+
+	private get isClose() {
+		if (!this.rivals || this.covers || !this.p.firm || !this.q.firm) return false
+		return exactHypot(this.p.place.x - this.q.place.x, this.p.place.z - this.q.place.z) <= 3
+	}
+
+	private deepest() {
+		this.deep = 0.001
+		const box: Bounds = this.q.contact.outline
+		if (box.apart(this.p.contact.outline, 2 * MARGIN)) return
+		for (const part of this.p.rig.solids) {
+			if (box.holds(part)) for (const other of this.q.rig.solids) this.press(part, other)
+		}
 	}
 
 	private treads(nth: number) {
@@ -191,13 +194,14 @@ export class Pair {
 		const safe = length === 0 ? 1 : length
 		const high = Math.sqrt(larger(0, reach * reach - y * y))
 		if (far < 0.03 || x * ox + z * oz < -0.2 * far * safe) {
-			const by = larger(smaller(0.3, high), deep)
-			this.x = (ox / safe) * by
-			this.z = (oz / safe) * by
+			this.lead(ox / safe, oz / safe, larger(smaller(0.3, high), deep))
 		} else {
-			const by = larger(smaller(0.3, high - far), deep)
-			this.x = (x / far) * by
-			this.z = (z / far) * by
+			this.lead(x / far, z / far, larger(smaller(0.3, high - far), deep))
 		}
+	}
+
+	private lead(x: number, z: number, by: number) {
+		this.x = x * by
+		this.z = z * by
 	}
 }
