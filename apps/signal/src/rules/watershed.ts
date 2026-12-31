@@ -3,8 +3,10 @@
 import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
 import {exactHypot} from './exact.ts'
+import {climateAt} from './climate.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, ease, forRange, larger, lerp, smaller, smooth} from './math.ts'
+import {shelfAt, streamAt} from './splitwater.ts'
 import {Vec} from './vector.ts'
 
 export const WORLD_SEED = 1655
@@ -27,7 +29,7 @@ export function scatter(x: number, z: number, seed: number) {
 	return ((c ^ (c >>> 16)) >>> 0) / 4_294_967_296
 }
 
-function noise(x: number, z: number, scale: number, key: number) {
+export function noise(x: number, z: number, scale: number, key: number) {
 	const u = x / scale
 	const v = z / scale
 	const i = Math.floor(u)
@@ -49,7 +51,7 @@ export type Shore = (x: number, z: number) => number
 
 // Keep the coarse drainage survey separate from the rock detail. A fall
 // needs a real channel, high ground on both banks and a downhill run.
-function survey(x: number, z: number, seed: number) {
+export function survey(x: number, z: number, seed: number) {
 	const u = x + noise(x, z, 107, seed) * 24 + noise(x, z, 35, seed + 7) * 4
 	const v = z + noise(z, x, 94, seed + 2) * 19
 	const a = u * 0.8 - v * 0.6
@@ -130,7 +132,19 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	const grove = noise(p.a, p.b, 69, seed + 12) * 0.76 + knoll * 0.32 + grit * 0.17
 	const bankVar = noise(x, z, 11, seed + 15) * 0.92 + noise(x, z, 5, seed + 16) * 0.38
 	const breadth = larger(2, 3.1 + grove * 1.6 + noise(p.u, p.v, 24, seed + 13) * 0.92 + bankVar)
-	const shelf = larger(0, p.continent * 0.39 - 3.5)
+	const climate = climateAt(x, z, seed)
+	const slope =
+		climate.split > 0
+			? exactHypot(
+					survey(x + 3, z, seed).continent - survey(x - 3, z, seed).continent,
+					survey(x, z + 3, seed).continent - survey(x, z - 3, seed).continent
+				) / 6
+			: 0
+	const shelf = lerp(
+		larger(0, p.continent * 0.39 - 3.5),
+		climate.split > 0 ? larger(0, streamAt(p.continent, slope)) : 0,
+		climate.split
+	)
 	const along = Predicate.isNotUndefined(site) ? (x - site.x) * site.dx + (z - site.z) * site.dz : 0
 	const side = Predicate.isNotUndefined(site) ? (z - site.z) * site.dx - (x - site.x) * site.dz : 0
 	const reach = Predicate.isNotUndefined(site) ? 1 - smooth(exactHypot(along, side), 9, 23) : 0
@@ -172,7 +186,12 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	// Cut tributaries before exposing the beds. Soft rock washes out in
 	// the gullies and accumulates in a broad ramp at the foot of the wall.
 	const channel = 1 - smooth(gully, 0.015, 0.28)
-	const relief = summit - channel * (3 + 8 * rib) * smooth(crag, 0.02, 0.48)
+	const eroded = summit - channel * (3 + 8 * rib) * smooth(crag, 0.02, 0.48)
+	const bench =
+		climate.split > 0
+			? shelfAt({continent: p.continent, grade: slope, grit, valley: Math.abs(p.axis), x, z}, seed)
+			: 0
+	const relief = lerp(eroded, bench, climate.split)
 	const shoreward = smooth(p.continent, -4, 8)
 	const low = lerp(relief, floor, shoreward)
 	const wall = smooth(valley, width + 1.55 + 2.42 * larger(rimRock, gorgeWall), width + 27 + knoll * 7 - 10 * reach)
