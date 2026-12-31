@@ -41,7 +41,9 @@ export class Blade {
 	watch(pose: ActorPose, clock: number, dt: number) {
 		this.sweep.watch(this.owner, pose, clock, dt)
 		const level =
-			this.owner.act.heavy && !this.owner.act.let ? clamp((this.owner.act.t + this.owner.act.held) / 0.9) : 0
+			this.owner.act.heavy && !this.owner.act.let
+				? clamp((this.owner.act.t + this.owner.act.held) / this.owner.feel.load.full)
+				: 0
 		this.burst += dt
 		if (level >= 1 && this.charge < 1) {
 			this.spark.set(this.sweep.tip)
