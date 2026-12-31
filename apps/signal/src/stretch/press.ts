@@ -10,7 +10,8 @@ export class PressError {
 }
 
 export type Press = {
-	readonly astc: (src: number, w: number, h: number, y0: number, y1: number, dst: number) => void
+	// The picture, its width and height, its first and last row, and where the blocks go.
+	readonly astc: (...placesAndSizes: readonly number[]) => void
 	// Where to put points, corners and strokes, each with how many, and where the packed body is.
 	readonly body: (...placesAndCounts: readonly number[]) => void
 	readonly drop: (mark: number) => void
@@ -18,8 +19,8 @@ export type Press = {
 	readonly half: (src: number, w: number, h: number, dst: number) => void
 	readonly mark: () => number
 	readonly memory: WebAssembly.Memory
-	// One colour of a soft picture, every `stride` bytes.
-	readonly soft: (dst: number, stride: number, w: number, h: number, step: number, src: number) => void
+	// One colour of a soft picture: where to, every so many bytes, its width and height, its step, and where from.
+	readonly soft: (...placesAndSizes: readonly number[]) => void
 }
 
 function isPress(exports: WebAssembly.Exports): exports is Press & WebAssembly.Exports {

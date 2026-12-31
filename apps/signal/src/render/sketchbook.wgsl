@@ -16,7 +16,7 @@ fn viewRay(uv:vec2f)->vec3f{
  let front=transpose(frame.viewProj)[3].xyz;
  let offset=dot(transpose(frame.viewProj)[1].xyz,front);
  let ndc=uv*vec2f(2.,-2.)+vec2f(-1.,1.-offset);
- return normalize(front+frame.invVP[0].xyz*ndc.x+frame.invVP[1].xyz*ndc.y);
+ return normalize(front+frame.reach[0].xyz*ndc.x+frame.reach[1].xyz*ndc.y);
 }
 // A falling sheet in angular coordinates. Shear the grid as well as the
 // stroke so each drop follows one continuous path across cell boundaries.
@@ -62,21 +62,21 @@ fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f,up:f32)->f32{
  let uv=q*exp2(-floor(level));
  // Leave pockets of paper between the leaves, and separate the dark
  // underside of the timber bridge from the cliff behind it.
- let leaf=m==8.||m==9.;
- let lift=select(select(0.,.109,m==5.||m==6.),.19,leaf);
+ let leaf=m==NEEDLE||m==LEAF;
+ let lift=select(select(0.,.109,m==WETROCK||m==TIMBER),.19,leaf);
  let tone=shade+.13*grit.b+.08*grit.r-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
  var density=hatch(uv,tone,grit.g);
  if(fract(level)>.56){density=mix(density,hatch(uv*.5,tone,grit.g),smoothstep(.56,1.,fract(level)));}
  let core=select(.919,.784,leaf);
  density=max(density,smoothstep(core-.018,core+.018,tone+.063*grit.a));
- if(m==17.||m==18.||m==19.||m==20.){
+ if(m>=TURF&&m<=GRASS){
   density*=smoothstep(-.02,.16,grit.r);
   // Strata break sloped banks, never a horizontal meadow or court.
   let terrace=cutLine(point.y*1.27+.056*grit.g,.037)*step(.15,grit.g)*(1.-smoothstep(.72,.93,abs(up)));
   density=max(density,terrace);
  }
- if(m==16.||m==12.||m==11.){density=1.;}
+ if(m==IRON||m==VERMILION||m==AMBER){density=1.;}
  return density*(1.-smoothstep(80.,231.,d));
 }
 fn rippleInk(p:vec2f,t:f32,d:f32)->f32{
@@ -86,37 +86,76 @@ fn rippleInk(p:vec2f,t:f32,d:f32)->f32{
  return dash*smoothstep(.51,.62,drop.g)*(1.-smoothstep(32.,63.,d));
 }
 
-// -1 keeps both plates for torn paper, local reclaim and weather.
-override plate:i32=-1;
+// What a surface is mixed from, and how much of its shade it keeps.
+struct Dab { m:f32, shade:f32, up:f32, tone:f32, grain:vec4f }
+fn pigmentOf(i:Dab,dye:vec4f,at:vec3f)->vec4f{
+ let look=frame.look;
+ let m=i.m;
+ let tone=i.tone;
+ let slate=mix(look.slate[0].rgb,look.slate[1].rgb,saturate(.49+tone+.28*i.up));
+ let rock=mix(slate,look.moss[0].rgb,.69*smoothstep(.21,.41,.26*i.up+tone+.14*i.grain.b));
+ let sand=mix(look.sand[0].rgb,look.sand[1].rgb,saturate(.63+tone));
+ if(m==MOSSY){return vec4f(rock,i.shade);}
+ if(m==WETROCK){return vec4f(mix(rock,look.algae[0].rgb,1.-smoothstep(.02,.84,at.y+tone*.41)),i.shade);}
+ if(m==SAND){return vec4f(sand,i.shade);}
+ if(m==NEEDLE||m==LEAF||m==TURF||m==GRASS){
+  let field=noise4(at.xz*.119).r;
+  if(m==NEEDLE||m==LEAF){
+   let gleam=smoothstep(.31,.63,.36*field+.42*i.up+.78*tone+.24*i.grain.g);
+   let leaf=mix(look.leaf[0].rgb,mix(look.leaf[1].rgb,look.leaf[2].rgb,gleam),saturate(.53+tone+.38*i.up));
+   return vec4f(leaf*select(vec3f(1.),look.needle[0].rgb,m==NEEDLE),i.shade);
+  }
+  let yellow=smoothstep(.25,.78,field+.54*tone+.14*sin(.37*at.x-.23*at.z));
+  let grass=mix(look.grass[0].rgb,look.grass[1].rgb,.87*yellow);
+  if(m==GRASS){return vec4f(grass+look.tip[0].rgb*smoothstep(.12,.23,tone+.14*i.grain.a),i.shade);}
+  return vec4f(mix(mix(grass,sand,dye.g),rock,dye.r),i.shade);
+ }
+ if(m==RIVER){
+  let pool=mix(look.pool[0].rgb,look.pool[1].rgb,dye.g)+.17*(dye.b-.5);
+  return vec4f(mix(mix(sand,pool,dye.r),vec3f(.96,.983,.903),i.shade),dye.a*(1.-.84*dye.r)*(1.-i.shade));
+ }
+ if(m==SHALLOWS||m==KOI){return vec4f(dye.rgb,0.);}
+ if(m>SHALLOWS){return vec4f(dye.rgb,i.shade);}
+ let own=PIGMENTS[u32(m)];
+ let falls=m==FALLS;
+ return vec4f(mix(own.low,own.high,saturate(own.tone.x+own.tone.y*tone+own.tone.z*i.up+select(0.,i.shade,falls))),select(i.shade,.09,falls));
+}
+// The same surface at a glance, for what is only seen in the water.
+fn glance(sheet:Sheet,w:vec3f)->vec3f{
+ let n=sheet.marks.xyz*2.-1.;
+ let grain=noise4(planeAt(w,n)*1.62)-.5;
+ let m=round(sheet.detail.g*64.)%KEPT;
+ let paint=pigmentOf(Dab(m,sheet.detail.r,n.y,.8*grain.r,grain),unpack4x8unorm(sheet.dye),w);
+ return gouache(paint.rgb,1.-paint.a,w)+sheet.colour.rgb;
+}
 const EMBER=vec3f(201.,56.,34.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
  let p=i.uv;
- let pixel=1./frame.screen.xy;
+ let pixel=1./frame.screen;
  let a=textureLoad(sheetNormals,xy,0);
  let info=textureLoad(details,xy,0);
  let overlay=textureLoad(page,xy,0);
  let colour=unpack4x8unorm(textureLoad(dyes,xy,0).x);
  let id=round(info.g*64.);
- let m=id%32.;
+ let m=id%KEPT;
  let sh=info.r;
  let ray=viewRay(p);
  let d=textureLoad(ranges,xy,0).r;
- let pt=frame.eye.xyz+ray*d;
+ let pt=frame.eye+ray*d;
  let normal=a.rgb*2.-1.;
- let sky=m==0.||m==21.;
- let river=m==27.;
- let water=river||m==24.||m==29.;
- let time=frame.eye.w*frame.wind.z;
- let solar=frame.sun.xyz;
+ let sky=m==0.||m==SKY;
+ let river=m==RIVER;
+ let water=river||m==SHALLOWS||m==KOI;
+ let time=frame.time*frame.moves;
+ let solar=frame.sun;
  let sunset=sunsetAmount();
- let dusk=saturate(frame.mode.z*2.-1.);
- // Keep the same world-point calculation on all three plates. Let rip's
- // whole() fast path return before the cut; folding it away moves fine grain.
- if(plate<0&&sky){dome=smoothstep(.02,.67,ray.y);}
+ let dusk=saturate(frame.night*2.-1.);
+ // Let rip's whole() fast path return before the cut; folding it away moves fine grain.
+ if(sky){dome=smoothstep(.02,.67,ray.y);}
  rip(pt);
  let hidden=abs(info.a-HIDDEN)<.001;
- let reclaims=id>=32.&&frame.shrine.w>.5&&frame.shrine.z<19.;
+ let reclaims=id>=KEPT&&frame.shrine.w>.5&&frame.shrine.z<19.;
  var drawing=PAPER;
  var wash=colour.rgb;
  if(sky){
@@ -131,24 +170,24 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   let u=vec2f(pixel.x*width,0.);
   let b=vec2f(0.,pixel.y*width);
   let e=max(max(edge(a,p+u),edge(a,p-u)),max(edge(a,p+b),edge(a,p-b)));
-  let plant=m==8.||m==9.||m==20.||m==22.;
+  let plant=m==NEEDLE||m==LEAF||m==GRASS||m==PETAL;
   let fold=smoothstep(.44,.89,e.y)*smoothstep(.09,.34,press);
   let outline=max(e.x,fold*(.52+.41*far))*info.a;
   var pen=max(outline,info.b*(.61+.84*press));
-  if(plant){pen*=select(.87,.64,m==20.);}
-  if(plate!=1&&(here<1.||reclaims)){
+  if(plant){pen*=select(.87,.64,m==GRASS);}
+  if(here<1.||reclaims){
    var amount=pen;
    if(water){
-    amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==29.));
-   }else if(m==23.){
+    amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==KOI));
+   }else if(m==FALLS){
     amount=smoothstep(.37,.68,info.b);
    }else{
     amount=max(amount,engraving(q,m,d,sh,dry,pt,normal.y));
    }
    let black=smoothstep(.22,.62,amount);
    drawing=mix(PAPER,GRAPHITE,black);
-   if(m==28.){drawing=EMBER;}
-   if(m==26.&&colour.a>.5){drawing=mix(colour.rgb,GRAPHITE,black);}
+   if(m==FLAME){drawing=EMBER;}
+   if(m==ACCENT&&colour.a>.5){drawing=mix(colour.rgb,GRAPHITE,black);}
    // Overlaid graphite is premultiplied; keep spray and light off the ink plate.
    drawing=mix(drawing,GRAPHITE,overlay.a*step(overlay.r,.12*overlay.a));
   }
@@ -160,44 +199,11 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    let fibre=textureSampleLevel(nib,coreRepeat,brushUV*.32,clamp(log2(max(.001,d*280.*pixel.y)),0.,6.));
    let tone=.53*broad.r+.31*plaster.r+.16*dry.g;
    let tip=smoothstep(.12,.23,tone+.14*dry.a);
-   var base=mix(vec3f(.483,.515,.536),vec3f(.857,.802,.674),saturate(.51+.91*tone+.21*normal.y));
-   var shade=sh;
-   let moss=smoothstep(.21,.41,.26*normal.y+tone+.14*plaster.b);
-   let slate=mix(vec3f(.295,.356,.41),vec3f(.65,.687,.666),saturate(.49+tone+.28*normal.y));
-   let rock=mix(slate,vec3f(.414,.475,.264),moss*.69);
-   var field=0.;
-   if(m==8.||m==9.||m==17.||m==20.){field=noise4(pt.xz*.119).r;}
-   let yellow=smoothstep(.25,.78,field+.54*tone+.14*sin(.37*pt.x-.23*pt.z));
-   let grass=mix(vec3f(.245,.353,.234),vec3f(.739,.601,.309),.87*yellow);
-   let sand=mix(vec3f(.456,.325,.215),vec3f(.866,.735,.477),saturate(.63+tone));
-   if(m<=3.){
-    base+=select(select(0.,.065,m==3.),-.077,m==2.);
-   }else if(m==4.||m==5.){
-    base=mix(rock,vec3f(.156,.29,.278),select(0.,1.-smoothstep(.02,.84,pt.y+tone*.41),m==5.));
-   }else if(m==6.||m==7.){
-    base=mix(vec3f(.217,.147,.13),vec3f(.652,.413,.225),saturate(.45+1.26*tone+.18*normal.y));
-    if(m==6.){base*=.74;}
-   }else if(m==8.||m==9.){
-    let gleam=smoothstep(.31,.63,.36*field+.42*normal.y+.78*tone+.24*plaster.g);
-    base=mix(vec3f(.103,.273,.225),mix(vec3f(.354,.502,.284),vec3f(.732,.677,.291),gleam),saturate(.53+tone+.38*normal.y));
-    if(m==8.){base*=vec3f(.66,.83,.94);}
-   }else if(m==11.||m==12.){base=select(vec3f(.899,.115,.042),vec3f(.967,.57,.046),m==11.);}
-   else if(m==13.){base=vec3f(.789,.779,.707)+.23*tone;}
-   else if(m==14.){base=mix(vec3f(.42,.239,.102),vec3f(1.,.762,.356),saturate(.52+tone+.32*normal.y));}
-   else if(m==15.||m==22.){base=vec3f(.974,.965,.846);}
-   else if(m==16.){base=vec3f(.144,.102,.083);}
-   else if(m==17.){base=mix(mix(grass,sand,colour.g),rock,colour.r);}
-   else if(m==18.){base=sand;}
-   else if(m==19.){base=mix(rock+vec3f(.13,.1,.07)*(colour.g-.4),vec3f(.96,.969,.916),colour.r);}
-   else if(m==20.){base=grass+vec3f(.107,.079,.023)*tip;}
-   else if(m==23.){base=mix(vec3f(.358,.628,.689),vec3f(.96,.976,.936),saturate(.54+tone+sh));shade=.09;}
-   else if(m==24.||m==29.){base=colour.rgb;shade=0.;}
-   else if(river){
-    let pool=mix(vec3f(.267,.511,.467),vec3f(.103,.269,.347),colour.g)+.17*(colour.b-.5);
-    base=mix(mix(sand,pool,colour.r),vec3f(.96,.983,.903),sh);
-    shade=colour.a*(1.-.84*colour.r)*(1.-sh);
-   }else if(m==25.||m==26.||m==28.){base=colour.rgb;}
-   if(plant&&m!=22.){
+   // The point of a blade takes its light from the dry brush, not from the plaster.
+   let paint=pigmentOf(Dab(m,sh,normal.y,tone,vec4f(plaster.rgb,dry.a)),colour,pt);
+   var base=paint.rgb;
+   let shade=paint.a;
+   if(plant&&m!=PETAL){
     let fleck=noise4(brushUV*vec2f(21.,31.)+broad.rg).b;
     base+=vec3f(.112,.103,.057)*smoothstep(.59,.71,fleck+plaster.g*.32);
    }
@@ -210,10 +216,10 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    let rim=pow(1.-saturate(dot(normal,-ray)),3.)*smoothstep(-.22,.64,dot(normal,solar));
    let grain=.107*tone+.046*plaster.g+.039*(fibre.g-.5)+.043*tip;
    wash=mix(base*light,shadow,plane)+grain+rim*vec3f(.34,.273,.168);
-   if(m==25.||m==26.){wash=mix(wash,base,.48);}
+   if(m==DYED||m==ACCENT){wash=mix(wash,base,.48);}
    wash*=mix(vec3f(1.),vec3f(.48,.602,.856),dusk);
-   if(m==28.){wash=base;}
-   if(plate!=0&&frame.shrine.w>.5&&m!=28.){
+   if(m==FLAME){wash=base;}
+   if(frame.shrine.w>.5&&m!=FLAME){
     let flame=vec3f(frame.shrine.x+.925,frame.flameY,frame.shrine.y-4.77);
     let r=distance(pt,flame);
     wash+=vec3f(.64,.213,.042)*max(.21,-normal.y+.46)/(1.+1.72*r*r);
@@ -231,7 +237,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   }
  }
  if(hidden){
-  let cloak=select(vec3f(.92,.19,.075),ownerColour(u32(frame.me.w)),frame.me.w>0.);
+  let cloak=select(vec3f(.92,.19,.075),ownerColour(u32(frame.cloak)),frame.cloak>0.);
   wash=cloak*.86+vec3f(.055,.032,.018);
   drawing=wash;
  }
@@ -239,12 +245,12 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  var picture=wash*(1.-overlay.a)+overlay.rgb;
  let bloom=textureSampleLevel(glow,edgeSampler,p,0.);
  let warmth=mix(vec3f(1.,.936,.638),vec3f(1.,.579,.227),sunset);
- let fog=frame.fog.w;
- let rain=frame.mode.y;
- let light=min(frame.key.rgb,vec3f(1.));
+ let fog=frame.fog;
+ let rain=frame.rain;
+ let light=min(frame.key,vec3f(1.));
  if(!sky){
   let bank=noise4(pt.xz*.053).r;
-  let low=1.-smoothstep(-2.,23.,pt.y-frame.me.y+bank*5.);
+  let low=1.-smoothstep(-2.,23.,pt.y-frame.hero.y+bank*5.);
   let depth=max(0.,d-4.)*(.0047+.004*low+(.018+.046*low)*fog+.009*rain);
   let veil=1.-exp(-depth);
   let mist=mix(mix(vec3f(.535,.688,.725),vec3f(.818,.49,.359),sunset),vec3f(.253,.326,.521),dusk);
@@ -252,10 +258,10 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   picture+=warmth*bloom.a*(.41+.34*sunset+.22*rain)*smoothstep(1.,14.,d)*(1.-.81*dusk);
  }
  picture+=bloom.rgb*.17;
- if(plate!=1&&rain>0.){
+ if(rain>0.){
   picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
-  if(frame.wind.z>0.){
-   let lean=.13+.30*frame.wind.w*dot(frame.wind.xy,normalize(transpose(frame.viewProj)[0].xz));
+  if(frame.moves>0.){
+   let lean=.13+.30*frame.gale*dot(frame.wind,normalize(transpose(frame.viewProj)[0].xz));
    let uv=i.pos.xy/frame.screen.y;
    let streak=drops(uv,time,lean,rain)+.62*drops(uv*1.65+9.,time*1.27,lean,rain);
    var splash=0.;
@@ -265,6 +271,5 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    picture=mix(picture,light,saturate(.64*streak+.94*splash));
   }
  }
- if(plate==1){return vec4f(picture,1.);}
  return vec4f(stitchAt(picture,drawing),1.);
 }

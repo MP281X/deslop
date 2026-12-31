@@ -4,7 +4,8 @@ import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import {exactHypot} from './exact.ts'
 import {clamp, lerp, smaller} from './math.ts'
-import type {Leg, Waypoint} from './watershed.ts'
+import type {Spot} from './math.ts'
+import type {Leg} from './watershed.ts'
 
 // Metres a second, as they walk.
 const PACE = 1.4
@@ -12,10 +13,10 @@ const PACE = 1.4
 // Along the road from a point of one leg for so many metres, or until it forks.
 function trace(
 	legs: readonly Leg[],
-	at: Waypoint,
+	at: Spot,
 	k: number,
 	options: {readonly left: number; readonly way: number}
-): readonly Waypoint[] {
+): readonly Spot[] {
 	const leg = legs[k]
 	if (Predicate.isUndefined(leg)) return []
 	const end = options.way < 0 ? leg : {x: leg.x + leg.dx, y: leg.y + leg.dy, z: leg.z + leg.dz}
@@ -32,7 +33,7 @@ function trace(
 		: [here]
 }
 
-function lengthOf(path: readonly Waypoint[]) {
+function lengthOf(path: readonly Spot[]) {
 	return Number.sumAll(Array.zipWith(path, Array.drop(path, 1), (a, b) => exactHypot(b.x - a.x, b.z - a.z)))
 }
 
@@ -66,7 +67,7 @@ export function beatAlong(
 }
 
 // Where the `nth` of them is at this moment.
-export function walkerAt(path: readonly Waypoint[], nth: number, seconds: number) {
+export function walkerAt(path: readonly Spot[], nth: number, seconds: number) {
 	const length = lengthOf(path)
 	// And four seconds to stand and look at either end.
 	const lap = length / PACE + 4
@@ -82,10 +83,10 @@ export function walkerAt(path: readonly Waypoint[], nth: number, seconds: number
 			const far = exactHypot(b.x - a.x, b.z - a.z)
 			if (left.far > far) {
 				left.far -= far
-				return Option.none<Waypoint>()
+				return Option.none<Spot>()
 			}
 			const t = left.far / far
-			return Option.some<Waypoint>({x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t)})
+			return Option.some<Spot>({x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t)})
 		}),
 		Option.orElse(() => Array.last(path))
 	)

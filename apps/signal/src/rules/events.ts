@@ -109,7 +109,7 @@ export class Chronicle {
 	}
 
 	keep(tape: Tape) {
-		this.tick = tape.num(this.tick)
+		tape.keep(this, 'tick')
 		this.clock = this.tick * MS
 	}
 }

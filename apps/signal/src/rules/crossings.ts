@@ -13,46 +13,51 @@ import type {Watershed} from './watershed.ts'
 
 // A bank may rise across a tread even when its centre is clear.
 // Check the full block, including its rotated ends, against both surfaces.
-function deckLevel(
-	land: Watershed,
-	x: number,
-	z: number,
-	cos: number,
-	sin: number,
-	block: {readonly half: number; readonly width: number}
-) {
+function deckLevel(land: Watershed, at: Vec, angle: number, block: {readonly half: number; readonly width: number}) {
+	const cos = exactCos(angle)
+	const sin = exactSin(angle)
 	const high = {y: -Infinity}
 	for (const along of [-block.half, 0, block.half]) {
 		forRange(-5, 6, k => {
 			const side = (k * block.width) / 5
-			const u = x + along * cos - side * sin
-			const v = z + along * sin + side * cos
+			const u = at.x + along * cos - side * sin
+			const v = at.z + along * sin + side * cos
 			high.y = larger(high.y, larger(land.read(u, v, 'bed'), land.read(u, v, 'water')))
 		})
 	}
 	return high.y + 0.09
 }
 
+// A straight way over the water: through where, and in which direction.
+type Line = {
+	readonly angle: number
+	readonly cos: number
+	// Of what is built there.
+	readonly seed: number
+	readonly sin: number
+	readonly water: number
+	readonly x: number
+	readonly z: number
+}
+
 // A single arch at the old gates. Each voussoir is a walkable solid;
 // below the deck, the intrados rises more steeply than the paving.
-function gate(land: Watershed, from: Vec, to: Vec, angle: number, seed: number) {
+function gate(land: Watershed, line: Line, from: Vec, to: Vec) {
 	const length = from.distance(to)
-	const cos = exactCos(angle)
-	const sin = exactSin(angle)
 	const n = Math.ceil(length / 0.52)
 	const half = exactHypot(to.x - from.x, to.z - from.z) / (2 * n) + 0.003
 	const width = 1.24
 	const blocks = Array.makeBy(n, index => {
 		const t = (index + 0.5) / n
 		const point = new Vec().between(from, to, t)
-		const high = deckLevel(land, point.x, point.z, cos, sin, {half, width})
+		const high = deckLevel(land, point, line.angle, {half, width})
 		const arc = 4 * t * (1 - t)
 		const top = larger(high, point.y + 0.08 + arc * 0.94)
 		return {
 			ring: Option.none(),
-			seed,
+			seed: line.seed,
 			solid: makeBox({
-				a: angle,
+				a: line.angle,
 				hx: half,
 				hz: width,
 				name: 'causeway',
@@ -75,35 +80,25 @@ function gate(land: Watershed, from: Vec, to: Vec, angle: number, seed: number) 
 	}
 	const columns = Array.flatMap([from, to], foot =>
 		Array.map([-1, 1], sign => {
-			const x = foot.x - 1.69 * sign * sin
-			const z = foot.z + 1.69 * sign * cos
+			const x = foot.x - 1.69 * sign * line.sin
+			const z = foot.z + 1.69 * sign * line.cos
 			return {
 				ring: Option.none(),
-				seed,
+				seed: line.seed,
 				solid: makeBox({
-					a: angle,
+					a: line.angle,
 					hx: 0.4,
 					hz: 0.4,
 					name: 'column',
 					x,
 					y0: Number.decrement(land.read(x, z, 'bed')),
-					y1: foot.y + 3.6 + sign * seed,
+					y1: foot.y + 3.6 + sign * line.seed,
 					z
 				})
 			}
 		})
 	)
 	return [...blocks, ...columns]
-}
-
-// A straight way over the water: through where, and in which direction.
-type Line = {
-	readonly angle: number
-	readonly cos: number
-	readonly sin: number
-	readonly water: number
-	readonly x: number
-	readonly z: number
 }
 
 function isWithin(value: number, field: number, margin: number) {
@@ -153,7 +148,7 @@ function anchor(land: Watershed, line: Line, way: {readonly from: Vec; readonly 
 	return Option.some({ring: {at, out, to: way.to}, solid})
 }
 
-function over(land: Watershed, line: Line, seed: number, options: {readonly gated: boolean}) {
+function over(land: Watershed, line: Line, options: {readonly gated: boolean}) {
 	const left = bank(land, line, -1)
 	const right = bank(land, line, 1)
 	if (Predicate.isUndefined(left) || Predicate.isUndefined(right)) return []
@@ -161,15 +156,14 @@ function over(land: Watershed, line: Line, seed: number, options: {readonly gate
 	// Leave room for the shoulders and the rope (on opposite sides
 	// of the flight line), in both directions. Reserve it before trees.
 	if (slope > 2.8 || !land.clears(left, right, LOW_BEND + slope * 0.5)) return []
-	const arch =
-		options.gated && left.distance(right) > 9 ? gate(land, left, right, line.angle, seed) : Array.empty<Feature>()
+	const arch = options.gated && left.distance(right) > 9 ? gate(land, line, left, right) : Array.empty<Feature>()
 	if (Array.isArrayNonEmpty(arch)) return arch
 	const pair = Array.getSomes([
 		anchor(land, line, {from: right, sign: 1, to: left}),
 		anchor(land, line, {from: left, sign: -1, to: right})
 	])
 	return pair.length === 2
-		? Array.map(pair, one => ({ring: Option.some(one.ring), seed, solid: one.solid}) satisfies Feature)
+		? Array.map(pair, one => ({ring: Option.some(one.ring), seed: line.seed, solid: one.solid}) satisfies Feature)
 		: []
 }
 
@@ -188,7 +182,7 @@ export function crossing(
 		Array.findFirst(k => {
 			const angle = at.angle + (k * Math.PI) / 6
 			return Option.liftPredicate(
-				over(land, {angle, cos: exactCos(angle), sin: exactSin(angle), water, x: at.x, z: at.z}, seed, options),
+				over(land, {angle, cos: exactCos(angle), seed, sin: exactSin(angle), water, x: at.x, z: at.z}, options),
 				Array.isReadonlyArrayNonEmpty
 			)
 		}),

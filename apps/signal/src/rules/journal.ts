@@ -64,7 +64,7 @@ export class Journal {
 }
 
 export class Replica {
-	readonly control = makeInputs()
+	readonly inputs = makeInputs()
 	readonly game: Game
 	onStep: (tick: number) => void = Function.constVoid
 
@@ -86,7 +86,7 @@ export class Replica {
 	}
 
 	private hear(code: number, reader: Reader) {
-		const input = this.control[code % FRIENDS]
+		const input = this.inputs[code % FRIENDS]
 		const stick = reader.u16()
 		if (code >= WHOLE) {
 			input?.ask(reader.u32())
@@ -98,9 +98,9 @@ export class Replica {
 
 	private runBefore(end: number) {
 		while (this.game.m.tick < Number.decrement(end)) {
-			this.game.step(this.control)
+			this.game.step(this.inputs)
 			this.onStep(this.game.m.tick)
-			for (const input of this.control) input.done()
+			for (const input of this.inputs) input.done()
 		}
 	}
 }

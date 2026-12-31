@@ -1,5 +1,37 @@
 // Folded ridges over river valleys: meadows and groves below, bare rock and snow above.
-import type {Biome} from './biome.ts'
+import type {Biome, Look} from './biome.ts'
+
+export const PAINT: Look = {
+	colours: {
+		algae: [[0.156, 0.29, 0.278]],
+		grass: [
+			[0.245, 0.353, 0.234],
+			[0.739, 0.601, 0.309]
+		],
+		leaf: [
+			[0.103, 0.273, 0.225],
+			[0.354, 0.502, 0.284],
+			[0.732, 0.677, 0.291]
+		],
+		moss: [[0.414, 0.475, 0.264]],
+		needle: [[0.66, 0.83, 0.94]],
+		pool: [
+			[0.267, 0.511, 0.467],
+			[0.103, 0.269, 0.347]
+		],
+		sand: [
+			[0.456, 0.325, 0.215],
+			[0.866, 0.735, 0.477]
+		],
+		slate: [
+			[0.295, 0.356, 0.41],
+			[0.65, 0.687, 0.666]
+		],
+		tip: [[0.107, 0.079, 0.023]]
+	},
+	growth: {bush: 0.74, crown: 0.052, fern: 1, flower: 0.61, meadow: 1, reed: 0.49, spire: 0.009},
+	rock: {from: 43, level: 0.85, white: 62}
+}
 
 export const HIGHLANDS: Biome = {
 	folk: ['first', 'caged', 'half', 'torn'],

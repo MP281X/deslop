@@ -1,4 +1,4 @@
-import {Grid, indexFaces} from '#render/faces.ts'
+import {Grid} from '#render/faces.ts'
 import type {Face, Terrain} from '#render/faces.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -9,7 +9,7 @@ export class Surface {
 	private readonly near = new Vec()
 	private readonly far = new Vec()
 	constructor(terrain: Terrain) {
-		this.grid = new Grid(indexFaces(terrain))
+		this.grid = new Grid(terrain)
 	}
 	around(radius: number, see: (face: Face) => void) {
 		this.near.put(this.point.x - radius, this.point.y - radius, this.point.z - radius)

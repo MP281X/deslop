@@ -57,37 +57,8 @@ const KINDS = [
 ] as const
 // These carry a clock of their own, independent of when the message arrives.
 const TIMED = ['beckon', 'white', 'red', 'sheet'] as const
-// Those whose blow opens the ink or leaves a trace: told with their height and their way.
-const STRIKES = [
-	'stagger',
-	'crit',
-	'critend',
-	'hit',
-	'block',
-	'parry',
-	'die',
-	'dash',
-	'dashend',
-	'wall',
-	'jump',
-	'land',
-	'slam',
-	'fallcut',
-	'cut',
-	'heavy',
-	'broken',
-	'step',
-	'scrape',
-	'limp',
-	'hook',
-	'bite',
-	'letgo',
-	'charge',
-	'grasp',
-	'through',
-	'flop',
-	'crack'
-] as const
+// All others open the ink or leave a trace where they are: told with their height and their way.
+const PLAIN = ['dodge', 'plan', 'raise', 'turn', 'unplan']
 
 export const FRAME = 2
 
@@ -125,8 +96,9 @@ export function isTold(event: SimEvent) {
 function timed(kind: string) {
 	return Array.some(TIMED, item => item === kind)
 }
+
 function strikes(kind: string) {
-	return timed(kind) || Array.some(STRIKES, strike => strike === kind)
+	return !Array.contains(PLAIN, kind)
 }
 
 // How somebody was when the server last said so. The record is reused.
@@ -197,6 +169,15 @@ export function material(name: string) {
 function wall(n: string) {
 	return n === 'wall' || n === 'scrape'
 }
+function writeContact(writer: Writer, event: SimEvent) {
+	writer.i8(event.along.x * ONE)
+	writer.i8(event.along.y * ONE)
+	writer.i8(event.along.z * ONE)
+	writer.f32(event.at.y)
+	if (!timed(event.n)) writer.f32(event.power)
+	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
+}
+
 function writeEvent(writer: Writer, event: SimEvent) {
 	writer.u8(Option.getOrElse(kindOf(event.n), Function.constant(0)))
 	writer.i8(event.source)
@@ -213,13 +194,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 		writer.f32(event.power)
 		writer.f32(event.yaw)
 	}
-	if (!strikes(event.n)) return
-	writer.i8(event.along.x * ONE)
-	writer.i8(event.along.y * ONE)
-	writer.i8(event.along.z * ONE)
-	writer.f32(event.at.y)
-	if (!timed(event.n)) writer.f32(event.power)
-	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
+	if (strikes(event.n)) writeContact(writer, event)
 }
 
 // Filter the events against the fight just replayed. A new member

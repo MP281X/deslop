@@ -2,14 +2,26 @@
 // of the skull, not the pelvis: even a turn on the spot sweeps the tips sideways.
 import {Number} from 'effect'
 
+import {axis} from './knots.ts'
 import type {Air} from './sheet.ts'
 
-import {clamp, f32, forRange, lerp} from '#rules/math.ts'
+import {clamp, forRange, lerp} from '#rules/math.ts'
 import type {Bone} from '#rules/skeleton.ts'
 import {Quat, Vec} from '#rules/vector.ts'
 
-function axis(pose: Float32Array, j: number, x: number, y: number, z: number) {
-	return f32(pose, j) * x + f32(pose, Number.increment(j)) * y + f32(pose, j + 2) * z + f32(pose, j + 3)
+// The twelve spare vec4s are the old hood spine (60–63) and the space after the skirt (233–240).
+const STROKES: readonly Stroke[] = [
+	{length: 0.63, offset: 0.7, row: 60, side: -1, width: 0.046},
+	{length: 0.78, offset: 2.4, row: 233, side: 0, width: 0.04},
+	{length: 0.55, offset: 4.1, row: 237, side: 1, width: 0.036}
+]
+
+type Stroke = {
+	readonly length: number
+	readonly offset: number
+	readonly row: number
+	readonly side: number
+	readonly width: number
 }
 
 export class Wake {
@@ -18,6 +30,7 @@ export class Wake {
 	private readonly flow = new Vec()
 	private readonly tip = new Vec()
 	private readonly gust = new Vec()
+	private readonly spot = new Vec()
 	private readonly inverse = new Quat()
 	private first = true
 	private phase = 0
@@ -43,19 +56,17 @@ export class Wake {
 		this.phase += air.dt * (2.9 * this.strength + 0.24 * this.flow.z)
 	}
 
-	// Write after the arrival and loose-piece transforms. The twelve spare vec4s
-	// are the old hood spine (60–63) and the space after the skirt (233–240).
+	// Write after the arrival and loose-piece transforms.
 	write(pose: Float32Array) {
-		this.stroke(pose, 60, -1, 0.63, 0.046, 0.7)
-		this.stroke(pose, 233, 0, 0.78, 0.04, 2.4)
-		this.stroke(pose, 237, 1, 0.55, 0.036, 4.1)
+		for (const stroke of STROKES) this.stroke(pose, stroke)
 	}
 
-	private stroke(pose: Float32Array, row: number, side: number, length: number, width: number, offset: number) {
+	private stroke(pose: Float32Array, stroke: Stroke) {
+		const side: number = stroke.side
 		const out = pose
 		forRange(0, 4, k => {
 			const u = k / 3
-			const wave = offset + this.phase - u * 7
+			const wave = stroke.offset + this.phase - u * 7
 			const curl = 0.04 + 0.033 * this.strength
 			// Bend across the back only beyond the lip; seen from behind the tips fan out instead of stacking.
 			const drift = -0.27 + lerp(this.flow.x, this.tip.x, u) * 0.044
@@ -65,12 +76,13 @@ export class Wake {
 				side * (0.037 + 0.095 * u) +
 				u * (0.088 + lerp(this.flow.y, this.tip.y, u) * 0.018) +
 				Math.sin(wave) * curl * u * 1.3
-			const z = -0.065 - u * (length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
-			const at = (row + k) * 4
-			out[at] = axis(pose, 48, x, y, z)
-			out[Number.increment(at)] = axis(pose, 52, x, y, z)
-			out[at + 2] = axis(pose, 56, x, y, z)
-			out[at + 3] = width * (k === 1 ? 0.61 : 1 - u ** 6)
+			const z = -0.065 - u * (stroke.length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
+			this.spot.put(x, y, z)
+			const at = (stroke.row + k) * 4
+			out[at] = axis(pose, 48, this.spot)
+			out[Number.increment(at)] = axis(pose, 52, this.spot)
+			out[at + 2] = axis(pose, 56, this.spot)
+			out[at + 3] = stroke.width * (k === 1 ? 0.61 : 1 - u ** 6)
 		})
 	}
 }

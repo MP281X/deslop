@@ -5,13 +5,18 @@ import {Approach} from './approach.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {larger, smaller, wrap} from './math.ts'
+import {clamp, isFiniteNumber, larger, smaller, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
 // Seconds a second swordsman leaves after the first blade passes.
 const DELAY = 0.24
+// Blows he has to recover from.
+const SPENDS = ['heavy', 'cut2', 'cut3']
+// Whoever flies at it is heard sooner than who falls on it, and it stays more often.
+const FALLS = {later: 1, stays: 0}
+const FLIES = {later: 0.6, stays: 0.3}
 // Metres a second on its way back to its post.
 const STROLL = 1.9
 // What it does while it does not strike.
@@ -21,7 +26,7 @@ export const DT = 1 / HZ
 
 // Everybody rolls its own dice: a phone that is not sent a distant enemy rolls the same for the ones it has.
 export class Dice {
-	private state: number
+	state: number
 
 	constructor(seed: number) {
 		this.state = seed % 2_147_483_648
@@ -33,17 +38,17 @@ export class Dice {
 	}
 
 	keep(tape: Tape) {
-		this.state = tape.num(this.state)
+		tape.keep(this, 'state')
 	}
 }
 
 // What stands in the way is gone round, by the side that is nearer, and that side is kept a while.
 class Detour {
-	private left = 0
-	private side = 0
-	private stuck = 0
-	private x = 0
-	private z = 0
+	left = 0
+	side = 0
+	stuck = 0
+	x = 0
+	z = 0
 
 	bend(me: Fighter, dt: number) {
 		const x: number = me.want.x
@@ -80,11 +85,7 @@ class Detour {
 	}
 
 	keep(tape: Tape) {
-		this.left = tape.num(this.left)
-		this.side = tape.num(this.side)
-		this.stuck = tape.num(this.stuck)
-		this.x = tape.num(this.x)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'left', 'side', 'stuck', 'x', 'z')
 	}
 }
 
@@ -107,12 +108,9 @@ export class Order {
 	}
 
 	keep(tape: Tape, me: Fighter) {
-		this.active = tape.flag({on: this.active})
+		tape.keep(this, 'active')
 		this.move = me.word(tape, this.move)
-		this.rate = tape.num(this.rate)
-		this.reach = tape.num(this.reach)
-		this.start = tape.num(this.start)
-		this.target = tape.num(this.target)
+		tape.keep(this, 'rate', 'reach', 'start', 'target')
 	}
 }
 
@@ -152,38 +150,46 @@ export type Table = {
 
 export abstract class Mind<Own extends Ways = Ways> {
 	protected readonly dice: Dice
-	protected readonly me: Fighter
+	readonly me: Fighter
 	protected readonly table: Table
 	protected readonly ways: Own
 	readonly approach: Approach
-	protected heard = 0
-	protected openingIn = 0
-	protected hops = 0
-	protected hopped = -9
-	protected readonly detour = new Detour()
+	heard = 0
+	openingIn = 0
+	hops = 0
+	hopped = -9
+	readonly detour = new Detour()
 	protected readonly order = new Order()
 	// Where it stands while nobody is on its ground.
 	readonly post = new Vec()
 
-	protected mood: number
-	protected t = 0
-	protected wait: number
-	protected side = 1
-	protected heat = 0
+	// How far he is from here in this step, and which way.
+	protected range = Infinity
+	protected to = Infinity
+	// Whether it is its turn to strike him: several on one do not all strike together, the next only when the first has gone
+	// through. And whether it may, as each mind sees that.
+	protected turn = false
+	protected may = false
+
+	mood: number
+	t = 0
+	wait: number
+	side = 1
+	heat = 0
 	// Another blow follows the one before.
-	protected again = false
+	again = false
 	// The others who are after the same one in this step, and how many there were when it last ranked them.
 	protected allies: readonly Mind[] = []
-	protected crowd = 0
+	crowd = 0
 	// How well it knows a habit, how long it has seen him load, and whether it has just got out of something.
-	protected habit = 0
-	protected load = 0
-	protected wary = false
+	habit = 0
+	load = 0
+	wary = false
 	// The last move it saw, and what of it it has still to take in.
-	protected seen = -1
+	seen = -1
 	protected was = ''
 	protected answer = ''
-	protected answerIn = 0
+	answerIn = 0
 	protected news = ''
 
 	constructor(me: Fighter, table: Table, dice: Dice, ways: Own) {
@@ -197,8 +203,8 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.wait = ways.starts.wait
 	}
 
-	protected abstract carryOut(order: Order): void
-	protected abstract engage(range: number, to: number): void
+	protected abstract carryOut(): void
+	protected abstract engage(): void
 
 	// On a way round it does not grow impatient.
 	protected goesRound() {
@@ -213,10 +219,6 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.mood = mood
 		this.t = 0
 		this.wait = wait
-	}
-
-	private findAllies() {
-		return Array.filter(this.table.minds, mind => mind !== this && !mind.me.dead && mind.me.foe === this.me.foe)
 	}
 
 	get spent() {
@@ -251,19 +253,38 @@ export abstract class Mind<Own extends Ways = Ways> {
 
 	// Whether it may go for him where he stands, so many metres up or down at most.
 	protected mayStrike(level: number) {
-		return !this.isDown && Math.abs(this.me.foe.place.y - this.me.place.y) < level && this.turn()
-	}
-
-	// Several on one do not all strike together: the next only when the first has gone through.
-	protected turn() {
-		return this.fights && !Array.some(this.allies, mind => mind.busyFor(this))
+		return this.turn && !this.isDown && Math.abs(this.me.foe.place.y - this.me.place.y) < level
 	}
 
 	// How many of them are nearer: whoever is not the first waits further out, at a side of its own.
-	protected rank(range: number) {
-		const allies = this.allies
-		this.crowd = allies.length
-		return Array.countBy(allies, mind => mind.me.range < range)
+	protected rank() {
+		this.crowd = this.allies.length
+		return Array.countBy(this.allies, mind => mind.me.range < this.range)
+	}
+
+	// So fast towards him, and aside.
+	protected heads(on: number, aside = 0) {
+		const s = exactSin(this.to)
+		const c = exactCos(this.to)
+		this.me.want.put(s * on + c * aside, 0, c * on - s * aside)
+	}
+
+	// The same, round what stands in the way.
+	protected walks(on: number, aside = 0) {
+		this.heads(on, aside)
+		this.detour.bend(this.me, DT)
+	}
+
+	// Round him, the slower the more it goes to him or away.
+	protected rounds(on: number) {
+		const ahead = clamp(on, -1, 1)
+		this.heads(ahead, this.side * Math.sqrt(1 - ahead * ahead * 0.8))
+	}
+
+	// Round what stands in the way, and where that leads nowhere the other way round him.
+	protected bends() {
+		this.detour.bend(this.me, DT)
+		if (this.detour.isStuck) this.side = -this.side
 	}
 
 	protected hop(dir: number) {
@@ -291,40 +312,58 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.hop(this.flip() * this.draw(by))
 	}
 
-	// He hears a falling blow or a body flying in on a rope before he can see it.
-	private under() {
+	// It goes round him for a while before it thinks again.
+	protected keepsOff(waits: Roll) {
+		this.me.faceTo(this.to)
+		this.set(MOOD.ring, this.draw(waits))
+	}
+
+	// Out of a cut that has just begun, the sooner the less life it has.
+	protected leapsOff(how: Shies, wide: number, waits: Roll) {
+		if (!this.shies(how)) return false
+		this.hopBack(wide)
+		this.keepsOff(waits)
+		return true
+	}
+
+	// Seconds until he is here on a rope, or comes down here.
+	private get flight() {
+		const hero: Fighter = this.me.foe
+		const near = hero.velocity.x * (this.me.place.x - hero.place.x) + hero.velocity.z * (this.me.place.z - hero.place.z)
+		if (hero.alt <= 0.1 || this.range <= 1 || near <= 7.5 * this.range) return Infinity
+		return Math.abs(hero.place.y + hero.alt - this.me.place.y) < 3 ? (this.range * this.range) / near : Infinity
+	}
+
+	private get fall() {
 		const hero: Fighter = this.me.foe
 		const gravity: number = hero.feel.fall.gravity
-		const d = this.me.range
 		const y = hero.place.y + hero.alt - this.me.place.y
-		const near = hero.velocity.x * (this.me.place.x - hero.place.x) + hero.velocity.z * (this.me.place.z - hero.place.z)
-		const flies = hero.alt > 0.1 && d > 1 && near > 7.5 * d && Math.abs(y) < 3
-		if (hero.dead || hero.alt <= 0 || (!flies && (y < 1.7 || hero.vy > 0))) {
+		if (hero.alt <= 0 || y < 1.7 || hero.vy > 0) return Infinity
+		return (hero.vy + Math.sqrt(hero.vy * hero.vy + 2 * gravity * larger(0, y))) / gravity
+	}
+
+	// He hears a falling blow or a body flying in on a rope before he can see it.
+	private under() {
+		const flight = this.flight
+		const t = isFiniteNumber(flight) ? flight : this.fall
+		if (this.me.foe.dead || !isFiniteNumber(t)) {
 			this.heard = 0
 			return false
 		}
-		if (this.heard < 0) return false
-		const t = flies ? (d * d) / near : (hero.vy + Math.sqrt(hero.vy * hero.vy + 2 * gravity * larger(0, y))) / gravity
+		return this.heard >= 0 && t <= 0.8 && this.answerFall(t, isFiniteNumber(flight) ? FLIES : FALLS)
+	}
+
+	private answerFall(t: number, how: typeof FALLS) {
+		const hero: Fighter = this.me.foe
+		const act: Fighter['act'] = this.me.act
 		const x = hero.place.x + hero.velocity.x * t - this.me.place.x
 		const z = hero.place.z + hero.velocity.z * t - this.me.place.z
-		if (
-			t > 0.8 ||
-			exactHypot(x, z) > 2.4 ||
-			this.me.alt > 0 ||
-			this.me.act.def.lying ||
-			this.me.act.kneels ||
-			this.me.act.name === 'hurt'
-		) {
-			return false
-		}
-		return this.answerFall(x, z, {flies})
-	}
-	private answerFall(x: number, z: number, flight: {readonly flies: boolean}) {
-		if (this.heard === 0) this.heard = (0.2 + this.dice.roll() * 0.2) * (flight.flies ? 0.6 : 1)
+		if (exactHypot(x, z) > 2.4 || this.me.alt > 0 || act.def.lying || act.kneels || act.name === 'hurt') return false
+		if (this.heard === 0) this.heard = (0.2 + this.dice.roll() * 0.2) * how.later
 		this.heard -= DT
 		if (this.heard > 0) return false
 		this.heard = -1
-		const chance = this.dice.roll() + (flight.flies ? 0.3 : 0)
+		const chance = this.dice.roll() + how.stays
 		if (chance < 0.62) {
 			this.hop(wrap(exactAtan2(-x, -z) - this.me.yaw) + (this.dice.roll() - 0.5) * 1.2)
 			return true
@@ -336,30 +375,27 @@ export abstract class Mind<Own extends Ways = Ways> {
 		return false
 	}
 
-	protected seizes(range: number, uses = 0.9) {
+	// He loads, or recovers from a blow.
+	private get isOpen() {
 		const act: Fighter['act'] = this.me.foe.act
-		const loads = act.name === 'heavy' && !act.let && act.held > 0.15
-		const recovers =
-			(act.name === 'heavy' || act.name === 'cut2' || act.name === 'cut3') &&
-			act.t > act.def.bite[1] &&
-			act.t < act.def.free
-		if (!this.fights || this.crowd === 0 || this.me.foe.dead || !(loads || recovers)) {
+		if (act.name === 'heavy' && !act.let && act.held > 0.15) return true
+		return Array.contains(SPENDS, act.name) && act.t > act.def.bite[1] && act.t < act.def.free
+	}
+
+	protected seizes(uses = 0.9) {
+		if (!this.fights || this.crowd === 0 || this.me.foe.dead || !this.isOpen) {
 			this.openingIn = 0
 			return false
 		}
 		if (this.openingIn === 0) this.openingIn = this.dice.roll() < uses ? 0.08 + this.dice.roll() * 0.2 : -1
 		if (this.openingIn > 0) this.openingIn = larger(1e-6, this.openingIn - DT)
-		if (
-			!Number.between(this.openingIn, {maximum: 1e-5, minimum: 0}) ||
-			this.me.alt > 0 ||
-			range > 5.5 ||
-			!this.turn() ||
-			!this.me.clear()
-		) {
-			return false
-		}
+		if (!Number.between(this.openingIn, {maximum: 1e-5, minimum: 0}) || !this.isBeside) return false
 		this.openingIn = -1
 		return true
+	}
+
+	private get isBeside() {
+		return this.turn && this.me.alt <= 0 && this.range <= 5.5 && this.me.clear()
 	}
 
 	protected commit(move: string, start: number, rate: number) {
@@ -387,34 +423,32 @@ export abstract class Mind<Own extends Ways = Ways> {
 	}
 
 	private reconsider() {
-		if (
-			this.order.active &&
-			(this.me.dead || this.me.hook.towed || !this.table.hunting(this.me.slot, this.order.target) || !this.fights)
-		) {
-			if (!this.me.dead && this.me.act.name === this.order.move && this.me.act.t < this.bitesAt()) this.me.stop()
-			this.cancel()
-		}
+		if (!this.order.active) return
+		if (this.target >= 0 && this.fights && !this.me.dead && !this.me.hook.towed) return
+		if (!this.me.dead && this.me.act.name === this.order.move && this.me.act.t < this.bitesAt()) this.me.stop()
+		this.cancel()
 	}
+
 	decide(errand = Option.none<Errand>()) {
 		this.reconsider()
 		this.me.guarding = this.table.manner === 'guard' && !this.me.dead
 		if (this.me.guarding && this.me.foe.slot >= 0) this.me.faceTo(this.me.toward)
-		if (this.me.dead || !this.fights) {
-			this.me.want.put(0, 0, 0)
-		} else if (this.me.foe.slot < 0) {
+		this.me.want.put(0, 0, 0)
+		if (this.me.dead || !this.fights) return
+		if (this.me.foe.slot < 0) {
 			this.goHome(Option.getOrElse(errand, () => this.post))
-		} else if (this.order.active && this.order.start >= this.table.chronicle.tick) {
-			this.me.want.put(0, 0, 0)
-			if (this.order.start === this.table.chronicle.tick) this.carryOut(this.order)
-		} else {
-			this.allies = this.findAllies()
-			this.think()
+			return
 		}
+		this.range = this.me.range
+		this.to = this.me.toward
+		this.allies = Array.filter(this.table.minds, mind => mind !== this && !mind.me.dead && mind.me.foe === this.me.foe)
+		this.turn = !Array.some(this.allies, mind => mind.busyFor(this))
+		if (!this.order.active || this.order.start < this.table.chronicle.tick) this.think()
+		else if (this.order.start === this.table.chronicle.tick) this.carryOut()
 	}
 
 	// With nobody to fight it walks back to its post, and is whole again before long.
 	private goHome(to: Errand) {
-		this.me.want.put(0, 0, 0)
 		this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
 		const x = to.x - this.me.place.x
 		const z = to.z - this.me.place.z
@@ -438,31 +472,28 @@ export abstract class Mind<Own extends Ways = Ways> {
 	protected think() {
 		this.habit *= exactExp(-DT / 7)
 		this.t += DT
-		this.me.want.put(0, 0, 0)
-		const to = this.me.toward
-		const range = this.me.range
 		if (
-			this.approach.watch(
+			!this.approach.watch(
 				() => Array.map(this.allies, mind => mind.approach),
 				() => this.under()
 			)
 		) {
-			if (this.approach.can && this.approach.following) this.goesRound()
-			return
+			this.engage()
+		} else if (this.approach.can && this.approach.following) {
+			this.goesRound()
 		}
-		this.engage(range, to)
 	}
+
 	// What the other just began is noticed a little later, never at once.
 	protected notice() {
 		const act: Fighter['act'] = this.me.foe.act
-		if (this.me.foe.mark !== this.seen) {
-			this.seen = this.me.foe.mark
-			if (act.on) {
-				this.answer = act.name
-				this.answerIn = 0.15 + this.dice.roll() * 0.15
-				if (act.name === 'dodge' && String.includes(this.was, 'cut')) this.habit += 1
-				this.was = act.name
-			}
+		const began = act.on && this.me.foe.mark !== this.seen
+		this.seen = this.me.foe.mark
+		if (began) {
+			this.answer = act.name
+			this.answerIn = 0.15 + this.dice.roll() * 0.15
+			if (act.name === 'dodge' && String.includes(this.was, 'cut')) this.habit += 1
+			this.was = act.name
 		}
 		this.news = ''
 		if (String.isEmpty(this.answer)) return
@@ -486,10 +517,10 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.me.steel = larger(this.me.steel, steel)
 	}
 
-	protected shies(range: number, how: Shies) {
+	protected shies(how: Shies) {
 		return (
 			String.includes(this.news, 'cut') &&
-			range < how.range &&
+			this.range < how.range &&
 			this.dice.roll() < how.chance + (this.me.hp < 40 ? how.weak : 0)
 		)
 	}
@@ -511,32 +542,23 @@ export abstract class Mind<Own extends Ways = Ways> {
 		return true
 	}
 
+	// Whether another blow was to follow: once.
+	protected takesUp() {
+		const was: boolean = this.again
+		this.again = false
+		return was
+	}
+
 	protected flip() {
 		return this.dice.roll() < 0.5 ? 1 : -1
 	}
 
 	keep(tape: Tape) {
-		this.detour.keep(tape)
-		this.approach.keep(tape)
-		this.heard = tape.num(this.heard)
-		this.openingIn = tape.num(this.openingIn)
-		this.hops = tape.num(this.hops)
-		this.hopped = tape.num(this.hopped)
+		tape.keep(this, 'detour', 'approach', 'heard', 'openingIn', 'hops', 'hopped')
 		this.order.keep(tape, this.me)
-		tape.vec(this.post)
-		this.mood = tape.num(this.mood)
+		tape.keep(this, 'post', 'mood')
 		this.was = this.me.word(tape, this.was)
 		this.answer = this.me.word(tape, this.answer)
-		this.answerIn = tape.num(this.answerIn)
-		this.crowd = tape.num(this.crowd)
-		this.habit = tape.num(this.habit)
-		this.heat = tape.num(this.heat)
-		this.load = tape.num(this.load)
-		this.seen = tape.num(this.seen)
-		this.side = tape.num(this.side)
-		this.t = tape.num(this.t)
-		this.wait = tape.num(this.wait)
-		this.again = tape.flag({on: this.again})
-		this.wary = tape.flag({on: this.wary})
+		tape.keep(this, 'answerIn', 'crowd', 'habit', 'heat', 'load', 'seen', 'side', 't', 'wait', 'again', 'wary')
 	}
 }

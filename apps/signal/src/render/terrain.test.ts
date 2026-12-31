@@ -15,7 +15,7 @@ it('keeps worker tiles on the collision lattice across negative coordinates, LOD
 	for (const step of [1, 2, 4]) {
 		for (const x of [15_600, -28_400, 15_600]) {
 			const z = 14_200
-			const tile = bake(worker, order, {key: 0, step, x, z}, [])
+			const tile = bake(worker, order, {step, x, z}, [])
 			assert.isDefined(tile.bytes)
 			const vertices = new Float32Array(tile.bytes, 0, VERTICES / 4)
 			forRange(0, 26 * 26, k => {

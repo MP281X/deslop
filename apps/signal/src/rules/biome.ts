@@ -1,4 +1,6 @@
 // What lives on a stretch of country and what is built there. One record is one biome; the land itself is in `relief.ts`.
+import type {Option} from 'effect'
+
 import type {EnemyName} from './kinds.ts'
 import type {Style} from './mason.ts'
 import type {PlaceName} from './places.ts'
@@ -15,6 +17,8 @@ export type Falls = {
 	readonly x: number
 	readonly z: number
 }
+// What a knot is drawn round: the shore made by hand, and falls nearby.
+export type Round = {readonly falls: Option.Option<Falls>; readonly shore: Shore}
 // One knot of the lattice.
 export type Knot = {
 	bed: number
@@ -46,6 +50,44 @@ export type Wood = {
 	readonly trees: readonly {readonly name: typeof StructureName.Type; readonly upTo: number}[]
 }
 export type Colour = readonly [number, number, number]
+
+// How the land is painted.
+export type Look = {
+	// From the hollows to the ridges, 0 to 1.
+	readonly colours: {
+		// On rock the water reaches.
+		readonly algae: readonly [Colour]
+		readonly grass: readonly [Colour, Colour]
+		readonly leaf: readonly [Colour, Colour, Colour]
+		readonly moss: readonly [Colour]
+		// What needles take away from the leaves.
+		readonly needle: readonly [Colour]
+		// Shallow and deep water.
+		readonly pool: readonly [Colour, Colour]
+		readonly sand: readonly [Colour, Colour]
+		readonly slate: readonly [Colour, Colour]
+		// What the tips of the grass add.
+		readonly tip: readonly [Colour]
+	}
+	// How dense meadow and ferns stand, and how high the dice must fall for bushes, flowers and reeds.
+	readonly growth: {
+		readonly bush: number
+		// The share of the ground's dice under which a crown stands far away, and under which it is a spire.
+		readonly crown: number
+		readonly fern: number
+		readonly flower: number
+		readonly meadow: number
+		readonly reed: number
+		readonly spire: number
+	}
+	readonly rock: {
+		// The height from which it shows bare, and the one where snow is whole.
+		readonly from: number
+		// How level ground must be to hold soil.
+		readonly level: number
+		readonly white: number
+	}
+}
 
 export type Biome = {
 	// The common enemies who live there.

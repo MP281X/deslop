@@ -2,11 +2,11 @@
 import {Array, Number, Option, Predicate} from 'effect'
 
 import {distance} from './ear.ts'
-import type {Point} from './ear.ts'
 
 import type {Biome} from '#rules/biome.ts'
 import type {Land} from '#rules/land.ts'
 import {forRange, larger} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
 import {structureOf} from '#rules/structures.ts'
 import {FIELD, PITCH, basin} from '#rules/survey.ts'
 
@@ -18,10 +18,10 @@ const ROUND = [
 	[0, -12]
 ] as const
 // The Lagoon's curtain hits the pool west of the named lookout.
-const CURTAIN: Point = {x: -7.9, y: 1, z: -6.2}
-const NOTHING = {bird: Option.none<Point>(), rapids: Option.none<Point>(), ridge: Option.none<Point>()}
+const CURTAIN: Spot = {x: -7.9, y: 1, z: -6.2}
+const NOTHING = {bird: Option.none<Spot>(), rapids: Option.none<Spot>(), ridge: Option.none<Spot>()}
 
-function onCrest(land: Land, at: Point) {
+function onCrest(land: Land, at: Spot) {
 	const high = land.ground(at.x, at.z)
 	return (
 		Option.exists(land.country, country => high > country.map.biomeAt(at.x, at.z).sounds.crest) &&
@@ -30,7 +30,7 @@ function onCrest(land: Land, at: Point) {
 	)
 }
 
-function ground(land: Land, at: Point) {
+function ground(land: Land, at: Spot) {
 	const walls = land.near(at.x, at.z, 5)
 	const ruin = Array.some(walls, wall => structureOf(wall).sound === 'ruin')
 	const place = Array.findFirst(land.places, item => distance(item.spot, at) < 2.5)
@@ -43,13 +43,13 @@ function ground(land: Land, at: Point) {
 }
 
 class Nearest {
-	at = Option.none<Point>()
+	at = Option.none<Spot>()
 	private far = Infinity
-	private readonly from: Point
-	constructor(from: Point) {
+	private readonly from: Spot
+	constructor(from: Spot) {
 		this.from = from
 	}
-	offer(spot: Point, above: number) {
+	offer(spot: Spot, above: number) {
 		const far = distance(spot, this.from)
 		if (far >= this.far) return
 		this.far = far
@@ -57,7 +57,7 @@ class Nearest {
 	}
 }
 
-export function survey(land: Land, at: Point) {
+export function survey(land: Land, at: Spot) {
 	const country = Option.getOrUndefined(land.country)
 	if (Predicate.isUndefined(country)) return {...ground(land, at), ...NOTHING, cascade: CURTAIN}
 	const sounds: Biome['sounds'] = country.map.biomeAt(at.x, at.z).sounds

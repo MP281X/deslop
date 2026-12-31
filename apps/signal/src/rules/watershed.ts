@@ -9,6 +9,7 @@ import {Errand, finish} from './errand.ts'
 import {exactHypot} from './exact.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
+import type {Spot} from './math.ts'
 import {fallsAt, sample} from './relief.ts'
 import type {SettlementName} from './settlements.ts'
 import {AXES, PITCH, REACH, FIELD, DISTRICT, REALM, scatter, survey, fieldKey} from './survey.ts'
@@ -114,9 +115,8 @@ function surveySite(i: number, j: number, map: Watershed) {
 	)
 }
 
-export type Waypoint = {readonly x: number; readonly y: number; readonly z: number}
-const byRough = Order.mapInput(Number.Order, (shelf: Waypoint & {readonly rough: number}) => shelf.rough)
-export type Leg = Waypoint & {
+const byRough = Order.mapInput(Number.Order, (shelf: Spot & {readonly rough: number}) => shelf.rough)
+export type Leg = Spot & {
 	readonly dx: number
 	readonly dy: number
 	readonly dz: number
@@ -160,7 +160,7 @@ export function distanceToTrail(legs: readonly Leg[], x: number, z: number) {
 	return road.spans ? 10 : Math.sqrt(road.d)
 }
 
-function legOf(a: Waypoint, b: Waypoint) {
+function legOf(a: Spot, b: Spot) {
 	const dx = b.x - a.x
 	const dz = b.z - a.z
 	return {
@@ -209,7 +209,7 @@ function bridged(map: Watershed, legs: readonly Leg[]) {
 
 // The bends of a way between two points: every stretch gives way sideways to where the land lies best.
 const OPEN_PASS = {east: true, high: Infinity, low: -Infinity}
-function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): readonly Leg[] {
+function wind(map: Watershed, a: Spot, b: Spot, gates = OPEN_PASS): readonly Leg[] {
 	const dx = b.x - a.x
 	const dz = b.z - a.z
 	const length = exactHypot(dx, dz)
@@ -226,7 +226,7 @@ function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): read
 				// Where it meets a river it comes down to the water on both sides. Too high for that, it takes a bridge.
 				onSome: middle => {
 					const water = map.raw(Math.floor((a.x + dx * middle) / PITCH), Math.floor((a.z + dz * middle) / PITCH)).water
-					function shore(bank: Waypoint, t: number, room: number) {
+					function shore(bank: Spot, t: number, room: number) {
 						const fall = 0.46 * length * room
 						return {x: a.x + dx * t, y: clamp(water - FORD, bank.y - fall, bank.y + fall), z: a.z + dz * t}
 					}
@@ -274,13 +274,13 @@ function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): read
 }
 
 // Out of a court: over its floor, then off it. No bridge begins before its edge.
-function leaves(site: Waypoint, start: Waypoint) {
+function leaves(site: Spot, start: Spot) {
 	const t = COURT / exactHypot(start.x - site.x, start.z - site.z)
 	const edge = {x: lerp(site.x, start.x, t), y: lerp(site.y, start.y, t), z: lerp(site.z, start.z, t)}
 	return [legOf(site, edge), legOf(edge, start)]
 }
 function headOf(leg: Leg) {
-	return {x: leg.x + leg.dx, y: leg.y + leg.dy, z: leg.z + leg.dz} satisfies Waypoint
+	return {x: leg.x + leg.dx, y: leg.y + leg.dy, z: leg.z + leg.dz} satisfies Spot
 }
 
 // Exit by the nearest gate, not necessarily the district border:
@@ -542,12 +542,12 @@ export class Watershed {
 		return Predicate.isNotUndefined(place) && outside(place, x, z) < margin
 	}
 	raw(i: number, j: number) {
-		return sample(i, j, this.seed, this.shore, this.gorge(i * PITCH, j * PITCH))
+		return sample(i, j, this.seed, {falls: this.gorge(i * PITCH, j * PITCH), shore: this.shore})
 	}
 
 	// A staggered watch line: diagonally adjacent fields are 56.6 m
 	// apart. Pick a dry shelf before grading it; never dam a channel.
-	private readonly stations: {readonly at: Option.Option<Waypoint>; readonly i: number; readonly j: number}[] = []
+	private readonly stations: {readonly at: Option.Option<Spot>; readonly i: number; readonly j: number}[] = []
 	// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- Break the mutual inference cycle with station (TS7023).
 	private gap(i: number, j: number): boolean {
 		// Only the intervening fields consult neighbours, so the survey
@@ -600,7 +600,7 @@ export class Watershed {
 			this.reserved(x, z, 12) ||
 			larger(Math.abs(x), Math.abs(z)) < 40 ||
 			!this.gap(i, j)
-				? Option.none<Waypoint>()
+				? Option.none<Spot>()
 				: pipe(
 						Array.range(0, 20),
 						Array.flatMap(k => Option.toArray(this.shelf(i, j, k))),

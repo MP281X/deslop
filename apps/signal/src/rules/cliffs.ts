@@ -28,6 +28,9 @@ type Bed = typeof Bed.Type
 const Bed = Schema.Literals(['buttress', 'cantilever', 'comb', 'fin', 'scree', 'shard', 'strata', 'talus'])
 const NORMAL = new Vec(0, 1, 0)
 
+type Block = {readonly front: Vec; readonly half: Vec; readonly seed: number}
+type Two = readonly [number, number]
+
 function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
 	const right = new Vec(front.z, 0, -front.x)
 	return new Solid({
@@ -59,7 +62,7 @@ function eachCell(plot: Plot, visit: (i: number, j: number) => void) {
 		visit(plot.i * 5 + (k % 5), plot.j * 5 + Math.floor(k / 5))
 	})
 }
-type Seat = (name: Bed, centre: Vec, half: Vec, front: Vec, seed: number) => boolean
+type Seat = (name: Bed, centre: Vec, one: Block) => boolean
 type Stand = (name: Bed, at: Heading, half: Heading, over: number) => void
 // A crowd of blades, the tallest in the middle or at one end, each a step along the lean.
 function crowd(stand: Stand, at: Heading, cell: Heading, size: number, seed: number) {
@@ -123,7 +126,9 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 		) {
 			return
 		}
-		if (seat(name, place, size, front, scatter(plot.i, Math.floor(at.x * 8), seed + 945))) stood[stood.length] = blade
+		if (seat(name, place, {front, half: size, seed: scatter(plot.i, Math.floor(at.x * 8), seed + 945)})) {
+			stood[stood.length] = blade
+		}
 	}
 	eachCell(plot, (i, j) => {
 		const roll = scatter(i, j, seed + 941)
@@ -166,6 +171,18 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 	})
 }
 
+// Dry all round, and off the roads.
+function fits(land: Watershed, plot: Plot, rock: Solid) {
+	const cut = new Cut()
+	const y: number = rock.centre.y
+	return (
+		Array.every(rock.outline, at => land.read(at.x, at.z, 'bed') > land.read(at.x, at.z, 'water') + 1.55) &&
+		!Array.some(plot.roads, leg =>
+			cut.through(rock, new Vec(leg.x, y, leg.z), new Vec(leg.x + leg.dx, y, leg.z + leg.dz), 1.55)
+		)
+	)
+}
+
 export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 	// The three fins of a bowl stand where its own survey put them.
 	const pieces: Feature[] = pipe(
@@ -183,42 +200,24 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 			)
 		}))
 	)
-	const cut = new Cut()
-	const from = new Vec()
-	const to = new Vec()
 	const x0 = plot.i * FIELD
 	const z0 = plot.j * FIELD
 	// A stone keeps inside its field, off the roads and out of the water, or is not laid at all.
-	function seat(name: Bed, centre: Vec, half: Vec, front: Vec, seed: number) {
+	function seat(name: Bed, centre: Vec, one: Block) {
 		if (centre.x <= x0 || centre.x >= x0 + FIELD || centre.z <= z0 || centre.z >= z0 + FIELD) return false
-		const fitted = new Vec(half.x, half.y, half.z)
-		const rock = stone(name, centre, fitted, front)
+		const fitted = new Vec(one.half.x, one.half.y, one.half.z)
+		const rock = stone(name, centre, fitted, one.front)
 		const extent = larger(larger(x0 - rock.x0, rock.x1 - x0 - FIELD), larger(z0 - rock.z0, rock.z1 - z0 - FIELD))
 		if (extent > 0) {
 			const ratio =
 				1 - extent / (extent + smaller(20 - Math.abs(centre.x - x0 - 20), 20 - Math.abs(centre.z - z0 - 20)))
 			if (ratio < 0.35) return false
-			fitted.x = half.x * ratio
-			fitted.z = half.z * ratio
+			fitted.x = one.half.x * ratio
+			fitted.z = one.half.z * ratio
 		}
-		const solid = extent > 0 ? stone(name, centre, fitted, front) : rock
-		if (!isFree(centre.x, centre.z, solid.far)) return false
-		if (
-			Array.some(plot.roads, leg =>
-				cut.through(solid, from.put(leg.x, centre.y, leg.z), to.put(leg.x + leg.dx, centre.y, leg.z + leg.dz), 1.55)
-			)
-		) {
-			return false
-		}
-		if (
-			!Array.every(
-				solid.outline,
-				corner => land.read(corner.x, corner.z, 'bed') > land.read(corner.x, corner.z, 'water') + 1.55
-			)
-		) {
-			return false
-		}
-		pieces[pieces.length] = {ring: Option.none(), seed, solid}
+		const solid = extent > 0 ? stone(name, centre, fitted, one.front) : rock
+		if (!isFree(centre.x, centre.z, solid.far) || !fits(land, plot, solid)) return false
+		pieces[pieces.length] = {ring: Option.none(), seed: one.seed, solid}
 		return true
 	}
 	slate(land, plot, seat)
@@ -270,34 +269,39 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 			0,
 			face.out.z * exactCos(angle) + face.out.x * exactSin(angle)
 		)
-		function layer(name: Bed, lo: number, hi: number, width: number, depth: number, shift: readonly [number, number]) {
+		function layer(name: Bed, between: Two, size: Two, shift: Two) {
 			const offset = shift[0] * smaller(1, face.room * 0.26)
 			const side = shift[1] * smaller(1, face.room * 0.26)
 			const u = face.x + offset * face.out.x + side * face.out.z
 			const v = face.z + offset * face.out.z - side * face.out.x
-			return seat(name, new Vec(u, (lo + hi) * 0.5, v), new Vec(width, (hi - lo) * 0.5, depth), front, seed)
+			const half = new Vec(size[0], (between[1] - between[0]) * 0.5, size[1])
+			return seat(name, new Vec(u, (between[0] + between[1]) * 0.5, v), {front, half, seed})
 		}
 		// A full block may straddle a ford or road even though its pivot
 		// is dry. Split a narrower course there rather than leaving a
 		// smooth shoulder. Keep the cap keyed into the same foundation.
 		const scale = Option.getOrUndefined(
 			Array.findFirst([1, 0.64, 0.4], size =>
-				layer('buttress', foot, split, (5 + turn) * size, reach * 0.72 * size, [0, 0])
+				layer('buttress', [foot, split], [(5 + turn) * size, reach * 0.72 * size], [0, 0])
 			)
 		)
 		if (Predicate.isUndefined(scale)) return
-		layer('strata', foot + height * 0.23, split + 0.08, (3.6 + seed) * scale, reach * 0.64 * scale, [
-			0.82 * scale,
-			(turn * 2.9 - 1.45) * scale
-		])
-		layer('cantilever', split - 0.12, cap, (5 + seed) * scale, reach * scale, [
-			0.62 * scale,
-			(seed - 0.5) * 1.3 * scale
-		])
+		layer(
+			'strata',
+			[foot + height * 0.23, split + 0.08],
+			[(3.6 + seed) * scale, reach * 0.64 * scale],
+			[0.82 * scale, (turn * 2.9 - 1.45) * scale]
+		)
+		layer(
+			'cantilever',
+			[split - 0.12, cap],
+			[(5 + seed) * scale, reach * scale],
+			[0.62 * scale, (seed - 0.5) * 1.3 * scale]
+		)
 		const toe = new Vec(face.x, 0, face.z).add(face.out, 2.45 * smaller(1, face.room * 0.26))
 		const base = land.read(toe.x, toe.z, 'bed')
 		if (base > face.p.water + 0.4 && base < Number.decrement(split)) {
-			layer('talus', base - 1.2, base + 0.5 + turn, 1.35 + seed, 1.08, [2.45, 0])
+			layer('talus', [base - 1.2, base + 0.5 + turn], [1.35 + seed, 1.08], [2.45, 0])
 		}
 	})
 	return pieces

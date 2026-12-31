@@ -11,9 +11,9 @@ import type {Errand, Roll, Shies, Third, Ways} from './mind.ts'
 import {Way} from './solid.ts'
 import {Vec} from './vector.ts'
 
+// Metres behind him where the ground has to be even too.
+const BEHIND = [0.4, 0.8, 1.2, 1.6]
 const QUARTER = Math.PI / 2
-
-type Turn = {readonly mine: boolean}
 
 export type TornWays = Ways & {
 	// How often another blow follows the one before, and from how near.
@@ -71,18 +71,18 @@ export class TornMind extends Mind<TornWays> {
 		this.commit(this.me.act.name, this.table.chronicle.tick, this.me.act.rate)
 	}
 
-	private sheet(to: number) {
+	private sheet() {
 		this.me.strike('sheet')
-		this.me.tear.lies = to
+		this.me.tear.lies = this.to
 		this.me.tear.fall.set(this.me.place)
 		this.settleOver(this.me.act, 1)
 		this.me.turnThin(0)
 		this.announce()
 		const event = this.table.chronicle.say('sheet', this.me, {
-			along: new Vec(exactSin(to), 0, exactCos(to)),
+			along: new Vec(exactSin(this.to), 0, exactCos(this.to)),
 			at: this.me.tear.fall
 		})
-		event.yaw = to
+		event.yaw = this.to
 		event.ms = this.me.act.def.touch * 1000
 	}
 
@@ -108,41 +108,37 @@ export class TornMind extends Mind<TornWays> {
 	}
 
 	// The sky open over both, even ground under him, and a way to him.
-	private sky(range: number, to: number) {
+	private get sky() {
 		const him: Fighter = this.me.foe
+		const s = exactSin(this.to)
+		const c = exactCos(this.to)
 		if (Math.abs(him.place.y - this.me.place.y) >= 1.2) return false
-		if (this.me.contact.room(this.me.place, exactSin(to), exactCos(to), range + 1.2) < range + 0.6) return false
+		if (this.me.contact.room(this.me.place, s, c, this.range + 1.2) < this.range + 0.6) return false
+		const at: Vec = him.place
 		return (
-			Array.every([0.4, 0.8, 1.2, 1.6], far => this.behind(far, to) >= him.place.y - 0.45 * far - 0.3) &&
-			!this.covered(range + 1.6, to)
+			Array.every(
+				BEHIND,
+				far => this.me.ground.height(at.x + s * far, at.z + c * far, at.y + 0.4) >= at.y - 0.45 * far - 0.3
+			) && !this.covered(this.range + 1.6, s, c)
 		)
 	}
 
-	// The ground so far behind him.
-	private behind(far: number, to: number) {
-		const at: Vec = this.me.foe.place
-		return this.me.ground.height(at.x + exactSin(to) * far, at.z + exactCos(to) * far, at.y + 0.4)
-	}
-
-	private covered(far: number, to: number) {
+	private covered(far: number, s: number, c: number) {
 		const at: Vec = this.me.place
 		const steps = Array.makeBy(Math.ceil(far * 2), step => step / 2)
 		return Array.some(
 			this.me.land.near(at.x, at.z, far + 1.5),
 			solid =>
 				solid.y1 > at.y + 2.2 &&
-				Array.some(steps, step => {
-					solid.gap(at.x + exactSin(to) * step, at.y + 3, at.z + exactCos(to) * step, this.out)
-					return this.out.d < 1.1
-				})
+				Array.some(steps, step => solid.gap(at.x + s * step, at.y + 3, at.z + c * step, this.out).d < 1.1)
 		)
 	}
 
 	// How fast it comes, open.
-	private comes(range: number) {
-		if (range > 6.5) return this.ways.pace
-		if (range > this.ways.outer + 0.6) return 1.6
-		return range < 2.4 ? -1.2 : 0
+	private get comes() {
+		if (this.range > 6.5) return this.ways.pace
+		if (this.range > this.ways.outer + 0.6) return 1.6
+		return this.range < 2.4 ? -1.2 : 0
 	}
 
 	private slides(side = this.flip()) {
@@ -171,43 +167,35 @@ export class TornMind extends Mind<TornWays> {
 		if (!this.free && !String.startsWith(this.me.act.name, 'line')) this.me.turnThin(0)
 	}
 
-	protected engage(range: number, to: number) {
+	protected engage() {
 		this.frees({now: true})
 		this.notice()
-		const mine = this.mayStrike(this.ways.level) && this.me.clear()
-		if (this.leavesLoad(range) || this.answersThird({mine}) || this.baits(range, {mine})) return
-		if (this.me.act.on) this.during(this.me.act, range, to)
-		else if (range < this.ways.seizes && this.seizes(range)) this.line()
-		else this.moves(range, to, {mine})
+		this.may = this.mayStrike(this.ways.level) && this.me.clear()
+		if (this.leavesLoad() || this.answersThird() || this.baits()) return
+		if (this.me.act.on) this.during(this.me.act)
+		else if (this.range < this.ways.seizes && this.seizes()) this.line()
+		else this.choose()
 	}
 
-	private moves(range: number, to: number, turn: Turn) {
-		const nth = this.rank(range)
-		if (this.fedUp(turn)) return
-		if (this.isDown) {
-			this.waits(range, to)
-			return
-		}
-		if (this.me.thin === 0 && this.shies(range, this.ways.shies)) {
-			this.slides()
-			return
-		}
-		if (turn.mine && this.strikes(range, to, nth)) return
-		if (nth > 0 && range < 7) this.standsOut(range, to)
-		else this.move(range, to, turn)
+	private choose() {
+		const nth = this.rank()
+		if (this.fedUp()) return
+		if (this.isDown) this.waits()
+		else if (this.me.thin === 0 && this.shies(this.ways.shies)) this.slides()
+		else if (!this.may || !this.strikes(nth)) this.moves(nth)
 	}
 
 	// It sees a loaded blow let go, and most times it is already a line.
-	private leavesLoad(range: number) {
+	private leavesLoad() {
 		if (!this.seesRelease() || this.me.act.on || this.me.thin !== 0 || this.me.alt > 0) return false
-		if (range >= this.ways.release.range || this.dice.roll() >= this.ways.release.chance) return false
+		if (this.range >= this.ways.release.range || this.dice.roll() >= this.ways.release.chance) return false
 		this.slides()
 		return true
 	}
 
 	// The third quick cut in a row meets a line, and then it has him.
-	private answersThird(turn: Turn) {
-		if (this.me.quick <= 2 || !turn.mine || (this.me.act.on && this.me.act.name !== 'hurt')) return false
+	private answersThird() {
+		if (this.me.quick <= 2 || !this.may || (this.me.act.on && this.me.act.name !== 'hurt')) return false
 		this.me.quick = 0
 		if (this.dice.roll() >= this.ways.third.chance) return false
 		this.line()
@@ -216,19 +204,19 @@ export class TornMind extends Mind<TornWays> {
 	}
 
 	// A loading is met with a line: whoever lets go into it is had.
-	private baits(range: number, turn: Turn) {
+	private baits() {
 		const loading = this.ways.loading
 		if (!this.seesLoading(loading.after)) return false
 		const chance = this.dice.roll()
-		if (this.me.act.on || range >= loading.range || chance >= loading.chance) return false
-		if (turn.mine && chance < loading.strikes) this.line()
+		if (this.me.act.on || this.range >= loading.range || chance >= loading.chance) return false
+		if (this.may && chance < loading.strikes) this.line()
 		else this.slides()
 		return true
 	}
 
-	private during(act: Act, range: number, to: number) {
+	private during(act: Act) {
 		if (String.startsWith(act.name, 'line')) {
-			this.unfold(act, range, to)
+			this.unfold(act)
 		} else if (act.name === 'sheet') {
 			this.glide(act)
 		} else {
@@ -241,14 +229,14 @@ export class TornMind extends Mind<TornWays> {
 		}
 	}
 
-	private unfold(act: Act, range: number, to: number) {
+	private unfold(act: Act) {
 		const till = act.def.stretch[1]
-		if (act.t < act.def.track) this.me.faceTo(to - (this.me.thin === 0 ? 1 : this.me.thin) * QUARTER)
+		if (act.t < act.def.track) this.me.faceTo(this.to - (this.me.thin === 0 ? 1 : this.me.thin) * QUARTER)
 		act.goesAt(this.pace(act))
 		if (act.t > act.def.spin.from + 0.05) this.me.turnThin(0)
-		const late = act.t < act.def.touch ? clamp((range - this.ways.line.opens) * 8, -2, 5.5) : 0
-		const speed = act.t < till ? clamp((range - this.ways.line.opens - 0.5) * 5, -1.5, this.ways.drifts) : late
-		this.me.want.put(exactSin(to) * speed, 0, exactCos(to) * speed)
+		const off = this.range - this.ways.line.opens
+		if (act.t < till) this.heads(clamp((off - 0.5) * 5, -1.5, this.ways.drifts))
+		else if (act.t < act.def.touch) this.heads(clamp(off * 8, -2, 5.5))
 		if (act.t > 1.6 && act.t <= 1.6 + DT) this.lingers()
 	}
 
@@ -281,19 +269,19 @@ export class TornMind extends Mind<TornWays> {
 		this.me.want.put(x * share, 0, z * share)
 	}
 
-	private fedUp(turn: Turn) {
+	private fedUp() {
 		if (!this.snaps(this.ways.fedUp.steel)) return false
-		if (this.dice.roll() < this.ways.fedUp.chance && turn.mine) this.line()
+		if (this.dice.roll() < this.ways.fedUp.chance && this.may) this.line()
 		else this.slides()
 		return true
 	}
 
 	// He is down: it stands open, a little way off.
-	private waits(range: number, to: number) {
+	private waits() {
 		this.me.turnThin(0)
-		this.me.faceTo(to)
+		this.me.faceTo(this.to)
 		this.heat = smaller(this.heat, 0.3)
-		if (range < 3) this.me.want.put(-exactSin(to) * 1.4, 0, -exactCos(to) * 1.4)
+		if (this.range < 3) this.heads(-1.4)
 	}
 
 	private get impatience() {
@@ -301,71 +289,57 @@ export class TornMind extends Mind<TornWays> {
 		return this.kin ? this.ways.heat.kin : this.ways.heat.others
 	}
 
-	private strikes(range: number, to: number, nth: number) {
-		this.heat += DT * (range < 2.6 ? this.ways.heat.near : this.ways.heat.far) * this.impatience
-		if (this.again) {
-			this.again = false
-			if (range < this.ways.again.range) {
-				this.line()
-				return true
-			}
+	private strikes(nth: number) {
+		this.heat += DT * (this.range < 2.6 ? this.ways.heat.near : this.ways.heat.far) * this.impatience
+		if (this.takesUp() && this.range < this.ways.again.range) {
+			this.line()
+			return true
 		}
 		const stands = nth > 0 || (this.me.thin === 0 && this.t > 0.3)
-		if (range >= this.ways.strikes || !stands || this.heat <= this.draw(this.ways.heat.strikes)) return false
-		const sheet = this.ways.sheet
-		if (range > sheet.from && this.dice.roll() < (this.crowd > 0 ? sheet.crowd : sheet.alone) && this.sky(range, to)) {
-			this.sheet(to)
-		} else {
-			this.line()
-		}
+		if (this.range >= this.ways.strikes || !stands || this.heat <= this.draw(this.ways.heat.strikes)) return false
+		if (this.falls()) this.sheet()
+		else this.line()
 		return true
 	}
 
-	private go(x: number, z: number) {
-		this.me.want.put(x, 0, z)
-		this.detour.bend(this.me, DT)
+	private falls() {
+		const chance = this.crowd > 0 ? this.ways.sheet.crowd : this.ways.sheet.alone
+		return this.range > this.ways.sheet.from && this.dice.roll() < chance && this.sky
 	}
 
 	// It opens after the slide even if the other is still fighting.
-	private standsOut(range: number, to: number) {
+	private standsOut() {
 		this.me.turnThin(this.mood === MOOD.ring && this.t < this.wait ? this.side : 0)
-		this.me.faceTo(to - this.me.thin * QUARTER)
-		const speed = clamp((range - this.ways.outer - 0.5) * 2, -2, 4)
-		this.go(exactSin(to) * speed, exactCos(to) * speed)
+		this.me.faceTo(this.to - this.me.thin * QUARTER)
+		this.walks(clamp((this.range - this.ways.outer - 0.5) * 2, -2, 4))
 	}
 
-	private turnOver(range: number, turn: Turn) {
+	// Open or as a line for long enough: whether it strikes instead.
+	private turnsOver() {
 		if (this.t <= this.wait) return false
 		const blow: Act = this.me.foe.act
-		if (this.mood !== MOOD.ring) {
-			this.slides()
-		} else if (blow.name === 'heavy' && !blow.let && range < 4.5) {
-			if (turn.mine) {
-				this.line()
-				return true
-			}
-		} else {
-			this.opens()
-		}
-		return false
+		const loads = blow.name === 'heavy' && !blow.let && this.range < 4.5
+		if (this.mood !== MOOD.ring) this.slides()
+		else if (!loads) this.opens()
+		else if (this.may) this.line()
+		return this.me.act.on
 	}
 
-	private move(range: number, to: number, turn: Turn) {
-		if (this.crowd > 0 && this.mood === MOOD.still) this.me.turnThin(0)
-		if (this.turnOver(range, turn)) return
-		const s = exactSin(to)
-		const c = exactCos(to)
-		if (this.mood === MOOD.ring) {
-			const ahead = clamp((range - this.ways.outer) * 0.9, -1, 1)
-			const aside = this.side * Math.sqrt(1 - ahead * ahead * 0.8)
-			this.go((s * ahead + c * aside) * this.ways.drifts, (c * ahead - s * aside) * this.ways.drifts)
-			this.me.faceTo(to - this.side * QUARTER)
-			if (this.detour.isStuck) this.side = -this.side
+	private moves(nth: number) {
+		if (nth > 0 && this.range < 7) {
+			this.standsOut()
 			return
 		}
-		const sway = exactSin(this.me.time * 1.7) * 0.5
-		const speed = this.comes(range)
-		this.go(s * speed + c * sway, c * speed - s * sway)
-		this.me.faceTo(to)
+		if (this.crowd > 0 && this.mood === MOOD.still) this.me.turnThin(0)
+		if (this.turnsOver()) return
+		if (this.mood === MOOD.ring) {
+			this.rounds((this.range - this.ways.outer) * 0.9)
+			this.me.want.scale(this.ways.drifts)
+			this.me.faceTo(this.to - this.side * QUARTER)
+			this.bends()
+			return
+		}
+		this.walks(this.comes, exactSin(this.me.time * 1.7) * 0.5)
+		this.me.faceTo(this.to)
 	}
 }

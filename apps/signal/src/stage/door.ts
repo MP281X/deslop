@@ -11,6 +11,7 @@ import type {Result} from '#dev/bench.ts'
 import type {DevTab} from '#dev/pages.ts'
 import type {Shapes} from '#dev/shapes.ts'
 import type {Edges} from '#hands/glass.ts'
+import {Lens} from '#hands/lens.ts'
 import {AdminAction} from '#lobby/contract.ts'
 import type {AdminSheetHost} from '#menu/sheet.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
@@ -120,25 +121,16 @@ export class Door {
 						this.results = []
 					},
 					runBenchmark,
-					setFog: value => {
-						MutableHashMap.set(this.changes, 'fog', value)
-					},
-					setHour: value => {
-						MutableHashMap.set(this.changes, 'hour', value)
-					},
 					setNoDeath: on => {
 						this.lastUndying = on
 						this.admin?.adminAction(AdminAction.cases.NoDeath.make({on}))
 					},
-					setRain: value => {
-						MutableHashMap.set(this.changes, 'rain', value)
+					setSky: (kind, value) => {
+						MutableHashMap.set(this.changes, kind, value)
 					},
 					setStance: manner => {
 						this.lastManner = manner
 						this.admin?.adminAction(AdminAction.cases.Stance.make({manner}))
-					},
-					setWind: value => {
-						MutableHashMap.set(this.changes, 'wind', value)
 					},
 					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
 					stopBenchmark: () => {
@@ -257,8 +249,9 @@ export class Door {
 		const ctx = Option.getOrUndefined(this.context)
 		const session = this.admin
 		if (Predicate.isUndefined(ctx) || Predicate.isUndefined(session)) return
+		const lens = new Lens({...edges, corner: 0}, view)
 		Option.map(session.player(), player => {
-			Option.map(this.ui, ui => ui.shapes.draw(session, ctx.land, player.me.place, edges, view))
+			Option.map(this.ui, ui => ui.shapes.draw(session, ctx.land, player.me.place, lens))
 		})
 	}
 }

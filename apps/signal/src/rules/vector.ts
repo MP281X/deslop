@@ -2,6 +2,7 @@
 // in one array: as fields, each is an object of its own to the engine, and a step of the fight takes 1.6 times as long.
 import {exactAcos, exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp} from './math.ts'
+import type {Tape} from './tape.ts'
 
 export class Numbers {
 	// Halves, so that the engine lays them out for fractions from the start.
@@ -104,6 +105,10 @@ export class Vec extends Numbers {
 		)
 	}
 
+	keep(tape: Tape) {
+		this.put(tape.num(this.x), tape.num(this.y), tape.num(this.z))
+	}
+
 	dot(other: Vec) {
 		return this.x * other.x + this.y * other.y + this.z * other.z
 	}
@@ -201,6 +206,10 @@ export class Quat extends Numbers {
 
 	set(from: Quat) {
 		return this.put(from.x, from.y, from.z, from.w)
+	}
+
+	keep(tape: Tape) {
+		this.put(tape.num(this.x), tape.num(this.y), tape.num(this.z), tape.num(this.w))
 	}
 
 	product(from: Quat, other: Quat) {

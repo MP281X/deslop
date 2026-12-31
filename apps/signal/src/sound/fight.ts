@@ -4,7 +4,7 @@ import {Array, Effect, MutableHashMap, Number, Option, Predicate, Record, Schema
 import {Bank} from './bank.ts'
 import {Bodies} from './coming.ts'
 import {placed} from './ear.ts'
-import type {Ear, Point} from './ear.ts'
+import type {Ear} from './ear.ts'
 import {Landscape} from './landscape.ts'
 import {EMPTY_SOUND_STATS, Voice, VoiceTracker, rampExpParam, slewParam} from './lifecycle.ts'
 import type {Out} from './lifecycle.ts'
@@ -17,6 +17,7 @@ import {Weather} from './weather.ts'
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
 import {clamp, larger} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
 
 // A running clock that has not moved for this long will not move again.
 const STANDS_MS = 500
@@ -46,7 +47,7 @@ const CLEAR = {hz: 20_000, q: 1, seconds: 0.17}
 const INKED = {hz: 520, q: 1.25, seconds: 0.09}
 
 export type HeardOptions = {
-	readonly at?: Point
+	readonly at?: Spot
 	readonly n: string
 	readonly power?: number
 	readonly say?: Option.Option<SayOptions>
@@ -121,7 +122,7 @@ class Mix {
 		return this.audio.state === 'running'
 	}
 
-	play(say: SayOptions, at: Option.Option<Point>) {
+	play(say: SayOptions, at: Option.Option<Spot>) {
 		const impact = say.impact === true
 		if (!this.runs || !this.tracker.room(impact ? 2 : 1, {contact: impact})) return Option.none<Voice>()
 		if (this.started >= MAX_VOICES_PER_FRAME && !impact) return Option.none<Voice>()
@@ -303,7 +304,7 @@ export class FightSound {
 		})
 	}
 
-	frame(at: Point & {readonly yaw: number}, t: number, rain: number, wind: number) {
+	frame(at: Spot & {readonly yaw: number}, t: number, rain: number, wind: number) {
 		this.ear.ex = at.x
 		this.ear.ey = at.y
 		this.ear.ez = at.z
