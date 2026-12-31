@@ -176,6 +176,15 @@ export const SYNTAX = {
 				'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
 		}
 	]),
+	'heard-worker': rule([
+		{
+			message:
+				"Listen for 'error' and 'messageerror' in the function that makes the worker, and fail or replace it there: one that does not load, crashes or answers what cannot be read says nothing else, and whoever waits for it waits forever.",
+			// The nearest function that lacks either; a class field or a constant of the module has none.
+			selector:
+				':matches(:function:not(:has(Literal[value="error"])), :function:not(:has(Literal[value="messageerror"]))) NewExpression[callee.name="Worker"][arguments.0.callee.name="URL"], :matches(PropertyDefinition, VariableDeclarator) > NewExpression[callee.name="Worker"][arguments.0.callee.name="URL"]:not(:function *)'
+		}
+	]),
 	'launch-layer': rule([
 		{
 			message: RUN_MESSAGE,

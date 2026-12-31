@@ -106,6 +106,16 @@ export const LOCAL = {
 		}
 	]),
 	'every-so-often': everySoOften,
+	'exact-math': rule([
+		{
+			files: /\/apps\/signal\/src\/rules\/(?!.*\.test\.ts$)/u,
+			message:
+				'Compute with the exact functions of #rules/exact.ts, such as exactSin, exactHypot or exactPow: each JavaScript engine rounds its own Math differently, so the page and the server play different fights.',
+			// Engines agree on a square, which is one multiplication, and on a whole power of two.
+			selector:
+				'MemberExpression[object.name="Math"][property.name=/^(?:a?(?:cos|sin|tan)h?|atan2|cbrt|exp|expm1|hypot|log|log1p|log2|log10|pow)$/u], BinaryExpression[operator="**"]:not([right.value=2], [left.value=2]), AssignmentExpression[operator="**="]:not([right.value=2])'
+		}
+	]),
 	'feature-method': rule([
 		{
 			message: "Name an RPC '<service folder>.<verb>', as in 'metrics.history'.",
@@ -271,6 +281,15 @@ export const LOCAL = {
 			message:
 				"Draw an empty or failed state with unavailable from @deslop/components/native/states, which fills the pane and offers Retry, never the system's Unavailable view directly.",
 			selector: 'CallExpression[callee.property.name="Unavailable"]'
+		}
+	]),
+	'watched-page': rule([
+		{
+			files: /\/apps\/signal\/src\//u,
+			message:
+				'Wait for somebody to look with pictured, watched or unseen from #stretch/signs.ts: a covered window or a sleeping screen gets no picture while document.hidden stays false.',
+			selector:
+				'CallExpression[callee.object.name="Stream"][callee.property.name="fromEventListener"][arguments.1.value="visibilitychange"], WhileStatement MemberExpression[object.name="document"][property.name=/^(?:hidden|visibilityState)$/u]'
 		}
 	])
 }
