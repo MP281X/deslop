@@ -69,7 +69,7 @@ export function sizeOf(node: HTMLElement) {
 	return node === document.documentElement ? `${box} ${innerWidth} ${innerHeight}` : box
 }
 
-export function fullyShown(node: HTMLElement, item: Element) {
+export function fullyShown(node: Element, item: Element) {
 	const row = item.getBoundingClientRect()
 	const box = node.getBoundingClientRect()
 	return row.top >= Number.decrement(box.top) && row.bottom <= Number.increment(box.bottom)

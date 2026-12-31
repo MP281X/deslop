@@ -25,7 +25,17 @@ import {Html} from 'effect/ui/html'
 
 import {Skeleton} from './controls.ts'
 import {Icon} from './icon.ts'
-import {holdPlace, observeByFrame, onTake, resumeRow, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
+import {
+	fullyShown,
+	holdPlace,
+	observeByFrame,
+	onTake,
+	resumeRow,
+	scrollerOf,
+	standingOf,
+	tileToward,
+	watch
+} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
@@ -402,15 +412,25 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			if (Option.exists(on, tile => node.contains(tile))) {
 				state.last = Option.map(on, knownOf)
 			} else if (document.activeElement === document.body) {
-				// Deleted, it leaves its focus to the tile that took its place.
-				pipe(
-					state.last,
-					Option.filter(tile => Predicate.isNull(node.querySelector(tile.selector))),
-					Option.flatMap(tile => Array.get(links, Number.min(tile.at, Number.decrement(links.length)))),
-					Option.map(link => {
-						link.focus({preventScroll: true})
-					})
-				)
+				// After a delete the next tile can be below the fold. Keep the wall still and choose a visible neighbour.
+				const last = Option.getOrUndefined(state.last)
+				if (Predicate.isNotUndefined(last) && Predicate.isNull(node.querySelector(last.selector))) {
+					const pane = scrollerOf(node)
+					const visible = inView()
+					const choices = pipe(
+						visible,
+						Array.filter(position => fullyShown(pane, position.tile)),
+						Array.match({onEmpty: () => visible, onNonEmpty: Function.identity})
+					)
+					pipe(
+						choices,
+						Array.findFirst(position => tileAt(position.tile) >= last.at),
+						Option.orElse(() => Array.last(choices)),
+						Option.map(position => {
+							position.tile.querySelector<HTMLElement>('[data-row-link]')?.focus({preventScroll: true})
+						})
+					)
+				}
 			}
 			stopAtOne(links)
 			const count = pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
