@@ -123,7 +123,7 @@ class Dasher {
 }
 
 describe('land contract', () => {
-	it('lets a fighter wade onto a submerged bank but rescues him beyond the shallows', () => {
+	it('lets a fighter wade onto a submerged bank and holds him at the edge of deep water, but rescues him from a leap into it', () => {
 		const game = new Game({...createTestLand(), floor: (x: number) => 0.3 - x * 0.24, water: Function.constant(0)})
 		game.join(0, Option.some({x: 0, y: 0.3, yaw: 0, z: 0}))
 		const input = new ActorInput()
@@ -135,8 +135,12 @@ describe('land contract', () => {
 		assert.isBelow(me.place.y, 0)
 		assert.strictEqual(me.ground.returned, start)
 		wait(game, HZ, [input])
+		assert.strictEqual(me.ground.returned, start)
+		assert.closeTo(me.place.y, -me.ground.feel.wade, 0.1)
+		me.place.x += 2
+		wait(game, HZ, [input])
 		assert.isAbove(me.ground.returned, start)
-		assert.isAbove(me.place.y, 0)
+		assert.isAbove(me.place.y, -me.ground.feel.wade - 0.1)
 	})
 
 	it.each([1.2, 18])('rescues a held stick once from a %d m bank and lets the body turn away', height => {

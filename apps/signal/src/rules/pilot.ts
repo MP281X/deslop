@@ -164,6 +164,7 @@ export class Pilot {
 	private canDefendAir(word: number) {
 		// Natural walk-off coyote window allows one takeoff jump without granting double jumps.
 		if (word === Word.Jump && this.me.coyote > 0 && this.me.act.name === 'leap') return true
+		if (word === Word.Jump && Option.isSome(this.me.kicks)) return true
 		// Once falling hard, buffer the dodge for touchdown instead of braking in mid-air.
 		if (word === Word.Dodge && this.me.vy < -this.me.feel.dash.tooFast) return false
 		return word === Word.Dodge && !this.me.airdash
@@ -175,13 +176,13 @@ export class Pilot {
 		if (act.name === 'thud' && word === Word.Dodge && this.me.rollBuffered) return true
 		if (act.name === 'parry' && word === Word.Parry) return act.t + act.held >= this.me.feel.parry.again
 		if (act.struck) return this.me.slow <= 0.03
-		// Jumping out of a completed dash lunge never drops past the buffer near a non-attacking locked enemy.
-		if (act.def.dash && word === Word.Jump) return act.t >= larger(act.def.lock[1], act.def.lunge.to)
+		// A jump out of the end of a dash takes its speed along.
+		if (act.def.dash && word === Word.Jump) return act.t >= act.def.lock[1]
 		return this.unlocked(act)
 	}
 
 	private unlocked(act: Act) {
-		return act.t < act.def.lock[0] || act.t >= act.def.lock[1] + (act.cuts ? 0 : this.late(act))
+		return act.t < act.def.lock[0] || act.t >= act.def.lock[1] + this.late(act)
 	}
 
 	private canDefend(word: number) {
@@ -233,7 +234,14 @@ export class Pilot {
 		if (word === Word.Jump) {
 			if (this.me.locked) this.me.faceTo(this.me.toward)
 			else this.me.faces = false
-			this.me.jump(this.input.x, this.input.z)
+			Option.match(this.me.kicks, {
+				onNone: () => {
+					this.me.jump(this.input.x, this.input.z)
+				},
+				onSome: wall => {
+					this.me.kick(wall)
+				}
+			})
 		} else if (word === Word.Dodge) {
 			this.dodge(now)
 		} else {

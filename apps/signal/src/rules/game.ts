@@ -25,7 +25,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x3b_91_c4_29, 0x58_0e_d2_6d] as const
+const RULES = [0x7e_24_1a_b3, 0x19_c6_8f_52] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
 const COURT = 12.6
@@ -52,7 +52,7 @@ const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth /
 
 // A friend this near for this many ticks lifts who lies there, with all his life; nothing touches him then for
 // a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
-export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 240} as const
+export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 90} as const
 
 export function currentRules(page: Float64Array) {
 	const [layout, rules] = page.subarray(-2)

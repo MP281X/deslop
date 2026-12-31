@@ -1,5 +1,5 @@
 // The mind of an enemy. It sees late, guesses, and remembers what the other likes to do.
-import {Array, Number, String} from 'effect'
+import {Array, Function, Number, Option, String} from 'effect'
 
 import {exactCos, exactSin} from './exact.ts'
 import {clamp, isFiniteNumber, larger, smaller} from './math.ts'
@@ -266,6 +266,7 @@ export class FoeMind extends Mind<FoeWays> {
 	private followThrough(range: number, to: number) {
 		if (this.table.minds.length < 2 || this.isDown || this.me.alt > 0 || range >= 5 || !this.me.clear()) return false
 		if (!Array.some(this.allies, mind => Number.between(mind.spent, {maximum: 0.6, minimum: 0}))) return false
+		if (this.withAnother()) return true
 		this.me.faceTo(to)
 		if (range < 4.2 && this.turn()) {
 			this.attack(this.ways.blows.quick, 0.9)
@@ -291,6 +292,7 @@ export class FoeMind extends Mind<FoeWays> {
 		const nth = this.rank(range)
 		const near = range < this.ways.near + 0.5
 		this.grow(range)
+		if (range < this.ways.near + 0.8 && !this.isDown && this.me.clear() && this.withAnother()) return
 		const mine = this.fights && (this.crowd === 0 || this.turn())
 		const may = mine && !this.isDown
 		if (this.leaps(range, to) || (may && this.answers(range, to))) return
@@ -301,6 +303,17 @@ export class FoeMind extends Mind<FoeWays> {
 		if (near && this.shifts(to)) return
 		if (may && this.comesIn(range, to)) return
 		this.walk(range, to, nth)
+	}
+
+	private withAnother() {
+		return Option.match(this.joins(this.ways.blows.quick), {
+			onNone: Function.constFalse,
+			onSome: order => {
+				if (this.table.notice > 0) this.commit(order.move, order.start, order.rate)
+				else this.attack(order.move, order.rate)
+				return true
+			}
+		})
 	}
 
 	// Never long in one place before a blade.

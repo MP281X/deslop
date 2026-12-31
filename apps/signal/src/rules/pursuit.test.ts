@@ -180,7 +180,7 @@ describe('room for a body', () => {
 		hero.place.x = 3
 		hero.alt = 10
 		hero.vy = -16
-		advance(fight, 2)
+		advance(fight, HZ)
 		assert.isBelow(hero.place.x, 2)
 		assert.strictEqual(hero.alt, 0)
 	})

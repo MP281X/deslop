@@ -689,12 +689,12 @@ describe('five physical surfaces and combat-neutral fade', () => {
 	it('gives +1.5 m/s soft landing forgiveness on sand/earth and snappier dry-stone start-up', () => {
 		const sand = spawnHero(flatLand({surface: Function.constant('sand')}))
 		const stone = spawnHero(flatLand({surface: Function.constant('stone')}))
-		// 10.2 m/s fall triggers thud on stone (>9.5) but lands cleanly on sand (<11.0).
+		// 12.3 m/s fall triggers thud on stone (>11.6) but lands cleanly on sand (<13.1).
 		sand.me.alt = 0.08
-		sand.me.vy = -10.2
+		sand.me.vy = -12.3
 		sand.me.start('leap', {t: 0.4})
 		stone.me.alt = 0.08
-		stone.me.vy = -10.2
+		stone.me.vy = -12.3
 		stone.me.start('leap', {t: 0.4})
 		stepAll(sand.game, 4)
 		stepAll(stone.game, 4)

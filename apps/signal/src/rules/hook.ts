@@ -254,6 +254,8 @@ export class Hook {
 		const from = this.here()
 		this.fighter.tell('hook', from.put(from.x, from.y + 1.4, from.z), 1)
 		if (!this.pulls) {
+			// A ring does not move: the way that was free as he threw is still free when the hook bites.
+			if (who >= RINGS) this.sets(from, this.passage.bend, this.goal)
 			this.fighter.start('haul')
 			if (this.fighter.alt > 0) this.lift()
 		} else if (this.fighter.alt <= 0) {
@@ -353,7 +355,7 @@ export class Hook {
 		this.out = true
 		this.speed = 0
 		this.at.set(by.rig.arms[0].hand.at)
-		this.set(passage, to)
+		this.sets(passage.from, passage.bend, to)
 		this.fighter.airdash = false
 		this.limp = this.fighter.dead || this.fighter.act.def.lying
 		if (this.limp) {
@@ -365,9 +367,9 @@ export class Hook {
 		this.fighter.alt = larger(this.fighter.alt, 0.001)
 	}
 
-	private set(passage: Passage, to: Vec) {
-		this.course.from.set(passage.from)
-		this.course.bend.set(passage.bend)
+	private sets(from: Vec, bend: Vec, to: Vec) {
+		this.course.from.set(from)
+		this.course.bend.set(bend)
 		this.course.to.set(to)
 		this.course.measure()
 	}
@@ -476,7 +478,7 @@ export class Hook {
 
 	// Off the ground, if the way that was shown is still free.
 	private lift() {
-		if (!this.reaches(this.who, ROPE.slack)) {
+		if (!this.fixed && !this.reaches(this.who, ROPE.slack)) {
 			this.slip()
 			if (this.fighter.alt > 0) this.fighter.start('leap', {t: 0.3})
 			else this.fighter.stop()
@@ -484,8 +486,9 @@ export class Hook {
 		}
 		this.out = true
 		this.tip = 1
-		this.set(this.passage, this.goal)
-		const way = this.spot.difference(this.passage.bend, this.passage.from).unit()
+		if (this.fixed) this.sets(this.here(), this.course.bend, this.course.to)
+		else this.sets(this.passage.from, this.passage.bend, this.goal)
+		const way = this.spot.difference(this.course.bend, this.course.from).unit()
 		const v: Vec = this.fighter.velocity
 		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, this.zip(this.course.all))
 		if (this.fighter.alt <= 0) {
@@ -562,6 +565,7 @@ export class Hook {
 		else fighter.velocity.scale(hook.last / larger(hook.last, this.flat))
 		fighter.gain.put(0, 0, 0)
 		fighter.contact.trust(fighter.place)
+		if (this.fixed) fighter.ground.reach(this.course.to)
 		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.
 		if (launch) {
 			fighter.leave(fighter.feel.jump.rise * hook.vault, 0.05)

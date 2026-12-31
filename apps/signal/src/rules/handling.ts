@@ -68,6 +68,9 @@ const USUAL = {
 		waitsFrom: 0.9
 	},
 	dash: {
+		// At its end, held on: the speed it hands over to his legs, and what he slides on with otherwise.
+		carries: 9.6,
+		carriesStill: 3.4,
 		// Before a blow bites, from when on one gets out of it.
 		early: 0.45,
 		// What he pays for one when nobody struck, and how near an enemy has to be for that.
@@ -97,17 +100,20 @@ const USUAL = {
 		dipsDamps: 19,
 		dipsMost: 2.4,
 		dipsStiff: 260,
+		// How much stronger gravity is on the way down, and the speed down at which all of it is there.
+		falls: 1.6,
+		fallsFrom: 2.2,
 		// The speed from which gravity grows.
-		from: 10,
+		from: 13,
 		// Metres a second squared.
 		gravity: 20,
 		// The speed that makes a hard landing.
-		hard: 9.5,
+		hard: 11.6,
 		// The speed from which a fall costs life, and how much more costs all of it.
-		hurts: 22,
+		hurts: 24.6,
 		// The share of his speed a hard landing leaves.
 		keeps: 0.25,
-		kills: 30,
+		kills: 34,
 		// Seconds he falls over nothing until he is brought back.
 		lost: 0.69,
 		// How much gravity grows.
@@ -124,7 +130,7 @@ const USUAL = {
 		// How much harder he may land on sand and earth.
 		soft: 1.5,
 		// The speed at which gravity has grown.
-		to: 14
+		to: 18
 	},
 	// How he walks and runs: seven values each, by speed, at 0.4, 1.2, 2.2, 3.2, 4.5, 6.6 and 8.9 metres a second.
 	gait: {
@@ -287,8 +293,18 @@ const USUAL = {
 		// The speed up or down where that begins, and where it is full.
 		hangsFrom: 1.8,
 		hangsTo: 0.2,
+		// Off a wall in the air: his speed away from it and up, and how much another wall has to look another way.
+		kicks: 6.8,
+		// The least he has to be above the ground for it.
+		kicksFrom: 0.35,
+		// How much less up each more of them gives until he stands again.
+		kicksLess: 1.1,
+		kicksOther: 0.4,
+		kicksUp: 6.4,
 		// His speed on at least.
 		least: 4.4,
+		// The most speed he takes along, out of a dash or from one jump into the next.
+		most: 13,
 		// The most it turns him.
 		redirect: (25 * Math.PI) / 180,
 		// His speed up: a metre high, 0.63 s long.
@@ -369,6 +385,11 @@ const USUAL = {
 		pull: 90,
 		// While its legs run by themselves in a move.
 		roams: 60,
+		// Faster than he runs: how soon that goes on the ground, and in the air.
+		sheds: 15,
+		shedsAir: 2.5,
+		// The same while he walks or keeps his front to an enemy.
+		shedsSlow: 60,
 		// Turned round with hardly any balance left.
 		tired: 60
 	},
@@ -512,7 +533,7 @@ const USUAL = {
 		hips: 17,
 		hipsDash: 38,
 		// How much where the stick points counts against where he is going.
-		leads: 0.55,
+		leads: 2.2,
 		// How soon hips and chest turn ahead of him.
 		looks: 11,
 		most: 17,
@@ -524,7 +545,9 @@ const USUAL = {
 		// In a slow move, or a loaded blow on its way.
 		slow: 11,
 		// How soon he answers.
-		stiff: 26
+		stiff: 26,
+		// The least a foot on the ground lets him turn on his way.
+		swings: 12
 	},
 	water: {
 		// How hard it holds a boot that comes down, and lifts one that goes up.

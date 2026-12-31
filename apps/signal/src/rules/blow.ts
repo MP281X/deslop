@@ -98,7 +98,7 @@ export class Blow {
 	private meet(act: Act, met: Met) {
 		const weighed = this.weigh(act)
 		const broke = this.on.kind.foe && this.tires(weighed)
-		if (weighed.bears && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
+		if (weighed.bears && !act.ends && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
 			return this.bounce(act.def, met, weighed.power)
 		}
 		return this.cut(act, met, {
@@ -122,7 +122,7 @@ export class Blow {
 			cuts,
 			drawn,
 			full: act.level > 0.97 && on.steel <= 0,
-			harm: act.def.harm * (1 + 0.5 * act.level) * (bears ? on.feel.stagger.borne : 1),
+			harm: act.def.harm * (1 + 0.5 * act.level) * (bears && !act.ends ? on.feel.stagger.borne : 1),
 			kneels: on.act.knelt,
 			light,
 			loss: act.def.wear * (1 + 0.6 * act.level) + (cuts ? on.feel.stagger.cut : 0),
