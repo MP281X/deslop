@@ -60,22 +60,36 @@ export function fullyShown(node: Element, item: Element) {
 	return row.top >= Number.decrement(box.top) && row.bottom <= Number.increment(box.bottom)
 }
 
+// How many tiles back a tall one can still be in view beside shorter ones, past the ones already above.
+const BESIDE = 16
+
 // The first of a list's items in view and the one after it, walked to from the last one found.
 export function firstIn(node: Element, list: Element, last: Option.Option<Element>) {
 	const line = Number.increment(windowOf(node).top)
 	function isAbove(item: Element) {
 		return item.getBoundingClientRect().bottom <= line
 	}
+	function before(item: Element, tries = BESIDE): Option.Option<Element> {
+		const beside = Option.fromNullOr(item.previousElementSibling)
+		return tries > 0 && Option.exists(beside, isAbove)
+			? Option.flatMap(beside, one => before(one, Number.decrement(tries)))
+			: beside
+	}
 	function walk(item: Element): Element {
-		const [before, after] = [item.previousElementSibling, item.nextElementSibling]
-		if (Predicate.isNotNull(before) && !isAbove(before)) return walk(before)
-		return Predicate.isNotNull(after) && isAbove(item) ? walk(after) : item
+		return pipe(
+			before(item),
+			Option.filter(Predicate.not(isAbove)),
+			Option.orElse(() => Option.filter(Option.fromNullOr(item.nextElementSibling), () => isAbove(item))),
+			Option.match({onNone: () => item, onSome: walk})
+		)
 	}
 	const first = pipe(
 		last,
 		Option.filter(item => item.parentElement === list),
 		Option.orElse(() => Option.fromNullOr(list.firstElementChild)),
-		Option.map(walk)
+		Option.map(walk),
+		// Where the rest is still to be drawn, none is.
+		Option.filter(item => !isAbove(item))
 	)
 	return Array.getSomes([first, Option.flatMapNullishOr(first, Struct.get('nextElementSibling'))])
 }
@@ -89,19 +103,17 @@ export function keepReading(
 		)
 ) {
 	const viewport = node === document.documentElement ? document : node
-	const place = {follow: false, left: 0, line: Array.empty<{at: Element; under: number}>(), size: ''}
+	const place = {follow: Option.none<Element>(), left: 0, line: Array.empty<{at: Element; under: number}>(), size: ''}
 	function first() {
 		return Option.map(Array.head(place.line), Struct.get('at'))
 	}
 	function under(item: Element) {
 		return item.getBoundingClientRect().top - windowOf(node).top
 	}
-	function chosen() {
-		return node.querySelector(':focus') ?? node.querySelector('[data-row-link][aria-current="true"]')
-	}
+	// The focused or opened item, while it is whole in view.
 	function follow() {
-		const item = chosen()
-		place.follow = Predicate.isNotNull(item) && fullyShown(node, item)
+		const item = node.querySelector(':focus') ?? node.querySelector('[data-row-link][aria-current="true"]')
+		place.follow = Option.filter(Option.fromNullOr(item), found => fullyShown(node, found))
 	}
 	function remember() {
 		place.left = node.scrollTop
@@ -115,20 +127,28 @@ export function keepReading(
 		follow()
 	}
 	function restore() {
-		// A scroll of theirs that is still to be heard goes on from here. One the browser cut short does not count.
-		const isCut = node.scrollTop >= Number.decrement(node.scrollHeight - node.clientHeight)
-		const moved = sizeOf(node) === place.size && !isCut ? node.scrollTop - place.left : 0
-		const kept = Option.getOrUndefined(Array.findFirst(place.line, item => item.at.isConnected))
-		if (Predicate.isNotUndefined(kept)) {
-			// One shorter now than what was cut from it still shows.
-			const least = 8 - kept.at.getBoundingClientRect().height
-			const off = under(kept.at) - Number.max(kept.under - moved, least)
-			if (Math.abs(off) >= 1) node.scrollBy(0, off)
-		} else if (moved === 0 && place.left === 0) {
-			node.scrollTo({top: 0})
+		const isFold = sizeOf(node) !== place.size
+		// One the browser cut short is no scroll of theirs.
+		const isCut = node.scrollTop < place.left && node.scrollTop > node.scrollHeight - node.clientHeight - 2
+		// A scroll of theirs that is still to be heard goes on from here.
+		const moved = isFold || isCut ? 0 : node.scrollTop - place.left
+		const kept = Array.findFirst(place.line, item => item.at.isConnected)
+		Option.match(kept, {
+			onNone: () => {
+				if (moved === 0 && place.left === 0) node.scrollTo({top: 0})
+			},
+			onSome: item => {
+				// In a fold, one shorter now than what was cut from it still shows.
+				const least = isFold ? 8 - item.at.getBoundingClientRect().height : -Infinity
+				const off = under(item.at) - Number.max(item.under - moved, least)
+				if (Math.abs(off) >= 1) node.scrollBy(0, off)
+			}
+		})
+		Option.map(place.follow, item => item.scrollIntoView({block: 'nearest'}))
+		if (moved !== 0 || Option.getOrUndefined(kept) !== place.line[0]) {
+			remember()
+			follow()
 		}
-		if (place.follow) chosen()?.scrollIntoView({block: 'nearest'})
-		if (moved !== 0) remember()
 		place.left = node.scrollTop
 		place.size = sizeOf(node)
 	}
@@ -151,8 +171,7 @@ export function keepReading(
 		restore,
 		// Brings what was just opened into sight.
 		show: () => {
-			place.follow = true
-			restore()
+			node.querySelector('[data-row-link][aria-current="true"]')?.scrollIntoView({block: 'nearest'})
 		},
 		stop: () => {
 			resize.disconnect()
