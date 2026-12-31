@@ -288,6 +288,35 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				}
 			}
 		}
+		// Recheck both ends after a fold or live update, never on every scroll.
+		function fitSlides() {
+			const slides = pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))
+			if (Array.isReadonlyArrayEmpty(slides)) return
+			const lead = pipe(
+				node.querySelector('[data-tile="0"]'),
+				Option.fromNullOr,
+				Option.match({onNone: Function.constant(0), onSome: tile => tile.getBoundingClientRect().height})
+			)
+			// When a column got shorter, holding it down can use the space it just left below its last picture.
+			const ends = pipe(
+				node.querySelectorAll<HTMLElement>('[data-tile]'),
+				Array.fromIterable,
+				Array.map(tile => Tuple.make(tile.style.getPropertyValue('--column'), tile)),
+				HashMap.fromIterable
+			)
+			for (const slide of slides) {
+				slide.end = slide.column === '0' || slide.column === '1' ? lead : 0
+				slide.spare = pipe(
+					ends,
+					HashMap.get(slide.column),
+					Option.match({
+						onNone: Function.constant(0),
+						onSome: tile => node.clientHeight - tile.offsetTop - tile.offsetHeight
+					})
+				)
+			}
+			align()
+		}
 		function scrolled(event: Event) {
 			if (!(event.target instanceof Node) || !event.target.contains(node)) return
 			state.stood = scrollerOf(node).scrollTop
@@ -343,6 +372,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}
 			// Other columns: the tile held goes to its line before they are painted, also for whoever scrolls on from there.
 			if (Array.some(changes, (change: MutationRecord) => change.attributeName === 'data-columns')) {
+				fitSlides()
 				Option.map(state.held, hold => hold.place())
 				state.stood = scrollerOf(node).scrollTop
 				settle()
@@ -369,18 +399,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					Option.match({onNone: Function.constant(state.stood), onSome: Number.sum(state.stood)})
 				)
 				if (MutableHashMap.has(shifts, state.columns) || Array.some(moves, move => Math.abs(move) >= 1)) {
-					const lead = pipe(
-						node.querySelector('[data-tile="0"]'),
-						Option.fromNullOr,
-						Option.match({onNone: Function.constant(0), onSome: tile => tile.getBoundingClientRect().height})
-					)
-					// When a column got shorter, holding it down can use the space it just left below its last picture.
-					const ends = pipe(
-						node.querySelectorAll<HTMLElement>('[data-tile]'),
-						Array.fromIterable,
-						Array.map(tile => Tuple.make(tile.style.getPropertyValue('--column'), tile)),
-						HashMap.fromIterable
-					)
 					const slides = pipe(
 						visible,
 						Array.filter(
@@ -392,15 +410,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 							applied: 0,
 							column: position.column,
 							distance: scroller.scrollTop - state.stood + position.top - position.tile.offsetTop,
-							end: position.column === '0' || position.column === '1' ? lead : 0,
-							spare: pipe(
-								ends,
-								HashMap.get(position.column),
-								Option.match({
-									onNone: Function.constant(0),
-									onSome: tile => node.clientHeight - tile.offsetTop - tile.offsetHeight
-								})
-							)
+							end: 0,
+							spare: 0
 						}))
 					)
 					clearSlides()
@@ -409,10 +420,10 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 						state.columns,
 						Array.filter(slides, slide => Math.abs(slide.distance) >= 1)
 					)
-					align()
 				}
 				state.stood = scroller.scrollTop
 			}
+			fitSlides()
 			settle()
 		})
 		changed.observe(node, {
@@ -452,10 +463,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			if (state.drawnAt === node.clientWidth) return
 			state.drawnAt = node.clientWidth
 			state.positions = measureTiles()
-			if (state.columns !== fits) {
+			if (state.columns === fits) {
+				fitSlides()
+			} else {
 				clearSlides()
 				state.columns = fits
-				align()
 				draw()
 			}
 			Option.getOrUndefined(state.held)?.stop()
