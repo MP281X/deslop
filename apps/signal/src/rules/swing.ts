@@ -228,9 +228,10 @@ export class Swing {
 		const at = this.probe === other.slot ? this.shift : NOWHERE
 		const x = this.me.place.x - other.place.x - at.x
 		const z = this.me.place.z - other.place.z - at.z
-		return (
-			!other.dead && other.firm && other.immune === 0 && exactHypot(x, z) < (this.me.carved || other.carved ? 5 : 4)
-		)
+		if (other.dead || !other.firm || other.immune > 0) return false
+		if (exactHypot(x, z) >= (this.me.carved || other.carved ? 5 : 4)) return false
+		// A fin between them still stops the shoulder, even if the paw has passed its far edge.
+		return !this.me.carved || this.me.contact.clear(this.me.rig.belly.at, other.rig.belly.at)
 	}
 
 	private trace(foes: readonly Fighter[], share: number) {

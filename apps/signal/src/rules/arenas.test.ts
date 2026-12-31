@@ -174,6 +174,27 @@ describe('dev and a boss', () => {
 		assert.isFalse(body(dev.game, FRIENDS).secondHalf)
 	})
 
+	it('leaves cover before the whole crossing warning, then completes the pass on the shelf', () => {
+		const dev = met('stalker')
+		dev.game.turn(0, 'stalker', 'second')
+		dev.game.m.relocate(0, {...dev.fight.at, z: dev.fight.at.z + 3})
+		dev.game.read()
+		const beast = body(dev.game, FRIENDS)
+		const run = {hidden: 0, warned: 0}
+		forRange(0, HZ * 10, () => {
+			if (run.warned > 0 && beast.act.name !== 'crossing') return
+			dev.game.step([])
+			if (beast.act.name === 'crossing') {
+				assert.isTrue(beast.clear())
+				run.warned += 1
+			} else if (!beast.clear()) {
+				run.hidden += 1
+			}
+		})
+		assert.isAbove(run.hidden, HZ / 4)
+		assert.isAbove(run.warned, 1.5 * HZ)
+	})
+
 	it('brings a second one to the same fight, and leaves every other fight alone', () => {
 		const dev = met('stalker')
 		dev.game.spawnAhead(0, 'sentinel')
