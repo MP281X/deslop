@@ -195,7 +195,7 @@ it('filters idle server work without treating streams as slow or handled client 
 		(fields, index) => span({...fields, traceId: String.padStart(index.toString(16), 32, '0')})
 	)
 	function kept(service: string) {
-		return Array.map(sample([], recordsOf(exported(service, rows), RECEIVED), 'anonymous').saved, step =>
+		return Array.map(sample([], recordsOf(exported(service, rows), RECEIVED), 'identified').saved, step =>
 			String.slice(step.span.traceId, -1)
 		)
 	}

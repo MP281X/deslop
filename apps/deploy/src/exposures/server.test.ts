@@ -383,7 +383,7 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'who holds the ports is asked again only when a socket, a main process or what runs beside it changed',
+		'who holds the ports is asked again only when a socket, a main process or what runs beside it changed, or five minutes passed',
 		Effect.fnUntraced(function* () {
 			const host = yield* machine()
 			yield* settled((yield* host.start).expose(STASH))
@@ -403,6 +403,13 @@ it.layer(NodeServices.layer)(test => {
 			assert.strictEqual(yield* asks, 2)
 			MutableRef.set(host.children, '')
 			assert.strictEqual(yield* asks, 0)
+			// The very socket, handed to a process outside the service, shows once the answer is five minutes old.
+			MutableRef.set(host.sockets, [held(STASH, 66, 77), held(OPM, 42)])
+			yield* TestClock.adjust('6 minutes')
+			assert.isFalse(host.serves(STASH))
+			MutableRef.set(host.sockets, [held(STASH, 41, 77), held(OPM, 42)])
+			yield* TestClock.adjust('1 minute')
+			assert.isTrue(host.serves(STASH))
 			// Another program takes the port and answers as the app does.
 			MutableRef.set(host.sockets, [held(STASH, 66), held(OPM, 42)])
 			assert.isAtLeast(yield* asks, 2)

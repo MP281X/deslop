@@ -17,7 +17,7 @@ function over(incident: Incident) {
 		: Tuple.make('works again', 'passed since it last failed')
 }
 
-// Each route's latest incident is one alert under its own id, from its first failure: active until something says it may be over, then for a day a passive word in its place. Quiet time alone takes nothing back.
+// Each route's latest incident is one alert under its own id, from its first failure: active until something says it may be over and ten minutes passed without one, so what fails again meanwhile is still the same alert, then for a day a passive word in its place. Quiet time alone takes nothing back.
 export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) {
 	const day = DateTime.subtract(now, {days: 1})
 	return pipe(
@@ -26,14 +26,14 @@ export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) 
 		Array.map(incident => {
 			const title = appTitle(appName(incident.service))
 			const shared = {
-				id: NoticeId.make(`failing:${incident.service}:${incident.runtime}:${incident.name}:${incident.chainId}`),
+				id: NoticeId.make(`failing:${incident.chainId}`),
 				// Every alert opens the tile of its app.
 				path: Option.some(Tile.address(appName(incident.service))),
 				// One already quiet only takes the place of its own alert.
 				replaces: !incident.open,
 				thread: 'failures'
 			}
-			if (incident.state === 'failing' || (incident.open && incident.state === 'unproven')) {
+			if (incident.open || incident.state === 'failing') {
 				return Notice.make({
 					...shared,
 					body: `${countOf(incident.failures, 'run', 'runs')} of ${incident.name} failed since ${momentOf(incident.chainStart, now)}`,

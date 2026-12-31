@@ -239,7 +239,10 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const settled = pipe(apply, Effect.forkIn(yield* Effect.scope), Effect.flatMap(Fiber.join))
 
 		// What the ports of these apps show, in their order. The holders are read after the answers, so what answered is what is judged.
-		const look = Effect.fnUntraced(function* <A extends ExposeInput | Exposure>(apps: Array.NonEmptyReadonlyArray<A>) {
+		const look = Effect.fnUntraced(function* <A extends ExposeInput | Exposure>(
+			apps: Array.NonEmptyReadonlyArray<A>,
+			asked: {readonly fresh: boolean}
+		) {
 			const answers = yield* Effect.forEach(
 				apps,
 				app =>
@@ -257,14 +260,16 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					),
 				{concurrency: 8}
 			)
-			const read = yield* holders(apps)
+			const read = yield* holders(apps, asked)
 			return Array.zipWith(apps, answers, (app, answer) => seenOf(app, answer, read))
 		})
 
 		const troubles = Effect.fnUntraced(function* (rows: readonly Exposure[]) {
 			if (!Array.isReadonlyArrayNonEmpty(rows)) return {}
 			return pipe(
-				Array.zipWith(rows, yield* look(rows), (row, seen) => Tuple.make(row.name, trouble(row, seen, sharedGateway))),
+				Array.zipWith(rows, yield* look(rows, {fresh: false}), (row, seen) =>
+					Tuple.make(row.name, trouble(row, seen, sharedGateway))
+				),
 				Record.fromEntries,
 				Record.getSomes
 			)
@@ -334,7 +339,9 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		return {
 			expose: Effect.fn('Exposures.expose')(function* (input: ExposeInput) {
 				yield* Effect.annotateCurrentSpan({exposure: input.name, port: input.port})
-				const row = yield* Effect.fromResult(admit(input, Array.headNonEmpty(yield* look([input])), sharedGateway))
+				const row = yield* Effect.fromResult(
+					admit(input, Array.headNonEmpty(yield* look([input], {fresh: true})), sharedGateway)
+				)
 				const current = yield* saved
 				if (Array.some(current, entry => entry.name === row.name)) {
 					return yield* answered(DeployError.make({message: 'Remove the existing owned exposure before changing it'}))

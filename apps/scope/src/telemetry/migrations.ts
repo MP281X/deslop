@@ -234,16 +234,27 @@ export const migrations = {
 
 		// What the last week shows is carried over: its failures, and what passed since at the steps of a route that failed often enough to be told of.
 		const build = sql`CAST(iif(actor.version LIKE '0.1.%', substr(actor.version, 5), ifnull(actor.version, 0)) AS INTEGER)`
+		// Only what Gateway knows the sender of tells how a run went: named by its root, or by its first known step where that is a stranger's or never came.
+		const root = sql`root.id = coalesce(
+			(SELECT id FROM spans WHERE trace = t.id AND span = t.root AND parent IS NULL AND identified),
+			(SELECT top.id FROM spans AS top WHERE top.trace = t.id AND top.identified AND NOT EXISTS (
+				SELECT 1 FROM spans AS above WHERE above.trace = t.id AND above.span = top.parent AND above.identified
+			) ORDER BY top.parent IS NOT NULL, top.start, top.id LIMIT 1)
+		)`
 		yield* sql`
 			CREATE TEMP TABLE carried AS
-			SELECT t.id AS trace, t.start, r.service, r.runtime, t.name, f.name AS step, actor.service AS sender,
+			SELECT t.id AS trace, root.start, r.service, r.runtime, root.name, f.name AS step, actor.service AS sender,
 				actor.runtime AS side, ${build} AS build, actor.version, coalesce(f.error, f.exception) AS error
-			FROM traces t CROSS JOIN resources r ON r.id = t.resource
-			CROSS JOIN spans root ON root.trace = t.id AND root.span = t.root
-			CROSS JOIN spans f ON f.trace = t.id AND f.span = t.broken
+			FROM traces t CROSS JOIN spans root ON ${root}
+			CROSS JOIN resources r ON r.id = root.resource
+			CROSS JOIN spans f ON f.id = (
+				SELECT leaf.id FROM spans AS leaf WHERE leaf.trace = t.id AND leaf.status = 1 AND leaf.identified AND NOT EXISTS (
+					SELECT 1 FROM spans AS child WHERE child.trace = t.id AND child.parent = leaf.span AND child.status = 1 AND child.identified
+				) ORDER BY leaf.start, leaf.id LIMIT 1
+			)
 			CROSS JOIN resources actor ON actor.id = f.resource
-			WHERE t.broken IS NOT NULL AND t.start >= (unixepoch() - 8 * 86400) * 1000 AND t.rooted
-			AND root.identified AND root.duration IS NOT NULL AND f.identified AND t.name NOT LIKE '% (no route)'
+			WHERE t.broken IS NOT NULL AND t.start >= (unixepoch() - 8 * 86400) * 1000
+			AND root.duration IS NOT NULL AND root.name NOT LIKE '% (no route)'
 		`
 		yield* sql`
 			INSERT INTO steps (service, runtime, name, step, sender, side)
@@ -257,7 +268,7 @@ export const migrations = {
 		yield* sql`DROP TABLE carried`
 		yield* sql`
 			INSERT INTO passes (step, trace, start, build)
-			SELECT failed.id, t.id, t.start, max(${build})
+			SELECT failed.id, t.id, root.start, max(${build})
 			FROM (
 				SELECT * FROM (
 					SELECT steps.*, min(failures.start) AS since,
@@ -266,10 +277,11 @@ export const migrations = {
 				) WHERE times >= 3
 			) AS failed
 			CROSS JOIN spans p INDEXED BY spans_by_name ON p.name = failed.step AND p.start >= failed.since
-			CROSS JOIN traces t ON t.id = p.trace AND t.name = failed.name
-			CROSS JOIN resources r ON r.id = t.resource AND r.service = failed.service AND r.runtime = failed.runtime
+			CROSS JOIN traces t ON t.id = p.trace
+			CROSS JOIN spans root ON ${root} AND root.name = failed.name AND root.duration IS NOT NULL
+			CROSS JOIN resources r ON r.id = root.resource AND r.service = failed.service AND r.runtime = failed.runtime
 			CROSS JOIN resources actor ON actor.id = p.resource AND actor.service = failed.sender AND actor.runtime = failed.side
-			WHERE t.rooted AND p.identified AND p.duration IS NOT NULL
+			WHERE p.identified AND p.duration IS NOT NULL
 			GROUP BY failed.id, t.id HAVING max(p.status = 0) AND NOT max(p.status = 1)
 		`
 		yield* sql`

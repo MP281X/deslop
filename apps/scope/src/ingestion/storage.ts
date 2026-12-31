@@ -273,7 +273,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				`
 		})
 	})
-	// The oldest traces, before a cutoff if one is given, or of strangers alone, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
+	// The oldest traces, before a cutoff if one is given, or of strangers alone, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace stays until another comes: a new one takes the id after the last, and that must never be one its spans still go by, or a failure kept beside the traces.
 	const findVictims = SqlSchema.findAll({
 		Request: Schema.Struct({cutoff: Schema.OptionFromNullOr(StoredTrace.fields.receivedAt), strange: Schema.Boolean}),
 		Result: TraceChange,
@@ -284,7 +284,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					WHERE ${Option.match(Option.fromNullOr(asked.cutoff), {
 						onNone: () => sql`true`,
 						onSome: before => sql`receivedAt < ${before}`
-					})} AND (spans <= ${REMOVED_SPANS} OR id < (SELECT max(id) FROM traces)) ORDER BY ${asked.strange ? sql`id` : sql`receivedAt, id`} LIMIT 128
+					})} AND id < (SELECT max(id) FROM traces) ORDER BY ${asked.strange ? sql`id` : sql`receivedAt, id`} LIMIT 128
 				) WINDOW earlier AS (ORDER BY receivedAt, id)
 			) WHERE held <= ${REMOVED_SPANS} OR place = 1`
 	})
@@ -325,12 +325,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	})
 
 	return {
-		// Deletes the oldest traces, those only strangers wrote to before any when it is for their size, with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
-		deleteTraces: Effect.fnUntraced(function* (cutoff: Option.Option<StoredTrace['receivedAt']>) {
-			const strange = yield* Option.isNone(cutoff) ? findVictims({cutoff, strange: true}) : Effect.succeed([])
-			const rows = yield* Array.isReadonlyArrayNonEmpty(strange)
-				? Effect.succeed(strange)
-				: findVictims({cutoff, strange: false})
+		// Deletes the oldest traces, from before a cutoff or only strangers' if asked, with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
+		deleteTraces: Effect.fnUntraced(function* (which: Parameters<typeof findVictims>[0]) {
+			const rows = yield* findVictims(which)
 			if (Array.isReadonlyArrayEmpty(rows)) return false
 			const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
 			yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`

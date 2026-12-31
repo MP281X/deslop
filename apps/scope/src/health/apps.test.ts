@@ -7,7 +7,7 @@ import {inZone} from '@deslop/components/format'
 import {appsOf} from './apps.ts'
 
 import {AppName, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
-import {Incident} from '#telemetry/incidents.ts'
+import {ChainId, Incident} from '#telemetry/incidents.ts'
 import type {Day, HourUse} from '#telemetry/quarters.ts'
 
 const SLOT = 20 * 60_000
@@ -41,7 +41,7 @@ function stash(uses: readonly HourUse[], incidents: readonly Incident[] = []) {
 function incident(from: number, until: number, more: Partial<Incident> = {}) {
 	return Incident.make({
 		chainEnd: DateTime.makeUnsafe(until * SLOT),
-		chainId: 0,
+		chainId: ChainId.make('1'),
 		chainStart: DateTime.makeUnsafe(from * SLOT),
 		clean: 0,
 		error: Option.some('SQLITE_FULL: database or disk is full'),

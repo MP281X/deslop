@@ -1,4 +1,19 @@
-import {Array, Duration, HashSet, MutableRef, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	HashSet,
+	MutableRef,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {CHANGES_PATH, IDENTIFY_PATH} from '@deslop/runtime/shared/auth'
 import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
@@ -66,6 +81,27 @@ function active(step: Step) {
 	)
 }
 
+// One without a parent, then the earliest.
+const FIRST = Order.mapInput(Order.Tuple([Order.Boolean, DateTime.Order]), (step: Step) =>
+	Tuple.make(Option.isSome(step.span.parentSpanId), step.span.start)
+)
+
+// The step a run is told by, as the failures are: its root, or its first known step where that is a stranger's or never came.
+function toldBy(steps: readonly Step[]) {
+	const known = Array.filter(steps, step => step.origin === 'identified')
+	const ids = pipe(
+		known,
+		Array.map(step => step.span.spanId),
+		HashSet.fromIterable
+	)
+	return pipe(
+		known,
+		Array.filter(step => !Option.exists(step.span.parentSpanId, id => HashSet.has(ids, id))),
+		Option.liftPredicate(tops => Array.isReadonlyArrayNonEmpty(tops)),
+		Option.map(Array.min(FIRST))
+	)
+}
+
 // Whether a run with nothing to say for itself is kept all the same.
 function keepQuiet(root: Step, steps: readonly Step[]) {
 	if (!filtersSuccess(root.span) && !handshake(root)) return true
@@ -81,10 +117,11 @@ function keepQuiet(root: Step, steps: readonly Step[]) {
 
 function keep(steps: readonly Step[], watched: Watched['routes']) {
 	if (Array.some(steps, step => news(step) || active(step))) return true
+	if (Option.exists(toldBy(steps), step => HashSet.has(watched, routeId(step.span)))) return true
 	const root = Option.getOrUndefined(Array.findFirst(steps, rootOf))
 	// An agent can send a traceparent without ever exporting the caller.
 	if (Predicate.isUndefined(root)) return Array.some(steps, step => handshake(step) && slow(step.span))
-	return HashSet.has(watched, routeId(root.span)) || keepQuiet(root, steps)
+	return keepQuiet(root, steps)
 }
 
 // Separate budgets keep anonymous exports from evicting identified work. Count payload too:
@@ -137,7 +174,7 @@ export function sample(
 	const watched = pipe(
 		arrived,
 		Array.filter(trace => Array.some(trace.steps, step => step.span.status === 'failed')),
-		Array.map(trace => Array.findFirst(trace.steps, rootOf)),
+		Array.map(trace => toldBy(trace.steps)),
 		Array.getSomes,
 		Array.map(root => routeId(root.span)),
 		HashSet.fromIterable,

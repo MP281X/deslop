@@ -67,6 +67,12 @@ function serverExport(service: string, spans: readonly unknown[]) {
 	})
 }
 
+function failedRun(id: TraceId, spanId: string) {
+	return serverExport('@deslop/gateway-server', [
+		{endTimeUnixNano: '10000000', name: 'run', spanId, startTimeUnixNano: '0', status: {code: 2}, traceId: id}
+	])
+}
+
 it.layer(layer)(test =>
 	test.effect(
 		'keeps trace facts current through late roots, replacements and retries',
@@ -160,6 +166,11 @@ it.layer(layer)(test =>
 			yield* daysAgo(29.5)
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* daysAgo(0)
+			// The newest trace keeps its number from being given again, so it stays.
+			yield* ingestion.ingestTraces(
+				yield* failedRun(TraceId.make('fffffffffffffffffffffffffffffff9'), OWN_ID),
+				'identified'
+			)
 			yield* TestClock.adjust('11 hours')
 			assert.lengthOf((yield* telemetry.readTimeline(ID)).spans, 1)
 			yield* TestClock.adjust('2 hours')
@@ -398,12 +409,6 @@ function query(trace: number, text: string) {
 	return spanIn(trace, {attributes: [{key: 'db.query.text', value: {stringValue: text}}], name: 'SELECT'})
 }
 
-function failedRun(id: TraceId, spanId: string) {
-	return serverExport('@deslop/gateway-server', [
-		{endTimeUnixNano: '10000000', name: 'run', spanId, startTimeUnixNano: '0', status: {code: 2}, traceId: id}
-	])
-}
-
 it.layer(storedLayer)(test =>
 	test.effect(
 		'gives up what only strangers sent before anything of ours when room runs out',
@@ -412,16 +417,21 @@ it.layer(storedLayer)(test =>
 			const store = ingestionStore(yield* SqlClient.SqlClient)
 			const telemetry = yield* Telemetry
 			const guests = TraceId.make('fffffffffffffffffffffffffffffff1')
+			const last = TraceId.make('fffffffffffffffffffffffffffffff3')
 			const flood = TraceId.make('fffffffffffffffffffffffffffffff2')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(yield* failedRun(guests, '1111111111111111'), 'anonymous')
 			yield* ingestion.ingestTraces(yield* failedRun(guests, '2222222222222222'), 'identified')
 			yield* ingestion.ingestTraces(yield* failedRun(flood, '1111111111111111'), 'anonymous')
-			assert.isTrue(yield* store.deleteTraces(Option.none()))
-			const left = yield* Effect.forEach([ID, guests, flood], id => Effect.option(telemetry.readTimeline(id)), {
+			assert.isFalse(yield* store.deleteTraces({cutoff: Option.none(), strange: true}))
+			yield* ingestion.ingestTraces(yield* failedRun(last, '1111111111111111'), 'anonymous')
+			assert.isTrue(yield* store.deleteTraces({cutoff: Option.none(), strange: true}))
+			// Nothing else of strangers' may go but the newest, whose number must not be given again.
+			assert.isFalse(yield* store.deleteTraces({cutoff: Option.none(), strange: true}))
+			const left = yield* Effect.forEach([ID, guests, flood, last], id => Effect.option(telemetry.readTimeline(id)), {
 				concurrency: 1
 			})
-			assert.deepStrictEqual(Array.map(left, Option.isSome), [true, true, false])
+			assert.deepStrictEqual(Array.map(left, Option.isSome), [true, true, false, true])
 		})
 	)
 )
@@ -466,10 +476,16 @@ it.layer(storedLayer)(test =>
 				yield* serverExport('@deslop/stash-server', [spanIn(128, {name: 'Push.first'})]),
 				'identified'
 			)
+			// The newest trace always stays.
+			yield* daysAgo(0)
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/stash-server', [spanIn(129, {name: 'Push.last'})]),
+				'identified'
+			)
 			// Half a minute after thirty days, as the clean-up starts, the first batch has run and the next one waits.
 			yield* TestClock.setTime(0)
 			yield* TestClock.adjust('30 seconds')
-			assert.deepStrictEqual(yield* sql`SELECT name FROM traces`.values, [['Push.round']])
+			assert.deepStrictEqual(yield* sql`SELECT name FROM traces`.values, [['Push.round'], ['Push.last']])
 		})
 	)
 )

@@ -23,6 +23,7 @@ import {sample} from './sampling.ts'
 import type {Step, Trace} from './sampling.ts'
 import {encodeIds, ingestionStore} from './storage.ts'
 
+import {TelemetryError} from '#telemetry/contract.ts'
 import type {Watched} from '#telemetry/incidents.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
@@ -40,18 +41,27 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const telemetry = yield* Telemetry
 		const window = yield* SynchronizedRef.make<readonly Trace[]>([])
 
+		// Whether anything could go. What strangers send only takes room from strangers.
+		const makeRoom = Effect.fnUntraced(function* (origin: Origin) {
+			if (yield* store.dropSpans()) return true
+			if (yield* store.deleteTraces({cutoff: Option.none(), strange: true})) return true
+			return origin === 'identified' && (yield* store.deleteTraces({cutoff: Option.none(), strange: false}))
+		})
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
-		// Answers whether anything had to go before its time, which is news; what expires is not.
-		const boundSize = Effect.gen(function* () {
+		// Answers whether anything had to go before its time, which is news; what expires is not. A stranger who finds no room is turned away.
+		const boundSize = Effect.fnUntraced(function* (origin: Origin) {
 			const state = {size: yield* store.retainedSize()}
 			if (state.size.bytes <= RETAINED_BYTES || !state.size.traces) return false
 			// Give each FTS index one incremental merge budget per transaction, even if several batches must go.
 			yield* sql`INSERT INTO span_search (span_search, rank) VALUES ('merge', 64)`
 			yield* sql`INSERT INTO log_search (log_search, rank) VALUES ('merge', 64)`
 			state.size = yield* store.retainedSize()
-			while (state.size.bytes > RETAINED_BYTES && state.size.traces) {
-				if (!(yield* store.dropSpans())) yield* store.deleteTraces(Option.none())
+			while (state.size.bytes > RETAINED_BYTES) {
+				if (!(yield* makeRoom(origin))) break
 				state.size = yield* store.retainedSize()
+			}
+			if (origin === 'anonymous' && state.size.bytes > RETAINED_BYTES) {
+				return yield* TelemetryError.make({message: 'There is no room left for what strangers send'})
 			}
 			return true
 		})
@@ -59,7 +69,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// One step of a clean-up, and whether there was anything to do. The spans the last step left go before it chooses more, in one transaction: a trace that arrived in between could otherwise take the number of one whose spans are still there.
 		const pruneBatch = Effect.fnUntraced(function* (now: DateTime.Utc) {
 			if (yield* store.dropSpans()) return true
-			return yield* store.deleteTraces(Option.some(DateTime.subtractDuration(now, KEPT)))
+			return yield* store.deleteTraces({cutoff: Option.some(DateTime.subtractDuration(now, KEPT)), strange: false})
 		}, sql.withTransaction)
 		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each. Never while the app starts, when the screen waits for its first read.
 		yield* everySoOften(
@@ -74,29 +84,36 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 					yield* Effect.sleep(PAUSE)
 					page.last = yield* store.sweep(page.last.value)
 				}
-			}).pipe(Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
+			}).pipe(Effect.andThen(sql.withTransaction(boundSize('identified'))), asTelemetryError)
 		).pipe(Effect.delay('30 seconds'), Effect.forkScoped)
 
 		// How it came out.
-		const save = Effect.fnUntraced(function* (saved: readonly Step[], watched: Watched, receivedAt: DateTime.Utc) {
+		const save = Effect.fnUntraced(function* (
+			saved: readonly Step[],
+			watched: Watched,
+			sent: {readonly at: DateTime.Utc; readonly origin: Origin}
+		) {
 			const groups = Array.groupBy(saved, Struct.get('origin'))
 			const seen = {failed: false, passed: false}
 			for (const origin of Origin.literals) {
 				const group = groups[origin]
-				if (Predicate.isNotUndefined(group)) {
-					const changed = yield* store.saveExport({
-						identified: origin !== 'anonymous',
-						links: Array.flatMap(group, Struct.get('links')),
-						receivedAt,
-						spans: Array.map(group, Struct.get('span'))
-					})
+				const changed = yield* Predicate.isUndefined(group)
+					? Effect.succeed([])
+					: store.saveExport({
+							identified: origin !== 'anonymous',
+							links: Array.flatMap(group, Struct.get('links')),
+							receivedAt: sent.at,
+							spans: Array.map(group, Struct.get('span'))
+						})
+				// A stranger's word changes nothing about how a run of ours went.
+				if (origin === 'identified' && Array.isReadonlyArrayNonEmpty(changed)) {
 					const ids = yield* encodeIds(Array.dedupe(Array.map(changed, Struct.get('trace'))))
 					const judged = yield* telemetry.judge(ids, watched.steps)
-					seen.failed ||= judged.failed
-					seen.passed ||= judged.passed
+					seen.failed = judged.failed
+					seen.passed = judged.passed
 				}
 			}
-			yield* boundSize
+			yield* boundSize(sent.origin)
 			return seen
 		}, sql.withTransaction)
 
@@ -113,7 +130,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				watched: watched.routes
 			})
 			if (Array.isReadonlyArrayNonEmpty(result.saved)) {
-				const seen = yield* save(result.saved, watched, receivedAt)
+				const seen = yield* save(result.saved, watched, {at: receivedAt, origin})
 				if (seen.failed) yield* telemetry.failing
 				else if (seen.passed) yield* telemetry.passing
 			}
@@ -125,7 +142,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				function* (payload: LogsWire, origin: Origin) {
 					const receivedAt = yield* DateTime.now
 					yield* store.saveLogs({identified: origin !== 'anonymous', logs: logsOf(payload, receivedAt), receivedAt})
-					yield* boundSize
+					yield* boundSize(origin)
 				},
 				sql.withTransaction,
 				asTelemetryError
