@@ -131,6 +131,25 @@ export class Grab {
 		return Option.map(this.aimed, mark => {
 			const at = page.lens.project(mark.at)
 			this.target = Option.some(at)
+			if (mark.eye) {
+				// A pair of teal brush hooks large enough to see around a thumb.
+				const r = clamp(page.lens.metre(at.far) * 0.43, 16, 32)
+				for (const side of [-1, 1]) {
+					page.strokes.add({
+						alpha: 1,
+						by: {x: at.x + side * r * 1.45, y: at.y},
+						end: 1,
+						from: {x: at.x + side * r * 0.39, y: at.y - side * r * 0.88},
+						half: 3.2,
+						ink: Ink.Teal,
+						rim: 1,
+						seed: side + 3,
+						start: 0,
+						tear: 0.8,
+						to: {x: at.x + side * r * 0.48, y: at.y + side * r * 0.83}
+					})
+				}
+			}
 			this.turn(mark, page.lens.project(me.rig.chest.at, {absolute: true}), at)
 			const way = {x: Math.cos(this.bearing), y: Math.sin(this.bearing)}
 			const mid = this.beside(mark, way, me, page.lens)

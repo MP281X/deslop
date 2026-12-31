@@ -118,8 +118,17 @@ const breakwater = strike(
 	{active: 0.9, harm: 35, low: true, opening: 1.3, touch: 0.9, warn: 'red'},
 	{chest: [0, -9, 0], grip: [-2.31, 2.58, 1.75], palm: [2.11, 2.77, 1.2], place: [0, 1.57, -0.18], t: 0.57},
 	{grip: [-1.44, 3.87, 1.52], palm: [1.59, 3.58, 1.32], t: 0.75},
-	{chest: [0, 51, 2], grip: [-0.86, 0.38, 1.58], palm: [1, 0.62, 1.47], place: [0, 1.3, 0.15], t: 0.9},
-	{chest: [0, 43, 2], grip: [-0.86, 0.38, 1.58], t: 2.41}
+	{
+		blade: [6, 25, -12],
+		chest: [0, 51, 2],
+		grip: [-0.86, 0.38, 1.58],
+		palm: [1, 0.62, 1.47],
+		place: [0, 1.3, 0.15],
+		t: 0.9
+	},
+	// Both palms rebound. The iron stays edge-on, unlike the long, open plant.
+	{blade: [6, 36, -12], chest: [0, 32, 2], grip: [-1.76, 1.04, 1.31], palm: [1.71, 1.15, 1.25], t: 1.22},
+	{blade: [6, 36, -12], chest: [0, 32, 2], grip: [-1.82, 1.23, 1.39], palm: [1.78, 1.28, 1.19], t: 2.41}
 )
 const rip = strike(
 	'rip',

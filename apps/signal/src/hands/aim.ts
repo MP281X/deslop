@@ -41,7 +41,16 @@ export class Aim {
 
 	// A press belongs to the sign he saw, even if the view has turned before the finger lifts.
 	takes(mark: Aimed) {
-		return this.me.hook.available && this.me.hook.reaches(mark.who)
+		return this.me.hook.available && this.local(mark) && this.me.hook.reaches(mark.who)
+	}
+
+	// Looking at a closed eye is not an invitation to leave the fight. Keep the two
+	// nearby pillars; beyond them he has to look away to take a scenery hold.
+	private local(mark: {readonly at: Vec; readonly who: number}) {
+		if (mark.who < RINGS || !this.me.foe.hook.eye || this.me.foe.dead || this.me.range > 12) return true
+		if (this.me.foe.place.distance(mark.at) <= 24) return true
+		const toward = this.way.difference(this.me.foe.rig.chest.at, this.me.rig.chest.at)
+		return !this.me.locked && this.look.dot(toward) < 0.6 * toward.length()
 	}
 
 	private nearest(from: Sighting) {
@@ -63,6 +72,7 @@ export class Aim {
 			Array.sortWith(one => (one.eye ? -1 : one.off), Number.Order),
 			Array.findFirst(
 				one =>
+					this.local(one) &&
 					from.shows(one.at, {kept: one.who === this.was}) &&
 					this.me.hook.reaches(one.who) &&
 					this.me.hook.passage.clear(from.eye, one.at)
