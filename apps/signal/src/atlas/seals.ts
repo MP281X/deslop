@@ -72,7 +72,7 @@ export function exploredSeals(
 	const radius = Math.hypot(viewport.width, viewport.height) / (2 * view.scale) + FIELD
 	const found = Array.empty<Seal>()
 	country.nearby(view.x, view.z, radius, site => {
-		if (!SETTLEMENTS[site.kind].trial) return
+		if (Option.isNone(SETTLEMENTS[site.kind].trial)) return
 		const page = address(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
 		if (!isRevealed(MutableHashMap.get(trail.pages, page), site.x, site.z)) return
 		found[found.length] = {cleared: MutableHashSet.has(clearedSet, site.key), key: site.key, x: site.x, z: site.z}

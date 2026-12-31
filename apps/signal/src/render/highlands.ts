@@ -132,9 +132,9 @@ class GuidingWind {
 		const closest = {d: Infinity, x: heroX, z: heroZ}
 		const local = {d: Infinity, key: -1, x: heroX, y: 0, z: heroZ}
 		function survey(site: Site) {
-			const lit = !SETTLEMENTS[site.kind].trial || Array.contains(seals, site.key)
+			const lit = Option.isNone(SETTLEMENTS[site.kind].trial) || Array.contains(seals, site.key)
 			const d = Math.hypot(site.x - heroX, site.z - heroZ)
-			if (SETTLEMENTS[site.kind].trial) {
+			if (Option.isSome(SETTLEMENTS[site.kind].trial)) {
 				if (!lit && d < closest.d) {
 					closest.x = site.x
 					closest.z = site.z

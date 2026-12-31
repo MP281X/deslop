@@ -33,6 +33,7 @@ const WADE = 4.5
 const LANDING = 1.2
 // Metres from the middle of a court to the edge of its paving.
 const COURT = 12
+const TRIALS = ['shrine', 'ascent', 'sanctuary'] as const
 
 export type Site = {
 	readonly at: SpawnPoint
@@ -97,8 +98,8 @@ function surveySite(i: number, j: number, map: Watershed) {
 						({
 							at: {x: p.x, y: p.y, yaw: 0, z: p.z + 6},
 							key: fieldKey(p.a, p.b),
-							// In every third district a trial stands in its place.
-							kind: (i + j + seed) % 3 === 0 ? 'shrine' : one.name,
+							// In every third district a trial stands in its place, never the same as in the next.
+							kind: (i + j + seed) % 3 === 0 ? (TRIALS[((i % 3) + 3) % 3] ?? 'shrine') : one.name,
 							seed: roll,
 							x: p.x,
 							y: p.y,

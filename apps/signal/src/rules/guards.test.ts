@@ -10,6 +10,7 @@ import {Journal, Replica} from './journal.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {forRange} from './math.ts'
+import {SETTLEMENTS} from './settlements.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {FIELD, fieldKey} from './survey.ts'
@@ -195,7 +196,7 @@ describe('major district garrisons and wire capacity', () => {
 			Array.range(0, 440),
 			Array.map(k => country.map.district((k % 21) - 10, Math.floor(k / 21) - 10)),
 			Array.filter(Predicate.isNotUndefined),
-			Array.filter(site => site.kind !== 'shrine'),
+			Array.filter(site => Option.isNone(SETTLEMENTS[site.kind].trial)),
 			homes => Array.cartesian(homes, homes),
 			Array.findFirst(pair => pair[1].z > pair[0].z && exactHypot(pair[0].x - pair[1].x, pair[0].z - pair[1].z) < 50),
 			Option.getOrThrow

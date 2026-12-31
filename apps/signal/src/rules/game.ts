@@ -344,12 +344,19 @@ export class Game {
 		this.sealList[this.sealList.length] = key
 	}
 
-	// A trial is over once its guard has fallen, or somebody alive has reached the altar.
+	// A trial is over once somebody alive has reached the altar, some of them also when the guard has fallen.
 	private checkShrines() {
 		for (const slot of POSTS) {
 			const foe = this.v[slot]
 			const fight = foe?.on === true && foe.dead ? this.m.ground(slot) : undefined
-			if (Predicate.isNotUndefined(fight) && Option.exists(fight.site, site => SETTLEMENTS[site.kind].trial)) {
+			if (
+				Predicate.isNotUndefined(fight) &&
+				pipe(
+					fight.site,
+					Option.flatMap(site => SETTLEMENTS[site.kind].trial),
+					Option.exists(trial => trial.byBlade)
+				)
+			) {
 				this.clearSeal(fight.key)
 			}
 		}
@@ -360,7 +367,12 @@ export class Game {
 
 	private touchAltar(at: ActorView) {
 		Option.getOrUndefined(this.land.country)?.nearby(at.x, at.z, ALTAR_REACH, site => {
-			if (!SETTLEMENTS[site.kind].trial || this.cleared(site.key) || Math.abs(at.y - site.y) > ALTAR_HEIGHT) return
+			if (
+				this.cleared(site.key) ||
+				!Option.exists(SETTLEMENTS[site.kind].trial, trial => Math.abs(at.y - site.y - trial.altar) <= ALTAR_HEIGHT)
+			) {
+				return
+			}
 			this.clearSeal(site.key)
 			for (const slot of POSTS) if (this.v[slot]?.on === true && this.m.grounds[slot] === site.key) this.leave(slot)
 		})
@@ -369,7 +381,7 @@ export class Game {
 	travel(slot: number, key: number) {
 		if (!this.cleared(key) || this.v[slot]?.dead === true) return false
 		const site = Option.getOrUndefined(this.land.country)?.site(key)
-		if (Predicate.isUndefined(site) || !SETTLEMENTS[site.kind].trial) return false
+		if (Predicate.isUndefined(site) || Option.isNone(SETTLEMENTS[site.kind].trial)) return false
 		return this.arriveFacing(slot, {...site, yaw: exactAtan2(site.at.x - site.x, site.at.z - site.z)}, {shrine: true})
 	}
 
@@ -887,7 +899,7 @@ export class Game {
 				return
 			}
 			const spot = fight?.at ?? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z}
-			const court = Option.filter(fight?.site ?? Option.none(), site => !SETTLEMENTS[site.kind].trial)
+			const court = Option.filter(fight?.site ?? Option.none(), site => Option.isNone(SETTLEMENTS[site.kind].trial))
 			this.raise(
 				slot,
 				pipe(

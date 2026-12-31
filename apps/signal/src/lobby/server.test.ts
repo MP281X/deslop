@@ -33,6 +33,7 @@ import {Game} from '#rules/game.ts'
 import {HERO_KIND} from '#rules/kinds.ts'
 import {forRange, larger} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
+import {SETTLEMENTS} from '#rules/settlements.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
@@ -540,7 +541,9 @@ function findDistrictSite(country: Country, options: {readonly shrine: boolean})
 			if (Predicate.isNotUndefined(found.site)) return
 			const candidate = country.map.district(i, j)
 			if (Predicate.isUndefined(candidate)) return
-			if (options.shrine ? candidate.kind === 'shrine' : candidate.kind !== 'shrine') found.site = candidate
+			if (options.shrine ? candidate.kind === 'shrine' : Option.isNone(SETTLEMENTS[candidate.kind].trial)) {
+				found.site = candidate
+			}
 		})
 	})
 	return Option.getOrThrow(Option.fromUndefinedOr(found.site))

@@ -1,16 +1,20 @@
 // What people built, one record each: which structures stand where round its middle, and who lives there. The very same
 // foundations go to the renderer and to whoever walks there.
-import {Array, Option, Schema, Struct} from 'effect'
+import {Array, Function, Option, Schema, Struct} from 'effect'
 
 import type {Biome} from './biome.ts'
 import type {Encounter} from './encounter.ts'
 import {exactCos, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
+import {Frame} from './mason.ts'
+import {larger} from './math.ts'
 import {makeBox} from './solid.ts'
 import {STRUCTURES} from './structures.ts'
 import type {Feature, StructureName} from './structures.ts'
+import {ascent, BALCONY, BASE, CROWN, sanctuary} from './trials.ts'
 import {Vec} from './vector.ts'
-import type {Site, Watershed} from './watershed.ts'
+import type {Site} from './watershed.ts'
+import {Yard} from './yard.ts'
 
 // Metres from the middle, before the whole settlement is turned.
 type Placement = {
@@ -28,7 +32,14 @@ type Settlement = {
 	readonly lean: number
 	readonly plan: (seed: number) => readonly Placement[]
 	// One guard and a seal to break, else a whole garrison.
-	readonly trial: boolean
+	readonly trial: Option.Option<{
+		// Metres from the court up to the foot of its altar.
+		readonly altar: number
+		// Whether the seal breaks when the guard falls. Else only at the altar.
+		readonly byBlade: boolean
+	}>
+	// What is built of many parts.
+	readonly works: (m: Yard, y: number) => void
 }
 
 function put(
@@ -53,7 +64,8 @@ function village(house: typeof StructureName.Type) {
 			put(house, -9, 6, [5, 5.8, 5.5], {turn: -0.24}),
 			...lights(3.2, 2.4)
 		],
-		trial: false
+		trial: Option.none(),
+		works: Function.constVoid
 	} satisfies Settlement
 }
 
@@ -68,9 +80,28 @@ export const SETTLEMENTS = {
 			put('pier', 10, 7, [2, 4.4, 2]),
 			...lights(4, 2.4)
 		],
-		trial: false
+		trial: Option.none(),
+		works: Function.constVoid
+	},
+	ascent: {
+		lean: 0,
+		plan: () => [
+			put('altar', 0, 0.2, [2.6, CROWN + 0.9, 2.6], {bottom: CROWN}),
+			// The first hoop saves the stair, the second the ledges up to the balcony.
+			put('anchor', -4.2, 4.2, [0.62, BASE + 1.96, 0.62], {bottom: BASE - 0.4, lands: Option.some([-3.7, 2.6])}),
+			put('anchor', -4.75, 0, [0.62, BALCONY + 1.96, 0.62], {bottom: BALCONY - 0.4, lands: Option.some([-3.6, 0])}),
+			...lights(6.4, 8)
+		],
+		trial: Option.some({altar: CROWN, byBlade: false}),
+		works: ascent
 	},
 	hamlet: village('chalet'),
+	sanctuary: {
+		lean: 0,
+		plan: () => [put('altar', 0, 0, [3, 0.9, 3]), ...lights(3.4, 10.4), ...lights(2.6, -2.6)],
+		trial: Option.some({altar: 0, byBlade: false}),
+		works: sanctuary
+	},
 	shrine: {
 		lean: 0,
 		plan: seed => [
@@ -89,7 +120,8 @@ export const SETTLEMENTS = {
 				put('anchor', sign * 3.85, -1.15, [0.62, 2, 0.62], {bottom: -1.6, lands: Option.some([sign * 1.95, -1.15])})
 			)
 		],
-		trial: true
+		trial: Option.some({altar: 0, byBlade: true}),
+		works: Function.constVoid
 	},
 	tower: {
 		lean: 0.16,
@@ -101,13 +133,14 @@ export const SETTLEMENTS = {
 			put('stele', -11, 9, [1.6, 13, 1.6]),
 			...lights(4, 3)
 		],
-		trial: false
+		trial: Option.none(),
+		works: Function.constVoid
 	},
 	town: village('abbey')
 } as const satisfies Record<string, Settlement>
 export const SettlementName = Schema.Literals(Struct.keys(SETTLEMENTS))
 
-export function buildings(site: Site, map: Watershed) {
+export function buildings(site: Site) {
 	const settlement: Settlement = SETTLEMENTS[site.kind]
 	const yaw = (site.seed - 0.5) * 2 * settlement.lean
 	const cos = exactCos(yaw)
@@ -130,7 +163,7 @@ export function buildings(site: Site, map: Watershed) {
 			ring: Option.map(one.lands, at => {
 				const to = spot(at)
 				const out = new Vec(to.x - solid.centre.x, 0, to.z - solid.centre.z).unit()
-				return {at: gripOn(solid, out), out, to: new Vec(to.x, map.read(to.x, to.z, 'bed'), to.z)}
+				return {at: gripOn(solid, out), out, to: new Vec(to.x, site.y + larger(0, one.bottom + 0.4), to.z)}
 			}),
 			seed: site.seed,
 			solid
@@ -138,9 +171,15 @@ export function buildings(site: Site, map: Watershed) {
 	})
 }
 
+export function worksOf(site: Site, seed: number) {
+	const m = new Yard(new Frame(site, {x: 0, z: 1}), [Math.floor(site.x), Math.floor(site.z), seed + 800])
+	SETTLEMENTS[site.kind].works(m, site.y)
+	return {solids: m.solids, stamps: m.stamps}
+}
+
 // A trial has one guard, any other place eight to ten.
 export function garrison(site: Site, folk: Biome['folk']) {
-	const trial: boolean = SETTLEMENTS[site.kind].trial
+	const trial = Option.isSome(SETTLEMENTS[site.kind].trial)
 	const first = Math.floor(site.seed * folk.length)
 	const step = site.seed < 0.5 ? 1 : 3
 	return {

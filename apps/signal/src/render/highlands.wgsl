@@ -448,7 +448,7 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
 @fragment fn propPaint(i:PropVertex)->Sheet{
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
- if(i.kind>=12.&&i.kind<=16.&&(tag<=4.||tag==24.)){
+ if((i.kind==9.||(i.kind>=12.&&i.kind<=16.))&&(tag<=4.||tag==24.)){
   sheet.detail.g+=.5;
  }
  return sheet;

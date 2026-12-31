@@ -14,7 +14,7 @@ import {larger, smaller} from './math.ts'
 import {perches} from './perches.ts'
 import {placeAt, ROOM} from './places.ts'
 import {arenaOf, watchOf} from './posts.ts'
-import {buildings, garrison} from './settlements.ts'
+import {buildings, garrison, worksOf} from './settlements.ts'
 import type {Solid} from './solid.ts'
 import {coursesOf, structureOf} from './structures.ts'
 import type {Feature} from './structures.ts'
@@ -104,7 +104,7 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 				(x, z, r) => larger(Math.abs(x - site.x), Math.abs(z - site.z)) >= 14 + r && Math.abs(x - site.x) >= 2.5 + r
 			),
 			elder: Option.none(),
-			features: buildings(site, land),
+			features: buildings(site),
 			fight: Option.some(garrison(site, land.biomeAt(site.x, site.z).folk)),
 			place: Option.none()
 		}
@@ -200,6 +200,7 @@ export function planField(land: Watershed, i: number, j: number) {
 		...Option.toArray(held),
 		...Option.toArray(all.elder),
 		...Option.toArray(all.place),
+		...Array.map(Option.toArray(site), one => worksOf(one, land.seed)),
 		...viaducts(land, plot)
 	]
 	const walls = [

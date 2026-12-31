@@ -99,7 +99,7 @@ export const PARTS = pipe(
 			leaf: LEAVES[part] ?? '',
 			name: wardMesh(part),
 			reach: HashSet.has(INDOORS, wardMesh(part)) ? 44 : Infinity,
-			sort: 'stone' as const
+			sort: 'building' as const
 		}))
 	),
 	Array.dedupeWith((a, b) => a.name === b.name)

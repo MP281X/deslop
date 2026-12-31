@@ -27,6 +27,7 @@ import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
 import {Pilot} from './pilot.ts'
 import {lifeOf} from './puppet.ts'
+import {SETTLEMENTS} from './settlements.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
@@ -1263,7 +1264,9 @@ function findSite(country: Country, options: {readonly shrine: boolean}) {
 			if (Predicate.isNotUndefined(found.site)) return
 			const candidate = country.map.district(i, j)
 			if (Predicate.isUndefined(candidate)) return
-			if (options.shrine ? candidate.kind === 'shrine' : candidate.kind !== 'shrine') found.site = candidate
+			if (options.shrine ? candidate.kind === 'shrine' : Option.isNone(SETTLEMENTS[candidate.kind].trial)) {
+				found.site = candidate
+			}
 		})
 	})
 	return Option.getOrThrow(Option.fromUndefinedOr(found.site))
