@@ -113,6 +113,8 @@ export function keepReading(
 	// Someone who scrolls before the observer runs scrolls on from the line kept.
 	const release = onTake(restore)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
+	// Tab can reveal a link and the reader can fold before the scroll event arrives.
+	node.addEventListener('keyup', scrolled)
 	return {
 		remember,
 		settled: () => sizeOf(node) === place.size,
@@ -121,6 +123,7 @@ export function keepReading(
 			removeEventListener('resize', restore)
 			release()
 			viewport.removeEventListener('scroll', scrolled)
+			node.removeEventListener('keyup', scrolled)
 		}
 	}
 }

@@ -327,6 +327,12 @@
 		gap: 4px;
 		padding-inline-end: 4px;
 	}
+	/* On a phone there is no hover title. A long name can be read by sliding it sideways. */
+	.ui-crumb > span:not(.ui-mark) {
+		overflow-x: auto;
+		scrollbar-width: none;
+		text-overflow: clip;
+	}
 	.ui-home[href] > :last-child {
 		display: none;
 	}
@@ -342,7 +348,7 @@
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
 	}
 	/* On the narrowest phones, or in large text, the page's name stands without its mark, and what narrows it scrolls. */
-	@media (width < 22.5rem) {
+	@media (width < 25rem) {
 		.ui-crumb:has(~ .ui-bar-filters) {
 			min-width: 4.5rem;
 			padding-inline-end: 0;
