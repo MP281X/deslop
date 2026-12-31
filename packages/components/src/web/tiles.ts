@@ -714,16 +714,19 @@ export type TileLayout = (
 	readonly tiles: readonly (TilePlaceOptions & {readonly style: Readonly<Record<string, string>>})[]
 }
 
-// The first screens and the batches that follow all take their tiles from one layout.
+// Reuse each width’s layout across batches and folds. Rebalancing unchanged pictures could move a column after a delete.
 function byColumns<A>(build: (drawn: Drawn, rows: TileRows) => A) {
-	const cached = MutableRef.make(Option.none<{readonly columns: number; readonly page: A}>())
-	return (drawn: Drawn, rows: TileRows) => {
-		const last = Option.getOrUndefined(MutableRef.get(cached))
-		if (last?.columns === drawn.columns) return last.page
-		const page = build(drawn, rows)
-		MutableRef.set(cached, Option.some({columns: drawn.columns, page}))
-		return page
-	}
+	const cached = MutableHashMap.empty<number, A>()
+	return (drawn: Drawn, rows: TileRows) =>
+		pipe(
+			cached,
+			MutableHashMap.get(drawn.columns),
+			Option.getOrElse(() => {
+				const page = build(drawn, rows)
+				MutableHashMap.set(cached, drawn.columns, page)
+				return page
+			})
+		)
 }
 
 // Every picture whole in its own shape, its width over its height, the first one large.
