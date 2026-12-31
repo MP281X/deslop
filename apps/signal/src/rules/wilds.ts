@@ -1,21 +1,48 @@
 // What the country grows and who watches it, away from any settlement.
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
+import {beatAlong} from './beat.ts'
 import type {Biome, Stone} from './biome.ts'
 import type {Encounter} from './encounter.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
+import type {SpawnPoint} from './land.ts'
 import {forRange, larger, smaller} from './math.ts'
-import type {Flat, Spot} from './math.ts'
-import {makeBox, makePost} from './solid.ts'
+import type {Flat, Spot, Two} from './math.ts'
+import {Cut, makeBox, makePost} from './solid.ts'
+import type {Solid} from './solid.ts'
 import {feature} from './structures.ts'
 import type {Feature} from './structures.ts'
+import {AXES, FIELD, fieldKey, scatter} from './survey.ts'
+import {Vec} from './vector.ts'
 import type {Leg, Watershed} from './watershed.ts'
-import {AXES, distanceToRoad, FIELD, fieldKey, scatter} from './watershed.ts'
+import {distanceToRoad} from './watershed.ts'
 
 // The address of a field and what is known of it before anything stands there.
 export type Plot = {readonly i: number; readonly j: number; readonly roads: readonly Leg[]; readonly seed: number}
 // Whether a circle is free to build on.
 export type Free = (x: number, z: number, r: number) => boolean
+
+// Whether all of it stands that far inside the field.
+export function isWhole(plot: Plot, solid: Solid, rim: number) {
+	return (
+		smaller(solid.x0 - plot.i * FIELD, solid.z0 - plot.j * FIELD) >= rim &&
+		larger(solid.x1 - plot.i * FIELD, solid.z1 - plot.j * FIELD) <= FIELD - rim
+	)
+}
+
+// Whether any of it stands nearer the middle of a road than that, or of a bridge.
+export function isAcross(plot: Plot, solid: Solid, near: Two) {
+	const cut = new Cut()
+	const y: number = solid.centre.y
+	return Array.some(plot.roads, leg =>
+		cut.through(
+			solid,
+			new Vec(leg.x, y, leg.z),
+			new Vec(leg.x + leg.dx, y, leg.z + leg.dz),
+			near[Option.isSome(leg.spans) ? 1 : 0]
+		)
+	)
+}
 
 export function isClearOf(list: readonly Feature[], x: number, z: number, r: number) {
 	return Array.every(list, item => {
@@ -83,8 +110,7 @@ function tree(trees: Biome['trees'], spot: Patch) {
 }
 
 // Trees only on dry banks: none in the water, on a sheer cliff or beside a fall.
-function takesTree(land: Watershed, spot: Patch) {
-	const chance: Biome['trees']['chance'] = land.biome.trees.chance
+function takesTree(land: Watershed, chance: Biome['trees']['chance'], spot: Patch) {
 	const fall = land.gorgeAt(spot.x, spot.z)
 	return (
 		spot.roll <= chance.anywhere + spot.grove * chance.grove - spot.snow * chance.snow &&
@@ -98,11 +124,12 @@ function grown(land: Watershed, spot: Patch) {
 	const deep = land.read(spot.x, spot.z, 'water') - spot.y
 	if (deep >= 0.56) return Option.none<Feature>()
 	const wet = deep > -0.16
-	const kind = land.biome.stones[wet ? 'shore' : 'dry']
+	const biome = land.biomeAt(spot.x, spot.z)
+	const kind = biome.stones[wet ? 'shore' : 'dry']
 	if (spot.roll < kind.chance[0] + spot.snow * kind.chance[1]) {
 		return spot.slope <= kind.slope ? Option.some(stone(kind, spot)) : Option.none<Feature>()
 	}
-	return !wet && takesTree(land, spot) ? tree(land.biome.trees, spot) : Option.none<Feature>()
+	return !wet && takesTree(land, biome.trees.chance, spot) ? tree(biome.trees, spot) : Option.none<Feature>()
 }
 
 // Trees and stones, each clear of the road, of what `isFree` keeps and of those before it.
@@ -132,7 +159,8 @@ export function growth(land: Watershed, plot: Plot, isFree: Free) {
 				z
 			}),
 			item => {
-				found[found.length] = item
+				// A body fits between two stones.
+				if (isClearOf(found, x, z, item.solid.far + 1.4)) found[found.length] = item
 			}
 		)
 	})
@@ -159,11 +187,43 @@ function marker(land: Watershed, plot: Plot, post: Flat, k: number) {
 	)
 }
 
+// One of those who live there, alone on watch.
+export function sentry(land: Watershed, plot: {readonly i: number; readonly j: number}, at: SpawnPoint): Encounter {
+	const folk = land.biomeAt(at.x, at.z).folk
+	return {
+		arena: Option.none(),
+		at,
+		beat: [],
+		clear: 8,
+		height: Infinity,
+		key: fieldKey(plot.i, plot.j),
+		population: [folk[Math.floor(scatter(plot.i, plot.j, land.seed + 4) * folk.length)] ?? folk[0]],
+		radius: 14,
+		site: Option.none(),
+		wakes: 26
+	}
+}
+
+// Two or three of them, walking the road that runs past a sentry's post. None where it lies too far off.
+export function patrol(plot: Plot, post: Encounter, off: number) {
+	return Option.map(
+		beatAlong(plot.roads, post.at, {off, side: 18}),
+		beat =>
+			({
+				...post,
+				at: {...beat.at, yaw: post.at.yaw},
+				beat: beat.path,
+				population: [post.population[0], ...Array.makeBy(plot.seed < 0.3 ? 2 : 1, () => post.population[0])],
+				radius: 22,
+				wakes: 34
+			}) satisfies Encounter
+	)
+}
+
 // A sentry and its marker are one encounter.
 export function watchpost(land: Watershed, plot: Plot, isFree: Free) {
 	const shelf = Option.getOrUndefined(land.stations.of(plot.i, plot.j))
 	if (Predicate.isUndefined(shelf)) return Option.none()
-	const folk: Biome['folk'] = land.biome.folk
 	// A later pass may have cut through the chosen shelf. Try its
 	// shoulders on the final bed before abandoning this stretch.
 	return Array.findFirst(Array.range(0, 20), nth => {
@@ -182,17 +242,7 @@ export function watchpost(land: Watershed, plot: Plot, isFree: Free) {
 			),
 			Option.map(found => ({
 				feature: feature(found.solid, plot.seed),
-				fight: {
-					arena: Option.none(),
-					at: {x: post.x, y: land.read(post.x, post.z, 'bed'), yaw: found.yaw, z: post.z},
-					clear: 8,
-					height: Infinity,
-					key: fieldKey(plot.i, plot.j),
-					population: [folk[Math.floor(scatter(plot.i, plot.j, land.seed + 4) * folk.length)] ?? folk[0]],
-					radius: 14,
-					site: Option.none(),
-					wakes: 16
-				} satisfies Encounter
+				fight: sentry(land, plot, {x: post.x, y: land.read(post.x, post.z, 'bed'), yaw: found.yaw, z: post.z})
 			}))
 		)
 	})

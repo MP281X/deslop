@@ -151,6 +151,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 			{
 				arena: Option.some({approach: {...cove, yaw: exactAtan2(boss.x - cove.x, boss.z - cove.z)}, fins: []}),
 				at: boss,
+				beat: [],
 				clear: 0,
 				height: 1.4,
 				key: 0,

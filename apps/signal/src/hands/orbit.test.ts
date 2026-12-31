@@ -7,7 +7,8 @@ import {bearing} from './framing.ts'
 import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'
-import {RAD, forRange} from '#rules/math.ts'
+import {numberOfEnemy} from '#rules/kinds.ts'
+import {RAD, forRange, larger} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 import {makeBox} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
@@ -83,12 +84,12 @@ it('follows across the angle seam, yields until release and lets go on unlock', 
 })
 
 // He, and enemies where they stand, seen on a phone.
-function watching(near: () => readonly Solid[], ...spots: readonly Spot[]) {
+function watching(name: Parameters<typeof numberOfEnemy>[0], near: () => readonly Solid[], ...spots: readonly Spot[]) {
 	const land = {...createTestLand(), near}
 	const game = new Game(land)
 	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 	const enemies = Array.map(spots, (spot, nth) => {
-		game.join(FRIENDS + nth, Option.some({...spot, yaw: Math.PI}))
+		game.join(FRIENDS + nth, Option.some({...spot, yaw: Math.PI}), {ground: 0, kind: numberOfEnemy(name), nth})
 		return Option.getOrThrow(game.m.fighter(FRIENDS + nth))
 	})
 	const me = Option.getOrThrow(game.m.fighter(0))
@@ -107,7 +108,7 @@ function watching(near: () => readonly Solid[], ...spots: readonly Spot[]) {
 }
 
 it('goes on to the next one after him once whom he was locked to has fallen', () => {
-	const seen = watching(() => [], {x: 0, y: 0, z: 3}, {x: 2, y: 0, z: 5})
+	const seen = watching('first', () => [], {x: 0, y: 0, z: 3}, {x: 2, y: 0, z: 5})
 	const first = seen.enemies[0]
 	const next = seen.enemies[1]
 	assert.isDefined(first)
@@ -124,7 +125,7 @@ it('goes on to the next one after him once whom he was locked to has fallen', ()
 it('keeps the lock behind a trunk on who fights him close by, and lets go of who does not', () => {
 	const trunk = makeBox({hx: 0.4, hz: 0.4, stand: false, x: 0, y0: 0, y1: 4, z: 1.5})
 	const stands = MutableRef.make(Array.empty<Solid>())
-	const seen = watching(() => stands.current, {x: 0, y: 0, z: 3})
+	const seen = watching('first', () => stands.current, {x: 0, y: 0, z: 3})
 	const enemy = seen.enemies[0]
 	assert.isDefined(enemy)
 	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
@@ -135,13 +136,23 @@ it('keeps the lock behind a trunk on who fights him close by, and lets go of who
 	assert.strictEqual(seen.pictures(3 * HZ), -1)
 })
 
+it('locks on to a boss from the edge of its ground, and to a guard only from near by', () => {
+	for (const row of [
+		{name: 'sentinel', slot: FRIENDS},
+		{name: 'first', slot: -1}
+	] as const) {
+		const seen = watching(row.name, () => [], {x: 0, y: 0, z: 26})
+		assert.strictEqual(seen.pictures(5, {toggle: true}), row.slot)
+	}
+})
+
 it('locks on to who stands before him with a wall right behind him, and to nobody beside him', () => {
 	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -1})
 	for (const row of [
 		{slot: FRIENDS, x: 0, z: 2.6},
 		{slot: -1, x: 2.6, z: 0}
 	]) {
-		const seen = watching(() => [wall], {x: row.x, y: 0, z: row.z})
+		const seen = watching('first', () => [wall], {x: row.x, y: 0, z: row.z})
 		seen.pictures(HZ)
 		assert.strictEqual(seen.pictures(5, {toggle: true}), row.slot)
 	}
@@ -153,7 +164,7 @@ it('keeps both of them in the picture, from a few metres, with his back to a wal
 	const stands = MutableRef.make(Array.empty<Solid>())
 	for (const solids of [[wall], [wall, side]]) {
 		MutableRef.set(stands, [])
-		const seen = watching(() => stands.current, {x: 0, y: 0, z: 2.6})
+		const seen = watching('first', () => stands.current, {x: 0, y: 0, z: 2.6})
 		assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
 		MutableRef.set(stands, solids)
 		seen.pictures(2 * HZ)
@@ -161,6 +172,20 @@ it('keeps both of them in the picture, from a few metres, with his back to a wal
 		assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
 		assert.isTrue(Array.every(seen.enemies, enemy => seen.camera.view.seen(enemy.rig.chest.at)))
 	}
+})
+
+it('comes down through a floor after him, and does not stay on it as on a hill', () => {
+	const floor = makeBox({hx: 6, hz: 4, x: 0, y0: 3.1, y1: 3.4, z: -4})
+	const seen = watching('first', () => [floor])
+	forRange(0, 1.5 * HZ, step => {
+		// Down a stair before the edge, then back under the floor.
+		const t = step / HZ
+		seen.me.place.put(0, larger(0, 3.4 - 3 * t), t < 0.5 ? 0 : -4 * (t - 0.5))
+		seen.me.rig.chest.at.put(0, seen.me.place.y + 1.3, seen.me.place.z)
+		seen.pictures(1)
+	})
+	assert.isBelow(seen.camera.view.eye.y, floor.y0)
+	assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
 })
 
 it('keeps the stop and reverse reachable after a sprint regrip near the glass edge', () => {

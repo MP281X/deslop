@@ -1452,254 +1452,7 @@ def build_tower(PartCls):
 
 
 # ---------------------------------------------------------------------------
-# 2. CHALET (kind 9) — Alpine House (6 x 7 x 6 m)
-# ---------------------------------------------------------------------------
-
-def build_chalet(PartCls):
-    rng = random.Random(902)
-    part = PartCls('chalet')
-    part.norm_scale = (6.0, 7.0, 6.0)
-    part.ao_distance = 1.0
-
-    # Grounding stone foundation skirt below y = 0
-    plain_box(part, 0.0, -0.32, 0.0, 4.92, 0.68, 4.72, 4, tint=0.80, skip=('+y', '-y'))
-
-    # Stone ground story core (y = 0 .. 2.55 m, 4.84 x 4.64 m)
-    plain_box(part, 0.0, 1.28, 0.0, 4.76, 2.55, 4.56, 1, tint=0.86, skip=('-y',))
-    # Mossy plinth footing + beveled ground stone ashlar courses
-    chamfer_box(part, 0.0, 0.24, 0.0, 5.02, 0.48, 4.82, 4, bevel=0.04, rng=rng, jitter=0.01, tint=0.86, skip=('-y',))
-    for row_i, (ry0, ry1) in enumerate(((0.48, 1.15), (1.15, 1.85), (1.85, 2.52))):
-        stag = (row_i % 2) * 0.34
-        # Front (+Z) & Back (-Z) walls
-        ashlar_strip(part, Vector((-2.38, 0, 2.28)), Vector((2.38, 0, 2.28)), ry0, ry1, 0.14, Vector((0, 0, 1)), rng, block_len=0.74, stagger=stag, mossy=(row_i == 0), bevel=0.028)
-        ashlar_strip(part, Vector((2.38, 0, -2.28)), Vector((-2.38, 0, -2.28)), ry0, ry1, 0.14, Vector((0, 0, -1)), rng, block_len=0.74, stagger=stag, mossy=(row_i == 0), bevel=0.028)
-        # Left (-X) & Right (+X) walls
-        ashlar_strip(part, Vector((2.38, 0, 2.28)), Vector((2.38, 0, -2.28)), ry0, ry1, 0.14, Vector((1, 0, 0)), rng, block_len=0.72, stagger=stag, mossy=(row_i == 0), bevel=0.028)
-        ashlar_strip(part, Vector((-2.38, 0, -2.28)), Vector((-2.38, 0, 2.28)), ry0, ry1, 0.14, Vector((-1, 0, 0)), rng, block_len=0.72, stagger=stag, mossy=(row_i == 0), bevel=0.028)
-
-    # Corner stone quoins on ground floor
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            for k in range(4):
-                chamfer_box(part, sx * 2.36, 0.45 + k * 0.56, sz * 2.26, 0.44, 0.52, 0.44, 3 if k % 2 == 0 else 2, bevel=0.032, rng=rng, jitter=0.008)
-
-    # Heavy timber belt beam / jetty support (y = 2.52 .. 2.74 m)
-    plain_box(part, 0.0, 2.63, 0.0, 5.14, 0.22, 4.94, 6, tint=0.82)
-    # Corbel timber brackets supporting the jettied upper floor on +Z/-Z
-    for sz in (-1, 1):
-        for bx in (-2.05, -0.75, 0.75, 2.05):
-            plain_box(part, bx, 2.38, sz * 2.36, 0.18, 0.36, 0.28, 6, tint=0.80, skip=('+y',))
-
-    # Half-timbered upper story (y = 2.74 .. 4.28 m, jettied 5.04 x 4.84 m)
-    # Warm lime plaster infill core (tag 21)
-    plain_box(part, 0.0, 3.51, 0.0, 4.96, 1.54, 4.76, 21, tint=0.94, skip=('+y', '-y'))
-
-    # Gable triangles (y = 4.28 .. 6.72 m on +Z and -Z faces, tag 21 plaster)
-    ridge_y = 6.78
-    eave_y = 4.28
-    ghw = 2.48
-    for sz in (-1, 1):
-        gz = sz * 2.38
-        n_g = Vector((0, 0, sz))
-        _poly(part, [Vector((-ghw, eave_y, gz)), Vector((ghw, eave_y, gz)), Vector((0.0, ridge_y, gz))], 21, normal=n_g, tint=0.95)
-        # Gable timber framing: king post (split cleanly around front rose-oculus), collar beam & diagonal braces
-        if sz > 0:
-            plain_box(part, 0.0, 4.54, gz + sz * 0.04, 0.18, 0.52, 0.14, 6, tint=0.82)
-            plain_box(part, 0.0, 6.24, gz + sz * 0.04, 0.18, 1.02, 0.14, 6, tint=0.82)
-            plain_box(part, 0.0, eave_y + 0.48, gz + sz * 0.04, 3.85, 0.16, 0.14, 6, tint=0.82)
-        else:
-            plain_box(part, 0.0, (eave_y + ridge_y) * 0.5, gz + sz * 0.04, 0.18, ridge_y - eave_y - 0.1, 0.14, 6, tint=0.82)
-            plain_box(part, 0.0, eave_y + 0.92, gz + sz * 0.04, 3.10, 0.16, 0.14, 6, tint=0.82)
-        # Upper horizontal beam
-        plain_box(part, 0.0, eave_y, gz + sz * 0.04, 5.08, 0.18, 0.16, 6, tint=0.80)
-        # Vertical wall posts on upper story
-        for px in (-2.44, -1.22, 0.0, 1.22, 2.44):
-            plain_box(part, px, 3.51, gz + sz * 0.04, 0.17, 1.56, 0.14, 6, tint=0.82)
-        # Diagonal half-timber struts in outer bays
-        for sx in (-1, 1):
-            p_a = Vector((sx * 2.40, 2.82, gz + sz * 0.05))
-            p_b = Vector((sx * 1.28, 4.18, gz + sz * 0.05))
-            d_v = (p_b - p_a).normalized()
-            side_b = n_g.cross(d_v).normalized() * 0.065
-            _poly(part, [p_a - side_b, p_a + side_b, p_b + side_b, p_b - side_b], 6, normal=n_g, tint=0.82)
-
-    # Side upper-story timber posts & horizontal rail (on ±X)
-    for sx in (-1, 1):
-        gx = sx * 2.48
-        plain_box(part, gx + sx * 0.04, eave_y, 0.0, 0.16, 0.18, 4.88, 6, tint=0.80)
-        for pz in (-2.34, -1.16, 0.0, 1.16, 2.34):
-            plain_box(part, gx + sx * 0.04, 3.51, pz, 0.14, 1.56, 0.17, 6, tint=0.82)
-
-    # Front Gothic pointed-arch stone portal (+Z ground floor) — exact doorstep preserved!
-    chamfer_box(part, -0.78, 0.12, 2.52, 1.38, 0.24, 0.56, 3, bevel=0.03, skip=('-y',))  # Doorstep
-    plain_box(part, -0.78, 1.14, 2.34, 1.04, 1.98, 0.18, 16, tint=0.72, skip=('-z',))      # Shadow recess
-    plain_box(part, -0.78, 1.08, 2.40, 0.88, 1.82, 0.08, 7, tint=0.84, skip=('-z',))       # Cedar plank door
-    plain_box(part, -0.78, 1.48, 2.45, 0.82, 0.07, 0.04, 14, tint=0.86, skip=('-z',))      # Iron hinge strap
-    plain_box(part, -0.78, 0.68, 2.45, 0.82, 0.07, 0.04, 14, tint=0.86, skip=('-z',))
-    for sx in (-1, 1):
-        chamfer_box(part, -0.78 + sx * 0.54, 0.96, 2.44, 0.22, 1.48, 0.24, 3, bevel=0.025, rng=rng)
-    add_pointed_archivolt(
-        part,
-        Vector((-0.78, 1.66, 2.46)),
-        Vector((1, 0, 0)),
-        Vector((0, 0, 1)),
-        half_span=0.45,
-        center_offset=0.28,
-        thickness=0.22,
-        depth=0.28,
-        segs_per_side=4,
-        rng=rng,
-        bevel=0.018,
-        orders=1,
-        hood_mold=True,
-    )
-    # Decorative sagging wrought-iron chain swag beside porch under belt beam (well above doorway/window)
-    add_wrought_chain(part, Vector((0.18, 2.54, 2.54)), Vector((2.24, 2.54, 2.54)), sag=0.22, link_rad=0.036, wire_rad=0.011, count=10)
-
-    # Helper for charming recessed alpine windows with mullions, sill, lintel & wooden shutters!
-    def add_window(cx, cy, cz, w, h, yaw, shutters=True):
-        n_out = _rot_y(Vector((0, 0, 1)), yaw)
-        r_vec = _rot_y(Vector((1, 0, 0)), yaw)
-        c = Vector((cx, cy, cz))
-        # Timber sill & lintel
-        plain_box(part, (c - UP * (h * 0.5 + 0.08) + n_out * 0.08).x, cy - h * 0.5 - 0.08, (c - UP * (h * 0.5 + 0.08) + n_out * 0.08).z, w + 0.26, 0.14, 0.26, 7, yaw=yaw, tint=0.88, skip=('-z',))
-        plain_box(part, (c + UP * (h * 0.5 + 0.07) + n_out * 0.05).x, cy + h * 0.5 + 0.07, (c + UP * (h * 0.5 + 0.07) + n_out * 0.05).z, w + 0.24, 0.14, 0.22, 6, yaw=yaw, tint=0.82, skip=('-z',))
-        # Window glass (tag 22 -> glows warm amber when lit!)
-        gp = c + n_out * 0.06
-        plain_box(part, gp.x, gp.y, gp.z, w, h, 0.08, 22, yaw=yaw, tint=0.96, skip=('-z',))
-        # Cross mullions
-        mp = c + n_out * 0.11
-        plain_box(part, mp.x, mp.y, mp.z, 0.06, h, 0.06, 6, yaw=yaw, tint=0.82, skip=('-z',))
-        plain_box(part, mp.x, mp.y, mp.z, w, 0.06, 0.06, 6, yaw=yaw, tint=0.82, skip=('-z',))
-        if shutters:
-            for s_s in (-1, 1):
-                sp = c + r_vec * (s_s * (w * 0.5 + 0.20)) + n_out * 0.11
-                plain_box(part, sp.x, sp.y, sp.z, 0.34, h + 0.04, 0.07, 6, yaw=yaw, tint=0.85, skip=('-z',))
-
-    # Ground-floor windows (+Z right, +X, -X, -Z)
-    add_window(1.05, 1.48, 2.30, 0.78, 0.86, 0.0, shutters=True)
-    add_window(2.40, 1.48, 0.0, 0.82, 0.88, -pi * 0.5, shutters=True)
-    add_window(-2.40, 1.48, 0.0, 0.82, 0.88, pi * 0.5, shutters=True)
-    add_window(0.0, 1.48, -2.30, 0.88, 0.88, pi, shutters=True)
-    # Upper-floor & Gothic gable rose-oculus attic window (warm amber glow at dusk!)
-    add_window(0.62, 3.55, 2.40, 0.76, 0.84, 0.0, shutters=True)
-    add_window(-0.62, 3.55, 2.40, 0.76, 0.84, 0.0, shutters=False)
-    plain_box(part, 0.0, 5.24, 2.40, 0.58, 0.58, 0.08, 22, tint=0.96, skip=('-z',))
-    add_rose_window(part, Vector((0.0, 5.24, 2.45)), Vector((1, 0, 0)), UP, Vector((0, 0, 1)), radius=0.40, depth=0.14, rng=rng, detail='oculus')
-    add_window(0.0, 3.55, -2.40, 0.86, 0.84, pi, shutters=True)
-    add_window(2.50, 3.55, 0.58, 0.74, 0.80, -pi * 0.5, shutters=False)
-    add_window(-2.50, 3.55, -0.58, 0.74, 0.80, pi * 0.5, shutters=False)
-
-    # STEEP MUTED SHINGLED GABLE ROOF (tag 20, overhanging cleanly to x=±3.0, z=±2.98, peak y=7.0 m!)
-    roof_z = 2.96
-    eave_x = 2.98
-    eave_low_y = 3.74
-    peak_y = 6.96
-    roof_thick = 0.22
-    # Build each roof slope in 3 stepped overlapping shingle tiers for rich silhouette & ink catch!
-    for sx in (-1, 1):
-        # Slope vector from peak (0, peak_y) down to eave (sx*eave_x, eave_low_y)
-        slope_v = Vector((sx * eave_x, eave_low_y - peak_y, 0.0))
-        slope_l = slope_v.length
-        slope_dir = slope_v / slope_l
-        # Outward roof normal
-        n_roof = Vector((sx * (peak_y - eave_low_y), eave_x, 0.0)).normalized()
-        tiers = 4
-        for ti in range(tiers):
-            t0 = ti / tiers
-            t1 = (ti + 1) / tiers
-            # Slight overlap step at each shingle course band
-            step_out = 0.032 * (tiers - ti)
-            p_top = Vector((0.0, peak_y, 0.0)) + slope_v * max(0.0, t0 - 0.015) + n_roof * step_out
-            p_bot = Vector((0.0, peak_y, 0.0)) + slope_v * t1 + n_roof * (step_out - 0.01)
-            th = roof_thick
-            # Top shingled surface
-            _poly(
-                part,
-                [
-                    p_top + Vector((0, 0, -roof_z)),
-                    p_top + Vector((0, 0, roof_z)),
-                    p_bot + Vector((0, 0, roof_z)),
-                    p_bot + Vector((0, 0, -roof_z)),
-                ],
-                20,
-                normal=n_roof,
-                tint=0.96 - 0.03 * ti,
-            )
-            # Bottom soffit surface
-            _poly(
-                part,
-                [
-                    p_top - n_roof * th + Vector((0, 0, roof_z)),
-                    p_top - n_roof * th + Vector((0, 0, -roof_z)),
-                    p_bot - n_roof * th + Vector((0, 0, -roof_z)),
-                    p_bot - n_roof * th + Vector((0, 0, roof_z)),
-                ],
-                6,
-                normal=-n_roof,
-                tint=0.72,
-            )
-            # Stepped shingle lip facing downslope
-            _poly(
-                part,
-                [
-                    p_bot + Vector((0, 0, roof_z)),
-                    p_bot - n_roof * (0.08 if ti < tiers - 1 else th) + Vector((0, 0, roof_z)),
-                    p_bot - n_roof * (0.08 if ti < tiers - 1 else th) + Vector((0, 0, -roof_z)),
-                    p_bot + Vector((0, 0, -roof_z)),
-                ],
-                20 if ti < tiers - 1 else 6,
-                normal=slope_dir,
-                tint=0.80,
-            )
-            # Gable bargeboard fascia ends (+Z and -Z)
-            for sz in (-1, 1):
-                _poly(
-                    part,
-                    [
-                        p_top + Vector((0, 0, sz * roof_z)),
-                        p_bot + Vector((0, 0, sz * roof_z)),
-                        p_bot - n_roof * th + Vector((0, 0, sz * roof_z)),
-                        p_top - n_roof * th + Vector((0, 0, sz * roof_z)),
-                    ],
-                    6,
-                    normal=Vector((0, 0, sz)),
-                    tint=0.84,
-                )
-
-    # Continuous clean sloping timber bargeboards covering tier seams along ±Z gable edges
-    for sx in (-1, 1):
-        p_pk = Vector((0.0, peak_y + 0.06, 0.0))
-        p_ev = Vector((sx * (eave_x + 0.04), eave_low_y + 0.02, 0.0))
-        n_r = Vector((sx * (peak_y - eave_low_y), eave_x, 0.0)).normalized()
-        for sz in (-1, 1):
-            z0 = sz * (roof_z - 0.06)
-            z1 = sz * (roof_z + 0.04)
-            # Front/back bargeboard trim face + top edge + soffit
-            _poly(part, [p_pk + Vector((0, 0, z1)), p_ev + Vector((0, 0, z1)), p_ev - n_r * 0.24 + Vector((0, 0, z1)), p_pk - n_r * 0.24 + Vector((0, 0, z1))], 6, normal=Vector((0, 0, sz)), tint=0.82)
-            _poly(part, [p_pk + Vector((0, 0, z0)), p_pk + Vector((0, 0, z1)), p_ev + Vector((0, 0, z1)), p_ev + Vector((0, 0, z0))], 6, normal=n_r, tint=0.86)
-
-    # Capped roof ridge beam (y = 7.0 m!) & exposed purlin tails under gable eaves
-    plain_box(part, 0.0, 6.92, 0.0, 0.30, 0.16, roof_z * 2.04, 6, tint=0.85)
-    for sz in (-1, 1):
-        for px, py in ((0.0, 6.62), (-1.45, 5.10), (1.45, 5.10), (-2.42, 4.08), (2.42, 4.08)):
-            plain_box(part, px, py, sz * 2.74, 0.16, 0.18, 0.62, 6, tint=0.80)
-
-    # Weathered stone chimney rising through the -X roof slope (y = 4.5 .. 6.98 m)
-    chamfer_box(part, -1.35, 5.85, -1.15, 0.88, 1.95, 0.88, 2, bevel=0.04, rng=rng, jitter=0.012)
-    chamfer_box(part, -1.35, 6.86, -1.15, 1.04, 0.24, 1.04, 3, bevel=0.035, rng=rng, jitter=0.008)
-
-    # Tattered vermilion-and-ochre Gothic tapestry hanging cleanly proud of eaves (z=2.68 vs beam 2.50 -> 17cm clearance!)
-    add_tattered_tapestry(part, Vector((1.78, 4.18, 2.68)), Vector((0, 0, 1)), 0.40, 1.18, tag_main=12, tag_trim=11, mount_depth=0.24, seed=2.4)
-    add_ivy_strand(part, Vector((-2.42, 3.65, 2.05)), Vector((0.04, -1, 0.03)), Vector((-1, 0, 0.3)), 3.3, rng, leaf_scale=0.18, step=0.26)
-    add_ivy_strand(part, Vector((2.42, 3.15, -1.80)), Vector((0, -1, 0.05)), Vector((1, 0, -0.2)), 2.9, rng, leaf_scale=0.17, step=0.26)
-    add_moss_tuft(part, Vector((-2.28, 0.02, 2.26)), 0.28, 0.14, 0.24, rng)
-
-    return part
-
-
-# ---------------------------------------------------------------------------
-# 3. ABBEY (kind 10) — Gothic Cathedral Ruin with Pierced Rose Window (6 x 8 x 5 m)
+# 2. ABBEY (kind 10) — Gothic Cathedral Ruin with Pierced Rose Window (6 x 8 x 5 m)
 # ---------------------------------------------------------------------------
 
 def build_abbey(PartCls):
@@ -1937,7 +1690,7 @@ def build_abbey(PartCls):
 
 
 # ---------------------------------------------------------------------------
-# 4. PIER (kind 11) — Gothic Buttressed Aqueduct Pier (1.8 x 9 x 2 m)
+# 3. PIER (kind 11) — Gothic Buttressed Aqueduct Pier (1.8 x 9 x 2 m)
 # ---------------------------------------------------------------------------
 
 def build_pier(PartCls):
@@ -2023,7 +1776,7 @@ def build_pier(PartCls):
 
 
 # ---------------------------------------------------------------------------
-# 5. ARCADE (kind 12) — Chamfered Pointed Gothic Arch Span (8 x 4 x 2 m)
+# 4. ARCADE (kind 12) — Chamfered Pointed Gothic Arch Span (8 x 4 x 2 m)
 # ---------------------------------------------------------------------------
 
 def build_arcade(PartCls):
@@ -2174,7 +1927,7 @@ def build_arcade(PartCls):
 
 
 # ---------------------------------------------------------------------------
-# 6. ALTAR (kind 13) — Shrine Altar Raised Low Flat Dais (3 x 0.9 x 3 m)
+# 5. ALTAR (kind 13) — Shrine Altar Raised Low Flat Dais (3 x 0.9 x 3 m)
 # ---------------------------------------------------------------------------
 
 def build_altar(PartCls):
@@ -2259,7 +2012,7 @@ def build_altar(PartCls):
 
 
 # ---------------------------------------------------------------------------
-# 7. STELE (kind 14) — Sacred Towering Rune Shrine Obelisk (2 x 12 x 2 m)
+# 6. STELE (kind 14) — Sacred Towering Rune Shrine Obelisk (2 x 12 x 2 m)
 # ---------------------------------------------------------------------------
 
 def build_stele(PartCls):
@@ -2350,7 +2103,7 @@ def build_stele(PartCls):
 
 
 # ---------------------------------------------------------------------------
-# 8. LANTERN (kind 15) — Stone Brazier on Post (0.9 x 2.4 x 0.9 m)
+# 7. LANTERN (kind 15) — Stone Brazier on Post (0.9 x 2.4 x 0.9 m)
 # ---------------------------------------------------------------------------
 
 def build_lantern(PartCls):
@@ -2421,10 +2174,9 @@ def build_lantern(PartCls):
 
 
 def build_architecture(PartCls):
-    """Build all 8 architectural kit parts in contract order."""
+    """Build all 7 architectural kit parts in contract order."""
     return [
         build_tower(PartCls),
-        build_chalet(PartCls),
         build_abbey(PartCls),
         build_pier(PartCls),
         build_arcade(PartCls),

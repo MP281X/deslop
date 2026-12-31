@@ -7,7 +7,7 @@ import type {Request, Trail} from './trail.ts'
 import type {AtlasWork} from './worker.ts'
 
 import {forRange} from '#rules/math.ts'
-import {FIELD} from '#rules/watershed.ts'
+import {FIELD} from '#rules/survey.ts'
 import {hire} from '#stretch/workers.ts'
 import {Workshop} from '#stretch/workshop.ts'
 

@@ -49,6 +49,7 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
  var stamp=p.stamp;
  var far=false;
  var seed=false;
+ let opens=phase!=2u && blocks(stamp.pos,stamp.scale.x);
  var tier=0u;
  if(phase==2u){
   if(run.local==0u || !reachesLight(p)){return;}
@@ -64,7 +65,7 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
   // Retain full detail through the authored transition band. Beyond it,
   // keep tall structures sharp when zoomed and simplify small projections.
   let budget=select(150.,12.,run.local!=0u);
-  far=run.split!=0u && error<budget;
+  far=run.split!=0u && error<budget && !opens;
   var lo=vec2f(0.);
   var hi=vec2f(1.);
   if(c.z>r.z && depth>0.){
@@ -91,6 +92,11 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
  let offset=atomicAdd(&draws[command].instances,1u);
  packed[run.base+band*run.capacity+offset]=stamp;
  if(draws[command+2u].indices>0u){atomicAdd(&draws[command+2u].instances,1u);}
+ // Its leaves still come from the first run, which the program of the others passes over.
+ if(opens){
+  let at=atomicAdd(&draws[run.command+4u].instances,1u);
+  packed[run.base+2u*run.capacity+at]=stamp;
+ }
  if(seed){
   let at=atomicAdd(&draws[run.command+4u+tier].instances,1u);
   packed[run.base+(2u+tier)*run.capacity+at]=stamp;

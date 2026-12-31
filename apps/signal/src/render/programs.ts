@@ -174,7 +174,8 @@ const PROGRAMS = {
 	sky: {buffers: [], fragment: 'daylight', onto: 'paint', vertex: 'domeVertex'},
 	solid: {buffers: [MESH, STAMP], fragment: 'propPaint', onto: 'paint', vertex: 'propSolid'},
 	solidShade: {buffers: [MESH, STAMP], onto: 'shade', vertex: 'propSolidShade'},
-	streamer: {buffers: [STAMP], fragment: 'vermilion', onto: 'paint', vertex: 'streamer'}
+	streamer: {buffers: [STAMP], fragment: 'vermilion', onto: 'paint', vertex: 'streamer'},
+	wood: {buffers: [MESH, STAMP], fragment: 'trunkPaint', onto: 'paint', vertex: 'trunk'}
 } as const satisfies Record<string, ProgramOptions>
 
 export const buildPrograms = Effect.fn('World.buildPrograms')(function* (engine: Engine, shader: Shader) {

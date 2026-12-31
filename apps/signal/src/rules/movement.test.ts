@@ -248,7 +248,8 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		if (!ring) {
 			run.game.join(FRIENDS, Option.some({...ORIGIN, yaw: Math.PI, z: 99.9}), {
 				ground: -1,
-				kind: target === 'light' ? 1 : 0
+				kind: target === 'light' ? 1 : 0,
+				nth: 0
 			})
 		}
 		const input = new ActorInput()
@@ -696,7 +697,7 @@ describe('five physical surfaces and combat-neutral fade', () => {
 	it('keeps a Dev foe after replacing the farthest of full wild foes on a steep slope', () => {
 		const game = spawnHero(flatLand({floor: (_x, z) => 0.95 * z, ground: (_x, z) => 0.95 * z})).game
 		forRange(0, ENEMIES, i => {
-			game.join(FRIENDS + i, Option.some({...ORIGIN, x: 140 + i * 10}), {ground: 2 + i, kind: 0})
+			game.join(FRIENDS + i, Option.some({...ORIGIN, x: 140 + i * 10}), {ground: 2 + i, kind: 0, nth: 0})
 		})
 		game.spawnAhead(0, 'first')
 		assert.strictEqual(game.m.grounds[FRIENDS + Number.decrement(ENEMIES)], -1)
@@ -940,7 +941,11 @@ describe('enemy death grounding on 25-degree slopes', () => {
 			const game = new Game(land)
 			game.m.manner = 'still'
 			game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
-			game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: one.yaw, z: 0}), {ground: 0, kind: one.kindIdx})
+			game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: one.yaw, z: 0}), {
+				ground: 0,
+				kind: one.kindIdx,
+				nth: 0
+			})
 			const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
 			const input = new ActorInput()
 			stepAll(game, ticks(0.5), input)
@@ -1009,7 +1014,7 @@ describe('enemy death grounding on 25-degree slopes', () => {
 				const game = new Game(land)
 				game.m.manner = 'still'
 				game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
-				game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: 0, z: 0}), {ground: 0, kind: kindIdx})
+				game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: 0, z: 0}), {ground: 0, kind: kindIdx, nth: 0})
 				const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
 				const input = new ActorInput()
 				stepAll(game, ticks(0.25), input)
@@ -1031,7 +1036,7 @@ describe('enemy death grounding on 25-degree slopes', () => {
 		const wet = new Game(slope25({water: Function.constant(-0.2)}))
 		wet.m.manner = 'still'
 		wet.join(0, Option.some({x: 10, y: land.ground(10, 10), yaw: 0, z: 10}))
-		wet.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: Math.PI, z: 0}), {ground: 0, kind: 0})
+		wet.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: Math.PI, z: 0}), {ground: 0, kind: 0, nth: 0})
 		const drowned = Option.getOrThrow(wet.m.fighter(FRIENDS))
 		const input = new ActorInput()
 		stepAll(wet, ticks(0.2), input)

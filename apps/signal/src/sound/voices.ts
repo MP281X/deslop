@@ -217,6 +217,7 @@ export const SAYS: Partial<Readonly<Record<Cue, SayOptions>>> = {
 	die: {kind: 'die', least: 1.1},
 	dry: {kind: 'dry'},
 	hook: {kind: 'hook'},
+	horn: {kind: 'horn', over: true},
 	jump: {kind: 'jump'},
 	land: {kind: 'land'},
 	letgo: {kind: 'letgo'},

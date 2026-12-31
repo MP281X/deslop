@@ -1,13 +1,13 @@
 // Torn paper stands open and sways, slides off as a line and opens again elsewhere. Two questions: whether he can hold
 // his blow until it opens, and whether he runs forward, under what falls on him.
-import {Array, Schema} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, smaller} from './math.ts'
 import {MOOD, Mind} from './mind.ts'
-import type {Roll, Shies, Third, Ways} from './mind.ts'
+import type {Errand, Roll, Shies, Third, Ways} from './mind.ts'
 import {Way} from './solid.ts'
 import {Vec} from './vector.ts'
 import {DT} from './wire.ts'
@@ -157,9 +157,9 @@ export class TornMind extends Mind<TornWays, typeof Blow.Type> {
 	}
 
 	// On its way round something, dead or left alone, it is no line.
-	override decide(patrol = -1) {
+	override decide(errand = Option.none<Errand>()) {
 		this.frees({now: false})
-		super.decide(patrol)
+		super.decide(errand)
 		if (!this.free && !isLine(this.me.act)) this.me.turnThin(0)
 	}
 

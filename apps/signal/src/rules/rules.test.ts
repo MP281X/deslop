@@ -27,6 +27,7 @@ import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
 import {Pilot} from './pilot.ts'
 import {lifeOf} from './puppet.ts'
+import {SETTLEMENTS} from './settlements.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
@@ -109,7 +110,11 @@ class Dasher {
 		readonly kind?: number
 		readonly move?: string
 	}) {
-		this.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 2.2}), {ground: 0, kind: options.kind ?? 0})
+		this.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 2.2}), {
+			ground: 0,
+			kind: options.kind ?? 0,
+			nth: 0
+		})
 		const foe = Option.getOrThrow(this.game.m.fighter(FRIENDS))
 		foe.tear.lies = Math.PI
 		foe.strike(options.move ?? 'sweep')
@@ -394,7 +399,7 @@ describe('four enemies of any mix', () => {
 		})
 		forRange(0, ENEMIES, nth => {
 			const at = Option.some({x: nth * 1.5 - 1.2, y: 0, yaw: Math.PI, z: 6})
-			game.join(FRIENDS + nth, at, {ground: 0, kind: (nth + seconds) % ENEMY_KINDS.length})
+			game.join(FRIENDS + nth, at, {ground: 0, kind: (nth + seconds) % ENEMY_KINDS.length, nth: 0})
 		})
 		const asked = makeInputs()
 		function strike(tick: number) {
@@ -1289,7 +1294,9 @@ function findSite(country: Country, options: {readonly shrine: boolean}) {
 			if (Predicate.isNotUndefined(found.site)) return
 			const candidate = country.map.districts.of(i, j)
 			if (Predicate.isUndefined(candidate)) return
-			if (options.shrine ? candidate.kind === 'shrine' : candidate.kind !== 'shrine') found.site = candidate
+			if (options.shrine ? candidate.kind === 'shrine' : Option.isNone(SETTLEMENTS[candidate.kind].trial)) {
+				found.site = candidate
+			}
 		})
 	})
 	return Option.getOrThrow(Option.fromUndefinedOr(found.site))

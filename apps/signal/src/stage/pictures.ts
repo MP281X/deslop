@@ -66,6 +66,8 @@ export type PicturesOptions = {
 type Moment = {
 	readonly dt: number
 	readonly focus: PlayFocus
+	// Those only seen from afar.
+	readonly folk: readonly Standing[]
 	readonly now: number
 	readonly player: Option.Option<Player>
 	readonly session: Friends
@@ -151,6 +153,7 @@ export class Pictures {
 		const cam = this.follow(moment)
 		// Only the picture is left out: the fight, the line, the camera and the sound went on.
 		if (!this.on.watch.load.full && (this.streaming || !this.accent.hold(now, dt))) this.show(moment, cam)
+		this.scout(moment.focus)
 		Option.map(moment.session.link.phone, phone => {
 			this.on.watch.substeps({cloth: this.cloth, replays: phone.lastReplays, sim: phone.lastSubsteps})
 		})
@@ -174,6 +177,16 @@ export class Pictures {
 		return full
 	}
 
+	// A millisecond of every picture goes to the land ahead, so that no step ever waits for it.
+	private scout(focus: PlayFocus) {
+		Option.map(this.on.lagoon.land.country, country => {
+			const until = Number.increment(performance.now())
+			const ahead = {more: true}
+			while (ahead.more) ahead.more = country.scout(focus.x, focus.z) && performance.now() < until
+		})
+		this.on.watch.picture.mark(Step.Land)
+	}
+
 	private turn(now: number, dt: number) {
 		this.on.world.camera.track.turn(this.on.world.hands.tick(now, dt, this.on.world.camera.track.yaw))
 		pipe(
@@ -195,7 +208,14 @@ export class Pictures {
 		this.on.watch.picture.mark(Step.Simulation)
 		const moment = pipe(
 			Option.all({focus, session: this.on.friends.current}),
-			Option.map(one => ({...one, dt, now, player: one.session.player(), standing: one.session.standing()})),
+			Option.map(one => ({
+				...one,
+				dt,
+				folk: one.session.folk(one.focus),
+				now,
+				player: one.session.player(),
+				standing: one.session.standing()
+			})),
 			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(heroOf(one.standing)))
 		)
 		if (Option.isNone(moment)) {
@@ -213,7 +233,7 @@ export class Pictures {
 	// Whether everybody in it has a body to be drawn with.
 	private dressed(moment: Moment) {
 		if (this.playing) this.on.world.atlas.picture(moment.standing, moment.dt)
-		for (const task of this.on.wardrobe.asks(moment.standing)) this.on.run(task)
+		for (const task of this.on.wardrobe.asks([...moment.standing, ...moment.folk])) this.on.run(task)
 		const isReady = this.on.wardrobe.ready()
 		if (!isReady) this.on.watch.gate('wardrobe')
 		else if (this.playing) this.on.watch.gate('none')
@@ -301,7 +321,7 @@ export class Pictures {
 		})
 		this.unseen = {away: false, events: [], seconds: 0}
 		const eye = new Vec(cam[0], cam[1], cam[2])
-		this.cloth = this.on.world.actors.show(standing, eye, seconds, {
+		this.cloth = this.on.world.actors.show([...standing, ...moment.folk], eye, seconds, {
 			calm: this.on.calm.matches,
 			environment,
 			events: told.events,

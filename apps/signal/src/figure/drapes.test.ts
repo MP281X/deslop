@@ -153,7 +153,11 @@ it('keeps dying enemy cloth and paper grounded on a 25-degree slope', () => {
 		const game = new Game(land)
 		game.m.manner = 'still'
 		game.join(0, Option.some({x: 10, y: land.ground(10, 0), yaw: 0, z: 0}))
-		game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: Math.PI, z: 0}), {ground: 0, kind: kindIdx})
+		game.join(FRIENDS, Option.some({x: 0, y: land.ground(0, 0), yaw: Math.PI, z: 0}), {
+			ground: 0,
+			kind: kindIdx,
+			nth: 0
+		})
 		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
 		const drapes = new Drapes(foe)
 		const input = new ActorInput()

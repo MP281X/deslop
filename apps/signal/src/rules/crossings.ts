@@ -9,9 +9,9 @@ import {LOW_BEND, shoulderOf} from './passage.ts'
 import {makeBox} from './solid.ts'
 import {feature} from './structures.ts'
 import type {Feature} from './structures.ts'
+import {FIELD} from './survey.ts'
 import {Vec} from './vector.ts'
 import type {Watershed} from './watershed.ts'
-import {FIELD} from './watershed.ts'
 
 // A bank may rise across a tread even when its centre is clear.
 // Check the full block, including its rotated ends, against both surfaces.

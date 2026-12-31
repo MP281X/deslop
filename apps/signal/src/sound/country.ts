@@ -8,7 +8,8 @@ import type {Land} from '#rules/land.ts'
 import {forRange, larger} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 import {structureOf} from '#rules/structures.ts'
-import {FIELD, PITCH, basin} from '#rules/watershed.ts'
+import {FIELD, PITCH, basin} from '#rules/survey.ts'
+import type {Watershed} from '#rules/watershed.ts'
 
 // A cliff's edge falls away within so many metres to one of its sides.
 const ROUND = [
@@ -24,7 +25,7 @@ const NOTHING = {bird: Option.none<Spot>(), rapids: Option.none<Spot>(), ridge: 
 function onCrest(land: Land, at: Spot) {
 	const high = land.ground(at.x, at.z)
 	return (
-		Option.exists(land.country, country => high > country.map.biome.sounds.crest) &&
+		Option.exists(land.country, country => high > country.map.biomeAt(at.x, at.z).sounds.crest) &&
 		Math.abs(at.y - high) < 1 &&
 		Array.some(ROUND, step => land.ground(at.x + step[0], at.z + step[1]) < high - 8)
 	)
@@ -57,10 +58,18 @@ class Nearest {
 	}
 }
 
-export function survey(land: Land, at: Spot) {
+// The fall in the gorge he is in, else the one of the town of this realm.
+function cascade(map: Watershed, at: Spot) {
+	const gorge = map.gorgeAt(at.x, at.z)
+	if (Predicate.isNotUndefined(gorge)) return {x: gorge.x, y: gorge.level, z: gorge.z}
+	const town = map.townAt(at.x, at.z)?.falls?.fall
+	return Predicate.isUndefined(town) ? CURTAIN : {x: town.x, y: map.read(town.x, town.z, 'water'), z: town.z}
+}
+
+export function overhear(land: Land, at: Spot) {
 	const country = Option.getOrUndefined(land.country)
 	if (Predicate.isUndefined(country)) return {...ground(land, at), ...NOTHING, cascade: CURTAIN}
-	const sounds: Biome['sounds'] = country.map.biome.sounds
+	const sounds: Biome['sounds'] = country.map.biomeAt(at.x, at.z).sounds
 	const bird = new Nearest(at)
 	const rapids = new Nearest(at)
 	const ridge = new Nearest(at)
@@ -80,12 +89,5 @@ export function survey(land: Land, at: Spot) {
 			if (node.grove > sounds.birds.grove || basin(x, z)) bird.offer(spot, 3)
 		})
 	})
-	const fall = country.map.gorgeAt(at.x, at.z)
-	return {
-		...ground(land, at),
-		bird: bird.at,
-		cascade: Predicate.isUndefined(fall) ? CURTAIN : {x: fall.x, y: fall.level, z: fall.z},
-		rapids: rapids.at,
-		ridge: ridge.at
-	}
+	return {...ground(land, at), bird: bird.at, cascade: cascade(country.map, at), rapids: rapids.at, ridge: ridge.at}
 }

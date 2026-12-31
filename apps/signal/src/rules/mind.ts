@@ -24,7 +24,9 @@ const PAIR = 0.3
 const FALLS = {later: 1, stays: 0}
 const FLIES = {later: 0.6, stays: 0.3}
 // Metres a second on its way back to its post.
-const STROLL = 1.9
+// Nearer than this he leaves a lookout no time for his horn, further off the lookout waits.
+const SIGNALS = {maximum: 18, minimum: 3.5}
+export const STROLL = 1.9
 // What it does while it does not strike.
 export const MOOD = {back: 2, come: 0, ring: 1, still: 3} as const
 
@@ -116,6 +118,9 @@ export class Order {
 	}
 }
 
+// Where somebody is to be while he has nobody to fight.
+export type Errand = {readonly pace: number; readonly x: number; readonly z: number}
+
 // At least the first, and by chance up to the second more: seconds mostly.
 export type Roll = readonly [least: number, more: number]
 
@@ -139,9 +144,13 @@ export type Third = {readonly chance: number; readonly steel: number}
 export const Manner = Schema.Literals(['still', 'guard', 'fight'])
 
 export type Table = {
+	// The horn of a lookout has sounded.
+	readonly alert: (by: Fighter) => void
 	readonly arena: (slot: number) => Option.Option<Arena>
 	readonly chronicle: Chronicle
 	readonly hunting: (foe: number, friend: number) => boolean
+	// Whether somebody would come if this one blew his horn.
+	readonly isHeard: (by: Fighter) => boolean
 	readonly manner: typeof Manner.Type
 	readonly minds: readonly Mind[]
 }
@@ -177,6 +186,8 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 	heat = 0
 	// Another blow follows the one before.
 	again = false
+	// Whether it has tried to call the others since it saw somebody: once, however that went.
+	called = false
 	// Somebody else had his turn, and until when it breathes after that.
 	queues = false
 	breathes = 0
@@ -460,14 +471,15 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 		this.cancel()
 	}
 
-	decide(patrol = -1) {
+	decide(errand = Option.none<Errand>()) {
 		this.reconsider()
 		this.me.guarding = this.table.manner === 'guard' && !this.me.dead
 		if (this.me.guarding && this.me.foe.slot >= 0) this.me.faceTo(this.me.toward)
 		this.me.want.put(0, 0, 0)
 		if (this.me.dead || !this.fights) return
 		if (this.me.foe.slot < 0) {
-			this.goHome(patrol)
+			this.called = false
+			this.goHome(Option.getOrElse(errand, () => ({pace: STROLL, x: this.post.x, z: this.post.z})))
 			return
 		}
 		this.range = this.me.range
@@ -478,14 +490,15 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 	}
 
 	// With nobody to fight it walks back to its post, and is whole again before long.
-	private goHome(patrol: number) {
+	private goHome(to: Errand) {
 		if (!this.me.rehearsing) this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
-		const x = this.post.x - this.me.place.x
-		const stride = patrol < 0 ? 0 : 3.2 * exactSin(this.table.chronicle.tick * DT * 0.52 + patrol * 6.28)
-		const z = this.post.z + stride - this.me.place.z
+		const x = to.x - this.me.place.x
+		const z = to.z - this.me.place.z
 		const far = exactHypot(x, z)
 		if (far < 0.6 || this.me.act.on || this.me.alt > 0) return
-		this.me.want.put((x / far) * STROLL, 0, (z / far) * STROLL)
+		// Unhurried behind a mark that moves on, so that he never stops and starts.
+		const speed = smaller(to.pace, far * 1.6)
+		this.me.want.put((x / far) * speed, 0, (z / far) * speed)
 		this.detour.bend(this.me, DT)
 		this.me.faceTo(exactAtan2(this.me.want.x, this.me.want.z))
 	}
@@ -501,6 +514,7 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 	protected think() {
 		this.habit *= exactExp(-DT / 7)
 		this.t += DT
+		if (this.signals()) return
 		if (
 			!this.approach.watch(
 				() => Array.map(this.allies, mind => mind.approach),
@@ -511,6 +525,25 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 		} else if (this.approach.can && this.approach.following) {
 			this.goesRound()
 		}
+	}
+
+	// Of one who watches alone: arm up, and then the horn. A blow that throws him out of it keeps the others where they are.
+	private signals() {
+		const act: Fighter['act'] = this.me.act
+		if (act.name === 'horn') {
+			this.me.faceTo(this.to)
+			if (act.t >= act.def.touch && !act.told) {
+				act.told = true
+				this.table.chronicle.say('horn', this.me, {at: this.me.rig.head.at})
+				this.table.alert(this.me)
+			}
+			return true
+		}
+		if (this.called || act.on || this.me.alt > 0 || !Number.between(this.range, SIGNALS)) return false
+		this.called = true
+		if (Predicate.isUndefined(this.me.kind.motions['horn']) || !this.table.isHeard(this.me)) return false
+		this.me.start('horn')
+		return true
 	}
 
 	// What the other just began is noticed a little later, never at once.
@@ -579,7 +612,7 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'detour', 'approach', 'heard', 'openingIn', 'hops', 'hopped')
+		tape.keep(this, 'detour', 'approach', 'heard', 'openingIn', 'hops', 'hopped', 'called')
 		this.order.keep(tape, this.me)
 		tape.keep(this, 'post', 'mood')
 		const motions = this.me.foe.kind.motions

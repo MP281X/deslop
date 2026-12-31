@@ -30,6 +30,7 @@ export const EVENTS = {
 	heavy: 'contact',
 	hit: 'contact',
 	hook: 'contact',
+	horn: 'contact',
 	jump: 'contact',
 	land: 'contact',
 	letgo: 'contact',

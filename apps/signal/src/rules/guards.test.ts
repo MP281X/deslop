@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import {Commands} from './commands.ts'
 import {Country} from './country.ts'
@@ -11,9 +11,10 @@ import {Journal, Replica} from './journal.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {forRange} from './math.ts'
+import {SETTLEMENTS} from './settlements.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
-import {FIELD} from './watershed.ts'
+import {FIELD} from './survey.ts'
 import type {Site} from './watershed.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, RINGS, Word, gestureOfLock, isGesture, makeInputs} from './wire.ts'
 
@@ -24,6 +25,11 @@ const CELLS = Array.flatMap(Array.range(-10, 10), i => Array.map(Array.range(-10
 
 function activeFoes(game: Game) {
 	return Array.filter(ENEMY_SLOTS, slot => game.m.on[slot] === 1)
+}
+
+// How many of them keep that court.
+function keeping(game: Game, site: Site) {
+	return Array.countBy(activeFoes(game), slot => game.m.grounds[slot] === site.key)
 }
 
 function approachFor(land: Land, site: Site) {
@@ -139,7 +145,7 @@ describe('major district garrisons and wire capacity', () => {
 		seed => {
 			const country = new Country(Function.constant(1), seed)
 			const land = country.land(createTestLand())
-			for (const site of findSitesByKind(country, ['town', 'hamlet', 'aqueduct', 'tower'])) {
+			for (const site of findSitesByKind(country, ['village', 'aqueduct', 'tower', 'cloister', 'market', 'weir'])) {
 				const fight = country.fight(site.key)
 				assert.isDefined(fight)
 				assert.strictEqual(fight.radius, 24)
@@ -153,13 +159,14 @@ describe('major district garrisons and wire capacity', () => {
 				a.encounter()
 				b.encounter()
 
-				const slots = activeFoes(a)
+				assert.deepStrictEqual(activeFoes(b), activeFoes(a))
+				// Whoever keeps watch on the road nearby may have woken as well.
+				const slots = Array.filter(activeFoes(a), slot => a.m.grounds[slot] === site.key)
 				assert.isAtLeast(slots.length, 8)
 				assert.isAtMost(slots.length, 10)
-				assert.deepStrictEqual(activeFoes(b), slots)
 
 				// Lead sentry sits on the major home (site.x, site.z + 6).
-				const lead = a.v[FRIENDS]
+				const lead = a.v[slots[0] ?? FRIENDS]
 				assert.isDefined(lead)
 				assert.closeTo(lead.x, site.x, 1e-4)
 				assert.closeTo(lead.z, site.z + 6, 1e-4)
@@ -170,7 +177,6 @@ describe('major district garrisons and wire capacity', () => {
 					const twin = b.v[slot]
 					assert.isDefined(foe)
 					assert.isDefined(twin)
-					assert.strictEqual(a.m.grounds[slot], site.key)
 					assert.isBelow(a.m.kinds[slot] ?? 99, 4)
 					assert.strictEqual(foe.x, twin.x)
 					assert.strictEqual(foe.y, twin.y)
@@ -189,10 +195,16 @@ describe('major district garrisons and wire capacity', () => {
 	it('musters both neighbouring districts and still keeps a distant shrine defended', () => {
 		const country = new Country(Function.constant(1), 42_046)
 		const land = country.land(createTestLand())
-		const a = country.map.districts.of(1, 2)
-		const b = country.map.districts.of(1, 3)
-		assert.isDefined(a)
-		assert.isDefined(b)
+		// Two garrisons near enough for somebody between them to wake both.
+		const [a, b] = pipe(
+			Array.range(0, 440),
+			Array.map(k => country.map.districts.of((k % 21) - 10, Math.floor(k / 21) - 10)),
+			Array.filter(Predicate.isNotUndefined),
+			Array.filter(site => Option.isNone(SETTLEMENTS[site.kind].trial)),
+			homes => Array.cartesian(homes, homes),
+			Array.findFirst(pair => pair[1].z > pair[0].z && exactHypot(pair[0].x - pair[1].x, pair[0].z - pair[1].z) < 50),
+			Option.getOrThrow
+		)
 		const [shrine] = findSitesByKind(country, ['shrine'])
 		assert.isDefined(shrine)
 		const game = new Game(land)
@@ -253,7 +265,7 @@ describe('major district garrisons and wire capacity', () => {
 	it('preserves checkpoint replay, unwatched/Dev replacement, and respawn behaviour with 8-10 district guards', () => {
 		const country = new Country(Function.constant(1))
 		const land = country.land(createTestLand())
-		const [town] = findSitesByKind(country, ['town'])
+		const [town] = findSitesByKind(country, ['village'])
 		assert.isDefined(town)
 
 		// 1) Reclaims unwatched distant enemies so a district gets its full garrison, while never evicting a DEV foe.
@@ -263,7 +275,8 @@ describe('major district garrisons and wire capacity', () => {
 		forRange(0, 4, i => {
 			game.join(FRIENDS + i, Option.some({x: town.x + 300 + i * 10, y: 0, yaw: 0, z: town.z + 300}), {
 				ground: 0,
-				kind: 0
+				kind: 0,
+				nth: 0
 			})
 		})
 		game.encounter()
@@ -308,7 +321,7 @@ describe('major district garrisons and wire capacity', () => {
 		const respawn = new Game(land)
 		assert.isTrue(respawn.join(0, Option.some(approach)))
 		respawn.encounter()
-		const expectedCount: number = activeFoes(respawn).length
+		const expectedCount: number = keeping(respawn, town)
 		assert.isAtLeast(expectedCount, 8)
 		const first = Option.getOrThrow(respawn.m.fighter(FRIENDS))
 		first.hp = 0
@@ -317,7 +330,7 @@ describe('major district garrisons and wire capacity', () => {
 			respawn.step(asked)
 			respawn.encounter()
 		})
-		assert.strictEqual(activeFoes(respawn).length, expectedCount)
+		assert.strictEqual(keeping(respawn, town), expectedCount)
 
 		// Move hero >55m away so the garrison despawns cleanly.
 		const hero = Option.getOrThrow(respawn.m.fighter(0))
@@ -327,7 +340,7 @@ describe('major district garrisons and wire capacity', () => {
 			respawn.step(asked)
 			respawn.encounter()
 		})
-		assert.strictEqual(activeFoes(respawn).length, 0)
+		assert.strictEqual(keeping(respawn, town), 0)
 
 		// Returning respawns the exact same garrison count.
 		hero.place.put(approach.x, approach.y, approach.z)
@@ -336,7 +349,7 @@ describe('major district garrisons and wire capacity', () => {
 			respawn.step(asked)
 			respawn.encounter()
 		})
-		assert.strictEqual(activeFoes(respawn).length, expectedCount)
+		assert.strictEqual(keeping(respawn, town), expectedCount)
 
 		// 5) Party wipe raises nearby district guards onto open non-overlapping court spots without clipping buildings.
 		const wipe = new Game(land)

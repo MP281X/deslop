@@ -1,21 +1,24 @@
-import {Array, Number, Option} from 'effect'
+import {Array, Number} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {MATERIAL} from './materials.ts'
 import {stageField} from './props.ts'
 
-import {besideArena} from '#rules/arenas.ts'
-import type {Biome} from '#rules/biome.ts'
+import type {Look} from '#rules/biome.ts'
 import type {Country} from '#rules/country.ts'
+import {PAINT} from '#rules/highlands.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
 import type {Feature} from '#rules/structures.ts'
-import {distanceToRoad, FIELD, PITCH, scatter} from '#rules/watershed.ts'
+import {FIELD, PITCH, scatter} from '#rules/survey.ts'
+import {distanceToTrail} from '#rules/watershed.ts'
 
+// Bare slate: neither grass nor bush roots where the grove reads below this.
+const BARE = -1.2
 // The words of one corner of a tile, in the order of `Plot` in the shader: where it is, its slope and what covers it, the
 // heights of the coarser tile and its water, and how its neighbours lie.
-const AT = {bed: 1, coarseBed: 8, coarseWater: 9, dx: 4, dz: 5, snow: 7, verge: 15, water: 10} as const
+const AT = {bed: 1, coarseBed: 8, coarseWater: 9, dx: 4, dz: 5, grove: 6, snow: 7, verge: 15, water: 10} as const
 const PLOT = 16
 const GRID = 26 * 26
 export const CELLS = 25
@@ -69,6 +72,7 @@ function bears(values: Float32Array, at: number) {
 		f32(values, at + AT.verge) > -0.46 &&
 		f32(values, at + AT.bed) > f32(values, at + AT.water) + 0.48 &&
 		f32(values, at + AT.snow) < 0.39 &&
+		f32(values, at + AT.grove) >= BARE &&
 		Math.hypot(f32(values, at + AT.dx), f32(values, at + AT.dz)) < 0.79
 	)
 }
@@ -100,7 +104,7 @@ function crownAt(
 class Ground {
 	private readonly country: Country
 	private readonly decks: readonly Feature[]
-	private readonly roads: Parameters<typeof distanceToRoad>[0]
+	private readonly roads: Parameters<typeof distanceToTrail>[0]
 	private readonly step: number
 	private readonly way = new Way()
 	private readonly x: number
@@ -118,12 +122,13 @@ class Ground {
 		this.z = z
 	}
 
-	// Under 0 what keeps grass away: a deck above it, or a road and how near its middle is.
+	// Under 0 what keeps grass away: a town, a deck above it, or a road and how near its middle is.
 	verge(u: number, v: number, options: {readonly dry: boolean}) {
 		const x = u + PITCH * 0.5
 		const z = v + PITCH * 0.5
 		if (Array.some(this.decks, f => f.solid.beside(x, z, 0.43) && f.solid.away(x, z, this.way).d < 0.43)) return -1
-		return options.dry ? -2 * larger(0, 1 - distanceToRoad(this.roads, u, v) / 2.8) : 0
+		if (this.country.map.settled(u, v, 0.6)) return -1.3
+		return options.dry ? -2 * larger(0, 1 - distanceToTrail(this.roads, u, v) / 2.8) : 0
 	}
 
 	// How it and its water fall here, by the four neighbours.
@@ -163,12 +168,7 @@ class Ground {
 
 	// Writes every plot of the tile. Returns what grows and foams on it.
 	rise(values: Float32Array) {
-		// Give the sparse crowns the same sight lines as the solid trees.
-		const beside = besideArena(this.country.map, {
-			i: Math.floor(((this.x + (CELLS * this.step) / 2) * PITCH) / FIELD),
-			j: Math.floor(((this.z + (CELLS * this.step) / 2) * PITCH) / FIELD)
-		})
-		const growth: Biome['look']['growth'] = this.country.map.biome.look.growth
+		const growth: Look['growth'] = PAINT.growth
 		const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<readonly number[]>(), wet: false}
 		forRange(0, GRID, k => {
 			const i = this.x + (k % 26) * this.step
@@ -206,7 +206,6 @@ class Ground {
 			)
 			const seed = scatter(i, j, this.country.map.seed)
 			if (seed < growth.crown && rooted(k, i, j) && bears(values, k * PLOT)) {
-				if (Option.exists(beside, open => !open(u, v, 2.1))) return
 				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, {i, j, seed, spire: seed < growth.spire})
 			}
 		})
@@ -259,6 +258,7 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 				inside(k) &&
 				f32(values, i + AT.verge) >= Math.fround(-0.46) &&
 				f32(values, i + AT.snow) < Math.fround(0.42) &&
+				f32(values, i + AT.grove) >= BARE &&
 				reachOf(request, k) === reach
 			)
 		})

@@ -3,7 +3,7 @@ import random
 import struct
 import sys
 import zlib
-from math import cos, sin, tau, pi, exp, hypot
+from math import atan2, cos, sin, tau, pi, exp, hypot
 from pathlib import Path
 from random import uniform as roll, choice
 
@@ -196,42 +196,73 @@ def cedar(x,y,z,r,length,vertical=False,slope=0):
         land.faces.append((m,m-i-1,m-i))
 
 
+def block(x,y,z,w,h,d,slope=0,tint=1):
+    """A dressed stone: a worn arris all round, never two alike."""
+    start = len(land.vertices)
+    timber(x,y,z,w,h,d,slope,tint,0)
+    for k in range(start,len(land.vertices)):
+        u,v,q = land.vertices[k]
+        land.vertices[k] = (u+.011*sin(31*z+17*v),v+.012*sin(23*z+9*u),q)
+
+
+def vault(z):
+    """The underside of the arch: water and swimmers pass below it."""
+    return -1.42+2.46*(1-min(1,abs(z)/4.75)**2.3)**.5
+
+
+# Treads of three courses each, their joints broken along the way.
 for i,y in enumerate(steps):
     z = (i-19.5)*.3
-    tint = [.94,1.09,.86,1.04,.91][(i//3)%5]*roll(.94,1.03)
-    # Skew the sawn ends outside the rails. Do not disturb the tread.
-    x = -1.85+roll(-.038,.038)
-    w = roll(1.16,1.27)
-    start = len(land.vertices)
-    timber(x,y-.07,z,w,.07,.151,-z*.0533,tint)
-    left,right = roll(-.068,.068),roll(-.068,.068)
-    for k in range(start,len(land.vertices)):
-        u,v,h = land.vertices[k]
-        land.vertices[k] = (u+(left if u<x else right)*(v+z)/.151,v,h)
-    if i%5==1:
-        for side in (-1,1):
-            timber(-1.85+side*.88,y+.002,z,.019,.004,.019,tint=.21)
+    split = [-.46,.21,-.08][i%3]
+    for u,w in [((-1.2+split)/2,(split+1.2)/2),((1.2+split)/2,(1.2-split)/2)]:
+        block(-1.85+u,y-.07,z,w-.008,.07,.146,-z*.0533,[.97,1.06,.9,1.02,.94][(2*i+(u>0))%5]*roll(.95,1.04))
+for x,side in [(-2.98,-1),(-.72,1)]:
+    # Walls over the arch, and its ring of long stones standing proud of them.
+    for k in range(24):
+        a,c = (k-12)*.5,(k-11)*.5
+        for row in range(5):
+            low,high = [[vault(v)+(arch(v)-.08-vault(v))*(row+q)/5 for v in (a,c)] for q in (0,1)]
+            if low[0]+low[1] > -2.8 or row:
+                face = [(x,low[0],a),(x,low[1],c),(x,high[1],c),(x,high[0],a)]
+                land.quad(0,*(face if side<0 else face[::-1]),[.92,1.04,.86,.98,1.08][(k*2+row*3)%5])
+    for k in range(17):
+        z = (k-8)*.56
+        t = -atan2(vault(z+.05)-vault(z-.05),.1)
+        rise = .3+.05*(k%2)
+        corner = [(z+u*cos(t)+v*sin(t),vault(z)-u*sin(t)+v*cos(t)) for u,v in [(-.265,-.03),(.265,-.03),(.28,rise),(-.28,rise)]]
+        o,m = x+side*.075,x-side*.16
+        near = [(o,q,r) for r,q in corner]
+        far = [(m,q,r) for r,q in corner]
+        tint = [1.09,.95,1.03][k%3]
+        land.quad(0,*(near if side<0 else near[::-1]),tint)
+        for u in range(4):
+            v = (u+1)%4
+            face = near[u],near[v],far[v],far[u]
+            land.quad(0,*(face[::-1] if side<0 else face),tint*.9)
+# The vault itself, seen from the water.
+for k in range(24):
+    a,c = (k-12)*.4,(k-11)*.4
+    land.quad(0,(-2.98,vault(a),a),(-.72,vault(a),a),(-.72,vault(c),c),(-2.98,vault(c),c),.62+.1*(k%2))
 for x in (-2.88,-.82):
     for i in range(9):
         z = i*1.5-6
         y = arch(z)
         start = len(land.vertices)
-        foot = -1.4 if i%2 == 0 else y-.3
-        cedar(x,(foot+y+.91)/2,z,.099,(y+.91-foot)/2,True)
-        if i in (2,4,6):
-            for side in (-1,1):
-                timber(x,y-.68,z+side*.39,.062,.084,.44,side*.88,.81)
-        cedar(x,y+.9,z,.127,.053,True)
-        fitting(start)
         top = 2.77 if (x,z) in [(-2.88,0),(-.82,-1.5)] else .94
-        posts.append([x,z,-1.4,y+top,.097])
+        block(x,y+.36,z,.155,.5,.155,tint=1.03+.05*(i%2))
+        block(x,y+.9,z,.19,.055,.19,tint=1.1)
+        fitting(start)
+        posts.append([x,z,vault(z)+.2 if abs(z)<4.6 else -1.4,y+top,.097])
         if i:
             mid = z-.75
             a,b = arch(z-1.5),arch(z)
-            # The stringer belongs to the deck, not the camera-cut handrail.
-            cedar(x,(a+b)*.5-.22,mid,.079,.76,slope=(b-a)/1.5)
             start = len(land.vertices)
-            cedar(x,(a+b)*.5+.78,mid,.079,.76,slope=(b-a)/1.5)
+            # Two courses under a coping, the joints of one over the stones of the other.
+            for u,w in [(-.42,.3),(.18,.29),(.6,.12)]:
+                block(x,(a+b)*.5+.16+u*(b-a)/1.5,mid+u,.1,.17,w,(b-a)/1.5,roll(.88,1.04))
+            for u,w in [(-.6,.12),(-.17,.3),(.4,.26)]:
+                block(x,(a+b)*.5+.5+u*(b-a)/1.5,mid+u,.09,.16,w,(b-a)/1.5,roll(.92,1.07))
+            block(x,(a+b)*.5+.73,mid,.135,.055,.6,(b-a)/1.5,1.1)
             fitting(start)
             rails.append([x,mid,min(a,b)-.32,max(a,b)+.84])
 
@@ -296,7 +327,7 @@ def limb(points,radii,sides=10,tint=.71,bark=False):
 def lantern(x,z,base,side):
     start = len(land.vertices)
     y = base+2.7
-    cedar(x,base+1.32,z,.088,1.51,True)
+    block(x,base+1.32,z,.115,1.51,.115,tint=1.02)
     timber(x+side*.35,y,z,.54,.065,.09)
     p = Vector((x,y-.61,z))
     limb([p,p+Vector((side*.55,.6,0))],[.068,.068],5)

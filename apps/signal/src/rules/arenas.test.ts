@@ -2,12 +2,12 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option} from 'effect'
 
-import type {ArenaName} from './arenas.ts'
 import {Country} from './country.ts'
 import {exactHypot} from './exact.ts'
 import {AID, Game} from './game.ts'
 import {enemyAt, numberOfEnemy} from './kinds.ts'
 import {forRange} from './math.ts'
+import type {ArenaName} from './posts.ts'
 import {Way} from './solid.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, ENEMIES, FRIENDS, HZ, RINGS, Word, makeInputs} from './wire.ts'
@@ -35,6 +35,10 @@ function met(boss: ArenaName) {
 	return {...world, ...lairOf(world.country, boss), game}
 }
 
+function body(game: Game, slot: number) {
+	return Option.getOrThrow(game.m.fighter(slot))
+}
+
 function living(game: Game) {
 	return Array.filter(
 		Array.range(FRIENDS, Number.decrement(ACTORS)),
@@ -42,8 +46,9 @@ function living(game: Game) {
 	)
 }
 
-function body(game: Game, slot: number) {
-	return Option.getOrThrow(game.m.fighter(slot))
+// The town under a fall has a watch of its own.
+function bosses(game: Game) {
+	return Array.filter(living(game), slot => body(game, slot).kind.role === 'boss')
 }
 
 function fell(game: Game, slot: number) {
@@ -100,7 +105,7 @@ describe('the ground a boss is met on', () => {
 		const dev = met('sentinel')
 		const own = Array.filter(
 			dev.country.ringsNear(dev.fight.at.x, dev.fight.at.z),
-			one => exactHypot(one.ring.to.x - dev.fight.at.x, one.ring.to.z - dev.fight.at.z) < 14
+			one => exactHypot(one.ring.to.x - dev.fight.at.x, one.ring.to.z - dev.fight.at.z) < 16
 		)
 		assert.strictEqual(own.length, 2)
 		const [left, right] = own
@@ -125,17 +130,17 @@ describe('the ground a boss is met on', () => {
 		}
 	})
 
-	it.each(KEEPERS)('wakes nobody who walks up: only Dev opens the fight with the %s', boss => {
+	it.each(KEEPERS)('has the %s waiting for whoever walks up, and hunting nobody who stays outside', boss => {
 		const world = openCountry()
 		const lair = lairOf(world.country, boss)
 		const game = new Game(world.land)
-		for (const at of [lair.arena.approach, lair.fight.at]) {
-			if (game.m.on[0] === 1) game.m.relocate(0, at)
-			else game.join(0, Option.some(at))
-			game.read()
-			wait(game, 24)
-			assert.deepStrictEqual(living(game), [])
-		}
+		game.join(0, Option.some(lair.arena.approach))
+		wait(game, 24)
+		const [foe] = bosses(game)
+		assert.isDefined(foe)
+		assert.strictEqual(body(game, foe).kind.name, boss)
+		assert.isBelow(exactHypot(body(game, foe).place.x - lair.fight.at.x, body(game, foe).place.z - lair.fight.at.z), 1)
+		assert.isFalse(game.m.hunting(foe, 0))
 	})
 })
 
@@ -200,14 +205,14 @@ describe('dev and a boss', () => {
 	it('brings a second one to the same fight, and leaves every other fight alone', () => {
 		const dev = met('stalker')
 		dev.game.spawnAhead(0, 'sentinel')
-		const [stalker, sentinel] = living(dev.game)
+		const [stalker, sentinel] = bosses(dev.game)
 		assert.isDefined(stalker)
 		assert.isDefined(sentinel)
 		body(dev.game, sentinel).hp -= 40
 		const wounded = body(dev.game, sentinel).hp
 		dev.game.join(1, Option.some({x: 5, y: 0, yaw: 0, z: 5}))
 		dev.game.spawnAhead(1, 'sentinel')
-		assert.deepStrictEqual(living(dev.game), [stalker, sentinel])
+		assert.deepStrictEqual(bosses(dev.game), [stalker, sentinel])
 		assert.strictEqual(body(dev.game, sentinel).hp, wounded)
 		assert.isAbove(body(dev.game, 0).place.distance(body(dev.game, 1).place), 1)
 
@@ -225,7 +230,7 @@ describe('dev and a boss', () => {
 		fell(dev.game, FRIENDS)
 		wait(dev.game, 2)
 		dev.game.spawnAhead(0, 'sentinel')
-		assert.strictEqual(living(dev.game).length, 1)
+		assert.strictEqual(bosses(dev.game).length, 1)
 		assert.strictEqual(body(dev.game, FRIENDS).hp, body(dev.game, FRIENDS).full)
 	})
 
@@ -235,12 +240,12 @@ describe('dev and a boss', () => {
 		dev.game.m.relocate(0, {x: 0, y: 0, yaw: 0, z: 0})
 		dev.game.read()
 		forRange(Number.increment(FRIENDS), ACTORS, slot => {
-			dev.game.join(slot, Option.some({x: 300 + slot * 5, y: 0, yaw: 0, z: 900}), {ground: 0, kind: 0})
+			dev.game.join(slot, Option.some({x: 300 + slot * 5, y: 0, yaw: 0, z: 900}), {ground: 0, kind: 0, nth: 0})
 		})
 		assert.strictEqual(living(dev.game).length, ENEMIES)
 		dev.game.spawnAhead(0, 'stalker')
 		assert.strictEqual(dev.game.m.grounds[FRIENDS], lairOf(dev.country, 'sentinel').fight.key)
-		assert.isTrue(Array.some(living(dev.game), slot => body(dev.game, slot).kind.name === 'stalker'))
+		assert.isTrue(Array.some(bosses(dev.game), slot => body(dev.game, slot).kind.name === 'stalker'))
 	})
 })
 
@@ -336,7 +341,7 @@ describe('a boss that is beaten', () => {
 		game.m.relocate(0, {...at, x: 312})
 		game.read()
 		game.encounter()
-		const [other] = living(game)
+		const [other] = bosses(game)
 		assert.isDefined(other)
 		fell(game, other)
 		wait(game, 2)
@@ -345,16 +350,16 @@ describe('a boss that is beaten', () => {
 		game.m.relocate(0, {...at, x: 12})
 		game.read()
 		wait(game, 115 * HZ)
-		assert.deepStrictEqual(living(game), [])
+		assert.deepStrictEqual(bosses(game), [])
 		wait(game, 6 * HZ)
 		assert.deepStrictEqual(
-			Array.map(living(game), slot => game.m.grounds[slot]),
+			Array.map(bosses(game), slot => game.m.grounds[slot]),
 			[0]
 		)
 		game.m.relocate(0, {...at, x: 312})
 		game.read()
 		wait(game, 30 * HZ)
-		assert.isFalse(Array.some(living(game), slot => game.m.grounds[slot] === 1))
+		assert.isFalse(Array.some(bosses(game), slot => game.m.grounds[slot] === 1))
 		assert.deepStrictEqual(game.seals(), [0, 1])
 	})
 
@@ -364,8 +369,7 @@ describe('a boss that is beaten', () => {
 		wait(dev.game, 2)
 		assert.deepStrictEqual(dev.game.seals(), [dev.fight.key])
 		wait(dev.game, 6 * HZ)
-		assert.deepStrictEqual(living(dev.game), [])
-		assert.isFalse(dev.game.v[FRIENDS]?.on)
+		assert.deepStrictEqual(bosses(dev.game), [])
 		assert.isFalse(dev.game.travel(0, dev.fight.key))
 	})
 })

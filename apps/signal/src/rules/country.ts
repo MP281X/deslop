@@ -1,38 +1,41 @@
 // The infinite country: plans each field the first time somebody asks for it, and answers what is where.
-import {Array, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
 
-import {arenaKey} from './arenas.ts'
-import type {ArenaName} from './arenas.ts'
 import type {Encounter} from './encounter.ts'
+import {Errand, finish} from './errand.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {planField} from './field.ts'
+import {layOut} from './field.ts'
 import type {Field} from './field.ts'
-import {HIGHLANDS} from './highlands.ts'
 import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
-import {forRange, larger, smaller, smooth} from './math.ts'
+import {forRange, larger, lerp, smaller, smooth} from './math.ts'
+import type {Flat} from './math.ts'
 import {CLOSE, Page} from './page.ts'
 import {RING_SEARCH} from './passage.ts'
+import {arenaIn} from './posts.ts'
+import type {ArenaName} from './posts.ts'
+import {Shelf, squares} from './shelf.ts'
 import {Cut} from './solid.ts'
 import type {Solid} from './solid.ts'
+import {basin, DISTRICT, FIELD, fieldAt, PITCH, REALM, scatter, WORLD_SEED} from './survey.ts'
+import {wardsAt} from './town.ts'
 import {Vec} from './vector.ts'
+import type {Site as Ward} from './ward.ts'
 import type {Site} from './watershed.ts'
-import {
-	basin,
-	distanceToRoad,
-	DISTRICT,
-	FIELD,
-	fieldAt,
-	scatter,
-	Shelf,
-	squares,
-	Watershed,
-	WORLD_SEED
-} from './watershed.ts'
+import {distanceToTrail, Watershed} from './watershed.ts'
 
 // Fields hold all their solids: more of them at once is too much for a phone.
 const HELD = 1024
 const AROUND = Array.cartesian([-1, 0, 1], [-1, 0, 1])
+const CORNERS = Array.cartesian([0, 1], [0, 1])
+
+function fieldsWithin(x: number, z: number, r: number) {
+	return Array.cartesianWith(
+		Array.range(Math.floor((x - r) / FIELD), Math.floor((x + r) / FIELD)),
+		Array.range(Math.floor((z - r) / FIELD), Math.floor((z + r) / FIELD)),
+		(i, j) => ({i, j})
+	)
+}
 
 function residue(i: number) {
 	return ((i % 8) + 8) % 8
@@ -43,9 +46,23 @@ function addressedCell(value: number, index: number) {
 	return low + residue(index - low)
 }
 
+// Cells in the order somebody in the middle one reaches them.
+function outward(reach: number) {
+	return pipe(
+		Array.range(-reach, reach),
+		Array.flatMap(i => Array.map(Array.range(-reach, reach), j => ({far: i * i + j * j, i, j}))),
+		Array.sortBy(Order.mapInput(Order.Number, cell => cell.far))
+	)
+}
+// Holds are looked for a rope's length away: the fields one step beyond that come first.
+const FIELDS_AHEAD = outward(Math.ceil((RING_SEARCH + FIELD) / FIELD))
+const REALMS_AHEAD = outward(2)
+const REALMS_FAR = outward(5)
+const CELLS = Number.round(FIELD / PITCH, 0)
+
 export class Country {
 	readonly map: Watershed
-	private readonly fields = new Shelf<Field>((i, j) => planField(this.map, i, j), HELD)
+	private readonly fields = new Shelf<Field>((i, j) => new Errand(layOut(this.map, i, j)).value, HELD)
 	// Nothing reaches further than into the next field.
 	private readonly pages = new Shelf<Page>(
 		(i, j) =>
@@ -60,37 +77,91 @@ export class Country {
 	)
 
 	constructor(shore: (x: number, z: number) => number, seed = WORLD_SEED) {
-		this.map = new Watershed(seed, shore, HIGHLANDS)
+		this.map = new Watershed(seed, shore)
 	}
 
 	field(i: number, j: number) {
 		return this.fields.of(i, j)
 	}
 
-	private missing(shelves: typeof this.fields | typeof this.pages, i: number, j: number) {
+	private scouting = Option.none<Errand<void>>()
+	// One small piece of the land ahead of somebody. Says whether there is more to do.
+	scout(x: number, z: number) {
+		if (Option.exists(this.scouting, errand => errand.step())) return true
+		this.scouting = pipe(
+			this.nextField(x, z),
+			Option.orElse(() => this.nextPage(x, z)),
+			Option.orElse(() => this.nextRealm(x, z))
+		)
+		return Option.isSome(this.scouting)
+	}
+	private nextPage(x: number, z: number) {
 		return pipe(
 			AROUND,
-			Array.map(to => ({i: i + to[0], j: j + to[1]})),
-			Array.findFirst(at => !shelves.has(at.i, at.j))
+			Array.map(to => ({i: Math.floor(x / FIELD) + to[0], j: Math.floor(z / FIELD) + to[1]})),
+			Array.findFirst(at => !this.pages.has(at.i, at.j)),
+			Option.map(at => new Errand(this.laid(at.i, at.j)))
 		)
 	}
-
-	// One more piece of the country round somebody, long before he can touch it: a page and its nine fields at once cost
-	// more than a whole step has.
-	scout(x: number, z: number) {
-		Option.map(this.missing(this.pages, Math.floor(x / FIELD), Math.floor(z / FIELD)), at =>
-			Option.match(this.missing(this.fields, at.i, at.j), {
-				onNone: () => this.pages.of(at.i, at.j),
-				onSome: next => this.field(next.i, next.j)
+	private *laid(i: number, j: number) {
+		yield
+		this.pages.of(i, j)
+	}
+	private nextField(x: number, z: number) {
+		const a = Math.floor(x / FIELD)
+		const b = Math.floor(z / FIELD)
+		return pipe(
+			FIELDS_AHEAD,
+			Array.findFirst(cell => !this.fields.has(a + cell.i, b + cell.j)),
+			Option.map(cell => new Errand(this.approach(a + cell.i, b + cell.j)))
+		)
+	}
+	private nextRealm(x: number, z: number) {
+		return Array.findFirst(REALMS_AHEAD, cell => {
+			const realm = this.map.realm(x + cell.i * REALM, z + cell.j * REALM)
+			return realm.step() ? Option.some(new Errand(finish(realm))) : Option.none()
+		})
+	}
+	private *approach(i: number, j: number) {
+		const realm = this.map.realm((i + 0.5) * FIELD, (j + 0.5) * FIELD)
+		yield* finish(realm)
+		for (const site of Option.match(realm.value.town, {
+			onNone: () => Array.empty<Ward>(),
+			onSome: town => wardsAt(town, i, j)
+		})) {
+			yield* finish(site.work)
+		}
+		// Whose margin it reads, too.
+		for (const to of AROUND) yield* this.map.lay(i + to[0], j + to[1])
+		// Its corners first: each may lie in a stretch of land nobody has worked out yet.
+		for (const to of CORNERS) {
+			this.map.node((i + to[0]) * CELLS, (j + to[1]) * CELLS)
+			yield
+		}
+		// Its own lattice and the margin that slopes are read over.
+		for (const row of Array.range(-3, CELLS + 3)) {
+			forRange(-3, CELLS + 4, k => {
+				this.map.node(i * CELLS + k, j * CELLS + row)
 			})
+			yield
+		}
+		this.fields.put(i, j, yield* layOut(this.map, i, j))
+	}
+
+	// The nearest great fight of that name, some three kilometres round.
+	arena(name: ArenaName, x: number, z: number) {
+		return Option.getOrUndefined(
+			Array.findFirst(REALMS_FAR, cell => arenaIn(this.map, name, x + cell.i * REALM, z + cell.j * REALM))
 		)
 	}
 
 	// The wire carries one byte. Absolute field residues (rather than
 	// discovery order) keep the target stable across a border and replay.
 	// Within rope range only one of each 8x8 residue can ever be seen.
+	// Nobody who only looks for them waits for a survey.
 	ringsNear(x: number, z: number) {
 		return Array.flatMap(squares({x, z}, RING_SEARCH, FIELD), at => {
+			if (!this.fields.has(at[0], at[1])) return []
 			const slot = residue(at[0]) * 8 + residue(at[1])
 			return Array.map(this.field(at[0], at[1]).holds, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
 		})
@@ -103,6 +174,27 @@ export class Country {
 
 	watch(x: number, z: number, see: (fight: Encounter) => void) {
 		for (const at of squares({x, z}, 32, FIELD)) Option.map(this.field(at[0], at[1]).fight, see)
+	}
+	// Who walks the roads within `r` metres.
+	patrols(at: Flat, r: number) {
+		return pipe(
+			fieldsWithin(at.x, at.z, r),
+			Array.map(cell => this.field(cell.i, cell.j).fight),
+			Array.getSomes,
+			Array.filter(
+				fight => Array.isReadonlyArrayNonEmpty(fight.beat) && exactHypot(fight.at.x - at.x, fight.at.z - at.z) < r
+			)
+		)
+	}
+	// Who lives within `r` metres, as far as the land there has been surveyed: nobody waits for it.
+	inhabited(x: number, z: number, r: number) {
+		return pipe(
+			fieldsWithin(x, z, r),
+			Array.filter(cell => this.fields.has(cell.i, cell.j)),
+			Array.map(cell => this.field(cell.i, cell.j).fight),
+			Array.getSomes,
+			Array.filter(fight => exactHypot(fight.at.x - x, fight.at.z - z) < r)
+		)
 	}
 	site(key: number) {
 		const at = fieldAt(key)
@@ -119,15 +211,6 @@ export class Country {
 		const at = fieldAt(key)
 		return Option.getOrUndefined(this.field(at.i, at.j).fight)
 	}
-	// Where this boss is met.
-	arena(boss: ArenaName, _x: number, _z: number) {
-		return pipe(
-			arenaKey(boss),
-			Option.flatMap(key => Option.fromUndefinedOr(this.fight(key))),
-			Option.filter(fight => Option.isSome(fight.arena) && fight.population[0] === boss),
-			Option.getOrUndefined
-		)
-	}
 	private foreground(from: Vec, to: Vec, distance: number) {
 		const cut = new Cut()
 		const end = new Vec().between(from, to, (distance - 12) / distance)
@@ -136,32 +219,58 @@ export class Country {
 			Array.some(this.field(at[0], at[1]).walls, wall => cut.through(wall, from, end, 0.35))
 		)
 	}
-	start(random: number, accept: (at: SpawnPoint) => boolean) {
-		// Pick a landmark first, then survey its approach. Sampling the
-		// whole world first biases the opening towards empty, flat ground.
-		// Expand beyond the opening region if the nearest approaches
-		// are occupied. The second survey still requires a visible site.
-		return Array.findFirst(Array.range(0, 255), k => {
+	// The field round a place, unless it is known already.
+	private *survey(x: number, z: number) {
+		const i = Math.floor(x / FIELD)
+		const j = Math.floor(z / FIELD)
+		if (!this.fields.has(i, j)) yield* this.approach(i, j)
+	}
+	// Where a newcomer begins. Pick a landmark first, then survey its approach: sampling the whole world first biases the
+	// opening towards empty, flat ground. Expand beyond the opening region if the nearest approaches are occupied.
+	*start(random: number, accept: (at: SpawnPoint) => boolean) {
+		for (const k of Array.range(0, 255)) {
 			const span = k < 64 ? 13 : 64
 			const i = Math.floor(scatter(random, k, 17) * 2 * span) - span
 			const j = Math.floor(scatter(random, k, 23) * 2 * span) - span
-			const site = this.map.districts.of(i, j)
-			if (Predicate.isUndefined(site)) return Option.none()
-			return Array.findFirst(Array.range(0, 31), n => {
-				const angle = n * 2.39996323 + site.seed * 6
-				const d = 45 + scatter(random, n, k + 31) * 19
-				const x = site.x + exactSin(angle) * d
-				const z = site.z + exactCos(angle) * d
-				if (basin(x, z) || Math.abs(z - site.z) < d * 0.34 || !this.map.clear(x, z, 2)) return Option.none()
-				const y = this.map.read(x, z, 'bed')
-				if (Math.abs(y - site.y) > d * 0.2) return Option.none()
-				const from = new Vec(x, y + 1.9, z)
-				const top = new Vec(site.x, site.y + 9, site.z)
-				if (!this.map.clears(from, top, 0) || this.foreground(from, top, d)) return Option.none()
-				const spot = {x, y, yaw: exactAtan2(site.x - x, site.z - z), z}
-				return accept(spot) ? Option.some(spot) : Option.none()
-			})
-		})
+			yield* finish(this.map.realm((i + 0.5) * DISTRICT, (j + 0.5) * DISTRICT))
+			const found = Option.map(
+				Option.fromUndefinedOr(this.map.districts.of(i, j)),
+				site => new Errand(this.outlook(site, Math.floor(random) + k, accept))
+			)
+			for (const errand of Option.toArray(found)) yield* finish(errand)
+			const spot = Option.flatMap(found, errand => errand.value)
+			if (Option.isSome(spot)) return spot
+		}
+		return Option.none<SpawnPoint>()
+	}
+	// Where one stands to look at a landmark, some way off to its north or south.
+	private *outlook(site: Site, random: number, accept: (at: SpawnPoint) => boolean) {
+		for (const n of Array.range(0, 31)) {
+			const angle = n * 2.39996323 + site.seed * 6
+			const d = 45 + scatter(random, n, 31) * 19
+			const x = site.x + exactSin(angle) * d
+			const z = site.z + exactCos(angle) * d
+			const spot = yield* this.stand({x, yaw: exactAtan2(site.x - x, site.z - z), z}, site, d)
+			if (Option.exists(spot, accept)) return spot
+		}
+		return Option.none<SpawnPoint>()
+	}
+	// A place that is good to stand on and has nothing between it and its landmark.
+	private *stand(at: Flat & {readonly yaw: number}, site: Site, d: number) {
+		if (basin(at.x, at.z) || Math.abs(at.z - site.z) < d * 0.34) return Option.none<SpawnPoint>()
+		yield* this.survey(at.x, at.z)
+		const y = this.map.read(at.x, at.z, 'bed')
+		if (!this.map.clear(at.x, at.z, 2) || Math.abs(y - site.y) > d * 0.2) return Option.none<SpawnPoint>()
+		const from = new Vec(at.x, y + 1.9, at.z)
+		const top = new Vec(site.x, site.y + 9, site.z)
+		if (!this.map.clears(from, top, 0)) return Option.none<SpawnPoint>()
+		// All that its foreground reads, and then all that reaches the place itself.
+		for (const step of Array.range(1, 4)) {
+			yield* this.survey(lerp(at.x, site.x, step / 4), lerp(at.z, site.z, step / 4))
+		}
+		if (this.foreground(from, top, d)) return Option.none<SpawnPoint>()
+		for (const to of AROUND) yield* this.survey(at.x + to[0] * FIELD, at.z + to[1] * FIELD)
+		return Option.some<SpawnPoint>({...at, y})
 	}
 
 	// Everything within `r`: what the fields there drew themselves, then what reaches in from further away.
@@ -199,7 +308,6 @@ export class Country {
 	// The country with the Lagoon in its middle.
 	land(lagoon: Land) {
 		const map = this.map
-		const [calm, open] = map.biome.wind
 		function ground(x: number, z: number) {
 			return basin(x, z) ? lagoon.ground(x, z) : map.read(x, z, 'bed')
 		}
@@ -207,7 +315,8 @@ export class Country {
 		return {
 			...lagoon,
 			country: Option.some(this),
-			exposure: (x, z, y) => smooth(y, calm, open) * (1 - smaller(0.65, larger(0, map.read(x, z, 'grove')))),
+			exposure: (x, z, y) =>
+				smooth(y, ...map.biomeAt(x, z).wind) * (1 - smaller(0.65, larger(0, map.read(x, z, 'grove')))),
 			floor: (x, z, y) => {
 				if (basin(x, z)) return lagoon.floor(x, z, y)
 				const base = map.read(x, z, 'bed')
@@ -221,7 +330,7 @@ export class Country {
 				basin(x, z) ? lagoon.roof(x, z, y) : this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).roof(x, z, y),
 			surface: (x, z, y) => {
 				if (basin(x, z) || y > ground(x, z) + 0.07) return 'stone'
-				if (distanceToRoad(map.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z) < 1.25) return 'stone'
+				if (distanceToTrail(map.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z) < 1.25) return 'stone'
 				return y - map.read(x, z, 'water') < 0.7 ? 'sand' : 'earth'
 			},
 			water: (x, z) => (basin(x, z) ? 0 : map.read(x, z, 'water'))

@@ -3,6 +3,7 @@
 import {Array, Effect} from 'effect'
 
 import {groupOf} from './bindings.ts'
+import blocks from './blocks.wgsl?raw'
 import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
 import {bufferOf} from './buffers.ts'
 import type {Cast} from './cast.ts'
@@ -22,15 +23,19 @@ import type {Page} from './paper.ts'
 import type {Passes} from './passes.ts'
 import {buildPrograms} from './programs.ts'
 import type {Programs} from './programs.ts'
+import {wardMesh} from './props.ts'
 import {Shader} from './shader.ts'
 import sketchbook from './sketchbook.wgsl?raw'
 import {numbers} from './words.ts'
 
 import groveParcel from '#bin/grove.bin?url'
 import parcel from '#bin/lagoon.bin?url'
+import quarter from '#bin/quarter.bin?url'
+import rooms from '#bin/rooms.bin?url'
 import sanctuary from '#bin/sanctuary.bin?url'
 import book from '#bin/sketchbook.bin?url'
 import stratus from '#bin/stratus.bin?url'
+import wilds from '#bin/wilds.bin?url'
 import {readLagoon} from '#rules/lagoon.ts'
 import {KIND} from '#rules/structures.ts'
 import {loadParcel} from '#stretch/loader.ts'
@@ -114,6 +119,8 @@ export class Scenery {
 		props.recall(passes)
 		drawSheet(passes, page, 'late', pass => {
 			pass.setBindGroup(1, this.air.group)
+			pass.setPipeline(programs.wood)
+			props.trees(pass, {isLate: true})
 			pass.setPipeline(programs.solid)
 			props.recalled(pass, 'solid')
 			this.land.growth(pass, programs)
@@ -133,7 +140,10 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 	const shader = new Shader(
 		device,
 		'Signal landscape',
-		Array.join([commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), HAZE_WGSL, lagoon, hills, haze, sketchbook], '\n')
+		Array.join(
+			[commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), blocks, HAZE_WGSL, lagoon, hills, haze, sketchbook],
+			'\n'
+		)
 	)
 	const loaded = yield* Effect.all(
 		{
@@ -143,7 +153,16 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 				uploadLevels(device, {format: 'r8unorm', height: 652, held: Held.Atlas, width: 4096}, [plate])
 			),
 			groves: Effect.all(
-				Array.map([groveParcel, sanctuary], url => Effect.flatMap(loadParcel(url), readGrove)),
+				[
+					...Array.map([groveParcel, sanctuary], url => Effect.flatMap(loadParcel(url), readGrove)),
+					// What towns and small places are made of goes by its own names.
+					...Array.map([quarter, rooms, wilds], url =>
+						loadParcel(url).pipe(
+							Effect.flatMap(readGrove),
+							Effect.map(Array.map(piece => ({...piece, name: wardMesh(piece.name)})))
+						)
+					)
+				],
 				{concurrency: 'unbounded'}
 			),
 			print: buildPrint(engine, shader),

@@ -35,6 +35,7 @@ import {forRange, larger} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
 import type {Puppet} from '#rules/puppet.ts'
+import {SETTLEMENTS} from '#rules/settlements.ts'
 import type {Vec} from '#rules/vector.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word, wordOfGesture} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
@@ -596,7 +597,9 @@ function findDistrictSite(country: Country, options: {readonly shrine: boolean})
 			if (Predicate.isNotUndefined(found.site)) return
 			const candidate = country.map.districts.of(i, j)
 			if (Predicate.isUndefined(candidate)) return
-			if (options.shrine ? candidate.kind === 'shrine' : candidate.kind !== 'shrine') found.site = candidate
+			if (options.shrine ? candidate.kind === 'shrine' : Option.isNone(SETTLEMENTS[candidate.kind].trial)) {
+				found.site = candidate
+			}
 		})
 	})
 	return Option.getOrThrow(Option.fromUndefinedOr(found.site))
@@ -679,6 +682,23 @@ describe('one lobby', () => {
 		const at = Option.getOrThrow(lobby.game.m.fighter(caller)).place
 		assert.isAtLeast(Math.hypot(at.x - post.x, at.z - post.z), 0.5)
 		assert.isAtLeast(Math.hypot(at.x - occupied.x, at.z - occupied.z), 1.1)
+	})
+
+	it('comes up behind a friend who faces an enemy, and face to face with one who does not', () => {
+		const lobby = newLobby(0)
+		const caller = Option.getOrThrow(lobby.connect('caller', silent))
+		const target = Option.getOrThrow(lobby.connect('target', silent))
+		const visit = Option.getOrThrow(Array.get(lobby.seats, target)).visit
+		const friend = {x: 0, y: 0, yaw: 0, z: 0}
+		function ahead() {
+			lobby.game.m.relocate(target, friend)
+			lobby.game.read()
+			assert.strictEqual(lobby.meet(caller, visit), 'arrived')
+			return Option.getOrThrow(lobby.game.m.fighter(caller)).place.z
+		}
+		assert.isAbove(ahead(), 0)
+		lobby.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 24}))
+		assert.isBelow(ahead(), 0)
 	})
 
 	it('leaves the caller alone when the selected visit ends, even in a reused seat', () => {
@@ -1586,7 +1606,6 @@ describe('one lobby', () => {
 		function makeLand() {
 			return country.land(createTestLand())
 		}
-		const fight = Option.getOrThrow(Option.fromUndefinedOr(country.arena('stalker', 0, 0)))
 		const lobby = new Lobby(new Game(makeLand()), new Game(makeLand()))
 		const told = {seals: Array.empty<number>()}
 		const admin = Option.getOrThrow(
@@ -1599,7 +1618,8 @@ describe('one lobby', () => {
 		)
 		lobby.admin(admin, AdminAction.cases.Spawn.make({kind: 'stalker'}))
 		const foe = Option.getOrThrow(lobby.game.m.fighter(FRIENDS))
-		assert.strictEqual(lobby.game.m.grounds[FRIENDS], fight.key)
+		const fight = Option.getOrThrow(Option.fromUndefinedOr(lobby.game.m.ground(FRIENDS)))
+		assert.isTrue(Option.isSome(fight.arena))
 		// A visitor who hasn't touched a stick yet is already playing.
 		const visitor = Option.getOrThrow(lobby.connect('visitor', silent))
 		lobby.admin(visitor, AdminAction.cases.Spawn.make({kind: 'stalker'}))

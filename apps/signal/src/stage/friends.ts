@@ -8,17 +8,21 @@ import type {Watch} from './watch.ts'
 import type {Player} from '#hands/hands.ts'
 import type {Standing} from '#hands/subject.ts'
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
+import {Folk} from '#rules/folk.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
+import {f64} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 import type {Phone} from '#rules/phone.ts'
 import type {Sky} from '#rules/weather.ts'
-import {FRIENDS, HZ} from '#rules/wire.ts'
+import {ACTORS, FRIENDS, HZ} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {Hearing} from '#sound/hear.ts'
 import {onLeave, whileUnseen} from '#stretch/signs.ts'
+
+const FOES = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 export type PlayFocus = Spot & {
 	// Of the server's clock.
@@ -35,8 +39,11 @@ export class Friends {
 	readonly link: LobbyLink
 	readonly sound: FightSound
 	private readonly hearing: Hearing
+	// Those nobody has woken yet.
+	private readonly crowd: Folk
 
-	constructor(link: LobbyLink, sound: FightSound) {
+	constructor(link: LobbyLink, sound: FightSound, land: Land) {
+		this.crowd = new Folk(land)
 		this.link = link
 		this.sound = sound
 		this.hearing = new Hearing(sound)
@@ -72,6 +79,35 @@ export class Friends {
 					}) satisfies Player
 			)
 		)
+	}
+
+	// The unwoken, as far as they can be seen.
+	folk(focus: PlayFocus) {
+		Option.map(this.link.phone, phone => {
+			const game: Game = phone.live
+			this.crowd.step({
+				awake: pipe(
+					FOES,
+					Array.filter(slot => game.m.on[slot] === 1),
+					Array.map(slot => ({dead: !game.m.fighting(slot), key: f64(game.m.grounds, slot)}))
+				),
+				cleared: key => game.cleared(key),
+				tick: Number.round(focus.seconds * HZ, 0),
+				x: focus.x,
+				z: focus.z
+			})
+		})
+		return Array.map(this.crowd.bodies, one => ({
+			at: {x: one.body.place.x, y: one.body.place.y + one.body.alt + one.body.ground.ride, z: one.body.place.z},
+			body: one.body,
+			colour: -1,
+			down: false,
+			ink: one.ink,
+			left: 1,
+			name: '',
+			// After all who have a slot.
+			nth: Number.increment(ACTORS + one.slot)
+		}))
 	}
 
 	standing() {
@@ -171,6 +207,6 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	yield* whileUnseen(() => {
 		sound.leave()
 	})
-	onReady(new Friends(link, sound))
+	onReady(new Friends(link, sound, land()))
 	return yield* link.play(LobbyClient.layer, renew)
 })

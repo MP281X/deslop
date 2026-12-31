@@ -3,12 +3,14 @@ import {Array, Deferred, Effect, Function, pipe, Number, Predicate} from 'effect
 import {REACH} from './trail.ts'
 import type {Request} from './trail.ts'
 
+import {Channel, tint} from '#rules/biomes.ts'
+import {climateAt} from '#rules/climate.ts'
 import {readLagoon} from '#rules/lagoon.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
 import type {Structure} from '#rules/structures.ts'
-import {FIELD, scatter} from '#rules/watershed.ts'
+import {FIELD, scatter} from '#rules/survey.ts'
 import {serve} from '#stretch/workers.ts'
 import type {Work} from '#stretch/workers.ts'
 
@@ -120,7 +122,6 @@ const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<type
 	const mask = wash.getContext('2d')
 	if (Predicate.isNull(g) || Predicate.isNull(mask)) return yield* Effect.die('No canvas to paint the map on')
 
-	const colours = world.country.map.biome.map
 	const left = request.i * FIELD
 	const top = request.j * FIELD
 	const pixels = g.createImageData(size, size)
@@ -191,14 +192,14 @@ const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<type
 				pixels.data[index + 2] = lerp(184 - 31 * bank, 223, spray) + ripple
 			} else {
 				const grove = smooth(world.country.map.read(x, z, 'grove') + tide * 0.09 + puddle * 0.12, -0.17, 0.52)
-				const high = smooth(h + puddle * 4, ...colours.rise)
+				const climate = climateAt(x, z, world.country.map.seed)
 				const ridge = Math.abs(h - Number.round(h / 3, 0) * 3 + tooth * nib * 0.56)
 				const line = smooth(ridge, nib * 1.37, 0) * smooth(slope, 0.02, 0.13)
 				const hatch = smooth(Math.sin(x * 6 - z * 4 + tide) + grit, 0.64, 1) * smooth(dx + dz, -0.17, -0.74)
 				const shade = clamp((dx + dz) * 39, -43, 26) + stain - (62 + pressure * 62) * line - 88 * shore - 47 * hatch
-				for (const channel of [0, 1, 2] as const) {
-					const low = lerp(colours.meadow[channel], colours.grove[channel], grove)
-					pixels.data[index + channel] = lerp(low, colours.high[channel], high) + shade * (channel === 2 ? 0.79 : 1)
+				for (const channel of Channel.literals) {
+					pixels.data[index + channel] =
+						tint(climate, channel, grove, h + puddle * 4) + shade * (channel === 2 ? 0.79 : 1)
 				}
 			}
 			pixels.data[index + 3] = 255

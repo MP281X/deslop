@@ -11,7 +11,7 @@ import {encounterAt} from '#rules/land.ts'
 import type {Land} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {SETTLEMENTS} from '#rules/settlements.ts'
-import {FIELD, fieldAt} from '#rules/watershed.ts'
+import {FIELD, fieldAt} from '#rules/survey.ts'
 
 // Which of them keeps its place when two would overlap.
 const RANKS = {beaten: 1, cleared: 0, sealed: 2} as const
@@ -95,7 +95,7 @@ export function exploredSeals(
 	)
 	const found = Array.empty<Seal>()
 	Option.getOrUndefined(world.land.country)?.nearby(view.x, view.z, radius, site => {
-		if (!SETTLEMENTS[site.kind].trial) return
+		if (Option.isNone(SETTLEMENTS[site.kind].trial)) return
 		const page = address(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
 		if (!isRevealed(MutableHashMap.get(trail.pages, page), site.x, site.z)) return
 		const sign = MutableHashSet.has(clearedSet, site.key) ? 'cleared' : 'sealed'

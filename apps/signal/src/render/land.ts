@@ -18,8 +18,9 @@ import {CELLS, CROWNS, ROOTS, TERRAIN_COUNT, VERTICES, triangleOrder} from './te
 import {Props} from './visibility.ts'
 
 import type {Country} from '#rules/country.ts'
+import {PAINT} from '#rules/highlands.ts'
 import {KIND} from '#rules/structures.ts'
-import {FIELD, scatter} from '#rules/watershed.ts'
+import {FIELD, scatter} from '#rules/survey.ts'
 import {Step} from '#stage/steps.ts'
 
 // The recessed limestone buttresses flanking the Lagoon curtain.
@@ -95,7 +96,7 @@ export class Land {
 		})
 		this.survey = new Survey(this.pieces)
 		this.guide = new Guide(options.country)
-		this.look = lookOf(options.country.map.biome.look)
+		this.look = lookOf(PAINT)
 		this.props = new Props(engine, options.grove, programs.culling)
 		this.shelves = boundStamps(LIMESTONE, options.grove.bounds[this.props.bed] ?? extent())
 		this.haze = new Haze(device, options.steps)
@@ -173,6 +174,8 @@ export class Land {
 
 	solids(pass: GPURenderPassEncoder, programs: Programs) {
 		this.count()
+		pass.setPipeline(programs.wood)
+		this.props.trees(pass, {isLate: false})
 		pass.setPipeline(programs.seed)
 		this.props.seed(pass)
 		// What stands on the ground hides much of it.

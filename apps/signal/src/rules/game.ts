@@ -2,11 +2,14 @@
 import {Array, Filter, Function, Number, Option, Order, Predicate, Result, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
+import {HEARD} from './alarm.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Arena, BossHalf, Encounter} from './encounter.ts'
+import {Errand} from './errand.ts'
 import {SimEvent} from './events.ts'
 import type {EventName} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import {homesOf, steep, STEEP} from './homes.ts'
 import {CONTENT, HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
@@ -22,38 +25,28 @@ import type {Solid} from './solid.ts'
 import {Tape} from './tape.ts'
 import {visible} from './terrain.ts'
 import {Vec} from './vector.ts'
-import type {Site} from './watershed.ts'
 import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x2c_67_b4_09, 0xe8_15_7d_a3] as const
-
-// Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
-const COURT = 12.6
+const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_98] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
 // Vertical tolerance in metres around the shrine bed for standing on or beside the plinth.
 const ALTAR_HEIGHT = 1.8
 
+// Pieces of the search for a newcomer's place in each step: ready some twenty seconds after the last one came.
+const PIECES = 4
 // Metres nobody comes back within of an enemy.
 const APART = 15
-// How steep a place may be to be put there, on a slippery roof less.
-const STEEP = 0.84
 // Outside both the landmark array and the packed country keys.
 const DEV = -1
 const NEARBY = {max: 8, min: 0} as const
 // What is told as a blow begins, even one that ends in the same step.
 const SWINGS: readonly EventName[] = ['cut', 'charge', 'heavy']
-// Ever less room for those who appear in a crowded court: metres to walls, to each other and to whoever looks on.
-const COURTS = [
-	{gap: 3, players: 8, walls: 1},
-	{gap: 2, players: 4.5, walls: 0.65},
-	{gap: 1.4, players: 2.5, walls: 0.45}
-] as const
 const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
 const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth / 2) * (Math.PI / 6))
 
@@ -67,15 +60,10 @@ export function currentRules(page: Float64Array) {
 	return layout === RULES[0] && rules === RULES[1] + CONTENT
 }
 
-type Room = {readonly gap: number; readonly players: number; readonly walls: number}
 type Try = readonly [at: SpawnPoint, reach: Parameters<Game['place']>[2]]
 
 function far(a: Spot, b: Spot) {
 	return exactHypot(a.x - b.x, a.y - b.y, a.z - b.z)
-}
-
-function isNear(all: readonly Flat[], at: Flat, by: number) {
-	return Array.some(all, one => exactHypot(at.x - one.x, at.z - one.z) < by)
 }
 
 // How a friend is off, beside what his body does.
@@ -128,7 +116,7 @@ export class Friend {
 }
 
 // So near its ground that it may come for him.
-function isInReach(at: {readonly x: number; readonly z: number}, fight: Encounter, margin = 0) {
+function isInReach(at: Flat, fight: Encounter, margin = 0) {
 	return exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + leaderOf(fight).leash + margin
 }
 
@@ -137,8 +125,9 @@ function downFor(party: readonly {readonly friend: Friend}[]) {
 	return Array.reduce(party, Infinity, (least, one) => smaller(least, one.friend.down))
 }
 
-function isAlone(fight: Encounter, players: readonly ActorView[]) {
-	return !isBoss(fight) && !Array.some(players, one => far(one, fight.at) < 55)
+// Neither on its ground nor, once it has left that, where it is now.
+function isAlone(foe: ActorView, fight: Encounter, players: readonly ActorView[]) {
+	return !isBoss(fight) && !Array.some(players, one => far(one, fight.at) < 55 || far(one, foe) < 55)
 }
 
 // Nearest safe ground ~15 m away when reconnecting into an active fight, without resetting to world origin.
@@ -162,6 +151,8 @@ export class Game {
 	readonly v: readonly ActorView[] = Array.makeBy(ACTORS, () => new ActorView())
 	readonly absences = new Absences()
 	private emit: Option.Option<(event: SimEvent) => void> = Option.none()
+	// Where the next newcomer begins.
+	private arrival = Option.none<Errand<Option.Option<SpawnPoint>>>()
 	private sealed: readonly number[] = []
 	private readonly way = new Way()
 
@@ -239,7 +230,7 @@ export class Game {
 		const spot = this.placeAhead(slot, sourceSlot, size)
 		if (Option.isNone(spot)) return
 		if (this.m.on[slot] === 1) this.leave(slot)
-		this.join(slot, spot, {ground: DEV, kind})
+		this.join(slot, spot, {ground: DEV, kind, nth: 0})
 	}
 
 	private lairOf(name: typeof EnemyName.Type, sourceSlot: number) {
@@ -308,7 +299,7 @@ export class Game {
 
 	// Flat enough to stand on, nothing stands in the way, and nobody.
 	private open(at: Spot, skip: number, limit = STEEP) {
-		if (!isFiniteNumber(at.y) || this.land.water(at.x, at.z) > at.y || this.steep(at, limit)) return false
+		if (!isFiniteNumber(at.y) || this.land.water(at.x, at.z) > at.y || steep(this.land, at, limit)) return false
 		const walls = this.wallsAt(at, Number.increment(BODY_RADIUS), 2.05)
 		return !this.isBarred(walls, at, BODY_RADIUS) && !this.isTaken(at, skip)
 	}
@@ -334,12 +325,6 @@ export class Game {
 			this.v,
 			(view, slot) => slot !== skip && view.on && exactHypot(at.x - view.x, at.z - view.z) < spacing
 		)
-	}
-
-	private steep(at: Spot, limit: number) {
-		const x = this.land.floor(at.x + 0.3, at.z, at.y) - this.land.floor(at.x - 0.3, at.z, at.y)
-		const z = this.land.floor(at.x, at.z + 0.3, at.y) - this.land.floor(at.x, at.z - 0.3, at.y)
-		return !(exactHypot(x, z) <= limit * 0.6)
 	}
 
 	// The first free place on ever wider rings round a point, and what it has to be.
@@ -402,7 +387,8 @@ export class Game {
 		return !isBoss(fight) && this.cleared(fight.key)
 	}
 
-	// A trial is over once its guard has fallen, or somebody alive has reached the altar. A boss is beaten once it falls.
+	// A trial is over once somebody alive has reached the altar, some of them also when the guard has fallen. A boss is
+	// beaten once it falls.
 	private checkDefeats() {
 		for (const slot of POSTS) this.sealDefeat(slot)
 		for (const one of this.here) {
@@ -415,7 +401,12 @@ export class Game {
 		const fight = foe?.on === true && foe.dead ? this.m.ground(slot) : undefined
 		if (
 			Predicate.isNotUndefined(fight) &&
-			(isBoss(fight) || Option.exists(fight.site, site => SETTLEMENTS[site.kind].trial))
+			(isBoss(fight) ||
+				pipe(
+					fight.site,
+					Option.flatMap(site => SETTLEMENTS[site.kind].trial),
+					Option.exists(trial => trial.byBlade)
+				))
 		) {
 			this.clearSeal(fight.key)
 		}
@@ -423,7 +414,12 @@ export class Game {
 
 	private touchAltar(at: ActorView) {
 		Option.getOrUndefined(this.land.country)?.nearby(at.x, at.z, ALTAR_REACH, site => {
-			if (!SETTLEMENTS[site.kind].trial || this.cleared(site.key) || Math.abs(at.y - site.y) > ALTAR_HEIGHT) return
+			if (
+				this.cleared(site.key) ||
+				!Option.exists(SETTLEMENTS[site.kind].trial, trial => Math.abs(at.y - site.y - trial.altar) <= ALTAR_HEIGHT)
+			) {
+				return
+			}
 			this.clearSeal(site.key)
 			for (const slot of POSTS) if (this.v[slot]?.on === true && this.m.grounds[slot] === site.key) this.leave(slot)
 		})
@@ -432,13 +428,16 @@ export class Game {
 	travel(slot: number, key: number) {
 		if (!this.cleared(key) || this.v[slot]?.dead === true) return false
 		const site = Option.getOrUndefined(this.land.country)?.site(key)
-		if (Predicate.isUndefined(site) || !SETTLEMENTS[site.kind].trial) return false
+		if (Predicate.isUndefined(site) || Option.isNone(SETTLEMENTS[site.kind].trial)) return false
 		return this.arriveFacing(slot, {...site, yaw: exactAtan2(site.at.x - site.x, site.at.z - site.z)}, {shrine: true})
 	}
 
 	meet(slot: number, target: number) {
 		const at = this.v[target]
-		return at?.on === true && this.arriveFacing(slot, at, {shrine: false})
+		if (at?.on !== true) return false
+		// With enemies in sight he comes up behind his friend, and sees whom they are up against.
+		const yaw = this.hasEnemyNear(at, SEEN) ? at.yaw + Math.PI : at.yaw
+		return this.arriveFacing(slot, {x: at.x, y: at.y, yaw, z: at.z}, {shrine: false})
 	}
 
 	// Prefer a face-to-face arrival. Leave room behind the traveller for
@@ -499,16 +498,36 @@ export class Game {
 
 	// Only a genuinely new seat draws a location. Replays receive the exact pose.
 	arrive(slot: number, random: number) {
-		const start = Option.getOrUndefined(this.land.country)?.start(
-			random,
-			spot =>
-				this.isPeaceful(spot) &&
-				this.open(spot, slot) &&
-				Array.isReadonlyArrayEmpty(this.land.near(spot.x, spot.z, 1.8))
+		const ahead = pipe(
+			this.arrival,
+			Option.flatMap(errand => errand.value),
+			Option.filter(spot => this.welcomes(spot))
 		)
+		this.arrival = Option.none()
+		const start = Option.orElse(ahead, () => Option.flatMap(this.search(random), errand => errand.value))
 		// Only the Lagoon has a fixed threshold. Never silently relocate a
 		// Highland arrival to the cove when its surveyed approach is busy.
-		return this.join(slot, start ?? this.threshold(slot))
+		return this.join(
+			slot,
+			Option.orElse(start, () => this.threshold(slot))
+		)
+	}
+	private welcomes(spot: SpawnPoint) {
+		return (
+			this.isPeaceful(spot) && this.open(spot, -1) && Array.isReadonlyArrayEmpty(this.land.near(spot.x, spot.z, 1.8))
+		)
+	}
+	private search(random: number) {
+		return Option.map(this.land.country, country => new Errand(country.start(random, spot => this.welcomes(spot))))
+	}
+	// Finds a place for the next newcomer, a piece at a time: all at once would hold up those who play.
+	private expect() {
+		if (Option.isNone(this.arrival)) this.arrival = this.search(this.m.tick)
+		Option.map(this.arrival, errand => {
+			forRange(0, PIECES, () => {
+				errand.step()
+			})
+		})
 	}
 	// Where all begin, away from an enemy who strayed there. In a land without grounds one waits there.
 	private threshold(slot: number) {
@@ -588,10 +607,10 @@ export class Game {
 		])
 	}
 
-	private hasEnemyNear(at: Flat) {
+	private hasEnemyNear(at: Flat, reach = APART) {
 		return Array.some(
 			this.v,
-			(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < APART
+			(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < reach
 		)
 	}
 
@@ -661,14 +680,25 @@ export class Game {
 	// Only the authoritative world brings a new opponent into play. Replays
 	// may contain just one corner of the world and must not invent a second copy.
 	encounter() {
+		this.expect()
 		this.checkDefeats()
 		const players = Array.filterMap(this.here, one => (one.view.dead ? Result.failVoid : Result.succeed(one.view)))
 		for (const slot of POSTS) this.dismiss(slot, players)
 		for (const player of players) {
 			this.fightsNear(player, fight => {
-				if (this.isWaking(fight, player, players)) this.muster(fight, players)
+				if (this.isWaking(fight, player) && this.isHome(fight, players)) this.muster(fight, players)
 			})
 		}
+		for (const fight of this.m.tick % 12 === 0 ? this.alarmed() : []) {
+			if (this.isHome(fight, players)) this.muster(fight, players)
+		}
+	}
+
+	// Those who hear a horn, however far off the friends are.
+	private alarmed() {
+		return Array.flatMap(Option.toArray(this.land.country), country =>
+			Array.flatMap(this.m.alarms.ringing(this.m.tick), at => country.patrols(at, HEARD))
+		)
 	}
 
 	private fightsNear(at: Flat, see: (fight: Encounter) => void) {
@@ -687,7 +717,7 @@ export class Game {
 		const fight = this.m.ground(slot)
 		const foe = this.v[slot]
 		if (foe?.on !== true || Predicate.isUndefined(fight) || !this.isDue(fight)) return
-		if (isAlone(fight, players) || this.isGone(slot, foe, fight, players)) {
+		if ((!this.m.isRoused(slot) && isAlone(foe, fight, players)) || this.isGone(slot, foe, fight, players)) {
 			this.leave(slot)
 		} else if (isBoss(fight) && foe.dead) {
 			this.absences.put(fight.key, this.m.tick + leaderOf(fight).away * HZ)
@@ -706,12 +736,13 @@ export class Game {
 		)
 	}
 
-	// Whether they are at home, and somebody is near enough to wake them but nobody so near as to see them appear.
-	private isWaking(fight: Encounter, player: ActorView, players: readonly ActorView[]) {
+	private isWaking(fight: Encounter, player: ActorView) {
+		return far(player, fight.at) < fight.wakes && Math.abs(player.y - fight.at.y) < fight.height && this.isDue(fight)
+	}
+
+	// Whether they are where they live and nobody is so near as to see them appear.
+	private isHome(fight: Encounter, players: readonly ActorView[]) {
 		return (
-			far(player, fight.at) < fight.wakes &&
-			Math.abs(player.y - fight.at.y) < fight.height &&
-			this.isDue(fight) &&
 			!this.isOver(fight) &&
 			!this.absences.has(fight.key, this.m.tick) &&
 			!Array.some(POSTS, slot => this.v[slot]?.on === true && this.m.grounds[slot] === fight.key) &&
@@ -720,25 +751,28 @@ export class Game {
 	}
 
 	private muster(fight: Encounter, players: readonly ActorView[]) {
-		pipe(
-			fight.site,
-			Option.filter(() => fight.population.length > 1),
-			Option.map(site => this.courtSpots(site, fight.at, {count: fight.population.length, players, skip: ACTORS})),
-			Option.match({onNone: () => [Option.none<SpawnPoint>()], onSome: Array.map(Option.some)}),
-			Array.forEach((spot, nth) => {
-				this.claimSlot(slot => {
-					const at = Option.orElse(spot, () =>
-						this.isTaken(fight.at, slot) ? this.place(fight.at, slot, NEARBY) : Option.some(fight.at)
-					)
-					this.join(slot, at, {ground: fight.key, kind: numberOfEnemy(fight.population[nth] ?? fight.population[0])})
+		function isOutOfReach(at: SpawnPoint) {
+			return !Array.some(players, one => exactHypot(at.x - one.x, at.z - one.z) < 2.5)
+		}
+		Array.forEach(homesOf(this.land, fight, this.m.tick / HZ), (home, nth) => {
+			this.claimSlot(slot => {
+				const isFree = isOutOfReach(home) && !this.isTaken(home, slot)
+				this.join(slot, isFree ? Option.some(home) : this.place(home, slot, {...NEARBY, accepts: isOutOfReach}), {
+					ground: fight.key,
+					kind: numberOfEnemy(fight.population[nth] ?? fight.population[0]),
+					nth
 				})
 			})
-		)
+		})
+	}
+
+	private homeOf(fight: Encounter, nth: number) {
+		return homesOf(this.land, fight, this.m.tick / HZ)[nth] ?? fight.at
 	}
 
 	private settle(slot: number, fight: Encounter) {
 		const at = this.isTaken(fight.at, slot) ? this.place(fight.at, slot, NEARBY) : Option.some(fight.at)
-		this.join(slot, at, {ground: fight.key, kind: numberOfEnemy(fight.population[0])})
+		this.join(slot, at, {ground: fight.key, kind: numberOfEnemy(fight.population[0]), nth: 0})
 	}
 
 	private claimSlot(fill: (slot: number) => void) {
@@ -750,41 +784,6 @@ export class Game {
 				fill(slot)
 			})
 		)
-	}
-
-	// Deterministic open placements across a major district's flat +/-13 m court, avoiding buildings and crowding: at home
-	// first, then along an R2 low-discrepancy sequence.
-	private courtSpots(
-		site: Site,
-		home: SpawnPoint,
-		want: {readonly count: number; readonly players: readonly ActorView[]; readonly skip: number}
-	) {
-		const walls = this.wallsAt(site, COURT + 3, 2.2)
-		const spots = Array.empty<SpawnPoint>()
-		const add = (x: number, z: number, room: Room, yaw = exactAtan2(x - site.x, z - site.z)) => {
-			const at = {x, y: this.land.floor(x, z, site.y), yaw, z}
-			if (
-				spots.length < want.count &&
-				Math.abs(at.y - site.y) <= 0.08 &&
-				this.land.water(x, z) <= at.y &&
-				(room.gap === 0 || !this.steep(at, STEEP)) &&
-				!this.isBarred(walls, at, room.walls) &&
-				!this.isTaken(at, want.skip) &&
-				!isNear(spots, at, room.gap) &&
-				!isNear(want.players, at, room.players)
-			) {
-				spots[spots.length] = at
-			}
-		}
-		add(home.x, home.z, {gap: 0, players: 8, walls: BODY_RADIUS}, home.yaw)
-		for (const room of COURTS) {
-			forRange(1, 97, nth => {
-				const u = (((site.seed * 13.7) % 1) + nth * 0.7548776662466927) % 1
-				const v = (((site.seed * 29.3) % 1) + nth * 0.5698402909980532) % 1
-				add(site.x + Number.decrement(u * 2) * COURT, site.z + Number.decrement(v * 2) * COURT, room)
-			})
-		}
-		return spots
 	}
 
 	// One whom nobody can see any more gives up his place: more live in the country than can be about at once. A boss
@@ -824,6 +823,7 @@ export class Game {
 			}
 			this.m.hear(slot, input)
 		})
+		this.m.scout()
 		this.m.step()
 		forRange(before, this.m.events.head, nth => {
 			const event = this.m.events.list[nth % this.m.events.list.length]
@@ -936,15 +936,8 @@ export class Game {
 		if (foe.dead && (enemyAt(f64(this.m.kinds, slot)).role === 'boss' || this.cleared(this.m.grounds[slot] ?? DEV))) {
 			return
 		}
-		const spot: SpawnPoint = fight?.at ?? foe
-		this.raise(
-			slot,
-			(fight?.site ?? Option.none()).pipe(
-				Option.filter(site => !SETTLEMENTS[site.kind].trial),
-				Option.flatMap(site => Array.head(this.courtSpots(site, spot, {count: 1, players: [], skip: slot}))),
-				Option.orElse(() => this.place(spot, slot, NEARBY))
-			)
-		)
+		const home: SpawnPoint = Predicate.isUndefined(fight) ? foe : this.homeOf(fight, f64(this.m.ranks, slot))
+		this.raise(slot, this.isTaken(home, slot) ? this.place(home, slot, NEARBY) : Option.some(home))
 	}
 
 	private helps(slot: number, view: ActorView) {

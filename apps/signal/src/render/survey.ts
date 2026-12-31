@@ -6,7 +6,7 @@ import type {Staging} from './props.ts'
 import {CELLS, MEADOW, REACHES, ROOT, SIDE} from './terrain.ts'
 
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
-import {FIELD, PITCH} from '#rules/watershed.ts'
+import {FIELD, PITCH} from '#rules/survey.ts'
 
 // Last persistent roots fade at this radius.
 const HORIZON = 720

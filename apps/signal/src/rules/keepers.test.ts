@@ -26,7 +26,7 @@ function duel(name: typeof EnemyName.Type, distance: number, solids: readonly So
 	}
 	const game = new Game(land)
 	game.join(0, Option.some(approach))
-	game.join(FRIENDS, Option.some(HOME), {ground: 0, kind: numberOfEnemy(name)})
+	game.join(FRIENDS, Option.some(HOME), {ground: 0, kind: numberOfEnemy(name), nth: 0})
 	const hero = Option.getOrThrow(game.m.fighter(0))
 	const keeper = Option.getOrThrow(game.m.fighter(FRIENDS))
 	const input = new ActorInput()

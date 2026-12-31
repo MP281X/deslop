@@ -87,6 +87,9 @@ export const feel = {
 		wide: {one: 0.42, ring: 0.75}
 	},
 	lock: {
+		// Metres within which he can lock on to a boss, and stays so: with his back to a rock at the edge of its ground he would
+		// lose it from sight.
+		boss: 32,
 		// The share of the picture, from its middle to its side, that neither of them leaves, and how fast it looks round.
 		both: {rate: 9, share: 0.7},
 		// From how near a blow from outside the picture is told on its margin.
@@ -101,21 +104,22 @@ export const feel = {
 		passes: 0.5,
 		// Seconds until the view follows at full speed.
 		ramp: 0.1,
-		// Metres.
+		// Metres within which he can lock on to anybody else.
 		range: 14,
 		// How fast it does, and at most, in radians a second.
 		rate: 13,
 		// With less than the least metres behind him for a moment, or one of the two outside the picture, the view goes round
 		// him by those of these degrees from where it is best, if that is enough better, and back once there are more
-		// metres. It is a little shy of going far.
+		// metres. It is a little shy of going far, and goes where it fits so many degrees to either side too.
 		round: {
 			after: 0.05,
 			back: 4.6,
-			better: 0.3,
-			least: 3.4,
-			out: 8,
+			beside: [-10, 0, 10],
+			better: 0.08,
+			least: 2.8,
+			out: 16,
 			rate: 9,
-			shy: 0.12,
+			shy: 0.05,
 			turns: [0, -30, 30, -58, 58, -82, 82, -105, 105, -130, 130]
 		},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow

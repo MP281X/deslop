@@ -23,6 +23,7 @@ import type {Dot} from './strokes.ts'
 import {heroOf, shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
 import {Touch} from './touch.ts'
+import {isWithin} from './tracking.ts'
 import type {Waiting} from './waiting.ts'
 
 // All a player does, and all that is written over the picture for it, behind one door.
@@ -281,7 +282,7 @@ export class Hands {
 						one.body.dead ||
 						one.ink >= 0.6 ||
 						player.me.dead ||
-						Math.hypot(one.body.place.x - player.me.place.x, one.body.place.z - player.me.place.z) > feel.lock.range
+						!isWithin(player.me, one.body)
 					) {
 						return Result.failVoid
 					}

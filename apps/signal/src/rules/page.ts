@@ -4,7 +4,7 @@ import {Array, Number, Order, Predicate, pipe} from 'effect'
 
 import {clamp, f64, forRange, larger, smaller} from './math.ts'
 import type {Area, Solid} from './solid.ts'
-import {FIELD} from './watershed.ts'
+import {FIELD} from './survey.ts'
 
 const ACROSS = 16
 const CELL = FIELD / ACROSS
@@ -40,27 +40,27 @@ export class Page {
 		this.j = at.j
 		const x = at.i * FIELD
 		const z = at.j * FIELD
-		this.pieces = Array.filter(
-			around,
-			one =>
-				one.solid.x1 >= x - CLOSE &&
-				one.solid.x0 <= x + FIELD + CLOSE &&
-				one.solid.z1 >= z - CLOSE &&
-				one.solid.z0 <= z + FIELD + CLOSE
-		)
+		function isClose(solid: Solid) {
+			return (
+				solid.x1 >= x - CLOSE && solid.x0 <= x + FIELD + CLOSE && solid.z1 >= z - CLOSE && solid.z0 <= z + FIELD + CLOSE
+			)
+		}
+		// What it drew itself is its own to give wherever that lies: a rail may stand wholly in the next field.
+		this.pieces = Array.filter(around, one => (one.i === at.i && one.j === at.j) || isClose(one.solid))
+		const close = Array.filter(this.pieces, one => isClose(one.solid))
 		this.bounds = Float64Array.from(
 			Array.flatMap(this.pieces, one => [one.solid.x0, one.solid.x1, one.solid.z0, one.solid.z1])
 		)
 		this.floors = this.cut(
 			pipe(
-				this.pieces,
+				close,
 				Array.filter(one => one.solid.stand),
 				Array.sort(fromTop)
 			),
 			0
 		)
-		this.roofs = this.cut(Array.sort(this.pieces, fromBelow), 0)
-		this.nearby = this.cut(this.pieces, CLOSE)
+		this.roofs = this.cut(Array.sort(close, fromBelow), 0)
+		this.nearby = this.cut(close, CLOSE)
 	}
 
 	private cut(pieces: readonly Piece[], margin: number) {

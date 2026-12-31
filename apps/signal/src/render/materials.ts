@@ -4,7 +4,7 @@ import {Array, Function, Option, Record, Struct, pipe} from 'effect'
 
 import {numbers, shared} from './words.ts'
 
-import type {Biome} from '#rules/biome.ts'
+import type {Look} from '#rules/biome.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const WHITE: Pigment = {high: [0.974, 0.965, 0.846], id: 15, low: [0.974, 0.965, 0.846], tone: [0, 0, 0]}
@@ -35,7 +35,6 @@ const MATERIALS = {
 	amber: {high: [0.967, 0.57, 0.046], id: 11, low: [0.967, 0.57, 0.046], tone: [0, 0, 0]},
 	ashlar: ASHLAR,
 	bronze: {high: [1, 0.762, 0.356], id: 14, low: [0.42, 0.239, 0.102], tone: [0.52, 1, 0.32]},
-	crag: {...NONE, id: 19},
 	// Whatever dye the surface brings.
 	dyed: {...NONE, id: 25},
 	// White, and more of it the more it froths.
@@ -88,8 +87,6 @@ export const LOOK = shared('Look', {
 	algae: ['vec4f', 1],
 	// The height from which bare rock shows, the one where snow is whole, and how level ground must be to hold soil.
 	crest: 'vec3f',
-	// How the beds of rock lean to east and south, and how many there are to a metre.
-	dip: 'vec3f',
 	grass: ['vec4f', 2],
 	// How dense meadow and ferns stand; then how high the dice must fall for reeds, flowers and bushes.
 	growth: 'vec2f',
@@ -100,20 +97,17 @@ export const LOOK = shared('Look', {
 	pool: ['vec4f', 2],
 	sand: ['vec4f', 2],
 	slate: ['vec4f', 2],
-	snow: ['vec4f', 1],
-	tip: ['vec4f', 1],
-	vein: ['vec4f', 1]
+	tip: ['vec4f', 1]
 })
 
-export function lookOf(look: Biome['look']) {
+export function lookOf(look: Look) {
 	const words = new Float32Array(LOOK.words)
 	const run = LOOK.open(words)
 	for (const name of Record.keys(look.colours)) {
 		run[name].set(Array.flatMap(look.colours[name], colour => [...colour, 0]))
 	}
-	const growth: Biome['look']['growth'] = look.growth
+	const growth: Look['growth'] = look.growth
 	run.crest.set([look.rock.from, look.rock.white, look.rock.level])
-	run.dip.set([look.rock.east, look.rock.south, look.rock.beds])
 	run.growth.set([growth.meadow, growth.fern])
 	run.luck.set([growth.reed, growth.flower, growth.bush])
 	return words

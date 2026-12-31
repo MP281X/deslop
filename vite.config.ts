@@ -3,6 +3,10 @@ import {defineConfig} from 'vite-plus'
 import {lint} from './tools/lint/src/lint.ts'
 import {repository} from './tools/lint/src/repository.ts'
 
+// Building a land is long work: these run on Node itself, as the game's server does. Vite's own loader makes the same work
+// five times as slow.
+const NATIVE = 'apps/signal/src/{atlas,lobby,rules}/**/*.test.ts'
+
 // Compact output mixes findings with every file's scores and threshold history.
 function findings(options = '') {
 	return `bash -o pipefail -c "fallow ${options} --format compact --fail-on-findings --quiet | sed -E '/^(health-score|vital-signs|cyclomatic-population|threshold-override|hotspot|change-coupling|file-score|refactoring-target):/d'"`
@@ -82,7 +86,10 @@ export default defineConfig({
 		// The token test reads the one token sheet as text.
 		css: {include: [/\/web\/tokens\.css/u]},
 		hookTimeout: 30_000,
-		include: ['{apps,packages,tools}/*/src/**/*.test.ts'],
+		projects: [
+			{extends: true, test: {experimental: {viteModuleRunner: false}, include: [NATIVE], name: 'native'}},
+			{extends: true, test: {exclude: [NATIVE], include: ['{apps,packages,tools}/*/src/**/*.test.ts'], name: 'vite'}}
+		],
 		reporters: ['dot'],
 		silent: 'passed-only',
 		testTimeout: 120_000

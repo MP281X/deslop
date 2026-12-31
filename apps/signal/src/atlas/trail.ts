@@ -1,7 +1,7 @@
 import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Schema} from 'effect'
 
 import {forRange} from '#rules/math.ts'
-import {FIELD, WORLD_SEED} from '#rules/watershed.ts'
+import {FIELD, WORLD_SEED} from '#rules/survey.ts'
 
 export type Footprint = {readonly x: number; readonly z: number}
 export type Request = {

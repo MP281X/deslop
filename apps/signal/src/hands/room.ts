@@ -212,8 +212,9 @@ export class Room {
 	}
 
 	private tops(wall: Solid, eye: Vec) {
-		// A roof it was above, before he went under it, is none of these.
+		// A roof it was above, before he went under it, is none of these, nor the floor he came down through.
 		return (
+			wall.y0 < this.at.y &&
 			wall.y1 < smaller(this.high, eye.y + feel.camera.lens.high) &&
 			large(wall) &&
 			wall.beside(eye.x, eye.z, 0) &&

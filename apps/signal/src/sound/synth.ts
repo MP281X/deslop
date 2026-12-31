@@ -8,7 +8,23 @@ import {HALF_SOUNDS} from './half.ts'
 import {WEATHER_SOUNDS} from './rain.ts'
 import {SENTINEL_SOUNDS} from './sentinel.ts'
 import {STALKER_SOUNDS} from './stalker.ts'
-import {TAU, bell, drum, hum, hump, jit, layers, makeSvf, noise, sampled, shot, sweep, tone, turning} from './tone.ts'
+import {
+	TAU,
+	bell,
+	drum,
+	hum,
+	hump,
+	jit,
+	layers,
+	makeSvf,
+	noise,
+	sampled,
+	shot,
+	sweep,
+	tone,
+	turning,
+	wave
+} from './tone.ts'
 import type {Sounds} from './tone.ts'
 import {TORN_SOUNDS} from './torn.ts'
 
@@ -150,6 +166,21 @@ const SHARED = {
 		return t =>
 			(air.bpDyn(r(), (900 + 5200 * t) * j) / 2.2) * hump(t, 0.02, 0.05) +
 			(reel.bpDyn(r(), 2600 * j) / 5) * (Math.sin(TAU * 62 * t) > 0.2 ? 0.5 : 0.1) * Math.exp(-t / 0.07)
+	}),
+	// Breath first, then a bone horn that slides up to its note and cracks a little over it.
+	horn: wave(1.05, 0.74, 1451, r => {
+		const phase = turning()
+		const breath = makeSvf(720, 1.1)
+		const throat = makeSvf(640, 1.6)
+		const by = jit(r, 0.05)
+		return (t, u) => {
+			const loud = clamp((t - 0.03) / 0.09) * clamp((1 - u) / 0.3) ** 1.3
+			const at = phase((176 + 42 * clamp(t / 0.16) + 9 * clamp((u - 0.5) * 3)) * by + 2.4 * Math.sin(TAU * 5.6 * t) * u)
+			const reed = Math.tanh((Math.sin(at) + 0.55 * Math.sin(at * 2) + 0.3 * Math.sin(at * 3)) * 2.2)
+			return (
+				reed * loud * 0.55 + throat.bp(reed) * loud * 0.8 + breath.bp(r()) * (loud * 0.35 + hum(t, 0.01, 0.05) * 0.8)
+			)
+		}
 	}),
 	ink_enter: shot(2707, [0.32, 0], [0.56, 1.18], r => {
 		const [low, high] = [turning(), turning()]

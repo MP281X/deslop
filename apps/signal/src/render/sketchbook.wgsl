@@ -70,17 +70,6 @@ fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
  let second=cutLine(again,.06+.09*sway.b);
  return max(first*lifts*smoothstep(.42,.51,shade),second*halts*smoothstep(.61,.69,shade));
 }
-// What the wind draws on snow: long strokes that lift off and start again, close together in the lee of a drift. They lie
-// still in the world, so that a distance can be judged on an empty field.
-fn windInk(p:vec2f)->f32{
- let along=dot(p,vec2f(.84,.54));let across=dot(p,vec2f(-.54,.84));
- let bend=noise4(p*.19)-.5;
- let row=across*.83+1.7*bend.r+.34*(noise4(p*.83).b-.5)+.13*(noise4(p*2.9).a-.5);let lee=across*2.9+3.1*bend.r;
- let long=noise4(vec2f(along*2.3,floor(row)*7.91)).g;
- let short=noise4(vec2f(along*.74,floor(lee)*5.37)).r;
- let drift=smoothstep(.55,.67,noise4(p*.16+31.).b);
- return max(cutLine(row,.008*smoothstep(.56,.76,long))*smoothstep(.58,.62,long),cutLine(lee,.026*smoothstep(.45,.75,short))*smoothstep(.47,.54,short)*drift);
-}
 fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up:f32)->f32{
  let level=log2(clamp(d*.43,.125,1.))+log2(clamp(d*.168,1.,32.));
  let uv=q*exp2(-floor(level));
@@ -89,7 +78,7 @@ fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up
  let leaf=m==NEEDLE||m==LEAF;
  let lift=select(select(0.,.109,m==WETROCK||m==TIMBER),.19,leaf);
  // Stone is a few rough lines and whole shapes of shade: its tone changes by the hand, never by the grain.
- let rock=(m>=ASHLAR&&m<=WETROCK)||m==CRAG;
+ let rock=(m>=ASHLAR&&m<=WETROCK)||m==DYED;
  let tone=select(shade+.13*grit.b+.08*grit.r,shade+.19*broad.b+.03*grit.r,rock)-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
  var density=hatch(uv,tone,grit.g);
@@ -123,7 +112,6 @@ fn pigmentOf(i:Dab,dye:vec4f,at:vec3f)->vec4f{
  let sand=mix(look.sand[0].rgb,look.sand[1].rgb,saturate(.63+tone));
  if(m==MOSSY){return vec4f(rock,i.shade);}
  if(m==WETROCK){return vec4f(mix(rock,look.algae[0].rgb,1.-smoothstep(.02,.84,at.y+tone*.41)),i.shade);}
- if(m==CRAG){return vec4f(mix(rock+look.vein[0].rgb*(dye.g-.4),look.snow[0].rgb,dye.r),i.shade);}
  if(m==SAND){return vec4f(sand,i.shade);}
  if(m==NEEDLE||m==LEAF||m==TURF||m==GRASS){
   let field=noise4(at.xz*.119).r;
@@ -211,7 +199,6 @@ const EMBER=vec3f(217.,154.,58.)/255.;
     amount=smoothstep(.37,.68,info.b);
    }else{
     amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y));
-    if(m==CRAG){amount=max(amount,windInk(pt.xz)*smoothstep(.5,.8,colour.r));}
    }
    let black=smoothstep(.3,.54,amount);
    drawing=mix(PAPER,GRAPHITE,black);

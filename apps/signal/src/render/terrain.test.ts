@@ -6,7 +6,7 @@ import {bake, triangleOrder, VERTICES} from './terrain.ts'
 
 import {Country} from '#rules/country.ts'
 import {f32, forRange} from '#rules/math.ts'
-import {PITCH} from '#rules/watershed.ts'
+import {PITCH} from '#rules/survey.ts'
 
 it('keeps worker tiles on the collision lattice across negative coordinates, LODs and long jumps', () => {
 	const collision = new Country(Function.constant(1))

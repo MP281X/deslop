@@ -167,10 +167,10 @@ export class Terrain {
 		const z = j * CELL
 		const walls = this.land.near(x, z, 0.46)
 		const floors = pipe(
-			// Of one place over the other, the highest seven.
+			// Of one place over the other, the highest thirteen: a tower's storeys and its cellar.
 			Array.unfold({nth: 0, top: 1e5}, from => {
 				const y = this.land.floor(x, z, from.top)
-				return from.nth === 7 || Math.abs(y) >= 9e4 || y < this.land.water(x, z) - this.wade
+				return from.nth === 13 || Math.abs(y) >= 9e4 || y < this.land.water(x, z) - this.wade
 					? Option.none()
 					: Option.some(Tuple.make(y, {nth: Number.increment(from.nth), top: y - 0.7}))
 			}),
