@@ -84,8 +84,27 @@ export class Country {
 	// One small piece of the land ahead of somebody. Says whether there is more to do.
 	scout(x: number, z: number) {
 		if (Option.exists(this.scouting, errand => errand.step())) return true
-		this.scouting = Option.orElse(this.nextField(x, z), () => this.nextRealm(x, z))
+		this.scouting = pipe(
+			this.nextField(x, z),
+			Option.orElse(() => this.nextPage(x, z)),
+			Option.orElse(() => this.nextRealm(x, z))
+		)
 		return Option.isSome(this.scouting)
+	}
+	private nextPage(x: number, z: number) {
+		return pipe(
+			AROUND,
+			Array.map(to => ({i: Math.floor(x / FIELD) + to[0], j: Math.floor(z / FIELD) + to[1]})),
+			Array.findFirst(at => {
+				const known = this.pages[shelf(at.i, at.j)]
+				return known?.i !== at.i || known.j !== at.j
+			}),
+			Option.map(at => new Errand(this.laid(at.i, at.j)))
+		)
+	}
+	private *laid(i: number, j: number) {
+		yield
+		this.page(i, j)
 	}
 	private nextField(x: number, z: number) {
 		const a = Math.floor(x / FIELD)
@@ -114,8 +133,8 @@ export class Country {
 		})) {
 			yield* finish(site.work)
 		}
-		this.map.roads.field(i, j)
-		yield
+		// Whose margin it reads, too.
+		for (const to of AROUND) yield* this.map.roads.lay(i + to[0], j + to[1])
 		// Its own lattice and the margin that slopes are read over.
 		for (const row of Array.range(-3, CELLS + 3)) {
 			forRange(-3, CELLS + 4, k => {

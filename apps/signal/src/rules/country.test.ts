@@ -110,7 +110,8 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 			forRange(-12, 13, j => {
 				const field = country.field(i, j)
 				assert.isFalse(Array.some(field.features, f => f.solid.name === 'timber'))
-				if (Array.isReadonlyArrayEmpty(field.rings)) return
+				// The hoops of a tower lead up, not from one to the other.
+				if (Array.isReadonlyArrayEmpty(field.rings) || Option.exists(field.site, one => one.kind === 'ascent')) return
 				assert.lengthOf(field.rings, 2)
 				Array.forEach(field.rings, (target, k) => {
 					const start = field.rings[1 - k]
@@ -118,7 +119,7 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 					passage.gather(start.to, target.to)
 					assert.isTrue(passage.sees(start.to, target.at))
 					assert.isTrue(passage.leads(start.to, target.to))
-					assert.strictEqual(Option.getOrThrow(passage.stands(target.to)), target.to.y)
+					assert.closeTo(Option.getOrThrow(passage.stands(target.to)), target.to.y, 1e-9)
 					const site = country.map.gorgeAt(start.to.x, start.to.z)
 					if (
 						Predicate.isNotUndefined(site) &&

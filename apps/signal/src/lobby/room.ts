@@ -187,6 +187,11 @@ export class Seat {
 		return Option.isSome(this.line) && clock - this.last > 3 * HZ
 	}
 
+	// The latest it came, played or went.
+	get touched() {
+		return Number.max(this.active, this.since)
+	}
+
 	// Free again when nobody came back in time.
 	expires(clock: number, elapsed = 0) {
 		this.since -= elapsed
@@ -254,6 +259,11 @@ export class Lobby {
 		this.few = new Float64Array(game.size)
 		this.clock = game.m.tick
 		this.closed = game.m.tick
+	}
+
+	// When anybody last came, played or went. Between two of these the world only breathes.
+	get touched() {
+		return Array.reduce(this.seats, 0, (latest, seat) => Number.max(latest, seat.touched))
 	}
 
 	// With nobody connected the fight sleeps, but absent friends' leases still run.

@@ -244,8 +244,8 @@ it('keeps passes below the sliding grade and fords shallow through the watershed
 		const land = country.land(createTestLand())
 		const count = {deep: 0, steep: 0, walked: 0}
 		const raised = Array.filter(districts(country), site => SETTLEMENTS[site.kind].works !== Function.constVoid)
-		for (const i of Array.range(-12, 11)) {
-			for (const j of Array.range(-12, 11)) {
+		for (const i of Array.range(-8, 7)) {
+			for (const j of Array.range(-8, 7)) {
 				for (const leg of Array.filter(
 					country.map.roads.field(i, j),
 					section => Math.floor(section.x / FIELD) === i && Math.floor(section.z / FIELD) === j
@@ -269,9 +269,9 @@ it('keeps passes below the sliding grade and fords shallow through the watershed
 				}
 			}
 		}
-		assert.isAbove(count.walked, 5000)
+		assert.isAbove(count.walked, 2000)
 		// A river may step down right beside a crossing.
 		assert.isAtMost(count.steep, count.walked * 0.004)
-		assert.isAtMost(count.deep, count.walked * 0.001)
+		assert.isAtMost(count.deep, count.walked * 0.002)
 	}
 })

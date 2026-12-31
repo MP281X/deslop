@@ -20,6 +20,7 @@ import {Pilot} from './pilot.ts'
 import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
+import type {Vec} from './vector.ts'
 import {ACTORS, ENEMIES, FRIENDS, HZ} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
@@ -127,9 +128,16 @@ export class Many {
 		this.blow = new Blow(this.chronicle, this.nobody)
 		const measure = new Tape(new Float64Array(0), {loads: false})
 		const lengths = Array.map([HERO_KIND, ...ENEMY_KINDS], kind => {
+			const seat = this.seatAt(kind.foe ? FRIENDS : 0, ORIGIN, kind)
 			measure.seek(0)
-			this.seatAt(kind.foe ? FRIENDS : 0, ORIGIN, kind).keep(measure)
-			return measure.length
+			seat.keep(measure)
+			const page = new Float64Array(measure.length)
+			seat.keep(new Tape(page, {loads: false}))
+			// A number that starts at 0 is laid out as a whole one. Its first fraction, maybe in the middle of a fight, would lay
+			// out the whole class anew and cost every function compiled for it: here each has had one before anybody fights.
+			seat.keep(new Tape(Float64Array.from(page, Function.constant(0.5)), {loads: true}))
+			seat.keep(new Tape(page, {loads: true}))
+			return page.length
 		})
 		this.stride = Array.reduce(lengths, 0, larger)
 		this.size = SEATS + ACTORS * this.stride
@@ -413,6 +421,10 @@ export class Many {
 		for (const seat of this.present) {
 			if (!seat.fighter.sound) this.replace(seat.fighter)
 		}
+		Option.map(Option.all([this.land.country, Array.get(this.present, this.tick % this.present.length)]), pair => {
+			const at: Vec = pair[1].fighter.place
+			pair[0].scout(at.x, at.z)
+		})
 		this.pairUp()
 		const now = this.tick * MS
 		for (const seat of this.present) {

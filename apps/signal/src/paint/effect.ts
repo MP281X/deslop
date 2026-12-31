@@ -12,8 +12,8 @@ import {VALUES} from './values.ts'
 import type {Warnings} from './warnings.ts'
 import type {World} from './world.ts'
 
+import type {Pose} from '#figure/pose.ts'
 import type {Standing} from '#hands/subject.ts'
-import type {ActorPose} from '#render/cast.ts'
 import type {CameraTuple, RenderStateOptions} from '#render/engine.ts'
 import type {Environment} from '#render/environment.ts'
 import type {Terrain} from '#render/faces.ts'
@@ -28,7 +28,7 @@ export type Picture = {
 	readonly cam: CameraTuple
 	readonly environment: Environment
 	readonly events: readonly WireEvent[]
-	readonly pose: (nth: number) => Option.Option<ActorPose>
+	readonly pose: (nth: number) => Option.Option<Pose>
 	readonly seconds: number
 	readonly slot: number
 	readonly standing: readonly Standing[]

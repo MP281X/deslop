@@ -16,10 +16,15 @@ import {Vec} from '#rules/vector.ts'
 const TAUT = [0, 60, 60, 26, 11, 6, 3.6] as const
 const WIDER = [1.25, 0.7, 0.4, 0.3, 0.2, 0.1, 0] as const
 
+// Nothing is under any point yet.
+function bottomless(count: number) {
+	return Float32Array.from({length: count}, () => -Infinity)
+}
+
 export class Paper extends Sheet {
 	private readonly body: Body
 	// The ground under every point as it lies, a quarter of them asked anew each time.
-	private readonly lows: Float32Array
+	private lows: Float32Array
 	private readonly place = new Vec()
 	private quarter = 0
 	private settled = false
@@ -37,19 +42,17 @@ export class Paper extends Sheet {
 	constructor(cut: Cut, body: Body) {
 		super(cut)
 		this.body = body
-		const count = cut.cols * cut.rows
-		this.lows = new Float32Array(count)
-		this.clearLows()
-		this.farFlat = Float32Array.from(this.far)
+		this.lows = bottomless(this.count)
+		this.farFlat = Float32Array.from(this.maxFar)
 		this.lengthsFlat = this.lengths
 		this.lengths = Float32Array.from(this.lengthsFlat)
-		this.rowOf = new Uint8Array(count)
-		this.alongOf = new Float32Array(count)
-		this.asideOf = new Float32Array(count)
-		this.waveOf = new Float32Array(count)
+		this.rowOf = new Uint8Array(this.count)
+		this.alongOf = new Float32Array(this.count)
+		this.asideOf = new Float32Array(this.count)
+		this.waveOf = new Float32Array(this.count)
 		const lastRow = Number.decrement(cut.rows)
 		const lastCol = Number.decrement(cut.cols)
-		forRange(0, count, i => {
+		forRange(0, this.count, i => {
 			const row = Math.floor(i / cut.cols)
 			const col = i % cut.cols
 			this.rowOf[i] = row
@@ -67,7 +70,7 @@ export class Paper extends Sheet {
 		})
 		// The lower rows hang from the hips.
 		const down = body.rig.build.waist + body.rig.build.chest
-		forRange(3 * cut.cols, count, i => {
+		forRange(3 * cut.cols, this.count, i => {
 			this.rest[Number.increment(i * 3)] = f32(this.rest, Number.increment(i * 3)) + down
 			this.rest[i * 3 + 2] = f32(this.rest, i * 3 + 2) - 0.012 * body.k
 		})
@@ -81,95 +84,54 @@ export class Paper extends Sheet {
 		const spread: number = this.body.tear.spread
 		if (spread !== this.spread) this.draw(spread)
 		const upperUp = Number.decrement(spread) * 0.28
-		const loop = {i: 0}
-		while (loop.i < this.far.length) {
-			const row = this.rowOf[loop.i] ?? 0
-			const bone = row > 2 ? rig.pelvis : rig.chest
-			const up = row > 2 ? 0 : upperUp
-			const j = loop.i * 3
-			bone.point(
+		forRange(0, this.count, i => {
+			const row = this.rowOf[i] ?? 0
+			const j = i * 3
+			;(row > 2 ? rig.pelvis : rig.chest).point(
 				this.place,
 				f32(this.rest, j) * this.width(row),
-				f32(this.rest, Number.increment(j)) * spread + up,
+				f32(this.rest, Number.increment(j)) * spread + (row > 2 ? 0 : upperUp),
 				f32(this.rest, j + 2)
 			)
 			this.goal[j] = this.place.x
 			this.goal[Number.increment(j)] = this.place.y
 			this.goal[j + 2] = this.place.z
-			loop.i += 1
-		}
+		})
 	}
 
 	// Every link as long as the wind has it.
 	private draw(spread: number) {
 		this.spread = spread
-		const fLoop = {i: 0}
-		while (fLoop.i < this.far.length) {
-			const len = f32(this.farFlat, fLoop.i) * spread
-			this.far[fLoop.i] = len
-			const most = len * 1.04
-			this.maxFar[fLoop.i] = most
-			this.maxFarSq[fLoop.i] = most * most
-			fLoop.i += 1
-		}
-		const lLoop = {l: 0}
-		while (lLoop.l < this.lengths.length) {
-			const wide = this.linkSameRow[lLoop.l] === 1 ? this.width(this.linkRow[lLoop.l] ?? 0) : spread
-			this.lengths[lLoop.l] = f32(this.lengthsFlat, lLoop.l) * wide * wide
-			lLoop.l += 1
-		}
+		forRange(0, this.count, i => {
+			this.maxFar[i] = f32(this.farFlat, i) * spread
+		})
+		forRange(0, this.lengths.length, l => {
+			const wide = this.linkSameRow[l] === 1 ? this.width(this.linkRow[l] ?? 0) : spread
+			this.lengths[l] = f32(this.lengthsFlat, l) * wide * wide
+		})
 	}
 
 	protected override drift(air: Air) {
 		super.drift(air)
 		if (air.slack > 0) return
 		const limp = 1 - 0.7 * this.body.tired
-		const rLoop = {r: 0}
-		while (rLoop.r < TAUT.length) {
-			this.rowPull[rLoop.r] = 1 - Math.exp(-(TAUT[rLoop.r] ?? 0) * (rLoop.r < 3 ? 1 : limp) * air.dt)
-			rLoop.r += 1
-		}
-		const loop = {i: this.cut.cols}
-		while (loop.i < this.far.length) {
-			const pull = f32(this.rowPull, this.rowOf[loop.i] ?? 0)
-			const j = loop.i * 3
-			this.tug(j, pull)
-			this.tug(Number.increment(j), pull)
-			this.tug(j + 2, pull)
-			loop.i += 1
-		}
-	}
-
-	private tug(j: number, pull: number) {
-		const by = (f32(this.goal, j) - f32(this.points, j)) * pull
-		this.points[j] = f32(this.points, j) + by
-		this.old[j] = f32(this.old, j) + by * 0.6
+		forRange(0, TAUT.length, row => {
+			this.rowPull[row] = 1 - Math.exp(-(TAUT[row] ?? 0) * (row < 3 ? 1 : limp) * air.dt)
+		})
+		forRange(this.cut.cols * 3, this.points.length, j => {
+			const by = (f32(this.goal, j) - f32(this.points, j)) * f32(this.rowPull, this.rowOf[Math.floor(j / 3)] ?? 0)
+			this.points[j] = f32(this.points, j) + by
+			this.old[j] = f32(this.old, j) + by * 0.6
+		})
 	}
 
 	override step(...[rig, capsules, air]: Parameters<Sheet['step']>) {
 		super.step(rig, capsules, air)
 		const falls = this.body.act.def.soars.over < Infinity
 		if (falls) this.flatten(rig)
-		if (falls || this.body.dead) {
-			this.settled = true
-			this.settle(rig)
-		} else if (this.settled) {
-			this.clearLows()
-			this.settled = false
-		}
-	}
-
-	private clearLows() {
-		const loop = {i: 0}
-		while (loop.i < this.lows.length) {
-			this.lows[loop.i] = -Infinity
-			loop.i += 1
-		}
-	}
-
-	private haul(j: number, by: number) {
-		this.points[j] = f32(this.points, j) + by
-		this.old[j] = f32(this.old, j) + by
+		if (falls || this.body.dead) this.settle(rig)
+		else if (this.settled) this.lows = bottomless(this.count)
+		this.settled = falls || this.body.dead
 	}
 
 	// The wind draws the hem taut as it hits: it lies where the blow is, which knows nothing of cloth.
@@ -180,18 +142,19 @@ export class Paper extends Sheet {
 		if (share === 0) return
 		const s = Math.sin(this.body.tear.lies)
 		const c = Math.cos(this.body.tear.lies)
-		const loop = {i: 0}
-		while (loop.i < this.far.length) {
-			const along = f32(this.alongOf, loop.i)
-			const aside = f32(this.asideOf, loop.i)
+		forRange(0, this.count, i => {
+			const along = f32(this.alongOf, i)
+			const aside = f32(this.asideOf, i)
 			this.place.put(this.body.tear.fall.x + aside * c + along * s, 0, this.body.tear.fall.z + along * c - aside * s)
-			const low = rig.low(this.place) + f32(this.waveOf, loop.i)
-			const j = loop.i * 3
-			this.haul(j, share * (this.place.x - f32(this.points, j)))
-			this.haul(Number.increment(j), share * (low - f32(this.points, Number.increment(j))))
-			this.haul(j + 2, share * (this.place.z - f32(this.points, j + 2)))
-			loop.i += 1
-		}
+			const low = rig.low(this.place) + f32(this.waveOf, i)
+			const j = i * 3
+			this.haul(
+				j,
+				share * (this.place.x - f32(this.points, j)),
+				share * (low - f32(this.points, Number.increment(j))),
+				share * (this.place.z - f32(this.points, j + 2))
+			)
+		})
 	}
 
 	// Lying, each of its points is on what is under it, steps too. What it has come to lie on it stays on.
@@ -199,23 +162,20 @@ export class Paper extends Sheet {
 		const falls = !this.body.dead && this.body.act.t < this.body.act.def.soars.lands
 		this.quarter = Number.increment(this.quarter) % 4
 		const margin = 0.02 / rig.normal.y
-		const loop = {i: 0}
-		while (loop.i < this.lows.length) {
-			const j = loop.i * 3
+		forRange(0, this.count, i => {
+			const j = i * 3
 			const x = f32(this.points, j)
 			const z = f32(this.points, j + 2)
-			if (this.body.dead || loop.i % 4 === this.quarter) {
+			if (this.body.dead || i % 4 === this.quarter) {
 				const low = larger(this.under(x, z, margin), rig.low(this.place.put(x, 0, z)) + margin)
-				this.lows[loop.i] = falls ? low : larger(f32(this.lows, loop.i), low)
+				this.lows[i] = falls ? low : larger(f32(this.lows, i), low)
 			}
-			this.points[Number.increment(j)] = larger(f32(this.points, Number.increment(j)), f32(this.lows, loop.i))
-			loop.i += 1
-		}
+			this.points[Number.increment(j)] = larger(f32(this.points, Number.increment(j)), f32(this.lows, i))
+		})
 	}
 
 	private under(x: number, z: number, margin: number) {
-		const y: number = this.body.place.y
 		const floor = this.body.ground.beneath(x, z)
-		return Math.abs(floor - y) < 3 ? floor + margin : -Infinity
+		return Math.abs(floor - this.body.place.y) < 3 ? floor + margin : -Infinity
 	}
 }

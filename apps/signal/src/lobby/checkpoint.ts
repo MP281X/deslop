@@ -92,15 +92,17 @@ export const openWorld = Effect.fn('Signal.openWorld')(function* (land: () => La
 		game.start(0)
 		return new Lobby(game, new Game(land()))
 	})
-	const written = MutableRef.make(lobby.clock)
+	const written = MutableRef.make({at: lobby.clock, touched: lobby.touched})
 	const save = Effect.gen(function* () {
 		// Capture the step before yielding: the clock advances during both disk writes.
-		if (lobby.clock === written.current) return false
-		const snapshot = {at: lobby.clock, data: archive(lobby)}
-		yield* fs.writeFile(`${file}.next`, snapshot.data, {mode: 0o600})
+		const before = written.current
+		if (lobby.clock === before.at) return false
+		const next = {at: lobby.clock, touched: lobby.touched}
+		yield* fs.writeFile(`${file}.next`, archive(lobby), {mode: 0o600})
 		yield* fs.rename(`${file}.next`, file)
-		written.current = snapshot.at
-		return true
+		written.current = next
+		// A page left open keeps the clock running, and that alone is no news.
+		return next.touched !== before.touched
 	})
 	yield* Effect.addFinalizer(() => Effect.ignore(save, {log: 'Warn', message: 'Last Signal checkpoint failed'}))
 	yield* everySoOften('Signal.checkpoint', {every: '1 second', failed: 'Signal checkpoint failed'}, save)
