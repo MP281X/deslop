@@ -170,12 +170,8 @@ export class Hook {
 			)
 		}
 		return Array.some(ROUND, turn => {
-			const c = exactCos(turn)
-			const s = exactSin(turn)
-			return (
-				this.lands(one.place, (x * c + z * s) * hook.arm, (z * c - x * s) * hook.arm) &&
-				this.passage.leads(here, this.goal)
-			)
+			const to = this.fighter.local(this.spot, x, z, turn)
+			return this.lands(one.place, to.x * hook.arm, to.z * hook.arm) && this.passage.leads(here, this.goal)
 		})
 	}
 
@@ -454,18 +450,13 @@ export class Hook {
 	}
 
 	private alongRope() {
-		const c = exactCos(this.fighter.yaw)
-		const s = exactSin(this.fighter.yaw)
-		const x = this.at.x - this.fighter.place.x
 		const y = this.at.y - this.fighter.place.y - this.fighter.alt - 1.2
-		const z = this.at.z - this.fighter.place.z
-		const on = x * s + z * c
-		const side = x * c - z * s
+		const to = this.fighter.seen(this.spot, this.at.x - this.fighter.place.x, this.at.z - this.fighter.place.z)
 		const share = this.out ? smooth(this.left, 0.6, 3.5) : 0
 		return this.spot.put(
-			clamp(exactAtan2(larger(on, 0), larger(y, 0.5)) * 0.8, -0.2, 1.15) * share + (1 - share) * 0.42,
+			clamp(exactAtan2(larger(to.z, 0), larger(y, 0.5)) * 0.8, -0.2, 1.15) * share + (1 - share) * 0.42,
 			0,
-			clamp(-exactAtan2(side, larger(y, 2)) * 0.7, -0.7, 0.7) * share
+			clamp(-exactAtan2(to.x, larger(y, 2)) * 0.7, -0.7, 0.7) * share
 		)
 	}
 
@@ -595,18 +586,15 @@ export class Hook {
 	}
 
 	legs(dt: number) {
-		const c = exactCos(this.fighter.yaw)
-		const s = exactSin(this.fighter.yaw)
-		const on = this.trail.x * s + this.trail.z * c
-		const side = this.trail.x * c - this.trail.z * s
+		const legs = this.fighter.seen(this.spot, this.trail.x, this.trail.z)
 		for (const foot of this.fighter.feet.pair) {
 			const hind = foot.index !== this.fighter.lead
 			const long = hind ? 0.66 : 0.82
 			foot.hang(dt, {
-				ahead: on * long + (hind ? 0.16 : -0.08),
+				ahead: legs.z * long + (hind ? 0.16 : -0.08),
 				drop: larger(hind ? 0.36 : 0.24, -this.trail.y * long),
-				side: foot.side * 0.1 + side * long * 0.8,
-				tilt: lerp(20, 52, clamp(-on)) - (hind ? 14 : 0),
+				side: foot.side * 0.1 + legs.x * long * 0.8,
+				tilt: lerp(20, 52, clamp(-legs.z)) - (hind ? 14 : 0),
 				yaw: this.fighter.yaw
 			})
 		}

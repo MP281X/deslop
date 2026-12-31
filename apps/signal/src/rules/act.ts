@@ -194,10 +194,6 @@ export class Act {
 		this.struck = true
 	}
 
-	missed(slot: number) {
-		return this.answered.has(slot)
-	}
-
 	// A door swung past somebody lays its owner open once it has gone through.
 	get bare() {
 		return this.answered.any && this.t > this.def.bite[1]

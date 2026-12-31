@@ -241,10 +241,18 @@ export abstract class Body {
 		return this.rear
 	}
 
-	local(out: Vec, x: number, z: number) {
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
+	// So far to his left and ahead of him, in the world.
+	local(out: Vec, x: number, z: number, yaw = this.yaw) {
+		const s = exactSin(yaw)
+		const c = exactCos(yaw)
 		return out.put(x * c + z * s, 0, z * c - x * s)
+	}
+
+	// The other way round: how far to his left and ahead of him a way in the world goes.
+	seen(out: Vec, x: number, z: number, yaw = this.yaw) {
+		const s = exactSin(yaw)
+		const c = exactCos(yaw)
+		return out.put(x * c - z * s, 0, x * s + z * c)
 	}
 
 	// What it does that others hear or see.
@@ -340,21 +348,18 @@ export abstract class Body {
 		const head: Vec = this.bearing.kicks.head
 		const hips: Vec = this.bearing.kicks.hips
 		const place: Vec = this.bearing.kicks.place
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
-		const x = dir.x * c - dir.z * s
-		const z = dir.x * s + dir.z * c
-		place.x += x * power * feel.place
-		place.z += z * power * feel.place
+		const way = this.seen(this.from, dir.x, dir.z)
+		place.x += way.x * power * feel.place
+		place.z += way.z * power * feel.place
 		place.y -= power * feel.sinks
-		hips.y += z * power * feel.hips
-		hips.z -= x * power * feel.hips
+		hips.y += way.z * power * feel.hips
+		hips.z -= way.x * power * feel.hips
 		hips.x += side * power * feel.hipsTurn
-		chest.y += z * power * feel.chestNod * larger(0.2, height)
-		chest.z -= x * power * feel.chest
+		chest.y += way.z * power * feel.chestNod * larger(0.2, height)
+		chest.z -= way.x * power * feel.chest
 		chest.x += side * power * feel.chestTurn
-		head.y -= z * power * feel.headNod
-		head.z += x * power * feel.head
+		head.y -= way.z * power * feel.headNod
+		head.z += way.x * power * feel.head
 		head.x += side * power * feel.headTurn
 		this.blade.spin.y += side * power * feel.bladeTurn
 		this.blade.spin.x += dir.z * power * feel.blade

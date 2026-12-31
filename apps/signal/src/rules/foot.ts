@@ -172,12 +172,10 @@ export class Foot {
 			Option.getOrElse(this.body.rig.build.stand, () => (this.body.lead === 1 ? GUARD_RIGHT : GUARD_LEFT))
 		)
 		const wide = this.body.k * (Option.isSome(own) ? 1 : this.wide)
-		const s = exactSin(this.body.base)
-		const c = exactCos(this.body.base)
 		const x = pair[this.index][0] * wide
 		const z =
 			(pair[this.index][1] - (!this.body.act.on && this.index === this.body.rear ? 0.16 * this.body.tired : 0)) * wide
-		out.put(x * c + z * s, 0, z * c - x * s).add(this.body.place)
+		this.body.local(out, x, z, this.body.base).add(this.body.place)
 		return out.put(out.x, this.body.ground.under(out.x, out.z), out.z)
 	}
 
@@ -261,8 +259,6 @@ export class Foot {
 			readonly yaw: number
 		}
 	) {
-		const s = exactSin(held.yaw)
-		const c = exactCos(held.yaw)
 		const hip = this.hipOf()
 		if (!this.hung) {
 			this.hung = true
@@ -272,12 +268,11 @@ export class Foot {
 			this.hanging.difference(this.ankle, hip)
 			this.hangingSpeed.put(0, 0, 0)
 		}
-		const x = (held.side * c + held.ahead * s) * this.body.k
-		const y = -held.drop * this.body.k
-		const z = (held.ahead * c - held.side * s) * this.body.k
-		this.hangingSpeed.x += (34 * 34 * (x - this.hanging.x) - 1.8 * 34 * this.hangingSpeed.x) * dt
-		this.hangingSpeed.y += (34 * 34 * (y - this.hanging.y) - 1.8 * 34 * this.hangingSpeed.y) * dt
-		this.hangingSpeed.z += (34 * 34 * (z - this.hanging.z) - 1.8 * 34 * this.hangingSpeed.z) * dt
+		const to = this.body.local(this.line, held.side, held.ahead, held.yaw).scale(this.body.k)
+		to.y = -held.drop * this.body.k
+		this.hangingSpeed.x += (34 * 34 * (to.x - this.hanging.x) - 1.8 * 34 * this.hangingSpeed.x) * dt
+		this.hangingSpeed.y += (34 * 34 * (to.y - this.hanging.y) - 1.8 * 34 * this.hangingSpeed.y) * dt
+		this.hangingSpeed.z += (34 * 34 * (to.z - this.hanging.z) - 1.8 * 34 * this.hangingSpeed.z) * dt
 		this.ankle.sum(hip, this.hanging.add(this.hangingSpeed, dt))
 		this.tilt += (held.tilt * RAD - this.tilt) * (1 - exactExp(-dt * 26))
 		this.yaw += wrap(this.body.yaw + this.body.twist - this.yaw) * (1 - exactExp(-dt * 20))

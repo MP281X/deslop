@@ -433,15 +433,14 @@ export class Bearing {
 	private leanInto(dt: number, ahead: number, aside: number) {
 		const lean: Handling['lean'] = this.body.feel.lean
 		const leans: number = this.body.feel.dash.leans
-		const s = exactSin(this.body.yaw)
-		const c = exactCos(this.body.yaw)
 		const flat = exactHypot(this.body.velocity.x, this.body.velocity.z)
-		const forward = (this.body.velocity.x * s + this.body.velocity.z * c) / (flat === 0 ? 1 : flat)
+		const forward = this.body.seen(this.place, this.body.velocity.x, this.body.velocity.z).z / (flat === 0 ? 1 : flat)
+		const wall = this.body.seen(this.pulled, this.body.contact.pressed.x, this.body.contact.pressed.z)
 		const runs = this.body.act.on
 			? 0
 			: bySpeed(this.body.feet.pace, lean.runs) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
 		const towards =
-			this.body.contact.press * -(this.body.contact.pressed.x * s + this.body.contact.pressed.z * c) * 0.14 +
+			this.body.contact.press * -wall.z * 0.14 +
 			this.body.dash * larger(-0.12, exactCos(this.body.act.dir) * leans) +
 			(1 - this.body.dash) *
 				clamp(
@@ -450,7 +449,7 @@ export class Bearing {
 					0.62
 				)
 		const over =
-			this.body.contact.press * (this.body.contact.pressed.x * c - this.body.contact.pressed.z * s) * 0.3 -
+			this.body.contact.press * wall.x * 0.3 -
 			this.body.dash * exactSin(this.body.act.dir) * leans +
 			(1 - this.body.dash) * clamp(-aside * lean.aside, -lean.aside, lean.aside)
 		this.leanSpeed.x += ((towards - this.lean.x) * lean.stiff - this.leanSpeed.x * lean.damps) * dt
@@ -485,10 +484,9 @@ export class Bearing {
 		this.source(dt)
 		this.skim(this.body.act)
 		this.follow(dt)
-		const s = exactSin(this.body.yaw)
-		const c = exactCos(this.body.yaw)
-		const ahead = (this.body.felt.x * s + this.body.felt.z * c) / G
-		const aside = (this.body.felt.x * c - this.body.felt.z * s) / G
+		const felt = this.body.seen(this.place, this.body.felt.x, this.body.felt.z)
+		const ahead = felt.z / G
+		const aside = felt.x / G
 		if (this.body.act.kneels) this.reel(dt, ahead, aside)
 		else this.leanInto(dt, ahead, aside)
 		for (const part of [this.jolts.place, this.jolts.hips, this.jolts.chest, this.jolts.head]) part.swing(dt)
@@ -676,11 +674,8 @@ export class Bearing {
 			this.shiftSpeed.put(-6 * this.shift.x, 0, -6 * this.shift.z)
 			return
 		}
-		const x = centre.x - this.body.place.x
-		const z = centre.z - this.body.place.z
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
-		this.shiftSpeed.put(-(x * c - z * s) * 7, 0, -(x * s + z * c) * 7)
+		const off = this.body.seen(this.place, centre.x - this.body.place.x, centre.z - this.body.place.z)
+		this.shiftSpeed.put(-off.x * 7, 0, -off.z * 7)
 	}
 
 	keep(tape: Tape) {

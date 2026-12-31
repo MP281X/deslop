@@ -750,12 +750,9 @@ export class Ground {
 
 	// Keep a sliding lying foot aligned to the ground slope.
 	align(foot: Foot, dt: number) {
-		const s = exactSin(foot.yaw)
-		const c = exactCos(foot.yaw)
-		const along = this.rail.x * s + this.rail.z * c
-		const across = this.rail.x * c - this.rail.z * s
-		const pitch = exactAtan2(-along, 1)
-		foot.level(pitch, exactAtan2(across * exactCos(pitch), 1), dt)
+		const rises = this.body.seen(this.face, this.rail.x, this.rail.z, foot.yaw)
+		const pitch = exactAtan2(-rises.z, 1)
+		foot.level(pitch, exactAtan2(rises.x * exactCos(pitch), 1), dt)
 	}
 
 	// How high an ankle has to be here for heel, ball and toe to be over every tread, those it is coming to as well.

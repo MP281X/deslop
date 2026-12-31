@@ -624,13 +624,10 @@ export class Fighter extends Body {
 
 	// Where and which way a blow pushes, on the part it met: that part goes with the edge, the others are taken along.
 	give(part: number, where: Vec, edge: Vec, power: number) {
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
-		const x = edge.x * c - edge.z * s
-		const z = edge.x * s + edge.z * c
-		const rx = where.x - this.rig.chest.at.x
-		const rz = where.z - this.rig.chest.at.z
-		const round = clamp(((rx * s + rz * c) * x - (rx * c - rz * s) * z) / 0.2, -1, 1)
+		const x: number = this.seen(this.spot, edge.x, edge.z).x
+		const z: number = this.spot.z
+		const at = this.seen(this.eye, where.x - this.rig.chest.at.x, where.z - this.rig.chest.at.z)
+		const round = clamp((at.z * x - at.x * z) / 0.2, -1, 1)
 		const jab: Handling['hitJolt'] = this.feel.hitJolt
 		const by = jab[partOf(part)]
 		this.jab.place.put(
@@ -721,11 +718,10 @@ export class Fighter extends Body {
 
 	// How his body gives way to it.
 	private bend(name: string, blow: Struck, power: number) {
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
+		const way = this.seen(this.spot, blow.dir.x, blow.dir.z)
 		const hit: Hit = this.act.hit
-		hit.x = blow.dir.x * c - blow.dir.z * s
-		hit.z = blow.dir.x * s + blow.dir.z * c
+		hit.x = way.x
+		hit.z = way.z
 		hit.side = -blow.side
 		hit.up = blow.up
 		const falls = name === 'fall' || name === 'die'

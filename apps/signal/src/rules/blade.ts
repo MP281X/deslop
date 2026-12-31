@@ -325,19 +325,16 @@ export class Blade {
 		this.tip.set(this.a)
 		this.root.sum(this.held, this.line, this.size.from)
 		const share = -this.size.mass / this.body.rig.build.weight
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
-		const x = (gain.x * c - gain.z * s) * share
-		const z = (gain.x * s + gain.z * c) * share
-		this.body.bearing.kicks.place.x += x * dt
-		this.body.bearing.kicks.place.z += z * dt
+		const by = this.body.seen(this.across, gain.x, gain.z).scale(share)
+		this.body.bearing.kicks.place.x += by.x * dt
+		this.body.bearing.kicks.place.z += by.z * dt
 		this.body.bearing.kicks.place.y += gain.y * share * dt * 0.6
 		this.b.difference(this.held, this.yokeBefore)
 		const twist = (this.b.z * gain.x - this.b.x * gain.z) * share
 		this.body.bearing.kicks.chest.x += twist * dt * 2.2
 		this.body.bearing.kicks.hips.x += twist * dt * 0.7
-		this.body.bearing.kicks.chest.y += z * dt * 1.2
-		this.body.bearing.kicks.chest.z -= x * dt * 1.2
+		this.body.bearing.kicks.chest.y += by.z * dt * 1.2
+		this.body.bearing.kicks.chest.z -= by.x * dt * 1.2
 		this.body.bearing.balance(this.body.rig.centre())
 	}
 
@@ -402,12 +399,11 @@ export class Blade {
 
 	// One end of it, so far from the hands, goes no faster than that by itself, and is lobbed besides.
 	private throwEnd(speed: Vec, at: number, most: number, lob: readonly [number, number]) {
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
+		const thrown = this.body.local(this.other, ...lob)
 		speed.put(
-			clamp(this.body.velocity.x + this.normal.x * at, -most, most) + (lob[0] * c + lob[1] * s),
+			clamp(this.body.velocity.x + this.normal.x * at, -most, most) + thrown.x,
 			clamp(this.body.velocity.y + this.normal.y * at, -most, most),
-			clamp(this.body.velocity.z + this.normal.z * at, -most, most) + (lob[1] * c - lob[0] * s)
+			clamp(this.body.velocity.z + this.normal.z * at, -most, most) + thrown.z
 		)
 	}
 
