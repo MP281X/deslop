@@ -424,7 +424,9 @@ export class Ground {
 		this.along += (lies - this.along) * share
 		if (this.body.act.def.lying) this.edge += (this.bump() - this.edge) * share
 		const up = this.body.alt > 0 ? 0 : this.edge * this.along
-		this.body.rig.setGround(larger(y, this.mean) + up, this.rail, this.body.place)
+		// In the air the ground he left is not under him any more: cloth would lie on it, over his head.
+		const under = this.body.alt > 0 ? y : larger(y, this.mean)
+		this.body.rig.setGround(under + up, this.rail, this.body.place)
 		const steep = exactHypot(this.rail.x, this.rail.z)
 		const angle = (exactAtan2(steep, 1) * this.along) / 2
 		if (angle < 0.002) {

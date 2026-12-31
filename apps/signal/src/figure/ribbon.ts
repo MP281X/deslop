@@ -169,6 +169,9 @@ export class Ribbon extends Knots {
 
 	private beneath(j: number, body: Body) {
 		this.knot.put(f32(this.points, j), 0, f32(this.points, j + 2))
-		return larger(body.rig.low(this.knot), body.land.ground(this.knot.x, this.knot.z)) + 0.02
+		const low = body.rig.low(this.knot)
+		const hill = body.land.ground(this.knot.x, this.knot.z)
+		// What stands higher than its tie is a face beside him, not a floor.
+		return (hill > this.a.y ? low : larger(low, hill)) + 0.02
 	}
 }

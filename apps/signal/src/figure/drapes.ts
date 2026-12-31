@@ -21,6 +21,8 @@ import {WIND_UNIT} from '#rules/weather.ts'
 const LONGEST = 0.05
 // Metres a second: of what goes beyond, in a flight, the cloth feels nothing and is carried along.
 const PACE = 9
+// Metres a second of a fall or a jump that a ribbon feels: with more its loose end stands up like a pole.
+const LIFT = 1.3
 // Metres by which cloth stands off the body.
 const OFF = 0.022
 // How far each piece drifts on its own; nothing holds them to each other.
@@ -224,8 +226,10 @@ export class Drapes {
 		const x = this.way.x * share
 		const y = this.way.y * share
 		const z = this.way.z * share
-		if (x === 0 && y === 0 && z === 0) return
-		for (const part of parts) part.carry(x, y, z)
+		const most = LIFT * dt
+		const lift = this.way.y - clamp(this.way.y, -most, most)
+		if (share === 0 && lift === 0) return
+		for (const part of parts) part.carry(x, part instanceof Ribbon ? lift : y, z)
 	}
 
 	private lay() {
