@@ -23,6 +23,7 @@ const LISTING = [
 function read(listing: readonly unknown[], runs: Record<string, Run['State']> = {}) {
 	return dockerSource({
 		containers: Effect.succeed(listing),
+		heard: Effect.succeedNone,
 		run: id =>
 			id === 'c'
 				? DeployError.make({message: 'Docker did not answer'})

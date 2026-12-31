@@ -18,7 +18,6 @@ import {
 	Struct,
 	pipe
 } from 'effect'
-import type {DateTime} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -41,7 +40,7 @@ import {Opened, Split} from './split.ts'
 import {Avatar, Mark} from './status.ts'
 
 import {appMarkOf, failureAlert} from '#src/shared/components.ts'
-import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
+import {momentOf, noneOf} from '#src/shared/format.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
@@ -107,11 +106,6 @@ function rangeSteps(tile: Tile, timeline: Timeline, steps: readonly Option.Optio
 	}))
 }
 
-// A moment as short as it can be told: the time today, the day before that.
-function momentOf(at: DateTime.Utc, now: DateTime.Utc) {
-	return isSameDay(at, now) ? inZone(at, 'minute') : dayOf(at, now)
-}
-
 export function standing(tile: Tile) {
 	return `${tile.figure} ${tile.words}`
 }
@@ -123,6 +117,12 @@ function endOf(tile: Tile) {
 		Option.filter(() => tile.health === 'fine' || Option.isSome(tile.past)),
 		Option.getOrElse(() => standing(tile))
 	)
+}
+
+// What its box says beside its name: how many, what is wrong, or in two words that it may be over.
+function boxEnd(tile: Tile) {
+	if (tile.health === 'fine') return tile.figure
+	return tile.health === 'odd' ? endOf(tile) : standing(tile)
 }
 
 // Read across a pair of days before moving down a band, always ending with today on the right.
@@ -143,7 +143,7 @@ function squareBox<M>(
 					Option.map(cause => h.span.class('ui-squares-cause').children(cause))
 				)
 			),
-			h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
+			h.span.attr('data-tone', TONES[tile.health]).children(boxEnd(tile))
 		),
 		h.div.class('ui-squares-week').children(
 			...Array.makeBy(columns, column => {

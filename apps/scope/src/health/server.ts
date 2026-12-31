@@ -1,4 +1,19 @@
-import {Array, Context, DateTime, Effect, Exit, Layer, Option, PubSub, Record, Schema, Stream, Struct} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Effect,
+	Exit,
+	Function,
+	Layer,
+	Option,
+	PubSub,
+	Record,
+	Schema,
+	Stream,
+	String,
+	Struct
+} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -10,7 +25,7 @@ import {watchWall} from '@deslop/runtime/shared/wall'
 import {appsOf, squaresOf} from './apps.ts'
 import {AppChoice} from './contract.ts'
 
-import {readIncidents} from '#telemetry/notifications.ts'
+import {routeId} from '#telemetry/incidents.ts'
 import {appOf} from '#telemetry/senders.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
@@ -19,18 +34,17 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const telemetry = yield* Telemetry
-		const incidents = Effect.provideService(readIncidents, SqlClient.SqlClient, sql)
 		const read = Effect.gen(function* () {
-			const told = yield* incidents
+			const incidents = yield* telemetry.incidents
 			const now = yield* DateTime.now
 			const week = yield* telemetry.week
 			const day = yield* telemetry.day
-			const apps = appsOf(day, told, now)
+			const apps = appsOf(day, incidents, now)
 			return {
 				apps,
-				routes: told.routes,
+				incidents,
 				wall: Wall.make({
-					squares: Option.some(squaresOf(week, told.incidents, now)),
+					squares: Option.some(squaresOf(week, incidents, now)),
 					tiles: Array.map(apps, Struct.get('tile'))
 				})
 			}
@@ -42,7 +56,16 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 		})
 		yield* everySoOften(
 			'Health.look',
-			{every: '24 seconds', failed: 'How the apps stand could not be read'},
+			{
+				every: '24 seconds',
+				failed: 'How the apps stand could not be read',
+				// A failure and what proves it over show at once; more of them, a few seconds apart.
+				when: Stream.throttle(Stream.fromPubSub(telemetry.news), {
+					cost: Function.constant(1),
+					duration: '5 seconds',
+					units: 1
+				})
+			},
 			Effect.exit(read).pipe(
 				Effect.tap(found => PubSub.publish(stands, found)),
 				Effect.flatten,
@@ -77,7 +100,14 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					}
 				})
 			),
-			routes: asTelemetryError(Effect.map(latest, Struct.get('routes'))),
+			// Whenever a failure starts, or stands another way.
+			turned: Stream.fromPubSub(stands).pipe(
+				Stream.filter(Exit.isSuccess),
+				Stream.map(last =>
+					Array.map(last.value.incidents, incident => `${routeId(incident)}:${incident.open}:${incident.state}`)
+				),
+				Stream.changesWith(Array.makeEquivalence(String.Equivalence))
+			),
 			watch: watchWall(
 				// Whoever finds the last look failed looks again.
 				Stream.mapEffect(Stream.fromPubSub(stands), last =>

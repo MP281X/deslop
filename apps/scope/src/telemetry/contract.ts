@@ -5,9 +5,6 @@ import {Model} from 'effect/schema'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-// A day is drawn in this many slots, the newest last: three to each hour.
-export const SLOTS = 72
-
 export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()(
 	'TelemetryError',
 	{
@@ -132,6 +129,88 @@ export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 // A trace deleted before all its spans were.
 export class DroppedTrace extends Model.Class<DroppedTrace>('DroppedTrace')({trace: Schema.Int}) {
 	static readonly table = 'dropped_traces'
+}
+
+// A trace nobody Gateway knows has added to. Those from before this was noted are not among them.
+export class StrangeTrace extends Model.Class<StrangeTrace>('StrangeTrace')({trace: Schema.Int}) {
+	static readonly table = 'strange_traces'
+}
+
+// A step that failed: its name and sender, under the route it failed in. Its failures and passes name it by id.
+export class FailedStep extends Model.Class<FailedStep>('FailedStep')({
+	id: Schema.Int,
+	name: Schema.String,
+	// The time since which its passes are noted, without a gap; none for one that kept no route failing.
+	noted: Model.FieldOption(DateTimeUtcFromFiniteMillis),
+	runtime: StoredResource.fields.runtime,
+	sender: ServiceName,
+	service: ServiceName,
+	side: StoredResource.fields.runtime,
+	step: Schema.String
+}) {
+	static readonly table = 'steps'
+}
+
+// A run that failed, at the step where it broke, in this build of the step's sender.
+export class StoredFailure extends Model.Class<StoredFailure>('StoredFailure')({
+	at: DateTimeUtcFromFiniteMillis,
+	build: Schema.Int,
+	error: Model.FieldOption(Schema.String),
+	step: Schema.Int,
+	// Its own id, which it keeps when it is deleted for room and sent again.
+	trace: Schema.Uint8Array,
+	version: Model.FieldOption(ReleaseVersion)
+}) {
+	static readonly table = 'failures'
+}
+
+// A run that came through such a step, since the time that one is noted from.
+export class StoredPass extends Model.Class<StoredPass>('StoredPass')({
+	at: DateTimeUtcFromFiniteMillis,
+	build: Schema.Int,
+	step: Schema.Int,
+	trace: Schema.Uint8Array
+}) {
+	static readonly table = 'passes'
+}
+
+// When a build of a sender was last at work, though nothing it did may be kept.
+export class HeardBuild extends Model.Class<HeardBuild>('HeardBuild')({
+	at: DateTimeUtcFromFiniteMillis,
+	build: Schema.Int,
+	runtime: StoredResource.fields.runtime,
+	service: ServiceName
+}) {
+	static readonly table = 'builds'
+}
+
+const Durations = Schema.fromJsonString(Schema.Array(Schema.Finite))
+
+// What one operation ran in one quarter of an hour, counted from 1970, and how long each run took in milliseconds, the newest first.
+export class QuarterRuns extends Model.Class<QuarterRuns>('QuarterRuns')({
+	app: AppName,
+	failed: Durations,
+	name: Schema.String,
+	passed: Durations,
+	passes: Schema.Int,
+	quarter: Schema.Int,
+	runs: Schema.Int,
+	runtime: Runtime
+}) {
+	static readonly table = 'quarters'
+}
+
+// What each operation usually took in the week before this quarter, by its id, kept so a start reads it instead of a week of runs.
+export class StoredUsual extends Model.Class<StoredUsual>('StoredUsual')({
+	quarter: Schema.Int,
+	usual: Schema.fromJsonString(Schema.Record(Schema.String, DurationFromFiniteMillis))
+}) {
+	static readonly table = 'usuals'
+}
+
+// A quarter whose runs changed since they were counted.
+export class StaleQuarter extends Model.Class<StaleQuarter>('StaleQuarter')({quarter: Schema.Int}) {
+	static readonly table = 'stale_quarters'
 }
 
 // A quarter of an hour Scope was there to hear in, counted from 1970.

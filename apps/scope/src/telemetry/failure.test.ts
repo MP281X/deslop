@@ -17,6 +17,9 @@ it('separates the cause from a downloader’s wrapper, retries and stack', () =>
 it('names common causes and keeps an unfamiliar failure to its first clause', () => {
 	assert.strictEqual(failureSummary('(FiberFailure) TimeoutException: timed out'), 'Connection timed out')
 	assert.strictEqual(failureSummary('curl: (22) The requested URL returned error: 502'), 'HTTP 502 · Bad Gateway')
+	assert.strictEqual(failureSummary('ResponseError (503 /api/notes)'), 'HTTP 503 · Service Unavailable')
+	assert.strictEqual(failureSummary('Missing key\n  at ["kind"]'), 'Data in an unexpected shape')
+	assert.strictEqual(failureSummary('SocketReadError: An error occurred during Read'), 'Connection closed')
 	assert.strictEqual(failureSummary('SQLiteError: SQLITE_BUSY: database is locked'), 'Database is locked')
 	assert.strictEqual(failureSummary('Error: Invalid archive; no index found\n    at open'), 'Invalid archive')
 	assert.isAtMost(failureSummary(String.repeat('a', 500)).length, 60)

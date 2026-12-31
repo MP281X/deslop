@@ -3,20 +3,11 @@ import type {Duration} from 'effect'
 
 import {CountedOperation, OperationKey} from './contract.ts'
 import type {TraceId} from './contract.ts'
-import type {CountedRuns, HourUse} from './runs.ts'
+import type {CountedRuns} from './runs.ts'
 import {failureMessage, publicText} from './shared.ts'
 
 // What operations usually take, by their ids; nothing for one without enough earlier runs to tell.
 export type Usual = Readonly<Record<string, Duration.Duration>>
-
-// One range as every read of it shares it: what each operation did over the whole of it and, for drawing alone, in each of its hours.
-export type RangeFrame = {
-	readonly counted: readonly CountedRuns[]
-	// When it starts, and its first hour with it.
-	readonly cutoff: DateTime.Utc
-	readonly uses: readonly HourUse[]
-	readonly usual: Usual
-}
 
 export function usualOf(usual: Usual, key: OperationKey) {
 	return Record.get(usual, OperationKey.id(key))

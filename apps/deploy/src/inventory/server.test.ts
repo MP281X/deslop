@@ -20,6 +20,7 @@ import {
 	Stream,
 	String,
 	Struct,
+	SubscriptionRef,
 	pipe
 } from 'effect'
 
@@ -48,6 +49,10 @@ const SERVICES = pipe(
 const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":null},{"activates":"${JOB}","next":1000000},
 	{"activates":"${JOB}","next":18446744073709551615},{"activates":"${OPM}","next":null}]`
 
+const Written = Schema.fromJsonString(
+	Schema.Struct({__REALTIME_TIMESTAMP: Schema.FiniteFromString, USER_UNIT: Schema.String})
+)
+
 const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
 // What systemd writes when a run of the app starts or stops, each run its own.
@@ -66,68 +71,43 @@ function startEntry(
 	})
 }
 
-function flagSeconds(args: readonly string[], prefix: string) {
-	return pipe(
-		args,
-		Array.findFirst(String.startsWith(prefix)),
-		Option.flatMap(flag => Number.parse(String.replace(flag, prefix, '')))
-	)
-}
+type Journal = {readonly failed: boolean; readonly lines: readonly string[]}
 
-function withinWindow(line: string, since: Option.Option<number>, until: Option.Option<number>) {
-	const at = pipe(
-		String.match(line, /"__REALTIME_TIMESTAMP":"(?<us>\d+)"/u),
-		Option.flatMap(match => Number.parse(match.groups?.['us'] ?? '')),
-		Option.map(us => us / 1_000_000),
-		Option.getOrElse(Function.constant(0))
-	)
-	return (
-		Option.match(since, {onNone: Function.constTrue, onSome: bound => at >= bound}) &&
-		Option.match(until, {onNone: Function.constTrue, onSome: bound => at <= bound})
-	)
-}
-
-function journalReply(
-	args: readonly string[],
-	told: {readonly failed: boolean; readonly starts: readonly string[]},
-	before: number
-) {
-	if (Array.contains(args, '--lines=0')) {
-		return {code: told.failed ? 1 : 0, stdout: `-- cursor: ${told.starts.length}\n`}
-	}
-	const since = flagSeconds(args, '--since=@')
-	const until = flagSeconds(args, '--until=@')
-	const units = pipe(args, Array.filter(String.startsWith('USER_UNIT=')), Array.map(String.replace('USER_UNIT=', '')))
-	const matching = pipe(
-		told.starts,
-		Array.drop(before),
-		Array.filter(
-			line =>
-				withinWindow(line, since, until) &&
-				(Array.isArrayEmpty(units) || Array.some(units, name => String.includes(line, `"USER_UNIT":"${name}"`)))
+// What `journalctl` prints of these lines, each written a minute and more into the clock.
+function journalReply(args: readonly string[], journal: Journal) {
+	const [minimum, maximum] = Array.map(['--since=@', '--until=@'], flag =>
+		pipe(
+			args,
+			Array.findFirst(String.startsWith(flag)),
+			Option.map(String.replace(flag, '')),
+			Option.flatMap(Number.parse)
 		)
 	)
-	return {code: told.failed ? 1 : 0, stdout: `${Array.join(matching, '\n')}\n-- cursor: ${told.starts.length}\n`}
+	const units = Array.filter(args, String.startsWith('USER_UNIT='))
+	const lines = Array.filter(journal.lines, line => {
+		const entry = Schema.decodeSync(Written)(line)
+		return (
+			Number.between(entry.__REALTIME_TIMESTAMP / 1_000_000, {
+				maximum: Option.getOrElse(maximum ?? Option.none(), Function.constant(Infinity)),
+				minimum: Option.getOrElse(minimum ?? Option.none(), Function.constant(0))
+			}) &&
+			(Array.isArrayEmpty(units) || Array.contains(units, `USER_UNIT=${entry.USER_UNIT}`))
+		)
+	})
+	return Array.join(Array.contains(args, '--show-cursor') ? [`-- cursor: ${journal.lines.length}`] : lines, '\n')
 }
 
-const fixtureHost = Effect.fnUntraced(function* () {
+const fixtureHost = Effect.fnUntraced(function* (first: Journal) {
 	const failed = yield* Ref.make(false)
 	const malformed = yield* Ref.make(false)
 	const asked = yield* Ref.make(Array.empty<string>())
-	const journal = yield* Ref.make({failed: false, starts: Array.empty<string>()})
+	const journal = yield* SubscriptionRef.make(first)
 	const spawner = ChildProcessSpawner.make(
 		Effect.fnUntraced(function* (command) {
 			if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die('Unexpected pipeline')
 			const args = Array.filter(command.args, Predicate.isString)
 			yield* Ref.update(asked, Array.append(Array.join([command.command, ...args], ' ')))
-			const told = yield* Ref.get(journal)
-			// How many entries came before the one the cursor names.
-			const before = pipe(
-				args,
-				Array.findFirst(String.startsWith('--after-cursor=')),
-				Option.flatMap(flag => Number.parse(String.replace(flag, '--after-cursor=', ''))),
-				Option.getOrElse(Function.constant(0))
-			)
+			const written = yield* SubscriptionRef.get(journal)
 			const code = (yield* Ref.get(failed)) ? 1 : 0
 			const broken = yield* Ref.get(malformed)
 			const user = Array.contains(args, '--user')
@@ -140,12 +120,23 @@ const fixtureHost = Effect.fnUntraced(function* () {
 					// The first that is not running loses its state.
 					stdout: broken ? String.replace(SERVICES, 'SubState=exited', '') : SERVICES
 				})),
-				// The entries after the one the cursor names, or within the requested time window.
-				Match.when(Array.contains('--show-cursor'), () => journalReply(args, told, before)),
+				Match.when(
+					() => command.command === 'journalctl',
+					() => ({code: written.failed ? 1 : 0, stdout: journalReply(args, written)})
+				),
 				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
 				Match.orElse(Function.constant({code: 0, stdout: ''}))
 			)
-			const output = Stream.encodeText(Stream.make(reply.stdout))
+			// A follower prints what comes after its cursor, one line at a time, until the journal fails.
+			const followed = pipe(
+				SubscriptionRef.changes(journal),
+				Stream.takeUntil(Struct.get('failed')),
+				Stream.mapAccum(
+					() => written.lines.length,
+					(seen, now) => [now.lines.length, [Array.join([...Array.drop(now.lines, seen), ''], '\n')]]
+				)
+			)
+			const output = Stream.encodeText(Array.contains(args, '--follow') ? followed : Stream.make(reply.stdout))
 			return ChildProcessSpawner.makeHandle({
 				all: Stream.empty,
 				exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(reply.code)),
@@ -174,7 +165,11 @@ const fixtureHost = Effect.fnUntraced(function* () {
 						Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
 						Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
 						Layer.mock(Exposures, {items: Effect.succeed([])}),
-						Layer.succeed(Docker, {containers: Effect.succeed([]), run: Function.constant(Effect.never)})
+						Layer.succeed(Docker, {
+							containers: Effect.succeed([]),
+							heard: Effect.succeedNone,
+							run: Function.constant(Effect.never)
+						})
 					)
 				)
 			),
@@ -188,7 +183,8 @@ const fixtureHost = Effect.fnUntraced(function* () {
 it.effect(
 	'retains the failing source without treating its last rows as fresh authority',
 	Effect.fnUntraced(function* () {
-		const fixture = yield* fixtureHost()
+		// Nobody hears of a change, so every look asks again.
+		const fixture = yield* fixtureHost({failed: true, lines: []})
 		const list = Effect.map(fixture.inventory.snapshot, value => Array.map(value.items, Struct.get('name')))
 		const rescan = Effect.andThen(TestClock.adjust('6 seconds'), Effect.asVoid(fixture.inventory.snapshot))
 		const before = yield* list
@@ -222,57 +218,59 @@ it.effect(
 )
 
 it.effect(
-	'reads the journal on from where it stopped, one command each time, and loses nothing to a read that failed',
+	'follows the journal instead of asking again, says when it cannot, and loses nothing meanwhile',
 	Effect.fnUntraced(function* () {
 		const minute = 60_000
 		yield* TestClock.setTime(120 * minute)
-		const fixture = yield* fixtureHost()
-		const read = Effect.gen(function* () {
-			yield* Ref.set(fixture.asked, [])
-			// The alerts and the wall may ask at the same time.
-			const [starts] = yield* Effect.all(
-				[
-					Effect.flatMap(DateTime.now, fixture.inventory.starts),
-					Effect.flatMap(DateTime.now, fixture.inventory.starts)
-				],
-				{concurrency: 'unbounded'}
-			)
-			return {
-				commands: (yield* Ref.get(fixture.asked)).length,
-				restarts: Array.flatMap(starts, app => Array.map(app.at, DateTime.toEpochMillis))
-			}
-		})
-		const starts = [startEntry(10, OPM, 'quiet-run'), startEntry(40), startEntry(110)]
-		yield* Ref.set(fixture.journal, {failed: false, starts})
-		// Cold read takes cursor with --lines=0, reads the week with --since and the few entries before it for every app; warm reads use --after-cursor.
-		assert.deepStrictEqual((yield* read).restarts, [110 * minute])
-		const cold = yield* Ref.get(fixture.asked)
-		assert.isTrue(Array.some(cold, String.includes('--lines=0')))
-		assert.isTrue(Array.some(cold, line => String.includes(line, '--since=@') && String.includes(line, '--lines=6000')))
-		assert.isTrue(Array.some(cold, line => String.includes(line, '--until=@') && String.includes(line, OPM)))
-		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
-		const warm = yield* Ref.get(fixture.asked)
-		assert.isTrue(
-			Array.every(warm, line => String.includes(line, '--after-cursor=') && String.includes(line, '--lines=+6000'))
-		)
-		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
-		yield* Ref.set(fixture.journal, {failed: true, starts: [...starts, startEntry(115)]})
-		assert.isTrue(yield* Effect.isFailure(read))
-		yield* Ref.set(fixture.journal, {
+		const fixture = yield* fixtureHost({
 			failed: false,
-			starts: [...starts, startEntry(115), startEntry(118, OPM, 'quiet-run', '9d1aaa27d60140bd96365438aad20286')]
+			lines: [startEntry(10, OPM, 'quiet-run'), startEntry(40), startEntry(110)]
 		})
-		assert.deepStrictEqual((yield* read).restarts, [110 * minute, 115 * minute])
-		// An app that was quiet at Deploy's first read still knows when its earlier run began when it stops later.
-		const opmStop = pipe(
-			yield* Effect.flatMap(DateTime.now, fixture.inventory.starts),
-			Array.findFirst(app => app.app === 'opm'),
-			Option.flatMap(app => Array.head(app.stops)),
-			Option.flatMap(Struct.get('ran'))
+		const write = Effect.fnUntraced(function* (line: string) {
+			yield* SubscriptionRef.update(fixture.journal, before => ({...before, lines: [...before.lines, line]}))
+			yield* TestClock.adjust('1 millis')
+		})
+		const starts = Effect.flatMap(DateTime.now, fixture.inventory.starts)
+		const restarts = Effect.map(
+			starts,
+			Array.flatMap(app => Array.map(app.at, DateTime.toEpochMillis))
 		)
-		assert.deepStrictEqual(opmStop, Option.some(Duration.minutes(108)))
+		// How often the user's services are asked for in the next look.
+		const asks = Effect.gen(function* () {
+			yield* TestClock.adjust('5 seconds')
+			yield* Ref.set(fixture.asked, [])
+			yield* fixture.inventory.snapshot
+			return Array.countBy(yield* Ref.get(fixture.asked), String.includes('--user list-timers'))
+		})
+		assert.deepStrictEqual(yield* restarts, [110 * minute])
+		assert.deepStrictEqual([yield* asks, yield* asks, yield* asks], [1, 0, 0])
+		// Agents come and go in scopes, which are no service.
+		yield* write(startEntry(119, 'run-1.scope'))
+		assert.strictEqual(yield* asks, 0)
+		yield* write(startEntry(115))
+		assert.deepStrictEqual([yield* asks, yield* asks], [1, 0])
+		assert.deepStrictEqual(yield* restarts, [110 * minute, 115 * minute])
+		// An app that was quiet at Deploy's first read still knows when its earlier run began when it stops later.
+		yield* write(startEntry(118, OPM, 'quiet-run', '9d1aaa27d60140bd96365438aad20286'))
+		assert.deepStrictEqual(
+			pipe(
+				yield* starts,
+				Array.findFirst(app => app.app === 'opm'),
+				Option.flatMap(app => Array.head(app.stops)),
+				Option.flatMap(Struct.get('ran'))
+			),
+			Option.some(Duration.minutes(108))
+		)
+		yield* SubscriptionRef.update(fixture.journal, Struct.assign({failed: true}))
+		yield* write(startEntry(117))
+		assert.isTrue(yield* Effect.isFailure(starts))
+		assert.deepStrictEqual([yield* asks, yield* asks], [1, 1])
+		yield* SubscriptionRef.update(fixture.journal, Struct.assign({failed: false}))
+		yield* TestClock.adjust('30 seconds')
+		assert.deepStrictEqual(yield* restarts, [110 * minute, 115 * minute, 117 * minute])
+		assert.deepStrictEqual([yield* asks, yield* asks], [1, 0])
 		// The oldest in the hour leaves it, and stays the run before the next.
 		yield* TestClock.adjust('52 minutes')
-		assert.deepStrictEqual((yield* read).restarts, [115 * minute])
+		assert.deepStrictEqual(yield* restarts, [115 * minute, 117 * minute])
 	}, Effect.scoped)
 )
