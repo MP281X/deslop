@@ -4,7 +4,7 @@ import {Array, Number, Option} from 'effect'
 
 import {WithKit, Recent, standingAt} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
-import type {Lies} from './floor.ts'
+import {Lies} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
@@ -29,16 +29,7 @@ const HEMS = [
 	{from: [FLAT.behind, -FLAT.wide], out: [SLANT, -SQUARE], to: [FLAT.before, -FLAT.narrow]}
 ] as const
 
-class Place implements Lies {
-	readonly at = new Vec()
-	readonly ahead = new Vec()
-	seed = 0
-	start = -Infinity
-	turn(yaw: number) {
-		this.ahead.put(Math.sin(yaw), 0, Math.cos(yaw))
-	}
-}
-class Slip extends Place {
+class Slip extends Lies {
 	readonly cut = new Vec()
 }
 
@@ -49,9 +40,9 @@ function hemAt(nth: number, along: number) {
 }
 
 export class Sheet extends WithKit implements FightEffect {
-	private readonly drops = new Recent(4, () => new Place())
+	private readonly drops = new Recent(4, () => new Lies())
 	private readonly slips = new Recent(16, () => new Slip())
-	private readonly below = new Place()
+	private readonly below = new Lies()
 	private readonly at = new Vec()
 	private readonly way = new Vec()
 	hear(event: WireEvent, frame: Picture) {
@@ -137,7 +128,7 @@ export class Sheet extends WithKit implements FightEffect {
 		})
 	}
 
-	private burst(drop: Place, t: number) {
+	private burst(drop: Lies, t: number) {
 		forRange(0, SHEET.burst.count, i => {
 			const rises = i % 3 === 0
 			this.kit.floor.puff(drop, hemAt(i, grain(drop.seed, i)), SHEET.burst, {

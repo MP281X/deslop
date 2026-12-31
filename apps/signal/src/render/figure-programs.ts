@@ -1,6 +1,7 @@
 // Every program a body is posed and drawn with, whoever it is: a new enemy brings a mesh, a sheet and a look.
-import {Array, Effect, Number, Record} from 'effect'
+import {Effect, Number, Record} from 'effect'
 
+import {layoutOf} from './bindings.ts'
 import bandShader from './cast-band.wgsl?raw'
 import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
@@ -75,28 +76,11 @@ export type FigureOptions = {
 
 export const buildFigurePrograms = Effect.fnUntraced(function* (options: FigureOptions) {
 	const device: GPUDevice = options.device
-	const skin = device.createBindGroupLayout({
-		entries: Array.map(['read-only-storage', 'read-only-storage', 'storage'] as const, (type, binding) => ({
-			binding,
-			buffer: {type},
-			visibility: GPUShaderStage.COMPUTE
-		}))
-	})
-	const posed = Array.map([0, 1, 4], binding => ({
-		binding,
-		buffer: {type: 'read-only-storage' as const},
-		visibility: GPUShaderStage.VERTEX
-	}))
-	const depth = device.createBindGroupLayout({entries: posed})
-	const paint = device.createBindGroupLayout({
-		entries: [
-			...posed,
-			{binding: 2, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 3, sampler: {}, visibility: GPUShaderStage.FRAGMENT}
-		]
-	})
-	const seen = device.createPipelineLayout({bindGroupLayouts: [options.frame, paint]})
-	const dark = device.createPipelineLayout({bindGroupLayouts: [options.shadow, depth]})
+	const skin = layoutOf(device, ['rows', 'rows', 'written'], GPUShaderStage.COMPUTE)
+	const depth = layoutOf(device, ['rows', 'rows', 'rows'])
+	const paint = layoutOf(device, ['rows', 'rows', 'rows', 'picture', 'sampler'])
+	const seen = [options.frame, paint]
+	const dark = [options.shadow, depth]
 	const bench = {
 		device,
 		glass: options.glass,

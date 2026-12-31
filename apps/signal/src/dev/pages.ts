@@ -17,12 +17,9 @@ import type {DevSheet} from '#menu/sheet.ts'
 import {GPU_PASSES} from '#render/chip-clock.ts'
 import {BossHalf} from '#rules/encounter.ts'
 import {ENEMY_KINDS} from '#rules/kinds.ts'
-import type {EnemyName} from '#rules/kinds.ts'
-import type {LandPlace} from '#rules/land.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
-import type {Manner} from '#rules/mind.ts'
-import type {SkyKind} from '#rules/weather.ts'
 import {BUDGET} from '#stage/cadence.ts'
+import type {Door} from '#stage/door.ts'
 
 // Where each number of a result ends, as shares of the row.
 const COLUMNS = [0, 0.34, 0.48, 0.62, 0.76, 1] as const
@@ -49,44 +46,10 @@ const BADGES: Readonly<Record<typeof Half.Type, readonly (readonly number[])[]>>
 const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
 
 // What the face of a boss does next: bring him to it, or once it is there turn its fight to the other half.
-export const Half = Schema.Literals(['away', ...BossHalf.literals])
-
-export type AdminSnapshot = {
-	readonly benchProgress: Option.Option<number>
-	readonly canSpawn: boolean
-	readonly foeCount: number
-	readonly foeCounts: Readonly<Record<string, number>>
-	readonly fog: number
-	// Which half of its fight each boss beside him is in.
-	readonly halves: Readonly<Record<string, typeof Half.Type>>
-	readonly hour: number
-	readonly ink: boolean
-	readonly manner: typeof Manner.Type
-	readonly places: readonly LandPlace[]
-	readonly rain: number
-	readonly results: readonly Result[]
-	readonly shapes: boolean
-	readonly undying: boolean
-	readonly wind: number
-}
-
-export type AdminHandlers = {
-	readonly clearEnemies: () => void
-	readonly dismissResults: () => void
-	readonly runBenchmark: () => void
-	readonly setNoDeath: (on: boolean) => void
-	readonly setSky: (kind: typeof SkyKind.Type, value: number) => void
-	readonly setStance: (manner: typeof Manner.Type) => void
-	readonly spawnEnemy: (kind: typeof EnemyName.Type) => void
-	readonly stopBenchmark: () => void
-	readonly teleport: (place: number) => void
-	readonly toggleInk: () => void
-	readonly toggleShapes: () => void
-	readonly turnBoss: (kind: typeof EnemyName.Type, half: typeof BossHalf.Type) => void
-}
+const Half = Schema.Literals(['away', ...BossHalf.literals])
 
 function centred(pen: Pen, word: string, at: Point, look: {readonly colour: string; readonly unit: number}) {
-	pen.write(word, at.x - textWidth(word, look.unit) / 2, at.y, {...look, width: WEIGHT.letter})
+	pen.write(word, at.x, at.y, {...look, along: 0.5, width: WEIGHT.letter})
 }
 
 function titled(pen: Pen, words: readonly string[], at: Point, look: {readonly colour: string; readonly unit: number}) {
@@ -125,7 +88,7 @@ function drawFigures(
 ) {
 	Array.forEach(words, (one, i) => {
 		const end = COLUMNS[i] ?? 0
-		pen.write(one.word, at[0] + end * at[2], at[1], {...look, colour: one.colour, right: end > 0})
+		pen.write(one.word, at[0] + end * at[2], at[1], {...look, along: end > 0 ? 1 : 0, colour: one.colour})
 	})
 }
 
@@ -197,84 +160,116 @@ function drawRow(pen: Pen, row: Row, at: {readonly rect: Rect; readonly unit: nu
 	})
 }
 
-export class DevTab implements DevSheet {
-	private snapshot: AdminSnapshot
-	private readonly handlers: AdminHandlers
+function drawClear(pen: Pen, rect: Rect, look: {readonly foes: number; readonly unit: number}) {
+	const [left, fy, size, high] = rect
+	const right = left + size
+	const low = fy + high
+	const hasFoes = look.foes > 0
+	const colour = hasFoes ? INK : GREY
+	const arrow = hasFoes ? RED : GREY
+	const [tip, middle] = [left + size * 0.68, fy + high * 0.49]
+	torn(pen, [left, fy, size, high], WHITE)
+	pen.line([left, fy, right, Number.increment(fy)], WEIGHT.rule, colour, 0.12)
+	pen.line([right, fy, Number.decrement(right), low], WEIGHT.rule, colour, 0.12)
+	pen.line([right, low, left, Number.decrement(low)], WEIGHT.rule, colour, 0.12)
+	pen.line([Number.increment(left), low, left, fy], WEIGHT.rule, colour, 0.12)
+	pen.line([left + size * 0.17, fy + high * 0.5, tip, middle], 4.2, arrow)
+	pen.line([tip - 9, middle - high * 0.24, tip, middle, tip - 8, middle + high * 0.26], 4.2, arrow)
+	pen.line([right - 7, fy + high * 0.16, right - 7, fy + high * 0.84], 2.4, colour)
+	titled(
+		pen,
+		hasFoes ? ['CLEAR', `${look.foes}`] : ['CLEAR'],
+		{x: left + size / 2, y: low + 6},
+		{colour, unit: look.unit}
+	)
+}
 
+export class DevTab implements DevSheet {
+	private readonly door: Door
 	private skyEdit = 0
 
-	constructor(initial: AdminSnapshot, handlers: AdminHandlers) {
-		this.snapshot = initial
-		this.handlers = handlers
-	}
-
-	update(next: AdminSnapshot) {
-		this.snapshot = next
+	constructor(door: Door) {
+		this.door = door
 	}
 
 	benchProgress() {
-		return this.snapshot.benchProgress
+		return this.door.share
 	}
-
-	dismissResults() {
-		if (Array.isReadonlyArrayEmpty(this.snapshot.results)) return false
-		this.handlers.dismissResults()
-		return true
-	}
-
 	stopBenchmark() {
-		this.handlers.stopBenchmark()
+		this.door.stopBenchmark()
+	}
+
+	private get hasResults() {
+		return Array.isReadonlyArrayNonEmpty(this.door.results)
+	}
+	dismissResults() {
+		const had = this.hasResults
+		this.door.results = []
+		return had
 	}
 
 	viewKey() {
-		return Array.isReadonlyArrayNonEmpty(this.snapshot.results) ? `results:${this.snapshot.results.length}` : 'controls'
+		return this.hasResults ? `results:${this.door.results.length}` : 'controls'
 	}
-
 	stateKey() {
-		const s = this.snapshot
-		const counts = pipe(
-			FACES,
-			Array.map(face => `${s.foeCounts[face.name] ?? 0}${s.halves[face.name] ?? ''}`),
-			Array.join(',')
+		const door: Door = this.door
+		const foes = Array.map(
+			door.foes,
+			one => one.body.kind.name + (one.body.kind.role === 'boss' ? this.half(one.body.kind.name) : '')
 		)
-
-		return `${this.skyEdit}|${s.ink}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${s.canSpawn}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.wind}|${s.results.length}`
+		const sky = Array.map([door.sky.hour, door.sky.rain, door.sky.fog], share => `${Number.round(share * 100, 0)}`)
+		return `${this.skyEdit}|${door.ink}|${door.bared}|${door.manner}|${door.undying}|${door.canSpawn}|${Array.join(foes, ',')}|${Array.join(sky, ',')}|${door.sky.wind}`
 	}
 
-	private half(name: typeof EnemyName.Type) {
-		return this.snapshot.halves[name] ?? 'away'
+	private half(name: string) {
+		const standing = this.door.admin?.standing() ?? []
+		const me = Array.findFirst(standing, one => one.nth === 0)
+		return pipe(
+			standing,
+			Array.findFirst(
+				one =>
+					one.body.kind.name === name &&
+					one.body.kind.role === 'boss' &&
+					!one.body.dead &&
+					Option.exists(me, other => Math.hypot(other.at.x - one.at.x, other.at.z - one.at.z) < 45)
+			),
+			Option.match({
+				onNone: Function.constant('away' as const),
+				onSome: one => (one.body.secondHalf ? ('second' as const) : ('first' as const))
+			})
+		)
 	}
 
 	private stances() {
 		return Array.map(['still', 'guard', 'fight'] as const, manner => ({
-			act: () => this.handlers.setStance(manner),
+			act: () => this.door.stance(manner),
 			icon: manner,
 			label: `Enemy AI ${String.capitalize(manner)}`,
-			on: Option.some(() => this.snapshot.manner === manner),
+			on: Option.some(() => this.door.manner === manner),
 			word: String.toUpperCase(manner)
 		}))
 	}
 	private tools() {
 		return [
 			{
-				act: () => this.handlers.setNoDeath(!this.snapshot.undying),
+				act: () => this.door.spare(),
 				icon: 'undying',
 				label: 'Undying',
-				on: Option.some(() => this.snapshot.undying),
+				on: Option.some(() => this.door.undying),
 				word: 'UNDYING'
 			},
 			{
-				act: () => this.handlers.toggleShapes(),
+				act: () => this.door.toggleShapes(),
 				icon: 'shapes',
 				label: 'Collisions',
-				on: Option.some(() => this.snapshot.shapes),
+				on: Option.some(() => this.door.bared),
 				word: 'COLLISIONS'
 			},
 			{
-				act: this.handlers.toggleInk,
+				act: () => this.door.toggleInk(),
 				icon: 'map',
 				label: 'Ink world',
-				on: Option.some(() => this.snapshot.ink),
+				on: Option.some(() => this.door.ink),
 				word: 'INK'
 			},
 			this.benchmark()
@@ -282,10 +277,10 @@ export class DevTab implements DevSheet {
 	}
 	private destinations() {
 		return Array.map(
-			this.snapshot.places,
+			this.door.places,
 			(place, index) =>
 				({
-					act: () => this.handlers.teleport(index),
+					act: () => this.door.teleport(index),
 					icon: 'place',
 					label: `Teleport to ${place.name}`,
 					on: Option.none(),
@@ -295,7 +290,7 @@ export class DevTab implements DevSheet {
 	}
 	private benchmark() {
 		return {
-			act: this.handlers.runBenchmark,
+			act: () => this.door.startBenchmark(),
 			icon: 'bench',
 			label: 'Benchmark',
 			on: Option.none(),
@@ -305,12 +300,20 @@ export class DevTab implements DevSheet {
 	private resultTools() {
 		return [
 			this.benchmark(),
-			{act: () => this.handlers.dismissResults(), icon: 'back', label: 'Done', on: Option.none(), word: 'DONE'}
+			{
+				act: () => {
+					this.dismissResults()
+				},
+				icon: 'back',
+				label: 'Done',
+				on: Option.none(),
+				word: 'DONE'
+			}
 		] satisfies readonly ToolCell[]
 	}
 
 	mount(append: (node: HTMLElement) => void) {
-		if (Array.isReadonlyArrayNonEmpty(this.snapshot.results)) {
+		if (this.hasResults) {
 			const row = mountRow(this.resultTools(), append)
 			return (pen: Pen, plan: Plan) => {
 				this.drawResults(pen, plan)
@@ -325,15 +328,15 @@ export class DevTab implements DevSheet {
 			img.className = 'face'
 			const button = makeButton(`Spawn ${Array.join(one.words, ' ')}`, () => {
 				const half = this.half(one.name)
-				if (half === 'away') this.handlers.spawnEnemy(one.name)
-				else this.handlers.turnBoss(one.name, half === 'first' ? 'second' : 'first')
+				if (half === 'away') this.door.spawn(one.name)
+				else this.door.turnBoss(one.name, half === 'first' ? 'second' : 'first')
 			})
 			append(img)
 			append(button)
 			return {button, img, one}
 		})
 		const clear = makeButton('Clear enemies', () => {
-			this.handlers.clearEnemies()
+			this.door.clear()
 		})
 		append(clear)
 		const sky = Array.map(['hour', 'rain', 'fog', 'wind'] as const, mark => {
@@ -343,10 +346,10 @@ export class DevTab implements DevSheet {
 				onChange: value => {
 					// Paint on the next frame, without waiting for the shared weather checkpoint.
 					this.skyEdit = Number.increment(this.skyEdit)
-					this.handlers.setSky(mark, value)
+					this.door.weather(mark, value)
 				},
 				snaps: mark === 'hour' ? [0, 0.5, 1] : [0, 1],
-				value: () => this.snapshot[mark]
+				value: () => this.door.sky[mark]
 			})
 			append(slider.track)
 			return slider
@@ -360,6 +363,7 @@ export class DevTab implements DevSheet {
 		const destinations = mountRow(this.destinations(), append)
 
 		return (pen: Pen, plan: Plan) => {
+			const foes = this.door.foes
 			const size = smaller(plan.faceHeight - 32, plan.faces[2] / plan.faceColumns - 5)
 			const high = (88 * size) / 94
 			function spot(node: HTMLButtonElement, index: number) {
@@ -377,12 +381,17 @@ export class DevTab implements DevSheet {
 				const unit = smaller(plan.unit, (plan.faces[2] / plan.faceColumns - 4) / widest)
 				titled(pen, face.one.words, {x: left + size / 2, y: top + high + 6}, {colour: INK, unit})
 				const half = this.half(face.one.name)
-				const can = this.snapshot.canSpawn || half !== 'away'
+				const can = this.door.canSpawn || half !== 'away'
 				face.button.toggleAttribute('disabled', !can)
 				face.button.setAttribute('aria-label', `${HALVES[half]} ${Array.join(face.one.words, ' ')}`)
-				this.drawBadges(pen, half, this.snapshot.foeCounts[face.one.name] ?? 0, [left, top + high - 11, size, 17])
+				this.drawBadges(
+					pen,
+					half,
+					Array.countBy(foes, one => one.body.kind.name === face.one.name),
+					[left, top + high - 11, size, 17]
+				)
 			})
-			this.drawClear(pen, spot(clear, faces.length), plan.unit)
+			drawClear(pen, spot(clear, faces.length), {foes: foes.length, unit: plan.unit})
 			const [x, , w] = plan.faces
 			pen.line([x, plan.rule, x + w / 2, Number.decrement(plan.rule), x + w, plan.rule], WEIGHT.rule, INK, 0.09)
 			Array.forEach(sky, (slider, i) => slider.draw(pen, cell(plan.weather, sky.length, i, 6), plan.unit))
@@ -410,7 +419,7 @@ export class DevTab implements DevSheet {
 	private drawBadges(pen: Pen, half: typeof Half.Type, count: number, foot: Rect) {
 		const [left, y, wide, high] = foot
 		const right = left + wide
-		if (this.snapshot.canSpawn || half !== 'away') {
+		if (this.door.canSpawn || half !== 'away') {
 			torn(pen, [right - 12, y, high, high], WHITE)
 			for (const stroke of BADGES[half]) {
 				pen.line(
@@ -427,33 +436,9 @@ export class DevTab implements DevSheet {
 		})
 	}
 
-	private drawClear(pen: Pen, rect: Rect, words: number) {
-		const [left, fy, size, high] = rect
-		const right = left + size
-		const low = fy + high
-		const hasFoes = this.snapshot.foeCount > 0
-		const colour = hasFoes ? INK : GREY
-		const arrow = hasFoes ? RED : GREY
-		const [tip, middle] = [left + size * 0.68, fy + high * 0.49]
-		torn(pen, [left, fy, size, high], WHITE)
-		pen.line([left, fy, right, Number.increment(fy)], WEIGHT.rule, colour, 0.12)
-		pen.line([right, fy, Number.decrement(right), low], WEIGHT.rule, colour, 0.12)
-		pen.line([right, low, left, Number.decrement(low)], WEIGHT.rule, colour, 0.12)
-		pen.line([Number.increment(left), low, left, fy], WEIGHT.rule, colour, 0.12)
-		pen.line([left + size * 0.17, fy + high * 0.5, tip, middle], 4.2, arrow)
-		pen.line([tip - 9, middle - high * 0.24, tip, middle, tip - 8, middle + high * 0.26], 4.2, arrow)
-		pen.line([right - 7, fy + high * 0.16, right - 7, fy + high * 0.84], 2.4, colour)
-		titled(
-			pen,
-			hasFoes ? ['CLEAR', `${this.snapshot.foeCount}`] : ['CLEAR'],
-			{x: left + size / 2, y: low + 6},
-			{colour, unit: words}
-		)
-	}
-
 	private drawResults(pen: Pen, plan: Plan) {
 		const [x, y, w, h] = plan.results
-		const rowPitch = (h - PASS_ROOM) / Number.increment(this.snapshot.results.length)
+		const rowPitch = (h - PASS_ROOM) / Number.increment(this.door.results.length)
 		const unit = smaller(smaller(plan.unit, rowPitch / 9), w / 200)
 		const headUnit = unit * 0.92
 		drawFigures(
@@ -462,10 +447,10 @@ export class DevTab implements DevSheet {
 			plan.results,
 			{unit: headUnit, width: 1.15}
 		)
-		Array.forEach(this.snapshot.results, (result, i) => {
+		Array.forEach(this.door.results, (result, i) => {
 			drawResult(pen, result, [x, y + Number.increment(i) * rowPitch, w, rowPitch], unit)
 		})
-		Option.map(Array.last(this.snapshot.results), summary => {
+		Option.map(Array.last(this.door.results), summary => {
 			const column = w / Number.increment(GPU_PASSES.length)
 			const size = smaller(headUnit, column / textWidth('SCENE ', 1))
 			Array.forEach(PASS_LINES, (line, nth) => {
@@ -480,8 +465,8 @@ export class DevTab implements DevSheet {
 						PASS: PASS_WORDS[name]
 					}
 					pen.write(words[line], x + (i + 2) * column, at, {
+						along: 1,
 						colour: line === 'P99' && pass.p99 > BUDGET ? RED : TEAL,
-						right: true,
 						unit: size,
 						width: 1.15
 					})

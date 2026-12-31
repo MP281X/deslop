@@ -5,7 +5,8 @@ import {Option} from 'effect'
 import type {Edges, Sweep} from './edges.ts'
 import {PerBody, standingAt} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
-import type {Floor, Lies} from './floor.ts'
+import {Lies} from './floor.ts'
+import type {Floor} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, tick, within} from './values.ts'
@@ -60,7 +61,7 @@ export class Warnings implements FightEffect {
 	private readonly edges: Edges
 	private readonly floor: Floor
 	private readonly pen: Pen
-	private readonly below: Lies = {ahead: new Vec(), at: new Vec()}
+	private readonly below = new Lies()
 	private readonly limb = {base: new Vec(), tip: new Vec()}
 	private readonly shift = new Vec()
 	private readonly from = new Vec()
@@ -120,7 +121,7 @@ export class Warnings implements FightEffect {
 	private under(one: Standing, run: number) {
 		if (run < WARNING.falls.starts) return
 		this.below.at.set(one.body.place)
-		this.below.ahead.put(Math.sin(one.body.yaw), 0, Math.cos(one.body.yaw))
+		this.below.turn(one.body.yaw)
 		const ahead = WARNING.falls.ahead + leftOf(one.body.act.def, one.body.act.reach, one.body.act.t)
 		this.pen.choose(ink(MARK.shade, DYE.ink), 0.31, WARNING.falls.lift)
 		this.pen.fade(WARNING.falls.wear * (1 - run) ** 1.2)

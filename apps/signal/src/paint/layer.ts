@@ -1,6 +1,7 @@
 // Triangles over the picture, behind whatever stands before them: the strokes, and the marks on the ground.
 import {Effect} from 'effect'
 
+import {groupOf, layoutOf} from '#render/bindings.ts'
 import {bufferOf} from '#render/buffers.ts'
 import type {Engine} from '#render/engine.ts'
 import {Held} from '#render/meter.ts'
@@ -18,18 +19,15 @@ export type Layer = {
 
 export const makeLayer = Effect.fnUntraced(function* (engine: Engine, layer: Layer) {
 	const device: GPUDevice = engine.device
-	const group = device.createBindGroupLayout({
-		entries: [{binding: 0, buffer: {}, visibility: GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT}]
-	})
-	const program = yield* makeProgram(
-		{device, glass: engine.glass, shader: layer.drawn},
-		layer.program,
-		device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, group]})
-	)
+	const group = layoutOf(device, ['numbers'])
+	const program = yield* makeProgram({device, glass: engine.glass, shader: layer.drawn}, layer.program, [
+		engine.frameLayout,
+		group
+	])
 	const vertices = bufferOf(device, Held.Effect, GPUBufferUsage.VERTEX, layer.vertices.byteLength)
 	const indices = bufferOf(device, Held.Effect, GPUBufferUsage.INDEX, layer.indices.byteLength)
 	const buffer = bufferOf(device, Held.Effect, GPUBufferUsage.UNIFORM, layer.words.byteLength)
-	const uniforms = device.createBindGroup({entries: [{binding: 0, resource: {buffer}}], layout: group})
+	const uniforms = groupOf(device, group, [buffer])
 	return {
 		draw: (pass: GPURenderPassEncoder, size: number) => {
 			device.queue.writeBuffer(buffer, 0, layer.words)

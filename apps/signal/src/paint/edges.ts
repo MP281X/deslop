@@ -14,7 +14,7 @@ import type {Pose} from '#figure/pose.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, larger} from '#rules/math.ts'
+import {clamp, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const HOLD = 40
@@ -69,7 +69,7 @@ export class Sweep {
 		this.backwards(visit, this.finish, this.start, 0)
 	}
 	// Back from now, stroke or not: a hit can arrive before the first fast pose.
-	track(visit: (base: Vec, tip: Vec, ago: number) => boolean) {
+	private track(visit: (base: Vec, tip: Vec, ago: number) => boolean) {
 		const now = this.edge(Number.decrement(this.count)).at
 		this.backwards((base, tip, at) => visit(base, tip, now - at), this.count, 0, now - VALUES.sweep.reads)
 	}
@@ -82,6 +82,27 @@ export class Sweep {
 		return clamp(
 			((at.x - this.base.x) * x + (at.y - this.base.y) * y + (at.z - this.base.z) * z) / (size === 0 ? 1 : size)
 		)
+	}
+
+	// Keeps the track of the part of the blade that struck, at most so many metres of it, ending at contact.
+	trace(cut: Cut, at: Vec, dir: Vec, most: number) {
+		cut.reset(at)
+		const share = this.shareAt(at)
+		this.last.set(at)
+		const back = {left: most, started: false}
+		// Ease from the moving tip into the struck part. A near-hilt hit
+		// alone can have almost no travel when viewed down the blade.
+		this.track((base, tip, ago) => {
+			this.local.between(base, tip, share + (1 - share) * smaller(1, ago / 0.05))
+			if (!back.started && this.local.dot(dir) - at.dot(dir) > -0.02) return true
+			const distance = this.local.distance(this.last)
+			if (distance < 0.02) return true
+			back.started = true
+			this.last.between(this.last, this.local, smaller(1, back.left / distance))
+			cut.append(this.last)
+			back.left -= distance
+			return back.left > 0
+		})
 	}
 
 	watch(one: Standing, pose: Pose, frame: Picture) {

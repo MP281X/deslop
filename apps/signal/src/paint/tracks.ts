@@ -4,6 +4,7 @@ import {Number, Option, Predicate} from 'effect'
 
 import {PerBody, Recent, standingAt} from './effect.ts'
 import type {FightEffect, Kit, Picture} from './effect.ts'
+import {Lies} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 import type {Beat} from './values.ts'
@@ -21,14 +22,10 @@ const TRACKS = VALUES.tracks
 
 type Sole = {readonly claws: number; readonly long: number; readonly wide: number}
 
-class Track {
-	readonly at = new Vec()
-	readonly ahead = new Vec()
-	born = -Infinity
+class Track extends Lies {
 	// How much longer than a print, and the slope ahead and aside.
 	drag = 1
 	rise = {ahead: 0, aside: 0}
-	seed = 0
 	sole: Sole = {claws: 0, long: 0, wide: 0}
 }
 // How far the move that is on has been watched.
@@ -88,7 +85,7 @@ export class Tracks implements FightEffect {
 			const ahead = this.kit.floor.lay(track, SLOPE, 0, 0).y
 			const aside = this.kit.floor.lay(track, 0, SLOPE, 0).y
 			track.rise = {ahead: (ahead - track.at.y) / SLOPE, aside: (aside - track.at.y) / SLOPE}
-			track.born = wall
+			track.start = wall
 			track.drag = drag
 			track.seed = grain(0.73, this.prints.count)
 			track.sole = sole
@@ -97,7 +94,7 @@ export class Tracks implements FightEffect {
 
 	draw(frame: Picture) {
 		for (const track of this.prints.all) {
-			const share = (frame.wall - track.born) / TRACKS.lasts
+			const share = (frame.wall - track.start) / TRACKS.lasts
 			if (share < 1 && track.at.distance(this.kit.pen.eye) < TRACKS.far) this.print(track, share)
 		}
 	}

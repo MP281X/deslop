@@ -1,8 +1,8 @@
 // Shared surface record; independent dip pen and painted-light resolves.
-@group(1) @binding(4) var details:texture_2d<f32>;
-@group(1) @binding(5) var ranges:texture_2d<f32>;
-@group(1) @binding(6) var nib:texture_2d<f32>;
-@group(1) @binding(7) var dyes:texture_2d<u32>;
+@group(1) @binding(3) var details:texture_2d<f32>;
+@group(1) @binding(4) var ranges:texture_2d<f32>;
+@group(1) @binding(5) var nib:texture_2d<f32>;
+@group(1) @binding(6) var dyes:texture_2d<u32>;
 
 fn edge(a:vec4f,uv:vec2f)->vec2f{
  let b=textureSampleLevel(sheetNormals,edgeSampler,uv,0.);

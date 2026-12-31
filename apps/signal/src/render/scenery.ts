@@ -2,12 +2,13 @@
 // it pass by pass.
 import {Array, Effect} from 'effect'
 
+import {groupOf} from './bindings.ts'
 import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
 import {bufferOf} from './buffers.ts'
 import type {Cast} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
 import {Cove} from './cove.ts'
-import type {Engine, Journey} from './engine.ts'
+import type {Engine} from './engine.ts'
 import {AIR, Environment, STEP} from './environment.ts'
 import {readGrove, uploadGrove} from './grove.ts'
 import {HAZE_WGSL} from './haze.ts'
@@ -50,27 +51,21 @@ function airOf(parts: SceneryParts) {
 	const buffer = bufferOf(device, Held.Other, GPUBufferUsage.UNIFORM, AIR.words * 4)
 	return {
 		buffer,
-		group: device.createBindGroup({
-			entries: [
-				{binding: 0, resource: parts.plates.ground.createView()},
-				{binding: 1, resource: {buffer}},
-				{binding: 2, resource: parts.plates.strokes.createView()},
-				{
-					binding: 3,
-					resource: device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'})
-				},
-				{binding: 4, resource: parts.plates.clouds.createView()}
-			],
-			layout: parts.programs.plates
-		})
+		group: groupOf(device, parts.programs.plates, [
+			parts.plates.ground,
+			buffer,
+			parts.plates.strokes,
+			device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'}),
+			parts.plates.clouds
+		])
 	}
 }
 
 export class Scenery {
 	readonly paper: Paper
 	private readonly authored: Cove
-	private readonly environment: Environment
-	private readonly land: Land
+	readonly environment: Environment
+	readonly land: Land
 	private readonly programs: Programs
 	private readonly queue: GPUQueue
 	private readonly air: ReturnType<typeof airOf>
@@ -85,39 +80,15 @@ export class Scenery {
 		this.air = airOf(parts)
 	}
 
-	// Whether the authored shore is near enough to be drawn.
-	get cove() {
-		return this.land.cove
-	}
-
-	// Whether its pool may be in the picture.
-	get pool() {
-		return this.land.pool
-	}
-
-	// The newest steps of everyone around, on wet ground and dry.
-	get heels() {
-		return this.environment.contacts
-	}
-
-	// Whether all that this picture needs of the land is here.
-	step(x: number, z: number, journey: Journey) {
-		return this.land.step(x, z, journey)
-	}
-
 	// The way the wind goes in this picture, and how large it is.
 	begin(page: Page) {
 		this.land.props.pyramid.fit(page.depth)
 		this.queue.writeBuffer(this.air.buffer, 0, this.environment.words)
 	}
 
-	light(passes: Passes) {
-		this.land.props.light(passes)
-	}
-
 	shade(pass: GPURenderPassEncoder) {
 		pass.setBindGroup(1, this.air.group)
-		if (this.cove) this.authored.shade(pass, this.programs)
+		if (this.land.cove) this.authored.shade(pass, this.programs)
 		this.land.shade(pass, this.programs)
 	}
 
@@ -137,7 +108,7 @@ export class Scenery {
 		drawSheet(passes, page, 'scene', pass => {
 			cast.draw(pass)
 			pass.setBindGroup(1, this.air.group)
-			if (this.cove) this.authored.solids(pass, programs)
+			if (this.land.cove) this.authored.solids(pass, programs)
 			this.land.solids(pass, programs)
 		})
 		props.recall(passes)
@@ -148,16 +119,12 @@ export class Scenery {
 			this.land.growth(pass, programs)
 			pass.setPipeline(programs.sky)
 			pass.draw(3)
-			if (this.cove) this.authored.lines(pass, programs)
+			if (this.land.cove) this.authored.lines(pass, programs)
 			cast.reveal(pass)
 			cast.lines(pass)
 			pass.setBindGroup(1, this.air.group)
 			this.land.air(pass, programs)
 		})
-	}
-
-	stop() {
-		this.land.stop()
 	}
 }
 
@@ -173,7 +140,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 			asset: Effect.flatMap(loadParcel(parcel), readLagoon),
 			book: Effect.flatMap(loadParcel(book), bytes => uploadBook(device, bytes)),
 			clouds: Effect.map(loadParcel(stratus), plate =>
-				uploadLevels(device, {format: 'r8unorm', height: 652, width: 4096}, [plate])
+				uploadLevels(device, {format: 'r8unorm', height: 652, held: Held.Atlas, width: 4096}, [plate])
 			),
 			groves: Effect.all(
 				Array.map([groveParcel, sanctuary], url => Effect.flatMap(loadParcel(url), readGrove)),
@@ -208,7 +175,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 	})
 	yield* Effect.addFinalizer(() =>
 		Effect.sync(() => {
-			scenery.stop()
+			scenery.land.stop()
 		})
 	)
 	return {
