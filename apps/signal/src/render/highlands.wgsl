@@ -250,22 +250,9 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let curl=(1.-smoothstep(.008,.045,abs(light+.08)))*smoothstep(.42,.75,pool.a)*close;
  let margin=depth+.076*(pool.r-.5)+.043*(broken.g-.5)+.022*ripple.b;
  let shore=(1.-smoothstep(.008,.044,abs(margin-.081)))*smoothstep(.16,.76,broken.a);
- var wake=0.;
+ var wake=bows(w,ripple.r*.07).x;
  var wakeEdge=0.;
  if(reach<18. && run.moves>0.){
-  for(var j=0;j<2;j++){
-   let head=frame.brush[j];
-   let tail=frame.brush[j+6];
-   let delta=head.xz-tail.xz;
-   let span=dot(delta,delta);
-   if(head.w>0. && tail.w>0. && span>.0015 && abs(head.y-w.y)<.45){
-    let boot=bootSegment(w.xz-tail.xz,delta,span);
-    let a=boot.y;
-    let lip=abs(boot.x-(.24-.14*a)+ripple.r*.07);
-    let bow=(1.-smoothstep(.015,.065,lip))*smoothstep(.0015,.035,span)*(.3+.7*a);
-    wake=max(wake,bow);
-   }
-  }
   for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
    let k=firstTrailingBit(bits);
    let heel=run.heels[k].at;

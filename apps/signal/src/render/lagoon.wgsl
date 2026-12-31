@@ -274,6 +274,23 @@ fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
  return lengthwise*exp(-delta*delta*17.)*(.21+smoothstep(.014,.157,wave.y));
 }
 @fragment fn poolPaint(i:BankVertex)->Sheet{return shallows(i,false);}
+// A moving foot parts the water: how much it froths, and how dark the line under that is.
+fn bows(w:vec3f,wobble:f32)->vec2f{
+ var most=vec2f(0.);
+ if(distance(w.xz,frame.hero.xz)>4. || run.moves==0.){return most;}
+ for(var j=0;j<2;j++){
+  let head=frame.brush[j];
+  let tail=frame.brush[j+6];
+  let delta=head.xz-tail.xz;
+  let span=dot(delta,delta);
+  if(head.w==0. || tail.w==0. || span<.0016 || max(head.y,tail.y)>w.y+.03 || head.y<w.y-.45){continue;}
+  let boot=bootSegment(w.xz-tail.xz,delta,span);
+  let lip=abs(boot.x-(.28-.17*boot.y)+wobble);
+  let pull=smoothstep(.0016,.037,span)*(.24+.76*boot.y);
+  most=max(most,(1.-smoothstep(vec2f(.012,.014),vec2f(.061,.047),vec2f(lip)))*pull);
+ }
+ return most;
+}
 // Koi replace the bed pigment, never the reflection, wake or foam above it.
 fn shallows(i:BankVertex,koi:bool)->Sheet{
  let w=vec3f(i.w.x,0.,i.w.z);
@@ -318,28 +335,13 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
    (1.-smoothstep(.7,3.8,d))*smoothstep(-.16,.33,eddy.g+.77*ripple.r);
  }
 
- // A moving foot parts the water. A planted foot sends one crest out
- // from its impact, and the same slope displaces the reflected drawing.
- var froth=0.;
- var shadow=0.;
+ // A planted foot sends one crest out from its impact, and the same slope displaces the reflected drawing.
+ let bow=bows(w,wave.x*.095);
+ var froth=bow.x;
+ var shadow=bow.y*.68;
  var slope=vec2f(0.);
  let pixel=max(.003,.71*length(fwidth(w.xz)));
  let reach=distance(w,frame.eye);
- if(distance(w.xz,frame.hero.xz)<4. && run.moves>0.){
-  for(var j=0;j<2;j++){
-   let head=frame.brush[j];
-   let tail=frame.brush[j+6];
-   let delta=head.xz-tail.xz;
-   let span=dot(delta,delta);
-   if(head.w==0. || tail.w==0. || span<.0016 || head.y>.03 || tail.y>.03){continue;}
-   let boot=bootSegment(w.xz-tail.xz,delta,span);
-   let a=boot.y;
-   let lip=abs(boot.x-(.28-.17*a)+wave.x*.095);
-   let pull=smoothstep(.0016,.037,span)*(.24+.76*a);
-   froth=max(froth,(1.-smoothstep(.012,.061,lip))*pull);
-   shadow=max(shadow,(1.-smoothstep(.014,.047,lip))*pull*.68);
-  }
- }
  for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
   let j=firstTrailingBit(bits);
   let step=run.heels[j].at;
