@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
 import {feel} from './feel.ts'
 import {Framing, bearing} from './framing.ts'
@@ -186,19 +186,20 @@ export class Camera {
 		}
 		const line = Math.atan2(foe.place.x - hero.place.x, foe.place.z - hero.place.z)
 		const ways: typeof feel.lock.round = feel.lock.round
-		const lacks = (round: number) => this.lacks(hero, foe, {line, round})
-		const here = lacks(this.round)
+		const here = this.lacks(hero, foe, {line, round: this.round})
 		const home = this.round !== 0 && this.free(line, 0) >= ways.back
 		this.cramped = here === 0 && !home ? 0 : this.cramped + dt
 		if (this.cramped > ways.after) {
 			this.cramped = 0
 			const best = pipe(
 				ways.turns,
-				Array.map(turn => turn * RAD),
+				Array.map(turn => ({lacks: this.costs(hero, foe, {line, turn}), round: turn * RAD})),
 				Option.liftPredicate(Array.isArrayNonEmpty),
-				Option.map(Array.min(Order.mapInput(Number.Order, (turn: number) => lacks(turn) + Math.abs(turn) * ways.shy))),
-				Option.filter(turn => here - lacks(turn) > ways.better),
-				Option.getOrElse(Function.constant(this.round))
+				Option.map(
+					Array.min(Order.mapInput(Number.Order, (way: {readonly lacks: number; readonly round: number}) => way.lacks))
+				),
+				Option.filter(way => here - way.lacks > ways.better),
+				Option.match({onNone: Function.constant(this.round), onSome: Struct.get('round')})
 			)
 			this.round = home ? 0 : best
 		}
@@ -208,6 +209,18 @@ export class Camera {
 	// Metres of the arm that are free if it goes that far round him.
 	private free(line: number, round: number) {
 		return this.whole * this.room.clear(this.boom(this.way, line + round, side(round)))
+	}
+
+	// What going there costs, in degrees round him. Where it would only just fit is no place to go: his next step puts the
+	// wall before it again.
+	private costs(hero: Framed, foe: Framed, way: {readonly line: number; readonly turn: number}) {
+		const ways: typeof feel.lock.round = feel.lock.round
+		return (
+			Array.reduce(ways.beside, 0, (most, by) =>
+				larger(most, this.lacks(hero, foe, {line: way.line, round: (way.turn + by) * RAD}))
+			) +
+			Math.abs(way.turn * RAD) * ways.shy
+		)
 	}
 
 	// What is wrong with the view from there: the share of the arm that is missing, and how much wider than the picture

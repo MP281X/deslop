@@ -434,7 +434,10 @@ export class Game {
 
 	meet(slot: number, target: number) {
 		const at = this.v[target]
-		return at?.on === true && this.arriveFacing(slot, at, {shrine: false})
+		if (at?.on !== true) return false
+		// In a fight he comes up behind his friend, and sees whom they are up against.
+		const yaw = this.isPeaceful(at) ? at.yaw : at.yaw + Math.PI
+		return this.arriveFacing(slot, {x: at.x, y: at.y, yaw, z: at.z}, {shrine: false})
 	}
 
 	// Prefer a face-to-face arrival. Leave room behind the traveller for

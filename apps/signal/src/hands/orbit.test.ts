@@ -7,7 +7,7 @@ import {bearing} from './framing.ts'
 import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'
-import {RAD, forRange} from '#rules/math.ts'
+import {RAD, forRange, larger} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 import {makeBox} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
@@ -161,6 +161,20 @@ it('keeps both of them in the picture, from a few metres, with his back to a wal
 		assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
 		assert.isTrue(Array.every(seen.enemies, enemy => seen.camera.view.seen(enemy.rig.chest.at)))
 	}
+})
+
+it('comes down through a floor after him, and does not stay on it as on a hill', () => {
+	const floor = makeBox({hx: 6, hz: 4, x: 0, y0: 3.1, y1: 3.4, z: -4})
+	const seen = watching(() => [floor])
+	forRange(0, 1.5 * HZ, step => {
+		// Down a stair before the edge, then back under the floor.
+		const t = step / HZ
+		seen.me.place.put(0, larger(0, 3.4 - 3 * t), t < 0.5 ? 0 : -4 * (t - 0.5))
+		seen.me.rig.chest.at.put(0, seen.me.place.y + 1.3, seen.me.place.z)
+		seen.pictures(1)
+	})
+	assert.isBelow(seen.camera.view.eye.y, floor.y0)
+	assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
 })
 
 it('keeps the stop and reverse reachable after a sprint regrip near the glass edge', () => {

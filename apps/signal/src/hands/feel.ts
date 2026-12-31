@@ -95,27 +95,30 @@ export const feel = {
 		faced: 0.7,
 		// Somebody further off, or not after him, is let go once he was behind a wall for this many seconds.
 		hidden: 0.5,
+		holds: 32,
 		// Metres within which who is after him keeps the lock behind a trunk, and gets it when the one before has fallen: so
 		// many seconds later.
 		near: 7,
 		passes: 0.5,
 		// Seconds until the view follows at full speed.
 		ramp: 0.1,
-		// Metres.
+		// Metres within which he can lock on to somebody, and those within which he stays so to a boss who is after him: with
+		// his back to a rock at the edge of its ground he would lose it from sight.
 		range: 14,
 		// How fast it does, and at most, in radians a second.
 		rate: 13,
 		// With less than the least metres behind him for a moment, or one of the two outside the picture, the view goes round
 		// him by those of these degrees from where it is best, if that is enough better, and back once there are more
-		// metres. It is a little shy of going far.
+		// metres. It is a little shy of going far, and goes where it fits so many degrees to either side too.
 		round: {
 			after: 0.05,
 			back: 4.6,
-			better: 0.3,
-			least: 3.4,
-			out: 8,
+			beside: [-10, 0, 10],
+			better: 0.08,
+			least: 2.8,
+			out: 16,
 			rate: 9,
-			shy: 0.12,
+			shy: 0.05,
 			turns: [0, -30, 30, -58, 58, -82, 82, -105, 105, -130, 130]
 		},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow

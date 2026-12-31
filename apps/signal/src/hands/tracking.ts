@@ -245,7 +245,7 @@ export class Tracking {
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&
 			holds(player.me, held) &&
-			range(player.me, held) <= (hunt && held.finStep > 0 ? 32 : feel.lock.range) &&
+			range(player.me, held) <= (hunt && held.carved ? feel.lock.holds : feel.lock.range) &&
 			this.hid < feel.lock.hidden
 		)
 	}
