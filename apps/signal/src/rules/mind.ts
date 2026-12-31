@@ -169,7 +169,8 @@ export abstract class Mind<Own extends Ways = Ways> {
 	protected heat = 0
 	// Another blow follows the one before.
 	protected again = false
-	// The others who are after the same one.
+	// The others who are after the same one in this step, and how many there were when it last ranked them.
+	protected allies: readonly Mind[] = []
 	protected crowd = 0
 	// How well it knows a habit, how long it has seen him load, and whether it has just got out of something.
 	protected habit = 0
@@ -211,7 +212,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 		this.wait = wait
 	}
 
-	protected get allies() {
+	private findAllies() {
 		return Array.filter(this.table.minds, mind => mind !== this && !mind.me.dead && mind.me.foe === this.me.foe)
 	}
 
@@ -403,6 +404,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 			this.me.want.put(0, 0, 0)
 			if (this.order.start === this.table.chronicle.tick) this.carryOut(this.order)
 		} else {
+			this.allies = this.findAllies()
 			this.think()
 		}
 	}

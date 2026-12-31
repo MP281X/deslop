@@ -1,7 +1,8 @@
-import {Array, Effect, Layer, MutableRef, Number, Struct, pipe, Stream} from 'effect'
+import {Array, Effect, MutableRef, Number, Struct} from 'effect'
 
 import {forRange} from '#rules/math.ts'
-import {serving} from '#stretch/serving.ts'
+import {serve} from '#stretch/workers.ts'
+import type {Work} from '#stretch/workers.ts'
 
 // Deterministic RGBA8 noise.
 function makeNoiseTextureData(side: number) {
@@ -21,6 +22,8 @@ function makeNoiseTextureData(side: number) {
 }
 
 export type Levels = readonly [Uint8Array<ArrayBuffer>, ...Uint8Array<ArrayBuffer>[]]
+// A plate, or nothing for the plain grain.
+export type NibWork = Work<ArrayBuffer, Levels>
 
 // The first MiB is the seamless 1024² nib plate: 460 groups of bowed,
 // interrupted strokes. Keep pressure in R, separate from the paper teeth.
@@ -53,14 +56,10 @@ function nib(parcel: ArrayBuffer) {
 	})
 	return levels
 }
-// oxlint-disable-next-line repository/no-import-side-effects -- Worker entry point.
-pipe(
-	serving(Stream.fromEventListener<MessageEvent<ArrayBuffer>>(self, 'message'), parcel =>
-		Effect.sync(() => {
-			const levels = nib(parcel)
-			postMessage(levels, {transfer: Array.map(levels, Struct.get('buffer'))})
-		})
-	),
-	Layer.launch,
-	Effect.runFork
+// oxlint-disable-next-line repository/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
+serve<NibWork>((parcel, answer) =>
+	Effect.sync(() => {
+		const levels = nib(parcel)
+		answer(levels, Array.map(levels, Struct.get('buffer')))
+	})
 )

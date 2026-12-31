@@ -151,7 +151,6 @@ it('keeps dying enemy cloth and paper grounded on a 25-degree slope', () => {
 		},
 		ground: slopeHeight,
 		near: () => [],
-		slick: Function.constFalse,
 		water: () => -Infinity
 	}
 	const shift = new Vec()

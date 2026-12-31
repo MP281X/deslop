@@ -10,10 +10,9 @@ import {Bench, topPass} from '#dev/bench.ts'
 import type {Result} from '#dev/bench.ts'
 import {forRange} from '#rules/math.ts'
 import {Word} from '#rules/wire.ts'
-import {cadence} from '#stage/cadence.ts'
+import {cadence, passStats} from '#stage/cadence.ts'
 import {Sharpness, pixelsOf} from '#stage/canvas.ts'
 import {deedsOf} from '#stage/player.ts'
-import {passStats} from '#stage/watch.ts'
 
 function writeTimestampNs(words: Uint32Array, queryIndex: number, ns: number) {
 	const hi = Math.floor(ns / 2 ** 32)

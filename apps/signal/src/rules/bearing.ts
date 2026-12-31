@@ -5,21 +5,13 @@ import type {Act} from './act.ts'
 import type {Body} from './body.ts'
 import {exactAsin, exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {bySpeed} from './gait.ts'
-import type {Curve} from './gait.ts'
+import type {Handling} from './handling.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {Pose} from './motion.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
 const G = 9.81
-// Lean of the trunk in degrees, height of the hips, how far they bob, and how far hips and chest turn, by speed.
-const LEAN: Curve = [1, 5, 9, 13, 17, 30, 34]
-// With the blade on the shoulder the trunk stands taller, so a walk leans in by more.
-const CARRIED: Curve = [9, 14, 17, 19, 20, 30, 34]
-const HIGH: Curve = [-0.05, -0.045, -0.05, -0.05, -0.05, -0.09, -0.1]
-const BOB: Curve = [0.006, 0.014, 0, -0.018, -0.028, -0.03, -0.03]
-const HIPS: Curve = [3, 6, 8, 11, 13, 14, 15]
-const CHEST: Curve = [2, 6, 10, 15, 18, 17, 18]
 const RAD = Math.PI / 180
 // The blade level ahead, its edge to the ground.
 const DOWN = new Quat().put(Math.SQRT1_2, 0, 0, Math.SQRT1_2)
@@ -331,42 +323,47 @@ export class Bearing {
 		const lasts = act.def.bears === 0 ? act.def.dur : act.def.bears
 		const early = ease(act.t / 0.075) * (1 - ease((act.t - 0.17) / larger(0.2, lasts - 0.2))) * act.hit.power
 		const late = ease((act.t - 0.03) / 0.1) * (1 - ease((act.t - 0.24) / larger(0.2, lasts - 0.26))) * act.hit.power
+		const by: Handling['hitPose'] = this.body.feel.hitPose
 		const back = larger(0, -act.hit.z)
 		const on = larger(0, act.hit.z)
 		const down = larger(0, -act.hit.up)
 		const lifts = act.hit.up > 0
-		this.wish.place.x += act.hit.x * 0.09 * early
-		this.wish.place.z += act.hit.z * 0.1 * early
-		this.wish.place.y -= (0.03 + 0.13 * down) * late
-		this.wish.hips.x += act.hit.side * 0.28 * early
-		this.wish.hips.y += (-0.1 * back + 0.12 * on) * early
-		this.wish.hips.z -= act.hit.x * 0.16 * early
-		this.wish.chest.x += act.hit.side * 0.62 * early
-		this.wish.chest.y += (-0.38 * back * (lifts ? 1.25 : 0.7) + 0.3 * on) * early + down * 0.55 * late
-		this.wish.chest.z -= act.hit.x * 0.42 * early
-		this.wish.look.x += act.hit.side * -0.3 * early
-		this.wish.look.y += (lifts ? -0.45 : 0.35 * down) * late
+		this.wish.place.x += act.hit.x * by.place.aside * early
+		this.wish.place.z += act.hit.z * by.place.ahead * early
+		this.wish.place.y -= (by.place.sinks + by.place.driven * down) * late
+		this.wish.hips.x += act.hit.side * by.hips.turn * early
+		this.wish.hips.y += (-by.hips.back * back + by.hips.on * on) * early
+		this.wish.hips.z -= act.hit.x * by.hips.aside * early
+		this.wish.chest.x += act.hit.side * by.chest.turn * early
+		this.wish.chest.y +=
+			(-by.chest.back * back * (lifts ? by.chest.lifted : by.chest.level) + by.chest.on * on) * early +
+			down * by.chest.driven * late
+		this.wish.chest.z -= act.hit.x * by.chest.aside * early
+		this.wish.look.x += act.hit.side * -by.head.turn * early
+		this.wish.look.y += (lifts ? -by.head.lifted : by.head.driven * down) * late
 		// On his back the door covers him.
 		if (act.def.lying && this.body.rig.build.weapon.gate) return
-		this.wish.grip.x += act.hit.x * 0.1 * early
-		this.wish.grip.y += (lifts ? 0.16 : -0.1) * early
-		this.wish.blade.x += act.hit.side * 0.7 * early
-		this.wish.blade.y += (lifts ? 0.55 : -0.35) * early
+		this.wish.grip.x += act.hit.x * by.hands.aside * early
+		this.wish.grip.y += (lifts ? by.hands.lifted : -by.hands.sinks) * early
+		this.wish.blade.x += act.hit.side * by.blade.turn * early
+		this.wish.blade.y += (lifts ? by.blade.lifted : -by.blade.sinks) * early
+	}
+
+	// He waits for whom he cannot get at, low.
+	private crouch() {
+		const q = ease(this.body.low) * (this.body.act.on ? 0.4 : 1)
+		this.wish.place.y -= 0.09 * q
+		this.wish.hips.y += 7 * RAD * q
+		this.wish.chest.y += 9 * RAD * q
+		if (Option.isSome(this.body.rig.build.cage)) return
+		this.wish.grip.y -= 0.06 * q
+		this.wish.blade.y -= 34 * RAD * q
 	}
 
 	private source(dt: number) {
 		if (this.body.act.on) this.ask(this.body.act)
 		else this.rest()
-		if (this.body.low > 0.001) {
-			const q = ease(this.body.low) * (this.body.act.on ? 0.4 : 1)
-			this.wish.place.y -= 0.09 * q
-			this.wish.hips.y += 7 * RAD * q
-			this.wish.chest.y += 9 * RAD * q
-			if (Option.isNone(this.body.rig.build.cage)) {
-				this.wish.grip.y -= 0.06 * q
-				this.wish.blade.y -= 34 * RAD * q
-			}
-		}
+		if (this.body.low > 0.001) this.crouch()
 		this.coilUp(dt)
 		if (this.body.act.hit.power !== 0) this.bear(this.body.act)
 		const breath = exactSin(this.body.breath)
@@ -429,41 +426,54 @@ export class Bearing {
 		this.bladeTurn.set(this.wishTurn)
 	}
 
-	// Leaning into speed and turns. Who reels does not lean of his own: the trunk is a weight on top of the hips, kicked by
-	// the blow, left behind when the feet catch him, and only slowly held.
+	// Who reels does not lean of his own: the trunk is a weight on top of the hips, kicked by the blow, left behind when the
+	// feet catch him, and only slowly held.
+	private reel(dt: number, ahead: number, aside: number) {
+		const loose = this.body.act.halt ? 1.6 : 1
+		const lean: Handling['lean'] = this.body.feel.lean
+		this.leanSpeed.x +=
+			(-ahead * G * 0.55 - this.lean.x * lean.reels * loose - this.leanSpeed.x * lean.reelsDamps * loose) * dt
+		this.leanSpeed.z +=
+			(aside * G * 0.55 - this.lean.z * lean.reels * loose - this.leanSpeed.z * lean.reelsDamps * loose) * dt
+		this.lean.x = clamp(this.lean.x + this.leanSpeed.x * dt, -0.6, 0.6)
+		this.lean.z = clamp(this.lean.z + this.leanSpeed.z * dt, -0.6, 0.6)
+	}
+
+	// Up and down a slope.
+	private slopeLean(flat: number) {
+		if (flat <= 0.2 || this.body.act.on || this.body.alt > 0) return 0
+		const lean: Handling['lean'] = this.body.feel.lean
+		const rail: Vec = this.body.ground.rail
+		const grade = (this.body.velocity.x * rail.x + this.body.velocity.z * rail.z) / flat
+		return clamp(grade * lean.slope, -0.1, 0.18) * this.body.envBlend * smooth(flat, 1.5, 5.5)
+	}
+
+	// Into speed and turns.
 	private leanInto(dt: number, ahead: number, aside: number) {
-		if (this.body.act.kneels) {
-			const loose = this.body.act.halt ? 1.6 : 1
-			this.leanSpeed.x += (-ahead * G * 0.55 - this.lean.x * 34 * loose - this.leanSpeed.x * 4.6 * loose) * dt
-			this.leanSpeed.z += (aside * G * 0.55 - this.lean.z * 34 * loose - this.leanSpeed.z * 4.6 * loose) * dt
-			this.lean.x = clamp(this.lean.x + this.leanSpeed.x * dt, -0.6, 0.6)
-			this.lean.z = clamp(this.lean.z + this.leanSpeed.z * dt, -0.6, 0.6)
-			return
-		}
+		const lean: Handling['lean'] = this.body.feel.lean
+		const leans: number = this.body.feel.dash.leans
 		const s = exactSin(this.body.yaw)
 		const c = exactCos(this.body.yaw)
 		const flat = exactHypot(this.body.velocity.x, this.body.velocity.z)
 		const forward = (this.body.velocity.x * s + this.body.velocity.z * c) / (flat === 0 ? 1 : flat)
-		const curve = this.body.kind.foe ? LEAN : CARRIED
 		const runs = this.body.act.on
 			? 0
-			: bySpeed(this.body.feet.pace, curve) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
-		const grade =
-			flat > 0.2 && !this.body.act.on && this.body.alt <= 0 && !this.body.kind.foe
-				? (this.body.velocity.x * this.body.ground.rail.x + this.body.velocity.z * this.body.ground.rail.z) / flat
-				: 0
-		const slopeLean = clamp(grade * 0.26, -0.1, 0.18) * this.body.envBlend * smooth(flat, 1.5, 5.5)
+			: bySpeed(this.body.feet.pace, lean.runs) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
 		const towards =
 			this.body.contact.press * -(this.body.contact.pressed.x * s + this.body.contact.pressed.z * c) * 0.14 +
-			this.body.dash * larger(-0.12, exactCos(this.body.act.dir) * 0.5) +
+			this.body.dash * larger(-0.12, exactCos(this.body.act.dir) * leans) +
 			(1 - this.body.dash) *
-				clamp(runs + slopeLean + (ahead < 0 ? ahead * 0.1 : smaller(ahead, 1.3) * 0.36), -0.3, 0.62)
+				clamp(
+					runs + this.slopeLean(flat) + (ahead < 0 ? ahead * lean.brakes : smaller(ahead, 1.3) * lean.ahead),
+					-0.3,
+					0.62
+				)
 		const over =
 			this.body.contact.press * (this.body.contact.pressed.x * c - this.body.contact.pressed.z * s) * 0.3 -
-			this.body.dash * exactSin(this.body.act.dir) * 0.5 +
-			(1 - this.body.dash) * clamp(-aside * 0.46, -0.46, 0.46)
-		this.leanSpeed.x += ((towards - this.lean.x) * 150 - this.leanSpeed.x * 17) * dt
-		this.leanSpeed.z += ((over - this.lean.z) * 150 - this.leanSpeed.z * 17) * dt
+			this.body.dash * exactSin(this.body.act.dir) * leans +
+			(1 - this.body.dash) * clamp(-aside * lean.aside, -lean.aside, lean.aside)
+		this.leanSpeed.x += ((towards - this.lean.x) * lean.stiff - this.leanSpeed.x * lean.damps) * dt
+		this.leanSpeed.z += ((over - this.lean.z) * lean.stiff - this.leanSpeed.z * lean.damps) * dt
 		this.lean.x += this.leanSpeed.x * dt
 		this.lean.z += this.leanSpeed.z * dt
 	}
@@ -498,12 +508,13 @@ export class Bearing {
 		const c = exactCos(this.body.yaw)
 		const ahead = (this.body.felt.x * s + this.body.felt.z * c) / G
 		const aside = (this.body.felt.x * c - this.body.felt.z * s) / G
-		this.leanInto(dt, ahead, aside)
+		if (this.body.act.kneels) this.reel(dt, ahead, aside)
+		else this.leanInto(dt, ahead, aside)
 		for (const part of [this.jolts.place, this.jolts.hips, this.jolts.chest, this.jolts.head]) part.swing(dt)
 		this.walkAlong(pace)
 		this.turnTrunk(dt, pace)
 		this.raise(dt, this.reachable(ahead, aside, pace))
-		this.liftSpeed += (-this.lift * 260 - this.liftSpeed * 19) * dt
+		this.liftSpeed += (-this.lift * this.body.feel.fall.dipsStiff - this.liftSpeed * this.body.feel.fall.dipsDamps) * dt
 		this.lift += this.liftSpeed * dt
 		this.shift.x = clamp(this.shift.x + this.shiftSpeed.x * dt, -0.2, 0.2)
 		this.shift.z = clamp(this.shift.z + this.shiftSpeed.z * dt, -0.24, 0.24)
@@ -516,7 +527,7 @@ export class Bearing {
 			this.now.place.z * this.body.k + this.jolts.place.at.z + this.shift.z
 		)
 		this.place.add(this.body.place)
-		const bob = bySpeed(pace, BOB) * this.gait.bob * this.gait.goes * this.body.k
+		const bob = bySpeed(pace, this.body.feel.gait.bob) * this.gait.bob * this.gait.goes * this.body.k
 		this.place.y =
 			this.body.place.y +
 			this.body.ground.ride +
@@ -541,8 +552,8 @@ export class Bearing {
 		this.gait.goes = this.body.kind.glides ? 0 : this.body.feet.gone
 		this.gait.bob = exactCos(2 * (phase - middle))
 		this.gait.sway = exactCos(phase - middle)
-		this.gait.hips = -bySpeed(pace, HIPS) * RAD * exactCos(phase - 0.12) * this.gait.goes
-		this.gait.chest = bySpeed(pace, CHEST) * RAD * exactCos(phase - 0.42) * this.gait.goes
+		this.gait.hips = -bySpeed(pace, this.body.feel.gait.hips) * RAD * exactCos(phase - 0.12) * this.gait.goes
+		this.gait.chest = bySpeed(pace, this.body.feel.gait.chest) * RAD * exactCos(phase - 0.42) * this.gait.goes
 		this.gait.nod = exactCos(2 * (phase - middle) - 0.8)
 		this.gait.late = exactCos(phase - middle - 0.35)
 	}
@@ -579,7 +590,7 @@ export class Bearing {
 		const nominal =
 			1.03 * this.body.k +
 			this.now.place.y * this.body.k +
-			lerp(-0.045, bySpeed(pace, HIGH), this.gait.goes) * this.body.k -
+			lerp(-0.045, bySpeed(pace, this.body.feel.gait.high), this.gait.goes) * this.body.k -
 			smaller(1.6, exactHypot(ahead < 0 ? ahead * 1.7 : ahead, aside)) *
 				0.078 *
 				this.body.k *
@@ -643,7 +654,7 @@ export class Bearing {
 	private lookOut(dt: number) {
 		const middle = this.body.yaw + this.now.chest.x + this.trunk.x
 		const free =
-			exactHypot(this.body.want.x, this.body.want.z) > 0.3
+			exactHypot(this.body.want.x, this.body.want.z) > this.body.feel.stick.goes
 				? exactAtan2(this.body.want.x, this.body.want.z)
 				: this.body.yaw + this.body.noise.drift(2, this.body.time * 0.4) * 0.35
 		const yaw = this.body.sees
@@ -657,8 +668,9 @@ export class Bearing {
 			: 0
 		const aside = wrap(middle + clamp(wrap(yaw - middle), -1.1, 1.1) + this.now.look.x - this.look.x)
 		const down = clamp(pitch, -0.4 - 0.35 * this.body.low, 0.5) + this.now.look.y + 0.06 - this.look.y
-		this.lookSpeed.x += (aside * 190 - this.lookSpeed.x * 25) * dt
-		this.lookSpeed.y += (down * 190 - this.lookSpeed.y * 25) * dt
+		const turn: Handling['turn'] = this.body.feel.turn
+		this.lookSpeed.x += (aside * turn.head - this.lookSpeed.x * turn.headDamps) * dt
+		this.lookSpeed.y += (down * turn.head - this.lookSpeed.y * turn.headDamps) * dt
 		this.look.add(this.lookSpeed, dt)
 		// A trunk that turns faster than the head follows takes it along: it never comes round the other side.
 		const lag = wrap(this.look.x - middle)

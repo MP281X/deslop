@@ -26,6 +26,7 @@ import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
 import {Pilot} from './pilot.ts'
+import {lifeOf} from './puppet.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
@@ -332,14 +333,14 @@ describe('a held stick and an upward flick', () => {
 			pilot.keep(new Tape(seed, {loads: false}))
 			const other = new Pilot(hero, () => [])
 			other.keep(new Tape(seed, {loads: true}))
-			assert.isTrue(other.jumpHeld)
+			assert.isTrue(hero.holdingJump)
 			other.input.word = word
 			other.listen(9)
-			assert.isFalse(other.jumpHeld)
+			assert.isFalse(hero.holdingJump)
 		}
 		hero.dead = true
 		pilot.settle(9)
-		assert.isFalse(pilot.jumpHeld)
+		assert.isFalse(hero.holdingJump)
 	})
 
 	it('rejects a checkpoint of the same size under different combat rules', () => {
@@ -1100,20 +1101,20 @@ describe('a journal without changes', () => {
 		const puppet = Option.getOrThrow(phone.puppet(1))
 		const view = Option.getOrThrow(Array.get(phone.closed.v, 1))
 		const mark = new Mark()
-		puppet.record(2, remote, view, Option.none(), mark)
-		puppet.sample(2, 1 / 60, phone.closed.land)
+		puppet.record(2, remote, lifeOf(mark, view))
+		puppet.sample(2, 1 / 60)
 		assert.closeTo(puppet.body.fast, 0.9, 1e-4)
 		assert.strictEqual(puppet.body.begun, 3)
 		assert.strictEqual(puppet.body.mark, Number.increment(3 * 64))
 		assert.closeTo(puppet.body.act.dir, 1.5, 1e-4)
 		assert.closeTo(puppet.body.gust, 0.8, 1e-4)
 		puppet.body.gust = 0
-		puppet.record(4, remote, view, Option.none(), mark)
-		puppet.sample(4, 1 / 60, phone.closed.land)
+		puppet.record(4, remote, lifeOf(mark, view))
+		puppet.sample(4, 1 / 60)
 		assert.strictEqual(puppet.body.gust, 0)
 		// Dry coast while airborne must not snap alt to 0.
 		const altBefore: number = puppet.body.alt
-		puppet.sample(6, 1 / 60, phone.closed.land)
+		puppet.sample(6, 1 / 60)
 		assert.isAbove(puppet.body.alt, altBefore - 0.1)
 	})
 
@@ -1128,13 +1129,13 @@ describe('a journal without changes', () => {
 		const mark = new Mark()
 		remote.hp = 73
 		phone.closed.read()
-		puppet.record(2, remote, view, Option.none(), mark)
-		puppet.sample(HZ, 0.25, phone.closed.land)
+		puppet.record(2, remote, lifeOf(mark, view))
+		puppet.sample(HZ, 0.25)
 		assert.strictEqual(puppet.body.hp, 73)
 		remote.hp = 100
 		phone.closed.read()
-		puppet.record(HZ + 4, remote, view, Option.none(), mark)
-		puppet.sample(HZ + 2, 1 / 60, phone.closed.land)
+		puppet.record(HZ + 4, remote, lifeOf(mark, view))
+		puppet.sample(HZ + 2, 1 / 60)
 		assert.strictEqual(puppet.body.hp, 100)
 		assert.strictEqual(puppet.life, 1)
 	})

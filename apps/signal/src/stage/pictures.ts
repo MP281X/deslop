@@ -9,8 +9,8 @@ import type {OpeningScreen} from './opening.ts'
 import type {FriendsSession, PlayFocus} from './play.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import type {World} from './running.ts'
+import {Step} from './steps.ts'
 import type {Wardrobe} from './wardrobe.ts'
-import {Step} from './watch.ts'
 import type {Watch} from './watch.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
@@ -245,13 +245,11 @@ export class Pictures {
 	}
 
 	private follow(moment: Moment) {
-		const cam = this.world.camera.step(
-			secondsOf(moment.dt),
-			moment.player,
-			this.canvas.element.width / this.canvas.element.height,
-			moment.standing,
-			{calm: this.calm.matches}
-		)
+		const cam = this.world.camera.step(secondsOf(moment.dt), moment.player, {
+			aspect: this.canvas.element.width / this.canvas.element.height,
+			calm: this.calm.matches,
+			standing: moment.standing
+		})
 		if (this.world.camera.ink > 0 || String.isNonEmpty(this.canvas.element.style.opacity)) {
 			this.canvas.element.style.opacity = this.world.camera.ink > 0 ? `${1 - this.world.camera.ink}` : ''
 		}
@@ -337,7 +335,6 @@ export class Pictures {
 			onNone: () => ({}),
 			onSome: fx =>
 				fx.update({
-					aspect: this.canvas.element.width / this.canvas.element.height,
 					calm: this.calm.matches,
 					cam,
 					environment,

@@ -2,6 +2,7 @@
 // stays put when the camera moves. Only its thickness belongs to the view.
 import {Array, Number} from 'effect'
 
+import {Point} from './pen.ts'
 import type {Pen} from './pen.ts'
 
 import {forRange, larger, smaller, smooth} from '#rules/math.ts'
@@ -14,19 +15,38 @@ class Sample extends Vec {
 	run = 0
 }
 
-// Shared scratch. Bisect the range of projected headings, stopping before
-// any segment doubles back. Parallel cross sections then cannot intersect,
-// even at a tight turn or when looking straight down the sword.
+// The range of projected headings. It stops before any segment doubles back:
+// parallel cross sections across its middle then cannot intersect, even at a
+// tight turn or when looking straight down the sword.
+class Fan {
+	low = 0
+	high = 0
+	begin(angle: number) {
+		this.low = angle
+		this.high = angle
+	}
+	// False if the line would double back.
+	widen(angle: number) {
+		const heading = angle + Number.round(((this.low + this.high) / 2 - angle) / (2 * Math.PI), 0) * 2 * Math.PI
+		const low = smaller(this.low, heading)
+		const high = larger(this.high, heading)
+		if (high - low > 2.25) return false
+		this.low = low
+		this.high = high
+		return true
+	}
+}
+
+// Shared scratch.
 class Nib {
 	private readonly samples = Array.makeBy(42, () => new Sample())
 	private readonly offset = new Vec()
 	private readonly side = new Vec()
 	private readonly line = Array.makeBy(Number.increment(STEPS), () => new Vec())
 	private readonly previous = new Vec()
-	private readonly edge = new Vec()
+	private readonly edge = new Point()
+	private readonly fan = new Fan()
 	private count = 0
-	private low = 0
-	private high = 0
 	private stopped = false
 	private sample(i: number) {
 		return this.samples[i] ?? new Sample()
@@ -48,30 +68,22 @@ class Nib {
 		p.xView = pen.right.dot(this.offset) / depth
 		p.yView = pen.up.dot(this.offset) / depth
 		p.run = 0
-		if (this.count > 0) {
-			const last = this.sample(Number.decrement(this.count))
-			const x = p.xView - last.xView
-			const y = p.yView - last.yView
-			const length = Math.hypot(x, y)
-			if (length < (this.count === 1 ? 0.032 : 0.003)) return
-			const angle = Math.atan2(y, x)
-			if (this.count === 1) {
-				this.low = angle
-				this.high = angle
-			} else {
-				const heading = angle + Number.round(((this.low + this.high) / 2 - angle) / (2 * Math.PI), 0) * 2 * Math.PI
-				const low = smaller(this.low, heading)
-				const high = larger(this.high, heading)
-				if (high - low > 2.25) {
-					this.stopped = true
-					return
-				}
-				this.low = low
-				this.high = high
-			}
-			p.run = last.run + length
-		}
-		this.count = Number.increment(this.count)
+		if (this.count === 0 || this.reaches()) this.count = Number.increment(this.count)
+	}
+	// Whether it goes on far enough from the last one to be a part of the line.
+	private reaches() {
+		const p = this.sample(this.count)
+		const last = this.sample(Number.decrement(this.count))
+		const x = p.xView - last.xView
+		const y = p.yView - last.yView
+		const length = Math.hypot(x, y)
+		const first = this.count === 1
+		if (length < (first ? 0.032 : 0.003)) return false
+		const angle = Math.atan2(y, x)
+		if (first) this.fan.begin(angle)
+		else this.stopped = !this.fan.widen(angle)
+		p.run = last.run + length
+		return !this.stopped
 	}
 	private point(i: number) {
 		return this.line[i] ?? this.edge
@@ -89,15 +101,16 @@ class Nib {
 			this.previous.set(this.offset)
 		})
 	}
-	draw(pen: Pen, width: number, fade: number) {
+	draw(pen: Pen, width: number) {
 		if (this.count < 2 || !pen.room(2 * Number.increment(STEPS), STEPS * 6)) return
 		const tail = this.sample(Number.decrement(this.count))
 		const head = this.sample(0)
 		const chord = Math.hypot(tail.xView - head.xView, tail.yView - head.yView)
-		const alpha = (1 - fade) * smooth(chord, 0.016, 0.06)
-		if (alpha <= 0) return
-		pen.direction((this.low + this.high + Math.PI) / 2, this.side)
-		const limit = (chord * 0.072) / (1 + 0.24 * (this.high - this.low))
+		const shown = smooth(chord, 0.016, 0.06)
+		if (shown <= 0) return
+		this.edge.wear = (1 - pen.wear) * (1 - shown)
+		pen.direction((this.fan.low + this.fan.high + Math.PI) / 2, this.side)
+		const limit = (chord * 0.072) / (1 + 0.24 * (this.fan.high - this.fan.low))
 		const walk = {i: 1}
 		forRange(0, Number.increment(STEPS), i => {
 			const s = i / STEPS
@@ -116,8 +129,8 @@ class Nib {
 			const t = 1 - s
 			const pressure = Math.sin(Math.PI * t ** 1.4) ** 0.82
 			const half = smaller(width, depth * limit) * pressure
-			const k = pen.corner(this.edge.sum(point, this.side, -half), run, -1, 1 - alpha, t)
-			pen.corner(this.edge.sum(point, this.side, half), run, 1, 1 - alpha, t)
+			const k = pen.corner(this.edge.sum(point, this.side, -half), run, -1, t)
+			pen.corner(this.edge.sum(point, this.side, half), run, 1, t)
 			if (i > 0) pen.join(k)
 		})
 	}
@@ -135,9 +148,9 @@ export class Cut {
 		this.path[this.count]?.set(at)
 		this.count = Number.increment(this.count)
 	}
-	draw(pen: Pen, width: number, fade: number) {
+	draw(pen: Pen, width: number) {
 		NIB.begin()
 		forRange(0, this.count, i => NIB.take(pen, this.path[i] ?? pen.eye))
-		NIB.draw(pen, width, fade)
+		NIB.draw(pen, width)
 	}
 }

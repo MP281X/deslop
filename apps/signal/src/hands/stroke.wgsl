@@ -1,4 +1,4 @@
-// One stroke of a pen, its edges torn and never the same (lab/hands/marks.js).
+// One stroke of a pen, its edges torn and never the same.
 @group(0) @binding(0) var<uniform> glass: vec4f; // width, height, pixels a point
 struct Pen { @builtin(position) p: vec4f, @location(0) at: vec3f, @location(1) @interpolate(flat) a: vec4f, @location(2) @interpolate(flat) b: vec4f, @location(3) @interpolate(flat) brush: vec2f }
 fn chance(n: f32) -> f32 { return fract(sin(n * 127.1) * 43758.547); }
@@ -75,8 +75,7 @@ fn life(o: Pen) -> vec4f {
 		let alpha = clamp(.5 - (d - select(0., o.b.z, outline)) * glass.z, 0., 1.) * o.b.y;
 		return vec4f(select(c, pigment(BLACK), outline) * alpha, alpha);
 	}
-	let hair = select(pigment(BLACK), pigment(BONE) * .75, tone == BLACK); let k = glass.z;
-	// ink is caught by light on its lower side only: a hair, not a second line round it
+	let k = glass.z;
 	// red over red: outside its ink a pale edge as well
-	let rim = select(0., .95, tone == RED); let wide = o.b.z * select(1., select(0., 1., o.at.y > 0), tone == BLACK) + rim; let all = clamp(.5 - (d - wide) * k, 0, 1) * o.b.y; let inner = clamp(.5 - d * k, 0, 1); let ink = clamp(.5 - (d - o.b.z) * k, 0, 1); return vec4f(mix(mix(pigment(BONE), hair, select(1., ink, tone == RED)), c, inner) * all, all);
+	let rim = select(0., .95, tone == RED); let wide = o.b.z + rim; let all = clamp(.5 - (d - wide) * k, 0, 1) * o.b.y; let inner = clamp(.5 - d * k, 0, 1); let ink = clamp(.5 - (d - o.b.z) * k, 0, 1); return vec4f(mix(mix(pigment(BONE), pigment(BLACK), select(1., ink, tone == RED)), c, inner) * all, all);
 }

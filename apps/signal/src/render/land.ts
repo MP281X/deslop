@@ -20,7 +20,7 @@ import {Props} from './visibility.ts'
 import type {Country} from '#rules/country.ts'
 import {KIND} from '#rules/structures.ts'
 import {FIELD, scatter} from '#rules/watershed.ts'
-import {Step} from '#stage/watch.ts'
+import {Step} from '#stage/steps.ts'
 
 // The recessed limestone buttresses flanking the Lagoon curtain.
 const LIMESTONE = Float32Array.from(

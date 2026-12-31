@@ -6,15 +6,12 @@ import type {Body} from './body.ts'
 import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {Foot} from './foot.ts'
 import {bySpeed} from './gait.ts'
-import type {Curve} from './gait.ts'
+import type {Handling} from './handling.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
 const G = 9.81
-// Seconds a stride, and the share of it on the ground, by speed.
-const STRIDE: Curve = [0.95, 0.78, 0.64, 0.58, 0.53, 0.47, 0.44]
-const DUTY: Curve = [0.64, 0.58, 0.46, 0.36, 0.29, 0.24, 0.19]
 const MODES = ['stand', 'go', 'act']
 const RAD = Math.PI / 180
 
@@ -56,7 +53,7 @@ export class Feet {
 			foot.yaw = this.body.yaw + foot.splay()
 			foot.toYaw = foot.yaw
 			foot.to.set(foot.ball)
-			foot.tread(1, {now: true})
+			this.body.ground.tread(foot, 1, {now: true})
 			foot.ball.set(foot.to)
 			foot.stand(foot.ankle, 0)
 		}
@@ -84,42 +81,64 @@ export class Feet {
 		}
 	}
 
-	private wadeStride() {
-		if (this.body.kind.foe || this.body.waterDepth <= 0.04) return 1
-		return 1 + lerp(0.12, 0.26, smooth(this.body.waterDepth, 0.04, 0.65)) * this.body.envBlend
+	// Water makes a hero's steps longer.
+	private get wades() {
+		const water: Handling['water'] = this.body.feel.water
+		const deep = smooth(this.body.waterDepth, water.from, water.full)
+		return this.body.waterDepth > water.from ? 1 + lerp(water.stride, water.strideMost, deep) * this.body.envBlend : 1
 	}
 
-	// Time and speed of the gait, and whether he stands, goes or follows a move.
+	// One step of the gait: how fast it goes, whether he stands, goes or follows a move, and then each foot's own way.
 	walk(dt: number) {
-		const long = exactHypot(this.body.contact.way.x, this.body.contact.way.z)
-		const speed = exactHypot(this.body.velocity.x, this.body.velocity.z)
-		const act = this.goes(speed, long) ? this.body.idle : this.body.act
+		const body: Body = this.body
+		const long = exactHypot(body.contact.way.x, body.contact.way.z)
+		const speed = exactHypot(body.velocity.x, body.velocity.z)
+		const act = this.goes(speed, long) ? body.idle : body.act
 		const wish = act.on ? 0 : long
 		this.pace += (larger(speed, smaller(wish, speed + 1.6)) - this.pace) * (1 - exactExp(-dt * 16))
-		const pace = this.pace / Math.sqrt(this.body.k)
 		const still = !act.on || act.loads || act.def.lunge.to === 0
 		this.face(act, {still})
-		if (this.body.alt > 0 || (act.def.dash && act.t < act.def.lunge.to - 0.085)) {
+		if (this.floats(act)) {
 			this.mode = 'act'
-			this.gone *= exactExp(-dt * 13)
+			this.gone *= exactExp(-dt * this.body.feel.gait.ends)
 			this.floating = true
 			return
 		}
 		if (this.floating) this.touchdown(act)
+		const pace = this.pace / Math.sqrt(body.k)
 		this.choose(act, {speed, wish}, pace)
-		this.stride =
-			bySpeed(pace, STRIDE) *
-			Math.sqrt(this.body.k) *
-			(this.body.act.on && !act.on ? 0.85 : 1) *
-			(1 + this.body.rig.build.limp * 0.4) *
-			this.wadeStride()
-		this.duty = bySpeed(pace, DUTY)
-		const steps = this.mode === 'go'
-		this.swing(steps ? smooth(larger(speed, wish * 0.4), 0.1, 1.3) : 0, dt)
-		this.lean()
-		if (steps) this.go(speed, pace, dt)
+		this.beat(act, pace, smooth(larger(speed, wish * 0.4), 0.1, 1.3), dt)
+		if (this.mode === 'go') this.go(speed, pace, dt)
 		else this.keepUp(act, {speed, still}, dt)
 		for (const foot of this.pair) foot.arrive(dt)
+	}
+
+	private floats(act: Act) {
+		return this.body.alt > 0 || (act.def.dash && act.t < act.def.lunge.to - 0.085)
+	}
+
+	// The time of a stride, and how far through it he is. Arms and trunk go on for a moment after the feet have stopped.
+	private beat(act: Act, pace: number, gone: number, dt: number) {
+		const limp: number = this.body.rig.build.limp
+		this.stride =
+			bySpeed(pace, this.body.feel.gait.stride) *
+			Math.sqrt(this.body.k) *
+			(this.body.act.on && !act.on ? 0.85 : 1) *
+			(1 + limp * 0.4) *
+			this.wades
+		this.duty = bySpeed(pace, this.body.feel.gait.duty)
+		const goes = this.mode === 'go'
+		this.gone += ((goes ? gone : 0) - this.gone) * (1 - exactExp(-dt * this.body.feel.gait.ends))
+		if (goes || this.gone > 0.02) {
+			// Who limps takes one long beat and one short.
+			this.phase = (this.phase + (dt / this.stride) * (1 - limp * exactCos(2 * Math.PI * (this.phase - 0.29)))) % 1
+		}
+		// The body gains speed from a foot behind it, and brakes on one ahead.
+		this.brake.put(
+			clamp((-this.body.felt.x / G) * 0.55, -0.42, 0.42) * this.body.k,
+			0,
+			clamp((-this.body.felt.z / G) * 0.55, -0.42, 0.42) * this.body.k
+		)
 	}
 
 	// The legs run or walk by themselves whatever the trunk does: loading a blow, or in one that is a run, until it has
@@ -153,24 +172,6 @@ export class Feet {
 		}
 	}
 
-	// The body gains speed from a foot behind it, and brakes on one ahead.
-	private lean() {
-		this.brake.put(
-			clamp((-this.body.felt.x / G) * 0.55, -0.42, 0.42) * this.body.k,
-			0,
-			clamp((-this.body.felt.z / G) * 0.55, -0.42, 0.42) * this.body.k
-		)
-	}
-
-	// Its arms and trunk go on for a moment after its feet have stopped.
-	private swing(gone: number, dt: number) {
-		this.gone += (gone - this.gone) * (1 - exactExp(-dt * 13))
-		if (this.mode !== 'go' && this.gone <= 0.02) return
-		// Who limps takes one long beat and one short.
-		const beat = 1 - this.body.rig.build.limp * exactCos(2 * Math.PI * (this.phase - 0.29))
-		this.phase = (this.phase + (dt / this.stride) * beat) % 1
-	}
-
 	private touchdown(act: Act) {
 		this.floating = false
 		for (const foot of this.pair) {
@@ -187,7 +188,7 @@ export class Feet {
 				: this.right
 		const up = this.left.down ? this.right : this.left
 		const air = this.left.down && this.right.down ? behind : up
-		const duty = bySpeed(pace, DUTY)
+		const duty = bySpeed(pace, this.body.feel.gait.duty)
 		this.phase = (duty + (air.down ? 0 : air.share) * (1 - duty) + air.index * 0.5) % 1
 		this.mode = 'go'
 		for (const foot of this.pair) foot.stride = (this.phase + foot.index * 0.5) % 1
@@ -210,33 +211,36 @@ export class Feet {
 
 	// Standing or in a move: the steps the move asks for, else one when the body has gone too far from a foot.
 	private keepUp(act: Act, state: {readonly speed: number; readonly still: boolean}, dt: number) {
-		for (const step of act.steps) if (step.due(act.t)) this.pair[step.plan.foot === 0 ? 0 : 1].obey(step, act)
-		if (!this.left.down && !this.right.down && (!act.on || act.loads)) this.hasten()
-		if (this.left.down && this.right.down) this.follow(act)
+		for (const foot of this.pair) foot.obey(act)
+		if (this.left.down && this.right.down) {
+			this.follow(act)
+		}
+		// Stopped in the middle of a run: one foot comes down at once.
+		else if (!this.left.down && !this.right.down && (!act.on || act.loads)) {
+			this.later.rem = smaller(this.later.rem, 0.045)
+		}
 		for (const foot of this.pair) if (!foot.down) foot.carry(act, state, dt)
-	}
-
-	// Stopped in the middle of a run: one foot comes down at once.
-	private hasten() {
-		this.later.rem = smaller(this.later.rem, 0.045)
 	}
 
 	private follow(act: Act) {
 		if (this.body.dead && act.def.lying && act.t > 0.45) return
-		const left = this.left.since > 0.05 ? this.left.strain(act) : 0
-		const right = this.right.since > 0.05 ? this.right.strain(act) : 0
+		const left = this.left.strain(act)
+		const right = this.right.strain(act)
 		const worst = right > left ? this.right : this.left
 		const bad = larger(left, right)
-		const allowed = act.kneels && act.t > act.def.gives - 0.04 && act.t < act.def.rises ? 9 : act.def.loose
-		if (bad <= (act.on ? allowed : 0.3)) return
-		worst.launch(0.33 * clamp(1.1 - bad, 0.42, 1) * Math.sqrt(this.body.k), {
-			height:
-				(0.045 + smaller(0.1, bad * 0.1)) *
-				this.body.k *
-				(worst.index === this.body.rear ? 1 - 0.7 * this.body.tired : 1),
+		// How far the body may go from a foot before it takes a step of its own.
+		const loose = act.sinks && act.t < act.def.rises ? 9 : act.def.loose
+		if (bad <= (act.on ? loose : 0.3)) return
+		this.catchUp(worst, bad)
+	}
+
+	private catchUp(foot: Foot, bad: number) {
+		const drags = foot.index === this.body.rear ? 1 - 0.7 * this.body.tired : 1
+		foot.launch(0.33 * clamp(1.1 - bad, 0.42, 1) * Math.sqrt(this.body.k), {
+			height: (0.045 + smaller(0.1, bad * 0.1)) * this.body.k * drags,
 			trail: (14 + 30 * smaller(1, bad)) * RAD
 		})
-		worst.plan.drop()
+		foot.plan.drop()
 	}
 
 	// The ankles, once the hips are known.

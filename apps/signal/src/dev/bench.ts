@@ -6,9 +6,8 @@ import type {ChipBatch, GpuPass} from '#render/chip-clock.ts'
 import type {LandPlace} from '#rules/land.ts'
 import {forRange, f64, larger, mostOf} from '#rules/math.ts'
 import {ActorInput, Word} from '#rules/wire.ts'
-import {BUDGET, cadence} from '#stage/cadence.ts'
-import {passStats} from '#stage/watch.ts'
-import type {PassStats} from '#stage/watch.ts'
+import {BUDGET, cadence, passStats} from '#stage/cadence.ts'
+import type {PassStats} from '#stage/cadence.ts'
 
 const SETTLE = 1000
 const MEASURE = 2500

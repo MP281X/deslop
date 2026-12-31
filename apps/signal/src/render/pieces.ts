@@ -3,11 +3,13 @@ import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import {Count, Held} from './meter.ts'
 import type {Meter} from './meter.ts'
-import type {Seed} from './terrain-worker.ts'
+import type {Seed, TerrainWork} from './terrain-worker.ts'
 import {CELLS, TILE_BYTES, VERTICES} from './terrain.ts'
 import type {Baked, PlotRequest} from './terrain.ts'
 
 import {forRange} from '#rules/math.ts'
+import {hire} from '#stretch/workers.ts'
+import type {Hired} from '#stretch/workers.ts'
 
 // Each ring is at most 20 root tiles across, and the props reach 32 fields. Direct addressing bounds storage even on
 // repeated jumps.
@@ -105,23 +107,23 @@ export class Queue {
 class Lane {
 	private readonly jobs = Array.empty<PlotRequest>()
 	private readonly pieces: Pieces
-	private readonly worker: Worker
+	private readonly worker: Hired<TerrainWork>
 
 	constructor(pieces: Pieces, seed: Seed, failed: () => void) {
 		this.pieces = pieces
-		this.worker = new Worker(new URL('terrain-worker.ts', import.meta.url), {type: 'module'})
-		this.worker.postMessage(seed, {})
-		this.worker.addEventListener('message', (event: MessageEvent<readonly Baked[]>) => {
-			Array.forEach(event.data, (baked, i) => {
-				const job = this.jobs[i]
-				if (Predicate.isNotUndefined(job)) pieces.keep(job, baked)
-			})
-			this.jobs.length = 0
-			this.send()
-		})
 		// Never another worker against a missing module: the page recovers as it does from lost graphics.
-		this.worker.addEventListener('error', failed)
-		this.worker.addEventListener('messageerror', failed)
+		this.worker = hire<TerrainWork>(new Worker(new URL('terrain-worker.ts', import.meta.url), {type: 'module'}), {
+			answers: tiles => {
+				Array.forEach(tiles, (baked, i) => {
+					const job = this.jobs[i]
+					if (Predicate.isNotUndefined(job)) pieces.keep(job, baked)
+				})
+				this.jobs.length = 0
+				this.send()
+			},
+			fails: failed
+		})
+		this.worker.send(seed, [])
 	}
 
 	send() {
@@ -133,7 +135,7 @@ class Lane {
 				this.jobs[this.jobs.length] = job
 			})
 		}
-		if (Array.isArrayNonEmpty(this.jobs)) this.worker.postMessage(this.jobs, {})
+		if (Array.isArrayNonEmpty(this.jobs)) this.worker.send(this.jobs, [])
 	}
 
 	stop() {

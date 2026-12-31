@@ -119,14 +119,16 @@ export class CordStrokes {
 	}
 
 	add(cord: Cord, colour: number) {
-		if (cord.live === 0 && cord.grip === 0) return
 		this.lit = Option.match(dyesOf(colour), {onNone: Function.constant(BONE), onSome: dyes => channels(dyes.main)})
 		if (cord.grip > 0) {
 			this.frame(this.way.set(cord.into))
 			for (const nth of CLAWS) this.claw(cord, nth)
 		}
 		const far = this.way.difference(cord.end, cord.hand).length()
-		if (cord.live === 0 || far < 0.05) return
+		if (cord.live > 0 && far >= 0.05) this.rope(cord, far)
+	}
+
+	private rope(cord: Cord, far: number) {
 		this.frame(this.way.scale(1 / far))
 		this.whip(cord, far)
 		for (const strand of STRANDS) this.strand(cord, strand, far)

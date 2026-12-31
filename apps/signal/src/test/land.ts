@@ -76,7 +76,6 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	const boxes = [...ledges, ...sideWalls, ...endWalls]
 	const solids = [...boxes, ...posts]
 	return {
-		back: Function.constFalse,
 		country: Option.none(),
 		encounters: [],
 		exposure: Function.constant(0),
@@ -95,15 +94,11 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
 		places: [],
 		rain: rainAt,
-		ride: Function.constFalse,
 		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
 		roof: Function.constant(Infinity),
-		slick: Function.constFalse,
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
 		surface: Function.constant('stone'),
-		sweep: Function.constVoid,
-		tick: Function.constVoid,
 		water: () => -Infinity,
 		wind: gustAt
 	}

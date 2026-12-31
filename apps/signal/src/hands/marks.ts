@@ -1,11 +1,15 @@
 import {Array, HashSet, MutableHashMap, Number, Option, Result, String, Struct, pipe} from 'effect'
 
+import {Bow} from './bow.ts'
 import {loadOf} from './fight-finger.ts'
 import {Phase} from './finger.ts'
 import type {Finger} from './finger.ts'
 import type {Said} from './glass.ts'
+import {FAR, nudge, placeLabels, writeName} from './labels.ts'
+import type {LabelBox} from './labels.ts'
 import {Feet} from './lens.ts'
 import type {Lens, Spot} from './lens.ts'
+import {drawn} from './strokes.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import {shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
@@ -14,14 +18,13 @@ import type {Touch} from './touch.ts'
 // What a fighter has to know, as few strokes of a pen: his life, the enemy's, his friends', whom he is locked to, and a
 // mark above each thumb.
 import {dyesOf} from '#figure/dyes.ts'
-import {letters, textWidth} from '#menu/glyphs.ts'
 import {Ink, WEIGHT} from '#menu/ink.ts'
 import {CORNER} from '#menu/plans.ts'
 import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, ease, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-import {FRIENDS, HZ, Word} from '#rules/wire.ts'
+import {FRIENDS, Word} from '#rules/wire.ts'
 
 // Milliseconds a life is drawn on in.
 const DRAW = 100
@@ -30,19 +33,8 @@ const HOLD = 170
 const SHRINK = 230
 // Milliseconds after which a flick's mark is gone.
 const GONE = 200
-// Milliseconds the bow of a dash stays once it is whole.
-const WHOLE = 220
-// Seconds a dash asked for too early shakes it.
-const SHAKES = 0.18
 // Points a flick's mark keeps from the edge.
 const AWAY = 27
-// Metres past which a friend's name is no longer drawn.
-const FAR = 25
-// Scale the lettering and both ink passes together, independently of the life bars.
-const NAME_SCALE = 0.75
-// Padding around a placed name box so crowded labels never touch.
-const LABEL_PAD_X = 6
-const LABEL_PAD_Y = 5
 // Two strokes that lean to one another and never meet; the second is a little shorter and lower.
 const WINGS = [
 	{ax: -19, ay: 10.5, bx: -5, by: -11.5, half: WEIGHT.rule, late: 0, lean: -1, seed: 3},
@@ -75,10 +67,6 @@ export type Sheet = {
 }
 
 type Living = Sheet['living'][number]
-
-function out(share: number) {
-	return 1 - (1 - share) ** 3
-}
 
 // How much is left of a life, and until when what a blow took still shows.
 class Life {
@@ -144,110 +132,12 @@ function turned(at: Dot, way: number, by: Dot) {
 	} satisfies Dot
 }
 
-export type LabelBox = {readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number}
-
-export type LabelRequest = {
-	readonly down: boolean
-	readonly far: number
-	readonly name: string
-	readonly x: number
-	readonly y: number
-}
-
-function overlaps(a: LabelBox, b: LabelBox) {
-	return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
-}
-
-// Keep dark cloak dyes (petrol, violet) readable on dark walls and night while staying in the same colour.
-function nameInk(dye: number) {
-	const r = Math.floor(dye / 65_536) % 256
-	const g = Math.floor(dye / 256) % 256
-	const b = dye % 256
-	const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-	if (lum >= 0.52) return dye
-	const lift = clamp((0.52 - lum) / 0.52, 0, 0.42)
-	const nr = Number.round(lerp(r, 246, lift), 0)
-	const ng = Number.round(lerp(g, 237, lift), 0)
-	const nb = Number.round(lerp(b, 224, lift), 0)
-	return nr * 65_536 + ng * 256 + nb
-}
-
-export function nameMetrics(far: number, options: {readonly down: boolean}) {
-	const near = clamp((FAR - far) / (FAR - 3))
-	const fade = clamp((FAR - far) / 4)
+// Where the thumbs rest until they have been on the glass.
+function restsOf(lens: Lens) {
 	return {
-		alpha: (options.down ? 0.96 : 0.85) * fade,
-		half: NAME_SCALE * (options.down ? lerp(1.4, 1.6, near) : lerp(0.98, 1.24, near)),
-		rim: NAME_SCALE * (options.down ? 1.15 : lerp(0.9, 1.04, near)),
-		unit: NAME_SCALE * (options.down ? lerp(2.55, 2.95, near) : lerp(1.9, 2.28, near))
+		fight: {x: lens.wide - lens.right - smaller(100, lens.wide * 0.24), y: lens.high - smaller(300, lens.high * 0.55)},
+		walk: {x: lens.left + smaller(104, lens.wide * 0.24), y: lens.high - smaller(262, lens.high * 0.5)}
 	}
-}
-
-function boxOf(cx: number, y: number, size: {readonly h: number; readonly w: number}) {
-	return {
-		x0: cx - size.w / 2 - LABEL_PAD_X,
-		x1: cx + size.w / 2 + LABEL_PAD_X,
-		y0: y - LABEL_PAD_Y,
-		y1: y + size.h + LABEL_PAD_Y
-	} satisfies LabelBox
-}
-
-function nudge(
-	cx: number,
-	startY: number,
-	size: {readonly h: number; readonly w: number},
-	occupied: readonly LabelBox[],
-	options: {readonly up: boolean}
-): number {
-	const cur = boxOf(cx, startY, size)
-	const hits = Array.filter(occupied, box => overlaps(cur, box))
-	if (Array.isReadonlyArrayEmpty(hits)) return startY
-	// Each move clears at least one box permanently.
-	return nudge(
-		cx,
-		options.up
-			? Array.reduce(hits, Infinity, (low, box) => smaller(low, box.y0)) - size.h - (LABEL_PAD_Y + 0.5)
-			: Array.reduce(hits, -Infinity, (high, box) => larger(high, box.y1)) + (LABEL_PAD_Y + 0.5),
-		size,
-		occupied,
-		options
-	)
-}
-
-// Keep seat order: even tiny changes in depth can cross a sorting boundary and swap whole rows.
-export function placeLabels<T extends LabelRequest>(
-	items: readonly T[],
-	bars: readonly LabelBox[],
-	bounds: {
-		readonly high: number
-		readonly left: number
-		readonly right: number
-		readonly top: number
-		readonly wide: number
-	}
-) {
-	const occupied = Array.copy(bars)
-	return Array.map(items, item => {
-		const metrics = nameMetrics(item.far, {down: item.down})
-		const width = textWidth(item.name, metrics.unit)
-		const height = 6 * metrics.unit
-		const minX = bounds.left + width / 2 + LABEL_PAD_X
-		const maxX = larger(minX, bounds.wide - bounds.right - width / 2 - LABEL_PAD_X)
-		const cx = clamp(item.x, minX, maxX)
-		const size = {h: height, w: width}
-		const minY = bounds.top + 6
-		const upY = nudge(cx, item.y - (item.down ? 18 : 15) - height, size, occupied, {up: true})
-		const chosenY =
-			upY >= minY
-				? upY
-				: smaller(
-						nudge(cx, larger(item.y + 8, minY), size, occupied, {up: false}),
-						larger(minY, bounds.high - height - 6)
-					)
-		const box = boxOf(cx, chosenY, size)
-		occupied[occupied.length] = box
-		return {box, item, metrics, x: cx - width / 2, y: chosenY}
-	})
 }
 
 // Keep each stroke attached to its head.
@@ -310,69 +200,6 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 				place: one.at
 			}))
 		)
-	}
-}
-
-function bowLine(at: Dot, long: number) {
-	return {
-		by: {x: at.x, y: at.y + long * 0.3},
-		from: {x: at.x - long / 2, y: at.y},
-		rim: 1.2,
-		seed: 6,
-		to: {x: at.x + long / 2, y: at.y}
-	}
-}
-
-// A dash comes back as a bow in his colour, drawn from one end to the other: under the mark of the thumb that flicks, or at
-// his feet. Asked for too early, it shakes and goes pale; whole again, it springs open, even as the next dash begins.
-class Bow {
-	// Its place is free to follow the thumb: not while it is drawn.
-	loose = true
-	// He asked too early since this was last read.
-	refused = false
-	private denied = -Infinity
-	private left = 0
-	private whole = -Infinity
-
-	see(me: Fighter, at: number) {
-		const begins = me.pause > this.left
-		if (this.left > 0 && (begins || me.pause === 0) && !me.dead) this.whole = at
-		this.left = me.pause
-		this.loose = begins || me.pause === 0
-		const again = me.denied !== this.denied && me.time - me.denied < SHAKES
-		this.denied = me.denied
-		if (again) this.refused = true
-		return again
-	}
-
-	draw(
-		strokes: Strokes,
-		me: Fighter,
-		look: {readonly at: Dot; readonly ink: number; readonly long: number},
-		scene: Sheet
-	) {
-		if (me.dead) return
-		const gone = (scene.at - this.whole) / WHOLE
-		if (gone < 1) {
-			const wide = look.long * (scene.still ? 1 : 1 + 0.5 * out(gone))
-			strokes.add({
-				...bowLine(look.at, wide),
-				alpha: 1 - gone ** 2,
-				end: 1,
-				half: 3.4,
-				ink: look.ink,
-				start: 0,
-				tear: 1.6
-			})
-		}
-		if (this.left === 0) return
-		const share = 1 - this.left / (me.feel.dash.pause * HZ)
-		const shakes = clamp(1 - (me.time - me.denied) / SHAKES)
-		const aside = scene.still ? 0 : 9 * shakes * Math.sin(shakes * 16)
-		const line = bowLine({x: look.at.x + aside, y: look.at.y}, look.long)
-		strokes.add({...line, alpha: 0.75, end: 1, half: 1.3 + 2 * shakes, ink: Ink.Bone, start: share, tear: 1})
-		const ink = shakes > 0.4 ? Ink.Bone : look.ink
-		strokes.add({...line, alpha: 1, end: share, half: 3.2 + 1.4 * shakes, ink, start: 0, tear: 1.6})
 	}
 }
 
@@ -519,7 +346,7 @@ export class Marks {
 		)
 		Option.map(lifeBar(one, scene.lens), bar => {
 			const left = life.tell(one.left, scene)
-			const on = scene.still ? 1 : out(clamp((scene.at - life.since) / DRAW))
+			const on = scene.still ? 1 : drawn(clamp((scene.at - life.since) / DRAW))
 			// A living fighter always has room for colour before the end tick.
 			const cut = left > 0 ? larger(4 / bar.long, smaller(on, left)) : 0
 			const pad = Number.increment(bar.half * 1.6)
@@ -533,8 +360,8 @@ export class Marks {
 			const top = clamp(bar.at.y - pad, scene.lens.top, bottom - size.h)
 			// A crowd stacks into the space above the fight, not down over
 			// faces and the grapple prompt. Fall back only at the top edge.
-			const above = nudge(cx, top, size, this.bars, {up: true})
-			const row = above >= scene.lens.top ? above : nudge(cx, top, size, this.bars, {up: false})
+			const above = nudge({...size, x: cx, y: top}, this.bars, {up: true})
+			const row = above >= scene.lens.top ? above : nudge({...size, x: cx, y: top}, this.bars, {up: false})
 			const y = one.nth === 0 ? bar.at.y : pad + row
 			this.bars[this.bars.length] = {x0: cx - span, x1: cx + span, y0: y - pad, y1: y + pad}
 			this.strokes.life(
@@ -567,41 +394,10 @@ export class Marks {
 			this.bars,
 			scene.lens
 		)
-		for (const entry of placed) this.drawLabel(entry.item.one, entry.x, entry.y, entry.metrics)
-	}
-
-	private drawLabel(
-		one: Living,
-		startX: number,
-		baseY: number,
-		metrics: {readonly alpha: number; readonly half: number; readonly rim: number; readonly unit: number}
-	) {
-		const ink = nameInk(one.dyes.main)
-		const unit = metrics.unit
-		letters(one.name, unit, (path, left, nth) => {
-			const seed = one.nth * 19 + nth * 7
-			function point(i: number) {
-				return {x: startX + left + (path[i] ?? 0) * unit, y: baseY + (path[Number.increment(i)] ?? 0) * unit}
-			}
-			forRange(0, Number.decrement(path.length / 2), index => {
-				const from = point(index * 2)
-				const to = point(index * 2 + 2)
-				const bend = ((seed + index * 13) % 5) - 2
-				this.strokes.add({
-					alpha: metrics.alpha,
-					by: {x: (from.x + to.x) * 0.5 + bend * 0.1 * unit, y: (from.y + to.y) * 0.5 - bend * 0.08 * unit},
-					end: 1,
-					from,
-					half: metrics.half,
-					ink,
-					rim: metrics.rim,
-					seed: seed + index,
-					start: 0,
-					tear: 0,
-					to
-				})
-			})
-		})
+		for (const entry of placed) {
+			const name = {dye: entry.item.one.dyes.main, nth: entry.item.one.nth, text: entry.item.one.name}
+			writeName(this.strokes, name, entry, entry.metrics)
+		}
 	}
 
 	private thumbs(scene: Sheet) {
@@ -615,16 +411,7 @@ export class Marks {
 		)
 		if (this.wide !== scene.lens.wide) {
 			this.wide = scene.lens.wide
-			this.rest = {
-				fight: {
-					x: scene.lens.wide - scene.lens.right - smaller(100, scene.lens.wide * 0.24),
-					y: scene.lens.high - smaller(300, scene.lens.high * 0.55)
-				},
-				walk: {
-					x: scene.lens.left + smaller(104, scene.lens.wide * 0.24),
-					y: scene.lens.high - smaller(262, scene.lens.high * 0.5)
-				}
-			}
+			this.rest = restsOf(scene.lens)
 		}
 		this.arc(scene)
 		const on = Array.filter(this.touch.fingers, finger => finger.phase !== Phase.Ignored && !finger.still)
@@ -672,11 +459,11 @@ export class Marks {
 		Option.map(this.hint, since => {
 			const share = (scene.at - since - 900) / 1500
 			if (share <= 0 || share >= 1) return
-			const inner = scene.lens.wide - scene.lens.right
+			const rest = restsOf(scene.lens).fight
 			const long = smaller(150, scene.lens.wide * 0.34)
-			const from = smaller(inner - smaller(100, scene.lens.wide * 0.24), inner - 16 - long / 2)
+			const from = smaller(rest.x, scene.lens.wide - scene.lens.right - 16 - long / 2)
 			const x = hand.left ? scene.lens.wide - from : from
-			const y = scene.lens.high - smaller(300, scene.lens.high * 0.55) - 24
+			const y = rest.y - 24
 			this.strokes.add({
 				alpha: 0.6,
 				by: {x: x - long * 0.06, y: y - long * 0.56},
@@ -697,7 +484,7 @@ export class Marks {
 	private flick(flick: Flick, scene: Sheet, feet: Feet) {
 		flick.follow(this.touch)
 		const gone = scene.at - flick.since
-		const go = scene.still ? 0 : 20 * out(gone / GONE)
+		const go = scene.still ? 0 : 20 * drawn(gone / GONE)
 		const spot = {
 			x: clamp(flick.at.x, scene.lens.left + AWAY, scene.lens.wide - scene.lens.right - AWAY),
 			y: clamp(flick.at.y - 66, scene.lens.top + AWAY + 40, scene.lens.high - scene.lens.low - AWAY)
@@ -714,7 +501,7 @@ export class Marks {
 			this.strokes.add({
 				alpha: 1,
 				by: turned(at, flick.way, {x: (wing.ax + wing.bx) / 2 + wing.lean * 1.6, y: (wing.ay + wing.by) / 2 - 1.4}),
-				end: scene.still ? 1 : out(clamp((gone + 9 - wing.late) / 82)),
+				end: scene.still ? 1 : drawn(clamp((gone + 9 - wing.late) / 82)),
 				from: turned(at, flick.way, {x: wing.ax, y: wing.ay}),
 				half: wing.half,
 				ink: flick.ink,

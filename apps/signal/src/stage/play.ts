@@ -6,12 +6,12 @@ import type {HttpClient} from 'effect/http'
 import {Canvas} from './canvas.ts'
 import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
+import {timed} from './phases.ts'
 import {Pictures} from './pictures.ts'
 import type {Phase} from './pictures.ts'
 import {part} from './renew.ts'
-import {Retries} from './retries.ts'
+import {GRAPHICS, Retries} from './retries.ts'
 import {Wardrobe} from './wardrobe.ts'
-import {timed} from './watch.ts'
 import type {Watch} from './watch.ts'
 
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
@@ -104,7 +104,7 @@ class Page {
 	readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
 	readonly canvas: Canvas
 	readonly phone = matchMedia('(pointer: coarse)').matches
-	readonly retries = new Retries()
+	readonly retries = new Retries(GRAPHICS)
 	readonly waiting: Waiting
 
 	constructor(options: PlayOptions, signal: AbortSignal) {
@@ -262,7 +262,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	// A device can die of its first picture, and hears of it only later. The loss ends this wait.
 	const outlives = Effect.promise(() => engine.device.queue.onSubmittedWorkDone()).pipe(
 		Effect.andThen(Effect.sleep('1 second')),
-		Effect.andThen(Effect.sync(() => page.retries.pictured()))
+		Effect.andThen(Effect.sync(() => page.retries.works()))
 	)
 	// A page nobody looks at is not drawn: the wait for a seat begins with its first picture.
 	watch.opens('unseen')
@@ -333,7 +333,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				if (page.ran) {
 					options.opening.recovering({full: false, line: false, lost: true})
 				} else {
-					options.opening.rest(Option.some('ours'))
+					options.opening.rest('ours')
 					yield* options.renew
 				}
 				yield* Effect.sleep(Duration.millis(wait.value))

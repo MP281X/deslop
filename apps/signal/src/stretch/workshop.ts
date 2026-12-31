@@ -1,58 +1,51 @@
-// One worker and what it still owes. One that does not load or crashes gives way to another.
-import {MutableHashMap, Number, Option, Predicate} from 'effect'
+// One worker and what it still owes. One that failed gives way to another.
+import {MutableHashMap, Option, Predicate} from 'effect'
 
-import {smaller} from '#rules/math.ts'
+import type {Hired, Work} from './workers.ts'
 
-export class Workshop<W extends {readonly terminate: () => void}> {
-	// What is asked for and not made yet, and how to ask for it.
-	private readonly owed = MutableHashMap.empty<string, (worker: W) => void>()
-	private readonly make: (fails: (now: number) => void) => W
-	private worker = Option.none<{readonly at: W}>()
-	private failures = 0
+import {Retries, WORKER} from '#stage/retries.ts'
+
+export class Workshop<W extends Work<unknown, unknown>> {
+	// What is asked for and not made yet.
+	private readonly owed = MutableHashMap.empty<string, W['message']>()
+	private readonly make: (fails: (now: number) => void) => Hired<W>
+	private readonly retries = new Retries(WORKER)
+	private worker = Option.none<Hired<W>>()
 	// When the next one may be made.
 	private notBefore = -Infinity
 
-	constructor(make: (fails: (now: number) => void) => W) {
+	constructor(make: (fails: (now: number) => void) => Hired<W>) {
 		this.make = make
 	}
 
 	// Asks once for each piece of work. The next worker is asked for all that a failed one still owed.
-	ask(work: string, now: number, send: (worker: W) => void) {
+	ask(work: string, now: number, message: W['message']) {
 		const standing = Option.getOrUndefined(this.worker)
 		if (Predicate.isNotUndefined(standing) && MutableHashMap.has(this.owed, work)) return
-		MutableHashMap.set(this.owed, work, send)
-		if (Predicate.isNotUndefined(standing)) send(standing.at)
+		MutableHashMap.set(this.owed, work, message)
+		if (Predicate.isNotUndefined(standing)) standing.send(message, [])
 		else if (now >= this.notBefore) this.open()
 	}
 
 	answers(work: string) {
-		this.failures = 0
+		this.retries.works()
 		MutableHashMap.remove(this.owed, work)
 	}
 
 	close() {
-		this.stop()
+		Option.map(this.worker, worker => {
+			worker.terminate()
+		})
+		this.worker = Option.none()
 		this.notBefore = Infinity
 	}
 
 	private open() {
-		const made = {at: this.make(at => this.fail(made, at))}
-		this.worker = Option.some(made)
-		for (const send of MutableHashMap.values(this.owed)) send(made.at)
-	}
-
-	// Each time after twice the wait.
-	private fail(worker: {readonly at: W}, now: number) {
-		if (!Option.exists(this.worker, one => one === worker)) return
-		this.stop()
-		this.notBefore = now + smaller(30_000, 500 * 2 ** this.failures)
-		this.failures = Number.increment(this.failures)
-	}
-
-	private stop() {
-		Option.map(this.worker, worker => {
-			worker.at.terminate()
+		const made = this.make(now => {
+			this.worker = Option.none()
+			this.notBefore = now + Option.getOrElse(this.retries.next(), () => Infinity)
 		})
-		this.worker = Option.none()
+		this.worker = Option.some(made)
+		for (const message of MutableHashMap.values(this.owed)) made.send(message, [])
 	}
 }

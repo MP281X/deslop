@@ -237,7 +237,7 @@ export class Swing {
 		const event = this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power, share})
 		event.thing = this.wall
 		this.me.blade.halt(before, 'rebound')
-		this.me.slow = larger(this.me.slow, power > 5 ? this.me.feel.stop.walls : this.me.feel.stop.knocks)
+		this.me.slow = larger(this.me.slow, power > 5 ? this.me.feel.hitPause.walls : this.me.feel.hitPause.knocks)
 		this.me.fast = 0
 	}
 

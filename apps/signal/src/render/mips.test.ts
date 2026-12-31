@@ -7,7 +7,7 @@ import type {Metered} from './meter.ts'
 import {withMips} from './mips.ts'
 
 import {forRange} from '#rules/math.ts'
-import {Step} from '#stage/watch.ts'
+import {Step} from '#stage/steps.ts'
 
 class Bitmap implements ImageBitmap {
 	open = true

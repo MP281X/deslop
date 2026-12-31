@@ -133,11 +133,10 @@ export class Passage {
 		)
 	}
 
-	// Room for somebody to stand, level with who stands beside it but for the slope of a street, dry, and not so steep that
-	// he slides away.
+	// Room for somebody to stand, level with who stands beside it but for the slope of a street, and dry.
 	stands(at: Vec) {
 		const y = this.land.floor(at.x, at.z, at.y + 0.65)
-		if (!(Math.abs(y - at.y) <= 1) || this.land.water(at.x, at.z) > y - 0.2 || this.land.slick(at.x, at.z, y)) {
+		if (!(Math.abs(y - at.y) <= 1) || this.land.water(at.x, at.z) > y - 0.2) {
 			return Option.none<number>()
 		}
 		return Array.some(

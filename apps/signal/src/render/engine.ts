@@ -26,7 +26,8 @@ import {Tear} from './tear.ts'
 
 import {f32} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
-import {Step, timed} from '#stage/watch.ts'
+import {timed} from '#stage/phases.ts'
+import {Step} from '#stage/steps.ts'
 
 // Programs of the figures the cover waits for.
 const FIGURE_PROGRAMS = 6
