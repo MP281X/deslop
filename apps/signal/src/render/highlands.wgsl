@@ -126,49 +126,48 @@ fn trackWear(p:vec2f)->f32{
  let track=abs(noise4(p*.11+vec2f(5.1,2.3)+.3*noise4(p*.25).gb).r-.5)+.12*(noise4(p*.38).g-.5);
  return 1.-smoothstep(.006,.036,track);
 }
-// Fracture the tilted beds in world metres. Each bed catches a narrow
-// highlight above a recess; the cross-joints break it into separate blocks.
-fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
- let near=1.-smoothstep(66.,120.,d);
+// Local metres for quarried faces, world metres for uncut banks. Let a
+// stroke die before the next joint, not trace the perimeter of a noise cell.
+fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sheet{
+ let near=1.-smoothstep(42.,105.,d);
  let mass=noise4(w.xz*.119+w.y*vec2f(.057,-.09));
  let exposure=saturate(.46-dot(n,normalize(vec3f(.94,.33,-.1)))*.82);
- var shade=mix(exposure,1.-daylightAt(w,n),near*.77);
+ var shade=max(mix(exposure,1.-daylightAt(w,n),near*.77),1.-ao);
  if(d<15.){shade=max(shade,bootContact(w));}
- var joint=0.;
- var shelf=n.y;
- var mineral=mass.r;
- if(near>0.){
-  let p=w.xz+vec2f(.43,-.68)*w.y;
-  let splinter=noise4(p*1.72)-.5;
-  let chip=noise4(p*6.4)-.5;
-  let grain=splinter.r*.14+chip.r*.042;
-  let chips=(1.-smoothstep(.01,.064,abs(splinter.a+.17*chip.g)))*smoothstep(.13,.41,splinter.g);
-  let dip=w.y+.24*w.x-.17*w.z+mass.g*3.1+mass.r*.9;
-  let fracture=noise4(vec2f(.37*w.x+.29*w.z-.07*w.y,dip*.52)+splinter.gb*.13);
-  let stratum=dip*.48+grain+.29*fracture.b;
-  let ledge=fract(stratum)-.5;
-  // Interlock two sets of cracks. Offset the shorter one at each bed
-  // so its vertical ends do not read as a single trace down the cliff.
-  let wedge=noise4(vec2f(.71*w.z-.52*w.x+.13*w.y,dip*.91)+grain);
-  let split=fracture.g-.47+grain;
-  let jointEdge=wedge.a-.43+.19*ledge+.081*chip.b;
-  let plane=abs(ledge)+.12*abs(split);
-  let width=min(.12,.008+d*.00091);
-  let crack=1.-smoothstep(.0,width,min(abs(split),abs(jointEdge)));
-  let seam=1.-smoothstep(.012,.026+width,plane);
-  let run=smoothstep(.15,.64,fracture.r+.29*splinter.g);
-  let lip=(1.-smoothstep(.01,.17,abs(ledge-.11)))*run;
-  let under=(1.-smoothstep(.02,.23,abs(ledge+.09)))*run;
-  let block=.63*smoothstep(-.04,.04,split)+.37*smoothstep(-.02,.02,jointEdge)-.5;
-  mineral=mix(mineral,fracture.b+.46*block+.42*(wedge.r-.5),near);
-  joint=near*max(chips*.56,max(seam*run,crack*smoothstep(.16,.68,wedge.g+splinter.b*.41)));
-  shade=saturate(shade+near*(.32*under-.36*lip+.48*block+.28*splinter.a));
-  shelf+=near*(.13*lip-.16*under+.15*splinter.g);
+ let slate=family==5.;
+ var ink=0.;
+ if(d<40.){
+  let q=select(bed,vec2f(bed.y,bed.x-.21*bed.y),slate);
+  let tooth=noise4(q*vec2f(6.,12.))-.5;
+  let stroke=noise4(q*vec2f(.83,2.7));
+  let seam=q.y+.12*stroke.g+.02*tooth.b+.18*abs(fract(.26*q.x)-.5);
+  let split=q.x+.16*q.y+.25*abs(fract(q.y*.69)-.4)+.04*stroke.r+.013*tooth.g;
+  let a=abs(fract(seam*.93)-.54)/.93;
+  let b=abs(fract(split*.62)-.29)/.62;
+  let run=smoothstep(.43,.64,stroke.r+.32*tooth.r);
+  let spur=smoothstep(.54,.75,stroke.a+.24*tooth.b)*select(1.,.28,slate);
+  let width=.007+.00048*d;
+  ink=(1.-smoothstep(9.,40.,d))*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b)));
  }
- // Snow collects on upward faces, never as an altitude fill.
- let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,shelf+.49*(mass.a-.5));
- var sheet=sketch(w,n,shade*(1.-.49*snow),19.,joint*(1.-.84*snow),1.);
- sheet.dye=pack4x8unorm(vec4f(snow,mineral,near,0.));
+ let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,n.y+.49*(mass.a-.5));
+ let detail=ink*(1.-.84*snow);
+ if(family==0.){
+  var bank=sketch(w,n,shade*(1.-.49*snow),19.,detail,1.);
+  bank.dye=pack4x8unorm(vec4f(snow,mass.r,near,0.));
+  return bank;
+ }
+ let dark=smoothstep(.28,.81,shade);
+ var dye=mix(vec3f(.86,.738,.555),vec3f(.36,.455,.58),dark);
+ if(slate){
+  dye=mix(vec3f(.18,.263,.335),vec3f(.054,.078,.115),dark);
+  dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y);
+ }else if(family==6.){
+  let moss=smoothstep(.29,.83,n.y)*smoothstep(.18,.59,mass.g);
+  dye=mix(dye*.84,vec3f(.325,.415,.179),moss);
+ }
+ dye*=(.19+.81*ao)+.11*(mass.r-.5);
+ var sheet=sketch(w,n,max(.43*shade,.98-ao)*(1.-.49*snow),25.,detail,1.);
+ sheet.dye=pack4x8unorm(vec4f(mix(dye,vec3f(.96,.969,.916),snow),1.));
  return sheet;
 }
 @fragment fn hillside(i:CountryVertex)->Sheet{
@@ -194,7 +193,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
  if(n.y<.85||alpine>43.||i.climate.y>.5){
-  return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)));
+  return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),0.,1.);
  }
  let wash=smoothN(p*.72)+.46*smoothN(p*3.1)+.26*paperNoise(p*9.);
  var sh=1.-daylightAt(w,n);
@@ -377,7 +376,14 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  let w=tr.xyz;
  let kind=inst.posKind.w;
  let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+1.+saturate(inst.rotEnv.z),kind>=8.);
- return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,select(kind,0.,kind==2.&&inst.rotEnv.w==1.),vec2f(inst.scaleSeed.w,f32(v.p.w)));
+ var uv=v.uv;
+ if(kind>=17.){
+  // The quarry packs the dip in UV. Undo the tilt before scaling to metres.
+  let p=vec3f(v.p.xyz)/1024.;
+  let s=p*inst.scaleSeed.xyz;
+  uv=vec2f(s.x-.72*s.z,(p.y-dot(p.xz,v.uv-.5))*inst.scaleSeed.y)+inst.scaleSeed.w*7.;
+ }
+ return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),uv,v.colour.r*1.25,env,select(kind,0.,kind==2.&&inst.rotEnv.w==1.),vec2f(inst.scaleSeed.w,f32(v.p.w)));
 }
 
 @vertex fn propLeaf(v:Vertex,inst:PropInst)->PropVertex{
@@ -418,9 +424,7 @@ fn propSurface(i:PropVertex)->Sheet{
  if(i.kind>=8.){
   if(i.kind>=17.){
    let d=distance(frame.eye.xyz,w);
-   var face=outcrop(w,n,d,saturate(i.snow-1.));
-   face.detail.r=max(face.detail.r,(1.-saturate(i.shade))*.78);
-   return face;
+   return outcrop(w,n,d,saturate(i.snow-1.),i.uv,round(i.extra.y),saturate(i.shade));
   }
   let tag=round(i.extra.y);
   let litBucket=floor(i.snow*.25);
