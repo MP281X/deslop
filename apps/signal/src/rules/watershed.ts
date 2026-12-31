@@ -29,6 +29,10 @@ const AROUND = [
 // How deep the water runs over a road, and how far to either side of its middle the road lies that low.
 const FORD = 0.09
 const WADE = 4.5
+// Metres at either end of a bridge that still lie on the bank.
+const LANDING = 1.2
+// Metres from the middle of a court to the edge of its paving.
+const COURT = 12
 
 export type Site = {
 	readonly at: SpawnPoint
@@ -68,7 +72,13 @@ function surveySite(i: number, j: number, map: Watershed) {
 		}),
 		Array.sort(byMerit),
 		Array.findFirst(p => {
-			if (larger(Math.abs(p.x), Math.abs(p.z)) < 70 || map.reserved(p.x, p.z, 22)) return Option.none()
+			if (
+				larger(Math.abs(p.x), Math.abs(p.z)) < 70 ||
+				map.reserved(p.x, p.z, 22) ||
+				Math.abs(survey(p.x, p.z, seed).axis) < 16
+			) {
+				return Option.none()
+			}
 			if (
 				!Array.every([-14, 0, 14], dx =>
 					Array.every([-14, 0, 14], dz => {
@@ -109,10 +119,12 @@ export type Leg = Waypoint & {
 	readonly dz: number
 	readonly gate: boolean
 	readonly length2: number
+	// The metres of it that cross a river high up, on a bridge.
+	readonly spans: Option.Option<{readonly from: number; readonly to: number}>
 }
 // How far the nearest way is and how high it runs there. Where two meet, one eases over into the other.
 function roadProfile(legs: readonly Leg[], x: number, z: number) {
-	const best = {d: 100, gate: false, y: 0}
+	const best = {d: 100, deck: 0, gate: false, spans: false, y: 0}
 	const sum = {all: 0, y: 0}
 	for (const leg of legs) {
 		const a = x - leg.x
@@ -127,6 +139,9 @@ function roadProfile(legs: readonly Leg[], x: number, z: number) {
 		if (d < best.d) {
 			best.d = d
 			best.gate = leg.gate
+			best.deck = leg.y + leg.dy * t
+			const along = t * Math.sqrt(leg.length2)
+			best.spans = Option.exists(leg.spans, open => along > open.from && along < open.to)
 		}
 	}
 	if (sum.all > 0) best.y = sum.y / sum.all
@@ -136,10 +151,57 @@ export function distanceToRoad(legs: readonly Leg[], x: number, z: number) {
 	return Math.sqrt(roadProfile(legs, x, z).d)
 }
 
+// The same for whoever looks at the ground: nobody walks on it under a bridge.
+export function distanceToTrail(legs: readonly Leg[], x: number, z: number) {
+	const road = roadProfile(legs, x, z)
+	return road.spans ? 10 : Math.sqrt(road.d)
+}
+
 function legOf(a: Waypoint, b: Waypoint) {
 	const dx = b.x - a.x
 	const dz = b.z - a.z
-	return {dx, dy: b.y - a.y, dz, gate: false, length2: dx * dx + dz * dz, x: a.x, y: a.y, z: a.z} satisfies Leg
+	return {
+		dx,
+		dy: b.y - a.y,
+		dz,
+		gate: false,
+		length2: dx * dx + dz * dz,
+		spans: Option.none(),
+		x: a.x,
+		y: a.y,
+		z: a.z
+	} satisfies Leg
+}
+
+// Which stretches of a way stand high over a river: they are carried by bridges, from bank to bank.
+function bridged(map: Watershed, legs: readonly Leg[]) {
+	// The first and the last lie in a court or at a gate.
+	const high = Array.map(
+		legs,
+		(leg, k) =>
+			k > 0 &&
+			k < Number.decrement(legs.length) &&
+			Array.some([0, 0.2, 0.4, 0.6, 0.8, 1], t => {
+				const x = leg.x + leg.dx * t
+				const z = leg.z + leg.dz * t
+				return (
+					Math.abs(survey(x, z, map.seed).axis) < 3.5 &&
+					leg.y + leg.dy * t > map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)).water + 1.2
+				)
+			})
+	)
+	// Beyond its end where the next one goes on over the water.
+	function rest(k: number) {
+		return high[k] === true ? -2 : LANDING
+	}
+	return Array.map(legs, (leg, k) =>
+		high[k] === true
+			? {
+					...leg,
+					spans: Option.some({from: rest(Number.decrement(k)), to: Math.sqrt(leg.length2) - rest(Number.increment(k))})
+				}
+			: leg
+	)
 }
 
 // The bends of a way between two points: every stretch gives way sideways to where the land lies best.
@@ -158,7 +220,7 @@ function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): read
 			}),
 			Option.match({
 				onNone: () => [legOf(a, b)],
-				// Where it meets a river it comes down to the water on both sides, as far as its grade allows.
+				// Where it meets a river it comes down to the water on both sides. Too high for that, it takes a bridge.
 				onSome: middle => {
 					const water = map.raw(Math.floor((a.x + dx * middle) / PITCH), Math.floor((a.z + dz * middle) / PITCH)).water
 					function shore(bank: Waypoint, t: number, room: number) {
@@ -169,6 +231,7 @@ function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): read
 					const last = smaller(0.96, middle + WADE / length)
 					const near = shore(a, first, first)
 					const far = shore(b, last, 1 - last)
+					if (larger(near.y, far.y) > water + 0.3) return [legOf(a, b)]
 					return [legOf(a, near), legOf(near, far), legOf(far, b)]
 				}
 			})
@@ -207,6 +270,16 @@ function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): read
 	return [...wind(map, a, best, gates), ...wind(map, best, b, gates)]
 }
 
+// Out of a court: over its floor, then off it. No bridge begins before its edge.
+function leaves(site: Waypoint, start: Waypoint) {
+	const t = COURT / exactHypot(start.x - site.x, start.z - site.z)
+	const edge = {x: lerp(site.x, start.x, t), y: lerp(site.y, start.y, t), z: lerp(site.z, start.z, t)}
+	return [legOf(site, edge), legOf(edge, start)]
+}
+function headOf(leg: Leg) {
+	return {x: leg.x + leg.dx, y: leg.y + leg.dy, z: leg.z + leg.dz} satisfies Waypoint
+}
+
 // Exit by the nearest gate, not necessarily the district border:
 // a diagonal pass must not double back through its own terrace.
 function linkPass(map: Watershed, site: Site, other: Site) {
@@ -221,11 +294,11 @@ function linkPass(map: Watershed, site: Site, other: Site) {
 	if (Math.abs(site.y - other.y) > exactHypot(end.x - start.x, end.z - start.z) * 0.48) return []
 	const a = east ? start.x : start.z
 	const b = east ? end.x : end.z
-	return [
-		legOf(site, start),
+	return bridged(map, [
+		...leaves(site, start),
 		...wind(map, start, end, {east, high: larger(a, b), low: smaller(a, b)}),
-		legOf(end, other)
-	]
+		...Array.reverse(Array.map(leaves(other, end), leg => legOf(headOf(leg), leg)))
+	])
 }
 
 type Exit = {readonly gate: ReturnType<typeof gatesOf>[number]; readonly site: Site}
@@ -240,10 +313,14 @@ function approach(map: Watershed, way: Exit) {
 		y: way.site.y,
 		z: way.site.z + (east ? 0 : Math.sign(dz) * 19.2)
 	}
-	const legs = Array.map([legOf(way.gate.at, free), ...wind(map, free, court), legOf(court, way.site)], leg => ({
-		...leg,
-		gate: true
-	}))
+	const legs = Array.map(
+		bridged(map, [
+			legOf(way.gate.at, free),
+			...wind(map, free, court),
+			...Array.reverse(Array.map(leaves(way.site, court), leg => legOf(headOf(leg), leg)))
+		]),
+		leg => ({...leg, gate: true})
+	)
 	return Array.every(
 		legs,
 		leg =>
@@ -562,7 +639,11 @@ export class Watershed {
 		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0 && open > 0) {
 			if (open === 1) fresh.bed = this.gradeStation(x, z, fresh)
 			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
-			if (road.d < 100) {
+			if (road.d < 100 && road.spans) {
+				// Only what would stand in the deck is taken away.
+				const low = smaller(fresh.bed, road.deck - 0.4)
+				fresh.bed = lerp(low, fresh.bed, smooth(Math.sqrt(road.d), 3, 7))
+			} else if (road.d < 100) {
 				// A road passes a town at a distance, unless it leads into it.
 				const kept = road.gate ? smooth(away, 0.4, 2) : smooth(away, 2, 9)
 				// The way comes down to the river and wades it: never a dam. Away from it a shelf is climbed in a cutting.
@@ -585,7 +666,9 @@ export class Watershed {
 				// A high bank runs out further, but never over the border of the district.
 				const border = smaller(inset(x), inset(z))
 				const run = smaller(smaller(10, border), larger(0, Math.abs(fresh.bed - site.y) - 3) * 2.5)
-				fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20 + run))
+				// A river beside the court keeps its bed.
+				const dry = radius > 14 ? smooth(Math.abs(survey(x, z, this.seed).axis), 4, 8) : 1
+				fresh.bed = lerp(site.y, fresh.bed, larger(1 - dry, smooth(radius, 14, 20 + run)))
 			}
 		}
 		this.samples[key] = fresh

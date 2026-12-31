@@ -4,7 +4,7 @@ import {Array, Function, Number, Option} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
-import {forRange} from './math.ts'
+import {forRange, larger} from './math.ts'
 import {structureOf} from './structures.ts'
 import {FIELD} from './survey.ts'
 import {distanceToRoad} from './watershed.ts'
@@ -27,7 +27,11 @@ it('seats each course on a dry court, with a matching drawing and an open arch',
 				assert.strictEqual(distanceToRoad(field.roads, site.x, site.z), 0)
 				found.passes += 1
 			}
-			for (const wall of field.walls) {
+			// A bridge may begin right behind the court.
+			for (const wall of Array.filter(
+				field.walls,
+				one => larger(Math.abs(one.centre.x - site.x), Math.abs(one.centre.z - site.z)) < 12
+			)) {
 				assert.isTrue(
 					Array.some(
 						[...field.features, ...field.cliffs],
@@ -117,6 +121,7 @@ it('throws from the entrance to either hoop, lands beside the altar and seals th
 it('keeps passes below the sliding grade and fords shallow through the watershed', () => {
 	for (const seed of [1655, 42_046, 777]) {
 		const country = new Country(Function.constant(1), seed)
+		const land = country.land(createTestLand())
 		const count = {deep: 0, steep: 0, walked: 0}
 		for (const i of Array.range(-12, 11)) {
 			for (const j of Array.range(-12, 11)) {
@@ -130,8 +135,10 @@ it('keeps passes below the sliding grade and fords shallow through the watershed
 						const z = leg.z + (leg.dz * k) / length
 						// Where a town lies the way has ended at its gate.
 						if (country.map.settled(x, z, 12)) return
-						const y = country.map.read(x, z, 'bed')
-						const next = country.map.read(x + (3 * leg.dx) / length, z + (3 * leg.dz) / length, 'bed')
+						// Over the bridges, not under them.
+						const high = leg.y + (leg.dy * k) / length + 1.5
+						const y = land.floor(x, z, high)
+						const next = land.floor(x + (3 * leg.dx) / length, z + (3 * leg.dz) / length, high + 1.5)
 						if (country.map.read(x, z, 'water') - y > 0.35) count.deep += 1
 						if (Math.abs(y - next) > 3 * 0.67) count.steep += 1
 						count.walked += 1

@@ -8,7 +8,7 @@ import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
-import {distanceToRoad} from '#rules/watershed.ts'
+import {distanceToTrail} from '#rules/watershed.ts'
 
 // Bare slate: neither grass nor bush roots where the grove reads below this.
 const BARE = -1.2
@@ -123,7 +123,7 @@ function elevation(country: Country, values: Float32Array, x: number, z: number,
 			state.foam[at + 2] = v
 			state.foam[at + 3] = scatter(i, j, country.map.seed)
 		}
-		const trail = Predicate.isUndefined(field) ? 0 : larger(0, 1 - distanceToRoad(field.roads, u, v) / 2.8)
+		const trail = Predicate.isUndefined(field) ? 0 : larger(0, 1 - distanceToTrail(field.roads, u, v) / 2.8)
 		const verge = trail > 0 && point.bed > point.water ? -trail * 2 : impact
 		const covered = Array.some(decks, f => {
 			const cx = u + PITCH * 0.5

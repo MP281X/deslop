@@ -20,7 +20,7 @@ import {wardsAt} from './town.ts'
 import {Vec} from './vector.ts'
 import type {Site as Ward} from './ward.ts'
 import type {Site} from './watershed.ts'
-import {distanceToRoad, Watershed} from './watershed.ts'
+import {distanceToTrail, Watershed} from './watershed.ts'
 
 const AROUND = [
 	[-1, -1],
@@ -285,7 +285,7 @@ export class Country {
 				basin(x, z) ? lagoon.roof(x, z, y) : this.page(Math.floor(x / FIELD), Math.floor(z / FIELD)).roof(x, z, y),
 			surface: (x, z, y) => {
 				if (basin(x, z) || y > ground(x, z) + 0.07) return 'stone'
-				if (distanceToRoad(map.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z) < 1.25) return 'stone'
+				if (distanceToTrail(map.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z) < 1.25) return 'stone'
 				return y - map.read(x, z, 'water') < 0.7 ? 'sand' : 'earth'
 			},
 			water: (x, z) => (basin(x, z) ? 0 : map.read(x, z, 'water'))

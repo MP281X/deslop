@@ -21,6 +21,7 @@ import type {Feature} from './structures.ts'
 import {AXES, basin, DISTRICT, FIELD, fieldKey, scatter} from './survey.ts'
 import {holding} from './town.ts'
 import {Vec} from './vector.ts'
+import {viaducts} from './viaducts.ts'
 import type {Leg, Site, Watershed} from './watershed.ts'
 import {growth, isClearOf, sentry, watchpost} from './wilds.ts'
 import type {Plot} from './wilds.ts'
@@ -45,6 +46,7 @@ export type Field = {
 }
 // Over the lip of a fall, else at the first of 22 spots with a river to cross.
 function ways(land: Watershed, plot: Plot) {
+	if (Array.some(plot.roads, leg => Option.isSome(leg.spans))) return []
 	const x = plot.i * FIELD
 	const z = plot.j * FIELD
 	const fall = land.gorgeAt(x + 20, z + 20)
@@ -194,7 +196,12 @@ export function planField(land: Watershed, i: number, j: number) {
 	const all = scene(land, plot, site)
 	const town = Option.fromUndefinedOr(land.townAt(i * FIELD + 20, j * FIELD + 20))
 	const held = Option.map(town, one => holding(one, i, j))
-	const built = [...Option.toArray(held), ...Option.toArray(all.elder), ...Option.toArray(all.place)]
+	const built = [
+		...Option.toArray(held),
+		...Option.toArray(all.elder),
+		...Option.toArray(all.place),
+		...viaducts(land, plot)
+	]
 	const walls = [
 		...Array.flatMap(built, Struct.get('solids')),
 		...Array.flatMap(all.features, item => coursesOf(item.solid)),
