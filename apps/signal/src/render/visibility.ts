@@ -95,6 +95,18 @@ function submit(
 	pass.drawIndexedIndirect(list.args, (part.command + options.draw) * 20)
 }
 
+// Near it, and far from it where that has a mesh of its own.
+function both(pass: GPURenderPassEncoder, list: Drawn, part: Part, mode: Mode) {
+	const shows = MODES[mode]
+	const mesh = part[shows.near]
+	if (part.bucket.count === 0 || mesh.count === 0 || !(part.casts || shows.split)) return
+	mesh.bind(pass)
+	submit(pass, list, part, {draw: DRAW[shows.near], run: 0})
+	if (!shows.split || !part.split) return
+	part[shows.far].bind(pass)
+	submit(pass, list, part, {draw: DRAW[shows.far], run: 1})
+}
+
 export class Props {
 	readonly bed: number
 	private readonly device: GPUDevice
@@ -293,13 +305,14 @@ export class Props {
 	// the foreground band across materials before any middle-distance wall.
 	seed(pass: GPURenderPassEncoder) {
 		for (const band of [0, 1]) {
-			for (const part of this.parts) {
-				if (part.kind > 0 && part.bucket.count > 0) {
-					part.mesh.bind(pass)
-					submit(pass, this.early, part, {draw: DRAW.seed + band, run: 2 + band})
-				}
-			}
+			for (const part of this.parts) this.front(pass, part, band)
 		}
+	}
+
+	private front(pass: GPURenderPassEncoder, part: Part, band: number) {
+		if (part.kind === 0 || part.bucket.count === 0) return
+		part.mesh.bind(pass)
+		submit(pass, this.early, part, {draw: DRAW.seed + band, run: 2 + band})
 	}
 
 	draw(pass: GPURenderPassEncoder, mode: Mode) {
@@ -311,18 +324,7 @@ export class Props {
 	}
 
 	private list(pass: GPURenderPassEncoder, list: Drawn, mode: Mode) {
-		const shows = MODES[mode]
-		for (const part of this.parts) {
-			const mesh = part[shows.near]
-			if (part.bucket.count > 0 && mesh.count > 0 && (part.casts || shows.split)) {
-				mesh.bind(pass)
-				submit(pass, list, part, {draw: DRAW[shows.near], run: 0})
-				if (shows.split && part.split) {
-					part[shows.far].bind(pass)
-					submit(pass, list, part, {draw: DRAW[shows.far], run: 1})
-				}
-			}
-		}
+		for (const part of this.parts) both(pass, list, part, mode)
 	}
 
 	ribbons(pass: GPURenderPassEncoder) {
