@@ -186,6 +186,7 @@
 	font-size: 0.8125rem;
 	& a {
 		display: flex;
+		outline-offset: -2px;
 		height: 100%;
 		align-items: center;
 	}

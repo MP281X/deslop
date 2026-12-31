@@ -72,6 +72,7 @@ body,
 		&.portfolio-page {
 			position: relative;
 			overflow: hidden scroll;
+			scroll-padding-bottom: calc(2.75rem + 6px + var(--home));
 			overscroll-behavior: contain;
 		}
 	}

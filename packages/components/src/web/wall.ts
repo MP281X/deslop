@@ -661,44 +661,44 @@ export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readon
 	})
 }
 
+export type WallPageOptions = {
+	readonly app: string
+	readonly name: string
+	readonly screen: WallScreenOptions
+	// About how many tiles it has, or the ids of its boxes of squares, for the shapes before its first answer.
+	readonly tiles: number | readonly string[]
+}
+
 // The list before its first answer: the lines of as many rows as it will likely hold, or its boxes of squares, quiet.
-function WallBones<M>(
-	h: Html.H<M>,
-	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
-) {
+function WallBones<M>(h: Html.H<M>, options: WallPageOptions) {
+	const opening = Option.isSome(options.screen.opened)
 	const tiles = options.tiles
 	const row = h.div.class('ui-row')
-	const line = [h.i.class('ui-mark'), h.i.class('ui-row-name'), h.i.class('ui-graph'), h.i.class('ui-row-end')]
+	const mark = h.i.class('ui-mark')
+	const value = h.i.class('ui-row-end')
+	const line = [mark, h.i.class('ui-row-name'), h.i.class('ui-graph'), value]
+	const rows = Predicate.isNumber(tiles)
+		? Array.makeBy(tiles, at => row.key(`${at}`).children(...line))
+		: Array.map(Wall.waiting(tiles).tiles, tile =>
+				row
+					.key(tile.id)
+					.attr('data-beside', '')
+					.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
+					.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS, wide: false}))
+			)
 	return Skeleton(h)
 		.key('wall')
 		.class('ui-split')
-		.attr('data-opening', options.opening ? '' : undefined)
+		.attr('data-open', opening ? '' : undefined)
 		.children(
-			h.div.class('ui-split-list ui-rows').children(
-				...(Predicate.isNumber(tiles)
-					? Array.makeBy(tiles, at => row.key(`${at}`).children(...line))
-					: Array.map(Wall.waiting(tiles).tiles, tile =>
-							row
-								.key(tile.id)
-								.attr('data-beside', '')
-								.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
-								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS, wide: false}))
-						))
-			)
+			h.div.class('ui-split-list ui-rows').children(...rows),
+			(opening || Predicate.isNumber(tiles)) &&
+				h.div.class('ui-opened').children(h.p.class('ui-opened-state').children(mark, value))
 		)
 }
 
 // The whole page of an app that is a wall: its bar, the wall or what its read stands at, and why the last press did nothing.
-export function WallPage(
-	h: WebHost,
-	options: {
-		readonly app: string
-		readonly name: string
-		readonly screen: WallScreenOptions
-		// About how many tiles it has, or the ids of its boxes of squares, for the shapes before its first answer.
-		readonly tiles: number | readonly string[]
-	}
-): View.Content<never> {
+export function WallPage(h: WebHost, options: WallPageOptions): View.Content<never> {
 	const screen = options.screen
 	const chosen = Option.flatMap(screen.wall, wall => Wall.opened(wall, screen.opened))
 	// Boxes of squares have the whole page until one is opened; any other list has its first beside it.
@@ -769,7 +769,7 @@ export function WallPage(
 					),
 					read: screen.read,
 					title: options.name,
-					waiting: () => WallBones(h, {...options, opening: Option.isSome(screen.opened)})
+					waiting: () => WallBones(h, options)
 				},
 				name: options.name,
 				notice: Option.getOrUndefined(screen.notice),

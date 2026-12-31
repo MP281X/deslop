@@ -85,7 +85,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 				const row = seat.opened?.getBoundingClientRect()
 				if (Predicate.isNotUndefined(row) && node.checkVisibility({visibilityProperty: true})) {
 					const box = node.getBoundingClientRect()
-					seat.follow = row.top >= box.top && row.bottom <= box.bottom
+					seat.follow = row.top >= Number.decrement(box.top) && row.bottom <= Number.increment(box.bottom)
 				}
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
