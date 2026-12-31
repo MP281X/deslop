@@ -73,7 +73,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			if (!Array.some(changes, change => change.target === node || change.type === 'attributes')) return
 			if (!node.checkVisibility({visibilityProperty: true})) return
 			// When opening narrows the wall, reveal the row after the resize restores its anchor.
-			if (reading.remember()) showRow()
+			if (reading.remember() && node.querySelector(OPENED) !== seat.opened) showRow()
 		})
 		rows.observe(node, {attributeFilter: ['aria-current'], childList: true, subtree: true})
 		function scrolled() {
