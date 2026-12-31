@@ -90,7 +90,11 @@ function beyond(a: number, b: number, end: number) {
 }
 
 function outline(path: CanvasPath, corners: readonly Seen[]) {
-	for (const corner of corners) path.lineTo(corner.x, corner.y)
+	Array.forEach(corners, (corner, nth) => {
+		// After a closed face a line would start at its first corner.
+		if (nth === 0) path.moveTo(corner.x, corner.y)
+		else path.lineTo(corner.x, corner.y)
+	})
 	path.closePath()
 }
 
