@@ -14,7 +14,7 @@ import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
 import type {Site} from '#rules/watershed.ts'
 import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
-import {Step} from '#stage/watch.ts'
+import {Step} from '#stage/steps.ts'
 import {hire} from '#stretch/workers.ts'
 
 // Every child covers exactly one quarter of a parent's samples. Odd

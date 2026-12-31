@@ -20,11 +20,12 @@ import type {HttpClient} from 'effect/http'
 
 import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
+import {timed} from './phases.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import {part} from './renew.ts'
 import {GRAPHICS, Retries} from './retries.ts'
+import {Step} from './steps.ts'
 import {Wardrobe} from './wardrobe.ts'
-import {Step, timed} from './watch.ts'
 import type {Watch} from './watch.ts'
 
 import type {Atlas} from '#atlas/atlas.ts'
