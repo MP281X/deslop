@@ -107,7 +107,7 @@ export class KeeperMind<Move extends string> extends Mind<KeeperWays<Move>, Move
 	}
 
 	// Hold one bearing past the corners. A runner can match our turn for ever,
-	// so after half a lap without a clear shot, come back to meet them.
+	// so after a full lap without a clear shot, come back to meet them.
 	private flank() {
 		const arena = Option.getOrUndefined(this.table.arena(this.me.slot))
 		if (Predicate.isUndefined(arena) || !Array.isReadonlyArrayNonEmpty(arena.fins)) return false
@@ -117,7 +117,7 @@ export class KeeperMind<Move extends string> extends Mind<KeeperWays<Move>, Move
 		const radius = exactHypot(dx, dz)
 		if (radius > 7) return false
 		this.seenFor = 0
-		const side = (this.t - HUNT) % 5 < 2.5 ? this.side : -this.side
+		const side = (this.t - HUNT) % 11 < 5.5 ? this.side : -this.side
 		this.me.local(this.me.want, this.ways.pace * side, clamp((radius - 5.1) * 3, -4, 4), exactAtan2(dx, dz))
 		return true
 	}
