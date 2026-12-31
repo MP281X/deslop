@@ -238,12 +238,7 @@ export class Blade {
 		}
 		this.point()
 		this.hold(dt)
-		if (!this.body.first) {
-			for (const _ of THRICE) {
-				if (!this.inside(dt)) break
-				this.hold(0)
-			}
-		}
+		if (!this.body.first) this.comeOut(dt)
 		if (this.size.claw) this.clawUp()
 		this.grip.difference(this.held, this.yokeBefore)
 		this.pull(dt)
@@ -532,12 +527,14 @@ export class Blade {
 	}
 
 	// An arm still in the trunk takes the grip out with it, in the same picture.
-	private inside(dt: number) {
-		const met = {any: false}
-		for (const arm of this.body.rig.holders) {
-			for (const part of this.body.rig.core) if (this.armOut(arm, part, dt)) met.any = true
+	private comeOut(dt: number) {
+		const rig: Body['rig'] = this.body.rig
+		for (const _ of THRICE) {
+			if (Array.countBy(rig.holders, arm => Array.countBy(rig.core, part => this.armOut(arm, part, dt)) > 0) === 0) {
+				return
+			}
+			this.hold(0)
 		}
-		return met.any
 	}
 
 	private armOut(arm: Arm, part: Part, dt: number) {
@@ -768,18 +765,18 @@ export class Blade {
 	// Nor do the forearms pass through it, seen where they will be.
 	private foresOff(dt: number) {
 		this.pushed.put(0, 0, 0)
-		for (const _ of TWICE) {
-			for (const arm of this.body.rig.holders) {
-				for (const part of this.body.rig.core) {
-					this.elbow.sum(arm.fore.at, this.yokeSpeedBefore, dt).add(this.pushed, 0.5)
-					this.wrist.sum(arm.hand.at, this.yokeSpeedBefore, dt).add(this.pushed)
-					this.foreOff(part, dt)
-				}
-			}
+		for (const _ of TWICE) for (const arm of this.body.rig.holders) this.foreOff(arm, dt)
+	}
+
+	private foreOff(arm: Arm, dt: number) {
+		for (const part of this.body.rig.core) {
+			this.elbow.sum(arm.fore.at, this.yokeSpeedBefore, dt).add(this.pushed, 0.5)
+			this.wrist.sum(arm.hand.at, this.yokeSpeedBefore, dt).add(this.pushed)
+			this.elbowOff(part, dt)
 		}
 	}
 
-	private foreOff(part: Part, dt: number) {
+	private elbowOff(part: Part, dt: number) {
 		const margin = part.radius + 0.055 * this.body.k
 		const distance = this.near.between(this.elbow, this.wrist, part.a, part.b)
 		if (distance >= margin) return

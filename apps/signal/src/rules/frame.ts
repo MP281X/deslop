@@ -169,6 +169,15 @@ export function material(name: string) {
 function wall(n: string) {
 	return n === 'wall' || n === 'scrape'
 }
+function writeContact(writer: Writer, event: SimEvent) {
+	writer.i8(event.along.x * ONE)
+	writer.i8(event.along.y * ONE)
+	writer.i8(event.along.z * ONE)
+	writer.f32(event.at.y)
+	if (!timed(event.n)) writer.f32(event.power)
+	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
+}
+
 function writeEvent(writer: Writer, event: SimEvent) {
 	writer.u8(Option.getOrElse(kindOf(event.n), Function.constant(0)))
 	writer.i8(event.source)
@@ -185,13 +194,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 		writer.f32(event.power)
 		writer.f32(event.yaw)
 	}
-	if (!strikes(event.n)) return
-	writer.i8(event.along.x * ONE)
-	writer.i8(event.along.y * ONE)
-	writer.i8(event.along.z * ONE)
-	writer.f32(event.at.y)
-	if (!timed(event.n)) writer.f32(event.power)
-	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
+	if (strikes(event.n)) writeContact(writer, event)
 }
 
 // Filter the events against the fight just replayed. A new member

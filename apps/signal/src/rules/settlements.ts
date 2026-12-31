@@ -33,24 +33,23 @@ type Settlement = {
 
 function put(
 	name: typeof StructureName.Type,
-	x: number,
-	z: number,
+	at: Placement['at'],
 	size: Placement['size'],
 	options: {readonly bottom?: number; readonly lands?: Placement['lands']; readonly turn?: number} = {}
 ) {
-	return {at: [x, z], bottom: 0, lands: Option.none(), name, size, turn: 0, ...options} satisfies Placement
+	return {at, bottom: 0, lands: Option.none(), name, size, turn: 0, ...options} satisfies Placement
 }
 function lights(x: number, z: number) {
-	return Array.map([-1, 1], sign => put('lantern', sign * x, z, [0.9, 2.4, 0.9]))
+	return Array.map([-1, 1], sign => put('lantern', [sign * x, z], [0.9, 2.4, 0.9]))
 }
 function village(house: typeof StructureName.Type) {
 	return {
 		lean: 0.16,
 		plan: seed => [
-			put('tower', -8, -7, [5.6, 20 + seed * 9, 5.6]),
-			put(house, 7, -7, [6, 8 + seed * 2, 5.8], {turn: -0.15}),
-			put(house, 8, 5, [6.6, 6.5, 6], {turn: 0.13}),
-			put(house, -9, 6, [5, 5.8, 5.5], {turn: -0.24}),
+			put('tower', [-8, -7], [5.6, 20 + seed * 9, 5.6]),
+			put(house, [7, -7], [6, 8 + seed * 2, 5.8], {turn: -0.15}),
+			put(house, [8, 5], [6.6, 6.5, 6], {turn: 0.13}),
+			put(house, [-9, 6], [5, 5.8, 5.5], {turn: -0.24}),
 			...lights(3.2, 2.4)
 		],
 		trial: false
@@ -62,10 +61,10 @@ export const SETTLEMENTS = {
 	aqueduct: {
 		lean: 0.16,
 		plan: seed => [
-			put('tower', -8, 7, [6, 21 + seed * 8, 6]),
-			...Array.map([-12, -4, 4, 12], x => put('pier', x, -4, [1.8, 9, 2])),
-			...Array.map([-8, 0, 8], x => put('arcade', x, -4, [8, 13, 2], {bottom: 9})),
-			put('pier', 10, 7, [2, 4.4, 2]),
+			put('tower', [-8, 7], [6, 21 + seed * 8, 6]),
+			...Array.map([-12, -4, 4, 12], x => put('pier', [x, -4], [1.8, 9, 2])),
+			...Array.map([-8, 0, 8], x => put('arcade', [x, -4], [8, 13, 2], {bottom: 9})),
+			put('pier', [10, 7], [2, 4.4, 2]),
 			...lights(4, 2.4)
 		],
 		trial: false
@@ -74,19 +73,19 @@ export const SETTLEMENTS = {
 	shrine: {
 		lean: 0,
 		plan: seed => [
-			put('altar', 0, 0, [3, 0.9, 3]),
-			put('vigil', 0, -5.8, [2.8, 4, 2.8]),
+			put('altar', [0, 0], [3, 0.9, 3]),
+			put('vigil', [0, -5.8], [2.8, 4, 2.8]),
 			...Array.flatMap([-1, 1], sign => [
-				put('stele', sign * 3.55, -4, [2.4, 14, 2.4]),
-				put('stele', sign * (7 + seed * 2), 6, [1.55, 5 + seed * 4, 1.55])
+				put('stele', [sign * 3.55, -4], [2.4, 14, 2.4]),
+				put('stele', [sign * (7 + seed * 2), 6], [1.55, 5 + seed * 4, 1.55])
 			]),
-			put('arcade', 0, -4, [8, 16.65, 1.36], {bottom: 12.65}),
+			put('arcade', [0, -4], [8, 16.65, 1.36], {bottom: 12.65}),
 			...lights(4, 2.45),
 			...lights(5.5, 10),
 			// Both hoops face the approach and land beside the altar. A clean
 			// throw can complete the trial without defeating the guard.
 			...Array.map([-1, 1], sign =>
-				put('anchor', sign * 3.85, -1.15, [0.62, 2, 0.62], {bottom: -1.6, lands: Option.some([sign * 1.95, -1.15])})
+				put('anchor', [sign * 3.85, -1.15], [0.62, 2, 0.62], {bottom: -1.6, lands: Option.some([sign * 1.95, -1.15])})
 			)
 		],
 		trial: true
@@ -94,11 +93,11 @@ export const SETTLEMENTS = {
 	tower: {
 		lean: 0.16,
 		plan: seed => [
-			put('tower', -7, -7, [6.6, 21 + seed * 9, 6.6]),
-			put('abbey', 7, -7, [5.6, 7.5, 5]),
-			put('pier', -8, 6, [2.1, 8, 2]),
-			put('pier', 8, 6, [2.1, 8, 2]),
-			put('stele', -11, 9, [1.6, 13, 1.6]),
+			put('tower', [-7, -7], [6.6, 21 + seed * 9, 6.6]),
+			put('abbey', [7, -7], [5.6, 7.5, 5]),
+			put('pier', [-8, 6], [2.1, 8, 2]),
+			put('pier', [8, 6], [2.1, 8, 2]),
+			put('stele', [-11, 9], [1.6, 13, 1.6]),
 			...lights(4, 3)
 		],
 		trial: false

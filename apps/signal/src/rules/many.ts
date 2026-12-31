@@ -395,11 +395,8 @@ export class Many {
 	recover(page: Float64Array) {
 		for (const seat of this.present) {
 			const from = SEATS + seat.fighter.slot * this.stride
-			for (const word of page.subarray(from, from + this.stride)) {
-				if (!isFiniteNumber(word)) {
-					this.replace(seat.fighter)
-					break
-				}
+			if (!Array.every(Array.fromIterable(page.subarray(from, from + this.stride)), isFiniteNumber)) {
+				this.replace(seat.fighter)
 			}
 		}
 	}

@@ -100,8 +100,7 @@ export class Page {
 		for (const piece of this.nearby[cell] ?? []) {
 			const solid: Solid = piece.solid
 			if (solid.x0 < span.x1 && solid.x1 > span.x0 && solid.z0 < span.z1 && solid.z1 > span.z0) {
-				if (isInside(piece, span)) own(solid)
-				else guest(solid)
+				;(isInside(piece, span) ? own : guest)(solid)
 			}
 		}
 	}

@@ -483,14 +483,13 @@ export abstract class Mind<Own extends Ways = Ways> {
 	// What the other just began is noticed a little later, never at once.
 	protected notice() {
 		const act: Fighter['act'] = this.me.foe.act
-		if (this.me.foe.mark !== this.seen) {
-			this.seen = this.me.foe.mark
-			if (act.on) {
-				this.answer = act.name
-				this.answerIn = 0.15 + this.dice.roll() * 0.15
-				if (act.name === 'dodge' && String.includes(this.was, 'cut')) this.habit += 1
-				this.was = act.name
-			}
+		const began = act.on && this.me.foe.mark !== this.seen
+		this.seen = this.me.foe.mark
+		if (began) {
+			this.answer = act.name
+			this.answerIn = 0.15 + this.dice.roll() * 0.15
+			if (act.name === 'dodge' && String.includes(this.was, 'cut')) this.habit += 1
+			this.was = act.name
 		}
 		this.news = ''
 		if (String.isEmpty(this.answer)) return

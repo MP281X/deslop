@@ -280,41 +280,39 @@ export class Game {
 	}
 
 	// Flat enough to stand on, nothing stands in the way, and nobody.
-	private open(x: number, z: number, y: number, skip: number, limit = STEEP) {
-		if (!isFiniteNumber(y) || this.land.water(x, z) > y || this.steep(x, z, y, limit)) return false
-		return (
-			!this.isBarred(this.wallsAt(x, z, Number.increment(BODY_RADIUS), y, 2.05), x, y, z, BODY_RADIUS) &&
-			!this.isTaken(x, z, skip)
-		)
+	private open(at: Spot, skip: number, limit = STEEP) {
+		if (!isFiniteNumber(at.y) || this.land.water(at.x, at.z) > at.y || this.steep(at, limit)) return false
+		const walls = this.wallsAt(at, Number.increment(BODY_RADIUS), 2.05)
+		return !this.isBarred(walls, at, BODY_RADIUS) && !this.isTaken(at, skip)
 	}
 
 	// What stands round a place between his feet and so far over them.
-	private wallsAt(x: number, z: number, around: number, y: number, tall: number) {
-		return Array.filter(this.land.near(x, z, around), solid => solid.y1 > y && solid.y0 <= y + tall)
+	private wallsAt(at: Spot, around: number, tall: number) {
+		return Array.filter(this.land.near(at.x, at.z, around), solid => solid.y1 > at.y && solid.y0 <= at.y + tall)
 	}
 
-	private isBarred(walls: readonly Solid[], x: number, y: number, z: number, margin: number) {
+	private isBarred(walls: readonly Solid[], at: Spot, margin: number) {
 		return Array.some(
 			walls,
 			solid =>
-				solid.beside(x, z, margin) &&
-				(solid.away(x, z, this.way).d < margin || solid.gap(x, Number.increment(y), z, this.way).d < margin)
+				solid.beside(at.x, at.z, margin) &&
+				(solid.away(at.x, at.z, this.way).d < margin ||
+					solid.gap(at.x, Number.increment(at.y), at.z, this.way).d < margin)
 		)
 	}
 
-	private isTaken(x: number, z: number, skip: number) {
+	private isTaken(at: Spot, skip: number) {
 		const spacing = skip < FRIENDS && this.m.on[skip] !== 1 ? 2.2 : 1.1
-		return Array.some(this.v, (view, slot) => slot !== skip && view.on && exactHypot(x - view.x, z - view.z) < spacing)
+		return Array.some(
+			this.v,
+			(view, slot) => slot !== skip && view.on && exactHypot(at.x - view.x, at.z - view.z) < spacing
+		)
 	}
 
-	private steep(x: number, z: number, y: number, limit: number) {
-		const most = limit * 0.6
-		return !(
-			exactHypot(
-				this.land.floor(x + 0.3, z, y) - this.land.floor(x - 0.3, z, y),
-				this.land.floor(x, z + 0.3, y) - this.land.floor(x, z - 0.3, y)
-			) <= most
-		)
+	private steep(at: Spot, limit: number) {
+		const x = this.land.floor(at.x + 0.3, at.z, at.y) - this.land.floor(at.x - 0.3, at.z, at.y)
+		const z = this.land.floor(at.x, at.z + 0.3, at.y) - this.land.floor(at.x, at.z - 0.3, at.y)
+		return !(exactHypot(x, z) <= limit * 0.6)
 	}
 
 	// The first free place on ever wider rings round a point.
@@ -333,7 +331,7 @@ export class Game {
 				spot =>
 					(reach.peaceful !== true || this.isPeaceful(spot)) &&
 					(reach.safe !== true || !this.hasEnemyNear(spot)) &&
-					this.open(x, z, spot.y, slot, reach.mountain === true ? 1.03 : STEEP) &&
+					this.open(spot, slot, reach.mountain === true ? 1.03 : STEEP) &&
 					(reach.accepts?.(spot) ?? true)
 			)
 		})
@@ -456,7 +454,7 @@ export class Game {
 			random,
 			spot =>
 				this.isPeaceful(spot) &&
-				this.open(spot.x, spot.z, spot.y, slot) &&
+				this.open(spot, slot) &&
 				Array.isReadonlyArrayEmpty(this.land.near(spot.x, spot.z, 1.8))
 		)
 		// Only the Lagoon has a fixed threshold. Never silently relocate a
@@ -535,7 +533,7 @@ export class Game {
 
 	private returnSpot(slot: number, saved: {readonly at: SpawnPoint; readonly calm: SpawnPoint}) {
 		if (this.hasEnemyNear(saved.at)) return this.first(slot, safer(saved.at, saved.calm))
-		if (this.open(saved.at.x, saved.at.z, saved.at.y, slot)) return Option.some(saved.at)
+		if (this.open(saved.at, slot)) return Option.some(saved.at)
 		return this.first(slot, [
 			[saved.at, NEARBY],
 			[saved.at, {max: 20, min: 0}]
@@ -666,12 +664,12 @@ export class Game {
 		pipe(
 			fight.site,
 			Option.filter(() => fight.population.length > 1),
-			Option.map(site => this.courtSpots(site, fight.at, fight.population.length, players)),
+			Option.map(site => this.courtSpots(site, fight.at, {count: fight.population.length, players, skip: ACTORS})),
 			Option.match({onNone: () => [Option.none<SpawnPoint>()], onSome: Array.map(Option.some)}),
 			Array.forEach((spot, nth) => {
 				this.claimSlot(slot => {
 					const at = Option.orElse(spot, () =>
-						this.isTaken(fight.at.x, fight.at.z, slot) ? this.place(fight.at, slot, NEARBY) : Option.some(fight.at)
+						this.isTaken(fight.at, slot) ? this.place(fight.at, slot, NEARBY) : Option.some(fight.at)
 					)
 					this.join(slot, at, {ground: fight.key, kind: numberOfEnemy(fight.population[nth] ?? fight.population[0])})
 				})
@@ -692,30 +690,34 @@ export class Game {
 
 	// Deterministic open placements across a major district's flat +/-13 m court, avoiding buildings and crowding: at home
 	// first, then along an R2 low-discrepancy sequence.
-	private courtSpots(site: Site, home: SpawnPoint, count: number, players: readonly ActorView[], skip = ACTORS) {
-		const walls = this.wallsAt(site.x, site.z, COURT + 3, site.y, 2.2)
+	private courtSpots(
+		site: Site,
+		home: SpawnPoint,
+		want: {readonly count: number; readonly players: readonly ActorView[]; readonly skip: number}
+	) {
+		const walls = this.wallsAt(site, COURT + 3, 2.2)
 		const spots = Array.empty<SpawnPoint>()
-		const add = (at: {readonly x: number; readonly yaw: number; readonly z: number}, room: Room) => {
-			if (spots.length >= count) return
-			const y = this.land.floor(at.x, at.z, site.y)
+		const add = (x: number, z: number, room: Room, yaw = exactAtan2(x - site.x, z - site.z)) => {
+			const at = {x, y: this.land.floor(x, z, site.y), yaw, z}
 			if (
-				Math.abs(y - site.y) <= 0.08 &&
-				this.land.water(at.x, at.z) <= y &&
-				(room.gap === 0 || !this.steep(at.x, at.z, y, STEEP)) &&
-				!this.isBarred(walls, at.x, y, at.z, room.walls) &&
-				!this.isTaken(at.x, at.z, skip) &&
+				spots.length < want.count &&
+				Math.abs(at.y - site.y) <= 0.08 &&
+				this.land.water(x, z) <= at.y &&
+				(room.gap === 0 || !this.steep(at, STEEP)) &&
+				!this.isBarred(walls, at, room.walls) &&
+				!this.isTaken(at, want.skip) &&
 				!isNear(spots, at, room.gap) &&
-				!isNear(players, at, room.players)
+				!isNear(want.players, at, room.players)
 			) {
-				spots[spots.length] = {...at, y}
+				spots[spots.length] = at
 			}
 		}
-		add({x: home.x, yaw: home.yaw, z: home.z}, {gap: 0, players: 8, walls: BODY_RADIUS})
+		add(home.x, home.z, {gap: 0, players: 8, walls: BODY_RADIUS}, home.yaw)
 		for (const room of COURTS) {
 			forRange(1, 97, nth => {
-				const x = site.x + Number.decrement(((((site.seed * 13.7) % 1) + nth * 0.7548776662466927) % 1) * 2) * COURT
-				const z = site.z + Number.decrement(((((site.seed * 29.3) % 1) + nth * 0.5698402909980532) % 1) * 2) * COURT
-				add({x, yaw: exactAtan2(x - site.x, z - site.z), z}, room)
+				const u = (((site.seed * 13.7) % 1) + nth * 0.7548776662466927) % 1
+				const v = (((site.seed * 29.3) % 1) + nth * 0.5698402909980532) % 1
+				add(site.x + Number.decrement(u * 2) * COURT, site.z + Number.decrement(v * 2) * COURT, room)
 			})
 		}
 		return spots
@@ -854,7 +856,7 @@ export class Game {
 			slot,
 			(fight?.site ?? Option.none()).pipe(
 				Option.filter(site => !SETTLEMENTS[site.kind].trial),
-				Option.flatMap(site => Array.head(this.courtSpots(site, spot, 1, [], slot))),
+				Option.flatMap(site => Array.head(this.courtSpots(site, spot, {count: 1, players: [], skip: slot}))),
 				Option.orElse(() => this.place(spot, slot, NEARBY))
 			)
 		)

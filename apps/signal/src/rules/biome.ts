@@ -15,6 +15,8 @@ export type Falls = {
 	readonly x: number
 	readonly z: number
 }
+// What a knot is drawn round: the shore made by hand, and falls nearby.
+export type Round = {readonly falls: Option.Option<Falls>; readonly shore: Shore}
 // One knot of the lattice.
 export type Knot = {
 	bed: number
@@ -52,7 +54,7 @@ export type Biome = {
 	readonly folk: readonly [typeof EnemyName.Type, ...(typeof EnemyName.Type)[]]
 	readonly land: {
 		readonly falls: (i: number, j: number, seed: number) => Option.Option<Falls>
-		readonly sample: (i: number, j: number, seed: number, shore: Shore, falls: Option.Option<Falls>) => Knot
+		readonly sample: (i: number, j: number, seed: number, round: Round) => Knot
 	}
 	// The colours of its meadows, groves and heights on the map, and between which heights the last take over.
 	readonly map: {readonly grove: Colour; readonly high: Colour; readonly meadow: Colour; readonly rise: Spread}

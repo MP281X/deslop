@@ -374,7 +374,7 @@ export class Ground {
 		this.along += (lies - this.along) * share
 		if (this.body.act.def.lying) this.edge += (this.bump() - this.edge) * share
 		const up = this.body.alt > 0 ? 0 : this.edge * this.along
-		this.body.rig.setGround(larger(y, this.mean) + up, this.rail.x, this.rail.z, this.body.place.x, this.body.place.z)
+		this.body.rig.setGround(larger(y, this.mean) + up, this.rail, this.body.place)
 		const steep = exactHypot(this.rail.x, this.rail.z)
 		const angle = (exactAtan2(steep, 1) * this.along) / 2
 		if (angle < 0.002) {
