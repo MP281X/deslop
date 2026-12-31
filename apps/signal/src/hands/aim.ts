@@ -44,10 +44,10 @@ export class Aim {
 		return this.me.hook.available && this.local(mark) && this.me.hook.reaches(mark.who)
 	}
 
-	// Looking at a closed eye is not an invitation to leave the fight. Keep the two
-	// nearby pillars; beyond them he has to look away to take a scenery hold.
+	// Looking at a boss is not an invitation to fly past it to a distant tree.
+	// Keep arena holds; beyond them he has to look away to leave the fight.
 	private local(mark: {readonly at: Vec; readonly who: number}) {
-		if (mark.who < RINGS || !this.me.foe.hook.eye || this.me.foe.dead || this.me.range > 12) return true
+		if (mark.who < RINGS || !this.me.foe.carved || this.me.foe.dead) return true
 		if (this.me.foe.place.distance(mark.at) <= 24) return true
 		const toward = this.way.difference(this.me.foe.rig.chest.at, this.me.rig.chest.at)
 		return !this.me.locked && this.look.dot(toward) < 0.6 * toward.length()

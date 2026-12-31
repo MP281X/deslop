@@ -171,7 +171,10 @@ export class Door {
 						this.showShapes = !this.showShapes
 						if (!this.showShapes) shapes.clear()
 					},
-					turnBoss: (kind, half) => this.admin?.adminAction(AdminAction.cases.Turn.make({half, kind}))
+					turnBoss: (kind, half) => {
+						this.admin?.adminAction(AdminAction.cases.Turn.make({half, kind}))
+						ctx.sheet.close()
+					}
 				})
 				ctx.sheet.attach(dev)
 				this.ui = Option.some({dev, shapes})

@@ -181,7 +181,7 @@ export class Tracking {
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&
 			there(player.me, held) &&
-			range(player.me, held) <= (crossing ? 24 : feel.lock.range) &&
+			range(player.me, held) <= (crossing ? 32 : feel.lock.range) &&
 			this.hid < feel.lock.hidden
 		)
 	}
