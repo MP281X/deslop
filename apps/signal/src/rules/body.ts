@@ -299,7 +299,7 @@ export abstract class Body {
 		this.blade.spin.add(this.turnedPlace.cross(up, back).unit(), touch.blade * share)
 		this.blade.gripSpeed.add(back, touch.hand * share)
 		this.bearing.lookSpeed.y += touch.head * share
-		this.bearing.kicks.head.y += touch.head * share
+		this.bearing.jolts.head.speed.y += touch.head * share
 		this.gust = share
 	}
 
@@ -338,10 +338,10 @@ export abstract class Body {
 	thrust(dir: Vec, power: number, side: number, height: number) {
 		this.velocity.add(dir, power)
 		const feel: Handling['hitPush'] = this.feel.hitPush
-		const chest: Vec = this.bearing.kicks.chest
-		const head: Vec = this.bearing.kicks.head
-		const hips: Vec = this.bearing.kicks.hips
-		const place: Vec = this.bearing.kicks.place
+		const chest: Vec = this.bearing.jolts.chest.speed
+		const head: Vec = this.bearing.jolts.head.speed
+		const hips: Vec = this.bearing.jolts.hips.speed
+		const place: Vec = this.bearing.jolts.place.speed
 		const way = this.seen(this.from, dir.x, dir.z)
 		place.x += way.x * power * feel.place
 		place.z += way.z * power * feel.place
@@ -632,8 +632,7 @@ export abstract class Body {
 		if (lunge.flat) {
 			this.velocity.x = this.goal.x
 			this.velocity.z = this.goal.z
-			this.gain.x = 0
-			this.gain.z = 0
+			this.gain.put(0, 0, 0)
 		} else if (act.def.snap) {
 			this.gain.x = clamp((this.goal.x - this.velocity.x) / dt, -most, most)
 			this.gain.z = clamp((this.goal.z - this.velocity.z) / dt, -most, most)
@@ -650,8 +649,7 @@ export abstract class Body {
 		const share = exactHypot(this.contact.way.x, this.contact.way.z) > 0.3 ? 1 : 0
 		this.velocity.x = this.contact.way.x * share
 		this.velocity.z = this.contact.way.z * share
-		this.gain.x = 0
-		this.gain.z = 0
+		this.gain.put(0, 0, 0)
 		this.tell('dashend', this.place, 1)
 	}
 

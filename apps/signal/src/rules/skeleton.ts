@@ -128,10 +128,6 @@ class Hinge {
 		this.bend(wish)
 	}
 
-	forget() {
-		this.side = 0
-	}
-
 	keep(tape: Tape) {
 		tape.keep(this, 'side')
 	}
@@ -270,7 +266,7 @@ export class Arm {
 			if (lacks > 0) this.hand.at.add(rig.normal, lacks)
 		}
 		this.elbow.bend(this.wish)
-		this.elbow.forget()
+		this.elbow.side = 0
 		if (s.weapon.one) this.comeRound(rig.chest.turn, dt)
 		if (!rig.lies) return
 		this.elbow.lay(this.wish, rig.plane + larger(0.085 * s.k, s.radii.fore), rig.normal)

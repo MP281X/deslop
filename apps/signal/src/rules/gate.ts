@@ -7,14 +7,13 @@ import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {clamp, larger, lerp, smaller} from './math.ts'
+import {clamp, larger, lerp, SEVEN, smaller} from './math.ts'
 import type {Flat, Spot} from './math.ts'
 import type {Slab} from './slab.ts'
 import type {Solid} from './solid.ts'
 import {Way} from './solid.ts'
 import {UP, Vec} from './vector.ts'
 
-const HALVINGS = [0, 1, 2, 3, 4, 5, 6] as const
 // How far round from where he faces somebody he fell on is thrown, the best way first.
 const THROWS = [1.32, -1.32, 1.57, -1.57, 0.96, -0.96, 0.55, -0.55, 0] as const
 // Metres a second at which he leaves from under it.
@@ -170,7 +169,7 @@ export class Gate {
 		const z = core(this.from.z, this.to.z, LEAF.z + radius)
 		const span = {from: larger(larger(0, x[0]), larger(y[0], z[0])), to: smaller(smaller(1, x[1]), smaller(y[1], z[1]))}
 		if (span.from > span.to) return false
-		for (const _ of HALVINGS) {
+		for (const _ of SEVEN) {
 			const share = (span.from + span.to) * 0.5
 			this.a.between(this.from, this.to, share)
 			this.spot.put(

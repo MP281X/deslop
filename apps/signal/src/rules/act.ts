@@ -7,8 +7,6 @@ import type {Motion, StepOptions} from './motion.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 
-// No move has more steps than these.
-
 // Which motion it is, where in it he begins, which way and how far it goes, and what it came out of.
 export type StartOptions = {
 	readonly as?: string

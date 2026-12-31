@@ -24,7 +24,8 @@ const DIRECTIONS = [
 const LEAPS = [1, 2, 3, 4] as const
 export const CELL = 0.5
 export const DROP = 4.5
-const PAIRS = Array.makeBy(16, i => i * 2)
+// Where each failed corner begins in a list of sixteen.
+export const PAIRS = Array.makeBy(16, i => i * 2)
 const CUT = new Cut()
 const A = new Vec()
 const B = new Vec()

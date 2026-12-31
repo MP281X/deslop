@@ -22,7 +22,7 @@ import {HZ} from './wire.ts'
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 2.5
 // What others hear or see just as it is told.
-const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo'] as const
+const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo', 'jump', 'land'] as const
 
 function partOf(part: number) {
 	if (part === 3) return 'head'
@@ -164,6 +164,9 @@ export class Fighter extends Body {
 	spend(life: number) {
 		this.hp -= life
 	}
+	keepAlive(least: number) {
+		this.least = least
+	}
 	// With the long-drop gravity curve, 5 m lands at 22 m/s and 15 m at 52.
 	impact(speed: number) {
 		if (speed <= this.feel.fall.hurts) return false
@@ -175,9 +178,6 @@ export class Fighter extends Body {
 		this.start('die')
 		this.chronicle.say('die', this, {power: 1})
 		return true
-	}
-	keepAlive(least: number) {
-		this.least = least
 	}
 
 	get inCombat() {
@@ -281,8 +281,7 @@ export class Fighter extends Body {
 		this.act.hurled = true
 		this.velocity.x = x
 		this.velocity.z = z
-		this.gain.x = 0
-		this.gain.z = 0
+		this.gain.put(0, 0, 0)
 	}
 
 	bump(at: Vec, along: Vec, power: number) {
@@ -299,9 +298,8 @@ export class Fighter extends Body {
 			this.tellDash()
 		} else if (name === 'dashend') {
 			this.tellDashEnd()
-		} else if (name === 'jump' || name === 'land' || name === 'fallcut') {
-			const up = name === 'fallcut' ? this.alt : 0
-			this.chronicle.say(name, this, {at: this.spot.put(this.place.x, this.place.y + up, this.place.z), power})
+		} else if (name === 'fallcut') {
+			this.chronicle.say(name, this, {at: this.spot.put(this.place.x, this.place.y + this.alt, this.place.z), power})
 		}
 	}
 
@@ -480,10 +478,6 @@ export class Fighter extends Body {
 		event.ms = larger(0, left * 1000)
 	}
 
-	forget() {
-		this.evaded.clear()
-	}
-
 	// Told once in a blow.
 	missed(other: Fighter) {
 		if (this.evaded.has(other.slot)) return
@@ -542,11 +536,6 @@ export class Fighter extends Body {
 		} else {
 			this.flinch = Number.increment(this.flinch)
 		}
-	}
-
-	// Three blows in a row it does not take.
-	get worn() {
-		return this.flinch > (this.spare ? 2 : 1) - (this.kind.stout ? 1 : 0)
 	}
 
 	// Whom it fights now, and so whom it looks at.

@@ -124,12 +124,6 @@ export class Bearing {
 		hips: new Kicked(14, 0.42),
 		place: new Kicked(13, 0.6)
 	}
-	readonly kicks = {
-		chest: this.jolts.chest.speed,
-		head: this.jolts.head.speed,
-		hips: this.jolts.hips.speed,
-		place: this.jolts.place.speed
-	}
 	readonly leanSpeed = new Vec()
 	liftSpeed = 0
 	readonly lookSpeed = new Vec()
@@ -621,8 +615,8 @@ export class Bearing {
 		this.body.act.halt = true
 		this.sunk = this.high - 0.012
 		this.body.tell('knee', knee, smaller(1, -this.highSpeed / 2))
-		this.kicks.chest.y += -this.highSpeed * 2.6
-		this.kicks.head.y += -this.highSpeed * 2.2
+		this.jolts.chest.speed.y += -this.highSpeed * 2.6
+		this.jolts.head.speed.y += -this.highSpeed * 2.2
 		this.highSpeed *= -0.12
 		this.body.velocity.scale(0.3)
 	}

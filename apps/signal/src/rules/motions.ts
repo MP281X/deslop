@@ -61,7 +61,7 @@ const HANGING = {
 	steer: true,
 	stiff: 1.1
 } as const satisfies MoveOptions
-const REBOUNDING = {
+const REBOUND = {
 	blend: 0.2,
 	dur: 0.24,
 	free: 0.16,
@@ -257,7 +257,7 @@ const THUD: MoveOptions = {
 	out: 0.24,
 	stiff: 1.4
 }
-const DODGING = {
+const DODGE = {
 	blend: 0.045,
 	dash: true,
 	dur: 0.34,
@@ -288,8 +288,7 @@ const DODGING = {
 	out: 0.2,
 	stiff: 1.5
 } satisfies MoveOptions
-const DODGE: MoveOptions = DODGING
-const GET_UP = {
+const RISE = {
 	blend: 0.4,
 	dur: 1.06,
 	free: 0.82,
@@ -355,9 +354,8 @@ const GET_UP = {
 	],
 	stiff: 0.9
 } as const satisfies MoveOptions
-const RISE: MoveOptions = GET_UP
 const FALL: MoveOptions = {
-	...GET_UP,
+	...RISE,
 	blend: 0.13,
 	dur: 1.84,
 	free: 1.6,
@@ -397,17 +395,16 @@ const FALL: MoveOptions = {
 			place: [0, -0.83, -0.46],
 			t: 0.44
 		},
-		...Array.map(GET_UP.keys, key => ({...key, t: key.t + 0.78}))
+		...Array.map(RISE.keys, key => ({...key, t: key.t + 0.78}))
 	],
 	lock: [0, 1.4],
 	next: 1.5,
 	steps: [
 		{at: 0.04, foot: 0, high: 0.34, strike: 0, till: 0.32, trail: -20, x: 0.2, yaw: 0.2, z: 0.46},
 		{at: 0.08, foot: 1, high: 0.28, strike: 0, till: 0.37, trail: -14, x: -0.2, yaw: -0.3, z: 0.36},
-		...Array.map(GET_UP.steps, step => ({...step, at: step.at + 0.78, till: step.till + 0.78}))
+		...Array.map(RISE.steps, step => ({...step, at: step.at + 0.78, till: step.till + 0.78}))
 	]
 }
-const REBOUND: MoveOptions = REBOUNDING
 const SLIP: MoveOptions = {
 	blend: 0.045,
 	dash: true,
@@ -485,7 +482,7 @@ const BECKON: MoveOptions = {
 	turn: 5
 }
 const HOP: MoveOptions = {
-	...DODGING,
+	...DODGE,
 	blend: 0.12,
 	dur: 0.5,
 	free: 0.34,
@@ -504,7 +501,7 @@ const FOE_HURT = {
 	out: 0.42,
 	stiff: 0.65
 } as const
-const FOE_REBOUND: MoveOptions = {...REBOUNDING, blend: 0.22, dur: 0.62, free: 0.5, next: 0.5}
+const FOE_REBOUND: MoveOptions = {...REBOUND, blend: 0.22, dur: 0.62, free: 0.5, next: 0.5}
 
 // On his back, his head as high as it comes to lie.
 function lieBack(head: number) {

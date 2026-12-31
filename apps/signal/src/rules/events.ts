@@ -4,10 +4,9 @@ import {Array, Number, Predicate} from 'effect'
 import {exactCos, exactSin} from './exact.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
+import {MS} from './wire.ts'
 
 const KEPT = 512
-// Milliseconds of one step.
-const MS = 1000 / 120
 
 export class SimEvent {
 	readonly along = new Vec()

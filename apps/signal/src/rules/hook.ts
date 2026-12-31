@@ -606,11 +606,7 @@ export class Hook {
 		const size = this.fighter.rig.build
 		const to = this.spot.difference(this.at, left.origin).unit()
 		const far = (size.arm + size.fore) * 0.93 + size.hand
-		left.grip.put(
-			left.grip.x + (left.origin.x + to.x * far - left.grip.x) * this.arm,
-			left.grip.y + (left.origin.y + to.y * far - left.grip.y) * this.arm,
-			left.grip.z + (left.origin.z + to.z * far - left.grip.z) * this.arm
-		)
+		left.grip.between(left.grip, to.sum(left.origin, to, far), this.arm)
 		for (const arm of this.fighter.rig.arms) arm.reachOut()
 	}
 

@@ -399,7 +399,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 		const event = this.table.chronicle.say('plan', this.me, {move})
 		event.start = start
 		event.rate = rate
-		this.me.forget()
+		this.me.evaded.clear()
 	}
 
 	protected cancel() {

@@ -15,6 +15,7 @@ export const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 export const THRICE = [0, 1, 2] as const
 export const FOUR = [0, 1, 2, 3] as const
 export const FIVE = [0, 1, 2, 3, 4] as const
+export const SEVEN = [0, 1, 2, 3, 4, 5, 6] as const
 
 export function clamp(value: number, low = 0, high = 1) {
 	if (value < low) return low

@@ -318,15 +318,15 @@ export class Blade {
 		this.root.sum(this.held, this.line, this.size.from)
 		const share = -this.size.mass / this.body.rig.build.weight
 		const by = this.body.seen(this.across, gain.x, gain.z).scale(share)
-		this.body.bearing.kicks.place.x += by.x * dt
-		this.body.bearing.kicks.place.z += by.z * dt
-		this.body.bearing.kicks.place.y += gain.y * share * dt * 0.6
+		this.body.bearing.jolts.place.speed.x += by.x * dt
+		this.body.bearing.jolts.place.speed.z += by.z * dt
+		this.body.bearing.jolts.place.speed.y += gain.y * share * dt * 0.6
 		this.b.difference(this.held, this.yokeBefore)
 		const twist = (this.b.z * gain.x - this.b.x * gain.z) * share
-		this.body.bearing.kicks.chest.x += twist * dt * 2.2
-		this.body.bearing.kicks.hips.x += twist * dt * 0.7
-		this.body.bearing.kicks.chest.y += by.z * dt * 1.2
-		this.body.bearing.kicks.chest.z -= by.x * dt * 1.2
+		this.body.bearing.jolts.chest.speed.x += twist * dt * 2.2
+		this.body.bearing.jolts.hips.speed.x += twist * dt * 0.7
+		this.body.bearing.jolts.chest.speed.y += by.z * dt * 1.2
+		this.body.bearing.jolts.chest.speed.z -= by.x * dt * 1.2
 		this.body.bearing.balance(this.body.rig.centre())
 	}
 
@@ -363,10 +363,10 @@ export class Blade {
 		this.body.start(name, {from: this.body.act.name})
 		this.body.act.ring = power
 		// Blade and hands stand; the weight behind them still comes on, into the arms.
-		this.body.bearing.kicks.chest.y += 1.5 * power
-		this.body.bearing.kicks.place.z += clamp(ahead, 0, 0.5)
-		this.body.bearing.kicks.chest.x += clamp(side * 0.03, -1.2, 1.2)
-		this.body.bearing.kicks.head.y += 1.4 * power
+		this.body.bearing.jolts.chest.speed.y += 1.5 * power
+		this.body.bearing.jolts.place.speed.z += clamp(ahead, 0, 0.5)
+		this.body.bearing.jolts.chest.speed.x += clamp(side * 0.03, -1.2, 1.2)
+		this.body.bearing.jolts.head.speed.y += 1.4 * power
 		this.body.velocity.scale(0.06)
 		this.body.gain.put(0, 0, 0)
 	}

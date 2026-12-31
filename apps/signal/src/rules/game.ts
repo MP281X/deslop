@@ -625,15 +625,17 @@ export class Game {
 		const fight = this.m.ground(slot)
 		const foe = this.v[slot]
 		if (foe?.on !== true || Predicate.isUndefined(fight) || !this.isDue(fight)) return
-		if (isAlone(fight, players) || (foe.dead ? this.isGone(slot, foe, fight, players) : this.isLost(foe, fight))) {
+		if (isAlone(fight, players) || this.isGone(slot, foe, fight, players)) {
 			this.leave(slot)
 		} else if (isBoss(fight) && foe.dead) {
 			this.absences.put(fight.key, this.m.tick + leaderOf(fight).away * HZ)
 		}
 	}
 
-	// Whether a fallen one has dissolved and may go.
+	// Whether a fallen one has dissolved and may go, or a living one cannot find its way back to its ground and nobody is
+	// near enough to see it go.
 	private isGone(slot: number, foe: ActorView, fight: Encounter, players: readonly ActorView[]) {
+		if (!foe.dead) return far(foe, fight.at) > fight.radius + 4 && !this.isSeen(foe)
 		if (!Option.exists(this.m.fighter(slot), body => body.ink >= 1)) return false
 		return (
 			isBoss(fight) ||
@@ -726,11 +728,6 @@ export class Game {
 		})
 	}
 
-	// It cannot find its way back to its ground, and nobody is near enough to see it go.
-	private isLost(foe: ActorView, fight: Encounter) {
-		return far(foe, fight.at) > fight.radius + 4 && !this.isSeen(foe)
-	}
-
 	private isSeen(foe: ActorView, from = UNSEEN) {
 		return Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < from)
 	}
@@ -777,13 +774,9 @@ export class Game {
 
 	private raise(slot: number, at: Option.Option<SpawnPoint>, by = -1) {
 		const view = this.v[slot] ?? new ActorView()
-		const friend = Array.get(this.friends, slot)
-		const lifted = Option.isSome(friend)
-		this.m.raise(slot, view.full, at, lifted ? AID.immune : 0)
+		this.m.raise(slot, view.full, at, slot < FRIENDS ? AID.immune : 0)
 		this.read()
-		Option.map(friend, one => {
-			one.stand()
-		})
+		this.friends[slot]?.stand()
 		const event = new SimEvent()
 		event.n = 'raise'
 		event.tick = this.m.tick
@@ -880,14 +873,8 @@ export class Game {
 	private keep(tape: Tape) {
 		tape.keep(this, 'allDown', 'absences')
 		tape.keep(this.sky, 'fog', 'hour', 'rain', 'wind')
-		const mannerIndex = tape.num(
-			pipe(
-				Manner.literals,
-				Array.findFirstIndex(one => one === this.m.manner),
-				Option.getOrElse(Function.constant(0))
-			)
-		)
-		this.m.manner = Manner.literals[mannerIndex] ?? 'fight'
+		const manner = Array.takeWhile(Manner.literals, one => one !== this.m.manner).length
+		this.m.manner = Manner.literals[tape.num(manner)] ?? 'fight'
 		for (const friend of this.friends) friend.keep(tape)
 		for (const plan of this.plan) plan.keep(tape)
 		for (const half of RULES) tape.num(half)

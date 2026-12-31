@@ -135,8 +135,9 @@ export class Blow {
 
 	// Against light blows: in steel, after three it did not take, or in the middle of its own.
 	private isHardened(own: {readonly spent: boolean}) {
-		const strikes = this.on.act.def.power > 0 && this.on.act.t > 0.25 && !own.spent
-		return this.on.steel > 0 || this.on.worn || strikes
+		const on: Fighter = this.on
+		if (on.steel > 0 || on.flinch > (on.spare ? 2 : 1) - (on.kind.stout ? 1 : 0)) return true
+		return on.act.def.power > 0 && on.act.t > 0.25 && !own.spent
 	}
 
 	private tires(weighed: Weighed) {
@@ -251,7 +252,7 @@ export class Blow {
 		this.by.slow = deep ? this.by.feel.hitPause.crit : act.def.stop
 		this.by.blade.spin.scale(0.78)
 		if (!act.runs) this.by.velocity.scale(0.4)
-		this.by.bearing.kicks.chest.y -= 0.5
+		this.by.bearing.jolts.chest.speed.y -= 0.5
 	}
 
 	// Blade on blade. In time it throws the blow back; late or held it only bears it.
@@ -307,8 +308,8 @@ export class Blow {
 			return
 		}
 		this.on.velocity.add(this.dir, def.power * 0.8)
-		this.on.bearing.kicks.chest.y -= 3
-		this.on.bearing.kicks.place.z -= 0.6
+		this.on.bearing.jolts.chest.speed.y -= 3
+		this.on.bearing.jolts.place.speed.z -= 0.6
 		this.by.blade.spin.scale(0.3)
 		if (this.on.act.let) this.on.start('ward')
 	}

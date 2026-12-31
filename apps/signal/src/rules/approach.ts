@@ -10,13 +10,12 @@ import {f64, larger, smaller, wrap} from './math.ts'
 import type {Dice} from './mind.ts'
 import {Search} from './search.ts'
 import type {Tape} from './tape.ts'
-import {terrain} from './terrain.ts'
+import {PAIRS, terrain} from './terrain.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
 const HOME = 12
 const DT = 1 / HZ
-const PAIRS = Array.makeBy(16, index => index * 2)
 const EMPTY = Array.makeBy(32, Function.constant(1e6))
 
 export class Approach {
