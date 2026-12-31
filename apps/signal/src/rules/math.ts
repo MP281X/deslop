@@ -1,4 +1,4 @@
-import {Array, Number} from 'effect'
+import {Array} from 'effect'
 
 export type Vec3 = readonly [number, number, number]
 
@@ -50,10 +50,6 @@ export function forRange(start: number, end: number, visit: (index: number) => v
 		visit(cursor.at)
 		cursor.at += 1
 	}
-}
-
-export function nextDice(dice: number) {
-	return Math.imul(Number.sum(dice, 0x6d_2b_79_f5), 1)
 }
 
 // One reader for each kind of array: one shared by all kinds stays slow.

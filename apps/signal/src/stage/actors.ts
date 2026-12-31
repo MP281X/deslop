@@ -25,7 +25,7 @@ function distanceSq(a: Spot, b: Spot) {
 	return (a.x - b.x) ** 2 + (a.z - b.z) ** 2
 }
 
-type Line = {
+export type Line = {
 	readonly calm: boolean
 	readonly environment: Environment
 	readonly events: readonly WireEvent[]
