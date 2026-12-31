@@ -267,7 +267,7 @@ export function edgesToward(key: string, at: number, tiles: readonly Edges[]) {
 }
 
 // A page key or wheel can leave focus off screen. Resume at the visible edge it went past.
-export function resumeRow(rows: readonly HTMLElement[], at: number, key = '') {
+export function resumeRow(rows: readonly HTMLElement[], at: number) {
 	const row = rows[at]
 	if (Predicate.isUndefined(row)) return Option.none<number>()
 	const pane = scrollerOf(row)
@@ -275,9 +275,10 @@ export function resumeRow(rows: readonly HTMLElement[], at: number, key = '') {
 	const bottom = top + pane.clientHeight
 	const focus = row.getBoundingClientRect()
 	// A strip of the old row may still show after Page Down. Returning to it would undo the page key.
-	const half = Number.min(focus.height, pane.clientHeight) / 2
-	const above = focus.bottom <= top + (key === 'ArrowDown' || key === 'j' ? half : 0)
-	if (!above && focus.top < bottom - (key === 'ArrowUp' || key === 'k' ? half : 0)) return Option.none<number>()
+	// When that row still has focus the arrows instead carry on from it in their own column.
+	const margin = row.contains(document.activeElement) ? 0 : Number.min(focus.height, pane.clientHeight) / 2
+	const above = focus.bottom <= top + margin
+	if (!above && focus.top < bottom - margin) return Option.none<number>()
 	function visible(item: HTMLElement) {
 		const box = item.getBoundingClientRect()
 		return (

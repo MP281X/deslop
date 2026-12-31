@@ -54,7 +54,7 @@ function rowsInSight() {
 }
 
 // Start at the open row or the first one, resuming in view after a scroll.
-function homeRow(rows = rowsInSight(), key = '') {
+function homeRow(rows = rowsInSight()) {
 	return pipe(
 		rows,
 		Array.findFirstIndex(row => row.matches('[aria-current="true"]')),
@@ -62,7 +62,7 @@ function homeRow(rows = rowsInSight(), key = '') {
 		index =>
 			Array.get(
 				rows,
-				Option.getOrElse(resumeRow(rows, index, key), () => index)
+				Option.getOrElse(resumeRow(rows, index), () => index)
 			)
 	)
 }
@@ -89,10 +89,10 @@ function stepRow(event: KeyboardEvent) {
 		rows,
 		Array.findFirstIndex(row => row.contains(document.activeElement)),
 		Option.match({
-			onNone: () => Option.flatMap(step, () => homeRow(rows, event.key)),
+			onNone: () => Option.flatMap(step, () => homeRow(rows)),
 			onSome: index =>
 				pipe(
-					resumeRow(rows, index, event.key),
+					resumeRow(rows, index),
 					Option.orElse(() =>
 						String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
 							? tileToward(event.key, index, rows)
@@ -391,7 +391,8 @@ export function layerKeyboard(root: HTMLElement) {
 							? event.timeStamp
 							: -Infinity
 					)
-					if (event.key === 'Enter' && event.timeStamp - last < 300 && event.target.matches(ROW)) {
+					if (event.key === 'Enter' && (event.repeat || event.timeStamp - last < 300) && event.target.matches(ROW)) {
+						MutableRef.set(answered, event.timeStamp)
 						event.preventDefault()
 						event.stopPropagation()
 					}

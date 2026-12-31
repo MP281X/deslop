@@ -155,7 +155,16 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		if (!isKept) {
 			state.held = Option.none()
 			const above = from - node.getBoundingClientRect().top
-			const first = Array.findFirst(tiles, tile => tile.bottom - above > 1)
+			// A column sliding back beside the lead can travel as far as the scroll itself.
+			// Keep the line by a still column when one is in view.
+			const bottom = above + scroller.clientHeight
+			const first = pipe(
+				tiles,
+				Array.findFirst(
+					tile => tile.bottom - above >= 8 && tile.top < bottom && String.isEmpty(tile.tile.style.transform)
+				),
+				Option.orElse(() => Array.findFirst(tiles, tile => tile.bottom - above > 1))
+			)
 			const line = Option.map(first, Struct.get('top'))
 			state.top = pipe(
 				tiles,
@@ -208,9 +217,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			Option.flatMapNullishOr(target => target.closest<HTMLElement>('[data-tile]')),
 			Option.map(tileAt),
 			Option.flatMap(at =>
-				Option.orElse(
-					String.startsWith(event.key, 'Arrow') ? resumeRow(tiles, at, event.key) : Option.none<number>(),
-					() => tileToward(event.key, at, tiles)
+				Option.orElse(String.startsWith(event.key, 'Arrow') ? resumeRow(tiles, at) : Option.none<number>(), () =>
+					tileToward(event.key, at, tiles)
 				)
 			),
 			Option.flatMapNullishOr(at => tiles[at]?.querySelector<HTMLElement>('[data-row-link]')),
