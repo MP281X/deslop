@@ -7,11 +7,14 @@ import {FoeMind} from './foe-mind.ts'
 import {GateMind} from './gate-mind.ts'
 import {HalfMind} from './half-mind.ts'
 import {handlingOf} from './handling.ts'
+import {KeeperMind} from './keeper-mind.ts'
+import {SENTINEL, STALKER} from './keeper-rig.ts'
 import type {BodyTraits, EnemyTraits, Role} from './kind.ts'
 import {MOOD} from './mind.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
 import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.ts'
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
+import {SENTINEL_MOVES, STALKER_MOVES} from './motions-keepers.ts'
 import {TORN_CARRY, TORN_MOTIONS, TORN_SPENT} from './motions-torn.ts'
 import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
 import {CAGED, DOORMAN, FOE, HALF, HERO, TORN} from './skeleton.ts'
@@ -195,6 +198,52 @@ export const ENEMY_KINDS = [
 		motions: DOORMAN_MOTIONS,
 		spent: DOORMAN_SPENT,
 		weight: 900
+	}),
+	enemy('sentinel', {
+		...WALKER,
+		...BOSS,
+		...SENTINEL_MOVES,
+		balance: 2.5,
+		build: SENTINEL,
+		handling: handlingOf({...FOE_GIVES, thrust: {gives: 0.07}}),
+		life: 3.9,
+		mind: (me, table, dice) =>
+			new KeeperMind(me, table, dice, {
+				below: 0.55,
+				first: ['rivet', 'sluice', 'weight', 'rivet', 'weight'],
+				hunt: 0,
+				pace: 2.4,
+				pairs: false,
+				reach: {breakwater: 7, rip: 4.2, rivet: 3.2, sluice: 4.5, weight: 3.8},
+				second: ['breakwater', 'rip', 'rivet', 'sluice', 'weight', 'rip'],
+				starts: {mood: MOOD.come, wait: 0.75},
+				waits: 0.29
+			}),
+		stout: true,
+		weight: 1300
+	}),
+	enemy('stalker', {
+		...WALKER,
+		...BOSS,
+		...STALKER_MOVES,
+		balance: 2,
+		build: STALKER,
+		handling: handlingOf({...FOE_GIVES, thrust: {gives: 0.2}}),
+		life: 3.5,
+		mind: (me, table, dice) =>
+			new KeeperMind(me, table, dice, {
+				below: 0.5,
+				first: ['bound', 'nail', 'broadside', 'bound', 'broadside'],
+				hunt: 3.4,
+				pace: 6.4,
+				pairs: false,
+				reach: {bound: 4, broadside: 3.5, close: 6.6, crossing: 7.5, nail: 2.3},
+				second: ['crossing', 'close', 'bound', 'broadside', 'crossing', 'nail'],
+				starts: {mood: MOOD.ring, wait: 0.9},
+				waits: 0.44
+			}),
+		runs: true,
+		weight: 260
 	})
 ] as const
 

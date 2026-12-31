@@ -27,6 +27,8 @@ const BODIES: Record<KindName, BodyEffects> = {
 	first: {...PLAIN, span: {from: 0.55, to: 1.5}},
 	half: {...PLAIN, span: {from: -0.5, to: 0.46}},
 	hero: {...PLAIN, span: {from: 0.25, to: 1.42}},
+	sentinel: {...PLAIN, span: {from: 0, to: 1}},
+	stalker: {...PLAIN, span: {from: 0, to: 1}},
 	torn: {...PLAIN, embers: true, shadow: true, span: {from: 0.12, to: 1.45}}
 }
 

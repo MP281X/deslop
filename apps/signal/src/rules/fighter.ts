@@ -9,6 +9,7 @@ import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Handling} from './handling.ts'
 import {Hook} from './hook.ts'
+import {KeeperRig, SENTINEL, STALKER} from './keeper-rig.ts'
 import type {Kind} from './kinds.ts'
 import type {Land} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
@@ -134,6 +135,7 @@ export class Fighter extends Body {
 	readonly rootBefore = new Vec()
 	readonly tipBefore = new Vec()
 	readonly partsBefore: readonly Part[] = Array.makeBy(12, () => new Part(0))
+	private readonly keeper: Option.Option<KeeperRig>
 	private readonly jab = new Jab()
 
 	private readonly chronicle: Chronicle
@@ -147,6 +149,8 @@ export class Fighter extends Body {
 		// cyclic fight and changes on every step, so an ended voice cannot remove its key.
 		Equal.byReferenceUnsafe(this)
 		this.chronicle = ring.chronicle
+		this.keeper =
+			this.kind.build === SENTINEL || this.kind.build === STALKER ? Option.some(new KeeperRig(this)) : Option.none()
 		this.slot = ring.slot
 		this.hook = new Hook(this, ring.land, ring.other)
 		this.weight = this.kind.weight
@@ -155,6 +159,15 @@ export class Fighter extends Body {
 		this.hp = this.full
 	}
 
+	override pose(dt: number) {
+		if (Option.isNone(this.keeper)) {
+			super.pose(dt)
+			return
+		}
+		this.rig.lies = this.act.def.lying
+		Option.map(this.keeper, keeper => keeper.write(dt))
+		this.first = false
+	}
 	get hp() {
 		return this.life
 	}
