@@ -3,6 +3,7 @@ import {Array, Number, Option, Predicate} from 'effect'
 import type {Extent} from './bounds.ts'
 import {stageField} from './props.ts'
 
+import {besideArena} from '#rules/arenas.ts'
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
@@ -84,6 +85,11 @@ function elevation(country: Country, values: Float32Array, x: number, z: number,
 	const state = {crowns: Array.empty<number>(), foam: Array.empty<number>(), wet: false}
 	// A field spans two fine tiles. Keep grass out of the arch approach.
 	const field = step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
+	// The sparse, non-colliding crowns must respect the same sight lines as the solid trees.
+	const beside = besideArena(country.map, {
+		i: Math.floor(((x + (step * CELLS) / 2) * PITCH) / FIELD),
+		j: Math.floor(((z + (step * CELLS) / 2) * PITCH) / FIELD)
+	})
 	const decks = step === 1 ? Array.filter(field?.features ?? [], f => structureOf(f.solid).tread === 'deck') : []
 	forRange(0, GRID, k => {
 		const i = x + (k % 26) * step
@@ -148,6 +154,7 @@ function elevation(country: Country, values: Float32Array, x: number, z: number,
 			k * PLOT
 		)
 		Option.map(crownAt(values, k, i, j, country.map.seed), crown => {
+			if (Option.exists(beside, open => !open(u, v, 2.1))) return
 			for (const word of crown) state.crowns[state.crowns.length] = word
 		})
 	})
