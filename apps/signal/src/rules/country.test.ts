@@ -46,9 +46,9 @@ it('regenerates the same terrain, encounter homes and solid bounds after evictio
 	assert.deepEqual(shape(a), shape(b))
 	const count = {n: 0}
 	forRange(i, i + 24, k => {
-		a.watch(k * 40, j * 40, (fight, key) => {
+		a.watch(k * 40, j * 40, fight => {
 			count.n = Number.increment(count.n)
-			assert.deepEqual(b.fight(key), fight)
+			assert.deepEqual(b.fight(fight.key), fight)
 		})
 	})
 	assert.isAbove(count.n, 0)

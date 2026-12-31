@@ -40,6 +40,4 @@ export type EnemyTraits = BodyTraits & {
 	readonly life: number
 	readonly mind: (me: Fighter, table: Table, dice: Dice) => Mind
 	readonly role: typeof Role.Type
-	// Metres beyond its ground at which somebody wakes it.
-	readonly wakes: number
 }

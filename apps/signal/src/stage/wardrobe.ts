@@ -6,9 +6,8 @@ import type {Look} from '#figure/looks.ts'
 // The bodies of the enemies, sent for while whoever wears them is still out of sight.
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
-import {enemyAt} from '#rules/kinds.ts'
+import type {Encounter} from '#rules/encounter.ts'
 import type {KindName} from '#rules/kinds.ts'
-import type {Encounter} from '#rules/land.ts'
 
 function looksOf(name: KindName) {
 	const role = ROSTER[name]
@@ -31,7 +30,7 @@ export class Wardrobe<E> {
 	) {
 		this.load = load
 		this.onGone = onGone
-		this.local = Array.flatMap(encounters, fight => looksOf(enemyAt(fight.kind).name))
+		this.local = Array.flatMap(encounters, fight => Array.flatMap(fight.population, looksOf))
 	}
 
 	// What nobody has sent for yet, once. What did not come is asked for again in the next picture, three times in all.

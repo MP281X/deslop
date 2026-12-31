@@ -20,7 +20,7 @@ import {TornMind} from './torn-mind.ts'
 
 const WALKER = {glides: false, runs: false, stout: false}
 // One of many: another takes its place as soon as somebody new comes.
-const GUARD = {away: 0, leash: 12, role: 'guard', wakes: 2} as const
+const GUARD = {away: 0, leash: 12, role: 'guard'} as const
 // There is only ever one of it, and it stays away a while once it is beaten.
 const BOSS = {...GUARD, away: 180, role: 'boss'} as const
 

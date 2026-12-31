@@ -442,8 +442,7 @@ export class Lobby {
 	travel(slot: number, shrine: number) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || Option.isNone(seat.line)) return 'offline'
-		const site = Option.getOrUndefined(this.game.land.country)?.site(shrine)
-		if (site?.kind !== 'shrine' || !this.game.cleared(shrine)) return 'gone'
+		if (!this.game.cleared(shrine)) return 'gone'
 		if (!this.game.travel(slot, shrine)) return 'blocked'
 		seat.playedAt(this.clock)
 		this.flush()

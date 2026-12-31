@@ -1,25 +1,26 @@
 // The quarry and walker share the packed convex rims. Each bed is a
 // separate solid: undercuts stay open and each exposed cap takes a foot.
-import {Array, Number, Option, Predicate, Schema} from 'effect'
+import {Array, Number, Option, Predicate, Schema, Struct} from 'effect'
 
 import beds from './beds.json' with {type: 'json'}
-import type {Feature} from './country.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
+import {structureOf} from './structures.ts'
+import type {Feature} from './structures.ts'
 import {Vec} from './vector.ts'
-import type {Leg, Watershed} from './watershed.ts'
+import type {Watershed} from './watershed.ts'
 import {distanceToRoad, FIELD, PITCH, scatter} from './watershed.ts'
+import type {Free, Plot} from './wilds.ts'
 
-export const BEDS = Schema.Literals(['buttress', 'strata', 'cantilever', 'talus'])
-type Bed = typeof BEDS.Type
+const Bed = Schema.Literals(Struct.keys(beds))
 // tan(32°)
 const GRADE = 0.6248693519093275
 const NORMAL = new Vec(0, 1, 0)
 
-function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
+function stone(name: typeof Bed.Type, centre: Vec, half: Vec, front: Vec) {
 	const right = new Vec(front.z, 0, -front.x)
 	return new Solid({
 		axes: [right, NORMAL, front],
@@ -36,13 +37,7 @@ function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
 	})
 }
 
-export type Plot = {
-	readonly i: number
-	readonly j: number
-	readonly reserved: (x: number, z: number, r: number) => boolean
-	readonly roads: readonly Leg[]
-}
-export function escarpment(land: Watershed, plot: Plot) {
+export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 	const pieces = Array.empty<Feature>()
 	const cut = new Cut()
 	const from = new Vec()
@@ -77,7 +72,7 @@ export function escarpment(land: Watershed, plot: Plot) {
 					const dx = land.node(a - 2, b).bed - land.node(a + 2, b).bed
 					const dz = land.node(a, b - 2).bed - land.node(a, b + 2).bed
 					const rise = exactHypot(dx, dz)
-					if (rise < 3.2 * GRADE || plot.reserved(x, z, 1.1)) return Option.none()
+					if (rise < 3.2 * GRADE || !isFree(x, z, 1.1)) return Option.none()
 					const room = distanceToRoad(plot.roads, x, z) - 1.48
 					if (room < 1) return Option.none()
 					return Option.some({out: new Vec(dx / rise, 0, dz / rise), p, rise: rise * 1.5, room, x, z})
@@ -97,7 +92,14 @@ export function escarpment(land: Watershed, plot: Plot) {
 			0,
 			face.out.z * exactCos(angle) + face.out.x * exactSin(angle)
 		)
-		function layer(name: Bed, lo: number, hi: number, width: number, depth: number, shift: readonly [number, number]) {
+		function layer(
+			name: typeof Bed.Type,
+			lo: number,
+			hi: number,
+			width: number,
+			depth: number,
+			shift: readonly [number, number]
+		) {
 			const offset = shift[0] * smaller(1, face.room * 0.26)
 			const side = shift[1] * smaller(1, face.room * 0.26)
 			const u = face.x + offset * face.out.x + side * face.out.z
@@ -114,7 +116,7 @@ export function escarpment(land: Watershed, plot: Plot) {
 				half.z *= ratio
 			}
 			const solid = extent > 0 ? stone(name, centre, half, front) : rock
-			if (plot.reserved(u, v, solid.far)) return false
+			if (!isFree(u, v, solid.far)) return false
 			if (
 				Array.some(plot.roads, leg =>
 					cut.through(solid, from.put(leg.x, centre.y, leg.z), to.put(leg.x + leg.dx, centre.y, leg.z + leg.dz), 1.55)
@@ -165,7 +167,7 @@ export function cliffRing(land: Watershed, pieces: readonly Feature[], walls: re
 	const way = new Way()
 	const cut = new Cut()
 	return Array.findFirst(pieces, item => {
-		if (item.solid.name !== 'cantilever' || item.solid.half.z < 1.6) return Option.none<IronRing>()
+		if (structureOf(item.solid).hook !== 'lip' || item.solid.half.z < 1.6) return Option.none<IronRing>()
 		const out = item.solid.axes[2]
 		const to = new Vec().sum(item.solid.centre, out, 0.37 * item.solid.half.z)
 		to.y = item.solid.y1

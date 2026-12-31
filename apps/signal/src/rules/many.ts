@@ -10,6 +10,7 @@ import {Fighter} from './fighter.ts'
 import {Gate} from './gate.ts'
 import {ENEMY_KINDS, HERO_KIND, enemyAt, moveOf} from './kinds.ts'
 import type {Kind} from './kinds.ts'
+import {encounterAt} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
 import {Dice} from './mind.ts'
@@ -156,16 +157,14 @@ export class Many {
 	}
 
 	ground(slot: number) {
-		const key = this.grounds[slot] ?? -1
-		const country = Option.getOrUndefined(this.land.country)
-		return key >= 2 && Predicate.isNotUndefined(country) ? country.fight(key) : this.land.encounters[key]
+		return encounterAt(this.land, this.grounds[slot] ?? -1)
 	}
-	// A land without grounds is one ground.
+	// Where on its beat the guard of a settlement begins, below 0 for whoever has none.
 	private patrol(slot: number) {
-		const key = this.grounds[slot] ?? -1
-		if (key < 2) return -1
-		const seed = Option.getOrUndefined(this.land.country)?.site(key)?.seed
-		return Predicate.isUndefined(seed) ? -1 : (seed + (slot - FRIENDS) * 0.17) % 1
+		return Option.match(this.ground(slot)?.site ?? Option.none(), {
+			onNone: Function.constant(-1),
+			onSome: site => (site.seed + (slot - FRIENDS) * 0.17) % 1
+		})
 	}
 	private isWithin(foe: number, friend: Fighter) {
 		const ground = this.ground(foe)
