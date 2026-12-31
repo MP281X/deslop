@@ -6,6 +6,7 @@ import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {restrictedGlobals, restrictedImports} from '#restricted.ts'
 
+import {matches, textOf, within} from '#lib/node.ts'
 import {APP, rule} from '#lib/rule.ts'
 import {
 	appStyles,
@@ -43,6 +44,11 @@ const APP_UI_IMPORTS = {
 		}
 	]
 }
+
+// An RPC named for a change it makes, such as `notes.remove` or `ai-proxy.setKey`.
+const CHANGES = matches(
+	/^[a-z-]+\.(?:act|add|cancel|capture|clear|create|delete|dismiss|edit|end|expose|import|record|register|remove|rename|repair|restart|retry|revoke|run|save|send|set|stop|update|withdraw|write)(?:[A-Z]\w*)?$/u
+)
 
 export const LOCAL = {
 	'allow-zoom': rule([
@@ -169,6 +175,16 @@ export const LOCAL = {
 			selector: 'MemberExpression[object.name="Migrator"][property.name="make"]'
 		}
 	]),
+	'local-cause': rule([
+		{
+			// Where a client and its server share an error; one a client raises for itself never crosses.
+			files: /\/(?:contract|shared\/[a-z-]+)\.ts$/u,
+			message:
+				'Give an error that crosses an RPC its cause with LocalCause from @deslop/runtime/shared/cause: any other schema sends the server’s own diagnostics to the client.',
+			selector:
+				'Program:has(> ImportDeclaration[source.value="effect/rpc"]) CallExpression[callee.callee.object.name="Schema"][callee.callee.property.name="TaggedError"] > ObjectExpression > Property[key.name="cause"] > .value:not([name="LocalCause"])'
+		}
+	]),
 	'mcp-view-primitives': mcpViewPrimitives,
 	'mcp-view-region': mcpViewRegion,
 	'native-first': nativeFirst,
@@ -200,6 +216,14 @@ export const LOCAL = {
 			// A helper named for an empty or missing state, such as `unavailable(line)`, hides the word behind a parameter.
 			selector:
 				'CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"] Property[key.name="message"] > :matches(Identifier[name="NOT_FOUND"], CallExpression[callee.name=/^no(?:ne|Match)/u]), :matches(FunctionDeclaration[id.name=/^(?:unavailable|nothing|missing|empty)/iu], VariableDeclarator[id.name=/^(?:unavailable|nothing|missing|empty)/iu]) CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"]'
+		}
+	]),
+	'rpc-write': rule([
+		{
+			message:
+				'Ask for a change with shell.write: an answer lost on the way then reads as one that may have been made, where shell.ask calls it a failure and invites a second try.',
+			selector: 'CallExpression[callee.property.name="ask"][arguments.0.name=/Client$/u]',
+			when: (node, context) => Array.some(within(context, node), part => CHANGES(textOf(part)))
 		}
 	]),
 	'runtime-address': rule([

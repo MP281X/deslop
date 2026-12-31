@@ -1,0 +1,25 @@
+// file: apps/stash/src/notes/contract.ts
+import {Schema} from 'effect'
+import {Rpc} from 'effect/rpc'
+import {LocalCause} from '@deslop/runtime/shared/cause'
+
+export class NoteError extends Schema.TaggedError<NoteError>()('NoteError', {
+	cause: Schema.OptionFromOptional(Schema.Defect()), // reported
+	message: Schema.String
+}) {}
+export class RawError extends Schema.TaggedError<RawError>()('RawError', {cause: Schema.Unknown}) {} // reported
+export class LocalError extends Schema.TaggedError<LocalError>()('LocalError', {cause: LocalCause}) {}
+export class Row extends Schema.Class<Row>('Row')({cause: Schema.String}) {}
+export const read = Rpc.make('notes.read', {error: NoteError})
+// file: apps/stash/src/media/contract.ts
+import {Schema} from 'effect'
+
+export class MediaError extends Schema.TaggedError<MediaError>()('MediaError', {
+	cause: Schema.OptionFromOptional(Schema.Defect())
+}) {}
+// file: apps/signal/src/lobby/client.ts
+import {Schema} from 'effect'
+import {RpcClient} from 'effect/rpc'
+
+export class DecompressError extends Schema.TaggedError<DecompressError>()('DecompressError', {cause: Schema.Unknown}) {}
+export const client = RpcClient.make
