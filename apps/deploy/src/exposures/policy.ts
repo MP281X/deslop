@@ -140,11 +140,13 @@ export function sitesIn(config: string) {
 }
 
 // Whether two configurations say the same; Caddy writes its own in another order than it adapts one.
-export function sameConfig(a: string, b: string) {
-	return Option.exists(
-		Schema.decodeOption(Schema.fromJsonString(Schema.Tuple([Schema.Json, Schema.Json])))(`[${a},${b}]`),
-		both => Equal.equals(both[0], both[1])
-	)
+export function sameConfig(a: string) {
+	return (b: string) =>
+		a === b ||
+		Option.exists(
+			Schema.decodeOption(Schema.fromJsonString(Schema.Tuple([Schema.Json, Schema.Json])))(`[${a},${b}]`),
+			both => Equal.equals(both[0], both[1])
+		)
 }
 
 // Where a public app is served: its own name on the domain its Gateway answers on, or a domain of its own outside it; none for an app without a domain, on another Gateway than Deploy's, or claiming another name on the shared domain.
@@ -181,14 +183,23 @@ export type Seen = Answer & {
 	readonly main: Option.Option<ProcessId>
 }
 
-export function seenOf(
-	app: ExposeInput | Exposure,
-	answer: Answer,
-	read: {
-		readonly sockets: Option.Option.Value<ReturnType<typeof loopbackSockets>>
-		readonly units: ReturnType<typeof unitProperties>
-	}
-): Seen {
+// The listeners of this machine and what systemd says of the services of public apps.
+export type PortsRead = {
+	readonly sockets: Option.Option.Value<ReturnType<typeof loopbackSockets>>
+	readonly units: ReturnType<typeof unitProperties>
+}
+
+// The main process of an app's own service, none while it is stopped.
+export function mainOf(app: Pick<ExposeInput, 'name'>, read: PortsRead) {
+	return pipe(
+		read.units,
+		Array.findFirst(unit => unit['Id'] === unitOf(app)),
+		Option.flatMap(unit => Schema.decodeOption(ProcessIdFromString)(unit['MainPID'] ?? '')),
+		Option.filter(Number.isGreaterThan(0))
+	)
+}
+
+export function seenOf(app: ExposeInput | Exposure, answer: Answer, read: PortsRead): Seen {
 	return {
 		...answer,
 		listeners: pipe(
@@ -196,11 +207,7 @@ export function seenOf(
 			Array.filter(socket => socket.port === app.port),
 			Array.map(Struct.get('processes'))
 		),
-		main: pipe(
-			read.units,
-			Array.findFirst(unit => unit['Id'] === unitOf(app)),
-			Option.flatMap(unit => Schema.decodeOption(ProcessIdFromString)(unit['MainPID'] ?? ''))
-		)
+		main: mainOf(app, read)
 	}
 }
 
@@ -246,9 +253,11 @@ export function trouble(
 	})
 }
 
-// What is said of each app while its port cannot be read.
-export function unread(rows: readonly Exposure[], reason: string): Record<ExposureName, Trouble> {
-	return Record.fromIterableWith(rows, row => Tuple.make(row.name, {passes: true, reason}))
+// What is said of each app while nobody can tell who holds its port. The command that failed has its own span.
+export function unread(rows: readonly Exposure[]): Record<ExposureName, Trouble> {
+	return Record.fromIterableWith(rows, row =>
+		Tuple.make(row.name, {passes: true, reason: `Cannot tell who holds port ${row.port}`})
+	)
 }
 
 // The exposure this app may be saved as over what its port showed, or why none.

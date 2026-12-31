@@ -40,13 +40,12 @@ import {answered} from '@deslop/runtime/shared/spans'
 
 import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
+import {portHolders} from './holders.ts'
 import {migrations} from './migrations.ts'
-import {admit, sameConfig, seenOf, siteOf, sitesIn, trouble, unitOf, unread} from './policy.ts'
+import {admit, sameConfig, seenOf, siteOf, sitesIn, trouble, unread} from './policy.ts'
 
 import {HttpsExposure, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
-import {readSockets} from '#inventory/listeners.ts'
-import {unitProperties} from '#inventory/parse.ts'
 import {CADDY_UNIT} from '#inventory/shared.ts'
 import {commandRunner} from '#inventory/sources.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -128,10 +127,10 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const configFile = path.join(directory, 'Caddyfile')
 		const storage = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))
 
-		// What the last load put in Caddy: the file and what it says as Caddy's own configuration; none at the start or after a load that failed.
+		// What the last load put in Caddy: the file and the configuration Caddy ran from then on; none at the start or after a load that failed.
 		const loaded = yield* Ref.make(Option.none<{readonly config: string; readonly text: string}>())
-		// The apps Caddy serves, by its own word when it last gave it.
-		const served = yield* Ref.make<readonly Exposure[]>([])
+		// The apps Caddy serves, by its own word when it last gave it, in the text it gave.
+		const served = yield* Ref.make<{readonly sites: readonly Exposure[]; readonly text: string}>({sites: [], text: ''})
 		// The sites whose port something else holds, which no load publishes. Until the first look those are the saved apps Caddy's file leaves out, so a start of Deploy that cannot read the ports opens nothing.
 		const file = Option.getOrElse(yield* Effect.option(fs.readFileString(configFile)), Function.constant(''))
 		const closed = yield* Ref.make(
@@ -144,6 +143,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		)
 		const refused = yield* Ref.make(Option.none<string>())
 		const lock = yield* Semaphore.make(1)
+		const holders = yield* portHolders(command, fs)
 
 		// Neither follows a redirect, which attests to nothing local, nor is recorded.
 		function ask<A, E>(
@@ -165,7 +165,8 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				okText,
 				'10 seconds'
 			),
-			Effect.tap(config => Ref.set(served, sitesIn(config))),
+			// Between two changes it is the same text, whose every site is known.
+			Effect.tap(text => Ref.update(served, before => (before.text === text ? before : {sites: sitesIn(text), text}))),
 			Effect.option
 		)
 
@@ -212,16 +213,17 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			if (Array.isReadonlyArrayEmpty(rows) && Option.isNone(before) && !(yield* fs.exists(configFile))) return false
 			const moved = pipe(
 				Option.all({last: yield* Ref.get(loaded), now: before}),
-				Option.filter(both => both.last.text === text && sameConfig(both.now, both.last.config)),
+				Option.filter(both => both.last.text === text && sameConfig(both.last.config)(both.now)),
 				Option.isNone
 			)
 			if (moved) {
 				yield* Ref.set(loaded, Option.none())
 				const config = yield* load(text)
-				if (!Option.exists(yield* running, now => sameConfig(now, config))) {
+				const given = Option.filter(yield* running, sameConfig(config))
+				if (Option.isNone(given)) {
 					return yield* DeployError.make({message: 'Caddy runs something else than it was given'})
 				}
-				yield* Ref.set(loaded, Option.some({config, text}))
+				yield* Ref.set(loaded, Option.some({config: given.value, text}))
 			}
 			yield* Ref.set(refused, Option.none())
 			return moved
@@ -254,16 +256,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					),
 				{concurrency: 8}
 			)
-			const read = yield* Effect.all(
-				{
-					sockets: readSockets(command, '10 seconds'),
-					units: Effect.map(
-						command('systemctl', ['--user', 'show', '--property=Id,MainPID', ...Array.map(apps, unitOf)]),
-						unitProperties
-					)
-				},
-				{concurrency: 'unbounded'}
-			)
+			const read = yield* holders(apps)
 			return Array.zipWith(apps, answers, (app, answer) => seenOf(app, answer, read))
 		})
 
@@ -288,6 +281,8 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		// Since when each app is not served as saved, and why, once that is worth telling.
 		const since = yield* Ref.make<Record<ExposureName, bigint>>({})
 		const problems = yield* Ref.make<Record<ExposureName, string>>({})
+		// Whether the last round found an app that is not served as saved.
+		const troubled = yield* Ref.make(false)
 
 		const reconcile = Effect.gen(function* () {
 			const rows = yield* saved
@@ -303,7 +298,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				)
 			}
 			// Unread, a port says nothing new: what was open stays open and what was closed stays closed.
-			const found = Result.getOrElse(judged, cause => unread(rows, cause.message))
+			const found = Result.getOrElse(judged, () => unread(rows))
 			const applied = yield* Effect.exit(apply)
 			const now = yield* Clock.monotonicTimeNanos
 			const earlier = yield* Ref.get(since)
@@ -319,18 +314,21 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			)
 			const news = !Record.makeEquivalence(String.Equivalence)(yield* Ref.getAndSet(problems, told), told)
 			if (news && !Record.isEmptyRecord(told)) yield* Effect.logWarning('Owned exposures are not as saved', told)
-			if (!Record.isEmptyRecord(lasting)) {
-				// Fails on every round for as long as it lasts, so Scope shows it red and alerts.
-				yield* pipe(
-					Record.intersection(told, lasting, Function.identity),
-					Record.collect((name, reason) => `${name}: ${reason}`),
-					Array.join('. '),
-					message => DeployError.make({message}),
-					Effect.withSpan('Exposures.lasting'),
-					Effect.ignore({log: 'Debug', message: 'An exposure is still not as saved'})
-				)
-			}
-			return (yield* applied) || news
+			// Fails on every round for as long as something lasts, so Scope shows it red and alerts, and passes on every other, so Scope sees it end.
+			yield* pipe(
+				Record.intersection(told, lasting, Function.identity),
+				Record.collect((name, reason) => `${name}: ${reason}`),
+				Array.match({
+					onEmpty: () => Effect.void,
+					onNonEmpty: reasons => Effect.fail(DeployError.make({message: Array.join(reasons, '. ')}))
+				}),
+				Effect.withSpan('Exposures.lasting'),
+				Effect.ignore({log: 'Debug', message: 'An exposure is still not as saved'})
+			)
+			// Scope hears of a round that changed something: the first in which all is well again is one, also after a removal.
+			const well = Record.isEmptyRecord(found)
+			const healed = (yield* Ref.getAndSet(troubled, !well)) && well
+			return (yield* applied) || news || healed
 		})
 		yield* everySoOften(
 			'Exposures.reconcile',
@@ -365,7 +363,10 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				yield* Effect.annotateCurrentSpan({exposure: name})
 				const removed = yield* sql`DELETE FROM ${sql(Exposure.table)} WHERE name = ${name} RETURNING name`
 				// One that Caddy has not let go of yet is asked for again.
-				if (Array.isReadonlyArrayEmpty(removed) && !Array.some(yield* Ref.get(served), row => row.name === name)) {
+				if (
+					Array.isReadonlyArrayEmpty(removed) &&
+					!Array.some((yield* Ref.get(served)).sites, row => row.name === name)
+				) {
 					return yield* answered(DeployError.make({message: 'Deploy does not own this exposure'}))
 				}
 				yield* Ref.update(problems, Record.remove(name))
@@ -379,7 +380,12 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			}, asDeployError),
 			items: Effect.map(
 				Effect.all(
-					{refused: Ref.get(refused), rows: saved, served: Ref.get(served), why: Ref.get(problems)},
+					{
+						refused: Ref.get(refused),
+						rows: saved,
+						served: Effect.map(Ref.get(served), Struct.get('sites')),
+						why: Ref.get(problems)
+					},
 					{concurrency: 1}
 				),
 				read => itemsOf(read.rows, read)

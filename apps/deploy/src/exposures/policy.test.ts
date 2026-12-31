@@ -19,7 +19,7 @@ function line(address: string, ...pids: readonly number[]) {
 		Array.map(pid => `("node",pid=${pid},fd=21)`),
 		Array.join(',')
 	)
-	return `tcp LISTEN 0 511 ${address}:5108 0.0.0.0:* ${String.isEmpty(holders) ? '' : `users:(${holders})`}`
+	return `0 511 ${address}:5108 0.0.0.0:* ${String.isEmpty(holders) ? '' : `users:(${holders})`}`
 }
 
 function runtime(name: string, domain = Option.some('example.com'), hostname = Option.none<string>()) {
