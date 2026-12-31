@@ -52,8 +52,7 @@ export class Absences {
 
 	keep(tape: Tape) {
 		for (const row of this.rows) {
-			row.key = tape.num(row.key)
-			row.until = tape.num(row.until)
+			tape.keep(row, 'key', 'until')
 		}
 	}
 }

@@ -62,28 +62,8 @@ const PLAIN = ['dodge', 'plan', 'raise', 'turn', 'unplan']
 
 export const FRAME = 2
 
-export type WireEvent = {
-	readonly dx: number
-	readonly dy: number
-	readonly dz: number
-	readonly full: boolean
-	readonly harm: number
-	readonly move: number
-	readonly ms: number
-	readonly n: string
-	readonly power: number
-	readonly soft: boolean
-	readonly source: number
-	readonly t: number
-	readonly target: number
-	readonly thing: string
-	readonly tick: number
-	// Of an announced blow, instead of a place, the step it starts in and how fast it goes.
-	readonly x: number
-	readonly y: number
-	readonly yaw: number
-	readonly z: number
-}
+// Of an announced blow `x` and `z` are no place, but the step it starts in and how fast it goes.
+export type WireEvent = Readonly<ReturnType<typeof readEvent>>
 
 function kindOf(name: string) {
 	return Array.findFirstIndex(KINDS, kind => kind === name)
@@ -246,21 +226,7 @@ function readEvent(reader: Reader) {
 	const ms = extra ? reader.f32() : 0
 	const timedPower = extra ? reader.f32() : 1
 	const yaw = extra ? reader.f32() : 0
-	return {
-		...readContact(reader, n, timedPower),
-		full,
-		harm,
-		move,
-		ms,
-		n,
-		source,
-		t,
-		target,
-		tick,
-		x,
-		yaw,
-		z
-	} satisfies WireEvent
+	return {...readContact(reader, n, timedPower), full, harm, move, ms, n, source, t, target, tick, x, yaw, z}
 }
 
 // The step it was told of.

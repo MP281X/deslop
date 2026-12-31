@@ -10,6 +10,7 @@ import {Vec} from './vector.ts'
 
 // First ring index after the fixed landmark slots.
 export const FIELD_RINGS = 32
+// How far every body's middle stays from a wall, whatever its size.
 export const BODY_RADIUS = 0.34
 export const STEP_HEIGHT = 0.35
 

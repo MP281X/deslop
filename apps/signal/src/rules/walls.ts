@@ -2,23 +2,23 @@
 import {Array, Number, pipe} from 'effect'
 
 import type {Body} from './body.ts'
-import {exactCos, exactSin} from './exact.ts'
+import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import type {Tape} from './tape.ts'
+import {Faces} from './terrain.ts'
 import {Vec} from './vector.ts'
 
 // Along the step of a blow.
 const OVERHEAD = [-0.4, 0.1, 0.6, 1.1, 1.6] as const
-const DASHES = Array.scan(Array.range(1, 59), 0.1, sum => sum + 0.1)
+// How far from him the things next to him are all there is.
+const CLOSE = 2.2
 
-export const STEP = 0.45
-// How far every body's middle stays from a wall, whatever its size.
-export const WIDE = 0.34
-// Sums of a tenth, as a walk along them adds them up.
-export const TENTHS = Array.scan(Array.range(1, 21), 0.1, sum => sum + 0.1)
+// Sums of a tenth, as a walk along them adds them up: as far as his walls are known.
+export const TENTHS = Array.scan(Array.range(1, 89), 0.1, sum => sum + 0.1)
 
 export type Rise = {readonly highest: number; readonly lowest: number}
 
@@ -33,7 +33,7 @@ export class Walls {
 	private readonly land: Land
 	private level = 0
 	private readonly spare = new Way()
-	private tight: readonly {readonly x: number; readonly z: number}[] = []
+	private readonly faces = new Faces()
 	private walls: readonly Solid[] = []
 	// Where the land was asked for its walls, where `close` was taken from them, and which they were then: on a rope that
 	// is a while ago.
@@ -47,8 +47,9 @@ export class Walls {
 		this.land = land
 	}
 
-	protected apartFrom(solid: Solid, margin: number) {
-		return !solid.beside(this.body.place.x, this.body.place.z, margin)
+	// Too far from it to touch it, or over it.
+	protected clearOf(solid: Solid, alt: number) {
+		return !solid.beside(this.body.place.x, this.body.place.z, 0.4) || this.over(solid, alt)
 	}
 
 	// Part of the slope he is on, low enough to step on, or passed over in the air. The slope is taken at the nearest
@@ -56,12 +57,12 @@ export class Walls {
 	over(solid: Solid, alt: number) {
 		const y = this.body.place.y + alt
 		// A foot in the air cannot step the last half metre up onto a thin rail.
-		const step = alt > 0 && solid.name === 'rail' ? 0 : STEP
+		const step = alt > 0 && solid.name === 'rail' ? 0 : this.body.feel.ground.step
 		if (y > solid.y1 - step - 0.01 || y + 1.75 < solid.y0) return true
 		if (alt > 0 || solid.y1 > y + 1.4) return false
 		const way = solid.away(this.body.place.x, this.body.place.z, this.spare)
 		const up = -(way.x * this.body.ground.rail.x + way.z * this.body.ground.rail.z) * smaller(larger(0, way.d), 0.7)
-		return this.body.place.y + this.body.ground.ride + up > solid.y1 - STEP
+		return this.body.place.y + this.body.ground.ride + up > solid.y1 - this.body.feel.ground.step
 	}
 
 	private gather(x: number, z: number) {
@@ -109,10 +110,10 @@ export class Walls {
 		const x = exactSin(angle)
 		const z = exactCos(angle)
 		const walls = Array.filter(this.walls, solid => !this.over(solid, this.body.alt))
-		for (const by of DASHES) {
+		for (const by of TENTHS) {
 			if (by >= far) return far
 			this.place.put(this.body.place.x + x * by, 0, this.body.place.z + z * by)
-			if (Array.some(walls, solid => solid.away(this.place.x, this.place.z, this.out).d < WIDE)) return by - 0.1
+			if (Array.some(walls, solid => solid.away(this.place.x, this.place.z, this.out).d < BODY_RADIUS)) return by - 0.1
 		}
 		return far
 	}
@@ -151,7 +152,8 @@ export class Walls {
 			const into = -(way.x * x + way.z * z)
 			if (into < 0.6) return lip
 			// Start far enough ahead to clear the vertical face before it can cancel momentum.
-			const lead = (Math.sqrt(2 * gravity * (up + 0.06)) - Math.sqrt(2 * gravity * (STEP + 0.06))) / gravity
+			const lead =
+				(Math.sqrt(2 * gravity * (up + 0.06)) - Math.sqrt(2 * gravity * (this.body.feel.ground.step + 0.06))) / gravity
 			const distance = way.d / into
 			if (distance >= lip.distance || way.d > 0.46 + height.speed * lead * into) return lip
 			const at: Vec = this.body.place
@@ -164,7 +166,7 @@ export class Walls {
 		return Array.reduce(this.beside, 0, (up, solid) => {
 			const high = solid.y1 - feetY
 			if (!solid.stand || high !== clamp(high, larger(up, height.lowest), height.highest)) return up
-			if (this.apartFrom(solid, 0.58)) return up
+			if (!solid.beside(this.body.place.x, this.body.place.z, 0.58)) return up
 			const way = solid.away(this.body.place.x, this.body.place.z, this.out)
 			return way.d < 0.52 && way.x * x + way.z * z < -0.55 ? high : up
 		})
@@ -172,17 +174,14 @@ export class Walls {
 
 	// Wide enough to stand in, at a height: nothing nearer than a body, nor two things nearly that near on opposite sides.
 	roomy(x: number, z: number, alt: number, tight = 0) {
-		const radius = WIDE - tight
+		const radius = BODY_RADIUS - tight
 		const margin = radius + 0.07
-		this.tight = []
-		return Array.every(this.beside, solid => {
-			if (!solid.beside(x, z, margin) || solid.y0 > this.body.place.y + alt + 1.2 || this.over(solid, alt)) return true
+		this.faces.clear()
+		const at: Vec = this.body.place
+		return Array.every(exactHypot(x - at.x, z - at.z) > CLOSE ? this.walls : this.beside, solid => {
+			if (!solid.beside(x, z, margin) || solid.y0 > at.y + alt + 1.2 || this.over(solid, alt)) return true
 			const way = solid.away(x, z, this.out)
-			if (way.d < radius - 0.03) return false
-			if (way.d >= margin) return true
-			if (Array.some(this.tight, other => other.x * way.x + other.z * way.z < -0.7)) return false
-			this.tight = [...this.tight, {x: way.x, z: way.z}]
-			return true
+			return way.d >= margin || (way.d >= radius - 0.03 && this.faces.fits(way))
 		})
 	}
 
@@ -190,18 +189,18 @@ export class Walls {
 	// it first.
 	room(from: Vec, x: number, z: number, far: number) {
 		const tight = Array.reduce(this.beside, 0, (most, solid) =>
-			this.apartFrom(solid, 0.4) || this.over(solid, 0)
-				? most
-				: larger(most, WIDE - 0.02 - solid.away(from.x, from.z, this.out).d)
+			this.clearOf(solid, 0) ? most : larger(most, BODY_RADIUS - 0.02 - solid.away(from.x, from.z, this.out).d)
 		)
 		this.level = this.body.place.y
 		for (const d of TENTHS) {
 			if (d > far + 0.01) return far
 			const ax = from.x + x * d
 			const az = from.z + z * d
-			if (!this.roomy(ax, az, 0, d < 0.5 ? smaller(tight, 0.2) : 0)) return d - 0.1
+			const alt = d > CLOSE ? this.level - this.body.place.y : 0
 			const floor = this.body.ground.height(ax, az, this.level)
-			if (!(Math.abs(floor - this.level) < 0.5)) return d - 0.1
+			if (!(Math.abs(floor - this.level) < 0.5) || !this.roomy(ax, az, alt, d < 0.5 ? smaller(tight, 0.2) : 0)) {
+				return d - 0.1
+			}
 			this.level = floor
 		}
 		return far
@@ -209,18 +208,13 @@ export class Walls {
 
 	// What he remembers of where he last looked round is kept as places: the same lists are found there again.
 	keep(tape: Tape) {
-		const [seenX, seenZ, askedX, askedZ, listedX, listedZ] = [
-			tape.num(this.seen.x),
-			tape.num(this.seen.z),
-			tape.num(this.asked.x),
-			tape.num(this.asked.z),
-			tape.num(this.listed.x),
-			tape.num(this.listed.z)
-		]
-		const stale = tape.flag({on: this.stale})
+		const was = {askedX: this.asked.x, askedZ: this.asked.z, listedX: this.listed.x, listedZ: this.listed.z}
+		const now = {seenX: this.seen.x, seenZ: this.seen.z, stale: this.stale}
+		tape.keep(now, 'seenX', 'seenZ', 'stale')
+		tape.keep(was, 'askedX', 'askedZ', 'listedX', 'listedZ')
 		if (!tape.loads) return
-		this.gather(listedX, listedZ)
-		this.near(askedX, askedZ)
-		if (stale) this.gather(seenX, seenZ)
+		this.gather(was.listedX, was.listedZ)
+		this.near(was.askedX, was.askedZ)
+		if (now.stale) this.gather(now.seenX, now.seenZ)
 	}
 }

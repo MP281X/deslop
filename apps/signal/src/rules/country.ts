@@ -15,19 +15,22 @@ import {Cut} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
 import type {Site} from './watershed.ts'
-import {basin, distanceToRoad, DISTRICT, FIELD, fieldAt, scatter, Watershed, WORLD_SEED} from './watershed.ts'
+import {
+	basin,
+	distanceToRoad,
+	DISTRICT,
+	FIELD,
+	fieldAt,
+	scatter,
+	Shelf,
+	squares,
+	Watershed,
+	WORLD_SEED
+} from './watershed.ts'
 
-const AROUND = [
-	[-1, -1],
-	[-1, 0],
-	[-1, 1],
-	[0, -1],
-	[0, 0],
-	[0, 1],
-	[1, -1],
-	[1, 0],
-	[1, 1]
-] as const
+// Fields hold all their solids: more of them at once is too much for a phone.
+const HELD = 1024
+const AROUND = Array.cartesian([-1, 0, 1], [-1, 0, 1])
 
 function residue(i: number) {
 	return ((i % 8) + 8) % 8
@@ -38,51 +41,35 @@ function addressedCell(value: number, index: number) {
 	return low + residue(index - low)
 }
 
-// Where a field is kept. Another one may lie there: whoever reads checks whose it is.
-function shelf(i: number, j: number) {
-	return ((Math.imul(i, 37) + j) % 1024) + 1024
-}
-
 export class Country {
 	readonly map: Watershed
-	private readonly fields = Array.allocate<Field>(2048)
-	private readonly pages = Array.allocate<Page>(2048)
+	private readonly fields = new Shelf<Field>((i, j) => planField(this.map, i, j), HELD)
+	// Nothing reaches further than into the next field.
+	private readonly pages = new Shelf<Page>(
+		(i, j) =>
+			new Page(
+				{i, j},
+				Array.flatMap(AROUND, pair => {
+					const next = this.field(i + pair[0], j + pair[1])
+					return Array.map(next.walls, solid => ({i: next.i, j: next.j, solid}))
+				})
+			),
+		HELD
+	)
 
 	constructor(shore: (x: number, z: number) => number, seed = WORLD_SEED) {
 		this.map = new Watershed(seed, shore, HIGHLANDS)
 	}
 
 	field(i: number, j: number) {
-		const at = shelf(i, j)
-		const known = this.fields[at]
-		if (known?.i === i && known.j === j) return known
-		const fresh = planField(this.map, i, j)
-		this.fields[at] = fresh
-		return fresh
-	}
-
-	// Nothing reaches further than into the next field.
-	private page(i: number, j: number) {
-		const at = shelf(i, j)
-		const known = this.pages[at]
-		if (known?.i === i && known.j === j) return known
-		const around = Array.flatMap(AROUND, pair => {
-			const next = this.field(i + pair[0], j + pair[1])
-			return Array.map(next.walls, solid => ({i: next.i, j: next.j, solid}))
-		})
-		const fresh = new Page({i, j}, around)
-		this.pages[at] = fresh
-		return fresh
+		return this.fields.of(i, j)
 	}
 
 	private missing(shelves: typeof this.fields | typeof this.pages, i: number, j: number) {
 		return pipe(
 			AROUND,
 			Array.map(to => ({i: i + to[0], j: j + to[1]})),
-			Array.findFirst(at => {
-				const one = shelves[shelf(at.i, at.j)]
-				return one?.i !== at.i || one.j !== at.j
-			})
+			Array.findFirst(at => !shelves.has(at.i, at.j))
 		)
 	}
 
@@ -91,7 +78,7 @@ export class Country {
 	scout(x: number, z: number) {
 		Option.map(this.missing(this.pages, Math.floor(x / FIELD), Math.floor(z / FIELD)), at =>
 			Option.match(this.missing(this.fields, at.i, at.j), {
-				onNone: () => this.page(at.i, at.j),
+				onNone: () => this.pages.of(at.i, at.j),
 				onSome: next => this.field(next.i, next.j)
 			})
 		)
@@ -101,12 +88,10 @@ export class Country {
 	// discovery order) keep the target stable across a border and replay.
 	// Within rope range only one of each 8x8 residue can ever be seen.
 	ringsNear(x: number, z: number) {
-		return Array.flatMap(Array.range(Math.floor((x - RING_SEARCH) / FIELD), Math.floor((x + RING_SEARCH) / FIELD)), i =>
-			Array.flatMap(Array.range(Math.floor((z - RING_SEARCH) / FIELD), Math.floor((z + RING_SEARCH) / FIELD)), j => {
-				const slot = residue(i) * 8 + residue(j)
-				return Array.map(this.field(i, j).holds, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
-			})
-		)
+		return Array.flatMap(squares({x, z}, RING_SEARCH, FIELD), at => {
+			const slot = residue(at[0]) * 8 + residue(at[1])
+			return Array.map(this.field(at[0], at[1]).holds, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
+		})
 	}
 	// Resolve a wire address without enumerating every candidate again.
 	hold(x: number, z: number, nth: number) {
@@ -115,25 +100,18 @@ export class Country {
 	}
 
 	watch(x: number, z: number, see: (fight: Encounter) => void) {
-		const j = Math.floor((z - 32) / FIELD)
-		forRange(Math.floor((x - 32) / FIELD), Number.increment(Math.floor((x + 32) / FIELD)), a => {
-			forRange(j, Number.increment(Math.floor((z + 32) / FIELD)), b => {
-				Option.map(this.field(a, b).fight, see)
-			})
-		})
+		for (const at of squares({x, z}, 32, FIELD)) Option.map(this.field(at[0], at[1]).fight, see)
 	}
 	site(key: number) {
 		const at = fieldAt(key)
-		const site = this.map.district(Math.floor((at.i * FIELD) / DISTRICT), Math.floor((at.j * FIELD) / DISTRICT))
+		const site = this.map.districts.of(Math.floor((at.i * FIELD) / DISTRICT), Math.floor((at.j * FIELD) / DISTRICT))
 		return site?.key === key ? site : undefined
 	}
 	nearby(x: number, z: number, r: number, visit: (site: Site) => void) {
-		forRange(Math.floor((x - r) / DISTRICT), Number.increment(Math.floor((x + r) / DISTRICT)), i => {
-			forRange(Math.floor((z - r) / DISTRICT), Number.increment(Math.floor((z + r) / DISTRICT)), j => {
-				const site = this.map.district(i, j)
-				if (Predicate.isNotUndefined(site) && exactHypot(site.x - x, site.z - z) <= r) visit(site)
-			})
-		})
+		for (const at of squares({x, z}, r, DISTRICT)) {
+			const site = this.map.districts.of(at[0], at[1])
+			if (Predicate.isNotUndefined(site) && exactHypot(site.x - x, site.z - z) <= r) visit(site)
+		}
 	}
 	fight(key: number) {
 		const at = fieldAt(key)
@@ -142,12 +120,9 @@ export class Country {
 	private foreground(from: Vec, to: Vec, distance: number) {
 		const cut = new Cut()
 		const end = new Vec().between(from, to, (distance - 12) / distance)
-		const mx = (from.x + end.x) / 2
-		const mz = (from.z + end.z) / 2
-		return Array.some(Array.range(Math.floor((mx - 28) / FIELD), Math.floor((mx + 28) / FIELD)), i =>
-			Array.some(Array.range(Math.floor((mz - 28) / FIELD), Math.floor((mz + 28) / FIELD)), j =>
-				Array.some(this.field(i, j).walls, wall => cut.through(wall, from, end, 0.35))
-			)
+		const middle = {x: (from.x + end.x) / 2, z: (from.z + end.z) / 2}
+		return Array.some(squares(middle, 28, FIELD), at =>
+			Array.some(this.field(at[0], at[1]).walls, wall => cut.through(wall, from, end, 0.35))
 		)
 	}
 	start(random: number, accept: (at: SpawnPoint) => boolean) {
@@ -159,7 +134,7 @@ export class Country {
 			const span = k < 64 ? 13 : 64
 			const i = Math.floor(scatter(random, k, 17) * 2 * span) - span
 			const j = Math.floor(scatter(random, k, 23) * 2 * span) - span
-			const site = this.map.district(i, j)
+			const site = this.map.districts.of(i, j)
 			if (Predicate.isUndefined(site)) return Option.none()
 			return Array.findFirst(Array.range(0, 31), n => {
 				const angle = n * 2.39996323 + site.seed * 6
@@ -199,11 +174,11 @@ export class Country {
 			guests[guests.length] = solid
 		}
 		if (r <= CLOSE) {
-			this.page(Math.floor(x / FIELD), Math.floor(z / FIELD)).closeTo(span, own, guest)
+			this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).closeTo(span, own, guest)
 		} else {
 			forRange(span.i0, Number.increment(span.i1), i => {
 				forRange(span.j0, Number.increment(span.j1), j => {
-					this.page(i, j).within(span, own, guest)
+					this.pages.of(i, j).within(span, own, guest)
 				})
 			})
 		}
@@ -227,15 +202,15 @@ export class Country {
 				const base = map.read(x, z, 'bed')
 				const ceiling = y + STEP_HEIGHT
 				if (base > ceiling) return Infinity
-				return this.page(Math.floor(x / FIELD), Math.floor(z / FIELD)).floor(x, z, base, ceiling)
+				return this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).floor(x, z, base, ceiling)
 			},
 			ground,
 			near: (x, z, r) => this.near(x, z, r, larger(Math.abs(x), Math.abs(z)) < r + 26 ? lagoon.near(x, z, r) : []),
 			roof: (x, z, y) =>
-				basin(x, z) ? lagoon.roof(x, z, y) : this.page(Math.floor(x / FIELD), Math.floor(z / FIELD)).roof(x, z, y),
+				basin(x, z) ? lagoon.roof(x, z, y) : this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).roof(x, z, y),
 			surface: (x, z, y) => {
 				if (basin(x, z) || y > ground(x, z) + 0.07) return 'stone'
-				if (distanceToRoad(map.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z) < 1.25) return 'stone'
+				if (distanceToRoad(map.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z) < 1.25) return 'stone'
 				return y - map.read(x, z, 'water') < 0.7 ? 'sand' : 'earth'
 			},
 			water: (x, z) => (basin(x, z) ? 0 : map.read(x, z, 'water'))

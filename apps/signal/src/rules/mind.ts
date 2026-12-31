@@ -6,6 +6,7 @@ import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, isFiniteNumber, larger, smaller, wrap} from './math.ts'
+import type {Flat} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
@@ -72,7 +73,7 @@ class Detour {
 		return this.stuck > 0.2
 	}
 
-	private meet(wall: {readonly x: number; readonly z: number}, aside: number) {
+	private meet(wall: Flat, aside: number) {
 		if (this.left <= 0) {
 			this.side = aside < 0 ? -1 : 1
 		} else if (this.stuck > 0.25) {
@@ -261,9 +262,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 
 	// So fast towards him, and aside.
 	protected heads(on: number, aside = 0) {
-		const s = exactSin(this.to)
-		const c = exactCos(this.to)
-		this.me.want.put(s * on + c * aside, 0, c * on - s * aside)
+		this.me.local(this.me.want, aside, on, this.to)
 	}
 
 	// The same, round what stands in the way.
@@ -400,7 +399,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 		const event = this.table.chronicle.say('plan', this.me, {move})
 		event.start = start
 		event.rate = rate
-		this.me.forget()
+		this.me.evaded.clear()
 	}
 
 	protected cancel() {

@@ -1,7 +1,7 @@
 // Choose before the fight step; turn towards the two poses actually shown after it.
 import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 import {bearing} from './framing.ts'
 import type {Framing} from './framing.ts'
 import type {Player} from './hands.ts'
@@ -10,7 +10,7 @@ import type {Framed} from './subject.ts'
 import {share} from './swing.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, larger, smooth} from '#rules/math.ts'
+import {RAD, clamp, larger, smooth} from '#rules/math.ts'
 import {ACTORS, FRIENDS} from '#rules/wire.ts'
 
 const SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))

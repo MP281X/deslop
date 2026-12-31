@@ -15,7 +15,7 @@ import type {Handling} from './handling.ts'
 import type {Hook} from './hook.ts'
 import {wordOf} from './kinds.ts'
 import type {Kind} from './kinds.ts'
-import type {Land, SurfaceKind} from './land.ts'
+import type {Land, SpawnPoint, SurfaceKind} from './land.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Rig} from './skeleton.ts'
@@ -58,13 +58,7 @@ export class Noise {
 	}
 }
 
-export type Start = {
-	readonly seed: number
-	readonly x: number
-	readonly y: number
-	readonly yaw: number
-	readonly z: number
-}
+export type Start = SpawnPoint & {readonly seed: number}
 
 export abstract class Body {
 	// How far its feet are above the floor, and how fast that grows.
@@ -161,7 +155,7 @@ export abstract class Body {
 
 	backs = false
 	private readonly from = new Vec()
-	private readonly goal = new Vec()
+	readonly goal = new Vec()
 	heed = 0
 	leadSpeed = 0
 	pull = 0
@@ -241,10 +235,18 @@ export abstract class Body {
 		return this.rear
 	}
 
-	local(out: Vec, x: number, z: number) {
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
+	// So far to his left and ahead of him, in the world.
+	local(out: Vec, x: number, z: number, yaw = this.yaw) {
+		const s = exactSin(yaw)
+		const c = exactCos(yaw)
 		return out.put(x * c + z * s, 0, z * c - x * s)
+	}
+
+	// The other way round: how far to his left and ahead of him a way in the world goes.
+	seen(out: Vec, x: number, z: number, yaw = this.yaw) {
+		const s = exactSin(yaw)
+		const c = exactCos(yaw)
+		return out.put(x * c - z * s, 0, x * s + z * c)
 	}
 
 	// What it does that others hear or see.
@@ -297,7 +299,7 @@ export abstract class Body {
 		this.blade.spin.add(this.turnedPlace.cross(up, back).unit(), touch.blade * share)
 		this.blade.gripSpeed.add(back, touch.hand * share)
 		this.bearing.lookSpeed.y += touch.head * share
-		this.bearing.kicks.head.y += touch.head * share
+		this.bearing.jolts.head.speed.y += touch.head * share
 		this.gust = share
 	}
 
@@ -336,25 +338,22 @@ export abstract class Body {
 	thrust(dir: Vec, power: number, side: number, height: number) {
 		this.velocity.add(dir, power)
 		const feel: Handling['hitPush'] = this.feel.hitPush
-		const chest: Vec = this.bearing.kicks.chest
-		const head: Vec = this.bearing.kicks.head
-		const hips: Vec = this.bearing.kicks.hips
-		const place: Vec = this.bearing.kicks.place
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
-		const x = dir.x * c - dir.z * s
-		const z = dir.x * s + dir.z * c
-		place.x += x * power * feel.place
-		place.z += z * power * feel.place
+		const chest: Vec = this.bearing.jolts.chest.speed
+		const head: Vec = this.bearing.jolts.head.speed
+		const hips: Vec = this.bearing.jolts.hips.speed
+		const place: Vec = this.bearing.jolts.place.speed
+		const way = this.seen(this.from, dir.x, dir.z)
+		place.x += way.x * power * feel.place
+		place.z += way.z * power * feel.place
 		place.y -= power * feel.sinks
-		hips.y += z * power * feel.hips
-		hips.z -= x * power * feel.hips
+		hips.y += way.z * power * feel.hips
+		hips.z -= way.x * power * feel.hips
 		hips.x += side * power * feel.hipsTurn
-		chest.y += z * power * feel.chestNod * larger(0.2, height)
-		chest.z -= x * power * feel.chest
+		chest.y += way.z * power * feel.chestNod * larger(0.2, height)
+		chest.z -= way.x * power * feel.chest
 		chest.x += side * power * feel.chestTurn
-		head.y -= z * power * feel.headNod
-		head.z += x * power * feel.head
+		head.y -= way.z * power * feel.headNod
+		head.z += way.x * power * feel.head
 		head.x += side * power * feel.headTurn
 		this.blade.spin.y += side * power * feel.bladeTurn
 		this.blade.spin.x += dir.z * power * feel.blade
@@ -376,7 +375,7 @@ export abstract class Body {
 		this.blade.remember()
 		this.time += dt
 		this.sense(dt)
-		if (this.hook.dragged) {
+		if (this.hook.limp) {
 			this.hook.drag(dt)
 			return
 		}
@@ -633,8 +632,7 @@ export abstract class Body {
 		if (lunge.flat) {
 			this.velocity.x = this.goal.x
 			this.velocity.z = this.goal.z
-			this.gain.x = 0
-			this.gain.z = 0
+			this.gain.put(0, 0, 0)
 		} else if (act.def.snap) {
 			this.gain.x = clamp((this.goal.x - this.velocity.x) / dt, -most, most)
 			this.gain.z = clamp((this.goal.z - this.velocity.z) / dt, -most, most)
@@ -651,8 +649,7 @@ export abstract class Body {
 		const share = exactHypot(this.contact.way.x, this.contact.way.z) > 0.3 ? 1 : 0
 		this.velocity.x = this.contact.way.x * share
 		this.velocity.z = this.contact.way.z * share
-		this.gain.x = 0
-		this.gain.z = 0
+		this.gain.put(0, 0, 0)
 		this.tell('dashend', this.place, 1)
 	}
 
@@ -939,9 +936,7 @@ export abstract class Body {
 		tape.keep(this, 'rooted', 'same', 'slack', 'slowness', 'spin', 'swayX', 'swayZ', 'time', 'leaps', 'ledge')
 		tape.keep(this, 'lost', 'low', 'turned', 'twist', 'twistSpeed', 'vy', 'whirl', 'yaw', 'yawSpeed', 'backs')
 		tape.keep(this, 'guarding', 'dead', 'faces', 'first', 'ready', 'rollBuffered', 'sees', 'toeCaught')
-		for (const vec of [this.apart, this.felt, this.gain, this.goal, this.place, this.velocity, this.want]) {
-			vec.keep(tape)
-		}
+		tape.keep(this, 'apart', 'felt', 'gain', 'goal', 'place', 'velocity', 'want')
 		tape.keep(this, 'rig', 'ground', 'contact', 'feet', 'bearing', 'blade')
 		if (tape.loads) this.sampleEnv()
 	}

@@ -6,27 +6,16 @@ import type {Body} from './body.ts'
 import {exactAsin, exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {bySpeed} from './gait.ts'
 import type {Handling} from './handling.ts'
-import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, ease, G, larger, lerp, RAD, smaller, smooth, wrap} from './math.ts'
 import {Pose} from './motion.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
-const G = 9.81
-const RAD = Math.PI / 180
 // The blade level ahead, its edge to the ground.
 const DOWN = new Quat().put(Math.SQRT1_2, 0, 0, Math.SQRT1_2)
 
 // What is still left of where a value was and how fast it went, when something else took it over: the smoothest curve to
 // nothing.
-class Trace {
-	readonly from = new Vec()
-	readonly speed = new Vec()
-
-	keep(tape: Tape) {
-		tape.keep(this, 'from', 'speed')
-	}
-}
-
 class Fade {
 	lasts = 1
 	time = 1
@@ -36,11 +25,7 @@ class Fade {
 		this.lasts = lasts
 	}
 
-	pass(dt: number) {
-		this.time += dt
-	}
-
-	add(out: Vec, trace: Trace) {
+	add(out: Vec, from: Vec, speed: Vec) {
 		const u = this.time / this.lasts
 		if (u >= 1) return out
 		const rest = 1 - u
@@ -48,9 +33,9 @@ class Fade {
 		const place = 1 + 3 * u + 6 * u * u
 		const turn = 1 + 3 * u
 		return out.put(
-			out.x + cube * (trace.from.x * place + trace.speed.x * this.lasts * u * turn),
-			out.y + cube * (trace.from.y * place + trace.speed.y * this.lasts * u * turn),
-			out.z + cube * (trace.from.z * place + trace.speed.z * this.lasts * u * turn)
+			out.x + cube * (from.x * place + speed.x * this.lasts * u * turn),
+			out.y + cube * (from.y * place + speed.y * this.lasts * u * turn),
+			out.z + cube * (from.z * place + speed.z * this.lasts * u * turn)
 		)
 	}
 
@@ -64,7 +49,8 @@ class Channel {
 	readonly now: Vec
 	readonly speed = new Vec()
 	private readonly fade: Fade
-	readonly trace = new Trace()
+	readonly from = new Vec()
+	readonly fast = new Vec()
 	private readonly was = new Vec()
 	private readonly wish: Vec
 
@@ -75,13 +61,13 @@ class Channel {
 	}
 
 	take() {
-		this.trace.from.difference(this.now, this.wish)
-		this.trace.speed.set(this.speed)
+		this.from.difference(this.now, this.wish)
+		this.fast.set(this.speed)
 	}
 
 	move(dt: number, options: {readonly first: boolean}) {
 		this.was.set(this.now)
-		this.fade.add(this.now.set(this.wish), this.trace)
+		this.fade.add(this.now.set(this.wish), this.from, this.fast)
 		if (options.first) {
 			this.speed.put(0, 0, 0)
 		} else {
@@ -90,7 +76,7 @@ class Channel {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'now', 'speed', 'trace')
+		tape.keep(this, 'now', 'speed', 'from', 'fast')
 	}
 }
 
@@ -138,12 +124,6 @@ export class Bearing {
 		hips: new Kicked(14, 0.42),
 		place: new Kicked(13, 0.6)
 	}
-	readonly kicks = {
-		chest: this.jolts.chest.speed,
-		head: this.jolts.head.speed,
-		hips: this.jolts.hips.speed,
-		place: this.jolts.place.speed
-	}
 	readonly leanSpeed = new Vec()
 	liftSpeed = 0
 	readonly lookSpeed = new Vec()
@@ -151,8 +131,8 @@ export class Bearing {
 	// How the trunk turns on top of where he heads.
 	readonly sway = new Quat()
 
-	readonly bladeFade = new Fade()
-	readonly bladeTrace = new Trace()
+	readonly bladeFrom = new Vec()
+	readonly bladeFast = new Vec()
 	private readonly body: Body
 	carrySpeed = 0
 	private readonly chest = new Quat()
@@ -394,9 +374,8 @@ export class Bearing {
 		this.fade.start(this.takeover)
 		this.turn.product(this.bladeTurn, this.turn.inverse(this.wishTurn))
 		if (this.turn.w < 0) this.turn.put(-this.turn.x, -this.turn.y, -this.turn.z, -this.turn.w)
-		this.bladeTrace.from.log(this.turn)
-		this.bladeTrace.speed.set(this.bladeSpeed)
-		this.bladeFade.start(this.takeover)
+		this.bladeFrom.log(this.turn)
+		this.bladeFast.set(this.bladeSpeed)
 		this.takeover = 0
 	}
 
@@ -409,11 +388,10 @@ export class Bearing {
 			this.wishTurn.product(this.wishTurn, DOWN)
 		}
 		if (this.takeover > 0) this.takeOver()
-		this.fade.pass(dt)
-		this.bladeFade.pass(dt)
+		this.fade.time += dt
 		for (const part of this.parts) part.move(dt, {first: this.body.first})
 		this.now.blade.set(this.wish.blade)
-		this.bladeFade.add(this.place.put(0, 0, 0), this.bladeTrace)
+		this.fade.add(this.place.put(0, 0, 0), this.bladeFrom, this.bladeFast)
 		this.wishTurn.product(this.turn.exp(this.place), this.wishTurn)
 		if (!this.body.first) {
 			this.bladeSpeed.log(this.turn.product(this.wishTurn, this.turn.inverse(this.bladeTurn))).scale(1 / dt)
@@ -447,15 +425,14 @@ export class Bearing {
 	private leanInto(dt: number, ahead: number, aside: number) {
 		const lean: Handling['lean'] = this.body.feel.lean
 		const leans: number = this.body.feel.dash.leans
-		const s = exactSin(this.body.yaw)
-		const c = exactCos(this.body.yaw)
 		const flat = exactHypot(this.body.velocity.x, this.body.velocity.z)
-		const forward = (this.body.velocity.x * s + this.body.velocity.z * c) / (flat === 0 ? 1 : flat)
+		const forward = this.body.seen(this.place, this.body.velocity.x, this.body.velocity.z).z / (flat === 0 ? 1 : flat)
+		const wall = this.body.seen(this.pulled, this.body.contact.pressed.x, this.body.contact.pressed.z)
 		const runs = this.body.act.on
 			? 0
 			: bySpeed(this.body.feet.pace, lean.runs) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
 		const towards =
-			this.body.contact.press * -(this.body.contact.pressed.x * s + this.body.contact.pressed.z * c) * 0.14 +
+			this.body.contact.press * -wall.z * 0.14 +
 			this.body.dash * larger(-0.12, exactCos(this.body.act.dir) * leans) +
 			(1 - this.body.dash) *
 				clamp(
@@ -464,7 +441,7 @@ export class Bearing {
 					0.62
 				)
 		const over =
-			this.body.contact.press * (this.body.contact.pressed.x * c - this.body.contact.pressed.z * s) * 0.3 -
+			this.body.contact.press * wall.x * 0.3 -
 			this.body.dash * exactSin(this.body.act.dir) * leans +
 			(1 - this.body.dash) * clamp(-aside * lean.aside, -lean.aside, lean.aside)
 		this.leanSpeed.x += ((towards - this.lean.x) * lean.stiff - this.leanSpeed.x * lean.damps) * dt
@@ -499,10 +476,9 @@ export class Bearing {
 		this.source(dt)
 		this.skim(this.body.act)
 		this.follow(dt)
-		const s = exactSin(this.body.yaw)
-		const c = exactCos(this.body.yaw)
-		const ahead = (this.body.felt.x * s + this.body.felt.z * c) / G
-		const aside = (this.body.felt.x * c - this.body.felt.z * s) / G
+		const felt = this.body.seen(this.place, this.body.felt.x, this.body.felt.z)
+		const ahead = felt.z / G
+		const aside = felt.x / G
 		if (this.body.act.kneels) this.reel(dt, ahead, aside)
 		else this.leanInto(dt, ahead, aside)
 		for (const part of [this.jolts.place, this.jolts.hips, this.jolts.chest, this.jolts.head]) part.swing(dt)
@@ -639,8 +615,8 @@ export class Bearing {
 		this.body.act.halt = true
 		this.sunk = this.high - 0.012
 		this.body.tell('knee', knee, smaller(1, -this.highSpeed / 2))
-		this.kicks.chest.y += -this.highSpeed * 2.6
-		this.kicks.head.y += -this.highSpeed * 2.2
+		this.jolts.chest.speed.y += -this.highSpeed * 2.6
+		this.jolts.head.speed.y += -this.highSpeed * 2.2
 		this.highSpeed *= -0.12
 		this.body.velocity.scale(0.3)
 	}
@@ -690,15 +666,12 @@ export class Bearing {
 			this.shiftSpeed.put(-6 * this.shift.x, 0, -6 * this.shift.z)
 			return
 		}
-		const x = centre.x - this.body.place.x
-		const z = centre.z - this.body.place.z
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
-		this.shiftSpeed.put(-(x * c - z * s) * 7, 0, -(x * s + z * c) * 7)
+		const off = this.body.seen(this.place, centre.x - this.body.place.x, centre.z - this.body.place.z)
+		this.shiftSpeed.put(-off.x * 7, 0, -off.z * 7)
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'bladeSpeed', 'bladeTurn', 'bladeFade', 'bladeTrace', 'carry', 'carrySpeed', 'coil', 'fade')
+		tape.keep(this, 'bladeSpeed', 'bladeTurn', 'bladeFrom', 'bladeFast', 'carry', 'carrySpeed', 'coil', 'fade')
 		tape.keep(this, 'heading', 'high', 'highSpeed', 'hipsFollow')
 		for (const part of [this.jolts.place, this.jolts.hips, this.jolts.chest, this.jolts.head]) part.keep(tape)
 		tape.keep(this, 'lean', 'leanSpeed', 'lift', 'liftSpeed', 'look')

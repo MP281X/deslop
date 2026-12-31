@@ -8,7 +8,7 @@ import {exactAtan2, exactCos, exactExp, exactHypot, exactPow, exactSin} from './
 import type {Feet} from './feet.ts'
 import {bySpeed} from './gait.ts'
 import type {Handling} from './handling.ts'
-import {clamp, ease, easeLong, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, ease, easeLong, larger, lerp, RAD, SEVEN, smaller, smooth, THRICE, wrap} from './math.ts'
 import {leftOf} from './motion.ts'
 import type {Leg} from './skeleton.ts'
 import type {Tape} from './tape.ts'
@@ -18,8 +18,6 @@ import {Quat, UP, Vec} from './vector.ts'
 const IN = 0.45
 const OUT = 0.92
 const HALVINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const
-const THRICE = [0, 1, 2] as const
-const SEVEN = [0, 1, 2, 3, 4, 5, 6] as const
 // Where each foot stands on guard, the left one ahead or the right one.
 const GUARD_LEFT = [
 	[0.2, 0.34],
@@ -29,7 +27,6 @@ const GUARD_RIGHT = [
 	[0.24, -0.36],
 	[-0.2, 0.34]
 ] as const
-const RAD = Math.PI / 180
 const PITCH = 60 * RAD
 // Metres a second a foot in the air can be drawn back.
 const DRAWN = 12
@@ -37,9 +34,9 @@ const DRAWN = 12
 export class Foot {
 	readonly ankle = new Vec()
 	// How far it is held back in the air.
-	private readonly back = new Vec()
+	readonly back = new Vec()
 	readonly ball = new Vec()
-	private readonly planted = new Vec(1e9)
+	readonly planted = new Vec(1e9)
 	down = true
 	due = false
 	fresh = false
@@ -148,19 +145,7 @@ export class Foot {
 	}
 
 	keep(tape: Tape) {
-		for (const place of [
-			this.ankle,
-			this.back,
-			this.ball,
-			this.from,
-			this.hanging,
-			this.hangingSpeed,
-			this.planted,
-			this.to,
-			this.toSpeed
-		]) {
-			place.keep(tape)
-		}
+		tape.keep(this, 'ankle', 'back', 'ball', 'from', 'hanging', 'hangingSpeed', 'planted', 'to', 'toSpeed')
 		tape.keep(this, 'down', 'due', 'fresh', 'fromTilt', 'fromYaw', 'give', 'goal', 'height', 'hung', 'hurry')
 		tape.keep(this, 'knee', 'landed', 'quick', 'rem', 'share', 'since', 'slope', 'bank', 'soon', 'strike', 'stride')
 		tape.keep(this, 'swung', 'swings', 'tilt', 'toe', 'toYaw', 'trail', 'turn', 'wide', 'yaw', 'plan')
@@ -184,12 +169,10 @@ export class Foot {
 			Option.getOrElse(this.body.rig.build.stand, () => (this.body.lead === 1 ? GUARD_RIGHT : GUARD_LEFT))
 		)
 		const wide = this.body.k * (Option.isSome(own) ? 1 : this.wide)
-		const s = exactSin(this.body.base)
-		const c = exactCos(this.body.base)
 		const x = pair[this.index][0] * wide
 		const z =
 			(pair[this.index][1] - (!this.body.act.on && this.index === this.body.rear ? 0.16 * this.body.tired : 0)) * wide
-		out.put(x * c + z * s, 0, z * c - x * s).add(this.body.place)
+		this.body.local(out, x, z, this.body.base).add(this.body.place)
 		return out.put(out.x, this.body.ground.under(out.x, out.z), out.z)
 	}
 
@@ -273,8 +256,6 @@ export class Foot {
 			readonly yaw: number
 		}
 	) {
-		const s = exactSin(held.yaw)
-		const c = exactCos(held.yaw)
 		const hip = this.hipOf()
 		if (!this.hung) {
 			this.hung = true
@@ -284,12 +265,11 @@ export class Foot {
 			this.hanging.difference(this.ankle, hip)
 			this.hangingSpeed.put(0, 0, 0)
 		}
-		const x = (held.side * c + held.ahead * s) * this.body.k
-		const y = -held.drop * this.body.k
-		const z = (held.ahead * c - held.side * s) * this.body.k
-		this.hangingSpeed.x += (34 * 34 * (x - this.hanging.x) - 1.8 * 34 * this.hangingSpeed.x) * dt
-		this.hangingSpeed.y += (34 * 34 * (y - this.hanging.y) - 1.8 * 34 * this.hangingSpeed.y) * dt
-		this.hangingSpeed.z += (34 * 34 * (z - this.hanging.z) - 1.8 * 34 * this.hangingSpeed.z) * dt
+		const to = this.body.local(this.line, held.side, held.ahead, held.yaw).scale(this.body.k)
+		to.y = -held.drop * this.body.k
+		this.hangingSpeed.x += (34 * 34 * (to.x - this.hanging.x) - 1.8 * 34 * this.hangingSpeed.x) * dt
+		this.hangingSpeed.y += (34 * 34 * (to.y - this.hanging.y) - 1.8 * 34 * this.hangingSpeed.y) * dt
+		this.hangingSpeed.z += (34 * 34 * (to.z - this.hanging.z) - 1.8 * 34 * this.hangingSpeed.z) * dt
 		this.ankle.sum(hip, this.hanging.add(this.hangingSpeed, dt))
 		this.tilt += (held.tilt * RAD - this.tilt) * (1 - exactExp(-dt * 26))
 		this.yaw += wrap(this.body.yaw + this.body.twist - this.yaw) * (1 - exactExp(-dt * 20))
@@ -444,38 +424,27 @@ export class Foot {
 	private aimAhead(act: Act, speed: number) {
 		const angle = this.body.yaw + act.dir
 		const go = leftOf(act.def, act.reach, act.t)
-		this.body.local(this.place, this.plan.x * this.body.k, this.plan.z * this.body.k)
 		// Who goes down on his knee is met where the body will have come to rest.
 		const slide = act.kneels ? speed / (2 * act.def.grip) : 0
-		this.place.put(
-			this.body.place.x + this.place.x + exactSin(angle) * go * this.plan.part + this.body.velocity.x * slide,
-			0,
-			this.body.place.z + this.place.z + exactCos(angle) * go * this.plan.part + this.body.velocity.z * slide
-		)
+		this.body
+			.local(this.place, this.plan.x * this.body.k, this.plan.z * this.body.k)
+			.add(this.body.place)
+			.add(this.body.local(this.line, 0, go, angle), this.plan.part)
+			.add(this.body.velocity, slide)
 	}
 
 	// Under the body, where that will be.
 	private aimUnder(speed: number) {
 		this.stance(this.place)
-		const time = smaller(this.rem + 0.1, 0.32)
-		const brakes = speed > 1.2 ? 0.6 : 0
-		this.place.put(
-			this.place.x + this.body.velocity.x * time + this.gait.brake.x * brakes,
-			0,
-			this.place.z + this.body.velocity.z * time + this.gait.brake.z * brakes
-		)
+			.add(this.body.velocity, smaller(this.rem + 0.1, 0.32))
+			.add(this.gait.brake, speed > 1.2 ? 0.6 : 0)
 	}
 
 	private aimAlong(act: Act) {
-		const angle = this.body.yaw + act.dir
-		this.stance(this.place)
 		const go = leftOf(act.def, act.reach, act.t)
-		const time = go > 0.02 ? 0 : smaller(this.rem, 0.1)
-		this.place.put(
-			this.place.x + exactSin(angle) * go + this.body.velocity.x * time,
-			0,
-			this.place.z + exactCos(angle) * go + this.body.velocity.z * time
-		)
+		this.stance(this.place)
+			.add(this.body.local(this.line, 0, go, this.body.yaw + act.dir))
+			.add(this.body.velocity, go > 0.02 ? 0 : smaller(this.rem, 0.1))
 	}
 
 	// Through the air: to where the lunge will end, or back under the body.
@@ -598,15 +567,8 @@ export class Foot {
 	// A foot turns with its hip: past what the leg allows it pivots on the ball.
 	private pivot(dt: number) {
 		const size = this.body.rig.build
-		this.body.hipYaw = exactAtan2(
-			2 *
-				(this.body.rig.pelvis.turn.x * this.body.rig.pelvis.turn.z +
-					this.body.rig.pelvis.turn.w * this.body.rig.pelvis.turn.y),
-			1 -
-				2 *
-					(this.body.rig.pelvis.turn.x * this.body.rig.pelvis.turn.x +
-						this.body.rig.pelvis.turn.y * this.body.rig.pelvis.turn.y)
-		)
+		const hips: Quat = this.body.rig.pelvis.turn
+		this.body.hipYaw = exactAtan2(2 * (hips.x * hips.z + hips.w * hips.y), 1 - 2 * (hips.x * hips.x + hips.y * hips.y))
 		const from = wrap(this.yaw - this.body.hipYaw) * this.side
 		const to = clamp(from, -IN, OUT)
 		if (from !== to) {

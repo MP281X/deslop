@@ -5,10 +5,11 @@ import {Array, Option, Schema, Struct} from 'effect'
 import {exactAtan2} from './exact.ts'
 import type {IronRing} from './land.ts'
 import {larger} from './math.ts'
+import type {Two} from './math.ts'
 import {makeBox} from './solid.ts'
 import type {Solid} from './solid.ts'
 
-const FULL: readonly [number, number] = [1, 1]
+const FULL: Two = [1, 1]
 // What a stamp is, by name on the page and in the shaders. After `ring` comes what is built and, from `buttress`, what
 // is cut from a cliff: a new one takes the next number. `cove` is the authored shore, one stamp of its own.
 export const KIND = {
@@ -49,7 +50,7 @@ const Tread = Schema.Literals(['deck', 'floor', 'none'])
 
 // One block of it, in shares of its box: where its middle is, how wide and deep, from which height to which, how turned.
 export type Course = {
-	readonly at: readonly [number, number]
+	readonly at: Two
 	readonly deep: number
 	readonly high: number
 	readonly low: number
@@ -70,7 +71,7 @@ export type Drawn = {
 	readonly reach: number
 	readonly shape: typeof Shape.Type
 	// A tree's crown in shares of its height, the narrowest and the widest.
-	readonly spread: readonly [number, number]
+	readonly spread: Two
 }
 export type Structure = {
 	// Its walkable and solid parts. Without any it is one box.
@@ -85,8 +86,6 @@ export type Structure = {
 	// Whether feet find a floor on it, and whether that floor keeps the grass down.
 	readonly tread: typeof Tread.Type
 }
-
-type Two = readonly [number, number]
 
 // Where it is, how wide and deep, and from which height to which.
 function course(at: Two, size: Two, between: Two, turn = 0) {
@@ -269,6 +268,9 @@ export const StructureName = Schema.Literals(Struct.keys(STRUCTURES))
 
 // One of them in its place. The solid is the box it fills, `seed` its own throw of the dice.
 export type Feature = {readonly ring: Option.Option<IronRing>; readonly seed: number; readonly solid: Solid}
+export function feature(solid: Solid, seed: number, ring = Option.none<IronRing>()) {
+	return {ring, seed, solid} satisfies Feature
+}
 
 const NAMED: Readonly<Record<string, Structure>> = STRUCTURES
 // What nobody gave a name to is plain stone.

@@ -3,12 +3,11 @@ import {assert, it} from '@effect/vitest'
 import {Option} from 'effect'
 
 import {Camera} from './camera.ts'
-import {RAD} from './feel.ts'
 import {bearing} from './framing.ts'
 import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'
-import {forRange} from '#rules/math.ts'
+import {RAD, forRange} from '#rules/math.ts'
 import {FRIENDS, HZ} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 

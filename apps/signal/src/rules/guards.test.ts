@@ -35,7 +35,7 @@ function findSitesByKind(country: Country, kinds: readonly Site['kind'][]) {
 	const found: Partial<Record<Site['kind'], Site>> = {}
 	forRange(-10, 11, i => {
 		forRange(-10, 11, j => {
-			const site = country.map.district(i, j)
+			const site = country.map.districts.of(i, j)
 			if (Predicate.isUndefined(site)) return
 			if (Array.contains(kinds, site.kind) && Predicate.isUndefined(found[site.kind])) found[site.kind] = site
 		})
@@ -189,8 +189,8 @@ describe('major district garrisons and wire capacity', () => {
 	it('musters both neighbouring districts and still keeps a distant shrine defended', () => {
 		const country = new Country(Function.constant(1), 42_046)
 		const land = country.land(createTestLand())
-		const a = country.map.district(1, 2)
-		const b = country.map.district(1, 3)
+		const a = country.map.districts.of(1, 2)
+		const b = country.map.districts.of(1, 3)
 		assert.isDefined(a)
 		assert.isDefined(b)
 		const [shrine] = findSitesByKind(country, ['shrine'])

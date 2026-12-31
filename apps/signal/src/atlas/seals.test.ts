@@ -15,7 +15,7 @@ describe('atlas shrine seals', () => {
 			const shrine = pipe(
 				Array.range(-12, 12),
 				near => Array.cartesian(near, near),
-				Array.map(at => country.map.district(at[0], at[1])),
+				Array.map(at => country.map.districts.of(at[0], at[1])),
 				Array.findFirst(site => site?.kind === 'shrine'),
 				Option.flatMap(Option.fromUndefinedOr),
 				Option.getOrThrow
