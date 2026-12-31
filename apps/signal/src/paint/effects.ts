@@ -18,11 +18,11 @@ import {Lanes} from './lanes.ts'
 import {Pen} from './pen.ts'
 import {Pools} from './pools.ts'
 import {Prints} from './prints.ts'
-import {makeProgram} from './program.ts'
 import {Health} from './ring.ts'
 import {Sheet} from './sheet.ts'
 import {Spray} from './spray.ts'
 import {Stains} from './stains.ts'
+import {makeStrokes} from './strokes.ts'
 import {Tracks} from './tracks.ts'
 import {Trails} from './trails.ts'
 import {Warnings} from './warnings.ts'
@@ -78,7 +78,7 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: La
 		kit.world
 	]
 	const whole = Array.filter(effects, one => Predicate.isNotUndefined(one.state))
-	const draw = yield* makeProgram(engine, pen, prints, kit.ground)
+	const draw = yield* makeStrokes(engine, pen, prints, kit.ground)
 	return {
 		draw,
 		update: frame => {
