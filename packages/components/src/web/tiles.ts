@@ -254,7 +254,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		// A live change shifts each column by a different amount. Keep its pictures in shape and slide it back into line as the reader returns to the head or foot.
 		const shifts = MutableHashMap.empty<
 			number,
-			readonly {applied: number; column: string; distance: number; end: number}[]
+			readonly {applied: number; column: string; distance: number; end: number; spare: number}[]
 		>()
 		function clearSlides() {
 			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
@@ -267,7 +267,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const room = scroller.scrollHeight - scroller.clientHeight
 			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
 				// Even one pixel from the end no column can travel faster than the scroll.
-				const limit = pipe(scroller.scrollTop - slide.end, Number.min(room - scroller.scrollTop), Number.max(0))
+				const limit = pipe(
+					scroller.scrollTop - slide.end,
+					Number.min(room - scroller.scrollTop + (slide.distance > 0 ? slide.spare : 0)),
+					Number.max(0)
+				)
 				const offset = Number.clamp(slide.distance, {maximum: limit, minimum: -limit})
 				if (offset !== slide.applied) {
 					node.style.setProperty(`--column-${slide.column}`, `${offset}px`)
@@ -370,6 +374,13 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 						Option.fromNullOr,
 						Option.match({onNone: Function.constant(0), onSome: tile => tile.getBoundingClientRect().height})
 					)
+					// When a column got shorter, holding it down can use the space it just left below its last picture.
+					const ends = pipe(
+						node.querySelectorAll<HTMLElement>('[data-tile]'),
+						Array.fromIterable,
+						Array.map(tile => Tuple.make(tile.style.getPropertyValue('--column'), tile)),
+						HashMap.fromIterable
+					)
 					const slides = pipe(
 						visible,
 						Array.filter(
@@ -381,7 +392,15 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 							applied: 0,
 							column: position.column,
 							distance: scroller.scrollTop - state.stood + position.top - position.tile.offsetTop,
-							end: position.column === '0' || position.column === '1' ? lead : 0
+							end: position.column === '0' || position.column === '1' ? lead : 0,
+							spare: pipe(
+								ends,
+								HashMap.get(position.column),
+								Option.match({
+									onNone: Function.constant(0),
+									onSome: tile => node.clientHeight - tile.offsetTop - tile.offsetHeight
+								})
+							)
 						}))
 					)
 					clearSlides()
