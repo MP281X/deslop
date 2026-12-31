@@ -86,8 +86,8 @@ it('throws from the entrance to either hoop, lands beside the altar and seals th
 	assert.isDefined(shrine)
 	assert.strictEqual(shrine.kind, 'shrine')
 	const field = country.field(Math.floor(shrine.x / FIELD), Math.floor(shrine.z / FIELD))
-	assert.lengthOf(field.rings, 2)
-	for (const ring of field.rings) {
+	assert.lengthOf(field.holds, 2)
+	for (const ring of field.holds) {
 		const game = new Game(country.land(createTestLand()))
 		const approach = {x: shrine.x, y: shrine.y, yaw: Math.PI, z: shrine.z + 11}
 		assert.isTrue(game.join(0, Option.some(approach)))

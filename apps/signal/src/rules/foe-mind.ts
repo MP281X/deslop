@@ -5,9 +5,10 @@ import type {Act} from './act.ts'
 import {exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, isFiniteNumber, larger, smaller} from './math.ts'
-import {DT, MOOD, Mind} from './mind.ts'
+import {MOOD, Mind} from './mind.ts'
 import type {Roll, Shies, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
+import {DT} from './wire.ts'
 
 // Metres a second to a side, by its mood.
 const ASIDE: Readonly<Record<number, number>> = {[MOOD.back]: 0.5, [MOOD.come]: 0, [MOOD.ring]: 1.15, [MOOD.still]: 0}
@@ -84,50 +85,26 @@ export class FoeMind extends Mind<FoeWays> {
 		return move === this.ways.blows.high && this.me.contact.roofed() ? this.ways.blows.quick : move
 	}
 
-	private begin(name: string, rate: number) {
-		// After a loaded blow it answers in kind more often: with one that throws out of loading.
-		const kind = name === this.ways.blows.quick && this.was === 'heavy' && this.dice.roll() < 0.95
-		const other = this.range > 2.2 ? this.ways.blows.high : this.ways.blows.wide
-		this.me.strike(this.below(kind ? other : name))
-		this.me.act.reach = clamp((this.range - 1.5) / this.me.act.def.lunge.far, 0.3, 1)
-		this.me.act.rate = rate
-		// Now and then a second one follows at once.
-		this.heat = this.dice.roll() < this.ways.again && this.crowd === 0 ? 2 : 0
-	}
-
 	private attack(name: string, rate = this.draw(this.ways.swings)) {
 		const move = this.below(name)
-		if (this.table.notice > 0) {
-			if (!this.order.active) this.commit(move, this.table.chronicle.tick + this.table.notice, rate)
-			return
-		}
-		this.begin(move, rate)
-		this.commit(this.me.act.name, this.table.chronicle.tick, rate)
+		// After a loaded blow it answers in kind more often: with one that throws out of loading.
+		const kind = move === this.ways.blows.quick && this.was === 'heavy' && this.dice.roll() < 0.95
+		const other = this.range > 2.2 ? this.ways.blows.high : this.ways.blows.wide
+		this.me.strike(this.below(kind ? other : move))
+		this.me.act.reach = clamp((this.range - 1.5) / this.me.act.def.lunge.far, 0.3, 1)
+		this.me.act.rate = rate
+		this.commit()
+		// Now and then a second one follows at once.
+		if (this.dice.roll() < this.ways.again && this.crowd === 0) this.heat = 2
 	}
 
 	private chase(rate = 0.95, range = this.range) {
 		const move = this.dice.roll() < 0.7 ? this.ways.blows.quick : this.ways.blows.wide
 		this.attack(move, rate + this.dice.roll() * 0.1)
-		const far = this.me.kind.motions[this.order.move]?.lunge.far ?? 1
-		const reach = clamp((range - 0.4) / far, 0.7, 1.9)
-		if (this.table.notice > 0) this.order.reach = reach
-		else this.me.act.reach = reach
+		this.me.act.reach = clamp((range - 0.4) / this.me.act.def.lunge.far, 0.7, 1.9)
 		this.hardens(0.35)
 		this.habit *= 0.75
 		this.me.faceTo(this.to)
-	}
-
-	// Announced: no other answer now.
-	protected carryOut() {
-		if (this.order.move === this.ways.blows.high && this.me.contact.roofed()) {
-			this.cancel()
-			return
-		}
-		const was: string = this.was
-		this.was = ''
-		this.begin(this.order.move, this.order.rate)
-		this.was = was
-		if (this.order.reach > 0) this.me.act.reach = this.order.reach
 	}
 
 	protected engage() {
@@ -299,8 +276,7 @@ export class FoeMind extends Mind<FoeWays> {
 		return Option.match(this.joins(this.ways.blows.quick), {
 			onNone: Function.constFalse,
 			onSome: order => {
-				if (this.table.notice > 0) this.commit(order.move, order.start, order.rate)
-				else this.attack(order.move, order.rate)
+				this.attack(order.move, order.rate)
 				return true
 			}
 		})

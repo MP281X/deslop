@@ -2,9 +2,10 @@
 // out of the claw, and whether he dares to strike the arm that comes for him.
 import type {Act} from './act.ts'
 import {clamp, larger, smaller, wrap} from './math.ts'
-import {DT, Mind} from './mind.ts'
+import {Mind} from './mind.ts'
 import type {Roll, Third, Ways} from './mind.ts'
 import {leftOf} from './motion.ts'
+import {DT} from './wire.ts'
 
 export type HalfWays = Ways & {
 	// Another blow follows the one before: how often, from how near the same one, and from where its hand.
@@ -52,17 +53,12 @@ export class HalfMind extends Mind<HalfWays> {
 		this.me.strike('claw')
 		this.me.act.t = at
 		this.me.act.rate = 0.95 + this.dice.roll() * 0.1
-		this.heat = 0
-		this.commit('claw', this.table.chronicle.tick, this.me.act.rate)
+		this.commit()
 	}
 
 	private reach() {
 		this.me.start('reach')
 		this.heat = 0
-	}
-
-	protected carryOut() {
-		this.claw()
 	}
 
 	// A loading that it sees, and means to answer.

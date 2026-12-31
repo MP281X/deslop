@@ -4,7 +4,6 @@ import {Array, Number, Option, Schema} from 'effect'
 // Shared collision and movement contract for server, browser and camera.
 import type {Country} from './country.ts'
 import type {Encounter} from './encounter.ts'
-import type {Vec3} from './math.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
 
@@ -19,10 +18,6 @@ export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 
 // Where a hold takes the hook, on the face of something solid, which way that looks, and where whoever throws lands.
 export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
-
-export function ironRing(at: Vec3, to: Vec3): IronRing {
-	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
-}
 
 // The rope bites the side that looks at him, just under the top, never the air above or beside it.
 export function gripOn(solid: Solid | Vec, out: Vec) {
@@ -62,8 +57,8 @@ export type Land = {
 	readonly ground: (x: number, z: number) => number
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly places: readonly LandPlace[]
-	// Deterministic rain intensity (0..1) on the shared weather clock.
-	readonly rain: (seconds: number) => number
+	// How hard it rains (0..1).
+	readonly rain: () => number
 	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
 	readonly start: LandStart

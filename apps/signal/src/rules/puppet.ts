@@ -152,7 +152,6 @@ function reelBody(of: Fighter, reel: Reel) {
 	reel.vec(body.hook.at)
 	reel.nums(body, 'alt', 'fast', 'hp', 'ink', 'slack', 'time', 'vy')
 	reel.nums(body.ground, 'ride', 'rise')
-	reel.nums(body.hook, 'tip')
 	// The slope his cloth and ribbons lie on.
 	reel.nums(body.rig, 'ground')
 	reel.nums(body.rig.slope, 'x', 'z')

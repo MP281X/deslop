@@ -6,10 +6,9 @@ import {Commands, LET_IN, letsIn, readChanges} from './commands.ts'
 import {exactHypot} from './exact.ts'
 import {FRAME, Mark, readFrame} from './frame.ts'
 import type {WireEvent} from './frame.ts'
-import {EnemyPlan} from './game.ts'
 import type {Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
-import {enemyAt, signOf} from './kinds.ts'
+import {enemyAt, moveOf, signOf} from './kinds.ts'
 import {clamp, f64, forRange, larger, smaller} from './math.ts'
 import {Playback} from './playback.ts'
 import {DrawnSteps, Puppet, lifeOf} from './puppet.ts'
@@ -17,6 +16,8 @@ import {Ring} from './ring.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from './wire.ts'
 
+// Steps an announced blow is believed in.
+const BELIEVED = 180
 // Steps after which what runs ahead is begun again from what is over.
 const RENEWS = 24
 const RAN_RING = 128
@@ -27,6 +28,25 @@ const OTHERS = {furthest: 0.022, gain: 0.22} as const
 // Pictures a second in which what is shown moves on, and the steps of one.
 const PICTURES = 60
 const STEP = HZ / PICTURES
+
+// A blow an enemy has announced: which, how fast, from when, and until when to believe it.
+class EnemyPlan {
+	move = 0
+	rate = 1
+	start = -1
+	until = -1
+
+	set(move: number, start: number, rate: number) {
+		this.move = move
+		this.rate = rate
+		this.start = start
+		this.until = start + BELIEVED
+	}
+
+	drop() {
+		this.until = -1
+	}
+}
 
 export type Known = {
 	readonly closed: ActorView
@@ -435,9 +455,10 @@ export class Phone {
 			this.closed.m.heard(slot, input)
 		})
 
-		Array.forEach(this.closed.plan, (plan, nth) => {
-			this.shown[FRIENDS + nth]?.plan.copy(plan)
-		})
+		for (const shown of this.shown) shown.plan.drop()
+		for (const mind of Array.filter(this.closed.m.minds, one => one.order.active)) {
+			this.shown[mind.me.slot]?.plan.set(moveOf(mind.order.move), mind.order.start, mind.order.rate)
+		}
 	}
 
 	private recordFriends() {
@@ -495,12 +516,7 @@ export class Phone {
 
 	private notice(event: WireEvent) {
 		if (event.n === 'plan') {
-			this.shown[event.source]?.plan.set({
-				move: event.move,
-				rate: event.z > 0 ? event.z : 1,
-				start: event.x,
-				target: event.target
-			})
+			this.shown[event.source]?.plan.set(event.move, event.tick, event.z)
 		} else if (event.n === 'unplan') {
 			this.shown[event.source]?.plan.drop()
 		} else if (event.n === 'raise') {

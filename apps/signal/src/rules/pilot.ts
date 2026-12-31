@@ -8,7 +8,7 @@ import type {Handling} from './handling.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {ROPE} from './passage.ts'
 import type {Tape} from './tape.ts'
-import {ActorInput, HZ, MS, Word} from './wire.ts'
+import {ActorInput, DT, HZ, MS, Word} from './wire.ts'
 
 // Before anything he ever did.
 const LONG_AGO = -1e9
@@ -339,9 +339,9 @@ export class Pilot {
 		const run: Handling['run'] = this.me.feel.run
 		const runs = long > this.me.feel.stick.runs && (this.me.foe.dead || this.me.range > run.alone)
 		if (runs && !this.me.act.on) {
-			this.me.sprint = smaller(run.longMost, this.me.sprint + 1 / HZ)
+			this.me.sprint = smaller(run.longMost, this.me.sprint + DT)
 		} else if (!runs || !(this.me.act.name === 'leap' || this.me.hook.fixed)) {
-			this.me.sprint = larger(0, this.me.sprint - (1 / HZ) * run.longFades)
+			this.me.sprint = larger(0, this.me.sprint - DT * run.longFades)
 		}
 	}
 
@@ -359,7 +359,7 @@ export class Pilot {
 		const run: Handling['run'] = this.me.feel.run
 		const runs = long > this.me.feel.stick.sprints
 		// A lifted thumb stops moving immediately, but doesn't have to earn sprint all over again.
-		this.regrip = runs ? run.regrips : larger(0, this.regrip - 1 / HZ)
+		this.regrip = runs ? run.regrips : larger(0, this.regrip - DT)
 		if (act.on && !act.def.dash && act.name !== 'leap' && !this.me.hook.fixed) {
 			this.me.hurry = 0
 		} else if (runs) {
@@ -400,7 +400,7 @@ export class Pilot {
 
 	private counts() {
 		if (this.me.alt > 0) this.stood = 0
-		else if (this.stood < 1) this.stood += 1 / HZ
+		else if (this.stood < 1) this.stood += DT
 		if (this.stood >= this.me.feel.jump.flows.within) this.taps = 0
 	}
 

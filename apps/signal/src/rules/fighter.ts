@@ -17,7 +17,7 @@ import {Part} from './skeleton.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {HZ} from './wire.ts'
+import {DT, HZ} from './wire.ts'
 
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 1.1
@@ -49,7 +49,6 @@ export type Struck = {
 	readonly dir: Vec
 	readonly height: number
 	readonly power: number
-	readonly share: number
 	readonly side: number
 	readonly up: number
 	readonly wear: number
@@ -220,6 +219,16 @@ export class Fighter extends Body {
 		return this.pause > this.feel.dash.pause * HZ - this.feel.dash.meant * HZ
 	}
 
+	// How far he is from where his dash began.
+	dashed(out: Vec) {
+		return out.put(this.stood.x - this.place.x, this.stood.y - this.place.y - this.alt, this.stood.z - this.place.z)
+	}
+
+	// In the air the legs are drawn up: a blow finds none of their parts.
+	tucks(part: number) {
+		return this.alt > 0 && this.act.on && this.act.t > 0.05 && partOf(part) === 'leg'
+	}
+
 	// Nothing touches it, nor on the ground until it is up again.
 	get away() {
 		return this.immune > 0 || this.dashes || this.hook.towed || (this.act.def.lying && this.act.t < this.act.def.free)
@@ -308,10 +317,8 @@ export class Fighter extends Body {
 
 	private tellDash() {
 		const angle = this.yaw + this.act.dir
-		const far = this.contact.runway(angle, this.act.def.lunge.far)
-		this.spot.put(exactSin(angle), 0, exactCos(angle))
-		const to = this.chronicle.say('dash', this, {along: this.spot, at: this.rig.pelvis.at}).to
-		to.put(this.place.x + this.spot.x * far, this.rig.pelvis.at.y, this.place.z + this.spot.z * far)
+		const along = this.spot.put(exactSin(angle), 0, exactCos(angle))
+		this.chronicle.say('dash', this, {along, at: this.rig.pelvis.at})
 	}
 
 	private tellDashEnd() {
@@ -575,7 +582,7 @@ export class Fighter extends Body {
 		if (this.pause > 0) this.pause = Number.decrement(this.pause)
 		if (!this.dead) return
 		if (this.kind.foe) {
-			this.vanish += 1 / HZ
+			this.vanish += DT
 			this.ink = clamp((this.vanish - LIES) / 0.9)
 		} else if (this.act.name === 'fall' && this.act.t > 0.7) {
 			this.act.t = smaller(this.act.t, 0.72)
@@ -597,11 +604,9 @@ export class Fighter extends Body {
 		return {
 			dead: this.dead,
 			full: this.full,
-			halt: this.act.halt,
 			hp: this.hp,
 			immune: this.immune,
 			move: moveOf(name),
-			rate: this.act.rate,
 			returned: this.ground.returned,
 			ride: this.ground.ride,
 			t: this.act.t,
@@ -699,7 +704,7 @@ export class Fighter extends Body {
 		this.start(name, this.dead ? this.deathStart(name, blow, was) : {as: this.motionOf(name, blow)})
 		// A hit already carries the impact. Only distinct reactions need another cue.
 		if (name !== 'hurt' && name !== 'fall') {
-			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
+			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2})
 		}
 		const hard = power * (this.dead && was.lies ? 0.2 : 1)
 		this.bend(name, blow, hard)

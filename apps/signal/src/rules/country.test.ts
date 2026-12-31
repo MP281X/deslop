@@ -110,10 +110,10 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 			forRange(-12, 13, j => {
 				const field = country.field(i, j)
 				assert.isFalse(Array.some(field.features, f => f.solid.name === 'timber'))
-				if (Array.isReadonlyArrayEmpty(field.rings)) return
-				assert.lengthOf(field.rings, 2)
-				Array.forEach(field.rings, (target, k) => {
-					const start = field.rings[1 - k]
+				if (!Array.some(field.features, one => Option.isSome(one.ring))) return
+				assert.lengthOf(field.holds, 2)
+				Array.forEach(field.holds, (target, k) => {
+					const start = field.holds[1 - k]
 					assert.isDefined(start)
 					passage.gather(start.to, target.to)
 					assert.isTrue(passage.sees(start.to, target.at))
@@ -139,7 +139,7 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 it('lands on the same bank after decoding a throw and regenerating the field', () => {
 	const country = new Country(Function.constant(1))
 	const game = new Game(country.land(createTestLand()))
-	const [left, right] = country.field(14, -30).rings
+	const [left, right] = country.field(14, -30).holds
 	assert.isDefined(left)
 	assert.isDefined(right)
 	assert.isTrue(game.join(0, Option.some({x: left.to.x, y: left.to.y, yaw: 0, z: left.to.z})))
