@@ -14,7 +14,44 @@ const PAVING = 0.3
 // What a foot climbs without a jump, with some to spare.
 const RISER = 0.3
 
-function build(land: Watershed, leg: Leg, cell: {readonly i: number; readonly j: number}) {
+function rail(
+	m: Mason,
+	of: {readonly from: number; readonly high: number; readonly low: number; readonly side: number; readonly wide: number}
+) {
+	const v = of.side * (HALF - 0.15)
+	const size = [of.wide, of.high - of.low, 0.3] as const
+	m.put('parapet', {u: of.from + of.wide / 2, v, y: of.low}, of.side < 0 ? Facing.Down : Facing.Up, size)
+	m.solid({u0: of.from, u1: of.from + of.wide, v0: v - 0.15, v1: v + 0.15, y0: of.low, y1: of.high}, 'parapet')
+}
+
+// The rail outside a bend runs on until it meets that of the next bridge.
+function corner(m: Mason, leg: Leg, end: {readonly ahead: number; readonly u: number; readonly y: number}) {
+	const at = {x: m.frame.east(end.u, 0), z: m.frame.south(end.u, 0)}
+	return (next: Leg) => {
+		if (next === leg) return
+		const last = {x: next.x + next.dx, z: next.z + next.dz}
+		const isFirst = exactHypot(next.x - at.x, next.z - at.z) < 0.5
+		if (!isFirst && exactHypot(last.x - at.x, last.z - at.z) >= 0.5) return
+		const far = isFirst ? last : next
+		const v = m.frame.up(far.x, far.z)
+		const on = (m.frame.along(far.x, far.z) - end.u) * end.ahead
+		const wide = (HALF * Math.abs(v)) / (exactHypot(on, v) + on) + 0.1
+		if (Math.abs(v) < 0.5 || wide > 3) return
+		rail(m, {
+			from: end.ahead < 0 ? end.u - wide : end.u,
+			high: end.y + 0.9,
+			low: end.y - 0.4,
+			side: v < 0 ? 1 : -1,
+			wide
+		})
+	}
+}
+
+function build(
+	land: Watershed,
+	leg: Leg,
+	cell: {readonly i: number; readonly j: number; readonly roads: readonly Leg[]}
+) {
 	const length = exactHypot(leg.dx, leg.dz)
 	const m = new Mason(new Frame(leg, {x: -leg.dz / length, z: leg.dx / length}), [
 		Math.floor(leg.x),
@@ -77,21 +114,18 @@ function build(land: Watershed, leg: Leg, cell: {readonly i: number; readonly j:
 			'span'
 		)
 	}
+	Array.forEach(cell.roads, corner(m, leg, {ahead: -1, u: 0, y: leg.y}))
+	Array.forEach(cell.roads, corner(m, leg, {ahead: 1, u: length, y: leg.y + leg.dy}))
 	const pieces = Math.ceil(length / 2.8)
 	const piece = length / pieces
 	for (const side of [-1, 1]) {
 		forRange(0, pieces, k => {
-			// Some of it has fallen into the river.
-			if (m.roll() < 0.18) return
+			// Some of it has fallen into the river, but nothing at the bends.
+			if (k > 0 && k < Number.decrement(pieces) && m.roll() < 0.14) return
 			const ends = Array.map([k, Number.increment(k)], end => leg.y + (leg.dy * end) / pieces)
 			const low = Array.reduce(ends, Infinity, smaller)
 			const high = Array.reduce(ends, -Infinity, larger) + 0.8
-			const v = side * (HALF - 0.15)
-			m.put('parapet', {u: (k + 0.5) * piece, v, y: low}, side < 0 ? Facing.Down : Facing.Up, [piece, high - low, 0.3])
-			m.solid(
-				{u0: k * piece, u1: Number.increment(k) * piece, v0: v - 0.15, v1: v + 0.15, y0: low, y1: high},
-				'parapet'
-			)
+			rail(m, {from: k * piece, high, low, side, wide: piece})
 		})
 	}
 	return {i: cell.i, j: cell.j, solids: m.solids, stamps: m.stamps}

@@ -6,7 +6,81 @@ import {Facing} from './mason.ts'
 import type {Mason} from './mason.ts'
 import {forRange} from './math.ts'
 
-const THINGS: Readonly<Record<Thing, Size>> = {
+// What is taller than a sill would stand before a window.
+const SILL = 1.05
+const SETTINGS: Readonly<Record<Use, Setting>> = {
+	armoury: {hung: ['tapestry'], laid: false, mark: 'none', middle: 'anvil', walls: ['rack', 'crates', 'rack', 'bench']},
+	bakery: {
+		hung: ['herbs'],
+		laid: false,
+		mark: 'hearth',
+		middle: 'table',
+		walls: ['loaves', 'sacks', 'barrels', 'bench']
+	},
+	bedroom: {
+		hung: ['tapestry'],
+		laid: true,
+		mark: 'bed',
+		middle: 'none',
+		walls: ['cupboard', 'cradle', 'bench', 'candles']
+	},
+	cellar: {hung: ['herbs'], laid: false, mark: 'vats', middle: 'none', walls: ['crates', 'barrels', 'shelf', 'sacks']},
+	chapel: {
+		hung: ['tapestry'],
+		laid: true,
+		mark: 'altar_niche',
+		middle: 'none',
+		walls: ['candles', 'bench', 'bench', 'candles']
+	},
+	dyer: {hung: ['herbs'], laid: false, mark: 'none', middle: 'cauldron', walls: ['cloths', 'vats', 'cloths', 'shelf']},
+	forge: {hung: [], laid: false, mark: 'hearth', middle: 'anvil', walls: ['rack', 'barrels', 'crates', 'bench']},
+	home: {
+		hung: ['herbs'],
+		laid: true,
+		mark: 'hearth',
+		middle: 'table',
+		walls: ['cupboard', 'bench', 'cauldron', 'shelf']
+	},
+	// Between two flights of stairs, like the next three.
+	landing: {hung: ['tapestry'], laid: true, mark: 'none', middle: 'table', walls: ['cupboard', 'bench', 'candles']},
+	library: {
+		hung: ['tapestry'],
+		laid: true,
+		mark: 'none',
+		middle: 'desk',
+		walls: ['bookcase', 'bookcase', 'candles', 'bench']
+	},
+	loft: {hung: ['herbs'], laid: false, mark: 'none', middle: 'crates', walls: ['sacks', 'shelf', 'barrels', 'sacks']},
+	mill: {hung: [], laid: false, mark: 'gear', middle: 'millstone', walls: ['sacks', 'crates', 'sacks', 'bench']},
+	nook: {hung: ['tapestry'], laid: true, mark: 'none', middle: 'none', walls: ['bed', 'bookcase', 'cradle', 'candles']},
+	pantry: {hung: ['herbs'], laid: false, mark: 'none', middle: 'none', walls: ['loaves', 'vats', 'cupboard', 'shelf']},
+	shrine: {
+		hung: ['tapestry'],
+		laid: true,
+		mark: 'none',
+		middle: 'none',
+		walls: ['altar_niche', 'candles', 'bench', 'candles']
+	},
+	store: {hung: ['herbs'], laid: false, mark: 'counter', middle: 'none', walls: ['shelf', 'crates', 'barrels', 'vats']},
+	study: {
+		hung: ['tapestry'],
+		laid: true,
+		mark: 'bookcase',
+		middle: 'table',
+		walls: ['desk', 'candles', 'shelf', 'bench']
+	},
+	tavern: {
+		hung: ['tapestry'],
+		laid: false,
+		mark: 'counter',
+		middle: 'table',
+		walls: ['vats', 'bench', 'barrels', 'bench']
+	},
+	weaver: {hung: ['tapestry'], laid: true, mark: 'loom', middle: 'none', walls: ['cloths', 'shelf', 'cloths', 'bench']},
+	workroom: {hung: ['herbs'], laid: false, mark: 'none', middle: 'table', walls: ['loom', 'cloths', 'bench', 'sacks']}
+}
+export const CEILING = 3.06
+export const THINGS: Readonly<Record<Thing, Size>> = {
 	altar_niche: [1.6, 2.4, 0.6],
 	anvil: [1.4, 1.1, 0.9],
 	barrels: [1.5, 1.2, 1.2],
@@ -32,68 +106,25 @@ const THINGS: Readonly<Record<Thing, Size>> = {
 	table: [2.2, 0.85, 1],
 	vats: [2.4, 1.3, 1.2]
 }
-// What is taller than a sill would stand before a window.
-const SILL = 1.05
-const SETTINGS: Readonly<Record<Use, Setting>> = {
-	bakery: {
-		hung: ['herbs'],
-		laid: false,
-		mark: 'hearth',
-		middle: 'table',
-		walls: ['loaves', 'sacks', 'barrels', 'bench']
-	},
-	bedroom: {
-		hung: ['tapestry'],
-		laid: true,
-		mark: 'bed',
-		middle: 'none',
-		walls: ['cupboard', 'cradle', 'bench', 'candles']
-	},
-	cellar: {hung: ['herbs'], laid: false, mark: 'vats', middle: 'none', walls: ['crates', 'barrels', 'shelf', 'sacks']},
-	chapel: {
-		hung: ['tapestry'],
-		laid: true,
-		mark: 'altar_niche',
-		middle: 'none',
-		walls: ['candles', 'bench', 'bench', 'candles']
-	},
-	forge: {hung: [], laid: false, mark: 'hearth', middle: 'anvil', walls: ['rack', 'barrels', 'crates', 'bench']},
-	home: {
-		hung: ['herbs'],
-		laid: true,
-		mark: 'hearth',
-		middle: 'table',
-		walls: ['cupboard', 'bench', 'cauldron', 'shelf']
-	},
-	// Between two flights of stairs, like the next three.
-	landing: {hung: ['tapestry'], laid: true, mark: 'none', middle: 'table', walls: ['cupboard', 'bench', 'candles']},
-	loft: {hung: ['herbs'], laid: false, mark: 'none', middle: 'crates', walls: ['sacks', 'shelf', 'barrels', 'sacks']},
-	mill: {hung: [], laid: false, mark: 'gear', middle: 'millstone', walls: ['sacks', 'crates', 'sacks', 'bench']},
-	nook: {hung: ['tapestry'], laid: true, mark: 'none', middle: 'none', walls: ['bed', 'bookcase', 'cradle', 'candles']},
-	store: {hung: ['herbs'], laid: false, mark: 'counter', middle: 'none', walls: ['shelf', 'crates', 'barrels', 'vats']},
-	study: {
-		hung: ['tapestry'],
-		laid: true,
-		mark: 'bookcase',
-		middle: 'table',
-		walls: ['desk', 'candles', 'shelf', 'bench']
-	},
-	tavern: {
-		hung: ['tapestry'],
-		laid: false,
-		mark: 'counter',
-		middle: 'table',
-		walls: ['vats', 'bench', 'barrels', 'bench']
-	},
-	weaver: {hung: ['tapestry'], laid: true, mark: 'loom', middle: 'none', walls: ['cloths', 'shelf', 'cloths', 'bench']},
-	workroom: {hung: ['herbs'], laid: false, mark: 'none', middle: 'table', walls: ['loom', 'cloths', 'bench', 'sacks']}
-}
-export const CEILING = 3.06
 
 export type Trade = typeof Trade.Type
 export const Trade = Schema.Literals(['bakery', 'chapel', 'forge', 'home', 'mill', 'store', 'tavern', 'weaver'])
 export type Use = typeof Use.Type
-const Use = Schema.Literals([...Trade.literals, 'bedroom', 'cellar', 'landing', 'loft', 'nook', 'study', 'workroom'])
+const Use = Schema.Literals([
+	...Trade.literals,
+	'armoury',
+	'bedroom',
+	'cellar',
+	'dyer',
+	'landing',
+	'library',
+	'loft',
+	'nook',
+	'pantry',
+	'shrine',
+	'study',
+	'workroom'
+])
 export type Rect = {readonly u0: number; readonly u1: number; readonly v0: number; readonly v1: number}
 // A bare wall takes anything, one with windows only what stays below them, an open side nothing.
 export type Side = typeof Side.Type
@@ -105,8 +136,8 @@ export type Room = Rect & {
 	readonly y: number
 }
 
-type Size = readonly [width: number, height: number, depth: number]
-type Thing = typeof Thing.Type
+export type Size = readonly [width: number, height: number, depth: number]
+export type Thing = typeof Thing.Type
 const Thing = Schema.Literals([
 	'altar_niche',
 	'anvil',

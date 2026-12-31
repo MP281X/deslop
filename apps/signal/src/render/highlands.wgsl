@@ -89,7 +89,9 @@ fn shadowAt(w:vec3f,n:vec3f)->f32{
  return 1.-sunlight(w,n)*select(1.,smoothstep(.01,.13,dot(n,frame.sun)),abs(n.y)<.4);
 }
 fn daylightAt(w:vec3f,n:vec3f)->f32{
- return 1.-max(saturate(.49-dot(n,frame.sun)*.72),shadowAt(w,n)*.72);
+ // Ground the light only grazes lies in its own shade, instead of in rows of teeth.
+ let toward=dot(n,frame.sun);
+ return 1.-max(saturate(.49-toward*.72),max(shadowAt(w,n),1.-smoothstep(.01,.1,toward))*.72);
 }
 fn hewn(w:vec3f,n:vec3f,m:f32,shade:f32,width:f32)->Sheet{
  var sh=shade;
@@ -200,6 +202,19 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   let sheer=(1.-smoothstep(.7,.88,face.y))*(1.-climate);
   course=Course(normalize(mix(face,course.n*SPLIT,sheer)),course.shade*sheer,course.ink*sheer);
  }
+ if(family==5.&&d<120.){
+  // A splinter is a pile of thin sheets, and each has broken off at its own height.
+  let q=SPLIT*w;
+  let sheet=q.y*2.3+.5*(noise4(q.xz*.6).r-.5);
+  let row=floor(sheet);
+  let dice=hash22(vec2f(row,floor(q.x*.55+4.*hash22(vec2f(row,2.7)).x)));
+  let f=fract(sheet);
+  let torn=.5*(noise4(vec2f(q.x*1.9,row*3.7)+q.z*.7).g-.5);
+  let lip=smoothstep(.09+.004*d,.03,f+torn*.2)*step(.25,dice.y);
+  let show=1.-smoothstep(70.,120.,d);
+  let tone=select(-.16,.2,dice.x+torn>.55);
+  course=Course(normalize(face+.3*show*(dice.x-.5)*vec3f(.8,.5,-.6)),show*(tone-.22*lip),.8*show*step(.3,dice.y)*(1.-smoothstep(.3,1.,abs(f-.99)/(.025+.0016*d))));
+ }
  let n=course.n;
  let near=1.-smoothstep(42.,105.,d);
  let mass=noise4(w.xz*.119+w.y*vec2f(.057,-.09));
@@ -212,7 +227,9 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  var plate=vec2f(0.);
  if((ground||family==0.)&&climate<.95&&d<110.){
   plate=drifts(mat2x2f(1.5,1.2,-1.2,1.5)*w.xz,1.6*d)*smoothstep(.72,.86,face.y)*(1.-climate);
-  shade=saturate(shade+.42*plate.x*(1.-smoothstep(60.,110.,d)));
+  // Slate breaks off: its step is one torn shape of shade, not a soft fold.
+  if(ground){plate.x=smoothstep(.27,.34,plate.x+.34*(paperNoise(w.xz*vec2f(1.3,1.9))-.5)+.2*(mass.g-.5));}
+  shade=saturate(shade+select(.42,.22,ground)*plate.x*(1.-smoothstep(60.,110.,d)));
  }
  if(family!=0.&&d<40.){
   let q=select(bed,vec2f(bed.y,bed.x-.21*bed.y),slate);
@@ -225,7 +242,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   let run=smoothstep(.43,.64,stroke.r+.32*tooth.r);
   let spur=smoothstep(.54,.75,stroke.a+.24*tooth.b)*select(1.,.28,slate);
   let width=.007+.00048*d;
-  ink=(1.-smoothstep(9.,40.,d))*select(1.,(1.-smoothstep(.62,.84,n.y))*(1.-climate),ground)*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b)));
+  ink=max(ink,(1.-smoothstep(9.,40.,d))*select(1.,(1.-smoothstep(.62,.84,n.y))*(1.-climate),ground)*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b))));
  }
  // Snow lies where a foot can stand and slides off what is steeper: its torn edge is where the climbing ends.
  let torn=.1*(mass.a-.5)+.05*(paperNoise(w.xz*1.3+w.y)-.5);
@@ -235,8 +252,10 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  let dark=smoothstep(.28,.81,shade);
  var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
  if(slate){
-  dye=mix(vec3f(.18,.263,.335),vec3f(.054,.078,.115),dark);
-  dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y)*select(1.,.1+.8*mass.g,ground)*(1.-.6*plate.x);
+  dye=mix(vec3f(.23,.32,.39),vec3f(.078,.112,.16),dark);
+  dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y)*select(1.,.1+.8*mass.g,ground)*(1.-.35*plate.x);
+  // In the shade as well one sheet stands off from the next.
+  if(!ground){dye*=1.12-1.3*course.shade;}
  }else if(family==0.){
   // High up the turf holds on in patches between the plates.
   let turf=smoothstep(.45,.62,mass.g+.3*(paperNoise(w.xz*1.7)-.5))*smoothstep(.84,.93,face.y);
@@ -262,7 +281,8 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   let ragged=i.light+.18*(paperNoise(p*2.1)-.5)+.22*(smoothN(p*.73)-.5);
   if(ragged>.39){
    let stone=flagstones(p+.09*noise4(p*1.73).gb,d);
-   let flag=ragged>.54 && stone.worn>.3;
+   // Nobody lays stones on a bank: there the way is trodden earth.
+   let flag=ragged>.54 && stone.worn>.3 && n.y+.05*(smoothN(p*.9)-.5)>.925;
    let shade=1.-daylightAt(w,n);
    // Trodden snow between the stones, not summer's dust.
    let cold=i.climate.y+.3*(smoothN(p*.23)-.5)>.2;

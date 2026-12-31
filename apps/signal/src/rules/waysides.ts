@@ -6,11 +6,12 @@ import {exactHypot} from './exact.ts'
 import {Facing, Frame} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
+import {structureOf} from './structures.ts'
 import {FIELD, scatter} from './survey.ts'
 import type {Watershed} from './watershed.ts'
 import {isAcross, isWhole} from './wilds.ts'
 import type {Free, Plot} from './wilds.ts'
-import {Yard} from './yard.ts'
+import {IMAGES, Yard} from './yard.ts'
 
 // Metres from the middle of the road that stay free.
 const FREE = 2
@@ -18,6 +19,13 @@ const FREE = 2
 const CLEAR = 2.6
 // How many spots are looked at for each kind.
 const TRIES = 12
+// Metres to each side of a thing where the ground must be as high as under it.
+const AROUND = [
+	[-1.1, 0],
+	[1.1, 0],
+	[0, -1.1],
+	[0, 1.1]
+] as const
 
 type Ground = (u: number, v: number) => number
 // The road runs along u through the middle; the open side is v.
@@ -47,10 +55,14 @@ const BUILDERS = {
 	// A load that never arrived.
 	load(m: Yard, ground: Ground) {
 		const side = m.roll() < 0.5 ? 1 : -1
-		m.thing('crates', {u: -2.1 * side, v: 3.9, y: ground(-2.1 * side, 3.9)}, Facing.Down, [1.7, 1.5, 1.2])
-		m.thing('sacks', {u: 1.4 * side, v: 4.3, y: ground(1.4 * side, 4.3)}, Facing.Back, [1.4, 1, 1.1])
-		m.thing('barrels', {u: 0.4 * side, v: 7.2, y: ground(0.4 * side, 7.2)}, Facing.Down, [1.5, 1.2, 1.2])
-		m.mast({u: 4.6 * side, v: 4}, ground(4.6 * side, 4))
+		const spots = [
+			{u: -2.1 * side, v: 3.9},
+			{u: 1.4 * side, v: 4.4},
+			{u: 0.4 * side, v: 7.2}
+		]
+		for (const at of Array.drop(spots, m.roll() < 0.4 ? 1 : 0)) {
+			m.goods({...at, y: ground(at.u, at.v)}, m.pick([Facing.Down, Facing.Back]))
+		}
 	},
 	// Poles that show the way when the road is under snow.
 	poles(m: Yard, ground: Ground) {
@@ -74,9 +86,8 @@ const BUILDERS = {
 	},
 	statues(m: Yard, ground: Ground) {
 		const size = m.roll(1, 1.5)
-		for (const u of m.roll() < 0.5 ? [0] : [-3.2, 3.2]) {
-			m.thing('statue', {u, v: 4.4, y: ground(u, 4.4)}, Facing.Down, [1.2 * size, 3.1 * size, 1.2 * size])
-		}
+		const part = m.pick(IMAGES)
+		for (const u of m.roll() < 0.5 ? [0] : [-3.2, 3.2]) m.image(part, {u, v: 4.4, y: ground(u, 4.4)}, size)
 	},
 	// One pier still stands, the next lies at its foot: the first step up.
 	stump(m: Yard, ground: Ground) {
@@ -105,10 +116,17 @@ export type Wayside = {
 }
 
 // Whole within its own field, dry, standing on the ground, and nothing of it in the way of a road.
-function stands(land: Watershed, plot: Plot, solid: Solid) {
+function stands(land: Watershed, plot: Plot, solid: Solid, first: Solid) {
 	const x: number = solid.centre.x
 	const z: number = solid.centre.z
 	const bed = land.read(x, z, 'bed')
+	if (
+		structureOf(solid).material !== 'stone' &&
+		(Math.abs(bed - land.read(first.centre.x, first.centre.z, 'bed')) > 1.6 ||
+			Array.some(AROUND, at => Math.abs(bed - land.read(x + at[0], z + at[1], 'bed')) > 0.5))
+	) {
+		return false
+	}
 	if (!isWhole(plot, solid, 0.8)) return false
 	if (solid.y0 > bed + CLEAR || solid.name === 'roof') return true
 	return (
@@ -127,12 +145,14 @@ export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 	function dice(k: number) {
 		return scatter(plot.i, plot.j, land.seed + k)
 	}
+	// What stands anywhere must not follow whatever did not fit: each field tries the rest in an order of its own.
+	const stride = Number.increment(Math.floor(dice(620) * Number.decrement(kinds.length)))
 	const legs = Array.filter(plot.roads, leg => Option.isNone(leg.spans) && !leg.gate && leg.length2 > 9)
 	return Array.findFirst(Array.range(0, Number.decrement(kinds.length * TRIES)), k => {
 		const leg = legs[Math.floor(dice(k + 650) * legs.length)]
 		if (Predicate.isUndefined(leg)) return Option.none<Wayside>()
 		const along = dice(k + 750)
-		const kind = kinds[(nth + Math.floor(k / TRIES)) % kinds.length] ?? kinds[0]
+		const kind = kinds[(nth + stride * Math.floor(k / TRIES)) % kinds.length] ?? kinds[0]
 		const isOver = kind === 'arch' || kind === 'course' || kind === 'ribs'
 		const hand = (dice(k + 850) < 0.5 ? 1 : -1) / exactHypot(leg.dx, leg.dz)
 		const way = {x: hand * leg.dx, z: hand * leg.dz}
@@ -147,7 +167,7 @@ export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 		const m = new Yard(frame, [plot.i, plot.j, land.seed + 640])
 		BUILDERS[kind](m, (u, v) => land.read(frame.east(u, v), frame.south(u, v), 'bed'))
 		return Option.liftPredicate({solids: m.solids, stamps: m.stamps, ...at}, one =>
-			Array.every(one.solids, solid => stands(land, plot, solid))
+			Array.every(one.solids, solid => stands(land, plot, solid, one.solids[0] ?? solid))
 		)
 	})
 }

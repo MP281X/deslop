@@ -14,7 +14,7 @@ import type {Stamp} from './mason.ts'
 import {larger, smaller} from './math.ts'
 import {perches} from './perches.ts'
 import {placeAt, ROOM} from './places.ts'
-import {arenaOf, watchOf} from './posts.ts'
+import {arenaOf, isAlone, watchOf} from './posts.ts'
 import {buildings, garrison, worksOf} from './settlements.ts'
 import type {Solid} from './solid.ts'
 import {coursesOf, structureOf} from './structures.ts'
@@ -298,9 +298,10 @@ export function planField(land: Watershed, i: number, j: number) {
 		cliffs: all.cliffs,
 		features: all.features,
 		fight: pipe(
-			arenaOf(land, i, j),
-			Option.orElse(() => all.fight),
-			Option.orElse(() => Option.flatMap(town, one => watchOf(land, one, i, j)))
+			all.fight,
+			Option.orElse(() => Option.flatMap(town, one => watchOf(land, one, i, j))),
+			Option.filter(one => isAlone(land, one.at)),
+			great => Option.orElse(arenaOf(land, i, j), () => great)
 		),
 		holds: [...targets, ...Array.map(trees, limb)],
 		i,

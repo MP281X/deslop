@@ -1,6 +1,6 @@
 // Who stands watch in a town: along its streets, never two on one stretch, and always one where the lowest street begins.
 // And who holds the two great fighting grounds: the bowl under a fall and the one behind a ridge of slate.
-import {Array, Number, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Number, Option, Schema, pipe} from 'effect'
 
 import type {Encounter} from './encounter.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -17,6 +17,8 @@ import {sentry} from './wilds.ts'
 const HOLD = 12
 // Metres from the middle to where he is met: beyond his reach.
 const EDGE = 28
+// Metres round it that nobody else holds: none walks in on whoever is met there.
+const ALONE = 50
 
 export type ArenaName = typeof ArenaName.Type
 const ArenaName = Schema.Literals(['sentinel', 'stalker'])
@@ -99,9 +101,18 @@ export function arenaOf(land: Watershed, i: number, j: number) {
 	)
 }
 
+// Whether whoever is met there stays out of the great fights.
+export function isAlone(land: Watershed, at: Flat) {
+	return !Array.some(ArenaName.literals, name =>
+		Option.exists(
+			groundOf(land, name, at.x, at.z),
+			ground => exactHypot(ground.at.x - at.x, ground.at.z - at.z) < ALONE
+		)
+	)
+}
+
 // The first of a town's watch whose stretch of street lies in this field.
 export function watchOf(land: Watershed, town: Town, i: number, j: number) {
-	const bowl = town.falls?.arena
 	return pipe(
 		wardsAt(town, i, j),
 		Array.flatMap(site => {
@@ -119,13 +130,7 @@ export function watchOf(land: Watershed, town: Town, i: number, j: number) {
 				}
 			})
 		}),
-		Array.findFirst(
-			post =>
-				Math.floor(post.x / FIELD) === i &&
-				Math.floor(post.z / FIELD) === j &&
-				// Nobody walks in on the great fight below.
-				(Predicate.isUndefined(bowl) || exactHypot(post.x - bowl.at.x, post.z - bowl.at.z) > bowl.radius + 8)
-		),
+		Array.findFirst(post => Math.floor(post.x / FIELD) === i && Math.floor(post.z / FIELD) === j),
 		// Those on the street below or above hear nothing of him.
 		Option.map(post => ({...sentry(land, {i, j}, post), height: STOREY * 0.8}) satisfies Encounter)
 	)

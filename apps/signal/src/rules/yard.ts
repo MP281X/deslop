@@ -1,11 +1,18 @@
 // A mason who sets single things down on open ground, each with the box a body meets there.
-import {Number} from 'effect'
+import {Number, Schema} from 'effect'
 
 import {Facing, Mason} from './mason.ts'
 import type {Mark, PartName, Stamp} from './mason.ts'
 import {forRange} from './math.ts'
+import {THINGS} from './rooms.ts'
 
 const BAY = 2.8
+const MEASURE = {altar_niche: [1.6, 2.4, 0.6], basin: [1.8, 0.95, 1.8], statue: [1.2, 3.1, 1.2]} as const
+const GOODS = ['crates', 'barrels', 'sacks', 'vats', 'rack', 'cupboard', 'anvil', 'table'] as const
+
+export type ImageName = typeof ImageName.Type
+const ImageName = Schema.Literals(['altar_niche', 'basin', 'statue'])
+export const IMAGES: readonly [ImageName, ...ImageName[]] = ['statue', 'altar_niche', 'basin', 'statue']
 
 export class Yard extends Mason {
 	// By its half sizes round a middle.
@@ -19,6 +26,16 @@ export class Yard extends Mason {
 		this.put(part, at, facing, size)
 		const along = facing === Facing.Up || facing === Facing.Down
 		this.box(at, [(along ? size[0] : size[2]) / 2, (along ? size[2] : size[0]) / 2], [at.y - 0.6, at.y + size[1]], part)
+	}
+	// Goods that were set down: never twice the same in a row of places.
+	goods(at: Mark & {readonly y: number}, facing: Facing) {
+		const part = this.pick(GOODS)
+		this.thing(part, at, facing, THINGS[part])
+	}
+	// What is prayed to beside a road.
+	image(part: ImageName, at: Mark & {readonly y: number}, size: number) {
+		const [wide, tall, deep] = MEASURE[part]
+		this.thing(part, at, Facing.Down, [wide * size, tall * size, deep * size])
 	}
 	// Open bays in a row, by their numbers from the middle.
 	arcade(middle: Mark, facing: Facing, y: number, bays: readonly number[]) {

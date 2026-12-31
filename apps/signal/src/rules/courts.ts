@@ -44,7 +44,7 @@ export function market(m: Yard, y: number) {
 	m.stall({u: 6 * hand, v: -7 * end}, hand < 0 ? Facing.Back : Facing.On, y)
 	m.put('cistern', {u: -9 * hand, v: 9 * end, y: y - 0.1}, Facing.Down, [4.2, 5, 4.2])
 	m.box({u: -9 * hand, v: 9 * end}, [1.95, 1.95], [y - 0.6, y + 4.9], 'stump')
-	m.thing('crates', {u: 9.6 * hand, v: -4.4 * end, y}, Facing.Down, [1.7, 1.5, 1.2])
+	m.goods({u: 9.6 * hand, v: -4.4 * end, y}, Facing.Down)
 	m.thing('sacks', {u: -9.4 * hand, v: -6.6 * end, y}, Facing.Down, [1.4, 1, 1.1])
 	m.mast({u: 11.6 * hand, v: -11 * end}, y)
 	m.mast({u: -11.6 * hand, v: -11.6 * end}, y)

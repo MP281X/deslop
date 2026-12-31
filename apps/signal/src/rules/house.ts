@@ -37,7 +37,17 @@ const BEHIND: Readonly<Record<Trade, Use>> = {
 	weaver: 'home'
 }
 const ABOVE: readonly [Use, ...Use[]] = ['bedroom', 'study', 'bedroom', 'home', 'weaver']
-const LANDINGS: readonly [Use, ...Use[]] = ['landing', 'loft', 'nook', 'workroom']
+const LANDINGS: readonly [Use, ...Use[]] = [
+	'landing',
+	'armoury',
+	'nook',
+	'pantry',
+	'library',
+	'workroom',
+	'shrine',
+	'dyer',
+	'loft'
+]
 export const STOREY = 3.4
 export const FLOOR = 0.34
 export const DOOR = {high: 2.6, wide: 1.7}

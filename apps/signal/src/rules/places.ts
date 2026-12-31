@@ -10,7 +10,7 @@ import type {Solid} from './solid.ts'
 import {FIELD, scatter} from './survey.ts'
 import {distanceToRoad} from './watershed.ts'
 import type {Leg, Watershed} from './watershed.ts'
-import {Yard} from './yard.ts'
+import {IMAGES, Yard} from './yard.ts'
 
 export const ROOM = 8
 
@@ -29,8 +29,8 @@ const BUILDERS = {
 		m.put('camp', {u: 0, v: 0, y}, Facing.Down, [3, 1.2, 3])
 		for (const u of [-1.18, 1.18]) m.box({u, v: 0}, [0.3, 0.96], [y - 0.3, y + 0.5], 'bench')
 		m.box({u: 0, v: 0}, [0.5, 0.5], [y - 0.3, y + 0.3], 'hearth')
-		m.thing('crates', {u: -3.4, v: 3, y}, Facing.Down, [1.7, 1.5, 1.2])
-		m.thing(m.roll() < 0.5 ? 'barrels' : 'sacks', {u: 3.6, v: 2.4, y}, Facing.Back, [1.4, 1, 1.1])
+		m.goods({u: -3.4, v: 3, y}, Facing.Down)
+		m.goods({u: 3.6, v: 2.4, y}, Facing.Back)
 		m.thing('rack', {u: 0.4, v: 4.6, y}, Facing.Down, [2, 1.9, 0.4])
 		return {u: 0, v: -2.8}
 	},
@@ -51,7 +51,7 @@ const BUILDERS = {
 		forRange(-1, 2, k => {
 			m.stump({u: k * 5.6, v: 1}, Number.decrement(y) - Number.increment(k * falling) * 2.3)
 		})
-		m.thing('crates', {u: 2.8, v: -3.4, y}, Facing.Down, [1.7, 1.5, 1.2])
+		m.goods({u: 2.8, v: -3.4, y}, Facing.Down)
 		return {u: -2.6, v: -3}
 	},
 	// Two roots that grew across one another.
@@ -76,7 +76,7 @@ const BUILDERS = {
 	},
 	image(m: Yard, y: number) {
 		const size = m.roll(1.1, 1.7)
-		m.thing('statue', {u: 0, v: 1.8, y}, Facing.Down, [1.2 * size, 3.1 * size, 1.2 * size])
+		m.image(m.pick(IMAGES), {u: 0, v: 1.8, y}, size)
 		return {u: 0, v: -1.2}
 	},
 	// One who watches the land, and the horn he would blow.
@@ -87,7 +87,7 @@ const BUILDERS = {
 			m.put(k === 1 ? 'ruin_b' : 'ruin_a', {...at, y: y - 1.4}, Facing.Down, [2.8, 3.4, 0.5])
 			m.box(at, [1.4, 0.26], [y - 1.4, y + 0.4])
 		})
-		m.thing('crates', {u: -3, v: 2.3, y}, Facing.Back, [1.7, 1.5, 1.2])
+		m.goods({u: -3, v: 2.3, y}, Facing.Back)
 		return {u: -0.4, v: -0.6}
 	},
 	market(m: Yard, y: number) {
@@ -95,7 +95,7 @@ const BUILDERS = {
 		m.stall({u: 0, v: 4.4}, Facing.Down, y)
 		m.stall({u: 4.1, v: 1}, Facing.On, y)
 		m.thing('basin', {u: 0, v: 0.4, y}, Facing.Down, [2.4, 1.1, 2.4])
-		m.thing('crates', {u: 3.4, v: -3, y}, Facing.Down, [1.7, 1.5, 1.2])
+		m.goods({u: 3.4, v: -3, y}, Facing.Down)
 		return {u: -1.4, v: -3}
 	},
 	pillar(m: Yard, y: number) {
@@ -104,7 +104,7 @@ const BUILDERS = {
 	},
 	refuge(m: Yard, y: number) {
 		m.shelter({u: 0, v: 2}, y)
-		m.thing('barrels', {u: -5.2, v: 1.2, y}, Facing.Down, [1.5, 1.2, 1.2])
+		m.goods({u: -5.2, v: 1.2, y}, Facing.Down)
 		m.mast({u: 5, v: 2}, y)
 		return {u: 0, v: -2.4}
 	},
@@ -118,7 +118,7 @@ const BUILDERS = {
 		m.put('cistern', {...at, y: y - 0.1}, Facing.Down, [4.2, 5, 4.2])
 		m.box(at, [1.95, 1.95], [y - 0.6, y + 4.9], 'stump')
 		m.horn({u: 3.4, v: 2}, y)
-		m.thing('barrels', {u: 3.2, v: -1.4, y}, Facing.Down, [1.5, 1.2, 1.2])
+		m.goods({u: 3.2, v: -1.4, y}, Facing.Down)
 		return {u: 0.4, v: -3}
 	},
 	vault(m: Yard, y: number) {
