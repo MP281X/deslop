@@ -5,6 +5,7 @@ import type {MutableRef} from 'effect'
 import type {HttpClient} from 'effect/http'
 
 import type {Friends} from './friends.ts'
+import {LATER, Retries, takeTurn} from './retries.ts'
 import type {World} from './running.ts'
 import type {Watch} from './watch.ts'
 
@@ -26,6 +27,8 @@ export type DoorOptions = {
 	readonly engine: Engine
 	readonly friends: MutableRef.MutableRef<Option.Option<Friends>>
 	readonly land: Land
+	// Loads the page anew if the server has another version by now.
+	readonly renew: Effect.Effect<void, never, HttpClient.HttpClient>
 	readonly run: (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void
 	readonly watch: Watch
 	readonly world: World
@@ -35,8 +38,8 @@ export class Door {
 	private readonly on: DoorOptions
 	// While he may, and once it has come.
 	private drawn = Option.none<Shapes>()
-	// Asked for once each time the server says that he may: one that does not come is not asked for with every picture.
 	private asked = false
+	private readonly retries = new Retries(LATER)
 	// A drag may deliver hundreds of samples. Every accepted change renews every seat's checkpoint.
 	private readonly changes = MutableHashMap.empty<typeof SkyKind.Type, number>()
 	private sent = -Infinity
@@ -89,11 +92,21 @@ export class Door {
 				{concurrency: 'unbounded'}
 			).pipe(
 				Effect.map(loaded => {
+					this.retries.works()
 					if (Predicate.isUndefined(this.admin) || Option.isSome(this.drawn)) return
 					this.drawn = Option.some(new loaded.shapes.Shapes())
 					this.on.world.sheet.attach(new loaded.pages.DevTab(this))
 				}),
-				Effect.ignoreCause({log: 'Warn', message: 'Admin Dev tab failed to load'})
+				Effect.catchCause(cause =>
+					Effect.logWarning('Admin Dev tab failed to load', cause).pipe(
+						Effect.andThen(takeTurn(this.retries, this.on.renew)),
+						Effect.andThen(
+							Effect.sync(() => {
+								this.asked = false
+							})
+						)
+					)
+				)
 			)
 		)
 	}

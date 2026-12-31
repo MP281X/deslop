@@ -217,6 +217,8 @@ class Mix {
 
 export class FightSound {
 	private askedAt: Option.Option<number> = Option.none()
+	// He has touched something once: from then on it sounds without another touch, where the browser lets it.
+	private isAllowed = false
 	private readonly bank = new Bank()
 	private clock = -1
 	private readonly ear: Ear = {ex: 0, ey: 1.5, ez: 0, rx: 1, rz: 0}
@@ -279,6 +281,7 @@ export class FightSound {
 
 	start() {
 		const now = performance.now()
+		this.isAllowed = true
 		if (Option.isSome(this.mix) && this.isStuck(now) && now - this.remadeAt > REMAKE_MS) {
 			this.remadeAt = now
 			this.drop()
@@ -310,6 +313,8 @@ export class FightSound {
 		this.ear.ez = at.z
 		this.ear.rx = -Math.cos(at.yaw)
 		this.ear.rz = Math.sin(at.yaw)
+		// Back at a page that let go of its sound.
+		if (this.isAllowed && Option.isNone(this.mix)) this.start()
 		Option.map(this.mix, mix => {
 			this.watchClock(mix.audio)
 			mix.frame(t, rain, wind)

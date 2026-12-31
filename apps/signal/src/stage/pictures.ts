@@ -3,6 +3,8 @@
 import {Array, Effect, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 import type {MutableRef} from 'effect'
 
+import type {HttpClient} from 'effect/http'
+
 import type {Canvas} from './canvas.ts'
 import type {Door} from './door.ts'
 import type {Friends, PlayFocus} from './friends.ts'
@@ -33,6 +35,8 @@ import type {StretchError} from '#stretch/loader.ts'
 const SEATS = 4000
 // Milliseconds without a picture after which the page was away.
 const AWAY = 500
+// What was told while the land kept the picture waiting; the oldest go first.
+const KEPT = 256
 // What a page that was away still has to hear: warnings of an attack, and the end of an ink cut. The blows are over.
 const LASTING = ['critend', 'red', 'white']
 
@@ -45,14 +49,15 @@ export type PicturesOptions = {
 	readonly canvas: Canvas
 	readonly door: Door
 	readonly engine: Engine
+	readonly friends: MutableRef.MutableRef<Option.Option<Friends>>
 	readonly lagoon: Effect.Success<ReturnType<typeof openScenery>>
 	// The first whole picture is there.
 	readonly lifts: () => void
 	readonly opening: OpeningScreen
 	readonly paint: MutableRef.MutableRef<Option.Option<Effects>>
 	readonly phase: () => Phase
-	readonly run: (effect: Effect.Effect<void>) => void
-	readonly wardrobe: Wardrobe<StretchError>
+	readonly run: (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void
+	readonly wardrobe: Wardrobe<StretchError, HttpClient.HttpClient>
 	readonly watch: Watch
 	readonly world: World
 }
@@ -153,14 +158,15 @@ export class Pictures {
 
 	// Tells the cover how the line to the server is, and whether the world is full. Nobody plays alone while he waits.
 	private isFull() {
-		const session = Option.getOrUndefined(this.on.door.line)
+		const session = Option.getOrUndefined(this.on.friends.current)
 		const full = session?.link.full ?? false
-		const waits = Option.isNone(heroOf(session?.standing() ?? []))
 		this.on.opening.recovering({
 			full,
 			line: true,
 			// The line broke in play, or the server has had no seat for him for too long.
-			lost: this.playing ? (session?.link.lost ?? false) : waits && performance.now() - this.started > SEATS
+			lost: this.playing
+				? (session?.link.lost ?? false)
+				: performance.now() - this.started > SEATS && Option.isNone(heroOf(session?.standing() ?? []))
 		})
 		return full
 	}
@@ -168,7 +174,7 @@ export class Pictures {
 	private turn(now: number, dt: number) {
 		this.on.world.camera.track.turn(this.on.world.hands.tick(now, dt, this.on.world.camera.track.yaw))
 		pipe(
-			this.on.door.line,
+			this.on.friends.current,
 			Option.flatMap(session => session.player()),
 			Option.map(one => {
 				if (this.on.phase() === 'covered') this.on.world.camera.face(one.me.yaw)
@@ -182,15 +188,15 @@ export class Pictures {
 
 	// The fight at this moment. None while the lobby has no seat for him or a body is on its way: the last picture stays.
 	private fight(now: number, dt: number, picture: number) {
-		const focus = Option.flatMap(this.on.door.line, line => line.tick(now, () => this.controls(), picture))
+		const focus = Option.flatMap(this.on.friends.current, line => line.tick(now, () => this.controls(), picture))
 		this.on.watch.picture.mark(Step.Simulation)
 		const moment = pipe(
-			Option.all({focus, session: this.on.door.line}),
+			Option.all({focus, session: this.on.friends.current}),
 			Option.map(one => ({...one, dt, now, player: one.session.player(), standing: one.session.standing()})),
 			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(heroOf(one.standing)))
 		)
 		if (Option.isNone(moment)) {
-			const reason = Option.map(this.on.door.line, session => session.link.waitReason)
+			const reason = Option.map(this.on.friends.current, session => session.link.waitReason)
 			this.on.watch.gate(`seat:${Option.getOrElse(reason, Function.constant('connecting'))}`)
 		}
 		return Option.filter(moment, one => this.dressed(one))
@@ -204,9 +210,7 @@ export class Pictures {
 	// Whether everybody in it has a body to be drawn with.
 	private dressed(moment: Moment) {
 		if (this.playing) this.on.world.atlas.picture(moment.standing, moment.dt)
-		for (const task of this.on.wardrobe.asks(moment.standing)) {
-			this.on.run(Effect.ignore(task, {log: 'Warn', message: 'Figure load failed'}))
-		}
+		for (const task of this.on.wardrobe.asks(moment.standing)) this.on.run(task)
 		const isReady = this.on.wardrobe.ready()
 		if (!isReady) this.on.watch.gate('wardrobe')
 		else if (this.playing) this.on.watch.gate('none')
@@ -236,7 +240,7 @@ export class Pictures {
 			this.on.watch.counts('parries', deeds.parries)
 		})
 		this.unseen.away ||= moment.dt > AWAY
-		this.unseen.events = Array.appendAll(this.unseen.events, events)
+		this.unseen.events = pipe(this.unseen.events, Array.appendAll(events), Array.takeRight(KEPT))
 		this.unseen.seconds += secondsOf(moment.dt)
 		this.cloth = 0
 		return cam
@@ -297,7 +301,7 @@ export class Pictures {
 			environment,
 			events: told.events,
 			now: moment.now,
-			session: this.on.door.line
+			session: this.on.friends.current
 		})
 		this.on.watch.picture.mark(Step.Figures)
 		const colour: RenderStateOptions = Option.match(this.on.paint.current, {
@@ -373,7 +377,7 @@ export class Pictures {
 
 	// What the play looks like now, for whoever reads of it in Scope.
 	private scene(window: {readonly ends: boolean}) {
-		const session = Option.getOrUndefined(this.on.door.line)
+		const session = Option.getOrUndefined(this.on.friends.current)
 		const hour = hourOf(
 			Option.match(session?.link.phone ?? Option.none(), {
 				onNone: Function.constant(CLEAR),
