@@ -220,6 +220,11 @@ fn sketch(w:vec3f,n:vec3f,shade:f32,m:f32,dark:f32,width:f32)->Sheet{
  let z=dot(delta,transpose(frame.viewProj)[3].xyz);
  return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/64.,dark,min(width,253./255.)),length(delta),0u);
 }
+// With the colour of its own that this surface brings.
+fn dyed(base:Sheet,dye:vec4f)->Sheet{
+ var sheet=base;sheet.dye=pack4x8unorm(dye);
+ return sheet;
+}
 fn paperNoise(p:vec2f)->f32{return noise4(p).r;}
 fn smoothN(p:vec2f)->f32{
  let u=fract(p);

@@ -401,9 +401,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   let slat=pencil(q.x*98.,lifted/spacing,reach,seed,.54+1.15*mirror.a);
   reflection=slat*.86*weight*short*(.45+.55*dry)*(1.-smoothstep(.4,.96,spacing));
  }
- var sheet=sketch(w,vec3f(0.,.6,0.),max(bubbles,wake),material,max(reflection,wake*.53),.061);
- sheet.dye=pack4x8unorm(vec4f(body,select(.36,.9,koi)));
- return sheet;
+ return dyed(sketch(w,vec3f(0.,.6,0.),max(bubbles,wake),material,max(reflection,wake*.53),.061),vec4f(body,select(.36,.9,koi)));
 }
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn domeVertex(@builtin(vertex_index) j:u32)->Horizon{
@@ -414,9 +412,7 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
  let direction=viewRay(i.uv);
  let w=frame.eye+direction*1023.;
  let cloud=skyPaint(direction);
- var sky=sketch(w,direction,0.,SKY,cloud.a,0.);
- sky.dye=pack4x8unorm(cloud);
- return sky;
+ return dyed(sketch(w,direction,0.,SKY,cloud.a,0.),cloud);
 }
 @fragment fn skyImage(i:Horizon)->@location(0) vec4f{
  let direction=viewRay(i.uv);
