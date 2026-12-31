@@ -25,6 +25,7 @@ import {watchWall} from '@deslop/runtime/shared/wall'
 import {appsOf, squaresOf} from './apps.ts'
 import {AppChoice} from './contract.ts'
 
+import {Battery} from '#battery/server.ts'
 import {routeId} from '#telemetry/incidents.ts'
 import {appOf} from '#telemetry/senders.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
@@ -34,12 +35,13 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const telemetry = yield* Telemetry
+		const battery = yield* Battery
 		const read = Effect.gen(function* () {
 			const incidents = yield* telemetry.incidents
 			const now = yield* DateTime.now
 			const week = yield* telemetry.week
 			const day = yield* telemetry.day
-			const apps = appsOf(day, incidents, now)
+			const apps = appsOf(day, incidents, yield* battery.days, now)
 			return {
 				apps,
 				incidents,

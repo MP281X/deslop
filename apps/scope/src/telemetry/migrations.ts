@@ -270,5 +270,19 @@ export const migrations = {
 			SELECT DISTINCT CAST(start / 900000 AS INTEGER) FROM traces
 			WHERE NOT waits AND start >= (unixepoch() - 9 * 86400) * 1000
 		`
+	}),
+	'0025_battery': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		// What each iPhone app cost the battery in each day, in milliseconds. Day and app name a row, so a report sent twice is one.
+		yield* sql`
+			CREATE TABLE battery (
+				app TEXT NOT NULL,
+				day INTEGER NOT NULL,
+				processor REAL,
+				graphics REAL,
+				background REAL,
+				PRIMARY KEY (app, day)
+			) STRICT, WITHOUT ROWID
+		`
 	})
 }

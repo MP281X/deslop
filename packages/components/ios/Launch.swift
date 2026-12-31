@@ -17,6 +17,7 @@ public final class LaunchDelegate: ExpoAppDelegateSubscriber {
   public func subscriberDidRegister() {
     // iOS may prepare the process long before the app is opened, and holds it short of here until then.
     Launch.began = ProcessInfo.processInfo.environment["ActivePrewarm"] == "1" ? .now : started()
+    Battery.watch()
   }
 }
 

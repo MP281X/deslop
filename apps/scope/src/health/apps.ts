@@ -1,12 +1,15 @@
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
+import {SIGN_IN_APPS} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
-import {countFormat, countOf, durationOf, momentOf, nounOf} from '@deslop/components/format'
+import {countFormat, countOf, durationOf, momentOf, noneYetOf, nounOf} from '@deslop/components/format'
 import {FAILED, QUARTER_MS, Squares, UNMEASURED, levelOf, usualRuns} from '@deslop/components/squares'
 import {HOURS, Hour, Tile, TileId, TilePart} from '@deslop/components/wall'
 
 import {AppChoice} from './contract.ts'
 
+import type {BatteryDay} from '#battery/contract.ts'
+import {batteryOf} from '#battery/days.ts'
 import {AppName, appName} from '#telemetry/contract.ts'
 import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
 import type {Incident} from '#telemetry/incidents.ts'
@@ -108,6 +111,7 @@ function unproven(incident: Incident, now: DateTime.Utc) {
 function appOf(
 	app: AppChoice,
 	read: {
+		readonly battery: ReturnType<typeof batteryOf>
 		readonly day: Day
 		readonly incidents: readonly Incident[]
 		readonly now: DateTime.Utc
@@ -163,26 +167,29 @@ function appOf(
 		}),
 		id: TileId.make(app),
 		// How long they took, against their usual.
-		measures: pipe(
-			paces,
-			Array.map(Struct.get('much')),
-			Array.reduce(0, Number.max),
-			Option.liftPredicate(most => most > 0),
-			Option.map(most => ({
-				figure: `${Number.round(most, 1)}× usual`,
-				hours: Array.map(paces, (pace, at) =>
-					Hour.make({
-						at: Option.some(DateTime.add(read.day.from, {hours: at})),
-						health: Option.isSome(pace.slowed) ? 'odd' : 'fine',
-						much: pace.much,
-						peak: Option.contains(peakMuch, at),
-						value: pace.much > 0 ? Option.some(`${Number.round(pace.much, 1)}× usual`) : Option.none()
-					})
-				),
-				words: 'Peak time per run'
-			})),
-			Option.toArray
-		),
+		measures: [
+			...pipe(
+				paces,
+				Array.map(Struct.get('much')),
+				Array.reduce(0, Number.max),
+				Option.liftPredicate(most => most > 0),
+				Option.map(most => ({
+					figure: `${Number.round(most, 1)}× usual`,
+					hours: Array.map(paces, (pace, at) =>
+						Hour.make({
+							at: Option.some(DateTime.add(read.day.from, {hours: at})),
+							health: Option.isSome(pace.slowed) ? 'odd' : 'fine',
+							much: pace.much,
+							peak: Option.contains(peakMuch, at),
+							value: pace.much > 0 ? Option.some(`${Number.round(pace.much, 1)}× usual`) : Option.none()
+						})
+					),
+					words: 'Peak time per run'
+				})),
+				Option.toArray
+			),
+			...read.battery.measures
+		],
 		name: appTitle(app)
 	}
 	const failing = Array.filter(read.incidents, incident => incident.state === 'failing')
@@ -212,24 +219,38 @@ function appOf(
 	}
 	const calm = Option.match(paceOf(byHour[`${Number.decrement(HOURS)}`] ?? [], read.day).slowed, {
 		onNone: () =>
-			Tile.make({
-				...shared,
-				brief: Option.some(`${countFormat.format(read.runs)} ${nounOf(read.runs, 'run', 'runs')}`),
-				facts: [],
-				figure: countFormat.format(read.runs),
-				health: 'fine',
-				parts: pipe(
-					read.routes,
-					Array.take(ROUTES.most),
-					Array.map(route =>
-						TilePart.make({
-							name: route.name,
-							share: route.runs / (read.routes[0]?.runs ?? 1),
-							value: countFormat.format(route.runs)
-						})
-					)
-				),
-				words: `${nounOf(read.runs, 'run', 'runs')} in the last day`
+			Option.match(read.battery.jump, {
+				onNone: () =>
+					Tile.make({
+						...shared,
+						brief: Option.some(`${countFormat.format(read.runs)} ${nounOf(read.runs, 'run', 'runs')}`),
+						facts: [],
+						figure: countFormat.format(read.runs),
+						health: 'fine',
+						parts: pipe(
+							read.routes,
+							Array.take(ROUTES.most),
+							Array.map(route =>
+								TilePart.make({
+									name: route.name,
+									share: route.runs / (read.routes[0]?.runs ?? 1),
+									value: countFormat.format(route.runs)
+								})
+							)
+						),
+						words: `${nounOf(read.runs, 'run', 'runs')} in the last day`
+					}),
+				onSome: jump =>
+					Tile.make({
+						...shared,
+						facts: [
+							{label: 'Day', value: jump.date},
+							{label: 'Usually', value: durationOf(jump.usual)}
+						],
+						figure: durationOf(jump.background),
+						health: 'odd',
+						words: 'in iPhone background'
+					})
 			}),
 		onSome: route =>
 			Tile.make({
@@ -264,9 +285,11 @@ function appOf(
 	} satisfies AppHealth
 }
 
-// Every app of ours over the last day: broken while a route of its fails and nothing says that is over, odd while a newer release or a clean run says it may be and while it runs slower than its own usual, else fine.
-export function appsOf(day: Day, found: readonly Incident[], now: DateTime.Utc) {
+// Every app of ours over the last day: broken while a route of its fails and nothing says that is over, odd while a newer release or a clean run says it may be and while it runs slower than its own usual or its iPhone app is at work unseen far longer than it usually is, else fine.
+export function appsOf(day: Day, found: readonly Incident[], battery: readonly BatteryDay[], now: DateTime.Utc) {
 	const incidents = Array.groupBy(found, incident => appName(incident.service))
+	const phones = HashSet.fromIterable<string>(SIGN_IN_APPS)
+	const costs = Array.groupBy(battery, Struct.get('app'))
 	// What the runtime does in every app says nothing of one, such as the look for an update.
 	const own = pipe(
 		day.uses,
@@ -277,7 +300,9 @@ export function appsOf(day: Day, found: readonly Incident[], now: DateTime.Utc) 
 	)
 	return Array.map(AppChoice.literals, name => {
 		const app = AppName.make(name)
-		return appOf(name, {
+		const cost = batteryOf(costs[name] ?? [], now)
+		const health = appOf(name, {
+			battery: cost,
 			day,
 			incidents: incidents[app] ?? [],
 			now,
@@ -294,6 +319,9 @@ export function appsOf(day: Day, found: readonly Incident[], now: DateTime.Utc) 
 			runs: runsOf(Array.filter(day.uses, ran => ran.key.app === app)),
 			uses: Array.filter(day.uses, use => use.key.app === app)
 		})
+		if (!HashSet.has(phones, name) || Array.isReadonlyArrayNonEmpty(cost.measures)) return health
+		const untold = {label: 'iPhone battery', value: noneYetOf('reports')}
+		return {...health, tile: Tile.make(Struct.assign(health.tile, {facts: [...health.tile.facts, untold]}))}
 	})
 }
 

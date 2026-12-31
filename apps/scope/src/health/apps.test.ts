@@ -31,7 +31,7 @@ function stash(uses: readonly HourUse[], incidents: readonly Incident[] = []) {
 		usual: Record.fromIterableWith(uses, found => [OperationKey.id(found.key), Duration.millis(100)])
 	} satisfies Day
 	return pipe(
-		appsOf(day, incidents, NOW),
+		appsOf(day, incidents, [], NOW),
 		Array.findFirst(found => found.app === 'stash'),
 		Option.getOrThrow
 	)

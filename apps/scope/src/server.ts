@@ -13,6 +13,8 @@ import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
 
+import {batteryHttp} from '#battery/handlers.ts'
+import {Battery} from '#battery/server.ts'
 import {healthToolHandlers, healthTools} from '#health/mcp.ts'
 import {Health} from '#health/server.ts'
 import {ingestionHttp} from '#ingestion/handlers.ts'
@@ -25,7 +27,10 @@ import {traceAppHandlers, traceAppTools} from '#traces/mcp.ts'
 
 const toolkit = Toolkit.merge(healthTools, searchTools, traceAppTools)
 
-const layerServices = Layer.provideMerge(Layer.mergeAll(Health.layer, Search.layer, Ingestion.layer), Telemetry.layer)
+const layerServices = Layer.mergeAll(Health.layer, Search.layer, Ingestion.layer).pipe(
+	Layer.provideMerge(Battery.layer),
+	Layer.provideMerge(Telemetry.layer)
+)
 
 const handlers = WallRpcs.admin.toLayer(
 	Effect.gen(function* () {
@@ -56,6 +61,7 @@ runApp({
 					})
 				)
 			),
+			batteryHttp,
 			ingestionHttp,
 			layerWidget(
 				widgetOf(FigureScene),

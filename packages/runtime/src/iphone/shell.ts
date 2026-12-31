@@ -17,6 +17,7 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
+import {layerBattery} from '#iphone/battery.ts'
 import {noteLeaving, registerNotifications, turned} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession} from '#iphone/session.ts'
@@ -215,6 +216,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			return Layer.provideMerge(
 				Layer.mergeAll(
 					Layer.effectDiscard(prepare),
+					layerBattery(options.name, origins.appOrigin, session.sessionHeaders),
 					Layer.effectDiscard(
 						Effect.gen(function* () {
 							const account = yield* Shell
