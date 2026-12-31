@@ -191,7 +191,7 @@ export class Approach {
 		this.legs = 0
 		this.leg = 0
 		this.me.lost = 1
-		this.to.x = 1e6
+		this.seeks = 0
 		this.search = Option.none()
 	}
 
