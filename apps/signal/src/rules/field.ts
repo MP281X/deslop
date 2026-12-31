@@ -159,11 +159,11 @@ function limb(tree: Solid, nth: number) {
 
 export function planField(land: Watershed, i: number, j: number) {
 	const site = pipe(
-		land.district(Math.floor((i * FIELD) / DISTRICT), Math.floor((j * FIELD) / DISTRICT)),
+		land.districts.of(Math.floor((i * FIELD) / DISTRICT), Math.floor((j * FIELD) / DISTRICT)),
 		Option.fromUndefinedOr,
 		Option.filter(near => near.key === fieldKey(i, j))
 	)
-	const plot = {i, j, roads: land.roads.field(i, j), seed: scatter(i, j, land.seed)}
+	const plot = {i, j, roads: land.roads.of(i, j), seed: scatter(i, j, land.seed)}
 	const all = scene(land, plot, site)
 	const walls = [
 		...Array.flatMap(all.features, item => coursesOf(item.solid)),

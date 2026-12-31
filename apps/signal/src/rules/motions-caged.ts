@@ -9,7 +9,6 @@ const GUARD = {
 	chest: [10, 38, 2],
 	grip: [-0.47, -0.58, 0.02],
 	hips: [8, 20, 0],
-	look: [0, 0],
 	palm: [0.46, -0.54, 0.13],
 	place: [0, -0.1, -0.05]
 } as const satisfies PoseShape & {readonly palm: Vec3}
@@ -101,7 +100,6 @@ const CIRCLE: MoveOptions = {
 	tells: 0.55,
 	touch: 0.95,
 	track: 0.78,
-	turn: 9,
 	up: 0.4,
 	warn: 'red',
 	wear: 60

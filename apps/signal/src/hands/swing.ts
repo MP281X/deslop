@@ -1,9 +1,9 @@
 // How the camera gives as he moves: wider and further back at speed, ahead of him, down as he lands, along a slope. It
 // comes to rest while he is locked on to somebody, and leaves the slope alone while a hand turns the view.
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 import type {Framed} from './subject.ts'
 
-import {clamp, larger, smooth} from '#rules/math.ts'
+import {RAD, clamp, larger, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // How much of the way to its target something goes in this time.

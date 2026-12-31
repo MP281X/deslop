@@ -4,14 +4,14 @@ import {Array, Function, MutableRef, Option, Struct} from 'effect'
 
 import {Asks} from './asks.ts'
 import {Camera} from './camera.ts'
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 import {clicks} from './mouse.ts'
 import {Press} from './presses.ts'
 import {Touch} from './touch.ts'
 import {coalesced, shortcut} from './waiting.ts'
 
 import {Game} from '#rules/game.ts'
-import {forRange} from '#rules/math.ts'
+import {RAD, forRange} from '#rules/math.ts'
 import {ActorInput, FRIENDS, HZ, RUN, Word} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 

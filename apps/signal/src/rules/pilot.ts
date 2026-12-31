@@ -8,11 +8,10 @@ import type {Handling} from './handling.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {ROPE} from './passage.ts'
 import type {Tape} from './tape.ts'
-import {ActorInput, HZ, Word} from './wire.ts'
+import {ActorInput, HZ, MS, Word} from './wire.ts'
 
 // Before anything he ever did.
 const LONG_AGO = -1e9
-const MS = 1000 / HZ
 
 type Press = {readonly at: number; readonly from: number; readonly way: number}
 
@@ -396,7 +395,7 @@ export class Pilot {
 		} else {
 			this.steer(now)
 		}
-		if (this.me.act.def.power === 0) this.me.forget()
+		if (this.me.act.def.power === 0) this.me.evaded.clear()
 	}
 
 	private steer(now: number) {

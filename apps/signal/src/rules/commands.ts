@@ -42,9 +42,7 @@ export class Commands {
 	private past = 0
 	private lateStick = 0
 	private until = 0
-	private latestStick = 0
-	private latestLock = 0
-	private latestTick = 0
+	private latest = {lock: 0, stick: 0, tick: 0}
 
 	// Steps played with what he held before, for want of news.
 	private readonly guessed = new Uint32Array(KEPT)
@@ -60,17 +58,17 @@ export class Commands {
 			return
 		}
 		if (
-			this.latestTick > 0 &&
-			tick > this.latestTick &&
-			tick - this.latestTick <= WAIT &&
-			(this.latestStick !== 0 || this.latestLock !== 0)
+			this.latest.tick > 0 &&
+			tick > this.latest.tick &&
+			tick - this.latest.tick <= WAIT &&
+			(this.latest.stick !== 0 || this.latest.lock !== 0)
 		) {
-			this.guess(tick, this.latestStick)
+			this.guess(tick, this.latest.stick)
 		}
 	}
 
 	private guess(tick: number, stick: number) {
-		this.putCarried(tick, {gesture: gestureOfLock(this.latestLock), stick})
+		this.putCarried(tick, {gesture: gestureOfLock(this.latest.lock), stick})
 		this.guessed[tick % KEPT] = tick
 	}
 
@@ -84,9 +82,7 @@ export class Commands {
 		this.heard = 0
 		this.until = 0
 		this.lateStick = 0
-		this.latestStick = 0
-		this.latestLock = 0
-		this.latestTick = 0
+		this.latest = {lock: 0, stick: 0, tick: 0}
 	}
 
 	private putCarried(tick: number, asked: Asked) {
@@ -105,15 +101,9 @@ export class Commands {
 	}
 
 	put(tick: number, asked: Asked) {
-		this.gestures[tick % KEPT] = asked.gesture
-		this.sticks[tick % KEPT] = asked.stick
-		this.tags[tick % KEPT] = tick
+		this.putCarried(tick, asked)
 		this.last = Number.max(this.last, tick)
-		if (tick >= this.latestTick) {
-			this.latestTick = tick
-			this.latestStick = asked.stick
-			this.latestLock = lockOfGesture(asked.gesture)
-		}
+		if (tick >= this.latest.tick) this.latest = {lock: lockOfGesture(asked.gesture), stick: asked.stick, tick}
 	}
 
 	get(tick: number, out: ActorInput) {
@@ -125,8 +115,8 @@ export class Commands {
 
 	// What he held last, without a press.
 	hold(out: ActorInput) {
-		out.steer(this.latestStick)
-		out.ask(gestureOfLock(this.latestLock))
+		out.steer(this.latest.stick)
+		out.ask(gestureOfLock(this.latest.lock))
 		return out
 	}
 
@@ -182,11 +172,7 @@ export class Commands {
 		} else {
 			this.until = 0
 		}
-		if (end >= this.latestTick) {
-			this.latestTick = end
-			this.latestStick = now.stick
-			this.latestLock = now.lock
-		}
+		if (end >= this.latest.tick) this.latest = {...now, tick: end}
 		this.heard = end
 		const late = Array.filter(steps, (asked, nth) => this.settle(Number.increment(end - count + nth), asked, settled))
 		for (const asked of late) this.rescue(settled, asked)

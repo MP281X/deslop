@@ -3,9 +3,10 @@ import {Array, Number, Order, Predicate, pipe} from 'effect'
 
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp, larger, mostOf, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {Vec} from './vector.ts'
 
-const SIDES = [-1, 1] as const
+export const SIDES = [-1, 1] as const
 
 // How far a point is from a solid, negative inside, and the shortest way out.
 export class Way {
@@ -89,15 +90,9 @@ export type PlacedOptions = {
 	readonly stand: boolean
 }
 
-// An upright box round something.
-export type Room = {
-	readonly x0: number
-	readonly x1: number
-	readonly y0: number
-	readonly y1: number
-	readonly z0: number
-	readonly z1: number
-}
+// A piece of the floor, and the upright box over one.
+export type Area = {readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number}
+export type Room = Area & {readonly y0: number; readonly y1: number}
 
 export class Solid {
 	readonly axes: readonly [Vec, Vec, Vec]
@@ -478,13 +473,11 @@ export class Sunk {
 	}
 }
 
-export type UprightOptions = {
+export type UprightOptions = Flat & {
 	readonly name?: string
 	readonly prop?: boolean
-	readonly x: number
 	readonly y0: number
 	readonly y1: number
-	readonly z: number
 }
 export type BoxOptions = UprightOptions & {
 	readonly a?: number

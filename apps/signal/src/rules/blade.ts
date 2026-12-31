@@ -3,18 +3,14 @@ import {Array, Option, Predicate} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactSin} from './exact.ts'
-import {clamp, larger, lerp, smaller} from './math.ts'
+import {clamp, FIVE, FOUR, G, larger, lerp, smaller, THRICE} from './math.ts'
 import type {Arm, Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Cut, Sunk, Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Nearest, Quat, UP, Vec} from './vector.ts'
 
-const G = 9.81
 const TWICE = [0, 1] as const
-const THRICE = [0, 1, 2] as const
-const FOUR = [0, 1, 2, 3] as const
-const FIFTHS = [0, 1, 2, 3, 4] as const
 // How thick the edge and the hands are for what stands there.
 const THIN = 0.008
 const HANDS = 0.045
@@ -24,10 +20,6 @@ const ROUNDS = Array.range(0, 13)
 
 function over(way: Vec, dt: number) {
 	return way.put(way.x / dt, way.y / dt, way.z / dt)
-}
-
-function approach(value: Vec, to: Vec, share: number) {
-	value.put(value.x + (to.x - value.x) * share, value.y + (to.y - value.y) * share, value.z + (to.z - value.z) * share)
 }
 
 // How a weight on a spring speeds up: so far to go, so much slower than what it follows.
@@ -48,7 +40,7 @@ export class Blade {
 	dropped = false
 	// Where the hands have it, and where they had it before the step.
 	readonly held = new Vec()
-	protected readonly heldBefore = new Vec()
+	readonly heldBefore = new Vec()
 	// Seen from between the shoulders.
 	readonly grip = new Vec()
 	readonly gripSpeed = new Vec()
@@ -69,11 +61,11 @@ export class Blade {
 	private readonly cut = new Cut()
 	private deep = 0
 	private readonly elbow = new Vec()
-	private readonly fallA = new Vec()
-	private readonly fallB = new Vec()
+	readonly fallA = new Vec()
+	readonly fallB = new Vec()
 	// The hand that holds nothing, from between the shoulders, and how fast it goes.
-	private readonly freeAt = new Vec()
-	private readonly freeSpeed = new Vec()
+	readonly freeAt = new Vec()
+	readonly freeSpeed = new Vec()
 	private readonly front = new Vec()
 	private left = 0
 	private readonly line = new Vec()
@@ -87,19 +79,19 @@ export class Blade {
 	private readonly sunk = new Sunk()
 	private readonly turnedBack = new Quat()
 	private readonly wish = new Vec()
-	private readonly wishBefore = new Vec()
-	private readonly wishSpeed = new Vec()
-	private readonly wishSpin = new Vec()
+	readonly wishBefore = new Vec()
+	readonly wishSpeed = new Vec()
+	readonly wishSpin = new Vec()
 	private readonly wishTurn = new Quat()
 	readonly wishTurnBefore = new Quat()
 	private readonly wasA = new Vec()
 	private readonly wasB = new Vec()
 	private readonly wrist = new Vec()
 	private readonly yoke = new Vec()
-	private readonly yokeBefore = new Vec()
+	readonly yokeBefore = new Vec()
 	private readonly yokeGain = new Vec()
 	private readonly yokeSpeed = new Vec()
-	private readonly yokeSpeedBefore = new Vec()
+	readonly yokeSpeedBefore = new Vec()
 
 	constructor(body: Body) {
 		this.body = body
@@ -189,7 +181,7 @@ export class Blade {
 		const late = 1 - exactExp(-dt * 83)
 		const om = 27 * this.stiffness
 		const ow = 24 * this.stiffness
-		approach(this.wishSpeed, over(this.a.difference(this.wish, this.wishBefore), dt), late)
+		this.wishSpeed.between(this.wishSpeed, over(this.a.difference(this.wish, this.wishBefore), dt), late)
 		const speed: Vec = this.gripSpeed
 		const lag = this.a.scaled(this.wishSpeed, 0.9).add(speed, -1)
 		speed.put(
@@ -201,7 +193,7 @@ export class Blade {
 		this.wishBefore.set(this.wish)
 		this.a.log(this.step.product(this.wishTurn, this.turnedBack.inverse(this.wishTurnBefore)))
 		this.wishTurnBefore.set(this.wishTurn)
-		approach(this.wishSpin, over(this.a, dt), late)
+		this.wishSpin.between(this.wishSpin, over(this.a, dt), late)
 		this.a.log(this.step.product(this.wishTurn, this.turnedBack.inverse(this.turn)))
 		this.point()
 		this.spin.put(
@@ -327,19 +319,16 @@ export class Blade {
 		this.tip.set(this.a)
 		this.root.sum(this.held, this.line, this.size.from)
 		const share = -this.size.mass / this.body.rig.build.weight
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
-		const x = (gain.x * c - gain.z * s) * share
-		const z = (gain.x * s + gain.z * c) * share
-		this.body.bearing.kicks.place.x += x * dt
-		this.body.bearing.kicks.place.z += z * dt
-		this.body.bearing.kicks.place.y += gain.y * share * dt * 0.6
+		const by = this.body.seen(this.across, gain.x, gain.z).scale(share)
+		this.body.bearing.jolts.place.speed.x += by.x * dt
+		this.body.bearing.jolts.place.speed.z += by.z * dt
+		this.body.bearing.jolts.place.speed.y += gain.y * share * dt * 0.6
 		this.b.difference(this.held, this.yokeBefore)
 		const twist = (this.b.z * gain.x - this.b.x * gain.z) * share
-		this.body.bearing.kicks.chest.x += twist * dt * 2.2
-		this.body.bearing.kicks.hips.x += twist * dt * 0.7
-		this.body.bearing.kicks.chest.y += z * dt * 1.2
-		this.body.bearing.kicks.chest.z -= x * dt * 1.2
+		this.body.bearing.jolts.chest.speed.x += twist * dt * 2.2
+		this.body.bearing.jolts.hips.speed.x += twist * dt * 0.7
+		this.body.bearing.jolts.chest.speed.y += by.z * dt * 1.2
+		this.body.bearing.jolts.chest.speed.z -= by.x * dt * 1.2
 		this.body.bearing.balance(this.body.rig.centre())
 	}
 
@@ -368,8 +357,7 @@ export class Blade {
 		this.back(share)
 		const side: number = this.spin.y
 		const power = smaller(1, this.spin.length() / 45)
-		const ahead =
-			(this.body.velocity.x * exactSin(this.body.yaw) + this.body.velocity.z * exactCos(this.body.yaw)) * 0.1
+		const ahead = this.body.seen(this.a, this.body.velocity.x, this.body.velocity.z).z * 0.1
 		this.spin.scale(-0.05)
 		this.gripSpeed.scale(0)
 		this.tipSpeed.put(0, 0, 0)
@@ -377,10 +365,10 @@ export class Blade {
 		this.body.start(name, {from: this.body.act.name})
 		this.body.act.ring = power
 		// Blade and hands stand; the weight behind them still comes on, into the arms.
-		this.body.bearing.kicks.chest.y += 1.5 * power
-		this.body.bearing.kicks.place.z += clamp(ahead, 0, 0.5)
-		this.body.bearing.kicks.chest.x += clamp(side * 0.03, -1.2, 1.2)
-		this.body.bearing.kicks.head.y += 1.4 * power
+		this.body.bearing.jolts.chest.speed.y += 1.5 * power
+		this.body.bearing.jolts.place.speed.z += clamp(ahead, 0, 0.5)
+		this.body.bearing.jolts.chest.speed.x += clamp(side * 0.03, -1.2, 1.2)
+		this.body.bearing.jolts.head.speed.y += 1.4 * power
 		this.body.velocity.scale(0.06)
 		this.body.gain.put(0, 0, 0)
 	}
@@ -404,12 +392,11 @@ export class Blade {
 
 	// One end of it, so far from the hands, goes no faster than that by itself, and is lobbed besides.
 	private throwEnd(speed: Vec, at: number, most: number, lob: readonly [number, number]) {
-		const c = exactCos(this.body.yaw)
-		const s = exactSin(this.body.yaw)
+		const thrown = this.body.local(this.other, ...lob)
 		speed.put(
-			clamp(this.body.velocity.x + this.normal.x * at, -most, most) + (lob[0] * c + lob[1] * s),
+			clamp(this.body.velocity.x + this.normal.x * at, -most, most) + thrown.x,
 			clamp(this.body.velocity.y + this.normal.y * at, -most, most),
-			clamp(this.body.velocity.z + this.normal.z * at, -most, most) + (lob[1] * c - lob[0] * s)
+			clamp(this.body.velocity.z + this.normal.z * at, -most, most) + thrown.z
 		)
 	}
 
@@ -646,12 +633,7 @@ export class Blade {
 		const deep = this.deep === 0 ? 0.003 : this.deep
 		const far = Math.abs(this.arm)
 		const share = round < 8 ? clamp(0.95 - far / 1.1, 0.1, 1) : 0.6
-		const held: Vec = this.held
-		held.put(
-			held.x + this.normal.x * deep * share,
-			held.y + this.normal.y * deep * share,
-			held.z + this.normal.z * deep * share
-		)
+		this.held.add(this.other.scaled(this.normal, deep), share)
 		if (far > 0.2 && round < 12) this.swingOut(deep, share)
 	}
 
@@ -663,14 +645,10 @@ export class Blade {
 	private probe(solid: Solid, length: number) {
 		this.deepen(0, 0)
 		this.normal.put(0, 0, 0)
-		for (const nth of FIFTHS) {
+		for (const nth of FIVE) {
 			const share = this.cut.from + ((this.cut.to - this.cut.from) * nth) / 4
-			solid.exit(
-				this.a.x + (this.b.x - this.a.x) * share,
-				this.a.z + (this.b.z - this.a.z) * share,
-				this.body.place,
-				this.out
-			)
+			const at = this.other.between(this.a, this.b, share)
+			solid.exit(at.x, at.z, this.body.place, this.out)
 			if (0.012 - this.out.d > this.deep) {
 				this.deepen(0.012 - this.out.d, this.size.end + share * length)
 				this.normal.put(this.out.x, this.out.y, this.out.z)
@@ -809,12 +787,11 @@ export class Blade {
 		const met = {any: false}
 		for (const part of this.body.rig.solids) if (this.partOff(part, dt)) met.any = true
 		this.point()
-		const x = this.held.x + this.line.x * this.size.to
-		const z = this.held.z + this.line.z * this.size.to
-		const low = this.body.act.def.skim.high > 0 ? this.body.ground.beneath(x, z) : this.body.ground.under(x, z)
-		const y = this.held.y + this.line.y * this.size.to - low
+		const tip = this.other.sum(this.held, this.line, this.size.to)
+		const skims = this.body.act.def.skim.high > 0
+		const y = tip.y - (skims ? this.body.ground.beneath(tip.x, tip.z) : this.body.ground.under(tip.x, tip.z))
 		// In a face of earth it comes up beside him, out of there, unless a blow is on its way.
-		const buried = !this.body.act.on && !this.body.kind.foe && this.body.ground.buries(x, z, y + low)
+		const buried = !this.body.act.on && !this.body.kind.foe && this.body.ground.buries(tip.x, tip.z, tip.y)
 		if (y >= 0.035 && !buried) return met.any
 		const need = buried ? BURIED : (0.035 - y) / this.size.to
 		this.across.cross(this.line, UP)
@@ -852,29 +829,9 @@ export class Blade {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'dropped', 'led')
-		for (const place of [
-			this.held,
-			this.heldBefore,
-			this.freeAt,
-			this.freeSpeed,
-			this.grip,
-			this.gripSpeed,
-			this.root,
-			this.spin,
-			this.tip,
-			this.tipSpeed,
-			this.fallA,
-			this.fallB,
-			this.wishBefore,
-			this.wishSpeed,
-			this.wishSpin,
-			this.yokeBefore,
-			this.yokeSpeedBefore,
-			...this.palms
-		]) {
-			place.keep(tape)
-		}
-		tape.keep(this, 'turn', 'turnBefore', 'wishTurnBefore')
+		tape.keep(this, 'dropped', 'led', 'held', 'heldBefore', 'freeAt', 'freeSpeed', 'grip', 'gripSpeed', 'root', 'spin')
+		tape.keep(this, 'tip', 'tipSpeed', 'fallA', 'fallB', 'wishBefore', 'wishSpeed', 'wishSpin', 'yokeBefore')
+		tape.keep(this, 'yokeSpeedBefore', 'turn', 'turnBefore', 'wishTurnBefore')
+		for (const palm of this.palms) palm.keep(tape)
 	}
 }

@@ -134,7 +134,7 @@ export function dangers(
 			one.nth > FRIENDS &&
 			String.isNonEmpty(act.def.warn) &&
 			act.t < act.def.bite[1] &&
-			!act.hasMet(scene.me.slot) &&
+			!act.met.has(scene.me.slot) &&
 			one.body.means(scene.me, feel.lock.danger) &&
 			!lens.holds(chest)
 		) {

@@ -1,6 +1,6 @@
 import {Function, Option} from 'effect'
 
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 import {Framing, bearing} from './framing.ts'
 import type {Player} from './hands.ts'
 import {Room} from './room.ts'
@@ -12,7 +12,7 @@ import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
 import type {Land, SpawnPoint} from '#rules/land.ts'
-import {clamp, larger, lerp, smaller, smooth} from '#rules/math.ts'
+import {RAD, clamp, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 export class Camera {

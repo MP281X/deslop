@@ -22,7 +22,7 @@ import {HZ} from './wire.ts'
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 1.1
 // What others hear or see just as it is told.
-const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo'] as const
+const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo', 'jump', 'land'] as const
 
 function partOf(part: number) {
 	if (part === 3) return 'head'
@@ -163,6 +163,9 @@ export class Fighter extends Body {
 	spend(life: number) {
 		this.hp -= life
 	}
+	keepAlive(least: number) {
+		this.least = least
+	}
 	// With the long-drop gravity curve, 5 m lands at 22 m/s and 15 m at 52.
 	impact(speed: number) {
 		if (speed <= this.feel.fall.hurts) return false
@@ -178,9 +181,6 @@ export class Fighter extends Body {
 	private unbroken(speed: number) {
 		if (this.act.def.falls > 0) return lerp(this.feel.fall.bladeHurts, 1, smooth(speed, 50, 58))
 		return this.rollBuffered ? lerp(this.feel.fall.rollHurts, 1, smooth(speed, 40, 52)) : 1
-	}
-	keepAlive(least: number) {
-		this.least = least
 	}
 
 	get inCombat() {
@@ -281,11 +281,10 @@ export class Fighter extends Body {
 	// Thrown off its feet along the ground. The door hangs for the hit; the struck body leaves it first.
 	flies(x: number, z: number) {
 		this.slow = this.feel.hitPause.hurled
-		this.act.hurl()
+		this.act.hurled = true
 		this.velocity.x = x
 		this.velocity.z = z
-		this.gain.x = 0
-		this.gain.z = 0
+		this.gain.put(0, 0, 0)
 	}
 
 	bump(at: Vec, along: Vec, power: number) {
@@ -302,9 +301,8 @@ export class Fighter extends Body {
 			this.tellDash()
 		} else if (name === 'dashend') {
 			this.tellDashEnd()
-		} else if (name === 'jump' || name === 'land' || name === 'fallcut') {
-			const up = name === 'fallcut' ? this.alt : 0
-			this.chronicle.say(name, this, {at: this.spot.put(this.place.x, this.place.y + up, this.place.z), power})
+		} else if (name === 'fallcut') {
+			this.chronicle.say(name, this, {at: this.spot.put(this.place.x, this.place.y + this.alt, this.place.z), power})
 		}
 	}
 
@@ -483,32 +481,19 @@ export class Fighter extends Body {
 		event.ms = larger(0, left * 1000)
 	}
 
-	forget() {
-		this.evaded.clear()
-	}
-
-	evadedBy(other: Fighter) {
-		return this.evaded.has(other.slot)
-	}
-
 	// Told once in a blow.
 	missed(other: Fighter) {
-		if (this.evadedBy(other)) return
+		if (this.evaded.has(other.slot)) return
 		this.evaded.add(other.slot)
 		const event = this.chronicle.say('dodge', this, {at: other.rig.chest.at})
 		event.target = other.slot
 	}
 
-	// Its blow met him after all, or is over.
-	meant(other: Fighter) {
-		this.evaded.drop(other.slot)
-	}
-
 	// Its blow is over. Whom a dash saved from all of it can dash again at once.
 	spares(others: readonly Fighter[]) {
-		for (const other of Array.filter(others, one => this.evadedBy(one))) {
+		for (const other of Array.filter(others, one => this.evaded.has(one.slot))) {
 			other.pause = 0
-			this.meant(other)
+			this.evaded.drop(other.slot)
 		}
 	}
 
@@ -554,11 +539,6 @@ export class Fighter extends Body {
 		} else {
 			this.flinch = Number.increment(this.flinch)
 		}
-	}
-
-	// Three blows in a row it does not take.
-	get worn() {
-		return this.flinch > (this.spare ? 2 : 1) - (this.kind.stout ? 1 : 0)
 	}
 
 	// Whom it fights now, and so whom it looks at.
@@ -636,13 +616,10 @@ export class Fighter extends Body {
 
 	// Where and which way a blow pushes, on the part it met: that part goes with the edge, the others are taken along.
 	give(part: number, where: Vec, edge: Vec, power: number) {
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
-		const x = edge.x * c - edge.z * s
-		const z = edge.x * s + edge.z * c
-		const rx = where.x - this.rig.chest.at.x
-		const rz = where.z - this.rig.chest.at.z
-		const round = clamp(((rx * s + rz * c) * x - (rx * c - rz * s) * z) / 0.2, -1, 1)
+		const x: number = this.seen(this.spot, edge.x, edge.z).x
+		const z: number = this.spot.z
+		const at = this.seen(this.eye, where.x - this.rig.chest.at.x, where.z - this.rig.chest.at.z)
+		const round = clamp((at.z * x - at.x * z) / 0.2, -1, 1)
 		const jab: Handling['hitJolt'] = this.feel.hitJolt
 		const by = jab[partOf(part)]
 		this.jab.place.put(
@@ -754,11 +731,10 @@ export class Fighter extends Body {
 
 	// How his body gives way to it.
 	private bend(name: string, blow: Struck, power: number) {
-		const s = exactSin(this.yaw)
-		const c = exactCos(this.yaw)
+		const way = this.seen(this.spot, blow.dir.x, blow.dir.z)
 		const hit: Hit = this.act.hit
-		hit.x = blow.dir.x * c - blow.dir.z * s
-		hit.z = blow.dir.x * s + blow.dir.z * c
+		hit.x = way.x
+		hit.z = way.z
 		hit.side = -blow.side
 		hit.up = blow.up
 		const falls = name === 'fall' || name === 'die'

@@ -4,11 +4,10 @@ import {Array, Function, Number, Option} from 'effect'
 
 import type {Build, Girth} from './builds.ts'
 import {exactAcos, exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {clamp, larger, smaller, smooth, wrap} from './math.ts'
+import {clamp, FIVE, larger, smaller, smooth, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {FRONT, Nearest, Quat, UP, Vec} from './vector.ts'
 
-const FOLLOWS = [0, 1, 2, 3, 4] as const
 const REACHES = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 1, 1] as const
 const ARM_WEIGHTS = [
 	{bone: 'upper', share: 0.028, y: -0.13, z: 0},
@@ -127,10 +126,6 @@ class Hinge {
 		const turn = limit < Infinity ? clamp(wrap(turned), -limit, limit) : turned
 		wish.scale(exactCos(turn)).add(across, exactSin(turn))
 		this.bend(wish)
-	}
-
-	forget() {
-		this.side = 0
 	}
 
 	keep(tape: Tape) {
@@ -271,7 +266,7 @@ export class Arm {
 			if (lacks > 0) this.hand.at.add(rig.normal, lacks)
 		}
 		this.elbow.bend(this.wish)
-		this.elbow.forget()
+		this.elbow.side = 0
 		if (s.weapon.one) this.comeRound(rig.chest.turn, dt)
 		if (!rig.lies) return
 		this.elbow.lay(this.wish, rig.plane + larger(0.085 * s.k, s.radii.fore), rig.normal)
@@ -342,7 +337,7 @@ export class Arm {
 			this.was.turned(chest, this.fist)
 			this.was.add(blade, -this.was.dot(blade)).unit()
 		}
-		for (const _ of FOLLOWS) {
+		for (const _ of FIVE) {
 			this.lower.difference(this.grip, this.fore.at)
 			const along = this.lower.dot(blade)
 			this.lower.add(blade, -along)
@@ -845,10 +840,7 @@ export class Rig {
 		for (const bone of [this.pelvis, this.belly, this.chest, this.neck, this.head, this.weapon]) bone.keep(tape)
 		for (const limb of [...this.arms, ...this.legs]) limb.keep(tape)
 		tape.keep(this, 'palm', 'ground', 'lies')
-		this.slope.x = tape.num(this.slope.x)
-		this.slope.z = tape.num(this.slope.z)
-		this.slope.atX = tape.num(this.slope.atX)
-		this.slope.atZ = tape.num(this.slope.atZ)
+		tape.keep(this.slope, 'x', 'z', 'atX', 'atZ')
 		if (tape.loads) this.updatePlane()
 	}
 }

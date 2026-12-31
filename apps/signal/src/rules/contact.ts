@@ -4,30 +4,34 @@ import {Array, Option, pipe} from 'effect'
 import {Bounds, MARGIN} from './bounds.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
-import {clamp, larger, smaller} from './math.ts'
+import {BODY_RADIUS} from './land.ts'
+import {clamp, larger, smaller, THRICE} from './math.ts'
 import type {Flat} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Lean, MOST, Steering} from './steering.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {STEP, TENTHS, WIDE} from './walls.ts'
+import {TENTHS} from './walls.ts'
 
 // Metres a step the body gives way to what its limbs touch.
 const GIVE = 0.01
 // Metres a step he slides off what he was past before: a little over four a second.
 const EASE = 0.036
-const THRICE = [0, 1, 2] as const
 const HALVES = [0, 0.5, 1] as const
 // Where he looks for a place to stand: ever further off, all round.
-const AROUND = Array.flatMap(TENTHS, d =>
-	Array.makeBy(16, index => {
-		const ahead = {x: exactSin((index * Math.PI) / 8), z: exactCos((index * Math.PI) / 8)}
-		return {ahead, d, x: ahead.x * d, z: ahead.z * d} satisfies Spot
-	})
+const AROUND = pipe(
+	TENTHS,
+	Array.take(22),
+	Array.flatMap(d =>
+		Array.makeBy(16, index => {
+			const ahead = {x: exactSin((index * Math.PI) / 8), z: exactCos((index * Math.PI) / 8)}
+			return {ahead, d, x: ahead.x * d, z: ahead.z * d} satisfies Step
+		})
+	)
 )
 
-type Spot = {readonly ahead: Flat; readonly d: number} & Flat
+type Step = Flat & {readonly ahead: Flat; readonly d: number}
 
 // Which limbs a round of coming out looks at: ever more of them.
 function stageOf(nth: number) {
@@ -82,10 +86,10 @@ export class Contact extends Steering {
 	}
 
 	private stop(solid: Solid, nth: number) {
-		if (this.apartFrom(solid, 0.4) || this.over(solid, this.body.alt)) return
+		if (this.clearOf(solid, this.body.alt)) return
 		const way = solid.away(this.body.place.x, this.body.place.z, this.out)
-		if (way.d >= WIDE + 0.015) return
-		if (way.d < WIDE && !this.ducks(solid)) this.ease(way.x, way.z, WIDE - way.d)
+		if (way.d >= BODY_RADIUS + 0.015) return
+		if (way.d < BODY_RADIUS && !this.ducks(solid)) this.ease(way.x, way.z, BODY_RADIUS - way.d)
 		if (!solid.prop) this.bang(way.x, way.z)
 		this.halt(way.x, way.z)
 		if (nth === 0) this.lean(way.x, way.z)
@@ -118,14 +122,14 @@ export class Contact extends Steering {
 		const speed = this.body.velocity.x * x + this.body.velocity.z * z
 		if (speed >= -5) return
 		if (this.body.time - this.bumped > 0.3) {
-			this.span.put(this.body.place.x - x * WIDE, 1.1 * this.body.k, this.body.place.z - z * WIDE)
+			this.span.put(this.body.place.x - x * BODY_RADIUS, 1.1 * this.body.k, this.body.place.z - z * BODY_RADIUS)
 			this.body.bump(this.span, this.place.put(x, 0, z), -speed / 8)
 		}
 		this.bumped = this.body.time
 	}
 
 	// He loses the speed at which he goes into it.
-	private halt(x: number, z: number) {
+	halt(x: number, z: number) {
 		const speed = this.body.velocity.x * x + this.body.velocity.z * z
 		if (speed >= 0) return
 		this.body.velocity.x -= x * speed
@@ -181,8 +185,8 @@ export class Contact extends Steering {
 	private clearsDrop() {
 		const at: Vec = this.body.place
 		const speed = exactHypot(this.body.velocity.x, this.body.velocity.z)
-		if (this.goodAt.y <= at.y + STEP || speed <= 0.5) return false
-		const ahead = WIDE / speed
+		if (this.goodAt.y <= at.y + this.body.feel.ground.step || speed <= 0.5) return false
+		const ahead = BODY_RADIUS / speed
 		return this.roomy(at.x + this.body.velocity.x * ahead, at.z + this.body.velocity.z * ahead, 0)
 	}
 
@@ -238,7 +242,7 @@ export class Contact extends Steering {
 		return true
 	}
 
-	private landsOn(spot: Spot, up: number) {
+	private landsOn(spot: Step, up: number) {
 		const at: Vec = this.body.place
 		const x = at.x + spot.x
 		const z = at.z + spot.z
