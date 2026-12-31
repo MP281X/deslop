@@ -68,7 +68,7 @@ export class Bow {
 		const shakes = clamp(1 - (me.time - me.denied) / SHAKES)
 		const aside = options.still ? 0 : 9 * shakes * Math.sin(shakes * 16)
 		const line = bowLine({x: look.at.x + aside, y: look.at.y}, look.long)
-		strokes.add({...line, alpha: 0.75, end: 1, half: 1.3 + 2 * shakes, ink: Ink.Bone, start: share, tear: 1})
+		strokes.add({...line, alpha: 0.75, end: 1, half: 1.3 + 2 * shakes, ink: Ink.Black, start: share, tear: 1})
 		const ink = shakes > 0.4 ? Ink.Bone : look.ink
 		strokes.add({...line, alpha: 1, end: share, half: 3.2 + 1.4 * shakes, ink, start: 0, tear: 1.6})
 	}
