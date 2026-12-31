@@ -1,4 +1,18 @@
-import {Array, DateTime, Duration, Effect, Number, Option, Order, Record, Schema, Struct, flow, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Record,
+	Schema,
+	Struct,
+	flow,
+	pipe
+} from 'effect'
 
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -271,16 +285,18 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 		JOIN resources AS actor ON actor.id = span.resource
 	`
 	}
+	// Which run came to it at which step, as one text.
+	const outcome = sql`step || ':' || hex(trace) AS outcome`
 	const build = sql`ifnull(${buildOf(sql, sql`actor.version`)}, 0)`
 	// Notes the passes among these runs, of every step or of one, and answers those of which, and whether one came before a failure: the step then takes more clean runs to show solved.
 	const notePasses = Effect.fnUntraced(function* (ids: string, only: Option.Option<number>) {
 		return yield* Schema.decodeUnknownEffect(
-			Schema.Array(Schema.Struct({before: Schema.BooleanFromBit, step: Schema.Int}))
+			Schema.Array(Schema.Struct({before: Schema.BooleanFromBit, outcome: Schema.String, step: Schema.Int}))
 		)(
 			yield* sql`
 				INSERT INTO ${passes} (step, trace, at, build)
 				SELECT steps.id, traces.traceId, max(${cameOut}) FILTER (WHERE span.status = 0) AS at,
-					max(${build}) FILTER (WHERE span.status = 0) FROM json_each(${ids}) AS changed ${judged}
+					min(${build}) FILTER (WHERE span.status = 0) FROM json_each(${ids}) AS changed ${judged}
 				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
 					AND steps.name = root.name AND steps.noted IS NOT NULL
 					${Option.match(only, {onNone: () => sql``, onSome: step => sql`AND steps.id = ${step}`})}
@@ -288,7 +304,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 				JOIN resources AS actor ON actor.id = span.resource AND actor.service = steps.sender AND actor.runtime = steps.side
 				GROUP BY steps.id, traces.id HAVING NOT max(span.status = 1) AND at >= steps.noted
 				ON CONFLICT DO NOTHING
-				RETURNING step, EXISTS (SELECT 1 FROM ${failures} AS failed WHERE failed.step = passes.step AND failed.at >= passes.at) AS before
+				RETURNING step, ${outcome}, EXISTS (SELECT 1 FROM ${failures} AS failed WHERE failed.step = passes.step AND failed.at >= passes.at) AS before
 			`
 		)
 	})
@@ -342,31 +358,39 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 			const found = yield* listSteps(yield* now)
 			return incidentsOf(found, yield* DateTime.now)
 		}),
-		// Notes how these traces came out, in place of what was noted of them: at which steps any passed, and whether that moved an incident: a failure, or a pass before one. One more of a step known to fail moves nothing, so a step that fails every second costs no look at all it did before.
+		// Notes how these traces came out, in place of what was noted of them: at which steps any passed, and whether that moved an incident: a failure, a pass before one, or one of either that is so no longer. One more of a step known to fail moves nothing, so a step that fails every second costs no look at all it did before.
 		judge: Effect.fnUntraced(function* (ids: string, failing: Watched['failing']) {
 			const those = sql`trace IN (SELECT traceId FROM traces WHERE id IN (SELECT value FROM json_each(${ids})))`
-			yield* sql`DELETE FROM ${passes} WHERE ${those}`
-			yield* sql`DELETE FROM ${failures} WHERE ${those}`
+			const gone = [
+				...(yield* sql`DELETE FROM ${passes} WHERE ${those} RETURNING ${outcome}`),
+				...(yield* sql`DELETE FROM ${failures} WHERE ${those} RETURNING ${outcome}`)
+			]
 			yield* sql`
 				INSERT INTO ${steps} (service, runtime, name, step, sender, side)
 				SELECT DISTINCT resources.service, resources.runtime, root.name, span.name, actor.service, actor.runtime ${broken(ids)}
 				WHERE true ON CONFLICT DO NOTHING
 			`
 			const failed = yield* Schema.decodeUnknownEffect(
-				Schema.Array(Schema.Struct(Struct.pick(StoredFailure.fields, ['at', 'step'])))
+				Schema.Array(Schema.Struct({...Struct.pick(StoredFailure.fields, ['at', 'step']), outcome: Schema.String}))
 			)(
 				yield* sql`
 				INSERT INTO ${failures} (trace, step, at, build, version, error)
 				SELECT traces.traceId, steps.id, ${cameOut}, ${build}, actor.version, coalesce(span.error, span.exception) ${broken(ids)}
 				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
 					AND steps.name = root.name AND steps.step = span.name AND steps.sender = actor.service AND steps.side = actor.runtime
-				RETURNING at, step
+				RETURNING at, step, ${outcome}
 			`
 			)
 			const passed = yield* notePasses(ids, Option.none())
-			const known = Record.fromIterableBy(failing, step => `${step.step}`)
+			// Of a step in two incidents, the last: the newest comes first.
+			const known = Record.fromIterableBy(Array.reverse(failing), step => `${step.step}`)
 			const seen = {
-				moved: Array.some(passed, pass => pass.before && !Record.has(known, `${pass.step}`)),
+				moved:
+					Array.some(passed, pass => pass.before && !Record.has(known, `${pass.step}`)) ||
+					!HashSet.isSubset(
+						HashSet.fromIterable(Array.map(gone, Struct.get('outcome'))),
+						HashSet.fromIterable<unknown>(Array.map([...passed, ...failed], Struct.get('outcome')))
+					),
 				passed: Array.map(passed, Struct.get('step'))
 			}
 			const last = yield* lastFailed()

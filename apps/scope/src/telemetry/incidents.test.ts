@@ -198,6 +198,42 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
+		'takes a run a release came in the middle of for no proof of that release',
+		Effect.fnUntraced(function* () {
+			yield* TestClock.setTime(8 * MINUTE)
+			const read = {...RUN, route: 'GET /*', step: Option.some('Read')}
+			yield* sendRuns(Array.map([2, 3, 4], ended => ({...read, ended, fails: true, id: ended})))
+			yield* sendRuns(Array.map([5, 6, 7], ended => ({...read, ended, id: ended})))
+			// Of the next release, and with an id of its own.
+			yield* send({
+				build: 2,
+				origin: 'identified',
+				spans: pipe(
+					[5, 6, 7],
+					Array.flatMap(id => spansOf({...read, ended: 1, id})),
+					Array.filter(span => span.name === 'Read'),
+					Array.map(span => ({...span, spanId: '4444444444444444'}))
+				)
+			})
+			assert.deepStrictEqual(yield* states, ['failing 0/3'])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'hears of a run still held that it failed after all',
+		Effect.fnUntraced(function* () {
+			yield* TestClock.setTime(8 * MINUTE)
+			yield* sendRuns(runsOf('HeldOpen.line', 1, {at: [1], fails: false}))
+			yield* sendRuns(runsOf('HeldOpen.line', 1, {at: [1, 2, 3], fails: true}))
+			assert.deepStrictEqual(yield* states, ['failing 0/3'])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
 		'dates no failure past its receipt, however long ago the run began by a clock that is fast',
 		Effect.fnUntraced(function* () {
 			yield* TestClock.setTime(60 * MINUTE)

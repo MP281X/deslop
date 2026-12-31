@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Schema, Struct} from 'effect'
+import {Array, Effect, Schema, Struct} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
@@ -251,18 +251,19 @@ export const migrations = {
 		const failed =
 			yield* sql`SELECT DISTINCT trace AS id FROM spans INDEXED BY spans_by_trace_failure WHERE status = 1 AND identified`
 		yield* incidentReads(sql).judge(yield* Schema.encodeUnknownEffect(RowIds)(Array.map(failed, Struct.get('id'))), [])
-		// The builds newer than one that failed in that week, the only ones that say a failure may be over.
-		const from = DateTime.toEpochMillis(DateTime.subtract(yield* DateTime.now, {days: 8}))
+		// The builds newer than one that failed, the only ones that say a failure may be over, and the newest of each sender, as one that failed before may still be told of.
 		yield* sql`
 			INSERT INTO builds (service, runtime, build, at)
-			SELECT service, runtime, newer, max(at) FROM (
-				SELECT service, runtime, ${buildOf(sql, sql`version`)} AS newer,
-					(SELECT max(start + duration) FROM spans WHERE resource = resources.id AND identified) AS at
+			SELECT service, runtime, build, max(at) FROM (
+				SELECT service, runtime, build, (SELECT max(start + duration) FROM spans WHERE resource = known.id AND identified) AS at
 				FROM (
-					SELECT sender, side, min(build) AS build FROM steps JOIN failures ON failures.step = steps.id
-					WHERE at >= ${from} GROUP BY sender, side
-				) AS failed JOIN resources ON service = sender AND runtime = side AND ${buildOf(sql, sql`version`)} > failed.build
-			) WHERE at IS NOT NULL GROUP BY service, runtime, newer
+					SELECT id, service, runtime, ${buildOf(sql, sql`version`)} AS build,
+						max(${buildOf(sql, sql`version`)}) OVER (PARTITION BY service, runtime) AS newest FROM resources
+				) AS known LEFT JOIN (
+					SELECT sender, side, min(build) AS first FROM steps JOIN failures ON failures.step = steps.id GROUP BY sender, side
+				) AS failed ON sender = service AND side = runtime
+				WHERE build = newest OR build > first
+			) WHERE at IS NOT NULL GROUP BY service, runtime, build
 		`
 		yield* sql`
 			INSERT INTO stale_quarters (quarter)

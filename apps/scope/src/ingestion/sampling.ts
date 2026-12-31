@@ -22,7 +22,8 @@ import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 import type {Origin} from './contract.ts'
 import type {spansOf} from './otlp.ts'
 
-import type {Span, SpanLink, TraceId} from '#telemetry/contract.ts'
+import {Span} from '#telemetry/contract.ts'
+import type {SpanLink, TraceId} from '#telemetry/contract.ts'
 import {routeId} from '#telemetry/incidents.ts'
 import type {Watched} from '#telemetry/incidents.ts'
 
@@ -38,6 +39,10 @@ export type Step = {
 
 // Still waiting for an end or a late step.
 export type Trace = {readonly id: TraceId; readonly size: number; readonly steps: readonly Step[]}
+
+function byStep(steps: readonly Step[]) {
+	return Record.fromIterableBy(steps, step => `${step.origin}:${step.span.spanId}`)
+}
 
 function handshake(step: Step) {
 	return step.server && Array.contains(HANDSHAKES, step.span.name)
@@ -171,11 +176,11 @@ export function sample(
 		)
 		const clients = split.client ?? []
 		const steps = Record.values(
-			Record.fromIterableBy(
-				// Each as it was first dated.
-				[...(split.server ?? []), ...(prior[id]?.steps ?? [])],
-				step => `${step.origin}:${step.span.spanId}`
-			)
+			Record.union(byStep(prior[id]?.steps ?? []), byStep(split.server ?? []), (first, last) => ({
+				...last,
+				// As it was first dated, whatever else it says now.
+				span: Span.make({...Struct.pick(last.span, Struct.keys(Span.fields)), start: first.span.start})
+			}))
 		)
 		if (HashSet.has(known.stored, id) || keep(steps, known.watched)) {
 			return {saved: [...clients, ...steps], trace: {id, size: 0, steps: []}}
