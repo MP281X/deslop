@@ -292,7 +292,7 @@ function Line<M>(h: WebHost<M>, options: {readonly changes: number; readonly dat
 		.children(...Option.toArray(Option.map(options.date, date => Heading(h, 'section').children(date))))
 }
 
-// The line before the first answer, on the side where it will stand: the time left, the station, the number and where to sit.
+// The line before the first answer, on the side where it will stand: the date, the time left, the station, the number and where to sit.
 export function LineBones<M>(h: WebHost<M>) {
 	return Split(h, {
 		key: Option.none(),
@@ -302,7 +302,11 @@ export function LineBones<M>(h: WebHost<M>) {
 		rows: [
 			Skeleton(h)
 				.class('app-line-bones')
-				.children(h.i, h.span.children(...Array.makeBy(4, at => h.i.key(`${at}`))))
+				.children(
+					h.i.key('date'),
+					h.i.key('line'),
+					h.span.key('words').children(...Array.makeBy(4, at => h.i.key(`${at}`)))
+				)
 		]
 	})
 }

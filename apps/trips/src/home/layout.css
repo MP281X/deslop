@@ -218,8 +218,8 @@
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
 }
-/* The other days can fill hundreds of rows. A dialog that makes them inert need not lay out the ones off screen. */
-.app-line:not(:has([aria-current])) {
+/* The other days can fill hundreds of rows. A dialog that makes them inert need not lay out the ones far below, whose height is a guess until they are seen; the first ones are never guessed, so that Back finds its place. */
+.app-line:nth-child(n + 12):not(:has([aria-current])) {
 	content-visibility: auto;
 	contain-intrinsic-block-size: auto 210px;
 }
@@ -287,7 +287,7 @@
 .app-line-bones {
 	display: grid;
 	grid-column: 1 / -1;
-	grid-template-columns: 40px minmax(0, 1fr);
+	grid-template: 40px 1fr / 40px minmax(0, 1fr);
 	column-gap: var(--space-12);
 	box-sizing: border-box;
 	min-height: calc(100dvh - var(--bar) - env(safe-area-inset-bottom));
@@ -296,6 +296,13 @@
 	> i {
 		width: 20px;
 		margin-inline: auto;
+	}
+	> i:first-child {
+		grid-column: 1 / -1;
+		width: 80px;
+		height: 20px;
+		margin: 0;
+		align-self: center;
 	}
 	/* Each where what lands on it stands. */
 	> span > i {
