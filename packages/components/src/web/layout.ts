@@ -226,7 +226,15 @@ export function holdPlace(options: {
 	}
 	onTake(stop)
 	hold()
-	return {holding: () => state.holding, left: () => state.left, place, stop}
+	return {
+		compensate: (by: number) => {
+			state.left += by
+		},
+		holding: () => state.holding,
+		left: () => state.left,
+		place,
+		stop
+	}
 }
 
 export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}

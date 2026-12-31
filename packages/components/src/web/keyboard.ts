@@ -108,19 +108,19 @@ function stepRow(event: KeyboardEvent) {
 // A quick walk can start while Back still covers the list. Keep only navigation, never an action on the old page.
 const returning = MutableRef.make(Option.none<(event: KeyboardEvent, key: Option.Option<typeof stepRow>) => boolean>())
 
-function walkKey(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
-	return event.key === 'Enter' || Option.contains(key, stepRow)
-}
-
 function pageKey(event: KeyboardEvent) {
 	return Array.contains(['Home', 'End', 'PageUp', 'PageDown', ' '], event.key)
+}
+
+function walkKey(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
+	return event.key === 'Enter' || Option.contains(key, stepRow) || pageKey(event)
 }
 
 function settleBack() {
 	const left = new URL(document.URL)
 	const origin = document.activeElement
 	const covered = document.querySelector('[data-open] > nav')?.checkVisibility({visibilityProperty: true}) === false
-	const action = {steps: Array.empty<KeyboardEvent>()}
+	const action = {steps: Array.empty<{key: string; replay: () => void}>()}
 	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
 		if (event.key === 'Shift') return false
 		// Once Enter opens detail, a page key must not scroll the list underneath it.
@@ -128,7 +128,13 @@ function settleBack() {
 		if (opening && pageKey(event)) return true
 		if (walkKey(event, key)) {
 			if (covered && opening) return true
-			action.steps = Array.append(action.steps, event)
+			action.steps = Array.append(action.steps, {
+				key: event.key,
+				replay: () => {
+					if (event.key === 'Enter') document.querySelector<HTMLElement>(`a${ROW}:focus`)?.click()
+					else Option.map(key, press => press(event))
+				}
+			})
 		} else if (event.key === 'Escape') {
 			action.steps = Array.filter(action.steps, step => step.key !== 'Enter')
 		} else {
@@ -157,10 +163,7 @@ function settleBack() {
 				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
 				else focusStop(row)
 			})
-			for (const event of action.steps) {
-				if (event.key === 'Enter') document.querySelector<HTMLElement>(`a${ROW}:focus`)?.click()
-				else stepRow(event)
-			}
+			for (const step of action.steps) step.replay()
 		})
 	}
 	requestAnimationFrame(() => settle(30))
@@ -168,11 +171,17 @@ function settleBack() {
 
 // Scroll the list directly from the page or a focused tile. A browser's own page scroll can still be moving when a fold takes its place.
 function scrollList(event: KeyboardEvent, pages: number) {
+	// A queued key already prevented the browser from scrolling a focused link.
+	const selector = event.defaultPrevented ? `${ROW}:focus` : `[data-tile] ${ROW}:focus`
 	return pipe(
-		document.activeElement === document.body ? homeRow() : first(`[data-tile] ${ROW}:focus`),
+		document.activeElement === document.body ? homeRow() : first(selector),
 		// With Shift the others select text.
 		Option.filter(() => event.key === ' ' || !event.shiftKey),
 		Option.map(row => {
+			if (Math.abs(pages) === EVERY_PAGE && row.matches(`[data-tile] ${ROW}`)) {
+				Option.map(pages < 0 ? Array.head(rowsInSight()) : Array.last(rowsInSight()), focusStop)
+				return
+			}
 			const scroller = scrollerOf(row)
 			scroller.scrollBy(0, pages * (scroller.clientHeight - PAGE_OVERLAP))
 		})
@@ -438,10 +447,7 @@ export function layerKeyboard(root: HTMLElement) {
 						return
 					}
 					const key = Record.get(KEYS, event.key)
-					if (
-						(walkKey(event, key) || pageKey(event)) &&
-						Option.exists(MutableRef.get(returning), hold => hold(event, key))
-					) {
+					if (walkKey(event, key) && Option.exists(MutableRef.get(returning), hold => hold(event, key))) {
 						event.preventDefault()
 						event.stopPropagation()
 					}

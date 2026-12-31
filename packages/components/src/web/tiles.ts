@@ -117,7 +117,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		own: Option.none<Known & {readonly guess: number; readonly part: number}>(),
 		positions: Array.empty<ReturnType<typeof measureTiles>[number]>(),
 		stood: scrollerOf(node).scrollTop,
-		top: Option.none<Known & {readonly count: number; readonly standing: Standing}>()
+		top: Option.none<Known & {readonly standing: Standing}>()
 	}
 
 	// A scroll moves the grid, not the tiles within it. Measure their edges on layout changes only.
@@ -147,11 +147,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		const from = edge()
 		const scroller = scrollerOf(node)
 		const tiles = state.positions
-		const count = tiles.length
 		const before = Option.getOrUndefined(state.top)
 		// Where a new width left the page, the place it came from is kept for the way back, until someone scrolls.
 		const isKept =
-			before?.count === count && Option.exists(state.held, hold => Math.abs(scroller.scrollTop - hold.left()) < 1)
+			Option.exists(state.held, hold => Math.abs(scroller.scrollTop - hold.left()) < 1) &&
+			Option.exists(state.top, tile => Predicate.isNotNull(node.querySelector(tile.selector)))
 		if (!isKept) {
 			state.held = Option.none()
 			const above = from - node.getBoundingClientRect().top
@@ -176,7 +176,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				Option.map(position => ({
 					// At their top the tiles stay there, whichever comes first by then.
 					...(scroller.scrollTop <= 0 ? {at: 0, selector: '[data-tile="0"]'} : knownOf(position.tile)),
-					count,
 					standing: standingOf(position.tile, {edge: from, within: node})
 				}))
 			)
@@ -292,7 +291,10 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					Number.min(room - scroller.scrollTop + (slide.distance > 0 ? slide.spare : 0)),
 					Number.max(0)
 				)
-				slide.applied = moveColumn(slide, Number.clamp(slide.distance, {maximum: limit, minimum: -limit}))
+				slide.applied = moveColumn(
+					slide,
+					Number.clamp(slide.distance * state.drawnAt, {maximum: limit, minimum: -limit})
+				)
 			}
 		}
 		// Recheck both ends after a fold or live update, never on every scroll.
@@ -410,7 +412,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 						Array.map(position => ({
 							applied: 0,
 							column: position.column,
-							distance: scroller.scrollTop - state.stood + position.top - position.tile.offsetTop,
+							// Two fold widths can share the same column count.
+							distance: (scroller.scrollTop - state.stood + position.top - position.tile.offsetTop) / state.drawnAt,
 							end: 0,
 							spare: 0
 						}))
@@ -419,9 +422,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					MutableHashMap.set(
 						shifts,
 						state.columns,
-						Array.filter(slides, slide => Math.abs(slide.distance) >= 1)
+						Array.filter(slides, slide => Math.abs(slide.distance) * state.drawnAt >= 1)
 					)
 				}
+				// A live update can move scroll without moving the picture kept for the fold back.
+				Option.map(state.held, hold => hold.compensate(scroller.scrollTop - state.stood))
 				state.stood = scroller.scrollTop
 			}
 			fitSlides()
