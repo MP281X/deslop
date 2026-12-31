@@ -127,16 +127,25 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/rea
 		})
 		const sessions = yield* AtomRegistry.AtomRegistry
 		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
-		const rendered = Effect.fn('TripsReads.rendered')((id: DocumentId) =>
-			shell.ask(Client, call => call('rides.pages', {id}))
-		)
-		const document = Effect.fn('TripsReads.document')(function* (id: DocumentId) {
+		function resuming() {
 			const generation = sessions.get(shell.credentials)
-			const resume = resumeTicketRead(
+			return resumeTicketRead(
 				() =>
 					generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked) && !sessions.get(shell.outside)
 			)
-			return yield* shell.ask(Client, call => resume(call('rides.document', {id})))
+		}
+		const document = Effect.fn('TripsReads.document')((id: DocumentId) => {
+			const resume = resuming()
+			return shell.ask(Client, call => resume(call('rides.document', {id})))
+		})
+		// None of a file the server cannot draw, which opens as it was sent. One it could not be asked for is no such answer.
+		const rendered = Effect.fn('TripsReads.rendered')((id: DocumentId) => {
+			const resume = resuming()
+			return Effect.catchTag(
+				shell.ask(Client, call => resume(call('rides.pages', {id}))),
+				'RidesError',
+				() => Effect.succeed(Array.empty<TicketPage>())
+			)
 		})
 
 		// The board's tickets stay on the device; an interrupted download is tried again when the app returns or reconnects.

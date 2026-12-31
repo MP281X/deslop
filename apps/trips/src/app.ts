@@ -119,10 +119,14 @@ const Screen = definition.make({
 				local: state.local
 			})
 		)
-		// The tickets a code can be read off: a Wallet pass opens in Wallet, and offline only a kept file is there.
+		// The tickets a code can be read off: a Wallet pass opens in Wallet, and offline only a kept file is there. While the first answer is on its way they keep their place.
 		const readable = pipe(
 			documents,
-			Array.filter(doc => doc.mime !== 'application/vnd.apple.pkpass' && (!state.local || HashSet.has(kept, doc.id))),
+			Array.filter(
+				doc =>
+					doc.mime !== 'application/vnd.apple.pkpass' &&
+					(!state.local || model.board.waiting || HashSet.has(kept, doc.id))
+			),
 			Array.groupBy(Struct.get('rideId'))
 		)
 		const byId = Record.fromIterableBy(rides, Struct.get('id'))
@@ -196,6 +200,8 @@ const Screen = definition.make({
 					})
 				),
 			lines,
+			// Whether the board is the copy this device kept.
+			local: state.local,
 			// A stale timetable must not hide why a saved ticket cannot refresh.
 			notice: pipe(
 				Array.getSomes([Option.flatMap(board, Struct.get('notice')), state.notice]),
@@ -209,6 +215,7 @@ const Screen = definition.make({
 			past: {any: anyPast, look: press(p, Message.Looked({onlyPast, past: !past})), shown: past},
 			// The tickets read for the ride on show, and ahead of it.
 			reading: {
+				current: state.current,
 				ids: Array.flatMap(Option.toArray(open), ride => Array.map(readable[ride.leg.id] ?? [], Struct.get('id'))),
 				// The tickets this device keeps for the first rides on the page, read before one of them is opened.
 				likely: pipe(
@@ -220,7 +227,6 @@ const Screen = definition.make({
 					Array.take(LIKELY)
 				),
 				listed: Array.map(documents, Struct.get('id')),
-				local: state.local,
 				ride: opened,
 				// With no trip ahead the last one's tickets are read only once it is opened.
 				wanted: Option.isSome(id) || Option.isSome(ticket) || Option.exists(open, ride => ride.day.coming)

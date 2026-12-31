@@ -243,7 +243,7 @@ export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) 
 			icon,
 			origin: originOf({...save, icon}, now),
 			page: Option.getOrElse(AsyncResult.value(read), Function.constant(NOTHING)),
-			read: paneRead([read], {app: 'Stash', noun: 'the note'}),
+			read: paneRead([read], {app: 'Stash', noun: 'the save'}),
 			site: Option.isSome(icon) ? save.mark.label : undefined
 		}
 	})

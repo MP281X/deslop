@@ -30,6 +30,14 @@ html:active-view-transition-type(design-detail-in):has(.ui-cinema) {
 	text-align: end;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+
+	/* What went wrong follows its mark. */
+	&:has(> .ui-icon) {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--space-4);
+	}
 }
 @media (width < 640px) {
 	.ui-cinema > .ui-bar:has(> .ui-subtitle) {
@@ -41,6 +49,10 @@ html:active-view-transition-type(design-detail-in):has(.ui-cinema) {
 	.ui-cinema > .ui-bar > .ui-subtitle {
 		padding-inline: var(--space-8);
 		text-align: start;
+
+		&:has(> .ui-icon) {
+			justify-content: flex-start;
+		}
 	}
 }
 

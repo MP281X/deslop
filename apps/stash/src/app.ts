@@ -106,7 +106,7 @@ function settleShares($: Step) {
 const Screen = Component.define({message: Message, model: Model, name: 'Stash', props: screenProps(WallRoute)}).make({
 	init: $ => initialModel($.props.route),
 	parts: (p, model) => {
-		const reads = screenReads([model.notes], {app: 'Stash', noun: 'notes'})
+		const reads = screenReads([model.notes], {app: 'Stash', noun: 'saves'})
 		const saves = shownOf(model, p.props.now)
 		const near = nearOf(saves, model, p.props.now)
 		const tile = model.route.search.tile

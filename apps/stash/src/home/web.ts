@@ -474,7 +474,7 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 							Option.map(save.retries, action =>
 								screen
 									.act(
-										IconButton(h, {disabled: !screen.canWrite, label: 'Try again', symbol: 'arrow.clockwise'}).attr(
+										IconButton(h, {disabled: !screen.canWrite, label: 'Retry', symbol: 'arrow.clockwise'}).attr(
 											'data-variant',
 											'primary'
 										),

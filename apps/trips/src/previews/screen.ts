@@ -74,12 +74,13 @@ export const TicketPreview = Component.define({
 	model: Model,
 	name: 'TripsTicketPreview',
 	props: Schema.Struct({
+		// Whether the board is the server's own now: what failed before is read again once it is.
+		current: Schema.Boolean,
 		ids: Schema.Array(DocumentId),
 		// The tickets read ahead.
 		likely: Schema.Array(DocumentId),
 		// All there are: codes are kept as long.
 		listed: Schema.Array(DocumentId),
-		local: Schema.Boolean,
 		ride: Schema.Option(RideId),
 		// Whether the tickets not read yet are to be.
 		wanted: Schema.Boolean
@@ -134,7 +135,7 @@ export const TicketPreview = Component.define({
 				codes: Record.filter($.model.codes, (_, id) => Array.contains($.props.listed, id)),
 				results: Record.filter(
 					$.model.results,
-					(result, id) => Array.contains($.props.ids, id) && ($.props.local || !Preview.is('Failed')(result))
+					(result, id) => Array.contains($.props.ids, id) && (!$.props.current || !Preview.is('Failed')(result))
 				),
 				// A code closes with its ride, and with the ticket it was read off.
 				zoomed: Option.filter(

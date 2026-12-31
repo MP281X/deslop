@@ -30,7 +30,7 @@ const previewDocument = Effect.fnUntraced(function* <E>(
 	read: Effect.Effect<BookingDocument, E>,
 	rendered: Effect.Effect<readonly TicketPage[], E>
 ) {
-	const pages = yield* rendered.pipe(Effect.option, Effect.map(Option.getOrElse(Array.empty<TicketPage>)))
+	const pages = yield* rendered
 	const photo = Array.findFirst(pages, Struct.get('photo'))
 	if (Option.isSome(photo)) {
 		return {pages: [], uri: yield* leasedUrl(new Blob([new Uint8Array(photo.value.image)], {type: 'image/webp'}))}

@@ -179,7 +179,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				linked: screen.bright,
 				uri: Option.none<string>()
 			}
-			if (screen.reading.local && !doc.saved) return {...shown, error: Option.some<string>(TRIPS_WORDS.reconnect)}
+			if (screen.local && !doc.saved) return {...shown, error: Option.some<string>(TRIPS_WORDS.reconnect)}
 			return Preview.match(screen.preview.result(doc.id), {
 				Failed: failure => ({...shown, error: Option.some(failure.message)}),
 				Loading: () => ({...shown, label: OPENING_TICKET}),

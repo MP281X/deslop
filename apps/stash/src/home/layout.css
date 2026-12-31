@@ -278,6 +278,11 @@
 	}
 }
 
+/* What just happened stands clear of what the save offers. */
+[data-viewer] .ui-toast {
+	bottom: calc(var(--layout-foot) + var(--gutter));
+}
+
 /* What the save offers, at the foot in reach of a thumb. */
 .app-lightbox-foot {
 	gap: var(--space-8);

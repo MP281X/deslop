@@ -566,10 +566,12 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 // On phones a tap brings back the chapter title and the way back without a page counter.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const alert = Option.isSome(screen.notice)
+	// Said once: where the pages would be when none could be had, else here.
+	const notice = Option.filter(screen.notice, () => Predicate.isUndefined(screen.readerProblem))
+	const alert = Option.isSome(notice)
 	const showCount =
 		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
-	const text = Option.getOrElse(screen.notice, Function.constant(screen.place))
+	const text = Option.getOrElse(notice, Function.constant(screen.place))
 	const back = {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back}
 	return Cinema(h)
 		.attrs({'data-app': 'opm', 'data-reader': ''})
@@ -582,8 +584,9 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 				(alert || showCount) &&
 					Subtitle(h)
 						.key(`${alert}`)
-						.attrs({role: alert ? 'alert' : 'status', title: text})
-						.children(text)
+						.attrs(alert ? textStyle('status') : {})
+						.attrs({'data-tone': alert ? 'error' : undefined, role: alert ? 'alert' : 'status', title: text})
+						.children(alert && Icon(h, 'exclamationmark.triangle', 14), text)
 			)
 		)
 		.onMount(ReaderChrome({}))
