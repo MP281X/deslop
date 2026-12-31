@@ -2,6 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Record, Struct, pipe} from 'effect'
 
+import {inZone} from '@deslop/components/format'
+
 import {appsOf} from './apps.ts'
 
 import {AppName, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
@@ -46,8 +48,6 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 		failedAt: DateTime.makeUnsafe(until * SLOT),
 		failingSpan: 'INSERT notes',
 		failures: 3,
-		hourFailures: 0,
-		hourRuns: 0,
 		name: 'notes.capture',
 		needed: 3,
 		newest: true,
@@ -77,12 +77,12 @@ it('calls an app odd only when most of enough runs this last hour took far over 
 })
 
 it('calls an app broken while a route keeps failing, with its cause and the hours since it began', () => {
-	const broken = stash([use('read', 70, 30, 1)], [incident(69, 70, {hourFailures: 7, hourRuns: 9, open: true})])
+	const broken = stash([use('read', 70, 30, 1)], [incident(69, 70, {failures: 7, open: true})])
 	assert.deepStrictEqual(Struct.pick(broken.tile, ['cause', 'figure', 'health', 'words']), {
 		cause: Option.some('Disk is full'),
 		figure: '7',
 		health: 'broken',
-		words: 'runs failed'
+		words: `failed since ${inZone(DateTime.makeUnsafe(69 * SLOT), 'minute')}`
 	})
 	assert.deepStrictEqual([broken.tile.hours[22]?.health, broken.tile.hours[23]?.health], ['fine', 'broken'])
 })
@@ -119,7 +119,7 @@ it('draws the runs of each hour, names the busiest first and leaves out what eve
 	)
 })
 
-it('draws few runs apart from none, and a slow hour as high as it was slow', () => {
+it('draws few runs apart from none, and how slow an hour was apart from how busy', () => {
 	const uneven = stash([
 		use('read', 0, 1, 1),
 		use('read', 36, 300, 1),
@@ -131,7 +131,7 @@ it('draws few runs apart from none, and a slow hour as high as it was slow', () 
 		[
 			[0, 0.1, 'fine'],
 			[12, 1, 'fine'],
-			[16, 3, 'odd'],
+			[16, 1, 'odd'],
 			[20, 1, 'fine']
 		]
 	)
@@ -153,7 +153,7 @@ it('stays broken once a failure is over, with its cause, while nothing says it i
 		figure: '43',
 		health: 'broken',
 		past: Option.some(DateTime.makeUnsafe(41 * SLOT)),
-		words: 'failed 1 Jan'
+		words: `failed since ${inZone(DateTime.makeUnsafe(24 * SLOT), 'minute')}`
 	})
 	assert.strictEqual(standing.tile.hours[23]?.health, 'fine')
 	assert.strictEqual(stash([use('read', 70, 30, 1)], [over]).tile.health, 'fine')

@@ -26,7 +26,7 @@ import {encodeIds, ingestionStore} from './storage.ts'
 import type {Watched} from '#telemetry/incidents.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
-// Scope's live pages stay under 4 GiB: past it the oldest traces go first.
+// Scope's live pages stay under 4 GiB: past it the oldest traces go first, and before any those only strangers wrote to, so no flood of theirs costs history.
 const RETAINED_BYTES = 4 * 1024 ** 3
 // The longest time frame a tool can ask about.
 const KEPT = Duration.days(30)
@@ -77,10 +77,10 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			}).pipe(Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
 		).pipe(Effect.delay('30 seconds'), Effect.forkScoped)
 
-		// Whether anything of it failed.
+		// How it came out.
 		const save = Effect.fnUntraced(function* (saved: readonly Step[], watched: Watched, receivedAt: DateTime.Utc) {
 			const groups = Array.groupBy(saved, Struct.get('origin'))
-			const seen = {failed: false}
+			const seen = {failed: false, passed: false}
 			for (const origin of Origin.literals) {
 				const group = groups[origin]
 				if (Predicate.isNotUndefined(group)) {
@@ -91,11 +91,13 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 						spans: Array.map(group, Struct.get('span'))
 					})
 					const ids = yield* encodeIds(Array.dedupe(Array.map(changed, Struct.get('trace'))))
-					seen.failed = (yield* telemetry.judge(ids, watched.steps)) || seen.failed
+					const judged = yield* telemetry.judge(ids, watched.steps)
+					seen.failed ||= judged.failed
+					seen.passed ||= judged.passed
 				}
 			}
 			yield* boundSize
-			return seen.failed
+			return seen
 		}, sql.withTransaction)
 
 		const accept = Effect.fnUntraced(function* (
@@ -110,17 +112,19 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				stored: HashSet.fromIterable(Array.map(stored, Struct.get('id'))),
 				watched: watched.routes
 			})
-			if (Array.isReadonlyArrayNonEmpty(result.saved) && (yield* save(result.saved, watched, receivedAt))) {
-				yield* telemetry.failing
+			if (Array.isReadonlyArrayNonEmpty(result.saved)) {
+				const seen = yield* save(result.saved, watched, receivedAt)
+				if (seen.failed) yield* telemetry.failing
+				else if (seen.passed) yield* telemetry.passing
 			}
 			return result.next
 		})
 
 		return {
 			ingestLogs: Effect.fn('Ingestion.ingestLogs')(
-				function* (payload: LogsWire) {
+				function* (payload: LogsWire, origin: Origin) {
 					const receivedAt = yield* DateTime.now
-					yield* store.saveLogs({logs: logsOf(payload, receivedAt), receivedAt})
+					yield* store.saveLogs({identified: origin !== 'anonymous', logs: logsOf(payload, receivedAt), receivedAt})
 					yield* boundSize
 				},
 				sql.withTransaction,

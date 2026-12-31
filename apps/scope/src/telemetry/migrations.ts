@@ -215,6 +215,8 @@ export const migrations = {
 		// How often each ran, read a week at a time, without how long each run took.
 		yield* sql`CREATE INDEX quarters_by_runs ON quarters (quarter, app, runs, passes)`
 		yield* sql`CREATE TABLE stale_quarters (quarter INTEGER PRIMARY KEY NOT NULL) STRICT`
+		// The traces only strangers wrote to, which go first when room runs out.
+		yield* sql`CREATE TABLE strange_traces (trace INTEGER PRIMARY KEY NOT NULL) STRICT`
 
 		// What was held open before its span said so: a listener at an app's tools, and the apps' line to Gateway.
 		yield* sql`

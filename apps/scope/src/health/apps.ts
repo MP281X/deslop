@@ -1,19 +1,9 @@
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {
-	countFormat,
-	countOf,
-	dayOf,
-	durationOf,
-	inZone,
-	isSameDay,
-	nounOf,
-	spanOf,
-	windowOf
-} from '@deslop/components/format'
+import {countFormat, countOf, durationOf, momentOf, nounOf} from '@deslop/components/format'
 import {FAILED, QUARTER_MS, Squares, UNMEASURED, levelOf, usualRuns} from '@deslop/components/squares'
-import {HOURS, Hour, Tile, TileId, TilePart, standingFailures} from '@deslop/components/wall'
+import {HOURS, Hour, Tile, TileId, TilePart} from '@deslop/components/wall'
 
 import {AppChoice} from './contract.ts'
 
@@ -82,31 +72,22 @@ function paceOf(uses: readonly HourUse[], day: Day) {
 	}
 }
 
-// How long a failure has gone on, in whole days past two.
-function lastingOf(span: Duration.Duration) {
-	return Duration.isLessThan(span, Duration.days(2)) ? spanOf(span) : windowOf(span)
-}
-
 // What broke, where and in which release, as its tile and its agent say it.
-function brokenBy(incident: Incident) {
+function brokenBy(incident: Incident, now: DateTime.Utc) {
 	return {
 		cause: Option.some(causeOf({error: incident.error, span: incident.failingSpan})),
 		facts: [
 			{label: 'Route', value: incident.name},
-			...Option.toArray(Option.map(incident.version, value => ({label: 'Release', value})))
+			...Option.toArray(Option.map(incident.version, value => ({label: 'Failed in', value}))),
+			{label: 'Last failed', value: momentOf(incident.failedAt, now)}
 		]
 	}
 }
 
 // A failure that may be over: a newer release runs, or the step passed again, but too seldom yet to tell.
 function unproven(incident: Incident, now: DateTime.Utc) {
-	const when = isSameDay(incident.failedAt, now)
-		? `at ${inZone(incident.failedAt, 'minute')}`
-		: dayOf(incident.failedAt, now)
-	const said = brokenBy(incident)
 	return {
-		...said,
-		facts: [...said.facts, {label: 'Last failed', value: when}],
+		...brokenBy(incident, now),
 		health: 'odd' as const,
 		past: Option.some(incident.failedAt),
 		...(incident.updated
@@ -172,12 +153,12 @@ function appOf(
 				peak: Option.contains(peakRuns, at),
 				value: pace.runs > 0 ? Option.some(countOf(pace.runs, 'run', 'runs')) : Option.none<string>()
 			}
-			// The hours of a failure reach high, however few runs they had, also once it is over, and slow ones as high as they were slow.
+			// The hours of a failure, also once it is over, and slow ones stand high enough to see their colour, and below the busiest.
 			if (Array.some(broken, hours => Number.between(at, hours))) {
-				return Hour.make({...base, health: 'broken', much: Number.max(2.2, much)})
+				return Hour.make({...base, health: 'broken', much: Number.max(0.5, much)})
 			}
 			return Option.isSome(pace.slowed)
-				? Hour.make({...base, health: 'odd', much: Number.max(pace.much, much)})
+				? Hour.make({...base, health: 'odd', much: Number.max(0.5, much)})
 				: Hour.make({...base, health: 'fine', much})
 		}),
 		id: TileId.make(app),
@@ -204,24 +185,27 @@ function appOf(
 		),
 		name: appTitle(app)
 	}
-	const failing = Array.filter(read.incidents, incident => incident.open && incident.state === 'failing')
+	const failing = Array.filter(read.incidents, incident => incident.state === 'failing')
 	if (Array.isReadonlyArrayNonEmpty(failing)) {
-		const failures = Number.sumAll(Array.map(failing, Struct.get('hourFailures')))
-		const since = pipe(failing, Array.map(Struct.get('chainStart')), Array.min(DateTime.Order))
-		// The one that failed most this last hour.
-		const worst = Array.max(failing, Order.mapInput(Order.Number, Struct.get('hourFailures')))
-		const said = brokenBy(worst)
+		const open = Array.filter(failing, Struct.get('open'))
+		// What nothing has run since stays broken, and stands after what fails now.
+		const told = Array.isReadonlyArrayNonEmpty(open) ? open : failing
+		const failures = Number.sumAll(Array.map(told, Struct.get('failures')))
+		const since = momentOf(pipe(told, Array.map(Struct.get('chainStart')), Array.min(DateTime.Order)), read.now)
+		const worst = Array.max(told, Order.mapInput(Order.Number, Struct.get('failures')))
+		const newest = Array.max(told, Order.mapInput(DateTime.Order, Struct.get('failedAt')))
 		return {
 			app,
 			release: worst.version,
 			runs: read.runs,
 			tile: Tile.make({
 				...shared,
-				...said,
-				facts: [...said.facts, {label: 'For', value: lastingOf(DateTime.distance(since, read.now))}],
+				...brokenBy(worst, read.now),
+				brief: Option.some(`Broken since ${since}`),
 				figure: countFormat.format(failures),
 				health: 'broken',
-				words: `${nounOf(failures, 'run', 'runs')} failed`
+				past: Option.liftPredicate(newest.failedAt, () => Array.isReadonlyArrayEmpty(open)),
+				words: `failed since ${since}`
 			}),
 			trace: worst.trace
 		} satisfies AppHealth
@@ -245,7 +229,7 @@ function appOf(
 						})
 					)
 				),
-				words: `${nounOf(read.runs, 'run', 'runs')} today`
+				words: `${nounOf(read.runs, 'run', 'runs')} in the last day`
 			}),
 		onSome: route =>
 			Tile.make({
@@ -262,15 +246,6 @@ function appOf(
 				words: 'slower'
 			})
 	})
-	const standing = standingFailures(
-		Array.map(read.incidents, incident => ({
-			at: incident.failedAt,
-			count: incident.failures,
-			incident,
-			solved: incident.state !== 'failing'
-		})),
-		{now: read.now, words: ['failed', 'failed']}
-	)
 	const maybe = pipe(
 		read.incidents,
 		Array.filter(incident => incident.state === 'unproven'),
@@ -279,22 +254,13 @@ function appOf(
 	)
 	return {
 		app,
+		release: Option.flatMap(maybe, Struct.get('version')),
 		runs: read.runs,
-		...Option.match(standing, {
-			onNone: () => ({
-				release: Option.flatMap(maybe, Struct.get('version')),
-				tile: Option.match(maybe, {
-					onNone: () => calm,
-					onSome: incident => Tile.make({...shared, ...unproven(incident, read.now)})
-				}),
-				trace: Option.flatMap(maybe, Struct.get('trace'))
-			}),
-			onSome: found => ({
-				release: found.newest.incident.version,
-				tile: Tile.make({...shared, ...brokenBy(found.newest.incident), ...found.tile}),
-				trace: found.newest.incident.trace
-			})
-		})
+		tile: Option.match(maybe, {
+			onNone: () => calm,
+			onSome: incident => Tile.make({...shared, ...unproven(incident, read.now)})
+		}),
+		trace: Option.flatMap(maybe, Struct.get('trace'))
 	} satisfies AppHealth
 }
 

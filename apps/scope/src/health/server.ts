@@ -60,8 +60,8 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			{
 				every: '24 seconds',
 				failed: 'How the apps stand could not be read',
-				// A failure shows at once; more of them, a few seconds apart.
-				when: Stream.throttle(Stream.fromPubSub(telemetry.failed), {
+				// A failure and what proves it over show at once; more of them, a few seconds apart.
+				when: Stream.throttle(Stream.fromPubSub(telemetry.news), {
 					cost: Function.constant(1),
 					duration: '5 seconds',
 					units: 1
@@ -101,14 +101,14 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					}
 				})
 			),
-			// Whenever a route starts or stops failing.
+			// Whenever a failure starts, or stands another way.
 			turned: Stream.fromPubSub(stands).pipe(
 				Stream.filter(Exit.isSuccess),
 				Stream.map(last =>
 					pipe(
 						last.value.incidents,
-						Array.filter(Struct.get('open')),
-						Array.map(incident => `${routeId(incident)}:${incident.chainId}`)
+						Array.filter(Struct.get('newest')),
+						Array.map(incident => `${routeId(incident)}:${incident.chainId}:${incident.open}:${incident.state}`)
 					)
 				),
 				Stream.changesWith(Array.makeEquivalence(String.Equivalence))

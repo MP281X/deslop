@@ -9,7 +9,7 @@ import {TestClock} from 'effect/testing'
 
 import {TracesWire} from './contract.ts'
 import {Ingestion} from './server.ts'
-import {REMOVED_SPANS} from './storage.ts'
+import {REMOVED_SPANS, ingestionStore} from './storage.ts'
 
 import {FindTracesParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
@@ -397,6 +397,34 @@ function spanIn(trace: number, fields: object) {
 function query(trace: number, text: string) {
 	return spanIn(trace, {attributes: [{key: 'db.query.text', value: {stringValue: text}}], name: 'SELECT'})
 }
+
+function failedRun(id: TraceId, spanId: string) {
+	return serverExport('@deslop/gateway-server', [
+		{endTimeUnixNano: '10000000', name: 'run', spanId, startTimeUnixNano: '0', status: {code: 2}, traceId: id}
+	])
+}
+
+it.layer(storedLayer)(test =>
+	test.effect(
+		'gives up what only strangers sent before anything of ours when room runs out',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const store = ingestionStore(yield* SqlClient.SqlClient)
+			const telemetry = yield* Telemetry
+			const guests = TraceId.make('fffffffffffffffffffffffffffffff1')
+			const flood = TraceId.make('fffffffffffffffffffffffffffffff2')
+			yield* ingestion.ingestTraces(TRACES, 'identified')
+			yield* ingestion.ingestTraces(yield* failedRun(guests, '1111111111111111'), 'anonymous')
+			yield* ingestion.ingestTraces(yield* failedRun(guests, '2222222222222222'), 'identified')
+			yield* ingestion.ingestTraces(yield* failedRun(flood, '1111111111111111'), 'anonymous')
+			assert.isTrue(yield* store.deleteTraces(Option.none()))
+			const left = yield* Effect.forEach([ID, guests, flood], id => Effect.option(telemetry.readTimeline(id)), {
+				concurrency: 1
+			})
+			assert.deepStrictEqual(Array.map(left, Option.isSome), [true, true, false])
+		})
+	)
+)
 
 it.layer(storedLayer)(test =>
 	test.effect(

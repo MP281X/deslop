@@ -239,15 +239,19 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const [watched, forgetWatched] = yield* Effect.cachedInvalidateWithTTL(incidents.watched, exit =>
 			Exit.isSuccess(exit) ? '1 minute' : 0
 		)
-		const failed = yield* PubSub.sliding<void>(1)
+		const news = yield* PubSub.sliding<void>(1)
+		const tell = PubSub.publish(news, undefined)
 		return {
 			...diagnosticReads(sql),
 			// The last day and week, which every app's health is read from.
 			day: quarters.day,
-			// Something failed, for whoever shows how the apps stand; the ones who save exports say so.
-			failed,
-			failing: Effect.andThen(forgetWatched, PubSub.publish(failed, undefined)),
+			// Something failed, which starts to be watched.
+			failing: Effect.andThen(forgetWatched, tell),
 			...Struct.pick(incidents, ['forget', 'incidents', 'judge']),
+			// What the last exports brought, for whoever shows how the apps stand; the ones who save exports say so.
+			news,
+			// Something watched passed.
+			passing: tell,
 			readOperations,
 			watched,
 			week: quarters.week

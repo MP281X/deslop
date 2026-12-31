@@ -131,6 +131,11 @@ export class DroppedTrace extends Model.Class<DroppedTrace>('DroppedTrace')({tra
 	static readonly table = 'dropped_traces'
 }
 
+// A trace nobody Gateway knows has added to. Those from before this was noted are not among them.
+export class StrangeTrace extends Model.Class<StrangeTrace>('StrangeTrace')({trace: Schema.Int}) {
+	static readonly table = 'strange_traces'
+}
+
 // A step that failed: its name and sender, under the route it failed in. Its failures and passes name it by id.
 export class FailedStep extends Model.Class<FailedStep>('FailedStep')({
 	id: Schema.Int,

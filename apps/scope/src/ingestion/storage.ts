@@ -19,6 +19,7 @@ import {
 	StoredSpanLink,
 	StoredStatement,
 	StoredTrace,
+	StrangeTrace,
 	TraceId,
 	TraceIds
 } from '#telemetry/contract.ts'
@@ -62,6 +63,16 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			WHERE id IN (SELECT value FROM json_each(${ids})) AND NOT waits ON CONFLICT DO NOTHING
 		`
 	}
+	// Which traces only strangers wrote to: those one of their exports began, until one of ours adds to it.
+	const markStrangers = Effect.fnUntraced(function* (batch: string, path: string, begun: readonly SqlConnection.Row[]) {
+		const strange = sql(StrangeTrace.table)
+		yield* sql`INSERT INTO ${strange} (trace)
+			SELECT value FROM json_each(${yield* Schema.encodeUnknownEffect(RowIds)(Array.map(begun, Struct.get('id')))})
+			WHERE NOT ${batch} ->> 'identified'`
+		yield* sql`DELETE FROM ${strange} WHERE ${batch} ->> 'identified' AND trace IN (
+			SELECT traces.id FROM json_each(${batch}, ${path}) AS arriving JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
+		)`
+	})
 	// Batch upsert the export, then refresh only its traces through indexed boundary, root and failure lookups; answers them.
 	const saveExport = SqlSchema.findAll({
 		Request: Schema.fromJsonString(
@@ -87,7 +98,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					ON CONFLICT DO NOTHING
 				`
 			// A trace keeps the time its first span or log arrived.
-			yield* sql`
+			const begun = yield* sql`
 					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt)
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'start'), 0, 0, 0, 1,
@@ -95,8 +106,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					FROM json_each(${batch}, '$.spans') AS arriving JOIN resources ON ${sender}
 					WHERE true
 					GROUP BY arriving.value ->> 'traceId'
-					ON CONFLICT (traceId) DO NOTHING
+					ON CONFLICT (traceId) DO NOTHING RETURNING id
 				`
+			yield* markStrangers(batch, '$.spans', begun)
 			// An identified span replacing an anonymous one makes its trace as new as this export, so retention keeps it.
 			yield* sql`
 					UPDATE traces SET receivedAt = ${batch} ->> 'receivedAt'
@@ -227,12 +239,16 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	})
 	const saveLogs = SqlSchema.void({
 		Request: Schema.fromJsonString(
-			Schema.Struct({logs: Schema.Array(ArrivingLog), receivedAt: StoredTrace.fields.receivedAt})
+			Schema.Struct({
+				identified: Schema.Boolean,
+				logs: Schema.Array(ArrivingLog),
+				receivedAt: StoredTrace.fields.receivedAt
+			})
 		),
 		execute: Effect.fnUntraced(function* (batch) {
 			yield* saveResources(batch, '$.logs')
 			// A log starts the trace it names when no span of it has arrived; the logs that name none share one trace for their export.
-			yield* sql`
+			const begun = yield* sql`
 					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt)
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'time'), 0, 0, 0, 1,
@@ -240,8 +256,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${sender}
 					WHERE true
 					GROUP BY arriving.value ->> 'traceId'
-					ON CONFLICT (traceId) DO NOTHING
+					ON CONFLICT (traceId) DO NOTHING RETURNING id
 				`
+			yield* markStrangers(batch, '$.logs', begun)
 			// The export's own trace is the newest without an id.
 			yield* sql`
 					INSERT INTO logs (trace, span, resource, time, severity, message, attributes)
@@ -256,17 +273,18 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				`
 		})
 	})
-	// The oldest traces, before a cutoff if one is given, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
+	// The oldest traces, before a cutoff if one is given, or of strangers alone, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
 	const findVictims = SqlSchema.findAll({
-		Request: Schema.OptionFromNullOr(StoredTrace.fields.receivedAt),
+		Request: Schema.Struct({cutoff: Schema.OptionFromNullOr(StoredTrace.fields.receivedAt), strange: Schema.Boolean}),
 		Result: TraceChange,
-		execute: cutoff =>
+		execute: asked =>
 			sql`SELECT id AS trace FROM (
 				SELECT *, sum(spans) OVER earlier AS held, row_number() OVER earlier AS place FROM (
-					SELECT * FROM traces WHERE ${Option.match(Option.fromNullOr(cutoff), {
+					SELECT traces.* FROM ${asked.strange ? sql`${sql(StrangeTrace.table)} AS strange CROSS JOIN traces ON traces.id = strange.trace` : sql`traces`}
+					WHERE ${Option.match(Option.fromNullOr(asked.cutoff), {
 						onNone: () => sql`true`,
 						onSome: before => sql`receivedAt < ${before}`
-					})} AND (spans <= ${REMOVED_SPANS} OR id < (SELECT max(id) FROM traces)) ORDER BY receivedAt, id LIMIT 128
+					})} AND (spans <= ${REMOVED_SPANS} OR id < (SELECT max(id) FROM traces)) ORDER BY ${asked.strange ? sql`id` : sql`receivedAt, id`} LIMIT 128
 				) WINDOW earlier AS (ORDER BY receivedAt, id)
 			) WHERE held <= ${REMOVED_SPANS} OR place = 1`
 	})
@@ -307,13 +325,17 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	})
 
 	return {
-		// Deletes the oldest traces with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
+		// Deletes the oldest traces, those only strangers wrote to before any when it is for their size, with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
 		deleteTraces: Effect.fnUntraced(function* (cutoff: Option.Option<StoredTrace['receivedAt']>) {
-			const rows = yield* findVictims(cutoff)
+			const strange = yield* Option.isNone(cutoff) ? findVictims({cutoff, strange: true}) : Effect.succeed([])
+			const rows = yield* Array.isReadonlyArrayNonEmpty(strange)
+				? Effect.succeed(strange)
+				: findVictims({cutoff, strange: false})
 			if (Array.isReadonlyArrayEmpty(rows)) return false
 			const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
 			yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`
 			yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
+			yield* sql`DELETE FROM ${sql(StrangeTrace.table)} WHERE trace IN ${victims}`
 			const logs = yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims} RETURNING resource`
 			const traces = yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims} RETURNING resource`
 			yield* dropSpans()

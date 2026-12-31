@@ -1,16 +1,23 @@
-import {Array, DateTime, Option, pipe} from 'effect'
+import {Array, DateTime, Option, Tuple, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {countFormat, countOf, spanOf} from '@deslop/components/format'
+import {countOf, momentOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
 import {appName} from './contract.ts'
-import {RULES} from './incidents.ts'
 import type {Incident} from './incidents.ts'
 import {causeOf} from './shared.ts'
 
-// Each route's latest incident is one alert under its own id, from its first failure: active while failures keep coming, then for a day a passive recovery in its place once ten minutes pass without one.
+// What a failure that may be over, or is, says in its alert's place.
+function over(incident: Incident) {
+	if (incident.state === 'solved') return Tuple.make('recovered', 'enough clean runs since')
+	return incident.updated
+		? Tuple.make('may be fixed', 'a newer release runs')
+		: Tuple.make('works again', 'passed since it last failed')
+}
+
+// Each route's latest incident is one alert under its own id, from its first failure: active until something says it may be over, then for a day a passive word in its place. Quiet time alone takes nothing back.
 export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) {
 	const day = DateTime.subtract(now, {days: 1})
 	return pipe(
@@ -22,21 +29,25 @@ export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) 
 				id: NoticeId.make(`failing:${incident.service}:${incident.runtime}:${incident.name}:${incident.chainId}`),
 				// Every alert opens the tile of its app.
 				path: Option.some(Tile.address(appName(incident.service))),
+				// One already quiet only takes the place of its own alert.
+				replaces: !incident.open,
 				thread: 'failures'
 			}
-			return incident.open
-				? Notice.make({
-						...shared,
-						body: `${countFormat.format(incident.hourFailures)} of ${countOf(incident.hourRuns, 'run', 'runs')} of ${incident.name} failed this hour`,
-						title: `${title}: ${causeOf({error: incident.error, span: incident.failingSpan})}`
-					})
-				: Notice.make({
-						...shared,
-						body: `${incident.name} · no failures for ${spanOf(RULES.quiet)}`,
-						level: 'passive',
-						replaces: true,
-						title: `${title} recovered`
-					})
+			if (incident.state === 'failing' || (incident.open && incident.state === 'unproven')) {
+				return Notice.make({
+					...shared,
+					body: `${countOf(incident.failures, 'run', 'runs')} of ${incident.name} failed since ${momentOf(incident.chainStart, now)}`,
+					title: `${title}: ${causeOf({error: incident.error, span: incident.failingSpan})}`
+				})
+			}
+			const [said, why] = over(incident)
+			return Notice.make({
+				...shared,
+				body: `${incident.name} · ${why}`,
+				level: 'passive',
+				replaces: true,
+				title: `${title} ${said}`
+			})
 		})
 	)
 }

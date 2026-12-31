@@ -6,6 +6,7 @@ import {Array, DateTime, Duration, Effect, Layer, Number, Option, Schema, String
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
+import {inZone} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
 
 import {SpanId, SpanLocator, TraceId} from './contract.ts'
@@ -124,7 +125,8 @@ it.layer(layer)(test =>
 							]
 						}
 					]
-				})
+				}),
+				'identified'
 			)
 			const timeline = yield* telemetry.readTimeline(id)
 			const failure = SpanLocator.make({spanId: SpanId.make(failed), traceId: id})
@@ -256,7 +258,7 @@ const noticesNow = Effect.map(
 
 it.layer(layer)(test =>
 	test.effect(
-		'opens a failing route on three failures half a minute apart, keeps it open while the chain does, recovers it after ten quiet minutes and lets a later lone minute start afresh',
+		'opens a failing route on three failures half a minute apart, keeps it open while the chain does, takes nothing back for quiet alone and lets a later lone minute start afresh',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const failing = 'failing:@deslop/stash-server:unknown:Read:0'
@@ -270,17 +272,17 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', false]])
 			const [notice] = yield* notices
 			// It opens the tile of its app.
-			assert.strictEqual(notice?.body, '9 of 9 runs of Read failed this hour')
+			assert.strictEqual(notice?.body, `9 runs of Read failed since ${inZone(DateTime.makeUnsafe(0), 'minute')}`)
 			assert.deepStrictEqual(notice?.path, Option.some('/?tile=stash'))
 			// Past the rule's own ten minutes only the chain keeps it open: the last failure, at minute 2, is nine whole minutes back.
 			yield* TestClock.setTime(11 * 60_000 + 59_000)
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', false]])
 			yield* TestClock.setTime(12 * 60_000)
-			assert.deepStrictEqual(yield* noticesNow, [[failing, 'passive', 'Stash recovered', true]])
+			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', true]])
 			// Failures in one minute after the quiet ten minutes start afresh, and one minute is not yet an incident.
 			yield* ingestion.ingestTraces(yield* slowFailures(14, 50), 'identified')
 			yield* TestClock.adjust('3 minutes')
-			assert.deepStrictEqual(yield* noticesNow, [[failing, 'passive', 'Stash recovered', true]])
+			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', true]])
 		})
 	)
 )
@@ -310,7 +312,7 @@ it.layer(layer)(test =>
 			yield* failuresAt('Ended', [0, 30_000, 60_000, 60_000 + 600_000])
 			assert.deepStrictEqual(yield* noticesNow, [
 				['failing:@deslop/stash-server:unknown:Carried:0', 'active', 'Stash: Carried', false],
-				['failing:@deslop/stash-server:unknown:Ended:0', 'passive', 'Stash recovered', true]
+				['failing:@deslop/stash-server:unknown:Ended:0', 'active', 'Stash: Ended', true]
 			])
 		})
 	)
@@ -427,6 +429,62 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 5, state: 'unproven'}])
 			yield* stepsRun('0.1.3', [19.5 * MINUTE], {failed: true, name: 'Pages.read'})
 			assert.deepStrictEqual(yield* states, [{clean: 0, needed: 5, state: 'failing'}])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'takes an alert back in steps: active until quiet, then maybe fixed, then recovered',
+		Effect.fnUntraced(function* () {
+			const told = Effect.map(
+				notices,
+				Array.map(notice => [notice.level, notice.title])
+			)
+			yield* TestClock.setTime(20 * MINUTE)
+			yield* stepsRun('0.1.2', [15 * MINUTE, 16 * MINUTE, 17 * MINUTE], {failed: true, name: 'Pages.read'})
+			yield* stepsRun('0.1.3', [18 * MINUTE], {failed: false, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* told, [['active', 'Gateway: Pages.read']])
+			yield* TestClock.setTime(30 * MINUTE)
+			assert.deepStrictEqual(yield* told, [['passive', 'Gateway may be fixed']])
+			yield* stepsRun('0.1.3', [28 * MINUTE, 29 * MINUTE], {failed: false, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* told, [['passive', 'Gateway recovered']])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'judges the work of our server under a page or an agent nobody knows, by its first step, until a root we know arrives',
+		Effect.fnUntraced(function* () {
+			const starts = [10 * MINUTE, 11 * MINUTE, 12 * MINUTE]
+			const named = Effect.map(incidents, Array.map(Struct.pick(['failures', 'name', 'service', 'state'])))
+			yield* TestClock.setTime(13 * MINUTE)
+			// The page's own root came from nobody we know.
+			yield* stepsRun('0.1.2', starts, {failed: true, name: 'Pages.read', unknown: true})
+			assert.deepStrictEqual(yield* named, [])
+			const ours = Array.map(starts, start => ({
+				endTimeUnixNano: `${(start + 1000) * 1_000_000}`,
+				name: 'Pages.read',
+				parentSpanId: '1111111111111111',
+				spanId: '2222222222222222',
+				startTimeUnixNano: `${start * 1_000_000}`,
+				status: {code: 2},
+				traceId: String.padStart(`${start}`, 32, '0')
+			}))
+			yield* (yield* Ingestion).ingestTraces(
+				yield* Schema.decodeUnknownEffect(TracesWire)({
+					resourceSpans: [exported(ours, '@deslop/signal-server', '0.1.2')]
+				}),
+				'identified'
+			)
+			assert.deepStrictEqual(yield* named, [
+				{failures: 3, name: 'Pages.read', service: '@deslop/signal-server', state: 'failing'}
+			])
+			yield* stepsRun('0.1.2', starts, {failed: true, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* named, [
+				{failures: 3, name: 'GET /*', service: '@deslop/gateway-server', state: 'failing'}
+			])
 		})
 	)
 )
@@ -560,7 +618,7 @@ it.layer(layer)(test =>
 			yield* TestClock.setTime(12 * 60_000)
 			yield* failuresAt('Read', [0, 30_000, 60_000])
 			assert.deepStrictEqual(yield* noticesNow, [
-				['failing:@deslop/stash-server:unknown:Read:0', 'passive', 'Stash recovered', true]
+				['failing:@deslop/stash-server:unknown:Read:0', 'active', 'Stash: Read', true]
 			])
 			yield* TestClock.setTime(22 * 60_000)
 			yield* failuresAt('Read', [20 * 60_000, 20 * 60_000 + 30_000, 21 * 60_000])
@@ -573,7 +631,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'keeps a recovered route quiet through scattered failures that never link back to its incident',
+		'keeps a quiet route quiet through scattered failures that never link back to its incident',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			yield* TestClock.setTime(70 * 60_000)
@@ -598,9 +656,9 @@ it.layer(layer)(test =>
 				}),
 				'identified'
 			)
-			// Nine minutes apart, the two late failures chain to each other but not to the incident 33 minutes earlier, which stays recovered.
+			// Nine minutes apart, the two late failures chain to each other but not to the incident 33 minutes earlier, which stays quiet.
 			assert.deepStrictEqual(yield* noticesNow, [
-				['failing:@deslop/stash-server:unknown:Read:1200000', 'passive', 'Stash recovered', true]
+				['failing:@deslop/stash-server:unknown:Read:1200000', 'active', 'Stash: Read', true]
 			])
 		})
 	)

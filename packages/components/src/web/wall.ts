@@ -18,7 +18,6 @@ import {
 	Struct,
 	pipe
 } from 'effect'
-import type {DateTime} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -41,7 +40,7 @@ import {Opened, Split} from './split.ts'
 import {Avatar, Mark} from './status.ts'
 
 import {appMarkOf, failureAlert} from '#src/shared/components.ts'
-import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
+import {momentOf, noneOf} from '#src/shared/format.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
@@ -105,11 +104,6 @@ function rangeSteps(tile: Tile, timeline: Timeline, steps: readonly Option.Optio
 		reach: Option.map(step, hundredths => hundredths / 100),
 		tone: HashSet.has(troubled, at) ? TONES[tile.health] : undefined
 	}))
-}
-
-// A moment as short as it can be told: the time today, the day before that.
-function momentOf(at: DateTime.Utc, now: DateTime.Utc) {
-	return isSameDay(at, now) ? inZone(at, 'minute') : dayOf(at, now)
 }
 
 export function standing(tile: Tile) {
