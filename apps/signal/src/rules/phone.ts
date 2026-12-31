@@ -14,7 +14,7 @@ import {Playback} from './playback.ts'
 import {DrawnSteps, Puppet, lifeOf} from './puppet.ts'
 import {Ring} from './ring.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs, wordOfGesture} from './wire.ts'
 
 // Steps an announced blow is believed in.
 const BELIEVED = 180
@@ -430,12 +430,11 @@ export class Phone {
 	// A press that came too late for its step is let in at one of the next: played again, it is asked for there too, or what it
 	// began here would be gone until the news of it.
 	private heed(tick: number) {
-		if (this.truth.inputs[this.slot]?.word !== Word.None) {
-			this.missed.gesture = 0
-			return
-		}
+		const came = this.truth.inputs[this.slot]?.word ?? Word.None
+		if (came !== Word.None) this.missed.gesture = 0
 		const asked = this.mine.asked(tick)
-		if (letsIn(asked.gesture)) {
+		// The one before it may have taken its step.
+		if (letsIn(asked.gesture) && wordOfGesture(asked.gesture) !== came) {
 			this.missed.gesture = asked.gesture
 			this.missed.last = tick + LET_IN
 		}

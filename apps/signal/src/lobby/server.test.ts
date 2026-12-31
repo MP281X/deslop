@@ -758,20 +758,40 @@ describe('one lobby', () => {
 		assert.isAbove(Math.hypot(me.place.x - from.x, me.place.z - from.z), 0.05)
 	})
 
-	it('keeps both of two presses in a row when the first came too late for its step', () => {
+	it.each([
+		{ends: [300, 301, 302], name: 'each heard by itself', words: [Word.Charge, Word.Heavy]},
+		{ends: [299, 302], name: 'heard at once', words: [Word.Charge, Word.Heavy]},
+		{ends: [299, 300, 303], name: 'beside a parry in time', words: [Word.Touch, Word.Parry]},
+		{ends: [300, 303], name: 'of the same kind', words: [Word.Cut, Word.Cut]},
+		{ends: [298, 300, 303], name: 'of three, two of them late', words: [Word.Touch, Word.Charge, Word.Heavy]}
+	])('does what was pressed in the order it was pressed when the first came late: $name', row => {
 		const input = new ActorInput()
 		const mine = new Commands()
 		const heard = new Commands()
-		function press(tick: number, word: number) {
+		const first = 302 - row.words.length
+		forRange(270, 304, tick => {
+			input.word = row.words[tick - first] ?? Word.None
+			mine.put(tick, input)
+		})
+		for (const end of row.ends) heard.hear(mine.packet(end), end, 300)
+		const words = Array.map([301, 302, 303, 304], tick => wordOfGesture(heard.asked(tick).gesture))
+		assert.deepStrictEqual(words, Array.take([...row.words, Word.None, Word.None, Word.None], 4))
+	})
+
+	it('hears what is pressed on a new line in a step that a press of the old one had been moved to', () => {
+		const input = new ActorInput()
+		const heard = new Commands()
+		function says(word: number, tick: number) {
+			const mine = new Commands()
 			input.word = word
 			mine.put(tick, input)
 			heard.hear(mine.packet(tick), tick, 300)
 		}
-		press(300, Word.Charge)
-		press(301, Word.Heavy)
-		press(302, Word.None)
-		const words = Array.map([301, 302], tick => wordOfGesture(heard.asked(tick).gesture))
-		assert.deepStrictEqual(words, [Word.Charge, Word.Heavy])
+		says(Word.Charge, 300)
+		says(Word.Heavy, 301)
+		heard.reopen(300)
+		says(Word.Jump, 301)
+		assert.strictEqual(wordOfGesture(heard.asked(301).gesture), Word.Jump)
 	})
 
 	it('sends a press with the picture it was made in', () => {
