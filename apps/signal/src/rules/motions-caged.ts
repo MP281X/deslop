@@ -101,7 +101,6 @@ const CIRCLE: MoveOptions = {
 	tells: 0.55,
 	touch: 0.95,
 	track: 0.78,
-	turn: 9,
 	up: 0.4,
 	warn: 'red',
 	wear: 60

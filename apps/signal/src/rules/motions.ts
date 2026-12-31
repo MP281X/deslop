@@ -65,8 +65,7 @@ const HANGING = {
 			grip: [-0.27, -0.36, -0.02],
 			hips: [0, 0, 0],
 			look: [0, -6],
-			place: [0, 0, 0],
-			t: 0
+			place: [0, 0, 0]
 		}
 	],
 	lock: [0, 0],
@@ -81,15 +80,7 @@ const REBOUNDING = {
 	free: 0.16,
 	grip: 12,
 	keys: [
-		{
-			blade: [7, 54, 8],
-			chest: [-26, 17, -2],
-			grip: [-0.07, -0.4, 0.33],
-			hips: [-30, 8, 0],
-			look: [0, 0],
-			place: [0, -0.1, 0.02],
-			t: 0
-		},
+		{blade: [7, 54, 8], chest: [-26, 17, -2], grip: [-0.07, -0.4, 0.33], hips: [-30, 8, 0], place: [0, -0.1, 0.02]},
 		{chest: [-26, 14, -2], t: 0.2}
 	],
 	lock: [0, 0.03],
@@ -116,8 +107,7 @@ const DIE: MoveOptions = {
 			grip: [-0.1, -0.2, 0.38],
 			hips: [-14, -4, 0],
 			look: [0, -14],
-			place: [0, -0.14, -0.05],
-			t: 0
+			place: [0, -0.14, -0.05]
 		},
 		{
 			blade: [-46, -8, 0],
@@ -194,8 +184,7 @@ const HURT: MoveOptions = {
 			grip: [-0.1, -0.3, 0.38],
 			hips: [-14, 8, 0],
 			look: [0, 8],
-			place: [0, -0.12, -0.05],
-			t: 0
+			place: [0, -0.12, -0.05]
 		},
 		{
 			blade: [-46, 20, 14],
@@ -218,15 +207,7 @@ const LEAP: MoveOptions = {
 	dur: 9,
 	free: 9,
 	keys: [
-		{
-			blade: [-80, 20, 20],
-			chest: [-30, 4, -2],
-			grip: [-0.2, -0.34, 0.28],
-			hips: [-14, 2, 0],
-			look: [0, 0],
-			place: [0, -0.04, 0],
-			t: 0
-		},
+		{blade: [-80, 20, 20], chest: [-30, 4, -2], grip: [-0.2, -0.34, 0.28], hips: [-14, 2, 0], place: [0, -0.04, 0]},
 		{
 			blade: [-124, 14, 30],
 			chest: [-34, 16, -2],
@@ -256,25 +237,15 @@ const LEAP: MoveOptions = {
 	],
 	lock: [0, 0],
 	loose: 9,
-	next: 0,
 	out: 0.2,
-	steer: true,
-	stiff: 1
+	steer: true
 }
 const THUD: MoveOptions = {
 	blend: 0.05,
 	dur: 0.44,
 	free: 0.24,
 	keys: [
-		{
-			blade: [-110, 4, 26],
-			chest: [-18, 26, -2],
-			grip: [-0.24, -0.36, 0.2],
-			hips: [-14, 16, 0],
-			look: [0, 0],
-			place: [0, -0.3, 0.02],
-			t: 0
-		},
+		{blade: [-110, 4, 26], chest: [-18, 26, -2], grip: [-0.24, -0.36, 0.2], hips: [-14, 16, 0], place: [0, -0.3, 0.02]},
 		{
 			blade: [-124, 4, 26],
 			chest: [-18, 48, -2],
@@ -410,8 +381,7 @@ const FALL: MoveOptions = {
 			grip: [-0.12, 0.02, 0.38],
 			hips: [-8, -16, 0],
 			look: [0, -10],
-			place: [0, -0.2, -0.12],
-			t: 0
+			place: [0, -0.2, -0.12]
 		},
 		{
 			blade: [-64, 34, 0],
@@ -568,8 +538,7 @@ function lieBack(head: number) {
 				grip: [-0.14, -0.06, 0.4],
 				hips: [-8, -10, 0],
 				look: [0, -16],
-				place: [0, -0.14, -0.1],
-				t: 0
+				place: [0, -0.14, -0.1]
 			},
 			{
 				blade: [-50, 14, 0],
@@ -644,8 +613,7 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 				grip: [-0.24, -0.06, 0.3],
 				hips: [14 * side.s, -6, 0],
 				look: [0, -14],
-				place: [0, -0.1, -0.06],
-				t: 0
+				place: [0, -0.1, -0.06]
 			},
 			{
 				blade: [-100, 34, 0],
@@ -731,8 +699,7 @@ export function broken(stretch: number) {
 				grip: [-0.24, -0.02, 0.3],
 				hips: [-20, -8, 0],
 				look: [0, -12],
-				place: [0, -0.1, -0.14],
-				t: 0
+				place: [0, -0.1, -0.14]
 			},
 			{
 				blade: [-104, 50, 0],
@@ -833,9 +800,7 @@ export const HERO_MOTIONS = moves({
 				chest: [-56, 2, -5],
 				grip: [-0.2, -0.06, 0.1],
 				hips: [-36, 4, 0],
-				look: [0, 0],
-				place: [0, -0.1, -0.05],
-				t: 0
+				place: [0, -0.1, -0.05]
 			},
 			{
 				blade: [-46, 134, 22],
@@ -915,15 +880,7 @@ export const HERO_MOTIONS = moves({
 		harm: 9,
 		heel: [0, 30],
 		keys: [
-			{
-				blade: [118, -16, -62],
-				chest: [58, 24, 9],
-				grip: [0.33, -0.38, 0.2],
-				hips: [34, 12, 0],
-				look: [0, 0],
-				place: [0, -0.16, 0],
-				t: 0
-			},
+			{blade: [118, -16, -62], chest: [58, 24, 9], grip: [0.33, -0.38, 0.2], hips: [34, 12, 0], place: [0, -0.16, 0]},
 			{
 				blade: [134, -20, -92],
 				chest: [72, 26, 12],
@@ -1007,9 +964,7 @@ export const HERO_MOTIONS = moves({
 				chest: [-34, -2, -4],
 				grip: [-0.12, 0.12, 0.34],
 				hips: [-20, 0, 0],
-				look: [0, 0],
-				place: [0, -0.06, -0.03],
-				t: 0
+				place: [0, -0.06, -0.03]
 			},
 			{
 				blade: [-10, 122, 0],
@@ -1060,7 +1015,6 @@ export const HERO_MOTIONS = moves({
 		out: 0.45,
 		power: 4.6,
 		quake: true,
-		side: 0,
 		slow: 0.17,
 		snap: true,
 		stand: [
@@ -1090,15 +1044,7 @@ export const HERO_MOTIONS = moves({
 		harm: 16,
 		heel: [14, 0],
 		keys: [
-			{
-				blade: [-14, 124, 0],
-				chest: [-14, -10, -2],
-				grip: [-0.05, 0.24, 0.28],
-				hips: [-8, -4, 0],
-				look: [0, 0],
-				place: [0, 0, -0.04],
-				t: 0
-			},
+			{blade: [-14, 124, 0], chest: [-14, -10, -2], grip: [-0.05, 0.24, 0.28], hips: [-8, -4, 0], place: [0, 0, -0.04]},
 			{blade: [-8, 146, 0], chest: [-10, -20, -2], grip: [-0.02, 0.32, 0.2], hips: [-6, -8, 0], look: [0, 24], t: 0.1},
 			{t: 0.13},
 			{
@@ -1143,7 +1089,6 @@ export const HERO_MOTIONS = moves({
 		out: 0.3,
 		power: 5,
 		quake: true,
-		side: 0,
 		slow: 0.24,
 		stand: [
 			[0.2, -0.24],
@@ -1171,9 +1116,7 @@ export const HERO_MOTIONS = moves({
 				chest: [-52, 14, 3],
 				grip: [-0.27, -0.36, 0.12],
 				hips: [-34, 8, 0],
-				look: [0, 0],
-				place: [0, -0.17, -0.08],
-				t: 0
+				place: [0, -0.17, -0.08]
 			},
 			{
 				blade: [-146, -6, 78],
@@ -1260,9 +1203,7 @@ export const HERO_MOTIONS = moves({
 				chest: [-8, 6, -2],
 				grip: [-0.06, -0.13, 0.43],
 				hips: [-14, 4, 0],
-				look: [0, 0],
-				place: [0, -0.12, 0.03],
-				t: 0
+				place: [0, -0.12, 0.03]
 			},
 			{blade: [78, 26, -70], chest: [-2, 9, -2], grip: [-0.06, -0.1, 0.46], place: [0, -0.15, 0.06], t: 0.12},
 			{
@@ -1300,9 +1241,7 @@ export const HERO_MOTIONS = moves({
 				chest: [30, 8, 0],
 				grip: [-0.27, -0.38, 0.02],
 				hips: [14, 4, 0],
-				look: [0, 0],
-				place: [0, -0.08, 0.05],
-				t: 0
+				place: [0, -0.08, 0.05]
 			},
 			{chest: [-6, -10, 4], hips: [-8, -6, 0], place: [0, -0.2, -0.1], t: 0.16},
 			{chest: [-10, -12, 4], hips: [-10, -6, 0], place: [0, -0.22, -0.12], t: 0.34},
@@ -1324,9 +1263,7 @@ export const HERO_MOTIONS = moves({
 				chest: [-34, -4, -2],
 				grip: [-0.16, -0.04, 0.32],
 				hips: [-26, 0, 0],
-				look: [0, 0],
-				place: [0, -0.15, -0.07],
-				t: 0
+				place: [0, -0.15, -0.07]
 			},
 			{
 				blade: [-18, 96, 0],
@@ -1361,21 +1298,12 @@ export const COMMON = {
 		dur: 1.9,
 		free: 1.9,
 		keys: [
-			{
-				blade: [-60, 0, 0],
-				chest: [-10, 20, -2],
-				grip: [-0.1, -0.42, 0.3],
-				hips: [0, 12, 0],
-				look: [0, 0],
-				place: [0, -0.16, 0.02],
-				t: 0
-			},
+			{blade: [-60, 0, 0], chest: [-10, 20, -2], grip: [-0.1, -0.42, 0.3], hips: [0, 12, 0], place: [0, -0.16, 0.02]},
 			{
 				blade: [-70, -4, 0],
 				chest: [-6, 44, -2],
 				grip: [-0.08, -0.5, 0.3],
 				hips: [0, 30, 0],
-				look: [0, 0],
 				place: [0, -0.44, -0.04],
 				t: 0.17
 			},
@@ -1388,42 +1316,17 @@ export const COMMON = {
 				place: [0, 0, 0],
 				t: 0.34
 			},
-			{
-				blade: [-90, 0, 0],
-				chest: [0, -4, -2],
-				grip: [0, 0.26, 0.44],
-				hips: [0, 4, 0],
-				look: [0, -20],
-				place: [0, 0, 0],
-				t: 0.56
-			},
-			{
-				blade: [-88, 0, 0],
-				chest: [0, 44, -2],
-				grip: [0, -0.34, 0.42],
-				hips: [0, 26, 0],
-				look: [0, 4],
-				place: [0, 0, 0],
-				t: 0.84
-			},
+			{blade: [-90, 0, 0], chest: [0, -4, -2], grip: [0, 0.26, 0.44], hips: [0, 4, 0], t: 0.56},
+			{blade: [-88, 0, 0], chest: [0, 44, -2], grip: [0, -0.34, 0.42], hips: [0, 26, 0], look: [0, 4], t: 0.84},
 			{
 				blade: [-70, 8, 0],
 				chest: [0, 40, -2],
 				grip: [-0.14, -0.42, 0.32],
 				hips: [0, 24, 0],
-				look: [0, 4],
 				place: [0, -0.3, 0],
 				t: 1.06
 			},
-			{
-				blade: [-30, 30, 0],
-				chest: [-20, 16, -2],
-				grip: [-0.14, -0.42, 0.32],
-				hips: [-20, 8, 0],
-				look: [0, 4],
-				place: [0, -0.1, 0],
-				t: 1.4
-			}
+			{blade: [-30, 30, 0], chest: [-20, 16, -2], hips: [-20, 8, 0], place: [0, -0.1, 0], t: 1.4}
 		],
 		lock: [0, 1.9],
 		loose: 9,
@@ -1461,9 +1364,7 @@ export const FOE_MOTIONS = moves({
 				chest: [-40, 26, 3],
 				grip: [-0.24, -0.44, 0.24],
 				hips: [-30, 10, 0],
-				look: [0, 0],
-				place: [0, -0.2, -0.05],
-				t: 0
+				place: [0, -0.2, -0.05]
 			},
 			{
 				blade: [-132, -8, 88],
@@ -1550,15 +1451,7 @@ export const FOE_MOTIONS = moves({
 		harm: 42,
 		heel: [18, 0],
 		keys: [
-			{
-				blade: [-8, 88, 0],
-				chest: [-20, 2, 3],
-				grip: [-0.1, 0.02, 0.34],
-				hips: [-16, 6, 0],
-				look: [0, 0],
-				place: [0, -0.06, -0.04],
-				t: 0
-			},
+			{blade: [-8, 88, 0], chest: [-20, 2, 3], grip: [-0.1, 0.02, 0.34], hips: [-16, 6, 0], place: [0, -0.06, -0.04]},
 			{
 				blade: [-6, 128, 0],
 				chest: [-16, -14, 3],
@@ -1593,7 +1486,6 @@ export const FOE_MOTIONS = moves({
 		out: 0.5,
 		power: 5.4,
 		quake: true,
-		side: 0,
 		stand: [
 			[0.19, -0.34],
 			[-0.18, 0.42]
@@ -1621,9 +1513,7 @@ export const FOE_MOTIONS = moves({
 				chest: [-46, 12, 3],
 				grip: [-0.24, -0.3, 0.22],
 				hips: [-30, 6, 0],
-				look: [0, 0],
-				place: [0, -0.1, -0.05],
-				t: 0
+				place: [0, -0.1, -0.05]
 			},
 			{
 				blade: [-128, 10, 84],

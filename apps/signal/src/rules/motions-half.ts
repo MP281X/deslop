@@ -52,10 +52,8 @@ const CLAW: MoveOptions = {
 			chest: [-14, 4, 2],
 			grip: [-0.866, -0.761, -0.1],
 			hips: [-10, 2, 0],
-			look: [0, 0],
 			palm: [0.58, -0.8, 0.08],
-			place: [0, 0.02, 0],
-			t: 0
+			place: [0, 0.02, 0]
 		},
 		{
 			blade: [-142, -30, 0],
@@ -157,8 +155,7 @@ const LIMP: MoveOptions = {
 			hips: [-6, 2, 0],
 			look: [0, 14],
 			palm: [0.6, -0.5, 0.5],
-			place: [0, -0.1, -0.06],
-			t: 0
+			place: [0, -0.1, -0.06]
 		},
 		{
 			blade: [-84, -58, 0],

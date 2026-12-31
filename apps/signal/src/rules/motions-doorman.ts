@@ -347,7 +347,6 @@ function strike(blow: BlowOptions) {
 	const turns = blow.low === true ? -1 : 1
 	return {
 		bite: [blow.at - 0.08, end],
-		blend: 0.22,
 		brake: 20,
 		dur,
 		free: dur - 0.12,

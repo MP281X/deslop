@@ -9,16 +9,15 @@ import {Vec} from './vector.ts'
 
 const RAD = Math.PI / 180
 
-export type PoseShape = {
+// Who says nothing of it looks straight ahead. The palm is the hand that holds nothing, from between the shoulders: who
+// holds with both never moves it.
+export type PoseShape = Partial<{readonly look: readonly [number, number]; readonly palm: Vec3}> & {
 	readonly blade: Vec3
 	readonly chest: Vec3
 	readonly grip: Vec3
 	readonly hips: Vec3
-	readonly look: readonly [number, number]
 	readonly place: Vec3
 }
-// The hand that holds nothing, from between the shoulders. Who holds with both never moves it.
-export type FreeHand = {readonly palm: Vec3}
 
 // Seven parts of the body, each on its own clock: metres for the hips' place and the hands, yaw, pitch and roll elsewhere.
 export class Pose {
@@ -50,15 +49,16 @@ function turned(degrees: Vec3) {
 	return new Vec(degrees[0] * RAD, degrees[1] * RAD, degrees[2] * RAD)
 }
 
-export function pose(shape: PoseShape & Partial<FreeHand>) {
+export function pose(shape: PoseShape) {
 	const made = new Pose()
 	made.blade.set(turned(shape.blade))
 	made.chest.set(turned(shape.chest))
 	made.grip.put(shape.grip[0], shape.grip[1], shape.grip[2])
 	made.hips.set(turned(shape.hips))
 	const [x, y, z] = shape.palm ?? [0.4, -0.5, 0.1]
+	const [yaw, pitch] = shape.look ?? [0, 0]
 	made.palm.put(x, y, z)
-	made.look.put(shape.look[0] * RAD, shape.look[1] * RAD, 0)
+	made.look.put(yaw * RAD, pitch * RAD, 0)
 	made.place.put(shape.place[0], shape.place[1], shape.place[2])
 	return made
 }
@@ -151,9 +151,11 @@ class Track {
 	}
 }
 
-export type KeyShape = Partial<PoseShape & FreeHand> & {readonly t: number}
-export type WholeKey = PoseShape & Partial<FreeHand> & {readonly t: number}
-export type KeyShapes = readonly [WholeKey, ...KeyShape[]]
+type Moment = {readonly t: number}
+export type KeyShape = Moment & Partial<PoseShape>
+export type WholeKey = Moment & PoseShape
+// The first one is whole, and at the beginning if nothing is said.
+export type KeyShapes = readonly [Partial<Moment> & PoseShape, ...KeyShape[]]
 export type Key = {readonly pose: Pose; readonly t: number}
 
 export type Keyed = readonly [Key, ...Key[]]
@@ -176,7 +178,8 @@ export class Keys {
 	private readonly place: Track
 
 	constructor(shapes: KeyShapes, options: {readonly even: boolean}) {
-		const [first, ...later] = shapes
+		const [start, ...later] = shapes
+		const first: WholeKey = {t: 0, ...start}
 		const [, rest] = Array.mapAccum(later, first, (before: WholeKey, shape) => {
 			const whole = {...before, ...shape}
 			return [whole, {pose: pose(whole), t: whole.t}]
