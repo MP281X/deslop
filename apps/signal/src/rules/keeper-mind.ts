@@ -1,7 +1,6 @@
 // The arm is planted before a turn; the animal changes angle between blows, never in the air.
 import {Array, Number, Option, Predicate} from 'effect'
 
-import {STALKER} from './builds.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {keeperContact, keeperStep} from './keeper-strikes.ts'
 import type {SpawnPoint} from './land.ts'
@@ -65,8 +64,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		if (next === 'crossing' && this.roundFin()) return
 		const clear = this.visible()
 		if (clear && this.cornered()) {
-			this.seenFor = 0
-			this.walks(clamp((this.range - 3) * 3, -3, 3), this.side * this.ways.hunt * 1.5)
+			this.circle()
 			return
 		}
 		this.seenFor = clear ? this.seenFor + DT : 0
@@ -102,15 +100,23 @@ export class KeeperMind extends Mind<KeeperWays> {
 		)
 	}
 
-	// Fight across the shelf. If a fin is right at his back the hunter must
-	// circle to give him a way out, not drive him blind into the stone.
+	// Close the circle when the wide route keeps meeting the same stone.
+	private circle() {
+		this.seenFor = 0
+		const radius = this.t < 4 ? 3 : 1.8
+		const speed = this.t < 4 ? this.ways.hunt + 1.7 : 2.4
+		this.walks(clamp((this.range - radius) * 3, -3, 3), this.side * speed)
+	}
+
+	// Give him room to see the attack, even after landing beside a pillar.
+	// If he stays pressed to it, look for a narrower way out over one shoulder.
 	private cornered() {
-		if (this.me.kind.build !== STALKER) return false
 		const hero = this.me.foe
 		const head: Vec = hero.rig.head.at
 		const dx = exactSin(this.to)
 		const dz = exactCos(this.to)
-		for (const side of [-1.4, 0, 1.4]) {
+		const width = clamp(7.5 - this.t, 0, 1.4)
+		for (const side of [-width, 0, width]) {
 			this.ray.put(head.x + 3.4 * dx + side * dz, head.y + 1.3, head.z + 3.4 * dz - side * dx)
 			if (!hero.contact.clear(head, this.ray)) return true
 		}

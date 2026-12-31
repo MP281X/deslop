@@ -269,7 +269,9 @@ export class Swing {
 			return this.best < 0 || walled
 		}
 		if (this.best < 0) this.strike(share)
-		if (walled && this.me.act === act) this.crash(Number.decrement(nth) / parts, share)
+		// Stone clips a claw's sweep but cannot rebound it like a blade.
+		// Otherwise each tick of contact starts the same hit pause again.
+		if (walled && !this.me.carved && this.me.act === act) this.crash(Number.decrement(nth) / parts, share)
 		return this.best < 0 || walled
 	}
 
@@ -290,7 +292,7 @@ export class Swing {
 		this.a.between(this.root, this.tip, this.end)
 		const event = this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power, share})
 		event.thing = this.wall
-		if (!this.me.carved) this.me.blade.halt(before, 'rebound')
+		this.me.blade.halt(before, 'rebound')
 		this.me.slow = larger(this.me.slow, power > 5 ? this.me.feel.hitPause.walls : this.me.feel.hitPause.knocks)
 		this.me.fast = 0
 	}

@@ -117,7 +117,8 @@ export function arenaIn(land: Watershed, plot: {readonly i: number; readonly j: 
 						y1: spot.y + half * 2,
 						z: spot.z
 					})
-					const foot = spotOf(land, ground, turn, far - 2.8)
+					// Leave the view back across the arena clear after the rope lets go.
+					const foot = spotOf(land, ground, turn, far - 4.8)
 					const out = new Vec(foot.x - spot.x, 0, foot.z - spot.z).unit()
 					return {
 						ring: Option.some({at: gripOn(solid, out), out, to: new Vec(foot.x, foot.y, foot.z)}),

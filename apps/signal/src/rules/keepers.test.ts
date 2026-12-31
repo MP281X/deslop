@@ -95,6 +95,14 @@ it.each([
 	assert.isAbove(Math.abs(bout.keeper.place.x), 1)
 })
 
+it('clips a claw at the wall without repeatedly stopping its swing', () => {
+	const bout = duel('stalker', 2.5, [makeBox({hx: 3, hz: 0.2, stand: false, x: 0, y0: 0, y1: 5, z: 1.5})])
+	bout.keeper.start('broadside', {reach: 0})
+	forRange(0, HZ, () => bout.game.step([bout.input]))
+	assert.equal(bout.hero.hp, bout.hero.full)
+	assert.isAbove(bout.keeper.act.t, 0.94)
+})
+
 it.each(['breakwater', 'close', 'sluice'])('%s crosses a grounded hero once and passes below a jump', move => {
 	for (const word of [Word.None, Word.Jump]) {
 		const bout = duel(move === 'close' ? 'stalker' : 'sentinel', 3.5)
