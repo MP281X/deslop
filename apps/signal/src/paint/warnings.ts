@@ -1,0 +1,108 @@
+// White closes round the jaws, red opens into teeth. Both belong to the weapon, also while it turns.
+import {Option} from 'effect'
+
+import type {Edges, Sweep} from './edges.ts'
+import {PerBody, standingAt} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
+import {MARK, grain, ink} from './pen.ts'
+import type {Pen} from './pen.ts'
+import {DYE, VALUES, tick, within} from './values.ts'
+
+import type {Fighter} from '#rules/fighter.ts'
+import type {WireEvent} from '#rules/frame.ts'
+import {NAMES} from '#rules/many.ts'
+import {clamp, forRange, larger, lerp} from '#rules/math.ts'
+import {Vec} from '#rules/vector.ts'
+
+const WARNING = VALUES.warning
+
+class Sign {
+	// Without one it does not warn.
+	dye = 0
+	private lasts = 0
+	private left = 0
+	private move = ''
+	// How far the blow has come.
+	get run() {
+		return clamp(1 - this.left / this.lasts)
+	}
+	begin(event: WireEvent) {
+		this.dye = event.n === 'red' ? DYE.red : DYE.white
+		this.lasts = larger(VALUES.warning.shortest, event.ms / 1000)
+		this.left = this.lasts
+		this.move = NAMES[event.move] ?? ''
+	}
+	step(body: Fighter, dt: number) {
+		this.left -= dt
+		if (this.left < -VALUES.warning.over || body.dead || body.act.name !== this.move) this.dye = 0
+	}
+}
+
+export class Warnings implements FightEffect {
+	private readonly signs = new PerBody(() => new Sign())
+	private readonly edges: Edges
+	private readonly pen: Pen
+	private readonly from = new Vec()
+	private readonly way = new Vec()
+	private readonly side = new Vec()
+	constructor(pen: Pen, edges: Edges) {
+		this.edges = edges
+		this.pen = pen
+	}
+	of(body: Fighter) {
+		return this.signs.of(body)
+	}
+	step(frame: Picture) {
+		for (const one of frame.standing) this.of(one.body).step(one.body, frame.seconds)
+	}
+	hear(event: WireEvent, frame: Picture) {
+		if (event.n !== 'white' && event.n !== 'red' && event.n !== 'parry') return
+		Option.map(standingAt(frame, event.source), one => {
+			const sign = this.of(one.body)
+			if (event.n === 'parry') sign.dye = 0
+			else sign.begin(event)
+		})
+	}
+	draw(frame: Picture) {
+		const shake = (tick(frame.wall) % 2) * 0.03
+		for (const one of frame.standing) {
+			const sign = this.of(one.body)
+			if (sign.dye !== 0) this.warn(sign, this.edges.of(one.body), shake)
+		}
+	}
+	private warn(sign: Sign, sweep: Sweep, shake: number) {
+		const run: number = sign.run
+		const start = 0.55 * run
+		const end = lerp(0.45, 1.04, run)
+		this.from.between(sweep.base, sweep.tip, -0.5)
+		this.way.difference(sweep.tip, this.from)
+		this.pen.choose(ink(MARK.piece, sign.dye), 0.4 + shake, WARNING.lift, WARNING.outline)
+		if (sign.dye === DYE.white) {
+			this.pen.dart(this.from.add(this.way, start), this.way.scale(end - start), WARNING.white.width, WARNING.white.tip)
+			forRange(0, 2, i => {
+				this.jaw(sweep.tip, i, shake, run)
+			})
+			return
+		}
+		this.side.cross(this.way, this.pen.forward).unit()
+		this.pen.strip(WARNING.red.teeth, (point, t, i) => {
+			point
+				.sum(this.from, this.way, lerp(start, end, t))
+				.add(this.side, (i % 2 === 0 ? -1 : 1) * within(WARNING.red.side, run))
+			point.setTip(WARNING.red.width * Math.sin(Math.PI * lerp(0.12, 0.8, t)))
+		})
+	}
+	private jaw(tip: Vec, i: number, shake: number, run: number) {
+		const seed = 0.7 + i * 0.2 + shake
+		this.pen.choose(ink(MARK.piece, DYE.white), seed, WARNING.lift, WARNING.ringOutline)
+		this.pen.strip(14, (point, t, index) => {
+			this.pen.direction(0.5 + i * Math.PI + t * 2.75, point)
+			point.scale(within(WARNING.white.ring, run) * (1 + 0.025 * Math.sin(t * 7 + seed * 50))).add(tip)
+			point.setTip(
+				within(WARNING.white.ringWidth, run) *
+					Math.sin(Math.PI * lerp(0.06, 0.94, t)) ** 0.7 *
+					(0.92 + 0.16 * grain(seed, index))
+			)
+		})
+	}
+}

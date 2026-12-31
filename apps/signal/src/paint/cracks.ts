@@ -2,146 +2,148 @@
 // lie, and dust along the ground. The broken paving itself is a drawn body.
 import {Array, Number} from 'effect'
 
-import type {Picture} from './effects.ts'
-import {OnGround} from './on-ground.ts'
-import {DYE, MARK, grain, ink} from './pen.ts'
+import {Ring} from './effect.ts'
+import type {FightEffect, Kit, Picture} from './effect.ts'
+import type {Floor, Lies} from './floor.ts'
+import {MARK, grain, ink} from './pen.ts'
+import type {Pen} from './pen.ts'
+import {DYE, VALUES, within} from './values.ts'
+import type {Range} from './values.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
-import {clamp, forRange, larger, lerp, smaller} from '#rules/math.ts'
+import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
-// Half the broken ground, along the door and across it, in metres.
-const HALF = {long: 1.4, wide: 1} as const
-const STONE = [0.35, 0.8, 0.7, 0.3] as const
-const DUST = [DYE.paper, DYE.ink, DYE.paper, DYE.wine] as const
+const HALF = VALUES.cracks.half
+const CRACKS = VALUES.cracks
+const STONES = VALUES.cracks.stones
 
-type Break = {
-	readonly at: Vec
-	readonly seed: number
-	till: number
-	readonly wall: number
-	readonly x: number
-	readonly z: number
+type Line = {readonly along: Readonly<Range>; readonly seed: number; readonly turns: number; readonly width: number}
+
+class Break implements Lies {
+	readonly at = new Vec()
+	readonly ahead = new Vec()
+	seed = 0
+	start = -Infinity
+	// How long it stays, and how much of it is mended.
+	till = 0
+	mended = 0
+
+	mend(wall: number) {
+		this.till = smaller(this.till, wall - this.start + VALUES.cracks.mends)
+	}
 }
 
 // Once round the rim: where, and which way is out.
-function rim(share: number) {
+function rimAt(share: number) {
 	const c = Math.cos(share * 2 * Math.PI)
 	const s = Math.sin(share * 2 * Math.PI)
 	const far = 1 / larger(Math.abs(c), Math.abs(s))
-	const long = Math.hypot(c / HALF.long, s / HALF.wide)
+	const length = Math.hypot(c / HALF.long, s / HALF.wide)
 	return {
 		ahead: c * far * HALF.long,
 		aside: s * far * HALF.wide,
-		outAhead: c / HALF.long / long,
-		outAside: s / HALF.wide / long
+		outAhead: c / HALF.long / length,
+		outAside: s / HALF.wide / length
 	}
 }
 
-export class Cracks extends OnGround {
-	private breaks: readonly Break[] = []
+export class Cracks implements FightEffect {
+	private readonly breaks = new Ring(3, () => new Break())
+	private readonly floor: Floor
+	private readonly pen: Pen
+	private readonly at = new Vec()
+	constructor(kit: Kit) {
+		this.floor = kit.floor
+		this.pen = kit.pen
+	}
 
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'crack') return
-		const far = Math.hypot(event.dx, event.dz)
 		// The ground breaks in one place at a time.
-		for (const one of this.breaks) one.till = smaller(one.till, frame.wall - one.wall + 0.5)
-		this.breaks = Array.append(this.breaks, {
-			at: new Vec(event.x, event.y, event.z),
-			seed: event.tick % 89,
-			till: 9.7,
-			wall: frame.wall,
-			x: event.dx / far,
-			z: event.dz / far
-		})
+		for (const one of this.breaks.all) one.mend(frame.wall)
+		const one = this.breaks.next()
+		one.at.put(event.x, event.y, event.z)
+		one.ahead.put(event.dx, 0, event.dz).unit()
+		one.seed = event.tick % 89
+		one.start = frame.wall
+		one.till = VALUES.cracks.stays
 	}
 
 	draw(frame: Picture) {
-		if (Array.isReadonlyArrayEmpty(this.breaks)) return
-		if (!Array.some(frame.standing, one => one.body.rig.build.weapon.gate)) {
-			for (const one of this.breaks) one.till = smaller(one.till, frame.wall - one.wall + 0.5)
-		}
-		this.breaks = Array.filter(this.breaks, one => frame.wall - one.wall < one.till)
-		for (const one of this.breaks) {
-			const t = frame.wall - one.wall
-			const old = clamp(Number.increment(t - one.till))
-			forRange(0, 13, i => {
-				this.crack(one, i, {branch: false, old, t})
-				if (i % 2 === 0) this.crack(one, i, {branch: true, old, t})
-			})
-			forRange(0, 16, i => this.stone(one, i, {old, t}))
-			if (t < 0.6 && !frame.calm) forRange(0, 44, i => this.dust(one, i, t))
+		const isAlone = !Array.some(frame.standing, one => VALUES.bodies[one.body.kind.name].shatters)
+		for (const one of this.breaks.all) {
+			if (isAlone) one.mend(frame.wall)
+			const t = frame.wall - one.start
+			if (t < one.till) {
+				one.mended = clamp(Number.increment(t - one.till))
+				this.broken(one, t, frame)
+			}
 		}
 	}
-
-	// Metres along the door, beside it and over the ground.
-	private lay(one: Break, ahead: number, aside: number, up = 0) {
-		const x = one.at.x + one.x * ahead + one.z * aside
-		const z = one.at.z + one.z * ahead - one.x * aside
-		return this.spot.put(x, this.heightAt(x, z, one.at.y) + up, z)
+	private broken(one: Break, t: number, frame: Picture) {
+		forRange(0, CRACKS.count, i => {
+			for (const line of CRACKS.lines) if (i % line.every === 0) this.crack(one, i, line, t)
+		})
+		forRange(0, CRACKS.stones.count, i => {
+			this.stone(one, i, t)
+		})
+		if (t >= CRACKS.dust.lasts || frame.calm) return
+		forRange(0, CRACKS.dust.count, i => {
+			this.puff(one, i, t)
+		})
 	}
 
-	// Out in a tenth of a second, with two or three knees, and every other one with a branch.
-	private crack(one: Break, i: number, now: {readonly branch: boolean; readonly old: number; readonly t: number}) {
-		const from = rim((i + 0.7 * grain(one.seed, i)) / 13)
-		const all = 0.45 + 0.95 * grain(Number.increment(one.seed), i)
-		const go = smaller(1, now.t / 0.1)
-		const turns = grain(one.seed + 9, i) < 0.5 ? -0.8 : 0.8
-		const lean = now.branch ? turns : 0
-		this.pen.choose(ink(MARK.line, DYE.ink), grain(one.seed + (now.branch ? 1 : 0), i), 1, 0.03)
-		this.pen.strip(7, {flat: true}, now.old, (point, share, nth) => {
+	// Out in a tenth of a second, with two or three knees; a branch leaves it half way.
+	private crack(one: Break, i: number, line: Line, t: number) {
+		const rim = rimAt((i + 0.7 * grain(one.seed, i)) / VALUES.cracks.count)
+		const all = within(CRACKS.long, grain(Number.increment(one.seed), i))
+		const go = smaller(1, t / CRACKS.out)
+		const turn = grain(one.seed + 9, i) < 0.5 ? -line.turns : line.turns
+		this.pen.choose(ink(MARK.line, DYE.ink), grain(one.seed + line.seed, i), CRACKS.lift)
+		this.pen.fade(one.mended)
+		this.pen.lie()
+		this.pen.strip(7, (point, share, nth) => {
 			const u = share * go
-			const far = -0.3 + (0.2 + all) * (now.branch ? 0.45 + 0.4 * u : u)
-			const off = (nth === 0 ? 0 : (grain(one.seed + 2, i * 7 + nth) - 0.5) * 0.16) + lean * all * 0.4 * u
-			point.set(
-				this.lay(
-					one,
-					from.ahead + from.outAhead * far - from.outAside * off,
-					from.aside + from.outAside * far + from.outAhead * off,
-					0.02
-				)
-			)
-			const wide = (now.branch ? 0.012 : 0.021) * (1 - 0.9 * share) * (nth === 0 ? 0.3 : 1)
-			point.setTip(larger(wide, this.pen.wide(0.7, point)))
+			const far = CRACKS.starts + (0.2 + all) * within(line.along, u)
+			const off = (nth === 0 ? 0 : (grain(one.seed + 2, i * 7 + nth) - 0.5) * CRACKS.wanders) + turn * all * u
+			const ahead = rim.ahead + rim.outAhead * far - rim.outAside * off
+			point.set(this.floor.lay(one, ahead, rim.aside + rim.outAside * far + rim.outAhead * off, 0.02))
+			const wide = line.width * (1 - 0.9 * share) * (nth === 0 ? 0.3 : 1)
+			point.setTip(larger(wide, this.pen.wide(CRACKS.pixels, point)))
 		})
 	}
 
 	// Up, over, down, and there it lies.
-	private stone(one: Break, i: number, now: {readonly old: number; readonly t: number}) {
-		const from = rim((i + grain(one.seed + 3, i)) / 16)
-		const up = 1.6 + 2.6 * grain(one.seed + 5, i)
-		const t = smaller(now.t, up / 4.9)
-		const far = (0.8 + 2 * grain(one.seed + 4, i)) * t
-		const at = this.lay(one, from.ahead + from.outAhead * far, from.aside + from.outAside * far)
-		const ground = at.y + 0.015
-		const y = at.y + 0.03 + larger(0, up * t - 4.9 * t * t)
-		const long = 0.03 + 0.07 * grain(one.seed + 6, i)
-		const turns = t * (7 + 9 * grain(one.seed + 7, i)) + i
-		this.pen.choose(ink(MARK.piece, i % 4 === 0 ? DYE.ink : DYE.paper, DYE.ink), grain(one.seed + 8, i), 1.2, 0.05)
-		this.pen.strip(4, {flat: false}, now.old, (point, share, nth) => {
-			const by = long * Number.decrement(2 * share)
-			point.put(
-				at.x + Math.cos(turns) * by * Math.cos(i),
-				larger(ground, y + Math.sin(turns) * by),
-				at.z + Math.cos(turns) * by * Math.sin(i)
-			)
-			point.setTip(long * (STONE[nth] ?? 0))
+	private stone(one: Break, i: number, now: number) {
+		const rim = rimAt((i + grain(one.seed + 3, i)) / STONES.count)
+		const rises = within(STONES.up, grain(one.seed + 5, i))
+		const t = smaller(now, rises / STONES.falls)
+		this.at.set(this.floor.out(one, rim, within(STONES.speed, grain(one.seed + 4, i)) * t, 0))
+		const ground = this.at.y + 0.015
+		this.at.y += 0.03 + larger(0, rises * t - STONES.falls * t * t)
+		const paint = ink(MARK.piece, STONES.dyes[i % STONES.dyes.length] ?? DYE.paper, DYE.ink)
+		this.pen.choose(paint, grain(one.seed + 8, i), STONES.lift, STONES.outline)
+		this.pen.fade(one.mended)
+		this.floor.scrap(this.at, {
+			ground,
+			long: within(STONES.long, grain(one.seed + 6, i)),
+			turned: t * within(STONES.turns, grain(one.seed + 7, i)) + i,
+			way: i,
+			widths: STONES.widths
 		})
 	}
 
 	// Short dry pulls low over the ground, away from the door.
-	private dust(one: Break, i: number, t: number) {
-		const go = 1 - (1 - smaller(1, t / 0.35)) ** 2
-		const gone = clamp((t - 0.08) / 0.5)
-		const from = rim((i + grain(one.seed + 10, i)) / 44)
-		const far = 0.15 + (0.5 + 0.9 * grain(one.seed + 11, i)) * go
-		const near = far * lerp(0.2, 0.8, gone)
-		const rise = (0.05 + 0.32 * grain(one.seed + 12, i)) * go
-		this.pen.choose(ink(MARK.brush, DUST[i % 4] ?? DYE.ink), grain(one.seed + 13, i), 1, 0.1)
-		this.pen.strip(6, {flat: false}, 0.15 + 0.75 * gone, (point, u) => {
-			const out = lerp(near, far, u)
-			point.set(this.lay(one, from.ahead + from.outAhead * out, from.aside + from.outAside * out, 0.04 + rise * u * u))
-			point.setTip(0.03 * Math.sin(Math.PI * lerp(0.1, 1, u)) * (1 - 0.5 * gone) + 0.002, 0.15 * u)
+	private puff(one: Break, i: number, t: number) {
+		this.floor.puff(one, rimAt((i + grain(one.seed + 10, i)) / CRACKS.dust.count), CRACKS.dust, {
+			bends: 2,
+			far: grain(one.seed + 11, i),
+			paint: ink(MARK.brush, CRACKS.dust.dyes[i % CRACKS.dust.dyes.length] ?? DYE.ink),
+			rise: within(CRACKS.dust.rise, grain(one.seed + 12, i)),
+			seed: grain(one.seed + 13, i),
+			t,
+			width: CRACKS.dust.width
 		})
 	}
 }

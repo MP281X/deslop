@@ -724,7 +724,6 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 							onNone: () => ({}),
 							onSome: fx =>
 								fx.update({
-									aspect,
 									calm: calm.matches,
 									cam,
 									environment,
