@@ -187,6 +187,14 @@ export class QuarterRuns extends Model.Class<QuarterRuns>('QuarterRuns')({
 	static readonly table = 'quarters'
 }
 
+// What each operation usually took in the week before this quarter, by its id, kept so a start reads it instead of a week of runs.
+export class StoredUsual extends Model.Class<StoredUsual>('StoredUsual')({
+	quarter: Schema.Int,
+	usual: Schema.fromJsonString(Schema.Record(Schema.String, DurationFromFiniteMillis))
+}) {
+	static readonly table = 'usuals'
+}
+
 // A quarter whose runs changed since they were counted.
 export class StaleQuarter extends Model.Class<StaleQuarter>('StaleQuarter')({quarter: Schema.Int}) {
 	static readonly table = 'stale_quarters'

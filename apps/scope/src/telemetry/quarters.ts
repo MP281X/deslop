@@ -21,7 +21,7 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {DAY_QUARTERS, HOUR_QUARTERS, QUARTER_MS, WEEK_DAYS, weekFrom} from '@deslop/components/squares'
 import {HOURS} from '@deslop/components/wall'
 
-import {HeardQuarter, OperationKey, QuarterRuns, StaleQuarter} from './contract.ts'
+import {HeardQuarter, OperationKey, QuarterRuns, StaleQuarter, StoredUsual} from './contract.ts'
 import type {Usual} from './range.ts'
 import {rankOf, sortedOf} from './runs.ts'
 import {BASELINE_MIN_SAMPLES} from './shared.ts'
@@ -174,12 +174,27 @@ export const quarterReads = Effect.fnUntraced(function* (
 		Result: HeardQuarter,
 		execute: from => sql`SELECT quarter FROM ${sql(HeardQuarter.table)} WHERE quarter >= ${from}`
 	})
+	const stored = sql(StoredUsual.table)
+	const findUsual = SqlSchema.findOneOption({
+		Request: Schema.Int,
+		Result: StoredUsual,
+		execute: quarter => sql`SELECT * FROM ${stored} WHERE quarter = ${quarter}`
+	})
+	const readUsual = Effect.fnUntraced(function* (quarter: number) {
+		const usual = Record.getSomes(
+			Record.fromIterableWith(yield* listPassing(quarter), row => [OperationKey.id(row), usualBefore(row.passed)])
+		)
+		yield* sql`DELETE FROM ${stored}`
+		yield* sql`INSERT INTO ${stored} ${sql.insert(yield* Schema.encodeEffect(StoredUsual)(StoredUsual.make({quarter, usual})))}`
+		return usual
+	}, sql.withTransaction)
 	// What each operation usually took before a day moves only as the day does, once a quarter.
 	const usuals = yield* Cache.make({
 		capacity: 1,
 		lookup: (first: number) =>
-			Effect.map(listPassing(first), rows =>
-				Record.getSomes(Record.fromIterableWith(rows, row => [OperationKey.id(row), usualBefore(row.passed)]))
+			Effect.flatMap(
+				findUsual(first),
+				Option.match({onNone: () => readUsual(first), onSome: found => Effect.succeed(found.usual)})
 			)
 	})
 	return {
