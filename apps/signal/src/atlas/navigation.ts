@@ -1,4 +1,4 @@
-import {Array, Function, MutableHashMap, Number, Option, Predicate} from 'effect'
+import {Array, MutableHashMap, Number, Option, Predicate} from 'effect'
 
 import {clamp} from '#rules/math.ts'
 
@@ -58,8 +58,8 @@ export class View {
 	constructor(
 		surface: HTMLCanvasElement,
 		changed: () => void,
-		tap: (x: number, y: number) => void = Function.constVoid,
-		hover: (x: number, y: number) => void = Function.constVoid
+		tap: (x: number, y: number) => void,
+		hover: (x: number, y: number) => void
 	) {
 		this.changed = changed
 		surface.addEventListener(

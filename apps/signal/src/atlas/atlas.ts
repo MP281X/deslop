@@ -14,6 +14,7 @@ import type {Roster} from '#lobby/client.ts'
 import {makeButton} from '#menu/controls.ts'
 import {INK, RED, SEPIA, TEAL, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
+import type {Pen} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
 import type {Country} from '#rules/country.ts'
 import {forRange, smaller} from '#rules/math.ts'
@@ -21,17 +22,7 @@ import {forRange, smaller} from '#rules/math.ts'
 function tool(label: string, act: () => void) {
 	const button = makeButton(label, act)
 	const pen = canvasOf(48, 48)
-	pen.band(
-		[
-			{x: 5, y: 7},
-			{x: 41, y: 4}
-		],
-		[
-			{x: 6, y: 42},
-			{x: 43, y: 43}
-		],
-		WHITE
-	)
+	pen.shape([5, 7, 41, 4, 43, 43, 6, 42], WHITE)
 	pen.line([7, 40, 41, 41, 40, 10], 5.2, '#c9945347')
 	pen.line([5, 7, 41, 4, 43, 43, 6, 42, 5, 7], 2.3, SEPIA)
 	pen.line([3, 10, 4, 44, 44, 45], 1.2, SEPIA, 0.13)
@@ -55,9 +46,9 @@ export type AtlasHost = {
 
 export class Atlas {
 	private readonly paper = document.createElement('div')
-	private readonly surface = canvasOf(1, 1).g
+	private readonly surface: Pen = canvasOf(1, 1)
 	private readonly view = new View(
-		this.surface.canvas,
+		this.surface.g.canvas,
 		() => {
 			this.dirty = true
 		},
@@ -132,21 +123,11 @@ export class Atlas {
 		north.line([27, 22, 27, 67], 1.6, SEPIA)
 		north.line([8, 46, 46, 46], 1.1, SEPIA)
 		north.line([23, 49, 26, 61], 3, SEPIA)
-		north.band(
-			[
-				{x: 27, y: 22},
-				{x: 32, y: 43}
-			],
-			[
-				{x: 27, y: 47},
-				{x: 32, y: 44}
-			],
-			RED
-		)
+		north.shape([27, 22, 32, 43, 32, 44, 27, 47], RED)
 		north.g.canvas.id = 'atlas-north'
 		this.ruler.g.canvas.id = 'atlas-distance'
 		this.paper.append(
-			this.surface.canvas,
+			this.surface.g.canvas,
 			...this.pins.nodes,
 			north.g.canvas,
 			this.ruler.g.canvas,
@@ -187,7 +168,7 @@ export class Atlas {
 			this.hoveredKey = Option.none()
 			this.travelling = Option.none()
 			this.rejected = Option.none()
-			this.surface.canvas.style.cursor = ''
+			this.surface.g.canvas.style.cursor = ''
 			if (this.locked) this.host.resume()
 			return
 		}
@@ -205,7 +186,7 @@ export class Atlas {
 		)
 		if (Option.getOrUndefined(hit) === Option.getOrUndefined(this.hoveredKey)) return
 		this.hoveredKey = hit
-		this.surface.canvas.style.cursor = Option.isSome(hit) ? 'pointer' : ''
+		this.surface.g.canvas.style.cursor = Option.isSome(hit) ? 'pointer' : ''
 		this.dirty = true
 	}
 	private tap(clientX: number, clientY: number) {
@@ -219,7 +200,7 @@ export class Atlas {
 		this.hoveredKey = Option.none()
 		this.rejected = Option.none()
 		this.travelling = Option.some({key, started: performance.now()})
-		this.surface.canvas.style.cursor = ''
+		this.surface.g.canvas.style.cursor = ''
 		this.dirty = true
 		this.host.run(
 			Effect.map(roster.travel(key), result => {
@@ -235,7 +216,7 @@ export class Atlas {
 		)
 	}
 	private leader(seal: PlacedSeal, cx: number, cy: number) {
-		const g: CanvasRenderingContext2D = this.surface
+		const g: CanvasRenderingContext2D = this.surface.g
 		// Anchor dot & delicate leader stroke so overlapping player arrows never hide the true site.
 		g.save()
 		g.beginPath()
@@ -249,20 +230,13 @@ export class Atlas {
 		g.lineWidth = 1.4
 		g.stroke()
 		g.setLineDash([])
-		g.beginPath()
-		g.arc(cx + seal.ax, cy + seal.ay, 4.2, 0, Math.PI * 2)
-		g.fillStyle = WHITE
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
-		g.fill()
-		g.beginPath()
-		g.arc(cx + seal.ax, cy + seal.ay, 2.5, 0, Math.PI * 2)
-		g.fillStyle = seal.cleared ? RED : SEPIA
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
-		g.fill()
+		const anchor = {x: cx + seal.ax, y: cy + seal.ay}
+		this.surface.disc(anchor, 4.2, WHITE)
+		this.surface.disc(anchor, 2.5, seal.cleared ? RED : SEPIA)
 		g.restore()
 	}
 	private travelMark(seal: PlacedSeal, left: number, top: number, now: number) {
-		const g: CanvasRenderingContext2D = this.surface
+		const g: CanvasRenderingContext2D = this.surface.g
 		const travelling = Option.getOrUndefined(this.travelling)
 		const isTravelling = travelling?.key === seal.key
 		if (seal.cleared && (isTravelling || Option.contains(this.hoveredKey, seal.key))) {
@@ -289,7 +263,7 @@ export class Atlas {
 			this.shownSeals = []
 			return
 		}
-		const g = this.surface
+		const g: CanvasRenderingContext2D = this.surface.g
 		const cleared = Option.getOrUndefined(this.host.roster())?.seals() ?? []
 		const viewport = {height: innerHeight, width: innerWidth}
 		const found = exploredSeals({cleared, country}, this.trail, this.view, viewport)
@@ -320,7 +294,7 @@ export class Atlas {
 		this.ruler.write(`${meters} M`, end + 7, 14, {colour: INK, unit: 1.7, width: 1.15})
 	}
 	private paint() {
-		const g = this.surface
+		const g: CanvasRenderingContext2D = this.surface.g
 		const ratio = smaller(2, devicePixelRatio)
 		const width = Number.round(innerWidth * ratio, 0)
 		const height = Number.round(innerHeight * ratio, 0)
