@@ -152,6 +152,10 @@ html:active-view-transition-type(design-detail-in):has(.ui-cinema) {
 	container-type: size;
 }
 
+.app-leaf button {
+	pointer-events: auto;
+}
+
 .app-leaf[hidden] {
 	display: none;
 }

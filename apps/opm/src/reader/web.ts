@@ -36,9 +36,10 @@ import {textStyle} from '@deslop/components/web/type'
 import type {OpmScreen} from '#app.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
+import {ReaderSize} from '#chapters/screen.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {loadingChapter, sectionPath} from '#library/screen.ts'
-import {Message, imaged, readerSized} from '#navigation/screen.ts'
+import {Message} from '#navigation/screen.ts'
 import {LOADING_PAGE, PAGE_WORDS, spreadColumns} from '#reader/screen.ts'
 import {scanBounds, scanPath} from '#reader/shared.ts'
 
@@ -393,20 +394,26 @@ const WatchLayout = Mount.makeStream('Opm/WatchLayout', {args: {}}, node =>
 	})
 )
 
-// The reader takes focus as it opens, so the arrow keys and Space turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring over the pages, even as keys turn them, and focus that arrives by Tab draws it at once.
+// The reader takes focus as it opens, so the arrow keys and Space turn pages without a click; a field being typed in keeps it. It takes it back from Retry, which leaves with the press. Focus it was handed draws no ring over the pages, even as keys turn them, and focus that arrives by Tab draws it at once.
 const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, node =>
 	Effect.sync(() => {
 		if (!(node instanceof HTMLElement)) return Component.noop
-		if (node.ownerDocument.activeElement?.matches('input, textarea, select') === true) return Component.noop
-		node.setAttribute('data-handed', '')
-		node.addEventListener(
-			'blur',
-			() => {
-				node.removeAttribute('data-handed')
-			},
-			{once: true}
-		)
-		node.focus({preventScroll: true})
+		const reader = node
+		function take() {
+			reader.setAttribute('data-handed', '')
+			reader.addEventListener(
+				'blur',
+				() => {
+					reader.removeAttribute('data-handed')
+				},
+				{once: true}
+			)
+			reader.focus({preventScroll: true})
+		}
+		reader.addEventListener('click', event => {
+			if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('button'))) take()
+		})
+		if (reader.ownerDocument.activeElement?.matches('input, textarea, select') !== true) take()
 		return Component.noop
 	})
 )
@@ -467,7 +474,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 						'aria-label': reader.title,
 						tabindex: '0'
 					}),
-				Mount.map(WatchLayout({}), readerSized)
+				Mount.map(WatchLayout({}), size => Message.ReaderLayout({size: ReaderSize.make(size)}))
 			)
 			.onMount(ReaderFocus({}))
 			// Measured anew each time a chapter opens, also the same one again.
@@ -502,6 +509,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 														.children(
 															// The spinner stands where the page will, until the page draws over it.
 															!page.gone &&
+																!page.missing &&
 																!page.drawn &&
 																Spinner(h, LOADING_PAGE).attr('data-immediate', '').key('wait'),
 															page.gone &&
@@ -510,8 +518,13 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																	.attrs(textStyle('status'))
 																	.attrs({'aria-label': PAGE_WORDS.gone(page.page), role: 'img'})
 																	.children(Icon(h, STATE_SYMBOLS.picture, 28)),
-															!page.gone &&
-																(page.drawn || !page.failed) &&
+															page.missing &&
+																Empty(h, {
+																	actions: [screen.retry(Button(h), 'click').children('Retry')],
+																	symbol: STATE_SYMBOLS.picture,
+																	title: couldNotLoad(PAGE_WORDS.lost(page.page))
+																}),
+															(page.drawn || page.asked) &&
 																screen
 																	.watch(
 																		MediaImage(h).attrs({
@@ -520,7 +533,13 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 																			src: scanPath(page.src)
 																		}),
 																		Mount.map(PageShape({src: page.src}), aspect =>
-																			imaged(page.index, page.src, aspect, screen.renderer)
+																			Message.Image({
+																				aspect,
+																				index: page.index,
+																				renderer: screen.renderer,
+																				src: page.src,
+																				uri: Option.none()
+																			})
 																		)
 																	)
 																	.key(page.src)
@@ -547,11 +566,10 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 // On phones a tap brings back the chapter title and the way back without a page counter.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const notice = screen.notice ?? ''
-	const alert = String.isNonEmpty(notice)
+	const alert = Option.isSome(screen.notice)
 	const showCount =
 		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
-	const text = alert ? notice : screen.place
+	const text = Option.getOrElse(screen.notice, Function.constant(screen.place))
 	const back = {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back}
 	return Cinema(h)
 		.attrs({'data-app': 'opm', 'data-reader': ''})

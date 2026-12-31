@@ -25,8 +25,9 @@ function shelfTiles(h: WebHost, shelf: OpmScreen['shelf'], row: OpmScreen['row']
 			fresh: found.chapter.fresh,
 			href: chapterPath(found.chapter.identity, section),
 			label: found.chapter.spoken,
-			lost: (picture, event) => row.coverFailed(picture, event, found.chapter.identity, found.chapter.cover ?? ''),
-			open: link => row.select(link, ROW_OPEN, found.id),
+			lost: (picture, event) =>
+				row.coverLost(picture, event, {chapter: found.chapter.identity, src: found.chapter.cover ?? ''}),
+			open: link => row.open(link, ROW_OPEN, found.chapter.identity),
 			progress: found.chapter.progressRatio,
 			sizes: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(found.chapter.cover), coverSizes)),
 			src: Option.fromUndefinedOr(found.chapter.cover),

@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Function, HashMap, HashSet, Option, String, Tuple, pipe} from 'effect'
+import {Array, Function, HashMap, Option, String, Tuple, pipe} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
 import {PICTURES, PicturesScene} from '@deslop/components/widget'
@@ -14,7 +14,7 @@ export function opmWidget(entries: readonly ChapterEntry[], progress: readonly P
 	const places = HashMap.fromIterable(Array.map(progress, point => Tuple.make(point.key, point)))
 	const library = indexLibrary(entries)
 	const shelves = {manga: libraryRows(library.manga, now, places), webcomic: libraryRows(library.webcomic, now, places)}
-	const rows = shelfOf(shelves, 'chapters', '', {failed: HashSet.empty(), gone: HashSet.empty()}).rows
+	const rows = shelfOf(shelves, 'chapters', '', {}).rows
 	const none = noneOf('chapters')
 	return {
 		link: '/',

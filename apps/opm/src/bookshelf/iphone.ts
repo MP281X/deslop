@@ -1,4 +1,4 @@
-import {Option, Predicate} from 'effect'
+import {Option, Predicate, Schema, Struct} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -9,12 +9,14 @@ import type {PhoneHost} from '@deslop/components/native/pane'
 import {sidebarPage} from '@deslop/components/native/sidebar'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
+import {paneProblem} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app.ts'
 import type {OpmReads} from '#reads.ts'
 
+import {ReaderSize} from '#chapters/screen.ts'
 import {chapterGrid, seriesItems} from '#library/iphone.ts'
 import {Reader} from '#reader/iphone.ts'
 
@@ -25,7 +27,9 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place. It is measured under the shelf too: measured only as a chapter opens, the pages would stand as the last fold had them and then scroll to the kept one.
-			const view = screen.readerLayout(h.view, 'layout')
+			const view = screen.readerLayout(h.view, 'layout', payload =>
+				Option.map(Schema.decodeUnknownOption(Schema.Struct({layout: ReaderSize}))(payload), Struct.get('layout'))
+			)
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
 			const presentation = accountAlert<never>(system, screen.accountSignOut)
@@ -34,7 +38,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				account: screen.accountSignOut,
 				main: chapterGrid(screen, theme),
 				// The page already says it in full.
-				notice: Option.filter(Option.fromUndefinedOr(screen.notice), () => Option.isNone(screen.failure)),
+				notice: Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.read))),
 				retry: screen.retry,
 				sidebar: {items: seriesItems(screen), open: screen.chooseSeries, selected: screen.section}
 			})
@@ -44,7 +48,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				.key('host')
 				.style({flex: 1})
 				.children(
-					screen.readerPath(
+					screen.readerLeft(
 						system
 							.Navigation<never>()
 							.key('pages')
@@ -65,7 +69,9 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 										.prop('extraProps', {value: page.id})
 										.children(Reader(screen, page))
 							),
-						'pathChange'
+						'pathChange',
+						// The swipe that leaves no page on the stack.
+						Schema.decodeUnknownOption(Schema.Struct({path: Schema.Tuple([])}))
 					),
 					presentation
 				)
