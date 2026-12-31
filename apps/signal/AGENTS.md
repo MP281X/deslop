@@ -1,56 +1,59 @@
 # Signal intent
 
-A browser game for me and up to seven friends: one small Earth of real landmarks and squeezed land between them, and fights worth learning. Approved pictures are in `art/`; the game must look like them while running, not only in stills.
+A browser game for me and up to seven friends: one endless painted country to walk, and fights worth learning. The running game must look like the approved pictures in `art/`, not only in stills.
 
 ## The game
 
-- **One shared lobby.** Friends open a link, never sign in, and join the same small Earth at any moment as equals. No rooms. Phone, keyboard or controller.
-- **One small Earth.** Real landmarks at true size, real land between them squeezed to walks of about two minutes, north staying north. You walk on; a boss guards the way into a landmark. Paper tears lead to friends and to landmarks you have already reached.
-- **Nothing to grind.** Hidden masks give playful powers, as in Mario Odyssey. You keep a mask until a hit or death takes it. A friend standing within 1.5 m for 1.5 s lifts a fallen one; if all fall, you rise nearby.
-- **Marks for like and dislike** while playing, sent to Scope, so an agent can improve the game from them.
+- **One shared lobby.** Friends open a link, never sign in, and join the same world at any moment as equals. No rooms. Phone, keyboard or controller.
+- **One generated country without an end.** Paths lead to settlements, shrines, water and bosses; no fixed route. Saved worlds may be thrown away. Lagoon stays as the test map.
+- **Paper tears** lead to friends and to places you have already reached.
+- **Nothing to grind.** A friend standing close lifts a fallen one; if all fall, you rise nearby.
+- **Dev** starts any boss, enemy, hour and weather.
 
 ## World
 
-- **Landmarks and wild country.** Half cities (the best one to three parts of a city, never whole cities), half wild land between them. Each landmark takes part in the fight.
-- **Full wherever you look,** near, middle and far. Walking is a pleasure, not a chore. Every gap is at least 1.4 m wide or visibly closed (6 m in fighting places), with 0.34 m body clearance and no invisible walls.
+- **Full wherever you look,** near, middle and far. Walking is a pleasure, not a chore. Every gap is wide enough to walk or visibly closed; no invisible walls.
+- **Half settled, half wild.** The place takes part in the fight.
 - **Weather and hour change play,** for players and enemies alike: fog hides, rain makes roofs slippery.
-- **Map data and assets.** Every asset is made by us; open map data is credited in the menu and kept apart from CC0 assets; map servers see coordinates only.
+- Every asset is made by us.
 
 ## Look
 
-- **One settled look everywhere** (`art/settled.webp`, `art/city.webp`): painted surfaces with grain, fine cross-hatching and wear; one warm hard light, long violet shade, glowing lanterns; muted natural colours with orange-red as the loudest; heavy broken hand-drawn outlines; puddles that mirror.
-- **Ink world only on critical hits** (`art/ink.webp`): opens from the struck point on a fully loaded heavy or an enemy red blow, stays while the struck body flies and falls, and closes when it lands.
-- **One renderer:** WebGPU with our own WGSL, streaming stretches in fixed GPU slots. No second approximate shader, no style switches, no confetti.
+- **One style, one shader logic, for everything, the hero included.** Normal is ink with hand-painted colour on the same lines; ink mode is the same picture without the colour.
+- Muted natural colours, orange-red the loudest; heavy broken hand-drawn outlines; one hard light.
+- **One renderer:** WebGPU with our own WGSL; the land streams in pieces. No second approximate shader, no confetti.
 
 ## Hero
 
-- **Red hood, bone mask, nobody inside** (`art/hero.webp`): stone gauntlets and boots, red mantle and torn skirt, living ink ribbons holding the pieces together.
-- **Two-handed greatsword.** On the shoulder at rest; both hands in a fight.
-- **Moves made by us,** with weight and contact worked out live: feet plant and climb cleanly, nothing passes through solids or cloak.
+- Red hood, bone mask, nobody inside (`art/hero.webp`): stone gauntlets and boots, red mantle and torn skirt, living ink ribbons holding the pieces together. His model and his mix of motions stay.
+- Moves made by us, with weight and contact worked out live: feet plant and climb cleanly, nothing passes through solids or cloak.
 
 ## Fight
 
-- **FromSoftware and Black Myth: Wukong.** Read, answer, strike. Hammering buttons never wins; patient play wins over 70 %. No auto-sliding to enemies, no endless combos.
-- **Always clear what happened:** landed, blocked, parried, missed and being hit each look and sound different. White warning: parry. Red: dodge or jump.
+- FromSoftware and Black Myth: Wukong. Read, answer, strike. Hammering never wins. No sliding to enemies, no endless combos.
+- Landed, blocked, parried, missed and being hit each look and sound different. White warning: parry. Red: dodge or jump.
 - Health is top left, the enemy's over its head when locked. Lock is all or nothing: camera, body and mark never disagree.
-- **Enemies share a few bodies** with distinct fights; the Doorman returns with nobody inside and still breaks the floor.
+- Enemies share a few bodies with distinct fights.
 
 ## Controls and speed
 
-- Two thumbs, brush marks, no words during play. Lower left walks, lower right fights (tap cuts, hold charges, flick up jumps or parries, flick sideways dodges), middle and top turn the camera. Gestures must never be missed.
-- **Playable in seconds, 120 frames a second** on an iPhone Duo, folded and open. At most 1 MB before the first picture and 1 MB per stretch; second visit from cache.
+- Two thumbs, brush marks, no words during play. Lower left walks, lower right fights (tap cuts, hold charges, flick up jumps or parries, flick sideways dodges), middle and top turn the camera. Gestures must never be missed. Settings is the model for every part of the menu.
+- Playable in seconds, a second visit from cache; never under 120 frames a second on an iPhone Duo, folded and open, also in a city of many floors, open houses and many enemies.
 
-## Never
+## One way, as data
 
-Bells, riding animals, pets, farming, building, levels, stamina, rooms, whole cities, style switches, confetti, invisible walls, endless combos, words during play. Another game's names, characters, music or art. Cute or small heroes, flat cards for people, bought or downloaded art.
+- **Enemy:** an entry in `ENEMY_KINDS`, its body in `rules/builds.ts`, its look, voice, face and light in `figure/roster.ts`. **Move:** a record in `moves({…})`. **Voice:** a record in `sound/voices.ts`.
+- **Biome, structure, settlement, encounter:** records; a biome brings its own look: trees, stones, buildings, map colours; the ground's paint is still one for all, `PAINT` in `rules/highlands.ts`; a material is a row.
+- **Effect:** one file and a line in `paint/effects.ts`. **Program:** the land's a row in `render/programs.ts`, a body's in `render/figure-programs.ts`, an effect's beside it.
+- Handling lives in `rules/handling.ts`, what only the page feels in `hands/feel.ts`, effect values in `paint/values.ts`.
+- The rules run identically on server and page, without a page. A change of values or behaviour raises `RULES`; a new enemy or move does so by itself.
 
 ## Working on it
 
-- Finish one place in the running game before starting another. Judge from the player's camera, moving, beside its picture.
-- Every check includes a player who goes everywhere: edges, falls, corners, against walls, with zero clipping over 3 cm and zero stuck time over 0.15 s.
-- The rules that decide movement and hits run identically on server and phone, without a page.
-- Never show me throwaway maps or old models. Give me few, finished things and stop after one round of fixes.
+- A change that should not be seen is proven by the same recorded inputs and matched pictures; judge the rest from the player's camera, moving, beside its picture.
+- Check a player who goes everywhere: edges, falls, corners, against walls, never clipping or getting stuck.
+- Never show me old models. Give me few, finished things and stop after one round of fixes.
 
-## Today
+## Never
 
-The first road runs from Lisbon to the ship. One Effect RPC lobby carries the same 120 Hz fight on the server and each phone over four rotated binary WebSocket lanes. The first enemy fights in the square and at the shore, Half drawn on the terraces, the Caged light and Torn paper along the road, and the Doorman, the first boss, keeps the way to the ship; beaten, he stays away for three minutes. Every kind is one entry of `ENEMY_KINDS`. One WebGPU renderer draws the moving land, fighters and ink at native resolution. Workers build the next stretch and compress textures as you walk. Fight sound is procedural.
+Bells, riding animals, pets, farming, building, levels, stamina, rooms, style switches, confetti, invisible walls, words during play. Another game's names, characters, music or art. Cute or small heroes, flat cards for people. Bought or downloaded art.
