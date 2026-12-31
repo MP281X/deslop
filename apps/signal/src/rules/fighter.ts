@@ -601,11 +601,9 @@ export class Fighter extends Body {
 		return {
 			dead: this.dead,
 			full: this.full,
-			halt: this.act.halt,
 			hp: this.hp,
 			immune: this.immune,
 			move: moveOf(name),
-			rate: this.act.rate,
 			returned: this.ground.returned,
 			ride: this.ground.ride,
 			t: this.act.t,
