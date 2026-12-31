@@ -153,6 +153,21 @@
 	}
 }
 
+/* Leave room for the badge and mark before fitting whole caption lines. */
+.ui-masonry .ui-tile-cover:has(> .ui-tile-words) {
+	container: caption / size;
+}
+@container caption (height < 8.5rem) {
+	.ui-tile-words > span:not(.ui-icon, .ui-mark) {
+		-webkit-line-clamp: 2;
+	}
+}
+@container caption (height < 7.25rem) {
+	.ui-tile-words > span:not(.ui-icon, .ui-mark) {
+		-webkit-line-clamp: 1;
+	}
+}
+
 /* A manga page: `panelPage` says where each slanted panel stands, in shares of the page's width. What stands between them is black in both appearances, as the reader is. */
 .ui-panels {
 	/* Dark in both appearances, as its reader is. */

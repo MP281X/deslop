@@ -46,7 +46,12 @@ function put(
 // Each picture in its own shape, the newest two columns wide with the next ones beside it, in at least three columns. The rest are dealt from the oldest up and stand from the foot up, so a new one leaves every older one where it is.
 export function masonry(
 	shapes: readonly Option.Option<number>[],
-	wall: {readonly columns: number; readonly gap: number; readonly prior?: readonly Option.Option<MasonryBox>[]}
+	wall: {
+		readonly columns: number
+		readonly gap: number
+		readonly pinned?: (index: number) => boolean
+		readonly prior?: readonly Option.Option<MasonryBox>[]
+	}
 ): readonly MasonryBox[] {
 	return Array.match(shapes, {
 		onEmpty: Array.empty,
@@ -77,12 +82,16 @@ export function masonry(
 				(columns, height, index) => {
 					// Keep a surviving tile in its column unless repeated removals have left another over two tiles short.
 					const least = shortest(columns)
-					const old = Option.getOrUndefined(wall.prior?.[Number.decrement(all.length - index)] ?? Option.none())
+					const at = Number.decrement(all.length - index)
+					const old = Option.getOrUndefined(wall.prior?.[at] ?? Option.none())
 					const kept = pipe(
 						Option.fromNullishOr(old),
 						Option.filter(box => box.span === 1),
 						Option.flatMap(box => Array.get(columns, box.column)),
-						Option.filter(column => Option.exists(least, low => column.top - low.top <= 2 / SHAPES.minimum))
+						Option.filter(
+							column =>
+								wall.pinned?.(at) === true || Option.exists(least, low => column.top - low.top <= 2 / SHAPES.minimum)
+						)
 					)
 					return put(columns, {
 						gap: wall.gap,

@@ -254,7 +254,7 @@ export function resumeRow(rows: readonly HTMLElement[], at: number) {
 	if (focus.bottom > top && focus.top < bottom) return Option.none<number>()
 	function visible(item: HTMLElement) {
 		const box = item.getBoundingClientRect()
-		return (box.top >= top && box.top < bottom) || (box.top < top && box.bottom > bottom)
+		return box.top < bottom && (box.top >= top || box.bottom > bottom) && scrollerOf(item) === pane
 	}
 	return focus.bottom <= top ? Array.findFirstIndex(rows, visible) : Array.findLastIndex(rows, visible)
 }

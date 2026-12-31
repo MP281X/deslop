@@ -5,6 +5,7 @@ import {
 	Array,
 	Function,
 	HashMap,
+	HashSet,
 	MutableHashMap,
 	MutableRef,
 	Number,
@@ -73,7 +74,13 @@ export type TileOptions<M> = {
 }
 
 // A mounted wall remembers each fold’s positions until it goes away.
-const drawings = new WeakMap<Drawn, MutableHashMap.MutableHashMap<number, HashMap.HashMap<string, MasonryBox>>>()
+const drawings = new WeakMap<
+	Drawn,
+	{
+		pinned: () => HashSet.HashSet<string>
+		places: MutableHashMap.MutableHashMap<number, HashMap.HashMap<string, MasonryBox>>
+	}
+>()
 
 function tileAt(tile: HTMLElement) {
 	return pipe(tile.dataset['tile'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
@@ -214,7 +221,24 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			})
 		)
 	}
-	const wall = MutableHashMap.empty<number, HashMap.HashMap<string, MasonryBox>>()
+	function inView() {
+		const scroller = scrollerOf(node)
+		const above = state.stood - (node.getBoundingClientRect().top - edge() + scroller.scrollTop)
+		const bottom = above + scroller.clientHeight
+		return Array.filter(
+			state.positions,
+			position => position.tile.isConnected && position.bottom - above > 1 && position.top < bottom
+		)
+	}
+	const wall = {
+		pinned: () =>
+			pipe(
+				inView(),
+				Array.map(position => position.tile.dataset['id'] ?? ''),
+				HashSet.fromIterable
+			),
+		places: MutableHashMap.empty<number, HashMap.HashMap<string, MasonryBox>>()
+	}
 	return watch<Drawn>(out => {
 		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
 		function draw() {
@@ -324,12 +348,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
 				const scroller = scrollerOf(node)
 				const origin = node.getBoundingClientRect().top
-				const above = state.stood - (origin - edge() + scroller.scrollTop)
-				const visible = Array.filter(
-					state.positions,
-					position =>
-						position.tile.isConnected && position.bottom - above > 1 && position.top < above + scroller.clientHeight
-				)
+				const visible = inView()
 				const moves = pipe(
 					visible,
 					Array.map(position => position.tile.getBoundingClientRect().top - origin - position.top),
@@ -583,17 +602,22 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 		const wall = drawings.get(drawn)
 		const before = Predicate.isUndefined(wall)
 			? Option.none<HashMap.HashMap<string, MasonryBox>>()
-			: MutableHashMap.get(wall, drawn.columns)
+			: MutableHashMap.get(wall.places, drawn.columns)
 		const keys = Array.zipWith(rows, shapes, (row, shape) => `${row.id}:${Option.getOrUndefined(shape)}`)
-		const prior = Array.map(keys, key => Option.flatMap(before, HashMap.get(key)))
-		const boxes = masonry(shapes, {columns: drawn.columns, gap: MASONRY_GAP.square, prior})
+		const pinned = wall?.pinned() ?? HashSet.empty<string>()
+		const boxes = masonry(shapes, {
+			columns: drawn.columns,
+			gap: MASONRY_GAP.square,
+			pinned: index => HashSet.has(pinned, rows[index]?.id ?? ''),
+			prior: Array.map(keys, key => Option.flatMap(before, HashMap.get(key)))
+		})
 		return {boxes, foot: masonryFoot(boxes), positions: HashMap.fromIterable(Array.zip(keys, boxes))}
 	})
 	return (drawn, rows) => {
 		const page = drawn.tiles === 0 ? {boxes: [], foot: shapes.length, positions: undefined} : placed(drawn, rows)
 		const wall = drawings.get(drawn)
 		if (Predicate.isNotUndefined(wall) && Predicate.isNotUndefined(page.positions)) {
-			MutableHashMap.set(wall, drawn.columns, page.positions)
+			MutableHashMap.set(wall.places, drawn.columns, page.positions)
 		}
 		return {
 			count: shapes.length,
