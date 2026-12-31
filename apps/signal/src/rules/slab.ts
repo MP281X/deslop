@@ -5,9 +5,10 @@ import {Array, Number, Option, Predicate, String, Tuple} from 'effect'
 import type {Act} from './act.ts'
 import {Barrier, FORE, LEAF} from './barrier.ts'
 import {Blade} from './blade.ts'
+import type {Build} from './builds.ts'
 import {exactSin} from './exact.ts'
 import {clamp, larger, lerp, smaller, smooth} from './math.ts'
-import type {Arm, Build} from './skeleton.ts'
+import type {Arm} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {FRONT, Quat, Vec} from './vector.ts'
 
@@ -186,13 +187,13 @@ export class Slab extends Blade {
 	// At rest a kerb, step or low wall holds up the near edge, and it slides along what is high. Only a swing rebounds.
 	private guide() {
 		if (!this.swings || this.body.act.def.gate !== 'down') {
-			for (const _ of SIX) if (!this.giveWay()) break
+			Array.every(SIX, () => this.giveWay())
 		}
 		if (this.body.first) return
 		// Both the way of its middle and its turn are swept: it never jumps a narrow post when it would be clear beyond.
 		const far = this.held.distance(this.heldBefore) + this.turn.angle(this.turnBefore) * 1.8
 		const parts = clamp(Math.ceil(far / 0.14), 1, 40)
-		for (const nth of Array.range(1, parts)) if (this.stops(nth, parts)) return
+		Array.some(Array.range(1, parts), nth => this.stops(nth, parts))
 	}
 
 	private giveWay() {
@@ -324,10 +325,10 @@ export class Slab extends Blade {
 	unpin() {
 		if (Option.isNone(this.barred(this.held, this.turn))) return
 		this.spot.set(this.held)
-		for (const _ of DOZEN) {
+		Array.some(DOZEN, () => {
 			this.held.add(this.barrier.push, this.barrier.depth + 0.003)
-			if (Option.isNone(this.barred(this.held, this.turn))) break
-		}
+			return Option.isNone(this.barred(this.held, this.turn))
+		})
 		// Wedged between two faces it goes back to where it was last clear.
 		if (this.wedged && Option.isNone(this.barred(this.heldBefore, this.turnBefore))) {
 			for (const arm of this.body.rig.arms) {
