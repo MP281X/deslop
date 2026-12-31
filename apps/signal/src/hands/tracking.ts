@@ -36,6 +36,8 @@ export class Tracking {
 	private pick = -1
 	private cycle = 0
 	private hid = 0
+	// Seconds until he locks on to the next one, now that whom he was locked to has fallen.
+	private passes = 0
 	// Seconds remaining during which camera elasticity yields to manual camera input.
 	private manualTimer = 0
 	private held = false
@@ -120,6 +122,7 @@ export class Tracking {
 		this.pitch = feel.camera.pitch.rest * RAD
 		this.held = false
 		this.following = 0
+		this.passes = 0
 		this.lock = Option.none()
 		this.manualTimer = 0
 	}
@@ -147,8 +150,25 @@ export class Tracking {
 	choose(player: Player, dt: number) {
 		if (this.tapped(player)) return
 		const held = this.lock
-		if (Option.exists(held, enemy => this.toggle || !this.stays(player, enemy, dt))) this.lock = Option.none()
-		else if (this.toggle || (Option.isSome(held) && this.cycle !== 0)) this.next(player, held)
+		if (Option.exists(held, enemy => this.toggle || !this.stays(player, enemy, dt))) {
+			this.lock = Option.none()
+			this.passes = !this.toggle && Option.exists(held, enemy => enemy.dead) ? feel.lock.passes.after : 0
+		} else if (this.toggle || (Option.isSome(held) && this.cycle !== 0)) {
+			this.next(player, held, Function.constTrue)
+		} else if (this.passes > 0) {
+			this.pass(player, dt)
+		}
+	}
+
+	// To one who is after him too, unless he looks round himself.
+	private pass(player: Player, dt: number) {
+		this.passes = this.manual ? 0 : this.passes - dt
+		if (this.manual || this.passes > 0) return
+		this.next(
+			player,
+			Option.none(),
+			enemy => enemy.foe === player.me && range(player.me, enemy) < feel.lock.passes.near
+		)
 	}
 
 	// A tap on whom he is locked to lets go of him, on anybody else it locks on.
@@ -166,7 +186,7 @@ export class Tracking {
 	}
 
 	// From nobody to whoever is nearest to the middle of the view, from somebody to the next one round him.
-	private next(player: Player, held: Option.Option<Fighter>) {
+	private next(player: Player, held: Option.Option<Fighter>, suits: Predicate.Predicate<Fighter>) {
 		function angle(enemy: Fighter) {
 			return Math.atan2(enemy.place.x - player.me.place.x, enemy.place.z - player.me.place.z)
 		}
@@ -178,7 +198,7 @@ export class Tracking {
 		pipe(
 			SLOTS,
 			Array.flatMap(slot => Option.toArray(player.foe(slot))),
-			Array.filter(enemy => !Option.exists(held, from => from === enemy) && this.offers(player, enemy)),
+			Array.filter(enemy => !Option.exists(held, from => from === enemy) && suits(enemy) && this.offers(player, enemy)),
 			Option.liftPredicate(Array.isArrayNonEmpty),
 			Option.map(Array.min(Order.mapInput(Number.Order, score))),
 			Option.map(enemy => {
@@ -203,6 +223,7 @@ export class Tracking {
 		this.manualTimer = 0
 		this.following = 0
 		this.hid = 0
+		this.passes = 0
 	}
 
 	private stays(player: Player, held: Fighter, dt: number) {

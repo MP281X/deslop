@@ -1,9 +1,9 @@
 // One body as the graphics chip reads him: rows of four numbers, written where they are sent from.
 import {Array, Number, Option, Predicate, Record} from 'effect'
 
-import {dyesOf} from './dyes.ts'
+import {ashDyes, dyesOf} from './dyes.ts'
 import {stoneDyes} from './keeper-bind.ts'
-import {SENTINEL_LOOK, STALKER_LOOK} from './looks.ts'
+import {HALF_LOOK, SENTINEL_LOOK, STALKER_LOOK} from './looks.ts'
 import type {Look} from './looks.ts'
 
 import {f32} from '#rules/math.ts'
@@ -79,6 +79,7 @@ export class Pose {
 	constructor(look: Look, options: {readonly stroked: boolean}) {
 		this.words.set(CAST_TONES, TONES * 4)
 		if (look === SENTINEL_LOOK || look === STALKER_LOOK) stoneDyes(this.words, TONES * 4)
+		if (look === HALF_LOOK) ashDyes(this.words.subarray(TONES * 4), STUFFS)
 		if (look === STALKER_LOOK) this.words[LINED] = 1
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([CLOTH, 16, 7, 0], 65 * 4)

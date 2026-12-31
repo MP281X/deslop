@@ -28,7 +28,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x4d_16_c8_3b, 0x91_7e_05_f2] as const
+const RULES = [0x2a_b3_57_9d, 0xe4_08_6c_71] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
 const COURT = 12.6

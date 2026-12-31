@@ -213,7 +213,7 @@ const EMBER=vec3f(217.,154.,58.)/255.;
     amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y));
     if(m==CRAG){amount=max(amount,windInk(pt.xz)*smoothstep(.5,.8,colour.r));}
    }
-   let black=smoothstep(.22,.62,amount);
+   let black=smoothstep(.3,.54,amount);
    drawing=mix(PAPER,GRAPHITE,black);
    if(m==FLAME){drawing=EMBER;}
    if(m==ACCENT&&colour.a>.5){drawing=mix(colour.rgb,GRAPHITE,black);}

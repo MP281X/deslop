@@ -1,7 +1,8 @@
 // The server deals the colours, so that everybody sees one player in the same one. Beyond the first eight a second dye
 // tells them apart.
-import {Array, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
+import {f32} from '#rules/math.ts'
 import {COLOURS} from '#rules/wire.ts'
 
 // Hand-painted gouache livery: terracotta vermilion, cerulean, warm ochre, plum indigo,
@@ -23,4 +24,12 @@ export function dyesOf(colour: number) {
 // Red, green and blue, 0 to 1.
 export function channels(dye: number) {
 	return Array.map([65_536, 256, 1], place => (Math.floor(dye / place) % 256) / 255)
+}
+
+// Rust turns to ash, or an enemy in it is the hero at a glance: three tones each of so many stuffs, four words a tone.
+export function ashDyes(words: Float32Array, stuffs: number) {
+	for (const at of Array.makeBy(stuffs * 3, nth => nth * 4)) {
+		const red = f32(words, at)
+		if (red > 1.9 * f32(words, Number.increment(at))) words.set([red * 0.52, red * 0.49, red * 0.5], at)
+	}
 }

@@ -174,15 +174,19 @@ function lifeBar(one: Living, lens: Lens) {
 	return Option.some({at: {x: spot.x - long / 2, y: spot.y - 6}, half, long})
 }
 
+// Where the chest of whom he is locked to is, behind a rock too: there he has to know it most.
+export function heldOf(standing: readonly Standing[], lock: number) {
+	return pipe(
+		standing,
+		Array.findFirst(one => one.nth === Number.increment(lock) && one.nth > 0 && !one.body.dead),
+		Option.map(one => shiftOf(one).add(one.body.rig.chest.at))
+	)
+}
+
 // His own life, whom he is locked to, and his friends'.
 export function livesOf(standing: readonly Standing[], lock: number) {
 	const foe = Number.increment(lock)
 	return {
-		held: pipe(
-			standing,
-			Array.findFirst(one => one.nth === foe && one.nth > 0 && !one.body.dead),
-			Option.map(one => shiftOf(one).add(one.body.rig.chest.at))
-		),
 		living: pipe(
 			standing,
 			Array.filter(

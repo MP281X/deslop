@@ -90,6 +90,8 @@ export const feel = {
 		danger: 7,
 		// He is let go once he was behind a wall for this many seconds.
 		hidden: 0.5,
+		// Whom he was locked to has fallen: so many seconds later he locks on to another who is after him, that near.
+		passes: {after: 0.5, near: 7},
 		// Seconds until the view follows at full speed.
 		ramp: 0.1,
 		// Metres.

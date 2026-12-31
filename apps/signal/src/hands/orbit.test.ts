@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {Number, Option} from 'effect'
 
 import {Camera} from './camera.ts'
 import {bearing} from './framing.ts'
@@ -77,6 +77,36 @@ it('follows across the angle seam, yields until release and lets go on unlock', 
 	forRange(0, 120, () => picture(6))
 	assert.strictEqual(track.yaw, free)
 	assert.strictEqual(track.slot, -1)
+})
+
+it('goes on to the next one after him once whom he was locked to has fallen', () => {
+	const land = {...createTestLand(), near: () => []}
+	const game = new Game(land)
+	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+	game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 3}))
+	const second = Number.increment(FRIENDS)
+	game.join(second, Option.some({x: 2, y: 0, yaw: Math.PI, z: 5}))
+	const me = Option.getOrThrow(game.m.fighter(0))
+	const first = Option.getOrThrow(game.m.fighter(FRIENDS))
+	const next = Option.getOrThrow(game.m.fighter(second))
+	const player = {foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity}
+	const camera = new Camera(land)
+	function pictures(count: number, input: {readonly toggle?: boolean} = {}) {
+		forRange(0, count, nth => {
+			camera.track.turn({toggle: input.toggle === true && nth === 0, wheel: 0, x: 0, y: 0})
+			camera.track.choose(player, 1 / HZ)
+			camera.step(1 / HZ, Option.some(player), {aspect: 466 / 678, calm: false, standing: []})
+		})
+		return camera.track.slot
+	}
+	pictures(1)
+	assert.strictEqual(pictures(20, {toggle: true}), FRIENDS)
+	next.foe = me
+	first.dead = true
+	assert.strictEqual(pictures(HZ * 0.4), -1)
+	assert.strictEqual(pictures(HZ * 0.2), second)
+	next.dead = true
+	assert.strictEqual(pictures(HZ), -1)
 })
 
 it('keeps the stop and reverse reachable after a sprint regrip near the glass edge', () => {

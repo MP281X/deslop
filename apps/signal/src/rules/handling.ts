@@ -238,6 +238,8 @@ const USUAL = {
 		headTurn: 4,
 		hips: 1.3,
 		hipsTurn: 1.6,
+		// Metres a second that are left of his own speed, or out of a dash he would slide on for twenty metres.
+		keeps: 5,
 		// How far his body goes along, and how far down.
 		place: 0.6,
 		// How far he reels once his balance is gone.

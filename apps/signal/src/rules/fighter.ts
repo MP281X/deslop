@@ -733,11 +733,18 @@ export class Fighter extends Body {
 		if (this.dead || String.isNonEmpty(this.act.def.open)) {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2})
 		}
+		this.checked()
 		const hard = power * (this.dead && was.lies ? 0.2 : 1)
 		this.bend(name, blow, hard)
 		this.pushed(as, blow, hard)
 		if (!was.lies) this.flung(blow)
 		if (name === 'stagger') this.reel()
+	}
+
+	// The blow meets his own speed too.
+	private checked() {
+		const speed = exactHypot(this.velocity.x, this.velocity.z)
+		if (speed > this.feel.hitPush.keeps) this.velocity.scale(this.feel.hitPush.keeps / speed)
 	}
 
 	private pushed(as: string, blow: Struck, power: number) {

@@ -14,7 +14,7 @@ import {feel} from './feel.ts'
 import {Grab, visible} from './grab.ts'
 import {Input} from './input.ts'
 import {Lens} from './lens.ts'
-import {Marks, livesOf} from './marks.ts'
+import {Marks, heldOf, livesOf} from './marks.ts'
 import {Press} from './presses.ts'
 import type {Change} from './presses.ts'
 import strokeCode from './stroke.wgsl?raw'
@@ -306,7 +306,7 @@ export class Hands {
 			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
 			this.marks.see(player.me, scene.at)
 		})
-		const sheet = {...how, ...livesOf(scene.visible, scene.lock), lens}
+		const sheet = {...how, ...livesOf(scene.visible, scene.lock), held: heldOf(scene.standing, scene.lock), lens}
 		this.marks.write(sheet)
 		company(this.strokes.marks, lens, scene.standing)
 		const key = Option.flatMap(scene.player, player => {
