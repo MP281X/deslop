@@ -16,8 +16,7 @@ export function newNote(
 	// A photo arrives without words, so its note starts from no capture text.
 	input: {readonly id: NoteId; readonly text: string},
 	url: Option.Option<string>,
-	file: Option.Option<FileType>,
-	identity: string
+	file: Option.Option<FileType>
 ) {
 	return {
 		author: Option.none(),
@@ -25,7 +24,6 @@ export function newNote(
 		failure: Option.none(),
 		file,
 		id: input.id,
-		identity,
 		issue: Option.none(),
 		lessons: Option.none(),
 		note: Option.none(),

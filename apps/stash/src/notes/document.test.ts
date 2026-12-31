@@ -11,12 +11,10 @@ const READ = {
 	...newNote(
 		{id: NoteId.make('00000000-0000-4000-8000-000000000001'), text: 'https://example.com/post'},
 		Option.some('https://example.com/post'),
-		Option.none(),
-		'link:example.com/post'
+		Option.none()
 	),
 	createdAt: DateTime.makeUnsafe(0),
 	document: Option.some(DOCUMENT),
-	identity: Option.some('link:example.com/post'),
 	retries: 0,
 	retryAt: Option.none(),
 	status: 'ready' as const

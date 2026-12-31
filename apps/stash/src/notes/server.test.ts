@@ -26,6 +26,7 @@ import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
 import {Capture, Image, Lesson, NoteId, NotesError, Organization, TagName} from './contract.ts'
+import {migrations} from './migrations.ts'
 import {WHOLE} from './pictures.ts'
 import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
@@ -35,6 +36,7 @@ import {Listing} from '#listing/server.ts'
 import {MediaError} from '#media/contract.ts'
 import {exhaustedNotes} from '#organizing/notifications.ts'
 
+const TIKTOK = 'https://www.tiktok.com/@lena/video/7311'
 // When every note here is first saved: the test clock's start.
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
@@ -749,6 +751,81 @@ it.layer(notesLayer)(test =>
 				yield* step[1]
 				assert.deepStrictEqual(yield* other, before, step[0])
 			}
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'joins a new note to the one whose post its short link leads to, with its words, and every link to it finds that one from then on',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://vm.tiktok.com/ZNaaa/'}))
+			assert.isTrue(yield* notes.settle(FIRST, `${TIKTOK}?_r=1`))
+			yield* readWith(notes, [new Uint8Array([1])], 'interface')
+			const second = Capture.make({id: SECOND, text: 'Mind the end https://vm.tiktok.com/ZNbbb/'})
+			assert.deepStrictEqual(yield* notes.capture(second), {changed: true, id: SECOND})
+			// What an earlier try of its read showed.
+			yield* notes.illustrate(yield* notes.get(SECOND), [Image.make({bytes: new Uint8Array([2]), type: 'image/png'})])
+			// A resend of it under a third id.
+			yield* notes.capture(Capture.make({id: THIRD, text: 'https://vm.tiktok.com/ZNbbb/'}))
+			assert.isFalse(yield* notes.settle(SECOND, `${TIKTOK}?_r=2`))
+			assert.deepStrictEqual(yield* found(''), [FIRST])
+			assert.lengthOf(yield* folders, 1)
+			const kept = yield* notes.get(FIRST)
+			assert.deepStrictEqual([kept.status, kept.text], ['ready', 'https://vm.tiktok.com/ZNaaa/\nMind the end'])
+			assert.deepStrictEqual(kept.openUrl, Option.some('https://vm.tiktok.com/ZNaaa/'))
+			for (const id of [SECOND, THIRD]) {
+				assert.deepStrictEqual(Option.map(yield* notes.follow(id), Struct.get('id')), Option.some(FIRST))
+				assert.strictEqual((yield* notes.capture(Capture.make({id, text: second.text}))).id, FIRST)
+			}
+			for (const text of ['https://vm.tiktok.com/ZNaaa/', 'https://vm.tiktok.com/ZNbbb/', TIKTOK]) {
+				assert.deepStrictEqual(Option.map(yield* notes.named(text), Struct.get('id')), Option.some(FIRST))
+			}
+			yield* notes.remove(FIRST)
+			assert.deepStrictEqual(yield* notes.named(TIKTOK), Option.none())
+			assert.deepStrictEqual((yield* Effect.flip(notes.capture(second))).reason, Option.some('Removed'))
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'never takes away a note read before, nor joins two whose links lead to no post',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://vm.tiktok.com/ZNaaa/'}))
+			yield* readWith(notes, [], 'interface')
+			yield* notes.capture(Capture.make({id: SECOND, text: TIKTOK}))
+			assert.isTrue(yield* notes.settle(FIRST, TIKTOK))
+			yield* notes.capture(Capture.make({id: THIRD, text: 'https://vm.tiktok.com/ZNccc/'}))
+			for (const id of [FIRST, THIRD]) assert.isTrue(yield* notes.settle(id, 'https://www.tiktok.com/?_r=1'))
+			assert.strictEqual((yield* found('')).length, 3)
+		})
+	)
+)
+
+it.layer(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))(test =>
+	test.effect(
+		'finds the notes saved before by any link to them, also by the post a short link led to',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			yield* migrations['0038_baseline']
+			const old = {createdAt: 0, source: 'TikTok', status: 'ready', summary: '', title: ''}
+			const words = {id: THIRD, identity: 'text:Plain words', text: 'Plain words'}
+			const short = 'https://vm.tiktok.com/ZNaaa/'
+			const post = {document: `> ZNaaa\n\n# Lena on TikTok\n\nLena · Co · ${TIKTOK}\n\nWords`, text: short, url: short}
+			yield* sql`INSERT INTO notes ${sql.insert({...old, ...post, id: FIRST, identity: `link:${short}`})}`
+			// The same post saved again before Stash could tell.
+			yield* sql`INSERT INTO notes ${sql.insert({...old, id: SECOND, identity: 'link:old', text: `${TIKTOK}?_r=1`, url: TIKTOK})}`
+			yield* sql`INSERT INTO notes ${sql.insert({...old, ...words})}`
+			yield* migrations['0039_identities']
+			assert.deepStrictEqual(yield* sql`SELECT identity, noteId FROM note_identities ORDER BY identity`.values, [
+				['link:vm.tiktok.com/ZNaaa', FIRST],
+				['post:tiktok.com:7311', FIRST],
+				['text:Plain words', THIRD]
+			])
+			assert.lengthOf(yield* sql`SELECT id FROM notes`, 3)
 		})
 	)
 )

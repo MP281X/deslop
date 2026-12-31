@@ -30,7 +30,7 @@ import {migrations} from './migrations.ts'
 import {WHOLE, pictureFiles} from './pictures.ts'
 import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
-import {captureKey, captureUrl, imageKey} from './shared.ts'
+import {captureKey, captureUrl, imageKey, targetKey} from './shared.ts'
 import {asNotesError, noteWrites} from './writes.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -68,6 +68,12 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			return Option.flatMap(found, Struct.get('into'))
 		})
 
+		// The note a capture resends by its id, or repeats by what it is.
+		const findSaved = Effect.fnUntraced(function* (id: NoteId, identity: string) {
+			const resent = yield* writes.findNote(id)
+			return yield* Option.isSome(resent) ? Effect.succeed(resent) : writes.findNamed(identity)
+		})
+
 		const digest = yield* Digest.Digest
 
 		const receive = Effect.fnUntraced(function* (input: {
@@ -92,15 +98,15 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
 					const prior = Option.getOrUndefined(yield* replay(input.id))
 					if (Predicate.isNotUndefined(prior)) return {id: prior, inserted: false}
-					const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
+					const found = Option.getOrUndefined(yield* findSaved(input.id, identity))
 					// The same photo again brings no words, so the note it repeats has nothing new to read.
 					if (Predicate.isNotUndefined(found)) {
 						// Retired into the note it repeats, its id is refused as deleted once that note is.
 						if (found.id !== input.id) yield* writes.retire({id: input.id, mergedInto: Option.some(found.id)})
 						return {id: found.id, inserted: false}
 					}
-					const note = newNote({id: input.id, text: ''}, Option.none(), Option.some(input.type), identity)
-					yield* writes.insertNote(note)
+					const note = newNote({id: input.id, text: ''}, Option.none(), Option.some(input.type))
+					yield* writes.insertNote(note, identity)
 					yield* files.rows.replace(note, shown)
 					return {id: input.id, inserted: true}
 				}),
@@ -143,9 +149,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						const replayed = Option.getOrUndefined(yield* replay(input.id))
 						if (Predicate.isNotUndefined(replayed)) return {changed: false, id: replayed}
 						const identity = captureKey(text)
-						const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
+						const found = Option.getOrUndefined(yield* findSaved(input.id, identity))
 						if (Predicate.isUndefined(found)) {
-							yield* writes.insertNote(newNote(capture, url, Option.none(), identity))
+							yield* writes.insertNote(newNote(capture, url, Option.none()), identity)
 							return {changed: true, id: input.id}
 						}
 						const changed = yield* writes.share(found, capture)
@@ -166,11 +172,20 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			entitle: Effect.fn('Notes.entitle')(writes.entitle, withReactivity),
 			fail: writes.fail,
 			findNote: writes.findNote,
+			// The note with an id, or the one it joined.
+			follow: Effect.fn('Notes.follow')(function* (id: NoteId) {
+				const found = yield* writes.findNote(id)
+				if (Option.isSome(found)) return found
+				const into = Option.flatMap(yield* asNotesError(writes.retired(id)), Struct.get('into'))
+				return Option.flatten(yield* Effect.transposeOption(Option.map(into, writes.findNote)))
+			}),
 			get,
 			illustrate: Effect.fn('Notes.illustrate')(
 				(note: Note, images: readonly Image[]) => publish(note.id, images, staged => writes.illustrate(note, staged)),
 				withReactivity
 			),
+			// The note a link is saved as.
+			named: Effect.fn('Notes.named')((link: string) => asNotesError(writes.findNamed(captureKey(link)))),
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
 				asNotesError(files.read({noteId: id, position}, asked, effect => publication(id, effect)))
 			),
@@ -213,6 +228,35 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (!counted) yield* get(id)
 				yield* pipe(writes.retry(id, {counted}), sql.withTransaction, asNotesError)
 			}, withReactivity),
+			// Names a note by what its link led to, so every other link to that post finds it, and says whether the note still stands: a new one whose post is saved already joins that note, while one read before stays as it is.
+			settle: Effect.fn('Notes.settle')(
+				function* (id: NoteId, target: string) {
+					const identity = Option.getOrUndefined(targetKey(target))
+					if (Predicate.isUndefined(identity)) return true
+					const joined = yield* pipe(
+						Effect.gen(function* () {
+							const note = Option.getOrUndefined(yield* writes.findNote(id))
+							if (Predicate.isUndefined(note)) return Option.none()
+							const holder = Option.getOrUndefined(yield* writes.findNamed(identity))
+							if (Predicate.isUndefined(holder)) {
+								yield* writes.nameNote({identity, noteId: id})
+								return Option.none()
+							}
+							if (holder.id === id || Option.isSome(note.document)) return Option.none()
+							const first = yield* files.rows.picture({noteId: id, position: 0})
+							yield* writes.join(note, holder)
+							return Option.some(Option.map(first, Struct.get('folder')))
+						}),
+						sql.withTransaction,
+						asNotesError
+					)
+					// What an earlier try showed goes with it.
+					yield* publication(id, Effect.transposeOption(Option.map(Option.flatten(joined), files.discard)))
+					return Option.isNone(joined)
+				},
+				withReactivity,
+				Effect.uninterruptible
+			),
 			tags: asNotesError(writes.listTags()),
 			tiles: Stream.fromQueue(files.tiles),
 			undrawn: asNotesError(files.undrawn)

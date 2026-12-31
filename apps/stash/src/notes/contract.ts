@@ -70,8 +70,6 @@ export class Note extends Model.Class<Note>('Note')({
 	file: Model.FieldOption(FileType),
 	// A capture brings the id its device made, so a retried upload saves one note.
 	id: NoteId,
-	// What makes a later capture this note, from `captureKey` or `imageKey`; only a new note writes it, and an older duplicate kept apart has none.
-	identity: Model.Field({insert: Schema.String, select: Schema.OptionFromNullOr(Schema.String)}),
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
 	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
@@ -94,7 +92,7 @@ export class Note extends Model.Class<Note>('Note')({
 
 // What the list shows per note: the note without its long texts, and its tags in the order the AI gave them.
 export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
-	...Struct.omit(Model.fields(Note), ['document', 'identity', 'note', 'retries', 'retryAt', 'site', 'source', 'text']),
+	...Struct.omit(Model.fields(Note), ['document', 'note', 'retries', 'retryAt', 'site', 'source', 'text']),
 	// The address of its site's own icon, once Stash has it.
 	icon: Model.FieldOption(Schema.String),
 	// The first picture of the document, or the photo saved; a new read gives it a new address.
@@ -207,6 +205,11 @@ export class SiteIcon extends Model.Class<SiteIcon>('SiteIcon')({
 	site: Schema.String
 }) {
 	static readonly table = 'site_icons'
+}
+
+// What makes a later capture a note, from `captureKey` or `imageKey`: its own link, text or photo, and the post its short link led to. An older duplicate kept apart may have none.
+export class NoteIdentity extends Model.Class<NoteIdentity>('NoteIdentity')({identity: Schema.String, noteId: NoteId}) {
+	static readonly table = 'note_identities'
 }
 
 // A capture id whose note was deleted, or joined another note; a resend of it never brings the note back.

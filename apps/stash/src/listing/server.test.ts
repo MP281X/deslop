@@ -148,6 +148,7 @@ it.layer(fixture, {excludeTestServices: true})(test =>
 			})
 			assert.deepStrictEqual(Array.map(rest.items, Struct.get('id')), [THIRD])
 			// An id that cannot be read hides no other note either.
+			yield* sql`DELETE FROM note_identities WHERE noteId = ${SECOND}`
 			yield* sql`UPDATE notes SET id = 'damaged' WHERE id = ${SECOND}`
 			const all = yield* listing.list({limit: 3, offset: 0, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(all.items, Struct.get('id')), [FIRST, THIRD])

@@ -7,8 +7,8 @@ import {SqlModel, SqlSchema} from 'effect/sql'
 
 import type {newNote} from './changes.ts'
 import {wordsWith} from './changes.ts'
-import {Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag} from './contract.ts'
-import type {Folder, Capture, Failure, Organization} from './contract.ts'
+import {Note, NoteAnswer, NoteId, NoteIdentity, NoteTag, NotesError, RetiredNote, Tag} from './contract.ts'
+import type {Folder, Failure, Organization} from './contract.ts'
 import {indexNotes} from './indexing.ts'
 import type {Staged, pictureRows} from './pictures.ts'
 import type {Runs} from './runs.ts'
@@ -46,15 +46,16 @@ export const noteWrites = Effect.fnUntraced(function* (
 
 	const notes = yield* SqlModel.makeRepository(Note, {idColumn: 'id', spanPrefix: 'Notes', tableName: Note.table})
 
-	// The note a capture resends or repeats: one post, link, text or photo is one note, whichever id brought it.
-	const findSaved = SqlSchema.findOneOption({
-		Request: Schema.Struct({id: NoteId, identity: Schema.String}),
+	// The note a post, link, text or photo is, whichever capture brought it.
+	const findNamed = SqlSchema.findOneOption({
+		Request: Schema.String,
 		Result: Note,
-		execute: request => sql`
-				SELECT * FROM notes WHERE id = ${request.id} OR identity = ${request.identity}
-				ORDER BY id = ${request.id} DESC
-				LIMIT 1
-			`
+		execute: identity => sql`SELECT notes.* FROM ${sql(NoteIdentity.table)} JOIN notes ON notes.id = noteId
+			WHERE identity = ${identity}`
+	})
+	const nameNote = SqlSchema.void({
+		Request: NoteIdentity.insert,
+		execute: row => sql`INSERT INTO ${sql(NoteIdentity.table)} ${sql.insert(row)}`
 	})
 	// The note a used capture id leads to: its own that was deleted, or one it repeated, which may be deleted since.
 	const retired = SqlSchema.findOneOption({
@@ -104,7 +105,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	}
 
 	// An unchanged share must never restart work. Explicit Retry can still reopen a failed read.
-	const share = Effect.fnUntraced(function* (saved: Note, capture: Capture) {
+	const share = Effect.fnUntraced(function* (saved: Note, capture: {readonly id: NoteId; readonly text: string}) {
 		if (saved.id === capture.id) return false
 		const words = wordsWith(saved.text, capture.text)
 		if (Option.isNone(words)) return false
@@ -185,21 +186,31 @@ export const noteWrites = Effect.fnUntraced(function* (
 			Reactivity.mutation(CHANGED),
 			asNotesError
 		),
+		findNamed,
 		findNote,
-		findSaved,
 		// The first pictures of a note being read for the first time.
 		illustrate: (note: Note, staged: Option.Option<Staged>) =>
 			pictures.replace(note, staged).pipe(sql.withTransaction, Reactivity.mutation(CHANGED), asNotesError),
 		// A new note is searchable and waits to be read from the transaction that saves it.
-		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
+		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>, identity: string) {
 			return yield* Note.insert.makeEffect(note).pipe(
 				Effect.flatMap(notes.insert),
+				Effect.tap(() => nameNote({identity, noteId: note.id})),
 				Effect.tap(() => reindex(note.id)),
 				Effect.tap(() => organizeLater(note.id)),
 				Reactivity.mutation(CHANGED)
 			)
 		}),
+		// A note that turned out to be another one: whatever led to it leads there, a late resend of its capture too.
+		join: Effect.fnUntraced(function* (note: Note, into: Note) {
+			yield* share(into, note)
+			yield* sql`UPDATE ${sql(NoteIdentity.table)} SET noteId = ${into.id} WHERE noteId = ${note.id}`
+			yield* sql`UPDATE ${sql(RetiredNote.table)} SET mergedInto = ${into.id} WHERE mergedInto = ${note.id}`
+			yield* notes.delete(note.id)
+			yield* retire({id: note.id, mergedInto: Option.some(into.id)})
+		}, Reactivity.mutation(CHANGED)),
 		listTags,
+		nameNote,
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
 		read: (id: NoteId, input: Parameters<typeof writeRead>[1]) =>
 			pipe(writeRead(id, input), sql.withTransaction, asNotesError),
