@@ -179,10 +179,9 @@ export const SYNTAX = {
 	'heard-worker': rule([
 		{
 			message:
-				"Listen for 'error' and 'messageerror' in the function that makes the worker, and fail or replace it there: one that does not load, crashes or answers what cannot be read says nothing else, and whoever waits for it waits forever.",
-			// The nearest function that lacks either; a class field or a constant of the module has none.
+				"Hand a new worker straight to hire, which listens for 'error' and 'messageerror' and tells the maker, as apps/signal/src/stretch/workers.ts does: one that does not load, crashes or answers what cannot be read says nothing else, and whoever waits for it waits forever.",
 			selector:
-				':matches(:function:not(:has(Literal[value="error"])), :function:not(:has(Literal[value="messageerror"]))) NewExpression[callee.name="Worker"][arguments.0.callee.name="URL"], :matches(PropertyDefinition, VariableDeclarator) > NewExpression[callee.name="Worker"][arguments.0.callee.name="URL"]:not(:function *)'
+				'NewExpression[callee.name="Worker"][arguments.0.callee.name="URL"]:not(CallExpression[callee.name="hire"] > NewExpression)'
 		}
 	]),
 	'launch-layer': rule([

@@ -484,7 +484,9 @@ export class Hook {
 
 	private face(dt: number) {
 		const off = wrap(this.facing() - this.fighter.yaw)
-		this.fighter.yawSpeed += (clamp(off * 13, -13, 13) - this.fighter.yawSpeed) * (1 - exactExp(-dt * 26))
+		const hook: Handling['hook'] = this.fighter.feel.hook
+		const speed = clamp(off * hook.turns, -hook.turns, hook.turns)
+		this.fighter.yawSpeed += (speed - this.fighter.yawSpeed) * (1 - exactExp(-dt * hook.answers))
 		this.fighter.yaw += this.fighter.yawSpeed * dt
 		this.fighter.base = this.fighter.yaw
 	}
@@ -492,8 +494,9 @@ export class Hook {
 	// The trunk lies along the rope while it pulls, and rights itself before he stands.
 	private right(dt: number) {
 		const to = this.alongRope()
-		this.tiltSpeed.x += ((to.x - this.tilt.x) * 230 - this.tiltSpeed.x * 22) * dt
-		this.tiltSpeed.z += ((to.z - this.tilt.z) * 230 - this.tiltSpeed.z * 22) * dt
+		const hook: Handling['hook'] = this.fighter.feel.hook
+		this.tiltSpeed.x += ((to.x - this.tilt.x) * hook.stiff - this.tiltSpeed.x * hook.damps) * dt
+		this.tiltSpeed.z += ((to.z - this.tilt.z) * hook.stiff - this.tiltSpeed.z * hook.damps) * dt
 		this.tilt.add(this.tiltSpeed, dt)
 	}
 
@@ -585,7 +588,7 @@ export class Hook {
 			wish > this.fighter.feel.stick.goes ? wrap(exactAtan2(this.fighter.want.x, this.fighter.want.z) - flight) : 0
 		const heading = flight + clamp(turn, -jump.redirect, jump.redirect)
 		this.fighter.hurry = 1
-		this.fighter.sprint = larger(this.fighter.sprint, 0.7)
+		this.fighter.sprint = larger(this.fighter.sprint, run.longTo)
 		const carry = options.launch ? clamp(this.speed, run.sprint, hook.launch) : run.sprint
 		v.x = exactSin(heading) * carry
 		v.z = exactCos(heading) * carry

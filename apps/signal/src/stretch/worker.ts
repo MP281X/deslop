@@ -1,60 +1,35 @@
 // Fetches nothing itself: what it needs is sent to it, so no HTTP client enters the worker bundle.
-import {Array, Cause, Effect, Layer, MutableRef, Option, Predicate, Stream, Struct, pipe} from 'effect'
+import {Array, Deferred, Effect, Struct} from 'effect'
 
-import {PressError, openPress} from './press.ts'
+import {openPress} from './press.ts'
 import type {Press} from './press.ts'
-import {serving} from './serving.ts'
-import {WorkerKind} from './spec.ts'
-import type {StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
+import {serve} from './workers.ts'
+import type {Work} from './workers.ts'
 
 import {carving} from '#figure/carving.ts'
+import type {FigurePack} from '#figure/packs.ts'
 import {Unpacker} from '#figure/unpack.ts'
+import type {FigureMesh} from '#figure/unpack.ts'
 
-const NOTHING = {bad: undefined, figure: undefined} as const
+// The press comes first, then one figure after the other.
+export type FigureWork = Work<
+	ArrayBuffer | {readonly astc: boolean; readonly bytes: ArrayBuffer; readonly pack: FigurePack},
+	FigureMesh
+>
 
-const opened = MutableRef.make(Option.none<Press>())
-
-const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
-	if (Predicate.hasProperty(request, 'wasmBytes')) {
-		opened.current = Option.some(yield* openPress(request.wasmBytes))
-		postMessage({...NOTHING, id: request.id, kind: WorkerKind.Press} satisfies StretchWorkerResponseEncoded)
-		return
-	}
-	const press = yield* pipe(
-		opened.current,
-		Effect.fromOption,
-		Effect.mapError(() => new PressError({message: 'The press was not sent before its first job'}))
-	)
-	if (!Predicate.hasProperty(request, 'pack')) return
-	const figure = Array.isReadonlyArrayEmpty(request.pack.cuts)
-		? carving(press, request.pack, request.bytes, {astc: request.astc})
-		: new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack(request)
-	const done: StretchWorkerResponseEncoded = {...NOTHING, figure, id: request.id, kind: WorkerKind.Figure}
-	postMessage(done, {
-		transfer: Array.map([figure.flat, figure.index, figure.strokes, figure.verts, ...figure.art], Struct.get('buffer'))
-	})
-})
-
-const runWorkerEvent = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
-	yield* handleWorkerMessage(request).pipe(
-		Effect.tapCause(cause => Effect.logWarning('Figure worker job failed', cause)),
-		Effect.catchCause(cause =>
-			Effect.sync(() => {
-				const failed: StretchWorkerResponseEncoded = {
-					...NOTHING,
-					bad: Cause.pretty(cause),
-					id: request.id,
-					kind: WorkerKind.Failed
-				}
-				postMessage(failed)
-			})
-		)
-	)
-})
+const opened = Deferred.makeUnsafe<Press>()
 
 // oxlint-disable-next-line repository/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
-pipe(
-	serving(Stream.fromEventListener<MessageEvent<StretchWorkerRequest>>(self, 'message'), runWorkerEvent),
-	Layer.launch,
-	Effect.runFork
+serve<FigureWork>((message, answer) =>
+	message instanceof ArrayBuffer
+		? Effect.flatMap(openPress(message), press => Deferred.succeed(opened, press))
+		: Effect.map(Deferred.await(opened), press => {
+				const figure = Array.isReadonlyArrayEmpty(message.pack.cuts)
+					? carving(press, message.pack, message.bytes, {astc: message.astc})
+					: new Unpacker(press, message.pack, new Uint8Array(message.bytes)).unpack(message)
+				answer(
+					figure,
+					Array.map([figure.flat, figure.index, figure.strokes, figure.verts, ...figure.art], Struct.get('buffer'))
+				)
+			})
 )

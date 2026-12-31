@@ -297,11 +297,12 @@ export abstract class Body {
 		this.ready = true
 		const up = this.goal.put(0, 1, 0).turn(this.blade.turn)
 		const back = this.from.put(-exactSin(this.yaw), 0.25, -exactCos(this.yaw))
-		const share = this.act.on ? 0.5 : 1
-		this.blade.spin.add(this.turnedPlace.cross(up, back).unit(), 1.75 * share)
-		this.blade.gripSpeed.add(back, 0.3 * share)
-		this.bearing.lookSpeed.y += 0.5 * share
-		this.bearing.kicks.head.y += 0.5 * share
+		const touch: Handling['touch'] = this.feel.touch
+		const share = this.act.on ? touch.acting : 1
+		this.blade.spin.add(this.turnedPlace.cross(up, back).unit(), touch.blade * share)
+		this.blade.gripSpeed.add(back, touch.hand * share)
+		this.bearing.lookSpeed.y += touch.head * share
+		this.bearing.kicks.head.y += touch.head * share
 		this.gust = share
 	}
 
@@ -320,9 +321,9 @@ export abstract class Body {
 			this.velocity.z = exactCos(yaw) * speed
 		}
 		const env = this.inCombat || this.alt > 0 ? 0 : this.envBlend
-		const deep = lerp(water.jumps, water.jumpsLeast, smooth(this.waterDepth, 0.25, 0.7))
+		const deep = lerp(water.jumps, water.jumpsLeast, smooth(this.waterDepth, water.jumpsFrom, water.jumpsFull))
 		const crest = clamp(this.ground.rise * jump.crest, 0, jump.crestMost) * env
-		this.leave(jump.rise * (this.waterDepth > 0.25 ? lerp(1, deep, env) : 1) + crest)
+		this.leave(jump.rise * (this.waterDepth > water.jumpsFrom ? lerp(1, deep, env) : 1) + crest)
 		this.gain.put(0, 0, 0)
 		this.start('leap', {from: 'jump'})
 		this.tell('jump', this.place, 1)
@@ -339,7 +340,7 @@ export abstract class Body {
 	// A push at the chest, in the world: speed in metres a second, turned into motion of the parts.
 	thrust(dir: Vec, power: number, side: number, height: number) {
 		this.velocity.add(dir, power)
-		const feel: Handling['thrust'] = this.feel.thrust
+		const feel: Handling['hitPush'] = this.feel.hitPush
 		const chest: Vec = this.bearing.kicks.chest
 		const head: Vec = this.bearing.kicks.head
 		const hips: Vec = this.bearing.kicks.hips
@@ -405,8 +406,10 @@ export abstract class Body {
 	// What the place, the weather and the fight do to him now.
 	private sense(dt: number) {
 		if (!this.kind.foe) {
-			const [to, rate] = this.inCombat ? [0, 20] : [1, 6]
-			this.envBlend += (to - this.envBlend) * (1 - exactExp(-dt * rate))
+			const soil: Handling['soil'] = this.feel.soil
+			this.envBlend = this.inCombat
+				? this.envBlend - this.envBlend * (1 - exactExp(-dt * soil.fades))
+				: this.envBlend + (1 - this.envBlend) * (1 - exactExp(-dt * soil.returns))
 			if (this.envBlend < 0.002) this.envBlend = 0
 			else if (this.envBlend > 0.998) this.envBlend = 1
 		}
@@ -447,7 +450,7 @@ export abstract class Body {
 			this.same = 0
 			this.whirl = 0
 			if (wishes) this.heed = to
-			this.rooted *= exactExp(-dt * 12)
+			this.rooted *= exactExp(-dt * this.feel.whirl.freesOff)
 			return
 		}
 		this.count(wrap(to - this.heed), dt)
@@ -457,7 +460,7 @@ export abstract class Body {
 		const on = smooth(Math.abs(this.turned), whirl.from, whirl.to)
 		this.whirl = on * smooth(rounds, whirl.brakes, whirl.turns)
 		const roots = on * smooth(rounds, whirl.roots, whirl.stands)
-		this.rooted += (roots - this.rooted) * (1 - exactExp(-dt * (on > 0 ? 10 : 25)))
+		this.rooted += (roots - this.rooted) * (1 - exactExp(-dt * (on > 0 ? whirl.plants : whirl.frees)))
 		const share = 1 - exactExp(-dt * 14)
 		this.swayX += (exactSin(to - this.yaw) - this.swayX) * share
 		this.swayZ += (exactCos(to - this.yaw) - this.swayZ) * share
@@ -489,7 +492,7 @@ export abstract class Body {
 		const fast = exactHypot(this.velocity.x, this.velocity.z)
 		const wish = exactHypot(this.goal.x, this.goal.z)
 		// More than nothing: he turns round.
-		const turns = 0.7 * fast * wish - (this.velocity.x * this.goal.x + this.velocity.z * this.goal.z)
+		const turns = move.againstFrom * fast * wish - (this.velocity.x * this.goal.x + this.velocity.z * this.goal.z)
 		this.pull = !act.on && (turns > 0 || this.whirl > 0) ? lerp(move.against, move.tired, this.tired) : move.pull
 		this.slowness = move.late
 		if (!act.on && this.alt <= 0 && this.envBlend > 0) this.gripOn(fast, wish, turns)
@@ -505,7 +508,7 @@ export abstract class Body {
 
 	// Dry stone holds his foot as he starts.
 	private pushOff() {
-		if (this.surface !== 'stone' || this.wetness >= 0.25 || this.waterDepth > 0.04) return
+		if (this.surface !== 'stone' || this.wetness >= 0.25 || this.waterDepth > this.feel.water.from) return
 		const soil: Handling['soil'] = this.feel.soil
 		this.pull *= 1 + soil.dry * this.envBlend
 		this.slowness = lerp(this.feel.move.late, soil.dryLate, this.envBlend)
@@ -534,7 +537,7 @@ export abstract class Body {
 		this.contact.block(dt)
 		this.ground.walk(dt, this.began, larger(0, comes))
 		// What trunk and feet feel of it is slower than the ground's own pull.
-		const late = 1 - exactExp(-dt * 17)
+		const late = 1 - exactExp(-dt * this.feel.lean.feels)
 		this.felt.x += (this.gain.x - this.felt.x) * late
 		this.felt.z += (this.gain.z - this.felt.z) * late
 		this.turnHips(act, dt)
@@ -574,7 +577,7 @@ export abstract class Body {
 			const pull = lerp(this.feel.move.air, this.feel.move.apex, leaps ? this.apex : 0)
 			this.pull = leaps && act.t <= 1 / HZ ? 0 : pull
 		} else if (act.winds) {
-			this.pull = this.feel.move.winds
+			this.pull = this.feel.load.pull
 		} else if (act.roams) {
 			this.pull = this.feel.move.roams
 		} else {
@@ -584,7 +587,7 @@ export abstract class Body {
 
 	private goOn(act: Act, dt: number) {
 		const catches = act.heavy && act.let && act.t < act.def.hold
-		act.pass(dt * act.pace * (catches ? 3 : 1), dt)
+		act.pass(dt * act.pace * (catches ? this.feel.load.catches : 1), dt, this.feel.load.longest)
 		// Let go of while he still turns: the turn first.
 		if (act.leaves && this.faces && Math.abs(wrap(this.face - this.yaw)) > 0.12) act.wound()
 	}
@@ -599,22 +602,22 @@ export abstract class Body {
 	}
 
 	private brake(act: Act) {
+		const stop: Handling['stop'] = this.feel.stop
 		this.goal.put(0, 0, 0)
 		if (act.kneels && act.halt) {
-			this.pull = 14
+			this.pull = stop.kneels
 		} else if (act.def.brake > 0) {
-			this.pull = act.def.brake * lerp(1, 0.5, this.tired)
+			this.pull = act.def.brake * lerp(1, stop.tired, this.tired)
 		} else if (act.def.grip > 0) {
 			this.pull = act.def.grip
 		} else if (act.def.lunge.to > 0 && act.t > act.def.lunge.to) {
-			this.pull = this.feel.move.ends
-			this.slowness = this.feel.move.endsLate
+			this.pull = stop.ends
+			this.slowness = stop.endsLate
 		} else {
-			this.pull = this.feel.move.brakes
+			this.pull = stop.brakes
 		}
 	}
 
-	// A bell of speed.
 	// A bell of speed.
 	private lunge(act: Act, rate: number, dt: number) {
 		const lunge: Motion['lunge'] = act.def.lunge
@@ -666,7 +669,7 @@ export abstract class Body {
 		this.backs = Math.abs(angle) > (this.backs ? 1.65 : 1.95)
 		const to =
 			clamp(this.backs ? wrap(angle + Math.PI) : angle, -1.02, 1.02) * (act.def.dash ? 1 : smooth(speed, 0.5, 2))
-		const stiff = act.def.dash ? 38 : 17
+		const stiff = act.def.dash ? this.feel.turn.hipsDash : this.feel.turn.hips
 		this.twistSpeed += ((to - this.twist) * stiff * stiff - 2 * stiff * this.twistSpeed) * dt
 		this.twist += this.twistSpeed * dt
 	}
@@ -679,7 +682,8 @@ export abstract class Body {
 			return exactAtan2(-this.contact.pressed.x, -this.contact.pressed.z) - 1.15
 		}
 		if (exactHypot(this.goal.x, this.goal.z) <= 0.3) return this.yaw
-		return exactAtan2(this.goal.x * 0.55 + this.velocity.x, this.goal.z * 0.55 + this.velocity.z)
+		const leads: number = this.feel.turn.leads
+		return exactAtan2(this.goal.x * leads + this.velocity.x, this.goal.z * leads + this.velocity.z)
 	}
 
 	// How far his way is from where he faces.
@@ -699,14 +703,14 @@ export abstract class Body {
 
 	// How fast a move lets him turn. Loading, one sees him turn.
 	private swiftest(act: Act) {
-		if (act.heavy) return act.let ? this.feel.turn.slow : this.feel.turn.loading
-		return act.def.turn > 20 ? this.feel.turn.acting : this.feel.turn.slow
+		if (act.heavy) return act.let ? this.feel.turn.slow : this.feel.load.turns
+		return act.def.turn > 20 ? this.feel.turn.most : this.feel.turn.slow
 	}
 
 	private turn(act: Act, dt: number) {
 		const off = wrap(this.facing(act) - this.yaw)
 		const keen = act.on || this.faces ? 0 : this.keen()
-		this.eager += (keen - this.eager) * (1 - exactExp(-dt * 11))
+		this.eager += (keen - this.eager) * (1 - exactExp(-dt * this.feel.turn.looks))
 		if (act.on) this.turnWith(act, off, dt)
 		else this.turnFree(off, dt)
 		this.yaw += this.yawSpeed * dt
@@ -716,19 +720,19 @@ export abstract class Body {
 		const turn: Handling['turn'] = this.feel.turn
 		const stiff = act.heavy ? turn.stiff : act.def.turn
 		const most = this.swiftest(act)
-		this.turnAt(clamp(off * stiff * 0.55, -most, most), stiff, stiff < 20 ? turn.pushSlow : turn.push, dt)
+		this.turnAt(clamp(off * stiff * turn.eases, -most, most), stiff, stiff < 20 ? turn.pushSlow : turn.push, dt)
 		if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = roundSpeed(act)
 	}
 
 	private turnFree(off: number, dt: number) {
 		const turn: Handling['turn'] = this.feel.turn
-		const free = clamp(off * turn.stiff * 0.55, -turn.most, turn.most)
+		const free = clamp(off * turn.stiff * turn.eases, -turn.most, turn.most)
 		this.turnAt(this.whirl > 0 && !this.faces ? this.spun(free) : free, turn.stiff, turn.push, dt)
 		if (this.alt <= 0 && !this.kind.glides) this.waitForFeet(dt)
 	}
 
 	private turnAt(speed: number, stiff: number, strong: number, dt: number) {
-		this.yawSpeed += clamp((speed - this.yawSpeed) * stiff * 2.4, -strong, strong) * dt
+		this.yawSpeed += clamp((speed - this.yawSpeed) * stiff * this.feel.turn.answers, -strong, strong) * dt
 	}
 
 	// Hips turn no further over a foot that stands than a leg can: the foot goes first, at once, then they follow.
@@ -757,7 +761,7 @@ export abstract class Body {
 		if (this.vy < speed || (this.vy < -9 && this.alt > 5)) {
 			this.vy -= this.gravity() * dt
 		} else if (this.vy >= -9 && this.act.t < this.act.def.falls) {
-			this.vy += (this.feel.fall.poise - this.vy) * (1 - exactExp(-dt * 30))
+			this.vy += (this.feel.fall.poise - this.vy) * (1 - exactExp(-dt * this.feel.fall.poises))
 		} else {
 			this.vy = speed
 		}
@@ -777,7 +781,8 @@ export abstract class Body {
 
 	// How near he is to the top of a jump held long.
 	private get apex() {
-		return this.holdingJump ? 1 - smooth(Math.abs(this.vy), 0.2, 1.8) : 0
+		const jump: Handling['jump'] = this.feel.jump
+		return this.holdingJump ? 1 - smooth(Math.abs(this.vy), jump.hangsTo, jump.hangsFrom) : 0
 	}
 
 	// Metres a second squared. A jump hangs at its top while the thumb is held and is cut short once it is lifted; in a long
@@ -786,7 +791,7 @@ export abstract class Body {
 		const fall: Handling['fall'] = this.feel.fall
 		const jump: Handling['jump'] = this.feel.jump
 		const free = this.act.from !== 'jump' || this.toeCaught
-		const rising = this.holdingJump || this.vy <= 0.8 ? lerp(1, jump.hangs, this.apex) : jump.shortens
+		const rising = this.holdingJump || this.vy <= jump.shortensTo ? lerp(1, jump.hangs, this.apex) : jump.shortens
 		return fall.gravity * (free ? 1 : rising) + fall.more * smooth(-this.vy, fall.from, fall.to)
 	}
 
@@ -805,7 +810,7 @@ export abstract class Body {
 		if (def.dash || def.falls > 0 || this.alt >= this.waterDepth) return
 		// Displaced water lifts a rising boot and brakes a descending one.
 		const water: Handling['water'] = this.feel.water
-		const immersed = smooth(this.waterDepth - this.alt, 0, 0.7) * this.envBlend
+		const immersed = smooth(this.waterDepth - this.alt, 0, water.jumpsFull) * this.envBlend
 		this.vy += (water.lifts - water.brakes * smaller(0, this.vy)) * immersed * dt
 	}
 
@@ -841,7 +846,7 @@ export abstract class Body {
 		}
 		this.rollBuffered = false
 		if (act.name === 'leap' || act.name === 'clamber') this.stop()
-		else if (act.def.falls > 0) this.slowDown(0.2)
+		else if (act.def.falls > 0) this.slowDown(this.feel.fall.plungeKeeps)
 	}
 
 	private thuds(act: Act, speed: number) {
@@ -867,7 +872,7 @@ export abstract class Body {
 		this.vy = 0
 		this.coyote = 0
 		this.toeCaught = false
-		this.bearing.liftSpeed -= smaller(2.4, speed * 0.2)
+		this.bearing.liftSpeed -= smaller(this.feel.fall.dipsMost, speed * this.feel.fall.dips)
 		this.feet.land()
 		if (!this.kind.foe || (speed > 3 && !this.kind.glides)) this.tell('land', this.place, speed / this.feel.jump.rise)
 		if (!this.kind.foe && !this.dead && this.impact(speed)) {

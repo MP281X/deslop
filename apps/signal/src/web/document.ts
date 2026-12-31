@@ -2,7 +2,8 @@ import {Array, Effect, FileSystem, Path, String} from 'effect'
 
 import type {Plugin} from 'vite-plus'
 
-const OPENING_PARTS = ['boots', 'belt', 'mantle', 'mask', 'hood', 'sword'] as const
+import {PIECES} from '#stage/drawing.ts'
+
 const REST_PARTS = ['still', 'back', 'low', 'up'] as const
 
 function inlineWebp(fs: FileSystem.FileSystem, path: Path.Path, file: string, id: string, extraClass = '') {
@@ -18,9 +19,9 @@ export const document = {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const openingImgs = yield* Effect.forEach(
-			OPENING_PARTS,
-			part => inlineWebp(fs, path, `opening-${part}`, `part-${part}`),
-			{concurrency: OPENING_PARTS.length}
+			PIECES,
+			piece => inlineWebp(fs, path, `opening-${piece.id}`, `part-${piece.id}`),
+			{concurrency: PIECES.length}
 		)
 		const restImgs = yield* Effect.forEach(
 			REST_PARTS,

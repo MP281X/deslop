@@ -313,12 +313,12 @@ export class Act {
 		return this.rate * smaller(1, (22 * (this.def.lunge.to - this.def.lunge.from)) / far)
 	}
 
-	pass(by: number, dt: number) {
+	pass(by: number, dt: number, longest: number) {
 		this.t += by
 		if (!this.loads || this.t <= this.def.hold) return
 		this.wound()
 		this.held += dt
-		if (this.held > 3) this.let = true
+		if (this.held > longest) this.let = true
 	}
 
 	keep(tape: Tape) {

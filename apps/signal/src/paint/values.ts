@@ -47,7 +47,6 @@ export const VALUES = {
 	charge: {
 		core: {length: {from: 0.2625, to: 1.05}, lift: 0.35, outline: 1.8, tip: 0.6, width: {from: 0.02, to: 0.05}},
 		flash: {lift: 0.5, lines: 2, long: [0.6, 0.84, 0.6, 0.32], tip: 0.5, turns: 0.4, width: 0.016},
-		full: 0.9,
 		gather: {
 			along: {from: 0.15, to: 1},
 			count: {from: 2, to: 7},

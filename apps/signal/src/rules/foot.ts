@@ -7,7 +7,6 @@ import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactPow, exactSin} from './exact.ts'
 import type {Feet} from './feet.ts'
 import {bySpeed} from './gait.ts'
-import type {Curve} from './gait.ts'
 import type {Handling} from './handling.ts'
 import {clamp, ease, easeLong, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {leftOf} from './motion.ts'
@@ -21,12 +20,6 @@ const OUT = 0.92
 const HALVINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const
 const THRICE = [0, 1, 2] as const
 const SEVEN = [0, 1, 2, 3, 4, 5, 6] as const
-// By speed: how high the foot goes, how far ahead it lands, and in degrees how it rolls off, strikes and trails.
-const LIFT: Curve = [0.05, 0.08, 0.14, 0.21, 0.28, 0.34, 0.38]
-const AHEAD: Curve = [0.42, 0.4, 0.38, 0.35, 0.31, 0.3, 0.3]
-const OFF: Curve = [22, 36, 42, 48, 52, 56, 58]
-const STRIKE: Curve = [-8, -15, -10, -4, 0, 4, 4]
-const TRAIL: Curve = [22, 32, 40, 45, 50, 53, 56]
 // Where each foot stands on guard, the left one ahead or the right one.
 const GUARD_LEFT = [
 	[0.2, 0.34],
@@ -388,7 +381,7 @@ export class Foot {
 	// It lands as far before the hip as it will leave behind it, less at a run: both feet the same.
 	swing(gait: {readonly pace: number; readonly speed: number}, dt: number) {
 		const rem: number = this.rem
-		const along = this.gait.duty * this.gait.stride * bySpeed(gait.pace, AHEAD)
+		const along = this.gait.duty * this.gait.stride * bySpeed(gait.pace, this.body.feel.gait.ahead)
 		const wide = lerp(0.12, 0.065, smooth(gait.pace, 1, 4)) * this.body.k * this.side
 		const yaw = this.body.yaw + this.body.twist + this.body.yawSpeed * smaller(rem, 0.15)
 		const c = exactCos(yaw)
@@ -435,7 +428,7 @@ export class Foot {
 			this.body.velocity.x * ux + this.body.velocity.z * uz > 0
 				? (this.body.velocity.x * n + this.body.velocity.z * c) / speed
 				: 0
-		this.goal = bySpeed(gait.pace, STRIKE) * RAD * smooth(facing, -0.2, 0.7)
+		this.goal = bySpeed(gait.pace, this.body.feel.gait.strike) * RAD * smooth(facing, -0.2, 0.7)
 	}
 
 	// The steps the move asks of it, each once.
@@ -663,7 +656,12 @@ export class Foot {
 
 	private roll() {
 		if (this.gait.mode === 'go') {
-			return bySpeed(this.gait.pace, OFF) * RAD * 0.5 * ease((this.stride / this.gait.duty - 0.55) / 0.45)
+			return (
+				bySpeed(this.gait.pace, this.body.feel.gait.off) *
+				RAD *
+				0.5 *
+				ease((this.stride / this.gait.duty - 0.55) / 0.45)
+			)
 		}
 		if (this.body.act.t < this.body.act.def.stands) return 0
 		return this.body.act.def.heel[this.index] * RAD * ease(this.since / 0.15)
@@ -733,7 +731,7 @@ export class Foot {
 			return
 		}
 		this.launch(goes ? larger(0.1, (1 - this.stride) * this.gait.stride) : 0.22, {
-			height: (goes ? bySpeed(this.gait.pace, LIFT) : 0.07) * this.body.k,
+			height: (goes ? bySpeed(this.gait.pace, this.body.feel.gait.lift) : 0.07) * this.body.k,
 			trail: larger(this.tilt, 0.5)
 		})
 		this.plan.drop()
@@ -791,8 +789,8 @@ export class Foot {
 		const wide = out !== clamp(out, -0.38, 0.66)
 		if (!wide && !(this.stride > 0.1 && (back < -0.64 || this.flex() < -58 * RAD))) return
 		this.launch(clamp((1 - this.stride) * this.gait.stride, 0.12, 0.45), {
-			height: bySpeed(this.gait.pace, LIFT) * this.body.k * (wide ? 0.4 : 1),
-			trail: larger(larger(0.5, this.wanted), bySpeed(this.gait.pace, TRAIL) * RAD)
+			height: bySpeed(this.gait.pace, this.body.feel.gait.lift) * this.body.k * (wide ? 0.4 : 1),
+			trail: larger(larger(0.5, this.wanted), bySpeed(this.gait.pace, this.body.feel.gait.trail) * RAD)
 		})
 	}
 
@@ -831,7 +829,7 @@ export class Foot {
 				: (exactPow(u, 1.3) * exactPow(rest, 1.7)) / 0.1253
 		const water: Handling['water'] = this.body.feel.water
 		const deep: number = this.body.waterDepth
-		const wades = deep > 0.04 ? 1 + water.steps * smooth(deep, 0.04, 0.65) * this.body.envBlend : 1
+		const wades = deep > water.from ? 1 + water.steps * smooth(deep, water.from, water.full) * this.body.envBlend : 1
 		this.ankle.y += (this.height * wades + 0.7 * larger(0, this.to.y - this.ball.y)) * arc
 		const ceiling = hip.y - lerp(0.49, 0.46, smooth(this.gait.pace, 3.5, 6)) * this.body.k
 		if (this.ankle.y > ceiling) this.ankle.y = ceiling + 0.1 * (1 - exactExp((ceiling - this.ankle.y) / 0.1))
@@ -961,8 +959,8 @@ export class Foot {
 	stepOut(gait: {readonly pace: number; readonly slows: boolean; readonly speed: number}, dt: number) {
 		const was: number = this.stride
 		this.stride = (this.gait.phase + this.index * 0.5) % 1
-		const lift = bySpeed(gait.pace, LIFT) * this.body.k
-		const trail = bySpeed(gait.pace, TRAIL) * RAD
+		const lift = bySpeed(gait.pace, this.body.feel.gait.lift) * this.body.k
+		const trail = bySpeed(gait.pace, this.body.feel.gait.trail) * RAD
 		if (this.down) {
 			if (this.starts() || !this.leaves({on: gait.slows})) return
 			const drags = this.index === this.body.rear ? 1 - 0.85 * this.body.tired : 1

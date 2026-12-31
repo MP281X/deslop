@@ -99,8 +99,6 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		solids,
 		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
 		surface: Function.constant('stone'),
-		sweep: Function.constVoid,
-		tick: Function.constVoid,
 		water: () => -Infinity,
 		wind: gustAt
 	}

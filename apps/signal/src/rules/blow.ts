@@ -76,7 +76,7 @@ export class Blow {
 		const said = {along: this.dir, at: met.where, share: met.share}
 		const told = this.chronicle.say('block', this.on, said)
 		this.by.blade.halt(1, 'rebound')
-		this.by.slow = this.by.feel.stop.knocks
+		this.by.slow = this.by.feel.hitPause.knocks
 		return told
 	}
 
@@ -86,7 +86,7 @@ export class Blow {
 			((this.on.faces && Math.abs(wrap(from - this.on.face)) < 1.5) || Math.abs(wrap(from - this.on.yaw)) < 1.5) &&
 			def.warn !== 'red' &&
 			this.on.act.t > this.on.act.def.ward[0] &&
-			this.on.act.t + this.on.act.held < this.on.feel.press.wards
+			this.on.act.t + this.on.act.held < this.on.feel.parry.wards
 		)
 	}
 
@@ -152,8 +152,8 @@ export class Blow {
 		this.on.give(met.part, met.where, met.edge, 0.4)
 		this.by.blade.halt(1, 'rebound')
 		this.by.act.rate = 0.55
-		this.by.slow = this.by.feel.stop.turned
-		this.on.slow = this.on.feel.stop.turned
+		this.by.slow = this.by.feel.hitPause.turned
+		this.on.slow = this.on.feel.hitPause.turned
 		return told
 	}
 
@@ -173,10 +173,10 @@ export class Blow {
 		return (
 			!this.on.kind.foe &&
 			this.on.act.name === 'heavy' &&
-			this.on.act.held >= this.on.feel.stagger.loads &&
+			this.on.act.held >= this.on.feel.load.bears &&
 			this.on.act.early &&
 			def.warn !== 'red' &&
-			this.on.posture + wear < this.on.feel.stagger.balanceOwn
+			this.on.posture + wear < this.on.feel.stagger.balance
 		)
 	}
 
@@ -185,7 +185,7 @@ export class Blow {
 		return (
 			this.on.act.t > from &&
 			this.on.act.t < to &&
-			(this.on.kind.foe || this.on.posture + wear < this.on.feel.stagger.balanceOwn)
+			(this.on.kind.foe || this.on.posture + wear < this.on.feel.stagger.balance)
 		)
 	}
 
@@ -216,8 +216,8 @@ export class Blow {
 		if ((hurt.full || hurt.crit) && this.on.act.name === 'fall') this.on.act.rate = 0.72
 		this.on.give(met.part, met.where, met.edge, hard ? 0.5 : clamp(hurt.power / 3.2, 0.8, 1.7))
 		const deep = hurt.crit || hurt.kneels
-		this.on.slow = deep ? this.on.feel.stop.crit : act.def.stop
-		this.by.slow = deep ? this.by.feel.stop.crit : act.def.stop
+		this.on.slow = deep ? this.on.feel.hitPause.crit : act.def.stop
+		this.by.slow = deep ? this.by.feel.hitPause.crit : act.def.stop
 		// The weight meets something: the blade loses speed and the arms feel it.
 		this.by.blade.spin.scale(0.78)
 		if (!act.runs) this.by.velocity.scale(0.4)
@@ -231,7 +231,7 @@ export class Blow {
 			this.on.velocity.z += this.dir.z * hurt.power * 0.3
 		} else if (hurt.hard) {
 			this.on.posture += hurt.open ? 0 : hurt.wear
-			this.on.rest = 1
+			this.on.rest = this.on.feel.stagger.calmBorne
 			if (!this.on.carved) this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
 		} else {
 			const limp = Option.liftPredicate('limp', () => hurt.cuts)
@@ -251,7 +251,7 @@ export class Blow {
 
 	// Blade on blade. In time it throws the blow back; late or held it only bears it.
 	private clash(def: Motion, met: Met) {
-		const fine = this.on.act.t + this.on.act.held < this.on.feel.press.throws
+		const fine = this.on.act.t + this.on.act.held < this.on.feel.parry.throws
 		this.near.between(this.by.blade.root, this.by.blade.tip, this.on.blade.root, this.on.blade.tip)
 		this.where.between(this.by.blade.root, this.by.blade.tip, this.near.along)
 		this.other.between(this.on.blade.root, this.on.blade.tip, this.near.other)
@@ -260,8 +260,8 @@ export class Blow {
 		if (String.isNonEmpty(def.gate)) this.where.set(met.where)
 		const said = {along: this.dir, at: this.where, power: def.power / 3.2, share: met.share}
 		const told = this.chronicle.say(fine ? 'parry' : 'block', this.on, said)
-		this.by.slow = fine ? this.by.feel.stop.crit : this.by.feel.stop.turned
-		this.on.slow = fine ? this.on.feel.stop.parries : this.on.feel.stop.bears
+		this.by.slow = fine ? this.by.feel.hitPause.crit : this.by.feel.hitPause.turned
+		this.on.slow = fine ? this.on.feel.hitPause.parries : this.on.feel.hitPause.bears
 		if (!fine) {
 			this.withstand(def)
 			return told
@@ -271,8 +271,8 @@ export class Blow {
 		if (broke) {
 			this.chronicle.say('crit', this.on, said)
 			this.by.struckBy = this.on.slot
-			this.by.slow = this.by.feel.stop.crit
-			this.on.slow = this.on.feel.stop.crit
+			this.by.slow = this.by.feel.hitPause.crit
+			this.on.slow = this.on.feel.hitPause.crit
 		}
 		this.by.suffer({
 			as: Option.some(broke ? 'stagger' : 'broken'),
@@ -292,9 +292,9 @@ export class Blow {
 	private withstand(def: Motion) {
 		const held = !this.on.act.let
 		this.on.posture += def.wear * 0.8
-		this.on.rest = 1
+		this.on.rest = this.on.feel.stagger.calmBorne
 		this.on.hp -= def.harm * 0.12
-		if (this.on.posture >= this.on.feel.stagger.balanceOwn || this.on.hp <= 0) {
+		if (this.on.posture >= this.on.feel.stagger.balance || this.on.hp <= 0) {
 			this.on.suffer({
 				as: Option.none(),
 				dir: this.dir,

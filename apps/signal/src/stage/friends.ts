@@ -5,7 +5,7 @@ import type {HttpClient} from 'effect/http'
 
 import type {FriendsSession, PlayFocus} from './play.ts'
 import {playerOf} from './player.ts'
-import {Step} from './watch.ts'
+import {Step} from './steps.ts'
 import type {Watch} from './watch.ts'
 
 import type {Standing} from '#hands/subject.ts'
@@ -17,6 +17,7 @@ import {CLEAR} from '#rules/weather.ts'
 import {ACTORS, FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {Hearing} from '#sound/hear.ts'
+import {onLeave, whileUnseen} from '#stretch/signs.ts'
 
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	land: () => Land,
@@ -58,33 +59,25 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		})
 	)
 	const events = MutableRef.make(Array.empty<WireEvent>())
-	link.onEvent = Option.some(ev => {
+	link.onEvent = ev => {
 		if (events.current.length >= 64) events.current = Array.drop(events.current, 1)
 		events.current[events.current.length] = ev
-	})
+	}
 	for (const name of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
 		document.addEventListener(
 			name,
 			() => {
-				if (!document.hidden) sound.start()
+				sound.start()
 			},
 			{signal}
 		)
 	}
-	document.addEventListener(
-		'visibilitychange',
-		() => {
-			if (document.hidden) sound.leave()
-		},
-		{signal}
-	)
-	addEventListener(
-		'pagehide',
-		() => {
-			sound.leave()
-		},
-		{signal}
-	)
+	yield* onLeave(() => {
+		sound.leave()
+	})
+	yield* whileUnseen(() => {
+		sound.leave()
+	})
 
 	onReady({
 		admin: () => link.admin,

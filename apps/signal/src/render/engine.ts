@@ -21,7 +21,8 @@ import type {Vec3} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 import {WIND_UNIT} from '#rules/weather.ts'
 import {ACTORS} from '#rules/wire.ts'
-import {Step, timed} from '#stage/watch.ts'
+import {timed} from '#stage/phases.ts'
+import {Step} from '#stage/steps.ts'
 import {standsStill} from '#stretch/signs.ts'
 
 const NO_ZONE: Zone = {radius: 0, wash: 0, x: 0, z: 0}
