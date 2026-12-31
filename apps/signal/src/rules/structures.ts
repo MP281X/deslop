@@ -52,6 +52,10 @@ const OWN = {
 const BUILDING = {...OWN, map: 'wall', sort: 'building', tread: 'floor'} as const
 const TREE = {...OWN, hook: 'limb', map: 'broadleaf', material: 'wood', sort: 'tree', tread: 'none'} as const
 const ROCK = {...OWN, map: 'none', sort: 'stone', tread: 'floor'} as const
+// What a carpenter left in a house or a yard, and what a smith did. One sees over most of it.
+const JOINERY = {...ROCK, material: 'wood', sound: 'stone'} as const
+const LOW = {...JOINERY, hides: false} as const
+const SMITHY = {...ROCK, hides: false, material: 'iron', sound: 'stone'} as const
 
 // Stands on its foot, lies on it, lies about its middle, or grows.
 const Shape = Schema.Literals(['block', 'boulder', 'slab', 'tree'])
@@ -183,6 +187,7 @@ export const STRUCTURES = {
 		sort: 'crossing',
 		tread: 'none'
 	},
+	anvil: SMITHY,
 	arcade: {
 		...BUILDING,
 		courses: Array.makeBy(32, k => {
@@ -193,15 +198,21 @@ export const STRUCTURES = {
 		drawn: drawn('block', KIND.arcade, ['arcade']),
 		hook: 'top'
 	},
+	barrels: LOW,
+	bed: LOW,
+	bench: LOW,
 	bent_pine: {
 		...TREE,
 		drawn: drawn('tree', KIND.pine, ['ward_bent_pine_wood'], {leaf: 'ward_bent_pine_leaf', spread: [0.42, 0.56]}),
 		map: 'conifer'
 	},
 	birch: {...TREE, drawn: drawn('tree', KIND.birch, ['birch_wood'], {leaf: 'birch_leaf', spread: [0.78, 1.04]})},
+	bookcase: JOINERY,
 	box: {...ROCK, sound: 'stone'},
 	buttress: {...ROCK, drawn: drawn('block', KIND.buttress, ['buttress'], {reach: 156})},
+	candles: SMITHY,
 	cantilever: {...ROCK, drawn: drawn('block', KIND.cantilever, ['cantilever'], {reach: 156}), hook: 'lip'},
+	cauldron: SMITHY,
 	causeway: {
 		...OWN,
 		drawn: drawn('slab', KIND.block, ['ruin']),
@@ -213,8 +224,14 @@ export const STRUCTURES = {
 	column: {...BUILDING, drawn: drawn('slab', KIND.block, ['column'], {arched: true}), sort: 'crossing', sound: 'ruin'},
 	// Slate splits to an edge that no foot holds on to.
 	comb: {...ROCK, drawn: drawn('block', KIND.comb, ['comb']), tread: 'none'},
+	counter: LOW,
+	cradle: LOW,
+	crates: LOW,
+	cupboard: JOINERY,
+	desk: LOW,
 	elder: {...BUILDING, material: 'wood', sort: 'tree', sound: 'stone'},
 	fin: {...ROCK, drawn: drawn('block', KIND.fin, ['fin']), map: 'wall', tread: 'none'},
+	gear: SMITHY,
 	lantern: {
 		...BUILDING,
 		courses: [
@@ -226,6 +243,8 @@ export const STRUCTURES = {
 		hides: false,
 		map: 'none'
 	},
+	loom: JOINERY,
+	mast: JOINERY,
 	oak: {
 		...TREE,
 		drawn: drawn('tree', KIND.oak, ['oak_wood'], {far: 'oak_far', leaf: 'oak_leaf', spread: [1.02, 1.32]})
@@ -244,10 +263,13 @@ export const STRUCTURES = {
 		map: 'conifer'
 	},
 	post: {...ROCK, material: 'iron', sound: 'stone'},
+	rack: JOINERY,
 	rail: {...ROCK, hides: false, map: 'fence', material: 'iron', thin: true, tread: 'none'},
 	roof: {...BUILDING, hook: 'ridge', sound: 'stone'},
+	sacks: LOW,
 	scree: {...ROCK, drawn: drawn('block', KIND.scree, ['scree'], {reach: 70})},
 	shard: {...ROCK, drawn: drawn('block', KIND.shard, ['shard']), tread: 'none'},
+	shelf: JOINERY,
 	span: {...BUILDING, map: 'deck', sound: 'ruin', tread: 'deck'},
 	stele: {
 		...BUILDING,
@@ -263,6 +285,7 @@ export const STRUCTURES = {
 	},
 	strata: {...ROCK, drawn: drawn('block', KIND.strata, ['strata'], {reach: 52})},
 	stump: {...BUILDING, hook: 'ridge', sound: 'ruin'},
+	table: LOW,
 	talus: {...ROCK, drawn: drawn('block', KIND.talus, ['talus'], {reach: 52})},
 	tower: {
 		...BUILDING,
@@ -278,6 +301,7 @@ export const STRUCTURES = {
 		drawn: drawn('block', KIND.tower, ['tower']),
 		hook: 'top'
 	},
+	vats: JOINERY,
 	vigil: {
 		...BUILDING,
 		// Keep the walkable steps, trial landings and hoop sightlines in front clear.

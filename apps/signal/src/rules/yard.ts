@@ -61,7 +61,7 @@ export class Yard extends Mason {
 	}
 	mast(at: Mark, y: number, sunk = 0) {
 		this.put('mast', {...at, y: y - 0.3 - sunk}, Facing.Down, [1.4, 11, 1.4])
-		this.box(at, [0.5, 0.5], [y - 0.8, y + 2], 'column')
+		this.box(at, [0.5, 0.5], [y - 0.8, y + 2], 'mast')
 	}
 	stall(at: Mark, facing: Facing, y: number) {
 		this.put('stall', {...at, y}, facing, [2.8, 2.6, 2])
@@ -83,6 +83,6 @@ export class Yard extends Mason {
 	}
 	horn(at: Mark, y: number) {
 		this.put('horn_post', {...at, y}, Facing.Down, [1.6, 5.2, 1.6])
-		this.box(at, [0.3, 0.3], [y - 0.6, y + 4.4], 'column')
+		this.box(at, [0.3, 0.3], [y - 0.6, y + 4.4], 'mast')
 	}
 }
