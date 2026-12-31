@@ -14,16 +14,12 @@ import {
 } from 'effect'
 
 import {focusStop} from './focus.ts'
-import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward} from './layout.ts'
+import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward, turnPage} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
 // A row of a wall: a tile's picture, or a box of squares.
 const BESIDE = '[data-tile] *, [data-beside]'
-// How much of what was read stays in sight as a key scrolls a page on, as in a browser.
-const PAGE_OVERLAP = 40
-// More pages than a list has.
-const EVERY_PAGE = 1_000_000
 // How far a key steps down a list.
 const STEPS: Readonly<Record<string, number>> = {ArrowDown: 1, ArrowUp: -1, j: 1, k: -1}
 
@@ -116,10 +112,20 @@ function walkKey(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
 	return event.key === 'Enter' || Option.contains(key, stepRow) || pageKey(event)
 }
 
+const reopen = MutableRef.make('')
+const lastRow = MutableRef.make({again: false, at: -Infinity, blocked: false, href: '', side: '', x: 0, y: 0})
+
+function returned() {
+	MutableRef.set(reopen, MutableRef.get(lastRow).href)
+}
+
 function settleBack() {
+	returned()
 	const left = new URL(document.URL)
 	const origin = document.activeElement
-	const covered = document.querySelector('[data-open] > nav')?.checkVisibility({visibilityProperty: true}) === false
+	const covered =
+		Predicate.isNotNull(document.querySelector('dialog[open][data-opened]')) ||
+		document.querySelector('[data-open] > nav')?.checkVisibility({visibilityProperty: true}) === false
 	const action = {steps: Array.empty<{key: string; replay: () => void}>()}
 	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
 		if (event.key === 'Shift') return false
@@ -170,20 +176,27 @@ function settleBack() {
 }
 
 // Scroll the list directly from the page or a focused tile. A browser's own page scroll can still be moving when a fold takes its place.
-function scrollList(event: KeyboardEvent, pages: number) {
+function scrollList(event: KeyboardEvent) {
+	const pane = document.activeElement?.closest('header')?.parentElement?.querySelector(':scope > [data-pane]')
+	if (Predicate.isNotNullish(pane)) {
+		return Option.flatMap(
+			Option.fromNullishOr(
+				pane.querySelector('[data-open] > [data-opened]') ?? pane.querySelector('nav[aria-label], [data-scroll]')
+			),
+			node => turnPage(event, node)
+		)
+	}
 	// A queued key already prevented the browser from scrolling a focused link.
 	const selector = event.defaultPrevented ? `${ROW}:focus` : `[data-tile] ${ROW}:focus`
 	return pipe(
 		document.activeElement === document.body ? homeRow() : first(selector),
 		// With Shift the others select text.
 		Option.filter(() => event.key === ' ' || !event.shiftKey),
-		Option.map(row => {
-			if (Math.abs(pages) === EVERY_PAGE && row.matches(`[data-tile] ${ROW}`)) {
-				Option.map(pages < 0 ? Array.head(rowsInSight()) : Array.last(rowsInSight()), focusStop)
-				return
+		Option.flatMap(row => {
+			if ((event.key === 'Home' || event.key === 'End') && row.matches(`[data-tile] ${ROW}`)) {
+				return Option.map(event.key === 'Home' ? Array.head(rowsInSight()) : Array.last(rowsInSight()), focusStop)
 			}
-			const scroller = scrollerOf(row)
-			scroller.scrollBy(0, pages * (scroller.clientHeight - PAGE_OVERLAP))
+			return turnPage(event, scrollerOf(row))
 		})
 	)
 }
@@ -263,13 +276,13 @@ function onClear(event: MouseEvent) {
 
 // What each key does outside text fields, held sheets and menus; none leaves the key to the page.
 const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
-	' ': event => scrollList(event, event.shiftKey ? -1 : 1),
+	' ': scrollList,
 	'/': () => Option.map(field(), input => input.focus()),
 	ArrowDown: stepRow,
 	ArrowLeft: stepRow,
 	ArrowRight: stepRow,
 	ArrowUp: stepRow,
-	End: event => scrollList(event, EVERY_PAGE),
+	End: scrollList,
 	// Out of a reader or a page that found nothing first, else it clears the search, else it leaves what the page opened in place.
 	Escape: () =>
 		pipe(
@@ -288,9 +301,9 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 				})
 			)
 		),
-	Home: event => scrollList(event, -EVERY_PAGE),
-	PageDown: event => scrollList(event, 1),
-	PageUp: event => scrollList(event, -1),
+	Home: scrollList,
+	PageDown: scrollList,
+	PageUp: scrollList,
 	j: stepRow,
 	k: stepRow
 }
@@ -310,8 +323,6 @@ const FIELD_KEYS: typeof KEYS = {
 			Option.map(() => leaveSearch(0))
 		)
 }
-
-const lastRow = MutableRef.make({at: -Infinity, blocked: false, href: '', side: '', x: 0, y: 0})
 
 function sameSpot(event: MouseEvent, point: {readonly x: number; readonly y: number}) {
 	return Math.hypot(event.clientX - point.x, event.clientY - point.y) < 12
@@ -338,6 +349,7 @@ function onAnyPress(event: PointerEvent) {
 	const target = event.target instanceof Element ? event.target : document.body
 	const side = target.closest('nav[aria-label], [data-opened], [data-tiles], dialog')?.tagName ?? ''
 	const last = MutableRef.get(lastRow)
+	const previous = MutableRef.getAndSet(reopen, '')
 	if (
 		String.isNonEmpty(side) &&
 		String.isNonEmpty(last.side) &&
@@ -348,14 +360,20 @@ function onAnyPress(event: PointerEvent) {
 		MutableRef.set(lastRow, {...last, at: event.timeStamp, blocked: true})
 		return
 	}
+	const href = rowHref(event)
 	MutableRef.set(lastRow, {
+		again: previous === href,
 		at: event.timeStamp,
 		blocked: outsideMenu(target),
-		href: rowHref(event),
+		href,
 		side,
 		x: event.clientX,
 		y: event.clientY
 	})
+}
+
+function replayRow(event: MouseEvent, press: {readonly href: string; readonly x: number; readonly y: number}) {
+	if (sameSpot(event, press)) Option.map(linkAt(new URL(press.href)), row => row.click())
 }
 
 // A fold or live sort can move another row under a held finger. Touch browsers hit-test the synthetic click again, even with pointer capture.
@@ -366,9 +384,10 @@ function finishPress(event: MouseEvent) {
 		return
 	}
 	if (event.detail === 0 || !isPlainClick(event) || String.isEmpty(press.href)) return
-	if (rowHref(event) === press.href) return
+	// Escape or browser Back between taps makes the next one a new selection, even at the same spot.
+	if (rowHref(event) === press.href && !(event.detail > 1 && press.again)) return
 	swallow(event)
-	if (event.type === 'click' && sameSpot(event, press)) Option.map(linkAt(new URL(press.href)), row => row.click())
+	if (event.type === 'click') replayRow(event, press)
 }
 
 // App keys come first: a key a screen already took, such as its own Escape, is not taken again.
@@ -408,6 +427,7 @@ export function layerKeyboard(root: HTMLElement) {
 			signal.addEventListener('abort', () => {
 				MutableRef.set(installed, false)
 			})
+			addEventListener('popstate', returned, {signal})
 			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
 			for (const type of PRESSES) addEventListener(type, finishPress, {capture: true, signal})
 			const answered = MutableRef.make({at: -Infinity, question: false})

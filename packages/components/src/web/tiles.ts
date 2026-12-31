@@ -109,8 +109,11 @@ function knownOf(tile: HTMLElement) {
 }
 
 // One Tab stop among all of them: the one with focus, or else the first.
-function stopAtOne(links: readonly HTMLElement[]) {
-	const stop = Array.findFirst(links, link => link === document.activeElement)
+function stopAtOne(node: HTMLElement, options: {readonly entering: boolean}) {
+	const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
+	const stop = options.entering
+		? Option.flatMap(resumeRow(links, 0), at => Array.get(links, at))
+		: Array.findFirst(links, link => link === document.activeElement)
 	for (const link of links) {
 		const tabIndex = link === Option.getOrElse(stop, () => links[0]) ? 0 : -1
 		if (link.tabIndex !== tabIndex) link.tabIndex = tabIndex
@@ -215,7 +218,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		)
 	}
 	// A fold can come before the browser reports a key scroll or a change of focus.
-	function rememberPlace() {
+	function rememberPlace(event: Event) {
+		// Enter the wall where it is being read, without changing what Enter activates inside it.
+		if (event instanceof KeyboardEvent && event.key === 'Tab' && !node.contains(document.activeElement)) {
+			stopAtOne(node, {entering: true})
+		}
 		remember({moved: false})
 	}
 	function onKeyDown(event: KeyboardEvent) {
@@ -249,27 +256,19 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			position => position.tile.isConnected && position.bottom - above > 1 && position.top < bottom
 		)
 	}
-	const wall = {
+	function pins(positions: ReturnType<typeof inView>) {
 		// In an uneven wall an offscreen tile can sit between two visible ones in source order.
 		// Moving it across would push part of a visible column down.
-		pinned: () =>
-			Array.match(inView(), {
-				onEmpty: () => Function.constFalse,
-				onNonEmpty: visible =>
-					Number.between({
-						maximum: tileAt(Array.lastNonEmpty(visible).tile),
-						minimum: tileAt(Array.headNonEmpty(visible).tile)
-					})
-			}),
-		places: MutableHashMap.empty<number, HashMap.HashMap<string, PriorTile>>()
+		return Array.match(positions, {
+			onEmpty: () => Function.constFalse,
+			onNonEmpty: visible =>
+				Number.between({
+					maximum: tileAt(Array.lastNonEmpty(visible).tile),
+					minimum: tileAt(Array.headNonEmpty(visible).tile)
+				})
+		})
 	}
 	return watch<Drawn>(out => {
-		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
-		function draw() {
-			const next = {columns: state.columns, tiles: Number.max(FIRST_TILES * state.columns, drawnIn(node) * 4)}
-			drawings.set(next, wall)
-			Queue.offerUnsafe(out, next)
-		}
 		// A live change shifts each column by a different amount. Keep its pictures in shape and slide it back into line as the reader returns to the head or foot.
 		const shifts = MutableHashMap.empty<
 			number,
@@ -387,29 +386,48 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		}
 		// Remember only the visible pictures, not detached nodes, while another column count is drawn.
 		const folds = MutableHashMap.empty<number, ReturnType<typeof snapshot>>()
+		const wall = {
+			// Old indices belong to the last drawing at this column count, not the width we are leaving.
+			pinned: () => {
+				const fold = Option.getOrUndefined(MutableHashMap.get(folds, state.columns))
+				return node.dataset['columns'] !== `${state.columns}` && Predicate.isNotUndefined(fold)
+					? fold.pinned
+					: pins(inView())
+			},
+			places: MutableHashMap.empty<number, HashMap.HashMap<string, PriorTile>>()
+		}
 		const revision = MutableRef.make(0)
 		function snapshot() {
 			const anchor = Option.getOrUndefined(state.top)?.selector
 			const when = MutableRef.get(revision)
-			const tiles = Array.map(inView(), position => ({
+			const positions = inView()
+			const tiles = Array.map(positions, position => ({
 				column: position.column,
 				selector: knownOf(position.tile).selector,
 				top: position.top / state.drawnAt
 			}))
-			return () => {
-				if (when === MutableRef.get(revision) || anchor !== Option.getOrUndefined(state.top)?.selector) return
-				preserve(
-					Array.flatMap(tiles, position => {
-						const tile = node.querySelector<HTMLElement>(position.selector)
-						return Predicate.isNull(tile) ? [] : [{column: position.column, tile, top: position.top * state.drawnAt}]
-					}),
-					{live: false}
-				)
+			return {
+				pinned: pins(positions),
+				restore: () => {
+					if (when === MutableRef.get(revision) || anchor !== Option.getOrUndefined(state.top)?.selector) return
+					preserve(
+						Array.flatMap(tiles, position => {
+							const tile = node.querySelector<HTMLElement>(position.selector)
+							return Predicate.isNull(tile) ? [] : [{column: position.column, tile, top: position.top * state.drawnAt}]
+						}),
+						{live: false}
+					)
+				}
 			}
+		}
+		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
+		function draw() {
+			const next = {columns: state.columns, tiles: Number.max(FIRST_TILES * state.columns, drawnIn(node) * 4)}
+			drawings.set(next, wall)
+			Queue.offerUnsafe(out, next)
 		}
 		function settle() {
 			remember({moved: false})
-			const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
 			const on = Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]'))
 			if (Option.exists(on, tile => node.contains(tile))) {
 				state.last = Option.map(on, knownOf)
@@ -434,7 +452,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					)
 				}
 			}
-			stopAtOne(links)
+			stopAtOne(node, {entering: false})
 			const count = pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
 			if (state.columns > 0 && drawnIn(node) < count) draw()
 		}
@@ -453,7 +471,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}
 			// Other columns: the tile held goes to its line before they are painted, also for whoever scrolls on from there.
 			if (Array.some(changes, (change: MutationRecord) => change.attributeName === 'data-columns')) {
-				Option.getOrUndefined(MutableHashMap.get(folds, state.columns))?.()
+				Option.getOrUndefined(MutableHashMap.get(folds, state.columns))?.restore()
 				fitSlides()
 				Option.map(state.held, hold => hold.place())
 				state.stood = scrollerOf(node).scrollTop

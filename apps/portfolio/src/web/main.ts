@@ -2,7 +2,7 @@ import {Effect, Layer, Option, Predicate, Schema, Stream} from 'effect'
 
 import {Atom, AtomRegistry} from 'effect/reactivity'
 
-import {keepReading} from '@deslop/components/web/layout'
+import {keepReading, turnPage} from '@deslop/components/web/layout'
 import {showPublicWeb} from '@deslop/components/web/page'
 import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 
@@ -17,7 +17,18 @@ if (document.activeElement === document.body) main?.focus({focusVisible: false, 
 function remember() {
 	if (history.state !== main?.scrollTop) history.replaceState(main?.scrollTop, '')
 }
-if (Predicate.isNotNull(main)) keepReading(main)
+if (Predicate.isNotNull(main)) {
+	keepReading(main)
+	addEventListener('keydown', event => {
+		if (
+			!event.defaultPrevented &&
+			document.activeElement?.matches('footer *') === true &&
+			Option.isSome(turnPage(event, main))
+		) {
+			event.preventDefault()
+		}
+	})
+}
 main?.addEventListener('scrollend', remember)
 main?.addEventListener('click', remember)
 if (Predicate.isNumber(history.state)) main?.scrollTo(0, history.state)

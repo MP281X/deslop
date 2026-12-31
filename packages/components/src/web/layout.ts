@@ -1,5 +1,5 @@
 import type {Cause, Queue} from 'effect'
-import {Array, Effect, Number, Option, Order, Predicate, Scheduler, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Order, Predicate, Record, Scheduler, Stream, Struct, pipe} from 'effect'
 
 // What takes a held item over from the page.
 const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
@@ -326,6 +326,27 @@ export function tileToward(key: string, at: number, tiles: readonly HTMLElement[
 
 export function hasModifier(event: KeyboardEvent | MouseEvent) {
 	return event.ctrlKey || event.metaKey || event.altKey
+}
+
+// Page keys also work from controls outside the scroll area. Space still presses a button.
+export function turnPage(event: KeyboardEvent, area: Element) {
+	if (hasModifier(event) || (event.shiftKey && event.key !== ' ')) return Option.none()
+	if (event.key === ' ' && event.target instanceof Element && event.target.matches('button, input, select')) {
+		return Option.none()
+	}
+	// Leave a line of the old page in view.
+	const step = area.clientHeight - 40
+	return pipe(
+		{
+			' ': event.shiftKey ? -step : step,
+			End: area.scrollHeight,
+			Home: -area.scrollHeight,
+			PageDown: step,
+			PageUp: -step
+		},
+		Record.get<string>(event.key),
+		Option.map(distance => area.scrollBy(0, distance))
+	)
 }
 
 // Any other click keeps what the browser does with a link.
