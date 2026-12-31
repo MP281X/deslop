@@ -93,8 +93,8 @@ public enum ShareFailure {
   // iOS takes an alert in within milliseconds, or holds the call itself for good, so it is made aside and the sheet waits 2 seconds at most.
   @MainActor static func post(_ id: String, title: String, cause: String) async {
     let answered = AsyncStream<Void> { answer in
-      DispatchQueue.global().asyncAfter(deadline: .now() + 2) { answer.finish() }
-      DispatchQueue.global().async {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer.finish() }
+      DispatchQueue(label: "alert").async {
         UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in answer.finish() }
       }
     }
