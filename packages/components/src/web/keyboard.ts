@@ -149,23 +149,16 @@ function scrollList(event: KeyboardEvent, pages: number) {
 
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
 function onBack(event: MouseEvent) {
-	if (
-		!isPlainClick(event) ||
-		!(event.target instanceof Element) ||
-		Predicate.isNull(event.target.closest('[data-back]'))
-	) {
-		return
-	}
-	settleBack()
+	if (!(event.target instanceof Element) || !isPlainClick(event)) return
+	if (Predicate.isNotNull(event.target.closest('[data-back]'))) settleBack()
 }
 
 // The list's search, while its page is in sight.
 function field() {
-	return pipe(
-		first(document, '.ui-search > input'),
-		Option.filter(input => input instanceof HTMLInputElement),
-		Option.filter(input => input.checkVisibility())
-	)
+	const input = document.querySelector('[role=search] > input')
+	return input instanceof HTMLInputElement && input.checkVisibility()
+		? Option.some(input)
+		: Option.none<HTMLInputElement>()
 }
 
 function rowInView() {
@@ -181,14 +174,7 @@ function onFocusIn(event: FocusEvent) {
 	if (event.target instanceof HTMLInputElement) MutableRef.set(returning, Option.none())
 	// A search that already narrows the list keeps where it came from.
 	if (!Option.exists(field(), input => input === event.target && String.isEmpty(input.value))) return
-	MutableRef.set(
-		origin,
-		pipe(
-			Option.fromNullishOr(event.relatedTarget),
-			Option.filter(element => element instanceof HTMLElement),
-			Option.orElse(rowInView)
-		)
-	)
+	MutableRef.set(origin, event.relatedTarget instanceof HTMLElement ? Option.some(event.relatedTarget) : rowInView())
 }
 
 // Gives the keyboard back to where the search took it from. The whole list draws its links anew, some frames after the query goes; focus that moved on meanwhile stays there.

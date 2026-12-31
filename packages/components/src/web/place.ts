@@ -80,7 +80,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			// Someone who scrolls first stays where they went.
 			if (opening.touched && node.scrollTop !== opening.left) opening.on = false
 			// As far as a list still too short went is not where it was left.
-			if (node.checkVisibility() && !opening.on) {
+			if (node.checkVisibility() && !opening.on && reading.settled()) {
 				// Rotation follows a selection still fully in sight, not one scrolled past even partway.
 				const row = seat.opened?.getBoundingClientRect()
 				if (Predicate.isNotUndefined(row) && node.checkVisibility({visibilityProperty: true})) {

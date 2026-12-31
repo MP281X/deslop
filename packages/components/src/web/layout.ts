@@ -61,13 +61,14 @@ export function keepReading(
 		node
 ) {
 	const viewport = node === document.documentElement ? document : node
-	const place = {at: locate(), left: -1, under: 0, width: node.clientWidth}
+	const place = {at: locate(), left: node.scrollTop, under: 0, width: node.clientWidth}
 	function offset() {
+		if (place.at === node) return -node.scrollTop
 		return place.at.getBoundingClientRect().top - (viewport === document ? 0 : node.getBoundingClientRect().top)
 	}
 	function remember() {
 		if (node.clientWidth !== place.width) return false
-		place.left = -1
+		place.left = node.scrollTop
 		place.at = node.scrollTop > 0 ? locate() : node
 		place.under = offset()
 		return true
@@ -78,14 +79,19 @@ export function keepReading(
 	remember()
 	const resize = new ResizeObserver(() => {
 		if (node.clientWidth === 0 || node.clientWidth === place.width) return
+		// The browser repositions the document and list rows itself. Inside a reader a simultaneous scroll is ours.
+		if (node.matches('main') && node.scrollTop < node.scrollHeight - node.clientHeight) {
+			place.under -= node.scrollTop - place.left
+		}
 		place.width = node.clientWidth
-		if (place.at !== node && place.at.isConnected) node.scrollBy(0, offset() - place.under)
+		if (place.at.isConnected) node.scrollBy(0, offset() - place.under)
 		place.left = node.scrollTop
 	})
 	resize.observe(node)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
 	return {
 		remember,
+		settled: () => node.clientWidth === place.width,
 		stop: () => {
 			resize.disconnect()
 			viewport.removeEventListener('scroll', scrolled)
