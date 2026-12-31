@@ -1,4 +1,4 @@
-import {MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
 import {Paving} from './paving.ts'
 import type {FriendsSession} from './play.ts'
@@ -18,12 +18,19 @@ import type {Bone} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
-// Metres from the eye where actors begin to fade out, and beyond which nobody is drawn (130 m squared).
+// Metres from the eye where actors begin to fade out, and beyond which nobody is drawn (130 m).
 const HORIZON = 120
-const SEEN_SQ = 16_900
 
 function distanceSq(a: Spot, b: Spot) {
 	return (a.x - b.x) ** 2 + (a.z - b.z) ** 2
+}
+
+export type Line = {
+	readonly calm: boolean
+	readonly environment: Environment
+	readonly events: readonly WireEvent[]
+	readonly now: number
+	readonly session: Option.Option<FriendsSession>
 }
 
 type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; mark: number; time: number}
@@ -78,77 +85,62 @@ export class Actors {
 		)
 	}
 
-	// `seconds` since the last picture.
-	show(
-		standing: readonly Standing[],
-		eye: Spot,
-		seconds: number,
-		line: {
-			readonly calm: boolean
-			readonly environment: Environment
-			readonly events: readonly WireEvent[]
-			readonly now: number
-			readonly session: Option.Option<FriendsSession>
-		}
-	) {
+	// `seconds` since the last picture. How many steps the cloth took.
+	show(standing: readonly Standing[], eye: Spot, seconds: number, line: Line) {
 		this.epoch = Number.increment(this.epoch)
-		const hero = {current: Option.none<Standing>()}
-		const stays = {gate: false}
-		const clothSteps = {count: 0}
 		this.cage[3] = 0
 		this.litSq = Infinity
-		for (const one of standing) {
-			const farSq = distanceSq(one.at, eye)
-			if (farSq < SEEN_SQ) {
-				if (one.nth === 0) hero.current = Option.some(one)
-				if (one.body.rig.build.weapon.gate) stays.gate = true
-				const dressed = this.dress(one)
-				dressed.mark = this.epoch
-				clothSteps.count += dressed.drapes.advance(one.body.time - dressed.time, seconds, {
-					calm: line.calm,
-					defer: one.nth !== 0 && farSq > 400 && (one.nth + this.epoch) % 2 === 1,
-					far: one.nth !== 0 && farSq > 400,
-					pressure: line.environment.wind(one.at.x, one.at.z, 0.085),
-					time: line.environment.time
-				})
-				dressed.time = one.body.time
-				dressed.fade = 0
-				const pose = dressed.drapes.show(shiftOf(one, this.shift), line)
-				pose.colour = one.colour
-				pose.ink = one.ink
-				pose.shine(pose.light * (1 - one.ink))
-				this.marks(one, pose, farSq)
-				this.cast.write(one.nth, ROSTER[one.body.kind.name].look, pose)
-			}
-		}
-		const heroFound = Option.getOrUndefined(hero.current)
-		if (Predicate.isNotUndefined(heroFound)) this.veilAll(standing, eye, heroFound.at)
+		const near = Array.filter(standing, one => distanceSq(one.at, eye) < 130 ** 2)
+		const steps = Number.sumAll(Array.map(near, one => this.place(one, distanceSq(one.at, eye), seconds, line)))
+		pipe(
+			near,
+			Array.findFirst(one => one.nth === 0),
+			Option.map(hero => {
+				this.veilAll(near, eye, hero.at)
+			})
+		)
 		this.sweep(seconds, line)
 		this.paving.hear(line.events, line.now / 1000)
-		this.paving.show(line.now / 1000, {stays: stays.gate})
-		return clothSteps.count
+		this.paving.show(line.now / 1000, {stays: Array.some(near, one => one.body.rig.build.weapon.gate)})
+		return steps
 	}
 
-	// What the nearest of a kind does to the ground round him.
-	private marks(one: Standing, pose: Pose, farSq: number) {
+	private place(one: Standing, farSq: number, seconds: number, line: Line) {
+		const dressed = this.dress(one)
+		const far = one.nth !== 0 && farSq > 400
+		const steps = dressed.drapes.advance(one.body.time - dressed.time, seconds, {
+			calm: line.calm,
+			defer: far && (one.nth + this.epoch) % 2 === 1,
+			far,
+			pressure: line.environment.wind(one.at.x, one.at.z, 0.085),
+			time: line.environment.time
+		})
+		dressed.mark = this.epoch
+		dressed.time = one.body.time
+		dressed.fade = 0
+		const pose = dressed.drapes.show(shiftOf(one, this.shift), line)
+		pose.colour = one.colour
+		pose.ink = one.ink
+		pose.shine(pose.light * (1 - one.ink))
+		// Only the nearest of a kind lights the ground round him.
 		if (pose.light > 0 && farSq < this.litSq) {
 			this.litSq = farSq
 			this.shine(one, pose)
 		}
+		this.cast.write(one.nth, ROSTER[one.body.kind.name].look, pose)
+		return steps
 	}
 
-	private veilAll(standing: readonly Standing[], eye: Spot, heroAt: Spot) {
-		for (const one of standing) {
-			const farSq = distanceSq(one.at, eye)
-			if (one.nth !== 0 && farSq < SEEN_SQ) {
-				const lensFade = Number.min(across(eye, heroAt, one), one.body.kind.foe ? 0.6 : 1)
-				const horizonFade = clamp((Math.sqrt(farSq) - HORIZON) / 10)
-				this.veil(one, Number.max(lensFade, horizonFade))
-			}
+	private veilAll(near: readonly Standing[], eye: Spot, heroAt: Spot) {
+		for (const one of near) {
+			const lensFade = Number.min(across(eye, heroAt, one), one.body.kind.foe ? 0.6 : 1)
+			const horizonFade = clamp((Math.sqrt(distanceSq(one.at, eye)) - HORIZON) / 10)
+			const share = one.nth === 0 ? 0 : Number.max(lensFade, horizonFade)
+			if (share > 0) Option.map(this.cast.read(one.nth), slot => slot.fade(share))
 		}
 	}
 
-	private sweep(seconds: number, line: {readonly now: number; readonly session: Option.Option<FriendsSession>}) {
+	private sweep(seconds: number, line: Line) {
 		this.stale.length = 0
 		for (const entry of this.dressed) {
 			if (entry[1].mark !== this.epoch && !this.leaves(entry[0], entry[1], seconds, line)) {
@@ -159,13 +151,6 @@ export class Actors {
 			MutableHashMap.remove(this.dressed, nth)
 			this.cast.hide(nth)
 		}
-	}
-
-	private veil(one: Standing, share: number) {
-		if (share <= 0) return
-		Option.map(this.cast.read(one.nth), slot => {
-			slot.fade(share)
-		})
 	}
 
 	private shine(one: Standing, pose: Pose) {
@@ -185,12 +170,7 @@ export class Actors {
 	}
 
 	// A departing friend's last pose is only a drawing: no target, life bar, movement or collision.
-	private leaves(
-		nth: number,
-		one: Dressed,
-		seconds: number,
-		line: {readonly now: number; readonly session: Option.Option<FriendsSession>}
-	) {
+	private leaves(nth: number, one: Dressed, seconds: number, line: Line) {
 		if (nth === 0 || nth > FRIENDS) return false
 		const waiting = Option.exists(line.session, session => f64(session.away, Number.decrement(nth)) > line.now)
 		const next = one

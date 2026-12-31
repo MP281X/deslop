@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Record, Result} from 'effect'
+import {Array, Number, Option, Predicate, Record} from 'effect'
 
 import {writeRotation} from './knots.ts'
 import type {Knots} from './knots.ts'
@@ -13,7 +13,7 @@ import {Wake} from './wake.ts'
 // What hangs and drifts on a body: its cloths, its ribbons and its loose pieces. Only looks; nothing here counts.
 import {ROSTER} from '#figure/roster.ts'
 import type {Body} from '#rules/body.ts'
-import {clamp, larger, smaller} from '#rules/math.ts'
+import {clamp, f32, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {WIND_UNIT} from '#rules/weather.ts'
 
@@ -43,7 +43,11 @@ function held(at: Vec, most: number) {
 	at.put(clamp(at.x, -most, most), clamp(at.y, -most, most), clamp(at.z, -most, most))
 }
 
-class Drift {
+// One piece of the body, drawn round its own joint and a little off its bone.
+class Piece {
+	readonly index: number
+	readonly loose: number
+	readonly joint: Vec
 	readonly off = new Vec()
 	private readonly before = new Vec()
 	private first = true
@@ -51,11 +55,17 @@ class Drift {
 	private readonly speed = new Vec()
 	private readonly was = new Vec()
 
+	constructor(index: number, loose: number, joint: Vec) {
+		this.index = index
+		this.loose = loose
+		this.joint = joint
+	}
+
 	carry(x: number, y: number, z: number) {
 		this.before.put(this.before.x + x, this.before.y + y, this.before.z + z)
 	}
 
-	step(at: Vec, loose: number, dt: number) {
+	step(at: Vec, dt: number) {
 		if (this.first) this.before.set(at)
 		this.first = false
 		this.push.set(this.was)
@@ -66,12 +76,10 @@ class Drift {
 		this.speed
 			.scale(1 - 14 * dt)
 			.add(this.off, -420 * dt)
-			.add(this.push, -0.3 * loose * dt)
+			.add(this.push, -0.3 * this.loose * dt)
 		held(this.off.add(this.speed, dt), 0.1)
 	}
 }
-
-type ActiveDrift = {readonly drift: Drift; readonly index: number; readonly loose: number}
 
 export class Drapes {
 	readonly pose: Pose
@@ -79,7 +87,6 @@ export class Drapes {
 	private body: Body
 	private readonly capsules: readonly Capsule[] = Array.makeBy(11, () => new Capsule())
 	private readonly copies: readonly Strand[]
-	private readonly drifts: readonly Drift[] = Array.map(LOOSE, () => new Drift())
 	private readonly hasCage: boolean
 	private readonly laid = new Vec()
 	private least = 0
@@ -87,11 +94,10 @@ export class Drapes {
 	private lived = CLOTH_STEP
 	private pinned = false
 	private readonly look: Look
-	private readonly looseDrifts: readonly ActiveDrift[]
+	private readonly pieces: readonly Piece[]
 	private readonly mantle: Option.Option<Sheet>
 	private readonly parts: readonly Knots[]
 	private readonly ribbons: readonly Ribbon[]
-	private readonly spot = new Vec()
 	private readonly sheetList: readonly Sheet[]
 	private sleep = 0
 	private time = 0
@@ -129,10 +135,7 @@ export class Drapes {
 				Strand.ribbon(ribbon.points, out, ribbon.band, this.look.joints)
 			)
 		]
-		this.looseDrifts = Array.filterMap(LOOSE, (loose, index) => {
-			const drift = this.drifts[index]
-			return loose > 0 && Predicate.isNotUndefined(drift) ? Result.succeed({drift, index, loose}) : Result.failVoid
-		})
+		this.pieces = Array.map(this.look.joints, (joint, index) => new Piece(index, LOOSE[index] ?? 0, new Vec(...joint)))
 	}
 
 	wornBy(body: Body) {
@@ -190,10 +193,10 @@ export class Drapes {
 	}
 
 	private drift(dt: number) {
-		this.stream(dt, this.lastPose, this.drifts)
-		for (const item of this.looseDrifts) {
-			const bone = this.body.rig.bones[item.index]
-			if (Predicate.isNotUndefined(bone)) item.drift.step(bone.at, item.loose, dt)
+		this.stream(dt, this.lastPose, this.pieces)
+		for (const piece of this.pieces) {
+			const bone = this.body.rig.bones[piece.index]
+			if (piece.loose > 0 && Predicate.isNotUndefined(bone)) piece.step(bone.at, dt)
 		}
 	}
 
@@ -214,7 +217,7 @@ export class Drapes {
 
 	// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow: it is carried
 	// the rest, and so are the loose pieces.
-	private stream(dt: number, before: Vec, parts: readonly (Knots | Drift)[]) {
+	private stream(dt: number, before: Vec, parts: readonly (Knots | Piece)[]) {
 		this.way.difference(this.body.rig.pelvis.at, before)
 		before.set(this.body.rig.pelvis.at)
 		const share = 1 - smaller(1, (PACE * dt) / larger(this.way.length(), 1e-6))
@@ -267,6 +270,11 @@ export class Drapes {
 		for (const copy of this.copies) copy.copy(this.pose.pieces, shift)
 		Option.getOrUndefined(this.wake)?.write(this.pose.words)
 		this.pose.shine(this.hasCage ? burns(this.body) : 0)
+		this.trace(options)
+		return this.pose
+	}
+
+	private trace(options: {readonly calm: boolean}) {
 		// The hand that draws starts anew five times a second.
 		if (this.body.rig.build.weapon.claw) {
 			this.pose.line[0] = options.calm ? 0 : Math.floor(this.time * 5) % 997
@@ -276,7 +284,6 @@ export class Drapes {
 			this.pose.tear[0] = this.body.tear.rip
 			this.pose.tear[2] = options.calm ? 0 : this.time
 		}
-		return this.pose
 	}
 
 	// The gait smooths the gradient for walking. Recover the actual grade on
@@ -300,17 +307,21 @@ export class Drapes {
 	}
 
 	private placePieces(shift: Vec) {
-		Array.forEach(this.look.joints, (joint, nth) => {
-			const bone = this.body.rig.bones[nth]
-			const off = this.drifts[nth]?.off
-			if (Predicate.isUndefined(bone) || Predicate.isUndefined(off)) return
-			const [x = 0, y = 0, z = 0] = joint
-			const at = nth * 12
-			writeRotation(bone.turn, this.pose.pieces, at)
-			bone.point(this.spot, -x, -y, -z).add(off).add(shift)
-			this.pose.pieces[at + 3] = this.spot.x
-			this.pose.pieces[at + 7] = this.spot.y
-			this.pose.pieces[at + 11] = this.spot.z
-		})
+		for (const piece of this.pieces) {
+			const bone = this.body.rig.bones[piece.index]
+			if (Predicate.isUndefined(bone)) return
+			const at = piece.index * 12
+			const out: Float32Array = this.pose.pieces
+			const x: number = piece.joint.x
+			const y: number = piece.joint.y
+			const z: number = piece.joint.z
+			writeRotation(bone.turn, out, at)
+			out[at + 3] =
+				bone.at.x + piece.off.x + shift.x - f32(out, at) * x - f32(out, Number.increment(at)) * y - f32(out, at + 2) * z
+			out[at + 7] =
+				bone.at.y + piece.off.y + shift.y - f32(out, at + 4) * x - f32(out, at + 5) * y - f32(out, at + 6) * z
+			out[at + 11] =
+				bone.at.z + piece.off.z + shift.z - f32(out, at + 8) * x - f32(out, at + 9) * y - f32(out, at + 10) * z
+		}
 	}
 }

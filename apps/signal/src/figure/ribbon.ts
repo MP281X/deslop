@@ -1,5 +1,5 @@
 // A band of ink from one piece of a body to another, or loose at its end. It has slack, stretches, thins and shrinks back.
-import {Number, Option} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import {Knots} from './knots.ts'
 import {KNOTS} from './pose.ts'
@@ -11,6 +11,8 @@ import type {Rig} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
 
 const LAST = 15
+// How firmly each round pulls: every second one all the way.
+const HOLDS = [0.8, 1, 0.8, 1, 0.8, 1, 0.8, 1] as const
 // Metres a knot may go in one picture.
 const KNOT_STEP = 0.15
 // The two waves that run down a band, as every knot has them.
@@ -18,6 +20,7 @@ const COS5 = Float32Array.from({length: KNOTS}, (_, i) => Math.cos((i / LAST) * 
 const SIN5 = Float32Array.from({length: KNOTS}, (_, i) => Math.sin((i / LAST) * 5))
 const COS7 = Float32Array.from({length: KNOTS}, (_, i) => Math.cos((i / LAST) * 7))
 const SIN7 = Float32Array.from({length: KNOTS}, (_, i) => Math.sin((i / LAST) * 7))
+const LINKS = Array.range(1, LAST)
 const LOOSE_SCALE = Float32Array.from({length: KNOTS}, (_, i) => 0.6 + i / LAST)
 
 // A bone's number, and a place in its own space.
@@ -120,27 +123,26 @@ export class Ribbon extends Knots {
 		const wx = air.wind.x * 1.5 * live
 		const wy = air.wind.y * 1.5 * live - fall
 		const wz = air.wind.z * 1.5 * live
-		forRange(1, KNOTS, i => {
+		for (const i of LINKS) {
 			const sway = (s1 * f32(COS7, i) + c1 * f32(SIN7, i)) * (this.tied ? 1 : f32(LOOSE_SCALE, i))
 			const lift = c2 * f32(COS5, i) - s2 * f32(SIN5, i)
 			this.goOn(i * 3, keep, sway + wx, KNOT_STEP)
 			this.goOn(Number.increment(i * 3), keep, lift + wy, KNOT_STEP)
 			this.goOn(i * 3 + 2, keep, sway * 0.6 + wz, KNOT_STEP)
-		})
+		}
 	}
 
 	// From end to end, every knot as far from the one before as the band is long.
 	private stretch(air: Air, body: Body) {
 		const piece = this.length / LAST
-		forRange(0, air.dt > 0.012 ? 8 : 6, round => {
+		for (const hold of air.dt > 0.012 ? HOLDS : Array.take(HOLDS, 6)) {
 			this.pin(0, this.a)
-			forRange(1, KNOTS, i => {
-				const free = !this.tied || i < LAST ? 1 : 0
-				this.pullLink(i * 3 - 3, i * 3, piece * piece, round % 2 === 1 ? 1 : 0.8, i > 1 ? 0.5 : 0, free)
-			})
-		})
+			for (const i of LINKS) {
+				this.pullLink(i * 3 - 3, i * 3, piece * piece, hold, i > 1 ? 0.5 : 0, this.tied && i === LAST ? 0 : 1)
+			}
+		}
 		this.pin(0, this.a)
-		forRange(1, KNOTS, i => this.rest(i * 3, body, air.slack * 0.9))
+		for (const i of LINKS) this.rest(i * 3, body, air.slack * 0.9)
 	}
 
 	// On the ground he stands on, and on the hill where it comes up over that. A link the hill would tear hangs from the

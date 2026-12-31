@@ -209,39 +209,36 @@ export class Pictures {
 
 	// The fight at this moment. None while the lobby has no seat for him or a body is on its way: the last picture stays.
 	private fight(now: number, dt: number, picture: number) {
-		const session = Option.getOrUndefined(this.door.line)
-		const focus = Option.getOrUndefined(
-			Option.flatMap(this.door.line, line =>
-				line.tick(
-					now,
-					() =>
-						this.door.benchmark?.input() ??
-						this.world.hands.ask({lock: this.world.camera.track.slot, yaw: this.world.camera.track.yaw}),
-					picture
-				)
-			)
-		)
+		const focus = Option.flatMap(this.door.line, line => line.tick(now, () => this.controls(), picture))
 		this.watch.mark(Step.Simulation)
-		const standing = session?.standing() ?? []
-		if (
-			Predicate.isUndefined(session) ||
-			Predicate.isUndefined(focus) ||
-			(this.phase() === 'covered' && Option.isNone(seated(standing)))
-		) {
-			this.watch.gate(`seat:${session?.waitReason() ?? 'connecting'}`)
-			return Option.none<Moment>()
+		const moment = pipe(
+			Option.all({focus, session: this.door.line}),
+			Option.map(one => ({...one, dt, now, player: one.session.player(), standing: one.session.standing()})),
+			Option.filter(one => this.phase() !== 'covered' || Option.isSome(seated(one.standing)))
+		)
+		if (Option.isNone(moment)) {
+			const reason = Option.map(this.door.line, session => session.waitReason())
+			this.watch.gate(`seat:${Option.getOrElse(reason, Function.constant('connecting'))}`)
 		}
-		if (this.playing) this.world.atlas.picture(standing, dt)
-		for (const task of this.wardrobe.asks(standing)) {
+		return Option.filter(moment, one => this.dressed(one))
+	}
+
+	private controls() {
+		const track = this.world.camera.track
+		return this.door.benchmark?.input() ?? this.world.hands.ask({lock: track.slot, yaw: track.yaw})
+	}
+
+	// Whether everybody in it has a body to be drawn with.
+	private dressed(moment: Moment) {
+		if (this.playing) this.world.atlas.picture(moment.standing, moment.dt)
+		for (const task of this.wardrobe.asks(moment.standing)) {
 			this.run(Effect.ignore(task, {log: 'Warn', message: 'Figure load failed'}))
 		}
-		if (!this.wardrobe.ready()) {
-			this.watch.gate('wardrobe')
-			return Option.none<Moment>()
-		}
-		if (this.playing) this.watch.gate('none')
-		this.watch.mark(Step.Land)
-		return Option.some<Moment>({dt, focus, now, player: session.player(), session, standing})
+		const isReady = this.wardrobe.ready()
+		if (!isReady) this.watch.gate('wardrobe')
+		else if (this.playing) this.watch.gate('none')
+		if (isReady) this.watch.mark(Step.Land)
+		return isReady
 	}
 
 	private follow(moment: Moment) {

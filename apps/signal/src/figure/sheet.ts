@@ -108,10 +108,11 @@ export class Sheet extends Knots {
 	private readonly rowShare: Float32Array
 	private readonly tiltShare: Float32Array
 	private readonly topOf: Int32Array
-	// Every point below the row that is held, every link, and those across.
+	// Every point below the row that is held, every link, those across, and where each point's numbers start.
 	private readonly loose: readonly number[]
 	private readonly nths: readonly number[]
 	private readonly weft: readonly number[]
+	private readonly starts: readonly number[]
 	// Metres a point may be from the one above it.
 	protected readonly maxFar: Float32Array
 
@@ -140,6 +141,7 @@ export class Sheet extends Knots {
 		this.shares = pattern.shares
 		this.lengths = pattern.lengths
 		this.loose = Array.range(cut.cols, Number.decrement(this.count))
+		this.starts = Array.makeBy(this.count, i => i * 3)
 		this.nths = Array.range(0, Number.decrement(this.from.length))
 		this.weft = Array.range(cut.cols * lastRow, Number.decrement(this.from.length - cut.cols * (cut.rows - 2)))
 	}
@@ -244,16 +246,14 @@ export class Sheet extends Knots {
 		const bone = rig.bones[this.cut.bone]
 		if (Predicate.isUndefined(bone)) return
 		writeRotation(bone.turn, this.rot)
-		const [a = 0, b = 0, c = 0, , d = 0, e = 0, f = 0, , g = 0, h = 0, k = 0] = this.rot
-		forRange(0, this.count, i => {
-			const j = i * 3
+		for (const j of this.starts) {
 			const u = f32(this.rest, j)
 			const v = f32(this.rest, Number.increment(j))
 			const t = f32(this.rest, j + 2)
-			this.goal[j] = a * u + b * v + c * t + bone.at.x
-			this.goal[Number.increment(j)] = d * u + e * v + f * t + bone.at.y
-			this.goal[j + 2] = g * u + h * v + k * t + bone.at.z
-		})
+			this.goal[j] = f32(this.rot, 0) * u + f32(this.rot, 1) * v + f32(this.rot, 2) * t + bone.at.x
+			this.goal[Number.increment(j)] = f32(this.rot, 4) * u + f32(this.rot, 5) * v + f32(this.rot, 6) * t + bone.at.y
+			this.goal[j + 2] = f32(this.rot, 8) * u + f32(this.rot, 9) * v + f32(this.rot, 10) * t + bone.at.z
+		}
 	}
 
 	protected drift(air: Air) {
@@ -337,8 +337,9 @@ export class Sheet extends Knots {
 		for (const l of this.weft) {
 			const i = this.from[l] ?? 0
 			const j = this.to[l] ?? 0
-			const k = (1 - Math.sqrt((f32(this.lengths, l) * 1.04 ** 2) / this.gapSq(i, j))) / 2
-			if (k > 0) {
+			const share = (f32(this.lengths, l) * 1.04 ** 2) / this.gapSq(i, j)
+			if (share < 1) {
+				const k = (1 - Math.sqrt(share)) / 2
 				this.toward(i, j, k)
 				// The gap is that much smaller by now.
 				this.toward(j, i, k / (1 - k))
