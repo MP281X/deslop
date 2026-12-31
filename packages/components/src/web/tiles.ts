@@ -315,10 +315,17 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					Array.map(position => position.tile.getBoundingClientRect().top - origin - position.top),
 					Array.sort(Order.Number)
 				)
-				const by = moves[Math.floor(moves.length / 2)] ?? 0
-				scroller.scrollTop = state.stood + by
+				scroller.scrollTop = pipe(
+					moves,
+					Array.get(Math.floor(moves.length / 2)),
+					Option.match({onNone: Function.constant(state.stood), onSome: Number.sum(state.stood)})
+				)
 				if (Array.some(moves, move => Math.abs(move) >= 1)) {
-					const lead = node.querySelector('[data-tile="0"]')?.getBoundingClientRect().height ?? 0
+					const lead = pipe(
+						node.querySelector('[data-tile="0"]'),
+						Option.fromNullOr,
+						Option.match({onNone: Function.constant(0), onSome: tile => tile.getBoundingClientRect().height})
+					)
 					const slides = pipe(
 						visible,
 						Array.filter(
