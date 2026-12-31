@@ -129,15 +129,22 @@ export class FightFinger extends Finger {
 		return Math.atan2((to.x - this.fromX) / long + this.peakX * share, (this.fromY - to.y) / long - this.peakY * share)
 	}
 
+	// After a rest it takes more to be a flick.
+	private get rested() {
+		return this.reading !== READING.Free || this.phase === Phase.Charge
+	}
+
+	private isLanding(at: number) {
+		return this.phase === Phase.Ask && at - this.born < 34 && this.far < 5 && this.speed < 0.3
+	}
+
 	// What it takes to be a flick just now, none while it can be none, and how fast it goes away from where it set out.
 	private toFlick(at: number) {
-		const spent = this.phase === Phase.Spent
-		const strict = this.reading !== READING.Free || this.phase === Phase.Charge
-		if (spent && (!strict || this.isAlongRim)) return Option.none()
-		if (this.phase === Phase.Ask && at - this.born < 34 && this.far < 5 && this.speed < 0.3) this.setOut()
+		if (this.phase === Phase.Spent && (!this.rested || this.isAlongRim)) return Option.none()
+		if (this.isLanding(at)) this.setOut()
 		const speed = this.along(this.far)
-		if (spent && this.isWayBack) return Option.none()
-		return Option.some({...(strict ? feel.fight.flick.rested : feel.fight.flick.fresh), speed})
+		if (this.phase === Phase.Spent && this.isWayBack) return Option.none()
+		return Option.some({...(this.rested ? feel.fight.flick.rested : feel.fight.flick.fresh), speed})
 	}
 
 	private stroke(at: number) {
@@ -202,16 +209,21 @@ export class FightFinger extends Finger {
 		const quiet = this.still || at - this.at > 26 || this.speed < 0.07
 		if (this.phase === Phase.Ask) {
 			this.ask(at, {quiet})
-		} else if (this.phase === Phase.Charge || this.reading !== READING.Free) {
-			if (!quiet || at - this.calm <= 45) return
-			this.fromX += (this.x - this.fromX) * 0.15
-			this.fromY += (this.y - this.fromY) * 0.15
-			this.peak = 0
+		} else if (this.rested) {
+			if (quiet) this.settle(at)
 		} else if (at - this.saidAt > 50 && at - this.calm > (this.speed > 0.25 || this.fast ? 110 : 45)) {
 			// Once it rested, the next stroke counts.
 			this.setOut()
 			this.reading = READING.First
 		}
+	}
+
+	// Where it sets out from creeps after a resting thumb.
+	private settle(at: number) {
+		if (at - this.calm <= 45) return
+		this.fromX += (this.x - this.fromX) * 0.15
+		this.fromY += (this.y - this.fromY) * 0.15
+		this.peak = 0
 	}
 
 	private ask(at: number, options: {readonly quiet: boolean}) {
@@ -247,21 +259,30 @@ export class FightFinger extends Finger {
 		}
 	}
 
-	// A flick that was over before it could be believed.
+	private get isAtRim() {
+		return this.x > this.glass.edges.wide - 4 || this.y > this.glass.edges.high - 4 || this.y < 4
+	}
+
+	// A flick that was over before it could be believed: it went on for more than a blink, was fast or ran off the glass.
 	private isLateFlick() {
-		const over = this.x > this.glass.edges.wide - 4 || this.y > this.glass.edges.high - 4 || this.y < 4
 		const went = this.at - this.set
-		const fresh = this.phase === Phase.Ask
-		const whole = Math.hypot(this.x - this.landX, this.y - this.landY)
-		const drifted = fresh && this.reached < 9 && whole > 9.8
-		const far = drifted ? whole : this.reached
-		if (drifted) {
-			this.fromX = this.landX
-			this.fromY = this.landY
-		}
+		const over: boolean = this.isAtRim
 		if (went <= 16 && this.peak <= 0.6 && !over) return false
-		if (!fresh) return far >= 9 && this.peak > 0.4 && went < 130
-		return far >= (over ? 5 : 7.5) && this.peak > (went < 130 ? 0.16 : 0.28) && went < feel.fight.late
+		if (this.phase !== Phase.Ask) return this.reached >= 9 && this.peak > 0.4 && went < 130
+		return went < feel.fight.late && this.isGentleFlick(went, over ? 5 : 7.5)
+	}
+
+	private isGentleFlick(went: number, least: number) {
+		return this.wholeReach() >= least && this.peak > (went < 130 ? 0.16 : 0.28)
+	}
+
+	// One that drifted before it set out is measured from where it landed.
+	private wholeReach() {
+		const whole = Math.hypot(this.x - this.landX, this.y - this.landY)
+		if (this.reached >= 9 || whole <= 9.8) return this.reached
+		this.fromX = this.landX
+		this.fromY = this.landY
+		return whole
 	}
 }
 
