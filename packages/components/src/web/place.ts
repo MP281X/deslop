@@ -11,6 +11,9 @@ const OPENING_FRAMES = 30
 // How someone scrolls: in the list, or by a key while nothing else has the focus.
 const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', 'Tab', ' ', 'j', 'k'] as const
 
+// These scroll and can leave the focus where it was.
+const PAGE_KEYS = ['End', 'Home', 'PageDown', 'PageUp', ' '] as const
+
 const OPENED = ':scope > [data-row-link][aria-current]'
 
 // On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, remembers each scroll, and keeps its top row where it stood while the list takes a new width.
@@ -115,7 +118,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 		const page = pane
 		const scrolls = new WeakMap<Element, number>()
 		const focused = MutableRef.make(Option.none<HTMLElement>())
-		const state = {covered: false, frame: 0, size: ''}
+		const state = {covered: false, focuses: 0, frame: 0, key: '', size: ''}
 		function scrolled(event: Event) {
 			if (event.target instanceof HTMLElement && event.target.checkVisibility()) {
 				scrolls.set(event.target, event.target.scrollTop)
@@ -123,6 +126,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 		}
 		function focusIn(event: FocusEvent) {
 			if (event.target instanceof HTMLElement) MutableRef.set(focused, Option.some(event.target))
+			if (state.covered) state.focuses = Number.increment(state.focuses)
 		}
 		// Focus the page lost goes to `target` a frame later, unless it has moved on by itself.
 		function refocus(target: () => Option.Option<HTMLElement>, focus: (found: HTMLElement) => void) {
@@ -131,9 +135,18 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 				if (document.activeElement === document.body) Option.map(target(), focus)
 			})
 		}
+		function restore() {
+			const scroller = page.querySelector('[data-scroll]')
+			if (Predicate.isNotNull(scroller)) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
+		}
+		// Before the next frame, in which Safari reports its top and a key pressed during Back goes on from there.
+		const uncovered = new MutationObserver(() => {
+			if (page.checkVisibility()) restore()
+		})
 		const resized = new ResizeObserver(() => {
 			if (!page.checkVisibility()) {
 				state.covered = true
+				state.focuses = 0
 				return
 			}
 			const size = sizeOf(page)
@@ -141,11 +154,8 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 			state.size = size
 			if (!state.covered) return
 			state.covered = false
-			const scroller = page.querySelector('[data-scroll]')
-			// Reading may have moved the chapter's tile to the top, and focus with it: the page still comes back where it was left.
-			if (Predicate.isNotNull(scroller) && (isAsLeft || !scroller.contains(document.activeElement))) {
-				scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
-			}
+			// Reading may have moved the chapter's tile to the top, and Back its focus with it: the page still comes back where it was left, unless a key went on from there.
+			if (isAsLeft && state.focuses <= 1 && !Array.contains(PAGE_KEYS, state.key)) restore()
 			refocus(
 				() => Option.filter(MutableRef.get(focused), takesFocus),
 				// At the size it was left, the page stays still.
@@ -158,12 +168,18 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 				refocus(() => Option.fromNullishOr(page.querySelector('[data-recovery] button:enabled')), focusStop)
 			}
 		}
+		const release = onTake(event => {
+			state.key = event instanceof KeyboardEvent ? event.key : ''
+		}, document)
+		uncovered.observe(node, {attributeFilter: ['hidden']})
 		resized.observe(page)
 		page.addEventListener('scroll', scrolled, {capture: true, passive: true})
 		page.addEventListener('focusin', focusIn)
 		page.addEventListener('focusout', focusOut)
 		return () => {
 			cancelAnimationFrame(state.frame)
+			release()
+			uncovered.disconnect()
 			resized.disconnect()
 			page.removeEventListener('scroll', scrolled, {capture: true})
 			page.removeEventListener('focusin', focusIn)
