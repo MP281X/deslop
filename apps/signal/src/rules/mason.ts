@@ -29,7 +29,8 @@ const INSTEAD: Readonly<Record<Style, Partial<Record<PartName, PartName>>>> = {
 	split: {}
 }
 
-export const PARTS = Schema.Literals([
+export type PartName = typeof PartName.Type
+export const PartName = Schema.Literals([
 	'wall_a',
 	'wall_b',
 	'window_a',
@@ -121,7 +122,6 @@ export const PARTS = Schema.Literals([
 	'giant_b',
 	'bent_pine_wood'
 ])
-export type PartName = typeof PARTS.Type
 
 // Which way the front of a part looks: uphill, back along the street, downhill, on along the street.
 export const Facing = {Back: 1, Down: 2, On: 3, Up: 0} as const
@@ -140,7 +140,7 @@ export type Stamp = {
 	readonly size: readonly [width: number, height: number, depth: number]
 	readonly turn: readonly [cos: number, sin: number]
 }
-export type Spot = {readonly u: number; readonly v: number; readonly y: number}
+export type Mark = {readonly u: number; readonly v: number}
 export type Block = {
 	readonly u0: number
 	readonly u1: number
@@ -202,7 +202,7 @@ export class Mason {
 	pick<A>(options: readonly [A, ...A[]]) {
 		return options[Math.floor(this.roll(0, options.length))] ?? options[0]
 	}
-	put(part: PartName, at: Spot, facing: Facing, size: Stamp['size']) {
+	put(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
 		const [c, s] = TURNS[facing]
 		const frame = this.frame
 		this.stamps[this.stamps.length] = {

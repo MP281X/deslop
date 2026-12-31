@@ -20,21 +20,21 @@ const WARD = {length: 46, u: 25, v: -41}
 const BRIDGE = {half: 8.4, v: 8}
 export const FLOOR_AT = {r: 17.5, u: 7, v: -25}
 
-type Bank = typeof Bank.Type
-const Bank = Schema.Literals([1, -1])
-type Anchor = {
+export type Bank = typeof Bank.Type
+export const Bank = Schema.Literals([1, -1])
+export type Anchor = {
 	readonly bank: Bank
 	readonly down: {readonly x: number; readonly z: number}
 	readonly x: number
 	readonly z: number
 }
-export type Fall = Anchor & {
+type Fall = Anchor & {
 	readonly grade: number
 	// How far across the frame the river leaves the bowl.
 	readonly leaves: number
 	readonly merit: number
 }
-type Turned = {readonly bank: Bank; readonly frame: Frame; readonly seed: number}
+export type Turned = {readonly bank: Bank; readonly frame: Frame; readonly seed: number}
 
 export function slopeOf(x: number, z: number, seed: number) {
 	const ahead = survey(x + 2, z, seed)
@@ -61,7 +61,7 @@ export function south(t: Turned, u: number, v: number) {
 }
 
 // Walk downhill to where the middle of the river meets the line on which it steps.
-export function settle(x: number, z: number, seed: number) {
+function settle(x: number, z: number, seed: number) {
 	const at = {x, z}
 	const step = (Math.floor((survey(x, z, seed).continent - EATEN) / TREAD) + 0.5) * TREAD + EATEN
 	if (step < 0) return undefined
@@ -166,17 +166,15 @@ export function surveyFalls(i: number, j: number, seed: number) {
 	)
 }
 
-export type Arena = {
-	readonly anchors: readonly {readonly u: number; readonly v: number}[]
-	readonly at: {readonly x: number; readonly y: number; readonly z: number}
-	readonly radius: number
+// A place in the frame of the fall.
+function within(falls: Falls, x: number, z: number) {
+	return {u: falls.turned.frame.along(x, z) * falls.fall.bank, v: falls.turned.frame.up(x, z)}
 }
 
 // The bowl, its fall and the ground before the bridge stay open.
 export function clearing(falls: Falls, x: number, z: number) {
-	const u = falls.turned.frame.along(x, z) * falls.fall.bank
-	const v = falls.turned.frame.up(x, z)
-	return u > -22 && u < WARD.u && v > -60 && v < 24
+	const at = within(falls, x, z)
+	return at.u > -22 && at.u < WARD.u && at.v > -60 && at.v < 24
 }
 
 function bridge(m: Mason, top: number) {
@@ -250,7 +248,7 @@ export function settleFalls(i: number, j: number, seed: number) {
 			),
 			at: {x: east(turned, FLOOR_AT.u, FLOOR_AT.v), y: low + 0.4, z: south(turned, FLOOR_AT.u, FLOOR_AT.v)},
 			radius: FLOOR_AT.r
-		} satisfies Arena,
+		},
 		fall,
 		homes,
 		low,
@@ -262,9 +260,8 @@ export function settleFalls(i: number, j: number, seed: number) {
 export type Falls = NonNullable<ReturnType<typeof settleFalls>>
 
 export type Ground = {readonly bed: number; readonly water: number}
-// The ground as it lay before, and how far it is from the middle of the river.
-type Lie = Ground & {readonly axis: number}
-function bowl(q: Falls, u: number, v: number, ground: Lie) {
+// Takes the ground as it lay before, and how far it is from the middle of the river.
+function bowl(q: Falls, u: number, v: number, ground: Ground & {readonly axis: number}) {
 	const window = smooth(v, -62, -40) * (1 - smooth(v, -4, 9)) * (1 - smooth(Math.abs(u), 26, 40))
 	if (window <= 0 || v > 3) return {bed: ground.bed, water: ground.water}
 	const floor = q.low + 0.4
@@ -287,33 +284,31 @@ function bowl(q: Falls, u: number, v: number, ground: Lie) {
 	}
 }
 
-export function carve(q: Falls, x: number, z: number, ground: Lie) {
-	const u = q.turned.frame.along(x, z) * q.fall.bank
-	const v = q.turned.frame.up(x, z)
+export function carve(q: Falls, x: number, z: number, ground: Ground & {readonly axis: number}) {
+	const at = within(q, x, z)
 	// The shelf above the fall lies open between the bridge and the top street: no table of rock stands on it.
-	const shelf = smooth(v, -34, -22) * (1 - smooth(v, 16, 30)) * smooth(u, -30, -16) * (1 - smooth(u, 40, 60))
+	const shelf =
+		smooth(at.v, -34, -22) * (1 - smooth(at.v, 16, 30)) * smooth(at.u, -30, -16) * (1 - smooth(at.u, 40, 60))
 	const bed = lerp(ground.bed, smaller(ground.bed, q.top + 0.3), shelf)
-	return bowl(q, u, v, {axis: ground.axis, bed, water: ground.water})
+	return bowl(q, at.u, at.v, {axis: ground.axis, bed, water: ground.water})
 }
 
 // Dry shoulders for the bridge, level with the street that leads to it.
 export function path(q: Falls, x: number, z: number, ground: Ground) {
-	const u = q.turned.frame.along(x, z) * q.fall.bank
-	const v = q.turned.frame.up(x, z)
-	const across = Math.abs(v - BRIDGE.v)
-	if (across > 7 || u < -22 || u > WARD.u + 2) return ground
-	const wet = 1 - smooth(Math.abs(u), 5.6, 7.4)
+	const at = within(q, x, z)
+	const across = Math.abs(at.v - BRIDGE.v)
+	if (across > 7 || at.u < -22 || at.u > WARD.u + 2) return ground
+	const wet = 1 - smooth(Math.abs(at.u), 5.6, 7.4)
 	const lie = q.top - 0.05
-	const share = (1 - smooth(across, 2, 7)) * (1 - wet) * smooth(u, -22, -14)
+	const share = (1 - smooth(across, 2, 7)) * (1 - wet) * smooth(at.u, -22, -14)
 	return {bed: lerp(ground.bed, lie, share), water: ground.water}
 }
 
 // Metres outside the bowl, the bridge and the river between them.
 export function outsideFalls(q: Falls, x: number, z: number) {
-	const u = q.turned.frame.along(x, z) * q.fall.bank
-	const v = q.turned.frame.up(x, z)
-	const pit = exactHypot(u - FLOOR_AT.u, v - FLOOR_AT.v) - FLOOR_AT.r
-	const crossing = larger(Math.abs(v - BRIDGE.v) - 3, larger(-16 - u, u - WARD.u))
-	const plunge = larger(Math.abs(u) - 9, larger(-16 - v, v - 12))
+	const at = within(q, x, z)
+	const pit = exactHypot(at.u - FLOOR_AT.u, at.v - FLOOR_AT.v) - FLOOR_AT.r
+	const crossing = larger(Math.abs(at.v - BRIDGE.v) - 3, larger(-16 - at.u, at.u - WARD.u))
+	const plunge = larger(Math.abs(at.u) - 9, larger(-16 - at.v, at.v - 12))
 	return smaller(pit, smaller(crossing, plunge))
 }

@@ -66,7 +66,7 @@ function cascade(map: Watershed, at: Spot) {
 	return Predicate.isUndefined(town) ? CURTAIN : {x: town.x, y: map.read(town.x, town.z, 'water'), z: town.z}
 }
 
-export function survey(land: Land, at: Spot) {
+export function overhear(land: Land, at: Spot) {
 	const country = Option.getOrUndefined(land.country)
 	if (Predicate.isUndefined(country)) return {...ground(land, at), ...NOTHING, cascade: CURTAIN}
 	const sounds: Biome['sounds'] = country.map.biomeAt(at.x, at.z).sounds

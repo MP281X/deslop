@@ -13,7 +13,7 @@ import type {Spot} from './math.ts'
 import {fallsAt, sample} from './relief.ts'
 import type {SettlementName} from './settlements.ts'
 import {Shelf, squares} from './shelf.ts'
-import {AXES, PITCH, REACH, FIELD, DISTRICT, REALM, scatter, survey, fieldKey} from './survey.ts'
+import {AXES, PITCH, STRETCH, FIELD, DISTRICT, REALM, scatter, survey, fieldKey} from './survey.ts'
 import {gatesOf, outside, settle, shape} from './town.ts'
 import type {Town} from './town.ts'
 import {Vec} from './vector.ts'
@@ -556,7 +556,7 @@ export class Watershed {
 		return Option.getOrUndefined(this.gorge(x, z))
 	}
 	private gorge(x: number, z: number) {
-		return this.reaches.of(Math.floor(x / REACH), Math.floor(z / REACH))
+		return this.reaches.of(Math.floor(x / STRETCH), Math.floor(z / STRETCH))
 	}
 	private gradeStation(x: number, z: number, node: Knot) {
 		const station = Option.getOrUndefined(this.stations.of(Math.floor(x / FIELD), Math.floor(z / FIELD)))
@@ -571,6 +571,24 @@ export class Watershed {
 			}
 		}
 		return node.bed
+	}
+	private sink(x: number, z: number, out: Knot) {
+		const knot = out
+		Option.map(this.cirqueAt(x, z), bowl => {
+			const cut = hollow(bowl, {x, z}, knot, this.seed)
+			knot.bed = cut.bed
+			knot.snow = cut.snow
+		})
+	}
+	// Shapes the ground of a town, and says how far away it is.
+	private build(x: number, z: number, out: Knot) {
+		const place = this.townAt(x, z)
+		if (Predicate.isUndefined(place)) return 100
+		const shaped = shape(place, x, z, {axis: survey(x, z, this.seed).axis, bed: out.bed, water: out.water})
+		const knot = out
+		knot.bed = shaped.bed
+		knot.water = shaped.water
+		return outside(place, x, z)
 	}
 	// No location is a cache key by itself. A collision, eviction or a teleport
 	// can only cost another evaluation, never return somebody else's terrain.
@@ -587,19 +605,8 @@ export class Watershed {
 		// Grade the actual bed through the pass, leaving the plunge and
 		// Lagoon shore alone. Shallow stone fords, never elevated decks.
 		// The bowl first: a road along its rim is graded into it.
-		const bowl = Option.getOrUndefined(this.cirqueAt(x, z))
-		if (Predicate.isNotUndefined(bowl)) {
-			const cut = hollow(bowl, {x, z}, fresh, this.seed)
-			fresh.bed = cut.bed
-			fresh.snow = cut.snow
-		}
-		const place = this.townAt(x, z)
-		if (Predicate.isNotUndefined(place)) {
-			const shaped = shape(place, x, z, {axis: survey(x, z, this.seed).axis, bed: fresh.bed, water: fresh.water})
-			fresh.bed = shaped.bed
-			fresh.water = shaped.water
-		}
-		const away = Predicate.isUndefined(place) ? 100 : outside(place, x, z)
+		this.sink(x, z, fresh)
+		const away = this.build(x, z, fresh)
 		const open = smooth(away, 0.4, 15)
 		// A road stays out of a gorge; on limestone it is graded over the step of the river.
 		const isGorge = fresh.fall > 0 && Predicate.isNotUndefined(this.gorgeAt(x, z))

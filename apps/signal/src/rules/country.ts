@@ -27,6 +27,7 @@ import {distanceToTrail, Watershed} from './watershed.ts'
 // Fields hold all their solids: more of them at once is too much for a phone.
 const HELD = 1024
 const AROUND = Array.cartesian([-1, 0, 1], [-1, 0, 1])
+const CORNERS = Array.cartesian([0, 1], [0, 1])
 
 function fieldsWithin(x: number, z: number, r: number) {
 	return Array.cartesianWith(
@@ -132,6 +133,11 @@ export class Country {
 		}
 		// Whose margin it reads, too.
 		for (const to of AROUND) yield* this.map.lay(i + to[0], j + to[1])
+		// Its corners first: each may lie in a stretch of land nobody has worked out yet.
+		for (const to of CORNERS) {
+			this.map.node((i + to[0]) * CELLS, (j + to[1]) * CELLS)
+			yield
+		}
 		// Its own lattice and the margin that slopes are read over.
 		for (const row of Array.range(-3, CELLS + 3)) {
 			forRange(-3, CELLS + 4, k => {

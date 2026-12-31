@@ -85,6 +85,26 @@ function crowd(stand: Stand, at: Heading, cell: Heading & {readonly seed: number
 		)
 	})
 }
+type Dice = {readonly other: number; readonly roll: number; readonly third: number}
+// What sticks out of the wall itself, or lies at its foot.
+function litter(stand: Stand, at: Heading, height: number, dice: Dice & {readonly thick: number}) {
+	if (height > 0.45 && dice.thick + 0.9 * dice.third > 0.2) {
+		stand(
+			dice.third < 0.5 ? 'comb' : 'shard',
+			at,
+			{x: 0.5 + 0.6 * dice.roll, z: 1.8 + 2.6 * dice.other},
+			0.4 + 2.6 * dice.third * dice.roll
+		)
+	} else if (height > 0.12 && dice.third > 0.72) {
+		stand(
+			'scree',
+			at,
+			{x: 0.45 + 0.9 * dice.roll * dice.roll, z: 0.7 + 1.2 * dice.other * dice.roll},
+			0.25 + 0.8 * dice.roll * dice.third
+		)
+	}
+}
+
 // Slate stands on edge and leans one way over a whole country: long fins on the windward lip in uneven crowds, ribs down
 // the wall, splinters at its foot. Saddles and the path behind the crest stay open.
 function slate(land: Watershed, plot: Plot, seat: Seat) {
@@ -161,12 +181,7 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 			)
 			return
 		}
-		const w = lie.share / lie.crest
-		if (w > 0.45 && thick + 0.9 * third > 0.2) {
-			stand(third < 0.5 ? 'comb' : 'shard', at, {x: 0.5 + 0.6 * roll, z: 1.8 + 2.6 * other}, 0.4 + 2.6 * third * roll)
-		} else if (w > 0.12 && third > 0.72) {
-			stand('scree', at, {x: 0.45 + 0.9 * roll * roll, z: 0.7 + 1.2 * other * roll}, 0.25 + 0.8 * roll * third)
-		}
+		litter(stand, at, lie.share / lie.crest, {other, roll, thick, third})
 	})
 }
 

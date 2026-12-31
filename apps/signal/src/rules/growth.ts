@@ -6,6 +6,7 @@ import {exactHypot} from './exact.ts'
 import {STOREY} from './house.ts'
 import type {Style} from './mason.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {REALM, scatter} from './survey.ts'
 import {rowAt, Site, STREET} from './ward.ts'
 import type {Rise} from './ward.ts'
@@ -23,15 +24,15 @@ const SHAPES = [
 	{rise: 0, rows: 1}
 ] as const
 export const HINGE = 9
+const ABOUT = Array.cartesian([-30, 0, 30], [-30, 0, 30])
 
 type Side = typeof Side.Type
 const Side = Schema.Literals(['on', 'up', 'back', 'down'])
-type Way = {readonly x: number; readonly z: number}
 export type Country = {
 	// The bare land, and which way it rises.
 	readonly bed: (x: number, z: number) => number
 	readonly dry: (x: number, z: number) => boolean
-	readonly rises: (x: number, z: number) => Way
+	readonly rises: (x: number, z: number) => Flat
 	// Whether a place is still free and within the town's own realm.
 	readonly within: (x: number, z: number) => boolean
 }
@@ -127,9 +128,26 @@ function neighbour(plan: Plan, land: Country, cut: Cut) {
 	})
 }
 
+// The bare land of some country is worked out a stretch at a time, each a moment's work: pauses after every stretch.
+function* tread(land: Country, spots: readonly Flat[]) {
+	for (const at of spots) {
+		land.bed(at.x, at.z)
+		yield
+	}
+}
+// The first of so many tries that comes to something. Pauses after each.
+function* seek<A>(most: number, attempt: (nth: number) => Option.Option<A>) {
+	for (const nth of Array.range(0, Number.decrement(most))) {
+		const fits = attempt(nth)
+		yield
+		if (Option.isSome(fits)) return fits
+	}
+	return Option.none<A>()
+}
+
 const byDigging = Order.mapInput(Number.Order, (one: {readonly cut: number}) => one.cut)
 type Parent = {readonly parent: Site; readonly seed: number}
-// The wards that fit beside one that stands, asked side by side. Pauses after every side it tries.
+// The wards that fit beside one that stands, asked side by side.
 function* around(from: Parent, before: readonly Site[], land: Country, most: number) {
 	const town = {wards: before}
 	for (const side of Side.literals) {
@@ -137,7 +155,8 @@ function* around(from: Parent, before: readonly Site[], land: Country, most: num
 		if (!((from.parent.options.river === 0 && side === 'back') || (from.parent.options.river === 1 && side === 'on'))) {
 			const plan = {nth: town.wards.length, parent: from.parent, seed: from.seed, side}
 			const first = Math.floor(scatter(plan.seed, plan.nth, 71) * 2)
-			const cheapest = Array.findFirst(Array.range(0, Number.decrement((LENGTHS.length - first) * SLIPS.length)), k => {
+			yield* tread(land, pegs(neighbour(plan, land, {length: LENGTHS[0], rise: 0, rows: 3, slip: 0}), 0))
+			const cheapest = yield* seek((LENGTHS.length - first) * SLIPS.length, k => {
 				const length = LENGTHS[first + Math.floor(k / SLIPS.length)] ?? LENGTHS[0]
 				const slip = SLIPS[k % SLIPS.length] ?? 0
 				return pipe(
@@ -160,7 +179,6 @@ function* around(from: Parent, before: readonly Site[], land: Country, most: num
 				)
 			})
 			town.wards = Option.match(cheapest, {onNone: () => town.wards, onSome: site => Array.append(town.wards, site)})
-			yield
 		}
 	}
 	return town.wards
@@ -184,8 +202,12 @@ type Ask = {readonly land: Country; readonly style: (x: number, z: number) => St
 type Best = {readonly cut: number; readonly site: Option.Option<Site>}
 // A first ward in open country, at the height that asks for the least digging there. It takes the place of the best so
 // far if it needs less digging still.
-function weigh(best: Best, realm: Realm, place: Place, ask: Ask) {
+function* weigh(best: Best, realm: Realm, place: Place, ask: Ask) {
 	if (!ask.land.dry(place.x, place.z)) return best
+	yield* tread(
+		ask.land,
+		Array.map(ABOUT, by => ({x: place.x + by[0], z: place.z + by[1]}))
+	)
 	const style = ask.style(place.x, place.z)
 	const uphill = ask.land.rises(place.x, place.z)
 	return pipe(
@@ -221,13 +243,18 @@ function weigh(best: Best, realm: Realm, place: Place, ask: Ask) {
 }
 
 // Where somebody would settle: of many places, the one that asks for the least digging. Pauses after each.
-export function* found(realm: Realm, nth: number, style: Ask['style'], land: Country) {
+export function* found(
+	realm: {readonly i: number; readonly j: number; readonly seed: number},
+	nth: number,
+	style: (x: number, z: number) => Style,
+	land: Country
+) {
 	const held: {best: Best} = {best: {cut: 2.2, site: Option.none()}}
 	for (const k of Array.range(0, 23)) {
 		const key = realm.seed + 8000 + nth * 100 + k
 		const x = (realm.i + 0.14 + 0.72 * scatter(realm.i, realm.j, key)) * REALM
 		const z = (realm.j + 0.14 + 0.72 * scatter(realm.i, realm.j, key + 50)) * REALM
-		held.best = weigh(held.best, realm, {length: LENGTHS[k % 3] ?? LENGTHS[0], nth, x, z}, {land, style})
+		held.best = yield* weigh(held.best, realm, {length: LENGTHS[k % 3] ?? LENGTHS[0], nth, x, z}, {land, style})
 		yield
 	}
 	return held.best.site

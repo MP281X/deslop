@@ -5,8 +5,7 @@ import type {Extent} from './bounds.ts'
 import {boundStamps} from './bounds.ts'
 
 import type {Country} from '#rules/country.ts'
-import {PARTS as WARD} from '#rules/mason.ts'
-import type {PartName} from '#rules/mason.ts'
+import {PartName} from '#rules/mason.ts'
 import {larger, lerp, smaller, smooth} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {KIND, STRUCTURES, structureOf} from '#rules/structures.ts'
@@ -92,7 +91,7 @@ export const PARTS = pipe(
 		}))
 	),
 	Array.appendAll(
-		Array.map(WARD.literals, part => ({
+		Array.map(PartName.literals, part => ({
 			casts: true,
 			far: '',
 			kind: part === 'bent_pine_wood' ? 0 : 9,

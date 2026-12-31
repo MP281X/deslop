@@ -93,8 +93,8 @@ export type Use = typeof Use.Type
 const Use = Schema.Literals([...Trade.literals, 'bedroom', 'cellar', 'landing', 'study'])
 export type Rect = {readonly u0: number; readonly u1: number; readonly v0: number; readonly v1: number}
 // A bare wall takes anything, one with windows only what stays below them, an open side nothing.
-type Side = typeof Side.Type
-const Side = Schema.Literals(['bare', 'open', 'windows'])
+export type Side = typeof Side.Type
+export const Side = Schema.Literals(['bare', 'open', 'windows'])
 export type Room = Rect & {
 	readonly keep: readonly Rect[]
 	readonly sides: Readonly<Record<Facing, Side>>

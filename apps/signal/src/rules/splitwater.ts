@@ -4,21 +4,12 @@ import {Number} from 'effect'
 
 import {clamp, ease, larger, lerp, smooth} from './math.ts'
 import {noise} from './survey.ts'
+import type {Soil} from './survey.ts'
 
 // Land rises this much between two falls, and the river this much at each.
 export const TREAD = 27
 export const HEAD = 10.2
 export const EATEN = 9
-
-type Spot = {
-	readonly continent: number
-	// How steeply the land rises here, for each metre.
-	readonly grade: number
-	readonly grit: number
-	readonly valley: number
-	readonly x: number
-	readonly z: number
-}
 
 // Metres uphill from the nearest step, and how many steps lie below.
 export function stepAt(continent: number, valley: number, grade: number) {
@@ -47,7 +38,11 @@ function cliff(metres: number, high: number) {
 }
 
 // The bare shelves, before the river cuts its own bed.
-export function shelfAt(spot: Spot, seed: number) {
+export function shelfAt(
+	// How steeply the land rises here, for each metre.
+	spot: Soil & {readonly grade: number; readonly valley: number},
+	seed: number
+) {
 	const far = smooth(spot.valley, 5, 13)
 	const ragged = far * (noise(spot.x, spot.z, 21, seed + 71) * 5.5 + noise(spot.x, spot.z, 7.3, seed + 72) * 2.2)
 	const step = stepAt(spot.continent, spot.valley, spot.grade)

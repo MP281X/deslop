@@ -1,7 +1,7 @@
 // A building is cut from its section: storeys, stairs and the ways through first, then the walls that leave them open.
 import {Array, Number, Option, Predicate, Schema} from 'effect'
 
-import type {Block, Mason, PartName} from './mason.ts'
+import type {Block, Mark, Mason, PartName} from './mason.ts'
 import {Facing} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {furnish, partition} from './rooms.ts'
@@ -63,6 +63,8 @@ export type House = {
 	readonly y: number
 }
 
+// Whether a wall of one storey stands free.
+export type Exposed = (facing: Facing, storey: number) => boolean
 type Side = {
 	readonly bays: number
 	readonly facing: Facing
@@ -86,15 +88,14 @@ function sides(home: House) {
 	] satisfies readonly [Side, Side, Side, Side]
 }
 
+// Between two of its corners.
+function plot(a: Mark, b: Mark) {
+	return {u0: smaller(a.u, b.u), u1: larger(a.u, b.u), v0: smaller(a.v, b.v), v1: larger(a.v, b.v)} satisfies Rect
+}
 type Stretch = {readonly from: number; readonly high: number; readonly low: number; readonly to: number}
 function span(side: Side, stretch: Stretch) {
-	const a = side.place(stretch.from, 0)
-	const b = side.place(stretch.to, WALL)
 	return {
-		u0: smaller(a.u, b.u),
-		u1: larger(a.u, b.u),
-		v0: smaller(a.v, b.v),
-		v1: larger(a.v, b.v),
+		...plot(side.place(stretch.from, 0), side.place(stretch.to, WALL)),
 		y0: stretch.low,
 		y1: stretch.high
 	} satisfies Block
@@ -141,7 +142,7 @@ function wall(m: Mason, side: Side, y: number, bay: (k: number) => PartName) {
 	}
 }
 
-type Look = {readonly exposed: (facing: Facing, storey: number) => boolean; readonly loft: number}
+type Look = {readonly exposed: Exposed; readonly loft: number}
 
 function handAt(home: House, storey: number) {
 	return (home.side + storey) % 2
@@ -258,17 +259,11 @@ function pitched(m: Mason, home: House, y: number) {
 	const high = run * (m.style === 'comb' ? 1.3 : 0.92)
 	slopes(m, home, y, {along, high, length, run})
 	const ends = m.pick(GABLES[home.top])
-	for (const end of [0, 1]) {
-		const s = end === 0 ? WALL / 2 : length - WALL / 2
-		const lengthways = end === 0 ? Facing.Back : Facing.On
-		const crossways = end === 0 ? Facing.Down : Facing.Up
-		m.put(
-			ends,
-			{...(along ? {u: home.u + s, v: home.v + run} : {u: home.u + run, v: home.v + s}), y},
-			along ? lengthways : crossways,
-			[2 * run, high, WALL]
-		)
-	}
+	Array.forEach(along ? [Facing.Back, Facing.On] : [Facing.Down, Facing.Up], (facing, end) => {
+		const s = WALL / 2 + end * (length - WALL)
+		const at = along ? {u: home.u + s, v: home.v + run} : {u: home.u + run, v: home.v + s}
+		m.put(ends, {...at, y}, facing, [2 * run, high, WALL])
+	})
 	forRange(0, 4, k => {
 		const inset = (run * (k + 0.5)) / 4
 		const low = y + (high * k) / 4
@@ -327,9 +322,7 @@ function roof(m: Mason, home: House, y: number, cover: Cover) {
 
 function before(side: Side, bay: number) {
 	const middle = ((bay + 0.5) * side.length) / side.bays
-	const a = side.place(middle - 1.15, WALL)
-	const b = side.place(middle + 1.15, WALL + 1.7)
-	return {u0: smaller(a.u, b.u), u1: larger(a.u, b.u), v0: smaller(a.v, b.v), v1: larger(a.v, b.v)} satisfies Rect
+	return plot(side.place(middle - 1.15, WALL), side.place(middle + 1.15, WALL + 1.7))
 }
 
 // Before every opening the floor stays clear.
@@ -344,7 +337,7 @@ function thresholds(home: House, storey: number) {
 type Level = {readonly climbs: boolean; readonly storey: number}
 type Stairwell = {readonly hand: number; readonly landing: boolean; readonly storey: number}
 // What the four walls of the lived-in part can take.
-function wallsOf(at: Stairwell, exposed: Look['exposed']) {
+function wallsOf(at: Stairwell, exposed: Exposed) {
 	function walled(facing: Facing) {
 		return exposed(facing, at.storey) ? 'windows' : 'bare'
 	}
@@ -357,7 +350,7 @@ function wallsOf(at: Stairwell, exposed: Look['exposed']) {
 }
 
 // Stairs and a lane beside them take one hand; what is left across from them is lived in.
-function lived(home: House, level: Level, exposed: Look['exposed']) {
+function lived(home: House, level: Level, exposed: Exposed) {
 	const hand = handAt(home, level.storey === 0 ? level.storey : Number.decrement(level.storey))
 	const landing = level.climbs && level.storey > 0
 	const taken = STAIR + (landing ? 0 : LANE)
@@ -378,7 +371,7 @@ function lived(home: House, level: Level, exposed: Look['exposed']) {
 }
 
 // One room, or two where it is wide.
-function rooms(m: Mason, home: House, level: Level, exposed: Look['exposed']) {
+function rooms(m: Mason, home: House, level: Level, exposed: Exposed) {
 	const part = lived(home, level, exposed)
 	const use = level.storey === 0 ? home.trade : m.pick(ABOVE)
 	if (part.landing || part.whole.u1 - part.whole.u0 < 3 || home.trade === 'mill') {
@@ -453,7 +446,7 @@ function dress(m: Mason, home: House, top: number) {
 	})
 }
 
-export function raise(m: Mason, home: House, exposed: Look['exposed'], openTop: (facing: Facing) => boolean) {
+export function raise(m: Mason, home: House, exposed: Exposed, openTop: (facing: Facing) => boolean) {
 	const walls = sides(home)
 	const loft = home.trade === 'mill' || home.top === 'crown' ? 9 : larger(1, Number.decrement(home.storeys))
 	const wells = Array.empty<Well>()

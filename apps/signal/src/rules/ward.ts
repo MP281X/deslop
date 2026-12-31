@@ -49,7 +49,7 @@ export type WardOptions = {
 	readonly uphill: {readonly x: number; readonly z: number}
 	readonly y: number
 }
-type Front = {readonly u: number; readonly width: number}
+export type Front = {readonly u: number; readonly width: number}
 type Lot = Front & {readonly kind: typeof Use.Type}
 
 export function rowAt(k: number) {
@@ -114,7 +114,7 @@ function design(m: Mason, options: Ground, lot: Front, taste: Taste) {
 	return {
 		depth: DEPTH - setback,
 		// The street door never opens against the foot of the stairs.
-		door: Math.floor(m.roll(0, Number.decrement(bays))) + (side === 0 ? 1 : 0),
+		door: Number.increment(Math.floor(m.roll(0, Number.decrement(bays)))) - side,
 		exit: exitOf(options, {flat}),
 		side,
 		storeys: taste.landmark ? 5 : tall,
@@ -450,10 +450,10 @@ export function* ward(options: WardOptions) {
 }
 
 // Where a ward stands and how the land lies under it. Its houses are only built when somebody comes near.
-type Plot = Front & {readonly landmark: boolean; readonly v: number}
+export type Lodge = Front & {readonly landmark: boolean; readonly v: number}
 // Houses that stand alone on level ground, all seen at once: no two under the same roof or, where the country knows too
 // few roofs, of the same height.
-export function hamlet(m: Mason, y: number, plots: readonly Plot[]) {
+export function hamlet(m: Mason, y: number, plots: readonly Lodge[]) {
 	const ground = {rise: 0, style: m.style, y} as const
 	const built = Array.empty<House>()
 	const houses = Array.map(plots, plot => {

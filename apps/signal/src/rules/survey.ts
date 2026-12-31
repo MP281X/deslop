@@ -15,7 +15,7 @@ export const DISTRICT = 4 * FIELD
 export const REALM = 640
 
 // One fall at most in every such square of the open country.
-export const REACH = 3 * FIELD
+export const STRETCH = 3 * FIELD
 export const AXES = [
 	[-1, 0],
 	[1, 0],
@@ -55,6 +55,9 @@ export function noise(x: number, z: number, scale: number, key: number) {
 		) * 2
 	)
 }
+
+// What the kinds of country shape their ground from: how high the land lies there, and how rough.
+export type Soil = {readonly continent: number; readonly grit: number; readonly x: number; readonly z: number}
 
 // Keep the coarse drainage survey separate from the rock detail. A fall
 // needs a real channel, high ground on both banks and a downhill run.

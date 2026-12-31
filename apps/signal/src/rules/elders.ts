@@ -9,7 +9,8 @@ import type {Solid} from './solid.ts'
 import {makeBox} from './solid.ts'
 import {FIELD, scatter} from './survey.ts'
 import {distanceToRoad} from './watershed.ts'
-import type {Leg, Watershed} from './watershed.ts'
+import type {Watershed} from './watershed.ts'
+import type {Plot} from './wilds.ts'
 
 // How many fields of the wood have their tree over the road, where one runs through.
 const ASTRIDE = 0.55
@@ -47,9 +48,7 @@ export type Elder = {
 	readonly z: number
 }
 
-type Cell = {readonly i: number; readonly j: number; readonly roads: readonly Leg[]}
-
-export function elderOf(land: Watershed, cell: Cell, isFree: (x: number, z: number) => boolean): Option.Option<Elder> {
+export function elderOf(land: Watershed, cell: Plot, isFree: (x: number, z: number) => boolean): Option.Option<Elder> {
 	// Astride a road that runs straight there, its widest arch turned to those who come along it.
 	const astride = pipe(
 		scatter(cell.i, cell.j, land.seed + 500) < ASTRIDE ? cell.roads : [],

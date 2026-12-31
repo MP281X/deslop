@@ -2,7 +2,7 @@
 import {Array, Function, Number, Option, Predicate, Record, Schema} from 'effect'
 
 import type {Bank} from './bank.ts'
-import {survey} from './country.ts'
+import {overhear} from './country.ts'
 import {PHRASES} from './cue.ts'
 import type {Phrase} from './cue.ts'
 import {direction, distance} from './ear.ts'
@@ -33,7 +33,7 @@ export class Landscape {
 	private next = 0
 	private readonly out: Out
 	private readonly random = prng(8723)
-	private scene = Option.none<ReturnType<typeof survey>>()
+	private scene = Option.none<ReturnType<typeof overhear>>()
 	private readonly score: Score
 	private surveyAt = 0
 	private variant = 0
@@ -65,7 +65,7 @@ export class Landscape {
 		})
 	}
 
-	private nature(scene: ReturnType<typeof survey>, now: number) {
+	private nature(scene: ReturnType<typeof overhear>, now: number) {
 		const fall = direction(this.out.ear, scene.cascade, 34)
 		this.hold('cascade', {...fall, gain: fall.gain * 0.32 * (this.calm.matches ? 0.52 : 1)})
 		this.hold('rapids', this.near(scene.rapids, 0.23))
@@ -121,7 +121,7 @@ export class Landscape {
 		if (Predicate.isUndefined(me)) return
 		const known = Option.filter(this.scene, () => now < this.surveyAt)
 		if (Option.isNone(known)) this.surveyAt = now + 0.25
-		const scene = Option.getOrElse(known, () => survey(me.body.land, me.at))
+		const scene = Option.getOrElse(known, () => overhear(me.body.land, me.at))
 		this.scene = Option.some(scene)
 		this.stone = scene.stone
 		this.nature(scene, now)

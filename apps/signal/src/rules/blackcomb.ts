@@ -6,6 +6,7 @@ import {climateAt} from './climate.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp, f32, f64, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {FIELD, noise, REALM, scatter, survey} from './survey.ts'
+import type {Soil} from './survey.ts'
 
 const NOTCH = 84
 // tan(33°): what a snow slope is cut back to wherever feet must go.
@@ -35,7 +36,9 @@ const SPAN = 132
 const REACH = CORE / 2 + BAND + 25.6
 const N = Number.increment(Math.floor((2 * REACH) / CELL))
 const SIZE = N * N
-const STEPS = [1, -1, N, -N, Number.increment(N), Number.decrement(N), 1 - N, -1 - N]
+const STEPS = Float64Array.of(1, -1, N, -N, Number.increment(N), Number.decrement(N), 1 - N, -1 - N)
+// Straight on and across a corner.
+const NEARNESS = Float64Array.from(EIGHT, n => (n < 4 ? 1 : Math.SQRT1_2))
 const SHARES = new Float64Array(8)
 // What one window is worked out in. Nothing here outlives the call that fills it.
 const AXIS = new Float64Array(SIZE)
@@ -161,15 +164,20 @@ export function liftAt(x: number, z: number, seed: number) {
 	return lifted(here.axis, gx, gz, here.continent)
 }
 
+// The first and the last cell of every row.
+function isBrink(k: number) {
+	const a = k % N
+	return a === 0 || a === Number.decrement(N)
+}
+
 // Water leaves a cell for all its lower neighbours, most of it down the steepest.
 function pour(k: number) {
-	const a = k % N
-	if (a === 0 || a === Number.decrement(N) || k < N || k >= SIZE - N) return
+	if (isBrink(k) || k < N || k >= SIZE - N) return
 	const here = f64(LAND, k)
 	POUR.deepest = 0
 	POUR.shares = 0
 	for (const n of EIGHT) {
-		const grade = (here - f64(LAND, k + (STEPS[n] ?? 0))) * (n < 4 ? 1 : Math.SQRT1_2)
+		const grade = (here - f64(LAND, k + f64(STEPS, n))) * f64(NEARNESS, n)
 		const part = grade > 0 ? grade * grade * grade : 0
 		SHARES[n] = part
 		POUR.shares += part
@@ -180,7 +188,7 @@ function pour(k: number) {
 	const flow = f64(AREA, k) / POUR.shares
 	for (const n of EIGHT) {
 		const part = f64(SHARES, n)
-		const to = k + (STEPS[n] ?? 0)
+		const to = k + f64(STEPS, n)
 		if (part > 0) AREA[to] = f64(AREA, to) + flow * part
 	}
 }
@@ -215,20 +223,18 @@ function rain() {
 // Banks steeper than their stuff can stand slide into the gully below them.
 function slide() {
 	forRange(N, SIZE - N, k => {
-		const a = k % N
-		if (a === 0 || a === Number.decrement(N)) return
+		if (isBrink(k)) return
 		const steep = f64(STEEPEST, k) * CELL
 		MOST.h = Infinity
 		for (const n of EIGHT) {
-			MOST.h = smaller(MOST.h, f64(LAND, k + (STEPS[n] ?? 0)) + steep * (n < 4 ? 1 : Math.SQRT2))
+			MOST.h = smaller(MOST.h, f64(LAND, k + f64(STEPS, n)) + steep * (n < 4 ? 1 : Math.SQRT2))
 		}
 		if (f64(LAND, k) > MOST.h) LAND[k] = lerp(f64(LAND, k), MOST.h, 0.8)
 	})
 }
 
 function rest(k: number, sign: number) {
-	const a = k % N
-	if (a === 0 || a === Number.decrement(N)) return
+	if (isBrink(k)) return
 	const steep = f64(STEEPEST, k) * CELL
 	LAND[k] = smaller(
 		f64(LAND, k),
@@ -403,19 +409,12 @@ function wornAt(x: number, z: number, seed: number) {
 	return WORN
 }
 // ---- The land itself ------------------------------------------------------------------------------------------------
-export type Spot = {
-	readonly comb: number
-	readonly continent: number
-	readonly grit: number
-	readonly x: number
-	readonly z: number
-}
 // Up slowly, down at once: every tooth leans the same way.
 function tooth(at: number) {
 	const t = at - Math.floor(at)
 	return t < 0.8 ? t * 1.25 : (1 - t) * 5
 }
-export function combAt(at: Spot, seed: number) {
+export function combAt(at: Soil & {readonly comb: number}, seed: number) {
 	if (at.comb <= 0) return NONE
 	const wear = wornAt(at.x, at.z, seed)
 	SPOT.find(at.x, at.z, seed)
@@ -504,6 +503,21 @@ function within(value: number, room: number) {
 	return clamp(value, low + room, low + FIELD - room)
 }
 
+// How good a bowl there would be, if it lies within its realm and off the start, its wall is high enough and its floor
+// climbs all the way to it.
+function merit(at: Heading, here: Lie, realm: Heading & {readonly seed: number}) {
+	const seed: number = realm.seed
+	const x = at.x - realm.x * REALM
+	const z = at.z - realm.z * REALM
+	const isRoomy = smaller(x, z) >= FAR && larger(x, z) <= REALM - FAR && larger(Math.abs(at.x), Math.abs(at.z)) >= 170
+	const wind = windOf(seed)
+	const crest = here.high * liftAt(at.x - wind.x * BEHIND, at.z - wind.z * BEHIND, seed)
+	const lift = liftAt(at.x, at.z, seed)
+	return Option.liftPredicate(
+		crest + 0.2 * here.saddle + 8 * lift,
+		() => isRoomy && crest >= 24 && lift >= 0.62 && liftAt(at.x + wind.x * 18, at.z + wind.z * 18, seed) >= 0.4
+	)
+}
 export function surveyCirques(i: number, j: number, seed: number) {
 	const here = new Lie()
 	const wind = windOf(seed)
@@ -520,14 +534,10 @@ export function surveyCirques(i: number, j: number, seed: number) {
 				at.z += (BEHIND - here.behind) * wind.z
 				here.find(at.x, at.z, seed)
 			})
-			const x = at.x - i * REALM
-			const z = at.z - j * REALM
-			if (smaller(x, z) < FAR || larger(x, z) > REALM - FAR || larger(Math.abs(at.x), Math.abs(at.z)) < 170) return []
 			if (Math.abs(here.behind - BEHIND) > 1.5 || here.saddle < 28) return []
-			const crest = here.high * liftAt(at.x - wind.x * BEHIND, at.z - wind.z * BEHIND, seed)
-			const lift = liftAt(at.x, at.z, seed)
-			if (crest < 24 || lift < 0.62 || liftAt(at.x + wind.x * 18, at.z + wind.z * 18, seed) < 0.4) return []
-			return [{down: wind, merit: crest + 0.2 * here.saddle + 8 * lift, ...at}]
+			return Option.toArray(
+				Option.map(merit(at, here, {seed, x: i, z: j}), worth => ({down: wind, merit: worth, ...at}))
+			)
 		}),
 		Array.sortWith(seat => -seat.merit, Number.Order)
 	)

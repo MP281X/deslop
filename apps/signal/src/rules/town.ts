@@ -22,7 +22,7 @@ export type Town = {
 	readonly places: readonly (readonly Site[])[]
 	readonly wards: readonly Site[]
 }
-type Bare = {
+export type Bare = {
 	// The bowl of this realm: nobody settles there.
 	readonly bowl: Option.Option<Cirque>
 	readonly read: (x: number, z: number) => {readonly bed: number; readonly fall: number; readonly water: number}
