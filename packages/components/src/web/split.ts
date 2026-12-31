@@ -22,8 +22,14 @@ export function rowOf(opened: HTMLElement) {
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 	// Folded while its row held the focus, it takes that over as the list goes under it.
 	function hold() {
-		if (getComputedStyle(node).position !== 'absolute' || node.contains(document.activeElement)) return
-		if (document.activeElement === document.body || node.parentElement?.contains(document.activeElement) === true) {
+		if (getComputedStyle(node).position !== 'absolute') {
+			if (node.matches(':focus')) {
+				node.parentElement?.querySelector<HTMLElement>(rowOf(node))?.focus({preventScroll: true})
+			}
+		} else if (
+			!node.contains(document.activeElement) &&
+			(document.activeElement === document.body || node.parentElement?.contains(document.activeElement) === true)
+		) {
 			node.focus({preventScroll: true})
 		}
 	}

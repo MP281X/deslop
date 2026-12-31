@@ -43,7 +43,7 @@ import {Avatar, Mark} from './status.ts'
 import {appMarkOf, failureAlert} from '#src/shared/components.ts'
 import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
 import {Profile} from '#src/shared/model.ts'
-import type {Press, Selection} from '#src/shared/model.ts'
+import type {Press} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {
@@ -241,20 +241,16 @@ function pressAct<M>(button: ReturnType<typeof Button<M>>, act: TileAct, tile: T
 		.key(act.id)
 }
 
+type WallView = {
+	readonly app: string
+	// Whether what is shown was opened, or is only the first of the list.
+	readonly chosen: boolean
+	readonly screen: WallScreenOptions
+	readonly wall: Wall
+}
+
 // The rows of a list, each a link to its tile opened.
-function links<M>(
-	h: Html.H<M>,
-	tiles: readonly Tile[],
-	options: {
-		readonly app: string
-		// Whether what is shown was opened, or is only the first of the list.
-		readonly chosen: boolean
-		readonly open: Selection['select']
-		readonly screen: WallScreenOptions
-		readonly shown: Option.Option<Tile>
-		readonly wall: Wall
-	}
-) {
+function links<M>(h: Html.H<M>, tiles: readonly Tile[], options: WallView, shown: Option.Option<Tile>) {
 	const days = Option.match(options.wall.squares, {
 		onNone: Function.constant(0),
 		onSome: squares => Squares.days(squares)
@@ -274,12 +270,12 @@ function links<M>(
 		})
 		// Its buttons lie on the row, as a link holds none.
 		return [
-			options
-				.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.screen.range))), ROW_OPEN, tile.id)
+			options.screen.selection
+				.select(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.screen.range))), ROW_OPEN, tile.id)
 				.key(tile.id)
 				.class('ui-row')
 				.attrs({
-					'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
+					'aria-current': options.chosen && Option.contains(shown, tile) ? 'true' : undefined,
 					'aria-label': row.label,
 					'data-apart': pipe(
 						Array.get(tiles, Number.decrement(at)),
@@ -291,7 +287,7 @@ function links<M>(
 					'data-dimmed': tile.dimmed ? '' : undefined,
 					'data-past': Option.isSome(tile.past) ? '' : undefined,
 					'data-row-link': '',
-					'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined,
+					'data-shown': !options.chosen && Option.contains(shown, tile) ? '' : undefined,
 					'data-wide': firstWide ? '' : undefined
 				})
 				.style({
@@ -535,17 +531,8 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 }
 
 // A tile opened beside the list, or over it on a phone. One that holds others opens into a list of them, and each of those leads back to it.
-function openedTile<M>(
-	h: Html.H<M>,
-	tile: Tile,
-	options: {
-		readonly app: string
-		readonly chosen: boolean
-		readonly held: readonly Tile[]
-		readonly screen: WallScreenOptions
-		readonly wall: Wall
-	}
-) {
+function openedTile<M>(h: Html.H<M>, tile: Tile, options: WallView) {
+	const held = Wall.held(options.wall, tile.id)
 	const section = Opened(h, {
 		chosen: options.chosen,
 		href: addressOf(Option.some(tile.id), options.screen.range),
@@ -584,21 +571,8 @@ function openedTile<M>(
 				),
 				...Option.toArray(Option.map(tile.cause, cause => h.small.children(cause)))
 			),
-		...(Array.isReadonlyArrayNonEmpty(options.held)
-			? [
-					h.div
-						.class('ui-opened-held ui-rows')
-						.children(
-							...links(h, options.held, {
-								app: options.app,
-								chosen: false,
-								open: options.screen.selection.select,
-								screen: options.screen,
-								shown: Option.none(),
-								wall: options.wall
-							})
-						)
-				]
+		...(Array.isReadonlyArrayNonEmpty(held)
+			? [h.div.class('ui-opened-held ui-rows').children(...links(h, held, options, Option.none()))]
 			: openedParts(h, tile, options.screen))
 	)
 }
@@ -718,33 +692,17 @@ export function WallPage(h: WebHost, options: WallPageOptions): View.Content<nev
 				list: {
 					content: () =>
 						Option.getOrUndefined(
-							Option.map(screen.wall, wall =>
-								// What needs a look first, beside the one that is open, or the first while none is. On a phone the list fills the page and the open one lies over it.
-								Split(h, {
+							Option.map(screen.wall, wall => {
+								const tiles = Wall.drawn(wall, screen.opened)
+								const view = {app: options.app, chosen: Option.isSome(chosen), screen, wall}
+								return Split(h, {
 									key: Option.some(options.app),
 									label: options.name,
 									leave: Option.map(chosen, found => leaveOf(found.tile, screen)),
-									opened: Option.getOrUndefined(
-										Option.map(shown, found =>
-											openedTile(h, found.tile, {
-												app: options.app,
-												chosen: Option.isSome(chosen),
-												held: Wall.held(wall, found.tile.id),
-												screen,
-												wall
-											})
-										)
-									),
-									rows: links(h, Wall.drawn(wall, screen.opened), {
-										app: options.app,
-										chosen: Option.isSome(chosen),
-										open: screen.selection.select,
-										screen,
-										shown: Option.map(shown, Struct.get('on')),
-										wall
-									})
-								}).onMount(compare(Wall.drawn(wall, screen.opened)))
-							)
+									opened: Option.getOrUndefined(Option.map(shown, found => openedTile(h, found.tile, view))),
+									rows: links(h, tiles, view, Option.map(shown, Struct.get('on')))
+								}).onMount(compare(tiles))
+							})
 						),
 					// How far back the page looks.
 					filters: Option.getOrUndefined(
