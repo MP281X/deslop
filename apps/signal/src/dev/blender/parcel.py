@@ -31,6 +31,7 @@ class Part:
         self.tints = []
         self.normals = {}
         self.sways = {}
+        self.weld = {}
         self.tags = {}
         self.norm_scale = None
         self.ao_distance = 0.85
@@ -229,6 +230,12 @@ def pack_part(part, obj, ao_values):
             tag = part.tags.get(v.index, 0)
             if tag in (11, 12):
                 remap.append(v.index)
+                continue
+            # A taper may instead nominate a vertex along its own branch.
+            if v.index in part.weld:
+                target = part.weld[v.index]
+                assert part.tags.get(target, 0) == tag
+                remap.append(target)
                 continue
             key = (tag, *(round(t / step) for t in v.co))
             remap.append(cells.setdefault(key, v.index))

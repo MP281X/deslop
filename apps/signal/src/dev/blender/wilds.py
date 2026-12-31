@@ -1,11 +1,13 @@
 """Signal: Splitwater fragments, the Black Comb and the Rootvault.
-Nominal metres in begin(), Y up, bottom centre, +Z front. The giant pairs
+Nominal metres in begin() or pair(), Y up, bottom centre, +Z front. Giant pairs
 share one transform each. Both leave x = [-1.25, 1.25] through all Z
 clear to 3 m. Root arch: [-2, 2] clear to 3 m; flat landing at 4.6
 over X [-1.03, .92], Z [-.85, .85]. Steps rise by .17 towards -Z.
 Through openings (width x height): gate 3 x 4.2, cloisters 2 x 3.2,
 comb_door 1.7 x 2.6, comb_window .9 x 1.4 from 1.03. Stump ring
 centre (0, 8.2, 1.66). Bent pine uses the same transform for both runs.
+The elders keep the original 16 x 34 x 16 transform; their boughs and
+crowns overhang it. See rootvault.py for body boxes in these metres.
 
 Packed bounds in 1/1024 of the nominal W x H x D, before wind:
 X and Z [-512,512], Y [0,1024], except the endpoints listed below.
@@ -23,12 +25,12 @@ comb_gable      8.4 x 6.2 x .6    braced timber       Zmax 811
 shelter         5.6 x 3.6 x 4.4   avalanche wedge
 mast            1.4 x 11 x 1.4    torn signal flag    Ymax 1021
 cistern         4.2 x 5 x 4.2     iron-bound tank
-bent_pine_wood  4 x 9 x 4         trunk and sprays    X[-434,410] Ymax 1017 Z[-263,254]
-bent_pine_leaf  4 x 9 x 4         pine foliage        X[-431,451] Y[292,1023] Z[-292,344]
-giant           16 x 34 x 16      left lean           X[-493,493] Ymax 935 Z[-461,444]
-giant_crown     16 x 34 x 16      left foliage        X[-476,486] Y[581,988] Z[-475,491]
-giant_b         16 x 34 x 16      right lean          X[-493,495] Ymax 965 Z[-461,439]
-giant_b_crown   16 x 34 x 16      right foliage       X[-477,435] Y[570,1019] Z[-474,484]
+bent_pine_wood  4 x 9 x 4         bowed, broken tip   X[-498,304] Ymax 1014 Z[-354,322]
+bent_pine_leaf  4 x 9 x 4         flagged plates      X[-195,495] Y[192,898] Z[-434,381]
+giant           16 x 34 x 16      oak-cedar           X[-916,880] Ymax 948 Z[-831,849]
+giant_crown     16 x 34 x 16      19 clouds, moss     X[-1043,1109] Y[342,1007] Z[-980,961]
+giant_b         16 x 34 x 16      fork and arch       X[-877,917] Ymax 1055 Z[-786,744]
+giant_b_crown   16 x 34 x 16      20 clouds, moss     X[-1031,1120] Y[437,1117] Z[-1003,946]
 root_arch       9 x 4.6 x 2.4     root crossing       Z[-495,508]
 root_step       3 x 1.7 x 3.2     ten risers
 cloister        2.8 x 4.2 x .7    open bay            Zmax 760
@@ -49,8 +51,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mathutils import Vector
 from architecture import _poly, plain_box, add_ivy_strand
-from crowns import crown_mesh
 from parcel import Part, pack
+from rootvault import bent_pine, elder
 
 parts = []
 rng = Random(9307)
@@ -107,14 +109,6 @@ def limb(path, n=7, tag=6):
         for i in range(start, start + n + 1):
             x, b, _ = p.verts[i]
             p.verts[i] = (x, b, 0)
-
-
-def leaves(x, y, z, w, h, d, n=6):
-    points, normals, faces = crown_mesh(Vector((x, y, z)), Vector((w, h, d)), rng.random() * tau, n)
-    start = len(p.verts)
-    for v, normal in zip(points, normals):
-        p.add_vert(v, 4, 0.5, 0.5, normal=normal, sway=0.34, tint=0.71 + 0.21 * normal.y, tag=9)
-    p.faces.extend(tuple(start + i for i in face) for face in faces)
 
 
 def arcade(gate=False):
@@ -342,139 +336,11 @@ for y in (1.19, 3.68):
 for i in range(6):
     a = tau * i / 6
     box(6, 1.78 * sin(a), 2.29, 1.78 * cos(a), 0.21, 3.32, 0.37, yaw=a)
-begin('bent_pine_wood', 4, 9, 4, 0.16)
-spine = [
-    (-1.41, 0, 0, 0.32),
-    (-1.22, 2.52, 0.23, 0.23),
-    (0.22, 4.84, 0, 0.19),
-    (0.35, 6.12, -0.15, 0.135),
-    (1.28, 8.12, 0.08, 0.08),
-    (1.34, 8.94, 0.11, 0.027),
-]
-limb(spine)
-sprays = []
-for i in range(16):
-    t = i / 16
-    y = 2.94 + 5.69 * t
-    a, b = next((a, b) for a, b in zip(spine, spine[1:]) if b[1] >= y)
-    base = Vector(a[:3]).lerp(Vector(b[:3]), (y - a[1]) / (b[1] - a[1]))
-    end = base + Vector((cos(i * 2.39), -0.33, sin(i * 2.39))) * (1.26 - t)
-    end.x = max(-1.61, min(1.59, end.x + 0.24))
-    limb([(*base, 0.083), (*end, 0.031)], 5)
-    if i % 5:
-        sprays.append((end.lerp(base, 0.28), t))
-    twig = end.lerp(base, 0.46)
-    limb([(*twig, 0.044), (*(twig + Vector((0.21, 0.36, 0.19))), 0.01)], 4)
-begin('bent_pine_leaf', 4, 9, 4, 0.18, True)
-for v, t in sprays:
-    leaves(*v, 0.64 - 0.38 * t, 0.29, 0.61 - 0.3 * t, 5)
-    leaves(v.x + 0.13, v.y + 0.23, v.z, 0.45 - 0.21 * t, 0.38, 0.42 - 0.23 * t, 5)
-    leaves(v.x + 0.08, v.y - 0.16, v.z + 0.18, 0.41 - 0.17 * t, 0.28, 0.44 - 0.2 * t, 4)
-leaves(1.34, 8.42, 0.08, 0.33, 0.51, 0.36)
 
+parts.extend(bent_pine())
+parts.extend(elder(False))
+parts.extend(elder(True))
 
-def giant(second):
-    name = 'giant_b' if second else 'giant'
-    begin(name, 16, 34, 16, 0.47)
-    p.ao_distance = 2.6
-    # Buttresses twist apart above the walk. Offsets break radial symmetry.
-    for s in signs:
-        for i, z in enumerate((-5.7, 0, 5.4)):
-            x = s * (rng.uniform(3.57, 5.16) if i != 1 else 6.34)
-            offset = rng.uniform(-0.72, 0.72)
-            toe = Vector((x, 0, z))
-            knee = Vector((x * 0.92, 1.65, z * 0.81 + offset))
-            fork = Vector((s * (3.46 + 0.33 * second), 3.94, z * 0.67))
-            hip = Vector((s * 1.59, 5.48, z * 0.43 + offset))
-            limb([(*toe, 1.38), (*knee, 0.84), (*fork, 1.07), (*hip, 1.29), (0, 7.69, 0, 1.35)], 10)
-            side = Vector((s * 0.42, 0, 0.66 if z >= 0 else -0.66))
-            limb(
-                [
-                    (*(toe + side * 1.66), 0.51),
-                    (*(knee + side), 0.44),
-                    (*(fork + side), 0.54),
-                    (*(hip + side * 1.4), 0.37),
-                    (0, 8.26, 0, 0.18),
-                ],
-                7,
-                7,
-            )
-            limb(
-                [
-                    (s * min(7.46, abs(x) + 1.85), 0, z * 0.8, 0.43),
-                    (*(toe + side * 0.4 + Vector((0, 0.7, 0))), 0.67),
-                    (*knee, 0.41),
-                    (*fork, 0.13),
-                ],
-                6,
-            )
-    spine = (
-        [
-            (0, 5.18, 0, 1.95),
-            (0.65, 8.7, 0, 1.78),
-            (2.56, 13.4, -1, 1.62),
-            (2, 18, -1, 1.32),
-            (-1, 23, 1, 1.19),
-            (-3, 27, 2, 0.82),
-            (-2, 32, 1, 0.2),
-        ]
-        if second
-        else [
-            (0, 5.38, 0, 2.18),
-            (-1, 9.3, 0.52, 1.87),
-            (-3, 17, 0.4, 1.6),
-            (-1.6, 20.5, 0, 1.45),
-            (2.4, 26, -1, 1.22),
-            (3, 31, -1, 0.3),
-        ]
-    )
-    limb(spine, 17)
-    for i in range(9):
-        a = i * tau / 9
-        ridge = []
-        for j, (x, y, z, r) in enumerate(spine[:-1]):
-            theta = a + 0.31 * sin(j * 1.39 + i) + j * 0.24
-            ridge.append(
-                (x + r * 0.94 * cos(theta), y, z + r * 0.94 * sin(theta), r * (0.09 if j == 0 else 0.2))
-            )
-        limb(ridge, 6, 6 if i % 3 else 7)
-    tips = [spine[-1][:3]]
-    for i in range(7):
-        a = i * 2.38 + second * 2.14
-        x, y, z, r = spine[2 + i % 3]
-        end = (5 * cos(a), 21 + 1.47 * i, 5 * sin(a))
-        mid = ((x + end[0]) * 0.5, y + 1.45, (z + end[2]) * 0.5)
-        limb([(x, y, z, r * 0.71), (*mid, 0.73), (end[0], end[1] - 1, end[2], 0.54), (*end, 0.26)], 9)
-        tips.append(end)
-        shoot = (end[0] - 0.8 * sin(a), end[1] - 1, end[2] + 1.5 * cos(a))
-        limb([(*mid, 0.34), (*shoot, 0.19), (shoot[0] + 0.72, shoot[1] + 1.51, shoot[2] - 0.52, 0.044)], 6)
-        for j in range(2):
-            u, v = mid[0] + j * 0.38, mid[2] + j * 0.27
-            limb(
-                [
-                    (mid[0], mid[1], mid[2], 0.109),
-                    (u, mid[1] - 1, v, 0.069),
-                    (u + 0.23, mid[1] - rng.uniform(1.7, 5.1), v + 0.13, 0.018),
-                ],
-                4,
-            )
-    begin(name + '_crown', 16, 34, 16, 0.58, True)
-    fringe = Random(819 if second else 231)
-    for x, y, z in tips:
-        leaves(x, y, z, 2.43, 1.63, 2.34, 9)
-        for i in range(4):
-            a = i * 1.57 + rng.random()
-            leaves(
-                x * 0.89 + 1.74 * cos(a), y + rng.uniform(-1.22, 1), z * 0.89 + 1.74 * sin(a), 1.4, 0.85, 1.26
-            )
-        for i in range(5):
-            a = i * tau / 5 + fringe.random()
-            u, v = x * 0.82 + 2.49 * cos(a), z * 0.82 + 2.44 * sin(a)
-            leaves(u, y + fringe.uniform(-1.48, 1.23), v, 1.05, 0.56, 1.06, 5)
-
-
-giant(False)
-giant(True)
 begin('root_arch', 9, 4.6, 2.4)
 # Worn top, rounded shoulders and a torn undercut. Section order faces +X.
 sections = [
@@ -622,7 +488,11 @@ for x in (-0.18, 0.08, 0.21):
 
 for part in parts:
     w, h, d = part.norm_scale
-    assert len(part.verts) <= 3000, part.name
+    if part.name.startswith('giant'):
+        assert len(part.verts) <= (6000 if part.alpha else 5000), part.name
+        w, h, d = 36, 38, 34
+    else:
+        assert len(part.verts) <= 3000, part.name
     for x, b, y in part.verts:
         assert (
             abs(x) <= w / 2 + 0.0001 and -0.0001 <= y <= h + 0.0001 and -d / 2 - 0.0001 <= -b <= d / 2 + 0.18
