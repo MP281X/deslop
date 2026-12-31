@@ -14,6 +14,15 @@ const TREAD = 0.28
 const ARCADE = {high: 2.9, wide: 2.2}
 const PLAIN: readonly [PartName, ...PartName[]] = ['wall_a', 'wall_a', 'wall_b']
 const LIGHT: readonly [PartName, ...PartName[]] = ['window_a', 'window_a', 'window_b']
+const GABLES: Readonly<Record<Top, readonly [PartName, ...PartName[]]>> = {
+	broken: ['gable_c', 'gable'],
+	crown: ['gable'],
+	flat: ['gable'],
+	gable: ['gable', 'gable_b'],
+	hip: ['gable'],
+	long: ['gable', 'gable_b', 'gable'],
+	ruin: ['gable_c']
+}
 const CROWN = {floor: 0.4, high: 7.5, pier: 1.1}
 // The way left free beside the stairs.
 const LANE = 1.45
@@ -248,12 +257,13 @@ function pitched(m: Mason, home: House, y: number) {
 	const length = along ? home.width : home.depth
 	const high = run * (m.style === 'comb' ? 1.3 : 0.92)
 	slopes(m, home, y, {along, high, length, run})
+	const ends = m.pick(GABLES[home.top])
 	for (const end of [0, 1]) {
 		const s = end === 0 ? WALL / 2 : length - WALL / 2
 		const lengthways = end === 0 ? Facing.Back : Facing.On
 		const crossways = end === 0 ? Facing.Down : Facing.Up
 		m.put(
-			'gable',
+			ends,
 			{...(along ? {u: home.u + s, v: home.v + run} : {u: home.u + run, v: home.v + s}), y},
 			along ? lengthways : crossways,
 			[2 * run, high, WALL]
@@ -418,6 +428,31 @@ function ceiling(m: Mason, home: House, y: number, well: Option.Option<Well>) {
 	Option.map(well, hole => floor(m, home, y, [hole]))
 }
 
+// What stands out over the street: a bay window borne on corbels, or windows let into the roof.
+function dress(m: Mason, home: House, top: number) {
+	const front = sides(home)[0]
+	const width = front.length / front.bays
+	if (home.storeys > 1 && home.top !== 'crown' && m.roll() < 0.45) {
+		const storey = home.storeys > 2 && m.roll() < 0.5 ? 2 : 1
+		const at = (Math.floor(m.roll(0, front.bays)) + 0.5) * width
+		const y = home.y + storey * STOREY
+		if (home.top !== 'ruin' || Number.increment(storey) < home.storeys) {
+			m.put('oriel', {...front.place(at, -0.6), y}, Facing.Down, [smaller(width, BAY), STOREY, 1.3])
+			const a = front.place(at - 1.3, -1.2)
+			const b = front.place(at + 1.3, 0)
+			m.solid({u0: a.u, u1: b.u, v0: a.v, v1: b.v, y0: y + 0.3, y1: y + STOREY}, 'wall')
+		}
+	}
+	if (home.top !== 'long' || m.style === 'comb') return
+	const run = home.depth / 2
+	forRange(0, front.bays, k => {
+		if (m.roll() < 0.4) return
+		const at = {u: home.u + (k + 0.5) * width, v: home.v + run * 0.42, y: top + run * 0.92 * 0.24}
+		m.put('dormer', at, Facing.Down, [1.8, 2, 1.8])
+		m.solid({u0: at.u - 0.8, u1: at.u + 0.8, v0: at.v - 0.8, v1: at.v + 0.8, y0: at.y, y1: at.y + 1.7}, 'roof')
+	})
+}
+
 export function raise(m: Mason, home: House, exposed: Look['exposed'], openTop: (facing: Facing) => boolean) {
 	const walls = sides(home)
 	const loft = home.trade === 'mill' || home.top === 'crown' ? 9 : larger(1, Number.decrement(home.storeys))
@@ -433,4 +468,5 @@ export function raise(m: Mason, home: House, exposed: Look['exposed'], openTop: 
 	const well = Array.get(wells, Number.decrement(home.storeys))
 	ceiling(m, home, top, well)
 	roof(m, home, top, {openTop, well})
+	dress(m, home, top)
 }

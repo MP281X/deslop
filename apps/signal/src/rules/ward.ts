@@ -1,6 +1,6 @@
 // A ward climbs a slope: streets along the contour, one storey apart, and a row of houses standing between each two. A
 // house that opens onto both is a way up; so is every alley.
-import {Array, Function, MutableHashSet, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {Errand} from './errand.ts'
 import {RISE, STOREY, raise} from './house.ts'
@@ -57,7 +57,7 @@ export function rowAt(k: number) {
 function frontages(m: Mason, from: number, to: number) {
 	const left = to - from
 	if (left < 5.6) return []
-	const shares = Array.makeBy(larger(1, Math.floor(left / 7.4)), () => m.roll(0.84, 1.16))
+	const shares = Array.makeBy(larger(1, Math.floor(left / 7.4)), () => m.roll(0.76, 1.28))
 	const all = Number.sumAll(shares)
 	const at = {u: from}
 	return Array.map(shares, share => {
@@ -126,6 +126,14 @@ function design(m: Mason, options: WardOptions, lot: Lot, taste: Taste) {
 // What a passer-by tells two houses apart by.
 export function signature(home: House) {
 	return `${Number.round(home.width / 2.8, 0)}:${home.storeys}:${home.top}:${home.door}:${home.exit}:${home.depth > 9.99 ? 0 : 1}`
+}
+
+// Whether two houses that stand in one view are told apart at a glance: by their roof, and side by side also by height.
+function isUnlike(one: House, other: House) {
+	const beside = one.v - other.v < ROW / 2
+	const joint = beside ? 0.1 : 0
+	if (one.u > other.u + other.width + joint || other.u > one.u + one.width + joint) return true
+	return one.top !== other.top && (!beside || one.storeys !== other.storeys)
 }
 
 // An open square between houses: water in the middle of one, a guardian or a market in another.
@@ -308,10 +316,22 @@ function flank(m: Mason, options: WardOptions) {
 	m.put('parapet', {u: middle, v: rowAt(2) + 3.21, y: options.y + 2 * STOREY}, Facing.Up, [FLANK, 1, 0.42])
 }
 
+// Over the end of the lowest street where the road comes in.
+function gate(m: Mason, options: WardOptions) {
+	const u = m.roll() < 0.5 ? 0 : options.length
+	const v = STREET / 2
+	const y: number = options.y
+	const side = {u0: u - 0.9, u1: u + 0.9}
+	m.put('gate', {u, v, y}, Facing.On, [5.6, 6.8, 1.8])
+	m.solid({...side, v0: v - 2.8, v1: v - 1.5, y0: Number.decrement(y), y1: y + 6.8}, 'rampart')
+	m.solid({...side, v0: v + 1.5, v1: v + 2.8, y0: Number.decrement(y), y1: y + 6.8}, 'rampart')
+	m.solid({...side, v0: v - 1.5, v1: v + 1.5, y0: y + 4.2, y1: y + 6.8}, 'rampart')
+}
+
 export type Ward = ReturnType<typeof ward> extends Generator<unknown, infer A> ? A : never
 type Line = {readonly list: readonly Lot[]; readonly row: number}
 // What stands on each frontage of one row: the plan of a house, or nothing where an open way or square lies.
-function occupy(m: Mason, options: WardOptions, line: Line, seen: MutableHashSet.MutableHashSet<string>) {
+function occupy(m: Mason, options: WardOptions, line: Line, standing: readonly House[]) {
 	const homes = Array.filter(line.list, lot => lot.kind === 'house')
 	// A tower wants a plot no wider than its own lantern can span; it stands in the middle row, where two streets see it.
 	const tower =
@@ -322,10 +342,11 @@ function occupy(m: Mason, options: WardOptions, line: Line, seen: MutableHashSet
 			: Option.none<Lot>()
 	const end = options.river === 0 ? 0 : Number.decrement(homes.length)
 	const mill = options.river !== 'none' && line.row === 0 ? Array.get(homes, end) : Option.none<Lot>()
+	const built = Array.copy(standing)
 	return Array.map(line.list, (lot, i) => {
 		if (lot.kind !== 'house') {
 			between(m, options, lot, line.row)
-			return Option.none()
+			return Option.none<House>()
 		}
 		const taste = {
 			landmark: Option.exists(tower, one => one === lot),
@@ -333,13 +354,17 @@ function occupy(m: Mason, options: WardOptions, line: Line, seen: MutableHashSet
 			row: line.row,
 			through: i % 3 === 0
 		}
-		// A house unlike every one before it, if a dozen tries find one.
+		// A house unlike every one before it and most of all unlike its neighbours, if two dozen tries find one.
+		const tries = Array.makeBy(24, () => design(m, options, lot, taste))
+		function isFresh(one: House) {
+			return !Array.some(built, other => signature(one) === signature(other))
+		}
 		const plan = pipe(
-			Array.makeBy(12, () => design(m, options, lot, taste)),
-			Array.findFirst(one => !MutableHashSet.has(seen, signature(one))),
+			Array.findFirst(tries, one => isFresh(one) && Array.every(built, other => isUnlike(one, other))),
+			Option.orElse(() => Array.findFirst(tries, isFresh)),
 			Option.getOrElse(() => design(m, options, lot, taste))
 		)
-		MutableHashSet.add(seen, signature(plan))
+		built[built.length] = plan
 		return Option.some(plan)
 	})
 }
@@ -382,14 +407,13 @@ function build(m: Mason, options: WardOptions, stand: Standing, row: number) {
 export function* ward(options: WardOptions) {
 	const frame = new Frame(options.at, options.uphill)
 	const m = new Mason(frame, options.key, options.style)
-	const town = {houses: Array.empty<House>()}
-	const seen = MutableHashSet.empty<string>()
+	const town: {houses: readonly House[]} = {houses: []}
 	// A short ward has no room to spare for a square.
 	const courtRow = options.length < 34 ? -1 : Math.floor(m.roll(0, options.rows))
 	const lines = Array.makeBy(options.rows, row => ({list: lotsOf(m, options, {row, square: row === courtRow}), row}))
 	forRange(0, Number.increment(options.rows), row => terrace(m, options, row))
 	for (const line of lines) {
-		const plans = occupy(m, options, line, seen)
+		const plans = occupy(m, options, line, town.houses)
 		town.houses = Array.appendAll(town.houses, Array.getSomes(plans))
 		const stands = Array.map(plans, (plan, i) =>
 			Option.map(plan, house => ({
@@ -404,6 +428,7 @@ export function* ward(options: WardOptions) {
 		}
 	}
 	if (options.river !== 'none') flank(m, options)
+	else if (options.rows > 1) gate(m, options)
 	return {
 		alleys: Array.flatMap(lines, line =>
 			pipe(

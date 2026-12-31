@@ -78,7 +78,7 @@ function surveySite(i: number, j: number, map: Watershed) {
 		Array.findFirst(p => {
 			if (
 				larger(Math.abs(p.x), Math.abs(p.z)) < 70 ||
-				map.reserved(p.x, p.z, 22) ||
+				map.reserved(p.x, p.z, 36) ||
 				Math.abs(survey(p.x, p.z, seed).axis) < 16
 			) {
 				return Option.none()
