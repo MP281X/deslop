@@ -529,17 +529,17 @@ export class Blade {
 	// An arm still in the trunk takes the grip out with it, in the same picture.
 	private comeOut(dt: number) {
 		for (const _ of THRICE) {
-			const met = {any: false}
-			for (const arm of this.body.rig.holders) if (this.isIn(arm, dt)) met.any = true
-			if (!met.any) return
+			const met = {parts: 0}
+			for (const arm of this.body.rig.holders) met.parts += this.partsOut(arm, dt)
+			if (met.parts === 0) return
 			this.hold(0)
 		}
 	}
 
-	private isIn(arm: Arm, dt: number) {
-		const met = {any: false}
-		for (const part of this.body.rig.core) if (this.armOut(arm, part, dt)) met.any = true
-		return met.any
+	private partsOut(arm: Arm, dt: number) {
+		const met = {parts: 0}
+		for (const part of this.body.rig.core) if (this.armOut(arm, part, dt)) met.parts += 1
+		return met.parts
 	}
 
 	private armOut(arm: Arm, part: Part, dt: number) {
