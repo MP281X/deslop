@@ -16,7 +16,7 @@ export class Course {
 	done = 0
 	tight = 0
 	// The same as a share of the curve, which is not walked evenly.
-	private share = 0
+	share = 0
 	private readonly run = new Vec()
 	private readonly turn = new Vec()
 
@@ -57,10 +57,6 @@ export class Course {
 	}
 
 	keep(tape: Tape) {
-		for (const vec of [this.from, this.bend, this.to]) tape.vec(vec)
-		this.all = tape.num(this.all)
-		this.done = tape.num(this.done)
-		this.share = tape.num(this.share)
-		this.tight = tape.num(this.tight)
+		tape.keep(this, 'from', 'bend', 'to', 'all', 'done', 'share', 'tight')
 	}
 }

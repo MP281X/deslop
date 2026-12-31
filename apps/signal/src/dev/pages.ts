@@ -21,6 +21,7 @@ import type {EnemyName} from '#rules/kinds.ts'
 import type {LandPlace} from '#rules/land.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
+import type {SkyKind} from '#rules/weather.ts'
 import {BUDGET} from '#stage/cadence.ts'
 
 // Where each number of a result ends, as shares of the row.
@@ -73,12 +74,9 @@ export type AdminHandlers = {
 	readonly clearEnemies: () => void
 	readonly dismissResults: () => void
 	readonly runBenchmark: () => void
-	readonly setFog: (value: number) => void
-	readonly setHour: (value: number) => void
 	readonly setNoDeath: (on: boolean) => void
-	readonly setRain: (value: number) => void
+	readonly setSky: (kind: typeof SkyKind.Type, value: number) => void
 	readonly setStance: (manner: typeof Manner.Type) => void
-	readonly setWind: (value: number) => void
 	readonly spawnEnemy: (kind: typeof EnemyName.Type) => void
 	readonly stopBenchmark: () => void
 	readonly teleport: (place: number) => void
@@ -338,12 +336,6 @@ export class DevTab implements DevSheet {
 			this.handlers.clearEnemies()
 		})
 		append(clear)
-		const changes = {
-			fog: this.handlers.setFog,
-			hour: this.handlers.setHour,
-			rain: this.handlers.setRain,
-			wind: this.handlers.setWind
-		}
 		const sky = Array.map(['hour', 'rain', 'fog', 'wind'] as const, mark => {
 			const slider = makeSlider({
 				label: String.capitalize(mark),
@@ -351,7 +343,7 @@ export class DevTab implements DevSheet {
 				onChange: value => {
 					// Paint on the next frame, without waiting for the shared weather checkpoint.
 					this.skyEdit = Number.increment(this.skyEdit)
-					changes[mark](value)
+					this.handlers.setSky(mark, value)
 				},
 				snaps: mark === 'hour' ? [0, 0.5, 1] : [0, 1],
 				value: () => this.snapshot[mark]

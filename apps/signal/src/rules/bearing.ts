@@ -23,14 +23,13 @@ class Trace {
 	readonly speed = new Vec()
 
 	keep(tape: Tape) {
-		tape.vec(this.from)
-		tape.vec(this.speed)
+		tape.keep(this, 'from', 'speed')
 	}
 }
 
 class Fade {
-	private lasts = 1
-	private time = 1
+	lasts = 1
+	time = 1
 
 	start(lasts: number) {
 		this.time = 0
@@ -56,8 +55,7 @@ class Fade {
 	}
 
 	keep(tape: Tape) {
-		this.lasts = tape.num(this.lasts)
-		this.time = tape.num(this.time)
+		tape.keep(this, 'lasts', 'time')
 	}
 }
 
@@ -66,7 +64,7 @@ class Channel {
 	readonly now: Vec
 	readonly speed = new Vec()
 	private readonly fade: Fade
-	private readonly trace = new Trace()
+	readonly trace = new Trace()
 	private readonly was = new Vec()
 	private readonly wish: Vec
 
@@ -92,9 +90,7 @@ class Channel {
 	}
 
 	keep(tape: Tape) {
-		tape.vec(this.now)
-		tape.vec(this.speed)
-		this.trace.keep(tape)
+		tape.keep(this, 'now', 'speed', 'trace')
 	}
 }
 
@@ -124,8 +120,7 @@ class Kicked {
 	}
 
 	keep(tape: Tape) {
-		tape.vec(this.at)
-		tape.vec(this.speed)
+		tape.keep(this, 'at', 'speed')
 	}
 }
 
@@ -156,26 +151,26 @@ export class Bearing {
 	// How the trunk turns on top of where he heads.
 	readonly sway = new Quat()
 
-	private readonly bladeFade = new Fade()
-	private readonly bladeTrace = new Trace()
+	readonly bladeFade = new Fade()
+	readonly bladeTrace = new Trace()
 	private readonly body: Body
-	private carrySpeed = 0
+	carrySpeed = 0
 	private readonly chest = new Quat()
-	private readonly fade = new Fade()
+	readonly fade = new Fade()
 	private readonly gait = {bob: 0, chest: 0, goes: 0, hips: 0, late: 0, nod: 0, sway: 0}
 	private readonly head = new Quat()
-	private highSpeed = 0
+	highSpeed = 0
 	private readonly hips = new Quat()
-	private hipsFollow = 0
-	private readonly lean = new Vec()
-	private lift = 0
-	private readonly look = new Vec()
+	hipsFollow = 0
+	readonly lean = new Vec()
+	lift = 0
+	readonly look = new Vec()
 	private readonly place = new Vec()
 	private readonly pulled = new Vec()
-	private readonly shift = new Vec()
-	private readonly shiftSpeed = new Vec()
-	private sunk = 0
-	private takeover = 0
+	readonly shift = new Vec()
+	readonly shiftSpeed = new Vec()
+	sunk = 0
+	takeover = 0
 	private readonly trunk = new Vec()
 	private readonly turn = new Quat()
 	private readonly wish = new Pose()
@@ -703,31 +698,13 @@ export class Bearing {
 	}
 
 	keep(tape: Tape) {
-		tape.vec(this.bladeSpeed)
-		tape.quat(this.bladeTurn)
-		this.bladeFade.keep(tape)
-		this.bladeTrace.keep(tape)
-		this.carry = tape.num(this.carry)
-		this.carrySpeed = tape.num(this.carrySpeed)
-		this.coil = tape.num(this.coil)
-		this.fade.keep(tape)
-		tape.quat(this.heading)
-		this.high = tape.num(this.high)
-		this.highSpeed = tape.num(this.highSpeed)
-		this.hipsFollow = tape.num(this.hipsFollow)
+		tape.keep(this, 'bladeSpeed', 'bladeTurn', 'bladeFade', 'bladeTrace', 'carry', 'carrySpeed', 'coil', 'fade')
+		tape.keep(this, 'heading', 'high', 'highSpeed', 'hipsFollow')
 		for (const part of [this.jolts.place, this.jolts.hips, this.jolts.chest, this.jolts.head]) part.keep(tape)
-		tape.vec(this.lean)
-		tape.vec(this.leanSpeed)
-		this.lift = tape.num(this.lift)
-		this.liftSpeed = tape.num(this.liftSpeed)
-		tape.vec(this.look)
-		tape.vec(this.now.blade)
-		tape.vec(this.lookSpeed)
+		tape.keep(this, 'lean', 'leanSpeed', 'lift', 'liftSpeed', 'look')
+		this.now.blade.keep(tape)
+		tape.keep(this, 'lookSpeed')
 		for (const part of this.parts) part.keep(tape)
-		tape.vec(this.shift)
-		tape.vec(this.shiftSpeed)
-		this.sunk = tape.num(this.sunk)
-		tape.quat(this.sway)
-		this.takeover = tape.num(this.takeover)
+		tape.keep(this, 'shift', 'shiftSpeed', 'sunk', 'sway', 'takeover')
 	}
 }

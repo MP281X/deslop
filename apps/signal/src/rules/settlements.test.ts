@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Filter, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {Country} from './country.ts'
 import {Game} from './game.ts'
@@ -34,21 +34,25 @@ it('seats each course on a dry court, with a matching drawing and an open arch',
 					)
 				)
 			}
-			for (const item of field.features) {
-				const s = item.solid
+			const [arcades, others] = pipe(
+				field.features,
+				Array.map(Struct.get('solid')),
+				Array.partition(Filter.fromPredicate(solid => solid.name === 'arcade'))
+			)
+			for (const s of arcades) {
 				assert.isTrue(Option.isSome(structureOf(s).drawn))
-				if (s.name === 'arcade') {
-					const mid = land.near(s.centre.x, s.centre.z, 0.05)
-					assert.isTrue(Array.every(mid, wall => wall.y0 >= s.y0 + 2.9))
-					assert.closeTo(land.floor(s.centre.x, s.centre.z, s.y1), s.y1, 0.001)
-				} else {
-					for (const corner of [...s.outline, s.centre]) {
-						const bed = land.ground(corner.x, corner.z)
-						assert.isAbove(bed, land.water(corner.x, corner.z) + 0.1)
-						assert.closeTo(bed, site.y, 0.01)
-						assert.isAtMost(s.y0, bed + 0.001)
-						assert.isAbove(s.y1, bed)
-					}
+				const mid = land.near(s.centre.x, s.centre.z, 0.05)
+				assert.isTrue(Array.every(mid, wall => wall.y0 >= s.y0 + 2.9))
+				assert.closeTo(land.floor(s.centre.x, s.centre.z, s.y1), s.y1, 0.001)
+			}
+			for (const s of others) {
+				assert.isTrue(Option.isSome(structureOf(s).drawn))
+				for (const corner of [...s.outline, s.centre]) {
+					const bed = land.ground(corner.x, corner.z)
+					assert.isAbove(bed, land.water(corner.x, corner.z) + 0.1)
+					assert.closeTo(bed, site.y, 0.01)
+					assert.isAtMost(s.y0, bed + 0.001)
+					assert.isAbove(s.y1, bed)
 				}
 			}
 		})
@@ -117,24 +121,27 @@ it('keeps passes below the sliding grade and fords shallow through the watershed
 	for (const seed of [1655, 42_046, 777]) {
 		const country = new Country(Function.constant(1), seed)
 		const worst = {depth: 0, grade: 0, walked: 0}
-		for (const i of Array.range(-16, 15)) {
-			for (const j of Array.range(-16, 15)) {
-				for (const leg of Array.filter(
-					country.map.roads.field(i, j),
-					section => Math.floor(section.x / FIELD) === i && Math.floor(section.z / FIELD) === j
-				)) {
-					const stride = Math.sqrt(leg.length2) / 20
-					forRange(0, 20, k => {
-						const x = leg.x + (leg.dx * k) / 20
-						const z = leg.z + (leg.dz * k) / 20
-						const y = country.map.read(x, z, 'bed')
-						const next = country.map.read(x + leg.dx / 20, z + leg.dz / 20, 'bed')
-						worst.depth = Number.max(worst.depth, country.map.read(x, z, 'water') - y)
-						worst.grade = Number.max(worst.grade, Math.abs(y - next) / stride)
-						worst.walked += stride
-					})
-				}
-			}
+		const legs = pipe(
+			Array.range(-16, 15),
+			Array.cartesianWith(Array.range(-16, 15), (i, j) => ({i, j})),
+			Array.flatMap(cell =>
+				Array.filter(
+					country.map.roads.field(cell.i, cell.j),
+					leg => Math.floor(leg.x / FIELD) === cell.i && Math.floor(leg.z / FIELD) === cell.j
+				)
+			)
+		)
+		for (const leg of legs) {
+			const stride = Math.sqrt(leg.length2) / 20
+			forRange(0, 20, k => {
+				const x = leg.x + (leg.dx * k) / 20
+				const z = leg.z + (leg.dz * k) / 20
+				const y = country.map.read(x, z, 'bed')
+				const next = country.map.read(x + leg.dx / 20, z + leg.dz / 20, 'bed')
+				worst.depth = Number.max(worst.depth, country.map.read(x, z, 'water') - y)
+				worst.grade = Number.max(worst.grade, Math.abs(y - next) / stride)
+				worst.walked += stride
+			})
 		}
 		assert.isAbove(worst.walked, 10_000)
 		assert.isAtMost(worst.grade, 0.67)

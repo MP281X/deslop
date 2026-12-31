@@ -6,7 +6,7 @@ import {keeperContact, keeperStep} from './keeper-strikes.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, wrap} from './math.ts'
 import {DT, Mind} from './mind.ts'
-import type {Order, Ways} from './mind.ts'
+import type {Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
@@ -27,8 +27,8 @@ export class KeeperMind extends Mind<KeeperWays> {
 	private seenFor = 0
 	private split = false
 
-	protected carryOut(order: Order) {
-		this.attack(order.move)
+	protected carryOut() {
+		this.attack(this.order.move)
 	}
 
 	private attack(move: string) {
@@ -46,7 +46,6 @@ export class KeeperMind extends Mind<KeeperWays> {
 	}
 
 	protected override think() {
-		this.me.want.put(0, 0, 0)
 		if (this.me.foe.dead) return
 		const act = this.me.act
 		if (act.on) {
@@ -56,11 +55,11 @@ export class KeeperMind extends Mind<KeeperWays> {
 			}
 			return
 		}
-		this.engage(this.me.range, this.me.toward)
+		this.engage()
 	}
 
-	protected engage(range: number, to: number) {
-		this.me.faceTo(to)
+	protected engage() {
+		this.me.faceTo(this.to)
 		this.t += DT
 		if (this.split !== this.me.secondHalf) {
 			this.split = this.me.secondHalf
@@ -76,21 +75,18 @@ export class KeeperMind extends Mind<KeeperWays> {
 		this.seenFor = clear ? this.seenFor + DT : 0
 		if (
 			this.seenFor > (next === 'crossing' ? 0.32 : 0.15) &&
-			range <= far &&
+			this.range <= far &&
 			this.t >= this.wait &&
 			exactHypot(this.me.velocity.x, this.me.velocity.z) < 1.9 &&
-			Math.abs(wrap(to - this.me.yaw)) < 0.15 &&
+			Math.abs(wrap(this.to - this.me.yaw)) < 0.15 &&
 			this.mayStrike(1.5)
 		) {
 			this.attack(next)
 			return
 		}
-		const pace = clear ? clamp((range - far + 0.38) * 3, 0, this.ways.pace) : this.ways.pace
+		const pace = clear ? clamp((this.range - far + 0.38) * 3, 0, this.ways.pace) : this.ways.pace
 		const aside = this.t < this.wait * 0.72 ? this.ways.hunt * this.side : 0
-		const s = exactSin(to)
-		const c = exactCos(to)
-		this.me.want.put(s * pace + c * aside, 0, c * pace - s * aside)
-		this.detour.bend(this.me, DT)
+		this.walks(pace, aside)
 	}
 
 	// Both sides of the chest must clear the stone before the warning starts.
@@ -152,8 +148,8 @@ export class KeeperMind extends Mind<KeeperWays> {
 	}
 
 	override keep(tape: Tape) {
-		tape.vec(this.rock)
-		tape.vec(this.rim)
+		this.rock.keep(tape)
+		this.rim.keep(tape)
 		this.stride = tape.num(this.stride)
 		this.seenFor = tape.num(this.seenFor)
 		super.keep(tape)

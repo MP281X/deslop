@@ -1,11 +1,16 @@
 // The mind of an enemy. It sees late, guesses, and remembers what the other likes to do.
 import {Array, Number, String} from 'effect'
 
+import type {Act} from './act.ts'
 import {exactCos, exactSin} from './exact.ts'
+import type {Fighter} from './fighter.ts'
 import {clamp, isFiniteNumber, larger, smaller} from './math.ts'
 import {DT, MOOD, Mind} from './mind.ts'
 import type {Roll, Shies, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
+
+// Metres a second to a side, by its mood.
+const ASIDE: Readonly<Record<number, number>> = {[MOOD.back]: 0.5, [MOOD.come]: 0, [MOOD.ring]: 1.15, [MOOD.still]: 0}
 
 export type FoeWays = Ways & {
 	// How often a second blow follows the first at once.
@@ -65,9 +70,14 @@ function moodFor(range: number, chance: number) {
 	return chance < 0.9 ? MOOD.back : MOOD.still
 }
 
+function paceFor(range: number) {
+	if (range > 4.6) return 3.1
+	return range > 1.9 ? 1.35 : 0
+}
+
 export class FoeMind extends Mind<FoeWays> {
 	// Getting up, it has made up its mind.
-	private up = false
+	up = false
 
 	// Under a roof nothing comes from high up.
 	private below(move: string) {
@@ -75,12 +85,11 @@ export class FoeMind extends Mind<FoeWays> {
 	}
 
 	private begin(name: string, rate: number) {
-		const range = this.me.range
 		// After a loaded blow it answers in kind more often: with one that throws out of loading.
 		const kind = name === this.ways.blows.quick && this.was === 'heavy' && this.dice.roll() < 0.95
-		const other = range > 2.2 ? this.ways.blows.high : this.ways.blows.wide
+		const other = this.range > 2.2 ? this.ways.blows.high : this.ways.blows.wide
 		this.me.strike(this.below(kind ? other : name))
-		this.me.act.reach = clamp((range - 1.5) / this.me.act.def.lunge.far, 0.3, 1)
+		this.me.act.reach = clamp((this.range - 1.5) / this.me.act.def.lunge.far, 0.3, 1)
 		this.me.act.rate = rate
 		// Now and then a second one follows at once.
 		this.heat = this.dice.roll() < this.ways.again && this.crowd === 0 ? 2 : 0
@@ -96,7 +105,7 @@ export class FoeMind extends Mind<FoeWays> {
 		this.commit(this.me.act.name, this.table.chronicle.tick, rate)
 	}
 
-	private chase(range: number, rate = 0.95) {
+	private chase(rate = 0.95, range = this.range) {
 		const move = this.dice.roll() < 0.7 ? this.ways.blows.quick : this.ways.blows.wide
 		this.attack(move, rate + this.dice.roll() * 0.1)
 		const far = this.me.kind.motions[this.order.move]?.lunge.far ?? 1
@@ -105,6 +114,7 @@ export class FoeMind extends Mind<FoeWays> {
 		else this.me.act.reach = reach
 		this.hardens(0.35)
 		this.habit *= 0.75
+		this.me.faceTo(this.to)
 	}
 
 	// Announced: no other answer now.
@@ -120,55 +130,55 @@ export class FoeMind extends Mind<FoeWays> {
 		if (this.order.reach > 0) this.me.act.reach = this.order.reach
 	}
 
-	protected engage(range: number, to: number) {
+	protected engage() {
 		// Who comes down has to find his feet first.
 		if (this.me.alt > 0.05) {
 			this.wary = true
 			this.heat = 0
 		}
 		this.notice()
-		if (this.punish(range, to) || this.fedUp() || this.getUp(range)) {
-			this.me.faceTo(to)
+		if (this.punish() || this.fedUp() || this.getUp()) {
+			this.me.faceTo(this.to)
 			return
 		}
 		if (this.me.act.name !== 'fall') this.up = false
-		if (this.me.act.on) {
-			if (isFiniteNumber(this.me.act.def.track) && this.me.act.t < this.me.act.def.track) this.me.faceTo(to)
-			// Struck, it strikes back soon.
-			if (this.me.act.name === 'hurt') this.heat = larger(this.heat, 1)
-			return
-		}
-		if (this.meetsLoad(range, to)) {
-			this.me.faceTo(to)
-			return
-		}
-		if (this.followThrough(range, to)) return
-		if (this.seizes(range)) {
-			this.chase(range)
-			this.me.faceTo(to)
-			return
-		}
-		this.fight(range, to)
+		if (this.me.act.on) this.during()
+		else if (this.meetsLoad()) this.me.faceTo(this.to)
+		else if (!this.followThrough() && !this.steps()) this.fight()
+	}
+
+	// Into the moment in which he loads or is spent.
+	private steps() {
+		if (!this.seizes()) return false
+		this.chase()
+		return true
+	}
+
+	private during() {
+		const act: Act = this.me.act
+		if (isFiniteNumber(act.def.track) && act.t < act.def.track) this.me.faceTo(this.to)
+		// Struck, it strikes back soon.
+		if (act.name === 'hurt') this.heat = larger(this.heat, 1)
 	}
 
 	private get opening() {
+		if (this.me.alt > 0 || this.range >= 3.4 || this.me.foe.dead) return false
 		if (this.me.act.on) return this.me.act.name === 'hurt' && this.me.act.t > 0.1
 		return this.news === 'dodge' || String.includes(this.news, 'cut') || this.me.bore
 	}
 
 	// It has seen this three times: a cut, and off by a dash. The next cut is answered while it still hurts, by a blow
 	// whose step goes to where that dash ends. Or he is met on his way back in, by a blow that comes when his cut is spent.
-	private punish(range: number, to: number) {
-		if (this.habit <= this.ways.known) return false
-		if (this.me.alt <= 0 && range < 3.4 && !this.me.foe.dead && this.opening && this.turn()) {
-			this.chase(range)
+	private punish() {
+		if (this.habit <= this.ways.known || !this.turn) return false
+		if (this.opening) {
+			this.chase()
 			return true
 		}
-		if (this.me.act.on || this.me.foe.act.on || range <= 2.4 || range >= 4.6) return false
-		if (this.me.foe.velocity.x * exactSin(to) + this.me.foe.velocity.z * exactCos(to) >= -2.5 || !this.turn()) {
-			return false
-		}
-		this.chase(3, 0.72)
+		const him: Fighter = this.me.foe
+		if (this.me.act.on || him.act.on || this.range <= 2.4 || this.range >= 4.6) return false
+		if (him.velocity.x * exactSin(this.to) + him.velocity.z * exactCos(this.to) >= -2.5) return false
+		this.chase(0.72, 3)
 		return true
 	}
 
@@ -185,9 +195,9 @@ export class FoeMind extends Mind<FoeWays> {
 	}
 
 	private breakOut(chance: number) {
-		if (this.me.enough || chance < this.ways.fedUp.hops || !this.turn()) {
+		if (this.me.enough || chance < this.ways.fedUp.hops || !this.turn) {
 			this.hopBack(1.4)
-			this.set(MOOD.ring, this.draw(this.ways.fedUp.waits))
+			this.keepsOff(this.ways.fedUp.waits)
 			this.heat = 0.6
 			return
 		}
@@ -197,23 +207,17 @@ export class FoeMind extends Mind<FoeWays> {
 	}
 
 	// Getting up it does not wait for what comes next: it is off to a side at once, or comes up with a blow.
-	private getUp(range: number) {
-		if (
-			this.up ||
-			this.me.act.name !== 'fall' ||
-			this.me.act.t < this.me.act.def.free ||
-			range >= this.ways.getsUp.range
-		) {
-			return false
-		}
+	private getUp() {
+		const act: Act = this.me.act
+		if (this.up || act.name !== 'fall' || act.t < act.def.free || this.range >= this.ways.getsUp.range) return false
 		this.up = true
 		if (this.dice.roll() < this.ways.getsUp.off) {
 			this.hop(Math.PI + this.flip() * (0.3 + this.dice.roll() * 0.8))
-			this.set(MOOD.ring, this.draw(this.ways.getsUp.waits))
+			this.keepsOff(this.ways.getsUp.waits)
 			this.heat = 0.5
 			return true
 		}
-		if (!this.turn()) return false
+		if (!this.turn) return false
 		this.attack(this.ways.blows.quick, 1.15)
 		this.me.steel = larger(this.me.steel, 0.5)
 		return true
@@ -221,38 +225,33 @@ export class FoeMind extends Mind<FoeWays> {
 
 	// It does not know that the other loads, and goes on with what it was about to do. One time in four it notices, half a
 	// second after it is plainly to be seen, never twice in a row: it steps back until the blow is spent, or breaks it.
-	private meetsLoad(range: number, to: number) {
+	private meetsLoad() {
 		const heavy = this.me.foe.act.name === 'heavy'
 		if (!heavy || this.me.foe.act.let) {
-			if (heavy && this.dodgesLoad(range)) return true
-			this.rests()
-			return false
+			const dodges = heavy && this.dodgesLoad()
+			if (this.load > 0) this.wary = this.load > 9
+			this.load = 0
+			return dodges
 		}
-		if (this.load < 8 && this.notesLoad(range)) return true
-		if (this.load <= 9 || range >= 5) return false
-		this.me.want.put(-exactSin(to) * 2.2, 0, -exactCos(to) * 2.2)
-		this.detour.bend(this.me, DT)
+		if (this.load < 8 && this.notesLoad()) return true
+		if (this.load <= 9 || this.range >= 5) return false
+		this.walks(-2.2)
 		return true
 	}
 
-	private notesLoad(range: number) {
+	private notesLoad() {
 		this.load += DT
-		if (this.load <= this.ways.loading.after || range >= 5 || this.me.foe.dead) return false
+		if (this.load <= this.ways.loading.after || this.range >= 5 || this.me.foe.dead) return false
 		this.load = !this.wary && this.dice.roll() < this.ways.loading.notes ? 10 : 8.5
 		if (this.load <= 9) return false
-		if (this.dice.roll() < this.ways.loading.breaks && this.turn()) this.chase(range)
+		if (this.dice.roll() < this.ways.loading.breaks && this.turn) this.chase()
 		else this.hopBack(0.8)
 		return true
 	}
 
-	private rests() {
-		if (this.load > 0) this.wary = this.load > 9
-		this.load = 0
-	}
-
 	// It sees the loaded blow come, and now and then its dash is in time. Not after it has got out of the last one.
-	private dodgesLoad(range: number) {
-		if (this.load <= 0 || this.load >= 9 || this.wary || this.me.foe.act.struck || range >= 4) return false
+	private dodgesLoad() {
+		if (this.load <= 0 || this.load >= 9 || this.wary || this.me.foe.act.struck || this.range >= 4) return false
 		if (this.dice.roll() >= this.ways.loading.dodges) return false
 		this.load = 0
 		this.wary = true
@@ -263,142 +262,118 @@ export class FoeMind extends Mind<FoeWays> {
 
 	// When a partner has just spent his swing, step in behind it without
 	// taking his space. A parry leaves the same opening.
-	private followThrough(range: number, to: number) {
-		if (this.table.minds.length < 2 || this.isDown || this.me.alt > 0 || range >= 5 || !this.me.clear()) return false
+	private followThrough() {
+		if (this.isDown || this.me.alt > 0 || this.range >= 5) return false
 		if (!Array.some(this.allies, mind => Number.between(mind.spent, {maximum: 0.6, minimum: 0}))) return false
-		this.me.faceTo(to)
-		if (range < 4.2 && this.turn()) {
-			this.attack(this.ways.blows.quick, 0.9)
-		} else {
-			const step = clamp(2 * (range - 2.85), 0, 2.4)
-			this.me.want.put(
-				exactSin(to) * step + exactCos(to) * this.side * 0.42,
-				0,
-				exactCos(to) * step - exactSin(to) * this.side * 0.42
-			)
-		}
+		if (!this.me.clear()) return false
+		this.me.faceTo(this.to)
+		if (this.range < 4.2 && this.turn) this.attack(this.ways.blows.quick, 0.9)
+		else this.heads(clamp(2 * (this.range - 2.85), 0, 2.4), this.side * 0.42)
 		return true
 	}
 
 	// Impatient, but not over somebody who lies there or whom it cannot reach.
-	private grow(range: number) {
-		const pace = range < this.ways.near + 0.5 ? this.ways.heat.near : this.ways.heat.far
+	private grow() {
+		const pace = this.range < this.ways.near + 0.5 ? this.ways.heat.near : this.ways.heat.far
 		this.heat += DT * (this.crowd > 0 ? this.ways.heat.crowd : pace)
 		if (this.isDown || !this.me.clear()) this.heat = smaller(this.heat, 0.4)
 	}
 
-	private fight(range: number, to: number) {
-		const nth = this.rank(range)
-		const near = range < this.ways.near + 0.5
-		this.grow(range)
-		const mine = this.fights && (this.crowd === 0 || this.turn())
-		const may = mine && !this.isDown
-		if (this.leaps(range, to) || (may && this.answers(range, to))) return
-		if (mine && range < this.ways.near + 0.8 + (nth > 0 ? 1.4 : 0) && this.heat > this.draw(this.ways.heat.strikes)) {
-			this.attack(this.pick(range))
-			return
-		}
-		if (near && this.shifts(to)) return
-		if (may && this.comesIn(range, to)) return
-		this.walk(range, to, nth)
+	private fight() {
+		const nth = this.rank()
+		this.grow()
+		this.may = this.turn && !this.isDown
+		if (this.leapsOff(this.ways.shies, 1.1, this.ways.shifts.waits)) return
+		if (this.may && (this.intoSpent() || this.afterDash())) return
+		if (this.strikes(nth) || this.shifts() || this.comesIn()) return
+		this.walk(nth)
 	}
 
-	// Never long in one place before a blade.
-	private shifts(to: number) {
-		if (this.me.foe.dead || this.dice.roll() >= DT * this.ways.shifts.often) return false
-		this.hopAside(this.ways.shifts.aside)
-		this.keepsOff(to)
+	private strikes(nth: number) {
+		const reach = this.ways.near + 0.8 + (nth > 0 ? 1.4 : 0)
+		if (!this.turn || this.range >= reach || this.heat <= this.draw(this.ways.heat.strikes)) return false
+		const picks = this.ways.picks
+		if (this.range > picks.from && this.dice.roll() < picks.high) this.attack(this.ways.blows.high)
+		else this.attack(this.dice.roll() < picks.wide ? this.ways.blows.wide : this.ways.blows.quick)
 		return true
 	}
 
-	private pick(range: number) {
-		if (range > this.ways.picks.from && this.dice.roll() < this.ways.picks.high) return this.ways.blows.high
-		return this.dice.roll() < this.ways.picks.wide ? this.ways.blows.wide : this.ways.blows.quick
-	}
-
-	private keepsOff(to: number) {
-		this.me.faceTo(to)
-		this.set(MOOD.ring, this.draw(this.ways.shifts.waits))
-	}
-
-	// Out of a cut that has just begun, the sooner the less life it has.
-	private leaps(range: number, to: number) {
-		if (!this.shies(range, this.ways.shies)) return false
-		this.hopBack(1.1)
-		this.keepsOff(to)
+	// Never long in one place before a blade.
+	private shifts() {
+		if (this.range >= this.ways.near + 0.5 || this.me.foe.dead) return false
+		if (this.dice.roll() >= DT * this.ways.shifts.often) return false
+		this.hopAside(this.ways.shifts.aside)
+		this.keepsOff(this.ways.shifts.waits)
 		return true
 	}
 
 	// A blow into what the other has just spent.
-	private answers(range: number, to: number) {
-		const heavy = this.me.foe.act.name === 'heavy'
-		const late = (heavy || this.me.foe.act.name === 'cut3') && !this.me.foe.act.struck && this.me.foe.act.t > 0.5
-		if (late && heavy && range < 5 && this.dice.roll() < DT * 9) {
-			this.chase(range)
-			this.me.faceTo(to)
+	private intoSpent() {
+		const blow: Act = this.me.foe.act
+		const heavy = blow.name === 'heavy'
+		if (blow.struck || blow.t <= 0.5 || (!heavy && blow.name !== 'cut3')) return false
+		if (heavy && this.range < 5 && this.dice.roll() < DT * 9) {
+			this.chase()
 			return true
 		}
-		if (late && range < 3.2 && this.dice.roll() < DT * 9) {
-			this.attack(this.ways.blows.quick)
-			return true
-		}
-		const replies = this.me.foe.wasted ? this.ways.replies.wasted : this.ways.replies
-		if (this.news !== 'dodge' || range >= replies.range || this.dice.roll() >= replies.often) return false
-		this.attack(this.reply())
+		if (this.range >= 3.2 || this.dice.roll() >= DT * 9) return false
+		this.attack(this.ways.blows.quick)
 		return true
 	}
 
-	private reply() {
-		if (this.dice.roll() < this.ways.replies.quick) return this.ways.blows.quick
-		return this.dice.roll() < this.ways.replies.wide ? this.ways.blows.wide : this.ways.blows.high
+	private afterDash() {
+		const replies = this.ways.replies
+		const how = this.me.foe.wasted ? replies.wasted : replies
+		if (this.news !== 'dodge' || this.range >= how.range || this.dice.roll() >= how.often) return false
+		if (this.dice.roll() < replies.quick) this.attack(this.ways.blows.quick)
+		else this.attack(this.dice.roll() < replies.wide ? this.ways.blows.wide : this.ways.blows.high)
+		return true
 	}
 
 	// From further off it comes in with the blow instead of walking up to a blade.
-	private comesIn(range: number, to: number) {
+	private comesIn() {
 		const comes = this.ways.comes
-		if (range <= comes.range[0] || range >= comes.range[1] || this.heat <= comes.heat) return false
+		if (!this.may || this.range <= comes.range[0] || this.range >= comes.range[1] || this.heat <= comes.heat) {
+			return false
+		}
 		if (this.dice.roll() >= DT * (this.heat > 1.5 ? comes.eager : comes.often)) return false
-		this.chase(range, 0.9)
-		this.me.faceTo(to)
+		this.chase(0.9)
 		return true
 	}
 
-	private walk(range: number, to: number, nth: number) {
+	private walk(nth: number) {
 		if (this.t > this.wait) {
 			const chance = this.dice.roll()
 			if (this.dice.roll() < this.ways.walks.turns) this.side = -this.side
-			this.set(moodFor(range, chance), this.draw(this.ways.walks.waits))
+			this.set(moodFor(this.range, chance), this.draw(this.ways.walks.waits))
 		}
-		const pace = nth > 0 && !this.me.foe.dead ? this.waits(range, nth) : this.pace(range)
-		const ahead = range < 1.35 ? -1 : pace.ahead
-		const s = exactSin(to)
-		const c = exactCos(to)
-		this.me.want.put(s * ahead + c * pace.aside, 0, c * ahead - s * pace.aside)
-		this.detour.bend(this.me, DT)
-		if (ahead > 2.6) this.me.faces = false
-		else this.me.faceTo(to)
+		const waits = nth > 0 && !this.me.foe.dead
+		const pace = waits ? this.behind(3.5 + 0.45 * nth) : this.pace
+		const on = this.range < 1.35 ? -1 : pace
+		this.walks(on, this.side * (waits ? 0.8 : this.aside))
+		if (on > 2.6) this.me.faces = false
+		else this.me.faceTo(this.to)
 	}
 
-	private waits(range: number, nth: number) {
-		const at = 3.5 + 0.45 * nth
-		return {ahead: range > at + 1.5 ? 3.1 : clamp((range - at) * 1.2, -1.2, 1.35), aside: this.side * 0.8}
+	// How fast towards him: as one who waits so far behind, and as the first.
+	private behind(at: number) {
+		return this.range > at + 1.5 ? 3.1 : clamp((this.range - at) * 1.2, -1.2, 1.35)
 	}
 
-	private pace(range: number) {
-		if (this.me.foe.dead) return {ahead: range < 3.6 ? -0.8 : 0, aside: 0.3 * this.side}
-		if (this.mood === MOOD.come || range > 4) {
-			if (range > 4.6) return {ahead: 3.1, aside: 0}
-			return {ahead: range > 1.9 ? 1.35 : 0, aside: 0}
-		}
-		if (this.mood === MOOD.ring) {
-			return {ahead: clamp((range - this.ways.near) * 1.2, -0.9, 0.9), aside: this.side * 1.15}
-		}
-		if (this.mood === MOOD.back) return {ahead: range < this.ways.near + 0.9 ? -1.1 : 0, aside: this.side * 0.5}
-		return {ahead: 0, aside: 0}
+	private get pace() {
+		if (this.me.foe.dead) return this.range < 3.6 ? -0.8 : 0
+		if (this.mood === MOOD.come || this.range > 4) return paceFor(this.range)
+		if (this.mood === MOOD.ring) return clamp((this.range - this.ways.near) * 1.2, -0.9, 0.9)
+		return this.mood === MOOD.back && this.range < this.ways.near + 0.9 ? -1.1 : 0
+	}
+
+	private get aside() {
+		if (this.me.foe.dead) return 0.3
+		return this.range > 4 ? 0 : (ASIDE[this.mood] ?? 0)
 	}
 
 	override keep(tape: Tape) {
 		super.keep(tape)
-		this.up = tape.flag({on: this.up})
+		tape.keep(this, 'up')
 	}
 }

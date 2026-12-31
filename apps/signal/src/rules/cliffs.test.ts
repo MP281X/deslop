@@ -41,14 +41,14 @@ it('matches broken rock rims, open undersides, landing heights and road clearanc
 				}
 				for (const edge of piece.solid.outline) {
 					assert.closeTo(piece.solid.gap(edge.x, piece.solid.centre.y, edge.z, way).d, 0, 0.001)
-					if (
+				}
+				counts.overhangs += Array.countBy(
+					piece.solid.outline,
+					edge =>
 						piece.solid.name === 'cantilever' &&
 						land.ground(edge.x, edge.z) + 2 < piece.solid.y0 &&
 						land.roof(edge.x, edge.z, piece.solid.y0 - 2) === piece.solid.y0
-					) {
-						counts.overhangs += 1
-					}
-				}
+				)
 			}
 			const ring = Option.getOrUndefined(field.ledge)
 			if (Predicate.isNotUndefined(ring)) {

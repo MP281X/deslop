@@ -70,15 +70,7 @@ export class Lean {
 	}
 
 	keep(tape: Tape) {
-		this.at = tape.num(this.at)
-		this.atX = tape.num(this.atX)
-		this.atZ = tape.num(this.atZ)
-		this.firm = tape.num(this.firm)
-		this.gave = tape.flag({on: this.gave})
-		this.t = tape.num(this.t)
-		this.wait = tape.num(this.wait)
-		this.x = tape.num(this.x)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'at', 'atX', 'atZ', 'firm', 'gave', 't', 'wait', 'x', 'z')
 		return this
 	}
 }
@@ -91,12 +83,12 @@ export class Steering extends Walls {
 	readonly way = new Vec()
 	touches: readonly Lean[] = []
 	protected leans: readonly Lean[] = []
-	private avoid = 0
-	private readonly avoided = new Vec()
-	private barred = 0
+	avoid = 0
+	readonly avoided = new Vec()
+	barred = 0
 	private into = 0
 	private most = -1
-	private readonly round = new Vec()
+	readonly round = new Vec()
 	private soft = false
 
 	// It stands firm there.
@@ -306,13 +298,7 @@ export class Steering extends Walls {
 	}
 
 	override keep(tape: Tape) {
-		this.avoid = tape.num(this.avoid)
-		tape.vec(this.avoided)
-		this.barred = tape.num(this.barred)
-		this.press = tape.num(this.press)
-		tape.vec(this.pressed)
-		tape.vec(this.round)
-		tape.vec(this.way)
+		tape.keep(this, 'avoid', 'avoided', 'barred', 'press', 'pressed', 'round', 'way')
 		const leans = tape.num(this.leans.length)
 		const all = Array.makeBy(MOST, index => (this.leans[index] ?? new Lean(0, 0, 0)).keep(tape))
 		this.leans = Array.take(all, leans)

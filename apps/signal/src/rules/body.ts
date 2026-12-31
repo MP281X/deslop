@@ -160,19 +160,19 @@ export abstract class Body {
 	readonly feet: Feet
 	readonly ground: Ground
 
-	private backs = false
+	backs = false
 	private readonly from = new Vec()
 	private readonly goal = new Vec()
-	private heed = 0
-	private leadSpeed = 0
-	private pull = 0
-	private same = 0
-	private spin = 0
+	heed = 0
+	leadSpeed = 0
+	pull = 0
+	same = 0
+	spin = 0
 	private readonly began = new Vec()
 	private readonly turnedPlace = new Vec()
-	private turned = 0
-	private twistSpeed = 0
-	private slowness = 0
+	turned = 0
+	twistSpeed = 0
+	slowness = 0
 	private readonly moves: readonly Motion[]
 
 	constructor(kind: Kind, land: Land, start: Start) {
@@ -935,68 +935,21 @@ export abstract class Body {
 		const move = this.moves[tape.num(def)]
 		if (tape.loads) this.act = String.isEmpty(name) ? this.idle : new Act(name, move)
 		this.act.from = wordOf(tape, this.act.from)
-		this.act.keep(tape)
+		tape.keep(this, 'act')
 	}
 
 	keep(tape: Tape) {
 		this.keepAct(tape)
 		if (this.kind.glides) this.tear.keep(tape)
-		this.alt = tape.num(this.alt)
-		this.balance = tape.num(this.balance)
-		this.base = tape.num(this.base)
-		this.begun = tape.num(this.begun)
-		this.breath = tape.num(this.breath)
-		this.clock = tape.num(this.clock)
-		this.coyote = tape.num(this.coyote)
-		this.course = tape.num(this.course)
-		this.dash = tape.num(this.dash)
-		this.eager = tape.num(this.eager)
-		this.envBlend = tape.num(this.envBlend)
-		this.face = tape.num(this.face)
-		this.heed = tape.num(this.heed)
-		this.hipYaw = tape.num(this.hipYaw)
-		this.lead = tape.num(this.lead)
-		this.leadShare = tape.num(this.leadShare)
-		this.leadSpeed = tape.num(this.leadSpeed)
-		this.posture = tape.num(this.posture)
-		this.pull = tape.num(this.pull)
-		this.rooted = tape.num(this.rooted)
-		this.same = tape.num(this.same)
-		this.slack = tape.num(this.slack)
-		this.slowness = tape.num(this.slowness)
-		this.spin = tape.num(this.spin)
-		this.swayX = tape.num(this.swayX)
-		this.swayZ = tape.num(this.swayZ)
-		this.time = tape.num(this.time)
-		this.leaps = tape.num(this.leaps)
-		this.ledge = tape.num(this.ledge)
-		this.lost = tape.num(this.lost)
-		this.low = tape.num(this.low)
-		this.turned = tape.num(this.turned)
-		this.twist = tape.num(this.twist)
-		this.twistSpeed = tape.num(this.twistSpeed)
-		this.vy = tape.num(this.vy)
-		this.whirl = tape.num(this.whirl)
-		this.yaw = tape.num(this.yaw)
-		this.yawSpeed = tape.num(this.yawSpeed)
-		this.backs = tape.flag({on: this.backs})
-		this.guarding = tape.flag({on: this.guarding})
-		this.dead = tape.flag({on: this.dead})
-		this.faces = tape.flag({on: this.faces})
-		this.first = tape.flag({on: this.first})
-		this.ready = tape.flag({on: this.ready})
-		this.rollBuffered = tape.flag({on: this.rollBuffered})
-		this.sees = tape.flag({on: this.sees})
-		this.toeCaught = tape.flag({on: this.toeCaught})
+		tape.keep(this, 'alt', 'balance', 'base', 'begun', 'breath', 'clock', 'coyote', 'course', 'dash', 'eager')
+		tape.keep(this, 'envBlend', 'face', 'heed', 'hipYaw', 'lead', 'leadShare', 'leadSpeed', 'posture', 'pull')
+		tape.keep(this, 'rooted', 'same', 'slack', 'slowness', 'spin', 'swayX', 'swayZ', 'time', 'leaps', 'ledge')
+		tape.keep(this, 'lost', 'low', 'turned', 'twist', 'twistSpeed', 'vy', 'whirl', 'yaw', 'yawSpeed', 'backs')
+		tape.keep(this, 'guarding', 'dead', 'faces', 'first', 'ready', 'rollBuffered', 'sees', 'toeCaught')
 		for (const vec of [this.apart, this.felt, this.gain, this.goal, this.place, this.velocity, this.want]) {
-			tape.vec(vec)
+			vec.keep(tape)
 		}
-		this.rig.keep(tape)
-		this.ground.keep(tape)
-		this.contact.keep(tape)
-		this.feet.keep(tape)
-		this.bearing.keep(tape)
-		this.blade.keep(tape)
+		tape.keep(this, 'rig', 'ground', 'contact', 'feet', 'bearing', 'blade')
 		if (tape.loads) this.sampleEnv()
 	}
 }

@@ -164,13 +164,15 @@ export class Slab extends Blade {
 		const s: Build = this.body.rig.build
 		const far = s.arm + s.fore + s.hand - (String.isEmpty(this.body.act.def.gate) ? 0.105 : 0.035) + 0.055 * s.k
 		for (const _ of FIVE) {
-			for (const one of this.arms) {
-				const away = this.spot.sum(this.held, one.hand).add(one.arm.origin, -1)
-				const length = away.length()
-				if (length > far) this.held.add(away, ((1 - this.loose) * (far - length)) / length)
-			}
+			for (const one of this.arms) this.drawIn(one, far)
 			this.held.y = larger(this.held.y, this.floor)
 		}
+	}
+
+	private drawIn(one: Slab['arms'][number], far: number) {
+		const away = this.spot.sum(this.held, one.hand).add(one.arm.origin, -1)
+		const length = away.length()
+		if (length > far) this.held.add(away, ((1 - this.loose) * (far - length)) / length)
 	}
 
 	// It comes off a body at the speed of its free swing and never snaps back. Bracing can move the chest without the feet:

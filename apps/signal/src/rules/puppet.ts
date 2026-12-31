@@ -113,6 +113,16 @@ class Reel {
 		return this.pick(value.on ? 1 : 0) === 1
 	}
 
+	nums<Name extends string>(one: Record<Name, number>, ...names: readonly Name[]) {
+		const into: Record<string, number> = one
+		for (const name of names) into[name] = this.num(one[name])
+	}
+
+	picks<Name extends string>(one: Record<Name, number>, ...names: readonly Name[]) {
+		const into: Record<string, number> = one
+		for (const name of names) into[name] = this.pick(one[name])
+	}
+
 	vec(value: Vec) {
 		value.put(this.num(value.x), this.num(value.y), this.num(value.z))
 	}
@@ -138,33 +148,20 @@ class Reel {
 function reelBody(of: Fighter, reel: Reel) {
 	const body: Fighter = of
 	reel.vec(body.place)
-	body.alt = reel.num(body.alt)
-	body.ground.ride = reel.num(body.ground.ride)
-	body.ground.rise = reel.num(body.ground.rise)
 	reel.vec(body.velocity)
-	body.vy = reel.num(body.vy)
-	body.yaw = reel.angle(body.yaw)
-	body.time = reel.num(body.time)
-	body.ink = reel.num(body.ink)
-	body.hp = reel.num(body.hp)
-	body.full = reel.pick(body.full)
-	body.slack = reel.num(body.slack)
-	body.fast = reel.num(body.fast)
-	body.begun = reel.pick(body.begun)
-	body.act.dir = reel.pick(body.act.dir)
-	body.act.t = reel.pick(body.act.t)
-	body.act.held = reel.pick(body.act.held)
-	body.act.let = reel.flag({on: body.act.let})
-	body.act.rate = reel.pick(body.act.rate)
-	body.act.level = reel.pick(body.act.level)
-	body.hook.tip = reel.num(body.hook.tip)
-	body.hook.pulls = reel.flag({on: body.hook.pulls})
-	body.hook.who = reel.pick(body.hook.who)
 	reel.vec(body.hook.at)
+	reel.nums(body, 'alt', 'fast', 'hp', 'ink', 'slack', 'time', 'vy')
+	reel.nums(body.ground, 'ride', 'rise')
+	reel.nums(body.hook, 'tip')
 	// The slope his cloth and ribbons lie on.
-	body.rig.ground = reel.num(body.rig.ground)
-	body.rig.slope.x = reel.num(body.rig.slope.x)
-	body.rig.slope.z = reel.num(body.rig.slope.z)
+	reel.nums(body.rig, 'ground')
+	reel.nums(body.rig.slope, 'x', 'z')
+	reel.picks(body, 'begun', 'full')
+	reel.picks(body.act, 'dir', 'held', 'level', 'rate', 't')
+	reel.picks(body.hook, 'who')
+	body.yaw = reel.angle(body.yaw)
+	body.act.let = reel.flag({on: body.act.let})
+	body.hook.pulls = reel.flag({on: body.hook.pulls})
 	for (const bone of body.rig.bones) {
 		reel.vec(bone.at)
 		reel.turn(bone.turn)
