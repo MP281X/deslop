@@ -356,11 +356,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			} else if (node.dataset['foot'] !== '0' && !holding() && node.clientWidth === state.drawnAt) {
 				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
 				const scroller = scrollerOf(node)
-				const origin = node.getBoundingClientRect().top
+				// Compare the new unshifted columns with what was visible, so their shared movement goes into scroll rather than accumulating in each offset.
 				const visible = inView()
 				const moves = pipe(
 					visible,
-					Array.map(position => position.tile.getBoundingClientRect().top - origin - position.top),
+					Array.map(position => position.tile.offsetTop - position.top),
 					Array.sort(Order.Number)
 				)
 				scroller.scrollTop = pipe(
@@ -368,7 +368,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					Array.get(Math.floor(moves.length / 2)),
 					Option.match({onNone: Function.constant(state.stood), onSome: Number.sum(state.stood)})
 				)
-				if (Array.some(moves, move => Math.abs(move) >= 1)) {
+				if (MutableHashMap.has(shifts, state.columns) || Array.some(moves, move => Math.abs(move) >= 1)) {
 					const lead = pipe(
 						node.querySelector('[data-tile="0"]'),
 						Option.fromNullOr,
@@ -427,9 +427,14 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				return
 			}
 			const tile = Option.fromNullishOr(event.target.closest<HTMLElement>('[data-tile]'))
+			// A direct link can close onto a tile that never had focus or a place on screen.
+			const first = Option.isNone(state.last) && Predicate.isNull(event.relatedTarget)
 			settle()
 			// Focus that comes back while the page takes its new shape, such as with Back, shows its tile whole.
-			if (!holding() && node.clientWidth === state.drawnAt) return
+			if (!holding() && node.clientWidth === state.drawnAt) {
+				if (first && Option.isSome(tile) && Option.isNone(state.own)) event.target.scrollIntoView({block: 'nearest'})
+				return
+			}
 			state.own = Option.map(tile, item => ({
 				...knownOf(item),
 				guess: standingOf(item, {edge: edge(), within: node}).guess,
