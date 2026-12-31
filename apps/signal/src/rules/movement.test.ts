@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableRef, Number, Option, pipe} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Struct, pipe} from 'effect'
 
 import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -27,6 +27,10 @@ function flatLand(overrides: Partial<Land> = {}) {
 
 function sidehill(x: number) {
 	return x * 0.7
+}
+
+function pit(x: number, z: number, wide: number) {
+	return exactHypot(x, z) < wide ? -6 : 0
 }
 
 function stairs(_x: number, z: number) {
@@ -444,6 +448,33 @@ describe('platforming forgiveness and combat fairness', () => {
 		assert.isAbove(rhythm, sprint * 1.1)
 		assert.isBelow(hammered, sprint * 1.02)
 	})
+
+	it.each([0.8, 2.5, 3.6])(
+		'lets who has pushed every way in vain out of a pit of %d m, but nobody who leans on its wall',
+		wide => {
+			const hero = spawnHero(
+				flatLand({
+					floor: (x, z, y) => (pit(x, z, wide) > y ? Infinity : pit(x, z, wide)),
+					ground: (x, z) => pit(x, z, wide)
+				}),
+				Struct.assign(ORIGIN, {x: 5})
+			)
+			stepAll(hero.game, HZ)
+			hero.me.place.put(0, -6, 0)
+			const input = new ActorInput()
+			function push(eighth: number) {
+				input.x = RUN * exactSin((eighth * Math.PI) / 4)
+				input.z = RUN * exactCos((eighth * Math.PI) / 4)
+				stepAll(hero.game, 2 * HZ, input)
+			}
+			forRange(0, 8, () => {
+				push(0)
+			})
+			assert.closeTo(hero.me.place.y, -6, 0.01)
+			forRange(1, 8, push)
+			assert.closeTo(hero.me.place.y, 0, 0.01)
+		}
+	)
 
 	it('honours a 100 ms pre-landing jump buffer and distinguishes short-hop from held apex hang', () => {
 		// Short-hop vs held jump height

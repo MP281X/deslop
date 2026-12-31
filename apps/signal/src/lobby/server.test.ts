@@ -36,7 +36,7 @@ import type {Spot} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
 import type {Puppet} from '#rules/puppet.ts'
 import type {Vec} from '#rules/vector.ts'
-import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
+import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word, wordOfGesture} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
 // The connection nothing gets through on.
@@ -756,6 +756,80 @@ describe('one lobby', () => {
 			assert.strictEqual(me.alt, 0)
 		})
 		assert.isAbove(Math.hypot(me.place.x - from.x, me.place.z - from.z), 0.05)
+	})
+
+	it.each([
+		{ends: [300, 301, 302], name: 'each heard by itself', words: [Word.Charge, Word.Heavy]},
+		{ends: [299, 302], name: 'heard at once', words: [Word.Charge, Word.Heavy]},
+		{ends: [299, 300, 303], name: 'beside a parry in time', words: [Word.Touch, Word.Parry]},
+		{ends: [300, 303], name: 'of the same kind', words: [Word.Cut, Word.Cut]},
+		{ends: [298, 300, 303], name: 'of three, two of them late', words: [Word.Touch, Word.Charge, Word.Heavy]}
+	])('does what was pressed in the order it was pressed when the first came late: $name', row => {
+		const input = new ActorInput()
+		const mine = new Commands()
+		const heard = new Commands()
+		const first = 302 - row.words.length
+		forRange(270, 304, tick => {
+			input.word = row.words[tick - first] ?? Word.None
+			mine.put(tick, input)
+		})
+		for (const end of row.ends) heard.hear(mine.packet(end), end, 300)
+		const words = Array.map([301, 302, 303, 304], tick => wordOfGesture(heard.asked(tick).gesture))
+		assert.deepStrictEqual(words, Array.take([...row.words, Word.None, Word.None, Word.None], 4))
+	})
+
+	it('goes on with the lock he asked for last when an earlier press was late', () => {
+		const input = new ActorInput()
+		const mine = new Commands()
+		const heard = new Commands()
+		function press(tick: number, word: number, lock: number) {
+			input.word = word
+			input.lock = lock
+			mine.put(tick, input)
+			heard.hear(mine.packet(tick), tick, 300)
+		}
+		press(300, Word.Let, FRIENDS)
+		press(301, Word.None, Number.increment(FRIENDS))
+		heard.carry(302)
+		heard.get(302, input)
+		assert.strictEqual(input.lock, Number.increment(FRIENDS))
+	})
+
+	it('keeps a late press when the line changes, and does what the new one asks after it', () => {
+		const input = new ActorInput()
+		const heard = new Commands()
+		function says(word: number, tick: number) {
+			const mine = new Commands()
+			input.word = word
+			mine.put(tick, input)
+			heard.hear(mine.packet(tick), tick, 300)
+		}
+		says(Word.Charge, 300)
+		says(Word.Heavy, 301)
+		heard.reopen(300)
+		says(Word.Jump, 301)
+		const words = Array.map([301, 302, 303], tick => wordOfGesture(heard.asked(tick).gesture))
+		assert.deepStrictEqual(words, [Word.Charge, Word.Jump, Word.None])
+	})
+
+	it('sends a press with the picture it was made in', () => {
+		const game = new Game(createTestLand())
+		game.start(1)
+		const state = new Float64Array(game.size)
+		game.save(state)
+		const phone = new Phone(() => new Game(createTestLand()), 0, state)
+		const input = new ActorInput()
+		const sent = new Commands()
+		const now = game.m.tick + 4
+		input.word = Word.Cut
+		phone.play(
+			{clock: game.m.tick, estimate: now, heard: game.m.tick, woke: false},
+			() => input,
+			(_, bytes) => {
+				sent.hear(bytes, now, game.m.tick)
+			}
+		)
+		assert.strictEqual(wordOfGesture(sent.asked(now).gesture), Word.Cut)
 	})
 
 	it.each([

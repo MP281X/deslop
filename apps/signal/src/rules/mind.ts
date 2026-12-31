@@ -146,7 +146,8 @@ export type Table = {
 	readonly minds: readonly Mind[]
 }
 
-export abstract class Mind<Own extends Ways = Ways> {
+// `Move` is every move it asks of its body. A kind whose body has not learnt one of them does not compile.
+export abstract class Mind<Own extends Ways = Ways, Move extends string = string> {
 	protected readonly dice: Dice
 	readonly me: Fighter
 	protected readonly table: Table
@@ -316,7 +317,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 			return
 		}
 		this.hopped = this.me.time
-		const far = this.me.kind.motions['hop']?.lunge.far ?? 0
+		const far = this.me.kind.motions.hop.lunge.far
 		for (const offset of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.2]) {
 			const angle = this.me.yaw + (dir + offset)
 			if (this.me.contact.room(this.me.place, exactSin(angle), exactCos(angle), far) > far - 0.3) {
@@ -419,6 +420,14 @@ export abstract class Mind<Own extends Ways = Ways> {
 
 	private get isBeside() {
 		return this.turn && this.me.alt <= 0 && this.range <= 5.5 && this.me.clear()
+	}
+
+	protected start(move: Move) {
+		return this.me.start(move)
+	}
+
+	protected strike(move: Move) {
+		this.me.strike(move)
 	}
 
 	// What it has just begun is told at once, and its impatience is spent.

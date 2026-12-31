@@ -9,29 +9,29 @@ import type {Roll, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
 import {DT} from './wire.ts'
 
-export type GateWays = Ways & {
+export type GateWays<Move extends string> = Ways & {
 	// The long push that goes across to him: how soon after its time he uses it instead of a step he cannot take, and when
 	// it arrives, by how far it has to go. It starts just as early from close by, but gets there sooner.
 	readonly across: {
 		readonly after: number
 		readonly arrives: {readonly from: number; readonly least: number; readonly metre: number; readonly most: number}
-		readonly blow: string
+		readonly blow: Move
 	}
 	// What he strikes with where the next blow has no room, the first that has some; the last one always goes.
-	readonly close: readonly [string, string]
+	readonly close: readonly [Move, Move]
 	// Radians he may be off from who he strikes at.
 	readonly faces: number
 	// His phrases, and below which share of his life each begins.
-	readonly phrases: Array.NonEmptyReadonlyArray<{readonly below: number; readonly blows: readonly string[]}>
+	readonly phrases: Array.NonEmptyReadonlyArray<{readonly below: number; readonly blows: readonly Move[]}>
 	// How near he comes for a blow, in metres, and how near for every other one.
-	readonly reach: {readonly blows: Readonly<Record<string, number>>; readonly usual: number}
+	readonly reach: {readonly blows: Partial<Readonly<Record<Move, number>>>; readonly usual: number}
 	// Metres he looks and strikes higher than the others.
 	readonly taller: number
 	// Seconds he takes after a blow, and before a new phrase.
 	readonly waits: {readonly blow: Roll; readonly phrase: number}
 }
 
-export class GateMind extends Mind<GateWays> {
+export class GateMind<Move extends string> extends Mind<GateWays<Move>, Move> {
 	// The blow of the phrase that comes next.
 	beat = 0
 	phrase = 0
@@ -41,11 +41,11 @@ export class GateMind extends Mind<GateWays> {
 		return phrase.blows[this.beat % phrase.blows.length] ?? this.ways.close[1]
 	}
 
-	private attack(move: string) {
+	private attack(move: Move) {
 		this.beat = Number.increment(this.beat)
-		this.me.strike(move)
+		this.strike(move)
 		if (move === this.ways.across.blow) {
-			const how: GateWays['across']['arrives'] = this.ways.across.arrives
+			const how: GateWays<Move>['across']['arrives'] = this.ways.across.arrives
 			this.me.act.contact = clamp(how.from + how.metre * this.range, how.least, how.most)
 		}
 		this.me.faceTo(this.to)
@@ -58,7 +58,7 @@ export class GateMind extends Mind<GateWays> {
 		if (!this.me.foe.dead) this.engage()
 	}
 
-	private far(blow: string) {
+	private far(blow: Move) {
 		return this.ways.reach.blows[blow] ?? this.ways.reach.usual
 	}
 

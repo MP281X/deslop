@@ -10,6 +10,7 @@ import {MARK, Point, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
+import type {EventName} from '#rules/events.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, forRange, larger} from '#rules/math.ts'
 import type {Weight} from '#rules/motion.ts'
@@ -33,7 +34,7 @@ export class Blow {
 	readonly at = new Vec()
 	readonly way = new Vec()
 	readonly track = new Cut()
-	n = ''
+	n: EventName = 'hit'
 	colour = -1
 	power = 0
 	seed = 0
@@ -84,7 +85,7 @@ export class BlowPen {
 	private readonly dir = new Vec()
 	private readonly side = new Vec()
 	private readonly spot = new Point()
-	private readonly by: Readonly<Record<string, (blow: Blow, frame: Picture) => void>> = {
+	private readonly by: Partial<Record<EventName, (blow: Blow, frame: Picture) => void>> = {
 		block: blow => {
 			this.block(blow)
 		},

@@ -1,6 +1,6 @@
 // Torn paper stands open and sways, slides off as a line and opens again elsewhere. Two questions: whether he can hold
 // his blow until it opens, and whether he runs forward, under what falls on him.
-import {Array} from 'effect'
+import {Array, Schema} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
@@ -16,6 +16,7 @@ import {DT} from './wire.ts'
 const BEHIND = [0.4, 0.8, 1.2, 1.6]
 const QUARTER = Math.PI / 2
 
+const Blow = Schema.Literals(['line0', 'line1', 'sheet'])
 export type TornWays = Ways & {
 	// How often another blow follows the one before, and from how near.
 	readonly again: {readonly chance: number; readonly range: number}
@@ -58,14 +59,14 @@ function isLine(act: Act) {
 	return act.def.stretch[0] < Infinity
 }
 
-export class TornMind extends Mind<TornWays> {
+export class TornMind extends Mind<TornWays, typeof Blow.Type> {
 	// Whether it was free to do anything of its own in this step.
 	private free = false
 	private readonly out = new Way()
 
 	// Which side it will open to, seen from it: 1 its right, -1 its left.
 	private line(side = this.flip()) {
-		this.me.strike(side > 0 ? 'line0' : 'line1')
+		this.strike(side > 0 ? 'line0' : 'line1')
 		// Seconds it waits as a line.
 		this.me.act.reach = this.draw(this.ways.line.waits) * (this.crowd > 0 ? this.ways.line.crowd : 1)
 		this.me.turnThin(side)
@@ -73,7 +74,7 @@ export class TornMind extends Mind<TornWays> {
 	}
 
 	private sheet() {
-		this.me.strike('sheet')
+		this.strike('sheet')
 		this.me.tear.lies = this.to
 		this.me.tear.fall.set(this.me.place)
 		this.settleOver(this.me.act, 1)

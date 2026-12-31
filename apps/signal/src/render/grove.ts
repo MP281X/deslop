@@ -1,5 +1,5 @@
 // Decodes the Blender-authored procedural world kit into GPU buffers.
-import {Array, Effect, Function, Record, Schema} from 'effect'
+import {Array, Effect, Function, Record, Schema, pipe} from 'effect'
 
 import {extent} from './bounds.ts'
 import {bufferOf} from './buffers.ts'
@@ -17,11 +17,7 @@ const GroveDocument = Schema.fromJsonString(
 	})
 )
 
-export type GrovePart = {
-	readonly bind: (pass: GPURenderPassEncoder) => void
-	readonly count: number
-	readonly far: number
-}
+type GrovePart = {readonly bind: (pass: GPURenderPassEncoder) => void; readonly count: number; readonly far: number}
 const EMPTY_PART: GrovePart = {bind: Function.constVoid, count: 0, far: 0}
 
 export type GroveMeshData = {
@@ -46,7 +42,7 @@ export const readGrove = Effect.fn('Grove.readGrove')(function* (bytes: ArrayBuf
 	)
 })
 
-export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) {
+export const uploadGrove = Effect.fnUntraced(function* (device: GPUDevice, parts: readonly GroveMeshData[]) {
 	const uploaded = Record.fromIterableWith(parts, part => {
 		const vertices = bufferOf(device, Held.Prop, GPUBufferUsage.VERTEX, part.vertices)
 		const indices = bufferOf(device, Held.Prop, GPUBufferUsage.INDEX, part.indices)
@@ -60,6 +56,12 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		} satisfies GrovePart
 		return [part.name, built]
 	})
+	const lost = pipe(
+		PARTS,
+		Array.flatMap(p => [p.name, p.leaf, p.far]),
+		Array.difference(['', ...Record.keys(uploaded)])
+	)
+	if (Array.isReadonlyArrayNonEmpty(lost)) return yield* Effect.die(`The kit has no mesh called ${lost[0]}`)
 
 	return {
 		bounds: Array.map(PARTS, p =>
@@ -71,6 +73,6 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 		),
 		get: (name: string) => uploaded[name] ?? EMPTY_PART
 	}
-}
+})
 
-export type GroveKit = ReturnType<typeof uploadGrove>
+export type GroveKit = Effect.Success<ReturnType<typeof uploadGrove>>

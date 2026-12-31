@@ -9,6 +9,9 @@ import {MARK, grain, ink} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 import type {Beat} from './values.ts'
 
+// What the feet of a boss leave on the ground: prints that show which way it went, the rakes of its claws before it runs,
+// and where both hind feet dug in for a leap.
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -53,7 +56,7 @@ export class Tracks implements FightEffect {
 	step(frame: Picture) {
 		for (const one of frame.standing) {
 			const beats = TRACKS.beats[one.body.act.name]
-			if (Option.isSome(VALUES.bodies[one.body.kind.name].track) && Predicate.isNotUndefined(beats)) {
+			if (Option.isSome(ROSTER[one.body.kind.name].track) && Predicate.isNotUndefined(beats)) {
 				this.watch(one, beats, frame.wall)
 			}
 		}
@@ -78,7 +81,7 @@ export class Tracks implements FightEffect {
 	}
 
 	private lay(one: Standing, at: Vec, drag: number, wall: number) {
-		Option.map(VALUES.bodies[one.body.kind.name].track, sole => {
+		Option.map(ROSTER[one.body.kind.name].track, sole => {
 			const track = this.prints.next()
 			track.ahead.put(Math.sin(one.body.yaw), 0, Math.cos(one.body.yaw))
 			track.at.put(at.x, this.kit.floor.height(at.x, at.z, one.at.y), at.z)

@@ -1,5 +1,5 @@
 // What is heard, from the first touch on. One browser context at a time; everything that sounds belongs to it.
-import {Array, Effect, MutableHashMap, Number, Option, Predicate, Record, Schema, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, Record, Result, Schema, pipe} from 'effect'
 
 import {Bank} from './bank.ts'
 import {Bodies} from './coming.ts'
@@ -11,11 +11,12 @@ import type {Out} from './lifecycle.ts'
 import {Score} from './score.ts'
 import {FIGHT_SOUNDS} from './synth.ts'
 import {SAYS} from './voices.ts'
-import type {SayOptions} from './voices.ts'
+import type {Cue, SayOptions} from './voices.ts'
 import {Weather} from './weather.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
+import type {EventName} from '#rules/events.ts'
 import {clamp, larger} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 
@@ -27,9 +28,9 @@ const REMAKE_MS = 5000
 // Cap one-shot sound voices created in a single picture so a dense clash never stalls WebKit audio graph creation.
 const MAX_VOICES_PER_FRAME = 6
 // These begin a swing, these end one's own, and these that of whoever they happen to.
-const WINDS = ['charge', 'cut', 'heavy']
-const ENDS = ['die', 'parry']
-const STOPS = ['wall', 'hit', 'block', 'parry', 'dash', 'charge', 'cut', 'heavy']
+const WINDS: readonly EventName[] = ['charge', 'cut', 'heavy']
+const ENDS: readonly EventName[] = ['die', 'parry']
+const STOPS: readonly EventName[] = ['wall', 'hit', 'block', 'parry', 'dash', 'charge', 'cut', 'heavy']
 // Made first, so that a warning is never missing.
 const FIRST = [
 	'land_cloth',
@@ -48,7 +49,7 @@ const INKED = {hz: 520, q: 1.25, seconds: 0.09}
 
 export type HeardOptions = {
 	readonly at?: Spot
-	readonly n: string
+	readonly n: Cue
 	readonly power?: number
 	readonly say?: Option.Option<SayOptions>
 	readonly source?: number
@@ -181,7 +182,7 @@ class Mix {
 
 	event(heard: HeardOptions) {
 		if (!this.runs) return
-		const n: string = heard.n
+		const n: Cue = heard.n
 		const source = heard.source ?? -1
 		if (Array.contains(STOPS, n)) this.duck(source)
 		if (Array.contains(ENDS, n)) this.duck(heard.target ?? -1)
@@ -221,6 +222,7 @@ export class FightSound {
 	private isAllowed = false
 	private readonly bank = new Bank()
 	private clock = -1
+	private failedAt = -REMAKE_MS
 	private readonly ear: Ear = {ex: 0, ey: 1.5, ez: 0, rx: 1, rz: 0}
 	private isStanding = false
 	private mix = Option.none<Mix>()
@@ -286,7 +288,15 @@ export class FightSound {
 			this.remadeAt = now
 			this.drop()
 		}
-		if (Option.isNone(this.mix)) this.make(now)
+		if (Option.isNone(this.mix)) {
+			const made = Result.try(() => {
+				this.make(now)
+			})
+			if (Result.isFailure(made)) {
+				this.failedAt = now
+				this.run(Effect.logWarning('The browser gave no sound', made.failure))
+			}
+		}
 		Option.map(this.mix, mix => {
 			const audio: AudioContext = mix.audio
 			if (audio.state === 'running' || audio.state === 'closed') return
@@ -314,7 +324,7 @@ export class FightSound {
 		this.ear.rx = -Math.cos(at.yaw)
 		this.ear.rz = Math.sin(at.yaw)
 		// Back at a page that let go of its sound.
-		if (this.isAllowed && Option.isNone(this.mix)) this.start()
+		if (this.isAllowed && Option.isNone(this.mix) && performance.now() - this.failedAt > REMAKE_MS) this.start()
 		Option.map(this.mix, mix => {
 			this.watchClock(mix.audio)
 			mix.frame(t, rain, wind)

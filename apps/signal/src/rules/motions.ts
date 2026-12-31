@@ -1,6 +1,6 @@
 // What each move wants of a body, as the approved prototype settled it: a few poses at a few moments. Angles in degrees,
 // metres from between the feet, the grip from between the shoulders. A key names only what changes from the key before.
-import {Array} from 'effect'
+import {Array, Schema, Struct} from 'effect'
 
 import {Keys, moves, pose} from './motion.ts'
 import type {MoveOptions} from './motion.ts'
@@ -155,8 +155,8 @@ const DIE: MoveOptions = {
 		[-0.2, -0.46]
 	],
 	steps: [
-		{at: 0.06, foot: 1, high: 0.05, strike: 0, till: 0.216, trail: 50, x: -0.2, yaw: -0.1, z: -0.46},
-		{at: 0.144, foot: 0, high: 0.05, strike: 0, till: 0.273333, trail: 50, x: 0.2, yaw: 0.1, z: -0.4}
+		{at: 0.06, foot: 1, high: 0.05, till: 0.216, trail: 50, x: -0.2, yaw: -0.1, z: -0.46},
+		{at: 0.144, foot: 0, high: 0.05, till: 0.273333, trail: 50, x: 0.2, yaw: 0.1, z: -0.4}
 	],
 	stiff: 0.7,
 	track: 0
@@ -355,8 +355,8 @@ const RISE = {
 		[-0.2, 0.36]
 	],
 	steps: [
-		{at: 0.46, foot: 1, high: 0.07, strike: 0, till: 0.7, trail: 28, x: -0.24, yaw: -0.5, z: -0.3},
-		{at: 0.72, foot: 0, high: 0.06, strike: 0, till: 0.92, trail: 28, x: 0.17, z: 0.3}
+		{at: 0.46, foot: 1, high: 0.07, till: 0.7, x: -0.24, yaw: -0.5, z: -0.3},
+		{at: 0.72, foot: 0, high: 0.06, till: 0.92, x: 0.17, z: 0.3}
 	],
 	stiff: 0.9
 } as const satisfies MoveOptions
@@ -407,8 +407,8 @@ const FALL: MoveOptions = {
 	lock: [0, 1.4],
 	next: 1.5,
 	steps: [
-		{at: 0.04, foot: 0, high: 0.34, strike: 0, till: 0.32, trail: -20, x: 0.2, yaw: 0.2, z: 0.46},
-		{at: 0.08, foot: 1, high: 0.28, strike: 0, till: 0.37, trail: -14, x: -0.2, yaw: -0.3, z: 0.36},
+		{at: 0.04, foot: 0, high: 0.34, till: 0.32, trail: -20, x: 0.2, yaw: 0.2, z: 0.46},
+		{at: 0.08, foot: 1, high: 0.28, till: 0.37, trail: -14, x: -0.2, yaw: -0.3, z: 0.36},
 		...Array.map(RISE.steps, step => ({...step, at: step.at + 0.78, till: step.till + 0.78}))
 	]
 }
@@ -577,10 +577,10 @@ function lieBack(head: number) {
 		next: 99,
 		rest: 1.5,
 		steps: [
-			{at: 0.1, foot: 0, high: 0.08, strike: 0, till: 0.34, trail: 10, x: 0.2, yaw: 0.35, z: 0.3},
-			{at: 0.2, foot: 1, high: 0.1, strike: 0, till: 0.5, trail: -10, x: -0.2, yaw: -0.4, z: 0.42},
-			{at: 0.5, foot: 1, high: 0.03, strike: 0, till: 0.76, trail: -20, x: -0.17, yaw: -0.45, z: 0.67},
-			{at: 0.56, foot: 0, high: 0.03, strike: 0, till: 0.84, trail: -20, x: 0.22, yaw: 0.55, z: 0.6}
+			{at: 0.1, foot: 0, high: 0.08, till: 0.34, trail: 10, x: 0.2, yaw: 0.35, z: 0.3},
+			{at: 0.2, foot: 1, high: 0.1, till: 0.5, trail: -10, x: -0.2, yaw: -0.4, z: 0.42},
+			{at: 0.5, foot: 1, high: 0.03, till: 0.76, trail: -20, x: -0.17, yaw: -0.45, z: 0.67},
+			{at: 0.56, foot: 0, high: 0.03, till: 0.84, trail: -20, x: 0.22, yaw: 0.55, z: 0.6}
 		],
 		stiff: 0.75
 	} satisfies MoveOptions
@@ -670,9 +670,9 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 					[-0.15, -0.62]
 				],
 		steps: [
-			{at: 0.02, foot: side.hind, high: 0.07, strike: 0, till: 0.2, trail: 30, x: 0.2 * side.s, z: -0.72},
-			{at: 0.19, foot: 1 - side.hind, high: 0.06, strike: 0, till: 0.36, trail: 16, x: -0.18 * side.s, z: 0.3},
-			{at: 0.33, foot: side.hind, high: 0.05, strike: 0, till: 0.48, trail: 40, x: 0.15 * side.s, z: -0.62}
+			{at: 0.02, foot: side.hind, high: 0.07, till: 0.2, trail: 30, x: 0.2 * side.s, z: -0.72},
+			{at: 0.19, foot: 1 - side.hind, high: 0.06, till: 0.36, trail: 16, x: -0.18 * side.s, z: 0.3},
+			{at: 0.33, foot: side.hind, high: 0.05, till: 0.48, trail: 40, x: 0.15 * side.s, z: -0.62}
 		],
 		stiff: 0.6,
 		track: 0
@@ -859,7 +859,7 @@ export const HERO_MOTIONS = moves({
 			[0.17, -0.36],
 			[-0.13, 0.42]
 		],
-		steps: [{at: 0.028824, foot: 1, high: 0.13, strike: 0, till: 0.152, trail: 28, x: -0.13, yaw: -0.12, z: 0.42}],
+		steps: [{at: 0.028824, foot: 1, high: 0.13, till: 0.152, x: -0.13, yaw: -0.12, z: 0.42}],
 		stiff: 2.4,
 		stop: 0.05,
 		track: 0.11,
@@ -939,7 +939,7 @@ export const HERO_MOTIONS = moves({
 			[0.14, 0.42],
 			[-0.17, -0.36]
 		],
-		steps: [{at: 0.0155, foot: 0, high: 0.12, strike: 0, till: 0.1575, trail: 28, x: 0.14, yaw: 0.12, z: 0.42}],
+		steps: [{at: 0.0155, foot: 0, high: 0.12, till: 0.1575, x: 0.14, yaw: 0.12, z: 0.42}],
 		stiff: 2.4,
 		stop: 0.05,
 		track: 0.11,
@@ -1019,8 +1019,8 @@ export const HERO_MOTIONS = moves({
 			[-0.15, 0.44]
 		],
 		steps: [
-			{at: 0.05, foot: 1, high: 0.22, strike: -6, till: 0.197818, trail: 28, x: -0.15, yaw: -0.15, z: 0.44},
-			{at: 0.1, foot: 0, high: 0.09, strike: 0, till: 0.212364, trail: 28, x: 0.17, yaw: 0.3, z: -0.34}
+			{at: 0.05, foot: 1, high: 0.22, strike: -6, till: 0.197818, x: -0.15, yaw: -0.15, z: 0.44},
+			{at: 0.1, foot: 0, high: 0.09, till: 0.212364, x: 0.17, yaw: 0.3, z: -0.34}
 		],
 		stiff: 2.4,
 		stop: 0.07,
@@ -1178,8 +1178,8 @@ export const HERO_MOTIONS = moves({
 			[-0.16, 0.44]
 		],
 		steps: [
-			{at: 0.285, foot: 1, high: 0.15, strike: 0, till: 0.372308, trail: 28, x: -0.16, yaw: 0.05, z: 0.44},
-			{at: 0.386154, foot: 0, high: 0.06, strike: 0, till: 0.6175, trail: 28, x: 0.2, yaw: 0.7, z: -0.36}
+			{at: 0.285, foot: 1, high: 0.15, till: 0.372308, x: -0.16, yaw: 0.05, z: 0.44},
+			{at: 0.386154, foot: 0, high: 0.06, till: 0.6175, x: 0.2, yaw: 0.7, z: -0.36}
 		],
 		stiff: 2.4,
 		stop: 0.1,
@@ -1345,6 +1345,7 @@ export const COMMON = {
 	thud: THUD,
 	tow: HANGING
 } satisfies Record<string, MoveOptions>
+export const Learnt = Schema.Literals(Struct.keys(COMMON))
 export const FOE_MOTIONS = moves({
 	...COMMON,
 	reap: {
@@ -1429,7 +1430,7 @@ export const FOE_MOTIONS = moves({
 			[0.2, -0.34],
 			[-0.19, 0.44]
 		],
-		steps: [{at: 0.6, foot: 1, high: 0.1, strike: 0, till: 0.81, trail: 28, x: -0.19, yaw: 0, z: 0.44}],
+		steps: [{at: 0.6, foot: 1, high: 0.1, till: 0.81, x: -0.19, yaw: 0, z: 0.44}],
 		stiff: 1.2,
 		stop: 0.1,
 		touch: 0.8,
@@ -1487,7 +1488,7 @@ export const FOE_MOTIONS = moves({
 			[0.19, -0.34],
 			[-0.18, 0.42]
 		],
-		steps: [{at: 0.6, foot: 1, high: 0.2, strike: -6, till: 0.85, trail: 28, x: -0.18, yaw: -0.15, z: 0.42}],
+		steps: [{at: 0.6, foot: 1, high: 0.2, strike: -6, till: 0.85, x: -0.18, yaw: -0.15, z: 0.42}],
 		stiff: 1.3,
 		stop: 0.12,
 		touch: 0.88,
@@ -1578,7 +1579,7 @@ export const FOE_MOTIONS = moves({
 			[0.18, -0.32],
 			[-0.17, 0.42]
 		],
-		steps: [{at: 0.5, foot: 1, high: 0.13, strike: 0, till: 0.71, trail: 28, x: -0.17, yaw: 0, z: 0.42}],
+		steps: [{at: 0.5, foot: 1, high: 0.13, till: 0.71, x: -0.17, yaw: 0, z: 0.42}],
 		stiff: 1.2,
 		stop: 0.09,
 		touch: 0.7,

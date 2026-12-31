@@ -9,16 +9,17 @@ import type {SayOptions, Voice} from './voices.ts'
 
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
+import type {EventName} from '#rules/events.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {ENEMY_KINDS, NAMES} from '#rules/kinds.ts'
 import {clamp, larger} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
-const ANSWER = ['block', 'parry', 'die', 'stagger', 'limp', 'through']
-const CRITS = ['crit', 'critend']
+const ANSWER: readonly EventName[] = ['block', 'parry', 'die', 'stagger', 'limp', 'through']
+const CRITS: readonly EventName[] = ['crit', 'critend']
 // Heard through the ink world if a body has a warning of its own.
-const WARNS = ['white', 'red']
-const VARY = ['cut', 'white', 'red']
+const WARNS: readonly EventName[] = ['white', 'red']
+const VARY: readonly EventName[] = ['cut', 'white', 'red']
 
 function alreadySpoken(event: WireEvent, voice: Voice) {
 	if (event.n === 'die') return Option.isSome(voice.out)

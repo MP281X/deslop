@@ -182,6 +182,10 @@ export class Hands {
 	}
 	release() {
 		this.input.release()
+		this.leave()
+	}
+	// Only the ends of what he holds are still said.
+	leave() {
 		this.asks.leave()
 	}
 	get device() {
@@ -218,7 +222,7 @@ export class Hands {
 		}
 		const turn = this.input.controls.look()
 		if (hand.atlas) {
-			this.asks.leave()
+			this.leave()
 			return {held: false, pick: -1, toggle: false, wheel: 0, x: 0, y: 0}
 		}
 		const pace = 2 ** ((hand.camera - 0.5) * 2.6)

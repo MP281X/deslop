@@ -359,8 +359,8 @@ function strike(blow: BlowOptions) {
 		power: blow.warn === 'red' ? 5.4 : 4,
 		side: blow.way === 'round' ? turns : 0,
 		steps: [
-			{at: blow.at - 0.31, foot: 0, high: 0.12, strike: 0, till: blow.at + 0.02, trail: 28, x: 0.3, z: 0.23},
-			{at: end + 0.35, foot: 1, high: 0.12, strike: 0, till: end + 0.69, trail: 28, x: -0.3, z: -0.12}
+			{at: blow.at - 0.31, foot: 0, high: 0.12, till: blow.at + 0.02, x: 0.3, z: 0.23},
+			{at: end + 0.35, foot: 1, high: 0.12, till: end + 0.69, x: -0.3, z: -0.12}
 		],
 		stiff: 1.3,
 		stop: 0.09,
