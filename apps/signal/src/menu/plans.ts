@@ -4,6 +4,11 @@ import type {Rect} from './controls.ts'
 
 import {clamp, larger, smaller} from '#rules/math.ts'
 
+// The least a finger finds.
+const TOUCH = 44
+// The faces of the Dev page: every kind of enemy, and the one that clears them all.
+export const TILES = 8
+
 // The menu sign and the always-visible frame counter occupy this corner.
 export const HUD = {gap: 6, height: 38, sign: 56, width: 118} as const
 export const CORNER = HUD.sign + HUD.width
@@ -23,22 +28,26 @@ export function paper(free: number, room: number) {
 	const across = room < 460 && free >= 480
 	const wide = Number.round(smaller(free - 8, across ? 748 : clamp(free * 0.84, 372, 585)), 0)
 	const gap = 8
-	const portraits = 6 * 44
-	const minimum = across ? portraits + gap + 4 * 44 : portraits
+	const least = 6 * TOUCH
+	const minimum = across ? least + gap + 4 * TOUCH : least
 	const inset = clamp((wide - minimum) / 2, 12, 20)
 	const span = wide - inset * 2
-	const column = across ? larger(portraits, (span - gap) / 2) : span
+	const column = across ? larger(least, (span - gap) / 2) : span
 	const unit = clamp(column / 250, 1.4, 1.7)
-	const faceColumns = column < portraits ? 3 : 6
-	const faceHeight = Number.round(clamp(column / faceColumns - 8, 38, 68), 0) + 32
-	const faces: Rect = [inset, 16, column, faceHeight * (6 / faceColumns)]
+	const toolsX = across ? inset + column + gap : inset
+	const toolWidth = wide - inset - toolsX
+	const lines = toolWidth < least ? 4 : 3
+	const faceColumns = column < TILES * TOUCH ? TILES / 2 : TILES
+	const rows = TILES / faceColumns
+	// Two rows of them shrink before the sheet has to scroll.
+	const others = across ? 126 : 141 + lines * 48
+	const widest = smaller(column / faceColumns - 8, (room - others) / rows - 32)
+	const faceHeight = Number.round(clamp(widest, 38, 68), 0) + 32
+	const faces: Rect = [inset, 16, column, faceHeight * rows]
 	const rule = faces[1] + faces[3] + 2
 	const weather: Rect = [inset, rule + 2, column, 46]
 	const end = weather[1] + weather[3]
 	const top = across ? faces[1] + 13 : end + 15
-	const toolsX = across ? inset + column + gap : inset
-	const toolWidth = wide - inset - toolsX
-	const lines = toolWidth < portraits ? 4 : 3
 	const tools: Rect = [toolsX, top, toolWidth, across ? larger(lines * 44, end - top) : lines * 48]
 	const tabs: Rect = [inset, top + tools[3] + 5, span, 48]
 	const high = tabs[1] + tabs[3] + 7

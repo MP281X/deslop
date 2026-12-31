@@ -1,5 +1,5 @@
 // Hand-drawn Sketchbook Atlas shrine seals, explored visibility, overlap layout and tap hit-testing.
-import {Array, Filter, MutableHashMap, MutableHashSet, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
+import {Array, Filter, MutableHashMap, MutableHashSet, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
 import {REACH, address} from './trail.ts'
 import type {Footprint, Trail} from './trail.ts'
@@ -7,12 +7,16 @@ import type {Footprint, Trail} from './trail.ts'
 import {INK, RED, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import type {Pen} from '#menu/pen.ts'
-import type {Country} from '#rules/country.ts'
+import {isBoss} from '#rules/encounter.ts'
+import {encounterAt} from '#rules/land.ts'
+import type {Land} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {SETTLEMENTS} from '#rules/settlements.ts'
-import {FIELD} from '#rules/watershed.ts'
+import {FIELD, fieldAt} from '#rules/watershed.ts'
 
 const SEPIA = '#463329'
+// Which of them keeps its place when two would overlap.
+const RANKS = {beaten: 1, cleared: 0, sealed: 2} as const
 
 export const SEAL_SIZE = 56
 export const SEAL_HALF = SEAL_SIZE / 2
@@ -35,7 +39,9 @@ const OFFSETS = [
 
 export type AtlasView = {readonly scale: number; readonly x: number; readonly z: number}
 export type Viewport = {readonly height: number; readonly width: number}
-export type Seal = {readonly cleared: boolean; readonly key: number; readonly x: number; readonly z: number}
+// A shrine still closed, one that is open to travel to, or the ground of a boss somebody has beaten.
+const Sign = Schema.Literals(['beaten', 'cleared', 'sealed'])
+export type Seal = {readonly key: number; readonly sign: typeof Sign.Type; readonly x: number; readonly z: number}
 export type PlacedSeal = Seal & {
 	readonly ax: number
 	readonly ay: number
@@ -44,15 +50,14 @@ export type PlacedSeal = Seal & {
 	readonly vy: number
 }
 
-export type SealStamps = {
+export type SealStamps = Readonly<Record<typeof Sign.Type, HTMLCanvasElement>> & {
 	readonly active: HTMLCanvasElement
-	readonly cleared: HTMLCanvasElement
 	readonly rejected: HTMLCanvasElement
-	readonly sealed: HTMLCanvasElement
 }
 
 const byPriority: Order.Order<Seal> = Order.make((a, b) => {
-	if (a.cleared !== b.cleared) return a.cleared ? -1 : 1
+	const rank = RANKS[a.sign] - RANKS[b.sign]
+	if (rank !== 0) return rank < 0 ? -1 : 1
 	return Number.Order(a.key, b.key)
 })
 
@@ -62,7 +67,7 @@ export function isRevealed(marks: Option.Option<readonly Footprint[]>, x: number
 }
 
 export function exploredSeals(
-	country: Country,
+	land: Land,
 	trail: Trail,
 	view: AtlasView,
 	viewport: Viewport,
@@ -70,14 +75,35 @@ export function exploredSeals(
 ): readonly Seal[] {
 	const clearedSet = MutableHashSet.fromIterable(clearedKeys)
 	const radius = Math.hypot(viewport.width, viewport.height) / (2 * view.scale) + FIELD
+	// Only a boss leaves the key of its own ground, a shrine that of its site. Look at the address first: to ask who
+	// lives in a field far away costs a survey.
+	const beaten = pipe(
+		clearedKeys,
+		Array.filter(key => {
+			const at = fieldAt(key)
+			const away = Math.hypot((at.i + 0.5) * FIELD - view.x, (at.j + 0.5) * FIELD - view.z)
+			return key < land.encounters.length || away <= radius
+		}),
+		Array.flatMap(key => {
+			const fight = encounterAt(land, key)
+			if (Predicate.isUndefined(fight) || !isBoss(fight)) return []
+			const x: number = fight.at.x
+			const z: number = fight.at.z
+			const page = address(Math.floor(x / FIELD), Math.floor(z / FIELD))
+			if (Math.hypot(x - view.x, z - view.z) > radius) return []
+			if (!isRevealed(MutableHashMap.get(trail.pages, page), x, z)) return []
+			return [{key, sign: 'beaten', x, z} satisfies Seal]
+		})
+	)
 	const found = Array.empty<Seal>()
-	country.nearby(view.x, view.z, radius, site => {
+	Option.getOrUndefined(land.country)?.nearby(view.x, view.z, radius, site => {
 		if (!SETTLEMENTS[site.kind].trial) return
 		const page = address(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
 		if (!isRevealed(MutableHashMap.get(trail.pages, page), site.x, site.z)) return
-		found[found.length] = {cleared: MutableHashSet.has(clearedSet, site.key), key: site.key, x: site.x, z: site.z}
+		const sign = MutableHashSet.has(clearedSet, site.key) ? 'cleared' : 'sealed'
+		found[found.length] = {key: site.key, sign, x: site.x, z: site.z}
 	})
-	return found
+	return [...found, ...beaten]
 }
 
 type Obstacle = {readonly r: number; readonly x: number; readonly y: number}
@@ -141,7 +167,7 @@ export function layoutSeals(
 			occupied[occupied.length] = {r: 24, x: chosen.vx, y: chosen.vy}
 			return {...seal, ax, ay, offset: chosen.offset, vx: chosen.vx, vy: chosen.vy} satisfies PlacedSeal
 		}),
-		Array.partition(Filter.fromPredicate(Struct.get('cleared')))
+		Array.partition(Filter.fromPredicate(seal => seal.sign === 'cleared'))
 	)
 	return [...uncleared, ...cleared]
 }
@@ -156,7 +182,7 @@ function sealScore(seal: PlacedSeal, x: number, y: number) {
 
 export function pickClearedSeal(placed: readonly PlacedSeal[], x: number, y: number): Option.Option<PlacedSeal> {
 	return Array.reduce(placed, {distance: Infinity, seal: Option.none<PlacedSeal>()}, (current, seal) => {
-		if (!seal.cleared) return current
+		if (seal.sign !== 'cleared') return current
 		const score = sealScore(seal, x, y)
 		return score < current.distance ? {distance: score, seal: Option.some(seal)} : current
 	}).seal
@@ -304,6 +330,30 @@ export function makeSealStamps(): SealStamps {
 	)
 	cleared.line([c - 3.6, c, c + 3.6, c], 1.4, WHITE)
 
+	// A beaten boss: its bowed horns and brow in ink on a torn ring, struck through once.
+	const beaten = canvasOf(SEAL_SIZE, SEAL_SIZE)
+	beaten.reset(521)
+	fillCircle(beaten, c, c, 17.4, '#fbf6eaf2')
+	fillCircle(beaten, c, c, 14.6, '#46332926')
+	beaten.line(arcPath(c, c, 15.6, -0.5, Math.PI * 0.62, 14), 2.2, SEPIA, 0.07)
+	beaten.line(arcPath(c, c, 15.6, Math.PI * 0.74, Math.PI * 1.38, 14), 2.2, SEPIA, 0.07)
+	beaten.line([c - 4.5, c - 1.1, c - 9.5, c - 3, c - 11, c - 9.5], 2.8, INK)
+	beaten.line([c + 4.5, c - 1.1, c + 9.5, c - 3, c + 11, c - 9.5], 2.8, INK)
+	fillPoly(
+		beaten,
+		[
+			[c - 6.6, c - 3],
+			[c + 6.6, c - 3],
+			[c + 4.4, c + 6],
+			[c, c + 10],
+			[c - 4.4, c + 6]
+		],
+		INK
+	)
+	beaten.line([c - 3.9, c + 0.9, c - 1.5, c + 2.2], 1.6, WHITE)
+	beaten.line([c + 3.9, c + 0.9, c + 1.5, c + 2.2], 1.6, WHITE)
+	beaten.line([c - 13, c + 11, c + 13, c - 10], 3, RED)
+
 	// Active/hover ring stamped around a hovered or travelling cleared seal.
 	const active = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	active.reset(313)
@@ -319,5 +369,11 @@ export function makeSealStamps(): SealStamps {
 	rejected.line([c - 10, c - 10, c + 10, c + 10], 3.2, SEPIA)
 	rejected.line([c + 10, c - 10, c - 10, c + 10], 3.2, RED)
 
-	return {active: active.g.canvas, cleared: cleared.g.canvas, rejected: rejected.g.canvas, sealed: sealed.g.canvas}
+	return {
+		active: active.g.canvas,
+		beaten: beaten.g.canvas,
+		cleared: cleared.g.canvas,
+		rejected: rejected.g.canvas,
+		sealed: sealed.g.canvas
+	}
 }

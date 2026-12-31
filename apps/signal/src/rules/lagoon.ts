@@ -2,6 +2,7 @@
 import {Array, Effect, Function, MutableRef, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {Country} from './country.ts'
+import {exactAtan2} from './exact.ts'
 import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from './glb.ts'
 import {openSaddle, outside} from './saddle.ts'
 
@@ -133,12 +134,13 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		place('FALLS', -2.25, -7, -0.42)
 	)
 	const boss = place('Doorman', 1, -10, 0).spot
+	const cove = places[0].spot
 	// Wake the Doorman at the far end of the bridge; keep the cove outside his leash.
 	const land: Land = {
 		country: Option.none(),
 		encounters: [
 			{
-				arena: Option.none(),
+				arena: Option.some({approach: {...cove, yaw: exactAtan2(boss.x - cove.x, boss.z - cove.z)}, fins: []}),
 				at: boss,
 				clear: 0,
 				height: 1.4,
@@ -164,7 +166,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 			return [{at: gripOn(post, out), out, to: new Vec(-1.85, floor(-1.85, z, Infinity), z)}]
 		}),
 		roof: Function.constant(Infinity),
-		start: {foe: boss, hero: places[0].spot},
+		start: {foe: boss, hero: cove},
 		surface: Function.constant('stone'),
 		water: Function.constant(0),
 		wind: Function.constant(0.35)

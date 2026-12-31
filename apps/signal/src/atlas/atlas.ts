@@ -1,4 +1,4 @@
-import {Array, Effect, Function, MutableHashMap, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
 
 import {View} from './navigation.ts'
 import {SEAL_HALF, SEAL_SIZE, exploredSeals, layoutSeals, makeSealStamps, pickClearedSeal} from './seals.ts'
@@ -14,7 +14,7 @@ import {makeButton} from '#menu/controls.ts'
 import {INK, RED, TEAL, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
-import type {Country} from '#rules/country.ts'
+import type {Land} from '#rules/land.ts'
 import {clamp, forRange, smaller, larger} from '#rules/math.ts'
 import {FIELD} from '#rules/watershed.ts'
 import {FRIENDS} from '#rules/wire.ts'
@@ -100,7 +100,7 @@ export class Atlas {
 	private readonly pins = Array.makeBy(Number.increment(FRIENDS), () => canvasOf(40, 40))
 	private readonly stamps: SealStamps = makeSealStamps()
 	private readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
-	private readonly country: Option.Option<Country>
+	private readonly land: Land
 	private readonly parcel: ArrayBuffer
 	private readonly run: (effect: Effect.Effect<void>) => void
 	private readonly workshop = new Workshop<AtlasWork>(fails => {
@@ -137,10 +137,10 @@ export class Atlas {
 		parcel: ArrayBuffer,
 		signal: AbortSignal,
 		roster: () => Option.Option<Roster>,
-		country: Option.Option<Country> = Option.none(),
-		run: (effect: Effect.Effect<void>) => void = Function.constVoid
+		land: Land,
+		run: (effect: Effect.Effect<void>) => void
 	) {
-		this.country = country
+		this.land = land
 		this.roster = roster
 		this.resume = resume
 		this.parcel = parcel
@@ -310,7 +310,7 @@ export class Atlas {
 		g.fill()
 		g.beginPath()
 		g.arc(cx + seal.ax, cy + seal.ay, 2.5, 0, Math.PI * 2)
-		g.fillStyle = seal.cleared ? RED : SEPIA
+		g.fillStyle = seal.sign === 'sealed' ? SEPIA : RED
 		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
 		g.fill()
 		g.restore()
@@ -319,7 +319,7 @@ export class Atlas {
 		const g: CanvasRenderingContext2D = this.surface
 		const travelling = Option.getOrUndefined(this.travelling)
 		const isTravelling = travelling?.key === seal.key
-		if (seal.cleared && (isTravelling || Option.contains(this.hoveredKey, seal.key))) {
+		if (seal.sign === 'cleared' && (isTravelling || Option.contains(this.hoveredKey, seal.key))) {
 			g.drawImage(this.stamps.active, left, top, SEAL_SIZE, SEAL_SIZE)
 		}
 		if (travelling?.key === seal.key && !this.calm.matches) {
@@ -338,15 +338,10 @@ export class Atlas {
 		}
 	}
 	private paintSeals(ratio: number) {
-		const country = Option.getOrUndefined(this.country)
-		if (Predicate.isUndefined(country)) {
-			this.shownSeals = []
-			return
-		}
 		const g = this.surface
 		const cleared = Option.getOrUndefined(this.roster())?.seals() ?? []
 		const viewport = {height: innerHeight, width: innerWidth}
-		const found = exploredSeals(country, this.trail, this.view, viewport, cleared)
+		const found = exploredSeals(this.land, this.trail, this.view, viewport, cleared)
 		this.shownSeals = layoutSeals(found, this.view, viewport, this.here)
 		this.paintedHere = this.here
 		const cx = innerWidth / 2
@@ -358,7 +353,7 @@ export class Atlas {
 			if (seal.offset) this.leader(seal, cx, cy)
 			const left = cx + seal.vx - SEAL_HALF
 			const top = cy + seal.vy - SEAL_HALF
-			g.drawImage(seal.cleared ? this.stamps.cleared : this.stamps.sealed, left, top, SEAL_SIZE, SEAL_SIZE)
+			g.drawImage(this.stamps[seal.sign], left, top, SEAL_SIZE, SEAL_SIZE)
 			this.travelMark(seal, left, top, now)
 		}
 		g.restore()

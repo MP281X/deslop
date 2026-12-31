@@ -15,12 +15,16 @@ import {AdminAction} from '#lobby/contract.ts'
 import type {AdminSheetHost} from '#menu/sheet.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
 import type {Engine, RenderStateOptions} from '#render/engine.ts'
-import {ENEMY_KINDS} from '#rules/kinds.ts'
+import type {BossHalf} from '#rules/encounter.ts'
+import {ENEMY_KINDS, enemyAt, numberOfEnemy} from '#rules/kinds.ts'
 import type {EnemyName} from '#rules/kinds.ts'
 import type {Land} from '#rules/land.ts'
 import type {Manner} from '#rules/mind.ts'
 import {CLEAR} from '#rules/weather.ts'
 import type {SkyKind} from '#rules/weather.ts'
+
+// Metres within which a boss counts as beside him: from the way in to the far side of its floor.
+const BESIDE = 45
 
 type AdminUi = {readonly dev: DevTab; readonly shapes: Shapes}
 export type DoorContext = {
@@ -73,6 +77,7 @@ export class Door {
 			this.lastUndying = this.admin.undying()
 		}
 		const standing = this.admin?.standing() ?? []
+		const me = Array.findFirst(standing, one => one.nth === 0)
 		const sky = this.admin?.sky() ?? CLEAR
 		return {
 			benchProgress: Option.map(this.bench, bench => bench.share),
@@ -89,6 +94,20 @@ export class Door {
 				Record.fromEntries
 			),
 			fog: sky.fog,
+			halves: pipe(
+				standing,
+				Array.filter(
+					one =>
+						one.body.kind.role === 'boss' &&
+						!one.body.dead &&
+						Option.exists(me, other => Math.hypot(other.at.x - one.at.x, other.at.z - one.at.z) < BESIDE)
+				),
+				Array.map(one => {
+					const half: typeof BossHalf.Type = one.body.hp < one.body.full / 2 ? 'second' : 'first'
+					return Tuple.make(one.body.kind.name, half)
+				}),
+				Record.fromEntries
+			),
 			hour: sky.hour,
 			ink: this.ink,
 			manner: this.lastManner,
@@ -140,7 +159,11 @@ export class Door {
 					setWind: value => {
 						MutableHashMap.set(this.changes, 'wind', value)
 					},
-					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
+					spawnEnemy: (kind: typeof EnemyName.Type) => {
+						this.admin?.adminAction(AdminAction.cases.Spawn.make({kind}))
+						// A boss is met where it lives: show him the way in.
+						if (enemyAt(numberOfEnemy(kind)).role === 'boss') ctx.sheet.close()
+					},
 					stopBenchmark: () => {
 						this.stopBenchmark()
 					},
@@ -155,7 +178,8 @@ export class Door {
 					toggleShapes: () => {
 						this.showShapes = !this.showShapes
 						if (!this.showShapes) shapes.clear()
-					}
+					},
+					turnBoss: (kind, half) => this.admin?.adminAction(AdminAction.cases.Turn.make({half, kind}))
 				})
 				ctx.sheet.attach(dev)
 				this.ui = Option.some({dev, shapes})

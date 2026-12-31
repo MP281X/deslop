@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Predicate, String, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Schema, String, Tuple, pipe} from 'effect'
 
 import {PASS_WORDS, topPass} from './bench.ts'
 import type {Result} from './bench.ts'
@@ -15,17 +15,37 @@ import {cell} from '#menu/plans.ts'
 import type {Plan} from '#menu/plans.ts'
 import type {DevSheet} from '#menu/sheet.ts'
 import {GPU_PASSES} from '#render/chip-clock.ts'
+import {BossHalf} from '#rules/encounter.ts'
 import {ENEMY_KINDS} from '#rules/kinds.ts'
 import type {EnemyName} from '#rules/kinds.ts'
 import type {LandPlace} from '#rules/land.ts'
-import {forRange, smaller} from '#rules/math.ts'
+import {forRange, larger, smaller} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
 import {BUDGET} from '#stage/cadence.ts'
 
 const PASS_LINES = ['PASS', 'P50', 'P99', 'MEAN'] as const
 // Pixels below the places for the passes of the graphics chip.
 const PASS_ROOM = 58
+const HALVES = {away: 'Spawn', first: 'Second half of', second: 'Start again'} as const
+// A cross to bring one, two arrows on to its second half, and a turn back to the first.
+const BADGES: Readonly<Record<typeof Half.Type, readonly (readonly number[])[]>> = {
+	away: [
+		[8.5, 2.5, 8.5, 14.5],
+		[2.5, 8.5, 14.5, 8]
+	],
+	first: [
+		[3.5, 3.5, 8, 8.5, 3.5, 13.5],
+		[9, 3.5, 13.5, 8.5, 9, 13.5]
+	],
+	second: [
+		[4, 5.5, 8.5, 3, 13, 5.5, 13.5, 10.5, 9.5, 14, 4.5, 12.5],
+		[3.5, 1.5, 4, 5.5, 8, 7]
+	]
+}
 const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
+
+// What the face of a boss does next: bring him to it, or once it is there turn its fight to the other half.
+export const Half = Schema.Literals(['away', ...BossHalf.literals])
 
 export type AdminSnapshot = {
 	readonly benchProgress: Option.Option<number>
@@ -33,6 +53,8 @@ export type AdminSnapshot = {
 	readonly foeCount: number
 	readonly foeCounts: Readonly<Record<string, number>>
 	readonly fog: number
+	// Which half of its fight each boss beside him is in.
+	readonly halves: Readonly<Record<string, typeof Half.Type>>
 	readonly hour: number
 	readonly ink: boolean
 	readonly manner: typeof Manner.Type
@@ -59,6 +81,7 @@ export type AdminHandlers = {
 	readonly teleport: (place: number) => void
 	readonly toggleInk: () => void
 	readonly toggleShapes: () => void
+	readonly turnBoss: (kind: typeof EnemyName.Type, half: typeof BossHalf.Type) => void
 }
 
 function centred(pen: Pen, word: string, at: Point, look: {readonly colour: string; readonly unit: number}) {
@@ -231,11 +254,15 @@ export class DevTab implements DevSheet {
 		const s = this.snapshot
 		const counts = pipe(
 			FACES,
-			Array.map(face => `${s.foeCounts[face.name] ?? 0}`),
+			Array.map(face => `${s.foeCounts[face.name] ?? 0}${s.halves[face.name] ?? ''}`),
 			Array.join(',')
 		)
 
 		return `${this.skyEdit}|${s.ink}|${s.shapes}|${s.manner}|${s.undying}|${s.foeCount}|${s.canSpawn}|${counts}|${Number.round(s.hour * 100, 0)}|${Number.round(s.rain * 100, 0)}|${Number.round(s.fog * 100, 0)}|${s.wind}|${s.results.length}`
+	}
+
+	private half(name: typeof EnemyName.Type) {
+		return this.snapshot.halves[name] ?? 'away'
 	}
 
 	private stances() {
@@ -313,7 +340,9 @@ export class DevTab implements DevSheet {
 			img.src = one.url
 			img.className = 'face'
 			const button = makeButton(`Spawn ${Array.join(one.words, ' ')}`, () => {
-				this.handlers.spawnEnemy(one.name)
+				const half = this.half(one.name)
+				if (half === 'away') this.handlers.spawnEnemy(one.name)
+				else this.handlers.turnBoss(one.name, half === 'first' ? 'second' : 'first')
 			})
 			append(img)
 			append(button)
@@ -370,13 +399,23 @@ export class DevTab implements DevSheet {
 				const z = size / 94
 				position(face.img, [left - 7 * z, fy - 7 * z, 108 * z, 102 * z])
 				const right = left + size
-				titled(pen, face.one.words, {x: left + size / 2, y: by + 6}, {colour: INK, unit: plan.unit})
+				const widest = Array.reduce(face.one.words, 1, (most, word) => larger(most, textWidth(word, 1)))
+				const unit = smaller(plan.unit, (plan.faces[2] / plan.faceColumns - 4) / widest)
+				titled(pen, face.one.words, {x: left + size / 2, y: by + 6}, {colour: INK, unit})
 				const badgeY = by - 11
-				face.button.toggleAttribute('disabled', !s.canSpawn)
-				if (s.canSpawn) {
+				const half = this.half(face.one.name)
+				const can = s.canSpawn || half !== 'away'
+				face.button.toggleAttribute('disabled', !can)
+				face.button.setAttribute('aria-label', `${HALVES[half]} ${Array.join(face.one.words, ' ')}`)
+				if (can) {
 					torn(pen, [right - 12, badgeY, 17, 17], WHITE)
-					pen.line([right - 3.5, badgeY + 2.5, right - 3.5, badgeY + 14.5], 2.6, RED)
-					pen.line([right - 9.5, badgeY + 8.5, right + 2.5, badgeY + 8], 2.6, RED)
+					for (const stroke of BADGES[half]) {
+						pen.line(
+							Array.map(stroke, (at, n) => at + (n % 2 === 0 ? right - 12 : badgeY)),
+							2.6,
+							RED
+						)
+					}
 				}
 				const count = s.foeCounts[face.one.name] ?? 0
 				if (count > 0) {

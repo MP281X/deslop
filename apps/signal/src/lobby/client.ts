@@ -266,7 +266,7 @@ export class LobbyLink {
 	// What it costs and does, for who measures the play.
 	onReceived: (ms: number) => void = Function.constVoid
 	onReplay: (begins: boolean) => void = Function.constVoid
-	// Shrines anybody in the lobby has just reclaimed.
+	// Shrines anybody in the lobby has just reclaimed, and bosses just beaten for the first time.
 	onReclaim: (shrines: number) => void = Function.constVoid
 	onRetry: (reason: string) => void = Function.constVoid
 	// The fight here was not the server's, and has been put right.

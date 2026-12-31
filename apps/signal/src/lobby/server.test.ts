@@ -1463,6 +1463,41 @@ describe('one lobby', () => {
 		})
 	)
 
+	it('opens a boss fight from Dev, turns it, and keeps its defeat for a restored world', () => {
+		const country = new Country(Function.constant(1))
+		function makeLand() {
+			return country.land(createTestLand())
+		}
+		const fight = Option.getOrThrow(country.arenaOf('stalker'))
+		const lobby = new Lobby(new Game(makeLand()), new Game(makeLand()))
+		const told = {seals: Array.empty<number>()}
+		const admin = Option.getOrThrow(
+			lobby.connect('dev-admin', {
+				...silent,
+				seals: keys => {
+					told.seals = Array.fromIterable(keys)
+				}
+			})
+		)
+		lobby.admin(admin, AdminAction.cases.Spawn.make({kind: 'stalker'}))
+		const foe = Option.getOrThrow(lobby.game.m.fighter(FRIENDS))
+		assert.strictEqual(lobby.game.m.grounds[FRIENDS], fight.key)
+		lobby.admin(admin, AdminAction.cases.Turn.make({half: 'second', kind: 'stalker'}))
+		assert.isBelow(foe.hp, foe.full / 2)
+		lobby.admin(admin, AdminAction.cases.Turn.make({half: 'first', kind: 'stalker'}))
+		const again = Option.getOrThrow(lobby.game.m.fighter(FRIENDS))
+		assert.strictEqual(again.hp, again.full)
+
+		again.hp = 0
+		again.dead = true
+		forRange(0, BLOCK * 2, () => {
+			lobby.pulse()
+		})
+		assert.deepStrictEqual(told.seals, [fight.key])
+		const restored = Result.getOrThrow(readLobby(makeLand, archive(lobby)))
+		assert.deepStrictEqual(restored.game.seals(), [fight.key])
+	})
+
 	it('syncs shrine clears to distant friends, persists them in world archives, and validates shrine travel', () => {
 		const country = new Country(Function.constant(1))
 		const shrine = findDistrictSite(country, {shrine: true})

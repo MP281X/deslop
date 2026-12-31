@@ -1,11 +1,13 @@
 // The infinite country: plans each field the first time somebody asks for it, and answers what is where.
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
+import {arenaKey} from './arenas.ts'
 import type {Encounter} from './encounter.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {planField} from './field.ts'
 import type {Field} from './field.ts'
 import {HIGHLANDS} from './highlands.ts'
+import type {EnemyName} from './kinds.ts'
 import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
@@ -116,6 +118,14 @@ export class Country {
 	fight(key: number) {
 		const at = fieldAt(key)
 		return Option.getOrUndefined(this.field(at.i, at.j).fight)
+	}
+	// Where this boss is met.
+	arenaOf(boss: typeof EnemyName.Type) {
+		return pipe(
+			arenaKey(boss),
+			Option.flatMap(key => Option.fromUndefinedOr(this.fight(key))),
+			Option.filter(fight => Option.isSome(fight.arena) && fight.population[0] === boss)
+		)
 	}
 	private foreground(from: Vec, to: Vec, distance: number) {
 		const cut = new Cut()

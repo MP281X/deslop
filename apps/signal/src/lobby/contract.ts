@@ -5,6 +5,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcGuest} from '@deslop/runtime/shared/auth'
 
+import {BossHalf} from '#rules/encounter.ts'
 import {EnemyName} from '#rules/kinds.ts'
 import {Manner} from '#rules/mind.ts'
 import {SkyKind} from '#rules/weather.ts'
@@ -45,6 +46,8 @@ export const AdminAction = Schema.TaggedUnion({
 	Spawn: {kind: EnemyName},
 	Stance: {manner: Manner},
 	Teleport: {place: Schema.Int},
+	// A boss that is there: from the start again, or into its second half.
+	Turn: {half: BossHalf, kind: EnemyName},
 	Weather: {field: SkyKind, value: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))}
 })
 

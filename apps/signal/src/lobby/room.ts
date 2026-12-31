@@ -489,6 +489,9 @@ export class Lobby {
 					me.keepAlive(undying ? 1 : -Infinity)
 				})
 			},
+			Turn: input => {
+				this.game.turn(slot, input.kind, input.half)
+			},
 			Weather: input => {
 				this.game.sky[input.field] = input.value
 			}
