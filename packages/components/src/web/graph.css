@@ -15,9 +15,6 @@
 	stroke: var(--muted);
 	opacity: 0.45;
 }
-.ui-graph > [data-tone] {
-	stroke-width: 2px;
-}
 .ui-graph > [data-tone='error'] {
 	stroke: var(--error);
 }

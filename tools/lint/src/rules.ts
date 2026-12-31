@@ -10,6 +10,7 @@ import {
 	retryPolicy,
 	serviceMethodSpan
 } from '#rules/effects.ts'
+import {cleanupOnExit} from '#rules/failures.ts'
 import {noBarrelModule, noDisableComment} from '#rules/layout.ts'
 import {nameByKind, noPassThroughName, noPropertyAlias, noRedundantAnnotation, noRenamedImport} from '#rules/names.ts'
 import {libraryOperation} from '#rules/operations.ts'
@@ -37,6 +38,7 @@ export const RULES = {
 	...SYNTAX,
 	'absence-is-option': absenceIsOption,
 	'choices-are-schemas': choicesAreSchemas,
+	'cleanup-on-exit': cleanupOnExit,
 	'effect-call-form': effectCallForm,
 	'encoded-description': encodedDescription,
 	'inferred-service': inferredService,

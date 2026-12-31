@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
+import {Array, Function, Number, Option, Predicate, Schema, Struct} from 'effect'
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
@@ -13,11 +13,18 @@ import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
 import {pageLine} from '#chapters/shared.ts'
+import {pageAspect} from '#downloads/screen.ts'
 import {loadingChapter} from '#library/screen.ts'
+import {PageImage, PagerSelection} from '#navigation/screen.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
 type Page = OpmScreen['turns'][number]['pages'][number]
+
+// What a native picture reports once it loads: the size of its source.
+class Loaded extends Schema.Class<Loaded, {readonly brand: unique symbol}>('opm/Loaded')({
+	source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})
+}) {}
 
 // The system's spinner where a page will stand, centred in the page's place so the page draws over it without a jump.
 function waiting(label: string) {
@@ -42,23 +49,32 @@ function pageView(screen: OpmScreen, page: Page) {
 				Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.gone(page.page)})
 			])
 	}
-	// One that did not come is still on its way: its download asks again.
+	if (page.missing) {
+		return unavailable<never>(system, {
+			retry: screen.retry,
+			symbol: STATE_SYMBOLS.picture,
+			title: couldNotLoad(PAGE_WORDS.lost(page.page))
+		}).key(key)
+	}
 	return Option.match(page.file, {
 		onNone: () => waiting(LOADING_PAGE).key(key),
 		onSome: file => {
-			const location = {index: page.index, renderer: screen.renderer, src: page.src, uri: file}
+			const location = {index: page.index, renderer: screen.renderer, src: page.src, uri: Option.some(file)}
 			return screen
-				.shape(
-					screen.shape(
+				.pictured(
+					screen.pictured(
 						system
 							.Page<never>()
 							.prop('url', file)
 							.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: !page.visible}), label]),
 						'error',
-						location
+						() => Option.some(PageImage.make({...location, aspect: 0}))
 					),
 					'load',
-					location
+					payload =>
+						Option.map(Schema.decodeUnknownOption(Loaded)(payload), found =>
+							PageImage.make({...location, aspect: pageAspect(found.source.width, found.source.height)})
+						)
 				)
 				.key(key)
 		}
@@ -97,7 +113,8 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				// The edge fills its slot as a page alone does.
 				.prop('aspects', [...Array.map(pages, entry => entry.page.aspect), ...Array.map(tail, Function.constant(0))])
 				.prop('modifiers', [FILL]),
-			'settled'
+			'settled',
+			Schema.decodeUnknownOption(PagerSelection)
 		)
 		.children(
 			Array.map(pages, entry => pageView(screen, entry.page)),
@@ -131,11 +148,12 @@ function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 
 // The reader owns a pure #000 chrome-free reading canvas regardless of appearance: the rail disappears cleanly while reading and the system's edge swipe goes back.
 export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	return screen.readerBack(
+	return screen.readerLeft(
 		system
 			.Group<never>()
 			.prop('modifiers', [
-				Modifier.cases.readerChrome.make({hidden: true}),
+				// A chapter that did not come keeps the system's own way back in sight.
+				Modifier.cases.readerChrome.make({hidden: Predicate.isUndefined(screen.readerProblem)}),
 				// oxlint-disable-next-line repository/native-first -- manga reader stays on pure #000 canvas in both appearances
 				Modifier.cases.background.make({style: iphonePalettes.dark.canvas}),
 				// oxlint-disable-next-line repository/native-first -- manga reader controls stay legible on pure #000 canvas
@@ -144,6 +162,8 @@ export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader'
 				Modifier.cases.foregroundStyle.make({style: iphonePalettes.dark.ink})
 			])
 			.children(body(screen, reader)),
-		'globalEvent'
+		'globalEvent',
+		// The reader's chrome names its own swipe back.
+		payload => Option.liftPredicate(payload, Predicate.hasProperty('readerBack'))
 	)
 }

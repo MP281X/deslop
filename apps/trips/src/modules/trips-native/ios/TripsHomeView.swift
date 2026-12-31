@@ -91,8 +91,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // The last page that decoded, so a value cut short never blanks the rides.
   @State private var page: TripsPage?
   @State private var ticket: TripsPage.Ticket?
-  // Where the trips to come and the ones travelled were left.
-  @State private var left: [Bool: LinesPlace] = [:]
+  // Where the trips to come and the ones travelled were left, in each shape of the page.
+  @State private var left: [String: LinesPlace] = [:]
   // Its codes stand over the whole screen.
   @State private var scanning = false
   @State private var bookings = SharedBookings()
@@ -169,10 +169,11 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func content(_ pose: PagePose) -> some View {
     Group {
       if let page, !page.lines.isEmpty {
-        let place = pose.wide ? left[page.past.shown] : nil
+        let shape = "\(page.past.shown) \(pose.open) \(pose.wide)"
+        let place = left[shape]
         LinesPage(
           page: page, pose: pose, zoom: zoom, answers: answers, bookings: bookings, actions: actions, reload: reload,
-          left: place?.shown == page.shown?.id ? place : nil, leaves: { left[page.past.shown] = $0 }
+          left: place?.shown == page.shown?.id ? place : nil, leaves: { left[shape] = $0 }
         )
         .id(page.past.shown)
       } else if let page, !page.loading {
@@ -289,11 +290,12 @@ struct RideActions {
   var board: () -> Void
 }
 
-// Where the lines stood, and the ride shown then.
+// Where the lines stood, with what at the top, and the ride shown then.
 struct LinesPlace {
   var down: CGFloat
   var shown: String?
   var stood: String?
+  var top: String?
 }
 
 // Every day's line, one under another, starting at the ride that stands open. Open and wide they stand up to the fold and keep still, and that ride stands beside them.
@@ -307,7 +309,7 @@ private struct LinesPage: View {
   let reload: () async -> Void
   // Where it was left, while the ride shown is still the one it was, and what to do with where it is left.
   let left: LinesPlace?
-  let leaves: (LinesPlace) -> Void
+  let leaves: (LinesPlace?) -> Void
   // Where it stands: the ride at the top, which a fold keeps there.
   @State private var place = ScrollPosition(idType: String.self)
   // Independent scroll position for the lower half on a half-open Duo.
@@ -318,8 +320,13 @@ private struct LinesPage: View {
   @State private var down: CGFloat = 0
   // The open ride a wide page was last brought to, which stays its place whatever is opened after it.
   @State private var stood: String?
+  // What was at the top where it was left, which a place gone back to does not say.
+  @State private var topmost: String?
   // The ride tapped last, lit until the page answers.
   @State private var tapped: String?
+  // The ride a tap opened, and how far the ride that closed over it would have it jump: held off by that, it stands where it was tapped and leaves from there.
+  @State private var going: String?
+  @State private var lift: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
   // A line of a date, which stands 24 clear of what is around it.
@@ -337,10 +344,11 @@ private struct LinesPage: View {
     .transaction(value: page) { if pose.wide || pose.tabletop { $0 = .still } }
     .onAppear {
       guard let left else { return }
-      stood = left.stood
+      (stood, topmost) = (left.stood, left.top)
       place.scrollTo(y: left.down)
     }
-    .onDisappear { leaves(LinesPlace(down: down, shown: page.shown?.id, stood: stood)) }
+    // One that stands at its open ride starts there again.
+    .onDisappear { leaves(stands && !pose.wide ? nil : LinesPlace(down: down, shown: page.shown?.id, stood: stood, top: top)) }
     .onChange(of: page) { tapped = nil }
     .onChange(of: page.opened, initial: true) { before, opened in
       // The first place is where it starts, not a way there.
@@ -349,7 +357,15 @@ private struct LinesPage: View {
       // Whoever reads another one is left there when the next ride opens by itself.
       if !first, !answers, !stands, let before, !seen.contains(before.id) { return }
       stood = opened.id
-      Motion.change(moves: answers && !first) { place.scrollTo(id: OpenStand.id, anchor: .top) }
+      if answers, !first { return going = opened.id }
+      Motion.change(moves: false) { place.scrollTo(id: OpenStand.id, anchor: .top) }
+    }
+    .task(id: going) {
+      guard going != nil, (try? await Task.sleep(for: .milliseconds(20))) != nil else { return }
+      Motion.change(moves: true) {
+        (going, lift) = (nil, 0)
+        place.scrollTo(id: OpenStand.id, anchor: .top)
+      }
     }
     // It may stand open already, out of sight.
     .onChange(of: bookings.sought) { _, sought in
@@ -459,10 +475,12 @@ private struct LinesPage: View {
   // Whether it still is where the open ride brought it.
   private var stands: Bool { place.viewID(type: String.self) == OpenStand.id }
 
+  private var top: String? { place.viewID(type: String.self) ?? topmost }
+
   private func settle() {
     let open = page.opened?.id
     // A date is known by its first ride.
-    let top = place.viewID(type: String.self).flatMap { top in page.lines.contains { $0.rides.contains { top.hasPrefix($0.id) } } ? top : nil }
+    let top = top.flatMap { top in page.lines.contains { $0.rides.contains { top.hasPrefix($0.id) } } ? top : nil }
     if let top, open.map(seen.contains) != true { return place.scrollTo(id: top, anchor: .top) }
     // Wide it stays where it stands while that ride is on it.
     if !pose.wide || !page.lines.contains(where: { $0.rides.contains { $0.id == stood } }) { stood = open }
@@ -534,10 +552,14 @@ private struct LinesPage: View {
       let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize, tight: beside != nil)
       let gapAbove: CGFloat = line.id == lines.first?.id ? 0 : 40
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
+        let lifted: CGFloat = ride.id == going ? lift : 0
+        // Its day's date stays with it.
+        let dates: Bool = at == 0 && line.date != nil
+        let above: CGFloat = at == 0 && !dates ? gapAbove : 0
         if at == 0, let date = line.date {
           held(dated(date), holds)
             .alignmentGuide(line.id == day ? .openDay : .top) { $0[.top] }
-            .padding(.top, gapAbove)
+            .padding(.top, gapAbove + lifted)
             .zIndex(1)
             .id(Self.date(line))
         }
@@ -545,15 +567,25 @@ private struct LinesPage: View {
         stretch(ride, drawn, width)
         // Rows that go or come above the ride looked at leave it where it was.
         .onGeometryChange(for: CGRect.self) { holds ? $0.frame(in: .named("lines")) : .zero } action: {
-          if ride.id == looked, !stands, $0.width == $1.width, $0.minY != $1.minY { self.place.scrollTo(y: down + $1.minY - $0.minY) }
+          guard $0.width == $1.width else { return }
+          if let going {
+            if ride.id == going, lift == 0 { lift = max(0, $0.minY - $1.minY) }
+          } else if ride.id == looked, !stands, $0.minY != $1.minY {
+            self.place.scrollTo(y: down + $1.minY - $0.minY)
+          }
         }
         .alignmentGuide(ride.id == place ? .openRide : .top) { $0[.top] }
         .alignmentGuide(ride.id == place ? .openFoot : .bottom) { $0[.bottom] }
-        .padding(.top, at == 0 && line.date == nil ? gapAbove : 0)
+        .padding(.top, dates ? 0 : lifted)
+        .overlay(alignment: .top) { if at > 0 { between(lanes.x(at), lifted) } }
+        .padding(.top, above)
         .id(ride.id)
       }
     }
   }
+
+  // The line stays whole over a ride held off.
+  private func between(_ x: CGFloat, _ height: CGFloat) -> some View { Track.solid(Ink.track).line(x).frame(height: height) }
 
   // From the page's foot at its trailing side to the button's place under the thumb: onto the strip where there is one, on either side, else clear of the edge.
   private func thumb(_ bounds: GeometryProxy) -> CGSize {
@@ -576,13 +608,8 @@ private struct LinesPage: View {
     } label: { drawn }
       .buttonStyle(RidePress(drawn: drawn))
       .contextMenu {
+        // Held, it is the ride itself that lifts: another drawing of it would fade across it.
         if let open = ride.open { RideMenu(open: open, act: actions.act) }
-      } preview: {
-        // Held, it stands alone, from one station to the other. iOS cuts what is wider than 340: folded that is its bare sides, open its times come nearer.
-        let drawnAt = pose.open ? 340 : min(width, 368)
-        RideStretch(
-          ride: ride, before: nil, last: true, leg: 0, lanes: LineLanes(changes: 0, width: drawnAt, large: type.isAccessibilitySize), beside: drawn.beside)
-          .frame(width: drawnAt).frame(width: min(width, 340)).padding(.vertical, 12).background(Self.ground)
       }
       .accessibilityLabel(ride.label)
       .accessibilityAddTraits(ride.open == nil ? [] : .isHeader)

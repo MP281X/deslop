@@ -94,16 +94,13 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			at: yield* DateTime.now,
 			starts: []
 		})
-		const journal = yield* Effect.cachedWithTTL(
-			Effect.gen(function* () {
-				const now = yield* DateTime.now
-				const found = yield* Effect.result(inventory.starts(now))
-				if (Result.isSuccess(found)) yield* Ref.set(known, {at: now, starts: found.success})
-				const last = yield* Ref.get(known)
-				return {errors: Result.isSuccess(found) ? [] : [`Journal: ${ageOf(last.at, now)}`], found, starts: last.starts}
-			}),
-			'25 seconds'
-		)
+		const journal = Effect.gen(function* () {
+			const now = yield* DateTime.now
+			const found = yield* Effect.result(inventory.starts(now))
+			if (Result.isSuccess(found)) yield* Ref.set(known, {at: now, starts: found.success})
+			const last = yield* Ref.get(known)
+			return {errors: Result.isSuccess(found) ? [] : [`Journal: ${ageOf(last.at, now)}`], found, starts: last.starts}
+		})
 		const current = yield* Effect.cachedWithTTL(
 			Effect.gen(function* () {
 				const [scan, read] = yield* Effect.all([inventory.snapshot, journal], {concurrency: 'unbounded'})

@@ -1,11 +1,10 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function} from 'effect'
 
 import type {SidebarItemOptions} from '@deslop/components/native/sidebar'
 import {partView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {pagesOf, tileBones, tileList, tilesOf} from '@deslop/components/native/tiles'
-import {LOADING, READY} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -53,8 +52,8 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 			accent: APP_TINTS.opm[theme.scheme],
 			// A list of its own for each series starts at its own top, however far down the other was.
 			key: screen.section,
-			lost: screen.row.coverLost,
-			open: screen.row.open,
+			lost: screen.grid.coverLost,
+			open: screen.grid.open,
 			...drawn
 		})
 	}
@@ -65,7 +64,7 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 			}
 			return page(pageOf(screen.shelf.rows))
 		},
-		read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
+		read: screen.read,
 		retry: screen.retry,
 		waiting: () => page(bones)
 	})

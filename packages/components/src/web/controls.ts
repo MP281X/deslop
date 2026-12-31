@@ -90,6 +90,21 @@ export type MenuItemOptions = {
 	readonly symbol: SymbolName
 }
 
+// What a button that names `id` as its `popovertarget` opens.
+export function Menu<M>(h: Html.H<M>, options: {readonly id: string; readonly label: string}) {
+	return h.div
+		.class('ui-menu')
+		.attrs({
+			'aria-label': options.label,
+			'data-menu': '',
+			id: options.id,
+			popover: 'auto',
+			role: 'group',
+			tabindex: '-1'
+		})
+		.onMount(NavigateMenu({}))
+}
+
 // A More button and the menu it opens; `note` is said over its items, and `choose` hears the one pressed.
 export function MoreMenu<M>(
 	h: Html.H<M>,
@@ -101,39 +116,35 @@ export function MoreMenu<M>(
 ) {
 	return h.div.class('ui-more').children(
 		IconButton(h, {label: 'More', symbol: 'ellipsis'}).attrs({'aria-controls': MORE, popovertarget: MORE}),
-		h.div
-			.class('ui-menu')
-			.attrs({'aria-label': 'More', 'data-menu': '', id: MORE, popover: 'auto', role: 'group'})
-			.onMount(NavigateMenu({}))
-			.children(
-				Option.getOrUndefined(Option.map(options.note, note => h.p.class('ui-menu-note').children(note))),
-				Array.flatMap(options.items, (item, index) => {
-					const content = [Icon(h, item.symbol), h.span.children(item.label)]
-					return [
-						item.destructive &&
-							index > 0 &&
-							h.div.key(`${item.id}-separator`).class('ui-menu-separator').attr('role', 'separator'),
-						Option.match(item.href, {
-							onNone: () =>
-								options.choose(
-									KitButton(h, {props: {}})
-										.key(item.id)
-										.class('ui-menu-item')
-										.attrs({'data-danger': item.destructive ? '' : undefined, 'data-menu-item': ''})
-										.children(content),
-									'click',
-									() => Option.some(item.id)
-								),
-							onSome: href =>
-								h.a
+		Menu(h, {id: MORE, label: 'More'}).children(
+			Option.getOrUndefined(Option.map(options.note, note => h.p.class('ui-menu-note').children(note))),
+			Array.flatMap(options.items, (item, index) => {
+				const content = [Icon(h, item.symbol), h.span.children(item.label)]
+				return [
+					item.destructive &&
+						index > 0 &&
+						h.div.key(`${item.id}-separator`).class('ui-menu-separator').attr('role', 'separator'),
+					Option.match(item.href, {
+						onNone: () =>
+							options.choose(
+								KitButton(h, {props: {}})
 									.key(item.id)
 									.class('ui-menu-item')
-									.attrs({'data-menu-item': '', href, rel: 'noreferrer', target: '_blank'})
-									.children(content)
-						})
-					]
-				})
-			)
+									.attrs({'data-danger': item.destructive ? '' : undefined, 'data-menu-item': ''})
+									.children(content),
+								'click',
+								() => Option.some(item.id)
+							),
+						onSome: href =>
+							h.a
+								.key(item.id)
+								.class('ui-menu-item')
+								.attrs({'data-menu-item': '', href, rel: 'noreferrer', target: '_blank'})
+								.children(content)
+					})
+				]
+			})
+		)
 	)
 }
 

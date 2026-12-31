@@ -71,6 +71,13 @@
 .app-lightbox-slide[data-zoomed] > img[data-small] {
 	display: none;
 }
+/* What the save is by, in place of a picture that did not come. */
+.app-lightbox-slide > :not(img) {
+	grid-area: 1 / 1;
+}
+.app-lightbox-slide:has(> img:not([hidden])) > :not(img) {
+	visibility: hidden;
+}
 
 /* Zoomed, a picture takes the whole page over the buttons, at its own size or larger, and scrolls under the pointer or finger. Its place in the page stays, so the rest does not move. */
 .app-lightbox-picture:has([data-zoomed]) {
@@ -269,6 +276,11 @@
 			width: var(--layout-side);
 		}
 	}
+}
+
+/* What just happened stands clear of what the save offers. */
+[data-viewer] .ui-toast {
+	bottom: calc(var(--layout-foot) + var(--gutter));
 }
 
 /* What the save offers, at the foot in reach of a thumb. */

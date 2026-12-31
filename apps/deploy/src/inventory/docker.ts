@@ -12,16 +12,17 @@ import {
 	Number,
 	Option,
 	Schema,
+	Stream,
 	String,
 	Struct,
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientRequest} from 'effect/http'
-import type {HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
+import {listenedTo} from './changes.ts'
 import {InventoryItem, ItemId} from './contract.ts'
 import {readRows} from './parse.ts'
 import {failureReason} from './runs.ts'
@@ -87,8 +88,40 @@ export class Docker extends Context.Service<Docker>()('@deslop/deploy/inventory/
 				Effect.provideService(HttpClient.HttpClient, http)
 			)
 		}
+		// What changes a container as it is listed, not the commands its health check runs in it.
+		const changes = yield* Schema.encodeEffect(
+			Schema.fromJsonString(Schema.Record(Schema.String, Schema.Array(Schema.String)))
+		)({
+			event: [
+				'create',
+				'destroy',
+				'die',
+				'health_status',
+				'pause',
+				'rename',
+				'restart',
+				'start',
+				'stop',
+				'unpause',
+				'update'
+			],
+			type: ['container']
+		})
+		const events = yield* listenedTo('Docker', tell =>
+			HttpClient.withScope(http)
+				.execute(HttpClientRequest.get('http://docker/events', {urlParams: {filters: changes}}))
+				.pipe(
+					Effect.flatMap(HttpClientResponse.filterStatusOk),
+					// It answers once it listens.
+					Effect.tap(tell(1)),
+					HttpClientResponse.stream,
+					Stream.runForEach(() => tell(1)),
+					Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue)
+				)
+		)
 		return {
 			containers: ask('json?all=true', okJson(Schema.Array(Schema.Unknown)), '10 seconds'),
+			heard: events.heard,
 			// None once it is gone, as one may be since it was listed.
 			run: Effect.fn('Docker.run')((id: string) =>
 				ask(
@@ -146,17 +179,14 @@ export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: 
 	const containers = yield* Effect.flatMap(docker.containers, listing =>
 		Effect.fromResult(readRows(Array.map(listing, row => Schema.decodeUnknownResult(Container)(row))))
 	)
+	const runs = yield* Effect.forEach(
+		containers.rows,
+		row => Effect.option(row.State === 'running' || hasFailed(row) ? docker.run(row.Id) : Effect.succeedNone),
+		{concurrency: 'unbounded'}
+	)
 	return {
-		rows: yield* Effect.forEach(
-			containers.rows,
-			row =>
-				pipe(
-					row.State === 'running' || hasFailed(row) ? docker.run(row.Id) : Effect.succeedNone,
-					Effect.option,
-					Effect.map(answer => containerOf(row, Option.flatten(answer)))
-				),
-			{concurrency: 'unbounded'}
-		),
+		rows: Array.zipWith(containers.rows, runs, (row, run) => containerOf(row, Option.flatten(run))),
+		settled: containers.unreadable === 0 && Array.every(runs, Option.isSome),
 		unreadable: containers.unreadable
 	}
 })

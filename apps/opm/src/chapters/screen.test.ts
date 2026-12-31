@@ -1,10 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Predicate, Struct, Array, Cause, DateTime, HashSet, Number, Option, pipe} from 'effect'
+import {Predicate, Struct, Array, Cause, DateTime, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-
-import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {
 	ChapterEntry,
@@ -17,14 +15,14 @@ import {
 	Position,
 	keyOf
 } from './contract.ts'
+import type {Model} from './screen.ts'
 import {
-	Model,
 	ReaderSize,
 	ReadingState,
 	catalogued,
 	chapterToFollow,
 	followed,
-	forgetChapters,
+	initialModel,
 	manifested,
 	opened,
 	readerFor,
@@ -32,6 +30,7 @@ import {
 } from './screen.ts'
 import {PlannedTurn, placesOf} from './shared.ts'
 
+import {Lost} from '#downloads/screen.ts'
 import {OpmRoute, indexLibrary} from '#library/screen.ts'
 import {
 	chaptersScreen,
@@ -84,17 +83,19 @@ function answer(chapter: ReadingChapter) {
 
 function empty() {
 	const route = OpmRoute.Library({params: {}, search: {chapter: Option.some(TARGET.number)}})
-	return Model.make({
-		offline: true,
+	return {
+		...initialModel(route),
 		progress: AsyncResult.success(placesOf([])),
-		reader: readerFor(route),
-		readerSize: ReaderSize.make({height: 951, width: 669}),
-		route
-	})
+		readerSize: ReaderSize.make({height: 951, width: 669})
+	} satisfies Model
 }
 
 function open(chapter: ReadingChapter, progress: Model['progress'] = empty().progress) {
 	return manifested({...empty(), progress}, keyOf(chapter), answer(chapter))
+}
+
+function lostAs(state: Lost['state']) {
+	return Lost.make({chapter: TARGET, state, times: 1, told: true})
 }
 
 function artIn(model: Model) {
@@ -299,7 +300,7 @@ it('waits for a double page before the kept one, so the spread it opens on stays
 	// Nor does the one beside it, while it is asked for again.
 	const alone = visibleSave(imageOf(drawn(model, [4, 0, 1, 2]), {aspect: 0, index: 3, src: 'd'})).model
 	assert.isEmpty(heldAt(alone))
-	assert.isEmpty(heldAt({...alone, failed: HashSet.empty()}))
+	assert.isEmpty(heldAt({...alone, lost: {}}))
 	// Turned to later, a page still on its way shows as it loads.
 	assert.isEmpty(heldAt(moved(known, 1)))
 	assert.isEmpty(heldAt({...model, readerSize: ReaderSize.make({height: 678, width: 466})}))
@@ -331,7 +332,7 @@ it('starts the strip again at the chapter being read once one of its chapters is
 	assert.strictEqual(pageOf(ahead), 0)
 })
 
-it('keeps the artwork on catalogue failure and discards it on denial', () => {
+it('keeps the artwork on catalogue failure', () => {
 	const first = manga(253, ['253/1', '253/2'])
 	const model = open(first)
 	const outage = catalogued(
@@ -340,42 +341,24 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 	)
 	assert.strictEqual(outage.reader, model.reader)
 	assert.deepStrictEqual(artIn(outage), Array.fromIterable(first.pages))
-
-	const refused = catalogued(
-		outage,
-		AsyncResult.failure(Cause.fail(AuthError.make({message: 'Refused', reason: 'Refused'})))
-	)
-	assert.deepStrictEqual(refused.reader, readerFor(refused.route))
-	assert.isEmpty(artIn(refused))
-	assert.isUndefined(pageOf(refused))
 })
 
-it('asks again for every picture that failed once the catalogue streams again', () => {
-	const first = manga(253, ['253/1'])
-	const listed = AsyncResult.success([entry(first)])
-	const live = {...catalogued(open(first), listed), failed: HashSet.make('253/1')}
-	// A list that streams on leaves a broken picture out.
-	assert.deepStrictEqual(catalogued(live, AsyncResult.success([entry(first)])).failed, live.failed)
-	const lost = catalogued(live, AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'}))))
-	assert.deepStrictEqual(lost.failed, live.failed)
-	// Asked anew, it shows its list again before the server answered.
-	const asked = catalogued(lost, AsyncResult.success([entry(first)], {waiting: true}))
-	assert.deepStrictEqual(asked.failed, live.failed)
-	assert.isTrue(HashSet.isEmpty(catalogued(asked, listed).failed))
-})
-
-function waitingOf(model: Model) {
-	return chaptersScreen(model, DateTime.makeUnsafe(0)).waiting
+function statesOf(model: Model) {
+	return Array.map([model.lost['253/1'], model.lost['253/2']], picture => picture?.state)
 }
 
-it('holds the list until the reading places are in, as they decide what is pinned and what is new', () => {
-	const first = manga(253, ['253/1'])
-	const listed = catalogued(open(first), AsyncResult.success([entry(first)]))
-	assert.isTrue(waitingOf({...listed, progress: AsyncResult.initial()}))
-	assert.isFalse(waitingOf({...listed, progress: progressAt(Option.none(), 1)}))
-	assert.isFalse(
-		waitingOf({...listed, progress: AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'})))})
-	)
+it('asks again for every picture that failed once the catalogue streams again, unless its host has none', () => {
+	const listed = AsyncResult.success([entry(manga(253, ['253/1']))])
+	const lost = {'253/1': lostAs('missing'), '253/2': lostAs('gone')}
+	const live = {...catalogued(open(manga(253, ['253/1'])), listed), lost}
+	// A list that streams on leaves a broken picture out.
+	assert.deepStrictEqual(statesOf(catalogued(live, listed)), ['missing', 'gone'])
+	const away = catalogued(live, AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'}))))
+	assert.deepStrictEqual(statesOf(away), ['missing', 'gone'])
+	// Asked anew, it shows its list again before the server answered.
+	const asked = catalogued(away, AsyncResult.success([entry(manga(253, ['253/1']))], {waiting: true}))
+	assert.deepStrictEqual(statesOf(asked), ['missing', 'gone'])
+	assert.deepStrictEqual(statesOf(catalogued(asked, listed)), ['asked', 'gone'])
 })
 
 it('keeps the saved place until visible art loads, and disregards a late load after turning away', () => {
@@ -394,7 +377,7 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 
 it('reads on past a page that is gone, as this device or the server heard, and saves the turn to it', () => {
 	const chapter = manga(253, ['253/1', '253/2', '253/3'])
-	const known = {...open(chapter), gone: HashSet.make('253/2')}
+	const known = {...open(chapter), lost: {'253/2': lostAs('gone')}}
 	const listed = {
 		...open(chapter),
 		library: indexLibrary([ChapterEntry.make(Struct.assign(entry(chapter), {gone: ['253/2']}))])
@@ -424,7 +407,7 @@ it('marks a page drawn once its art loads and undrawn again when it fails', () =
 	assert.isTrue(firstPage(drawn)?.drawn)
 	const failed = imageOf(drawn, {aspect: 0, index: 0, src: '253/1'})
 	assert.isFalse(firstPage(failed)?.drawn)
-	assert.isTrue(firstPage(failed)?.failed)
+	assert.isFalse(firstPage(failed)?.asked)
 })
 
 it('borrows the loaded half’s shape but waits for both pages before saving the last page of a closing spread', () => {
@@ -605,15 +588,4 @@ it('moves the address to the chapter being read without opening the reader again
 	assert.isUndefined(chapterToFollow(answered))
 	// The same address again was not asked for by the reader.
 	assert.deepStrictEqual(followed(answered, route), Option.none())
-})
-
-it('opens the chapter being read again when the reader starts over, not the one it was opened on', () => {
-	const read = manga(253, ['253/1'])
-	const next = manga(254, ['254/1', '254/2'])
-	const listed = catalogued(empty(), AsyncResult.success(Array.map([next, read], entry)))
-
-	const turned = moved(manifested(manifested(listed, TARGET_ID, answer(read)), keyOf(next), answer(next)), 1)
-	const again = forgetChapters(turned)
-	assert.deepStrictEqual(artIn(again), [])
-	assert.deepStrictEqual(artIn(manifested(again, keyOf(next), answer(next))), ['254/1', '254/2'])
 })

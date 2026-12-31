@@ -1,6 +1,6 @@
-import {Array, Function, Option, Predicate, Schema, Struct} from 'effect'
+import {Array, Function, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
-import {DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
+import {DELETE, deleteTitle} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import {MASONRY_BONES} from '@deslop/components/masonry'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -43,8 +43,6 @@ const notePicture = packageView<{
 	readonly small: boolean
 }>('NotePictureView', [], 'StashNative')
 
-type Look = {readonly pending: boolean; readonly waits: boolean}
-
 const APP_ORIGIN = iphoneOrigins('stash').appOrigin
 
 // A share still on the phone has no address.
@@ -53,7 +51,7 @@ function copyLink(save: Save) {
 }
 
 // A save's own picture, else its site's icon or the symbol of what it is over its title.
-const tile = tilesOf((save: Save, look: Look) => ({
+const tile = tilesOf((save: Save, look: {readonly waits: boolean}) => ({
 	acts: Array.map(Option.toArray(save.deletes), () => ({
 		destructive: true,
 		disabled: look.waits,
@@ -68,22 +66,27 @@ const tile = tilesOf((save: Save, look: Look) => ({
 		onNone: () => ({kind: 'logo' as const, source: Option.getOrUndefined(save.icon), symbol: save.mark.symbol}),
 		onSome: key => ({kind: 'picture' as const, source: wallPicture(key), symbol: save.mark.symbol})
 	}),
-	pending: look.pending,
 	title: save.title,
 	...Option.getOrUndefined(
 		Option.map(save.badge, badge => ({...Struct.pick(badge, ['symbol', 'tone']), value: badge.label}))
 	)
 }))
 
-// Another write on it runs, or Stash cannot be written to; a share only the phone holds goes without Stash.
-function waitsFor(screen: StashScreen, save: Save) {
-	return (!screen.canWrite && !Option.exists(save.deletes, Action.isAnyOf(['Discard']))) || screen.isWaiting(save.id)
+// While Stash cannot be written to; a share only the phone holds goes without it.
+function waits(save: Save) {
+	return !Option.exists(save.deletes, Action.isAnyOf(['Discard']))
 }
+
+// The wall's data, made once for a list of saves whatever else of the screen is drawn again.
+const shapeOf = Function.memoize((saves: readonly Save[]) => ({walls: wallsOf(Array.map(saves, Struct.get('shape')))}))
+const writable = Function.memoize((saves: readonly Save[]) => Array.map(saves, save => tile(save, {waits: false})))
+const waiting = Function.memoize((saves: readonly Save[]) => Array.map(saves, save => tile(save, {waits: waits(save)})))
+const bones = {shape: {walls: wallsOf(MASONRY_BONES)}, tiles: tileBones(MASONRY_BONES.length)}
 
 function grid(
 	screen: StashScreen,
 	theme: Theme,
-	held: Pick<Parameters<typeof tileList>[0], 'tiles'> & {readonly walls: ReturnType<typeof wallsOf>}
+	held: Pick<Parameters<typeof tileList>[0], 'tiles'> & {readonly shape: typeof bones.shape}
 ) {
 	return tileList<never>({
 		accent: APP_TINTS.stash[theme.scheme],
@@ -91,8 +94,7 @@ function grid(
 		// A wall of its own for each kind starts at its own top, however far down the other was.
 		key: screen.kind,
 		open: screen.chosen,
-		shape: {walls: held.walls},
-		tiles: held.tiles
+		...held
 	})
 }
 
@@ -105,10 +107,8 @@ function wall(screen: StashScreen, theme: Theme) {
 		})
 	}
 	return grid(screen, theme, {
-		tiles: Array.map(screen.saves, save =>
-			tile(save, {pending: screen.isWaiting(save.id), waits: waitsFor(screen, save)})
-		),
-		walls: wallsOf(Array.map(screen.saves, Struct.get('shape')))
+		shape: shapeOf(screen.saves),
+		tiles: screen.canWrite ? writable(screen.saves) : waiting(screen.saves)
 	})
 }
 
@@ -129,7 +129,12 @@ function noteWords(_: PhoneHost, page: NotePage, pictures: readonly string[]) {
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	// An alert of the page would stand under the save open over it, so its own viewer says why a write failed.
 	const isOver = Option.isSome(screen.opened)
-	const failure = isOver ? Option.getOrElse(screen.problemText, Function.constant('')) : ''
+	const failure = pipe(
+		screen.failure,
+		Option.filter(() => isOver),
+		Option.map(failed => `${failed.label}${Predicate.isUndefined(failed.cause) ? '' : `. ${failed.cause}`}`),
+		Option.getOrElse(Function.constant(''))
+	)
 	// As its Swift viewer reads them.
 	const near = Array.map(screen.near, save => ({
 		...Struct.pick(save, ['id', 'opens', 'origin', 'pictures', 'site', 'summary', 'tags', 'title']),
@@ -142,7 +147,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 		retries: Option.isSome(save.retries),
 		shape: Option.getOrUndefined(save.shape),
 		symbol: save.mark.symbol,
-		waits: waitsFor(screen, save)
+		waits: !screen.canWrite && waits(save)
 	}))
 	const notes = Array.map(screen.near, save =>
 		notePart<never>()
@@ -173,7 +178,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					account: {...screen.accountSignOut, pending: screen.writing || screen.accountSignOut.pending},
 					main: screen.chosen(
 						screen.runAsked(
-							screen.dismissProblem(
+							screen.dismissFailure(
 								savesView<never>()
 									.key('wall')
 									// The viewer is dark in both schemes.
@@ -190,8 +195,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 													content: () => wall(screen, theme),
 													read: screen.read,
 													retry: screen.retry,
-													waiting: () =>
-														grid(screen, theme, {tiles: tileBones(MASONRY_BONES.length), walls: wallsOf(MASONRY_BONES)})
+													waiting: () => grid(screen, theme, bones)
 												})
 											),
 										...notes
@@ -203,12 +207,10 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						),
 						'choose'
 					),
-					notice: Option.fromUndefinedOr(screen.notice),
+					notice: screen.notice,
 					over:
 						Option.getOrUndefined(
-							Option.map(isOver ? Option.none() : screen.problemText, cause =>
-								systemFailure<never>(system, failureAlert({cause, dismiss: screen.dismissProblem}))
-							)
+							Option.map(isOver ? Option.none() : screen.failure, failed => systemFailure<never>(system, failed))
 						) ??
 						Option.getOrUndefined(Option.map(screen.question, question => systemQuestion(system, question))) ??
 						accountAlert(system, screen.accountSignOut),

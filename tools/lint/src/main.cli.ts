@@ -8,10 +8,10 @@ import {Command, Flag} from 'effect/cli'
 
 import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
-import {workspaceFiles} from '#workspace-files.ts'
+import {report, workspaceFiles} from '#workspace-files.ts'
 
 import {layoutFindings, sheetFindings} from '#lib/design-scale.ts'
-import {swiftCorner, swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
+import {swiftFindings, swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
 const DOCUMENT =
@@ -144,52 +144,37 @@ const checkFiles = Effect.gen(function* () {
 		),
 		Effect.map(Array.getSomes)
 	)
-	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+	yield* report(findings)
 })
+
+function styleFindings(file: string, text: string) {
+	if (String.endsWith(file, '.swift')) return [...swiftSymbolOnly(file, text), ...swiftFindings(file, text)]
+	const system = String.startsWith(file, SYSTEM_DIR)
+	return [
+		...Array.map(
+			!system && String.endsWith(file, '/layout.css') ? layoutFindings(text) : sheetFindings(text, {system}),
+			finding => `${file}:${finding.line}: ${finding.message}`
+		),
+		...(system && !Array.contains(ACCENTED, file) && String.includes(text, 'var(--accent)')
+			? [`${file}: only the choice shown and the one filled button take var(--accent). Use another colour role.`]
+			: [])
+	]
+}
 
 // Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, but for a public page's own; a stylesheet a module writes is checked by the design-scale rule. No Swift control draws an action's symbol alone or waits for the scene phase.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	const swift = yield* pipe(
-		yield* listed('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'),
-		Effect.forEach(
-			Effect.fnUntraced(function* (file) {
-				if (!(yield* fs.exists(file))) return []
-				const text = yield* fs.readFileString(file)
-				return [
-					...swiftSymbolOnly(file, text),
-					...swiftScenePhase(file, text),
-					...swiftMotion(file, text),
-					...swiftCorner(file, text)
-				]
-			}),
-			{concurrency: 1}
-		),
-		Effect.map(Array.flatten)
+	const swift = yield* listed('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift')
+	const css = yield* listed('apps/**/*.css', 'packages/**/*.css', 'tools/create/app/template/**/*.css')
+	const findings = yield* Effect.forEach(
+		[...css, ...swift],
+		Effect.fnUntraced(function* (file) {
+			if (file === TOKENS || !(yield* fs.exists(file))) return []
+			return styleFindings(file, yield* fs.readFileString(file))
+		}),
+		{concurrency: 1}
 	)
-	const findings = yield* pipe(
-		yield* listed('apps/**/*.css', 'packages/**/*.css', 'tools/create/app/template/**/*.css'),
-		Effect.forEach(
-			Effect.fnUntraced(function* (file) {
-				if (file === TOKENS || !(yield* fs.exists(file))) return []
-				const css = yield* fs.readFileString(file)
-				const system = String.startsWith(file, SYSTEM_DIR)
-				return [
-					...Array.map(
-						!system && String.endsWith(file, '/layout.css') ? layoutFindings(css) : sheetFindings(css, {system}),
-						finding => `${file}:${finding.line}: ${finding.message}`
-					),
-					...(system && !Array.contains(ACCENTED, file) && String.includes(css, 'var(--accent)')
-						? [`${file}: only the choice shown and the one filled button take var(--accent). Use another colour role.`]
-						: [])
-				]
-			}),
-			{concurrency: 1}
-		),
-		Effect.map(Array.flatten),
-		Effect.map(Array.appendAll(swift))
-	)
-	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+	yield* report(Array.flatten(findings))
 })
 
 const command = pipe(

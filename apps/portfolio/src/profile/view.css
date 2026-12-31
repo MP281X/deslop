@@ -67,11 +67,13 @@ body,
 }
 .portfolio-shell main {
 	flex: 1;
+	overflow-anchor: none;
 	overflow-y: auto;
 	@media screen {
 		&.portfolio-page {
 			position: relative;
 			overflow: hidden scroll;
+			scroll-padding-bottom: calc(2.75rem + 6px + var(--home));
 			overscroll-behavior: contain;
 		}
 	}
@@ -199,6 +201,9 @@ body,
 }
 
 /* A job or project, always whole: its name over its line, then what it holds; entries are parted by a hairline. */
+.portfolio-column article:last-child {
+	padding-bottom: 0.25rem;
+}
 .portfolio-column article + article {
 	border-top: 1px solid var(--line);
 }
@@ -272,8 +277,7 @@ body,
 	pointer-events: none;
 	padding: 0 env(safe-area-inset-right) var(--home) env(safe-area-inset-left);
 	border-top: 1px solid var(--line);
-	background: color-mix(in srgb, var(--panel) 95%, transparent);
-	backdrop-filter: blur(8px);
+	background: var(--panel);
 	font-size: 0.75rem;
 	line-height: 1rem;
 	color: var(--muted);
@@ -302,6 +306,8 @@ body,
 		gap: 0.375rem;
 		align-items: center;
 		min-height: 2.75rem;
+		padding-inline: 0.25rem;
+		outline-offset: -2px;
 		background: none;
 		border: none;
 		color: inherit;
@@ -471,8 +477,7 @@ body,
 	}
 }
 @media screen and (prefers-reduced-transparency: reduce) {
-	.portfolio-column > :is(header, section),
-	.portfolio-page footer {
+	.portfolio-column > :is(header, section) {
 		background: var(--panel);
 		backdrop-filter: none;
 	}

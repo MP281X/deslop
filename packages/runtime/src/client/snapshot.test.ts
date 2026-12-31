@@ -113,7 +113,7 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 	)
 	const tileAtoms = Atom.family((tile: string) => query({tile}))
 	yield* Effect.provideContext(
-		deviceView(shell, Schema.String, WallRoute, (read, route) =>
+		deviceView(shell, {routes: WallRoute, schema: Schema.String}, (read, route) =>
 			Option.flatMap(route.search.tile, tile => read(tileAtoms(tile)))
 		),
 		Context.merge(services, router)
@@ -215,6 +215,10 @@ it.effect(
 		yield* storage.write('outbox', 'page 2')
 		assert.isTrue(yield* Effect.isFailure(board.save({signOut: true}, String.repeat('x', 1_500_001))))
 		assert.strictEqual(Option.getOrThrow(yield* board.load).value, 'B12')
+		// One that can say what goes first is kept in part.
+		const page = device.snapshot(Schema.String, {smaller: (value, excess) => String.slice(value, excess)})
+		yield* page.save({signOut: true}, `${String.repeat('x', 1_500_000)}B14`)
+		assert.isTrue(String.endsWith(Option.getOrThrow(yield* page.load).value, 'B14'))
 		assert.isTrue(Option.isNone(yield* device.snapshot(Schema.Finite).load))
 		assert.isTrue(
 			Option.isNone(yield* deviceSnapshots({...host, origin: 'https://two.example'}).snapshot(Schema.String).load)

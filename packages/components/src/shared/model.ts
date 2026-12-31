@@ -128,7 +128,7 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 	name: Schema.String
 }) {
 	// The letter drawn where there is no picture, or while it fails to load.
-	static initial(this: void, profile: Profile) {
+	static initial(this: void, profile: Pick<Profile, 'name'>) {
 		return String.toUpperCase(String.slice(String.trim(profile.name), 0, 1))
 	}
 }

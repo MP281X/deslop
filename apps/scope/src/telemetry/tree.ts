@@ -23,6 +23,11 @@ export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {
 	readonly visible: boolean
 }
 
+// The earliest, and of those that began at once the one incidents name.
+const FIRST = Order.mapInput(Order.Tuple([Duration.Order, Order.String]), (span: TraceSpan) =>
+	Tuple.make(span.offsetMs, span.spanId)
+)
+
 // The earliest span of these where a failure began, read from the walked tree as the rows read it.
 function firstBroken(among: readonly TraceSpan[]) {
 	const broken = brokenSpans(among)
@@ -31,8 +36,7 @@ function firstBroken(among: readonly TraceSpan[]) {
 		Array.filter(span => HashSet.has(broken, SpanLocator.key(span))),
 		Array.match({
 			onEmpty: () => Option.none<SpanLocator>(),
-			onNonEmpty: candidates =>
-				Option.some(SpanLocator.of(Array.min(candidates, Order.mapInput(Duration.Order, Struct.get('offsetMs')))))
+			onNonEmpty: candidates => Option.some(SpanLocator.of(Array.min(candidates, FIRST)))
 		})
 	)
 }

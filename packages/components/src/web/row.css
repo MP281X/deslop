@@ -2,9 +2,9 @@
 /* A list's marks, graphs and figures stand in columns, whichever rows have one, and large text leaves a name room for its words. */
 .ui-rows {
 	display: grid;
-	grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), auto) [graph] minmax(
+	grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), var(--name-growth, 1fr)) [graph] minmax(
 			32px,
-			var(--graph)
+			min(var(--graph), 100% - 18rem)
 		) [end] fit-content(50%);
 	/* A row that holds more than its least height keeps all of it, however short the page. */
 	grid-auto-rows: max-content;
@@ -25,7 +25,7 @@
 	grid-template-columns: subgrid;
 	align-items: center;
 	box-sizing: border-box;
-	/* Two lines of a name fill it, so a row keeps the height it waited at. */
+	/* Short names keep the height the row waited at. */
 	min-height: calc(var(--row) + 1px);
 	padding: 0 var(--gutter);
 	border-bottom: 1px solid transparent;
@@ -35,7 +35,28 @@
 	-webkit-tap-highlight-color: transparent;
 }
 
-.ui-row:empty,
+/* Let the first line set the centre of the mark; further lines grow downwards. */
+.ui-row:has(> .ui-mark + .ui-row-name):not([data-beside]) {
+	align-content: center;
+	align-items: start;
+	padding-block: 8px;
+
+	> .ui-mark {
+		margin-block: calc((1lh - 32px) / 2);
+	}
+	> .ui-graph {
+		margin-block: calc((1lh - 16px) / 2);
+	}
+}
+
+i.ui-row-name,
+i.ui-row-end {
+	height: 1rem;
+}
+i.ui-row-end {
+	width: 4rem;
+}
+
 .ui-row:has(+ .ui-row[data-apart], + .ui-row-acts + .ui-row[data-apart], > .ui-squares-week) {
 	border-bottom-color: var(--line);
 }

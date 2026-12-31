@@ -6,7 +6,7 @@ import {drawPublicWeb} from '@deslop/components/web/page'
 
 import {FestivalPage} from '#festival/view.ts'
 
-// Drawn whole as it is built: it names no script, so visitors receive none.
+// Drawn whole as it is built. The reader only keeps place on a fold and lets Escape close the menu.
 export const document = {
 	html: Effect.map(
 		drawPublicWeb(elements =>
@@ -34,6 +34,7 @@ export const document = {
 		<link rel="preload" as="image" href="/src/festival/icons.avif" />
 		<link rel="preload" as="font" type="font/woff2" crossorigin href="/src/festival/cormorant-garamond.woff2" />
 		<link rel="stylesheet" href="/src/festival/view.css" />
+		<script type="module" src="/src/web/main.ts"></script>
 	</head>
 	<body>${poster.html}</body>
 </html>

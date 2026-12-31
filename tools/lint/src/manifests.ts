@@ -16,7 +16,7 @@ import {
 
 import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catalog'
 
-import {workspaceFiles} from '#workspace-files.ts'
+import {report, workspaceFiles} from '#workspace-files.ts'
 
 import {PHONE_ENTRY, appWorkspace, entryPoints} from '#lib/side-effects.ts'
 
@@ -253,6 +253,5 @@ export const checkManifests = Effect.fn('Manifests.checkManifests')(function* (o
 		Effect.forEach(manifestFindings, {concurrency: 1}),
 		Effect.map(Array.flatten)
 	)
-	const findings = [...catalog, ...manifests]
-	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+	yield* report([...catalog, ...manifests])
 })

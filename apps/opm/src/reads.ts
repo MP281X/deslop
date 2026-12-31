@@ -16,18 +16,17 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Command, Subscription, Query, UiRpc} from 'effect/ui'
+import {Command, Query, UiRpc} from 'effect/ui'
 
 import {revisions} from '@deslop/runtime/client/live-stream'
-import {Shell, observeRead} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView, savedRead} from '@deslop/runtime/client/snapshot'
-import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts.ts'
 
 import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, keyOf} from '#chapters/contract.ts'
-import type {ChapterKey, ProgressPoint} from '#chapters/contract.ts'
+import type {ProgressPoint} from '#chapters/contract.ts'
 import {Catalogue, PageDevice, Places, PlannedTurn, SavedChapters, placesOf, savedManifest} from '#chapters/shared.ts'
 import {OpmRoute, targetOf} from '#library/screen.ts'
 import {denied, progressOutbox} from '#offline/screen.ts'
@@ -99,7 +98,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const pagesFor = yield* shell.stream(Client, Pages, (call, chapter) => call('chapters.manifest', chapter))
 	const liveAtoms = Atom.family((chapter: ChapterIdentity) => pagesFor(chapter))
 	const loadedAtom = Atom.map(outbox.ledgerAtom, AsyncResult.map(Function.constTrue))
-	const saved = yield* deviceView(shell, SavedChapters, OpmRoute, (read, route, previous) => {
+	const saved = yield* deviceView(shell, {routes: OpmRoute, schema: SavedChapters}, (read, route, previous) => {
 		const catalogue = read(catalogueAtom)
 		const chapter = targetOf(route)
 		const manifest = Predicate.isUndefined(chapter) ? Option.none() : read(liveAtoms(chapter))
@@ -139,7 +138,11 @@ const makeReads = Effect.fnUntraced(function* () {
 		}
 		const places = placesOf(ledger.value.places)
 		if (AsyncResult.isSuccess(progress)) return AsyncResult.success(places)
-		return savedRead(places, DateTime.makeUnsafe(ledger.timestamp), {live: progress, waiting: false})
+		// Nothing is said of the ones kept here while the first answer is on its way.
+		return savedRead(places, DateTime.makeUnsafe(ledger.timestamp), {
+			live: progress,
+			waiting: AsyncResult.isInitial(progress) && get(shell.reachable)
+		})
 	})
 
 	const save = Effect.fnUntraced(function* (request: {generation: number; turn: PlannedTurn}) {
@@ -162,29 +165,18 @@ const makeReads = Effect.fnUntraced(function* () {
 		return Array.getSomes(Array.map(ledger.value.pending, key => HashMap.get(places, key)))
 	})
 	const send = Effect.fnUntraced(function* (point: ProgressPoint) {
+		// Another turn or another account came while the points before it were sent.
+		if (!Array.some(owner.get(pendingAtom), kept => kept === point)) return
 		const generation = owner.get(shell.credentials)
-		function current() {
-			return owner.get(shell.credentials) === generation && Array.some(owner.get(pendingAtom), kept => kept === point)
-		}
-		if (!current()) return true
-		if (
-			!(yield* Effect.isSuccess(
-				shell.write(Client, call =>
-					current()
-						? call('chapters.write', point)
-						: AuthError.make({message: 'The place changed', reason: 'Unavailable'})
-				)
-			))
-		) {
-			return false
-		}
+		yield* shell.write(Client, call => call('chapters.write', point))
 		yield* outbox.change(generation, ledger => sent(ledger, point))
-		return true
 	})
 	const drain = Effect.fnUntraced(function* () {
 		while (Array.isReadonlyArrayNonEmpty(owner.get(pendingAtom))) {
-			const results = yield* Effect.forEach(owner.get(pendingAtom), send, {concurrency: 1})
-			if (!Array.every(results, Function.identity)) yield* Effect.sleep('2 seconds')
+			const results = yield* Effect.forEach(owner.get(pendingAtom), point => Effect.isSuccess(send(point)), {
+				concurrency: 1
+			})
+			if (Array.contains(results, false)) yield* Effect.sleep('2 seconds')
 		}
 	})
 	yield* Atom.toStream(pendingAtom).pipe(
@@ -194,16 +186,11 @@ const makeReads = Effect.fnUntraced(function* () {
 		Effect.forkScoped
 	)
 	return {
-		account: shell.account,
 		chaptersAtom: chaptersViewAtom,
-		credentials: shell.credentials,
-		manifestAtom: (chapter: ChapterIdentity) => manifestAtoms(ChapterIdentity.make(chapter)),
+		looksAtom: shell.looksAtom,
+		manifestAtom: manifestAtoms,
 		native: Option.isSome(yield* Effect.serviceOption(PageDevice)),
-		offline: Atom.readable(
-			get => Option.isSome(saved.reopened) && get(shell.canReopen) && !AsyncResult.isSuccess(get(shell.account))
-		),
-		progressAtom,
-		progressViewAtom,
+		progressAtom: progressViewAtom,
 		repair: (chapter: ChapterIdentity, src: string) =>
 			Effect.ignore(
 				shell.write(Client, call => call('chapters.repair', {chapter, src})),
@@ -217,19 +204,6 @@ export class OpmReads extends Context.Service<OpmReads>()('@deslop/opm/reads/Opm
 	static readonly layer = Layer.effect(this, this.make)
 }
 
-export function watchManifest<M>(
-	chapter: ChapterIdentity,
-	message: (value: {key: ChapterKey; result: ManifestRead}) => M
-) {
-	const key = keyOf(chapter)
-	return Subscription.make(`manifest:${ChapterIdentity.format(key)}`, [key.series, key.number], () =>
-		observeRead(
-			OpmReads.useSync(reads => reads.manifestAtom(chapter)),
-			result => message({key, result})
-		)
-	)
-}
-
 // Saves each reading intent once, in order, and keeps the ones a dropped connection could not save.
 export class Save extends Command.Service<Save>()('Opm/Save', {args: {generation: Schema.Natural, turn: PlannedTurn}}) {
 	static readonly layer = this.toLayer(OpmReads.useSync(reads => reads.save))
@@ -240,10 +214,6 @@ export class RepairChapter extends Command.Service<RepairChapter>()('Opm/RepairC
 	args: {chapter: ChapterIdentity, src: Schema.String}
 }) {
 	static readonly layer = this.toLayer(OpmReads.useSync(reads => args => reads.repair(args.chapter, args.src)))
-}
-
-export function saveProgress(model: {generation: number}, turn: PlannedTurn) {
-	return Command.asNoop(Save.make({generation: model.generation, turn}))
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.

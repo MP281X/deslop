@@ -1,6 +1,7 @@
-import {Array, Cause, Effect, Exit, Layer, Logger, Option, Predicate, Schema} from 'effect'
+import {Array, Cause, Effect, Layer, Logger, Option, Predicate, Schema} from 'effect'
 
-import {answered, layerSpans} from '#shared/spans.ts'
+import {layerRedacted} from '#server/strangers.ts'
+import {answered} from '#shared/spans.ts'
 
 // What a span of a person's copy may say: how the app worked, never on what. A key not named here, such as a host, a ride or a chapter, is left out.
 const SAID =
@@ -25,20 +26,7 @@ function unsaid<E>(reason: Cause.Reason<E>) {
 
 // What Scope and this machine's log hear of a person's copy of an app: that something ran, how long and how it ended, and the app's own words, but nothing that is the person's. The admin's own copy says all, as only the admin reads it.
 export const layerDiscreet = Layer.merge(
-	layerSpans(make => options => {
-		const span = make(options)
-		const record = span.attribute.bind(span)
-		span.attribute = (key, value) => {
-			if (SAID.test(key)) record(key, value)
-		}
-		const end = span.end.bind(span)
-		span.end = (endTime, exit) =>
-			end(
-				endTime,
-				Exit.isSuccess(exit) ? exit : Exit.failCause(Cause.fromReasons(Array.map(exit.cause.reasons, unsaid)))
-			)
-		return span
-	}),
+	layerRedacted({serverOnly: false}, key => SAID.test(key), unsaid),
 	Layer.unwrap(
 		Effect.map(Logger.CurrentLoggers, loggers =>
 			Logger.layer(

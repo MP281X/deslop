@@ -67,6 +67,8 @@ export default defineConfig({
 			analysis: {
 				command: [
 					findings(),
+					// Catch a smaller third copy across folders without coupling pairs of similar-looking operations.
+					findings('duplication --min-tokens 42 --min-lines 1 --min-occurrences 3 --skip-local'),
 					// Fallow 4 does not include security, the production-only graph or CSS in its combined run.
 					// Gate the v4 defaults, not legacy candidates. Keep evidence out of public logs; run fallow security locally for details.
 					`bash -o pipefail -c "fallow security --format json --quiet | jq -e 'if .summary.total_findings == 0 then true else .summary | halt_error(1) end' > /dev/null"`,

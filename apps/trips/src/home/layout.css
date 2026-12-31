@@ -175,7 +175,8 @@
 	> .app-ride-name {
 		--layout-measure: calc(100cqi - var(--layout-words) - var(--gutter) - var(--control) - 0.75rem);
 		flex-wrap: nowrap;
-		align-items: center;
+		/* Its menu on the first line of a long number. */
+		align-items: start;
 	}
 }
 /* The way to its ticket, its maps and its delete. */
@@ -217,8 +218,8 @@
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
 }
-/* The other days can fill hundreds of rows. A dialog that makes them inert need not lay out the ones off screen. */
-.app-line:not(:has([aria-current])) {
+/* The other days can fill hundreds of rows. A dialog that makes them inert need not lay out the ones far below, whose height is a guess until they are seen; the first ones are never guessed, so that Back finds its place. */
+.app-line:nth-child(n + 12):not(:has([aria-current])) {
 	content-visibility: auto;
 	contain-intrinsic-block-size: auto 210px;
 }
@@ -285,20 +286,40 @@
 /* The line before the first answer; it shows only for a wait worth telling. */
 .app-line-bones {
 	display: grid;
-	grid-template-columns: 20px minmax(0, 1fr);
-	gap: var(--space-24);
+	grid-column: 1 / -1;
+	grid-template: 40px 1fr / 40px minmax(0, 1fr);
+	column-gap: var(--space-12);
 	box-sizing: border-box;
-	max-width: var(--list);
-	height: 100%;
-	padding: var(--space-16) var(--gutter) 0 var(--space-24);
+	min-height: calc(100dvh - var(--bar) - env(safe-area-inset-bottom));
+	padding: var(--space-16) var(--gutter) 0 var(--space-16);
 
-	> span {
-		display: grid;
-		align-content: start;
-		gap: var(--space-16);
+	> i {
+		width: 20px;
+		margin-inline: auto;
+	}
+	> i:first-child {
+		grid-column: 1 / -1;
+		width: 80px;
+		height: 20px;
+		margin: 0;
+		align-self: center;
+	}
+	/* Each where what lands on it stands. */
+	> span > i {
+		display: block;
+		height: 40px;
 
-		> i {
-			height: 40px;
+		&:nth-child(odd) {
+			width: 60%;
+		}
+		&:nth-child(2) {
+			height: 28px;
+			margin-block: var(--space-12) calc(var(--space-32) + var(--space-8));
+		}
+		&:nth-child(4) {
+			width: 40%;
+			height: 48px;
+			margin-top: var(--space-16);
 		}
 	}
 }
