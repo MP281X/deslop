@@ -1,53 +1,46 @@
-import {Array, Effect, Fiber, MutableRef, Number, Option, Predicate, Record, pipe} from 'effect'
+// One picture from the graphics chip: who fights is posed, the sun and the pool are drawn, then what is seen where, and
+// from that the paint and the ink.
+import {Effect, Fiber, MutableRef, Number, Option, pipe} from 'effect'
 
-import {synthesize} from './brushwork.ts'
+import {synthesize, uploadLevels} from './brushwork.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
 import {ChipClock} from './chip-clock.ts'
-import type {GpuPass, Times} from './chip-clock.ts'
+import type {Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
-import {indexContacts, MASK_WORDS} from './contacts.ts'
-import {ANSWER, ownDevice} from './device.ts'
+import {indexContacts} from './contacts.ts'
+import {openDevice} from './device.ts'
+import {FRAME, lightHour, projectEye} from './frame.ts'
+import type {Frame} from './frame.ts'
 import {hourOf} from './hour.ts'
-import {Held, Meter} from './meter.ts'
+import {Meter} from './meter.ts'
 import type {Timer} from './meter.ts'
-import {FRAME, fillLight, projectMatrix} from './palette.ts'
-import {clipPool, poolBounds} from './pool.ts'
-import {Receivers} from './receivers.ts'
-import {Shader} from './shader.ts'
+import {drawPool} from './paper.ts'
+import type {Page, Paper} from './paper.ts'
+import {Passes} from './passes.ts'
+import type {Scenery} from './scenery.ts'
+import {Sunlight} from './sunlight.ts'
+import type {Look} from './sunlight.ts'
+import {Tear} from './tear.ts'
 
-import {f32, forRange} from '#rules/math.ts'
-import type {Vec3} from '#rules/math.ts'
+import {f32} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
-import {WIND_UNIT} from '#rules/weather.ts'
-import {ACTORS} from '#rules/wire.ts'
 import {timed} from '#stage/phases.ts'
 import {Step} from '#stage/steps.ts'
-import {standsStill} from '#stretch/signs.ts'
 
-const NO_ZONE: Zone = {hole: 0, radius: 0, rim: 0, wash: 0, x: 0, z: 0}
-const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
+// Programs of the figures the cover waits for.
+const FIGURE_PROGRAMS = 6
+const NO_BRUSH = new Float32Array(48)
+const NO_CAGE = new Float32Array(8)
 export type Zone = {
-	// Metres round its middle that are colour again.
 	readonly hole: number
 	readonly radius: number
-	// How its edge is torn.
 	readonly rim: number
 	readonly wash: number
 	readonly x: number
 	readonly z: number
 }
 export type Ebb = {readonly radius: number; readonly x: number; readonly y: number; readonly z: number}
-
-export class RenderError {
-	readonly _tag = 'RenderError'
-	readonly cause: unknown
-	readonly message: string
-	constructor(options: {readonly cause: unknown; readonly message: string}) {
-		this.cause = options.cause
-		this.message = options.message
-	}
-}
 
 export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number, pitch: number, fov: number]
 
@@ -69,44 +62,10 @@ export type RenderStateOptions = {
 	readonly zone?: Zone
 }
 
-export type Journey = {readonly frame: Float32Array; readonly state: RenderStateOptions; readonly time: number}
-export type Landmark = {
-	readonly destroy: () => void
-	readonly heels: readonly Float32Array[]
-	readonly light: (
-		encoder: GPUCommandEncoder,
-		stamp: Pick<GPUComputePassDescriptor, 'timestampWrites'>
-	) => {readonly whole: boolean}
-	readonly mirror: (pass: GPURenderPassEncoder) => void
-	readonly paint: (pass: GPURenderPassEncoder, frame: Float32Array) => void
-	readonly prepare: (
-		encoder: GPUCommandEncoder,
-		frame: GPUBindGroup,
-		width: number,
-		height: number,
-		stamps: {
-			readonly bloom: Option.Option<Pick<GPURenderPassDescriptor, 'timestampWrites'>>
-			readonly cull: Pick<GPUComputePassDescriptor, 'timestampWrites'>
-			readonly late: () => Pick<GPURenderPassDescriptor, 'timestampWrites'>
-			readonly pyramid: () => Pick<GPUComputePassDescriptor, 'timestampWrites'>
-			readonly scene: Pick<GPURenderPassDescriptor, 'timestampWrites'>
-		}
-	) => GPUTextureView
-	readonly shadow: (
-		pass: GPURenderPassEncoder,
-		snapshot: {readonly frame: Float32Array<ArrayBuffer>; readonly refresh: boolean}
-	) => void
-	readonly step: (
-		x: number,
-		z: number,
-		view: Float32Array,
-		journey: Journey
-	) => {readonly mirror: boolean; readonly ready: boolean}
-}
+export type Journey = {readonly frame: Frame; readonly state: RenderStateOptions; readonly time: number}
 
 export type DrawOptions = {
 	readonly cam: CameraTuple
-	readonly landmark: Landmark
 	// Only materialize the fight and HUD once the world can be shown.
 	readonly picture: () => {
 		readonly colour: RenderStateOptions
@@ -117,11 +76,6 @@ export type DrawOptions = {
 	readonly state?: RenderStateOptions
 	// Of the pictures.
 	readonly time: number
-}
-
-// ShaderText keeps only the declarations each material actually uses.
-export function worldShader(device: GPUDevice, label: string, material = '') {
-	return new Shader(device, label, Array.join([commonWgsl, material], '\n'))
 }
 
 export type EngineOptions = {
@@ -136,448 +90,202 @@ export type EngineOptions = {
 
 export type GlassPassInfo = {readonly depthFormat: GPUTextureFormat; readonly format: GPUTextureFormat}
 
-const NO_BRUSH = new Float32Array(48)
-const NO_CAGE = new Float32Array(8)
+// By number: the picture's own numbers, the grain and how it is read, the still shadows and how they are compared, the
+// tear, the pool's picture and how it is read, and the moving shadows.
+function layoutsOf(device: GPUDevice) {
+	const BOTH = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
+	return {
+		frame: device.createBindGroupLayout({
+			entries: [
+				{binding: 0, buffer: {}, visibility: BOTH},
+				{binding: 1, texture: {}, visibility: BOTH},
+				{binding: 2, sampler: {}, visibility: BOTH},
+				{binding: 3, texture: {sampleType: 'depth'}, visibility: BOTH},
+				{binding: 5, sampler: {type: 'comparison'}, visibility: BOTH},
+				{binding: 8, buffer: {}, visibility: GPUShaderStage.FRAGMENT},
+				{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
+				{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
+				{binding: 16, texture: {sampleType: 'depth'}, visibility: BOTH}
+			]
+		}),
+		shadow: device.createBindGroupLayout({entries: [{binding: 0, buffer: {}, visibility: BOTH}]})
+	}
+}
 
-export type Engine = {
+export type EngineParts = {
+	readonly cast: CastRenderer
+	readonly context: GPUCanvasContext
+	readonly device: GPUDevice
+	readonly format: GPUTextureFormat
+	readonly grain: GPUTexture
+	readonly layouts: ReturnType<typeof layoutsOf>
+	readonly meter: Meter
+	readonly options: EngineOptions
+}
+
+export class Engine {
 	// Who is to be seen is written here before each picture.
 	readonly cast: CastRenderer
-	readonly destroy: () => void
 	readonly device: GPUDevice
-	readonly draw: (options: DrawOptions) => boolean
-	readonly fence: () => number
 	readonly frameBuffer: GPUBuffer
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
 	readonly meter: Meter
+	// Of the pool's own picture, of the whole.
+	readonly poolScale: number
 	readonly shadowLayout: GPUBindGroupLayout
-}
-type ScreenTargets = {
-	readonly attachments: readonly GPUTexture[]
-	readonly glass: GPUTexture
-	readonly glassZ: GPUTexture
-	readonly h: number
-	readonly mirrorGroup: GPUBindGroup
-	readonly paperGroup: GPUBindGroup
-	readonly w: number
-}
-function depthView(tex: GPUTexture, options: {readonly store: boolean}) {
-	return {
-		depthClearValue: 1,
-		depthLoadOp: 'clear' as const,
-		depthStoreOp: options.store ? ('store' as const) : ('discard' as const),
-		view: tex.createView()
-	} satisfies GPURenderPassDepthStencilAttachment
-}
-function stampSpread(stamp: Option.Option<GPURenderPassTimestampWrites>) {
-	return Option.match(stamp, {onNone: Record.empty, onSome: timestampWrites => ({timestampWrites})})
-}
+	private readonly context: GPUCanvasContext
+	private readonly clock: Option.Option<ChipClock>
+	private readonly effects: EngineOptions['effects']
+	private readonly words = new Float32Array(FRAME.words)
+	private readonly frame = FRAME.open(this.words)
+	private readonly masks = new Uint32Array(
+		this.words.buffer,
+		this.frame.contacts.byteOffset,
+		this.frame.contacts.length
+	)
+	private readonly shared: readonly GPUBindGroupEntry[]
+	private readonly eyeGroup: GPUBindGroup
+	private readonly poolGroup: GPUBindGroup
+	private readonly sunlight: Sunlight
+	private readonly tear: Tear
+	private fences = 0
 
-function stampOf(clock: Option.Option<ChipClock>, name: GpuPass) {
-	return Option.map(clock, one => one.pass(name))
-}
-
-function writeTearStrike(options: {
-	readonly angle: number
-	readonly aspect: number
-	readonly bladeBuf: GPUBuffer
-	readonly cut: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
-	readonly flip: boolean
-	readonly queue: GPUQueue
-	readonly strike: Float32Array
-	readonly view: Float32Array
-}) {
-	const invX = Math.tan(options.angle * 0.5) * options.aspect
-	const invY = Math.tan(options.angle * 0.5)
-	forRange(0, 4, j => {
-		options.strike.set(
-			[
-				f32(options.view, 4 * j) * invX,
-				f32(options.view, Number.increment(4 * j)) * invY,
-				-f32(options.view, 4 * j + 3)
-			],
-			4 * j
+	constructor(parts: EngineParts) {
+		const device: GPUDevice = parts.device
+		const options: EngineOptions = parts.options
+		this.cast = parts.cast
+		this.context = parts.context
+		this.device = device
+		this.effects = options.effects
+		this.frameLayout = parts.layouts.frame
+		this.glass = {depthFormat: 'depth24plus', format: parts.format}
+		this.meter = parts.meter
+		this.poolScale = options.mobile === true ? 0.25 : 0.32
+		this.shadowLayout = parts.layouts.shadow
+		this.clock = pipe(
+			Option.fromUndefinedOr(options.onTimes),
+			Option.filter(() => device.features.has('timestamp-query')),
+			Option.map(tell => new ChipClock(device, tell))
 		)
-	})
-	Option.map(options.cut, cut => {
-		const w = Number.max(
-			1e-5,
-			f32(options.view, 3) * cut.x +
-				f32(options.view, 7) * cut.y +
-				f32(options.view, 11) * cut.z +
-				f32(options.view, 15)
-		)
-		const cx =
-			((f32(options.view, 0) * cut.x +
-				f32(options.view, 4) * cut.y +
-				f32(options.view, 8) * cut.z +
-				f32(options.view, 12)) /
-				w) *
-			invY *
-			options.aspect
-		const cy =
-			((f32(options.view, 1) * cut.x +
-				f32(options.view, 5) * cut.y +
-				f32(options.view, 9) * cut.z +
-				f32(options.view, 13)) /
-				w) *
-			invY
-		const ang = 0.97 - cut.a
-		const cosA = Math.cos(ang)
-		const sinA = Math.sin(ang)
-		forRange(0, 4, col => {
-			const j = col * 4
-			const sz = f32(options.strike, j + 2)
-			const sx = f32(options.strike, j) + cx * sz
-			const sy = f32(options.strike, Number.increment(j)) + cy * sz
-			options.strike.set([cosA * sx - sinA * sy + (0.01 / 7) * sz, sinA * sx + cosA * sy + (1 / 7) * sz], j)
+		this.frameBuffer = device.createBuffer({
+			size: this.words.byteLength,
+			usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
 		})
-	})
-	options.strike.set([options.flip ? -1 : 1], 15)
-	options.queue.writeBuffer(options.bladeBuf, 0, options.strike)
-}
-
-function writeGround(frame: Float32Array, state: RenderStateOptions) {
-	const zone = state.zone ?? NO_ZONE
-	const ebb = state.ebb ?? NO_EBB
-	frame.set(state.cage ?? NO_CAGE, 108)
-	frame.set(state.brush ?? NO_BRUSH, 116)
-	frame.set([zone.rim, zone.hole], 82)
-	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 96)
-}
-
-function fieldOfView(camFov: number, aspect: number, punch = 0) {
-	return (camFov > 0 ? camFov : Number.clamp(1.2 / aspect, {maximum: 1.39, minimum: 1.04})) * (1 - punch)
-}
-
-function writeFrameState(options: {
-	readonly angle: number
-	readonly aspect: number
-	readonly bladeBuf: GPUBuffer
-	readonly eye: Vec3
-	readonly frame: Float32Array
-	readonly night: number
-	readonly queue: GPUQueue
-	readonly rain: number
-	readonly state: RenderStateOptions
-	readonly strike: Float32Array
-	readonly targets: ScreenTargets
-	readonly time: number
-	readonly view: Float32Array
-	readonly wasCut: boolean
-}) {
-	const [x, y, z0] = options.eye
-	const styleValue = options.state.style ?? 1
-	options.frame.set([x, y, z0, options.time, options.targets.w, options.targets.h], 48)
-	options.frame.set([styleValue, options.rain, options.night], 56)
-	options.frame.set(options.state.hero ?? [...options.eye, 0], 76)
-	writeGround(options.frame, options.state)
-	const tear = styleValue > 0 && styleValue < 1
-	const cut = options.state.cut ?? Option.none()
-	if (tear && (!options.wasCut || Option.isSome(cut))) {
-		writeTearStrike({
-			angle: options.angle,
-			aspect: options.aspect,
-			bladeBuf: options.bladeBuf,
-			cut,
-			flip: options.state.flip === true,
-			queue: options.queue,
-			strike: options.strike,
-			view: options.view
-		})
-	}
-	return tear
-}
-export const createEngine = Effect.fn('Render.createEngine')(function* (
-	canvas: HTMLCanvasElement,
-	options: EngineOptions
-) {
-	if (Predicate.isUndefined(navigator.gpu)) {
-		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU is unavailable in this browser'}))
-	}
-	const grain = yield* Effect.forkScoped(synthesize())
-	const gpu = navigator.gpu
-	const asked = performance.now()
-	const adapter = yield* Effect.raceFirst(
-		Effect.tryPromise({
-			catch: cause => new RenderError({cause, message: 'Could not request WebGPU adapter'}),
-			try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
-		}),
-		standsStill('The graphics', MutableRef.make(0), ANSWER)
-	)
-	if (Predicate.isNull(adapter)) {
-		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU adapter unavailable'}))
-	}
-
-	const requiredFeatures = Array.filter<GPUFeatureName>(['texture-compression-astc', 'timestamp-query'], feature =>
-		adapter.features.has(feature)
-	)
-	const device = yield* ownDevice(
-		Effect.tryPromise({
-			catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
-			try: () => adapter.requestDevice({requiredFeatures})
-		})
-	)
-
-	const meter = new Meter(device, options.watch)
-
-	if (Predicate.isNotUndefined(options.onDeviceLost)) {
-		const notify = options.onDeviceLost
-		yield* Effect.promise(() => device.lost).pipe(
-			Effect.map(lostDetail => {
-				notify(lostDetail.reason)
-			}),
-			Effect.forkScoped
-		)
-	}
-
-	const rawContext = canvas.getContext('webgpu')
-	if (Predicate.isNull(rawContext)) {
-		return yield* Effect.fail(new RenderError({cause: undefined, message: 'Could not acquire WebGPU canvas context'}))
-	}
-	const context: GPUCanvasContext = rawContext
-
-	const format = gpu.getPreferredCanvasFormat()
-	const depthFormat: GPUTextureFormat = 'depth24plus'
-	context.configure({alphaMode: 'opaque', device, format})
-
-	const clock = pipe(
-		Option.fromUndefinedOr(options.onTimes),
-		Option.filter(() => device.features.has('timestamp-query')),
-		Option.map(tell => new ChipClock(device, tell))
-	)
-
-	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
-
-	const fullLayout = device.createBindGroupLayout({
-		entries: [
-			{binding: 0, buffer: {type: 'uniform'}, visibility: VF},
-			{binding: 1, texture: {}, visibility: VF},
-			{binding: 2, sampler: {}, visibility: VF},
-			{binding: 3, texture: {sampleType: 'depth'}, visibility: VF},
-			{binding: 5, sampler: {type: 'comparison'}, visibility: VF},
-			{binding: 8, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 16, texture: {sampleType: 'depth'}, visibility: VF}
+		this.sunlight = new Sunlight(device)
+		this.tear = new Tear(device)
+		const linear: GPUSamplerDescriptor = {magFilter: 'linear', minFilter: 'linear'}
+		const frame = {binding: 0, resource: {buffer: this.frameBuffer}}
+		this.eyeGroup = device.createBindGroup({entries: [frame], layout: this.shadowLayout})
+		this.shared = [
+			frame,
+			{binding: 1, resource: parts.grain.createView()},
+			{
+				binding: 2,
+				resource: device.createSampler({
+					...linear,
+					addressModeU: 'repeat',
+					addressModeV: 'repeat',
+					maxAnisotropy: 4,
+					mipmapFilter: 'linear'
+				})
+			},
+			{binding: 3, resource: this.sunlight.still.createView()},
+			{binding: 5, resource: device.createSampler({...linear, compare: 'less-equal'})},
+			{binding: 8, resource: {buffer: this.tear.buffer}},
+			{binding: 13, resource: device.createSampler(linear)},
+			{binding: 16, resource: this.sunlight.moving.createView()}
 		]
-	})
-
-	const basicLayout = device.createBindGroupLayout({entries: [{binding: 0, buffer: {type: 'uniform'}, visibility: VF}]})
-
-	const mirrorScale = options.mobile === true ? 0.25 : 0.32
-	const work = {ready: 0, total: 6}
-	const owned = Array.empty<GPUBuffer | GPUTexture>()
-	function own(resource: GPUBuffer | GPUTexture) {
-		owned[owned.length] = resource
+		// The pool cannot show itself while it is drawn: anything stands in for it.
+		this.poolGroup = this.frameGroup(parts.grain)
 	}
 
-	function makeBuffer(usage: number, size: number) {
-		const buf = device.createBuffer({size, usage: usage + GPUBufferUsage.COPY_DST})
-		own(buf)
-		return buf
-	}
-
-	function makeTexture(
-		width: number,
-		height: number,
-		fmt: GPUTextureFormat = format,
-		flags: number = GPUTextureUsage.RENDER_ATTACHMENT,
-		label: string = Held.Target
-	) {
-		const usage = flags === GPUTextureUsage.RENDER_ATTACHMENT ? flags + GPUTextureUsage.TRANSIENT_ATTACHMENT : flags
-		return device.createTexture({format: fmt, label, size: [width, height], usage})
-	}
-
-	const wrap = device.createSampler({
-		addressModeU: 'repeat',
-		addressModeV: 'repeat',
-		magFilter: 'linear',
-		maxAnisotropy: 4,
-		minFilter: 'linear',
-		mipmapFilter: 'linear'
-	})
-	const compare = device.createSampler({compare: 'less-equal', magFilter: 'linear', minFilter: 'linear'})
-	const clampEdge = device.createSampler({magFilter: 'linear', minFilter: 'linear'})
-
-	const [noise] = yield* Fiber.join(grain)
-	const random = device.createTexture({
-		format: 'rgba8unorm',
-		label: Held.Atlas,
-		size: [512, 512],
-		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
-	})
-	device.queue.writeTexture({texture: random}, noise, {bytesPerRow: 2048}, [512, 512])
-	own(random)
-
-	timed('device', asked)
-	const compiled = performance.now()
-
-	const cast = yield* createCast({
-		common: commonWgsl,
-		depthFormat,
-		device,
-		format,
-		frameLayout: fullLayout,
-		onProgram() {
-			work.ready += 1
-			options.onProgram?.(Number.min(1, work.ready / work.total))
-		},
-		shadowDepthFormat: 'depth16unorm',
-		shadowLayout: basicLayout
-	})
-	options.onCompile?.('figures', work.total, compiled, performance.now() - compiled)
-	timed('firstPrograms', compiled)
-	const frame = new Float32Array(FRAME + ACTORS * 8 + MASK_WORDS)
-	const contacts = frame.subarray(FRAME, FRAME + ACTORS * 8)
-	const masks = new Uint32Array(frame.buffer, contacts.byteOffset + contacts.byteLength)
-	const strike = new Float32Array(16)
-	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
-	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
-	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
-
-	const depthBinding: number = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
-	const shadow = makeTexture(2048, 2048, 'depth16unorm', depthBinding + GPUTextureUsage.COPY_DST, Held.Shadow)
-	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', depthBinding, Held.Shadow)
-	own(movingDepth)
-	own(shadow)
-	const view = frame.subarray(0, 16)
-	const sunView = frame.subarray(16, 32)
-	const inverse = frame.subarray(32, 40)
-	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
-
-	function makeFrameBind(glassTex: GPUTexture) {
-		return device.createBindGroup({
-			entries: [
-				{binding: 0, resource: {buffer: frameBuf}},
-				{binding: 1, resource: random.createView()},
-				{binding: 2, resource: wrap},
-				{binding: 3, resource: shadow.createView()},
-				{binding: 5, resource: compare},
-				{binding: 8, resource: {buffer: bladeBuf}},
-				{binding: 9, resource: glassTex.createView()},
-				{binding: 13, resource: clampEdge},
-				{binding: 16, resource: movingDepth.createView()}
-			],
-			layout: fullLayout
+	// What every program of a picture reads, and what the pool shows.
+	frameGroup(pool: GPUTexture) {
+		return this.device.createBindGroup({
+			entries: [...this.shared, {binding: 9, resource: pool.createView()}],
+			layout: this.frameLayout
 		})
 	}
 
-	const fallbackFence = MutableRef.make(0)
-	// Project the whole basin from a fixed origin. A camera orbit must not
-	// change which part of a board receives a shadow texel.
-	const receivers = new Receivers()
-	const drawing = {hour: -1, mirror: false, wasCut: false, x: 0, y: 0, z: 0}
-	return {
-		cast,
-		destroy() {
-			cast.destroy()
-			Option.map(screenTargets.current, targets => {
-				for (const tex of targets.attachments) tex.destroy()
+	// Whether the land for this view was here. Otherwise the last picture stays.
+	draw(scenery: Scenery, options: DrawOptions) {
+		const time: number = options.time
+		const state = options.state ?? {}
+		const page = this.page(scenery.paper)
+		const look = this.look(options, page)
+		if (!scenery.step(look.eye[0], look.eye[2], {frame: this.frame, state, time})) return false
+		const picture = options.picture()
+		const paint = {...picture.colour, ...state}
+		const painted = (paint.style ?? 1) > 0
+		const passes = new Passes(this.device, this.meter, this.clock)
+		this.meter.mark(Step.Encode)
+		this.sunlight.aim(this.frame, look.eye, {cove: scenery.cove, hour: hourOf(options.sky)})
+		this.tell(paint, look, {page, time})
+		this.pose(passes, look)
+		this.tread(scenery.heels, time)
+		this.device.queue.writeBuffer(this.frameBuffer, 0, this.words)
+		scenery.begin(page)
+		this.sunlight.shade(passes, this.eyeGroup, {cast: this.cast, scenery})
+		if (scenery.pool && painted) {
+			drawPool(passes, page, pass => {
+				pass.setBindGroup(0, this.poolGroup)
+				this.cast.mirror(pass)
+				scenery.echo(pass)
 			})
-			for (const item of owned) item.destroy()
-			Option.map(clock, one => {
-				one.destroy()
-			})
-			context.unconfigure()
-		},
-		device,
-		draw(drawOptions: DrawOptions) {
-			const hour = hourOf(drawOptions.sky)
-			const state = drawOptions.state ?? {}
+		}
+		scenery.draw(passes, page, this.cast)
+		this.print(passes, page, scenery.paper, {glass: picture.glass, painted})
+		passes.submit()
+		return true
+	}
 
-			const targets = pipe(
-				screenTargets.current,
-				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
-				Option.getOrElse(() => {
-					Option.map(screenTargets.current, prev => {
-						for (const tex of prev.attachments) tex.destroy()
-					})
-					const safeW = Number.max(1, canvas.width)
-					const safeH = Number.max(1, canvas.height)
-					const mw = Number.max(1, Math.ceil(safeW * mirrorScale))
-					const mh = Number.max(1, Math.ceil(safeH * mirrorScale))
-					const glassTex = makeTexture(
-						mw,
-						mh,
-						format,
-						GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
-					)
-					const glassZ = makeTexture(mw, mh, depthFormat)
-					const nextTargets: ScreenTargets = {
-						attachments: [glassTex, glassZ],
-						glass: glassTex,
-						glassZ,
-						h: safeH,
-						mirrorGroup: makeFrameBind(random),
-						paperGroup: makeFrameBind(glassTex),
-						w: safeW
-					}
-					screenTargets.current = Option.some(nextTargets)
-					return nextTargets
-				})
-			)
+	private page(paper: Paper) {
+		return paper.fit(Number.max(1, this.context.canvas.width), Number.max(1, this.context.canvas.height))
+	}
 
-			const [x, y, z0, yaw, pitch, camFov] = drawOptions.cam
-			const eye: Vec3 = [x, y, z0]
-			const aspect = targets.w / targets.h
-			const angle = fieldOfView(camFov, aspect, state.punch)
-			const sink = state.sink ?? 0
-			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
-			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
-			projectMatrix({aspect, eye, fov: angle, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
-			fillLight({...hour, frame})
+	private look(options: DrawOptions, page: Page) {
+		const [x, y, z, yaw, pitch, wide] = options.cam
+		const state = options.state ?? {}
+		const aspect = page.width / page.height
+		const angle =
+			(wide > 0 ? wide : Number.clamp(1.2 / aspect, {maximum: 1.39, minimum: 1.04})) * (1 - (state.punch ?? 0))
+		const look = {angle, aspect, eye: [x, y, z], sink: state.sink ?? 0} satisfies Look
+		projectEye({...look, fov: angle, near: state.near, out: this.frame.viewProj, pitch, reach: this.frame.reach, yaw})
+		lightHour(this.frame, hourOf(options.sky), {calm: state.calm === true})
+		return look
+	}
 
-			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, drawOptions.sky.wind], 104)
-			const land = drawOptions.landmark.step(x, z0, view, {frame, state, time: drawOptions.time})
-			if (!land.ready) return false
-			const picture = drawOptions.picture()
-			const paint = {...picture.colour, ...state}
-			const encoder = device.createCommandEncoder()
-			meter.mark(Step.Encode)
-			const refresh =
-				drawing.hour !== hour.night ||
-				Math.abs(x - drawing.x) > 9 ||
-				Math.abs(z0 - drawing.z) > 9 ||
-				Math.abs(y - drawing.y) > 12
-			if (refresh) {
-				drawing.hour = hour.night
-				drawing.x = Math.floor(x / 8 + 0.5) * 8
-				drawing.y = Math.floor(y / 8 + 0.5) * 8
-				drawing.z = Math.floor(z0 / 8 + 0.5) * 8
-				projectMatrix({
-					aspect: 1,
-					eye: [drawing.x + f32(frame, 60) * 110, drawing.y + f32(frame, 61) * 110, drawing.z + f32(frame, 62) * 110],
-					fov: 0,
-					out: sunView,
-					pitch: -hour.sun[1],
-					span: 29,
-					yaw: hour.sun[0] + Math.PI
-				})
-			}
-			drawing.wasCut = writeFrameState({
-				angle,
-				aspect,
-				bladeBuf,
-				eye,
-				frame,
-				night: hour.night,
-				queue: device.queue,
-				rain: hour.rain,
-				state: paint,
-				strike,
-				targets,
-				time: drawOptions.time,
-				view,
-				wasCut: drawing.wasCut
-			})
-			const skins = encoder.beginComputePass(stampSpread(stampOf(clock, 'skin')))
-			cast.compute(skins, {
-				eye,
+	// The fight in the picture's numbers.
+	private tell(paint: RenderStateOptions, look: Look, options: {readonly page: Page; readonly time: number}) {
+		const frame: Frame = this.frame
+		const ebb: Ebb = paint.ebb ?? {radius: 0, x: 0, y: 0, z: 0}
+		const zone: Zone = paint.zone ?? {hole: 0, radius: 0, rim: 0, wash: 0, x: 0, z: 0}
+		const [x, y, z, cloak] = paint.hero ?? [...look.eye, 0]
+		frame.eye.set(look.eye)
+		frame.time.set([options.time])
+		frame.screen.set([options.page.width, options.page.height])
+		frame.style.set([paint.style ?? 1])
+		frame.hero.set([x, y, z])
+		frame.cloak.set([cloak])
+		frame.cage.set(paint.cage ?? NO_CAGE)
+		frame.brush.set(paint.brush ?? NO_BRUSH)
+		frame.rim.set([zone.rim, zone.hole])
+		frame.zone.set([zone.x, zone.z, zone.radius, zone.wash])
+		frame.ebb.set([ebb.x, ebb.y, ebb.z, ebb.radius])
+		this.tear.step(frame.viewProj, look, paint)
+	}
+
+	private pose(passes: Passes, look: Look) {
+		const view = this.frame.viewProj
+		const mx = Math.hypot(1, 1 / (Math.tan(look.angle * 0.5) * look.aspect))
+		const my = Math.hypot(1, 1 / Math.tan(look.angle * 0.5))
+		passes.compute('skin', pass => {
+			this.cast.compute(pass, {
+				eye: look.eye,
 				// Whether a ball, from the eye, is in the picture.
-				sees(dx: number, dy: number, dz: number, r: number) {
+				sees(dx, dy, dz, r) {
 					const depth = f32(view, 3) * dx + f32(view, 7) * dy + f32(view, 11) * dz
-
 					return (
 						depth + r > 0.1 &&
 						Math.abs(f32(view, 0) * dx + f32(view, 8) * dz) < depth + mx * r &&
@@ -586,82 +294,77 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				},
 				zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
 			})
-			skins.end()
-			frame[80] = cast.soles(contacts)
-			indexContacts(masks, contacts, f32(frame, 80), drawOptions.landmark.heels, drawOptions.time)
-			device.queue.writeBuffer(frameBuf, 0, frame)
-			if (refresh || land.mirror !== drawing.mirror || !receivers.covers(eye, view, inverse, sink)) {
-				drawing.mirror = land.mirror
-				receivers.remember(eye, view, drawOptions.landmark.light(encoder, stampSpread(stampOf(clock, 'light'))))
-				const sun = meter.pass(encoder, {
-					colorAttachments: [],
-					depthStencilAttachment: depthView(shadow, {store: true}),
-					...stampSpread(stampOf(clock, 'staticShadow'))
-				})
-				drawOptions.landmark.shadow(sun, {frame, refresh})
-				sun.end()
-			}
-			const motionPass = meter.pass(encoder, {
-				colorAttachments: [],
-				depthStencilAttachment: depthView(movingDepth, {store: true}),
-				...stampSpread(stampOf(clock, 'movingShadow'))
-			})
-			motionPass.setBindGroup(0, eyeGroup)
-			cast.shadow(motionPass)
-			motionPass.end()
-			// picture() has just recorded this frame's incoming heel strikes.
-			if (land.mirror && (paint.style ?? 1) > 0) {
-				Option.map(poolBounds(view, drawOptions.landmark.heels, drawOptions.time), pool => {
-					const mirrorPass = meter.pass(encoder, {
-						colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: targets.glass.createView()}],
-						depthStencilAttachment: depthView(targets.glassZ, {store: false}),
-						...stampSpread(stampOf(clock, 'reflection'))
-					})
-					clipPool(mirrorPass, targets.glass, pool)
-					mirrorPass.setBindGroup(0, targets.mirrorGroup)
-					cast.mirror(mirrorPass)
-					mirrorPass.setBindGroup(0, targets.mirrorGroup)
-					drawOptions.landmark.mirror(mirrorPass)
-					mirrorPass.end()
-				})
-			}
-			const depth = drawOptions.landmark.prepare(encoder, targets.paperGroup, targets.w, targets.h, {
-				bloom: (paint.style ?? 1) > 0 ? Option.some(stampSpread(stampOf(clock, 'bloom'))) : Option.none(),
-				cull: stampSpread(stampOf(clock, 'cull')),
-				late: () => stampSpread(stampOf(clock, 'late')),
-				pyramid: () => stampSpread(stampOf(clock, 'pyramid')),
-				scene: stampSpread(stampOf(clock, 'scene'))
-			})
-			const swapView = context.getCurrentTexture().createView()
-			const mainPass = meter.pass(encoder, {
-				colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: swapView}],
-				// The opaque scene already wrote this exact depth. Preserve it for strokes.
-				depthStencilAttachment: {depthLoadOp: 'load', depthStoreOp: 'discard', view: depth},
-				...stampSpread(stampOf(clock, 'impression'))
-			})
-			mainPass.setBindGroup(0, targets.paperGroup)
+		})
+	}
 
-			drawOptions.landmark.paint(mainPass, frame)
-			mainPass.setBindGroup(0, targets.paperGroup)
-			options.effects?.(mainPass)
-			picture.glass(mainPass, view)
-			mainPass.end()
-			Option.match(clock, {
-				onNone: () => {
-					device.queue.submit([encoder.finish()])
-				},
-				onSome: one => {
-					one.submit(device.queue, encoder)
-				}
-			})
-			return true
+	// Which soles and wet steps touch which patch of ground.
+	private tread(heels: readonly Float32Array[], time: number) {
+		const feet = this.cast.soles(this.frame.feet)
+		this.frame.footCount.set([feet])
+		indexContacts(this.masks, this.frame.feet, feet, heels, time)
+	}
+
+	private print(
+		passes: Passes,
+		page: Page,
+		paper: Paper,
+		options: {readonly glass: ReturnType<DrawOptions['picture']>['glass']; readonly painted: boolean}
+	) {
+		if (options.painted) paper.bloom(passes, page)
+		paper.print(passes, page, {
+			over: pass => {
+				this.effects?.(pass)
+				options.glass(pass, this.frame.viewProj)
+			},
+			view: this.context.getCurrentTexture().createView()
+		})
+	}
+
+	// Numbers the pictures from here on: times of earlier ones no longer count.
+	fence() {
+		this.fences += 1
+		return Option.match(this.clock, {onNone: () => this.fences, onSome: one => one.fence()})
+	}
+}
+
+export const createEngine = Effect.fn('Render.createEngine')(function* (
+	canvas: HTMLCanvasElement,
+	options: EngineOptions
+) {
+	const grain = yield* Effect.forkScoped(synthesize())
+	const asked = performance.now()
+	const opened = yield* openDevice(canvas)
+	const device: GPUDevice = opened.device
+	yield* Effect.promise(() => device.lost).pipe(
+		Effect.map(lost => options.onDeviceLost?.(lost.reason)),
+		Effect.forkScoped
+	)
+	const meter = new Meter(device, options.watch)
+	const layouts = layoutsOf(device)
+	const noise = yield* Fiber.join(grain)
+	timed('device', asked)
+	const compiled = performance.now()
+	const ready = MutableRef.make(0)
+	const cast = yield* createCast({
+		common: commonWgsl,
+		depthFormat: 'depth24plus',
+		device,
+		format: opened.format,
+		frameLayout: layouts.frame,
+		onProgram() {
+			options.onProgram?.(MutableRef.incrementAndGet(ready) / FIGURE_PROGRAMS)
 		},
-		fence: () =>
-			Option.match(clock, {onNone: () => MutableRef.incrementAndGet(fallbackFence), onSome: one => one.fence()}),
-		frameBuffer: frameBuf,
-		frameLayout: fullLayout,
-		glass: {depthFormat, format},
+		shadowDepthFormat: 'depth16unorm',
+		shadowLayout: layouts.shadow
+	})
+	options.onCompile?.('figures', FIGURE_PROGRAMS, compiled, performance.now() - compiled)
+	timed('firstPrograms', compiled)
+	return new Engine({
+		...opened,
+		cast,
+		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, width: 512}, noise),
+		layouts,
 		meter,
-		shadowLayout: basicLayout
-	} satisfies Engine
+		options
+	})
 })

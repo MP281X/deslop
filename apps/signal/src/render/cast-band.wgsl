@@ -23,7 +23,7 @@ fn band(vi:u32,r:u32,vp:mat4x4f)->Band{
  if(seg==0u){a=2.*b-c;}if(seg==last-1u){d=2.*c-b;}
  let p=.5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t);
  let g=.5*((c-a)+2.*(2.*a-5.*b+4.*c-d)*t+3.*(3.*b-a-3.*c+d)*t*t);
- let T=normalize(g.xyz+vec3f(1e-6,0.,0.));let V=normalize(frame.eye.xyz-p.xyz);
+ let T=normalize(g.xyz+vec3f(1e-6,0.,0.));let V=normalize(frame.eye-p.xyz);
  var S=cross(T,V);let l=length(S);S/=max(l,.05);
  let turn=u*3.6+f32(id)*1.7;
  let X=normalize(cross(T,vec3f(.31,.9,.29)));let Y=cross(T,X);let face=X*cos(turn)+Y*sin(turn);

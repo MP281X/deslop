@@ -9,6 +9,31 @@ import {makeBox} from './solid.ts'
 import type {Solid} from './solid.ts'
 
 const FULL: readonly [number, number] = [1, 1]
+// What a stamp is, by name on the page and in the shaders. After `ring` comes what is built and, from `buttress`, what
+// is cut from a cliff: a new one takes the next number. `cove` is the authored shore, one stamp of its own.
+export const KIND = {
+	abbey: 10,
+	altar: 13,
+	arcade: 12,
+	arch: 1,
+	birch: 6,
+	block: 2,
+	buttress: 17,
+	cantilever: 19,
+	chalet: 9,
+	cove: 21,
+	lantern: 15,
+	oak: 3,
+	orchard: 5,
+	pier: 11,
+	pine: 4,
+	ring: 7,
+	stele: 14,
+	strata: 18,
+	talus: 20,
+	tower: 8,
+	vigil: 16
+} as const
 const OWN = {courses: Array.empty<Course>(), drawn: Option.none<Drawn>(), hook: 'none', sound: 'none'} as const
 const BUILDING = {...OWN, map: 'wall', sort: 'building', tread: 'floor'} as const
 const TREE = {...OWN, hook: 'limb', map: 'broadleaf', sort: 'tree', tread: 'none'} as const
@@ -118,7 +143,7 @@ export const STRUCTURES = {
 			course([0.44, 0.293], [0.1, 0.305], [0.0675, 0.48]),
 			course([0.44, 0], [0.1, 0.28], [0.39, 0.78])
 		],
-		drawn: drawn('block', 10, ['abbey'])
+		drawn: drawn('block', KIND.abbey, ['abbey'])
 	},
 	altar: {
 		...BUILDING,
@@ -127,10 +152,17 @@ export const STRUCTURES = {
 			course([0, 0], [0.84, 0.84], [1 / 3, 2 / 3]),
 			course([0, 0], [0.69, 0.69], [2 / 3, 1])
 		],
-		drawn: drawn('block', 13, ['altar']),
+		drawn: drawn('block', KIND.altar, ['altar']),
 		map: 'none'
 	},
-	anchor: {...OWN, drawn: drawn('slab', 2, ['column']), hook: 'ring', map: 'hold', sort: 'crossing', tread: 'none'},
+	anchor: {
+		...OWN,
+		drawn: drawn('slab', KIND.block, ['column']),
+		hook: 'ring',
+		map: 'hold',
+		sort: 'crossing',
+		tread: 'none'
+	},
 	arcade: {
 		...BUILDING,
 		courses: Array.makeBy(32, k => {
@@ -138,14 +170,21 @@ export const STRUCTURES = {
 			const run = larger(0, Math.abs(x) * 8 - 0.125)
 			return course([x, 0], [1 / 32 + 0.0001, 1], [Math.sqrt(larger(0, 3.05 ** 2 - run ** 2)) / 4, 1])
 		}),
-		drawn: drawn('block', 12, ['arcade']),
+		drawn: drawn('block', KIND.arcade, ['arcade']),
 		hook: 'top'
 	},
-	birch: {...TREE, drawn: drawn('tree', 6, ['birch_wood'], {leaf: 'birch_leaf', spread: [0.78, 1.04]})},
+	birch: {...TREE, drawn: drawn('tree', KIND.birch, ['birch_wood'], {leaf: 'birch_leaf', spread: [0.78, 1.04]})},
 	box: {...ROCK, sound: 'stone'},
-	buttress: {...ROCK, drawn: drawn('block', 17, ['buttress'], {reach: 156})},
-	cantilever: {...ROCK, drawn: drawn('block', 19, ['cantilever'], {reach: 156}), hook: 'lip'},
-	causeway: {...OWN, drawn: drawn('slab', 2, ['ruin']), map: 'deck', sort: 'crossing', sound: 'ruin', tread: 'deck'},
+	buttress: {...ROCK, drawn: drawn('block', KIND.buttress, ['buttress'], {reach: 156})},
+	cantilever: {...ROCK, drawn: drawn('block', KIND.cantilever, ['cantilever'], {reach: 156}), hook: 'lip'},
+	causeway: {
+		...OWN,
+		drawn: drawn('slab', KIND.block, ['ruin']),
+		map: 'deck',
+		sort: 'crossing',
+		sound: 'ruin',
+		tread: 'deck'
+	},
 	chalet: {
 		...BUILDING,
 		courses: [
@@ -154,9 +193,9 @@ export const STRUCTURES = {
 			course([0, 0], [0.57, 0.94], [0.64, 0.82]),
 			course([0, 0], [0.24, 0.94], [0.82, 1])
 		],
-		drawn: drawn('block', 9, ['chalet'])
+		drawn: drawn('block', KIND.chalet, ['chalet'])
 	},
-	column: {...BUILDING, drawn: drawn('slab', 2, ['column'], {arched: true}), sort: 'crossing', sound: 'ruin'},
+	column: {...BUILDING, drawn: drawn('slab', KIND.block, ['column'], {arched: true}), sort: 'crossing', sound: 'ruin'},
 	lantern: {
 		...BUILDING,
 		courses: [
@@ -164,14 +203,24 @@ export const STRUCTURES = {
 			course([0, 0], [0.4, 0.4], [0.16, 0.57]),
 			course([0, 0], [0.81, 0.81], [0.57, 0.83])
 		],
-		drawn: drawn('block', 15, ['lantern']),
+		drawn: drawn('block', KIND.lantern, ['lantern']),
 		map: 'none'
 	},
-	oak: {...TREE, drawn: drawn('tree', 3, ['oak_wood'], {far: 'oak_far', leaf: 'oak_leaf', spread: [1.02, 1.32]})},
-	orchard: {...TREE, drawn: drawn('tree', 5, ['orchard_wood'], {leaf: 'orchard_leaf', spread: [0.62, 0.84]})},
-	outcrop: {...ROCK, drawn: drawn('boulder', 2, ['rock_a', 'rock_b']), sound: 'stone'},
-	pier: {...BUILDING, drawn: drawn('block', 11, ['pier'])},
-	pine: {...TREE, drawn: drawn('tree', 4, ['pine_wood'], {leaf: 'pine_leaf', spread: [0.68, 0.9]}), map: 'conifer'},
+	oak: {
+		...TREE,
+		drawn: drawn('tree', KIND.oak, ['oak_wood'], {far: 'oak_far', leaf: 'oak_leaf', spread: [1.02, 1.32]})
+	},
+	orchard: {
+		...TREE,
+		drawn: drawn('tree', KIND.orchard, ['orchard_wood'], {leaf: 'orchard_leaf', spread: [0.62, 0.84]})
+	},
+	outcrop: {...ROCK, drawn: drawn('boulder', KIND.block, ['rock_a', 'rock_b']), sound: 'stone'},
+	pier: {...BUILDING, drawn: drawn('block', KIND.pier, ['pier'])},
+	pine: {
+		...TREE,
+		drawn: drawn('tree', KIND.pine, ['pine_wood'], {leaf: 'pine_leaf', spread: [0.68, 0.9]}),
+		map: 'conifer'
+	},
 	post: {...ROCK, sound: 'stone'},
 	rail: {...ROCK, map: 'fence', tread: 'none'},
 	stele: {
@@ -184,10 +233,10 @@ export const STRUCTURES = {
 			course([0, 0], [0.55, 0.55], [0.45, 0.916]),
 			course([0, 0], [0.39, 0.39], [0.916, 1])
 		],
-		drawn: drawn('block', 14, ['stele'], {reach: 145})
+		drawn: drawn('block', KIND.stele, ['stele'], {reach: 145})
 	},
-	strata: {...ROCK, drawn: drawn('block', 18, ['strata'], {reach: 52})},
-	talus: {...ROCK, drawn: drawn('block', 20, ['talus'], {reach: 52})},
+	strata: {...ROCK, drawn: drawn('block', KIND.strata, ['strata'], {reach: 52})},
+	talus: {...ROCK, drawn: drawn('block', KIND.talus, ['talus'], {reach: 52})},
 	tower: {
 		...BUILDING,
 		courses: [
@@ -199,7 +248,7 @@ export const STRUCTURES = {
 			course([0, 0], [0.84, 0.84], [0.15, 0.86]),
 			course([0, 0], [0.92, 0.92], [0.86, 0.93])
 		],
-		drawn: drawn('block', 8, ['tower']),
+		drawn: drawn('block', KIND.tower, ['tower']),
 		hook: 'top'
 	},
 	vigil: {
@@ -212,7 +261,7 @@ export const STRUCTURES = {
 			course([0, 0.061], [0.32, 0.34], [0.66, 0.85]),
 			course([0.33, 0.368], [0.26, 0.26], [0.075, 0.29])
 		],
-		drawn: drawn('block', 16, ['vigil']),
+		drawn: drawn('block', KIND.vigil, ['vigil']),
 		map: 'none'
 	}
 } as const satisfies Record<string, Structure>

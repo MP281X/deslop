@@ -161,7 +161,7 @@ export class KeeperRig {
 		const p: Pose = this.pose
 		const rig: Rig = f.rig
 		this.frame.euler(f.yaw, 0, 0)
-		rig.setGround(f.place.y + f.ground.ride, f.ground.rail.x, f.ground.rail.z, f.place.x, f.place.z)
+		rig.setGround(f.place.y + f.ground.ride, f.ground.rail, f.place)
 		this.march(dt)
 		this.sample(dt)
 		const beat = TURN * f.feet.phase
