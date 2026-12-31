@@ -183,7 +183,7 @@ export class Blow {
 		if (this.on.hp <= 0) return false
 		if (hurt.reels) return true
 		if (hurt.broke || hurt.kneels || hurt.drawn) return false
-		if (this.on.rig.build.weapon.gate) return true
+		if (this.on.kind.role === 'boss') return true
 		// A blow already on its way with all that weight goes on through a fully loaded one.
 		if (hurt.full) return this.on.act.def.iron && this.armoured(hurt.wear)
 		return hurt.bears || (hurt.open && act.name !== 'heavy') || this.on.steel > 0 || this.armoured(hurt.wear)
