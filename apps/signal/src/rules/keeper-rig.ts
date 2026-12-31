@@ -6,7 +6,8 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, smaller, smooth} from './math.ts'
 import type {Vec3} from './math.ts'
-import {Pose} from './motion.ts'
+import type {Motion} from './motion.ts'
+import {Pose, leftOf} from './motion.ts'
 import {FOE} from './skeleton.ts'
 import type {Bone, Build, Rig} from './skeleton.ts'
 import {Quat, Vec} from './vector.ts'
@@ -135,7 +136,30 @@ export class KeeperRig {
 		const duty = f.kind.build === SENTINEL ? 0.6 : 0.49
 		const rising = smooth(phase, duty, 1)
 		const d = (phase < duty ? duty * 0.5 - phase : duty * (rising - 0.5)) * this.walk
-		return this.shift.put(this.velocity.x * d, 0.24 * this.walk * exactSin(Math.PI * rising), this.velocity.z * d)
+		const step = this.shift.put(this.velocity.x * d, 0.24 * this.walk * exactSin(Math.PI * rising), this.velocity.z * d)
+		const lunge: Motion['lunge'] = f.act.def.lunge
+		if (lunge.far === 0 || f.act.t < lunge.from - 0.19 || f.act.t > lunge.to + 0.19) return step
+		// In the two leaps all four feet leave the rock. Otherwise carry the
+		// leading foot first and let the other stay behind under the load.
+		const flies = f.act.name === 'crossing' || f.act.name === 'bound'
+		const first = (side === -1) === (lead === 0)
+		const early = first ? 0.17 : -0.02
+		const late = first ? -0.02 : 0.17
+		const spring = lead > 0 ? 0.11 : 0.04
+		const catchUp = lead > 0 ? 0.01 : 0.15
+		const lift = lunge.from - (flies ? spring : early)
+		const land = lunge.to + (flies ? catchUp : late)
+		const phaseOfStep = smooth(f.act.t, lift, land)
+		const high = exactSin(Math.PI * phaseOfStep)
+		if (flies) {
+			step.y += (lead > 0 ? 0.14 : 0.41) * high
+			step.z += (lead > 0 ? 0.1 : -0.53) * high
+		} else {
+			const span = lunge.far * f.act.reach
+			step.y += 0.27 * high * smaller(1, Math.abs(span) * 2)
+			step.z += clamp(leftOf(f.act.def, f.act.reach, f.act.t) - span * (1 - phaseOfStep), -0.65, 0.65)
+		}
+		return step
 	}
 
 	write(dt: number) {
@@ -263,14 +287,14 @@ export class KeeperRig {
 		r.chest.point(r.neck.at, 0, 0.28, -0.09)
 		const fan = p.blade.y + (f.hp < f.full * 0.5 ? 0.19 : 0) + 0.042 * exactSin(f.breath * 2)
 		r.neck.turn.product(r.chest.turn, this.angle.euler(p.blade.x, fan, p.blade.z))
-		const leap = f.act.name === 'bound' ? smooth(f.act.t, 0.56, 0.7) * (1 - smooth(f.act.t, 0.78, 0.96)) : 0
+		const leap = f.act.name === 'bound' || f.act.name === 'crossing'
 		for (const leg of r.legs) {
 			const s = leg.side
 			r.pelvis.point(leg.thigh.at, 0.35 * s, 0, 0)
 			const d = this.stride(s, 0)
-			this.point(leg.toe, s * 0.42 + d.x, 0.13 + d.y + 0.35 * leap, -1.04 + d.z - 0.42 * leap)
+			this.point(leg.toe, s * 0.42 + d.x, 0.13 + d.y, -1.04 + d.z)
 			leg.toe.at.y += r.low(leg.toe.at) - r.ground
-			leg.toe.point(leg.foot.at, -0.01 * s, 0.27 - 0.16 * leap, -0.3)
+			leg.toe.point(leg.foot.at, -0.01 * s, 0.27 - (leap ? 0.4 * d.y : 0), -0.3)
 			this.chain.bend(this.frame, leg.thigh, leg.shin, leg.foot, [0.67, 0.86], [s * 0.25, 0, 1])
 			this.chain.align(this.frame, leg.thigh, leg.shin, [0.1 * s, -0.48, 0.46])
 			this.chain.align(this.frame, leg.shin, leg.foot, [-0.04 * s, -0.24, -0.82])
