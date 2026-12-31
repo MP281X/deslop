@@ -1,6 +1,7 @@
 // Which pieces of the land are here. Workers bake them; only what this picture draws is given a buffer.
 import {Array, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
+import {bufferOf} from './buffers.ts'
 import {Count, Held} from './meter.ts'
 import type {Meter} from './meter.ts'
 import type {Seed, TerrainWork} from './terrain-worker.ts'
@@ -164,12 +165,12 @@ export class Pieces {
 	}
 
 	private lay(mesh: Mesh) {
-		const buffer = this.device.createBuffer({
-			label: Held.Terrain,
-			size: mesh.bytes.byteLength,
-			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX + GPUBufferUsage.INDEX + GPUBufferUsage.STORAGE
-		})
-		this.device.queue.writeBuffer(buffer, 0, mesh.bytes)
+		const buffer = bufferOf(
+			this.device,
+			Held.Terrain,
+			GPUBufferUsage.VERTEX + GPUBufferUsage.INDEX + GPUBufferUsage.STORAGE,
+			new Uint8Array(mesh.bytes)
+		)
 		return {
 			buffer,
 			corners: 0,

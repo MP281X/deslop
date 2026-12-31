@@ -22,7 +22,6 @@ export class Camera {
 	// 0 to 1: the page fades to ink, and he is drawn through what hides him.
 	ink = 0
 	behind = 0
-	readonly near = 0.18
 
 	private readonly room: Room
 	private readonly start: SpawnPoint

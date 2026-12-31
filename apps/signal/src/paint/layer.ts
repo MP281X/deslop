@@ -1,6 +1,7 @@
 // Triangles over the picture, behind whatever stands before them: the strokes, and the marks on the ground.
 import {Effect} from 'effect'
 
+import {bufferOf} from '#render/buffers.ts'
 import type {Engine} from '#render/engine.ts'
 import {Held} from '#render/meter.ts'
 import {makeProgram} from '#render/programs.ts'
@@ -15,10 +16,6 @@ export type Layer = {
 	readonly words: Float32Array<ArrayBuffer>
 }
 
-export function hold(device: GPUDevice, size: number, usage: number) {
-	return device.createBuffer({label: Held.Effect, size, usage: usage + GPUBufferUsage.COPY_DST})
-}
-
 export const makeLayer = Effect.fnUntraced(function* (engine: Engine, layer: Layer) {
 	const device: GPUDevice = engine.device
 	const group = device.createBindGroupLayout({
@@ -29,9 +26,9 @@ export const makeLayer = Effect.fnUntraced(function* (engine: Engine, layer: Lay
 		layer.program,
 		device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, group]})
 	)
-	const vertices = hold(device, layer.vertices.byteLength, GPUBufferUsage.VERTEX)
-	const indices = hold(device, layer.indices.byteLength, GPUBufferUsage.INDEX)
-	const buffer = hold(device, layer.words.byteLength, GPUBufferUsage.UNIFORM)
+	const vertices = bufferOf(device, Held.Effect, GPUBufferUsage.VERTEX, layer.vertices.byteLength)
+	const indices = bufferOf(device, Held.Effect, GPUBufferUsage.INDEX, layer.indices.byteLength)
+	const buffer = bufferOf(device, Held.Effect, GPUBufferUsage.UNIFORM, layer.words.byteLength)
 	const uniforms = device.createBindGroup({entries: [{binding: 0, resource: {buffer}}], layout: group})
 	return {
 		draw: (pass: GPURenderPassEncoder, size: number) => {

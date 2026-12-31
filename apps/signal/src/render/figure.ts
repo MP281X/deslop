@@ -1,6 +1,7 @@
 // The bodies on the graphics chip: what all of a kind share, and one of them as he stands.
-import {Array, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
+import {bufferOf} from './buffers.ts'
 import type {SkinRows} from './crowd.ts'
 import {Held} from './meter.ts'
 
@@ -11,37 +12,6 @@ import type {FigureMesh} from '#figure/unpack.ts'
 import {f32} from '#rules/math.ts'
 
 export type FigureAsset = {readonly look: Look; readonly mesh: FigureMesh}
-
-// Everything made for bodies, so that it can be given back.
-export class FigureStore {
-	readonly device: GPUDevice
-	private readonly owned = Array.empty<GPUBuffer | GPUTexture>()
-
-	constructor(device: GPUDevice) {
-		this.device = device
-	}
-
-	buffer(src: Uint8Array | number, usage: number) {
-		const size = Math.ceil((Predicate.isNumber(src) ? src : src.byteLength) / 4) * 4
-		const buffer = this.device.createBuffer({label: Held.Figure, size, usage: usage + GPUBufferUsage.COPY_DST})
-		if (!Predicate.isNumber(src)) {
-			// A list of triangles may end on a half word. WebGPU uploads whole words.
-			const words = src.byteLength === size ? src : new Uint8Array(size)
-			if (words !== src) words.set(src)
-			this.device.queue.writeBuffer(buffer, 0, words)
-		}
-		this.own(buffer)
-		return buffer
-	}
-
-	own(made: GPUBuffer | GPUTexture) {
-		this.owned[this.owned.length] = made
-	}
-
-	destroy() {
-		for (const made of this.owned) made.destroy()
-	}
-}
 
 export type SkinMesh = Omit<FigureMesh, 'art'>
 // The slimmer body of a kind, with its triangles from near, from farther off and in a group.
@@ -67,11 +37,11 @@ export class Geometry {
 	dim: CutIndex
 	far: CutIndex
 	private readonly lengths: Float32Array
-	constructor(store: FigureStore, mesh: SkinMesh, corners: number) {
+	constructor(device: GPUDevice, mesh: SkinMesh, corners: number) {
 		this.points = mesh.verts.byteLength / 24
-		this.flat = store.buffer(mesh.flat, GPUBufferUsage.VERTEX)
-		this.verts = store.buffer(mesh.verts, GPUBufferUsage.STORAGE)
-		this.cut = {corners, index: store.buffer(mesh.index, GPUBufferUsage.INDEX)}
+		this.flat = bufferOf(device, Held.Figure, GPUBufferUsage.VERTEX, mesh.flat)
+		this.verts = bufferOf(device, Held.Figure, GPUBufferUsage.STORAGE, mesh.verts)
+		this.cut = {corners, index: bufferOf(device, Held.Figure, GPUBufferUsage.INDEX, mesh.index)}
 		this.dim = this.cut
 		this.far = this.cut
 		// Sort the creases just once. Shorter than a pixel, they need neither a stroke nor a vertex.
@@ -94,11 +64,11 @@ export class Geometry {
 		)
 		const lines = new Float32Array(rows.length)
 		Array.forEach(sorted, (row, i) => lines.set(rows.subarray(row.start, row.start + 15), i * 15))
-		this.strokes = store.buffer(new Uint8Array(lines.buffer), GPUBufferUsage.VERTEX)
+		this.strokes = bufferOf(device, Held.Figure, GPUBufferUsage.VERTEX, new Uint8Array(lines.buffer))
 		this.lengths = Float32Array.from(sorted, row => row.length)
 	}
-	mirror(store: FigureStore, bytes: Uint8Array) {
-		this.dim = {corners: bytes.byteLength / 2, index: store.buffer(bytes, GPUBufferUsage.INDEX)}
+	mirror(device: GPUDevice, bytes: Uint8Array) {
+		this.dim = {corners: bytes.byteLength / 2, index: bufferOf(device, Held.Figure, GPUBufferUsage.INDEX, bytes)}
 	}
 	count(least: number) {
 		const cursor = {high: this.lengths.length, low: 0}
@@ -117,23 +87,22 @@ export class FigureModel {
 	slim: Option.Option<Geometry> = Option.none()
 	readonly tex: GPUTexture
 
-	constructor(store: FigureStore, asset: FigureAsset) {
+	constructor(device: GPUDevice, asset: FigureAsset) {
 		this.look = asset.look
-		this.full = new Geometry(store, asset.mesh, asset.look.pack.corners)
-		const compressed = store.device.features.has('texture-compression-astc')
+		this.full = new Geometry(device, asset.mesh, asset.look.pack.corners)
+		const compressed = device.features.has('texture-compression-astc')
 		const tile = compressed ? 4 : 1
-		this.tex = store.device.createTexture({
+		this.tex = device.createTexture({
 			format: compressed ? 'astc-4x4-unorm' : 'rgba8unorm',
 			label: Held.Sheet,
 			mipLevelCount: asset.look.pack.art.levels,
 			size: [asset.look.pack.art.w, asset.look.pack.art.h],
 			usage: GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.COPY_DST
 		})
-		store.own(this.tex)
 		Array.forEach(asset.mesh.art, (blocks, mipLevel) => {
 			const across = Math.ceil(Math.floor(asset.look.pack.art.w / 2 ** mipLevel) / tile)
 			const down = Math.ceil(Math.floor(asset.look.pack.art.h / 2 ** mipLevel) / tile)
-			store.device.queue.writeTexture(
+			device.queue.writeTexture(
 				{mipLevel, texture: this.tex},
 				blocks,
 				{bytesPerRow: across * (compressed ? 16 : 4), rowsPerImage: down},
@@ -141,13 +110,16 @@ export class FigureModel {
 			)
 		})
 	}
-	dress(store: FigureStore, slim: Slim) {
-		const geometry = new Geometry(store, slim.mesh, slim.mesh.index.byteLength / 2)
-		geometry.mirror(store, slim.dim)
+	dress(device: GPUDevice, slim: Slim) {
+		const geometry = new Geometry(device, slim.mesh, slim.mesh.index.byteLength / 2)
+		geometry.mirror(device, slim.dim)
 		if (this.look === HERO_LOOK) {
-			geometry.far = {corners: slim.far.byteLength / 2, index: store.buffer(slim.far, GPUBufferUsage.INDEX)}
+			geometry.far = {
+				corners: slim.far.byteLength / 2,
+				index: bufferOf(device, Held.Figure, GPUBufferUsage.INDEX, slim.far)
+			}
 		}
-		this.full.mirror(store, slim.full)
+		this.full.mirror(device, slim.full)
 		this.slim = Option.some(geometry)
 	}
 }

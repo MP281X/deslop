@@ -1,7 +1,9 @@
 // The plane a stroke tears the picture along. It stays where it was cut until the torn sheet is gone.
 import {Number, Option} from 'effect'
 
+import {bufferOf} from './buffers.ts'
 import type {RenderStateOptions} from './engine.ts'
+import {Held} from './meter.ts'
 import type {Look} from './sunlight.ts'
 
 import {f32, forRange} from '#rules/math.ts'
@@ -16,7 +18,7 @@ export class Tear {
 
 	constructor(device: GPUDevice) {
 		this.queue = device.queue
-		this.buffer = device.createBuffer({size: 64, usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST})
+		this.buffer = bufferOf(device, Held.Other, GPUBufferUsage.UNIFORM, this.words.byteLength)
 	}
 
 	step(view: Float32Array, look: Look, state: RenderStateOptions) {

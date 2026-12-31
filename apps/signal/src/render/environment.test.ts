@@ -9,7 +9,7 @@ import {WIND, WIND_UNIT} from '#rules/weather.ts'
 import {HZ} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
-const NORMAL = {calm: false, resumed: false}
+const NORMAL = {calm: false, resumed: false, wind: 1}
 const HERE = {seconds: 1, x: 0, z: 0}
 
 it('carries the same gust downstream, then through a slower material', () => {

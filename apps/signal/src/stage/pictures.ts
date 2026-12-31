@@ -262,11 +262,9 @@ export class Pictures {
 			sky: moment.focus.sky,
 			state: {
 				calm: this.on.calm.matches,
-				...this.on.door.look,
 				hero: [moment.focus.x, moment.focus.y, moment.focus.z, cloak?.main ?? 0],
-				near: this.on.world.camera.near,
 				punch: this.accent.punch(events, slot, moment.now),
-				seals: Option.getOrUndefined(moment.session.link.roster)?.seals() ?? [],
+				seals: Option.match(moment.session.link.roster, {onNone: () => [], onSome: roster => roster.seals()}),
 				sink: this.on.world.sheet.sink
 			},
 			time: moment.now / 1000
@@ -324,7 +322,7 @@ export class Pictures {
 		this.on.watch.picture.mark(Step.Effects)
 		this.shown = {ink: 1 - (colour.style ?? 1), standing}
 		return {
-			colour: {...colour, cage: this.on.world.actors.cage},
+			colour: {...colour, cage: this.on.world.actors.cage, ...this.on.door.look},
 			glass: (pass: GPURenderPassEncoder, view: Float32Array<ArrayBuffer>) => {
 				this.on.door.shapes(this.on.world.hands.edges, view)
 				this.on.world.hands.draw(pass, this.on.world.brushes, view, {

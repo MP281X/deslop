@@ -7,11 +7,12 @@ import {Step} from '#stage/steps.ts'
 
 // Of one texel. Everything else here has four bytes.
 const TEXEL: Readonly<Record<string, number>> = {'astc-4x4-unorm': 1, depth16unorm: 2, r8unorm: 1, rg8unorm: 2}
-// Labels of resources. One without any is a uniform or a clock.
+// Labels of resources.
 export const Held = {
 	Atlas: 'atlases',
 	Effect: 'effects',
 	Figure: 'figures',
+	Other: 'other',
 	Prop: 'props',
 	Shadow: 'shadows',
 	Sheet: 'sheets',
@@ -77,7 +78,7 @@ export type Metered = {
 }
 
 export class Meter {
-	readonly held: Record<string, number> = {...Record.fromIterableWith(Record.values(Held), name => [name, 0]), other: 0}
+	readonly held: Record<string, number> = Record.fromIterableWith(Record.values(Held), name => [name, 0])
 	private readonly device: Metered
 	readonly watch: Timer
 	private readonly now = new Float64Array(COUNTS.length)
@@ -98,7 +99,6 @@ export class Meter {
 		const makeTexture = this.device.createTexture.bind(this.device)
 		this.device.createBuffer = descriptor => {
 			const made = makeBuffer(descriptor)
-			if (descriptor.mappedAtCreation === true) this.add(Count.UploadBytes, made.size)
 			made.destroy = this.hold(made, made.size)
 			return made
 		}
@@ -143,7 +143,7 @@ export class Meter {
 
 	// Its bytes are given back once, however often it is destroyed.
 	private hold(made: GPUBuffer | GPUTexture, bytes: number) {
-		const name = Record.has(this.held, made.label) ? made.label : 'other'
+		const name = Record.has(this.held, made.label) ? made.label : Held.Other
 		const count = (by: number) => {
 			this.held[name] = (this.held[name] ?? 0) + by
 		}

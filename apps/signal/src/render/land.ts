@@ -2,6 +2,7 @@
 import {Array} from 'effect'
 
 import {boundStamps, extent} from './bounds.ts'
+import {bufferOf} from './buffers.ts'
 import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Guide} from './guide.ts'
@@ -98,13 +99,7 @@ export class Land {
 		this.props = new Props(engine, options.grove, programs.culling)
 		this.shelves = boundStamps(LIMESTONE, options.grove.bounds[this.props.bed] ?? extent())
 		this.haze = new Haze(device, options.steps)
-		const indices = triangleOrder()
-		this.order = device.createBuffer({
-			label: Held.Terrain,
-			size: indices.byteLength,
-			usage: GPUBufferUsage.INDEX + GPUBufferUsage.COPY_DST
-		})
-		device.queue.writeBuffer(this.order, 0, indices)
+		this.order = bufferOf(device, Held.Terrain, GPUBufferUsage.INDEX, triangleOrder())
 	}
 
 	// Whether the authored shore is near enough to be drawn.
@@ -123,7 +118,7 @@ export class Land {
 		if (travels) this.pieces.turnsAround()
 		this.survey.begin(x, z)
 		this.pool = this.cove && sees(0, 0, 29)
-		this.guide.step(journey, this.eye, (site, d, options) => {
+		this.guide.step(journey, (site, d, options) => {
 			const a = Math.floor(site.x / FIELD)
 			const b = Math.floor(site.z / FIELD)
 			if (travels) this.pieces.hold(a, b, 0)

@@ -2,10 +2,10 @@
 import {Array, Effect, Function, Record, Schema} from 'effect'
 
 import {extent} from './bounds.ts'
+import {bufferOf} from './buffers.ts'
 import {Held} from './meter.ts'
 import {PARTS} from './props.ts'
 
-import {shape} from '#paint/outdoors.ts'
 import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from '#rules/glb.ts'
 
 const GroveDocument = Schema.fromJsonString(
@@ -48,8 +48,8 @@ export const readGrove = Effect.fn('Grove.readGrove')(function* (bytes: ArrayBuf
 
 export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) {
 	const uploaded = Record.fromIterableWith(parts, part => {
-		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Prop)
-		const indices = shape(device, part.indices, GPUBufferUsage.INDEX, Held.Prop)
+		const vertices = bufferOf(device, Held.Prop, GPUBufferUsage.VERTEX, part.vertices)
+		const indices = bufferOf(device, Held.Prop, GPUBufferUsage.INDEX, part.indices)
 		const built = {
 			bind(pass) {
 				pass.setVertexBuffer(0, vertices)
