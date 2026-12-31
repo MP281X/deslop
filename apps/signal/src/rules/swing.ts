@@ -229,6 +229,8 @@ export class Swing {
 		const x = this.me.place.x - other.place.x - at.x
 		const z = this.me.place.z - other.place.z - at.z
 		if (other.dead || !other.firm || other.immune > 0) return false
+		// The waterline is low even when the elbow clips a jumping heel.
+		if (this.me.act.name === 'sluice' && other.alt > 0.35) return false
 		if (exactHypot(x, z) >= (this.me.carved || other.carved ? 5 : 4)) return false
 		// A fin between them still stops the shoulder, even if the paw has passed its far edge.
 		return !this.me.carved || this.me.contact.clear(this.me.rig.belly.at, other.rig.belly.at)

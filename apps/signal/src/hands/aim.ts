@@ -59,7 +59,8 @@ export class Aim {
 		return pipe(
 			[...some, ...rings, ...Array.map(local, entry => this.score(from, RINGS + entry.nth, entry.ring.at))],
 			Array.filter(one => one.off < (one.who < RINGS && !one.eye ? feel.hook.wide.one : feel.hook.wide.ring)),
-			Array.sortWith(one => one.off, Number.Order),
+			// A distant hold seen through the shoulder must not steal its short opening.
+			Array.sortWith(one => (one.eye ? -1 : one.off), Number.Order),
 			Array.findFirst(
 				one =>
 					from.shows(one.at, {kept: one.who === this.was}) &&

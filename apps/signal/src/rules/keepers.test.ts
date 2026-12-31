@@ -92,13 +92,13 @@ it('waits to see both shoulders around the fin before warning of a pounce', () =
 	assert.isAbove(Math.abs(bout.keeper.place.x), 1)
 })
 
-it.each(['breakwater', 'close'])('%s crosses a grounded hero once and passes below a jump', move => {
+it.each(['breakwater', 'close', 'sluice'])('%s crosses a grounded hero once and passes below a jump', move => {
 	for (const word of [Word.None, Word.Jump]) {
 		const bout = duel(move === 'close' ? 'stalker' : 'sentinel', 3.5)
 		bout.keeper.start(move)
 		bout.keeper.act.reaches(keeperStep(bout.keeper.act.def, 3.5))
 		const hit: number = bout.keeper.act.def.harm
-		const answer = Number.round((bout.keeper.act.def.touch + 0.12) * HZ, 0)
+		const answer = Number.round((bout.keeper.act.def.touch + (move === 'sluice' ? -0.15 : 0.12)) * HZ, 0)
 		forRange(0, 2 * HZ, t => {
 			if (t === answer) bout.input.word = word
 			bout.game.step([bout.input])
