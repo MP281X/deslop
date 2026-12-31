@@ -50,8 +50,8 @@ function walk(country: Country, site: Site) {
 	while (Array.isArrayNonEmpty(queue.next)) {
 		const front = queue.next
 		queue.next = []
-		for (const floor of front) {
-			for (const way of grid.passages(floor)) if (way.kind === 0) visit(way.floor)
+		for (const way of Array.flatMap(front, floor => Array.filter(grid.passages(floor), one => one.kind === 0))) {
+			visit(way.floor)
 		}
 	}
 	return Array.fromIterable(seen)

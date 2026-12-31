@@ -65,8 +65,9 @@ function eachCell(plot: Plot, visit: (i: number, j: number) => void) {
 type Seat = (name: Bed, centre: Vec, one: Block) => boolean
 type Stand = (name: Bed, at: Heading, half: Heading, over: number) => void
 // A crowd of blades, the tallest in the middle or at one end, each a step along the lean.
-function crowd(stand: Stand, at: Heading, cell: Heading, size: number, seed: number) {
+function crowd(stand: Stand, at: Heading, cell: Heading & {readonly seed: number}, size: number) {
 	if (size < 0.06) return
+	const seed: number = cell.seed
 	const lean = leanOf(seed)
 	const tall = 1.3 + 4.6 * size * (0.4 + 0.6 * scatter(cell.x, cell.z, seed + 943))
 	forRange(0, size > 0.3 ? 5 : 3, n => {
@@ -156,9 +157,8 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 			crowd(
 				stand,
 				{x: at.x + shift * wind.x, z: at.z + shift * wind.z},
-				{x: i, z: j},
-				smooth(thick + 0.5 * (third - 0.5), -0.25, 0.75),
-				seed
+				{seed, x: i, z: j},
+				smooth(thick + 0.5 * (third - 0.5), -0.25, 0.75)
 			)
 			return
 		}

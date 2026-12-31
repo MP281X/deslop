@@ -573,11 +573,12 @@ function open(c: Cirque, dx: number, dz: number, r: number) {
 }
 export function hollow(
 	c: Cirque,
-	x: number,
-	z: number,
+	at: {readonly x: number; readonly z: number},
 	node: {readonly bed: number; readonly snow: number},
 	seed: number
 ) {
+	const x: number = at.x
+	const z: number = at.z
 	const dx = x - c.at.x
 	const dz = z - c.at.z
 	const r = exactHypot(dx, dz)

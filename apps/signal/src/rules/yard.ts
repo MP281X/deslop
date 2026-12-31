@@ -13,10 +13,10 @@ export class Yard extends Mason {
 			name
 		)
 	}
-	thing(part: PartName, at: Spot, facing: Facing, size: Stamp['size'], y: number) {
-		this.put(part, {...at, y}, facing, size)
+	thing(part: PartName, at: Spot & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+		this.put(part, at, facing, size)
 		const along = facing === Facing.Up || facing === Facing.Down
-		this.box(at, [(along ? size[0] : size[2]) / 2, (along ? size[2] : size[0]) / 2], [y - 0.6, y + size[1]], part)
+		this.box(at, [(along ? size[0] : size[2]) / 2, (along ? size[2] : size[0]) / 2], [at.y - 0.6, at.y + size[1]], part)
 	}
 	// Open bays in a row, by their numbers from the middle.
 	arcade(middle: Spot, facing: Facing, y: number, bays: readonly number[]) {

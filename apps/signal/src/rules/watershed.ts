@@ -454,6 +454,9 @@ class Roads {
 		this.sections[key] = {i, j, legs}
 		return legs
 	}
+	private *all(u: number, v: number) {
+		for (const work of this.out(u, v)) yield* finish(work)
+	}
 	// The same a piece at a time: the realms its ways may wind through, the courts they join, then each of them.
 	*lay(i: number, j: number) {
 		const known = this.sections[((i * 43 + j) % 2048) + 2048]
@@ -474,9 +477,7 @@ class Roads {
 			}
 		}
 		for (const u of about(i / 16, 1 / 16)) {
-			for (const v of about(j / 16, 1 / 16)) {
-				for (const place of this.out(u, v)) yield* finish(place)
-			}
+			for (const v of about(j / 16, 1 / 16)) yield* this.all(u, v)
 		}
 		this.field(i, j)
 	}
@@ -675,7 +676,7 @@ export class Watershed {
 		// The bowl first: a road along its rim is graded into it.
 		const bowl = Option.getOrUndefined(this.cirqueAt(x, z))
 		if (Predicate.isNotUndefined(bowl)) {
-			const cut = hollow(bowl, x, z, fresh, this.seed)
+			const cut = hollow(bowl, {x, z}, fresh, this.seed)
 			fresh.bed = cut.bed
 			fresh.snow = cut.snow
 		}
@@ -689,41 +690,44 @@ export class Watershed {
 		const open = smooth(away, 0.4, 15)
 		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0 && open > 0) {
 			if (open === 1) fresh.bed = this.gradeStation(x, z, fresh)
-			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
-			if (road.d < 100 && road.spans) {
-				// Only what would stand in the deck is taken away.
-				const low = smaller(fresh.bed, road.deck - 0.4)
-				fresh.bed = lerp(low, fresh.bed, smooth(Math.sqrt(road.d), 3, 7))
-			} else if (road.d < 100) {
-				// A road passes a town at a distance, unless it leads into it.
-				const kept = road.gate ? smooth(away, 0.4, 2) : smooth(away, 2, 9)
-				// The way comes down to the river and wades it: never a dam. Away from it a shelf is climbed in a cutting.
-				const river = Math.abs(survey(x, z, this.seed).axis)
-				const inland = river > 9
-				const ford = fresh.water - FORD
-				const height = lerp(larger(ford, road.y), road.y, smooth(river, 6, 15))
-				fresh.bed = lerp(
-					height,
-					fresh.bed,
-					1 - kept * (1 - smooth(Math.sqrt(road.d), 1.85, clamp(3.4 + 0.9 * Math.abs(height - fresh.bed), 5, 10)))
-				)
-				if (inland) fresh.water = smaller(fresh.water, Number.decrement(fresh.bed))
-			}
+			this.pave(x, z, away, fresh)
 		}
-		const site = this.district(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
-		if (Predicate.isNotUndefined(site)) {
-			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
-			if (radius < 30) {
-				// A high bank runs out further, but never over the border of the district.
-				const border = smaller(inset(x), inset(z))
-				const run = smaller(smaller(10, border), larger(0, Math.abs(fresh.bed - site.y) - 3) * 2.5)
-				// A river beside the court keeps its bed.
-				const dry = radius > 14 ? smooth(Math.abs(survey(x, z, this.seed).axis), 4, 8) : 1
-				fresh.bed = lerp(site.y, fresh.bed, larger(1 - dry, smooth(radius, 14, 20 + run)))
-			}
-		}
+		this.court(x, z, fresh)
 		this.samples[key] = fresh
 		return fresh
+	}
+	// Lays the road, `away` metres from the nearest town.
+	private pave(x: number, z: number, away: number, out: Knot) {
+		const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
+		if (road.d >= 100) return
+		const knot = out
+		if (road.spans) {
+			// Only what would stand in the deck is taken away.
+			knot.bed = lerp(smaller(knot.bed, road.deck - 0.4), knot.bed, smooth(Math.sqrt(road.d), 3, 7))
+			return
+		}
+		// A road passes a town at a distance, unless it leads into it.
+		const kept = road.gate ? smooth(away, 0.4, 2) : smooth(away, 2, 9)
+		// The way comes down to the river and wades it: never a dam. Away from it a shelf is climbed in a cutting.
+		const river = Math.abs(survey(x, z, this.seed).axis)
+		const height = lerp(larger(knot.water - FORD, road.y), road.y, smooth(river, 6, 15))
+		const bank = clamp(3.4 + 0.9 * Math.abs(height - knot.bed), 5, 10)
+		knot.bed = lerp(height, knot.bed, 1 - kept * (1 - smooth(Math.sqrt(road.d), 1.85, bank)))
+		if (river > 9) knot.water = smaller(knot.water, Number.decrement(knot.bed))
+	}
+	// Levels the ground a settlement stands on.
+	private court(x: number, z: number, out: Knot) {
+		const site = this.district(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
+		if (Predicate.isUndefined(site)) return
+		const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
+		if (radius >= 30) return
+		const knot = out
+		// A high bank runs out further, but never over the border of the district.
+		const border = smaller(inset(x), inset(z))
+		const run = smaller(smaller(10, border), larger(0, Math.abs(knot.bed - site.y) - 3) * 2.5)
+		// A river beside the court keeps its bed.
+		const dry = radius > 14 ? smooth(Math.abs(survey(x, z, this.seed).axis), 4, 8) : 1
+		knot.bed = lerp(site.y, knot.bed, larger(1 - dry, smooth(radius, 14, 20 + run)))
 	}
 	// Dry, and level enough for a circle of that radius.
 	clear(x: number, z: number, r: number) {

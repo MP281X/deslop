@@ -30,9 +30,9 @@ const BUILDERS = {
 		m.put('camp', {u: 0, v: 0, y}, Facing.Down, [3, 1.2, 3])
 		for (const u of [-1.18, 1.18]) m.box({u, v: 0}, [0.3, 0.96], [y - 0.3, y + 0.5], 'bench')
 		m.box({u: 0, v: 0}, [0.5, 0.5], [y - 0.3, y + 0.3], 'hearth')
-		m.thing('crates', {u: -3.4, v: 3}, Facing.Down, [1.7, 1.5, 1.2], y)
-		m.thing(m.roll() < 0.5 ? 'barrels' : 'sacks', {u: 3.6, v: 2.4}, Facing.Back, [1.4, 1, 1.1], y)
-		m.thing('rack', {u: 0.4, v: 4.6}, Facing.Down, [2, 1.9, 0.4], y)
+		m.thing('crates', {u: -3.4, v: 3, y}, Facing.Down, [1.7, 1.5, 1.2])
+		m.thing(m.roll() < 0.5 ? 'barrels' : 'sacks', {u: 3.6, v: 2.4, y}, Facing.Back, [1.4, 1, 1.1])
+		m.thing('rack', {u: 0.4, v: 4.6, y}, Facing.Down, [2, 1.9, 0.4])
 		return {u: 0, v: -2.8}
 	},
 	cloister(m: Yard, y: number) {
@@ -43,9 +43,9 @@ const BUILDERS = {
 		m.put('fallen', {...lying, y: y - 0.2}, Facing.Down, [5, 1.6, 1.6])
 		m.box(lying, [2.4, 0.6], [y - 0.4, y + 1.2], 'fallen')
 		const middle = m.roll()
-		if (middle < 0.4) m.thing('altar_niche', {u: 0, v: 3.85}, Facing.Down, [1.6, 2.4, 0.6], y)
-		else if (middle < 0.7) m.thing('statue', {u: 0, v: 1.5}, Facing.Down, [1.2, 3.1, 1.2], y)
-		else m.thing('basin', {u: 0, v: 1}, Facing.Down, [2.4, 1.1, 2.4], y)
+		if (middle < 0.4) m.thing('altar_niche', {u: 0, v: 3.85, y}, Facing.Down, [1.6, 2.4, 0.6])
+		else if (middle < 0.7) m.thing('statue', {u: 0, v: 1.5, y}, Facing.Down, [1.2, 3.1, 1.2])
+		else m.thing('basin', {u: 0, v: 1, y}, Facing.Down, [2.4, 1.1, 2.4])
 		return {u: 0, v: -1.8}
 	},
 	// What is left of a watercourse, each stump lower than the last: a way up for whoever has a rope.
@@ -58,7 +58,7 @@ const BUILDERS = {
 			m.box(at, [1.15, 1.45], [base, base + 7.8], 'pier')
 			m.box(at, [1.3, 1.6], [base + 7.8, base + 9.1], 'stump')
 		})
-		m.thing('crates', {u: 2.8, v: -3.4}, Facing.Down, [1.7, 1.5, 1.2], y)
+		m.thing('crates', {u: 2.8, v: -3.4, y}, Facing.Down, [1.7, 1.5, 1.2])
 		return {u: -2.6, v: -3}
 	},
 	// Two roots that grew across one another.
@@ -88,12 +88,12 @@ const BUILDERS = {
 		const lying = {u: 4, v: 4.6}
 		m.put('fallen', {...lying, y: y - 0.2}, Facing.Down, [5, 1.6, 1.6])
 		m.box(lying, [2.4, 0.6], [y - 0.4, y + 1.2], 'fallen')
-		m.thing('altar_niche', {u: -0.4, v: 6.6}, Facing.Down, [1.6, 2.4, 0.6], y)
+		m.thing('altar_niche', {u: -0.4, v: 6.6, y}, Facing.Down, [1.6, 2.4, 0.6])
 		return {u: 0, v: 1}
 	},
 	image(m: Yard, y: number) {
 		const size = m.roll(1.1, 1.7)
-		m.thing('statue', {u: 0, v: 1.8}, Facing.Down, [1.2 * size, 3.1 * size, 1.2 * size], y)
+		m.thing('statue', {u: 0, v: 1.8, y}, Facing.Down, [1.2 * size, 3.1 * size, 1.2 * size])
 		return {u: 0, v: -1.2}
 	},
 	// One who watches the land, and the horn he would blow.
@@ -104,7 +104,7 @@ const BUILDERS = {
 			m.put(k === 1 ? 'ruin_b' : 'ruin_a', {...at, y: y - 1.4}, Facing.Down, [2.8, 3.4, 0.5])
 			m.box(at, [1.4, 0.26], [y - 1.4, y + 0.4])
 		})
-		m.thing('crates', {u: -3, v: 2.3}, Facing.Back, [1.7, 1.5, 1.2], y)
+		m.thing('crates', {u: -3, v: 2.3, y}, Facing.Back, [1.7, 1.5, 1.2])
 		return {u: -0.4, v: -0.6}
 	},
 	market(m: Yard, y: number) {
@@ -117,8 +117,8 @@ const BUILDERS = {
 			const half = stall[2] === Facing.Down ? ([1.35, 0.95] as const) : ([0.95, 1.35] as const)
 			m.box({u: stall[0], v: stall[1]}, half, [y - 0.4, Number.increment(y)], 'counter')
 		}
-		m.thing('basin', {u: 0, v: 0.4}, Facing.Down, [2.4, 1.1, 2.4], y)
-		m.thing('crates', {u: 3.4, v: -3}, Facing.Down, [1.7, 1.5, 1.2], y)
+		m.thing('basin', {u: 0, v: 0.4, y}, Facing.Down, [2.4, 1.1, 2.4])
+		m.thing('crates', {u: 3.4, v: -3, y}, Facing.Down, [1.7, 1.5, 1.2])
 		return {u: -1.4, v: -3}
 	},
 	pillar(m: Yard, y: number) {
@@ -139,7 +139,7 @@ const BUILDERS = {
 			})
 			for (const u of [-2.5, 2.5]) m.box({u, v}, [0.3, 0.44], [y - 0.6, top])
 		})
-		m.thing('barrels', {u: -5.2, v: 1.2}, Facing.Down, [1.5, 1.2, 1.2], y)
+		m.thing('barrels', {u: -5.2, v: 1.2, y}, Facing.Down, [1.5, 1.2, 1.2])
 		m.put('mast', {u: 5, v: 2, y: y - 0.2}, Facing.Down, [1.4, 11, 1.4])
 		m.box({u: 5, v: 2}, [0.5, 0.5], [y - 0.6, y + 2], 'column')
 		return {u: 0, v: -2.4}
@@ -154,7 +154,7 @@ const BUILDERS = {
 		m.put('cistern', {...at, y: y - 0.1}, Facing.Down, [4.2, 5, 4.2])
 		m.box(at, [1.95, 1.95], [y - 0.6, y + 4.9], 'stump')
 		m.horn({u: 3.4, v: 2}, y)
-		m.thing('barrels', {u: 3.2, v: -1.4}, Facing.Down, [1.5, 1.2, 1.2], y)
+		m.thing('barrels', {u: 3.2, v: -1.4, y}, Facing.Down, [1.5, 1.2, 1.2])
 		return {u: 0.4, v: -3}
 	},
 	vault(m: Yard, y: number) {

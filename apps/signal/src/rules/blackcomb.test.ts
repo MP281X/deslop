@@ -23,10 +23,11 @@ function strolled(grid: ReturnType<typeof terrain>, from: readonly Floor[], insi
 	// oxlint-disable-next-line no-restricted-globals -- Floors are asked for by identity, and visited while they are added.
 	const seen = new Set(from)
 	for (const floor of seen) {
-		for (const path of grid.passages(floor)) {
-			const rise = Math.abs(path.floor.at.y - floor.at.y)
-			if (path.kind === 0 && rise <= STEEP * path.cost && inside(path.floor.at)) seen.add(path.floor)
-		}
+		const next = Array.filter(
+			grid.passages(floor),
+			path => path.kind === 0 && Math.abs(path.floor.at.y - floor.at.y) <= STEEP * path.cost && inside(path.floor.at)
+		)
+		for (const path of next) seen.add(path.floor)
 	}
 	return Array.fromIterable(seen)
 }
@@ -83,11 +84,9 @@ it('clears a level floor between three fins, open on three sides', () => {
 	const country = new Country(Function.constant(1), seed)
 	const bowl = Option.getOrThrow(cirque(1, 0, seed))
 	const grid = terrain(country.land(createTestLand()), handlingOf({}).ground)
-	for (const a of Array.range(-17, 17)) {
-		for (const b of Array.range(-17, 17)) {
-			const height = country.map.read(bowl.at.x + a, bowl.at.z + b, 'bed')
-			if (exactHypot(a, b) < 17) assert.closeTo(height, bowl.at.y, 0.5)
-		}
+	const floors = Array.cartesianWith(Array.range(-17, 17), Array.range(-17, 17), (a, b) => ({a, b}))
+	for (const one of Array.filter(floors, at => exactHypot(at.a, at.b) < 17)) {
+		assert.closeTo(country.map.read(bowl.at.x + one.a, bowl.at.z + one.b, 'bed'), bowl.at.y, 0.5)
 	}
 	Array.forEach(bowl.fins, (fin, k) => {
 		assert.isTrue(Number.between(fin.y - bowl.at.y, {maximum: 6, minimum: 3}))
