@@ -1,37 +1,37 @@
-import {Array, Function, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
+// From what happened to what is heard of it. One enemy or a crowd: at most two of the same sound from the same kind each
+// second. Every third warning or cut is a fifth slower.
+import {Array, MutableHashMap, Option, Predicate} from 'effect'
 
 import type {FightSound} from './fight.ts'
+import type {SoundKind} from './synth.ts'
+import {SAYS, STEPS, WALLS} from './voices.ts'
+import type {SayOptions, Voice} from './voices.ts'
 
-// One enemy or a crowd: at most two of the same sound from the
-// same kind each second. Every third warning or cut is a fifth slower.
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
+import {material} from '#rules/frame.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {ENEMY_KINDS, NAMES} from '#rules/kinds.ts'
-import {larger} from '#rules/math.ts'
+import {clamp, larger} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 const ANSWER = ['block', 'parry', 'die', 'stagger', 'limp', 'through']
-// Only who strikes or is struck hears the ink world open and close.
 const CRITS = ['crit', 'critend']
-const CALLS = ['white', 'red']
+// Heard through the ink world if a body has a warning of its own.
+const WARNS = ['white', 'red']
 const VARY = ['cut', 'white', 'red']
-// Whoever has left already sounds like the first of them.
-const UNKNOWN = ENEMY_KINDS[0].name
+// The moves that are heavy however hard they land.
+const HEAVY = ['fallcut', 'heavy', 'slam']
 
-function kindOf(standing: readonly Standing[], slot: number) {
-	return pipe(
-		standing,
-		Array.findFirst(one => one.body.slot === slot),
-		Option.map(one => one.body.kind.name),
-		Option.getOrElse(Function.constant(UNKNOWN))
-	)
+// Whoever has left already sounds like the first of them.
+function kindOf(one: Option.Option<Standing>) {
+	return Option.match(one, {onNone: () => ENEMY_KINDS[0].name, onSome: standing => standing.body.kind.name})
 }
 
 class Limit {
-	private older = -Infinity
-	private last = -Infinity
 	private count = 0
+	private last = -Infinity
+	private older = -Infinity
 	allow(seconds: number) {
 		if (seconds < this.last) {
 			this.last = -Infinity
@@ -40,12 +40,90 @@ class Limit {
 		if (seconds - this.older < 1) return false
 		this.older = this.last
 		this.last = seconds
-		this.count = Number.increment(this.count)
+		this.count += 1
 		return true
 	}
 	get third() {
 		return this.count % 3 === 0
 	}
+}
+
+// The edge meets a body: on his left side perhaps only the half of him that is drawn.
+function hits(event: WireEvent, one: Option.Option<Standing>) {
+	const voice: Voice = ROSTER[kindOf(one)].voice
+	const struck = Option.getOrUndefined(voice.struck)
+	if (Predicate.isNotUndefined(struck)) return {impact: true, kind: struck} satisfies SayOptions
+	const isLeft = Option.exists(
+		one,
+		standing =>
+			(event.x - standing.body.place.x) * Math.cos(standing.body.yaw) >
+			(event.z - standing.body.place.z) * Math.sin(standing.body.yaw)
+	)
+	const land = Option.match(voice.drawn, {
+		onNone: () => voice.land,
+		onSome: drawn => (isLeft ? drawn.land : voice.land)
+	})
+	if (event.full) return {impact: true, kind: land.full, power: 1.15} satisfies SayOptions
+	if (event.power >= 1.5 || Array.contains(HEAVY, NAMES[event.move])) {
+		return {impact: true, kind: land.heavy, power: 1.08} satisfies SayOptions
+	}
+	return {impact: true, kind: land.light} satisfies SayOptions
+}
+
+function steps(event: WireEvent, one: Option.Option<Standing>) {
+	const power = clamp(event.power, 0.45, 1.35)
+	const standing = Option.getOrUndefined(one)
+	if (Predicate.isUndefined(standing)) return {kind: STEPS.stone, power} satisfies SayOptions
+	const soft = larger(standing.body.snow, standing.body.marsh)
+	return {
+		gain: 1 - soft * 0.28,
+		kind: standing.body.waterDepth > 0.04 ? 'step_water' : STEPS[standing.body.surface],
+		power,
+		rate: 1 - soft * 0.26
+	} satisfies SayOptions
+}
+
+function shared(event: WireEvent, teller: Option.Option<Standing>, target: Option.Option<Standing>) {
+	if (event.n === 'hit') return hits(event, target)
+	if (event.n === 'step') return steps(event, teller)
+	if (event.n === 'heavy') return {kind: 'swing_heavy'} satisfies SayOptions
+	if (event.n === 'cut') {
+		return {
+			kind: event.power > 1.35 || Array.contains(HEAVY, NAMES[event.move]) ? 'swing_heavy' : 'swing_light'
+		} satisfies SayOptions
+	}
+	if (event.n !== 'wall') return SAYS[event.n]
+	if (NAMES[event.move] === 'body') return {kind: 'land', power: event.power * 0.7, rate: 0.9} satisfies SayOptions
+	return WALLS[material(event.thing)]
+}
+
+// What a body says in its own way, if it has one.
+function ownOf(event: WireEvent, voice: Voice) {
+	const drawn = event.n === 'step' && event.power < 0.7 ? Option.getOrUndefined(voice.drawn) : undefined
+	return drawn?.step ?? voice.says[event.n]
+}
+
+function own(event: WireEvent, kind: SoundKind) {
+	return {
+		kind,
+		over: Array.contains(WARNS, event.n),
+		power: event.n === 'step' ? clamp(event.power, 0.45, 1.35) : event.power
+	} satisfies SayOptions
+}
+
+type Story = {
+	readonly event: WireEvent
+	readonly foe: boolean
+	readonly limit: Limit
+	readonly source: Option.Option<Standing>
+	readonly target: Option.Option<Standing>
+}
+
+// Whoever is struck hears every blow, and only he and who struck him hear the ink world open and close.
+function isHeard(story: Story, seconds: number) {
+	const isStruck = Option.exists(story.target, one => one.nth === 0)
+	if (story.foe && !(story.event.n === 'hit' && isStruck) && !story.limit.allow(seconds)) return false
+	return isStruck || !Array.contains(CRITS, story.event.n) || Option.exists(story.source, one => one.nth === 0)
 }
 
 export class Hearing {
@@ -55,73 +133,43 @@ export class Hearing {
 		this.sound = sound
 	}
 	private limit(name: string) {
-		return pipe(
-			this.limits,
-			MutableHashMap.get(name),
-			Option.getOrElse(() => {
-				const limit = new Limit()
-				MutableHashMap.set(this.limits, name, limit)
-				return limit
-			})
-		)
+		const known = Option.getOrUndefined(MutableHashMap.get(this.limits, name))
+		if (Predicate.isNotUndefined(known)) return known
+		const limit = new Limit()
+		MutableHashMap.set(this.limits, name, limit)
+		return limit
 	}
 	hear(event: WireEvent, seconds: number, standing: readonly Standing[]) {
-		const local = pipe(
-			standing,
-			Array.findFirst(one => one.nth === 0),
-			Option.match({onNone: Function.constant(-1), onSome: one => one.body.slot})
-		)
+		function at(slot: number) {
+			return Array.findFirst(standing, one => one.body.slot === slot)
+		}
+		const source = at(event.source)
+		const target = at(event.target)
 		const tells = Array.contains(ANSWER, event.n) ? event.target : event.source
+		const teller = at(tells)
+		const kind = kindOf(teller)
+		const voice: Voice = ROSTER[kind].voice
+		if (event.n === 'die' && Option.isSome(voice.out)) return
+		if (
+			voice.warns &&
+			Array.contains(WARNS, event.n) &&
+			Predicate.isNotUndefined(voice.leads[NAMES[event.move] ?? ''])
+		) {
+			return
+		}
+		const word = ownOf(event, voice)
+		const limit = this.limit(word ?? `${event.n} ${kind}`)
 		const foe = tells >= FRIENDS
-		const kind = kindOf(standing, tells)
-		const voices = ROSTER[kind].voice
-		if (event.n === 'die' && Option.isSome(voices.out)) return
-		const move = NAMES[event.move] ?? ''
-		if (voices.warns && Array.contains(CALLS, event.n) && Predicate.isNotUndefined(voices.leads[move])) return
-		const voice = pipe(
-			voices.drawn,
-			Option.filter(() => event.n === 'step' && event.power < 0.7),
-			Option.match({onNone: () => voices.says[event.n], onSome: Struct.get('step')})
-		)
-		const limit = this.limit(voice ?? `${event.n} ${kind}`)
-		if (foe && !(event.n === 'hit' && event.target === local) && !limit.allow(seconds)) return
-		if (Array.contains(CRITS, event.n) && event.source !== local && event.target !== local) return
-		const walker = Array.findFirst(standing, one => one.body.slot === tells)
+		if (!isHeard({event, foe, limit, source, target}, seconds)) return
+		const slower = foe && Array.contains(VARY, event.n) && limit.third ? {rate: 0.8} : {}
+		const say = Predicate.isUndefined(word) ? shared(event, teller, target) : own(event, word)
 		this.sound.event({
-			at: [event.x, event.y, event.z],
-			// On his left side.
-			drawn: Array.some(
-				standing,
-				one =>
-					one.body.slot === event.target &&
-					(event.x - one.body.place.x) * Math.cos(one.body.yaw) > (event.z - one.body.place.z) * Math.sin(one.body.yaw)
-			),
-			full: event.full,
-			m: move,
+			at: {x: event.x, y: event.y, z: event.z},
 			n: event.n,
-			on: kindOf(standing, event.target),
-			other: foe && Array.contains(VARY, event.n) && limit.third,
-			p: event.power,
-			softness: Option.match(walker, {
-				onNone: Function.constant(0),
-				onSome: one => larger(one.body.snow, one.body.marsh)
-			}),
+			power: event.power,
+			say: Option.map(Option.fromUndefinedOr(say), one => ({...one, ...slower})),
 			source: event.source,
-			surface:
-				event.n === 'step'
-					? pipe(
-							walker,
-							Option.map(one => {
-								if (one.body.waterDepth > 0.04) return 'water' as const
-								if (one.body.surface === 'sand') return 'sand' as const
-								return one.body.surface === 'earth' ? ('grass' as const) : ('stone' as const)
-							}),
-							Option.getOrElse(Function.constant('stone' as const))
-						)
-					: 'stone',
-			target: event.target,
-			thing: event.thing,
-			voice
+			target: event.target
 		})
 	}
 }

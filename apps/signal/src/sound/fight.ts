@@ -1,48 +1,36 @@
-import {
-	Array,
-	Effect,
-	Function,
-	Match,
-	MutableHashMap,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+// What is heard, from the first touch on. One browser context at a time; everything that sounds belongs to it.
+import {Array, Effect, MutableHashMap, Number, Option, Predicate, Record, Schema, pipe} from 'effect'
 
 import {Bank} from './bank.ts'
-import {Comings} from './coming.ts'
+import {Bodies} from './coming.ts'
+import {placed} from './ear.ts'
+import type {Ear, Point} from './ear.ts'
 import {Landscape} from './landscape.ts'
-import {VoiceTracker, disconnectNode, rampExpParam, setParam, slewParam, stopSource} from './lifecycle.ts'
+import {EMPTY_SOUND_STATS, Voice, VoiceTracker, rampExpParam, slewParam} from './lifecycle.ts'
+import type {Out} from './lifecycle.ts'
 import {Score} from './score.ts'
-import {SoundKind, VARIATIONS} from './synth.ts'
-import {Tears} from './tears.ts'
-import {PLAIN} from './voices.ts'
+import {FIGHT_SOUNDS} from './synth.ts'
+import {SAYS} from './voices.ts'
+import type {SayOptions} from './voices.ts'
 import {Weather} from './weather.ts'
 
-import {ROSTER} from '#figure/roster.ts'
-// Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
-import {material} from '#rules/frame.ts'
-import type {KindName} from '#rules/kinds.ts'
-import {clamp, nextDice} from '#rules/math.ts'
-import type {Vec3} from '#rules/math.ts'
+import {clamp, larger} from '#rules/math.ts'
 
 // A running clock that has not moved for this long will not move again.
 const STANDS_MS = 500
-const IMPACTS = ['land_stone', 'step_wood', 'land_iron'] as const
-const STOPS = ['wall', 'hit', 'block', 'parry', 'dash']
 // Longer than a first press lasts, as only its lift may start sound.
 const WAITS_MS = 700
+const REMAKE_MS = 5000
 // Cap one-shot sound voices created in a single picture so a dense clash never stalls WebKit audio graph creation.
 const MAX_VOICES_PER_FRAME = 6
-const REMAKE_MS = 5000
-const HEAVY_RE = /heavy|slam|fallcut/u
-const PRIORITY: readonly SoundKind[] = [
+// These begin a swing, these end one's own, and these that of whoever they happen to.
+const WINDS = ['charge', 'cut', 'heavy']
+const ENDS = ['die', 'parry']
+const STOPS = ['wall', 'hit', 'block', 'parry', 'dash', 'charge', 'cut', 'heavy']
+// Made first, so that a warning is never missing.
+const FIRST = [
 	'land_cloth',
 	'block',
 	'parry',
@@ -52,70 +40,18 @@ const PRIORITY: readonly SoundKind[] = [
 	'red_warn',
 	'dash',
 	'step_stone'
-]
-const SIMPLE_EVENT_SOUNDS: Readonly<Record<string, SoundKind>> = {
-	broken: 'broken',
-	dashend: 'dashend',
-	jump: 'jump',
-	land: 'land',
-	red: 'red_warn',
-	scrape: 'scrape',
-	stagger: 'broken',
-	white: 'white_warn'
-}
+] as const
+// Hertz above which the sound world is cut off, and how sharply: outside the ink world and in it.
+const CLEAR = {hz: 20_000, q: 1, seconds: 0.17}
+const INKED = {hz: 520, q: 1.25, seconds: 0.09}
 
-export type SoundSurface = typeof SoundSurface.Type
-export const SoundSurface = Schema.Literals(['grass', 'leaves', 'sand', 'stone', 'water', 'wood'])
-
-export type ActiveVoice = {
-	readonly gain: GainNode
-	readonly kind: SoundKind
-	readonly release: () => void
-	readonly src: AudioBufferSourceNode
-	readonly t: number
-	readonly v: number
-}
-
-export type SoundEventOptions = {
-	readonly at?: Vec3 | undefined
-	// It meets the half of him that is only drawn.
-	readonly drawn?: boolean | undefined
-	readonly full?: boolean | undefined
-	readonly m?: string | undefined
+export type HeardOptions = {
+	readonly at?: Point
 	readonly n: string
-	// Whom a blow meets, and whose sound it is.
-	readonly on?: KindName | undefined
-	readonly other?: boolean | undefined
-	readonly p?: number | undefined
-	readonly pan?: number | undefined
-	readonly softness?: number
+	readonly power?: number
+	readonly say?: Option.Option<SayOptions>
 	readonly source?: number
-	readonly surface?: SoundSurface | undefined
 	readonly target?: number
-	readonly thing?: string | undefined
-	readonly voice?: SoundKind | undefined
-}
-
-export type Ear = {ex: number; ey: number; ez: number; ready: boolean; rx: number; ry: number; rz: number}
-
-export type ListenerPoseOptions = {
-	readonly at?: Vec3 | undefined
-	readonly eye?: Vec3 | undefined
-	readonly x?: number | undefined
-	readonly y?: number | undefined
-	readonly yaw?: number | undefined
-	readonly z?: number | undefined
-}
-
-type PlayOptions = {
-	readonly at?: Vec3 | undefined
-	readonly bypassInk?: boolean | undefined
-	readonly gainMul?: number | undefined
-	readonly impact?: boolean
-	readonly loop?: boolean | undefined
-	readonly p?: number | undefined
-	readonly pan?: number | undefined
-	readonly rateMul?: number | undefined
 }
 
 class AudioRequestError extends Schema.TaggedError<AudioRequestError, {readonly brand: unique symbol}>()(
@@ -127,34 +63,168 @@ function setAudioSession(type: string) {
 	if (Predicate.isNotUndefined(navigator.audioSession)) navigator.audioSession.type = type
 }
 
+function loudness() {
+	return 0.92 * hand.sound ** 2
+}
+
+// All that hangs on one context, and goes with it.
+class Mix {
+	readonly audio: AudioContext
+	readonly tracker = new VoiceTracker(5)
+	private readonly bank: Bank
+	private readonly bodies = new Bodies()
+	private readonly filter: BiquadFilterNode
+	private inkUntil = Option.none<number>()
+	private readonly landscape: Landscape
+	private readonly master: GainNode
+	// Past the ink world's filter, and through it.
+	private readonly over: Out
+	private readonly under: Out
+	private started = 0
+	// A charge and the swing that follows it belong to one fighter, not to the whole side.
+	private readonly swings = MutableHashMap.empty<number, Voice>()
+	private volume = loudness()
+	private readonly weather: Weather
+
+	constructor(audio: AudioContext, ear: Ear, bank: Bank, score: Score) {
+		this.audio = audio
+		this.bank = bank
+		this.filter = audio.createBiquadFilter()
+		this.filter.type = 'lowpass'
+		this.filter.frequency.value = CLEAR.hz
+		this.filter.Q.value = CLEAR.q
+		const compressor = audio.createDynamicsCompressor()
+		compressor.threshold.value = -6
+		compressor.knee.value = 6
+		compressor.ratio.value = 6
+		compressor.attack.value = 0.002
+		compressor.release.value = 0.08
+		// Bound even the first transient before the compressor attack catches up.
+		const ceiling = audio.createWaveShaper()
+		ceiling.curve = Float32Array.from(Array.makeBy(2049, i => Math.tanh(Number.decrement(i / 1024) * 3)))
+		const pad = audio.createGain()
+		pad.gain.value = 1 / 3
+		this.master = audio.createGain()
+		this.master.gain.value = this.volume
+		this.filter.connect(compressor)
+		compressor.connect(pad)
+		pad.connect(ceiling)
+		ceiling.connect(this.master)
+		this.master.connect(audio.destination)
+		this.over = {audio, ear, to: compressor, tracker: this.tracker}
+		this.under = {...this.over, to: this.filter}
+		this.landscape = new Landscape(this.over, bank, score)
+		this.weather = new Weather(this.under, bank)
+	}
+
+	get runs() {
+		return this.audio.state === 'running'
+	}
+
+	play(say: SayOptions, at: Option.Option<Point>) {
+		const impact = say.impact === true
+		if (!this.runs || !this.tracker.room(impact ? 2 : 1, {contact: impact})) return Option.none<Voice>()
+		if (this.started >= MAX_VOICES_PER_FRAME && !impact) return Option.none<Voice>()
+		const out = say.over === true ? this.over : this.under
+		return Option.map(this.bank.next(say.kind), sample => {
+			this.started += 1
+			const force = clamp(say.power ?? 1, 0.3, 3)
+			const place = Option.match(at, {onNone: () => ({gain: 1, pan: 0}), onSome: point => placed(out.ear, point)})
+			// What the place answers.
+			const answer = this.landscape.stone ? 'masonry' : 'openAir'
+			const room = impact ? this.bank.get(answer) : Option.none()
+			const voice = new Voice(
+				out,
+				[sample, ...Option.toArray(room)],
+				{
+					gain: clamp((0.56 + 0.44 * force) * place.gain * (say.gain ?? 1), 0.08, 1.45),
+					pan: Option.liftPredicate(place.pan, pan => Math.abs(pan) > 0.01),
+					rate: clamp((1.06 - 0.095 * force) * (say.rate ?? 1), 0.72, 1.22)
+				},
+				() => {
+					MutableHashMap.forEach(this.swings, (swing, slot) => {
+						if (swing === voice) MutableHashMap.remove(this.swings, slot)
+					})
+				}
+			)
+			// Keep the initial metal ring, not its long sustain over the next answer.
+			if (say.kind === 'parry') voice.gain.gain.setTargetAtTime(0, this.audio.currentTime + 0.085, 0.036)
+			return voice
+		})
+	}
+
+	private duck(slot: number) {
+		pipe(
+			this.swings,
+			MutableHashMap.get(slot),
+			Option.map(voice => {
+				const now: number = this.audio.currentTime
+				MutableHashMap.remove(this.swings, slot)
+				rampExpParam(voice.gain.gain, 0.001, now, now + 0.035)
+				voice.source.stop(now + 0.04)
+			})
+		)
+	}
+
+	private ink(world: typeof CLEAR, say: SayOptions) {
+		const now: number = this.audio.currentTime
+		rampExpParam(this.filter.frequency, world.hz, now, now + world.seconds)
+		this.filter.Q.value = world.q
+		this.play({...say, over: true}, Option.none())
+	}
+	private closeInk() {
+		if (Option.isNone(this.inkUntil)) return
+		this.inkUntil = Option.none()
+		this.ink(CLEAR, {gain: 0.65, kind: 'ink_exit'})
+	}
+
+	event(heard: HeardOptions) {
+		if (!this.runs) return
+		const n: string = heard.n
+		const source = heard.source ?? -1
+		if (Array.contains(STOPS, n)) this.duck(source)
+		if (Array.contains(ENDS, n)) this.duck(heard.target ?? -1)
+		if (n === 'critend') this.closeInk()
+		if (n === 'crit') {
+			this.inkUntil = Option.some(this.audio.currentTime + 1.25)
+			this.ink(INKED, {gain: 0.78, kind: 'ink_enter'})
+		}
+		const voice = Option.flatMap(heard.say ?? Option.fromUndefinedOr(SAYS[n]), say =>
+			this.play({power: larger(say.least ?? 0, heard.power ?? 1), ...say}, Option.fromUndefinedOr(heard.at))
+		)
+		if (Array.contains(WINDS, n)) Option.map(voice, swing => MutableHashMap.set(this.swings, source, swing))
+	}
+
+	// The blows that are on their way, the land, and the light that goes out as its cage meets the ground.
+	watch(standing: readonly Standing[]) {
+		if (!this.runs) return
+		this.landscape.step(standing)
+		for (const one of this.bodies.follow(standing, this.over, this.bank)) this.play(one.say, Option.some(one.at))
+	}
+
+	frame(t: number, rain: number, wind: number) {
+		const now: number = this.audio.currentTime
+		this.started = 0
+		if (this.volume !== loudness()) {
+			this.volume = loudness()
+			slewParam(this.master.gain, this.volume, now, 0.02)
+		}
+		if (this.runs) this.weather.step(t, rain, wind)
+		if (Option.exists(this.inkUntil, until => now >= until)) this.closeInk()
+	}
+}
+
 export class FightSound {
 	private askedAt: Option.Option<number> = Option.none()
+	private readonly bank = new Bank()
 	private clock = -1
+	private readonly ear: Ear = {ex: 0, ey: 1.5, ez: 0, rx: 1, rz: 0}
 	private isStanding = false
+	private mix = Option.none<Mix>()
 	private movedAt = 0
 	private remadeAt = -REMAKE_MS
-	// A charge and the swing that follows it belong to one fighter, not to the whole side.
-	private readonly swings = MutableHashMap.empty<number, ActiveVoice>()
-	private readonly bank = new Bank()
-	private master = Option.none<GainNode>()
-	private volume = hand.sound
-	private comp: Option.Option<DynamicsCompressorNode> = Option.none()
-	private ctx: Option.Option<AudioContext> = Option.none()
-	private readonly comings = new Comings()
-	private readonly tears = new Tears()
-	private dice = 0x51_6a_11_01
-	private inkFilter: Option.Option<BiquadFilterNode> = Option.none()
-	private inkOpen = false
-	private inkUntil = 0
-	private readonly lastVar = MutableHashMap.empty<SoundKind, number>()
-	private readonly listener: Ear = {ex: 0, ey: 1.5, ez: 0, ready: false, rx: 1, ry: 0, rz: 0}
 	private readonly run: (effect: Effect.Effect<void>) => void
-	private started = false
-	private readonly tracker = new VoiceTracker()
-	private voicesThisFrame = 0
 	private readonly score = new Score()
-	private landscape = Option.none<Landscape>()
-	private weather: Option.Option<Weather> = Option.none()
 
 	constructor(run: (effect: Effect.Effect<void>) => void) {
 		this.run = run
@@ -171,432 +241,101 @@ export class FightSound {
 		)
 	}
 
-	private ensureRunning() {
-		Option.map(this.ctx, audio => {
-			if (audio.state === 'running' || audio.state === 'closed') return
-			if (Option.isNone(this.askedAt)) this.askedAt = Option.some(performance.now())
-			this.settle(() => audio.resume())
-		})
-	}
-
 	// After a call an iPhone can return a context whose clock stands while it says it runs, or one that never resumes.
-	private watchClock() {
-		Option.map(this.ctx, audio => {
-			const now = performance.now()
-			if (audio.state === 'running') this.askedAt = Option.none()
-			if (audio.state !== 'running' || audio.currentTime !== this.clock) {
-				this.clock = audio.currentTime
-				this.movedAt = now
-			}
-			this.isStanding = now - this.movedAt > STANDS_MS
-		})
+	private watchClock(audio: AudioContext) {
+		const now = performance.now()
+		if (audio.state === 'running') this.askedAt = Option.none()
+		if (audio.state !== 'running' || audio.currentTime !== this.clock) {
+			this.clock = audio.currentTime
+			this.movedAt = now
+		}
+		this.isStanding = now - this.movedAt > STANDS_MS
 	}
 
 	private isStuck(now: number) {
 		return this.isStanding || Option.exists(this.askedAt, askedAt => now - askedAt > WAITS_MS)
 	}
 
-	private drop() {
-		Option.map(this.ctx, audio => {
-			Option.map(this.weather, weather => {
-				weather.clear()
-			})
-			this.comings.clear()
-			this.tears.clear()
-			for (const voice of MutableHashMap.values(this.swings)) {
-				stopSource(voice.src)
-				voice.release()
-			}
-			MutableHashMap.clear(this.swings)
-			Option.map(this.inkFilter, disconnectNode)
-			Option.map(this.comp, disconnectNode)
-			Option.map(this.master, disconnectNode)
-			this.tracker.releaseAll()
-			this.tracker.reset()
-			this.weather = Option.none()
-			this.landscape = Option.none()
-			this.ctx = Option.none()
-			this.inkFilter = Option.none()
-			this.comp = Option.none()
-			this.master = Option.none()
-			this.askedAt = Option.none()
-			this.isStanding = false
-			this.inkOpen = false
-			this.settle(() => audio.close())
-		})
-	}
-
-	private pickVariant(kind: SoundKind) {
-		const prev = pipe(this.lastVar, MutableHashMap.get(kind), Option.getOrElse(Function.constant(-1)))
-		this.dice = nextDice(this.dice)
-		const draw = Math.abs(this.dice) % Number.decrement(VARIATIONS)
-		const next = draw >= prev ? Number.increment(draw) : draw
-		MutableHashMap.set(this.lastVar, kind, next)
-		return next
-	}
-
-	private spatial(at: Option.Option<Vec3>) {
-		if (!this.listener.ready) return {gain: 1, pan: 0}
-		return Option.match(at, {
-			onNone: () => ({gain: 1, pan: 0}),
-			onSome: point => {
-				const dx = point[0] - this.listener.ex
-				const dy = point[1] - this.listener.ey
-				const dz = point[2] - this.listener.ez
-				const d = Math.hypot(dx, dy, dz)
-				if (d < 1e-3) return {gain: 1, pan: 0}
-				const side = dx * this.listener.rx + dy * this.listener.ry + dz * this.listener.rz
-				return {
-					gain: clamp(1 / (1 + Number.max(0, d - 2.4) * 0.13), 0.22, 1),
-					pan: clamp(side / Number.max(1.8, d * 0.72), -0.85, 0.85)
-				}
+	private make(now: number) {
+		// Heard in silent mode, and stops the user's music.
+		setAudioSession('playback')
+		this.movedAt = now
+		this.clock = -1
+		const audio = new AudioContext({latencyHint: 'interactive'})
+		audio.addEventListener('statechange', () => {
+			if (
+				Option.exists(this.mix, mix => mix.audio === audio) &&
+				audio.state === 'suspended' &&
+				document.visibilityState === 'visible'
+			) {
+				this.settle(() => audio.resume())
 			}
 		})
+		this.mix = Option.some(new Mix(audio, this.ear, this.bank, this.score))
+		// The first of each kind, so that none is missing when it is first needed. The rest is made as it is asked for.
+		for (const kind of [...FIRST, ...Record.keys(FIGHT_SOUNDS)]) this.bank.get(kind)
 	}
 
 	start() {
 		const now = performance.now()
-		if (Option.isSome(this.ctx) && this.isStuck(now) && now - this.remadeAt > REMAKE_MS) {
+		if (Option.isSome(this.mix) && this.isStuck(now) && now - this.remadeAt > REMAKE_MS) {
 			this.remadeAt = now
 			this.drop()
 		}
-		if (Option.isNone(this.ctx)) {
-			// Heard in silent mode, and stops the user's music.
-			setAudioSession('playback')
-			this.movedAt = now
-			this.clock = -1
-			if (typeof AudioContext === 'undefined') return false
-			const audio = new AudioContext({latencyHint: 'interactive'})
-			const filter = audio.createBiquadFilter()
-			filter.type = 'lowpass'
-			filter.frequency.value = 20_000
-			filter.Q.value = 1
-
-			const compressor = audio.createDynamicsCompressor()
-			compressor.threshold.value = -6
-			compressor.knee.value = 6
-			compressor.ratio.value = 6
-			compressor.attack.value = 0.002
-			compressor.release.value = 0.08
-
-			const master = audio.createGain()
-			this.master = Option.some(master)
-			this.volume = hand.sound
-			master.gain.value = 0.92 * this.volume ** 2
-
-			filter.connect(compressor)
-			// Bound even the first transient before the compressor attack catches up.
-			const ceiling = audio.createWaveShaper()
-			ceiling.curve = Float32Array.from(Array.makeBy(2049, i => Math.tanh(Number.decrement(i / 1024) * 3)))
-			const pad = audio.createGain()
-			pad.gain.value = 1 / 3
-			compressor.connect(pad)
-			pad.connect(ceiling)
-			ceiling.connect(master)
-			master.connect(audio.destination)
-
-			this.ctx = Option.some(audio)
-			this.inkFilter = Option.some(filter)
-			this.comp = Option.some(compressor)
-			this.tracker.setBaseNodes(5)
-
-			audio.addEventListener('statechange', () => {
-				if (!Option.contains(this.ctx, audio)) return
-				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
-			})
-			this.landscape = Option.some(new Landscape(this.bank, this.score))
-			this.bank.get('openAir')
-			this.bank.get('masonry')
-			this.weather = Option.some(new Weather(audio, filter, this.bank, this.tracker))
-			// Pre-warm variant 0 of priority sounds first, then variant 0 of remaining kinds so first-use one-shots
-			// (including white warnings) never drop while keeping startup allocations 4x smaller than all variations.
-			for (const kind of PRIORITY) this.bank.get(kind, 0)
-			for (const kind of SoundKind.literals) this.bank.get(kind, 0)
-		}
-		this.ensureRunning()
-		this.started = true
-		return true
-	}
-
-	private play(kind: SoundKind, options: PlayOptions = {}) {
-		const impact = options.impact === true
-		if (
-			!this.tracker.room(impact ? 2 : 1, {contact: impact}) ||
-			(this.voicesThisFrame >= MAX_VOICES_PER_FRAME && !impact)
-		) {
-			return Option.none<ActiveVoice>()
-		}
-		return Option.flatMap(this.ctx, audio => {
-			if (audio.state !== 'running') return Option.none<ActiveVoice>()
-			return Option.flatMap<AudioNode, ActiveVoice>(options.bypassInk === true ? this.comp : this.inkFilter, dest => {
-				const variant = this.pickVariant(kind)
-				return Option.map(this.bank.get(kind, variant), buffer => {
-					this.voicesThisFrame += 1
-					const src = audio.createBufferSource()
-					src.buffer = buffer
-					src.loop = options.loop ?? false
-
-					const force = clamp(options.p ?? 1, 0.3, 3)
-					const rate = clamp((1.06 - 0.095 * force) * (options.rateMul ?? 1), 0.72, 1.22)
-					src.playbackRate.value = rate
-
-					const sp = this.spatial(Option.fromUndefinedOr(options.at))
-					const gain = audio.createGain()
-					const amp = clamp((0.56 + 0.44 * force) * sp.gain * (options.gainMul ?? 1), 0.08, 1.45)
-					gain.gain.value = amp
-
-					const finalPan = Predicate.isNotUndefined(options.pan) ? clamp(options.pan, -1, 1) : sp.pan
-					const nodes: AudioNode[] = [src, gain]
-					if (Math.abs(finalPan) > 0.01) {
-						const panner = audio.createStereoPanner()
-						panner.pan.value = finalPan
-						src.connect(gain)
-						gain.connect(panner)
-						panner.connect(dest)
-						nodes[nodes.length] = panner
-					} else {
-						src.connect(gain)
-						gain.connect(dest)
-					}
-
-					const now: number = audio.currentTime
-					// Keep the initial metal ring, not its long sustain over the next answer.
-					if (kind === 'parry') gain.gain.setTargetAtTime(0, now + 0.085, 0.036)
-					const sources = [src]
-					if (impact) {
-						const space = Option.getOrUndefined(this.landscape)?.stone === true ? 'masonry' : 'openAir'
-						const sample = Option.getOrUndefined(this.bank.get(space))
-						if (Predicate.isNotUndefined(sample)) {
-							const body = audio.createBufferSource()
-							body.buffer = sample
-							body.playbackRate.value = rate
-							body.connect(gain)
-							nodes[nodes.length] = body
-							sources[sources.length] = body
-						}
-					}
-					const release = this.tracker.trackGroup(sources, nodes, {
-						onDone: () => {
-							for (const entry of this.swings) {
-								if (entry[1].src === src) MutableHashMap.remove(this.swings, entry[0])
-							}
-						}
-					})
-					for (const layer of sources) layer.start(now)
-					return {gain, kind, release, src, t: audio.currentTime, v: variant} satisfies ActiveVoice
-				})
-			})
+		if (Option.isNone(this.mix)) this.make(now)
+		Option.map(this.mix, mix => {
+			const audio: AudioContext = mix.audio
+			if (audio.state === 'running' || audio.state === 'closed') return
+			this.askedAt = Option.orElse(this.askedAt, () => Option.some(now))
+			this.settle(() => audio.resume())
 		})
 	}
 
-	private fadeVoice(voice: ActiveVoice, fadeSec: number, stopSec: number) {
-		Option.map(this.ctx, audio => {
-			const now: number = audio.currentTime
-			rampExpParam(voice.gain.gain, 0.001, now, now + fadeSec, 0.001)
-			stopSource(voice.src, {onError: voice.release, when: now + stopSec})
+	event(heard: HeardOptions) {
+		Option.map(this.mix, mix => {
+			mix.event(heard)
 		})
 	}
 
-	private duckSwing(slot: number) {
-		pipe(
-			this.swings,
-			MutableHashMap.get(slot),
-			Option.map(voice => {
-				MutableHashMap.remove(this.swings, slot)
-				this.fadeVoice(voice, 0.035, 0.04)
-			})
-		)
-	}
-
-	private openInkWorld() {
-		Option.map(this.ctx, audio => {
-			Option.map(this.inkFilter, filter => {
-				const now: number = audio.currentTime
-				this.inkOpen = true
-				this.inkUntil = now + 1.25
-				rampExpParam(filter.frequency, 520, now, now + 0.09, 200)
-				setParam(filter.Q, 1.25)
-				this.play('ink_enter', {bypassInk: true, gainMul: 0.78, p: 1})
-			})
-		})
-	}
-
-	private closeInkWorld() {
-		if (!this.inkOpen) return
-		Option.map(this.ctx, audio => {
-			Option.map(this.inkFilter, filter => {
-				const now: number = audio.currentTime
-				this.inkOpen = false
-				rampExpParam(filter.frequency, 20_000, now, now + 0.17, 200)
-				setParam(filter.Q, 1)
-				this.play('ink_exit', {bypassInk: true, gainMul: 0.65, p: 1})
-			})
-		})
-	}
-
-	// The blows that are on their way, and the light that goes out as its cage meets the ground.
 	watch(standing: readonly Standing[]) {
-		Option.zipWith(this.ctx, this.comp, (audio, to) => {
-			if (audio.state !== 'running') return
-			const out = {audio, ear: this.listener, to, tracker: this.tracker}
-			Option.map(this.landscape, world => world.step(out, standing))
-			const buffer = (kind: SoundKind) => this.bank.get(kind, this.pickVariant(kind))
-			for (const one of this.tears.follow(standing, out, buffer)) {
-				this.play('torn_open', {at: [one.at.x, one.at.y, one.at.z]})
-			}
-			for (const one of this.comings.follow(standing, out, buffer)) {
-				Option.map(ROSTER[one.body.kind.name].voice.out, kind =>
-					this.play(kind, {at: [one.at.x, one.at.y, one.at.z], bypassInk: true, p: 1.1})
-				)
-			}
+		Option.map(this.mix, mix => {
+			mix.watch(standing)
 		})
 	}
 
-	// What a body says in its own way.
-	// What the edge meets of him.
-	private hits(ev: SoundEventOptions, p: number) {
-		const meets = Predicate.isUndefined(ev.on) ? PLAIN : ROSTER[ev.on].voice
-		const land = pipe(
-			meets.drawn,
-			Option.filter(() => ev.drawn === true),
-			Option.match({onNone: () => meets.land, onSome: Struct.get('land')})
-		)
-		const full = ev.full === true
-		const heavy = p >= 1.5 || Option.isSome(String.match(ev.m ?? '', HEAVY_RE))
-		return Option.match(meets.struck, {
-			onNone: () => {
-				if (full) return this.play(land.full, {at: ev.at, impact: true, p: 1.15, pan: ev.pan})
-				return this.play(heavy ? land.heavy : land.light, {at: ev.at, impact: true, p: heavy ? 1.08 : p, pan: ev.pan})
-			},
-			onSome: kind => this.play(kind, {at: ev.at, impact: true, p, pan: ev.pan})
+	frame(at: Point & {readonly yaw: number}, t: number, rain: number, wind: number) {
+		this.ear.ex = at.x
+		this.ear.ey = at.y
+		this.ear.ez = at.z
+		this.ear.rx = -Math.cos(at.yaw)
+		this.ear.rz = Math.sin(at.yaw)
+		Option.map(this.mix, mix => {
+			this.watchClock(mix.audio)
+			mix.frame(t, rain, wind)
 		})
-	}
-
-	private says(ev: SoundEventOptions, kind: SoundKind, how: {readonly p: number; readonly rateMul: number}) {
-		const calls = ev.n === 'white' || ev.n === 'red'
-		const p = ev.n === 'step' ? clamp(how.p, 0.45, 1.35) : how.p
-		return this.play(kind, {at: ev.at, bypassInk: calls, p, pan: ev.pan, rateMul: how.rateMul})
-	}
-
-	event(ev: SoundEventOptions) {
-		if (String.isEmpty(ev.n) || !this.started) return Option.none<ActiveVoice>()
-		return Option.flatMap(this.ctx, audio => {
-			if (audio.state !== 'running') return Option.none<ActiveVoice>()
-			const source = ev.source ?? -1
-			const wind = ev.n === 'charge' || ev.n === 'cut' || ev.n === 'heavy'
-			if (wind || Array.contains(STOPS, ev.n)) this.duckSwing(source)
-			if (ev.n === 'die' || ev.n === 'parry') this.duckSwing(ev.target ?? -1)
-			const voice = this.soundOf(ev)
-			if (wind) Option.map(voice, sound => MutableHashMap.set(this.swings, source, sound))
-			return voice
-		})
-	}
-
-	private soundOf(ev: SoundEventOptions) {
-		const p = ev.p ?? 1
-		const m = ev.m ?? ''
-		const rateMul = ev.other === true ? 0.8 : 1
-		if (Predicate.isNotUndefined(ev.voice)) return this.says(ev, ev.voice, {p, rateMul})
-		if (ev.n === 'beckon') return this.play('land_iron', {at: ev.at, gainMul: 0.6, p: 0.8})
-		const mapped = SIMPLE_EVENT_SOUNDS[ev.n]
-		if (Predicate.isNotUndefined(mapped)) return this.play(mapped, {at: ev.at, p, pan: ev.pan, rateMul})
-
-		return Match.value(ev.n).pipe(
-			Match.whenOr('cut', 'heavy', () => {
-				const heavy = ev.n === 'heavy' || p > 1.35 || Option.isSome(String.match(m, HEAVY_RE))
-				return this.says(ev, heavy ? 'swing_heavy' : 'swing_light', {p, rateMul})
-			}),
-			Match.when('charge', () => this.play('charge', {at: ev.at, gainMul: 0.9, p: 1, pan: ev.pan})),
-			Match.when('hit', () => this.hits(ev, p)),
-			Match.when('block', () => this.play('block', {at: ev.at, impact: true, p, pan: ev.pan})),
-			Match.when('parry', () =>
-				this.play('parry', {at: ev.at, bypassInk: true, impact: true, p: Number.max(1, p), pan: ev.pan})
-			),
-			Match.when('die', () => this.play('die', {at: ev.at, p: Number.max(1.1, p), pan: ev.pan})),
-			Match.when('dash', () => this.play('dash', {at: ev.at, p, pan: ev.pan})),
-			Match.when('slam', () => this.play('slam', {at: ev.at, p: Number.max(1.3, p), pan: ev.pan})),
-			Match.when('wall', () => {
-				if (m === 'body') return this.play('land', {at: ev.at, p: p * 0.7, pan: ev.pan, rateMul: 0.9})
-				const thing = ev.thing ?? ''
-				const kind = IMPACTS[material(thing)]
-				return this.play(kind, {at: ev.at, gainMul: kind === 'step_wood' ? 1.35 : 0.92, p, pan: ev.pan})
-			}),
-			Match.when('step', () => {
-				const candidate = `step_${ev.surface ?? 'stone'}`
-				const kind: SoundKind = Schema.is(SoundKind)(candidate) ? candidate : 'step_stone'
-				const soft = ev.softness ?? 0
-				return this.play(kind, {
-					at: ev.at,
-					gainMul: 1 - soft * 0.28,
-					p: clamp(p, 0.45, 1.35),
-					pan: ev.pan,
-					rateMul: 1 - soft * 0.26
-				})
-			}),
-			Match.when('crit', () => {
-				this.openInkWorld()
-				return Option.none<ActiveVoice>()
-			}),
-			Match.when('critend', () => {
-				this.closeInkWorld()
-				return Option.none<ActiveVoice>()
-			}),
-			Match.orElse(name =>
-				Schema.is(SoundKind)(name) ? this.play(name, {at: ev.at, p, pan: ev.pan}) : Option.none<ActiveVoice>()
-			)
-		)
-	}
-
-	frame(listener: ListenerPoseOptions, t: number, rain: number, wind: number) {
-		this.voicesThisFrame = 0
-		if (this.volume !== hand.sound) {
-			this.volume = hand.sound
-			Option.map(this.master, master => {
-				slewParam(master.gain, 0.92 * this.volume ** 2, master.context.currentTime, 0.02)
-			})
-		}
-		this.watchClock()
-		if (Predicate.isNotUndefined(listener.eye) && Predicate.isNotUndefined(listener.at)) {
-			this.listener.ex = listener.eye[0]
-			this.listener.ey = listener.eye[1]
-			this.listener.ez = listener.eye[2]
-			const fx = listener.at[0] - listener.eye[0]
-			const fz = listener.at[2] - listener.eye[2]
-			const rawLen = Math.hypot(fx, fz)
-			const len = rawLen > 0 ? rawLen : 1
-			this.listener.rx = -fz / len
-			this.listener.ry = 0
-			this.listener.rz = fx / len
-			this.listener.ready = true
-		} else if (Predicate.isNotUndefined(listener.x) && Predicate.isNotUndefined(listener.z)) {
-			this.listener.ex = listener.x
-			this.listener.ey = listener.y ?? 1.5
-			this.listener.ez = listener.z
-			const yaw = listener.yaw ?? 0
-			this.listener.rx = -Math.cos(yaw)
-			this.listener.ry = 0
-			this.listener.rz = Math.sin(yaw)
-			this.listener.ready = true
-		}
-		Option.map(this.weather, weather => weather.step(t, this.listener, rain, wind))
-		if (this.inkOpen) {
-			Option.map(this.ctx, audio => {
-				if (audio.currentTime >= this.inkUntil) this.closeInkWorld()
-			})
-		}
 	}
 
 	stats(window: {readonly ends: boolean}) {
-		return this.tracker.snapshot(window)
+		return Option.match(this.mix, {onNone: () => EMPTY_SOUND_STATS, onSome: mix => mix.tracker.snapshot(window)})
+	}
+
+	private drop() {
+		Option.map(this.mix, mix => {
+			mix.tracker.releaseAll()
+			this.mix = Option.none()
+			this.askedAt = Option.none()
+			this.isStanding = false
+			this.settle(() => mix.audio.close())
+		})
 	}
 
 	// WebKit lets go of the phone's sound only once the type is 'auto' again and then no context is left.
-	close() {
-		this.leave()
-		this.bank.close()
-	}
 	leave() {
 		setAudioSession('auto')
 		this.drop()
+	}
+	close() {
+		this.leave()
+		this.bank.close()
 	}
 }

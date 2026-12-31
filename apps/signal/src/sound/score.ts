@@ -1,23 +1,32 @@
-import {MutableHashSet, Option, String, Schema} from 'effect'
+import {MutableHashSet, Option, String} from 'effect'
 
-export type Phrase = typeof Phrase.Type
-export const Phrase = Schema.Literals(['vista', 'discovery', 'release'])
+import type {Phrase} from './cue.ts'
+
 export type Scene = {readonly boss: boolean; readonly crest: boolean; readonly fight: boolean; readonly site: string}
 
 // Only local changes of state count. Neither the number of fighters nor
 // replayed wire events can advance the phrase or restart a bar.
 export class Score {
-	private readonly seen = MutableHashSet.empty<string>()
-	private high = false
 	private battle = false
+	private high = false
 	private next = 0
-	private release = Infinity
 	private pending = Option.none<Phrase>()
-	step(now: number, scene: Scene) {
-		const discovery = String.isNonEmpty(scene.site) && !MutableHashSet.has(this.seen, scene.site)
-		if (discovery) MutableHashSet.add(this.seen, scene.site)
-		const crest = scene.crest && !this.high
+	private release = Infinity
+	private readonly seen = MutableHashSet.empty<string>()
+
+	// A place he has never been to, or a height he has just reached.
+	private finds(scene: Scene) {
+		const climbed = scene.crest && !this.high
 		this.high = scene.crest
+		if (String.isNonEmpty(scene.site) && !MutableHashSet.has(this.seen, scene.site)) {
+			MutableHashSet.add(this.seen, scene.site)
+			return Option.some<Phrase>('discovery')
+		}
+		return climbed ? Option.some<Phrase>('vista') : Option.none()
+	}
+
+	step(now: number, scene: Scene) {
+		const found = this.finds(scene)
 		if (scene.fight || scene.boss) {
 			this.battle = true
 			this.pending = Option.none()
@@ -27,12 +36,11 @@ export class Score {
 			this.battle = false
 			this.release = now + 24
 		}
-		if (now < this.release && this.release < Infinity) return
 		if (now >= this.release) {
 			this.pending = Option.some('release')
 			this.release = Infinity
-		} else if (now >= this.next && (discovery || crest)) {
-			this.pending = Option.some(discovery ? 'discovery' : 'vista')
+		} else if (this.release === Infinity && now >= this.next) {
+			this.pending = Option.orElse(found, () => this.pending)
 		}
 	}
 	due(now: number) {
