@@ -224,7 +224,8 @@ export class Solid {
 
 	// Above or below its box, widened by a margin.
 	beside(x: number, z: number, margin: number) {
-		return x === clamp(x, this.x0 - margin, this.x1 + margin) && z === clamp(z, this.z0 - margin, this.z1 + margin)
+		if (x < this.x0 - margin || z < this.z0 - margin) return false
+		return x <= this.x1 + margin && z <= this.z1 + margin
 	}
 
 	// On the floor: how far a point is from the outline, negative inside.
