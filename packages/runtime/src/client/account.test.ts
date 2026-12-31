@@ -453,6 +453,36 @@ it.effect(
 	})
 )
 
+it.effect.each([
+	{later: 'github:2', name: 'a page whose first answer is the account another tab just named starts over', steps: 1},
+	{later: 'github:1', name: 'a page whose first answer is the account its device named goes on', steps: 0}
+])(
+	'$name',
+	Effect.fnUntraced(function* (scenario) {
+		const fixture = snapshotFixture()
+		MutableHashMap.set(fixture.entries, 'session', github.id)
+		const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.void,
+				leavesForSignIn: true,
+				read: Effect.flatten(Queue.take(answers)),
+				recordFirstValue: Function.constant(Effect.void),
+				snapshot: fixture.host
+			})
+		)
+		yield* TestClock.adjust('1 second')
+		const generation = app.registry.get(app.lifecycle.credentials)
+		MutableHashMap.set(fixture.entries, 'session', scenario.later)
+		const account = Account.make(Struct.assign(github, {id: UserId.make(scenario.later)}))
+		yield* Queue.offer(answers, Effect.succeed(account))
+		yield* TestClock.adjust('1 second')
+		assert.deepStrictEqual(AsyncResult.value(app.registry.get(app.lifecycle.account)), Option.some(account))
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.sum(generation, scenario.steps))
+	})
+)
+
 const signInAsked = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 
 // A device that was let in as `owner` and saved a copy, then opened again to `answers`.

@@ -202,6 +202,16 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 			'activation',
 			Stream.map(activated, () => Message.Wake())
 		),
+		// What Stash took and its list never spoke of, such as a retry that failed again at once, stands as the list has it.
+		Array.some($.model.shown, Struct.get('answered')) &&
+			Subscription.make(
+				'answered',
+				pipe(
+					Stream.tick('2 seconds'),
+					Stream.drop(1),
+					Stream.map(() => Message.Wake())
+				)
+			),
 		// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
 		Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 			Subscription.make(
@@ -225,7 +235,7 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 				input.saved,
 				Option.filter(id => Action.isAnyOf(['Capture'])(action) && id !== action.id),
 				Option.match({
-					onNone: () => next,
+					onNone: () => (isShareGone(next.model, $.props.now) ? close(next) : next),
 					onSome: id => {
 						const step = next.evolve({
 							shown: Array.filter(next.model.shown, item => !Equal.equals(item.action, action))

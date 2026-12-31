@@ -86,6 +86,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const measured = MutableRef.make(-1)
 	const misses = trackOutage()
 	const reopened = MutableRef.make(Option.none<boolean>())
+	// Whose data this page holds: the account its device named as it opened, then each one let in.
+	const holder = MutableRef.make(Option.none<string>())
 
 	function active(expected: number) {
 		return registry.get(credentialsAtom) === expected && !registry.get(changingAtom)
@@ -173,8 +175,13 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so what names none there is dropped too; the phone's stays with the sign-in it always had, and a new one leaves an empty name to drop it by.
 	const bind = Effect.fnUntraced(function* (account: Account) {
 		const session: string = account.id
+		const held = MutableRef.getAndSet(holder, Option.some(session))
 		const found = yield* snapshots.storage.read('session')
-		if (Option.contains(found, session)) return
+		if (Option.contains(found, session)) {
+			// Another tab let it in first: nothing this page read or asked as the one before goes on.
+			if (browser && !Option.contains(held, session)) advance()
+			return
+		}
 		const unnamed =
 			(browser || Option.isSome(found)) &&
 			(Option.isSome(yield* snapshots.storage.read('copy')) || Option.isSome(yield* snapshots.storage.read('outbox')))
@@ -185,7 +192,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const before = registry.get(currentAtom)
 		const previous = AsyncResult.value(before)
 		const refused = Option.exists(AsyncResult.error(before), isDenied)
-		const signedIn = registry.get(credentialsAtom)
 		if (!Option.contains(previous, account)) {
 			// A locked phone cannot read whose copy it holds, and keeps it.
 			yield* Effect.catchTag(bind(account), 'SnapshotError', () => (browser ? retire : Effect.void))
@@ -193,9 +199,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (registry.get(changingAtom)) return
 		misses.answered()
 		Atom.batch(() => {
-			// Another tab may have named the new account on this device first: nothing asked as the one before goes on here.
-			const isOther = Option.exists(previous, known => known.id !== account.id)
-			if (refused || (isOther && registry.get(credentialsAtom) === signedIn)) advance()
+			if (refused) advance()
 			if (registry.get(outsideAtom)) registry.update(connectionAtom, Number.increment)
 			registry.set(reachableAtom, true)
 			registry.set(warningAtom, Option.none())
@@ -213,6 +217,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				start
 			})
 		}
+	})
+	const recall = Effect.gen(function* () {
+		if (!browser || Option.isSome(MutableRef.get(holder))) return
+		MutableRef.set(holder, Option.flatten(yield* Effect.option(snapshots.storage.read('session'))))
 	})
 	const checkAccount = Effect.fnUntraced(function* () {
 		if (registry.get(changingAtom)) return false
@@ -242,7 +250,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const checkAtom = Atom.keepAlive(
 		Atom.make(
 			turns.withPermit(
-				checkAccount().pipe(
+				recall.pipe(
+					Effect.andThen(checkAccount()),
 					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
 					Effect.ensuring(Effect.sync(() => MutableRef.set(checking, Option.none())))
 				)

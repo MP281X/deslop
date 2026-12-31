@@ -209,7 +209,9 @@ const makeReads = Effect.fnUntraced(function* () {
 			Option.filter(found => found.notes.length < OFFLINE_NOTES)
 		)
 	)
-	const ahead = Effect.fnUntraced(function* (tile: NoteTile) {
+	const ahead = Effect.fnUntraced(function* (tile: NoteTile, generation: number) {
+		// What was wanted for one account is never asked as the next.
+		if (generation !== registry.get(shell.credentials)) return Array.empty<Gathered>()
 		const page = yield* shell.ask(Client, call => Stream.runHead(call('notes.page', {id: tile.id})))
 		if (Option.isNone(page)) return Array.empty<Gathered>()
 		return [{page: page.value, tile}]
@@ -227,7 +229,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				Stream.mapEffect(
 					tile =>
 						pipe(
-							ahead(tile),
+							ahead(tile, generation),
 							Effect.timeout('10 seconds'),
 							Effect.tapError(Effect.logDebug),
 							Effect.option,
@@ -238,7 +240,9 @@ const makeReads = Effect.fnUntraced(function* () {
 				Stream.flattenIterable,
 				// Each write of the copy is of all of it.
 				Stream.groupedWithin(25, '2 seconds'),
-				Stream.map(items => ({generation, items}))
+				Stream.map(items => ({generation, items})),
+				// An account that changes ends what was asked for the one before, not the looking ahead itself.
+				Stream.catchCause(cause => Stream.fromEffectDrain(Effect.logDebug('Looking ahead ended', cause)))
 			)
 		})
 	)

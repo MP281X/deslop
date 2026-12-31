@@ -136,8 +136,9 @@ export function isAwaited(from: Model, item: Model['shown'][number]) {
 		Capture: () => !listed,
 		Delete: () => listed,
 		Discard: action => Array.some(from.refused, share => share.id === action.id),
-		// A list from before Stash took it still says why it failed.
-		Retry: () => !item.answered
+		// A list from before Stash took it still says why it failed; one after may say the same again.
+		Retry: () =>
+			!item.answered && Array.some(notesOf(from.notes), note => note.id === item.action.id && NoteTile.isStuck(note))
 	})
 }
 
