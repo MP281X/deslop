@@ -53,7 +53,7 @@
 	animation-delay: 0s, 300ms;
 }
 /* Later while the page itself is on its way, as nothing may slow that down. */
-.ui-bones .ui-tile-wait {
+[data-skeleton] .ui-tile-wait {
 	content-visibility: visible;
 
 	> .ui-spinner {

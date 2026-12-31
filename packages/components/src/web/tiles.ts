@@ -7,6 +7,7 @@ import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {Html} from 'effect/ui/html'
 
+import {Skeleton} from './controls.ts'
 import {Icon} from './icon.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
@@ -570,12 +571,10 @@ export function TileBones<M>(
 	layout: TileLayout,
 	options: {readonly key?: string; readonly pictures?: boolean} = {}
 ) {
-	return h.div
+	return Skeleton(h)
 		.key('bones')
-		.class('ui-bones')
-		.attrs({'aria-busy': 'true', role: 'status'})
+		.attr('aria-busy', 'true')
 		.children(
-			h.span.key('label').class('ui-hidden').children('Loading'),
 			TileColumns(h, {
 				key: options.key ?? 'tiles',
 				props: {},

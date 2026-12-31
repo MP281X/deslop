@@ -22,9 +22,6 @@
 .ui-split-list {
 	border-inline-end: 1px solid var(--frame);
 }
-.ui-split[role='status'] {
-	animation: ui-delay 0s 150ms backwards;
-}
 
 /* On a wide page a wall's lines are long enough to compare one moment across its rows. */
 @media (width >= 1200px) {

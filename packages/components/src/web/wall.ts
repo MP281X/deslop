@@ -27,7 +27,7 @@ import type {Html} from 'effect/ui/html'
 import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
-import {Button, IconButton, LinkButton} from './controls.ts'
+import {Button, IconButton, LinkButton, Skeleton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
 import {Question} from './feedback.ts'
 import {compare, endIn} from './hour.ts'
@@ -667,18 +667,20 @@ function WallBones<M>(
 	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
 ) {
 	const tiles = options.tiles
-	return h.div
+	const row = h.div.class('ui-row')
+	const line = [h.i.class('ui-mark'), h.i.class('ui-row-name'), h.i.class('ui-graph'), h.i.class('ui-row-end')]
+	return Skeleton(h)
 		.key('wall')
 		.class('ui-split')
-		.attrs({'aria-label': 'Loading', 'data-opening': options.opening ? '' : undefined, role: 'status'})
+		.attr('data-opening', options.opening ? '' : undefined)
 		.children(
 			h.div.class('ui-split-list ui-rows').children(
 				...(Predicate.isNumber(tiles)
-					? Array.makeBy(tiles, at => h.div.key(`${at}`).class('ui-row'))
+					? Array.makeBy(tiles, at => row.key(`${at}`).children(...line))
 					: Array.map(Wall.waiting(tiles).tiles, tile =>
-							h.div
+							row
 								.key(tile.id)
-								.class('ui-row')
+								.attr('data-beside', '')
 								.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
 								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS, wide: false}))
 						))

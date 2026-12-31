@@ -3,7 +3,7 @@ import {Array, Function, MutableRef, Number, Option, Predicate, Schema, pipe} fr
 import {Mount} from 'effect/ui'
 
 import {focusStop} from './focus.ts'
-import {keepReading, watch} from './layout.ts'
+import {keepReading, sizeOf, watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
 
 // How long a list opened far down waits to be tall enough, about half a second.
@@ -136,7 +136,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 				state.covered = true
 				return
 			}
-			const size = `${page.clientWidth} ${page.clientHeight}`
+			const size = sizeOf(page)
 			const isAsLeft = size === state.size
 			state.size = size
 			if (!state.covered) return

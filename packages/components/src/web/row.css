@@ -49,7 +49,14 @@
 	}
 }
 
-.ui-row:empty,
+i.ui-row-name,
+i.ui-row-end {
+	height: 1rem;
+}
+i.ui-row-end {
+	width: 4rem;
+}
+
 .ui-row:has(+ .ui-row[data-apart], + .ui-row-acts + .ui-row[data-apart], > .ui-squares-week) {
 	border-bottom-color: var(--line);
 }

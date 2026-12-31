@@ -5,7 +5,6 @@ import {hasModifier, isCovered, isPlainClick, scrollerOf, tileToward} from './la
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
-const LIST = '[data-pane]'
 // A row of a wall: a tile's picture, or a box of squares.
 const BESIDE = '[data-tile] *, [data-beside]'
 // How much of what was read stays in sight as a key scrolls a page on, as in a browser.
@@ -15,12 +14,8 @@ const EVERY_PAGE = 1_000_000
 // How far a key steps down a list.
 const STEPS: Readonly<Record<string, number>> = {ArrowDown: 1, ArrowUp: -1, j: 1, k: -1}
 
-function elements(scope: ParentNode, selector: string) {
-	return Array.fromIterable(scope.querySelectorAll<HTMLElement>(selector))
-}
-
-function first(scope: ParentNode, selector: string) {
-	return Option.fromNullishOr(scope.querySelector<HTMLElement>(selector))
+function first(selector: string) {
+	return Option.fromNullishOr(document.querySelector<HTMLElement>(selector))
 }
 
 // A key in a text field or an IME composition belongs to the field.
@@ -38,13 +33,15 @@ function typing(event: KeyboardEvent) {
 	)
 }
 
-function rowsOf(pane: HTMLElement) {
+function rowsInSight() {
 	// A list under an open item keeps its place unseen.
-	return Array.filter(elements(pane, ROW), row => row.checkVisibility({visibilityProperty: true}))
+	return Array.filter(document.querySelector('[data-pane]')?.querySelectorAll<HTMLElement>(ROW) ?? [], row =>
+		row.checkVisibility({visibilityProperty: true})
+	)
 }
 
 // Where the keyboard starts on the list: the open row, else the first.
-function homeRow(rows: readonly HTMLElement[]) {
+function homeRow(rows = rowsInSight()) {
 	return pipe(
 		rows,
 		Array.findFirst(row => row.matches('[aria-current="true"]')),
@@ -59,33 +56,28 @@ function addressKey(url: URL) {
 
 // The link drawn for an address, a row unless told.
 function linkAt(address: URL, kind = ROW) {
+	const key = addressKey(address)
 	return Array.findFirst(
-		elements(document, `a${kind}[href]`),
-		link =>
-			link.checkVisibility() && addressKey(new URL(link.getAttribute('href') ?? '', address)) === addressKey(address)
+		document.querySelectorAll<HTMLAnchorElement>(`a${kind}[href]`),
+		link => link.checkVisibility() && addressKey(new URL(link.getAttribute('href') ?? '', address)) === key
 	)
 }
 
 // The arrows, j and k walk the list's rows, also from what stands on one; from outside them they start at the open row. On a wall, whose tiles or boxes stand beside each other, an arrow goes where it points.
 function stepRow(event: KeyboardEvent) {
 	const step = Record.get(STEPS, event.key)
+	const rows = rowsInSight()
 	return pipe(
-		first(document, LIST),
-		Option.flatMap(list => {
-			const rows = rowsOf(list)
-			return pipe(
-				rows,
-				Array.findFirstIndex(row => row.contains(document.activeElement)),
-				Option.match({
-					onNone: () => Option.flatMap(step, () => homeRow(rows)),
-					onSome: index =>
-						String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
-							? Option.flatMap(tileToward(event.key, index, rows), at => Array.get(rows, at))
-							: Option.flatMap(step, by =>
-									Array.get(rows, Number.clamp(index + by, {maximum: Number.decrement(rows.length), minimum: 0}))
-								)
-				})
-			)
+		rows,
+		Array.findFirstIndex(row => row.contains(document.activeElement)),
+		Option.match({
+			onNone: () => Option.flatMap(step, () => homeRow(rows)),
+			onSome: index =>
+				String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
+					? Option.flatMap(tileToward(event.key, index, rows), at => Array.get(rows, at))
+					: Option.flatMap(step, by =>
+							Array.get(rows, Number.clamp(index + by, {maximum: Number.decrement(rows.length), minimum: 0}))
+						)
 		}),
 		Option.map(focusStop)
 	)
@@ -101,28 +93,32 @@ function settleBack() {
 	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
 		if (Option.contains(key, stepRow)) {
 			action.steps = Array.append(action.steps, event)
-		} else if (Array.isArrayNonEmpty(action.steps) && (event.key === 'Enter' || event.key === 'Escape')) {
+		} else if (event.key === 'Enter' || event.key === 'Escape') {
 			action.open = event.key === 'Enter'
 		} else {
+			MutableRef.set(returning, Option.none())
 			return false
 		}
 		return true
 	}
 	MutableRef.set(returning, Option.some(hold))
-	function settle(frames: number, destination = left.href) {
-		if (!Option.contains(MutableRef.get(returning), hold)) return
+	function settle(frames: number) {
+		const destination = document.URL
 		if (destination === left.href && frames > 0) {
-			const next = document.URL
-			requestAnimationFrame(() => settle(Number.decrement(frames), next))
+			requestAnimationFrame(() => settle(Number.decrement(frames)))
 			return
 		}
-		MutableRef.set(returning, Option.none())
-		if (destination === left.href || document.URL !== destination || isCovered()) return
-		Option.map(linkAt(left), row => {
-			if (!Array.contains([document.body, origin, row], document.activeElement)) return
-			const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
-			if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
-			else focusStop(row)
+		requestAnimationFrame(() => {
+			if (!Option.contains(MutableRef.get(returning), hold)) return
+			MutableRef.set(returning, Option.none())
+			if (destination === left.href || document.URL !== destination || isCovered()) return
+			const back = linkAt(left)
+			if (!Array.contains([document.body, origin, ...Option.toArray(back)], document.activeElement)) return
+			Option.map(back, row => {
+				const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
+				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
+				else focusStop(row)
+			})
 			for (const event of action.steps) if (Option.isNone(stepRow(event))) return
 			if (action.open) document.querySelector<HTMLElement>(`a${ROW}:focus`)?.click()
 		})
@@ -130,14 +126,10 @@ function settleBack() {
 	requestAnimationFrame(() => settle(30))
 }
 
-function firstRow() {
-	return pipe(first(document, LIST), Option.map(rowsOf), Option.flatMap(homeRow))
-}
-
 // The list scrolls by pages, or whole, while nothing has the focus: a browser scrolls only what has it, which on a page just opened is nothing.
 function scrollList(event: KeyboardEvent, pages: number) {
 	return pipe(
-		firstRow(),
+		homeRow(),
 		// With Shift the others select text.
 		Option.filter(() => document.activeElement === document.body && (event.key === ' ' || !event.shiftKey)),
 		Option.map(row => {
@@ -162,8 +154,9 @@ function field() {
 }
 
 function rowInView() {
-	return Option.flatMap(first(document, LIST), list =>
-		Array.findFirst(rowsOf(list), row => row.getBoundingClientRect().top >= scrollerOf(row).getBoundingClientRect().top)
+	return Array.findFirst(
+		rowsInSight(),
+		row => row.getBoundingClientRect().top >= scrollerOf(row).getBoundingClientRect().top
 	)
 }
 
@@ -233,7 +226,7 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 	// Out of a reader or a page that found nothing first, else it clears the search, else it leaves what the page opened in place.
 	Escape: () =>
 		pipe(
-			first(document, ':is([data-reader], .ui-lone) [data-back]'),
+			first(':is([data-reader], .ui-lone) [data-back]'),
 			Option.map(found => found.click()),
 			Option.orElse(() =>
 				Option.map(clearQuery(), () => {
@@ -242,7 +235,7 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 				})
 			),
 			Option.orElse(() =>
-				Option.map(first(document, '[data-leaves]'), page => {
+				Option.map(first('[data-leaves]'), page => {
 					settleBack()
 					page.dispatchEvent(new CustomEvent(LEAVE))
 				})
@@ -257,9 +250,9 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 
 // What each key does in the search: ↓ goes to what it found, Enter opens the first of it, and Escape in an empty one goes back to where it came from; a browser clears one with text by itself.
 const FIELD_KEYS: typeof KEYS = {
-	ArrowDown: () => Option.map(firstRow(), focusStop),
+	ArrowDown: () => Option.map(homeRow(), focusStop),
 	Enter: () =>
-		Option.map(firstRow(), row => {
+		Option.map(homeRow(), row => {
 			focusStop(row)
 			row.click()
 		}),
@@ -282,7 +275,7 @@ function rowHref(event: MouseEvent) {
 }
 
 function outsideMenu(target: Element) {
-	const menus = elements(document, '[popover="auto"]:popover-open')
+	const menus = Array.fromIterable(document.querySelectorAll('[popover="auto"]:popover-open'))
 	return (
 		Array.isReadonlyArrayNonEmpty(menus) &&
 		Array.every(
