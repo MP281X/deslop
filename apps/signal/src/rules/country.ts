@@ -8,7 +8,7 @@ import {planField} from './field.ts'
 import type {Field} from './field.ts'
 import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
-import {forRange, larger, smaller, smooth} from './math.ts'
+import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Flat} from './math.ts'
 import {CLOSE, Page} from './page.ts'
 import {RING_SEARCH} from './passage.ts'
@@ -251,32 +251,59 @@ export class Country {
 			)
 		)
 	}
-	start(random: number, accept: (at: SpawnPoint) => boolean) {
-		// Pick a landmark first, then survey its approach. Sampling the
-		// whole world first biases the opening towards empty, flat ground.
-		// Expand beyond the opening region if the nearest approaches
-		// are occupied. The second survey still requires a visible site.
-		return Array.findFirst(Array.range(0, 255), k => {
+	// The field round a place, unless it is known already.
+	private *survey(x: number, z: number) {
+		const i = Math.floor(x / FIELD)
+		const j = Math.floor(z / FIELD)
+		const known = this.fields[shelf(i, j)]
+		if (known?.i !== i || known.j !== j) yield* this.approach(i, j)
+	}
+	// Where a newcomer begins. Pick a landmark first, then survey its approach: sampling the whole world first biases the
+	// opening towards empty, flat ground. Expand beyond the opening region if the nearest approaches are occupied.
+	*start(random: number, accept: (at: SpawnPoint) => boolean) {
+		for (const k of Array.range(0, 255)) {
 			const span = k < 64 ? 13 : 64
 			const i = Math.floor(scatter(random, k, 17) * 2 * span) - span
 			const j = Math.floor(scatter(random, k, 23) * 2 * span) - span
-			const site = this.map.district(i, j)
-			if (Predicate.isUndefined(site)) return Option.none()
-			return Array.findFirst(Array.range(0, 31), n => {
-				const angle = n * 2.39996323 + site.seed * 6
-				const d = 45 + scatter(random, n, k + 31) * 19
-				const x = site.x + exactSin(angle) * d
-				const z = site.z + exactCos(angle) * d
-				if (basin(x, z) || Math.abs(z - site.z) < d * 0.34 || !this.map.clear(x, z, 2)) return Option.none()
-				const y = this.map.read(x, z, 'bed')
-				if (Math.abs(y - site.y) > d * 0.2) return Option.none()
-				const from = new Vec(x, y + 1.9, z)
-				const top = new Vec(site.x, site.y + 9, site.z)
-				if (!this.map.clears(from, top, 0) || this.foreground(from, top, d)) return Option.none()
-				const spot = {x, y, yaw: exactAtan2(site.x - x, site.z - z), z}
-				return accept(spot) ? Option.some(spot) : Option.none()
-			})
-		})
+			yield* finish(this.map.realm((i + 0.5) * DISTRICT, (j + 0.5) * DISTRICT))
+			const found = Option.map(
+				Option.fromUndefinedOr(this.map.district(i, j)),
+				site => new Errand(this.outlook(site, Math.floor(random) + k, accept))
+			)
+			for (const errand of Option.toArray(found)) yield* finish(errand)
+			const spot = Option.flatMap(found, errand => errand.value)
+			if (Option.isSome(spot)) return spot
+		}
+		return Option.none<SpawnPoint>()
+	}
+	// Where one stands to look at a landmark, some way off to its north or south.
+	private *outlook(site: Site, random: number, accept: (at: SpawnPoint) => boolean) {
+		for (const n of Array.range(0, 31)) {
+			const angle = n * 2.39996323 + site.seed * 6
+			const d = 45 + scatter(random, n, 31) * 19
+			const x = site.x + exactSin(angle) * d
+			const z = site.z + exactCos(angle) * d
+			const spot = yield* this.stand({x, yaw: exactAtan2(site.x - x, site.z - z), z}, site, d)
+			if (Option.exists(spot, accept)) return spot
+		}
+		return Option.none<SpawnPoint>()
+	}
+	// A place that is good to stand on and has nothing between it and its landmark.
+	private *stand(at: Flat & {readonly yaw: number}, site: Site, d: number) {
+		if (basin(at.x, at.z) || Math.abs(at.z - site.z) < d * 0.34) return Option.none<SpawnPoint>()
+		yield* this.survey(at.x, at.z)
+		const y = this.map.read(at.x, at.z, 'bed')
+		if (!this.map.clear(at.x, at.z, 2) || Math.abs(y - site.y) > d * 0.2) return Option.none<SpawnPoint>()
+		const from = new Vec(at.x, y + 1.9, at.z)
+		const top = new Vec(site.x, site.y + 9, site.z)
+		if (!this.map.clears(from, top, 0)) return Option.none<SpawnPoint>()
+		// All that its foreground reads, and then all that reaches the place itself.
+		for (const step of Array.range(1, 4)) {
+			yield* this.survey(lerp(at.x, site.x, step / 4), lerp(at.z, site.z, step / 4))
+		}
+		if (this.foreground(from, top, d)) return Option.none<SpawnPoint>()
+		for (const to of AROUND) yield* this.survey(at.x + to[0] * FIELD, at.z + to[1] * FIELD)
+		return Option.some<SpawnPoint>({...at, y})
 	}
 
 	// Everything within `r`: what the fields there drew themselves, then what reaches in from further away.

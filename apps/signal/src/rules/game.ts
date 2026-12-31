@@ -5,6 +5,7 @@ import {ActorView} from './actor.ts'
 import {HEARD} from './alarm.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Encounter} from './encounter.ts'
+import {Errand} from './errand.ts'
 import {SimEvent} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {homesOf, steep, STEEP} from './homes.ts'
@@ -175,6 +176,8 @@ export class Game {
 	allDown = 0
 	readonly absences = new Absences()
 	private emit: Option.Option<(event: SimEvent) => void> = Option.none()
+	// Where the next newcomer begins.
+	private arrival = Option.none<Errand<Option.Option<SpawnPoint>>>()
 	private sealed: readonly number[] = []
 	private readonly way = new Way()
 
@@ -440,16 +443,33 @@ export class Game {
 
 	// Only a genuinely new seat draws a location. Replays receive the exact pose.
 	arrive(slot: number, random: number) {
-		const start = Option.getOrUndefined(this.land.country)?.start(
-			random,
-			spot =>
-				this.isPeaceful(spot) &&
-				this.open(spot, slot) &&
-				Array.isReadonlyArrayEmpty(this.land.near(spot.x, spot.z, 1.8))
+		const ahead = pipe(
+			this.arrival,
+			Option.filter(errand => !errand.step()),
+			Option.flatMap(errand => errand.value),
+			Option.filter(spot => this.welcomes(spot))
 		)
+		this.arrival = Option.none()
+		const start = Option.orElse(ahead, () => Option.flatMap(this.search(random), errand => errand.value))
 		// Only the Lagoon has a fixed threshold. Never silently relocate a
 		// Highland arrival to the cove when its surveyed approach is busy.
-		return this.join(slot, start ?? this.threshold(slot))
+		return this.join(
+			slot,
+			Option.orElse(start, () => this.threshold(slot))
+		)
+	}
+	private welcomes(spot: SpawnPoint) {
+		return (
+			this.isPeaceful(spot) && this.open(spot, -1) && Array.isReadonlyArrayEmpty(this.land.near(spot.x, spot.z, 1.8))
+		)
+	}
+	private search(random: number) {
+		return Option.map(this.land.country, country => new Errand(country.start(random, spot => this.welcomes(spot))))
+	}
+	// Finds a place for the next newcomer, a piece at a time: all at once would hold up those who play.
+	private expect() {
+		if (Option.isNone(this.arrival)) this.arrival = this.search(this.m.tick)
+		Option.map(this.arrival, errand => errand.step())
 	}
 	// Where all begin, away from an enemy who strayed there. In a land without grounds one waits there.
 	private threshold(slot: number) {
@@ -594,6 +614,7 @@ export class Game {
 	// Only the authoritative world brings a new opponent into play. Replays
 	// may contain just one corner of the world and must not invent a second copy.
 	encounter() {
+		this.expect()
 		this.checkShrines()
 		const players = Array.filterMap(this.here, one => (one.view.dead ? Result.failVoid : Result.succeed(one.view)))
 		for (const slot of POSTS) this.dismiss(slot, players)

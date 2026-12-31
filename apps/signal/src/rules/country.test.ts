@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {Country} from './country.ts'
+import {Errand} from './errand.ts'
 import {Game} from './game.ts'
 import {STEP_HEIGHT} from './land.ts'
 import {forRange} from './math.ts'
@@ -206,7 +207,7 @@ it.each(['cliff', 'cantilever', 'birch', 'roof'])('crosses fields on a distant %
 	// From one start after the other, the first such hold that a rope reaches.
 	const flight = Option.getOrThrow(
 		Array.findFirst(Array.range(0, 24), start => {
-			const at = Option.getOrThrow(country.start(start, Function.constTrue))
+			const at = Option.getOrThrow(new Errand(country.start(start, Function.constTrue)).value)
 			const local = country.ringsNear(at.x, at.z)
 			assert.lengthOf(Array.dedupe(Array.map(local, Struct.get('nth'))), local.length)
 			return Array.findFirst(local, item => {
