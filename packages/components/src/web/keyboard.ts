@@ -365,9 +365,13 @@ function onKeyDown(event: KeyboardEvent) {
 	}
 }
 
+function activates(event: KeyboardEvent, target: Element) {
+	return event.key === 'Enter' || (event.key === ' ' && target.matches('button'))
+}
+
 function answer(event: KeyboardEvent, target: Element) {
 	return {
-		at: event.key === 'Enter' && target.matches('dialog button') ? event.timeStamp : -Infinity,
+		at: activates(event, target) && target.matches('dialog button') ? event.timeStamp : -Infinity,
 		question: target.matches('dialog[closedby="closerequest"] button')
 	}
 }
@@ -387,14 +391,14 @@ export function layerKeyboard(root: HTMLElement) {
 			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
 			for (const type of PRESSES) addEventListener(type, finishPress, {capture: true, signal})
 			const answered = MutableRef.make({at: -Infinity, question: false})
-			// A second Enter answering a dialog must not open the control its first press uncovers.
+			// A second key press answering a dialog must not open the control its first press uncovers.
 			addEventListener(
 				'keydown',
 				event => {
 					if (!(event.target instanceof Element) || hasModifier(event) || event.isComposing) return
 					const last = MutableRef.getAndSet(answered, answer(event, event.target))
 					if (
-						event.key === 'Enter' &&
+						activates(event, event.target) &&
 						(event.repeat || event.timeStamp - last.at < 300) &&
 						(event.target.matches(ROW) || (last.question && event.target.matches('button')))
 					) {
