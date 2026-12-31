@@ -168,13 +168,17 @@ export class Fighter extends Body {
 	impact(speed: number) {
 		if (speed <= this.feel.fall.hurts) return false
 		const fraction = clamp((speed - this.feel.fall.hurts) / this.feel.fall.kills)
-		const roll = this.rollBuffered ? lerp(this.feel.fall.rollHurts, 1, smooth(speed, 40, 52)) : 1
-		this.spend(this.full * fraction * roll)
+		this.spend(this.full * fraction * this.unbroken(speed))
 		if (this.hp > 0) return false
 		this.dead = true
 		this.start('die')
 		this.chronicle.say('die', this, {power: 1})
 		return true
+	}
+	// The share of a fall that neither his blade nor a dash takes.
+	private unbroken(speed: number) {
+		if (this.act.def.falls > 0) return lerp(this.feel.fall.bladeHurts, 1, smooth(speed, 50, 58))
+		return this.rollBuffered ? lerp(this.feel.fall.rollHurts, 1, smooth(speed, 40, 52)) : 1
 	}
 	keepAlive(least: number) {
 		this.least = least

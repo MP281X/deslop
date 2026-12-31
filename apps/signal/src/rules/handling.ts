@@ -95,6 +95,8 @@ const USUAL = {
 		wade: 0.32
 	},
 	fall: {
+		// The share of the harm when his blade goes into the ground first.
+		bladeHurts: 0.35,
 		// How far his hips give at a landing, by its speed and at most, and how they come back up.
 		dips: 0.2,
 		dipsDamps: 19,
