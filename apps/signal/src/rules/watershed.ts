@@ -207,23 +207,25 @@ function linkPass(map: Watershed, site: Site, other: Site) {
 	return legs
 }
 
-function shelved(i: number, j: number) {
-	return ((Math.imul(i, 37) + j) % 2048) + 2048
-}
 // What was found out about the squares of the country, each until another needs its room. Whoever comes back to one that
 // was lost only waits for another survey, never gets somebody else's.
 export class Shelf<Found> {
 	private readonly kept = Array.allocate<{readonly found: Found; readonly i: number; readonly j: number}>(4096)
 	private readonly survey: (i: number, j: number) => Found
-	constructor(survey: (i: number, j: number) => Found) {
+	private readonly size: number
+	constructor(survey: (i: number, j: number) => Found, size = 2048) {
 		this.survey = survey
+		this.size = size
+	}
+	private slot(i: number, j: number) {
+		return ((Math.imul(i, 37) + j) % this.size) + this.size
 	}
 	has(i: number, j: number) {
-		const known = this.kept[shelved(i, j)]
+		const known = this.kept[this.slot(i, j)]
 		return known?.i === i && known.j === j
 	}
 	of(i: number, j: number) {
-		const slot = shelved(i, j)
+		const slot = this.slot(i, j)
 		const known = this.kept[slot]
 		if (known?.i === i && known.j === j) return known.found
 		const found = this.survey(i, j)

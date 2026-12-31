@@ -15,6 +15,7 @@ import {clamp, f64, forRange, isFiniteNumber, larger, smaller} from './math.ts'
 import type {Flat, Spot} from './math.ts'
 import {Manner} from './mind.ts'
 import {SETTLEMENTS} from './settlements.ts'
+import {SEEN} from './sight.ts'
 import {Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Tape} from './tape.ts'
@@ -41,8 +42,6 @@ const ALTAR_HEIGHT = 1.8
 const APART = 15
 // How steep a place may be to be put there, on a slippery roof less.
 const STEEP = 0.84
-// Metres beyond which nobody is drawn.
-const UNSEEN = 130
 // Outside both the landmark array and the packed country keys.
 const DEV = -1
 // Ticks an announced blow is believed in.
@@ -728,7 +727,7 @@ export class Game {
 		})
 	}
 
-	private isSeen(foe: ActorView, from = UNSEEN) {
+	private isSeen(foe: ActorView, from = SEEN) {
 		return Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < from)
 	}
 

@@ -79,7 +79,7 @@ function leapOf(rise: number) {
 }
 
 // The faces round one place. Two of them across from each other leave no room between them.
-class Faces {
+export class Faces {
 	private count = 0
 	private readonly sides = Array.makeBy(12, () => new Vec())
 

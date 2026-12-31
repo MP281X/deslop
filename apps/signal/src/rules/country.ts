@@ -28,6 +28,8 @@ import {
 	WORLD_SEED
 } from './watershed.ts'
 
+// Fields hold all their solids: more of them at once is too much for a phone.
+const HELD = 1024
 const AROUND = Array.cartesian([-1, 0, 1], [-1, 0, 1])
 
 function residue(i: number) {
@@ -41,7 +43,7 @@ function addressedCell(value: number, index: number) {
 
 export class Country {
 	readonly map: Watershed
-	private readonly fields = new Shelf<Field>((i, j) => planField(this.map, i, j))
+	private readonly fields = new Shelf<Field>((i, j) => planField(this.map, i, j), HELD)
 	// Nothing reaches further than into the next field.
 	private readonly pages = new Shelf<Page>(
 		(i, j) =>
@@ -51,7 +53,8 @@ export class Country {
 					const next = this.field(i + pair[0], j + pair[1])
 					return Array.map(next.walls, solid => ({i: next.i, j: next.j, solid}))
 				})
-			)
+			),
+		HELD
 	)
 
 	constructor(shore: (x: number, z: number) => number, seed = WORLD_SEED) {

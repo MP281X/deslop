@@ -6,10 +6,10 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
-import type {Flat} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import type {Tape} from './tape.ts'
+import {Faces} from './terrain.ts'
 import {Vec} from './vector.ts'
 
 // Along the step of a blow.
@@ -33,7 +33,7 @@ export class Walls {
 	private readonly land: Land
 	private level = 0
 	private readonly spare = new Way()
-	private tight: readonly Flat[] = []
+	private readonly faces = new Faces()
 	private walls: readonly Solid[] = []
 	// Where the land was asked for its walls, where `close` was taken from them, and which they were then: on a rope that
 	// is a while ago.
@@ -175,16 +175,12 @@ export class Walls {
 	roomy(x: number, z: number, alt: number, tight = 0) {
 		const radius = BODY_RADIUS - tight
 		const margin = radius + 0.07
-		this.tight = []
+		this.faces.clear()
 		const at: Vec = this.body.place
 		return Array.every(exactHypot(x - at.x, z - at.z) > CLOSE ? this.walls : this.beside, solid => {
-			if (!solid.beside(x, z, margin) || solid.y0 > this.body.place.y + alt + 1.2 || this.over(solid, alt)) return true
+			if (!solid.beside(x, z, margin) || solid.y0 > at.y + alt + 1.2 || this.over(solid, alt)) return true
 			const way = solid.away(x, z, this.out)
-			if (way.d < radius - 0.03) return false
-			if (way.d >= margin) return true
-			if (Array.some(this.tight, other => other.x * way.x + other.z * way.z < -0.7)) return false
-			this.tight = [...this.tight, {x: way.x, z: way.z}]
-			return true
+			return way.d >= margin || (way.d >= radius - 0.03 && this.faces.fits(way))
 		})
 	}
 
