@@ -1,6 +1,7 @@
 // The bodies on the graphics chip: what all of a kind share, and one of them as he stands.
 import {Array, Number, Option, pipe} from 'effect'
 
+import {uploadLevels} from './brushwork.ts'
 import {bufferOf} from './buffers.ts'
 import type {SkinRows} from './crowd.ts'
 import {Held} from './meter.ts'
@@ -94,25 +95,13 @@ export class FigureModel {
 	constructor(device: GPUDevice, asset: FigureAsset) {
 		this.look = asset.look
 		this.full = new Geometry(device, asset.mesh, asset.look.pack.corners)
+		const art: Look['pack']['art'] = asset.look.pack.art
 		const compressed = device.features.has('texture-compression-astc')
-		const tile = compressed ? 4 : 1
-		this.tex = device.createTexture({
-			format: compressed ? 'astc-4x4-unorm' : 'rgba8unorm',
-			label: Held.Sheet,
-			mipLevelCount: asset.look.pack.art.levels,
-			size: [asset.look.pack.art.w, asset.look.pack.art.h],
-			usage: GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.COPY_DST
-		})
-		Array.forEach(asset.mesh.art, (blocks, mipLevel) => {
-			const across = Math.ceil(Math.floor(asset.look.pack.art.w / 2 ** mipLevel) / tile)
-			const down = Math.ceil(Math.floor(asset.look.pack.art.h / 2 ** mipLevel) / tile)
-			device.queue.writeTexture(
-				{mipLevel, texture: this.tex},
-				blocks,
-				{bytesPerRow: across * (compressed ? 16 : 4), rowsPerImage: down},
-				[across * tile, down * tile]
-			)
-		})
+		this.tex = uploadLevels(
+			device,
+			{format: compressed ? 'astc-4x4-unorm' : 'rgba8unorm', height: art.h, held: Held.Sheet, width: art.w},
+			asset.mesh.art
+		)
 	}
 	dress(device: GPUDevice, slim: Slim) {
 		const geometry = new Geometry(device, slim.mesh, slim.mesh.index.byteLength / 2)

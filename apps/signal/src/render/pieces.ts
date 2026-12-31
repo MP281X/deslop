@@ -1,6 +1,7 @@
 // Which pieces of the land are here. Workers bake them; only what this picture draws is given a buffer.
 import {Array, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
+import {groupOf} from './bindings.ts'
 import {bufferOf} from './buffers.ts'
 import {Count, Held} from './meter.ts'
 import type {Meter} from './meter.ts'
@@ -177,10 +178,7 @@ export class Pieces {
 			count: 0,
 			distance: 0,
 			mesh,
-			plots: this.device.createBindGroup({
-				entries: [{binding: 0, resource: {buffer, size: VERTICES}}],
-				layout: this.layout
-			})
+			plots: groupOf(this.device, this.layout, [{buffer, size: VERTICES}])
 		} satisfies Tile
 	}
 

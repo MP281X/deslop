@@ -2,6 +2,7 @@
 // no list on the page, and nothing read back.
 import {Array, Effect, Function, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
+import {groupOf} from './bindings.ts'
 import {STAMP} from './bounds.ts'
 import {bufferOf} from './buffers.ts'
 import type {Engine} from './engine.ts'
@@ -251,18 +252,20 @@ export class Props {
 	private sift(pass: GPUComputePassEncoder, list: Drawn, phase: number) {
 		const mode = this.phases[phase]
 		if (Predicate.isUndefined(mode) || this.groups === 0) return
-		const buffers = [this.engine.frameBuffer, this.source, this.clusters, list.args, list.stamps, this.pending]
+		const layout = this.compact.getBindGroupLayout(0)
 		pass.setPipeline(this.compact)
 		pass.setBindGroup(
 			0,
-			this.device.createBindGroup({
-				entries: [
-					...Array.map(buffers, (buffer, binding) => ({binding, resource: {buffer}})),
-					{binding: 6, resource: this.pyramid.texture.createView()},
-					{binding: 7, resource: {buffer: mode}}
-				],
-				layout: this.compact.getBindGroupLayout(0)
-			})
+			groupOf(this.device, layout, [
+				this.engine.frameBuffer,
+				this.source,
+				this.clusters,
+				list.args,
+				list.stamps,
+				this.pending,
+				this.pyramid.texture,
+				mode
+			])
 		)
 		pass.dispatchWorkgroups(this.groups)
 	}

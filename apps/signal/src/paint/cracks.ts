@@ -4,7 +4,7 @@ import {Array, Number} from 'effect'
 
 import {WithKit, Recent} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
-import type {Lies} from './floor.ts'
+import {Lies} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 import type {Range} from './values.ts'
@@ -19,11 +19,7 @@ const STONES = VALUES.cracks.stones
 
 type Line = {readonly along: Readonly<Range>; readonly seed: number; readonly turns: number; readonly width: number}
 
-class Break implements Lies {
-	readonly at = new Vec()
-	readonly ahead = new Vec()
-	seed = 0
-	start = -Infinity
+class Break extends Lies {
 	// How long it stays, and how much of it is mended.
 	till = 0
 	mended = 0

@@ -1,6 +1,6 @@
-@group(0) @binding(0) var opaque:texture_depth_2d;
+@group(0) @binding(1) var opaque:texture_depth_2d;
 @group(0) @binding(1) var source:texture_2d<f32>;
-@group(0) @binding(2) var dest:texture_storage_2d<r32float,write>;
+@group(0) @binding(0) var dest:texture_storage_2d<r32float,write>;
 
 @compute @workgroup_size(8,8)
 fn first(@builtin(global_invocation_id) id:vec3u){

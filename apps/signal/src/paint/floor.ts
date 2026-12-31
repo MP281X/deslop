@@ -9,8 +9,16 @@ import type {Range} from './values.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
-// A place on the ground and which way is ahead there.
-export type Lies = {ahead: Vec; at: Vec}
+// Something that happened on the ground: where, which way is ahead there, when, and what tells it from others.
+export class Lies {
+	readonly at = new Vec()
+	readonly ahead = new Vec()
+	seed = 0
+	start = -Infinity
+	turn(yaw: number) {
+		this.ahead.put(Math.sin(yaw), 0, Math.cos(yaw))
+	}
+}
 // Ahead of a place and beside it, and which way is out from there.
 export type Rim = {ahead: number; aside: number; outAhead: number; outAside: number}
 

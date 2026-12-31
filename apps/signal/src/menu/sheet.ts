@@ -38,18 +38,9 @@ export type DevSheet = {
 	readonly viewKey: () => string
 }
 
-export type AdminSheetHost = {
-	readonly attach: (dev: DevSheet) => void
-	readonly close: () => void
-	readonly detach: () => void
-	readonly measuring: () => void
-	readonly showDev: () => void
-}
-
 const Setting = Schema.Literals(['sound', 'camera'])
 
 export class Sheet {
-	readonly admin: AdminSheetHost
 	private plan = paper(innerWidth, innerHeight)
 	private readonly pen: Pen = canvasOf(this.plan.wide, this.plan.high)
 	private readonly box = document.createElement('div')
@@ -94,38 +85,6 @@ export class Sheet {
 		)
 		this.release = does.release
 		this.name = new NameBox(() => this.draw(), does.rename)
-		this.admin = {
-			attach: dev => {
-				this.dev = Option.some(dev)
-				this.seen = {bench: '', state: dev.stateKey(), view: dev.viewKey()}
-				this.controls()
-			},
-			close: () => {
-				if (hand.open) this.open()
-			},
-			detach: () => {
-				if (Option.isNone(this.dev)) return
-				this.measuring = false
-				this.dev = Option.none()
-				this.seen = {bench: '', state: '', view: ''}
-				this.benchBtn.hidden = true
-				this.controls()
-			},
-			measuring: () => {
-				// Keep gameplay input suspended while the paper is out of sight.
-				this.measuring = true
-				this.drawBenchSlip(Option.some(0))
-				this.show()
-				this.benchBtn.focus({preventScroll: true})
-			},
-			showDev: () => {
-				if (!this.isAdmin) return
-				this.measuring = false
-				this.benchBtn.hidden = true
-				this.seen.bench = ''
-				this.controls()
-			}
-		}
 		canvas.addEventListener(
 			'pointerdown',
 			event => {
@@ -184,6 +143,37 @@ export class Sheet {
 			mini.remove()
 			this.benchBtn.remove()
 		})
+	}
+
+	attach(dev: DevSheet) {
+		this.dev = Option.some(dev)
+		this.seen = {bench: '', state: dev.stateKey(), view: dev.viewKey()}
+		this.controls()
+	}
+	detach() {
+		if (Option.isNone(this.dev)) return
+		this.measuring = false
+		this.dev = Option.none()
+		this.seen = {bench: '', state: '', view: ''}
+		this.benchBtn.hidden = true
+		this.controls()
+	}
+	close() {
+		if (hand.open) this.open()
+	}
+	// Gameplay input stays suspended while the paper is out of sight.
+	measures() {
+		this.measuring = true
+		this.drawBenchSlip(Option.some(0))
+		this.show()
+		this.benchBtn.focus({preventScroll: true})
+	}
+	showDev() {
+		if (!this.isAdmin) return
+		this.measuring = false
+		this.benchBtn.hidden = true
+		this.seen.bench = ''
+		this.controls()
 	}
 
 	private get isAdmin() {

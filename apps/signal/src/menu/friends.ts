@@ -21,11 +21,7 @@ export type Visits = {readonly roster: () => Option.Option<Roster>; readonly run
 function caption(pen: Pen, text: string, rect: Rect, look: {readonly colour?: string; readonly scale?: number} = {}) {
 	const [x, y, w, h] = rect
 	const unit = smaller(look.scale ?? 2.2, (w - 14) / textWidth(text, 1))
-	pen.write(text, x + (w - textWidth(text, unit)) / 2, y + h / 2 - 3 * unit, {
-		colour: look.colour ?? INK,
-		unit,
-		width: WEIGHT.letter
-	})
+	pen.write(text, x + w / 2, y + h / 2 - 3 * unit, {along: 0.5, colour: look.colour ?? INK, unit, width: WEIGHT.letter})
 }
 
 export class Friends {

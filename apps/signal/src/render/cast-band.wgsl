@@ -3,7 +3,7 @@
 @group(1) @binding(0) var<storage,read> bones:array<vec4f>;
 @group(1) @binding(1) var<storage,read> bands:array<vec4f>;
 // Shared skin output; one copy of the immutable indices and UVs for all instances.
-@group(1) @binding(4) var<storage,read> skinWords:array<u32>;
+@group(1) @binding(2) var<storage,read> skinWords:array<u32>;
 fn pointIndex(vertex:u32,instance:u32)->u32{return (vertex+instance*u32(bones[TONES+3u].w))*5u;}
 fn positionAt(i:u32)->vec3f{return bitcast<vec3f>(vec3u(skinWords[i],skinWords[i+1u],skinWords[i+2u]));}
 struct Band{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) st:vec3f,@location(2) @interpolate(flat) id:u32,@location(3) n:vec3f}
