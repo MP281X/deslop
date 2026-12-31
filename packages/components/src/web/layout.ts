@@ -287,7 +287,17 @@ export function resumeRow(rows: readonly HTMLElement[], at: number) {
 			scrollerOf(item) === pane
 		)
 	}
-	return above ? Array.findFirstIndex(rows, visible) : Array.findLastIndex(rows, visible)
+	// Even after a page key, an arrow carries on in the column it came from.
+	const find = above ? Array.findFirstIndex : Array.findLastIndex
+	return pipe(
+		rows,
+		find(item => {
+			if (!visible(item)) return false
+			const box = item.getBoundingClientRect()
+			return box.left < focus.right && box.right > focus.left
+		}),
+		Option.orElse(() => find(rows, visible))
+	)
 }
 
 // The same among what is drawn, by the middle of each, which no slanted neighbour's box reaches into.
