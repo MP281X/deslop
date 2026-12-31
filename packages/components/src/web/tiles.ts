@@ -520,16 +520,24 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				settle()
 				return
 			}
-			// Other columns: the tile held goes to its line before they are painted, also for whoever scrolls on from there.
-			if (Array.some(changes, (change: MutationRecord) => change.attributeName === 'data-columns')) {
+			const folded = Array.some(changes, (change: MutationRecord) => change.attributeName === 'data-columns')
+			// A live arrival or removal can share the fold's render.
+			const countChanged = Array.some(changes, (change: MutationRecord) => change.attributeName === 'data-count')
+			MutableRef.update(revision, current => (folded && !countChanged ? current : Number.increment(current)))
+			// Other columns: the tile held goes to its line before they are painted.
+			if (folded) {
 				Option.getOrUndefined(MutableHashMap.get(folds, state.columns))?.restore()
 				fitSlides()
-				Option.map(state.held, hold => hold.place())
+				Option.map(state.held, hold => {
+					// The old scroll limit may have clipped the returning column, including the anchor itself.
+					if (hold.place() || !MutableHashMap.has(layout.shifts, state.columns)) return
+					align()
+					if (!hold.place()) align()
+				})
 				state.stood = scrollerOf(node).scrollTop
 				settle()
 				return
 			}
-			MutableRef.update(revision, Number.increment)
 			// A wheel or page key can have moved the wall before its scroll event arrives.
 			const scroller = scrollerOf(node)
 			state.stood =
