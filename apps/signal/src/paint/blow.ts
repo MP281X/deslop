@@ -202,7 +202,7 @@ export class BlowPen {
 	private torn(blow: Blow, share: number) {
 		if (blow.k >= TORN.width.length || !this.pen.room(18, 48)) return
 		// On the glass.
-		this.pen.choose(ink(MARK.brush, DYE.ink, DYE.wine), blow.seed, -9)
+		this.pen.choose(ink(MARK.brush, DYE.shade, DYE.ink), blow.seed, -9)
 		this.pen.fade(TORN.wear[blow.k] ?? 0)
 		forRange(0, 9, i => {
 			const angle = blow.angle + Math.PI + (i - 4) * 0.2

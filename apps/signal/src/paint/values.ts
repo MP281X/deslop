@@ -210,7 +210,7 @@ export const VALUES = {
 		},
 		splash: {falls: 0.144, lift: 0.5},
 		// On the glass of the one who is struck.
-		torn: {calm: 0.5, wear: [0, 0, 0.3, 0.3], width: [0.3, 0.24, 0.15, 0.07]},
+		torn: {calm: 0.5, wear: [0, 0, 0.3, 0.3], width: [0.17, 0.14, 0.09, 0.04]},
 		wall: {opens: 0.75, power: {from: 0.8, to: 1.5}, sparks: 5}
 	},
 	// The light in the Doorman's head.

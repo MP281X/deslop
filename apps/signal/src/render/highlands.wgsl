@@ -356,23 +356,23 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  return normalize(vec3f(c*n.x-sn*n.z,n.y,sn*n.x+c*n.z));
 }
 
-// Leaves and the thin ends of boughs right before the lens bend out of the line from it to him, as far as wind bends
-// them; a trunk stands. Their shadows stay.
-fn parted(w:vec3f,kind:f32,gives:f32)->vec3f{
- if(kind<3. || kind>6. || gives<=0.){return w;}
+// Leaves right before the lens bend out of the line from it to him. Their shadows stay.
+fn parted(w:vec3f)->vec3f{
  let d=frame.hero+vec3f(0.,1.05,0.)-frame.eye;let far=max(length(d),.1);
  let t=dot(w-frame.eye,d)/far;let off=w-frame.eye-d*t/far;let l=length(off);
  if(l>=1.45 || t>far || t<-2.){return w;}
- return w+off*((1.45-l)/max(l,.05))*.9*gives*(1.-smoothstep(.45*far,.9*far,t))*smoothstep(-2.,-.6,t);
+ return w+off*((1.45-l)/max(l,.05))*.9*(1.-smoothstep(.45*far,.9*far,t))*smoothstep(-2.,-.6,t);
 }
 
+// A tree by the lens may have to open: its depth is not known before it is painted.
 @vertex fn propDepth(v:Vertex,inst:PropInst)->@invariant @builtin(position) vec4f{
- return frame.viewProj*vec4f(parted(propTransform(v,inst,false).xyz,inst.posKind.w,smoothstep(.25,.7,v.n.w)),1.);
+ if(isWood(inst.posKind.w)&&distance(inst.posKind.xz,frame.eye.xz)<12.){return vec4f(0.,0.,2.,1.);}
+ return frame.viewProj*vec4f(propTransform(v,inst,false).xyz,1.);
 }
 
 @vertex fn propSolid(v:Vertex,inst:PropInst)->PropVertex{
  let tr=propTransform(v,inst,false);
- let w=parted(tr.xyz,inst.posKind.w,smoothstep(.25,.7,v.n.w));
+ let w=tr.xyz;
  let kind=inst.posKind.w;
  let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+1.+saturate(inst.rotEnv.z),kind>RING);
  return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,select(kind,0.,kind==BLOCK&&inst.rotEnv.w==1.),vec2f(inst.scaleSeed.w,f32(v.p.w)));
@@ -380,7 +380,7 @@ fn parted(w:vec3f,kind:f32,gives:f32)->vec3f{
 
 @vertex fn propLeaf(v:Vertex,inst:PropInst)->PropVertex{
  let tr=propTransform(v,inst,true);
- let w=parted(tr.xyz,inst.posKind.w,1.);
+ let w=parted(tr.xyz);
  return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,inst.rotEnv.z,inst.posKind.w,vec2f(inst.scaleSeed.w,f32(v.p.w)));
 }
 
@@ -398,7 +398,15 @@ fn parted(w:vec3f,kind:f32,gives:f32)->vec3f{
 // travelling leaves, cloth, heroes or water can ever catch the reclaim fire.
 // What the kit's masks ask for that is no plain material.
 const SHINGLE=20.;const PLASTER=21.;const WINDOW=22.;const BRAZIER=23.;const RUNE=24.;const FIRE=25.;const CORE=26.;
+fn isWood(kind:f32)->bool{return kind>=OAK&&kind<=BIRCH;}
+// Wood between the lens and the fight is torn open along the strokes of a dry brush.
+fn opens(w:vec3f)->bool{
+ let way=max(between(w),1.-smoothstep(.5,1.3,distance(w,frame.eye)));
+ let q=vec2f(w.x+.51*w.z,w.y-.36*w.x-.63*w.z);
+ return way>.01&&.7*noise4(q*vec2f(2.1,5.3)).r+.3*noise4(q*11.).g<1.25*way-.12;
+}
 @fragment fn propPaint(i:PropVertex)->Sheet{
+ if(isWood(i.kind)&&opens(i.w)){discard;}
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
  if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=MOSSY||tag==RUNE)){
