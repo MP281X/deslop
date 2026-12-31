@@ -237,6 +237,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						Effect.gen(function* () {
 							const note = Option.getOrUndefined(yield* writes.findNote(id))
 							if (Predicate.isUndefined(note)) return Option.none()
+							if (Option.isNone(note.document)) {
+								yield* writes.forgetTargets({id, own: captureKey(note.text), target: identity})
+							}
 							const holder = Option.getOrUndefined(yield* writes.findNamed(identity))
 							if (Predicate.isUndefined(holder) || note.standsAlone || Option.isSome(note.document)) {
 								yield* writes.nameNote({identity, noteId: id})

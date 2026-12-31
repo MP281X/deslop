@@ -42,6 +42,8 @@ const TIKTOK = 'https://www.tiktok.com/@lena/video/7311'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const THIRD = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03')
+const FOURTH = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c04')
+const FIFTH = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c05')
 
 class Directory extends Context.Service<Directory, string>()('@deslop/stash/notes/server.test/Directory') {}
 
@@ -808,16 +810,35 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'opens two new notes of one post, joined by whichever was read first, at the address shared first',
+		'opens new notes of one post, joined to whichever was read first, at the address shared first',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			yield* notes.capture(Capture.make({id: FIRST, text: 'https://vm.tiktok.com/ZNaaa/'}))
 			yield* TestClock.adjust(Duration.millis(1))
 			yield* notes.capture(Capture.make({id: SECOND, text: 'https://vm.tiktok.com/ZNbbb/'}))
-			assert.isTrue(yield* notes.settle(SECOND, TIKTOK))
-			assert.isFalse(yield* notes.settle(FIRST, TIKTOK))
-			assert.deepStrictEqual(yield* found(''), [SECOND])
-			assert.deepStrictEqual((yield* notes.get(SECOND)).openUrl, Option.some('https://vm.tiktok.com/ZNaaa/'))
+			yield* TestClock.adjust(Duration.millis(1))
+			yield* notes.capture(Capture.make({id: THIRD, text: 'https://vm.tiktok.com/ZNccc/'}))
+			assert.isTrue(yield* notes.settle(THIRD, TIKTOK))
+			for (const id of [FIRST, SECOND]) assert.isFalse(yield* notes.settle(id, TIKTOK))
+			assert.deepStrictEqual(yield* found(''), [THIRD])
+			assert.deepStrictEqual((yield* notes.get(THIRD)).openUrl, Option.some('https://vm.tiktok.com/ZNaaa/'))
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'does not take what a short link led to before for the post it leads to now',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/two'}))
+			yield* notes.capture(Capture.make({id: SECOND, text: 'https://bit.ly/a'}))
+			assert.isTrue(yield* notes.settle(SECOND, 'https://example.com/one'))
+			assert.isTrue(yield* notes.settle(SECOND, 'https://example.com/three'))
+			assert.deepStrictEqual(yield* notes.named('https://example.com/one'), Option.none())
+			assert.isFalse(yield* notes.settle(SECOND, 'https://example.com/two'))
+			assert.deepStrictEqual(yield* notes.named('https://example.com/three'), Option.none())
+			assert.deepStrictEqual(Option.map(yield* notes.named('https://bit.ly/a'), Struct.get('id')), Option.some(FIRST))
 		})
 	)
 )
@@ -854,20 +875,29 @@ it.layer(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.laye
 			const short = 'https://vm.tiktok.com/ZNaaa/'
 			const post = {document: `> ZNaaa\n\n# Lena on TikTok\n\nLena · Co · ${TIKTOK}\n\nWords`, text: short, url: short}
 			yield* sql`INSERT INTO notes ${sql.insert({...old, ...post, id: FIRST, identity: `link:${short}`})}`
+			// One whose address already is the post its link led to.
+			const led = {text: 'https://vm.tiktok.com/ZNddd/', url: 'https://www.tiktok.com/@lena/video/7312'}
+			yield* sql`INSERT INTO notes ${sql.insert({...old, ...led, id: FIFTH, identity: 'link:led'})}`
 			// The same post saved again before Stash could tell.
 			yield* sql`INSERT INTO notes ${sql.insert({...old, id: SECOND, identity: 'link:old', text: `${TIKTOK}?_r=1`, url: TIKTOK})}`
 			yield* sql`INSERT INTO notes ${sql.insert({...old, ...words})}`
+			// Its address lost the dot that ended its query.
+			const search = {text: 'https://example.org/?q=a.', url: 'https://example.org/?q=a'}
+			yield* sql`INSERT INTO notes ${sql.insert({...old, ...search, id: FOURTH, identity: 'link:search'})}`
 			yield* migrations['0039_identities']
 			assert.deepStrictEqual(
 				yield* sql`SELECT identity, noteId FROM note_identities ORDER BY identity, noteId`.values,
 				[
+					['link:example.org?q=a.', FOURTH],
 					['link:vm.tiktok.com/ZNaaa', FIRST],
+					['link:vm.tiktok.com/ZNddd', FIFTH],
 					['post:tiktok.com:7311', FIRST],
 					['post:tiktok.com:7311', SECOND],
+					['post:tiktok.com:7312', FIFTH],
 					['text:Plain words', THIRD]
 				]
 			)
-			assert.lengthOf(yield* sql`SELECT id FROM notes WHERE standsAlone`, 3)
+			assert.lengthOf(yield* sql`SELECT id FROM notes WHERE standsAlone`, 5)
 		})
 	)
 )

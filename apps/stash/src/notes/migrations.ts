@@ -3,7 +3,7 @@ import {Effect, Option, Schema, String, pipe} from 'effect'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {NoteId} from './contract.ts'
-import {captureKey, isShortLink, targetKey} from './shared.ts'
+import {captureKey, captureUrl, isShortLink, targetKey} from './shared.ts'
 
 // The wide tags every note is filed under, in the order the wall's bar shows them.
 const WIDE = [
@@ -166,8 +166,9 @@ export const migrations = {
 				// Words and photos keep the key they have.
 				onNone: () => Option.toArray(note.identity),
 				onSome: url => [
-					captureKey(url),
 					captureKey(note.text),
+					// The post its link led to, on some, and on others its link without the dot that ended its query, which is another page.
+					...(captureUrl(note.text) === `${url}.` ? [] : [captureKey(url)]),
 					// The post its short link led to stands under the title.
 					...pipe(
 						note.document,

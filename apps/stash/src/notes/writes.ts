@@ -57,6 +57,13 @@ export const noteWrites = Effect.fnUntraced(function* (
 		Request: NoteIdentity.insert,
 		execute: row => sql`INSERT OR IGNORE INTO ${sql(NoteIdentity.table)} ${sql.insert(row)}`
 	})
+	// A short link can be pointed elsewhere between two tries. A note not read yet then lets go of all but its own link's name.
+	const forgetTargets = SqlSchema.void({
+		Request: Schema.Struct({id: NoteId, own: Schema.String, target: Schema.String}),
+		execute: name => sql`DELETE FROM ${sql(NoteIdentity.table)}
+			WHERE noteId = ${name.id} AND identity != ${name.own}
+				AND NOT EXISTS (SELECT 1 FROM ${sql(NoteIdentity.table)} WHERE noteId = ${name.id} AND identity = ${name.target})`
+	})
 	// The note a used capture id leads to: its own that was deleted, or one it repeated, which may be deleted since.
 	const retired = SqlSchema.findOneOption({
 		Request: NoteId,
@@ -188,6 +195,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 		),
 		findNamed,
 		findNote,
+		forgetTargets,
 		// The first pictures of a note being read for the first time.
 		illustrate: (note: Note, staged: Option.Option<Staged>) =>
 			pictures.replace(note, staged).pipe(sql.withTransaction, Reactivity.mutation(CHANGED), asNotesError),
@@ -204,9 +212,10 @@ export const noteWrites = Effect.fnUntraced(function* (
 		// A note that turned out to be another one: whatever led to it leads there, a late resend of its capture too.
 		join: Effect.fnUntraced(function* (note: Note, into: Note) {
 			yield* share(into, note)
-			// It opens at the address shared first.
-			yield* sql`UPDATE notes SET openUrl = earlier.openUrl FROM notes earlier
-				WHERE notes.id = ${into.id} AND earlier.id = ${note.id} AND earlier.createdAt < notes.createdAt`
+			// It opens at the address shared first, and stands where that share did.
+			yield* sql`UPDATE notes SET createdAt = earlier.createdAt, openUrl = earlier.openUrl FROM notes earlier
+				WHERE notes.id = ${into.id} AND earlier.id = ${note.id}
+					AND (earlier.createdAt, earlier.rowid) < (notes.createdAt, notes.rowid)`
 			// A name both have goes with the note.
 			yield* sql`UPDATE OR IGNORE ${sql(NoteIdentity.table)} SET noteId = ${into.id} WHERE noteId = ${note.id}`
 			yield* sql`UPDATE ${sql(RetiredNote.table)} SET mergedInto = ${into.id} WHERE mergedInto = ${note.id}`
