@@ -133,7 +133,8 @@ export class Comings {
 			})
 		)
 		const act: Act = one.body.act
-		const left = act.def.touch > 0 ? (act.def.touch - act.t) / larger(0.1, act.rate) : what.most
+		const touch = warns ? act.contact : act.def.touch
+		const left = touch > 0 ? (touch - act.t) / larger(0.1, act.rate) : what.most
 		const long = larger(0.25, smaller(what.most, left))
 		// A warning waits out a longer windup, so that it ends as the blow arrives.
 		const starts = out.audio.currentTime + (warns ? larger(0, left - long) : 0)

@@ -158,6 +158,10 @@ export class Many {
 		return this.fighting(friend) && Option.exists(this.fighter(friend), one => this.isWithin(foe, one))
 	}
 
+	arena(slot: number) {
+		return this.ground(slot)?.arena ?? Option.none()
+	}
+
 	ground(slot: number) {
 		return encounterAt(this.land, this.grounds[slot] ?? -1)
 	}
@@ -472,7 +476,7 @@ export class Many {
 
 	private end() {
 		for (const seat of this.present) {
-			if (Array.isReadonlyArrayNonEmpty(seat.fighter.contact.close)) seat.fighter.blade.free()
+			if (!seat.fighter.carved && Array.isReadonlyArrayNonEmpty(seat.fighter.contact.close)) seat.fighter.blade.free()
 		}
 		for (const seat of this.present) seat.fighter.warn()
 		for (const seat of this.present) seat.fighter.comeDown()

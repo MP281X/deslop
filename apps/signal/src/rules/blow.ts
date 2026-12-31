@@ -5,6 +5,7 @@ import type {Act} from './act.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import {SENTINEL} from './keeper-rig.ts'
 import {clamp, larger, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Nearest, Vec} from './vector.ts'
@@ -66,7 +67,9 @@ export class Blow {
 
 	// Behind his door nothing reaches him until he has swung it past somebody.
 	private get shut() {
-		return this.on.rig.build.weapon.gate && !this.on.open && !this.on.dead
+		const iron =
+			this.on.kind.build === SENTINEL && this.on.act.early && this.by.act.cuts && this.by.act.name !== 'fallcut'
+		return (this.on.rig.build.weapon.gate || iron) && !this.on.open && !this.on.dead
 	}
 
 	private knock(met: Met) {
@@ -93,13 +96,21 @@ export class Blow {
 		const strikes = this.on.act.def.power > 0 && this.on.act.t > 0.25 && !spent
 		const drawn = this.on.rig.build.weapon.claw && this.on.drawn.bare
 		const cuts = drawn && act.name !== 'cut2' && act.name !== 'cut3'
-		const bears = light && !this.on.open && !drawn && (this.on.steel > 0 || this.on.worn || strikes)
+		const bears = light && !this.on.open && !drawn && (this.on.steel > 0 || this.on.worn || strikes || this.on.carved)
+		const force =
+			this.on.kind.build === SENTINEL &&
+			act.name === 'fallcut' &&
+			act.launch > 1.3 &&
+			this.on.open &&
+			(this.on.act.name === 'weight' || this.on.act.name === 'rip')
+				? 4
+				: 1 + 0.5 * act.level
 		return {
 			bears,
 			cuts,
 			drawn,
 			full: act.level > 0.97 && this.on.steel <= 0,
-			harm: act.def.harm * (1 + 0.5 * act.level) * (bears ? this.on.feel.stagger.borne : 1),
+			harm: act.def.harm * force * (bears ? this.on.feel.stagger.borne : 1),
 			kneels: this.on.act.knelt,
 			light,
 			loss: act.def.wear * (1 + 0.6 * act.level) + (cuts ? this.on.feel.stagger.cut : 0),
@@ -221,7 +232,7 @@ export class Blow {
 		} else if (hurt.hard) {
 			this.on.posture += hurt.open ? 0 : hurt.wear
 			this.on.rest = 1
-			this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
+			if (!this.on.carved) this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
 		} else {
 			const limp = Option.liftPredicate('limp', () => hurt.cuts)
 			const down = hurt.full || hurt.open ? Option.some('fall') : limp

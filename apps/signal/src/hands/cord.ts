@@ -69,10 +69,11 @@ export class Cord {
 				this.live = 1
 			}
 			this.age += dt
-			const at = Option.match(prey, {onNone: () => body.hook.at, onSome: one => one.at})
+			const held = body.hook.fixed ? Option.none<Held>() : prey
+			const at = Option.match(held, {onNone: () => body.hook.at, onSome: one => one.at})
 			this.end.difference(this.hand, at)
 			const far = this.end.length()
-			const deep = Option.match(prey, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
+			const deep = Option.match(held, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
 			this.end.scale(deep / larger(far, 1e-6)).add(at)
 			this.end.between(this.hand, this.end, larger(ease(this.age / body.feel.hook.out), 0.2))
 			if (this.age < body.feel.hook.out) return

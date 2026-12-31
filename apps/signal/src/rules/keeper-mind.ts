@@ -1,12 +1,14 @@
 // The arm is planted before a turn; the animal changes angle between blows, never in the air.
-import {Number} from 'effect'
+import {Array, Number, Option, Predicate} from 'effect'
 
-import {exactCos, exactSin} from './exact.ts'
+import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {keeperContact, keeperStep} from './keeper-strikes.ts'
-import {smaller, wrap} from './math.ts'
+import type {SpawnPoint} from './land.ts'
+import {clamp, wrap} from './math.ts'
 import {DT, Mind} from './mind.ts'
 import type {Order, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
+import {Vec} from './vector.ts'
 
 type Pattern = readonly [string, ...string[]]
 type KeeperWays = Ways & {
@@ -20,6 +22,11 @@ type KeeperWays = Ways & {
 
 export class KeeperMind extends Mind<KeeperWays> {
 	private beat = 0
+	private stride = 0
+	private readonly rim = new Vec()
+	private readonly rock = new Vec()
+	private readonly ray = new Vec()
+	private seenFor = 0
 	private split = false
 
 	protected carryOut(order: Order) {
@@ -28,6 +35,9 @@ export class KeeperMind extends Mind<KeeperWays> {
 
 	private attack(move: string) {
 		this.beat = Number.increment(this.beat)
+		this.stride = 0
+		this.seenFor = 0
+		this.side *= -1
 		this.me.strike(move)
 		this.me.faceTo(this.me.toward)
 		this.me.act.reaches(keeperStep(this.me.act.def, this.me.range))
@@ -39,7 +49,15 @@ export class KeeperMind extends Mind<KeeperWays> {
 
 	protected override think() {
 		this.me.want.put(0, 0, 0)
-		if (this.me.foe.dead || this.me.act.on) return
+		if (this.me.foe.dead) return
+		const act = this.me.act
+		if (act.on) {
+			if (act.def.power > 0 && act.t < act.def.track && act.name !== 'breakwater' && act.name !== 'close') {
+				this.me.faceTo(this.me.toward)
+				if (act.t < act.def.lunge.from) this.me.act.reaches(keeperStep(act.def, this.me.range))
+			}
+			return
+		}
 		this.engage(this.me.range, this.me.toward)
 	}
 
@@ -54,26 +72,88 @@ export class KeeperMind extends Mind<KeeperWays> {
 		const pattern = this.split ? this.ways.second : this.ways.first
 		const next = pattern[this.beat % pattern.length] ?? pattern[0]
 		const far = this.ways.reach[next] ?? 3
-		const clear = this.me.clear(1)
+		if (next === 'crossing' && this.roundFin()) return
+		const clear = this.visible()
+		this.seenFor = clear ? this.seenFor + DT : 0
 		if (
-			clear &&
+			this.seenFor > 0.15 &&
 			range <= far &&
 			this.t >= this.wait &&
+			exactHypot(this.me.velocity.x, this.me.velocity.z) < 1.9 &&
 			Math.abs(wrap(to - this.me.yaw)) < 0.15 &&
 			this.mayStrike(1.5)
 		) {
 			this.attack(next)
 			return
 		}
-		const pace = clear ? smaller(this.ways.pace, (range - far + 0.38) * 3) : this.ways.pace
-		const aside = this.t < this.wait ? this.ways.hunt * this.side : 0
+		const pace = clear ? clamp((range - far + 0.38) * 3, 0, this.ways.pace) : this.ways.pace
+		const aside = this.t < this.wait * 0.72 ? this.ways.hunt * this.side : 0
 		const s = exactSin(to)
 		const c = exactCos(to)
 		this.me.want.put(s * pace + c * aside, 0, c * pace - s * aside)
 		this.detour.bend(this.me, DT)
 	}
 
+	// Both sides of the chest must clear the stone before the warning starts.
+	private visible() {
+		const hero = this.me.foe
+		if (!this.me.clear()) return false
+		const axis: number = this.me.toward
+		const chest: Vec = this.me.rig.chest.at
+		for (const sign of [-1, 1]) {
+			this.ray.put(chest.x + sign * 0.52 * exactCos(axis), chest.y, chest.z - sign * 0.52 * exactSin(axis))
+			if (
+				!this.me.contact.clear(hero.rig.chest.at, this.ray) ||
+				Option.exists(this.me.land.country, c => !c.map.clears(hero.rig.chest.at, this.ray, 0))
+			) {
+				return false
+			}
+		}
+		return true
+	}
+
+	// Stalk to the near edge, cross behind the fin, and emerge on its other side.
+	// Once started, these waypoints belong to this hunt even if the quarry moves.
+	private roundFin() {
+		if (this.stride === 0) {
+			const arena = Option.getOrUndefined(this.table.arena(this.me.slot))
+			if (Predicate.isUndefined(arena) || !Array.isReadonlyArrayNonEmpty(arena.fins)) return false
+			this.choose(arena.fins)
+		}
+		if (this.stride > 5 || this.t > 6.5) return false
+		const angle = (this.stride - 3) * Math.PI * 0.31
+		const sin = exactSin(angle)
+		const cos = exactCos(angle)
+		const dx = this.rock.x + cos * this.rim.x + sin * this.rim.z - this.me.place.x
+		const dz = this.rock.z + cos * this.rim.z - sin * this.rim.x - this.me.place.z
+		if (exactHypot(dx, dz) < 1.4) this.stride = Number.increment(this.stride)
+		this.me.faceTo(exactAtan2(dx, dz))
+		this.me.want
+			.put(dx, 0, dz)
+			.unit()
+			.scale(this.ways.pace * 1.35)
+		this.detour.bend(this.me, DT)
+		return true
+	}
+
+	private choose(fins: Array.NonEmptyReadonlyArray<SpawnPoint>) {
+		const from = this.me.place
+		function distance(point: SpawnPoint) {
+			return exactHypot(point.x - from.x, point.z - from.z)
+		}
+		const fin = Array.reduce(fins, fins[0], (a, b) => (distance(a) < distance(b) ? a : b))
+		this.rock.put(fin.x, fin.y, fin.z)
+		this.rim.difference(this.rock, this.me.foe.place)
+		this.rim.y = 0
+		this.rim.unit().scale(3.55)
+		this.stride = 1
+	}
+
 	override keep(tape: Tape) {
+		tape.vec(this.rock)
+		tape.vec(this.rim)
+		this.stride = tape.num(this.stride)
+		this.seenFor = tape.num(this.seenFor)
 		super.keep(tape)
 		this.beat = tape.num(this.beat)
 		this.split = tape.flag({on: this.split})

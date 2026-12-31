@@ -2,6 +2,7 @@
 import {Array, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Approach} from './approach.ts'
+import type {Arena} from './encounter.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -139,6 +140,7 @@ export type Third = {readonly chance: number; readonly steel: number}
 export const Manner = Schema.Literals(['still', 'guard', 'fight'])
 
 export type Table = {
+	readonly arena: (slot: number) => Option.Option<Arena>
 	readonly chronicle: Chronicle
 	readonly hunting: (foe: number, friend: number) => boolean
 	readonly manner: typeof Manner.Type

@@ -113,6 +113,8 @@ export class Act {
 	held = 0
 	readonly hit = new Hit()
 	let = false
+	// The height at which an aerial cut began, before the edge descends.
+	launch = 0
 	level = 0
 	// Whom it has struck, a bit for each: nobody twice.
 	private readonly met = new Slots()
@@ -330,6 +332,7 @@ export class Act {
 		this.hurled = tape.flag({on: this.hurled})
 		this.hit.keep(tape)
 		this.let = tape.flag({on: this.let})
+		this.launch = tape.num(this.launch)
 		this.level = tape.num(this.level)
 		this.met.keep(tape)
 		this.rate = tape.num(this.rate)

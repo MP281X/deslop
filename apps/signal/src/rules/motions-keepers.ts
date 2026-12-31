@@ -98,7 +98,7 @@ const sluice = strike(
 const weight = strike(
 	'weight',
 	BRACE,
-	{active: 0.125, harm: 40, opening: 1.1, step: [0.61, 0.91, 1.4], touch: 0.825, warn: 'red'},
+	{active: 0.125, harm: 40, opening: 1.3, step: [0.61, 0.91, 1.4], touch: 0.825, warn: 'red'},
 	{chest: [-22, -12, 0], grip: [-1.6, 3.8, 1.84], palm: [1.55, 3.6, 0.87], t: 0.38},
 	{
 		blade: [0, -15, 0],
@@ -110,7 +110,7 @@ const weight = strike(
 	},
 	{chest: [16, 18, 4], grip: [-0.08, 2.29, 2.46], palm: [1.71, 2.77, 1.71], place: [0, 1.73, 0.1], t: 0.825},
 	{...PLANT, t: 0.92},
-	{...PLANT, t: 1.74}
+	{...PLANT, t: 1.94}
 )
 const breakwater = strike(
 	'breakwater',
@@ -216,10 +216,10 @@ const CRUMBLE = {
 	keys: [
 		BRACE,
 		{chest: [-13, -15, 6], grip: [-1.6, 2.1, 1.05], t: 0.16},
-		{...PLANT, palm: [1.28, 0.36, 1.75], t: 0.45},
+		{...PLANT, chest: [23, 68, -12], palm: [1.28, 0.36, 1.75], t: 0.45},
 		{
 			blade: [-12, -39, 31],
-			chest: [23, 51, -17],
+			chest: [23, 66, -17],
 			grip: [-0.45, 0.39, 2.15],
 			hips: [0, 0, -12],
 			place: [0.18, 0.66, 0.25],

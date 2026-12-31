@@ -17,7 +17,7 @@ export type Sighting = {
 	readonly shows: (at: Vec, options: {readonly kept: boolean}) => boolean
 	readonly yaw: number
 }
-export type Aimed = {readonly at: Vec; readonly comes: boolean; readonly who: number}
+export type Aimed = {readonly at: Vec; readonly comes: boolean; readonly eye: boolean; readonly who: number}
 
 export class Aim {
 	private readonly other: (slot: number) => Option.Option<Fighter>
@@ -50,14 +50,15 @@ export class Aim {
 		const some = Array.flatMap(SLOTS, slot =>
 			Option.match(this.other(slot), {
 				onNone: () => [],
-				onSome: one => (one === this.me || one.ink >= 0.3 ? [] : [this.score(from, slot, one.rig.chest.at)])
+				onSome: one =>
+					one === this.me || one.ink >= 0.3 ? [] : [this.score(from, slot, one.hook.target, {eye: one.hook.eye})]
 			})
 		)
 		const local = Option.getOrUndefined(this.land.country)?.ringsNear(this.me.place.x, this.me.place.z) ?? []
 		const rings = Array.map(this.land.rings, (ring, nth) => this.score(from, RINGS + nth, ring.at))
 		return pipe(
 			[...some, ...rings, ...Array.map(local, entry => this.score(from, RINGS + entry.nth, entry.ring.at))],
-			Array.filter(one => one.off < (one.who < RINGS ? feel.hook.wide.one : feel.hook.wide.ring)),
+			Array.filter(one => one.off < (one.who < RINGS && !one.eye ? feel.hook.wide.one : feel.hook.wide.ring)),
 			Array.sortWith(one => one.off, Number.Order),
 			Array.findFirst(
 				one =>
@@ -65,13 +66,18 @@ export class Aim {
 					this.me.hook.reaches(one.who) &&
 					this.me.hook.passage.clear(from.eye, one.at)
 			),
-			Option.map(one => ({at: one.at, comes: this.me.hook.comes(one.who), who: one.who}) satisfies Aimed)
+			Option.map(one => ({at: one.at, comes: this.me.hook.comes(one.who), eye: one.eye, who: one.who}) satisfies Aimed)
 		)
 	}
 
-	private score(from: Sighting, who: number, at: Vec) {
+	private score(from: Sighting, who: number, at: Vec, options: {readonly eye?: boolean} = {}) {
 		const way = this.way.difference(at, from.eye)
 		const kept = who === this.was ? feel.hook.keep : 0
-		return {at, off: Math.acos(clamp(way.dot(this.look) / larger(way.length(), 1e-6), -1, 1)) - kept, who}
+		return {
+			at,
+			eye: options.eye ?? false,
+			off: Math.acos(clamp(way.dot(this.look) / larger(way.length(), 1e-6), -1, 1)) - kept,
+			who
+		}
 	}
 }

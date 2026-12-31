@@ -6,6 +6,8 @@ import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import {SENTINEL} from './keeper-rig.ts'
+import {atFront} from './keeper-strikes.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
 import {Cut, Way} from './solid.ts'
@@ -73,6 +75,14 @@ export class Swing {
 		const cuts = !falls && act.def.power > 0 && !act.loads && (!act.early || act.def.falls > 0) && this.me.alt >= 0
 		const least = act.def.iron && was > 0 ? 3 : FAST
 		this.me.fast = cuts ? clamp((speed - least) / 8) : 0
+		if (this.me.carved) {
+			if (act.name === 'breakwater' || act.name === 'close') {
+				this.me.fast = 0
+				this.front(act, others)
+				return
+			}
+			this.me.fast = cuts && act.t <= act.def.bite[1] ? 1 : 0
+		}
 		this.along.set(this.way)
 		if (this.gone > 1e-6) this.along.unit()
 		if (this.me.fast > 0) this.dodges(act, others)
@@ -80,6 +90,35 @@ export class Swing {
 		this.passes(act, others, was)
 		this.quake(act, speed)
 		if (falls) this.flop(act, others)
+	}
+
+	// This edge runs along the floor, not along either arm. A patch of ground
+	// stays dangerous for twelve ticks, but a body crossing twice is struck once.
+	private front(act: Act, others: readonly Fighter[]) {
+		if (!Number.between(act.t, {maximum: act.def.bite[1], minimum: act.def.touch})) return
+		if (!act.boom) {
+			act.quakes()
+			this.chronicle.say('slam', this.me, {along: UP, at: this.me.place, power: this.power})
+		}
+		Array.forEach(others, foe => {
+			if (foe.dead || !foe.firm || foe.awayFrom(act.def) || foe.alt > 0.35 || act.hasMet(foe.slot)) return
+			const dx = foe.place.x - this.me.place.x
+			const dz = foe.place.z - this.me.place.z
+			if (
+				!atFront(act.def, act.t, dx, dz, this.me.yaw) ||
+				!this.me.contact.clear(this.me.rig.belly.at, foe.rig.belly.at)
+			) {
+				return
+			}
+			const edge = new Vec(dx, 0, dz).unit()
+			if (act.name === 'close') edge.scale(-1)
+			this.blow.land(this.me, foe, {
+				edge,
+				part: 6,
+				share: 1,
+				where: new Vec(foe.place.x, foe.place.y + 0.18, foe.place.z)
+			})
+		})
 	}
 
 	private announce() {
@@ -189,7 +228,9 @@ export class Swing {
 		const at = this.probe === other.slot ? this.shift : NOWHERE
 		const x = this.me.place.x - other.place.x - at.x
 		const z = this.me.place.z - other.place.z - at.z
-		return !other.dead && other.firm && other.immune === 0 && exactHypot(x, z) < 4
+		return (
+			!other.dead && other.firm && other.immune === 0 && exactHypot(x, z) < (this.me.carved || other.carved ? 5 : 4)
+		)
 	}
 
 	private trace(foes: readonly Fighter[], share: number) {
@@ -213,7 +254,7 @@ export class Swing {
 			this.strike(share)
 			if (this.me.act !== act) return true
 			if (String.isEmpty(this.wall)) {
-				this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
+				if (!this.me.carved) this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
 				return true
 			}
 		}
@@ -236,7 +277,7 @@ export class Swing {
 		this.a.between(this.root, this.tip, this.end)
 		const event = this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power, share})
 		event.thing = this.wall
-		this.me.blade.halt(before, 'rebound')
+		if (!this.me.carved) this.me.blade.halt(before, 'rebound')
 		this.me.slow = larger(this.me.slow, power > 5 ? this.me.feel.stop.walls : this.me.feel.stop.knocks)
 		this.me.fast = 0
 	}
@@ -282,7 +323,9 @@ export class Swing {
 			this.b.add(this.shift)
 		}
 		// The hero's reaches a little further.
-		const thick = part.radius + (this.me.kind.foe ? EDGE : EDGE + 0.06)
+		const radius = this.me.kind.build === SENTINEL ? 0.32 : 0.21
+		const width = this.me.kind.foe ? EDGE : EDGE + 0.06
+		const thick = part.radius + (this.me.carved ? radius : width)
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick
 		if (gap >= 0 || this.near.along >= this.end) return
 		// A lunge can put even the hilt beyond a thin wall. The sweep starts at the hilt.

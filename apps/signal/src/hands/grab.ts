@@ -141,7 +141,7 @@ export class Grab {
 				end: 1,
 				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
 				half: 5.5,
-				ink: mark.comes ? Ink.Teal : Ink.Red,
+				ink: mark.comes || mark.eye ? Ink.Teal : Ink.Red,
 				rim: 1,
 				seed: 0,
 				start: 0,
@@ -177,7 +177,7 @@ export class Grab {
 		const clearance = smaller(134, scale * 0.42 + 36)
 		const top = head.y - scale * 0.31 - 32
 		const spot = {x: 0, y: at.y}
-		if (mark.who >= RINGS) {
+		if (mark.who >= RINGS || mark.eye) {
 			const offset = LONG / 2 + 3
 			const dx = at.x - lens.project(me.rig.chest.at, {absolute: true}).x
 			const beside =

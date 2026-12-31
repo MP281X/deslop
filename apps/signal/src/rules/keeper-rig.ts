@@ -182,7 +182,10 @@ export class KeeperRig {
 		if (this.walk > 0.45 && Math.floor(before * 2) !== Math.floor(f.feet.phase * 2)) {
 			f.tell('step', rig.legs[f.feet.phase < 0.5 ? 0 : 1].toe.at, 1)
 		}
-		if (act.def.power > 0 || f.dead) {
+		if (act.name === 'fall') {
+			f.kind.motions['die']?.keys.write(p, smaller(0.94, 0.2 + act.t * 2.2))
+			p.towards(f.kind.spent, smooth(act.t, act.def.dur * 0.68, act.def.dur))
+		} else if (act.def.power > 0 || f.dead) {
 			act.def.keys.write(p, act.t)
 		} else {
 			f.kind.carry.write(p, 0)
@@ -205,9 +208,11 @@ export class KeeperRig {
 		this.point(rig.pelvis, p.place.x, p.place.y, p.place.z)
 		this.turn(rig.pelvis, p.hips)
 		this.turn(rig.chest, p.chest)
+		if (rig.lies || f.ground.along > 0) f.ground.incline(dt, rig.pelvis.at, [rig.pelvis.turn, rig.chest.turn])
 		rig.belly.turn.blend(rig.pelvis.turn, rig.chest.turn, 0.5)
 		if (stone) this.sentinel()
 		else this.stalker()
+		if (rig.lies) this.rest(rig)
 		for (const arm of rig.arms) {
 			arm.shoulder.set(arm.upper.at)
 			arm.grip.set(arm.hand.at)
@@ -218,6 +223,27 @@ export class KeeperRig {
 		rig.weapon.turn.set(f.blade.turn)
 		f.blade.tipSpeed.difference(f.blade.tip, f.tipBefore).scale(1 / larger(dt, 0.001))
 		rig.solid()
+	}
+
+	// Let the lowest trunk capsule bear the weight. The lower limbs and
+	// knuckles fold against the same plane, including on an uphill fall.
+	private rest(rig: Rig) {
+		rig.solid()
+		const sink = smooth(this.body.act.t, 0.35, 0.81)
+		const low = {gap: Infinity}
+		for (const part of rig.core) {
+			low.gap = smaller(low.gap, smaller(rig.above(part.a), rig.above(part.b)) - part.radius)
+		}
+		const drop = smaller(0, low.gap) + larger(0, low.gap) * sink
+		for (const bone of rig.bones) {
+			bone.at.add(rig.normal, -drop)
+			bone.at.add(rig.normal, larger(0, 0.03 - rig.above(bone.at)))
+		}
+		for (const leg of rig.legs) {
+			for (const joint of [leg.thigh, leg.shin, leg.foot]) {
+				joint.at.add(rig.normal, larger(0, leg.solidThigh.radius - rig.above(joint.at)))
+			}
+		}
 	}
 
 	private sentinel() {

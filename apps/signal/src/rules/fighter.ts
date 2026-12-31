@@ -9,7 +9,7 @@ import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Handling} from './handling.ts'
 import {Hook} from './hook.ts'
-import {KeeperRig, SENTINEL, STALKER} from './keeper-rig.ts'
+import {KeeperRig} from './keeper-rig.ts'
 import type {Kind} from './kinds.ts'
 import type {Land} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
@@ -149,8 +149,7 @@ export class Fighter extends Body {
 		// cyclic fight and changes on every step, so an ended voice cannot remove its key.
 		Equal.byReferenceUnsafe(this)
 		this.chronicle = ring.chronicle
-		this.keeper =
-			this.kind.build === SENTINEL || this.kind.build === STALKER ? Option.some(new KeeperRig(this)) : Option.none()
+		this.keeper = this.carved ? Option.some(new KeeperRig(this)) : Option.none()
 		this.slot = ring.slot
 		this.hook = new Hook(this, ring.land, ring.other)
 		this.weight = this.kind.weight
@@ -249,6 +248,7 @@ export class Fighter extends Body {
 	// It is open to every blow.
 	get open() {
 		return (
+			(this.carved && this.act.def.power > 0 && this.act.t > this.act.def.bite[1]) ||
 			this.act.name === 'stagger' ||
 			this.act.name === 'broken' ||
 			this.act.name === 'limp' ||
@@ -345,7 +345,9 @@ export class Fighter extends Body {
 		this.course = name === 'heavy' || this.locked ? this.yaw : this.wish
 		const near = this.aim()
 		if (this.kind.foe) return
-		if (this.act.cuts && name !== 'fallcut') {
+		if (name === 'fallcut') {
+			this.act.launch = this.alt
+		} else if (this.act.cuts) {
 			this.act.reach = near ? clamp(this.range + this.closing * 0.12 - 1.45, 0.25, 1.1) : 0.6
 		}
 		const far = name === 'heavy' ? 0 : Math.abs(wrap(this.face - this.yaw))
@@ -691,6 +693,7 @@ export class Fighter extends Body {
 
 	// Which motion throws him over, and where in it he already is.
 	private deathStart(name: string, blow: Struck, was: Fighter['lay']) {
+		if (this.carved && this.act.name === 'fall') return {as: 'die', t: smaller(0.94, 0.2 + this.act.t * 2.2)}
 		// Match the back-fall keys while still descending, not just once flat.
 		if (this.act.name === 'fall' && this.act.t < 0.33) {
 			return {as: 'dieback', t: smaller(0.72, 0.2 + this.act.t * 2.2)}
