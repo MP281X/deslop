@@ -6,6 +6,7 @@ import {FIELD_RINGS, STEP_HEIGHT, gripOn} from './land.ts'
 import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
 import {LOW_BEND, RING_SEARCH, shoulderOf} from './passage.ts'
+import type {Stamp} from './mason.ts'
 import {buildings, courses} from './sites.ts'
 import type {Solid} from './solid.ts'
 import {Cut, makeBox, makePost} from './solid.ts'
@@ -31,6 +32,7 @@ type Field = {
 	readonly rings: readonly IronRing[]
 	readonly roads: ReturnType<Watershed['roads']['field']>
 	readonly site: ReturnType<Watershed['district']>
+	readonly stamps?: readonly Stamp[]
 	readonly walls: readonly Solid[]
 }
 function clear(land: Watershed, x: number, z: number, r: number) {
@@ -388,7 +390,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			? crossing(land, site.x + site.dx * 4, site.z + site.dz * 4, seed, Option.some(exactAtan2(site.dx, -site.dz)))
 			: []
 	const other =
-		!Array.isArrayNonEmpty(rim) && seed < 0.78
+		!Array.isArrayNonEmpty(rim) && seed < 0.78 && !land.reserved(x + 20, z + 20, 30)
 			? pipe(
 					Array.range(0, 21),
 					Array.findFirst(k => {
@@ -427,7 +429,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 		i,
 		j,
 		reserved: (u, v, r) =>
-			!freeOf(placed, u, v, r) || Option.exists(fight, f => exactHypot(f.at.x - u, f.at.z - v) < r + 3.2),
+			land.reserved(u, v, r + 0.6) || !freeOf(placed, u, v, r) || Option.exists(fight, f => exactHypot(f.at.x - u, f.at.z - v) < r + 3.2),
 		roads
 	})
 	forRange(0, 36, k => {
@@ -435,6 +437,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 		const v = z + 2.6 + Math.floor(k / 6) * 5.9 + pick(k + 170) * 4.5
 		if (
 			distanceToRoad(roads, u, v) < 3.6 ||
+			land.reserved(u, v, 2.4) ||
 			!freeOf(placed, u, v, 2.1) ||
 			!freeOf(cliffs, u, v, 1.4) ||
 			Option.exists(fight, f => (u - f.at.x) ** 2 + (v - f.at.z) ** 2 < 27)
@@ -445,8 +448,10 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			placed[placed.length] = item
 		})
 	})
-	const walls = [...Array.flatMap(placed, courses), ...Array.map(cliffs, Struct.get('solid'))]
+	const held = land.quarterAt(x + 1, z + 1)?.fields.get(fieldKey(i, j))
+	const walls = [...(held?.solids ?? []), ...Array.flatMap(placed, courses), ...Array.map(cliffs, Struct.get('solid'))]
 	return {
+		stamps: held?.stamps ?? [],
 		cliffs,
 		features: placed,
 		fight,

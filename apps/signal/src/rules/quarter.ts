@@ -1,0 +1,305 @@
+// Where a river steps down, people stayed: a fighting floor in the bowl under the fall, a ward climbing beside it and a
+// stone bridge over the lip. One survey per realm, read from the land alone.
+import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
+
+import {climateAt} from './climate.ts'
+import {exactHypot} from './exact.ts'
+import {STOREY} from './house.ts'
+import {Facing, Frame, Mason} from './mason.ts'
+import type {Stamp} from './mason.ts'
+import type {Solid} from './solid.ts'
+import {forRange, larger, lerp, smaller, smooth} from './math.ts'
+import {EATEN, HEAD, TREAD, streamAt} from './splitwater.ts'
+import {graded, rowAt, STREET, ward} from './ward.ts'
+import {FIELD, fieldKey, survey} from './watershed.ts'
+
+export const REALM = 480
+const MARGIN = 36
+const ROWS = 3
+const FIRST = 0.9
+// In the frame of the fall: v upstream from its foot, u towards the ward.
+const WARD = {length: 46, u: 25, v: -41}
+export const FLOOR_AT = {r: 16, u: 7, v: -25}
+const BRIDGE = {half: 8.4, v: 8}
+
+type Bank = 1 | -1
+export type Fall = {
+	readonly bank: Bank
+	readonly down: {readonly x: number; readonly z: number}
+	readonly grade: number
+	// How far across the frame the river leaves the bowl.
+	readonly leaves: number
+	readonly merit: number
+	readonly x: number
+	readonly z: number
+}
+
+export function slopeOf(x: number, z: number, seed: number) {
+	const east = survey(x + 2, z, seed)
+	const west = survey(x - 2, z, seed)
+	const south = survey(x, z + 2, seed)
+	const north = survey(x, z - 2, seed)
+	return {
+		ax: (east.axis - west.axis) / 4,
+		az: (south.axis - north.axis) / 4,
+		cx: (east.continent - west.continent) / 4,
+		cz: (south.continent - north.continent) / 4
+	}
+}
+
+// Walk downhill to where the middle of the river meets the line on which it steps.
+export function settle(x: number, z: number, seed: number) {
+	const at = {x, z}
+	const step = (Math.floor((survey(x, z, seed).continent - EATEN) / TREAD) + 0.5) * TREAD + EATEN
+	if (step < 0) return undefined
+	forRange(0, 7, () => {
+		const here = survey(at.x, at.z, seed)
+		const g = slopeOf(at.x, at.z, seed)
+		const d = g.ax * g.cz - g.az * g.cx
+		if (Math.abs(d) < 1e-3) return
+		const f = step - here.continent
+		const dx = (-here.axis * g.cz - f * g.az) / d
+		const dz = (g.ax * f + g.cx * here.axis) / d
+		const share = smaller(1, 12 / larger(1e-6, exactHypot(dx, dz)))
+		at.x += dx * share
+		at.z += dz * share
+	})
+	return Math.abs(survey(at.x, at.z, seed).axis) < 0.05 ? at : undefined
+}
+
+// Where the river runs, as metres across the frame, at one distance from the fall.
+function river(turned: Turned, v: number, seed: number) {
+	return Array.findFirst(Array.range(0, 24), k => {
+		const u = (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * 3
+		const a = survey(east(turned, u - 1.5, v), south(turned, u - 1.5, v), seed).axis
+		const b = survey(east(turned, u + 1.5, v), south(turned, u + 1.5, v), seed).axis
+		return a * b <= 0 ? Option.some(u - 1.5 + (3 * a) / (a - b || 1)) : Option.none()
+	})
+}
+
+function inside(turned: Turned, i: number, j: number) {
+	return Array.every([-30, WARD.u + WARD.length + 18], u =>
+		Array.every([-66, 22], v => {
+			const x = east(turned, u, v)
+			const z = south(turned, u, v)
+			return Math.floor(x / REALM) === i && Math.floor(z / REALM) === j && climateAt(x, z, turned.seed).split > 0.6
+		})
+	)
+}
+
+function banks(at: {readonly x: number; readonly z: number}, realm: {readonly i: number; readonly j: number}, seed: number) {
+	const g = slopeOf(at.x, at.z, seed)
+	const along = exactHypot(g.ax, g.az)
+	const grade = exactHypot(g.cx, g.cz)
+	const sign = g.az * g.cx - g.ax * g.cz > 0 ? -1 : 1
+	const down = {x: (g.az / along) * sign, z: (-g.ax / along) * sign}
+	const straight = -(down.x * g.cx + down.z * g.cz) / grade
+	if (straight < 0.7 || grade < 0.15) return []
+	return Array.getSomes(
+		Array.map([1, -1] as const, bank => {
+			const turned = frameOf({bank, down, x: at.x, z: at.z}, seed)
+			if (!inside(turned, realm.i, realm.j)) return Option.none()
+			const leaves = river(turned, -60, seed)
+			const above = river(turned, BRIDGE.v, seed)
+			if (Option.isNone(leaves) || Option.isNone(above) || Math.abs(above.value) > 4 || leaves.value > 20) return Option.none()
+			const dry = Array.every([WARD.u - 1, WARD.u + 22, WARD.u + WARD.length + 4], u =>
+				Array.every([WARD.v - 3, WARD.v + 22, 10], v => Math.abs(survey(east(turned, u, v), south(turned, u, v), seed).axis) > 7)
+			)
+			return dry
+				? Option.some<Fall>({bank, down, grade, leaves: leaves.value, merit: grade * straight, ...at})
+				: Option.none()
+		})
+	)
+}
+
+// The frame's own hand is fixed by which way is uphill; the bank only says which way u is counted.
+export function frameOf(fall: Pick<Fall, 'bank' | 'down' | 'x' | 'z'>, seed: number) {
+	return {bank: fall.bank, seed, frame: new Frame(fall, {x: -fall.down.x, z: -fall.down.z})}
+}
+type Turned = ReturnType<typeof frameOf>
+export function east(t: Turned, u: number, v: number) {
+	return t.frame.east(u * t.bank, v)
+}
+export function south(t: Turned, u: number, v: number) {
+	return t.frame.south(u * t.bank, v)
+}
+
+const byMerit = Order.mapInput(Number.Order, (fall: Fall) => -fall.merit)
+export function surveyFalls(i: number, j: number, seed: number) {
+	const room = REALM - 2 * MARGIN
+	const n = Math.floor(room / 24)
+	return pipe(
+		Array.range(0, n * n - 1),
+		Array.flatMap(k => {
+			const x = i * REALM + MARGIN + (k % n) * 24 + 12
+			const z = j * REALM + MARGIN + Math.floor(k / n) * 24 + 12
+			if (larger(Math.abs(x), Math.abs(z)) < 170) return []
+			if (climateAt(x, z, seed).split < 0.8 || Math.abs(survey(x, z, seed).axis) > 22) return []
+			const at = settle(x, z, seed)
+			if (Predicate.isUndefined(at) || larger(Math.abs(at.x - x), Math.abs(at.z - z)) > 24) return []
+			return banks(at, {i, j}, seed)
+		}),
+		Array.sort(byMerit)
+	)
+}
+
+export type Arena = {
+	readonly anchors: readonly {readonly u: number; readonly v: number}[]
+	readonly at: {readonly x: number; readonly y: number; readonly z: number}
+	readonly radius: number
+}
+
+export function quarter(i: number, j: number, seed: number) {
+	const fall = surveyFalls(i, j, seed)[0]
+	if (Predicate.isUndefined(fall)) return undefined
+	const turned = frameOf(fall, seed)
+	const here = survey(fall.x + fall.down.x * 12, fall.z + fall.down.z * 12, seed)
+	const low = streamAt(here.continent, fall.grade)
+	const base = low + FIRST
+	// The ward's own frame starts at its lower corner in the world's hand.
+	const corner = fall.bank === 1 ? WARD.u : WARD.u + WARD.length
+	const homes = ward({
+		at: {x: east(turned, corner, WARD.v), z: south(turned, corner, WARD.v)},
+		key: [i, j, seed + 5000],
+		length: WARD.length,
+		river: fall.bank === 1 ? 0 : 1,
+		rows: ROWS,
+		uphill: {x: -fall.down.x, z: -fall.down.z},
+		y: base
+	})
+	const works = new Mason(turned.frame, [i, j, seed + 6000])
+	const top = base + ROWS * STOREY
+	bridge(works, top)
+	const anchors = Array.map(
+		[
+			{u: 3.5, v: -10.2},
+			{u: 21, v: -19}
+		],
+		at => pillar(works, fall.bank, at, low)
+	)
+	return {
+		arena: {
+			anchors,
+			at: {x: east(turned, FLOOR_AT.u, FLOOR_AT.v), y: low + 0.4, z: south(turned, FLOOR_AT.u, FLOOR_AT.v)},
+			radius: 12
+		} satisfies Arena,
+		fall,
+		homes,
+		low,
+		top,
+		turned,
+		works
+	}
+}
+export type Quarter = NonNullable<ReturnType<typeof quarter>>
+
+function bridge(m: Mason, top: number) {
+	forRange(0, 2, k => {
+		const u0 = -BRIDGE.half + k * BRIDGE.half
+		m.put('span', {u: u0 + BRIDGE.half / 2, v: BRIDGE.v, y: top - 4.2}, Facing.Down, [BRIDGE.half, 4.2, 3.2])
+		// Only the crown of the arch and the deck stop a body; below it the way is open.
+		m.solid({u0, u1: u0 + BRIDGE.half, v0: BRIDGE.v - 1.6, v1: BRIDGE.v + 1.6, y0: top - 0.7, y1: top}, 'span')
+	})
+	for (const side of [-1, 1]) {
+		const v = BRIDGE.v + side * 1.45
+		forRange(0, 6, k =>
+			m.put('parapet', {u: -BRIDGE.half + (k + 0.5) * 2.8, v, y: top}, side < 0 ? Facing.Down : Facing.Up, [2.8, 0.8, 0.3])
+		)
+		m.solid({u0: -BRIDGE.half, u1: BRIDGE.half, v0: v - 0.15, v1: v + 0.15, y0: top, y1: top + 0.8}, 'parapet')
+	}
+	for (const u of [-BRIDGE.half, 0, BRIDGE.half]) {
+		m.put('pier', {u, v: BRIDGE.v, y: top - 5}, Facing.Down, [1.7, 4.2, 3.2])
+		m.solid({u0: u - 0.85, u1: u + 0.85, v0: BRIDGE.v - 1.6, v1: BRIDGE.v + 1.6, y0: top - 5, y1: top - 0.7}, 'pier')
+	}
+}
+
+// Stumps of the watercourse that once crossed the bowl.
+function pillar(m: Mason, bank: Bank, at: {readonly u: number; readonly v: number}, low: number) {
+	const u = at.u * bank
+	forRange(0, 2, k => m.put('pier', {u, v: at.v, y: low - 1.4 + k * 4.2}, Facing.Down, [2.2, 4.2, 3.2]))
+	m.solid({u0: u - 1.1, u1: u + 1.1, v0: at.v - 1.6, v1: at.v + 1.6, y0: low - 1.4, y1: low + 7}, 'pier')
+	return {u, v: at.v}
+}
+
+// What each field holds of it: every solid that reaches in, each drawn part once.
+export type Holding = {readonly solids: Solid[]; readonly stamps: Stamp[]}
+export function holdings(q: Quarter) {
+	const fields = new Map<number, Holding>()
+	function at(i: number, j: number) {
+		const key = fieldKey(i, j)
+		const known = fields.get(key)
+		if (known) return known
+		const fresh = {solids: Array.empty<Solid>(), stamps: Array.empty<Stamp>()}
+		fields.set(key, fresh)
+		return fresh
+	}
+	for (const m of [q.homes, q.works]) {
+		for (const solid of m.solids) {
+			forRange(Math.floor(solid.x0 / FIELD), Math.floor(solid.x1 / FIELD) + 1, i =>
+				forRange(Math.floor(solid.z0 / FIELD), Math.floor(solid.z1 / FIELD) + 1, j => {
+					const held = at(i, j).solids
+					held[held.length] = solid
+				})
+			)
+		}
+		for (const stamp of m.stamps) {
+			const held = at(Math.floor(stamp.at[0] / FIELD), Math.floor(stamp.at[2] / FIELD)).stamps
+			held[held.length] = stamp
+		}
+	}
+	return fields
+}
+
+type Ground = {bed: number; fall: number; grove: number; water: number}
+// Shape the land to the plan. Everything fades out before the realm ends.
+export function shape(q: Quarter, x: number, z: number, node: Ground, axis: number) {
+	const u = q.turned.frame.along(x, z) * q.fall.bank
+	const v = q.turned.frame.up(x, z)
+	if (Math.abs(u) > 95 || v < -80 || v > 45) return
+	bowl(q, u, v, node, axis)
+	node.bed = graded(q.homes, x, z, node.bed)
+	path(q, u, v, node)
+}
+
+function bowl(q: Quarter, u: number, v: number, node: Ground, axis: number) {
+	const window = smooth(v, -62, -40) * (1 - smooth(v, -4, 9)) * (1 - smooth(Math.abs(u), 26, 40))
+	if (window <= 0 || v > 3) return
+	const low = q.low
+	const floor = low + 0.4
+	// The river keeps to the far side of the floor.
+	const past = lerp(q.fall.leaves, -11, smooth(v, -58, -36))
+	const turn = past * (1 - smooth(v, -18, -6))
+	const middle = lerp(Math.abs(axis), Math.abs(u - turn), smooth(v, -60, -50))
+	const ford = smooth(v, -31, -27) * (1 - smooth(v, -22, -18))
+	const pool = 1 - smooth(exactHypot((u - 0) * 0.8, v + 6), 3.5, 8)
+	const depth = 0.7 - 0.5 * ford + 2.1 * pool
+	const reach = 3.6 + 3.4 * pool
+	const channel = low - depth + smooth(middle, reach * 0.5, reach + 1.2) * (depth + 0.4)
+	const disc = smooth(exactHypot(u - FLOOR_AT.u, v - FLOOR_AT.v), FLOOR_AT.r, FLOOR_AT.r + 7)
+	const ground = lerp(smaller(channel, floor), larger(channel, node.bed), disc)
+	const settled = v < -3 ? smooth(v, -4, -7) : 0
+	node.bed = lerp(node.bed, ground, window * (v < -7 ? 1 : settled))
+	if (v < -2) node.water = lerp(node.water, low, window)
+}
+
+// Dry shoulders for the bridge, level with the street that leads to it.
+function path(q: Quarter, u: number, v: number, node: Ground) {
+	const across = Math.abs(v - BRIDGE.v)
+	if (across > 7 || u < -22 || u > WARD.u + 2) return
+	const wet = 1 - smooth(Math.abs(u), 5.6, 7.4)
+	const lie = q.top - 0.05
+	const share = (1 - smooth(across, 2, 7)) * (1 - wet) * smooth(u, -22, -14)
+	node.bed = lerp(node.bed, lie, share)
+}
+
+export function covers(q: Quarter, x: number, z: number, margin: number) {
+	const u = q.turned.frame.along(x, z) * q.fall.bank
+	const v = q.turned.frame.up(x, z)
+	return (
+		(u > WARD.u - margin && u < WARD.u + WARD.length + margin && v > WARD.v - margin && v < WARD.v + rowAt(ROWS) + STREET + margin) ||
+		exactHypot(u - FLOOR_AT.u, v - FLOOR_AT.v) < FLOOR_AT.r + margin ||
+		(Math.abs(v - BRIDGE.v) < 3 + margin && u > -16 && u < WARD.u) ||
+		(Math.abs(u) < 9 + margin && v > -16 && v < 12)
+	)
+}
+export {HEAD}

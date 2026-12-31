@@ -6,6 +6,8 @@ import {exactHypot} from './exact.ts'
 import {climateAt} from './climate.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, ease, forRange, larger, lerp, smaller, smooth} from './math.ts'
+import {REALM, covers, holdings, quarter, shape} from './quarter.ts'
+import type {Quarter} from './quarter.ts'
 import {shelfAt, streamAt} from './splitwater.ts'
 import {Vec} from './vector.ts'
 
@@ -68,7 +70,7 @@ function gorge(i: number, j: number, seed: number) {
 			Array.findFirst(Array.range(0, 24), k => {
 				const u = i * REACH + 50 + (k % 5) * 5
 				const v = j * REACH + 50 + Math.floor(k / 5) * 5
-				if (larger(Math.abs(u), Math.abs(v)) < 110) return Option.none()
+				if (larger(Math.abs(u), Math.abs(v)) < 110 || climateAt(u, v, seed).split > 0) return Option.none()
 				const p = survey(u, v, seed)
 				if (p.continent < 25 || Math.abs(p.axis) > 6) return Option.none()
 				const gx = (survey(u + 2, v, seed).axis - survey(u - 2, v, seed).axis) * 0.25
@@ -229,7 +231,7 @@ export function fieldKey(i: number, j: number) {
 
 type Ground = (x: number, z: number) => {readonly bed: number; readonly water: number}
 const byMerit = Order.mapInput(Number.Order, (p: {readonly merit: number}) => -p.merit)
-function surveySite(i: number, j: number, seed: number, read: Ground) {
+function surveySite(i: number, j: number, seed: number, read: Ground, reserved: Watershed['reserved']) {
 	const roll = scatter(i, j, seed + 43)
 	return pipe(
 		Array.makeBy(16, k => {
@@ -252,7 +254,7 @@ function surveySite(i: number, j: number, seed: number, read: Ground) {
 		}),
 		Array.sort(byMerit),
 		Array.findFirst(p => {
-			if (larger(Math.abs(p.x), Math.abs(p.z)) < 70) return Option.none()
+			if (larger(Math.abs(p.x), Math.abs(p.z)) < 70 || reserved(p.x, p.z, 22)) return Option.none()
 			if (
 				!Array.every([-14, 0, 14], dx =>
 					Array.every([-14, 0, 14], dz => {
@@ -417,9 +419,24 @@ export class Watershed {
 		const key = ((i * 37 + j) % 512) + 512
 		const known = this.districts[key]
 		if (known?.i === i && known.j === j) return known.site
-		const site = surveySite(i, j, this.seed, (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)))
+		const site = surveySite(i, j, this.seed, (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)), (x, z, m) => this.reserved(x, z, m))
 		this.districts[key] = {i, j, site}
 		return site
+	}
+	private readonly realms = new Map<number, {readonly fields: ReturnType<typeof holdings>; readonly q: Quarter} | undefined>()
+	quarterAt(x: number, z: number) {
+		const i = Math.floor(x / REALM)
+		const j = Math.floor(z / REALM)
+		const key = fieldKey(i, j)
+		if (this.realms.has(key)) return this.realms.get(key)
+		const q = quarter(i, j, this.seed)
+		const fresh = q ? {fields: holdings(q), q} : undefined
+		this.realms.set(key, fresh)
+		return fresh
+	}
+	reserved(x: number, z: number, margin: number) {
+		const place = this.quarterAt(x, z)
+		return place ? covers(place.q, x, z, margin) : false
 	}
 	raw(i: number, j: number) {
 		return sample(i, j, this.seed, this.shore, this.gorgeAt(i * PITCH, j * PITCH))
@@ -460,7 +477,7 @@ export class Watershed {
 		const z = j * FIELD + 20
 		const site = this.district(Math.floor(i / 4), Math.floor(j / 4))
 		const at =
-			site?.key === fieldKey(i, j) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)
+			site?.key === fieldKey(i, j) || this.reserved(x, z, 12) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)
 				? Option.none<Waypoint>()
 				: Array.findFirst(Array.range(0, 20), k => {
 						const radius = k < 5 ? 4 : 10
@@ -529,7 +546,8 @@ export class Watershed {
 		const z = j * PITCH
 		// Grade the actual bed through the pass, leaving the plunge and
 		// Lagoon shore alone. Shallow stone fords, never elevated decks.
-		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0) {
+		const place = this.quarterAt(x, z)
+		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0 && !this.reserved(x, z, 5)) {
 			fresh.bed = this.gradeStation(x, z, fresh)
 			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
 			if (road.d < 25) {
@@ -542,6 +560,7 @@ export class Watershed {
 			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))
 		}
+		if (place) shape(place.q, x, z, fresh, survey(x, z, this.seed).axis)
 		this.samples[key] = fresh
 		return fresh
 	}

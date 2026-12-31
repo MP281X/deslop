@@ -185,6 +185,9 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 		])
 	}
 	for (const piece of field.cliffs) masonryOf(piece, 0)
+	for (const stamp of field.stamps ?? []) {
+		props.buckets.ruin.add([stamp.at[0], stamp.at[1] + stamp.size[1] / 2, stamp.at[2], 2, stamp.size[0] / 2, stamp.size[1] / 2, stamp.size[2] / 2, stamp.seed, stamp.turn[0], stamp.turn[1], 0, 0])
+	}
 	for (const item of field.features) {
 		if (Predicate.isNotUndefined(field.site) || item.solid.name === 'stele') masonryOf(item, 1)
 		addSolidInstance(props.buckets, item, country.map.read(item.solid.centre.x, item.solid.centre.z, 'snow'))

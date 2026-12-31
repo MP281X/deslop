@@ -6,7 +6,7 @@ import {noise} from './watershed.ts'
 // Land rises this much between two falls, and the river this much at each.
 export const TREAD = 27
 export const HEAD = 10.2
-const EATEN = 9
+export const EATEN = 9
 
 type Spot = {
 	readonly continent: number

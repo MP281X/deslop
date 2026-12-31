@@ -142,7 +142,7 @@ function elevation(country: Country, values: Float32Array, x: number, z: number,
 				east.bed - point.bed,
 				south.bed - point.bed,
 				country.map.node(i + step, j + step).bed - point.bed,
-				covered ? -1 : verge
+				covered || country.map.reserved(u, v, 0.6) ? -1 : verge
 			],
 			k * PLOT
 		)
