@@ -21,18 +21,18 @@ export class Pilot {
 	private readonly me: Fighter
 	private readonly foes: () => readonly Fighter[]
 
-	private attack: number = Word.None
-	private attackAt = 0
-	private attackFrom = 0
-	private defend: number = Word.None
-	private defendUntil = 0
-	private regrip = 0
-	private way = 0
+	attack: number = Word.None
+	attackAt = 0
+	attackFrom = 0
+	defend: number = Word.None
+	defendUntil = 0
+	regrip = 0
+	way = 0
 	// The thumb that parries is still down.
-	private up = false
+	up = false
 	charging = false
 	// Until when the next cut has to wait.
-	private cutAt = LONG_AGO
+	cutAt = LONG_AGO
 	// Only between input and movement in the same tick; the pending press itself is on tape.
 	private hauling = false
 
@@ -440,17 +440,8 @@ export class Pilot {
 	}
 
 	keep(tape: Tape) {
-		this.attack = tape.num(this.attack)
-		this.attackAt = tape.num(this.attackAt)
-		this.attackFrom = tape.num(this.attackFrom)
-		this.charging = tape.flag({on: this.charging})
-		this.cutAt = tape.num(this.cutAt)
-		this.defend = tape.num(this.defend)
-		this.defendUntil = tape.num(this.defendUntil)
-		this.regrip = tape.num(this.regrip)
+		tape.keep(this, 'attack', 'attackAt', 'attackFrom', 'charging', 'cutAt', 'defend', 'defendUntil', 'regrip')
 		this.me.holdingJump = tape.flag({on: this.me.holdingJump})
-		this.up = tape.flag({on: this.up})
-		this.way = tape.num(this.way)
-		this.input.keep(tape)
+		tape.keep(this, 'up', 'way', 'input')
 	}
 }

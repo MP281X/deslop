@@ -279,7 +279,7 @@ export class Watershed {
 		return site
 	}
 	raw(i: number, j: number) {
-		return this.biome.land.sample(i, j, this.seed, this.shore, this.gorge(i * PITCH, j * PITCH))
+		return this.biome.land.sample(i, j, this.seed, {falls: this.gorge(i * PITCH, j * PITCH), shore: this.shore})
 	}
 
 	// A staggered watch line: diagonally adjacent fields are 56.6 m

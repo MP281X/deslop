@@ -133,23 +133,20 @@ export class Commands {
 	// The last quarter of a second, only where something changed: a gap on one connection cannot swallow a cut.
 	packet(end: number) {
 		const writer = new Writer(LONGEST)
-		const before = {lock: 0, stick: -1}
 		writer.u8(KIND)
 		writer.u32(end)
 		const count = Number.min(WAIT, end)
-		for (const nth of Array.range(0, Number.decrement(count))) {
-			const asked = this.asked(Number.increment(end - count + nth))
+		const steps = Array.makeBy(count, nth => this.asked(Number.increment(end - count + nth)))
+		Array.forEach(steps, (asked, nth) => {
+			const before = steps[Number.decrement(nth)]
 			const lock = lockOfGesture(asked.gesture)
 			const asks = wordOfGesture(asked.gesture) !== Word.None
-			if (asks || asked.stick !== before.stick || lock !== before.lock) {
-				const whole = asks || lock >= WHOLE
-				writer.u8(nth + (whole ? WHOLE : lock) * 32)
-				writer.u16(asked.stick)
-				if (whole) writer.u32(asked.gesture)
-				before.lock = lock
-				before.stick = asked.stick
-			}
-		}
+			if (!asks && asked.stick === before?.stick && lock === lockOfGesture(before.gesture)) return
+			const whole = asks || lock >= WHOLE
+			writer.u8(nth + (whole ? WHOLE : lock) * 32)
+			writer.u16(asked.stick)
+			if (whole) writer.u32(asked.gesture)
+		})
 		return writer.bytes
 	}
 

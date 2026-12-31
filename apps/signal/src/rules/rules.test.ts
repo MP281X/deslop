@@ -616,14 +616,17 @@ describe('friends help each other up', () => {
 		const game = twoFriends()
 		fell(game, 0)
 		wait(game, AID.hold - 5)
-		assert.strictEqual(game.friends[0]?.held, AID.hold - 5)
+		function held() {
+			return game.friends[0]?.held ?? 0
+		}
+		assert.strictEqual(held(), AID.hold - 5)
 
 		const asked = makeInputs()
 		asked[1]?.ask(gestureOf(Word.Cut))
 		wait(game, 1, asked)
-		assert.strictEqual(game.friends[0]?.held, 0)
+		assert.strictEqual(held(), 0)
 		// Until his cut is over he does not help.
-		while ((game.friends[0]?.held ?? 0) === 0) wait(game, 1)
+		while (held() === 0) wait(game, 1)
 		wait(game, AID.hold - 2)
 		assert.isTrue(game.v[0]?.dead)
 

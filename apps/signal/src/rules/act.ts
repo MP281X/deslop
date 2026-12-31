@@ -38,8 +38,7 @@ export class Step {
 	}
 
 	keep(tape: Tape) {
-		this.done = tape.flag({on: this.done})
-		this.z = tape.num(this.z)
+		tape.keep(this, 'done', 'z')
 	}
 }
 
@@ -70,13 +69,7 @@ export class Plan {
 	}
 
 	keep(tape: Tape) {
-		this.on = tape.flag({on: this.on})
-		this.part = tape.num(this.part)
-		this.splays = tape.flag({on: this.splays})
-		this.strike = tape.num(this.strike)
-		this.x = tape.num(this.x)
-		this.yaw = tape.num(this.yaw)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'on', 'part', 'splays', 'strike', 'x', 'yaw', 'z')
 	}
 }
 
@@ -89,17 +82,13 @@ export class Hit {
 	z = 0
 
 	keep(tape: Tape) {
-		this.power = tape.num(this.power)
-		this.side = tape.num(this.side)
-		this.up = tape.num(this.up)
-		this.x = tape.num(this.x)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'power', 'side', 'up', 'x', 'z')
 	}
 }
 
 export class Act {
 	// Who got out of it in time, a bit for each: that leaves its owner open.
-	private readonly answered = new Slots()
+	readonly answered = new Slots()
 	boom = false
 	// When it arrives, for the sign before it.
 	contact: number
@@ -115,7 +104,7 @@ export class Act {
 	let = false
 	level = 0
 	// Whom it has struck, a bit for each: nobody twice.
-	private readonly met = new Slots()
+	readonly met = new Slots()
 	readonly name: string
 	readonly on: boolean
 	rate = 1
@@ -320,29 +309,10 @@ export class Act {
 	}
 
 	keep(tape: Tape) {
-		this.answered.keep(tape)
-		this.boom = tape.flag({on: this.boom})
-		this.contact = tape.num(this.contact)
-		this.dir = tape.num(this.dir)
-		this.first = tape.num(this.first)
-		this.halt = tape.flag({on: this.halt})
-		this.held = tape.num(this.held)
-		this.hurled = tape.flag({on: this.hurled})
-		this.hit.keep(tape)
-		this.let = tape.flag({on: this.let})
-		this.level = tape.num(this.level)
-		this.met.keep(tape)
-		this.rate = tape.num(this.rate)
-		this.reach = tape.num(this.reach)
-		this.ring = tape.num(this.ring)
-		this.sign = tape.flag({on: this.sign})
-		this.slipped = tape.flag({on: this.slipped})
+		tape.keep(this, 'answered', 'boom', 'contact', 'dir', 'first', 'halt', 'held', 'hurled', 'hit', 'let', 'level')
+		tape.keep(this, 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
 		// The same length for every move: whatever is kept after it has its place.
 		for (const nth of STEPS) (this.steps[nth] ?? NO_STEP).keep(tape)
-		this.struck = tape.flag({on: this.struck})
-		this.t = tape.num(this.t)
-		this.told = tape.flag({on: this.told})
-		this.wait = tape.flag({on: this.wait})
-		this.waited = tape.num(this.waited)
+		tape.keep(this, 'struck', 't', 'told', 'wait', 'waited')
 	}
 }
