@@ -3,13 +3,12 @@
 import {Effect, Fiber, MutableRef, Number, Option, pipe} from 'effect'
 
 import {synthesize, uploadLevels} from './brushwork.ts'
-import {createCast} from './cast.ts'
-import type {CastRenderer} from './cast.ts'
+import {Cast} from './cast.ts'
 import {ChipClock} from './chip-clock.ts'
 import type {Times} from './chip-clock.ts'
-import commonWgsl from './common.wgsl?raw'
 import {indexContacts} from './contacts.ts'
 import {openDevice} from './device.ts'
+import {FIGURE_PROGRAMS, buildFigurePrograms} from './figure-programs.ts'
 import {FRAME, lightHour, projectEye} from './frame.ts'
 import type {Frame} from './frame.ts'
 import {hourOf} from './hour.ts'
@@ -28,8 +27,6 @@ import type {Sky} from '#rules/weather.ts'
 import {timed} from '#stage/phases.ts'
 import {Step} from '#stage/steps.ts'
 
-// Programs of the figures the cover waits for.
-const FIGURE_PROGRAMS = 6
 const NO_BRUSH = new Float32Array(48)
 const NO_CAGE = new Float32Array(8)
 export type Zone = {
@@ -113,10 +110,10 @@ function layoutsOf(device: GPUDevice) {
 }
 
 export type EngineParts = {
-	readonly cast: CastRenderer
+	readonly cast: Cast
 	readonly context: GPUCanvasContext
 	readonly device: GPUDevice
-	readonly format: GPUTextureFormat
+	readonly glass: GlassPassInfo
 	readonly grain: GPUTexture
 	readonly layouts: ReturnType<typeof layoutsOf>
 	readonly meter: Meter
@@ -125,7 +122,7 @@ export type EngineParts = {
 
 export class Engine {
 	// Who is to be seen is written here before each picture.
-	readonly cast: CastRenderer
+	readonly cast: Cast
 	readonly device: GPUDevice
 	readonly frameBuffer: GPUBuffer
 	readonly frameLayout: GPUBindGroupLayout
@@ -159,7 +156,7 @@ export class Engine {
 		this.device = device
 		this.effects = options.effects
 		this.frameLayout = parts.layouts.frame
-		this.glass = {depthFormat: 'depth24plus', format: parts.format}
+		this.glass = parts.glass
 		this.meter = parts.meter
 		this.poolScale = options.mobile === true ? 0.25 : 0.32
 		this.shadowLayout = parts.layouts.shadow
@@ -299,9 +296,9 @@ export class Engine {
 
 	// Which soles and wet steps touch which patch of ground.
 	private tread(heels: readonly Float32Array[], time: number) {
-		const feet = this.cast.soles(this.frame.feet)
-		this.frame.footCount.set([feet])
-		indexContacts(this.masks, this.frame.feet, feet, heels, time)
+		const count = this.cast.soles(this.frame.feet)
+		this.frame.footCount.set([count])
+		indexContacts(this.masks, {count, feet: this.frame.feet}, heels, time)
 	}
 
 	private print(
@@ -345,23 +342,22 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	timed('device', asked)
 	const compiled = performance.now()
 	const ready = MutableRef.make(0)
-	const cast = yield* createCast({
-		common: commonWgsl,
-		depthFormat: 'depth24plus',
+	const glass = {depthFormat: 'depth24plus', format: opened.format} as const
+	const programs = yield* buildFigurePrograms({
 		device,
-		format: opened.format,
-		frameLayout: layouts.frame,
+		frame: layouts.frame,
+		glass,
 		onProgram() {
 			options.onProgram?.(MutableRef.incrementAndGet(ready) / FIGURE_PROGRAMS)
 		},
-		shadowDepthFormat: 'depth16unorm',
-		shadowLayout: layouts.shadow
+		shadow: layouts.shadow
 	})
 	options.onCompile?.('figures', FIGURE_PROGRAMS, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
 	return new Engine({
 		...opened,
-		cast,
+		cast: new Cast(device, programs),
+		glass,
 		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, width: 512}, noise),
 		layouts,
 		meter,

@@ -4,7 +4,7 @@ import {Array, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'ef
 import {Count, Held} from './meter.ts'
 import type {Meter} from './meter.ts'
 import type {Seed, TerrainWork} from './terrain-worker.ts'
-import {TILE_BYTES, VERTICES} from './terrain.ts'
+import {VERTICES} from './terrain.ts'
 import type {Baked, PlotRequest} from './terrain.ts'
 
 import {hire} from '#stretch/workers.ts'
@@ -15,9 +15,9 @@ export type Tile = {
 	readonly buffer: GPUBuffer
 	// Of each blade: fewer the farther the tile.
 	corners: number
+	// Roots of grass that can be seen from here.
 	count: number
 	distance: number
-	first: number
 	readonly mesh: Mesh
 	readonly plots: GPUBindGroup
 }
@@ -166,16 +166,15 @@ export class Pieces {
 	private lay(mesh: Mesh) {
 		const buffer = this.device.createBuffer({
 			label: Held.Terrain,
-			size: TILE_BYTES,
+			size: mesh.bytes.byteLength,
 			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX + GPUBufferUsage.INDEX + GPUBufferUsage.STORAGE
 		})
-		this.device.queue.writeBuffer(buffer, 0, mesh.bytes, 0, VERTICES + 4 * Math.ceil(mesh.waterCount / 2))
+		this.device.queue.writeBuffer(buffer, 0, mesh.bytes)
 		return {
 			buffer,
 			corners: 0,
 			count: 0,
 			distance: 0,
-			first: 0,
 			mesh,
 			plots: this.device.createBindGroup({
 				entries: [{binding: 0, resource: {buffer, size: VERTICES}}],

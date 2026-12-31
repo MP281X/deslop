@@ -24,7 +24,9 @@ export const ROOT = 4
 export const SIDE = CELLS * PITCH
 export const VERTICES = GRID * PLOT * 4
 export const TERRAIN_COUNT = CELLS * CELLS * 6
-export const TILE_BYTES = VERTICES + 2 * TERRAIN_COUNT
+// Behind its corners a tile keeps the triangles of its water, the roots of its grass and its far trees.
+export const ROOTS = VERTICES + 2 * TERRAIN_COUNT
+export const CROWNS = ROOTS + 4 * CELLS * CELLS
 
 export type PlotRequest = {readonly step: number; readonly x: number; readonly z: number}
 export function triangleOrder() {
@@ -74,16 +76,14 @@ function bears(values: Float32Array, at: number) {
 function crownAt(
 	values: Float32Array,
 	at: number,
-	i: number,
-	j: number,
-	one: {readonly seed: number; readonly spire: boolean}
+	one: {readonly i: number; readonly j: number; readonly seed: number; readonly spire: boolean}
 ) {
-	const size = scatter(j, i, 721)
+	const size = scatter(one.j, one.i, 721)
 	const height = (one.spire ? 5.3 : 2.7) * (0.68 + 0.86 * size)
 	return [
-		i * PITCH,
+		one.i * PITCH,
 		f32(values, at + AT.bed),
-		j * PITCH,
+		one.j * PITCH,
 		one.spire ? MATERIAL.needle : MATERIAL.leaf,
 		height * (one.spire ? 0.124 : 0.36),
 		height,
@@ -165,8 +165,8 @@ class Ground {
 	rise(values: Float32Array) {
 		// Give the sparse crowns the same sight lines as the solid trees.
 		const beside = besideArena(this.country.map, {
-			i: Math.floor(((this.x + 12 * this.step) * PITCH) / FIELD),
-			j: Math.floor(((this.z + 12 * this.step) * PITCH) / FIELD)
+			i: Math.floor(((this.x + (CELLS * this.step) / 2) * PITCH) / FIELD),
+			j: Math.floor(((this.z + (CELLS * this.step) / 2) * PITCH) / FIELD)
 		})
 		const growth: Biome['look']['growth'] = this.country.map.biome.look.growth
 		const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<readonly number[]>(), wet: false}
@@ -207,19 +207,30 @@ class Ground {
 			const seed = scatter(i, j, this.country.map.seed)
 			if (seed < growth.crown && rooted(k, i, j) && bears(values, k * PLOT)) {
 				if (Option.exists(beside, open => !open(u, v, 2.1))) return
-				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, i, j, {seed, spire: seed < growth.spire})
+				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, {i, j, seed, spire: seed < growth.spire})
 			}
 		})
 		return state
 	}
 }
 
+// Metres from which the blades of a root can be seen, by how sparse a lattice it still lies on.
+export const REACHES = [MEADOW, 114, 54] as const
+function reachOf(tile: PlotRequest, k: number) {
+	const a = tile.x + (k % 26) * tile.step
+	const b = tile.z + Math.floor(k / 26) * tile.step
+	if (a % 4 === 0 && b % 4 === 0) return MEADOW
+	return a % 2 === 0 && b % 2 === 0 ? 114 : 54
+}
+
 // A triangle stays dry only when every corner stays dry at both resolutions.
 export function bake(country: Country, indices: Uint16Array, request: PlotRequest, bounds: readonly Extent[]) {
 	if (request.step === 0) return {props: stageField(country, request.x, request.z, bounds)}
-	const bytes = new ArrayBuffer(TILE_BYTES)
-	const values = new Float32Array(bytes, 0, GRID * PLOT)
+	const values = new Float32Array(GRID * PLOT)
 	const surface = new Ground(country, request.x, request.z, request.step).rise(values)
+	const crowns = Array.flatten(surface.crowns)
+	const bytes = new ArrayBuffer(CROWNS + 4 * crowns.length)
+	new Float32Array(bytes, 0, values.length).set(values)
 	const water = new Uint16Array(bytes, VERTICES)
 	function wet(k: number) {
 		const at = (indices[k] ?? 0) * PLOT
@@ -240,35 +251,25 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 		})
 	}
 
-	// Compact only invariant exclusions here. Distance and clip tests run at the current eye.
-	const roots = new Float32Array(CELLS * CELLS * 5)
-	const grass = {n: 0}
-	forRange(0, GRID - 26, k => {
-		const i = k * PLOT
-		if (
-			k % 26 === 25 ||
-			f32(values, i + AT.verge) < Math.fround(-0.46) ||
-			f32(values, i + AT.snow) >= Math.fround(0.42)
-		) {
-			return
-		}
-		const a = request.x + (k % 26) * request.step
-		const b = request.z + Math.floor(k / 26) * request.step
-		const mid = a % 2 === 0 && b % 2 === 0 ? 114 : 54
-		const reach = a % 4 === 0 && b % 4 === 0 ? MEADOW : mid
-		const j: number = grass.n
-		roots[j] = f32(values, i)
-		roots[Number.increment(j)] = f32(values, i + AT.bed)
-		roots[j + 2] = f32(values, i + 2)
-		roots[j + 3] = k
-		roots[j + 4] = reach
-		grass.n += 5
-	})
+	// Those seen from farthest come first, so that a far tile draws only the first of them.
+	const roots = Array.map(REACHES, reach =>
+		Array.filter(Array.range(0, GRID - 27), k => {
+			const i = k * PLOT
+			return (
+				inside(k) &&
+				f32(values, i + AT.verge) >= Math.fround(-0.46) &&
+				f32(values, i + AT.snow) < Math.fround(0.42) &&
+				reachOf(request, k) === reach
+			)
+		})
+	)
+	new Uint32Array(bytes, ROOTS, CELLS * CELLS).set(Array.flatten(roots))
+	new Float32Array(bytes, CROWNS).set(crowns)
 	return {
 		bytes,
-		crowns: Float32Array.from(Array.flatten(surface.crowns)),
+		crowns: surface.crowns.length,
 		foam: Array.flatten(surface.foam),
-		roots: roots.subarray(0, grass.n),
+		roots: Array.map(roots, some => some.length),
 		waterCount: state.count
 	}
 }

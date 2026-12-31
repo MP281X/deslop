@@ -5,6 +5,7 @@ import {Bounds, MARGIN} from './bounds.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
 import {clamp, larger, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Lean, MOST, Steering} from './steering.ts'
@@ -25,7 +26,6 @@ const AROUND = Array.flatMap(TENTHS, d =>
 )
 
 type Spot = {readonly ahead: Flat; readonly d: number} & Flat
-type Flat = {readonly x: number; readonly z: number}
 
 // Which limbs a round of coming out looks at: ever more of them.
 function stageOf(nth: number) {
