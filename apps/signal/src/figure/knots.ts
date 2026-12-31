@@ -1,7 +1,9 @@
 // Points that remember where they were a picture ago, which is all their speed there is.
 import {Number} from 'effect'
 
-import {f32} from '#rules/math.ts'
+import type {Air} from './sheet.ts'
+
+import {clamp, f32, forRange} from '#rules/math.ts'
 import type {Quat} from '#rules/vector.ts'
 
 // Writes a unit quaternion's 3x3 rotation matrix (row-major) into a reusable 9-float buffer.
@@ -30,67 +32,66 @@ export function writeRotation(turn: Quat, out: Float32Array) {
 export class Knots {
 	readonly points: Float32Array<ArrayBuffer>
 	protected readonly old: Float32Array<ArrayBuffer>
+	protected readonly count: number
+	private last = 0
 
 	constructor(count: number) {
+		this.count = count
 		this.points = new Float32Array(count * 3)
 		this.old = new Float32Array(count * 3)
 	}
 
 	// Everything a body that is somewhere else at once takes along.
 	carry(x: number, y: number, z: number) {
-		const loop = {j: 0}
-		while (loop.j < this.points.length) {
-			const j1 = Number.increment(loop.j)
-			const j2 = loop.j + 2
-			this.points[loop.j] = f32(this.points, loop.j) + x
-			this.old[loop.j] = f32(this.old, loop.j) + x
-			this.points[j1] = f32(this.points, j1) + y
-			this.old[j1] = f32(this.old, j1) + y
-			this.points[j2] = f32(this.points, j2) + z
-			this.old[j2] = f32(this.old, j2) + z
-			loop.j += 3
-		}
+		forRange(0, this.count, i => this.haul(i * 3, x, y, z))
+	}
+
+	// Without gaining any speed.
+	protected haul(j: number, x: number, y: number, z: number) {
+		this.nudge(j, x, y, z, 1)
+		this.old[j] = f32(this.old, j) + x
+		this.old[Number.increment(j)] = f32(this.old, Number.increment(j)) + y
+		this.old[j + 2] = f32(this.old, j + 2) + z
+	}
+
+	protected nudge(j: number, x: number, y: number, z: number, share: number) {
+		this.points[j] = f32(this.points, j) + x * share
+		this.points[Number.increment(j)] = f32(this.points, Number.increment(j)) + y * share
+		this.points[j + 2] = f32(this.points, j + 2) + z * share
+	}
+
+	// How much of the way it went last a point goes again, after a picture as long as this one.
+	protected keeps(drag: number, air: Air) {
+		const keep = (Math.exp(-(drag + air.slack * 5) * air.dt) * air.dt) / (this.last > 0 ? this.last : air.dt)
+		this.last = air.dt
+		return keep
+	}
+
+	// One number of a point goes on, at most so far, and is pushed.
+	protected goOn(j: number, keep: number, push: number, most: number) {
+		const was = f32(this.points, j)
+		this.points[j] = was + clamp(was - f32(this.old, j), -most, most) * keep + push
+		this.old[j] = was
 	}
 
 	// Asleep, a point stays where it was.
 	protected doze(share: number, start: number, end: number) {
-		const loop = {j: start}
-		while (loop.j < end) {
-			const p = f32(this.points, loop.j)
-			this.points[loop.j] = p + (f32(this.old, loop.j) - p) * share
-			loop.j += 1
-		}
+		forRange(start, end, j => {
+			const p = f32(this.points, j)
+			this.points[j] = p + (f32(this.old, j) - p) * share
+		})
 	}
 
 	// Pulls two points toward their rest distance squared. `secondScale` is 1 when the second end moves, 0 when pinned.
 	protected pullLink(i: number, j: number, restSq: number, hold: number, firstShare: number, secondScale: number) {
-		const i1 = Number.increment(i)
-		const i2 = i + 2
-		const j1 = Number.increment(j)
-		const j2 = j + 2
-		const px = f32(this.points, i)
-		const py = f32(this.points, i1)
-		const pz = f32(this.points, i2)
-		const qx = f32(this.points, j)
-		const qy = f32(this.points, j1)
-		const qz = f32(this.points, j2)
-		const wx = qx - px
-		const wy = qy - py
-		const wz = qz - pz
-		const far = wx * wx + wy * wy + wz * wz + 1e-9
+		const x = f32(this.points, j) - f32(this.points, i)
+		const y = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(i))
+		const z = f32(this.points, j + 2) - f32(this.points, i + 2)
+		const far = x * x + y * y + z * z + 1e-9
 		const f = ((far - restSq) / (far + restSq)) * hold
 		const near = f * firstShare
-		if (near !== 0) {
-			this.points[i] = px + wx * near
-			this.points[i1] = py + wy * near
-			this.points[i2] = pz + wz * near
-		}
-		if (secondScale !== 0) {
-			const back = (near - f) * secondScale
-			this.points[j] = qx + wx * back
-			this.points[j1] = qy + wy * back
-			this.points[j2] = qz + wz * back
-		}
+		if (near !== 0) this.nudge(i, x, y, z, near)
+		if (secondScale !== 0) this.nudge(j, x, y, z, (near - f) * secondScale)
 	}
 
 	// On the ground a point is held at that height and rubs along it.
