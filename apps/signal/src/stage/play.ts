@@ -647,7 +647,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const player = playerHere()
 			options.watch.mark(Step.Land)
-			const cam = world.camera.step(seconds, player, aspect, standing, {calm: calm.matches})
+			const cam = world.camera.step(seconds, player, {aspect, calm: calm.matches, standing})
 			frame.fade()
 			frame.readClick()
 			options.watch.mark(Step.Camera)

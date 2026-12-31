@@ -35,16 +35,13 @@ export class Sight {
 	}
 
 	between(hero: Torso, foe: Torso) {
-		return Array.some(
-			this.room.close,
-			wall => wall.name !== 'end' && CUT.through(wall, hero.rig.head.at, foe.rig.chest.at)
-		)
+		return Array.some(this.room.close, wall => CUT.through(wall, hero.rig.head.at, foe.rig.chest.at))
 	}
 
 	walled(foe: Torso, all = this.room.close) {
 		const eye: Vec = this.view.eye
 		function blocked(point: Vec) {
-			return Array.some(all, wall => wall.name !== 'end' && large(wall) && CUT.through(wall, point, eye))
+			return Array.some(all, wall => large(wall) && CUT.through(wall, point, eye))
 		}
 		return blocked(foe.rig.head.at) && blocked(foe.rig.chest.at)
 	}
@@ -65,7 +62,6 @@ export class Sight {
 				wall.y1 >= low.y - 0.13 &&
 				wall.z0 <= high.z + 0.13 &&
 				wall.z1 >= low.z - 0.13 &&
-				wall.name !== 'end' &&
 				large(wall)
 		)
 	}

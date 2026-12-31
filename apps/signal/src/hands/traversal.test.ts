@@ -15,6 +15,8 @@ import {forRange} from '#rules/math.ts'
 import {ActorInput, FRIENDS, HZ, RUN, Word} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
+const PAGE = {aspect: 16 / 9, calm: false, standing: []}
+
 describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', () => {
 	it('preserves touch sprint across short thumb regrips', () => {
 		const touch = new Touch()
@@ -133,7 +135,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
 		const player = Option.some({foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity})
 		const camera = new Camera(land)
-		camera.step(1 / 60, player, 16 / 9)
+		camera.step(1 / 60, player, PAGE)
 		assert.closeTo(camera.view.fov, feel.camera.fov.rest * RAD, 1e-4)
 
 		// 1. Sprinting widens FOV up toward +3.5 deg and drifts uphill pitch without mutating track.pitch.
@@ -143,7 +145,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		forRange(0, 45, () => {
 			game.step([input])
 			game.step([input])
-			camera.step(1 / 60, player, 16 / 9)
+			camera.step(1 / 60, player, PAGE)
 		})
 		assert.isAbove(camera.view.fov, feel.camera.fov.rest * RAD + 2.5 * RAD)
 		assert.isAtMost(camera.view.fov, feel.camera.fov.rest * RAD + 3.6 * RAD)
@@ -153,11 +155,11 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 
 		// 2. Manual camera input yields drift immediately.
 		camera.track.turn({toggle: false, wheel: 0, x: 5, y: 0})
-		camera.step(1 / 60, player, 16 / 9)
+		camera.step(1 / 60, player, PAGE)
 		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
 		assert.strictEqual(camera.view.pitch, -camera.track.pitch)
 		forRange(0, 75, () => {
-			camera.step(1 / 60, player, 16 / 9)
+			camera.step(1 / 60, player, PAGE)
 		})
 
 		// 3. Dash widens FOV toward +5 deg.
@@ -167,22 +169,22 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		forRange(0, 10, () => {
 			game.step([input])
 			game.step([input])
-			camera.step(1 / 60, player, 16 / 9)
+			camera.step(1 / 60, player, PAGE)
 		})
 		assert.isAbove(camera.view.fov, feel.camera.fov.rest * RAD + 3.8 * RAD)
 
 		// 4. Lock-on zeroes FOV breath and camera elasticity.
 		camera.track.lock = Option.some(foe)
-		camera.step(1 / 60, player, 16 / 9)
+		camera.step(1 / 60, player, PAGE)
 		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
 
 		// 5. Reduced-motion (calm) tones down FOV breath and zeroes slope drift.
 		camera.track.lock = Option.none()
 		const calmCam = new Camera(land)
-		calmCam.step(1 / 60, player, 16 / 9, [], {calm: true})
+		calmCam.step(1 / 60, player, {...PAGE, calm: true})
 		me.velocity.put(0, 0, 8.9)
 		forRange(0, 45, () => {
-			calmCam.step(1 / 60, player, 16 / 9, [], {calm: true})
+			calmCam.step(1 / 60, player, {...PAGE, calm: true})
 		})
 		assert.isBelow(calmCam.view.fov, feel.camera.fov.rest * RAD + RAD)
 		assert.closeTo(calmCam.view.pitch, -calmCam.track.pitch, 1e-3)
@@ -194,21 +196,21 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		const jumper = Option.getOrThrow(dropGame.m.fighter(0))
 		const dropPlayer = Option.some({foe: () => Option.none(), land: flat, me: jumper, untilRise: Infinity})
 		const dropCam = new Camera(flat)
-		dropCam.step(1 / 60, dropPlayer, 16 / 9)
+		dropCam.step(1 / 60, dropPlayer, PAGE)
 		const restingEyeY: number = dropCam.view.eye.y
 		jumper.alt = 0.2
 		jumper.vy = -8
-		dropCam.step(1 / 60, dropPlayer, 16 / 9)
+		dropCam.step(1 / 60, dropPlayer, PAGE)
 		jumper.alt = 0
 		jumper.vy = 0
 		const lowestEyeY = MutableRef.make(restingEyeY)
 		forRange(0, 12, () => {
-			dropCam.step(1 / 60, dropPlayer, 16 / 9)
+			dropCam.step(1 / 60, dropPlayer, PAGE)
 			if (dropCam.view.eye.y < lowestEyeY.current) lowestEyeY.current = dropCam.view.eye.y
 		})
 		assert.isBelow(lowestEyeY.current, restingEyeY - 0.04)
 		forRange(0, HZ, () => {
-			dropCam.step(1 / 60, dropPlayer, 16 / 9)
+			dropCam.step(1 / 60, dropPlayer, PAGE)
 		})
 		assert.closeTo(dropCam.view.eye.y, restingEyeY, 0.05)
 	})

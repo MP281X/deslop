@@ -1,5 +1,5 @@
 // Choose before the fight step; turn towards the two poses actually shown after it.
-import {Array, Function, Number, Option, Predicate} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import {RAD, feel} from './feel.ts'
 import {bearing} from './framing.ts'
@@ -113,55 +113,59 @@ export class Tracking {
 		)
 	}
 	choose(player: Player, dt: number) {
-		const held = Option.getOrUndefined(this.lock)
+		if (this.tapped(player)) return
+		const held = this.lock
+		if (Option.exists(held, enemy => this.toggle || !this.stays(player, enemy, dt))) this.lock = Option.none()
+		else if (this.toggle || (Option.isSome(held) && this.cycle !== 0)) this.next(player, held)
+	}
+
+	// A tap on whom he is locked to lets go of him, on anybody else it locks on.
+	private tapped(player: Player) {
+		if (this.pick < 0) return false
+		if (this.slot === this.pick) {
+			this.lock = Option.none()
+			return true
+		}
+		const chosen = Option.filter(player.foe(this.pick), enemy => this.offers(player, enemy))
+		Option.map(chosen, enemy => {
+			this.acquire(enemy)
+		})
+		return Option.isSome(chosen)
+	}
+
+	// From nobody to whoever is nearest to the middle of the view, from somebody to the next one round him.
+	private next(player: Player, held: Option.Option<Fighter>) {
 		function angle(enemy: Fighter) {
 			return Math.atan2(enemy.place.x - player.me.place.x, enemy.place.z - player.me.place.z)
 		}
-		if (this.pick >= 0) {
-			if (held?.slot === this.pick) {
-				this.lock = Option.none()
-				return
-			}
-			const chosen = Option.getOrUndefined(player.foe(this.pick))
-			if (
-				Predicate.isNotUndefined(chosen) &&
-				there(player.me, chosen) &&
-				range(player.me, chosen) <= feel.lock.range &&
-				this.view.seen(chosen.rig.chest.at) &&
-				!this.sight.between(player.me, chosen) &&
-				!this.sight.walled(chosen)
-			) {
-				this.acquire(chosen)
-				return
-			}
-		}
-		if (Predicate.isNotUndefined(held) && (this.toggle || !this.stays(player, held, dt))) {
-			this.lock = Option.none()
-			return
-		}
-		if (!this.toggle && (Predicate.isUndefined(held) || this.cycle === 0)) return
-		const best = {score: Infinity}
-		Array.forEach(SLOTS, slot => {
-			const enemy = Option.getOrUndefined(player.foe(slot))
-			if (
-				Predicate.isUndefined(enemy) ||
-				enemy === held ||
-				!there(player.me, enemy) ||
-				range(player.me, enemy) > feel.lock.range ||
-				!this.view.seen(enemy.rig.chest.at) ||
-				this.sight.between(player.me, enemy) ||
-				this.sight.walled(enemy)
-			) {
-				return
-			}
-			const score = Predicate.isUndefined(held)
-				? Math.abs(bearing(angle(enemy) - this.view.yaw)) + range(player.me, enemy) * 0.02
-				: ((angle(held) - angle(enemy)) * this.cycle + 2 * Math.PI) % (2 * Math.PI)
-			if (score >= best.score) return
-			best.score = score
-			this.acquire(enemy)
+		const score = Option.match(held, {
+			onNone: () => (enemy: Fighter) =>
+				Math.abs(bearing(angle(enemy) - this.view.yaw)) + range(player.me, enemy) * 0.02,
+			onSome: from => (enemy: Fighter) => ((angle(from) - angle(enemy)) * this.cycle + 2 * Math.PI) % (2 * Math.PI)
 		})
+		pipe(
+			SLOTS,
+			Array.flatMap(slot => Option.toArray(player.foe(slot))),
+			Array.filter(enemy => !Option.exists(held, from => from === enemy) && this.offers(player, enemy)),
+			Option.liftPredicate(Array.isArrayNonEmpty),
+			Option.map(Array.min(Order.mapInput(Number.Order, score))),
+			Option.map(enemy => {
+				this.acquire(enemy)
+			})
+		)
 	}
+
+	// He could lock on to him now.
+	private offers(player: Player, enemy: Fighter) {
+		return (
+			there(player.me, enemy) &&
+			range(player.me, enemy) <= feel.lock.range &&
+			this.view.seen(enemy.rig.chest.at) &&
+			!this.sight.between(player.me, enemy) &&
+			!this.sight.walled(enemy)
+		)
+	}
+
 	private acquire(enemy: Fighter) {
 		this.lock = Option.some(enemy)
 		this.manualTimer = 0

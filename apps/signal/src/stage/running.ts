@@ -29,7 +29,6 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 		signal: yield* Effect.abortSignal
 	})
 	const camera = new Camera(options.land)
-	camera.reset(options.land.start.hero, {shoulder: true})
 	const brushes = yield* makeBrushes(options.engine.device, options.engine.glass)
 	const signal = yield* Effect.abortSignal
 	return {

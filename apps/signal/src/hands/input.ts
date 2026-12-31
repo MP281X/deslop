@@ -29,6 +29,20 @@ const REFUSED = [
 	'selectstart'
 ] as const
 
+type Heard = DocumentEventMap & HTMLElementEventMap & WindowEventMap
+
+function hearing(options: AddEventListenerOptions) {
+	return function hear<K extends keyof Heard>(
+		target: {
+			readonly addEventListener: (name: K, listener: (event: Heard[K]) => void, how: AddEventListenerOptions) => void
+		},
+		names: readonly K[],
+		listener: (event: Heard[K]) => void
+	) {
+		for (const name of names) target.addEventListener(name, listener, options)
+	}
+}
+
 export class Input {
 	readonly controls: Controls
 	readonly mouse: Mouse
@@ -70,50 +84,25 @@ export class Input {
 	}
 
 	private hearPointers(quick: AddEventListenerOptions) {
-		this.canvas.addEventListener(
-			'pointerdown',
-			event => {
-				this.land(event)
-			},
-			quick
-		)
-		addEventListener(
-			'pointermove',
-			event => {
-				this.move(event)
-			},
-			quick
-		)
-		addEventListener(
-			'pointerup',
-			event => {
-				this.lift(event, 'released')
-			},
-			quick
-		)
-		addEventListener(
-			'pointercancel',
-			event => {
-				this.lift(event, 'taken')
-			},
-			quick
-		)
-		this.canvas.addEventListener(
-			'lostpointercapture',
-			event => {
-				this.lift(event, 'taken')
-			},
-			quick
-		)
-		for (const name of ['touchend', 'touchcancel'] as const) {
-			addEventListener(
-				name,
-				event => {
-					if (!Array.isArrayNonEmpty(Array.fromIterable(event.touches))) this.touch.empty(event.timeStamp)
-				},
-				quick
-			)
-		}
+		const hear = hearing(quick)
+		hear(this.canvas, ['pointerdown'], event => {
+			this.land(event)
+		})
+		hear(window, ['pointermove'], event => {
+			this.move(event)
+		})
+		hear(window, ['pointerup'], event => {
+			this.lift(event, 'released')
+		})
+		hear(window, ['pointercancel'], event => {
+			this.lift(event, 'taken')
+		})
+		hear(this.canvas, ['lostpointercapture'], event => {
+			this.lift(event, 'taken')
+		})
+		hear(window, ['touchend', 'touchcancel'], event => {
+			if (Array.isReadonlyArrayEmpty(Array.fromIterable(event.touches))) this.touch.empty(event.timeStamp)
+		})
 		for (const name of REFUSED) {
 			this.canvas.addEventListener(
 				name,
@@ -126,73 +115,49 @@ export class Input {
 	}
 
 	private hearKeys(quick: AddEventListenerOptions) {
-		for (const name of ['keydown', 'keyup'] as const) {
-			addEventListener(
-				name,
-				event => {
-					if (!hand.atlas || event.type === 'keyup') this.key(event)
-				},
-				quick
-			)
-		}
-		this.canvas.addEventListener(
-			'wheel',
-			event => {
-				if (hand.open || event.deltaY === 0) return
-				event.preventDefault()
-				this.controls.wheel(Math.sign(event.deltaY))
-				this.controls.device = 'keys'
-			},
-			quick
-		)
-		addEventListener(
-			'gamepaddisconnected',
-			() => {
-				this.pad.drop(performance.now())
-			},
-			quick
-		)
+		const hear = hearing(quick)
+		hear(window, ['keydown', 'keyup'], event => {
+			if (!hand.atlas || event.type === 'keyup') this.key(event)
+		})
+		hear(this.canvas, ['wheel'], event => {
+			if (hand.open || event.deltaY === 0) return
+			event.preventDefault()
+			this.controls.wheel(Math.sign(event.deltaY))
+			this.controls.device = 'keys'
+		})
 	}
 
+	// Whatever takes the page away takes all that is held with it.
 	private hearPage(quick: AddEventListenerOptions) {
-		addEventListener(
-			'focus',
-			() => {
-				this.focus = true
-			},
-			quick
-		)
-		for (const name of ['blur', 'pagehide'] as const) {
-			addEventListener(
-				name,
-				() => {
-					this.focus = false
-					this.release()
-				},
-				quick
-			)
-		}
-		document.addEventListener(
-			'visibilitychange',
-			() => {
-				this.focus = !document.hidden && document.hasFocus()
-				if (!this.focus) this.release()
-			},
-			quick
-		)
-		document.addEventListener(
-			'pointerlockchange',
-			() => {
-				if (!hand.atlas && document.pointerLockElement !== this.canvas) this.release()
-			},
-			quick
-		)
+		const hear = hearing(quick)
+		hear(window, ['focus'], () => {
+			this.focus = true
+		})
+		hear(window, ['blur', 'pagehide'], () => {
+			this.focus = false
+			this.release()
+		})
+		hear(document, ['visibilitychange'], () => {
+			this.focus = !document.hidden && document.hasFocus()
+			if (!this.focus) this.release()
+		})
+		hear(document, ['pointerlockchange'], () => {
+			if (!hand.atlas && document.pointerLockElement !== this.canvas) this.release()
+		})
+		hear(window, ['gamepaddisconnected'], () => {
+			this.pad.drop(performance.now())
+		})
 	}
 
 	adopt(waiting: Waiting) {
 		const pending = waiting()
-		for (const key of pending.keys) if (waits(key)) this.key(key)
-		for (const key of pending.keys) if (key.key === 'Shift') this.key(key)
+		// Shift last: it dashes the way he already walks.
+		for (const key of [
+			...Array.filter(pending.keys, waits),
+			...Array.filter(pending.keys, one => one.key === 'Shift')
+		]) {
+			this.key(key)
+		}
 		for (const finger of pending.fingers) {
 			if (Option.isNone(this.touch.find(finger.down.pointerId))) this.land(finger.down)
 			if (finger.latest !== finger.down) this.move(finger.latest)

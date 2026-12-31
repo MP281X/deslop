@@ -56,7 +56,7 @@ it('follows across the angle seam, yields until release and lets go on unlock', 
 		track.turn({held: input.held === true, toggle: input.toggle === true, wheel: 0, x: input.x ?? 0, y: 0})
 		track.choose(player, 1 / HZ)
 		const before: number = track.yaw
-		camera.step(1 / HZ, Option.some(player), 466 / 678)
+		camera.step(1 / HZ, Option.some(player), {aspect: 466 / 678, calm: false, standing: []})
 		assert.isBelow(Math.abs(bearing(track.yaw - before)), 4 * RAD)
 	}
 	picture(0)

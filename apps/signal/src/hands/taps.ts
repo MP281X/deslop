@@ -9,15 +9,16 @@ import type {Grab} from './grab.ts'
 import {Press} from './presses.ts'
 import type {Change, Ending} from './presses.ts'
 
-type Lifted = Point & {readonly id: number}
+export type Tip = Point & {readonly id: number}
+type Grip = Landing & {readonly on: number; readonly throws: boolean}
 
-function stays(from: Landing, to: Lifted) {
+function stays(from: Landing, to: Tip) {
 	return Math.hypot(to.x - from.x, to.y - from.y) <= feel.hook.slop
 }
 
 export class Taps {
 	private readonly grab: Grab
-	private grip = Option.none<Landing & {readonly on: number; readonly throws: boolean}>()
+	private grip = Option.none<Grip>()
 	private enemy = Option.none<Landing & {readonly slot: number}>()
 	private readonly on: (change: Change) => void
 	private readonly pick: (slot: number) => void
@@ -41,7 +42,7 @@ export class Taps {
 		}
 	}
 
-	move(to: Lifted) {
+	move(to: Tip) {
 		if (Option.exists(this.grip, grip => grip.id === to.id && !grip.throws && !stays(grip, to))) {
 			this.grip = Option.none()
 			this.grab.leave()
@@ -49,19 +50,20 @@ export class Taps {
 		this.enemy = Option.filter(this.enemy, enemy => enemy.id !== to.id || stays(enemy, to))
 	}
 
-	lift(to: Lifted, ending: typeof Ending.Type) {
+	lift(to: Tip, ending: typeof Ending.Type) {
 		const grip = Option.getOrUndefined(this.grip)
-		if (grip?.id === to.id) {
-			this.grip = Option.none()
-			const long = grip.on === GrabHit.Button || to.at - grip.at >= feel.hook.held.target
-			if (!grip.throws && long && ending === 'released' && stays(grip, to)) this.throw(to.at)
-			this.on({at: to.at, hold: ending, press: Press.Hook})
-		}
+		if (grip?.id === to.id) this.letGo(grip, to, ending)
 		const enemy = Option.getOrUndefined(this.enemy)
-		if (enemy?.id === to.id) {
-			this.enemy = Option.none()
-			if (ending === 'released' && stays(enemy, to) && to.at - enemy.at < feel.hook.held.target) this.pick(enemy.slot)
-		}
+		if (enemy?.id !== to.id) return
+		this.enemy = Option.none()
+		if (ending === 'released' && stays(enemy, to) && to.at - enemy.at < feel.hook.held.target) this.pick(enemy.slot)
+	}
+
+	private letGo(grip: Grip, to: Tip, ending: typeof Ending.Type) {
+		this.grip = Option.none()
+		const long = grip.on === GrabHit.Button || to.at - grip.at >= feel.hook.held.target
+		if (!grip.throws && long && ending === 'released' && stays(grip, to)) this.throw(to.at)
+		this.on({at: to.at, hold: ending, press: Press.Hook})
 	}
 
 	// Once a picture.
