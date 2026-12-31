@@ -101,15 +101,24 @@ export class Tracks implements FightEffect {
 	private print(track: Track, share: number) {
 		this.kit.pen.choose(ink(MARK.brush, DYE.ink), track.seed, TRACKS.lift)
 		this.kit.pen.fade(within(TRACKS.wear, share * share))
-		// Dragged, only the track.sole.claws reach the ground.
-		if (track.drag === 1) {
-			this.stroke(track, {aside: 0, from: -track.sole.long, to: track.sole.long, width: track.sole.wide})
+		// Dragged, only the claws reach the ground. A boot leaves its ball and its heel, and the wind closes both.
+		const left = 1 - 0.7 * share
+		if (track.drag === 1 && track.sole.claws === 0) {
+			this.stroke(track, {aside: 0, from: -track.sole.long * 0.25, to: track.sole.long, width: track.sole.wide * left})
+			this.stroke(track, {
+				aside: 0,
+				from: -track.sole.long,
+				to: -track.sole.long * 0.45,
+				width: track.sole.wide * 0.8 * left
+			})
+		} else if (track.drag === 1) {
+			this.stroke(track, {aside: 0, from: -track.sole.long, to: track.sole.long, width: track.sole.wide * left})
 		}
 		const claw = TRACKS.claw
 		forRange(0, track.sole.claws, nth => {
 			const aside = (nth - Number.decrement(track.sole.claws) / 2) * claw.apart
 			const from = track.drag === 1 ? track.sole.long * 1.15 : track.sole.long
-			this.stroke(track, {aside, from, to: from + claw.long * track.drag, width: claw.width})
+			this.stroke(track, {aside, from, to: from + claw.long * track.drag, width: claw.width * left})
 		})
 	}
 	private stroke(

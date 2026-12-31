@@ -100,7 +100,10 @@ export class Swing {
 				? clamp((hero.velocity.x * hero.ground.rail.x + hero.velocity.z * hero.ground.rail.z) / speed, -0.6, 0.6)
 				: 0
 		const pitch = -grade * (grade >= 0 ? feel.camera.slope.up : feel.camera.slope.down) * RAD * smooth(speed, 1.5, 5.5)
-		this.pitch += (pitch - this.pitch) * share(dt, feel.camera.slope.rate)
+		// In a long fall it looks for the ground he comes down on.
+		const falls = smooth(-hero.vy, feel.camera.slope.falls.from, feel.camera.slope.falls.to)
+		const down = hero.alt > 0 ? falls * feel.camera.slope.falls.most * RAD : pitch
+		this.pitch += (down - this.pitch) * share(dt, feel.camera.slope.rate)
 		const lift = clamp(grade * speed * feel.camera.height.climbs, 0, 0.45)
 		this.lift += (lift - this.lift) * share(dt, feel.camera.slope.rate)
 	}

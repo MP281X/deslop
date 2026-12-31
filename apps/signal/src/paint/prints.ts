@@ -16,6 +16,7 @@ import {Held} from '#render/meter.ts'
 import {makeProgram} from '#render/programs.ts'
 import type {Shader} from '#render/shader.ts'
 import type {WireEvent} from '#rules/frame.ts'
+import {larger, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {ENEMIES} from '#rules/wire.ts'
 
@@ -98,7 +99,13 @@ export class Prints extends WithKit implements FightEffect {
 	private rim(one: Standing) {
 		const dye: number = this.kit.warnings.of(one.body).dye
 		if (dye === 0 && !this.kit.world.redFor(one.body.slot)) return
-		const warns = dye === DYE.red ? RIM.red : RIM.white
+		// Right before the lens he is torn into shreds, and an edge round each would fill the picture.
+		const far =
+			this.point.put(one.at.x, one.at.y + 1.1, one.at.z).distance(this.kit.pen.eye) /
+			larger(1, one.body.rig.build.k / 1.14)
+		const near = smooth(far, RIM.near.from, RIM.near.to)
+		if (near <= 0) return
+		const warns = (dye === DYE.red ? RIM.red : RIM.white) * near
 		const light = dye === 0 ? DYE.red : dye
 		this.list[this.list.length] = {
 			amount: 0,

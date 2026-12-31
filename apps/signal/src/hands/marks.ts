@@ -53,7 +53,7 @@ export type Sheet = {
 	readonly lens: Lens
 	readonly living: readonly {
 		readonly down: boolean
-		// His cloak's, the second a stroke across it; an enemy's are red.
+		// His cloak's, the second a stroke across it; an enemy's are dark, for bright red is a blow to get out of.
 		readonly dyes: {readonly main: number; readonly trim: number}
 		readonly head: Spot
 		// 0 to 1.
@@ -180,7 +180,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 	return {
 		held: pipe(
 			standing,
-			Array.findFirst(one => one.nth === foe && one.nth > 0),
+			Array.findFirst(one => one.nth === foe && one.nth > 0 && !one.body.dead),
 			Option.map(one => shiftOf(one).add(one.body.rig.chest.at))
 		),
 		living: pipe(
@@ -195,7 +195,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 			Array.sortWith(Struct.get('nth'), Number.Order),
 			Array.map(one => ({
 				down: one.down,
-				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Red, trim: Ink.Red})),
+				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Blood, trim: Ink.Blood})),
 				head: shiftOf(one)
 					.add(one.body.rig.head.at)
 					.add(UP, one.body.rig.build.head1.y + one.body.rig.build.radii.head + ABOVE),

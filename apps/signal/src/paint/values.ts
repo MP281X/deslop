@@ -420,7 +420,8 @@ export const VALUES = {
 	prints: {
 		flash: {lasts: 0.035, near: 3, veil: 0.5, width: 0.03},
 		// Of its rim, in pixels: once it struck in red and the world is torn open for it, and while it warns.
-		rim: {bare: 9, ink: 3.4, red: 5.4, white: 5.4},
+		// Near are the metres from the lens over which it comes.
+		rim: {bare: 9, ink: 3.4, near: {from: 1.8, to: 3}, red: 5.4, white: 5.4},
 		// It creeps over him first, then he melts.
 		sink: {creeps: 0.42, gone: 0.985, melts: 0.98, width: 0.02}
 	},

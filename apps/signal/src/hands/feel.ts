@@ -13,7 +13,7 @@ export const feel = {
 		calm: 0.2,
 		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, and from
 		// behind something that hides him.
-		clear: {hidden: 30, in: 12, most: 7, out: 2.7, wait: 0.3},
+		clear: {hidden: 60, in: 12, most: 7, out: 2.7, wait: 0.3},
 		// He lands: how hard a fall pushes the eye down, and how far it goes.
 		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
 		// How fast a fall gets faster, as far as the eye looks ahead.
@@ -40,7 +40,8 @@ export const feel = {
 		rests: 7,
 		// Metres from his head to a roof that is near, and how fast the eye gets used to a tight place and to the open.
 		roof: {in: 3, out: 1.2, room: 2.8},
-		slope: {down: 6.5, rate: 3.5, up: 5.5},
+		// Degrees it looks along a slope, and down in a fall between two speeds.
+		slope: {down: 6.5, falls: {from: 9, most: 18, to: 16}, rate: 3.5, up: 5.5},
 		// Speeds between which he counts as running.
 		speed: {from: 4.8, to: 8.9},
 		// Radians a point turns the view, and how much of that up and down.
@@ -96,16 +97,17 @@ export const feel = {
 		// How fast it does, and at most, in radians a second.
 		rate: 13,
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
-		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall.
-		shoulder: {lasts: 1.6, narrow: 2.2, rate: 5, turns: 7, wide: 1.8},
+		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
+		// right behind him it goes so many times further round him.
+		shoulder: {lasts: 1.6, narrow: 2.2, rate: 5, tight: 1.3, turns: 7, wide: 1.8},
 		// Degrees he may stand off the line to who he fights before the view follows, and from which it does so fully.
 		still: {from: 0.3, to: 3.5},
 		// Somebody tall: degrees his life stroke stays off the edge of the picture, metres the eye goes back for each he is
 		// taller, from which height on, and at most.
 		tall: {back: 0.55, edge: 4, from: 2.6, most: 1.5},
 		// Degrees it looks down on somebody close, and metres from there to where it no longer does. So many more on who goes
-		// low.
-		tilt: {close: 12, far: 9, low: 12, near: 1, rate: 6},
+		// low. `keeps` is the share of the picture over its middle he does not leave, however close the eye is to the hero.
+		tilt: {close: 12, far: 9, keeps: 0.26, low: 12, near: 1, rate: 6},
 		// Points from an enemy's chest-to-head segment within which a tap locks on.
 		touch: 64,
 		turn: 4.4

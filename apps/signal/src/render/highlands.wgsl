@@ -274,7 +274,8 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  }
  let wet=smoothstep(0.,.16,depth*(.72+.65*pool.g));
  froth=max(max(froth,glint*.81),max(shore,wake))*smoothstep(.0,.034,depth);
- let ink=max(curl*.42*wet,max(shore*.19,wakeEdge*.72))*(1.-wake);
+ // On paper what he stirs up is drawn itself, not only its edge.
+ let ink=select(max(curl*.42*wet,max(shore*.19,wakeEdge*.72))*(1.-wake),max(wake,wakeEdge),frame.style==0.);
  let n=mix(normalize(i.n),vec3f(0.,.6,0.),wet);
  return dyed(sketch(w,n,froth,RIVER,ink,.06),vec4f(wet,smoothstep(.06,1.08,depth),pool.r,1.-daylightAt(w,n)));
 }

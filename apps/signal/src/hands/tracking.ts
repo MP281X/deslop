@@ -23,6 +23,11 @@ function there(hero: Fighter, enemy: Fighter) {
 	return !enemy.dead && enemy.ink < 0.6 && !hero.dead
 }
 
+// Whom he is locked to may stay so; a boss until it is gone.
+function holds(hero: Fighter, enemy: Fighter) {
+	return there(hero, enemy) || (enemy.dead && enemy.carved && enemy.ink < 0.95 && !hero.dead)
+}
+
 export class Tracking {
 	private readonly sight: Sight
 	private readonly view: Framing
@@ -205,7 +210,7 @@ export class Tracking {
 		this.hid = !hunt && (this.sight.between(player.me, held) || this.sight.wall) ? this.hid + dt : 0
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&
-			there(player.me, held) &&
+			holds(player.me, held) &&
 			range(player.me, held) <= (hunt && held.finStep > 0 ? 32 : feel.lock.range) &&
 			this.hid < feel.lock.hidden
 		)

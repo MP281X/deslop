@@ -125,7 +125,7 @@ export class Camera {
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.whole)
 		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
 		const down = pitch + this.close * feel.camera.arm.tilt * RAD
-		this.under(hero, down, state)
+		this.under(hero, {down, most: this.lowest(target)}, state)
 		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -down - this.after)
 		this.protect(hero, dt, {reset})
 		this.sight.step(target, dt)
@@ -187,7 +187,9 @@ export class Camera {
 		const orbit =
 			this.track.yaw + close * (1 - wading) * feel.camera.opening.aside * smaller(1, this.view.aspect ** 2 / 1.52)
 		const beside =
-			this.shoulder * lerp(feel.lock.shoulder.narrow, feel.lock.shoulder.wide, clamp((this.view.aspect - 0.7) * 1.3))
+			this.shoulder *
+			lerp(feel.lock.shoulder.narrow, feel.lock.shoulder.wide, clamp((this.view.aspect - 0.7) * 1.3)) *
+			lerp(1, feel.lock.shoulder.tight, this.tight)
 		this.delta.put(
 			back * Math.sin(orbit) - beside * Math.cos(orbit),
 			this.whole * Math.sin(pitch),
@@ -201,16 +203,31 @@ export class Camera {
 		return clamp((feel.camera.arm.shortest - this.arm) / (feel.camera.arm.shortest - feel.camera.arm.least)) ** 2
 	}
 
-	// Over a ledge he falls out of the picture at once: it looks after him as far down as it has to. In a fight between walls
-	// it does not, or he would be all there is to see.
-	private under(hero: Framed, down: number, state: {readonly dt: number; readonly reset: boolean}) {
+	// How far down it may look so that who he fights stays in the upper half of the picture.
+	private lowest(target: Option.Option<Framed>) {
+		const most = feel.camera.pitch.most * RAD
+		return Option.match(target, {
+			onNone: Function.constant(most),
+			onSome: foe => smaller(most, this.below(foe.rig.chest.at) + feel.lock.tilt.keeps * this.view.fov)
+		})
+	}
+
+	// Radians under the eye.
+	private below(at: Vec) {
 		const eye: Vec = this.view.eye
-		const chest: Vec = hero.rig.chest.at
-		const angle = Math.atan2(eye.y - chest.y, Math.hypot(chest.x - eye.x, chest.z - eye.z))
-		const by =
-			(1 - this.tight * this.shoulder) *
-			(smaller(angle - feel.camera.pitch.keeps * this.view.fov, feel.camera.pitch.most * RAD) - down)
-		this.after += (larger(0, by) - this.after) * (state.reset ? 1 : share(state.dt, feel.camera.pitch.after))
+		return Math.atan2(eye.y - at.y, Math.hypot(at.x - eye.x, at.z - eye.z))
+	}
+
+	// Over a ledge he falls out of the picture at once: it looks after him as far down as it has to. In a fight it does so
+	// only as far as it still sees both, or he would be all there is to see.
+	private under(
+		hero: Framed,
+		look: {readonly down: number; readonly most: number},
+		state: {readonly dt: number; readonly reset: boolean}
+	) {
+		const him = this.below(hero.rig.chest.at) - feel.camera.pitch.keeps * this.view.fov
+		const by = smaller(larger(look.down, him), look.most) - look.down
+		this.after += (by - this.after) * (state.reset ? 1 : share(state.dt, feel.camera.pitch.after))
 	}
 
 	// Exact solution of a critically damped spring, vertical only.
