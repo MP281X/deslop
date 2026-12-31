@@ -11,7 +11,7 @@ import {BODY_RADIUS} from '#rules/land.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
-import type {FriendsSession} from '#stage/play.ts'
+import type {Friends} from '#stage/friends.ts'
 
 const STONE = '#299aff'
 const TRUNK = '#15ec99'
@@ -124,7 +124,7 @@ export class Shapes {
 		}
 	}
 
-	draw(session: FriendsSession, land: Land, at: {readonly x: number; readonly z: number}, lens: Lens) {
+	draw(session: Friends, land: Land, at: {readonly x: number; readonly z: number}, lens: Lens) {
 		this.fit(lens)
 		this.solids(lens, land.near(at.x, at.z, 12))
 		const local = Option.getOrUndefined(land.country)?.ringsNear(at.x, at.z) ?? []

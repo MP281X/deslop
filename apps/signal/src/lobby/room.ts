@@ -142,25 +142,18 @@ export class Seat {
 		return Option.isNone(this.line) && clock - this.since > ABSENT
 	}
 
-	renew() {
+	// It gets the state anew, at once where all have to see what an admin did.
+	renew(options: {readonly now: boolean}) {
 		this.again = true
+		if (options.now) this.notBefore = 0
 	}
 
-	forceRenew() {
-		this.again = true
-		this.notBefore = 0
-	}
-
-	takeNamesDirty() {
-		if (!this.namesDirty) return false
+	// Who is here and what is reclaimed, each if it changed since this was last told of it.
+	refresh(line: Line, now: {readonly names: () => readonly LobbyVisitor[]; readonly seals: () => readonly number[]}) {
+		if (this.namesDirty) line.names(now.names())
+		if (this.sealsDirty) line.seals(now.seals())
 		this.namesDirty = false
-		return true
-	}
-
-	takeSealsDirty() {
-		if (!this.sealsDirty) return false
 		this.sealsDirty = false
-		return true
 	}
 
 	// Whether it wants the state, and may have it.
@@ -429,7 +422,7 @@ export class Lobby {
 
 	// Its copy is not what it should be.
 	again(slot: number) {
-		this.seats[slot]?.renew()
+		this.seats[slot]?.renew({now: false})
 	}
 
 	// Resolve against the live line, not the lease, name or a reused slot. No yield
@@ -504,7 +497,7 @@ export class Lobby {
 			}
 		})
 		this.game.read()
-		for (const seat of this.seats) seat.forceRenew()
+		for (const seat of this.seats) seat.renew({now: true})
 		this.flush()
 	}
 
@@ -538,8 +531,7 @@ export class Lobby {
 			seat.begins(this.clock, this.game.m.tick)
 			line.seed(this.cut(seat.sight))
 		}
-		if (seat.takeNamesDirty()) line.names(this.named())
-		if (seat.takeSealsDirty()) line.seals(this.game.seals())
+		seat.refresh(line, {names: () => this.named(), seals: () => this.game.seals()})
 		this.tellEvents(seat, line, {marks: news || this.clock % FRAMES === 0})
 	}
 

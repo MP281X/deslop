@@ -1,10 +1,10 @@
 // The Gateway-admin tab drives the same lobby as the other players.
-import {Array, Effect, MutableHashMap, Option, Predicate, Record, Tuple, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, Option, Predicate, Record, Tuple, pipe} from 'effect'
 import type {MutableRef} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 
-import type {FriendsSession} from './play.ts'
+import type {Friends} from './friends.ts'
 
 import {Bench} from '#dev/bench.ts'
 import type {Result} from '#dev/bench.ts'
@@ -35,7 +35,7 @@ export type DoorContext = {
 }
 
 export class Door {
-	private readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
+	private readonly friends: MutableRef.MutableRef<Option.Option<Friends>>
 	private ui = Option.none<AdminUi>()
 	private loadingUi = false
 	// A drag may deliver hundreds of samples. Every accepted change renews every seat's checkpoint.
@@ -49,7 +49,7 @@ export class Door {
 	private lastUndying = false
 	private context = Option.none<DoorContext>()
 
-	constructor(friends: MutableRef.MutableRef<Option.Option<FriendsSession>>) {
+	constructor(friends: MutableRef.MutableRef<Option.Option<Friends>>) {
 		this.friends = friends
 	}
 
@@ -65,26 +65,27 @@ export class Door {
 	}
 	get admin() {
 		if (Option.isNone(this.context)) return
-		return Option.getOrUndefined(Option.filter(this.friends.current, session => session.admin()))
+		return Option.getOrUndefined(Option.filter(this.friends.current, session => session.link.admin))
 	}
 
 	private currentSnapshot(ctx: DoorContext) {
-		if (Predicate.isNotUndefined(this.admin)) {
-			this.lastManner = this.admin.manner()
-			this.lastUndying = this.admin.undying()
-		}
-		const standing = this.admin?.standing() ?? []
-		const sky = this.admin?.sky() ?? CLEAR
+		const phone = Option.flatMap(Option.fromUndefinedOr(this.admin), admin => admin.link.phone)
+		Option.map(phone, at => {
+			this.lastManner = at.live.m.manner
+			this.lastUndying = Option.exists(at.live.m.fighter(at.slot), me => me.least > 0)
+		})
+		const foes = Array.filter(this.admin?.standing() ?? [], one => one.body.kind.foe)
+		const sky = Option.match(phone, {onNone: Function.constant(CLEAR), onSome: at => at.live.sky})
 		return {
 			benchProgress: Option.map(this.bench, bench => bench.share),
-			canSpawn: this.admin?.canSpawn() ?? false,
-			foeCount: this.admin?.foeCount() ?? 0,
+			canSpawn: Option.exists(phone, at => at.live.canSpawn),
+			foeCount: foes.length,
 			foeCounts: pipe(
 				ENEMY_KINDS,
 				Array.map(kind =>
 					Tuple.make(
 						kind.name,
-						Array.countBy(standing, one => one.body.kind.foe && one.body.kind.name === kind.name)
+						Array.countBy(foes, one => one.body.kind.name === kind.name)
 					)
 				),
 				Record.fromEntries
@@ -116,23 +117,23 @@ export class Door {
 				if (Predicate.isUndefined(this.admin)) return
 				const shapes = new shapesMod.Shapes()
 				const dev = new pagesMod.DevTab(this.currentSnapshot(ctx), {
-					clearEnemies: () => this.admin?.adminAction(AdminAction.cases.Clear.make({})),
+					clearEnemies: () => this.admin?.link.sendAdmin(AdminAction.cases.Clear.make({})),
 					dismissResults: () => {
 						this.results = []
 					},
 					runBenchmark,
 					setNoDeath: on => {
 						this.lastUndying = on
-						this.admin?.adminAction(AdminAction.cases.NoDeath.make({on}))
+						this.admin?.link.sendAdmin(AdminAction.cases.NoDeath.make({on}))
 					},
 					setSky: (kind, value) => {
 						MutableHashMap.set(this.changes, kind, value)
 					},
 					setStance: manner => {
 						this.lastManner = manner
-						this.admin?.adminAction(AdminAction.cases.Stance.make({manner}))
+						this.admin?.link.sendAdmin(AdminAction.cases.Stance.make({manner}))
 					},
-					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
+					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.link.sendAdmin(AdminAction.cases.Spawn.make({kind})),
 					stopBenchmark: () => {
 						this.stopBenchmark()
 					},
@@ -165,7 +166,7 @@ export class Door {
 	private visit(ctx: DoorContext, place: number) {
 		const spot = ctx.land.places[place]?.spot
 		if (Predicate.isUndefined(spot)) return
-		this.admin?.adminAction(AdminAction.cases.Teleport.make({place}))
+		this.admin?.link.sendAdmin(AdminAction.cases.Teleport.make({place}))
 		ctx.face(spot.yaw)
 	}
 	private readonly startBenchmark = () => {
@@ -194,10 +195,10 @@ export class Door {
 			ctx.sheet.showDev()
 		})
 	}
-	private sendsWeather(admin: FriendsSession, now: number) {
+	private sendsWeather(admin: Friends, now: number) {
 		if (now - this.sent < 100 || MutableHashMap.size(this.changes) === 0) return
 		for (const entry of this.changes) {
-			admin.adminAction(AdminAction.cases.Weather.make({field: entry[0], value: entry[1]}))
+			admin.link.sendAdmin(AdminAction.cases.Weather.make({field: entry[0], value: entry[1]}))
 		}
 		MutableHashMap.clear(this.changes)
 		this.sent = now
@@ -212,7 +213,7 @@ export class Door {
 		}
 		if (Option.isNone(this.ui)) this.mountAdminUi()
 		this.sendsWeather(admin, now)
-		if (Option.isSome(this.bench) && admin.waitReason() !== 'connected') this.stopBenchmark()
+		if (Option.isSome(this.bench) && admin.link.waitReason !== 'connected') this.stopBenchmark()
 		this.benchmark?.step(now)
 		Option.map(this.ui, ui => ui.dev.update(this.currentSnapshot(ctx)))
 	}

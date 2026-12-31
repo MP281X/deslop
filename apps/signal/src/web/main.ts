@@ -5,9 +5,9 @@ import type {HttpClient} from 'effect/http'
 
 import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 
+import type {Friends} from '#stage/friends.ts'
 import {startOpening} from '#stage/opening.ts'
 import {playGame} from '#stage/play.ts'
-import type {FriendsSession} from '#stage/play.ts'
 import {again, part, renewed} from '#stage/renew.ts'
 import {LINE, Retries, takeTurn} from '#stage/retries.ts'
 import {Watch} from '#stage/watch.ts'
@@ -29,7 +29,7 @@ Effect.gen(function* () {
 	const screen = document.getElementById('screen')
 	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
 
-	const friends = MutableRef.make(Option.none<FriendsSession>())
+	const friends = MutableRef.make(Option.none<Friends>())
 	const runAsync = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 	const renew = renewed(new URL(import.meta.url).pathname)
 	addEventListener('again', () => {

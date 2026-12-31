@@ -1,7 +1,7 @@
 import {Array, MutableHashMap, Number, Option, Predicate, pipe} from 'effect'
 
+import type {Friends} from './friends.ts'
 import {Paving} from './paving.ts'
-import type {FriendsSession} from './play.ts'
 
 import {Drapes} from '#figure/drapes.ts'
 import type {Pose} from '#figure/pose.ts'
@@ -30,7 +30,7 @@ export type Line = {
 	readonly environment: Environment
 	readonly events: readonly WireEvent[]
 	readonly now: number
-	readonly session: Option.Option<FriendsSession>
+	readonly session: Option.Option<Friends>
 }
 
 type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; mark: number; time: number}
@@ -172,7 +172,7 @@ export class Actors {
 	// A departing friend's last pose is only a drawing: no target, life bar, movement or collision.
 	private leaves(nth: number, one: Dressed, seconds: number, line: Line) {
 		if (nth === 0 || nth > FRIENDS) return false
-		const waiting = Option.exists(line.session, session => f64(session.away, Number.decrement(nth)) > line.now)
+		const waiting = Option.exists(line.session, session => f64(session.link.away, Number.decrement(nth)) > line.now)
 		const next = one
 		next.fade = Number.min(waiting ? 0.76 : 1, next.fade + seconds * 3.6)
 		if (next.fade >= 1) return false

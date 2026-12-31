@@ -5,8 +5,8 @@ import type {MutableRef} from 'effect'
 
 import type {Canvas} from './canvas.ts'
 import type {Door} from './door.ts'
+import type {Friends, PlayFocus} from './friends.ts'
 import type {OpeningScreen} from './opening.ts'
-import type {FriendsSession, PlayFocus} from './play.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import type {World} from './running.ts'
 import {under} from './spans.ts'
@@ -63,7 +63,7 @@ type Moment = {
 	readonly focus: PlayFocus
 	readonly now: number
 	readonly player: Option.Option<Player>
-	readonly session: FriendsSession
+	readonly session: Friends
 	readonly standing: readonly Standing[]
 }
 
@@ -149,21 +149,22 @@ export class Pictures {
 		const cam = this.follow(moment)
 		// Only the picture is left out: the fight, the line, the camera and the sound went on.
 		if (!this.on.watch.load.full && (this.streaming || !this.accent.hold(now, dt))) this.show(moment, cam)
-		const steps = moment.session.substeps()
-		this.on.watch.substeps({cloth: this.cloth, replays: steps.replays, sim: steps.substeps})
+		Option.map(moment.session.link.phone, phone => {
+			this.on.watch.substeps({cloth: this.cloth, replays: phone.lastReplays, sim: phone.lastSubsteps})
+		})
 		this.on.watch.end()
 	}
 
 	// Tells the cover how the line to the server is, and whether the world is full. Nobody plays alone while he waits.
 	private isFull() {
 		const session = Option.getOrUndefined(this.on.door.line)
-		const full = session?.full() ?? false
+		const full = session?.link.full ?? false
 		const waits = Option.isNone(seated(session?.standing() ?? []))
 		this.on.opening.recovering({
 			full,
 			line: true,
 			// The line broke in play, or the server has had no seat for him for too long.
-			lost: this.playing ? (session?.lost() ?? false) : waits && performance.now() - this.started > SEATS
+			lost: this.playing ? (session?.link.lost ?? false) : waits && performance.now() - this.started > SEATS
 		})
 		return full
 	}
@@ -193,7 +194,7 @@ export class Pictures {
 			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(seated(one.standing)))
 		)
 		if (Option.isNone(moment)) {
-			const reason = Option.map(this.on.door.line, session => session.waitReason())
+			const reason = Option.map(this.on.door.line, session => session.link.waitReason)
 			this.on.watch.gate(`seat:${Option.getOrElse(reason, Function.constant('connecting'))}`)
 		}
 		return Option.filter(moment, one => this.dressed(one))
@@ -226,9 +227,9 @@ export class Pictures {
 		if (this.on.world.camera.ink > 0 || String.isNonEmpty(this.on.canvas.element.style.opacity)) {
 			this.on.canvas.element.style.opacity = this.on.world.camera.ink > 0 ? `${1 - this.on.world.camera.ink}` : ''
 		}
-		if (this.on.world.hands.takeClick()) moment.session.dry()
+		if (this.on.world.hands.takeClick()) moment.session.sound.event({n: 'dry'})
 		this.on.watch.picture.mark(Step.Camera)
-		const events = moment.session.events()
+		const events = moment.session.link.events()
 		this.on.watch.picture.mark(Step.Events)
 		moment.session.hear(events, moment.standing, {x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, moment.focus)
 		this.on.watch.picture.mark(Step.Sound)
@@ -265,7 +266,7 @@ export class Pictures {
 				hero: [moment.focus.x, moment.focus.y, moment.focus.z, cloak?.main ?? 0],
 				near: this.on.world.camera.near,
 				punch: this.accent.punch(events, slot, moment.now),
-				seals: Option.getOrUndefined(moment.session.roster())?.seals() ?? [],
+				seals: Option.getOrUndefined(moment.session.link.roster)?.seals() ?? [],
 				sink: this.on.world.sheet.sink
 			},
 			time: moment.now / 1000
@@ -359,7 +360,7 @@ export class Pictures {
 			figures: {
 				...this.on.engine.meter.counts,
 				...stepAttributes(this.on.watch.picture.steps),
-				...under('sound', moment.session.soundStats({ends: false}))
+				...under('sound', moment.session.sound.stats({ends: false}))
 			},
 			graphics: this.on.watch.load.graphics,
 			memory: this.on.engine.meter.memory,
@@ -379,10 +380,15 @@ export class Pictures {
 	// What the play looks like now, for whoever reads of it in Scope.
 	private scene(window: {readonly ends: boolean}) {
 		const session = Option.getOrUndefined(this.on.door.line)
-		const hour = hourOf(session?.sky() ?? CLEAR)
+		const hour = hourOf(
+			Option.match(session?.link.phone ?? Option.none(), {
+				onNone: Function.constant(CLEAR),
+				onSome: phone => phone.live.sky
+			})
+		)
 		return {
 			connected: Predicate.isNotUndefined(session),
-			...session?.network(window),
+			...session?.link.network(window),
 			device: this.on.world.hands.device,
 			...crowdOf(this.shown.standing),
 			height: this.on.canvas.element.height,
@@ -391,7 +397,7 @@ export class Pictures {
 			night: Number.round(hour.night, 2),
 			rain: Number.round(hour.rain, 2),
 			'render.scale': this.on.canvas.sharpness.scale,
-			...under('sound', session?.soundStats(window) ?? {}),
+			...under('sound', session?.sound.stats(window) ?? {}),
 			width: this.on.canvas.element.width
 		}
 	}
