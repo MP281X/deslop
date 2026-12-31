@@ -18,8 +18,6 @@ scene.cycles.samples = 16
 scene.cycles.use_denoising = False
 
 
-
-
 class Part:
     """Builds one mesh in game Y-up coords, stored as Blender (x, -z, y)."""
 
@@ -219,6 +217,7 @@ def pack_part(part, obj, ao_values):
     # Keep one vertex stream. The optional second index run welds subpixel
     # detail in metres, never across material or moving banner seams.
     distant = []
+    # A parcel may reuse a local name (bed, pier, arcade) with a different scale.
     step = part.step or {'oak_leaf': .18, 'pine_leaf': .16, 'vigil': .139, 'stele': .184,
             'tower': .265, 'abbey': .225, 'arcade': .215, 'chalet': .25, 'pier': .235}.get(part.name)
     if step:
@@ -309,7 +308,7 @@ def pack(name, parts):
 
     pad4()
     gltf = {
-        'asset': {'version': '2.0',  'generator': 'signal-quarter.py' if name == 'quarter' else 'signal-grove.py' },
+        'asset': {'version': '2.0', 'generator': 'signal-quarter.py' if name == 'quarter' else 'signal-grove.py'},
         'extensionsUsed': ['KHR_mesh_quantization'],
         'buffers': [{'byteLength': len(blob)}],
         'bufferViews': buffer_views,
@@ -323,4 +322,3 @@ def pack(name, parts):
     dest = Path('apps/signal/src/bin') / (name + '.bin')
     dest.write_bytes(gz)
     print(f'{name} parcel bytes: {len(gz)}')
-
