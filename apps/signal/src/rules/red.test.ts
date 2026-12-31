@@ -37,7 +37,7 @@ type Case = {readonly aside: number; readonly far: number; readonly move: string
 function meets(row: Case, answer: {readonly at: number; readonly way: number; readonly word: number}) {
 	const game = new Game({...FIELD, encounters: [testEncounter(HOME, {population: [row.name], radius: 19})]})
 	game.join(0, Option.some({...HOME, yaw: Math.PI, z: row.far}))
-	game.join(FRIENDS, Option.some(HOME), {ground: 0, kind: numberOfEnemy(row.name)})
+	game.join(FRIENDS, Option.some(HOME), {ground: 0, kind: numberOfEnemy(row.name), nth: 0})
 	const hero = Option.getOrThrow(game.m.fighter(0))
 	const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
 	const input = new ActorInput()
