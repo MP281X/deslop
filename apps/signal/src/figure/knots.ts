@@ -4,6 +4,7 @@ import {Number} from 'effect'
 import type {Air} from './sheet.ts'
 
 import {clamp, f32, forRange, lerp} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
 import type {Quat} from '#rules/vector.ts'
 
 // Writes how a quaternion turns as three rows of four numbers. The fourth of each is left as it is.
@@ -29,6 +30,13 @@ export function writeRotation(turn: Quat, out: Float32Array, at = 0) {
 	dst[at + 10] = 1 - 2 * (xx + yy)
 }
 
+// One number of where a place in a bone's space is: a row of its matrix, from `j` on.
+export function axis(matrix: Float32Array, j: number, at: Spot) {
+	return (
+		f32(matrix, j) * at.x + f32(matrix, Number.increment(j)) * at.y + f32(matrix, j + 2) * at.z + f32(matrix, j + 3)
+	)
+}
+
 export class Knots {
 	readonly points: Float32Array<ArrayBuffer>
 	protected readonly old: Float32Array<ArrayBuffer>
@@ -48,16 +56,16 @@ export class Knots {
 
 	// Without gaining any speed.
 	protected haul(j: number, x: number, y: number, z: number) {
-		this.nudge(j, x, y, z, 1)
+		this.nudge(j, x, y, z)
 		this.old[j] = f32(this.old, j) + x
 		this.old[Number.increment(j)] = f32(this.old, Number.increment(j)) + y
 		this.old[j + 2] = f32(this.old, j + 2) + z
 	}
 
-	protected nudge(j: number, x: number, y: number, z: number, share: number) {
-		this.points[j] = f32(this.points, j) + x * share
-		this.points[Number.increment(j)] = f32(this.points, Number.increment(j)) + y * share
-		this.points[j + 2] = f32(this.points, j + 2) + z * share
+	protected nudge(j: number, x: number, y: number, z: number) {
+		this.points[j] = f32(this.points, j) + x
+		this.points[Number.increment(j)] = f32(this.points, Number.increment(j)) + y
+		this.points[j + 2] = f32(this.points, j + 2) + z
 	}
 
 	protected gapSq(i: number, j: number) {
@@ -100,26 +108,21 @@ export class Knots {
 		})
 	}
 
-	// Pulls two points toward their rest distance squared. `secondScale` is 1 when the second end moves, 0 when pinned.
-	protected pullLink(i: number, j: number, restSq: number, hold: number, firstShare: number, secondScale: number) {
-		const i1 = Number.increment(i)
-		const j1 = Number.increment(j)
-		const px = f32(this.points, i)
-		const py = f32(this.points, i1)
-		const pz = f32(this.points, i + 2)
-		const x = f32(this.points, j) - px
-		const y = f32(this.points, j1) - py
-		const z = f32(this.points, j + 2) - pz
-		const far = x * x + y * y + z * z + 1e-9
-		const f = ((far - restSq) / (far + restSq)) * hold
-		const near = f * firstShare
-		this.points[i] = px + x * near
-		this.points[i1] = py + y * near
-		this.points[i + 2] = pz + z * near
-		const back = 1 + (near - f) * secondScale
-		this.points[j] = px + x * back
-		this.points[j1] = py + y * back
-		this.points[j + 2] = pz + z * back
+	// How far two points are from their rest distance squared: above 0 too far apart, below 0 too near.
+	protected strain(i: number, j: number, restSq: number) {
+		const far = this.gapSq(i, j) + 1e-9
+		return (far - restSq) / (far + restSq)
+	}
+
+	// Two points go shares of the way between them, both told from the first to the second.
+	protected close(i: number, j: number, first: number, second: number) {
+		const x = f32(this.points, j) - f32(this.points, i)
+		const y = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(i))
+		const z = f32(this.points, j + 2) - f32(this.points, i + 2)
+		this.points[j] = f32(this.points, i) + x * (1 + second)
+		this.points[Number.increment(j)] = f32(this.points, Number.increment(i)) + y * (1 + second)
+		this.points[j + 2] = f32(this.points, i + 2) + z * (1 + second)
+		this.nudge(i, x * first, y * first, z * first)
 	}
 
 	// On the ground a point is held at that height and rubs along it.

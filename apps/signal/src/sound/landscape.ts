@@ -13,6 +13,7 @@ import {prng} from './tone.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import {isBoss} from '#rules/encounter.ts'
+import type {Spot} from '#rules/math.ts'
 
 const SILENT = {gain: 0, pan: 0}
 const EASES = {fades: 0.11, swells: 0.09}
@@ -53,7 +54,7 @@ export class Landscape {
 		)
 	}
 
-	private near(spot: Option.Option<{readonly x: number; readonly y: number; readonly z: number}>, level: number) {
+	private near(spot: Option.Option<Spot>, level: number) {
 		return Option.match(spot, {
 			onNone: () => SILENT,
 			onSome: point => {
