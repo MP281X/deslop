@@ -47,19 +47,33 @@ export class KeeperMind extends Mind<KeeperWays> {
 	protected override think() {
 		if (this.me.foe.dead) return
 		const act = this.me.act
-		if (act.on) {
-			if (act.def.power > 0 && act.t < act.def.track && act.name !== 'breakwater' && act.name !== 'close') {
-				this.me.faceTo(this.me.toward)
-				if (act.t < act.def.lunge.from) this.me.act.reaches(keeperStep(act.def, this.me.range))
-			}
+		if (!act.on) {
+			this.engage()
 			return
 		}
-		this.engage()
+		if (act.def.power <= 0 || act.t >= act.def.track || act.name === 'breakwater' || act.name === 'close') return
+		this.me.faceTo(this.me.toward)
+		if (act.t < act.def.lunge.from) this.me.act.reaches(keeperStep(act.def, this.me.range))
 	}
 
 	protected engage() {
 		this.me.faceTo(this.to)
 		this.t += DT
+		const next = this.nextMove()
+		const far = this.ways.reach[next] ?? 3
+		if (next === 'crossing' && this.roundFin()) return
+		const clear = this.visible()
+		this.seenFor = clear ? this.seenFor + DT : 0
+		if (this.ready(next, far)) {
+			this.attack(next)
+			return
+		}
+		const pace = clear ? clamp((this.range - far + 1.2) * 3, 0, this.ways.pace) : this.ways.pace
+		const aside = this.t < this.wait * 0.72 ? this.ways.hunt * this.side : 0
+		this.walks(pace, aside)
+	}
+
+	private nextMove() {
 		if (this.split !== this.me.secondHalf) {
 			this.split = this.me.secondHalf
 			this.me.finStep = 0
@@ -67,26 +81,19 @@ export class KeeperMind extends Mind<KeeperWays> {
 			if (this.split) this.table.chronicle.say('turn', this.me)
 		}
 		const pattern = this.split ? this.ways.second : this.ways.first
-		const next = pattern[this.beat % pattern.length] ?? pattern[0]
-		const far = this.ways.reach[next] ?? 3
-		if (next === 'crossing' && this.roundFin()) return
-		// It can commit mid-stride. Waiting for a standstill or a perfect bearing
-		// leaves a circling opponent safe at either edge of its reach.
-		const clear = this.visible()
-		this.seenFor = clear ? this.seenFor + DT : 0
-		if (
+		return pattern[this.beat % pattern.length] ?? pattern[0]
+	}
+
+	// Commit mid-stride. Waiting for a standstill or a perfect bearing
+	// leaves a circling opponent safe at either edge of its reach.
+	private ready(next: string, far: number) {
+		return (
 			this.seenFor > (next === 'crossing' ? 0.32 : 0.15) &&
 			this.range <= far &&
 			this.t >= this.wait &&
 			Math.abs(wrap(this.to - this.me.yaw)) < 0.52 &&
 			this.mayStrike(1.5)
-		) {
-			this.attack(next)
-			return
-		}
-		const pace = clear ? clamp((this.range - far + 1.2) * 3, 0, this.ways.pace) : this.ways.pace
-		const aside = this.t < this.wait * 0.72 ? this.ways.hunt * this.side : 0
-		this.walks(pace, aside)
+		)
 	}
 
 	// Both sides of the chest must clear the stone before the warning starts.

@@ -24,6 +24,16 @@ const ROUND = [0, 0.5, -0.5, 1, -1] as const
 const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 
+function planted(one: Fighter, far: number) {
+	const act: Act = one.act
+	if (one.dead || far > 9 || far < 1) return false
+	const weight = act.name === 'weight'
+	if (!weight && act.name !== 'rip') return false
+	// Leave the flight and both ends of a network step inside the plant.
+	const budget = 0.31 + far * 0.034
+	return act.t >= (weight ? 0.95 : 1.32) && act.t + budget <= (weight ? 1.94 : 2.51)
+}
+
 export class Hook {
 	// How far the left arm has gone to the rope, and how far the hook has flown.
 	arm = 0
@@ -171,14 +181,7 @@ export class Hook {
 	private shoulder(one: Fighter) {
 		const at: Vec = one.hook.target
 		const here = this.here()
-		const far = here.distance(at)
-		const act: Act = one.act
-		if (one.dead || far > 9 || far < 1) return false
-		const weight = act.name === 'weight'
-		if (!weight && act.name !== 'rip') return false
-		// Leave the flight and both ends of a network step inside the plant.
-		const budget = 0.31 + far * 0.034
-		if (act.t < (weight ? 0.95 : 1.32) || act.t + budget > (weight ? 1.94 : 2.51)) return false
+		if (!planted(one, here.distance(at))) return false
 		this.passage.gather(here, at)
 		const direction = exactAtan2(here.x - one.place.x, here.z - one.place.z)
 		if (
@@ -594,15 +597,21 @@ export class Hook {
 		v.z = exactCos(heading) * carry
 	}
 
+	private carry(options: {readonly launch: boolean}) {
+		const fighter: Fighter = this.fighter
+		const hook: Handling['hook'] = fighter.feel.hook
+		if (this.vault) fighter.velocity.put(0, 0, 0)
+		else if (this.fixed) this.flow(options)
+		else if (Option.isSome(this.hauled)) fighter.velocity.put(0, 0, 0)
+		else fighter.velocity.scale(hook.last / larger(hook.last, this.flat))
+	}
+
 	private arrive() {
 		const fighter: Fighter = this.fighter
 		const hook: Handling['hook'] = fighter.feel.hook
 		const launch = this.fixed && (this.coastTime > 0 || fighter.alt > 0.4)
 		const opens = this.by >= 0 && fighter.kind.foe
-		if (this.vault) fighter.velocity.put(0, 0, 0)
-		else if (this.fixed) this.flow({launch})
-		else if (Option.isSome(this.hauled)) fighter.velocity.put(0, 0, 0)
-		else fighter.velocity.scale(hook.last / larger(hook.last, this.flat))
+		this.carry({launch})
 		fighter.gain.put(0, 0, 0)
 		fighter.contact.trust(fighter.place)
 		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.

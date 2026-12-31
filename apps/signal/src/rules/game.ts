@@ -448,18 +448,20 @@ export class Game {
 
 	// A trial is over once its guard has fallen, or somebody alive has reached the altar. A boss is beaten once it falls.
 	private checkDefeats() {
-		for (const slot of POSTS) {
-			const foe = this.v[slot]
-			const fight = foe?.on === true && foe.dead ? this.m.ground(slot) : undefined
-			if (
-				Predicate.isNotUndefined(fight) &&
-				(isBoss(fight) || Option.exists(fight.site, site => SETTLEMENTS[site.kind].trial))
-			) {
-				this.clearSeal(fight.key)
-			}
-		}
+		for (const slot of POSTS) this.sealDefeat(slot)
 		for (const one of this.here) {
 			if (!one.view.dead) this.touchAltar(one.view)
+		}
+	}
+
+	private sealDefeat(slot: number) {
+		const foe = this.v[slot]
+		const fight = foe?.on === true && foe.dead ? this.m.ground(slot) : undefined
+		if (
+			Predicate.isNotUndefined(fight) &&
+			(isBoss(fight) || Option.exists(fight.site, site => SETTLEMENTS[site.kind].trial))
+		) {
+			this.clearSeal(fight.key)
 		}
 	}
 
@@ -968,13 +970,15 @@ export class Game {
 		// Their enemies first: one that strayed would still stand where they are to get up.
 		for (const slot of POSTS) {
 			const foe = this.v[slot]
-			if (foe?.on === true && this.fought(slot, foe, fallen)) {
-				const rehearsal = !foe.dead && Option.exists(this.m.fighter(slot), fighter => fighter.rehearsing)
-				this.bringBack(slot, foe)
-				if (rehearsal) Option.map(this.m.fighter(slot), fighter => fighter.rehearse())
-			}
+			if (foe?.on === true && this.fought(slot, foe, fallen)) this.restart(slot, foe)
 		}
 		for (const one of party) this.raise(one.slot, this.refuge(one.slot, one.view))
+	}
+
+	private restart(slot: number, foe: ActorView) {
+		const rehearsal = !foe.dead && Option.exists(this.m.fighter(slot), fighter => fighter.rehearsing)
+		this.bringBack(slot, foe)
+		if (rehearsal) Option.map(this.m.fighter(slot), fighter => fighter.rehearse())
 	}
 
 	// Close to where one of them lies, or a boss on whose ground he does.

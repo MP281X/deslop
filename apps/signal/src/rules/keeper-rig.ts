@@ -32,7 +32,8 @@ class Chain {
 		a.turn.product(frame, this.delta)
 	}
 
-	bend(frame: Quat, base: Bone, knee: Bone, end: Bone, lengths: readonly [number, number], pole: Vec3) {
+	bend(frame: Quat, bones: readonly [Bone, Bone, Bone], lengths: readonly [number, number], pole: Vec3) {
+		const [base, knee, end] = bones
 		const [upper, lower] = lengths
 		const axis = this.axis.difference(end.at, base.at)
 		const length = larger(0.001, axis.length())
@@ -86,6 +87,18 @@ export class KeeperRig {
 		return step
 	}
 
+	private phase(side: number, lead: number, step: {readonly flies: boolean}) {
+		const lunge: Motion['lunge'] = this.body.act.def.lunge
+		const first = (side === -1) === (lead === 0)
+		const early = first ? 0.17 : -0.02
+		const late = first ? -0.02 : 0.17
+		const spring = lead > 0 ? 0.11 : 0.04
+		const catchUp = lead > 0 ? 0.01 : 0.15
+		const lift = lunge.from - (step.flies ? spring : early)
+		const land = lunge.to + (step.flies ? catchUp : late)
+		return smooth(this.body.act.t, lift, land)
+	}
+
 	private lunge(side: number, lead: number) {
 		const f: Fighter = this.body
 		const lunge: Motion['lunge'] = f.act.def.lunge
@@ -93,14 +106,7 @@ export class KeeperRig {
 		// In the two leaps all four feet leave the rock. Otherwise carry the
 		// leading foot first and let the other stay behind under the load.
 		const flies = f.act.name === 'crossing' || f.act.name === 'bound'
-		const first = (side === -1) === (lead === 0)
-		const early = first ? 0.17 : -0.02
-		const late = first ? -0.02 : 0.17
-		const spring = lead > 0 ? 0.11 : 0.04
-		const catchUp = lead > 0 ? 0.01 : 0.15
-		const lift = lunge.from - (flies ? spring : early)
-		const land = lunge.to + (flies ? catchUp : late)
-		const phaseOfStep = smooth(f.act.t, lift, land)
+		const phaseOfStep = this.phase(side, lead, {flies})
 		const high = exactSin(Math.PI * phaseOfStep)
 		if (flies) {
 			step.y += (lead > 0 ? 0.14 : 0.41) * high
@@ -227,7 +233,7 @@ export class KeeperRig {
 			const d = this.stride(side, 0)
 			this.point(leg.foot, side * 0.58 + d.x, 0.26 + d.y, d.z)
 			leg.foot.at.y += r.low(leg.foot.at) - r.ground
-			this.chain.bend(this.frame, leg.thigh, leg.shin, leg.foot, [0.9, 0.84], [side * 0.27, 0, 1])
+			this.chain.bend(this.frame, [leg.thigh, leg.shin, leg.foot], [0.9, 0.84], [side * 0.27, 0, 1])
 			this.chain.align(this.frame, leg.thigh, leg.shin, DOWN)
 			this.chain.align(this.frame, leg.shin, leg.foot, DOWN)
 			leg.foot.point(leg.toe.at, 0, 0, 0.36)
@@ -243,30 +249,31 @@ export class KeeperRig {
 	}
 	private iron() {
 		const f: Fighter = this.body
-		const p: Pose = this.pose
 		const r: Rig = f.rig
 		const fold = this.fold()
 		r.chest.point(r.arms[0].upper.at, 1, 0.35, 0)
 		r.chest.point(r.arms[1].upper.at, -1.2, 0.55, 0)
-		for (const arm of r.arms) {
-			const long = arm.side === -1
-			const goal = long ? p.grip : p.palm
-			this.point(arm.hand, goal.x, goal.y, goal.z + this.walk * exactSin(TURN * f.feet.phase) * arm.side * 0.41)
-			this.chain.bend(
-				this.frame,
-				arm.upper,
-				arm.fore,
-				arm.hand,
-				long ? [1.3, 1.8] : [1, 0.8],
-				long ? [arm.side + 1.25 * fold, -0.42 - 0.58 * fold, -0.8 + 0.42 * fold] : [1, 0.06, -1.7]
-			)
-			this.chain.align(this.frame, arm.upper, arm.fore, long ? [-0.25, -1.3, 0] : DOWN)
-			this.chain.align(this.frame, arm.fore, arm.hand, long ? [-0.22, -1.8, 0] : DOWN)
-			arm.hand.turn.set(arm.fore.turn)
-		}
+		for (const arm of r.arms) this.brace(arm, fold)
 		const iron = r.arms[1]
 		f.blade.root.between(iron.fore.at, iron.hand.at, 0.07)
 		iron.hand.point(f.blade.tip, 0, -0.37, 0)
+	}
+
+	private brace(arm: Rig['arms'][number], fold: number) {
+		const f: Fighter = this.body
+		const p: Pose = this.pose
+		const long = arm.side === -1
+		const goal = long ? p.grip : p.palm
+		this.point(arm.hand, goal.x, goal.y, goal.z + this.walk * exactSin(TURN * f.feet.phase) * arm.side * 0.41)
+		this.chain.bend(
+			this.frame,
+			[arm.upper, arm.fore, arm.hand],
+			long ? [1.3, 1.8] : [1, 0.8],
+			long ? [arm.side + 1.25 * fold, -0.42 - 0.58 * fold, -0.8 + 0.42 * fold] : [1, 0.06, -1.7]
+		)
+		this.chain.align(this.frame, arm.upper, arm.fore, long ? [-0.25, -1.3, 0] : DOWN)
+		this.chain.align(this.frame, arm.fore, arm.hand, long ? [-0.22, -1.8, 0] : DOWN)
+		arm.hand.turn.set(arm.fore.turn)
 	}
 
 	private stalker() {
@@ -288,7 +295,7 @@ export class KeeperRig {
 			this.point(leg.toe, s * 0.42 + d.x, 0.13 + d.y, -1.04 + d.z)
 			leg.toe.at.y += r.low(leg.toe.at) - r.ground
 			leg.toe.point(leg.foot.at, -0.01 * s, 0.27 - (leap ? 0.4 * d.y : 0), -0.3)
-			this.chain.bend(this.frame, leg.thigh, leg.shin, leg.foot, [0.67, 0.86], [s * 0.25, 0, 1])
+			this.chain.bend(this.frame, [leg.thigh, leg.shin, leg.foot], [0.67, 0.86], [s * 0.25, 0, 1])
 			this.chain.align(this.frame, leg.thigh, leg.shin, [0.1 * s, -0.48, 0.46])
 			this.chain.align(this.frame, leg.shin, leg.foot, [-0.04 * s, -0.24, -0.82])
 			this.chain.align(this.frame, leg.foot, leg.toe, [0.01 * s, -0.27, 0.3])
@@ -300,10 +307,15 @@ export class KeeperRig {
 			r.chest.point(arm.upper.at, s * 0.38, -0.01, 0.04)
 			this.point(arm.hand, goal.x + d.x, goal.y + d.y, goal.z + d.z)
 			arm.hand.at.y += r.low(arm.hand.at) - r.ground
-			this.chain.bend(this.frame, arm.upper, arm.fore, arm.hand, [0.55, 0.83], [s * 0.58, -0.27, -1])
+			this.chain.bend(this.frame, [arm.upper, arm.fore, arm.hand], [0.55, 0.83], [s * 0.58, -0.27, -1])
 			this.chain.align(this.frame, arm.upper, arm.fore, [0.05 * s, -0.46, -0.3])
 			this.chain.align(this.frame, arm.fore, arm.hand, [0.03 * s, -0.5, 0.66])
 		}
+		this.claw()
+	}
+	private claw() {
+		const f: Fighter = this.body
+		const r: Rig = f.rig
 		if (f.act.name === 'nail') {
 			f.blade.root.set(r.arms[1].fore.at)
 			r.arms[1].hand.point(f.blade.tip, 0, 0, 0.41)

@@ -89,15 +89,17 @@ export class Warnings implements FightEffect {
 		const shake = (tick(frame.wall) % 2) * WARNING.shake
 		for (const one of frame.standing) {
 			const sign = this.of(one.body)
-			if (sign.dye !== 0) {
-				const size = VALUES.bodies[one.body.kind.name].size
-				const sweep = this.edges.of(one.body)
-				this.warn(sign, sweep, {shake, size})
-				for (const limb of WARNING.also[one.body.act.name] ?? []) this.warn(sign, this.limbOf(one, limb), {shake, size})
-				if (one.body.act.name === WARNING.falls.move) this.under(one, sign.run)
-				if (one.body.act.name === WARNING.ground.move) this.trace(one, sweep, sign.run)
-			}
+			if (sign.dye !== 0) this.drawSign(one, sign, shake)
 		}
+	}
+
+	private drawSign(one: Standing, sign: Sign, shake: number) {
+		const size = VALUES.bodies[one.body.kind.name].size
+		const sweep = this.edges.of(one.body)
+		this.warn(sign, sweep, {shake, size})
+		for (const limb of WARNING.also[one.body.act.name] ?? []) this.warn(sign, this.limbOf(one, limb), {shake, size})
+		if (one.body.act.name === WARNING.falls.move) this.under(one, sign.run)
+		if (one.body.act.name === WARNING.ground.move) this.trace(one, sweep, sign.run)
 	}
 	// Another part of him that strikes with the same blow.
 	private limbOf(one: Standing, limb: Limb) {

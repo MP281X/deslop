@@ -22,6 +22,21 @@ export function cell(rect: Rect, count: number, i: number, gap = 0): Rect {
 	return [x + i * pitch, y, pitch - gap, h]
 }
 
+function portraits(
+	column: number,
+	inset: number,
+	room: number,
+	layout: {readonly across: boolean; readonly lines: number}
+) {
+	const faceColumns = column < TILES * TOUCH ? TILES / 2 : TILES
+	const rows = TILES / faceColumns
+	// Two rows of them shrink before the sheet has to scroll.
+	const others = layout.across ? 126 : 141 + layout.lines * 48
+	const widest = smaller(column / faceColumns - 8, (room - others) / rows - 32)
+	const faceHeight = Number.round(clamp(widest, 38, 68), 0) + 32
+	return {faceColumns, faceHeight, faces: [inset, 16, column, faceHeight * rows] satisfies Rect}
+}
+
 // CSS points, never a scaled hit surface. Wrap the two groups onto one line
 // when height is short. Both grids wrap before any target gets too small.
 export function paper(free: number, room: number) {
@@ -37,13 +52,8 @@ export function paper(free: number, room: number) {
 	const toolsX = across ? inset + column + gap : inset
 	const toolWidth = wide - inset - toolsX
 	const lines = toolWidth < least ? 4 : 3
-	const faceColumns = column < TILES * TOUCH ? TILES / 2 : TILES
-	const rows = TILES / faceColumns
-	// Two rows of them shrink before the sheet has to scroll.
-	const others = across ? 126 : 141 + lines * 48
-	const widest = smaller(column / faceColumns - 8, (room - others) / rows - 32)
-	const faceHeight = Number.round(clamp(widest, 38, 68), 0) + 32
-	const faces: Rect = [inset, 16, column, faceHeight * rows]
+	const grid = portraits(column, inset, room, {across, lines})
+	const faces: Rect = grid.faces
 	const rule = faces[1] + faces[3] + 2
 	const weather: Rect = [inset, rule + 2, column, 46]
 	const end = weather[1] + weather[3]
@@ -56,9 +66,7 @@ export function paper(free: number, room: number) {
 	// Keep the outer headings inside the turned paper corners.
 	const margin = wide * 0.105
 	return {
-		faceColumns,
-		faceHeight,
-		faces,
+		...grid,
 		high,
 		lines,
 		results: [margin, 16, wide - 2 * margin, resultsTools[1] - 16] as const,

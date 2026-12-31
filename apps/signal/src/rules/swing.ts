@@ -66,18 +66,26 @@ export class Swing {
 
 	step(others: readonly Fighter[]) {
 		const act: Act = this.me.act
-		this.way.difference(this.me.blade.tip, this.me.tipBefore)
-		this.gone = this.way.length()
-		const speed = this.gone / larger(this.me.last, 1e-5)
-		const was = this.me.fast
-		const least = act.def.iron && was > 0 ? 3 : FAST
 		if (this.me.carved && (act.name === 'breakwater' || act.name === 'close')) {
 			this.me.fast = 0
 			this.front(act, others)
 			return
 		}
-		const force = this.me.carved ? 1 : clamp((speed - least) / 8)
-		this.me.fast = this.cuts(act) ? force : 0
+		this.sweep(act, others)
+	}
+
+	private force(act: Act, speed: number) {
+		if (this.me.carved) return 1
+		const least = act.def.iron && this.me.fast > 0 ? 3 : FAST
+		return clamp((speed - least) / 8)
+	}
+
+	private sweep(act: Act, others: readonly Fighter[]) {
+		this.way.difference(this.me.blade.tip, this.me.tipBefore)
+		this.gone = this.way.length()
+		const speed = this.gone / larger(this.me.last, 1e-5)
+		const was = this.me.fast
+		this.me.fast = this.cuts(act) ? this.force(act, speed) : 0
 		this.along.set(this.way)
 		if (this.gone > 1e-6) this.along.unit()
 		if (this.me.fast > 0) this.dodges(act, others)
@@ -101,7 +109,7 @@ export class Swing {
 			const dx = foe.place.x - this.me.place.x
 			const dz = foe.place.z - this.me.place.z
 			if (
-				!atFront(act.def, act.t, dx, dz, this.me.yaw) ||
+				!atFront(act.def, act.t, {x: dx, z: dz}, this.me.yaw) ||
 				!this.me.contact.clear(this.me.rig.belly.at, foe.rig.belly.at)
 			) {
 				return
@@ -225,10 +233,14 @@ export class Swing {
 	}
 
 	private reaches(other: Fighter) {
+		if (other.dead || !other.firm || other.immune > 0) return false
+		return this.inReach(other)
+	}
+
+	private inReach(other: Fighter) {
 		const at = this.probe === other.slot ? this.shift : NOWHERE
 		const x = this.me.place.x - other.place.x - at.x
 		const z = this.me.place.z - other.place.z - at.z
-		if (other.dead || !other.firm || other.immune > 0) return false
 		// The waterline is low even when the elbow clips a jumping heel.
 		if (this.me.act.name === 'sluice' && other.alt > 0.35) return false
 		if (exactHypot(x, z) >= (this.me.carved || other.carved ? 5 : 4)) return false
@@ -314,6 +326,11 @@ export class Swing {
 		})
 	}
 
+	private get width() {
+		if (this.me.carved) return this.me.kind.build === SENTINEL ? 0.32 : 0.21
+		return this.me.kind.foe ? EDGE : EDGE + 0.06
+	}
+
 	private meetPart(foe: Fighter, index: number, part: Part, share: number) {
 		const before = foe.partsBefore[index] ?? part
 		this.a.between(before.a, part.a, share)
@@ -322,10 +339,7 @@ export class Swing {
 			this.a.add(this.shift)
 			this.b.add(this.shift)
 		}
-		// The hero's reaches a little further.
-		const radius = this.me.kind.build === SENTINEL ? 0.32 : 0.21
-		const width = this.me.kind.foe ? EDGE : EDGE + 0.06
-		const thick = part.radius + (this.me.carved ? radius : width)
+		const thick = part.radius + this.width
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick
 		if (gap >= 0 || this.near.along >= this.end) return
 		// A lunge can put even the hilt beyond a thin wall. The sweep starts at the hilt.

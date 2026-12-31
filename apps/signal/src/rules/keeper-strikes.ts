@@ -1,6 +1,7 @@
 import {Number, Predicate} from 'effect'
 
 import {exactAtan2, exactHypot} from './exact.ts'
+import type {Flat} from './math.ts'
 import {clamp, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 
@@ -43,11 +44,11 @@ export function throughGap(dx: number, dz: number, yaw: number) {
 	return Math.abs(wrap(exactAtan2(dx, dz) - yaw - GAP)) < BREAK
 }
 
-export function atFront(move: Motion, time: number, dx: number, dz: number, yaw: number) {
+export function atFront(move: Motion, time: number, offset: Flat, yaw: number) {
 	if (!Number.between(time, {maximum: move.bite[1], minimum: move.touch})) return false
-	const distance = exactHypot(dx, dz)
+	const distance = exactHypot(offset.x, offset.z)
 	const inward = move.name === 'close'
-	if (distance > (inward ? 7 : 8) || (inward && throughGap(dx, dz, yaw))) return false
+	if (distance > (inward ? 7 : 8) || (inward && throughGap(offset.x, offset.z, yaw))) return false
 	const leads = frontRadius(move, time)
 	const trails = frontRadius(move, time - 0.1)
 	return inward ? distance >= leads && distance < trails : distance <= leads && distance > trails

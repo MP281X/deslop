@@ -25,7 +25,7 @@ it('paints the ground that is struck, all of it and nothing else', () => {
 			const span = spanOf(struck.way, yaw)
 			const angle = span.from + 0.013 + (turn / 24) * 2 * Math.PI
 			const isPainted = far > struck.inner && far < struck.outer && angle < span.to
-			assert.strictEqual(isPainted, atFront(move, time, Math.sin(angle) * far, Math.cos(angle) * far, yaw))
+			assert.strictEqual(isPainted, atFront(move, time, {x: Math.sin(angle) * far, z: Math.cos(angle) * far}, yaw))
 		}
 	}
 })

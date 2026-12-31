@@ -41,7 +41,8 @@ function knocks(r: Random, f: number, all: readonly Knock[]) {
 }
 
 // The spines of the fan, one after another between two moments, from one pitch to another.
-function fan(r: Random, count: number, when: readonly [number, number], f: number, by: number) {
+function fan(r: Random, count: number, when: readonly [number, number], pitch: readonly [number, number]) {
+	const [f, by] = pitch
 	return knocks(
 		r,
 		f,
@@ -96,7 +97,7 @@ export const STALKER_SOUNDS = {
 	}),
 	// The fan claps shut spine by spine, then the fur stands up.
 	stalker_broadside: wave(0.65, 0.6, 9341, r => {
-		const shuts = fan(r, 7, [0, 0.2], 980 * jit(r, 0.05), 0.5)
+		const shuts = fan(r, 7, [0, 0.2], [980 * jit(r, 0.05), 0.5])
 		const hair = makeSvf(1200, 1.1)
 		const by = jit(r, 0.05)
 		return t => {
@@ -109,7 +110,7 @@ export const STALKER_SOUNDS = {
 		}
 	}),
 	stalker_broken: wave(0.48, 0.76, 9381, r => {
-		const splits = fan(r, 5, [0, 0.16], 690 * jit(r, 0.05), 0.62)
+		const splits = fan(r, 5, [0, 0.16], [690 * jit(r, 0.05), 0.62])
 		const throat = makeSvf(620, 3)
 		const coat = makeSvf(800, 1)
 		const low = thump(46, 80, 0.03)
@@ -121,7 +122,7 @@ export const STALKER_SOUNDS = {
 	}),
 	// The fan goes up, ever higher, and the claw draws its arc over the ground.
 	stalker_close: wave(0.95, 0.58, 9421, r => {
-		const opens = fan(r, 11, [0, 0.56], 520 * jit(r, 0.05), 2.5)
+		const opens = fan(r, 11, [0, 0.56], [520 * jit(r, 0.05), 2.5])
 		const claw = scratch(r, 1700 * jit(r, 0.05))
 		return t => {
 			const arc = rise(t, 0.4, 0.95)
@@ -157,7 +158,7 @@ export const STALKER_SOUNDS = {
 		const body = makeSvf(560, 0.9)
 		const snow = makeSvf(1700, 1)
 		const low = thump(38, 30, 0.5)
-		const shuts = fan(r, 10, [0.6, 1.05], 880 * jit(r, 0.05), 0.42)
+		const shuts = fan(r, 10, [0.6, 1.05], [880 * jit(r, 0.05), 0.42])
 		return (t, u) => {
 			const falls = t - 0.42
 			const thud = falls < 0 ? 0 : Math.exp(-falls / 0.09)
