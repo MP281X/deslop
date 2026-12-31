@@ -105,8 +105,14 @@ function zoom(event: MouseEvent) {
 // A later turn can be the first request for a lazy image. Its own retries must not start another round.
 function firstFailure(event: Event) {
 	if (!(event.target instanceof HTMLImageElement)) return false
-	event.target.toggleAttribute('hidden', String.isEmpty(event.target.alt))
+	event.target.toggleAttribute('hidden', true)
 	return !event.target.hasAttribute('data-retried')
+}
+
+// One that came after all is in sight again; it is no reason to ask for the others.
+function arrived(event: Event) {
+	if (event.target instanceof HTMLImageElement) event.target.toggleAttribute('hidden', false)
+	return false
 }
 
 // The stream can hide short restarts. Stop retrying missing files once it is healthy.
@@ -117,7 +123,8 @@ function retry(dialog: HTMLDialogElement) {
 	for (const image of dialog.querySelectorAll('img')) {
 		if (image.complete && image.naturalWidth === 0) {
 			image.setAttribute('data-retried', '')
-			image.hidden = false
+			// Out of sight until it is there, and a lazy one out of sight never loads.
+			image.loading = 'eager'
 			image.setAttribute('src', image.src)
 		}
 	}
@@ -288,6 +295,7 @@ const LightboxPlace = Mount.makeStream(
 					Stream.switchMap(Function.constant(attempts))
 				)
 			),
+			Stream.merge(Stream.filter(Stream.fromEventListener<Event>(dialog, 'load', true), arrived)),
 			Stream.merge(Stream.fromEventListener(window, 'online')),
 			Stream.tap(() => Effect.sync(() => retry(dialog))),
 			Stream.drain
@@ -396,6 +404,8 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 										.key(src)
 
 										.children(
+											// Stands where a picture did not come.
+											saveMark(h, screen, save, {large: true}),
 											at === save.opens &&
 												Array.map(Option.toArray(small), picture =>
 													MediaImage(h).attrs({alt: save.title, 'data-small': '', draggable: 'false', src: picture})

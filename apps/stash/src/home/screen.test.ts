@@ -239,8 +239,28 @@ it('reserves offline words for tiles kept, without charging pages that do not fi
 			Copy.make({list, pages: {[ID]: tooLarge, [NoteId.make('00000000-0000-4000-8000-000000000999')]: page}})
 		),
 		list,
-		{'00000000-0000-4000-8000-000000001000': page}
+		{gathered: {}, opened: {'00000000-0000-4000-8000-000000001000': page}}
 	)
 	assert.lengthOf(saved.list.notes, 1000)
 	assert.deepStrictEqual(saved.pages, {[NoteId.make('00000000-0000-4000-8000-000000000999')]: page})
+})
+
+it('asks for the newest notes it lacks, and again for one that changed', () => {
+	const other = NoteId.make('00000000-0000-4000-8000-000000000002')
+	const page = NotePage.make({note: 'Small', shapes: {}})
+	const list = List.make({
+		notes: [
+			note({}),
+			note({id: other}),
+			note({id: NoteId.make('00000000-0000-4000-8000-000000000003'), status: 'organizing'})
+		],
+		revision: 'all',
+		tags: []
+	})
+	const first = Copy.next(Option.none(), list, {gathered: {[ID]: page}, opened: {}})
+	assert.deepStrictEqual(Copy.missing(first), [other])
+	const whole = Copy.next(Option.some(first), list, {gathered: {[other]: page}, opened: {}})
+	assert.deepStrictEqual(Copy.missing(whole), [])
+	const changed = List.make({notes: [note({title: 'Another'})], revision: 'next', tags: []})
+	assert.deepStrictEqual(Copy.missing(Copy.next(Option.some(whole), changed, {gathered: {}, opened: {}})), [ID])
 })

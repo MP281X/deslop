@@ -26,7 +26,7 @@ export function asStorageNotesError(
 ) {
 	// A NotesError already says what happened, such as a deleted note's retired id.
 	if (Schema.is(NotesError)(cause)) return cause
-	return NotesError.make({cause: Option.some(cause), message: 'The notes or their files could not be read or written.'})
+	return NotesError.make({cause: Option.some(cause), message: 'Stash could not reach its notes. Try again.'})
 }
 
 export const asNotesError = Effect.mapError(asStorageNotesError)

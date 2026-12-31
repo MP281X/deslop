@@ -236,6 +236,8 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 		Effect.forkScoped
 	)
 	return {
+		// The copy as this account has it now.
+		kept: Atom.readable(get => Option.map(Option.fromUndefinedOr(get(availableAtom)), Struct.get('value'))),
 		read<B, E>(live: Atom.Atom<AsyncResult.AsyncResult<B, E>>, project: (value: A) => Option.Option<B>) {
 			return Atom.readable(
 				get => {
