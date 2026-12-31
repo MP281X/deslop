@@ -53,7 +53,6 @@ export const SurfaceKind = Schema.Literals(['earth', 'sand', 'stone'])
 
 export type LandPlace = {readonly name: string; readonly spot: SpawnPoint}
 export type Land = {
-	readonly back: (at: Vec) => boolean
 	readonly country: Option.Option<Country>
 	// The ones placed by hand, each at the index of its key. The country has its own.
 	readonly encounters: readonly Encounter[]
@@ -67,11 +66,8 @@ export type Land = {
 	readonly places: readonly LandPlace[]
 	// Deterministic rain intensity (0..1) on the shared weather clock.
 	readonly rain: (seconds: number) => number
-	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
-	// Too smooth to stand on where it is steep.
-	readonly slick: (x: number, z: number, y: number) => boolean
 	readonly start: LandStart
 	// Physical ground material underfoot.
 	readonly surface: (x: number, z: number, y: number) => SurfaceKind

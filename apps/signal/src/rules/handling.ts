@@ -1,27 +1,52 @@
 // How a body feels in the hand: every value of it, in metres, seconds and radians unless it says otherwise. Each kind has
 // a record of its own, read at the moment it is used, so that a changed value counts from the next step on.
+
+import {exactTan} from './exact.ts'
+
 const USUAL = {
 	// How a blow finds whom it is meant for.
 	aim: {
 		// Round the way of his thumb, in which somebody is meant who is not locked on.
 		cone: (60 * Math.PI) / 180,
+		// How near an enemy that strikes has to be for a dash to be in time.
+		dashes: 5,
 		// How far an enemy may turn while it winds up.
 		helps: (12 * Math.PI) / 180,
+		// How near one is whom a loaded blow is meant for, unless the thumb is held so far off him.
+		loads: 6,
+		loadsOff: 1.2,
 		// Between two bodies, at which the outer half of his blade meets.
 		meets: 1.75,
 		// The furthest a loaded blow carries him.
 		most: 1.8,
-		// How near somebody has to be to be meant: not locked on, and locked on.
+		// How near somebody has to be to be meant.
 		near: 3,
+		// The furthest a flick up looks for a blow to parry.
+		parries: 4.4,
+		// Locked on somebody.
 		reach: 5.5,
 		// How far he may turn to whom he is locked on.
 		turns: (45 * Math.PI) / 180
 	},
+	// The pose a blow bends him into, by its strength: from the back or the front, from a side, driven down or lifting.
+	bends: {
+		blade: {lifted: 0.55, sinks: 0.35, turn: 0.7},
+		chest: {aside: 0.42, back: 0.38, driven: 0.55, level: 0.7, lifted: 1.25, on: 0.3, turn: 0.62},
+		hands: {aside: 0.1, lifted: 0.16, sinks: 0.1},
+		head: {driven: 0.35, lifted: 0.45, turn: 0.3},
+		hips: {aside: 0.16, back: 0.1, on: 0.12, turn: 0.28},
+		// How much more of it a light blow brings.
+		hurt: 1,
+		place: {ahead: 0.1, aside: 0.09, driven: 0.13, sinks: 0.03}
+	},
 	climb: {
 		// A lip that a jump just misses: how far above his feet, his speed up at most, and on at least.
 		catch: 0.48,
+		catchClears: 0.14,
 		catchRise: 5.35,
 		catchSpeed: 3.2,
+		// How far his feet come over a ledge, and `catchClears` over a lip.
+		clears: 0.06,
 		// The highest ledge taken at a run.
 		highest: 1.27,
 		// The share of his speed he keeps over a low one, and over the highest.
@@ -39,6 +64,8 @@ const USUAL = {
 		pause: 0.9,
 		// In which it goes through everything.
 		through: 0.2,
+		// The speed down past which it no longer catches him.
+		tooFast: 9,
 		// The share of it that deep water takes.
 		wade: 0.32
 	},
@@ -65,6 +92,21 @@ const USUAL = {
 		soft: 1.5,
 		// The speed at which gravity has grown.
 		to: 14
+	},
+	ground: {
+		// How far down he lets a foot hang over before he falls.
+		drop: 0.5,
+		// How fast his body follows it up and down: metres a second standing, and more for each of his speed.
+		follows: 0.4,
+		followsRun: 1.3,
+		// How fast his body comes down after his feet.
+		soft: 40,
+		// The steepest slope he walks up: its rise over a metre.
+		steep: exactTan((46 * Math.PI) / 180),
+		// The highest step he takes without a climb.
+		step: 0.45,
+		// The deepest water he stands in.
+		wade: 0.85
 	},
 	hook: {
 		// An arm and a blade, at which he stops before an enemy.
@@ -97,9 +139,23 @@ const USUAL = {
 		// How much higher than a jump the vault goes.
 		vault: 1.15
 	},
+	// What the place that was struck gives at once, while the rest of the picture stands: along the blow and round.
+	jab: {
+		belly: {chest: -0.14, chestNod: -0.16, chestTurn: 0.3, down: 0.01, head: -0.14, headTurn: -0.12, hips: -0.1},
+		// All of it.
+		gives: 1,
+		head: {chest: 0.24, chestNod: 0.24, chestTurn: 0.3, down: 0.01, head: 0.4, headTurn: 0.4, hips: 0.05},
+		leg: {chest: -0.1, chestNod: -0.12, chestTurn: 0.08, down: 0.05, head: -0.14, headTurn: -0.12, hips: -0.1},
+		// How far the whole body goes.
+		place: {ahead: 0.06, aside: 0.05},
+		top: {chest: 0.24, chestNod: 0.24, chestTurn: 0.3, down: 0.01, head: -0.14, headTurn: -0.12, hips: 0.05}
+	},
 	jump: {
 		// After an edge, in which he can still jump.
 		coyote: 0.09,
+		// What a rise under his feet adds to his speed up, a metre, and at most.
+		crest: 0.16,
+		crestMost: 0.85,
 		// The share of gravity at the top while the thumb is held.
 		hangs: 0.58,
 		// His speed on at least.
@@ -110,6 +166,18 @@ const USUAL = {
 		rise: 6.3,
 		// What gravity grows to on the way up once the thumb is lifted.
 		shortens: 1.85
+	},
+	// How his trunk leans by what pulls at it.
+	lean: {
+		// Speeding up, and in a turn.
+		ahead: 0.36,
+		aside: 0.46,
+		brakes: 0.1,
+		// How little it swings, and how soon it answers.
+		damps: 17,
+		// Up a slope, and back down one.
+		slope: 0.26,
+		stiff: 150
 	},
 	// How his weight answers: metres a second squared, and seconds late.
 	move: {
@@ -162,14 +230,19 @@ const USUAL = {
 	run: {
 		// From the nearest enemy, from where on he runs freely.
 		alone: 4.5,
-		// Locked on somebody, sideways and back.
+		// Locked on somebody, sideways and back, and how far off the way to him each begins.
 		aside: 3.9,
+		asideFrom: 0.8,
 		back: 3.2,
+		backFrom: 1.9,
 		// At the least of the thumb's way, and what half of it adds.
 		creep: 0.5,
 		creepMore: 2.4,
 		// What a while of running adds.
 		long: 1.8,
+		// Seconds of running from which that while begins to count, and until it counts in full.
+		longFrom: 0.3,
+		longTo: 0.7,
 		// At half of the thumb's way, and what all of it would add.
 		pace: 1.7,
 		paceMore: 6.2,
@@ -181,6 +254,16 @@ const USUAL = {
 		sprint: 8.9,
 		// While he loads.
 		winds: 1.5
+	},
+	// What the ground takes of his grip.
+	soil: {
+		// What dry stone adds as he starts, and how late he answers there.
+		dry: 0.22,
+		dryLate: 0.014,
+		marsh: 0.08,
+		// Wet stone.
+		slick: 0.15,
+		snow: 0.13
 	},
 	stagger: {
 		// Of an enemy, against one friend. What blows took of it counts up in `posture`; once all of it is gone it falls on a
@@ -207,6 +290,22 @@ const USUAL = {
 		// The strength of a blow that throws him off his feet.
 		throws: 5.2
 	},
+	// How far the thumb has to be out.
+	stick: {
+		// Until he moves at all.
+		creeps: 0.06,
+		// Until it is held anywhere.
+		dead: 0.05,
+		// Until it says which way he means to go.
+		goes: 0.3,
+		// Until it turns him.
+		looks: 0.1,
+		// All of its way, and beyond it, where he sprints.
+		runs: 0.93,
+		sprints: 1.1,
+		// Half of its way: he walks up to there.
+		walks: 0.5
+	},
 	// How long the picture stands for him when something meets.
 	stop: {
 		// A blow borne.
@@ -229,6 +328,28 @@ const USUAL = {
 		// A great blow of his on a wall.
 		walls: 0.07
 	},
+	// What a blow that throws him about does to each part of him, by its strength.
+	thrust: {
+		blade: 0.8,
+		bladeTurn: 1.6,
+		chest: 4,
+		chestNod: 4.2,
+		chestTurn: 3.6,
+		// All of it.
+		gives: 1,
+		head: 3.4,
+		headNod: 3.6,
+		headTurn: 4,
+		hips: 1.3,
+		hipsTurn: 1.6,
+		// How far his body goes along, and how far down.
+		place: 0.6,
+		// How far he reels once his balance is gone.
+		reels: 2.6,
+		sinks: 0.22,
+		// More of it when he is thrown.
+		throws: 1.1
+	},
 	// A second.
 	turn: {
 		// In a move at most.
@@ -245,6 +366,33 @@ const USUAL = {
 		slow: 11,
 		// How soon he answers.
 		stiff: 26
+	},
+	water: {
+		// How hard it holds a boot that comes down, and lifts one that goes up.
+		brakes: 3,
+		// The share of a jump that is left in it, and in the deepest.
+		jumps: 0.95,
+		jumpsLeast: 0.82,
+		lifts: 8,
+		// How much higher his feet go.
+		steps: 0.35,
+		// How much longer his steps are, and in the deepest.
+		stride: 0.12,
+		strideMost: 0.26
+	},
+	// A thumb that goes round and round: turns a second, but for `from`, `to` and `rests`.
+	whirl: {
+		// Where he begins to brake, and where he only turns on the spot.
+		brakes: 0.5,
+		// How far round it has gone, until it counts and until it counts in full.
+		from: 3.3,
+		// Seconds without a turn that end it.
+		rests: 0.075,
+		// Where his feet begin to stay, and where they stand.
+		roots: 1.25,
+		stands: 1.55,
+		to: 4.2,
+		turns: 0.8
 	}
 }
 
@@ -254,16 +402,25 @@ export type Handling = typeof USUAL
 export function handlingOf(own: Partial<{readonly [Group in keyof Handling]: Partial<Handling[Group]>}> = {}) {
 	return {
 		aim: {...USUAL.aim, ...own.aim},
+		bends: {...USUAL.bends, ...own.bends},
 		climb: {...USUAL.climb, ...own.climb},
 		dash: {...USUAL.dash, ...own.dash},
 		fall: {...USUAL.fall, ...own.fall},
+		ground: {...USUAL.ground, ...own.ground},
 		hook: {...USUAL.hook, ...own.hook},
+		jab: {...USUAL.jab, ...own.jab},
 		jump: {...USUAL.jump, ...own.jump},
+		lean: {...USUAL.lean, ...own.lean},
 		move: {...USUAL.move, ...own.move},
 		press: {...USUAL.press, ...own.press},
 		run: {...USUAL.run, ...own.run},
+		soil: {...USUAL.soil, ...own.soil},
 		stagger: {...USUAL.stagger, ...own.stagger},
+		stick: {...USUAL.stick, ...own.stick},
 		stop: {...USUAL.stop, ...own.stop},
-		turn: {...USUAL.turn, ...own.turn}
+		thrust: {...USUAL.thrust, ...own.thrust},
+		turn: {...USUAL.turn, ...own.turn},
+		water: {...USUAL.water, ...own.water},
+		whirl: {...USUAL.whirl, ...own.whirl}
 	} satisfies Handling
 }

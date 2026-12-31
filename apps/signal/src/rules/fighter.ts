@@ -1,6 +1,7 @@
 // A body in a fight: whom it fights, what it can take, and what a blow does to it.
-import {Array, Equal, Number, Option, String} from 'effect'
+import {Array, Equal, Function, Number, Option, Predicate, String} from 'effect'
 
+import type {Hit} from './act.ts'
 import {Body} from './body.ts'
 import type {Start} from './body.ts'
 import {Drawn} from './drawn.ts'
@@ -20,23 +21,13 @@ import {HZ} from './wire.ts'
 
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 2.5
-// How far each part gives where a blow met it: along the blow, across it and round.
-type Give = {
-	readonly chest: Vec
-	readonly down: number
-	readonly head: readonly [number, number]
-	readonly hips: number
-}
+// What others hear or see just as it is told.
+const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo'] as const
 
-const INTO_HEAD: Give = {chest: new Vec(0.3, 0.24, 0.24), down: 0.01, head: [0.4, 0.4], hips: 0.05}
-const INTO_TOP: Give = {chest: new Vec(0.3, 0.24, 0.24), down: 0.01, head: [-0.12, -0.14], hips: 0.05}
-const INTO_LEG: Give = {chest: new Vec(0.08, -0.12, -0.1), down: 0.05, head: [-0.12, -0.14], hips: -0.1}
-const INTO_BELLY: Give = {chest: new Vec(0.3, -0.16, -0.14), down: 0.01, head: [-0.12, -0.14], hips: -0.1}
-
-function giveOf(part: number) {
-	if (part === 3) return INTO_HEAD
-	if (part < 2) return INTO_BELLY
-	return part > 3 && part < 8 ? INTO_LEG : INTO_TOP
+function partOf(part: number) {
+	if (part === 3) return 'head'
+	if (part < 2) return 'belly'
+	return part > 3 && part < 8 ? 'leg' : 'top'
 }
 
 // What the struck place still has to give. It does so at once, while the rest of the picture stands.
@@ -204,6 +195,11 @@ export class Fighter extends Body {
 		return this.wayTo(this.foe)
 	}
 
+	// It is after him, and so near.
+	means(who: Fighter, within: number) {
+		return this.foe === who && !this.dead && this.range < within
+	}
+
 	wayTo(other: Fighter) {
 		return exactAtan2(other.place.x - this.place.x, other.place.z - this.place.z)
 	}
@@ -290,8 +286,9 @@ export class Fighter extends Body {
 	}
 
 	tell(name: string, at: Vec, power: number) {
-		if (name === 'step' || name === 'grasp' || name === 'hook' || name === 'bite' || name === 'letgo') {
-			this.chronicle.say(name, this, {at, power})
+		const plain = Option.getOrUndefined(Array.findFirst(PLAIN, one => one === name))
+		if (Predicate.isNotUndefined(plain)) {
+			this.chronicle.say(plain, this, {at, power})
 		} else if (name === 'heavy') {
 			this.chronicle.say('charge', this, {at: this.blade.tip, power: 0})
 		} else if (name === 'dodge' || name === 'hop') {
@@ -343,28 +340,29 @@ export class Fighter extends Body {
 		else if (at !== 0) this.act.t = at
 	}
 
-	// Whether the blow goes to its foe.
+	// Whether the blow goes to its foe: a loaded one belongs to one enemy, any other turns to whom it is meant for.
 	aim() {
+		const aim: Handling['aim'] = this.feel.aim
 		if (this.act.name === 'heavy') {
 			if (this.aimed && !this.foe.dead) this.course = this.toward
 			this.faceTo(this.course)
 			return true
 		}
 		const off = wrap(this.toward - this.course)
-		if (this.kind.foe) {
-			const helped = !this.foe.dead && this.range <= this.feel.aim.reach && Math.abs(off) < 1
-			this.faceTo(this.course + (helped ? clamp(off, -this.feel.aim.helps, this.feel.aim.helps) : 0))
-			return true
-		}
-		const near = !this.foe.dead && this.foe.firm && this.reaches(off)
-		const by = this.locked ? clamp(off, -this.feel.aim.turns, this.feel.aim.turns) : off
-		this.faceTo(this.course + (near ? by : 0))
-		return near
+		const meets = this.reaches(off)
+		const most = this.kind.foe ? aim.helps : aim.turns
+		const turns = this.locked ? clamp(off, -most, most) : off
+		this.faceTo(this.course + (meets ? turns : 0))
+		return this.kind.foe || meets
 	}
 
 	private reaches(off: number) {
-		if (this.locked) return this.range < this.feel.aim.reach
-		return this.range < this.feel.aim.near && Math.abs(off) < (this.rests ? 4 : this.feel.aim.cone)
+		const aim: Handling['aim'] = this.feel.aim
+		if (this.foe.dead) return false
+		if (this.kind.foe) return this.range <= aim.reach && Math.abs(off) < 1
+		if (!this.foe.firm) return false
+		if (this.locked) return this.range < aim.reach
+		return this.range < aim.near && Math.abs(off) < (this.rests ? 4 : aim.cone)
 	}
 
 	// Let go of: the longer it was held, the further the whole body goes. A foe who has stepped inside the blade's length
@@ -373,7 +371,7 @@ export class Fighter extends Body {
 		this.act.let = true
 		this.act.level = level
 		const [first] = this.act.steps
-		first?.further(0.12 * level)
+		if (Predicate.isNotUndefined(first)) first.z += 0.12 * level
 		this.aim()
 		const far =
 			this.aimed && !this.foe.dead
@@ -639,19 +637,22 @@ export class Fighter extends Body {
 		const rx = where.x - this.rig.chest.at.x
 		const rz = where.z - this.rig.chest.at.z
 		const round = clamp(((rx * s + rz * c) * x - (rx * c - rz * s) * z) / 0.2, -1, 1)
-		const by = giveOf(part)
-		const [turn, nod] = by.head
-		this.jab.place.put(x * 0.05 * power, (smaller(0, edge.y) * 0.06 - by.down) * power, z * 0.06 * power)
+		const jab: Handling['jab'] = this.feel.jab
+		const by = jab[partOf(part)]
+		this.jab.place.put(
+			x * jab.place.aside * power,
+			(smaller(0, edge.y) * 0.06 - by.down) * power,
+			z * jab.place.ahead * power
+		)
 		this.jab.hips.put(round * 0.1 * power, z * by.hips * power, -x * by.hips * power)
 		this.jab.chest.put(
-			round * by.chest.x * power,
-			(z * by.chest.y + larger(0, -edge.y) * 0.1) * power,
-			-x * by.chest.z * power
+			round * by.chestTurn * power,
+			(z * by.chestNod + larger(0, -edge.y) * 0.1) * power,
+			-x * by.chest * power
 		)
-		this.jab.head.put(round * turn * power, z * nod * power, -x * nod * power)
+		this.jab.head.put(round * by.headTurn * power, z * by.head * power, -x * by.head * power)
 		this.jab.left = 0.02
-		if (!this.kind.foe) return
-		for (const vec of [this.jab.place, this.jab.hips, this.jab.chest, this.jab.head]) vec.scale(1.35)
+		for (const vec of [this.jab.place, this.jab.hips, this.jab.chest, this.jab.head]) vec.scale(jab.gives)
 	}
 
 	private motionOf(name: string, blow: Struck) {
@@ -668,37 +669,37 @@ export class Fighter extends Body {
 		return this.kind.foe && name === 'hurt' ? blow.power * (1 + 0.3 * this.tired) : blow.power
 	}
 
-	private deathStart(
-		name: string,
-		blow: Struck,
-		state: {readonly wasFaceDown: boolean; readonly wasKneeling: boolean; readonly wasLying: boolean}
-	) {
-		if (!this.dead) return {as: this.motionOf(name, blow), t: 0}
+	// How he lay, knelt or stood when a blow met him.
+	private get lay() {
+		const flat = this.act.liesFlat
+		const low = this.act.def.lying && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k
+		return {flat, kneels: this.act.kneels && this.act.halt, lies: flat || low}
+	}
+
+	// Which motion throws him over, and where in it he already is.
+	private deathStart(name: string, blow: Struck, was: Fighter['lay']) {
 		// Match the back-fall keys while still descending, not just once flat.
 		if (this.act.name === 'fall' && this.act.t < 0.33) {
 			return {as: 'dieback', t: smaller(0.72, 0.2 + this.act.t * 2.2)}
 		}
-		if (state.wasLying) {
-			return state.wasFaceDown ? {as: 'die', t: 0.92} : {as: 'dieback', t: 0.72}
-		}
+		if (was.lies) return was.flat ? {as: 'die', t: 0.92} : {as: 'dieback', t: 0.72}
 		const as = this.motionOf(name, blow)
-		if (state.wasKneeling) return {as, t: as === 'die' ? 0.34 : 0.32}
-		return {as, t: 0}
+		if (!was.kneels) return {as, t: 0}
+		return {as, t: as === 'die' ? 0.34 : 0.32}
 	}
 
 	private reaction(blow: Struck) {
-		if (!this.kind.foe) {
-			this.posture += blow.wear
-			this.rest = 1
+		if (this.kind.foe) {
+			const as = Option.getOrElse(blow.as, Function.constant('hurt'))
+			if (as !== 'hurt') this.taken = 0
+			return as
 		}
-		const gone =
-			!this.kind.foe &&
-			(this.posture >= this.feel.stagger.balanceOwn || (blow.power >= this.feel.stagger.throws && this.steel <= 0))
+		const stagger: Handling['stagger'] = this.feel.stagger
+		this.posture += blow.wear
+		this.rest = 1
+		const gone = this.posture >= stagger.balanceOwn || (blow.power >= stagger.throws && this.steel <= 0)
 		const as = Option.getOrElse(blow.as, () => (gone ? 'fall' : 'hurt'))
-		if (as !== 'hurt') {
-			this.taken = 0
-			if (!this.kind.foe) this.posture = 0
-		}
+		if (as !== 'hurt') this.posture = 0
 		return as
 	}
 
@@ -706,44 +707,36 @@ export class Fighter extends Body {
 	suffer(blow: Struck) {
 		if (this.dead) return
 		const as = this.reaction(blow)
-		const wasLying = this.act.liesFlat || (this.act.def.lying && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k)
-		const wasFaceDown = this.act.liesFlat
-		const wasKneeling = this.act.kneels && this.act.halt
+		const was = this.lay
 		this.dead = this.hp <= 0
 		const name = this.dead ? 'die' : as
 		const power = this.felled(name, blow)
-		this.start(name, this.deathStart(name, blow, {wasFaceDown, wasKneeling, wasLying}))
+		this.start(name, this.dead ? this.deathStart(name, blow, was) : {as: this.motionOf(name, blow)})
 		// A hit already carries the impact. Only distinct reactions need another cue.
 		if (name !== 'hurt' && name !== 'fall') {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
 		}
-		const damp = this.dead && wasLying ? 0.2 : 1
+		const thrust: Handling['thrust'] = this.feel.thrust
+		const damp = this.dead && was.lies ? 0.2 : 1
 		this.bend(name, blow, power * damp)
-		this.thrust(
-			blow.dir,
-			power * damp * ((this.kind.foe ? 0.92 : 1) * (as === 'hurt' ? 1 : 1.1)),
-			-blow.side,
-			blow.height
-		)
+		this.thrust(blow.dir, power * damp * (thrust.gives * (as === 'hurt' ? 1 : thrust.throws)), -blow.side, blow.height)
 		if (name !== 'stagger') return
-		this.bearing.leanSpeed.x += this.act.hit.z * 2.6
-		this.bearing.leanSpeed.z -= this.act.hit.x * 2.6
+		this.bearing.leanSpeed.x += this.act.hit.z * thrust.reels
+		this.bearing.leanSpeed.z -= this.act.hit.x * thrust.reels
 	}
 
 	// How his body gives way to it.
 	private bend(name: string, blow: Struck, power: number) {
 		const s = exactSin(this.yaw)
 		const c = exactCos(this.yaw)
-		this.act.hit.x = blow.dir.x * c - blow.dir.z * s
-		this.act.hit.z = blow.dir.x * s + blow.dir.z * c
-		this.act.hit.side = -blow.side
-		this.act.hit.up = blow.up
-		this.act.hit.power =
-			clamp(power / 3.6, 0.5, 1.5) *
-			(name === 'hurt' && this.kind.foe ? 1.4 : 1) *
-			(name === 'fall' || name === 'die' ? 0.4 : 1)
+		const hit: Hit = this.act.hit
+		hit.x = blow.dir.x * c - blow.dir.z * s
+		hit.z = blow.dir.x * s + blow.dir.z * c
+		hit.side = -blow.side
+		hit.up = blow.up
+		const falls = name === 'fall' || name === 'die'
+		hit.power = clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.bends.hurt : 1) * (falls ? 0.4 : 1)
 	}
-
 	override keep(tape: Tape) {
 		super.keep(tape)
 		this.evaded.keep(tape)
