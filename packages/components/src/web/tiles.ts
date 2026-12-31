@@ -339,7 +339,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			align()
 		}
 		function scrolled(event: Event) {
-			if (!(event.target instanceof Node) || !event.target.contains(node)) return
+			// WebKit can clamp the new scroll range before ResizeObserver records the old columns.
+			if (!(event.target instanceof Node) || !event.target.contains(node) || node.clientWidth !== state.drawnAt) return
 			state.stood = scrollerOf(node).scrollTop
 			align()
 			remember({moved: false})
