@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {boardFrom, boardWanted, platform, stationOf, stationsFrom, trainOn, trainReport} from './board.ts'
 
@@ -127,6 +127,12 @@ it('reads no board laid out in another way', () => {
 	assert.isTrue(Option.isNone(boardFrom(page([]))))
 	assert.isTrue(Option.isNone(boardFrom(page([row('ITALO', '9505', 'soon', '3')]))))
 	assert.isTrue(Option.isNone(boardFrom('<html>Pagina non disponibile</html>')))
+	const over = String.replace(
+		page([]),
+		/<table>.*<\/table>/su,
+		'<label class="errorNoTreni">DATI NON DISPONIBILI</label>'
+	)
+	assert.deepStrictEqual(Option.map(boardFrom(over), Struct.get('rows')), Option.some([]))
 })
 
 it('asks the board only from 90 minutes before a train until it is gone', () => {

@@ -194,7 +194,9 @@ export function boardFrom(html: string): Option.Option<Board> {
 					// A short list is filled up with blank rows.
 					Option.map(Array.filter(row => String.isNonEmpty(row.number)))
 				)
-			)
+			),
+			// Once its last train has left, a board draws this note in place of the table.
+			Option.orElse(() => pipe(html, Option.liftPredicate(String.includes('class="errorNoTreni"')), Option.as([])))
 		)
 	})
 }
