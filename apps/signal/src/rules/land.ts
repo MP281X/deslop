@@ -16,9 +16,6 @@ export const STEP_HEIGHT = 0.35
 export type SpawnPoint = {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}
 export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 
-// What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
-export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number; vx: number; vy: number; vz: number}
-
 // Where a hold takes the hook, on the face of something solid, which way that looks, and where whoever throws lands.
 export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
 

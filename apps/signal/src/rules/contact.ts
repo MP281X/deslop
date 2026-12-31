@@ -4,7 +4,6 @@ import {Array, Option, pipe} from 'effect'
 import {Bounds, MARGIN} from './bounds.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
-import type {Ride} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
@@ -61,11 +60,6 @@ export class Contact extends Steering {
 	trust(place: Vec) {
 		this.good = true
 		this.goodAt.set(place)
-	}
-
-	ride(by: Ride) {
-		this.goodAt.x += by.dx
-		this.goodAt.z += by.dz
 	}
 
 	// Walls stop only the part of the way that goes into them.

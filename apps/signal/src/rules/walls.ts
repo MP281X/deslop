@@ -40,7 +40,6 @@ export class Walls {
 	private readonly seen = new Vec(1e9, 0, 0)
 	private readonly asked = new Vec(1e9, 0, 0)
 	private readonly listed = new Vec(1e9, 0, 0)
-	private shifts = false
 	private stale = true
 
 	constructor(body: Body, land: Land) {
@@ -68,7 +67,6 @@ export class Walls {
 	private gather(x: number, z: number) {
 		this.seen.put(x, 0, z)
 		this.walls = this.land.near(x, z, 9)
-		this.shifts = Array.some(this.walls, solid => solid.moves)
 		this.stale = true
 	}
 
@@ -89,10 +87,10 @@ export class Walls {
 		return (this.body.place.x - place.x) ** 2 + (this.body.place.z - place.z) ** 2
 	}
 
-	// Asked anew when he has gone a little or when one of them moves. A rope takes him past walls faster than his own steps
+	// Asked anew when he has gone a little. A rope takes him past walls faster than his own steps
 	// would find them, so this comes at the start of each.
 	survey() {
-		if (this.since(this.seen) >= 1 || this.shifts) this.gather(this.body.place.x, this.body.place.z)
+		if (this.since(this.seen) >= 1) this.gather(this.body.place.x, this.body.place.z)
 	}
 
 	look() {
