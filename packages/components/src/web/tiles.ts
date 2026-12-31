@@ -1,7 +1,20 @@
 import './system.css'
 import './tiles.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Queue,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -54,10 +67,6 @@ export type TileOptions<M> = {
 	readonly title?: string | undefined
 	// Set where a picture on its way or gone says so; true once it just failed, and is not to be asked for now.
 	readonly waits?: boolean | undefined
-}
-
-function numberIn(attribute: Option.Option<string>) {
-	return pipe(attribute, Option.flatMap(Number.parse), Option.getOrElse(Function.constant(0)))
 }
 
 function tileAt(tile: HTMLElement) {
@@ -231,12 +240,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				)
 			}
 			stopAtOne(links)
-			const count = numberIn(Option.fromUndefinedOr(node.dataset['count']))
+			const count = pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
 			if (MutableRef.get(columns) > 0 && drawnIn(node) < count) draw()
 		}
 		const changed = new MutationObserver(changes => {
 			const from = MutableRef.get(stood)
-			const foot = numberIn(Option.fromUndefinedOr(node.dataset['foot']))
 			// The first tiles drawn: the page may be on its way to where it was left.
 			if (Array.some(changes, change => Option.exists(Option.fromNullOr(change.oldValue), String.isEmpty))) {
 				settle()
@@ -244,14 +252,27 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}
 			if (from <= 0) {
 				scrollerOf(node).scrollTop = 0
-			} else if (foot > 0 && !holding() && node.clientWidth === MutableRef.get(drawnAt)) {
-				// Tiles that stand from the foot up keep their distance to there.
-				const grown = Array.map(changes, change =>
-					change.attributeName === 'data-foot' ? foot - numberIn(Option.fromNullOr(change.oldValue)) : 0
+			} else if (!holding() && node.clientWidth === MutableRef.get(drawnAt)) {
+				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
+				const scroller = scrollerOf(node)
+				const origin = node.getBoundingClientRect().top
+				const above = from - (origin - edge() + scroller.scrollTop)
+				const moves = pipe(
+					MutableRef.get(positions),
+					Array.filter(
+						position =>
+							position.tile.isConnected && position.bottom - above > 1 && position.top < above + scroller.clientHeight
+					),
+					Array.map(position => position.tile.getBoundingClientRect().top - origin - position.top),
+					Array.sort(Order.Number)
 				)
 				// From where it stood, as the browser has already cut it to a shorter page.
-				scrollerOf(node).scrollTop = from + (Number.sumAll(grown) * node.offsetHeight) / foot
-				MutableRef.set(stood, scrollerOf(node).scrollTop)
+				scroller.scrollTop = pipe(
+					moves,
+					Array.get(Math.floor(moves.length / 2)),
+					Option.match({onNone: Function.constant(from), onSome: Number.sum(from)})
+				)
+				MutableRef.set(stood, scroller.scrollTop)
 			}
 			settle()
 		})
