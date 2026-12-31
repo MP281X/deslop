@@ -228,6 +228,7 @@ export class Blade {
 		this.held.sum(this.yoke, this.grip)
 		this.body.feet.stand(dt)
 		this.body.rig.lies = this.body.act.def.lying
+		this.body.rig.solid()
 		if (this.size.one) this.balanceHand(dt)
 		this.lift()
 		this.clear(dt)
@@ -284,7 +285,6 @@ export class Blade {
 		const distance = palm.distance(this.a)
 		if (distance > far) palm.between(this.a, palm, far / distance)
 		this.body.leadHand(palm, this.a, dt)
-		rig.solid()
 		for (const part of rig.upper) if (part !== rig.core[3]) this.palmOff(palm, part)
 		const low = rig.lies
 			? rig.low(palm) + 0.09 * this.body.k
@@ -711,7 +711,6 @@ export class Blade {
 
 	// Kept off the own body: a push that grows with nearness, then a wall.
 	private clear(dt: number) {
-		this.body.rig.solid()
 		this.point()
 		this.a.sum(this.held, this.line, this.sharp)
 		this.b.sum(this.held, this.line, this.size.to)

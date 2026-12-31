@@ -3,11 +3,11 @@ import {Number} from 'effect'
 
 import type {Air} from './sheet.ts'
 
-import {clamp, f32, forRange} from '#rules/math.ts'
+import {clamp, f32, forRange, lerp} from '#rules/math.ts'
 import type {Quat} from '#rules/vector.ts'
 
-// Writes a unit quaternion's 3x3 rotation matrix (row-major) into a reusable 9-float buffer.
-export function writeRotation(turn: Quat, out: Float32Array) {
+// Writes how a quaternion turns as three rows of four numbers. The fourth of each is left as it is.
+export function writeRotation(turn: Quat, out: Float32Array, at = 0) {
 	const xx = turn.x * turn.x
 	const yy = turn.y * turn.y
 	const zz = turn.z * turn.z
@@ -18,15 +18,15 @@ export function writeRotation(turn: Quat, out: Float32Array) {
 	const wy = turn.w * turn.y
 	const wz = turn.w * turn.z
 	const dst = out
-	dst[0] = 1 - 2 * (yy + zz)
-	dst[1] = 2 * (xy - wz)
-	dst[2] = 2 * (xz + wy)
-	dst[3] = 2 * (xy + wz)
-	dst[4] = 1 - 2 * (xx + zz)
-	dst[5] = 2 * (yz - wx)
-	dst[6] = 2 * (xz - wy)
-	dst[7] = 2 * (yz + wx)
-	dst[8] = 1 - 2 * (xx + yy)
+	dst[at] = 1 - 2 * (yy + zz)
+	dst[Number.increment(at)] = 2 * (xy - wz)
+	dst[at + 2] = 2 * (xz + wy)
+	dst[at + 4] = 2 * (xy + wz)
+	dst[at + 5] = 1 - 2 * (xx + zz)
+	dst[at + 6] = 2 * (yz - wx)
+	dst[at + 8] = 2 * (xz - wy)
+	dst[at + 9] = 2 * (yz + wx)
+	dst[at + 10] = 1 - 2 * (xx + yy)
 }
 
 export class Knots {
@@ -58,6 +58,24 @@ export class Knots {
 		this.points[j] = f32(this.points, j) + x * share
 		this.points[Number.increment(j)] = f32(this.points, Number.increment(j)) + y * share
 		this.points[j + 2] = f32(this.points, j + 2) + z * share
+	}
+
+	protected gapSq(i: number, j: number) {
+		const x = f32(this.points, i) - f32(this.points, j)
+		const y = f32(this.points, Number.increment(i)) - f32(this.points, Number.increment(j))
+		const z = f32(this.points, i + 2) - f32(this.points, j + 2)
+		return x * x + y * y + z * z
+	}
+
+	// That share of the way to another point.
+	protected toward(j: number, to: number, share: number) {
+		this.points[j] = lerp(f32(this.points, j), f32(this.points, to), share)
+		this.points[Number.increment(j)] = lerp(
+			f32(this.points, Number.increment(j)),
+			f32(this.points, Number.increment(to)),
+			share
+		)
+		this.points[j + 2] = lerp(f32(this.points, j + 2), f32(this.points, to + 2), share)
 	}
 
 	// How much of the way it went last a point goes again, after a picture as long as this one.

@@ -1,57 +1,22 @@
 // The bodies on the graphics chip: what all of a kind share, and one of them as he stands.
-import {Array, Number, Option, Predicate, Record, Tuple, pipe} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
-import type {ActorPose} from './cast.ts'
 import type {SkinRows} from './crowd.ts'
 import {Held} from './meter.ts'
 
-import {dyesOf} from '#figure/dyes.ts'
-import {stoneDyes} from '#figure/keeper-bind.ts'
-import {HERO_LOOK, SENTINEL_LOOK, STALKER_LOOK} from '#figure/looks.ts'
+import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
-import type {Cut} from '#figure/sheet.ts'
+import type {Pose} from '#figure/pose.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import {f32} from '#rules/math.ts'
 
-// Rows of four numbers before the colours in a body's state.
-export const TONES = 242
-export const RIBBONS = 11
-export const BAND_WORDS = 8 * 64
 // Pass the segment count in the high bits of vertex_index, so all levels
 // sample the whole ribbon without a uniform change or a separate pipeline.
 export function drawBands(pass: GPURenderPassEncoder, count: number, segments: number, first = 0) {
 	pass.draw(Number.increment(segments) * 2, count, segments * 256, first)
 }
 
-// What bodies are made of, three colours each.
-export const STUFFS = 33
-
-// Exact sun, sky and shade tone table from lab/cast/paint.wgsl.js.
-const CAST_TONES = new Float32Array([
-	0.76, 0.67, 0.535, 0, 0.565, 0.48, 0.395, 0, 0.3, 0.24, 0.24, 0, 1, 0.965, 0.87, 0, 0.905, 0.85, 0.745, 0, 0.66, 0.59,
-	0.545, 0, 0.85, 0.318, 0.165, 0, 0.665, 0.205, 0.122, 0, 0.37, 0.098, 0.095, 0, 0.42, 0.145, 0.115, 0, 0.3, 0.095,
-	0.09, 0, 0.17, 0.056, 0.072, 0, 0.53, 0.375, 0.265, 0, 0.385, 0.26, 0.195, 0, 0.185, 0.12, 0.115, 0, 0.52, 0.16, 0.1,
-	0, 0.355, 0.105, 0.08, 0, 0.16, 0.06, 0.065, 0, 0.86, 0.785, 0.66, 0, 0.65, 0.575, 0.495, 0, 0.355, 0.295, 0.295, 0,
-	0.605, 0.525, 0.42, 0, 0.44, 0.37, 0.3, 0, 0.225, 0.18, 0.175, 0, 0.56, 0.45, 0.34, 0, 0.405, 0.315, 0.245, 0, 0.19,
-	0.145, 0.14, 0, 0.66, 0.2, 0.125, 0, 0.48, 0.13, 0.095, 0, 0.23, 0.068, 0.075, 0, 0.075, 0.05, 0.07, 0, 0.06, 0.04,
-	0.06, 0, 0.04, 0.028, 0.048, 0, 0.7, 0.535, 0.39, 0, 0.505, 0.375, 0.285, 0, 0.238, 0.172, 0.16, 0, 0.2, 0.15, 0.14,
-	0, 0.14, 0.105, 0.108, 0, 0.07, 0.052, 0.066, 0, 0.44, 0.345, 0.28, 0, 0.32, 0.245, 0.21, 0, 0.165, 0.122, 0.128, 0,
-	0.56, 0.33, 0.23, 0, 0.37, 0.225, 0.18, 0, 0.15, 0.1, 0.11, 0, 0.59, 0.44, 0.325, 0, 0.42, 0.308, 0.24, 0, 0.202,
-	0.148, 0.142, 0, 0.47, 0.445, 0.44, 0, 0.33, 0.312, 0.335, 0, 0.15, 0.138, 0.185, 0, 0.56, 0.5, 0.42, 0, 0.4, 0.35,
-	0.315, 0, 0.185, 0.155, 0.18, 0, 0.19, 0.165, 0.18, 0, 0.13, 0.112, 0.14, 0, 0.066, 0.056, 0.088, 0, 0.3, 0.76, 0.96,
-	0, 0.3, 0.76, 0.96, 0, 0.3, 0.76, 0.96, 0, 0.64, 0.64, 0.64, 0, 0.45, 0.45, 0.49, 0, 0.2, 0.195, 0.26, 0, 0.84, 0.265,
-	0.13, 0, 0.62, 0.165, 0.095, 0, 0.3, 0.075, 0.085, 0, 0.06, 0.048, 0.08, 0, 0.06, 0.048, 0.08, 0, 0.06, 0.048, 0.08,
-	0, 0.985, 0.95, 0.865, 0, 0.86, 0.81, 0.74, 0, 0.56, 0.5, 0.505, 0, 0.87, 0.79, 0.65, 0, 0.68, 0.59, 0.49, 0, 0.35,
-	0.285, 0.285, 0, 0.4, 0.32, 0.29, 0, 0.29, 0.225, 0.215, 0, 0.15, 0.11, 0.13, 0, 0.1, 0.11, 0.26, 0, 0.1, 0.11, 0.26,
-	0, 0.1, 0.11, 0.26, 0, 0.965, 0.885, 0.735, 0, 0.8, 0.69, 0.56, 0, 0.46, 0.375, 0.385, 0, 1, 0.7, 0.28, 0, 1, 0.45,
-	0.12, 0, 0.8, 0.2, 0.06, 0, 0.6, 0.335, 0.215, 0, 0.4, 0.2, 0.15, 0, 0.18, 0.09, 0.11, 0, 0.87, 0.285, 0.14, 0, 0.61,
-	0.165, 0.1, 0, 0.29, 0.075, 0.09, 0, 0.225, 0.195, 0.26, 0, 0.14, 0.117, 0.172, 0, 0.07, 0.056, 0.092, 0, 0.655, 0.63,
-	0.59, 0, 0.465, 0.44, 0.45, 0, 0.25, 0.225, 0.265, 0
-])
-
 export type FigureAsset = {readonly look: Look; readonly mesh: FigureMesh}
-
-type Grid = {readonly at: number; readonly cut: Cut; readonly name: string}
 
 export type FigureLayouts = {
 	readonly depth: GPUBindGroupLayout
@@ -226,7 +191,6 @@ export class FigureSlot {
 	readonly model: FigureModel
 	on = false
 	private sinks = false
-	ribbons = 0
 	readonly local: boolean
 	readonly nth: number
 	grouped = false
@@ -236,28 +200,13 @@ export class FigureSlot {
 	private seen = true
 	private away = false
 	count = 0
-	readonly words = new Float32Array((TONES + STUFFS * 3) * 4)
-	readonly bandWords = new Float32Array(BAND_WORDS)
-	private readonly grids: readonly Grid[]
+	pose: Pose
 
-	constructor(model: FigureModel, identity: number) {
+	constructor(model: FigureModel, identity: number, pose: Pose) {
 		this.nth = identity
 		this.local = identity === 0
 		this.model = model
-		this.words.set(CAST_TONES, TONES * 4)
-		if (model.look === SENTINEL_LOOK || model.look === STALKER_LOOK) stoneDyes(this.words, TONES * 4)
-		// A kind with one cloth has the shaders' second one empty.
-		this.words.set([67, 16, 7, 0], 65 * 4)
-		this.grids = pipe(
-			Record.toEntries(model.look.cuts),
-			Array.mapAccum(67, (at, entry) =>
-				Tuple.make(at + entry[1].cols * entry[1].rows, {at, cut: entry[1], name: entry[0]})
-			),
-			Tuple.get(1)
-		)
-		Array.forEach(this.grids, (grid, nth) => {
-			this.words.set([grid.at, grid.cut.cols, grid.cut.rows, grid.cut.closed ? 1 : 0], (64 + nth) * 4)
-		})
+		this.pose = pose
 	}
 	row = 0
 	private rows = Option.none<SkinRows>()
@@ -282,9 +231,9 @@ export class FigureSlot {
 	}
 	// Skin only one mesh. Its points also carry the shadow, reflection and any flashes this frame.
 	focus(view: CastView) {
-		const dx = f32(this.words, 3) - view.eye[0]
-		const dy = f32(this.words, 7) - view.eye[1]
-		const dz = f32(this.words, 11) - view.eye[2]
+		const dx = f32(this.pose.words, 3) - view.eye[0]
+		const dy = f32(this.pose.words, 7) - view.eye[1]
+		const dz = f32(this.pose.words, 11) - view.eye[2]
 		const d = Math.hypot(dx, dy, dz)
 		this.distance = d
 		this.low =
@@ -321,83 +270,15 @@ export class FigureSlot {
 		// Do not leave an opaque outline or ribbon across the lens when
 		// the figure itself has faded. The warning still draws in the HUD.
 		this.fading = this.model.look === HERO_LOOK || amount > 0.5
-		const slot = TONES * 4 + 7
-		this.words[slot] = amount
+		this.pose.fade(amount)
 	}
 
-	show(pose: ActorPose) {
+	show(pose: Pose) {
+		this.pose = pose
 		this.fading = false
-		this.words[TONES * 4 + 7] = 0
+		pose.fade(0)
 		this.on = pose.ink < 0.985
 		this.sinks = pose.ink >= 0.42
-		this.words.set(pose.pieces, 0)
-		this.words.set(pose.plane, Number.decrement(TONES) * 4)
-		this.words[TONES * 4 + 19] = pose.light
-		this.dye(pose)
-		this.drape(pose)
-		Option.getOrUndefined(pose.wake)?.write(this.words)
-		this.band(pose)
-		const drawn = Option.getOrUndefined(pose.line)
-		if (Predicate.isNotUndefined(drawn)) {
-			this.words[240] = drawn[0]
-			this.words[241] = drawn[1]
-			this.words[242] = drawn[2]
-			this.words[243] = drawn[3]
-		}
-		const tear = Option.getOrUndefined(pose.tear)
-		if (Predicate.isNotUndefined(tear)) {
-			this.words[264] = tear[0]
-			this.words[265] = tear[1]
-			this.words[266] = tear[2]
-		}
-	}
-
-	// The fourth channels travel with this pose when the crowd changes order. Without a colour it is the painter's own cloth.
-	private dye(pose: ActorPose) {
-		const dyes = Option.getOrUndefined(dyesOf(pose.colour))
-		this.words[TONES * 4 + 3] = dyes?.main ?? 0
-		const trim = dyes?.trim ?? 0
-		function thread(place: number) {
-			const channel = Math.floor(trim / place) % 256
-			return Math.floor(channel * (1 - 0.41 * pose.soaked) * (1 - 0.55 * pose.frost) + 0.55 * pose.frost * 241)
-		}
-		this.words[TONES * 4 + 11] = trim === 0 ? 0 : thread(65_536) * 65_536 + thread(256) * 256 + thread(1)
-	}
-
-	private drape(pose: ActorPose) {
-		for (const grid of this.grids) {
-			const points = pose.cloth[grid.name]
-			if (Predicate.isNotUndefined(points)) {
-				const loop = {j: 0, out: grid.at * 4}
-				while (loop.j < points.length) {
-					this.words[loop.out] = f32(points, loop.j)
-					this.words[Number.increment(loop.out)] = f32(points, Number.increment(loop.j))
-					this.words[loop.out + 2] = f32(points, loop.j + 2)
-					loop.j += 3
-					loop.out += 4
-				}
-			}
-		}
-	}
-
-	private band(pose: ActorPose) {
-		this.ribbons = Option.isSome(pose.wake) ? RIBBONS : pose.ribbons.length
-		const outer = {nth: 0}
-		while (outer.nth < pose.ribbons.length) {
-			const ribbon = pose.ribbons[outer.nth]
-			if (Predicate.isNotUndefined(ribbon)) {
-				const inner = {j: 0, knot: 0, out: outer.nth * 64}
-				while (inner.knot < ribbon.width.length) {
-					this.bandWords[inner.out] = f32(ribbon.points, inner.j)
-					this.bandWords[Number.increment(inner.out)] = f32(ribbon.points, Number.increment(inner.j))
-					this.bandWords[inner.out + 2] = f32(ribbon.points, inner.j + 2)
-					this.bandWords[inner.out + 3] = f32(ribbon.width, inner.knot)
-					inner.j += 3
-					inner.knot += 1
-					inner.out += 4
-				}
-			}
-			outer.nth += 1
-		}
+		pose.dye()
 	}
 }

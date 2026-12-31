@@ -4,7 +4,7 @@ import {Number} from 'effect'
 
 import type {Air} from './sheet.ts'
 
-import {clamp, f32, lerp} from '#rules/math.ts'
+import {clamp, f32, forRange, lerp} from '#rules/math.ts'
 import type {Bone} from '#rules/skeleton.ts'
 import {Quat, Vec} from '#rules/vector.ts'
 
@@ -53,9 +53,8 @@ export class Wake {
 
 	private stroke(pose: Float32Array, row: number, side: number, length: number, width: number, offset: number) {
 		const out = pose
-		const loop = {k: 0}
-		while (loop.k < 4) {
-			const u = loop.k / 3
+		forRange(0, 4, k => {
+			const u = k / 3
 			const wave = offset + this.phase - u * 7
 			const curl = 0.04 + 0.033 * this.strength
 			// Bend across the back only beyond the lip; seen from behind the tips fan out instead of stacking.
@@ -67,12 +66,11 @@ export class Wake {
 				u * (0.088 + lerp(this.flow.y, this.tip.y, u) * 0.018) +
 				Math.sin(wave) * curl * u * 1.3
 			const z = -0.065 - u * (length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
-			const at = (row + loop.k) * 4
+			const at = (row + k) * 4
 			out[at] = axis(pose, 48, x, y, z)
 			out[Number.increment(at)] = axis(pose, 52, x, y, z)
 			out[at + 2] = axis(pose, 56, x, y, z)
-			out[at + 3] = width * (loop.k === 1 ? 0.61 : 1 - u ** 6)
-			loop.k += 1
-		}
+			out[at + 3] = width * (k === 1 ? 0.61 : 1 - u ** 6)
+		})
 	}
 }

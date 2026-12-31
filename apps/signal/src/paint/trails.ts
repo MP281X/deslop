@@ -9,7 +9,7 @@ import {MARK, grain, ink} from './pen.ts'
 import type {Pen, Point} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
 
-import type {ActorPose} from '#render/cast.ts'
+import type {Pose} from '#figure/pose.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, f64, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
@@ -35,7 +35,7 @@ class Line {
 	private readonly distances = new Float64Array(HOLD)
 	private readonly local = new Vec()
 
-	note(pose: ActorPose, spec: LineSpec, index: number) {
+	note(pose: Pose, spec: LineSpec, index: number) {
 		bone(pose.pieces, spec.bone, this.local.put(0, spec.high, 0), this.sample(index))
 	}
 	private sample(index: number) {
@@ -115,7 +115,7 @@ class Trail {
 		this.on = false
 		this.end = 0
 	}
-	follow(hero: Fighter, pose: ActorPose, dt: number) {
+	follow(hero: Fighter, pose: Pose, dt: number) {
 		if (hero.mark !== this.mark) {
 			this.mark = hero.mark
 			if (hero.act.name === 'dodge' || hero.act.name === 'hop') this.start(hero)

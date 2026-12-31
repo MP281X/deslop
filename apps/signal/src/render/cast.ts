@@ -5,13 +5,14 @@ import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
 import {Crowd} from './crowd.ts'
-import {FigureModel, FigureSlot, FigureStore, RIBBONS, STUFFS, TONES, drawBands} from './figure.ts'
+import {FigureModel, FigureSlot, FigureStore, drawBands} from './figure.ts'
 import type {CastView, CutIndex, FigureAsset, Geometry, SkinMesh} from './figure.ts'
 import {Shader} from './shader.ts'
 
 import {HERO_LOOK, PAVING_LOOK, STALKER_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
-import type {Wake} from '#figure/wake.ts'
+import {STROKED, STUFFS, TONES} from '#figure/pose.ts'
+import type {Pose} from '#figure/pose.ts'
 // Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
 import {f32} from '#rules/math.ts'
 
@@ -45,31 +46,6 @@ export const SKIN_BUFFERS: GPUVertexBufferLayout[] = [
 	}
 ]
 
-export type RibbonPose = {
-	readonly name: string
-	readonly points: Float32Array<ArrayBuffer>
-	readonly width: Float32Array<ArrayBuffer>
-}
-
-export type ActorPose = {
-	readonly cloth: Record<string, Float32Array<ArrayBuffer>>
-	// His cloak, -1 for an enemy.
-	colour: number
-	frost: number
-	ink: number
-	// Of the light in his chest, 0 to 1.
-	light: number
-	// Of an arm that is only drawn: how its line trembles, how much paper is round it, and where its bone is across and ahead.
-	line: Option.Option<readonly [number, number, number, number]>
-	readonly pieces: Float32Array
-	readonly plane: Float32Array<ArrayBuffer>
-	readonly ribbons: RibbonPose[]
-	soaked: number
-	// Of a sheet: how far it is torn open, a 1, and the seconds its fire has burnt.
-	tear: Option.Option<readonly [number, number, number]>
-	readonly wake: Option.Option<Wake>
-}
-
 export type CastRenderer = {
 	// From now on bodies of this kind can be shown.
 	readonly add: (asset: FigureAsset) => void
@@ -86,7 +62,7 @@ export type CastRenderer = {
 	// Both feet of every nearby fighter, after the same cull as the shadow pass.
 	readonly soles: (out: Float32Array) => number
 	readonly warm: Effect.Effect<void>
-	readonly write: (nth: number, look: Look, pose: ActorPose) => void
+	readonly write: (nth: number, look: Look, pose: Pose) => void
 }
 
 function bindSlotMesh(
@@ -118,18 +94,23 @@ function drawSlotRibbons(
 	bandPipe: GPURenderPipeline,
 	groupedSegments = 10
 ) {
-	if (!slot.fading && slot.ribbons > 0) {
-		const single = slot.ribbons === RIBBONS ? 54 : 75
+	if (!slot.fading && slot.pose.ribbons > 0) {
+		const single = slot.pose.ribbons === STROKED ? 54 : 75
 		pass.setPipeline(bandPipe)
-		drawBands(pass, slot.ribbons * slot.instances, slot.grouped ? groupedSegments : single, slot.row * slot.ribbons)
+		drawBands(
+			pass,
+			slot.pose.ribbons * slot.instances,
+			slot.grouped ? groupedSegments : single,
+			slot.row * slot.pose.ribbons
+		)
 	}
 }
 
 function drawBandShadow(pass: GPURenderPassEncoder, slot: FigureSlot, pipeline: GPURenderPipeline) {
-	if (slot.ribbons === 0) return
+	if (slot.pose.ribbons === 0) return
 	pass.setPipeline(pipeline)
-	const single = slot.ribbons === RIBBONS ? 10 : 15
-	drawBands(pass, slot.ribbons * slot.instances, slot.grouped ? 3 : single, slot.row * slot.ribbons)
+	const single = slot.pose.ribbons === STROKED ? 10 : 15
+	drawBands(pass, slot.pose.ribbons * slot.instances, slot.grouped ? 3 : single, slot.row * slot.pose.ribbons)
 }
 
 const DeferredPass = Schema.Literals(['behind', 'mirror', 'mirrorBand', 'mirrorPane', 'pane'])
@@ -518,7 +499,7 @@ ${shadowShader}`
 			const used = {feet: 0}
 			for (const slot of list) {
 				if (slot.visible && slot.drawn && slot.inView && slot.distance < 14 && slot.model.look !== PAVING_LOOK) {
-					soles(slot.words, slot.model.look, out, used.feet * 4)
+					soles(slot.pose.words, slot.model.look, out, used.feet * 4)
 					used.feet += 2
 				}
 			}
@@ -541,7 +522,7 @@ ${shadowShader}`
 						models,
 						MutableHashMap.get(look),
 						Option.map(model => {
-							const slot = new FigureSlot(model, nth)
+							const slot = new FigureSlot(model, nth, pose)
 							list[list.length] = slot
 							return slot
 						})

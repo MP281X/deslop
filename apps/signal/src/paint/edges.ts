@@ -10,9 +10,9 @@ import type {Pen} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
 import type {Weight} from './values.ts'
 
+import type {Pose} from '#figure/pose.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
-import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -84,7 +84,7 @@ export class Sweep {
 		)
 	}
 
-	watch(one: Standing, pose: ActorPose, frame: Picture) {
+	watch(one: Standing, pose: Pose, frame: Picture) {
 		this.last.set(this.tip)
 		Option.match(VALUES.bodies[this.owner.kind.name].span, {
 			// What strikes changes with the move: a fist, a claw, the fan or the whole beast.

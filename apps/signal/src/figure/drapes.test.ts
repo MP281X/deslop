@@ -35,14 +35,15 @@ it('pins each seam to its drawn piece even when the solver skips a picture', () 
 			const points = pose.cloth[name]
 			assert.isDefined(points)
 			forRange(0, cut.cols * 3, index => {
-				const row = cut.bone * 12 + (index % 3) * 4
-				const start = index - (index % 3)
+				const axis = index % 3
+				const nth = Math.floor(index / 3)
+				const row = cut.bone * 12 + axis * 4
 				const at = {value: f32(pose.pieces, row + 3)}
-				for (const k of [0, 1, 2]) at.value += f32(pose.pieces, row + k) * (cut.rest[start + k] ?? 0)
-				assert.closeTo(f32(points, index), at.value, 0.00001)
+				for (const k of [0, 1, 2]) at.value += f32(pose.pieces, row + k) * (cut.rest[nth * 3 + k] ?? 0)
+				assert.closeTo(f32(points, nth * 4 + axis), at.value, 0.00001)
 			})
 			if (name === 'skirt') {
-				const trail = f32(points, points.length - 3) - f32(points, 0)
+				const trail = f32(points, points.length - 4) - f32(points, 0)
 				state.min = Number.min(state.min, trail)
 				state.max = Number.max(state.max, trail)
 			}
@@ -52,22 +53,19 @@ it('pins each seam to its drawn piece even when the solver skips a picture', () 
 	assert.isAbove(state.max - state.min, 0.02)
 })
 
-function gap(points: ArrayLike<number>, a: number, b: number) {
-	return Math.hypot(
-		(points[a] ?? 0) - (points[b] ?? 0),
-		(points[Number.increment(a)] ?? 0) - (points[Number.increment(b)] ?? 0),
-		(points[a + 2] ?? 0) - (points[b + 2] ?? 0)
-	)
+// Between two points, of three numbers each at rest and four as drawn.
+function gap(points: ArrayLike<number>, a: number, b: number, stride = 4) {
+	return Math.hypot(...Array.map([0, 1, 2], k => (points[a * stride + k] ?? 0) - (points[b * stride + k] ?? 0)))
 }
 
 function checkLinks(points: Float32Array, i: number) {
 	const band = HERO_LOOK.bands[i]
 	assert.isDefined(band)
 
-	const count = Number.decrement(points.length / 3)
-	const limit = Number.max(Option.isSome(band.to) ? gap(points, 0, count * 3) * 1.06 : 0, band.length * 1.04) / count
+	const count = Number.decrement(points.length / 4)
+	const limit = Number.max(Option.isSome(band.to) ? gap(points, 0, count) * 1.06 : 0, band.length * 1.04) / count
 	forRange(0, count, j => {
-		assert.isAtMost(gap(points, j * 3, j * 3 + 3), limit + 0.00001)
+		assert.isAtMost(gap(points, j, Number.increment(j)), limit + 0.00001)
 	})
 }
 
@@ -99,16 +97,13 @@ it('bounds each drawn link at sprint and hook speeds, even with skipped cloth st
 			const points = pose.cloth[name]
 			assert.isDefined(points)
 			forRange(cut.cols, cut.cols * cut.rows, i => {
-				const j = i * 3
-				const a = j - cut.cols * 3
-				assert.isAtMost(gap(points, a, j), gap(cut.rest, a, j) * 1.04 + 0.00001)
-				const b = i % cut.cols === Number.decrement(cut.cols) ? j - cut.cols * 3 + 3 : j + 3
-				if (cut.closed || b > j) assert.isAtMost(gap(points, j, b), gap(cut.rest, j, b) * 1.25)
+				const above = i - cut.cols
+				assert.isAtMost(gap(points, above, i), gap(cut.rest, above, i, 3) * 1.04 + 0.00001)
+				const beside = i % cut.cols === Number.decrement(cut.cols) ? Number.increment(above) : Number.increment(i)
+				if (cut.closed || beside > i) assert.isAtMost(gap(points, i, beside), gap(cut.rest, i, beside, 3) * 1.25)
 			})
 		}
-		Array.forEach(pose.ribbons, (ribbon, i) => {
-			checkLinks(ribbon.points, i)
-		})
+		Array.forEach(pose.bands, checkLinks)
 	})
 	assert.isAbove(peak.speed, 27)
 })
@@ -128,10 +123,9 @@ it('lays loose bands on the hills he runs over, never through them', () => {
 		input.z = tick % 240 < 180 ? RUN : 0
 		game.step([input])
 		drapes.advance(1 / HZ, 1 / HZ, {pressure: 0.6, time: hero.time})
-		for (const ribbon of drapes.show(new Vec(), {calm: false}).ribbons) {
-			const points = ribbon.points
-			forRange(1, points.length / 3, i => {
-				assert.isAbove(f32(points, Number.increment(i * 3)), hill(f32(points, i * 3), f32(points, i * 3 + 2)) - 0.01)
+		for (const points of drapes.show(new Vec(), {calm: false}).bands) {
+			forRange(1, points.length / 4, i => {
+				assert.isAbove(f32(points, Number.increment(i * 4)), hill(f32(points, i * 4), f32(points, i * 4 + 2)) - 0.01)
 			})
 		}
 	})
@@ -184,8 +178,8 @@ it('keeps dying enemy cloth and paper grounded on a 25-degree slope', () => {
 			drapes.advance(1 / HZ, 1 / HZ, {pressure: 0.2, time: foe.time})
 			const pose = drapes.show(shift, {calm: false})
 			for (const points of Record.values(pose.cloth)) {
-				for (const idx of Array.range(0, Number.decrement(points.length / 3))) {
-					const j = idx * 3
+				for (const idx of Array.range(0, Number.decrement(points.length / 4))) {
+					const j = idx * 4
 					const clearance = (f32(points, Number.increment(j)) - f32(points, j + 2) * slopeTan) * cosSlope
 					lowest.cloth = Number.min(lowest.cloth, clearance)
 				}

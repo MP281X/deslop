@@ -77,6 +77,28 @@ export class Country {
 		return fresh
 	}
 
+	private missing(shelves: typeof this.fields | typeof this.pages, i: number, j: number) {
+		return pipe(
+			AROUND,
+			Array.map(to => ({i: i + to[0], j: j + to[1]})),
+			Array.findFirst(at => {
+				const one = shelves[shelf(at.i, at.j)]
+				return one?.i !== at.i || one.j !== at.j
+			})
+		)
+	}
+
+	// One more piece of the country round somebody, long before he can touch it: a page and its nine fields at once cost
+	// more than a whole step has.
+	scout(x: number, z: number) {
+		Option.map(this.missing(this.pages, Math.floor(x / FIELD), Math.floor(z / FIELD)), at =>
+			Option.match(this.missing(this.fields, at.i, at.j), {
+				onNone: () => this.page(at.i, at.j),
+				onSome: next => this.field(next.i, next.j)
+			})
+		)
+	}
+
 	// The wire carries one byte. Absolute field residues (rather than
 	// discovery order) keep the target stable across a border and replay.
 	// Within rope range only one of each 8x8 residue can ever be seen.

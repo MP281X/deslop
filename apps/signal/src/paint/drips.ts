@@ -10,7 +10,7 @@ import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
-import type {ActorPose} from '#render/cast.ts'
+import type {Pose} from '#figure/pose.ts'
 import type {Act} from '#rules/act.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -76,7 +76,7 @@ export class Drips implements FightEffect {
 		}
 	}
 
-	private leave(pose: ActorPose, wall: number) {
+	private leave(pose: Pose, wall: number) {
 		const drop = this.drops.next()
 		drop.seed = grain(0.37, this.drops.count)
 		const lip = DRIPS.lips[Math.floor(grain(drop.seed, 1) * DRIPS.lips.length)]

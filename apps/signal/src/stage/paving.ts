@@ -1,9 +1,10 @@
 // Where the Doorman's door falls flat the paving breaks. One place at a time: it lies for a while and goes back into the
 // ground.
-import {Number, Option} from 'effect'
+import {Number} from 'effect'
 
 import {PAVING_LOOK} from '#figure/looks.ts'
-import type {ActorPose, CastRenderer} from '#render/cast.ts'
+import {Pose} from '#figure/pose.ts'
+import type {CastRenderer} from '#render/cast.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {forRange} from '#rules/math.ts'
 import {ACTORS} from '#rules/wire.ts'
@@ -18,21 +19,7 @@ const PLACE = Number.increment(ACTORS)
 export class Paving {
 	private born = -Infinity
 	private readonly cast: CastRenderer
-	private readonly pose: ActorPose = {
-		cloth: {},
-		colour: -1,
-		frost: 0,
-
-		ink: 0,
-		light: 0,
-		line: Option.none(),
-		pieces: new Float32Array(BONES * 12),
-		plane: new Float32Array(4),
-		ribbons: [],
-		soaked: 0,
-		tear: Option.none(),
-		wake: Option.none()
-	}
+	private readonly pose = new Pose(PAVING_LOOK, {stroked: false})
 	private y = 0
 
 	constructor(cast: CastRenderer) {

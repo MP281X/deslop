@@ -2,6 +2,7 @@
 import {Number, Option} from 'effect'
 
 import {Knots} from './knots.ts'
+import {KNOTS} from './pose.ts'
 import type {Air} from './sheet.ts'
 
 import type {Body} from '#rules/body.ts'
@@ -9,7 +10,6 @@ import {clamp, f32, f64, forRange, larger} from '#rules/math.ts'
 import type {Rig} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
 
-const KNOTS = 16
 const LAST = 15
 // Metres a knot may go in one picture.
 const KNOT_STEP = 0.15
@@ -39,7 +39,7 @@ function placeOf(rig: Rig, out: Vec, tie: Tie) {
 
 export class Ribbon extends Knots {
 	readonly band: Band
-	readonly width: Float32Array<ArrayBuffer>
+	private readonly out: Float32Array
 	private first = true
 	private readonly a = new Vec()
 	private readonly b = new Vec()
@@ -48,9 +48,11 @@ export class Ribbon extends Knots {
 	private readonly shape: Float64Array
 	private readonly tied: boolean
 
-	constructor(band: Band) {
+	// Its widths go straight to the pose; where it hangs is drawn a little off.
+	constructor(band: Band, out: Float32Array) {
 		super(KNOTS)
 		this.band = band
+		this.out = out
 		this.tied = Option.isSome(band.to)
 		this.length = band.length
 		this.shape = Float64Array.from({length: KNOTS}, (_, i) => {
@@ -59,7 +61,7 @@ export class Ribbon extends Knots {
 				? 0.55 + 0.45 * Math.sin(Math.PI * s) + 0.15 * Math.sin(s * 11 + band.phase)
 				: (1 - s) ** 0.7 * (0.75 + 0.25 * Math.sin(s * 9 + band.phase))
 		})
-		this.width = Float32Array.from(this.shape, share => band.width * share)
+		this.widen(band.width)
 	}
 
 	step(body: Body, air: Air) {
@@ -76,9 +78,12 @@ export class Ribbon extends Knots {
 		this.stretch(air, body)
 		if (air.doze > 0) this.doze(air.doze, 3, (this.tied ? LAST : KNOTS) * 3)
 		if (!this.tied) return
-		const wide = this.band.width * clamp(this.band.length / this.length, 0.35, 1.1)
+		this.widen(this.band.width * clamp(this.band.length / this.length, 0.35, 1.1))
+	}
+
+	private widen(width: number) {
 		forRange(0, KNOTS, i => {
-			this.width[i] = wide * f64(this.shape, i)
+			this.out[i * 4 + 3] = width * f64(this.shape, i)
 		})
 	}
 
