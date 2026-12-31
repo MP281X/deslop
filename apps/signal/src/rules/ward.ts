@@ -14,6 +14,7 @@ const ROW = STREET + DEPTH
 const HOLD = 1.2
 const ALLEY = 2.8
 const PAVING = 0.34
+const FLANK = 2.4
 const FLIGHT = {rise: 10 * RISE, run: 3.2}
 
 export type WardOptions = {
@@ -161,6 +162,64 @@ function terrace(m: Mason, options: WardOptions, row: number) {
 	)
 }
 
+// Towards the water the terraces end in one stepped wall. A long open stair climbs it to the third street.
+function flank(m: Mason, options: WardOptions) {
+	const {length, river, y} = options
+	const out = river === 0 ? -1 : 1
+	const edgeAt = river === 0 ? 0 : length
+	const facing = river === 0 ? Facing.Back : Facing.On
+	function span(from: number, to: number) {
+		return {u0: edgeAt + smaller(out * from, out * to), u1: edgeAt + larger(out * from, out * to)}
+	}
+	const n = 5
+	const width = ROW / n
+	forRange(1, Number.increment(options.rows), row => {
+		const v = rowAt(row)
+		const long = row === options.rows ? STREET : ROW
+		m.solid({...span(0, HOLD), v0: v, v1: v + long, y0: y - 1, y1: y + row * STOREY}, 'rampart')
+		forRange(0, row * Number.round(long / width, 0), k => {
+			const along = Math.floor(k / row)
+			const part = m.roll() < 0.16 ? 'rampart_b' : 'rampart'
+			const at = {u: edgeAt + (out * HOLD) / 2, v: v + (along + 0.5) * width, y: y + (k % row) * STOREY}
+			m.put(part, at, facing, [width, STOREY, HOLD])
+		})
+		// A street ends in a view, or in the stair.
+		if (row === 1) {
+			m.solid({...span(HOLD - 0.42, HOLD), v0: v, v1: v + STREET, y0: y + STOREY, y1: Number.increment(y + STOREY)}, 'parapet')
+			forRange(0, 2, k =>
+				m.put('parapet', {u: edgeAt + out * (HOLD - 0.21), v: v + (k + 0.5) * 2.1, y: y + STOREY}, facing, [2.1, 1, 0.42])
+			)
+		}
+	})
+	const foot = rowAt(2) - 4 * FLIGHT.run
+	const side = span(HOLD, HOLD + FLANK)
+	forRange(0, 40, k => {
+		const v0 = foot + (k * FLIGHT.run) / 10
+		m.solid({...side, v0, v1: v0 + FLIGHT.run / 10, y0: y - 1, y1: y + Number.increment(k) * RISE}, 'flight')
+	})
+	const middle = (side.u0 + side.u1) / 2
+	forRange(0, 4, k => {
+		const v = foot + (k + 0.5) * FLIGHT.run
+		m.put('flight', {u: middle, v, y: y + k * FLIGHT.rise}, Facing.Down, [FLANK, FLIGHT.rise, FLIGHT.run])
+		forRange(0, Math.ceil(k / 2), i =>
+			m.put('rampart', {u: edgeAt + out * (HOLD + FLANK - 0.6), v, y: y + k * FLIGHT.rise - Number.increment(i) * STOREY}, facing, [
+				FLIGHT.run,
+				STOREY,
+				HOLD
+			])
+		)
+	})
+	const landing = {...side, v0: rowAt(2), v1: rowAt(2) + 3}
+	m.solid({...landing, y0: y - 1, y1: y + 2 * STOREY - PAVING}, 'rampart')
+	m.deck({...landing, y0: y + 2 * STOREY - PAVING, y1: y + 2 * STOREY})
+	forRange(0, 2, k =>
+		m.put('rampart', {u: edgeAt + out * (HOLD + FLANK - 0.6), v: rowAt(2) + 1.5, y: y + k * STOREY - PAVING}, facing, [3, STOREY, HOLD])
+	)
+	m.solid({...span(HOLD, HOLD + FLANK), v0: rowAt(2) + 3, v1: rowAt(2) + 3.42, y0: y - 1, y1: y + 2 * STOREY + 1}, 'parapet')
+	forRange(0, 2, k => m.put('rampart_b', {u: middle, v: rowAt(2) + 2.8, y: y + k * STOREY}, Facing.Up, [FLANK, STOREY, HOLD]))
+	m.put('parapet', {u: middle, v: rowAt(2) + 3.21, y: y + 2 * STOREY}, Facing.Up, [FLANK, 1, 0.42])
+}
+
 export type Ward = ReturnType<typeof ward>
 
 export function ward(options: WardOptions) {
@@ -209,9 +268,9 @@ export function ward(options: WardOptions) {
 			if (plan.v > rowAt(row) + STREET) {
 				m.deck({u0: plan.u, u1: plan.u + plan.width, v0: rowAt(row) + STREET, v1: plan.v, y0: y - PAVING, y1: y})
 			}
-			if (plan === plans[0] || i === plans.length - 1) return
 		})
 	})
+	flank(m, options)
 	return {alleys, frame, houses, options, solids: m.solids, stamps: m.stamps}
 }
 
@@ -223,18 +282,22 @@ function unlike(m: Mason, options: WardOptions, lot: Lot, row: number, taste: Ta
 	return plan
 }
 
-// The ground under a ward: level under each row, a steady ramp beside it, the old hillside beyond.
-export function graded(plan: Pick<Ward, 'frame' | 'options'>, x: number, z: number, bed: number) {
-	const {length, rows, y} = plan.options
+// The ground under a ward: level under each row with every step hidden inside its wall, a steady ramp on the landward
+// side, the old hillside beyond. Towards the water the wall stands on whatever is there.
+export function graded(plan: Pick<Ward, 'frame' | 'options'>, x: number, z: number, ground: {bed: number; water: number}) {
+	const {length, river, rows, y} = plan.options
 	const u = plan.frame.along(x, z)
 	const v = plan.frame.up(x, z)
+	const landward = river === 0 ? u - length : -u
+	const waterward = river === 0 ? -u : u - length
 	const deep = rowAt(rows) + STREET
-	const beside = larger(0, larger(-u, u - length))
-	const beyond = larger(0, larger(-v, v - deep))
-	const away = larger(beside, beyond)
-	if (away >= 18) return bed
-	const row = smaller(rows, larger(0, Math.floor((v - 0.02) / ROW)))
+	if (waterward > 0.1) return
+	const beside = larger(0, landward)
+	const away = larger(beside, larger(0, larger(-v, v - deep)))
+	if (away >= 18) return
+	const row = smaller(rows, larger(0, Math.floor((v - HOLD + 0.1) / ROW)))
 	const level = y + row * STOREY - PAVING / 2
 	const ramp = y + smaller(rows, larger(0, (v - STREET / 2) / ROW)) * STOREY - PAVING / 2
-	return lerp(lerp(level, ramp, smooth(beside, 0.4, 4)), bed, smooth(away, 2, 18))
+	ground.bed = lerp(lerp(level, ramp, smooth(beside, 0.4, 4)), ground.bed, smooth(away, 2, 18))
+	ground.water = lerp(smaller(ground.water, Number.decrement(ground.bed)), ground.water, smooth(away, 6, 18))
 }

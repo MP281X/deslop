@@ -126,17 +126,49 @@ fn trackWear(p:vec2f)->f32{
  let track=abs(noise4(p*.11+vec2f(5.1,2.3)+.3*noise4(p*.25).gb).r-.5)+.12*(noise4(p*.38).g-.5);
  return 1.-smoothstep(.006,.036,track);
 }
+struct Course{n:vec3f,shade:f32,ink:f32}
+// Uncut banks break into courses of two thicknesses and along two upright sets of joints. Each block leans its own way,
+// so light and pen find it without any extra triangle.
+fn coursed(w:vec3f,n:vec3f,d:f32)->Course{
+ let bend=noise4(w.xz*.021).rg-.5;
+ let grain=noise4(vec2f(w.x+w.z,w.y*1.7)*.31).gb-.5;
+ let rise=(w.y+9.*bend.x+.34*grain.x)/3.4;
+ let upper=step(.61,fract(rise));
+ let bed=2.*floor(rise)+upper;
+ let h=(fract(rise)-.61*upper)/mix(.61,.39,upper);
+ let tall=mix(2.07,1.33,upper);
+ let a=vec3f(.83,.07,.55);
+ let b=vec3f(-.49,.11,.87);
+ let shift=hash22(vec2f(bed,7.3));
+ let u=dot(w,a)*mix(.21,.34,shift.x)+shift.y*5.+.13*grain.y;
+ let v=dot(w,b)*mix(.24,.37,shift.y)+shift.x*5.+.13*grain.x;
+ let lean=hash22(vec2f(floor(u)+17.*floor(v),bed))-.5;
+ let across=min(min(fract(u),1.-fract(u))/(.28*length(a-n*dot(a,n))+.02),min(fract(v),1.-fract(v))/(.3*length(b-n*dot(b,n))+.02));
+ let along=min(h,1.-h)*tall;
+ let steep=1.-smoothstep(.55,.82,n.y);
+ let width=.02+.0011*d;
+ let cut=max(1.-smoothstep(width*.4,width,along),(1.-smoothstep(width*.3,width*.8,across))*step(.31,shift.x+.4*lean.x));
+ let under=1.-smoothstep(.0,.34,(1.-h)*tall);
+ let lip=1.-smoothstep(.0,.26,h*tall);
+ let tone=.34*lean.y+.3*under-.2*lip+.16*(shift.y-.5);
+ let turned=normalize(n+steep*.42*vec3f(lean.x,.5*lean.y+.1,-lean.y));
+ return Course(turned,steep*tone,steep*cut*(1.-smoothstep(45.,130.,d)));
+}
 // Local metres for quarried faces, world metres for uncut banks. Let a
 // stroke die before the next joint, not trace the perimeter of a noise cell.
-fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sheet{
+fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sheet{
+ var course=Course(face,0.,0.);
+ if(family==0.&&d<170.){course=coursed(w,face,d);}
+ let n=course.n;
  let near=1.-smoothstep(42.,105.,d);
  let mass=noise4(w.xz*.119+w.y*vec2f(.057,-.09));
  let exposure=saturate(.46-dot(n,normalize(vec3f(.94,.33,-.1)))*.82);
  var shade=max(mix(exposure,1.-daylightAt(w,n),near*.77),1.-ao);
+ shade=saturate(shade+course.shade);
  if(d<15.){shade=max(shade,bootContact(w));}
  let slate=family==5.;
- var ink=0.;
- if(d<40.){
+ var ink=course.ink;
+ if(family!=0.&&d<40.){
   let q=select(bed,vec2f(bed.y,bed.x-.21*bed.y),slate);
   let tooth=noise4(q*vec2f(6.,12.))-.5;
   let stroke=noise4(q*vec2f(.83,2.7));
@@ -151,13 +183,8 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sheet
  }
  let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,n.y+.49*(mass.a-.5));
  let detail=ink*(1.-.84*snow);
- if(family==0.){
-  var bank=sketch(w,n,shade*(1.-.49*snow),19.,detail,1.);
-  bank.dye=pack4x8unorm(vec4f(snow,mass.r,near,0.));
-  return bank;
- }
  let dark=smoothstep(.28,.81,shade);
- var dye=mix(vec3f(.86,.738,.555),vec3f(.36,.455,.58),dark);
+ var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
  if(slate){
   dye=mix(vec3f(.18,.263,.335),vec3f(.054,.078,.115),dark);
   dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y);

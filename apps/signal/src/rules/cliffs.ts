@@ -11,7 +11,7 @@ import {forRange, larger, smaller} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
 import {Vec} from './vector.ts'
 import type {Leg, Watershed} from './watershed.ts'
-import {distanceToRoad, FIELD, PITCH, scatter} from './watershed.ts'
+import {distanceToRoad, FIELD, noise, PITCH, scatter} from './watershed.ts'
 
 export const BEDS = Schema.Literals(['buttress', 'strata', 'cantilever', 'talus'])
 type Bed = typeof BEDS.Type
@@ -34,6 +34,15 @@ function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
 		),
 		stand: true
 	})
+}
+
+// Beds of two thicknesses in turn, dipping a little across the country.
+function bedding(land: Watershed, x: number, z: number, y: number) {
+	const dip = 5 * noise(x, z, 210, land.seed + 823)
+	const pair = Math.floor((y - dip) / 3.4)
+	const rest = y - dip - pair * 3.4
+	const lie = rest > 2.75 ? 3.4 : 2.1
+	return dip + pair * 3.4 + (rest < 1.05 ? 0 : lie)
 }
 
 export type Plot = {
@@ -89,9 +98,10 @@ export function escarpment(land: Watershed, plot: Plot) {
 		const height = smaller(15, face.rise * 0.89 + 1.25)
 		const reach = smaller(face.room * 0.85, smaller(3.35, 1.8 + face.rise * 0.16))
 		const foot = face.p.bed - height * 0.63
-		const cap = face.p.bed + height * 0.37
-		const split = cap - height * (0.16 + 0.2 * seed)
-		const angle = (turn - 0.5) * 0.54
+		// Neighbours break along the same beds, so that ledges run on from one block to the next.
+		const cap = bedding(land, face.x, face.z, face.p.bed + height * 0.37) + seed * 0.09
+		const split = smaller(cap - 0.7, bedding(land, face.x, face.z, cap - height * 0.27)) - turn * 0.07
+		const angle = (turn - 0.5) * 0.3
 		const front = new Vec(
 			face.out.x * exactCos(angle) - face.out.z * exactSin(angle),
 			0,
@@ -138,15 +148,15 @@ export function escarpment(land: Watershed, plot: Plot) {
 		// smooth shoulder. Keep the cap keyed into the same foundation.
 		const scale = Option.getOrUndefined(
 			Array.findFirst([1, 0.64, 0.4], size =>
-				layer('buttress', foot, split, (3.8 + turn) * size, reach * 0.72 * size, [0, 0])
+				layer('buttress', foot, split, (5 + turn) * size, reach * 0.72 * size, [0, 0])
 			)
 		)
 		if (Predicate.isUndefined(scale)) return
-		layer('strata', foot + height * 0.23, split + 0.08, (2.2 + seed) * scale, reach * 0.64 * scale, [
+		layer('strata', foot + height * 0.23, split + 0.08, (3.6 + seed) * scale, reach * 0.64 * scale, [
 			0.82 * scale,
 			(turn * 2.9 - 1.45) * scale
 		])
-		layer('cantilever', split - 0.12, cap, (3.6 + seed) * scale, reach * scale, [
+		layer('cantilever', split - 0.12, cap, (5 + seed) * scale, reach * scale, [
 			0.62 * scale,
 			(seed - 0.5) * 1.3 * scale
 		])

@@ -172,8 +172,8 @@ export function quarter(i: number, j: number, seed: number) {
 	bridge(works, top)
 	const anchors = Array.map(
 		[
-			{u: 3.5, v: -10.2},
-			{u: 21, v: -19}
+			{u: -7.5, v: -11.5},
+			{u: 12, v: -9}
 		],
 		at => pillar(works, fall.bank, at, low)
 	)
@@ -256,9 +256,16 @@ export function shape(q: Quarter, x: number, z: number, node: Ground, axis: numb
 	const u = q.turned.frame.along(x, z) * q.fall.bank
 	const v = q.turned.frame.up(x, z)
 	if (Math.abs(u) > 95 || v < -80 || v > 45) return
+	brow(q, u, v, node)
 	bowl(q, u, v, node, axis)
-	node.bed = graded(q.homes, x, z, node.bed)
+	graded(q.homes, x, z, node)
 	path(q, u, v, node)
+}
+
+// The shelf above the fall lies open between the bridge and the top street: no table of rock stands on it.
+function brow(q: Quarter, u: number, v: number, node: Ground) {
+	const share = smooth(v, -34, -22) * (1 - smooth(v, 16, 30)) * smooth(u, -30, -16) * (1 - smooth(u, 40, 60))
+	node.bed = lerp(node.bed, smaller(node.bed, q.top + 0.3), share)
 }
 
 function bowl(q: Quarter, u: number, v: number, node: Ground, axis: number) {
@@ -275,8 +282,10 @@ function bowl(q: Quarter, u: number, v: number, node: Ground, axis: number) {
 	const depth = 0.7 - 0.5 * ford + 2.1 * pool
 	const reach = 3.6 + 3.4 * pool
 	const channel = low - depth + smooth(middle, reach * 0.5, reach + 1.2) * (depth + 0.4)
+	// The floor runs on to the foot of the ward's wall.
 	const disc = smooth(exactHypot(u - FLOOR_AT.u, v - FLOOR_AT.v), FLOOR_AT.r, FLOOR_AT.r + 7)
-	const ground = lerp(smaller(channel, floor), larger(channel, node.bed), disc)
+	const yard = larger(larger(6 - u, v + 9), WARD.v - v) / 5
+	const ground = lerp(smaller(channel, floor), larger(channel, node.bed), smaller(disc, smooth(yard, 0, 1)))
 	const settled = v < -3 ? smooth(v, -4, -7) : 0
 	node.bed = lerp(node.bed, ground, window * (v < -7 ? 1 : settled))
 	if (v < -2) node.water = lerp(node.water, low, window)
@@ -302,4 +311,3 @@ export function covers(q: Quarter, x: number, z: number, margin: number) {
 		(Math.abs(u) < 9 + margin && v > -16 && v < 12)
 	)
 }
-export {HEAD}
