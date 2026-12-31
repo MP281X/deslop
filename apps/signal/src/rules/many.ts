@@ -357,6 +357,9 @@ export class Many {
 		this.on[slot] = 0
 		this.gather()
 		this.forget(slot)
+		Option.map(this.pilot(slot), pilot => {
+			pilot.leaves()
+		})
 	}
 
 	private forget(slot: number) {

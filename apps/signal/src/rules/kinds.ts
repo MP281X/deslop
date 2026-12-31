@@ -12,6 +12,8 @@ import {handlingOf} from './handling.ts'
 import {KeeperMind} from './keeper-mind.ts'
 import type {BodyTraits, EnemyTraits, Role} from './kind.ts'
 import {MOOD} from './mind.ts'
+import {NOTHING} from './motion.ts'
+import type {Motion} from './motion.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
 import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.ts'
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
@@ -294,9 +296,9 @@ export function moveOf(name: string) {
 	return NUMBERS[name] ?? 0
 }
 
-// The colour a blow of this kind is announced in, by its number. Whatever else it does has none.
-export function signOf(kind: Kind, move: number) {
-	return kind.motions[NAMES[move] ?? '']?.warn ?? ''
+// What a kind does in a move, by its number.
+export function motionOf(kind: Kind, move: number): Motion {
+	return kind.motions[NAMES[move] ?? ''] ?? NOTHING
 }
 
 export function wordOf(tape: Tape, word: string) {

@@ -86,7 +86,7 @@ export class Contact extends Steering {
 			this.body.place.x += way.x * (BODY_RADIUS - way.d)
 			this.body.place.z += way.z * (BODY_RADIUS - way.d)
 		}
-		if (!solid.prop) this.bang(way.x, way.z)
+		this.bang(way.x, way.z)
 		this.halt(way.x, way.z)
 		if (nth === 0) this.lean(way.x, way.z)
 	}

@@ -74,8 +74,7 @@ function cornerOf(solid: Solid, nth: number, y: number) {
 
 function material(solid: Solid) {
 	// Lagoon stores its wide limestone stacks as cylinders too.
-	return solid.prop ||
-		solid.name === 'lantern' ||
+	return solid.name === 'lantern' ||
 		(solid.radius > 0 && (solid.name !== 'post' || solid.y1 - solid.y0 > 7 * solid.radius))
 		? TRUNK
 		: STONE

@@ -24,6 +24,9 @@ export type Tile = {
 	readonly plots: GPUBindGroup
 }
 
+// Pictures one worker may take for what it was given: ten seconds of play, or twenty at sixty a second.
+const JOB = 1200
+
 class Piece {
 	readonly job: PlotRequest
 	baked = Option.none<Baked>()
@@ -46,6 +49,8 @@ class Piece {
 // One worker and what it bakes just now.
 class Lane {
 	jobs: readonly Piece[] = []
+	// The picture that gave them.
+	private since = 0
 	readonly worker: Hired<TerrainWork>
 
 	constructor(seed: Seed, options: {readonly failed: () => void; readonly idle: (lane: Lane) => void}) {
@@ -63,8 +68,14 @@ class Lane {
 		this.worker.send(seed, [])
 	}
 
-	take(jobs: readonly Piece[]) {
+	// A browser may end a worker without a word.
+	isGone(picture: number) {
+		return Array.isReadonlyArrayNonEmpty(this.jobs) && picture - this.since > JOB
+	}
+
+	take(jobs: readonly Piece[], picture: number) {
 		this.jobs = jobs
+		this.since = picture
 		if (Array.isReadonlyArrayEmpty(jobs)) return
 		for (const piece of jobs) piece.busy = true
 		this.worker.send(Array.map(jobs, Struct.get('job')), [])
@@ -78,6 +89,7 @@ export class Pieces {
 	private readonly all = MutableHashMap.empty<number, Piece>()
 	private readonly lanes: readonly Lane[]
 	private readonly device: GPUDevice
+	private readonly failed: () => void
 	private readonly layout: GPUBindGroupLayout
 	private readonly meter: Meter
 	private picture = 0
@@ -91,6 +103,7 @@ export class Pieces {
 		readonly seed: Seed
 	}) {
 		this.device = options.device
+		this.failed = options.failed
 		this.layout = options.layout
 		this.meter = options.meter
 		this.lanes = Array.makeBy(
@@ -113,7 +126,7 @@ export class Pieces {
 			Array.filter(piece => !piece.busy && Option.isNone(piece.baked)),
 			Array.take(9)
 		)
-		lane.take(jobs)
+		lane.take(jobs, this.picture)
 		this.meter.add(
 			Count.TilesGenerated,
 			Array.countBy(jobs, piece => piece.job.step > 0)
@@ -195,6 +208,7 @@ export class Pieces {
 			}
 			if (late && piece.held !== this.reserve) MutableHashMap.remove(this.all, entry[0])
 		}
+		if (Array.some(this.lanes, lane => lane.isGone(this.picture))) this.failed()
 		for (const lane of this.lanes) this.feed(lane)
 	}
 

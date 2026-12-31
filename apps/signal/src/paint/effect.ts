@@ -8,7 +8,6 @@ import type {Embers} from './embers.ts'
 import type {Floor} from './floor.ts'
 import type {Ground} from './ground.ts'
 import type {Pen} from './pen.ts'
-import {VALUES} from './values.ts'
 import type {Warnings} from './warnings.ts'
 import type {World} from './world.ts'
 
@@ -79,11 +78,6 @@ export function standingAt(frame: Picture, slot: number) {
 
 export function sideOf(slot: number) {
 	return slot < FRIENDS ? 'hero' : 'foe'
-}
-
-// How heavy a move lands.
-export function weightOf(move: string, slot: number) {
-	return VALUES.weights[move] ?? (slot < FRIENDS ? 'light' : 'strong')
 }
 
 // What an effect remembers of each body, for as long as that body is there.

@@ -38,7 +38,6 @@ const ALSO: Record<string, readonly Limb[]> = {
 	rip: ['ring'],
 	weight: ['fist']
 }
-const WEIGHTS: Record<string, Weight> = {cut3: 'strong', fallcut: 'strong', heavy: 'heavy'}
 // Bone white, wherever it is.
 const PAPER = [1, 0.958, 0.852]
 
@@ -401,8 +400,8 @@ export const VALUES = {
 			stamp: {...FLAT, kind: STAIN.scratch, life: 1.6, wide: 0.09},
 			wall: {from: 0.7, life: 2.4, long: 0.95, to: 1.6}
 		},
-		// Of a slam: a heavy, whatever falls from high, and all else.
-		size: {fall: 1.35, heavy: 1, other: 0.9},
+		// Of a slam: an enemy's or one that falls from high, and a hero's.
+		size: {great: 1.35, small: 0.9},
 		skid: {
 			dash: {foe: {...SKID, life: 1.3, long: 0.3, wide: 0.13}, hero: {...SKID, life: 1.3, long: 0.42, wide: 0.13}},
 			dashend: {foe: {...SKID, life: 1.6, long: 0.35, wide: 0.15}, hero: {...SKID, life: 1.6, long: 0.55, wide: 0.15}}
@@ -590,8 +589,6 @@ export const VALUES = {
 		to: {from: 0.45, to: 1.04},
 		white: {ring: {from: 0.62, to: 0.2}, ringWidth: {from: 0.03, to: 0.052}, tip: 0.72, width: 0.096}
 	},
-	// How heavy a blow lands, by its move. Of the rest an enemy's are strong and a hero's light.
-	weights: WEIGHTS,
 	// The world torn open by a blow that tells.
 	world: {ebbs: 0.7, holds: 1.2, least: 0.3, opens: [0.1, 0.34, 0.74]}
 }
@@ -629,8 +626,6 @@ export type BodyEffects = {
 	// Its prints: how many claws, and half the length and width of the sole.
 	track: Option.Option<{claws: number; long: number; wide: number}>
 }
-export type Weight = typeof Weight.Type
-const Weight = Schema.Literals(['heavy', 'light', 'strong'])
 
 export function within(range: Readonly<Range>, share: number) {
 	return range.from + (range.to - range.from) * share

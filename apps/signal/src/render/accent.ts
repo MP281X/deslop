@@ -1,16 +1,17 @@
 // Hold the displayed contact, never the input, audio or simulation clock.
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
-import {NAMES} from '#rules/kinds.ts'
+import {HERO_KIND, motionOf} from '#rules/kinds.ts'
 import {clamp} from '#rules/math.ts'
+import {FRIENDS} from '#rules/wire.ts'
 
 const HEAVY = {pictures: 3, strength: 0.032} as const
 const PARRY = {pictures: 2, strength: 0.021} as const
 
 export type Contact = {readonly move: number; readonly n: string; readonly source: number; readonly target: number}
 
-export function heavyContact(event: Contact) {
-	return event.n === 'hit' && String.includes(NAMES[event.move] ?? '', 'heavy')
+function heavyContact(event: Contact) {
+	return event.n === 'hit' && event.source < FRIENDS && motionOf(HERO_KIND, event.move).heavy
 }
 
 export class Accent {

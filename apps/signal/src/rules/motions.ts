@@ -45,6 +45,7 @@ const HANGING = {
 	blend: 0.09,
 	dur: 9,
 	free: 9,
+	hangs: true,
 	keys: [
 		{
 			blade: [-158, -24, 30],
@@ -80,6 +81,7 @@ const DIE: MoveOptions = {
 	blend: 0.12,
 	drops: 0.2,
 	dur: 99,
+	ends: 0.9,
 	free: 99,
 	grip: 14,
 	hands: [
@@ -161,6 +163,7 @@ const DIE: MoveOptions = {
 }
 const HURT: MoveOptions = {
 	blend: 0.12,
+	busy: true,
 	dur: 0.44,
 	free: 0.3,
 	grip: 7,
@@ -191,6 +194,7 @@ const HURT: MoveOptions = {
 }
 const LEAP: MoveOptions = {
 	blend: 0.1,
+	busy: true,
 	dur: 9,
 	free: 9,
 	keys: [
@@ -225,7 +229,8 @@ const LEAP: MoveOptions = {
 	lock: [0, 0],
 	loose: 9,
 	out: 0.2,
-	steer: true
+	steer: true,
+	travels: true
 }
 const THUD: MoveOptions = {
 	blend: 0.05,
@@ -255,7 +260,8 @@ const THUD: MoveOptions = {
 	loose: 0.9,
 	next: 0.22,
 	out: 0.24,
-	stiff: 1.4
+	stiff: 1.4,
+	travels: true
 }
 const DODGE = {
 	blend: 0.045,
@@ -357,6 +363,7 @@ const RISE = {
 const FALL: MoveOptions = {
 	...RISE,
 	blend: 0.13,
+	busy: true,
 	dur: 1.84,
 	free: 1.6,
 	keys: [
@@ -554,6 +561,7 @@ function lieBack(head: number) {
 		blend: 0.12,
 		drops: 0.26,
 		dur: 99,
+		ends: 0.55,
 		free: 99,
 		grip: 9,
 		hands: [
@@ -694,6 +702,7 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 		kneel: side.hind,
 		loose: 0.34,
 		next: 2.9,
+		open: 'thrown',
 		out: 0.35,
 		rises: 2.5 - how.soon,
 		stand: how.left
@@ -770,6 +779,7 @@ export function broken(stretch: number) {
 		],
 		loose: 0.2,
 		next: 0.92,
+		open: 'thrown',
 		out: 0.35,
 		stiff: 0.75
 	} satisfies MoveOptions
@@ -819,6 +829,7 @@ export const HERO_MOTIONS = moves({
 	cut1: {
 		bite: [0.105467, 0.222963],
 		blend: 0.07,
+		chain: 1,
 		dur: 0.72,
 		free: 0.36,
 		harm: 9,
@@ -904,6 +915,7 @@ export const HERO_MOTIONS = moves({
 	cut2: {
 		bite: [0.092, 0.254923],
 		blend: 0.07,
+		chain: 2,
 		dur: 0.68,
 		free: 0.36,
 		harm: 9,
@@ -983,6 +995,7 @@ export const HERO_MOTIONS = moves({
 	cut3: {
 		bite: [0.132667, 0.235742],
 		blend: 0.07,
+		chain: 3,
 		dur: 0.88,
 		free: 0.5,
 		harm: 13,

@@ -177,6 +177,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		engine,
 		friends: options.friends,
 		land: lagoon.land,
+		renew: options.renew,
 		run: effect => {
 			run(effect)
 		},
@@ -218,6 +219,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		canvas: page.canvas,
 		door: admin,
 		engine,
+		friends: options.friends,
 		lagoon,
 		lifts: () => {
 			page.lifts()
@@ -232,17 +234,17 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		run: effect => {
 			run(effect)
 		},
-		wardrobe: new Wardrobe(
-			lagoon.land.encounters,
-			look =>
+		wardrobe: new Wardrobe<StretchError, HttpClient.HttpClient>(lagoon.land.encounters, {
+			gone: cause => {
+				Deferred.doneUnsafe(lost, Effect.failCause(cause))
+			},
+			load: look =>
 				Effect.map(figure(look), asset => {
 					MutableRef.increment(SIGNS)
 					engine.cast.add(asset)
 				}),
-			cause => {
-				Deferred.doneUnsafe(lost, Effect.failCause(cause))
-			}
-		),
+			renew: options.renew
+		}),
 		watch,
 		world
 	})

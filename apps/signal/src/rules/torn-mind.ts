@@ -1,6 +1,6 @@
 // Torn paper stands open and sways, slides off as a line and opens again elsewhere. Two questions: whether he can hold
 // his blow until it opens, and whether he runs forward, under what falls on him.
-import {Array, Option, String} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
@@ -51,6 +51,11 @@ export type TornWays = Ways & {
 	// From how near it strikes at all.
 	readonly strikes: number
 	readonly third: Third
+}
+
+// It turns its edge to him, and waits so.
+function isLine(act: Act) {
+	return act.def.stretch[0] < Infinity
 }
 
 export class TornMind extends Mind<TornWays> {
@@ -154,7 +159,7 @@ export class TornMind extends Mind<TornWays> {
 	override decide(errand = Option.none<Errand>()) {
 		this.frees({now: false})
 		super.decide(errand)
-		if (!this.free && !String.startsWith(this.me.act.name, 'line')) this.me.turnThin(0)
+		if (!this.free && !isLine(this.me.act)) this.me.turnThin(0)
 	}
 
 	protected engage() {
@@ -205,7 +210,7 @@ export class TornMind extends Mind<TornWays> {
 	}
 
 	private during(act: Act) {
-		if (String.startsWith(act.name, 'line')) {
+		if (isLine(act)) {
 			this.unfold(act)
 		} else if (act.name === 'sheet') {
 			this.glide(act)
@@ -241,7 +246,7 @@ export class TornMind extends Mind<TornWays> {
 	private lingers() {
 		this.again = this.dice.roll() < this.ways.again.chance
 		// Wide open for a second, but not for a loaded blow that it sees coming.
-		if (this.me.foe.act.name !== 'heavy' || this.dice.roll() >= this.ways.lingers) return
+		if (!this.me.foe.act.def.heavy || this.dice.roll() >= this.ways.lingers) return
 		this.me.stop()
 		this.slides()
 	}
@@ -308,7 +313,7 @@ export class TornMind extends Mind<TornWays> {
 	private turnsOver() {
 		if (this.t <= this.wait) return false
 		const blow: Act = this.me.foe.act
-		const loads = blow.name === 'heavy' && !blow.let && this.range < 4.5
+		const loads = blow.winds && this.range < 4.5
 		if (this.mood !== MOOD.ring) this.slides()
 		else if (!loads) this.opens()
 		else if (this.may) this.line()

@@ -1,5 +1,6 @@
 // Everything that stands in the country, one record each: what stops a body, what the hook finds on it, what draws it,
-// how the map shows it and how it sounds. A new one is a record here and its mesh in the kit.
+// how the map shows it, what a blade meets on it and how the place round it sounds. A new one is a record here and its
+// mesh in the kit.
 import {Array, Option, Schema, Struct} from 'effect'
 
 import {exactAtan2} from './exact.ts'
@@ -39,15 +40,25 @@ export const KIND = {
 	tower: 8,
 	vigil: 16
 } as const
-const OWN = {courses: Array.empty<Course>(), drawn: Option.none<Drawn>(), hook: 'none', sound: 'none'} as const
+const OWN = {
+	courses: Array.empty<Course>(),
+	drawn: Option.none<Drawn>(),
+	hides: true,
+	hook: 'none',
+	material: 'stone',
+	sound: 'none',
+	thin: false
+} as const
 const BUILDING = {...OWN, map: 'wall', sort: 'building', tread: 'floor'} as const
-const TREE = {...OWN, hook: 'limb', map: 'broadleaf', sort: 'tree', tread: 'none'} as const
+const TREE = {...OWN, hook: 'limb', map: 'broadleaf', material: 'wood', sort: 'tree', tread: 'none'} as const
 const ROCK = {...OWN, map: 'none', sort: 'stone', tread: 'floor'} as const
 
 // Stands on its foot, lies on it, lies about its middle, or grows.
 const Shape = Schema.Literals(['block', 'boulder', 'slab', 'tree'])
 const Hook = Schema.Literals(['limb', 'lip', 'none', 'ridge', 'ring', 'top'])
 export const MapSign = Schema.Literals(['broadleaf', 'conifer', 'deck', 'fence', 'hold', 'none', 'wall'])
+// What rings under a blade. Wood throws no sparks. It goes by its place here between server and phone.
+export const Material = Schema.Literals(['stone', 'wood', 'iron'])
 const Sort = Schema.Literals(['building', 'crossing', 'stone', 'tree'])
 const Sound = Schema.Literals(['none', 'ruin', 'stone'])
 const Tread = Schema.Literals(['deck', 'floor', 'none'])
@@ -82,11 +93,17 @@ export type Structure = {
 	readonly courses: readonly Course[]
 	// Nothing for what a land made by hand draws as one piece.
 	readonly drawn: Option.Option<Drawn>
+	// Whether the camera has to see past it.
+	readonly hides: boolean
 	// Every solid stops the rope. This is where the rope takes hold of one.
 	readonly hook: typeof Hook.Type
 	readonly map: typeof MapSign.Type
+	readonly material: typeof Material.Type
 	readonly sort: typeof Sort.Type
+	// What the place round it sounds like.
 	readonly sound: typeof Sound.Type
+	// Too thin for a foot to step up onto out of the air.
+	readonly thin: boolean
 	// Whether feet find a floor on it, and whether that floor keeps the grass down.
 	readonly tread: typeof Tread.Type
 }
@@ -196,7 +213,7 @@ export const STRUCTURES = {
 	column: {...BUILDING, drawn: drawn('slab', KIND.block, ['column'], {arched: true}), sort: 'crossing', sound: 'ruin'},
 	// Slate splits to an edge that no foot holds on to.
 	comb: {...ROCK, drawn: drawn('block', KIND.comb, ['comb']), tread: 'none'},
-	elder: {...BUILDING, sort: 'tree', sound: 'stone'},
+	elder: {...BUILDING, material: 'wood', sort: 'tree', sound: 'stone'},
 	fin: {...ROCK, drawn: drawn('block', KIND.fin, ['fin']), map: 'wall', tread: 'none'},
 	lantern: {
 		...BUILDING,
@@ -206,6 +223,7 @@ export const STRUCTURES = {
 			course([0, 0], [0.81, 0.81], [0.57, 0.83])
 		],
 		drawn: drawn('block', KIND.lantern, ['lantern']),
+		hides: false,
 		map: 'none'
 	},
 	oak: {
@@ -225,8 +243,8 @@ export const STRUCTURES = {
 		drawn: drawn('tree', KIND.pine, ['pine_wood'], {leaf: 'pine_leaf', spread: [0.68, 0.9]}),
 		map: 'conifer'
 	},
-	post: {...ROCK, sound: 'stone'},
-	rail: {...ROCK, map: 'fence', tread: 'none'},
+	post: {...ROCK, material: 'iron', sound: 'stone'},
+	rail: {...ROCK, hides: false, map: 'fence', material: 'iron', thin: true, tread: 'none'},
 	roof: {...BUILDING, hook: 'ridge', sound: 'stone'},
 	scree: {...ROCK, drawn: drawn('block', KIND.scree, ['scree'], {reach: 70})},
 	shard: {...ROCK, drawn: drawn('block', KIND.shard, ['shard']), tread: 'none'},

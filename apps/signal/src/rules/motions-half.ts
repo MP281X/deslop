@@ -172,6 +172,7 @@ const LIMP: MoveOptions = {
 	],
 	loose: 0.3,
 	next: 0.98,
+	open: 'cut',
 	out: 0.35,
 	stiff: 0.75
 }

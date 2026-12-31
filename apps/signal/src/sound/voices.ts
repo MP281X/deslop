@@ -3,6 +3,8 @@ import {Option} from 'effect'
 
 import type {SoundKind} from './synth.ts'
 
+import type {Material} from '#rules/structures.ts'
+
 // What the edge meets, light, heavy and fully loaded.
 export type Meets = {readonly full: SoundKind; readonly heavy: SoundKind; readonly light: SoundKind}
 // A blow that is heard from its first moment, and the most seconds it takes.
@@ -223,9 +225,9 @@ export const SAYS: Readonly<Record<string, SayOptions>> = {
 }
 // By what is under his feet.
 export const STEPS = {earth: 'step_grass', sand: 'step_sand', stone: 'step_stone'} as const
-// By what a blade meets, as the numbers of the materials go: stone, wood and iron.
-export const WALLS: readonly [SayOptions, SayOptions, SayOptions] = [
-	{gain: 0.92, kind: 'land_stone'},
-	{gain: 1.35, kind: 'step_wood'},
-	{gain: 0.92, kind: 'land_iron'}
-]
+// By what a blade meets.
+export const WALLS: Readonly<Record<typeof Material.Type, SayOptions>> = {
+	iron: {gain: 0.92, kind: 'land_iron'},
+	stone: {gain: 0.92, kind: 'land_stone'},
+	wood: {gain: 1.35, kind: 'step_wood'}
+}

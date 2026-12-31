@@ -23,8 +23,6 @@ import {DT, HZ} from './wire.ts'
 
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 2.5
-// What others hear or see just as it is told.
-const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo', 'jump', 'land'] as const
 
 function partOf(part: number) {
 	if (part === 3) return 'head'
@@ -207,8 +205,7 @@ export class Fighter extends Body {
 
 	get inCombat() {
 		if (this.locked || !this.act.on) return this.locked
-		if (this.act.name === 'leap' || this.act.name === 'thud') return false
-		return !(this.act.hauls && this.hook.fixed)
+		return !(this.act.def.travels || this.hook.fixed)
 	}
 
 	get range() {
@@ -271,9 +268,7 @@ export class Fighter extends Body {
 	get open() {
 		return (
 			(this.carved && this.act.def.power > 0 && this.act.t > this.act.def.bite[1]) ||
-			this.act.name === 'stagger' ||
-			this.act.name === 'broken' ||
-			this.act.name === 'limp' ||
+			String.isNonEmpty(this.act.def.open) ||
 			this.act.liesFlat ||
 			this.act.bare
 		)
@@ -325,17 +320,18 @@ export class Fighter extends Body {
 	}
 
 	tell(name: string, at: Vec, power: number) {
-		const plain = Option.getOrUndefined(Array.findFirst(PLAIN, one => one === name))
-		if (Predicate.isNotUndefined(plain)) {
-			this.chronicle.say(plain, this, {at, power})
-		} else if (name === 'heavy') {
+		this.chronicle.say(name, this, {at, power})
+	}
+
+	// How the move he has just begun is heard and seen, if its beginning is.
+	tellStart() {
+		const def: Motion = this.act.def
+		if (def.heavy) {
 			this.chronicle.say('charge', this, {at: this.blade.tip, power: 0})
-		} else if (name === 'dodge' || name === 'hop') {
+		} else if (def.dash) {
 			this.tellDash()
-		} else if (name === 'dashend') {
-			this.tellDashEnd()
-		} else if (name === 'fallcut') {
-			this.chronicle.say(name, this, {at: this.spot.put(this.place.x, this.place.y + this.alt, this.place.z), power})
+		} else if (def.falls > 0) {
+			this.chronicle.say('fallcut', this, {at: this.spot.put(this.place.x, this.place.y + this.alt, this.place.z)})
 		}
 	}
 
@@ -345,7 +341,7 @@ export class Fighter extends Body {
 		this.chronicle.say('dash', this, {along, at: this.rig.pelvis.at})
 	}
 
-	private tellDashEnd() {
+	tellDashEnd() {
 		const at: Vec = this.rig.pelvis.at
 		if (this.velocity.length() > 0.1) {
 			const along = this.spot.put(this.velocity.x, 0, this.velocity.z).unit()
@@ -365,16 +361,17 @@ export class Fighter extends Body {
 	// A blow goes where its owner faces. A cut's step is as long as the gap needs. A far turn first takes a little more.
 	strike(name: string, at = 0) {
 		this.start(name)
-		this.course = name === 'heavy' || this.locked ? this.yaw : this.wish
+		const heavy: boolean = this.act.def.heavy
+		this.course = heavy || this.locked ? this.yaw : this.wish
 		const near = this.aim()
 		if (this.kind.foe) return
 		const cut: Handling['cut'] = this.feel.cut
 		if (name === 'fallcut') {
 			this.act.launch = this.alt
-		} else if (this.act.cuts) {
+		} else if (this.act.def.chain > 0) {
 			this.act.reach = near ? clamp(this.ahead - cut.meets, cut.least, cut.most) : cut.free
 		}
-		const far = name === 'heavy' ? 0 : Math.abs(wrap(this.face - this.yaw))
+		const far = heavy ? 0 : Math.abs(wrap(this.face - this.yaw))
 		if (far > cut.waitsFrom) this.act.t = -smaller(cut.waits, (far - cut.waitsFrom) / this.feel.turn.most)
 		else if (at !== 0) this.act.t = at
 	}
@@ -382,7 +379,7 @@ export class Fighter extends Body {
 	// Whether the blow goes to its foe: a loaded one belongs to one enemy, any other turns to whom it is meant for.
 	aim() {
 		const aim: Handling['aim'] = this.feel.aim
-		if (this.act.name === 'heavy') {
+		if (this.act.def.heavy) {
 			if (this.aimed && !this.foe.dead) this.course = this.toward
 			this.faceTo(this.course)
 			return true
@@ -674,7 +671,7 @@ export class Fighter extends Body {
 			return blow.dir.x * exactSin(this.yaw) + blow.dir.z * exactCos(this.yaw) < 0.2 ? 'dieback' : 'die'
 		}
 		if (name !== 'stagger') return name
-		return `stagger${this.kneels()}`
+		return this.kneels() === 0 ? 'stagger0' : 'stagger1'
 	}
 
 	// What the blow makes of its strength on this one.
@@ -728,7 +725,7 @@ export class Fighter extends Body {
 		const power = this.felled(name, blow)
 		this.start(name, this.dead ? this.deathStart(name, blow, was) : {as: this.motionOf(name, blow)})
 		// A hit already carries the impact. Only distinct reactions need another cue.
-		if (name !== 'hurt' && name !== 'fall') {
+		if (this.dead || String.isNonEmpty(this.act.def.open)) {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2})
 		}
 		const thrust: Handling['hitPush'] = this.feel.hitPush
@@ -748,8 +745,8 @@ export class Fighter extends Body {
 		hit.z = way.z
 		hit.side = -blow.side
 		hit.up = blow.up
-		const falls = name === 'fall' || name === 'die'
-		hit.power = clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.hitPose.hurt : 1) * (falls ? 0.4 : 1)
+		hit.power =
+			clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.hitPose.hurt : 1) * (this.act.def.lying ? 0.4 : 1)
 	}
 	override keep(tape: Tape) {
 		super.keep(tape)

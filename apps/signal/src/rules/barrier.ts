@@ -66,7 +66,6 @@ export class Barrier {
 		return Array.findFirst(
 			solids,
 			solid =>
-				!solid.prop &&
 				solid.y1 > stand.above &&
 				solid.y1 > this.bottom &&
 				solid.y0 < this.centre.y + high &&

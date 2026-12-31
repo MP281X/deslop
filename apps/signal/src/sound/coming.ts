@@ -148,7 +148,7 @@ class Sounding {
 		})
 		this.before = act.name
 		this.after = act.t
-		const met = one.body.dead && !this.out && Option.exists(lead, item => act.t >= item.most)
+		const met = one.body.dead && !this.out && act.t >= act.def.ends
 		this.out = one.body.dead && (this.out || met)
 		return met
 	}

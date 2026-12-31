@@ -1,5 +1,5 @@
 // The world a server and its phones share: the fight on its land, and how friends help each other up.
-import {Array, Filter, Function, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Order, Predicate, Result, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
 import {HEARD} from './alarm.ts'
@@ -9,7 +9,7 @@ import {Errand} from './errand.ts'
 import {SimEvent} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {homesOf, steep, STEEP} from './homes.ts'
-import {NAMES, enemyAt, numberOfEnemy} from './kinds.ts'
+import {HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
@@ -30,7 +30,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x2e_53_b8_0f, 0x91_d7_4c_2b] as const
+const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_95] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -42,7 +42,7 @@ const APART = 15
 // Outside both the landmark array and the packed country keys.
 const DEV = -1
 const NEARBY = {max: 8, min: 0} as const
-const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken'] as const
+// What is told as a blow begins, even one that ends in the same step.
 const SWINGS = ['cut', 'charge', 'heavy']
 const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
 const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth / 2) * (Math.PI / 6))
@@ -843,8 +843,7 @@ export class Game {
 			friend.lie()
 			return
 		}
-		const move = NAMES[view.move] ?? ''
-		if (Array.some(BUSY, name => String.includes(move, name))) friend.hinder()
+		if (motionOf(HERO_KIND, view.move).busy) friend.hinder()
 		if (!friend.busy && this.isPeaceful(view)) friend.rest(view)
 	}
 

@@ -67,7 +67,7 @@ export class HalfMind extends Mind<HalfWays> {
 	}
 
 	protected engage() {
-		if (this.me.foe.act.name !== 'heavy') this.load = 0
+		if (!this.me.foe.act.def.heavy) this.load = 0
 		if (this.answersThird()) return
 		if (this.me.act.on) this.during(this.me.act)
 		else if (this.range < this.ways.seizes.range && this.seizes(this.ways.seizes.chance)) this.claw()
@@ -162,7 +162,7 @@ export class HalfMind extends Mind<HalfWays> {
 		if (this.heat <= this.draw(this.ways.heat.strikes)) return false
 		const picks = this.ways.picks
 		if (this.range < picks.claw && this.dice.roll() < (this.range < 2.2 ? picks.near : picks.far)) this.claw()
-		else if (this.range < picks.reach && this.me.foe.act.name !== 'heavy') this.reach()
+		else if (this.range < picks.reach && !this.me.foe.act.def.heavy) this.reach()
 		return this.me.act.on
 	}
 
