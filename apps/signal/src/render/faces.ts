@@ -14,18 +14,18 @@ const across = new Vec()
 const point = new Vec()
 
 export class Face {
+	readonly a = new Vec()
+	readonly b = new Vec()
+	readonly c = new Vec()
 	readonly normal = new Vec()
-	// The last look that met it.
-	seen = 0
-	readonly a: Vec
-	readonly b: Vec
-	readonly c: Vec
 
-	constructor(a: Vec, b: Vec, c: Vec) {
-		this.a = a
-		this.b = b
-		this.c = c
-		this.normal.cross(edge.difference(b, a), side.difference(c, a))
+	// Which way it looks, on the side `out` points to. False for one without an area.
+	turn(out: Vec) {
+		this.normal.cross(edge.difference(this.b, this.a), side.difference(this.c, this.a))
+		const length = this.normal.length()
+		if (length < 1e-7) return false
+		this.normal.scale((this.normal.dot(out) < 0 ? -1 : 1) / length)
+		return true
 	}
 
 	private sideOf(a: Vec, b: Vec) {
@@ -57,44 +57,57 @@ function eachSquare(a: Vec, b: Vec, c: Vec, visit: (square: number) => void) {
 	)
 }
 
-// Reads the faces near a line, each once.
+// Reads the faces near a line, each once. Only their numbers are kept: there are some sixty thousand.
 export class Grid {
-	private readonly squares = MutableHashMap.empty<number, Face[]>()
+	private readonly face = new Face()
+	private readonly mesh: DataView
+	private readonly order: Uint16Array
+	// The last look that met each.
+	private readonly seen: Uint32Array
+	private readonly squares = MutableHashMap.empty<number, number[]>()
 	private serial = 0
 
 	constructor(terrain: Terrain) {
-		const order = new Uint16Array(terrain.indices.buffer, terrain.indices.byteOffset, terrain.indices.length / 2)
-		const mesh = new DataView(terrain.vertices.buffer, terrain.vertices.byteOffset, terrain.vertices.length)
-		function corner(k: number) {
-			const at = (order[k] ?? 0) * 20
-			return new Vec(
-				mesh.getInt16(at, true) / 512,
-				mesh.getInt16(at + 2, true) / 512,
-				mesh.getInt16(at + 4, true) / 512
-			)
-		}
-		forRange(0, order.length / 3, i => {
-			const face = new Face(corner(i * 3), corner(Number.increment(i * 3)), corner(i * 3 + 2))
-			const length = face.normal.length()
-			if (length < 1e-7) return
-			const at = (order[i * 3] ?? 0) * 20 + 8
-			const out = new Vec(mesh.getInt8(at), mesh.getInt8(Number.increment(at)), mesh.getInt8(at + 2))
-			face.normal.scale((face.normal.dot(out) < 0 ? -1 : 1) / length)
-			eachSquare(face.a, face.b, face.c, square => {
-				const faces = pipe(this.squares, MutableHashMap.get(square), Option.getOrElse(Array.empty<Face>))
-				faces[faces.length] = face
+		this.order = new Uint16Array(terrain.indices.buffer, terrain.indices.byteOffset, terrain.indices.length / 2)
+		this.mesh = new DataView(terrain.vertices.buffer, terrain.vertices.byteOffset, terrain.vertices.length)
+		this.seen = new Uint32Array(this.order.length / 3)
+		forRange(0, this.seen.length, nth => {
+			if (!this.read(nth)) return
+			eachSquare(this.face.a, this.face.b, this.face.c, square => {
+				const faces = pipe(this.squares, MutableHashMap.get(square), Option.getOrElse(Array.empty<number>))
+				faces[faces.length] = nth
 				MutableHashMap.set(this.squares, square, faces)
 			})
 		})
 	}
 
+	private corner(out: Vec, k: number) {
+		const at = (this.order[k] ?? 0) * 20
+		out.put(
+			this.mesh.getInt16(at, true) / 512,
+			this.mesh.getInt16(at + 2, true) / 512,
+			this.mesh.getInt16(at + 4, true) / 512
+		)
+		return at + 8
+	}
+
+	private read(nth: number) {
+		const at = this.corner(this.face.a, nth * 3)
+		this.corner(this.face.b, Number.increment(nth * 3))
+		this.corner(this.face.c, nth * 3 + 2)
+		return this.face.turn(
+			point.put(this.mesh.getInt8(at), this.mesh.getInt8(Number.increment(at)), this.mesh.getInt8(at + 2))
+		)
+	}
+
 	visit(a: Vec, b: Vec, see: (face: Face) => void) {
 		this.serial += 1
 		eachSquare(a, b, b, square => {
-			for (const face of Option.getOrUndefined(MutableHashMap.get(this.squares, square)) ?? []) {
-				if (face.seen !== this.serial) {
-					face.seen = this.serial
-					see(face)
+			for (const nth of Option.getOrUndefined(MutableHashMap.get(this.squares, square)) ?? []) {
+				if (this.seen[nth] !== this.serial) {
+					this.seen[nth] = this.serial
+					this.read(nth)
+					see(this.face)
 				}
 			}
 		})

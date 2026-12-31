@@ -10,7 +10,7 @@ import {VALUES, beat} from './values.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {RenderStateOptions} from '#render/engine.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {signOf} from '#rules/kinds.ts'
+import {motionOf} from '#rules/kinds.ts'
 import {ease, larger} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -20,7 +20,7 @@ function tears(event: WireEvent, frame: Picture) {
 	if (event.target !== frame.slot) return false
 	return Option.exists(
 		standingAt(frame, event.source),
-		one => one.body.kind.foe && signOf(one.body.kind, event.move) === 'red'
+		one => one.body.kind.foe && motionOf(one.body.kind, event.move).warn === 'red'
 	)
 }
 

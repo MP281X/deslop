@@ -22,7 +22,7 @@ class Charge {
 	readonly spark = new Vec()
 
 	watch(body: Fighter, sweep: Sweep, dt: number) {
-		const share = body.act.heavy && !body.act.let ? clamp((body.act.t + body.act.held) / body.feel.load.full) : 0
+		const share = body.act.winds ? clamp((body.act.t + body.act.held) / body.feel.load.full) : 0
 		this.full += dt
 		if (share >= 1 && this.share < 1) {
 			this.spark.set(sweep.tip)

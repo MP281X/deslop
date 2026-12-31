@@ -734,7 +734,6 @@ export class Ground {
 			this.body.feet.mode = 'stand'
 		}
 		this.settle()
-		this.body.tell('back', this.body.place, 1)
 	}
 
 	// Put somewhere: on his feet, on the floor there.

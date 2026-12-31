@@ -267,7 +267,7 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		forRange(0, 3 * HZ, () => {
 			if (!run.me.hook.closing) return
 			duration.current += 1
-			assert.isFalse(run.me.act.cuts)
+			assert.isFalse(run.me.act.def.cuts)
 			run.game.step([input])
 			replay.step([input])
 			peak.current = Number.max(peak.current, moving.velocity.length())

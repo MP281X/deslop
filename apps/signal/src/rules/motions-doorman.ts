@@ -1,7 +1,7 @@
 // The Doorman fights with the door he guarded. It carries his hands, not the other way round: the grip of a pose is the
 // middle of the door in metres from his feet, its blade the turn of the leaf, and its palm how far his left hand has
 // changed over to the top, and where along the rim the right and the left one hold.
-import {Record, String} from 'effect'
+import {Record} from 'effect'
 
 import {learnt} from './learnt.ts'
 import {clamp, larger, smaller} from './math.ts'
@@ -383,10 +383,10 @@ const DEAD = pose({...ACROSS, ...leaf([-1.3, 0.34, 1.58], [Math.PI / 2, -0.32, 1
 // The door sinks with him. On his back it covers him; dead, it lies beside him.
 function takes(sample: Pose, move: Motion, time: number) {
 	const fitted = sample
+	const lying = move.ends < Infinity ? DEAD : FALLEN
 	const share = move.lying
 		? smaller(1, time / 0.58) * clamp((move.dur - time) / 0.76)
 		: smaller(1, larger(0, -fitted.place.y - 0.12) * 2.2)
-	const lying = String.startsWith(move.name, 'die') ? DEAD : FALLEN
 	const to = move.lying ? lying : BOWED
 	fitted.blade.between(HELD.blade, to.blade, share)
 	fitted.grip.between(HELD.grip, to.grip, share)

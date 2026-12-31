@@ -118,7 +118,7 @@ class Trail {
 	follow(hero: Fighter, pose: Pose, dt: number) {
 		if (hero.mark !== this.mark) {
 			this.mark = hero.mark
-			if (hero.act.name === 'dodge' || hero.act.name === 'hop') this.start(hero)
+			if (hero.act.def.dash) this.start(hero)
 		}
 		if (hero.alt > 0 && hero.act.flies) this.fly(hero)
 		else if (this.flight) this.stop()

@@ -1,5 +1,5 @@
 // Test only along the line chosen by the player.
-import {Array, HashSet, Number} from 'effect'
+import {Array, Number} from 'effect'
 
 import {feel} from './feel.ts'
 
@@ -15,11 +15,8 @@ const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
 
-// A handrail or a lamp hides nobody.
-const THIN = HashSet.make('lantern', 'parapet', 'post', 'rail', 'stall')
-
 export function large(wall: Solid) {
-	if (HashSet.has(THIN, wall.name)) return false
+	if (!structureOf(wall).hides) return false
 	if (wall.radius > 0) return wall.radius > 0.3
 
 	return (

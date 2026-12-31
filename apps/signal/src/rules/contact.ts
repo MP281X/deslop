@@ -90,7 +90,7 @@ export class Contact extends Steering {
 		const way = solid.away(this.body.place.x, this.body.place.z, this.out)
 		if (way.d >= BODY_RADIUS + 0.015) return
 		if (way.d < BODY_RADIUS && !this.ducks(solid)) this.ease(way.x, way.z, BODY_RADIUS - way.d)
-		if (!solid.prop) this.bang(way.x, way.z)
+		this.bang(way.x, way.z)
 		this.halt(way.x, way.z)
 		if (nth === 0) this.lean(way.x, way.z)
 	}

@@ -1051,6 +1051,29 @@ describe('one lobby', () => {
 		assert.isTrue(Option.isNone(readLobby(createTestLand, saved.subarray(0, 30))))
 	})
 
+	it('puts who comes back long after a restart where they stood', () => {
+		const lobby = newLobby(0)
+		lobby.connect('friend-wanderer', silent)
+		lobby.hear(0, walking(1))
+		const hero = Option.getOrThrow(lobby.game.m.fighter(0))
+		hero.place.x = 1
+		hero.place.z = 55
+		hero.place.y = lobby.game.land.floor(1, 55, 10)
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		// Longer than the seat is kept.
+		next.wake(120 * HZ)
+		const slot = Option.getOrThrow(next.connect('friend-wanderer', silent))
+		assert.closeTo(next.game.v[slot]?.z ?? 0, 55, 1)
+	})
+
+	it('reads no world whose clock is none', () => {
+		for (const tick of [-1, 0.5]) {
+			const lobby = newLobby(0)
+			lobby.game.m.chronicle.tick = tick
+			assert.isTrue(Option.isNone(readLobby(createTestLand, archive(lobby))))
+		}
+	})
+
 	it('keeps the rest of the world when one body needs a fresh pose', () => {
 		const lobby = newLobby(0)
 		lobby.connect('friend-alpha', silent)

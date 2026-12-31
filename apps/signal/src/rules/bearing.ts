@@ -625,7 +625,6 @@ export class Bearing {
 		if (gap >= 0.012 && this.high >= 0.37 * this.body.k) return
 		this.body.act.halt = true
 		this.sunk = this.high - 0.012
-		this.body.tell('knee', knee, smaller(1, -this.highSpeed / 2))
 		this.jolts.chest.speed.y += -this.highSpeed * 2.6
 		this.jolts.head.speed.y += -this.highSpeed * 2.2
 		this.highSpeed *= -0.12

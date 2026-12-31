@@ -1,5 +1,5 @@
 // What a move wants of the body: a few poses at a few moments. How it gets there is the body's own affair.
-import {Array, Function, Number, Option, Predicate, Record, Schema, Struct} from 'effect'
+import {Array, Function, Number, Option, Predicate, Record, Schema, String, Struct} from 'effect'
 
 import {exactSin} from './exact.ts'
 import type {Two, Vec3} from './math.ts'
@@ -206,6 +206,11 @@ export type StepOptions = {
 
 // How a door is swung: thrown down flat, pushed out, or round to a side.
 export const Gate = Schema.Literals(['', 'down', 'out', 'round'])
+// Why it is open to every blow from its first moment on: its line was cut, or it was thrown back.
+const Open = Schema.Literals(['', 'cut', 'thrown'])
+// How heavy a blow lands.
+export type Weight = typeof Weight.Type
+const Weight = Schema.Literals(['heavy', 'light', 'strong'])
 
 // What a move is when nothing is said: seconds, metres a second and, for what never comes, infinity.
 const STILL = {
@@ -217,10 +222,14 @@ const STILL = {
 	blend: 0.22,
 	// How hard its feet stop it once its legs no longer run.
 	brake: 0,
+	// Which cut of the row it is, from 1 on.
+	chain: 0,
 	dash: false,
 	// Dead hands open.
 	drops: Infinity,
 	dur: 0,
+	// When a body that dies in it meets the ground.
+	ends: Infinity,
 	even: false,
 	falls: 0,
 	// When the legs may leave.
@@ -230,6 +239,8 @@ const STILL = {
 	grabs: {far: 0, from: Infinity, speed: 0, till: Infinity, turn: 0},
 	grip: 0,
 	hands: UNTURNED,
+	// He is on a rope.
+	hangs: false,
 	harm: 0,
 	heel: LEVEL,
 	hold: 0,
@@ -281,19 +292,32 @@ const STILL = {
 	// When its edge arrives, for the sign before it.
 	touch: 0,
 	track: Infinity,
+	// He is only on his way, not in a fight.
+	travels: false,
 	turn: 9,
 	up: 0,
 	ward: NEVER,
 	warn: '',
 	wear: 0
 }
-export type Traits = Readonly<typeof STILL> & {readonly gate: typeof Gate.Type}
+export type Traits = Readonly<typeof STILL> & {
+	// It leaves him no hand for a friend. Every blow and every dash does, if nothing is said.
+	readonly busy: boolean
+	readonly gate: typeof Gate.Type
+	readonly open: typeof Open.Type
+	// If nothing is said a loaded blow is heavy, and one that is announced or shakes the ground is strong.
+	readonly weight: Weight
+}
 
 // Fits a pose to a body that has learnt another's move, without duplicating its curves.
 export type Fit = (out: Pose, move: Motion, time: number) => void
 
 export type Motion = Traits & {
+	// A light cut: one of the row, or the one out of a jump.
+	readonly cuts: boolean
 	readonly fit: Fit
+	// A blow that is wound up and held.
+	readonly heavy: boolean
 	readonly keys: Keys
 	readonly name: string
 	// Where the feet stand once the first of them has gone.
@@ -308,16 +332,21 @@ export type MoveOptions = Partial<Traits> & {
 	readonly stand?: readonly [Two, Two]
 }
 
-function motion(name: string, move: MoveOptions) {
+function motion(name: string, options: MoveOptions) {
+	const move = {...STILL, gate: '', open: '', ...options} as const
+	const heavy = move.hold > 0 && move.power > 0
+	const unheld = move.quake || String.isNonEmpty(move.warn) ? 'strong' : 'light'
 	return {
-		...STILL,
-		gate: '',
+		busy: move.power > 0 || move.dash,
+		weight: heavy ? 'heavy' : unheld,
 		...move,
+		cuts: move.chain > 0 || move.falls > 0,
 		fit: move.fit ?? Function.constVoid,
-		keys: new Keys(move.keys, {even: move.even ?? false}),
+		heavy,
+		keys: new Keys(move.keys, {even: move.even}),
 		name,
 		stand: Option.fromUndefinedOr(move.stand),
-		stands: move.steps?.[0]?.at ?? -Infinity
+		stands: move.steps[0]?.at ?? -Infinity
 	} satisfies Motion
 }
 

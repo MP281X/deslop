@@ -204,7 +204,7 @@ export class Engine {
 	// Whether the land for this view was here. Otherwise the last picture stays.
 	draw(scenery: Scenery, options: DrawOptions) {
 		const time: number = options.time
-		const page = this.page(scenery.paper)
+		const page = scenery.paper.fit(Number.max(1, this.context.canvas.width), Number.max(1, this.context.canvas.height))
 		const look = this.look(options, page)
 		if (!scenery.land.step(look.eye[0], look.eye[2], {frame: this.frame, state: options.state, time})) return false
 		const picture = options.picture()
@@ -229,10 +229,6 @@ export class Engine {
 		this.print(passes, page, scenery.paper, {glass: picture.glass, painted})
 		passes.submit()
 		return true
-	}
-
-	private page(paper: Paper) {
-		return paper.fit(Number.max(1, this.context.canvas.width), Number.max(1, this.context.canvas.height))
 	}
 
 	private look(options: DrawOptions, page: Page) {

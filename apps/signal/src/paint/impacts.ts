@@ -3,13 +3,14 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import {Blow, BlowPen} from './blow.ts'
 import type {Sweep} from './edges.ts'
-import {Recent, WithKit, standingAt, weightOf} from './effect.ts'
+import {Recent, WithKit, standingAt} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
 import {Scratch} from './scratch.ts'
 import {VALUES, beat} from './values.ts'
 
+import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/kinds.ts'
+import {NAMES, motionOf} from '#rules/kinds.ts'
 import {clamp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -26,22 +27,23 @@ export class Impacts extends WithKit implements FightEffect {
 		if (NAMES[event.move] === 'body') return
 		Option.map(standingAt(frame, event.source), one => {
 			const sweep = this.kit.edges.of(one.body)
-			if (this.shows(event, sweep)) this.fire(event, frame, sweep).colour = one.colour
+			if (this.shows(event, sweep)) this.fire(event, frame, one.body).colour = one.colour
 			if (Array.contains(STOPS, event.n)) sweep.quiet()
 		})
 	}
 	private shows(event: WireEvent, sweep: Sweep) {
 		if (event.n !== 'wall' && event.n !== 'scrape') return Predicate.isNotUndefined(VALUES.impact.life[event.n])
-		return this.scratch.mark(event, sweep) && !event.soft && event.n === 'wall'
+		return this.scratch.mark(event, sweep) && event.material !== 'wood' && event.n === 'wall'
 	}
-	private fire(event: WireEvent, frame: Picture, sweep: Sweep) {
+	private fire(event: WireEvent, frame: Picture, body: Fighter) {
+		const sweep = this.kit.edges.of(body)
 		const blow = this.blows.next()
 		blow.begin(event, (this.blows.count * 0.618) % 1, frame.wall)
 		if (event.n === 'wall') {
 			blow.at.set(this.scratch.spark)
 			blow.way.set(this.scratch.out)
 		} else if (event.n === 'hit') {
-			blow.weight = weightOf(NAMES[event.move] ?? '', event.source)
+			blow.weight = motionOf(body.kind, event.move).weight
 			sweep.trace(blow.track, blow.at, blow.way, VALUES.impact.hit.long[blow.weight])
 		} else if (event.n === 'parry') {
 			blow.his = this.angle(sweep)

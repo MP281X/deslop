@@ -576,7 +576,7 @@ export class Blade {
 	private leadOut(round: number) {
 		const led = {any: false}
 		for (const solid of this.body.contact.close) {
-			if (!solid.prop && this.reaches(solid) && this.leadRound(solid, round)) led.any = true
+			if (this.reaches(solid) && this.leadRound(solid, round)) led.any = true
 		}
 		return led.any
 	}

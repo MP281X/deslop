@@ -268,6 +268,15 @@ export class Lobby {
 		this.remembered = Array.map(this.remembered, one => ({...one, expiresAt: one.expiresAt - elapsed}))
 	}
 
+	// Whoever had a place as the server went comes back to it, or later to where he stood.
+	keepFor(slot: number, key: string) {
+		const seat = this.seats[slot]
+		if (Predicate.isUndefined(seat)) return
+		seat.keepFor(key, this.clock)
+		this.remember(slot, seat)
+		this.game.hide(slot)
+	}
+
 	private remember(slot: number, seat: Seat) {
 		const view = this.game.v[slot]
 		if (view?.on !== true) return

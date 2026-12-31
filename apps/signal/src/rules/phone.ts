@@ -8,7 +8,7 @@ import {FRAME, Mark, readFrame} from './frame.ts'
 import type {WireEvent} from './frame.ts'
 import type {Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
-import {enemyAt, moveOf, signOf} from './kinds.ts'
+import {enemyAt, motionOf, moveOf} from './kinds.ts'
 import {clamp, f64, forRange, larger, smaller} from './math.ts'
 import {Playback} from './playback.ts'
 import {DrawnSteps, Puppet, lifeOf} from './puppet.ts'
@@ -509,7 +509,8 @@ export class Phone {
 		if (!mark.on || Predicate.isUndefined(view)) return false
 		return (
 			mark.down !== view.down ||
-			exactHypot(mark.x - view.x, mark.y - view.y, mark.z - view.z) > 0.02 ||
+			// A mark travels as single floats: far out they lie centimetres apart.
+			exactHypot(mark.x - Math.fround(view.x), mark.y - Math.fround(view.y), mark.z - Math.fround(view.z)) > 0.02 ||
 			Math.abs(mark.life - Number.max(0, view.hp / view.full)) > 0.005
 		)
 	}
@@ -673,7 +674,7 @@ export class Phone {
 	}
 
 	private isSigned(slot: number, move: number) {
-		return String.isNonEmpty(signOf(enemyAt(f64(this.live.m.kinds, slot)), move))
+		return String.isNonEmpty(motionOf(enemyAt(f64(this.live.m.kinds, slot)), move).warn)
 	}
 
 	// An enemy's blow is shown as announced, and none that was not.

@@ -219,6 +219,7 @@ const close = strike(
 // can drop its "weapon": the iron and the claws stay attached in the final pose.
 const CRUMBLE = {
 	dur: 99,
+	ends: 0.9,
 	even: true,
 	free: 99,
 	grip: 14,
@@ -242,6 +243,7 @@ const CRUMBLE = {
 } satisfies MoveOptions
 const FOLD = {
 	dur: 99,
+	ends: 0.6,
 	even: true,
 	free: 99,
 	grip: 12,

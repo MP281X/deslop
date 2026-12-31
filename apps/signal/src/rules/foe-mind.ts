@@ -1,5 +1,5 @@
 // The mind of an enemy. It sees late, guesses, and remembers what the other likes to do.
-import {Array, Function, Number, Option, String} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactCos, exactSin} from './exact.ts'
@@ -88,7 +88,7 @@ export class FoeMind extends Mind<FoeWays> {
 	private attack(name: string, rate = this.draw(this.ways.swings)) {
 		const move = this.below(name)
 		// After a loaded blow it answers in kind more often: with one that throws out of loading.
-		const kind = move === this.ways.blows.quick && this.was === 'heavy' && this.dice.roll() < 0.95
+		const kind = move === this.ways.blows.quick && this.was.heavy && this.dice.roll() < 0.95
 		const other = this.range > 2.2 ? this.ways.blows.high : this.ways.blows.wide
 		this.me.strike(this.below(kind ? other : move))
 		this.me.act.reach = clamp((this.range - 1.5) / this.me.act.def.lunge.far, 0.3, 1)
@@ -141,7 +141,7 @@ export class FoeMind extends Mind<FoeWays> {
 	private get opening() {
 		if (this.me.alt > 0 || this.range >= 3.4 || this.me.foe.dead) return false
 		if (this.me.act.on) return this.me.act.name === 'hurt' && this.me.act.t > 0.1
-		return this.news === 'dodge' || String.includes(this.news, 'cut') || this.me.bore
+		return this.news.dash || this.news.cuts || this.me.bore
 	}
 
 	// It has seen this three times: a cut, and off by a dash. The next cut is answered while it still hurts, by a blow
@@ -203,9 +203,9 @@ export class FoeMind extends Mind<FoeWays> {
 	// It does not know that the other loads, and goes on with what it was about to do. One time in four it notices, half a
 	// second after it is plainly to be seen, never twice in a row: it steps back until the blow is spent, or breaks it.
 	private meetsLoad() {
-		const heavy = this.me.foe.act.name === 'heavy'
-		if (!heavy || this.me.foe.act.let) {
-			const dodges = heavy && this.dodgesLoad()
+		const act: Act = this.me.foe.act
+		if (!act.winds) {
+			const dodges = act.def.heavy && this.dodgesLoad()
 			if (this.load > 0) this.wary = this.load > 9
 			this.load = 0
 			return dodges
@@ -307,9 +307,8 @@ export class FoeMind extends Mind<FoeWays> {
 	// A blow into what the other has just spent.
 	private intoSpent() {
 		const blow: Act = this.me.foe.act
-		const heavy = blow.name === 'heavy'
-		if (blow.struck || blow.t <= 0.5 || (!heavy && blow.name !== 'cut3')) return false
-		if (heavy && this.range < 5 && this.dice.roll() < DT * 9) {
+		if (blow.struck || blow.t <= 0.5 || (!blow.def.heavy && blow.def.chain <= 2)) return false
+		if (blow.def.heavy && this.range < 5 && this.dice.roll() < DT * 9) {
 			this.chase()
 			return true
 		}
@@ -321,7 +320,7 @@ export class FoeMind extends Mind<FoeWays> {
 	private afterDash() {
 		const replies = this.ways.replies
 		const how = this.me.foe.wasted ? replies.wasted : replies
-		if (this.news !== 'dodge' || this.range >= how.range || this.dice.roll() >= how.often) return false
+		if (!this.news.dash || this.range >= how.range || this.dice.roll() >= how.often) return false
 		if (this.dice.roll() < replies.quick) this.attack(this.ways.blows.quick)
 		else this.attack(this.dice.roll() < replies.wide ? this.ways.blows.wide : this.ways.blows.high)
 		return true

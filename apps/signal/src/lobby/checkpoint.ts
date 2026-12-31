@@ -17,6 +17,7 @@ import {FRIENDS} from '#rules/wire.ts'
 const KEY_BYTES = 64
 // Leave a full day of 120 Hz steps before the uint32 wire limit.
 const LAST_CLOCK = 0xff_ff_ff_ff - 120 * 86_400
+const Clock = Schema.Int.check(Schema.isBetween({maximum: LAST_CLOCK, minimum: 0}))
 
 export function archive(lobby: Lobby) {
 	// Only the disk archive needs the Atlas. Keep its variable-length list
@@ -54,13 +55,13 @@ export function readLobby(land: () => Land, bytes: Uint8Array) {
 	return pipe(
 		unpack(bytes, game.size),
 		// A world of other rules is no world of ours.
-		Option.filter(saved => game.load(saved.page.subarray(0, game.size)) && game.m.tick < LAST_CLOCK),
+		Option.filter(saved => game.load(saved.page.subarray(0, game.size)) && Schema.is(Clock)(game.m.tick)),
 		Option.map(saved => {
 			game.syncSeals(Array.fromIterable(saved.page.subarray(game.size)))
 			game.m.recover(saved.page)
 			game.read()
 			const lobby = new Lobby(game, new Game(land()))
-			Array.forEach(lobby.seats, (seat, slot) => {
+			Array.forEach(lobby.seats, (_, slot) => {
 				if (game.m.on[slot] !== 1) return
 				const key = saved.keys.toString('ascii', slot * KEY_BYTES, Number.increment(slot) * KEY_BYTES)
 				Option.match(Schema.decodeOption(SeatKey)(String.replace(key, /\0+$/u, '')), {
@@ -68,8 +69,7 @@ export function readLobby(land: () => Land, bytes: Uint8Array) {
 						game.free(slot)
 					},
 					onSome: owner => {
-						seat.keepFor(owner, lobby.clock)
-						game.hide(slot)
+						lobby.keepFor(slot, owner)
 					}
 				})
 			})

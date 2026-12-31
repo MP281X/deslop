@@ -27,17 +27,14 @@ const LIFT = 1.3
 const OFF = 0.022
 // How far each piece drifts on its own; nothing holds them to each other.
 const LOOSE = [0.8, 0, 0.7, 0, 1, 0.6, 0.6, 0.45, 0.45, 0, 0, 0, 0, 0.35, 0.35, 0, 0, 0, 0, 0] as const
-// Seconds into its fall at which a cage meets the ground.
-const OUT = {die: 0.9, dieback: 0.55} as const
 // Cloth and ribbons are purely visual: step at 60 Hz (30 Hz beyond 20 m) with at most 1 substep per frame
 // so a slow frame or thermal throttle never triggers a multi-substep Verlet spiral.
 const CLOTH_STEP = 1 / 60
 
 // The light in a cage. From the deadly blow on it sinks and comes back twice, never more: quick flashes hurt some eyes.
 function burns(body: Body) {
-	const end = body.act.name === 'die' || body.act.name === 'dieback' ? OUT[body.act.name] : 0
-	if (end === 0) return body.dead ? 0 : 1
-	const share = body.act.t / end
+	if (body.act.def.ends === Infinity) return body.dead ? 0 : 1
+	const share = body.act.t / body.act.def.ends
 	return share >= 1 ? 0 : (1 - 0.5 * share) * (0.55 + 0.45 * Math.cos(share * 4 * Math.PI))
 }
 

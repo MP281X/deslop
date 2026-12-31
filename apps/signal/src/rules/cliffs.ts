@@ -27,7 +27,6 @@ export function stone(name: typeof Bed.Type, centre: Vec, half: Vec, front: Vec)
 		centre,
 		half,
 		name,
-		prop: false,
 		radius: 0,
 		rim: Array.map(beds[name], pair =>
 			new Vec().sum(centre, right, ((pair[0] ?? 0) * half.x) / 512).add(front, ((pair[1] ?? 0) * half.z) / 512)

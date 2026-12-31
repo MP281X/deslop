@@ -6,7 +6,7 @@ import {clamp, larger, smaller} from '#rules/math.ts'
 
 // The least a finger finds.
 const TOUCH = 44
-// The faces of the Dev page: every kind of enemy, and the one that clears them all.
+// The faces it always has room for: every kind of enemy, and the one that clears them all.
 export const TILES = 8
 
 // The menu sign and the always-visible frame counter occupy this corner.
@@ -26,10 +26,10 @@ function portraits(
 	column: number,
 	inset: number,
 	room: number,
-	layout: {readonly across: boolean; readonly lines: number}
+	layout: {readonly across: boolean; readonly lines: number; readonly tiles: number}
 ) {
-	const faceColumns = column < TILES * TOUCH ? TILES / 2 : TILES
-	const rows = TILES / faceColumns
+	const faceColumns = column < layout.tiles * TOUCH ? Math.ceil(layout.tiles / 2) : layout.tiles
+	const rows = Math.ceil(layout.tiles / faceColumns)
 	// Two rows of them shrink before the sheet has to scroll.
 	const others = layout.across ? 126 : 141 + layout.lines * 48
 	const widest = smaller(column / faceColumns - 8, (room - others) / rows - 32)
@@ -39,7 +39,7 @@ function portraits(
 
 // CSS points, never a scaled hit surface. Wrap the two groups onto one line
 // when height is short. Both grids wrap before any target gets too small.
-export function paper(free: number, room: number) {
+export function paper(free: number, room: number, tiles = TILES) {
 	const across = room < 460 && free >= 480
 	const wide = Number.round(smaller(free - 8, across ? 748 : clamp(free * 0.84, 372, 585)), 0)
 	const gap = 8
@@ -52,7 +52,7 @@ export function paper(free: number, room: number) {
 	const toolsX = across ? inset + column + gap : inset
 	const toolWidth = wide - inset - toolsX
 	const lines = toolWidth < least ? 4 : 3
-	const grid = portraits(column, inset, room, {across, lines})
+	const grid = portraits(column, inset, room, {across, lines, tiles})
 	const faces: Rect = grid.faces
 	const rule = faces[1] + faces[3] + 2
 	const weather: Rect = [inset, rule + 2, column, 46]

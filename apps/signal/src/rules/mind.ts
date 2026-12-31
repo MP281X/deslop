@@ -8,6 +8,8 @@ import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, isFiniteNumber, larger, smaller, wrap} from './math.ts'
 import type {Flat} from './math.ts'
+import {NOTHING} from './motion.ts'
+import type {Motion} from './motion.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {DT, HZ} from './wire.ts'
@@ -18,8 +20,6 @@ const DELAY = 0.24
 const BREATH = 1.7
 // How often two of a kind strike in the same moment, so that one answer meets both.
 const PAIR = 0.3
-// Blows he has to recover from.
-const SPENDS = ['heavy', 'cut2', 'cut3']
 // Whoever flies at it is heard sooner than who falls on it, and it stays more often.
 const FALLS = {later: 1, stays: 0}
 const FLIES = {later: 0.6, stays: 0.3}
@@ -188,10 +188,10 @@ export abstract class Mind<Own extends Ways = Ways> {
 	wary = false
 	// The last move it saw, and what of it it has still to take in.
 	seen = -1
-	protected was = ''
-	protected answer = ''
+	protected was: Motion = NOTHING
+	protected answer: Motion = NOTHING
 	answerIn = 0
-	protected news = ''
+	protected news: Motion = NOTHING
 
 	constructor(me: Fighter, table: Table, dice: Dice, ways: Own) {
 		this.me = me
@@ -223,7 +223,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 
 	get spent() {
 		if (!String.isEmpty(this.me.act.def.warn)) return this.me.act.t - this.me.act.def.bite[1]
-		return this.me.act.name === 'broken' || this.me.act.name === 'stagger' ? this.me.act.t : Infinity
+		return this.me.act.def.open === 'thrown' ? this.me.act.t : Infinity
 	}
 
 	// Whether another has to wait for it. The first enemy steps in behind the spent swing of one of his own.
@@ -400,8 +400,9 @@ export abstract class Mind<Own extends Ways = Ways> {
 	// He loads, or recovers from a blow.
 	private get isOpen() {
 		const act: Fighter['act'] = this.me.foe.act
-		if (act.name === 'heavy' && !act.let && act.held > 0.15) return true
-		return Array.contains(SPENDS, act.name) && act.t > act.def.bite[1] && act.t < act.def.free
+		if (act.winds && act.held > 0.15) return true
+		// Out of a first cut he is too soon.
+		return (act.def.heavy || act.def.chain > 1) && act.t > act.def.bite[1] && act.t < act.def.free
 	}
 
 	protected seizes(uses = 0.9) {
@@ -509,17 +510,17 @@ export abstract class Mind<Own extends Ways = Ways> {
 		const began = act.on && this.me.foe.mark !== this.seen
 		this.seen = this.me.foe.mark
 		if (began) {
-			this.answer = act.name
+			this.answer = act.def
 			this.answerIn = 0.15 + this.dice.roll() * 0.15
-			if (act.name === 'dodge' && String.includes(this.was, 'cut')) this.habit += 1
-			this.was = act.name
+			if (act.def.dash && this.was.cuts) this.habit += 1
+			this.was = act.def
 		}
-		this.news = ''
-		if (String.isEmpty(this.answer)) return
+		this.news = NOTHING
+		if (this.answer === NOTHING) return
 		this.answerIn -= DT
 		if (this.answerIn >= 0) return
 		this.news = this.answer
-		this.answer = ''
+		this.answer = NOTHING
 	}
 
 	// Once it has had enough, and then harder to throw out of what it answers with.
@@ -537,17 +538,13 @@ export abstract class Mind<Own extends Ways = Ways> {
 	}
 
 	protected shies(how: Shies) {
-		return (
-			String.includes(this.news, 'cut') &&
-			this.range < how.range &&
-			this.dice.roll() < how.chance + (this.me.hp < 40 ? how.weak : 0)
-		)
+		return this.news.cuts && this.range < how.range && this.dice.roll() < how.chance + (this.me.hp < 40 ? how.weak : 0)
 	}
 
 	// He loads a blow and it sees that, sooner or later: once for each.
 	protected seesLoading(after: Roll) {
 		const blow: Fighter['act'] = this.me.foe.act
-		if (blow.name !== 'heavy' || blow.let || this.load > 0 || blow.held <= this.draw(after)) return false
+		if (!blow.winds || this.load > 0 || blow.held <= this.draw(after)) return false
 		this.load = 1
 		return true
 	}
@@ -555,8 +552,8 @@ export abstract class Mind<Own extends Ways = Ways> {
 	// He lets go of it: once for each.
 	protected seesRelease() {
 		const blow: Fighter['act'] = this.me.foe.act
-		if (blow.name !== 'heavy') this.load = 0
-		if (blow.name !== 'heavy' || !blow.let || this.load > 1 || blow.struck) return false
+		if (!blow.def.heavy) this.load = 0
+		if (!blow.def.heavy || !blow.let || this.load > 1 || blow.struck) return false
 		this.load = 2
 		return true
 	}
@@ -576,8 +573,9 @@ export abstract class Mind<Own extends Ways = Ways> {
 		tape.keep(this, 'detour', 'approach', 'heard', 'openingIn', 'hops', 'hopped')
 		this.order.keep(tape, this.me)
 		tape.keep(this, 'post', 'mood')
-		this.was = this.me.word(tape, this.was)
-		this.answer = this.me.word(tape, this.answer)
+		const motions = this.me.foe.kind.motions
+		this.was = motions[this.me.word(tape, this.was.name)] ?? NOTHING
+		this.answer = motions[this.me.word(tape, this.answer.name)] ?? NOTHING
 		tape.keep(
 			this,
 			'answerIn',

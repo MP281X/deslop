@@ -1,5 +1,5 @@
 // The whole edge, everywhere it was between two steps, against all that is solid on its way.
-import {Array, Number, String} from 'effect'
+import {Array, Number} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
@@ -12,6 +12,8 @@ import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
+import {structureOf} from './structures.ts'
+import type {Material} from './structures.ts'
 import {Nearest, UP, Vec} from './vector.ts'
 
 // Metres a second from which an edge cuts, and half its thickness.
@@ -36,7 +38,8 @@ export class Swing {
 
 	// What it met first at that moment: how far along the edge, and what.
 	private end = 2
-	private wall = ''
+	private walled = false
+	private material: typeof Material.Type = 'stone'
 	private readonly wallNormal = new Vec()
 	private best = 0
 	private bestAt = 0
@@ -131,7 +134,7 @@ export class Swing {
 	// A charged swing is already announced on release.
 	private announce() {
 		const act: Act = this.me.act
-		const heavy = act.name === 'heavy'
+		const heavy = act.def.heavy
 		if (act.told || !(heavy ? act.let : this.me.fast > 0)) return
 		act.told = true
 		if (heavy) this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
@@ -194,7 +197,7 @@ export class Swing {
 	}
 
 	private isWalled(from: Vec, to: Vec) {
-		return Array.some(this.me.contact.close, solid => !solid.prop && this.cut.through(solid, from, to))
+		return Array.some(this.me.contact.close, solid => this.cut.through(solid, from, to))
 	}
 
 	// A dash saved somebody if the real sweep would have landed on him first, in the dash or where he stood before it, with
@@ -248,9 +251,9 @@ export class Swing {
 		this.root.between(this.me.rootBefore, this.me.blade.root, share)
 		this.tip.between(this.me.tipBefore, this.me.blade.tip, share)
 		this.end = 2
-		this.wall = ''
+		this.walled = false
 		this.best = 0
-		for (const solid of this.me.contact.close) if (!solid.prop) this.touch(solid)
+		for (const solid of this.me.contact.close) this.touch(solid)
 		for (const foe of foes) this.meet(foe, share)
 	}
 
@@ -258,16 +261,15 @@ export class Swing {
 	private cutAt(act: Act, foes: readonly Fighter[], nth: number, parts: number) {
 		const share = nth / parts
 		this.trace(foes, share)
-		const walled = String.isNonEmpty(this.wall)
 		if (this.probe >= 0) {
 			if (this.best < 0 && this.victim.slot === this.probe) this.me.missed(this.victim)
-			return this.best < 0 || walled
+			return this.best < 0 || this.walled
 		}
 		if (this.best < 0) this.strike(share)
 		// Stone clips a claw's sweep but cannot rebound it like a blade.
 		// Otherwise each tick of contact starts the same hit pause again.
-		if (walled && !this.me.carved && this.me.act === act) this.crash(Number.decrement(nth) / parts)
-		return this.best < 0 || walled
+		if (this.walled && !this.me.carved && this.me.act === act) this.crash(Number.decrement(nth) / parts)
+		return this.best < 0 || this.walled
 	}
 
 	private strike(share: number) {
@@ -278,14 +280,15 @@ export class Swing {
 		if (edge.length() > 1e-6) edge.unit()
 		const act: Act = this.me.act
 		this.blow.land(this.me, this.victim, {edge, part: this.part, where})
-		if (this.me.act !== act || String.isNonEmpty(this.wall)) return
+		if (this.me.act !== act || this.walled) return
 		if (!this.me.carved) this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
 	}
 
 	private crash(before: number) {
 		const power: number = this.me.act.def.power
 		this.a.between(this.root, this.tip, this.end)
-		this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power}).thing = this.wall
+		this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power}).material =
+			this.material
 		this.me.blade.halt(before, 'rebound')
 		this.me.slow = larger(this.me.slow, power > 5 ? this.me.feel.hitPause.walls : this.me.feel.hitPause.knocks)
 		this.me.fast = 0
@@ -305,13 +308,14 @@ export class Swing {
 			(this.cut.to - this.cut.from) * this.root.distance(this.tip) > 0.15 ||
 			-this.way.dot(this.normal) > 0.34 * this.gone
 		) {
-			this.wall = solid.name
+			this.walled = true
+			this.material = structureOf(solid).material
 			this.wallNormal.set(this.normal)
 		} else if (this.probe < 0 && this.chronicle.clock - this.me.scraped > 40) {
 			this.me.scraped = this.chronicle.clock
 			this.a.between(this.root, this.tip, this.cut.from)
 			const said = {along: this.normal, at: this.a, power: this.power}
-			this.chronicle.say('scrape', this.me, said).thing = solid.name
+			this.chronicle.say('scrape', this.me, said).material = structureOf(solid).material
 		}
 	}
 

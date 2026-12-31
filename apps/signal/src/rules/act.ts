@@ -135,14 +135,9 @@ export class Act {
 		this.before = this.t
 	}
 
-	// A cut of the hero's chain, or the one out of a jump.
-	get cuts() {
-		return String.includes(this.name, 'cut')
-	}
-
 	// The last cut of the chain: whoever stands through the others does not stand through this one.
-	get ends() {
-		return this.name === 'cut3'
+	get last() {
+		return this.def.chain === 3
 	}
 
 	// Its edge has not yet come to where it cuts.
@@ -152,11 +147,11 @@ export class Act {
 
 	// Thrown out of balance: on its way down to the knee, and there.
 	get reels() {
-		return this.name === 'stagger' && !this.halt
+		return this.kneels && !this.halt
 	}
 
 	get knelt() {
-		return this.name === 'stagger' && this.halt
+		return this.kneels && this.halt
 	}
 
 	// On the hook's rope: his own, or another's.
@@ -165,7 +160,7 @@ export class Act {
 	}
 
 	get flies() {
-		return this.hauls || this.name === 'tow'
+		return this.def.hangs
 	}
 
 	// Held back, waiting to be let go.
@@ -174,7 +169,7 @@ export class Act {
 	}
 
 	get winds() {
-		return this.loads && this.def.power > 0
+		return this.def.heavy && !this.let
 	}
 
 	// Its legs run by themselves.
@@ -225,11 +220,6 @@ export class Act {
 		this.t = this.def.hold
 	}
 
-	// A blow that is wound up, and its last moments before it leaves.
-	get heavy() {
-		return this.def.hold > 0 && this.def.power > 0
-	}
-
 	// Seconds until a moment of it, also through a wait drawn out.
 	until(moment: number) {
 		const [from, till] = this.def.stretch
@@ -246,8 +236,9 @@ export class Act {
 		return this.t > this.def.soars.lands && this.t < this.def.soars.up
 	}
 
+	// The last moments before a blow that was wound up leaves.
 	get leaves() {
-		return this.heavy && this.let && this.t > this.def.hold && this.t < this.def.hold + 0.03
+		return this.def.heavy && this.let && this.t > this.def.hold && this.t < this.def.hold + 0.03
 	}
 
 	// On its way forward.
