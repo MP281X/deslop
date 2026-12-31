@@ -6,7 +6,7 @@ arcade (2.2 x 2.9 clear), loft_a (glazed), loft_b, ruin_a/b (1.2–3.4).
 quoin .62 x 3.4 x .62; gable 8.4 x 4.2 x .5; roof, roof_broken
 2.8 x 4.2 x 4.7 (+Z eave); hip 6 x 5.5 x 6; dormer 1.8 x 2 x 1.8;
 chimney .9 x 2.6 x .9; parapet 2.8 x 1 x .42; rail 2.8 x 1.05 x .14.
-slab 2.8 x .34 x 2.8; flight 2.4 x 1.7 x 3.2 and steps 1.3 x 1.7 x 2.8
+slab, boards 2.8 x .34 x 2.8; flight 2.4 x 1.7 x 3.2 and steps 1.3 x 1.7 x 2.8
 rise to -Z in ten; rampart, rampart_b 2.8 x 3.4 x 1.2; span 8.4 x 4.2
 x 3.2 (7.2 wide arch); pier 1.7 x 4.2 x 3.2; crown 5.6 x 7.5 x 5.6
 (floor .4, 1.7 x 2.8 clear); wheel 1.1 x 5.2 x 5.2; hoist .5 x 1.7
@@ -20,6 +20,7 @@ X and Z [-512,512], Y [0,1024] except as follows. Front Z maxima:
 wall_a 760, wall_b 847, door 840, arcade 792, window_a 868,
 window_b 813, loft_a and loft_b 875, ruin_a 820, ruin_b 850,
 span 565, rampart_b 623, rampart 658, parapet 917, gable 832, hearth 712.
+Rear Z minima: walls, windows, door and arcade -594; lofts -655.
 dormer X [-510,510] Y [0,1022]; hoist X [-410,410] Y [1,1024];
 barrels X [-512,498] Z [-478,455]; sacks Z [-471,481].
 """
@@ -105,6 +106,15 @@ def ivy(x, y, z, length):
     add_ivy_strand(p, Vector((x, y, z)), (0, -1, 0), (0, 0, 1), length, rng, 0.133, 0.16)
 
 
+def lining(a, b, height=3.4):
+    # Return the dark chair rail into each reveal, never across an opening.
+    rail = min(0.9, height)
+    face(6, (a, 0, -0.25), (a, rail, -0.25), (b, rail, -0.25), (b, 0, -0.25))
+    if height > rail:
+        face(21, (a, rail, -0.25), (a, height, -0.25), (b, height, -0.25), (b, rail, -0.25))
+    box(7, (a + b) / 2, rail - 0.045, -0.27, b - a, 0.09, 0.04, skip=("+z",))
+
+
 def opening(
     width,
     spring,
@@ -124,6 +134,10 @@ def opening(
     """Arch cut through the entire bay. Spandrel strips meet at radial joints."""
     r = width / 2
     back = -depth if stops is None else stops
+    inside = back == -0.25
+    omit = ('back',) if inside else ()
+    if depth == 0.25 and stops is not None:
+        lining(-half, half)
     if stops is not None:
         box(
             3,
@@ -133,7 +147,7 @@ def opening(
             half * 2,
             height,
             depth + back,
-            skip=("-y",) if ends else ("+x", "-x", "-y"),
+            skip=("-y",) if ends else ("+x", "-x", "-y") + (("-z",) if depth == 0.25 else ()),
         )
     for s in (-1, 1):
         a, b = sorted((centre + s * r, centre + s * half))
@@ -142,11 +156,13 @@ def opening(
             [(a, 0), (b, 0), (b, height), (a, height)],
             back,
             depth,
-            (0, 3 if s == 1 else 1) + (() if ends else (1 if s == 1 else 3,)) + (() if cap else (2,)),
+            omit + (0, 3 if s == 1 else 1) + (() if ends else (1 if s == 1 else 3,)) + (() if cap else (2,)),
         )
+        if inside:
+            lining(a, b)
         x = centre + s * r
         u, v = (back, depth) if s == 1 else (depth, back)
-        face(2, (x, sill, u), (x, sill, v), (x, spring, v), (x, spring, u))
+        face(21 if inside and sill else 2, (x, sill, u), (x, sill, v), (x, spring, v), (x, spring, u))
         dress(centre + s * (r + rim / 2), spring - 0.075, depth, rim, 0.15, 0.12, 3)
     if sill:
         panel(
@@ -154,8 +170,10 @@ def opening(
             [(centre - r, 0), (centre + r, 0), (centre + r, sill), (centre - r, sill)],
             back,
             depth,
-            (0, 1, 3),
+            omit + (0, 1, 3),
         )
+        if inside:
+            lining(centre - r, centre + r, sill)
 
     def point(i, offset):
         a = i * pi / n
@@ -163,7 +181,10 @@ def opening(
 
     for i in range(n):
         a, b = point(i, 0), point(i + 1, 0)
-        panel(1, [a, b, (b[0], height), (a[0], height)], back, depth, (1, 3) if cap else (1, 2, 3))
+        path = [a, b, (b[0], height), (a[0], height)]
+        panel(1, path, back, depth, omit + ((1, 3) if cap else (1, 2, 3)))
+        if inside:
+            face(21, *((x, y, back) for x, y in reversed(path)))
         t = rim * (1.23 if i == n // 2 else rng.uniform(0.86, 1))
         panel(
             stone_tag(rng),
@@ -187,7 +208,8 @@ def jambs(radius, spring, band):
 
 def wall():
     begin('wall_a')
-    box(2, 0, 1.7, 0, 2.8, 3.4, 0.5, skip=("+x", "-x", "-y", "+y"))
+    lining(-1.4, 1.4)
+    box(2, 0, 1.7, 0, 2.8, 3.4, 0.5, skip=("+x", "-x", "-y", "+y", "-z"))
     for y, h, cuts in [
         (0.21, 0.42, [-1.4, -0.59, 0.66, 1.4]),
         (0.57, 0.3, [-1.4, 0.16, 1.4]),
@@ -228,6 +250,8 @@ def wall():
         dress(0.7 * s, 0.79, 0.25, 0.92, 0.16, 0.14)
     for glazed in (True, False):
         begin('loft_a' if glazed else 'loft_b')
+        for s in (-1, 1):
+            box(6, s * 1.14, 1.7, -0.285, 0.155, 3.4, 0.07, skip=("+z", "+y", "-y"))
         if glazed:
             for s in (-1, 1):
                 box(21, s * 0.995, 1.7, 0, 0.81, 3.4, 0.5, skip=("-y", "+y", "+x" if s == 1 else "-x"))
@@ -374,6 +398,15 @@ for x in (-0.85, 0.85):
     for sign in (-1, 1):
         strip(14, (x, 0.3, 0), (x + 0.14 * sign, 0.56, 0), 0.046)
         strip(14, (x + 0.14 * sign, 0.56, 0), (x, 0.82, 0), 0.046)
+begin('boards', 2.8, 0.34, 2.8)
+for x in (-1.12, 0, 1.12):
+    box(6, x, 0.085, 0, 0.22, 0.17, 2.8)
+for i, joint in enumerate((None, -0.56, None, 0.73, None, -0.07, None)):
+    edges = [-1.4, 1.4] if joint is None else [-1.4, joint, 1.4]
+    for a, b in zip(edges, edges[1:]):
+        chamfer_box(p, (a+b)/2, 0.255, (i-3)*0.4, b-a, 0.17, 0.4, 6 if i in (1, 5) else 7,
+                    bevel=0.014, tint=0.97 - (i % 3)*0.076)
+
 begin('slab', 2.8, 0.34, 2.8)
 for x in (-1.12, 0, 1.12):
     box(6, x, 0.085, 0, 0.22, 0.17, 2.8)
@@ -756,7 +789,7 @@ for part in parts:
         assert (
             abs(x) <= w / 2 + 0.0001
             and -0.0001 <= y <= h + 0.0001
-            and -d / 2 - 0.0001 <= -back <= d / 2 + 0.18
+            and -d / 2 - (0.071 if part.name.startswith(("wall_", "window_", "loft_", "door", "arcade")) else 0.0001) <= -back <= d / 2 + 0.18
         ), (part.name, x, y, -back)
 
 pack('quarter', parts)
