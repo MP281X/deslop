@@ -1,5 +1,5 @@
 // Decodes the Blender-authored procedural world kit into GPU buffers.
-import {Array, Effect, Function, MutableHashMap, Option, Schema, pipe} from 'effect'
+import {Array, Effect, Function, Record, Schema} from 'effect'
 
 import {extent} from './bounds.ts'
 import {Held} from './meter.ts'
@@ -17,13 +17,12 @@ const GroveDocument = Schema.fromJsonString(
 	})
 )
 
-type GrovePart = {
+export type GrovePart = {
 	readonly bind: (pass: GPURenderPassEncoder) => void
 	readonly count: number
-	readonly destroy: () => void
 	readonly far: number
 }
-const EMPTY_PART: GrovePart = {bind: Function.constVoid, count: 0, destroy: Function.constVoid, far: 0}
+const EMPTY_PART: GrovePart = {bind: Function.constVoid, count: 0, far: 0}
 
 export type GroveMeshData = {
 	readonly count: number
@@ -48,24 +47,18 @@ export const readGrove = Effect.fn('Grove.readGrove')(function* (bytes: ArrayBuf
 })
 
 export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) {
-	const uploaded = MutableHashMap.empty<string, GrovePart>()
-	const all = Array.map(parts, part => {
+	const uploaded = Record.fromIterableWith(parts, part => {
 		const vertices = shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Prop)
 		const indices = shape(device, part.indices, GPUBufferUsage.INDEX, Held.Prop)
-		const built: GrovePart = {
+		const built = {
 			bind(pass) {
 				pass.setVertexBuffer(0, vertices)
 				pass.setIndexBuffer(indices, 'uint16')
 			},
 			count: part.count,
-			destroy() {
-				vertices.destroy()
-				indices.destroy()
-			},
 			far: part.indices.byteLength / 2 - part.count
-		}
-		MutableHashMap.set(uploaded, part.name, built)
-		return built
+		} satisfies GrovePart
+		return [part.name, built]
 	})
 
 	return {
@@ -76,16 +69,7 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 				)
 			)
 		),
-		destroy() {
-			for (const part of all) part.destroy()
-		},
-		get(name: string) {
-			return pipe(
-				uploaded,
-				MutableHashMap.get(name),
-				Option.getOrElse(() => EMPTY_PART)
-			)
-		}
+		get: (name: string) => uploaded[name] ?? EMPTY_PART
 	}
 }
 

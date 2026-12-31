@@ -1,9 +1,3 @@
-diagnostic(off, derivative_uniformity);
-struct Frame {
- viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
- eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,fog:vec4f,me:vec4f,
- footCount:f32,flameY:f32,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>,contacts:array<vec4u,256>
-}
 @group(0) @binding(0) var<uniform> frame:Frame;
 
 @group(0) @binding(1) var coreNoise:texture_2d<f32>;
@@ -13,14 +7,13 @@ struct Frame {
 @group(0) @binding(5) var corePCF:sampler_comparison;
 
 fn flatFace(w:vec3f)->vec3f{return normalize(cross(dpdy(w),dpdx(w)));}
-fn billboardRight(p:vec3f)->vec3f{return normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-p));}
+fn billboardRight(p:vec3f)->vec3f{return normalize(cross(vec3f(0.,1.,0.),frame.eye-p));}
 fn quadUV(j:u32)->vec2f{return vec2f(f32(j%2u),f32(j/2u))*2.-1.;}
-fn formShade(n:vec3f)->f32{return saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y);}
-fn sunsetAmount()->f32{return pow(abs(sin(frame.mode.z*3.14159265)),2.);}
+fn formShade(n:vec3f)->f32{return saturate(.48-.69*dot(n,frame.sun)-.16*n.y);}
+fn sunsetAmount()->f32{return pow(abs(sin(frame.night*3.14159265)),2.);}
 fn ownerColour(packed:u32)->vec3f{return unpack4x8unorm(packed).zyx;}
 fn luminance(c:vec3f)->f32{return dot(c,vec3f(.29,.54,.17));}
 fn paintSkew(w:vec3f)->vec2f{return w.xz+w.y*vec2f(.71,-.53);}
-struct Haze { @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) opacity:f32, @location(2) w:vec3f }
 const corners=array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(1,0),vec2f(1,1),vec2f(0,1));
 // Distance to the swept sole and progress along it. Each water surface gates its own contacts.
 fn bootSegment(at:vec2f,delta:vec2f,span:f32)->vec2f{
@@ -43,8 +36,8 @@ var<private> seen:bool=false;
 var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of the cut (7 to a tangent), so its lips look the same from everywhere
 var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
 var<private> dome:f32=-1.;  // the sky: how high
-fn whole()->bool{return frame.mode.x>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
-fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye.xyz,w)/7.,.35,14.);}
+fn whole()->bool{return frame.style>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
+fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye,w)/7.,.35,14.);}
 fn lies(w:vec3f)->f32{
  if(seen){return kept;}
  seen=true;let unit=unitAt(w);
@@ -75,7 +68,7 @@ fn lies(w:vec3f)->f32{
 // How far inside the opening a point of the glass lies. Most of the glass is
 // far from the rim and leaves after no noise, or after one look at it.
 fn cutField(q0:vec2f)->f32{
- let mine=strike[3].w<0.;let s=select(frame.mode.x,1.-frame.mode.x,mine);let more=select(.37,0.,mine);
+ let mine=strike[3].w<0.;let s=select(frame.style,1.-frame.style,mine);let more=select(.37,0.,mine);
  let q=mat2x2f(.825,.565,-.565,.825)*(q0+vec2f(.01,1.));let r=abs(q.y);let d=q.x;
  let run=smoothstep(.04,1.,(s*44.-r)/(.72+s*8.));
  let w=s*(2.44+4.18*s*s+32.*pow(s,18.))*mix(.91,1.09,smoothstep(-.075,.075,d))*run;
@@ -105,7 +98,7 @@ var<private> tear:vec4f=vec4f(0.,1.,1.,0.); // black lip, paint side, past the w
 fn rip(w:vec3f){
  if(ripped){return;}ripped=true;
  if(whole()){return;}
- let there=lies(w);let dry=(frame.ebb.w>0.||frame.zone.w>0.)&&wet<1.;let style=frame.mode.x;
+ let there=lies(w);let dry=(frame.ebb.w>0.||frame.zone.w>0.)&&wet<1.;let style=frame.style;
  var cut=9.;var q=vec2f(0.);
  if(style<=0.){cut=-9.;}else if(style<1.&&there>-.6){q=cutCoords(w);cut=cutField(q)*strike[3].w;}
  let g=min(there,cut);let slope=fwidth(g)*.61;
@@ -118,7 +111,7 @@ fn rip(w:vec3f){
   q=w.xz+w.y*vec2f(.7,.45);aa=clamp(slope,.002,.09);wide=q*1.1;
   small=q*vec2f(11.,14.)/exp2(floor(log2(max(1.,unitAt(w)))));
  }else{deep=smoothstep(0.,.09,select(style,1.-style,mine));}
- let bite=pencil(q.y*13.,g/aa,distance(w,frame.eye.xyz),.71,1.4);
+ let bite=pencil(q.y*13.,g/aa,distance(w,frame.eye),.71,1.4);
  let lip=(.016+.088*pow(noise4(wide+31.).b,2.))*deep;let grit=noise4(small+72.).g;let rim=lip+max(0.,grit-.69)*.38;
  tear=vec4f(max(bite,smoothstep(-rim-aa,-rim+aa,g)*smoothstep(-lip-.22-aa,-lip-.22+aa,g)),smoothstep(-aa,aa,g),smoothstep(.018-aa,.018+aa,g),0.);
  if(!ground){
@@ -143,7 +136,7 @@ fn openSky(w:vec3f,n:vec3f)->f32{
  let p=coreLightUV(w+n*.019);
  if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
  let depth=p.z-.00004;
- let d=distance(frame.eye.xyz,w);
+ let d=distance(frame.eye,w);
  var level=0.;
  if(d>5.){
   level=textureSampleCompareLevel(mobile,corePCF,p.xy,depth);
@@ -181,7 +174,7 @@ fn lanternLight(w:vec3f,n:vec3f,p:vec3f)->f32{
 }
 fn lamplight(w:vec3f,n:vec3f)->f32{
  let lamps=lanternLight(w,n,lampA)+lanternLight(w,n,lampB)+lanternLight(w,n,lampC);
- return lamps*(.078+.69*smoothstep(.32,1.,frame.mode.z)+.18*frame.mode.y);
+ return lamps*(.078+.69*smoothstep(.32,1.,frame.night)+.18*frame.rain);
 }
 // The light in the nearest cage: its place and strength, and how the cage is turned.
 fn cageTurn(d:vec3f)->vec3f{let q=frame.cage[1];let u=-q.xyz;let t=2.*cross(u,d);return d+q.w*t+cross(u,t);}
@@ -201,13 +194,15 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
  var e=bare*ribs*open;
  e*=1.+grain*.9;
  let pool=.30*smoothstep(.10,.14,e)+.55*smoothstep(.42,.50,e)+.9*smoothstep(1.25,1.45,e)+e*.22;
- return mix(vec3f(.10,.46,.95),vec3f(.38,.86,1.),smoothstep(.4,1.6,e))*pool*mix(.50,1.05,frame.mode.z);
+ return mix(vec3f(.10,.46,.95),vec3f(.38,.86,1.),smoothstep(.4,1.6,e))*pool*mix(.50,1.05,frame.night);
 }
 // Keep overlays (premultiplied spray, silhouettes and crease lines) apart
 // from the underlying dye. The pen needs both even on unpainted paper.
 // Pack dye into one integer to fit the 32-byte render-target cost limit.
 const PAPER=vec3f(242.,233.,214.)/255.;
 const GRAPHITE=vec3f(21.,19.,17.)/255.;
+// Added to the number of a material that turns back to ink around a dark shrine.
+const KEPT=32.;
 struct Sheet {
  @location(0) colour:vec4f, @location(1) marks:vec4f,
  @location(2) detail:vec4f, @location(3) metres:f32, @location(4) dye:u32
@@ -221,7 +216,7 @@ fn wall(sheet:Sheet,n:vec3f)->Sheet{
  return s;
 }
 fn sketch(w:vec3f,n:vec3f,shade:f32,m:f32,dark:f32,width:f32)->Sheet{
- let delta=w-frame.eye.xyz;
+ let delta=w-frame.eye;
  let z=dot(delta,transpose(frame.viewProj)[3].xyz);
  return Sheet(vec4f(0.),vec4f(n*.5+.5,log2(1.+max(0.,z))*.098),vec4f(shade,m/64.,dark,min(width,253./255.)),length(delta),0u);
 }
@@ -259,10 +254,10 @@ fn pencil(t:f32,across:f32,d:f32,seed:f32,weight:f32)->f32{
 }
 fn gouache(base:vec3f,light:f32,w:vec3f)->vec3f{
  // Cool luminous shadow lift + warm sunlit key, then gentle aerial blue-air perspective.
- let value=base*mix(frame.shade.rgb,frame.key.rgb,light)+vec3f(.018,.044,.078)*(1.-light)+vec3f(.016,.024,.032);
- let d=distance(frame.eye.xyz,w);
+ let value=base*mix(frame.shade,frame.key,light)+vec3f(.018,.044,.078)*(1.-light)+vec3f(.016,.024,.032);
+ let d=distance(frame.eye,w);
  let veil=.24*(1.-exp(-.0075*max(0.,d-14.)));
- return mix(value,frame.fog.rgb,veil);
+ return mix(value,frame.air,veil);
 }
 // Only the endpoints differ between a posed crease and a static ridge.
 // Project once, then carry pixel distances without perspective distortion.
@@ -276,7 +271,7 @@ fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32,day:f32)->Sweep{
  let A=frame.viewProj*vec4f(a,1.);
  let B=frame.viewProj*vec4f(b,1.);
  if(min(A.w,B.w)<.06){return blank();}
- let delta=(B.xy/B.w-A.xy/A.w)*frame.screen.xy*.5;
+ let delta=(B.xy/B.w-A.xy/A.w)*frame.screen*.5;
  let span=length(delta);
  if(span<3.){return blank();}
  let axis=delta/span;
@@ -287,7 +282,7 @@ fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32,day:f32)->Sweep{
  let xy=vec2f(mix(-over,span+over,end),side*5.*scaleAt(d));
  let offset=axis*(xy.x-span*end)+vec2f(-axis.y,axis.x)*xy.y;
  var p=mix(A,B,end);
- p=vec4f(p.xy+offset*2.*p.w/frame.screen.xy,p.z-.000045*p.w,p.w);
+ p=vec4f(p.xy+offset*2.*p.w/frame.screen,p.z-.000045*p.w,p.w);
  return Sweep(p,xy,vec4f(seed,span,d,weight),vec4f(mix(a,b,end),day));
 }
 @fragment fn graphite(i:Sweep)->@location(0) vec4f{
