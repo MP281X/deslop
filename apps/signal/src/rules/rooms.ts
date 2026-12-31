@@ -65,9 +65,11 @@ const SETTINGS: Readonly<Record<Use, Setting>> = {
 		middle: 'table',
 		walls: ['cupboard', 'bench', 'cauldron', 'shelf']
 	},
-	// Feet pass along every edge of it.
-	landing: {hung: ['tapestry'], laid: true, mark: 'none', middle: 'table', walls: []},
+	// Between two flights of stairs, like the next three.
+	landing: {hung: ['tapestry'], laid: true, mark: 'none', middle: 'table', walls: ['cupboard', 'bench', 'candles']},
+	loft: {hung: ['herbs'], laid: false, mark: 'none', middle: 'crates', walls: ['sacks', 'shelf', 'barrels', 'sacks']},
 	mill: {hung: [], laid: false, mark: 'gear', middle: 'millstone', walls: ['sacks', 'crates', 'sacks', 'bench']},
+	nook: {hung: ['tapestry'], laid: true, mark: 'none', middle: 'none', walls: ['bed', 'bookcase', 'cradle', 'candles']},
 	store: {hung: ['herbs'], laid: false, mark: 'counter', middle: 'none', walls: ['shelf', 'crates', 'barrels', 'vats']},
 	study: {
 		hung: ['tapestry'],
@@ -83,14 +85,15 @@ const SETTINGS: Readonly<Record<Use, Setting>> = {
 		middle: 'table',
 		walls: ['vats', 'bench', 'barrels', 'bench']
 	},
-	weaver: {hung: ['tapestry'], laid: true, mark: 'loom', middle: 'none', walls: ['cloths', 'shelf', 'cloths', 'bench']}
+	weaver: {hung: ['tapestry'], laid: true, mark: 'loom', middle: 'none', walls: ['cloths', 'shelf', 'cloths', 'bench']},
+	workroom: {hung: ['herbs'], laid: false, mark: 'none', middle: 'table', walls: ['loom', 'cloths', 'bench', 'sacks']}
 }
 export const CEILING = 3.06
 
 export type Trade = typeof Trade.Type
 export const Trade = Schema.Literals(['bakery', 'chapel', 'forge', 'home', 'mill', 'store', 'tavern', 'weaver'])
 export type Use = typeof Use.Type
-const Use = Schema.Literals([...Trade.literals, 'bedroom', 'cellar', 'landing', 'study'])
+const Use = Schema.Literals([...Trade.literals, 'bedroom', 'cellar', 'landing', 'loft', 'nook', 'study', 'workroom'])
 export type Rect = {readonly u0: number; readonly u1: number; readonly v0: number; readonly v1: number}
 // A bare wall takes anything, one with windows only what stays below them, an open side nothing.
 export type Side = typeof Side.Type

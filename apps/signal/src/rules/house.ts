@@ -37,6 +37,7 @@ const BEHIND: Readonly<Record<Trade, Use>> = {
 	weaver: 'home'
 }
 const ABOVE: readonly [Use, ...Use[]] = ['bedroom', 'study', 'bedroom', 'home', 'weaver']
+const LANDINGS: readonly [Use, ...Use[]] = ['landing', 'loft', 'nook', 'workroom']
 export const STOREY = 3.4
 export const FLOOR = 0.34
 export const DOOR = {high: 2.6, wide: 1.7}
@@ -336,9 +337,12 @@ function thresholds(home: House, storey: number) {
 
 type Level = {readonly climbs: boolean; readonly storey: number}
 type Stairwell = {readonly hand: number; readonly landing: boolean; readonly storey: number}
-// What the four walls of the lived-in part can take.
+// What the four walls of the lived-in part can take. On a landing one goes from stairs to stairs along one end: the other
+// end is furnished.
 function wallsOf(at: Stairwell, exposed: Exposed) {
+	const busy = at.storey % 2 === 0 ? Facing.Down : Facing.Up
 	function walled(facing: Facing) {
+		if (at.landing && facing === busy) return 'open'
 		return exposed(facing, at.storey) ? 'windows' : 'bare'
 	}
 	return {
@@ -375,7 +379,7 @@ function rooms(m: Mason, home: House, level: Level, exposed: Exposed) {
 	const part = lived(home, level, exposed)
 	const use = level.storey === 0 ? home.trade : m.pick(ABOVE)
 	if (part.landing || part.whole.u1 - part.whole.u0 < 3 || home.trade === 'mill') {
-		furnish(m, {...part.whole, use: part.landing ? 'landing' : use})
+		furnish(m, {...part.whole, use: part.landing ? m.pick(LANDINGS) : use})
 		return
 	}
 	const middle = home.v + home.depth * m.roll(0.48, 0.56)
@@ -398,7 +402,7 @@ function storeyOf(m: Mason, home: House, storey: number, shell: Shell) {
 	const last = Number.increment(storey) === home.storeys
 	const climbs = !last || home.top === 'flat' || home.top === 'crown'
 	const well = climbs ? Option.some(stairs(m, home, storey)) : Option.none()
-	if (home.top !== 'crown' && !(last && home.top === 'ruin')) rooms(m, home, {climbs, storey}, shell.look.exposed)
+	if (!(last && home.top === 'ruin')) rooms(m, home, {climbs, storey}, shell.look.exposed)
 	return well
 }
 
