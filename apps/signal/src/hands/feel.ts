@@ -87,8 +87,8 @@ export const feel = {
 		// How fast it does, and at most, in radians a second.
 		rate: 13,
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
-		// glass, how fast, and how many degrees it looks back.
-		shoulder: {narrow: 1.35, rate: 5, turns: 7, wide: 1.8},
+		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall.
+		shoulder: {lasts: 1.6, narrow: 1.35, rate: 5, turns: 7, wide: 1.8},
 		// Degrees he may stand off the line to who he fights before the view follows, and from which it does so fully.
 		still: {from: 0.3, to: 3.5},
 		// Somebody tall: degrees his life stroke stays off the edge of the picture, metres the eye goes back for each he is

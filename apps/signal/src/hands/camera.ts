@@ -49,6 +49,8 @@ export class Camera {
 	// 0 to 1: he is locked on, and there is no room round him.
 	private shoulder = 0
 	private tight = 0
+	// Seconds since he fought somebody.
+	private since = 9
 	// Metres the eye is further off for who is tall.
 	private tall = 0
 	private readonly nearest = new Vec()
@@ -102,9 +104,14 @@ export class Camera {
 
 		const target = Option.map(this.track.lock, body => this.foe.read(body, page.standing))
 		this.track.follow(hero, target, dt)
-		if (reset) this.swing.cut(hero)
-		else if (Option.isSome(this.track.lock)) this.swing.rest(hero, dt)
-		else this.swing.step(hero, dt, {calm: page.calm, manual: this.track.manual})
+		if (reset) {
+			this.swing.cut(hero)
+			this.since = 9
+		} else if (Option.isSome(this.track.lock)) {
+			this.swing.rest(hero, dt)
+		} else {
+			this.swing.step(hero, dt, {calm: page.calm, manual: this.track.manual})
+		}
 		this.beside(target, dt, {reset})
 		// Keep the bridge and the arch together on the narrow screen.
 		this.view.fov = feel.camera.fov.rest * RAD + this.swing.fov + 20 * clamp((1.22 - this.view.aspect) * 1.9) * RAD
@@ -125,7 +132,8 @@ export class Camera {
 			onNone: Function.constant(0),
 			onSome: foe => clamp((foe.top - feel.lock.tall.from) * feel.lock.tall.back, 0, feel.lock.tall.most)
 		})
-		this.shoulder += ((Option.isSome(target) ? 1 : 0) - this.shoulder) * share
+		this.since = Option.isSome(target) ? 0 : this.since + dt
+		this.shoulder += ((this.since < feel.lock.shoulder.lasts ? 1 : 0) - this.shoulder) * share
 		this.tall += (tall - this.tall) * share
 	}
 

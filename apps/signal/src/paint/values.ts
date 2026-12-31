@@ -425,8 +425,8 @@ export const VALUES = {
 		lift: {edge: -0.3, paint: -0.27},
 		lines: [
 			{bone: 4, dark: DYE.ownDark, high: 1.7, light: DYE.own, long: 1.9, offset: 0.02, width: 0.05},
-			{bone: 2, dark: DYE.own, high: 1.38, light: DYE.paper, long: 1.5, offset: 0, width: 0.062},
-			{bone: 15, dark: DYE.shade, high: 0.12, light: DYE.paper, long: 1.7, offset: 0.02, width: 0.032},
+			{bone: 2, dark: DYE.ink, high: 1.38, light: DYE.own, long: 1.5, offset: 0, width: 0.062},
+			{bone: 15, dark: DYE.ink, high: 0.12, light: DYE.shade, long: 1.7, offset: 0.02, width: 0.032},
 			{bone: 16, dark: DYE.ownDark, high: 0.12, light: DYE.own, long: 1.25, offset: 0.05, width: 0.032}
 		],
 		pixels: {edge: 3.5, paint: 17},

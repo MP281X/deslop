@@ -369,22 +369,23 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  return normalize(vec3f(c*n.x-sn*n.z,n.y,sn*n.x+c*n.z));
 }
 
-// Boughs and leaves right before the lens bend out of the line from it to him. Their shadows stay.
-fn parted(w:vec3f,kind:f32)->vec3f{
- if(kind<3. || kind>6.){return w;}
+// Leaves and the thin ends of boughs right before the lens bend out of the line from it to him, as far as wind bends
+// them; a trunk stands. Their shadows stay.
+fn parted(w:vec3f,kind:f32,gives:f32)->vec3f{
+ if(kind<3. || kind>6. || gives<=0.){return w;}
  let d=frame.me.xyz+vec3f(0.,1.05,0.)-frame.eye.xyz;let far=max(length(d),.1);
  let t=dot(w-frame.eye.xyz,d)/far;let off=w-frame.eye.xyz-d*t/far;let l=length(off);
  if(l>=1.45 || t>far || t<-2.){return w;}
- return w+off*((1.45-l)/max(l,.05))*.9*(1.-smoothstep(.45*far,.9*far,t))*smoothstep(-2.,-.6,t);
+ return w+off*((1.45-l)/max(l,.05))*.9*gives*(1.-smoothstep(.45*far,.9*far,t))*smoothstep(-2.,-.6,t);
 }
 
 @vertex fn propDepth(v:Vertex,inst:PropInst)->@invariant @builtin(position) vec4f{
- return frame.viewProj*vec4f(parted(propTransform(v,inst,false).xyz,inst.posKind.w),1.);
+ return frame.viewProj*vec4f(parted(propTransform(v,inst,false).xyz,inst.posKind.w,smoothstep(.25,.7,v.n.w)),1.);
 }
 
 @vertex fn propSolid(v:Vertex,inst:PropInst)->PropVertex{
  let tr=propTransform(v,inst,false);
- let w=parted(tr.xyz,inst.posKind.w);
+ let w=parted(tr.xyz,inst.posKind.w,smoothstep(.25,.7,v.n.w));
  let kind=inst.posKind.w;
  let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+1.+saturate(inst.rotEnv.z),kind>=8.);
  return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,select(kind,0.,kind==2.&&inst.rotEnv.w==1.),vec2f(inst.scaleSeed.w,f32(v.p.w)));
@@ -392,7 +393,7 @@ fn parted(w:vec3f,kind:f32)->vec3f{
 
 @vertex fn propLeaf(v:Vertex,inst:PropInst)->PropVertex{
  let tr=propTransform(v,inst,true);
- let w=parted(tr.xyz,inst.posKind.w);
+ let w=parted(tr.xyz,inst.posKind.w,1.);
  return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,inst.rotEnv.z,inst.posKind.w,vec2f(inst.scaleSeed.w,f32(v.p.w)));
 }
 

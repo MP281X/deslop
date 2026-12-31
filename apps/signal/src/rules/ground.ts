@@ -15,6 +15,8 @@ import {Quat, Vec} from './vector.ts'
 const DEEP = 40
 // Metres from where he went in to where he last stood well, beyond which another bank is nearer.
 const NEAR = 4
+// Metres he walks after that until a thumb still held may take him over a bank again.
+const CAUTIOUS = 4
 const THRICE = [0, 1, 2] as const
 const TRIES = [0, 1, 2, 3] as const
 const AHEAD = [1, 2, 3, 4] as const
@@ -306,7 +308,9 @@ export class Ground {
 	// Too deep to stand in, and no edge to fall over.
 	private deep(x: number, z: number, floor: number) {
 		const bed = this.land.water(x, z) - this.feel.wade + 0.02
-		return floor === -Infinity ? this.was.y < bed + this.feel.drop : floor > this.was.y - this.feel.drop && floor < bed
+		if (floor === -Infinity) return this.was.y < bed + this.feel.drop
+		// Out of it he may always go.
+		return Number.between(floor, {maximum: smaller(bed, this.was.y - 1e-3), minimum: this.was.y - this.feel.drop})
 	}
 
 	// On his feet he goes along deep water, not in: only a leap or a fall takes him there.
@@ -683,7 +687,7 @@ export class Ground {
 		return {x: this.safe.x, y: this.safe.y, yaw: this.start.yaw, z: this.safe.z}
 	}
 
-	// Do not walk straight back over the edge on the same held stick.
+	// Do not walk straight back over the edge on the same held stick: go along it.
 	// Release, turn or jump and the guard is gone.
 	private guardBank() {
 		if (this.caution.y <= 0) return
@@ -697,14 +701,15 @@ export class Ground {
 		const x = place.x + this.caution.x * 1.1
 		const z = place.z + this.caution.z * 1.1
 		const ahead = this.height(x, z, place.y)
-		if (this.floor < place.y - this.feel.drop || (ahead <= place.y - 1.1 && !this.deep(x, z, ahead))) this.stay()
+		if (this.floor < place.y - this.feel.drop || (ahead <= place.y - 1.1 && !this.deep(x, z, ahead))) this.keepAshore()
+		this.caution.y -= (place.x - this.was.x) * this.caution.x + (place.z - this.was.z) * this.caution.z
 	}
 
 	private retreat() {
 		const want: Vec = this.body.want
 		const speed = exactHypot(want.x, want.z)
 		if (this.body.kind.foe || speed < 0.1) return
-		this.caution.put(want.x / speed, 1, want.z / speed)
+		this.caution.put(want.x / speed, CAUTIOUS, want.z / speed)
 		const from = new Vec().set(this.safe)
 		for (const step of AHEAD) {
 			const x = from.x - this.caution.x * 0.45 * step
