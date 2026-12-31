@@ -1,5 +1,5 @@
 // Who lives in a place, and what waking them takes. A plan never changes: who is up and about is in the game.
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Schema, pipe} from 'effect'
 
 import {enemyAt, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
@@ -7,7 +7,14 @@ import type {SpawnPoint} from './land.ts'
 import type {Tape} from './tape.ts'
 import type {Site} from './watershed.ts'
 
+// Every boss fights in two.
+export const BossHalf = Schema.Literals(['first', 'second'])
+
+// The ground of a great fight: a dry spot at its edge that looks at the middle, and the stones to run round.
+export type Arena = {readonly approach: SpawnPoint; readonly fins: readonly SpawnPoint[]}
 export type Encounter = {
+	// For the one who fights alone on ground made for it.
+	readonly arena: Option.Option<Arena>
 	// Where the first of them stands. All keep within `radius` metres of it.
 	readonly at: SpawnPoint
 	// Metres within which nobody may stand when they appear.

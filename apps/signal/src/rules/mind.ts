@@ -2,6 +2,7 @@
 import {Array, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Approach} from './approach.ts'
+import type {Arena} from './encounter.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -138,6 +139,7 @@ export type Third = {readonly chance: number; readonly steel: number}
 export const Manner = Schema.Literals(['still', 'guard', 'fight'])
 
 export type Table = {
+	readonly arena: (slot: number) => Option.Option<Arena>
 	readonly chronicle: Chronicle
 	readonly hunting: (foe: number, friend: number) => boolean
 	readonly manner: typeof Manner.Type
@@ -467,7 +469,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 
 	// With nobody to fight it walks back to its post, and is whole again before long.
 	private goHome(patrol: number) {
-		this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
+		if (!this.me.rehearsing) this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
 		const x = this.post.x - this.me.place.x
 		const stride = patrol < 0 ? 0 : 3.2 * exactSin(this.table.chronicle.tick * DT * 0.52 + patrol * 6.28)
 		const z = this.post.z + stride - this.me.place.z

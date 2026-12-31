@@ -1,11 +1,19 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Effect, Function, Option, pipe} from 'effect'
+import {Array, Effect, Function, Option, Struct, pipe} from 'effect'
 
 import {SEAL_REVEAL, exploredSeals, layoutSeals, pickClearedSeal} from './seals.ts'
+import type {AtlasView} from './seals.ts'
 import {Trail} from './trail.ts'
 
 import {Country} from '#rules/country.ts'
+import type {Land} from '#rules/land.ts'
+import {createTestLand, testEncounter} from '#test/land.ts'
+
+const SCREEN = {height: 800, width: 1000}
+function beaten(land: Land, trail: Trail, view: AtlasView, keys: readonly number[]) {
+	return Array.filter(exploredSeals({cleared: keys, land}, trail, view, SCREEN), seal => seal.sign === 'beaten')
+}
 
 describe('atlas shrine seals', () => {
 	it.effect(
@@ -20,23 +28,45 @@ describe('atlas shrine seals', () => {
 				Option.flatMap(Option.fromUndefinedOr),
 				Option.getOrThrow
 			)
+			const land = country.land(createTestLand())
 			const trail = new Trail(yield* Effect.abortSignal)
 			const view = {scale: 4, x: shrine.x, z: shrine.z}
 			const viewport = {height: 800, width: 1000}
 
 			// Unexplored shrine stays hidden even if cleared by a friend.
-			assert.deepStrictEqual(exploredSeals({cleared: [shrine.key], country}, trail, view, viewport), [])
+			assert.deepStrictEqual(exploredSeals({cleared: [shrine.key], land}, trail, view, viewport), [])
 
 			// Footprint just outside reveal edge keeps the seal hidden.
 			trail.walk({x: shrine.x + SEAL_REVEAL + 6, z: shrine.z})
-			assert.deepStrictEqual(exploredSeals({cleared: [], country}, trail, view, viewport), [])
+			assert.deepStrictEqual(exploredSeals({cleared: [], land}, trail, view, viewport), [])
 
 			// Footprint within reveal distance shows uncleared, then cleared when its key is present.
 			trail.walk({x: shrine.x + 12, z: shrine.z})
-			const uncleared = exploredSeals({cleared: [], country}, trail, view, viewport)
-			assert.isTrue(Array.some(uncleared, seal => seal.key === shrine.key && !seal.cleared))
-			const cleared = exploredSeals({cleared: [shrine.key], country}, trail, view, viewport)
-			assert.isTrue(Array.some(cleared, seal => seal.key === shrine.key && seal.cleared))
+			const uncleared = exploredSeals({cleared: [], land}, trail, view, viewport)
+			assert.isTrue(Array.some(uncleared, seal => seal.key === shrine.key && seal.sign === 'sealed'))
+			const cleared = exploredSeals({cleared: [shrine.key], land}, trail, view, viewport)
+			assert.isTrue(Array.some(cleared, seal => seal.key === shrine.key && seal.sign === 'cleared'))
+		})
+	)
+
+	it.effect(
+		'marks the ground of a beaten boss where somebody has walked, and never offers to travel there',
+		Effect.fnUntraced(function* () {
+			const country = new Country(Function.constant(1))
+			const hand = testEncounter({x: 300, y: 0, yaw: 0, z: 10}, {population: ['doorman']})
+			const land = {...country.land(createTestLand()), encounters: [hand]}
+			const fight = Option.getOrThrow(Option.fromUndefinedOr(country.arena('sentinel', 0, 0)))
+			const trail = new Trail(yield* Effect.abortSignal)
+			for (const one of [hand, fight]) {
+				const view = {scale: 4, x: one.at.x, z: one.at.z}
+				const keys = [0, fight.key]
+				assert.deepStrictEqual(beaten(land, trail, view, keys), [])
+				trail.walk({x: one.at.x, z: one.at.z})
+				assert.deepStrictEqual(Array.map(beaten(land, trail, view, keys), Struct.get('key')), [one.key])
+				const placed = layoutSeals(beaten(land, trail, view, keys), view, SCREEN, {x: view.x + 100, z: view.z})
+				assert.isTrue(Option.isNone(pickClearedSeal(placed, 0, 0)))
+				assert.deepStrictEqual(beaten(land, trail, view, []), [])
+			}
 		})
 	)
 
@@ -44,7 +74,7 @@ describe('atlas shrine seals', () => {
 		const view = {scale: 5, x: 100, z: 200}
 		const viewport = {height: 800, width: 800}
 		const seal = Option.getOrThrow(
-			Array.head(layoutSeals([{cleared: true, key: 10, x: 100, z: 200}], view, viewport, {x: 100, z: 200}))
+			Array.head(layoutSeals([{key: 10, sign: 'cleared', x: 100, z: 200}], view, viewport, {x: 100, z: 200}))
 		)
 		assert.isTrue(seal.offset)
 		assert.strictEqual(seal.ax, 0)
@@ -57,8 +87,8 @@ describe('atlas shrine seals', () => {
 		const viewport = {height: 800, width: 800}
 		const placed = layoutSeals(
 			[
-				{cleared: false, key: 10, x: 60, z: 0},
-				{cleared: true, key: 11, x: 62, z: 0}
+				{key: 10, sign: 'sealed', x: 60, z: 0},
+				{key: 11, sign: 'cleared', x: 62, z: 0}
 			],
 			view,
 			viewport,

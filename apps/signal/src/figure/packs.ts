@@ -1,11 +1,17 @@
 // The packed bodies, and how each was packed.
 import cagedUrl from './caged.bin?url'
+import counts from './carvings.json' with {type: 'json'}
 import doormanUrl from './doorman.bin?url'
 import foeUrl from './foe.bin?url'
 import halfUrl from './half.bin?url'
 import heroUrl from './hero.bin?url'
 import pavingUrl from './paving.bin?url'
+import sentinelUrl from './sentinel.bin?url'
+import stalkerUrl from './stalker.bin?url'
 import tornUrl from './torn.bin?url'
+
+// The two stone bodies have a single wash instead of separate garment channels.
+const CARVING = {art: {h: 64, levels: 5, w: 128}, body: 0, cuts: [], pane: 0, steps: []} as const
 
 // The size of most pictures.
 const SHEET = {h: 648, levels: 6, w: 1296} as const
@@ -97,6 +103,9 @@ export const PAVING_PACK: FigurePack = {
 	strokes: 604,
 	url: pavingUrl
 }
+
+export const SENTINEL_PACK: FigurePack = {...CARVING, ...counts.sentinel, url: sentinelUrl}
+export const STALKER_PACK: FigurePack = {...CARVING, ...counts.stalker, url: stalkerUrl}
 
 export const TORN_PACK: FigurePack = {
 	art: {h: 2016, levels: 7, w: 2016},

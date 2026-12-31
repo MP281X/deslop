@@ -51,7 +51,7 @@ struct Mark{@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) wea
 }
 fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep(b-w,b+w,x));}
 @fragment fn markInk(i:Mark)->@location(0) vec4f{
- let code=u32(i.k.x);let kind=code&7u;let c1=owned((code>>3u)&15u,i.k.w);let c2=owned((code>>7u)&15u,i.k.w);let seed=i.k.y;
+ let code=u32(i.k.x);let kind=code&15u;let c1=owned((code>>4u)&15u,i.k.w);let c2=owned((code>>8u)&15u,i.k.w);let seed=i.k.y;
  let u=i.uv.x;let v=i.uv.y;let wear=i.wear.x;
  let g=max(length(vec2f(dpdx(v),dpdy(v))),1e-5);
  let edge=(1.-abs(v))/g;                  // pixels to the drawn edge
@@ -118,10 +118,33 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
   let a=smoothstep(-.5*aa,.5*aa,d)*step(abs(v),.97)*step(abs(t),n*.5);if(a<.02){discard;}
   return vec4f(select(c1,c2,q>.60),a);
  }
+ if(kind==8u){                             // a blow that runs over the ground: v from 0 to 1 is all that it strikes, above that its crest; u: round it in metres at its widest, tone: metres from its middle
+  let claw=i.k.z>.5;let turns=u*select(.80,1.1,claw);let nth=floor(turns);let f=turns-nth;let a=max(fwidth(turns),.004);
+  let h=fract(sin(nth*127.1+seed*91.)*43758.5);
+  if(v>1.){
+   // broken stone and water that stands up, or hooks that all lean one way
+   let stone=(.40+.42*h+.22*(f-.5)*(h-.5)+.30*(fine.r-.5))*smoothstep(0.,.07+a,f)*(1.-smoothstep(.90-a,1.,f));
+   let hook=(.58+.42*h)*select((1.-f)/.16,pow(f/.84,1.9),f<.84);
+   let top=select(stone,hook,claw)*(.72+.28*wear)-(v-1.);
+   let on=smoothstep(-g,g,top);let side=select(min(f,.90-f)/a,9.,claw);
+   let lip=max(1.-smoothstep(1.4*g,3.2*g,top),1.-smoothstep(1.2,2.6,side));
+   return vec4f(mix(mix(c2,c1,smoothstep(.02,.30,top)),GRAPHITE,lip*.85),on);
+  }
+  // The streaks lie on the ground and the blow runs over them.
+  let q=select(vec2f(u*2.7,i.wear.y*.62),vec2f(u*.52,i.wear.y*4.9),claw)+seed*31.;
+  let dry=noise4(q).r*.62+noise4(q*3.3+7.).g*.38;
+  let body=smoothstep(-.06,.06,dry-mix(.70,.16,smoothstep(.05,.78+.3*(h-.5),v)));
+  let head=smoothstep(-g,g,v-mix(.84,.50,wear)-.30*(dry-.5));
+  let heel=smoothstep(-g,g,.045+.03*dry-v)*step(.35,dry);
+  let edge=hand(u*121.,seed,reach);let lip=smoothstep(-g,g,v-1.+(2.6+edge.width)*g);
+  // Ink runs through it where the ground gives.
+  let vein=(1.-smoothstep(.02,.07,abs(noise4(q*1.7+53.).b-.5)))*smoothstep(.4,.7,noise4(q*.6+19.).a);
+  return vec4f(mix(mix(c2,c1,max(head,smoothstep(.12,.5,v))),GRAPHITE,max(max(lip*.9,heel*.7),vein*.8)),max(max(head,body*.86),heel*.8));
+ }
  // a piece with an edge: two flat tones, hatching where they meet, the outline of the street
  let n=(wob.g-.5)*.16;
  var c=mix(c1,c2,smoothstep(.0,.03,i.wear.y+n));
- let shade=cut(-.22,.0,i.wear.y+n,.04)*select(0.,1.,((code>>3u)&15u)!=((code>>7u)&15u));
+ let shade=cut(-.22,.0,i.wear.y+n,.04)*select(0.,1.,((code>>4u)&15u)!=((code>>8u)&15u));
  let hatch=scumble(i.uv*.53,reach,shade);
  let outline=pencil(u*147.,edge-.65,reach,seed,i.k.z);
  c=mix(c,GRAPHITE,max(outline,.73*hatch));

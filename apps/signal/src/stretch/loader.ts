@@ -176,9 +176,14 @@ export const createWorkerBackend = Effect.fnUntraced(function* (compressed: Effe
 	})
 	const inTurn = Semaphore.makeUnsafe(1)
 	const unpack = Effect.fnUntraced(function* (pack: FigurePack) {
-		const [bytes, astc] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), compressed, press], {
-			concurrency: 3
-		})
+		const [bytes, astc] = yield* Effect.all(
+			[
+				Effect.provide(Array.isReadonlyArrayEmpty(pack.cuts) ? loadParcel(pack.url) : fetchBytes(pack.url), services),
+				compressed,
+				press
+			],
+			{concurrency: 3}
+		)
 		return yield* inTurn.withPermit(figured({astc, bytes, pack}))
 	})
 	return {

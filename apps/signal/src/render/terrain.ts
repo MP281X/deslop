@@ -1,9 +1,10 @@
-import {Array, Number} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {MATERIAL} from './materials.ts'
 import {stageField} from './props.ts'
 
+import {besideArena} from '#rules/arenas.ts'
 import type {Biome} from '#rules/biome.ts'
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
@@ -162,6 +163,11 @@ class Ground {
 
 	// Writes every plot of the tile. Returns what grows and foams on it.
 	rise(values: Float32Array) {
+		// Give the sparse crowns the same sight lines as the solid trees.
+		const beside = besideArena(this.country.map, {
+			i: Math.floor(((this.x + (CELLS * this.step) / 2) * PITCH) / FIELD),
+			j: Math.floor(((this.z + (CELLS * this.step) / 2) * PITCH) / FIELD)
+		})
 		const growth: Biome['look']['growth'] = this.country.map.biome.look.growth
 		const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<readonly number[]>(), wet: false}
 		forRange(0, GRID, k => {
@@ -200,6 +206,7 @@ class Ground {
 			)
 			const seed = scatter(i, j, this.country.map.seed)
 			if (seed < growth.crown && rooted(k, i, j) && bears(values, k * PLOT)) {
+				if (Option.exists(beside, open => !open(u, v, 2.1))) return
 				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, {i, j, seed, spire: seed < growth.spire})
 			}
 		})

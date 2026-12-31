@@ -131,6 +131,25 @@ export class Grab {
 		return Option.map(this.aimed, mark => {
 			const at = page.lens.project(mark.at)
 			this.target = Option.some(at)
+			if (mark.eye) {
+				// A pair of teal brush hooks large enough to see around a thumb.
+				const r = clamp(page.lens.metre(at.far) * 0.43, 16, 32)
+				for (const side of [-1, 1]) {
+					page.strokes.add({
+						alpha: 1,
+						by: {x: at.x + side * r * 1.45, y: at.y},
+						end: 1,
+						from: {x: at.x + side * r * 0.39, y: at.y - side * r * 0.88},
+						half: 3.2,
+						ink: Ink.Teal,
+						rim: 1,
+						seed: side + 3,
+						start: 0,
+						tear: 0.8,
+						to: {x: at.x + side * r * 0.48, y: at.y + side * r * 0.83}
+					})
+				}
+			}
 			this.turn(mark, page.lens.project(me.rig.chest.at, {absolute: true}), at)
 			const way = {x: Math.cos(this.bearing), y: Math.sin(this.bearing)}
 			const mid = this.beside(mark, way, me, page.lens)
@@ -139,7 +158,7 @@ export class Grab {
 				by: {x: mid.x - to.y * 12, y: mid.y + to.x * 12},
 				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
 				half: 5.5,
-				ink: mark.comes ? Ink.Teal : Ink.Red,
+				ink: mark.comes || mark.eye ? Ink.Teal : Ink.Red,
 				rim: 1,
 				seed: 0,
 				tear: -1,
@@ -174,7 +193,7 @@ export class Grab {
 		const clearance = smaller(134, scale * 0.42 + 36)
 		const top = head.y - scale * 0.31 - 32
 		const spot = {x: 0, y: at.y}
-		if (mark.who >= RINGS) {
+		if (mark.who >= RINGS || mark.eye) {
 			const offset = LONG / 2 + 3
 			const dx = at.x - lens.project(me.rig.chest.at, {absolute: true}).x
 			const beside =

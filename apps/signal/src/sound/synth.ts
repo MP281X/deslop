@@ -6,6 +6,8 @@ import {CUE_SOUNDS} from './cue.ts'
 import {DOORMAN_SOUNDS} from './doorman.ts'
 import {HALF_SOUNDS} from './half.ts'
 import {WEATHER_SOUNDS} from './rain.ts'
+import {SENTINEL_SOUNDS} from './sentinel.ts'
+import {STALKER_SOUNDS} from './stalker.ts'
 import {TAU, bell, drum, hum, hump, jit, layers, makeSvf, noise, sampled, shot, sweep, tone, turning} from './tone.ts'
 import type {Sounds} from './tone.ts'
 import {TORN_SOUNDS} from './torn.ts'
@@ -442,7 +444,15 @@ const SHARED = {
 	)
 } satisfies Sounds
 
-export const FIGHT_SOUNDS = {...CAGED_SOUNDS, ...DOORMAN_SOUNDS, ...HALF_SOUNDS, ...TORN_SOUNDS, ...SHARED}
+export const FIGHT_SOUNDS = {
+	...CAGED_SOUNDS,
+	...DOORMAN_SOUNDS,
+	...HALF_SOUNDS,
+	...SENTINEL_SOUNDS,
+	...STALKER_SOUNDS,
+	...TORN_SOUNDS,
+	...SHARED
+}
 export const SOUNDS = {...FIGHT_SOUNDS, ...CUE_SOUNDS, ...WEATHER_SOUNDS}
 export type SoundKind = typeof SoundKind.Type
 export const SoundKind = Schema.Literals(Record.keys(SOUNDS))

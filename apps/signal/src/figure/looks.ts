@@ -1,7 +1,18 @@
 // What each kind of body wears: heavy cloth that streams and swings, and bands of ink between pieces that never touch.
 import {Option} from 'effect'
 
-import {CAGED_PACK, DOORMAN_PACK, FOE_PACK, HALF_PACK, HERO_PACK, PAVING_PACK, TORN_PACK} from './packs.ts'
+import {SENTINEL_JOINTS, STALKER_JOINTS} from './keeper-bind.ts'
+import {
+	CAGED_PACK,
+	DOORMAN_PACK,
+	FOE_PACK,
+	HALF_PACK,
+	HERO_PACK,
+	PAVING_PACK,
+	SENTINEL_PACK,
+	STALKER_PACK,
+	TORN_PACK
+} from './packs.ts'
 import type {FigurePack} from './packs.ts'
 import rest from './rest.json' with {type: 'json'}
 import type {Band} from './ribbon.ts'
@@ -251,3 +262,20 @@ export const DOORMAN_LOOK: Look = {
 
 // The ground his door has broken. It stands nowhere and wears nothing.
 export const PAVING_LOOK: Look = {...DOORMAN_LOOK, joints: [], pack: PAVING_PACK}
+
+export const SENTINEL_LOOK: Look = {
+	bands: [],
+	cage: Option.none(),
+	cuts: {},
+	joints: SENTINEL_JOINTS,
+	pack: SENTINEL_PACK,
+	shoulders: 0.34
+}
+export const STALKER_LOOK: Look = {
+	bands: [],
+	cage: Option.none(),
+	cuts: {},
+	joints: STALKER_JOINTS,
+	pack: STALKER_PACK,
+	shoulders: 0.21
+}

@@ -112,6 +112,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 
 export function testEncounter(at: SpawnPoint, more: Partial<Encounter> = {}): Encounter {
 	return {
+		arena: Option.none(),
 		at,
 		clear: 0,
 		height: Infinity,

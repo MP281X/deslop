@@ -143,6 +143,7 @@ export function garrison(site: Site, folk: Biome['folk']) {
 	const first = Math.floor(site.seed * folk.length)
 	const step = site.seed < 0.5 ? 1 : 3
 	return {
+		arena: Option.none(),
 		at: site.at,
 		clear: trial ? 8 : 0,
 		height: Infinity,

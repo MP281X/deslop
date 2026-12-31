@@ -246,3 +246,59 @@ export const DOORMAN: Build = {
 	weapon: {...SWORD, balance: 0, end: -1.4, from: -1.4, gap: 0, gate: true, mass: 40, reach: 5, to: 1.4},
 	weight: 510
 }
+
+const WEAPON = {...FOE.weapon, end: 0, from: 0, gap: 0, one: true, to: 1}
+function girth(x: number, z: number, radius: number) {
+	return {a: new Vec(x, 0, z), b: new Vec(-x, 0, -z), radius}
+}
+
+export const SENTINEL: Build = {
+	...FOE,
+	ankle: 0.26,
+	arm: 1.3,
+	ball: 0.36,
+	chest: 0.6,
+	fore: 1.8,
+	head0: new Vec(-0.27, 0, 0),
+	head1: new Vec(0.36, 0, 0),
+	hip: 0.58,
+	hipY: 0,
+	k: 2.26,
+	neck: 0.8,
+	radii: {belly: 0.31, fore: 0.32, head: 0.29, hips: 0.42, ribs: 0.55, shin: 0.4, thigh: 0.37, upper: 0.31},
+	shin: 0.84,
+	shoulder: 1.2,
+	shoulderY: 0.55,
+	stand: Option.some([
+		[0.58, 0.35],
+		[-0.58, 0.35]
+	]),
+	thigh: 0.9,
+	trunk: [girth(0.51, 0, 0.4), girth(0, 0, 0.3), girth(0.81, 0, 0.49)],
+	waist: 0.4,
+	weapon: {...WEAPON, mass: 90},
+	weight: 1300
+}
+export const STALKER: Build = {
+	...FOE,
+	ankle: 0.13,
+	arm: 0.55,
+	fore: 0.83,
+	head0: new Vec(0, 0, 0),
+	head1: new Vec(0, -0.05, 0.59),
+	hip: 0.35,
+	hipY: 0,
+	k: 1.09,
+	radii: {belly: 0.31, fore: 0.16, head: 0.26, hips: 0.41, ribs: 0.42, shin: 0.17, thigh: 0.31, upper: 0.24},
+	shin: 0.86,
+	shoulder: 0.38,
+	shoulderY: 0,
+	stand: Option.some([
+		[0.42, -0.9],
+		[-0.42, -0.9]
+	]),
+	thigh: 0.67,
+	trunk: [girth(0.16, 0.18, 0.38), girth(0, 0.39, 0.29), girth(0, 0.3, 0.43)],
+	weapon: WEAPON,
+	weight: 260
+}

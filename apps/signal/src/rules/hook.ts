@@ -3,6 +3,7 @@
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Act} from './act.ts'
+import {SENTINEL} from './builds.ts'
 import {Course} from './course.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -21,6 +22,16 @@ const DANGER = 8
 // Where he may stand before an enemy, from his own side of it round to its flanks.
 const ROUND = [0, 0.5, -0.5, 1, -1] as const
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
+
+function planted(one: Fighter, far: number) {
+	const act: Act = one.act
+	if (one.dead || far > 9 || far < 1) return false
+	const weight = act.name === 'weight'
+	if (!weight && act.name !== 'rip') return false
+	// Leave the flight and both ends of a network step inside the plant.
+	const budget = 0.31 + far * 0.034
+	return act.t >= (weight ? 0.95 : 1.32) && act.t + budget <= (weight ? 1.94 : 2.51)
+}
 
 export class Hook {
 	// How far the left arm has gone to the rope.
@@ -53,6 +64,10 @@ export class Hook {
 	// Whom he has thrown it at, or which ring, -1 for nothing.
 	who = -1
 
+	// The shoulder is a hold for a moment, not a rider. Once accepted the
+	// flight is independent of death, interruption or a change of target.
+	vault = false
+	private readonly eyelet = new Vec()
 	private readonly from = new Vec()
 	private readonly goal = new Vec()
 	private readonly spot = new Vec()
@@ -109,7 +124,7 @@ export class Hook {
 
 	// Only a fixed hold can be vaulted off.
 	get fixed() {
-		return this.fighter.act.hauls && this.who >= RINGS
+		return this.fighter.act.hauls && (this.who >= RINGS || this.vault)
 	}
 
 	// Jump releases a long pull early; near the lip, buffer it through landing.
@@ -142,7 +157,34 @@ export class Hook {
 	// way from there to him.
 	reaches(who: number, slack = 0) {
 		if (who >= RINGS) return this.reachesRing(who - RINGS, this.here(), slack)
-		return Option.exists(this.other(who), one => this.holds(one, slack) && this.leads(one))
+		return Option.exists(this.other(who), one =>
+			one.kind.build === SENTINEL ? this.shoulder(one) : this.holds(one, slack) && this.leads(one)
+		)
+	}
+
+	get eye() {
+		return this.fighter.kind.build === SENTINEL
+	}
+
+	get target() {
+		if (this.eye) return this.fighter.rig.neck.point(this.eyelet, 0, 0.8, 0)
+		return this.fighter.rig.chest.at
+	}
+
+	private shoulder(one: Fighter) {
+		const at: Vec = one.hook.target
+		const here = this.here()
+		if (!planted(one, here.distance(at))) return false
+		this.passage.gather(here, at)
+		const direction = exactAtan2(here.x - one.place.x, here.z - one.place.z)
+		if (
+			!this.passage.sees(here, at) ||
+			!this.lands(one.place, 1.56 * exactSin(direction), 1.56 * exactCos(direction))
+		) {
+			return false
+		}
+		this.goal.y += 2.45
+		return this.passage.rises(here, this.goal)
 	}
 
 	private holds(one: Fighter, slack: number) {
@@ -237,13 +279,15 @@ export class Hook {
 		this.speed = 0
 		this.out = false
 		this.pulls = this.comes(who)
+		this.vault = who < RINGS && Option.exists(this.other(who), one => one.kind.build === SENTINEL)
 		this.hold(who)
 		this.fighter.ready = false
 		const from = this.here()
 		this.fighter.tell('hook', from.put(from.x, from.y + 1.4, from.z), 1)
 		if (!this.pulls) {
-			// A ring does not move: the way that was free as he threw is still free when the hook bites.
-			if (who >= RINGS) this.sets(from, this.passage.bend, this.goal)
+			// A ring does not move, nor does a planted shoulder: the way that was free as he threw is still free when the
+			// hook bites.
+			if (who >= RINGS || this.vault) this.sets(from, this.passage.bend, this.goal)
 			this.fighter.start('haul')
 			if (this.fighter.alt > 0) this.lift()
 		} else if (this.fighter.alt <= 0) {
@@ -254,7 +298,7 @@ export class Hook {
 	// The rope goes to where the ring or somebody is.
 	private hold(who: number) {
 		const ring = this.ring(who - RINGS)
-		const at = ring?.at ?? Option.getOrUndefined(this.other(who))?.rig.chest.at
+		const at = ring?.at ?? Option.getOrUndefined(this.other(who))?.hook.target
 		if (Predicate.isNotUndefined(at)) this.at.set(at)
 	}
 
@@ -265,6 +309,7 @@ export class Hook {
 	}
 
 	drop() {
+		this.vault = false
 		this.pulls = false
 		this.out = false
 		this.who = -1
@@ -500,7 +545,7 @@ export class Hook {
 		v.z = (to.z - this.fighter.place.z) / dt
 		this.fighter.vy = (to.y - (this.fighter.place.y + this.fighter.alt)) / dt
 		this.fighter.ground.hang(to)
-		if (this.left <= 0 || this.metEnemy()) this.arrive()
+		if (this.left <= 0 || (!this.vault && this.metEnemy())) this.arrive()
 	}
 
 	// A closing enemy may reach the end of the rope before we do. Only land early on safe footing.
@@ -519,6 +564,8 @@ export class Hook {
 
 	// Follow the rope out over the lip, with at most the same redirect as a running jump.
 	private flow(options: {readonly launch: boolean}) {
+		// Let go early he has not been there.
+		if (this.left <= 0) this.fighter.ground.reach(this.course.to)
 		const hook: Handling['hook'] = this.fighter.feel.hook
 		const jump: Handling['jump'] = this.fighter.feel.jump
 		const run: Handling['run'] = this.fighter.feel.run
@@ -537,7 +584,8 @@ export class Hook {
 
 	private slows(options: {readonly launch: boolean}) {
 		const last: number = this.fighter.feel.hook.last
-		if (this.fixed) this.flow(options)
+		if (this.vault) this.fighter.velocity.put(0, 0, 0)
+		else if (this.fixed) this.flow(options)
 		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
 		else this.fighter.velocity.scale(last / larger(last, this.flat))
 	}
@@ -551,11 +599,9 @@ export class Hook {
 		fighter.gain.put(0, 0, 0)
 		fighter.contact.trust(fighter.place)
 		fighter.kicked.put(0, 0, 0)
-		// Let go early he has not been there.
-		if (this.fixed && this.left <= 0) fighter.ground.reach(this.course.to)
 		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.
 		if (launch) {
-			fighter.leave(fighter.feel.jump.rise * hook.vault, 0.05)
+			fighter.leave(this.vault ? 1.4 : fighter.feel.jump.rise * hook.vault, 0.05)
 			fighter.start('leap')
 			fighter.tell('jump', fighter.place, 1)
 		} else {
@@ -617,7 +663,7 @@ export class Hook {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'arm', 'by', 'coastTime', 'since', 'speed', 'who', 'limp', 'out', 'pulls', 'at', 'tilt')
+		tape.keep(this, 'arm', 'by', 'coastTime', 'since', 'speed', 'who', 'limp', 'out', 'pulls', 'vault', 'at', 'tilt')
 		tape.keep(this, 'tiltSpeed', 'trail', 'trailSpeed', 'course')
 	}
 }

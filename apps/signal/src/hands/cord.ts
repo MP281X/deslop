@@ -59,28 +59,33 @@ export class Cord {
 	step(body: Fighter, by: Vec, dt: number, prey: Option.Option<Held> = Option.none()) {
 		const [left] = body.rig.arms
 		left.hand.point(this.hand, 0, -0.07, 0.01).add(by)
-		if (body.hook.taut) {
-			// Thrown again before the last one was back.
-			if (this.live < 1) {
-				this.age = 0
-				this.held = -1
-				this.grip = 0
-				this.live = 1
-			}
-			this.age += dt
-			const at = Option.match(prey, {onNone: () => body.hook.at, onSome: one => one.at})
-			this.end.difference(this.hand, at)
-			const far = this.end.length()
-			const deep = Option.match(prey, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
-			this.end.scale(deep / larger(far, 1e-6)).add(at)
-			this.end.between(this.hand, this.end, larger(ease(this.age / body.feel.hook.out), 0.2))
-			if (this.age < body.feel.hook.out) return
-			if (this.held < 0) this.into.difference(this.end, this.hand).unit()
-			this.held = larger(0, this.held) + dt
-			this.bite.set(this.end)
-			this.grip = 1
-			return
+		if (body.hook.taut) this.cast(body, dt, prey)
+		else this.reel(dt)
+	}
+
+	private cast(body: Fighter, dt: number, prey: Option.Option<Held>) {
+		// Thrown again before the last one was back.
+		if (this.live < 1) {
+			this.age = 0
+			this.held = -1
+			this.grip = 0
+			this.live = 1
 		}
+		this.age += dt
+		const held = body.hook.fixed ? Option.none<Held>() : prey
+		const at = Option.match(held, {onNone: () => body.hook.at, onSome: one => one.at})
+		this.end.difference(this.hand, at)
+		const far = this.end.length()
+		const deep = Option.match(held, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
+		this.end.scale(deep / larger(far, 1e-6)).add(at)
+		this.end.between(this.hand, this.end, larger(ease(this.age / body.feel.hook.out), 0.2))
+		if (this.age < body.feel.hook.out) return
+		if (this.held < 0) this.into.difference(this.end, this.hand).unit()
+		this.held = larger(0, this.held) + dt
+		this.bite.set(this.end)
+		this.grip = 1
+	}
+	private reel(dt: number) {
 		if (this.grip > 0) {
 			this.held += dt
 			this.grip = larger(0, this.grip - dt * LOOSENS)
