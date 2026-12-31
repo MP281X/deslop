@@ -16,7 +16,7 @@ import type {Watch} from './watch.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
 import type {Player} from '#hands/hands.ts'
-import {shiftOf} from '#hands/subject.ts'
+import {heroOf, shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Effects} from '#paint/effects.ts'
 import {Accent} from '#render/accent.ts'
@@ -70,10 +70,6 @@ type Moment = {
 // Seconds a picture stands for. A page that was away does not catch up.
 function secondsOf(dt: number) {
 	return Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
-}
-
-function seated(standing: readonly Standing[]) {
-	return Array.findFirst(standing, one => one.nth === 0)
 }
 
 export class Pictures {
@@ -159,7 +155,7 @@ export class Pictures {
 	private isFull() {
 		const session = Option.getOrUndefined(this.on.door.line)
 		const full = session?.link.full ?? false
-		const waits = Option.isNone(seated(session?.standing() ?? []))
+		const waits = Option.isNone(heroOf(session?.standing() ?? []))
 		this.on.opening.recovering({
 			full,
 			line: true,
@@ -191,7 +187,7 @@ export class Pictures {
 		const moment = pipe(
 			Option.all({focus, session: this.on.door.line}),
 			Option.map(one => ({...one, dt, now, player: one.session.player(), standing: one.session.standing()})),
-			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(seated(one.standing)))
+			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(heroOf(one.standing)))
 		)
 		if (Option.isNone(moment)) {
 			const reason = Option.map(this.on.door.line, session => session.link.waitReason)
@@ -252,7 +248,7 @@ export class Pictures {
 			: this.unseen.events
 		const slot = Option.match(moment.player, {onNone: Function.constant(0), onSome: one => one.me.slot})
 		const cloak = pipe(
-			seated(moment.standing),
+			heroOf(moment.standing),
 			Option.flatMap(one => dyesOf(one.colour)),
 			Option.getOrUndefined
 		)

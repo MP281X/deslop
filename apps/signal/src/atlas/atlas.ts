@@ -8,6 +8,7 @@ import type {PlacedSeal, SealStamps} from './seals.ts'
 import {Trail} from './trail.ts'
 import type {Footprint} from './trail.ts'
 
+import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Roster} from '#lobby/client.ts'
 import {makeButton} from '#menu/controls.ts'
@@ -348,7 +349,7 @@ export class Atlas {
 	}
 	picture(standing: readonly Standing[], ms: number) {
 		if (this.sign.button.hidden !== hand.open) this.sign.button.hidden = hand.open
-		const me = Option.getOrUndefined(Array.findFirst(standing, one => one.nth === 0))
+		const me = Option.getOrUndefined(heroOf(standing))
 		if (Predicate.isNotUndefined(me)) {
 			this.here = me.at
 			this.trail.walk(me.at)
