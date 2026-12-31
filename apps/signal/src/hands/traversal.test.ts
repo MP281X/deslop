@@ -81,6 +81,18 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		assert.isFalse(me.act.on)
 	})
 
+	it.each([
+		{name: 'a tap heard long after it was over', up: 1050, word: Word.Cut},
+		{name: 'a long press whose end has the time it began at', up: 1000, word: Word.Heavy}
+	])('tells $name', one => {
+		const touch = new Touch()
+		touch.resize({high: 678, left: 0, low: 0, right: 0, top: 0, wide: 466})
+		touch.down({at: 1000, id: 1, still: false, x: 380, y: 560})
+		touch.tick(1600)
+		touch.up({at: one.up, id: 1, x: 380, y: 560}, 'released')
+		assert.strictEqual(Option.getOrThrow(Array.last(touch.glass.hear())).word, one.word)
+	})
+
 	it('calls off a charged thumb let go in the same picture as the menu opens', () => {
 		const touch = new Touch()
 		touch.resize({high: 678, left: 0, low: 0, right: 0, top: 0, wide: 466})
