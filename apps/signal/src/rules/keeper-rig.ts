@@ -243,8 +243,8 @@ export class KeeperRig {
 				[long ? 1.3 : 1, long ? 1.8 : 0.8],
 				long ? [arm.side + 1.25 * fold, -0.42 - 0.58 * fold, -0.8 + 0.42 * fold] : [1, 0.06, -1.7]
 			)
-			this.chain.align(this.frame, arm.upper, arm.fore, DOWN)
-			this.chain.align(this.frame, arm.fore, arm.hand, DOWN)
+			this.chain.align(this.frame, arm.upper, arm.fore, long ? [-0.25, -1.3, 0] : DOWN)
+			this.chain.align(this.frame, arm.fore, arm.hand, long ? [-0.22, -1.8, 0] : DOWN)
 			arm.hand.turn.set(arm.fore.turn)
 		}
 		const iron = r.arms[1]

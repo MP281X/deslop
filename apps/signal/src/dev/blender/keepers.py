@@ -1,5 +1,6 @@
 """CC0. blender -b --factory-startup --python-exit-code 1 -P apps/signal/src/dev/blender/keepers.py"""
 import gzip
+import json
 import random
 import struct
 import sys
@@ -8,6 +9,7 @@ from pathlib import Path
 import bpy
 
 HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import sentinel
 import stalker
@@ -69,7 +71,8 @@ def pack(module):
     out = HERE.parents[1] / 'figure' / (module.__name__ + '.bin')
     out.write_bytes(gzip.compress(data, mtime=0))
     print(out.name, 'points', len(points), 'corners', len(corners), 'strokes', len(strokes), 'bytes', out.stat().st_size)
+    return dict(corners=len(corners), points=len(points), strokes=len(strokes))
 
 
-pack(sentinel)
-pack(stalker)
+counts = {module.__name__: pack(module) for module in (sentinel, stalker)}
+(HERE.parents[1] / 'figure' / 'carvings.json').write_text(json.dumps(counts, indent="\t") + "\n")

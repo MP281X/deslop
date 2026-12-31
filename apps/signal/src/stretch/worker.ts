@@ -7,6 +7,7 @@ import {serving} from './serving.ts'
 import {WorkerKind} from './spec.ts'
 import type {StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
 
+import {carving} from '#figure/carving.ts'
 import {Unpacker} from '#figure/unpack.ts'
 
 const NOTHING = {bad: undefined, figure: undefined} as const
@@ -25,7 +26,9 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 		Effect.mapError(() => new PressError({message: 'The press was not sent before its first job'}))
 	)
 	if (!Predicate.hasProperty(request, 'pack')) return
-	const figure = new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack(request)
+	const figure = Array.isReadonlyArrayEmpty(request.pack.cuts)
+		? carving(press, request.pack, request.bytes, {astc: request.astc})
+		: new Unpacker(press, request.pack, new Uint8Array(request.bytes)).unpack(request)
 	const done: StretchWorkerResponseEncoded = {...NOTHING, figure, id: request.id, kind: WorkerKind.Figure}
 	postMessage(done, {
 		transfer: Array.map([figure.flat, figure.index, figure.strokes, figure.verts, ...figure.art], Struct.get('buffer'))

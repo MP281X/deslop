@@ -214,9 +214,17 @@ export const createWorkerBackend = Effect.fnUntraced(function* (compressed: Effe
 		download: url => Effect.provide(fetchBytes(url), services),
 		unpackFigure(pack) {
 			return Effect.gen(function* () {
-				const [bytes, astc] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), compressed, pressed], {
-					concurrency: 3
-				})
+				const [bytes, astc] = yield* Effect.all(
+					[
+						Effect.provide(
+							Array.isReadonlyArrayEmpty(pack.cuts) ? loadParcel(pack.url) : fetchBytes(pack.url),
+							services
+						),
+						compressed,
+						pressed
+					],
+					{concurrency: 3}
+				)
 				// One figure at a time from the press on, or the next one would meet a new worker without its press.
 				const response = yield* pressing.withPermits(1)(
 					Effect.andThen(

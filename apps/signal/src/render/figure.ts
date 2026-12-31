@@ -6,7 +6,8 @@ import type {SkinRows} from './crowd.ts'
 import {Held} from './meter.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
-import {HERO_LOOK} from '#figure/looks.ts'
+import {stoneDyes} from '#figure/keeper-bind.ts'
+import {HERO_LOOK, SENTINEL_LOOK, STALKER_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import type {Cut} from '#figure/sheet.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
@@ -244,6 +245,7 @@ export class FigureSlot {
 		this.local = identity === 0
 		this.model = model
 		this.words.set(CAST_TONES, TONES * 4)
+		if (model.look === SENTINEL_LOOK || model.look === STALKER_LOOK) stoneDyes(this.words, TONES * 4)
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([67, 16, 7, 0], 65 * 4)
 		this.grids = pipe(
