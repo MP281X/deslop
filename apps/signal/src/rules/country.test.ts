@@ -9,6 +9,7 @@ import {Game} from './game.ts'
 import {STEP_HEIGHT} from './land.ts'
 import {forRange} from './math.ts'
 import {Passage} from './passage.ts'
+import {Shelf} from './shelf.ts'
 import {ActorInput, RINGS, RUN, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
@@ -30,18 +31,27 @@ it('finds distinct supported, clear starts across watersheds', () => {
 	}
 })
 
-it('regenerates the same terrain, encounter homes and solid bounds after eviction', () => {
+it('surveys a square of the country anew only when so many others were asked for since', () => {
+	const shelf = new Shelf((i, j) => ({i, j}), 3)
+	const known = [shelf.of(0, 0), shelf.of(1024, 0), shelf.of(-1, 37)]
+	assert.deepEqual(known[1], {i: 1024, j: 0})
+	assert.strictEqual(shelf.of(0, 0), known[0])
+	assert.strictEqual(shelf.of(1024, 0), known[1])
+	shelf.of(5, 5)
+	assert.isFalse(shelf.has(0, 0))
+	assert.strictEqual(shelf.of(-1, 37), known[2])
+	assert.deepEqual(shelf.of(0, 0), {i: 0, j: 0})
+})
+
+it('regenerates the same terrain, encounter homes and solid bounds in another copy', () => {
 	const a = new Country(Function.constant(1))
 	const b = new Country(Function.constant(1))
 	const i = 47_093
 	const j = -28_712
 	const sample = a.map.node(i, j)
-	const field = a.field(i, j)
 	a.map.node(i + 65_536, j)
-	a.field(i + 1024, j)
 	assert.notStrictEqual(a.map.node(i, j), sample)
 	assert.deepEqual(a.map.node(i, j), b.map.node(i, j))
-	assert.notStrictEqual(a.field(i, j), field)
 	function shape(c: Country) {
 		return Array.map(c.field(i, j).features, f => [f.solid.name, f.solid.centre, f.solid.y1])
 	}

@@ -3,9 +3,9 @@ import {Array, Option, String, Struct, pipe} from 'effect'
 
 import type {Act} from './act.ts'
 import {SENTINEL} from './builds.ts'
-import type {Chronicle, SayOptions} from './events.ts'
+import type {Chronicle, TellOptions} from './events.ts'
 import {exactAtan2} from './exact.ts'
-import type {Fighter} from './fighter.ts'
+import type {Fighter, Reaction} from './fighter.ts'
 import {clamp, larger, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Nearest, Vec} from './vector.ts'
@@ -32,7 +32,7 @@ type Weighed = {
 type Hurt = Weighed & {readonly broke: boolean; readonly crit: boolean; readonly height: number; readonly wear: number}
 
 // What a cut makes of him that nothing holds: the first that is true.
-const REACTIONS: readonly {readonly as: string; readonly when: (hurt: Hurt) => boolean}[] = [
+const REACTIONS: readonly {readonly as: typeof Reaction.Type; readonly when: (hurt: Hurt) => boolean}[] = [
 	{as: 'stagger', when: hurt => hurt.broke},
 	{as: 'fall', when: hurt => hurt.full || hurt.open},
 	{as: 'limp', when: hurt => hurt.cuts}
@@ -288,7 +288,7 @@ export class Blow {
 		return told
 	}
 
-	private parry(def: Motion, said: SayOptions) {
+	private parry(def: Motion, said: TellOptions) {
 		const told = this.chronicle.say('parry', this.on, said)
 		if (this.by.act.runs) this.by.velocity.scale(0.25)
 		const broke = this.by.tire(this.by.feel.stagger.parry)
@@ -298,7 +298,7 @@ export class Blow {
 			this.chronicle.say('crit', this.on, said)
 			this.by.struckBy = this.on.slot
 		}
-		const as = Option.some(broke ? 'stagger' : 'broken')
+		const as = Option.some<typeof Reaction.Type>(broke ? 'stagger' : 'broken')
 		const dir = this.other.scaled(this.dir, -1)
 		this.by.suffer({as, dir, height: 0.8, power: 2.1, side: -def.side, up: 1, wear: 0})
 		this.on.start('ward')

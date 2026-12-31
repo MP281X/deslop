@@ -7,7 +7,7 @@ import type {FigurePrograms, LaterPrograms} from './figure-programs.ts'
 import {FigureModel, FigureSlot} from './figure.ts'
 import type {CastView, CutIndex, FigureAsset, Geometry, Slim} from './figure.ts'
 
-import {HERO_LOOK, PAVING_LOOK, STALKER_LOOK} from '#figure/looks.ts'
+import {HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 import {STROKED} from '#figure/pose.ts'
 import type {Pose} from '#figure/pose.ts'
@@ -23,32 +23,21 @@ const PIECES = {
 const GROUP = 3
 // The nearest of a group keep their finer body.
 const NEAREST = 6
-const PAWS = {back: 0.06, roll: 1, shift: 2} as const
-const BOOTS = {back: 0, roll: 0.43, shift: 0} as const
 
 type Pieces = {readonly grouped: number; readonly stroked: number; readonly whole: number}
 type Paints = {readonly body: GPURenderPipeline; readonly pane: Option.Option<GPURenderPipeline>}
 
-// A little behind the ball of the foot. The bind pose gives each
-// fighter's stance and boot size; the skin includes network correction.
+// The bind pose gives each fighter's stance and boot size; the skin includes network correction.
 export function soles(pieces: Float32Array, look = HERO_LOOK, out: Float32Array = new Float32Array(8), offset = 0) {
 	const feet = out
-	const stalker = look === STALKER_LOOK
-	const sole = stalker ? PAWS : BOOTS
-	for (const bone of [15, 16]) {
-		const toe = look.joints[bone + 2]
-		const across = toe?.[0] ?? 0
-		const forward = toe?.[2] ?? 0
-		const length = stalker ? 0.27 : forward
-		const z = forward * sole.roll + sole.back
-		const joint = bone + sole.shift
-		const at = offset + (bone - 15) * 4
+	Array.forEach(look.soles, (sole, nth) => {
+		const at = offset + nth * 4
 		for (const row of [0, 4, 8]) {
-			const m = 12 * joint + row
-			feet[at + row / 4] = across * f32(pieces, m) + z * f32(pieces, m + 2) + f32(pieces, m + 3)
+			const m = 12 * sole.bone + row
+			feet[at + row / 4] = sole.across * f32(pieces, m) + sole.forward * f32(pieces, m + 2) + f32(pieces, m + 3)
 		}
-		feet[at + 3] = length / 0.13
-	}
+		feet[at + 3] = sole.long / 0.13
+	})
 	return feet
 }
 
@@ -267,9 +256,9 @@ export class Cast {
 	soles(out: Float32Array) {
 		const used = {feet: 0}
 		for (const slot of this.list) {
-			if (slot.visible && slot.drawn && slot.inView && slot.distance < 14 && slot.model.look !== PAVING_LOOK) {
+			if (slot.visible && slot.drawn && slot.inView && slot.distance < 14) {
 				soles(slot.pose.words, slot.model.look, out, used.feet * 4)
-				used.feet += 2
+				used.feet += slot.model.look.soles.length
 			}
 		}
 		return used.feet

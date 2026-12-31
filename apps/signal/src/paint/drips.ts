@@ -1,5 +1,3 @@
-// Water runs through the stones of the Falls sentinel and drips from them. It stops for a beat before a stamp, then all
-// that it held back falls at once.
 import {Array, Number, Option, Predicate} from 'effect'
 
 import {bone} from './bone.ts'
@@ -11,6 +9,9 @@ import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
 import type {Pose} from '#figure/pose.ts'
+// Water runs through the stones of the Falls sentinel and drips from them. It stops for a beat before a stamp, then all
+// that it held back falls at once.
+import {ROSTER} from '#figure/roster.ts'
 import type {Act} from '#rules/act.ts'
 import {forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -57,7 +58,7 @@ export class Drips implements FightEffect {
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
 			if (
-				VALUES.bodies[one.body.kind.name].drips &&
+				ROSTER[one.body.kind.name].drips &&
 				!one.body.dead &&
 				!frame.calm &&
 				one.body.place.distance(this.pen.eye) < DRIPS.far

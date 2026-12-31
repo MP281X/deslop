@@ -130,8 +130,8 @@ const CLAW: MoveOptions = {
 		[-0.32, 0.36]
 	],
 	steps: [
-		{at: 0.5, foot: 1, high: 0.2, strike: -6, till: 0.77, trail: 28, x: -0.32, yaw: -0.2, z: 0.36},
-		{at: 0.8, foot: 0, high: 0.08, strike: 0, till: 1.02, trail: 28, x: 0.34, yaw: 0.5, z: -0.32}
+		{at: 0.5, foot: 1, high: 0.2, strike: -6, till: 0.77, x: -0.32, yaw: -0.2, z: 0.36},
+		{at: 0.8, foot: 0, high: 0.08, till: 1.02, x: 0.34, yaw: 0.5, z: -0.32}
 	],
 	stiff: 1.35,
 	stop: 0.12,

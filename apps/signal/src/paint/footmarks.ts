@@ -7,6 +7,7 @@ import type {Stamp} from './ground.ts'
 import {VALUES} from './values.ts'
 
 import type {Standing} from '#hands/subject.ts'
+import type {EventName} from '#rules/events.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {motionOf} from '#rules/kinds.ts'
 import {Vec} from '#rules/vector.ts'
@@ -21,7 +22,7 @@ function falls(event: WireEvent, one: Standing) {
 export class Footmarks extends WithKit implements FightEffect {
 	private readonly from = new Vec()
 	private readonly way = new Vec()
-	private readonly heard: Readonly<Record<string, (event: WireEvent, one: Standing, frame: Picture) => void>> = {
+	private readonly heard: Partial<Record<EventName, (event: WireEvent, one: Standing, frame: Picture) => void>> = {
 		broken: (_event, one, frame) => {
 			this.broken(one, frame)
 		},

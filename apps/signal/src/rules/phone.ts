@@ -14,7 +14,7 @@ import {Playback} from './playback.ts'
 import {DrawnSteps, Puppet, lifeOf} from './puppet.ts'
 import {Ring} from './ring.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs, wordOfGesture} from './wire.ts'
 
 // Steps an announced blow is believed in.
 const BELIEVED = 180
@@ -284,6 +284,8 @@ export class Phone {
 	private since = 0
 	private stranded = false
 	private told = false
+	// He pressed something since the last packet.
+	private unsaid = false
 	private readonly truth: Replica
 
 	// Where the other friends are shown.
@@ -428,12 +430,11 @@ export class Phone {
 	// A press that came too late for its step is let in at one of the next: played again, it is asked for there too, or what it
 	// began here would be gone until the news of it.
 	private heed(tick: number) {
-		if (this.truth.inputs[this.slot]?.word !== Word.None) {
-			this.missed.gesture = 0
-			return
-		}
+		const came = this.truth.inputs[this.slot]?.word ?? Word.None
+		if (came !== Word.None) this.missed.gesture = 0
 		const asked = this.mine.asked(tick)
-		if (letsIn(asked.gesture)) {
+		// The one before it may have taken its step.
+		if (letsIn(asked.gesture) && wordOfGesture(asked.gesture) !== came) {
 			this.missed.gesture = asked.gesture
 			this.missed.last = tick + LET_IN
 		}
@@ -564,10 +565,18 @@ export class Phone {
 		while (this.now < target) {
 			this.lastSubsteps += 1
 			this.follow(target, read)
-			if (this.now % BLOCK === 0) send(this.now, this.mine.packet(this.now))
+			if (this.isDue(target)) {
+				send(this.now, this.mine.packet(this.now))
+				this.unsaid = false
+			}
 		}
 		this.inPlay = false
 		this.replayLeft = 3
+	}
+
+	// A press never waits for the next picture: that one may come too late for it.
+	private isDue(target: number) {
+		return this.now % BLOCK === 0 || (this.unsaid && this.now === target)
 	}
 
 	// Do not drain a live gesture into the steps before the welcome, or the news after a freeze, reached us.
@@ -583,6 +592,7 @@ export class Phone {
 	advance(tick: number, input: ActorInput) {
 		this.now = tick
 		this.mine.put(tick, input)
+		this.unsaid ||= input.word !== Word.None
 		if (!this.inPlay) this.replayLeft = 3
 		this.maybeRenew(tick)
 		if (this.live.m.tick < tick) this.run(this.ahead)

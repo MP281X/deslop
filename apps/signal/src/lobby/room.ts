@@ -7,7 +7,7 @@ import type {AdminAction} from './contract.ts'
 import {Commands, writeChanges} from '#rules/commands.ts'
 import type {Change} from '#rules/commands.ts'
 import type {SimEvent} from '#rules/events.ts'
-import {isTold, writeFrame} from '#rules/frame.ts'
+import {writeFrame} from '#rules/frame.ts'
 import {AID} from '#rules/game.ts'
 import type {Game} from '#rules/game.ts'
 import {Journal} from '#rules/journal.ts'
@@ -633,7 +633,7 @@ export class Lobby {
 		this.game.step(
 			this.control,
 			Option.some(event => {
-				if (isTold(event)) this.events = Array.append(this.events, event)
+				this.events = Array.append(this.events, event)
 			})
 		)
 		if (this.events.length > CROWDED) this.flush()

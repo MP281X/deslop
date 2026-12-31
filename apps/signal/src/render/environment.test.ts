@@ -40,7 +40,7 @@ it('remembers a wet step, not a backlog, a teleport or a hidden tab', () => {
 		material: 'stone' as const,
 		move: 0,
 		ms: 0,
-		n: 'step',
+		n: 'step' as const,
 		power: 1,
 		source: 0,
 		target: 0,
@@ -55,7 +55,7 @@ it('remembers a wet step, not a backlog, a teleport or a hidden tab', () => {
 	assert.strictEqual(air.contacts[0][3], 1)
 	assert.strictEqual(air.contacts[0][0], 1)
 	assert.isBelow(air.contacts[0][2] ?? 0, 0)
-	const cut = {...step, dx: -1, n: 'cut', tick: HZ + 12}
+	const cut = {...step, dx: -1, n: 'cut' as const, tick: HZ + 12}
 	air.step({...HERE, seconds: 1.12}, standing, [cut], {...NORMAL, time: 1.12})
 	assert.strictEqual(air.contacts[0][4], -1)
 	assert.isAbove(air.contacts[0][6] ?? 0, air.contacts[1]?.[6] ?? 0)

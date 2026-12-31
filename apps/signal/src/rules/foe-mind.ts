@@ -13,11 +13,11 @@ import {DT} from './wire.ts'
 // Metres a second to a side, by its mood.
 const ASIDE: Readonly<Record<number, number>> = {[MOOD.back]: 0.5, [MOOD.come]: 0, [MOOD.ring]: 1.15, [MOOD.still]: 0}
 
-export type FoeWays = Ways & {
+export type FoeWays<Move extends string> = Ways & {
 	// How often a second blow follows the first at once.
 	readonly again: number
 	// Its blows: the quick one, the wide one, and the one from high up, which needs a sky.
-	readonly blows: {readonly high: string; readonly quick: string; readonly wide: string}
+	readonly blows: {readonly high: Move; readonly quick: Move; readonly wide: Move}
 	// Blows begun from further off, each a second, and how many once it is impatient.
 	readonly comes: {
 		readonly eager: number
@@ -76,21 +76,21 @@ function paceFor(range: number) {
 	return range > 1.9 ? 1.35 : 0
 }
 
-export class FoeMind extends Mind<FoeWays> {
+export class FoeMind<Move extends string> extends Mind<FoeWays<Move>, Move> {
 	// Getting up, it has made up its mind.
 	up = false
 
 	// Under a roof nothing comes from high up.
-	private below(move: string) {
+	private below(move: Move) {
 		return move === this.ways.blows.high && this.me.contact.roofed() ? this.ways.blows.quick : move
 	}
 
-	private attack(name: string, rate = this.draw(this.ways.swings)) {
+	private attack(name: Move, rate = this.draw(this.ways.swings)) {
 		const move = this.below(name)
 		// After a loaded blow it answers in kind more often: with one that throws out of loading.
 		const kind = move === this.ways.blows.quick && this.was.heavy && this.dice.roll() < 0.95
 		const other = this.range > 2.2 ? this.ways.blows.high : this.ways.blows.wide
-		this.me.strike(this.below(kind ? other : move))
+		this.strike(this.below(kind ? other : move))
 		this.me.act.reach = clamp((this.range - 1.5) / this.me.act.def.lunge.far, 0.3, 1)
 		this.me.act.rate = rate
 		this.commit()

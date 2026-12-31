@@ -9,6 +9,7 @@ import {MARK, grain, ink} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 import type {Range} from './values.ts'
 
+import {ROSTER} from '#figure/roster.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -59,7 +60,7 @@ export class Cracks extends WithKit implements FightEffect {
 	}
 
 	draw(frame: Picture) {
-		const isAlone = !Array.some(frame.standing, one => VALUES.bodies[one.body.kind.name].shatters)
+		const isAlone = !Array.some(frame.standing, one => ROSTER[one.body.kind.name].shatters)
 		for (const one of this.breaks.all) {
 			if (isAlone) one.mend(frame.wall)
 			const t = frame.wall - one.start

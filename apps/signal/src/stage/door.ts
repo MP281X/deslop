@@ -96,8 +96,9 @@ export class Door {
 				Effect.map(loaded => {
 					this.retries.works()
 					if (Predicate.isUndefined(this.admin) || Option.isSome(this.drawn)) return
-					this.drawn = Option.some(new loaded.shapes.Shapes())
+					const shapes = new loaded.shapes.Shapes()
 					this.on.world.sheet.attach(new loaded.pages.DevTab(this))
+					this.drawn = Option.some(shapes)
 				}),
 				Effect.catchCause(cause =>
 					Effect.logWarning('Admin Dev tab failed to load', cause).pipe(

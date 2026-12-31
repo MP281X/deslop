@@ -8,6 +8,7 @@ import {Lies} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
+import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, forRange, larger, lerp} from '#rules/math.ts'
@@ -85,7 +86,7 @@ export class Sheet extends WithKit implements FightEffect {
 
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
-			if (VALUES.bodies[one.body.kind.name].shadow && !one.body.dead) this.shadow(one)
+			if (ROSTER[one.body.kind.name].shadow && !one.body.dead) this.shadow(one)
 		}
 		for (const slip of this.slips.all) {
 			const t = frame.wall - slip.start

@@ -10,6 +10,7 @@ import type {Pen} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
 
 import type {Pose} from '#figure/pose.ts'
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -106,7 +107,7 @@ export class Sweep {
 
 	watch(one: Standing, pose: Pose, frame: Picture) {
 		this.last.set(this.tip)
-		Option.match(VALUES.bodies[this.owner.kind.name].span, {
+		Option.match(ROSTER[this.owner.kind.name].span, {
 			// What strikes changes with the move: a fist, a claw, the fan or the whole beast.
 			onNone: () => {
 				shiftOf(one, this.local)
@@ -165,7 +166,7 @@ export class Sweep {
 		const step = this.live ? 0 : beat(this.end + 0.02)
 		if (this.finish - this.start < 2 || step >= VALUES.sweep.fade.length) return
 		const side = VALUES.sweep[sideOf(this.owner.slot)]
-		const size = VALUES.bodies[this.owner.kind.name].size
+		const size = ROSTER[this.owner.kind.name].size
 		const end = Number.decrement(this.finish)
 		this.cut.reset(this.edge(end).tip)
 		this.backwards(

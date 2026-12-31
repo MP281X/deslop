@@ -39,7 +39,7 @@ export class Step {
 	}
 }
 
-const NO_STEP = new Step({at: 0, foot: 0, high: 0, strike: 0, till: 0, trail: 0, x: 0, z: 0})
+const NO_STEP = new Step({at: 0, foot: 0, high: 0, till: 0, x: 0, z: 0})
 
 // Where a move sends a foot, kept by the foot: the move may be over before it lands.
 export class Plan {
@@ -55,7 +55,7 @@ export class Plan {
 		this.on = true
 		this.part = step.plan.part ?? 1
 		this.splays = Predicate.isUndefined(step.plan.yaw)
-		this.strike = step.plan.strike
+		this.strike = step.plan.strike ?? 0
 		this.x = step.plan.x
 		this.yaw = step.plan.yaw ?? 0
 		this.z = step.z

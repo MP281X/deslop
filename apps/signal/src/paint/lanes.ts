@@ -7,6 +7,7 @@ import type {FightEffect, Picture} from './effect.ts'
 import type {Ground, Place} from './ground.ts'
 import {VALUES} from './values.ts'
 
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Act} from '#rules/act.ts'
@@ -106,7 +107,7 @@ export class Lanes extends WithKit implements FightEffect {
 	private readonly lanes = new PerBody(() => new Lane(this.kit.ground))
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
-			Option.map(VALUES.bodies[one.body.kind.name].lane, move => {
+			Option.map(ROSTER[one.body.kind.name].lane, move => {
 				this.lanes.of(one.body).step(one, frame, move)
 			})
 		}

@@ -1,6 +1,3 @@
-// The ground of a boss is his health, seen: ink round him that draws in as he loses it. Colour soaks back in behind the
-// edge, and he is always in its middle. A blow throws the whole of it the way it went; dead, colour spreads from him over
-// all of it. Who tries again sees for a moment how small it was the last time.
 import {Array, Function, Option, Order, pipe} from 'effect'
 
 import type {FightEffect, Kit, Picture} from './effect.ts'
@@ -9,6 +6,10 @@ import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES} from './values.ts'
 
+// The ground of a boss is his health, seen: ink round him that draws in as he loses it. Colour soaks back in behind the
+// edge, and he is always in its middle. A blow throws the whole of it the way it went; dead, colour spreads from him over
+// all of it. Who tries again sees for a moment how small it was the last time.
+import {ROSTER} from '#figure/roster.ts'
 import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -48,7 +49,7 @@ class Tide {
 		this.radius = sizeAt(one.left)
 		this.from = this.radius
 		this.wet = this.radius
-		this.shape = {hole: 0, radius: 0, rim: VALUES.bodies[one.body.kind.name].rim, wash: 0, x: one.at.x, z: one.at.z}
+		this.shape = {hole: 0, radius: 0, rim: ROSTER[one.body.kind.name].rim, wash: 0, x: one.at.x, z: one.at.z}
 	}
 
 	// False once all of it is colour again.

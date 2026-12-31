@@ -1,7 +1,7 @@
 // Both sets of keys are in metres from the ground, not scaled human poses. Grip and palm
 // pin the striking and bracing limbs. Blade turns the shoulder assembly or the spine fan.
 import {Keys, moves, pose} from './motion.ts'
-import type {KeyShape, MoveOptions, WholeKey} from './motion.ts'
+import type {KeyShape, Motion, MoveOptions, WholeKey} from './motion.ts'
 import {COMMON} from './motions.ts'
 
 const BRACE: WholeKey = {
@@ -42,7 +42,7 @@ type TimingOptions = {
 	readonly opening: number
 	readonly step?: readonly [number, number, number]
 	readonly touch: number
-	readonly warn: string
+	readonly warn: Exclude<Motion['warn'], ''>
 }
 
 function strike(name: string, rest: WholeKey, timing: TimingOptions, ...keys: readonly KeyShape[]) {

@@ -1,30 +1,43 @@
-import {Array} from 'effect'
+import {Array, Iterable, MutableHashMap, Option, pipe} from 'effect'
 
 import type {Flat} from './math.ts'
+import {fieldKey} from './survey.ts'
 
-// What was found out about the squares of the country, each until another needs its room. Whoever comes back to one that
-// was lost only waits for another survey, never gets somebody else's.
+// What was found out about the squares of the country, the latest so many of them: friends far apart never take each
+// other's room. Whoever comes back to one that was lost only waits for another survey.
 export class Shelf<Found> {
-	private readonly kept = Array.allocate<{readonly found: Found; readonly i: number; readonly j: number}>(4096)
+	private readonly kept = MutableHashMap.empty<number, Found>()
+	private last = Option.none<{readonly found: Found; readonly key: number}>()
 	private readonly survey: (i: number, j: number) => Found
 	private readonly size: number
 	constructor(survey: (i: number, j: number) => Found, size = 2048) {
 		this.survey = survey
 		this.size = size
 	}
-	private slot(i: number, j: number) {
-		return ((Math.imul(i, 37) + j) % this.size) + this.size
-	}
 	has(i: number, j: number) {
-		const known = this.kept[this.slot(i, j)]
-		return known?.i === i && known.j === j
+		return MutableHashMap.has(this.kept, fieldKey(i, j))
 	}
+	// Most ask again for the square they asked for last.
 	of(i: number, j: number) {
-		const slot = this.slot(i, j)
-		const known = this.kept[slot]
-		if (known?.i === i && known.j === j) return known.found
-		const found = this.survey(i, j)
-		this.kept[slot] = {found, i, j}
+		const key = fieldKey(i, j)
+		const last = Option.getOrUndefined(this.last)
+		if (last?.key === key) return last.found
+		const found = this.kept.pipe(
+			MutableHashMap.get(key),
+			Option.getOrElse(() => this.add(key, this.survey(i, j)))
+		)
+		this.last = Option.some({found, key})
+		return found
+	}
+	private add(key: number, found: Found) {
+		if (MutableHashMap.size(this.kept) >= this.size) {
+			pipe(
+				MutableHashMap.keys(this.kept),
+				Iterable.head,
+				Option.map(oldest => MutableHashMap.remove(this.kept, oldest))
+			)
+		}
+		MutableHashMap.set(this.kept, key, found)
 		return found
 	}
 }

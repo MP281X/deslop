@@ -7,9 +7,10 @@ import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Arena, BossHalf, Encounter} from './encounter.ts'
 import {Errand} from './errand.ts'
 import {SimEvent} from './events.ts'
+import type {EventName} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {homesOf, steep, STEEP} from './homes.ts'
-import {HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
+import {CONTENT, HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
@@ -30,7 +31,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_95] as const
+const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_96] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -43,7 +44,7 @@ const APART = 15
 const DEV = -1
 const NEARBY = {max: 8, min: 0} as const
 // What is told as a blow begins, even one that ends in the same step.
-const SWINGS = ['cut', 'charge', 'heavy']
+const SWINGS: readonly EventName[] = ['cut', 'charge', 'heavy']
 const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
 const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth / 2) * (Math.PI / 6))
 
@@ -54,7 +55,7 @@ export const AID = {hold: 180, immune: 240, max: 25, min: 15, party: 55, radius:
 
 export function currentRules(page: Float64Array) {
 	const [layout, rules] = page.subarray(-2)
-	return layout === RULES[0] && rules === RULES[1]
+	return layout === RULES[0] && rules === RULES[1] + CONTENT
 }
 
 type Try = readonly [at: SpawnPoint, reach: Parameters<Game['place']>[2]]
@@ -817,7 +818,8 @@ export class Game {
 		this.m.scout()
 		this.m.step()
 		forRange(before, this.m.events.head, nth => {
-			this.hear(this.m.events.list[nth % this.m.events.list.length] ?? new SimEvent())
+			const event = this.m.events.list[nth % this.m.events.list.length]
+			if (Predicate.isNotUndefined(event)) this.hear(event)
 		})
 		this.read()
 		this.assist()
@@ -829,8 +831,7 @@ export class Game {
 		this.m.raise(slot, view.full, at, slot < FRIENDS ? AID.immune : 0)
 		this.read()
 		this.friends[slot]?.stand()
-		const event = new SimEvent()
-		event.n = 'raise'
+		const event = new SimEvent('raise')
 		event.tick = this.m.tick
 		event.source = by
 		event.target = slot
@@ -957,7 +958,8 @@ export class Game {
 		const manner = Array.takeWhile(Manner.literals, one => one !== this.m.manner).length
 		this.m.manner = Manner.literals[tape.num(manner)] ?? 'fight'
 		for (const friend of this.friends) friend.keep(tape)
-		for (const half of RULES) tape.num(half)
+		tape.num(RULES[0])
+		tape.num(RULES[1] + CONTENT)
 	}
 
 	save(page: Float64Array, sleeping: readonly number[] = []) {

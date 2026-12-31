@@ -1,12 +1,12 @@
 // A body in a fight: whom it fights, what it can take, and what a blow does to it.
-import {Array, Equal, Function, Number, Option, Predicate, String} from 'effect'
+import {Array, Equal, Function, Number, Option, Predicate, Schema, String} from 'effect'
 
 import type {Hit} from './act.ts'
 import {Body} from './body.ts'
 import type {Start} from './body.ts'
 import {SENTINEL} from './builds.ts'
 import {Drawn} from './drawn.ts'
-import type {Chronicle} from './events.ts'
+import type {Chronicle, EventName} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Handling} from './handling.ts'
 import {Hook} from './hook.ts'
@@ -43,9 +43,11 @@ class Jab {
 	}
 }
 
+// What else than a flinch a blow makes of a body.
+export const Reaction = Schema.Literals(['broken', 'fall', 'limp', 'stagger'])
 export type Struck = {
 	// What it does to him, if the blow knows.
-	readonly as: Option.Option<string>
+	readonly as: Option.Option<typeof Reaction.Type>
 	readonly dir: Vec
 	readonly height: number
 	readonly power: number
@@ -319,7 +321,7 @@ export class Fighter extends Body {
 		this.chronicle.say('wall', this, {along, at, move: 'body', power})
 	}
 
-	tell(name: string, at: Vec, power: number) {
+	tell(name: EventName, at: Vec, power: number) {
 		this.chronicle.say(name, this, {at, power})
 	}
 
@@ -503,11 +505,12 @@ export class Fighter extends Body {
 
 	// The sign before a blow, as long before it as a thumb needs.
 	warn() {
-		if (String.isEmpty(this.act.def.warn) || this.act.sign || this.dead) return
+		const sign: Motion['warn'] = this.act.def.warn
+		if (String.isEmpty(sign) || this.act.sign || this.dead) return
 		const left = this.act.until(this.act.contact)
 		if (smaller(left, this.act.until(this.act.def.touch)) > this.act.def.tells) return
 		this.act.sign = true
-		const event = this.chronicle.say(this.act.def.warn, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
+		const event = this.chronicle.say(sign, this, {at: this.blade.tip, power: this.act.def.power / 3.2})
 		event.ms = larger(0, left * 1000)
 	}
 
@@ -702,7 +705,7 @@ export class Fighter extends Body {
 
 	private reaction(blow: Struck) {
 		if (this.kind.foe) {
-			const as = Option.getOrElse(blow.as, Function.constant('hurt'))
+			const as = Option.getOrElse(blow.as, Function.constant('hurt' as const))
 			if (as !== 'hurt') this.taken = 0
 			return as
 		}
@@ -710,7 +713,7 @@ export class Fighter extends Body {
 		this.posture += blow.wear
 		this.rest = stagger.calmBorne
 		const gone = this.posture >= stagger.balance || (blow.power >= stagger.throws && this.steel <= 0)
-		const as = Option.getOrElse(blow.as, () => (gone ? 'fall' : 'hurt'))
+		const as = Option.getOrElse(blow.as, () => (gone ? ('fall' as const) : ('hurt' as const)))
 		if (as !== 'hurt') this.posture = 0
 		return as
 	}
@@ -725,7 +728,7 @@ export class Fighter extends Body {
 		const power = this.felled(name, blow)
 		this.start(name, this.dead ? this.deathStart(name, blow, was) : {as: this.motionOf(name, blow)})
 		// A hit already carries the impact. Only distinct reactions need another cue.
-		if (this.dead || String.isNonEmpty(this.act.def.open)) {
+		if (name !== 'hurt' && name !== 'fall') {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2})
 		}
 		const thrust: Handling['hitPush'] = this.feel.hitPush
