@@ -46,7 +46,12 @@ function put(
 // Each picture in its own shape, the newest two columns wide with the next ones beside it, in at least three columns. The rest are dealt from the oldest up and stand from the foot up, so a new one leaves every older one where it is.
 export function masonry(
 	shapes: readonly Option.Option<number>[],
-	wall: {readonly columns: number; readonly gap: number}
+	wall: {
+		readonly columns: number
+		readonly fromTop?: boolean
+		readonly gap: number
+		readonly prior?: readonly Option.Option<MasonryBox>[]
+	}
 ): readonly MasonryBox[] {
 	return Array.match(shapes, {
 		onEmpty: Array.empty,
@@ -69,8 +74,19 @@ export function masonry(
 					})
 			)
 			const beside = Array.getSomes(near)
-			const [feet, up] = Array.mapAccum(Array.reverse(Array.drop(heights, beside.length)), empty, (columns, height) =>
-				put(columns, {gap: wall.gap, height, on: shortest(columns)})
+			const [feet, up] = Array.mapAccum(
+				Array.reverse(Array.drop(heights, beside.length)),
+				empty,
+				(columns, height, index) => {
+					// Keep a surviving tile in its column unless repeated removals have left another over two tiles short.
+					const least = shortest(columns)
+					const kept = pipe(
+						wall.prior?.[Number.decrement(all.length - index)] ?? Option.none<MasonryBox>(),
+						Option.flatMap(box => Array.get(columns, box.column)),
+						Option.filter(column => Option.exists(least, low => column.top - low.top <= 2 / SHAPES.minimum))
+					)
+					return put(columns, {gap: wall.gap, height, on: Option.orElse(kept, () => least)})
+				}
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
 			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
@@ -91,13 +107,22 @@ export function masonry(
 				above: pipe(column.newest, Array.last, Option.match({onNone: Function.constant(0), onSome: Struct.get('top')})),
 				scale: isShort ? 1 : 1 + (end - column.end) / Number.sumAll(Array.map(column.newest, Struct.get('height')))
 			}))
-			const [, rest] = Array.mapAccum(dealt, heads, (filled, box) =>
+			// Removing a tile closes its gap below it, not all the way up to the head.
+			const [, rest] = Array.mapAccum(dealt, heads, (filled, box, index) =>
 				put(filled, {
 					gap: wall.gap,
 					height: pipe(
-						Array.get(shares, box.column),
-						Option.filter(share => box.top >= share.above),
-						Option.match({onNone: () => box.height, onSome: share => box.height * share.scale})
+						wall.prior?.[Number.increment(index + beside.length)] ?? Option.none<MasonryBox>(),
+						Option.filter(old => wall.fromTop === true && old.column === box.column && old.span === 1),
+						Option.match({
+							onNone: () =>
+								pipe(
+									Array.get(shares, box.column),
+									Option.filter(share => box.top >= share.above),
+									Option.match({onNone: () => box.height, onSome: share => box.height * share.scale})
+								),
+							onSome: Struct.get('height')
+						})
 					),
 					on: Array.get(filled, box.column)
 				})

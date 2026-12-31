@@ -2,8 +2,13 @@ import {Effect, Layer} from 'effect'
 
 // A picture is seen once it is whole. One that takes another source keeps what it shows until that is there or failed, which only a look before each frame tells in time: a browser may draw its broken mark first and send `error` after.
 function settle(image: HTMLImageElement) {
-	if (image.complete) image.toggleAttribute('data-drawn', image.naturalWidth > 0)
-	else if (image.isConnected && image.matches('[data-drawn]')) requestAnimationFrame(() => settle(image))
+	if (image.complete) {
+		image.toggleAttribute('data-drawn', image.naturalWidth > 0)
+	} else if (image.isConnected && image.hasAttribute('data-drawn')) {
+		// An off-screen lazy image can wait forever without a load or error event.
+		if (image.loading === 'lazy' && image.naturalWidth === 0) image.removeAttribute('data-drawn')
+		else requestAnimationFrame(() => settle(image))
+	}
 }
 
 function onSettled(event: Event) {
