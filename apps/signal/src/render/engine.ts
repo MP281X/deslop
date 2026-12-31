@@ -2,6 +2,8 @@
 // from that the paint and the ink.
 import {Effect, Fiber, MutableRef, Number, Option} from 'effect'
 
+import {groupOf, layoutOf} from './bindings.ts'
+import type {Resource} from './bindings.ts'
 import {synthesize, uploadLevels} from './brushwork.ts'
 import {bufferOf} from './buffers.ts'
 import {Cast} from './cast.ts'
@@ -85,25 +87,22 @@ export type EngineOptions = {
 
 export type GlassPassInfo = {readonly depthFormat: GPUTextureFormat; readonly format: GPUTextureFormat}
 
-// By number: the picture's own numbers, the grain and how it is read, the still shadows and how they are compared, the
-// tear, the pool's picture and how it is read, and the moving shadows.
+// The picture's own numbers, the grain and how it is read, the still shadows and how they are compared, the tear, how the
+// page and the pool are read, the moving shadows and the pool's picture.
 function layoutsOf(device: GPUDevice) {
-	const BOTH = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
 	return {
-		frame: device.createBindGroupLayout({
-			entries: [
-				{binding: 0, buffer: {}, visibility: BOTH},
-				{binding: 1, texture: {}, visibility: BOTH},
-				{binding: 2, sampler: {}, visibility: BOTH},
-				{binding: 3, texture: {sampleType: 'depth'}, visibility: BOTH},
-				{binding: 5, sampler: {type: 'comparison'}, visibility: BOTH},
-				{binding: 8, buffer: {}, visibility: GPUShaderStage.FRAGMENT},
-				{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-				{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
-				{binding: 16, texture: {sampleType: 'depth'}, visibility: BOTH}
-			]
-		}),
-		shadow: device.createBindGroupLayout({entries: [{binding: 0, buffer: {}, visibility: BOTH}]})
+		frame: layoutOf(device, [
+			'numbers',
+			'picture',
+			'sampler',
+			'depth',
+			'compare',
+			'numbers',
+			'sampler',
+			'depth',
+			'picture'
+		]),
+		shadow: layoutOf(device, ['numbers'])
 	}
 }
 
@@ -139,7 +138,7 @@ export class Engine {
 		this.frame.contacts.byteOffset,
 		this.frame.contacts.length
 	)
-	private readonly shared: readonly GPUBindGroupEntry[]
+	private readonly shared: readonly Resource[]
 	private readonly eyeGroup: GPUBindGroup
 	private readonly poolGroup: GPUBindGroup
 	private readonly sunlight: Sunlight
@@ -165,26 +164,22 @@ export class Engine {
 		this.sunlight = new Sunlight(device)
 		this.tear = new Tear(device)
 		const linear: GPUSamplerDescriptor = {magFilter: 'linear', minFilter: 'linear'}
-		const frame = {binding: 0, resource: {buffer: this.frameBuffer}}
-		this.eyeGroup = device.createBindGroup({entries: [frame], layout: this.shadowLayout})
+		this.eyeGroup = groupOf(device, this.shadowLayout, [this.frameBuffer])
 		this.shared = [
-			frame,
-			{binding: 1, resource: parts.grain.createView()},
-			{
-				binding: 2,
-				resource: device.createSampler({
-					...linear,
-					addressModeU: 'repeat',
-					addressModeV: 'repeat',
-					maxAnisotropy: 4,
-					mipmapFilter: 'linear'
-				})
-			},
-			{binding: 3, resource: this.sunlight.still.createView()},
-			{binding: 5, resource: device.createSampler({...linear, compare: 'less-equal'})},
-			{binding: 8, resource: {buffer: this.tear.buffer}},
-			{binding: 13, resource: device.createSampler(linear)},
-			{binding: 16, resource: this.sunlight.moving.createView()}
+			this.frameBuffer,
+			parts.grain,
+			device.createSampler({
+				...linear,
+				addressModeU: 'repeat',
+				addressModeV: 'repeat',
+				maxAnisotropy: 4,
+				mipmapFilter: 'linear'
+			}),
+			this.sunlight.still,
+			device.createSampler({...linear, compare: 'less-equal'}),
+			this.tear.buffer,
+			device.createSampler(linear),
+			this.sunlight.moving
 		]
 		// The pool cannot show itself while it is drawn: anything stands in for it.
 		this.poolGroup = this.frameGroup(parts.grain)
@@ -192,10 +187,7 @@ export class Engine {
 
 	// What every program of a picture reads, and what the pool shows.
 	frameGroup(pool: GPUTexture) {
-		return this.device.createBindGroup({
-			entries: [...this.shared, {binding: 9, resource: pool.createView()}],
-			layout: this.frameLayout
-		})
+		return groupOf(this.device, this.frameLayout, [...this.shared, pool])
 	}
 
 	// Whether the land for this view was here. Otherwise the last picture stays.
@@ -203,19 +195,19 @@ export class Engine {
 		const time: number = options.time
 		const page = this.page(scenery.paper)
 		const look = this.look(options, page)
-		if (!scenery.step(look.eye[0], look.eye[2], {frame: this.frame, state: options.state, time})) return false
+		if (!scenery.land.step(look.eye[0], look.eye[2], {frame: this.frame, state: options.state, time})) return false
 		const picture = options.picture()
 		const painted = (picture.colour.style ?? 1) > 0
 		const passes = new Passes(this.device, this.meter, this.clock)
 		this.meter.watch.mark(Step.Encode)
-		this.sunlight.aim(this.frame, look.eye, {cove: scenery.cove, hour: hourOf(options.sky)})
+		this.sunlight.aim(this.frame, look.eye, {cove: scenery.land.cove, hour: hourOf(options.sky)})
 		this.tell(options, picture.colour, look, page)
 		this.pose(passes, look)
-		this.tread(scenery.heels, time)
+		this.tread(scenery.environment.contacts, time)
 		this.device.queue.writeBuffer(this.frameBuffer, 0, this.words)
 		scenery.begin(page)
 		this.sunlight.shade(passes, this.eyeGroup, {cast: this.cast, scenery})
-		if (scenery.pool && painted) {
+		if (scenery.land.pool && painted) {
 			drawPool(passes, page, pass => {
 				pass.setBindGroup(0, this.poolGroup)
 				this.cast.mirror(pass)
@@ -346,7 +338,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		...opened,
 		cast: new Cast(device, programs),
 		glass,
-		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, width: 512}, noise),
+		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, held: Held.Atlas, width: 512}, noise),
 		layouts,
 		meter,
 		options

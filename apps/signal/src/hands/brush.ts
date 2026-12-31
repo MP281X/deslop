@@ -1,5 +1,7 @@
-import {Effect, Option} from 'effect'
+import {Array, Effect, Option, pipe} from 'effect'
 
+import {groupOf, layoutOf} from '#render/bindings.ts'
+import {uploadImages} from '#render/brushwork.ts'
 import {bufferOf} from '#render/buffers.ts'
 import type {GlassPassInfo} from '#render/engine.ts'
 import {Held} from '#render/meter.ts'
@@ -33,48 +35,26 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 	readonly step: GPUVertexStepMode
 }) {
 	const drawn = new Shader(options.device, options.name, options.code)
-	const art = Option.map(Option.fromUndefinedOr(options.art), source => {
-		const size = [source.width, source.height]
-		const texture = options.device.createTexture({
-			format: 'rgba8unorm',
-			label: Held.Effect,
-			size,
-			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
-		})
-		options.device.queue.copyExternalImageToTexture({source}, {premultipliedAlpha: true, texture}, size)
-		return texture.createView()
-	})
-
-	const layout = options.device.createBindGroupLayout({
-		entries: [
-			{binding: 0, buffer: {}, visibility: GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT},
-			...(Option.isSome(art)
-				? [
-						{binding: 1, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-						{binding: 2, sampler: {}, visibility: GPUShaderStage.FRAGMENT}
-					]
-				: [])
-		]
-	})
+	const art = pipe(
+		Option.fromUndefinedOr(options.art),
+		Option.map(source => uploadImages(options.device, [source], {held: Held.Effect, premultipliedAlpha: true})),
+		Option.toArray
+	)
+	const layout = layoutOf(
+		options.device,
+		Array.isReadonlyArrayEmpty(art) ? ['numbers'] : ['numbers', 'picture', 'sampler']
+	)
 	const shared = bufferOf(options.device, Held.Effect, GPUBufferUsage.UNIFORM, options.shared * 4)
 	const strip = bufferOf(options.device, Held.Effect, GPUBufferUsage.VERTEX, options.room * 4)
-	const bind = options.device.createBindGroup({
-		entries: [
-			{binding: 0, resource: {buffer: shared}},
-			...(Option.isSome(art)
-				? [
-						{binding: 1, resource: art.value},
-						{binding: 2, resource: options.device.createSampler({magFilter: 'linear', minFilter: 'linear'})}
-					]
-				: [])
-		],
-		layout
-	})
+	const bind = groupOf(options.device, layout, [
+		shared,
+		...Array.flatMap(art, sheet => [sheet, options.device.createSampler({magFilter: 'linear', minFilter: 'linear'})])
+	])
 	const row = packed(options.parts, options.step)
 	const program = yield* makeProgram(
 		{device: options.device, glass: options.glass, shader: drawn},
 		{buffers: [row], fragment: 'ink', onto: options.onto, topology: 'triangle-strip', vertex: 'line'},
-		options.device.createPipelineLayout({bindGroupLayouts: [layout]})
+		[layout]
 	)
 	return {
 		draw(pass, strokes, numbers) {

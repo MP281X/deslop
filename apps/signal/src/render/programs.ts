@@ -2,6 +2,7 @@
 // meshes, stamps and numbers, never a program.
 import {Array, Effect, Fiber, Number, Predicate, Record, Schema} from 'effect'
 
+import {layoutOf} from './bindings.ts'
 import type {Engine, GlassPassInfo} from './engine.ts'
 import type {Shader} from './shader.ts'
 import {buildCulling} from './visibility.ts'
@@ -121,7 +122,7 @@ export type Bench = {readonly device: GPUDevice; readonly glass: GlassPassInfo; 
 export const makeProgram = Effect.fn('Programs.makeProgram')(function* (
 	bench: Bench,
 	program: ProgramOptions,
-	layout: GPUPipelineLayout
+	bindGroupLayouts: GPUBindGroupLayout[]
 ) {
 	yield* Effect.annotateCurrentSpan('program', program.vertex)
 	const onto = ONTO[program.onto]
@@ -137,7 +138,7 @@ export const makeProgram = Effect.fn('Programs.makeProgram')(function* (
 				format: program.onto === 'shade' ? 'depth16unorm' : bench.glass.depthFormat
 			},
 			label: program.vertex,
-			layout,
+			layout: bench.device.createPipelineLayout({bindGroupLayouts}),
 			primitive: {cullMode: program.cullMode ?? 'none', topology: program.topology ?? 'triangle-list'},
 			vertex: {
 				...bench.shader.stage(program.vertex),
@@ -179,22 +180,12 @@ const PROGRAMS = {
 export const buildPrograms = Effect.fn('World.buildPrograms')(function* (engine: Engine, shader: Shader) {
 	const device: GPUDevice = engine.device
 	// The authored ground, the air around him, the plates of strokes and how they are read, and the clouds.
-	const plates = device.createBindGroupLayout({
-		entries: [
-			{binding: 0, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 1, buffer: {}, visibility: GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT},
-			{binding: 2, texture: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 3, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 4, texture: {}, visibility: GPUShaderStage.FRAGMENT}
-		]
-	})
-	const plots = device.createBindGroupLayout({
-		entries: [{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX}]
-	})
-	const scene = device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, plates]})
-	const sun = device.createPipelineLayout({bindGroupLayouts: [engine.shadowLayout, plates]})
+	const plates = layoutOf(device, ['picture', 'numbers', 'picture', 'sampler', 'picture'])
+	const plots = layoutOf(device, ['rows'])
+	const scene = [engine.frameLayout, plates]
 	// A blade finds its root in the tile it grows on.
-	const meadow = device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, plates, plots]})
+	const meadow = [...scene, plots]
+	const sun = [engine.shadowLayout, plates]
 	const bench = {device, glass: engine.glass, shader}
 	const land = Record.map(PROGRAMS, (program: ProgramOptions, name) => {
 		if (name === 'blade') return makeProgram(bench, program, meadow)

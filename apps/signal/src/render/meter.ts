@@ -41,25 +41,28 @@ const COUNTS = Array.map(Record.keys(Count), name => String.toLowerCase(String.r
 const RARE: readonly number[] = [Count.TilesEvicted, Count.TilesGenerated]
 const NOTHING = new Float64Array(COUNTS.length)
 
-export type Texels = {
-	readonly format: GPUTextureFormat
-	readonly height: number
-	readonly mipLevelCount: number
-	readonly sampleCount: number
-	readonly width: number
+type Texels = {readonly format: GPUTextureFormat; readonly height: number; readonly width: number}
+
+// Texels in one row of a block of its format.
+export function blockOf(format: GPUTextureFormat) {
+	return String.startsWith(format, 'astc') ? 4 : 1
 }
 
-export function textureBytes(texture: Texels) {
-	const block = String.startsWith(texture.format, 'astc') ? 4 : 1
-	function side(size: number, level: number) {
+// How wide and high a smaller level is: whole blocks.
+export function levelOf(texture: Texels, level: number) {
+	const block = blockOf(texture.format)
+	function side(size: number) {
 		return Math.ceil(larger(1, Math.floor(size / 2 ** level)) / block) * block
 	}
+	return Tuple.make(side(texture.width), side(texture.height))
+}
+
+export function textureBytes(texture: Texels & {readonly mipLevelCount: number; readonly sampleCount: number}) {
 	return Number.sumAll(
-		Array.makeBy(
-			texture.mipLevelCount,
-			level =>
-				side(texture.width, level) * side(texture.height, level) * texture.sampleCount * (TEXEL[texture.format] ?? 4)
-		)
+		Array.makeBy(texture.mipLevelCount, level => {
+			const [width, height] = levelOf(texture, level)
+			return width * height * texture.sampleCount * (TEXEL[texture.format] ?? 4)
+		})
 	)
 }
 
