@@ -1,26 +1,59 @@
-import {Array, Effect, Filter, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, Filter, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {NotesError} from './contract.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
-const TRACKING_PARAMETERS = [
-	'fbclid',
-	'gclid',
-	'igsh',
-	'igshid',
-	'mc_cid',
-	'mc_eid',
-	'utm_campaign',
-	'utm_content',
-	'utm_id',
-	'utm_medium',
-	'utm_source',
-	'utm_term'
+// What says where a visitor came from, under any site. It never chooses what a page shows.
+const TRACKING =
+	/^(?:utm_\w+|_ga|_gl|_hsenc|_hsmi|dclid|fbclid|gad_source|gbraid|gclid|gclsrc|igshid|igsh|li_fat_id|mc_cid|mc_eid|mkt_tok|msclkid|ref_src|ref_url|srsltid|ttclid|twclid|wbraid|yclid)$/iu
+
+// Who shared it and how, which means something else under another site.
+const SHARE_CODES = {
+	'facebook.com': ['extid', 'mibextid', 'rdid', 'sfnsn', 'share_url'],
+	'linkedin.com': ['lipi', 'rcm', 'trackingId', 'trk'],
+	'medium.com': ['source'],
+	'open.spotify.com': ['pi', 'si'],
+	'reddit.com': ['ref', 'ref_source', 'rdt', 'share_id'],
+	'soundcloud.com': ['si'],
+	'substack.com': ['isFreemail', 'r', 'showWelcomeOnShare', 'triedRedirect'],
+	'threads.com': ['slof', 'xmt'],
+	'threads.net': ['slof', 'xmt'],
+	'youtube.com': ['feature', 'pp', 'si']
+}
+
+// A parameter by which a site checks that nobody changed the link, or lets its holder in.
+const SIGNATURE = /(?:^|[-_])(?:credential|expires|hmac|policy|sig|sign|signature|token)$/iu
+
+// Hosts whose every link leads to another one.
+const SHORT_HOSTS = [
+	'a.co',
+	'amzn.eu',
+	'amzn.to',
+	'bit.ly',
+	'buff.ly',
+	'fb.watch',
+	'goo.gl',
+	'lnkd.in',
+	'maps.app.goo.gl',
+	'on.soundcloud.com',
+	'ow.ly',
+	'pin.it',
+	'redd.it',
+	'spotify.link',
+	't.co',
+	'tinyurl.com',
+	'vm.tiktok.com',
+	'vt.tiktok.com'
 ]
 
-// A post's address, under its author's handle or without one.
-const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
+// The addresses that name a post by its id, whatever else they say, such as its author's handle.
+const POSTS = {
+	'instagram.com': /^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/(?<id>[\w-]+)\/?$/u,
+	'reddit.com': /^\/(?:(?:r|u|user)\/[\w-]+\/)?comments\/(?<id>\w+)(?:\/[^/]*)?\/?$/u,
+	'tiktok.com': /^\/(?:@[^/]*\/(?:photo|video)|v)\/(?<id>\d+)(?:\.html)?(?:\/|$)/u,
+	'x.com': /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
+}
 
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 // The address of one photo or video of an X post, naming the post. X names it among the post's links, though the post shows the photo or video itself.
@@ -71,6 +104,14 @@ export function captureTarget(text: string) {
 	)
 }
 
+// A text that is one link, as it was written, or as a browser spells it where it holds a space or a quote.
+export function linkOf(text: string) {
+	const trimmed = String.trim(text)
+	return Option.flatMap(Option.liftThrowable((link: string) => new URL(link).href)(trimmed), href =>
+		Array.findFirst([trimmed, href], link => captureTarget(link) === link)
+	)
+}
+
 // youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
 function videoOf(url: URL) {
 	if (url.hostname === 'youtu.be') return pipe(url.pathname, String.split('/'), Array.findFirst(String.isNonEmpty))
@@ -79,11 +120,67 @@ function videoOf(url: URL) {
 	return pipe(url.pathname, String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u), Option.flatMap(Array.get(1)))
 }
 
-function isPost(url: URL) {
+// A site by one name, on its www or mobile host too, such as `en.m.wikipedia.org`.
+function bareHost(hostname: string) {
+	const labels = String.split(hostname, '.')
+	return pipe(
+		labels,
+		Array.filter((label, at) => at >= labels.length - 2 || !Array.contains(['m', 'mobile', 'www'], label)),
+		Array.join('.')
+	)
+}
+
+// Whether a link only stands for another, such as the one TikTok makes anew for each share.
+export function isShortLink(url: URL) {
+	const host = bareHost(url.hostname)
 	return (
-		url.hostname === 't.co' ||
-		(url.hostname === 'x.com' && Option.isSome(String.match(url.pathname, X_POST))) ||
-		(sourceOf(url.href) === 'TikTok' && Option.isSome(String.match(url.pathname, /\/(?:video|photo)\//u)))
+		Array.contains(SHORT_HOSTS, host) ||
+		(host === 'tiktok.com' && String.startsWith(url.pathname, '/t/')) ||
+		(host === 'reddit.com' && Option.isSome(String.match(url.pathname, /^\/(?:r|u|user)\/[\w-]+\/s\//u)))
+	)
+}
+
+function postOf(url: URL) {
+	const host = bareHost(url.hostname)
+	return pipe(
+		Record.get<string, RegExp>(POSTS, host),
+		Option.flatMap(path => String.match(url.pathname, path)),
+		Option.map(found => `post:${host}:${found.groups?.['id']}`)
+	)
+}
+
+function parametersOf(url: URL) {
+	return String.split(String.slice(url.search, 1), '&')
+}
+
+function nameOf(parameter: string) {
+	return Array.headNonEmpty(String.split(parameter, '='))
+}
+
+// A signed link opens only as it was signed.
+function isSigned(url: URL) {
+	return Array.some(parametersOf(url), parameter => SIGNATURE.test(nameOf(parameter)))
+}
+
+// What of a link's query chooses the page it shows.
+function searchOf(url: URL) {
+	if (isSigned(url)) return url.search
+	// Here the query only says how it was shared; elsewhere it can choose what the page shows, such as a search.
+	if (Option.isSome(postOf(url)) || (isShortLink(url) && sourceOf(url.href) !== 'Website')) return ''
+	const host = bareHost(url.hostname)
+	const codes = pipe(
+		Record.toEntries(SHARE_CODES),
+		Array.filter(site => host === site[0] || String.endsWith(host, `.${site[0]}`)),
+		Array.flatMap(site => site[1])
+	)
+	// Keep what stays byte-for-byte, including spaces, repeated keys and their order.
+	return pipe(
+		parametersOf(url),
+		Array.filter(parameter => {
+			const name = nameOf(parameter)
+			return !TRACKING.test(name) && !Array.contains(codes, name)
+		}),
+		Array.join('&')
 	)
 }
 
@@ -92,25 +189,14 @@ export function captureUrl(text: string) {
 		Option.fromUndefinedOr(captureTarget(text)),
 		Option.flatMap(
 			Option.liftThrowable(link => {
-				const url = new URL(String.replace(link, /\.$/u, ''))
+				// A dot after a path closed a sentence, while one in a query is part of it.
+				const url = new URL(String.replace(link, /^(?<path>[^?#]*)\.$/u, '$<path>'))
 				const video = Option.getOrUndefined(
 					Option.filter(videoOf(url), id => Option.isSome(String.match(id, /^[\w-]+$/u)))
 				)
 				if (Predicate.isNotUndefined(video)) return `https://www.youtube.com/watch?v=${video}`
 				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
-				// A post's query only says how it was shared; elsewhere a query can choose what the page shows, such as a search.
-				if (isPost(url)) {
-					url.search = ''
-				} else {
-					// Keep signed query strings byte-for-byte, including spaces, repeated keys and their order.
-					const tracking = url.hostname === 'open.spotify.com' ? [...TRACKING_PARAMETERS, 'si'] : TRACKING_PARAMETERS
-					url.search = pipe(
-						String.slice(url.search, 1),
-						String.split('&'),
-						Array.filter(part => !Array.contains(tracking, Array.headNonEmpty(String.split(part, '=')))),
-						Array.join('&')
-					)
-				}
+				url.search = searchOf(url)
 				// An anchor is a place in the same page, while a route such as `#/inbox` or `#!/inbox` is another page.
 				if (Option.isNone(String.match(url.hash, /^#!?\//u))) url.hash = ''
 				return url.href
@@ -120,16 +206,21 @@ export function captureUrl(text: string) {
 	)
 }
 
-// What makes two captures one note: a post by its id under any handle, a link by its canonical form, words as written apart from line endings and surrounding space, and a photo by its exact bytes.
+// What makes two captures one note: a post by its id under any handle, a link by its canonical form on any of its site's hosts, words as written apart from line endings and surrounding space, and a photo by its exact bytes. The notes saved already are filed under these keys, so changing one takes a migration.
 export function captureKey(text: string) {
-	const url = captureUrl(text)
-	if (Predicate.isUndefined(url)) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
-	const found = new URL(url)
-	return pipe(
-		String.match(found.pathname, X_POST),
-		Option.filter(() => found.hostname === 'x.com'),
-		Option.match({onNone: () => `link:${url}`, onSome: post => `post:x:${post[1]}`})
-	)
+	const link = captureUrl(text)
+	if (Predicate.isUndefined(link)) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
+	const url = new URL(link)
+	return Option.getOrElse(postOf(url), () => {
+		const port = String.isEmpty(url.port) ? '' : `:${url.port}`
+		const path = isSigned(url) ? url.pathname : String.replace(url.pathname, /\/$/u, '')
+		return `link:${bareHost(url.hostname)}${port}${path}${url.search}${url.hash}`
+	})
+}
+
+// The key of what a short link led to. TikTok answers for a post that is gone with a page of its own, the same for all of them.
+export function targetKey(link: string) {
+	return Option.liftPredicate(captureKey(link), key => sourceOf(link) !== 'TikTok' || String.startsWith(key, 'post:'))
 }
 
 export function imageKey(sha256: string) {

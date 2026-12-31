@@ -1,4 +1,4 @@
-import {NodeServices} from '@effect/platform-node'
+import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
@@ -36,6 +36,7 @@ import {Media} from '#media/server.ts'
 import {webUrl} from '#notes/content.ts'
 import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
 import {documentOf, writtenOf} from '#notes/document.ts'
+import {notesToolHandlers, notesTools} from '#notes/mcp.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
@@ -70,18 +71,23 @@ const start = Effect.fnUntraced(function* (
 		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => Linked[]
 		readonly frames?: Media['Service']['frames']
 		readonly opening?: string
+		// Where a short link leads.
+		readonly resolve?: Sources['Service']['resolve']
 		readonly transcriptFailure?: MediaError
 		readonly view?: Media['Service']['view']
 	} = {}
 ) {
 	const reads = yield* Ref.make(Array.empty<string>())
 	const images = yield* Ref.make(0)
+	const inspected = yield* Ref.make(Array.empty<string>())
+	const heard = yield* Ref.make(0)
 	const budgets = yield* Ref.make(Array.empty<number>())
 	// What happens to the notes while the next one is organized.
 	const meanwhile = yield* Ref.make<Effect.Effect<unknown, NotesError>>(Effect.void)
 	const offered = yield* Ref.make(Array.empty<readonly Linked[]>())
 	const context = yield* Layer.build(
 		layerOrganizing.pipe(
+			Layer.provideMerge(Layer.provide(notesToolHandlers, NodeCrypto.layer)),
 			Layer.provideMerge(Layer.mergeAll(Listing.layer, NoteReader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
@@ -109,7 +115,7 @@ const start = Effect.fnUntraced(function* (
 						yield* Ref.update(images, Number.increment)
 						return Image.make({bytes: new Uint8Array([7]), type: 'image/png'})
 					}),
-					resolve: webUrl
+					resolve: options.resolve ?? webUrl
 				}),
 				Layer.mock(Organizer, {
 					choose: Effect.fnUntraced(function* (...[input]: Parameters<Organizer['Service']['choose']>) {
@@ -133,24 +139,52 @@ const start = Effect.fnUntraced(function* (
 				}),
 				Layer.mock(Media, {
 					frames: options.frames ?? (() => Effect.succeed([])),
-					inspect: link => Effect.succeed({media: VIDEO_PAGE, opened: {file: 'page.json', link, proxy: Option.none()}}),
+					inspect: Effect.fnUntraced(function* (link: string) {
+						yield* Ref.update(inspected, Array.append(link))
+						return {media: VIDEO_PAGE, opened: {file: 'page.json', link, proxy: Option.none()}}
+					}),
 					view: options.view ?? (image => Effect.succeed(new Uint8Array(image.bytes)))
 				}),
 				Layer.mock(Transcripts, {
-					read: () =>
-						Predicate.isNotUndefined(options.transcriptFailure)
-							? Effect.fail(options.transcriptFailure)
-							: Effect.succeed({info: 'Video info', transcript: Option.some('[00:00] Spoken words.\n')})
+					read: Effect.fnUntraced(function* () {
+						yield* Ref.update(heard, Number.increment)
+						if (Predicate.isNotUndefined(options.transcriptFailure)) return yield* options.transcriptFailure
+						return {info: 'Video info', transcript: Option.some('[00:00] Spoken words.\n')}
+					})
 				})
 			])
 		)
 	)
 	const notes = Context.get(context, Notes)
 	const sql = Context.get(context, SqliteClient.SqliteClient)
+	const all = Effect.map(sql`SELECT id FROM notes`.values, rows =>
+		Schema.decodeUnknownSync(Schema.Array(NoteId))(Array.flatten(rows))
+	)
 	return {
+		all,
+		// The one note there is, once no other waits to join it.
+		alone: sql.reactive(['notes'], all).pipe(
+			Stream.filter(ids => ids.length === 1),
+			Stream.runHead,
+			Effect.flatMap(Effect.fromOption)
+		),
 		budgets,
+		// What a tool answers an agent, and the words it is shown.
+		call: Effect.fnUntraced(
+			function* (url: string, input: {offset?: number; picture?: number; textOnly?: boolean} = {}) {
+				const answers = yield* (yield* notesTools).handle('read_url', {url, ...input})
+				const last = yield* Effect.flatMap(Stream.runLast(answers), Effect.fromOption)
+				return yield* Schema.decodeUnknownEffect(
+					Schema.Struct({id: Schema.OptionFromOptionalKey(NoteId), markdown: Schema.String})
+				)(last.encodedResult)
+			},
+
+			Effect.provideContext(context)
+		),
 		exhausted: Effect.provideContext(exhaustedNotes, context),
+		heard,
 		images,
+		inspected,
 		listing: Context.get(context, Listing),
 		meanwhile,
 		notes,
@@ -297,6 +331,57 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('90 seconds')
 			const document = Option.getOrElse((yield* server.settled()).document, Function.constant(''))
 			assert.include(document, '![Still at 00:00](picture:')
+		})
+	)
+
+	test.effect(
+		'saves a link an agent reads as one note from one opening of it, and no later piece brings back a deleted one',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				choose: () => [],
+				frames: () => Effect.succeed([Still.make({bytes: new Uint8Array([7]), seconds: Duration.zero})]),
+				// Its size is read from its header.
+				view: () => Effect.succeed(new Uint8Array(32))
+			})
+			const first = yield* server.call(VIDEO)
+			const id = Option.getOrThrow(first.id)
+			const saved = yield* server.settled(0, id)
+			assert.deepStrictEqual([saved.status, saved.openUrl], ['ready', Option.some(VIDEO)])
+			// The video was opened, heard and read once for both.
+			assert.deepStrictEqual(
+				[yield* Ref.get(server.inspected), yield* Ref.get(server.heard), yield* Ref.get(server.reads)],
+				[[VIDEO], 1, [VIDEO]]
+			)
+			const later = [{offset: 5}, {picture: 0}] as const
+			for (const piece of later) assert.deepStrictEqual((yield* server.call(VIDEO, piece)).id, first.id)
+			assert.deepStrictEqual((yield* server.call(`${VIDEO}&t=9`, {textOnly: true})).id, first.id)
+			assert.strictEqual((yield* server.all).length, 1)
+			yield* server.notes.remove(id)
+			for (const piece of later) assert.deepStrictEqual((yield* server.call(VIDEO, piece)).id, Option.none())
+			assert.strictEqual((yield* server.all).length, 0)
+		})
+	)
+
+	test.effect(
+		'keeps one note of a post an agent and a share brought by two short links, and a failed one of a link nobody can read',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				choose: () => [],
+				resolve: link =>
+					webUrl(String.includes(link, 'vm.tiktok.com') ? 'https://www.tiktok.com/@lena/video/7311' : link)
+			})
+			yield* server.notes.capture(Capture.make({id: FIRST, text: 'https://vm.tiktok.com/ZNaaa/'}))
+			yield* server.settled()
+			yield* server.call('https://vm.tiktok.com/ZNbbb/')
+			assert.deepStrictEqual(yield* server.alone, [FIRST])
+			assert.deepStrictEqual((yield* server.call('https://vm.tiktok.com/ZNbbb/')).id, Option.some(FIRST))
+			// Words around a link are refused, not kept as a note.
+			yield* Effect.flip(server.call('read https://example.com/article'))
+			assert.strictEqual((yield* server.all).length, 1)
+			const broken = yield* start(yield* Ref.make(2), yield* Ref.make('interface'))
+			yield* Effect.flip(broken.call(POST))
+			const [id] = yield* broken.all
+			assert.strictEqual((yield* broken.settled(0, id ?? FIRST)).status, 'failed')
 		})
 	)
 
