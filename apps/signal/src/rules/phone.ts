@@ -10,7 +10,7 @@ import {EnemyPlan} from './game.ts'
 import type {Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
 import {enemyAt, signOf} from './kinds.ts'
-import {clamp, forRange, larger, smaller, u32} from './math.ts'
+import {clamp, f64, forRange, larger, smaller} from './math.ts'
 import {Playback} from './playback.ts'
 import {DrawnSteps, Puppet, lifeOf} from './puppet.ts'
 import {Ring} from './ring.ts'
@@ -675,7 +675,7 @@ export class Phone {
 	}
 
 	private isSigned(slot: number, move: number) {
-		return String.isNonEmpty(signOf(enemyAt(u32(this.live.m.kinds, slot)), move))
+		return String.isNonEmpty(signOf(enemyAt(f64(this.live.m.kinds, slot)), move))
 	}
 
 	// An enemy's blow is shown as announced, and none that was not.

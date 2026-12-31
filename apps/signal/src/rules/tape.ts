@@ -47,15 +47,9 @@ export class Tape {
 		const into: Record<string, boolean | number | Kept> = one
 		for (const name of names) {
 			const value = one[name]
-			if (Predicate.isNumber(value)) {
-				const next = this.num(value)
-				if (this.loads) into[name] = next
-			} else if (Predicate.isBoolean(value)) {
-				const next = this.num(value ? 1 : 0) === 1
-				if (this.loads) into[name] = next
-			} else {
-				value.keep(this)
-			}
+			if (Predicate.isNumber(value)) into[name] = this.num(value)
+			else if (Predicate.isBoolean(value)) into[name] = this.flag({on: value})
+			else value.keep(this)
 		}
 	}
 }

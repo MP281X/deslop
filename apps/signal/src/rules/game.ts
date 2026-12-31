@@ -11,7 +11,7 @@ import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, Many} from './many.ts'
-import {clamp, forRange, isFiniteNumber, larger, smaller, u32} from './math.ts'
+import {clamp, f64, forRange, isFiniteNumber, larger, smaller} from './math.ts'
 import {Manner} from './mind.ts'
 import {SETTLEMENTS} from './settlements.ts'
 import {Way} from './solid.ts'
@@ -244,7 +244,7 @@ export class Game {
 	}
 
 	private replaceable(slot: number) {
-		return this.m.grounds[slot] !== DEV && enemyAt(u32(this.m.kinds, slot)).role !== 'boss'
+		return this.m.grounds[slot] !== DEV && enemyAt(f64(this.m.kinds, slot)).role !== 'boss'
 	}
 	get canSpawn() {
 		return Array.some(POSTS, slot => this.m.on[slot] !== 1 || this.replaceable(slot))
@@ -739,15 +739,17 @@ export class Game {
 	}
 
 	private hear(event: SimEvent) {
-		const plan = this.plan[event.source - FRIENDS]
-		if (event.n === 'plan') {
-			plan?.set({move: moveOf(event.m), rate: event.rate, start: event.start, target: event.target})
-		} else if (event.n === 'unplan') {
-			plan?.drop()
-		}
+		this.announce(event)
 		if (event.n === 'hit' || (event.n === 'block' && event.harm > 0)) this.friends[event.target]?.hinder()
 		if (Array.contains(SWINGS, event.n)) this.friends[event.source]?.hinder()
 		this.tell(event)
+	}
+
+	private announce(event: SimEvent) {
+		const plan = this.plan[event.source - FRIENDS]
+		if (event.n === 'unplan') plan?.drop()
+		if (event.n !== 'plan') return
+		plan?.set({move: moveOf(event.m), rate: event.rate, start: event.start, target: event.target})
 	}
 
 	private tell(event: SimEvent) {
@@ -844,7 +846,7 @@ export class Game {
 	private bringBack(slot: number, foe: ActorView) {
 		const fight = this.m.ground(slot)
 		// A wipe does not bring back the boss or shrine guardian they had beaten.
-		if (foe.dead && (enemyAt(u32(this.m.kinds, slot)).role === 'boss' || this.cleared(this.m.grounds[slot] ?? DEV))) {
+		if (foe.dead && (enemyAt(f64(this.m.kinds, slot)).role === 'boss' || this.cleared(this.m.grounds[slot] ?? DEV))) {
 			return
 		}
 		const spot: SpawnPoint = fight?.at ?? foe

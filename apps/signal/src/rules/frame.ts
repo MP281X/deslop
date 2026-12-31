@@ -57,37 +57,8 @@ const KINDS = [
 ] as const
 // These carry a clock of their own, independent of when the message arrives.
 const TIMED = ['beckon', 'white', 'red', 'sheet'] as const
-// Those whose blow opens the ink or leaves a trace: told with their height and their way.
-const STRIKES = [
-	'stagger',
-	'crit',
-	'critend',
-	'hit',
-	'block',
-	'parry',
-	'die',
-	'dash',
-	'dashend',
-	'wall',
-	'jump',
-	'land',
-	'slam',
-	'fallcut',
-	'cut',
-	'heavy',
-	'broken',
-	'step',
-	'scrape',
-	'limp',
-	'hook',
-	'bite',
-	'letgo',
-	'charge',
-	'grasp',
-	'through',
-	'flop',
-	'crack'
-] as const
+// All others open the ink or leave a trace where they are: told with their height and their way.
+const PLAIN = ['dodge', 'plan', 'raise', 'turn', 'unplan']
 
 export const FRAME = 2
 
@@ -125,8 +96,9 @@ export function isTold(event: SimEvent) {
 function timed(kind: string) {
 	return Array.some(TIMED, item => item === kind)
 }
+
 function strikes(kind: string) {
-	return timed(kind) || Array.some(STRIKES, strike => strike === kind)
+	return !Array.contains(PLAIN, kind)
 }
 
 // How somebody was when the server last said so. The record is reused.
