@@ -63,7 +63,7 @@ class Fade {
 class Channel {
 	readonly now: Vec
 	readonly speed = new Vec()
-	readonly fade: Fade
+	private readonly fade: Fade
 	readonly trace = new Trace()
 	private readonly was = new Vec()
 	private readonly wish: Vec

@@ -166,14 +166,14 @@ function trackOf(keys: Keyed, read: (key: Key) => Vec) {
 // Smooth through all keys, each part of the body a little before or after the others.
 export class Keys {
 	readonly poses: Keyed
-	readonly blade: Track
-	readonly chest: Track
+	private readonly blade: Track
+	private readonly chest: Track
 	private readonly even: boolean
-	readonly grip: Track
-	readonly hips: Track
-	readonly look: Track
-	readonly palm: Track
-	readonly place: Track
+	private readonly grip: Track
+	private readonly hips: Track
+	private readonly look: Track
+	private readonly palm: Track
+	private readonly place: Track
 
 	constructor(shapes: KeyShapes, options: {readonly even: boolean}) {
 		const [first, ...later] = shapes

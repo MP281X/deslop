@@ -68,18 +68,8 @@ export function currentRules(page: Float64Array) {
 }
 
 type Spot = {readonly x: number; readonly y: number; readonly z: number}
-// Where to look for a place round a point, and what it has to be.
-type PlaceOptions = {
-	readonly accepts?: (spot: SpawnPoint) => boolean
-	readonly bearing?: number
-	readonly max: number
-	readonly min: number
-	readonly mountain?: boolean
-	readonly peaceful?: boolean
-	readonly safe?: boolean
-}
 type Room = {readonly gap: number; readonly players: number; readonly walls: number}
-type Try = readonly [at: SpawnPoint, reach: PlaceOptions]
+type Try = readonly [at: SpawnPoint, reach: Parameters<Game['place']>[2]]
 
 function far(a: Spot, b: Spot) {
 	return exactHypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -315,8 +305,20 @@ export class Game {
 		return !(exactHypot(x, z) <= limit * 0.6)
 	}
 
-	// The first free place on ever wider rings round a point.
-	place(at: SpawnPoint, slot: number, reach: PlaceOptions) {
+	// The first free place on ever wider rings round a point, and what it has to be.
+	place(
+		at: SpawnPoint,
+		slot: number,
+		reach: {
+			readonly accepts?: (spot: SpawnPoint) => boolean
+			readonly bearing?: number
+			readonly max: number
+			readonly min: number
+			readonly mountain?: boolean
+			readonly peaceful?: boolean
+			readonly safe?: boolean
+		}
+	) {
 		return Array.findFirst(Array.range(0, 639), nth => {
 			const radius = reach.min + ((reach.max - reach.min) * Math.floor(nth / 32)) / 19
 			// Try beside the first player before placing a newcomer in front of their lens.

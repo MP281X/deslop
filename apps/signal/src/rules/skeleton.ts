@@ -160,7 +160,7 @@ export class Arm {
 	private readonly line = new Vec()
 	private readonly lower = new Vec()
 	private readonly near = new Nearest()
-	readonly palm = new Quat()
+	private readonly palm = new Quat()
 	private readonly probe: Hinge
 	private readonly probed = new Vec()
 	private readonly probedMiddle = new Vec()
@@ -466,7 +466,7 @@ export class Leg {
 	private readonly bend = new Quat()
 	readonly build: Build
 	private readonly cross = new Vec()
-	readonly knee: Hinge
+	private readonly knee: Hinge
 	private readonly line = new Vec()
 	private readonly second = new Vec()
 	private readonly wish = new Vec()
@@ -552,8 +552,7 @@ export class Leg {
 	}
 
 	keep(tape: Tape) {
-		for (const bone of [this.thigh, this.shin, this.foot, this.toe]) bone.keep(tape)
-		tape.keep(this, 'knee')
+		for (const part of [this.thigh, this.shin, this.foot, this.toe, this.knee]) part.keep(tape)
 	}
 }
 
