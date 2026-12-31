@@ -1,6 +1,6 @@
 // What the sun does not reach, in two maps: one of all that stands still, drawn again only when it must be, and one of
 // the fighters for each picture.
-import type {CastRenderer} from './cast.ts'
+import type {Cast} from './cast.ts'
 import {projectSun} from './frame.ts'
 import type {Frame} from './frame.ts'
 import type {hourOf} from './hour.ts'
@@ -72,7 +72,7 @@ export class Sunlight {
 		})
 	}
 
-	shade(passes: Passes, group: GPUBindGroup, parts: {readonly cast: CastRenderer; readonly scenery: Scenery}) {
+	shade(passes: Passes, group: GPUBindGroup, parts: {readonly cast: Cast; readonly scenery: Scenery}) {
 		if (this.turned) {
 			parts.scenery.light(passes)
 			passes.render('staticShadow', onto(this.still), pass => {

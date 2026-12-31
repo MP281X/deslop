@@ -300,9 +300,10 @@ export class Pictures {
 		const standing = moment.standing
 		const seconds = Number.min(this.unseen.seconds, 0.1)
 		const environment = this.on.lagoon.environment
-		environment.step(moment.now / 1000, moment.focus, standing, told.events, {
+		environment.step(moment.focus, standing, told.events, {
 			calm: this.on.calm.matches,
 			resumed: this.unseen.away,
+			time: moment.now / 1000,
 			wind: moment.focus.sky.wind
 		})
 		this.unseen = {away: false, events: [], seconds: 0}

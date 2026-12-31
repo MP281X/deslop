@@ -3,7 +3,7 @@
 import {Array, Effect} from 'effect'
 
 import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
-import type {CastRenderer} from './cast.ts'
+import type {Cast} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
 import {Cove} from './cove.ts'
 import type {Engine, Journey} from './engine.ts'
@@ -132,7 +132,7 @@ export class Scenery {
 
 	// The record of the picture. Whoever fights is drawn first: a body hides much and costs little to lay down, and nothing
 	// behind it is then painted. The first half finds out what the second can leave out.
-	draw(passes: Passes, page: Page, cast: CastRenderer) {
+	draw(passes: Passes, page: Page, cast: Cast) {
 		const programs = this.programs
 		const props = this.land.props
 		props.cull(passes)

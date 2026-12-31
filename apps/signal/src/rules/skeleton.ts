@@ -752,24 +752,26 @@ export class Rig {
 
 	// Pulls the grip to where both arms can hold it, softly near the end of the reach.
 	reach(place: Vec, blade: Vec) {
+		const far = (this.build.arm + this.build.fore) * 0.965 + this.build.hand * 0.72
+		const near = (this.build.arm + this.build.fore) * 0.42
 		this.root()
 		for (const share of REACHES) {
 			this.take(place, blade)
-			const strain = this.pullIn(place, share)
+			const strain = this.pullIn(place, share, near, far)
 			if (strain === 0) return
 			if (strain < 1e-4) break
 		}
 		this.take(place, blade)
 	}
 
-	private pullIn(place: Vec, share: number) {
-		const far = (this.build.arm + this.build.fore) * 0.965 + this.build.hand * 0.72
-		const near = (this.build.arm + this.build.fore) * 0.42
-		return Array.reduce(this.holders, 0, (most, arm) => {
+	private pullIn(place: Vec, share: number, near: number, far: number) {
+		const moved = {most: 0}
+		for (const arm of this.holders) {
 			const strain = arm.strain(near, far)
 			if (strain !== 0) arm.pull(place, strain, share)
-			return larger(most, Math.abs(strain))
-		})
+			moved.most = larger(moved.most, Math.abs(strain))
+		}
+		return moved.most
 	}
 
 	hold(place: Vec, turn: Quat, dt: number) {

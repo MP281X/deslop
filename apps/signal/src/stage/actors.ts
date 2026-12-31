@@ -8,7 +8,7 @@ import type {Pose} from '#figure/pose.ts'
 import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
-import type {CastRenderer} from '#render/cast.ts'
+import type {Cast} from '#render/cast.ts'
 import type {Environment} from '#render/environment.ts'
 import type {Body} from '#rules/body.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -56,7 +56,7 @@ function across(eye: Spot, hero: Spot, actor: Standing) {
 }
 
 export class Actors {
-	private readonly cast: CastRenderer
+	private readonly cast: Cast
 	private readonly dressed = MutableHashMap.empty<number, Dressed>()
 	private readonly shift = new Vec()
 	private readonly stale: number[] = []
@@ -66,7 +66,7 @@ export class Actors {
 	private readonly paving: Paving
 	private litSq = Infinity
 
-	constructor(cast: CastRenderer) {
+	constructor(cast: Cast) {
 		this.cast = cast
 		this.paving = new Paving(cast)
 	}
