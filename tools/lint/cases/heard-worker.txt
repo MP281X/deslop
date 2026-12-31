@@ -1,0 +1,38 @@
+// file: apps/notes/src/notes/web.ts
+class Bank{
+worker = new Worker(new URL('worker.ts',import.meta.url),{type:'module'}) // reported
+constructor(){this.worker.addEventListener('message',hear)}
+}
+// file: apps/notes/src/notes/web.ts
+const worker = new Worker(new URL('worker.ts',import.meta.url),{type:'module'}) // reported
+// file: apps/notes/src/notes/web.ts
+function open(){
+const worker = new Worker(new URL('worker.ts',import.meta.url),{type:'module'}) // reported
+worker.addEventListener('error',fail)
+return worker
+}
+// file: apps/notes/src/notes/web.ts
+function both(){
+const open = () => new Worker(new URL('worker.ts',import.meta.url),{type:'module'}) // reported
+open().addEventListener('error',fail)
+open().addEventListener('messageerror',fail)
+}
+// file: apps/notes/src/notes/web.ts
+function open(){
+const worker = new Worker(new URL('worker.ts',import.meta.url),{type:'module'})
+worker.addEventListener('error',fail)
+worker.addEventListener('messageerror',fail)
+return worker
+}
+// file: apps/notes/src/notes/web.ts
+class Bank{
+shop = new Workshop(fails => {
+const worker = new Worker(new URL('worker.ts',import.meta.url),{type:'module'})
+for(const name of ['error','messageerror']) worker.addEventListener(name,fails)
+return worker
+})
+}
+// file: apps/notes/src/notes/web.ts
+class Smith{
+cart = new Worker({at:start})
+}

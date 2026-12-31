@@ -36,7 +36,7 @@ export class Course {
 		const speeds = Array.makeBy(PARTS, nth => {
 			const speed = larger(1e-6, this.slope((nth + 0.5) / PARTS).length())
 			this.turn.sum(this.from, this.bend, -2).add(this.to).scale(2)
-			return {speed, tight: this.turn.cross(this.run, this.turn).length() / speed ** 3}
+			return {speed, tight: this.turn.cross(this.run, this.turn).length() / (speed * speed * speed)}
 		})
 		this.all = Number.sumAll(Array.map(speeds, one => one.speed / PARTS))
 		this.tight = Array.reduce(speeds, 0, (most, one) => larger(most, one.tight))
