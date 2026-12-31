@@ -77,7 +77,7 @@ struct LineRide: Decodable, Equatable, Identifiable {
 }
 
 // The line's own colours: the ride that stands open in ink, every other one in grey.
-private enum Ink {
+enum Ink {
   static let ground = Color(light: "#ffffff", dark: "#000000")
   static let rest = Color(light: "#6c6c70", dark: "#aeaeb2")
   static let track = Color(light: "#aeaeb2", dark: "#6c6c70")
@@ -110,7 +110,7 @@ struct LineLanes {
   func words(_ leg: Int) -> CGFloat { x(leg) + 34 }
 }
 
-private enum Track: Equatable {
+enum Track: Equatable {
   case none
   case solid(Color)
   // Waiting, not riding.
@@ -132,7 +132,7 @@ private enum Track: Equatable {
 }
 
 // A stretch from one lane to the next, straight down but for one slant in the middle of its tail.
-private struct Bend: Shape {
+struct Bend: Shape {
   let from: CGFloat
   let to: CGFloat
   let tail: CGFloat
@@ -322,7 +322,8 @@ struct RidePress: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     var drawn = drawn
     if configuration.isPressed { drawn.pressed = true }
-    return drawn.contentShape(.rect)
+    // Lifted by its menu, it covers what it rises over.
+    return drawn.background(Ink.ground).contentShape(.rect)
   }
 }
 

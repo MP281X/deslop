@@ -9,11 +9,11 @@ export function appOf(sql: SqlClient.SqlClient, service: Statement.Fragment) {
 		ELSE (${bare}) END`
 }
 
-// The stored sender an arriving row names; an absent release matches only another absence.
+// The stored sender an arriving row names; an absent release matches only another absence. Said as its index says it, or every release an app ever ran is read for every span that arrives.
 export function arrivingSender(sql: SqlClient.SqlClient) {
 	return sql`
 		resources.service = arriving.value ->> 'service' AND resources.runtime = arriving.value ->> 'runtime'
-		AND resources.run IS NULL AND resources.version IS arriving.value ->> 'version'
+		AND ifnull(resources.run, 0) = 0 AND ifnull(resources.version, '') = ifnull(arriving.value ->> 'version', '')
 	`
 }
 

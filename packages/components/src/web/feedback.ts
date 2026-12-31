@@ -9,7 +9,9 @@ import {Button} from './controls.ts'
 import {RestoreSheetFocus} from './focus.ts'
 import {Icon} from './icon.ts'
 
-import type {QuestionOptions, SymbolName} from '#src/shared/model.ts'
+import type {Press, QuestionOptions, SymbolName} from '#src/shared/model.ts'
+import type {paneProblem} from '#src/shared/panes.ts'
+import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // An empty, failed or waiting place: its symbol, what it is, why, and what to do about it, centred where the content would be.
 export function Empty<M>(
@@ -38,7 +40,18 @@ export function Empty<M>(
 		)
 }
 
-// A wait with nothing to say but what it waits for, such as a page still loading; it shows only after 300 ms.
+// Why a read failed, and Retry where asking again can help.
+export function Failed<M>(h: Html.H<M>, problem: Option.Option.Value<ReturnType<typeof paneProblem>>, retry: Press) {
+	return Empty(h, {
+		actions: problem.retry ? [retry(Button(h), 'click').children('Retry')] : [],
+		cause: problem.cause,
+		symbol: STATE_SYMBOLS.failed,
+		title: problem.title,
+		tone: 'error'
+	})
+}
+
+// A wait with nothing to say but what it waits for, such as a page still loading; it shows only after 150 ms.
 export function Spinner<M>(h: Html.H<M>, label: string) {
 	return h.span.class('ui-spinner').attrs({'aria-label': label, role: 'status'})
 }

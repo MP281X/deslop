@@ -18,7 +18,7 @@ import {
 import {countOf} from '@deslop/components/format'
 
 import {ItemId, ProcessIdFromString} from './contract.ts'
-import type {AppLifecycleEvent} from './contract.ts'
+import type {AppLifecycleEvent, AppStarts} from './contract.ts'
 import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, stopsOf, within} from './runs.ts'
 import type {HourSpan} from './runs.ts'
 import {CADDY_UNIT, STOPPED_CLEAN, ipv4Reachable} from './shared.ts'
@@ -26,7 +26,12 @@ import {CADDY_UNIT, STOPPED_CLEAN, ipv4Reachable} from './shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // What a source answered: the rows read, and how many could not be, so one damaged row neither hides the others nor passes for gone.
-export type Read<A> = {readonly rows: readonly A[]; readonly unreadable: number}
+export type Read<A> = {
+	readonly rows: readonly A[]
+	// Whether nothing in it changes without a word from its source.
+	readonly settled: boolean
+	readonly unreadable: number
+}
 
 // An answer with nothing readable in it is a failure, never an empty source.
 export function readRows<A>(answers: readonly Result.Result<A, unknown>[]) {
@@ -34,7 +39,7 @@ export function readRows<A>(answers: readonly Result.Result<A, unknown>[]) {
 	if (Array.isReadonlyArrayEmpty(rows) && Array.isReadonlyArrayNonEmpty(unreadable)) {
 		return Result.fail(DeployError.make({message: 'None of its rows could be read'}))
 	}
-	return Result.succeed({rows, unreadable: unreadable.length} satisfies Read<A>)
+	return Result.succeed({rows, settled: false, unreadable: unreadable.length} satisfies Read<A>)
 }
 
 export function unreadRows(count: number) {
@@ -107,11 +112,10 @@ export function failureOf(unit: Properties) {
 export class Listener extends Schema.Class<Listener, {readonly brand: unique symbol}>('deploy/Listener')({
 	address: Schema.String,
 	port: Schema.FiniteFromString,
-	processes: Schema.Array(ProcessIdFromString),
-	protocol: Schema.Literals(['tcp', 'udp'])
+	processes: Schema.Array(ProcessIdFromString)
 }) {}
 
-// The TCP listeners 127.0.0.1 reaches and the processes behind each, from `ss -H -lntup`; none when a line cannot be read, which may be any port's.
+// The TCP listeners 127.0.0.1 reaches and the processes behind each, from `ss -H -tnp state listening`; none when a line cannot be read, which may be any port's.
 export function loopbackSockets(text: string) {
 	return pipe(
 		String.split(text, '\n'),
@@ -119,9 +123,7 @@ export function loopbackSockets(text: string) {
 		Array.map(line =>
 			pipe(
 				line,
-				String.match(
-					/^(?<protocol>\S+)\s+\S+\s+\d+\s+\d+\s+(?<address>\S+:(?<port>\d+))\s+\S+\s*(?:users:\(\(.+,fd=\d+\)\)\s*)?$/u
-				),
+				String.match(/^\d+\s+\d+\s+(?<address>\S+:(?<port>\d+))\s+\S+\s*(?:users:\(\(.+,fd=\d+\)\)\s*)?$/u),
 				Option.flatMap(match =>
 					Schema.decodeUnknownOption(Listener)({
 						...match.groups,
@@ -134,7 +136,7 @@ export function loopbackSockets(text: string) {
 			)
 		),
 		Option.all,
-		Option.map(Array.filter(socket => socket.protocol === 'tcp' && ipv4Reachable(socket.address)))
+		Option.map(Array.filter(socket => ipv4Reachable(socket.address)))
 	)
 }
 
@@ -185,21 +187,39 @@ export function keepRecent(entries: readonly AppLifecycleEvent[], after: DateTim
 	)
 }
 
-// The starts and ends of every app in the hour since the machine itself last started, as `restartTimes` counts starts for one, and its crashes of the week; an app with none is absent.
-export function startsByApp(journal: readonly AppLifecycleEvent[], span: HourSpan) {
+// Longer than any journal.
+const EVER: HourSpan = {after: DateTime.makeUnsafe(0), now: DateTime.makeUnsafe(8.64e15)}
+
+// Every app's starts and ends since the machine itself last started, as `restartTimes` counts starts for one, and all its crashes.
+export function runsByApp(journal: readonly AppLifecycleEvent[]) {
 	const boot = Option.map(Array.last(Array.sortWith(journal, entryTime, DateTime.Order)), Struct.get('_BOOT_ID'))
 	return pipe(
 		journal,
 		Array.groupBy(Struct.get('USER_UNIT')),
 		Record.toEntries,
-		Array.flatMap(unit => {
+		Array.map(unit => {
 			const booted = Array.filter(unit[1], entry => Option.contains(boot, entry._BOOT_ID))
-			const at = restartTimes(booted, span)
-			const week = {...span, after: DateTime.subtract(span.now, {weeks: 1})}
-			const crashes = Array.filter(stopsOf(unit[1], week), stop => stop.reason !== STOPPED_CLEAN)
-			const stops = stopsOf(booted, span)
-			if (Array.isReadonlyArrayEmpty([...at, ...crashes, ...stops])) return []
-			return [{app: String.replaceAll(unit[0], /^deslop-|\.service$/gu, ''), at, crashes, stops}]
+			return {
+				app: String.replaceAll(unit[0], /^deslop-|\.service$/gu, ''),
+				at: restartTimes(booted, EVER),
+				crashes: Array.filter(stopsOf(unit[1], EVER), stop => stop.reason !== STOPPED_CLEAN),
+				stops: stopsOf(booted, EVER)
+			}
 		})
-	)
+	) satisfies AppStarts
+}
+
+// Of those runs, the starts and ends in the span and the crashes in the week before its end; an app with none is absent.
+export function startsWithin(runs: AppStarts, span: HourSpan) {
+	const week = {...span, after: DateTime.subtract(span.now, {weeks: 1})}
+	return pipe(
+		runs,
+		Array.map(run => ({
+			...run,
+			at: Array.filter(run.at, at => within(at, span)),
+			crashes: Array.filter(run.crashes, stop => within(stop.at, week)),
+			stops: Array.filter(run.stops, stop => within(stop.at, span))
+		})),
+		Array.filter(run => Array.isReadonlyArrayNonEmpty([...run.at, ...run.crashes, ...run.stops]))
+	) satisfies AppStarts
 }

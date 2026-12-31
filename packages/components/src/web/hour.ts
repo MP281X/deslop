@@ -2,7 +2,7 @@ import {Array, DateTime, Effect, Function, Number, Option, Predicate, Schema, St
 
 import {Component, Mount} from 'effect/ui'
 
-import {hasModifier} from './layout.ts'
+import {hasModifier, isCovered} from './layout.ts'
 import {swallow} from './menu.ts'
 
 import {dayOf, inZone, isSameDay} from '#src/shared/format.ts'
@@ -57,10 +57,7 @@ const CompareHours = Mount.make(
 			}
 			function show(source: number, x: number, y: number) {
 				const active = wall.rows[source]
-				if (
-					Predicate.isUndefined(active) ||
-					Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
-				) {
+				if (Predicate.isUndefined(active) || isCovered()) {
 					clear()
 					return
 				}

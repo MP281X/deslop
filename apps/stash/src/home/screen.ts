@@ -2,11 +2,11 @@ import {
 	Array,
 	DateTime,
 	Duration,
-	Equal,
 	Filter,
 	Function,
 	HashSet,
 	MutableHashMap,
+	MutableRef,
 	Number,
 	Option,
 	Order,
@@ -18,18 +18,17 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
-import type {Component} from 'effect/ui'
 
 import {STATUS, agoOf, countOf, withUnit} from '@deslop/components/format'
 import type {TileBadgeOptions} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {TileId} from '@deslop/components/wall'
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {Failure, NO_ACTIONS, actionFields, actionMessages, isShownDone} from '@deslop/runtime/client/actions'
 import {paneRead} from '@deslop/runtime/client/pane'
-import {Account, AuthError} from '@deslop/runtime/shared/auth'
+import {placeFields} from '@deslop/runtime/client/workspace'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Notes, Page, Refused} from '#reads.ts'
-import type {Run} from '#reads.ts'
+import {Action, Notes, Page, Refused, ShareId} from '#reads.ts'
 
 import {NoteId, NotePage, NoteTile} from '#notes/contract.ts'
 import {captureTarget} from '#notes/shared.ts'
@@ -46,77 +45,49 @@ export const Saved = Schema.Union([NoteTile, Refused])
 
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
-	account: AsyncResult.Schema({error: AuthError, success: Account}),
-	// The delete waiting for its question to be answered.
-	asking: Schema.Option(Action),
-	// A save opened from the wall leaves it behind for Back; one opened by an alert has none.
-	hasListBehind: Schema.Boolean,
+	...actionFields(Action),
+	...placeFields(WallRoute),
 	// The save opened last: what it and those about it say stays drawn as it closes.
 	last: Schema.Option(TileId),
-	// The pictures the page could not draw, by their key: they stand aside until they are tried again.
+	// The pictures the page could not draw, by their key: they stand aside until somebody comes back or the server does.
 	lost: Schema.Array(Schema.String),
 	notes: AsyncResult.Schema(Notes),
 	// What the saves opened, and those a swipe from them, say.
 	pages: Schema.Record(NoteId, ReadPage),
-	problem: Schema.OptionFromUndefinedOr(Schema.String),
-	refused: Schema.Array(Refused),
-	route: WallRoute,
-	// The writes under way: a save's tile waits, dimmed, until its own is answered.
-	waiting: Schema.Array(Action),
-	// Each ended write, for its haptic.
-	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
+	refused: Schema.Array(Refused)
 })
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
-	Account: {result: Model.fields.account},
-	// Asks before a save is deleted.
-	Ask: {action: Action},
+	...actionMessages(Action),
+	Answered: {action: Action, failure: Schema.Option(Failure), saved: Schema.Option(NoteId)},
 	// The bar over the wall: everything, or the saves of one tag.
 	Choose: {kind: Schema.String},
 	Close: {},
-	// The question answered with Delete.
-	Confirm: {},
-	DismissProblem: {},
-	DismissQuestion: {},
 	Dropped: {link: Schema.String},
 	Notes: {result: Model.fields.notes},
 	Open: {tile: TileId},
 	Page: {id: NoteId, result: ReadPage},
 	PictureFailed: {key: Schema.String},
+	Place: placeFields(WallRoute),
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
-	RetryPictures: {},
-	Route: {route: WallRoute},
-	Run: {action: Action},
-	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
 	Wake: {}
 })
 
-export type Step = Component.Step<Model, Message, never, Run>
-
 export function initialModel(route: WallRoute): Model {
 	return {
-		account: AsyncResult.initial(),
-		asking: Option.none(),
-		hasListBehind: false,
+		...NO_ACTIONS,
+		behind: [],
 		last: route.search.tile,
 		lost: [],
 		notes: AsyncResult.initial(),
 		pages: {},
-		problem: Option.none(),
 		refused: [],
-		route,
-		waiting: [],
-		writes: {count: 0, feedback: 'success'}
+		route
 	}
 }
 
-// Writes and drops need the account admitted, not a saved copy of it.
-export function admittedToStash(account: Model['account']) {
-	return Option.isSome(AsyncResult.value(account)) && !(AsyncResult.isFailure(account) && isDeniedCause(account.cause))
-}
-
-export function notesOf(notes: Model['notes']) {
+function notesOf(notes: Model['notes']) {
 	return Option.match(AsyncResult.value(notes), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 }
 
@@ -125,43 +96,56 @@ function shareTile(share: {readonly id: string}) {
 	return TileId.make(`share:${share.id}`)
 }
 
-// The tile an action waits on; saving a new post waits on none.
+// The note the open share has become, by the id it keeps.
+export function landed(model: Model) {
+	return pipe(
+		notesOf(model.notes),
+		Array.findFirst(note => Option.contains(model.route.search.tile, shareTile(note))),
+		Option.map(note => TileId.make(note.id))
+	)
+}
+
+// The tile an action is about.
 export function actedTile(action: Action) {
 	return Action.match(action, {
-		Capture: () => Option.none<TileId>(),
-		Delete: input => Option.some(TileId.make(input.id)),
-		Discard: input => Option.some(shareTile(input)),
-		Retry: input => Option.some(TileId.make(input.id))
+		Capture: shareTile,
+		Delete: input => TileId.make(input.id),
+		Discard: shareTile,
+		Retry: input => TileId.make(input.id)
 	})
 }
 
-function isDelete(action: Action) {
-	return Action.isAnyOf(['Delete', 'Discard'])(action)
-}
-
-// A write sent: its tile waits from now. One already waiting takes no second write, but for the delete of one being read again.
-export function begin(model: Model, action: Action): Option.Option<Model> {
-	const tile = actedTile(action)
-	if (Option.isNone(tile)) return Option.some(model)
-	return Array.some(
-		model.waiting,
-		found => Equal.equals(actedTile(found), tile) && (isDelete(found) || !isDelete(action))
+// What failed, by the name of the save it was asked of.
+export function failedTitle(model: Pick<Model, 'notes'>, action: Action) {
+	const name = pipe(
+		notesOf(model.notes),
+		Array.findFirst(note => note.id === action.id),
+		Option.match({onNone: Function.constant('this save'), onSome: Struct.get('title')})
 	)
-		? Option.none()
-		: Option.some({...model, waiting: [...model.waiting, action]})
+	return Action.match(action, {
+		Capture: Function.constant('Couldn’t save the link'),
+		Delete: () => `Couldn’t delete ${name}`,
+		Discard: () => `Couldn’t delete ${name}`,
+		Retry: () => `Couldn’t read ${name} again`
+	})
 }
 
-// Only the live list says which notes remain and how far a retry got. Its answer can arrive before the write's.
-export function settle(model: Model, action: Action, problem: Option.Option<string>): Model {
-	const failed = Option.isSome(problem)
-	const settled = failed ? Option.none() : actedTile(action)
-	return {
-		...model,
-		problem: Option.orElse(problem, () => model.problem),
-		refused: Array.filter(model.refused, share => !Option.contains(settled, shareTile(share))),
-		waiting: Array.difference(model.waiting, [action]),
-		writes: {count: Number.increment(model.writes.count), feedback: failed ? 'error' : 'success'}
-	}
+// Whether what was asked is not yet in what Stash or the phone's queue last said.
+export function isAwaited(from: Model, item: Model['shown'][number]) {
+	const listed = Array.some(notesOf(from.notes), note => note.id === item.action.id)
+	return Action.match(item.action, {
+		Capture: () => !listed,
+		Delete: () => listed,
+		Discard: action => Array.some(from.refused, share => share.id === action.id),
+		// A list from before Stash took it still says why it failed; one after may say the same again.
+		Retry: () =>
+			!item.answered && Array.some(notesOf(from.notes), note => note.id === item.action.id && NoteTile.isStuck(note))
+	})
+}
+
+// A share keeps its id as a note, so it goes as both.
+function isDeleted(model: Model, id: string) {
+	return isShownDone(model, action => Action.isAnyOf(['Delete', 'Discard'])(action) && action.id === id)
 }
 
 // How long a save has been stuck, in its largest whole unit: short on its badge, in words where it is spoken.
@@ -262,7 +246,11 @@ export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) 
 			icon,
 			origin: originOf({...save, icon}, now),
 			page: Option.getOrElse(AsyncResult.value(read), Function.constant(NOTHING)),
-			read: paneRead([read], {app: 'Stash', noun: 'the note'}),
+			// One that is stuck or waits says why, which is all there is to read of it.
+			read:
+				Option.isSome(save.reason) && Option.isNone(AsyncResult.value(read))
+					? READY
+					: paneRead([read], {app: 'Stash', noun: 'the save'}),
 			site: Option.isSome(icon) ? save.mark.label : undefined
 		}
 	})
@@ -305,18 +293,42 @@ function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 	)
 }
 
-// Everything saved: what is stuck first, then the shares on their way, then the notes, newest first.
+// Everything saved, with what was asked of it shown as done: what is stuck first, then the shares on their way, a link dropped among them, then the notes, newest first.
 export function savesOf(model: Model, now: DateTime.Utc) {
-	const notes = notesOf(model.notes)
+	const notes = pipe(
+		notesOf(model.notes),
+		Array.filter(note => !isDeleted(model, note.id)),
+		Array.map(note =>
+			isShownDone(model, action => Action.isAnyOf(['Retry'])(action) && action.id === note.id)
+				? NoteTile.make(Struct.assign(note, {reason: Option.none(), status: 'organizing' as const}))
+				: note
+		)
+	)
+	const shares = pipe(
+		// One the list has shown is a note, or was one deleted since.
+		Array.filter(model.shown, item => !item.seen),
+		Array.map(Struct.get('action')),
+		Array.filter(Action.isAnyOf(['Capture'])),
+		Array.map(action =>
+			Refused.make({
+				id: ShareId.make(action.id),
+				queuedAt: action.at,
+				refusal: Option.none(),
+				sending: Option.some('true'),
+				text: action.link
+			})
+		),
+		Array.appendAll(Array.filter(model.refused, share => !isDeleted(model, share.id)))
+	)
 	// No title stays behind once its save is gone, or all are after a sign-out.
-	const listed = HashSet.fromIterable<string>(Array.map([...model.refused, ...notes], Struct.get('id')))
+	const listed = HashSet.fromIterable<string>(Array.map([...shares, ...notes], Struct.get('id')))
 	for (const id of Array.fromIterable(MutableHashMap.keys(saves))) {
 		if (!HashSet.has(listed, id)) MutableHashMap.remove(saves, id)
 	}
 	const [stuck, fine] = Array.partition(
 		[
 			...pipe(
-				model.refused,
+				shares,
 				// One Stash has taken by now is a note already, by the same id.
 				Array.filter(share => !Array.some(notes, note => TileId.make(note.id) === TileId.make(share.id))),
 				Array.sortWith(Struct.get('queuedAt'), Order.flip(DateTime.Order)),
@@ -435,13 +447,32 @@ export function savePath(save: Save) {
 	return WallRoute.print(WallRoute.Home({search: {tile: Option.some(save.id)}}))
 }
 
+// The list drawn last, handed on while it holds the same saves, so nothing is drawn from it twice.
+const drawn = MutableRef.make<readonly Save[]>([])
+
 // The saves of that kind, and the one open over them whatever its tags have become.
 export function shownOf(model: Model, now: DateTime.Utc) {
 	const kind = kindOf(model)
-	return Array.filter(
+	const found = Array.filter(
 		savesOf(model, now),
 		save =>
 			kind === EVERYTHING.id || Array.contains(save.tags, kind) || Option.contains(model.route.search.tile, save.id)
+	)
+	const before = MutableRef.get(drawn)
+	return before.length === found.length && Array.every(found, (save, at) => save === before[at])
+		? before
+		: MutableRef.setAndGet(drawn, found)
+}
+
+// Whether the open share is neither on its way nor a note: Stash had its link before, and kept that one.
+export function isShareGone(model: Model, now: DateTime.Utc) {
+	const all = shownOf(model, now)
+	return (
+		Option.isSome(AsyncResult.value(model.notes)) &&
+		Option.exists(
+			model.route.search.tile,
+			id => String.startsWith(id, 'share:') && !Array.some(all, save => save.id === id)
+		)
 	)
 }
 

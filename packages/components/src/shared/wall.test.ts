@@ -68,18 +68,15 @@ it('keeps what failed until a newer release solved it or a week passed, however 
 					count: 20,
 					solved: failure[1]
 				})),
-				{now, words: ['failed', 'failed']}
+				{now, words: ['crash', 'crashes']}
 			),
-			found => [found.tile.figure, found.tile.words, found.tile.brief]
+			found => [found.tile.figure, found.tile.words]
 		)
 	}
 	assert.deepStrictEqual(told([1, true], [169, false]), Option.none())
-	assert.deepStrictEqual(told([167, false]), Option.some(['20', 'failed 19 Dec', Option.none()]))
-	const when = `at ${inZone(DateTime.subtract(now, {hours: 1}), 'minute')}`
-	assert.deepStrictEqual(
-		told([50, false], [1, false], [2, true]),
-		Option.some(['40', `failed ${when}`, Option.some(`40 ${when}`)])
-	)
+	assert.deepStrictEqual(told([167, false]), Option.some(['20', 'crashes, last 19 Dec']))
+	const when = inZone(DateTime.subtract(now, {hours: 1}), 'minute')
+	assert.deepStrictEqual(told([50, false], [1, false], [2, true]), Option.some(['40', `crashes, last ${when}`]))
 })
 
 it('leaves out what has nothing to say, unless it is opened, and gives it back at the end while somebody looks', () => {

@@ -11,7 +11,7 @@ final class TripsTicketModule: Module {
         AsyncFunction("codes") { (uri: String) -> [[String: String]] in
             guard let url = URL(string: uri), url.isFileURL else { return [] }
             return TicketCodes.saved(url).map {
-                ["src": $0.png.base64EncodedString(), "text": $0.text]
+                ["src": $0.symbol.base64EncodedString(), "text": $0.text]
             }
         }
     }

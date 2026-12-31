@@ -5,9 +5,8 @@ import {Function, Option, Predicate, Struct} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Button, Search} from './controls.ts'
-import {Empty} from './feedback.ts'
-import {NavigateMenu} from './focus.ts'
+import {Button, Menu, Search} from './controls.ts'
+import {Failed} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {KeepPlace, ListPlace} from './place.ts'
@@ -18,7 +17,6 @@ import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn} from '#src/shared/model.ts'
 import {PaneRead, paneProblem} from '#src/shared/panes.ts'
-import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // What a failed refresh's warning opens.
 const NOTICE = 'ui-notice'
@@ -82,34 +80,30 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 						onSome: found => Avatar(h, {initial: Profile.initial(found), url: found.avatar})
 					})
 				),
-			h.div
-				.class('ui-menu')
-				.onMount(NavigateMenu({}))
-				.attrs({'aria-label': 'Account', 'data-menu': '', id: 'ui-account-menu', popover: 'auto', role: 'group'})
-				.children(
-					...Option.toArray(
-						Option.map(profile, found =>
-							h.div
-								.key('who')
-								.class('ui-menu-account')
-								.children(
-									Avatar(h, {initial: Profile.initial(found), url: found.avatar}),
-									h.span.children(accountLabel(found.name), h.small.children('Signed in with GitHub'))
-								)
-						)
-					),
-					signsOut &&
-						account
-							.press(
-								h.button
-									.key('sign-out')
-									.class('ui-menu-item')
-									.attrs({'data-menu-item': '', type: 'button'})
-									.disabled(account.pending),
-								'click'
+			Menu(h, {id: 'ui-account-menu', label: 'Account'}).children(
+				...Option.toArray(
+					Option.map(profile, found =>
+						h.div
+							.key('who')
+							.class('ui-menu-account')
+							.children(
+								Avatar(h, {initial: Profile.initial(found), url: found.avatar}),
+								h.span.children(accountLabel(found.name), h.small.children('Signed in with GitHub'))
 							)
-							.children(Icon(h, SIGN_OUT.symbol), h.span.children(SIGN_OUT.label))
-				)
+					)
+				),
+				signsOut &&
+					account
+						.press(
+							h.button
+								.key('sign-out')
+								.class('ui-menu-item')
+								.attrs({'data-menu-item': '', type: 'button'})
+								.disabled(account.pending),
+							'click'
+						)
+						.children(Icon(h, SIGN_OUT.symbol), h.span.children(SIGN_OUT.label))
+			)
 		)
 }
 
@@ -165,13 +159,14 @@ function appBar<M>(
 		.children(
 			BarStart(h).children(
 				...crumbs(h, options),
-				// A refresh that failed since the page drew: a warning that opens the whole of why, its words beside it where they fit.
-				Option.getOrUndefined(
-					Option.map(options.notice, notice =>
-						h.span
-							.key('notice')
-							.class('ui-bar-notice')
-							.children(
+				// Keep the warning's place so a lost connection never moves a filter under a finger.
+				h.span
+					.key('notice')
+					.class('ui-bar-notice')
+					.children(
+						...Option.match(options.notice, {
+							onNone: Function.constant([]),
+							onSome: notice => [
 								h.button
 									.attrs({'aria-label': notice, popovertarget: NOTICE, title: notice, type: 'button'})
 									.children(
@@ -181,9 +176,9 @@ function appBar<M>(
 								h.span
 									.attrs({id: NOTICE, popover: 'auto', role: 'status'})
 									.children(notice, options.retry(Button(h), 'click').children('Retry'))
-							)
-					)
-				),
+							]
+						})
+					),
 				Predicate.isNotUndefined(options.filters) &&
 					h.div.key('filters').class('ui-bar-filters').children(options.filters)
 			),
@@ -215,15 +210,7 @@ function pageBody<M>(
 				.key('problem')
 				.class('ui-pane-body')
 				.attr('data-recovery', '')
-				.children(
-					Empty(h, {
-						actions: problem.retry ? [options.retry(Button(h), 'click').children('Retry')] : [],
-						cause: problem.cause,
-						symbol: STATE_SYMBOLS.failed,
-						title: problem.title,
-						tone: 'error'
-					})
-				)
+				.children(Failed(h, problem, options.retry))
 	})
 }
 

@@ -62,6 +62,7 @@ const gateway = Effect.gen(function* () {
 		}
 		const body: typeof request.body = request.body
 		if (!Predicate.isTagged(body, 'Uint8Array')) {
+			// oxlint-disable-next-line no-restricted-properties -- A stand-in for Gateway, without a span of its own.
 			return answer(HttpServerResponse.stream(pipe(lines, Stream.fromQueue, Stream.encodeText)))
 		}
 		const ask = Schema.decodeSync(Schema.fromJsonString(IdentifyRequest))(new TextDecoder().decode(body.body))

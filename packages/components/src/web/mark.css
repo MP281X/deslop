@@ -63,11 +63,11 @@ img[data-pixel] {
 	inset: 0;
 }
 
-.ui-mark[data-person]:has(> img[data-loaded]) {
+.ui-mark[data-person]:has(> img[data-drawn]) {
 	background: none;
 }
 
-.ui-mark[data-person]:has(> img[data-loaded]) > .ui-initial {
+.ui-mark[data-person]:has(> img[data-drawn]) > .ui-initial {
 	visibility: hidden;
 }
 

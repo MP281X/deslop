@@ -1,6 +1,10 @@
-import {Effect} from 'effect'
+import {Array, Effect, Schema, Struct} from 'effect'
 
 import {SqlClient} from 'effect/sql'
+
+import {RowIds} from './contract.ts'
+import {incidentReads} from './incidents.ts'
+import {buildOf} from './senders.ts'
 
 export const migrations = {
 	'0023_baseline': Effect.gen(function* () {
@@ -160,5 +164,111 @@ export const migrations = {
 		`
 		// The quarters Scope was there to hear in, including quiet ones.
 		yield* sql`CREATE TABLE heard (quarter INTEGER PRIMARY KEY NOT NULL) STRICT`
+	}),
+	'0024_failures_and_quarters': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		// What fails is kept beside the traces, small and in order, so no look at how the apps stand reads the traces themselves.
+		yield* sql`
+			CREATE TABLE steps (
+				id INTEGER PRIMARY KEY NOT NULL,
+				service TEXT NOT NULL,
+				runtime TEXT NOT NULL,
+				name TEXT NOT NULL,
+				step TEXT NOT NULL,
+				sender TEXT NOT NULL,
+				side TEXT NOT NULL,
+				noted REAL,
+				UNIQUE (service, runtime, name, step, sender, side)
+			) STRICT
+		`
+		yield* sql`
+			CREATE TABLE failures (
+				trace BLOB PRIMARY KEY NOT NULL,
+				step INTEGER NOT NULL,
+				at REAL NOT NULL,
+				build INTEGER NOT NULL,
+				version TEXT,
+				error TEXT
+			) STRICT, WITHOUT ROWID
+		`
+		yield* sql`CREATE INDEX failures_by_step ON failures (step, at, build)`
+		yield* sql`CREATE INDEX failures_by_build ON failures (step, build)`
+		yield* sql`CREATE INDEX failures_by_time ON failures (at, step)`
+		yield* sql`
+			CREATE TABLE passes (
+				step INTEGER NOT NULL,
+				trace BLOB NOT NULL,
+				at REAL NOT NULL,
+				build INTEGER NOT NULL,
+				PRIMARY KEY (step, trace)
+			) STRICT, WITHOUT ROWID
+		`
+		yield* sql`CREATE INDEX passes_by_trace ON passes (trace)`
+		yield* sql`
+			CREATE TABLE builds (
+				service TEXT NOT NULL,
+				runtime TEXT NOT NULL,
+				build INTEGER NOT NULL,
+				at REAL NOT NULL,
+				PRIMARY KEY (service, runtime, build)
+			) STRICT, WITHOUT ROWID
+		`
+		// Each operation's runs by quarter of an hour, and the quarters to count again.
+		yield* sql`
+			CREATE TABLE quarters (
+				quarter INTEGER NOT NULL,
+				app TEXT NOT NULL,
+				runtime TEXT NOT NULL,
+				name TEXT NOT NULL,
+				runs INTEGER NOT NULL,
+				passes INTEGER NOT NULL,
+				passed TEXT NOT NULL,
+				failed TEXT NOT NULL,
+				PRIMARY KEY (quarter, app, runtime, name)
+			) STRICT, WITHOUT ROWID
+		`
+		// How often each ran, read a week at a time, without how long each run took.
+		yield* sql`CREATE INDEX quarters_by_runs ON quarters (quarter, app, runs, passes)`
+		yield* sql`CREATE TABLE stale_quarters (quarter INTEGER PRIMARY KEY NOT NULL) STRICT`
+		yield* sql`CREATE TABLE usuals (quarter INTEGER PRIMARY KEY NOT NULL, usual TEXT NOT NULL) STRICT`
+		// The traces only strangers wrote to, which go first when room runs out.
+		yield* sql`CREATE TABLE strange_traces (trace INTEGER PRIMARY KEY NOT NULL) STRICT`
+
+		// What was held open before its span said so: a listener at an app's tools, and the apps' line to Gateway.
+		yield* sql`
+			UPDATE traces SET waits = 1 WHERE NOT waits AND broken IS NULL AND (
+				name = 'GET /api/identify/changes'
+				OR id IN (SELECT trace FROM spans INDEXED BY spans_by_name WHERE name = 'subscriptions/listen')
+			)
+		`
+		yield* sql`
+			UPDATE spans SET kind = 1 WHERE kind = 0 AND (trace, span) IN (
+				SELECT id, root FROM traces WHERE waits AND name IN ('GET /api/identify/changes', 'POST /mcp')
+			)
+		`
+
+		// What was kept is carried over, judged as an export is: each run that failed, and what passed since it did in the last week's incidents.
+		const failed =
+			yield* sql`SELECT DISTINCT trace AS id FROM spans INDEXED BY spans_by_trace_failure WHERE status = 1 AND identified`
+		yield* incidentReads(sql).judge(yield* Schema.encodeUnknownEffect(RowIds)(Array.map(failed, Struct.get('id'))), [])
+		// The builds newer than one that failed, the only ones that say a failure may be over, and the newest of each sender, as one that failed before may still be told of.
+		yield* sql`
+			INSERT INTO builds (service, runtime, build, at)
+			SELECT service, runtime, build, max(at) FROM (
+				SELECT service, runtime, build, (SELECT max(start + duration) FROM spans WHERE resource = known.id AND identified) AS at
+				FROM (
+					SELECT id, service, runtime, ${buildOf(sql, sql`version`)} AS build,
+						max(${buildOf(sql, sql`version`)}) OVER (PARTITION BY service, runtime) AS newest FROM resources
+				) AS known LEFT JOIN (
+					SELECT sender, side, min(build) AS first FROM steps JOIN failures ON failures.step = steps.id GROUP BY sender, side
+				) AS failed ON sender = service AND side = runtime
+				WHERE build = newest OR build > first
+			) WHERE at IS NOT NULL GROUP BY service, runtime, build
+		`
+		yield* sql`
+			INSERT INTO stale_quarters (quarter)
+			SELECT DISTINCT CAST(start / 900000 AS INTEGER) FROM traces
+			WHERE NOT waits AND start >= (unixepoch() - 9 * 86400) * 1000
+		`
 	})
 }

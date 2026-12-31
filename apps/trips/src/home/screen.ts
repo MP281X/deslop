@@ -304,7 +304,7 @@ export const Ink = Schema.OptionFromOptionalKey(Tone)
 export function boarding(ride: Pick<LineRide, 'id'>, screen: TripsScreen) {
 	// Tickets that are not to be read have no codes on the way.
 	const codes = Option.orElse(screen.codes(ride.id, screen.preview.codes), () =>
-		Option.liftPredicate(Array.empty<string>(), () => !screen.previewed)
+		Option.liftPredicate(Array.empty<string>(), () => !screen.reading.wanted)
 	)
 	return {
 		codes: Option.getOrElse(codes, Array.empty<string>),

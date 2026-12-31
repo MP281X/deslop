@@ -3,16 +3,15 @@ import {Array, Function, MutableRef, Number, Option, Predicate, Schema, pipe} fr
 import {Mount} from 'effect/ui'
 
 import {focusStop} from './focus.ts'
-import {watch} from './layout.ts'
+import {firstIn, keepReading, onTake, watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
 
 // How long a list opened far down waits to be tall enough, about half a second.
 const OPENING_FRAMES = 30
 // How someone scrolls: in the list, or by a key while nothing else has the focus.
-const INPUTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const
-const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '] as const
+const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' ', 'j', 'k'] as const
 
-// On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll.
+// On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll. Its rows, unlike a wall's tiles, keep their own place here.
 export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: HTMLElement, args) =>
 	watch<never>(() => {
 		const place = `deslop.place.${args.key}`
@@ -24,12 +23,6 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			Option.getOrElse(Function.constant(0))
 		)
 		const opening = {frame: 0, left: 0, on: top > 0, touched: false}
-		function touch(event: Event) {
-			if (!node.checkVisibility() || !(event.target instanceof Node)) return
-			const scrolls = event instanceof KeyboardEvent ? Array.contains(SCROLL_KEYS, event.key) : true
-			const isHere = node.contains(event.target) || (event.type === 'keydown' && event.target === document.body)
-			if (scrolls && isHere) opening.touched = true
-		}
 		// A list far down is short until its rows are measured, and Safari goes back to the top as they take the place of what waited for them, so it is taken there until they stand.
 		function open(frames: number) {
 			if (!opening.on) return
@@ -56,9 +49,26 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			}
 		}
 		node.addEventListener('scroll', scrolled, {passive: true})
-		for (const input of INPUTS) document.addEventListener(input, touch, {capture: true, passive: true})
+		const release = onTake(event => {
+			if (!node.checkVisibility() || !(event.target instanceof Node)) return
+			const scrolls = event instanceof KeyboardEvent ? Array.contains(SCROLL_KEYS, event.key) : true
+			const isHere = node.contains(event.target) || (event.type === 'keydown' && event.target === document.body)
+			if (scrolls && isHere) opening.touched = true
+		}, document)
+		const reading = node.matches('nav')
+			? Option.some(keepReading(node, last => firstIn(node, node, last)))
+			: Option.none()
+		// Rows that change order move under a page that stays still. One opened beside the list, also by its address, comes into sight.
+		const rows = new MutationObserver(changes => {
+			if (!node.checkVisibility({visibilityProperty: true})) return
+			if (Array.some(changes, change => change.target === node)) Option.map(reading, line => line.remember())
+			if (Array.some(changes, change => change.type === 'attributes')) Option.map(reading, line => line.show())
+		})
+		rows.observe(node, {attributeFilter: ['aria-current'], childList: true, subtree: true})
 		return () => {
-			for (const input of INPUTS) document.removeEventListener(input, touch, {capture: true})
+			release()
+			rows.disconnect()
+			Option.map(reading, line => line.stop())
 			shown.disconnect()
 			cancelAnimationFrame(opening.frame)
 			node.removeEventListener('scroll', scrolled)
@@ -80,7 +90,8 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 		const focused = MutableRef.make(Option.none<HTMLElement>())
 		const state = {covered: false, frame: 0, size: ''}
 		function scrolled(event: Event) {
-			if (event.target instanceof HTMLElement && event.target.checkVisibility()) {
+			// Safari scrolls a page that shows again to its top.
+			if (!state.covered && event.target instanceof HTMLElement && event.target.checkVisibility()) {
 				scrolls.set(event.target, event.target.scrollTop)
 			}
 		}

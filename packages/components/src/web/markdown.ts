@@ -6,13 +6,11 @@ import {Array, Function, Option, String} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Button} from './controls.ts'
-import {Empty} from './feedback.ts'
+import {Failed} from './feedback.ts'
 
 import {Block, Inline, inlinesOf, partsOf} from '#src/shared/markdown.ts'
 import type {Press} from '#src/shared/model.ts'
 import {PaneRead, paneProblem} from '#src/shared/panes.ts'
-import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // A column with a longer cell than this keeps room for a few words a line, where the table scrolls.
 const LONG = 24
@@ -127,12 +125,6 @@ export function Markdown<M>(h: Html.H<M>, options: MarkdownOptions<M>) {
 						.class('ui-markdown-bones')
 						.attrs({'aria-label': 'Loading', role: 'status'})
 						.children(...Array.makeBy(4, at => h.i.key(`${at}`))),
-		onSome: problem =>
-			Empty(h, {
-				actions: problem.retry ? [options.retry(Button(h), 'click').children('Retry')] : [],
-				cause: problem.cause,
-				symbol: STATE_SYMBOLS.failed,
-				title: problem.title
-			})
+		onSome: problem => Failed(h, problem, options.retry)
 	})
 }

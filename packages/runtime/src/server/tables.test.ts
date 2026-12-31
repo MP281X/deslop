@@ -37,19 +37,12 @@ type Migrations = Layer.Layer<never, Migrator.MigrationError | SqlError.SqlError
 
 // Every service whose class carries its `migrations`, and every model that names its `table`, by app: one app is one database.
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's server, whose migrations it runs.
-const servers = import.meta.glob(['../../../../apps/*/src/server/main.ts', '../../../../apps/*/src/server.ts'])
+const servers = import.meta.glob('../../../../apps/*/src/server.ts')
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's services, which carry their migrations.
-const services = import.meta.glob<Record<string, unknown>>(
-	['../../../../apps/*/src/server/*/service.ts', '../../../../apps/*/src/*/server.ts'],
-	{eager: true}
-)
+const services = import.meta.glob<Record<string, unknown>>('../../../../apps/*/src/*/server.ts', {eager: true})
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's models, which name their tables.
 const schemas = import.meta.glob<Record<string, unknown>>(
-	[
-		'../../../../apps/*/src/contracts.ts',
-		'../../../../apps/*/src/server/*/schema.ts',
-		'../../../../apps/*/src/*/contract.ts'
-	],
+	['../../../../apps/*/src/contracts.ts', '../../../../apps/*/src/*/contract.ts'],
 	{eager: true}
 )
 
@@ -165,6 +158,11 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		{concurrency: 1, discard: true}
 	)
 })
+
+// Vitest silently registers nothing for an empty table. The runtime's own table must not mask missing app exports either.
+assert.isNotEmpty(apps, 'No app servers found')
+assert.isNotEmpty(Array.flatMap(apps, Struct.get('migrations')), 'No app migrations found')
+assert.isNotEmpty(Array.flatMap(apps, Struct.get('models')), 'No app table models found')
 
 it.effect.each(apps)('$app: every table has one model, and every model matches its table', app =>
 	Effect.scoped(

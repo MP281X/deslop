@@ -1,51 +1,57 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, Function, MutableRef, Option, Stream, Struct} from 'effect'
+import {Array, Effect, Function, Option, Stream, Struct} from 'effect'
 
-import {TestClock} from 'effect/testing'
+import {askAgain, downloadPage, pictureLost, retried} from './screen.ts'
 
-import {downloadPage} from './screen.ts'
-
+import {ChapterNumber, keyOf} from '#chapters/contract.ts'
+import {initialModel} from '#chapters/screen.ts'
 import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
+import {OpmRoute} from '#library/screen.ts'
 
-it.effect(
-	'asks again for a page that did not come until its file is there',
-	Effect.fnUntraced(function* () {
-		const attempts = MutableRef.make(0)
-		const device: PageDevice['Service'] = {
-			drop: () => Effect.void,
-			open: () =>
-				Effect.suspend(() =>
-					MutableRef.incrementAndGet(attempts) === 1
-						? Effect.fail(PageDeviceError.make({cause: 'lost', refused: false}))
-						: Effect.delay(Effect.succeed('file:///page'), '35 seconds')
-				)
-		}
-		const reading = yield* downloadPage({attempt: 0, index: 2, renderer: 1, src: 'https://example.com/1.png'}).pipe(
-			Stream.runCollect,
-			Effect.provideService(PageDevice, device),
-			Effect.forkChild
-		)
-		yield* TestClock.adjust('500 millis')
-		assert.strictEqual(MutableRef.get(attempts), 1)
-		yield* TestClock.adjust('40 seconds')
-		assert.deepStrictEqual(
-			Array.map(yield* Fiber.join(reading), page => Option.getOrElse(page.uri, Function.constant(''))),
-			['', 'file:///page']
-		)
-	})
-)
+const PAGE = {chapter: keyOf({number: ChapterNumber.make(253), series: 'manga'}), gone: false, src: '253/1'}
+const EMPTY = initialModel(OpmRoute.NotFound({params: {'*': ''}}))
 
-it.effect(
-	'asks for a page its host does not have only once',
-	Effect.fnUntraced(function* () {
-		const told = yield* downloadPage({attempt: 0, index: 2, renderer: 1, src: 'https://example.com/1.png'}).pipe(
+it('asks for a picture four times, then leaves it missing until somebody wants it again', () => {
+	const tries = Array.scan(Array.range(0, 3), EMPTY, (model, times) =>
+		pictureLost(retried(model, {src: PAGE.src, times}), PAGE)
+	)
+	assert.deepStrictEqual(
+		Array.map(tries, model => model.lost[PAGE.src]?.state),
+		[undefined, 'waits', 'waits', 'waits', 'missing']
+	)
+	const missing = Array.lastNonEmpty(tries)
+	assert.strictEqual(askAgain(missing, lost => lost.chapter !== PAGE.chapter).lost[PAGE.src]?.state, 'missing')
+	const again = askAgain(missing, lost => lost.chapter === PAGE.chapter)
+	assert.strictEqual(again.lost[PAGE.src]?.state, 'asked')
+	const waiting = pictureLost(again, PAGE)
+	assert.strictEqual(waiting.lost[PAGE.src]?.state, 'waits')
+	// The wait that was under way before is no longer its own.
+	assert.strictEqual(retried(waiting, {src: PAGE.src, times: 3}), waiting)
+})
+
+it('counts a cover and the page it is as one while it waits', () => {
+	const cover = pictureLost(EMPTY, PAGE)
+	assert.strictEqual(pictureLost(cover, PAGE), cover)
+})
+
+it('never asks again for a picture its host does not have', () => {
+	const gone = pictureLost(pictureLost(EMPTY, PAGE), {...PAGE, gone: true})
+	assert.strictEqual(gone.lost[PAGE.src]?.state, 'gone')
+	assert.strictEqual(askAgain(gone, Function.constTrue).lost[PAGE.src]?.state, 'gone')
+	assert.strictEqual(pictureLost(gone, PAGE), gone)
+})
+
+it.effect.each([true, false])(
+	'asks the device once for a page, and says whether its host has none: %s',
+	Effect.fnUntraced(function* (refused) {
+		const told = yield* downloadPage({index: 2, renderer: 1, src: PAGE.src}).pipe(
 			Stream.runCollect,
 			Effect.provideService(PageDevice, {
 				drop: () => Effect.void,
-				open: () => Effect.fail(PageDeviceError.make({cause: 'gone', refused: true}))
+				open: () => Effect.fail(PageDeviceError.make({cause: 'lost', refused}))
 			})
 		)
-		assert.deepStrictEqual(Array.map(told, Struct.get('refused')), [true])
+		assert.deepStrictEqual(Array.map(told, Struct.pick(['gone', 'uri'])), [{gone: refused, uri: Option.none()}])
 	})
 )

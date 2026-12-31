@@ -69,7 +69,7 @@ function troubleOf(item: InventoryItem, read: Check) {
 	// It went down with the end of its last run that lasted.
 	const ended = pipe(
 		run,
-		// The journal is read once a minute, so the run that just ended may not have its end in it yet.
+		// The journal tells a moment later, so the run that just ended may not have its end in it yet.
 		Option.flatMap(found => Array.last(found.at)),
 		Option.filter(
 			at => (item.failed || stopped) && !Option.exists(last, stop => DateTime.isGreaterThanOrEqualTo(stop.at, at))

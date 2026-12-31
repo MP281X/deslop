@@ -16,19 +16,23 @@
 	min-height: 0;
 	padding-bottom: env(safe-area-inset-bottom);
 	overflow-y: auto;
+	scrollbar-gutter: stable;
 	overscroll-behavior-y: contain;
 }
 .ui-split-list {
 	border-inline-end: 1px solid var(--frame);
 }
-.ui-split[role='status'] {
-	animation: ui-delay 0s 150ms backwards;
+
+/* Only the list and detail that scroll independently, not a shared page with a sticky action. */
+.ui-shell:has(~ .ui-toast) .ui-split:has(> .ui-split-list > [data-row-link]) > :is(.ui-split-list, .ui-opened) {
+	padding-bottom: calc(var(--notice, var(--row)) + 2 * var(--gutter) + env(safe-area-inset-bottom));
 }
 
 /* On a wide page a wall's lines are long enough to compare one moment across its rows. */
 @media (width >= 1200px) {
 	.ui-split:has(> .ui-split-list > .ui-row) {
 		--list: 600px;
+		--name-growth: auto;
 		--graph: 264px;
 	}
 	/* What an open item holds has the rest of the page, and its lines take what the names leave. */
@@ -167,7 +171,6 @@
 	flex-wrap: wrap;
 	justify-content: space-between;
 	gap: 0 12px;
-	margin-top: 8px;
 	color: var(--muted);
 	font: 400 0.75rem/1rem var(--font);
 
@@ -175,10 +178,8 @@
 		margin-inline-start: auto;
 	}
 
-	/* What happened stands on a line of its own right under the graph, within its ends however early or late it was. */
-	&:has(> [style]) {
-		padding-top: 1rem;
-	}
+	/* A release can fall in just one range. Keep its line across switches. */
+	padding-top: 1rem;
 	> [style] {
 		position: absolute;
 		top: 0;
@@ -277,11 +278,6 @@
 	.ui-split[data-open] > .ui-split-list {
 		visibility: hidden;
 	}
-	/* The second click of a double one lands on what the first uncovered. */
-	.ui-split:not([data-open]) > .ui-split-list,
-	.ui-split[data-open] > .ui-opened {
-		animation: ui-held 300ms;
-	}
 	/* The first is only shown open beside the list. */
 	.ui-row[data-shown] {
 		background: none;
@@ -292,12 +288,5 @@
 		> .ui-graph {
 			color: var(--muted);
 		}
-	}
-}
-
-@keyframes ui-held {
-	from,
-	to {
-		pointer-events: none;
 	}
 }

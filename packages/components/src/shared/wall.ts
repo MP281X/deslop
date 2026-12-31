@@ -21,7 +21,7 @@ import type {View} from 'effect/ui'
 import {APP_NAMES, SIGN_IN_APPS, STARTER_TINTS} from './apps.gen.ts'
 import type {AppName} from './apps.gen.ts'
 import {DELETE, REMOVE, SIGN_OUT, appTitle} from './components.ts'
-import {compactCountFormat, countFormat, dayOf, hourSpan, inZone, isSameDay, nounOf} from './format.ts'
+import {compactCountFormat, countFormat, dayOf, hourSpan, inZone, momentOf, nounOf} from './format.ts'
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
@@ -351,18 +351,14 @@ export function standingFailures<F extends Failure>(
 		Array.head,
 		Option.map(newest => {
 			const count = Number.sumAll(Array.map(standing, Struct.get('count')))
-			const figure = countFormat.format(count)
-			const today = isSameDay(newest.at, options.now)
-			const when = today ? `at ${inZone(newest.at, 'minute')}` : dayOf(newest.at, options.now)
 			return {
 				at: Array.map(standing, Struct.get('at')),
 				newest,
 				tile: {
-					brief: today ? Option.some(`${figure} ${when}`) : Option.none(),
-					figure,
+					figure: countFormat.format(count),
 					health: 'broken' as const,
 					past: Option.some(newest.at),
-					words: `${nounOf(count, ...options.words)} ${when}`
+					words: `${nounOf(count, ...options.words)}, last ${momentOf(newest.at, options.now)}`
 				}
 			}
 		})
