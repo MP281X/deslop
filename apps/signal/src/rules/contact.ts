@@ -4,7 +4,7 @@ import {Array, Number, Option, Struct, pipe} from 'effect'
 import type {Body} from './body.ts'
 import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
-import type {Land, Ride} from './land.ts'
+import type {Land} from './land.ts'
 import {clamp, larger, lerp, smaller, smooth} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
@@ -246,11 +246,6 @@ export class Contact {
 	trust(place: Vec) {
 		this.good = true
 		this.goodAt.set(place)
-	}
-
-	ride(by: Ride) {
-		this.goodAt.x += by.dx
-		this.goodAt.z += by.dz
 	}
 
 	private apartFrom(solid: Solid, margin: number) {

@@ -115,7 +115,6 @@ export class Many {
 
 	constructor(options: {readonly land: Land; readonly seed: number}) {
 		this.land = options.land
-		this.land.tick(0)
 		this.seed = options.seed
 		this.seats = Array.makeBy(ACTORS, () => Option.none())
 		this.dice = Array.makeBy(
@@ -411,14 +410,12 @@ export class Many {
 
 	step() {
 		this.chronicle.pass()
-		this.land.tick(this.tick)
 		for (const seat of this.present) {
 			if (!seat.fighter.sound) this.replace(seat.fighter)
 		}
 		this.pairUp()
 		const now = this.tick * MS
 		for (const seat of this.present) {
-			this.land.sweep(seat.fighter.place, seat.fighter.alt)
 			seat.fighter.contact.survey()
 			seat.fighter.turnTo(Option.getOrElse(this.select(seat), Function.constant(this.nobody)), this.nobody)
 			Option.map(seat.pilot, pilot => {
@@ -553,7 +550,6 @@ export class Many {
 
 	// Somebody in every place that is taken, before he is told who he is.
 	private occupy(options: {readonly regather: boolean}) {
-		this.land.tick(this.tick)
 		const added = {any: false}
 		forRange(0, ACTORS, slot => {
 			if (this.on[slot] !== 1) return
