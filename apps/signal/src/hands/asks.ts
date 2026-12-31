@@ -56,7 +56,8 @@ export class Asks {
 		this.asked = pipe(
 			this.asked,
 			Array.map(one => (one.word === Word.Heavy ? {...one, word: Word.Drop} : one)),
-			Array.filter(one => one.word === Word.Let || one.word === Word.Drop)
+			Array.filter(one => one.word === Word.Let || one.word === Word.Drop),
+			Array.dedupeWith((one, other) => one.word === other.word)
 		)
 	}
 

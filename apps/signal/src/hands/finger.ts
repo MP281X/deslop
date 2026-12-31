@@ -168,10 +168,15 @@ export class Finger {
 		this.fromY = y
 	}
 
+	// The end of a press that is only late, as after a hold-up, tells the truth. One with the time it landed at, or of a
+	// point it was seen to rest at long after, came just now.
+	private isTold(at: number) {
+		return at > this.raw || (at === this.raw && at > this.born && this.phase !== Phase.Charge)
+	}
+
 	// Taken by the system, it says nothing half done.
 	lift(to: Point, ending: typeof Ending.Type) {
-		// An end with the time of an older point came just now. One that is only late, as after a hold-up, tells the truth.
-		const heard = to.at > this.raw ? to.at : this.glass.now
+		const heard = this.isTold(to.at) ? to.at : this.glass.now
 		if (ending === 'released' && !this.still && (to.x !== this.x || to.y !== this.y)) this.move(to.x, to.y, to.at)
 		this.left(this.still ? to.at : larger(heard, this.at), ending)
 	}
