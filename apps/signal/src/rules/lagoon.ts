@@ -137,7 +137,19 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	const land: Land = {
 		back: Function.constFalse,
 		country: Option.none(),
-		encounters: [{at: boss, kind: 4, radius: 5, sand: true, stays: false}],
+		encounters: [
+			{
+				at: boss,
+				boss: true,
+				clear: 0,
+				height: 1.4,
+				key: 0,
+				population: ['doorman'],
+				radius: 5,
+				site: Option.none(),
+				wakes: 7
+			}
+		],
 		exposure: Function.constant(0),
 		floor,
 		ground,

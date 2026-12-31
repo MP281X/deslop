@@ -1,8 +1,9 @@
 import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
 
+import type {Encounter} from '#rules/encounter.ts'
 import {exactHypot, exactSin, exactTan} from '#rules/exact.ts'
 import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
-import type {Land} from '#rules/land.ts'
+import type {Land, SpawnPoint} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
@@ -105,5 +106,20 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		tick: Function.constVoid,
 		water: () => -Infinity,
 		wind: gustAt
+	}
+}
+
+export function testEncounter(at: SpawnPoint, more: Partial<Encounter> = {}): Encounter {
+	return {
+		at,
+		boss: false,
+		clear: 0,
+		height: Infinity,
+		key: 0,
+		population: ['first'],
+		radius: 7,
+		site: Option.none(),
+		wakes: 9,
+		...more
 	}
 }
