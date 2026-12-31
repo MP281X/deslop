@@ -196,9 +196,10 @@ export type StepOptions = {
 	readonly foot: number
 	readonly high: number
 	readonly part?: number
-	readonly strike: number
+	readonly strike?: number
 	readonly till: number
-	readonly trail: number
+	// Degrees its toe hangs behind, 28 if nothing is said.
+	readonly trail?: number
 	readonly x: number
 	readonly yaw?: number
 	readonly z: number

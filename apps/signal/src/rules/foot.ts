@@ -390,7 +390,7 @@ export class Foot {
 
 	private take(step: Step, t: number) {
 		const plan = step.take()
-		if (this.down) this.launch(plan.till - plan.at, {height: plan.high * this.body.k, trail: plan.trail * RAD})
+		if (this.down) this.launch(plan.till - plan.at, {height: plan.high * this.body.k, trail: (plan.trail ?? 28) * RAD})
 		else this.rem = larger(this.rem, (plan.till - t) * 0.9)
 		this.plan.set(step)
 	}
