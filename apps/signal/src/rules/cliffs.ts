@@ -1,22 +1,28 @@
 // The quarry and walker share the packed convex rims. Each bed is a
 // separate solid: undercuts stay open and each exposed cap takes a foot.
-import {Array, Number, Option, Predicate, Schema} from 'effect'
+import {Array, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import beds from './beds.json' with {type: 'json'}
+import {Lie, leanOf, windOf} from './blackcomb.ts'
+import type {Heading} from './blackcomb.ts'
+import {climateAt} from './climate.ts'
 import type {Feature} from './country.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
-import {forRange, larger, smaller} from './math.ts'
+import {forRange, larger, smaller, smooth} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
 import {Vec} from './vector.ts'
 import type {Leg, Watershed} from './watershed.ts'
 import {distanceToRoad, FIELD, noise, PITCH, scatter} from './watershed.ts'
 
-export const BEDS = Schema.Literals(['buttress', 'strata', 'cantilever', 'talus'])
-type Bed = typeof BEDS.Type
 // tan(32°)
 const GRADE = 0.6248693519093275
+// Wide enough for a body to pass between two stones.
+const CLEFT = 1.4
+
+export const BEDS = Schema.Literals(['buttress', 'strata', 'cantilever', 'talus', 'fin', 'comb', 'scree', 'shard'])
+type Bed = typeof BEDS.Type
 const NORMAL = new Vec(0, 1, 0)
 
 function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
@@ -51,18 +57,178 @@ export type Plot = {
 	readonly reserved: (x: number, z: number, r: number) => boolean
 	readonly roads: readonly Leg[]
 }
+// Twenty-five cells of eight metres to a field.
+function eachCell(plot: Plot, visit: (i: number, j: number) => void) {
+	forRange(0, 25, k => {
+		visit(plot.i * 5 + (k % 5), plot.j * 5 + Math.floor(k / 5))
+	})
+}
+type Seat = (name: Bed, centre: Vec, half: Vec, front: Vec, seed: number) => boolean
+type Stand = (name: Bed, at: Heading, half: Heading, over: number) => void
+// A crowd of blades, the tallest in the middle or at one end, each a step along the lean.
+function crowd(stand: Stand, at: Heading, cell: Heading, size: number, seed: number) {
+	if (size < 0.06) return
+	const lean = leanOf(seed)
+	const tall = 1.3 + 4.6 * size * (0.4 + 0.6 * scatter(cell.x, cell.z, seed + 943))
+	forRange(0, size > 0.3 ? 5 : 3, n => {
+		const part = scatter(cell.x * 5 + n, cell.z, seed + 946)
+		const along = (n - 1.6) * (0.45 + 0.6 * size) + 0.7 * part
+		const across = (scatter(cell.x * 5 + n, cell.z, seed + 947) - 0.6) * 1.1
+		const spot = {x: at.x + along * lean.x + across * lean.z, z: at.z + along * lean.z - across * lean.x}
+		const long = n === 3
+		const lesser = n === 1 ? 1 : 0.2 + 0.7 * part * part
+		const share = long ? 0.4 : lesser
+		stand(
+			n % 2 === 0 ? 'shard' : 'fin',
+			spot,
+			{x: 0.38 + 0.3 * part + (long ? 0.3 : 0), z: long ? 2.4 + 2.6 * size : 0.7 + 1.1 * part},
+			tall * share
+		)
+	})
+}
+// Slate stands on edge and leans one way over a whole country: long fins on the windward lip in uneven crowds, ribs down
+// the wall, splinters at its foot. Saddles and the path behind the crest stay open.
+function slate(land: Watershed, plot: Plot, seat: Seat) {
+	if (climateAt((plot.i + 0.5) * FIELD, (plot.j + 0.5) * FIELD, land.seed).comb <= 0) return
+	const lie = new Lie()
+	const seed = land.seed
+	const lean = leanOf(seed)
+	const front = new Vec(lean.x, 0, lean.z)
+	const wind = windOf(seed)
+	const stood = Array.empty<Solid>()
+	const way = new Way()
+	function stand(name: Bed, at: Heading, half: Heading, over: number) {
+		const y = land.read(at.x, at.z, 'bed')
+		const low = Array.reduce(
+			stone(name, new Vec(at.x, y, at.z), new Vec(half.x, 0, half.z), front).outline,
+			y,
+			(least, corner) => smaller(least, land.read(corner.x, corner.z, 'bed'))
+		)
+		// On a wall too steep for it a rib would hang in the air like a wedge.
+		if (name === 'comb' && y - low > 2.4) return
+		// Rooted below its lowest corner.
+		const foot = low - 1.2
+		const size = new Vec(half.x, (y + over - foot) / 2, half.z)
+		// Two blades grow into one another or leave room to pass, never a cleft to be caught in.
+		const place = new Vec(at.x, foot + size.y, at.z)
+		const blade = stone(name, place, size, front)
+		if (
+			Array.some(stood, other => {
+				if (exactHypot(other.centre.x - at.x, other.centre.z - at.z) > other.far + blade.far + CLEFT) return false
+				const near = Array.reduce(blade.outline, Infinity, (least, edge) =>
+					smaller(least, other.away(edge.x, edge.z, way).d)
+				)
+				const gap = larger(
+					0,
+					Array.reduce(other.outline, near, (least, edge) => smaller(least, blade.away(edge.x, edge.z, way).d))
+				)
+				return gap > 0 && gap < CLEFT
+			})
+		) {
+			return
+		}
+		if (seat(name, place, size, front, scatter(plot.i, Math.floor(at.x * 8), seed + 945))) stood[stood.length] = blade
+	}
+	eachCell(plot, (i, j) => {
+		const roll = scatter(i, j, seed + 941)
+		const other = scatter(i, j, seed + 942)
+		const third = scatter(i, j, seed + 943)
+		const at = {x: (i + 0.15 + 0.7 * roll) * 8, z: (j + 0.15 + 0.7 * other) * 8}
+		if (climateAt(at.x, at.z, seed).comb <= 0.5) return
+		lie.find(at.x, at.z, seed)
+		const far = Option.match(land.cirqueAt(at.x, at.z), {
+			onNone: () => Infinity,
+			onSome: bowl => exactHypot(at.x - bowl.at.x, at.z - bowl.at.z)
+		})
+		if (far > 15 && far < 27) {
+			// Ribs hold the wall of the bowl.
+			if (third > 0.3) {
+				stand('comb', at, {x: 0.5 + 0.5 * roll, z: 1.6 + 1.8 * other}, 0.4 + 2.4 * third * roll)
+			}
+			return
+		}
+		if (lie.gate > 0.3 || lie.behind > 7) return
+		const thick = noise(lie.along, lie.nth * 53, 31, seed + 944)
+		if (lie.behind > -5.5) {
+			// Shifted onto the lip.
+			const shift = -2.8 - lie.behind
+			crowd(
+				stand,
+				{x: at.x + shift * wind.x, z: at.z + shift * wind.z},
+				{x: i, z: j},
+				smooth(thick + 0.5 * (third - 0.5), -0.25, 0.75),
+				seed
+			)
+			return
+		}
+		const w = lie.share / lie.crest
+		if (w > 0.45 && thick + 0.9 * third > 0.2) {
+			stand(third < 0.5 ? 'comb' : 'shard', at, {x: 0.5 + 0.6 * roll, z: 1.8 + 2.6 * other}, 0.4 + 2.6 * third * roll)
+		} else if (w > 0.12 && third > 0.72) {
+			stand('scree', at, {x: 0.45 + 0.9 * roll * roll, z: 0.7 + 1.2 * other * roll}, 0.25 + 0.8 * roll * third)
+		}
+	})
+}
+
 export function escarpment(land: Watershed, plot: Plot) {
-	const pieces = Array.empty<Feature>()
+	// The three fins of a bowl stand where its own survey put them.
+	const pieces: Feature[] = pipe(
+		Option.toArray(land.cirqueAt(plot.i * FIELD + 20, plot.j * FIELD + 20)),
+		Array.flatMap(Struct.get('fins')),
+		Array.filter(fin => Math.floor(fin.x / FIELD) === plot.i && Math.floor(fin.z / FIELD) === plot.j),
+		Array.map(fin => ({
+			ring: Option.none(),
+			seed: 0.5,
+			solid: stone(
+				'fin',
+				new Vec(fin.x, fin.y - fin.half.y, fin.z),
+				new Vec(fin.half.x, fin.half.y, fin.half.z),
+				new Vec(fin.lean.x, 0, fin.lean.z)
+			)
+		}))
+	)
 	const cut = new Cut()
 	const from = new Vec()
 	const to = new Vec()
 	const x0 = plot.i * FIELD
 	const z0 = plot.j * FIELD
+	// A stone keeps inside its field, off the roads and out of the water, or is not laid at all.
+	function seat(name: Bed, centre: Vec, half: Vec, front: Vec, seed: number) {
+		if (centre.x <= x0 || centre.x >= x0 + FIELD || centre.z <= z0 || centre.z >= z0 + FIELD) return false
+		const fitted = new Vec(half.x, half.y, half.z)
+		const rock = stone(name, centre, fitted, front)
+		const extent = larger(larger(x0 - rock.x0, rock.x1 - x0 - FIELD), larger(z0 - rock.z0, rock.z1 - z0 - FIELD))
+		if (extent > 0) {
+			const ratio =
+				1 - extent / (extent + smaller(20 - Math.abs(centre.x - x0 - 20), 20 - Math.abs(centre.z - z0 - 20)))
+			if (ratio < 0.35) return false
+			fitted.x = half.x * ratio
+			fitted.z = half.z * ratio
+		}
+		const solid = extent > 0 ? stone(name, centre, fitted, front) : rock
+		if (plot.reserved(centre.x, centre.z, solid.far)) return false
+		if (
+			Array.some(plot.roads, leg =>
+				cut.through(solid, from.put(leg.x, centre.y, leg.z), to.put(leg.x + leg.dx, centre.y, leg.z + leg.dz), 1.55)
+			)
+		) {
+			return false
+		}
+		if (
+			!Array.every(
+				solid.outline,
+				corner => land.read(corner.x, corner.z, 'bed') > land.read(corner.x, corner.z, 'water') + 1.55
+			)
+		) {
+			return false
+		}
+		pieces[pieces.length] = {ring: Option.none(), seed, solid}
+		return true
+	}
+	slate(land, plot, seat)
 	// Search on the shared lattice, including the break in grade on
 	// either side of a terrace. Fit each course inside its owning field.
-	forRange(0, 25, k => {
-		const i = plot.i * 5 + (k % 5)
-		const j = plot.j * 5 + Math.floor(k / 5)
+	eachCell(plot, (i, j) => {
 		const seed = scatter(i, j, land.seed + 811)
 		const turn = scatter(i, j, land.seed + 812)
 		// If the grid centre falls on a road, water or the flat top,
@@ -82,6 +248,7 @@ export function escarpment(land: Watershed, plot: Plot) {
 					const x = a * PITCH
 					const z = b * PITCH
 					const p = land.node(a, b)
+					if (climateAt(x, z, land.seed).comb > 0.5) return Option.none()
 					if (p.bed < p.water + 1.8 || p.fall > 0 || larger(Math.abs(x), Math.abs(z)) < 32) return Option.none()
 					const dx = land.node(a - 2, b).bed - land.node(a + 2, b).bed
 					const dz = land.node(a, b - 2).bed - land.node(a, b + 2).bed
@@ -112,36 +279,7 @@ export function escarpment(land: Watershed, plot: Plot) {
 			const side = shift[1] * smaller(1, face.room * 0.26)
 			const u = face.x + offset * face.out.x + side * face.out.z
 			const v = face.z + offset * face.out.z - side * face.out.x
-			if (u <= x0 || u >= x0 + FIELD || v <= z0 || v >= z0 + FIELD) return false
-			const centre = new Vec(u, (lo + hi) * 0.5, v)
-			const half = new Vec(width, (hi - lo) * 0.5, depth)
-			const rock = stone(name, centre, half, front)
-			const extent = larger(larger(x0 - rock.x0, rock.x1 - x0 - FIELD), larger(z0 - rock.z0, rock.z1 - z0 - FIELD))
-			if (extent > 0) {
-				const ratio = 1 - extent / (extent + smaller(20 - Math.abs(u - x0 - 20), 20 - Math.abs(v - z0 - 20)))
-				if (ratio < 0.35) return false
-				half.x *= ratio
-				half.z *= ratio
-			}
-			const solid = extent > 0 ? stone(name, centre, half, front) : rock
-			if (plot.reserved(u, v, solid.far)) return false
-			if (
-				Array.some(plot.roads, leg =>
-					cut.through(solid, from.put(leg.x, centre.y, leg.z), to.put(leg.x + leg.dx, centre.y, leg.z + leg.dz), 1.55)
-				)
-			) {
-				return false
-			}
-			if (
-				!Array.every(
-					solid.outline,
-					corner => land.read(corner.x, corner.z, 'bed') > land.read(corner.x, corner.z, 'water') + 1.55
-				)
-			) {
-				return false
-			}
-			pieces[pieces.length] = {ring: Option.none(), seed, solid}
-			return true
+			return seat(name, new Vec(u, (lo + hi) * 0.5, v), new Vec(width, (hi - lo) * 0.5, depth), front, seed)
 		}
 		// A full block may straddle a ford or road even though its pivot
 		// is dry. Split a narrower course there rather than leaving a

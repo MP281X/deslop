@@ -77,7 +77,7 @@ it('matches broken rock rims, open undersides, landing heights and road clearanc
 it('lands a networked throw on the lip of a highland overhang', () => {
 	const country = new Country(Function.constant(1))
 	const land = country.land(createTestLand())
-	const ring = Option.getOrThrow(country.field(-6, -6).ledge)
+	const ring = Option.getOrThrow(Array.findFirst(Array.range(-12, 0), i => country.field(i, -6).ledge))
 	const start = new Vec().sum(ring.to, ring.out, 5)
 	const game = new Game(land)
 	assert.isTrue(game.join(0, Option.some({x: start.x, y: land.floor(start.x, start.z, Infinity), yaw: 0, z: start.z})))
