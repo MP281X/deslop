@@ -105,9 +105,11 @@ public struct SidebarPage<Content: View>: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbar {
               along(pose)
+              if pose.across { warning(pose, at: .topBarLeading) }
               if !apart { profile(pose.window) }
               if !apart { button(pose.window) }
-              if !apart { warning(pose) }
+              // Another one than along the top, or iOS stands it before the account once the phone turns.
+              if !apart, !pose.across { warning(pose, at: .topBarTrailing) }
             }
         }
         if items.count > 1 || apart {
@@ -238,9 +240,9 @@ public struct SidebarPage<Content: View>: View {
   }
 
   // Why the page may be out of date stands among the bar's items, after all others where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
-  private func warning(_ pose: PagePose) -> some ToolbarContent {
+  private func warning(_ pose: PagePose, at place: ToolbarItemPlacement) -> some ToolbarContent {
     ForEach([warned].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
-      ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
+      ToolbarItem(placement: place) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
     }
   }
 
