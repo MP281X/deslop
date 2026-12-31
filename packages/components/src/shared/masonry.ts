@@ -58,15 +58,25 @@ export function masonry(
 				shape => 1 / Option.match(shape, {onNone: () => PLAIN.tile, onSome: Number.clamp(SHAPES)})
 			)
 			const empty: readonly Column[] = Array.makeBy(wall.columns, at => ({at, top: 0}))
-			const [heads, near] = Array.mapAccum(
+			const [heads, near] = pipe(
 				heights,
-				Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
-				(columns: readonly Column[], height) =>
-					put(columns, {
-						gap: wall.gap,
-						height,
-						on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
-					})
+				// Don't pull a surviving picture from under the lead into a vacancy beside it.
+				Array.takeWhile(
+					(_, index) =>
+						!Option.exists(
+							wall.prior?.[Number.increment(index)] ?? Option.none<MasonryBox>(),
+							box => box.span === 1 && box.column < 2
+						)
+				),
+				Array.mapAccum(
+					Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
+					(columns: readonly Column[], height) =>
+						put(columns, {
+							gap: wall.gap,
+							height,
+							on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
+						})
+				)
 			)
 			const beside = Array.getSomes(near)
 			const [feet, up] = Array.mapAccum(
