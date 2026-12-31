@@ -27,7 +27,6 @@ const OTHERS = {furthest: 0.022, gain: 0.22} as const
 // Pictures a second in which what is shown moves on, and the steps of one.
 const PICTURES = 60
 const STEP = HZ / PICTURES
-const NEVER = Array.makeBy(RAN_RING, Function.constant(-1))
 
 export type Known = {
 	readonly closed: ActorView
@@ -36,10 +35,6 @@ export type Known = {
 	readonly move: {readonly move: number; readonly t: number}
 	readonly striking: boolean
 	readonly towed: boolean
-}
-
-function copyInputs(to: readonly ActorInput[], from: readonly ActorInput[]) {
-	for (const pair of Array.zip(to, from)) pair[0].copy(pair[1])
 }
 
 function hashInputs(inputs: readonly ActorInput[]) {
@@ -56,11 +51,7 @@ function hashInputs(inputs: readonly ActorInput[]) {
 // What everybody asked in each of the last steps a copy ran, as one number.
 class Ran {
 	private readonly asked = new Int32Array(RAN_RING)
-	private readonly ticks = new Int32Array(NEVER)
-
-	clear() {
-		this.ticks.set(NEVER)
-	}
+	private readonly ticks = new Int32Array(RAN_RING)
 
 	put(tick: number, inputs: readonly ActorInput[]) {
 		this.ticks[tick % RAN_RING] = tick
@@ -74,10 +65,28 @@ class Ran {
 	differs(tick: number, inputs: readonly ActorInput[]) {
 		return this.asked[tick % RAN_RING] !== hashInputs(inputs)
 	}
+}
 
-	set(from: Ran) {
-		this.asked.set(from.asked)
-		this.ticks.set(from.ticks)
+// A copy that runs by itself, from where another one is.
+class Run {
+	readonly game: Game
+	readonly inputs = makeInputs()
+	ran = new Ran()
+
+	constructor(game: Game) {
+		this.game = game
+	}
+
+	take(from: Replica | Run, page: Float64Array) {
+		from.game.save(page)
+		this.game.load(page)
+		for (const pair of Array.zip(this.inputs, from.inputs)) pair[0].copy(pair[1])
+		this.ran = from instanceof Run ? from.ran : new Ran()
+	}
+
+	step() {
+		this.game.step(this.inputs)
+		this.ran.put(this.game.m.tick, this.inputs)
 	}
 }
 
@@ -239,19 +248,16 @@ export class Phone {
 	show: Option.Option<(event: WireEvent) => void> = Option.none()
 	readonly shown: readonly Shown[]
 	readonly slot: number
-	private readonly ahead = makeInputs()
+	private readonly ahead: Run
 	private commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
 	private readonly held = new ActorInput()
 	private readonly missed = {gesture: 0, last: 0, step: 0}
 	private readonly neutral = new ActorInput()
 	private joined = -1
 	private readonly marks: readonly Mark[] = Array.makeBy(ACTORS, () => new Mark())
-	private readonly next: Game
-	private readonly nextInputs = makeInputs()
+	private readonly next: Run
 	private readonly page: Float64Array
 	private readonly puppets: Option.Option<Puppet>[] = Array.makeBy(FRIENDS, () => Option.none())
-	private readonly ran = new Ran()
-	private readonly nextRan = new Ran()
 	private dirty = false
 	private freezeGraceUntil = -Infinity
 	private inPlay = false
@@ -265,7 +271,7 @@ export class Phone {
 	private readonly truth: Replica
 
 	// Where the other friends are shown.
-	private readonly playback = new Playback()
+	private playback = new Playback()
 
 	constructor(make: () => Game, slot: number, seed: Float64Array) {
 		this.slot = slot
@@ -273,23 +279,21 @@ export class Phone {
 		this.closed = make()
 		this.truth = new Replica(this.closed)
 		this.truth.onStep = tick => {
-			if (Option.exists(this.closed.m.fighter(this.slot), fighter => fighter.hook.towed || fighter.act.flies)) {
-				this.towGraceUntil = Number.max(this.towGraceUntil, this.now + 2 * WAIT)
-			}
+			if (this.isPulled(this.closed)) this.towGraceUntil = Number.max(this.towGraceUntil, this.now + 2 * WAIT)
 			this.heed(tick)
 			this.checkDiverged(tick)
-			this.recordFriends(tick)
+			this.recordFriends()
 		}
-		this.live = make()
-		this.next = make()
+		this.ahead = new Run(make())
+		this.live = this.ahead.game
+		this.next = new Run(make())
 		this.page = new Float64Array(this.live.size)
 		this.mine = this.commands[slot] ?? new Commands()
 		this.resume(seed)
-		this.live.load(seed)
-		copyInputs(this.ahead, this.truth.control)
+		this.ahead.take(this.truth, this.page)
 		this.now = this.closed.m.tick
 		this.since = this.now
-		this.recordFriends(this.closed.m.tick)
+		this.recordFriends()
 		this.paint()
 	}
 
@@ -297,20 +301,19 @@ export class Phone {
 		return this.puppets[slot] ?? Option.none<Puppet>()
 	}
 
-	private eachFriend(visit: (puppet: Puppet, slot: number) => void) {
-		forRange(0, FRIENDS, slot => {
-			Option.map(this.puppet(slot), puppet => {
-				visit(puppet, slot)
-			})
-		})
+	private get friends() {
+		return Array.getSomes(this.puppets)
+	}
+
+	// A rope moves him.
+	private isPulled(game: Game) {
+		return Option.exists(game.m.fighter(this.slot), fighter => fighter.hook.towed || fighter.act.flies)
 	}
 
 	// Clear stale remote puppet history and lateness baselines on reconnect or after a long pause.
 	resetDisplay() {
-		this.eachFriend(puppet => {
-			puppet.hide()
-		})
-		this.playback.reset()
+		for (const puppet of this.friends) puppet.hide()
+		this.playback = new Playback(this.playback.jitter)
 	}
 
 	// Called when a JOURNAL packet advances closed.m.tick, to track downlink unevenness.
@@ -324,21 +327,21 @@ export class Phone {
 		if (picture.lost) {
 			if (this.playback.tick > -Infinity) {
 				this.resetDisplay()
-				this.recordFriends(head)
+				this.recordFriends()
 			}
 			this.playback.begin(head, pictureMs)
 		} else {
-			const friends = {oldest: head, speed: 0}
-			this.eachFriend(puppet => {
-				friends.oldest = smaller(friends.oldest, puppet.oldest)
-				if (puppet.oldest < Infinity) friends.speed = larger(friends.speed, puppet.speed)
+			const friends = Array.filter(this.friends, puppet => puppet.oldest < Infinity)
+			this.playback.follow(head, picture.dt, {
+				oldest: Array.reduce(friends, head, (oldest, puppet) => smaller(oldest, puppet.oldest)),
+				speed: Array.reduce(friends, 0, (speed, puppet) => larger(speed, puppet.speed))
 			})
-			this.playback.follow(head, picture.dt, friends)
 		}
-		this.eachFriend((puppet, slot) => {
+		for (const puppet of this.friends) {
+			const slot: number = puppet.body.slot
 			if (this.closed.v[slot]?.on === true && this.hears(slot)) puppet.sample(this.playback.tick, picture.dt)
 			else puppet.hide()
-		})
+		}
 		this.shown[this.slot]?.path.read(pictureMs)
 		forRange(FRIENDS, ACTORS, slot => {
 			const enemy = this.shown[slot]
@@ -353,18 +356,12 @@ export class Phone {
 	}
 
 	metrics(window: {readonly ends: boolean}) {
-		const peak = {jump: 0}
-		this.eachFriend(puppet => {
-			peak.jump = larger(peak.jump, puppet.steps.take(window))
-		})
-		for (const enemy of Array.drop(this.shown, FRIENDS)) peak.jump = larger(peak.jump, enemy.steps.take(window))
+		const jump = Array.reduce([...this.friends, ...Array.drop(this.shown, FRIENDS)], 0, (most, one) =>
+			larger(most, one.steps.take(window))
+		)
 		const jitter = Number.round(this.playback.jitter, 0)
 		if (window.ends) this.playback.jitter = 0
-		return {
-			delay: Number.round(this.playback.behind(this.closed.m.tick), 0),
-			jitter,
-			jump: Number.round(peak.jump * 100, 1)
-		}
+		return {delay: Number.round(this.playback.behind(this.closed.m.tick), 0), jitter, jump: Number.round(jump * 100, 1)}
 	}
 
 	// Somebody came or left, or it was not what the server has. What is shown goes on from where it is.
@@ -376,9 +373,9 @@ export class Phone {
 			return
 		}
 		if (Math.abs(this.closed.m.tick - prevTick) > WAIT) this.resetDisplay()
-		this.recordFriends(this.closed.m.tick)
+		this.recordFriends()
 		this.dirty = true
-		this.ran.clear()
+		this.ahead.ran = new Ran()
 		this.renewing = false
 		this.since = -Infinity
 	}
@@ -393,21 +390,18 @@ export class Phone {
 		this.towGraceUntil = -Infinity
 		for (const shown of this.shown) shown.appear()
 		this.resetDisplay()
-		this.recordFriends(this.closed.m.tick)
+		this.recordFriends()
 		this.settle()
 	}
 
 	// What runs ahead begins again from what is over.
 	private settle() {
 		const settled: number = this.closed.m.tick
-		this.closed.save(this.page)
-		this.live.load(this.page)
-		copyInputs(this.ahead, this.truth.control)
+		this.ahead.take(this.truth, this.page)
 		this.now = settled
 		this.joined = -1
 		this.since = settled
 		this.dirty = false
-		this.ran.clear()
 		this.renewing = false
 		this.freezeGraceUntil = settled + 2 * WAIT
 		this.paint()
@@ -416,7 +410,7 @@ export class Phone {
 	// A press that came too late for its step is let in at one of the next: played again, it is asked for there too, or what it
 	// began here would be gone until the news of it.
 	private heed(tick: number) {
-		if (this.truth.control[this.slot]?.word !== Word.None) {
+		if (this.truth.inputs[this.slot]?.word !== Word.None) {
 			this.missed.gesture = 0
 			return
 		}
@@ -430,15 +424,15 @@ export class Phone {
 	}
 
 	private checkDiverged(tick: number) {
-		const ran = this.renewing && tick > this.since && this.nextRan.has(tick) ? this.nextRan : this.ran
-		if (ran.has(tick) ? ran.differs(tick, this.truth.control) : tick <= this.now) this.dirty = true
+		const ran = this.renewing && tick > this.since && this.next.ran.has(tick) ? this.next.ran : this.ahead.ran
+		if (ran.has(tick) ? ran.differs(tick, this.truth.inputs) : tick <= this.now) this.dirty = true
 	}
 
 	// Journal rows are changes only. A thumb already held at welcome might
 	// not move for many more steps. Restore the stick and lock, never the press.
 	private resume(seed: Float64Array) {
 		this.closed.load(seed)
-		Array.forEach(this.truth.control, (input, slot) => {
+		Array.forEach(this.truth.inputs, (input, slot) => {
 			input.clear()
 			this.closed.m.heard(slot, input)
 		})
@@ -448,7 +442,7 @@ export class Phone {
 		})
 	}
 
-	private recordFriends(tick: number) {
+	private recordFriends() {
 		forRange(0, FRIENDS, slot => {
 			const view = this.closed.v[slot]
 			const mark = this.marks[slot]
@@ -462,7 +456,7 @@ export class Phone {
 			}
 			const puppet = Option.getOrElse(this.puppet(slot), () => new Puppet(slot, this.closed.land))
 			this.puppets[slot] = Option.some(puppet)
-			puppet.record(tick, fighter, lifeOf(mark, view))
+			puppet.record(this.closed.m.tick, fighter, lifeOf(mark, view))
 		})
 	}
 
@@ -576,10 +570,7 @@ export class Phone {
 		this.mine.put(tick, input)
 		if (!this.inPlay) this.replayLeft = 3
 		this.maybeRenew(tick)
-		if (this.live.m.tick < tick) {
-			this.run(tick, this.live, this.ahead)
-			this.ran.put(tick, this.ahead)
-		}
+		if (this.live.m.tick < tick) this.run(this.ahead)
 		if (tick % STEP === 0 || this.shown[this.slot]?.returned !== this.live.v[this.slot]?.returned) {
 			this.paint()
 		}
@@ -599,45 +590,38 @@ export class Phone {
 		input.ask(this.missed.gesture)
 	}
 
-	private run(tick: number, game: Game, inputs: readonly ActorInput[]) {
-		Array.forEach(inputs, (input, slot) => {
+	private run(copy: Run) {
+		const tick = Number.increment(copy.game.m.tick)
+		Array.forEach(copy.inputs, (input, slot) => {
 			const commands = this.commands[slot]
 			if (commands?.has(tick) === true) commands.get(tick, input)
 			else input.done()
 			if (slot === this.slot) this.asksAgain(tick, input)
 		})
-		game.step(inputs)
+		copy.step()
 	}
 
 	// Spread catching up across pictures so a checkpoint or slow frame never stalls one refresh.
 	private renew() {
 		if (!this.renewing) {
-			this.closed.save(this.page)
-			this.next.load(this.page)
-			copyInputs(this.nextInputs, this.truth.control)
+			this.next.take(this.truth, this.page)
 			this.since = this.closed.m.tick
 			this.dirty = false
-			this.nextRan.clear()
 			this.renewing = true
 		}
 		const until = Number.decrement(this.now)
-		while (this.replayLeft > 0 && this.next.m.tick < until) {
-			const step = Number.increment(this.next.m.tick)
-			this.run(step, this.next, this.nextInputs)
-			this.nextRan.put(step, this.nextInputs)
+		while (this.replayLeft > 0 && this.next.game.m.tick < until) {
+			this.run(this.next)
 			this.replayLeft = Number.decrement(this.replayLeft)
 			this.lastReplays += 1
 		}
-		if (this.next.m.tick < until) return
+		if (this.next.game.m.tick < until) return
 		Array.forEach(this.shown, (shown, slot) => {
 			const was = this.live.v[slot]
-			const is = this.next.v[slot]
+			const is = this.next.game.v[slot]
 			if (was?.on === true && is?.on === true) shown.rises(was.y + was.ride - (is.y + is.ride))
 		})
-		this.next.save(this.page)
-		this.live.load(this.page)
-		copyInputs(this.ahead, this.nextInputs)
-		this.ran.set(this.nextRan)
+		this.ahead.take(this.next, this.page)
 		this.renewing = false
 	}
 
@@ -669,7 +653,7 @@ export class Phone {
 
 	private isSelfTowed(slot: number) {
 		if (slot !== this.slot) return false
-		const active = Option.exists(this.live.m.fighter(slot), fighter => fighter.hook.towed || fighter.act.flies)
+		const active = this.isPulled(this.live)
 		if (active) this.towGraceUntil = this.now + WAIT
 		return active || this.now <= this.towGraceUntil
 	}

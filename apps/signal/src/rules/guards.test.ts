@@ -132,7 +132,7 @@ describe('major district garrisons and wire capacity', () => {
 		journal.add(0, 1, commands)
 		game.step([lockOnly])
 		replica.apply(journal.packet(1, sight, 0))
-		assert.strictEqual(replica.control[0]?.lock, lastSlot)
+		assert.strictEqual(replica.inputs[0]?.lock, lastSlot)
 		assert.strictEqual(copy.m.target(0), lastSlot)
 	})
 
