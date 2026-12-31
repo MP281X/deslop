@@ -5,6 +5,7 @@ import {
 	Array,
 	Function,
 	HashMap,
+	MutableHashMap,
 	MutableRef,
 	Number,
 	Option,
@@ -71,8 +72,12 @@ export type TileOptions<M> = {
 	readonly waits?: boolean | undefined
 }
 
-// The first tile still in view when this drawing is replaced.
-const reading = new WeakMap<Drawn, () => number>()
+// A mounted wall remembers each fold’s positions until it goes away.
+type Stood = MasonryBox & {readonly index: number}
+const drawings = new WeakMap<
+	Drawn,
+	{readonly first: () => number; readonly places: MutableHashMap.MutableHashMap<number, HashMap.HashMap<string, Stood>>}
+>()
 
 function tileAt(tile: HTMLElement) {
 	return pipe(tile.dataset['tile'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
@@ -201,11 +206,15 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			})
 		)
 	}
+	const wall = {
+		first: () => Option.getOrUndefined(state.top)?.at ?? 0,
+		places: MutableHashMap.empty<number, HashMap.HashMap<string, Stood>>()
+	}
 	return watch<Drawn>(out => {
 		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
 		function draw() {
 			const next = {columns: state.columns, tiles: Number.max(FIRST_TILES * state.columns, drawnIn(node) * 4)}
-			reading.set(next, () => Option.getOrUndefined(state.top)?.at ?? 0)
+			drawings.set(next, wall)
 			Queue.offerUnsafe(out, next)
 		}
 		function scrolled(event: Event) {
@@ -458,21 +467,24 @@ function byColumns<A>(build: (drawn: Drawn, rows: TileRows) => A) {
 	}
 }
 
-// Only this mounted wall, at this width. Forget the positions when its drawing goes away.
-type Stood = MasonryBox & {readonly index: number}
-const places = new WeakMap<Drawn, HashMap.HashMap<string, Stood>>()
-
 // Every picture whole in its own shape, its width over its height, the first one large.
 export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLayout {
 	const placed = byColumns((drawn, rows) => {
-		const before = places.get(drawn) ?? HashMap.empty<string, Stood>()
+		const wall = drawings.get(drawn)
+		const before = Predicate.isUndefined(wall)
+			? Option.none<HashMap.HashMap<string, Stood>>()
+			: MutableHashMap.get(wall.places, drawn.columns)
 		const keys = Array.zipWith(rows, shapes, (row, shape) => `${row.id}:${Option.getOrUndefined(shape)}`)
-		const prior = Array.map(keys, key => HashMap.get(before, key))
+		const prior = Array.map(keys, key => Option.flatMap(before, HashMap.get(key)))
 		// A removal at or below the first visible tile closes downwards. Above it the wall still stands from the foot.
-		const first = Number.max(0, Number.decrement(reading.get(drawn)?.() ?? 0))
+		const above = Number.max(1, wall?.first() ?? 0)
 		const boxes = masonry(shapes, {
 			columns: drawn.columns,
-			fromTop: Option.exists(prior[first] ?? Option.none<Stood>(), old => old.index === first),
+			fromTop: pipe(
+				prior,
+				Array.take(above),
+				Array.every((place, index) => Option.exists(place, old => old.index === index))
+			),
 			gap: MASONRY_GAP.square,
 			prior
 		})
@@ -489,7 +501,10 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 	})
 	return (drawn, rows) => {
 		const page = drawn.tiles === 0 ? {boxes: [], foot: shapes.length, positions: undefined} : placed(drawn, rows)
-		if (Predicate.isNotUndefined(page.positions)) places.set(drawn, page.positions)
+		const wall = drawings.get(drawn)
+		if (Predicate.isNotUndefined(wall) && Predicate.isNotUndefined(page.positions)) {
+			MutableHashMap.set(wall.places, drawn.columns, page.positions)
+		}
 		return {
 			count: shapes.length,
 			foot: page.foot,

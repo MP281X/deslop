@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, Record, Struct, Tuple, pipe} from 'effect'
 
 // The newest tiles of a column share what it is too long or too short by, a few percent each, so that every older one stands still.
 const SHARED_BY = 10
@@ -90,8 +90,21 @@ export function masonry(
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
 			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
+			// After a deletion each column may end at a different height. Share only the change since then, not that old gap.
+			const previous = Array.groupBy(Array.getSomes(wall.prior ?? []), box => `${box.column}`)
+			const ends = Array.map(heads, head =>
+				pipe(
+					Record.get(previous, `${head.at}`),
+					Option.flatMap(Array.last),
+					Option.match({onNone: Function.constant(0), onSome: box => box.top + box.height})
+				)
+			)
+			// A different collection (such as a filtered wall) has no common foot.
+			const aligned =
+				Array.isReadonlyArrayNonEmpty(ends) &&
+				Array.max(ends, Order.Number) - Array.min(ends, Order.Number) <= 3 / SHAPES.minimum
 			const columns = Array.zipWith(heads, feet, (head, foot) => ({
-				end: head.top + foot.top,
+				end: head.top + foot.top - (aligned ? (ends[head.at] ?? 0) : 0),
 				newest: pipe(
 					byColumn,
 					Record.get(`${head.at}`),
@@ -102,11 +115,19 @@ export function masonry(
 			const end = Number.sumAll(Array.map(columns, Struct.get('end'))) / wall.columns
 			// A short wall ends as it does.
 			const isShort = Array.some(columns, column => column.newest.length < SHARED_BY)
-			const shares = Array.map(columns, column => ({
-				// Dealt from the foot up, the newest stand highest.
-				above: pipe(column.newest, Array.last, Option.match({onNone: Function.constant(0), onSome: Struct.get('top')})),
-				scale: isShort ? 1 : 1 + (end - column.end) / Number.sumAll(Array.map(column.newest, Struct.get('height')))
-			}))
+			const shares = Array.map(columns, column => {
+				const change = isShort ? 0 : (end - column.end) / Number.sumAll(Array.map(column.newest, Struct.get('height')))
+				return {
+					// Dealt from the foot up, the newest stand highest.
+					above: pipe(
+						column.newest,
+						Array.last,
+						Option.match({onNone: Function.constant(0), onSome: Struct.get('top')})
+					),
+					// A wholesale replacement must not flatten a column to clear a gap.
+					scale: 1 + (Predicate.isUndefined(wall.prior) ? change : Number.clamp(change, {maximum: 0.5, minimum: -0.5}))
+				}
+			})
 			// Removing a tile closes its gap below it, not all the way up to the head.
 			const [, rest] = Array.mapAccum(dealt, heads, (filled, box, index) =>
 				put(filled, {
