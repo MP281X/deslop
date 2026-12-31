@@ -208,14 +208,58 @@ export function startAlert(ride: Ride, now: DateTime.Utc) {
 	}
 }
 
-// A new phase, colour, platform, problem or departure comes at once, since a train is missed by minutes; anything else, a moved landing included, may wait for the phone.
-export function urgencyOf(props: ActivityProps) {
+// What the phone draws from now on by its own clock, whatever it was told: a leg that arrived is gone, one that left no longer says when to go or from where, and nobody sees the seconds of a time or the phase of a day that moves by the clock.
+export function seenOf(props: ActivityProps, now: DateTime.Utc) {
+	const held = Option.isSome(props.held)
+	const passed = held
+		? 0
+		: pipe(
+				props.legs,
+				Array.takeWhile(leg => DateTime.isLessThanOrEqualTo(leg.arrivesAt, now)),
+				Array.length,
+				Number.min(Number.decrement(props.legs.length))
+			)
+	const legs = Array.drop(props.legs, passed)
 	return {
-		departs: Array.map(props.legs, Struct.get('departs')),
-		held: props.held,
-		paces: Array.map(props.legs, Struct.get('paces')),
-		phase: props.phase,
-		posts: Array.map(props.legs, leg => Option.flatMap(leg.post, Struct.get('value'))),
-		problems: Array.map(props.legs, leg => [leg.problem, Option.flatMap(leg.onward, Struct.get('tone'))])
+		boards: Option.map(props.held, () => props.phase === 'boarding'),
+		done: props.done,
+		legs: Array.map(legs, (leg, index) => {
+			const waits =
+				Option.isSome(leg.problem) ||
+				(held && index === 0 ? props.phase === 'boarding' : DateTime.isGreaterThan(leg.departsAt, now))
+			return {
+				...Struct.pick(leg, ['arrives', 'arrivesWas', 'coach', 'departs', 'departsWas', 'from', 'glyph']),
+				...Struct.pick(leg, ['problem', 'seat', 'title', 'to']),
+				// Only told on the way to a leg that is drawn.
+				onward: Option.filter(leg.onward, () => Number.increment(index) < legs.length),
+				waiting: Option.liftPredicate(
+					{goAt: DateTime.startOf(leg.goAt, 'minute'), late: leg.late, paces: leg.paces, post: leg.post},
+					() => waits
+				)
+			}
+		})
+	}
+}
+
+// How long after its report ran out a phone out of reach still calls a platform the one to stand at. Each update moves that moment, so this is also how often one is sent for nothing else; a phone in reach is told of a quiet report at once.
+export const PATIENCE = Duration.minutes(10)
+
+// Whether the phone would call a platform the last one seen while its report still holds.
+export function lapses(shown: ActivityProps, next: ActivityProps) {
+	return Option.exists(Option.all({next: next.freshUntil, shown: shown.freshUntil}), until =>
+		DateTime.isLessThan(until.shown, DateTime.subtractDuration(until.next, PATIENCE))
+	)
+}
+
+// A new colour, platform, problem or departure comes at once, since a train is missed by minutes, and so does a held ride that leaves; anything else, a moved landing included, may wait for the phone.
+export function urgencyOf(seen: ReturnType<typeof seenOf>) {
+	return {
+		boards: seen.boards,
+		departs: Array.map(seen.legs, Struct.get('departs')),
+		paces: Array.map(seen.legs, leg => Option.map(leg.waiting, Struct.get('paces'))),
+		posts: Array.map(seen.legs, leg =>
+			pipe(leg.waiting, Option.flatMap(Struct.get('post')), Option.flatMap(Struct.get('value')))
+		),
+		problems: Array.map(seen.legs, leg => [leg.problem, Option.flatMap(leg.onward, Struct.get('tone'))])
 	}
 }

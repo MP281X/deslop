@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
 
 import {Activity, ActivityPropsJson, ChannelId} from './contract.ts'
-import {activeWindow, urgencyOf} from './policy.ts'
+import {activeWindow, lapses, seenOf, urgencyOf} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
 import {journeysOf} from '#connections/shared.ts'
@@ -309,10 +309,42 @@ it('tells the phone at once of every minute the departure moves, and lets the la
 				departureEstimated: DateTime.toEpochMillis(at(departs))
 			})
 		)
-		return urgencyOf(projection(rides, stepOf(rides, now), now))
+		return urgencyOf(seenOf(projection(rides, stepOf(rides, now), now), now))
 	}
 	assert.isFalse(Equal.equals(urgency('09:42', '11:47'), urgency('09:38', '11:47')))
 	assert.isTrue(Equal.equals(urgency('09:42', '11:47'), urgency('09:42', '11:49')))
+})
+
+it('has nothing new to send for what the phone already does by its clock, or for a report that says the same', () => {
+	const gate = {departureGate: 'D5'}
+	function shows(asked: string, fields: Partial<typeof RideTracking.Encoded>, now: string) {
+		const rides = day(fresh(at(asked), fields))
+		return seenOf(projection(rides, stepOf(rides, at(asked)), at(asked)), at(now))
+	}
+	const left = {...gate, departureActual: DateTime.toEpochMillis(at('09:30')), state: 'airborne'} as const
+	// Checked again, boarding, and gone as planned: the platform behind it no longer matters.
+	assert.deepStrictEqual(shows('08:40', gate, '08:42'), shows('08:42', gate, '08:42'))
+	assert.deepStrictEqual(shows('08:40', gate, '09:05'), shows('09:05', gate, '09:05'))
+	assert.deepStrictEqual(shows('08:40', gate, '09:35'), shows('09:35', left, '09:35'))
+	// Nor does a landing on time, after which the phone shows the next leg.
+	assert.deepStrictEqual(shows('09:35', left, '11:36').legs[0]?.title, 'FR 206')
+	// Another gate, a minute's delay, a later landing and a ride still at its gate are news.
+	for (const news of [{departureGate: 'D6'}, {...gate, ...LATE}, {...gate, ...LANDS}, {}]) {
+		assert.notDeepEqual(shows('08:40', gate, '08:42'), shows('08:42', news, '08:42'))
+	}
+	assert.notDeepEqual(shows('08:40', gate, '09:35'), shows('09:35', gate, '09:35'))
+})
+
+function checked(now: string) {
+	const rides = day(fresh(at(now), {departureGate: 'D5'}))
+	return projection(rides, stepOf(rides, at(now)), at(now))
+}
+
+it('renews a gate that still holds only before the phone would call it the last one seen', () => {
+	assert.deepStrictEqual(
+		Array.map(['08:45', '08:50', '08:55', '09:00'], now => lapses(checked('08:40'), checked(now))),
+		[false, false, true, true]
+	)
 })
 
 it('lets only the report of a ride still to board go quiet on the phone', () => {

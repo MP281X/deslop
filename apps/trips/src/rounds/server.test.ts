@@ -35,7 +35,6 @@ import {SessionId} from '@deslop/runtime/shared/auth'
 import {Rounds} from './server.ts'
 
 import {ActivityPropsJson} from '#activities/contract.ts'
-import type {RunningActivities} from '#activities/contract.ts'
 import {Activities} from '#activities/server.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 import {Rides} from '#rides/server.ts'
@@ -326,13 +325,6 @@ function cancelledIn(days: number) {
 }
 const bothRegistered = Effect.andThen(registered, register(DEV_STARTER))
 
-// Where the one running activity goes, leg by leg.
-function goes(activities: RunningActivities) {
-	return Effect.map(Schema.decodeUnknownEffect(ActivityPropsJson)(activities[0]?.props), props =>
-		Array.map(props.legs, Struct.get('to'))
-	)
-}
-
 // A pinned airport clock and real files, so a restart reopens the database the last run wrote.
 it.layer(
 	Layer.mergeAll(
@@ -468,7 +460,7 @@ it.layer(
 	)
 
 	test.effect(
-		'a connection refreshes the same activity, moves it on to the next leg and ends after the final arrival',
+		'a connection keeps the same activity, which the phone moves on to the next leg unasked, and ends after the final arrival',
 		Effect.fnUntraced(function* () {
 			const serve = yield* server
 			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
@@ -500,16 +492,13 @@ it.layer(
 					yield* registered
 					const runningHere = activities.running({bundle: 'xyz.mp281x.trips'})
 					const original = yield* runningHere
-					assert.deepStrictEqual(yield* goes(original), ['Heathrow', 'Dublin'])
+					const props = yield* Schema.decodeUnknownEffect(ActivityPropsJson)(original[0]?.props)
+					assert.deepStrictEqual(Array.map(props.legs, Struct.get('to')), ['Heathrow', 'Dublin'])
 					yield* TestClock.adjust('1 minute')
 					yield* rounds.tick
-					const connected = yield* runningHere
-					assert.strictEqual(connected[0]?.channel, original[0]?.channel)
-					assert.deepStrictEqual(yield* goes(connected), ['Dublin'])
+					assert.deepStrictEqual(yield* runningHere, original)
 					assert.strictEqual(MutableRef.get(standIn.created), 1)
-					const attempts = MutableRef.get(standIn.attempts)
-					yield* rounds.tick
-					assert.strictEqual(MutableRef.get(standIn.attempts), attempts)
+					assert.strictEqual(MutableRef.get(standIn.attempts), 0)
 					yield* TestClock.adjust('64 minutes')
 					yield* rounds.tick
 					assert.deepStrictEqual(yield* runningHere, [])

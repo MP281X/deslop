@@ -122,7 +122,6 @@ export class RunningActivity extends Schema.Class<RunningActivity, {readonly bra
 	url: Schema.String
 }) {}
 
-export type RunningActivities = typeof RunningActivities.Type
 export const RunningActivities = Schema.Array(RunningActivity)
 
 // Read between rounds, on the same clock that stamps push-to-start.
