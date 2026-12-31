@@ -14,7 +14,7 @@ import {
 } from 'effect'
 
 import {focusStop} from './focus.ts'
-import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward, turnPage} from './layout.ts'
+import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward, turnPage, wallEnd} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
@@ -193,8 +193,15 @@ function scrollList(event: KeyboardEvent) {
 		// With Shift the others select text.
 		Option.filter(() => event.key === ' ' || !event.shiftKey),
 		Option.flatMap(row => {
-			if ((event.key === 'Home' || event.key === 'End') && row.matches(`[data-tile] ${ROW}`)) {
-				return Option.map(event.key === 'Home' ? Array.head(rowsInSight()) : Array.last(rowsInSight()), focusStop)
+			if (event.key === 'End') {
+				const end = wallEnd.get(row.closest('[data-count]') ?? row)
+				if (Predicate.isNotUndefined(end)) {
+					end()
+					return Option.some(undefined)
+				}
+			}
+			if (event.key === 'Home' && row.matches(`[data-tile] ${ROW}`)) {
+				return Option.map(Array.head(rowsInSight()), focusStop)
 			}
 			return turnPage(event, scrollerOf(row))
 		})

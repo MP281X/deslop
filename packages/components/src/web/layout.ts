@@ -253,6 +253,9 @@ function wayTo(key: string, from: Edges, to: Edges) {
 
 const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
 
+// A wall knows when its last batch is ready, also for End pressed from the page.
+export const wallEnd = new WeakMap<Element, () => void>()
+
 // Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
 export function edgesToward(key: string, at: number, tiles: readonly Edges[]) {
 	if (key === 'Home') return Option.some(0)

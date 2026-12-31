@@ -36,6 +36,7 @@ import {
 	scrollerOf,
 	standingOf,
 	tileToward,
+	wallEnd,
 	watch
 } from './layout.ts'
 import type {Standing} from './layout.ts'
@@ -241,7 +242,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				return {
 					...knownOf(tile),
 					guess: standingOf(tile, {edge: from, within: node}).guess,
-					part: Number.min(1 / 2, shows / Number.min(to - from, box.height)),
+					part: Number.min(1, shows / Number.min(to - from, box.height)),
 					shows
 				}
 			}),
@@ -256,9 +257,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		}
 		remember({moved: false})
 	}
-	function count() {
-		return pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
-	}
 	function land(link: HTMLElement) {
 		link.focus({preventScroll: true})
 		link.scrollIntoView({block: 'nearest'})
@@ -266,14 +264,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	}
 	function onKeyDown(event: KeyboardEvent) {
 		if (event.defaultPrevented || hasModifier(event) || event.shiftKey) return
-		if (event.key !== 'Home' && event.key !== 'End' && !String.startsWith(event.key, 'Arrow')) return
+		if (event.key !== 'Home' && !String.startsWith(event.key, 'Arrow')) return
 		const tiles = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]'))
-		// End means the last tile, not the last one in the first batch.
-		if (event.key === 'End' && tiles.length < count()) {
-			event.preventDefault()
-			state.end = true
-			return
-		}
 		pipe(
 			Option.liftPredicate(event.target, target => target instanceof HTMLElement),
 			Option.flatMapNullishOr(target => target.closest<HTMLElement>('[data-tile]')),
@@ -468,6 +460,19 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			drawings.set(next, wall)
 			Queue.offerUnsafe(out, next)
 		}
+		function drawing() {
+			const count = pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
+			return state.columns > 0 && drawnIn(node) < count
+		}
+		function toEnd() {
+			state.end = drawing()
+			if (!state.end && (document.activeElement === document.body || node.contains(document.activeElement))) {
+				Option.map(
+					Option.fromNullishOr(node.querySelector<HTMLElement>('[data-tile]:last-child [data-row-link]')),
+					land
+				)
+			}
+		}
 		function settle() {
 			remember({moved: false})
 			const on = Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]'))
@@ -495,17 +500,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				}
 			}
 			stopAtOne(node, {entering: false})
-			if (state.columns > 0 && drawnIn(node) < count()) {
-				draw()
-			} else if (state.end) {
-				state.end = false
-				if (node.contains(document.activeElement)) {
-					Option.map(
-						Option.fromNullishOr(node.querySelector<HTMLElement>('[data-tile]:last-child [data-row-link]')),
-						land
-					)
-				}
-			}
+			if (drawing()) draw()
+			else if (state.end) toEnd()
 		}
 		const changed = new MutationObserver(changes => {
 			// The first tiles drawn: the page may be on its way to where it was left.
@@ -627,6 +623,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				})
 			)
 		}
+		wallEnd.set(node, toEnd)
 		// At once, so the first tiles wait for no other frame.
 		measure()
 		const resized = new ResizeObserver(measure)
@@ -646,6 +643,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		state.positions = measureTiles()
 		settle()
 		return () => {
+			wallEnd.delete(node)
 			drawn.disconnect()
 			changed.disconnect()
 			resized.disconnect()
