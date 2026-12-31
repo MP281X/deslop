@@ -17,7 +17,7 @@ import {TicketPreview} from './previews/screen.ts'
 import {TripsReads, activated, left, registering, savedDocuments} from './reads.ts'
 import {boardingCodes} from './tickets/shared.ts'
 import type {TicketCode} from './tickets/shared.ts'
-import {Message, clockOf, definition, rideOf, update} from './workspace/screen.ts'
+import {Message, clockOf, definition, nameOf, rideOf, update} from './workspace/screen.ts'
 
 import {tripLines} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
@@ -135,10 +135,7 @@ const Screen = definition.make({
 		const lines = Array.flatMap(Option.toArray(board), days => tripLines(days, now, {past}))
 		return {
 			...reads,
-			...actionParts(p, model, {
-				message: Message,
-				nameOf: ride => Option.map(rideOf(model, ride), asked => `${titleOf(asked)} to ${placeAndDay(asked)}`)
-			}),
+			...actionParts(p, model, {message: Message, nameOf: ride => Option.map(rideOf(model, ride), nameOf)}),
 			// Hears one of a leg's actions by its id, from its menu, its swipe or its context menu.
 			act: hear(p, (chosen: string) =>
 				pipe(

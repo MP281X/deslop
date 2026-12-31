@@ -15,8 +15,9 @@ import {Delete, OpenDocument, Rides} from '#reads.ts'
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {activityRide, itinerary, travelled} from '#itinerary/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
+import type {Ride} from '#rides/contract.ts'
 import {boardOf} from '#rides/screen.ts'
-import {placeAndDay} from '#rides/shared.ts'
+import {placeAndDay, titleOf} from '#rides/shared.ts'
 
 // Away for longer than this, the next ride is wanted again, not the one last looked at.
 const GLANCED = Duration.minutes(10)
@@ -96,6 +97,11 @@ function itineraryOf(model: Model, now: DateTime.Utc) {
 
 export function rideOf(model: Model, id: RideId) {
 	return Option.flatMap(boardOf(model), board => Array.findFirst(board.rides, ride => ride.id === id))
+}
+
+// What a ride is called where it is deleted: before, and when it could not be.
+export function nameOf(ride: Ride) {
+	return `${titleOf(ride)} to ${placeAndDay(ride)}`
 }
 
 function idsOf(model: Model) {
@@ -227,7 +233,7 @@ function remove($: Step, now: DateTime.Utc, id: RideId) {
 					onFailure: error =>
 						Message.Answered({
 							action: id,
-							failure: Failure.of(error, {app: 'Trips', title: `Couldn’t delete ${placeAndDay(ride)}`})
+							failure: Failure.of(error, {app: 'Trips', title: `Couldn’t delete ${nameOf(ride)}`})
 						}),
 					onSuccess: () => Message.Answered({action: id, failure: Option.none()})
 				})
