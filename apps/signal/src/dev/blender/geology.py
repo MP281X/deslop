@@ -1,5 +1,6 @@
 """Carve below the walker's rim. All cuts are in packed, Y-up coordinates."""
 import json
+import math
 import random
 from pathlib import Path
 from mathutils import Vector
@@ -8,7 +9,8 @@ from mathutils import Vector
 LIME = {'buttress': (.57, .34, -.13), 'strata': (.39, -.22, .21),
         'cantilever': (.69, -.27, -.12), 'talus': (.43, .46, .18),
         'ledge': (.31, .12, -.28), 'needle': (.6, -.36, .12), 'spur': (.48, .1, .49)}
-SLATE = {'fin', 'comb', 'scree', 'shard'}
+# How the crown of a blade falls away across each axis, from one end at full height: slate splits to an edge.
+SLATE = {'fin': (.1, -.5), 'comb': (-.06, .55), 'scree': (.24, .1), 'shard': (-.2, .42)}
 UP = Vector((0, 1, 0))
 
 
@@ -69,10 +71,14 @@ def quarry(Part):
         for a, b in edges:
             assert all((b-a).cross(c-a).y < 0 for c in rim if c != a and c != b)
 
+        fall = SLATE.get(name, (0, 0))
+        crown = Vector((fall[0], 1, fall[1])).normalized()
+
         def cut(p, h, depth):
             q = p-p.normalized()*depth
             # At subdivided edges, round towards the interior, not through the rim.
-            v = Vector((round(q.x), round(h*1024), round(q.z)))
+            v = Vector((round(q.x), round(h*1024*(1-sum(abs(a)*(.5+math.copysign(1, a)*b/1024)
+                                                               for a, b in zip(fall, (p.x, p.z))))), round(q.z)))
             if any((b-a).cross(v-a).y > 0 for a, b in edges):
                 v.x, v.z = round(q.x*.995), round(q.z*.995)
             assert all((b-a).cross(v-a).y <= 0 for a, b in edges)
@@ -96,6 +102,6 @@ def quarry(Part):
         for high in (False, True):
             points = [row[-1][0] for row in reversed(rows)] if high else [row[0][0] for row in rows]
             part.faces.append(tuple(part.add_vert(p, 1, 0, 0, 1 if high else .44, tag=tag,
-                                                  normal=UP if high else -UP) for p in points))
+                                                  normal=crown if high else -UP) for p in points))
         assert len(part.verts) <= 420
         yield part

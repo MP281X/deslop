@@ -8,6 +8,8 @@ export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
 export const DISTRICT = 4 * FIELD
+// One realm holds whole towns; none crosses its border.
+export const REALM = 640
 
 export function basin(x: number, z: number) {
 	return larger(Math.abs(x), Math.abs(z)) <= 20

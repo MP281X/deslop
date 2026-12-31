@@ -4,7 +4,6 @@ import {cliffRing, escarpment} from './cliffs.ts'
 import {elderOf} from './elders.ts'
 import {Errand, finish} from './errand.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {REALM} from './growth.ts'
 import {FIELD_RINGS, STEP_HEIGHT, gripOn} from './land.ts'
 import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
 import type {Stamp} from './mason.ts'
@@ -16,7 +15,7 @@ import {watchOf} from './posts.ts'
 import {buildings, courses} from './sites.ts'
 import type {Solid} from './solid.ts'
 import {Cut, makeBox, makePost} from './solid.ts'
-import {basin, DISTRICT, FIELD, fieldKey, PITCH, scatter, WORLD_SEED} from './survey.ts'
+import {REALM, basin, DISTRICT, FIELD, fieldKey, PITCH, scatter, WORLD_SEED} from './survey.ts'
 import {holding, wardsAt} from './town.ts'
 import {Vec} from './vector.ts'
 import type {Site as Ward} from './ward.ts'
@@ -634,7 +633,7 @@ export class Country {
 	private *approach(i: number, j: number) {
 		const realm = this.map.realm((i + 0.5) * FIELD, (j + 0.5) * FIELD)
 		yield* finish(realm)
-		for (const site of Option.match(realm.value, {
+		for (const site of Option.match(realm.value.town, {
 			onNone: () => Array.empty<Ward>(),
 			onSome: town => wardsAt(town, i, j)
 		})) {

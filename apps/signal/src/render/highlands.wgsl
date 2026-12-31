@@ -154,11 +154,21 @@ fn coursed(w:vec3f,n:vec3f,d:f32)->Course{
  let turned=normalize(n+steep*.42*vec3f(lean.x,.5*lean.y+.1,-lean.y));
  return Course(turned,steep*tone,steep*cut*(1.-smoothstep(45.,130.,d)));
 }
+const SPLIT=mat3x3f(.36,.48,-.8,-.8,.6,0.,.48,.64,.6);
 // Local metres for quarried faces, world metres for uncut banks. Let a
 // stroke die before the next joint, not trace the perimeter of a noise cell.
 fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sheet{
  var course=Course(face,0.,0.);
+ // The ground itself is darker than the splinters standing on it.
+ let ground=family==5.5;
+ let slate=family==5.||ground;
  if(family==0.&&d<170.){course=coursed(w,face,d);}
+ if(ground&&d<170.){
+  // Slate splits on edge: the same beds, stood up and closer together.
+  course=coursed(SPLIT*w*1.7,SPLIT*face,d*1.7);
+  let sheer=(1.-smoothstep(.7,.88,face.y))*(1.-climate);
+  course=Course(normalize(mix(face,course.n*SPLIT,sheer)),course.shade*sheer,course.ink*sheer);
+ }
  let n=course.n;
  let near=1.-smoothstep(42.,105.,d);
  let mass=noise4(w.xz*.119+w.y*vec2f(.057,-.09));
@@ -166,7 +176,6 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  var shade=max(mix(exposure,1.-daylightAt(w,n),near*.77),1.-ao);
  shade=saturate(shade+course.shade);
  if(d<15.){shade=max(shade,bootContact(w));}
- let slate=family==5.;
  var ink=course.ink;
  if(family!=0.&&d<40.){
   let q=select(bed,vec2f(bed.y,bed.x-.21*bed.y),slate);
@@ -179,7 +188,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   let run=smoothstep(.43,.64,stroke.r+.32*tooth.r);
   let spur=smoothstep(.54,.75,stroke.a+.24*tooth.b)*select(1.,.28,slate);
   let width=.007+.00048*d;
-  ink=(1.-smoothstep(9.,40.,d))*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b)));
+  ink=(1.-smoothstep(9.,40.,d))*select(1.,(1.-smoothstep(.62,.84,n.y))*(1.-climate),ground)*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b)));
  }
  let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,n.y+.49*(mass.a-.5));
  let detail=ink*(1.-.84*snow);
@@ -187,7 +196,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
  if(slate){
   dye=mix(vec3f(.18,.263,.335),vec3f(.054,.078,.115),dark);
-  dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y);
+  dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y)*select(1.,.3+.34*mass.g,ground);
  }else if(family==6.){
   let moss=smoothstep(.29,.83,n.y)*smoothstep(.18,.59,mass.g);
   dye=mix(dye*.84,vec3f(.325,.415,.179),moss);
@@ -219,6 +228,11 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   }
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
+ // Where nothing grows the ground is slate, and snow keeps a torn edge on it.
+ if(i.climate.x+.5*(smoothN(p*.31)-.5)< -1.2){
+  let edge=.62*(smoothN(p*.23+w.y*.11)-.5)+.34*(smoothN(p*1.1)-.5)+.12*(paperNoise(p*5.)-.5);
+  return outcrop(w,n,d,smoothstep(.4,.6,i.climate.y+edge),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),5.5,1.);
+ }
  if(n.y<.85||alpine>43.||i.climate.y>.5){
   return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),0.,1.);
  }

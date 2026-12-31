@@ -2,15 +2,15 @@
 // Integer mixing and polynomial interpolation keep hosts and WebKit in agreement.
 import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
+import {cirque, combAt, hollow, hollows} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
 import {Errand} from './errand.ts'
 import {exactHypot} from './exact.ts'
-import {REALM} from './growth.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {floorAt} from './rootvault.ts'
 import {shelfAt, streamAt} from './splitwater.ts'
-import {PITCH, FIELD, DISTRICT, scatter, noise, survey, fieldKey} from './survey.ts'
+import {PITCH, FIELD, DISTRICT, REALM, scatter, noise, survey, fieldKey} from './survey.ts'
 import {gatesOf, outside, settle, shape} from './town.ts'
 import {Vec} from './vector.ts'
 
@@ -124,7 +124,7 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	// Resistant shelves flank both the head of the plunge and narrow
 	// alpine gorges. Flat caps give the hook a dry landing above the cut.
 	const rimRock = reach * smooth(along, -3, 1)
-	const gorgeWall = smooth(fold, 0.5, 0.96) * smooth(ridge * ridge, 0.3, 0.83)
+	const gorgeWall = smooth(fold, 0.5, 0.96) * smooth(ridge * ridge, 0.3, 0.83) * (1 - climate.comb)
 	const ledges = larger(rimRock, gorgeWall * (1 - reach)) * smooth(valley, width * 0.84, width + 1.32)
 	const floor =
 		stream - shoreDepth + margin * (0.21 * gravel + 0.14 * smooth(gravel, 0.36, 0.72)) + spur * 2.7 + ledges * 2.15
@@ -147,7 +147,8 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	const place = {continent: p.continent, grade: slope, grit, valley: Math.abs(p.axis), x, z}
 	const bench = climate.split > 0 ? shelfAt(place, seed) : 0
 	const wood = climate.root > 0 ? floorAt(place, seed) : 0
-	const relief = lerp(lerp(eroded, bench, climate.split), wood, climate.root)
+	const comb = combAt({comb: climate.comb, continent: p.continent, grit, x, z}, seed)
+	const relief = lerp(lerp(lerp(eroded, bench, climate.split), wood, climate.root), comb.bed, climate.comb)
 	const shoreward = smooth(p.continent, -4, 8)
 	const low = lerp(relief, floor, shoreward)
 	const wall = smooth(valley, width + 1.55 + 2.42 * larger(rimRock, gorgeWall), width + 27 + knoll * 7 - 10 * reach)
@@ -159,14 +160,18 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	const step = smooth(fraction, 0.39, 0.61) - fraction
 	const apron = smooth(flank - stream, 2.4, 8.5)
 	const exposed =
-		(1 - climate.root) * larger(smooth(crag, 0.045, 0.36), smooth(relief - low, 9, 36) * (1 - smooth(wall, 0.78, 1)))
+		(1 - climate.root) *
+		(1 - climate.comb) *
+		larger(smooth(crag, 0.045, 0.36), smooth(relief - low, 9, 36) * (1 - smooth(wall, 0.78, 1)))
 	const height = flank + 7.6 * step * apron * exposed * (1 - reach) * (0.97 - 0.31 * channel)
 	const join = smooth(rim, 24, 78)
 	const meadow = 1.1 + 0.055 * (rim - 20) + knoll * 0.7 + grit * 0.28
 	const bank = rim >= 28 ? meadow : lerp(shore(x, z), meadow, smooth(rim, 20, 28))
 	const bed = lerp(bank, height, join)
 	const water = stream * join
-	return {bed, fall, grove, i, j, snow: smooth(bed + grove * 6 + grit * 2, 53, 67), water}
+	const snow = lerp(smooth(bed + grove * 6 + grit * 2, 53, 67), comb.snow, climate.comb * join)
+	// Nothing grows on the slate: below -1.5 the ground is bare rock or snow.
+	return {bed, fall, grove: lerp(grove, -2.5, climate.comb * join), i, j, snow, water}
 }
 
 const Kind = Schema.Literals(['shrine', 'town', 'hamlet', 'aqueduct', 'tower'])
@@ -294,11 +299,13 @@ function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): read
 		const point = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
 		const y: number = point.bed
 		const fall = map.gorgeAt(x, z)
+		const bowl = Option.getOrUndefined(map.cirqueAt(x, z))
 		const cost =
+			6 * (Predicate.isUndefined(bowl) ? 0 : larger(0, 46 - exactHypot(x - bowl.at.x, z - bowl.at.z))) +
 			12 * (Predicate.isUndefined(fall) ? 0 : larger(0, 20 - exactHypot(x - fall.x, z - fall.z))) +
 			Math.abs(y - h) +
 			12 * larger(0, point.water + 0.25 - y) +
-			(map.reserved(x, z, 12) ? 60 : 0) +
+			(map.settled(x, z, 12) ? 60 : 0) +
 			// By the river nothing can be cut: cross where it runs level with the way.
 			(Math.abs(survey(x, z, map.seed).axis) < 14 ? 4 * larger(0, Math.abs(y - h) - shoulder) : 0) +
 			Math.abs(k - wander * 1.45) * 0.55
@@ -472,9 +479,19 @@ export class Watershed {
 		readonly i: number
 		readonly j: number
 		readonly work: ReturnType<Watershed['settling']>
-	}[] = []
+	}[] = [];
+	// What one realm holds: a bowl under a ridge, its towns, or neither.
+	private *survey(i: number, j: number) {
+		const bowl = cirque(i, j, this.seed)
+		yield
+		const town = yield* settle(i, j, this.seed, {
+			bowl,
+			read: (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
+		})
+		return {bowl, town}
+	}
 	private settling(i: number, j: number) {
-		return new Errand(settle(i, j, this.seed, (u, v) => this.raw(Math.floor(u / PITCH), Math.floor(v / PITCH))))
+		return new Errand(this.survey(i, j))
 	}
 	realm(x: number, z: number) {
 		const i = Math.floor(x / REALM)
@@ -487,9 +504,15 @@ export class Watershed {
 		return work
 	}
 	townAt(x: number, z: number) {
-		return Option.getOrUndefined(this.realm(x, z).value)
+		return Option.getOrUndefined(this.realm(x, z).value.town)
+	}
+	cirqueAt(x: number, z: number) {
+		return this.realm(x, z).value.bowl
 	}
 	reserved(x: number, z: number, margin: number) {
+		return this.settled(x, z, margin) || Option.exists(this.cirqueAt(x, z), bowl => hollows(bowl, x, z, margin))
+	}
+	settled(x: number, z: number, margin: number) {
 		const place = this.townAt(x, z)
 		return Predicate.isNotUndefined(place) && outside(place, x, z) < margin
 	}
@@ -604,6 +627,13 @@ export class Watershed {
 		const z = j * PITCH
 		// Grade the actual bed through the pass, leaving the plunge and
 		// Lagoon shore alone. Shallow stone fords, never elevated decks.
+		// The bowl first: a road along its rim is graded into it.
+		const bowl = Option.getOrUndefined(this.cirqueAt(x, z))
+		if (Predicate.isNotUndefined(bowl)) {
+			const cut = hollow(bowl, x, z, fresh, this.seed)
+			fresh.bed = cut.bed
+			fresh.snow = cut.snow
+		}
 		const place = this.townAt(x, z)
 		if (Predicate.isNotUndefined(place)) {
 			const shaped = shape(place, x, z, {axis: survey(x, z, this.seed).axis, bed: fresh.bed, water: fresh.water})
@@ -615,13 +645,17 @@ export class Watershed {
 		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0 && open > 0) {
 			if (open === 1) fresh.bed = this.gradeStation(x, z, fresh)
 			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
-			if (road.d < 25) {
+			if (road.d < 100) {
 				// A road passes a town at a distance, unless it leads into it.
 				const kept = road.gate ? smooth(away, 0.4, 2) : smooth(away, 2, 9)
 				// A ford keeps to the river's level. Away from it the way climbs a shelf in a cutting of its own.
 				const inland = Math.abs(survey(x, z, this.seed).axis) > 9
 				const height = inland ? road.y : larger(fresh.water - 0.06, road.y)
-				fresh.bed = lerp(height, fresh.bed, 1 - kept * (1 - smooth(Math.sqrt(road.d), 1.85, 5)))
+				fresh.bed = lerp(
+					height,
+					fresh.bed,
+					1 - kept * (1 - smooth(Math.sqrt(road.d), 1.85, clamp(3.4 + 0.9 * Math.abs(height - fresh.bed), 5, 10)))
+				)
 				if (inland) fresh.water = smaller(fresh.water, Number.decrement(fresh.bed))
 			}
 		}

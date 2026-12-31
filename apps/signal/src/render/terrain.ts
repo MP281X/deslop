@@ -9,6 +9,8 @@ import {Way} from '#rules/solid.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
 import {distanceToRoad} from '#rules/watershed.ts'
 
+// Bare slate: neither grass nor bush roots where the grove reads below this.
+const BARE = -1.2
 const PLOT = 16
 const GRID = 26 * 26
 export const CELLS = 25
@@ -56,6 +58,7 @@ function crownAt(values: Float32Array, k: number, i: number, j: number, world: n
 		f32(values, at + 15) <= -0.46 ||
 		bed <= f32(values, at + 10) + 0.48 ||
 		f32(values, at + 7) >= 0.39 ||
+		f32(values, at + 6) < BARE ||
 		Math.hypot(dx, dz) >= 0.79
 	) {
 		return Option.none<readonly number[]>()
@@ -143,7 +146,7 @@ function elevation(country: Country, values: Float32Array, x: number, z: number,
 				east.bed - point.bed,
 				south.bed - point.bed,
 				country.map.node(i + step, j + step).bed - point.bed,
-				covered || country.map.reserved(u, v, 0.6) ? -1 : verge
+				covered || country.map.settled(u, v, 0.6) ? -1 : verge
 			],
 			k * PLOT
 		)
@@ -182,7 +185,14 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 	const grass = {n: 0}
 	forRange(0, GRID - 26, k => {
 		const i = k * PLOT
-		if (k % 26 === 25 || f32(values, i + 15) < Math.fround(-0.46) || f32(values, i + 7) >= Math.fround(0.42)) return
+		if (
+			k % 26 === 25 ||
+			f32(values, i + 15) < Math.fround(-0.46) ||
+			f32(values, i + 7) >= Math.fround(0.42) ||
+			f32(values, i + 6) < BARE
+		) {
+			return
+		}
 		const a = request.x + (k % 26) * request.step
 		const b = request.z + Math.floor(k / 26) * request.step
 		const mid = a % 2 === 0 && b % 2 === 0 ? 114 : 54

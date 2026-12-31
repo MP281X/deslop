@@ -2,16 +2,18 @@
 // is dry and lies well. Everything about them is read from the land alone, so it is the same from every side.
 import {Array, Option, Predicate, Struct, pipe} from 'effect'
 
+import {hollows} from './blackcomb.ts'
+import type {Cirque} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
 import {carve, clearing, outsideFalls, path, settleFalls} from './falls.ts'
 import type {Ground} from './falls.ts'
-import {found, grow, HINGE, REALM} from './growth.ts'
+import {found, grow, HINGE} from './growth.ts'
 import type {Country} from './growth.ts'
 import type {Stamp} from './mason.ts'
 import {larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
-import {FIELD, scatter, survey} from './survey.ts'
+import {FIELD, REALM, scatter, survey} from './survey.ts'
 import type {Site} from './ward.ts'
 import {grade, STREET} from './ward.ts'
 
@@ -20,7 +22,11 @@ export type Town = {
 	readonly places: readonly (readonly Site[])[]
 	readonly wards: readonly Site[]
 }
-type Read = (x: number, z: number) => {readonly bed: number; readonly fall: number; readonly water: number}
+type Bare = {
+	// The bowl of this realm: nobody settles there.
+	readonly bowl: Option.Option<Cirque>
+	readonly read: (x: number, z: number) => {readonly bed: number; readonly fall: number; readonly water: number}
+}
 // Far enough apart to be two places.
 const APART = 90
 
@@ -31,16 +37,19 @@ function styleAt(x: number, z: number, seed: number) {
 }
 
 // Pauses between any two pieces of the work.
-export function* settle(i: number, j: number, seed: number, read: Read) {
+export function* settle(i: number, j: number, seed: number, bare: Bare) {
 	const falls = settleFalls(i, j, seed)
 	yield
 	const land = {
-		bed: (x, z) => read(x, z).bed,
+		bed: (x, z) => bare.read(x, z).bed,
 		dry: (x, z) => {
 			if (Math.abs(survey(x, z, seed).axis) < 8 || larger(Math.abs(x), Math.abs(z)) < 130) return false
-			const here = read(x, z)
+			const here = bare.read(x, z)
 			return (
-				here.fall === 0 && here.bed > here.water + 0.6 && !(Predicate.isNotUndefined(falls) && clearing(falls, x, z))
+				here.fall === 0 &&
+				here.bed > here.water + 0.6 &&
+				!Option.exists(bare.bowl, bowl => hollows(bowl, x, z, 14)) &&
+				!(Predicate.isNotUndefined(falls) && clearing(falls, x, z))
 			)
 		},
 		rises: (x, z) => {

@@ -4,12 +4,11 @@ import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
 import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
-import {REALM} from './growth.ts'
 import {STOREY} from './house.ts'
 import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {EATEN, TREAD, streamAt} from './splitwater.ts'
-import {survey} from './survey.ts'
+import {REALM, survey} from './survey.ts'
 import {Site} from './ward.ts'
 
 const MARGIN = 36

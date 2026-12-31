@@ -6,7 +6,7 @@ import {exactHypot} from './exact.ts'
 import {STOREY} from './house.ts'
 import type {Style} from './mason.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
-import {scatter} from './survey.ts'
+import {REALM, scatter} from './survey.ts'
 import {rowAt, Site, STREET} from './ward.ts'
 import type {Rise} from './ward.ts'
 
@@ -22,8 +22,6 @@ const SHAPES = [
 	{rise: 0, rows: 3},
 	{rise: 0, rows: 1}
 ] as const
-// One realm holds whole towns; none crosses its border.
-export const REALM = 640
 export const HINGE = 9
 
 type Side = typeof Side.Type
